@@ -47,6 +47,8 @@ requirements = [
     "cython>=0.25",
     "scipy>=0.18.1",
     "importlib_resources",
+    "numba",
+    "cffi",
 ]
 
 test_requirements = [
