@@ -1,0 +1,67 @@
+thx f8 2 4 30
+thlix f8 2 4 30
+thvx f8 2 4 30
+rhox f8 1 4
+govrth f8 1 4
+hfx f8 1 4
+qfx f8 1 4
+ust f8 1 4
+znt f8 1 4
+zq f8 2 4 31
+za f8 2 4 30
+dzq f8 2 4 30
+del f8 2 4 30
+dza f8 2 4 30
+rhox2 f8 2 4 30
+wspd1 f8 1 4
+kpbl i4 1 4
+hpbl f8 1 4
+pblflg i4 1 4
+stable i4 1 4
+sfcflg i4 1 4
+hgamt f8 1 4
+hgamq f8 1 4
+hgamu f8 1 4
+hgamv f8 1 4
+thermal f8 1 4
+thermalli f8 1 4
+wscale f8 1 4
+wstar3 f8 1 4
+ust3 f8 1 4
+phim f8 1 4
+phih f8 1 4
+zol1 f8 1 4
+brcr f8 1 4
+sflux f8 1 4
+zl1 f8 1 4
+we f8 1 4
+bfxpbl f8 1 4
+hfxpbl f8 1 4
+qfxpbl f8 1 4
+ufxpbl f8 1 4
+vfxpbl f8 1 4
+delta f8 1 4
+entfac f8 2 4 30
+wm2 f8 1 4
+wstar3_2 f8 1 4
+hgamt2 f8 2 4 30
+cloudflg i4 1 4
+prpbl f8 1 4
+xkzm f8 2 4 30
+xkzh f8 2 4 30
+xkzq f8 2 4 30
+xkzml f8 2 4 30
+xkzhl f8 2 4 30
+zfac f8 2 4 30
+zfacent f8 2 4 30
+wscalek f8 2 4 30
+wscalek2 f8 2 4 30
+ten_t f8 2 4 30
+ten_u f8 2 4 30
+ten_v f8 2 4 30
+ten_q f8 3 4 30 3
+dusfc f8 1 4
+dvsfc f8 1 4
+dtsfc f8 1 4
+dqsfc f8 1 4
+kpbl1d i4 1 4

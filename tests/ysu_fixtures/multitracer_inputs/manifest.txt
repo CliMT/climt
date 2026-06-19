@@ -1,0 +1,41 @@
+ux f8 2 4 30
+vx f8 2 4 30
+tx f8 2 4 30
+qx f8 3 4 30 3
+p2d f8 2 4 30
+p2di f8 2 4 31
+pi2d f8 2 4 30
+phii f8 2 4 31
+phil f8 2 4 30
+swh f8 2 4 30
+hlw f8 2 4 30
+xmu f8 1 4
+psfcpa f8 1 4
+zorl f8 1 4
+stress f8 1 4
+psim f8 1 4
+psih f8 1 4
+landmask i4 1 4
+heat f8 1 4
+evap f8 1 4
+wspd f8 1 4
+br f8 1 4
+u10 f8 1 4
+v10 f8 1 4
+karman f8 1 1
+g f8 1 1
+rd f8 1 1
+cp f8 1 1
+rv f8 1 1
+ep1 f8 1 1
+ep2 f8 1 1
+xlv f8 1 1
+dt f8 1 1
+im i4 1 1
+km i4 1 1
+ntrac i4 1 1
+ndiff i4 1 1
+ntcw i4 1 1
+ntiw i4 1 1
+ntoz i4 1 1
+ntqv i4 1 1
