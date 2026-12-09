@@ -6,11 +6,15 @@ from .atmospheric_properties import (
     load_atmospheric_properties,
     reset_atmospheric_properties,
 )
+from .column_model import ColumnModel, RunResult, Scenarios, build_column_model
+from .parameters import with_parameters
+from .compile import CompileError, compile_component
 from .condensibles import (
     CondensibleParams,
     get_condensible_params,
 )
 from .exceptions import ConstantNotFoundError
+from .fortran import FortranUnavailableError, fortran_status
 from .constants import list_available_constants, set_constants_from_dict
 
 from .initialization import get_default_state, get_grid
@@ -25,6 +29,8 @@ from .util import (
     mass_to_volume_mixing_ratio,
     numpy_version_of,
 )
+from .registry import list_components
+from .versions import show_versions
 
 __all__ = (
     "mass_to_volume_mixing_ratio",
@@ -38,6 +44,8 @@ __all__ = (
     "load_atmospheric_properties",
     "reset_atmospheric_properties",
     "ConstantNotFoundError",
+    "FortranUnavailableError",
+    "fortran_status",
     "bolton_q_sat",
     "bolton_dqsat_dT",
     "calculate_q_sat",
@@ -53,4 +61,13 @@ __all__ = (
     "UnytBackend",
     "UnytStateContainer",
     "UnytTimeDelta",
+    "list_components",
+    "show_versions",
+    "CompileError",
+    "compile_component",
+    "build_column_model",
+    "with_parameters",
+    "Scenarios",
+    "ColumnModel",
+    "RunResult",
 )

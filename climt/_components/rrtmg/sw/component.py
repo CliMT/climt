@@ -21,12 +21,13 @@ from ..rrtmg_common import (
 )
 import logging
 
-_FORTRAN_AVAILABLE = False
-try:
-    from . import _rrtmg_sw
-    _FORTRAN_AVAILABLE = True
-except ImportError:
-    _rrtmg_sw = None
+from ...._core.fortran import load_extension, unavailable_error
+
+_rrtmg_sw = load_extension("_rrtmg_sw")
+_FORTRAN_AVAILABLE = _rrtmg_sw is not None
+
+# The solar constant the (global) Fortran state was last initialised with.
+_initialised_solar_const = [None]
 
 
 class RRTMGShortwave(TendencyComponent):
@@ -37,6 +38,9 @@ class RRTMGShortwave(TendencyComponent):
     (i.e, emission from the sun).
 
     """
+
+    #: Public name -> attribute holding the per-call value (see Scenarios).
+    grouped_parameters = {"stellar_irradiance": "_solar_const"}
 
     num_shortwave_bands = 14
     num_ecmwf_aerosols = 6
@@ -315,10 +319,7 @@ class RRTMGShortwave(TendencyComponent):
              http://journals.ametsoc.org/doi/abs/10.1175/1520-0442(1996)009%3C2058%3AAAPOTS%3E2.0.CO%3B2
         """
         if not _FORTRAN_AVAILABLE:
-            raise ImportError(
-                "RRTMGShortwave requires compiled Fortran extensions, which are "
-                "not available in this (pure-Python) install of climt."
-            )
+            raise unavailable_error("RRTMGShortwave", "CorkShortwaveRadiation")
 
         self._mcica = mcica
 
@@ -415,21 +416,25 @@ class RRTMGShortwave(TendencyComponent):
         )
 
         if not mcica:
-            _rrtmg_sw.initialise_rrtm_radiation(
-                self._Cpd,
-                self._solar_const,
-                self._fac_sunspot_coeff,
-                self._solar_var_by_band,
-                self._cloud_overlap,
-                self._cloud_optics,
-                self._ice_props,
-                self._liq_props,
-                self._aerosol_type,
-                self._solar_var_flag,
-            )
+            self._initialise()
 
         self._mcica_cache = {}
         super(RRTMGShortwave, self).__init__(**kwargs)
+
+    def _initialise(self):
+        _rrtmg_sw.initialise_rrtm_radiation(
+            self._Cpd,
+            self._solar_const,
+            self._fac_sunspot_coeff,
+            self._solar_var_by_band,
+            self._cloud_overlap,
+            self._cloud_optics,
+            self._ice_props,
+            self._liq_props,
+            self._aerosol_type,
+            self._solar_var_flag,
+        )
+        _initialised_solar_const[0] = self._solar_const
 
     def _get_mcica_arrays(self, mid_levels, num_cols):
 
@@ -558,6 +563,8 @@ class RRTMGShortwave(TendencyComponent):
                 self._permute_seed,
                 self._random_number_generator,
             )
+            # The non-McICA initialisation is now stale: force it on the next call.
+            _initialised_solar_const[0] = None
 
             _rrtmg_sw.rrtm_calculate_shortwave_fluxes_mcica(
                 self.rrtm_iplon,
@@ -616,6 +623,9 @@ class RRTMGShortwave(TendencyComponent):
                 mcica_properties["cloud_water_droplet_radius"],
             )
         else:
+            # A copy with another _solar_const (grouped_parameters) re-initialises.
+            if _initialised_solar_const[0] != self._solar_const:
+                self._initialise()
             _rrtmg_sw.rrtm_calculate_shortwave_fluxes(
                 state["air_temperature"].shape[1],
                 state["air_temperature"].shape[0],
