@@ -1,4 +1,4 @@
-"""The cffi modules reproduce the Cython reference outputs, exactly and as fast.
+"""The cffi modules reproduce the Cython reference outputs, to round-off, and as fast.
 
 Each case replays a call recorded from climt by ``generate_cython_reference.py``:
 the component's set-up calls, then the call itself with the same arguments.
@@ -26,6 +26,17 @@ REFERENCE = np.load(os.path.join(FIXTURES, "cython_reference.npz"))
 with open(os.path.join(FIXTURES, "cython_timings.json")) as timings_file:
     CYTHON_TIMINGS = json.load(timings_file)
 SPEED_TOLERANCE = 1.10
+
+# The reference outputs were recorded on one machine. Another gfortran build
+# (e.g. Ubuntu's 15.2.0-16ubuntu1 on CI) reorders floating-point operations in
+# RRTMG and moves fluxes by about 1e-14 relative, so a bit-for-bit comparison
+# fails on hardware and compiler, not on code. 1e-12 still catches any real
+# change to the arithmetic.
+REFERENCE_RTOL = 1e-12
+
+
+def assert_matches_reference(actual, expected, err_msg=""):
+    np.testing.assert_allclose(actual, expected, rtol=REFERENCE_RTOL, atol=0, err_msg=err_msg)
 
 
 def _value(array):
@@ -88,7 +99,7 @@ speed_gate = pytest.mark.skipif(
 def test_matches_cython_reference(call):
     outputs = run_call(call, reference_inputs(call))
     for name, expected in reference_outputs(call).items():
-        np.testing.assert_array_equal(outputs[name], expected, err_msg=name)
+        assert_matches_reference(outputs[name], expected, err_msg=name)
 
 
 def test_reference_exercises_convection():
@@ -114,7 +125,7 @@ def test_emanuel_transposed_input_matches():
     assert not inputs["temp"].flags.c_contiguous and not inputs["dtemp"].flags.c_contiguous
     outputs = run_call("emanuel", inputs)
     for name, expected in reference_outputs("emanuel").items():
-        np.testing.assert_array_equal(outputs[name], expected, err_msg=name)
+        assert_matches_reference(outputs[name], expected, err_msg=name)
 
 
 def test_emanuel_fills_strided_outputs():
@@ -129,7 +140,7 @@ def test_emanuel_fills_strided_outputs():
     assert not inputs["precip"].flags.c_contiguous and not inputs["dtemp"].flags.c_contiguous
     outputs = run_call("emanuel", inputs)
     for name, expected in reference_outputs("emanuel").items():
-        np.testing.assert_array_equal(outputs[name], expected, err_msg=name)
+        assert_matches_reference(outputs[name], expected, err_msg=name)
 
 
 def test_emanuel_requires_initialisation(monkeypatch):
@@ -176,7 +187,7 @@ def test_emanuel_callable_from_numba():
     assert inputs["num_tracers"] == 0
     convect(*[value for name, value in inputs.items() if name != "ncols"])
     for name, expected in reference_outputs("emanuel").items():
-        np.testing.assert_array_equal(inputs[name], expected, err_msg=name)
+        assert_matches_reference(inputs[name], expected, err_msg=name)
 
 
 def _assert_not_slower_than_cython(calls):
@@ -238,7 +249,7 @@ def test_rrtmg_lw_fills_non_contiguous_output(call):
     assert not inputs["upward_longwave_flux"].flags.c_contiguous
     outputs = run_call(call, inputs)
     for name, expected in reference_outputs(call).items():
-        np.testing.assert_array_equal(outputs[name], expected, err_msg=name)
+        assert_matches_reference(outputs[name], expected, err_msg=name)
 
 
 @pytest.mark.parametrize("call", LW_CALLS)
@@ -250,7 +261,7 @@ def test_rrtmg_lw_transposed_input_matches(call):
     assert not inputs["layer_pressure"].flags.c_contiguous
     outputs = run_call(call, inputs)
     for name, expected in reference_outputs(call).items():
-        np.testing.assert_array_equal(outputs[name], expected, err_msg=name)
+        assert_matches_reference(outputs[name], expected, err_msg=name)
 
 
 @pytest.mark.parametrize("call", LW_CALLS)
@@ -338,7 +349,7 @@ def test_rrtmg_lw_accepts_int32_limits(call, name, value):
     else:
         outputs = run_call(call, inputs)
         for output, expected in reference_outputs(call).items():
-            np.testing.assert_array_equal(outputs[output], expected, err_msg=output)
+            assert_matches_reference(outputs[output], expected, err_msg=output)
 
 
 @pytest.mark.parametrize("call", LW_CALLS)
@@ -351,7 +362,7 @@ def test_rrtmg_lw_read_only_inputs_match(call):
     assert not inputs["layer_pressure"].flags.writeable and inputs["layer_pressure"].flags.c_contiguous
     outputs = run_call(call, inputs)
     for name, expected in reference_outputs(call).items():
-        np.testing.assert_array_equal(outputs[name], expected, err_msg=name)
+        assert_matches_reference(outputs[name], expected, err_msg=name)
 
 
 @pytest.mark.parametrize("call", ["rrtmg_lw", "rrtmg_lw_mcica", "rrtmg_sw", "rrtmg_sw_mcica"])
@@ -361,7 +372,7 @@ def test_rrtmg_masked_array_arguments_match(call):
               for name, value in reference_inputs(call).items()}
     outputs = run_call(call, inputs)
     for name, expected in reference_outputs(call).items():
-        np.testing.assert_array_equal(np.asarray(outputs[name]), expected, err_msg=name)
+        assert_matches_reference(np.asarray(outputs[name]), expected, err_msg=name)
 
 
 @pytest.mark.parametrize("call", LW_CALLS)
@@ -386,7 +397,7 @@ def test_rrtmg_lw_change_up_flux(call):
         replay_set_up(call, module)
     assert np.all(duflx_dt > 0) and np.all(duflxc_dt > 0)
     expected = reference_outputs(call)["upward_longwave_flux"]
-    np.testing.assert_array_equal(inputs["upward_longwave_flux"], expected)
+    assert_matches_reference(inputs["upward_longwave_flux"], expected)
 
 
 def test_rrtmg_lw_initialise_checks_every_flag_first():
@@ -456,7 +467,7 @@ def test_rrtmg_sw_fills_non_contiguous_output(call):
     assert not inputs["upward_shortwave_flux"].flags.c_contiguous
     outputs = run_call(call, inputs)
     for name, expected in reference_outputs(call).items():
-        np.testing.assert_array_equal(outputs[name], expected, err_msg=name)
+        assert_matches_reference(outputs[name], expected, err_msg=name)
 
 
 def _every_other(value):
@@ -478,7 +489,7 @@ def test_rrtmg_sw_transposed_input_matches(call):
     assert not inputs["sfc_direct_sw_albedo"].flags.c_contiguous
     outputs = run_call(call, inputs)
     for name, expected in reference_outputs(call).items():
-        np.testing.assert_array_equal(outputs[name], expected, err_msg=name)
+        assert_matches_reference(outputs[name], expected, err_msg=name)
 
 
 @pytest.mark.parametrize("call", SW_CALLS)
@@ -496,7 +507,7 @@ def test_rrtmg_sw_read_only_inputs_match(call, one_d):
     assert inputs["surface_temp"].flags.c_contiguous == (one_d == "contiguous")
     outputs = run_call(call, inputs)
     for name, expected in reference_outputs(call).items():
-        np.testing.assert_array_equal(outputs[name], expected, err_msg=name)
+        assert_matches_reference(outputs[name], expected, err_msg=name)
 
 
 @pytest.mark.parametrize("call", SW_CALLS)
@@ -591,7 +602,7 @@ def test_rrtmg_sw_accepts_integer_scalars(call):
     inputs["flux_adj_sun_earth"] = 1
     outputs = run_call(call, inputs)
     for name, expected in reference_outputs(call).items():
-        np.testing.assert_array_equal(outputs[name], expected, err_msg=name)
+        assert_matches_reference(outputs[name], expected, err_msg=name)
 
 
 def test_rrtmg_sw_initialise_checks_every_argument_first():
