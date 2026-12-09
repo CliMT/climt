@@ -33,6 +33,7 @@ dependencies = [
 
 [project.optional-dependencies]
 numba = ["numba>=0.59.0"]
+jax = ["jax>=0.10.1", "jaxlib>=0.10.1"]
 
 [project.urls]
 Homepage = "https://github.com/CliMT/climt"

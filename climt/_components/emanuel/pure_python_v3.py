@@ -12,6 +12,7 @@ from ..._core import ensure_contiguous_state
 from ..._core.backend import _renamed, prange
 from ..._core.parameters import PARALLEL_MIN_COLUMNS, per_column
 from ..._core.condensibles import get_condensible_params, _lcl_pressure, _sat_vap_pressure, compute_qs
+from ..._core.jax_support import is_jax_array, require_x64
 
 try:
     from numba import njit
@@ -48,6 +49,7 @@ class EmanuelParams(NamedTuple):
 
 
 class EmanuelConvectionPython(ImplicitTendencyComponent):
+    has_jax_kernel = True
     per_column_parameters = tuple(
         name for name in EmanuelParams._fields
         if name not in ("IPBL", "MINORIG", "DELT0", "RD"))
@@ -174,37 +176,62 @@ class EmanuelConvectionPython(ImplicitTendencyComponent):
             ph = ph.T
             transposed = True
         nlev, ncol = t.shape
-        params = self._per_column_params(ncol)
-        # RD is not a per-column parameter, but with_parameters stores every
-        # field as an (ncol,) array; it holds one value, passed as a scalar.
-        qs = compute_qs(t, p, self._cond, float(np.ravel(self._params.RD)[0]))
-        cbmf = state.get("cloud_base_mass_flux", np.zeros(ncol)).copy()
-        ntra = 0
-        tra = np.zeros((nlev, 1))
         # A plain float, not the unyt_quantity UnytTimeDelta.total_seconds()
         # returns: numba strips the units on the way in, but Pyodide has no
         # numba, and the pure-Python kernel then subtracts a seconds-valued
         # DTMA term from the dimensionless CBMF in _numpy_vectorized_convect.
         # Same coercion, same reason, as sea_ice/component.py.
         delt = float(timestep.total_seconds())
-        tra_vector = np.broadcast_to(tra[:, :, np.newaxis], (nlev, 1, ncol))
-        results = _numpy_vectorized_convect(
-            t,
-            q,
-            qs,
-            u,
-            v,
-            p,
-            ph,
-            nlev,
-            nlev - 3,
-            ntra,
-            delt,
-            cbmf,
-            tra_vector,
-            params,
-            self._cond,
-        )
+        if any(is_jax_array(v) for v in state.values()):
+            require_x64(*state.values())
+            if any(np.ndim(value) > 0 for value in self._params):
+                raise NotImplementedError(
+                    "EmanuelConvectionPython's JAX kernel takes one value per "
+                    "parameter for all columns; this component has per-column "
+                    "parameters (from with_parameters). Use NumPy inputs for "
+                    "per-column parameters.")
+            import jax.numpy as jnp
+            from .kernel_jax import compute_qs_jax, emanuel_convect_jax
+
+            t = jnp.asarray(t)
+            q = jnp.asarray(q)
+            u = jnp.asarray(u)
+            v = jnp.asarray(v)
+            p = jnp.asarray(p)
+            ph = jnp.asarray(ph)
+            qs = compute_qs_jax(t, p, self._cond, self._params.RD)
+            cbmf_val = state.get("cloud_base_mass_flux", None)
+            cbmf = jnp.zeros(ncol) if cbmf_val is None else jnp.asarray(cbmf_val)
+            results = emanuel_convect_jax(
+                t, q, qs, u, v, p, ph,
+                nlev, nlev - 3, 0, delt, cbmf, self._params, self._cond,
+            )
+        else:
+            params = self._per_column_params(ncol)
+            # RD is not a per-column parameter, but with_parameters stores every
+            # field as an (ncol,) array; it holds one value, passed as a scalar.
+            qs = compute_qs(t, p, self._cond, float(np.ravel(self._params.RD)[0]))
+            cbmf = state.get("cloud_base_mass_flux", np.zeros(ncol)).copy()
+            ntra = 0
+            tra = np.zeros((nlev, 1))
+            tra_vector = np.broadcast_to(tra[:, :, np.newaxis], (nlev, 1, ncol))
+            results = _numpy_vectorized_convect(
+                t,
+                q,
+                qs,
+                u,
+                v,
+                p,
+                ph,
+                nlev,
+                nlev - 3,
+                ntra,
+                delt,
+                cbmf,
+                tra_vector,
+                params,
+                self._cond,
+            )
         ft, fq, fu, fv, precip, wd, tprime, qprime, cbmf_new, outcape, iflag = results
         if transposed:
             ft = ft.T
@@ -937,4 +964,5 @@ def _numpy_vectorized_convect(
                   params, cond)
 
 
+# Back-compat alias: V3 was promoted to the canonical EmanuelConvectionPython.
 EmanuelConvectionPythonV3 = EmanuelConvectionPython
