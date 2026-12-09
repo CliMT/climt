@@ -153,3 +153,15 @@ def test_cork_lw_refuses_7d_tables_the_jax_optics_do_not_cover(change, word):
     with pytest.raises(NotImplementedError, match=word) as info:
         component.array_call({"T": jnp.ones((20, 2))})
     assert "CorkLongwaveRadiation" in str(info.value)
+
+
+def test_emanuel_jax_refuses_per_column_parameters():
+    from climt._core.parameters import with_parameters
+    from tests.jax_cases import emanuel_case
+
+    jax.config.update("jax_enable_x64", True)
+    conv, state, timestep = emanuel_case(nlev=30, ncol=2, profile="unstable", as_jax=True)
+    varied = with_parameters(conv, {"ALPHA": np.array([0.1, 0.2])}, ncol=2)
+    with pytest.raises(NotImplementedError, match="per-column") as info:
+        varied.array_call(state, timestep)
+    assert "EmanuelConvectionPython" in str(info.value)
