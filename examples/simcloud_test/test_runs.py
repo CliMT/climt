@@ -1,0 +1,920 @@
+import os
+
+# Thread counts, default 8 (override by setting them before launching). They are
+# read when numpy/MKL, climt's OpenMP RRTMG and numba load, so they must be set
+# before any of those are imported.
+for _key in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS", "NUMEXPR_NUM_THREADS"):
+    os.environ.setdefault(_key, "8")
+os.environ.setdefault("NUMBA_NUM_THREADS", os.environ["OMP_NUM_THREADS"])  
+
+import argparse
+import collections
+import datetime
+import time as walltime
+from datetime import timedelta
+
+import netCDF4
+import numpy as np
+import xarray as xr
+import climt
+
+from sympl import (TimeDifferencingWrapper,
+                   UpdateFrequencyWrapper,
+                   DataArray,
+                   set_constant,
+                   get_constant,
+                   TendencyComponent)
+
+from climt import (RRTMGShortwave,
+                   RRTMGLongwave,
+                   EmanuelConvection,
+                   LandMask,
+                   DataOcean,
+                   BucketHydrology,
+                   Instellation,
+                   SimpleBoundaryLayer,
+                   GridScaleCondensation,
+                   HuangCondensation,
+                   SimCloud,
+                   LagrangianPressureTendency,
+                   SurfaceSpecificHumidity,
+                   DiagnosticAsTendency,
+                   Frierson06LongwaveOpticalDepth,
+                   GrayLongwaveRadiation,
+                   get_grid,
+                   get_default_state)
+
+from gfs_dynamical_core import GFSDynamicalCore
+
+
+# ---- output paths -------------------------------------------------------------
+
+def set_output_directory(out_dir):
+    global OUT_DIR, SNAPSHOT_PATH, GEOGRAPHY_PATH, CHECKPOINT_PATH, LATEST_PATH, DAILY_PATH, MONTHLY_PATH, CRASH_PATH
+    OUT_DIR = out_dir
+    SNAPSHOT_PATH = os.path.join(out_dir, 'snapshots.nc')
+    GEOGRAPHY_PATH = os.path.join(out_dir, 'amip_geography.nc')
+    CHECKPOINT_PATH = os.path.join(out_dir, 'checkpoints.nc')
+    LATEST_PATH = os.path.join(out_dir, 'latest_state.nc')   # end of the last completed day, overwritten daily
+    DAILY_PATH = os.path.join(out_dir, 'daily_means.nc')
+    CRASH_PATH = os.path.join(out_dir, 'crash_dump.nc')
+    MONTHLY_PATH = os.path.join(out_dir, 'monthly_means.nc')
+
+
+set_output_directory(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'amip_run_output'))
+SST_PATH = os.path.join(os.path.dirname(climt.__file__), '_data', 'data_ocean',
+                        'earth_sst_climatology_1deg.nc')
+
+
+# ---- settings -----------------------------------------------------------------
+
+MODEL_TIME_STEP = timedelta(minutes=10)
+TIME_UNITS = 'days since 2000-01-01 00:00:00'
+STEPS_PER_DAY = int(86400 / MODEL_TIME_STEP.total_seconds())
+RADIATION_TIME_STEP = timedelta(hours=1)    # RRTMG only; grey radiation runs every step (it is cheap)
+CHECKPOINT_MONTHS = (1, 7)                  # full state saved at the start of these months
+GRAVITY = 9.80665                           # m s^-2
+
+SOIL_MOISTURE_MAX = 0.15     # m, BucketHydrology's default bucket size
+SOIL_LAYER_THICKNESS = 1.0   # m; climt's default of 50 m stores dry-season heat for weeks (notes, finding 6)
+ALBEDO_VALUES = {'sea': 0.07, 'land': 0.20, 'land_ice': 0.60}
+GREY_ALBEDO_VALUES = {'sea': 0.31, 'land': 0.31, 'land_ice': 0.60}
+
+# The GFS dycore rescales surface pressure so its global mean stays at climt's
+# reference_air_pressure, so this sets the atmosphere's mass (Earth: ~985 hPa).
+REFERENCE_SURFACE_PRESSURE = 98500.0   # Pa
+# Lowest level Emanuel convection starts parcels from (1 = bottom layer). From the
+# ~4 hPa bottom layer it oscillates with the boundary layer and blows up (finding 9).
+CONVECTION_MIN_LAYER = 3
+# Rayleigh damping of the winds in the top levels of the GFS dycore.
+DAMPED_LEVELS = 5
+DAMPING_DAYS = 2.0
+SMOOTHING_PASSES = 2        # --topography smoothed: 1-2-1 filter passes in lon and in lat
+HOSKINS_FACTOR_AT_TRUNCATION = 0.1   # --topography spectral: damping of the highest wavenumber kept
+SANITY_BOUNDS = (150.0, 400.0)   # K; the run stops if any temperature leaves this range
+
+# crash_dump.nc: the last CRASH_STEPS steps (3 h) of these fields, written if the run fails
+CRASH_STEPS = 18
+CRASH_FIELDS = [
+    'air_temperature', 'specific_humidity', 'eastward_wind', 'northward_wind', 'air_pressure',
+    'lagrangian_tendency_of_air_pressure', 'cloud_area_fraction_in_atmosphere_layer',
+    'air_temperature_tendency_from_convection', 'air_temperature_tendency_from_longwave',
+    'air_temperature_tendency_from_shortwave', 'surface_temperature', 'surface_air_pressure',
+    'convective_precipitation_rate', 'precipitation_amount', 'surface_upward_latent_heat_flux',
+    'surface_upward_sensible_heat_flux', 'lwe_thickness_of_soil_moisture_content',
+]
+
+# snapshots.nc: instantaneous fields every --snapshot-hours (those present in the state)
+SNAPSHOT_FIELDS = [
+    'air_temperature', 'eastward_wind', 'northward_wind', 'specific_humidity', 'air_pressure',
+    'lagrangian_tendency_of_air_pressure', 'air_temperature_tendency_from_longwave',
+    'air_temperature_tendency_from_shortwave', 'air_temperature_tendency_from_convection',
+    'cloud_area_fraction_in_atmosphere_layer', 'mass_content_of_cloud_liquid_water_in_atmosphere_layer',
+    'mass_content_of_cloud_ice_in_atmosphere_layer',
+    'surface_air_pressure', 'surface_temperature', 'eastward_wind_stress', 'northward_wind_stress',
+    'convective_precipitation_rate', 'stratiform_precipitation_rate',
+    'surface_upward_latent_heat_flux', 'surface_upward_sensible_heat_flux',
+]
+
+# monthly_means.nc: 3D fields (those present in the state; grey runs have no clouds or shortwave heating)
+MONTHLY_FIELDS = [
+    'air_temperature', 'specific_humidity', 'eastward_wind', 'northward_wind', 'air_pressure',
+    'lagrangian_tendency_of_air_pressure', 'cloud_area_fraction_in_atmosphere_layer',
+    'mass_content_of_cloud_liquid_water_in_atmosphere_layer',
+    'mass_content_of_cloud_ice_in_atmosphere_layer',
+    'air_temperature_tendency_from_shortwave', 'air_temperature_tendency_from_longwave',
+    'air_temperature_tendency_from_convection',
+]
+
+# defining cloud bands based on ISCCP/GOCCP definitions: (top, bottom) of each band, in hPa
+CLOUD_BANDS = {'low': (680.0, 2000.0), 'mid': (440.0, 680.0), 'high': (0.0, 440.0), 'total': (0.0, 2000.0)}
+
+
+# ---- diagnostics written to daily_means.nc and monthly_means.nc ---------------
+
+def max_random_overlap(cf):
+    """Total cloud cover from layer cloud fractions cf (nlev, ...) ordered top -> bottom.
+
+    `clear` is the fraction of the column that is cloud-free from the top down to
+    level k. Each level multiplies it by the chance that a point clear at the
+    level above is still clear here: adjacent cloudy levels overlap maximally,
+    clouds separated by a clear level overlap randomly (Geleyn & Hollingsworth 1979).
+    """
+    clear = 1.0 - cf[0]
+    for k in range(1, cf.shape[0]):
+        clear_in_both = 1.0 - np.maximum(cf[k], cf[k - 1])
+        clear_above = 1.0 - np.minimum(cf[k - 1], 1.0 - 1e-9)   # avoids 0/0 under a fully cloudy level
+        clear = clear * clear_in_both / clear_above
+    return 1.0 - clear
+
+
+def cloud_amounts(state):
+    """Low/mid/high/total cloud cover in the GOCCP pressure bands, max-random overlap."""
+    # Flip to top -> bottom, the order max_random_overlap expects.
+    cf = np.asarray(state['cloud_area_fraction_in_atmosphere_layer'].values, dtype=np.float64)[::-1]
+    p = state['air_pressure'].to_units('hPa').values[::-1]
+
+    amounts = {}
+    for band, (p_top, p_bottom) in CLOUD_BANDS.items():
+        in_band = (p >= p_top) & (p < p_bottom)
+        cf_band = np.where(in_band, cf, 0.0)      # cloud outside the band doesn't count
+        amounts[f'cloud_amount_{band}'] = (max_random_overlap(cf_band), 'dimensionless')
+    return amounts
+
+
+def on_pressure_level(field, p, target):
+    """Interpolate field (nlev, ...) to pressure `target`, linear in log p.
+
+    Level 0 is the lowest. NaN where the target is outside the column, e.g.
+    850 hPa under the Tibetan Plateau.
+    """
+    first_above = np.argmax(p < target, axis=0)          # first level with lower pressure than the target
+    inside = (p[0] >= target) & (p[-1] < target)          # target lies between the bottom and top levels
+    first_above = np.clip(first_above, 1, None)           # keeps the pair below distinct in invalid columns too
+
+    upper = first_above[None]
+    lower = upper - 1
+    f_lower = np.take_along_axis(field, lower, axis=0)[0]
+    f_upper = np.take_along_axis(field, upper, axis=0)[0]
+    p_lower = np.take_along_axis(p, lower, axis=0)[0]
+    p_upper = np.take_along_axis(p, upper, axis=0)[0]
+
+    weight = np.log(p_lower / target) / np.log(p_lower / p_upper)   # 0 at the lower level, 1 at the upper
+    return np.where(inside, f_lower + weight * (f_upper - f_lower), np.nan)
+
+
+def wind_fields(state):
+    """Daily wind diagnostics: lowest level, 850/250 hPa winds, 500 hPa omega, surface stress."""
+    u = state['eastward_wind'].to_units('m s^-1').values
+    v = state['northward_wind'].to_units('m s^-1').values
+    p = state['air_pressure'].to_units('Pa').values
+    omega = state['lagrangian_tendency_of_air_pressure'].to_units('Pa s^-1').values
+    out = {
+        'u_lowest_level': (u[0], 'm s-1'),
+        'v_lowest_level': (v[0], 'm s-1'),
+        'wind_speed_lowest_level': (np.hypot(u[0], v[0]), 'm s-1'),
+        'u_850hPa': (on_pressure_level(u, p, 85000.0), 'm s-1'),
+        'v_850hPa': (on_pressure_level(v, p, 85000.0), 'm s-1'),
+        'u_250hPa': (on_pressure_level(u, p, 25000.0), 'm s-1'),
+        'v_250hPa': (on_pressure_level(v, p, 25000.0), 'm s-1'),
+        'omega_500hPa': (on_pressure_level(omega, p, 50000.0), 'Pa s-1'),
+    }
+    for name in ('eastward_wind_stress', 'northward_wind_stress'):
+        if name in state:
+            out[name] = (state[name].to_units('Pa').values, 'Pa')
+    return out
+
+
+def daily_fields(state):
+    """2D fields for daily_means.nc: {name: (array, units)}.
+
+    Flux index 0 is the surface, -1 the top of the atmosphere. Clear-sky fluxes
+    and cloud fields are only written when the run has them (RRTMG + SimCloud).
+    """
+    def get(name, units):
+        return state[name].to_units(units).values   # converting to amenable units, whenever required
+
+    p_int = get('air_pressure_on_interface_levels', 'Pa')
+    layer_mass = (p_int[:-1] - p_int[1:]) / GRAVITY     # kg m^-2
+    sw_dn = get('downwelling_shortwave_flux_in_air', 'W m^-2')
+    sw_up = get('upwelling_shortwave_flux_in_air', 'W m^-2')
+    lw_dn = get('downwelling_longwave_flux_in_air', 'W m^-2')
+    lw_up = get('upwelling_longwave_flux_in_air', 'W m^-2')
+    convective_rain = get('convective_precipitation_rate', 'mm day^-1')
+    stratiform_rain = get('stratiform_precipitation_rate', 'mm day^-1')
+
+    fields = {
+        'surface_temperature': (get('surface_temperature', 'K'), 'K'),
+        'surface_air_pressure': (get('surface_air_pressure', 'Pa'), 'Pa'),
+        'precipitation': (convective_rain + stratiform_rain, 'mm day-1'),
+        'convective_precipitation': (convective_rain, 'mm day-1'),
+        'latent_heat_flux': (get('surface_upward_latent_heat_flux', 'W m^-2'), 'W m-2'),
+        'sensible_heat_flux': (get('surface_upward_sensible_heat_flux', 'W m^-2'), 'W m-2'),
+        'soil_moisture': (get('lwe_thickness_of_soil_moisture_content', 'm'), 'm'),
+        'toa_sw_down': (sw_dn[-1], 'W m-2'),
+        'toa_sw_up': (sw_up[-1], 'W m-2'),
+        'toa_lw_up': (lw_up[-1], 'W m-2'),
+        'surface_sw_down': (sw_dn[0], 'W m-2'),
+        'surface_sw_up': (sw_up[0], 'W m-2'),
+        'surface_lw_down': (lw_dn[0], 'W m-2'),
+        'surface_lw_up': (lw_up[0], 'W m-2'),
+        'water_vapour_path': ((get('specific_humidity', 'kg/kg') * layer_mass).sum(axis=0), 'kg m-2'),
+    }
+
+    if 'upwelling_shortwave_flux_in_air_assuming_clear_sky' in state:      # RRTMG
+        fields['toa_sw_up_clear'] = (get('upwelling_shortwave_flux_in_air_assuming_clear_sky', 'W m^-2')[-1], 'W m-2')
+        fields['toa_lw_up_clear'] = (get('upwelling_longwave_flux_in_air_assuming_clear_sky', 'W m^-2')[-1], 'W m-2')
+
+    if 'cloud_area_fraction_in_atmosphere_layer' in state:                 # SimCloud
+        liquid = get('mass_content_of_cloud_liquid_water_in_atmosphere_layer', 'kg m^-2')
+        ice = get('mass_content_of_cloud_ice_in_atmosphere_layer', 'kg m^-2')
+        cloud_fraction = state['cloud_area_fraction_in_atmosphere_layer'].values
+        fields['liquid_water_path'] = (liquid.sum(axis=0), 'kg m-2')
+        fields['ice_water_path'] = (ice.sum(axis=0), 'kg m-2')
+        fields['cloud_cover_max_overlap'] = (cloud_fraction.max(axis=0), 'dimensionless')
+        fields.update(cloud_amounts(state))
+
+    fields.update(wind_fields(state))
+    return fields
+
+
+def eddy_products(state):
+    """Products whose monthly means give eddy fluxes after the run, e.g. the
+    transient u'v' = mean(uv) - mean(u) mean(v)."""
+    u = state['eastward_wind'].to_units('m s^-1').values
+    v = state['northward_wind'].to_units('m s^-1').values
+    T = state['air_temperature'].to_units('K').values
+    q = state['specific_humidity'].to_units('kg/kg').values
+    return {
+        'u_times_v': (u * v, 'm2 s-2'),          # momentum flux
+        'v_times_T': (v * T, 'K m s-1'),          # meridional heat flux
+        'u_times_u': (u * u, 'm2 s-2'),           # with v_times_v: eddy kinetic energy
+        'v_times_v': (v * v, 'm2 s-2'),
+        'v_times_q': (v * q, 'm s-1'),            # meridional moisture flux
+    }
+
+
+def monthly_fields(state):
+    """3D fields for monthly_means.nc: MONTHLY_FIELDS present in the state, plus the eddy products."""
+    fields = {}
+    level_dims = state['air_temperature'].dims
+    for name in MONTHLY_FIELDS:
+        if name in state:
+            # some components give (lat, lon, mid_levels), e.g. the convection
+            # tendency; the file stores every field as (mid_levels, lat, lon)
+            values = state[name].transpose(*level_dims).values
+            fields[name] = (values, state[name].attrs.get('units', ''))
+    fields.update(eddy_products(state))
+    return fields
+
+
+# ---- netCDF helpers shared by PeriodMeans and Snapshots -----------------------
+
+def open_time_series(path, time_units):
+    """Open a netCDF file with an unlimited 'time' axis, creating it if needed."""
+    if os.path.isfile(path):
+        return netCDF4.Dataset(path, 'a')
+    nc = netCDF4.Dataset(path, 'w')
+    nc.createDimension('time', None)
+    nc.createVariable('time', 'f8', ('time',)).units = time_units
+    return nc
+
+
+def time_index(nc, t):
+    """Index of time value t in nc['time'], or the next free index if t isn't there yet."""
+    times = nc['time'][:]
+    matches = np.nonzero(np.isclose(times, t))[0]
+    return int(matches[0]) if len(matches) else len(times)
+
+
+def create_variable(nc, name, dims, shape, units):
+    """Compressed float32 variable on ('time',) + dims, creating any missing dimensions."""
+    for dim, size in zip(dims, shape):
+        if dim not in nc.dimensions:
+            nc.createDimension(dim, size)
+    var = nc.createVariable(name, 'f4', ('time',) + tuple(dims), zlib=True, complevel=4,
+                            fill_value=np.float32(np.nan))
+    var.units = units
+
+
+class PeriodMeans:
+    """Running mean of some fields over a period (a day or a month).
+
+    add(state) is called every step; when a period ends, its mean is written to
+    `path`. flush() can also be called early (the run loop does this daily for
+    the monthly file), and the next flush then extends that partial entry.
+    """
+
+    def __init__(self, path, fields_fn, period_fn, dims):
+        self.path = path
+        self.fields_fn = fields_fn    # state -> {name: (array, units)}
+        self.period_fn = period_fn    # time  -> start of its day/month
+        self.dims = dims              # dimension names of every field in this file
+        self._reset()
+
+    def _reset(self):
+        self.sums = {}                # name -> (float64 sum, units)
+        self.n_steps = 0
+        self.period = None
+        self.start = None             # model time where this accumulation began
+
+    def add(self, state):
+        dt = MODEL_TIME_STEP
+        step_end = state['time']
+        if self.n_steps == 0:
+            self.start = step_end - dt
+        self.period = self.period_fn(step_end - dt / 2)   # by the step's midpoint
+
+        for name, (values, units) in self.fields_fn(state).items():
+            if name in self.sums:
+                self.sums[name][0][...] += values
+            else:
+                self.sums[name] = (values.astype(np.float64), units)
+        self.n_steps += 1
+
+        next_step_period = self.period_fn(step_end + dt / 2)
+        if next_step_period != self.period:
+            self.flush()
+
+    def flush(self):
+        if self.n_steps == 0:
+            return
+        with open_time_series(self.path, TIME_UNITS) as nc:
+            if 'n_steps' not in nc.variables:
+                nc.createVariable('n_steps', 'i4', ('time',))
+            i, n_existing = self._entry_to_extend(nc)
+            for name, (total, units) in self.sums.items():
+                n_prev = n_existing
+                if name not in nc.variables:     # new file, or a field added since the file was started
+                    create_variable(nc, name, self.dims, total.shape, units)
+                    n_prev = 0
+                if n_prev:
+                    total = total + nc[name][i].astype(np.float64) * n_prev
+                nc[name][i] = total / (self.n_steps + n_prev)
+            nc['time'][i] = netCDF4.date2num(self.period, TIME_UNITS)
+            nc['n_steps'][i] = self.n_steps + n_existing
+        self._reset()
+
+    def _entry_to_extend(self, nc):
+        """Index to write at, and how many steps already stored there to merge with.
+
+        - No entry for this period yet: append, merge nothing.
+        - An entry that ends exactly where this accumulation starts (a partial
+          month flushed earlier, or a restart from latest_state.nc): extend it.
+        - Any other entry (e.g. a rerun from an older checkpoint): overwrite it.
+        """
+        i = time_index(nc, netCDF4.date2num(self.period, TIME_UNITS))
+        if i == len(nc['time']):
+            return i, 0
+        n_stored = int(nc['n_steps'][i])
+        stored_end = self.period + n_stored * MODEL_TIME_STEP
+        return i, (n_stored if stored_end == self.start else 0)
+
+
+class Snapshots:
+    """Instantaneous SNAPSHOT_FIELDS every `every_hours`, in one file.
+
+    The schedule counts from 2000-01-01, so restarts keep it; a snapshot at a
+    time already in the file replaces it. Every 18 h cycles through
+    00/18/12/06 UTC, so no time of day is favoured.
+    """
+    TIME_UNITS = 'hours since 2000-01-01 00:00:00'
+
+    def __init__(self, path, every_hours):
+        self.path = path
+        self.every_hours = every_hours
+
+    def due(self, time):
+        hours_since_start = (time - datetime.datetime(2000, 1, 1)).total_seconds() / 3600.0
+        return hours_since_start % self.every_hours == 0
+
+    def write(self, state):
+        with open_time_series(self.path, self.TIME_UNITS) as nc:
+            t = netCDF4.date2num(state['time'], self.TIME_UNITS)
+            i = time_index(nc, t)
+            nc['time'][i] = t
+            for name in SNAPSHOT_FIELDS:
+                if name not in state:
+                    continue
+                field = state[name]
+                if name not in nc.variables:
+                    create_variable(nc, name, field.dims, field.shape, field.attrs.get('units', ''))
+                nc[name][i] = field.values.astype(np.float32)
+
+
+class CrashRecorder:
+    """Keeps the last CRASH_STEPS steps of CRASH_FIELDS and writes them to
+    crash_dump.nc if the run fails, to see what blew up first."""
+
+    def __init__(self):
+        self.recent_steps = collections.deque(maxlen=CRASH_STEPS)   # oldest steps drop off automatically
+
+    def add(self, state, step):
+        fields = {name: state[name].values.astype(np.float32) for name in CRASH_FIELDS if name in state}
+        self.recent_steps.append((step, str(state['time']), fields))
+
+    def dump(self, state, error):
+        if not self.recent_steps:
+            return
+        steps = [step for step, _, _ in self.recent_steps]
+        times = [time for _, time, _ in self.recent_steps]
+        data = {}
+        for name in self.recent_steps[0][2]:
+            stacked = np.stack([fields[name] for _, _, fields in self.recent_steps])
+            data[name] = (('step',) + tuple(state[name].dims), stacked)
+        ds = xr.Dataset(data, coords={'step': steps, 'time': ('step', times)}, attrs={'error': str(error)})
+        ds.to_netcdf(CRASH_PATH)
+        print(f"wrote the last {len(steps)} steps to {CRASH_PATH}", flush=True)
+
+
+# ---- saving and loading the full model state ----------------------------------
+
+def save_checkpoint(state, day, path):
+    """Append the full model state to `path` as one more 'checkpoint' entry (all entries are kept)."""
+    new_file = not os.path.isfile(path)
+    with netCDF4.Dataset(path, 'w' if new_file else 'a') as nc:
+        if new_file:
+            nc.createDimension('checkpoint', None)
+            nc.createVariable('checkpoint', 'i8', ('checkpoint',))      # model day
+            nc.createVariable('restart_time', str, ('checkpoint',))
+        n = len(nc.dimensions['checkpoint'])
+        nc['checkpoint'][n] = day
+        nc['restart_time'][n] = str(state['time'])
+        for name, field in state.items():
+            if not isinstance(field, DataArray):      # skips 'time', saved as restart_time
+                continue
+            values = field.values
+            is_text = values.dtype.kind in 'SU'       # e.g. area_type: 'sea', 'land', 'land_ice'
+            if is_text:
+                values = values.astype(str).astype(object)
+            if new_file:
+                for dim, size in zip(field.dims, values.shape):
+                    if dim not in nc.dimensions:
+                        nc.createDimension(dim, size)
+                var = nc.createVariable(name, str if is_text else values.dtype, ('checkpoint',) + tuple(field.dims))
+                var.setncatts({k: v for k, v in field.attrs.items() if isinstance(v, (str, int, float))})
+            nc[name][n] = values
+
+
+def save_latest(state, day):
+    """Overwrite latest_state.nc. Written to a temporary file first, so a crash mid-write can't corrupt it."""
+    tmp = LATEST_PATH + '.tmp'
+    if os.path.isfile(tmp):
+        os.remove(tmp)
+    save_checkpoint(state, day, tmp)
+    os.replace(tmp, LATEST_PATH)
+
+
+def newest_saved_state():
+    """Whichever of latest_state.nc and the last entry of checkpoints.nc is further along, or None."""
+    best_path, best_day = None, -1
+    for path in (LATEST_PATH, CHECKPOINT_PATH):
+        if not os.path.isfile(path):
+            continue
+        with netCDF4.Dataset(path) as nc:
+            day = int(nc['checkpoint'][-1])
+        if day > best_day:
+            best_path, best_day = path, day
+    return best_path
+
+
+def load_checkpoint(path):
+    """The last state saved in `path`, and its model day."""
+    with xr.open_dataset(path, decode_timedelta=False) as ds:
+        last = ds.isel(checkpoint=-1).load()
+    state = {name: DataArray(da.values, dims=da.dims, attrs=da.attrs)
+             for name, da in last.data_vars.items() if name != 'restart_time'}
+    state['time'] = datetime.datetime.fromisoformat(str(last['restart_time'].values))
+    return state, int(last['checkpoint'].values)
+
+
+# ---- components ---------------------------------------------------------------
+# The dycore only takes TendencyComponents, so the diagnostic-only components
+# below are TendencyComponents that return no tendencies.
+
+class TransparentShortwave(TendencyComponent):
+    """Grey runs: sunlight S0 cos(zenith) reaches the surface unchanged (zero at
+    night), and the surface reflects a fixed albedo straight back to space."""
+    input_properties = {
+        'zenith_angle': {'dims': ['*'], 'units': 'radians'},
+        'area_type': {'dims': ['*'], 'units': 'dimensionless'},
+        'air_pressure_on_interface_levels': {'dims': ['interface_levels', '*'], 'units': 'Pa'},  # for its shape
+    }
+    diagnostic_properties = {
+        'downwelling_shortwave_flux_in_air': {'dims': ['interface_levels', '*'], 'units': 'W m^-2'},
+        'upwelling_shortwave_flux_in_air': {'dims': ['interface_levels', '*'], 'units': 'W m^-2'},
+    }
+    tendency_properties = {}
+
+    def __init__(self, albedo_values, **kwargs):
+        self._s0 = float(get_constant('stellar_irradiance', 'W/m^2'))
+        self._albedo_values = albedo_values
+        self._albedo = None
+        super().__init__(**kwargs)
+
+    def array_call(self, state):
+        if self._albedo is None:      # area_type is static, so look the albedos up once
+            area = np.asarray(state['area_type']).astype(str)
+            self._albedo = np.vectorize(self._albedo_values.get)(area)
+        down = self._s0 * np.maximum(np.cos(state['zenith_angle']), 0.0)
+        shape = state['air_pressure_on_interface_levels'].shape    # same flux at every level
+        return {}, {
+            'downwelling_shortwave_flux_in_air': np.broadcast_to(down, shape).copy(),
+            'upwelling_shortwave_flux_in_air': np.broadcast_to(self._albedo * down, shape).copy(),
+        }
+
+
+class OpticalDepth(TendencyComponent):
+    """climt's Frierson06LongwaveOpticalDepth (tau 6 at the equator, 1.5 at the poles)."""
+    input_properties = Frierson06LongwaveOpticalDepth.input_properties
+    diagnostic_properties = Frierson06LongwaveOpticalDepth.diagnostic_properties
+    tendency_properties = {}
+
+    def __init__(self, **kwargs):
+        self._frierson = Frierson06LongwaveOpticalDepth()
+        super().__init__(**kwargs)
+
+    def array_call(self, state):
+        return {}, self._frierson.array_call(state)
+
+
+def build_components(nx, ny, radiation, condensation, convection_min_layer, damped_levels, damping_days):
+    """The GFS dycore with the physics for `radiation` ('rrtmg' or 'grey'), and the
+    boundary components applied outside it every step."""
+    boundary = {
+        'land_mask': LandMask(),
+        # compute_fluxes=False: BucketHydrology computes the surface fluxes, and
+        # DataOcean's surface_temperature diagnostic would overwrite the land temperature.
+        'data_ocean': DataOcean(sst_dataset=SST_PATH, compute_fluxes=False),
+        'instellation': Instellation(),
+    }
+
+    if radiation == 'rrtmg':
+        # KISS: its McICA cloud sampling is faster at T42 than the default Mersenne Twister
+        radiation_components = [
+            UpdateFrequencyWrapper(RRTMGShortwave(mcica=True, random_number_generator='kissvec'),
+                                   RADIATION_TIME_STEP),
+            UpdateFrequencyWrapper(RRTMGLongwave(mcica=True, random_number_generator='kissvec'),
+                                   RADIATION_TIME_STEP),
+        ]
+    else:
+        radiation_components = [TransparentShortwave(GREY_ALBEDO_VALUES), OpticalDepth(), GrayLongwaveRadiation()]
+
+    # 'bolton': GridScaleCondensation, saturation over liquid; 'huang': HuangCondensation,
+    # the same mixed-phase saturation SimCloud uses for its relative humidity
+    condensation_scheme = {'bolton': GridScaleCondensation, 'huang': HuangCondensation}[condensation]
+
+    components = [
+        # no other component sets surface_specific_humidity (default 0: no evaporation)
+        DiagnosticAsTendency(SurfaceSpecificHumidity()),
+        TimeDifferencingWrapper(BucketHydrology()),
+        *radiation_components,
+        TimeDifferencingWrapper(condensation_scheme()),
+        EmanuelConvection(minimum_convecting_layer=convection_min_layer),
+        DiagnosticAsTendency(LagrangianPressureTendency(ny=ny, nx=nx)),   # omega, for SimCloud's stratocumulus
+    ]
+    if radiation == 'rrtmg':
+        components.append(DiagnosticAsTendency(SimCloud()))      # clouds only affect RRTMG
+    # 'external': mixes BucketHydrology's surface fluxes up, doesn't compute its own.
+    # diffuse='temperature': mixes temperature, as in our runs (climt's default is now dry static energy)
+    components.append(TimeDifferencingWrapper(SimpleBoundaryLayer(surface_fluxes='external',
+                                                                  diffuse='temperature')))
+
+    dycore = GFSDynamicalCore(components, number_of_damped_levels=damped_levels,
+                              damping_timescale=damping_days * 86400)
+    return dycore, boundary
+
+
+# ---- initial state ------------------------------------------------------------
+
+def fresh_state(dycore, land_mask, nx, ny, topography):
+    """Isothermal start with real geography, full buckets and a balanced surface pressure."""
+    state = get_default_state([dycore], grid_state=get_grid(nx=nx, ny=ny))
+    state['surface_temperature'].values[:] = 288.0
+    state['specific_humidity'].values[:] = 0.001
+    # climt's default soil moisture is 0, which gives zero evaporation everywhere (a deadlock)
+    state['lwe_thickness_of_soil_moisture_content'].values[:] = SOIL_MOISTURE_MAX
+    state['soil_layer_thickness'].values[:] = SOIL_LAYER_THICKNESS
+    state.update(land_mask(state))      # real continents and surface height; static, so set once
+
+    set_topography(state, topography, nx, ny)
+    set_balanced_pressure(state)
+    set_rrtmg_surface_albedo(state)
+    save_geography(state, nx, ny)
+    return state
+
+
+def set_topography(state, topography, nx, ny):
+    """'real' keeps LandMask's surface height, 'smoothed' filters it on the grid,
+    'spectral' filters it in spherical harmonics, 'flat' removes it."""
+    phi = state['surface_geopotential'].values      # m^2 s^-2, edited in place
+    if topography == 'flat':
+        phi[:] = 0.0
+    elif topography == 'smoothed':
+        phi[:] = smooth_topography(phi.reshape(ny, nx)).reshape(phi.shape)
+    elif topography == 'spectral':
+        phi[:] = spectral_filter_topography(phi.reshape(ny, nx)).reshape(phi.shape)
+
+    height = phi.reshape(ny, nx) / GRAVITY
+    step_between_latitudes = np.abs(np.diff(height, axis=0)).max()
+    step_between_longitudes = np.abs(height - np.roll(height, 1, axis=1)).max()
+    print(f"topography={topography}: max height {height.max():.0f} m, max height step between "
+          f"neighbouring cells {max(step_between_latitudes, step_between_longitudes):.0f} m", flush=True)
+
+
+def smooth_topography(phi, passes=SMOOTHING_PASSES):
+    """1-2-1 filter in longitude (periodic) then latitude, `passes` times, on (lat, lon)."""
+    p = phi.copy()
+    for _ in range(passes):
+        p = 0.25 * np.roll(p, 1, axis=1) + 0.5 * p + 0.25 * np.roll(p, -1, axis=1)
+        padded = np.concatenate([p[:1], p, p[-1:]])        # repeat the edge rows at the poles
+        p = 0.25 * padded[:-2] + 0.5 * padded[1:-1] + 0.25 * padded[2:]
+    return p
+
+
+def spectral_filter_topography(phi):
+    """Hoskins (1980)-type filter of the surface geopotential, on (lat, lon).
+
+    GFS truncates the topography at T = nx/3 - 2 (T40 at 128x64). Cutting the
+    coastlines off at that wavenumber leaves Gibbs ripples of ~9 degrees all
+    over the sphere, including fake hills over the open ocean, which force
+    fixed patches of rain. Here the field goes to spherical harmonics up to the
+    same truncation, degree n is multiplied by exp(-K [n(n+1) / (T(T+1))]^2)
+    with K chosen so the factor is HOSKINS_FACTOR_AT_TRUNCATION at n = T, and
+    it comes back to the grid. The result has no wavenumbers above T, so the
+    dycore's own truncation leaves it unchanged.
+    """
+    nlat, nlon = phi.shape
+    truncation = int(nlon / 3 - 2)
+    n = np.arange(truncation + 1)
+    strength = -np.log(HOSKINS_FACTOR_AT_TRUNCATION)
+    factors = np.exp(-strength * (n * (n + 1) / (truncation * (truncation + 1)))**2)
+
+    # Gaussian latitudes, as GFS uses. The filter treats north and south alike,
+    # so it does not matter which way round the rows are ordered.
+    sin_lat, weights = np.polynomial.legendre.leggauss(nlat)
+    legendre = orthonormal_legendre(sin_lat, truncation)       # (m, n, lat)
+
+    fourier = np.fft.rfft(phi, axis=1) / nlon                  # (lat, m)
+    filtered = np.zeros_like(fourier)
+    for m in range(truncation + 1):
+        coefficients = 2 * np.pi * (legendre[m] * weights) @ fourier[:, m]    # one per degree n
+        filtered[:, m] = (coefficients * factors) @ legendre[m]
+    return np.fft.irfft(filtered * nlon, n=nlon, axis=1)
+
+
+def orthonormal_legendre(x, truncation):
+    """Associated Legendre functions P[m, n, :] at x = sin(latitude), for
+    0 <= m <= n <= truncation, normalised so the spherical harmonics have unit
+    integral over the sphere. Standard three-term recursion in n."""
+    table = np.zeros((truncation + 1, truncation + 1, x.size))
+    cos_lat = np.sqrt(1.0 - x**2)
+    p_mm = np.full(x.size, 1.0 / np.sqrt(4.0 * np.pi))
+    for m in range(truncation + 1):
+        if m > 0:
+            p_mm = np.sqrt((2 * m + 1) / (2 * m)) * cos_lat * p_mm
+        table[m, m] = p_mm
+        if m + 1 <= truncation:
+            table[m, m + 1] = np.sqrt(2 * m + 3) * x * p_mm
+        for n in range(m + 2, truncation + 1):
+            a = np.sqrt((4 * n**2 - 1) / (n**2 - m**2))
+            b = np.sqrt(((n - 1)**2 - m**2) / (4 * (n - 1)**2 - 1))
+            table[m, n] = a * (x * table[m, n - 1] - b * table[m, n - 2])
+    return table
+
+
+def set_balanced_pressure(state):
+    """Surface pressure in hydrostatic balance with the topography, and the level
+    pressures that follow from it.
+
+    climt's default is 1013 hPa everywhere, a full atmosphere on top of Tibet:
+    a violent first-day adjustment (notes, finding 10). Here ps comes from an
+    isothermal 288 K atmosphere with 1013.25 hPa at sea level, and the level
+    pressures are computed exactly as the dycore does (it checks): hybrid
+    interfaces a + b (ps - p_top), Phillips mid-levels.
+    """
+    phi = state['surface_geopotential'].values
+    ps = 101325.0 * np.exp(-phi / (287.04 * 288.0))
+
+    a = state['atmosphere_hybrid_sigma_pressure_a_coordinate_on_interface_levels'].values
+    b = state['atmosphere_hybrid_sigma_pressure_b_coordinate_on_interface_levels'].values
+    p_top = a[-1]
+    column = (-1,) + (1,) * ps.ndim          # reshape a and b (levels,) to broadcast against ps
+    p_int = a.reshape(column) + b.reshape(column) * (ps - p_top)
+
+    kappa = (get_constant('gas_constant_of_dry_air', 'J kg^-1 K^-1')
+             / get_constant('heat_capacity_of_dry_air_at_constant_pressure', 'J kg^-1 K^-1'))
+    p_below, p_above = p_int[:-1], p_int[1:]
+    p_mid = ((p_below ** (kappa + 1) - p_above ** (kappa + 1))
+             / ((kappa + 1) * (p_below - p_above))) ** (1 / kappa)
+
+    state['surface_air_pressure'].values[:] = ps
+    state['air_pressure_on_interface_levels'].values[:] = p_int
+    state['air_pressure'].values[:] = p_mid
+
+
+def set_rrtmg_surface_albedo(state):
+    """RRTMG's four surface albedos from ALBEDO_VALUES (grey runs don't have them)."""
+    area = state['area_type'].values.astype(str)
+    albedo = np.vectorize(ALBEDO_VALUES.get)(area)
+    for band in ('direct_shortwave', 'diffuse_shortwave', 'direct_near_infrared', 'diffuse_near_infrared'):
+        name = f'surface_albedo_for_{band}'
+        if name in state:
+            state[name].values[:] = albedo
+
+
+def save_geography(state, nx, ny):
+    """Land/sea/land-ice mask and surface geopotential, for the analysis."""
+    xr.Dataset({
+        'area_type': (['lat', 'lon'], state['area_type'].values.astype(str).reshape(ny, nx)),
+        'surface_geopotential': (['lat', 'lon'], state['surface_geopotential'].values.reshape(ny, nx)),
+    }).to_netcdf(GEOGRAPHY_PATH)
+
+
+# ---- every step -----------------------------------------------------------------
+
+def apply_boundary_forcing(state, boundary):
+    """Zenith angle, SST on sea cells, and a full soil-moisture bucket on sea
+    cells. BucketHydrology isn't masked by area_type, so it would otherwise
+    drain the ocean's bucket and throttle ocean evaporation."""
+    state.update(boundary['instellation'](state))
+    state.update(boundary['data_ocean'](state))
+    sea = state['area_type'].values.astype(str) == 'sea'
+    state['lwe_thickness_of_soil_moisture_content'].values[sea] = SOIL_MOISTURE_MAX
+
+
+def set_stratiform_rate(state):
+    """Condensation reports its rain as precipitation_amount (kg m^-2 per step),
+    but BucketHydrology refills soil moisture from stratiform_precipitation_rate,
+    which nothing else sets."""
+    rain = state['precipitation_amount'].to_units('kg m^-2').values    # per step
+    state['stratiform_precipitation_rate'].values[:] = rain / 1000.0 / MODEL_TIME_STEP.total_seconds()  # m s^-1
+
+
+def advance_one_step(state, dycore, boundary):
+    apply_boundary_forcing(state, boundary)
+    diagnostics, state = dycore(state, MODEL_TIME_STEP)
+    state.update(diagnostics)
+    set_stratiform_rate(state)
+    state['time'] += MODEL_TIME_STEP
+    return state
+
+
+def check_sane(state, day):
+    """Fail the moment temperature goes non-physical, instead of an overflow (or segfault) a few steps later."""
+    lo, hi = SANITY_BOUNDS
+    for name in ('air_temperature', 'surface_temperature'):
+        arr = state[name].values
+        if np.all(np.isfinite(arr)) and arr.min() >= lo and arr.max() <= hi:
+            continue
+        coldest = np.unravel_index(np.nanargmin(arr), arr.shape)
+        hottest = np.unravel_index(np.nanargmax(arr), arr.shape)
+        raise RuntimeError(f"{name} out of bounds on day {day}: min={np.nanmin(arr):.2f} K at {coldest}, "
+                           f"max={np.nanmax(arr):.2f} K at {hottest}")
+
+
+def is_checkpoint_time(t):
+    return t.month in CHECKPOINT_MONTHS and t.day == 1 and t.hour == 0 and t.minute == 0
+
+
+def print_daily_report(state, day, seconds_elapsed):
+    ts = state['surface_temperature'].values
+    max_q = state['specific_humidity'].values.max() * 1000
+    line = f"  day {day:4d}: Ts=[{ts.min():.1f},{ts.max():.1f}] K  max_q={max_q:.3f} g/kg  "
+    if 'cloud_area_fraction_in_atmosphere_layer' in state:
+        line += f"mean_cf={state['cloud_area_fraction_in_atmosphere_layer'].values.mean():.4f}  "
+    print(line + f"({seconds_elapsed:.0f}s)", flush=True)
+
+
+# ---- the run ------------------------------------------------------------------
+
+def run(days, nx, ny, radiation='rrtmg', condensation='bolton', topography='real', restart=False,
+        snapshot_hours=0, convection_min_layer=CONVECTION_MIN_LAYER, damped_levels=DAMPED_LEVELS,
+        damping_days=DAMPING_DAYS):
+    os.makedirs(OUT_DIR, exist_ok=True)
+    set_constant('stellar_irradiance', value=1367, units='W m^-2')
+
+    # The atmosphere's mass is set by reference_air_pressure, which must be set
+    # before the dycore is built. A restart keeps the saved run's mass.
+    if restart:
+        path = newest_saved_state()
+        if path is None:
+            raise SystemExit(f"--restart given but no {LATEST_PATH} or {CHECKPOINT_PATH} found")
+        state, start_day = load_checkpoint(path)
+        weights = np.cos(np.radians(state['latitude'].values))
+        reference_pressure = float((state['surface_air_pressure'].values * weights).sum() / weights.sum())
+    else:
+        reference_pressure = REFERENCE_SURFACE_PRESSURE
+    set_constant('reference_air_pressure', value=reference_pressure, units='Pa')
+
+    dycore, boundary = build_components(nx, ny, radiation, condensation, convection_min_layer,
+                                        damped_levels, damping_days)
+    print(f"{radiation} radiation, grid {nx}x{ny}, condensation={condensation}, "
+          f"global-mean surface pressure {reference_pressure / 100:.1f} hPa, "
+          f"convection from level {convection_min_layer}, top {damped_levels} levels damped ({damping_days:g} d), "
+          f"output -> {OUT_DIR}", flush=True)
+
+    if restart:
+        print(f"Resuming from day {start_day} ({os.path.basename(path)}), advancing {days} more days", flush=True)
+        if topography != 'real':
+            print('note: --topography only applies to a fresh start; a restart keeps the saved one', flush=True)
+    else:
+        for old_output in (CHECKPOINT_PATH, LATEST_PATH, SNAPSHOT_PATH, GEOGRAPHY_PATH, DAILY_PATH, MONTHLY_PATH):
+            if os.path.isfile(old_output):
+                os.remove(old_output)
+        state = fresh_state(dycore, boundary['land_mask'], nx, ny, topography)
+        start_day = 0
+
+    surface_dims = tuple(state['surface_temperature'].dims)
+    level_dims = tuple(state['air_temperature'].dims)    # every monthly field is on the mid levels
+    daily_means = PeriodMeans(DAILY_PATH, daily_fields,
+                              lambda t: datetime.datetime(t.year, t.month, t.day), surface_dims)
+    monthly_means = PeriodMeans(MONTHLY_PATH, monthly_fields,
+                                lambda t: datetime.datetime(t.year, t.month, 1), level_dims)
+    snapshots = Snapshots(SNAPSHOT_PATH, snapshot_hours) if snapshot_hours else None
+    crash = CrashRecorder()
+
+    t0 = walltime.time()
+    for i in range(days * STEPS_PER_DAY):
+        step = i + 1
+        day = start_day + i // STEPS_PER_DAY + 1
+        try:
+            state = advance_one_step(state, dycore, boundary)
+            crash.add(state, step)
+            check_sane(state, day)
+        except Exception as error:
+            crash.dump(state, error)
+            raise
+
+        daily_means.add(state)
+        monthly_means.add(state)
+        if snapshots is not None and snapshots.due(state['time']):
+            snapshots.write(state)
+        if is_checkpoint_time(state['time']):
+            save_checkpoint(state, day, CHECKPOINT_PATH)
+            print(f"  saved checkpoint, day {day}", flush=True)
+
+        end_of_day = step % STEPS_PER_DAY == 0
+        if end_of_day:
+            monthly_means.flush()    # partial month, so a restart from latest_state.nc continues it
+            save_latest(state, day)
+            print_daily_report(state, day, walltime.time() - t0)
+
+    daily_means.flush()
+    monthly_means.flush()
+    save_checkpoint(state, start_day + days, CHECKPOINT_PATH)
+    print(f"Done: {days} days -> {OUT_DIR}", flush=True)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--radiation', choices=['rrtmg', 'grey'], default='rrtmg',
+                        help="rrtmg: RRTMG + SimCloud clouds; grey: grey longwave, transparent to sunlight, no clouds")
+    parser.add_argument('--days', type=int, default=365)
+    parser.add_argument('--nx', type=int, default=128, help="T42-equivalent default")
+    parser.add_argument('--ny', type=int, default=64)
+    parser.add_argument('--restart', action='store_true', help="continue from the newest saved state in --out-dir")
+    parser.add_argument('--snapshot-hours', type=int, default=0,
+                        help="instantaneous 3D fields every N hours in snapshots.nc (0 = off; 18 recommended)")
+    parser.add_argument('--smoke-test', action='store_true', help="1 day on a 32x16 grid")
+    parser.add_argument('--out-dir', default=OUT_DIR, help="output folder (one per run)")
+    parser.add_argument('--condensation', choices=['bolton', 'huang'], default='bolton',
+                        help="grid-scale condensation scheme; keep the same one when using --restart")
+    parser.add_argument('--topography', choices=['real', 'smoothed', 'spectral', 'flat'], default='real',
+                        help="surface height for a fresh start (land/sea mask unchanged); "
+                             "'spectral' removes the Gibbs ripples GFS's truncation makes")
+    parser.add_argument('--convection-min-layer', type=int, default=CONVECTION_MIN_LAYER,
+                        help="lowest level Emanuel convection may start from (1 = bottom layer)")
+    parser.add_argument('--damped-levels', type=int, default=DAMPED_LEVELS,
+                        help="levels from the top with Rayleigh damping of the winds")
+    parser.add_argument('--damping-days', type=float, default=DAMPING_DAYS,
+                        help="timescale of that damping, days")
+    args = parser.parse_args()
+
+    set_output_directory(os.path.abspath(args.out_dir))
+    if args.smoke_test:
+        args.days, args.nx, args.ny = 1, 32, 16
+    run(args.days, args.nx, args.ny, radiation=args.radiation, condensation=args.condensation,
+        topography=args.topography, restart=args.restart, snapshot_hours=args.snapshot_hours,
+        convection_min_layer=args.convection_min_layer, damped_levels=args.damped_levels,
+        damping_days=args.damping_days)

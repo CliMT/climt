@@ -464,6 +464,14 @@
 !      call rrtmg_lw_ini(cpdair)
 
 !  This is the main longitude/column loop within RRTMG.
+!$OMP PARALLEL DO DEFAULT(PRIVATE) SHARED(ncol, nlay, icld, idrv, &
+!$OMP   play, plev, tlay, tlev, tsfc, h2ovmr, o3vmr, co2vmr, ch4vmr, &
+!$OMP   n2ovmr, o2vmr, cfc11vmr, cfc12vmr, cfc22vmr, ccl4vmr, emis, &
+!$OMP   inflglw, iceflglw, liqflglw, cldfmcl, ciwpmcl, clwpmcl, &
+!$OMP   reicmcl, relqmcl, taucmcl, tauaer, uflx, dflx, hr, uflxc, &
+!$OMP   dflxc, hrc, duflx_dt, duflxc_dt, oneminus, pi, fluxfac, &
+!$OMP   heatfac, ng, ngb, nspa, nspb, wavenum1, wavenum2, delwave, &
+!$OMP   istart, iend, iout, iaer, ims)
       do iplon = 1, ncol
 
 !  Prepare atmospheric profile from GCM for use in RRTMG, and define
@@ -572,6 +580,7 @@
 
 ! End longitude/column loop
       enddo
+!$OMP END PARALLEL DO
 
       end subroutine rrtmg_lw
 

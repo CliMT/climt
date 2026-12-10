@@ -18,9 +18,14 @@ from .rrtmg import RRTMGLongwave, RRTMGShortwave
 from .sea_ice import SeaIce
 from .second_best import SecondBEST
 from .simple_boundary_layer import SimpleBoundaryLayer
+from .socrates import SocratesLongwave, SocratesShortwave
 from .simple_physics import SimplePhysics
 from .slab_surface import SlabSurface
 from .surface_ice import IceSheet
+from .simcloud import SimCloud, SimCloudCondensation, HuangCondensation
+from .lagrangian_pressure_tendency import LagrangianPressureTendency
+from .surface_specific_humidity import SurfaceSpecificHumidity
+from .diagnostic_as_tendency import DiagnosticAsTendency
 
 __all__ = (
     Frierson06LongwaveOpticalDepth,
@@ -31,6 +36,8 @@ __all__ = (
     SimplePhysics,
     RRTMGLongwave,
     RRTMGShortwave,
+    SocratesLongwave,
+    SocratesShortwave,
     EmanuelConvection,
     EmanuelConvectionPython,
     SlabSurface,
@@ -47,4 +54,10 @@ __all__ = (
     LandIce,
     DataOcean,
     SimpleBoundaryLayer,
+    SimCloud,
+    SimCloudCondensation,
+    HuangCondensation,
+    LagrangianPressureTendency,
+    SurfaceSpecificHumidity,
+    DiagnosticAsTendency,
 )

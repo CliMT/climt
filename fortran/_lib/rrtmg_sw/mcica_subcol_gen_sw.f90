@@ -131,6 +131,8 @@
 
 ! Stochastic cloud generator variables [mcica]
       integer(kind=im), parameter :: nsubcsw = ngptsw ! number of sub-columns (g-point intervals)
+      integer(kind=im), parameter :: chunk = 16         ! columns per OpenMP chunk (kissvec only)
+      integer(kind=im) :: i0, i1, irng_chunk
       integer(kind=im) :: ilev                        ! loop index
 
       real(kind=rb) :: pmid(ncol,nlay)                ! layer pressures (Pa) 
@@ -171,9 +173,28 @@
 !      enddo
 
 !  Generate the stochastic subcolumns of cloud optical properties for the shortwave;
-      call generate_stochastic_clouds_sw (ncol, nlay, nsubcsw, icld, irng, pmid, cldfrac, clwp, ciwp, &
+      if (irng .eq. 0) then
+! OpenMP over chunks of columns. kissvec seeds every column from its own
+! pressures and everything after is per column, so the result is bit-identical
+! to one call over all columns, at any thread count. Mersenne Twister draws
+! from one sequence shared by all columns, so it stays serial (else branch).
+!$OMP PARALLEL DO DEFAULT(SHARED) PRIVATE(i1, irng_chunk) SCHEDULE(DYNAMIC)
+         do i0 = 1, ncol, chunk
+            i1 = min(i0 + chunk - 1, ncol)
+            irng_chunk = 0
+            call generate_stochastic_clouds_sw (i1 - i0 + 1, nlay, nsubcsw, icld, irng_chunk, &
+                               pmid(i0:i1,:), cldfrac(i0:i1,:), clwp(i0:i1,:), ciwp(i0:i1,:), &
+                               tauc(:,i0:i1,:), ssac(:,i0:i1,:), asmc(:,i0:i1,:), fsfc(:,i0:i1,:), &
+                               cldfmcl(:,i0:i1,:), clwpmcl(:,i0:i1,:), ciwpmcl(:,i0:i1,:), &
+                               taucmcl(:,i0:i1,:), ssacmcl(:,i0:i1,:), asmcmcl(:,i0:i1,:), fsfcmcl(:,i0:i1,:), &
+                               permuteseed)
+         enddo
+!$OMP END PARALLEL DO
+      else
+         call generate_stochastic_clouds_sw (ncol, nlay, nsubcsw, icld, irng, pmid, cldfrac, clwp, ciwp, &
                                tauc, ssac, asmc, fsfc, cldfmcl, clwpmcl, ciwpmcl, &
                                taucmcl, ssacmcl, asmcmcl, fsfcmcl, permuteseed)
+      endif
 
       end subroutine mcica_subcol_sw
 
