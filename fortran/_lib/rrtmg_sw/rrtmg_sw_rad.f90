@@ -407,6 +407,7 @@
       integer(kind=im) :: imca                ! flag for mcica [0=off, 1=on]
 
       real(kind=rb) :: zepsec, zepzen         ! epsilon
+      logical :: serial_columns               ! run the column loop on one thread (see below)
       real(kind=rb) :: zdpgcp                 ! flux to heating conversion ratio
 
 ! Atmosphere
@@ -613,7 +614,14 @@
 ! This is the main longitude/column loop in RRTMG.
 ! Modify to loop over all columns (nlon) or over daylight columns
 
-!$OMP PARALLEL DO DEFAULT(PRIVATE) SHARED(ncol, nlay, icld, iaer, &
+! inatm_sw rescales indsolvar in place, once per column, so each column starts
+! from the previous column's values. Unless that rescaling is a no-op
+! (amplitudes exactly 1), the columns depend on their order: run them on one
+! thread then, so the results match the serial code.
+      serial_columns = .false.
+      if (present(indsolvar)) serial_columns = any(indsolvar .ne. 1.0_rb)
+
+!$OMP PARALLEL DO IF(.not. serial_columns) DEFAULT(PRIVATE) SHARED(ncol, nlay, icld, iaer, &
 !$OMP   play, plev, tlay, tlev, tsfc, h2ovmr, o3vmr, co2vmr, ch4vmr, &
 !$OMP   n2ovmr, o2vmr, asdir, asdif, aldir, aldif, coszen, adjes, &
 !$OMP   dyofyr, scon, isolvar, inflgsw, iceflgsw, liqflgsw, cldfmcl, &
