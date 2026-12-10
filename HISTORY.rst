@@ -5,22 +5,112 @@ History
 Unreleased
 ----------
 
+* **New feature** — Differentiable JAX kernels for ``EmanuelConvectionPython``
+  and ``CorkLongwaveRadiation`` (7-D pre-mixed correlated-k path), merged from
+  ``jax-research`` behind parity tests against the numba reference kernels
+  (``rtol = atol = 1e-10`` for Emanuel; ``rtol = 1e-6`` for CORK longwave) and
+  available via the optional ``climt[jax]`` extra (``jax>=0.10.1``,
+  ``jaxlib>=0.10.1``). JAX is imported lazily so ``import climt`` never loads
+  JAX or mutates its global configuration; calling a JAX kernel with 64-bit
+  mode disabled raises ``JaxPrecisionError`` with the fix, and uncovered CORK
+  configurations raise explicit ``NotImplementedError`` messages. Vectorising
+  the Emanuel JAX kernel's per-level loops reduced its traced graph from
+  63,262 to 2,983 forward equations (180,701 to 5,152 for ``jax.grad``) and
+  cut CPU gradient first-call compile time from ~751 s to ~2.5 s (pinned by
+  ``tests/test_emanuel_jax_budget.py``).
+
+* **Column models on raw arrays** — new ``climt.build_column_model`` compiles
+  tendency, diagnostic and stepper components once against an example state
+  and returns a ``climt.ColumnModel`` whose ``step``/``run`` reproduce the
+  sympl loop (Euler or Adams-Bashforth, prescribed quantities) on NumPy
+  arrays; ``run`` returns a ``climt.RunResult`` with ``to_xarray()``.
+  ``GrayLongwaveRadiation`` and ``DryConvectiveAdjustment`` now read their
+  constants once at construction, as ``SimplePhysics`` does: construct a new
+  one after changing constants.
+
+* **Scenarios** — ``build_column_model(..., scenarios=climt.Scenarios(n, inputs,
+  parameters))`` runs ``n`` single-column scenarios as the columns of one model
+  (a one-column state is expanded along ``lon``), with per-scenario inputs,
+  per-column parameters and grouped parameters
+  (``RRTMGShortwave.grouped_parameters = {"stellar_irradiance": ...}``; the
+  non-McICA path now re-initialises the Fortran when the solar constant
+  changes). ``ColumnModel.to_state(scenario=i)`` returns one column. A
+  ``UnytTimeDelta`` timestep now works. A scenario input carrying units
+  (a unyt array, or a ``DataArray`` with ``units``) is converted to the
+  state's units at build time (e.g. ``degC`` to ``K``); a scenario parameter
+  carrying units is refused.
+
+* **Threads** — ``build_column_model(..., threads=None)`` chooses numba's
+  thread count for ``ColumnModel.run`` (1 below ``PARALLEL_MIN_COLUMNS``
+  columns, else ``NUMBA_NUM_THREADS``); ``run`` restores the previous count on
+  exit, also on an exception. ``benchmarks/scm_build.py`` (results in
+  ``benchmarks/results/scm_build.json``) shows negligible threading gains
+  for the GMD column (within about 8%, with no consistent sign), since RRTMG
+  runs serially; ``PARALLEL_MIN_COLUMNS``
+  stays at 32.
+  New user-guide page "Column ensembles" and example
+  ``examples/scm_ensemble.py``.
+
+* **RRTMGShortwave solar constant (behaviour change, sympl path too)** —
+  ``RRTMGShortwave`` now re-initialises the Fortran when its solar constant
+  changes, so two instances with different stellar irradiance each use their
+  own value. Before, the value of the last-constructed instance was used by all.
+
+* **Per-column Emanuel parameters** — ``EmanuelConvectionPython``'s numba
+  kernel takes per-column parameter arrays (all ``EmanuelParams`` fields
+  except ``IPBL``, ``MINORIG``, ``DELT0`` and ``RD``) and has serial and parallel
+  variants. New ``climt.with_parameters`` returns a copy of
+  a component with per-column values for its declared parameters.
+
+* **Requires climt-fortran 2.0** — climt now needs ``climt-fortran>=2,<3``
+  (interface version 2): cffi, no Cython; simple physics and dcmip removed
+  from it, now numba in climt. climt-fortran 2 depends on numba, so
+  installing climt where climt-fortran wheels exist pulls numba in.
+
+* **Numba ports** — ``SimplePhysics`` and ``DcmipInitialConditions`` now run
+  on numba and no longer need ``climt-fortran``, so they also work in Pyodide.
+  ``SimplePhysics``'s kernel takes per-column parameter arrays. Four
+  behaviour changes. ``SimplePhysics`` reads its constants once at
+  construction instead of on every call, so a constant changed afterwards
+  (with ``climt.set_constants_from_dict`` or ``sympl.set_constant``) does
+  not reach an existing ``SimplePhysics``; construct a new one after
+  changing constants. The Fortran's "Using internal values" message, printed
+  on every ``SimplePhysics`` call with internal SST, is gone.
+  ``DcmipInitialConditions`` reads ``add_perturbation`` as a truth value:
+  the wrapper used to test ``perturb is True``, so ``add_perturbation=1`` or
+  ``numpy.True_`` silently gave no perturbation. With
+  ``surface_fluxes=False`` and ``boundary_layer=True``, the boundary-layer
+  diffusivities Km and Ke are now zero, so the boundary layer does no
+  diffusion; the Fortran read uninitialised memory there.
+  The internal SST (``use_external_surface_temperature=False``) is fixed. Two
+  bugs inherited from the Fortran made it wrong. ``simulate_cyclone`` was
+  inverted: ``True`` gave the latitude-dependent SST of the moist baroclinic
+  wave, and ``False`` gave the constant 302.15 K of the tropical cyclone test.
+  The latitude-dependent formula also received latitude in degrees, though it
+  is written for radians. Now ``simulate_cyclone=True`` gives the constant
+  302.15 K, and ``False`` gives the latitude-dependent SST, computed in
+  radians. Results with an external SST (the default) are unchanged.
+
 * **Packaging** — climt is now a pure-Python package. The compiled extensions
-  (RRTMG, Fortran Emanuel convection, SimplePhysics, DCMIP initial conditions)
-  moved to the companion package ``climt-fortran``, which pip installs
-  automatically; on platforms without binaries it installs as an empty stub.
-  ``climt.list_components()`` reports which components are available and why
-  not, and using an unavailable one raises ``climt.FortranUnavailableError``
-  (an ``ImportError``) naming the fix. numba is an optional extra,
-  ``pip install "climt[numba]"``. Python 3.10 or newer is declared, and
-  ``setup.py`` is removed in favour of ``pyproject.toml``.
-  ``climt.has_fortran_extensions()`` now returns ``True`` only when all five
+  (RRTMG and Fortran Emanuel convection) moved to the companion package
+  ``climt-fortran``; climt requires ``climt-fortran>=2,<3``, which pip
+  installs automatically everywhere except Pyodide (emscripten). Simple
+  physics and DCMIP initial conditions are numba code in climt itself, not
+  in ``climt-fortran``. On platforms without binaries ``climt-fortran``
+  installs as a stub. ``climt.list_components()`` reports which components
+  are available and why not, and using an unavailable one raises
+  ``climt.FortranUnavailableError`` (an ``ImportError``) naming the fix.
+  climt itself still lists numba as the optional extra
+  ``pip install "climt[numba]"``, but ``climt-fortran`` 2 requires numba, so
+  any install with compiled ``climt-fortran`` has it. Python 3.10 or newer is
+  declared, and ``setup.py`` is removed in favour of ``pyproject.toml``.
+  ``climt.has_fortran_extensions()`` now returns ``True`` only when all the
   extension modules load; it used to check only ``_simple_physics``. The
   ``CLIMT_PURE_PYTHON`` build variable is still accepted but does nothing,
   since every climt build is now pure Python. For a development install,
   ``pip install ./fortran`` (or ``CLIMT_FORTRAN_STUB=1 pip install ./fortran``
   without a Fortran toolchain) must come before ``pip install -e .`` until
-  ``climt-fortran`` 1.0.0 is published on PyPI.
+  ``climt-fortran`` 2.0.0 is published on PyPI.
 
 * **Fix (behaviour change)** — ``SimpleBoundaryLayer`` diffuses dry static
   energy ``Cp T + g z`` instead of temperature, as Frierson, Held &

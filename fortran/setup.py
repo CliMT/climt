@@ -2,22 +2,23 @@
 # -*- coding: utf-8 -*-
 """Build script for climt-fortran, the compiled extensions used by climt.
 
+The compiled modules are cffi modules (``_cffi_build.py``, next to this file)
+linked against the static Fortran libraries built in ``_lib/``.
+
 Set ``CLIMT_FORTRAN_STUB=1`` to build a stub: a pure-Python wheel with no
-compiled extensions, which needs no compilers, Cython or numpy.
+compiled extensions, which needs no compilers, cffi or numpy.
 """
 
 import atexit
-import glob
 import os
-import platform
-import re
 import shutil
-import subprocess
+import sys
 import tempfile
 
-from setuptools import Extension, setup
+from setuptools import setup
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
 STUB = os.environ.get("CLIMT_FORTRAN_STUB") == "1"
 
 with open(os.path.join(HERE, "README.rst")) as readme_file:
@@ -25,7 +26,7 @@ with open(os.path.join(HERE, "README.rst")) as readme_file:
 
 metadata = dict(
     name="climt-fortran",
-    version="1.0.0",
+    version="2.0.0",
     description="Compiled Fortran extensions for climt",
     long_description=readme,
     long_description_content_type="text/x-rst",
@@ -52,146 +53,42 @@ def fresh_build_base():
     return path
 
 
-# Find first gcc directory
-def find_homebrew_gcc():
-    # Check both standard Homebrew locations
-    paths = ["/opt/homebrew/Cellar/gcc*", "/usr/local/Cellar/gcc*"]
-    candidates = []
-    for path in paths:
-        candidates.extend(glob.glob(path))
-
-    if candidates:
-        # Prefer the newest version if multiple are found
-        candidates.sort(reverse=True)
-        print(f"Found Homebrew GCC candidates: {candidates}")
-        return candidates[0]
-
-    print("Warning: Could not find Homebrew GCC in standard locations.")
-    return None
+STALE_MODULES = ("_emanuel_convection", "_rrtmg_lw", "_rrtmg_sw")
 
 
-# Platform specific settings
-def guess_compiler_name(env_name):
+def remove_stale_extensions():
+    """Delete climt-fortran 1.x extension modules left in an in-place checkout.
 
-    search_string = ""
-    if env_name == "FC":
-        search_string = r"gfortran-\d+$"
-    if env_name == "CC":
-        search_string = r"gcc-\d+$"
-
-    gcc_dir = find_homebrew_gcc()
-    if gcc_dir:
-        # Search deeply in the found gcc directory for bin/
-        for root, dirs, files in os.walk(gcc_dir):
-            if not root.endswith("/bin"):  # Optimization: Only look in bin directories
-                continue
-
-            for line in files:
-                if re.match(search_string, line):
-                    print(f"Guessing {env_name} = {line} from {root}")
-                    os.environ[env_name] = os.path.join(root, line)
-                    return  # Stop after finding one
+    A 1.x build left ``climt_fortran/_rrtmg_lw.cpython-*.so`` (and so on)
+    next to the 2.x ``_rrtmg_lw.py``; extension modules win over ``.py``
+    files on import, so the stale one would shadow the new wrapper. Only
+    files whose module name is exactly one of ``STALE_MODULES`` are removed;
+    the ``_*_cffi`` modules are never touched.
+    """
+    package = os.path.join(HERE, "climt_fortran")
+    for filename in sorted(os.listdir(package)):
+        if (filename.partition(".")[0] in STALE_MODULES and "_cffi" not in filename
+                and filename.endswith((".so", ".pyd"))):
+            print("climt-fortran: removing stale 1.x extension " + filename)
+            os.remove(os.path.join(package, filename))
 
 
 def compiled_build():
-    """setup() arguments for the real build: the five extensions and the commands that build _lib first."""
-    import numpy as np
-    from Cython.Build.Distutils import build_ext as native_build_ext
+    """setup() arguments for the real build: the cffi modules, and the
+    commands that build _lib first."""
+    from setuptools.command.build_ext import build_ext as native_build_ext
 
     try:
         from setuptools.command.bdist_wheel import bdist_wheel as native_bdist_wheel
     except ImportError:
         from wheel.bdist_wheel import bdist_wheel as native_bdist_wheel
 
-    operating_system = platform.system()
-
-    libraries = ["m", "gfortran"]
-    default_link_args = []
-    default_compile_args = []
-
-    if operating_system == "Linux":
-        libraries = ["m", "gfortran", "rt"]
-        default_link_args = ["-lgfortran", "-lm"]
-
-    compiled_path = os.path.join(HERE, "_lib")
-    lib_path_list = [os.path.join(compiled_path, operating_system + "/")]
-    inc_path = os.path.join(compiled_path, "include")
-    include_dirs = [np.get_include(), inc_path]
-
-    # Attempt to guess compilers on Darwin if not set
-    if operating_system == "Darwin":
-        if "FC" not in os.environ:
-            guess_compiler_name("FC")
-        if "CC" not in os.environ:
-            guess_compiler_name("CC")
-
-    if "FC" not in os.environ:
-        os.environ["FC"] = "gfortran"
-        os.environ["F77"] = "gfortran"
-
-    if "CC" not in os.environ:
-        os.environ["CC"] = "gcc"
-
-    if "CLIMT_OPT_FLAGS" not in os.environ:
-        os.environ["CLIMT_OPT_FLAGS"] = "-O3"
-
-    if operating_system == "Windows":
-        os.environ["CC"] = "gcc.exe"
-        os.environ["FC"] = "gfortran.exe"
-        os.environ["AR"] = "gcc-ar.exe"
-        libraries = []
-        default_link_args = ["-l:libgfortran.a", "-l:libquadmath.a", "-l:libm.a"]
-        default_compile_args = ["-DMS_WIN64"]
-
-    os.environ["FFLAGS"] = "-fPIC -fno-range-check " + os.environ["CLIMT_OPT_FLAGS"]
-    os.environ["CFLAGS"] = "-fPIC " + os.environ["CLIMT_OPT_FLAGS"]
-
-    if operating_system == "Darwin":
-        gcc_dir = find_homebrew_gcc()
-        if gcc_dir:
-            # Find libgfortran.a so the extensions can link against it
-            for root, dirs, files in os.walk(gcc_dir):
-                if "lib" not in root:
-                    continue  # Optimization
-                for line in files:
-                    if re.match(r"libgfortran\.a", line):
-                        # Avoid i386 libs on 64bit systems
-                        if "i386" not in root:
-                            if root not in lib_path_list:
-                                lib_path_list.append(root)
-
-        if "MACOSX_DEPLOYMENT_TARGET" not in os.environ:
-            os.environ["FFLAGS"] += " -mmacosx-version-min=10.9"
-            os.environ["CFLAGS"] += " -mmacosx-version-min=10.9"
-        default_link_args = []
-        os.environ["LDSHARED"] = os.environ["CC"] + " -bundle -undefined dynamic_lookup"
-
-    print("Compilers: ", os.environ.get("CC"), os.environ.get("FC"))
-    print("LDSHARED: ", os.environ.get("LDSHARED"))
-    print("FFLAGS: ", os.environ.get("FFLAGS"))
-    print("Lib Paths: ", lib_path_list)
-
-    def build_libraries():
-        """Build the static Fortran libraries in _lib with make."""
-        curr_dir = os.getcwd()
-        os.chdir(compiled_path)
-        os.environ["PWD"] = compiled_path
-
-        cmd = ["make", "CLIMT_ARCH=" + operating_system]
-        print(f"Building libraries in {compiled_path}")
-        print(f"Command: {cmd}")
-
-        ret = subprocess.call(cmd)
-
-        os.chdir(curr_dir)
-        os.environ["PWD"] = curr_dir
-
-        if ret != 0:
-            raise RuntimeError(f"Library build failed with exit code {ret}")
+    from _build_config import build_static_libraries
 
     class climt_build_ext(native_build_ext):
         def run(self):
-            build_libraries()
+            remove_stale_extensions()
+            build_static_libraries()
             native_build_ext.run(self)
 
     class climt_bdist_wheel(native_bdist_wheel):
@@ -199,30 +96,13 @@ def compiled_build():
             self.run_command("build")
             native_bdist_wheel.run(self)
 
-    def fortran_extension(name, library, openmp=False):
-        """An extension climt_fortran.<name> built from climt_fortran/<name>.pyx and _lib/<system>/<library>."""
-        openmp_flags = ["-fopenmp"] if openmp else []
-        return Extension(
-            "climt_fortran." + name,
-            sources=["climt_fortran/" + name + ".pyx"],
-            libraries=libraries,
-            include_dirs=include_dirs,
-            extra_compile_args=default_compile_args + openmp_flags,
-            library_dirs=lib_path_list,
-            extra_link_args=[os.path.join(lib_path_list[0], library)] + openmp_flags + default_link_args,
-        )
-
-    ext_modules = [
-        fortran_extension("_simple_physics", "libsimple_physics.a"),
-        fortran_extension("_emanuel_convection", "libemanuel.a"),
-        fortran_extension("_rrtmg_lw", "librrtmg_lw.a", openmp=True),
-        fortran_extension("_rrtmg_sw", "librrtmg_sw.a", openmp=True),
-        fortran_extension("_dcmip", "libdcmip.a"),
-    ]
-
     return dict(
-        install_requires=["numpy>=1.16.0"],
-        ext_modules=ext_modules,
+        # numba: the wrappers call Fortran from njit kernels (speed).
+        install_requires=["numpy>=1.16.0", "cffi>=1.17", "numba>=0.59.0"],
+        # Each entry builds climt_fortran._<name>_cffi. cffi wraps the
+        # build_ext below, so _lib is still built first.
+        cffi_modules=["_cffi_build.py:emanuel_ffi", "_cffi_build.py:rrtmg_lw_ffi",
+                      "_cffi_build.py:rrtmg_sw_ffi"],
         cmdclass={
             "build_ext": climt_build_ext,
             "bdist_wheel": climt_bdist_wheel,
@@ -231,9 +111,9 @@ def compiled_build():
 
 
 if STUB:
-    # No Cython, no numpy, no extensions, no custom commands. Only Python
+    # No cffi, no numpy, no extensions, no custom commands. Only Python
     # modules of the package go into the wheel: package data is off, so
-    # in-place .so/.c/.pyx files next to __init__.py are not collected.
+    # in-place .so files next to __init__.py are not collected.
     setup(
         **metadata,
         install_requires=[],

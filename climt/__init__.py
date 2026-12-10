@@ -36,6 +36,7 @@ from ._components import (
     SocratesShortwave,
 )
 from ._core import (
+    CompileError,
     ConstantNotFoundError,
     FortranUnavailableError,
     UnytBackend,
@@ -44,6 +45,12 @@ from ._core import (
     bolton_dqsat_dT,
     bolton_q_sat,
     calculate_q_sat,
+    compile_component,
+    build_column_model,
+    with_parameters,
+    ColumnModel,
+    RunResult,
+    Scenarios,
     fortran_status,
     get_constant_checked,
     get_default_state,
@@ -118,6 +125,13 @@ __all__ = (
     DiagnosticAsTendency,
     show_versions,
     list_components,
+    compile_component,
+    CompileError,
+    build_column_model,
+    with_parameters,
+    ColumnModel,
+    RunResult,
+    Scenarios,
 )
 
 
