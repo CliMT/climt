@@ -1,6 +1,7 @@
 import sys
 import numpy as np
 import climt
+import sympl
 from sympl import register_tracer, get_tracer_names
 from sympl._core.tracers import reset_tracers, reset_packers
 from climt import SimCloud
@@ -10,6 +11,9 @@ from sympl import DataArray
 from datetime import datetime, timedelta
 
 def test_simcloud_gfs_tracer():
+    # Other test modules switch sympl to UnytBackend on import, and the GFS core
+    # works on DataArray states, so set the backend here (conftest restores it).
+    sympl.set_backend(sympl.DataArrayBackend())
     print("Setting up GFS Tracer Advection and Conservation Test...")
     
     reset_tracers()

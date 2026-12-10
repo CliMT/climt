@@ -828,6 +828,11 @@ default_values = {
         "units": "kg/kg",
         "domain": "atmosphere",
     },
+    "lagrangian_tendency_of_air_pressure": {
+        "value": 0.0,
+        "units": "Pa s^-1",
+        "domain": "atmosphere",
+    },
     "cloud_ice_particle_size": {
         "value": 20.0,
         "units": "micrometer",
@@ -1075,13 +1080,6 @@ def get_init_diagnostic(name, grid_state):
             dtype=default_values[name[:-20]].get("dtype", None),
             domain=default_values[name[:-20]]["domain"] + "_interface",
         )
-    elif name.startswith("mole_fraction_of_") and name.endswith("_in_air"):
-        return ConstantDefaultValue(
-            name,
-            0.0,
-            "dimensionless",
-            domain="atmosphere",
-        )
     # If it isn't, check if there is a diagnostic defined in some library of DiagnosticComponent
     # classes (probably a list stored here) that can calculate the quantity,
     # and return that one.
@@ -1089,6 +1087,16 @@ def get_init_diagnostic(name, grid_state):
         for diag in init_diagnostics:
             if name in diag.diagnostic_properties:
                 return diag
+    # Any other trace gas (e.g. the extra gases SOCRATES reads) defaults to
+    # zero. This must come after the diagnostics above, which give ozone its
+    # profile.
+    if name.startswith("mole_fraction_of_") and name.endswith("_in_air"):
+        return ConstantDefaultValue(
+            name,
+            0.0,
+            "dimensionless",
+            domain="atmosphere",
+        )
     # If it still isn't, raise an exception because we can't calculate it.
     raise NotImplementedError(
         "No initialization method for quantity name {}".format(name)

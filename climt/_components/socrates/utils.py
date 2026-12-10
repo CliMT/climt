@@ -2,6 +2,19 @@ import os
 import numpy as np
 
 
+def load_runesfile():
+    """Import the compiled SOCRATES wrapper, only when a SOCRATES component is
+    created, so that `import climt` works without SOCRATES built."""
+    try:
+        from . import _runesfile
+    except ImportError as error:
+        raise ImportError(
+            "The SOCRATES components need a compiled module that is not built "
+            "yet. See climt/_lib/socrates/README.md for the build steps."
+        ) from error
+    return _runesfile
+
+
 def resolve_spectral_file(filename):
     if os.path.isabs(filename):
         return filename

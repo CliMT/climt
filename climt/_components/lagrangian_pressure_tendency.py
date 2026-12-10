@@ -1,0 +1,92 @@
+import numpy as np
+from sympl import DiagnosticComponent, get_constant
+
+
+class LagrangianPressureTendency(DiagnosticComponent):
+    """
+    Diagnoses pressure-coordinate vertical velocity (omega = Dp/Dt) from the
+    horizontal wind field by integrating the mass continuity equation
+    (model-level index as the vertical coordinate, d(eta)=1 per layer) downward
+    from the top of the model, plus the u.grad(p)/v.grad(p) correction term.
+
+    Positive values mean sinking air, negative values rising air.
+
+    Horizontal gradients need the true (lat, lon) grid shape, but components
+    used with GFSDynamicalCore declare their fields with the '*' wildcard, and
+    sympl requires matching dims for shared field names within one composite,
+    so this uses '*' too and reshapes to (ny, nx) itself. The grid must be a
+    regular longitude grid (any latitudes); longitude is treated as periodic.
+    """
+
+    input_properties = {
+        'eastward_wind': {'dims': ['mid_levels', '*'], 'units': 'm s^-1'},
+        'northward_wind': {'dims': ['mid_levels', '*'], 'units': 'm s^-1'},
+        'air_pressure': {'dims': ['mid_levels', '*'], 'units': 'Pa'},
+        'air_pressure_on_interface_levels': {'dims': ['interface_levels', '*'], 'units': 'Pa'},
+        'latitude': {'dims': ['*'], 'units': 'degrees_north'},
+        'longitude': {'dims': ['*'], 'units': 'degrees_east'},
+    }
+
+    diagnostic_properties = {
+        'lagrangian_tendency_of_air_pressure': {'dims': ['mid_levels', '*'], 'units': 'Pa s^-1'},
+    }
+
+    def __init__(self, ny, nx, **kwargs):
+        """
+        Args:
+            ny: number of latitudes.
+            nx: number of longitudes.
+        """
+        self._ny = ny
+        self._nx = nx
+        self._radius = get_constant('planetary_radius', 'm')
+        super(LagrangianPressureTendency, self).__init__(**kwargs)
+
+    def array_call(self, state):
+        """
+        Computes omega = Dp/Dt (Pa/s) at every model level from the
+        instantaneous wind and pressure fields.
+
+        Args:
+            state: model state dict; must contain this class's
+                input_properties, each flattened over the horizontal dims per
+                sympl's '*' wildcard convention -- reshaped back to
+                (level, ny, nx) here since the horizontal derivatives need
+                the true grid layout.
+
+        Returns:
+            {'lagrangian_tendency_of_air_pressure': array}, flattened back to
+            (level, ny*nx) to match the rest of the state.
+        """
+        ny, nx = self._ny, self._nx
+        u = np.asarray(state['eastward_wind']).reshape(-1, ny, nx)                         # m/s, (level, lat, lon)
+        v = np.asarray(state['northward_wind']).reshape(-1, ny, nx)                        # m/s
+        p = np.asarray(state['air_pressure']).reshape(-1, ny, nx)                          # Pa, layer centers
+        p_int = np.asarray(state['air_pressure_on_interface_levels']).reshape(-1, ny, nx)  # Pa, layer interfaces
+        lat = np.deg2rad(np.asarray(state['latitude']).reshape(ny, nx))
+        lon = np.deg2rad(np.asarray(state['longitude']).reshape(ny, nx))
+
+        dp = p_int[:-1] - p_int[1:]          # layer thickness in pressure, Pa (positive)
+        U, V = u * dp, v * dp                # horizontal mass flux per layer, Pa m/s
+        coslat = np.cos(lat)[np.newaxis]
+        dlon = lon[0, 1] - lon[0, 0]         # grid spacing, radians (assumed uniform)
+        dlat = lat[1, 0] - lat[0, 0]
+
+        # Horizontal divergence of the mass flux (spherical coordinates).
+        # Model level index is used as the vertical coordinate (d(eta) = 1 per
+        # layer), so no extra coordinate-Jacobian factor is needed here.
+        dUdx = (np.roll(U, -1, axis=2) - np.roll(U, 1, axis=2)) / (2 * dlon * self._radius * coslat)
+        dVdy = np.gradient(V * coslat, axis=1) / (dlat * self._radius * coslat)
+        # Continuity equation, integrated downward from the model top (where
+        # the coordinate-following vertical mass flux is zero -- no mass
+        # crosses the top of the model) to get that flux at every level.
+        vertical_flux = -np.cumsum((dUdx + dVdy)[::-1], axis=0)[::-1]
+
+        # Pressure-advection correction (u.grad(p) + v.grad(p)) that converts
+        # the coordinate-following flux above into the true pressure-
+        # coordinate vertical velocity via the chain rule.
+        dpdx = (np.roll(p, -1, axis=2) - np.roll(p, 1, axis=2)) / (2 * dlon * self._radius * coslat)
+        dpdy = np.gradient(p, axis=1) / (dlat * self._radius)
+
+        omega = vertical_flux + u * dpdx + v * dpdy  # Pa/s
+        return {'lagrangian_tendency_of_air_pressure': omega.reshape(-1, ny * nx)}

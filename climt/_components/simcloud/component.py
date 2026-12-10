@@ -1,11 +1,10 @@
 import numpy as np
 from collections import namedtuple
-from sympl import DiagnosticComponent, Stepper, get_constant, initialize_numpy_arrays_with_properties, get_tracer_names
-from scipy.special import lambertw
+from sympl import (DiagnosticComponent, Stepper, get_constant,
+                   initialize_numpy_arrays_with_properties, get_tracer_names)
 
-# Bundle of tunable parameters + physical constants passed to the framework-agnostic
-# core. Keeping it immutable means the core has no hidden dependency on a component
-# instance and can be unit-tested with plain numpy arrays.
+from ..._core.backend import HAS_NUMBA, jit_compile, prange
+
 SimCloudParams = namedtuple(
     'SimCloudParams',
     [
@@ -14,6 +13,7 @@ SimCloudParams = namedtuple(
     'linear_power',
     'p_ref',
     'qv_surface',
+    'qv_surface_lowcloud',
     'freezedry_power',
     'park_a',
     'park_b',
@@ -24,26 +24,108 @@ SimCloudParams = namedtuple(
     'qcl_val',
     'do_add_stratocumulus',
     'g', 'Rd', 'Rv', 'Cpd', 'L', 'epsilon', 'kappa',
-    'c_vv',   
-    'c_vl',   
-    'c_pv',   
-    'E0v',    
+    'c_vv',
+    'c_vl',
+    'c_pv',
+    'E0v',
     'T_trip',
     ])
 
-def simcloud_core(air_pressure, interface_pressure, temperature, q_vapor,
-                  surface_pressure, P):
+
+def huang_q_sat(temperature, air_pressure, P):
     """
-    Framework-agnostic SimCloud physics.
+    Saturation specific humidity, Huang (2018, JAMC) formula.
 
-    All inputs are plain numpy arrays shaped (n_layer, n_profile), except
-    ``surface_pressure`` which is shaped (n_profile,). ``P`` is a SimCloudParams.
+    Args:
+        temperature: air temperature, K.
+        air_pressure: air pressure, Pa.
+        P: SimCloudParams (needs T_min, T_max, epsilon = Rd/Rv).
 
-    Returns grid-mean fields as a dict:
-        'cloud_fraction'  : total cloud area fraction (0-1)
-        'qcl'             : grid-mean cloud liquid mixing ratio (kg/kg)
-        'qci'             : grid-mean cloud ice mixing ratio (kg/kg)
-        'liquid_fraction' : liquid fraction of condensate (0-1)
+    Returns:
+        Saturation specific humidity, kg/kg, same shape as temperature.
+    """
+    tc = np.maximum(temperature - 273.15, -100.0)  # deg C, floored so the fit doesn't blow up
+    liquid_fraction = np.clip((temperature - P.T_min) / (P.T_max - P.T_min), 0.0, 1.0)
+    es_w = np.exp(34.4942 - 4924.99 / (tc + 237.1)) / (tc + 105.0) ** 1.57  # sat. vapor pressure over liquid, Pa
+    es_i = np.exp(43.4942 - 6545.8 / (tc + 278.0)) / (tc + 868.0) ** 2.0    # sat. vapor pressure over ice, Pa
+    es = liquid_fraction * es_w + (1.0 - liquid_fraction) * es_i
+    denom = np.maximum(air_pressure - (1.0 - P.epsilon) * es, 1.0)  # floored to avoid a sign flip at very low pressure
+    return P.epsilon * es / denom
+
+
+# ---- scalar helpers, compiled with numba when it is installed ----------------
+
+@jit_compile(cache=True)
+def _lambertw_m1(x):
+    """Lambert W, branch k=-1, for -1/e <= x < 0 (Halley's method)."""
+    if x < -0.36787944117144233 or x >= 0.0:
+        return np.nan
+    if x < -0.25:                       # near the branch point: series in p
+        p = -np.sqrt(2.0 * (1.0 + np.e * x))
+        w = -1.0 + p - p * p / 3.0 + 11.0 / 72.0 * p * p * p
+    else:                               # near 0: asymptotic expansion
+        l1 = np.log(-x)
+        w = l1 - np.log(-l1)
+    for _ in range(50):
+        ew = np.exp(w)
+        f = w * ew - x
+        wp1 = w + 1.0
+        if wp1 == 0.0:
+            break
+        dw = f / (ew * wp1 - (w + 2.0) * f / (2.0 * wp1))
+        w -= dw
+        if abs(dw) <= 1e-15 * abs(w):
+            break
+    return w
+
+
+@jit_compile(cache=True)
+def _huang_es(tc, lf):
+    """Saturation vapour pressure, Pa, from temperature in deg C (already floored) and liquid fraction."""
+    es_w = np.exp(34.4942 - 4924.99 / (tc + 237.1)) / (tc + 105.0) ** 1.57
+    es_i = np.exp(43.4942 - 6545.8 / (tc + 278.0)) / (tc + 868.0) ** 2.0
+    return lf * es_w + (1.0 - lf) * es_i
+
+
+@jit_compile(cache=True)
+def _gamma_moist(T, pres, P):
+    """Moist-adiabatic potential-temperature lapse rate, K/m (Wood & Bretherton, 2006)."""
+    tc_c = max(T - 273.15, -100.0)
+    es_m = np.exp(34.4942 - 4924.99 / (tc_c + 237.1)) / (tc_c + 105.0) ** 1.57
+    qs_m = P.epsilon * es_m / (pres - (1.0 - P.epsilon) * es_m)
+    R = (1.0 + P.L * qs_m / (P.Rd * T)) / (1.0 + P.L ** 2 * qs_m / (P.Cpd * P.Rv * T ** 2))
+    return (P.g / P.Cpd) * (1.0 - R)
+
+
+def simcloud_core(air_pressure, interface_pressure, temperature, q_vapor,
+                  surface_pressure, P, omega=None):
+    """
+    Framework-agnostic SimCloud physics: diagnoses cloud fraction and
+    liquid/ice condensate from the current thermodynamic state. This is the
+    readable numpy reference; SimCloud uses simcloud_kernel (same arithmetic,
+    one column per loop iteration) when numba is installed.
+
+    Args:
+        air_pressure: (n_layer, n_profile) pressure at layer centers, Pa.
+        interface_pressure: (n_layer+1, n_profile) pressure at layer
+            interfaces, Pa (index 0 = surface, last index = TOA).
+        temperature: (n_layer, n_profile) air temperature, K.
+        q_vapor: (n_layer, n_profile) specific humidity, kg/kg.
+        surface_pressure: (n_profile,) surface pressure, Pa.
+        P: SimCloudParams namedtuple of tunable coefficients + constants.
+        omega: (n_layer, n_profile) pressure-coordinate vertical velocity,
+            Pa/s, or None. Gates marine stratocumulus to subsiding columns
+            (omega > 0); the gate is skipped if omega isn't supplied.
+
+    Returns:
+        dict of (n_layer, n_profile) grid-mean fields:
+            'cloud_fraction'  : total cloud area fraction, 0-1.
+            'qcl'             : grid-mean cloud liquid mixing ratio, kg/kg.
+            'qci'             : grid-mean cloud ice mixing ratio, kg/kg.
+            'liquid_fraction' : liquid share of the condensate, 0-1
+                (function of temperature only; applies to both the
+                large-scale and stratocumulus contributions).
+            'q_sat'           : saturation specific humidity, kg/kg.
     """
     air_pressure = np.asarray(air_pressure)
     temperature = np.asarray(temperature)
@@ -53,101 +135,198 @@ def simcloud_core(air_pressure, interface_pressure, temperature, q_vapor,
     n_layer, n_profile = air_pressure.shape
     surface_pressure_2d = surface_pressure[np.newaxis, :]
 
-    # kelvin to celsius
-    tc = temperature - 273.15
-    tc_clip_w = np.maximum(tc, -100.0)
-    tc_clip_i = np.maximum(tc, -100.0)
-
-    es_w = np.exp(34.4942 - 4924.99 / (tc_clip_w + 237.1)) / (tc_clip_w + 105.0)**1.57
-    es_i = np.exp(43.4942 - 6545.8 / (tc_clip_i + 278.0)) / (tc_clip_i + 868.0)**2.0
-
     liquid_fraction = np.clip((temperature - P.T_min) / (P.T_max - P.T_min), 0.0, 1.0)
-    sat_vapor_pressure = liquid_fraction * es_w + (1.0 - liquid_fraction) * es_i
-    sat_specific_humidity = P.epsilon * sat_vapor_pressure / (air_pressure - (1.0 - P.epsilon) * sat_vapor_pressure)
-    relative_humidity = np.clip(q_vapor / sat_specific_humidity, 0.0, 1.0)
+    sat_specific_humidity = huang_q_sat(temperature, air_pressure, P)
+    relative_humidity = np.clip(q_vapor / sat_specific_humidity, 0.0, 1.0)  # capped at 1 (100%)
 
-    # large scale cloud fraction
+    # Large-scale cloud fraction: linear ramp from 0 at the critical RH
+    # Hc = 1 - 1/coeff_a, up to 1 at full saturation. coeff_a itself varies
+    # with height, interpolating between linear_a_top (TOA) and
+    # linear_a_surf (surface) via an exponential profile in pressure.
     exp_arg = np.clip(1.0 - (surface_pressure_2d / air_pressure)**P.linear_power, -50, 1.0)
     coeff_a = P.linear_a_top + (P.linear_a_surf - P.linear_a_top) * np.exp(exp_arg)
     large_scale_cloud_fraction = np.clip(coeff_a * (relative_humidity - 1.0) + 1.0, 0.0, 1.0)
 
-    # freeze dry adjustment
+    # Freeze-dry adjustment: suppresses cloud fraction where specific
+    # humidity q_vapor sits well below qv_crit, a threshold that decays
+    # with height -- mainly affects cold/dry polar and upper-tropospheric
+    # columns, where the large-scale RH trigger alone over-predicts cloud.
+    # Uses qv_surface (q0 = 6 g/kg in the paper) for the large-scale term;
+    # the marine stratocumulus term below uses its own, smaller q0.
     qv_crit = (air_pressure / surface_pressure_2d)**P.freezedry_power * P.qv_surface
     f_fd = np.clip(q_vapor / qv_crit, 0.15, 1.0)
     large_scale_cloud_fraction = large_scale_cloud_fraction * f_fd
 
-    # marine stratus clouds
+    # Marine stratocumulus: diagnosed only at the base of the column's
+    # strongest low-level temperature inversion, sized via the Estimated
+    # Low-level cloud Fraction (ELF) proxy of Park & Shin (2019).
     stratocumulus_cloud_fraction = np.zeros_like(large_scale_cloud_fraction)
     if P.do_add_stratocumulus:
-        # lcl
-        # Safeguard surface temperature and relative humidity from unphysical inputs (like 0 K or negative RH)
-        t_s = np.maximum(temperature[0, :], 200.0)
-        rh_s = np.maximum(relative_humidity[0, :], 1e-4)
-        rm_s = (1.0 - q_vapor[0, :]) * P.Rd + q_vapor[0, :] * P.Rv
-        cpm_s = (1.0 - q_vapor[0, :]) * P.Cpd + q_vapor[0, :] * (P.Rv / P.epsilon)
+        # Lifting condensation level (LCL), exact expression from Romps
+        # (2017), JAS. Surface temperature/RH are floored first to guard
+        # against unphysical inputs (e.g. 0 K or negative RH).
+        t_s = np.maximum(temperature[0, :], 200.0)                             # surface temperature, K
+        rh_s = np.maximum(relative_humidity[0, :], 1e-4)                       # surface RH, 0-1
+        rm_s = (1.0 - q_vapor[0, :]) * P.Rd + q_vapor[0, :] * P.Rv             # surface moist gas constant, J/kg/K
+        cpm_s = (1.0 - q_vapor[0, :]) * P.Cpd + q_vapor[0, :] * (P.Rv / P.epsilon)  # surface moist heat capacity, J/kg/K
 
         a_r = (cpm_s / rm_s) + (P.c_vl - P.c_pv) / P.Rv
         b_r = -(P.E0v - (P.c_vv - P.c_vl) * P.T_trip) / (P.Rv * t_s)
         c_r = b_r / a_r
         arg_w = (rh_s + 1e-10)**(1.0 / a_r) * c_r * np.exp(c_r)
+        lambert_w = np.array([_lambertw_m1(x) for x in arg_w])
 
-        tlcl = (c_r / lambertw(arg_w, k=-1).real) * t_s
-        zlcl = cpm_s * (t_s - tlcl) / P.g
-        plcl = surface_pressure * (tlcl / t_s)**(cpm_s / rm_s)
+        tlcl = (c_r / lambert_w) * t_s                          # LCL temperature, K
+        zlcl = cpm_s * (t_s - tlcl) / P.g                       # LCL height above surface, m
+        plcl = surface_pressure * (tlcl / t_s)**(cpm_s / rm_s)  # LCL pressure, Pa
 
-        # elf proxies
-        theta = temperature * (P.p_ref / air_pressure)**P.kappa
-        k700 = np.argmin(np.abs(air_pressure - 0.7 * P.p_ref), axis=0)
+        # ELF proxies: lower-tropospheric stability (lts) and inversion
+        # height (zinv), evaluated between the surface and the level
+        # nearest 700 hPa in each column.
+        theta = temperature * (P.p_ref / air_pressure)**P.kappa            # potential temperature, K
+        k700 = np.argmin(np.abs(air_pressure - 0.7 * P.p_ref), axis=0)     # per-column level index nearest 700 hPa
         t700 = np.array([temperature[k700[i], i] for i in range(n_profile)])
         p700 = np.array([air_pressure[k700[i], i] for i in range(n_profile)])
         theta_700 = t700 * (P.p_ref / p700)**P.kappa
-        lts = theta_700 - theta[0, :]
+        lts = theta_700 - theta[0, :]  # lower-tropospheric stability, K
 
-        z700 = - (P.Rd * 0.5 * (temperature[0, :] + t700) / P.g) * np.log(p700 / surface_pressure)
+        z700 = - (P.Rd * 0.5 * (temperature[0, :] + t700) / P.g) * np.log(p700 / surface_pressure)  # hypsometric height of 700 hPa level, m
 
-        def gamma_moist(T, pres):
-            tc_m = T - 273.15
-            tc_c = np.maximum(tc_m, -100)
-            es_m = np.exp(34.4942 - 4924.99 / (tc_c + 237.1)) / (tc_c + 105)**1.57
-            qs_m = P.epsilon * es_m / (pres - (1.0 - P.epsilon) * es_m)
-
-            # as per Woods and Bretherton (2006); what is given here is the moist-adiabatic potential temperature gradien
-            R = (1 + P.L*qs_m/(P.Rd*T)) / (1 + P.L**2*qs_m/(P.Cpd*P.Rv*T**2))
-            return (P.g / P.Cpd) * (1.0 - R)
-
-        g_lcl = gamma_moist(tlcl, plcl)
-        g_700 = gamma_moist(t700, p700)
-        zinv = np.clip(-lts/g_700 + z700 + 2750.0*(g_lcl/g_700), zlcl, zlcl + 2750.0)
-        elf = f_fd[0, :] * (1.0 - np.sqrt(zinv * np.maximum(zlcl, 0)) / 2750.0)  # 2750 m is a constant scale height
-        low_cld = np.clip(P.park_a * elf + P.park_b, 0.0, 1.0)
+        g_lcl = np.array([_gamma_moist(tlcl[i], plcl[i], P) for i in range(n_profile)])
+        g_700 = np.array([_gamma_moist(t700[i], p700[i], P) for i in range(n_profile)])
+        zinv = np.clip(-lts/g_700 + z700 + 2750.0*(g_lcl/g_700), zlcl, zlcl + 2750.0)  # inversion-base height estimate, m
+        # Freeze-dry factor for the ELF term uses its own q0 (3 g/kg in the
+        # paper, vs. 6 g/kg for the large-scale term above); only needed at
+        # the surface, where (p/ps)^freezedry_power = 1 so qv_crit = qv_surface_lowcloud directly.
+        f_fd_lowcloud = np.clip(q_vapor[0, :] / P.qv_surface_lowcloud, 0.15, 1.0)
+        elf = f_fd_lowcloud * (1.0 - np.sqrt(zinv * np.maximum(zlcl, 0)) / 2750.0)  # ELF proxy (2750 m: fixed scale height)
+        low_cld = np.clip(P.park_a * elf + P.park_b, 0.0, 1.0)  # linear regression from ELF to cloud fraction
 
         dth = np.diff(theta, axis=0)
         dp = np.diff(air_pressure, axis=0)
-        dth_dp = dth / dp  # potential temperature lapse rate
+        dth_dp = dth / dp  # potential-temperature lapse rate between adjacent levels, K/Pa
+
+        # Subsidence gate: stratocumulus only where the column is sinking
+        # (omega > 0); skipped (always True) if omega wasn't supplied.
+        subsiding = np.ones(dth_dp.shape, dtype=bool) if omega is None else (np.asarray(omega)[:-1, :] > 0)
 
         for i in range(n_profile):
             p_col = air_pressure[:, i]
-            mask = (p_col > 0.7 * P.p_ref)[:-1] & (dth_dp[:, i] * 100.0 < -0.05)
+            # Candidate levels: below 700 hPa, with a strong-enough inversion, and subsiding.
+            mask = (p_col > 0.7 * P.p_ref)[:-1] & (dth_dp[:, i] * 100.0 < -0.05) & subsiding[:, i]
             if np.any(mask):
-                idx = np.argmin(np.where(mask, dth_dp[:, i], 1e10))
+                idx = np.argmin(np.where(mask, dth_dp[:, i], 1e10))  # level with the sharpest inversion
                 stratocumulus_cloud_fraction[idx, i] = low_cld[i]
 
+    # Total cloud fraction: max of the large-scale and stratocumulus schemes
+    # (horizontal maximum overlap), zeroed above 100 hPa (no stratospheric cloud).
     total_cloud_fraction = np.maximum(large_scale_cloud_fraction, stratocumulus_cloud_fraction)
     total_cloud_fraction = np.where(air_pressure < 10000.0, 0.0, total_cloud_fraction)
 
+    # In-cloud liquid water mixing ratio: linear in temperature, from near
+    # zero at 220 K up to qcl_val at 280 K -- a radiative-diagnostic proxy
+    # (matches ISCA's cloud_simple.F90), not real condensation physics.
     qcl_val_kg = P.qcl_val / 1000.0
     in_cloud_water_mixing_ratio = np.minimum(
         qcl_val_kg,
         np.maximum(3e-7, qcl_val_kg * (temperature - 220.0) / 60.0)
     )
-    grid_mean_condensate = in_cloud_water_mixing_ratio * total_cloud_fraction
+    grid_mean_condensate = in_cloud_water_mixing_ratio * total_cloud_fraction  # in-cloud value -> grid-box mean
 
     return {
         'cloud_fraction': total_cloud_fraction,
         'qcl': grid_mean_condensate * liquid_fraction,
         'qci': grid_mean_condensate * (1.0 - liquid_fraction),
         'liquid_fraction': liquid_fraction,
+        'q_sat': sat_specific_humidity,
     }
+
+
+# ---- numba version of simcloud_core, used by SimCloud.array_call -------------
+# Same arithmetic as simcloud_core (which stays as the readable reference and
+# for SimCloudCondensation), one column per loop iteration, columns in parallel.
+
+@jit_compile(parallel=True, cache=True)
+def simcloud_kernel(air_pressure, temperature, q_vapor, surface_pressure, omega, use_omega, P):
+    """simcloud_core on (n_layer, n_profile) float64 arrays, level 0 lowest.
+    Returns cloud_fraction, qcl, qci, liquid_fraction, q_sat."""
+    n_layer, n_profile = air_pressure.shape
+    cloud_fraction = np.zeros((n_layer, n_profile))
+    qcl = np.zeros((n_layer, n_profile))
+    qci = np.zeros((n_layer, n_profile))
+    liquid_fraction = np.zeros((n_layer, n_profile))
+    q_sat = np.zeros((n_layer, n_profile))
+    qcl_val_kg = P.qcl_val / 1000.0
+    for i in prange(n_profile):
+        ps = surface_pressure[i]
+        rh = np.empty(n_layer)
+        theta = np.empty(n_layer)
+        for k in range(n_layer):
+            T = temperature[k, i]
+            p = air_pressure[k, i]
+            q = q_vapor[k, i]
+            lf = min(max((T - P.T_min) / (P.T_max - P.T_min), 0.0), 1.0)
+            es = _huang_es(max(T - 273.15, -100.0), lf)
+            qs = P.epsilon * es / max(p - (1.0 - P.epsilon) * es, 1.0)
+            rh[k] = min(max(q / qs, 0.0), 1.0)
+            liquid_fraction[k, i] = lf
+            q_sat[k, i] = qs
+            theta[k] = T * (P.p_ref / p) ** P.kappa
+            exp_arg = min(max(1.0 - (ps / p) ** P.linear_power, -50.0), 1.0)
+            coeff_a = P.linear_a_top + (P.linear_a_surf - P.linear_a_top) * np.exp(exp_arg)
+            ls = min(max(coeff_a * (rh[k] - 1.0) + 1.0, 0.0), 1.0)
+            qv_crit = (p / ps) ** P.freezedry_power * P.qv_surface
+            cloud_fraction[k, i] = ls * min(max(q / qv_crit, 0.15), 1.0)
+
+        if P.do_add_stratocumulus:
+            q0 = q_vapor[0, i]
+            t_s = max(temperature[0, i], 200.0)
+            rh_s = max(rh[0], 1e-4)
+            rm_s = (1.0 - q0) * P.Rd + q0 * P.Rv
+            cpm_s = (1.0 - q0) * P.Cpd + q0 * (P.Rv / P.epsilon)
+            a_r = (cpm_s / rm_s) + (P.c_vl - P.c_pv) / P.Rv
+            b_r = -(P.E0v - (P.c_vv - P.c_vl) * P.T_trip) / (P.Rv * t_s)
+            c_r = b_r / a_r
+            arg_w = (rh_s + 1e-10) ** (1.0 / a_r) * c_r * np.exp(c_r)
+            tlcl = (c_r / _lambertw_m1(arg_w)) * t_s
+            zlcl = cpm_s * (t_s - tlcl) / P.g
+            plcl = ps * (tlcl / t_s) ** (cpm_s / rm_s)
+
+            k700 = 0
+            best = abs(air_pressure[0, i] - 0.7 * P.p_ref)
+            for k in range(1, n_layer):
+                d = abs(air_pressure[k, i] - 0.7 * P.p_ref)
+                if d < best:
+                    best, k700 = d, k
+            t700 = temperature[k700, i]
+            p700 = air_pressure[k700, i]
+            lts = t700 * (P.p_ref / p700) ** P.kappa - theta[0]
+            z700 = -(P.Rd * 0.5 * (temperature[0, i] + t700) / P.g) * np.log(p700 / ps)
+            g_lcl = _gamma_moist(tlcl, plcl, P)
+            g_700 = _gamma_moist(t700, p700, P)
+            zinv = min(max(-lts / g_700 + z700 + 2750.0 * (g_lcl / g_700), zlcl), zlcl + 2750.0)
+            f_fd_low = min(max(q0 / P.qv_surface_lowcloud, 0.15), 1.0)
+            elf = f_fd_low * (1.0 - np.sqrt(zinv * max(zlcl, 0.0)) / 2750.0)
+            low_cld = min(max(P.park_a * elf + P.park_b, 0.0), 1.0)
+
+            # sharpest inversion below 700 hPa in a subsiding layer
+            idx = -1
+            sharpest = 1e10
+            for k in range(n_layer - 1):
+                dth_dp = (theta[k + 1] - theta[k]) / (air_pressure[k + 1, i] - air_pressure[k, i])
+                if (air_pressure[k, i] > 0.7 * P.p_ref and dth_dp * 100.0 < -0.05
+                        and (not use_omega or omega[k, i] > 0.0) and dth_dp < sharpest):
+                    sharpest, idx = dth_dp, k
+            if idx >= 0:
+                cloud_fraction[idx, i] = max(cloud_fraction[idx, i], low_cld)
+
+        for k in range(n_layer):
+            cf = cloud_fraction[k, i] if air_pressure[k, i] >= 10000.0 else 0.0
+            cloud_fraction[k, i] = cf
+            in_cloud = min(qcl_val_kg, max(3e-7, qcl_val_kg * (temperature[k, i] - 220.0) / 60.0))
+            qcl[k, i] = in_cloud * cf * liquid_fraction[k, i]
+            qci[k, i] = in_cloud * cf * (1.0 - liquid_fraction[k, i])
+    return cloud_fraction, qcl, qci, liquid_fraction, q_sat
 
 
 class SimCloud(DiagnosticComponent):
@@ -156,6 +335,12 @@ class SimCloud(DiagnosticComponent):
     Based on Liu et al. (2021), GMD, and the ISCA reference implementation.
     LCL calculation follows the exact expression from Romps (2017), JAS.
     Saturation vapor pressure follows Huang (2018), JAMC.
+
+    With use_omega=True (the default), marine stratocumulus forms only where
+    the air is sinking, which needs lagrangian_tendency_of_air_pressure
+    (omega) in the state, e.g. from LagrangianPressureTendency. Its default
+    value is 0, which never counts as sinking, so without a component that
+    computes omega, either add one or pass use_omega=False.
     """
 
     input_properties = {
@@ -164,6 +349,7 @@ class SimCloud(DiagnosticComponent):
         'air_temperature': {'dims': ['mid_levels', '*'], 'units': 'degK'},
         'specific_humidity': {'dims': ['mid_levels', '*'], 'units': 'kg/kg'},
         'surface_air_pressure': {'dims': ['*'], 'units': 'Pa'},
+        'lagrangian_tendency_of_air_pressure': {'dims': ['mid_levels', '*'], 'units': 'Pa s^-1'},
     }
 
     diagnostic_properties = {
@@ -176,20 +362,22 @@ class SimCloud(DiagnosticComponent):
 
     def __init__(
         self,
-        linear_a_surf=42.0,
-        linear_a_top=12.0,
-        linear_power=8.5,
+        linear_a_surf=36.0,
+        linear_a_top=13.0,
+        linear_power=12.0,
         p_ref=1e5,
-        qv_surface=0.003,
+        qv_surface=0.006,
+        qv_surface_lowcloud=0.003,
         freezedry_power=2.5,
-        park_a=1.272,
-        park_b=-0.366,
+        park_a=1.3,
+        park_b=-0.1,
         T_min=233.15,
         T_max=268.15,
         reff_liq=14.0,
         reff_ice=25.0,
-        qcl_val=0.2,
+        qcl_val=0.18,
         do_add_stratocumulus=True,
+        use_omega=True,
         **kwargs
     ):
         self.linear_a_surf = linear_a_surf
@@ -197,6 +385,7 @@ class SimCloud(DiagnosticComponent):
         self.linear_power = linear_power
         self.p_ref = p_ref
         self.qv_surface = qv_surface
+        self.qv_surface_lowcloud = qv_surface_lowcloud
         self.freezedry_power = freezedry_power
         self.park_a = park_a
         self.park_b = park_b
@@ -206,6 +395,13 @@ class SimCloud(DiagnosticComponent):
         self.reff_ice = reff_ice
         self.qcl_val = qcl_val
         self.do_add_stratocumulus = do_add_stratocumulus
+        self.use_omega = use_omega
+
+        if not use_omega:
+            self.input_properties = {
+                name: properties for name, properties in self.input_properties.items()
+                if name != 'lagrangian_tendency_of_air_pressure'
+            }
 
         self._g = get_constant('gravitational_acceleration', 'm/s^2')
         self._Rd = get_constant('gas_constant_of_dry_air', 'J kg^-1 K^-1')
@@ -216,56 +412,87 @@ class SimCloud(DiagnosticComponent):
         self._kappa = self._Rd / self._Cpd
 
         self.params = SimCloudParams(
-            linear_a_surf=linear_a_surf, 
+            linear_a_surf=linear_a_surf,
             linear_a_top=linear_a_top,
-            linear_power=linear_power, 
-            p_ref=p_ref, 
+            linear_power=linear_power,
+            p_ref=p_ref,
             qv_surface=qv_surface,
-            freezedry_power=freezedry_power, 
-            park_a=park_a, 
+            qv_surface_lowcloud=qv_surface_lowcloud,
+            freezedry_power=freezedry_power,
+            park_a=park_a,
             park_b=park_b,
-            T_min=T_min, 
-            T_max=T_max, 
-            reff_liq=reff_liq, 
+            T_min=T_min,
+            T_max=T_max,
+            reff_liq=reff_liq,
             reff_ice=reff_ice,
-            qcl_val=qcl_val, 
+            qcl_val=qcl_val,
             do_add_stratocumulus=do_add_stratocumulus,
-            g=self._g, Rd=self._Rd, Rv=self._Rv, 
+            g=self._g, Rd=self._Rd, Rv=self._Rv,
             Cpd=self._Cpd, L=self._L,
-            epsilon=self._epsilon, 
+            epsilon=self._epsilon,
             kappa=self._kappa,
-            c_vv=1418.0,      
-            c_vl=4119.0,      
-            c_pv=1879.0,      
-            E0v=2.3740e6,     
-            T_trip=273.16,   
+            c_vv=1418.0,
+            c_vl=4119.0,
+            c_pv=1879.0,
+            E0v=2.3740e6,
+            T_trip=273.16,
         )
 
         super(SimCloud, self).__init__(**kwargs)
 
     def array_call(self, state):
+        """
+        Reads the current column state and returns SimCloud's diagnostics
+        (cloud fraction, liquid/ice mass content, particle sizes) for the
+        radiation scheme. Never modifies state.
+
+        Args:
+            state: model state dict; must contain this class's
+                input_properties (air_pressure, air_pressure_on_interface_levels,
+                air_temperature, specific_humidity, surface_air_pressure, and
+                lagrangian_tendency_of_air_pressure when use_omega is True).
+
+        Returns:
+            dict of this class's diagnostic_properties (see class docstring
+            / diagnostic_properties for field names and units).
+        """
         air_pressure = np.asarray(state['air_pressure'])
         interface_pressure = np.asarray(state['air_pressure_on_interface_levels'])
         temperature = np.asarray(state['air_temperature'])
         q_vapor = np.asarray(state['specific_humidity'])
         surface_pressure = np.asarray(state['surface_air_pressure'])
+        if self.use_omega:
+            omega = np.asarray(state['lagrangian_tendency_of_air_pressure'])  # vertical velocity, Pa/s
+        else:
+            omega = None
 
         diagnostics = initialize_numpy_arrays_with_properties(
             self.diagnostic_properties, state, self.input_properties
         )
 
-        core = simcloud_core(air_pressure, interface_pressure, temperature,
-                             q_vapor, surface_pressure, self.params)
+        if HAS_NUMBA:
+            def f64(x):
+                return np.ascontiguousarray(x, dtype=np.float64)
+            omega_in = f64(omega) if omega is not None else np.zeros_like(f64(air_pressure))
+            cloud_fraction, qcl, qci, _, _ = simcloud_kernel(
+                f64(air_pressure), f64(temperature), f64(q_vapor), f64(surface_pressure),
+                omega_in, omega is not None, self.params)
+        else:
+            core = simcloud_core(air_pressure, interface_pressure, temperature, q_vapor,
+                                 surface_pressure, self.params, omega=omega)
+            cloud_fraction, qcl, qci = core['cloud_fraction'], core['qcl'], core['qci']
 
-        # grid-mean condensate (kg/kg) -> column-integrated path (kg m^-2)
+        # kg/kg mixing ratio -> kg/m^2 mass content per layer: dp/g is the
+        # mass of air per unit area in that layer (hydrostatic balance).
         dp = np.abs(np.diff(interface_pressure, axis=0))
-        diagnostics['cloud_area_fraction_in_atmosphere_layer'] = core['cloud_fraction']
-        diagnostics['mass_content_of_cloud_liquid_water_in_atmosphere_layer'] = core['qcl'] * dp / self._g
-        diagnostics['mass_content_of_cloud_ice_in_atmosphere_layer'] = core['qci'] * dp / self._g
-        diagnostics['cloud_water_droplet_radius'] = self.reff_liq * np.ones_like(air_pressure)
-        diagnostics['cloud_ice_particle_size'] = self.reff_ice * np.ones_like(air_pressure)
+        diagnostics['cloud_area_fraction_in_atmosphere_layer'] = cloud_fraction
+        diagnostics['mass_content_of_cloud_liquid_water_in_atmosphere_layer'] = qcl * dp / self._g
+        diagnostics['mass_content_of_cloud_ice_in_atmosphere_layer'] = qci * dp / self._g
+        diagnostics['cloud_water_droplet_radius'] = self.reff_liq * np.ones_like(air_pressure)  # fixed liquid droplet radius, micrometer
+        diagnostics['cloud_ice_particle_size'] = self.reff_ice * np.ones_like(air_pressure)      # fixed ice particle size, micrometer
 
         return diagnostics
+
 
 class SimCloudCondensation(Stepper):
     """
@@ -273,7 +500,10 @@ class SimCloudCondensation(Stepper):
     and includes latent heating.
     """
 
-    input_properties = dict(SimCloud.input_properties)
+    input_properties = {
+        name: properties for name, properties in SimCloud.input_properties.items()
+        if name != 'lagrangian_tendency_of_air_pressure'
+    }
 
     output_properties = {
         'air_temperature': {'units': 'degK'},
@@ -282,7 +512,7 @@ class SimCloudCondensation(Stepper):
 
     diagnostic_properties = {
         **SimCloud.diagnostic_properties,
-        'precipitation_amount': {'dims': ['*'], 'units': 'kg m^-2'},
+        'simcloud_precipitation_amount': {'dims': ['*'], 'units': 'kg m^-2'},
     }
 
     def __init__(self, simcloud_instance=None, **kwargs):
@@ -315,16 +545,36 @@ class SimCloudCondensation(Stepper):
             self.output_properties['cloud_liquid_water_mixing_ratio'] = {'units': 'kg/kg'}
             self.output_properties['cloud_ice_mixing_ratio'] = {'units': 'kg/kg'}
 
-        super(SimCloudCondensation, self).__init__(**kwargs)
+        super(SimCloudCondensation, self).__init__()
 
     def array_call(self, state, timestep):
+        """
+        One condensation step: re-diagnoses cloud liquid/ice against the
+        current total water (vapor + existing condensate), converts any
+        net change into a latent-heating tendency, and -- when not using
+        prognostic cloud tracers -- rains out the diagnosed condensate
+        immediately as precipitation.
+
+        Args:
+            state: model state dict (air_temperature, specific_humidity,
+                air_pressure, air_pressure_on_interface_levels,
+                surface_air_pressure, and the cloud tracers if present).
+            timestep: model timestep (unused directly -- this is a
+                diagnostic-relaxation step, not an explicit-rate one).
+
+        Returns:
+            (diagnostics, outputs): diagnostics matches SimCloud's fields
+            plus 'simcloud_precipitation_amount' (kg/m^2, this step); outputs
+            is the updated air_temperature/specific_humidity (and cloud
+            tracers, if prognostic).
+        """
         T = state['air_temperature']
         q_vapor = state['specific_humidity']
         p = np.asarray(state['air_pressure'])
         p_interface = np.asarray(state['air_pressure_on_interface_levels'])
         surface_pressure = state['surface_air_pressure']
 
-        dp = np.abs(np.diff(p_interface, axis=0))
+        dp = np.abs(np.diff(p_interface, axis=0))  # layer thickness in pressure, Pa
         g = self._g
 
         if self.use_prognostic_tracers:
@@ -334,19 +584,23 @@ class SimCloudCondensation(Stepper):
             q_water = np.zeros_like(q_vapor)
             q_ice = np.zeros_like(q_vapor)
 
-        q_total = q_vapor + q_water + q_ice
+        q_total = q_vapor + q_water + q_ice  # conserved quantity: vapor + liquid + ice
 
-        # diagnose clouds against total water (vapor + condensate)
+        # Diagnose clouds against total water, not just vapor, so existing
+        # condensate is properly accounted for in the RH/cloud-fraction calc.
         core = simcloud_core(p, p_interface, T, q_total, surface_pressure, self.params)
 
-        q_water_diag = core['qcl']
-        q_ice_diag = core['qci']
+        q_water_diag = core['qcl']  # re-diagnosed grid-mean liquid, kg/kg
+        q_ice_diag = core['qci']    # re-diagnosed grid-mean ice, kg/kg
 
-        # column-integrated paths reported as diagnostics (before any clipping)
+        # Column-integrated water paths, kg/m^2 (reported before the
+        # negative-humidity clipping below, i.e. the "intended" amount).
         liq_path = q_water_diag * dp / g
         ice_path = q_ice_diag * dp / g
 
-        # Ensure specific humidity does not go negative by clipping and scaling cloud water/ice
+        # If the diagnosed condensate would exceed the available total
+        # water, scale both liquid and ice down proportionally so vapor
+        # can't go negative.
         q_condensed = q_water_diag + q_ice_diag
         insufficient_water = q_total < q_condensed
 
@@ -355,14 +609,16 @@ class SimCloudCondensation(Stepper):
         q_ice_diag = q_ice_diag * scale
         q_vapor_new = np.maximum(0.0, q_total - q_water_diag - q_ice_diag)
 
-        dq_water = q_water_diag - q_water
-        dq_ice = q_ice_diag - q_ice
+        dq_water = q_water_diag - q_water  # change in liquid this step, kg/kg
+        dq_ice = q_ice_diag - q_ice        # change in ice this step, kg/kg
 
-        # heating rate (J/kg / Cpd -> degK)
+        # Latent heating: condensation (dq > 0) warms, evaporation cools;
+        # ice formation releases the extra heat of fusion on top of Lv.
         dT = (dq_water * self._L + dq_ice * (self._L + self._Lf)) / self._Cpd
         T_new = T + dT
 
-        # precipitation
+        # Without prognostic tracers there's nowhere to hold the condensate
+        # between steps, so it's assumed to rain out immediately.
         if not self.use_prognostic_tracers:
             precipitation = np.sum((q_water_diag + q_ice_diag) * dp / g, axis=0)
         else:
@@ -374,7 +630,7 @@ class SimCloudCondensation(Stepper):
             'mass_content_of_cloud_ice_in_atmosphere_layer': ice_path,
             'cloud_water_droplet_radius': self.params.reff_liq * np.ones_like(p),
             'cloud_ice_particle_size': self.params.reff_ice * np.ones_like(p),
-            'precipitation_amount': precipitation
+            'simcloud_precipitation_amount': precipitation,
         }
 
         outputs = {

@@ -8,6 +8,9 @@ from sympl._core.tracers import reset_tracers, reset_packers
 from climt import SimCloudCondensation
 
 def test_simcloud_water_conservation():
+    # Other test modules switch sympl to UnytBackend on import; this test works
+    # on DataArray states, so set the backend here (conftest restores it).
+    sympl.set_backend(sympl.DataArrayBackend())
     print("==================================================")
     print("Starting Water Conservation Unit Test...")
     print("==================================================")
@@ -74,7 +77,7 @@ def test_simcloud_water_conservation():
     # Calculate final total column water mass:
     # final vapor mass + instant precipitation
     mass_vapor_final = np.sum(state['specific_humidity'].values * dp / g)
-    precipitation = state['precipitation_amount'].values[0, 0] # kg m^-2
+    precipitation = state['simcloud_precipitation_amount'].values[0, 0] # kg m^-2
     mass_final = mass_vapor_final + precipitation
     
     error = abs(mass_final - mass_init)

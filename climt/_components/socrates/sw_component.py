@@ -5,8 +5,9 @@ from sympl import (
     TendencyComponent
 )
 from ..._core import get_interface_values
-from . import _runesfile as rf
+
 from .utils import (
+    load_runesfile,
     resolve_spectral_file,
     get_num_bands,
     gas_name_mapping,
@@ -77,10 +78,12 @@ class SocratesShortwave(TendencyComponent):
         self._solar_constant = np.array(get_constant('solar_constant', 'W m^-2'))
         self._zenith_angle = np.array(get_constant('zenith_angle', 'dimensionless'))
 
+        load_runesfile()  # fail early, with build instructions, if SOCRATES is not built
+
         super(SocratesShortwave, self).__init__(**kwargs)
 
     def array_call(self, state):
-        runesobject = rf._runesfile()
+        runesobject = load_runesfile()._runesfile()
 
         temp_np = np.asarray(state['air_temperature'])
         n_layer = temp_np.shape[0]
