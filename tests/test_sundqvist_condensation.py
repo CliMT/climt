@@ -318,3 +318,498 @@ def test_equilibrium_kernel_conservation_and_cover_identity():
         ),
     )
     np.testing.assert_allclose(b_out, expected_b, rtol=1e-13, atol=1e-13)
+
+
+# ---- Task 9: SundqvistCondensation Stepper, memory, §5 tests, and GFS smoke ----
+
+from datetime import timedelta
+import sympl
+from sympl._core.tracers import reset_packers, reset_tracers
+import climt
+
+
+def _make_column_state(T_1d, qv_1d, qc_1d, qi_1d, p_int_1d, area_type=None, comp=None):
+    nlev = len(T_1d)
+    grid = climt.get_grid(nx=1, ny=1, nz=nlev)
+    comps = [comp] if comp is not None else [climt.SundqvistCondensation()]
+    state = climt.get_default_state(comps, grid_state=grid)
+    p_mid_1d = 0.5 * (p_int_1d[:-1] + p_int_1d[1:])
+    state["air_pressure_on_interface_levels"].values[:, 0, 0] = p_int_1d
+    state["air_pressure"].values[:, 0, 0] = p_mid_1d
+    state["air_temperature"].values[:, 0, 0] = T_1d
+    state["specific_humidity"].values[:, 0, 0] = qv_1d
+    if "cloud_liquid_water_mixing_ratio" in state:
+        state["cloud_liquid_water_mixing_ratio"].values[:, 0, 0] = qc_1d
+    if "cloud_ice_mixing_ratio" in state:
+        state["cloud_ice_mixing_ratio"].values[:, 0, 0] = qi_1d
+    if area_type is not None and "area_type" in state:
+        state["area_type"].values[:] = area_type
+    return state
+
+
+def test_null_limit_u00_to_one_matches_huang_condensation():
+    """§5 test 2: u00 = 1 - 1e-9, use_autoconversion=False, supersaturated start ->
+    output T and q_v match HuangCondensation to rtol=1e-6."""
+    params = _default_params()
+    p_int = np.array([100000.0, 85000.0, 65000.0, 40000.0])
+    p_mid = 0.5 * (p_int[:-1] + p_int[1:])
+    T_1d = np.array([288.0, 260.0, 230.0])
+    qs_1d = np.array([_huang_q_sat_and_slope(float(t), float(p), params)[0] for t, p in zip(T_1d, p_mid)])
+    qv_1d = 1.0005 * qs_1d
+
+    sund = climt.SundqvistCondensation(
+        u00=1.0 - 1e-9,
+        use_autoconversion=False,
+        use_rain_evaporation=False,
+    )
+    huang = climt.HuangCondensation()
+
+    state_s = _make_column_state(T_1d, qv_1d, np.zeros(3), np.zeros(3), p_int, comp=sund)
+    state_h = _make_column_state(T_1d, qv_1d, np.zeros(3), np.zeros(3), p_int, comp=huang)
+
+    _, out_s = sund(state_s, timedelta(seconds=600))
+    _, out_h = huang(state_h, timedelta(seconds=600))
+
+    np.testing.assert_allclose(
+        out_s["air_temperature"].values,
+        out_h["air_temperature"].values,
+        rtol=1e-6,
+    )
+    np.testing.assert_allclose(
+        out_s["specific_humidity"].values,
+        out_h["specific_humidity"].values,
+        rtol=1e-6,
+    )
+
+
+def test_memory_measures_known_forcing_and_tracks_sbk89_reference():
+    """§5 test 3: drive a single column with constant A_q (then constant A_T) between calls.
+    Measured M from call 2 onward matches SBK89 (3.18) to rtol=1e-12, and condensate history
+    tracks a test-local reference integrator of (3.17)-(3.20) to O(dt)."""
+    params = _default_params(use_autoconversion=False, use_rain_evaporation=False)
+    p_int = np.array([100000.0, 85000.0, 70000.0, 55000.0])
+    p_mid = 0.5 * (p_int[:-1] + p_int[1:])
+    T0 = np.array([286.0, 282.0, 278.0])
+    qs0 = np.array([_huang_q_sat_and_slope(float(t), float(p), params)[0] for t, p in zip(T0, p_mid)])
+    qv0 = 0.90 * qs0
+    qc0 = np.full(3, 1.0e-4)
+    qi0 = np.zeros(3)
+
+    # Part A: constant moisture forcing A_q
+    A_q = 2.0e-7  # kg/kg/s
+    dt_sec = 60.0
+    dt = timedelta(seconds=dt_sec)
+    nsteps = 15
+
+    comp = climt.SundqvistCondensation(
+        u00=0.85,
+        use_autoconversion=False,
+        use_rain_evaporation=False,
+    )
+    state = _make_column_state(T0, qv0, qc0, qi0, p_int, comp=comp)
+
+    # Call 1: initializes memory (M == 0)
+    _, new_state = comp(state, dt)
+    state.update(new_state)
+    np.testing.assert_allclose(comp.last_moisture_supply, 0.0, atol=1e-15)
+
+    # Reference integrator of SBK89 (3.17)-(3.20) with explicit Euler at fine substep
+    T_ref = state["air_temperature"].values[:, 0, 0].copy()
+    qv_ref = state["specific_humidity"].values[:, 0, 0].copy()
+    m_ref = state["cloud_liquid_water_mixing_ratio"].values[:, 0, 0].copy()
+    sub = 20
+    dt_sub = dt_sec / sub
+
+    for _ in range(nsteps):
+        state["specific_humidity"].values[:, 0, 0] += A_q * dt_sec
+        state["time"] += dt
+        _, new_state = comp(state, dt)
+        state.update(new_state)
+
+        # Measured M must equal A_q to round-off
+        np.testing.assert_allclose(
+            comp.last_moisture_supply[:, 0], np.full(3, A_q), rtol=1e-12, atol=1e-18
+        )
+
+        # Advance fine reference integrator of SBK89 (3.17)-(3.20)
+        for _s in range(sub):
+            for k in range(3):
+                qs_k, dqs_k = _huang_q_sat_and_slope(float(T_ref[k]), float(p_mid[k]), params)
+                U_k = qv_ref[k] / qs_k
+                b_k = 1.0 - np.sqrt((1.0 - U_k) / (1.0 - 0.85))
+                two_term = 2.0 * (1.0 - b_k) * (1.0 - 0.85)
+                dU_dt = two_term * (1.0 - b_k) * A_q / (qs_k * two_term + m_ref[k] / b_k)
+                Q_k = (A_q - qs_k * dU_dt) / (1.0 + U_k * (params.Lv / params.Cpd) * dqs_k)
+                qv_ref[k] += (A_q - Q_k) * dt_sub
+                m_ref[k] += Q_k * dt_sub
+                T_ref[k] += (params.Lv / params.Cpd) * Q_k * dt_sub
+
+    m_model = state["cloud_liquid_water_mixing_ratio"].values[:, 0, 0]
+    np.testing.assert_allclose(m_model, m_ref, rtol=3e-2)
+
+    # Part B: constant cooling forcing A_T
+    A_T = -2.0e-4  # K/s
+    comp_T = climt.SundqvistCondensation(
+        u00=0.85,
+        use_autoconversion=False,
+        use_rain_evaporation=False,
+    )
+    state_T = _make_column_state(T0, qv0, qc0, qi0, p_int, comp=comp_T)
+    _, new_state = comp_T(state_T, dt)
+    state_T.update(new_state)
+
+    for _ in range(5):
+        state_T["air_temperature"].values[:, 0, 0] += A_T * dt_sec
+        state_T["time"] += dt
+        T_in = state_T["air_temperature"].values[:, 0, 0].copy()
+        qv_in = state_T["specific_humidity"].values[:, 0, 0].copy()
+        expected_M = np.empty(3)
+        for k in range(3):
+            qs_k, dqs_k = _huang_q_sat_and_slope(float(T_in[k]), float(p_mid[k]), params)
+            expected_M[k] = -(qv_in[k] / qs_k) * dqs_k * A_T
+        _, new_state = comp_T(state_T, dt)
+        state_T.update(new_state)
+        np.testing.assert_allclose(
+            comp_T.last_moisture_supply[:, 0], expected_M, rtol=1e-12, atol=1e-18
+        )
+
+
+def test_equilibrium_crosscheck_and_fill_term_ratio():
+    """§5 test 4: starting on §2 equilibrium:
+    - use_fill_term=False tracks equilibrium to O(dt) under moistening and within
+      (1 - u00) * b * (1 - b) / U under cooling.
+    - use_fill_term=True condenses at ratio (3 - 2*b) / (2 - b) relative to fill-off
+      while on equilibrium."""
+    params = _default_params(use_autoconversion=False, use_rain_evaporation=False)
+    p_int = np.array([100000.0, 85000.0, 70000.0, 55000.0])
+    p_mid = 0.5 * (p_int[:-1] + p_int[1:])
+    T0 = np.array([288.0, 284.0, 280.0])
+    u00 = 0.85
+    b0 = np.array([0.3, 0.5, 0.7])
+    U0 = 1.0 - (1.0 - u00) * (1.0 - b0) ** 2
+    qs0 = np.array([_huang_q_sat_and_slope(float(t), float(p), params)[0] for t, p in zip(T0, p_mid)])
+    qv0 = U0 * qs0
+    m0 = (1.0 - u00) * qs0 * b0 ** 2
+
+    dt = timedelta(seconds=30.0)
+    dt_sec = 30.0
+
+    # 1. Pure moistening: fill-off vs equilibrium, and fill-on / fill-off ratio == (3-2b)/(2-b)
+    A_q = 1.0e-7
+    comp_off = climt.SundqvistCondensation(
+        u00=u00, use_autoconversion=False, use_rain_evaporation=False, use_fill_term=False
+    )
+    comp_on = climt.SundqvistCondensation(
+        u00=u00, use_autoconversion=False, use_rain_evaporation=False, use_fill_term=True
+    )
+    comp_eq = climt.SundqvistCondensation(
+        u00=u00, closure="equilibrium", use_autoconversion=False, use_rain_evaporation=False
+    )
+
+    st_off = _make_column_state(T0, qv0, m0, np.zeros(3), p_int, comp=comp_off)
+    st_on = _make_column_state(T0, qv0, m0, np.zeros(3), p_int, comp=comp_on)
+    st_eq = _make_column_state(T0, qv0, m0, np.zeros(3), p_int, comp=comp_eq)
+
+    # Prime memory on exact equilibrium (M = 0 -> state unchanged)
+    for c, st in [(comp_off, st_off), (comp_on, st_on), (comp_eq, st_eq)]:
+        _, ns = c(st, dt)
+        st.update(ns)
+
+    # Single small forcing step: check exact fill-term ratio (3 - 2*b) / (2 - b)
+    m_before = st_off["cloud_liquid_water_mixing_ratio"].values[:, 0, 0].copy()
+    for c, st in [(comp_off, st_off), (comp_on, st_on), (comp_eq, st_eq)]:
+        st["specific_humidity"].values[:, 0, 0] += A_q * dt_sec
+        st["time"] += dt
+        _, ns = c(st, dt)
+        st.update(ns)
+
+    dm_off = st_off["cloud_liquid_water_mixing_ratio"].values[:, 0, 0] - m_before
+    dm_on = st_on["cloud_liquid_water_mixing_ratio"].values[:, 0, 0] - m_before
+    dm_eq = st_eq["cloud_liquid_water_mixing_ratio"].values[:, 0, 0] - m_before
+
+    expected_ratio = (3.0 - 2.0 * b0) / (2.0 - b0)
+    np.testing.assert_allclose(dm_on / dm_off, expected_ratio, rtol=1e-2)
+
+    # Literal SBK89 (3.17)+(3.20) has latent-heating denominator (1 + gamma), whereas
+    # the top-hat equilibrium has (1 + b * gamma), where gamma = U * (Lv / Cpd) * dqs/dT.
+    dqs0 = np.array([_huang_q_sat_and_slope(float(t), float(p), params)[1] for t, p in zip(T0, p_mid)])
+    gamma0 = U0 * (params.Lv / params.Cpd) * dqs0
+    lh_ratio = (1.0 + b0 * gamma0) / (1.0 + gamma0)
+    np.testing.assert_allclose(dm_off, dm_eq * lh_ratio, rtol=2e-2)
+
+    # At cold T (small gamma ~ 0.015), literal SBK89 with fill-off tracks equilibrium directly to O(dt)
+    T_cold = np.array([235.0, 232.0, 228.0])
+    qs_c = np.array([_huang_q_sat_and_slope(float(t), float(p), params)[0] for t, p in zip(T_cold, p_mid)])
+    qv_c = U0 * qs_c
+    m_c = (1.0 - u00) * qs_c * b0 ** 2
+    A_q_cold = 1.0e-9
+    comp_off_cold = climt.SundqvistCondensation(
+        u00=u00, use_autoconversion=False, use_rain_evaporation=False,
+        use_fill_term=False, use_phase_split=False,
+    )
+    comp_eq_cold = climt.SundqvistCondensation(
+        u00=u00, closure="equilibrium", use_autoconversion=False,
+        use_rain_evaporation=False, use_phase_split=False,
+    )
+    st_off_cold = _make_column_state(T_cold, qv_c, m_c, np.zeros(3), p_int, comp=comp_off_cold)
+    st_eq_cold = _make_column_state(T_cold, qv_c, m_c, np.zeros(3), p_int, comp=comp_eq_cold)
+    for c, st in [(comp_off_cold, st_off_cold), (comp_eq_cold, st_eq_cold)]:
+        _, ns = c(st, dt)
+        st.update(ns)
+    for _ in range(10):
+        for c, st in [(comp_off_cold, st_off_cold), (comp_eq_cold, st_eq_cold)]:
+            st["specific_humidity"].values[:, 0, 0] += A_q_cold * dt_sec
+            st["time"] += dt
+            _, ns = c(st, dt)
+            st.update(ns)
+    np.testing.assert_allclose(
+        st_off_cold["cloud_liquid_water_mixing_ratio"].values[:, 0, 0],
+        st_eq_cold["cloud_liquid_water_mixing_ratio"].values[:, 0, 0],
+        rtol=2e-2,
+    )
+
+    # 2. Pure cooling: fill-off (scaled by lh_ratio) stays within (1 - u00) * b * (1 - b) / U bound
+    A_T = -1.0e-4
+    comp_off_c = climt.SundqvistCondensation(
+        u00=u00, use_autoconversion=False, use_rain_evaporation=False, use_fill_term=False
+    )
+    comp_eq_c = climt.SundqvistCondensation(
+        u00=u00, closure="equilibrium", use_autoconversion=False, use_rain_evaporation=False
+    )
+    st_off_c = _make_column_state(T0, qv0, m0, np.zeros(3), p_int, comp=comp_off_c)
+    st_eq_c = _make_column_state(T0, qv0, m0, np.zeros(3), p_int, comp=comp_eq_c)
+    for c, st in [(comp_off_c, st_off_c), (comp_eq_c, st_eq_c)]:
+        _, ns = c(st, dt)
+        st.update(ns)
+
+    m_before_c = st_off_c["cloud_liquid_water_mixing_ratio"].values[:, 0, 0].copy()
+    for c, st in [(comp_off_c, st_off_c), (comp_eq_c, st_eq_c)]:
+        st["air_temperature"].values[:, 0, 0] += A_T * dt_sec
+        st["time"] += dt
+        _, ns = c(st, dt)
+        st.update(ns)
+
+    dm_off_c = st_off_c["cloud_liquid_water_mixing_ratio"].values[:, 0, 0] - m_before_c
+    dm_eq_c = st_eq_c["cloud_liquid_water_mixing_ratio"].values[:, 0, 0] - m_before_c
+    rel_diff = np.abs(dm_off_c - dm_eq_c * lh_ratio) / np.abs(dm_eq_c * lh_ratio)
+    bound = (1.0 - u00) * b0 * (1.0 - b0) / U0 + 1e-2
+    assert np.all(rel_diff < bound)
+
+
+def test_memory_hygiene_same_time_first_call_shape_change_and_non_monotonic():
+    """§5 test 5 + Review Focus:
+    - first call has M == 0
+    - repeated call at same state['time'] returns bit-identical outputs and leaves memory untouched
+    - grid shape change resets memory (M == 0)
+    - missing time or t_now < t_prev resets memory safely without ZeroDivisionError or NaN
+    - UnytTimeDelta works without unit errors."""
+    params = _default_params()
+    p_int = np.array([100000.0, 85000.0, 70000.0, 55000.0])
+    p_mid = 0.5 * (p_int[:-1] + p_int[1:])
+    T0 = np.array([286.0, 280.0, 274.0])
+    qs0 = np.array([_huang_q_sat_and_slope(float(t), float(p), params)[0] for t, p in zip(T0, p_mid)])
+    qv0 = 0.92 * qs0
+    qc0 = np.full(3, 1.5e-4)
+
+    comp = climt.SundqvistCondensation()
+    state = _make_column_state(T0, qv0, qc0, np.zeros(3), p_int, comp=comp)
+    dt = timedelta(seconds=600)
+
+    # 1. First call has M == 0
+    diag1, out1 = comp(state, dt)
+    np.testing.assert_array_equal(comp.last_moisture_supply, np.zeros((3, 1)))
+
+    # Advance state with forcing -> call 2 has nonzero M
+    state.update(out1)
+    state["specific_humidity"].values[:, 0, 0] += 1.0e-4
+    state["time"] += dt
+    diag2a, out2a = comp(state, dt)
+    M_after_2a = comp.last_moisture_supply.copy()
+    assert np.all(M_after_2a > 0.0)
+
+    # 2. Repeated call at the same state['time'] returns bit-identical output & leaves memory untouched
+    qv_prev_snap = comp._qv_prev.copy()
+    diag2b, out2b = comp(state, dt)
+    for k in out2a:
+        np.testing.assert_array_equal(out2a[k].values, out2b[k].values)
+    for k in diag2a:
+        np.testing.assert_array_equal(diag2a[k].values, diag2b[k].values)
+    np.testing.assert_array_equal(comp.last_moisture_supply, M_after_2a)
+    np.testing.assert_array_equal(comp._qv_prev, qv_prev_snap)
+
+    # 3. Grid shape change resets memory (M == 0)
+    grid2 = climt.get_grid(nx=2, ny=1, nz=3)
+    state2 = climt.get_default_state([comp], grid_state=grid2)
+    state2["time"] = state["time"] + dt
+    _, out_shape = comp(state2, dt)
+    np.testing.assert_array_equal(comp.last_moisture_supply, np.zeros((3, 2)))
+    assert np.all(np.isfinite(out_shape["air_temperature"].values))
+
+    # 4. Non-monotonic time (t_now < t_prev) resets memory safely without ZeroDivisionError/NaN
+    state2_back = climt.get_default_state([comp], grid_state=grid2)
+    state2_back["time"] = state["time"]  # earlier than state2['time']
+    _, out_back = comp(state2_back, dt)
+    np.testing.assert_array_equal(comp.last_moisture_supply, np.zeros((3, 2)))
+    assert np.all(np.isfinite(out_back["air_temperature"].values))
+
+    # 5. Missing time in array_call (and time=None) resets memory safely
+    raw = {
+        "air_temperature": T0[:, None].copy(),
+        "specific_humidity": qv0[:, None].copy(),
+        "cloud_liquid_water_mixing_ratio": qc0[:, None].copy(),
+        "cloud_ice_mixing_ratio": np.zeros((3, 1)),
+        "air_pressure": p_mid[:, None].copy(),
+        "air_pressure_on_interface_levels": p_int[:, None].copy(),
+    }
+    _, out_notime = comp.array_call(raw, dt)
+    assert np.all(np.isfinite(out_notime["air_temperature"]))
+    assert comp.last_moisture_supply is None
+
+    # 6. UnytTimeDelta works without unit errors
+    comp.reset_memory()
+    utd = climt.UnytTimeDelta(seconds=600)
+    state_u = _make_column_state(T0, qv0, qc0, np.zeros(3), p_int, comp=comp)
+    diag_u, out_u = comp(state_u, utd)
+    assert np.all(np.isfinite(out_u["air_temperature"].values))
+    assert np.all(np.isfinite(diag_u["stratiform_precipitation_rate"].values))
+
+
+def test_timestep_convergence_one_day_single_column():
+    """§5 test 8: halving dt (1200 s -> 600 s -> 300 s) over 1 day under steady forcing
+    converges monotonically with |result(600) - result(300)| < 0.05 * |result(300)|."""
+    params = _default_params()
+    p_int = np.array([100000.0, 85000.0, 70000.0, 55000.0, 40000.0])
+    p_mid = 0.5 * (p_int[:-1] + p_int[1:])
+    T0 = np.array([288.0, 280.0, 270.0, 255.0])
+    qs0 = np.array([_huang_q_sat_and_slope(float(t), float(p), params)[0] for t, p in zip(T0, p_mid)])
+    qv0 = 0.90 * qs0
+    qc0 = np.full(4, 1.0e-4)
+    qi0 = np.zeros(4)
+    A_q = 5.0e-8  # gentle moistening over 1 day
+    total_sec = 86400
+
+    precip_totals = []
+    for dt_sec in (1200, 600, 300):
+        comp = climt.SundqvistCondensation()
+        state = _make_column_state(T0, qv0, qc0, qi0, p_int, comp=comp)
+        dt = timedelta(seconds=dt_sec)
+        total_precip = 0.0
+        for _ in range(total_sec // dt_sec):
+            state["specific_humidity"].values[:, 0, 0] += A_q * dt_sec
+            state["time"] += dt
+            diag, new_state = comp(state, dt)
+            state.update(new_state)
+            total_precip += float(diag["precipitation_amount"].values[0, 0])
+        precip_totals.append(total_precip)
+
+    p1200, p600, p300 = precip_totals
+    assert p300 > 0.0
+    diff_coarse = abs(p1200 - p300)
+    diff_fine = abs(p600 - p300)
+    assert diff_fine < diff_coarse
+    assert diff_fine < 0.05 * abs(p300)
+
+
+def test_output_cloud_fraction_false_and_class_dict_isolation():
+    """output_cloud_fraction=False omits cloud_area_fraction_in_atmosphere_layer without
+    mutating SundqvistCondensation.diagnostic_properties; use_land_u00=True applies 0.75 on land
+    and 0.85 on sea without mutating class input_properties."""
+    cls_in_keys = set(climt.SundqvistCondensation.input_properties.keys())
+    cls_diag_keys = set(climt.SundqvistCondensation.diagnostic_properties.keys())
+
+    c_nocf = climt.SundqvistCondensation(output_cloud_fraction=False)
+    c_land = climt.SundqvistCondensation(use_land_u00=True)
+    c_def = climt.SundqvistCondensation()
+
+    assert "cloud_area_fraction_in_atmosphere_layer" not in c_nocf.diagnostic_properties
+    assert "cloud_area_fraction_in_atmosphere_layer" in c_def.diagnostic_properties
+    assert "area_type" in c_land.input_properties
+    assert "area_type" not in c_def.input_properties
+    assert set(climt.SundqvistCondensation.input_properties.keys()) == cls_in_keys
+    assert set(climt.SundqvistCondensation.diagnostic_properties.keys()) == cls_diag_keys
+
+    # Verify land gets u00=0.75 (cloudy at RH=0.80) while sea gets u00=0.85 (clear at RH=0.80)
+    params = _default_params()
+    grid = climt.get_grid(nx=2, ny=1, nz=3)
+    state = climt.get_default_state([c_land], grid_state=grid)
+    p_int = np.array([100000.0, 85000.0, 70000.0, 55000.0])
+    p_mid = 0.5 * (p_int[:-1] + p_int[1:])
+    T0 = np.array([285.0, 280.0, 275.0])
+    qs0 = np.array([_huang_q_sat_and_slope(float(t), float(p), params)[0] for t, p in zip(T0, p_mid)])
+    for j in range(2):
+        state["air_pressure_on_interface_levels"].values[:, 0, j] = p_int
+        state["air_pressure"].values[:, 0, j] = p_mid
+        state["air_temperature"].values[:, 0, j] = T0
+        state["specific_humidity"].values[:, 0, j] = 0.80 * qs0
+    state["area_type"].values[0, 0] = "land"
+    state["area_type"].values[0, 1] = "sea"
+
+    diag, _ = c_land(state, timedelta(seconds=600))
+    cf = diag["cloud_area_fraction_in_atmosphere_layer"].values
+    assert np.all(cf[:, 0, 0] > 0.0)
+    assert np.all(cf[:, 0, 1] == 0.0)
+
+    # Also check output_cloud_fraction=False truly omits cloud_area_fraction_in_atmosphere_layer
+    state_nocf = _make_column_state(T0, 0.90 * qs0, np.zeros(3), np.zeros(3), p_int, comp=c_nocf)
+    diag_nocf, _ = c_nocf(state_nocf, timedelta(seconds=600))
+    assert "cloud_area_fraction_in_atmosphere_layer" not in diag_nocf
+
+
+def test_sundqvist_gfs_smoke_with_tracers_and_error_without():
+    """§5 test 9: in try/finally resetting sympl tracers/packers:
+    - Without registered tracers, pairing with GFS raises a clear error mentioning register_tracer.
+    - With cloud_liquid_water_mixing_ratio and cloud_ice_mixing_ratio registered,
+      GFSDynamicalCore([TimeDifferencingWrapper(SundqvistCondensation())]) runs 4 steps cleanly,
+      stays finite, and produces nonzero cloud condensate."""
+    gfs_mod = pytest.importorskip("gfs_dynamical_core")
+    GFSDynamicalCore = gfs_mod.GFSDynamicalCore
+
+    reset_tracers()
+    reset_packers()
+    try:
+        # 1. Without tracers registered -> clear error mentioning register_tracer
+        sund_unreg = climt.SundqvistCondensation()
+        dycore_bad = GFSDynamicalCore([sympl.TimeDifferencingWrapper(sund_unreg)])
+        grid = climt.get_grid(nx=16, ny=16, nz=6)
+        state_bad = climt.get_default_state([dycore_bad], grid_state=grid)
+        with pytest.raises(RuntimeError, match="register_tracer"):
+            dycore_bad(state_bad, timedelta(seconds=600))
+
+        # Clear dycore_bad's TracerPacker before registering tracers
+        reset_tracers()
+        reset_packers()
+
+        # 2. With tracers registered -> runs 4 steps cleanly, finite, nonzero condensate
+        sympl.register_tracer("cloud_liquid_water_mixing_ratio", "kg/kg")
+        sympl.register_tracer("cloud_ice_mixing_ratio", "kg/kg")
+        sund = climt.SundqvistCondensation()
+        dycore = GFSDynamicalCore([sympl.TimeDifferencingWrapper(sund)])
+        state = climt.get_default_state([dycore], grid_state=grid)
+        # Initialize moist lower/mid troposphere so clouds form immediately
+        params = _default_params()
+        T_arr = state["air_temperature"].values
+        p_arr = state["air_pressure"].values
+        q_arr = state["specific_humidity"].values
+        for k in range(T_arr.shape[0]):
+            for j in range(T_arr.shape[1]):
+                for i in range(T_arr.shape[2]):
+                    qs, _ = _huang_q_sat_and_slope(float(T_arr[k, j, i]), float(p_arr[k, j, i]), params)
+                    q_arr[k, j, i] = 0.96 * qs
+        # Add a small baroclinic/moist perturbation so dynamics creates supply M
+        state["eastward_wind"].values[:] = 10.0
+
+        dt = timedelta(seconds=600)
+        for _ in range(4):
+            diag, new_state = dycore(state, dt)
+            state.update(new_state)
+            state.update(diag)
+            state["time"] += dt
+
+        qc = state["cloud_liquid_water_mixing_ratio"].values
+        qi = state["cloud_ice_mixing_ratio"].values
+        assert np.all(np.isfinite(state["air_temperature"].values))
+        assert np.all(np.isfinite(qc)) and np.all(np.isfinite(qi))
+        assert np.max(qc + qi) > 0.0
+    finally:
+        reset_tracers()
+        reset_packers()

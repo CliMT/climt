@@ -31,6 +31,7 @@ from ._components import (
     DiagnosticAsTendency,
     GrundnerCloudCover,
     InCloudWaterPath,
+    SundqvistCondensation,
     SimplePhysics,
     SlabSurface,
 )
@@ -121,6 +122,7 @@ __all__ = (
     DiagnosticAsTendency,
     GrundnerCloudCover,
     InCloudWaterPath,
+    SundqvistCondensation,
     show_versions,
     list_components,
     compile_component,

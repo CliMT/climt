@@ -2,6 +2,7 @@
 from typing import NamedTuple
 
 import numpy as np
+from sympl import Stepper, get_constant, get_tracer_names
 
 from .._core.backend import jit_compile, prange
 from .simcloud.condensation import _huang_q_sat_and_slope
@@ -755,3 +756,285 @@ def _sundqvist_step_numpy(T, qv, qc, qi, p, p_int, M, u00_col, dt, params):
         T_new, qv_new, qc_new, qi_new, b_out,
         precip_amt, precip_rate, snowfall_amt, guard_amt, shortfall_amt,
     )
+
+
+CLOUD_TRACER_NAMES = (
+    "cloud_liquid_water_mixing_ratio",
+    "cloud_ice_mixing_ratio",
+)
+
+
+def require_cloud_tracers_registered():
+    """Verify that cloud liquid and ice mixing ratios are registered as sympl tracers.
+
+    Raises:
+        RuntimeError: if either condensate tracer has not been registered with
+            ``sympl.register_tracer``.
+    """
+    registered = set(get_tracer_names())
+    missing = [name for name in CLOUD_TRACER_NAMES if name not in registered]
+    if missing:
+        raise RuntimeError(
+            "SundqvistCondensation requires cloud condensate tracers to be registered "
+            "via sympl.register_tracer(...) before constructing GFSDynamicalCore "
+            "(missing: {}). Example:\n"
+            "    sympl.register_tracer('cloud_liquid_water_mixing_ratio', 'kg/kg')\n"
+            "    sympl.register_tracer('cloud_ice_mixing_ratio', 'kg/kg')".format(
+                ", ".join(missing)
+            )
+        )
+
+
+@jit_compile(parallel=True, cache=True)
+def _compute_moisture_supply(T, qv, p, qv_prev, T_prev, p_prev, dqv_prev, dT_prev, dt_mem, params):
+    """SBK89 eq. (3.18) moisture supply M from remembered input minus own increment."""
+    nlev, ncol = T.shape
+    M = np.zeros((nlev, ncol))
+    inv_dt = 1.0 / dt_mem
+    for i in prange(ncol):
+        for k in range(nlev):
+            dq = qv[k, i] - qv_prev[k, i] - dqv_prev[k, i]
+            dT = T[k, i] - T_prev[k, i] - dT_prev[k, i]
+            dp_t = p[k, i] - p_prev[k, i]
+            qs, dqs_dT = _huang_q_sat_and_slope(T[k, i], p[k, i], params)
+            U = (qv[k, i] / qs) if qs > 0.0 else 0.0
+            p_k = p[k, i]
+            p_term = (U * (qs / p_k) * dp_t) if p_k > 0.0 else 0.0
+            M[k, i] = (dq - U * dqs_dT * dT + p_term) * inv_dt
+    return M
+
+
+class SundqvistCondensation(Stepper):
+    """
+    Prognostic stratiform condensation and cloud microphysics after
+    Sundqvist, Berge & Kristjansson (1989, MWR 117, 1641-1657).
+
+    Carries grid-mean ``cloud_liquid_water_mixing_ratio`` and
+    ``cloud_ice_mixing_ratio`` (split by SimCloud's linear liquid-phase ramp
+    between 233.15 K and 268.15 K). In the default ``closure='sbk89'`` mode,
+    the moisture supply ``M`` from all other processes (SBK89 eq. 3.18) is
+    measured from time-keyed memory of the component's previous input and own
+    increment. Repeated calls at the same ``state['time']`` reuse the stored
+    ``M`` without mutating memory; restarts or grid-shape changes start with
+    ``M = 0`` and rely on the supersaturation guard on the first step.
+
+    Alternatively, ``closure='equilibrium'`` uses the stateless top-hat
+    equilibrium closure with the same SBK89 eq. (3.13) cover law and Steps 4-6
+    microphysics.
+
+    Not implemented (documented departures from SBK89):
+    - ``U00`` rising toward 1 in the boundary layer and below 238 K.
+    - Suppression of condensation in a well-mixed boundary layer.
+    - ``E0`` is set to zero inside SBK89 (3.17)/(3.20); condensate evaporation
+      ``E_c`` and rain/snow evaporation ``E_r`` act outside the partition.
+
+    When paired with ``GFSDynamicalCore`` (via ``TimeDifferencingWrapper``),
+    both ``cloud_liquid_water_mixing_ratio`` and ``cloud_ice_mixing_ratio``
+    must be registered with ``sympl.register_tracer`` so GFS advects them.
+    """
+
+    input_properties = {
+        "air_temperature": {"dims": ["mid_levels", "*"], "units": "degK"},
+        "specific_humidity": {"dims": ["mid_levels", "*"], "units": "kg/kg"},
+        "cloud_liquid_water_mixing_ratio": {"dims": ["mid_levels", "*"], "units": "kg/kg"},
+        "cloud_ice_mixing_ratio": {"dims": ["mid_levels", "*"], "units": "kg/kg"},
+        "air_pressure": {"dims": ["mid_levels", "*"], "units": "Pa"},
+        "air_pressure_on_interface_levels": {"dims": ["interface_levels", "*"], "units": "Pa"},
+    }
+
+    output_properties = {
+        "air_temperature": {"units": "degK"},
+        "specific_humidity": {"units": "kg/kg"},
+        "cloud_liquid_water_mixing_ratio": {"units": "kg/kg"},
+        "cloud_ice_mixing_ratio": {"units": "kg/kg"},
+    }
+
+    diagnostic_properties = {
+        "precipitation_amount": {"dims": ["*"], "units": "kg m^-2"},
+        "stratiform_precipitation_rate": {"dims": ["*"], "units": "m s^-1"},
+        "snowfall_amount": {"dims": ["*"], "units": "kg m^-2"},
+        "supersaturation_guard_amount": {"dims": ["*"], "units": "kg m^-2"},
+        "moisture_borrowing_shortfall": {"dims": ["*"], "units": "kg m^-2"},
+        "cloud_area_fraction_in_atmosphere_layer": {
+            "dims": ["mid_levels", "*"],
+            "units": "dimensionless",
+        },
+    }
+
+    def __init__(
+        self,
+        u00=0.85,
+        land_u00=0.75,
+        use_land_u00=False,
+        c0=1e-4,
+        mr=3e-4,
+        C1=300.0,
+        C2=0.5,
+        kE=1e-5,
+        output_cloud_fraction=True,
+        closure="sbk89",
+        use_autoconversion=True,
+        use_coalescence=True,
+        use_cold_microphysics=True,
+        use_rain_evaporation=True,
+        use_fill_term=True,
+        use_phase_split=True,
+        **kwargs,
+    ):
+        if closure not in ("sbk89", "equilibrium"):
+            raise ValueError("closure must be 'sbk89' or 'equilibrium', got {!r}".format(closure))
+        if not (0.0 < u00 < 1.0):
+            raise ValueError("u00 must be strictly between 0 and 1, got {!r}".format(u00))
+        if not (0.0 < land_u00 < 1.0):
+            raise ValueError("land_u00 must be strictly between 0 and 1, got {!r}".format(land_u00))
+
+        self._u00 = float(u00)
+        self._land_u00 = float(land_u00)
+        self._use_land_u00 = bool(use_land_u00)
+        self._output_cloud_fraction = bool(output_cloud_fraction)
+        self._closure = closure
+
+        self.input_properties = dict(self.input_properties)
+        if self._use_land_u00:
+            self.input_properties["area_type"] = {"dims": ["*"], "units": "dimensionless"}
+
+        self.output_properties = dict(self.output_properties)
+
+        self.diagnostic_properties = dict(self.diagnostic_properties)
+        if not self._output_cloud_fraction:
+            self.diagnostic_properties.pop("cloud_area_fraction_in_atmosphere_layer", None)
+
+        Rd = float(get_constant("gas_constant_of_dry_air", "J kg^-1 K^-1"))
+        Rv = float(get_constant("gas_constant_of_water_vapor", "J kg^-1 K^-1"))
+        self._params = SundqvistParams(
+            Cpd=float(get_constant("heat_capacity_of_dry_air_at_constant_pressure", "J/kg/degK")),
+            Lv=float(get_constant("latent_heat_of_condensation", "J/kg")),
+            Lf=float(get_constant("latent_heat_of_fusion", "J/kg")),
+            g=float(get_constant("gravitational_acceleration", "m/s^2")),
+            rho_w=float(get_constant("density_of_liquid_water", "kg m^-3")),
+            T_min=233.15,
+            T_max=268.15,
+            epsilon=Rd / Rv,
+            c0=float(c0),
+            mr=float(mr),
+            C1=float(C1),
+            C2=float(C2),
+            kE=float(kE),
+            use_autoconversion=bool(use_autoconversion),
+            use_coalescence=bool(use_coalescence),
+            use_cold_microphysics=bool(use_cold_microphysics),
+            use_rain_evaporation=bool(use_rain_evaporation),
+            use_fill_term=bool(use_fill_term),
+            use_phase_split=bool(use_phase_split),
+        )
+
+        self.reset_memory()
+        super(SundqvistCondensation, self).__init__(**kwargs)
+
+    def reset_memory(self):
+        """Clear stored time-keyed moisture-supply memory."""
+        self._t_prev = None
+        self._shape_prev = None
+        self._qv_prev = None
+        self._T_prev = None
+        self._p_prev = None
+        self._dqv_prev = None
+        self._dT_prev = None
+        self._M_prev = None
+
+    @property
+    def last_moisture_supply(self):
+        """Copy of the most recently stored moisture supply M (kg/kg/s), or None."""
+        if self._M_prev is None:
+            return None
+        return self._M_prev.copy()
+
+    def __call__(self, state, timestep):
+        if "atmosphere_relative_vorticity" in state and "divergence_of_wind" in state:
+            require_cloud_tracers_registered()
+        return super(SundqvistCondensation, self).__call__(state, timestep)
+
+    def array_call(self, state, timestep):
+        T = np.ascontiguousarray(state["air_temperature"], dtype=np.float64)
+        qv = np.ascontiguousarray(state["specific_humidity"], dtype=np.float64)
+        qc = np.ascontiguousarray(state["cloud_liquid_water_mixing_ratio"], dtype=np.float64)
+        qi = np.ascontiguousarray(state["cloud_ice_mixing_ratio"], dtype=np.float64)
+        p = np.ascontiguousarray(state["air_pressure"], dtype=np.float64)
+        p_int = np.ascontiguousarray(state["air_pressure_on_interface_levels"], dtype=np.float64)
+        dt = float(timestep.total_seconds())
+
+        ncol = T.shape[1]
+        if self._use_land_u00:
+            area = np.asarray(state["area_type"]).astype(str)
+            u00_col = np.ascontiguousarray(
+                np.where(area == "land", self._land_u00, self._u00), dtype=np.float64
+            )
+        else:
+            u00_col = np.full(ncol, self._u00, dtype=np.float64)
+
+        if self._closure == "equilibrium":
+            (
+                T_new, qv_new, qc_new, qi_new, b_out,
+                precip_amt, precip_rate, snowfall_amt, guard_amt, shortfall_amt,
+            ) = _equilibrium_step_kernel(T, qv, qc, qi, p, p_int, u00_col, dt, self._params)
+        else:
+            t_now = state.get("time")
+            should_update = False
+            if t_now is None:
+                self.reset_memory()
+                M = np.zeros_like(T)
+            elif self._t_prev is None or self._shape_prev != T.shape:
+                M = np.zeros_like(T)
+                should_update = True
+            elif t_now == self._t_prev:
+                M = self._M_prev
+                should_update = False
+            else:
+                delta_t = t_now - self._t_prev
+                if hasattr(delta_t, "total_seconds"):
+                    dt_mem = float(delta_t.total_seconds())
+                else:
+                    dt_mem = float(delta_t)
+                if dt_mem <= 0.0:
+                    M = np.zeros_like(T)
+                else:
+                    M = _compute_moisture_supply(
+                        T, qv, p,
+                        self._qv_prev, self._T_prev, self._p_prev,
+                        self._dqv_prev, self._dT_prev,
+                        dt_mem, self._params,
+                    )
+                should_update = True
+
+            (
+                T_new, qv_new, qc_new, qi_new, b_out,
+                precip_amt, precip_rate, snowfall_amt, guard_amt, shortfall_amt,
+            ) = _sundqvist_step_kernel(T, qv, qc, qi, p, p_int, M, u00_col, dt, self._params)
+
+            if should_update:
+                self._t_prev = t_now
+                self._shape_prev = T.shape
+                self._qv_prev = qv.copy()
+                self._T_prev = T.copy()
+                self._p_prev = p.copy()
+                self._dqv_prev = qv_new - qv
+                self._dT_prev = T_new - T
+                self._M_prev = M.copy()
+
+        diagnostics = {
+            "precipitation_amount": precip_amt,
+            "stratiform_precipitation_rate": precip_rate,
+            "snowfall_amount": snowfall_amt,
+            "supersaturation_guard_amount": guard_amt,
+            "moisture_borrowing_shortfall": shortfall_amt,
+        }
+        if self._output_cloud_fraction:
+            diagnostics["cloud_area_fraction_in_atmosphere_layer"] = b_out
+
+        outputs = {
+            "air_temperature": T_new,
+            "specific_humidity": qv_new,
+            "cloud_liquid_water_mixing_ratio": qc_new,
+            "cloud_ice_mixing_ratio": qi_new,
+        }
+        return diagnostics, outputs

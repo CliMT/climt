@@ -27,6 +27,7 @@ from .surface_specific_humidity import SurfaceSpecificHumidity
 from .diagnostic_as_tendency import DiagnosticAsTendency
 from .grundner_cloud_cover import GrundnerCloudCover
 from .in_cloud_water_path import InCloudWaterPath
+from .sundqvist_condensation import SundqvistCondensation
 
 __all__ = (
     Frierson06LongwaveOpticalDepth,
@@ -60,4 +61,5 @@ __all__ = (
     DiagnosticAsTendency,
     GrundnerCloudCover,
     InCloudWaterPath,
+    SundqvistCondensation,
 )
