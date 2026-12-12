@@ -1,4 +1,5 @@
 import numpy as np
+import pytest
 from climt import SlabSurface, get_default_state, get_grid
 import sympl
 
@@ -28,7 +29,8 @@ def test_zero_qflux_matches_baseline():
 
 def test_ekman_pumping_from_wind_stress_curl():
     sympl.set_backend(sympl.DataArrayBackend())
-    slab = SlabSurface(include_ekman=True)
+    with pytest.warns(DeprecationWarning):
+        slab = SlabSurface(include_ekman=True)
     state = get_default_state([slab], grid_state=get_grid(nx=32, ny=16, nz=10))
     state["area_type"].values[:] = "sea"
     lat = state["latitude"].values
@@ -49,7 +51,8 @@ def test_ocean_heat_transport_convergence_reports_total_with_ekman():
     # contribution (from a wind-stress curl), the diagnostic must equal
     # prescribed + ekman_heat_transport_convergence pointwise.
     sympl.set_backend(sympl.DataArrayBackend())
-    slab = SlabSurface(include_ekman=True)
+    with pytest.warns(DeprecationWarning):
+        slab = SlabSurface(include_ekman=True)
     state = get_default_state([slab], grid_state=get_grid(nx=32, ny=16, nz=10))
     state["area_type"].values[:] = "sea"
     lat = state["latitude"].values
@@ -70,7 +73,8 @@ def test_ocean_heat_transport_convergence_reports_total_with_ekman():
 
 def test_ekman_zero_curl_gives_zero_pumping():
     sympl.set_backend(sympl.DataArrayBackend())
-    slab = SlabSurface(include_ekman=True)
+    with pytest.warns(DeprecationWarning):
+        slab = SlabSurface(include_ekman=True)
     state = get_default_state([slab], grid_state=get_grid(nx=16, ny=8, nz=10))
     state["area_type"].values[:] = "sea"
     state["surface_downward_eastward_stress"].values[:] = 0.1   # uniform -> no curl
@@ -86,7 +90,8 @@ def test_ekman_masks_stress_at_coast():
     # stencil must not pick up the land cells' wind stress or 300K soil
     # surface_temperature.
     sympl.set_backend(sympl.DataArrayBackend())
-    slab = SlabSurface(include_ekman=True)
+    with pytest.warns(DeprecationWarning):
+        slab = SlabSurface(include_ekman=True)
     grid = get_grid(nx=8, ny=8, nz=10)
     state = get_default_state([slab], grid_state=grid)
 
@@ -173,7 +178,9 @@ def test_ekman_coastal_sea_cells_independent_of_land_stress():
     grid = get_grid(nx=8, ny=8, nz=10)
 
     def make_state():
-        state = get_default_state([SlabSurface(include_ekman=True)], grid_state=grid)
+        with pytest.warns(DeprecationWarning):
+            ekman_slab = SlabSurface(include_ekman=True)
+        state = get_default_state([ekman_slab], grid_state=grid)
         area_type = np.empty((8, 8), dtype="S100")
         # land occupies lon columns 0:4 (a coastal neighbor of the sea
         # column at index 4 in the longitude / axis=1 direction, which is
@@ -199,7 +206,8 @@ def test_ekman_coastal_sea_cells_independent_of_land_stress():
         state["surface_temperature"].values[:] = 300.0
         return state, (area_type == b"land")
 
-    slab = SlabSurface(include_ekman=True)
+    with pytest.warns(DeprecationWarning):
+        slab = SlabSurface(include_ekman=True)
 
     # Run A: land cells get one nonzero stress pattern.
     state_a, land_mask = make_state()
@@ -246,3 +254,12 @@ def test_ekman_coastal_sea_cells_independent_of_land_stress():
     # assertions from test_ekman_masks_stress_at_coast for good measure.
     assert not np.any(np.isnan(diag_a["ekman_pumping"].values[sea_mask]))
     assert not np.any(np.isnan(diag_a["ekman_heat_transport_convergence"].values[sea_mask]))
+
+
+def test_include_ekman_warns():
+    import warnings
+    with pytest.warns(DeprecationWarning, match=r"overstates upwelling cooling roughly 30-fold; use CodronOcean"):
+        SlabSurface(include_ekman=True)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", DeprecationWarning)
+        SlabSurface()
