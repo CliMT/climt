@@ -2,6 +2,7 @@
 import numpy as np
 from sympl import Stepper, get_constant
 
+from ..._core.jax_support import is_jax_array, require_x64
 from ..._core.util import calculate_q_sat
 from .geometry import build_ocean_grid, to_model_order, to_ocean_order
 from .kernels import OceanParameters, max_stable_substep, ocean_step
@@ -64,7 +65,8 @@ class CodronOcean(Stepper):
     # Read by build_column_model's scenario guard: the transports couple
     # neighbouring columns, so independent scenario columns are refused.
     couples_columns = True
-    # has_jax_kernel is deliberately absent: it is set with the JAX kernel.
+    # A JAX array anywhere in the state selects kernels_jax.ocean_step_jax.
+    has_jax_kernel = True
 
     def __init__(self, mixed_layer_depth=50.0, deep_layer_depth=150.0,
                  sea_water_density=1026.0, sea_water_heat_capacity=3994.0,
@@ -118,6 +120,7 @@ class CodronOcean(Stepper):
         )
         self._grid = None
         self._grid_key = None
+        self._jax_grid = None
         super(CodronOcean, self).__init__(**kwargs)
 
     def _ocean_grid(self, state):
@@ -145,14 +148,22 @@ class CodronOcean(Stepper):
                         "stable substep_seconds is {:.1f} s.".format(
                             self._params.substep_seconds, nlon, nlat, bound))
             self._grid = grid
+            self._jax_grid = None
             self._grid_key = (latitude.copy(), longitude.copy(), area_type.copy(),
                               (radius, rotation_rate))
         return self._grid
 
     def array_call(self, state, timestep):
+        use_jax = any(is_jax_array(v) for v in state.values())
+        if use_jax:
+            require_x64(*state.values())
+        # Built host-side from NumPy latitude, longitude and area_type; this
+        # also runs the diffusion stability guard on either path.
         grid = self._ocean_grid(state)
         # A plain float: UnytTimeDelta.total_seconds() is a unyt quantity.
         dt = float(timestep.total_seconds())
+        if use_jax:
+            return self._array_call_jax(state, grid, dt)
 
         def ocean(name):
             return to_ocean_order(np.asarray(state[name], dtype=float), grid)
@@ -179,6 +190,54 @@ class CodronOcean(Stepper):
 
         diagnostics = {
             "surface_specific_humidity": np.where(sea, q_sat, q_old),
+            "ocean_heat_convergence_from_ekman": model(diags["ekman"]),
+            "ocean_heat_convergence_from_gent_mcwilliams":
+                model(diags["gent_mcwilliams"]),
+            "ocean_heat_convergence_from_diffusion": model(diags["diffusion"]),
+            "ocean_upward_mass_flux": model(diags["upward_mass_flux"]),
+        }
+        outputs = {"surface_temperature": ts, "deep_ocean_temperature": td}
+        return diagnostics, outputs
+
+    def _array_call_jax(self, state, grid, dt):
+        """``array_call`` on JAX arrays. The latitude flips stay outside ``jit``:
+        ``to_ocean_order``/``to_model_order`` slice the arrays host-side."""
+        import jax.numpy as jnp
+
+        from .kernels_jax import grid_to_jax, ocean_step_jax, q_sat_jax
+
+        if self._jax_grid is None:
+            self._jax_grid = grid_to_jax(grid)
+        jgrid = self._jax_grid
+
+        def ocean(name):
+            return to_ocean_order(jnp.asarray(state[name], dtype=float), grid)
+
+        def model(x):
+            return to_model_order(x, grid)
+
+        forcing = {
+            "net_downward_heat_flux": ocean("surface_net_downward_heat_flux"),
+            "tau_x": ocean("surface_downward_eastward_stress"),
+            "tau_y": ocean("surface_downward_northward_stress"),
+        }
+        ts, td, diags = ocean_step_jax(ocean("surface_temperature"),
+                                       ocean("deep_ocean_temperature"),
+                                       forcing, jgrid, self._params, dt)
+        ts, td = model(ts), model(td)
+
+        rd = get_constant("gas_constant_of_dry_air", "J/kg/degK")
+        rv = get_constant("gas_constant_of_vapor_phase", "J/kg/degK")
+        q_old = jnp.asarray(state["surface_specific_humidity"], dtype=float)
+        p_surf = jnp.asarray(state["surface_air_pressure"], dtype=float)
+        sea = model(grid.sea) > 0
+        # Evaluate q_sat on finite stand-ins off the sea, so a NaN land value
+        # cannot reach the gradient through the branch jnp.where discards.
+        q_sat = q_sat_jax(jnp.where(sea, ts, 300.0), jnp.where(sea, p_surf, 1.0e5),
+                          rd, rv)
+
+        diagnostics = {
+            "surface_specific_humidity": jnp.where(sea, q_sat, q_old),
             "ocean_heat_convergence_from_ekman": model(diags["ekman"]),
             "ocean_heat_convergence_from_gent_mcwilliams":
                 model(diags["gent_mcwilliams"]),
