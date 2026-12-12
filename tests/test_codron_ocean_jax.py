@@ -63,6 +63,14 @@ def _jax_forcing(forcing):
 
 
 HEAT_CONVERGENCE = ("ekman", "gent_mcwilliams", "diffusion")
+COMPONENT_HEAT_CONVERGENCE = tuple("ocean_heat_convergence_from_" + k
+                                   for k in HEAT_CONVERGENCE)
+
+
+def _jit_parity_atol(ref, heat_convergence):
+    """atol for jit-vs-NumPy parity: 1e-12, or 1e-12 * max|ref| for a heat
+    convergence (see _assert_steps_match)."""
+    return 1e-12 * np.nanmax(np.abs(ref)) if heat_convergence else 1e-12
 
 
 def _assert_steps_match(grid, params, ts, td, forcing, dt=3 * 3600.0, nsteps=3,
@@ -71,8 +79,8 @@ def _assert_steps_match(grid, params, ts, td, forcing, dt=3 * 3600.0, nsteps=3,
 
     Ts, Td and upward_mass_flux use rtol = atol = 1e-12. The three heat
     convergences (W m^-2) are differences of face fluxes of order 1e3 W m^-2,
-    so XLA's reassociation under jit leaves round-off of about 1e-12 times the
-    field's magnitude; with ``field_scaled_atol`` their atol is
+    so jit compilation (XLA fusion / FMA contraction) leaves round-off of about
+    1e-12 times the field's magnitude; with ``field_scaled_atol`` their atol is
     1e-12 * max|NumPy reference| of that field. Under ``jax.disable_jit()``
     the port is op-for-op exact, so callers pass ``field_scaled_atol=False``.
     """
@@ -87,9 +95,7 @@ def _assert_steps_match(grid, params, ts, td, forcing, dt=3 * 3600.0, nsteps=3,
         pairs += [(k, jdiags[k], diags[k]) for k in DIAGNOSTICS]
         assert set(jdiags) == set(diags)
         for name, got, ref in pairs:
-            atol = 1e-12
-            if field_scaled_atol and name in HEAT_CONVERGENCE:
-                atol = 1e-12 * np.nanmax(np.abs(ref))
+            atol = _jit_parity_atol(ref, field_scaled_atol and name in HEAT_CONVERGENCE)
             np.testing.assert_allclose(np.asarray(got), ref, rtol=1e-12, atol=atol,
                                        equal_nan=True, err_msg=name)
     return ts, td, diags
@@ -157,6 +163,7 @@ def test_non_finite_land_values_do_not_leak():
         x[land] = np.nan
     _assert_steps_match(grid, CASE_7B, ts, td, forcing)
     from climt._components.codron_ocean.kernels_jax import ocean_step_jax
+    # Only test of ocean_step_jax with a NumPy OceanGrid, and of finite sea values.
     jts, jtd, jdiags = ocean_step_jax(jnp.asarray(ts), jnp.asarray(td),
                                       _jax_forcing(forcing), grid, CASE_7B, 3 * 3600.0)
     for x in (jts, jtd):
@@ -180,7 +187,7 @@ def _gradient_fields(grid):
     * Zonal flux of definite sign: tau_x > 0 everywhere and tau_y has the sign
       of the row latitude (no row sits on the equator), so both terms of
       M_z = (1 - w) tau_y / f + w tau_x / eps are positive on every open face.
-    * Ts - Td is 8-12 K, so neither the convective adjustment nor the 0.25 K
+    * Ts - Td is 9-11 K, so neither the convective adjustment nor the 0.25 K
       floor on the GM stratification can act.
     * Adjacent-row differences of (Ts + Td)/2 are 1-2 K, so the GM slope
       ~ (2 K / 1.2e6 m) * 500 m / 9 K ~ 1e-4 is far below gm_max_slope = 2e-3.
@@ -331,8 +338,9 @@ def test_component_dispatches_to_jax(backend):
     for got, ref in ((diagnostics, ref_diagnostics), (outputs, ref_outputs)):
         for name in ref:
             assert isinstance(got[name], jax.Array), name
+            atol = _jit_parity_atol(ref[name], name in COMPONENT_HEAT_CONVERGENCE)
             np.testing.assert_allclose(np.asarray(got[name]), ref[name],
-                                       rtol=1e-12, atol=1e-12, err_msg=name)
+                                       rtol=1e-12, atol=atol, err_msg=name)
     sea = raw["area_type"] == b"sea"
     q = np.asarray(diagnostics["surface_specific_humidity"])
     assert np.all(q[sea] != 0.0123) and np.all(q[~sea] == 0.0123)
