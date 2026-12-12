@@ -53,12 +53,23 @@ def test_kernel_matches_numpy_reference():
     p, p_int, T, q, ps, omega = (columns(state, name) for name in (
         'air_pressure', 'air_pressure_on_interface_levels', 'air_temperature',
         'specific_humidity', 'surface_air_pressure', 'lagrangian_tendency_of_air_pressure'))
+    is_ocean = np.arange(ps.shape[0]) % 2 == 0
     for gate in (omega, None):
-        reference = simcloud_core(p, p_int, T, q, ps, simcloud.params, omega=gate)
-        kernel = simcloud_kernel(p, T, q, ps, omega, gate is not None, simcloud.params)
+        reference = simcloud_core(p, p_int, T, q, ps, simcloud.params, omega=gate, is_ocean=is_ocean)
+        kernel = simcloud_kernel(p, T, q, ps, omega, gate is not None, is_ocean, simcloud.params)
         for name, fast in zip(('cloud_fraction', 'qcl', 'qci'), kernel[:3]):
             np.testing.assert_allclose(fast, reference[name], rtol=0, atol=1e-12)
-    assert reference['cloud_fraction'].max() > 0
+    cf = reference['cloud_fraction']
+    assert cf.max() > 0
+    clear = cf == 0
+    assert np.any(clear)
+    assert np.all(reference['qcl'][clear] == 0.0)
+    assert np.all(reference['qci'][clear] == 0.0)
+    qcl_val_kg = simcloud.params.qcl_val / 1000.0
+    expected_in_cloud = np.clip(qcl_val_kg * (T - 220.0) / 60.0, 3e-7, qcl_val_kg)
+    np.testing.assert_allclose(
+        (reference['qcl'] + reference['qci'])[~clear], expected_in_cloud[~clear], rtol=0, atol=1e-15
+    )
 
 
 def test_cloud_fraction_in_range_and_none_above_100hpa():
@@ -72,6 +83,8 @@ def test_cloud_fraction_in_range_and_none_above_100hpa():
 def test_use_omega_false_needs_no_omega():
     simcloud = SimCloud(use_omega=False)
     assert 'lagrangian_tendency_of_air_pressure' not in simcloud.input_properties
+    assert 'lagrangian_tendency_of_air_pressure' in SimCloud.input_properties
+    assert 'area_type' in SimCloud.input_properties
     state = moist_state([simcloud])
     assert 'lagrangian_tendency_of_air_pressure' not in state
     simcloud(state)
@@ -250,3 +263,266 @@ def test_omega_at_mid_levels_for_a_divergent_flow():
     divergence = A * np.cos(lon) * np.sin(dlon) / dlon / (radius * np.cos(lat))
     p_mid = 0.5 * (p_int[:-1] + p_int[1:]) - p_int[-1]
     np.testing.assert_allclose(omega, -p_mid * divergence[None], rtol=1e-10, atol=1e-14)
+
+
+def _hand_huang_qsat(T, p, P):
+    tc = np.maximum(T - 273.15, -100.0)
+    f_liq = np.clip((T - P.T_min) / (P.T_max - P.T_min), 0.0, 1.0)
+    es_w = np.exp(34.4942 - 4924.99 / (tc + 237.1)) / (tc + 105.0) ** 1.57
+    es_i = np.exp(43.4942 - 6545.8 / (tc + 278.0)) / (tc + 868.0) ** 2.0
+    es = f_liq * es_w + (1.0 - f_liq) * es_i
+    return P.epsilon * es / np.maximum(p - (1.0 - P.epsilon) * es, 1.0)
+
+
+def _hand_park_elf_low_cld(T0, p0, q0, ps, T700, p700, P):
+    from scipy.special import lambertw
+
+    rh0 = np.clip(q0 / _hand_huang_qsat(T0, p0, P), 0.0, 1.0)
+    rm_s = (1.0 - q0) * P.Rd + q0 * P.Rv
+    cpm_s = (1.0 - q0) * P.Cpd + q0 * P.c_pv
+    a_r = (cpm_s / rm_s) + (P.c_vl - P.c_pv) / P.Rv
+    b_r = -(P.E0v - (P.c_vv - P.c_vl) * P.T_trip) / (P.Rv * T0)
+    c_r = b_r / a_r
+    arg_w = (rh0 + 1e-10) ** (1.0 / a_r) * c_r * np.exp(c_r)
+    tlcl = (c_r / np.real(lambertw(arg_w, k=-1))) * T0
+    zlcl = cpm_s * (T0 - tlcl) / P.g
+    plcl = ps * (tlcl / T0) ** (cpm_s / rm_s)
+
+    def gamma_moist(T, pres):
+        tc = max(T - 273.15, -100.0)
+        es = np.exp(34.4942 - 4924.99 / (tc + 237.1)) / (tc + 105.0) ** 1.57
+        qs = P.epsilon * es / (pres - (1.0 - P.epsilon) * es)
+        r = (1.0 + P.L * qs / (P.Rd * T)) / (1.0 + P.L ** 2 * qs / (P.Cpd * P.Rv * T ** 2))
+        return (P.g / P.Cpd) * (1.0 - r)
+
+    g_dl = gamma_moist(tlcl, plcl)
+    g_700 = gamma_moist(T700, p700)
+    lts = T700 * (P.p_ref / p700) ** P.kappa - T0 * (P.p_ref / p0) ** P.kappa
+    z700 = -(P.Rd * 0.5 * (T0 + T700) / P.g) * np.log(p700 / ps)
+    zinv = np.clip(-lts / g_700 + z700 + 2750.0 * (g_dl / g_700), zlcl, zlcl + 2750.0)
+    f_fd = np.clip(q0 / P.qv_surface_lowcloud, 0.15, 1.0)
+    elf = f_fd * (1.0 - np.sqrt(zinv * max(zlcl, 0.0)) / 2750.0)
+    return float(np.clip(P.park_a * elf + P.park_b, 0.0, 1.0))
+
+
+def _make_sc_column_state(simcloud, p_mid, p_int, theta_cols, q_cols, omega_cols):
+    nz, nx = theta_cols.shape
+    state = get_default_state([simcloud], grid_state=get_grid(nx=nx, ny=1, nz=nz))
+    p_mid = np.asarray(p_mid, dtype=np.float64)
+    p_int = np.asarray(p_int, dtype=np.float64)
+    state['surface_air_pressure'].values[:] = 1.0e5
+    state['air_pressure'].values[:] = p_mid[:, None, None]
+    state['air_pressure_on_interface_levels'].values[:] = p_int[:, None, None]
+    T_cols = theta_cols * (p_mid[:, None] / 1.0e5) ** simcloud.params.kappa
+    state['air_temperature'].values[:, 0, :] = T_cols
+    state['specific_humidity'].values[:, 0, :] = q_cols
+    if 'lagrangian_tendency_of_air_pressure' in state:
+        state['lagrangian_tendency_of_air_pressure'].values[:, 0, :] = omega_cols
+    return state
+
+
+def test_simcloud_area_type_mask_restricts_sc_to_sea_only():
+    """Marine stratocumulus forms only on area_type == 'sea' (not land, land_ice, sea_ice);
+    works for both S100 bytes and Unicode arrays."""
+    simcloud = SimCloud()
+    assert 'area_type' in simcloud.input_properties
+    p_mid = np.array([97000.0, 91000.0, 86000.0, 80000.0, 70000.0, 50000.0, 30000.0, 15000.0])
+    p_int = np.array([100000.0, 94000.0, 88500.0, 83000.0, 75000.0, 60000.0, 40000.0, 22500.0, 10000.0])
+    theta_col = np.array([290.0, 290.5, 291.5, 305.0, 307.0, 310.0, 315.0, 325.0])
+    theta_cols = np.repeat(theta_col[:, None], 4, axis=1)
+    q_col = np.array([0.008, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+    q_cols = np.repeat(q_col[:, None], 4, axis=1)
+    omega_cols = np.full((8, 4), 0.05)
+
+    state = _make_sc_column_state(simcloud, p_mid, p_int, theta_cols, q_cols, omega_cols)
+    assert 'area_type' in state
+    labels = ['sea', 'land', 'sea_ice', 'land_ice']
+    state['area_type'].values[:] = np.array(labels, dtype='S100')[None, :]
+    cf_bytes = simcloud(state)['cloud_area_fraction_in_atmosphere_layer'].values[:, 0, :]
+
+    assert cf_bytes[2, 0] > 0.0
+    assert np.all(cf_bytes[:, 1:] == 0.0)
+
+    state_unicode = dict(state)
+    state_unicode['area_type'] = type(state['area_type'])(
+        np.array([labels], dtype='U10'),
+        dims=state['area_type'].dims,
+        attrs=state['area_type'].attrs,
+    )
+    cf_unicode = simcloud(state_unicode)['cloud_area_fraction_in_atmosphere_layer'].values[:, 0, :]
+    np.testing.assert_array_equal(cf_unicode, cf_bytes)
+
+
+def test_simcloud_sc_pressure_floor_is_800hpa_and_populates_kk_and_kb():
+    """Matching marine_strat_cloud.F90: premib = 8e4 Pa, and Sc is placed at both
+    kk (sharpest inversion) and kb = max(kk - 1, 0) when both satisfy p > 8e4,
+    dthdp < -0.05 K/hPa, and omega > 0. Inversion at 750 hPa gets no Sc.
+    Inversion at kk == 0 does not wrap to -1 (TOA)."""
+    simcloud = SimCloud()
+    assert 'area_type' in simcloud.input_properties
+    p_mid = np.array([97000.0, 91000.0, 86000.0, 81000.0, 75000.0, 70000.0, 50000.0, 20000.0])
+    p_int = np.array([100000.0, 94000.0, 88500.0, 83500.0, 78000.0, 72500.0, 60000.0, 35000.0, 10000.0])
+
+    # Column A: sharpest inversion at k=4 (750 hPa < 800 hPa) -> Sc == 0 everywhere
+    theta_A = np.array([290.0, 290.5, 291.0, 291.5, 292.0, 308.0, 311.0, 315.0])
+    # Column B: inversion spanning k=2 (860 hPa, kk) and k=1 (910 hPa, kb) with omega > 0
+    theta_B = np.array([290.0, 290.5, 295.0, 305.0, 306.0, 308.0, 311.0, 315.0])
+    # Column C: sharpest inversion at k=0 (970 hPa, surface) -> k=0 has low_cld, k=-1 is 0
+    theta_C = np.array([290.0, 302.0, 303.0, 304.0, 306.0, 308.0, 311.0, 315.0])
+    # Column D: identical to B, but omega <= 0 at kb (k=1) while omega > 0 at kk (k=2)
+    theta_D = theta_B.copy()
+    # Column E: inversions at k=2 (kk), k=1 (kb), and k=0, with omega[kk] <= 0 and omega[kb] > 0
+    # -> verifies kk is found BEFORE the omega gate, so only k=1 gets Sc (not k=0)
+    theta_E = np.array([290.0, 294.2, 298.7, 308.7, 309.0, 308.0, 311.0, 315.0])
+
+    theta_cols = np.column_stack([theta_A, theta_B, theta_C, theta_D, theta_E])
+    q_cols = np.zeros((8, 5))
+    q_cols[0, :] = 0.008
+    omega_cols = np.full((8, 5), 0.05)
+    omega_cols[1, 3] = -0.05  # Column D: omega <= 0 at kb
+    omega_cols[2, 4] = -0.05  # Column E: omega <= 0 at kk
+
+    state = _make_sc_column_state(simcloud, p_mid, p_int, theta_cols, q_cols, omega_cols)
+    state['area_type'].values[:] = np.array(['sea'] * 5, dtype='S100')[None, :]
+    cf = simcloud(state)['cloud_area_fraction_in_atmosphere_layer'].values[:, 0, :]
+
+    T0 = 290.0 * (p_mid[0] / 1.0e5) ** simcloud.params.kappa
+    T700 = 308.0 * (p_mid[5] / 1.0e5) ** simcloud.params.kappa
+    expected_low_cld = _hand_park_elf_low_cld(
+        T0, p_mid[0], 0.008, 1.0e5, T700, p_mid[5], simcloud.params
+    )
+    assert expected_low_cld > 0.1
+
+    # Column A: 750 hPa inversion gets no Sc
+    np.testing.assert_array_equal(cf[:, 0], 0.0)
+    # Column B: both kk=2 and kb=1 match Park ELF low_cld; others 0
+    np.testing.assert_allclose(cf[[1, 2], 1], expected_low_cld, rtol=1e-12)
+    np.testing.assert_array_equal(np.delete(cf[:, 1], [1, 2]), 0.0)
+    # Column C: k=0 has low_cld; TOA (k=-1) and all others 0
+    np.testing.assert_allclose(cf[0, 2], expected_low_cld, rtol=1e-12)
+    np.testing.assert_array_equal(cf[1:, 2], 0.0)
+    # Column D: kk=2 gets Sc, kb=1 gets 0 because omega <= 0 there
+    np.testing.assert_allclose(cf[2, 3], expected_low_cld, rtol=1e-12)
+    assert cf[1, 3] == 0.0
+    # Column E: kk=2 picked before omega gate -> kk=2 gets 0, kb=1 gets Sc, k=0 stays 0
+    assert cf[2, 4] == 0.0
+    np.testing.assert_allclose(cf[1, 4], expected_low_cld, rtol=1e-12)
+    assert cf[0, 4] == 0.0
+
+
+def test_simcloud_outputs_in_cloud_water_paths_and_zero_when_clear():
+    """SimCloud hands RRTMG in-cloud LWP/IWP (in_cloud_q * f_liq * dp / g), not cf * in_cloud_q,
+    and 0 where cf == 0."""
+    simcloud = SimCloud(use_omega=False, do_add_stratocumulus=False)
+    P = simcloud.params
+    p_mid = np.array([90000.0, 70000.0, 45000.0, 25000.0])
+    p_int = np.array([100000.0, 80000.0, 57500.0, 35000.0, 15000.0])
+    T_col = np.array([285.0, 275.0, 250.0, 215.0])  # warm, clear, mixed, cold ice
+
+    state = get_default_state([simcloud], grid_state=get_grid(nx=1, ny=1, nz=4))
+    state['surface_air_pressure'].values[:] = 1.0e5
+    state['air_pressure'].values[:] = p_mid[:, None, None]
+    state['air_pressure_on_interface_levels'].values[:] = p_int[:, None, None]
+    state['air_temperature'].values[:] = T_col[:, None, None]
+
+    exp_arg = np.clip(1.0 - (1.0e5 / p_mid) ** P.linear_power, -50.0, 1.0)
+    coeff_a = P.linear_a_top + (P.linear_a_surf - P.linear_a_top) * np.exp(exp_arg)
+    q_sat = _hand_huang_qsat(T_col, p_mid, P)
+    rh_target = 1.0 - 0.15 / coeff_a
+    q_col = q_sat * rh_target
+    q_col[1] = 1e-6  # layer 1 is clear (cf == 0)
+    state['specific_humidity'].values[:] = q_col[:, None, None]
+
+    diags = simcloud(state)
+    cf = diags['cloud_area_fraction_in_atmosphere_layer'].values[:, 0, 0]
+    lwp = diags['mass_content_of_cloud_liquid_water_in_atmosphere_layer'].values[:, 0, 0]
+    iwp = diags['mass_content_of_cloud_ice_in_atmosphere_layer'].values[:, 0, 0]
+
+    assert np.all((cf[[0, 2, 3]] > 0.1) & (cf[[0, 2, 3]] < 0.9))
+    assert cf[1] == 0.0
+
+    in_cloud_q = np.clip((P.qcl_val / 1000.0) * (T_col - 220.0) / 60.0, 3e-7, P.qcl_val / 1000.0)
+    f_liq = np.clip((T_col - 233.15) / 35.0, 0.0, 1.0)
+    dp = np.abs(np.diff(p_int))
+    expected_lwp = np.where(cf > 0.0, in_cloud_q * f_liq * dp / P.g, 0.0)
+    expected_iwp = np.where(cf > 0.0, in_cloud_q * (1.0 - f_liq) * dp / P.g, 0.0)
+
+    np.testing.assert_allclose(lwp, expected_lwp, rtol=1e-12, atol=0.0)
+    np.testing.assert_allclose(iwp, expected_iwp, rtol=1e-12, atol=0.0)
+    assert lwp[1] == 0.0 and iwp[1] == 0.0
+
+
+def test_simcloud_numpy_fallback_matches_numba_path(monkeypatch):
+    import climt._components.simcloud.component as sc_mod
+
+    simcloud = SimCloud()
+    state = moist_state([simcloud], nx=4, ny=2, nz=10)
+    state['area_type'].values[:, :2] = b'land'
+    diags_fast = simcloud(state)
+
+    monkeypatch.setattr(sc_mod, 'HAS_NUMBA', False)
+    diags_slow = simcloud(state)
+
+    for key in simcloud.diagnostic_properties:
+        np.testing.assert_allclose(diags_slow[key].values, diags_fast[key].values, rtol=0, atol=1e-12)
+
+
+@pytest.mark.parametrize("mcica", [False, True])
+def test_rrtmg_cre_scales_linearly_with_cloud_fraction_at_fixed_in_cloud_lwp(mcica):
+    """Anti-goal check: at fixed in-cloud LWP, a single cloud layer's LW and SW CRE
+    scale ~linearly with cf (ratio CRE(0.5)/CRE(1.0) close to 0.5, not 0.25).
+    RRTMG SW non-McICA (rrtmg_sw_rad.nomcica.f90) forbids partial cloud fraction
+    ('STOP PARTIAL CLOUD NOT ALLOWED'), so SW CRE scaling is tested with mcica=True."""
+    if not climt.has_fortran_extensions():
+        pytest.skip("needs climt-fortran")
+    from climt import RRTMGLongwave, RRTMGShortwave
+
+    lw = RRTMGLongwave(mcica=mcica, random_number_generator='kissvec')
+    components = [lw]
+    sw = RRTMGShortwave(mcica=True, random_number_generator='kissvec') if mcica else None
+    if sw is not None:
+        components.append(sw)
+
+    state = get_default_state(components, grid_state=get_grid(nx=1, ny=1, nz=28))
+    p = state['air_pressure'].values
+    ps = state['surface_air_pressure'].values
+    state['surface_temperature'].values[:] = 300.0
+    state['air_temperature'].values[:] = np.maximum(200.0, 300.0 * (p / ps[None, ...]) ** 0.19)
+    if 'zenith_angle' in state:
+        state['zenith_angle'].values[:] = 0.0
+
+    k_cloud = int(np.argmin(np.abs(p[:, 0, 0] - 8.0e4)))
+    state['mass_content_of_cloud_liquid_water_in_atmosphere_layer'].values[:] = 0.0
+    state['mass_content_of_cloud_ice_in_atmosphere_layer'].values[:] = 0.0
+    state['mass_content_of_cloud_liquid_water_in_atmosphere_layer'].values[k_cloud, :, :] = 0.08
+    state['cloud_water_droplet_radius'].values[:] = 14.0
+
+    n_samples = 8 if mcica else 1
+    cre_lw = {}
+    cre_sw = {}
+    for cf_val in (0.5, 1.0):
+        state['cloud_area_fraction_in_atmosphere_layer'].values[:] = 0.0
+        state['cloud_area_fraction_in_atmosphere_layer'].values[k_cloud, :, :] = cf_val
+        lw_vals = []
+        sw_vals = []
+        for seed in range(n_samples):
+            np.random.seed(100 + seed)
+            _, lw_diag = lw(state)
+            lw_up_clr = lw_diag['upwelling_longwave_flux_in_air_assuming_clear_sky'].values[-1, 0, 0]
+            lw_up_all = lw_diag['upwelling_longwave_flux_in_air'].values[-1, 0, 0]
+            lw_vals.append(lw_up_clr - lw_up_all)
+            if sw is not None:
+                np.random.seed(100 + seed)
+                _, sw_diag = sw(state)
+                sw_up_clr = sw_diag['upwelling_shortwave_flux_in_air_assuming_clear_sky'].values[-1, 0, 0]
+                sw_up_all = sw_diag['upwelling_shortwave_flux_in_air'].values[-1, 0, 0]
+                sw_vals.append(sw_up_clr - sw_up_all)
+        cre_lw[cf_val] = float(np.mean(lw_vals))
+        if sw is not None:
+            cre_sw[cf_val] = float(np.mean(sw_vals))
+
+    assert cre_lw[1.0] > 5.0
+    assert 0.42 < cre_lw[0.5] / cre_lw[1.0] < 0.58
+    if sw is not None:
+        assert abs(cre_sw[1.0]) > 50.0
+        assert 0.42 < cre_sw[0.5] / cre_sw[1.0] < 0.58

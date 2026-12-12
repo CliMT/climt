@@ -119,12 +119,12 @@ def _romps_lcl(t_s, rh_s, q_s, ps, P):
 
 
 def simcloud_core(air_pressure, interface_pressure, temperature, q_vapor,
-                  surface_pressure, P, omega=None):
+                  surface_pressure, P, omega=None, is_ocean=None):
     """
     Framework-agnostic SimCloud physics: diagnoses cloud fraction and
-    liquid/ice condensate from the current thermodynamic state. This is the
-    readable numpy reference; SimCloud uses simcloud_kernel (same arithmetic,
-    one column per loop iteration) when numba is installed.
+    in-cloud liquid/ice mixing ratios from the current thermodynamic state.
+    This is the readable numpy reference; SimCloud uses simcloud_kernel
+    (same arithmetic, one column per loop iteration) when numba is installed.
 
     Args:
         air_pressure: (n_layer, n_profile) pressure at layer centers, Pa.
@@ -137,12 +137,17 @@ def simcloud_core(air_pressure, interface_pressure, temperature, q_vapor,
         omega: (n_layer, n_profile) pressure-coordinate vertical velocity,
             Pa/s, or None. Gates marine stratocumulus to subsiding columns
             (omega > 0); the gate is skipped if omega isn't supplied.
+        is_ocean: (n_profile,) boolean array or None. Restricts marine
+            stratocumulus to ocean columns (True). Defaults to all True
+            when None.
 
     Returns:
-        dict of (n_layer, n_profile) grid-mean fields:
+        dict of (n_layer, n_profile) fields:
             'cloud_fraction'  : total cloud area fraction, 0-1.
-            'qcl'             : grid-mean cloud liquid mixing ratio, kg/kg.
-            'qci'             : grid-mean cloud ice mixing ratio, kg/kg.
+            'qcl'             : in-cloud liquid water mixing ratio, kg/kg
+                                (0.0 where cloud_fraction == 0).
+            'qci'             : in-cloud ice water mixing ratio, kg/kg
+                                (0.0 where cloud_fraction == 0).
             'liquid_fraction' : liquid share of the condensate, 0-1
                 (function of temperature only; applies to both the
                 large-scale and stratocumulus contributions).
@@ -213,21 +218,26 @@ def simcloud_core(air_pressure, interface_pressure, temperature, q_vapor,
         elf = f_fd_lowcloud * (1.0 - np.sqrt(zinv * np.maximum(zlcl, 0)) / 2750.0)  # ELF proxy (2750 m: fixed scale height)
         low_cld = np.clip(P.park_a * elf + P.park_b, 0.0, 1.0)  # linear regression from ELF to cloud fraction
 
+        ocean = np.ones(n_profile, dtype=bool) if is_ocean is None else np.asarray(is_ocean, dtype=bool)
         dth = np.diff(theta, axis=0)
         dp = np.diff(air_pressure, axis=0)
         dth_dp = dth / dp  # potential-temperature lapse rate between adjacent levels, K/Pa
-
-        # Subsidence gate: stratocumulus only where the column is sinking
-        # (omega > 0); skipped (always True) if omega wasn't supplied.
-        subsiding = np.ones(dth_dp.shape, dtype=bool) if omega is None else (np.asarray(omega)[:-1, :] > 0)
+        omega_arr = None if omega is None else np.asarray(omega)
 
         for i in range(n_profile):
+            if not ocean[i]:
+                continue
             p_col = air_pressure[:, i]
-            # Candidate levels: below 700 hPa, with a strong-enough inversion, and subsiding.
-            mask = (p_col > 0.7 * P.p_ref)[:-1] & (dth_dp[:, i] * 100.0 < -0.05) & subsiding[:, i]
+            # Sharpest inversion below 800 hPa (premib = 8.0e4 Pa) BEFORE the omega gate,
+            # matching Isca's marine_strat_cloud.F90 (kk and kb = max(kk - 1, 0)).
+            mask = (p_col[:-1] > 8.0e4) & (dth_dp[:, i] * 100.0 < -0.05)
             if np.any(mask):
-                idx = np.argmin(np.where(mask, dth_dp[:, i], 1e10))  # level with the sharpest inversion
-                stratocumulus_cloud_fraction[idx, i] = low_cld[i]
+                kk = int(np.argmin(np.where(mask, dth_dp[:, i], 1e10)))
+                levels = (kk,) if kk == 0 else (kk, kk - 1)
+                for k in levels:
+                    subsiding_k = True if omega_arr is None else (omega_arr[k, i] > 0.0)
+                    if p_col[k] > 8.0e4 and dth_dp[k, i] * 100.0 < -0.05 and subsiding_k:
+                        stratocumulus_cloud_fraction[k, i] = low_cld[i]
 
     # Total cloud fraction: max of the large-scale and stratocumulus schemes
     # (horizontal maximum overlap), zeroed above 100 hPa (no stratospheric cloud).
@@ -242,12 +252,12 @@ def simcloud_core(air_pressure, interface_pressure, temperature, q_vapor,
         qcl_val_kg,
         np.maximum(3e-7, qcl_val_kg * (temperature - 220.0) / 60.0)
     )
-    grid_mean_condensate = in_cloud_water_mixing_ratio * total_cloud_fraction  # in-cloud value -> grid-box mean
+    in_cloud_active = np.where(total_cloud_fraction > 0.0, in_cloud_water_mixing_ratio, 0.0)
 
     return {
         'cloud_fraction': total_cloud_fraction,
-        'qcl': grid_mean_condensate * liquid_fraction,
-        'qci': grid_mean_condensate * (1.0 - liquid_fraction),
+        'qcl': in_cloud_active * liquid_fraction,
+        'qci': in_cloud_active * (1.0 - liquid_fraction),
         'liquid_fraction': liquid_fraction,
         'q_sat': sat_specific_humidity,
     }
@@ -258,9 +268,9 @@ def simcloud_core(air_pressure, interface_pressure, temperature, q_vapor,
 # for SimCloudCondensation), one column per loop iteration, columns in parallel.
 
 @jit_compile(parallel=True, cache=True)
-def simcloud_kernel(air_pressure, temperature, q_vapor, surface_pressure, omega, use_omega, P):
+def simcloud_kernel(air_pressure, temperature, q_vapor, surface_pressure, omega, use_omega, is_ocean, P):
     """simcloud_core on (n_layer, n_profile) float64 arrays, level 0 lowest.
-    Returns cloud_fraction, qcl, qci, liquid_fraction, q_sat."""
+    Returns cloud_fraction, in-cloud qcl, in-cloud qci, liquid_fraction, q_sat."""
     n_layer, n_profile = air_pressure.shape
     cloud_fraction = np.zeros((n_layer, n_profile))
     qcl = np.zeros((n_layer, n_profile))
@@ -289,7 +299,7 @@ def simcloud_kernel(air_pressure, temperature, q_vapor, surface_pressure, omega,
             qv_crit = (p / ps) ** P.freezedry_power * P.qv_surface
             cloud_fraction[k, i] = ls * min(max(q / qv_crit, 0.15), 1.0)
 
-        if P.do_add_stratocumulus:
+        if P.do_add_stratocumulus and is_ocean[i]:
             q0 = q_vapor[0, i]
             tlcl, zlcl, plcl = _romps_lcl(temperature[0, i], rh[0], q0, ps, P)
 
@@ -310,30 +320,41 @@ def simcloud_kernel(air_pressure, temperature, q_vapor, surface_pressure, omega,
             elf = f_fd_low * (1.0 - np.sqrt(zinv * max(zlcl, 0.0)) / 2750.0)
             low_cld = min(max(P.park_a * elf + P.park_b, 0.0), 1.0)
 
-            # sharpest inversion below 700 hPa in a subsiding layer
-            idx = -1
+            # Sharpest inversion below 800 hPa (before omega gate); populate kk and kb = max(kk-1, 0)
+            dth_dp = np.empty(max(n_layer - 1, 0))
+            kk = -1
             sharpest = 1e10
             for k in range(n_layer - 1):
-                dth_dp = (theta[k + 1] - theta[k]) / (air_pressure[k + 1, i] - air_pressure[k, i])
-                if (air_pressure[k, i] > 0.7 * P.p_ref and dth_dp * 100.0 < -0.05
-                        and (not use_omega or omega[k, i] > 0.0) and dth_dp < sharpest):
-                    sharpest, idx = dth_dp, k
-            if idx >= 0:
-                cloud_fraction[idx, i] = max(cloud_fraction[idx, i], low_cld)
+                val = (theta[k + 1] - theta[k]) / (air_pressure[k + 1, i] - air_pressure[k, i])
+                dth_dp[k] = val
+                if air_pressure[k, i] > 8.0e4 and val * 100.0 < -0.05 and val < sharpest:
+                    sharpest, kk = val, k
+            if kk >= 0:
+                kb = kk - 1 if kk > 0 else 0
+                for k in range(kb, kk + 1):
+                    if (air_pressure[k, i] > 8.0e4 and dth_dp[k] * 100.0 < -0.05
+                            and (not use_omega or omega[k, i] > 0.0)):
+                        cloud_fraction[k, i] = max(cloud_fraction[k, i], low_cld)
 
         for k in range(n_layer):
             cf = cloud_fraction[k, i] if air_pressure[k, i] >= 10000.0 else 0.0
             cloud_fraction[k, i] = cf
-            in_cloud = min(qcl_val_kg, max(3e-7, qcl_val_kg * (temperature[k, i] - 220.0) / 60.0))
-            qcl[k, i] = in_cloud * cf * liquid_fraction[k, i]
-            qci[k, i] = in_cloud * cf * (1.0 - liquid_fraction[k, i])
+            if cf > 0.0:
+                in_cloud = min(qcl_val_kg, max(3e-7, qcl_val_kg * (temperature[k, i] - 220.0) / 60.0))
+                qcl[k, i] = in_cloud * liquid_fraction[k, i]
+                qci[k, i] = in_cloud * (1.0 - liquid_fraction[k, i])
+            else:
+                qcl[k, i] = 0.0
+                qci[k, i] = 0.0
     return cloud_fraction, qcl, qci, liquid_fraction, q_sat
 
 
 class SimCloud(DiagnosticComponent):
     """
     SimCloud version 1.0: A simple diagnostic cloud scheme for idealized climate models.
-    Based on Liu et al. (2021), GMD 14, 2801, and the ISCA reference implementation.
+    Based on Liu et al. (2021), GMD 14, 2801, and the Isca reference implementation
+    (``cloud_simple.F90``, ``large_scale_cloud.F90``, ``marine_strat_cloud.F90``,
+    ``lcl.F90``).
     LCL calculation follows the exact expression from Romps (2017), JAS.
     Saturation vapor pressure follows Huang (2018), JAMC.
     Ported to climt by Giridharan Sankar (CliMT/climt#211).
@@ -342,17 +363,77 @@ class SimCloud(DiagnosticComponent):
 
     * The moist heat capacity in the Romps LCL is
       c_pm = (1 - q) c_pd + q c_pv with c_pv = c_vv + R_v = 1879 J/kg/K, as in
-      Romps's own code and ISCA's lcl.F90.
+      Romps's own code and Isca's ``lcl.F90``.
     * Gamma_700 and Gamma_DL in the inversion-height estimate of Park & Shin
       (2019, Eq. 4) are the moist-adiabatic gradient of potential
       temperature, (g/c_p)(1 - R), which increases with temperature; not the
       moist lapse rate of temperature, (g/c_p) R.
 
-    With use_omega=True (the default), marine stratocumulus forms only where
-    the air is sinking, which needs lagrangian_tendency_of_air_pressure
-    (omega) in the state, e.g. from LagrangianPressureTendency. Its default
+    With ``use_omega=True`` (the default), marine stratocumulus forms only where
+    the air is sinking, which needs ``lagrangian_tendency_of_air_pressure``
+    (omega) in the state, e.g. from ``LagrangianPressureTendency``. Its default
     value is 0, which never counts as sinking, so without a component that
-    computes omega, either add one or pass use_omega=False.
+    computes omega, either add one or pass ``use_omega=False``.
+
+    Cloud water outputs ``mass_content_of_cloud_liquid_water_in_atmosphere_layer``
+    and ``mass_content_of_cloud_ice_in_atmosphere_layer`` are **in-cloud** water
+    paths (``in_cloud_q * f_liq * dp / g`` and ``in_cloud_q * (1 - f_liq) * dp / g``
+    where ``cf > 0``, else ``0.0``), matching RRTMG's in-cloud input convention.
+
+    Complete Isca vs. climt comparison across all four Isca Fortran modules
+    (each item tagged ``same``, ``bug fix (cite)``, or ``documented choice``):
+
+    =======================================================  =========================================  ================================================  ===============================================================
+    Item / Parameter / Branch                                Isca Fortran                               climt ``SimCloud``                                Status & Rationale
+    =======================================================  =========================================  ================================================  ===============================================================
+    **cloud_simple.F90**
+    ``T_min``, ``T_max`` (liquid-ice ramp endpoints)         ``-40`` C, ``-5`` C (+ ``TFREEZE``)        ``233.15 K``, ``268.15 K`` (``273.15 + (-40/-5)``) ``same`` (0.01 K ``TFREEZE`` offset negligible)
+    ``calc_liq_frac`` phase ramp                             Linear in T, clipped ``[0, 1]``            Linear in T, clipped ``[0, 1]``                   ``same``
+    ``reff_liq``, ``reff_ice``                               ``14.0``, ``25.0`` um                      ``14.0``, ``25.0`` um                             ``same``
+    ``calc_reff`` effective radius output                    Single ``frac_liq``-blended ``reff_rad``   Separate droplet radius (14) & ice size (25)      ``documented choice`` (RRTMG expects separate phases)
+    ``qcl_val`` (max in-cloud condensate, g/kg)              Namelist default ``0.2``                   ``0.18``                                          ``documented choice`` (published in Liu et al. 2021, GMD 14)
+    ``do_qcl_with_temp = .true.`` branch                     ``clip(qcl_val*(T-220)/60, 3e-4, qcl)/1e3`` ``clip(qcl_val*(T-220)/60, 3e-7, qcl_val/1e3)``  ``same``
+    ``do_qcl_with_temp = .false.`` pressure branch           Linear in p (200-1000 hPa)                 Not implemented                                   ``documented choice`` (Isca default is ``.true.``)
+    ``calc_qcl_rad`` condensate convention                   Grid-mean ``cf * in_cloud_qcl`` (kg/kg)    In-cloud LWP/IWP (kg/m^2, 0 if ``cf == 0``)       ``documented choice`` (RRTMG takes in-cloud paths; SOCRATES grid-mean)
+    ``compute_qs`` saturation vapor pressure                 GFDL ``sat_vapor_pres_mod`` lookup table   Huang (2018) analytic water/ice blend             ``documented choice`` (avoids lookup table dependency)
+    ``rh_in_cf = q_hum / qs``                                Unclipped (``cf`` clipped later)           Clipped to ``[0, 1]``                             ``documented choice`` (identical for ``cf``; guards LCL)
+    ``do_add_stratocumulus`` default                         ``.false.`` in namelist                    ``True`` (configurable kwarg)                     ``documented choice`` (Liu et al. 2021 activates Sc)
+    ``do_cloud_cover_diags``                                 Registers FMS diagnostic fields            Not applicable (returned directly by sympl)       ``documented choice``
+    Stratospheric cloud cap                                  None in ``cloud_simple.F90``               Zeroed for ``air_pressure < 10000 Pa``            ``documented choice`` (prevents spurious stratospheric clouds)
+    **large_scale_cloud.F90**
+    ``cf_diag_formula_name``                                 ``'linear'`` default (+ 5 others)          Linear formula only                               ``same`` for default; ``SPOOKIE/SUNDQVIST/SMITH/SLINGO/XR96`` omitted (``documented choice``)
+    ``linear_a_surf``, ``linear_a_top``, ``linear_power``    ``42``, ``12``, ``8.5``                    ``36.0``, ``13.0``, ``12.0``                      ``documented choice`` (Liu et al. 2021 parameters)
+    ``calc_cf_linear`` exponential profile                   ``exp(1 - (ps/p)**power)``                 ``exp(clip(1 - (ps/p)**power, -50, 1))``          ``same`` (clamp guards float underflow/overflow, ``documented choice``)
+    ``do_{simple,fitted,poly}_rhcrit`` & ``rhc*`` params     Used only by ``SPOOKIE/SUNDQVIST/SMITH``    Not implemented                                   ``documented choice`` (unused under ``'linear'``)
+    ``slingo_rhc_{low,mid,high}``                            Used only by ``SLINGO``                    Not implemented                                   ``documented choice`` (unused under ``'linear'``)
+    ``do_adjust_cld_by_omega`` (``0.1 Pa/s``, ``7e4 Pa``)    ``.false.`` default (optional gate)        Not implemented (matches ``.false.``)             ``same`` for default; optional branch omitted (``documented choice``)
+    ``do_freezedry``                                         ``.false.`` in namelist                    Always active on large-scale cloud                ``documented choice`` (Vavrus & Waliser 2008; Liu et al. 2021)
+    ``qv_polar_val`` (large-scale freeze-dry ``q0``)         ``0.003`` kg/kg                            ``qv_surface = 0.006`` kg/kg                      ``documented choice`` (6 g/kg matches Liu et al. 2021)
+    ``freezedry_power``, freeze-dry floor                    ``2.5``, ``0.15``                            ``2.5``, ``0.15``                                 ``same``
+    **marine_strat_cloud.F90**
+    ``sc_diag_method``                                       ``'Park_ELF'`` default (+ 4 others)        ``Park_ELF`` only                                 ``same`` for default; ``LTS/SLINGO/EIS_WOOD/ECTEI`` omitted (``documented choice``)
+    ``park_a``, ``park_b``                                   ``1.272``, ``-0.366``                      ``1.3``, ``-0.1``                                 ``documented choice`` (Liu et al. 2021 parameters)
+    ``ocean(i,j)`` land/ice mask                             Sc only where ``ocean(i,j)`` is true       Sc only where ``area_type == 'sea'``              ``same`` (excludes ``land``, ``sea_ice``, ``land_ice``)
+    ``premib`` / Sc pressure floor                           ``8.0e4`` Pa (800 hPa)                       ``8.0e4`` Pa (800 hPa)                            ``same``
+    ``dthdp_min_threshold``                                  ``-0.05`` K/hPa                            ``-0.05`` K/hPa (``dth_dp * 100 < -0.05``)        ``same``
+    Inversion search ``kdthdp`` & two-level Sc placement     ``kk`` found before omega; ``kk`` & ``kb``   ``kk`` found before omega; ``kk`` & ``max(kk-1,0)`` ``same`` (bottom-up index equivalent; ``kk==0`` does not wrap)
+    ``omega_pos_threshold`` subsidence gate                  ``wg_full > 0.0`` Pa/s                     ``omega > 0.0`` Pa/s (optional ``use_omega=False``) ``same`` (``use_omega=False`` is ``documented choice``)
+    ``dthdp`` discretization                                 ``dtheta / dphalf`` + surface ``temp_2m``    ``dtheta / dp_mid`` for ``k=0..nlev-2``           ``documented choice`` (no ``2m`` temp input in climt)
+    Mixed-layer / surface proxy inputs                       ``temp_2m``, ``q_2m``, ``rh_2m``, ``klcls`` Lowest model level (``k=0``) fields             ``documented choice`` (climt state lacks ``2m`` / ``klcls``)
+    ``z700`` height                                          ``geopotential_to_height(z_full*GRAV)``      Hypsometric ``-(Rd*0.5*(T0+T700)/g)*ln(p700/ps)`` ``documented choice`` (avoids geopotential input)
+    ``k700`` selection                                       ``minloc(|p - 7e4|)``                      ``argmin(|p - 0.7 * p_ref|)``                     ``same``
+    ``calc_moist_lapse_rate`` (Wood & Bretherton 2006)       ``(g/Cpd)(1 - R)`` via ``lookup_es``       ``(g/Cpd)(1 - R)`` via Huang liquid ``es``        ``same`` formula; ``epsilon`` & Huang ``es`` (``documented choice``)
+    ``delta_zs``, ``zinv`` clamp, ``beta2``                  ``2750 m``, ``[zlcl, zlcl+2750]``, sqrt     ``2750 m``, ``[zlcl, zlcl+2750]``, sqrt          ``same``
+    ``f_para`` low-cloud freeze-dry (``0.003``, ``0.15``)    Uses ``q_hum(klcls)``                      Uses ``q_vapor[0]`` (``qv_surface_lowcloud``)     ``same`` constant & floor; ``k=0`` vs ``klcls`` (``documented choice``)
+    ``kinvs``, ``intermediate_outputs_diags``                Computed / registered for FMS diags        Omitted                                           ``documented choice``
+    **lcl.F90**
+    Romps (2017) exact LCL formula & ``c_pm``                ``(1-q)c_pa + q c_pv``, ``c_pv = 1879``      ``(1-q)Cpd + q c_pv``, ``c_pv = 1879``            ``bug fix (cite: Romps 2017, JAS 74, Eq. 22)``
+    Thermodynamic constants                                  Hardcoded (``287.04, 461, 1006.04, 9.81``)   ``sympl`` constants (``Rd, Rv, Cpd, g``)          ``documented choice`` (consistent with host model)
+    Phase / LDL options (``pvstars``, ``return_ldl``)        Liquid ``T>Ttrip``, ice ``T<=Ttrip``         Liquid LCL only (``E0v``, ``c_vl``)               ``documented choice`` (matches ``marine_strat_cloud.F90`` call)
+    ``tlcl``, ``plcl`` passed to ``Gamma_DL``                Uses ``temp(klcls)``, ``pfull(klcls)``       Uses Romps ``tlcl``, ``plcl`` (Eq. 22d)           ``documented choice`` (internally consistent LCL)
+    Lambert W_{-1} solver                                    TOMS 743 ``wapr``                          Halley's method ``_lambertw_m1`` (no scipy)       ``same`` (machine-precision parity, no scipy)
+    Unphysical input guards                                  ``rh==0 -> cpm*T/g``, ``pv>p -> -9999``      ``t_s >= 200 K``, ``rh_s >= 1e-4`` (+ ``1e-10``)  ``documented choice`` (prevents NaNs in column calls)
+    =======================================================  =========================================  ================================================  ===============================================================
     """
 
     input_properties = {
@@ -361,6 +442,7 @@ class SimCloud(DiagnosticComponent):
         'air_temperature': {'dims': ['mid_levels', '*'], 'units': 'degK'},
         'specific_humidity': {'dims': ['mid_levels', '*'], 'units': 'kg/kg'},
         'surface_air_pressure': {'dims': ['*'], 'units': 'Pa'},
+        'area_type': {'dims': ['*'], 'units': 'dimensionless'},
         'lagrangian_tendency_of_air_pressure': {'dims': ['mid_levels', '*'], 'units': 'Pa s^-1'},
     }
 
@@ -414,6 +496,8 @@ class SimCloud(DiagnosticComponent):
                 name: properties for name, properties in self.input_properties.items()
                 if name != 'lagrangian_tendency_of_air_pressure'
             }
+        else:
+            self.input_properties = self.input_properties.copy()
 
         self._g = get_constant('gravitational_acceleration', 'm/s^2')
         self._Rd = get_constant('gas_constant_of_dry_air', 'J kg^-1 K^-1')
@@ -461,8 +545,9 @@ class SimCloud(DiagnosticComponent):
         Args:
             state: model state dict; must contain this class's
                 input_properties (air_pressure, air_pressure_on_interface_levels,
-                air_temperature, specific_humidity, surface_air_pressure, and
-                lagrangian_tendency_of_air_pressure when use_omega is True).
+                air_temperature, specific_humidity, surface_air_pressure,
+                area_type, and lagrangian_tendency_of_air_pressure when
+                use_omega is True).
 
         Returns:
             dict of this class's diagnostic_properties (see class docstring
@@ -473,6 +558,9 @@ class SimCloud(DiagnosticComponent):
         temperature = np.asarray(state['air_temperature'])
         q_vapor = np.asarray(state['specific_humidity'])
         surface_pressure = np.asarray(state['surface_air_pressure'])
+        is_ocean = np.ascontiguousarray(
+            np.asarray(state['area_type']).astype(str) == 'sea', dtype=np.bool_
+        )
         if self.use_omega:
             omega = np.asarray(state['lagrangian_tendency_of_air_pressure'])  # vertical velocity, Pa/s
         else:
@@ -488,10 +576,10 @@ class SimCloud(DiagnosticComponent):
             omega_in = f64(omega) if omega is not None else np.zeros_like(f64(air_pressure))
             cloud_fraction, qcl, qci, _, _ = simcloud_kernel(
                 f64(air_pressure), f64(temperature), f64(q_vapor), f64(surface_pressure),
-                omega_in, omega is not None, self.params)
+                omega_in, omega is not None, is_ocean, self.params)
         else:
             core = simcloud_core(air_pressure, interface_pressure, temperature, q_vapor,
-                                 surface_pressure, self.params, omega=omega)
+                                 surface_pressure, self.params, omega=omega, is_ocean=is_ocean)
             cloud_fraction, qcl, qci = core['cloud_fraction'], core['qcl'], core['qci']
 
         # kg/kg mixing ratio -> kg/m^2 mass content per layer: dp/g is the
@@ -523,7 +611,7 @@ class SimCloudCondensation(Stepper):
 
     input_properties = {
         name: properties for name, properties in SimCloud.input_properties.items()
-        if name != 'lagrangian_tendency_of_air_pressure'
+        if name not in ('lagrangian_tendency_of_air_pressure', 'area_type')
     }
 
     output_properties = {
