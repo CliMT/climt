@@ -8,6 +8,7 @@ from sympl import get_constant
 
 import climt
 from climt import CodronOcean, calculate_q_sat
+from climt._components.codron_ocean.kernels import OceanParameters
 
 HOUR = timedelta(hours=1)
 
@@ -45,6 +46,18 @@ def test_default_state_has_ocean_fields(backend):
     assert np.all(np.isfinite(state["surface_net_downward_heat_flux"].values))
 
 
+def test_constructor_defaults_are_case_7b():
+    params = CodronOcean()._params
+    assert params == OceanParameters()
+    assert params == OceanParameters(
+        mixed_layer_depth=50.0, deep_layer_depth=150.0, sea_water_density=1026.0,
+        sea_water_heat_capacity=3994.0, ekman_friction=1e-5, ekman=True, sverdrup=True,
+        gent_mcwilliams=True, substep_seconds=3600.0, gm_diffusivity=2000.0,
+        gm_max_slope=2e-3, gm_vertical_scale=500.0, gm_minimum_stratification=0.25,
+        horizontal_diffusivity=8000.0, diffusivity_reference_depth=50.0, diffusion=True,
+        convective_adjustment=True)
+
+
 def test_runs_in_build_column_model():
     state = ocean_state(CodronOcean())
     set_values(state, "surface_temperature", 290.0)
@@ -55,9 +68,9 @@ def test_runs_in_build_column_model():
     model.step()
     dts = model.state["surface_temperature"] - ts0
     expected = 3600 * 100 / (1026 * 3994 * 50)
-    # Ts ~ 290 K is stored to a spacing of 5.7e-14 K, so the 1.8e-3 K change
-    # carries round-off of up to ~2e-11 relative (1.4e-12 measured): rtol 1e-12
-    # fails on round-off alone. Compare the change to an absolute 1e-12 K.
+    # Ts ~ 290 K is stored to a spacing (one ulp) of 5.7e-14 K. Rounding to half
+    # an ulp is ~1.6e-11 of the 1.76e-3 K change (1.4e-12 measured), so rtol 1e-12
+    # can fail on round-off alone. Compare the change to an absolute 1e-12 K.
     np.testing.assert_allclose(dts, expected, rtol=0, atol=1e-12)
     np.testing.assert_array_equal(model.state["deep_ocean_temperature"], 290.0)
 
@@ -166,3 +179,28 @@ def test_surface_humidity_is_saturated_on_sea():
                                state["surface_air_pressure"].values[sea], rd, rv)
     q = diagnostics["surface_specific_humidity"].to_units("kg/kg").values
     np.testing.assert_allclose(q[sea], expected, rtol=1e-14, atol=0)
+
+
+def test_grid_is_cached_and_rebuilt_when_area_type_changes():
+    ocean = CodronOcean()
+    state, _ = mixed_surface_state(ocean)
+    cell = (6, 8)
+    assert state["area_type"].values[cell] == b"sea"
+
+    _, first = ocean(state, HOUR)
+    grid = ocean._grid
+    ocean(state, HOUR)
+    assert ocean._grid is grid  # unchanged inputs reuse the cached grid
+    assert first["surface_temperature"].values[cell] != state["surface_temperature"].values[cell]
+
+    state["area_type"].values[cell] = b"land"
+    diagnostics, second = ocean(state, HOUR)
+    assert ocean._grid is not grid
+    # Model order is north-first: ocean row nlat-1-6 holds model row 6.
+    assert ocean._grid.sea[ocean._grid.sea.shape[0] - 1 - cell[0], cell[1]] == 0.0
+    for name, new in (("surface_temperature", second), ("deep_ocean_temperature", second),
+                      ("surface_specific_humidity", diagnostics)):
+        assert new[name].values[cell] == state[name].values[cell], name
+    neighbour = (6, 9)
+    assert (second["surface_temperature"].values[neighbour]
+            != state["surface_temperature"].values[neighbour])
