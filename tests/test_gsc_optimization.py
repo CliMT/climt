@@ -122,46 +122,50 @@ def test_gsc_emits_stratiform_precipitation_rate_and_feeds_bucket_hydrology():
     """stratiform_precipitation_rate == precipitation_amount / (rho_w * dt),
     works with UnytTimeDelta, and increases BucketHydrology land soil moisture."""
     rho_water = float(sympl.get_constant("density_of_liquid_water", "kg m^-3"))
-    grid = get_grid(nx=1, ny=1, nz=28)
+    prev_backend = sympl.get_backend()
 
-    for backend, dt in (
-        (sympl.DataArrayBackend(), timedelta(minutes=10)),
-        (UnytBackend(), UnytTimeDelta(minutes=10)),
-    ):
-        sympl.set_backend(backend)
-        gsc = GridScaleCondensation()
-        assert "stratiform_precipitation_rate" in gsc.diagnostic_properties
-        assert (
-            gsc.diagnostic_properties["stratiform_precipitation_rate"]["units"]
-            == "m s^-1"
-        )
+    try:
+        for backend, dt in (
+            (sympl.DataArrayBackend(), timedelta(minutes=10)),
+            (UnytBackend(), UnytTimeDelta(minutes=10)),
+        ):
+            sympl.set_backend(backend)
+            grid = get_grid(nx=1, ny=1, nz=28)
+            gsc = GridScaleCondensation()
+            assert "stratiform_precipitation_rate" in gsc.diagnostic_properties
+            assert (
+                gsc.diagnostic_properties["stratiform_precipitation_rate"]["units"]
+                == "m s^-1"
+            )
 
-        state = get_default_state([gsc], grid_state=grid)
-        state["air_temperature"].values[:] = 280.0
-        state["specific_humidity"].values[:] = 0.0
-        state["specific_humidity"].values[:5] = 0.03
+            state = get_default_state([gsc], grid_state=grid)
+            state["air_temperature"].values[:] = 280.0
+            state["specific_humidity"].values[:] = 0.0
+            state["specific_humidity"].values[:5] = 0.03
 
-        diagnostics, _ = gsc(state, dt)
-        assert "stratiform_precipitation_rate" in diagnostics
+            diagnostics, _ = gsc(state, dt)
+            assert "stratiform_precipitation_rate" in diagnostics
 
-        precip = np.asarray(
-            diagnostics["precipitation_amount"].to_units("kg m^-2").values
-        )
-        rate = np.asarray(
-            diagnostics["stratiform_precipitation_rate"].to_units("m s^-1").values
-        )
-        assert np.all(precip > 0.0)
-        np.testing.assert_allclose(rate, precip / (rho_water * 600.0), rtol=1e-10)
+            precip = np.asarray(
+                diagnostics["precipitation_amount"].to_units("kg m^-2").values
+            )
+            rate = np.asarray(
+                diagnostics["stratiform_precipitation_rate"].to_units("m s^-1").values
+            )
+            assert np.all(precip > 0.0)
+            np.testing.assert_allclose(rate, precip / (rho_water * 600.0), rtol=1e-10)
 
-        bucket = BucketHydrology()
-        b_state = get_default_state([bucket], grid_state=grid)
-        b_state["area_type"].values[:] = "land"
-        b_state["lwe_thickness_of_soil_moisture_content"].values[:] = 0.05
-        b_state["stratiform_precipitation_rate"] = diagnostics[
-            "stratiform_precipitation_rate"
-        ]
-        _, b_new = bucket(b_state, dt)
-        assert np.all(b_new["lwe_thickness_of_soil_moisture_content"].values > 0.05)
+            bucket = BucketHydrology()
+            b_state = get_default_state([bucket], grid_state=grid)
+            b_state["area_type"].values[:] = "land"
+            b_state["lwe_thickness_of_soil_moisture_content"].values[:] = 0.05
+            b_state["stratiform_precipitation_rate"] = diagnostics[
+                "stratiform_precipitation_rate"
+            ]
+            _, b_new = bucket(b_state, dt)
+            assert np.all(b_new["lwe_thickness_of_soil_moisture_content"].values > 0.05)
+    finally:
+        sympl.set_backend(prev_backend)
 
 
 if __name__ == "__main__":
