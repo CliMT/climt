@@ -383,57 +383,201 @@ class SimCloud(DiagnosticComponent):
     Complete Isca vs. climt comparison across all four Isca Fortran modules
     (each item tagged ``same``, ``bug fix (cite)``, or ``documented choice``):
 
-    =======================================================  =========================================  ================================================  ===============================================================
-    Item / Parameter / Branch                                Isca Fortran                               climt ``SimCloud``                                Status & Rationale
-    =======================================================  =========================================  ================================================  ===============================================================
-    **cloud_simple.F90**
-    ``T_min``, ``T_max`` (liquid-ice ramp endpoints)         ``-40`` C, ``-5`` C (+ ``TFREEZE``)        ``233.15 K``, ``268.15 K`` (``273.15 + (-40/-5)``) ``same`` (0.01 K ``TFREEZE`` offset negligible)
-    ``calc_liq_frac`` phase ramp                             Linear in T, clipped ``[0, 1]``            Linear in T, clipped ``[0, 1]``                   ``same``
-    ``reff_liq``, ``reff_ice``                               ``14.0``, ``25.0`` um                      ``14.0``, ``25.0`` um                             ``same``
-    ``calc_reff`` effective radius output                    Single ``frac_liq``-blended ``reff_rad``   Separate droplet radius (14) & ice size (25)      ``documented choice`` (RRTMG expects separate phases)
-    ``qcl_val`` (max in-cloud condensate, g/kg)              Namelist default ``0.2``                   ``0.18``                                          ``documented choice`` (published in Liu et al. 2021, GMD 14)
-    ``do_qcl_with_temp = .true.`` branch                     ``clip(qcl_val*(T-220)/60, 3e-4, qcl)/1e3`` ``clip(qcl_val*(T-220)/60, 3e-7, qcl_val/1e3)``  ``same``
-    ``do_qcl_with_temp = .false.`` pressure branch           Linear in p (200-1000 hPa)                 Not implemented                                   ``documented choice`` (Isca default is ``.true.``)
-    ``calc_qcl_rad`` condensate convention                   Grid-mean ``cf * in_cloud_qcl`` (kg/kg)    In-cloud LWP/IWP (kg/m^2, 0 if ``cf == 0``)       ``documented choice`` (RRTMG takes in-cloud paths; SOCRATES grid-mean)
-    ``compute_qs`` saturation vapor pressure                 GFDL ``sat_vapor_pres_mod`` lookup table   Huang (2018) analytic water/ice blend             ``documented choice`` (avoids lookup table dependency)
-    ``rh_in_cf = q_hum / qs``                                Unclipped (``cf`` clipped later)           Clipped to ``[0, 1]``                             ``documented choice`` (identical for ``cf``; guards LCL)
-    ``do_add_stratocumulus`` default                         ``.false.`` in namelist                    ``True`` (configurable kwarg)                     ``documented choice`` (Liu et al. 2021 activates Sc)
-    ``do_cloud_cover_diags``                                 Registers FMS diagnostic fields            Not applicable (returned directly by sympl)       ``documented choice``
-    Stratospheric cloud cap                                  None in ``cloud_simple.F90``               Zeroed for ``air_pressure < 10000 Pa``            ``documented choice`` (prevents spurious stratospheric clouds)
-    **large_scale_cloud.F90**
-    ``cf_diag_formula_name``                                 ``'linear'`` default (+ 5 others)          Linear formula only                               ``same`` for default; ``SPOOKIE/SUNDQVIST/SMITH/SLINGO/XR96`` omitted (``documented choice``)
-    ``linear_a_surf``, ``linear_a_top``, ``linear_power``    ``42``, ``12``, ``8.5``                    ``36.0``, ``13.0``, ``12.0``                      ``documented choice`` (Liu et al. 2021 parameters)
-    ``calc_cf_linear`` exponential profile                   ``exp(1 - (ps/p)**power)``                 ``exp(clip(1 - (ps/p)**power, -50, 1))``          ``same`` (clamp guards float underflow/overflow, ``documented choice``)
-    ``do_{simple,fitted,poly}_rhcrit`` & ``rhc*`` params     Used only by ``SPOOKIE/SUNDQVIST/SMITH``    Not implemented                                   ``documented choice`` (unused under ``'linear'``)
-    ``slingo_rhc_{low,mid,high}``                            Used only by ``SLINGO``                    Not implemented                                   ``documented choice`` (unused under ``'linear'``)
-    ``do_adjust_cld_by_omega`` (``0.1 Pa/s``, ``7e4 Pa``)    ``.false.`` default (optional gate)        Not implemented (matches ``.false.``)             ``same`` for default; optional branch omitted (``documented choice``)
-    ``do_freezedry``                                         ``.false.`` in namelist                    Always active on large-scale cloud                ``documented choice`` (Vavrus & Waliser 2008; Liu et al. 2021)
-    ``qv_polar_val`` (large-scale freeze-dry ``q0``)         ``0.003`` kg/kg                            ``qv_surface = 0.006`` kg/kg                      ``documented choice`` (6 g/kg matches Liu et al. 2021)
-    ``freezedry_power``, freeze-dry floor                    ``2.5``, ``0.15``                            ``2.5``, ``0.15``                                 ``same``
-    **marine_strat_cloud.F90**
-    ``sc_diag_method``                                       ``'Park_ELF'`` default (+ 4 others)        ``Park_ELF`` only                                 ``same`` for default; ``LTS/SLINGO/EIS_WOOD/ECTEI`` omitted (``documented choice``)
-    ``park_a``, ``park_b``                                   ``1.272``, ``-0.366``                      ``1.3``, ``-0.1``                                 ``documented choice`` (Liu et al. 2021 parameters)
-    ``ocean(i,j)`` land/ice mask                             Sc only where ``ocean(i,j)`` is true       Sc only where ``area_type == 'sea'``              ``same`` (excludes ``land``, ``sea_ice``, ``land_ice``)
-    ``premib`` / Sc pressure floor                           ``8.0e4`` Pa (800 hPa)                       ``8.0e4`` Pa (800 hPa)                            ``same``
-    ``dthdp_min_threshold``                                  ``-0.05`` K/hPa                            ``-0.05`` K/hPa (``dth_dp * 100 < -0.05``)        ``same``
-    Inversion search ``kdthdp`` & two-level Sc placement     ``kk`` found before omega; ``kk`` & ``kb``   ``kk`` found before omega; ``kk`` & ``max(kk-1,0)`` ``same`` (bottom-up index equivalent; ``kk==0`` does not wrap)
-    ``omega_pos_threshold`` subsidence gate                  ``wg_full > 0.0`` Pa/s                     ``omega > 0.0`` Pa/s (optional ``use_omega=False``) ``same`` (``use_omega=False`` is ``documented choice``)
-    ``dthdp`` discretization                                 ``dtheta / dphalf`` + surface ``temp_2m``    ``dtheta / dp_mid`` for ``k=0..nlev-2``           ``documented choice`` (no ``2m`` temp input in climt)
-    Mixed-layer / surface proxy inputs                       ``temp_2m``, ``q_2m``, ``rh_2m``, ``klcls`` Lowest model level (``k=0``) fields             ``documented choice`` (climt state lacks ``2m`` / ``klcls``)
-    ``z700`` height                                          ``geopotential_to_height(z_full*GRAV)``      Hypsometric ``-(Rd*0.5*(T0+T700)/g)*ln(p700/ps)`` ``documented choice`` (avoids geopotential input)
-    ``k700`` selection                                       ``minloc(|p - 7e4|)``                      ``argmin(|p - 0.7 * p_ref|)``                     ``same``
-    ``calc_moist_lapse_rate`` (Wood & Bretherton 2006)       ``(g/Cpd)(1 - R)`` via ``lookup_es``       ``(g/Cpd)(1 - R)`` via Huang liquid ``es``        ``same`` formula; ``epsilon`` & Huang ``es`` (``documented choice``)
-    ``delta_zs``, ``zinv`` clamp, ``beta2``                  ``2750 m``, ``[zlcl, zlcl+2750]``, sqrt     ``2750 m``, ``[zlcl, zlcl+2750]``, sqrt          ``same``
-    ``f_para`` low-cloud freeze-dry (``0.003``, ``0.15``)    Uses ``q_hum(klcls)``                      Uses ``q_vapor[0]`` (``qv_surface_lowcloud``)     ``same`` constant & floor; ``k=0`` vs ``klcls`` (``documented choice``)
-    ``kinvs``, ``intermediate_outputs_diags``                Computed / registered for FMS diags        Omitted                                           ``documented choice``
-    **lcl.F90**
-    Romps (2017) exact LCL formula & ``c_pm``                ``(1-q)c_pa + q c_pv``, ``c_pv = 1879``      ``(1-q)Cpd + q c_pv``, ``c_pv = 1879``            ``bug fix (cite: Romps 2017, JAS 74, Eq. 22)``
-    Thermodynamic constants                                  Hardcoded (``287.04, 461, 1006.04, 9.81``)   ``sympl`` constants (``Rd, Rv, Cpd, g``)          ``documented choice`` (consistent with host model)
-    Phase / LDL options (``pvstars``, ``return_ldl``)        Liquid ``T>Ttrip``, ice ``T<=Ttrip``         Liquid LCL only (``E0v``, ``c_vl``)               ``documented choice`` (matches ``marine_strat_cloud.F90`` call)
-    ``tlcl``, ``plcl`` passed to ``Gamma_DL``                Uses ``temp(klcls)``, ``pfull(klcls)``       Uses Romps ``tlcl``, ``plcl`` (Eq. 22d)           ``documented choice`` (internally consistent LCL)
-    Lambert W_{-1} solver                                    TOMS 743 ``wapr``                          Halley's method ``_lambertw_m1`` (no scipy)       ``same`` (machine-precision parity, no scipy)
-    Unphysical input guards                                  ``rh==0 -> cpm*T/g``, ``pv>p -> -9999``      ``t_s >= 200 K``, ``rh_s >= 1e-4`` (+ ``1e-10``)  ``documented choice`` (prevents NaNs in column calls)
-    =======================================================  =========================================  ================================================  ===============================================================
+    .. list-table:: Isca Fortran vs. climt ``SimCloud``
+       :header-rows: 1
+
+       * - Item / Parameter / Branch
+         - Isca Fortran
+         - climt ``SimCloud``
+         - Status & Rationale
+       * - **cloud_simple.F90**
+         -
+         -
+         -
+       * - ``T_min``, ``T_max`` (liquid-ice ramp endpoints)
+         - ``-40`` C, ``-5`` C (+ ``TFREEZE``)
+         - ``233.15 K``, ``268.15 K`` (``273.15 + (-40/-5)``)
+         - ``same`` (0.01 K ``TFREEZE`` offset negligible)
+       * - ``calc_liq_frac`` phase ramp
+         - Linear in T, clipped ``[0, 1]``
+         - Linear in T, clipped ``[0, 1]``
+         - ``same``
+       * - ``reff_liq``, ``reff_ice``
+         - ``14.0``, ``25.0`` um
+         - ``14.0``, ``25.0`` um
+         - ``same``
+       * - ``calc_reff`` effective radius output
+         - Single ``frac_liq``-blended ``reff_rad``
+         - Separate droplet radius (14) & ice size (25)
+         - ``documented choice`` (RRTMG expects separate phases)
+       * - ``qcl_val`` (max in-cloud condensate, g/kg)
+         - Namelist default ``0.2``
+         - ``0.18``
+         - ``documented choice`` (published in Liu et al. 2021, GMD 14)
+       * - ``do_qcl_with_temp = .true.`` branch
+         - ``clip(qcl_val*(T-220)/60, 3e-4, qcl)/1e3``
+         - ``clip(qcl_val*(T-220)/60, 3e-7, qcl_val/1e3)``
+         - ``same``
+       * - ``do_qcl_with_temp = .false.`` pressure branch
+         - Linear in p (200-1000 hPa)
+         - Not implemented
+         - ``documented choice`` (Isca default is ``.true.``)
+       * - ``calc_qcl_rad`` condensate convention
+         - Grid-mean ``cf * in_cloud_qcl`` (kg/kg)
+         - In-cloud LWP/IWP (kg/m^2, 0 if ``cf == 0``)
+         - ``documented choice`` (RRTMG takes in-cloud paths; SOCRATES grid-mean)
+       * - ``compute_qs`` saturation vapor pressure
+         - GFDL ``sat_vapor_pres_mod`` lookup table
+         - Huang (2018) analytic water/ice blend
+         - ``documented choice`` (avoids lookup table dependency)
+       * - ``rh_in_cf = q_hum / qs``
+         - Unclipped (``cf`` clipped later)
+         - Clipped to ``[0, 1]``
+         - ``documented choice`` (identical for ``cf``; guards LCL)
+       * - ``do_add_stratocumulus`` default
+         - ``.false.`` in namelist
+         - ``True`` (configurable kwarg)
+         - ``documented choice`` (Liu et al. 2021 activates Sc)
+       * - ``do_cloud_cover_diags``
+         - Registers FMS diagnostic fields
+         - Not applicable (returned directly by sympl)
+         - ``documented choice``
+       * - Stratospheric cloud cap
+         - None in ``cloud_simple.F90``
+         - Zeroed for ``air_pressure < 10000 Pa``
+         - ``documented choice`` (prevents spurious stratospheric clouds)
+       * - **large_scale_cloud.F90**
+         -
+         -
+         -
+       * - ``cf_diag_formula_name``
+         - ``'linear'`` default (+ 5 others)
+         - Linear formula only
+         - ``same`` for default; ``SPOOKIE/SUNDQVIST/SMITH/SLINGO/XR96`` omitted (``documented choice``)
+       * - ``linear_a_surf``, ``linear_a_top``, ``linear_power``
+         - ``42``, ``12``, ``8.5``
+         - ``36.0``, ``13.0``, ``12.0``
+         - ``documented choice`` (Liu et al. 2021 parameters)
+       * - ``calc_cf_linear`` exponential profile
+         - ``exp(1 - (ps/p)**power)``
+         - ``exp(clip(1 - (ps/p)**power, -50, 1))``
+         - ``same`` (clamp guards float underflow/overflow, ``documented choice``)
+       * - ``do_{simple,fitted,poly}_rhcrit`` & ``rhc*`` params
+         - Used only by ``SPOOKIE/SUNDQVIST/SMITH``
+         - Not implemented
+         - ``documented choice`` (unused under ``'linear'``)
+       * - ``slingo_rhc_{low,mid,high}``
+         - Used only by ``SLINGO``
+         - Not implemented
+         - ``documented choice`` (unused under ``'linear'``)
+       * - ``do_adjust_cld_by_omega`` (``0.1 Pa/s``, ``7e4 Pa``)
+         - ``.false.`` default (optional gate)
+         - Not implemented (matches ``.false.``)
+         - ``same`` for default; optional branch omitted (``documented choice``)
+       * - ``do_freezedry``
+         - ``.false.`` in namelist
+         - Always active on large-scale cloud
+         - ``documented choice`` (Vavrus & Waliser 2008; Liu et al. 2021)
+       * - ``qv_polar_val`` (large-scale freeze-dry ``q0``)
+         - ``0.003`` kg/kg
+         - ``qv_surface = 0.006`` kg/kg
+         - ``documented choice`` (6 g/kg matches Liu et al. 2021)
+       * - ``freezedry_power``, freeze-dry floor
+         - ``2.5``, ``0.15``
+         - ``2.5``, ``0.15``
+         - ``same``
+       * - **marine_strat_cloud.F90**
+         -
+         -
+         -
+       * - ``sc_diag_method``
+         - ``'Park_ELF'`` default (+ 4 others)
+         - ``Park_ELF`` only
+         - ``same`` for default; ``LTS/SLINGO/EIS_WOOD/ECTEI`` omitted (``documented choice``)
+       * - ``park_a``, ``park_b``
+         - ``1.272``, ``-0.366``
+         - ``1.3``, ``-0.1``
+         - ``documented choice`` (Liu et al. 2021 parameters)
+       * - ``ocean(i,j)`` land/ice mask
+         - Sc only where ``ocean(i,j)`` is true
+         - Sc only where ``area_type == 'sea'``
+         - ``same`` (excludes ``land``, ``sea_ice``, ``land_ice``)
+       * - ``premib`` / Sc pressure floor
+         - ``8.0e4`` Pa (800 hPa)
+         - ``8.0e4`` Pa (800 hPa)
+         - ``same``
+       * - ``dthdp_min_threshold``
+         - ``-0.05`` K/hPa
+         - ``-0.05`` K/hPa (``dth_dp * 100 < -0.05``)
+         - ``same``
+       * - Inversion search ``kdthdp`` & two-level Sc placement
+         - ``kk`` found before omega; ``kk`` & ``kb``
+         - ``kk`` found before omega; ``kk`` & ``max(kk-1,0)``
+         - ``same`` (bottom-up index equivalent; ``kk==0`` does not wrap)
+       * - ``omega_pos_threshold`` subsidence gate
+         - ``wg_full > 0.0`` Pa/s
+         - ``omega > 0.0`` Pa/s (optional ``use_omega=False``)
+         - ``same`` (``use_omega=False`` is ``documented choice``)
+       * - ``dthdp`` discretization
+         - ``dtheta / dphalf`` + surface ``temp_2m``
+         - ``dtheta / dp_mid`` for ``k=0..nlev-2``
+         - ``documented choice`` (no ``2m`` temp input in climt)
+       * - Mixed-layer / surface proxy inputs
+         - ``temp_2m``, ``q_2m``, ``rh_2m``, ``klcls``
+         - Lowest model level (``k=0``) fields
+         - ``documented choice`` (climt state lacks ``2m`` / ``klcls``)
+       * - ``z700`` height
+         - ``geopotential_to_height(z_full*GRAV)``
+         - Hypsometric ``-(Rd*0.5*(T0+T700)/g)*ln(p700/ps)``
+         - ``documented choice`` (avoids geopotential input)
+       * - ``k700`` selection
+         - ``minloc(|p - 7e4|)``
+         - ``argmin(|p - 0.7 * p_ref|)``
+         - ``same``
+       * - ``calc_moist_lapse_rate`` (Wood & Bretherton 2006)
+         - ``(g/Cpd)(1 - R)`` via ``lookup_es``
+         - ``(g/Cpd)(1 - R)`` via Huang liquid ``es``
+         - ``same`` formula; ``epsilon`` & Huang ``es`` (``documented choice``)
+       * - ``delta_zs``, ``zinv`` clamp, ``beta2``
+         - ``2750 m``, ``[zlcl, zlcl+2750]``, sqrt
+         - ``2750 m``, ``[zlcl, zlcl+2750]``, sqrt
+         - ``same``
+       * - ``f_para`` low-cloud freeze-dry (``0.003``, ``0.15``)
+         - Uses ``q_hum(klcls)``
+         - Uses ``q_vapor[0]`` (``qv_surface_lowcloud``)
+         - ``same`` constant & floor; ``k=0`` vs ``klcls`` (``documented choice``)
+       * - ``kinvs``, ``intermediate_outputs_diags``
+         - Computed / registered for FMS diags
+         - Omitted
+         - ``documented choice``
+       * - **lcl.F90**
+         -
+         -
+         -
+       * - Romps (2017) exact LCL formula & ``c_pm``
+         - ``(1-q)c_pa + q c_pv``, ``c_pv = 1879``
+         - ``(1-q)Cpd + q c_pv``, ``c_pv = 1879``
+         - ``bug fix (cite: Romps 2017, JAS 74, Eq. 22)``
+       * - Thermodynamic constants
+         - Hardcoded (``287.04, 461, 1006.04, 9.81``)
+         - ``sympl`` constants (``Rd, Rv, Cpd, g``)
+         - ``documented choice`` (consistent with host model)
+       * - Phase / LDL options (``pvstars``, ``return_ldl``)
+         - Liquid ``T>Ttrip``, ice ``T<=Ttrip``
+         - Liquid LCL only (``E0v``, ``c_vl``)
+         - ``documented choice`` (matches ``marine_strat_cloud.F90`` call)
+       * - ``tlcl``, ``plcl`` passed to ``Gamma_DL``
+         - Uses ``temp(klcls)``, ``pfull(klcls)``
+         - Uses Romps ``tlcl``, ``plcl`` (Eq. 22d)
+         - ``documented choice`` (internally consistent LCL)
+       * - Lambert W_{-1} solver
+         - TOMS 743 ``wapr``
+         - Halley's method ``_lambertw_m1`` (no scipy)
+         - ``same`` (machine-precision parity, no scipy)
+       * - Unphysical input guards
+         - ``rh==0 -> cpm*T/g``, ``pv>p -> -9999``
+         - ``t_s >= 200 K``, ``rh_s >= 1e-4`` (+ ``1e-10``)
+         - ``documented choice`` (prevents NaNs in column calls)
     """
 
     input_properties = {
@@ -592,7 +736,6 @@ class SimCloud(DiagnosticComponent):
         diagnostics['cloud_ice_particle_size'] = self.reff_ice * np.ones_like(air_pressure)      # fixed ice particle size, micrometer
 
         return diagnostics
-
 
 
 def compute_max_random_total_cover(cloud_fraction, optical_depth=None, tau_threshold=0.0):

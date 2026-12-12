@@ -764,9 +764,11 @@ def test_sundqvist_gfs_smoke_with_tracers_and_error_without():
     gfs_mod = pytest.importorskip("gfs_dynamical_core")
     GFSDynamicalCore = gfs_mod.GFSDynamicalCore
 
+    prev_backend = sympl.get_backend()
     reset_tracers()
     reset_packers()
     try:
+        sympl.set_backend(sympl.DataArrayBackend())
         # 1. Without tracers registered -> clear error mentioning register_tracer
         sund_unreg = climt.SundqvistCondensation()
         dycore_bad = GFSDynamicalCore([sympl.TimeDifferencingWrapper(sund_unreg)])
@@ -813,6 +815,7 @@ def test_sundqvist_gfs_smoke_with_tracers_and_error_without():
     finally:
         reset_tracers()
         reset_packers()
+        sympl.set_backend(prev_backend)
 
 
 def test_sundqvist_and_in_cloud_water_path_under_unyt_backend():
