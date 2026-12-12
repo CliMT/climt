@@ -818,6 +818,21 @@ default_values = {
         "units": "kg m^-2",
         "domain": "atmosphere",
     },
+    "cloud_liquid_water_mixing_ratio": {
+        "value": 0.0,
+        "units": "kg/kg",
+        "domain": "atmosphere",
+    },
+    "cloud_ice_mixing_ratio": {
+        "value": 0.0,
+        "units": "kg/kg",
+        "domain": "atmosphere",
+    },
+    "lagrangian_tendency_of_air_pressure": {
+        "value": 0.0,
+        "units": "Pa s^-1",
+        "domain": "atmosphere",
+    },
     "cloud_ice_particle_size": {
         "value": 20.0,
         "units": "micrometer",
