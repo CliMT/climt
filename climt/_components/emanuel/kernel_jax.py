@@ -95,10 +95,11 @@ def _tlift_functional_jax(P, T, Q, QS, GZ, ICB, NK, ND, NL, KK, TVP, TPK, CLW, p
     return TVP, TPK, CLW
 
 
-@functools.partial(jax.jit, static_argnums=(7, 8, 9, 13))
+@functools.partial(jax.jit, static_argnums=(7, 8, 9, 13, 14))
 def _convect_functional_jax(
     T_in, Q_in, QS_in, U_in, V_in, P_in, PH_in,
     ND, NL, NTRA, DELT, CBMF_in, params, cond,
+    detrain_condensate=False, lf=333550.0, t_min=233.15, t_max=268.15,
 ):
     T = jnp.array(T_in)
     Q = jnp.array(Q_in)
@@ -708,8 +709,15 @@ def _convect_functional_jax(
 
     # MENT column sums for surface level: sum over j=1..INB of MENT[j,0]*(XENT[j,0]-X[0])
     j_mask_surf = (lvl_m >= 1) & (lvl_m <= INB)  # (ND+1,)
-    FQ = FQ.at[0].add(params.G * DPINV_0 * jnp.sum(
-        jnp.where(j_mask_surf, MENT[:, 0] * (QENT[:, 0] - Q_pad[0]), 0.0)))
+    if detrain_condensate:
+        detr_0 = params.G * DPINV_0 * jnp.sum(
+            jnp.where(j_mask_surf, MENT[:, 0] * ELIJ[:, 0], 0.0)
+        )
+        FQ = FQ.at[0].add(params.G * DPINV_0 * jnp.sum(
+            jnp.where(j_mask_surf, MENT[:, 0] * (QENT[:, 0] - ELIJ[:, 0] - Q_pad[0]), 0.0)))
+    else:
+        FQ = FQ.at[0].add(params.G * DPINV_0 * jnp.sum(
+            jnp.where(j_mask_surf, MENT[:, 0] * (QENT[:, 0] - Q_pad[0]), 0.0)))
     FU = FU.at[0].add(params.G * DPINV_0 * jnp.sum(
         jnp.where(j_mask_surf, MENT[:, 0] * (UENT[:, 0] - U_pad[0]), 0.0)))
     FV = FV.at[0].add(params.G * DPINV_0 * jnp.sum(
@@ -831,11 +839,41 @@ def _convect_functional_jax(
     FU = FU.at[1:].add(jnp.where(i_active, fu_adv + fu_ment_below + fu_ment_above + fu_down, 0.0))
     FV = FV.at[1:].add(jnp.where(i_active, fv_adv + fv_ment_below + fv_ment_above + fv_down, 0.0))
 
+    if detrain_condensate:
+        ret_below = jnp.minimum(
+            ELIJ[:, 1:ND], (1.0 - EP_pad[None, 1:ND]) * CLW_pad[None, 1:ND]
+        )
+        detr_below = jnp.sum(jnp.where(k_below_2d, MENT_cols * ret_below, 0.0), axis=0)
+        detr_diag = jnp.diag(MENT)[1:ND] * (1.0 - EP_pad[1:ND]) * CLW_pad[1:ND]
+        k_strict_above_2d = (lvl_m[:, None] > i_idx[None, :]) & (lvl_m[:, None] <= INB)
+        detr_above = jnp.sum(jnp.where(k_strict_above_2d, MENT_cols * ELIJ[:, 1:ND], 0.0), axis=0)
+        detr_int = jnp.where(
+            i_active, params.G * DPINV_int * (detr_below + detr_diag + detr_above), 0.0
+        )
+        FQ = FQ.at[1:].add(-detr_int)
+        detr_all = jnp.concatenate([jnp.array([detr_0]), detr_int])
+        f_liq = jnp.clip((T - t_min) / (t_max - t_min), 0.0, 1.0)
+        FQL = f_liq * detr_all
+        FQI = (1.0 - f_liq) * detr_all
+        active_lvl_heat = jnp.arange(ND) <= INB
+        FT = FT + jnp.where(
+            active_lvl_heat,
+            (LV[:ND] * FQL + (LV[:ND] + lf) * FQI) * CPINV_all,
+            0.0,
+        )
+
     # --- Block 14: FRAC smoothing at INB (differentiable) ---
     ph_ratio = (PH[INB] - PH[INB + 1]) / (PH[INB - 1] - PH[INB])
     FQOLD = FQ[INB]
     FQ = FQ.at[INB].set(FQOLD * (1.0 - FRAC))
     FQ = FQ.at[INB - 1].add(FRAC * FQOLD * ph_ratio * LV[INB] / LV[INB - 1])
+    if detrain_condensate:
+        FQLOLD = FQL[INB]
+        FQL = FQL.at[INB].set(FQLOLD * (1.0 - FRAC))
+        FQL = FQL.at[INB - 1].add(FRAC * FQLOLD * ph_ratio)
+        FQIOLD = FQI[INB]
+        FQI = FQI.at[INB].set(FQIOLD * (1.0 - FRAC))
+        FQI = FQI.at[INB - 1].add(FRAC * FQIOLD * ph_ratio)
     FTOLD = FT[INB]
     FT = FT.at[INB].set(FTOLD * (1.0 - FRAC))
     FT = FT.at[INB - 1].add(FRAC * FTOLD * ph_ratio * CPN[INB] / CPN[INB - 1])
@@ -850,7 +888,12 @@ def _convect_functional_jax(
     active_levels = jnp.arange(ND) <= INB  # (ND,) mask for levels 0..INB
     dp = PH[:ND] - PH[1:ND + 1]  # (ND,)
     DENOM2 = PH[0] - PH[INB + 1]
-    ENTS = jnp.sum(jnp.where(active_levels, (CPN[:ND] * FT + LV[:ND] * FQ) * dp, 0.0)) / DENOM2
+    if detrain_condensate:
+        ENTS = jnp.sum(
+            jnp.where(active_levels, (CPN[:ND] * FT + LV[:ND] * FQ - lf * FQI) * dp, 0.0)
+        ) / DENOM2
+    else:
+        ENTS = jnp.sum(jnp.where(active_levels, (CPN[:ND] * FT + LV[:ND] * FQ) * dp, 0.0)) / DENOM2
     UAV = jnp.sum(jnp.where(active_levels, FU * dp, 0.0)) / DENOM2
     VAV = jnp.sum(jnp.where(active_levels, FV * dp, 0.0)) / DENOM2
     FT = jnp.where(active_levels, FT - ENTS * CPINV_all, FT)
@@ -870,14 +913,25 @@ def _convect_functional_jax(
     CBMF = jnp.where(active, CBMF, zero)
     OUTCAPE = jnp.where(active_before_exit5, OUTCAPE, zero)
 
+    if detrain_condensate:
+        FQL = jnp.where(active, FQL, zero)
+        FQI = jnp.where(active, FQI, zero)
+        return FT, FQ, FU, FV, PRECIP, WD, TPRIME, QPRIME, CBMF, OUTCAPE, IFLAG, FQL, FQI
+
     return FT, FQ, FU, FV, PRECIP, WD, TPRIME, QPRIME, CBMF, OUTCAPE, IFLAG
 
 
 def emanuel_convect_jax(
     t, q, qs, u, v, p, ph, ND, NL, NTRA, DELT, cbmf, params, cond,
+    detrain_condensate=False, lf=333550.0, t_min=233.15, t_max=268.15,
 ):
+    detrain_flag = bool(detrain_condensate)
+
     def column_call(T, Q, QS, U, V, P, PH, CBMF):
-        return _convect_functional_jax(T, Q, QS, U, V, P, PH, ND, NL, NTRA, DELT, CBMF, params, cond)
+        return _convect_functional_jax(
+            T, Q, QS, U, V, P, PH, ND, NL, NTRA, DELT, CBMF, params, cond,
+            detrain_flag, lf, t_min, t_max,
+        )
 
     # vmap over columns: input arrays are (nlev, ncol), vmap over axis 1 → per-column calls
     # cbmf is (ncol,), vmap over axis 0
@@ -886,5 +940,8 @@ def emanuel_convect_jax(
 
     # vmap returns (ncol, nlev) for 1D outputs → transpose to (nlev, ncol)
     ft, fq, fu, fv = results[0].T, results[1].T, results[2].T, results[3].T
-    precip, wd, tprime, qprime, cbmf_new, outcape, iflag = results[4:]
+    precip, wd, tprime, qprime, cbmf_new, outcape, iflag = results[4:11]
+    if detrain_flag:
+        fql, fqi = results[11].T, results[12].T
+        return ft, fq, fu, fv, precip, wd, tprime, qprime, cbmf_new, outcape, iflag, fql, fqi
     return ft, fq, fu, fv, precip, wd, tprime, qprime, cbmf_new, outcape, iflag
