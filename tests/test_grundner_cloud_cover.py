@@ -120,3 +120,92 @@ def test_coefficients_can_be_overridden_and_typos_are_caught():
     assert GrundnerCloudCover(coefficients={'a6': 292.4}).coefficients['a6'] == 292.4
     with pytest.raises(ValueError):
         GrundnerCloudCover(coefficients={'a10': 1.0})
+
+
+
+def test_cold_start_zero_condensate_does_not_warn_but_persistent_zero_warns_once():
+    """Call 1 with all-zero condensate (cold start) emits no warning;
+    call 2 with all-zero condensate emits UserWarning mentioning no component producing condensate;
+    call 3 with all-zero condensate emits no second warning."""
+    import warnings
+
+    component = GrundnerCloudCover()
+    state = get_default_state([component], grid_state=get_grid(nx=2, ny=1, nz=10))
+    state['cloud_liquid_water_mixing_ratio'].values[:] = 0.0
+    state['cloud_ice_mixing_ratio'].values[:] = 0.0
+
+    # Call 1 (cold start): no warning
+    with warnings.catch_warnings(record=True) as w1:
+        warnings.simplefilter('always')
+        component(state)
+    assert len(w1) == 0
+
+    # Call 2 (persistent zero): warns once with UserWarning
+    with pytest.warns(UserWarning, match='producing'):
+        component(state)
+
+    # Call 3 (still zero): no second warning
+    with warnings.catch_warnings(record=True) as w3:
+        warnings.simplefilter('always')
+        component(state)
+    assert len(w3) == 0
+
+
+def test_nonzero_condensate_resets_consecutive_zero_counter():
+    """Zero on call 1, nonzero on call 2, zero on call 3 does not warn on call 3."""
+    import warnings
+
+    component = GrundnerCloudCover()
+    state = get_default_state([component], grid_state=get_grid(nx=2, ny=1, nz=10))
+    state['cloud_liquid_water_mixing_ratio'].values[:] = 0.0
+    state['cloud_ice_mixing_ratio'].values[:] = 0.0
+
+    with warnings.catch_warnings(record=True) as w:
+        warnings.simplefilter('always')
+        component(state)  # call 1: zero
+        state['cloud_liquid_water_mixing_ratio'].values[4] = 1e-4
+        component(state)  # call 2: nonzero (resets counter)
+        state['cloud_liquid_water_mixing_ratio'].values[:] = 0.0
+        component(state)  # call 3: single zero after nonzero (must not warn)
+    assert len(w) == 0
+
+
+def test_grundner_pairs_with_sundqvist_and_in_cloud_water_path():
+    """SundqvistCondensation(output_cloud_fraction=False) + GrundnerCloudCover() + InCloudWaterPath()
+    have disjoint diagnostic keys and produce valid nonzero cover and RRTMG water paths."""
+    from datetime import timedelta
+    import climt
+
+    sund = climt.SundqvistCondensation(output_cloud_fraction=False)
+    grund = climt.GrundnerCloudCover()
+    icwp = climt.InCloudWaterPath()
+
+    # Diagnostic keys are strictly disjoint across all three components
+    k_s = set(sund.diagnostic_properties.keys())
+    k_g = set(grund.diagnostic_properties.keys())
+    k_i = set(icwp.diagnostic_properties.keys())
+    assert k_s.isdisjoint(k_g)
+    assert k_s.isdisjoint(k_i)
+    assert k_g.isdisjoint(k_i)
+
+    state = get_default_state([sund, grund, icwp], grid_state=get_grid(nx=2, ny=1, nz=15))
+    T = state['air_temperature'].values
+    p = state['air_pressure'].values
+    # Supersaturated mid-troposphere so Sundqvist produces condensate immediately
+    state['specific_humidity'].values[:] = 1.05 / grundner_relative_humidity(T, p, 1.0)
+
+    diag_s, new_s = sund(state, timedelta(seconds=600))
+    state.update(new_s)
+    state.update(diag_s)
+    assert np.max(state['cloud_liquid_water_mixing_ratio'].values + state['cloud_ice_mixing_ratio'].values) > 0.0
+
+    diag_g = grund(state)
+    state.update(diag_g)
+    cf = state['cloud_area_fraction_in_atmosphere_layer'].values
+    assert cf.max() > 0.0 and cf.min() >= 0.0 and cf.max() <= 1.0
+
+    diag_i = icwp(state)
+    lwp = diag_i['mass_content_of_cloud_liquid_water_in_atmosphere_layer'].values
+    iwp = diag_i['mass_content_of_cloud_ice_in_atmosphere_layer'].values
+    assert np.all(np.isfinite(lwp)) and np.all(np.isfinite(iwp))
+    assert np.max(lwp + iwp) > 0.0

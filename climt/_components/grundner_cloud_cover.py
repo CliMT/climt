@@ -20,6 +20,8 @@ written here as a fraction rather than a percentage). In I1, RH is replaced by
 max(RH, c1 - c2 (T - Tm)^2), c1 = RHm - a2/a4, c2 = a5/(2 a4), so that cloud
 cover never decreases with RH (their Eq. 11).
 """
+import warnings
+
 import numpy as np
 from sympl import DiagnosticComponent, get_constant
 
@@ -119,10 +121,16 @@ class GrundnerCloudCover(DiagnosticComponent):
     (R^2 = 0.94) with ten fitted parameters.
 
     It needs grid-mean cloud liquid and ice mixing ratios, so it pairs with a
-    scheme that carries them, for example SimCloudCondensation with the
-    ``cloud_liquid_water_mixing_ratio`` and ``cloud_ice_mixing_ratio``
-    tracers registered. It writes only the cloud fraction, so radiation still
-    takes its water paths from another component.
+    prognostic condensate scheme such as ``SundqvistCondensation(output_cloud_fraction=False)``
+    (with ``cloud_liquid_water_mixing_ratio`` and ``cloud_ice_mixing_ratio``
+    registered as tracers when running GFS) or user-supplied condensate, and
+    ``InCloudWaterPath`` to provide in-cloud liquid/ice water paths to RRTMG.
+    It writes only the cloud fraction, so radiation still takes its water
+    paths from another component.
+
+    If both ``cloud_liquid_water_mixing_ratio`` and ``cloud_ice_mixing_ratio``
+    are everywhere non-positive for two or more consecutive calls (avoiding a
+    false alarm on a cold start at call 1), a ``UserWarning`` is emitted once.
 
     The default coefficients are the paper's DYAMOND fit, at about 80 km
     resolution on 27 layers below 21 km. The paper also retuned them to ERA5
@@ -158,6 +166,8 @@ class GrundnerCloudCover(DiagnosticComponent):
             self.coefficients.update(coefficients)
         self._Rd = get_constant('gas_constant_of_dry_air', 'J kg^-1 K^-1')
         self._g = get_constant('gravitational_acceleration', 'm/s^2')
+        self._zero_condensate_calls = 0
+        self._warned_zero_condensate = False
         super(GrundnerCloudCover, self).__init__(**kwargs)
 
     def array_call(self, state):
@@ -165,11 +175,25 @@ class GrundnerCloudCover(DiagnosticComponent):
         q = np.asarray(state['specific_humidity'], dtype=np.float64)
         p = np.asarray(state['air_pressure'], dtype=np.float64)
         p_int = np.asarray(state['air_pressure_on_interface_levels'], dtype=np.float64)
+        q_liquid = np.asarray(state['cloud_liquid_water_mixing_ratio'], dtype=np.float64)
+        q_ice = np.asarray(state['cloud_ice_mixing_ratio'], dtype=np.float64)
+        if np.all(q_liquid <= 0.0) and np.all(q_ice <= 0.0):
+            self._zero_condensate_calls += 1
+            if self._zero_condensate_calls >= 2 and not self._warned_zero_condensate:
+                warnings.warn(
+                    "GrundnerCloudCover received all-zero condensate on consecutive calls; "
+                    "no component appears to be producing 'cloud_liquid_water_mixing_ratio' "
+                    "or 'cloud_ice_mixing_ratio', so cloud cover will remain zero.",
+                    UserWarning,
+                    stacklevel=2,
+                )
+                self._warned_zero_condensate = True
+        else:
+            self._zero_condensate_calls = 0
         z = height_of_mid_levels(T, q, p, p_int, self._Rd, self._g)
         rh = grundner_relative_humidity(T, p, q)
         cloud = grundner_cloud_cover(
             rh, T, vertical_derivative(rh, z),
-            np.asarray(state['cloud_liquid_water_mixing_ratio'], dtype=np.float64),
-            np.asarray(state['cloud_ice_mixing_ratio'], dtype=np.float64),
+            q_liquid, q_ice,
             self.coefficients)
         return {'cloud_area_fraction_in_atmosphere_layer': cloud}
