@@ -20,12 +20,12 @@ same class with all four transport flags off.
 Calendar: a model year is 360 days and a model month 30 days (there is no
 seasonal cycle).
 
-Resolution: 128 x 62 (T42, about 2.8 deg), dt = 600 s, gray longwave every step
-(configurable via ``--radiation-every``), ocean coupling every hour. The
-smoke test (2026-12-12, single arm, 5 threads on 5 P-cores) measured 13.2 s
-per model day at 128 x 62 (~1.65 days per 30-year arm, ~3.3 days total for
-both arms run sequentially), compared to 9.6 s/day at 96 x 48 and 29.2 s/day
-for RRTMG at 96 x 48.
+Resolution: 96 x 48 (T30, about 3.75 deg, the paper's latitude spacing),
+dt = 600 s, gray longwave every step (configurable via ``--radiation-every``),
+ocean coupling every hour. The smoke test (2026-12-12, single arm) measured
+9.4–9.6 s per model day at 96 x 48 (~28 h / 1.17 days per 30-year arm, ~2.35
+days total for both arms run sequentially), compared to 13.2 s/day at 128 x 62
+and 29.2 s/day for RRTMG at 96 x 48.
 
 Restart: ``--restart latest`` resumes from the newest checkpoint in the
 output directory, or starts from the initial conditions if there is none, so
@@ -92,8 +92,8 @@ def parse_args(argv=None):
     p.add_argument("--years", type=float, default=30.0)
     p.add_argument("--days", type=int, default=None,
                    help="Total model days; overrides --years.")
-    p.add_argument("--nx", type=int, default=128)
-    p.add_argument("--ny", type=int, default=62)
+    p.add_argument("--nx", type=int, default=96)
+    p.add_argument("--ny", type=int, default=48)
     p.add_argument("--timestep", type=float, default=600.0, help="seconds")
     p.add_argument("--coupling-steps", type=int, default=6)
     p.add_argument("--radiation-every", type=int, default=1)
