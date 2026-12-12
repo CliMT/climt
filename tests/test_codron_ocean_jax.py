@@ -16,6 +16,7 @@ from sympl import get_constant  # noqa: E402
 import climt  # noqa: E402
 from climt import CodronOcean  # noqa: E402
 from climt._components.codron_ocean import kernels  # noqa: E402
+from climt._core.unyt_backend import UnytTimeDelta  # noqa: E402
 from climt._components.codron_ocean.geometry import build_ocean_grid  # noqa: E402
 from climt._components.codron_ocean.kernels import (  # noqa: E402
     OceanParameters, ocean_step)
@@ -61,7 +62,20 @@ def _jax_forcing(forcing):
     return {k: jnp.asarray(v) for k, v in forcing.items()}
 
 
-def _assert_steps_match(grid, params, ts, td, forcing, dt=3 * 3600.0, nsteps=3):
+HEAT_CONVERGENCE = ("ekman", "gent_mcwilliams", "diffusion")
+
+
+def _assert_steps_match(grid, params, ts, td, forcing, dt=3 * 3600.0, nsteps=3,
+                        field_scaled_atol=True):
+    """Step the oracle and the JAX kernel side by side and compare every field.
+
+    Ts, Td and upward_mass_flux use rtol = atol = 1e-12. The three heat
+    convergences (W m^-2) are differences of face fluxes of order 1e3 W m^-2,
+    so XLA's reassociation under jit leaves round-off of about 1e-12 times the
+    field's magnitude; with ``field_scaled_atol`` their atol is
+    1e-12 * max|NumPy reference| of that field. Under ``jax.disable_jit()``
+    the port is op-for-op exact, so callers pass ``field_scaled_atol=False``.
+    """
     from climt._components.codron_ocean.kernels_jax import grid_to_jax, ocean_step_jax
     jgrid = grid_to_jax(grid)
     jts, jtd, jforcing = jnp.asarray(ts), jnp.asarray(td), _jax_forcing(forcing)
@@ -73,7 +87,10 @@ def _assert_steps_match(grid, params, ts, td, forcing, dt=3 * 3600.0, nsteps=3):
         pairs += [(k, jdiags[k], diags[k]) for k in DIAGNOSTICS]
         assert set(jdiags) == set(diags)
         for name, got, ref in pairs:
-            np.testing.assert_allclose(np.asarray(got), ref, rtol=1e-12, atol=1e-12,
+            atol = 1e-12
+            if field_scaled_atol and name in HEAT_CONVERGENCE:
+                atol = 1e-12 * np.nanmax(np.abs(ref))
+            np.testing.assert_allclose(np.asarray(got), ref, rtol=1e-12, atol=atol,
                                        equal_nan=True, err_msg=name)
     return ts, td, diags
 
@@ -113,6 +130,15 @@ def test_step_parity_with_numpy():
         assert np.abs(diags[k]).max() > 0, k
 
 
+def test_step_parity_with_numpy_eager():
+    """Without jit (no XLA fusion) the port is op-for-op exact: every field,
+    diagnostics included, agrees at rtol = atol = 1e-12."""
+    grid = _grid()
+    ts, td, forcing = _random_fields(grid, seed=1)
+    with jax.disable_jit():
+        _assert_steps_match(grid, CASE_7B, ts, td, forcing, field_scaled_atol=False)
+
+
 def test_pure_slab_parity():
     grid = _grid()
     ts, td, forcing = _random_fields(grid, seed=2)
@@ -129,7 +155,7 @@ def test_non_finite_land_values_do_not_leak():
     land = grid.sea == 0
     for x in (ts, td, *forcing.values()):
         x[land] = np.nan
-    ts1, td1, diags = _assert_steps_match(grid, CASE_7B, ts, td, forcing, nsteps=1)
+    _assert_steps_match(grid, CASE_7B, ts, td, forcing)
     from climt._components.codron_ocean.kernels_jax import ocean_step_jax
     jts, jtd, jdiags = ocean_step_jax(jnp.asarray(ts), jnp.asarray(td),
                                       _jax_forcing(forcing), grid, CASE_7B, 3 * 3600.0)
@@ -289,11 +315,17 @@ def _to_jax(raw):
 
 
 def test_component_dispatches_to_jax(backend):
+    """Under UnytBackend, sympl's __call__ hands array_call a UnytTimeDelta,
+    whose total_seconds() is a unyt quantity; pass the same here."""
     ocean = CodronOcean()
     raw = _raw_state(ocean)
     assert raw["latitude"][0, 0] > raw["latitude"][-1, 0]  # north-first: flipped
-    diagnostics, outputs = ocean.array_call(_to_jax(raw), timedelta(hours=6))
-    ref_diagnostics, ref_outputs = CodronOcean().array_call(raw, timedelta(hours=6))
+    timestep = timedelta(hours=6)
+    if backend == "unyt":
+        timestep = UnytTimeDelta(timestep)
+        assert not isinstance(timestep.total_seconds(), float)
+    diagnostics, outputs = ocean.array_call(_to_jax(raw), timestep)
+    ref_diagnostics, ref_outputs = CodronOcean().array_call(raw, timestep)
     assert set(diagnostics) == set(ref_diagnostics)
     assert set(outputs) == set(ref_outputs)
     for got, ref in ((diagnostics, ref_diagnostics), (outputs, ref_outputs)):
