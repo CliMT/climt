@@ -26,6 +26,7 @@ from ._components import (
     SimpleBoundaryLayer,
     SimplePhysics,
     SlabSurface,
+    CodronOcean,
 )
 from ._core import (
     CompileError,
@@ -96,6 +97,7 @@ __all__ = (
     EmanuelConvection,
     EmanuelConvectionPython,
     SlabSurface,
+    CodronOcean,
     DcmipInitialConditions,
     IceSheet,
     Instellation,
