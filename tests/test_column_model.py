@@ -374,6 +374,67 @@ def test_threads_restored_after_exception():
     assert numba.get_num_threads() == 1
 
 
+def test_threads_controls_rrtmg_openmp_and_restores():
+    numba = pytest.importorskip("numba")
+    if numba.config.NUMBA_NUM_THREADS < 2:
+        pytest.skip("needs 2 numba threads")
+    from climt._core.fortran import load_extension
+    lw = load_extension("_rrtmg_lw")
+    sw = load_extension("_rrtmg_sw")
+    if lw is None or not hasattr(lw, "set_num_threads"):
+        pytest.skip("compiled RRTMG with OpenMP thread control not installed")
+    state, kwargs = dry_column()
+    model = climt.build_column_model(state, threads=2, **kwargs)
+    seen_omp = []
+    step = model.step
+
+    def spy():
+        seen_omp.append((lw.get_max_threads(), sw.get_max_threads()))
+        step()
+    model.step = spy
+
+    prev_lw, prev_sw = lw.get_max_threads(), sw.get_max_threads()
+    lw.set_num_threads(1)
+    sw.set_num_threads(1)
+    try:
+        model.run(2)
+        assert seen_omp == [(2, 2), (2, 2)]
+        assert lw.get_max_threads() == 1
+        assert sw.get_max_threads() == 1
+    finally:
+        lw.set_num_threads(prev_lw)
+        sw.set_num_threads(prev_sw)
+
+
+def test_threads_restores_rrtmg_openmp_after_exception():
+    numba = pytest.importorskip("numba")
+    if numba.config.NUMBA_NUM_THREADS < 2:
+        pytest.skip("needs 2 numba threads")
+    from climt._core.fortran import load_extension
+    lw = load_extension("_rrtmg_lw")
+    sw = load_extension("_rrtmg_sw")
+    if lw is None or not hasattr(lw, "set_num_threads"):
+        pytest.skip("compiled RRTMG with OpenMP thread control not installed")
+    state, kwargs = dry_column()
+    model = climt.build_column_model(state, threads=2, **kwargs)
+
+    def boom():
+        raise RuntimeError("boom")
+    model.step = boom
+
+    prev_lw, prev_sw = lw.get_max_threads(), sw.get_max_threads()
+    lw.set_num_threads(1)
+    sw.set_num_threads(1)
+    try:
+        with pytest.raises(RuntimeError, match="boom"):
+            model.run(2)
+        assert lw.get_max_threads() == 1
+        assert sw.get_max_threads() == 1
+    finally:
+        lw.set_num_threads(prev_lw)
+        sw.set_num_threads(prev_sw)
+
+
 @pytest.mark.parametrize("extra", [None, 1])
 def test_threads_out_of_range(extra):
     numba = pytest.importorskip("numba")

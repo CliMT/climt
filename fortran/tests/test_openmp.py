@@ -1,0 +1,206 @@
+"""OpenMP parallelism and thread-control tests for RRTMG longwave and shortwave."""
+
+import os
+import sys
+
+import numpy as np
+import pytest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+
+from test_parity import REFERENCE, _arguments, cffi_module, reference_inputs, replay_set_up  # noqa: E402
+
+
+def _tile_columns(inputs, target_cols):
+    """Expand recorded RRTMG inputs to ``target_cols`` distinct columns."""
+    orig_cols = inputs["num_cols"]
+    tiled = {}
+    col_scale = np.linspace(0.95, 1.05, target_cols)
+    for name, value in inputs.items():
+        if name == "num_cols":
+            tiled[name] = target_cols
+            continue
+        if not isinstance(value, np.ndarray):
+            tiled[name] = value
+            continue
+        # Column axis is the last axis for (C,), (L, C), (L+1, C), (B, C), (B, L, C),
+        # and axis 1 for (L, C, B) and (L, C, G).
+        if value.ndim == 1:
+            arr = np.resize(value, (target_cols,)).copy()
+        elif value.ndim == 2:
+            reps = (target_cols + orig_cols - 1) // orig_cols
+            arr = np.tile(value, (1, reps))[:, :target_cols].copy()
+        elif value.ndim == 3 and value.shape[2] == orig_cols:
+            reps = (target_cols + orig_cols - 1) // orig_cols
+            arr = np.tile(value, (1, 1, reps))[:, :, :target_cols].copy()
+        elif value.ndim == 3 and value.shape[1] == orig_cols:
+            reps = (target_cols + orig_cols - 1) // orig_cols
+            arr = np.tile(value, (1, reps, 1))[:, :target_cols, :].copy()
+        else:
+            arr = value.copy()
+        tiled[name] = np.ascontiguousarray(arr, dtype=np.float64)
+
+    # Perturb columns so every column exercises a distinct atmospheric profile
+    # (and distinct kissvec seeds from bottom-4 layer pressures).
+    if "layer_temp" in tiled:
+        tiled["layer_temp"] = tiled["layer_temp"] * col_scale[np.newaxis, :]
+    if "interface_temp" in tiled:
+        tiled["interface_temp"] = tiled["interface_temp"] * col_scale[np.newaxis, :]
+    if "surface_temp" in tiled:
+        tiled["surface_temp"] = tiled["surface_temp"] * col_scale
+    if "layer_pressure" in tiled:
+        # Small pressure variation preserving monotone decrease with height.
+        jitter = np.linspace(0.0, 0.37, target_cols)[np.newaxis, :]
+        tiled["layer_pressure"] = tiled["layer_pressure"] + jitter
+    if "cos_zenith_angle" in tiled:
+        # Mix daylight and near-horizon columns to exercise dynamic scheduling.
+        tiled["cos_zenith_angle"] = np.linspace(0.05, 0.95, target_cols)
+    return tiled
+
+
+def _tile_layers(inputs, target_layers):
+    """Interpolate recorded RRTMG inputs to ``target_layers`` vertical levels."""
+    orig_layers = inputs["num_layers"]
+    n_cols = inputs["num_cols"]
+    resized = {}
+    old_mid = np.linspace(0.0, 1.0, orig_layers)
+    new_mid = np.linspace(0.0, 1.0, target_layers)
+    old_int = np.linspace(0.0, 1.0, orig_layers + 1)
+    new_int = np.linspace(0.0, 1.0, target_layers + 1)
+
+    for name, value in inputs.items():
+        if name == "num_layers":
+            resized[name] = target_layers
+            continue
+        if not isinstance(value, np.ndarray):
+            resized[name] = value
+            continue
+        if value.ndim == 2 and value.shape == (orig_layers, n_cols):
+            arr = np.column_stack([np.interp(new_mid, old_mid, value[:, c]) for c in range(n_cols)])
+        elif value.ndim == 2 and value.shape == (orig_layers + 1, n_cols):
+            arr = np.column_stack([np.interp(new_int, old_int, value[:, c]) for c in range(n_cols)])
+        elif value.ndim == 3 and value.shape[0] == orig_layers:
+            arr = np.zeros((target_layers, value.shape[1], value.shape[2]), dtype=np.float64)
+            for k in range(value.shape[2]):
+                for c in range(value.shape[1]):
+                    arr[:, c, k] = np.interp(new_mid, old_mid, value[:, c, k])
+        elif value.ndim == 3 and value.shape[1] == orig_layers:
+            arr = np.zeros((value.shape[0], target_layers, value.shape[2]), dtype=np.float64)
+            for b in range(value.shape[0]):
+                for c in range(value.shape[2]):
+                    arr[b, :, c] = np.interp(new_mid, old_mid, value[b, :, c])
+        else:
+            arr = value.copy()
+        resized[name] = np.ascontiguousarray(arr, dtype=np.float64)
+    return resized
+
+
+def _run_with_threads(call, n_threads, inputs, init_overrides=None):
+    module = cffi_module(call)
+    previous = module.get_max_threads()
+    try:
+        module.set_num_threads(n_threads)
+        replay_set_up(call, module)
+        if init_overrides:
+            init_name = [f for f in REFERENCE[call + "/init_order"] if f.startswith("initialise_")][-1]
+            args = _arguments("%s/init/%s/" % (call, init_name))
+            args.update(init_overrides)
+            getattr(module, init_name)(**args)
+        function = getattr(module, REFERENCE[call + "/function"].item())
+        call_inputs = {k: (v.copy() if isinstance(v, np.ndarray) else v) for k, v in inputs.items()}
+        function(*call_inputs.values())
+        return {k: v for k, v in call_inputs.items() if isinstance(v, np.ndarray)}
+    finally:
+        module.set_num_threads(previous)
+        replay_set_up(call, module)
+
+
+@pytest.mark.parametrize("call", ["rrtmg_lw", "rrtmg_sw"])
+def test_thread_count_getter_setter_and_validation(call):
+    module = cffi_module(call)
+    previous = module.get_max_threads()
+    try:
+        assert isinstance(previous, int) and previous >= 1
+        module.set_num_threads(1)
+        assert module.get_max_threads() == 1
+        module.set_num_threads(3)
+        assert module.get_max_threads() == 3
+        with pytest.raises(ValueError):
+            module.set_num_threads(0)
+        with pytest.raises(ValueError):
+            module.set_num_threads(-2)
+        with pytest.raises(TypeError):
+            module.set_num_threads(True)
+        with pytest.raises(TypeError):
+            module.set_num_threads(2.5)
+    finally:
+        module.set_num_threads(previous)
+    assert module.get_max_threads() == previous
+
+
+@pytest.mark.parametrize("call", ["rrtmg_lw", "rrtmg_lw_mcica", "rrtmg_sw", "rrtmg_sw_mcica"])
+def test_multithread_matches_single_thread_bitwise(call):
+    # 40 columns > chunk size (16) so both the main radiation loops and the
+    # chunked kissvec McICA generator exercise multiple OpenMP threads.
+    inputs = _tile_columns(reference_inputs(call), 40)
+    serial = _run_with_threads(call, 1, inputs)
+    parallel = _run_with_threads(call, 4, inputs)
+    for name in serial:
+        np.testing.assert_array_equal(parallel[name], serial[name], err_msg=f"{call}:{name}")
+
+
+@pytest.mark.parametrize("call", ["rrtmg_lw_mcica", "rrtmg_sw_mcica"])
+@pytest.mark.parametrize("irng", [0, 1])
+def test_mcica_rng_modes_match_serial(call, irng):
+    inputs = _tile_columns(reference_inputs(call), 40)
+    # kissvec advances its state ``permute_seed`` times in a loop; the recorded
+    # fixture uses a large Mersenne Twister seed, so use the default seed for irng=0.
+    overrides = {"random_number_generator": irng}
+    if irng == 0:
+        overrides["permute_seed"] = 112
+    serial = _run_with_threads(call, 1, inputs, init_overrides=overrides)
+    parallel = _run_with_threads(call, 4, inputs, init_overrides=overrides)
+    for name in serial:
+        np.testing.assert_array_equal(
+            parallel[name], serial[name], err_msg=f"{call}:irng={irng}:{name}")
+
+
+def test_rrtmg_lw_change_up_flux_parallel_matches_serial():
+    inputs = _tile_columns(reference_inputs("rrtmg_lw"), 40)
+    n_layers, n_cols = inputs["num_layers"], inputs["num_cols"]
+    inputs["duflx_dt"] = np.zeros((n_layers + 1, n_cols), dtype=np.float64)
+    inputs["duflxc_dt"] = np.zeros((n_layers + 1, n_cols), dtype=np.float64)
+    serial = _run_with_threads("rrtmg_lw", 1, inputs, init_overrides={"calculate_change_up_flux": 1})
+    parallel = _run_with_threads("rrtmg_lw", 4, inputs, init_overrides={"calculate_change_up_flux": 1})
+    for name in serial:
+        np.testing.assert_array_equal(parallel[name], serial[name], err_msg=name)
+
+
+@pytest.mark.parametrize("call", ["rrtmg_sw", "rrtmg_sw_mcica"])
+def test_rrtmg_sw_rescaled_sunspot_amplitudes_thread_safe(call):
+    # Non-unit facular_sunspot_ampl (indsolvar) triggers RRTMG's in-place per-column
+    # rescaling; the OpenMP IF clause must keep the loop serial and race-free.
+    inputs = _tile_columns(reference_inputs(call), 32)
+    inputs["solar_cycle_fraction"] = 0.2
+    amp_serial = np.array([1.2, 0.8])
+    amp_parallel = np.array([1.2, 0.8])
+    serial = _run_with_threads(
+        call, 1, inputs, init_overrides={"facular_sunspot_ampl": amp_serial, "solar_var_flag": 1})
+    parallel = _run_with_threads(
+        call, 4, inputs, init_overrides={"facular_sunspot_ampl": amp_parallel, "solar_var_flag": 1})
+    np.testing.assert_array_equal(amp_parallel, amp_serial)
+    for name in serial:
+        np.testing.assert_array_equal(parallel[name], serial[name], err_msg=f"{call}:{name}")
+
+
+@pytest.mark.parametrize("call", ["rrtmg_lw", "rrtmg_lw_mcica", "rrtmg_sw", "rrtmg_sw_mcica"])
+def test_high_layer_count_parallel_no_stack_overflow(call):
+    # Exercise 100 vertical layers across 32 columns on 4 threads to verify
+    # OpenMP worker thread stacks do not overflow (especially on macOS).
+    inputs = _tile_layers(_tile_columns(reference_inputs(call), 32), 100)
+    serial = _run_with_threads(call, 1, inputs)
+    parallel = _run_with_threads(call, 4, inputs)
+    for name in serial:
+        np.testing.assert_array_equal(parallel[name], serial[name], err_msg=f"{call}:{name}")

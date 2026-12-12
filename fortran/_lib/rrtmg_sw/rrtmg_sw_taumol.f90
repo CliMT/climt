@@ -248,7 +248,7 @@
 !      real(kind=rb), intent(out) :: ssa(:,:)            ! single scattering albedo (inactive)
                                                          !   Dimensions: (nlayers,ngptsw)
 
-      hvrtau = '$Revision: 30822 $'
+!      hvrtau = '$Revision: 30822 $'  ! initialized in rrsw_vsn (avoid OpenMP race)
 
 ! Calculate gaseous optical depth and planck fractions for each spectral band.
 

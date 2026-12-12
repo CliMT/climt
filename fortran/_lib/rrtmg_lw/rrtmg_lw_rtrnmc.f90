@@ -249,7 +249,7 @@
                0.414_rb,  0.00_rb,  0.00_rb,  0.00_rb, &
                 0.00_rb,  0.00_rb,  0.00_rb,  0.00_rb /
 
-      hvrrtc = '$Revision: 1.7 $'
+!      hvrrtc = '$Revision: 1.7 $'  ! initialized in rrlw_vsn (avoid OpenMP race)
 
       do ibnd = 1,nbndlw
          if (ibnd.eq.1 .or. ibnd.eq.4 .or. ibnd.ge.10) then
