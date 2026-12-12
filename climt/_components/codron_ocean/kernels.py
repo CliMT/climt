@@ -1,0 +1,151 @@
+"""Vectorised NumPy kernels for the Codron (2012) two-layer ocean.
+
+These are the reference ("oracle") implementation. All arrays are in ocean
+(south-to-north) order, shape (nlat, nlon) for cells, (nlat+1, nlon) for
+meridional faces and (nlat, nlon) for zonal faces (face i between columns
+i and i+1). Closed faces are handled by multiplying by the open-face masks;
+no Python loops over cells.
+"""
+from typing import NamedTuple
+
+import numpy as np
+
+
+class OceanParameters(NamedTuple):
+    mixed_layer_depth: float = 50.0
+    deep_layer_depth: float = 150.0
+    sea_water_density: float = 1026.0
+    sea_water_heat_capacity: float = 3994.0
+    ekman_friction: float = 1e-5
+    ekman: bool = True
+    sverdrup: bool = True
+    gent_mcwilliams: bool = True
+    substep_seconds: float = 3600.0
+    gm_diffusivity: float = 2000.0
+    gm_max_slope: float = 2e-3
+    gm_vertical_scale: float = 500.0
+    gm_minimum_stratification: float = 0.25
+    horizontal_diffusivity: float = 8000.0
+    diffusivity_reference_depth: float = 50.0
+    diffusion: bool = True
+    convective_adjustment: bool = True
+
+
+# --- face-value reconstruction: the seam for future schemes ---------------
+
+def face_value_centred(t_south, t_north):
+    """Centred face value between two adjacent cells."""
+    return 0.5 * (t_south + t_north)
+
+
+def face_value_upstream(t_from, t_to, mass_flux):
+    """Upstream face value; positive ``mass_flux`` runs from ``t_from`` to ``t_to``."""
+    return np.where(mass_flux >= 0, t_from, t_to)
+
+
+# --- helpers ----------------------------------------------------------------
+
+def _safe_f(f, eps):
+    sign = np.where(f >= 0, 1.0, -1.0)
+    return sign * np.maximum(np.abs(f), eps / 100.0)
+
+
+def _weight(f, eps, sverdrup):
+    if sverdrup:
+        return np.exp(-(f / eps) ** 2)
+    return eps**2 / (f**2 + eps**2)
+
+
+def _pad_poles(interior):
+    """Put interior meridional-face values (nlat-1, nlon) between zero polar faces."""
+    zero = np.zeros_like(interior[:1])
+    return np.concatenate([zero, interior, zero], axis=0)
+
+
+# --- mass fluxes ------------------------------------------------------------
+
+def wind_mass_fluxes(tau_x, tau_y, grid, params):
+    """Ekman (+ Sverdrup) surface-layer mass fluxes, kg m^-1 s^-1."""
+    eps = params.ekman_friction
+    sv = bool(params.sverdrup)
+
+    # meridional (interior faces 1..nlat-1)
+    a_s, a_n = grid.area[:-1], grid.area[1:]
+    tx_s, tx_n = tau_x[:-1], tau_x[1:]
+    tx = (a_s * tx_s + a_n * tx_n) / (a_s + a_n)
+    ty = (a_s * tau_y[:-1] + a_n * tau_y[1:]) / (a_s + a_n)
+    f = grid.f_m[1:-1, None]
+    w = _weight(f, eps, sv)
+    m = (1 - w) * (-tx / _safe_f(f, eps)) + w * ty / eps
+    if sv:
+        dtx_dy = (tx_n - tx_s) / grid.dy_m[1:-1, None]
+        m = m - w * dtx_dy / grid.beta_m[1:-1, None]
+    m_merid = _pad_poles(m) * grid.open_m
+
+    # zonal (face i between columns i and i+1), f at the row latitude
+    txz = 0.5 * (tau_x + np.roll(tau_x, -1, axis=1))
+    tyz = 0.5 * (tau_y + np.roll(tau_y, -1, axis=1))
+    fc = grid.f_c[:, None]
+    wz = _weight(fc, eps, sv)
+    m_zonal = ((1 - wz) * tyz / _safe_f(fc, eps) + wz * txz / eps) * grid.open_z
+    return m_merid, m_zonal
+
+
+def gm_mass_flux(ts, td, grid, params):
+    """Gent-McWilliams surface-layer meridional mass flux, kg m^-1 s^-1."""
+    tbar = 0.5 * (ts + td)
+    dz = ts - td
+    dzt = np.maximum(0.5 * (dz[:-1] + dz[1:]), params.gm_minimum_stratification)
+    slope = ((tbar[1:] - tbar[:-1]) / grid.dy_m[1:-1, None]
+             * params.gm_vertical_scale / dzt)
+    slope = np.clip(slope, -params.gm_max_slope, params.gm_max_slope)
+    m = -params.sea_water_density * params.gm_diffusivity * slope
+    return _pad_poles(m) * grid.open_m
+
+
+# --- heat fluxes and tendencies -----------------------------------------------
+
+def _horizontal(ts, td, m_merid, m_zonal, grid):
+    """Net inflow of H1, H2 (K kg s^-1) and outward surface mass flux W (kg s^-1)."""
+    ml = m_merid * grid.len_m[:, None]                    # (nlat+1, nlon)
+    h1_m = _pad_poles(ml[1:-1] * face_value_centred(ts[:-1], ts[1:]))
+    h2_m = _pad_poles(-ml[1:-1] * face_value_centred(td[:-1], td[1:]))
+
+    mz = m_zonal * grid.len_z[:, None]                     # (nlat, nlon)
+    ts_e, td_e = np.roll(ts, -1, axis=1), np.roll(td, -1, axis=1)
+    h1_z = mz * face_value_upstream(ts, ts_e, m_zonal)
+    h2_z = -mz * face_value_upstream(td, td_e, -m_zonal)   # deep flow is -M_z
+
+    in1 = (h1_m[:-1] - h1_m[1:]) + (np.roll(h1_z, 1, axis=1) - h1_z)
+    in2 = (h2_m[:-1] - h2_m[1:]) + (np.roll(h2_z, 1, axis=1) - h2_z)
+    w = (ml[1:] - ml[:-1]) + (mz - np.roll(mz, 1, axis=1))
+    return in1, in2, w
+
+
+def transport_tendencies(ts, td, tau_x, tau_y, grid, params):
+    """Ekman and GM tendencies (K s^-1) and upward mass flux (kg m^-2 s^-1)."""
+    zeros = np.zeros_like(ts)
+    if params.ekman:
+        m_m, m_z = wind_mass_fluxes(tau_x, tau_y, grid, params)
+        ek1, ek2, w_ek = _horizontal(ts, td, m_m, m_z, grid)
+    else:
+        ek1 = ek2 = w_ek = zeros
+    if params.gent_mcwilliams:
+        m_gm = gm_mass_flux(ts, td, grid, params)
+        gm1, gm2, w_gm = _horizontal(ts, td, m_gm, np.zeros_like(ts), grid)
+    else:
+        gm1 = gm2 = w_gm = zeros
+
+    t_hat = np.where(w_ek + w_gm > 0, td, ts)
+    rho = params.sea_water_density
+    c1 = grid.sea / (grid.area * rho * params.mixed_layer_depth)
+    c2 = grid.sea / (grid.area * rho * params.deep_layer_depth)
+
+    def pair(in1, in2, w):
+        return (in1 + w * t_hat) * c1, (in2 - w * t_hat) * c2
+
+    return {
+        "ekman": pair(ek1, ek2, w_ek),
+        "gent_mcwilliams": pair(gm1, gm2, w_gm),
+        "upward_mass_flux": (w_ek + w_gm) / grid.area * grid.sea,
+    }
