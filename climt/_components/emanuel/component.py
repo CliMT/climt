@@ -322,6 +322,7 @@ class EmanuelConvection(ImplicitTendencyComponent):
             self._Rcond,
         )
 
+        dt_seconds = float(timestep.total_seconds())
         if self._detrain_condensate:
             try:
                 _emanuel_convection.convect(
@@ -329,7 +330,7 @@ class EmanuelConvection(ImplicitTendencyComponent):
                     num_cols,
                     max_conv_level,
                     self._ntracers,
-                    timestep.total_seconds(),
+                    dt_seconds,
                     raw_state["air_temperature"],
                     raw_state["specific_humidity"],
                     q_sat,
@@ -355,7 +356,7 @@ class EmanuelConvection(ImplicitTendencyComponent):
                 )
             except TypeError as exc:
                 raise RuntimeError(
-                    "The loaded climt_fortran extension does not support "
+                    "The loaded climt-fortran extension does not support "
                     "detrain_condensate=True; rebuild climt-fortran or use "
                     "EmanuelConvectionPython(detrain_condensate=True)."
                 ) from exc
@@ -365,7 +366,7 @@ class EmanuelConvection(ImplicitTendencyComponent):
                 num_cols,
                 max_conv_level,
                 self._ntracers,
-                timestep.total_seconds(),
+                dt_seconds,
                 raw_state["air_temperature"],
                 raw_state["specific_humidity"],
                 q_sat,

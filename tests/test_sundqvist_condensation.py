@@ -813,3 +813,51 @@ def test_sundqvist_gfs_smoke_with_tracers_and_error_without():
     finally:
         reset_tracers()
         reset_packers()
+
+
+def test_sundqvist_and_in_cloud_water_path_under_unyt_backend():
+    """SundqvistCondensation and InCloudWaterPath work end-to-end under UnytBackend
+    with UnytTimeDelta and restore the original Sympl backend afterward."""
+    from sympl import get_backend, set_backend
+
+    prev_backend = get_backend()
+    try:
+        set_backend(climt.UnytBackend())
+        sund = climt.SundqvistCondensation()
+        icwp = climt.InCloudWaterPath()
+        grid = climt.get_grid(nx=2, ny=1, nz=10)
+        state = climt.get_default_state([sund, icwp], grid_state=grid)
+        params = _default_params()
+        T_arr = np.asarray(state["air_temperature"].values)
+        p_arr = np.asarray(state["air_pressure"].values)
+        q_init = np.empty_like(T_arr)
+        for idx in np.ndindex(T_arr.shape):
+            qs, _ = _huang_q_sat_and_slope(float(T_arr[idx]), float(p_arr[idx]), params)
+            q_init[idx] = 1.05 * qs
+        state["specific_humidity"].values[:] = q_init
+
+        dt = climt.UnytTimeDelta(seconds=600)
+        diag_s, new_s = sund(state, dt)
+        state.update(new_s)
+        state.update(diag_s)
+        diag_i = icwp(state)
+
+        lwp = np.asarray(
+            diag_i["mass_content_of_cloud_liquid_water_in_atmosphere_layer"]
+            .to_units("kg m^-2")
+            .values
+        )
+        iwp = np.asarray(
+            diag_i["mass_content_of_cloud_ice_in_atmosphere_layer"]
+            .to_units("kg m^-2")
+            .values
+        )
+        precip = np.asarray(
+            diag_s["stratiform_precipitation_rate"].to_units("m s^-1").values
+        )
+        assert np.all(np.isfinite(lwp)) and np.all(np.isfinite(iwp))
+        assert np.all(np.isfinite(precip))
+        assert np.max(lwp + iwp) > 0.0
+    finally:
+        set_backend(prev_backend)
+

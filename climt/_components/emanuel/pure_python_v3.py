@@ -984,7 +984,7 @@ def _params_at(params, i):
 
 def _convect_columns(
     t, q, qs, u, v, p, ph, ND, NL, NTRA, DELT, cbmf, tra, params, cond,
-    detrain_condensate, lf, t_min, t_max,
+    detrain_condensate=False, lf=333550.0, t_min=233.15, t_max=268.15,
 ):
     nlev, ncol = t.shape
     ft = np.zeros(t.shape)
@@ -1065,7 +1065,7 @@ def _numpy_vectorized_convect(
         t, q, qs, u, v, p, ph, ND, NL, NTRA, DELT, cbmf, tra,
         params, cond, bool(detrain_condensate), float(lf), float(t_min), float(t_max),
     )
-    if detrain_condensate:
+    if detrain_condensate or res is None:
         return res
     return res[:11]
 
