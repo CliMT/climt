@@ -204,8 +204,6 @@ class BucketHydrology(Stepper):
         surface temperature and soil moisture after timestep.
         """
 
-        beta_factor = 0
-
         new_state = initialize_numpy_arrays_with_properties(
             self.output_properties, state, self.input_properties
         )
@@ -243,10 +241,14 @@ class BucketHydrology(Stepper):
         diagnostics["precipitation_rate"] = precipitation_rate
 
         soil_moisture = state["lwe_thickness_of_soil_moisture_content"]
+        area = np.asarray(state["area_type"]).astype(str)
+        is_land = area == "land"
 
         beta_factor = np.ones(soil_moisture.shape)
 
-        mask = soil_moisture <= self._g * self._smax
+        # Evaporative stress beta_factor < 1 applies only on dry land;
+        # sea and land_ice evaporate at the potential rate (beta = 1).
+        mask = is_land & (soil_moisture <= self._g * self._smax)
         beta_factor[mask] = soil_moisture[mask] / (self._g * self._smax)
 
         # Evaporative mass flux, kg m^-2 s^-1 ...
@@ -282,6 +284,12 @@ class BucketHydrology(Stepper):
             - surface_upward_latent_heat_flux
         )
 
+        # float() strips any unit wrapper (e.g. under UnytBackend,
+        # UnytTimeDelta.total_seconds() returns a unyt_quantity with
+        # units 's'); raw_state arrays passed into array_call are always
+        # plain unitless floats, so dt must be too.
+        dt = float(timestep.total_seconds())
+
         if self._num_layers == 1:
             soil_moisture_tendency = np.zeros(soil_moisture.shape)
             mask = np.logical_or(
@@ -296,22 +304,22 @@ class BucketHydrology(Stepper):
             )
             heat_capacity_surface = mass_surface_slab * state["heat_capacity_of_soil"]
 
-            new_state["surface_temperature"] = state["surface_temperature"] + (
-                net_heat_flux / heat_capacity_surface * timestep.total_seconds()
+            T_s_updated = state["surface_temperature"] + (
+                net_heat_flux / heat_capacity_surface * dt
             )
-            new_state["lwe_thickness_of_soil_moisture_content"] = np.minimum(
-                state["lwe_thickness_of_soil_moisture_content"]
-                + (soil_moisture_tendency * timestep.total_seconds()),
+            w_s_updated = np.minimum(
+                soil_moisture + (soil_moisture_tendency * dt),
                 self._smax,
             )
+            new_state["surface_temperature"] = np.where(
+                is_land, T_s_updated, state["surface_temperature"]
+            )
+            new_state["lwe_thickness_of_soil_moisture_content"] = np.where(
+                is_land, w_s_updated, soil_moisture
+            )
 
-        if self._num_layers == 2:
-            # float() strips any unit wrapper (e.g. under UnytBackend,
-            # UnytTimeDelta.total_seconds() returns a unyt_quantity with
-            # units 's'); raw_state arrays passed into array_call are always
-            # plain unitless floats, so dt must be too.
-            dt = float(timestep.total_seconds())
-            w_s = state["lwe_thickness_of_soil_moisture_content"]
+        elif self._num_layers == 2:
+            w_s = soil_moisture
             w_d = state["deep_soil_moisture_content"]
             S_s, S_d = self._smax, self._deep_smax
             tau_m = self._tau_m if self._tau_m is not None else 5 * 86400.0
@@ -333,6 +341,10 @@ class BucketHydrology(Stepper):
             w_s_new = np.clip(w_s_new - over_s, 0.0, S_s)
             w_d_new = np.clip(w_d_new - over_d, 0.0, S_d)
 
+            w_s_new = np.where(is_land, w_s_new, w_s)
+            w_d_new = np.where(is_land, w_d_new, w_d)
+            runoff = np.where(is_land, runoff, 0.0)
+
             diagnostics["runoff_rate"] = runoff
             diagnostics["deep_soil_moisture_fraction"] = w_d_new / S_d
 
@@ -352,8 +364,12 @@ class BucketHydrology(Stepper):
             T_d = state["deep_soil_temperature"]
             G_sd = k_soil * (T_s - T_d) / (0.5 * (dz_s + dz_d))
             # net_heat_flux computed above from radiation - SHF - LHF
-            new_state["surface_temperature"] = T_s + (net_heat_flux - G_sd) / C_s * dt
-            new_state["deep_soil_temperature"] = T_d + G_sd / C_d * dt
+            new_state["surface_temperature"] = np.where(
+                is_land, T_s + (net_heat_flux - G_sd) / C_s * dt, T_s
+            )
+            new_state["deep_soil_temperature"] = np.where(
+                is_land, T_d + G_sd / C_d * dt, T_d
+            )
             new_state["lwe_thickness_of_soil_moisture_content"] = w_s_new
             new_state["deep_soil_moisture_content"] = w_d_new
 

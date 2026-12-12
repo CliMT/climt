@@ -53,7 +53,11 @@ class GridScaleCondensation(Stepper):
         "precipitation_amount": {
             "dims": ["*"],
             "units": "kg m^-2",
-        }
+        },
+        "stratiform_precipitation_rate": {
+            "dims": ["*"],
+            "units": "m s^-1",
+        },
     }
 
     output_properties = {
@@ -73,6 +77,7 @@ class GridScaleCondensation(Stepper):
         self._Rd = get_constant("gas_constant_of_dry_air", "J/kg/degK")
         self._Rh2O = get_constant("gas_constant_of_vapor_phase", "J/kg/degK")
         self._g = get_constant("gravitational_acceleration", "m/s^2")
+        self._rho_water = float(get_constant("density_of_liquid_water", "kg m^-3"))
         self._params = GSCParams(
             Cpd=float(self._Cpd),
             Lv=float(self._Lv),
@@ -98,7 +103,14 @@ class GridScaleCondensation(Stepper):
             t_flat, q_flat, p_flat, p_int_flat, self._params
         )
 
-        return {"precipitation_amount": np.reshape(precip, orig_shape[1:])}, {
+        # float() strips any unit wrapper from UnytTimeDelta.total_seconds().
+        dt = float(timestep.total_seconds())
+        precip_rate = precip / (self._rho_water * dt)
+
+        return {
+            "precipitation_amount": np.reshape(precip, orig_shape[1:]),
+            "stratiform_precipitation_rate": np.reshape(precip_rate, orig_shape[1:]),
+        }, {
             "air_temperature": np.reshape(t_new, orig_shape),
             "specific_humidity": np.reshape(q_new, orig_shape),
         }
