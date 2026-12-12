@@ -150,3 +150,73 @@ def transport_tendencies(ts, td, tau_x, tau_y, grid, params):
         "gent_mcwilliams": pair(gm1, gm2, w_gm),
         "upward_mass_flux": (w_ek + w_gm) / grid.area * grid.sea,
     }
+
+
+# --- diffusion, convection and the full step ---------------------------------
+
+def diffusion_tendencies(ts, td, grid, params):
+    """Horizontal diffusion tendencies (K s^-1) of each layer, closed faces masked."""
+    d_eff = (params.horizontal_diffusivity * params.diffusivity_reference_depth
+             / (params.mixed_layer_depth + params.deep_layer_depth))
+    coef_m = (d_eff * grid.len_m[1:-1] / grid.dy_m[1:-1])[:, None] * grid.open_m[1:-1]
+    coef_z = (d_eff * grid.len_z / grid.dx_z)[:, None] * grid.open_z
+
+    def one(t):
+        # northward flux through interior meridional faces, eastward through zonal
+        f_m = _pad_poles(-coef_m * (t[1:] - t[:-1]))
+        f_z = -coef_z * (np.roll(t, -1, axis=1) - t)
+        inflow = (f_m[:-1] - f_m[1:]) + (np.roll(f_z, 1, axis=1) - f_z)
+        return inflow / grid.area * grid.sea
+
+    return one(ts), one(td)
+
+
+def convective_adjustment(ts, td, sea, params):
+    """Mix the two layers wherever Td > Ts on sea cells, conserving heat."""
+    hs, hd = params.mixed_layer_depth, params.deep_layer_depth
+    unstable = (td > ts) & (sea > 0)
+    mix = (hs * ts + hd * td) / (hs + hd)
+    return np.where(unstable, mix, ts), np.where(unstable, mix, td)
+
+
+def ocean_step(ts, td, forcing, grid, params, dt):
+    """Advance (Ts, Td) by one coupling interval ``dt``; returns (ts, td, diagnostics)."""
+    ts = np.array(ts, dtype=float, copy=True)
+    td = np.array(td, dtype=float, copy=True)
+    ts0, td0 = ts.copy(), td.copy()
+    tau_x, tau_y = forcing["tau_x"], forcing["tau_y"]
+    rho, c = params.sea_water_density, params.sea_water_heat_capacity
+    hs, hd = params.mixed_layer_depth, params.deep_layer_depth
+
+    n = max(int(np.ceil(dt / params.substep_seconds)), 1)
+    sub = dt / n
+    acc = {k: np.zeros_like(ts) for k in
+           ("ekman", "gent_mcwilliams", "diffusion", "upward_mass_flux")}
+    transport = params.ekman or params.gent_mcwilliams
+    for _ in range(n):
+        if transport:
+            out = transport_tendencies(ts, td, tau_x, tau_y, grid, params)
+            for key in ("ekman", "gent_mcwilliams"):
+                dts, dtd = out[key]
+                ts = ts + sub * dts
+                td = td + sub * dtd
+                acc[key] += hs * dts + hd * dtd
+            acc["upward_mass_flux"] += out["upward_mass_flux"]
+        if params.diffusion:
+            dts, dtd = diffusion_tendencies(ts, td, grid, params)
+            ts = ts + sub * dts
+            td = td + sub * dtd
+            acc["diffusion"] += hs * dts + hd * dtd
+
+    ts = ts + grid.sea * dt * forcing["net_downward_heat_flux"] / (rho * c * hs)
+    if params.convective_adjustment:
+        ts, td = convective_adjustment(ts, td, grid.sea, params)
+
+    land = grid.sea == 0
+    ts = np.where(land, ts0, ts)
+    td = np.where(land, td0, td)
+
+    diagnostics = {k: rho * c * acc[k] / n
+                   for k in ("ekman", "gent_mcwilliams", "diffusion")}
+    diagnostics["upward_mass_flux"] = acc["upward_mass_flux"] / n
+    return ts, td, diagnostics
