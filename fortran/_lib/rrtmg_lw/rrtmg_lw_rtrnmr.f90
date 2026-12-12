@@ -279,7 +279,7 @@
          endif
       enddo
 
-      hvrrtx = '$Revision: 1.7 $'
+!      hvrrtx = '$Revision: 1.7 $'  ! initialized in rrlw_vsn (avoid OpenMP race)
 
       urad(0) = 0.0_rb
       drad(0) = 0.0_rb

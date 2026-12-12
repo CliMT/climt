@@ -131,6 +131,9 @@ void rrtmg_lw_nomcica_wrapper(
     double *longwave_heating_rate, double *up_lw_flux_clearsky,
     double *down_lw_flux_clearsky, double *lw_heating_rate_clearsky,
     double *duflx_dt, double *duflxc_dt);
+
+void rrtmg_lw_set_num_threads(int32_t *n);
+void rrtmg_lw_get_max_threads(int32_t *n);
 """
 
 rrtmg_lw_ffi = _ffi("_rrtmg_lw_cffi", RRTMG_LW_PROTOTYPES, "librrtmg_lw.a", extra_flags=["-fopenmp"])
@@ -207,6 +210,9 @@ void rrtmg_sw_nomcica_wrapper(
     double *down_sw_flux_clearsky, double *sw_heating_rate_clearsky,
     double *sol_var_scale_factors, double *fac_sunspot_ampl,
     double *solar_cycle_frac);
+
+void rrtmg_sw_set_num_threads(int32_t *n);
+void rrtmg_sw_get_max_threads(int32_t *n);
 """
 
 rrtmg_sw_ffi = _ffi("_rrtmg_sw_cffi", RRTMG_SW_PROTOTYPES, "librrtmg_sw.a", extra_flags=["-fopenmp"])
