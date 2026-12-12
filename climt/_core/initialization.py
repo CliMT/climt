@@ -934,6 +934,11 @@ default_values = {
         "units": "N m^-2",
         "domain": "surface",
     },
+    "surface_net_downward_heat_flux": {
+        "value": 0.0,
+        "units": "W m^-2",
+        "domain": "surface",
+    },
     "soil_type": {
         "value": "clay",
         "units": "dimensionless",
@@ -981,6 +986,11 @@ default_values = {
     "ocean_heat_transport_convergence": {
         "value": 0.0,
         "units": "W m^-2",
+        "domain": "ocean_horizontal",
+    },
+    "deep_ocean_temperature": {
+        "value": 290.0,
+        "units": "degK",
         "domain": "ocean_horizontal",
     },
     "snow_and_ice_temperature": {

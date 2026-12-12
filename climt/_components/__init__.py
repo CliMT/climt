@@ -20,6 +20,7 @@ from .second_best import SecondBEST
 from .simple_boundary_layer import SimpleBoundaryLayer
 from .simple_physics import SimplePhysics
 from .slab_surface import SlabSurface
+from .codron_ocean import CodronOcean
 from .surface_ice import IceSheet
 
 __all__ = (
@@ -34,6 +35,7 @@ __all__ = (
     EmanuelConvection,
     EmanuelConvectionPython,
     SlabSurface,
+    CodronOcean,
     DcmipInitialConditions,
     IceSheet,
     Instellation,
