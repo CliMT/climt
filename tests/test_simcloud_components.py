@@ -265,6 +265,118 @@ def test_omega_at_mid_levels_for_a_divergent_flow():
     np.testing.assert_allclose(omega, -p_mid * divergence[None], rtol=1e-10, atol=1e-14)
 
 
+def test_omega_meridional_divergence_and_pressure_advection_on_gaussian_grid():
+    """Analytic divergent meridional flow v = A * sin(2 * lat), u = 0 on a non-uniform
+    Gaussian latitude grid (ny=32, nx=16) plus meridional p(lat) gradient.
+    Uniform-dlat finite differences fail near the poles; np.gradient(..., lat[:, 0], axis=1)
+    matches the analytic divergence and v * dp/dy to high accuracy."""
+    ny, nx, nz = 32, 16, 10
+    component = LagrangianPressureTendency(ny=ny, nx=nx)
+    state = get_default_state([component], grid_state=get_grid(nx=nx, ny=ny, nz=nz))
+    p_int = state['air_pressure_on_interface_levels'].values
+    p_int[:] = p_int[:, :1, :1]
+    p = state['air_pressure'].values
+    p[:] = p[:, :1, :1]
+    lat = np.deg2rad(state['latitude'].values)
+    radius = component._radius
+    p_mid = 0.5 * (p_int[:-1] + p_int[1:]) - p_int[-1]
+
+    # Case 1 (uniform p): v = 10 * sin(2 * lat), u = 0
+    A = 10.0
+    state['eastward_wind'].values[:] = 0.0
+    state['northward_wind'].values[:] = A * np.sin(2.0 * lat)[None]
+    omega_div = component(state)['lagrangian_tendency_of_air_pressure'].values
+    div_analytic = (A / (radius * np.cos(lat))) * (
+        2.0 * np.cos(2.0 * lat) * np.cos(lat) - np.sin(2.0 * lat) * np.sin(lat)
+    )
+    # atol=3e-3 accommodates the O(dlat^2) finite-difference residual where div_analytic
+    # crosses zero near +/-35.3 deg (peak omega ~ 0.6 Pa/s).
+    np.testing.assert_allclose(
+        omega_div[:, 1:-1, :],
+        (-p_mid * div_analytic[None])[:, 1:-1, :],
+        rtol=2e-2,
+        atol=3e-3,
+    )
+
+    # Case 2 (v = 10, p = p0 * (1 + 0.01 * sin(lat)), uniform dp)
+    v_const = 10.0
+    state['northward_wind'].values[:] = v_const
+    p0 = p[:, :1, :1].copy()
+    omega_flat = component(state)['lagrangian_tendency_of_air_pressure'].values.copy()
+    state['air_pressure'].values[:] = p0 * (1.0 + 0.01 * np.sin(lat))[None]
+    omega_pgrad = component(state)['lagrangian_tendency_of_air_pressure'].values
+    v_dpdy_analytic = v_const * p0 * 0.01 * np.cos(lat)[None] / radius
+    np.testing.assert_allclose(
+        (omega_pgrad - omega_flat)[:, 1:-1, :],
+        v_dpdy_analytic[:, 1:-1, :],
+        rtol=2e-2,
+        atol=1e-14,
+    )
+    div_const_v = -v_const * np.tan(lat)[None] / radius
+    np.testing.assert_allclose(
+        omega_pgrad[:, 1:-1, :],
+        (-p_mid * div_const_v + v_dpdy_analytic)[:, 1:-1, :],
+        rtol=2e-2,
+        atol=1e-14,
+    )
+
+
+def test_omega_meridional_derivatives_on_strongly_nonuniform_latitude_grid():
+    """On a strongly non-uniform latitude grid (equal-area sin(lat) spacing, where
+    polar dlat is >2x equatorial dlat), np.gradient(..., lat[:, 0], axis=1) matches
+    analytic divergence and v * dp/dy where constant dlat would have >50% error."""
+    ny, nx, nz = 64, 8, 10
+    component = LagrangianPressureTendency(ny=ny, nx=nx)
+    state = get_default_state([component], grid_state=get_grid(nx=nx, ny=ny, nz=nz))
+    lat_1d_deg = np.rad2deg(np.arcsin(np.linspace(-0.95, 0.95, ny)))
+    state['latitude'].values[:] = lat_1d_deg[:, None]
+    p_int = state['air_pressure_on_interface_levels'].values
+    p_int[:] = p_int[:, :1, :1]
+    p = state['air_pressure'].values
+    p[:] = p[:, :1, :1]
+    lat = np.deg2rad(state['latitude'].values)
+    radius = component._radius
+    p_mid = 0.5 * (p_int[:-1] + p_int[1:]) - p_int[-1]
+
+    A = 10.0
+    state['eastward_wind'].values[:] = 0.0
+    state['northward_wind'].values[:] = A * np.sin(2.0 * lat)[None]
+    omega_div = component(state)['lagrangian_tendency_of_air_pressure'].values
+    div_analytic = (A / (radius * np.cos(lat))) * (
+        2.0 * np.cos(2.0 * lat) * np.cos(lat) - np.sin(2.0 * lat) * np.sin(lat)
+    )
+    np.testing.assert_allclose(
+        omega_div[:, 1:-1, :],
+        (-p_mid * div_analytic[None])[:, 1:-1, :],
+        rtol=2e-2,
+        atol=3e-3,
+    )
+
+    p0 = p[:, :1, :1].copy()
+    omega_flat = omega_div.copy()
+    state['air_pressure'].values[:] = p0 * (1.0 + 0.01 * np.sin(lat))[None]
+    omega_pgrad = component(state)['lagrangian_tendency_of_air_pressure'].values
+    v_dpdy_analytic = A * np.sin(2.0 * lat)[None] * p0 * 0.01 * np.cos(lat)[None] / radius
+    np.testing.assert_allclose(
+        (omega_pgrad - omega_flat)[:, 1:-1, :],
+        v_dpdy_analytic[:, 1:-1, :],
+        rtol=2e-2,
+        atol=1e-4,
+    )
+
+
+def test_omega_handles_single_latitude_grid():
+    """ny == 1 (zonal slice) and nx == 1 do not crash np.gradient and yield finite omega."""
+    for ny, nx in ((1, 8), (6, 1), (1, 1)):
+        component = LagrangianPressureTendency(ny=ny, nx=nx)
+        state = get_default_state([component], grid_state=get_grid(nx=nx, ny=ny, nz=10))
+        state['eastward_wind'].values[:] = 5.0
+        state['northward_wind'].values[:] = 3.0
+        omega = component(state)['lagrangian_tendency_of_air_pressure'].values
+        assert omega.shape == (10, ny, nx)
+        assert np.all(np.isfinite(omega))
+
+
 def _hand_huang_qsat(T, p, P):
     tc = np.maximum(T - 273.15, -100.0)
     f_liq = np.clip((T - P.T_min) / (P.T_max - P.T_min), 0.0, 1.0)

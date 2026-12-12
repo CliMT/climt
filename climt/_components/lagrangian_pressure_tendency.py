@@ -69,14 +69,26 @@ class LagrangianPressureTendency(DiagnosticComponent):
         dp = p_int[:-1] - p_int[1:]          # layer thickness in pressure, Pa (positive)
         U, V = u * dp, v * dp                # horizontal mass flux per layer, Pa m/s
         coslat = np.cos(lat)[np.newaxis]
-        dlon = lon[0, 1] - lon[0, 0]         # grid spacing, radians (assumed uniform)
-        dlat = lat[1, 0] - lat[0, 0]
 
         # Horizontal divergence of the mass flux (spherical coordinates).
         # Model level index is used as the vertical coordinate (d(eta) = 1 per
         # layer), so no extra coordinate-Jacobian factor is needed here.
-        dUdx = (np.roll(U, -1, axis=2) - np.roll(U, 1, axis=2)) / (2 * dlon * self._radius * coslat)
-        dVdy = np.gradient(V * coslat, axis=1) / (dlat * self._radius * coslat)
+        if nx > 1:
+            dlon = lon[0, 1] - lon[0, 0]     # grid spacing, radians (assumed uniform)
+            dUdx = (np.roll(U, -1, axis=2) - np.roll(U, 1, axis=2)) / (2 * dlon * self._radius * coslat)
+            dpdx = (np.roll(p, -1, axis=2) - np.roll(p, 1, axis=2)) / (2 * dlon * self._radius * coslat)
+        else:
+            dUdx = np.zeros_like(U)
+            dpdx = np.zeros_like(p)
+
+        if ny > 1:
+            lat_1d = lat[:, 0]
+            dVdy = np.gradient(V * coslat, lat_1d, axis=1) / (self._radius * coslat)
+            dpdy = np.gradient(p, lat_1d, axis=1) / self._radius
+        else:
+            dVdy = np.zeros_like(V)
+            dpdy = np.zeros_like(p)
+
         # Continuity equation, integrated downward from the model top (where
         # the coordinate-following vertical mass flux is zero -- no mass
         # crosses the top of the model). The cumulative sum down to and
@@ -89,8 +101,5 @@ class LagrangianPressureTendency(DiagnosticComponent):
         # Pressure-advection correction (u.grad(p) + v.grad(p)) that converts
         # the coordinate-following flux above into the true pressure-
         # coordinate vertical velocity via the chain rule.
-        dpdx = (np.roll(p, -1, axis=2) - np.roll(p, 1, axis=2)) / (2 * dlon * self._radius * coslat)
-        dpdy = np.gradient(p, axis=1) / (dlat * self._radius)
-
         omega = vertical_flux + u * dpdx + v * dpdy  # Pa/s
         return {'lagrangian_tendency_of_air_pressure': omega.reshape(-1, ny * nx)}
