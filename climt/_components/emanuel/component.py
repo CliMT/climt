@@ -127,14 +127,14 @@ class EmanuelConvection(ImplicitTendencyComponent):
                 model level at which the temperature is defined.
 
             autoconversion_water_content_threshold (float, optional):
-                The amount of water vapour in :math:`kg/kg`
-                above which condensation occurs in warm (above freezing point of water)
+                The cloud water content in :math:`kg/kg`
+                above which condensate converts to precipitation in warm (above freezing)
                 clouds. This value linearly reduces to zero between the freezing point and
                 the :code:`autoconversion_temperature_threshold`.
 
             autoconversion_temperature_threshold (float, optional):
                 The temperature in :math:`^\\circ C` below which
-                all water vapour is converted to rain/snow.
+                all cloud condensate is converted to precipitation.
 
             entrainment_mixing_coefficient (float, optional):
                 The coefficient of mixing for entrainment of environmental air into

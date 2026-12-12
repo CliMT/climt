@@ -526,3 +526,15 @@ def test_rrtmg_cre_scales_linearly_with_cloud_fraction_at_fixed_in_cloud_lwp(mci
     if sw is not None:
         assert abs(cre_sw[1.0]) > 50.0
         assert 0.42 < cre_sw[0.5] / cre_sw[1.0] < 0.58
+
+
+def test_simcloud_condensation_is_removed_and_huang_remains():
+    assert not hasattr(climt, "SimCloudCondensation")
+    assert hasattr(climt, "HuangCondensation")
+
+
+def test_emanuel_autoconversion_docstring_refers_to_cloud_water_not_vapour():
+    doc = climt.EmanuelConvection.__init__.__doc__
+    section = doc.split("autoconversion_water_content_threshold")[1].split("entrainment_mixing_coefficient")[0]
+    assert "vapour" not in section.lower() and "vapor" not in section.lower()
+    assert "cloud water" in section.lower() or "condensate" in section.lower()

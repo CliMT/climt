@@ -1,7 +1,7 @@
 import numpy as np
 from collections import namedtuple
-from sympl import (DiagnosticComponent, Stepper, get_constant,
-                   initialize_numpy_arrays_with_properties, get_tracer_names)
+from sympl import (DiagnosticComponent, get_constant,
+                   initialize_numpy_arrays_with_properties)
 
 from ..._core.backend import HAS_NUMBA, jit_compile, prange
 
@@ -264,8 +264,8 @@ def simcloud_core(air_pressure, interface_pressure, temperature, q_vapor,
 
 
 # ---- numba version of simcloud_core, used by SimCloud.array_call -------------
-# Same arithmetic as simcloud_core (which stays as the readable reference and
-# for SimCloudCondensation), one column per loop iteration, columns in parallel.
+# Same arithmetic as simcloud_core (which stays as the readable reference),
+# one column per loop iteration, columns in parallel.
 
 @jit_compile(parallel=True, cache=True)
 def simcloud_kernel(air_pressure, temperature, q_vapor, surface_pressure, omega, use_omega, is_ocean, P):
@@ -592,163 +592,3 @@ class SimCloud(DiagnosticComponent):
         diagnostics['cloud_ice_particle_size'] = self.reff_ice * np.ones_like(air_pressure)      # fixed ice particle size, micrometer
 
         return diagnostics
-
-
-class SimCloudCondensation(Stepper):
-    """
-    Prognostic-diagnostic version of SimCloud that conserves total water (vapor + liquid + ice)
-    and includes latent heating.
-
-    Caution: the condensate SimCloud diagnoses is a radiative proxy (an in-cloud
-    mixing ratio set by temperature, times the cloud fraction), not the
-    supersaturation excess. Without the prognostic tracers
-    ``cloud_liquid_water_mixing_ratio`` and ``cloud_ice_mixing_ratio``, this
-    component rains that proxy out on every call, so the column loses
-    q_cl * cloud_fraction per step: a water sink that scales with 1/timestep
-    and acts on subsaturated cloudy air too. For condensation, use
-    HuangCondensation, and SimCloud for the clouds that radiation sees.
-    """
-
-    input_properties = {
-        name: properties for name, properties in SimCloud.input_properties.items()
-        if name not in ('lagrangian_tendency_of_air_pressure', 'area_type')
-    }
-
-    output_properties = {
-        'air_temperature': {'units': 'degK'},
-        'specific_humidity': {'units': 'kg/kg'}
-    }
-
-    diagnostic_properties = {
-        **SimCloud.diagnostic_properties,
-        'simcloud_precipitation_amount': {'dims': ['*'], 'units': 'kg m^-2'},
-    }
-
-    def __init__(self, simcloud_instance=None, **kwargs):
-        self._simcloud = simcloud_instance or SimCloud(**kwargs)
-
-        self.params = self._simcloud.params
-        self._g = self.params.g
-        self._Cpd = self.params.Cpd
-        self._L = self.params.L
-
-        try:
-            self._Lf = get_constant('latent_heat_of_fusion', 'J/kg')
-        except Exception:
-            self._Lf = 333550.0
-
-        try:
-            self._rhow = get_constant('density_of_liquid_phase', 'kg/m^3')
-        except Exception:
-            self._rhow = 1000.0
-
-        self.input_properties = self.input_properties.copy()
-        self.output_properties = self.output_properties.copy()
-
-        tracer_names = get_tracer_names()
-        self.use_prognostic_tracers = False
-        if 'cloud_liquid_water_mixing_ratio' in tracer_names and 'cloud_ice_mixing_ratio' in tracer_names:
-            self.use_prognostic_tracers = True
-            self.input_properties['cloud_liquid_water_mixing_ratio'] = {'dims': ['mid_levels', '*'], 'units': 'kg/kg'}
-            self.input_properties['cloud_ice_mixing_ratio'] = {'dims': ['mid_levels', '*'], 'units': 'kg/kg'}
-            self.output_properties['cloud_liquid_water_mixing_ratio'] = {'units': 'kg/kg'}
-            self.output_properties['cloud_ice_mixing_ratio'] = {'units': 'kg/kg'}
-
-        super(SimCloudCondensation, self).__init__()
-
-    def array_call(self, state, timestep):
-        """
-        One condensation step: re-diagnoses cloud liquid/ice against the
-        current total water (vapor + existing condensate), converts any
-        net change into a latent-heating tendency, and -- when not using
-        prognostic cloud tracers -- rains out the diagnosed condensate
-        immediately as precipitation.
-
-        Args:
-            state: model state dict (air_temperature, specific_humidity,
-                air_pressure, air_pressure_on_interface_levels,
-                surface_air_pressure, and the cloud tracers if present).
-            timestep: model timestep (unused directly -- this is a
-                diagnostic-relaxation step, not an explicit-rate one).
-
-        Returns:
-            (diagnostics, outputs): diagnostics matches SimCloud's fields
-            plus 'simcloud_precipitation_amount' (kg/m^2, this step); outputs
-            is the updated air_temperature/specific_humidity (and cloud
-            tracers, if prognostic).
-        """
-        T = state['air_temperature']
-        q_vapor = state['specific_humidity']
-        p = np.asarray(state['air_pressure'])
-        p_interface = np.asarray(state['air_pressure_on_interface_levels'])
-        surface_pressure = state['surface_air_pressure']
-
-        dp = np.abs(np.diff(p_interface, axis=0))  # layer thickness in pressure, Pa
-        g = self._g
-
-        if self.use_prognostic_tracers:
-            q_water = state['cloud_liquid_water_mixing_ratio']
-            q_ice = state['cloud_ice_mixing_ratio']
-        else:
-            q_water = np.zeros_like(q_vapor)
-            q_ice = np.zeros_like(q_vapor)
-
-        q_total = q_vapor + q_water + q_ice  # conserved quantity: vapor + liquid + ice
-
-        # Diagnose clouds against total water, not just vapor, so existing
-        # condensate is properly accounted for in the RH/cloud-fraction calc.
-        core = simcloud_core(p, p_interface, T, q_total, surface_pressure, self.params)
-
-        q_water_diag = core['qcl']  # re-diagnosed grid-mean liquid, kg/kg
-        q_ice_diag = core['qci']    # re-diagnosed grid-mean ice, kg/kg
-
-        # Column-integrated water paths, kg/m^2 (reported before the
-        # negative-humidity clipping below, i.e. the "intended" amount).
-        liq_path = q_water_diag * dp / g
-        ice_path = q_ice_diag * dp / g
-
-        # If the diagnosed condensate would exceed the available total
-        # water, scale both liquid and ice down proportionally so vapor
-        # can't go negative.
-        q_condensed = q_water_diag + q_ice_diag
-        insufficient_water = q_total < q_condensed
-
-        scale = np.where(insufficient_water, q_total / (q_condensed + 1e-20), 1.0)
-        q_water_diag = q_water_diag * scale
-        q_ice_diag = q_ice_diag * scale
-        q_vapor_new = np.maximum(0.0, q_total - q_water_diag - q_ice_diag)
-
-        dq_water = q_water_diag - q_water  # change in liquid this step, kg/kg
-        dq_ice = q_ice_diag - q_ice        # change in ice this step, kg/kg
-
-        # Latent heating: condensation (dq > 0) warms, evaporation cools;
-        # ice formation releases the extra heat of fusion on top of Lv.
-        dT = (dq_water * self._L + dq_ice * (self._L + self._Lf)) / self._Cpd
-        T_new = T + dT
-
-        # Without prognostic tracers there's nowhere to hold the condensate
-        # between steps, so it's assumed to rain out immediately.
-        if not self.use_prognostic_tracers:
-            precipitation = np.sum((q_water_diag + q_ice_diag) * dp / g, axis=0)
-        else:
-            precipitation = np.zeros(q_vapor.shape[1:])
-
-        diagnostics = {
-            'cloud_area_fraction_in_atmosphere_layer': core['cloud_fraction'],
-            'mass_content_of_cloud_liquid_water_in_atmosphere_layer': liq_path,
-            'mass_content_of_cloud_ice_in_atmosphere_layer': ice_path,
-            'cloud_water_droplet_radius': self.params.reff_liq * np.ones_like(p),
-            'cloud_ice_particle_size': self.params.reff_ice * np.ones_like(p),
-            'simcloud_precipitation_amount': precipitation,
-        }
-
-        outputs = {
-            'air_temperature': T_new,
-            'specific_humidity': q_vapor_new
-        }
-
-        if self.use_prognostic_tracers:
-            outputs['cloud_liquid_water_mixing_ratio'] = q_water_diag
-            outputs['cloud_ice_mixing_ratio'] = q_ice_diag
-
-        return diagnostics, outputs
