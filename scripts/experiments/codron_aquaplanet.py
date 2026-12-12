@@ -2,25 +2,30 @@
 
 Task 7 of docs/superpowers/plans/2026-12-12-codron-ocean.md.
 
-The atmosphere is ``GFSDynamicalCore`` with RRTMG radiation, Emanuel
-convection, grid-scale condensation and ``SimpleBoundaryLayer`` (bulk
-surface fluxes), under perpetual-equinox, diurnal-mean insolation with zero
-obliquity. The ocean is ``CodronOcean`` stepped by its own
-``build_column_model`` once per coupling interval, forced by the means of the
-atmosphere's surface heat flux and wind stress over that interval
-(``SurfaceForcingAccumulator``). The slab arm is the same class with all four
-transport flags off.
+The atmosphere is ``GFSDynamicalCore`` with ``GrayLongwaveRadiation``
+(``Frierson06LongwaveOpticalDepth``), prescribed constant equinoctial
+shortwave forcing (transparent atmosphere), Emanuel convection, grid-scale
+condensation and ``SimpleBoundaryLayer`` (bulk surface fluxes). The shortwave
+forcing is zero-obliquity diurnal-mean equinox insolation
+``(1 - alpha) * (1361 / pi) * cos(lat)`` with effective planetary albedo
+``alpha = 0.28`` (~245 W m^-2 global mean), written into
+``downwelling_shortwave_flux_in_air`` and ``upwelling_shortwave_flux_in_air``
+uniformly across interface levels so both the surface forcing accumulator and
+TOA energy budget see the exact same net shortwave flux. The ocean is
+``CodronOcean`` stepped by its own ``build_column_model`` once per coupling
+interval, forced by the means of the atmosphere's surface heat flux and wind
+stress over that interval (``SurfaceForcingAccumulator``). The slab arm is the
+same class with all four transport flags off.
 
 Calendar: a model year is 360 days and a model month 30 days (there is no
 seasonal cycle).
 
-Resolution: 96 x 48 (T30, about 3.75 deg, the paper's latitude spacing),
-dt = 600 s, radiation every hour, coupling every hour. The smoke test
-(2026-12-12, both arms at once, 4 threads each) measured 50.5 s per model
-day at 128 x 62, which projects 30 years to 6.3 days, past the plan's
-5-day limit. At 96 x 48 it measured 29.2 s per model day, or 3.7 days for 30
-years, so 96 x 48 is the default. RRTMG shortwave, which runs serially, takes
-about half the time.
+Resolution: 128 x 62 (T42, about 2.8 deg), dt = 600 s, gray longwave every step
+(configurable via ``--radiation-every``), ocean coupling every hour. The
+smoke test (2026-12-12, single arm, 5 threads on 5 P-cores) measured 13.2 s
+per model day at 128 x 62 (~1.65 days per 30-year arm, ~3.3 days total for
+both arms run sequentially), compared to 9.6 s/day at 96 x 48 and 29.2 s/day
+for RRTMG at 96 x 48.
 
 Restart: ``--restart latest`` resumes from the newest checkpoint in the
 output directory, or starts from the initial conditions if there is none, so
@@ -66,6 +71,8 @@ import numpy as np
 OUTPUT_ROOT = "/Users/joymonteiro/github/climt/debug_data/codron_aquaplanet"
 DAYS_PER_YEAR = 360
 DAYS_PER_MONTH = 30
+SOLAR_CONSTANT = 1361.0
+DEFAULT_PLANETARY_ALBEDO = 0.28
 # Energy closure of one ocean coupling step: |Σ A ρc (Hs ΔTs + Hd ΔTd) − dt Σ A F|
 # is bounded by CLOSURE_ULPS · eps · Σ A ρc (Hs|Ts| + Hd|Td|). Each ΔT is the
 # difference of ~290 K values updated by a handful of rounded operations per
@@ -85,11 +92,13 @@ def parse_args(argv=None):
     p.add_argument("--years", type=float, default=30.0)
     p.add_argument("--days", type=int, default=None,
                    help="Total model days; overrides --years.")
-    p.add_argument("--nx", type=int, default=96)
-    p.add_argument("--ny", type=int, default=48)
+    p.add_argument("--nx", type=int, default=128)
+    p.add_argument("--ny", type=int, default=62)
     p.add_argument("--timestep", type=float, default=600.0, help="seconds")
     p.add_argument("--coupling-steps", type=int, default=6)
-    p.add_argument("--radiation-every", type=int, default=6)
+    p.add_argument("--radiation-every", type=int, default=1)
+    p.add_argument("--albedo", type=float, default=DEFAULT_PLANETARY_ALBEDO,
+                   help="Effective planetary albedo for constant equinoctial SW.")
     p.add_argument("--output", default=None,
                    help="Default: {}/<ocean>".format(OUTPUT_ROOT))
     p.add_argument("--restart", default=None,
@@ -124,18 +133,16 @@ def parse_args(argv=None):
 def build_components(args):
     import climt
     from gfs_dynamical_core import GFSDynamicalCore
-    from sympl import TimeDifferencingWrapper, UpdateFrequencyWrapper, set_constant
-
-    # Diurnal-mean equinox insolation: S cos(zenith) with zenith = |latitude|
-    # and S = S0/π gives a global mean of S0/4 = 340 W m^-2.
-    set_constant("stellar_irradiance", 1361.0 / math.pi, "W m^-2")
+    from sympl import TimeDifferencingWrapper, UpdateFrequencyWrapper
 
     dt = timedelta(seconds=args.timestep)
-    radiation_dt = args.radiation_every * dt
+    lw_radiation = climt.GrayLongwaveRadiation()
+    if args.radiation_every > 1:
+        lw_radiation = UpdateFrequencyWrapper(
+            lw_radiation, args.radiation_every * dt)
     dycore = GFSDynamicalCore(
         [
-            UpdateFrequencyWrapper(climt.RRTMGShortwave(), radiation_dt),
-            UpdateFrequencyWrapper(climt.RRTMGLongwave(), radiation_dt),
+            lw_radiation,
             climt.EmanuelConvection(),
             TimeDifferencingWrapper(climt.GridScaleCondensation()),
             TimeDifferencingWrapper(climt.SimpleBoundaryLayer(surface_fluxes="bulk")),
@@ -147,23 +154,31 @@ def build_components(args):
     else:
         ocean = climt.CodronOcean(ekman=False, gent_mcwilliams=False,
                                   diffusion=False, convective_adjustment=False)
-    return dycore, ocean, climt.SurfaceLayerDiagnostics()
+    return (dycore, ocean, climt.Frierson06LongwaveOpticalDepth(),
+            climt.SurfaceLayerDiagnostics())
 
 
-def initial_state(args, dycore, ocean):
+def initial_state(args, dycore, ocean, lw_optical_depth):
     import climt
     from climt._core.util import calculate_q_sat
-    from sympl import get_constant
+    from sympl import DataArray, get_constant
 
     state = climt.get_default_state([dycore, ocean],
                                     grid_state=climt.get_grid(nx=args.nx, ny=args.ny))
     lat = np.radians(state["latitude"].values)
-    state["zenith_angle"].values[:] = np.abs(lat)
-    for name in ("surface_albedo_for_direct_shortwave",
-                 "surface_albedo_for_diffuse_shortwave",
-                 "surface_albedo_for_direct_near_infrared",
-                 "surface_albedo_for_diffuse_near_infrared"):
-        state[name].values[:] = 0.07
+    # Prescribed constant zero-obliquity diurnal-mean equinox SW forcing
+    # (transparent atmosphere): net SW = (1 - alpha) * (S0 / pi) * cos(lat)
+    # uniformly from TOA to surface (~245 W m^-2 global mean at alpha = 0.28).
+    p_int = state["air_pressure_on_interface_levels"]
+    sw_down_2d = (SOLAR_CONSTANT / math.pi) * np.cos(lat)
+    sw_up_2d = args.albedo * sw_down_2d
+    sw_down = np.broadcast_to(sw_down_2d[np.newaxis, :, :], p_int.shape).copy()
+    sw_up = np.broadcast_to(sw_up_2d[np.newaxis, :, :], p_int.shape).copy()
+    state["downwelling_shortwave_flux_in_air"] = DataArray(
+        sw_down, dims=p_int.dims, attrs={"units": "W m^-2"})
+    state["upwelling_shortwave_flux_in_air"] = DataArray(
+        sw_up, dims=p_int.dims, attrs={"units": "W m^-2"})
+
     ts = 300.0 - 40.0 * np.sin(lat) ** 2
     state["surface_temperature"].values[:] = ts
     state["deep_ocean_temperature"].values[:] = (2.0 / 3.0) * ts + (1.0 / 3.0) * 271.35
@@ -174,6 +189,7 @@ def initial_state(args, dycore, ocean):
     rng = np.random.default_rng(args.seed)
     u = state["eastward_wind"]
     u.values[:] = u.values + 1e-2 * rng.standard_normal(u.shape)
+    state.update(lw_optical_depth(state))
     return state
 
 
@@ -326,6 +342,8 @@ def save_checkpoint(args, day, step, state, ocean_model, means):
         "nx": args.nx, "ny": args.ny, "timestep": args.timestep,
         "coupling_steps": args.coupling_steps,
         "radiation_every": args.radiation_every,
+        "albedo": args.albedo,
+        "radiation": "gray_lw_const_sw",
         "state": dict(state),
         "ocean_state": {k: np.array(v) for k, v in ocean_model.state.items()},
         "ocean_time": ocean_model.time,
@@ -344,10 +362,14 @@ def save_checkpoint(args, day, step, state, ocean_model, means):
 def load_checkpoint(path, args):
     with open(path, "rb") as f:
         payload = pickle.load(f)
-    for key in ("ocean", "nx", "ny", "timestep", "coupling_steps", "radiation_every"):
-        if payload[key] != getattr(args, key):
+    for key in ("ocean", "nx", "ny", "timestep", "coupling_steps",
+                "radiation_every", "albedo"):
+        if payload.get(key) != getattr(args, key):
             raise SystemExit("checkpoint {} has {}={!r}, but this run has {!r}".format(
-                path, key, payload[key], getattr(args, key)))
+                path, key, payload.get(key), getattr(args, key)))
+    if payload.get("radiation") != "gray_lw_const_sw":
+        raise SystemExit("checkpoint {} has radiation={!r}, expected 'gray_lw_const_sw'".format(
+            path, payload.get("radiation")))
     return payload
 
 
@@ -395,7 +417,7 @@ def run(args):
              climt.__file__, os.getpid(), os.environ.get("NUMBA_NUM_THREADS"),
              os.environ.get("OMP_NUM_THREADS"))
 
-    dycore, ocean, surface_layer = build_components(args)
+    dycore, ocean, lw_optical_depth, surface_layer = build_components(args)
     restart_path = None
     if args.restart == "latest":
         found = list_checkpoints(args.output)
@@ -410,7 +432,7 @@ def run(args):
                          "use a fresh --output".format(args.output))
 
     if restart_path is None:
-        state = initial_state(args, dycore, ocean)
+        state = initial_state(args, dycore, ocean, lw_optical_depth)
         day, step = 0, 0
         saved = None
     else:
@@ -454,6 +476,8 @@ def run(args):
 
     attrs = {"ocean": args.ocean, "nx": args.nx, "ny": args.ny,
              "timestep_s": dt, "coupling_s": coupling_dt,
+             "radiation": "gray_lw_const_sw",
+             "planetary_albedo": args.albedo,
              "sea_water_density": p.sea_water_density,
              "sea_water_heat_capacity": p.sea_water_heat_capacity,
              "mixed_layer_depth": p.mixed_layer_depth,
@@ -468,6 +492,8 @@ def run(args):
         return
 
     while step < target_steps:
+        if step % args.radiation_every == 0:
+            state.update(lw_optical_depth(state))
         diagnostics, state = dycore(state, model_dt)
         state.update(diagnostics)
         state["time"] = state["time"] + model_dt
