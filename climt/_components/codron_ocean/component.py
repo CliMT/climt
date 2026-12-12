@@ -4,7 +4,7 @@ from sympl import Stepper, get_constant
 
 from ..._core.util import calculate_q_sat
 from .geometry import build_ocean_grid, to_model_order, to_ocean_order
-from .kernels import OceanParameters, ocean_step
+from .kernels import OceanParameters, max_stable_substep, ocean_step
 
 _LATLON = ["lat", "lon"]
 
@@ -133,8 +133,18 @@ class CodronOcean(Stepper):
                 or not np.array_equal(key[1], longitude)
                 or not np.array_equal(key[2], area_type)
                 or key[3] != (radius, rotation_rate)):
-            self._grid = build_ocean_grid(latitude, longitude, area_type,
-                                          radius, rotation_rate)
+            grid = build_ocean_grid(latitude, longitude, area_type,
+                                    radius, rotation_rate)
+            if self._params.diffusion:
+                bound = max_stable_substep(grid, self._params)
+                if self._params.substep_seconds > bound:
+                    nlat, nlon = grid.sea.shape
+                    raise ValueError(
+                        "CodronOcean: substep_seconds={} s is unstable for explicit "
+                        "diffusion on this {} x {} (nlon x nlat) grid; the largest "
+                        "stable substep_seconds is {:.1f} s.".format(
+                            self._params.substep_seconds, nlon, nlat, bound))
+            self._grid = grid
             self._grid_key = (latitude.copy(), longitude.copy(), area_type.copy(),
                               (radius, rotation_rate))
         return self._grid

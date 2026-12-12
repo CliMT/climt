@@ -154,10 +154,30 @@ def transport_tendencies(ts, td, tau_x, tau_y, grid, params):
 
 # --- diffusion, convection and the full step ---------------------------------
 
+def _effective_diffusivity(params):
+    return (params.horizontal_diffusivity * params.diffusivity_reference_depth
+            / (params.mixed_layer_depth + params.deep_layer_depth))
+
+
+def max_stable_substep(grid, params):
+    """Largest explicit diffusion sub-step (s) that keeps the update positive.
+
+    min over sea cells of A / (D_eff * sum over open faces of length/spacing);
+    +inf when no sea cell has an open face.
+    """
+    d_eff = _effective_diffusivity(params)
+    g_m = (grid.len_m / grid.dy_m)[:, None] * grid.open_m        # (nlat+1, nlon)
+    g_z = (grid.len_z / grid.dx_z)[:, None] * grid.open_z        # (nlat, nlon)
+    total = g_m[:-1] + g_m[1:] + g_z + np.roll(g_z, 1, axis=1)
+    active = (grid.sea > 0) & (total > 0)
+    if not np.any(active):
+        return float("inf")
+    return float(np.min(grid.area[active] / (d_eff * total[active])))
+
+
 def diffusion_tendencies(ts, td, grid, params):
     """Horizontal diffusion tendencies (K s^-1) of each layer, closed faces masked."""
-    d_eff = (params.horizontal_diffusivity * params.diffusivity_reference_depth
-             / (params.mixed_layer_depth + params.deep_layer_depth))
+    d_eff = _effective_diffusivity(params)
     coef_m = (d_eff * grid.len_m[1:-1] / grid.dy_m[1:-1])[:, None] * grid.open_m[1:-1]
     coef_z = (d_eff * grid.len_z / grid.dx_z)[:, None] * grid.open_z
 
@@ -181,10 +201,17 @@ def convective_adjustment(ts, td, sea, params):
 
 def ocean_step(ts, td, forcing, grid, params, dt):
     """Advance (Ts, Td) by one coupling interval ``dt``; returns (ts, td, diagnostics)."""
-    ts = np.array(ts, dtype=float, copy=True)
-    td = np.array(td, dtype=float, copy=True)
-    ts0, td0 = ts.copy(), td.copy()
-    tau_x, tau_y = forcing["tau_x"], forcing["tau_y"]
+    ts0 = np.array(ts, dtype=float, copy=True)
+    td0 = np.array(td, dtype=float, copy=True)
+    # Closed faces are masked by multiplying with 0, and 0 * NaN = NaN: zero
+    # every input on non-sea cells so non-finite land values cannot leak.
+    sea_cell = grid.sea > 0
+    ts = np.where(sea_cell, ts0, 0.0)
+    td = np.where(sea_cell, td0, 0.0)
+    tau_x = np.where(sea_cell, np.asarray(forcing["tau_x"], dtype=float), 0.0)
+    tau_y = np.where(sea_cell, np.asarray(forcing["tau_y"], dtype=float), 0.0)
+    heat_flux = np.where(sea_cell,
+                         np.asarray(forcing["net_downward_heat_flux"], dtype=float), 0.0)
     rho, c = params.sea_water_density, params.sea_water_heat_capacity
     hs, hd = params.mixed_layer_depth, params.deep_layer_depth
 
@@ -208,7 +235,7 @@ def ocean_step(ts, td, forcing, grid, params, dt):
             td = td + sub * dtd
             acc["diffusion"] += hs * dts + hd * dtd
 
-    ts = ts + grid.sea * dt * forcing["net_downward_heat_flux"] / (rho * c * hs)
+    ts = ts + grid.sea * dt * heat_flux / (rho * c * hs)
     if params.convective_adjustment:
         ts, td = convective_adjustment(ts, td, grid.sea, params)
 

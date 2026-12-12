@@ -204,3 +204,72 @@ def test_grid_is_cached_and_rebuilt_when_area_type_changes():
     neighbour = (6, 9)
     assert (second["surface_temperature"].values[neighbour]
             != state["surface_temperature"].values[neighbour])
+
+
+def test_order_flip_matches_ocean_step_on_reversed_arrays():
+    from climt._components.codron_ocean.geometry import build_ocean_grid
+    from climt._components.codron_ocean.kernels import ocean_step
+    ocean = CodronOcean()
+    state = ocean_state(ocean)
+    lat = state["latitude"].values
+    assert lat[0, 0] > lat[-1, 0]  # north-first
+    shape = lat.shape
+    rng = np.random.default_rng(11)
+    area = np.full(shape, "sea", dtype="S100")
+    area[1:3, 2:6] = "land"
+    area[5, 12] = "land"
+    state["area_type"].values[:] = area
+    td = 275 + 5 * rng.random(shape)
+    ts = td + 0.5 + 10 * rng.random(shape)
+    fields = {"surface_temperature": ts, "deep_ocean_temperature": td,
+              "surface_downward_eastward_stress": 0.1 * rng.standard_normal(shape),
+              "surface_downward_northward_stress": 0.1 * rng.standard_normal(shape),
+              "surface_net_downward_heat_flux": 100 * rng.standard_normal(shape)}
+    for name, value in fields.items():
+        set_values(state, name, value)
+    diagnostics, new = ocean(state, timedelta(hours=6))
+
+    grid = build_ocean_grid(lat, state["longitude"].values, area.astype(str),
+                            get_constant("planetary_radius", "m"),
+                            get_constant("planetary_rotation_rate", "s^-1"))
+    r = {k: v[::-1] for k, v in fields.items()}
+    forcing = {"net_downward_heat_flux": r["surface_net_downward_heat_flux"],
+               "tau_x": r["surface_downward_eastward_stress"],
+               "tau_y": r["surface_downward_northward_stress"]}
+    ts1, td1, d = ocean_step(r["surface_temperature"], r["deep_ocean_temperature"],
+                             forcing, grid, OceanParameters(), 6 * 3600.0)
+    expected = {"surface_temperature": (new, ts1), "deep_ocean_temperature": (new, td1),
+                "ocean_heat_convergence_from_ekman": (diagnostics, d["ekman"]),
+                "ocean_heat_convergence_from_gent_mcwilliams":
+                    (diagnostics, d["gent_mcwilliams"]),
+                "ocean_heat_convergence_from_diffusion": (diagnostics, d["diffusion"]),
+                "ocean_upward_mass_flux": (diagnostics, d["upward_mass_flux"])}
+    for name, (src, ref) in expected.items():
+        got = src[name].transpose("lat", "lon").values
+        assert np.abs(ref).max() > 0, name
+        np.testing.assert_allclose(got, ref[::-1], rtol=1e-14, atol=0, err_msg=name)
+
+
+def _big_state(ocean):
+    return ocean_state(ocean, nx=256, ny=128)
+
+
+def test_unstable_substep_raises():
+    state = _big_state(CodronOcean())
+    with pytest.raises(ValueError, match="CodronOcean.*256.*128"):
+        CodronOcean()(state, HOUR)
+
+
+def test_stable_substep_and_no_diffusion_do_not_raise():
+    from climt._components.codron_ocean.kernels import max_stable_substep
+    ocean = CodronOcean()
+    state = _big_state(ocean)
+    from climt._components.codron_ocean.geometry import build_ocean_grid
+    grid = build_ocean_grid(state["latitude"].values, state["longitude"].values,
+                            np.asarray(state["area_type"].values).astype(str),
+                            get_constant("planetary_radius", "m"),
+                            get_constant("planetary_rotation_rate", "s^-1"))
+    bound = max_stable_substep(grid, ocean._params)
+    assert bound < 3600.0
+    CodronOcean(substep_seconds=0.9 * bound)(state, HOUR)
+    CodronOcean(diffusion=False)(state, HOUR)

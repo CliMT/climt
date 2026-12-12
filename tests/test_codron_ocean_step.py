@@ -202,3 +202,62 @@ def test_upward_mass_flux_single_substep():
                                        forcing["tau_y"], grid, P)
     np.testing.assert_allclose(diag["upward_mass_flux"],
                                ref["upward_mass_flux"], rtol=1e-14, atol=0)
+
+
+def test_non_finite_land_values_do_not_leak():
+    grid = _grid(land=True)
+    rng = np.random.default_rng(7)
+    shape = grid.area.shape
+    land = grid.sea == 0
+    ts = 285 + 10 * rng.random(shape)
+    td = 275 + 5 * rng.random(shape)
+    forcing = _forcing(shape, rng)
+    ref = ocean_step(ts, td, forcing, grid, P, 6 * 3600.0)
+    bad = {}
+    for k, v in (("ts", ts), ("td", td), *forcing.items()):
+        v = v.copy()
+        vals = v[land]
+        vals[::2] = np.nan
+        vals[1::2] = np.inf
+        v[land] = vals
+        bad[k] = v
+    bad_forcing = {k: bad[k] for k in forcing}
+    out = ocean_step(bad["ts"], bad["td"], bad_forcing, grid, P, 6 * 3600.0)
+    sea = grid.sea > 0
+    for r, o in zip(ref[:2], out[:2]):
+        assert np.all(np.isfinite(o[sea]))
+        np.testing.assert_array_equal(o[sea], r[sea])
+    for k in ref[2]:
+        assert np.all(np.isfinite(out[2][k][sea])), k
+        np.testing.assert_array_equal(out[2][k][sea], ref[2][k][sea])
+    np.testing.assert_array_equal(out[0][land], bad["ts"][land])
+    np.testing.assert_array_equal(out[1][land], bad["td"][land])
+
+
+def test_max_stable_substep_bounds():
+    assert kernels.max_stable_substep(_grid(128, 62), P) >= 3600.0
+    assert kernels.max_stable_substep(_grid(192, 94), P) >= 3600.0
+    assert kernels.max_stable_substep(_grid(256, 128), P) < 3600.0
+
+
+def test_max_stable_substep_no_open_faces():
+    g = _grid()
+    g = g._replace(open_m=np.zeros_like(g.open_m), open_z=np.zeros_like(g.open_z))
+    assert kernels.max_stable_substep(g, P) == np.inf
+
+
+def test_max_stable_substep_is_stable_on_polar_checkerboard():
+    grid = _grid(256, 128)
+    bound = kernels.max_stable_substep(grid, P)
+    dt = 0.99 * bound
+    p = P._replace(**{**OFF, "diffusion": True}, substep_seconds=dt)
+    shape = grid.area.shape
+    anom = np.zeros(shape)
+    anom[:3] = _checker((3, shape[1]))
+    anom[-3:] = _checker((3, shape[1]))
+    zero = np.zeros(shape)
+    ts1, td1, _ = ocean_step(290 + anom, 280 + anom,
+                             {"net_downward_heat_flux": zero, "tau_x": zero,
+                              "tau_y": zero}, grid, p, dt)
+    assert np.max(np.abs(ts1 - 290)) <= 1.0
+    assert np.max(np.abs(td1 - 280)) <= 1.0
