@@ -26,6 +26,7 @@ from ._components import (
     SimpleBoundaryLayer,
     SimplePhysics,
     SlabSurface,
+    SurfaceLayerDiagnostics,
 )
 from ._core import (
     CompileError,
@@ -107,6 +108,7 @@ __all__ = (
     LandIce,
     DataOcean,
     SimpleBoundaryLayer,
+    SurfaceLayerDiagnostics,
     show_versions,
     list_components,
     compile_component,
