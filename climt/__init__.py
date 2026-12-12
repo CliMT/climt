@@ -30,6 +30,7 @@ from ._components import (
     SurfaceSpecificHumidity,
     DiagnosticAsTendency,
     GrundnerCloudCover,
+    InCloudWaterPath,
     SimplePhysics,
     SlabSurface,
 )
@@ -119,6 +120,7 @@ __all__ = (
     SurfaceSpecificHumidity,
     DiagnosticAsTendency,
     GrundnerCloudCover,
+    InCloudWaterPath,
     show_versions,
     list_components,
     compile_component,
