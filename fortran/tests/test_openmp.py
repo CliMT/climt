@@ -195,12 +195,32 @@ def test_rrtmg_sw_rescaled_sunspot_amplitudes_thread_safe(call):
         np.testing.assert_array_equal(parallel[name], serial[name], err_msg=f"{call}:{name}")
 
 
+_DEEP_COLUMN_SCRIPT = """
+import sys
+import numpy as np
+from test_openmp import _run_with_threads, _tile_columns, _tile_layers
+from test_parity import reference_inputs
+call = sys.argv[1]
+inputs = _tile_layers(_tile_columns(reference_inputs(call), 32), 400)
+serial = _run_with_threads(call, 1, inputs)
+parallel = _run_with_threads(call, 4, inputs)
+for name in serial:
+    np.testing.assert_array_equal(parallel[name], serial[name], err_msg=call + ":" + name)
+"""
+
+
 @pytest.mark.parametrize("call", ["rrtmg_lw", "rrtmg_lw_mcica", "rrtmg_sw", "rrtmg_sw_mcica"])
 def test_high_layer_count_parallel_no_stack_overflow(call):
-    # Exercise 100 vertical layers across 32 columns on 4 threads to verify
-    # OpenMP worker thread stacks do not overflow (especially on macOS).
-    inputs = _tile_layers(_tile_columns(reference_inputs(call), 32), 100)
-    serial = _run_with_threads(call, 1, inputs)
-    parallel = _run_with_threads(call, 4, inputs)
-    for name in serial:
-        np.testing.assert_array_equal(parallel[name], serial[name], err_msg=f"{call}:{name}")
+    # 400 layers on 4 threads: each worker holds private copies of the driver's
+    # per-column arrays, which overflow macOS's default thread stack from about
+    # 160 layers (shortwave McICA) unless climt_fortran sets OMP_STACKSIZE.
+    # Run in a subprocess, without the user's OMP_STACKSIZE, so an overflow
+    # fails this test instead of killing pytest.
+    import subprocess
+
+    env = {k: v for k, v in os.environ.items() if k not in ("OMP_STACKSIZE", "GOMP_STACKSIZE")}
+    env["PYTHONPATH"] = os.pathsep.join([HERE] + sys.path)
+    result = subprocess.run([sys.executable, "-c", _DEEP_COLUMN_SCRIPT, call],
+                            cwd=HERE, env=env, capture_output=True, text=True)
+    assert result.returncode == 0, (
+        "exit %d\n%s" % (result.returncode, result.stderr[-2000:]))
