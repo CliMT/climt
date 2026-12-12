@@ -92,8 +92,6 @@ def test_step_energy_budget():
     flip = rng.random(shape) < 0.1
     td[flip] = ts[flip] + 2.0
     forcing = _forcing(shape, rng)
-    # non-zero mean so the global net is not itself a near-cancellation
-    forcing["net_downward_heat_flux"] += 150.0
     dt = 3 * 3600.0
     ts1, td1, diag = ocean_step(ts, td, forcing, grid, P, dt)
     assert np.any(flip & (grid.sea > 0))
@@ -101,7 +99,12 @@ def test_step_energy_budget():
     hs, hd = P.mixed_layer_depth, P.deep_layer_depth
     lhs = np.sum(grid.area * rho * c * (hs * (ts1 - ts) + hd * (td1 - td)))
     rhs = dt * np.sum(grid.area * grid.sea * forcing["net_downward_heat_flux"])
-    np.testing.assert_allclose(lhs, rhs, rtol=1e-12)
+    # Each delta-T is a difference of ~280 K values, so the round-off scale is
+    # eps * sum(A rho c (Hs|Ts| + Hd|Td|)), not the (near-zero) net flux; an
+    # rtol of 1e-12 against dt*sum(A F) is unreachable for zero-mean F. This
+    # bound still catches a single-face heat leak by ~5 orders of magnitude.
+    scale = np.sum(grid.area * rho * c * (hs * np.abs(ts) + hd * np.abs(td)))
+    assert abs(lhs - rhs) <= 1e-15 * scale
     land = grid.sea == 0
     np.testing.assert_array_equal(ts1[land], ts[land])
     np.testing.assert_array_equal(td1[land], td[land])
@@ -151,6 +154,7 @@ def test_long_step_is_substepped_and_stable(monkeypatch):
         return np.max(np.abs(t - t.mean(axis=1, keepdims=True)))
 
     prev = anomaly(ts)
+    prev_d = anomaly(td)
     for step in range(10):
         ts, td, _ = ocean_step(ts, td, forcing, grid, p, 86400.0)
         if step == 0:
@@ -159,3 +163,42 @@ def test_long_step_is_substepped_and_stable(monkeypatch):
         a = anomaly(ts)
         assert a <= prev
         prev = a
+        b = anomaly(td)
+        assert b <= prev_d
+        prev_d = b
+
+
+def test_diagnostics_close_the_column_budget():
+    grid = _grid(land=True)
+    rng = np.random.default_rng(4)
+    shape = grid.area.shape
+    ts = 280 + 20 * rng.random(shape)
+    td = ts - 0.5 - 10 * rng.random(shape)
+    forcing = _forcing(shape, rng)
+    dt = 3 * 3600.0
+    p = P._replace(convective_adjustment=False)
+    ts1, td1, diag = ocean_step(ts, td, forcing, grid, p, dt)
+    rho, c = P.sea_water_density, P.sea_water_heat_capacity
+    hs, hd = P.mixed_layer_depth, P.deep_layer_depth
+    lhs = rho * c * (hs * (ts1 - ts) + hd * (td1 - td)) / dt
+    rhs = (diag["ekman"] + diag["gent_mcwilliams"] + diag["diffusion"]
+           + grid.sea * forcing["net_downward_heat_flux"])
+    # Round-off scale: eps * rho c (Hs + Hd) * 300 K / dt ~ 3e-9 W m^-2 per
+    # operation; a few dozen operations per step give ~1e-7. A wrong factor
+    # (missing /n, missing rho c, sub*dts) is off by O(1) of ~1e3 W m^-2.
+    np.testing.assert_allclose(lhs, rhs, rtol=0, atol=1e-6)
+    assert np.max(np.abs(diag["ekman"])) > 1.0
+
+
+def test_upward_mass_flux_single_substep():
+    grid = _grid(land=True)
+    rng = np.random.default_rng(5)
+    shape = grid.area.shape
+    ts = 280 + 20 * rng.random(shape)
+    td = ts - 0.5 - 10 * rng.random(shape)
+    forcing = _forcing(shape, rng)
+    _, _, diag = ocean_step(ts, td, forcing, grid, P, P.substep_seconds)
+    ref = kernels.transport_tendencies(ts, td, forcing["tau_x"],
+                                       forcing["tau_y"], grid, P)
+    np.testing.assert_allclose(diag["upward_mass_flux"],
+                               ref["upward_mass_flux"], rtol=1e-14, atol=0)
