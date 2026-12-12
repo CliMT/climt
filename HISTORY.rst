@@ -5,6 +5,32 @@ History
 Unreleased
 ----------
 
+* **New feature** — ``CodronOcean``, a two-layer "dynamical slab" ocean
+  (Codron 2012; Bhatnagar et al. 2026, Case 7b defaults) with Ekman and
+  Sverdrup transport, Gent–McWilliams eddy transport, horizontal diffusion and
+  convective adjustment, ported from the Generic-PCM rev. 3423 Fortran as
+  finite volumes on the atmosphere's grid with closed faces at land and sea
+  ice. It is a sympl ``Stepper`` advanced once per coupling interval by
+  ``build_column_model`` (never inside ``GFSDynamicalCore``), forced by the
+  interval means from ``SurfaceForcingAccumulator``; it refuses ``Scenarios``
+  and raises ``ValueError`` if ``substep_seconds`` exceeds the polar-row
+  diffusion limit. NumPy kernels are the reference, with JAX kernels (parity
+  ~1e-13 K under ``jax.jit``, differentiable) selected when the state holds
+  ``jax.Array`` values. New default state fields ``deep_ocean_temperature``
+  (290 K) and ``surface_net_downward_heat_flux``.
+  ``scripts/experiments/codron_aquaplanet.py`` compares it with a pure slab
+  in an aquaplanet.
+
+* **New feature** — ``SurfaceLayerDiagnostics`` reports ``air_temperature_at_2m``,
+  ``specific_humidity_at_2m``, ``eastward_wind_at_10m`` and
+  ``northward_wind_at_10m`` from the BEST surface-layer profile, with NumPy
+  and JAX kernels.
+
+* **Deprecation** — ``SlabSurface(include_ekman=True)`` now emits a
+  ``DeprecationWarning``: it transports the surface temperature with no return
+  flow, which overstates upwelling cooling roughly 30-fold. Its numbers are
+  unchanged. Use ``CodronOcean``.
+
 * **New feature** — Differentiable JAX kernels for ``EmanuelConvectionPython``
   and ``CorkLongwaveRadiation`` (7-D pre-mixed correlated-k path), merged from
   ``jax-research`` behind parity tests against the numba reference kernels

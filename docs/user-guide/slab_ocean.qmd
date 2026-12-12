@@ -77,6 +77,15 @@ budget from that single diagnostic gets the right number.
 
 ## Ekman energy transport
 
+::: {.callout-warning}
+## Deprecated
+
+`SlabSurface(include_ekman=True)` transports the surface temperature with no
+return flow, which overstates upwelling cooling roughly 30-fold; use
+[`CodronOcean`](codron_ocean.qmd). The option still works and gives the same
+numbers as before, but it emits a `DeprecationWarning`.
+:::
+
 With `include_ekman=True`, `SlabSurface` computes an Ekman heat-transport
 convergence from the surface wind stress and adds it to the q-flux. This
 captures the leading-order wind-driven ocean heat transport without an ocean
@@ -218,7 +227,8 @@ state["ocean_heat_transport_convergence"].values[:] = 50.0   # W/m^2
 tendencies, diagnostics = slab(state)
 ```
 
-Wind-driven Ekman transport:
+Wind-driven Ekman transport (deprecated: this emits a `DeprecationWarning`;
+for wind-driven ocean heat transport use [`CodronOcean`](codron_ocean.qmd)):
 
 ``` python
 slab = climt.SlabSurface(include_ekman=True)
