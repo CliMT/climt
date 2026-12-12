@@ -71,6 +71,25 @@ void emanuel_convection(
     double *cloud_base_mass_flux,
     double *cape, double *tracers,
     double *dtracers);
+
+void emanuel_convection_detrain(
+    double *temp, double *q, double *qs,
+    double *u, double *v,
+    double *pmid, double *pint,
+    int32_t *nlevs,
+    int32_t *max_conv_lev,
+    int32_t *num_tracers,
+    double *dt, int32_t *conv_state,
+    double *dtemp, double *dq, double *du,
+    double *dv, double *precip,
+    double *downdraft_vel_scale,
+    double *downdraft_temp_scale,
+    double *downdraft_q_scale,
+    double *cloud_base_mass_flux,
+    double *cape, double *tracers,
+    double *dtracers,
+    double *lf, double *t_min, double *t_max,
+    double *dql, double *dqi);
 """
 
 emanuel_ffi = _ffi("_emanuel_convection_cffi", EMANUEL_PROTOTYPES, "libemanuel.a")

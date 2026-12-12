@@ -115,6 +115,7 @@ class EmanuelConvection(ImplicitTendencyComponent):
         mass_flux_relaxation_rate=0.1,
         mass_flux_damping_rate=0.1,
         reference_mass_flux_timescale=300.0,
+        detrain_condensate=False,
         **kwargs,
     ):
         """
@@ -184,6 +185,14 @@ class EmanuelConvection(ImplicitTendencyComponent):
                 Timescale used to calculate the actual damping coefficient along with
                 :code:`mass_flux_damping_rate` and the current time step.
 
+            detrain_condensate (bool, optional):
+                If True, retained (non-precipitating) condensate in detraining mixtures
+                is routed into :code:`cloud_liquid_water_mixing_ratio` and
+                :code:`cloud_ice_mixing_ratio` tendencies (split linearly between
+                233.15 K and 268.15 K) with matching latent heating and frozen-enthalpy
+                conservation. Adds only the convective detrainment source; convective
+                tracer transport (:code:`NTRA`) of existing cloud water is not included.
+
         """
         if not _FORTRAN_AVAILABLE:
             raise unavailable_error("EmanuelConvection", "EmanuelConvectionPython")
@@ -221,7 +230,18 @@ class EmanuelConvection(ImplicitTendencyComponent):
         self._mf_damp = mass_flux_damping_rate
         self._alpha = mass_flux_relaxation_rate
         self._mf_timescale = reference_mass_flux_timescale
+        self._detrain_condensate = bool(detrain_condensate)
         self._ntracers = 0
+        self.tendency_properties = dict(self.tendency_properties)
+        if self._detrain_condensate:
+            self.tendency_properties["cloud_liquid_water_mixing_ratio"] = {
+                "dims": ["*", "mid_levels"],
+                "units": "kg/kg s^-1",
+            }
+            self.tendency_properties["cloud_ice_mixing_ratio"] = {
+                "dims": ["*", "mid_levels"],
+                "units": "kg/kg s^-1",
+            }
         self._set_fortran_constants()
         super(EmanuelConvection, self).__init__(**kwargs)
 
@@ -234,6 +254,7 @@ class EmanuelConvection(ImplicitTendencyComponent):
         self._Rdair = get_constant("gas_constant_of_dry_air", "J/kg/degK")
         self._Rcond = get_constant("gas_constant_of_vapor_phase", "J/kg/degK")
         self._Lv = get_constant("latent_heat_of_condensation", "J/kg")
+        self._Lf = float(get_constant("latent_heat_of_fusion", "J/kg"))
         self._rho_condensible = get_constant("density_of_liquid_phase", "kg/m^3")
         self._Cl = get_constant("specific_enthalpy_of_vapor_phase", "J/kg")
         # Fix: Pass min_conv_layer for MINORIG
@@ -301,31 +322,69 @@ class EmanuelConvection(ImplicitTendencyComponent):
             self._Rcond,
         )
 
-        _emanuel_convection.convect(
-            num_levs,
-            num_cols,
-            max_conv_level,
-            self._ntracers,
-            timestep.total_seconds(),
-            raw_state["air_temperature"],
-            raw_state["specific_humidity"],
-            q_sat,
-            raw_state["eastward_wind"],
-            raw_state["northward_wind"],
-            raw_state["air_pressure"],
-            raw_state["air_pressure_on_interface_levels"],
-            diagnostics["convective_state"],
-            diagnostics["convective_precipitation_rate"],
-            diagnostics["convective_downdraft_velocity_scale"],
-            diagnostics["convective_downdraft_temperature_scale"],
-            diagnostics["convective_downdraft_specific_humidity_scale"],
-            raw_state["cloud_base_mass_flux"],
-            diagnostics["atmosphere_convective_available_potential_energy"],
-            tendencies["air_temperature"],
-            tendencies["specific_humidity"],
-            tendencies["eastward_wind"],
-            tendencies["northward_wind"],
-        )
+        if self._detrain_condensate:
+            try:
+                _emanuel_convection.convect(
+                    num_levs,
+                    num_cols,
+                    max_conv_level,
+                    self._ntracers,
+                    timestep.total_seconds(),
+                    raw_state["air_temperature"],
+                    raw_state["specific_humidity"],
+                    q_sat,
+                    raw_state["eastward_wind"],
+                    raw_state["northward_wind"],
+                    raw_state["air_pressure"],
+                    raw_state["air_pressure_on_interface_levels"],
+                    diagnostics["convective_state"],
+                    diagnostics["convective_precipitation_rate"],
+                    diagnostics["convective_downdraft_velocity_scale"],
+                    diagnostics["convective_downdraft_temperature_scale"],
+                    diagnostics["convective_downdraft_specific_humidity_scale"],
+                    raw_state["cloud_base_mass_flux"],
+                    diagnostics["atmosphere_convective_available_potential_energy"],
+                    tendencies["air_temperature"],
+                    tendencies["specific_humidity"],
+                    tendencies["eastward_wind"],
+                    tendencies["northward_wind"],
+                    detrain_condensate=True,
+                    dql=tendencies["cloud_liquid_water_mixing_ratio"],
+                    dqi=tendencies["cloud_ice_mixing_ratio"],
+                    lf=self._Lf,
+                )
+            except TypeError as exc:
+                raise RuntimeError(
+                    "The loaded climt_fortran extension does not support "
+                    "detrain_condensate=True; rebuild climt-fortran or use "
+                    "EmanuelConvectionPython(detrain_condensate=True)."
+                ) from exc
+        else:
+            _emanuel_convection.convect(
+                num_levs,
+                num_cols,
+                max_conv_level,
+                self._ntracers,
+                timestep.total_seconds(),
+                raw_state["air_temperature"],
+                raw_state["specific_humidity"],
+                q_sat,
+                raw_state["eastward_wind"],
+                raw_state["northward_wind"],
+                raw_state["air_pressure"],
+                raw_state["air_pressure_on_interface_levels"],
+                diagnostics["convective_state"],
+                diagnostics["convective_precipitation_rate"],
+                diagnostics["convective_downdraft_velocity_scale"],
+                diagnostics["convective_downdraft_temperature_scale"],
+                diagnostics["convective_downdraft_specific_humidity_scale"],
+                raw_state["cloud_base_mass_flux"],
+                diagnostics["atmosphere_convective_available_potential_energy"],
+                tendencies["air_temperature"],
+                tendencies["specific_humidity"],
+                tendencies["eastward_wind"],
+                tendencies["northward_wind"],
+            )
 
         diagnostics["air_temperature_tendency_from_convection"][:] = (
             tendencies["air_temperature"] * 86400.0

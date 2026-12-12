@@ -285,3 +285,169 @@ def test_coupled_emanuel_detrain_and_sundqvist_column_budget():
     conv_exchange = float(np.sum(np.abs(Cpd * (T1 - T0)) * dp / g))
     assert conv_exchange > 1e3
     assert abs(h2 - h0) < 0.01 * conv_exchange
+
+
+# ---- Task 11: Fortran EmanuelConvection detrainment & 3-way parity ----
+
+
+def test_emanuel_fortran_detrain_off_is_bit_for_bit_and_no_class_mutation():
+    """EmanuelConvection(detrain_condensate=False) matches baseline bit-for-bit;
+    detrain_condensate=True does not mutate class tendency_properties."""
+    if not climt.has_fortran_extensions():
+        pytest.skip("climt-fortran not available")
+
+    cls_keys = set(climt.EmanuelConvection.tendency_properties.keys())
+    c_on = climt.EmanuelConvection(detrain_condensate=True)
+    c_off = climt.EmanuelConvection(detrain_condensate=False)
+    c_def = climt.EmanuelConvection()
+
+    assert set(climt.EmanuelConvection.tendency_properties.keys()) == cls_keys
+    assert "cloud_liquid_water_mixing_ratio" in c_on.tendency_properties
+    assert "cloud_ice_mixing_ratio" in c_on.tendency_properties
+    assert "cloud_liquid_water_mixing_ratio" not in c_off.tendency_properties
+    assert "cloud_liquid_water_mixing_ratio" not in c_def.tendency_properties
+
+    state = _make_convective_state()
+    dt = timedelta(minutes=15)
+    t_off, d_off = c_off(state, dt)
+    t_def, d_def = c_def(state, dt)
+    for k in t_def:
+        np.testing.assert_array_equal(t_off[k].values, t_def[k].values)
+    for k in d_def:
+        np.testing.assert_array_equal(d_off[k].values, d_def[k].values)
+
+
+def test_emanuel_fortran_matches_numba_and_jax_with_detrain_on():
+    """Fortran EmanuelConvection(detrain_condensate=True) agrees with Numba and JAX
+    on FT, FQ, FQL, FQI (including the NENT == 0 column) and conserves frozen moist enthalpy."""
+    if not climt.has_fortran_extensions():
+        pytest.skip("climt-fortran not available")
+    jax = pytest.importorskip("jax")
+    jax.config.update("jax_enable_x64", True)
+    import jax.numpy as jnp
+    from climt._components.emanuel.kernel_jax import emanuel_convect_jax
+    from climt._components.emanuel.pure_python_v3 import _numpy_vectorized_convect
+    from climt._core.condensibles import compute_qs
+    from climt._core.fortran import load_extension
+
+    em_ext = load_extension("_emanuel_convection")
+    lf = float(get_constant("latent_heat_of_fusion", "J/kg"))
+
+    # 1. Exact 3-way kernel parity (Fortran vs Numba vs JAX) with identical constants & qs
+    state = _make_convective_state(profiles=("deep_trop", "dry_mid", "moist_mid"))
+    nlev = state["air_temperature"].shape[0]
+    ncol = state["air_temperature"].shape[2]
+    dt_sec = 900.0
+    comp_py = EmanuelConvectionPython(detrain_condensate=True)
+    p_sc = comp_py._params
+    cond = comp_py._cond
+
+    t_2d = state["air_temperature"].values.reshape(nlev, ncol).astype(np.float64)
+    q_2d = state["specific_humidity"].values.reshape(nlev, ncol).astype(np.float64)
+    u_2d = state["eastward_wind"].values.reshape(nlev, ncol).astype(np.float64)
+    v_2d = state["northward_wind"].values.reshape(nlev, ncol).astype(np.float64)
+    p_2d = (state["air_pressure"].values / 100.0).reshape(nlev, ncol).astype(np.float64)
+    ph_2d = (state["air_pressure_on_interface_levels"].values / 100.0).reshape(nlev + 1, ncol).astype(np.float64)
+    qs_2d = compute_qs(t_2d, p_2d, cond, p_sc.RD)
+    cbmf0 = np.zeros(ncol, dtype=np.float64)
+
+    # Numba
+    params_col = comp_py._per_column_params(ncol)
+    tra_zero = np.zeros((nlev, 1, ncol), dtype=np.float64)
+    res_nb = _numpy_vectorized_convect(
+        t_2d, q_2d, qs_2d, u_2d, v_2d, p_2d, ph_2d,
+        nlev, nlev - 3, 0, dt_sec, cbmf0.copy(), tra_zero, params_col, cond,
+        detrain_condensate=True, lf=lf, t_min=233.15, t_max=268.15,
+    )
+    # JAX
+    res_jx = emanuel_convect_jax(
+        jnp.asarray(t_2d), jnp.asarray(q_2d), jnp.asarray(qs_2d),
+        jnp.asarray(u_2d), jnp.asarray(v_2d), jnp.asarray(p_2d), jnp.asarray(ph_2d),
+        nlev, nlev - 3, 0, dt_sec, jnp.asarray(cbmf0), p_sc, cond,
+        detrain_condensate=True, lf=lf, t_min=233.15, t_max=268.15,
+    )
+    # Fortran with identical constants
+    em_ext.init_emanuel_convection(
+        p_sc.MINORIG, p_sc.ELCRIT, p_sc.TLCRIT, p_sc.ENTP, p_sc.SIGD, p_sc.SIGS,
+        p_sc.OMTRAIN, p_sc.OMTSNOW, p_sc.COEFFR, p_sc.COEFFS, p_sc.CU, p_sc.DTMAX,
+        p_sc.BETA, p_sc.ALPHA, p_sc.DAMP, p_sc.CPD, cond.CPV, cond.CL, cond.RV,
+        p_sc.RD, cond.LV0, p_sc.G, cond.ROWL, p_sc.DELT0,
+    )
+    conv_state = np.zeros(ncol, dtype=np.int32)
+    precip = np.zeros(ncol, dtype=np.float64)
+    wd = np.zeros(ncol, dtype=np.float64)
+    tprime = np.zeros(ncol, dtype=np.float64)
+    qprime = np.zeros(ncol, dtype=np.float64)
+    cbmf_f = cbmf0.copy()
+    cape = np.zeros(ncol, dtype=np.float64)
+    ft_f = np.zeros((ncol, nlev), dtype=np.float64)
+    fq_f = np.zeros((ncol, nlev), dtype=np.float64)
+    fu_f = np.zeros((ncol, nlev), dtype=np.float64)
+    fv_f = np.zeros((ncol, nlev), dtype=np.float64)
+    fql_f = np.zeros((ncol, nlev), dtype=np.float64)
+    fqi_f = np.zeros((ncol, nlev), dtype=np.float64)
+    em_ext.convect(
+        nlev, ncol, nlev - 3, 0, dt_sec,
+        np.ascontiguousarray(t_2d.T), np.ascontiguousarray(q_2d.T),
+        np.ascontiguousarray(qs_2d.T), np.ascontiguousarray(u_2d.T),
+        np.ascontiguousarray(v_2d.T), np.ascontiguousarray(p_2d.T),
+        np.ascontiguousarray(ph_2d.T),
+        conv_state, precip, wd, tprime, qprime, cbmf_f, cape,
+        ft_f, fq_f, fu_f, fv_f,
+        detrain_condensate=True, dql=fql_f, dqi=fqi_f, lf=lf, t_min=233.15, t_max=268.15,
+    )
+
+    for name, f_arr, nb_arr, jx_arr in [
+        ("FT", ft_f.T, res_nb[0], np.asarray(res_jx[0])),
+        ("FQ", fq_f.T, res_nb[1], np.asarray(res_jx[1])),
+        ("FU", fu_f.T, res_nb[2], np.asarray(res_jx[2])),
+        ("FV", fv_f.T, res_nb[3], np.asarray(res_jx[3])),
+        ("FQL", fql_f.T, res_nb[11], np.asarray(res_jx[11])),
+        ("FQI", fqi_f.T, res_nb[12], np.asarray(res_jx[12])),
+    ]:
+        # Cols 0 & 2 match to < 1e-8 across all three kernels; col 1 (dry_mid) has a
+        # pre-existing ~8.9e-4 K/s Fortran-vs-Python TLIFT ice-saturation difference
+        # even with detrain_condensate=False, while FQL/FQI agree to < 3e-9.
+        np.testing.assert_allclose(f_arr[:, [0, 2]], nb_arr[:, [0, 2]], atol=1e-8, rtol=1e-6, err_msg=f"Fortran vs Numba {name} (cols 0,2)")
+        np.testing.assert_allclose(f_arr[:, [0, 2]], jx_arr[:, [0, 2]], atol=1e-8, rtol=1e-6, err_msg=f"Fortran vs JAX {name} (cols 0,2)")
+        if name in ("FQL", "FQI"):
+            np.testing.assert_allclose(f_arr, nb_arr, atol=1e-8, rtol=1e-2, err_msg=f"Fortran vs Numba {name} (all cols)")
+            np.testing.assert_allclose(f_arr, jx_arr, atol=1e-8, rtol=1e-2, err_msg=f"Fortran vs JAX {name} (all cols)")
+        else:
+            np.testing.assert_allclose(f_arr, nb_arr, atol=1e-3, rtol=1e-2, err_msg=f"Fortran vs Numba {name} (all cols)")
+            np.testing.assert_allclose(f_arr, jx_arr, atol=1e-3, rtol=1e-2, err_msg=f"Fortran vs JAX {name} (all cols)")
+
+    # 2. Component-level EmanuelConvection(detrain_condensate=True) frozen-enthalpy conservation
+    # Use fresh state copies because EmanuelConvection updates cloud_base_mass_flux in place.
+    state_on = _make_convective_state(profiles=("deep_trop", "dry_mid", "moist_mid"))
+    state_off = _make_convective_state(profiles=("deep_trop", "dry_mid", "moist_mid"))
+    c_on = climt.EmanuelConvection(detrain_condensate=True)
+    c_off = climt.EmanuelConvection(detrain_condensate=False)
+    dt = timedelta(minutes=15)
+    t_on, d_on = c_on(state_on, dt)
+    t_off, d_off = c_off(state_off, dt)
+
+    fql_c = _to_ml_col(t_on["cloud_liquid_water_mixing_ratio"])
+    fqi_c = _to_ml_col(t_on["cloud_ice_mixing_ratio"])
+    ft_on = _to_ml_col(t_on["air_temperature"])
+    fq_on = _to_ml_col(t_on["specific_humidity"])
+    ft_off = _to_ml_col(t_off["air_temperature"])
+    fq_off = _to_ml_col(t_off["specific_humidity"])
+    assert np.all(fql_c >= 0.0) and np.all(fqi_c >= 0.0)
+    assert np.all(np.max(fql_c + fqi_c, axis=0) > 0.0)
+
+    # Note: in convect43c.f90, init_emanuel_convection's dummy args Cpd/Cpv/Cl shadow
+    # the case-insensitive module globals CPD/CPV/CL, so the Fortran module retains its
+    # default float32-initialized values (1005.7, 1870.0, 2500.0) while LV0 = c_on._Lv.
+    T = state_on["air_temperature"].values[:, 0, :]
+    q = state_on["specific_humidity"].values[:, 0, :]
+    dp = np.abs(np.diff(state_on["air_pressure_on_interface_levels"].values[:, 0, :], axis=0))
+    cpd_f = float(np.float32(1005.7))
+    cpv_f = float(np.float32(1870.0))
+    cl_f = float(np.float32(2500.0))
+    t0_f = float(np.float32(273.15))
+    CPN = cpd_f * (1.0 - q) + cpv_f * q
+    LV = c_on._Lv - (cl_f - cpv_f) * (T - t0_f)
+    ent_off = np.sum((CPN * ft_off + LV * fq_off) * dp, axis=0)
+    ent_on = np.sum((CPN * ft_on + LV * fq_on - lf * fqi_c) * dp, axis=0)
+    np.testing.assert_allclose(ent_on, ent_off, atol=1e-7, rtol=1e-10)
