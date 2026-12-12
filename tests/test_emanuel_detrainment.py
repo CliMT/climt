@@ -61,10 +61,11 @@ def test_emanuel_python_detrain_off_unchanged_and_no_class_dict_mutation():
     assert "cloud_liquid_water_mixing_ratio" not in c_off.tendency_properties
     assert "cloud_liquid_water_mixing_ratio" not in c_def.tendency_properties
 
-    state = _make_convective_state()
+    state_off = _make_convective_state()
+    state_def = _make_convective_state()
     dt = timedelta(minutes=15)
-    t_off, d_off = c_off(state, dt)
-    t_def, d_def = c_def(state, dt)
+    t_off, d_off = c_off(state_off, dt)
+    t_def, d_def = c_def(state_def, dt)
     for k in t_def:
         np.testing.assert_array_equal(t_off[k].values, t_def[k].values)
     for k in d_def:
@@ -307,10 +308,11 @@ def test_emanuel_fortran_detrain_off_is_bit_for_bit_and_no_class_mutation():
     assert "cloud_liquid_water_mixing_ratio" not in c_off.tendency_properties
     assert "cloud_liquid_water_mixing_ratio" not in c_def.tendency_properties
 
-    state = _make_convective_state()
+    state_off = _make_convective_state()
+    state_def = _make_convective_state()
     dt = timedelta(minutes=15)
-    t_off, d_off = c_off(state, dt)
-    t_def, d_def = c_def(state, dt)
+    t_off, d_off = c_off(state_off, dt)
+    t_def, d_def = c_def(state_def, dt)
     for k in t_def:
         np.testing.assert_array_equal(t_off[k].values, t_def[k].values)
     for k in d_def:
