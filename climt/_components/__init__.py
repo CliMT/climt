@@ -22,6 +22,7 @@ from .simple_physics import SimplePhysics
 from .slab_surface import SlabSurface
 from .codron_ocean import CodronOcean
 from .surface_ice import IceSheet
+from .surface_layer_diagnostics import SurfaceLayerDiagnostics
 
 __all__ = (
     Frierson06LongwaveOpticalDepth,
@@ -49,4 +50,5 @@ __all__ = (
     LandIce,
     DataOcean,
     SimpleBoundaryLayer,
+    SurfaceLayerDiagnostics,
 )
