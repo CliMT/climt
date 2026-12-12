@@ -650,3 +650,35 @@ def test_emanuel_autoconversion_docstring_refers_to_cloud_water_not_vapour():
     section = doc.split("autoconversion_water_content_threshold")[1].split("entrainment_mixing_coefficient")[0]
     assert "vapour" not in section.lower() and "vapor" not in section.lower()
     assert "cloud water" in section.lower() or "condensate" in section.lower()
+
+
+
+def test_max_random_total_cover_and_tau_filter():
+    """Maximum-random overlap total cloud cover:
+    - all-clear -> 0.0
+    - single overcast layer -> 1.0
+    - two adjacent cloudy layers (0.4, 0.7) -> max = 0.7
+    - two layers separated by a clear layer (0.4, 0.0, 0.7) -> 1 - (1 - 0.4)*(1 - 0.7) = 0.82
+    - optical-depth threshold filter zeroes layers with tau <= 0.3."""
+    from climt._components.simcloud.component import compute_max_random_total_cover
+
+    # Shape (nlev, ncol): 4 test columns
+    cf = np.array([
+        [0.0, 0.0, 0.4, 0.4],
+        [0.0, 1.0, 0.7, 0.0],
+        [0.0, 0.0, 0.0, 0.7],
+    ])
+    tot = compute_max_random_total_cover(cf)
+    np.testing.assert_allclose(tot, [0.0, 1.0, 0.7, 0.82], rtol=1e-12, atol=1e-12)
+
+    # Also test 3D (nlev, ny, nx) and optical-depth threshold tau > 0.3
+    cf3 = cf.reshape(3, 2, 2)
+    tau3 = np.array([
+        [0.5, 0.5, 0.2, 0.5],  # col 2 level 0 (0.4) has tau=0.2 <= 0.3 -> zeroed
+        [0.5, 0.2, 0.5, 0.0],  # col 1 level 1 (1.0) has tau=0.2 <= 0.3 -> zeroed
+        [0.5, 0.5, 0.5, 0.3],  # col 3 level 2 (0.7) has tau=0.3 <= 0.3 -> zeroed
+    ]).reshape(3, 2, 2)
+    tot_filt = compute_max_random_total_cover(cf3, optical_depth=tau3, tau_threshold=0.3)
+    np.testing.assert_allclose(
+        tot_filt.ravel(), [0.0, 0.0, 0.7, 0.4], rtol=1e-12, atol=1e-12
+    )

@@ -592,3 +592,65 @@ class SimCloud(DiagnosticComponent):
         diagnostics['cloud_ice_particle_size'] = self.reff_ice * np.ones_like(air_pressure)      # fixed ice particle size, micrometer
 
         return diagnostics
+
+
+
+def compute_max_random_total_cover(cloud_fraction, optical_depth=None, tau_threshold=0.0):
+    """Total column cloud cover under maximum-random overlap (Geleyn & Hollingsworth 1979).
+
+    Matches RRTMG's ``cloud_overlap_method='maximum_random'``: adjacent cloudy
+    layers overlap maximally and layers separated by a clear layer overlap
+    randomly.
+
+    Args:
+        cloud_fraction: array of layer cloud fractions in [0, 1], with vertical
+            levels along axis 0 (shape ``(nlev, ...)``).
+        optical_depth: optional array of layer visible optical depths with the
+            same shape as ``cloud_fraction``.
+        tau_threshold: layers with ``optical_depth <= tau_threshold`` are
+            treated as clear (e.g. ``0.3`` for approximate satellite detection
+            sensitivity).
+
+    Returns:
+        Array of total cloud cover in [0, 1] with shape ``cloud_fraction.shape[1:]``.
+    """
+    cf = np.clip(np.asarray(cloud_fraction, dtype=np.float64), 0.0, 1.0)
+    if optical_depth is not None and tau_threshold > 0.0:
+        tau = np.asarray(optical_depth, dtype=np.float64)
+        cf = np.where(tau > tau_threshold, cf, 0.0)
+
+    if cf.shape[0] == 0:
+        return np.zeros(cf.shape[1:], dtype=np.float64)
+
+    clear = 1.0 - cf[0]
+    for k in range(1, cf.shape[0]):
+        c_prev = cf[k - 1]
+        c_curr = cf[k]
+        num = 1.0 - np.maximum(c_prev, c_curr)
+        den = 1.0 - c_prev
+        ratio = np.where(den > 0.0, num / np.where(den > 0.0, den, 1.0), 1.0)
+        clear = clear * ratio
+
+    return np.clip(1.0 - clear, 0.0, 1.0)
+
+
+def estimate_cloud_optical_depth(lwp, iwp, reff_liq=14.0, reff_ice=25.0):
+    """Approximate layer visible cloud optical depth from in-cloud LWP and IWP.
+
+    Uses the geometric-optics limit ``tau = (3 / 2) * WP / (rho * r_eff)`` with
+    ``rho_w = 1000 kg m^-3`` and ``rho_ice = 917 kg m^-3``.
+
+    Args:
+        lwp: in-cloud liquid water path, kg m^-2.
+        iwp: in-cloud ice water path, kg m^-2.
+        reff_liq: liquid droplet effective radius, micrometer (default 14.0).
+        reff_ice: ice crystal effective radius, micrometer (default 25.0).
+
+    Returns:
+        Approximate visible optical depth array of the same shape.
+    """
+    lwp_pos = np.maximum(np.asarray(lwp, dtype=np.float64), 0.0)
+    iwp_pos = np.maximum(np.asarray(iwp, dtype=np.float64), 0.0)
+    tau_liq = 1.5 * lwp_pos / (1000.0 * reff_liq * 1e-6)
+    tau_ice = 1.5 * iwp_pos / (917.0 * reff_ice * 1e-6)
+    return tau_liq + tau_ice
