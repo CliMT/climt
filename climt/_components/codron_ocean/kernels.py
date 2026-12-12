@@ -114,7 +114,8 @@ def _horizontal(ts, td, m_merid, m_zonal, grid):
     mz = m_zonal * grid.len_z[:, None]                     # (nlat, nlon)
     ts_e, td_e = np.roll(ts, -1, axis=1), np.roll(td, -1, axis=1)
     h1_z = mz * face_value_upstream(ts, ts_e, m_zonal)
-    h2_z = -mz * face_value_upstream(td, td_e, -m_zonal)   # deep flow is -M_z
+    # deep flow is -M_z: its upstream cell is east when M_z >= 0 (spec tie rule)
+    h2_z = -mz * face_value_upstream(td_e, td, m_zonal)
 
     in1 = (h1_m[:-1] - h1_m[1:]) + (np.roll(h1_z, 1, axis=1) - h1_z)
     in2 = (h2_m[:-1] - h2_m[1:]) + (np.roll(h2_z, 1, axis=1) - h2_z)

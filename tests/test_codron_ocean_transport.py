@@ -187,3 +187,22 @@ def test_land_cells_unchanged_and_faces_closed():
     land_m[:-1] |= land
     land_m[1:] |= land
     assert np.all(closed_m[land_m])
+
+
+def test_meridional_flux_uses_area_weighted_stress_and_curl_term():
+    grid = _grid()
+    shape = grid.area.shape
+    rng = np.random.default_rng(3)
+    tx, ty = 0.1 * rng.standard_normal(shape), 0.1 * rng.standard_normal(shape)
+    m_m, _ = wind_mass_fluxes(tx, ty, grid, P)
+    eps = P.ekman_friction
+    for k, i in [(1, 0), (4, 7), (8, 15), (9, 3), (12, 30), (15, 21)]:
+        a_s, a_n = grid.area[k - 1, i], grid.area[k, i]
+        txb = (a_s * tx[k - 1, i] + a_n * tx[k, i]) / (a_s + a_n)
+        tyb = (a_s * ty[k - 1, i] + a_n * ty[k, i]) / (a_s + a_n)
+        f = grid.f_m[k]
+        fs = np.sign(f) * max(abs(f), eps / 100)
+        w = np.exp(-(f / eps)**2)
+        expected = ((1 - w) * (-txb / fs) + w * tyb / eps
+                    - w * (tx[k, i] - tx[k - 1, i]) / (grid.dy_m[k] * grid.beta_m[k]))
+        np.testing.assert_allclose(m_m[k, i], expected, rtol=1e-12)
