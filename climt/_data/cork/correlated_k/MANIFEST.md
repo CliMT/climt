@@ -20,6 +20,7 @@ SW bands are unchanged across all planets: `3250, 8000, 14000, 30000` cm⁻¹.
 | venus_lw.nc | Venus (H₂O+CO₂) | LW option B | 10, 500, 800, 1800, 3250 | 2 | `f308088c1cc2d6f028e44b1be3a004d4c01000d6347a4bc5bfff21dd285fe6b8` |
 | venus_sw.nc | Venus (H₂O+CO₂) | SW | 3250, 8000, 14000, 30000 | 2 | `606960889f56af3b7c49e93c728be04c1a80b5555df3643cff3af94c2adbf83f` |
 | tour_gray_lw.nc | — (synthetic) | LW gray fixture — constant k, calibrated at D = 2 to `tau_inf = 4` | 10, 3250 (single band) | 1 | `e3ed927874d5d7515b38a8598462a855cb51595dc585e8d02898f8ecbdc6de69` |
+| titan_sw.nc | Titan (N₂+CH₄) | SW | 3250, 8000, 14000, 30000 | 2 | `4bf51da4acf81bce009d4e0e3bc379ccde89ba5d1102effb79cf6bcc3947bac1` — solar_source_per_gpoint ×2 (builder divided by ngpt; see 2026-12-14 Phase 3 spec D1) |
 
 ## Format
 
