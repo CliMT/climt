@@ -154,9 +154,10 @@ def reference_state(case: str, grid=None) -> dict:
 def _run(case, component):
     """Run ``component`` on the planet column (call inside ``planet_env``)."""
     grid = get_grid(nx=1, ny=1, nz=NZ)
-    ref = reference_state(case, grid)
+    # Component state first: get_default_state reads the global band counts,
+    # which building the SOCRATES reference state below resets.
     state = get_default_state([component], grid_state=grid)
-    state = sync_shared_state(ref, state)
+    state = sync_shared_state(reference_state(case, grid), state)
     _, diag = component(state)
     return state, diag
 
