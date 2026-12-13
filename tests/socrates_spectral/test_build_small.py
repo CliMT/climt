@@ -75,3 +75,49 @@ def test_build_two_band_toy(tmp_path):
     log = json.load(open(os.path.join(out, "sp_lw_toy_co2.build.json")))
     assert all(a["cached"] for b in log["bands"] for a in b["absorbers"])
     assert open(path).read() + open(path + "_k").read() == text
+
+
+@pytest.mark.socrates_harness
+def test_cache_miss_when_fit_input_changes(tmp_path):
+    """A changed input that drives a fit (here the line cut-off) refits; an
+    unchanged recipe is all cache hits."""
+    out = str(tmp_path / "out")
+    rpath = tmp_path / "toy.toml"
+    rpath.write_text(textwrap.dedent(TOY))
+    log_path = os.path.join(out, "sp_lw_toy_co2_bands_1.build.json")
+
+    def cached(text):
+        rpath.write_text(textwrap.dedent(text))
+        build(Recipe.load(str(rpath)), out, bands=[1])
+        return [a["cached"] for b in json.load(open(log_path))["bands"]
+                for a in b["absorbers"]]
+
+    assert cached(TOY) == [False]
+    assert cached(TOY) == [True]
+    assert cached(TOY.replace("cutoff_cm1 = 25.0", "cutoff_cm1 = 20.0")) == [False]
+
+
+def test_hash_sees_active_sources_of_gas_with_lines_and_xsc(tmp_path):
+    """Review I1: for a gas with both [lines.X] and [xsc.X], which source is
+    active in a band drives the fit, so it must be in the hash; for a gas with
+    one source, editing `bands` must leave the hash of other bands alone."""
+    from scripts.socrates_spectral.build import _gas_hash
+    base = textwrap.dedent(TOY) + textwrap.dedent("""
+    [lines.O3]
+    max_path_kg_m2 = 10.0
+    cutoff_cm1 = 25.0
+    bands = BANDS
+    [xsc.O3]
+    file = "missing.xsc"
+    """)
+
+    def hashes(o3_bands, co2_bands="[1, 2]"):
+        text = base.replace("BANDS", o3_bands).replace(
+            "[planck_table]", f"bands = {co2_bands}\n[planck_table]")
+        r = Recipe.from_dict(__import__("tomllib").loads(text), str(tmp_path / "r.toml"))
+        return {g: _gas_hash(r, g, 2, []) for g in ("CO2", "O3")}
+
+    both, lines_b1 = hashes("[1, 2]"), hashes("[1]")
+    assert both["O3"] != lines_b1["O3"]          # band 2: lines+xsc vs xsc only
+    assert both["CO2"] == lines_b1["CO2"]
+    assert hashes("[1, 2]", co2_bands="[2]")["CO2"] == both["CO2"]

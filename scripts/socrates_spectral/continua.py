@@ -20,19 +20,26 @@ M_H2O = 18.0  # g mol-1, linepyline's value
 class CIABlock(NamedTuple):
     T: float
     nu: np.ndarray
-    sigma: np.ndarray  # cm5 molec-2
+    sigma: np.ndarray  # cm5 molec-2, negative file values set to 0
+    n_negative: int = 0  # number of negative values in the file (zeroed)
 
 
 class XSCBlock(NamedTuple):
     T: float
     p: float  # Torr, as in the HITRAN header
     nu: np.ndarray  # numin .. numax, npts equally spaced
-    sigma: np.ndarray  # cm2 molec-1
+    sigma: np.ndarray  # cm2 molec-1, negative file values set to 0
+    n_negative: int = 0  # number of negative values in the file (zeroed)
 
 
 # ---------------------------------------------------------------- CIA
 def load_cia(path):
-    """Read a HITRAN .cia file into blocks (fixed-width header, then nu sigma)."""
+    """Read a HITRAN .cia file into blocks (fixed-width header, then nu sigma).
+
+    Negative sigma (noise in HITRAN's band wings, e.g. N2-N2_2021 at
+    1850-3000 cm-1) is set to 0 on reading, as SOCRATES's access_cia_int does
+    (corr_k_single.f90:1879-1883); ``n_negative`` counts them per block.
+    """
     lines = Path(path).read_text().splitlines()
     blocks, i = [], 0
     while i < len(lines):
@@ -42,7 +49,9 @@ def load_cia(path):
             continue
         npts, T = int(h[40:47]), float(h[47:54])
         data = np.array([lines[i + 1 + j].split()[:2] for j in range(npts)], dtype=float)
-        blocks.append(CIABlock(T=T, nu=data[:, 0], sigma=data[:, 1]))
+        sigma = data[:, 1]
+        blocks.append(CIABlock(T=T, nu=data[:, 0], sigma=np.maximum(sigma, 0.0),
+                               n_negative=int((sigma < 0.0).sum())))
         i += 1 + npts
     return blocks
 
@@ -145,7 +154,11 @@ def mtckd_foreign_k(nu, p, T, closure=False, path=None):
 
 # ---------------------------------------------------------------- cross-sections
 def load_xsc(path):
-    """Read a HITRAN .xsc file (fixed-width header, 10 values of width 10 per line)."""
+    """Read a HITRAN .xsc file (fixed-width header, 10 values of width 10 per line).
+
+    Negative sigma is set to 0 on reading, as SOCRATES's access_xsc_int does
+    (corr_k_single.f90:1814-1818); ``n_negative`` counts them per block.
+    """
     lines = Path(path).read_text().splitlines()
     blocks, i = [], 0
     while i < len(lines):
@@ -162,7 +175,9 @@ def load_xsc(path):
         sigma = np.array(vals[:npts])
         if sigma.size != npts:
             raise ValueError(f"{path}: block at line {i + 1} has {sigma.size} != {npts} values")
-        blocks.append(XSCBlock(T=T, p=p, nu=np.linspace(numin, numax, npts), sigma=sigma))
+        blocks.append(XSCBlock(T=T, p=p, nu=np.linspace(numin, numax, npts),
+                               sigma=np.maximum(sigma, 0.0),
+                               n_negative=int((sigma < 0.0).sum())))
         i += 1 + nl
     return blocks
 

@@ -115,7 +115,16 @@ def _common_payload(recipe: Recipe, band: int, excluded):
             "excluded_cm1": excluded, "weighting": w}
 
 
-def _gas_hash(recipe: Recipe, gas: str, band: int, excluded) -> str:
+def _clamped_in_band(blocks, recipe: Recipe, band: int) -> bool:
+    """True if a .cia/.xsc block overlapping the band had negative values that
+    the reader set to 0 (as SOCRATES does). Such a fit's hash gets an extra key,
+    so a fit cached before that clamp existed is not reused, while the hashes
+    of every other fit stay as they were."""
+    lo, hi = bands_mod.wavelength_to_cm1(recipe.bands_m[band - 1])[0]
+    return any(b.n_negative > 0 and b.nu[0] <= hi and b.nu[-1] >= lo for b in blocks)
+
+
+def _gas_hash(recipe: Recipe, gas: str, band: int, excluded, xsc_blocks=None) -> str:
     p = _common_payload(recipe, band, excluded)
     if gas in recipe.lines:
         sec = {k: v for k, v in asdict(recipe.lines[gas]).items() if k != "bands"}
@@ -126,11 +135,20 @@ def _gas_hash(recipe: Recipe, gas: str, band: int, excluded) -> str:
         sec = {k: v for k, v in asdict(recipe.xsc[gas]).items() if k != "bands"}
         sec["sha256"] = _digest(recipe.xsc[gas].file)
         p["xsc"] = sec
+        if xsc_blocks is not None and _clamped_in_band(xsc_blocks[gas], recipe, band):
+            p["negative_sigma_zeroed"] = True
+    if gas in recipe.lines and gas in recipe.xsc:
+        # Which of the two sources is active in this band drives the fit;
+        # `bands` is left out of the sections above so that editing it does
+        # not refit gases that have only one source.
+        p["lines_active"] = band in recipe.lines[gas].bands
+        p["xsc_active"] = band in recipe.xsc[gas].bands
     p["grid"] = {"p": recipe.lookup_p, "t": recipe.lookup_t}
     return _hash(p)
 
 
-def _cont_hash(recipe: Recipe, name: str, band: int, excluded, reuse_hash) -> str:
+def _cont_hash(recipe: Recipe, name: str, band: int, excluded, reuse_hash,
+               cia_blocks=None) -> str:
     c = recipe.continua[name]
     p = _common_payload(recipe, band, excluded)
     sec = {k: v for k, v in asdict(c).items() if k not in ("bands", "overlap")}
@@ -138,6 +156,9 @@ def _cont_hash(recipe: Recipe, name: str, band: int, excluded, reuse_hash) -> st
     p["continuum"] = sec
     p["t"] = recipe.cont_t
     p["reuse"] = reuse_hash
+    if (c.source == "hitran_cia" and cia_blocks is not None
+            and _clamped_in_band(cia_blocks[c.file], recipe, band)):
+        p["negative_sigma_zeroed"] = True
     return _hash(p)
 
 
@@ -411,7 +432,7 @@ def build(recipe: Recipe, out_dir: str, *, bands: list[int] | None = None) -> st
              f"continua {recipe.band_continua(band)}")
         hashes = {}
         for gas in recipe.band_gases(band):
-            h = _gas_hash(recipe, gas, band, excluded)
+            h = _gas_hash(recipe, gas, band, excluded, xsc_blocks)
             hashes[gas] = h
             cp = _cache_path(out_dir, gas, band)
             t0 = time.time()
@@ -448,8 +469,9 @@ def build(recipe: Recipe, out_dir: str, *, bands: list[int] | None = None) -> st
                     log["notes"].append(msg)
                     _log(" " + msg)
                 else:
-                    reuse_hash = hashes.get(ref) or _gas_hash(recipe, ref, band, excluded)
-            h = _cont_hash(recipe, cname, band, excluded, reuse_hash)
+                    reuse_hash = hashes.get(ref) or _gas_hash(recipe, ref, band, excluded,
+                                                                xsc_blocks)
+            h = _cont_hash(recipe, cname, band, excluded, reuse_hash, cia_blocks)
             cp = _cache_path(out_dir, cname, band)
             t0 = time.time()
             hit = _load(cp, h, cont=True)

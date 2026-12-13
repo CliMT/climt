@@ -2,7 +2,7 @@
 import numpy as np
 import pytest
 
-from tests.socrates_spectral.conftest import SOCRATES_SRC
+from tests.socrates_spectral.conftest import SOCRATES_REF_DIR, SOCRATES_SRC, need
 from scripts.socrates_spectral import continua
 
 O3_XSC = SOCRATES_SRC / "data/gases/ser_bdm_o3.xsc"
@@ -104,3 +104,57 @@ def test_mtckd_zero_above_range(lpl):
     assert np.all(continua.mtckd_self_k(nu, 280.0) == 0.0)
     assert np.all(continua.mtckd_foreign_k(nu, 1e5, 280.0) == 0.0)
     assert np.all(continua.mtckd_foreign_k(nu, 1e5, 280.0, closure=True) == 0.0)
+
+
+# SOCRATES zeroes negative tabulated sigma when it reads .cia and .xsc data
+# (corr_k_single.f90:1879-1883 access_cia_int, 1814-1818 access_xsc_int).
+# HITRAN's N2-N2_2021.cia (fundamental band, 1850-3000 cm-1) and
+# CO2-CO2_2018.cia (2510-3250 cm-1) hold small negative values.
+N2_CIA = SOCRATES_REF_DIR / "hitran_files/N2-N2_2021.cia"
+
+
+def test_load_cia_zeroes_negative_sigma():
+    raw = _raw_cia_values(CO2_CIA)
+    assert raw.min() < 0.0                     # the file itself has negatives
+    blocks = continua.load_cia(CO2_CIA)
+    sig = np.concatenate([b.sigma for b in blocks])
+    assert sig.min() == 0.0
+    np.testing.assert_array_equal(sig, np.maximum(raw, 0.0))
+    assert sum(b.n_negative for b in blocks) == int((raw < 0).sum())
+
+
+def test_load_xsc_zeroes_negative_sigma(tmp_path):
+    path = tmp_path / "neg.xsc"
+    head = f"{'X':>20s}{100.0:10.3f}{110.0:10.3f}{11:7d}{250.0:7.1f}{0.0:6.1f}"
+    vals = [1e-20, -2e-21, 3e-20, 0.0, -1e-22, 2e-20, 1e-20, 1e-20, 1e-20, 1e-20, 5e-21]
+    body = "".join(f"{v:10.3E}" for v in vals[:10]) + "\n" + f"{vals[10]:10.3E}\n"
+    path.write_text(head + "\n" + body)
+    (b,) = continua.load_xsc(path)
+    np.testing.assert_array_equal(b.sigma, np.maximum(vals, 0.0))
+    assert b.n_negative == 2
+
+
+def test_n2n2_band16_fit_non_negative():
+    """The trappist1e_lw17 build failed here (Newton on a negative k_mean)."""
+    from scripts.socrates_spectral import bands, ckd, sources
+    blocks = continua.load_cia(need(str(N2_CIA)))
+    t = np.arange(100.0, 401.0, 10.0)
+    nu, keep = bands.band_grid(1830.0, 2020.0, 0.01)
+    k_of_t = lambda it: continua.cia_k(blocks, nu, t[it], 28.0134, 28.0134)
+    assert min(k_of_t(it).min() for it in range(t.size)) >= 0.0
+    fit = ckd.fit_band_continuum(k_of_t, t.size, t, nu, 0.01, keep,
+                                 lambda T: sources.planck_weight(nu, T), 1e-3, 1e6)
+    assert fit.n_k >= 1 and np.all(fit.lookup >= 0.0) and np.all(np.isfinite(fit.lookup))
+
+
+def _raw_cia_values(path):
+    lines = open(path).read().splitlines()
+    out, i = [], 0
+    while i < len(lines):
+        if not lines[i].strip():
+            i += 1
+            continue
+        n = int(lines[i][40:47])
+        out += [float(lines[i + 1 + j].split()[1]) for j in range(n)]
+        i += 1 + n
+    return np.array(out)
