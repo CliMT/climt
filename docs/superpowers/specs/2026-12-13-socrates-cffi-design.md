@@ -35,11 +35,13 @@ SOCRATES is needed for two things, both wanted:
   `climt/_components/socrates/`), loaded through
   `climt._core.fortran.load_extension`; without the compiled module they raise
   `FortranUnavailableError` like RRTMG.
-- Physically right inputs. Giri's version has two unit errors that the port
-  fixes: RUNES takes **mass** mixing ratios of each gas, but Giri passes mole
-  fractions straight from the state (CO₂ is then too small by 44/29 ≈ 1.52);
-  and it passes cloud water *paths* (kg m⁻²) where RUNES takes mass mixing
-  ratios (kg kg⁻¹).
+- Physically right inputs. Giri's version has three unit errors that the
+  port fixes: RUNES takes **mass** mixing ratios of each gas, but Giri passes
+  mole fractions straight from the state (CO₂ is then too small by
+  44/29 ≈ 1.52); it passes in-cloud water *paths* (kg m⁻²) where RUNES takes
+  gridbox-mean mass mixing ratios (kg kg⁻¹); and it passes particle sizes in
+  µm where SOCRATES takes metres, so every cloud was clamped to the largest
+  size the spectral file allows.
 - Tests that would fail if the physics were wrong, not only sign checks: see
   Verification.
 
@@ -126,76 +128,130 @@ download at build time.
   which release, the tarball's SHA-256, how the subset was chosen, and the one
   replaced file.
 - `ereport_mod`: SOCRATES's `modules_core/ereport_mod.F90` is the stand-in a
-  host model replaces (the UM supplies its own). We replace it with ours,
-  under `fortran/_lib/socrates/host/`, which records a fatal error (code,
-  routine, message) in module variables instead of calling `STOP`. The binder
-  checks that record after each RUNES or spectrum call and returns a nonzero
-  `status` and the message; the Python wrapper raises. Because SOCRATES code
-  after a fatal `Ereport` may keep running on bad data, the Python wrapper
-  also checks beforehand everything it can (file exists and parses, gases the
-  file needs are supplied, shapes), so the fatal path is a last resort.
+  host model replaces (the UM supplies its own). Ours lives in
+  `fortran/_lib/socrates/host/ereport_mod.F90` and the upstream one is not
+  compiled. It keeps the upstream interface and differs in what it does:
+  - a fatal error (`ErrorStatus > 0`) is recorded (first one wins: code,
+    routine, message) in module variables instead of calling `STOP`;
+  - warnings (`ErrorStatus < 0`) are recorded too (last one, and a count),
+    not printed to stdout;
+  - like upstream, it resets `ErrorStatus = 0` before returning. This matters:
+    several `interface_core` routines declare `integer :: ierr = i_normal`,
+    which gives `ierr` the implicit `SAVE` attribute, so a status left nonzero
+    would poison every later call;
+  - updates to the record are inside `!$omp critical`.
+  The binder clears the record before each call, reads it after, and returns
+  a nonzero `status` with the message; the Python wrapper raises
+  `RuntimeError` naming SOCRATES's routine and message. Because SOCRATES code
+  after a fatal `Ereport` keeps running on bad data, the wrapper also checks
+  beforehand everything it can (file exists, path length, gases the file needs
+  are supplied, shapes, cloud inputs present when clouds are on), so the fatal
+  path is a last resort.
 - A Makefile in the style of `_lib/rrtmg_lw/Makefile`: an explicit object
   list in module-dependency order (generated once by a small script, kept in
   the repo), `.F90` compiled with the preprocessor on, producing
-  `libsocrates.a`; wired into `_lib/Makefile` as `socrates_lib` and into
-  `build_static_libraries` / `_cffi_build.py`. OpenMP on (`-fopenmp`) as for
-  RRTMG.
+  `libsocrates.a`; wired into `_lib/Makefile` (`socrates_lib` in `all`, and in
+  `clean`) and into `build_static_libraries` / `_cffi_build.py`. OpenMP on
+  (`-fopenmp`) as for RRTMG.
 
 ### Binder: `fortran/_lib/socrates/binder/socrates_c_binder.f90`
 
-Ours, not SOCRATES's. Entry points (every argument by pointer):
+Ours, not SOCRATES's. Every argument by pointer; every entry point that can
+fail ends with `int32_t *status, char *message, int32_t *message_len`.
 
-- `socrates_read_spectrum(char *path, int32_t *path_len, int32_t *source,
-  int32_t *n_band, int32_t *status, char *message, int32_t *message_len)` —
-  `source` 1 = longwave, 2 = shortwave; loads the file into SOCRATES's module
-  spectrum store under the name `lw` or `sw` (replacing any earlier one), via
-  `set_spectrum`. Returns the number of bands.
-- `socrates_spectrum_gases(int32_t *source, int32_t *max_gases,
-  int32_t *gas_ids, int32_t *n_gases)` — the SOCRATES gas identifiers
-  (`gas_list_pcf` numbering) the loaded file has absorption data for, so Python
-  can require exactly those.
-- `socrates_longwave(...)` and `socrates_shortwave(...)`: one RUNES call for
-  all columns. Inputs: `n_profile`, `n_layer`, `n_gas_ids` (the length of the
-  gas axis), pressure and temperature on layers and levels, a packed gas array
-  of mass mixing ratios `gas_mmr(n_profile, n_layer, n_gas_ids)` indexed by
-  SOCRATES gas id (each slice passed to RUNES's named argument; zeros for
-  gases the spectrum lacks), physical constants `g` and `cp` (layer mass
-  `Δp/g` and heat capacity computed in the binder; no globals module), surface
-  temperature (LW), cos zenith angle and top-of-atmosphere irradiance (SW),
-  surface albedos (direct, diffuse; LW emissivity = 1 − albedo), and cloud
-  fields: fraction, liquid and ice mass mixing ratios, liquid and ice
-  effective dimensions, and cloud options (below). Outputs: all-sky and
-  clear-sky upward and downward fluxes on levels, heating rates on layers, and
-  optionally band-resolved upward and downward fluxes `(n_profile, n_level,
-  n_band)` when a flag asks for them (the band-by-band CORK checks need
-  them). Plus `status`, `message`.
-- Clouds, McICA included (decided by Joy). Integer options passed by pointer:
-  cloud representation (off, or combined ice and water as Giri had), overlap
-  (maximum-random, random, exponential-random with a decorrelation length),
-  sub-grid treatment (homogeneous, or McICA), the liquid and ice
-  parametrisation types (Giri's: liquid 5, ice 8), and an `int32` random seed
-  for McICA sampling. McICA needs a data file matched to the spectral file
-  (`mcica_data`); a `socrates_read_mcica_data(...)` entry point (or an extra
-  path argument to `socrates_read_spectrum`, builder's choice) loads it.
-  ga7, ga9 and SOCRATES's `mars_dsa` directory each ship one; Giri's THAI
-  files have none, so McICA on those files raises a clear error unless a
-  matching file is found or made (THAI cases are cloud-free in the CORK
-  checks, so this blocks nothing).
-- `socrates_set_num_threads`, `socrates_get_max_threads`.
+**Spectral data as handles, not SOCRATES's named slots.** SOCRATES's own
+store (`spectrum_array` under names such as `'lw'`, through `set_spectrum`)
+is not used: reloading a slot re-reads into arrays that `allocate_spectrum`
+only allocates when unallocated, so a larger file after a smaller one
+overruns them; and two components with different files would share one slot.
+Instead the binder keeps its own table of `StrSpecData` (and `StrMcica`)
+entries and hands out integer handles:
+
+- `socrates_load_spectrum(char *path, int32_t *path_len, int32_t *handle,
+  int32_t *n_band, ...status)` calls `set_spectrum(spectrum=<table entry>,
+  spectral_file=path, l_all_gases=.true.)` with no `spectrum_name`. That
+  branch of `set_spectrum` reads into the entry we own, fills the blue-band
+  weights and maps k-terms to sub-bands, and with `l_all_gases` keeps every
+  gas (without it, `compress_spectrum` drops all gases not flagged).
+- `socrates_load_mcica(char *path, int32_t *path_len, int32_t *spectrum_handle,
+  int32_t *is_sw, ...status)` reads the McICA data into the `StrMcica` entry
+  of that spectrum handle with `read_mcica_data(mcica, path, sp_sw=...)` or
+  `(..., sp_lw=...)` (`def_mcica.F90`; both spectra are optional arguments,
+  and the structure is ours, so `set_mcica`'s named slots are not used).
+- `socrates_free_spectrum(int32_t *handle)` deallocates both
+  (`deallocate_spectrum`, `deallocate_mcica`) and frees the handle. A handle
+  is never reloaded in place.
+- `socrates_spectrum_info(int32_t *handle, int32_t *n_band,
+  double *band_edges, int32_t *max_gases, int32_t *gas_ids, int32_t *n_gases)`:
+  band edges (m, upper and lower per band) for VIS/NIR albedo mapping and the
+  Phase 3 tables, and the absorber ids (`gas_list_pcf` numbering) the file has
+  data for. An id that is not a RUNES gas argument (e.g. `IP_air = 38`) makes
+  the load fail with a clear message.
+
+Paths: SOCRATES builds the k-file name as `trim(path)//'_k'` in a
+`CHARACTER(LEN=256)`, so the Python wrapper rejects paths longer than 254
+bytes with `ValueError` naming the limit.
+
+**The calls.** `socrates_longwave(...)` and `socrates_shortwave(...)`, one
+RUNES call for all columns, passing `spectrum=` and `mcica_data=` from the
+handle table (never `spectrum_name`). Inputs:
+
+- sizes: `n_profile`, `n_layer`, `n_gas_ids` (length of the gas axis);
+- `p_layer`, `t_layer` `(n_profile, n_layer)`; `p_level`, `t_level`
+  `(n_profile, n_layer + 1)`;
+- `mass` and `density` `(n_profile, n_layer)`: layer mass per area (kg m⁻²)
+  and density (kg m⁻³) of moist air, computed in Python (below). Density is
+  required: SOCRATES multiplies every continuum and collision-induced
+  absorption coefficient by it (`radiance_calc.F90`, `rescale_continuum.F90`),
+  so without it the H₂O continuum on Earth and CO₂–CO₂ / N₂–N₂ CIA on Mars and
+  TRAPPIST-1e are wrong. `layer_heat_capacity = mass · cp` is formed in the
+  binder from `cp`;
+- `gas_mmr(n_profile, n_layer, n_gas_ids)`: mass fractions (kg gas per kg
+  moist air), indexed by SOCRATES gas id, each slice passed to RUNES's named
+  argument; zeros for gases the spectrum lacks;
+- surface: LW `t_ground (n_profile)` and band emissivity as
+  `albedo_diff (n_profile, n_band) = 1 − emissivity`; SW
+  `albedo_dir`, `albedo_diff (n_profile, n_band)`; `l_grey_albedo = .false.`;
+- SW forcing: `cos_zenith_angle (n_profile)`, `solar_irrad (n_profile)`
+  (TOA irradiance normal to the beam, W m⁻²);
+- clouds (decided by Joy: McICA included): `cloud_frac`, `liq_frac`,
+  `ice_frac`, `liq_mmr`, `ice_mmr` (gridbox means), `liq_dim`, `ice_dim` (m),
+  all `(n_profile, n_layer)`; integer options `i_cloud_representation` (off,
+  or combined ice and water), `i_overlap` (maximum-random, random,
+  exponential-random with `cloud_vertical_decorr` in Pa), `i_inhom`
+  (homogeneous or McICA), `i_st_water`, `i_st_ice` (defaults: Giri's 5 and
+  8), and `rand_seed (n_profile)` (`int32`, one per column; SOCRATES takes an
+  array);
+- control flags fixed by the binder, not left to SOCRATES's defaults:
+  `l_rayleigh = .true.` for SW and `.false.` for LW (SOCRATES defaults it
+  off, which silently drops Rayleigh scattering), `l_aerosol = .false.`
+  (`set_control` turns it on by default), `l_mixing_ratio = .false.`
+  (gas amounts are mass fractions of moist air, `mass`/`density` moist);
+- `l_band_fluxes (int32)`: when 1, band-resolved upward and downward fluxes
+  (and SW direct) `(n_profile, n_layer + 1, n_band)` are filled; when 0 the
+  binder leaves `diag%flux_*_band` unassociated, so SOCRATES does no band
+  work.
+
+Outputs: all-sky and clear-sky upward and downward fluxes on levels, SW
+direct flux, heating rates on layers, band fluxes when asked; `status`,
+`message`. Plus `socrates_set_num_threads`, `socrates_get_max_threads`.
 
 Column order: climt's arrays are `(level, column)` C order, so the Fortran
 side sees `(column, level)` — RUNES's `(n_profile, n_layer)` with
 `l_profile_last = .false.` and `l_invert = .true.` as Giri had (climt level 0
 is at the surface).
 
-Threading: RUNES works on the module spectrum store read-only during a call;
-whether an OpenMP loop over blocks of columns is safe has to be shown, not
-assumed (left to the builder; if it is not safe, the thread routines still
-exist and the loop runs serially).
+Threading: whether an OpenMP loop over blocks of columns is safe has to be
+shown, not assumed. The audit covers explicit `SAVE`, module variables, and
+locals initialised on their declaration line (implicit `SAVE`; at least seven
+`interface_core` routines have `ierr = i_normal`), across `radiance_core` and
+`interface_core`. If not safe, the thread routines exist and the call runs
+serially.
 
 ### Python wrapper: `fortran/climt_fortran/_socrates.py`
 
-Same shape as `_rrtmg_lw.py`: `read_spectrum(path, source)`, `spectrum_gases(source)`,
+Same shape as `_rrtmg_lw.py`: `load_spectrum(path) -> handle`,
+`load_mcica(path, handle, is_sw)`, `free_spectrum(handle)`, `spectrum_info(handle)`,
 `longwave(...)`, `shortwave(...)`, `set_num_threads`, `get_max_threads`;
 argument checks with names; numba kernel; raises on nonzero `status` with
 SOCRATES's message. Module docstring states shapes, units and the
@@ -203,32 +259,116 @@ thread-safety rule (do not call from two threads at once).
 
 ### climt components: `climt/_components/socrates/`
 
-- `SocratesLongwave(spectral_file=..., ...)`, `SocratesShortwave(...)`. Input
-  names follow RRTMG's components where the quantity is the same (pressure,
-  temperature, surface temperature, specific humidity, `mole_fraction_of_*`,
-  cloud fields, `zenith_angle`/solar input as `RRTMGShortwave` takes them).
-  Gas input properties are built from the spectral file's gas list, so a
-  component asks only for the gases its file absorbs with. The component
-  converts mole fractions to mass mixing ratios with each gas's molar mass
-  and the dry-air molar mass from sympl constants, and specific humidity to
-  the water mass mixing ratio RUNES expects; it converts cloud water paths to
-  mass mixing ratios with the layer mass.
-- Outputs named as RRTMG's (`upwelling_longwave_flux_in_air`, …, tendency of
-  `air_temperature`), plus clear-sky fluxes; band fluxes as an opt-in
-  diagnostic.
-- Cloud options as constructor arguments, named and defaulted like
-  `RRTMGLongwave`/`RRTMGShortwave` where the concept is the same (overlap
-  method, McICA on/off, seed), so the ladder can run SOCRATES and RRTMG with
-  matching cloud treatment.
-- Spectral files are found by name in climt's data directory
-  (`climt/_data/socrates/`) or by absolute path, replacing Giri's walk over the
-  unpacked tarball.
+`SocratesLongwave(spectral_file="sp_lw_ga7", ...)`,
+`SocratesShortwave(spectral_file="sp_sw_ga7", ...)`. Each loads its own
+spectrum handle in `__init__` (freed when the component is garbage-collected),
+so components with different files coexist.
+
+**Gas inputs** (my call, resolving review item 5). `sympl` requires every
+`input_properties` key in the state, so a component cannot simply ask for
+every absorber its file lists (`sp_lw_ga7` lists SO₂, CFC-113, HFC-134a and
+OCS, which climt has no initialisers for; the Mars and THAI SW files list N₂
+and Ar for Rayleigh scattering). Policy:
+- *State gases*: H₂O (`specific_humidity`), CO₂, O₃, CH₄, N₂O, O₂, CFC-11,
+  CFC-12, CFC-22 (`mole_fraction_of_cfc22_in_air`, the RRTMG name; SOCRATES
+  calls it `hcfc22`), N₂ and Ar. Each is an input when the file lists it.
+  climt gains initialisers for `mole_fraction_of_nitrogen_in_air` and
+  `mole_fraction_of_argon_in_air` (Earth values), so
+  `get_default_state([SocratesShortwave()])` works and an Earth state built
+  for RRTMG plus those two runs SOCRATES.
+- *Trace gases*: any other absorber in the file (SO₂, OCS, CFC-113,
+  HFC-134a, …) is zero unless named in a constructor argument
+  `trace_gases=("so2", ...)`, which adds `mole_fraction_of_<name>_in_air`
+  to the inputs.
+
+**Gas units.** RUNES runs with `l_mixing_ratio = .false.`, so every gas
+amount is a mass fraction of moist air and `mass`/`density` are moist.
+- H₂O: `specific_humidity` passed unchanged.
+- Other gases, given as mole fractions of dry air `x_i`:
+  `w_i = x_i · M_i / M_dry · (1 − q)`, with `M_i` from a molar-mass table in
+  the component and `M_dry = molar_mass_of_dry_air` from the active
+  atmospheric-properties profile. The component raises if any `w_i > 1`
+  (a pure-CO₂ atmosphere run with Earth's 28.97 g mol⁻¹ gives 1.52). Hab2
+  needs a profile with `M_dry = 44.01`: add
+  `climt/_data/atmospheric_properties/trappist1e_hab2.toml`.
+- Known SOCRATES limitation, written into the docstring: it hard-codes the
+  molar mass of air (0.028966 kg mol⁻¹, `rad_ccf.F90`) in the
+  self-broadening gas fraction and the H₂O foreign continuum. Small residuals
+  against CORK on Hab2 and Mars can come from this and are not a wrapper bug.
+
+**Layer mass and density.** `mass = Δp / g` from interface pressures;
+`density = p / (R_dry · T_v)` with `T_v = T (1 + (R_v/R_dry − 1) q)` and
+`R_dry` from the profile.
+
+**Clouds.** climt's (RRTMG's) cloud inputs are in-cloud water paths and
+sizes in µm; SOCRATES takes gridbox-mean mass mixing ratios (it divides by
+cloud fraction itself) and sizes in m. So:
+- `liq_mmr = cloud_frac · LWP_in_cloud / mass`, `ice_mmr` likewise. At fixed
+  in-cloud path, optical depth then stays fixed and cloud radiative effect
+  scales with `cloud_frac`;
+- `liq_dim = cloud_water_droplet_radius · 1e-6`, `ice_dim` from
+  `cloud_ice_particle_size · 1e-6`, after the builder confirms (and the
+  docstring states) which ice size definition SOCRATES ice type 8 expects and
+  how it relates to RRTMG's (effective radius for Ebert–Curry, generalised
+  effective size for Fu). If they differ, the component converts;
+- `liq_frac = cloud_frac · LWP / (LWP + IWP)`, `ice_frac` likewise (zero
+  where both are zero). SOCRATES's combined ice-water representation needs
+  them (fatal error without) and splits a mixed-phase layer into separate
+  liquid and ice parts, where RRTMG mixes phases in one cloudy part. This is
+  a real difference between the schemes, documented, and the reason
+  mixed-phase layers get a looser tolerance in the RRTMG comparison than
+  single-phase ones.
+- Constructor options named like RRTMG's where the concept is the same:
+  `cloud_overlap_method` (`clear_only`, `random`, `maximum_random`,
+  `exponential_random`), `mcica` (bool), and `seed=None` (McICA seeds drawn
+  per call when None, as RRTMG does; fixed when an int, for reproducible
+  tests).
+
+**Surface.**
+- LW: `surface_longwave_emissivity` with dims
+  `("num_longwave_bands", "*")`, as RRTMG and CORK; `__init__` calls
+  `set_num_longwave_bands(n_band)`.
+- SW: RRTMG's four inputs (`surface_albedo_for_direct_shortwave`,
+  `…_diffuse_shortwave`, `…_direct_near_infrared`,
+  `…_diffuse_near_infrared`). Each SOCRATES band takes the visible or
+  near-infrared value by the position of its centre against 0.7 µm (my call;
+  simple and matches RRTMG's split).
+- SW forcing as `RRTMGShortwave`: `zenith_angle`, `solar_constant`,
+  `flux_adjustment_for_earth_sun_distance`, and
+  `grouped_parameters = {"stellar_irradiance": ...}` the same way.
+
+**Outputs** named as RRTMG's (`upwelling_longwave_flux_in_air`, …, tendency
+of `air_temperature`), plus clear-sky fluxes. Band fluxes are opt-in
+(`band_fluxes=True`) and use a `num_longwave_bands` / `num_shortwave_bands`
+dimension.
+
+**Wiring** (each is a one-line change, listed so none is missed):
+- `climt/_core/fortran.py` and `fortran/climt_fortran/__init__.py`:
+  `MODULES` gains `"_socrates"`;
+- `climt/_core/registry.py`: `FORTRAN_BACKED` gains `"SocratesLongwave"`
+  and `"SocratesShortwave"` → `"_socrates"`;
+- `climt/_core/column_model.py`: `_rrtmg_openmp_modules` (renamed to
+  `_openmp_modules`) also returns `climt_fortran._socrates`, so
+  `ColumnModel.run(threads=...)` controls SOCRATES's threads;
+- `climt/__init__.py` and `climt/_components/__init__.py` export the two
+  components;
+- `build_column_model` (`climt/_core/compile.py`): the components work in it,
+  with the band-flux option off; a test builds one;
+- `pyproject.toml` `[tool.setuptools.package-data]`: add
+  `"_data/socrates/*"` (package data is explicit in this repo, so the ga7
+  files would otherwise be missing from wheels);
+- `fortran/setup.py`: `cffi_modules` gains `"_cffi_build.py:socrates_ffi"`;
+  `fortran/tests/test_climt_fortran.py`: `EXPECTED` gains `_socrates`;
+- the climt-fortran release workflow runs `pytest fortran/tests` without
+  climt installed, so `fortran/tests/fixtures/socrates/` carries its own
+  small spectral file (the smallest that exercises LW and SW; ga7's are
+  about 0.4 MB each) and McICA file.
 
 ### Spectral files shipped
 
-- Earth: SOCRATES `ga7` LW and SW (`sp_lw_ga7`, `sp_sw_ga7` and their `_k`
-  files; about 1.3 MB), the default; `ga9` if its size is similar and the
-  difference matters for the paper.
+- Earth: SOCRATES `ga7` LW and SW (`sp_lw_ga7`, `sp_sw_ga7`, their `_k`
+  files and `mcica_data_ga7`) in `climt/_data/socrates/`, the default;
+  `ga9` if its size is similar and the difference matters for the paper.
 - TRAPPIST-1e, both lit by TRAPPIST-1: Giri's THAI files.
   `sp_lw_17_trappist1e`/`sp_sw_42_trappist1e` (N₂ atmosphere with CO₂; pairs
   with CORK `trappist1e_hab1`) and `sp_lw_17_dsa_mars`/
@@ -237,27 +377,31 @@ thread-safety rule (do not call from two threads at once).
   for the `dsa_mars` pair; its provenance note says so.
 - Sun-lit Mars: SOCRATES's own `data/spectra/mars_dsa` files
   (`sp_lw_17_dsa_mars_so2`, `sp_sw_42_dsa_mars_sun_so2`, their `_k` files and
-  `mcica_data`; pairs with CORK `mars`). These include SO₂ as an absorber; the
-  component supplies zero SO₂ by default.
+  `mcica_data`; pairs with CORK `mars`). These list SO₂; under the gas policy
+  it is zero unless `trace_gases=("so2",)`.
 - Size: the `_k` files of the THAI and Mars sets are large (about 105 MB raw,
   roughly 25 MB with xz). They are **published as GitHub release assets**
   (decided by Joy), not committed or put in the wheel:
   - one release on `CliMT/climt` used only for data, with its own tag
-    (e.g. `socrates-spectra-v1`), so the files do not move with climt
-    versions (my call);
-  - one xz-compressed file per spectral file;
-  - climt fetches a file the first time a component names it, checks its
-    SHA-256 against a table in climt, decompresses it into a user cache
-    directory (overridable with an environment variable), and reuses it
-    afterwards; with no network and no cached copy it raises an error that
-    says which file is needed and where to put it. A small standard-library
-    downloader (`urllib`, `hashlib`, `lzma`), not a new dependency (my call);
+    `socrates-spectra-v1`, so the files do not move with climt versions (my
+    call);
+  - one xz-compressed file per spectral, `_k` and McICA file;
+  - climt fetches a set the first time a component names it, checks each
+    file's SHA-256 against a table in climt, decompresses it to a temporary
+    file in the cache directory and moves it into place with `os.replace`
+    (safe against interrupted downloads and parallel test workers). A file
+    and its `_k` file end up in the same directory, as SOCRATES requires.
+    Cache: `$CLIMT_SOCRATES_DATA_DIR`, else `$XDG_CACHE_HOME/climt/socrates`,
+    else `~/.cache/climt/socrates`. With no network and no cached copy it
+    raises an error naming the file and the cache directory. Standard library
+    only (`urllib`, `hashlib`, `lzma`), no new dependency (my call);
   - tests that need these files skip when they cannot be fetched;
   - publishing the release is a step for Joy to approve or do; until it
-    exists, the files can be placed in the cache by hand from Giri's commit.
+    exists, the files can be placed in the cache by hand from Giri's commit
+    and the SOCRATES release.
 - The star is baked into each SW spectral file (its solar spectrum block), so
-  "the TRAPPIST-1 star" means choosing `sp_sw_42_trappist1e`; the component
-  takes only the total irradiance.
+  "the TRAPPIST-1 star" means choosing a TRAPPIST-1 file; the component takes
+  only the total irradiance.
 - Giri's generation inputs (skeleton files, `mk_sp_*` scripts, gas fractions,
   reference p–T) go into `scripts/socrates_spectral_files/` as provenance;
   HITRAN `.par` and `.cia` files do not.
@@ -266,63 +410,95 @@ thread-safety rule (do not call from two threads at once).
 
 - **Link test**: a Fortran test program calls RUNES through the binder on a
   fixed column, links with no undefined symbols. Confirms the vendored subset.
-- **Reproduce Giri's numbers where his inputs were right**: for a
-  cloud-free column whose only absorbing gas is H₂O (Giri passes specific
-  humidity, which RUNES takes as the water mass mixing ratio), the port's LW
-  and SW fluxes match Giri's wrapper to round-off. Fixture recorded once from
-  his build (his Makefile needs GNU `sed`; build it on Linux or with `gsed`).
 - **Against the SOCRATES standalone driver**: the `runes_driver` example in
   the release, built and run on its own column, matches the port to
-  round-off.
+  round-off. This is the primary correctness reference for the binder.
+- **Reproduce Giri's numbers where his inputs were right**: a cloud-free
+  column whose only absorbing gas is H₂O (he passes specific humidity, which
+  is what RUNES takes), with the same `t_level`, density
+  (`p / (R_dry T)`, as he computed it), albedos and Rayleigh setting, so
+  round-off agreement is achievable. Fixture recorded once from his build
+  (his Makefile needs GNU `sed`; build it on Linux or with `gsed`).
 - **Earth against RRTMG**: on the standard mid-latitude column, OLR within a
   few W m⁻², SW absorbed within a few W m⁻², heating-rate profiles close in
   the troposphere; and the instantaneous CO₂-doubling forcing at the
   tropopause within 10% of RRTMG's on the same column.
-- **Clouds against RRTMG (Earth)**: on a column with a low liquid and a high
-  ice cloud, LW and SW cloud radiative effect at TOA and surface within a
-  stated tolerance of RRTMG's with the same overlap; homogeneous clouds
-  first (deterministic), then McICA, whose mean over seeds approaches the
-  homogeneous maximum-random result and whose single-seed result differs from
-  it (the test that sampling happens). One test checks that cloud radiative
-  effect scales with cloud fraction, not its square, at fixed in-cloud water
-  (catches the path/mixing-ratio conversion).
-- **CORK against SOCRATES, broadband**: for TRAPPIST-1e Hab1, Hab2 and sun-lit
-  Mars, OLR, absorbed SW and heating rates on the CORK test atmospheres. The
-  tolerance comes from the first comparison and is written down with the
-  reason: disagreement is a finding about CORK, not a failure of the port.
-  Known before running: CORK's SW tables start at 3250 cm⁻¹ and so leave out
-  about 14% of a 2566 K star's flux, which SOCRATES includes; this is
-  reported, not tolerated silently.
+- **Clouds against RRTMG (Earth)**: single-phase columns (a low liquid
+  cloud; a high ice cloud) and a mixed-phase layer; LW and SW cloud
+  radiative effect at TOA and surface within a stated tolerance of RRTMG's
+  with the same overlap, looser for the mixed-phase case (see Clouds).
+  Homogeneous clouds first (deterministic), then McICA: with a fixed seed it
+  is reproducible; its mean over seeds approaches the homogeneous
+  maximum-random result; two seeds give different results (sampling
+  happens). One test checks that cloud radiative effect scales with cloud
+  fraction, not its square, at fixed in-cloud water (catches the
+  path-to-mixing-ratio conversion), and one that a 10 µm droplet gives a
+  different result from a 20 µm droplet (catches the µm-to-m conversion).
+- **Units**: a test that a pure-CO₂ column with Earth's `M_dry` raises, and
+  that `w_CO2` on Earth is 1.52 times the mole fraction.
+- **Rayleigh**: SW with an absorber-free atmosphere reflects more than with
+  `l_rayleigh` off (a binder-level test), so the flag is really set.
+- **CORK against SOCRATES, broadband**: for TRAPPIST-1e Hab1, Hab2 and
+  sun-lit Mars, OLR, absorbed SW and heating rates on the CORK test
+  atmospheres. The tolerance comes from the first comparison and is written
+  down with the reason: disagreement is a finding about CORK, not a failure
+  of the port. Known before running: CORK's SW tables start at 3250 cm⁻¹ and
+  so leave out about 14% of a 2566 K star's flux, which SOCRATES includes;
+  this is reported, not tolerated silently.
 - **CORK against SOCRATES, by band**: see Phase 3.
 - **Argument-order test** for each entry point, as for RRTMG.
-- **Error path**: a missing spectral file and a file missing a required gas
-  each raise a Python exception, and the interpreter survives.
+- **Handles**: two components with different spectral files (ga7 and a
+  test file with a different band count) alternate calls and each matches
+  its own single-component result; loading a larger file after a smaller one
+  works.
+- **Error path**: a missing spectral file, a path over 254 bytes, a file
+  missing a required gas, and clouds on without cloud inputs each raise a
+  Python exception, and the interpreter survives; after an error the next
+  good call succeeds (the record and `ierr` were reset).
 - **Speed**: per-call wrapper overhead against a bare cffi call, as in R15
   (no Cython baseline exists for SOCRATES; the gate is wrapper/bare ≤ 1.10).
 
 ### Phase 3: CORK tables on SOCRATES's band edges
 
-CORK's planet tables use 5 LW and 5 SW bands with edges that coincide with
-none of SOCRATES's inner edges (SOCRATES LW 17 bands to 3000 cm⁻¹, SW 42
+CORK's planet tables use a handful of bands (SW edges 3250/8000/14000/30000
+cm⁻¹) whose edges do not line up with SOCRATES's (SOCRATES LW 17 bands to 3000 cm⁻¹, SW 42
 bands from 500 to 50000 cm⁻¹), so bands cannot be compared directly and
 SOCRATES band fluxes cannot be rebinned onto CORK's edges. Joy chose to build
 CORK tables on SOCRATES's edges: for each of the three planet cases, run the
-existing CORK table builder (`scripts/cork_table_builder/`, linepyline env)
-with the band edges read from the SOCRATES spectral file, same gases and
+existing CORK table builder (`scripts/generate_cork_tables_linepyline.py`,
+which already takes band edges per scenario, in the linepyline env) with the
+edges read from the SOCRATES spectral file (`spectrum_info`), same gases and
 p–T grid as the shipped CORK table, and compare per-band upward and downward
-fluxes with SOCRATES's band outputs. These tables are diagnostic, not new
-defaults; where they live (committed, or release assets like the SOCRATES
-files) follows their size. This phase depends on Phases 1–2 and could become
-its own plan.
+fluxes with SOCRATES's band outputs. Sun-lit Mars has no scenario in that
+script yet; adding it is part of this phase. These tables are diagnostic,
+not new defaults; where they live (committed, or release assets like the
+SOCRATES files) follows their size. This phase depends on Phases 1–2 and
+could become its own plan.
 
 ## Phases
 
-1. Vendored SOCRATES subset, host `ereport`, binder, cffi module, Python
-   wrapper; link test, standalone-driver match, Giri match, argument-order,
-   error path, speed. Clear sky and homogeneous clouds.
-2. climt components, spectral-file fetching, McICA; Earth vs RRTMG (clear and
-   cloudy), broadband CORK checks on the three planet cases.
+1. Vendored SOCRATES subset, host `ereport`, binder with handles, cffi module,
+   Python wrapper; link test, standalone-driver match, Giri match,
+   argument-order, handles, error path, Rayleigh flag, speed. Clear sky and
+   homogeneous clouds at the binder level.
+2. climt components (gas policy, units, clouds, surface), wiring, spectral-file
+   fetching, McICA; Earth vs RRTMG (clear and cloudy), broadband CORK checks
+   on the three planet cases.
 3. CORK tables on SOCRATES's band edges and the band-by-band comparison.
+
+## Review resolutions
+
+agy's review (`2026-12-13-socrates-cffi-review.md`) was checked against the
+SOCRATES 25.11 source and climt; every point held. Where each is resolved:
+1 density → Binder, Calls; 2 spectrum reload and gas stripping → Binder,
+handles; 3 cloud units, gridbox mean, liquid/ice fractions → Components,
+Clouds; 4 gas units, Hab2 molar mass, SOCRATES's fixed air molar mass →
+Components, Gas units; 5 gas inputs → Components, Gas inputs; 6 Rayleigh and
+aerosol flags → Binder, control flags; 7 surface → Components, Surface;
+8 implicit `SAVE` and `ereport` state → Vendored source and Binder,
+Threading; 9 wiring and packaging → Components, Wiring; minor notes (path
+length, per-column seeds, downloader, band diagnostics, Giri fixture) →
+their sections.
 
 ## Left to the builder
 
@@ -332,4 +508,6 @@ its own plan.
 - Whether the numba kernel or plain cffi meets the speed gate.
 - Exact argument order of the binder entry points, and the molar-mass table
   for the gases.
+- The ice-size definition SOCRATES ice type 8 expects.
+- The test spectral file under `fortran/tests/fixtures/socrates/`.
 - Whether `ga9` ships alongside `ga7`.
