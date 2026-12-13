@@ -255,6 +255,9 @@ def absorption(nu0: float, dnu: float, n: int, adjusted: tuple, cutoff: float, *
     constants. ``mask`` (bool, length n) selects the points to compute
     (band exclusions); the others are returned as 0. ``brute=True`` sums every
     line at every fine point within the cut-off, for validation.
+    ``subtract_cutoff`` (Ccorr_k ``-k``): SOCRATES applies it to H2O only
+    (corr_k_single.f90:1032, ``l_ckd_cutoff .AND. i_gas == IP_H2O``), so
+    ``build.py`` passes True for H2O only.
     """
     if profile != "voigt":
         raise ValueError(f"unsupported line profile {profile!r} (only 'voigt')")
