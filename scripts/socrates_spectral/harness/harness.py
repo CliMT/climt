@@ -51,10 +51,11 @@ def _file_key(path):
 def set_spectrum(source, path):
     """Read ``path`` into the SW or LW slot (always reads)."""
     _LOADED.pop(source, None)          # slot contents unknown if the read fails
+    key = _file_key(path)              # before the read: a rebuild during it must not be missed
     b = os.fsencode(path)
     lib().h_set_spectrum(ctypes.byref(ctypes.c_int(1 if source == "sw" else 2)),
                          ctypes.c_char_p(b), ctypes.byref(ctypes.c_int(len(b))))
-    _LOADED[source] = _file_key(path)
+    _LOADED[source] = key
 
 
 def n_bands(path):
@@ -86,7 +87,9 @@ def column_fluxes(source, spectral_file, p_level, t_level, gases_mmr, *, r_gas,
     p_level in Pa, t_level in K. r_gas (J kg-1 K-1) sets the layer density,
     which scales continuum/CIA optical depth. gases_mmr: name -> per-layer
     mass mixing ratio (or scalar), names in GASES. gas_overlap in
-    {"k_eqv_scl", "random", "random_resort_rebin"}. t_layer (K) overrides
+    {"k_eqv_scl", "random", "random_resort_rebin"}; random_resort_rebin
+    does not rebin here (the harness leaves n_esft_red unset), so it is
+    random overlap with resorting only. t_layer (K) overrides
     the layer temperatures, which default to the mean of the bounding levels.
     The file is read only when it differs from the one last loaded for
     ``source`` (path and modification times).

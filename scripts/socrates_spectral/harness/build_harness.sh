@@ -31,7 +31,11 @@ for pass in $(seq 1 30); do
   [ "$(echo $failed)" == "$(echo $pending)" ] && break
   pending=$failed
 done
-if [ -n "$failed" ]; then echo "remaining (see $SRC/err_*.txt):$failed"; fi
+if [ -n "$failed" ]; then
+  # -undefined dynamic_lookup (Darwin) would link without them and abort at call time.
+  echo "remaining (see $SRC/err_*.txt):$failed" >&2
+  exit 1
+fi
 $FC $FLAGS -c soc_harness.f90 -o soc_harness.o || exit 1
 if [ "$(uname)" == "Darwin" ]; then
   export SDKROOT="$(xcrun --show-sdk-path)"
