@@ -1025,6 +1025,77 @@ def test_overlap_options_and_invalid_cloud_types_rejected():
         _socrates.free_spectrum(h_lw)
 
 
+def test_matches_giri_h2o_only_column():
+    with np.load(FIXTURES / "giri_h2o_column.npz") as data:
+        p_layer = np.array(data["p_layer"], dtype=np.float64)
+        n_layer, n_profile = p_layer.shape
+        assert (n_layer, n_profile) == (30, 1)
+        assert not bool(data["lw_l_rayleigh"])
+        assert bool(data["sw_l_rayleigh"])
+
+        zeros_layer = np.zeros((n_layer, n_profile), dtype=np.float64)
+        gas_mmr = np.zeros((_socrates.NUM_GAS_IDS, n_layer, n_profile), dtype=np.float64)
+        gas_mmr[0] = data["h2o"]  # ip_h2o = 1; every other gas is zero
+
+        col = {
+            "p_layer": p_layer,
+            "t_layer": np.array(data["t_layer"], dtype=np.float64),
+            "p_level": np.array(data["p_level"], dtype=np.float64),
+            "t_level": np.array(data["t_level"], dtype=np.float64),
+            "mass": np.array(data["mass"], dtype=np.float64),
+            "density": np.array(data["density"], dtype=np.float64),
+            "cp": np.array(data["cp"], dtype=np.float64),
+            "gas_mmr": gas_mmr,
+            "t_ground": np.array(data["t_ground"], dtype=np.float64),
+            "cos_zenith_angle": np.array(data["cos_zenith_angle"], dtype=np.float64),
+            "solar_irrad": np.array(data["solar_irrad"], dtype=np.float64),
+            "cloud_options": np.array([_socrates.CLOUD_OFF, 0, 0, 5, 8], dtype=np.int32),
+            "cloud_vertical_decorr": 0.0,
+            "rand_seed": np.array([1], dtype=np.int32),
+            "cloud_frac": zeros_layer.copy(),
+            "liq_frac": zeros_layer.copy(),
+            "ice_frac": zeros_layer.copy(),
+            "liq_mmr": zeros_layer.copy(),
+            "ice_mmr": zeros_layer.copy(),
+            "liq_dim": zeros_layer.copy(),
+            "ice_dim": zeros_layer.copy(),
+        }
+        albedo_lw = float(data["albedo_lw"])
+        albedo_sw = float(data["albedo_sw"])
+        lw_flux_down_ref = np.array(data["lw_flux_down"], dtype=np.float64)
+        lw_flux_up_ref = np.array(data["lw_flux_up"], dtype=np.float64)
+        lw_hr_ref = np.array(data["lw_heating_rate"], dtype=np.float64)
+        sw_flux_down_ref = np.array(data["sw_flux_down"], dtype=np.float64)
+        sw_flux_up_ref = np.array(data["sw_flux_up"], dtype=np.float64)
+        sw_hr_ref = np.array(data["sw_heating_rate"], dtype=np.float64)
+
+    h_lw = _socrates.load_spectrum(str(FIXTURES / "sp_lw_ga9"))
+    h_sw = _socrates.load_spectrum(str(FIXTURES / "sp_sw_ga9"))
+    try:
+        nb_lw = _socrates.spectrum_info(h_lw).n_band
+        out_lw = _lw_outputs(n_layer, n_profile)
+        kw_lw = _lw_kwargs(col, nb_lw, out_lw)
+        kw_lw["surface_albedo"][:] = albedo_lw
+        _socrates.longwave(h_lw, **kw_lw)
+
+        nb_sw = _socrates.spectrum_info(h_sw).n_band
+        out_sw = _sw_outputs(n_layer, n_profile)
+        kw_sw = _sw_kwargs(col, nb_sw, out_sw)
+        kw_sw["albedo_dir"][:] = albedo_sw
+        kw_sw["albedo_diff"][:] = albedo_sw
+        _socrates.shortwave(h_sw, **kw_sw)
+    finally:
+        _socrates.free_spectrum(h_lw)
+        _socrates.free_spectrum(h_sw)
+
+    assert_allclose(out_lw["flux_down"], lw_flux_down_ref, rtol=1e-6)
+    assert_allclose(out_lw["flux_up"], lw_flux_up_ref, rtol=1e-6)
+    assert_allclose(out_lw["heating_rate"], lw_hr_ref, rtol=1e-6)
+    assert_allclose(out_sw["flux_down"], sw_flux_down_ref, rtol=1e-6)
+    assert_allclose(out_sw["flux_up"], sw_flux_up_ref, rtol=1e-6)
+    assert_allclose(out_sw["heating_rate"], sw_hr_ref, rtol=1e-6)
+
+
 @pytest.mark.parametrize("call", ["socrates_lw", "socrates_sw"])
 def test_socrates_bare_call_does_the_wrappers_work(call):
     assert call in BARE_CALLS
