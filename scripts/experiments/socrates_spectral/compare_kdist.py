@@ -280,6 +280,9 @@ def cmd_terms(a):
     (block 19); the reference's legacy block 9 continua have one term each."""
     for recipe in a.recipe:
         _, ours, ref = FILES[recipe]
+        if not (os.path.exists(ours) and os.path.exists(ours + "_k")):
+            print(f"== {recipe}: pending build ({ours}_k missing)")
+            continue
         print(f"== k-terms per band, {recipe}: ours / reference (ratio)")
         so, sr = read_spectral_file(ours), read_spectral_file(ref)
         names = {}
