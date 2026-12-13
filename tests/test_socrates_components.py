@@ -606,3 +606,15 @@ def test_cloud_overlap_exponential_random_and_random():
         assert np.all(np.isfinite(tend["air_temperature"].values))
         for arr in diag.values():
             assert np.all(np.isfinite(arr.values))
+
+
+@pytest.mark.parametrize("bad", [float("nan"), float("inf"), -float("inf")])
+def test_cloud_vertical_decorr_must_be_finite(bad):
+    with pytest.raises(ValueError, match="finite"):
+        SocratesLongwave(cloud_vertical_decorr=bad)
+
+
+def test_seed_int32_min_rejected():
+    with pytest.raises(OverflowError, match="seed"):
+        SocratesLongwave(mcica=True, seed=-(2**31))
+    SocratesLongwave(mcica=True, seed=-(2**31) + 1)

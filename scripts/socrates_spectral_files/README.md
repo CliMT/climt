@@ -22,7 +22,7 @@ The larger planetary spectral-file sets (~107 MB uncompressed, ~23.4 MB
 - **Gas-overlap fix (`3b96ef68` vs `c7ab54d6`):**
   - Only **block 4** of `sp_lw_17_trappist1e` changed relative to `c7ab54d6`,
     putting CO₂ (gas index 2) first in bands 6–9 (520–1110 cm⁻¹) and band 17
-    (2000–3000 cm⁻¹).
+    (2020–3000 cm⁻¹).
   - SOCRATES's default gas overlap (`ip_overlap_k_eqv_scl`, code 4, used by
     `SocratesLongwave` / `SocratesShortwave` because `i_gas_overlap` is left
     at the RUNES default) treats the first gas listed in each band's block 4
@@ -89,7 +89,7 @@ python scripts/socrates_spectral_files/package_release_assets.py \
     ~/.cache/climt/socrates/sp_lw_17_dsa_mars_so2_k \
     ~/.cache/climt/socrates/sp_sw_42_dsa_mars_sun_so2 \
     ~/.cache/climt/socrates/sp_sw_42_dsa_mars_sun_so2_k \
-    ~/github/other_libs/socrates_2511/data/spectra/mars_dsa/mcica_data=mcica_data_mars_dsa
+    <SOCRATES_2511_ROOT>/data/spectra/mars_dsa/mcica_data=mcica_data_mars_dsa
 ```
 
 Once ready to publish the release on `CliMT/climt`:

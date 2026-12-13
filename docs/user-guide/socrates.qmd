@@ -51,7 +51,7 @@ climt.SocratesShortwave(
 | `mcica_file` | `None` | McICA data file name or path. When `None`, resolved automatically from `spectral_file` where a default exists (`sp_lw_ga9`, `sp_sw_ga9`, `sp_lw_17_dsa_mars_so2`, `sp_sw_42_dsa_mars_sun_so2`). Required when `mcica=True` for spectral files without a default. |
 | `cloud_overlap_method` | `"maximum_random"` | One of `"clear_only"`, `"random"`, `"maximum_random"`, `"exponential_random"`. `"clear_only"` disables clouds (`CLOUD_OFF`) and omits cloud inputs from `input_properties`. |
 | `mcica` | `False` | Use McICA sub-column cloud sampling (`INHOM_MCICA`) instead of homogeneous layer cloud overlap (`INHOM_HOMOGENEOUS`). |
-| `seed` | `None` | Integer seed in `[-2**31, 2**31)` for deterministic McICA sampling, or `None` to draw a fresh random `int32` seed per column on each call. |
+| `seed` | `None` | Integer seed with `-2**31 < seed < 2**31` for deterministic McICA sampling, or `None` to draw a fresh random `int32` seed per column on each call. |
 | `trace_gases` | `()` | Iterable of RUNES gas names (e.g. `("so2",)`) for optional non-state absorbers present in the spectral file. |
 | `band_fluxes` | `False` | When `True`, emit per-band upwelling and downwelling flux diagnostics. |
 | `cloud_vertical_decorr` | `20000.0` | Vertical decorrelation pressure scale (Pa) used when `cloud_overlap_method="exponential_random"` (must be `> 0`). |
@@ -199,7 +199,7 @@ type `5`, ice type `8` / scheme `12`):
 | `air_pressure_on_interface_levels` | `["interface_levels", "*"]` | `Pa` | |
 | `air_temperature` | `["mid_levels", "*"]` | `degK` | |
 | `surface_temperature` | `["*"]` | `degK` | |
-| `specific_humidity` | `["mid_levels", "*"]` | `kg/kg` | Required when H₂O is in spectral file. |
+| `specific_humidity` | `["mid_levels", "*"]` | `kg/kg` | Always required (also sets moist density). |
 | Active state gases | `["mid_levels", "*"]` | `dimensionless` | Dry-air mole fraction; subset required depends on spectral file. |
 | Requested `trace_gases` | `["mid_levels", "*"]` | `dimensionless` | Added as `mole_fraction_of_<name>_in_air`. |
 | `cloud_area_fraction_in_atmosphere_layer` | `["mid_levels", "*"]` | `dimensionless` | Omitted when `cloud_overlap_method="clear_only"`. |

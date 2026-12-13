@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import math
 import os
 import sys
 
@@ -132,13 +133,20 @@ class _SocratesRadiationBase(TendencyComponent):
                     f"seed must be an integer or None, got {type(seed).__name__}"
                 )
             seed_int = int(seed)
-            if not -(2**31) <= seed_int < 2**31:
-                raise OverflowError(f"seed {seed_int} does not fit in int32")
+            # Upstream socrates_cloud_gen takes abs(seed), which overflows for INT32_MIN.
+            if not -(2**31) < seed_int < 2**31:
+                raise OverflowError(
+                    f"seed {seed_int} must satisfy -2**31 < seed < 2**31"
+                )
             self._seed: int | None = seed_int
         else:
             self._seed = None
 
         decorr = float(cloud_vertical_decorr)
+        if not math.isfinite(decorr):
+            raise ValueError(
+                f"cloud_vertical_decorr must be finite, got {cloud_vertical_decorr!r}"
+            )
         if method == "exponential_random" and decorr <= 0.0:
             raise ValueError(
                 "cloud_vertical_decorr must be > 0 when cloud_overlap_method='exponential_random'"
@@ -276,7 +284,7 @@ class _SocratesRadiationBase(TendencyComponent):
         res = getattr(self, "_resource", None)
         return res.handle if res is not None else 0
 
-    def _prepare_common_inputs(self, state: dict) -> tuple[int, int, dict]:
+    def _prepare_common_inputs(self, state: dict) -> tuple[int, int, dict, np.ndarray]:
         p_layer = np.asarray(state["air_pressure"], dtype=np.float64)
         p_level = np.asarray(state["air_pressure_on_interface_levels"], dtype=np.float64)
         t_layer = np.asarray(state["air_temperature"], dtype=np.float64)
