@@ -1,5 +1,6 @@
 """Tests for climt_fortran._socrates handle management, metadata, and error paths."""
 
+import importlib.util
 import os
 from pathlib import Path
 import shutil
@@ -9,7 +10,12 @@ import numpy as np
 from numpy.testing import assert_allclose, assert_array_equal
 import pytest
 
-from climt_fortran import _socrates
+if importlib.util.find_spec("climt_fortran._socrates_cffi") is None:
+    if os.environ.get("CLIMT_REQUIRE_FORTRAN") == "1":
+        raise ImportError("climt_fortran._socrates_cffi does not exist")
+    pytest.skip("climt_fortran._socrates_cffi is not built", allow_module_level=True)
+
+from climt_fortran import _socrates  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
