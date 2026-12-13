@@ -73,6 +73,10 @@ class SocratesError(RuntimeError):
     """Error raised by the SOCRATES radiation library."""
 
 
+class SocratesFileError(SocratesError, ValueError):
+    """A SOCRATES data file failed the structural pre-check before loading."""
+
+
 class SpectrumInfo(NamedTuple):
     n_band: int
     wavelength_short: np.ndarray
@@ -120,6 +124,68 @@ def _encode_path(path) -> tuple[str, bytes]:
     return path_str, encoded
 
 
+def _directive_lines(path_str):
+    """Return the lines of a text file that start with ``*`` (stripped of trailing space)."""
+    try:
+        with open(path_str, "r", encoding="latin-1") as fh:
+            return [line.rstrip() for line in fh if line.startswith("*")]
+    except OSError:
+        # Missing/unreadable files are reported cleanly by the binder.
+        return None
+
+
+def _check_spectral_text(path_str):
+    """Reject a spectral file (and its ``_k`` file) whose blocks are not closed.
+
+    Upstream ``read_spectrum`` has no IOSTAT on most reads, so a truncated file
+    aborts the whole process; this scan catches the reachable cases first.
+    """
+    lines = _directive_lines(path_str)
+    if lines is not None:
+        open_block = None
+        for line in lines:
+            if line.startswith("*BLOCK"):
+                if open_block is not None:
+                    raise SocratesFileError(
+                        "Malformed SOCRATES spectral file %s: %r is not closed by *END"
+                        % (path_str, open_block)
+                    )
+                open_block = line
+            elif line.startswith("*END"):
+                open_block = None
+        if open_block is not None:
+            raise SocratesFileError(
+                "Malformed SOCRATES spectral file %s: %r is not closed by *END "
+                "(file truncated?)" % (path_str, open_block)
+            )
+    k_path = path_str + "_k"
+    k_lines = _directive_lines(k_path)
+    if k_lines is not None and not k_lines:
+        raise SocratesFileError(
+            "Malformed SOCRATES k-term file %s: no line starting with '*'" % k_path
+        )
+
+
+def _check_mcica_text(path_str):
+    """Reject a McICA file lacking ``*DATA`` followed later by ``*END``.
+
+    Upstream ``read_mcica_data`` loops forever on such files.
+    """
+    lines = _directive_lines(path_str)
+    if lines is None:
+        return
+    seen_data = False
+    for line in lines:
+        if line.startswith("*DATA"):
+            seen_data = True
+        elif seen_data and line.startswith("*END"):
+            return
+    raise SocratesFileError(
+        "Malformed SOCRATES McICA file %s: missing %s"
+        % (path_str, "*END after *DATA" if seen_data else "*DATA line")
+    )
+
+
 def _message_buffer():
     """Allocate output status and error message buffers for a binder call."""
     return (
@@ -143,6 +209,7 @@ def load_spectrum(path: str) -> int:
     path_str, encoded = _encode_path(path)
     if os.path.isdir(path_str):
         raise SocratesError("Spectral path is a directory: %s" % path_str)
+    _check_spectral_text(path_str)
     handle = ffi.new("int32_t *")
     n_band = ffi.new("int32_t *")
     msg_buf, msg_len, status = _message_buffer()
@@ -171,6 +238,7 @@ def load_mcica(path: str, handle: int, is_sw: bool) -> None:
         sw_flag = 1 if _int32(is_sw, "is_sw") != 0 else 0
     if os.path.isdir(path_str):
         raise SocratesError("McICA path is a directory: %s" % path_str)
+    _check_mcica_text(path_str)
     msg_buf, msg_len, status = _message_buffer()
     lib.socrates_load_mcica(
         ffi.new("char[]", encoded),
@@ -194,11 +262,13 @@ def free_spectrum(handle: int) -> None:
 def spectrum_info(handle: int) -> SpectrumInfo:
     """Return band edges (m) and RUNES absorber IDs for a loaded spectrum handle."""
     h = _int32(handle, "handle")
-    nb_alloc = max(_handle_bands.get(h, 0), 1)
+    if h not in _handle_bands:
+        raise SocratesError("invalid spectrum handle: %d" % h)
+    nb_alloc = max(_handle_bands[h], 1)
     wl_short = np.empty(nb_alloc, dtype=np.float64)
     wl_long = np.empty(nb_alloc, dtype=np.float64)
     gas_ids_buf = np.empty(NUM_GAS_IDS, dtype=np.int32)
-    n_band = ffi.new("int32_t *")
+    n_band = ffi.new("int32_t *", nb_alloc)
     n_gases = ffi.new("int32_t *")
     msg_buf, msg_len, status = _message_buffer()
     lib.socrates_spectrum_info(
@@ -216,9 +286,6 @@ def spectrum_info(handle: int) -> SpectrumInfo:
     _check_status(status, msg_buf, msg_len)
     nb = int(n_band[0])
     ng = int(n_gases[0])
-    if nb != nb_alloc:
-        wl_short = wl_short[:nb].copy()
-        wl_long = wl_long[:nb].copy()
     return SpectrumInfo(
         n_band=nb,
         wavelength_short=wl_short,

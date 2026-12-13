@@ -130,3 +130,14 @@ not module variables.)*
 | `src/radiance_core/finalise_photol_incr_mod.F90` | 76 | `REAL (RealK) :: tol = SQRT(TINY(1.0_RealK))` | No (read-only constant) |
 | `src/radiance_core/solve_band_k_eqv_scl.F90` | 550–552 | `temp_max`, `temp_max_sph`, `eps` | No (read-only constants) |
 | `src/radiance_core/sum_k.F90` | 69 | `REAL(RealK) :: eps = 1.0E-08_RealK` | No (read-only constant) |
+
+## Malformed input files
+
+Upstream `read_spectrum.F90` has many `READ`s without `IOSTAT`, and
+`def_mcica.F90::read_mcica_data` loops forever when a file lacks `*DATA` or a
+closing `*END` (the host `ereport` returns instead of stopping). The vendored
+sources are not changed. Instead `climt_fortran._socrates` scans the text
+before calling the binder: every `*BLOCK` in a spectral file must be closed by
+`*END`, the `_k` file must contain a `*` directive line, and a McICA file must
+contain `*DATA` followed by `*END`. Other malformed-file paths in the upstream
+readers can still abort the process.

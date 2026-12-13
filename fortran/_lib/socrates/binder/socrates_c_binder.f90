@@ -4,6 +4,11 @@
 ! OpenMP thread controls via bind(c) entry points. Every routine takes
 ! pointer arguments (int32_t / double / char) and captures SOCRATES errors
 ! recorded in ereport_mod rather than allowing Fortran STOP or unit I/O.
+! Limitation: upstream read_spectrum / read_mcica_data still perform
+! unchecked READs, so some malformed files can abort the process or (for
+! McICA) loop forever.  climt_fortran._socrates pre-checks the file structure
+! in Python to catch the reachable cases; other malformed inputs may still
+! abort.
 
 module socrates_c_binder
 
@@ -335,7 +340,7 @@ contains
       wavelength_long, max_gases, gas_ids, n_gases, status, message, &
       message_len) bind(c)
     integer(c_int32_t), intent(in) :: handle
-    integer(c_int32_t), intent(out) :: n_band
+    integer(c_int32_t), intent(inout) :: n_band
     real(c_double), intent(out) :: wavelength_short(*)
     real(c_double), intent(out) :: wavelength_long(*)
     integer(c_int32_t), intent(in) :: max_gases
@@ -345,9 +350,13 @@ contains
     character(kind=c_char), intent(out) :: message(*)
     integer(c_int32_t), intent(inout) :: message_len
 
-    integer :: h, nb, ng, i
+    integer :: h, nb, ng, i, capacity
 
+    ! n_band is the caller's wavelength buffer capacity on entry and the
+    ! band count on return.  capacity <= 0 is a size query: only n_band is
+    ! written and the wavelength buffers are never touched.
     call ereport_clear()
+    capacity = int(n_band)
     n_band = 0_c_int32_t
     n_gases = 0_c_int32_t
     status = 0_c_int32_t
@@ -362,6 +371,19 @@ contains
     h = int(handle)
     nb = slots(h)%spec%basic%n_band
     ng = slots(h)%spec%gas%n_absorb
+
+    if (capacity <= 0) then
+      n_band = int(nb, c_int32_t)
+      call clear_message(message, message_len)
+      return
+    end if
+
+    if (nb > capacity) then
+      status = 1_c_int32_t
+      call set_message('SOCRATES_SPECTRUM_INFO: wavelength buffers smaller than n_band', &
+                       message, message_len)
+      return
+    end if
 
     if (ng > int(max_gases)) then
       status = 1_c_int32_t

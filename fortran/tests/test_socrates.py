@@ -1140,3 +1140,123 @@ def test_socrates_not_slower_than_bare():
                 % (call, wrapper[call], bare[call], ratio)
             )
     assert not failures, "; ".join(failures)
+
+
+def _raw_spectrum_info(h, capacity, buf_len):
+    """Call the binder's spectrum_info directly with a given wavelength capacity."""
+    ffi, lib = _socrates.ffi, _socrates.lib
+    wl_short = np.full(buf_len, -7.0)
+    wl_long = np.full(buf_len, -7.0)
+    gas_ids = np.zeros(_socrates.NUM_GAS_IDS, dtype=np.int32)
+    n_band = ffi.new("int32_t *", capacity)
+    n_gases = ffi.new("int32_t *")
+    msg_buf, msg_len, status = _socrates._message_buffer()
+    lib.socrates_spectrum_info(
+        ffi.new("int32_t *", h), n_band,
+        ffi.from_buffer("double[]", wl_short), ffi.from_buffer("double[]", wl_long),
+        ffi.new("int32_t *", _socrates.NUM_GAS_IDS), ffi.from_buffer("int32_t[]", gas_ids),
+        n_gases, status, msg_buf, msg_len,
+    )
+    msg = ffi.string(msg_buf, max(0, int(msg_len[0]))).decode()
+    return int(status[0]), int(n_band[0]), wl_short, wl_long, msg
+
+
+def test_spectrum_info_size_query_and_capacity():
+    h = _socrates.load_spectrum(str(FIXTURES / "sp_lw_ga9"))
+    try:
+        for cap in (0, -5):
+            status, nb, ws, wl, _ = _raw_spectrum_info(h, cap, 1)
+            assert status == 0 and nb == 9
+            assert ws[0] == -7.0 and wl[0] == -7.0  # buffers untouched
+        status, nb, ws, wl, msg = _raw_spectrum_info(h, 8, 9)
+        assert status == 1 and "smaller than n_band" in msg
+        assert np.all(ws == -7.0) and np.all(wl == -7.0)
+        status, nb, ws, _, _ = _raw_spectrum_info(h, 9, 9)
+        assert status == 0 and nb == 9 and np.all(ws > 0)
+    finally:
+        _socrates.free_spectrum(h)
+
+
+def test_spectrum_info_unknown_handle_raises():
+    h = _socrates.load_spectrum(str(FIXTURES / "sp_lw_ga9"))
+    try:
+        del _socrates._handle_bands[h]
+        with pytest.raises(_socrates.SocratesError, match="invalid spectrum handle"):
+            _socrates.spectrum_info(h)
+    finally:
+        _socrates._handle_bands[h] = 9
+        _socrates.free_spectrum(h)
+
+
+def _run_isolated(code, timeout=60):
+    """Run code in a fresh interpreter so a hang or Fortran abort cannot kill pytest."""
+    import subprocess
+    return subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True, timeout=timeout
+    )
+
+
+def _expect_file_error(code):
+    proc = _run_isolated(code)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert "RAISED" in proc.stdout, proc.stdout + proc.stderr
+
+
+def _mcica_code(fixtures, mcica_path):
+    return (
+        "from climt_fortran import _socrates\n"
+        "h = _socrates.load_spectrum(%r)\n"
+        "try:\n"
+        "    _socrates.load_mcica(%r, h, is_sw=False)\n"
+        "except ValueError as e:\n"
+        "    assert isinstance(e, _socrates.SocratesError)\n"
+        "    assert %r in str(e)\n"
+        "    print('RAISED', e)\n"
+        % (str(fixtures / "sp_lw_ga9"), str(mcica_path), str(mcica_path))
+    )
+
+
+def test_empty_mcica_file_raises(tmp_path):
+    bad = tmp_path / "mcica_empty"
+    bad.write_text("")
+    _expect_file_error(_mcica_code(FIXTURES, bad))
+
+
+def test_spectral_file_as_mcica_raises():
+    _expect_file_error(_mcica_code(FIXTURES, FIXTURES / "sp_sw_ga9"))
+
+
+def test_mcica_without_end_raises(tmp_path):
+    bad = tmp_path / "mcica_noend"
+    text = (FIXTURES / "mcica_data").read_text()
+    bad.write_text(text[: text.index("\n*END")])
+    _expect_file_error(_mcica_code(FIXTURES, bad))
+
+
+def test_truncated_spectral_file_raises(tmp_path):
+    bad = tmp_path / "sp_lw_trunc"
+    bad.write_bytes((FIXTURES / "sp_lw_ga9").read_bytes()[:3000])
+    shutil.copy(FIXTURES / "sp_lw_ga9_k", tmp_path / "sp_lw_trunc_k")
+    code = (
+        "from climt_fortran import _socrates\n"
+        "try:\n"
+        "    _socrates.load_spectrum(%r)\n"
+        "except ValueError as e:\n"
+        "    assert 'not closed by *END' in str(e)\n"
+        "    print('RAISED', e)\n" % str(bad)
+    )
+    _expect_file_error(code)
+
+
+def test_k_file_without_directives_raises(tmp_path):
+    shutil.copy(FIXTURES / "sp_lw_ga9", tmp_path / "sp_lw_x")
+    (tmp_path / "sp_lw_x_k").write_text("")
+    code = (
+        "from climt_fortran import _socrates\n"
+        "try:\n"
+        "    _socrates.load_spectrum(%r)\n"
+        "except ValueError as e:\n"
+        "    assert 'sp_lw_x_k' in str(e)\n"
+        "    print('RAISED', e)\n" % str(tmp_path / "sp_lw_x")
+    )
+    _expect_file_error(code)
