@@ -82,6 +82,7 @@ paths against the recipe's directory.
 | `line_profile` | `"voigt"` or `"co2_perrin_hartmann_1989"` (Voigt × χ, `-lp 2`) |
 | `subtract_cutoff_value` | subtract the line value at the cut-off (`-k`). As in SOCRATES, applied to H2O only |
 | `foreign_continuum` | H2O only: `"mt_ckd"` or `"mt_ckd_closure"`, MT_CKD 4.3 foreign continuum added to the line k (`-x`) |
+| `continuum_bands` | bands where `subtract_cutoff_value` and `foreign_continuum` apply (default: all the gas's `bands`); elsewhere the gas is fitted without `-k -x`, as the reference SW scripts do for H2O in the visible (a separate Ccorr_k call) |
 | `source` | `"linepyline"` (HITRAN 2024 netCDF, isotopologue 1 only; default) or a HITRAN `.par` path |
 | `bands` | bands the gas has k-terms in (default all) |
 | `[xsc.<GAS>] file` | HITRAN `.xsc` cross-sections; added to the gas's line k, or the gas's only absorption (then also `max_path_kg_m2`, `resolution_cm1`, `tolerance`); `bands` |
@@ -104,6 +105,17 @@ zero across a band.
 
 ## Recipes
 
+Each recipe's `notes` list where it differs from the reference, and its
+comments give the Ccorr_k option each key stands for.
+
 - `recipes/trappist1e_lw17.toml`: Giri's TRAPPIST-1e LW (17 bands), with MT_CKD
-  H2O continua and k_eqv_scl gas order; differences from his script are in its
-  `notes`.
+  H2O continua and k_eqv_scl gas order.
+- `recipes/trappist1e_sw42.toml`: Giri's TRAPPIST-1e SW (42 bands, TRAPPIST-1
+  weighting); H2O without `-k -x` in bands 1-6, as his script.
+- `recipes/mars_lw17.toml`, `recipes/mars_sw42.toml`: the THAI/ROCKE-3D DSA Mars
+  LW file and SOCRATES's Sun-weighted `sp_sw_42_dsa_mars_sun_so2` (without SO2);
+  CO2 self-broadening fractions {0.9, 1}, H2O-H2O overlap 1.
+- `recipes/earth_ga9_lw.toml`, `recipes/earth_ga9_sw.toml`: GA9's bands (with
+  its exclusions), lookup grid, absorbers per band and block 4 order, for H2O,
+  CO2, O3, CH4 (+ O2 lines, O3 and O2 cross-sections in the SW), with
+  tolerance ranking instead of GA9's binning.
