@@ -13,7 +13,7 @@ Where our files miss the targets, the cause is the absorption data or line setti
 | miss | cause | status |
 |---|---|---|
 | Earth LW surface down −8.0 W m⁻² | H₂O self continuum: MT_CKD 4.3 (the spec's choice) is weaker than GA9's CAVIAR in the window | **tested** (counterfactual + band-mean k) |
-| Earth LW upper-stratosphere cooling 3.5 K/day weak at 1 hPa (+10 K in RE) | CO₂ band 4 (590–750 cm⁻¹) k-terms. Our line data hold only the main isotopologue, and GA9 uses its own tabulated Wenyi scaling in this band | the band-4 CO₂ terms are **tested** as the cause; the isotopologues are **supported** (LBL), not shown by a flux counterfactual |
+| Earth LW upper-stratosphere cooling 3.5 K/day weak at 1 hPa (+10 K in RE) | CO₂ band 4 (590–750 cm⁻¹): linepyline's line data hold only the main isotopologue | **tested**: rebuilding band 4 with all 12 isotopologues closes 87 % of the band-4 cooling gap; the rest (≤ 13 %) is GA9's Wenyi scaling and other line-data differences |
 | TRAPPIST 1 bar CO₂ (Ben2, Hab2): OLR +5.6 / +4.5, surface down −9.0 / −3.8 W m⁻² | CO₂ line k-terms in the bands either side of 15 µm. Ours follow Giri's script (100 cm⁻¹ line cut-off), while Giri's compiled file matches a ~300 cm⁻¹ cut-off | **tested** (swap + LBL at both cut-offs); why Giri's compiled file differs from his script is **suspected** |
 | RE temperature misses on the dry TRAPPIST columns, with heating errors ≤ 0.015 K/day | weak radiative damping: the equilibrium shift is −J⁻¹ ΔH | **tested** (the linear response reproduces the full RE shift to ≤ 0.6 K) |
 
@@ -79,20 +79,30 @@ So our file follows MT_CKD, and GA9's CAVIAR self continuum is 15–40 % stronge
 
 The remaining +2.4 W m⁻² is what is left once the self continuum is removed from both files. It is from the foreign continuum (MT_CKD vs CAVIAR) and the lines; these were not separated.
 
-### 1b. Earth LW upper stratosphere: CO₂ band 4 (cause tested, isotopologues supported)
+### 1b. Earth LW upper stratosphere: CO₂ band 4 and the missing isotopologues (tested)
 
-Above 10 hPa our file cools 3.5 K/day less at 1.1 hPa, and 4.26 K/day of that is in band 4. These differences are outside the spec's heating target (below 10 hPa), but they set the RE stratosphere (§3).
+Above 10 hPa our file cools 3.5 K/day less than GA9 at 1.1 hPa. 4.26 K/day of that is in band 4. These differences lie outside the spec's heating target, which applies below 10 hPa, but they set the RE stratosphere (§3).
 
-- **Knockout of CO₂.** Mean band-4 CO₂ cooling above 10 hPa is −5.93 K/day in our file and −7.36 K/day in GA9, so ours is 19 % weaker. Total CO₂ cooling at 1.1 hPa is −21.2 (ours), −25.4 (GA9) and −25.7 K/day (RRTMG).
-- **Swap (tested).** Our file with GA9's band-4 CO₂ terms: the band-4 heating difference above 0.01 p_s falls from 4.26 to 0.04 K/day. The total difference at 1.1 hPa falls from 3.52 to 0.72 K/day; the rest is band 1 H₂O (0.38) and band 6 O₃ (0.14).
-- **GA9's terms are special.** GA9's band-4 CO₂ uses scaling function 4, `ip_scale_wenyi`: tabulated p, T scaling, `scale_absorb.F90:238-257`. It is not a fit to plain line data.
-- **Our terms reproduce our lines.** At 100 Pa and 260 K, our band-4 transmission matches the LBL from linepyline's lines with RMS 0.0004.
-- **The lines lack the minor isotopologues.** linepyline's CO₂ file holds isotopologue 1 only. HITRAN isotopologues 2–4, fetched for 565–775 cm⁻¹, add 1.6 % of the band intensity.
-  - The LBL with all four lowers the band transmission at u = 10⁻² kg m⁻², which is roughly the CO₂ column above 1 hPa.
-  - Absorptance goes from 1.75 % to 2.13 %, +22 %. At 10⁻¹ kg m⁻² it goes from 4.7 % to 6.0 %, +27 %.
-  - This is the same size as the 19 % cooling deficit.
+- **Knockout of CO₂.** Mean band-4 CO₂ cooling above 10 hPa:
 
-  This is **supporting evidence, not a flux counterfactual**. Joy decided (14 Dec 2026) to rebuild band 4 from a full-isotopologue `.par`; that rebuild is the test.
+  | file | cooling |
+  |---|---|
+  | ours | −5.93 K/day |
+  | GA9 | −7.36 K/day |
+
+  Ours is 19 % weaker.
+- **Swap of k-terms.** Our file with GA9's band-4 CO₂ terms: the band-4 heating difference falls from 4.26 to 0.04 K/day. So the band-4 CO₂ terms carry the whole difference.
+- **Our terms reproduce our lines.** At 100 Pa and 260 K, our band-4 transmission matches the line-by-line transmission from the same lines with RMS 0.0004.
+- **Rebuild with all isotopologues (the counterfactual).** linepyline's CO₂ lines are isotopologue 1 only. `earth_ga9_lw_iso` takes band-4 CO₂ lines from HITRAN 2024 with all 12 isotopologues, through `source_by_band`. The extra isotopologues add 1.6 % of the band intensity. Every other fit is identical to `earth_ga9_lw`; the cache shows only CO₂ band 4 refitted. The rebuilt terms match the all-isotopologue line-by-line transmission with RMS 0.0006.
+
+  | quantity | ours (main isotopologue) | ours (all isotopologues) | GA9 |
+  |---|---|---|---|
+  | band-4 CO₂ cooling, mean above 10 hPa | −5.93 K/day | −7.17 K/day | −7.36 K/day |
+  | band-4 heating difference vs GA9, max above 0.01 p_s | 4.26 K/day | 0.59 K/day | – |
+  | total heating difference vs GA9 at 1.1 hPa | 3.52 K/day | 0.38 K/day | – |
+
+  The isotopologues close 87 % of the band-4 cooling gap.
+- **What is left.** At most 0.19 K/day mean, 13 % of the gap. GA9 uses its own tabulated scaling in this band (`ip_scale_wenyi`, `scale_absorb.F90:238-257`), and line mixing and HITRAN version differences may also contribute. These were not separated.
 
   Figure: `kdist_lbl_checks.png`, last two panels.
 
@@ -209,7 +219,20 @@ Until the TRAPPIST SW file is built, the TRAPPIST runs pair our LW file with Gir
 | trappist_hab2 | ours_lw+ref_sw | 303.29 | 194.4 / 194.4 | -4.82 | 5.01 | 1.01 | ref (308.11 K) | **no** |
 | trappist_* | ours, ref_lw+ours_sw | pending — file not built yet | | | | | | |
 
-**Earth.** The whole miss comes from our LW file: `ours_lw+ref_sw` gives −2.71 K at the surface, while `ref_lw+ours_sw` gives +0.09 K. The colder surface is the weaker self continuum (§1a). The +10 K at 1–2 hPa is the weaker CO₂ band-4 cooling (§1b). Our SW file passes on its own.
+**Earth.** The whole miss comes from our LW file: `ours_lw+ref_sw` gives −2.71 K at the surface, while `ref_lw+ours_sw` gives +0.09 K. The colder surface is the weaker self continuum (§1a).
+
+The stratosphere was +10.5 K warmer than GA9's at 1.4 hPa because CO₂ band 4 cooled too little (§1b). With band 4 rebuilt from all isotopologues (schemes `iso` and `iso_lw+ref_sw`):
+- At 1.4 hPa the difference is +2.9 K.
+- From 4 to 20 hPa it is within ±0.5 K.
+- At 1.1 hPa the heating difference at GA9's equilibrium falls from 2.6 to 0.9 K/day.
+- The surface temperature is −2.48 K, still a miss from the self continuum.
+
+| scheme | Ts − Ts(GA9) | troposphere max abs ΔT | above max abs ΔT |
+|---|---|---|---|
+| iso | −2.48 K | 1.80 K | 2.97 K (120 hPa) |
+| iso_lw+ref_sw | −2.56 K | 1.81 K | 2.57 K (120 hPa) |
+
+Above 50 hPa the `iso` stratosphere is closer to GA9's than RRTMG's is (RRTMG − GA9 is −2 to −4 K). Our SW file passes on its own.
 
 **Why small heating errors give large RE errors (tested).** At the base scheme's equilibrium x_b, its tendency H_b(x_b) is zero, while the other scheme's is ΔH = H_s(x_b). To first order the other scheme's equilibrium is
 
@@ -251,7 +274,7 @@ Spec target: within a factor of about 1.5 of the reference.
 | LW flux within 2 W m⁻² | **miss**: Earth (sfc net −8.1), TRAPPIST Ben2 (−9.0), Hab2 (−3.8) | self continuum data (Earth); CO₂ line cut-off (TRAPPIST) | tested |
 | SW flux within 2 % | met (Earth) | | |
 | HR within 0.3 K/day below 0.01 p_s | **miss** by 0.01 at Earth LW's lowest layer (0.31) | self continuum | tested (counterfactual) |
-| HR above 0.01 p_s (no target) | Earth LW 3.5 K/day at 1 hPa | CO₂ band 4: GA9's Wenyi scaling and our missing isotopologues | cause tested; isotopologue share supported |
+| HR above 0.01 p_s (no target) | Earth LW 3.5 K/day at 1 hPa; 0.38 K/day with band-4 CO₂ from all isotopologues | missing CO₂ isotopologues (87 % of the band-4 gap); the remainder is GA9's Wenyi scaling and other line-data differences | tested (rebuild) |
 | Overlap below 0.1 p_s | met everywhere (≤ 0.035 K/day) | | |
 | Overlap above 0.1 p_s, 10 % | **miss** in Earth LW b7 and TRAPPIST Ben2/Hab2 b1, equally in the reference files | `k_eqv_scl` with CIA/weak bands | tested (identical in the reference) |
 | RE Ts within 2 K | **miss**: Earth −2.6, Ben2 −4.0, Hab2 −4.8 | the same flux misses | tested (linear response) |
@@ -261,7 +284,7 @@ Spec target: within a factor of about 1.5 of the reference.
 ## Decisions (Joy, 14 Dec 2026)
 
 1. **CO₂ line cut-off for the TRAPPIST and Mars recipes: keep Giri's script value, 100 cm⁻¹.** The Ben2/Hab2 differences against Giri's compiled file (§1d) are expected.
-2. **CO₂ isotopologues: rebuild Earth LW CO₂ band 4 from a full-isotopologue HITRAN `.par`.** That rebuild tests §1b at flux level. Result: pending.
+2. **CO₂ isotopologues: use a full-isotopologue HITRAN `.par` for CO₂.** Done for Earth LW band 4 in `earth_ga9_lw_iso`; it closes 87 % of the gap (§1b). Still open: whether to make it the default Earth LW file, and whether to use it in CO₂ bands 3, 5 and 6 and in the other planets' recipes. Those need a fetch covering their windows and a refit of those (band, CO₂) fits only.
 3. **H₂O self continuum: MT_CKD 4.3 stays.** The Earth LW surface bias is recorded as a known bias in §1a.
 
 ## Running the pending rows

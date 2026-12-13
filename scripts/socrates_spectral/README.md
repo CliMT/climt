@@ -84,6 +84,7 @@ paths against the recipe's directory.
 | `foreign_continuum` | H2O only: `"mt_ckd"` or `"mt_ckd_closure"`, MT_CKD 4.3 foreign continuum added to the line k (`-x`) |
 | `continuum_bands` | bands where `subtract_cutoff_value` and `foreign_continuum` apply (default: all the gas's `bands`); elsewhere the gas is fitted without `-k -x`, as the reference SW scripts do for H2O in the visible (a separate Ccorr_k call) |
 | `source` | `"linepyline"` (HITRAN 2024 netCDF, isotopologue 1 only; default) or a HITRAN `.par` path |
+| `source_by_band` | `{band = source}`: lines for those bands from another source (e.g. a HITRAN `.par` with every isotopologue); other bands use `source` and keep their cached fits |
 | `bands` | bands the gas has k-terms in (default all) |
 | `[xsc.<GAS>] file` | HITRAN `.xsc` cross-sections; added to the gas's line k, or the gas's only absorption (then also `max_path_kg_m2`, `resolution_cm1`, `tolerance`); `bands` |
 | `[continua.<G1>-<G2>] source` | `"mt_ckd_self"` (H2O-H2O) or `"hitran_cia"` (`file` = `.cia`) |
