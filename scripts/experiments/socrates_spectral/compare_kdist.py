@@ -5,8 +5,8 @@ Subcommands
   band-mean transmission T(u) = sum_i w_i exp(-k_i(p, T) u) of one gas in one
   band, ours vs the reference file, with k_i(p, T) interpolated as SOCRATES
   does (inter_pt_lookup.F90: linear in ln p and in T on each pressure's T
-  row, linear in gas fraction; analytic power-law and power-quad scaling for
-  reference terms that are not lookup tables). With ``--lbl`` (linepyline
+  row, linear in gas fraction; analytic scaling (scale_absorb.F90 functions 1-3, 6, 7;
+  no Doppler offset) for reference terms that are not lookup tables). With ``--lbl`` (linepyline
   env) also the line-by-line truth from our own line data and recipe
   settings, T(u) = sum_nu W(nu) exp(-k(nu) u) / sum_nu W(nu), W = Planck
   (or stellar) weight; this tests each file against the line data it was
@@ -14,9 +14,17 @@ Subcommands
 - ``lines <recipe> --gas CO2 --band B [--source PATH]``: lines in the band's
   window [lo - cutoff, hi + cutoff] per HITRAN isotopologue and their summed
   intensity, for linepyline and an optional .par file.
+- ``terms <recipe>``: number of k-terms per band and absorber, ours vs the
+  reference file (spec target: within a factor ~1.5).
 - ``knockout <recipe> --column C --gas G``: flux change from setting one gas
   to zero, ours vs reference (k_eqv_scl), per band. Measures how much a gas
   contributes in each file, e.g. CH4 in GA9 LW, O2 in GA9 SW band 1.
+- ``swap <recipe> --column C --swap 5:CO2 9:CO2-CO2 ...``: copies of our
+  file with the k-terms of the listed (band, absorber) pairs taken from the
+  reference file (same lookup grids required), and the flux change. If the
+  ours-minus-reference difference in a band disappears when one absorber's
+  terms are swapped, that absorber's k-terms caused it. ``--swap none``
+  writes an unchanged copy (control: rewriting changes no flux).
 - ``nocontinuum <recipe> --column C [--bands 5,6,7]``: writes copies of both
   files without the H2O self continuum in the chosen bands (ours: the
   H2O-H2O block 19 terms; GA9: the block 8/9 self continuum) and compares
@@ -38,9 +46,10 @@ import sys
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from columns import BUILT, FIGURES, FILES, column, heating_rate, socrates_fluxes  # noqa: E402
+from columns import (BUILT, FIGURES, FILES, band_heating_rate, column, heating_rate,  # noqa: E402
+                     socrates_fluxes)
 
-from scripts.socrates_spectral.__main__ import SHORT  # noqa: E402
+from scripts.socrates_spectral.__main__ import SHORT, _gas_name  # noqa: E402
 from scripts.socrates_spectral.recipe import Recipe  # noqa: E402
 from scripts.socrates_spectral.specfile import read_spectral_file, write_spectral_file  # noqa: E402
 
@@ -101,8 +110,20 @@ def k_terms(spec, band, gas, p, T, gf=0.0):
     elif g.scale_fn == 2:                         # power law in p, quadratic in T
         d = T / g.t_ref - 1.0
         s = (p / g.p_ref) ** sp[:, 0] * (1.0 + sp[:, 1] * d + sp[:, 2] * d * d)
-    else:
-        raise NotImplementedError(f"scaling function {g.scale_fn}")
+    elif g.scale_fn == 3:                         # ip_scale_doppler_quad (offset in parameter 2)
+        d = T / g.t_ref - 1.0
+        s = ((p + sp[:, 1]) / (g.p_ref + sp[:, 1])) ** sp[:, 0] * (1.0 + sp[:, 2] * d + sp[:, 3] * d * d)
+    elif g.scale_fn == 6:                         # ip_scale_dbl_pow_law, switch at p = sp[4]
+        hi = p > sp[:, 4]
+        s = (p / sp[:, 4]) ** np.where(hi, sp[:, 2], sp[:, 0]) * \
+            (T / sp[:, 5]) ** np.where(hi, sp[:, 3], sp[:, 1])
+    elif g.scale_fn == 7:                         # ip_scale_dbl_pow_quad, switch at p = sp[6]
+        hi = p > sp[:, 6]
+        d = T / sp[:, 7] - 1.0
+        s = np.where(hi, (p / sp[:, 6]) ** sp[:, 3] * (1.0 + sp[:, 4] * d + sp[:, 5] * d * d),
+                     (p / sp[:, 6]) ** sp[:, 0] * (1.0 + sp[:, 1] * d + sp[:, 2] * d * d))
+    else:                                         # 4 = Wenyi tables (scale_wenyi), 5 = SES2, ...
+        raise NotImplementedError(f"scaling function {g.scale_fn} (rad_pcf.F90 ip_scale_*)")
     return np.asarray(g.k, float) * s, np.asarray(g.w, float)
 
 
@@ -126,7 +147,7 @@ def transmission(kw, u):
     return np.exp(-np.outer(u, k)) @ w
 
 
-def lbl_transmission(recipe, gas, band, p, T, gf, u, no_chi=False, cutoff=None):
+def lbl_transmission(recipe, gas, band, p, T, gf, u, no_chi=False, cutoff=None, source=None):
     """Line-by-line band-mean transmission from our line data with the
     recipe's settings (lines, foreign continuum, cross-sections)."""
     from scripts.socrates_spectral import build, continua, lbl, lines, sources
@@ -137,7 +158,7 @@ def lbl_transmission(recipe, gas, band, p, T, gf, u, no_chi=False, cutoff=None):
     excl = build._excluded_ranges(recipe, band, bands_mod.wavelength_to_cm1(recipe.bands_m))
     nu, keep = bands_mod.band_grid(lo, hi, lg.resolution, excl)
     cut = lg.cutoff if cutoff is None else cutoff
-    ll = lines.load_lines(gas, lo - cut, hi + cut, lg.source)
+    ll = lines.load_lines(gas, lo - cut, hi + cut, lg.source if source is None else source)
     sub, frn = build._line_options(recipe, gas, band)
     k = np.zeros(nu.size)
     if ll.nu.size:
@@ -192,8 +213,12 @@ def cmd_transmission(a):
     u = np.geomspace(max_path * 1e-8, max_path, 41)
     curves = {}
     for lab, s in (("ours", so), ("ref", sr)):
-        kw = (cont_terms(s, a.band, gas, a.t) if is_cont
-              else k_terms(s, a.band, gas, a.p, a.t, a.gf))
+        try:
+            kw = (cont_terms(s, a.band, gas, a.t) if is_cont
+                  else k_terms(s, a.band, gas, a.p, a.t, a.gf))
+        except NotImplementedError as e:
+            print(f"  {lab}: {gas} band {a.band} not evaluated: {e}")
+            continue
         if kw is None:
             print(f"  {lab}: no {gas} k-terms in band {a.band}")
             continue
@@ -205,7 +230,8 @@ def cmd_transmission(a):
     if a.lbl:
         curves["lbl"], kn = (lbl_cont_transmission(recipe, gas, a.band, a.t, u) if is_cont
                              else lbl_transmission(recipe, gas, a.band, a.p, a.t, a.gf, u,
-                                                   no_chi=a.no_chi, cutoff=a.cutoff))
+                                                   no_chi=a.no_chi, cutoff=a.cutoff,
+                                                   source=a.source))
         print(f"  lbl  {gas} band {a.band}: {kn.size} points, k mean {kn.mean():.3e}, "
               f"median {np.median(kn):.3e}, max {kn.max():.3e} m2/kg")
     for x in (1e-6, 1e-5, 1e-4, 1e-3, 1e-2, 1e-1, 1.0):
@@ -218,7 +244,7 @@ def cmd_transmission(a):
                 i = int(np.argmax(np.abs(d)))
                 print(f"   {lab} - lbl: max |dT| {abs(d[i]):.4f} at u = {u[i]:.3e} {unit}, "
                       f"RMS {np.sqrt(np.mean(d ** 2)):.4f}")
-    np.savez(os.path.join(_out_dir(), f"kdist_{a.recipe}_b{a.band}_{gas}_p{a.p:g}_T{a.t:g}_gf{a.gf:g}{'_nochi' if a.no_chi else ''}{f'_cut{a.cutoff:g}' if a.cutoff else ''}.npz"),
+    np.savez(os.path.join(_out_dir(), f"kdist_{a.recipe}_b{a.band}_{gas}_p{a.p:g}_T{a.t:g}_gf{a.gf:g}{_tag(a)}.npz"),
              u=u, **curves)
     try:
         import matplotlib
@@ -233,9 +259,47 @@ def cmd_transmission(a):
     ax.set_title(f"{a.recipe} band {a.band} {gas}, p={a.p:g} Pa, T={a.t:g} K, gf={a.gf}")
     ax.grid(alpha=0.3); ax.legend()
     os.makedirs(FIGURES, exist_ok=True)
-    fn = os.path.join(FIGURES, f"kdist_{a.recipe}_b{a.band}_{gas}_p{a.p:g}_T{a.t:g}_gf{a.gf:g}{'_nochi' if a.no_chi else ''}{f'_cut{a.cutoff:g}' if a.cutoff else ''}.png")
+    fn = os.path.join(FIGURES, f"kdist_{a.recipe}_b{a.band}_{gas}_p{a.p:g}_T{a.t:g}_gf{a.gf:g}{_tag(a)}.png")
     fig.tight_layout(); fig.savefig(fn, dpi=110); plt.close(fig)
     print(f"  figure {fn}")
+
+
+def _tag(a):
+    """File-name suffix for the LBL variants."""
+    return ((("_nochi" if a.no_chi else "") + (f"_cut{a.cutoff:g}" if a.cutoff else "")
+             + ("_" + os.path.basename(a.source).split(".")[0] if a.source else "")))
+
+
+def cmd_terms(a):
+    """k-term counts per band: gases (block 5) and generalised continua
+    (block 19); the reference's legacy block 9 continua have one term each."""
+    for recipe in a.recipe:
+        _, ours, ref = FILES[recipe]
+        print(f"== k-terms per band, {recipe}: ours / reference (ratio)")
+        so, sr = read_spectral_file(ours), read_spectral_file(ref)
+        names = {}
+        for lab, s in (("ours", so), ("ref", sr)):
+            for g in s.gas_k:
+                names.setdefault((g.band, _gas_name(s.gases[g.gas_index - 1])), {})[lab] = len(g.w)
+            for c in s.cont_k:
+                g1, g2 = s.continua[c.cont_index - 1]
+                key = (c.band, f"{_gas_name(s.gases[g1 - 1])}-{_gas_name(s.gases[g2 - 1])}")
+                names.setdefault(key, {})[lab] = len(c.w)
+        tot = {"ours": 0, "ref": 0}
+        worst = []
+        for (band, gas), d in sorted(names.items()):
+            o, r = d.get("ours", 0), d.get("ref", 0)
+            tot["ours"] += o
+            tot["ref"] += r
+            ratio = o / r if r else float("inf")
+            if o and r:
+                worst.append((max(ratio, 1 / ratio), band, gas, o, r))
+            print(f"  band {band:2d} {gas:8s} {o:4d} / {r:4d}" + (f"  ({ratio:.2f})" if r else ""))
+        worst.sort(reverse=True)
+        n_out = sum(1 for w in worst if w[0] > 1.5)
+        print(f"  total {tot['ours']} / {tot['ref']}; (band, absorber) pairs outside a factor 1.5: "
+              f"{n_out} of {len(worst)}; worst: "
+              + ", ".join(f"b{b} {g} {o}/{r}" for _, b, g, o, r in worst[:5]))
 
 
 def _out_dir():
@@ -336,6 +400,80 @@ def _drop_self_continuum(spec, bands):
     return s
 
 
+def _swap_terms(ours, ref, pairs):
+    """Copy of ``ours`` with ref's k-terms for each (band, absorber) pair;
+    absorber "CO2" (gas, block 5) or "CO2-CO2" (continuum, block 19)."""
+    s = copy.deepcopy(ours)
+
+    def same_grid(*names):
+        for name in names:
+            a, b = getattr(s, name), getattr(ref, name)
+            if (a is None) != (b is None) or (a is not None and (
+                    np.shape(a) != np.shape(b) or not np.allclose(a, b, rtol=1e-6))):
+                raise ValueError(f"{name} differs between the files: terms cannot be swapped")
+    for band, name in pairs:
+        if "-" in name:
+            t1, t2 = (TYPE[x] for x in name.upper().split("-"))
+
+            def cidx(sp):
+                return next(j for j, (g1, g2) in enumerate(sp.continua, 1)
+                            if {sp.gases[g1 - 1], sp.gases[g2 - 1]} == {t1, t2})
+            jo, jr = cidx(s), cidx(ref)
+            same_grid("cont_lookup_t")
+            new = copy.deepcopy(next(c for c in ref.cont_k if c.band == band and c.cont_index == jr))
+            new.cont_index = jo
+            if new.overlap:
+                new.overlap = s.gases.index(ref.gases[new.overlap - 1]) + 1
+            s.cont_k = [c for c in s.cont_k if not (c.band == band and c.cont_index == jo)] + [new]
+            if jo not in s.band_continua[band - 1]:
+                s.band_continua[band - 1].append(jo)
+        else:
+            t = TYPE[name.upper()]
+            io, ir = s.gases.index(t) + 1, ref.gases.index(t) + 1
+            new = copy.deepcopy(next(g for g in ref.gas_k if g.band == band and g.gas_index == ir))
+            new.gas_index = io
+            if new.lookup is not None:           # analytic scaling needs no grid
+                same_grid("lookup_p", "lookup_t")
+                if new.lookup.ndim == 4:
+                    same_grid("gas_fractions")
+            s.gas_k = [g for g in s.gas_k if not (g.band == band and g.gas_index == io)] + [new]
+            if io not in s.band_gases[band - 1]:
+                s.band_gases[band - 1].append(io)
+    s.gas_k.sort(key=lambda g: (g.band, s.band_gases[g.band - 1].index(g.gas_index)))
+    s.cont_k.sort(key=lambda c: (c.band, s.band_continua[c.band - 1].index(c.cont_index)))
+    s.sub_band_k_text, s.nd_sub_band_gas = None, None
+    return s
+
+
+def cmd_swap(a):
+    src, ours, ref = FILES[a.recipe]
+    col = column(a.column)
+    so, sr = read_spectral_file(ours), read_spectral_file(ref)
+    d = os.path.join(OUT, "swap")
+    os.makedirs(d, exist_ok=True)
+    pairs = [] if a.swap == ["none"] else [(int(x.split(":")[0]), x.split(":")[1]) for x in a.swap]
+    tag = "_".join(x.replace(":", "") for x in a.swap)
+    new = os.path.join(d, f"{a.recipe}_swap_{tag}")
+    write_spectral_file(_swap_terms(so, sr, pairs), new)
+    res = {lab: _src_fluxes(src, col, path, col["gases"])
+           for lab, path in (("ours", ours), ("swapped", new), ("ref", ref))}
+    ur, dr, ubr, dbr = res["ref"]
+    print(f"== {a.recipe} on {a.column} (k_eqv_scl): ours with the reference's terms for {a.swap}")
+    for lab in ("ours", "swapped"):
+        u, dn, ub, db = res[lab]
+        print(f"  {lab:8s} - ref: TOA up {u[0] - ur[0]:+7.3f}, sfc down {dn[-1] - dr[-1]:+7.3f} W m-2")
+        print("           TOA up per band: " + " ".join(f"{x:+.2f}" for x in ub[0] - ubr[0]))
+        print("           sfc dn per band: " + " ".join(f"{x:+.2f}" for x in db[-1] - dbr[-1]))
+        hb = band_heating_rate(col["p_level"], db, ub, col["g"], col["cp"]) - \
+            band_heating_rate(col["p_level"], dbr, ubr, col["g"], col["cp"])
+        h = hb.sum(axis=1)
+        p_lay = 0.5 * (col["p_level"][1:] + col["p_level"][:-1])
+        top = p_lay < 0.01 * col["p_level"][-1]
+        i = int(np.argmax(np.abs(h)))
+        print(f"           heating max |d| {abs(h[i]):.3f} K/day at {p_lay[i] / 100:.3g} hPa; "
+              "per band max |d| above 0.01 ps: " + " ".join(f"{x:.2f}" for x in np.abs(hb[top]).max(axis=0)))
+
+
 def cmd_nocontinuum(a):
     src, ours, ref = FILES[a.recipe]
     col = column(a.column)
@@ -428,14 +566,20 @@ def main():
     t.add_argument("--lbl", action="store_true")
     t.add_argument("--no-chi", action="store_true", help="LBL without the CO2 chi factor")
     t.add_argument("--cutoff", type=float, help="LBL line cut-off (cm-1) instead of the recipe's")
+    t.add_argument("--source", help="LBL line source (HITRAN .par path) instead of the recipe's")
     li = sub.add_parser("lines")
     li.add_argument("recipe"); li.add_argument("--gas", required=True)
     li.add_argument("--band", type=int, nargs="+", required=True); li.add_argument("--source")
+    tm = sub.add_parser("terms")
+    tm.add_argument("recipe", nargs="+")
     k = sub.add_parser("knockout")
     k.add_argument("recipe"); k.add_argument("--column", required=True)
     k.add_argument("--gas", required=True)
     k.add_argument("--top-hr", type=float, help="also per-band heating above this p (hPa)")
     k.add_argument("--rrtmg", action="store_true", help="also RRTMG (climt-dev, Earth)")
+    sw_ = sub.add_parser("swap")
+    sw_.add_argument("recipe"); sw_.add_argument("--column", required=True)
+    sw_.add_argument("--swap", nargs="+", required=True, help="BAND:ABSORBER ... or none")
     n = sub.add_parser("nocontinuum")
     n.add_argument("recipe"); n.add_argument("--column", required=True)
     n.add_argument("--bands", required=True)
@@ -445,7 +589,7 @@ def main():
     pl = sub.add_parser("plot")
     pl.add_argument("npz", nargs="+"); pl.add_argument("--out", required=True)
     a = ap.parse_args()
-    {"transmission": cmd_transmission, "lines": cmd_lines, "knockout": cmd_knockout,
+    {"transmission": cmd_transmission, "lines": cmd_lines, "terms": cmd_terms, "swap": cmd_swap, "knockout": cmd_knockout,
      "nocontinuum": cmd_nocontinuum, "selfcont": cmd_selfcont, "plot": cmd_plot}[a.cmd](a)
 
 

@@ -202,7 +202,7 @@ def _text(res):
     for which, d in res["overlap"].items():
         for lab, e in d.items():
             b = e["band"]
-            below = (f"below 0.1ps {b['abs_below']:.3f} K/day (band {b['band_below']}, "
+            below = (f"below 0.1ps {b['abs_below']:.4f} K/day (band {b['band_below']}, "
                      f"{b['p_below'] / 100:.3g} hPa)" if "abs_below" in b else "below: -")
             out.append(f"  overlap {which:4s} {lab:13s} vs exact: {below}; above {100 * b['rel_above']:.1f} % "
                        f"(band {b['band_above']}, {b['p_above'] / 100:.3g} hPa, |d| {b['abs_at_rel_above']:.3f} "

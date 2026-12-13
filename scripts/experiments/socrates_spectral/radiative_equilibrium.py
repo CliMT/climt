@@ -117,6 +117,44 @@ def solve(col, f, tol=1e-3, max_iter=200, refresh=4, dt0=1.0, verbose=True):
     return x, h, fl, log
 
 
+def jacobian(col, f, x, dx=0.05):
+    """d(tendency)/dx (K/day per K) by one-sided differences of the full
+    (LW + SW) tendency at state x = (t_layer, t_surface)."""
+    base = tendency(col, f(col, x[:-1], x[-1]))
+    jac = np.empty((x.size, x.size))
+    for k in range(x.size):
+        xp = x.copy()
+        xp[k] += dx
+        jac[:, k] = (tendency(col, f(col, xp[:-1], xp[-1])) - base) / dx
+    return base, jac
+
+
+def linear_response(column_name, scheme, base="ref"):
+    """Does a small heating difference explain the equilibrium difference?
+
+    At the base scheme's equilibrium x_b (where its tendency H_b(x_b) = 0),
+    the other scheme's tendency is dH = H_s(x_b). To first order its
+    equilibrium is x_b + dx with J dx = -dH, J = dH_b/dx the base scheme's
+    radiative damping matrix. Prints dH, the predicted dx = -J^-1 dH and the
+    dx found by the full run, and the radiative damping time -1/J_kk."""
+    col = column(column_name)
+    res = json.load(open(os.path.join(BUILT, "task9", f"re_{column_name}.json")))
+    xb = np.append(res[base]["t_layer"], res[base]["t_surface"])
+    xs = np.append(res[scheme]["t_layer"], res[scheme]["t_surface"])
+    _, jac = jacobian(col, flux_function(base, col), xb)
+    dh = tendency(col, flux_function(scheme, col)(col, xb[:-1], xb[-1]))
+    pred = -np.linalg.solve(jac, dh)
+    p = np.append(np.asarray(res[base]["p_layer"]), col["p_level"][-1]) / 100.0
+    print(f"== linear response, {column_name}: {scheme} vs {base} equilibrium")
+    print("   p (hPa)   dH (K/day)  damping time (days)  dT predicted  dT actual (K)")
+    for k in range(xb.size):
+        print(f"   {p[k]:8.3g}  {dh[k]:+10.4f}  {-1 / jac[k, k]:12.1f}  {pred[k]:+12.2f}  {xs[k] - xb[k]:+10.2f}")
+    trop = np.append(p[:-1] > 0.2 * col["p_level"][-1] / 100.0, True)
+    err = np.abs(pred - (xs - xb))[trop]
+    print(f"   troposphere + surface: max |dT actual| {np.abs(xs - xb)[trop].max():.2f} K, "
+          f"max |predicted - actual| {err.max():.2f} K; max |dH| {np.abs(dh[trop]).max():.4f} K/day")
+
+
 def run(column_name, schemes):
     col = column(column_name)
     out_dir = os.path.join(BUILT, "task9")
@@ -204,6 +242,11 @@ def markdown(columns):
             continue
         res = json.load(open(path))
         col = column(cname)
+        expected = ["ref", "ours", "ours_lw+ref_sw", "ref_lw+ours_sw"] + (
+            ["rrtmg"] if cname == "earth_mls" else [])
+        for s_ in expected:
+            if s_ not in res:
+                rows.append(f"| {cname} | {s_} | pending (file not built yet) | | | | | | |")
         for base in ("ref", "rrtmg"):
             if base not in res:
                 continue
@@ -226,11 +269,16 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--column")
     ap.add_argument("--scheme", nargs="+", default=["ref", "ours"])
+    ap.add_argument("--explain", metavar="SCHEME",
+                    help="linear response of SCHEME about the ref equilibrium (needs both runs)")
     ap.add_argument("--tables", nargs="*", metavar="COLUMN",
                     help="only print the REPORT.md table for these columns")
     args = ap.parse_args()
     if args.tables is not None:
         print(markdown(args.tables or [c for v in PLANETS.values() for c in v[2]]))
+        return
+    if args.explain:
+        linear_response(args.column, args.explain)
         return
     run(args.column, args.scheme)
 
