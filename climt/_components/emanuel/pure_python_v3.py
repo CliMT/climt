@@ -130,9 +130,14 @@ class EmanuelConvectionPython(ImplicitTendencyComponent):
         self.RD = 287.04
         self.G = 9.8
         self.DELT0 = 300.0
+        # Tuning keywords set the parameters above; everything else (name,
+        # tendencies_in_diagnostics, or an unknown keyword, which raises)
+        # goes to the base class. Match on the parameter names, not hasattr:
+        # name and tendencies_in_diagnostics are sympl class attributes, and
+        # hasattr would swallow them.
         super_kwargs = {}
         for key, value in kwargs.items():
-            if hasattr(self, key):
+            if key in EmanuelParams._fields:
                 setattr(self, key, value)
             else:
                 super_kwargs[key] = value
@@ -140,6 +145,10 @@ class EmanuelConvectionPython(ImplicitTendencyComponent):
         self._lf = float(get_constant("latent_heat_of_fusion", "J/kg"))
         self._t_min = 233.15
         self._t_max = 268.15
+        # Per-instance copies: sympl's tendencies_in_diagnostics adds entries
+        # to diagnostic_properties, which would otherwise be the class dict
+        # and leak into every later instance.
+        self.diagnostic_properties = dict(self.diagnostic_properties)
         self.tendency_properties = dict(self.tendency_properties)
         if self._detrain_condensate:
             self.tendency_properties["cloud_liquid_water_mixing_ratio"] = {
