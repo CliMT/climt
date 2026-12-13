@@ -14,6 +14,9 @@ Tests skip cleanly when the downloadable spectral-file sets are unavailable
 """
 from __future__ import annotations
 
+import os
+import sys
+
 import numpy as np
 import pytest
 import sympl
@@ -29,17 +32,15 @@ from climt import (
 from climt._components.cork import CorkLongwaveRadiation, CorkShortwaveRadiation
 from climt._core import initialization as _init
 
-_MARS_ORBIT_AU = 1.523679
+sys.path.insert(
+    0, os.path.join(os.path.dirname(__file__), "..", "scripts", "experiments", "socrates_phase3")
+)
+from columns import CASE_SETUP  # noqa: E402
+from columns import populate_case_state as _populate_case_state  # noqa: E402
+from columns import sync_shared_state as _sync_shared_state  # noqa: E402
 
 CASES = {
     "trappist1e_hab1": {
-        "profile": "trappist1e",
-        "cork_lw": "trappist1e_hab1_lw",
-        "cork_sw": "trappist1e_hab1_sw",
-        "soc_lw": "sp_lw_17_trappist1e",
-        "soc_sw": "sp_sw_42_trappist1e",
-        "stellar_irradiance": 878.0,
-        "flux_adjustment": 1.0,
         # Measured: OLR 190.29 vs 254.94 W/m^2 (|dOLR|=64.66), SW_atm_abs 167.03 vs
         # 262.34 W/m^2 (|d|=95.31), SW_tot_abs 276.78 vs 540.29 W/m^2 (|d|=263.51),
         # col Q_lw -1.24 vs -1.41 K/day (|d|=0.17), col Q_sw 1.29 vs 2.03 K/day (|d|=0.74),
@@ -58,13 +59,6 @@ CASES = {
         ),
     },
     "trappist1e_hab2": {
-        "profile": "trappist1e_hab2",
-        "cork_lw": "trappist1e_hab2_lw",
-        "cork_sw": "trappist1e_hab2_sw",
-        "soc_lw": "sp_lw_17_dsa_mars",
-        "soc_sw": "sp_sw_42_dsa_mars_trappist1",
-        "stellar_irradiance": 878.0,
-        "flux_adjustment": 1.0,
         # Measured: OLR 249.12 vs 224.05 W/m^2 (|dOLR|=25.07), SW_atm_abs 103.07 vs
         # 202.75 W/m^2 (|d|=99.68), SW_tot_abs 257.47 vs 522.14 W/m^2 (|d|=264.68),
         # col Q_lw -0.46 vs -0.90 K/day (|d|=0.44), col Q_sw 0.94 vs 1.86 K/day (|d|=0.91),
@@ -83,13 +77,6 @@ CASES = {
         ),
     },
     "mars": {
-        "profile": "mars",
-        "cork_lw": "mars_lw",
-        "cork_sw": "mars_sw",
-        "soc_lw": "sp_lw_17_dsa_mars_so2",
-        "soc_sw": "sp_sw_42_dsa_mars_sun_so2",
-        "stellar_irradiance": 1361.0,
-        "flux_adjustment": (1.0 / _MARS_ORBIT_AU) ** 2,
         # Measured: OLR 132.82 vs 120.56 W/m^2 (|dOLR|=12.26), SW_atm_abs 0.000 vs
         # 4.63 W/m^2 (|d|=4.63), SW_tot_abs 310.73 vs 311.78 W/m^2 (|d|=1.05),
         # col Q_lw -0.007 vs -4.48 K/day (|d|=4.48), col Q_sw 0.000 vs +3.33 K/day (|d|=3.33),
@@ -110,73 +97,9 @@ CASES = {
 }
 
 
-def _sync_shared_state(src: dict, dst: dict) -> dict:
-    """Copy atmospheric/surface fields without overwriting band-dimensioned arrays."""
-    out = {k: (v.copy() if hasattr(v, "copy") else v) for k, v in dst.items()}
-    for key, val in src.items():
-        if key not in out:
-            continue
-        dims = getattr(val, "dims", ())
-        if "num_longwave_bands" in dims or "num_shortwave_bands" in dims:
-            continue
-        out[key] = val.copy() if hasattr(val, "copy") else val
-    return out
-
-
-def _populate_case_state(case: str, state: dict, flux_adjustment: float) -> None:
-    """Populate CORK/SOCRATES test column profile and composition for ``case``."""
-    state["zenith_angle"].values[:] = np.pi / 4
-    state["flux_adjustment_for_earth_sun_distance"].values[()] = flux_adjustment
-    for albedo_key in (
-        "surface_albedo_for_direct_shortwave",
-        "surface_albedo_for_diffuse_shortwave",
-        "surface_albedo_for_direct_near_infrared",
-        "surface_albedo_for_diffuse_near_infrared",
-    ):
-        state[albedo_key].values[:] = 0.25
-
-    if case == "trappist1e_hab1":
-        p_mid = state["air_pressure"].values[:, 0, 0]
-        state["air_temperature"].values[:, 0, 0] = np.maximum(
-            180.0, 288.0 * (p_mid / 1e5) ** 0.171
-        )
-        state["surface_temperature"].values[:] = 288.0
-        state["specific_humidity"].values[:, 0, 0] = np.maximum(
-            0.01 * (p_mid / 1e5) ** 3, 3e-6
-        )
-        state["mole_fraction_of_carbon_dioxide_in_air"].values[:] = 400e-6
-        state["mole_fraction_of_nitrogen_in_air"].values[:] = 1.0 - 400e-6
-    elif case == "trappist1e_hab2":
-        p_mid = state["air_pressure"].values[:, 0, 0]
-        state["air_temperature"].values[:, 0, 0] = np.maximum(
-            180.0, 288.0 * (p_mid / 1e5) ** (188.92 / 850.0 * 0.6)
-        )
-        state["surface_temperature"].values[:] = 288.0
-        state["specific_humidity"].values[:] = 0.0
-        state["mole_fraction_of_carbon_dioxide_in_air"].values[:] = 1.0
-        state["mole_fraction_of_nitrogen_in_air"].values[:] = 0.0
-        state["mole_fraction_of_argon_in_air"].values[:] = 0.0
-    elif case == "mars":
-        p_int = np.geomspace(610.0, 1.0, 31)
-        p_mid = np.sqrt(p_int[:-1] * p_int[1:])
-        state["air_pressure_on_interface_levels"].values[:, 0, 0] = p_int
-        state["air_pressure"].values[:, 0, 0] = p_mid
-        state["surface_air_pressure"].values[:] = 610.0
-        state["air_temperature"].values[:, 0, 0] = np.maximum(
-            140.0, 215.0 * (p_mid / 610.0) ** (191.8 / 735.0 * 0.5)
-        )
-        state["surface_temperature"].values[:] = 220.0
-        state["specific_humidity"].values[:] = 1e-5
-        state["mole_fraction_of_carbon_dioxide_in_air"].values[:] = 0.9532
-        state["mole_fraction_of_nitrogen_in_air"].values[:] = 0.027
-        state["mole_fraction_of_argon_in_air"].values[:] = 0.016
-    else:
-        raise ValueError(f"Unknown case {case!r}")
-
-
 @pytest.mark.parametrize("case", ["trappist1e_hab1", "trappist1e_hab2", "mars"])
 def test_broadband_against_cork(case):
-    cfg = CASES[case]
+    cfg = {**CASE_SETUP[case], **CASES[case]}
     prev_lw_bands = _init._num_longwave_bands
     prev_sw_bands = _init._num_shortwave_bands
     orig_stellar = sympl.get_constant("stellar_irradiance", "W/m^2")
