@@ -10,6 +10,7 @@ alone, as in a stub install, does not count.
 """
 import importlib
 import importlib.machinery
+import sys
 
 EXPECTED_INTERFACE_VERSION = 2
 MODULES = ("_emanuel_convection", "_rrtmg_lw", "_rrtmg_sw")
@@ -118,6 +119,17 @@ def load_extension(name: str):
     if name not in MODULES:
         raise ValueError("unknown Fortran extension %r; expected one of %s" % (name, ", ".join(MODULES)))
     return _load()["loaded"].get(name)
+
+
+def imported_extension(name: str):
+    """Return extension module ``name`` if it is already imported, else None.
+
+    Unlike ``load_extension`` this never imports anything, so a caller can
+    adjust extensions that are in use without loading the companion.
+    """
+    if name not in MODULES:
+        raise ValueError("unknown Fortran extension %r; expected one of %s" % (name, ", ".join(MODULES)))
+    return sys.modules.get("%s.%s" % (_PACKAGE, name))
 
 
 def unavailable_error(component: str, alternative: str | None = None) -> FortranUnavailableError:
