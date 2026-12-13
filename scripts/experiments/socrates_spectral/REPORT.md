@@ -1,0 +1,282 @@
+# SOCRATES spectral-file builder: validation (Task 9, pass 1)
+
+Date: 14 Dec 2026. Files compared: `earth_ga9_lw`, `earth_ga9_sw` and `trappist1e_lw17`. `trappist1e_sw42`, `mars_lw17` and `mars_sw42` were still building, so their rows say **pending**. To fill them in, see "Running the pending rows" at the end.
+
+## The core finding
+
+Where our files miss the targets, the cause is the absorption data or line settings that the recipe was given. It is not the k-distribution machinery.
+
+- Our k-terms reproduce line-by-line (LBL) transmission from their own line data. The RMS error in band-mean transmission is ≤ 0.009 in every band tested.
+- The overlap check passes below 0.1 p_s in every file.
+- Each miss traced so far disappears when one absorber is replaced by the reference file's version of it, by swapping k-terms or removing a continuum:
+
+| miss | cause | status |
+|---|---|---|
+| Earth LW surface down −8.0 W m⁻² | H₂O self continuum: MT_CKD 4.3 (the spec's choice) is weaker than GA9's CAVIAR in the window | **tested** (counterfactual + band-mean k) |
+| Earth LW upper-stratosphere cooling 3.5 K/day weak at 1 hPa (+10 K in RE) | CO₂ band 4 (590–750 cm⁻¹) k-terms. Our line data hold only the main isotopologue, and GA9 uses its own tabulated Wenyi scaling in this band | the band-4 CO₂ terms are **tested** as the cause; the isotopologues are **supported** (LBL), not shown by a flux counterfactual |
+| TRAPPIST 1 bar CO₂ (Ben2, Hab2): OLR +5.6 / +4.5, surface down −9.0 / −3.8 W m⁻² | CO₂ line k-terms in the bands either side of 15 µm. Ours follow Giri's script (100 cm⁻¹ line cut-off), while Giri's compiled file matches a ~300 cm⁻¹ cut-off | **tested** (swap + LBL at both cut-offs); why Giri's compiled file differs from his script is **suspected** |
+| RE temperature misses on the dry TRAPPIST columns, with heating errors ≤ 0.015 K/day | weak radiative damping: the equilibrium shift is −J⁻¹ ΔH | **tested** (the linear response reproduces the full RE shift to ≤ 0.6 K) |
+
+Conventions used in every comparison:
+
+- Both files use SOCRATES's default overlap, `k_eqv_scl`. Exact random overlap (`ip_overlap_random`) of the same file is the reference for the overlap check.
+- Each column passes its own `r_gas` and `c_p`: air 287.05 / 1004, CO₂ 188.9 / 840.
+- The TRAPPIST N₂ columns (Ben1, Hab1) use N₂ values, 296.8 / 1039, following r_gas = R*/M̄. The brief lists only the air and CO₂ values, so this is an extension.
+- Spec targets stated at 10 hPa and 100 hPa are applied at 0.01 p_s and 0.1 p_s.
+- "10 % of the exact value" is taken of max(|exact|, 0.1 K/day), so that bands with near-zero heating do not count.
+- Ours-vs-reference differences under exact random overlap equal the `k_eqv_scl` ones to ≤ 0.05 W m⁻² (`compare_fluxes.json`), so only `k_eqv_scl` is tabulated.
+
+Scripts are in this directory. Output goes to `debug_data/socrates_spectral/task9/` (json and logs) and to `debug_data/socrates_spectral/figures/`.
+
+## 1. Clear-sky fluxes on the standard columns (`compare_fluxes.py`)
+
+Targets (spec): TOA and surface net flux within 2 W m⁻² (LW) or 2 % (SW) of the reference, and heating rate within 0.3 K/day below 0.01 p_s.
+
+| file | column | TOA up ours / ref | Δ TOA net | Δ sfc down | Δ sfc net | HR max abs Δ below 0.01 ps (K/day) | HR RMS Δ | flux target | HR target |
+|---|---|---|---|---|---|---|---|---|---|
+| earth_ga9_lw | earth_mls | 283.73 / 282.53 | -1.21 | -7.96 | -8.05 | 0.31 (997 hPa) | 0.77 | **no** | **no** |
+| earth_ga9_sw | earth_mls | 88.16 / 88.03 | -0.13 | +0.59 | +0.41 | 0.08 (14.3 hPa) | 0.10 | yes | yes |
+| trappist1e_lw17 | trappist_ben1 | 224.91 / 225.52 | +0.61 | +1.30 | +1.30 | 0.01 (312 hPa) | 0.01 | yes | yes |
+| trappist1e_lw17 | trappist_ben2 | 160.48 / 154.85 | -5.63 | -9.03 | -9.03 | 0.08 (984 hPa) | 0.03 | **no** | yes |
+| trappist1e_lw17 | trappist_hab1 | 194.74 / 195.43 | +0.69 | +0.91 | +0.91 | 0.02 (696 hPa) | 0.01 | yes | yes |
+| trappist1e_lw17 | trappist_hab2 | 139.88 / 135.41 | -4.47 | -3.82 | -3.82 | 0.03 (952 hPa) | 0.01 | **no** | yes |
+| trappist1e_sw42 | all | pending — file not built yet | | | | | | | |
+| mars_lw17 | mars_dry, mars_wet | pending — file not built yet | | | | | | | |
+| mars_sw42 | mars_dry, mars_wet | pending — file not built yet | | | | | | | |
+
+Earth against RRTMG uses the same gases. N₂O and CFCs are zero, and the surface emissivity is 1:
+
+| file | column | file − RRTMG | Δ TOA net | Δ sfc net | Δ sfc down | HR max abs Δ below 0.01 ps | HR RMS Δ |
+|---|---|---|---|---|---|---|---|
+| earth_ga9_lw | earth_mls | ours | -2.09 | -7.83 | -7.85 | 0.41 (11.6 hPa) | 1.04 |
+| earth_ga9_lw | earth_mls | ref | -0.88 | +0.22 | +0.11 | 0.18 (284 hPa) | 0.30 |
+| earth_ga9_sw | earth_mls | ours | -0.05 | +0.43 | +0.62 | 0.08 (11.6 hPa) | 0.14 |
+| earth_ga9_sw | earth_mls | ref | +0.09 | +0.02 | +0.03 | 0.04 (51.2 hPa) | 0.06 |
+
+GA9 and RRTMG agree with each other. The Earth LW miss is ours alone.
+
+Figures: `fluxes_<recipe>_<column>.png`. Each shows heating rates, the ours − reference difference, the worst overlap band, and the per-band TOA and surface differences.
+
+### 1a. Earth LW surface: the H₂O self continuum (tested)
+
+92 % of the surface deficit is in GA9 bands 5–7 (800–1330 cm⁻¹): −5.4, −1.4 and −1.1 W m⁻².
+
+- **Counterfactual.** Remove the H₂O self continuum from bands 2–8 of *both* files (`compare_kdist.py nocontinuum`). The ours − ref surface-down difference goes from −7.96 to +2.43 W m⁻², and band 5 goes from −5.37 to +1.40.
+- **Size.** The self continuum adds 26.3 W m⁻² to the surface downward flux in our file and 36.6 W m⁻² in GA9.
+- **Band-mean k** (`selfcont`, 296 K, m⁵ kg⁻²; ratio to MT_CKD 4.3 averaged over the same band grid):
+
+  | band | ours / MT_CKD | GA9 (CAVIAR) / MT_CKD |
+  |---|---|---|
+  | 5 | 0.91 | 1.15 |
+  | 6 | 0.99 | 1.41 |
+  | 7 | 1.01 | 0.99 |
+
+  At 260 K, GA9 is 1.22× MT_CKD in band 5 and 1.33× in band 6.
+
+So our file follows MT_CKD, and GA9's CAVIAR self continuum is 15–40 % stronger in the window. The spec chose MT_CKD, and Joy confirmed it on 14 Dec 2026, so this is a **data choice, not a builder error**.
+
+> **Known bias of the Earth LW file (MT_CKD self continuum).** Against GA9 (CAVIAR), our Earth LW file gives about 8 W m⁻² less downward longwave at the surface of a mid-latitude summer column, and its radiative equilibrium surface is about 2.6 K colder. RRTMG gives the same deficit, −7.9 W m⁻² (§1, GA9 and RRTMG agree to 0.1 W m⁻²), so the file is low against both established schemes, not only against CAVIAR. Only the comparison with GA9 was tested by counterfactual; why RRTMG's continuum is stronger than MT_CKD 4.3 in the window was not checked. The bias is largest for moist, warm columns.
+
+The remaining +2.4 W m⁻² is what is left once the self continuum is removed from both files. It is from the foreign continuum (MT_CKD vs CAVIAR) and the lines; these were not separated.
+
+### 1b. Earth LW upper stratosphere: CO₂ band 4 (cause tested, isotopologues supported)
+
+Above 10 hPa our file cools 3.5 K/day less at 1.1 hPa, and 4.26 K/day of that is in band 4. These differences are outside the spec's heating target (below 10 hPa), but they set the RE stratosphere (§3).
+
+- **Knockout of CO₂.** Mean band-4 CO₂ cooling above 10 hPa is −5.93 K/day in our file and −7.36 K/day in GA9, so ours is 19 % weaker. Total CO₂ cooling at 1.1 hPa is −21.2 (ours), −25.4 (GA9) and −25.7 K/day (RRTMG).
+- **Swap (tested).** Our file with GA9's band-4 CO₂ terms: the band-4 heating difference above 0.01 p_s falls from 4.26 to 0.04 K/day. The total difference at 1.1 hPa falls from 3.52 to 0.72 K/day; the rest is band 1 H₂O (0.38) and band 6 O₃ (0.14).
+- **GA9's terms are special.** GA9's band-4 CO₂ uses scaling function 4, `ip_scale_wenyi`: tabulated p, T scaling, `scale_absorb.F90:238-257`. It is not a fit to plain line data.
+- **Our terms reproduce our lines.** At 100 Pa and 260 K, our band-4 transmission matches the LBL from linepyline's lines with RMS 0.0004.
+- **The lines lack the minor isotopologues.** linepyline's CO₂ file holds isotopologue 1 only. HITRAN isotopologues 2–4, fetched for 565–775 cm⁻¹, add 1.6 % of the band intensity.
+  - The LBL with all four lowers the band transmission at u = 10⁻² kg m⁻², which is roughly the CO₂ column above 1 hPa.
+  - Absorptance goes from 1.75 % to 2.13 %, +22 %. At 10⁻¹ kg m⁻² it goes from 4.7 % to 6.0 %, +27 %.
+  - This is the same size as the 19 % cooling deficit.
+
+  This is **supporting evidence, not a flux counterfactual**. Joy decided (14 Dec 2026) to rebuild band 4 from a full-isotopologue `.par`; that rebuild is the test.
+
+  Figure: `kdist_lbl_checks.png`, last two panels.
+
+### 1c. Earth SW (meets the targets)
+
+The band-1 (UV) heating difference at 1.1 hPa is 0.39 K/day, against about 12 K/day of O₃ heating there. Swapping band-1 terms from GA9 into our file splits it:
+
+| swap | difference left |
+|---|---|
+| O₃ | 0.10 K/day |
+| O₂ | 0.30 K/day |
+| O₃ + O₂ | 0.00 K/day |
+
+So about 0.29 K/day comes from our O₃ cross-section terms and 0.10 K/day from our O₂ UV lines. GA9's single band-1 O₂ term absorbs nothing (knockout: 0.000 K/day). Both causes are **tested by swap**. Within O₃, the cross-section data (ser_bdm) and resolution (0.005 vs 0.01 cm⁻¹) were not separated.
+
+The earlier Task 8 figure (1.19 K/day at 336 Pa) came from a column with a higher top.
+
+### 1d. TRAPPIST 1 bar CO₂: line cut-off (tested; the reason for Giri's file is suspected)
+
+On Ben1 and Hab1 (400 ppm CO₂ in N₂) every target is met. On Ben2 (1 bar CO₂) the deficit sits in bands 4, 5, 6, 8 and 9 (400–570 and 750–1110 cm⁻¹), the far wings of the 15 µm band.
+
+- **Swap (tested).** Our file with Giri's CO₂ line terms in bands 2–6, 8 and 9:
+
+  | | TOA up | surface down |
+  |---|---|---|
+  | before | +5.63 W m⁻² | −9.03 W m⁻² |
+  | after | +0.15 W m⁻² | −0.11 W m⁻² |
+
+  Swapping the CO₂–CO₂ CIA terms in bands 1–9 changes nothing.
+- **LBL at 1 bar, 260 K, gas fraction 1** (RMS error in band-mean transmission over 10⁻³–10⁵ kg m⁻²):
+
+  | band | ours vs LBL, 100 cm⁻¹ cut-off | Giri vs LBL, 300 cm⁻¹ cut-off | Giri vs LBL, 100 cm⁻¹ cut-off |
+  |---|---|---|---|
+  | 5 | 0.009 | 0.004 | 0.13 |
+  | 8 | 0.005 | 0.004 | 0.025 |
+
+  The earlier weak-band results (bands 2–4, same tool) agree. Ours vs LBL at 100 cm⁻¹ is ≤ 0.002 RMS. Giri vs LBL at 100 cm⁻¹ is 0.004–0.13. Giri's band 3 matches a 300 cm⁻¹ LBL to 0.007.
+- **Not the line list.** Giri's `co2_hitran.par` and linepyline give the same lines in every window tested: isotopologue 1 only, identical counts and summed intensity.
+- **Not the chi factor.** LBL without the chi factor (`--no-chi`) matches ours as well.
+
+Our file follows Giri's *script*: `-c 10000.0` m⁻¹ = 100 cm⁻¹. Ccorr_k truncates each line at `line_cutoff` (`corr_k_single.f90:2077-2131`), so Ccorr_k with that script would also give a 100 cm⁻¹ file.
+
+Giri's *compiled* file also differs from his script in its continuum grid (31 T in the `_k` vs `pt_cia_1bar`, 13 T). The **suspicion** is that the compiled file was built with other settings, a cut-off of about 300 cm⁻¹ among them; this is not tested.
+
+**Decision (Joy, 14 Dec 2026): keep the script's 100 cm⁻¹ cut-off.** The TRAPPIST and Mars recipes are unchanged, and the Ben2/Hab2 misses against Giri's compiled file are expected.
+
+### 1e. CH₄ max path (Earth LW, open item from Task 8)
+
+Our recipe's CH₄ max path, 5 × 10⁻³ kg m⁻², is below the present-day column of about 10⁻² kg m⁻². The CH₄ knockout shows no effect from this:
+
+| | TOA up | surface down |
+|---|---|---|
+| ours | −2.22 | +1.16 W m⁻² |
+| GA9 | −2.10 | +0.87 W m⁻² |
+| RRTMG | −2.03 | +0.74 W m⁻² |
+
+The differences are ≤ 0.3 W m⁻², so no refit is needed for flux accuracy.
+
+## 2. Default overlap vs exact random overlap (`compare_fluxes.py`)
+
+Target (plan): the worst band heating error of `k_eqv_scl` against exact random overlap is ≤ 0.1 K/day below 0.1 p_s, and ≤ 10 % of the exact value above it. The `random_resort` columns are random overlap with resorting but no rebinning (the harness cannot set `n_esft_red`; ledger ruling).
+
+| file | column | which | k_eqv_scl below 0.1 ps (K/day, band) | k_eqv_scl above (%, band) | random_resort below | random_resort above | target met (k_eqv_scl) |
+|---|---|---|---|---|---|---|---|
+| earth_ga9_lw | earth_mls | ours | 0.013 (b4) | 65 (b7, 2.6 hPa) | 0.009 (b4) | 8 (b3, 14 hPa) | **no** |
+| earth_ga9_lw | earth_mls | ref | 0.012 (b4) | 64 (b7, 2.6 hPa) | 0.038 (b1) | 42 (b1, 2.6 hPa) | **no** |
+| earth_ga9_sw | earth_mls | ours | 0.000 (b5) | 0 (b5, 97 hPa) | 0.021 (b3) | 15 (b3, 97 hPa) | yes |
+| earth_ga9_sw | earth_mls | ref | 0.000 (b5) | 0 (b5, 97 hPa) | 0.069 (b6) | 75 (b6, 33 hPa) | yes |
+| trappist1e_lw17 | trappist_ben1 | ours | 0.008 (b1) | 5 (b1, 95 hPa) | 0.001 (b1) | 0 (b1, 95 hPa) | yes |
+| trappist1e_lw17 | trappist_ben1 | ref | 0.007 (b1) | 2 (b1, 95 hPa) | 0.001 (b1) | 0 (b1, 95 hPa) | yes |
+| trappist1e_lw17 | trappist_ben2 | ours | 0.035 (b1) | 44 (b1, 95 hPa) | 0.002 (b1) | 1 (b1, 95 hPa) | **no** |
+| trappist1e_lw17 | trappist_ben2 | ref | 0.035 (b1) | 44 (b1, 95 hPa) | 0.002 (b1) | 1 (b1, 95 hPa) | **no** |
+| trappist1e_lw17 | trappist_hab1 | ours | 0.016 (b6) | 2 (b1, 95 hPa) | 0.006 (b1) | 1 (b1, 95 hPa) | yes |
+| trappist1e_lw17 | trappist_hab1 | ref | 0.016 (b6) | 1 (b1, 95 hPa) | 0.004 (b1) | 1 (b1, 95 hPa) | yes |
+| trappist1e_lw17 | trappist_hab2 | ours | 0.017 (b12) | 24 (b1, 70 hPa) | 0.012 (b1) | 4 (b1, 70 hPa) | **no** |
+| trappist1e_lw17 | trappist_hab2 | ref | 0.017 (b12) | 24 (b1, 70 hPa) | 0.011 (b1) | 4 (b1, 70 hPa) | **no** |
+| trappist1e_sw42 | all | pending — file not built yet | | | | | |
+| mars_lw17 | all | pending — file not built yet | | | | | |
+| mars_sw42 | all | pending — file not built yet | | | | | |
+
+- **Below 0.1 p_s.** Every file meets the target. The worst error is 0.035 K/day.
+- **Above 0.1 p_s.** The misses are Earth LW band 7, TRAPPIST Ben2 and Hab2 band 1, and the reference files fail the same way.
+  - The errors are small in absolute terms: 0.069 of −0.106 K/day for Earth, and 0.044 of −0.100 and 0.024 of −0.101 K/day for TRAPPIST.
+  - For TRAPPIST band 1 the error is identical to 0.001 K/day in our file and Giri's (reordered) file. It is where `k_eqv_scl` treats the CO₂–CO₂ CIA as grey under CO₂.
+  - So the miss is a property of `k_eqv_scl` on these bands, not of our files. Meeting it would need a different default overlap, which the global constraints rule out.
+- **Earth SW.** `k_eqv_scl` is within 0.0005 K/day of exact random overlap in both files, while total fluxes differ by up to 0.1 W m⁻². Resorting without rebinning is *worse* than `k_eqv_scl` in the SW, by up to 0.07 K/day and 1.5 W m⁻² at the surface.
+
+The TRAPPIST LW reference is Giri's file with block 4 reordered (bands 6–9 and 17 CO₂ first). Its k-terms are Giri's: the file is byte-identical to `rebuilt/sp_lw_17_trappist1e`. See `docs/superpowers/specs/2026-12-13-socrates-gas-overlap-finding.md`.
+
+## 3. Radiative equilibrium (`radiative_equilibrium.py`)
+
+Targets (spec): surface temperature within 2 K and tropospheric (p > 0.2 p_s) temperatures within 3 K of the reference-file equilibrium. Earth is also compared with RRTMG.
+
+Setup:
+
+- 50 layers, fixed q(p) and the column's O₃, and a slab surface.
+- The same cos_zen, solar_irrad and albedo in every scheme; surface emissivity is 1.
+- Converged when max |dT/dt| < 10⁻³ K/day over layers and surface. Every run converged, with a final max of 1–8 × 10⁻⁴ K/day.
+
+Until the TRAPPIST SW file is built, the TRAPPIST runs pair our LW file with Giri's SW file (`ours_lw+ref_sw`), so they test the LW file alone.
+
+| column | scheme | Ts (K) | OLR / absorbed SW (W m-2) | Ts − Ts(base) (K) | troposphere max abs ΔT (K) | above max abs ΔT (K) | base | target met |
+|---|---|---|---|---|---|---|---|---|
+| earth_mls | ours | 319.80 | 251.9 / 251.9 | -2.63 | 2.05 | 10.48 | ref (322.43 K) | **no** |
+| earth_mls | rrtmg | 322.39 | 252.2 / 252.2 | -0.04 | 2.19 | 4.29 | ref (322.43 K) | yes |
+| earth_mls | ours_lw+ref_sw | 319.72 | 252.1 / 252.1 | -2.71 | 2.01 | 8.85 | ref (322.43 K) | **no** |
+| earth_mls | ref_lw+ours_sw | 322.52 | 252.0 / 252.0 | +0.09 | 0.97 | 2.46 | ref (322.43 K) | yes |
+| earth_mls | ref | 322.43 | 252.1 / 252.1 | +0.04 | 2.19 | 4.29 | rrtmg (322.39 K) | yes |
+| earth_mls | ours | 319.80 | 251.9 / 251.9 | -2.59 | 2.70 | 13.14 | rrtmg (322.39 K) | **no** |
+| mars_dry, mars_wet | all | pending — file not built yet | | | | | | |
+| trappist_ben1 | ours_lw+ref_sw | 243.24 | 171.8 / 171.8 | +0.39 | 3.23 | 2.85 | ref (242.85 K) | **no** |
+| trappist_ben2 | ours_lw+ref_sw | 263.74 | 185.8 / 185.8 | -3.96 | 2.63 | 2.31 | ref (267.70 K) | **no** |
+| trappist_hab1 | ours_lw+ref_sw | 264.80 | 184.5 / 184.5 | +0.54 | 2.69 | 2.81 | ref (264.25 K) | yes |
+| trappist_hab2 | ours_lw+ref_sw | 303.29 | 194.4 / 194.4 | -4.82 | 5.01 | 1.01 | ref (308.11 K) | **no** |
+| trappist_* | ours, ref_lw+ours_sw | pending — file not built yet | | | | | | |
+
+**Earth.** The whole miss comes from our LW file: `ours_lw+ref_sw` gives −2.71 K at the surface, while `ref_lw+ours_sw` gives +0.09 K. The colder surface is the weaker self continuum (§1a). The +10 K at 1–2 hPa is the weaker CO₂ band-4 cooling (§1b). Our SW file passes on its own.
+
+**Why small heating errors give large RE errors (tested).** At the base scheme's equilibrium x_b, its tendency H_b(x_b) is zero, while the other scheme's is ΔH = H_s(x_b). To first order the other scheme's equilibrium is
+
+  x_s − x_b ≈ −J⁻¹ ΔH,
+
+where J = ∂H_b/∂x is the base scheme's radiative damping matrix. Each diagonal entry gives a damping time −1/J_kk.
+
+| column | predicted vs full RE run | largest ΔH in the troposphere | damping times |
+|---|---|---|---|
+| Earth | within 0.07 K | | |
+| Ben1 | within 0.07 K | 0.015 K/day (surface 0.028) | 20–50 days |
+| Hab1 | within 0.09 K | | |
+| Hab2 | within 0.18 K | | |
+| Ben2 | within 0.57 K | | |
+
+`radiative_equilibrium.py --explain` prints this per layer (`task9/re_explain.log`). In the dry Ben1 troposphere these heating errors are far inside the 0.3 K/day flux target, yet they move the troposphere by 3.2 K. On weakly absorbing columns the 3 K RE target is therefore about 20× stricter than the heating-rate target. Ben1's miss (3.23 K against 3 K) is of that kind.
+
+Ben2 and Hab2 miss through the CO₂ line cut-off of §1d: the surface is 4–5 K colder because the back-radiation is 9 and 4 W m⁻² lower.
+
+**Numerics.** The solver is a pseudo-transient continuation: implicit Euler, (I/Δt − J) Δx = H, with Δt growing as the residual falls. It replaces explicit stepping of ΔT = −(g/c_p) ∂F_net/∂p · Δt. The equilibrium is the same, and the stopping test uses the true tendency. Explicit stepping would need about 10⁵ steps; this converges in 9–13 Newton-like steps.
+
+## 4. k-term counts (`compare_kdist.py terms`)
+
+Spec target: within a factor of about 1.5 of the reference.
+
+| file | total terms, ours / ref | pairs within a factor 1.5 | target |
+|---|---|---|---|
+| TRAPPIST LW | 1489 / 1474 | 82 of 85 (band, absorber) pairs | met except CO₂ in bands 2–4 |
+| Earth LW (GA9) | 645 / 166 | none of 18 | **missed** |
+| Earth SW (GA9) | 480 / 97 | 1 of 17 | **missed** |
+
+- **TRAPPIST LW.** CO₂ in bands 2–4 has 1/5, 1/3 and 16/10 terms. This is the cut-off difference of §1d: our weak-band k with a 100 cm⁻¹ cut-off needs only one grey term.
+- **Earth (GA9).** GA9 used pressure-binned (`-b`) or fixed-number (`-n`) ranking, so the spec's premise "same tolerance, same max path" does not hold. The spec's non-goal expects different term values, but the same fluxes. The cost is runtime: 4–5× the terms.
+
+## 5. Where we miss, in one place
+
+| target | result | cause | status |
+|---|---|---|---|
+| LW flux within 2 W m⁻² | **miss**: Earth (sfc net −8.1), TRAPPIST Ben2 (−9.0), Hab2 (−3.8) | self continuum data (Earth); CO₂ line cut-off (TRAPPIST) | tested |
+| SW flux within 2 % | met (Earth) | | |
+| HR within 0.3 K/day below 0.01 p_s | **miss** by 0.01 at Earth LW's lowest layer (0.31) | self continuum | tested (counterfactual) |
+| HR above 0.01 p_s (no target) | Earth LW 3.5 K/day at 1 hPa | CO₂ band 4: GA9's Wenyi scaling and our missing isotopologues | cause tested; isotopologue share supported |
+| Overlap below 0.1 p_s | met everywhere (≤ 0.035 K/day) | | |
+| Overlap above 0.1 p_s, 10 % | **miss** in Earth LW b7 and TRAPPIST Ben2/Hab2 b1, equally in the reference files | `k_eqv_scl` with CIA/weak bands | tested (identical in the reference) |
+| RE Ts within 2 K | **miss**: Earth −2.6, Ben2 −4.0, Hab2 −4.8 | the same flux misses | tested (linear response) |
+| RE troposphere within 3 K | **miss**: Ben1 3.2, Hab2 5.0 | Ben1: weak damping of ≤ 0.015 K/day errors; Hab2: cut-off | tested (linear response) |
+| k-terms within ×1.5 | met for TRAPPIST except CO₂ b2–4; **miss** for GA9 | different ranking (GA9); cut-off (TRAPPIST) | by construction |
+
+## Decisions (Joy, 14 Dec 2026)
+
+1. **CO₂ line cut-off for the TRAPPIST and Mars recipes: keep Giri's script value, 100 cm⁻¹.** The Ben2/Hab2 differences against Giri's compiled file (§1d) are expected.
+2. **CO₂ isotopologues: rebuild Earth LW CO₂ band 4 from a full-isotopologue HITRAN `.par`.** That rebuild tests §1b at flux level. Result: pending.
+3. **H₂O self continuum: MT_CKD 4.3 stays.** The Earth LW surface bias is recorded as a known bias in §1a.
+
+## Running the pending rows
+
+Once a pending `_k` file exists, run from the repository root, efficiency cores, one thread, `climt-dev` env. `$P` stands for the prefix; type it out or wrap it in a shell function:
+
+```
+P="NUMBA_NUM_THREADS=1 OMP_NUM_THREADS=1 taskpolicy -c background env PYTHONPATH=$PWD conda run -n climt-dev python scripts/experiments/socrates_spectral"
+$P/compare_fluxes.py --recipes trappist1e_sw42 mars_sw42 mars_lw17
+$P/radiative_equilibrium.py --column mars_dry --scheme ref ours ours_lw+ref_sw ref_lw+ours_sw
+$P/radiative_equilibrium.py --column mars_wet --scheme ref ours ours_lw+ref_sw ref_lw+ours_sw
+for c in trappist_ben1 trappist_ben2 trappist_hab1 trappist_hab2; do
+  $P/radiative_equilibrium.py --column $c --scheme ours ref_lw+ours_sw; done
+$P/compare_kdist.py terms trappist1e_sw42 mars_sw42 mars_lw17
+$P/compare_fluxes.py --tables; $P/radiative_equilibrium.py --tables
+```
+
+Results accumulate in `task9/compare_fluxes.json` and `task9/re_<column>.json`. The `--tables` output replaces the tables above. Mars RE must also be checked against the 1-column flux rows, since Mars SW is compared with SOCRATES's Sun-weighted `sp_sw_42_dsa_mars_sun_so2`.
