@@ -2,7 +2,7 @@
 
 The Earth LW table (`earth_low_res_lw`) is built from HITRAN 2024 line data via
 the [linepyline](https://github.com/rodrigo-caballero/linepyline) pipeline (MT_CKD 4.3
-H₂O continuum, decoupled log-X interpolation, runtime CO₂ axis). All other
+H₂O continuum, decoupled log-X interpolation, runtime CO₂ axis). The Hab1, Hab2 and Mars tables are linepyline-built (see below). The remaining
 planet tables are derived from **G. Chaverot's Zenodo dataset 16795590**
 (CC-BY 4.0, https://zenodo.org/records/16795590), re-binned to cork
 resolution by `scripts/generate_cork_tables.py`.
@@ -15,8 +15,12 @@ SW bands are unchanged across all planets: `3250, 8000, 14000, 30000` cm⁻¹.
 |---|---|---|---|---|---|
 | earth_low_res_lw.nc | Earth (CO₂ 10–10000 ppm runtime axis) | **DEFAULT** LW — 14-band candD-class, decoupled+log-X H₂O continuum, runtime CO₂ | 10…3250 (14-band) | 8 | `3192c45f2c4bad5243023177841089568270f246280bc5bbbe0dc74bac74b760` |
 | earth_low_res_sw.nc | Earth (376 ppm CO₂) | SW | 3250, 8000, 14000, 30000 | 2 | `8709799c08dfaaf015a81a931c1eec699649559803b8fd2831eeed68d6360bda` |
-| mars_lw.nc | Mars (CO₂+N₂) | LW option B | 10, 500, 800, 1800, 3250 | 2 | `94e61290e54be8f3552b7762014bc09443bd5e7f0d94d39932c726c4198d78c7` |
-| mars_sw.nc | Mars (CO₂+N₂) | SW | 3250, 8000, 14000, 30000 | 2 | `8e186ac238e1bf7f562348f3fc70bbc006358efeb4f0d26c4aab7756a73157bb` |
+| mars_lw.nc | Mars (95.32% CO₂, N₂ background; linepyline:mars) | LW, recipe R: dnu=0.1, pseudovoigt, binning=False, scenario-default continuum; copy of `mars_lw_g2.nc`; replaces the Chaverot pair: its X_CO2 axis was written as `h2o_vmr_grid`, so CORK read it from `specific_humidity` and the atmosphere was almost transparent (spec D2/§Mars tables) | 10, 500, 800, 1800, 3250 | 2 | `1098f4bfbc9b8c15c79b88f4cd95cf734aaaaae55898d31a8cd309fc28ddf9b2` |
+| mars_lw_g2.nc | as above | LW, recipe R: dnu=0.1, pseudovoigt, binning=False, scenario-default continuum | 10, 500, 800, 1800, 3250 | 2 | `1098f4bfbc9b8c15c79b88f4cd95cf734aaaaae55898d31a8cd309fc28ddf9b2` |
+| mars_lw_g8.nc | as above | LW, recipe R: dnu=0.1, pseudovoigt, binning=False, scenario-default continuum | 10, 500, 800, 1800, 3250 | 8 | `1d73ef9b8f5e4ad8217662c43301be2a8da0485c0a9a01c6f453de665b33a241` |
+| mars_sw.nc | Mars (linepyline:mars) | SW, recipe R: dnu=0.1, pseudovoigt, binning=False, scenario-default continuum; copy of `mars_sw_g2.nc`; replaces the Chaverot pair: its X_CO2 axis was written as `h2o_vmr_grid`, so CORK read it from `specific_humidity` and the atmosphere was almost transparent (spec D2/§Mars tables) | 3250, 8000, 14000, 30000 | 2 | `13d38c28cb710701c31885be1e55b79335b726c9e0c1da6a99e0ea09ae51cf6b` |
+| mars_sw_g2.nc | as above | SW, recipe R: dnu=0.1, pseudovoigt, binning=False, scenario-default continuum | 3250, 8000, 14000, 30000 | 2 | `13d38c28cb710701c31885be1e55b79335b726c9e0c1da6a99e0ea09ae51cf6b` |
+| mars_sw_g8.nc | as above | SW, recipe R: dnu=0.1, pseudovoigt, binning=False, scenario-default continuum | 3250, 8000, 14000, 30000 | 8 | `607809c30749c1243fba349edb074e32fb134a8a4ea98bdfb4a52a8fec587c0b` |
 | venus_lw.nc | Venus (H₂O+CO₂) | LW option B | 10, 500, 800, 1800, 3250 | 2 | `f308088c1cc2d6f028e44b1be3a004d4c01000d6347a4bc5bfff21dd285fe6b8` |
 | venus_sw.nc | Venus (H₂O+CO₂) | SW | 3250, 8000, 14000, 30000 | 2 | `606960889f56af3b7c49e93c728be04c1a80b5555df3643cff3af94c2adbf83f` |
 | tour_gray_lw.nc | — (synthetic) | LW gray fixture — constant k, calibrated at D = 2 to `tau_inf = 4` | 10, 3250 (single band) | 1 | `e3ed927874d5d7515b38a8598462a855cb51595dc585e8d02898f8ecbdc6de69` |
@@ -89,10 +93,18 @@ N2-N2, N2-CH4).
 
 | File | Atmosphere | LW bands (cm⁻¹) | SW bands (cm⁻¹) | g-pts | H2O axis | Notes |
 |---|---|---|---|---|---|---|
-| trappist1e_hab1_lw.nc | THAI Hab1: N2 + 400 ppm CO2 + H2O | 10, 500, 1250, 2500, 3250 | — | 2 | yes | Covers THAI Ben1 (radiation identical). |
-| trappist1e_hab1_sw.nc | as above | — | 3250, 8000, 14000, 30000 | 2 | yes | Stellar source from `trappist1.npz`. |
-| trappist1e_hab2_lw.nc | THAI Hab2: pure 1-bar CO2 | 10, 500, 1250, 2500, 3250 | — | 2 | no | Covers THAI Ben2. |
-| trappist1e_hab2_sw.nc | as above | — | 3250, 8000, 14000, 30000 | 2 | no | |
+| trappist1e_hab1_lw.nc | THAI Hab1: N2 + 400 ppm CO2 + H2O | 10, 500, 1250, 2500, 3250 | — | 2 | yes | recipe R: dnu=0.1, pseudovoigt, binning=False, scenario-default continuum; sha256 `f49be742e62b61ec85124fcf3ae8f828bbd2c10d62a084c6aae3893bb99fd7ca`; copy of `_g2` (default variant) |
+| trappist1e_hab1_lw_g2.nc | as above | 10, 500, 1250, 2500, 3250 | — | 2 | yes | recipe R: dnu=0.1, pseudovoigt, binning=False, scenario-default continuum; sha256 `f49be742e62b61ec85124fcf3ae8f828bbd2c10d62a084c6aae3893bb99fd7ca` |
+| trappist1e_hab1_lw_g8.nc | as above | 10, 500, 1250, 2500, 3250 | — | 8 | yes | recipe R: dnu=0.1, pseudovoigt, binning=False, scenario-default continuum; sha256 `21297a429433da6cbc56ee4276338fafce05070eeb70b73e2f8ff1e2abd991fd` |
+| trappist1e_hab1_sw.nc | as above | — | 3250, 8000, 14000, 30000 | 2 | yes | recipe R: dnu=0.1, pseudovoigt, binning=False, scenario-default continuum; sha256 `1fa721f1657157ef6c8970953e10248841a5d9530f7450395c0d0ff4822417f4`; copy of `_g2` (default variant); stellar source from `trappist1.npz` |
+| trappist1e_hab1_sw_g2.nc | as above | — | 3250, 8000, 14000, 30000 | 2 | yes | recipe R: dnu=0.1, pseudovoigt, binning=False, scenario-default continuum; sha256 `1fa721f1657157ef6c8970953e10248841a5d9530f7450395c0d0ff4822417f4`; stellar source from `trappist1.npz` |
+| trappist1e_hab1_sw_g8.nc | as above | — | 3250, 8000, 14000, 30000 | 8 | yes | recipe R: dnu=0.1, pseudovoigt, binning=False, scenario-default continuum; sha256 `4a8b4c229615e4e03a287e7f9e6dc90e2eb8157b3ce2d88c563d7fb2473da6d5`; stellar source from `trappist1.npz` |
+| trappist1e_hab2_lw.nc | THAI Hab2: pure 1-bar CO2 | 10, 500, 1250, 2500, 3250 | — | 2 | no | recipe R: dnu=0.1, pseudovoigt, binning=False, scenario-default continuum; sha256 `d5dfbe37b6805840c90705966989d299fc07e118997be3aafb12ab0615c532a3`; copy of `_g2` (default variant) |
+| trappist1e_hab2_lw_g2.nc | as above | 10, 500, 1250, 2500, 3250 | — | 2 | no | recipe R: dnu=0.1, pseudovoigt, binning=False, scenario-default continuum; sha256 `d5dfbe37b6805840c90705966989d299fc07e118997be3aafb12ab0615c532a3` |
+| trappist1e_hab2_lw_g8.nc | as above | 10, 500, 1250, 2500, 3250 | — | 8 | no | recipe R: dnu=0.1, pseudovoigt, binning=False, scenario-default continuum; sha256 `6e8d349a0754f63e4c6a804a242fecf25f315941d82cc8fbf9244ab5fd4634b0` |
+| trappist1e_hab2_sw.nc | as above | — | 3250, 8000, 14000, 30000 | 2 | no | recipe R: dnu=0.1, pseudovoigt, binning=False, scenario-default continuum; sha256 `59afd9f7d0ceceb4d83106aa7cdfcb10fb763a5d62ba946902a16e484381111c`; copy of `_g2` (default variant); stellar source from `trappist1.npz` |
+| trappist1e_hab2_sw_g2.nc | as above | — | 3250, 8000, 14000, 30000 | 2 | no | recipe R: dnu=0.1, pseudovoigt, binning=False, scenario-default continuum; sha256 `59afd9f7d0ceceb4d83106aa7cdfcb10fb763a5d62ba946902a16e484381111c`; stellar source from `trappist1.npz` |
+| trappist1e_hab2_sw_g8.nc | as above | — | 3250, 8000, 14000, 30000 | 8 | no | recipe R: dnu=0.1, pseudovoigt, binning=False, scenario-default continuum; sha256 `394a1c3640f10d212e324cbb509d81b9f98348cfcf681e22d7842605438cf9c6`; stellar source from `trappist1.npz` |
 | titan_lw.nc | 95% N2 + 5% CH4, incl. N2-N2 & N2-CH4 CIA | 10, 500, 1250, 2500, 3250 | — | 2 | no | CIA dominates rotational window (band 0). |
 | titan_sw.nc | as above | — | 3250, 8000, 14000, 30000 | 2 | no | Stellar source from `sun.npz`. |
 
@@ -108,10 +120,12 @@ below); "inferred" means the flags are the defaults at the time of the commit.
 | File | Command (`python scripts/generate_cork_tables_linepyline.py …`) | Status |
 |---|---|---|
 | earth_low_res_lw.nc (+ `.npz` via `convert_ck_table_to_npz.py`) | `--scenario earth_hifi --kind lw --ngpt 8 --dnu 0.1 --line-shape pseudovoigt --decouple-continuum` | verified on two CO₂ slices |
-| trappist1e_hab1_lw.nc | `--scenario trappist1e_hab1 --kind lw --ngpt 2 --dnu 0.5 --line-shape lorentz --binning` | inferred |
-| trappist1e_hab1_sw.nc | `--scenario trappist1e_hab1 --kind sw --ngpt 2 --dnu 0.5 --line-shape lorentz --binning` | inferred |
-| trappist1e_hab2_lw.nc | `--scenario trappist1e_hab2 --kind lw --ngpt 2 --dnu 0.5 --line-shape lorentz --binning` | verified |
-| trappist1e_hab2_sw.nc | `--scenario trappist1e_hab2 --kind sw --ngpt 2 --dnu 1.0 --line-shape lorentz --binning` | verified (bitwise); **dnu = 1.0, not 0.5** |
+| trappist1e_hab1_lw_g2.nc, trappist1e_hab1_lw_g8.nc (trappist1e_hab1_lw.nc = copy of _g2) | `scripts/experiments/socrates_phase3/build_tables.py --planet trappist1e_hab1 --kind lw` (one kappa sample; recipe R: dnu=0.1, pseudovoigt, binning=False, scenario-default continuum; source `linepyline:trappist1e_hab1`) | verified (solar-source identity, variant tests, SOCRATES broadband 2026-12-14) |
+| trappist1e_hab1_sw_g2.nc, trappist1e_hab1_sw_g8.nc (trappist1e_hab1_sw.nc = copy of _g2) | `scripts/experiments/socrates_phase3/build_tables.py --planet trappist1e_hab1 --kind sw` (one kappa sample; recipe R: dnu=0.1, pseudovoigt, binning=False, scenario-default continuum; source `linepyline:trappist1e_hab1`) | verified (solar-source identity, variant tests, SOCRATES broadband 2026-12-14) |
+| trappist1e_hab2_lw_g2.nc, trappist1e_hab2_lw_g8.nc (trappist1e_hab2_lw.nc = copy of _g2) | `scripts/experiments/socrates_phase3/build_tables.py --planet trappist1e_hab2 --kind lw` (one kappa sample; recipe R: dnu=0.1, pseudovoigt, binning=False, scenario-default continuum; source `linepyline:trappist1e_hab2`) | verified (solar-source identity, variant tests, SOCRATES broadband 2026-12-14) |
+| trappist1e_hab2_sw_g2.nc, trappist1e_hab2_sw_g8.nc (trappist1e_hab2_sw.nc = copy of _g2) | `scripts/experiments/socrates_phase3/build_tables.py --planet trappist1e_hab2 --kind sw` (one kappa sample; recipe R: dnu=0.1, pseudovoigt, binning=False, scenario-default continuum; source `linepyline:trappist1e_hab2`) | verified (solar-source identity, variant tests, SOCRATES broadband 2026-12-14) |
+| mars_lw_g2.nc, mars_lw_g8.nc (mars_lw.nc = copy of _g2) | `scripts/experiments/socrates_phase3/build_tables.py --planet mars --kind lw` (one kappa sample; recipe R: dnu=0.1, pseudovoigt, binning=False, scenario-default continuum; source `linepyline:mars`) | verified (solar-source identity, variant tests, SOCRATES broadband 2026-12-14) |
+| mars_sw_g2.nc, mars_sw_g8.nc (mars_sw.nc = copy of _g2) | `scripts/experiments/socrates_phase3/build_tables.py --planet mars --kind sw` (one kappa sample; recipe R: dnu=0.1, pseudovoigt, binning=False, scenario-default continuum; source `linepyline:mars`) | verified (solar-source identity, variant tests, SOCRATES broadband 2026-12-14) |
 | titan_lw.nc | `--scenario titan --kind lw --ngpt 2 --dnu 0.5 --line-shape lorentz --binning` | inferred |
 | titan_sw.nc | `--scenario titan --kind sw --ngpt 2 --dnu 0.5 --line-shape lorentz --binning` | inferred |
 
@@ -136,9 +150,9 @@ count and the state of the two kernel fixes below as global attributes
   fluxes. Fixed in rodrigo-caballero/linepyline#1 (commit `04540ba`).
 - Much larger than either: the binned tables are not converged in dnu.
   Halving dnu moves Hab2 surface SW by 6 W m⁻², and dropping binning moves
-  Hab2 OLR by up to 21 W m⁻². Treat the Hab1, Hab2 and Titan tables as
-  qualitative until they are rebuilt without binning and checked against
-  line-by-line fluxes.
+  Hab2 OLR by up to 21 W m⁻². Treat the Titan tables as qualitative until they are rebuilt without
+  binning and checked against line-by-line fluxes. (Hab1/Hab2 were rebuilt
+  without binning on 2026-12-14, recipe R; this caveat no longer applies to them.)
 
 THAI protocol: Turbet et al. (2022), *ApJ* 924, 10; Sergeev et al. (2022), *ApJ* 924, 11.
 Titan CIA: Karman et al. (2019), HITRAN CIA database (CC-BY).

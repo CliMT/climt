@@ -22,10 +22,7 @@ EXPECTED_TOA = {
     "trappist1e_hab2": 878.0,
 }
 
-XFAIL = {
-    "trappist1e_hab1_sw.nc": "rebuilt in Task 4",
-    "trappist1e_hab2_sw.nc": "rebuilt in Task 4",
-}
+XFAIL = {}
 
 
 def _stem(name):
