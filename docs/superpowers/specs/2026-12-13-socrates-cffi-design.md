@@ -259,8 +259,8 @@ thread-safety rule (do not call from two threads at once).
 
 ### climt components: `climt/_components/socrates/`
 
-`SocratesLongwave(spectral_file="sp_lw_ga7", ...)`,
-`SocratesShortwave(spectral_file="sp_sw_ga7", ...)`. Each loads its own
+`SocratesLongwave(spectral_file="sp_lw_ga9", ...)`,
+`SocratesShortwave(spectral_file="sp_sw_ga9", ...)`. Each loads its own
 spectrum handle in `__init__` (freed when the component is garbage-collected),
 so components with different files coexist.
 
@@ -361,14 +361,15 @@ dimension.
   `fortran/tests/test_climt_fortran.py`: `EXPECTED` gains `_socrates`;
 - the climt-fortran release workflow runs `pytest fortran/tests` without
   climt installed, so `fortran/tests/fixtures/socrates/` carries its own
-  small spectral file (the smallest that exercises LW and SW; ga7's are
-  about 0.4 MB each) and McICA file.
+  copy of the ga9 LW and SW files and `mcica_data` (3.4 MB; the same files as
+  climt's default, so the release's known-good output applies to both).
 
 ### Spectral files shipped
 
-- Earth: SOCRATES `ga7` LW and SW (`sp_lw_ga7`, `sp_sw_ga7`, their `_k`
-  files and `mcica_data_ga7`) in `climt/_data/socrates/`, the default;
-  `ga9` if its size is similar and the difference matters for the paper.
+- Earth: SOCRATES `ga9` LW and SW (`sp_lw_ga9`, `sp_sw_ga9`, their `_k`
+  files and `mcica_data`; 3.4 MB) in `climt/_data/socrates/`, the default.
+  ga9 rather than ga7 (my call): it is the newer GA configuration, the same
+  size, and the one the release's RUNES known-good output uses (below).
 - TRAPPIST-1e, both lit by TRAPPIST-1: Giri's THAI files.
   `sp_lw_17_trappist1e`/`sp_sw_42_trappist1e` (N₂ atmosphere with CO₂; pairs
   with CORK `trappist1e_hab1`) and `sp_lw_17_dsa_mars`/
@@ -410,9 +411,16 @@ dimension.
 
 - **Link test**: a Fortran test program calls RUNES through the binder on a
   fixed column, links with no undefined symbols. Confirms the vendored subset.
-- **Against the SOCRATES standalone driver**: the `runes_driver` example in
-  the release, built and run on its own column, matches the port to
-  round-off. This is the primary correctness reference for the binder.
+- **Against SOCRATES's own known-good output**: the release's
+  `examples/runes` runs `src/aux/runes_driver.f90` (a 32-layer clear-sky
+  column, ga9 files, SW with Rayleigh, LW with and without a skin
+  temperature) and ships its output for gfortran 8.1
+  (`examples/runes/gfortran_8_1_0.txt`). The driver (vendored unmodified
+  under `fortran/_lib/socrates/test/`) built against our `libsocrates.a`
+  reproduces that file to 1e-6 relative (the link test), and the binder fed
+  the same column (bottom-up, per-band albedo equal to the driver's grey
+  albedo, well-mixed gases as constant profiles) reproduces it to 1e-6 too.
+  This is the primary correctness reference for the binder.
 - **Reproduce Giri's numbers where his inputs were right**: a cloud-free
   column whose only absorbing gas is H₂O (he passes specific humidity, which
   is what RUNES takes), with the same `t_level`, density
@@ -447,8 +455,8 @@ dimension.
   this is reported, not tolerated silently.
 - **CORK against SOCRATES, by band**: see Phase 3.
 - **Argument-order test** for each entry point, as for RRTMG.
-- **Handles**: two components with different spectral files (ga7 and a
-  test file with a different band count) alternate calls and each matches
+- **Handles**: two spectra with different band counts (ga9 LW, 9 bands,
+  and ga9 SW, 6 bands) alternate calls and each matches
   its own single-component result; loading a larger file after a smaller one
   works.
 - **Error path**: a missing spectral file, a path over 254 bytes, a file
@@ -510,4 +518,3 @@ their sections.
   for the gases.
 - The ice-size definition SOCRATES ice type 8 expects.
 - The test spectral file under `fortran/tests/fixtures/socrates/`.
-- Whether `ga9` ships alongside `ga7`.
