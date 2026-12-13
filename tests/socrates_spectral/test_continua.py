@@ -158,3 +158,23 @@ def _raw_cia_values(path):
         out += [float(lines[i + 1 + j].split()[1]) for j in range(n)]
         i += 1 + n
     return np.array(out)
+
+
+@pytest.mark.parametrize("n_blocks", [3, 15, 58, 70])
+def test_coverage_groups_partition(n_blocks):
+    """Each point lands in exactly one group, whose block set is exactly the
+    blocks covering it (as np.unique(axis=0) on the coverage matrix gave),
+    also with more blocks than one 64-bit word holds."""
+    rng = np.random.default_rng(n_blocks)
+    lo = rng.uniform(0.0, 900.0, n_blocks)
+    blocks = [continua.CIABlock(T=200.0, nu=np.array([a, a + w]), sigma=np.zeros(2))
+              for a, w in zip(lo, rng.uniform(1.0, 300.0, n_blocks))]
+    nu = np.linspace(-10.0, 1300.0, 5001)
+    cover = np.array([(b.nu[0] <= nu) & (nu <= b.nu[-1]) for b in blocks])
+    seen = np.zeros(nu.size, dtype=int)
+    groups = list(continua.coverage_groups(blocks, nu))
+    for idx, sel in groups:
+        seen += sel
+        assert np.all(cover[:, sel] == np.isin(np.arange(n_blocks), idx)[:, None])
+    assert np.all(seen == 1)
+    assert len(groups) == len(np.unique(cover.T, axis=0))

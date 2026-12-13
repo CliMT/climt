@@ -32,6 +32,37 @@ class XSCBlock(NamedTuple):
     n_negative: int = 0  # number of negative values in the file (zeroed)
 
 
+def coverage_groups(blocks, nu):
+    """Group the points of ``nu`` by which blocks cover them.
+
+    Yields ``(idx, sel)``: the indices of the blocks whose range
+    ``[b.nu[0], b.nu[-1]]`` contains a point, ascending, and the boolean mask
+    of the points with exactly that set (one group per distinct set, every
+    point in one group). The coverage bits are packed into 64-bit words and
+    grouped with ``np.unique`` on those integers; ``np.unique(axis=0)`` on the
+    boolean matrix gives the same groups but sorts a structured dtype with one
+    field per block, which took minutes per call on SW bands of 1e6 points
+    (58 blocks in N2-N2_2021.cia).
+    """
+    nu = np.asarray(nu, dtype=float)
+    nb = len(blocks)
+    cover = np.array([(b.nu[0] <= nu) & (nu <= b.nu[-1]) for b in blocks],
+                     dtype=bool).reshape(nb, nu.size)
+    n_word = max(1, -(-nb // 64))
+    packed = np.zeros((nu.size, 8 * n_word), dtype=np.uint8)
+    packed[:, :-(-nb // 8) or None] = np.packbits(cover, axis=0).T
+    words = packed.view(np.uint64)                    # (n, n_word)
+    if n_word == 1:
+        uniq, inv = np.unique(words[:, 0], return_inverse=True)
+        uniq = uniq[:, None]
+    else:
+        uniq, inv = np.unique(words, axis=0, return_inverse=True)
+    inv = np.ravel(inv)
+    for ip in range(uniq.shape[0]):
+        bits = np.unpackbits(np.ascontiguousarray(uniq[ip]).view(np.uint8), count=nb)
+        yield np.flatnonzero(bits), inv == ip
+
+
 # ---------------------------------------------------------------- CIA
 def load_cia(path):
     """Read a HITRAN .cia file into blocks (fixed-width header, then nu sigma).
@@ -64,16 +95,11 @@ def cia_k(blocks, nu, T, M1, M2):
     zero where no block covers nu.
     """
     nu = np.asarray(nu, dtype=float)
-    cover = np.array([(b.nu[0] <= nu) & (nu <= b.nu[-1]) for b in blocks])
     Ts = np.array([b.T for b in blocks])
     sigma = np.zeros_like(nu)
-    pats, inv = np.unique(cover.T, axis=0, return_inverse=True)
-    inv = np.ravel(inv)
-    for ip, pat in enumerate(pats):
-        idx = np.flatnonzero(pat)
+    for idx, sel in coverage_groups(blocks, nu):
         if idx.size == 0:
             continue
-        sel = inv == ip
         x = nu[sel]
         idx = idx[np.argsort(Ts[idx], kind="stable")]
         tt = Ts[idx]
@@ -234,16 +260,11 @@ def xsc_k(blocks, nu, p, T, M):
     nu = np.asarray(nu, dtype=float)
     ptorr = p * 760.0 / 101325.0
     eps = np.finfo(float).eps
-    cover = np.array([(b.nu[0] <= nu) & (nu <= b.nu[-1]) for b in blocks])
     out = np.zeros_like(nu)
-    pats, inv = np.unique(cover.T, axis=0, return_inverse=True)
-    inv = np.ravel(inv)
-    for ip, pat in enumerate(pats):
-        idx = np.flatnonzero(pat)
+    for idx, sel in coverage_groups(blocks, nu):
         if idx.size == 0:
             continue
         pick = _select_corners(blocks, idx, ptorr, T)
-        sel = inv == ip
         x = nu[sel]
         z = [None if c is None else 1.0 for c in pick]
         xs = [0.0 if c is None else blocks[c].T for c in pick]
