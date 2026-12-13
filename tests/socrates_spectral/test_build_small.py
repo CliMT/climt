@@ -150,3 +150,42 @@ def test_continuum_bands_options_and_hash(tmp_path):
         'line_profile = "co2_perrin_hartmann_1989"\nsubtract_cutoff_value = true')),
         str(tmp_path / "r.toml"))
     assert _line_options(co2_sub, "CO2", 1) == (False, None)
+
+
+def test_source_by_band_hash_and_loader(tmp_path, monkeypatch):
+    """`source_by_band` changes the line source of one band only: that band's
+    fit loads lines from the given file and hashes differently; every other
+    band hashes exactly as a recipe without the key, so its cached fit is
+    reused."""
+    from scripts.socrates_spectral import build as build_mod
+    from scripts.socrates_spectral import lines as lines_mod
+    from scripts.socrates_spectral.build import _gas_hash
+    par = tmp_path / "co2_all_iso.par"
+    par.write_text(" 21  750.000000 1.000E-20 1.000E+00.07000.090  100.00000.75 0.000000\n")
+    tl = __import__("tomllib")
+    base = textwrap.dedent(TOY)
+    plain = Recipe.from_dict(tl.loads(base), str(tmp_path / "r.toml"))
+    over = Recipe.from_dict(tl.loads(base.replace(
+        'line_profile = "co2_perrin_hartmann_1989"',
+        f'line_profile = "co2_perrin_hartmann_1989"\nsource_by_band = {{2 = "{par.name}"}}')),
+        str(tmp_path / "r.toml"))
+    assert over.lines["CO2"].source_for(1) == "linepyline"
+    assert over.lines["CO2"].source_for(2) == str(par)
+    assert _gas_hash(over, "CO2", 1, []) == _gas_hash(plain, "CO2", 1, [])
+    assert _gas_hash(over, "CO2", 2, []) != _gas_hash(plain, "CO2", 2, [])
+
+    seen = []
+
+    def fake_load(gas, lo, hi, source):
+        seen.append(source)
+        return lines_mod._load_par(str(par), 2, 1e9, 1e9 + 1)      # no lines
+
+    monkeypatch.setattr(lines_mod, "load_lines", fake_load)
+    for band, (lo, hi) in ((1, (600.0, 700.0)), (2, (700.0, 800.0))):
+        build_mod._fit_gas(over, "CO2", band, lo, hi, [], None, {})
+    assert seen == ["linepyline", str(par)]
+
+    with pytest.raises(ValueError, match="source_by_band"):
+        Recipe.from_dict(tl.loads(base.replace(
+            "self_broadening_fractions", 'bands = [1]\nsource_by_band = {2 = "x.par"}\n'
+            "self_broadening_fractions")), str(tmp_path / "r.toml"))

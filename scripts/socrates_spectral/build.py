@@ -127,13 +127,17 @@ def _clamped_in_band(blocks, recipe: Recipe, band: int) -> bool:
 def _gas_hash(recipe: Recipe, gas: str, band: int, excluded, xsc_blocks=None) -> str:
     p = _common_payload(recipe, band, excluded)
     if gas in recipe.lines:
-        sec = {k: v for k, v in asdict(recipe.lines[gas]).items()
-               if k not in ("bands", "continuum_bands")}
+        lg = recipe.lines[gas]
+        sec = {k: v for k, v in asdict(lg).items()
+               if k not in ("bands", "continuum_bands", "source_by_band")}
+        # The source in force in this band: bands without a source_by_band
+        # entry hash exactly as before the key existed.
+        sec["source"] = lg.source_for(band)
         # The options in force in this band, so that a recipe without
         # continuum_bands hashes as before and editing it refits only the
         # bands whose options change.
         sec["subtract_cutoff"], sec["foreign_continuum"] = _line_options(recipe, gas, band)
-        sec["line_data"] = _line_data_version(recipe.lines[gas].source)
+        sec["line_data"] = _line_data_version(lg.source_for(band))
         p["lines"] = sec
     if gas in recipe.xsc:
         sec = {k: v for k, v in asdict(recipe.xsc[gas]).items() if k != "bands"}
@@ -271,7 +275,7 @@ def _fit_gas(recipe: Recipe, gas: str, band: int, lo, hi, excluded, spectrum, xs
     info = {"n_lines": 0}
     ll, frn = None, None
     if lg is not None and band in lg.bands:
-        ll = lines.load_lines(gas, lo - lg.cutoff, hi + lg.cutoff, lg.source)
+        ll = lines.load_lines(gas, lo - lg.cutoff, hi + lg.cutoff, lg.source_for(band))
         info["n_lines"] = int(ll.nu.size)
         if ll.nu.size == 0:
             ll = None
@@ -410,6 +414,8 @@ def build(recipe: Recipe, out_dir: str, *, bands: list[int] | None = None) -> st
     for g, lg in recipe.lines.items():
         if lg.source == "linepyline":
             line_notes.append(f"{g}: linepyline HITRAN 2024 netCDF lines, isotopologue 1 only")
+        for b, src in sorted(lg.source_by_band.items()):
+            line_notes.append(f"{g}: band {b} lines from {src}")
         if lg.subtract_cutoff and g != "H2O":
             msg = (f"{g}: subtract_cutoff_value ignored; SOCRATES applies the cut-off "
                    "subtraction to H2O only (corr_k_single.f90:1032)")
@@ -424,6 +430,8 @@ def build(recipe: Recipe, out_dir: str, *, bands: list[int] | None = None) -> st
                 "NUMBA_NUM_THREADS": os.environ.get("NUMBA_NUM_THREADS"),
                 "numpy": np.__version__},
         "line_data": {g: _line_data_version(lg.source) for g, lg in recipe.lines.items()},
+        "line_data_by_band": {g: {b: _line_data_version(src) for b, src in lg.source_by_band.items()}
+                              for g, lg in recipe.lines.items() if lg.source_by_band},
         "notes": list(recipe.notes) + line_notes,
         "bands": [], "finished": None, "spectral_file": None,
     }
