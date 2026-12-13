@@ -284,12 +284,35 @@ git add scripts/experiments/socrates_phase3/accuracy.py
 git commit -m "feat(socrates-phase3): g-point accuracy vs line-by-line (LW) and g32 (SW)"
 ```
 
+### Task 7a: Log-k interpolation along the H₂O axis (added 2026-12-15, Joy's decision)
+
+**Why:** Task 7 found that `interpolate_k` blends k linearly while its weight comes from log X_H₂O, on nodes a decade apart. At X = 0.0166 (Hab1 surface) that overestimates absorption ∝ X by ≈1.8× and the self-continuum ∝ X² by ≈8×. Hab1 surface down LW is +43 W/m² against line-by-line; SOCRATES agrees with line-by-line. Counterfactual, geometric interpolation along X only: OLR 261.5 / 258.9 (g2 / g8) against LBL 257.3; surface down 297.3 / 296.3 against 310.7 (was 247.1 / 353.6). Script: `scripts/experiments/socrates_phase3/logk_check.py`.
+
+**Files:** Modify every k-table lookup that interpolates along `h2o_vmr_grid`: `climt/_components/cork/optics/correlated_k.py` (numpy and any numba kernels), `climt/_components/cork/optics/correlated_k_jax.py`, `climt/_components/cork/lw/kernels_jax.py` if it interpolates itself. Test: `tests/test_cork_h2o_interpolation.py`.
+
+**Rule:** along X only: k = exp((1−f)·ln k₀ + f·ln k₁), f = (ln X − ln X₀)/(ln X₁ − ln X₀) (unchanged). If k₀ ≤ 0 or k₁ ≤ 0, fall back to the linear blend (k = 0 is legitimate: no absorber lines in a g-point). T and p interpolation are unchanged (the T, p bilinear is done first at each X node, as now). The CO₂ axis is unchanged.
+
+- [ ] **Step 1: Failing tests.** (a) Synthetic table with k ∝ X^α (α = 1 and 2) on decade nodes: interpolated k at X = 0.0166 equals the power law to 1e-10 relative, numpy and JAX. (b) A node with k = 0 gives the linear blend, no NaN or inf. (c) At an exact node X the result is unchanged from the old code. (d) numpy and JAX agree to 1e-12 on a real table (trappist1e_hab1_lw_g2.nc) for a moist column.
+- [ ] **Step 2: Implement; tests pass.**
+- [ ] **Step 3: Hab1 against line-by-line.** Run `logk_check.py` without the monkeypatch (the real code): the numbers above must come back.
+- [ ] **Step 4: Fallout.** Run `pytest tests/test_cork_*.py tests/cork_table_builder tests/test_socrates_vs_cork.py` and every Earth CORK/RCE test that loads `earth_low_res_*`. A test that now fails is not widened silently: record old vs new value; if the new value is closer to its reference, update the expected value/tolerance with reason "log-k H₂O interpolation (Phase 3 Task 7a)"; if further, stop and report.
+- [ ] **Step 5: Commit** — `fix(cork): interpolate k geometrically along the H₂O axis`
+
+### Task 7b: Finer H₂O grids for Hab1 and Mars; rerun accuracy (added 2026-12-15)
+
+**Files:** Modify `scripts/generate_cork_tables_linepyline.py` (`SCENARIOS`), rebuild via `build_tables.py`; regenerate `accuracy_*` outputs; commit `accuracy.py` and the `columns.prepare_state` change.
+
+- [ ] **Step 1:** `h2o_vmr_grid`: trappist1e_hab1 `np.logspace(-7, -1, 13)`; mars `np.logspace(-7, -3, 9)` (two nodes per decade). Update `test_mars_scenario_values` (D2 said five nodes; Joy's decision 2026-12-15 supersedes it).
+- [ ] **Step 2:** Dry run; the Hab1 SW kappa must fit: if float64 size > 6 GB (machine has 18 GB, shared), sample SW in two halves at 14000 cm⁻¹ as Task 4 step 2 allows. Delete the stale kappa caches for these two (planet, kind) pairs, or make sure the cache key includes the grid.
+- [ ] **Step 3:** Rebuild Hab1 and Mars LW and SW (shipped `_g2`, `_g8`, `sw_g32`, `_soc_g2`, `_soc_g8`); recopy `_g2` to unsuffixed; update MANIFEST SHA rows; `pytest tests/test_cork_*.py tests/cork_table_builder tests/test_socrates_vs_cork.py` (tolerances: as Task 4 step 5).
+- [ ] **Step 4:** Rerun `accuracy.py` for all three planets; commit tables, MANIFEST, `accuracy.py`, `columns.py`. Then STOP: report the LW g2 vs g8 numbers to Joy for the LW default (SW default is g8, decided).
+
 ### Task 8: Shipped default and tightened broadband tolerances (D5)
 
 **Files:**
 - Modify: `climt/_data/cork/correlated_k/{planet}_{lw,sw}.nc` (copies), `tests/test_cork_table_variants.py` (`DEFAULT_VARIANT`), `tests/test_socrates_vs_cork.py` (`CASES`), `climt/_data/cork/correlated_k/MANIFEST.md`
 
-- [ ] **Step 1: Set `DEFAULT_VARIANT` to Joy's choice; run the variant test; expect fail**
+- [ ] **Step 1: Set `DEFAULT_VARIANT` to Joy's choice (SW: g8 for all three planets, decided 2026-12-15; LW: after Task 7b); run the variant test; expect fail**
 - [ ] **Step 2: Copy the chosen `_gN` files over the unsuffixed names; run; expect pass**
 - [ ] **Step 3: Rerun the broadband test with `-s`, record numbers in `CASES` comments, set each tolerance to the measured difference plus a margin stated in the reason, rewrite each `reason`**: solar-halving and Mars-mislabel causes removed; CO₂–CO₂ CIA (Hab2), quadrature, the < 3250 cm⁻¹ stellar flux, and any cause Task 9 has already confirmed.
 - [ ] **Step 4: Run `pytest tests/test_socrates_vs_cork.py tests/test_cork_*.py -v`; expect pass**
