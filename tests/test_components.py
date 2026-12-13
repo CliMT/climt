@@ -571,11 +571,31 @@ class TestBucketHydrology(ComponentBaseColumn, ComponentBase3D):
     def get_component_instance(self):
         return BucketHydrology()
 
+    def get_1d_input_state(self, component=None):
+        state = super(TestBucketHydrology, self).get_1d_input_state(component)
+        state["area_type"].values[:] = "land"
+        return state
+
+    def get_3d_input_state(self, component=None):
+        state = super(TestBucketHydrology, self).get_3d_input_state(component)
+        state["area_type"].values[:] = "land"
+        return state
+
 
 class TestBucketHydrologyTwoLayer(ComponentBaseColumn, ComponentBase3D):
     def get_component_instance(self):
         return climt.BucketHydrology(num_layers=2,
                                      moisture_diffusion_timescale=86400.0)
+
+    def get_1d_input_state(self, component=None):
+        state = super(TestBucketHydrologyTwoLayer, self).get_1d_input_state(component)
+        state["area_type"].values[:] = "land"
+        return state
+
+    def get_3d_input_state(self, component=None):
+        state = super(TestBucketHydrologyTwoLayer, self).get_3d_input_state(component)
+        state["area_type"].values[:] = "land"
+        return state
 
 
 class TestEmanuel(ComponentBaseColumn, ComponentBase3D):

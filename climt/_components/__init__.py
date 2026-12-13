@@ -21,6 +21,13 @@ from .simple_boundary_layer import SimpleBoundaryLayer
 from .simple_physics import SimplePhysics
 from .slab_surface import SlabSurface
 from .surface_ice import IceSheet
+from .simcloud import SimCloud, HuangCondensation
+from .lagrangian_pressure_tendency import LagrangianPressureTendency
+from .surface_specific_humidity import SurfaceSpecificHumidity
+from .diagnostic_as_tendency import DiagnosticAsTendency
+from .grundner_cloud_cover import GrundnerCloudCover
+from .in_cloud_water_path import InCloudWaterPath
+from .sundqvist_condensation import SundqvistCondensation
 
 __all__ = (
     Frierson06LongwaveOpticalDepth,
@@ -47,4 +54,12 @@ __all__ = (
     LandIce,
     DataOcean,
     SimpleBoundaryLayer,
+    SimCloud,
+    HuangCondensation,
+    LagrangianPressureTendency,
+    SurfaceSpecificHumidity,
+    DiagnosticAsTendency,
+    GrundnerCloudCover,
+    InCloudWaterPath,
+    SundqvistCondensation,
 )
