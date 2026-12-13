@@ -177,7 +177,8 @@ def gas_mass_fractions(
     molar_mass_dry
         Molar mass of dry air in g mol^-1 from the active atmospheric profile.
     num_gas_ids
-        Leading gas dimension length (``climt_fortran._socrates.NUM_GAS_IDS``).
+        Leading gas dimension length (``NUM_GAS_IDS`` from the ``_socrates``
+        extension).
 
     Returns
     -------
