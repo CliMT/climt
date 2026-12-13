@@ -37,10 +37,24 @@ def overlap_codes():
             "random_resort_rebin": c.value}
 
 
+_LOADED = {}  # source -> _file_key of the file currently in that slot
+
+
+def _file_key(path):
+    """Path and modification times of a spectral file and its _k file: a file
+    rebuilt in place gets a new key, so it is read again."""
+    k = path + "_k"
+    return (os.path.abspath(path), os.path.getmtime(path),
+            os.path.getmtime(k) if os.path.exists(k) else None)
+
+
 def set_spectrum(source, path):
+    """Read ``path`` into the SW or LW slot (always reads)."""
+    _LOADED.pop(source, None)          # slot contents unknown if the read fails
     b = os.fsencode(path)
     lib().h_set_spectrum(ctypes.byref(ctypes.c_int(1 if source == "sw" else 2)),
                          ctypes.c_char_p(b), ctypes.byref(ctypes.c_int(len(b))))
+    _LOADED[source] = _file_key(path)
 
 
 def n_bands(path):
@@ -55,16 +69,13 @@ def _p(a):
     return a.ctypes.data_as(ctypes.POINTER(ctypes.c_double))
 
 
-_LOADED = {}  # source -> (path, mtime) of the file currently in that slot
-
-
 def _load(source, path):
-    """Load ``path`` into the source's slot unless it is already there."""
-    key = (os.path.abspath(path), os.path.getmtime(path), os.path.getmtime(path + "_k")
-           if os.path.exists(path + "_k") else None)
-    if _LOADED.get(source) != key:
+    """Read ``path`` into the source's slot unless it is already there.
+    Reading Giri's TRAPPIST LW file takes ~0.5-1 s against ~10 ms for a
+    k_eqv_scl column, so repeated calls (the radiative-equilibrium Jacobian)
+    must not re-read it."""
+    if _LOADED.get(source) != _file_key(path):
         set_spectrum(source, path)
-        _LOADED[source] = key
 
 
 def column_fluxes(source, spectral_file, p_level, t_level, gases_mmr, *, r_gas,

@@ -77,7 +77,7 @@ def test_r_gas_required():
         harness.column_fluxes("lw", "x", [1.0, 2.0], [200.0, 200.0], {})
 
 
-def _fresh(source, path):
+def _fresh(source):
     """Force the next column_fluxes call to read the file again."""
     harness._LOADED.pop(source, None)
 
@@ -91,7 +91,7 @@ def test_cached_load_matches_reload(ref_files):
     cached = [harness.column_fluxes("lw", f, p, t, gases, r_gas=R_AIR, gas_overlap=ov)
               for ov in seq]
     for ov, c in zip(seq, cached):
-        _fresh("lw", f)
+        _fresh("lw")
         r = harness.column_fluxes("lw", f, p, t, gases, r_gas=R_AIR, gas_overlap=ov)
         for k in ("flux_up", "flux_down", "flux_up_band", "flux_down_band"):
             np.testing.assert_array_equal(c[k], r[k])
@@ -107,3 +107,14 @@ def test_t_layer_override(ref_files):
     c = harness.column_fluxes("lw", f, p, t, gases, r_gas=R_AIR,
                               t_layer=0.5 * (t[1:] + t[:-1]) + 5.0)
     assert c["flux_up"][0] > a["flux_up"][0] + 1.0
+
+
+def test_direct_set_spectrum_invalidates_cache(ref_files):
+    """A direct set_spectrum call replaces the slot, so a later column_fluxes
+    call on the previously cached file must read it again."""
+    p, t, gases = standard_column()
+    ga9, giri = _need(ref_files["ga9_lw"]), _need(ref_files["trappist_lw"])
+    a = harness.column_fluxes("lw", ga9, p, t, gases, r_gas=R_AIR)
+    harness.set_spectrum("lw", giri)
+    b = harness.column_fluxes("lw", ga9, p, t, gases, r_gas=R_AIR)
+    np.testing.assert_array_equal(a["flux_up"], b["flux_up"])
