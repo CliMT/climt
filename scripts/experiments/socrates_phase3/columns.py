@@ -140,12 +140,23 @@ def planet_env(case: str):
         _init._num_shortwave_bands = prev_sw
 
 
+def reference_state(case: str, grid=None) -> dict:
+    """Populated column state with every SOCRATES LW + SW input (as the broadband test)."""
+    setup = CASE_SETUP[case]
+    grid = grid or get_grid(nx=1, ny=1, nz=NZ)
+    lw = SocratesLongwave(spectral_file=setup["soc_lw"], cloud_overlap_method="clear_only")
+    sw = SocratesShortwave(spectral_file=setup["soc_sw"], cloud_overlap_method="clear_only")
+    state = get_default_state([lw, sw], grid_state=grid)
+    populate_case_state(case, state, setup["flux_adjustment"])
+    return state
+
+
 def _run(case, component):
     """Run ``component`` on the planet column (call inside ``planet_env``)."""
-    setup = CASE_SETUP[case]
     grid = get_grid(nx=1, ny=1, nz=NZ)
+    ref = reference_state(case, grid)
     state = get_default_state([component], grid_state=grid)
-    populate_case_state(case, state, setup["flux_adjustment"])
+    state = sync_shared_state(ref, state)
     _, diag = component(state)
     return state, diag
 
