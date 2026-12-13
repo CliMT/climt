@@ -26,6 +26,8 @@ from ._components import (
     SimpleBoundaryLayer,
     SimplePhysics,
     SlabSurface,
+    SocratesLongwave,
+    SocratesShortwave,
 )
 from ._core import (
     CompileError,
@@ -91,6 +93,8 @@ __all__ = (
     SimplePhysics,
     RRTMGLongwave,
     RRTMGShortwave,
+    SocratesLongwave,
+    SocratesShortwave,
     CorkLongwaveRadiation,
     CorkShortwaveRadiation,
     EmanuelConvection,

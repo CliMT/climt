@@ -14,13 +14,13 @@ of ``examples/gmd_radiative_convective_unyt.py`` using only NumPy:
 5. prescribed quantities reset to their build-time values; time advanced.
 """
 import copy
-import sys
 import warnings
 
 import numpy as np
 import sympl
 
 from .compile import CompileError, compile_component
+from .fortran import openmp_modules
 from .parameters import PARALLEL_MIN_COLUMNS, with_parameters
 
 __all__ = ("ColumnModel", "RunResult", "Scenarios", "build_column_model")
@@ -165,14 +165,9 @@ def _numba():
     return numba
 
 
-def _rrtmg_openmp_modules():
-    """Loaded climt_fortran RRTMG modules that expose OpenMP thread controls."""
-    modules = []
-    for name in ("climt_fortran._rrtmg_lw", "climt_fortran._rrtmg_sw"):
-        module = sys.modules.get(name)
-        if module is not None and hasattr(module, "set_num_threads"):
-            modules.append(module)
-    return tuple(modules)
+def _openmp_modules():
+    """Loaded Fortran extension modules that expose OpenMP thread controls."""
+    return openmp_modules()
 
 
 def _choose_threads(state, threads):
@@ -334,7 +329,7 @@ class ColumnModel(object):
         if numba is not None:
             previous = numba.get_num_threads()
             numba.set_num_threads(self.threads)
-        omp_modules = _rrtmg_openmp_modules() if self.threads is not None else ()
+        omp_modules = _openmp_modules() if self.threads is not None else ()
         previous_omp = [(mod, mod.get_max_threads()) for mod in omp_modules]
         for mod in omp_modules:
             mod.set_num_threads(self.threads)

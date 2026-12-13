@@ -10,9 +10,11 @@ alone, as in a stub install, does not count.
 """
 import importlib
 import importlib.machinery
+import sys
 
 EXPECTED_INTERFACE_VERSION = 2
 MODULES = ("_emanuel_convection", "_rrtmg_lw", "_rrtmg_sw", "_socrates")
+_OPENMP_MODULES = ("_rrtmg_lw", "_rrtmg_sw", "_socrates")
 
 _PACKAGE = "climt_fortran"
 _cache = None
@@ -118,6 +120,16 @@ def load_extension(name: str):
     if name not in MODULES:
         raise ValueError("unknown Fortran extension %r; expected one of %s" % (name, ", ".join(MODULES)))
     return _load()["loaded"].get(name)
+
+
+def openmp_modules():
+    """Return already-loaded companion modules that expose OpenMP thread controls."""
+    modules = []
+    for ext in _OPENMP_MODULES:
+        module = sys.modules.get("%s.%s" % (_PACKAGE, ext))
+        if module is not None and hasattr(module, "set_num_threads"):
+            modules.append(module)
+    return tuple(modules)
 
 
 def unavailable_error(component: str, alternative: str | None = None) -> FortranUnavailableError:
