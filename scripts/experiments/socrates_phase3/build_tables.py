@@ -42,6 +42,8 @@ PLANETS = ("trappist1e_hab1", "trappist1e_hab2", "mars")
 SHIPPED_NGPT = (2, 8)
 SOC_NGPT = (2, 8)
 REF_NGPT = 32
+SPLIT_GB = 6.0  # float64 kappa above this is sampled in two halves
+SPLIT_NU = 14000.0
 
 
 def socrates_path(name):
@@ -91,10 +93,30 @@ def get_kappa(planet, kind):
     if path.exists():
         print(f"[{planet}/{kind}] reusing {path}", flush=True)
         return np.load(path, mmap_mode="r"), nu_grid
-    kappa, nu_grid = gen.sample_kappa(planet, lo, hi, **RECIPE)
-    kappa = kappa.astype(np.float32)
+    gb = np.prod(kappa_shape(planet, kind)) * 8 / 1e9
     KAPPA_DIR.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp.npy")
+    if gb > SPLIT_GB:
+        # Sample in two halves at SPLIT_NU on the same dnu grid, writing each
+        # straight into a float32 memmap, to bound peak memory.
+        dnu = RECIPE["dnu"]
+        n_lo = int(round((SPLIT_NU - lo) / dnu))
+        out = np.lib.format.open_memmap(tmp, mode="w+", dtype=np.float32,
+                                        shape=kappa_shape(planet, kind))
+        k, _ = gen.sample_kappa(planet, lo, lo + (n_lo - 1) * dnu, **RECIPE)
+        assert k.shape[-1] == n_lo
+        out[..., :n_lo] = k
+        del k
+        k, _ = gen.sample_kappa(planet, lo + n_lo * dnu, hi, **RECIPE)
+        assert n_lo + k.shape[-1] == len(nu_grid)
+        out[..., n_lo:] = k
+        del k
+        out.flush()
+        del out
+        tmp.rename(path)
+        return np.load(path, mmap_mode="r"), nu_grid
+    kappa, _ = gen.sample_kappa(planet, lo, hi, **RECIPE)
+    kappa = kappa.astype(np.float32)
     np.save(tmp, kappa)
     tmp.rename(path)
     return kappa, nu_grid

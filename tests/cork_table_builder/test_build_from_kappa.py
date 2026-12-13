@@ -72,7 +72,7 @@ def test_mars_scenario_values():
     m = gen.SCENARIOS["mars"]
     assert m["background_gas"] == "N2"
     assert m["absorbers"] == {"CO2": 0.9532}
-    np.testing.assert_array_equal(m["h2o_vmr_grid"], [1e-7, 1e-6, 1e-5, 1e-4, 1e-3])
+    np.testing.assert_array_equal(m["h2o_vmr_grid"], np.logspace(-7, -3, 9))
     np.testing.assert_array_equal(m["T_grid"], np.linspace(100.0, 320.0, 10))
     np.testing.assert_array_equal(m["p_grid"], np.logspace(-2.0, 3.5, 15))
     assert m["stellar_spectrum"] == "sun"

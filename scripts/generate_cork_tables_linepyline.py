@@ -47,7 +47,7 @@ SCENARIOS = {
     "trappist1e_hab1": dict(
         background_gas="N2",
         absorbers={"CO2": 4e-4},  # H2O handled via h2o_vmr_grid
-        h2o_vmr_grid=np.array([1e-7, 1e-5, 1e-3, 1e-2, 1e-1]),
+        h2o_vmr_grid=np.logspace(-7, -1, 13),  # two nodes per decade
         T_grid=np.linspace(150.0, 350.0, 10),
         p_grid=np.logspace(0.0, 5.05, 15),     # 1 Pa to ~1.1e5 Pa
         stellar_spectrum="trappist1",
@@ -134,7 +134,7 @@ SCENARIOS = {
     "mars": dict(
         background_gas="N2",
         absorbers={"CO2": 0.9532},
-        h2o_vmr_grid=np.array([1e-7, 1e-6, 1e-5, 1e-4, 1e-3]),
+        h2o_vmr_grid=np.logspace(-7, -3, 9),  # two nodes per decade
         T_grid=np.linspace(100.0, 320.0, 10),
         p_grid=np.logspace(-2.0, 3.5, 15),
         stellar_spectrum="sun",
