@@ -121,3 +121,32 @@ def test_hash_sees_active_sources_of_gas_with_lines_and_xsc(tmp_path):
     assert both["O3"] != lines_b1["O3"]          # band 2: lines+xsc vs xsc only
     assert both["CO2"] == lines_b1["CO2"]
     assert hashes("[1, 2]", co2_bands="[2]")["CO2"] == both["CO2"]
+
+
+def test_continuum_bands_options_and_hash(tmp_path):
+    """Outside `continuum_bands` the fit runs without -k and -x and hashes
+    differently; inside, the hash equals that of a recipe without the key, so
+    existing caches stay valid. The cut-off subtraction stays H2O-only."""
+    from scripts.socrates_spectral.build import _gas_hash, _line_options
+    text = textwrap.dedent(TOY) + textwrap.dedent("""
+    [lines.H2O]
+    max_path_kg_m2 = 1.1e3
+    cutoff_cm1 = 25.0
+    subtract_cutoff_value = true
+    foreign_continuum = "mt_ckd"
+    """)
+    tl = __import__("tomllib")
+    full = Recipe.from_dict(tl.loads(text), str(tmp_path / "r.toml"))
+    split = Recipe.from_dict(tl.loads(text + "continuum_bands = [2]\n"),
+                             str(tmp_path / "r.toml"))
+    assert _line_options(full, "H2O", 1) == (True, "mt_ckd")
+    assert _line_options(split, "H2O", 1) == (False, None)
+    assert _line_options(split, "H2O", 2) == (True, "mt_ckd")
+    assert _gas_hash(split, "H2O", 2, []) == _gas_hash(full, "H2O", 2, [])
+    assert _gas_hash(split, "H2O", 1, []) != _gas_hash(full, "H2O", 1, [])
+    assert _gas_hash(split, "CO2", 1, []) == _gas_hash(full, "CO2", 1, [])
+    co2_sub = Recipe.from_dict(tl.loads(text.replace(
+        'line_profile = "co2_perrin_hartmann_1989"',
+        'line_profile = "co2_perrin_hartmann_1989"\nsubtract_cutoff_value = true')),
+        str(tmp_path / "r.toml"))
+    assert _line_options(co2_sub, "CO2", 1) == (False, None)

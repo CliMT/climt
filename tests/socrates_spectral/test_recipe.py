@@ -68,3 +68,25 @@ max_path_kg2_m5 = 1.0e6
     r0 = _load(tmp_path, text.replace('use_line_weights_of = "H2O"',
                                       'use_line_weights_of = "H2O"\noverlap = 0'))
     assert r0.continua["H2O-H2O"].overlap == 0
+
+
+def test_continuum_bands(tmp_path):
+    """`continuum_bands`: the bands where -k and -x apply (Giri's TRAPPIST SW
+    and the Mars SW scripts fit H2O in the visible bands without them)."""
+    text = BASE + """
+[lines.H2O]
+max_path_kg_m2 = 1.1e3
+cutoff_cm1 = 25.0
+subtract_cutoff_value = true
+foreign_continuum = "mt_ckd"
+"""
+    r = _load(tmp_path, text)
+    assert r.lines["H2O"].continuum_bands == [1, 2]
+    assert r.lines["H2O"].options(1) == (True, "mt_ckd")
+    r = _load(tmp_path, text + "continuum_bands = [2]\n")
+    assert r.lines["H2O"].options(1) == (False, None)
+    assert r.lines["H2O"].options(2) == (True, "mt_ckd")
+    with pytest.raises(ValueError, match="subset"):
+        _load(tmp_path, text + "bands = [1]\ncontinuum_bands = [2]\n")
+    with pytest.raises(ValueError, match="continuum_bands"):
+        _load(tmp_path, text + "continuum_bands = [3]\n")

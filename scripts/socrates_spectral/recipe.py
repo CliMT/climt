@@ -57,7 +57,7 @@ _GRID_KEYS = {"pt_file", "pressures_pa", "temperatures_k", "continuum_pt_file",
 _WEIGHT_KEYS = {"kind", "file", "enhance"}
 _LINE_KEYS = {"max_path_kg_m2", "cutoff_cm1", "resolution_cm1", "tolerance",
               "self_broadening_fractions", "line_profile", "subtract_cutoff_value",
-              "foreign_continuum", "source", "bands"}
+              "foreign_continuum", "continuum_bands", "source", "bands"}
 _CONT_KEYS = {"source", "file", "max_path_kg2_m5", "resolution_cm1", "tolerance",
               "use_line_weights_of", "overlap", "closure", "bands"}
 _XSC_KEYS = {"file", "max_path_kg_m2", "resolution_cm1", "tolerance", "bands"}
@@ -135,6 +135,16 @@ class LineGas:
     foreign_continuum: str | None
     source: str                     # "linepyline" or a HITRAN .par path
     bands: list[int]
+    # Bands where subtract_cutoff and foreign_continuum apply (None: all).
+    continuum_bands: list[int] | None = None
+
+    def options(self, band: int) -> tuple[bool, str | None]:
+        """(subtract_cutoff, foreign_continuum) as the recipe asks for them in
+        ``band``: both off outside ``continuum_bands``. The build applies the
+        cut-off subtraction to H2O only."""
+        if self.continuum_bands is not None and band not in self.continuum_bands:
+            return False, None
+        return self.subtract_cutoff, self.foreign_continuum
 
 
 @dataclass
@@ -328,6 +338,12 @@ class Recipe:
                 raise ValueError(f"{where}.foreign_continuum: only H2O has one")
             fr = sec.get("self_broadening_fractions")
             src = sec.get("source", "linepyline")
+            gas_bands = band_list(sec.get("bands"), f"{where}.bands")
+            cont_bands = band_list(sec.get("continuum_bands", gas_bands),
+                                   f"{where}.continuum_bands")
+            if not set(cont_bands) <= set(gas_bands):
+                raise ValueError(f"{where}.continuum_bands must be a subset of the "
+                                 f"gas's bands {gas_bands}")
             lines[gas] = LineGas(
                 name=gas, max_path=float(sec["max_path_kg_m2"]),
                 cutoff=float(sec["cutoff_cm1"]),
@@ -338,7 +354,7 @@ class Recipe:
                 subtract_cutoff=bool(sec.get("subtract_cutoff_value", False)),
                 foreign_continuum=frn,
                 source=src if src == "linepyline" else resolve_path(src, base),
-                bands=band_list(sec.get("bands"), f"{where}.bands"))
+                bands=gas_bands, continuum_bands=cont_bands)
         fracs = {tuple(x.gas_fractions) for x in lines.values() if x.gas_fractions}
         if len(fracs) > 1:
             raise ValueError("every self-broadened gas must use the same "

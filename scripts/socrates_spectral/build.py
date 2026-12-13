@@ -127,8 +127,12 @@ def _clamped_in_band(blocks, recipe: Recipe, band: int) -> bool:
 def _gas_hash(recipe: Recipe, gas: str, band: int, excluded, xsc_blocks=None) -> str:
     p = _common_payload(recipe, band, excluded)
     if gas in recipe.lines:
-        sec = {k: v for k, v in asdict(recipe.lines[gas]).items() if k != "bands"}
-        sec["subtract_cutoff"] = _subtract_cutoff(recipe, gas)
+        sec = {k: v for k, v in asdict(recipe.lines[gas]).items()
+               if k not in ("bands", "continuum_bands")}
+        # The options in force in this band, so that a recipe without
+        # continuum_bands hashes as before and editing it refits only the
+        # bands whose options change.
+        sec["subtract_cutoff"], sec["foreign_continuum"] = _line_options(recipe, gas, band)
         sec["line_data"] = _line_data_version(recipe.lines[gas].source)
         p["lines"] = sec
     if gas in recipe.xsc:
@@ -207,6 +211,15 @@ def _subtract_cutoff(recipe: Recipe, gas: str) -> bool:
     return bool(g is not None and g.subtract_cutoff and gas == "H2O")
 
 
+def _line_options(recipe: Recipe, gas: str, band: int) -> tuple[bool, str | None]:
+    """(subtract the cut-off value, foreign continuum) for ``gas`` in ``band``:
+    the recipe's options inside the gas's ``continuum_bands``, both off
+    outside them (Ccorr_k run without ``-k -x`` on those bands); the cut-off
+    subtraction for H2O only."""
+    sub, frn = recipe.lines[gas].options(band)
+    return bool(sub and _subtract_cutoff(recipe, gas)), frn
+
+
 def _weight_fn(recipe: Recipe, nu, spectrum):
     if recipe.weighting == "planck":
         return lambda T: sources.planck_weight(nu, T)
@@ -262,7 +275,7 @@ def _fit_gas(recipe: Recipe, gas: str, band: int, lo, hi, excluded, spectrum, xs
         info["n_lines"] = int(ll.nu.size)
         if ll.nu.size == 0:
             ll = None
-        frn = lg.foreign_continuum
+        frn = _line_options(recipe, gas, band)[1]
     use_xsc = xs is not None and band in xs.bands
     if ll is None and frn is None and not use_xsc:
         return None, info
@@ -271,7 +284,7 @@ def _fit_gas(recipe: Recipe, gas: str, band: int, lo, hi, excluded, spectrum, xs
     n = nu.size
     info["n_nu"] = int(n)
     keep_f = keep.astype(float)
-    sub = _subtract_cutoff(recipe, gas)
+    sub = _line_options(recipe, gas, band)[0] if lg is not None else False
 
     def k_of(p, T, gf):
         if ll is not None:
