@@ -33,6 +33,9 @@ FILES = {
                      os.path.join(SOCRATES_SRC, "data", "spectra", "ga9", "sp_lw_ga9")),
     "earth_ga9_sw": ("sw", os.path.join(BUILT, "earth_ga9_sw", "sp_sw_ga9"),
                      os.path.join(SOCRATES_SRC, "data", "spectra", "ga9", "sp_sw_ga9")),
+    # Task 9 follow-up: earth_ga9_lw with CO2 band 4 from all isotopologues.
+    "earth_ga9_lw_iso": ("lw", os.path.join(BUILT, "earth_ga9_lw_iso", "sp_lw_ga9_iso"),
+                         os.path.join(SOCRATES_SRC, "data", "spectra", "ga9", "sp_lw_ga9")),
     "trappist1e_lw17": ("lw", os.path.join(BUILT, "trappist1e_lw17", "sp_lw_17_trappist1e"),
                         os.path.join(THAI, "trappist_1e", "sp_lw_17_trappist1e")),
     "trappist1e_sw42": ("sw", os.path.join(BUILT, "trappist1e_sw42", "sp_sw_42_trappist1e"),
@@ -51,6 +54,11 @@ PLANETS = {
     "trappist": ("trappist1e_lw17", "trappist1e_sw42",
                  ["trappist_ben1", "trappist_ben2", "trappist_hab1", "trappist_hab2"]),
 }
+
+# variant recipe -> planet (variants are not in PLANETS; see VARIANT_LW)
+VARIANT_PLANET = {"earth_ga9_lw_iso": "earth"}
+# RE scheme prefix -> LW variant recipe per planet ("iso" -> earth_ga9_lw_iso)
+VARIANT_LW = {"iso": {"earth": "earth_ga9_lw_iso"}}
 
 
 def ready(path: str) -> bool:

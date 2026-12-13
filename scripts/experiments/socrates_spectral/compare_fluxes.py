@@ -35,8 +35,9 @@ import time
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from columns import (BUILT, FIGURES, FILES, PLANETS, RRTMG, band_heating_rate, column,  # noqa: E402
-                     heating_rate, pruned_file, ready, socrates_fluxes)
+from columns import (BUILT, FIGURES, FILES, PLANETS, RRTMG, VARIANT_PLANET,  # noqa: E402
+                     band_heating_rate, column, heating_rate, pruned_file, ready,
+                     socrates_fluxes)
 
 OVERLAPS = ("k_eqv_scl", "random", "random_resort_rebin")
 LABEL = {"k_eqv_scl": "k_eqv_scl", "random": "random (exact)",
@@ -45,6 +46,8 @@ OUT = os.path.join(BUILT, "task9")
 
 
 def _planet_of(recipe):
+    if recipe in VARIANT_PLANET:
+        return VARIANT_PLANET[recipe]
     return next(p for p, (lw, sw, _) in PLANETS.items() if recipe in (lw, sw))
 
 

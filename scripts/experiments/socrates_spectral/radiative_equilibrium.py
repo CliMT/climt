@@ -25,7 +25,8 @@ usage (repository root, climt-dev env, efficiency cores, one thread):
       conda run -n climt-dev python scripts/experiments/socrates_spectral/radiative_equilibrium.py \
       --column earth_mls --scheme ours ref rrtmg ours_lw+ref_sw
 Schemes: "ours" (both our files), "ref" (both reference files), "rrtmg",
-"ours_lw+ref_sw", "ref_lw+ours_sw". Results go to
+"ours_lw+ref_sw", "ref_lw+ours_sw"; "iso" and "iso_lw+ref_sw" use the LW
+variant of columns.VARIANT_LW (Earth: CO2 band 4 with all isotopologues). Results go to
 debug_data/socrates_spectral/task9/re_<column>.json and a figure.
 """
 from __future__ import annotations
@@ -39,8 +40,8 @@ import time
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from columns import (BUILT, FIGURES, FILES, PLANETS, RRTMG, column, heating_rate,  # noqa: E402
-                     ready, socrates_fluxes)
+from columns import (BUILT, FIGURES, FILES, PLANETS, RRTMG, VARIANT_LW, column,  # noqa: E402
+                     heating_rate, ready, socrates_fluxes)
 
 C_SURFACE = 4.2e6   # J m-2 K-1, 1 m of water
 DAY = 86400.0
@@ -53,6 +54,13 @@ def flux_function(scheme, col):
     if scheme == "rrtmg":
         r = RRTMG(col)
         return lambda c, t, ts, lw_only=False: r(c, t, ts)
+    # "iso" and "iso_lw+ref_sw": the planet's LW variant file (VARIANT_LW) in
+    # place of our LW file, with our or the reference SW file.
+    variant = scheme.split("_lw+")[0] if scheme.split("_lw+")[0] in VARIANT_LW else (
+        scheme if scheme in VARIANT_LW else None)
+    if variant is not None:
+        lw_recipe = VARIANT_LW[variant][planet]
+        scheme = "ours" if scheme == variant else "ours" + scheme[len(variant):]
     pick = {"ours": (1, 1), "ref": (2, 2), "ours_lw+ref_sw": (1, 2), "ref_lw+ours_sw": (2, 1)}
     i_lw, i_sw = pick[scheme]
     lw, sw = FILES[lw_recipe][i_lw], FILES[sw_recipe][i_sw]

@@ -158,7 +158,7 @@ def lbl_transmission(recipe, gas, band, p, T, gf, u, no_chi=False, cutoff=None, 
     excl = build._excluded_ranges(recipe, band, bands_mod.wavelength_to_cm1(recipe.bands_m))
     nu, keep = bands_mod.band_grid(lo, hi, lg.resolution, excl)
     cut = lg.cutoff if cutoff is None else cutoff
-    ll = lines.load_lines(gas, lo - cut, hi + cut, lg.source if source is None else source)
+    ll = lines.load_lines(gas, lo - cut, hi + cut, lg.source_for(band) if source is None else source)
     sub, frn = build._line_options(recipe, gas, band)
     k = np.zeros(nu.size)
     if ll.nu.size:
