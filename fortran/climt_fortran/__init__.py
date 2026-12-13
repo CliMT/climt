@@ -7,6 +7,17 @@ Each module ``_<name>`` is a Python wrapper over a compiled cffi module
 ``_<name>_cffi``.
 """
 import importlib.machinery
+import os
+
+# RRTMG's OpenMP column loop gives every worker thread private copies of the
+# driver's per-column arrays, which grow with the number of layers. macOS
+# gives non-main threads small stacks, so deep columns (about 160 layers for
+# shortwave McICA) overflow them and crash the interpreter. libgomp reads this
+# variable once, when it loads, which is when the first RRTMG module is
+# imported; this package is always imported before that. A value the user set
+# (either name) wins.
+if "OMP_STACKSIZE" not in os.environ and "GOMP_STACKSIZE" not in os.environ:
+    os.environ["OMP_STACKSIZE"] = "64M"
 
 __version__ = "2.0.0"
 INTERFACE_VERSION = 2

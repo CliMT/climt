@@ -149,7 +149,7 @@
                 1,2,3,3,3,4,4,4,5, 5, 5, 5, 5, 5, 5, 5, &
                 1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16/
 
-      hvrcld = '$Revision: 1.9 $'
+!      hvrcld = '$Revision: 1.9 $'  ! initialized in rrlw_vsn (avoid OpenMP race)
 
       ncbands = 1
       tauctot(:) = 0._rb

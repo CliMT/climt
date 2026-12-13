@@ -14,6 +14,7 @@ of ``examples/gmd_radiative_convective_unyt.py`` using only NumPy:
 5. prescribed quantities reset to their build-time values; time advanced.
 """
 import copy
+import sys
 import warnings
 
 import numpy as np
@@ -47,7 +48,7 @@ def build_column_model(state, *, timestep, tendency_components=(), diagnostic_co
     scenarios : Scenarios, optional
         Many scenarios run as columns; see ``Scenarios``.
     threads : int, optional
-        numba threads used during ``run``. Default: 1 below
+        numba and RRTMG OpenMP threads used during ``run``. Default: 1 below
         ``PARALLEL_MIN_COLUMNS`` columns, else ``numba.config.NUMBA_NUM_THREADS``.
         Ignored without numba.
 
@@ -162,6 +163,16 @@ def _numba():
     except ImportError:
         return None
     return numba
+
+
+def _rrtmg_openmp_modules():
+    """Loaded climt_fortran RRTMG modules that expose OpenMP thread controls."""
+    modules = []
+    for name in ("climt_fortran._rrtmg_lw", "climt_fortran._rrtmg_sw"):
+        module = sys.modules.get(name)
+        if module is not None and hasattr(module, "set_num_threads"):
+            modules.append(module)
+    return tuple(modules)
 
 
 def _choose_threads(state, threads):
@@ -323,6 +334,10 @@ class ColumnModel(object):
         if numba is not None:
             previous = numba.get_num_threads()
             numba.set_num_threads(self.threads)
+        omp_modules = _rrtmg_openmp_modules() if self.threads is not None else ()
+        previous_omp = [(mod, mod.get_max_threads()) for mod in omp_modules]
+        for mod in omp_modules:
+            mod.set_num_threads(self.threads)
         try:
             for i in range(n_steps):
                 self.step()
@@ -331,6 +346,8 @@ class ColumnModel(object):
                     for name in names:
                         stored[name].append(np.array(self.state[name]))
         finally:
+            for mod, prev in reversed(previous_omp):
+                mod.set_num_threads(prev)
             if numba is not None:
                 numba.set_num_threads(previous)
         arrays = {
