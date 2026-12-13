@@ -4,8 +4,11 @@ For each planet and for the _g2 and _g8 tables on shipped and SOCRATES edges:
 
 - LW against line-by-line (lbl_{planet}.npz, binned onto the table's edges):
   OLR, surface downward LW, per-band TOA up and surface down, max and
-  column-mean |dQ| (K/day; the LBL heating rate is computed on the same layer
-  mid-pressures from linepyline's interface fluxes).
+  column-mean |dQ| (K/day). linepyline's interfaces are [0, midpoints of
+  p_mid, ps], not climt's, so the LBL band-integrated net flux Fup - Fdn is
+  interpolated linearly in ln p onto climt's interfaces (the LBL TOA value,
+  at p = 0, is placed at climt's top interface) and the LBL heating rate
+  g/cp dF/dp is computed on climt's layers, the same layers as CORK's.
 - SW against the _g32 table (shipped edges only): absorbed SW in the
   atmosphere and at the surface, per band, max and column-mean |dQ|.
 - Wall time per CORK call, median of 20 calls.
@@ -65,7 +68,6 @@ def run_cork(planet, kind, table, timed=False):
         g = sympl.get_constant("gravitational_acceleration", "m/s^2")
         cp = sympl.get_constant("heat_capacity_of_dry_air_at_constant_pressure", "J/kg/K")
         p_int = np.asarray(state["air_pressure_on_interface_levels"].values).reshape(-1)
-        edges = None
     import xarray as xr
     with xr.open_dataset(table) as ds:
         lim = ds["band_wavenumber_limits"].values
@@ -84,13 +86,23 @@ def lbl_binned(lbl, edges):
     return np.array(up), np.array(dn)
 
 
-def lbl_heating(lbl, edges, g, cp):
+def lbl_heating(lbl, edges, g, cp, p_int):
+    """LBL heating (K/day, bottom-up) on climt's interfaces ``p_int`` (bottom-up).
+
+    The LBL net flux on linepyline's interfaces (TOA first, p = 0 at the top)
+    is interpolated linearly in ln p onto climt's interfaces; the p = 0 value
+    is placed at climt's top interface.
+    """
     nu = lbl["nu"]
     m = (nu >= edges[0] - 1e-6) & (nu < edges[-1] - 1e-6)
     dnu = float(lbl["dnu"])
     fnet = (lbl["lw_up"][:, m] - lbl["lw_dn"][:, m]).sum(axis=1) * dnu   # TOA first
-    p = lbl["p_int_lbl"]
-    q = g / cp * np.diff(fnet) / np.diff(p) * 86400.0                    # TOA first
+    p_lbl = np.asarray(lbl["p_int_lbl"], dtype=float)
+    pc = np.asarray(p_int, dtype=float)[::-1]                             # TOA first
+    assert p_lbl[0] == 0.0 and 0.0 < pc[0] < p_lbl[1]
+    x = np.log(np.concatenate(([pc[0]], p_lbl[1:])))
+    f = np.interp(np.log(pc), x, fnet)
+    q = g / cp * np.diff(f) / np.diff(pc) * 86400.0                       # TOA first
     return q[::-1]                                                        # bottom-up
 
 
@@ -113,7 +125,7 @@ def lw_rows(planet, lbl, edges_kind, n, rows):
     dn_b = col(diag, "downwelling_longwave_flux_in_air_per_band")[0]
     ref_up, ref_dn = lbl_binned(lbl, edges)
     q_c = col(diag, "air_temperature_tendency_from_longwave")
-    dq = q_c - lbl_heating(lbl, edges, g, cp)
+    dq = q_c - lbl_heating(lbl, edges, g, cp, p_int)
     mx, mean = stats(dq, p_int)
     base = dict(planet=planet, kind="lw", edges=edges_kind, ngpt=n)
     rows.append({**base, "band": "total", "nu_lo": edges[0], "nu_hi": edges[-1], "quantity": "olr",
@@ -201,7 +213,10 @@ def pick(df, kind, edges, n, q):
 def report(frames):
     lines = ["## g-point accuracy", "",
              "LW: CORK minus line-by-line (linepyline, dnu 0.1, D 1.66, pseudo-Voigt, unbinned) on the "
-             "table's own band range. SW: CORK minus the g32 table on shipped edges. ΔQ in K/day; "
+             "table's own band range. LW ΔQ: CORK heating minus LBL heating on climt's layers; the LBL "
+             "net flux (on linepyline's interfaces [0, midpoints, ps]) is interpolated linearly in ln p "
+             "onto climt's interfaces, its p = 0 value placed at climt's top interface. "
+             "SW: CORK minus the g32 table on shipped edges. ΔQ in K/day; "
              "column mean is pressure-weighted. Time: median of 20 CORK calls, 30 layers, one column.", ""]
     checks = []
     for planet, df in frames.items():

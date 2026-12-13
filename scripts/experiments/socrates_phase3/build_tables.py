@@ -92,7 +92,10 @@ def get_kappa(planet, kind):
     nu_grid = gen._nu_grid(lo, hi, RECIPE["dnu"])
     if path.exists():
         print(f"[{planet}/{kind}] reusing {path}", flush=True)
-        return np.load(path, mmap_mode="r"), nu_grid
+        kappa = np.load(path, mmap_mode="r")
+        assert kappa.shape == kappa_shape(planet, kind), (
+            f"stale kappa cache {path}: {kappa.shape} != {kappa_shape(planet, kind)}")
+        return kappa, nu_grid
     gb = np.prod(kappa_shape(planet, kind)) * 8 / 1e9
     KAPPA_DIR.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp.npy")
