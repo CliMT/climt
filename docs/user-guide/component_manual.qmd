@@ -7,6 +7,7 @@ Detailed documentation for specific climt components.
 **Radiation & convection**
 
 - [RRTMG clouds](rrtmg_clouds.qmd) — Using RRTMG radiation with cloud properties
+- [SOCRATES radiation](socrates.qmd) — SOCRATES 25.11 two-stream radiation for Earth and planetary atmospheres
 - [Gray longwave radiation](gray_radiation.qmd) — Idealised gray LW and the Frierson (2006) optical depth
 - [Emanuel convection](emanuel_convection.qmd) — The Emanuel (1991) convection scheme
 - [Dry convective adjustment](dry_convective_adjustment.qmd) — Conservative adjustment to the dry adiabat

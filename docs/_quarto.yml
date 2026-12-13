@@ -73,6 +73,7 @@ website:
         - section: "Components"
           contents:
             - user-guide/rrtmg_clouds.qmd
+            - user-guide/socrates.qmd
             - user-guide/gray_radiation.qmd
             - user-guide/emanuel_convection.qmd
             - user-guide/dry_convective_adjustment.qmd
@@ -157,6 +158,8 @@ quartodoc:
       contents:
         - RRTMGLongwave
         - RRTMGShortwave
+        - SocratesLongwave
+        - SocratesShortwave
         - GrayLongwaveRadiation
         - Frierson06LongwaveOpticalDepth
     - title: "Cork radiation"
