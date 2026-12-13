@@ -85,7 +85,8 @@ def tendency(col, fl, sw=None):
 
 def solve(col, f, tol=1e-3, max_iter=200, refresh=4, dt0=1.0, verbose=True):
     """Radiative equilibrium from the column's temperatures. Returns the
-    state, the final tendencies and a log."""
+    state, the final tendencies, the fluxes, a log and ``converged``
+    (max |tendency| < tol; False when max_iter ran out)."""
     x = np.append(col["t_layer"], col["t_surface"]).astype(float)
     n = x.size
     fl = f(col, x[:-1], x[-1])
@@ -122,7 +123,16 @@ def solve(col, f, tol=1e-3, max_iter=200, refresh=4, dt0=1.0, verbose=True):
         else:
             dt = max(dt / 4.0, dt0)
             jac = None
-    return x, h, fl, log
+    converged = float(np.max(np.abs(h))) < tol
+    if not converged and verbose:
+        print(f"    NOT CONVERGED after {max_iter} iterations: max|dT/dt| "
+              f"{float(np.max(np.abs(h))):.3e} K/day >= tol {tol:g}", flush=True)
+    return x, h, fl, log, converged
+
+
+def is_converged(r, tol=1e-3):
+    """The stored flag, or for json written before it existed, max_tendency < tol."""
+    return bool(r["converged"]) if "converged" in r else r["max_tendency"] < r.get("tol", tol)
 
 
 def jacobian(col, f, x, dx=0.05):
@@ -178,12 +188,14 @@ def run(column_name, schemes):
             continue
         print(f"== {column_name} {s}", flush=True)
         t0 = time.time()
-        x, h, fl, log = solve(col, f)
-        res[s] = dict(t_layer=x[:-1].tolist(), t_surface=float(x[-1]),
+        x, h, fl, log, converged = solve(col, f)
+        res[s] = dict(converged=converged, tol=1e-3, t_layer=x[:-1].tolist(), t_surface=float(x[-1]),
                       max_tendency=float(np.max(np.abs(h))), iterations=len(log) - 1,
                       seconds=time.time() - t0, olr=float(fl["lw_up"][0]),
                       asr=float(fl["sw_down"][0] - fl["sw_up"][0]),
                       p_layer=p_lay.tolist())
+        if not converged:
+            print("   not converged", flush=True)
         print(f"   Ts {x[-1]:.3f} K  OLR {fl['lw_up'][0]:.2f}  absorbed SW "
               f"{res[s]['asr']:.2f} W m-2  max|dT/dt| {res[s]['max_tendency']:.1e} K/day  "
               f"{res[s]['iterations']} its, {res[s]['seconds']:.0f} s", flush=True)
@@ -267,9 +279,12 @@ def markdown(columns):
                 d = np.asarray(r["t_layer"]) - tb
                 dts = r["t_surface"] - res[base]["t_surface"]
                 ok = abs(dts) <= 2.0 and np.abs(d[trop]).max() <= 3.0
+                unconv = [n for n, q in ((s, r), (base, res[base])) if not is_converged(q)]
+                verdict = (f"**not converged** ({', '.join(unconv)})" if unconv
+                           else ("yes" if ok else "**no**"))
                 rows.append(f"| {cname} | {s} | {r['t_surface']:.2f} | {r['olr']:.1f} / {r['asr']:.1f} | "
                             f"{dts:+.2f} | {np.abs(d[trop]).max():.2f} | {np.abs(d[~trop]).max():.2f} | "
-                            f"{base} ({res[base]['t_surface']:.2f} K) | {'yes' if ok else '**no**'} |")
+                            f"{base} ({res[base]['t_surface']:.2f} K) | {verdict} |")
     return "\n".join(rows)
 
 
