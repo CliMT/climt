@@ -19,16 +19,30 @@ def _bracket(grid, v):
     return idx, frac
 
 
+def _x_blend(x0, x1, fX):
+    """Blend k between two H2O nodes: geometric (log-k), linear if k <= 0.
+
+    Matches ``_ck_x_blend``. The log is taken of ``where(pos, x, 1)`` so the
+    unselected branch stays finite and its gradient cannot leak NaN.
+    """
+    pos = (x0 > 0.0) & (x1 > 0.0)
+    l0 = jnp.log(jnp.where(pos, x0, 1.0))
+    l1 = jnp.log(jnp.where(pos, x1, 1.0))
+    geo = jnp.exp(l0 * (1 - fX) + l1 * fX)
+    lin = x0 * (1 - fX) + x1 * fX
+    return jnp.where(pos, geo, lin)
+
+
 def _txx7(k, iT, fT, iP, fP, iX, fX, iC):
-    """8-corner trilinear over (T,P,X) at fixed C index. Returns
-    (ngas,nband,ngpt,nlev,ncol)."""
+    """(T,P) bilinear at the two X nodes, then log-k in log X between them,
+    at fixed C index. Returns (ngas,nband,ngpt,nlev,ncol)."""
     def g(dT, dP, dX):
         return k[:, :, :, iT + dT, iP + dP, iX + dX, iC]
     x0 = (g(0, 0, 0) * (1 - fT) * (1 - fP) + g(1, 0, 0) * fT * (1 - fP)
           + g(0, 1, 0) * (1 - fT) * fP + g(1, 1, 0) * fT * fP)
     x1 = (g(0, 0, 1) * (1 - fT) * (1 - fP) + g(1, 0, 1) * fT * (1 - fP)
           + g(0, 1, 1) * (1 - fT) * fP + g(1, 1, 1) * fT * fP)
-    return x0 * (1 - fX) + x1 * fX
+    return _x_blend(x0, x1, fX)
 
 
 def _txx_cont(log_cont, iT, fT, iP, fP, iX, fX):
