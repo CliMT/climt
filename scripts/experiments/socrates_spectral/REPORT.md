@@ -15,7 +15,7 @@ Where our files miss the targets, the cause is mostly the absorption data or lin
 | Earth LW surface down −8.0 W m⁻² | H₂O self continuum, two parts: (1) data, MT_CKD 4.3 (the spec's choice) is weaker than GA9's CAVIAR in the window, about −6.6 W m⁻²; (2) our fit, the self continuum reuses H₂O's g-interval weights (Ccorr_k `-lw`), which puts the band-5 band-mean k 9 % below MT_CKD, about −1.4 W m⁻² | (1) **tested** (counterfactual); (2) mechanism **tested** (weight ladder, `contfit`), flux share **supported** (scaled-file counterfactual) |
 | Earth LW upper-stratosphere cooling 3.5 K/day weak at 1 hPa (+10 K in RE) | CO₂ band 4 (590–750 cm⁻¹): linepyline's line data hold only the main isotopologue | **tested**: rebuilding band 4 with all 12 isotopologues closes 87 % of the band-4 cooling gap; the rest (≤ 13 %) is GA9's Wenyi scaling and other line-data differences |
 | TRAPPIST 1 bar CO₂ (Ben2, Hab2): OLR +5.6 / +4.5, surface down −9.0 / −3.8 W m⁻² | CO₂ line k-terms in the bands either side of 15 µm. Ours follow Giri's script (100 cm⁻¹ line cut-off), while Giri's compiled file matches a ~300 cm⁻¹ cut-off | **tested** (swap + LBL at both cut-offs); why Giri's compiled file differs from his script is **suspected** |
-| RE temperature misses on the dry TRAPPIST columns, with heating errors ≤ 0.015 K/day | weak radiative damping: the equilibrium shift is −J⁻¹ ΔH | **tested** (the linear response reproduces the full RE shift to ≤ 0.6 K) |
+| RE troposphere miss on the dry TRAPPIST Ben1 column (Ben2's miss is the cut-off, row above), with heating errors ≤ 0.015 K/day | weak radiative damping: the equilibrium shift is −J⁻¹ ΔH | **tested** (the linear response reproduces the full Ben1 RE shift to 0.07 K, and every column's to ≤ 0.6 K) |
 
 Conventions used in every comparison:
 
@@ -53,13 +53,13 @@ Earth against RRTMG uses the same gases. N₂O and CFCs are zero, and the surfac
 | earth_ga9_sw | earth_mls | ours | -0.05 | +0.43 | +0.62 | 0.08 (11.6 hPa) | 0.14 |
 | earth_ga9_sw | earth_mls | ref | +0.09 | +0.02 | +0.03 | 0.04 (51.2 hPa) | 0.06 |
 
-GA9 and RRTMG agree with each other. The Earth LW miss is ours alone.
+GA9 and RRTMG agree in the surface downward flux (+0.11 W m⁻²); their TOA net differs by 0.88 W m⁻². The Earth LW surface miss is ours alone.
 
 Figures: `fluxes_<recipe>_<column>.png`. Each shows heating rates, the ours − reference difference, the worst overlap band, and the per-band TOA and surface differences.
 
 ### 1a. Earth LW surface: the H₂O self continuum (data tested; fit share supported)
 
-92 % of the surface deficit is in GA9 bands 5–7 (800–1330 cm⁻¹): −5.4, −1.4 and −1.1 W m⁻².
+99 % of the surface deficit (−7.9 of −7.96 W m⁻²) is in GA9 bands 5–7 (800–1330 cm⁻¹): −5.4, −1.4 and −1.1 W m⁻².
 
 - **The self continuum causes it (tested).** Remove the H₂O self continuum from bands 2–8 of *both* files (`compare_kdist.py nocontinuum`). The ours − ref surface-down difference goes from −7.96 to +2.43 W m⁻², and band 5 goes from −5.37 to +1.40. The self continuum adds 26.3 W m⁻² to the surface downward flux in our file and 36.6 W m⁻² in GA9.
 - **Band-mean k** (`selfcont`, 296 K; ratio to the Planck-weighted MT_CKD 4.3 mean over the same band grid):
@@ -76,13 +76,13 @@ Two things separate us from GA9 in band 5: GA9's continuum data are 15 % stronge
 
 - **Why our band 5 is 9 % below MT_CKD (tested).** In band 5 at 296 K, our transmission misses the line-by-line MT_CKD by up to 0.033, and the weak-path absorptance is 9 % low: 0.0085 against 0.0094 at u = 10⁻² kg² m⁻⁵ (`compare_kdist.py transmission … --lbl`). `compare_kdist.py contfit` splits the band-mean k (m⁵ kg⁻²) into steps:
   - MT_CKD mean: 0.941.
-  - Grey k per g-interval with each interval's own Planck weight: 0.935, so the grey fit loses 0.7 %.
+  - Grey k per g-interval with each interval's own Planck weight: 0.935, so the grey fit loses 0.6 %.
   - The same k with the weights of the H₂O line fit: 0.855. This is the file.
 
   The recipe sets `use_line_weights_of = "H2O"`, as Giri's `-lw` scripts do. The fit re-sorts the continuum k, cuts it at H₂O's interval indices, and writes H₂O's weights, as Fortran `ck_fit_k` does (corr_k_single.f90). SOCRATES then adds continuum slot j to H₂O's term j with H₂O's weight (radiance_calc.F90:1484–1500). The weight of a slot's own continuum points differs from H₂O's weight. Here the weak slots get too much weight: slots 1–2 (k 0.36 and 0.53) carry 0.40 of the weight against a true 0.31.
 - **How much flux that costs (supported).** Our band-5 lookup was scaled at each temperature to the MT_CKD band mean (×1.05–1.14, slots kept). The surface-down difference to GA9 goes from −7.96 to −6.58 W m⁻², and band 5 from −5.37 to −3.99. So about 1.4 W m⁻² of the deficit is our fit and about 6.6 W m⁻² is the choice of continuum data. The scaling fixes the band mean, not the slot weights, so 1.4 is an estimate.
 
-The choice of MT_CKD (spec, confirmed by Joy on 14 Dec 2026) is a **data choice, not a builder error**. The −1.4 W m⁻² from weight reuse is **not a coding error either**: it is what Ccorr_k's `-lw` does, and it applies to every recipe whose H₂O self continuum reuses the H₂O weights (all six). Giri's reference files were built the same way. Whether to keep this behaviour is an open decision.
+The choice of MT_CKD (spec, confirmed by Joy on 14 Dec 2026) is a **data choice, not a builder error**. The −1.4 W m⁻² from weight reuse is **not a coding error either**: it is what Ccorr_k's `-lw` does, and it applies to every recipe whose H₂O self continuum reuses the H₂O weights: all six (`use_line_weights_of = "H2O"` in earth_ga9_lw.toml:69, earth_ga9_sw.toml:85, trappist1e_lw17.toml:54, trappist1e_sw42.toml:49, mars_lw17.toml:54, mars_sw42.toml:70; also earth_ga9_lw_iso). Giri's TRAPPIST and Mars scripts pass the same `-lw` flag (recipe comments at trappist1e_lw17.toml:51, trappist1e_sw42.toml:46, mars_lw17.toml:51, mars_sw42.toml:67); that his compiled files used it is **supported**, not checked (cf. §1d). GA9 itself stores CAVIAR self in legacy block 9, without `-lw`. Whether to keep this behaviour is an open decision.
 
 > **Known bias of the Earth LW file (H₂O self continuum).** Against GA9 (CAVIAR), our Earth LW file gives about 8 W m⁻² less downward longwave at the surface of a mid-latitude summer column, and its radiative equilibrium surface is about 2.6 K colder. About 6.6 W m⁻² comes from MT_CKD 4.3 being weaker than CAVIAR in the window (tested by counterfactual). About 1.4 W m⁻² comes from the self continuum reusing the H₂O g-interval weights, which puts band 5's band-mean k 9 % below MT_CKD (mechanism tested; flux share from a scaled-file counterfactual). RRTMG gives the same surface-down deficit, −7.9 W m⁻², so the file is low against both established schemes. Why RRTMG's continuum is stronger than MT_CKD 4.3 in the window was not checked. The bias is largest for moist, warm columns.
 
@@ -90,7 +90,7 @@ The remaining +2.4 W m⁻² is what is left once the self continuum is removed f
 
 ### 1b. Earth LW upper stratosphere: CO₂ band 4 and the missing isotopologues (tested)
 
-Above 10 hPa our file cools 3.5 K/day less than GA9 at 1.1 hPa. 4.26 K/day of that is in band 4. These differences lie outside the spec's heating target, which applies below 10 hPa, but they set the RE stratosphere (§3).
+Above 10 hPa our file cools less than GA9: by 3.5 K/day in total at 1.1 hPa, and by up to 4.26 K/day in band 4 alone (the largest band-4 difference over levels above 0.01 p_s, not the value at 1.1 hPa). These differences lie outside the spec's heating target, which applies below 10 hPa, but they set the RE stratosphere (§3).
 
 - **Knockout of CO₂.** Mean band-4 CO₂ cooling above 10 hPa:
 
@@ -236,6 +236,8 @@ The stratosphere was +10.5 K warmer than GA9's at 1.4 hPa because CO₂ band 4 c
 - At 1.1 hPa the heating difference at GA9's equilibrium falls from 2.6 to 0.9 K/day.
 - The surface temperature is −2.48 K, still a miss from the self continuum.
 
+The iso rows below are hand-written from re_earth_mls.json (schemes `iso`, `iso_lw+ref_sw`), against GA9; `--tables` prints them against both bases.
+
 | scheme | Ts − Ts(GA9) | troposphere max abs ΔT | above max abs ΔT |
 |---|---|---|---|
 | iso | −2.48 K | 1.80 K | 2.97 K (120 hPa) |
@@ -251,11 +253,11 @@ where J = ∂H_b/∂x is the base scheme's radiative damping matrix. Each diagon
 
 | column | predicted vs full RE run | largest ΔH in the troposphere | damping times |
 |---|---|---|---|
-| Earth | within 0.07 K | | |
-| Ben1 | within 0.07 K | 0.015 K/day (surface 0.028) | 20–50 days |
-| Hab1 | within 0.09 K | | |
-| Hab2 | within 0.18 K | | |
-| Ben2 | within 0.57 K | | |
+| Earth | within 0.07 K | 0.144 K/day (surface 0.166) | 2–18 days (surface 11) |
+| Ben1 | within 0.07 K | 0.015 K/day (surface 0.028) | 16–34 days (surface 16) |
+| Hab1 | within 0.09 K | 0.029 K/day (surface 0.018) | 4–45 days (surface 15) |
+| Hab2 | within 0.18 K | 0.100 K/day (surface 0.078) | 1–10 days (surface 13) |
+| Ben2 | within 0.57 K | 0.067 K/day (surface 0.191) | 3–9 days (surface 16) |
 
 `radiative_equilibrium.py --explain` prints this per layer (`task9/re_explain.log`). In the dry Ben1 troposphere these heating errors are far inside the 0.3 K/day flux target, yet they move the troposphere by 3.2 K. On weakly absorbing columns the 3 K RE target is therefore about 20× stricter than the heating-rate target. Ben1's miss (3.23 K against 3 K) is of that kind.
 
@@ -273,6 +275,8 @@ Spec target: within a factor of about 1.5 of the reference.
 | Earth LW (GA9) | 645 / 166 | none of 18 | **missed** |
 | Earth SW (GA9) | 480 / 97 | 1 of 17 | **missed** |
 
+The pair counts exclude (band, absorber) pairs where one file has no terms for that absorber, so a gas present in only one file is not counted as a miss.
+
 - **TRAPPIST LW.** CO₂ in bands 2–4 has 1/5, 1/3 and 16/10 terms. This is the cut-off difference of §1d: our weak-band k with a 100 cm⁻¹ cut-off needs only one grey term.
 - **Earth (GA9).** GA9 used pressure-binned (`-b`) or fixed-number (`-n`) ranking, so the spec's premise "same tolerance, same max path" does not hold. The spec's non-goal expects different term values, but the same fluxes. The cost is runtime: 4–5× the terms.
 
@@ -286,8 +290,8 @@ Spec target: within a factor of about 1.5 of the reference.
 | HR above 0.01 p_s (no target) | Earth LW 3.5 K/day at 1 hPa; 0.38 K/day with band-4 CO₂ from all isotopologues | missing CO₂ isotopologues (87 % of the band-4 gap); the remainder is GA9's Wenyi scaling and other line-data differences | tested (rebuild) |
 | Overlap below 0.1 p_s | met everywhere (≤ 0.035 K/day) | | |
 | Overlap above 0.1 p_s, 10 % | **miss** in Earth LW b7 and TRAPPIST Ben2/Hab2 b1, equally in the reference files | `k_eqv_scl` with CIA/weak bands | tested (identical in the reference) |
-| RE Ts within 2 K | **miss**: Earth −2.6, Ben2 −4.0, Hab2 −4.8 | the same flux misses | tested (linear response) |
-| RE troposphere within 3 K | **miss**: Ben1 3.2, Hab2 5.0 | Ben1: weak damping of ≤ 0.015 K/day errors; Hab2: cut-off | tested (linear response) |
+| RE Ts within 2 K | **miss**: Earth −2.6, Ben2 −4.0, Hab2 −4.8 | the same flux misses | supported (flux swaps attribute the shift: ours_lw+ref_sw vs ref_lw+ours_sw; the linear response only shows the shift is linear in ΔH) |
+| RE troposphere within 3 K | **miss**: Ben1 3.2, Hab2 5.0 | Ben1: weak damping of ≤ 0.015 K/day errors; Hab2: cut-off | Ben1 tested (linear response); Hab2 supported (flux swap, §1d) |
 | k-terms within ×1.5 | met for TRAPPIST except CO₂ b2–4; **miss** for GA9 | different ranking (GA9); cut-off (TRAPPIST) | by construction |
 
 ## Decisions (Joy, 14 Dec 2026)
@@ -295,7 +299,7 @@ Spec target: within a factor of about 1.5 of the reference.
 1. **CO₂ line cut-off for the TRAPPIST and Mars recipes: keep Giri's script value, 100 cm⁻¹.** The Ben2/Hab2 differences against Giri's compiled file (§1d) are expected.
 2. **CO₂ isotopologues: use a full-isotopologue HITRAN `.par` for CO₂.** Done for Earth LW band 4 in `earth_ga9_lw_iso`; it closes 87 % of the gap (§1b). Still open: whether to make it the default Earth LW file, and whether to use it in CO₂ bands 3, 5 and 6 and in the other planets' recipes. Those need a fetch covering their windows and a refit of those (band, CO₂) fits only.
 3. **H₂O self continuum: MT_CKD 4.3 stays.** The Earth LW surface bias is recorded as a known bias in §1a.
-4. **Open (not yet decided): H₂O self-continuum weight reuse (`use_line_weights_of`, Ccorr_k `-lw`).** It costs about 1.4 W m⁻² at the Earth surface (§1a) and is in all six recipes and in Giri's files. Options: keep it (Fortran behaviour); drop `-lw` so the continuum picks its own intervals (changes how `k_eqv_scl` treats it); or cut the continuum at cumulative-weight boundaries (departs from Fortran). Neither alternative is tested.
+4. **Open (not yet decided): H₂O self-continuum weight reuse (`use_line_weights_of`, Ccorr_k `-lw`).** It costs about 1.4 W m⁻² at the Earth surface (§1a) and is in all six recipes and in Giri's TRAPPIST/Mars scripts (`-lw`; his compiled files presumably, not checked). Options: keep it (Fortran behaviour); drop `-lw` so the continuum picks its own intervals (changes how `k_eqv_scl` treats it); or cut the continuum at cumulative-weight boundaries (departs from Fortran). Neither alternative is tested.
 
 ## Running the pending rows
 

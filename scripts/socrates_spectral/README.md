@@ -8,8 +8,11 @@ Design: `docs/superpowers/specs/2026-12-13-socrates-spectral-builder-design.md`.
 
 ## Environment and commands
 
-Everything (build, harness, tests) runs in the `linepyline` conda env with the
-repository root on `PYTHONPATH`. The harness library must be built once with
+Two conda envs, both with the repository root on `PYTHONPATH`: builds and the
+builder tests run in the `linepyline` env (they need linepyline's line data and
+kernels); the harness tests (`tests/socrates_spectral/test_harness.py`) and the
+Task 9 comparison scripts in `scripts/experiments/socrates_spectral/` run in
+`climt-dev` (harness library, climt/RRTMG), as `harness/README.md` and `REPORT.md` show. The harness library must be built once with
 `harness/build_harness.sh` (see `harness/README.md`). On this machine the
 performance cores are reserved for climt runs, so confine work to the
 efficiency cores and run one job at a time:
@@ -29,6 +32,8 @@ python -m scripts.socrates_spectral compare <a> <b> [--fluxes --r-gas 287.05 --g
 ```
 
 Never use multiprocessing or `pytest -n` with the numba kernels.
+
+`--overlap random_resort_rebin` in `compare --fluxes` (and in the harness) is random overlap with resorting but no rebinning: the harness leaves `n_esft_red` unset. REPORT.md labels it `random_resort`.
 
 `build` options: `--out DIR` (default `debug_data/socrates_spectral/<recipe file
 stem>/`), `--bands 1,2` (compute only these bands and write a file holding only
@@ -66,14 +71,14 @@ paths against the recipe's directory.
 |---|---|
 | `name` | file name of the spectral file |
 | `source` | `"thermal"` (LW) or `"solar"` (SW) |
-| `description`, `notes` | free text; `notes` (list) is copied into the build log |
+| `description`, `notes` | free text; `notes` (a list, or a single string) is copied into the build log |
 | `[bands] edges_cm1` | `[[lo, hi], ...]` in cm⁻¹ (stored as wavelengths in m, as prep_spec does) |
 | `[bands] from_reference` | take band limits (and exclusions) from a spectral file instead |
-| `[bands] exclude` | `{band = [excluded bands]}` (block 14); excluded wavenumbers drop out of the k fit, Planck table and solar fractions |
+| `[bands] exclude` | `{band = [excluded bands]}` (block 14); excluded wavenumbers drop out of the k fit, Planck table and solar fractions. If given, it replaces all exclusions taken from `from_reference` (bands it does not list get none) |
 | `[bands.gas_order]` | `band = ["CO2", "H2O"]`: block 4 order of that band. Default: recipe order. Under SOCRATES's default overlap `k_eqv_scl` the first gas is the major absorber and the others are grey, so this matters |
 | `[grid] pt_file` | SOCRATES `*PTVAL` file of lookup (p, T) pairs (one row per pressure), or `pressures_pa` + `temperatures_k` (same T at every p, or one row per p) |
 | `[grid] continuum_pt_file` | `*PTVAL` file whose temperatures tabulate the continua, or `continuum_temperatures_k` |
-| `[weighting] kind` | `"planck"` (Ccorr_k `+p`) or `"stellar"`; `file` = stellar spectrum (needed for solar recipes); `enhance` (default true) = make_block_2 adds the flux outside the bands to the end bands |
+| `[weighting] kind` | `"planck"` (Ccorr_k `+p`) or `"stellar"`; default by `source`: `"planck"` for thermal, `"stellar"` for solar; `file` = stellar spectrum (needed for `"stellar"`); `enhance` (default true) = make_block_2 adds the flux outside the bands to the end bands |
 | `[lines.<GAS>] max_path_kg_m2` | maximum absorber path of the fit (Ccorr_k `-l`) |
 | `cutoff_cm1` | line cut-off (`-c`, which takes m⁻¹) |
 | `resolution_cm1` | fine grid spacing (`-i`, m⁻¹). Default 0.001 (LW), 0.005 (SW) |
