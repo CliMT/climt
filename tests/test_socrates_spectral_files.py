@@ -150,3 +150,84 @@ def test_long_path_rejected(tmp_path):
     too_long = "/" + "a" * 260
     with pytest.raises(ValueError, match="254"):
         resolve(too_long)
+
+
+def test_planet_manifest_sets_and_mcica_mapping():
+    from climt._components.socrates._manifest import (
+        RELEASE_FILES,
+        SETS,
+        default_mcica_file,
+    )
+
+    expected_sets = {
+        "sp_lw_17_trappist1e",
+        "sp_sw_42_trappist1e",
+        "sp_lw_17_dsa_mars",
+        "sp_sw_42_dsa_mars_trappist1",
+        "sp_lw_17_dsa_mars_so2",
+        "sp_sw_42_dsa_mars_sun_so2",
+    }
+    assert expected_sets.issubset(SETS.keys())
+
+    for name in expected_sets:
+        members = SETS[name]
+        assert members[0] == name
+        assert members[1] == f"{name}_k"
+        for member in members:
+            sha = RELEASE_FILES[member]
+            assert len(sha) == 64
+            assert all(ch in "0123456789abcdef" for ch in sha)
+
+    assert default_mcica_file("sp_lw_17_dsa_mars_so2") == "mcica_data_mars_dsa"
+    assert default_mcica_file("sp_sw_42_dsa_mars_sun_so2") == "mcica_data_mars_dsa"
+    assert default_mcica_file("sp_lw_17_trappist1e") is None
+    assert default_mcica_file("sp_sw_42_dsa_mars_trappist1") is None
+
+
+def test_package_release_assets_roundtrips_with_fetch(tmp_path, monkeypatch):
+    import sys
+
+    from climt._components.socrates import _manifest
+    from climt._components.socrates._spectral_files import fetch
+
+    repo_root = Path(__file__).resolve().parent.parent
+    script_dir = repo_root / "scripts" / "socrates_spectral_files"
+    monkeypatch.syspath_prepend(str(script_dir))
+    import package_release_assets as packager  # noqa: E402
+
+    src_dir = tmp_path / "src"
+    src_dir.mkdir()
+    dist_dir = tmp_path / "dist"
+    cache_dir = tmp_path / "cache"
+
+    (src_dir / "sp_pkg").write_bytes(b"spectral payload\n")
+    (src_dir / "sp_pkg_k").write_bytes(b"k-table payload\n")
+    (src_dir / "mcica_data").write_bytes(b"mcica payload\n")
+
+    checksums, sizes = packager.package_assets(
+        [
+            str(src_dir / "sp_pkg"),
+            str(src_dir / "sp_pkg_k"),
+            f"{src_dir / 'mcica_data'}=mcica_data_pkg",
+        ],
+        dist_dir,
+    )
+    assert len(sizes) == 3
+    assert set(checksums) == {"sp_pkg", "sp_pkg_k", "mcica_data_pkg"}
+    assert (dist_dir / "mcica_data_pkg.xz").is_file()
+
+    monkeypatch.setenv("CLIMT_SOCRATES_DATA_DIR", str(cache_dir))
+    monkeypatch.setattr(_manifest, "RELEASE_URL", f"{dist_dir.as_uri()}/{{name}}.xz")
+    monkeypatch.setattr(_manifest, "RELEASE_FILES", checksums)
+    monkeypatch.setattr(
+        _manifest,
+        "SETS",
+        {"sp_pkg": ("sp_pkg", "sp_pkg_k", "mcica_data_pkg")},
+    )
+    sys.modules.pop("package_release_assets", None)
+
+    path = fetch("sp_pkg")
+    assert path == cache_dir / "sp_pkg"
+    assert path.read_bytes() == b"spectral payload\n"
+    assert (cache_dir / "sp_pkg_k").read_bytes() == b"k-table payload\n"
+    assert (cache_dir / "mcica_data_pkg").read_bytes() == b"mcica payload\n"
