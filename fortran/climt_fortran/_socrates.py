@@ -1,22 +1,41 @@
 """SOCRATES 25.11 radiation scheme through cffi.
 
 Manages opaque spectrum handles (``load_spectrum``, ``load_mcica``,
-``free_spectrum``, ``spectrum_info``), OpenMP thread controls, and error
-reporting via ``SocratesError``.
+``free_spectrum``, ``spectrum_info``), longwave and shortwave radiative
+transfer calls (``longwave``, ``shortwave``) through cached numba kernels,
+OpenMP thread controls, and error reporting via ``SocratesError``.
 """
 
 import operator
 import os
 from typing import NamedTuple
 
+import numba
 import numpy as np
+from numba import types
 
 from . import _socrates_cffi as _compiled
+from ._arrays import as_double_scalar_pointer, check_array
+from ._numba_cffi import announce_compiles, external_function, keep_alive, run_kernel
 
 ffi, lib = _compiled.ffi, _compiled.lib
+_socrates_longwave = external_function(_compiled, "socrates_longwave")
+_socrates_shortwave = external_function(_compiled, "socrates_shortwave")
 
 _MAX_PATH_BYTES = 254
 _MESSAGE_BUFFER_BYTES = 512
+_FLOAT64 = np.dtype(np.float64)
+_INT32 = np.dtype(np.int32)
+_NO_BAND_FLUXES = np.zeros((0, 0, 0), dtype=np.float64)
+
+# Cloud, overlap, and inhomogeneity constants copied from rad_pcf.F90.
+CLOUD_OFF = 5                   # ip_cloud_off
+CLOUD_COMBINE_ICE_WATER = 7     # ip_cloud_combine_ice_water
+OVERLAP_MAX_RANDOM = 0          # ip_max_rand
+OVERLAP_RANDOM = 1              # ip_rand
+OVERLAP_EXPONENTIAL_RANDOM = 3  # ip_exponential_rand
+INHOM_HOMOGENEOUS = 0           # ip_homogeneous
+INHOM_MCICA = 2                 # ip_mcica
 
 
 class SocratesError(RuntimeError):
@@ -190,3 +209,399 @@ def get_max_threads() -> int:
     out = ffi.new("int32_t *")
     lib.socrates_get_max_threads(out)
     return int(out[0])
+
+
+_STATE = (
+    ("p_layer", "layers", False),
+    ("t_layer", "layers", False),
+    ("p_level", "levels", False),
+    ("t_level", "levels", False),
+    ("mass", "layers", False),
+    ("density", "layers", False),
+    ("cp", "layers", False),
+    ("gas_mmr", "gas", False),
+)
+_LW_FORCING = (
+    ("t_ground", "columns", False),
+    ("surface_albedo", "bands", False),
+)
+_SW_FORCING = (
+    ("cos_zenith_angle", "columns", False),
+    ("solar_irrad", "columns", False),
+    ("albedo_dir", "bands", False),
+    ("albedo_diff", "bands", False),
+)
+_CLOUDS = (
+    ("cloud_frac", "layers", False),
+    ("liq_frac", "layers", False),
+    ("ice_frac", "layers", False),
+    ("liq_mmr", "layers", False),
+    ("ice_mmr", "layers", False),
+    ("liq_dim", "layers", False),
+    ("ice_dim", "layers", False),
+)
+_LW_OUTPUTS = (
+    ("flux_up", "levels", True),
+    ("flux_down", "levels", True),
+    ("heating_rate", "layers", True),
+    ("flux_up_clear", "levels", True),
+    ("flux_down_clear", "levels", True),
+    ("heating_rate_clear", "layers", True),
+    ("flux_up_band", "band_fluxes", True),
+    ("flux_down_band", "band_fluxes", True),
+)
+_SW_OUTPUTS = (
+    ("flux_up", "levels", True),
+    ("flux_down", "levels", True),
+    ("flux_direct", "levels", True),
+    ("heating_rate", "layers", True),
+    ("flux_up_clear", "levels", True),
+    ("flux_down_clear", "levels", True),
+    ("heating_rate_clear", "layers", True),
+    ("flux_up_band", "band_fluxes", True),
+    ("flux_down_band", "band_fluxes", True),
+    ("flux_direct_band", "band_fluxes", True),
+)
+_LW_ARRAYS = _STATE + _LW_FORCING + _CLOUDS + _LW_OUTPUTS
+_SW_ARRAYS = _STATE + _SW_FORCING + _CLOUDS + _SW_OUTPUTS
+_lw_call_arrays = operator.itemgetter(*[name for name, _, _ in _LW_ARRAYS[:-2]])
+_sw_call_arrays = operator.itemgetter(*[name for name, _, _ in _SW_ARRAYS[:-3]])
+_NDIM = {"layers": 2, "levels": 2, "columns": 1, "bands": 2, "gas": 3, "band_fluxes": 3}
+
+
+def _shapes(n_profile, n_layer, n_band, l_band_fluxes):
+    return {
+        "layers": (n_layer, n_profile),
+        "levels": (n_layer + 1, n_profile),
+        "columns": (n_profile,),
+        "bands": (n_band, n_profile),
+        "gas": (NUM_GAS_IDS, n_layer, n_profile),
+        "band_fluxes": (n_band, n_layer + 1, n_profile) if l_band_fluxes else (0, 0, 0),
+    }
+
+
+def _signature(arrays):
+    return types.boolean(
+        types.int64, types.int64, types.int64, types.int64, types.int64,
+        types.float64,
+        types.Array(types.int32, 1, "C"),
+        types.Array(types.int32, 1, "C"),
+        types.Array(types.int32, 1, "C"),
+        types.Array(types.int8, 1, "C"),
+        *[types.Array(types.float64, _NDIM[kind], "C") for _, kind, _ in arrays],
+    )
+
+
+_LW_SIGNATURE = _signature(_LW_ARRAYS)
+_SW_SIGNATURE = _signature(_SW_ARRAYS)
+
+
+def _double(value, name="value") -> float:
+    """Validate and convert ``value`` to a Python float."""
+    if value is None or isinstance(value, bool):
+        raise TypeError("%s must be a real number, got %s" % (name, type(value).__name__))
+    return value if type(value) is float else float(as_double_scalar_pointer(ffi, value)[0])
+
+
+def _int32_array(name, array, shape):
+    """Validate ``array`` as int32 of ``shape`` and return a C-contiguous writeable copy if needed."""
+    check_array(name, array, _INT32, shape)
+    flags = array.flags
+    if type(array) is np.ndarray and flags.c_contiguous and flags.aligned and flags.writeable:
+        return array
+    return np.array(array, order="C")
+
+
+def _prepare_call(handle, p_layer, band_probe, cloud_options, cloud_vertical_decorr,
+                  rand_seed, band_fluxes):
+    """Validate handle/dimensions/int32/scalar/band-flux options shared by LW and SW."""
+    h = _int32(handle, "handle")
+    check_array("p_layer", p_layer, _FLOAT64)
+    if p_layer.ndim != 2:
+        raise ValueError("p_layer: expected a 2-D array, got shape %s" % (p_layer.shape,))
+    n_layer, n_profile = p_layer.shape
+    if n_layer < 1 or n_profile < 1:
+        raise ValueError("p_layer: expected positive dimensions, got shape %s" % (p_layer.shape,))
+
+    n_band = _handle_bands.get(h)
+    if n_band is None:
+        if isinstance(band_probe, np.ndarray) and band_probe.ndim == 2 and band_probe.shape[0] > 0:
+            n_band = band_probe.shape[0]
+        else:
+            n_band = 1
+
+    cloud_options = _int32_array("cloud_options", cloud_options, (5,))
+    cloud_vertical_decorr = _double(cloud_vertical_decorr, "cloud_vertical_decorr")
+    rand_seed = _int32_array("rand_seed", rand_seed, (n_profile,))
+
+    provided = [arr is not None for arr in band_fluxes]
+    if all(provided):
+        l_band_fluxes = 1
+    elif not any(provided):
+        l_band_fluxes = 0
+        band_fluxes = (_NO_BAND_FLUXES,) * len(band_fluxes)
+    else:
+        raise ValueError("All band flux arguments must be provided together or all be None")
+
+    status_and_len = np.array([0, _MESSAGE_BUFFER_BYTES], dtype=np.int32)
+    msg_buf = np.zeros(_MESSAGE_BUFFER_BYTES, dtype=np.int8)
+    leading = (
+        h, n_profile, n_layer, n_band, l_band_fluxes, cloud_vertical_decorr,
+        cloud_options, rand_seed, status_and_len, msg_buf,
+    )
+    return leading, band_fluxes, lambda np_, nl_: _shapes(np_, nl_, n_band, l_band_fluxes)
+
+
+def _check_kernel_status(status_and_len, msg_buf) -> None:
+    """Raise SocratesError if the binder recorded a nonzero status."""
+    code = int(status_and_len[0])
+    if code != 0:
+        length = max(0, min(int(status_and_len[1]), _MESSAGE_BUFFER_BYTES))
+        msg = msg_buf[:length].tobytes().decode("utf-8", errors="replace")
+        raise SocratesError(msg or "SOCRATES call failed with status %d" % code)
+
+
+def longwave(
+        handle,
+        *,
+        p_layer,
+        t_layer,
+        p_level,
+        t_level,
+        mass,
+        density,
+        cp,
+        gas_mmr,
+        t_ground,
+        surface_albedo,
+        cloud_options,
+        cloud_vertical_decorr,
+        rand_seed,
+        cloud_frac,
+        liq_frac,
+        ice_frac,
+        liq_mmr,
+        ice_mmr,
+        liq_dim,
+        ice_dim,
+        flux_up,
+        flux_down,
+        heating_rate,
+        flux_up_clear,
+        flux_down_clear,
+        heating_rate_clear,
+        flux_up_band=None,
+        flux_down_band=None) -> None:
+    """Compute SOCRATES longwave fluxes and heating rates (K s-1), filling outputs in place."""
+    leading, band_fluxes, shapes = _prepare_call(
+        handle, p_layer, surface_albedo, cloud_options, cloud_vertical_decorr,
+        rand_seed, (flux_up_band, flux_down_band),
+    )
+    arrays = _lw_call_arrays(locals()) + band_fluxes
+    run_kernel(_longwave_kernel, _LW_SIGNATURE, leading, arrays, _LW_ARRAYS,
+               shapes, leading[1], leading[2])
+    _check_kernel_status(leading[8], leading[9])
+
+
+def shortwave(
+        handle,
+        *,
+        p_layer,
+        t_layer,
+        p_level,
+        t_level,
+        mass,
+        density,
+        cp,
+        gas_mmr,
+        cos_zenith_angle,
+        solar_irrad,
+        albedo_dir,
+        albedo_diff,
+        cloud_options,
+        cloud_vertical_decorr,
+        rand_seed,
+        cloud_frac,
+        liq_frac,
+        ice_frac,
+        liq_mmr,
+        ice_mmr,
+        liq_dim,
+        ice_dim,
+        flux_up,
+        flux_down,
+        flux_direct,
+        heating_rate,
+        flux_up_clear,
+        flux_down_clear,
+        heating_rate_clear,
+        flux_up_band=None,
+        flux_down_band=None,
+        flux_direct_band=None) -> None:
+    """Compute SOCRATES shortwave fluxes and heating rates (K s-1), filling outputs in place."""
+    leading, band_fluxes, shapes = _prepare_call(
+        handle, p_layer, albedo_dir, cloud_options, cloud_vertical_decorr,
+        rand_seed, (flux_up_band, flux_down_band, flux_direct_band),
+    )
+    arrays = _sw_call_arrays(locals()) + band_fluxes
+    run_kernel(_shortwave_kernel, _SW_SIGNATURE, leading, arrays, _SW_ARRAYS,
+               shapes, leading[1], leading[2])
+    _check_kernel_status(leading[8], leading[9])
+
+
+@numba.njit(cache=True)
+def _common_shapes_ok(
+        n_profile, n_layer, n_band, l_band_fluxes, cloud_options, rand_seed,
+        p_layer, t_layer, p_level, t_level, mass, density, cp, gas_mmr,
+        cloud_frac, liq_frac, ice_frac, liq_mmr, ice_mmr, liq_dim, ice_dim,
+        flux_up, flux_down, heating_rate, flux_up_clear, flux_down_clear,
+        heating_rate_clear, flux_up_band, flux_down_band):
+    layers = (n_layer, n_profile)
+    levels = (n_layer + 1, n_profile)
+    band_fluxes = (n_band, n_layer + 1, n_profile) if l_band_fluxes != 0 else (0, 0, 0)
+    if cloud_options.shape != (5,) or rand_seed.shape != (n_profile,):
+        return False
+    for array in (p_layer, t_layer, mass, density, cp, cloud_frac, liq_frac, ice_frac,
+                  liq_mmr, ice_mmr, liq_dim, ice_dim, heating_rate, heating_rate_clear):
+        if array.shape != layers:
+            return False
+    for array in (p_level, t_level, flux_up, flux_down, flux_up_clear, flux_down_clear):
+        if array.shape != levels:
+            return False
+    return (gas_mmr.shape == (NUM_GAS_IDS, n_layer, n_profile)
+            and flux_up_band.shape == band_fluxes
+            and flux_down_band.shape == band_fluxes)
+
+
+@numba.njit(cache=True)
+def _state_pointers(sizes, p_layer, t_layer, p_level, t_level, mass, density, cp, gas_mmr):
+    return (
+        ffi.from_buffer(sizes[0:]), ffi.from_buffer(sizes[1:]), ffi.from_buffer(sizes[2:]),
+        ffi.from_buffer(sizes[3:]), ffi.from_buffer(sizes[4:]),
+        ffi.from_buffer(p_layer), ffi.from_buffer(t_layer),
+        ffi.from_buffer(p_level), ffi.from_buffer(t_level),
+        ffi.from_buffer(mass), ffi.from_buffer(density), ffi.from_buffer(cp),
+        ffi.from_buffer(gas_mmr),
+    )
+
+
+@numba.njit(cache=True)
+def _cloud_pointers(cloud_options, decorr, rand_seed, cloud_frac, liq_frac, ice_frac,
+                    liq_mmr, ice_mmr, liq_dim, ice_dim, sizes):
+    return (
+        ffi.from_buffer(cloud_options), ffi.from_buffer(decorr), ffi.from_buffer(rand_seed),
+        ffi.from_buffer(cloud_frac), ffi.from_buffer(liq_frac), ffi.from_buffer(ice_frac),
+        ffi.from_buffer(liq_mmr), ffi.from_buffer(ice_mmr),
+        ffi.from_buffer(liq_dim), ffi.from_buffer(ice_dim),
+        ffi.from_buffer(sizes[5:]),
+    )
+
+
+def _longwave_kernel(
+        handle, n_profile, n_layer, n_band, l_band_fluxes, cloud_vertical_decorr,
+        cloud_options, rand_seed, status_and_len, msg_buf,
+        p_layer, t_layer, p_level, t_level, mass, density, cp, gas_mmr,
+        t_ground, surface_albedo,
+        cloud_frac, liq_frac, ice_frac, liq_mmr, ice_mmr, liq_dim, ice_dim,
+        flux_up, flux_down, heating_rate, flux_up_clear, flux_down_clear,
+        heating_rate_clear, flux_up_band, flux_down_band):
+    if not (_common_shapes_ok(
+            n_profile, n_layer, n_band, l_band_fluxes, cloud_options, rand_seed,
+            p_layer, t_layer, p_level, t_level, mass, density, cp, gas_mmr,
+            cloud_frac, liq_frac, ice_frac, liq_mmr, ice_mmr, liq_dim, ice_dim,
+            flux_up, flux_down, heating_rate, flux_up_clear, flux_down_clear,
+            heating_rate_clear, flux_up_band, flux_down_band)
+            and status_and_len.shape == (2,)
+            and msg_buf.shape == (_MESSAGE_BUFFER_BYTES,)
+            and t_ground.shape == (n_profile,)
+            and surface_albedo.shape == (n_band, n_profile)):
+        return False
+    sizes = np.empty(6, np.int32)
+    sizes[0] = handle
+    sizes[1] = n_profile
+    sizes[2] = n_layer
+    sizes[3] = n_band
+    sizes[4] = NUM_GAS_IDS
+    sizes[5] = l_band_fluxes
+    decorr = np.empty(1, np.float64)
+    decorr[0] = cloud_vertical_decorr
+    state = _state_pointers(sizes, p_layer, t_layer, p_level, t_level, mass, density, cp, gas_mmr)
+    clouds = _cloud_pointers(cloud_options, decorr, rand_seed, cloud_frac, liq_frac, ice_frac,
+                             liq_mmr, ice_mmr, liq_dim, ice_dim, sizes)
+    _socrates_longwave(
+        *state,
+        ffi.from_buffer(t_ground), ffi.from_buffer(surface_albedo),
+        *clouds,
+        ffi.from_buffer(flux_up), ffi.from_buffer(flux_down), ffi.from_buffer(heating_rate),
+        ffi.from_buffer(flux_up_clear), ffi.from_buffer(flux_down_clear),
+        ffi.from_buffer(heating_rate_clear),
+        ffi.from_buffer(flux_up_band), ffi.from_buffer(flux_down_band),
+        ffi.from_buffer(status_and_len[0:]), ffi.from_buffer(msg_buf),
+        ffi.from_buffer(status_and_len[1:]),
+    )
+    keep_alive(sizes)
+    keep_alive(decorr)
+    keep_alive(status_and_len)
+    keep_alive(msg_buf)
+    return True
+
+
+def _shortwave_kernel(
+        handle, n_profile, n_layer, n_band, l_band_fluxes, cloud_vertical_decorr,
+        cloud_options, rand_seed, status_and_len, msg_buf,
+        p_layer, t_layer, p_level, t_level, mass, density, cp, gas_mmr,
+        cos_zenith_angle, solar_irrad, albedo_dir, albedo_diff,
+        cloud_frac, liq_frac, ice_frac, liq_mmr, ice_mmr, liq_dim, ice_dim,
+        flux_up, flux_down, flux_direct, heating_rate, flux_up_clear, flux_down_clear,
+        heating_rate_clear, flux_up_band, flux_down_band, flux_direct_band):
+    band_fluxes = (n_band, n_layer + 1, n_profile) if l_band_fluxes != 0 else (0, 0, 0)
+    if not (_common_shapes_ok(
+            n_profile, n_layer, n_band, l_band_fluxes, cloud_options, rand_seed,
+            p_layer, t_layer, p_level, t_level, mass, density, cp, gas_mmr,
+            cloud_frac, liq_frac, ice_frac, liq_mmr, ice_mmr, liq_dim, ice_dim,
+            flux_up, flux_down, heating_rate, flux_up_clear, flux_down_clear,
+            heating_rate_clear, flux_up_band, flux_down_band)
+            and status_and_len.shape == (2,)
+            and msg_buf.shape == (_MESSAGE_BUFFER_BYTES,)
+            and cos_zenith_angle.shape == (n_profile,)
+            and solar_irrad.shape == (n_profile,)
+            and albedo_dir.shape == (n_band, n_profile)
+            and albedo_diff.shape == (n_band, n_profile)
+            and flux_direct.shape == (n_layer + 1, n_profile)
+            and flux_direct_band.shape == band_fluxes):
+        return False
+    sizes = np.empty(6, np.int32)
+    sizes[0] = handle
+    sizes[1] = n_profile
+    sizes[2] = n_layer
+    sizes[3] = n_band
+    sizes[4] = NUM_GAS_IDS
+    sizes[5] = l_band_fluxes
+    decorr = np.empty(1, np.float64)
+    decorr[0] = cloud_vertical_decorr
+    state = _state_pointers(sizes, p_layer, t_layer, p_level, t_level, mass, density, cp, gas_mmr)
+    clouds = _cloud_pointers(cloud_options, decorr, rand_seed, cloud_frac, liq_frac, ice_frac,
+                             liq_mmr, ice_mmr, liq_dim, ice_dim, sizes)
+    _socrates_shortwave(
+        *state,
+        ffi.from_buffer(cos_zenith_angle), ffi.from_buffer(solar_irrad),
+        ffi.from_buffer(albedo_dir), ffi.from_buffer(albedo_diff),
+        *clouds,
+        ffi.from_buffer(flux_up), ffi.from_buffer(flux_down), ffi.from_buffer(flux_direct),
+        ffi.from_buffer(heating_rate),
+        ffi.from_buffer(flux_up_clear), ffi.from_buffer(flux_down_clear),
+        ffi.from_buffer(heating_rate_clear),
+        ffi.from_buffer(flux_up_band), ffi.from_buffer(flux_down_band),
+        ffi.from_buffer(flux_direct_band),
+        ffi.from_buffer(status_and_len[0:]), ffi.from_buffer(msg_buf),
+        ffi.from_buffer(status_and_len[1:]),
+    )
+    keep_alive(sizes)
+    keep_alive(decorr)
+    keep_alive(status_and_len)
+    keep_alive(msg_buf)
+    return True
+
+
+announce_compiles(_longwave_kernel, "the SOCRATES longwave wrapper")
+announce_compiles(_shortwave_kernel, "the SOCRATES shortwave wrapper")

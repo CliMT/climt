@@ -3,7 +3,7 @@ include _build_config.py
 include _cffi_build.py
 recursive-include climt_fortran *.py
 recursive-include _lib *
-recursive-include tests/fixtures/socrates sp_lw_ga9 sp_lw_ga9_k sp_sw_ga9 sp_sw_ga9_k mcica_data
+recursive-include tests/fixtures/socrates sp_lw_ga9 sp_lw_ga9_k sp_sw_ga9 sp_sw_ga9_k mcica_data gfortran_8_1_0.txt
 
 prune _lib/lib
 prune _lib/share

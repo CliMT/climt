@@ -12,7 +12,22 @@ module socrates_c_binder
   use def_spectrum, only: StrSpecData, deallocate_spectrum
   use ereport_mod, only: ereport_clear, fatal_message, fatal_routine, fatal_status
   use errormessagelength_mod, only: errormessagelength
-  use gas_list_pcf, only: ip_air, ip_ch3ono2, npd_gases
+  use gas_list_pcf, only: &
+    ip_air, ip_ch3ono2, npd_gases, &
+    ip_h2o, ip_co2, ip_o3, ip_n2o, ip_co, ip_ch4, ip_o2, ip_no, ip_so2, ip_no2, &
+    ip_nh3, ip_hno3, ip_n2, ip_cfc11, ip_cfc12, ip_cfc113, ip_hcfc22, ip_hfc125, &
+    ip_hfc134a, ip_cfc114, ip_tio, ip_vo, ip_h2, ip_he, ip_ocs, ip_na, ip_k, &
+    ip_feh, ip_crh, ip_li, ip_rb, ip_cs, ip_ph3, ip_c2h2, ip_hcn, ip_h2s, ip_ar, &
+    ip_o, ip_n, ip_no3, ip_n2o5, ip_hono, ip_ho2no2, ip_h2o2, ip_c2h6, ip_ch3, &
+    ip_h2co, ip_ho2, ip_hdo, ip_hcl, ip_hf, ip_cosso, ip_tosso, ip_yosos, &
+    ip_ch3cho, ip_ch3ooh, ip_ch3coch3, ip_ch3cocho, ip_chocho, ip_c2h5cho, &
+    ip_hoch2cho, ip_c2h5coch3, ip_mvk, ip_macr, ip_pan
+  use rad_pcf, only: &
+    ip_cloud_off, ip_cloud_combine_ice_water, &
+    ip_max_rand, ip_rand, ip_exponential_rand, &
+    ip_homogeneous, ip_mcica, ip_re_external
+  use realtype_rd, only: RealExt
+  use socrates_runes, only: runes, StrDiag, ip_source_illuminate, ip_source_thermal
   use socrates_set_spectrum, only: set_spectrum
 
   implicit none
@@ -23,6 +38,8 @@ module socrates_c_binder
   public :: socrates_load_mcica
   public :: socrates_free_spectrum
   public :: socrates_spectrum_info
+  public :: socrates_longwave
+  public :: socrates_shortwave
   public :: socrates_set_num_threads
   public :: socrates_get_max_threads
 
@@ -366,6 +383,414 @@ contains
 
     call clear_message(message, message_len)
   end subroutine socrates_spectrum_info
+
+  subroutine invoke_runes(h, n_profile, n_layer, diag, i_source, l_rayleigh, &
+      p_layer, t_layer, p_level, t_level, mass, density, layer_heat_capacity, &
+      gas_mmr, n_gas_ids, albedo_dir, albedo_diff, &
+      i_cloud_repr, t_ground, cos_zenith_angle, solar_irrad, &
+      i_overlap, i_inhom, i_st_water, i_st_ice, i_drop_re, &
+      cloud_vertical_decorr, rand_seed, cloud_frac, liq_frac, ice_frac, &
+      liq_mmr, ice_mmr, liq_dim, ice_dim, mcica_data)
+    integer, intent(in) :: h, n_profile, n_layer, i_source, n_gas_ids, i_cloud_repr
+    logical, intent(in) :: l_rayleigh
+    type(StrDiag), intent(inout) :: diag
+    real(RealExt), intent(in) :: p_layer(n_profile, n_layer), t_layer(n_profile, n_layer)
+    real(RealExt), intent(in) :: p_level(n_profile, n_layer + 1), t_level(n_profile, n_layer + 1)
+    real(RealExt), intent(in) :: mass(n_profile, n_layer), density(n_profile, n_layer)
+    real(RealExt), intent(in) :: layer_heat_capacity(n_profile, n_layer)
+    real(RealExt), intent(in) :: gas_mmr(n_profile, n_layer, n_gas_ids)
+    real(RealExt), intent(in) :: albedo_dir(n_profile, slots(h)%spec%basic%n_band)
+    real(RealExt), intent(in) :: albedo_diff(n_profile, slots(h)%spec%basic%n_band)
+    real(RealExt), intent(in), optional :: t_ground(:)
+    real(RealExt), intent(in), optional :: cos_zenith_angle(:), solar_irrad(:)
+    integer, intent(in), optional :: i_overlap, i_inhom, i_st_water, i_st_ice, i_drop_re
+    real(RealExt), intent(in), optional :: cloud_vertical_decorr
+    integer, intent(in), optional :: rand_seed(:)
+    real(RealExt), intent(in), dimension(:, :), optional :: &
+      cloud_frac, liq_frac, ice_frac, liq_mmr, ice_mmr, liq_dim, ice_dim
+    type(StrMcica), intent(in), optional :: mcica_data
+
+    call runes( &
+      n_profile = n_profile, &
+      n_layer = n_layer, &
+      diag = diag, &
+      spectrum = slots(h)%spec, &
+      mcica_data = mcica_data, &
+      p_layer = p_layer, &
+      t_layer = t_layer, &
+      p_level = p_level, &
+      t_level = t_level, &
+      mass = mass, &
+      density = density, &
+      layer_heat_capacity = layer_heat_capacity, &
+      h2o = gas_mmr(:, :, ip_h2o), co2 = gas_mmr(:, :, ip_co2), &
+      o3 = gas_mmr(:, :, ip_o3), n2o = gas_mmr(:, :, ip_n2o), &
+      co = gas_mmr(:, :, ip_co), ch4 = gas_mmr(:, :, ip_ch4), &
+      o2 = gas_mmr(:, :, ip_o2), no = gas_mmr(:, :, ip_no), &
+      so2 = gas_mmr(:, :, ip_so2), no2 = gas_mmr(:, :, ip_no2), &
+      nh3 = gas_mmr(:, :, ip_nh3), hno3 = gas_mmr(:, :, ip_hno3), &
+      n2 = gas_mmr(:, :, ip_n2), cfc11 = gas_mmr(:, :, ip_cfc11), &
+      cfc12 = gas_mmr(:, :, ip_cfc12), cfc113 = gas_mmr(:, :, ip_cfc113), &
+      hcfc22 = gas_mmr(:, :, ip_hcfc22), hfc125 = gas_mmr(:, :, ip_hfc125), &
+      hfc134a = gas_mmr(:, :, ip_hfc134a), cfc114 = gas_mmr(:, :, ip_cfc114), &
+      tio = gas_mmr(:, :, ip_tio), vo = gas_mmr(:, :, ip_vo), &
+      h2 = gas_mmr(:, :, ip_h2), he = gas_mmr(:, :, ip_he), &
+      ocs = gas_mmr(:, :, ip_ocs), na = gas_mmr(:, :, ip_na), &
+      k = gas_mmr(:, :, ip_k), feh = gas_mmr(:, :, ip_feh), &
+      crh = gas_mmr(:, :, ip_crh), li = gas_mmr(:, :, ip_li), &
+      rb = gas_mmr(:, :, ip_rb), cs = gas_mmr(:, :, ip_cs), &
+      ph3 = gas_mmr(:, :, ip_ph3), c2h2 = gas_mmr(:, :, ip_c2h2), &
+      hcn = gas_mmr(:, :, ip_hcn), h2s = gas_mmr(:, :, ip_h2s), &
+      ar = gas_mmr(:, :, ip_ar), o = gas_mmr(:, :, ip_o), &
+      n = gas_mmr(:, :, ip_n), no3 = gas_mmr(:, :, ip_no3), &
+      n2o5 = gas_mmr(:, :, ip_n2o5), hono = gas_mmr(:, :, ip_hono), &
+      ho2no2 = gas_mmr(:, :, ip_ho2no2), h2o2 = gas_mmr(:, :, ip_h2o2), &
+      c2h6 = gas_mmr(:, :, ip_c2h6), ch3 = gas_mmr(:, :, ip_ch3), &
+      h2co = gas_mmr(:, :, ip_h2co), ho2 = gas_mmr(:, :, ip_ho2), &
+      hdo = gas_mmr(:, :, ip_hdo), hcl = gas_mmr(:, :, ip_hcl), &
+      hf = gas_mmr(:, :, ip_hf), cosso = gas_mmr(:, :, ip_cosso), &
+      tosso = gas_mmr(:, :, ip_tosso), yosos = gas_mmr(:, :, ip_yosos), &
+      ch3cho = gas_mmr(:, :, ip_ch3cho), ch3ooh = gas_mmr(:, :, ip_ch3ooh), &
+      ch3coch3 = gas_mmr(:, :, ip_ch3coch3), ch3cocho = gas_mmr(:, :, ip_ch3cocho), &
+      chocho = gas_mmr(:, :, ip_chocho), c2h5cho = gas_mmr(:, :, ip_c2h5cho), &
+      hoch2cho = gas_mmr(:, :, ip_hoch2cho), c2h5coch3 = gas_mmr(:, :, ip_c2h5coch3), &
+      mvk = gas_mmr(:, :, ip_mvk), macr = gas_mmr(:, :, ip_macr), &
+      pan = gas_mmr(:, :, ip_pan), ch3ono2 = gas_mmr(:, :, ip_ch3ono2), &
+      t_ground = t_ground, &
+      cos_zenith_angle = cos_zenith_angle, &
+      solar_irrad = solar_irrad, &
+      l_grey_albedo = .false., &
+      albedo_diff = albedo_diff, &
+      albedo_dir = albedo_dir, &
+      cloud_frac = cloud_frac, &
+      liq_frac = liq_frac, &
+      ice_frac = ice_frac, &
+      liq_mmr = liq_mmr, &
+      ice_mmr = ice_mmr, &
+      liq_dim = liq_dim, &
+      ice_dim = ice_dim, &
+      cloud_vertical_decorr = cloud_vertical_decorr, &
+      i_source = i_source, &
+      i_cloud_representation = i_cloud_repr, &
+      i_overlap = i_overlap, &
+      i_inhom = i_inhom, &
+      i_st_water = i_st_water, &
+      i_st_ice = i_st_ice, &
+      i_drop_re = i_drop_re, &
+      rand_seed = rand_seed, &
+      l_rayleigh = l_rayleigh, &
+      l_mixing_ratio = .false., &
+      l_aerosol_mode = .false., &
+      l_invert = .true., &
+      l_profile_last = .false.)
+  end subroutine invoke_runes
+
+  subroutine call_runes(routine, is_sw, handle, n_profile, n_layer, n_band, n_gas_ids, &
+      p_layer, t_layer, p_level, t_level, mass, density, cp, gas_mmr, &
+      albedo_dir, albedo_diff, &
+      cloud_options, cloud_vertical_decorr, rand_seed, &
+      cloud_frac, liq_frac, ice_frac, liq_mmr, ice_mmr, liq_dim, ice_dim, &
+      l_band_fluxes, flux_up, flux_down, heating_rate, &
+      flux_up_clear, flux_down_clear, heating_rate_clear, &
+      flux_up_band, flux_down_band, status, message, message_len, &
+      t_ground, cos_zenith_angle, solar_irrad, flux_direct, flux_direct_band)
+    character(len=*), intent(in) :: routine
+    logical, intent(in) :: is_sw
+    integer(c_int32_t), intent(in) :: handle, n_profile, n_layer, n_band, n_gas_ids
+    real(c_double), intent(in) :: p_layer(n_profile, n_layer), t_layer(n_profile, n_layer)
+    real(c_double), intent(in) :: p_level(n_profile, n_layer + 1), t_level(n_profile, n_layer + 1)
+    real(c_double), intent(in) :: mass(n_profile, n_layer), density(n_profile, n_layer)
+    real(c_double), intent(in) :: cp(n_profile, n_layer)
+    real(c_double), intent(in) :: gas_mmr(n_profile, n_layer, n_gas_ids)
+    real(c_double), intent(in) :: albedo_dir(n_profile, n_band), albedo_diff(n_profile, n_band)
+    integer(c_int32_t), intent(in) :: cloud_options(5)
+    real(c_double), intent(in) :: cloud_vertical_decorr
+    integer(c_int32_t), intent(in) :: rand_seed(n_profile)
+    real(c_double), intent(in), dimension(n_profile, n_layer) :: &
+      cloud_frac, liq_frac, ice_frac, liq_mmr, ice_mmr, liq_dim, ice_dim
+    integer(c_int32_t), intent(in) :: l_band_fluxes
+    real(c_double), intent(out), target :: flux_up(n_profile, 0:n_layer)
+    real(c_double), intent(out), target :: flux_down(n_profile, 0:n_layer)
+    real(c_double), intent(out), target :: heating_rate(n_profile, n_layer)
+    real(c_double), intent(out), target :: flux_up_clear(n_profile, 0:n_layer)
+    real(c_double), intent(out), target :: flux_down_clear(n_profile, 0:n_layer)
+    real(c_double), intent(out) :: heating_rate_clear(n_profile, n_layer)
+    real(c_double), intent(out), target :: flux_up_band(n_profile, 0:n_layer, n_band)
+    real(c_double), intent(out), target :: flux_down_band(n_profile, 0:n_layer, n_band)
+    integer(c_int32_t), intent(out) :: status
+    character(kind=c_char), intent(out) :: message(*)
+    integer(c_int32_t), intent(inout) :: message_len
+    real(c_double), intent(in), optional :: t_ground(n_profile)
+    real(c_double), intent(in), optional :: cos_zenith_angle(n_profile), solar_irrad(n_profile)
+    real(c_double), intent(out), target, optional :: flux_direct(n_profile, 0:n_layer)
+    real(c_double), intent(out), target, optional :: flux_direct_band(n_profile, 0:n_layer, n_band)
+
+    type(StrDiag) :: diag
+    real(RealExt), allocatable :: layer_heat_capacity(:, :)
+    integer, allocatable :: f_rand_seed(:)
+    character(len=256) :: err_buf
+    integer :: h, np, nl, i_source, i_cloud_repr, i_overlap, i_inhom, i_st_water, i_st_ice
+    integer :: j, l
+    logical :: use_clouds, use_mcica
+
+    call ereport_clear()
+    status = 0_c_int32_t
+
+    if (.not. valid_handle(handle)) then
+      status = 1_c_int32_t
+      call set_message(routine // ': Invalid spectrum handle', message, message_len)
+      return
+    end if
+
+    h = int(handle)
+    np = int(n_profile)
+    nl = int(n_layer)
+
+    if (np < 1 .or. nl < 1) then
+      status = 1_c_int32_t
+      call set_message(routine // ': n_profile and n_layer must be >= 1', message, message_len)
+      return
+    end if
+
+    if (int(n_band) /= slots(h)%spec%basic%n_band) then
+      status = 1_c_int32_t
+      write(err_buf, '(a,i0,a,i0)') routine // ': n_band (', int(n_band), &
+        ') does not match spectrum n_band (', slots(h)%spec%basic%n_band
+      call set_message(trim(err_buf) // ')', message, message_len)
+      return
+    end if
+
+    if (int(n_gas_ids) /= npd_gases) then
+      status = 1_c_int32_t
+      write(err_buf, '(a,i0,a,i0)') routine // ': n_gas_ids (', int(n_gas_ids), &
+        ') does not match NUM_GAS_IDS (', npd_gases
+      call set_message(trim(err_buf) // ')', message, message_len)
+      return
+    end if
+
+    if (cloud_options(1) == 0_c_int32_t .or. cloud_options(1) == int(ip_cloud_off, c_int32_t)) then
+      i_cloud_repr = ip_cloud_off
+    else if (cloud_options(1) == int(ip_cloud_combine_ice_water, c_int32_t)) then
+      i_cloud_repr = ip_cloud_combine_ice_water
+    else
+      status = 1_c_int32_t
+      write(err_buf, '(a,i0)') routine // ': Unsupported cloud representation ', int(cloud_options(1))
+      call set_message(err_buf, message, message_len)
+      return
+    end if
+
+    use_clouds = (i_cloud_repr /= ip_cloud_off)
+    i_overlap = int(cloud_options(2))
+    i_inhom = int(cloud_options(3))
+    i_st_water = int(cloud_options(4))
+    i_st_ice = int(cloud_options(5))
+    use_mcica = (use_clouds .and. i_inhom == ip_mcica)
+
+    if (use_clouds) then
+      if (i_overlap /= ip_max_rand .and. i_overlap /= ip_rand .and. &
+          i_overlap /= ip_exponential_rand) then
+        status = 1_c_int32_t
+        write(err_buf, '(a,i0)') routine // ': Unsupported cloud overlap option ', i_overlap
+        call set_message(err_buf, message, message_len)
+        return
+      end if
+      if (i_inhom /= ip_homogeneous .and. i_inhom /= ip_mcica) then
+        status = 1_c_int32_t
+        write(err_buf, '(a,i0)') routine // ': Unsupported cloud inhomogeneity option ', i_inhom
+        call set_message(err_buf, message, message_len)
+        return
+      end if
+    end if
+
+    if (use_mcica) then
+      if (is_sw .and. .not. slots(h)%has_mcica_sw) then
+        status = 1_c_int32_t
+        call set_message(routine // ': McICA requested but SW McICA data not loaded on handle', &
+                         message, message_len)
+        return
+      end if
+      if (.not. is_sw .and. .not. slots(h)%has_mcica_lw) then
+        status = 1_c_int32_t
+        call set_message(routine // ': McICA requested but LW McICA data not loaded on handle', &
+                         message, message_len)
+        return
+      end if
+    end if
+
+    if (is_sw) then
+      i_source = ip_source_illuminate
+    else
+      i_source = ip_source_thermal
+    end if
+
+    allocate(layer_heat_capacity(np, nl))
+    do j = 1, nl
+      do l = 1, np
+        layer_heat_capacity(l, j) = real(mass(l, j) * cp(l, j), RealExt)
+      end do
+    end do
+
+    diag%flux_up => flux_up
+    diag%flux_down => flux_down
+    diag%heating_rate => heating_rate
+    diag%flux_up_clear => flux_up_clear
+    diag%flux_down_clear => flux_down_clear
+    if (is_sw .and. present(flux_direct)) then
+      diag%flux_direct => flux_direct
+    end if
+    if (l_band_fluxes /= 0_c_int32_t) then
+      diag%flux_up_band => flux_up_band
+      diag%flux_down_band => flux_down_band
+      if (is_sw .and. present(flux_direct_band)) then
+        diag%flux_direct_band => flux_direct_band
+      end if
+    end if
+
+    if (.not. use_clouds) then
+      call invoke_runes(h, np, nl, diag, i_source, is_sw, &
+        p_layer, t_layer, p_level, t_level, mass, density, layer_heat_capacity, &
+        gas_mmr, int(n_gas_ids), albedo_dir, albedo_diff, ip_cloud_off, &
+        t_ground = t_ground, cos_zenith_angle = cos_zenith_angle, solar_irrad = solar_irrad)
+    else if (use_mcica) then
+      allocate(f_rand_seed(np))
+      do l = 1, np
+        f_rand_seed(l) = int(rand_seed(l))
+      end do
+      call invoke_runes(h, np, nl, diag, i_source, is_sw, &
+        p_layer, t_layer, p_level, t_level, mass, density, layer_heat_capacity, &
+        gas_mmr, int(n_gas_ids), albedo_dir, albedo_diff, i_cloud_repr, &
+        t_ground = t_ground, cos_zenith_angle = cos_zenith_angle, solar_irrad = solar_irrad, &
+        i_overlap = i_overlap, i_inhom = i_inhom, i_st_water = i_st_water, &
+        i_st_ice = i_st_ice, i_drop_re = ip_re_external, &
+        cloud_vertical_decorr = real(cloud_vertical_decorr, RealExt), &
+        rand_seed = f_rand_seed, &
+        cloud_frac = cloud_frac, liq_frac = liq_frac, ice_frac = ice_frac, &
+        liq_mmr = liq_mmr, ice_mmr = ice_mmr, liq_dim = liq_dim, ice_dim = ice_dim, &
+        mcica_data = slots(h)%mcica)
+      deallocate(f_rand_seed)
+    else
+      call invoke_runes(h, np, nl, diag, i_source, is_sw, &
+        p_layer, t_layer, p_level, t_level, mass, density, layer_heat_capacity, &
+        gas_mmr, int(n_gas_ids), albedo_dir, albedo_diff, i_cloud_repr, &
+        t_ground = t_ground, cos_zenith_angle = cos_zenith_angle, solar_irrad = solar_irrad, &
+        i_overlap = i_overlap, i_inhom = i_inhom, i_st_water = i_st_water, &
+        i_st_ice = i_st_ice, i_drop_re = ip_re_external, &
+        cloud_vertical_decorr = real(cloud_vertical_decorr, RealExt), &
+        cloud_frac = cloud_frac, liq_frac = liq_frac, ice_frac = ice_frac, &
+        liq_mmr = liq_mmr, ice_mmr = ice_mmr, liq_dim = liq_dim, ice_dim = ice_dim)
+    end if
+
+    if (check_ereport(status, message, message_len)) then
+      deallocate(layer_heat_capacity)
+      return
+    end if
+
+    do j = 1, nl
+      do l = 1, np
+        heating_rate_clear(l, j) = real(( &
+          (flux_down_clear(l, j) - flux_down_clear(l, j - 1)) + &
+          (flux_up_clear(l, j - 1) - flux_up_clear(l, j))) / layer_heat_capacity(l, j), c_double)
+      end do
+    end do
+
+    deallocate(layer_heat_capacity)
+    call clear_message(message, message_len)
+  end subroutine call_runes
+
+  subroutine socrates_longwave(handle, n_profile, n_layer, n_band, n_gas_ids, &
+      p_layer, t_layer, p_level, t_level, mass, density, cp, gas_mmr, &
+      t_ground, surface_albedo, &
+      cloud_options, cloud_vertical_decorr, rand_seed, &
+      cloud_frac, liq_frac, ice_frac, liq_mmr, ice_mmr, liq_dim, ice_dim, &
+      l_band_fluxes, flux_up, flux_down, heating_rate, &
+      flux_up_clear, flux_down_clear, heating_rate_clear, &
+      flux_up_band, flux_down_band, &
+      status, message, message_len) bind(c)
+    integer(c_int32_t), intent(in) :: handle, n_profile, n_layer, n_band, n_gas_ids
+    real(c_double), intent(in) :: p_layer(n_profile, n_layer), t_layer(n_profile, n_layer)
+    real(c_double), intent(in) :: p_level(n_profile, n_layer + 1), t_level(n_profile, n_layer + 1)
+    real(c_double), intent(in) :: mass(n_profile, n_layer), density(n_profile, n_layer)
+    real(c_double), intent(in) :: cp(n_profile, n_layer)
+    real(c_double), intent(in) :: gas_mmr(n_profile, n_layer, n_gas_ids)
+    real(c_double), intent(in) :: t_ground(n_profile)
+    real(c_double), intent(in) :: surface_albedo(n_profile, n_band)
+    integer(c_int32_t), intent(in) :: cloud_options(5)
+    real(c_double), intent(in) :: cloud_vertical_decorr
+    integer(c_int32_t), intent(in) :: rand_seed(n_profile)
+    real(c_double), intent(in), dimension(n_profile, n_layer) :: &
+      cloud_frac, liq_frac, ice_frac, liq_mmr, ice_mmr, liq_dim, ice_dim
+    integer(c_int32_t), intent(in) :: l_band_fluxes
+    real(c_double), intent(out), target :: flux_up(n_profile, 0:n_layer)
+    real(c_double), intent(out), target :: flux_down(n_profile, 0:n_layer)
+    real(c_double), intent(out), target :: heating_rate(n_profile, n_layer)
+    real(c_double), intent(out), target :: flux_up_clear(n_profile, 0:n_layer)
+    real(c_double), intent(out), target :: flux_down_clear(n_profile, 0:n_layer)
+    real(c_double), intent(out) :: heating_rate_clear(n_profile, n_layer)
+    real(c_double), intent(out), target :: flux_up_band(n_profile, 0:n_layer, n_band)
+    real(c_double), intent(out), target :: flux_down_band(n_profile, 0:n_layer, n_band)
+    integer(c_int32_t), intent(out) :: status
+    character(kind=c_char), intent(out) :: message(*)
+    integer(c_int32_t), intent(inout) :: message_len
+
+    call call_runes('SOCRATES_LONGWAVE', .false., handle, n_profile, n_layer, n_band, n_gas_ids, &
+      p_layer, t_layer, p_level, t_level, mass, density, cp, gas_mmr, &
+      surface_albedo, surface_albedo, &
+      cloud_options, cloud_vertical_decorr, rand_seed, &
+      cloud_frac, liq_frac, ice_frac, liq_mmr, ice_mmr, liq_dim, ice_dim, &
+      l_band_fluxes, flux_up, flux_down, heating_rate, &
+      flux_up_clear, flux_down_clear, heating_rate_clear, &
+      flux_up_band, flux_down_band, status, message, message_len, &
+      t_ground = t_ground)
+  end subroutine socrates_longwave
+
+  subroutine socrates_shortwave(handle, n_profile, n_layer, n_band, n_gas_ids, &
+      p_layer, t_layer, p_level, t_level, mass, density, cp, gas_mmr, &
+      cos_zenith_angle, solar_irrad, albedo_dir, albedo_diff, &
+      cloud_options, cloud_vertical_decorr, rand_seed, &
+      cloud_frac, liq_frac, ice_frac, liq_mmr, ice_mmr, liq_dim, ice_dim, &
+      l_band_fluxes, flux_up, flux_down, flux_direct, heating_rate, &
+      flux_up_clear, flux_down_clear, heating_rate_clear, &
+      flux_up_band, flux_down_band, flux_direct_band, &
+      status, message, message_len) bind(c)
+    integer(c_int32_t), intent(in) :: handle, n_profile, n_layer, n_band, n_gas_ids
+    real(c_double), intent(in) :: p_layer(n_profile, n_layer), t_layer(n_profile, n_layer)
+    real(c_double), intent(in) :: p_level(n_profile, n_layer + 1), t_level(n_profile, n_layer + 1)
+    real(c_double), intent(in) :: mass(n_profile, n_layer), density(n_profile, n_layer)
+    real(c_double), intent(in) :: cp(n_profile, n_layer)
+    real(c_double), intent(in) :: gas_mmr(n_profile, n_layer, n_gas_ids)
+    real(c_double), intent(in) :: cos_zenith_angle(n_profile), solar_irrad(n_profile)
+    real(c_double), intent(in) :: albedo_dir(n_profile, n_band), albedo_diff(n_profile, n_band)
+    integer(c_int32_t), intent(in) :: cloud_options(5)
+    real(c_double), intent(in) :: cloud_vertical_decorr
+    integer(c_int32_t), intent(in) :: rand_seed(n_profile)
+    real(c_double), intent(in), dimension(n_profile, n_layer) :: &
+      cloud_frac, liq_frac, ice_frac, liq_mmr, ice_mmr, liq_dim, ice_dim
+    integer(c_int32_t), intent(in) :: l_band_fluxes
+    real(c_double), intent(out), target :: flux_up(n_profile, 0:n_layer)
+    real(c_double), intent(out), target :: flux_down(n_profile, 0:n_layer)
+    real(c_double), intent(out), target :: flux_direct(n_profile, 0:n_layer)
+    real(c_double), intent(out), target :: heating_rate(n_profile, n_layer)
+    real(c_double), intent(out), target :: flux_up_clear(n_profile, 0:n_layer)
+    real(c_double), intent(out), target :: flux_down_clear(n_profile, 0:n_layer)
+    real(c_double), intent(out) :: heating_rate_clear(n_profile, n_layer)
+    real(c_double), intent(out), target :: flux_up_band(n_profile, 0:n_layer, n_band)
+    real(c_double), intent(out), target :: flux_down_band(n_profile, 0:n_layer, n_band)
+    real(c_double), intent(out), target :: flux_direct_band(n_profile, 0:n_layer, n_band)
+    integer(c_int32_t), intent(out) :: status
+    character(kind=c_char), intent(out) :: message(*)
+    integer(c_int32_t), intent(inout) :: message_len
+
+    call call_runes('SOCRATES_SHORTWAVE', .true., handle, n_profile, n_layer, n_band, n_gas_ids, &
+      p_layer, t_layer, p_level, t_level, mass, density, cp, gas_mmr, &
+      albedo_dir, albedo_diff, &
+      cloud_options, cloud_vertical_decorr, rand_seed, &
+      cloud_frac, liq_frac, ice_frac, liq_mmr, ice_mmr, liq_dim, ice_dim, &
+      l_band_fluxes, flux_up, flux_down, heating_rate, &
+      flux_up_clear, flux_down_clear, heating_rate_clear, &
+      flux_up_band, flux_down_band, status, message, message_len, &
+      cos_zenith_angle = cos_zenith_angle, solar_irrad = solar_irrad, &
+      flux_direct = flux_direct, flux_direct_band = flux_direct_band)
+  end subroutine socrates_shortwave
 
   subroutine socrates_set_num_threads(n) bind(c)
 !$  use omp_lib, only: omp_set_num_threads

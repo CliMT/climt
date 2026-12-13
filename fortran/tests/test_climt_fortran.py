@@ -28,7 +28,7 @@ ENTRY_POINTS = {
     "_rrtmg_lw": ("set_constants", "initialise_rrtm_radiation", "rrtm_calculate_longwave_fluxes"),
     "_rrtmg_sw": ("set_constants", "initialise_rrtm_radiation", "rrtm_calculate_shortwave_fluxes"),
     "_socrates": ("load_spectrum", "load_mcica", "free_spectrum", "spectrum_info",
-                  "set_num_threads", "get_max_threads"),
+                  "longwave", "shortwave", "set_num_threads", "get_max_threads"),
 }
 
 

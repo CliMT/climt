@@ -4,11 +4,219 @@ from pathlib import Path
 import shutil
 
 import numpy as np
+from numpy.testing import assert_allclose, assert_array_equal
 import pytest
 
 from climt_fortran import _socrates
 
 FIXTURES = Path(__file__).parent / "fixtures" / "socrates"
+
+
+def runes_driver_column():
+    """Return the 32-layer mid-latitude summer column from runes_driver.f90, bottom-up."""
+    p_layer_td = np.array([
+        0.337000e+01, 0.509050e+02, 0.135550e+03, 0.254500e+03,
+        0.492500e+03, 0.986000e+03, 0.204500e+04, 0.299500e+04,
+        0.349000e+04, 0.406500e+04, 0.473500e+04, 0.552500e+04,
+        0.645000e+04, 0.753500e+04, 0.881000e+04, 0.103000e+05,
+        0.120500e+05, 0.141500e+05, 0.166000e+05, 0.194000e+05,
+        0.226000e+05, 0.262000e+05, 0.302500e+05, 0.348000e+05,
+        0.399000e+05, 0.456500e+05, 0.520500e+05, 0.591000e+05,
+        0.669000e+05, 0.756000e+05, 0.852000e+05, 0.957500e+05,
+    ], dtype=np.float64)
+    t_layer_td = np.array([
+        0.216982e+03, 0.262328e+03, 0.272545e+03, 0.263059e+03,
+        0.250428e+03, 0.238550e+03, 0.228094e+03, 0.223481e+03,
+        0.222481e+03, 0.220962e+03, 0.219481e+03, 0.218481e+03,
+        0.217481e+03, 0.216481e+03, 0.216000e+03, 0.216000e+03,
+        0.216000e+03, 0.216000e+03, 0.216000e+03, 0.219116e+03,
+        0.225632e+03, 0.232109e+03, 0.238624e+03, 0.245104e+03,
+        0.251619e+03, 0.258100e+03, 0.264097e+03, 0.270094e+03,
+        0.276092e+03, 0.282091e+03, 0.287573e+03, 0.292058e+03,
+    ], dtype=np.float64)
+    p_level_td = np.array([
+        0.300000e-01, 0.671000e+01, 0.951000e+02, 0.176000e+03,
+        0.333000e+03, 0.652000e+03, 0.132000e+04, 0.277000e+04,
+        0.322000e+04, 0.376000e+04, 0.437000e+04, 0.510000e+04,
+        0.595000e+04, 0.695000e+04, 0.812000e+04, 0.950000e+04,
+        0.111000e+05, 0.130000e+05, 0.153000e+05, 0.179000e+05,
+        0.209000e+05, 0.243000e+05, 0.281000e+05, 0.324000e+05,
+        0.372000e+05, 0.426000e+05, 0.487000e+05, 0.554000e+05,
+        0.628000e+05, 0.710000e+05, 0.802000e+05, 0.902000e+05,
+        0.101300e+06,
+    ], dtype=np.float64)
+    t_level_td = np.array([
+        0.210000e+03, 0.218000e+03, 0.276000e+03, 0.270000e+03,
+        0.258000e+03, 0.245000e+03, 0.234000e+03, 0.224000e+03,
+        0.223000e+03, 0.222000e+03, 0.220000e+03, 0.219000e+03,
+        0.218000e+03, 0.217000e+03, 0.216000e+03, 0.216000e+03,
+        0.216000e+03, 0.216000e+03, 0.216000e+03, 0.216000e+03,
+        0.222000e+03, 0.229000e+03, 0.235000e+03, 0.242000e+03,
+        0.248000e+03, 0.255000e+03, 0.261000e+03, 0.267000e+03,
+        0.273000e+03, 0.279000e+03, 0.285000e+03, 0.290000e+03,
+        0.294000e+03,
+    ], dtype=np.float64)
+    h2o_td = np.array([
+        0.399688e-05, 0.399530e-05, 0.399851e-05, 0.399700e-05,
+        0.399963e-05, 0.400241e-05, 0.400722e-05, 0.400994e-05,
+        0.400705e-05, 0.400353e-05, 0.399929e-05, 0.399791e-05,
+        0.399939e-05, 0.400000e-05, 0.400000e-05, 0.400058e-05,
+        0.400152e-05, 0.402072e-05, 0.485647e-05, 0.109264e-04,
+        0.349482e-04, 0.974304e-04, 0.199405e-03, 0.321272e-03,
+        0.509681e-03, 0.777969e-03, 0.114820e-02, 0.182544e-02,
+        0.305008e-02, 0.485372e-02, 0.722366e-02, 0.101064e-01,
+    ], dtype=np.float64)
+    o3_td = np.array([
+        0.606562e-06, 0.252165e-05, 0.469047e-05, 0.748127e-05,
+        0.957770e-05, 0.100812e-04, 0.814088e-05, 0.664711e-05,
+        0.603987e-05, 0.546986e-05, 0.480064e-05, 0.397211e-05,
+        0.319003e-05, 0.246208e-05, 0.181795e-05, 0.135296e-05,
+        0.102925e-05, 0.808670e-06, 0.612577e-06, 0.434212e-06,
+        0.328720e-06, 0.252055e-06, 0.198937e-06, 0.166297e-06,
+        0.139094e-06, 0.116418e-06, 0.981116e-07, 0.850660e-07,
+        0.743462e-07, 0.649675e-07, 0.577062e-07, 0.520021e-07,
+    ], dtype=np.float64)
+
+    n_layer, n_profile = 32, 1
+    p_layer = p_layer_td[::-1, np.newaxis].copy()
+    t_layer = t_layer_td[::-1, np.newaxis].copy()
+    p_level = p_level_td[::-1, np.newaxis].copy()
+    t_level = t_level_td[::-1, np.newaxis].copy()
+    mass = (p_level[:-1] - p_level[1:]) / 9.80665
+    density = p_layer / (287.026 * t_layer)
+    cp = np.full((n_layer, n_profile), 1005.0, dtype=np.float64)
+
+    gas_mmr = np.zeros((_socrates.NUM_GAS_IDS, n_layer, n_profile), dtype=np.float64)
+    gas_mmr[0, :, 0] = h2o_td[::-1]       # ip_h2o = 1
+    gas_mmr[1, :, 0] = 6.0e-4             # ip_co2 = 2
+    gas_mmr[2, :, 0] = o3_td[::-1]        # ip_o3 = 3
+    gas_mmr[3, :, 0] = 4.7255e-7          # ip_n2o = 4
+    gas_mmr[5, :, 0] = 9.637e-7           # ip_ch4 = 6
+    gas_mmr[6, :, 0] = 0.23139            # ip_o2 = 7
+
+    zeros_layer = np.zeros((n_layer, n_profile), dtype=np.float64)
+    return {
+        "p_layer": p_layer,
+        "t_layer": t_layer,
+        "p_level": p_level,
+        "t_level": t_level,
+        "mass": mass,
+        "density": density,
+        "cp": cp,
+        "gas_mmr": gas_mmr,
+        "t_ground": np.array([294.0], dtype=np.float64),
+        "cos_zenith_angle": np.array([np.cos(np.deg2rad(45.0))], dtype=np.float64),
+        "solar_irrad": np.array([1361.0], dtype=np.float64),
+        "cloud_options": np.array([0, 0, 0, 5, 8], dtype=np.int32),
+        "cloud_vertical_decorr": 0.0,
+        "rand_seed": np.array([1], dtype=np.int32),
+        "cloud_frac": zeros_layer.copy(),
+        "liq_frac": zeros_layer.copy(),
+        "ice_frac": zeros_layer.copy(),
+        "liq_mmr": zeros_layer.copy(),
+        "ice_mmr": zeros_layer.copy(),
+        "liq_dim": zeros_layer.copy(),
+        "ice_dim": zeros_layer.copy(),
+    }
+
+
+def known_good(kind):
+    """Parse SW or surface-skin LW block from gfortran_8_1_0.txt into (down, up, heating)."""
+    lines = (FIXTURES / "gfortran_8_1_0.txt").read_text().splitlines()
+    if kind == "SW":
+        marker = "SW: flux down (Wm-2) | flux up (Wm-2) | heating rate (K/day)"
+    elif kind == "LW":
+        marker = "LW: flux down (Wm-2) | flux up (Wm-2) | heating rate (K/day)"
+    else:
+        raise ValueError(kind)
+    start = lines.index(marker) + 1
+    rows = []
+    for line in lines[start:]:
+        if not line.strip():
+            break
+        rows.append([float(x) for x in line.split()])
+    arr = np.array(rows, dtype=np.float64)
+    assert arr.shape == (32, 3)
+    return arr[:, 0], arr[:, 1], arr[:, 2]
+
+
+def _lw_outputs(n_layer, n_profile, n_band=None):
+    out = {
+        "flux_up": np.empty((n_layer + 1, n_profile), dtype=np.float64),
+        "flux_down": np.empty((n_layer + 1, n_profile), dtype=np.float64),
+        "heating_rate": np.empty((n_layer, n_profile), dtype=np.float64),
+        "flux_up_clear": np.empty((n_layer + 1, n_profile), dtype=np.float64),
+        "flux_down_clear": np.empty((n_layer + 1, n_profile), dtype=np.float64),
+        "heating_rate_clear": np.empty((n_layer, n_profile), dtype=np.float64),
+    }
+    if n_band is not None:
+        out["flux_up_band"] = np.empty((n_band, n_layer + 1, n_profile), dtype=np.float64)
+        out["flux_down_band"] = np.empty((n_band, n_layer + 1, n_profile), dtype=np.float64)
+    return out
+
+
+def _sw_outputs(n_layer, n_profile, n_band=None):
+    out = _lw_outputs(n_layer, n_profile, n_band=n_band)
+    out["flux_direct"] = np.empty((n_layer + 1, n_profile), dtype=np.float64)
+    if n_band is not None:
+        out["flux_direct_band"] = np.empty((n_band, n_layer + 1, n_profile), dtype=np.float64)
+    return out
+
+
+def _lw_kwargs(col, n_band, out):
+    return {
+        "p_layer": col["p_layer"],
+        "t_layer": col["t_layer"],
+        "p_level": col["p_level"],
+        "t_level": col["t_level"],
+        "mass": col["mass"],
+        "density": col["density"],
+        "cp": col["cp"],
+        "gas_mmr": col["gas_mmr"],
+        "t_ground": col["t_ground"],
+        "surface_albedo": np.full((n_band, col["p_layer"].shape[1]), 0.0, dtype=np.float64),
+        "cloud_options": col["cloud_options"],
+        "cloud_vertical_decorr": col["cloud_vertical_decorr"],
+        "rand_seed": col["rand_seed"],
+        "cloud_frac": col["cloud_frac"],
+        "liq_frac": col["liq_frac"],
+        "ice_frac": col["ice_frac"],
+        "liq_mmr": col["liq_mmr"],
+        "ice_mmr": col["ice_mmr"],
+        "liq_dim": col["liq_dim"],
+        "ice_dim": col["ice_dim"],
+        **out,
+    }
+
+
+def _sw_kwargs(col, n_band, out):
+    n_profile = col["p_layer"].shape[1]
+    albedo = np.full((n_band, n_profile), 0.06, dtype=np.float64)
+    return {
+        "p_layer": col["p_layer"],
+        "t_layer": col["t_layer"],
+        "p_level": col["p_level"],
+        "t_level": col["t_level"],
+        "mass": col["mass"],
+        "density": col["density"],
+        "cp": col["cp"],
+        "gas_mmr": col["gas_mmr"],
+        "cos_zenith_angle": col["cos_zenith_angle"],
+        "solar_irrad": col["solar_irrad"],
+        "albedo_dir": albedo,
+        "albedo_diff": albedo.copy(),
+        "cloud_options": col["cloud_options"],
+        "cloud_vertical_decorr": col["cloud_vertical_decorr"],
+        "rand_seed": col["rand_seed"],
+        "cloud_frac": col["cloud_frac"],
+        "liq_frac": col["liq_frac"],
+        "ice_frac": col["ice_frac"],
+        "liq_mmr": col["liq_mmr"],
+        "ice_mmr": col["ice_mmr"],
+        "liq_dim": col["liq_dim"],
+        "ice_dim": col["ice_dim"],
+        **out,
+    }
 
 
 def test_load_and_info():
@@ -198,3 +406,361 @@ def test_thread_count_getter_setter_and_validation():
     finally:
         _socrates.set_num_threads(previous)
     assert _socrates.get_max_threads() == previous
+
+
+def test_cloud_constants_exported():
+    assert _socrates.CLOUD_OFF == 5
+    assert _socrates.CLOUD_COMBINE_ICE_WATER == 7
+    assert _socrates.OVERLAP_MAX_RANDOM == 0
+    assert _socrates.OVERLAP_RANDOM == 1
+    assert _socrates.OVERLAP_EXPONENTIAL_RANDOM == 3
+    assert _socrates.INHOM_HOMOGENEOUS == 0
+    assert _socrates.INHOM_MCICA == 2
+
+
+def test_shortwave_matches_known_good():
+    down, up, heating = known_good("SW")
+    col = runes_driver_column()
+    h = _socrates.load_spectrum(str(FIXTURES / "sp_sw_ga9"))
+    try:
+        n_band = _socrates.spectrum_info(h).n_band
+        out = _sw_outputs(32, 1)
+        _socrates.shortwave(h, **_sw_kwargs(col, n_band, out))
+    finally:
+        _socrates.free_spectrum(h)
+
+    assert_allclose(out["flux_down"][::-1][1:, 0], down, rtol=1e-6)
+    assert_allclose(out["flux_up"][::-1][1:, 0], up, rtol=1e-6)
+    assert_allclose(out["heating_rate"][::-1][:, 0] * 86400.0, heating, rtol=1e-6, atol=1e-8)
+    assert_array_equal(out["flux_up_clear"], out["flux_up"])
+    assert_array_equal(out["flux_down_clear"], out["flux_down"])
+    assert_allclose(out["heating_rate_clear"], out["heating_rate"], rtol=1e-12, atol=1e-15)
+    assert np.all(out["flux_direct"] >= 0.0)
+    assert np.all(out["flux_direct"] <= out["flux_down"] + 1e-12)
+
+
+def test_longwave_matches_known_good():
+    down, up, heating = known_good("LW")
+    col = runes_driver_column()
+    h = _socrates.load_spectrum(str(FIXTURES / "sp_lw_ga9"))
+    try:
+        n_band = _socrates.spectrum_info(h).n_band
+        out = _lw_outputs(32, 1)
+        _socrates.longwave(h, **_lw_kwargs(col, n_band, out))
+
+        assert_allclose(out["flux_down"][::-1][1:, 0], down, rtol=1e-6)
+        assert_allclose(out["flux_up"][::-1][1:, 0], up, rtol=1e-6)
+        # runes_driver.f90 uses untyped single-precision literals (e.g. 9.80665,
+        # 0.337000E+01 without _RealExt), shifting layer 18 (~-0.0044 K/day)
+        # by ~9e-6 relative when entered as float64 in Python.
+        assert_allclose(out["heating_rate"][::-1][:, 0] * 86400.0, heating, rtol=1e-5, atol=1e-8)
+        assert_array_equal(out["flux_up_clear"], out["flux_up"])
+        assert_array_equal(out["flux_down_clear"], out["flux_down"])
+        assert_allclose(out["heating_rate_clear"], out["heating_rate"], rtol=1e-12, atol=1e-15)
+
+        # With Fortran-matching float32-promoted literals, heating matches to 8 printed digits.
+        col32 = {
+            k: (v.astype(np.float32).astype(np.float64) if isinstance(v, np.ndarray) and v.dtype == np.float64 else v)
+            for k, v in col.items()
+        }
+        col32["mass"] = (col32["p_level"][:-1] - col32["p_level"][1:]) / np.float64(np.float32(9.80665))
+        col32["density"] = col32["p_layer"] / (np.float64(np.float32(287.026)) * col32["t_layer"])
+        col32["cp"][:] = np.float64(np.float32(1005.0))
+        out32 = _lw_outputs(32, 1)
+        _socrates.longwave(h, **_lw_kwargs(col32, n_band, out32))
+        assert_allclose(out32["flux_down"][::-1][1:, 0], down, rtol=1e-6)
+        assert_allclose(out32["flux_up"][::-1][1:, 0], up, rtol=1e-6)
+        assert_allclose(out32["heating_rate"][::-1][:, 0] * 86400.0, heating, rtol=1e-6, atol=1e-8)
+    finally:
+        _socrates.free_spectrum(h)
+
+
+def test_rayleigh_is_on_for_shortwave():
+    col = runes_driver_column()
+    col["gas_mmr"][:] = 0.0
+    h = _socrates.load_spectrum(str(FIXTURES / "sp_sw_ga9"))
+    try:
+        n_band = _socrates.spectrum_info(h).n_band
+        out = _sw_outputs(32, 1)
+        kwargs = _sw_kwargs(col, n_band, out)
+        kwargs["albedo_dir"][:] = 0.0
+        kwargs["albedo_diff"][:] = 0.0
+        _socrates.shortwave(h, **kwargs)
+    finally:
+        _socrates.free_spectrum(h)
+
+    assert out["flux_up"][-1, 0] > 10.0
+
+
+def test_two_handles_interleaved():
+    col = runes_driver_column()
+    h_lw = _socrates.load_spectrum(str(FIXTURES / "sp_lw_ga9"))
+    h_sw = _socrates.load_spectrum(str(FIXTURES / "sp_sw_ga9"))
+    try:
+        nb_lw = _socrates.spectrum_info(h_lw).n_band
+        nb_sw = _socrates.spectrum_info(h_sw).n_band
+
+        ref_lw = _lw_outputs(32, 1)
+        _socrates.longwave(h_lw, **_lw_kwargs(col, nb_lw, ref_lw))
+
+        ref_sw = _sw_outputs(32, 1)
+        _socrates.shortwave(h_sw, **_sw_kwargs(col, nb_sw, ref_sw))
+
+        for _ in range(3):
+            out_lw = _lw_outputs(32, 1)
+            _socrates.longwave(h_lw, **_lw_kwargs(col, nb_lw, out_lw))
+            for key in ref_lw:
+                assert_array_equal(out_lw[key], ref_lw[key])
+
+            out_sw = _sw_outputs(32, 1)
+            _socrates.shortwave(h_sw, **_sw_kwargs(col, nb_sw, out_sw))
+            for key in ref_sw:
+                assert_array_equal(out_sw[key], ref_sw[key])
+    finally:
+        _socrates.free_spectrum(h_lw)
+        _socrates.free_spectrum(h_sw)
+
+
+def test_band_fluxes_sum_to_broadband():
+    col = runes_driver_column()
+    h_lw = _socrates.load_spectrum(str(FIXTURES / "sp_lw_ga9"))
+    h_sw = _socrates.load_spectrum(str(FIXTURES / "sp_sw_ga9"))
+    try:
+        nb_lw = _socrates.spectrum_info(h_lw).n_band
+        out_lw_bb = _lw_outputs(32, 1)
+        _socrates.longwave(h_lw, **_lw_kwargs(col, nb_lw, out_lw_bb))
+        out_lw = _lw_outputs(32, 1, n_band=nb_lw)
+        _socrates.longwave(h_lw, **_lw_kwargs(col, nb_lw, out_lw))
+        assert_allclose(out_lw["flux_up_band"].sum(axis=0), out_lw["flux_up"], rtol=1e-10, atol=1e-12)
+        assert_allclose(out_lw["flux_down_band"].sum(axis=0), out_lw["flux_down"], rtol=1e-10, atol=1e-12)
+        assert_array_equal(out_lw["flux_up"], out_lw_bb["flux_up"])
+
+        nb_sw = _socrates.spectrum_info(h_sw).n_band
+        out_sw_bb = _sw_outputs(32, 1)
+        _socrates.shortwave(h_sw, **_sw_kwargs(col, nb_sw, out_sw_bb))
+        out_sw = _sw_outputs(32, 1, n_band=nb_sw)
+        _socrates.shortwave(h_sw, **_sw_kwargs(col, nb_sw, out_sw))
+        assert_allclose(out_sw["flux_up_band"].sum(axis=0), out_sw["flux_up"], rtol=1e-10, atol=1e-12)
+        assert_allclose(out_sw["flux_down_band"].sum(axis=0), out_sw["flux_down"], rtol=1e-10, atol=1e-12)
+        assert_allclose(out_sw["flux_direct_band"].sum(axis=0), out_sw["flux_direct"], rtol=1e-10, atol=1e-12)
+        assert_array_equal(out_sw["flux_up"], out_sw_bb["flux_up"])
+    finally:
+        _socrates.free_spectrum(h_lw)
+        _socrates.free_spectrum(h_sw)
+
+
+def _strided_copy(array, readonly=False):
+    view = np.zeros(array.shape + (2,), dtype=array.dtype)[..., 0]
+    view[...] = array
+    if readonly:
+        view.flags.writeable = False
+    return view
+
+
+def test_strided_and_readonly_inputs_give_same_numbers():
+    col = runes_driver_column()
+    h_lw = _socrates.load_spectrum(str(FIXTURES / "sp_lw_ga9"))
+    h_sw = _socrates.load_spectrum(str(FIXTURES / "sp_sw_ga9"))
+    try:
+        nb_lw = _socrates.spectrum_info(h_lw).n_band
+        ref_lw = _lw_outputs(32, 1, n_band=nb_lw)
+        _socrates.longwave(h_lw, **_lw_kwargs(col, nb_lw, ref_lw))
+
+        out_lw_s = {k: _strided_copy(np.zeros_like(v)) for k, v in ref_lw.items()}
+        kw_lw = {
+            k: (_strided_copy(v, readonly=True) if isinstance(v, np.ndarray) and k not in out_lw_s else v)
+            for k, v in _lw_kwargs(col, nb_lw, out_lw_s).items()
+        }
+        _socrates.longwave(h_lw, **kw_lw)
+        for key in ref_lw:
+            assert_array_equal(out_lw_s[key], ref_lw[key])
+
+        nb_sw = _socrates.spectrum_info(h_sw).n_band
+        ref_sw = _sw_outputs(32, 1, n_band=nb_sw)
+        _socrates.shortwave(h_sw, **_sw_kwargs(col, nb_sw, ref_sw))
+
+        out_sw_s = {k: _strided_copy(np.zeros_like(v)) for k, v in ref_sw.items()}
+        kw_sw = {
+            k: (_strided_copy(v, readonly=True) if isinstance(v, np.ndarray) and k not in out_sw_s else v)
+            for k, v in _sw_kwargs(col, nb_sw, out_sw_s).items()
+        }
+        _socrates.shortwave(h_sw, **kw_sw)
+        for key in ref_sw:
+            assert_array_equal(out_sw_s[key], ref_sw[key])
+
+        kw_ro = _lw_kwargs(col, nb_lw, _lw_outputs(32, 1))
+        kw_ro["flux_up"].flags.writeable = False
+        with pytest.raises(ValueError, match="read-only"):
+            _socrates.longwave(h_lw, **kw_ro)
+    finally:
+        _socrates.free_spectrum(h_lw)
+        _socrates.free_spectrum(h_sw)
+
+
+def test_float32_input_raises_typeerror_naming_float64():
+    col = runes_driver_column()
+    h_lw = _socrates.load_spectrum(str(FIXTURES / "sp_lw_ga9"))
+    h_sw = _socrates.load_spectrum(str(FIXTURES / "sp_sw_ga9"))
+    try:
+        nb_lw = _socrates.spectrum_info(h_lw).n_band
+        for bad_key in ("p_layer", "t_layer", "gas_mmr", "surface_albedo", "flux_up", "flux_up_band"):
+            kw = _lw_kwargs(col, nb_lw, _lw_outputs(32, 1, n_band=nb_lw))
+            kw[bad_key] = np.zeros(kw[bad_key].shape, dtype=np.float32)
+            with pytest.raises(TypeError, match="float64"):
+                _socrates.longwave(h_lw, **kw)
+
+        nb_sw = _socrates.spectrum_info(h_sw).n_band
+        for bad_key in ("p_layer", "t_layer", "gas_mmr", "albedo_dir", "flux_direct", "flux_direct_band"):
+            kw = _sw_kwargs(col, nb_sw, _sw_outputs(32, 1, n_band=nb_sw))
+            kw[bad_key] = np.zeros(kw[bad_key].shape, dtype=np.float32)
+            with pytest.raises(TypeError, match="float64"):
+                _socrates.shortwave(h_sw, **kw)
+    finally:
+        _socrates.free_spectrum(h_lw)
+        _socrates.free_spectrum(h_sw)
+
+
+def test_mcica_without_data_raises():
+    col = runes_driver_column()
+    col["cloud_options"] = np.array([
+        _socrates.CLOUD_COMBINE_ICE_WATER,
+        _socrates.OVERLAP_MAX_RANDOM,
+        _socrates.INHOM_MCICA,
+        5,
+        8,
+    ], dtype=np.int32)
+    h_lw = _socrates.load_spectrum(str(FIXTURES / "sp_lw_ga9"))
+    h_sw = _socrates.load_spectrum(str(FIXTURES / "sp_sw_ga9"))
+    try:
+        nb_lw = _socrates.spectrum_info(h_lw).n_band
+        with pytest.raises(_socrates.SocratesError, match="McICA"):
+            _socrates.longwave(h_lw, **_lw_kwargs(col, nb_lw, _lw_outputs(32, 1)))
+
+        nb_sw = _socrates.spectrum_info(h_sw).n_band
+        with pytest.raises(_socrates.SocratesError, match="McICA"):
+            _socrates.shortwave(h_sw, **_sw_kwargs(col, nb_sw, _sw_outputs(32, 1)))
+    finally:
+        _socrates.free_spectrum(h_lw)
+        _socrates.free_spectrum(h_sw)
+
+
+def test_invalid_handle_raises_in_lw_sw():
+    col = runes_driver_column()
+    with pytest.raises(_socrates.SocratesError, match="handle"):
+        _socrates.longwave(-1, **_lw_kwargs(col, 9, _lw_outputs(32, 1)))
+    with pytest.raises(_socrates.SocratesError, match="handle"):
+        _socrates.shortwave(999999, **_sw_kwargs(col, 6, _sw_outputs(32, 1)))
+
+
+def test_wrong_band_count_raises():
+    col = runes_driver_column()
+    h_lw = _socrates.load_spectrum(str(FIXTURES / "sp_lw_ga9"))
+    try:
+        with pytest.raises(ValueError, match="surface_albedo"):
+            _socrates.longwave(h_lw, **_lw_kwargs(col, 6, _lw_outputs(32, 1)))
+    finally:
+        _socrates.free_spectrum(h_lw)
+
+
+def test_partial_band_flux_args_raises():
+    col = runes_driver_column()
+    h_lw = _socrates.load_spectrum(str(FIXTURES / "sp_lw_ga9"))
+    h_sw = _socrates.load_spectrum(str(FIXTURES / "sp_sw_ga9"))
+    try:
+        nb_lw = _socrates.spectrum_info(h_lw).n_band
+        kw_lw = _lw_kwargs(col, nb_lw, _lw_outputs(32, 1))
+        kw_lw["flux_up_band"] = np.empty((nb_lw, 33, 1), dtype=np.float64)
+        with pytest.raises(ValueError, match="band"):
+            _socrates.longwave(h_lw, **kw_lw)
+
+        nb_sw = _socrates.spectrum_info(h_sw).n_band
+        kw_sw = _sw_kwargs(col, nb_sw, _sw_outputs(32, 1))
+        kw_sw["flux_direct_band"] = np.empty((nb_sw, 33, 1), dtype=np.float64)
+        with pytest.raises(ValueError, match="band"):
+            _socrates.shortwave(h_sw, **kw_sw)
+    finally:
+        _socrates.free_spectrum(h_lw)
+        _socrates.free_spectrum(h_sw)
+
+
+def test_multi_profile_columns():
+    col1 = runes_driver_column()
+    col2 = runes_driver_column()
+    col2["t_layer"] = col2["t_layer"] - 10.0
+    col2["t_level"] = col2["t_level"] - 10.0
+    col2["t_ground"] = col2["t_ground"] - 10.0
+    col2["density"] = col2["p_layer"] / (287.026 * col2["t_layer"])
+    col2["cos_zenith_angle"] = np.array([0.5], dtype=np.float64)
+
+    both = {}
+    for key in col1:
+        v1, v2 = col1[key], col2[key]
+        if isinstance(v1, np.ndarray) and key != "cloud_options":
+            both[key] = np.concatenate([v1, v2], axis=-1)
+        else:
+            both[key] = v1
+
+    h_lw = _socrates.load_spectrum(str(FIXTURES / "sp_lw_ga9"))
+    h_sw = _socrates.load_spectrum(str(FIXTURES / "sp_sw_ga9"))
+    try:
+        nb_lw = _socrates.spectrum_info(h_lw).n_band
+        out_1_lw = _lw_outputs(32, 1, n_band=nb_lw)
+        out_2_lw = _lw_outputs(32, 1, n_band=nb_lw)
+        out_b_lw = _lw_outputs(32, 2, n_band=nb_lw)
+        _socrates.longwave(h_lw, **_lw_kwargs(col1, nb_lw, out_1_lw))
+        _socrates.longwave(h_lw, **_lw_kwargs(col2, nb_lw, out_2_lw))
+        _socrates.longwave(h_lw, **_lw_kwargs(both, nb_lw, out_b_lw))
+        for k in out_b_lw:
+            assert_allclose(out_b_lw[k][..., 0:1], out_1_lw[k], rtol=1e-14, atol=1e-14)
+            assert_allclose(out_b_lw[k][..., 1:2], out_2_lw[k], rtol=1e-14, atol=1e-14)
+
+        nb_sw = _socrates.spectrum_info(h_sw).n_band
+        out_1_sw = _sw_outputs(32, 1, n_band=nb_sw)
+        out_2_sw = _sw_outputs(32, 1, n_band=nb_sw)
+        out_b_sw = _sw_outputs(32, 2, n_band=nb_sw)
+        _socrates.shortwave(h_sw, **_sw_kwargs(col1, nb_sw, out_1_sw))
+        _socrates.shortwave(h_sw, **_sw_kwargs(col2, nb_sw, out_2_sw))
+        _socrates.shortwave(h_sw, **_sw_kwargs(both, nb_sw, out_b_sw))
+        for k in out_b_sw:
+            assert_allclose(out_b_sw[k][..., 0:1], out_1_sw[k], rtol=1e-14, atol=1e-14)
+            assert_allclose(out_b_sw[k][..., 1:2], out_2_sw[k], rtol=1e-14, atol=1e-14)
+
+        # Fortran-contiguous 2-column inputs and outputs give identical results.
+        out_f_lw = {k: np.asfortranarray(np.zeros_like(v)) for k, v in out_b_lw.items()}
+        kw_f_lw = {
+            k: (np.asfortranarray(v) if isinstance(v, np.ndarray) and k not in out_f_lw else v)
+            for k, v in _lw_kwargs(both, nb_lw, out_f_lw).items()
+        }
+        assert not kw_f_lw["p_layer"].flags.c_contiguous
+        assert not out_f_lw["flux_up"].flags.c_contiguous
+        _socrates.longwave(h_lw, **kw_f_lw)
+        for k in out_b_lw:
+            assert_array_equal(out_f_lw[k], out_b_lw[k])
+    finally:
+        _socrates.free_spectrum(h_lw)
+        _socrates.free_spectrum(h_sw)
+
+
+def test_invalid_scalar_and_int32_types_rejected():
+    col = runes_driver_column()
+    h_lw = _socrates.load_spectrum(str(FIXTURES / "sp_lw_ga9"))
+    try:
+        nb_lw = _socrates.spectrum_info(h_lw).n_band
+        for bad_opt in (
+            np.zeros(5, dtype=np.int64),
+            np.zeros(5, dtype=np.float64),
+            np.zeros(4, dtype=np.int32),
+        ):
+            kw = _lw_kwargs(col, nb_lw, _lw_outputs(32, 1))
+            kw["cloud_options"] = bad_opt
+            exc = ValueError if bad_opt.dtype == np.int32 else TypeError
+            with pytest.raises(exc):
+                _socrates.longwave(h_lw, **kw)
+
+        for bad_decorr in (None, True, "1000"):
+            kw = _lw_kwargs(col, nb_lw, _lw_outputs(32, 1))
+            kw["cloud_vertical_decorr"] = bad_decorr
+            with pytest.raises(TypeError):
+                _socrates.longwave(h_lw, **kw)
+    finally:
+        _socrates.free_spectrum(h_lw)
