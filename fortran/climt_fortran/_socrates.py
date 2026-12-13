@@ -4,6 +4,37 @@ Manages opaque spectrum handles (``load_spectrum``, ``load_mcica``,
 ``free_spectrum``, ``spectrum_info``), longwave and shortwave radiative
 transfer calls (``longwave``, ``shortwave``) through cached numba kernels,
 OpenMP thread controls, and error reporting via ``SocratesError``.
+
+Array shapes are C order, the reverse of the Fortran declarations: with
+``L = n_layer``, ``C = n_profile``, ``B = n_band``, and ``G = NUM_GAS_IDS``,
+layer fields are ``(L, C)``, level fields ``(L + 1, C)`` (bottom-up: index 0
+is the surface), ``gas_mmr`` is ``(G, L, C)``, column fields (``t_ground``,
+``cos_zenith_angle``, ``solar_irrad``, ``rand_seed``) are ``(C,)``, band
+albedos are ``(B, C)``, ``cloud_options`` is ``(5,)`` (int32: representation,
+overlap, inhomogeneity, liquid droplet type, ice crystal type), and optional
+band fluxes are ``(B, L + 1, C)``. Physical inputs are SI: pressure in Pa,
+temperature in K, ``mass`` in kg m-2, ``density`` in kg m-3, ``cp`` in
+J kg-1 K-1, ``gas_mmr`` and cloud mixing ratios (gridbox mean) in kg kg-1,
+particle dimensions in m, fluxes in W m-2, and heating rates in K s-1.
+Every floating-point array must be float64 of exactly its shape; any memory
+layout is accepted, with read-only/strided inputs copied and non-contiguous
+outputs copied back in place.
+
+Each call dispatches to a cached numba kernel with the GIL released; the first
+call in a process with a cold numba cache compiles its kernel and announces it
+on stderr.
+
+OpenMP and thread safety: ``longwave`` and ``shortwave`` run SOCRATES's
+``runes`` subroutine **serially** regardless of ``set_num_threads()``. An audit
+of the unmodified vendored SOCRATES 25.11 sources (``_lib/socrates/VENDORED.md``)
+found declaration-initialised local variables (``ierr = i_normal`` in
+``interface_core`` routines, ``radiance_calc.F90``, and ``quicksort.F90``),
+which carry Fortran's implicit ``SAVE`` attribute (shared static storage) and
+are read and written across the call chain, alongside shared module state in
+``ereport_mod``. Running disjoint column blocks on multiple OpenMP threads
+would race on ``ierr`` and error reporting. ``set_num_threads`` and
+``get_max_threads`` are retained for API uniformity with RRTMG. This module is
+not thread-safe: do not call it from two Python threads at once.
 """
 
 import operator
@@ -197,7 +228,7 @@ def spectrum_info(handle: int) -> SpectrumInfo:
 
 
 def set_num_threads(num_threads: int) -> None:
-    """Set the OpenMP thread count used by SOCRATES."""
+    """Set the OpenMP thread count (retained for API uniformity; RUNES runs serially)."""
     n = _int32(num_threads, "num_threads")
     if n < 1:
         raise ValueError("num_threads must be >= 1, got %d" % n)

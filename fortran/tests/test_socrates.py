@@ -1,13 +1,21 @@
 """Tests for climt_fortran._socrates handle management, metadata, and error paths."""
 
+import os
 from pathlib import Path
 import shutil
+import sys
 
 import numpy as np
 from numpy.testing import assert_allclose, assert_array_equal
 import pytest
 
 from climt_fortran import _socrates
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+
+from benchmark_calls import BARE_CALLS, bare_call, time_calls_and_bare_min_of_runs  # noqa: E402
 
 FIXTURES = Path(__file__).parent / "fixtures" / "socrates"
 
@@ -764,3 +772,300 @@ def test_invalid_scalar_and_int32_types_rejected():
                 _socrates.longwave(h_lw, **kw)
     finally:
         _socrates.free_spectrum(h_lw)
+
+
+def _cloudy_column(cloud_frac=1.0, liq_mmr=2e-4, liq_dim=1e-5, layer_idx=1,
+                   i_overlap=None, i_inhom=None):
+    """Return a copy of ``runes_driver_column()`` with one liquid cloud layer near 850 hPa."""
+    col = runes_driver_column()
+    if layer_idx == 1:
+        assert col["p_layer"][layer_idx, 0] == 85200.0
+    if i_overlap is None:
+        i_overlap = _socrates.OVERLAP_MAX_RANDOM
+    if i_inhom is None:
+        i_inhom = _socrates.INHOM_HOMOGENEOUS
+    col["cloud_options"] = np.array([
+        _socrates.CLOUD_COMBINE_ICE_WATER,
+        i_overlap,
+        i_inhom,
+        5,
+        8,
+    ], dtype=np.int32)
+    col["cloud_frac"][layer_idx, 0] = cloud_frac
+    col["liq_frac"][layer_idx, 0] = cloud_frac
+    col["liq_mmr"][layer_idx, 0] = liq_mmr
+    col["liq_dim"][layer_idx, 0] = liq_dim
+    return col
+
+
+def test_cloud_off_ignores_cloud_arrays():
+    col_zero = runes_driver_column()
+    col_zero["cloud_options"][0] = _socrates.CLOUD_OFF
+
+    col_nonzero = runes_driver_column()
+    col_nonzero["cloud_options"] = np.array([
+        _socrates.CLOUD_OFF,
+        _socrates.OVERLAP_EXPONENTIAL_RANDOM,
+        _socrates.INHOM_MCICA,
+        99,
+        99,
+    ], dtype=np.int32)
+    col_nonzero["cloud_frac"][1, 0] = 0.8
+    col_nonzero["liq_frac"][1, 0] = 0.5
+    col_nonzero["ice_frac"][1, 0] = 0.3
+    col_nonzero["liq_mmr"][1, 0] = 5e-4
+    col_nonzero["ice_mmr"][1, 0] = 2e-4
+    col_nonzero["liq_dim"][1, 0] = 1e-5
+    col_nonzero["ice_dim"][1, 0] = 5e-5
+
+    h_lw = _socrates.load_spectrum(str(FIXTURES / "sp_lw_ga9"))
+    h_sw = _socrates.load_spectrum(str(FIXTURES / "sp_sw_ga9"))
+    try:
+        nb_lw = _socrates.spectrum_info(h_lw).n_band
+        out_lw_0 = _lw_outputs(32, 1, n_band=nb_lw)
+        out_lw_nz = _lw_outputs(32, 1, n_band=nb_lw)
+        _socrates.longwave(h_lw, **_lw_kwargs(col_zero, nb_lw, out_lw_0))
+        _socrates.longwave(h_lw, **_lw_kwargs(col_nonzero, nb_lw, out_lw_nz))
+        for key in out_lw_0:
+            assert_array_equal(out_lw_nz[key], out_lw_0[key])
+
+        nb_sw = _socrates.spectrum_info(h_sw).n_band
+        out_sw_0 = _sw_outputs(32, 1, n_band=nb_sw)
+        out_sw_nz = _sw_outputs(32, 1, n_band=nb_sw)
+        _socrates.shortwave(h_sw, **_sw_kwargs(col_zero, nb_sw, out_sw_0))
+        _socrates.shortwave(h_sw, **_sw_kwargs(col_nonzero, nb_sw, out_sw_nz))
+        for key in out_sw_0:
+            assert_array_equal(out_sw_nz[key], out_sw_0[key])
+    finally:
+        _socrates.free_spectrum(h_lw)
+        _socrates.free_spectrum(h_sw)
+
+
+def test_liquid_cloud_reduces_olr_and_increases_sw_up():
+    col_clear = runes_driver_column()
+    col_cloud = _cloudy_column(cloud_frac=1.0, liq_mmr=2e-4, liq_dim=1e-5)
+
+    h_lw = _socrates.load_spectrum(str(FIXTURES / "sp_lw_ga9"))
+    h_sw = _socrates.load_spectrum(str(FIXTURES / "sp_sw_ga9"))
+    try:
+        nb_lw = _socrates.spectrum_info(h_lw).n_band
+        out_lw_clr = _lw_outputs(32, 1)
+        out_lw_cld = _lw_outputs(32, 1)
+        _socrates.longwave(h_lw, **_lw_kwargs(col_clear, nb_lw, out_lw_clr))
+        _socrates.longwave(h_lw, **_lw_kwargs(col_cloud, nb_lw, out_lw_cld))
+        assert out_lw_cld["flux_up"][-1, 0] < out_lw_clr["flux_up"][-1, 0] - 5.0
+        assert_allclose(out_lw_cld["flux_up_clear"], out_lw_clr["flux_up"], rtol=1e-12, atol=1e-12)
+
+        nb_sw = _socrates.spectrum_info(h_sw).n_band
+        out_sw_clr = _sw_outputs(32, 1)
+        out_sw_cld = _sw_outputs(32, 1)
+        _socrates.shortwave(h_sw, **_sw_kwargs(col_clear, nb_sw, out_sw_clr))
+        _socrates.shortwave(h_sw, **_sw_kwargs(col_cloud, nb_sw, out_sw_cld))
+        assert out_sw_cld["flux_up"][-1, 0] > out_sw_clr["flux_up"][-1, 0] + 50.0
+        assert_allclose(out_sw_cld["flux_up_clear"], out_sw_clr["flux_up"], rtol=1e-12, atol=1e-12)
+    finally:
+        _socrates.free_spectrum(h_lw)
+        _socrates.free_spectrum(h_sw)
+
+
+def test_cloud_effect_linear_in_fraction():
+    h_lw = _socrates.load_spectrum(str(FIXTURES / "sp_lw_ga9"))
+    h_sw = _socrates.load_spectrum(str(FIXTURES / "sp_sw_ga9"))
+    try:
+        nb_lw = _socrates.spectrum_info(h_lw).n_band
+        nb_sw = _socrates.spectrum_info(h_sw).n_band
+        lw_cre = {}
+        sw_cre = {}
+        for frac in (0.25, 0.5, 1.0):
+            col = _cloudy_column(cloud_frac=frac, liq_mmr=frac * 2e-4, liq_dim=1e-5)
+            out_lw = _lw_outputs(32, 1)
+            _socrates.longwave(h_lw, **_lw_kwargs(col, nb_lw, out_lw))
+            lw_cre[frac] = out_lw["flux_up_clear"][-1, 0] - out_lw["flux_up"][-1, 0]
+
+            out_sw = _sw_outputs(32, 1)
+            _socrates.shortwave(h_sw, **_sw_kwargs(col, nb_sw, out_sw))
+            sw_cre[frac] = out_sw["flux_up"][-1, 0] - out_sw["flux_up_clear"][-1, 0]
+
+        assert lw_cre[1.0] > 5.0
+        assert_allclose(lw_cre[0.5] / lw_cre[1.0], 0.5, atol=1e-6, rtol=0.0)
+        assert_allclose(lw_cre[0.25] / lw_cre[1.0], 0.25, atol=1e-6, rtol=0.0)
+        # In SW, Rayleigh scattering above the single cloudy layer reflects cloud-upward
+        # diffuse flux back down across the whole column (~2% nonlinearity), still linear
+        # in fraction rather than quadratic (~0.25 at frac=0.5).
+        assert sw_cre[1.0] > 50.0
+        assert_allclose(sw_cre[0.5] / sw_cre[1.0], 0.5, rtol=0.03, atol=0.0)
+        assert_allclose(sw_cre[0.25] / sw_cre[1.0], 0.25, rtol=0.04, atol=0.0)
+    finally:
+        _socrates.free_spectrum(h_lw)
+        _socrates.free_spectrum(h_sw)
+
+
+def test_droplet_size_matters():
+    h_sw = _socrates.load_spectrum(str(FIXTURES / "sp_sw_ga9"))
+    try:
+        nb_sw = _socrates.spectrum_info(h_sw).n_band
+        out_10 = _sw_outputs(32, 1)
+        out_20 = _sw_outputs(32, 1)
+        _socrates.shortwave(h_sw, **_sw_kwargs(_cloudy_column(liq_dim=1e-5), nb_sw, out_10))
+        _socrates.shortwave(h_sw, **_sw_kwargs(_cloudy_column(liq_dim=2e-5), nb_sw, out_20))
+        assert abs(out_10["flux_up"][-1, 0] - out_20["flux_up"][-1, 0]) > 1.0
+        assert out_10["flux_up"][-1, 0] > out_20["flux_up"][-1, 0]
+    finally:
+        _socrates.free_spectrum(h_sw)
+
+
+def test_mcica_seeded_reproducible_and_sampling():
+    h_lw = _socrates.load_spectrum(str(FIXTURES / "sp_lw_ga9"))
+    h_sw = _socrates.load_spectrum(str(FIXTURES / "sp_sw_ga9"))
+    try:
+        _socrates.load_mcica(str(FIXTURES / "mcica_data"), h_lw, is_sw=False)
+        _socrates.load_mcica(str(FIXTURES / "mcica_data"), h_sw, is_sw=True)
+        nb_lw = _socrates.spectrum_info(h_lw).n_band
+        nb_sw = _socrates.spectrum_info(h_sw).n_band
+
+        col_hom = _cloudy_column(
+            cloud_frac=0.5, liq_mmr=0.5 * 2e-4, liq_dim=1e-5,
+            i_overlap=_socrates.OVERLAP_MAX_RANDOM, i_inhom=_socrates.INHOM_HOMOGENEOUS,
+        )
+        out_hom = _lw_outputs(32, 1)
+        _socrates.longwave(h_lw, **_lw_kwargs(col_hom, nb_lw, out_hom))
+        hom_olr = out_hom["flux_up"][-1, 0]
+
+        col_a = _cloudy_column(
+            cloud_frac=0.5, liq_mmr=0.5 * 2e-4, liq_dim=1e-5,
+            i_overlap=_socrates.OVERLAP_MAX_RANDOM, i_inhom=_socrates.INHOM_MCICA,
+        )
+        col_a["rand_seed"] = np.array([101], dtype=np.int32)
+        out_a1 = _lw_outputs(32, 1)
+        out_a2 = _lw_outputs(32, 1)
+        _socrates.longwave(h_lw, **_lw_kwargs(col_a, nb_lw, out_a1))
+        _socrates.longwave(h_lw, **_lw_kwargs(col_a, nb_lw, out_a2))
+        for key in out_a1:
+            assert_array_equal(out_a1[key], out_a2[key])
+
+        olrs = []
+        for seed in range(1, 51):
+            col_s = _cloudy_column(
+                cloud_frac=0.5, liq_mmr=0.5 * 2e-4, liq_dim=1e-5,
+                i_overlap=_socrates.OVERLAP_MAX_RANDOM, i_inhom=_socrates.INHOM_MCICA,
+            )
+            col_s["rand_seed"] = np.array([seed * 17 + 3], dtype=np.int32)
+            out_s = _lw_outputs(32, 1)
+            _socrates.longwave(h_lw, **_lw_kwargs(col_s, nb_lw, out_s))
+            olrs.append(out_s["flux_up"][-1, 0])
+
+        assert len(set(olrs)) > 10
+        assert abs(np.mean(olrs) - hom_olr) < 1.0
+
+        # SW McICA: seeded reproducibility and seed sensitivity.
+        sw_a1 = _sw_outputs(32, 1)
+        sw_a2 = _sw_outputs(32, 1)
+        sw_b = _sw_outputs(32, 1)
+        _socrates.shortwave(h_sw, **_sw_kwargs(col_a, nb_sw, sw_a1))
+        _socrates.shortwave(h_sw, **_sw_kwargs(col_a, nb_sw, sw_a2))
+        for key in sw_a1:
+            assert_array_equal(sw_a1[key], sw_a2[key])
+        col_b = _cloudy_column(
+            cloud_frac=0.5, liq_mmr=0.5 * 2e-4, liq_dim=1e-5,
+            i_overlap=_socrates.OVERLAP_MAX_RANDOM, i_inhom=_socrates.INHOM_MCICA,
+        )
+        col_b["rand_seed"] = np.array([202], dtype=np.int32)
+        _socrates.shortwave(h_sw, **_sw_kwargs(col_b, nb_sw, sw_b))
+        assert sw_a1["flux_up"][-1, 0] != sw_b["flux_up"][-1, 0]
+
+        # Clear-sky column with McICA active matches clear-sky fluxes cleanly.
+        col_clear = runes_driver_column()
+        col_clear["cloud_options"] = np.array([
+            _socrates.CLOUD_COMBINE_ICE_WATER,
+            _socrates.OVERLAP_MAX_RANDOM,
+            _socrates.INHOM_MCICA,
+            5,
+            8,
+        ], dtype=np.int32)
+        out_clr = _lw_outputs(32, 1)
+        _socrates.longwave(h_lw, **_lw_kwargs(col_clear, nb_lw, out_clr))
+        assert_array_equal(out_clr["flux_up"], out_clr["flux_up_clear"])
+    finally:
+        _socrates.free_spectrum(h_lw)
+        _socrates.free_spectrum(h_sw)
+
+
+def test_overlap_options_and_invalid_cloud_types_rejected():
+    h_lw = _socrates.load_spectrum(str(FIXTURES / "sp_lw_ga9"))
+    try:
+        nb_lw = _socrates.spectrum_info(h_lw).n_band
+        # Contiguous cloudy layers so max-random, random, and exponential-random differ.
+        col_max = _cloudy_column(cloud_frac=0.5, liq_mmr=0.5 * 2e-4, liq_dim=1e-5, layer_idx=1)
+        for k in (2, 3, 4):
+            col_max["cloud_frac"][k, 0] = 0.5
+            col_max["liq_frac"][k, 0] = 0.5
+            col_max["liq_mmr"][k, 0] = 0.5 * 2e-4
+            col_max["liq_dim"][k, 0] = 1e-5
+
+        col_rnd = {k: (v.copy() if isinstance(v, np.ndarray) else v) for k, v in col_max.items()}
+        col_rnd["cloud_options"][1] = _socrates.OVERLAP_RANDOM
+
+        col_exp = {k: (v.copy() if isinstance(v, np.ndarray) else v) for k, v in col_max.items()}
+        col_exp["cloud_options"][1] = _socrates.OVERLAP_EXPONENTIAL_RANDOM
+        col_exp["cloud_vertical_decorr"] = 2.0e4
+
+        out_max, out_rnd, out_exp = _lw_outputs(32, 1), _lw_outputs(32, 1), _lw_outputs(32, 1)
+        _socrates.longwave(h_lw, **_lw_kwargs(col_max, nb_lw, out_max))
+        _socrates.longwave(h_lw, **_lw_kwargs(col_rnd, nb_lw, out_rnd))
+        _socrates.longwave(h_lw, **_lw_kwargs(col_exp, nb_lw, out_exp))
+        assert out_rnd["flux_up"][-1, 0] < out_max["flux_up"][-1, 0]
+        assert out_rnd["flux_up"][-1, 0] < out_exp["flux_up"][-1, 0] < out_max["flux_up"][-1, 0]
+
+        for idx, bad_type in ((3, 0), (3, 99), (4, 0), (4, 99)):
+            bad_col = _cloudy_column()
+            bad_col["cloud_options"][idx] = bad_type
+            with pytest.raises(_socrates.SocratesError):
+                _socrates.longwave(h_lw, **_lw_kwargs(bad_col, nb_lw, _lw_outputs(32, 1)))
+    finally:
+        _socrates.free_spectrum(h_lw)
+
+
+@pytest.mark.parametrize("call", ["socrates_lw", "socrates_sw"])
+def test_socrates_bare_call_does_the_wrappers_work(call):
+    assert call in BARE_CALLS
+    run_bare, _, bare = bare_call(call)
+    run_bare()
+
+    col = runes_driver_column()
+    spec_name = "sp_lw_ga9" if call == "socrates_lw" else "sp_sw_ga9"
+    h = _socrates.load_spectrum(str(FIXTURES / spec_name))
+    try:
+        n_band = _socrates.spectrum_info(h).n_band
+        if call == "socrates_lw":
+            kw = _lw_kwargs(col, n_band, _lw_outputs(32, 1))
+            _socrates.longwave(h, **kw)
+        else:
+            kw = _sw_kwargs(col, n_band, _sw_outputs(32, 1))
+            _socrates.shortwave(h, **kw)
+    finally:
+        _socrates.free_spectrum(h)
+
+    wrapper = {name: val for name, val in kw.items() if isinstance(val, np.ndarray)}
+    assert set(wrapper) == set(bare)
+    for name in wrapper:
+        assert_array_equal(bare[name], wrapper[name], err_msg=name)
+    assert np.all(wrapper["flux_up"] > 0)
+
+
+@pytest.mark.skipif(
+    os.environ.get("CLIMT_SPEED_GATES") != "1",
+    reason="speed gate against bare cffi call; set CLIMT_SPEED_GATES=1 to run it",
+)
+def test_socrates_not_slower_than_bare():
+    calls = ("socrates_lw", "socrates_sw")
+    assert all(c in BARE_CALLS for c in calls)
+    wrapper, bare = time_calls_and_bare_min_of_runs(runs=5, calls=calls)
+    failures = []
+    for call in calls:
+        ratio = wrapper[call] / bare[call]
+        if ratio > 1.10:
+            failures.append(
+                "%s: wrapper %.2f us / bare %.2f us = %.3f > 1.10"
+                % (call, wrapper[call], bare[call], ratio)
+            )
+    assert not failures, "; ".join(failures)

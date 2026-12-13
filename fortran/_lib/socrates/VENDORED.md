@@ -45,3 +45,88 @@ Nothing else differs from the release:
 
 prints nothing. The same check is
 `SOCRATES_RELEASE_DIR=<release> pytest fortran/tests/test_socrates_build.py`.
+
+## OpenMP Thread-Safety Audit
+
+All 170 source files under `src/modules_core`, `src/interface_core`, and
+`src/radiance_core` (plus `host/ereport_mod.F90` and
+`binder/socrates_c_binder.f90`) were audited for explicit `SAVE` statements,
+`DATA` statements, non-`PARAMETER` module variables, and
+declaration-initialised local variables (which carry the implicit `SAVE`
+attribute in Fortran, unaffected by `-fopenmp`), cross-checked against static
+symbols (`nm -A`) in `libsocrates.a`.
+
+### Verdict: RUNES executes serially
+
+`socrates_longwave` and `socrates_shortwave` call `runes` **serially** (no
+`!$omp parallel do` over column blocks). Several routines along the `runes`
+call path — notably `radiance_calc`, `socrates_runes`, `socrates_set_control`,
+`socrates_set_dimen`, `socrates_set_cld`, `socrates_set_cld_dim`,
+`socrates_set_cld_mcica`, and `quicksort` — declare `ierr = i_normal` on the
+declaration line, placing `ierr` in shared static `__DATA,__bss` storage
+(`_ierr.*`). `radiance_calc` passes this static `ierr` (`INTENT(INOUT)`) into
+band solvers and physics routines that read and write it, while `ereport`
+mutates both the shared `ierr` argument and module state in
+`host/ereport_mod.F90`. Running `runes` concurrently on multiple threads over
+disjoint column blocks would therefore create unsynchronised data races on
+`ierr` (and non-deterministic error attribution in `ereport_mod`). Because
+vendored `src/` files must remain byte-identical to SOCRATES 25.11,
+`socrates_set_num_threads` / `socrates_get_max_threads` retain the RRTMG-style
+thread-control API while `runes` itself remains serial.
+
+### 1. Explicit `SAVE` in `src/` (4 variables, 1 file)
+
+| File | Line | Variable | Active during `runes` via binder? |
+|---|---|---|---|
+| `src/interface_core/socrates_set_spectrum.F90` | 20 | `spectrum_array_name(:)` | No (binder passes `spectrum=`, not `spectrum_name=`) |
+| `src/interface_core/socrates_set_spectrum.F90` | 21 | `mcica_spectrum_name(:,:)` | No |
+| `src/interface_core/socrates_set_spectrum.F90` | 22 | `spectrum_array(:)` | No |
+| `src/interface_core/socrates_set_spectrum.F90` | 23 | `mcica_data_array(:)` | No |
+
+### 2. `DATA` Statements in `src/` (4 statements, 1 file; implicit `SAVE`)
+
+| File | Lines | Variables | Written during `runes`? |
+|---|---|---|---|
+| `src/radiance_core/inter_pt.F90` | 181, 184, 187, 222 | `t_refc`, `t_ref_swo3`, `wvp_ref`, `p_reflog` | No (read-only lookup tables) |
+
+### 3. Non-`PARAMETER` Module Variables (`src/`, `host/`, `binder/`)
+
+| File | Lines | Variables | Written during `runes`? |
+|---|---|---|---|
+| `src/interface_core/socrates_set_spectrum.F90` | 20–23 | `spectrum_array_name`, `mcica_spectrum_name`, `spectrum_array`, `mcica_data_array` | No (unused when passing `spectrum=`) |
+| `src/modules_core/rad_ccf.F90` | 28, 42, 50, 54, 56, 58 | `PROTECTED`: `planet_radius`, `mol_weight_air`, `grav_acc`, `r_gas_dry`, `cp_air_dry`, `repsilon` | No (only written by namelist reader `set_socrates_constants`, never called) |
+| `src/radiance_core/legendre_mod.F90` | 20, 29 | `cos_half_angle(1:20)`, `p_legendre(1:640)` | No (read-only in `circumsolar_fraction`) |
+| `src/radiance_core/gas_list_pcf.F90` | 21 | `INTEGER, PRIVATE :: i` | No (implied-DO variable in `PARAMETER` constructors) |
+| `src/radiance_core/gaussian_weight_pcf.F90` | 30 | `INTEGER :: i` | No (implied-DO variable in `PARAMETER` constructors) |
+| `host/ereport_mod.F90` | 21–25 | `fatal_status`, `fatal_routine`, `fatal_message`, `n_warnings`, `last_warning` | **Yes** — written by `ereport` inside `!$omp critical (socrates_ereport)` |
+| `binder/socrates_c_binder.f90` | 57 | `slots(:)` | No (read-only during `longwave`/`shortwave`; mutated only by `load_*`/`free_*`) |
+
+*(Note: `src/interface_core/socrates_def_diag.F90:341` and pointer `=> null()`
+declarations are derived-type component defaults inside `StrDiag`/`StrPhotol`,
+not module variables.)*
+
+### 4. Declaration-Initialised Locals in `src/` (28 variables, 19 files; implicit `SAVE`)
+
+| File | Line | Declaration | Written during `runes`? (`libsocrates.a` `.bss` symbol) |
+|---|---|---|---|
+| `src/interface_core/socrates_runes.F90` | 722 | `integer :: ierr = i_normal` | **Yes** (`_ierr.0`; written on lines 733–776 and via `ereport`) |
+| `src/interface_core/socrates_set_control.F90` | 79 | `integer :: ierr = i_normal` | **Yes** (`_ierr.1`; lines 254, 393, `ereport`) |
+| `src/interface_core/socrates_set_dimen.F90` | 60 | `integer :: ierr = i_normal` | **Yes** (`_ierr.0`; line 248, `ereport`) |
+| `src/interface_core/socrates_set_cld.F90` | 126 | `integer :: ierr = i_normal` | **Yes** (`_ierr.4`; lines 216–907, `ereport`) |
+| `src/interface_core/socrates_set_cld_dim.F90` | 100 | `integer :: ierr = i_normal` | **Yes** (`_ierr.3`; line 284, `ereport`) |
+| `src/interface_core/socrates_set_cld_mcica.F90` | 77 | `integer :: ierr = i_normal` | **Yes** (`_ierr.0`; line 118, `ereport`) |
+| `src/interface_core/socrates_cloud_abs_diag.F90` | 94 | `integer :: ierr = i_normal` | **Yes** if cloud-abs diags enabled (`_ierr.0`; lines 149–249, `ereport`) |
+| `src/interface_core/socrates_cloud_ext_diag.F90` | 77 | `integer :: ierr = i_normal` | **Yes** if cloud-ext diags enabled (`_ierr.0`; lines 109, 138, `ereport`) |
+| `src/interface_core/socrates_cloud_level_diag.F90` | 114 | `integer :: ierr = i_normal` | **Yes** if cloud-level diags enabled (`_ierr.0`; line 323, `ereport`) |
+| `src/radiance_core/radiance_calc.F90` | 488 | `INTEGER :: ierr = i_normal` | **Yes** (`_ierr.0`; lines 1282, 1958, checked line 2166, passed `INTENT(INOUT)` into solvers/physics/warnings) |
+| `src/radiance_core/quicksort.F90` | 54 | `INTEGER :: ierr = i_normal` | **Yes** (`_ierr.0`; line 172, checked line 189) |
+| `src/radiance_core/diff_planck_source_mod.F90` | 76 | `LOGICAL :: l_flux_tile = .FALSE.` | **Yes** if `control%l_tile` enabled (`_l_flux_tile.0`; line 147; inactive in binder) |
+| `src/interface_core/socrates_set_spectrum.F90` | 77, 407, 501, 573 | `integer :: ierr = i_normal` (4 procs) | No during `runes` (`_ierr.1..4`; setup/query only) |
+| `src/radiance_core/read_spectrum.F90` | 66 | `INTEGER :: ierr = i_normal` | No during `runes` (`_ierr.45`; spectrum load only) |
+| `src/radiance_core/read_spectrum.F90` | 836 | `INTEGER :: i_solar_src = 3` | No (spectrum load only, read-only) |
+| `src/modules_core/ereport_mod.F90` | 26, 27 | `INTEGER :: unit_err = 0, unit_warn = 6` | Not compiled (replaced by `host/ereport_mod.F90`) |
+| `src/interface_core/socrates_cloud_gen.F90` | 173 | `real(RealK) :: cut = epsilon(cut)` | No (read-only constant) |
+| `src/interface_core/socrates_set_cld.F90` | 122, 123 | `eps = EPSILON(1.0_RealK)`, `min_cloud_fraction = 0.001_RealK` | No (read-only constants) |
+| `src/radiance_core/finalise_photol_incr_mod.F90` | 76 | `REAL (RealK) :: tol = SQRT(TINY(1.0_RealK))` | No (read-only constant) |
+| `src/radiance_core/solve_band_k_eqv_scl.F90` | 550–552 | `temp_max`, `temp_max_sph`, `eps` | No (read-only constants) |
+| `src/radiance_core/sum_k.F90` | 69 | `REAL(RealK) :: eps = 1.0E-08_RealK` | No (read-only constant) |

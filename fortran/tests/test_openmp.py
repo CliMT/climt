@@ -1,5 +1,7 @@
-"""OpenMP parallelism and thread-control tests for RRTMG longwave and shortwave."""
+"""OpenMP parallelism and thread-control tests for RRTMG and SOCRATES."""
 
+import importlib
+import importlib.util
 import os
 import sys
 
@@ -10,7 +12,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
-from test_parity import REFERENCE, _arguments, cffi_module, reference_inputs, replay_set_up  # noqa: E402
+from test_parity import REFERENCE, REQUIRED, _arguments, cffi_module, reference_inputs, replay_set_up  # noqa: E402
 
 
 def _tile_columns(inputs, target_cols):
@@ -224,3 +226,97 @@ def test_high_layer_count_parallel_no_stack_overflow(call):
                             cwd=HERE, env=env, capture_output=True, text=True)
     assert result.returncode == 0, (
         "exit %d\n%s" % (result.returncode, result.stderr[-2000:]))
+
+
+def _socrates_module():
+    if importlib.util.find_spec("climt_fortran._socrates_cffi") is None:
+        if REQUIRED:
+            pytest.fail("climt_fortran._socrates_cffi does not exist")
+        pytest.skip("climt_fortran._socrates_cffi is not built")
+    return importlib.import_module("climt_fortran._socrates")
+
+
+def _socrates_64_columns(socrates, *, mcica):
+    from test_socrates import runes_driver_column
+
+    n_cols = 64
+    base = runes_driver_column()
+    col_scale = np.linspace(0.95, 1.05, n_cols)
+    cols = {}
+    for key, value in base.items():
+        if not isinstance(value, np.ndarray) or key == "cloud_options":
+            cols[key] = value
+        elif value.ndim == 1:
+            cols[key] = np.repeat(value, n_cols)
+        else:
+            cols[key] = np.repeat(value, n_cols, axis=-1)
+
+    cols["t_layer"] = cols["t_layer"] * col_scale[np.newaxis, :]
+    cols["t_level"] = cols["t_level"] * col_scale[np.newaxis, :]
+    cols["t_ground"] = cols["t_ground"] * col_scale
+    cols["density"] = cols["p_layer"] / (287.026 * cols["t_layer"])
+    cols["cos_zenith_angle"] = np.linspace(0.1, 0.95, n_cols)
+
+    inhom = socrates.INHOM_MCICA if mcica else socrates.INHOM_HOMOGENEOUS
+    cols["cloud_options"] = np.array([
+        socrates.CLOUD_COMBINE_ICE_WATER,
+        socrates.OVERLAP_MAX_RANDOM,
+        inhom,
+        5,
+        8,
+    ], dtype=np.int32)
+    # Vary cloud cover across columns (some clear, some cloudy) and seeds per column.
+    cf = np.linspace(0.0, 0.8, n_cols)
+    cols["cloud_frac"][1, :] = cf
+    cols["liq_frac"][1, :] = cf
+    cols["liq_mmr"][1, :] = cf * 2e-4
+    cols["liq_dim"][1, :] = 1e-5
+    cols["rand_seed"] = np.arange(101, 101 + n_cols, dtype=np.int32)
+    return cols
+
+
+# SOCRATES OpenMP audit (fortran/_lib/socrates/VENDORED.md):
+# RUNES runs serially regardless of socrates_set_num_threads() because
+# unmodified SOCRATES 25.11 sources declare implicit-SAVE locals
+# (integer :: ierr = i_normal in interface_core, radiance_calc.F90, and
+# quicksort.F90) and write shared ereport_mod module state, which would race
+# under an OpenMP loop over column blocks.
+@pytest.mark.parametrize("mcica", [False, True])
+def test_socrates_64_columns_identical_with_1_and_4_threads(mcica):
+    socrates = _socrates_module()
+    from test_socrates import FIXTURES as SOCRATES_FIXTURES, _lw_kwargs, _lw_outputs, _sw_kwargs, _sw_outputs
+
+    previous = socrates.get_max_threads()
+    cols = _socrates_64_columns(socrates, mcica=mcica)
+    h_lw = socrates.load_spectrum(str(SOCRATES_FIXTURES / "sp_lw_ga9"))
+    h_sw = socrates.load_spectrum(str(SOCRATES_FIXTURES / "sp_sw_ga9"))
+    try:
+        if mcica:
+            socrates.load_mcica(str(SOCRATES_FIXTURES / "mcica_data"), h_lw, is_sw=False)
+            socrates.load_mcica(str(SOCRATES_FIXTURES / "mcica_data"), h_sw, is_sw=True)
+        nb_lw = socrates.spectrum_info(h_lw).n_band
+        nb_sw = socrates.spectrum_info(h_sw).n_band
+
+        socrates.set_num_threads(1)
+        assert socrates.get_max_threads() == 1
+        lw_1 = _lw_outputs(32, 64)
+        sw_1 = _sw_outputs(32, 64)
+        socrates.longwave(h_lw, **_lw_kwargs(cols, nb_lw, lw_1))
+        socrates.shortwave(h_sw, **_sw_kwargs(cols, nb_sw, sw_1))
+
+        socrates.set_num_threads(4)
+        assert socrates.get_max_threads() == 4
+        lw_4 = _lw_outputs(32, 64)
+        sw_4 = _sw_outputs(32, 64)
+        socrates.longwave(h_lw, **_lw_kwargs(cols, nb_lw, lw_4))
+        socrates.shortwave(h_sw, **_sw_kwargs(cols, nb_sw, sw_4))
+
+        for k in lw_1:
+            np.testing.assert_array_equal(lw_4[k], lw_1[k], err_msg=f"lw:{k}")
+        for k in sw_1:
+            np.testing.assert_array_equal(sw_4[k], sw_1[k], err_msg=f"sw:{k}")
+    finally:
+        socrates.set_num_threads(previous)
+        socrates.free_spectrum(h_lw)
+        socrates.free_spectrum(h_sw)
+    assert socrates.get_max_threads() == previous

@@ -531,7 +531,7 @@ contains
     character(len=256) :: err_buf
     integer :: h, np, nl, i_source, i_cloud_repr, i_overlap, i_inhom, i_st_water, i_st_ice
     integer :: j, l
-    logical :: use_clouds, use_mcica
+    logical :: use_clouds, use_mcica, has_any_cloud
 
     call ereport_clear()
     status = 0_c_int32_t
@@ -600,6 +600,32 @@ contains
         call set_message(err_buf, message, message_len)
         return
       end if
+      if (.not. allocated(slots(h)%spec%drop%l_drop_type) .or. &
+          i_st_water < 1 .or. i_st_water > slots(h)%spec%dim%nd_drop_type) then
+        status = 1_c_int32_t
+        write(err_buf, '(a,i0)') routine // ': Liquid cloud type outside allowed range ', i_st_water
+        call set_message(err_buf, message, message_len)
+        return
+      end if
+      if (.not. slots(h)%spec%drop%l_drop_type(i_st_water)) then
+        status = 1_c_int32_t
+        write(err_buf, '(a,i0)') routine // ': Liquid cloud type not in spectral file ', i_st_water
+        call set_message(err_buf, message, message_len)
+        return
+      end if
+      if (.not. allocated(slots(h)%spec%ice%l_ice_type) .or. &
+          i_st_ice < 1 .or. i_st_ice > slots(h)%spec%dim%nd_ice_type) then
+        status = 1_c_int32_t
+        write(err_buf, '(a,i0)') routine // ': Ice cloud type outside allowed range ', i_st_ice
+        call set_message(err_buf, message, message_len)
+        return
+      end if
+      if (.not. slots(h)%spec%ice%l_ice_type(i_st_ice)) then
+        status = 1_c_int32_t
+        write(err_buf, '(a,i0)') routine // ': Ice cloud type not in spectral file ', i_st_ice
+        call set_message(err_buf, message, message_len)
+        return
+      end if
     end if
 
     if (use_mcica) then
@@ -646,12 +672,21 @@ contains
       end if
     end if
 
+    ! RUNES executes serially (no OpenMP loop over column blocks): unmodified
+    ! SOCRATES 25.11 sources declare implicit-SAVE locals (ierr = i_normal in
+    ! interface_core, radiance_calc, and quicksort) and share ereport_mod state,
+    ! which would race if multiple threads executed runes concurrently.
+    has_any_cloud = .false.
+    if (use_mcica) then
+      has_any_cloud = any(cloud_frac > 0.001_c_double .and. (liq_frac + ice_frac) > 0.0_c_double)
+    end if
+
     if (.not. use_clouds) then
       call invoke_runes(h, np, nl, diag, i_source, is_sw, &
         p_layer, t_layer, p_level, t_level, mass, density, layer_heat_capacity, &
         gas_mmr, int(n_gas_ids), albedo_dir, albedo_diff, ip_cloud_off, &
         t_ground = t_ground, cos_zenith_angle = cos_zenith_angle, solar_irrad = solar_irrad)
-    else if (use_mcica) then
+    else if (use_mcica .and. has_any_cloud) then
       allocate(f_rand_seed(np))
       do l = 1, np
         f_rand_seed(l) = int(rand_seed(l))
@@ -669,11 +704,14 @@ contains
         mcica_data = slots(h)%mcica)
       deallocate(f_rand_seed)
     else
+      ! Either homogeneous clouds, or McICA with zero active cloud anywhere
+      ! (avoids SOCRATES cloud_gen returning at k_top == 0 with uninitialized
+      ! cld%n_subcol_cld).
       call invoke_runes(h, np, nl, diag, i_source, is_sw, &
         p_layer, t_layer, p_level, t_level, mass, density, layer_heat_capacity, &
         gas_mmr, int(n_gas_ids), albedo_dir, albedo_diff, i_cloud_repr, &
         t_ground = t_ground, cos_zenith_angle = cos_zenith_angle, solar_irrad = solar_irrad, &
-        i_overlap = i_overlap, i_inhom = i_inhom, i_st_water = i_st_water, &
+        i_overlap = i_overlap, i_inhom = ip_homogeneous, i_st_water = i_st_water, &
         i_st_ice = i_st_ice, i_drop_re = ip_re_external, &
         cloud_vertical_decorr = real(cloud_vertical_decorr, RealExt), &
         cloud_frac = cloud_frac, liq_frac = liq_frac, ice_frac = ice_frac, &
