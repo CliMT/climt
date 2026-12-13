@@ -14,6 +14,7 @@ from . import _manifest
 
 MAX_PATH_BYTES = 254
 _CHUNK_BYTES = 65536
+_FETCH_TIMEOUT_SECONDS = 60
 
 
 def _check_path_length(path: Path) -> Path:
@@ -57,7 +58,7 @@ def _fetch_one(filename: str, cache: Path) -> Path:
     tmp_path: Path | None = None
     try:
         try:
-            with urllib.request.urlopen(url) as resp:
+            with urllib.request.urlopen(url, timeout=_FETCH_TIMEOUT_SECONDS) as resp:
                 decompressor = lzma.LZMADecompressor()
                 hasher = hashlib.sha256()
                 with tempfile.NamedTemporaryFile(

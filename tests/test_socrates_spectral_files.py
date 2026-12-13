@@ -52,8 +52,18 @@ def test_fetch_verifies_and_caches(tmp_path, monkeypatch):
         {"sp_test": ("sp_test", "sp_test_k")},
     )
 
-    # First call downloads both files of the set into cache.
-    path = resolve("sp_test")
+    seen_timeouts = []
+    real_urlopen = urllib.request.urlopen
+
+    def recording_urlopen(*args, **kwargs):
+        seen_timeouts.append(kwargs.get("timeout"))
+        return real_urlopen(*args, **kwargs)
+
+    # First call downloads both files of the set into cache with a finite timeout.
+    with monkeypatch.context() as ctx:
+        ctx.setattr(urllib.request, "urlopen", recording_urlopen)
+        path = resolve("sp_test")
+    assert seen_timeouts and all(isinstance(t, (int, float)) and t > 0 for t in seen_timeouts)
     assert path == cache / "sp_test"
     assert path.read_bytes() == payload_spec
     assert (cache / "sp_test_k").read_bytes() == payload_k

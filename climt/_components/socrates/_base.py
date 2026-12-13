@@ -276,12 +276,6 @@ class _SocratesRadiationBase(TendencyComponent):
         res = getattr(self, "_resource", None)
         return res.handle if res is not None else 0
 
-    def __del__(self) -> None:
-        res = getattr(self, "_resource", None)
-        if res is not None:
-            res.close()
-            self._resource = None
-
     def _prepare_common_inputs(self, state: dict) -> tuple[int, int, dict]:
         p_layer = np.asarray(state["air_pressure"], dtype=np.float64)
         p_level = np.asarray(state["air_pressure_on_interface_levels"], dtype=np.float64)

@@ -1,4 +1,6 @@
+import copy
 from datetime import timedelta
+import gc
 import importlib.resources
 import shutil
 from pathlib import Path
@@ -80,16 +82,21 @@ def test_clear_only_ignores_clouds():
     lw_clr = SocratesLongwave(cloud_overlap_method="clear_only")
     sw_clr = SocratesShortwave(cloud_overlap_method="clear_only")
 
+    cloud_keys = (
+        "cloud_area_fraction_in_atmosphere_layer",
+        "mass_content_of_cloud_liquid_water_in_atmosphere_layer",
+        "mass_content_of_cloud_ice_in_atmosphere_layer",
+        "cloud_ice_particle_size",
+        "cloud_water_droplet_radius",
+    )
     for comp in (lw_clr, sw_clr):
-        assert "cloud_area_fraction_in_atmosphere_layer" not in comp.input_properties
-        assert (
-            "mass_content_of_cloud_liquid_water_in_atmosphere_layer"
-            not in comp.input_properties
-        )
-        assert (
-            "mass_content_of_cloud_ice_in_atmosphere_layer"
-            not in comp.input_properties
-        )
+        for key in cloud_keys:
+            assert key not in comp.input_properties
+
+    state_clear_default = get_default_state([lw_clr, sw_clr])
+    state_clear_default["zenith_angle"].values[:] = np.pi / 4
+    for key in cloud_keys:
+        assert key not in state_clear_default
 
     lw_cld = SocratesLongwave(cloud_overlap_method="maximum_random")
     sw_cld = SocratesShortwave(cloud_overlap_method="maximum_random")
@@ -105,20 +112,30 @@ def test_clear_only_ignores_clouds():
     ] = 0.2
     state_cloudy["mass_content_of_cloud_ice_in_atmosphere_layer"].values[15:18] = 0.1
 
+    t_lw_def, d_lw_def = lw_clr(state_clear_default)
     t_lw0, d_lw0 = lw_clr(state_zero)
     t_lwc, d_lwc = lw_clr(state_cloudy)
+    np.testing.assert_array_equal(
+        t_lw_def["air_temperature"].values, t_lw0["air_temperature"].values
+    )
     np.testing.assert_array_equal(
         t_lwc["air_temperature"].values, t_lw0["air_temperature"].values
     )
     for k in d_lw0:
+        np.testing.assert_array_equal(d_lw_def[k].values, d_lw0[k].values)
         np.testing.assert_array_equal(d_lwc[k].values, d_lw0[k].values)
 
+    t_sw_def, d_sw_def = sw_clr(state_clear_default)
     t_sw0, d_sw0 = sw_clr(state_zero)
     t_swc, d_swc = sw_clr(state_cloudy)
+    np.testing.assert_array_equal(
+        t_sw_def["air_temperature"].values, t_sw0["air_temperature"].values
+    )
     np.testing.assert_array_equal(
         t_swc["air_temperature"].values, t_sw0["air_temperature"].values
     )
     for k in d_sw0:
+        np.testing.assert_array_equal(d_sw_def[k].values, d_sw0[k].values)
         np.testing.assert_array_equal(d_swc[k].values, d_sw0[k].values)
 
 
@@ -484,3 +501,108 @@ def test_partial_init_del_and_explicit_mcica_file():
     state = get_default_state([lw])
     _, diag = lw(state)
     assert np.all(np.isfinite(diag["upwelling_longwave_flux_in_air"].values))
+
+
+def test_shallow_copy_and_scenarios_preserve_handle():
+    sympl.set_backend(sympl.DataArrayBackend())
+    lw = SocratesLongwave(band_fluxes=False)
+    sw = SocratesShortwave(band_fluxes=False)
+    state = get_default_state([lw, sw])
+    state["zenith_angle"].values[:] = np.pi / 4
+
+    t_lw0, d_lw0 = lw(state)
+    t_sw0, d_sw0 = sw(state)
+
+    lw_copy = copy.copy(lw)
+    sw_copy = copy.copy(sw)
+    del lw_copy, sw_copy
+    gc.collect()
+
+    assert lw._handle > 0
+    assert sw._handle > 0
+    t_lw1, d_lw1 = lw(state)
+    t_sw1, d_sw1 = sw(state)
+    np.testing.assert_array_equal(
+        t_lw1["air_temperature"].values, t_lw0["air_temperature"].values
+    )
+    np.testing.assert_array_equal(
+        d_lw1["upwelling_longwave_flux_in_air"].values,
+        d_lw0["upwelling_longwave_flux_in_air"].values,
+    )
+    np.testing.assert_array_equal(
+        t_sw1["air_temperature"].values, t_sw0["air_temperature"].values
+    )
+    np.testing.assert_array_equal(
+        d_sw1["downwelling_shortwave_flux_in_air"].values,
+        d_sw0["downwelling_shortwave_flux_in_air"].values,
+    )
+
+    col_state = get_default_state([lw, sw], grid_state=get_grid(nx=1, ny=1, nz=10))
+    col_state["zenith_angle"].values[:] = np.pi / 4
+    scenarios = Scenarios(
+        2, parameters={(sw, "stellar_irradiance"): np.array([1360.0, 680.0])}
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", UserWarning)
+        sc_model = build_column_model(
+            col_state,
+            timestep=timedelta(minutes=5),
+            tendency_components=[lw, sw],
+            scenarios=scenarios,
+            time_stepping="euler",
+        )
+    sc_model.step()
+    del sc_model
+    gc.collect()
+
+    assert lw._handle > 0
+    assert sw._handle > 0
+    t_lw2, _ = lw(state)
+    t_sw2, _ = sw(state)
+    np.testing.assert_array_equal(
+        t_lw2["air_temperature"].values, t_lw0["air_temperature"].values
+    )
+    np.testing.assert_array_equal(
+        t_sw2["air_temperature"].values, t_sw0["air_temperature"].values
+    )
+
+
+def test_cloud_overlap_exponential_random_and_random():
+    with pytest.raises(ValueError, match="cloud_vertical_decorr"):
+        SocratesLongwave(
+            cloud_overlap_method="exponential_random",
+            cloud_vertical_decorr=0.0,
+        )
+    with pytest.raises(ValueError, match="cloud_vertical_decorr"):
+        SocratesShortwave(
+            cloud_overlap_method="exponential_random",
+            cloud_vertical_decorr=-100.0,
+        )
+
+    lw_rand = SocratesLongwave(cloud_overlap_method="random")
+    sw_rand = SocratesShortwave(cloud_overlap_method="random")
+    lw_exp_a = SocratesLongwave(
+        cloud_overlap_method="exponential_random",
+        cloud_vertical_decorr=5000.0,
+    )
+    sw_exp_a = SocratesShortwave(
+        cloud_overlap_method="exponential_random",
+        cloud_vertical_decorr=5000.0,
+    )
+    lw_exp_b = SocratesLongwave(
+        cloud_overlap_method="exponential_random",
+        cloud_vertical_decorr=50000.0,
+    )
+
+    state = get_default_state([lw_rand, sw_rand])
+    state["zenith_angle"].values[:] = np.pi / 4
+    state["cloud_area_fraction_in_atmosphere_layer"].values[5:10] = 0.6
+    state["cloud_area_fraction_in_atmosphere_layer"].values[14:18] = 0.4
+    state["mass_content_of_cloud_liquid_water_in_atmosphere_layer"].values[5:10] = 0.15
+    state["mass_content_of_cloud_ice_in_atmosphere_layer"].values[14:18] = 0.08
+
+    for comp in (lw_rand, sw_rand, lw_exp_a, sw_exp_a, lw_exp_b):
+        tend, diag = comp(state)
+        assert np.all(np.isfinite(tend["air_temperature"].values))
+        for arr in diag.values():
+            assert np.all(np.isfinite(arr.values))
