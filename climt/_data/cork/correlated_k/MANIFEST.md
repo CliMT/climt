@@ -132,7 +132,7 @@ count and the state of the two kernel fixes below as global attributes
 - The binned kernel (`--binning`, Hab1, Hab2, Titan) gave lines just beyond the
   ends of the grid a wrong weight: 2–8% k error in the first and last band
   (up to 32% at a few nodes of 2500–3250 cm⁻¹), at most 0.04 W m⁻² in Hab2
-  fluxes. Fixed on the linepyline branch `fix-binning-edge-weight`.
+  fluxes. Fixed in rodrigo-caballero/linepyline#1 (commit `04540ba`).
 - Much larger than either: the binned tables are not converged in dnu.
   Halving dnu moves Hab2 surface SW by 6 W m⁻², and dropping binning moves
   Hab2 OLR by up to 21 W m⁻². Treat the Hab1, Hab2 and Titan tables as

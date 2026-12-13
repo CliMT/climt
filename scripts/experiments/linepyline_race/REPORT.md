@@ -23,7 +23,7 @@ to change fluxes by watts per square metre.
   `fix-numba-race`): both kernels split the grid, not the lines, between threads.
   This is the approach of §8, with 64 fixed equal-width chunks.
 - **Edge weight (§4):** fixed in linepyline on branch `fix-binning-edge-weight`
-  (commit `04540ba`, stacked on the race fix; not pushed), in both the numba and
+  (commit `04540ba`, now part of rodrigo-caballero/linepyline#1), in both the numba and
   numpy binned kernels, with a test that kappa must not depend on where the grid ends.
 - **Builder** (`scripts/generate_cork_tables_linepyline.py`): runs numba on one thread
   unless the installed linepyline has the race fix (`--numba-threads` overrides), and
