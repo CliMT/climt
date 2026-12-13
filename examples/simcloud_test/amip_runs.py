@@ -809,20 +809,10 @@ def apply_boundary_forcing(state, boundary):
     state.update(boundary['data_ocean'](state))
 
 
-def set_stratiform_rate(state):
-    """BucketHydrology refills soil moisture from stratiform_precipitation_rate.
-    GridScaleCondensation sets it, HuangCondensation does not: it reports only
-    precipitation_amount (kg m^-2 per step). Derive the rate from that, which
-    gives GridScaleCondensation's own value back for 'bolton'."""
-    rain = state['precipitation_amount'].to_units('kg m^-2').values    # per step
-    state['stratiform_precipitation_rate'].values[:] = rain / 1000.0 / MODEL_TIME_STEP.total_seconds()  # m s^-1
-
-
 def advance_one_step(state, dycore, boundary):
     apply_boundary_forcing(state, boundary)
     diagnostics, state = dycore(state, MODEL_TIME_STEP)
     state.update(diagnostics)
-    set_stratiform_rate(state)
     state['time'] += MODEL_TIME_STEP
     return state
 

@@ -52,9 +52,10 @@ with `DiagnosticAsTendency`:
 - `SurfaceSpecificHumidity`: saturation humidity at the surface, needed for
   evaporation (no other component sets it).
 - `HuangCondensation` (`--condensation huang`): grid-scale condensation with
-  the same mixed-phase saturation formula as SimCloud. It reports only
-  `precipitation_amount`, so `amip_runs.py` derives the
-  `stratiform_precipitation_rate` that refills `BucketHydrology`'s bucket from it.
+  the same mixed-phase saturation formula as SimCloud.
+
+Every condensation scheme reports `stratiform_precipitation_rate`, which
+refills `BucketHydrology`'s bucket.
 
 ### Cloud schemes in `amip_runs.py` (`--clouds`)
 

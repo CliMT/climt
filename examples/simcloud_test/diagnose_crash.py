@@ -93,7 +93,6 @@ for step in range(1, args.steps + 1):
     tr.apply_boundary_forcing(state, boundary)
     diag, state = dycore(state, tr.MODEL_TIME_STEP)
     state.update(diag)
-    tr.set_stratiform_rate(state)
     state['time'] += tr.MODEL_TIME_STEP
     dT = column(state, 'air_temperature') - before_T
     dq = column(state, 'specific_humidity', 1e3) - before_q
