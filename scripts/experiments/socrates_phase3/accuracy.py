@@ -9,6 +9,10 @@ For each planet and for the _g2 and _g8 tables on shipped and SOCRATES edges:
   interpolated linearly in ln p onto climt's interfaces (the LBL TOA value,
   at p = 0, is placed at climt's top interface) and the LBL heating rate
   g/cp dF/dp is computed on climt's layers, the same layers as CORK's.
+  Layers whose top interface lies above (at lower pressure than) the first
+  interior LBL interface p_int_lbl[1] are left out of the LW max and mean
+  |dQ| (the LBL flux there is a placed value, not an interpolation); the
+  same mask is used for every edge set and ngpt. SW is not masked.
 - SW against the _g32 table (shipped edges only): absorbed SW in the
   atmosphere and at the surface, per band, max and column-mean |dQ|.
 - Wall time per CORK call, median of 20 calls.
@@ -106,10 +110,22 @@ def lbl_heating(lbl, edges, g, cp, p_int):
     return q[::-1]                                                        # bottom-up
 
 
-def stats(dq, p_int):
+def stats(dq, p_int, keep=None):
     w = np.abs(np.diff(p_int))
+    if keep is None:
+        keep = np.ones(len(dq), dtype=bool)
+    dq, w = dq[keep], w[keep]
     w = w / w.sum()
     return float(np.max(np.abs(dq))), float(np.sum(w * np.abs(dq)))
+
+
+LW_MASKED = {}   # planet -> number of top layers left out of LW |dQ| stats
+
+
+def lw_keep(lbl, p_int):
+    """Bottom-up mask: keep layers whose top interface is at p >= p_int_lbl[1]."""
+    p_top = np.asarray(p_int, dtype=float)[1:]               # layer tops, bottom-up
+    return p_top >= float(lbl["p_int_lbl"][1])
 
 
 def planck_below_10(Ts):
@@ -126,7 +142,9 @@ def lw_rows(planet, lbl, edges_kind, n, rows):
     ref_up, ref_dn = lbl_binned(lbl, edges)
     q_c = col(diag, "air_temperature_tendency_from_longwave")
     dq = q_c - lbl_heating(lbl, edges, g, cp, p_int)
-    mx, mean = stats(dq, p_int)
+    keep = lw_keep(lbl, p_int)
+    LW_MASKED[planet] = int((~keep).sum())
+    mx, mean = stats(dq, p_int, keep)
     base = dict(planet=planet, kind="lw", edges=edges_kind, ngpt=n)
     rows.append({**base, "band": "total", "nu_lo": edges[0], "nu_hi": edges[-1], "quantity": "olr",
                  "cork": up_b.sum(), "ref": ref_up.sum()})
@@ -215,7 +233,9 @@ def report(frames):
              "LW: CORK minus line-by-line (linepyline, dnu 0.1, D 1.66, pseudo-Voigt, unbinned) on the "
              "table's own band range. LW ΔQ: CORK heating minus LBL heating on climt's layers; the LBL "
              "net flux (on linepyline's interfaces [0, midpoints, ps]) is interpolated linearly in ln p "
-             "onto climt's interfaces, its p = 0 value placed at climt's top interface. "
+             "onto climt's interfaces, its p = 0 value placed at climt's top interface. LW max and mean |ΔQ| leave out climt layers whose "
+             "top interface lies above the first interior LBL interface (the LBL flux there is placed, not "
+             "interpolated); same mask for every edge set and ngpt; SW is not masked. "
              "SW: CORK minus the g32 table on shipped edges. ΔQ in K/day; "
              "column mean is pressure-weighted. Time: median of 20 CORK calls, 30 layers, one column.", ""]
     checks = []
@@ -234,6 +254,7 @@ def report(frames):
                 if kind == "lw":
                     e2, e8 = abs(pick(df, kind, edges, 2, "olr")), abs(pick(df, kind, edges, 8, "olr"))
                     checks.append((planet, edges, e2, e8))
+        lines += ["", f"LW |ΔQ| stats leave out the top {LW_MASKED.get(planet, 0)} layer(s) of 30."]
         lines += ["", f"LW flux below 10 cm⁻¹ dropped by the raised SOCRATES edge "
                       f"(π∫B dν over 1–10 cm⁻¹ at Ts = {float(c['Ts']):.0f} K): "
                       f"{planck_below_10(float(c['Ts'])):.3f} W/m².", ""]
