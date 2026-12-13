@@ -11,11 +11,20 @@ Scenarios:
     titan            Titan: 95% N2 + 5% CH4, N2-N2 and N2-CH4 CIA included
 
 `--kind lw|sw` selects band edges and whether Planck or solar source is written.
+
+Reproducibility. linepyline's numba line kernels lose updates when run on more
+than one thread (rodrigo-caballero/linepyline#1), and its binned kernel gives
+lines near the ends of the grid a wrong weight. Unless the installed linepyline
+has the race fix, this script runs numba on one thread (`--numba-threads` to
+override). Each table records the exact command, the linepyline version, which
+of the two fixes it has, and the thread count, in its global attributes. See
+scripts/experiments/linepyline_race/REPORT.md.
 """
 from __future__ import annotations
 
 import argparse
 import os
+import shlex
 import sys
 
 import numpy as np
@@ -137,13 +146,58 @@ def _load_stellar_spectrum(name_or_path):
             "irradiance": np.array(data["irradiance"])}
 
 
+def linepyline_fixes():
+    """Which known kernel defects the installed linepyline has fixed.
+
+    race_fixed: the numba line kernels split the grid, not the lines, between
+        threads (rodrigo-caballero/linepyline#1), so results do not depend on
+        the thread count.
+    edge_weight_fixed: the binned kernel weights lines beyond the ends of the
+        grid correctly.
+    """
+    from linepyline import heavy_lifting_numba as hln
+    return {"race_fixed": hasattr(hln, "lines_by_window"),
+            "edge_weight_fixed": hasattr(hln, "edge_weight")}
+
+
+def set_numba_threads(requested=None):
+    """Set numba's thread count: `requested`, or else 1 unless the race is fixed.
+
+    Returns the thread count in use.
+    """
+    import numba
+    if requested is None:
+        requested = (numba.config.NUMBA_NUM_THREADS
+                     if linepyline_fixes()["race_fixed"] else 1)
+        if requested == 1:
+            print("linepyline's numba kernels have the thread race: running "
+                  "numba on one thread (pass --numba-threads to override)")
+    numba.set_num_threads(int(requested))
+    return numba.get_num_threads()
+
+
+def build_provenance(argv, numba_threads):
+    """Global attributes that let a table be rebuilt exactly."""
+    from importlib.metadata import version
+    fixes = linepyline_fixes()
+    return {
+        "build_command": shlex.join(
+            ["python", "scripts/generate_cork_tables_linepyline.py", *argv]),
+        "linepyline_version": version("linepyline"),
+        "linepyline_race_fixed": str(fixes["race_fixed"]).lower(),
+        "linepyline_edge_weight_fixed": str(fixes["edge_weight_fixed"]).lower(),
+        "numba_threads": int(numba_threads),
+    }
+
+
 LW_BAND_EDGES = np.array([10.0, 500.0, 1250.0, 2500.0, 3250.0])
 SW_BAND_EDGES = np.array([3250.0, 8000.0, 14000.0, 30000.0])
 
 
 def build_table(scenario_name, kind, output_path, ngpt=2, dnu=0.1,
                 line_shape="pseudovoigt", binning=False, band_edges=None,
-                include_mtckd_continuum=True, decouple_continuum=False):
+                include_mtckd_continuum=True, decouple_continuum=False,
+                attrs=None):
     cfg = SCENARIOS[scenario_name]
     if band_edges is not None:
         band_edges = np.asarray(band_edges, dtype=float)
@@ -247,6 +301,7 @@ def build_table(scenario_name, kind, output_path, ngpt=2, dnu=0.1,
             co2_vmr_grid=co2_vmr_grid,
             source=f"linepyline:{scenario_name}",
             continuum_kappa=continuum_band,
+            attrs=attrs,
         )
     else:
         # Load stellar spectrum and build solar source / Rayleigh
@@ -269,6 +324,7 @@ def build_table(scenario_name, kind, output_path, ngpt=2, dnu=0.1,
             rayleigh_coefficient=rayleigh,
             h2o_vmr_grid=cfg["h2o_vmr_grid"],
             source=f"linepyline:{scenario_name}",
+            attrs=attrs,
         )
     print(f"[{scenario_name}/{kind}] wrote {output_path}  "
           f"k_coefficients.shape={k_coeffs.shape}")
@@ -301,7 +357,12 @@ def main():
                     help="store the H2O MT_CKD continuum separately (band-grey) "
                          "from the line k-distribution, added at runtime with "
                          "independent H2O scaling (approximation to RRTMG)")
-    args = ap.parse_args()
+    ap.add_argument("--numba-threads", type=int, default=None,
+                    help="numba thread count (default: all threads if the "
+                         "installed linepyline has the race fix, else 1)")
+    argv = sys.argv[1:]
+    args = ap.parse_args(argv)
+    numba_threads = set_numba_threads(args.numba_threads)
     band_edges = None
     if args.bands is not None:
         band_edges = [float(x) for x in args.bands.split(",")]
@@ -309,7 +370,8 @@ def main():
                 ngpt=args.ngpt, dnu=args.dnu, line_shape=args.line_shape,
                 binning=args.binning, band_edges=band_edges,
                 include_mtckd_continuum=not args.no_continuum,
-                decouple_continuum=args.decouple_continuum)
+                decouple_continuum=args.decouple_continuum,
+                attrs=build_provenance(argv, numba_threads))
 
 
 if __name__ == "__main__":
