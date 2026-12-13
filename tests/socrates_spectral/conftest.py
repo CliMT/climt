@@ -1,6 +1,7 @@
 import os
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 REPO = Path(__file__).resolve().parents[2]
@@ -9,6 +10,27 @@ SOCRATES_SRC = Path(os.environ.get(
 SOCRATES_REF_DIR = Path(os.environ.get(
     "SOCRATES_REF_DIR",
     REPO / "debug_data/socrates_spectral/reference/spectral_files_THAI"))
+
+
+R_AIR = 287.05
+R_CO2 = 188.9
+
+
+def need(path):
+    """Skip the test when a reference spectral file has not been extracted."""
+    if not os.path.exists(path):
+        pytest.skip(f"missing reference file {path} (run tools/extract_reference.sh)")
+    return path
+
+
+def standard_column():
+    """61-level column, top (100 Pa) to surface (1e5 Pa), with CO2 and H2O."""
+    p0 = 1e5
+    p = np.linspace(100.0, p0, 61)
+    t = np.clip(288.0 * (p / p0) ** (287.05 * 0.0065 / 9.80665), 200.0, 300.0)
+    p_lay = 0.5 * (p[1:] + p[:-1])
+    gases = {"co2": 6.07e-4, "h2o": 3e-3 * (p_lay / p0) ** 3}
+    return p, t, gases
 
 
 def pytest_configure(config):

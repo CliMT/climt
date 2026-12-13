@@ -7,27 +7,12 @@ import numpy as np
 import pytest
 
 from scripts.socrates_spectral.harness import harness
+from tests.socrates_spectral.conftest import R_AIR, R_CO2, standard_column
+from tests.socrates_spectral.conftest import need as _need
 
 pytestmark = pytest.mark.socrates_harness
 
-R_AIR = 287.05
-R_CO2 = 188.9
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-
-def _need(path):
-    if not os.path.exists(path):
-        pytest.skip(f"missing reference file {path} (run tools/extract_reference.sh)")
-    return path
-
-
-def standard_column():
-    p0 = 1e5
-    p = np.linspace(100.0, p0, 61)
-    t = np.clip(288.0 * (p / p0) ** (287.05 * 0.0065 / 9.80665), 200.0, 300.0)
-    p_lay = 0.5 * (p[1:] + p[:-1])
-    gases = {"co2": 6.07e-4, "h2o": 3e-3 * (p_lay / p0) ** 3}
-    return p, t, gases
 
 
 def test_ga9_lw_olr_reasonable(ref_files):
@@ -59,7 +44,7 @@ def test_reload_different_sizes(ref_files):
     code = (
         "import json, numpy as np\n"
         "from scripts.socrates_spectral.harness import harness\n"
-        "from tests.socrates_spectral.test_harness import standard_column\n"
+        "from tests.socrates_spectral.conftest import standard_column\n"
         "p, t, g = standard_column()\n"
         f"o = harness.column_fluxes('lw', {giri!r}, p, t, g, r_gas={R_AIR})\n"
         "print(json.dumps({'up': o['flux_up'].tolist(), 'dn': o['flux_down'].tolist()}))\n"
