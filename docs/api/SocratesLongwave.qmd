@@ -1,0 +1,49 @@
+# SocratesLongwave { #climt.SocratesLongwave }
+
+```python
+SocratesLongwave(
+    spectral_file='sp_lw_ga9',
+    mcica_file=None,
+    cloud_overlap_method='maximum_random',
+    mcica=False,
+    seed=None,
+    trace_gases=(),
+    band_fluxes=False,
+    cloud_vertical_decorr=20000.0,
+    **kwargs,
+)
+```
+
+SOCRATES 25.11 two-stream longwave radiation component.
+
+Gases listed by the spectral file are converted to moist-air mass
+fractions (`l_mixing_ratio = .false.`), using `molar_mass_of_dry_air`
+from the active atmospheric profile (default 28.970 g mol^-1 for Earth).
+Note that SOCRATES internally hard-codes dry-air molar mass
+(0.028966 kg mol^-1 in `rad_ccf.F90`) in its self-broadening gas
+fraction and H2O foreign-continuum scaling.
+
+Cloud water paths (in-cloud kg m^-2) and particle sizes (micrometres)
+following climt/RRTMG conventions are converted internally to gridbox-mean
+mass mixing ratios (kg kg^-1), phase-split cloud fractions, and metres
+(liquid droplet effective radius; ice effective dimension `D_e` for
+SOCRATES ice type 8). SOCRATES treats mixed-phase layers as separate liquid
+and ice sub-parts (`ip_cloud_combine_ice_water`).
+
+Non-packaged spectral files (e.g. TRAPPIST-1e, Mars) are fetched on demand
+into `$CLIMT_SOCRATES_DATA_DIR` (or `$XDG_CACHE_HOME/climt/socrates`,
+else `~/.cache/climt/socrates`).
+
+## Methods
+
+| Name | Description |
+| --- | --- |
+| [array_call](#climt.SocratesLongwave.array_call) | Compute longwave heating tendencies and fluxes. |
+
+### array_call { #climt.SocratesLongwave.array_call }
+
+```python
+SocratesLongwave.array_call(state)
+```
+
+Compute longwave heating tendencies and fluxes for `state`.

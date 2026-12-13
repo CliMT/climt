@@ -37,6 +37,15 @@ class RRTMGShortwave(TendencyComponent):
     This module wraps RRTMG for shortwave radiation
     (i.e, emission from the sun).
 
+    Note:
+        ``mass_content_of_cloud_liquid_water_in_atmosphere_layer`` and
+        ``mass_content_of_cloud_ice_in_atmosphere_layer`` must be **in-cloud**
+        water paths (not grid-box means). With ``mcica=True``, RRTMG weights by
+        cloud fraction internally (setting subcolumn water path to the in-cloud
+        value in cloudy subcolumns and 0 in clear ones); with ``mcica=False``,
+        RRTMG SW does not allow partial cloudiness (``0 < cf < 1`` aborts in
+        ``rrtmg_sw_rad.nomcica.f90``), so only ``cf = 0`` or ``cf = 1`` (where
+        in-cloud equals grid-mean) is supported.
     """
 
     #: Public name -> attribute holding the per-call value (see Scenarios).
@@ -220,8 +229,11 @@ class RRTMGShortwave(TendencyComponent):
                   Not available with McICA.
                 * :code:`liquid_and_ice_clouds` = Cloud fraction and cloud physical properties are input, ice and liquid
                   clouds are treated separately. Cloud optical depth, single scattering albedo and cloud asymmetry
-                  parameter are calculated from the cloud ice and water particle sizes and the mass content of cloud
-                  ice and cloud water.
+                  parameter are calculated from the cloud ice and water particle sizes and the **in-cloud** mass
+                  content of cloud ice and cloud liquid water (:code:`mass_content_of_cloud_ice_in_atmosphere_layer`
+                  and :code:`mass_content_of_cloud_liquid_water_in_atmosphere_layer`, weighted by cloud fraction
+                  internally when :code:`mcica=True`; :code:`mcica=False` supports only clear :code:`cf = 0` or
+                  overcast :code:`cf = 1`).
 
             cloud_ice_properties (string):
                 set bounds on ice particle size. This is not used if 'cloud_optical_properties' == 'direct_input'.

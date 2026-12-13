@@ -11,6 +11,12 @@ def _ensure_parent(path):
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
 
 
+def _write_attrs(nc, attrs):
+    """Write extra global attributes, such as build provenance."""
+    for name, value in (attrs or {}).items():
+        setattr(nc, name, value)
+
+
 def write_lw_table(
     out_path,
     *,
@@ -27,6 +33,7 @@ def write_lw_table(
     resolution="low",
     source="linepyline",
     continuum_kappa=None,
+    attrs=None,
 ):
     """Write LW k-table.
 
@@ -42,6 +49,8 @@ def write_lw_table(
         (m^2/kg-air), shape (nband, nT, nP, nX_H2O). H2O-only and CO2-independent
         (no CO2 axis) — decouples its quadratic-in-H2O scaling from the line CDF
         (cf. RRTMG's separate tauself/taufor).
+
+    attrs (optional): extra global attributes (str or number), e.g. build provenance.
     """
     _ensure_parent(out_path)
     has_x = (h2o_vmr_grid is not None)
@@ -122,6 +131,7 @@ def write_lw_table(
         nc.overlap_method = overlap_method
         nc.resolution = resolution
         nc.source = source
+        _write_attrs(nc, attrs)
 
 
 def write_sw_table(
@@ -131,6 +141,7 @@ def write_sw_table(
     h2o_vmr_grid=None,
     gas_names=("effective",),
     overlap_method="additive", resolution="low", source="linepyline",
+    attrs=None,
 ):
     _ensure_parent(out_path)
     has_x = (h2o_vmr_grid is not None)
@@ -185,3 +196,4 @@ def write_sw_table(
         nc.overlap_method = overlap_method
         nc.resolution = resolution
         nc.source = source
+        _write_attrs(nc, attrs)

@@ -774,7 +774,12 @@ default_values = {
         "domain": "atmosphere",
     },
     "mole_fraction_of_nitrogen_in_air": {
-        "value": 0.78,
+        "value": 0.78084,
+        "units": "dimensionless",
+        "domain": "atmosphere",
+    },
+    "mole_fraction_of_argon_in_air": {
+        "value": 0.00934,
         "units": "dimensionless",
         "domain": "atmosphere",
     },
@@ -816,6 +821,21 @@ default_values = {
     "mass_content_of_cloud_liquid_water_in_atmosphere_layer": {
         "value": 0.0,
         "units": "kg m^-2",
+        "domain": "atmosphere",
+    },
+    "cloud_liquid_water_mixing_ratio": {
+        "value": 0.0,
+        "units": "kg/kg",
+        "domain": "atmosphere",
+    },
+    "cloud_ice_mixing_ratio": {
+        "value": 0.0,
+        "units": "kg/kg",
+        "domain": "atmosphere",
+    },
+    "lagrangian_tendency_of_air_pressure": {
+        "value": 0.0,
+        "units": "Pa s^-1",
         "domain": "atmosphere",
     },
     "cloud_ice_particle_size": {

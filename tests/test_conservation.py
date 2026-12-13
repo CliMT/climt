@@ -399,6 +399,7 @@ class TestBucketTwoLayerWater(ConservationTestBase):
                                      moisture_diffusion_timescale=86400.0)
 
     def modify_state(self, state):
+        state["area_type"].values[:] = "land"
         state["stratiform_precipitation_rate"].values[:] = 0.001
         state["lwe_thickness_of_soil_moisture_content"].values[:] = 0.08
         state["deep_soil_moisture_content"].values[:] = 0.2
