@@ -9,6 +9,17 @@
 # built by examples/sp_lw_jm/mk_sp_lw_9_jm3 (per-band Ccorr_k calls); the
 # options here follow that script where it is per gas, and Giri's tolerance
 # ranking (-t) where it is not. Ccorr_k options in comments.
+#
+# The band-4 CO2 line file is git-ignored. Fetch it (HITRANonline, HITRAN
+# 2024 line list; the .header hapi writes alongside records no version) with
+#   from linepyline import hapi   # or: import hapi
+#   hapi.db_begin("debug_data/socrates_spectral/hitran")
+#   hapi.fetch_by_ids("co2_hitran_all_iso_565_775",
+#                     [7, 8, 9, 10, 11, 12, 13, 14, 121, 15, 120, 122],  # CO2 isotopologues 1-12 (global ids)
+#                     565.0, 775.0)                                       # cm-1
+# Expected: 92547 lines, local_iso_id 0-9, A, B, sha256 of the .par
+#   37ac34948130130164e481588bcbdcda86059cd3f55a45ea25aabbcde9c308e0
+# (a later HITRANonline revision changes the digest; record the new one).
 name = "sp_lw_ga9_iso"
 source = "thermal"
 description = "Earth (GA9 bands) LW, CO2 band 4 with all isotopologues: H2O, CO2, O3, CH4 lines; MT_CKD H2O foreign and self continua"
