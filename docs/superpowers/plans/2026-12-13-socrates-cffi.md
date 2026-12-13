@@ -728,10 +728,22 @@ def test_mcica_mean_matches_homogeneous():       # 50 seeds, TOA LW within 1 W m
 - Consumes: Task 7's fetcher, CORK components and tables.
 - Produces: `RELEASE_FILES`/`SETS` entries for `sp_lw_17_trappist1e`,
   `sp_sw_42_trappist1e`, `sp_lw_17_dsa_mars`, `sp_sw_42_dsa_mars_trappist1`
-  (Giri's `c7ab54d6`) and `sp_lw_17_dsa_mars_so2`,
-  `sp_sw_42_dsa_mars_sun_so2`, `mcica_data_mars_dsa` (SOCRATES
-  `data/spectra/mars_dsa`; the McICA file renamed on upload, mapped in
-  `SETS`), each with its `_k` file.
+  (from local branch `pr211` at `3b96ef68`, **not** Giri's `c7ab54d6`) and
+  `sp_lw_17_dsa_mars_so2`, `sp_sw_42_dsa_mars_sun_so2`,
+  `mcica_data_mars_dsa` (SOCRATES `data/spectra/mars_dsa`; the McICA file
+  renamed on upload, mapped in `SETS`), each with its `_k` file.
+  - Why `3b96ef68`: it changes only block 4 of `sp_lw_17_trappist1e`, putting
+    CO₂ first in bands 6–9 and 17. SOCRATES's default gas overlap
+    (`k_eqv_scl`) treats the first gas in each band as the major absorber;
+    Giri's H₂O-first order gave LW stratospheric heating of the wrong sign on
+    dry or CO₂-rich columns.
+  - Under the default, the reordered file matches exact random overlap to
+    within 1.1 W/m² and 0.08 K/day.
+  - Its `_k` file and the other three THAI files are byte-identical to
+    `c7ab54d6`.
+  - Details: `docs/superpowers/specs/2026-12-13-socrates-gas-overlap-finding.md`
+    on branch `worktree-socrates-spectral`.
+  - Say this in the README's provenance section.
 
 - [ ] **Step 1: Write `package_release_assets.py`**: takes source paths,
   writes `<name>.xz` files to an output dir and prints the
