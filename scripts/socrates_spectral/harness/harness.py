@@ -1,24 +1,44 @@
-"""ctypes wrapper around the validation-only SOCRATES RUNES harness."""
+"""ctypes wrapper around the validation-only SOCRATES RUNES harness.
+
+Build the library with ``build_harness.sh``; it lands in ``harness/build/``.
+``SOC_HARNESS_LIB`` overrides the library path.
+"""
 import ctypes
 import os
+import sys
 
 import numpy as np
 
+_HERE = os.path.dirname(os.path.abspath(__file__))
 _LIB = None
+GASES = ("h2o", "co2", "o3", "n2o", "ch4", "o2", "n2", "ar")
+
+
+def default_lib_path():
+    env = os.environ.get("SOC_HARNESS_LIB")
+    if env:
+        return env
+    ext = "dylib" if sys.platform == "darwin" else "so"
+    return os.path.join(_HERE, "build", f"libsocharness.{ext}")
 
 
 def lib(path=None):
     global _LIB
     if _LIB is None:
-        path = path or os.environ.get(
-            "SOC_HARNESS_LIB",
-            os.path.join(os.path.dirname(__file__), "runes", "libsocharness.dylib"))
-        _LIB = ctypes.CDLL(path)
+        _LIB = ctypes.CDLL(path or default_lib_path())
     return _LIB
 
 
+def overlap_codes():
+    """Map gas_overlap names to the rad_pcf constants compiled into the library."""
+    a, b, c = ctypes.c_int(), ctypes.c_int(), ctypes.c_int()
+    lib().h_overlap_codes(ctypes.byref(a), ctypes.byref(b), ctypes.byref(c))
+    return {"k_eqv_scl": a.value, "random": b.value,
+            "random_resort_rebin": c.value}
+
+
 def set_spectrum(source, path):
-    b = path.encode()
+    b = os.fsencode(path)
     lib().h_set_spectrum(ctypes.byref(ctypes.c_int(1 if source == "sw" else 2)),
                          ctypes.c_char_p(b), ctypes.byref(ctypes.c_int(len(b))))
 
@@ -28,22 +48,31 @@ def n_bands(path):
         for line in f:
             if "Number of spectral bands" in line:
                 return int(line.split("=")[1])
-    raise ValueError(path)
+    raise ValueError(f"no band count in {path}")
 
 
 def _p(a):
     return a.ctypes.data_as(ctypes.POINTER(ctypes.c_double))
 
 
-def column_fluxes(source, spectral_file, p_level, t_level, gases_mmr,
+def column_fluxes(source, spectral_file, p_level, t_level, gases_mmr, *, r_gas,
                   t_ground=None, cos_zen=1.0, solar_irrad=1361.0, albedo=0.0,
-                  rayleigh=True, g=9.80665, r_gas=287.05):
+                  rayleigh=True, g=9.80665, gas_overlap="k_eqv_scl"):
     """Clear-sky fluxes for one column, levels ordered top (index 0) to bottom.
 
-    gases_mmr: dict name -> per-layer mass mixing ratio (or scalar),
-    names in {h2o, co2, o3, n2o, ch4, o2, n2}.
-    Returns dict with flux_up, flux_down (levels), and band-resolved versions.
+    p_level in Pa, t_level in K. r_gas (J kg-1 K-1) sets the layer density,
+    which scales continuum/CIA optical depth. gases_mmr: name -> per-layer
+    mass mixing ratio (or scalar), names in GASES. gas_overlap in
+    {"k_eqv_scl", "random", "random_resort_rebin"}.
+    Returns flux_up, flux_down (levels) and flux_up_band, flux_down_band
+    (levels x bands) in W m-2.
     """
+    unknown = set(gases_mmr) - set(GASES)
+    if unknown:
+        raise ValueError(f"unknown gases {sorted(unknown)}")
+    codes = overlap_codes()
+    if gas_overlap not in codes:
+        raise ValueError(f"gas_overlap must be one of {sorted(codes)}")
     set_spectrum(source, spectral_file)
     nb = n_bands(spectral_file)
     p_level = np.asarray(p_level, float)
@@ -55,11 +84,12 @@ def column_fluxes(source, spectral_file, p_level, t_level, gases_mmr,
     density = p_layer / (r_gas * t_layer)
 
     def f2(a):
-        return np.asfortranarray(np.broadcast_to(np.asarray(a, float), (nl,)).reshape(1, nl))
+        return np.asfortranarray(
+            np.broadcast_to(np.asarray(a, float), (nl,)).reshape(1, nl))
 
-    gas = {k: f2(gases_mmr.get(k, 0.0)) for k in
-           ("h2o", "co2", "o3", "n2o", "ch4", "o2", "n2")}
-    arr = dict(p_layer=f2(p_layer), t_layer=f2(t_layer), mass=f2(mass), density=f2(density))
+    gas = {k: f2(gases_mmr.get(k, 0.0)) for k in GASES}
+    arr = dict(p_layer=f2(p_layer), t_layer=f2(t_layer), mass=f2(mass),
+               density=f2(density))
     tlev = np.asfortranarray(t_level.reshape(1, nl + 1))
     tg = np.array([t_level[-1] if t_ground is None else t_ground], float)
     cz = np.array([cos_zen], float)
@@ -69,13 +99,16 @@ def column_fluxes(source, spectral_file, p_level, t_level, gases_mmr,
     fd = np.zeros((1, nl + 1), order="F")
     fub = np.zeros((1, nl + 1, nb), order="F")
     fdb = np.zeros((1, nl + 1, nb), order="F")
-    I = lambda v: ctypes.byref(ctypes.c_int(v))
-    lib().h_runes(I(1 if source == "sw" else 2), I(1), I(nl), I(nb),
+
+    def i(v):
+        return ctypes.byref(ctypes.c_int(v))
+
+    lib().h_runes(i(1 if source == "sw" else 2), i(1), i(nl), i(nb),
                   _p(arr["p_layer"]), _p(arr["t_layer"]), _p(tlev), _p(arr["mass"]),
                   _p(arr["density"]), _p(tg),
-                  _p(gas["h2o"]), _p(gas["co2"]), _p(gas["o3"]), _p(gas["n2o"]),
-                  _p(gas["ch4"]), _p(gas["o2"]), _p(gas["n2"]),
-                  _p(cz), _p(si), _p(al), I(1 if rayleigh else 0),
+                  *[_p(gas[k]) for k in GASES],
+                  _p(cz), _p(si), _p(al), i(1 if rayleigh else 0),
+                  i(codes[gas_overlap]),
                   _p(fu), _p(fd), _p(fub), _p(fdb))
     return dict(flux_up=fu[0].copy(), flux_down=fd[0].copy(),
                 flux_up_band=fub[0].copy(), flux_down_band=fdb[0].copy(),
