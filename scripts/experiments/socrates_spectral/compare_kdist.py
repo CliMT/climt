@@ -30,6 +30,11 @@ Subcommands
   H2O-H2O block 19 terms; GA9: the block 8/9 self continuum) and compares
   the fluxes with and without it. If the ours-minus-reference difference
   disappears without the self continuum, the self continuum caused it.
+- ``contfit <recipe> --band B [--gas H2O-H2O] [--t K ...] [--column C]``
+  (linepyline env): splits our band-mean continuum k / MT_CKD into the grey
+  fit per g-interval and the weights reused from the line gas
+  (``use_line_weights_of``); with ``--column`` also the fluxes of a copy whose
+  continuum lookup in the band is scaled to the MT_CKD band mean.
 
 usage (repository root, efficiency cores, one thread; climt-dev env, or the
 linepyline env for --lbl and lines):
@@ -532,6 +537,103 @@ def cmd_selfcont(a):
               f"(ref/MT_CKD {leg / mt if mt else float('nan'):.3f})")
 
 
+def _cont_slots(recipe, cfit, name, band, T):
+    """Re-run the lookup fit of continuum ``name`` in ``band`` at T on the
+    cached g-intervals ``cfit["ig"]`` (as ckd.fit_band_continuum does) and
+    return (Planck-weighted MT_CKD/CIA mean k, k_opt per slot, true weight of
+    each slot in the continuum's own sort, Planck-weighted mean k per slot)."""
+    from scripts.socrates_spectral import bands as bands_mod
+    from scripts.socrates_spectral import build, ckd, continua
+    c = recipe.continua[name]
+    cm1 = bands_mod.wavelength_to_cm1(recipe.bands_m)
+    lo, hi = sorted(cm1[band - 1])
+    nu, keep = bands_mod.band_grid(lo, hi, c.resolution, build._excluded_ranges(recipe, band, cm1))
+    k = continua.mtckd_self_k(nu, T, closure=c.closure)[keep]
+    w = build._weight_fn(recipe, nu, None)(T)[keep]
+    order = np.argsort(k, kind="stable")
+    ks, ws = k[order], w[order]
+    ig = np.asarray(cfit["ig"])
+    k_opt, w_true, _ = ckd._fit_intervals(ks, ws, ig, c.tolerance, c.max_path)
+    k_mean = np.array([np.dot(ks[i:j], ws[i:j]) / ws[i:j].sum() for i, j in zip(ig[:-1], ig[1:])])
+    return float(np.dot(k, w) / w.sum()), k_opt, w_true, k_mean, (ks, ws)
+
+
+def cmd_contfit(a):
+    """Why our band-mean self-continuum k differs from MT_CKD when the
+    continuum reuses a line gas's g-intervals (``use_line_weights_of``).
+
+    SOCRATES adds a continuum whose ``i_cont_overlap_band`` is gas G to G's
+    k-term of the same index, with G's weight (radiance_calc.F90:1484-1500).
+    The fit re-sorts the continuum k and cuts it at G's interval indices
+    ``ig``, so slot j holds the continuum points ig[j]:ig[j+1] of its own sort,
+    whose Planck weight w_true_j need not equal G's w_j. Ladder at T:
+      MT_CKD mean       = sum_j w_true_j kmean_j           (identity)
+      optimal-k step    = sum_j w_true_j k_opt_j           (grey fit per slot)
+      file              = sum_j w_G_j    k_opt_j           (G's weights)
+    and the band-mean transmissions of the last two against line-by-line.
+    With ``--column``: a copy of our file whose continuum lookup in the band
+    is scaled per lookup temperature by MT_CKD mean / file mean (restores the
+    weak-path absorptance, keeps the slots), and its fluxes against ours and
+    the reference. Needs the linepyline env (MT_CKD data)."""
+    src, ours, ref = FILES[a.recipe]
+    recipe = Recipe.load(os.path.join(RECIPES, a.recipe + ".toml"))
+    name = a.gas.upper()
+    so = read_spectral_file(ours)
+    cache = os.path.join(os.path.dirname(ours), "cache", f"{name}_b{a.band}.npz")
+    with np.load(cache) as z:
+        cfit = {k: z[k] for k in ("ig", "w_k", "lookup")}
+    w_file = np.asarray(cfit["w_k"], float)
+    u = np.geomspace(1e-4, 1e1, 11)
+    print(f"== {name} band {a.band}, {a.recipe}: {w_file.size} slots on reused g-intervals "
+          f"(max path {recipe.continua[name].max_path:g} kg2 m-5)")
+    for T in a.t:
+        mt, k_opt, w_true, k_mean, (ks, ws) = _cont_slots(recipe, cfit, name, a.band, T)
+        kw_file = cont_terms(so, a.band, name, T)
+        print(f"  T = {T:g} K: MT_CKD mean {mt:.4e}; sum w_true kmean {w_true @ k_mean:.4e}; "
+              f"sum w_true k_opt {w_true @ k_opt:.4e} ({w_true @ k_opt / mt:.3f}); "
+              f"sum w_file k_opt {w_file @ k_opt:.4e} ({w_file @ k_opt / mt:.3f}); "
+              f"file (interpolated lookup) {kw_file[0] @ kw_file[1]:.4e} ({kw_file[0] @ kw_file[1] / mt:.3f})")
+        j = np.argsort(-np.abs(w_file - w_true))[:4]
+        print("    largest weight mismatches (slot: w_file, w_true, k_opt): "
+              + "; ".join(f"{i + 1}: {w_file[i]:.4f}, {w_true[i]:.4f}, {k_opt[i]:.3g}" for i in j))
+        lbl = np.array([np.dot(ws, np.exp(-ks * x)) for x in u]) / ws.sum()
+        t_file = transmission((k_opt, w_file), u)
+        t_true = transmission((k_opt, w_true), u)
+        print("    u (kg2 m-5)     " + " ".join(f"{x:8.1e}" for x in u))
+        for lab, tt in (("1-T lbl", lbl), ("1-T w_true", t_true), ("1-T w_file", t_file)):
+            print(f"    {lab:15s} " + " ".join(f"{1 - x:8.5f}" for x in tt))
+    if not a.column:
+        return
+    s = copy.deepcopy(so)
+    tt = np.asarray(s.cont_lookup_t, float).ravel()
+    a_, b_ = (TYPE[x] for x in name.split("-"))
+    idx = [j for j, (g1, g2) in enumerate(s.continua, 1)
+           if {s.gases[g1 - 1], s.gases[g2 - 1]} == {a_, b_}][0]
+    term = [c for c in s.cont_k if c.band == a.band and c.cont_index == idx][0]
+    lk = np.asarray(term.lookup, float)
+    f = np.empty(tt.size)
+    for it, T in enumerate(tt):
+        mt = _cont_slots(recipe, cfit, name, a.band, float(T))[0]
+        f[it] = mt / float(np.maximum(lk[:, it], 0.0) @ np.asarray(term.w, float))
+    term.lookup = lk * f[None, :]
+    print(f"  scale factors MT_CKD/file over the lookup T {tt.min():g}-{tt.max():g} K: "
+          f"{f.min():.3f}-{f.max():.3f}")
+    d = os.path.join(OUT, "contfit")
+    os.makedirs(d, exist_ok=True)
+    new = os.path.join(d, f"{a.recipe}_{name}_b{a.band}_scaled")
+    write_spectral_file(s, new)
+    col = column(a.column)
+    res = {lab: _src_fluxes(src, col, path, col["gases"])
+           for lab, path in (("ours", ours), ("scaled", new), ("ref", ref))}
+    ur, dr, ubr, dbr = res["ref"]
+    print(f"== fluxes on {a.column} (k_eqv_scl), minus the reference file")
+    for lab in ("ours", "scaled"):
+        uu, dn, ub, db = res[lab]
+        print(f"  {lab:7s}: TOA up {uu[0] - ur[0]:+7.3f}, sfc down {dn[-1] - dr[-1]:+7.3f} W m-2; "
+              f"band {a.band} sfc down {db[-1, a.band - 1] - dbr[-1, a.band - 1]:+7.3f}; per band sfc down: "
+              + " ".join(f"{x:+.2f}" for x in db[-1] - dbr[-1]))
+
+
 def cmd_plot(a):
     """Overlay saved transmission curves (npz from ``transmission``) in one
     figure per call; for curves computed in the linepyline env, which has
@@ -586,11 +688,17 @@ def main():
     s = sub.add_parser("selfcont")
     s.add_argument("recipe"); s.add_argument("--band", type=int, nargs="+", required=True)
     s.add_argument("--t", type=float, required=True); s.add_argument("--p", type=float, default=1e5)
+    cf = sub.add_parser("contfit")
+    cf.add_argument("recipe"); cf.add_argument("--band", type=int, required=True)
+    cf.add_argument("--gas", default="H2O-H2O")
+    cf.add_argument("--t", type=float, nargs="+", default=[296.0, 260.0])
+    cf.add_argument("--column", help="also write the MT_CKD-scaled file and compare fluxes")
     pl = sub.add_parser("plot")
     pl.add_argument("npz", nargs="+"); pl.add_argument("--out", required=True)
     a = ap.parse_args()
     {"transmission": cmd_transmission, "lines": cmd_lines, "terms": cmd_terms, "swap": cmd_swap, "knockout": cmd_knockout,
-     "nocontinuum": cmd_nocontinuum, "selfcont": cmd_selfcont, "plot": cmd_plot}[a.cmd](a)
+     "nocontinuum": cmd_nocontinuum, "selfcont": cmd_selfcont, "contfit": cmd_contfit,
+     "plot": cmd_plot}[a.cmd](a)
 
 
 if __name__ == "__main__":
