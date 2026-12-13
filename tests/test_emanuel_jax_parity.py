@@ -82,8 +82,6 @@ def test_emanuel_jax_exit5_preserves_outcape_and_iflag():
     5). Numba returns IFLAG == 1 and the CAPE it computed before exiting, here
     nonzero, so gating OUTCAPE or IFLAG on the final active flag shows up."""
     conv, np_state, timestep = emanuel_case(nlev=30, ncol=1, profile="unstable", as_jax=False)
-    # Set on _params directly: EmanuelConvectionPython(DTMAX=...) raises
-    # TypeError, because __init__ forwards its tuning keywords to sympl.
     conv._params = conv._params._replace(DTMAX=2.2)
     np_state["air_temperature"] = np_state["air_temperature"] + np.array(_EXIT5_TEMPERATURE_OFFSET)[:, None]
     q = np.zeros_like(np_state["specific_humidity"])
