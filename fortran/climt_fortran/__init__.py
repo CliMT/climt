@@ -21,7 +21,7 @@ if "OMP_STACKSIZE" not in os.environ and "GOMP_STACKSIZE" not in os.environ:
 
 __version__ = "2.0.0"
 INTERFACE_VERSION = 2
-MODULES = ("_emanuel_convection", "_rrtmg_lw", "_rrtmg_sw")
+MODULES = ("_emanuel_convection", "_rrtmg_lw", "_rrtmg_sw", "_socrates")
 
 
 def _installed(name: str) -> bool:

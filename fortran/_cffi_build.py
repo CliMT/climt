@@ -216,3 +216,20 @@ void rrtmg_sw_get_max_threads(int32_t *n);
 """
 
 rrtmg_sw_ffi = _ffi("_rrtmg_sw_cffi", RRTMG_SW_PROTOTYPES, "librrtmg_sw.a", extra_flags=["-fopenmp"])
+
+SOCRATES_PROTOTYPES = """
+void socrates_num_gas_ids(int32_t *n);
+void socrates_load_spectrum(char *path, int32_t *path_len, int32_t *handle,
+    int32_t *n_band, int32_t *status, char *message, int32_t *message_len);
+void socrates_load_mcica(char *path, int32_t *path_len, int32_t *handle,
+    int32_t *is_sw, int32_t *status, char *message, int32_t *message_len);
+void socrates_free_spectrum(int32_t *handle);
+void socrates_spectrum_info(int32_t *handle, int32_t *n_band,
+    double *wavelength_short, double *wavelength_long,
+    int32_t *max_gases, int32_t *gas_ids, int32_t *n_gases,
+    int32_t *status, char *message, int32_t *message_len);
+void socrates_set_num_threads(int32_t *n);
+void socrates_get_max_threads(int32_t *n);
+"""
+
+socrates_ffi = _ffi("_socrates_cffi", SOCRATES_PROTOTYPES, "libsocrates.a", extra_flags=["-fopenmp"])

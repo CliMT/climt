@@ -21,12 +21,14 @@ except ModuleNotFoundError:
 
 PROJECT = Path(__file__).resolve().parent.parent
 
-EXPECTED = ("_emanuel_convection", "_rrtmg_lw", "_rrtmg_sw")
+EXPECTED = ("_emanuel_convection", "_rrtmg_lw", "_rrtmg_sw", "_socrates")
 REQUIRED = os.environ.get("CLIMT_REQUIRE_FORTRAN") == "1"
 ENTRY_POINTS = {
     "_emanuel_convection": ("init_emanuel_convection", "convect"),
     "_rrtmg_lw": ("set_constants", "initialise_rrtm_radiation", "rrtm_calculate_longwave_fluxes"),
     "_rrtmg_sw": ("set_constants", "initialise_rrtm_radiation", "rrtm_calculate_shortwave_fluxes"),
+    "_socrates": ("load_spectrum", "load_mcica", "free_spectrum", "spectrum_info",
+                  "set_num_threads", "get_max_threads"),
 }
 
 

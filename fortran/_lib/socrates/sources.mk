@@ -169,4 +169,5 @@ SOCRATES_SOURCES = \
     src/radiance_core/sum_k.F90 \
     src/radiance_core/radiance_calc.F90 \
     src/radiance_core/read_spectrum.F90 \
-    src/radiance_core/set_n_cloud_parameter.F90
+    src/radiance_core/set_n_cloud_parameter.F90 \
+    binder/socrates_c_binder.f90

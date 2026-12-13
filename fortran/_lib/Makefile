@@ -53,7 +53,7 @@ $(CLIMT_ARCH)/librrtmg_sw.a: $(RRTMG_SW_DIR)/*.f90
 
 socrates_lib: $(CLIMT_ARCH)/libsocrates.a
 
-$(CLIMT_ARCH)/libsocrates.a: $(SOCRATES_DIR)/sources.mk $(SOCRATES_DIR)/src/*/*.?90 $(SOCRATES_DIR)/host/*.F90
+$(CLIMT_ARCH)/libsocrates.a: $(SOCRATES_DIR)/sources.mk $(SOCRATES_DIR)/src/*/*.?90 $(SOCRATES_DIR)/host/*.F90 $(SOCRATES_DIR)/binder/*.f90
 	cd $(SOCRATES_DIR); make; cp libsocrates.a $(LIB_DIR)
 
 clean:

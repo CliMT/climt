@@ -12,7 +12,7 @@ import importlib
 import importlib.machinery
 
 EXPECTED_INTERFACE_VERSION = 2
-MODULES = ("_emanuel_convection", "_rrtmg_lw", "_rrtmg_sw")
+MODULES = ("_emanuel_convection", "_rrtmg_lw", "_rrtmg_sw", "_socrates")
 
 _PACKAGE = "climt_fortran"
 _cache = None
