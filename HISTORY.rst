@@ -5,6 +5,36 @@ History
 Unreleased
 ----------
 
+* **SOCRATES 25.11 radiation** — new ``SocratesLongwave`` and
+  ``SocratesShortwave`` components (in ``climt._components.socrates``,
+  exported from ``climt``) wrapping the Met Office SOCRATES 25.11 two-stream
+  RUNES code via the new ``_socrates`` CFFI extension in ``climt-fortran``,
+  building on Giridharan Sankar's original SOCRATES wrapper (commits
+  ``1a26803f``, ``f4675149``, ``c7ab54d6``). Default Earth spectral files
+  (``sp_lw_ga9`` with 9 LW bands, ``sp_sw_ga9`` with 6 SW bands, their ``_k``
+  tables, and ``mcica_data``) are packaged under ``climt/_data/socrates/``;
+  planetary spectral sets for TRAPPIST-1e Hab1 (``sp_lw_17_trappist1e`` /
+  ``sp_sw_42_trappist1e``), TRAPPIST-1e Hab2 (``sp_lw_17_dsa_mars`` /
+  ``sp_sw_42_dsa_mars_trappist1``), and sun-lit Mars with SO2
+  (``sp_lw_17_dsa_mars_so2`` / ``sp_sw_42_dsa_mars_sun_so2`` +
+  ``mcica_data_mars_dsa``) are downloaded on demand from the
+  ``socrates-spectra-v1`` GitHub release on ``CliMT/climt``, SHA-256
+  verified, and cached in ``$CLIMT_SOCRATES_DATA_DIR``,
+  ``$XDG_CACHE_HOME/climt/socrates``, or ``~/.cache/climt/socrates``.
+  Dry-air mole-fraction gas inputs (11 core state gases required when listed
+  in the spectral file; all other absorbers zero unless requested via
+  ``trace_gases``) are converted to moist-air mass fractions using the active
+  profile's ``molar_mass_of_dry_air`` (raising ``ValueError`` if any mass
+  fraction exceeds 1), and climt/RRTMG in-cloud water paths (kg m^-2) and
+  particle sizes (micrometres) are converted internally to RUNES gridbox-mean
+  mixing ratios, phase-split cloud fractions, and metres (including
+  Ebert--Curry to Fu to SOCRATES type-8 ``D_e`` scaling), with
+  ``cloud_overlap_method`` (``"clear_only"``, ``"random"``,
+  ``"maximum_random"``, ``"exponential_random"``), ``mcica``, ``seed``, and
+  optional ``band_fluxes``. Note that SOCRATES internally hard-codes dry-air
+  molar mass (``0.028966 kg mol^-1`` in ``rad_ccf.F90``) in its
+  self-broadening gas fraction and H2O foreign-continuum routines.
+
 * **New feature** — Differentiable JAX kernels for ``EmanuelConvectionPython``
   and ``CorkLongwaveRadiation`` (7-D pre-mixed correlated-k path), merged from
   ``jax-research`` behind parity tests against the numba reference kernels

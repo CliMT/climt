@@ -4,6 +4,7 @@ BLAS_DIR = OpenBLAS-0.2.19
 EMAN_DIR = emanuel
 RRTMG_LW_DIR = rrtmg_lw
 RRTMG_SW_DIR = rrtmg_sw
+SOCRATES_DIR = socrates
 
 FFTW_GZ = fftw-3.3.6-pl2.tar.gz
 SHT_GZ = shtns-2.7-r557.tar.gz
@@ -25,7 +26,7 @@ ifeq ($(CLIMT_ARCH),Windows)
 endif
 
 
-all: emanuel_lib rrtmg_lw_lib rrtmg_sw_lib
+all: emanuel_lib rrtmg_lw_lib rrtmg_sw_lib socrates_lib
 
 # Emanuel Convection Configuration
 
@@ -48,6 +49,13 @@ rrtmg_sw_lib: $(CLIMT_ARCH)/librrtmg_sw.a
 $(CLIMT_ARCH)/librrtmg_sw.a: $(RRTMG_SW_DIR)/*.f90
 	cd $(RRTMG_SW_DIR); make; cp librrtmg_sw.a $(LIB_DIR)
 
+# SOCRATES Configuration
+
+socrates_lib: $(CLIMT_ARCH)/libsocrates.a
+
+$(CLIMT_ARCH)/libsocrates.a: $(SOCRATES_DIR)/sources.mk $(SOCRATES_DIR)/src/*/*.?90 $(SOCRATES_DIR)/host/*.F90 $(SOCRATES_DIR)/binder/*.f90
+	cd $(SOCRATES_DIR); make; cp libsocrates.a $(LIB_DIR)
+
 clean:
 	if [ -d $(FFTW_DIR) ]; then rm -Rf $(FFTW_DIR); fi
 	if [ -d $(SHT_DIR) ]; then rm -Rf $(SHT_DIR); fi
@@ -55,6 +63,7 @@ clean:
 	cd $(EMAN_DIR); make clean
 	cd $(RRTMG_LW_DIR); make clean
 	cd $(RRTMG_SW_DIR); make clean
+	cd $(SOCRATES_DIR); make clean
 
 clean_libs:
 	if [ -d  include ]; then rm -Rf include; fi

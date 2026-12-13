@@ -20,6 +20,7 @@ from .second_best import SecondBEST
 from .simple_boundary_layer import SimpleBoundaryLayer
 from .simple_physics import SimplePhysics
 from .slab_surface import SlabSurface
+from .socrates import SocratesLongwave, SocratesShortwave
 from .surface_ice import IceSheet
 from .simcloud import SimCloud, HuangCondensation
 from .lagrangian_pressure_tendency import LagrangianPressureTendency
@@ -38,6 +39,8 @@ __all__ = (
     SimplePhysics,
     RRTMGLongwave,
     RRTMGShortwave,
+    SocratesLongwave,
+    SocratesShortwave,
     EmanuelConvection,
     EmanuelConvectionPython,
     SlabSurface,

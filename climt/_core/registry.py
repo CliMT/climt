@@ -13,6 +13,8 @@ FORTRAN_BACKED = {
     "EmanuelConvection": "_emanuel_convection",
     "RRTMGLongwave": "_rrtmg_lw",
     "RRTMGShortwave": "_rrtmg_sw",
+    "SocratesLongwave": "_socrates",
+    "SocratesShortwave": "_socrates",
 }
 
 _KINDS = ("Stepper", "TendencyComponent", "ImplicitTendencyComponent", "DiagnosticComponent")

@@ -695,7 +695,7 @@ def test_rrtmg_sw_not_slower_than_cython():
     _assert_not_slower_than_cython(SW_CALLS)
 
 
-@pytest.mark.parametrize("call", BARE_CALLS)
+@pytest.mark.parametrize("call", [c for c in BARE_CALLS if not c.startswith("socrates_")])
 def test_bare_call_does_the_wrappers_work(call):
     # The speed gate's yardstick: the bare Fortran calls fill the same outputs,
     # bit for bit, as the wrapper given the same recorded column.

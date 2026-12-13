@@ -13,6 +13,7 @@ Components represent physical processes. They compute tendencies or diagnostics 
 
 ### Radiation
 - **`RRTMGLongwave` / `RRTMGShortwave`**: Highly accurate Rapid Radiative Transfer Model for GCMs.
+- **`SocratesLongwave` / `SocratesShortwave`**: SOCRATES 25.11 two-stream correlated-k radiation for Earth and planetary atmospheres.
 - **`CorkLongwaveRadiation` / `CorkShortwaveRadiation`**: Idealized multi-band correlated-k scheme.
 - **`GrayLongwaveRadiation` / `Frierson06LongwaveOpticalDepth`**: Simplified gray gas radiation.
 

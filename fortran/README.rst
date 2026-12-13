@@ -4,9 +4,10 @@ climt-fortran
 
 Compiled Fortran extensions for `climt <https://github.com/CliMT/climt>`_.
 
-This package holds the three compiled modules that climt's Fortran-backed
+This package holds the four compiled modules that climt's Fortran-backed
 components use: ``_emanuel_convection`` (``EmanuelConvection``),
-``_rrtmg_lw`` (``RRTMGLongwave``) and ``_rrtmg_sw`` (``RRTMGShortwave``).
+``_rrtmg_lw`` (``RRTMGLongwave``), ``_rrtmg_sw`` (``RRTMGShortwave``) and
+``_socrates`` (``SocratesLongwave``, ``SocratesShortwave``).
 It has no user-facing API of its own: climt finds and loads these modules
 itself.
 
@@ -20,9 +21,9 @@ above raise ``climt.FortranUnavailableError`` explaining how to install it.
 
 ``climt.has_fortran_extensions()`` tells you whether the extensions loaded.
 
-The first time climt uses Emanuel convection or RRTMG after climt-fortran is
-installed or upgraded, numba compiles the small wrappers that call the
-Fortran code, which takes a few seconds; a line such as ``climt-fortran:
+The first time climt uses Emanuel convection, RRTMG or SOCRATES after
+climt-fortran is installed or upgraded, numba compiles the small wrappers that
+call the Fortran code, which takes a few seconds; a line such as ``climt-fortran:
 compiling the RRTMG longwave wrapper (this happens once after install; later
 runs load it from cache)`` on stderr says so. numba caches the result, so
 later runs start straight away.
@@ -73,13 +74,20 @@ Licences
 The package itself is distributed under climt's BSD licence. The Fortran
 sources under ``_lib/`` keep their original licences and copyright notices,
 which are reproduced in the source files themselves (for example, RRTMG is
-copyright Atmospheric & Environmental Research, Inc.).
+copyright Atmospheric & Environmental Research, Inc., and SOCRATES 25.11 under
+``_lib/socrates/`` is distributed under the BSD 3-Clause licence, British Crown
+Copyright 1990-2025, Met Office; see ``_lib/socrates/COPYRIGHT.txt``).
 
 Changes in 2.0.0 (unreleased)
 -----------------------------
 
 * Cython is gone: the modules are built with cffi, and building from source
   no longer needs Cython. ``INTERFACE_VERSION`` is now 2.
+* Added ``_socrates`` wrapping the Met Office SOCRATES 25.11 radiation scheme
+  (RUNES) with opaque spectrum/McICA handles, cached numba kernel wrappers
+  for longwave and shortwave transfer (with GIL released), and serial
+  execution due to implicit-``SAVE`` error status variables in the vendored
+  upstream sources.
 * ``_simple_physics`` and ``_dcmip`` were removed; climt now has numba
   versions of ``SimplePhysics`` and ``DcmipInitialConditions``.
 * numba is a run-time dependency. The wrappers call Fortran from numba

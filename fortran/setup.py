@@ -102,7 +102,7 @@ def compiled_build():
         # Each entry builds climt_fortran._<name>_cffi. cffi wraps the
         # build_ext below, so _lib is still built first.
         cffi_modules=["_cffi_build.py:emanuel_ffi", "_cffi_build.py:rrtmg_lw_ffi",
-                      "_cffi_build.py:rrtmg_sw_ffi"],
+                      "_cffi_build.py:rrtmg_sw_ffi", "_cffi_build.py:socrates_ffi"],
         cmdclass={
             "build_ext": climt_build_ext,
             "bdist_wheel": climt_bdist_wheel,

@@ -66,9 +66,20 @@ MODULES = {
     "rrtmg_lw_mcica": "_rrtmg_lw",
     "rrtmg_sw": "_rrtmg_sw",
     "rrtmg_sw_mcica": "_rrtmg_sw",
+    "socrates_lw": "_socrates",
+    "socrates_sw": "_socrates",
 }
 # Calls whose speed is gated, against a bare call to the same Fortran routines.
-BARE_CALLS = ("emanuel", "rrtmg_lw", "rrtmg_lw_mcica", "rrtmg_sw", "rrtmg_sw_mcica")
+BARE_CALLS = (
+    "emanuel",
+    "rrtmg_lw",
+    "rrtmg_lw_mcica",
+    "rrtmg_sw",
+    "rrtmg_sw_mcica",
+    "socrates_lw",
+    "socrates_sw",
+)
+_SOCRATES_HANDLES = {}
 
 
 @contextlib.contextmanager
@@ -84,12 +95,36 @@ def _one_numba_thread():
         numba.set_num_threads(threads)
 
 
+def _socrates_inputs(name, n_band):
+    """Build single-column SOCRATES inputs/outputs for ``socrates_lw`` or ``socrates_sw``."""
+    from test_socrates import _lw_kwargs, _lw_outputs, _sw_kwargs, _sw_outputs, runes_driver_column
+
+    col = runes_driver_column()
+    if name == "socrates_lw":
+        return _lw_kwargs(col, n_band, _lw_outputs(32, 1))
+    return _sw_kwargs(col, n_band, _sw_outputs(32, 1))
+
+
 def _set_up(name):
     """Replay, through its module, the set-up calls the component made before
     call ``name``; return ``(function, inputs)`` of the recorded call."""
     import importlib
 
     module = importlib.import_module("climt_fortran." + MODULES[name])
+    if name.startswith("socrates_"):
+        from test_socrates import FIXTURES
+
+        old = _SOCRATES_HANDLES.pop(("wrapper", name), None)
+        if old is not None:
+            module.free_spectrum(old)
+        spec_name = "sp_lw_ga9" if name == "socrates_lw" else "sp_sw_ga9"
+        h = module.load_spectrum(str(FIXTURES / spec_name))
+        _SOCRATES_HANDLES[("wrapper", name)] = h
+        n_band = module.spectrum_info(h).n_band
+        inputs = {"handle": h, **_socrates_inputs(name, n_band)}
+        fn = module.longwave if name == "socrates_lw" else module.shortwave
+        return fn, inputs
+
     init_calls, (function, inputs, _) = record_call(name, num_columns=1)
     for init_function, init_inputs, _ in init_calls:
         getattr(module, init_function)(*init_inputs.values())
@@ -120,10 +155,16 @@ def time_calls(n=2000, repeats=5, calls=None):
     with _one_numba_thread():
         for name in CALLS if calls is None else calls:
             function, inputs = _set_up(name)
-            pristine = [a.item() if a.ndim == 0 else a for a in inputs.values()]
+            pristine = [a.item() if isinstance(a, np.ndarray) and a.ndim == 0 else a for a in inputs.values()]
             args = [a.copy(order="K") if isinstance(a, np.ndarray) else a for a in pristine]
             resets = [(a, p) for a, p in zip(args, pristine) if isinstance(a, np.ndarray)]
-            timings[name] = _best_time(lambda: function(*args), resets, n, repeats)
+            if name.startswith("socrates_"):
+                handle = args[0]
+                kwargs = dict(zip(list(inputs)[1:], args[1:]))
+                call = lambda function=function, handle=handle, kwargs=kwargs: function(handle, **kwargs)  # noqa: E731
+            else:
+                call = lambda function=function, args=args: function(*args)  # noqa: E731
+            timings[name] = _best_time(call, resets, n, repeats)
     return timings
 
 
@@ -145,22 +186,103 @@ def bare_call(name):
 
     compiled = importlib.import_module("climt_fortran." + MODULES[name] + "_cffi")
     ffi, lib = compiled.ffi, compiled.lib
-    init_calls, (_, inputs, _) = record_call(name, num_columns=1)
-    init = {function: {arg: value.item() if value.ndim == 0 else value for arg, value in arguments.items()}
-            for function, arguments, _ in init_calls}
     resets = []
 
     def array(copy, dtype=np.float64):
         """Pointer to the C-contiguous array ``copy`` (restored before each call)."""
         assert copy.dtype == dtype and copy.flags.c_contiguous
         resets.append((copy, copy.copy()))
-        return ffi.from_buffer("int32_t[]" if dtype == np.int32 else "double[]", copy, True)
+        if dtype == np.int32:
+            ctype = "int32_t[]"
+        elif dtype == np.int8:
+            ctype = "char[]"
+        else:
+            ctype = "double[]"
+        return ffi.from_buffer(ctype, copy, True)
 
     def integer(value):
         return ffi.new("int32_t *", value)
 
     def double(value):
         return ffi.new("double *", value)
+
+    if name.startswith("socrates_"):
+        from test_socrates import FIXTURES
+
+        old = _SOCRATES_HANDLES.pop(("bare", name), None)
+        if old is not None:
+            lib.socrates_free_spectrum(integer(old))
+        spec_name = "sp_lw_ga9" if name == "socrates_lw" else "sp_sw_ga9"
+        path_bytes = str(FIXTURES / spec_name).encode("utf-8")
+        h_ptr, nb_ptr, st_ptr = integer(0), integer(0), integer(0)
+        msg = ffi.new("char[]", 512)
+        msg_len = integer(512)
+        lib.socrates_load_spectrum(
+            ffi.new("char[]", path_bytes), integer(len(path_bytes)),
+            h_ptr, nb_ptr, st_ptr, msg, msg_len,
+        )
+        assert int(st_ptr[0]) == 0
+        h, n_band = int(h_ptr[0]), int(nb_ptr[0])
+        _SOCRATES_HANDLES[("bare", name)] = h
+
+        n_gas = integer(0)
+        lib.socrates_num_gas_ids(n_gas)
+        inputs = _socrates_inputs(name, n_band)
+        copies = {arg: np.array(value, order="C")
+                  for arg, value in inputs.items() if isinstance(value, np.ndarray)}
+        arrays = {arg: array(copy, copy.dtype) for arg, copy in copies.items()}
+
+        no_band = np.zeros((0, 0, 0), dtype=np.float64)
+        no_band_ptr = ffi.from_buffer("double[]", no_band, True)
+        status_and_len = np.array([0, 512], dtype=np.int32)
+        status_ptr = array(status_and_len, np.int32)
+        msg_buf = np.zeros(512, dtype=np.int8)
+        msg_ptr = array(msg_buf, np.int8)
+        msg_len_ptr = ffi.from_buffer("int32_t[]", status_and_len[1:], True)
+
+        n_layer, n_profile = copies["p_layer"].shape
+        sizes = [integer(v) for v in (h, n_profile, n_layer, n_band, int(n_gas[0]), 0)]
+        decorr = double(inputs["cloud_vertical_decorr"])
+        common = [
+            *sizes[:5],
+            *[arrays[arg] for arg in ("p_layer", "t_layer", "p_level", "t_level",
+                                      "mass", "density", "cp", "gas_mmr")],
+        ]
+        clouds = [
+            arrays["cloud_options"], decorr, arrays["rand_seed"],
+            *[arrays[arg] for arg in ("cloud_frac", "liq_frac", "ice_frac",
+                                      "liq_mmr", "ice_mmr", "liq_dim", "ice_dim")],
+            sizes[5],
+        ]
+        keepalive = (sizes, decorr, no_band, status_and_len, msg_buf)
+        if name == "socrates_lw":
+            ptrs = common + [arrays["t_ground"], arrays["surface_albedo"]] + clouds + [
+                *[arrays[arg] for arg in ("flux_up", "flux_down", "heating_rate",
+                                          "flux_up_clear", "flux_down_clear", "heating_rate_clear")],
+                no_band_ptr, no_band_ptr, status_ptr, msg_ptr, msg_len_ptr,
+            ]
+            sequence = [(lib.socrates_longwave, ptrs)]
+        else:
+            ptrs = common + [
+                arrays["cos_zenith_angle"], arrays["solar_irrad"],
+                arrays["albedo_dir"], arrays["albedo_diff"],
+            ] + clouds + [
+                *[arrays[arg] for arg in ("flux_up", "flux_down", "flux_direct", "heating_rate",
+                                          "flux_up_clear", "flux_down_clear", "heating_rate_clear")],
+                no_band_ptr, no_band_ptr, no_band_ptr, status_ptr, msg_ptr, msg_len_ptr,
+            ]
+            sequence = [(lib.socrates_shortwave, ptrs)]
+
+        def call():
+            _ = keepalive
+            for routine, pointers in sequence:
+                routine(*pointers)
+
+        return call, resets, copies
+
+    init_calls, (_, inputs, _) = record_call(name, num_columns=1)
+    init = {function: {arg: value.item() if value.ndim == 0 else value for arg, value in arguments.items()}
+            for function, arguments, _ in init_calls}
 
     copies = {arg: np.array(value, order="C") for arg, value in inputs.items() if value.ndim > 0}
     arrays = {arg: array(copy, copy.dtype) for arg, copy in copies.items()}
@@ -311,9 +433,10 @@ def main():
     parser.add_argument("--repeats", type=int, default=5)
     parser.add_argument("--runs", type=int, default=5, help="separate runs; the minimum per call is kept")
     options = parser.parse_args()
+    all_calls = tuple(dict.fromkeys(CALLS + BARE_CALLS))
     results = {}
     for index in range(options.runs):
-        run = time_calls(options.n, options.repeats)
+        run = time_calls(options.n, options.repeats, calls=all_calls)
         run.update({name + "/bare": t for name, t in time_bare_calls(options.n, options.repeats).items()})
         print_run(index, run)
         for name, microseconds in run.items():

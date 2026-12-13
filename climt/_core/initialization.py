@@ -774,7 +774,12 @@ default_values = {
         "domain": "atmosphere",
     },
     "mole_fraction_of_nitrogen_in_air": {
-        "value": 0.78,
+        "value": 0.78084,
+        "units": "dimensionless",
+        "domain": "atmosphere",
+    },
+    "mole_fraction_of_argon_in_air": {
+        "value": 0.00934,
         "units": "dimensionless",
         "domain": "atmosphere",
     },

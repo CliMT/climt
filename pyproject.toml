@@ -56,4 +56,5 @@ climt = [
     "_data/topography/*.nc",
     "_data/cork/parmentier/*.npz",
     "_data/cork/stellar_spectra/*.npz",
+    "_data/socrates/*",
 ]

@@ -235,3 +235,47 @@ void rrtmg_sw_get_max_threads(int32_t *n);
 """
 
 rrtmg_sw_ffi = _ffi("_rrtmg_sw_cffi", RRTMG_SW_PROTOTYPES, "librrtmg_sw.a", extra_flags=["-fopenmp"])
+
+SOCRATES_PROTOTYPES = """
+void socrates_num_gas_ids(int32_t *n);
+void socrates_load_spectrum(char *path, int32_t *path_len, int32_t *handle,
+    int32_t *n_band, int32_t *status, char *message, int32_t *message_len);
+void socrates_load_mcica(char *path, int32_t *path_len, int32_t *handle,
+    int32_t *is_sw, int32_t *status, char *message, int32_t *message_len);
+void socrates_free_spectrum(int32_t *handle);
+void socrates_spectrum_info(int32_t *handle, int32_t *n_band,
+    double *wavelength_short, double *wavelength_long,
+    int32_t *max_gases, int32_t *gas_ids, int32_t *n_gases,
+    int32_t *status, char *message, int32_t *message_len);
+void socrates_longwave(int32_t *handle,
+    int32_t *n_profile, int32_t *n_layer, int32_t *n_band, int32_t *n_gas_ids,
+    double *p_layer, double *t_layer, double *p_level, double *t_level,
+    double *mass, double *density, double *cp, double *gas_mmr,
+    double *t_ground, double *surface_albedo,
+    int32_t *cloud_options, double *cloud_vertical_decorr, int32_t *rand_seed,
+    double *cloud_frac, double *liq_frac, double *ice_frac,
+    double *liq_mmr, double *ice_mmr, double *liq_dim, double *ice_dim,
+    int32_t *l_band_fluxes,
+    double *flux_up, double *flux_down, double *heating_rate,
+    double *flux_up_clear, double *flux_down_clear, double *heating_rate_clear,
+    double *flux_up_band, double *flux_down_band,
+    int32_t *status, char *message, int32_t *message_len);
+void socrates_shortwave(int32_t *handle,
+    int32_t *n_profile, int32_t *n_layer, int32_t *n_band, int32_t *n_gas_ids,
+    double *p_layer, double *t_layer, double *p_level, double *t_level,
+    double *mass, double *density, double *cp, double *gas_mmr,
+    double *cos_zenith_angle, double *solar_irrad,
+    double *albedo_dir, double *albedo_diff,
+    int32_t *cloud_options, double *cloud_vertical_decorr, int32_t *rand_seed,
+    double *cloud_frac, double *liq_frac, double *ice_frac,
+    double *liq_mmr, double *ice_mmr, double *liq_dim, double *ice_dim,
+    int32_t *l_band_fluxes,
+    double *flux_up, double *flux_down, double *flux_direct, double *heating_rate,
+    double *flux_up_clear, double *flux_down_clear, double *heating_rate_clear,
+    double *flux_up_band, double *flux_down_band, double *flux_direct_band,
+    int32_t *status, char *message, int32_t *message_len);
+void socrates_set_num_threads(int32_t *n);
+void socrates_get_max_threads(int32_t *n);
+"""
+
+socrates_ffi = _ffi("_socrates_cffi", SOCRATES_PROTOTYPES, "libsocrates.a", extra_flags=["-fopenmp"])
