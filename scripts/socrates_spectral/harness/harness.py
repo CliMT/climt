@@ -55,15 +55,30 @@ def _p(a):
     return a.ctypes.data_as(ctypes.POINTER(ctypes.c_double))
 
 
+_LOADED = {}  # source -> (path, mtime) of the file currently in that slot
+
+
+def _load(source, path):
+    """Load ``path`` into the source's slot unless it is already there."""
+    key = (os.path.abspath(path), os.path.getmtime(path), os.path.getmtime(path + "_k")
+           if os.path.exists(path + "_k") else None)
+    if _LOADED.get(source) != key:
+        set_spectrum(source, path)
+        _LOADED[source] = key
+
+
 def column_fluxes(source, spectral_file, p_level, t_level, gases_mmr, *, r_gas,
                   t_ground=None, cos_zen=1.0, solar_irrad=1361.0, albedo=0.0,
-                  rayleigh=True, g=9.80665, gas_overlap="k_eqv_scl"):
+                  rayleigh=True, g=9.80665, gas_overlap="k_eqv_scl", t_layer=None):
     """Clear-sky fluxes for one column, levels ordered top (index 0) to bottom.
 
     p_level in Pa, t_level in K. r_gas (J kg-1 K-1) sets the layer density,
     which scales continuum/CIA optical depth. gases_mmr: name -> per-layer
     mass mixing ratio (or scalar), names in GASES. gas_overlap in
-    {"k_eqv_scl", "random", "random_resort_rebin"}.
+    {"k_eqv_scl", "random", "random_resort_rebin"}. t_layer (K) overrides
+    the layer temperatures, which default to the mean of the bounding levels.
+    The file is read only when it differs from the one last loaded for
+    ``source`` (path and modification times).
     Returns flux_up, flux_down (levels) and flux_up_band, flux_down_band
     (levels x bands) in W m-2.
     """
@@ -73,13 +88,14 @@ def column_fluxes(source, spectral_file, p_level, t_level, gases_mmr, *, r_gas,
     codes = overlap_codes()
     if gas_overlap not in codes:
         raise ValueError(f"gas_overlap must be one of {sorted(codes)}")
-    set_spectrum(source, spectral_file)
+    _load(source, spectral_file)
     nb = n_bands(spectral_file)
     p_level = np.asarray(p_level, float)
     t_level = np.asarray(t_level, float)
     nl = len(p_level) - 1
     p_layer = 0.5 * (p_level[1:] + p_level[:-1])
-    t_layer = 0.5 * (t_level[1:] + t_level[:-1])
+    t_layer = (0.5 * (t_level[1:] + t_level[:-1]) if t_layer is None
+               else np.asarray(t_layer, float))
     mass = (p_level[1:] - p_level[:-1]) / g
     density = p_layer / (r_gas * t_layer)
 

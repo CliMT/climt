@@ -75,3 +75,35 @@ def test_overlap_codes_from_rad_pcf():
 def test_r_gas_required():
     with pytest.raises(TypeError):
         harness.column_fluxes("lw", "x", [1.0, 2.0], [200.0, 200.0], {})
+
+
+def _fresh(source, path):
+    """Force the next column_fluxes call to read the file again."""
+    harness._LOADED.pop(source, None)
+
+
+def test_cached_load_matches_reload(ref_files):
+    """Skipping the reload of an already-loaded file changes no flux, whatever
+    overlap methods ran in between (RUNES must not modify the spectrum)."""
+    p, t, gases = standard_column()
+    f = _need(ref_files["ga9_lw"])     # exact random is cheap on GA9's few k-terms
+    seq = ["k_eqv_scl", "random", "random_resort_rebin", "k_eqv_scl", "random"]
+    cached = [harness.column_fluxes("lw", f, p, t, gases, r_gas=R_AIR, gas_overlap=ov)
+              for ov in seq]
+    for ov, c in zip(seq, cached):
+        _fresh("lw", f)
+        r = harness.column_fluxes("lw", f, p, t, gases, r_gas=R_AIR, gas_overlap=ov)
+        for k in ("flux_up", "flux_down", "flux_up_band", "flux_down_band"):
+            np.testing.assert_array_equal(c[k], r[k])
+
+
+def test_t_layer_override(ref_files):
+    p, t, gases = standard_column()
+    f = _need(ref_files["ga9_lw"])
+    a = harness.column_fluxes("lw", f, p, t, gases, r_gas=R_AIR)
+    b = harness.column_fluxes("lw", f, p, t, gases, r_gas=R_AIR,
+                              t_layer=0.5 * (t[1:] + t[:-1]))
+    np.testing.assert_array_equal(a["flux_up"], b["flux_up"])
+    c = harness.column_fluxes("lw", f, p, t, gases, r_gas=R_AIR,
+                              t_layer=0.5 * (t[1:] + t[:-1]) + 5.0)
+    assert c["flux_up"][0] > a["flux_up"][0] + 1.0
