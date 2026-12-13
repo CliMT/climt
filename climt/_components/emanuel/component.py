@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+import inspect
+
 import numpy as np
 from sympl import (
     ImplicitTendencyComponent,
@@ -324,42 +326,48 @@ class EmanuelConvection(ImplicitTendencyComponent):
 
         dt_seconds = float(timestep.total_seconds())
         if self._detrain_condensate:
+            # An older climt-fortran wrapper lacks the detrainment keywords;
+            # check its signature rather than catching TypeError around the
+            # call, which would hide real TypeErrors raised inside it.
             try:
-                _emanuel_convection.convect(
-                    num_levs,
-                    num_cols,
-                    max_conv_level,
-                    self._ntracers,
-                    dt_seconds,
-                    raw_state["air_temperature"],
-                    raw_state["specific_humidity"],
-                    q_sat,
-                    raw_state["eastward_wind"],
-                    raw_state["northward_wind"],
-                    raw_state["air_pressure"],
-                    raw_state["air_pressure_on_interface_levels"],
-                    diagnostics["convective_state"],
-                    diagnostics["convective_precipitation_rate"],
-                    diagnostics["convective_downdraft_velocity_scale"],
-                    diagnostics["convective_downdraft_temperature_scale"],
-                    diagnostics["convective_downdraft_specific_humidity_scale"],
-                    raw_state["cloud_base_mass_flux"],
-                    diagnostics["atmosphere_convective_available_potential_energy"],
-                    tendencies["air_temperature"],
-                    tendencies["specific_humidity"],
-                    tendencies["eastward_wind"],
-                    tendencies["northward_wind"],
-                    detrain_condensate=True,
-                    dql=tendencies["cloud_liquid_water_mixing_ratio"],
-                    dqi=tendencies["cloud_ice_mixing_ratio"],
-                    lf=self._Lf,
-                )
-            except TypeError as exc:
+                params = inspect.signature(_emanuel_convection.convect).parameters
+            except (TypeError, ValueError):
+                params = None
+            if params is not None and "detrain_condensate" not in params:
                 raise RuntimeError(
                     "The loaded climt-fortran extension does not support "
                     "detrain_condensate=True; rebuild climt-fortran or use "
                     "EmanuelConvectionPython(detrain_condensate=True)."
-                ) from exc
+                )
+            _emanuel_convection.convect(
+                num_levs,
+                num_cols,
+                max_conv_level,
+                self._ntracers,
+                dt_seconds,
+                raw_state["air_temperature"],
+                raw_state["specific_humidity"],
+                q_sat,
+                raw_state["eastward_wind"],
+                raw_state["northward_wind"],
+                raw_state["air_pressure"],
+                raw_state["air_pressure_on_interface_levels"],
+                diagnostics["convective_state"],
+                diagnostics["convective_precipitation_rate"],
+                diagnostics["convective_downdraft_velocity_scale"],
+                diagnostics["convective_downdraft_temperature_scale"],
+                diagnostics["convective_downdraft_specific_humidity_scale"],
+                raw_state["cloud_base_mass_flux"],
+                diagnostics["atmosphere_convective_available_potential_energy"],
+                tendencies["air_temperature"],
+                tendencies["specific_humidity"],
+                tendencies["eastward_wind"],
+                tendencies["northward_wind"],
+                detrain_condensate=True,
+                dql=tendencies["cloud_liquid_water_mixing_ratio"],
+                dqi=tendencies["cloud_ice_mixing_ratio"],
+                lf=self._Lf,
+            )
         else:
             _emanuel_convection.convect(
                 num_levs,

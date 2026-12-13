@@ -438,7 +438,9 @@ def test_simcloud_area_type_mask_restricts_sc_to_sea_only():
     works for both S100 bytes and Unicode arrays."""
     simcloud = SimCloud()
     assert 'area_type' in simcloud.input_properties
-    p_mid = np.array([97000.0, 91000.0, 86000.0, 80000.0, 70000.0, 50000.0, 30000.0, 15000.0])
+    # The 291.5 -> 305 K jump belongs to level 3 (its upper level), which must
+    # lie below 800 hPa (p > 8e4 Pa) for Sc to form there.
+    p_mid = np.array([97000.0, 91000.0, 86000.0, 81000.0, 70000.0, 50000.0, 30000.0, 15000.0])
     p_int = np.array([100000.0, 94000.0, 88500.0, 83000.0, 75000.0, 60000.0, 40000.0, 22500.0, 10000.0])
     theta_col = np.array([290.0, 290.5, 291.5, 305.0, 307.0, 310.0, 315.0, 325.0])
     theta_cols = np.repeat(theta_col[:, None], 4, axis=1)
@@ -452,7 +454,7 @@ def test_simcloud_area_type_mask_restricts_sc_to_sea_only():
     state['area_type'].values[:] = np.array(labels, dtype='S100')[None, :]
     cf_bytes = simcloud(state)['cloud_area_fraction_in_atmosphere_layer'].values[:, 0, :]
 
-    assert cf_bytes[2, 0] > 0.0
+    assert cf_bytes[3, 0] > 0.0
     assert np.all(cf_bytes[:, 1:] == 0.0)
 
     state_unicode = dict(state)
@@ -466,10 +468,14 @@ def test_simcloud_area_type_mask_restricts_sc_to_sea_only():
 
 
 def test_simcloud_sc_pressure_floor_is_800hpa_and_populates_kk_and_kb():
-    """Matching marine_strat_cloud.F90: premib = 8e4 Pa, and Sc is placed at both
-    kk (sharpest inversion) and kb = max(kk - 1, 0) when both satisfy p > 8e4,
-    dthdp < -0.05 K/hPa, and omega > 0. Inversion at 750 hPa gets no Sc.
-    Inversion at kk == 0 does not wrap to -1 (TOA)."""
+    """Matching marine_strat_cloud.F90: premib = 8e4 Pa. Isca stores dthdp(k), the
+    jump from level k down to the level below, on the upper level k, and puts Sc
+    on kk and on the level below it (Isca's kk + 1 counted from the top), each
+    gated by its own dthdp < -0.05 K/hPa, p > 8e4 and omega > 0. In climt's
+    bottom-up order the jump between levels j and j + 1 belongs to level j + 1,
+    and Sc goes on kk and kk - 1. Inversion at 750 hPa gets no Sc. Level 0 has
+    no surface jump (no 2 m temperature), so it never gets Sc, and nothing wraps
+    to TOA."""
     simcloud = SimCloud()
     assert 'area_type' in simcloud.input_properties
     p_mid = np.array([97000.0, 91000.0, 86000.0, 81000.0, 75000.0, 70000.0, 50000.0, 20000.0])
@@ -477,22 +483,24 @@ def test_simcloud_sc_pressure_floor_is_800hpa_and_populates_kk_and_kb():
 
     # Column A: sharpest inversion at k=4 (750 hPa < 800 hPa) -> Sc == 0 everywhere
     theta_A = np.array([290.0, 290.5, 291.0, 291.5, 292.0, 308.0, 311.0, 315.0])
-    # Column B: inversion spanning k=2 (860 hPa, kk) and k=1 (910 hPa, kb) with omega > 0
+    # Column B: sharpest jump between k=2 and k=3 -> kk=3 (810 hPa), kb=2 (860 hPa), omega > 0
     theta_B = np.array([290.0, 290.5, 295.0, 305.0, 306.0, 308.0, 311.0, 315.0])
-    # Column C: sharpest inversion at k=0 (970 hPa, surface) -> k=0 has low_cld, k=-1 is 0
+    # Column C: sharpest jump between k=0 and k=1 -> kk=1 has low_cld; kb=0 has no
+    # surface jump so gets none, and TOA (k=-1) is 0
     theta_C = np.array([290.0, 302.0, 303.0, 304.0, 306.0, 308.0, 311.0, 315.0])
-    # Column D: identical to B, but omega <= 0 at kb (k=1) while omega > 0 at kk (k=2)
+    # Column D: identical to B, but omega <= 0 at kb (k=2) while omega > 0 at kk (k=3)
     theta_D = theta_B.copy()
-    # Column E: inversions at k=2 (kk), k=1 (kb), and k=0, with omega[kk] <= 0 and omega[kb] > 0
-    # -> verifies kk is found BEFORE the omega gate, so only k=1 gets Sc (not k=0)
+    # Column E: jumps owned by k=3 (kk, sharpest), k=2 (kb) and k=1, with omega[kk] <= 0
+    # and omega[kb] > 0 -> verifies kk is found BEFORE the omega gate, so only k=2
+    # gets Sc (not k=1, although its jump also passes the threshold)
     theta_E = np.array([290.0, 294.2, 298.7, 308.7, 309.0, 308.0, 311.0, 315.0])
 
     theta_cols = np.column_stack([theta_A, theta_B, theta_C, theta_D, theta_E])
     q_cols = np.zeros((8, 5))
     q_cols[0, :] = 0.008
     omega_cols = np.full((8, 5), 0.05)
-    omega_cols[1, 3] = -0.05  # Column D: omega <= 0 at kb
-    omega_cols[2, 4] = -0.05  # Column E: omega <= 0 at kk
+    omega_cols[2, 3] = -0.05  # Column D: omega <= 0 at kb
+    omega_cols[3, 4] = -0.05  # Column E: omega <= 0 at kk
 
     state = _make_sc_column_state(simcloud, p_mid, p_int, theta_cols, q_cols, omega_cols)
     state['area_type'].values[:] = np.array(['sea'] * 5, dtype='S100')[None, :]
@@ -507,19 +515,19 @@ def test_simcloud_sc_pressure_floor_is_800hpa_and_populates_kk_and_kb():
 
     # Column A: 750 hPa inversion gets no Sc
     np.testing.assert_array_equal(cf[:, 0], 0.0)
-    # Column B: both kk=2 and kb=1 match Park ELF low_cld; others 0
-    np.testing.assert_allclose(cf[[1, 2], 1], expected_low_cld, rtol=1e-12)
-    np.testing.assert_array_equal(np.delete(cf[:, 1], [1, 2]), 0.0)
-    # Column C: k=0 has low_cld; TOA (k=-1) and all others 0
-    np.testing.assert_allclose(cf[0, 2], expected_low_cld, rtol=1e-12)
-    np.testing.assert_array_equal(cf[1:, 2], 0.0)
-    # Column D: kk=2 gets Sc, kb=1 gets 0 because omega <= 0 there
-    np.testing.assert_allclose(cf[2, 3], expected_low_cld, rtol=1e-12)
-    assert cf[1, 3] == 0.0
-    # Column E: kk=2 picked before omega gate -> kk=2 gets 0, kb=1 gets Sc, k=0 stays 0
-    assert cf[2, 4] == 0.0
-    np.testing.assert_allclose(cf[1, 4], expected_low_cld, rtol=1e-12)
-    assert cf[0, 4] == 0.0
+    # Column B: both kk=3 and kb=2 match Park ELF low_cld; others 0
+    np.testing.assert_allclose(cf[[2, 3], 1], expected_low_cld, rtol=1e-12)
+    np.testing.assert_array_equal(np.delete(cf[:, 1], [2, 3]), 0.0)
+    # Column C: kk=1 has low_cld; kb=0, TOA (k=-1) and all others 0
+    np.testing.assert_allclose(cf[1, 2], expected_low_cld, rtol=1e-12)
+    np.testing.assert_array_equal(np.delete(cf[:, 2], [1]), 0.0)
+    # Column D: kk=3 gets Sc, kb=2 gets 0 because omega <= 0 there
+    np.testing.assert_allclose(cf[3, 3], expected_low_cld, rtol=1e-12)
+    assert cf[2, 3] == 0.0
+    # Column E: kk=3 picked before omega gate -> kk=3 gets 0, kb=2 gets Sc, k=1 stays 0
+    assert cf[3, 4] == 0.0
+    np.testing.assert_allclose(cf[2, 4], expected_low_cld, rtol=1e-12)
+    assert cf[1, 4] == 0.0
 
 
 def test_simcloud_outputs_in_cloud_water_paths_and_zero_when_clear():

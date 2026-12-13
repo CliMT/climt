@@ -219,9 +219,13 @@ def simcloud_core(air_pressure, interface_pressure, temperature, q_vapor,
         low_cld = np.clip(P.park_a * elf + P.park_b, 0.0, 1.0)  # linear regression from ELF to cloud fraction
 
         ocean = np.ones(n_profile, dtype=bool) if is_ocean is None else np.asarray(is_ocean, dtype=bool)
-        dth = np.diff(theta, axis=0)
-        dp = np.diff(air_pressure, axis=0)
-        dth_dp = dth / dp  # potential-temperature lapse rate between adjacent levels, K/Pa
+        # dth_dp[k] is the potential-temperature jump from level k down to
+        # level k - 1, K/Pa, stored on the upper level k as Isca's dthdp(k)
+        # is (Isca counts from the top, so its k + 1 is our k - 1). Level 0
+        # would need Isca's 2 m-temperature surface jump, which climt lacks;
+        # it is left at 0 so it never passes the inversion threshold.
+        dth_dp = np.zeros_like(theta)
+        dth_dp[1:] = np.diff(theta, axis=0) / np.diff(air_pressure, axis=0)
         omega_arr = None if omega is None else np.asarray(omega)
 
         for i in range(n_profile):
@@ -229,11 +233,12 @@ def simcloud_core(air_pressure, interface_pressure, temperature, q_vapor,
                 continue
             p_col = air_pressure[:, i]
             # Sharpest inversion below 800 hPa (premib = 8.0e4 Pa) BEFORE the omega gate,
-            # matching Isca's marine_strat_cloud.F90 (kk and kb = max(kk - 1, 0)).
-            mask = (p_col[:-1] > 8.0e4) & (dth_dp[:, i] * 100.0 < -0.05)
+            # matching Isca's marine_strat_cloud.F90: Sc on kk and on kb, the
+            # level below it (Isca's kk + 1 counted from the top is our kk - 1).
+            mask = (p_col > 8.0e4) & (dth_dp[:, i] * 100.0 < -0.05)
             if np.any(mask):
                 kk = int(np.argmin(np.where(mask, dth_dp[:, i], 1e10)))
-                levels = (kk,) if kk == 0 else (kk, kk - 1)
+                levels = (kk, kk - 1)   # kk >= 1, since dth_dp[0] = 0 never passes
                 for k in levels:
                     subsiding_k = True if omega_arr is None else (omega_arr[k, i] > 0.0)
                     if p_col[k] > 8.0e4 and dth_dp[k, i] * 100.0 < -0.05 and subsiding_k:
@@ -320,17 +325,20 @@ def simcloud_kernel(air_pressure, temperature, q_vapor, surface_pressure, omega,
             elf = f_fd_low * (1.0 - np.sqrt(zinv * max(zlcl, 0.0)) / 2750.0)
             low_cld = min(max(P.park_a * elf + P.park_b, 0.0), 1.0)
 
-            # Sharpest inversion below 800 hPa (before omega gate); populate kk and kb = max(kk-1, 0)
-            dth_dp = np.empty(max(n_layer - 1, 0))
+            # Sharpest inversion below 800 hPa (before omega gate). dth_dp[k]
+            # is the jump from level k down to k - 1, stored on the upper
+            # level k like Isca's dthdp(k); level 0 has no surface jump
+            # (no 2 m temperature), so it stays 0 and never passes.
+            dth_dp = np.zeros(n_layer)
             kk = -1
             sharpest = 1e10
-            for k in range(n_layer - 1):
-                val = (theta[k + 1] - theta[k]) / (air_pressure[k + 1, i] - air_pressure[k, i])
+            for k in range(1, n_layer):
+                val = (theta[k] - theta[k - 1]) / (air_pressure[k, i] - air_pressure[k - 1, i])
                 dth_dp[k] = val
                 if air_pressure[k, i] > 8.0e4 and val * 100.0 < -0.05 and val < sharpest:
                     sharpest, kk = val, k
-            if kk >= 0:
-                kb = kk - 1 if kk > 0 else 0
+            if kk >= 1:
+                kb = kk - 1   # Isca's kb = kk + 1 counted from the top
                 for k in range(kb, kk + 1):
                     if (air_pressure[k, i] > 8.0e4 and dth_dp[k] * 100.0 < -0.05
                             and (not use_omega or omega[k, i] > 0.0)):
@@ -511,17 +519,17 @@ class SimCloud(DiagnosticComponent):
          - ``-0.05`` K/hPa (``dth_dp * 100 < -0.05``)
          - ``same``
        * - Inversion search ``kdthdp`` & two-level Sc placement
-         - ``kk`` found before omega; ``kk`` & ``kb``
-         - ``kk`` found before omega; ``kk`` & ``max(kk-1,0)``
-         - ``same`` (bottom-up index equivalent; ``kk==0`` does not wrap)
+         - ``kk`` found before omega; ``kk`` & ``kb = min(kk+1, k_surf)``
+         - ``kk`` found before omega; ``kk`` & ``kk-1`` (``kk >= 1``)
+         - ``same`` (bottom-up index equivalent: Isca's ``kk+1`` is the level below)
        * - ``omega_pos_threshold`` subsidence gate
          - ``wg_full > 0.0`` Pa/s
          - ``omega > 0.0`` Pa/s (optional ``use_omega=False``)
          - ``same`` (``use_omega=False`` is ``documented choice``)
        * - ``dthdp`` discretization
-         - ``dtheta / dphalf`` + surface ``temp_2m``
-         - ``dtheta / dp_mid`` for ``k=0..nlev-2``
-         - ``documented choice`` (no ``2m`` temp input in climt)
+         - ``(theta_k - theta_{k+1}) / dphalf`` on upper level ``k``, + surface ``temp_2m`` jump
+         - ``(theta_k - theta_{k-1}) / dp_mid`` on upper level ``k = 1..nlev-1``
+         - ``documented choice`` (no ``2m`` temp in climt, so level 0 never gets Sc)
        * - Mixed-layer / surface proxy inputs
          - ``temp_2m``, ``q_2m``, ``rh_2m``, ``klcls``
          - Lowest model level (``k=0``) fields

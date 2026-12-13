@@ -50,7 +50,11 @@ class HuangCondensation(Stepper):
         "precipitation_amount": {
             "dims": ["*"],
             "units": "kg m^-2",
-        }
+        },
+        "stratiform_precipitation_rate": {
+            "dims": ["*"],
+            "units": "m s^-1",
+        },
     }
 
     output_properties = {
@@ -60,6 +64,7 @@ class HuangCondensation(Stepper):
 
     def __init__(self, **kwargs):
         self._update_constants()
+        self._rho_water = float(get_constant("density_of_liquid_water", "kg m^-3"))
         super(HuangCondensation, self).__init__(**kwargs)
 
     def _update_constants(self):
@@ -82,7 +87,12 @@ class HuangCondensation(Stepper):
             np.ascontiguousarray(state["air_pressure_on_interface_levels"], dtype=np.float64),
             self._params,
         )
-        return {"precipitation_amount": precip}, {
+        # float() strips any unit wrapper from UnytTimeDelta.total_seconds().
+        dt = float(timestep.total_seconds())
+        return {
+            "precipitation_amount": precip,
+            "stratiform_precipitation_rate": precip / (self._rho_water * dt),
+        }, {
             "air_temperature": t_new,
             "specific_humidity": q_new,
         }

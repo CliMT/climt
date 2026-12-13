@@ -1,3 +1,5 @@
+import warnings
+
 import numpy as np
 from sympl import Stepper, get_constant, initialize_numpy_arrays_with_properties
 
@@ -161,6 +163,7 @@ class BucketHydrology(Stepper):
         self._tau_m = moisture_diffusion_timescale
         self._deep_ratio = deep_layer_thickness_ratio
         self._tau_drain = deep_drainage_timescale
+        self._warned_no_land = False
 
         if num_layers == 2:
             # Instance-level overrides so a num_layers=1 instance retains an
@@ -243,6 +246,18 @@ class BucketHydrology(Stepper):
         soil_moisture = state["lwe_thickness_of_soil_moisture_content"]
         area = np.asarray(state["area_type"]).astype(str)
         is_land = area == "land"
+        if not is_land.any() and not self._warned_no_land:
+            # get_default_state sets area_type to 'sea' everywhere, so a state
+            # built without a land mask leaves the bucket frozen.
+            warnings.warn(
+                "BucketHydrology found no column with area_type == 'land'; "
+                "it steps soil moisture and surface temperature only on land, "
+                "so they will not change. Set state['area_type'] to 'land' "
+                "where the bucket should act.",
+                UserWarning,
+                stacklevel=2,
+            )
+            self._warned_no_land = True
 
         beta_factor = np.ones(soil_moisture.shape)
 
