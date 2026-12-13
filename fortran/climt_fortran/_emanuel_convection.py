@@ -26,6 +26,7 @@ from ._numba_cffi import announce_compiles, compile_may_follow, external_functio
 
 ffi, lib = _compiled.ffi, _compiled.lib
 _emanuel_convection = external_function(_compiled, "emanuel_convection")
+_emanuel_convection_detrain = external_function(_compiled, "emanuel_convection_detrain")
 _FLOAT64 = np.dtype(np.float64)
 _INT32 = np.dtype(np.int32)
 _NO_TRACERS = np.zeros((0, 0, 0))
@@ -92,7 +93,13 @@ def convect(
         du,
         dv,
         dtracers=None,
-        tracers=None):
+        tracers=None,
+        detrain_condensate=False,
+        dql=None,
+        dqi=None,
+        lf=333550.0,
+        t_min=233.15,
+        t_max=268.15):
     """Run the scheme on each of ``ncols`` columns of ``nlevs`` levels.
 
     Inputs ``temp``, ``q``, ``qs``, ``u``, ``v``, ``pmid`` (``(ncols, nlevs)``)
@@ -130,11 +137,23 @@ def convect(
     else:
         check_array("tracers", tracers, _FLOAT64)
         tracers = np.ascontiguousarray(np.broadcast_to(tracers, (ncols, num_tracers, nlevs)))
-    compile_may_follow(_convect_columns)
-    _convect_columns(
-        nlevs, ncols, max_conv_lev, num_tracers, dt, temp, q, qs, u, v, pmid, pint,
-        conv_state, precip, downdraft_vel_scale, downdraft_temp_scale, downdraft_q_scale,
-        cloud_base_mass_flux, cape, dtemp, dq, du, dv, tracers)
+    if detrain_condensate:
+        if dql is None or dqi is None:
+            raise ValueError("dql and dqi output arrays are required when detrain_condensate=True.")
+        check_array("dql", dql, _FLOAT64, levels, output=True)
+        check_array("dqi", dqi, _FLOAT64, levels, output=True)
+        compile_may_follow(_convect_columns_detrain)
+        _convect_columns_detrain(
+            nlevs, ncols, max_conv_lev, num_tracers, dt, temp, q, qs, u, v, pmid, pint,
+            conv_state, precip, downdraft_vel_scale, downdraft_temp_scale, downdraft_q_scale,
+            cloud_base_mass_flux, cape, dtemp, dq, du, dv, tracers,
+            float(lf), float(t_min), float(t_max), dql, dqi)
+    else:
+        compile_may_follow(_convect_columns)
+        _convect_columns(
+            nlevs, ncols, max_conv_lev, num_tracers, dt, temp, q, qs, u, v, pmid, pint,
+            conv_state, precip, downdraft_vel_scale, downdraft_temp_scale, downdraft_q_scale,
+            cloud_base_mass_flux, cape, dtemp, dq, du, dv, tracers)
 
 
 @numba.njit(cache=True)
@@ -208,6 +227,80 @@ def _convect_columns(
         dq[col] = tendencies[1]
         du[col] = tendencies[2]
         dv[col] = tendencies[3]
+
+
+@numba.njit(cache=True)
+def _convect_columns_detrain(
+        nlevs, ncols, max_conv_lev, num_tracers, dt, temp, q, qs, u, v, pmid, pint,
+        conv_state, precip, downdraft_vel_scale, downdraft_temp_scale, downdraft_q_scale,
+        cloud_base_mass_flux, cape, dtemp, dq, du, dv, tracers,
+        lf, t_min, t_max, dql, dqi):
+    """Column loop calling emanuel_convection_detrain to populate dql and dqi."""
+    integers = np.empty(3, np.int32)
+    integers[0] = nlevs
+    integers[1] = max_conv_lev
+    integers[2] = num_tracers
+    timestep = np.empty(1)
+    timestep[0] = dt
+    detrain_params = np.empty(3)
+    detrain_params[0] = lf
+    detrain_params[1] = t_min
+    detrain_params[2] = t_max
+    profiles = np.empty((6, nlevs))
+    interfaces = np.empty(nlevs + 1)
+    tendencies = np.zeros((6, nlevs))  # dtemp, dq, du, dv, dql, dqi
+    state = np.empty(1, np.int32)
+    diagnostics = np.empty(6)
+    tracer = np.zeros((num_tracers, nlevs))
+    dtracer = np.zeros((num_tracers, nlevs))
+
+    for col in range(ncols):
+        profiles[0] = temp[col]
+        profiles[1] = q[col]
+        profiles[2] = qs[col]
+        profiles[3] = u[col]
+        profiles[4] = v[col]
+        profiles[5] = pmid[col]
+        interfaces[:] = pint[col]
+        if num_tracers > 0:
+            tracer[:, :] = tracers[col]
+        state[0] = conv_state[col]
+        diagnostics[0] = precip[col]
+        diagnostics[1] = downdraft_vel_scale[col]
+        diagnostics[2] = downdraft_temp_scale[col]
+        diagnostics[3] = downdraft_q_scale[col]
+        diagnostics[4] = cloud_base_mass_flux[col]
+        diagnostics[5] = cape[col]
+
+        _emanuel_convection_detrain(
+            ffi.from_buffer(profiles[0]), ffi.from_buffer(profiles[1]), ffi.from_buffer(profiles[2]),
+            ffi.from_buffer(profiles[3]), ffi.from_buffer(profiles[4]), ffi.from_buffer(profiles[5]),
+            ffi.from_buffer(interfaces),
+            ffi.from_buffer(integers[0:1]), ffi.from_buffer(integers[1:2]), ffi.from_buffer(integers[2:3]),
+            ffi.from_buffer(timestep), ffi.from_buffer(state),
+            ffi.from_buffer(tendencies[0]), ffi.from_buffer(tendencies[1]),
+            ffi.from_buffer(tendencies[2]), ffi.from_buffer(tendencies[3]),
+            ffi.from_buffer(diagnostics[0:1]), ffi.from_buffer(diagnostics[1:2]),
+            ffi.from_buffer(diagnostics[2:3]), ffi.from_buffer(diagnostics[3:4]),
+            ffi.from_buffer(diagnostics[4:5]), ffi.from_buffer(diagnostics[5:6]),
+            ffi.from_buffer(tracer), ffi.from_buffer(dtracer),
+            ffi.from_buffer(detrain_params[0:1]), ffi.from_buffer(detrain_params[1:2]),
+            ffi.from_buffer(detrain_params[2:3]),
+            ffi.from_buffer(tendencies[4]), ffi.from_buffer(tendencies[5]))
+
+        conv_state[col] = state[0]
+        precip[col] = diagnostics[0]
+        downdraft_vel_scale[col] = diagnostics[1]
+        downdraft_temp_scale[col] = diagnostics[2]
+        downdraft_q_scale[col] = diagnostics[3]
+        cloud_base_mass_flux[col] = diagnostics[4]
+        cape[col] = diagnostics[5]
+        dtemp[col] = tendencies[0]
+        dq[col] = tendencies[1]
+        du[col] = tendencies[2]
+        dv[col] = tendencies[3]
+        dql[col] = tendencies[4]
+        dqi[col] = tendencies[5]
 
 
 announce_compiles(

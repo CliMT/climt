@@ -132,6 +132,17 @@ def openmp_modules():
     return tuple(modules)
 
 
+def imported_extension(name: str):
+    """Return extension module ``name`` if it is already imported, else None.
+
+    Unlike ``load_extension`` this never imports anything, so a caller can
+    adjust extensions that are in use without loading the companion.
+    """
+    if name not in MODULES:
+        raise ValueError("unknown Fortran extension %r; expected one of %s" % (name, ", ".join(MODULES)))
+    return sys.modules.get("%s.%s" % (_PACKAGE, name))
+
+
 def unavailable_error(component: str, alternative: str | None = None) -> FortranUnavailableError:
     """Build (do not raise) the error for a component whose extension is missing.
 

@@ -1,7 +1,7 @@
 # Shipped correlated-k tables
 
 The Earth LW table (`earth_low_res_lw`) is built from HITRAN 2024 line data via
-the [linepyline](https://github.com/exoclime/linepyline) pipeline (MT_CKD 4.3
+the [linepyline](https://github.com/rodrigo-caballero/linepyline) pipeline (MT_CKD 4.3
 H₂O continuum, decoupled log-X interpolation, runtime CO₂ axis). All other
 planet tables are derived from **G. Chaverot's Zenodo dataset 16795590**
 (CC-BY 4.0, https://zenodo.org/records/16795590), re-binned to cork
@@ -32,8 +32,11 @@ has a `co2_vmr_grid` axis for runtime CO₂ (10–10000 ppm, 10 log nodes).
 ## Regenerating
 
 ```sh
-# Earth LW: requires linepyline env.
-python scripts/generate_cork_tables_linepyline.py --scenario earth --kind lw
+# Earth LW: requires linepyline env (exact flags: see "Build commands" below).
+python scripts/generate_cork_tables_linepyline.py --scenario earth_hifi --kind lw \
+    --ngpt 8 --dnu 0.1 --line-shape pseudovoigt --decouple-continuum \
+    --output climt/_data/cork/correlated_k/earth_low_res_lw.nc
+python scripts/convert_ck_table_to_npz.py climt/_data/cork/correlated_k/earth_low_res_lw.nc
 
 # Planet tables (Mars, Venus, SW): requires exo_k; use the `radiation` env.
 python scripts/regenerate_shipped_cork_tables.py \
@@ -79,7 +82,7 @@ python scripts/convert_ck_table_to_npz.py \
 ## linepyline-derived tables
 
 Built offline by `scripts/generate_cork_tables_linepyline.py` from
-HITRAN 2024 line data (via the [linepyline](https://github.com/exoclime/linepyline)
+HITRAN 2024 line data (via the [linepyline](https://github.com/rodrigo-caballero/linepyline)
 package) plus MT_CKD 4.3 (H2O continuum) and HITRAN CIA 2021/2024 (Titan
 N2-N2, N2-CH4).
 
@@ -91,6 +94,50 @@ N2-N2, N2-CH4).
 | trappist1e_hab2_sw.nc | as above | — | 3250, 8000, 14000, 30000 | 2 | no | |
 | titan_lw.nc | 95% N2 + 5% CH4, incl. N2-N2 & N2-CH4 CIA | 10, 500, 1250, 2500, 3250 | — | 2 | no | CIA dominates rotational window (band 0). |
 | titan_sw.nc | as above | — | 3250, 8000, 14000, 30000 | 2 | no | Stellar source from `sun.npz`. |
+
+### Build commands
+
+All in the `linepyline` env, from the repository root, with linepyline 0.1.0
+(HITRAN 2024, MT_CKD 4.3; unchanged since 2026-05-12) and numba's default thread
+count. The script's defaults have changed since these were built, so every flag is
+given. "Verified" means a rebuild with the command reproduces the shipped
+k-coefficients (exactly, or to float32 rounding apart from the race nodes noted
+below); "inferred" means the flags are the defaults at the time of the commit.
+
+| File | Command (`python scripts/generate_cork_tables_linepyline.py …`) | Status |
+|---|---|---|
+| earth_low_res_lw.nc (+ `.npz` via `convert_ck_table_to_npz.py`) | `--scenario earth_hifi --kind lw --ngpt 8 --dnu 0.1 --line-shape pseudovoigt --decouple-continuum` | verified on two CO₂ slices |
+| trappist1e_hab1_lw.nc | `--scenario trappist1e_hab1 --kind lw --ngpt 2 --dnu 0.5 --line-shape lorentz --binning` | inferred |
+| trappist1e_hab1_sw.nc | `--scenario trappist1e_hab1 --kind sw --ngpt 2 --dnu 0.5 --line-shape lorentz --binning` | inferred |
+| trappist1e_hab2_lw.nc | `--scenario trappist1e_hab2 --kind lw --ngpt 2 --dnu 0.5 --line-shape lorentz --binning` | verified |
+| trappist1e_hab2_sw.nc | `--scenario trappist1e_hab2 --kind sw --ngpt 2 --dnu 1.0 --line-shape lorentz --binning` | verified (bitwise); **dnu = 1.0, not 0.5** |
+| titan_lw.nc | `--scenario titan --kind lw --ngpt 2 --dnu 0.5 --line-shape lorentz --binning` | inferred |
+| titan_sw.nc | `--scenario titan --kind sw --ngpt 2 --dnu 0.5 --line-shape lorentz --binning` | inferred |
+
+Tables built from now on carry their command, linepyline version, numba thread
+count and the state of the two kernel fixes below as global attributes
+(`build_command`, `linepyline_version`, `numba_threads`,
+`linepyline_race_fixed`, `linepyline_edge_weight_fixed`).
+
+**Known defects of the build, measured 2026-12-13**
+(`scripts/experiments/linepyline_race/REPORT.md`):
+
+- linepyline's numba line kernels lose updates when several threads add
+  overlapping line windows (fixed in rodrigo-caballero/linepyline#1). In the
+  shipped tables this changed about 20 of 75,264 k-nodes per CO₂ slice of
+  `earth_low_res_lw` by at most 0.5%, and the binned tables by less than 1e-5;
+  the flux effect is below 1e-3 W m⁻². A rebuild on several threads with the
+  unfixed kernel is not reproducible, so the script now runs numba on one thread
+  unless the installed linepyline has the fix.
+- The binned kernel (`--binning`, Hab1, Hab2, Titan) gave lines just beyond the
+  ends of the grid a wrong weight: 2–8% k error in the first and last band
+  (up to 32% at a few nodes of 2500–3250 cm⁻¹), at most 0.04 W m⁻² in Hab2
+  fluxes. Fixed in rodrigo-caballero/linepyline#1 (commit `04540ba`).
+- Much larger than either: the binned tables are not converged in dnu.
+  Halving dnu moves Hab2 surface SW by 6 W m⁻², and dropping binning moves
+  Hab2 OLR by up to 21 W m⁻². Treat the Hab1, Hab2 and Titan tables as
+  qualitative until they are rebuilt without binning and checked against
+  line-by-line fluxes.
 
 THAI protocol: Turbet et al. (2022), *ApJ* 924, 10; Sergeev et al. (2022), *ApJ* 924, 11.
 Titan CIA: Karman et al. (2019), HITRAN CIA database (CC-BY).
