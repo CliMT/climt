@@ -24,7 +24,8 @@ from sympl import set_constant
 parser = argparse.ArgumentParser()
 parser.add_argument('run')
 parser.add_argument('--radiation', choices=['rrtmg', 'grey'], default='rrtmg', help="as the run used")
-parser.add_argument('--condensation', choices=['bolton', 'huang'], default='bolton')
+parser.add_argument('--clouds', choices=tr.CLOUD_SCHEMES, default='simcloud', help="as the run used")
+parser.add_argument('--condensation', choices=['bolton', 'huang'], default=None, help="as the run used (--clouds simcloud)")
 parser.add_argument('--steps', type=int, default=300, help="stop after this many steps if nothing breaks")
 parser.add_argument('--col', type=int, nargs=2, metavar=('LAT_INDEX', 'LON_INDEX'))
 parser.add_argument('--levels', type=int, default=3, help="bottom levels to print")
@@ -45,8 +46,9 @@ set_constant('stellar_irradiance', value=1367, units='W m^-2')
 weights = np.cos(np.radians(state['latitude'].values))
 set_constant('reference_air_pressure', units='Pa',
              value=float((state['surface_air_pressure'].values * weights).sum() / weights.sum()))
+tr.register_cloud_tracers(args.clouds)
 dycore, boundary = tr.build_components(nx, ny, args.radiation, args.condensation, args.min_convecting_layer,
-                                       tr.DAMPED_LEVELS, tr.DAMPING_DAYS)
+                                       tr.DAMPED_LEVELS, tr.DAMPING_DAYS, clouds=args.clouds)
 dt = tr.MODEL_TIME_STEP.total_seconds()
 L = args.levels
 print(f"{args.run}: from day {day} ({state['time']}), column lat index {J}, lon index {I}, "

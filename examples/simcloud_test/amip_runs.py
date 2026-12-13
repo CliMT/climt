@@ -23,6 +23,8 @@ from sympl import (TimeDifferencingWrapper,
                    DataArray,
                    set_constant,
                    get_constant,
+                   get_tracer_names,
+                   register_tracer,
                    TendencyComponent)
 
 from climt import (RRTMGShortwave,
@@ -36,6 +38,9 @@ from climt import (RRTMGShortwave,
                    GridScaleCondensation,
                    HuangCondensation,
                    SimCloud,
+                   SundqvistCondensation,
+                   GrundnerCloudCover,
+                   InCloudWaterPath,
                    LagrangianPressureTendency,
                    SurfaceSpecificHumidity,
                    DiagnosticAsTendency,
@@ -102,6 +107,7 @@ CRASH_FIELDS = [
     'air_temperature_tendency_from_shortwave', 'surface_temperature', 'surface_air_pressure',
     'convective_precipitation_rate', 'precipitation_amount', 'surface_upward_latent_heat_flux',
     'surface_upward_sensible_heat_flux', 'lwe_thickness_of_soil_moisture_content',
+    'cloud_liquid_water_mixing_ratio', 'cloud_ice_mixing_ratio',
 ]
 
 # snapshots.nc: instantaneous fields every --snapshot-hours (those present in the state)
@@ -111,6 +117,7 @@ SNAPSHOT_FIELDS = [
     'air_temperature_tendency_from_shortwave', 'air_temperature_tendency_from_convection',
     'cloud_area_fraction_in_atmosphere_layer', 'mass_content_of_cloud_liquid_water_in_atmosphere_layer',
     'mass_content_of_cloud_ice_in_atmosphere_layer',
+    'cloud_liquid_water_mixing_ratio', 'cloud_ice_mixing_ratio',
     'surface_air_pressure', 'surface_temperature', 'eastward_wind_stress', 'northward_wind_stress',
     'convective_precipitation_rate', 'stratiform_precipitation_rate',
     'surface_upward_latent_heat_flux', 'surface_upward_sensible_heat_flux',
@@ -122,6 +129,7 @@ MONTHLY_FIELDS = [
     'lagrangian_tendency_of_air_pressure', 'cloud_area_fraction_in_atmosphere_layer',
     'mass_content_of_cloud_liquid_water_in_atmosphere_layer',
     'mass_content_of_cloud_ice_in_atmosphere_layer',
+    'cloud_liquid_water_mixing_ratio', 'cloud_ice_mixing_ratio',
     'air_temperature_tendency_from_shortwave', 'air_temperature_tendency_from_longwave',
     'air_temperature_tendency_from_convection',
 ]
@@ -558,9 +566,38 @@ class OpticalDepth(TendencyComponent):
         return {}, self._frierson.array_call(state)
 
 
-def build_components(nx, ny, radiation, condensation, convection_min_layer, damped_levels, damping_days):
-    """The GFS dycore with the physics for `radiation` ('rrtmg' or 'grey'), and the
-    boundary components applied outside it every step."""
+CLOUD_SCHEMES = ('simcloud', 'sundqvist', 'grundner')
+CLOUD_TRACERS = ('cloud_liquid_water_mixing_ratio', 'cloud_ice_mixing_ratio')
+
+
+def register_cloud_tracers(clouds):
+    """Sundqvist carries cloud liquid and ice as prognostic fields, which GFS
+    advects only if they are registered as tracers before the dycore is built."""
+    if clouds == 'simcloud':
+        return
+    for name in CLOUD_TRACERS:
+        if name not in get_tracer_names():
+            register_tracer(name, 'kg/kg')
+
+
+def build_components(nx, ny, radiation, condensation, convection_min_layer, damped_levels, damping_days,
+                     clouds='simcloud'):
+    """The GFS dycore with the physics for `radiation` ('rrtmg' or 'grey') and
+    `clouds`, and the boundary components applied outside it every step.
+
+    clouds='simcloud': `condensation` removes supersaturation and SimCloud
+        diagnoses cloud fraction and condensate for RRTMG from the humidity.
+    clouds='sundqvist': SundqvistCondensation replaces `condensation`; it
+        carries cloud liquid and ice and gives its own cover (SBK89 eq. 3.13).
+    clouds='grundner': as 'sundqvist', but the cover comes from the
+        Grundner et al. (2024) equation applied to Sundqvist's condensate.
+    For the last two, InCloudWaterPath turns the grid-mean condensate and
+    cover into RRTMG's in-cloud water paths.
+    """
+    if clouds not in CLOUD_SCHEMES:
+        raise ValueError(f"clouds must be one of {CLOUD_SCHEMES}, got {clouds!r}")
+    if clouds != 'simcloud' and condensation is not None:
+        raise ValueError(f"clouds={clouds!r} uses SundqvistCondensation; leave condensation unset")
     boundary = {
         'land_mask': LandMask(),
         # compute_fluxes=False: BucketHydrology computes the surface fluxes, and
@@ -580,21 +617,32 @@ def build_components(nx, ny, radiation, condensation, convection_min_layer, damp
     else:
         radiation_components = [TransparentShortwave(GREY_ALBEDO_VALUES), OpticalDepth(), GrayLongwaveRadiation()]
 
-    # 'bolton': GridScaleCondensation, saturation over liquid; 'huang': HuangCondensation,
-    # the same mixed-phase saturation SimCloud uses for its relative humidity
-    condensation_scheme = {'bolton': GridScaleCondensation, 'huang': HuangCondensation}[condensation]
+    if clouds == 'simcloud':
+        # 'bolton': GridScaleCondensation, saturation over liquid; 'huang': HuangCondensation,
+        # the same mixed-phase saturation SimCloud uses for its relative humidity
+        condensation_scheme = {'bolton': GridScaleCondensation,
+                               'huang': HuangCondensation}[condensation or 'bolton']()
+    else:
+        # cover from Sundqvist itself, or left to GrundnerCloudCover so that
+        # two components never write the same field
+        condensation_scheme = SundqvistCondensation(output_cloud_fraction=(clouds == 'sundqvist'))
 
     components = [
         # no other component sets surface_specific_humidity (default 0: no evaporation)
         DiagnosticAsTendency(SurfaceSpecificHumidity()),
         TimeDifferencingWrapper(BucketHydrology()),
         *radiation_components,
-        TimeDifferencingWrapper(condensation_scheme()),
+        TimeDifferencingWrapper(condensation_scheme),
         EmanuelConvection(minimum_convecting_layer=convection_min_layer),
         DiagnosticAsTendency(LagrangianPressureTendency(ny=ny, nx=nx)),   # omega, for SimCloud's stratocumulus
     ]
-    if radiation == 'rrtmg':
-        components.append(DiagnosticAsTendency(SimCloud()))      # clouds only affect RRTMG
+    if radiation == 'rrtmg':                                     # clouds only affect RRTMG
+        if clouds == 'simcloud':
+            components.append(DiagnosticAsTendency(SimCloud()))
+        else:
+            if clouds == 'grundner':
+                components.append(DiagnosticAsTendency(GrundnerCloudCover()))
+            components.append(DiagnosticAsTendency(InCloudWaterPath()))
     # 'external': mixes BucketHydrology's surface fluxes up, doesn't compute its own.
     # diffuse='temperature': mixes temperature, as in our runs (climt's default is now dry static energy)
     components.append(TimeDifferencingWrapper(SimpleBoundaryLayer(surface_fluxes='external',
@@ -802,14 +850,17 @@ def print_daily_report(state, day, seconds_elapsed):
     line = f"  day {day:4d}: Ts=[{ts.min():.1f},{ts.max():.1f}] K  max_q={max_q:.3f} g/kg  "
     if 'cloud_area_fraction_in_atmosphere_layer' in state:
         line += f"mean_cf={state['cloud_area_fraction_in_atmosphere_layer'].values.mean():.4f}  "
+    if 'cloud_liquid_water_mixing_ratio' in state:
+        condensate = state['cloud_liquid_water_mixing_ratio'].values + state['cloud_ice_mixing_ratio'].values
+        line += f"max_qc+qi={condensate.max() * 1000:.3f} g/kg  "
     print(line + f"({seconds_elapsed:.0f}s)", flush=True)
 
 
 # ---- the run ------------------------------------------------------------------
 
-def run(days, nx, ny, radiation='rrtmg', condensation='bolton', topography='real', restart=False,
+def run(days, nx, ny, radiation='rrtmg', condensation=None, topography='real', restart=False,
         snapshot_hours=0, convection_min_layer=CONVECTION_MIN_LAYER, damped_levels=DAMPED_LEVELS,
-        damping_days=DAMPING_DAYS):
+        damping_days=DAMPING_DAYS, clouds='simcloud'):
     os.makedirs(OUT_DIR, exist_ok=True)
     set_constant('stellar_irradiance', value=1367, units='W m^-2')
 
@@ -826,9 +877,14 @@ def run(days, nx, ny, radiation='rrtmg', condensation='bolton', topography='real
         reference_pressure = REFERENCE_SURFACE_PRESSURE
     set_constant('reference_air_pressure', value=reference_pressure, units='Pa')
 
+    register_cloud_tracers(clouds)
+    if restart and clouds != 'simcloud' and not all(name in state for name in CLOUD_TRACERS):
+        raise SystemExit(f"--clouds {clouds} needs the cloud tracers, which the saved state lacks: "
+                         "restart with the --clouds of the original run")
     dycore, boundary = build_components(nx, ny, radiation, condensation, convection_min_layer,
-                                        damped_levels, damping_days)
-    print(f"{radiation} radiation, grid {nx}x{ny}, condensation={condensation}, "
+                                        damped_levels, damping_days, clouds=clouds)
+    scheme = (condensation or 'bolton') if clouds == 'simcloud' else 'sundqvist'
+    print(f"{radiation} radiation, grid {nx}x{ny}, clouds={clouds}, condensation={scheme}, "
           f"global-mean surface pressure {reference_pressure / 100:.1f} hPa, "
           f"convection from level {convection_min_layer}, top {damped_levels} levels damped ({damping_days:g} d), "
           f"output -> {OUT_DIR}", flush=True)
@@ -888,7 +944,8 @@ def run(days, nx, ny, radiation='rrtmg', condensation='bolton', topography='real
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument('--radiation', choices=['rrtmg', 'grey'], default='rrtmg',
-                        help="rrtmg: RRTMG + SimCloud clouds; grey: grey longwave, transparent to sunlight, no clouds")
+                        help="rrtmg: RRTMG with the --clouds scheme's clouds; grey: grey longwave, "
+                             "transparent to sunlight, clouds do not affect radiation")
     parser.add_argument('--days', type=int, default=365)
     parser.add_argument('--nx', type=int, default=128, help="T42-equivalent default")
     parser.add_argument('--ny', type=int, default=64)
@@ -897,8 +954,13 @@ if __name__ == "__main__":
                         help="instantaneous 3D fields every N hours in snapshots.nc (0 = off; 18 recommended)")
     parser.add_argument('--smoke-test', action='store_true', help="1 day on a 32x16 grid")
     parser.add_argument('--out-dir', default=OUT_DIR, help="output folder (one per run)")
-    parser.add_argument('--condensation', choices=['bolton', 'huang'], default='bolton',
-                        help="grid-scale condensation scheme; keep the same one when using --restart")
+    parser.add_argument('--clouds', choices=CLOUD_SCHEMES, default='simcloud',
+                        help="simcloud: diagnostic SimCloud clouds with --condensation; sundqvist: "
+                             "prognostic SundqvistCondensation with its own cover; grundner: the same "
+                             "condensate with Grundner et al. (2024) cover. Keep it when using --restart")
+    parser.add_argument('--condensation', choices=['bolton', 'huang'], default=None,
+                        help="grid-scale condensation with --clouds simcloud (default bolton); "
+                             "keep the same one when using --restart")
     parser.add_argument('--topography', choices=['real', 'smoothed', 'spectral', 'flat'], default='real',
                         help="surface height for a fresh start (land/sea mask unchanged); "
                              "'spectral' removes the Gibbs ripples GFS's truncation makes")
@@ -913,7 +975,9 @@ if __name__ == "__main__":
     set_output_directory(os.path.abspath(args.out_dir))
     if args.smoke_test:
         args.days, args.nx, args.ny = 1, 32, 16
-    run(args.days, args.nx, args.ny, radiation=args.radiation, condensation=args.condensation,
+    if args.clouds != 'simcloud' and args.condensation is not None:
+        parser.error(f"--condensation applies to --clouds simcloud; --clouds {args.clouds} uses Sundqvist")
+    run(args.days, args.nx, args.ny, radiation=args.radiation, condensation=args.condensation, clouds=args.clouds,
         topography=args.topography, restart=args.restart, snapshot_hours=args.snapshot_hours,
         convection_min_layer=args.convection_min_layer, damped_levels=args.damped_levels,
         damping_days=args.damping_days)
