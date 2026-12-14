@@ -18,9 +18,8 @@ is kept verbatim and written back in file order.
 """
 from __future__ import annotations
 
-import os
-
 import math
+import os
 import re
 from dataclasses import dataclass, field
 
@@ -1148,9 +1147,11 @@ def write_spectral_file(spec: SpectralFile, path: str) -> None:
               for v in spec.verbatim_blocks]
     texts.sort(key=lambda x: x[0])  # stable: verbatim blocks keep file order
     k_lines = [line for part in k_parts for line in part]
-    # Atomic: both files go to temp names in the same directory, then
-    # os.replace puts the _k file first and the main file last, so an
-    # interrupted write never leaves a half file in place.
+    # Each file is replaced atomically: both go to temp names in the same
+    # directory, then os.replace puts the _k file first and the main file
+    # last, so an interrupted write never leaves a half file in place. The
+    # pair is not swapped atomically: if the second replace fails, a new _k
+    # sits beside the old main file.
     outputs = []
     if k_lines:
         outputs.append((path + "_k", "\n".join(k_lines) + "\n"))

@@ -19,7 +19,9 @@ GA9_LW = os.path.join(REPO, "scripts", "socrates_spectral", "recipes", "earth_ga
 
 def test_cache_keys_pinned():
     """Existing caches must stay valid: these keys were taken at 5ea6571a and
-    may change only with a deliberate CACHE_VERSION bump."""
+    may change only with a deliberate CACHE_VERSION bump. The key includes
+    the linepyline install path, so the pin is machine/env specific: a failure
+    after moving the env is not a key change."""
     r = Recipe.load(GA9_LW)
     ex = B._excluded_ranges(r, 3, B.bands_mod.wavelength_to_cm1(r.bands_m))
     h2o = B._gas_hash(r, "H2O", 3, ex)
@@ -79,3 +81,24 @@ def test_build_log_and_meta(tmp_path, monkeypatch):
     z = np.load(os.path.join(out, "cache", "CO2_b1.npz"))
     meta = json.loads(str(z["meta"]))
     assert "commit" in meta["git"]
+
+
+def test_fit_warnings_logged_and_cached(tmp_path, monkeypatch):
+    """Warnings raised inside a fit reach the log, and again on a cache hit."""
+    import warnings
+    r = _recipe(tmp_path)
+
+    def fake_fit(*a, **k):
+        warnings.warn("optimal_k: ill-conditioned")
+        return None, {}
+
+    monkeypatch.setattr(B, "_fit_gas", fake_fit)
+    out = str(tmp_path / "out")
+    log_path = os.path.join(out, "sp_lw_toy_co2.build.json")
+    for _ in range(2):          # fresh fit, then cache hit
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            B.build(r, out)
+        w = json.load(open(log_path))["warnings"]
+        assert "CO2 band 1: optimal_k: ill-conditioned" in w
+        assert "CO2 band 2: optimal_k: ill-conditioned" in w

@@ -119,7 +119,9 @@ def _linepyline_version() -> str:
     try:
         from importlib.metadata import version
         return version("linepyline")
-    except Exception:  # not installed as a distribution
+    except Exception:
+        # Not installed as a distribution; a git describe of its source would
+        # need the source tree, which an installed package does not carry.
         return "?"
 
 
@@ -134,8 +136,9 @@ def _line_data_provenance(source: str, gas: str):
 
 
 def _par_range(path: str):
-    """(first, last) line wavenumber of a HITRAN .par file, cm-1. HITRAN
-    files are sorted by wavenumber, so the first and last records suffice."""
+    """(first, last) line wavenumber of a HITRAN .par file, cm-1. Assumes the
+    file is sorted by wavenumber (as HITRAN files are), so the first and last
+    records suffice; records of every molecule count, not only the gas's."""
     with open(path, "rb") as f:
         recs = [r for r in f.read(4096).decode(errors="replace").splitlines() if r.strip()]
         first = float(recs[0][3:15])
@@ -472,8 +475,19 @@ def build(recipe: Recipe, out_dir: str, *, bands: list[int] | None = None) -> st
     build_warnings = []
 
     def warn(msg):
-        warnings.warn(msg)
+        warnings.warn(msg, stacklevel=2)
         build_warnings.append(msg)
+
+    def fit_logged(label, fn, *args):
+        """Run a fit; its warnings go to stderr and the log, and are returned
+        for the cache meta so a cache hit can log them again."""
+        with warnings.catch_warnings(record=True) as rec:
+            warnings.simplefilter("always")
+            res = fn(*args)
+        msgs = [f"{label}: {r.message}" for r in rec]
+        for m in msgs:
+            warn(m)
+        return res, msgs
 
     for g, lg in recipe.lines.items():
         if lg.source == "linepyline":
@@ -530,11 +544,15 @@ def build(recipe: Recipe, out_dir: str, *, bands: list[int] | None = None) -> st
             if hit is not None:
                 fit, meta = hit
                 info = meta.get("info", {})
+                build_warnings.extend(meta.get("warnings", []))
             else:
                 _log(f" {gas} band {band}: fitting")
-                fit, info = _fit_gas(recipe, gas, band, lo, hi, excluded, spectrum, xsc_blocks)
+                (fit, info), fit_warnings = fit_logged(
+                    f"{gas} band {band}", _fit_gas, recipe, gas, band, lo, hi, excluded,
+                    spectrum, xsc_blocks)
                 meta = {"hash": h, "kind": "transparent" if fit is None else "fit",
-                        "info": info, "seconds": time.time() - t0, "git": git}
+                        "info": info, "seconds": time.time() - t0, "git": git,
+                        "warnings": fit_warnings}
                 _save(cp, fit, meta)
             gas_fits[(gas, band)] = fit
             entry["absorbers"].append(_absorber_entry(gas, fit, info, meta, hit is not None))
@@ -568,13 +586,16 @@ def build(recipe: Recipe, out_dir: str, *, bands: list[int] | None = None) -> st
             if hit is not None:
                 fit, meta = hit
                 info = meta.get("info", {})
+                build_warnings.extend(meta.get("warnings", []))
             else:
                 _log(f" {cname} band {band}: fitting")
-                fit, info = _fit_continuum(recipe, cname, band, lo, hi, excluded, spectrum,
-                                           cia_blocks, reuse)
+                (fit, info), fit_warnings = fit_logged(
+                    f"{cname} band {band}", _fit_continuum, recipe, cname, band, lo, hi,
+                    excluded, spectrum, cia_blocks, reuse)
                 meta = {"hash": h, "kind": "transparent" if fit is None else "fit",
                         "info": info, "seconds": time.time() - t0,
-                        "reused": bool(fit is not None and fit.reused), "git": git}
+                        "reused": bool(fit is not None and fit.reused), "git": git,
+                        "warnings": fit_warnings}
                 _save(cp, fit, meta)
             cont_fits[(cname, band)] = fit
             entry["absorbers"].append(_absorber_entry(cname, fit, info, meta, hit is not None))
