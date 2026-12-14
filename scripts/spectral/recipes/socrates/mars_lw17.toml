@@ -23,6 +23,7 @@ from_reference = "ref:dsa_mars/sp_lw_17_dsa_mars"
 kind = "planck"                                         # +p
 
 [lines.H2O]                                             # -lo 1 -l 1 ${COL_MASS_K_H2O}
+source = "linepyline"                                   # until Task 7 moves Stage 2 to HITRANonline
 cutoff_cm1 = 25.0                                       # -c 2500.0
 [lines.H2O.socrates]
 max_path_kg_m2 = 1.0e3                                  # COL_MASS_K_H2O
@@ -32,6 +33,7 @@ subtract_cutoff_value = true                            # -k
 foreign_continuum = "mt_ckd"                            # -x (CAVIAR in the JM Mars scripts)
 
 [lines.CO2]                                             # -lo 2 -l 2 ${COL_MASS_K_CO2}
+source = "linepyline"                                   # until Task 7 moves Stage 2 to HITRANonline
 cutoff_cm1 = 100.0                                      # -c 10000.0 (THAI); JM Mars uses -c 50000.0
 self_broadening_fractions = [0.9, 1.0]                  # -sb gas_fractions_09_10, as the reference _k
 line_profile = "co2_perrin_hartmann_1989"               # -lp 2

@@ -23,6 +23,7 @@ edges_cm1 = [[1.0, 250.0], [250.0, 340.0], [340.0, 400.0], [400.0, 480.0],
 kind = "planck"                                         # +p
 
 [lines.H2O]                                             # -lo 1 -l 1 1.1e3
+source = "linepyline"                                   # until Task 7 moves Stage 2 to HITRANonline
 cutoff_cm1 = 25.0                                       # -c 2500.0 (m-1)
 [lines.H2O.socrates]
 max_path_kg_m2 = 1.1e3
@@ -32,6 +33,7 @@ subtract_cutoff_value = true                            # -k
 foreign_continuum = "mt_ckd"                            # -x (CAVIAR in Giri's script)
 
 [lines.CO2]                                             # -lo 2 -l 2 1.0e5
+source = "linepyline"                                   # until Task 7 moves Stage 2 to HITRANonline
 cutoff_cm1 = 100.0                                      # -c 10000.0 (m-1)
 self_broadening_fractions = [0.0, 1.0]                  # -sb gas_fractions
 line_profile = "co2_perrin_hartmann_1989"               # -lp 2

@@ -230,3 +230,42 @@ def test_build_resolves_line_file_once(tmp_path, monkeypatch):
     assert logged["sha256"] == _sha(seen[0])
     assert fake.calls == []
     assert "citations" in log
+
+
+def test_fetch_error_names_range_and_cache(tmp_path, monkeypatch):
+    monkeypatch.setenv("CLIMT_HITRAN_DIR", str(tmp_path / "cache"))
+    monkeypatch.setattr(hapi, "fetch_by_ids", FakeFetch(fail=True))
+    with pytest.raises(RuntimeError) as e:
+        hitran.fetch_lines("CO2", 512.5, 812.5)
+    msg = str(e.value)
+    assert "512.5" in msg and "812.5" in msg and str(tmp_path / "cache") in msg
+    assert isinstance(e.value.__cause__, ConnectionError)
+
+
+def test_offline_env_var(fake, tmp_path, monkeypatch):
+    hitran.fetch_lines("CO2", 500.0, 800.0)
+    monkeypatch.setenv("CLIMT_HITRAN_OFFLINE", "1")
+    assert hitran.fetch_lines("CO2", 550.0, 700.0) is not None
+    with pytest.raises(FileNotFoundError) as e:
+        hitran.fetch_lines("CO2", 400.0, 900.0)
+    assert "400" in str(e.value) and str(tmp_path / "cache") in str(e.value)
+    assert len(fake.calls) == 1
+
+
+def test_cache_names_never_overwrite(fake, tmp_path):
+    # Ranges equal to 6 significant digits get distinct files.
+    p1 = hitran.fetch_lines("CO2", 500.0000001, 800.0)
+    sha1 = _sha(p1)
+    # A request the first file does not cover; with {:g} names it would land
+    # on the same file name and replace the first entry.
+    p3 = hitran.fetch_lines("CO2", 499.9999999, 800.0)
+    assert p3 != p1 and _sha(p1) == sha1 and hitran.provenance(p1)["sha256"] == sha1
+
+
+def test_incomplete_sidecar_ignored(fake, tmp_path):
+    d = tmp_path / "cache"
+    d.mkdir()
+    (d / "bad.par").write_text("")
+    (d / "bad.par.json").write_text(json.dumps({"gas": "CO2", "isotopologues": "all"}))
+    hitran.fetch_lines("CO2", 500.0, 800.0)
+    assert len(fake.calls) == 1

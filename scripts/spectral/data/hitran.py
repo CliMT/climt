@@ -87,10 +87,11 @@ def _covering(gas: str, nu_min: float, nu_max: float, iso) -> list[tuple[Path, d
             continue
         try:
             meta = json.loads(side.read_text())
-        except (OSError, ValueError):
-            continue
-        if (meta.get("gas") == gas and meta.get("isotopologues") == iso
-                and meta["nu_min"] <= nu_min and meta["nu_max"] >= nu_max):
+            covers = (meta.get("gas") == gas and meta.get("isotopologues") == iso
+                      and meta["nu_min"] <= nu_min and meta["nu_max"] >= nu_max)
+        except (OSError, ValueError, KeyError, TypeError):
+            continue  # unreadable or incomplete sidecar: not a cache entry
+        if covers:
             out.append((par, meta))
     out.sort(key=lambda pm: (pm[1].get("fetched_utc", ""), str(pm[0])), reverse=True)
     return out
@@ -106,14 +107,17 @@ def _hitran_edition(hapi) -> str:
 
 def fetch_lines(gas: str, nu_min: float, nu_max: float, *,
                 isotopologues: str | list[int] = "all", sha256: str | None = None,
-                offline: bool = False) -> Path:
+                offline: bool | None = None) -> Path:
     """Path of a cached ``.par`` file holding the lines of ``gas`` over
     [nu_min, nu_max] cm⁻¹, fetched from HITRANonline if no cache file covers it.
 
     ``isotopologues`` is ``"all"`` or a list of HITRAN local isotopologue
     numbers. With ``sha256``, only a file with that sum is accepted. With
-    ``offline``, a missing cache entry is an error, not a fetch.
+    ``offline`` (default: environment variable ``CLIMT_HITRAN_OFFLINE=1``), a
+    missing cache entry is an error, not a fetch.
     """
+    if offline is None:
+        offline = os.environ.get("CLIMT_HITRAN_OFFLINE", "") not in ("", "0")
     name = gas.upper()
     mol = _mol_id(name)
     iso = _iso_key(isotopologues)
@@ -137,13 +141,25 @@ def fetch_lines(gas: str, nu_min: float, nu_max: float, *,
     ids = _global_ids(hapi, mol, isotopologues)
     d.mkdir(parents=True, exist_ok=True)
     iso_tag = "all" if iso == "all" else "iso" + "-".join(map(str, iso))
-    dest = d / f"{name}_{nu_min:g}-{nu_max:g}_{iso_tag}.par"
+    # repr of the floats keeps distinct ranges apart; a numbered suffix keeps
+    # an existing entry (perhaps pinned by a recipe) from being overwritten.
+    stem = f"{name}_{nu_min!r}-{nu_max!r}_{iso_tag}"
+    dest, n = d / f"{stem}.par", 1
+    while dest.exists() or Path(str(dest) + ".json").exists():
+        n += 1
+        dest = d / f"{stem}_{n}.par"
     with tempfile.TemporaryDirectory(dir=d) as tmp:
         table = f"{name}_{iso_tag}"
         old_db = hapi.VARIABLES.get("BACKEND_DATABASE_NAME")
         hapi.VARIABLES["BACKEND_DATABASE_NAME"] = tmp
         try:
             hapi.fetch_by_ids(table, ids, nu_min, nu_max)
+        except Exception as e:
+            raise RuntimeError(f"fetching HITRAN lines for {name} ({iso}) over "
+                               f"{nu_min:g}-{nu_max:g} cm-1 from HITRANonline failed "
+                               f"({type(e).__name__}: {e}); nothing cached in {d}. "
+                               "Offline, put a covering .par and sidecar in that "
+                               "directory or set CLIMT_HITRAN_DIR.") from e
         finally:
             if old_db is not None:
                 hapi.VARIABLES["BACKEND_DATABASE_NAME"] = old_db

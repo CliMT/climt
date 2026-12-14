@@ -581,9 +581,7 @@ def build(recipe: Recipe, out_dir: str, *, bands: list[int] | None = None) -> st
         "bands": [], "finished": None, "spectral_file": None,
     }
 
-    if any(src == "hitran" for lg in recipe.lines.values()
-           for src in [lg.source, *lg.source_by_band.values()]):
-        log["citations"] = list(hitran.CITATIONS)
+    log["citations"] = list(hitran.CITATIONS)
 
     def write_log():
         with open(log_path + ".tmp", "w") as f:

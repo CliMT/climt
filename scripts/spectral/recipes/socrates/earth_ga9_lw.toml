@@ -24,6 +24,7 @@ from_reference = "socrates:spectra/ga9/sp_lw_ga9"
 kind = "planck"                                         # +p
 
 [lines.H2O]                                             # -l 1 1.0e2, all bands
+source = "linepyline"                                   # until Task 7 moves Stage 2 to HITRANonline
 cutoff_cm1 = 25.0                                       # -c 2500.0
 [lines.H2O.socrates]
 max_path_kg_m2 = 1.0e2
@@ -33,6 +34,7 @@ subtract_cutoff_value = true                            # -k
 foreign_continuum = "mt_ckd"                            # -x (CAVIAR in GA9)
 
 [lines.CO2]                                             # -l 2 1.0e2 (band 4), 0.5e1 (3, 5, 6)
+source = "linepyline"                                   # until Task 7 moves Stage 2 to HITRANonline
 cutoff_cm1 = 25.0
 bands = [3, 4, 5, 6]
 [lines.CO2.socrates]
@@ -41,6 +43,7 @@ resolution_cm1 = 0.001
 tolerance = 1.0e-3
 
 [lines.O3]                                              # -l 3 2.0e-2 (band 6), 2.0e-4 (3, 4)
+source = "linepyline"                                   # until Task 7 moves Stage 2 to HITRANonline
 cutoff_cm1 = 25.0
 bands = [3, 4, 6]
 [lines.O3.socrates]
@@ -49,6 +52,7 @@ resolution_cm1 = 0.001
 tolerance = 1.0e-3
 
 [lines.CH4]                                             # -l 6 5.0e-3 (band 8), 2.5e-3 (7)
+source = "linepyline"                                   # until Task 7 moves Stage 2 to HITRANonline
 cutoff_cm1 = 25.0
 bands = [7, 8]
 [lines.CH4.socrates]
