@@ -127,15 +127,18 @@ cloud-base closure negative, so grid-scale condensation did the raining and
 the moist column's lapse rate stayed near dry adiabatic. With dry static energy
 Emanuel does all the raining and the column above its boundary layer lies on
 its moist adiabat. The moist column moved from 285.99 K to 279.79 K, and the
-dry one from 266.48 K to 266.62 K.
+dry one from 266.48 K to 266.62 K. On 2026-12-14 (SOCRATES Phase 3) the moist
+files were regenerated again for the log-k H₂O interpolation and the 10-node
+Earth table, which make moist air less opaque: the moist column moved from
+279.79 K to 278.06 K (312 600 steps); the dry file did not need it.
 
 ### `rce_moist_2xco2_equilibrium.npz` — page 12's 2×CO₂, run offline
 
 `rce_moist_equilibrium.npz` with CO₂ doubled to 660 ppm and re-converged under
 the same gate, same components, same 5 min timestep. Page 12 loads it beside
-the base state rather than running the experiment. It took 157 800 steps
-(≈ 548 simulated days), and at the ~0.16 s a step the moist column costs in
-the browser that is about seven hours. Page 11's dry 2×CO₂ still runs live:
+the base state rather than running the experiment. It took 198 400 steps
+(≈ 689 simulated days), and at the ~0.16 s a step the moist column costs in
+the browser that is about nine hours. Page 11's dry 2×CO₂ still runs live:
 1000 steps at 12 h, about two minutes.
 
 Its provenance records what it was perturbed from (`perturbed_from`,
@@ -147,9 +150,9 @@ stamp against the shipped base. Regenerating the base without this file then
 fails a test instead of quietly changing the number page 12 quotes.
 
 **The warming.** Stepped on for 60 000 steps, the base settles at
-279.78 K (TOA −0.42) and the 2×CO₂ state at 281.90 K (TOA −0.28), within 0.02 K
-of their files. **Page 12 quotes the settled difference, +2.12 K.** The file
-difference, +2.10 K, agrees with it; the old fixed-humidity files did not,
+278.04 K (TOA −0.46) and the 2×CO₂ state at 280.14 K (TOA −0.34), within 0.02 K
+of their files. **Page 12 quotes the settled difference, +2.09 K.** The file
+difference, +2.07 K, agrees with it; the old fixed-humidity files did not,
 because the old gate stopped them wherever TOA first crossed ±0.5.
 `scripts/experiments/tour_rce_shipped_remeasure.py settle-moist` reproduces it.
 

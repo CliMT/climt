@@ -3381,9 +3381,9 @@ def test_describe_adds_the_moist_lines_only_for_moist_states(states):
         _, dry = states.load(str(DATA / "rce_dry_equilibrium.npz"),
                              generator.dry_components(), grid_state=grid)
     moist_text, dry_text = states.describe(moist), states.describe(dry)
-    assert "379000 steps at dt = 5 min" in moist_text
+    assert "312600 steps at dt = 5 min" in moist_text
     assert "surface RH     100 %" in moist_text
-    assert "settled TOA    -0.446 W/m^2" in moist_text
+    assert "settled TOA    -0.510 W/m^2" in moist_text
     assert "3650 steps at dt = 12.0 h" in dry_text
     # The dry file records its settled TOA as well (the generator writes it
     # for both); only the surface humidity and the perturbation are moist.
@@ -3401,20 +3401,19 @@ def test_page12_headline_cells_print_what_the_page_says(monkeypatch, capsys):
 
     for text in ("'CorkLongwaveRadiation', 'SlabSurface', "
                  "'EmanuelConvectionPython', 'UnytRelaxation'",
-                 "379000 steps at dt = 5 min",
-                 "settled TOA    -0.446 W/m^2",
-                 "surface_temperature     279.79",
-                 "toa_imbalance            -0.44",
+                 "312600 steps at dt = 5 min",
+                 "settled TOA    -0.510 W/m^2",
+                 "surface_temperature     278.06",
+                 "toa_imbalance            -0.50",
                  "dry surface (p. 11)     266.62",
                  "adjusted layer      1010 to 911 hPa, lapse rate 9.76 K/km, "
-                 "relative humidity 41 to 67 %",
-                 "above it, to 500    lapse rate 8.85 K/km (page 11's dry "
-                 "column: 9.76); the moist adiabat there 7.2 to 9.5",
-                 "(274.7 K): 6.31 K/km; it passes 6.5 at 968 hPa, where "
-                 "T = 271.3 K",
-                 "(279.8 K): 7.23 K/km on average to 500 hPa, where it is "
-                 "240.9 K and this column 228.1 K",
-                 "+13.17 K"):
+                 "relative humidity 40 to 66 %",
+                 "above it, to 500    lapse rate 8.95 K/km (page 11's dry "
+                 "column: 9.76); the moist adiabat there 7.4 to 9.5",
+                 "(272.8 K): 6.53 K/km; already steeper than 6.5",
+                 "(278.1 K): 7.48 K/km on average to 500 hPa, where it is "
+                 "238.2 K and this column 226.2 K",
+                 "+11.43 K"):
         assert text in out, f"{text!r} not printed:\n{out}"
     assert (namespace["bottom"], namespace["top"]) == (0, 5)
 
@@ -3441,7 +3440,7 @@ def test_page12_lapse_rate_relaxes_toward_the_moist_adiabat(soundings):
     assert np.all(np.abs(lapse[0:5] - DRY_ADIABAT_K_PER_KM) < 0.01), (
         "the adjusted layer should be on the dry adiabat")
     assert moist[band].mean() < lapse[band].mean() < DRY_ADIABAT_K_PER_KM - 0.5
-    assert lapse[band].mean() == pytest.approx(8.85, abs=0.005)
+    assert lapse[band].mean() == pytest.approx(8.95, abs=0.005)
     p_mid = np.sqrt(p[:-1] * p[1:]) / 100.0
     upper = (p_mid < 700.0) & (p_mid > 240.0)
     assert np.all(np.abs(lapse[upper] - moist[upper]) < 0.3), (
@@ -3459,7 +3458,7 @@ def test_page12_moist_column_is_warmer_than_the_dry_one(states):
                                generator.moist_components(), grid_state=grid)
     difference = (float(moist["surface_temperature"].values.ravel()[0])
                   - float(dry["surface_temperature"].values.ravel()[0]))
-    assert difference == pytest.approx(13.17, abs=0.005)
+    assert difference == pytest.approx(11.43, abs=0.005)
 
 
 def test_page12_knob_cell_takes_the_warming_apart(monkeypatch, capsys):
@@ -3470,13 +3469,13 @@ def test_page12_knob_cell_takes_the_warming_apart(monkeypatch, capsys):
         _page_cells(PAGE12_PAGE, (0, 1, 4), monkeypatch)
     out = capsys.readouterr().out
     for text in ("CO2            660.0 ppm",
-                 "157800 steps at dt = 5 min",
+                 "198400 steps at dt = 5 min",
                  "perturbed from rce_moist_equilibrium.npz "
-                 "(saved 2026-09-28T17:18:51)",
-                 "+2.10 K file to file; +2.09 K between",
-                 "forcing, CO2 doubled and nothing else   +4.61 W/m^2",
-                 "(+4.18 per K)", "(-1.99 per K)",
-                 "warming if the vapour had not changed   +1.10 K"):
+                 "(saved 2026-12-14T00:46:47)",
+                 "+2.07 K file to file; +2.06 K between",
+                 "forcing, CO2 doubled and nothing else   +4.59 W/m^2",
+                 "(+4.06 per K)", "(-1.85 per K)",
+                 "warming if the vapour had not changed   +1.13 K"):
         assert text in out, f"{text!r} not printed:\n{out}"
 
 
@@ -3515,11 +3514,11 @@ def test_page12_budget_cell_closes_the_moisture_budget(monkeypatch, capsys):
     with _unyt_backend_restored():
         namespace = _page_cells(PAGE12_PAGE, range(4), monkeypatch)
     out = capsys.readouterr().out
-    for text in ("precipitation    2.56 mm/day  (Emanuel 2.56, grid-scale "
+    for text in ("precipitation    2.32 mm/day  (Emanuel 2.32, grid-scale "
                  "0.00)",
-                 "evaporation      2.56 mm/day",
+                 "evaporation      2.31 mm/day",
                  "P - E           +0.00 mm/day",
-                 "sensible 34.0, latent 74.0 W/m^2: Bowen ratio 0.46",
+                 "sensible 34.9, latent 67.0 W/m^2: Bowen ratio 0.52",
                  "where the grid-scale condensation heats (K/day):\n\n",
                  "column enthalpy added: adjustment +0.23, condensation "
                  "-0.00 W/m^2"):
@@ -3533,24 +3532,24 @@ def test_page12_budget_cell_closes_the_moisture_budget(monkeypatch, capsys):
 @pytest.mark.slow
 def test_page12_timestep_cell_moves_emanuel_not_the_column(monkeypatch,
                                                            capsys):
-    """Cell 5: at 10 min Emanuel's rain falls by 8 % over the two days; the
+    """Cell 5: at 10 min Emanuel's rain falls by 9 % over the two days; the
     column hardly moves."""
     with _unyt_backend_restored():
         _page_cells(PAGE12_PAGE, (0, 1, 3, 5), monkeypatch)
     out = capsys.readouterr().out
-    for text in ("surface temperature (K)    279.79   279.83",
-                 "precipitation (mm/day)       2.56     2.36",
-                 "  from Emanuel              2.560    2.360",
-                 "evaporation (mm/day)         2.56     2.43",
-                 "TOA imbalance (W/m^2)       -0.44    -0.78",
-                 "largest difference: -0.31 K at 836 hPa"):
+    for text in ("surface temperature (K)    278.06   278.10",
+                 "precipitation (mm/day)       2.32     2.11",
+                 "  from Emanuel              2.316    2.104",
+                 "evaporation (mm/day)         2.31     2.18",
+                 "TOA imbalance (W/m^2)       -0.50    -1.01",
+                 "largest difference: -0.33 K at 836 hPa"):
         assert text in out, f"{text!r} not printed:\n{out}"
 
 
 @pytest.mark.slow
 def test_page12_thirty_day_means_the_page_quotes():
     """The 30-day numbers page 12 quotes for the base state
-    (``tour_page12_measurements.py month``): P and E 2.56 mm/day, all of it
+    (``tour_page12_measurements.py month``): P and E 2.32 mm/day, all of it
     Emanuel's, the Bowen ratio, and the lapse rates."""
     with _unyt_backend_restored():
         tendencies, steppers, state, provenance = _page12_equilibrium()
@@ -3575,10 +3574,10 @@ def test_page12_thirty_day_means_the_page_quotes():
     T = record["air_temperature"].mean(axis=0)
     dz = (287.0 * 0.5 * (T[:-1] + T[1:]) / 9.80665) * np.log(p[:-1] / p[1:])
     lapse = -np.diff(T) / dz * 1000.0
-    assert record.mean("precipitation") == pytest.approx(2.56, abs=0.005)
-    assert record.mean("evaporation") == pytest.approx(2.56, abs=0.005)
-    assert record.mean("convective") == pytest.approx(2.56, abs=0.005)
+    assert record.mean("precipitation") == pytest.approx(2.316, abs=0.005)
+    assert record.mean("evaporation") == pytest.approx(2.315, abs=0.005)
+    assert record.mean("convective") == pytest.approx(2.315, abs=0.005)
     assert (record.mean("sensible") / record.mean("latent")
-            == pytest.approx(0.46, abs=0.005))
-    assert lapse[_band(p)].mean() == pytest.approx(8.85, abs=0.01)
-    assert lapse[p[:-1] > 5.0e4].mean() == pytest.approx(9.17, abs=0.005)
+            == pytest.approx(0.52, abs=0.005))
+    assert lapse[_band(p)].mean() == pytest.approx(8.95, abs=0.01)
+    assert lapse[p[:-1] > 5.0e4].mean() == pytest.approx(9.24, abs=0.005)
