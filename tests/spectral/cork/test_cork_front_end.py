@@ -427,3 +427,72 @@ def test_old_driver_is_a_stub(args, want):
     for stem in want:
         assert f"scripts/spectral/recipes/cork/{stem}" in res.stderr
     assert not (REPO / "never_written.nc").exists()
+
+
+# ---------------------------------------------------------------------------
+# Phase 3's build_tables.py (kept for its experiment tables): bounded memory
+# ---------------------------------------------------------------------------
+
+def _new_build_tables():
+    import importlib.util
+    path = REPO / "scripts" / "experiments" / "socrates_phase3" / "build_tables.py"
+    spec = importlib.util.spec_from_file_location("_p3_build_tables_new", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+@pytest.mark.parametrize("planet, kind, split", [
+    ("trappist1e_hab1", "sw", True), ("trappist1e_hab2", "lw", False)])
+def test_build_tables_split_writes_through_memmap(planet, kind, split, monkeypatch, tmp_path):
+    """With kappa_split_cm1, build_tables.get_kappa samples each piece straight
+    into a float32 ``open_memmap`` file (never one in-memory array), as the
+    frozen script did; without it, no memmap. Either way kappa equals the
+    frozen script's (coarse dnu, faked kernel)."""
+    bt = _new_build_tables()
+    dnu = COARSE_DNU[kind]
+    real = bt.recipe(planet, kind)
+    assert (real.kappa_split_cm1 is not None) == split
+    monkeypatch.setattr(bt, "recipe", lambda p, k: dataclasses.replace(real, dnu_cm1=dnu))
+    monkeypatch.setattr(bt, "KAPPA_DIR", tmp_path / "new")
+
+    memmaps, sample_outs = [], []
+    real_open = np.lib.format.open_memmap
+
+    def spy_open(*a, **k):
+        m = real_open(*a, **k)
+        if k.get("mode") == "w+":            # np.load(mmap_mode="r") reads through it too
+            memmaps.append((a, k, m))
+        return m
+    monkeypatch.setattr(np.lib.format, "open_memmap", spy_open)
+    real_sample = build_mod.sample_kappa
+
+    def spy_sample(recipe, out=None):
+        sample_outs.append(out)
+        return real_sample(recipe, out=out)
+    monkeypatch.setattr(build_mod, "sample_kappa", spy_sample)
+    new_calls = []
+    monkeypatch.setattr(build_mod, "sample_kappa_grid", _fake_sampler(new_calls, _random))
+    kappa, nu = bt.get_kappa(planet, kind)
+
+    if split:
+        assert len(memmaps) == 1 and len(new_calls) == 2
+        a, k, m = memmaps[0]
+        assert k["dtype"] == np.float32 and k["shape"] == bt.kappa_shape(planet, kind)
+        assert sample_outs == [m]            # the pieces went into the memmap
+        assert isinstance(kappa, np.memmap)  # read back from the file
+    else:
+        assert memmaps == [] and sample_outs == [None] and len(new_calls) == 1
+
+    # the frozen script, same dnu, same fake kernel
+    monkeypatch.setattr(np.lib.format, "open_memmap", real_open)
+    monkeypatch.setitem(p3.RECIPE, "dnu", dnu)
+    monkeypatch.setattr(p3, "SPLIT_GB", 0.0 if split else 1e9)
+    monkeypatch.setattr(p3, "KAPPA_DIR", tmp_path / "old")
+    old_calls = []
+    monkeypatch.setattr(old, "sample_kappa_grid", _fake_sampler(old_calls, _random))
+    want, want_nu = p3.get_kappa(planet, kind)
+    _same_calls(new_calls, old_calls, f"{planet}_{kind} kappa")
+    assert kappa.dtype == want.dtype == np.float32
+    assert np.array_equal(np.asarray(kappa), np.asarray(want))
+    assert np.array_equal(nu, want_nu)

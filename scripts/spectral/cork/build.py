@@ -175,10 +175,16 @@ def add_cia(recipe, kappa, nu):
     return kappa
 
 
-def sample_kappa(recipe):
+def sample_kappa(recipe, out=None):
     """Coupled kappa over ``sample_range(recipe)``, CIA added, as
     ``recipe.kappa_dtype``. Returns ``(kappa, nu_grid)``; kappa is
-    (nT, nP[, nX[, nC]], nNu)."""
+    (nT, nP[, nX[, nC]], nNu).
+
+    ``out``, if given, is an array of that shape and dtype (e.g. an
+    ``np.lib.format.open_memmap``) that each piece is written into as soon as
+    it is sampled, so only one piece is held in memory; it is returned as
+    kappa.
+    """
     calls = kappa_call_args(recipe)
     lo, hi = sample_range(recipe)
     nu = nu_grid(lo, hi, recipe.dnu_cm1)
@@ -186,10 +192,13 @@ def sample_kappa(recipe):
           f"nP={len(recipe.p_grid)}, nNu={len(nu)}) {lo:g}-{hi:g} cm^-1"
           + (f" in {len(calls)} pieces" if len(calls) > 1 else ""), flush=True)
     dtype = np.dtype(recipe.kappa_dtype)
-    if len(calls) == 1:
+    if out is not None and (out.dtype != dtype or out.shape[-1] != len(nu)):
+        raise ValueError(f"out must be {dtype} with {len(nu)} wavenumbers, "
+                         f"got {out.dtype} {out.shape}")
+    if len(calls) == 1 and out is None:
         kappa = add_cia(recipe, sample_kappa_grid(**calls[0]), calls[0]["nu_grid"])
         return (kappa if kappa.dtype == dtype else kappa.astype(dtype)), nu
-    out, i0 = None, 0
+    i0 = 0
     for kw in calls:
         k = add_cia(recipe, sample_kappa_grid(**kw), kw["nu_grid"])
         if out is None:

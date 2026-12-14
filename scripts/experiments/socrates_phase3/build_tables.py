@@ -118,7 +118,17 @@ def get_kappa(planet, kind):
         return kappa, nu_grid
     KAPPA_DIR.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp.npy")
-    # One piece or two (kappa_split_cm1), held as the recipe's kappa_dtype.
+    if r.kappa_split_cm1 is not None:
+        # Sample in two pieces (kappa_split_cm1) on the same dnu grid, writing
+        # each straight into a float32 memmap, to bound peak memory.
+        out = np.lib.format.open_memmap(tmp, mode="w+", dtype=np.float32,
+                                        shape=kappa_shape(planet, kind))
+        _, nu = gen.sample_kappa(r, out=out)
+        assert np.array_equal(nu, nu_grid)
+        out.flush()
+        del out
+        tmp.rename(path)
+        return np.load(path, mmap_mode="r"), nu_grid
     kappa, nu = gen.sample_kappa(r)
     assert np.array_equal(nu, nu_grid)
     np.save(tmp, kappa)
