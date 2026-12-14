@@ -22,6 +22,11 @@ fake in both the old and the new code.
   arguments, the fake returning seeded random kappa of the right shape. To keep
   the arrays small, every case but Titan runs at a coarser dnu, set the same
   way in the old and the new code; the real dnu is covered by the first test.
+
+Phase 3's own scripts, kept for its experiment tables, are checked against the
+frozen build_tables.py (f6784629) the same way: get_kappa for recipe R and the
+``nocont`` variant, the job list of each ``--variant``, and line_variants.py
+against the old driver's ``sample_kappa``/``write_table_from_kappa``.
 """
 from __future__ import annotations
 
@@ -449,18 +454,22 @@ def _new_build_tables():
     return mod
 
 
+@pytest.mark.parametrize("variant", ["default", "nocont"])
 @pytest.mark.parametrize("planet, kind, split", [
     ("trappist1e_hab1", "sw", True), ("trappist1e_hab2", "lw", False)])
-def test_build_tables_split_writes_through_memmap(planet, kind, split, monkeypatch, tmp_path):
+def test_build_tables_split_writes_through_memmap(planet, kind, split, variant,
+                                                  monkeypatch, tmp_path):
     """With kappa_split_cm1, build_tables.get_kappa samples each piece straight
     into a float32 ``open_memmap`` file (never one in-memory array), as the
-    frozen script did; without it, no memmap. Either way kappa equals the
-    frozen script's (coarse dnu, faked kernel)."""
+    frozen script did; without it, no memmap. Either way kappa, and the kappa
+    cache file name, equal the frozen script's (coarse dnu, faked kernel), for
+    recipe R and for the ``nocont`` variant (MT_CKD off)."""
     bt = _new_build_tables()
     dnu = COARSE_DNU[kind]
-    real = bt.recipe(planet, kind)
-    assert (real.kappa_split_cm1 is not None) == split
-    monkeypatch.setattr(bt, "recipe", lambda p, k: dataclasses.replace(real, dnu_cm1=dnu))
+    real_recipe = bt.recipe
+    assert (real_recipe(planet, kind).kappa_split_cm1 is not None) == split
+    monkeypatch.setattr(bt, "recipe", lambda p, k, v="default": dataclasses.replace(
+        real_recipe(p, k, v), dnu_cm1=dnu))
     monkeypatch.setattr(bt, "KAPPA_DIR", tmp_path / "new")
 
     memmaps, sample_outs = [], []
@@ -480,7 +489,8 @@ def test_build_tables_split_writes_through_memmap(planet, kind, split, monkeypat
     monkeypatch.setattr(build_mod, "sample_kappa", spy_sample)
     new_calls = []
     monkeypatch.setattr(build_mod, "sample_kappa_grid", _fake_sampler(new_calls, _random))
-    kappa, nu = bt.get_kappa(planet, kind)
+    kappa, nu = bt.get_kappa(planet, kind, variant)
+    assert {kw["include_mtckd_continuum"] for kw in new_calls} == {variant == "default"}
 
     if split:
         assert len(memmaps) == 1 and len(new_calls) == 2
@@ -494,12 +504,101 @@ def test_build_tables_split_writes_through_memmap(planet, kind, split, monkeypat
     # the frozen script, same dnu, same fake kernel
     monkeypatch.setattr(np.lib.format, "open_memmap", real_open)
     monkeypatch.setitem(p3.RECIPE, "dnu", dnu)
+    monkeypatch.setitem(p3.NOCONT_RECIPE, "dnu", dnu)
     monkeypatch.setattr(p3, "SPLIT_GB", 0.0 if split else 1e9)
     monkeypatch.setattr(p3, "KAPPA_DIR", tmp_path / "old")
     old_calls = []
     monkeypatch.setattr(old, "sample_kappa_grid", _fake_sampler(old_calls, _random))
-    want, want_nu = p3.get_kappa(planet, kind)
-    _same_calls(new_calls, old_calls, f"{planet}_{kind} kappa")
+    want, want_nu = p3.get_kappa(planet, kind, variant)
+    _same_calls(new_calls, old_calls, f"{planet}_{kind} {variant} kappa")
+    assert sorted(os.listdir(tmp_path / "new")) == sorted(os.listdir(tmp_path / "old"))
     assert kappa.dtype == want.dtype == np.float32
     assert np.array_equal(np.asarray(kappa), np.asarray(want))
     assert np.array_equal(nu, want_nu)
+
+
+def _socrates_files_or_skip(bt):
+    import spectral_text as st      # on sys.path once build_tables.py is loaded
+    for planet in bt.PLANETS:
+        for kind in ("lw", "sw"):
+            path = bt.socrates_path(st.PLANET_FILES[planet][kind])
+            if not path.exists():
+                pytest.skip(f"SOCRATES spectral file {path} not in the cache "
+                            "(CLIMT_SOCRATES_CACHE)")
+
+
+@pytest.mark.parametrize("variant", ["default", "soc_g32", "nocont"])
+def test_build_tables_jobs_match_frozen(variant):
+    """Every table build_tables.py writes, per --variant: the same file name,
+    band edges, g-points, SW band fluxes on SOCRATES's edges and edges source
+    as the frozen script (which reads its edges from the old registry)."""
+    bt = _new_build_tables()
+    _socrates_files_or_skip(bt)
+    assert bt.VARIANTS == p3.VARIANTS
+    n = 0
+    for planet in p3.PLANETS:
+        for kind in ("lw", "sw"):
+            new, want = bt.jobs_for(planet, kind, variant), p3.jobs_for(planet, kind, variant)
+            where = f"{planet}_{kind} {variant}"
+            assert len(new) == len(want), where
+            for (np_, ne, nn, nf, ns), (op, oe, on, of, os_) in zip(new, want):
+                if op.parent == p3.TABLE_DIR:
+                    op = bt.TABLE_DIR / op.name      # the frozen copy's TABLE_DIR is in tests/
+                assert np_ == op, where
+                _same(np.asarray(ne), np.asarray(oe), f"{where} {op.name} edges")
+                _same((nn, nf, ns), (on, of, os_), f"{where} {op.name}")
+                n += 1
+    assert n == {"default": 30, "soc_g32": 3, "nocont": 6}[variant]
+
+
+def _line_variants():
+    pytest.importorskip("linepyline")
+    import importlib.util
+    path = REPO / "scripts" / "experiments" / "socrates_phase3" / "line_variants.py"
+    spec = importlib.util.spec_from_file_location("_p3_line_variants", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+@pytest.mark.parametrize("planet, kind", [("trappist1e_hab2", "lw"), ("mars", "sw")])
+def test_line_variants_match_old_driver(planet, kind, monkeypatch, tmp_path):
+    """line_variants.py samples recipe R in one float64 piece over the union
+    range and writes the SOC-edged g8 table as it did through the old driver's
+    ``sample_kappa(planet, lo, hi, **RECIPE)`` and ``write_table_from_kappa``
+    (coarse dnu, faked kernel; linepyline's rtm is not wrapped here)."""
+    lv = _line_variants()
+    _socrates_files_or_skip(lv.bt)
+    dnu = COARSE_DNU[kind]
+    real_recipe = lv.bt.recipe
+    monkeypatch.setattr(lv.bt, "recipe", lambda p, k, v="default": dataclasses.replace(
+        real_recipe(p, k, v), dnu_cm1=dnu))
+    monkeypatch.setattr(lv.bt, "TABLE_DIR", tmp_path / "new")
+    monkeypatch.setattr(lv, "patch", lambda cutoff, pars: None)
+    new_calls, new_w = [], []
+    monkeypatch.setattr(build_mod, "sample_kappa_grid", _fake_sampler(new_calls, _random))
+    monkeypatch.setattr(build_mod, "write_lw_table", _recorder(new_w, "lw"))
+    monkeypatch.setattr(build_mod, "write_sw_table", _recorder(new_w, "sw"))
+    monkeypatch.chdir(tmp_path)
+    lv.build(planet, kind, "cut100", [])
+
+    old_calls, old_w = [], []
+    monkeypatch.setattr(old, "sample_kappa_grid", _fake_sampler(old_calls, _random))
+    monkeypatch.setattr(old, "write_lw_table", _recorder(old_w, "lw"))
+    monkeypatch.setattr(old, "write_sw_table", _recorder(old_w, "sw"))
+    monkeypatch.chdir(REPO)
+    lo, hi = p3.RANGES[kind]
+    kappa, nu = old.sample_kappa(planet, lo, hi, **dict(p3.RECIPE, dnu=dnu))
+    edges, flux, src = p3.soc_edges(planet, kind)
+    old.write_table_from_kappa(planet, kind, kappa, nu, edges, 8, "unused.nc",
+                               solar_band_flux=flux, attrs={})
+
+    _same_calls(new_calls, old_calls, f"{planet}_{kind} kappa")
+    assert len(new_w) == len(old_w) == 1
+    (nk, npath, nkw), (ok, _, okw) = new_w[0], old_w[0]
+    assert nk == ok == kind
+    assert Path(npath) == tmp_path / "new" / f"{planet}_{kind}_soc_g8_cut100.nc"
+    nkw, okw = dict(nkw), dict(okw)
+    assert "CO2 cutoff 100 cm^-1" in nkw.pop("attrs")["recipe"]
+    okw.pop("attrs")
+    _same(nkw, okw, f"{planet}_{kind} writer")
