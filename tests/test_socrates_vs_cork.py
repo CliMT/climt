@@ -14,6 +14,9 @@ Tests skip cleanly when the downloadable spectral-file sets are unavailable
 """
 from __future__ import annotations
 
+import os
+import sys
+
 import numpy as np
 import pytest
 import sympl
@@ -29,154 +32,89 @@ from climt import (
 from climt._components.cork import CorkLongwaveRadiation, CorkShortwaveRadiation
 from climt._core import initialization as _init
 
-_MARS_ORBIT_AU = 1.523679
+sys.path.insert(
+    0, os.path.join(os.path.dirname(__file__), "..", "scripts", "experiments", "socrates_phase3")
+)
+from columns import CASE_SETUP  # noqa: E402
+from columns import populate_case_state as _populate_case_state  # noqa: E402
+from columns import sync_shared_state as _sync_shared_state  # noqa: E402
 
+# Task 8 (2026-12-14): shipped defaults are g8 for LW and SW (DEFAULT_VARIANT in
+# tests/test_cork_table_variants.py). Each tolerance is the difference measured
+# with those tables (scripts/experiments/socrates_phase3/broadband_measure.py)
+# plus 10 %, rounded up. CORK g8 vs line-by-line and vs g32 is in
+# debug_data/socrates_phase3/REPORT.md ("g-point accuracy").
 CASES = {
     "trappist1e_hab1": {
-        "profile": "trappist1e",
-        "cork_lw": "trappist1e_hab1_lw",
-        "cork_sw": "trappist1e_hab1_sw",
-        "soc_lw": "sp_lw_17_trappist1e",
-        "soc_sw": "sp_sw_42_trappist1e",
-        "stellar_irradiance": 878.0,
-        "flux_adjustment": 1.0,
-        # Measured: OLR 190.29 vs 254.94 W/m^2 (|dOLR|=64.66), SW_atm_abs 167.03 vs
-        # 262.34 W/m^2 (|d|=95.31), SW_tot_abs 276.78 vs 540.29 W/m^2 (|d|=263.51),
-        # col Q_lw -1.24 vs -1.41 K/day (|d|=0.17), col Q_sw 1.29 vs 2.03 K/day (|d|=0.74),
-        # max|dQ_lw|=28.56 K/day, max|dQ_sw|=49.31 K/day.
-        "olr_tol_wm2": 75.0,
-        "sw_abs_atm_tol_wm2": 110.0,
-        "sw_abs_tot_tol_wm2": 290.0,
-        "col_lw_q_tol_k_day": 0.5,
-        "col_sw_q_tol_k_day": 1.5,
-        "max_lw_q_tol_k_day": 35.0,
-        "max_sw_q_tol_k_day": 60.0,
+        # Measured: OLR 260.33 vs 254.94 (|d| 5.39), SW_atm 255.83 vs 262.34 (|d| 6.50),
+        # SW_tot 533.55 vs 540.29 (|d| 6.74) W/m^2; col Q_lw |d| 0.133, col Q_sw |d| 0.050,
+        # max|dQ_lw| 2.12 (surface layer), max|dQ_sw| 1.69 (240 Pa) K/day.
+        "olr_tol_wm2": 6.0,
+        "sw_abs_atm_tol_wm2": 7.2,
+        "sw_abs_tot_tol_wm2": 7.5,
+        "col_lw_q_tol_k_day": 0.15,
+        "col_sw_q_tol_k_day": 0.06,
+        "max_lw_q_tol_k_day": 2.4,
+        "max_sw_q_tol_k_day": 1.9,
         "reason": (
-            "CORK 4-band/2-gpt Gauss-Legendre smears 15um CO2/H2O into the IR window "
-            "(-64.7 W/m^2 OLR, +51 K/day top SW), solar_source/ngpt halves TOA SW "
-            "(310.4 vs 620.8 W/m^2), and CORK omits <3250 cm^-1 stellar flux."
+            "OLR: CORK g8 is +3.0 and SOCRATES -2.4 W/m^2 from line-by-line (257.3). "
+            "SW: CORK has no stellar flux below 3250 cm^-1 (its 878 W/m^2 is spread over "
+            "its own bands), SOCRATES has 11-14 % there."
         ),
     },
     "trappist1e_hab2": {
-        "profile": "trappist1e_hab2",
-        "cork_lw": "trappist1e_hab2_lw",
-        "cork_sw": "trappist1e_hab2_sw",
-        "soc_lw": "sp_lw_17_dsa_mars",
-        "soc_sw": "sp_sw_42_dsa_mars_trappist1",
-        "stellar_irradiance": 878.0,
-        "flux_adjustment": 1.0,
-        # Measured: OLR 249.12 vs 224.05 W/m^2 (|dOLR|=25.07), SW_atm_abs 103.07 vs
-        # 202.75 W/m^2 (|d|=99.68), SW_tot_abs 257.47 vs 522.14 W/m^2 (|d|=264.68),
-        # col Q_lw -0.46 vs -0.90 K/day (|d|=0.44), col Q_sw 0.94 vs 1.86 K/day (|d|=0.91),
-        # max|dQ_lw|=11.41 K/day, max|dQ_sw|=145.81 K/day.
-        "olr_tol_wm2": 35.0,
-        "sw_abs_atm_tol_wm2": 115.0,
-        "sw_abs_tot_tol_wm2": 290.0,
-        "col_lw_q_tol_k_day": 1.0,
-        "col_sw_q_tol_k_day": 1.5,
-        "max_lw_q_tol_k_day": 18.0,
-        "max_sw_q_tol_k_day": 170.0,
+        # Measured: OLR 266.56 vs 224.05 (|d| 42.51), SW_atm 157.04 vs 202.75 (|d| 45.71),
+        # SW_tot 504.79 vs 522.14 (|d| 17.35) W/m^2; col Q_lw |d| 0.262, col Q_sw |d| 0.418,
+        # max|dQ_lw| 4.86 (237 Pa), max|dQ_sw| 7.18 (1010 Pa) K/day.
+        # With g2 the SW_atm gap was 8.2: g2's +38.5 W/m^2 quadrature error (vs g32) hid it.
+        "olr_tol_wm2": 47.0,
+        "sw_abs_atm_tol_wm2": 51.0,
+        "sw_abs_tot_tol_wm2": 19.5,
+        "col_lw_q_tol_k_day": 0.3,
+        "col_sw_q_tol_k_day": 0.47,
+        "max_lw_q_tol_k_day": 5.4,
+        "max_sw_q_tol_k_day": 8.0,
         "reason": (
-            "CORK Hab2 omits CO2-CO2 CIA and uses 2-gpt quadrature (+25.1 W/m^2 OLR, "
-            "+176.6 vs +30.7 K/day top SW), solar_source/ngpt halves TOA SW "
-            "(310.4 vs 620.8 W/m^2), and CORK omits <3250 cm^-1 stellar flux."
+            "OLR: CORK g8 is +0.6 W/m^2 from line-by-line. SOCRATES's CO2-CO2 continuum, "
+            "which CORK lacks, explains its continuum bands (no_continuum copy: OLR 239.15). "
+            "In the CO2 line bands CORK agrees with line-by-line, so the gap lies between "
+            "SOCRATES and line-by-line; linepyline's 25 cm^-1 CO2 line cut-off accounts for "
+            "part of it (line-by-line OLR 266 -> 258 W/m^2 with a 100 cm^-1 cut-off). The rest "
+            "is open and passes to stage 3 of the unified spectral builder. SW: CORK has no "
+            "stellar flux below 3250 cm^-1, and the cut-off plus all CO2 isotopologues remove "
+            "part of the SW gap. See debug_data/socrates_phase3/REPORT.md, 'Band by band'."
         ),
     },
     "mars": {
-        "profile": "mars",
-        "cork_lw": "mars_lw",
-        "cork_sw": "mars_sw",
-        "soc_lw": "sp_lw_17_dsa_mars_so2",
-        "soc_sw": "sp_sw_42_dsa_mars_sun_so2",
-        "stellar_irradiance": 1361.0,
-        "flux_adjustment": (1.0 / _MARS_ORBIT_AU) ** 2,
-        # Measured: OLR 132.82 vs 120.56 W/m^2 (|dOLR|=12.26), SW_atm_abs 0.000 vs
-        # 4.63 W/m^2 (|d|=4.63), SW_tot_abs 310.73 vs 311.78 W/m^2 (|d|=1.05),
-        # col Q_lw -0.007 vs -4.48 K/day (|d|=4.48), col Q_sw 0.000 vs +3.33 K/day (|d|=3.33),
-        # max|dQ_lw|=42.31 K/day, max|dQ_sw|=128.27 K/day.
-        "olr_tol_wm2": 20.0,
-        "sw_abs_atm_tol_wm2": 10.0,
-        "sw_abs_tot_tol_wm2": 5.0,
-        "col_lw_q_tol_k_day": 6.0,
-        "col_sw_q_tol_k_day": 5.0,
-        "max_lw_q_tol_k_day": 55.0,
-        "max_sw_q_tol_k_day": 150.0,
+        # Measured: OLR 122.25 vs 120.56 (|d| 1.69), SW_atm 9.30 vs 4.63 (|d| 4.67),
+        # SW_tot 313.21 vs 311.78 (|d| 1.43) W/m^2; col Q_lw |d| 1.29, col Q_sw |d| 3.35,
+        # max|dQ_lw| 41.2 and max|dQ_sw| 127.8 K/day, both in the top layer (1.1 Pa).
+        "olr_tol_wm2": 1.9,
+        "sw_abs_atm_tol_wm2": 5.2,
+        "sw_abs_tot_tol_wm2": 1.6,
+        "col_lw_q_tol_k_day": 1.45,
+        "col_sw_q_tol_k_day": 3.7,
+        "max_lw_q_tol_k_day": 46.0,
+        "max_sw_q_tol_k_day": 141.0,
         "reason": (
-            "CORK mars_lw/mars_sw mislabel Chaverot X_CO2 as h2o_vmr_grid, evaluating "
-            "~10 ppm CO2 at Mars q=1e-5 (nearly transparent: OLR=sigma*Ts^4=132.82 "
-            "W/m^2, SW atm abs=0.000 W/m^2)."
+            "Broadband fluxes agree within 2 W/m^2 except SW atmospheric absorption "
+            "(CORK 2x SOCRATES); band by band every SW band agrees within 0.7 W/m^2. The main "
+            "LW gap is band 7 (570-750 cm^-1); a 100 cm^-1 CO2 cut-off plus all isotopologues "
+            "remove about half of it (53 %, a marginal attribution); see "
+            "debug_data/socrates_phase3/REPORT.md, 'Band by band'. The maxima sit in the 1.1 Pa top layer, "
+            "where a few mW/m^2 of flux divergence is tens of K/day; CORK SW g8 itself is "
+            "31 K/day from g32 there."
         ),
     },
 }
 
 
-def _sync_shared_state(src: dict, dst: dict) -> dict:
-    """Copy atmospheric/surface fields without overwriting band-dimensioned arrays."""
-    out = {k: (v.copy() if hasattr(v, "copy") else v) for k, v in dst.items()}
-    for key, val in src.items():
-        if key not in out:
-            continue
-        dims = getattr(val, "dims", ())
-        if "num_longwave_bands" in dims or "num_shortwave_bands" in dims:
-            continue
-        out[key] = val.copy() if hasattr(val, "copy") else val
-    return out
+def _measure(case):
+    """CORK and SOCRATES broadband numbers for one case (default tables).
 
-
-def _populate_case_state(case: str, state: dict, flux_adjustment: float) -> None:
-    """Populate CORK/SOCRATES test column profile and composition for ``case``."""
-    state["zenith_angle"].values[:] = np.pi / 4
-    state["flux_adjustment_for_earth_sun_distance"].values[()] = flux_adjustment
-    for albedo_key in (
-        "surface_albedo_for_direct_shortwave",
-        "surface_albedo_for_diffuse_shortwave",
-        "surface_albedo_for_direct_near_infrared",
-        "surface_albedo_for_diffuse_near_infrared",
-    ):
-        state[albedo_key].values[:] = 0.25
-
-    if case == "trappist1e_hab1":
-        p_mid = state["air_pressure"].values[:, 0, 0]
-        state["air_temperature"].values[:, 0, 0] = np.maximum(
-            180.0, 288.0 * (p_mid / 1e5) ** 0.171
-        )
-        state["surface_temperature"].values[:] = 288.0
-        state["specific_humidity"].values[:, 0, 0] = np.maximum(
-            0.01 * (p_mid / 1e5) ** 3, 3e-6
-        )
-        state["mole_fraction_of_carbon_dioxide_in_air"].values[:] = 400e-6
-        state["mole_fraction_of_nitrogen_in_air"].values[:] = 1.0 - 400e-6
-    elif case == "trappist1e_hab2":
-        p_mid = state["air_pressure"].values[:, 0, 0]
-        state["air_temperature"].values[:, 0, 0] = np.maximum(
-            180.0, 288.0 * (p_mid / 1e5) ** (188.92 / 850.0 * 0.6)
-        )
-        state["surface_temperature"].values[:] = 288.0
-        state["specific_humidity"].values[:] = 0.0
-        state["mole_fraction_of_carbon_dioxide_in_air"].values[:] = 1.0
-        state["mole_fraction_of_nitrogen_in_air"].values[:] = 0.0
-        state["mole_fraction_of_argon_in_air"].values[:] = 0.0
-    elif case == "mars":
-        p_int = np.geomspace(610.0, 1.0, 31)
-        p_mid = np.sqrt(p_int[:-1] * p_int[1:])
-        state["air_pressure_on_interface_levels"].values[:, 0, 0] = p_int
-        state["air_pressure"].values[:, 0, 0] = p_mid
-        state["surface_air_pressure"].values[:] = 610.0
-        state["air_temperature"].values[:, 0, 0] = np.maximum(
-            140.0, 215.0 * (p_mid / 610.0) ** (191.8 / 735.0 * 0.5)
-        )
-        state["surface_temperature"].values[:] = 220.0
-        state["specific_humidity"].values[:] = 1e-5
-        state["mole_fraction_of_carbon_dioxide_in_air"].values[:] = 0.9532
-        state["mole_fraction_of_nitrogen_in_air"].values[:] = 0.027
-        state["mole_fraction_of_argon_in_air"].values[:] = 0.016
-    else:
-        raise ValueError(f"Unknown case {case!r}")
-
-
-@pytest.mark.parametrize("case", ["trappist1e_hab1", "trappist1e_hab2", "mars"])
-def test_broadband_against_cork(case):
-    cfg = CASES[case]
+    Skips when the SOCRATES spectral set is unavailable.
+    """
+    cfg = CASE_SETUP[case]
     prev_lw_bands = _init._num_longwave_bands
     prev_sw_bands = _init._num_shortwave_bands
     orig_stellar = sympl.get_constant("stellar_irradiance", "W/m^2")
@@ -235,28 +173,32 @@ def test_broadband_against_cork(case):
         assert olr_s > 0.0 and olr_c > 0.0
         assert sw_atm_s > 0.0 and sw_tot_s > 0.0
 
-        assert abs(olr_c - olr_s) <= cfg["olr_tol_wm2"], cfg["reason"]
-        assert abs(sw_atm_c - sw_atm_s) <= cfg["sw_abs_atm_tol_wm2"], cfg["reason"]
-        assert abs(sw_tot_c - sw_tot_s) <= cfg["sw_abs_tot_tol_wm2"], cfg["reason"]
-        assert (
-            abs(float(np.sum(weights * (q_lw_c - q_lw_s))))
-            <= cfg["col_lw_q_tol_k_day"]
-        ), cfg["reason"]
-        assert (
-            abs(float(np.sum(weights * (q_sw_c - q_sw_s))))
-            <= cfg["col_sw_q_tol_k_day"]
-        ), cfg["reason"]
-        assert (
-            float(np.max(np.abs(q_lw_c - q_lw_s))) <= cfg["max_lw_q_tol_k_day"]
-        ), cfg["reason"]
-        assert (
-            float(np.max(np.abs(q_sw_c - q_sw_s))) <= cfg["max_sw_q_tol_k_day"]
-        ), cfg["reason"]
+        return {
+            "olr": (olr_c, olr_s),
+            "sw_abs_atm": (sw_atm_c, sw_atm_s),
+            "sw_abs_tot": (sw_tot_c, sw_tot_s),
+            "col_lw_q": abs(float(np.sum(weights * (q_lw_c - q_lw_s)))),
+            "col_sw_q": abs(float(np.sum(weights * (q_sw_c - q_sw_s)))),
+            "max_lw_q": float(np.max(np.abs(q_lw_c - q_lw_s))),
+            "max_sw_q": float(np.max(np.abs(q_sw_c - q_sw_s))),
+            "p_max_lw_q": float(state_s["air_pressure"].values[np.argmax(np.abs(q_lw_c - q_lw_s)), 0, 0]),
+            "p_max_sw_q": float(state_s["air_pressure"].values[np.argmax(np.abs(q_sw_c - q_sw_s)), 0, 0]),
+        }
     finally:
         sympl.set_constant("stellar_irradiance", orig_stellar, "W/m^2")
         reset_atmospheric_properties()
         _init._num_longwave_bands = prev_lw_bands
         _init._num_shortwave_bands = prev_sw_bands
+
+@pytest.mark.parametrize("case", ["trappist1e_hab1", "trappist1e_hab2", "mars"])
+def test_broadband_against_cork(case):
+    cfg = CASES[case]
+    m = _measure(case)
+    for key in ("olr", "sw_abs_atm", "sw_abs_tot"):
+        c, s = m[key]
+        assert abs(c - s) <= cfg[f"{key}_tol_wm2"], f"{key}: {c:.2f} vs {s:.2f}; {cfg['reason']}"
+    for key in ("col_lw_q", "col_sw_q", "max_lw_q", "max_sw_q"):
+        assert m[key] <= cfg[f"{key}_tol_k_day"], f"{key}: {m[key]:.3f}; {cfg['reason']}"
 
 
 def test_cork_sw_misses_flux_below_3250_cm():

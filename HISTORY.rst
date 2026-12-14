@@ -5,6 +5,23 @@ History
 Unreleased
 ----------
 
+* **CORK band edges (SOCRATES Phase 3)** — user-visible changes:
+
+  - Earth CORK LW results change: H2O is now interpolated in log-k on a
+    10-node H2O grid. For example, moist RCE goes from 279.79 K to 278.06 K,
+    and the modelling tour's runaway threshold moves from about +5 % to
+    between +7 and +8 % sunlight.
+  - The default TRAPPIST-1e Hab1, Hab2 and Mars tables are now the 8 g-point
+    (``_g8``) variants: more accurate (mean |dQ| against line-by-line, g2 to
+    g8, Hab1 0.38 to 0.29, Hab2 0.43 to 0.07, Mars 5.18 to 0.89 K/day) and
+    about 2x slower per call (2.1 to 4.0 ms). ``_g2`` and ``_g8`` variants
+    ship alongside.
+  - The SW solar source of CORK tables is no longer divided by the number of
+    g-points.
+  - ``get_default_state`` sizes band dimensions from the components passed,
+    and raises ``ValueError`` when they declare different band counts;
+    before, the last-built component silently won.
+
 * **SOCRATES 25.11 radiation** — new ``SocratesLongwave`` and
   ``SocratesShortwave`` components (in ``climt._components.socrates``,
   exported from ``climt``) wrapping the Met Office SOCRATES 25.11 two-stream

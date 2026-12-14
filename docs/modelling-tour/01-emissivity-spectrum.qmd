@@ -216,7 +216,7 @@ top of the atmosphere was emitted by the ground and the lowest kilometre or so,
 and barely intercepted on the way out. Not quite the surface, though — the 4 K
 deficit is water vapour's weak continuum absorption, and
 [page 2](02-window-measured.qmd) measures it. Notice that the window is not flat:
-it peaks at 285.5 K around 990 cm⁻¹ and sags towards 281 K at its 800 cm⁻¹ edge.
+it peaks at 285.6 K around 990 cm⁻¹ and sags towards 282 K at its 800 cm⁻¹ edge.
 At 14 bands that structure was three flat steps.
 
 So the payoff. Your ε is a single number averaged over a curve whose brightness
@@ -282,14 +282,14 @@ for name, lim_, olr_, tb_ in [("14-band (shipped)", l_coarse, olr_coarse, tb_coa
               f"OLR {olr_[b]:6.2f} W/m2   T_b {tb_[b]:6.1f} K")
 ```
 
-The one wide band reports 300 K. Split it in four and the pieces come back at 266,
-280, 290 and 279 K — none of them 300, and only one of them still above the
+The one wide band reports 300 K. Split it in four and the pieces come back at 267,
+280, 290 and 281 K — none of them 300, and only one of them still above the
 surface. The artifact shrinks as the bands narrow, exactly as it should, because
 it was never a fact about the atmosphere: it was a band-mean quantity pushed
 through a nonlinear inversion.
 
 Which is also why the left-hand panel matters here. Everything above 1800 cm⁻¹
-carries 3.8 W m⁻² of the 246, because at terrestrial temperatures there is almost
+carries 4.0 W m⁻² of the 251, because at terrestrial temperatures there is almost
 nothing to emit that far out. The diagnostic goes nonsensical exactly where the
 energy is negligible — so the OLR, the number the climate actually cares about, is
 unharmed. Read the two panels together and you get the working rule: a brightness
@@ -345,13 +345,13 @@ mid-levels.
 2. **Where does the greenhouse effect come from?** The printed number is
    σT⁴ − OLR. Compute it band by band with
    `planck_flux(nu, T_SURF) * width - olr_band` and sort the result. Which bands
-   supply most of the 144 W m⁻²? One band comes out slightly negative — which, and
+   supply most of the 139 W m⁻²? One band comes out slightly negative — which, and
    why? (The collapsed note above is the clue.)
 
 3. **Rerun the whole page at 14 bands.** `spectrum_table(prefer_hires=False)`
    returns the shipped table, so changing one line in the first cell redraws
    every figure at the coarse resolution. The OLR moves by 0.2 W m⁻² and the
-   window brightness temperature by 0.1 K. Which claims on this page survive that
+   window brightness temperature by 0.05 K. Which claims on this page survive that
    change untouched, and which were statements about the table rather than about
    the atmosphere?
 

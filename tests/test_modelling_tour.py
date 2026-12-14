@@ -370,12 +370,12 @@ def _page3_column(soundings, spectra, table=LOW_RES, humidity_scale=1.0, nz=60):
 
 @pytest.mark.slow
 @pytest.mark.parametrize("table, n_levels, min_span, max_core_pa", [
-    pytest.param(LOW_RES, 12, 100.0, 2000.0, id="14band"),
-    # The numbers page 3 quotes in prose: forty-six of the fifty-six bands have
-    # a tau* = 1 level, and those levels run 1.3 hPa to 1005 hPa -- a factor of
-    # 770. The core reaches 46 hPa because the 56-band table resolves the band's
+    pytest.param(LOW_RES, 11, 100.0, 2000.0, id="14band"),
+    # The numbers page 3 quotes in prose: forty-five of the fifty-six bands have
+    # a tau* = 1 level, and those levels run 1.3 hPa to 975 hPa -- a factor of
+    # 750. The core reaches 46 hPa because the 56-band table resolves the band's
     # outer wing at 630-648, which the 14-band table averages away.
-    pytest.param(HI_RES, 46, 700.0, 5000.0, id="56band",
+    pytest.param(HI_RES, 45, 700.0, 5000.0, id="56band",
                  marks=pytest.mark.skipif(
                      HI_RES == _TABLES.FALLBACK,
                      reason="the 56-band spectrum table asset is not present")),
@@ -405,34 +405,35 @@ def test_page3_radiating_levels_are_a_distribution_not_a_height(
 @pytest.mark.slow
 @pytest.mark.skipif(HI_RES == _TABLES.FALLBACK,
                     reason="the 56-band spectrum table asset is not present")
-def test_page3_nine_of_the_eleven_window_bands_have_no_radiating_level(
+def test_page3_ten_of_the_thirteen_window_bands_have_no_radiating_level(
         soundings, spectra):
     """Page 3 states the count outright, so the count is what gets asserted.
 
-    The two exceptions are 800-845 and 1130-1155 cm^-1 at the window's edges,
-    whose column tau only just scrapes past 1/D, so their "radiating level"
-    lands at or below the bottom model layer and has degenerated into "the
-    ground". Page 2 measured the same eleven bands as the window.
+    The three exceptions are 1130-1155, 1155-1180 and 1180-1198 cm^-1 at the
+    window's upper edge, whose column tau only just scrapes past 1/D, so their
+    "radiating level" lands in the lowest kilometre or so and has degenerated
+    into "the ground". Page 2 measured the same thirteen bands as the window.
     """
     col = _page3_column(soundings, spectra, table=HI_RES)
     limits, p_emit = col["limits"], col["p_emit"]
-    window = (limits[:, 0] >= 800.0) & (limits[:, 1] <= 1155.0)
+    window = (limits[:, 0] >= 800.0) & (limits[:, 1] <= 1198.0)
 
-    assert window.sum() == 11
-    assert np.isnan(p_emit[window]).sum() == 9
-    # The two that do have one are at the edges, and both sit near the ground.
+    assert window.sum() == 13
+    assert np.isnan(p_emit[window]).sum() == 10
+    # The three that do have one are at the upper edge, all near the ground.
     edge = limits[window][np.isfinite(p_emit[window])]
-    np.testing.assert_allclose(edge, [[800.0, 845.0], [1130.0, 1155.0]])
+    np.testing.assert_allclose(edge, [[1130.0, 1155.0], [1155.0, 1180.0],
+                                      [1180.0, 1197.5]], atol=0.6)
     assert np.nanmin(p_emit[window]) > 9e4        # Pa: at or below the surface layer
 
 
 @pytest.mark.slow
 @pytest.mark.parametrize("table, n_below_weighted, n_below_level, max_bias, min_corr", [
-    pytest.param(LOW_RES, 0, 1, 45.0, 0.9, id="14band"),
+    pytest.param(LOW_RES, 0, 0, 45.0, 0.9, id="14band"),
     # Page 3 names all six: three window-edge bands whose level degenerates into
     # the ground, and the three saturated core bands emitting from an isothermal
     # 200 K stratosphere, where "the temperature at tau* = 1" barely constrains.
-    # The miss is larger here (the page quotes +13, +25 and +80 K) because the
+    # The miss is larger here (the page quotes +15, +25 and +80 K) because the
     # narrower bands separate the strongly and weakly absorbing g-points that
     # the 14-band table averages together.
     pytest.param(HI_RES, 3, 6, 90.0, 0.85, id="56band",
@@ -1823,9 +1824,10 @@ def test_page9_latent_flux_exceeds_sensible_over_a_saturated_surface(
     """Page 9's headline claim, at this column's own converged temperature.
 
     The spec phrases it "over a saturated ~288 K surface". Measured: the
-    column converges at 286.21 K with a Bowen ratio of 0.20 (30-day means,
-    1000 days, dt 1 h), so the claim holds as the spec states it. The page
-    quotes both.
+    column converges at 283.99 K with a Bowen ratio of 0.28 (30-day means,
+    1000 days, dt 1 h; 286.21 K and 0.20 before the log-k H2O
+    interpolation and 10-node Earth table, SOCRATES Phase 3, 2026-12-14).
+    The page quotes both.
     """
     _, _, state, record = page9_equilibrium
     with _unyt_backend_restored():
@@ -1834,12 +1836,12 @@ def test_page9_latent_flux_exceeds_sensible_over_a_saturated_surface(
     bowen = _bowen(record, 30.0)
 
     assert abs(imbalance) < 0.5, f"TOA imbalance {imbalance:+.3f} W/m^2"
-    assert 286.0 < surface < 292.0, (
-        f"converged surface {surface:.2f} K -- the page quotes 286.21 K")
+    assert 282.0 < surface < 288.0, (
+        f"converged surface {surface:.2f} K -- the page quotes 283.99 K")
     assert bowen < 1.0, (
         f"Bowen ratio {bowen:.2f} at surface {surface:.1f} K -- over a "
         "saturated surface the latent flux should dominate")
-    assert 0.15 < bowen < 0.25, f"Bowen ratio {bowen:.3f}; the page quotes 0.20"
+    assert 0.22 < bowen < 0.34, f"Bowen ratio {bowen:.3f}; the page quotes 0.28"
 
 
 @pytest.mark.slow
@@ -1944,18 +1946,19 @@ def test_page9_the_surface_supplies_a_greenhouse_and_a_deeper_mixed_layer(
         page9_equilibrium):
     """Two converged comparisons against the same column over a dry surface.
 
-    Measured: dry 266.69 K against moist 286.21 K, the water-vapour
-    greenhouse the surface supplied; and a boundary layer about 8.1 km deep
-    dry and 12.0 km moist (medians, a habit from when the depth jumped for
+    Measured: dry 266.69 K against moist 283.99 K (17.3 K; 19.5 K before
+    the log-k H2O interpolation and 10-node Earth table, 2026-12-14), the
+    water-vapour greenhouse the surface supplied; and a boundary layer
+    about 8.1 km deep dry and 11.9 km moist (medians, a habit from when the depth jumped for
     single steps; it now holds steady).
     """
     with _unyt_backend_restored():
         _, _, _, dry = _page9_run(PAGE9_STEPS, surface_relative_humidity=0.0)
     moist = page9_equilibrium[3]
     warming = moist.mean("ts") - dry.mean("ts")
-    assert 18.0 < warming < 28.0, (
+    assert 14.0 < warming < 24.0, (
         f"moist minus dry surface temperature {warming:.2f} K -- the page "
-        "quotes about 20 K")
+        "quotes about 17 K")
 
     def median_depth(record):
         days = record["days"]
@@ -3378,9 +3381,9 @@ def test_describe_adds_the_moist_lines_only_for_moist_states(states):
         _, dry = states.load(str(DATA / "rce_dry_equilibrium.npz"),
                              generator.dry_components(), grid_state=grid)
     moist_text, dry_text = states.describe(moist), states.describe(dry)
-    assert "379000 steps at dt = 5 min" in moist_text
+    assert "312600 steps at dt = 5 min" in moist_text
     assert "surface RH     100 %" in moist_text
-    assert "settled TOA    -0.446 W/m^2" in moist_text
+    assert "settled TOA    -0.510 W/m^2" in moist_text
     assert "3650 steps at dt = 12.0 h" in dry_text
     # The dry file records its settled TOA as well (the generator writes it
     # for both); only the surface humidity and the perturbation are moist.
@@ -3398,20 +3401,19 @@ def test_page12_headline_cells_print_what_the_page_says(monkeypatch, capsys):
 
     for text in ("'CorkLongwaveRadiation', 'SlabSurface', "
                  "'EmanuelConvectionPython', 'UnytRelaxation'",
-                 "379000 steps at dt = 5 min",
-                 "settled TOA    -0.446 W/m^2",
-                 "surface_temperature     279.79",
-                 "toa_imbalance            -0.44",
+                 "312600 steps at dt = 5 min",
+                 "settled TOA    -0.510 W/m^2",
+                 "surface_temperature     278.06",
+                 "toa_imbalance            -0.50",
                  "dry surface (p. 11)     266.62",
                  "adjusted layer      1010 to 911 hPa, lapse rate 9.76 K/km, "
-                 "relative humidity 41 to 67 %",
-                 "above it, to 500    lapse rate 8.85 K/km (page 11's dry "
-                 "column: 9.76); the moist adiabat there 7.2 to 9.5",
-                 "(274.7 K): 6.31 K/km; it passes 6.5 at 968 hPa, where "
-                 "T = 271.3 K",
-                 "(279.8 K): 7.23 K/km on average to 500 hPa, where it is "
-                 "240.9 K and this column 228.1 K",
-                 "+13.17 K"):
+                 "relative humidity 40 to 66 %",
+                 "above it, to 500    lapse rate 8.95 K/km (page 11's dry "
+                 "column: 9.76); the moist adiabat there 7.4 to 9.5",
+                 "(272.8 K): 6.53 K/km; already steeper than 6.5",
+                 "(278.1 K): 7.48 K/km on average to 500 hPa, where it is "
+                 "238.2 K and this column 226.2 K",
+                 "+11.43 K"):
         assert text in out, f"{text!r} not printed:\n{out}"
     assert (namespace["bottom"], namespace["top"]) == (0, 5)
 
@@ -3438,7 +3440,7 @@ def test_page12_lapse_rate_relaxes_toward_the_moist_adiabat(soundings):
     assert np.all(np.abs(lapse[0:5] - DRY_ADIABAT_K_PER_KM) < 0.01), (
         "the adjusted layer should be on the dry adiabat")
     assert moist[band].mean() < lapse[band].mean() < DRY_ADIABAT_K_PER_KM - 0.5
-    assert lapse[band].mean() == pytest.approx(8.85, abs=0.005)
+    assert lapse[band].mean() == pytest.approx(8.95, abs=0.005)
     p_mid = np.sqrt(p[:-1] * p[1:]) / 100.0
     upper = (p_mid < 700.0) & (p_mid > 240.0)
     assert np.all(np.abs(lapse[upper] - moist[upper]) < 0.3), (
@@ -3456,7 +3458,7 @@ def test_page12_moist_column_is_warmer_than_the_dry_one(states):
                                generator.moist_components(), grid_state=grid)
     difference = (float(moist["surface_temperature"].values.ravel()[0])
                   - float(dry["surface_temperature"].values.ravel()[0]))
-    assert difference == pytest.approx(13.17, abs=0.005)
+    assert difference == pytest.approx(11.43, abs=0.005)
 
 
 def test_page12_knob_cell_takes_the_warming_apart(monkeypatch, capsys):
@@ -3467,13 +3469,13 @@ def test_page12_knob_cell_takes_the_warming_apart(monkeypatch, capsys):
         _page_cells(PAGE12_PAGE, (0, 1, 4), monkeypatch)
     out = capsys.readouterr().out
     for text in ("CO2            660.0 ppm",
-                 "157800 steps at dt = 5 min",
+                 "198400 steps at dt = 5 min",
                  "perturbed from rce_moist_equilibrium.npz "
-                 "(saved 2026-09-28T17:18:51)",
-                 "+2.10 K file to file; +2.09 K between",
-                 "forcing, CO2 doubled and nothing else   +4.61 W/m^2",
-                 "(+4.18 per K)", "(-1.99 per K)",
-                 "warming if the vapour had not changed   +1.10 K"):
+                 "(saved 2026-12-14T00:46:47)",
+                 "+2.07 K file to file; +2.06 K between",
+                 "forcing, CO2 doubled and nothing else   +4.59 W/m^2",
+                 "(+4.06 per K)", "(-1.85 per K)",
+                 "warming if the vapour had not changed   +1.13 K"):
         assert text in out, f"{text!r} not printed:\n{out}"
 
 
@@ -3512,11 +3514,11 @@ def test_page12_budget_cell_closes_the_moisture_budget(monkeypatch, capsys):
     with _unyt_backend_restored():
         namespace = _page_cells(PAGE12_PAGE, range(4), monkeypatch)
     out = capsys.readouterr().out
-    for text in ("precipitation    2.56 mm/day  (Emanuel 2.56, grid-scale "
+    for text in ("precipitation    2.32 mm/day  (Emanuel 2.32, grid-scale "
                  "0.00)",
-                 "evaporation      2.56 mm/day",
+                 "evaporation      2.31 mm/day",
                  "P - E           +0.00 mm/day",
-                 "sensible 34.0, latent 74.0 W/m^2: Bowen ratio 0.46",
+                 "sensible 34.9, latent 67.0 W/m^2: Bowen ratio 0.52",
                  "where the grid-scale condensation heats (K/day):\n\n",
                  "column enthalpy added: adjustment +0.23, condensation "
                  "-0.00 W/m^2"):
@@ -3530,24 +3532,24 @@ def test_page12_budget_cell_closes_the_moisture_budget(monkeypatch, capsys):
 @pytest.mark.slow
 def test_page12_timestep_cell_moves_emanuel_not_the_column(monkeypatch,
                                                            capsys):
-    """Cell 5: at 10 min Emanuel's rain falls by 8 % over the two days; the
+    """Cell 5: at 10 min Emanuel's rain falls by 9 % over the two days; the
     column hardly moves."""
     with _unyt_backend_restored():
         _page_cells(PAGE12_PAGE, (0, 1, 3, 5), monkeypatch)
     out = capsys.readouterr().out
-    for text in ("surface temperature (K)    279.79   279.83",
-                 "precipitation (mm/day)       2.56     2.36",
-                 "  from Emanuel              2.560    2.360",
-                 "evaporation (mm/day)         2.56     2.43",
-                 "TOA imbalance (W/m^2)       -0.44    -0.78",
-                 "largest difference: -0.31 K at 836 hPa"):
+    for text in ("surface temperature (K)    278.06   278.10",
+                 "precipitation (mm/day)       2.32     2.11",
+                 "  from Emanuel              2.316    2.104",
+                 "evaporation (mm/day)         2.31     2.18",
+                 "TOA imbalance (W/m^2)       -0.50    -1.01",
+                 "largest difference: -0.33 K at 836 hPa"):
         assert text in out, f"{text!r} not printed:\n{out}"
 
 
 @pytest.mark.slow
 def test_page12_thirty_day_means_the_page_quotes():
     """The 30-day numbers page 12 quotes for the base state
-    (``tour_page12_measurements.py month``): P and E 2.56 mm/day, all of it
+    (``tour_page12_measurements.py month``): P and E 2.32 mm/day, all of it
     Emanuel's, the Bowen ratio, and the lapse rates."""
     with _unyt_backend_restored():
         tendencies, steppers, state, provenance = _page12_equilibrium()
@@ -3572,10 +3574,10 @@ def test_page12_thirty_day_means_the_page_quotes():
     T = record["air_temperature"].mean(axis=0)
     dz = (287.0 * 0.5 * (T[:-1] + T[1:]) / 9.80665) * np.log(p[:-1] / p[1:])
     lapse = -np.diff(T) / dz * 1000.0
-    assert record.mean("precipitation") == pytest.approx(2.56, abs=0.005)
-    assert record.mean("evaporation") == pytest.approx(2.56, abs=0.005)
-    assert record.mean("convective") == pytest.approx(2.56, abs=0.005)
+    assert record.mean("precipitation") == pytest.approx(2.316, abs=0.005)
+    assert record.mean("evaporation") == pytest.approx(2.315, abs=0.005)
+    assert record.mean("convective") == pytest.approx(2.315, abs=0.005)
     assert (record.mean("sensible") / record.mean("latent")
-            == pytest.approx(0.46, abs=0.005))
-    assert lapse[_band(p)].mean() == pytest.approx(8.85, abs=0.01)
-    assert lapse[p[:-1] > 5.0e4].mean() == pytest.approx(9.17, abs=0.005)
+            == pytest.approx(0.52, abs=0.005))
+    assert lapse[_band(p)].mean() == pytest.approx(8.95, abs=0.01)
+    assert lapse[p[:-1] > 5.0e4].mean() == pytest.approx(9.24, abs=0.005)
