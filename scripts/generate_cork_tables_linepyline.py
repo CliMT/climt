@@ -113,7 +113,13 @@ SCENARIOS = {
     "earth_hifi": dict(
         background_gas="air",
         absorbers={},  # CO2 supplied via co2_vmr_grid sweep
-        h2o_vmr_grid=np.array([1e-6, 1e-5, 1e-4, 1e-3, 1e-2, 1e-1, 1.0]),
+        # Decades, plus half-decades over 10^-3.5..10^-1.5 where tropospheric
+        # H2O lives (Joy, 2026-12-14, SOCRATES Phase 3). k is interpolated
+        # geometrically in log X, exact only for k ∝ X^α; decade nodes there
+        # overestimated absorption (Ts 300 K: OLR -0.8, sfc down LW +2.0 W/m^2).
+        # Matches a 13-node half-decade grid to 0.03 W/m^2 at 1.4x, not 1.9x, size.
+        h2o_vmr_grid=10.0 ** np.array([-6.0, -5.0, -4.0, -3.5, -3.0, -2.5,
+                                       -2.0, -1.5, -1.0, 0.0]),
         co2_vmr_grid=np.logspace(-5, -2, 10),  # 10,21.5,...,10000 ppm
         T_grid=np.array([50.0, 110.0, 170.0, 230.0, 290.0, 350.0,
                          410.0, 470.0, 530.0, 590.0, 650.0, 1000.0]),

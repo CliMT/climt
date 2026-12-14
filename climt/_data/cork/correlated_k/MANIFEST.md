@@ -13,7 +13,7 @@ SW bands are unchanged across all planets: `3250, 8000, 14000, 30000` cm⁻¹.
 
 | File | Planet | Kind | Bands (cm⁻¹) | g-pts | sha256 |
 |---|---|---|---|---|---|
-| earth_low_res_lw.nc | Earth (CO₂ 10–10000 ppm runtime axis) | **DEFAULT** LW — 14-band candD-class, decoupled+log-X H₂O continuum, runtime CO₂ | 10…3250 (14-band) | 8 | `3192c45f2c4bad5243023177841089568270f246280bc5bbbe0dc74bac74b760` |
+| earth_low_res_lw.nc | Earth (CO₂ 10–10000 ppm runtime axis) | **DEFAULT** LW — 14-band candD-class, decoupled+log-X H₂O continuum, runtime CO₂; H₂O grid 10^[−6, −5, −4, −3.5, −3, −2.5, −2, −1.5, −1, 0] since 2026-12-14 (SOCRATES Phase 3) | 10…3250 (14-band) | 8 | `09b45e66b020a4c68762373f3bde3463e81bf8ff2de8c051b76d8fb12316572b` |
 | earth_low_res_sw.nc | Earth (376 ppm CO₂) | SW | 3250, 8000, 14000, 30000 | 2 | `8709799c08dfaaf015a81a931c1eec699649559803b8fd2831eeed68d6360bda` |
 | mars_lw.nc | Mars (95.32% CO₂, N₂ background; linepyline:mars) | LW, recipe R: dnu=0.1, pseudovoigt, binning=False, scenario-default continuum, H2O grid logspace(-7, -3, 9); copy of `mars_lw_g8.nc`; replaces the Chaverot pair: its X_CO2 axis was written as `h2o_vmr_grid`, so CORK read it from `specific_humidity` and the atmosphere was almost transparent (spec D2/§Mars tables) | 10, 500, 800, 1800, 3250 | 8 | `354aca3acba18a5633c80cce3e027eeee39581ff3e3425ddded1b58a5b4aa56e` |
 | mars_lw_g2.nc | as above | LW, recipe R: dnu=0.1, pseudovoigt, binning=False, scenario-default continuum, H2O grid logspace(-7, -3, 9) | 10, 500, 800, 1800, 3250 | 2 | `c448e7f823bf6a03fccf5b121e41d61f21fa5ad2a089d8a8f6f1bd7aaa4f7240` |
