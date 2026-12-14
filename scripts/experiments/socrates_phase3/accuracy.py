@@ -41,12 +41,14 @@ SHIPPED = REPO / "climt" / "_data" / "cork" / "correlated_k"
 TABLES = HERE / "tables"
 PLANETS = list(CASE_SETUP)
 NGPTS = (2, 8)
+LW_NGPTS = {"shipped": (2, 4, 8), "socrates": (2, 8)}   # g4: candidate LW default (tables/)
 NCALLS = 20
 
 
 def table_path(planet, kind, edges, n):
     if edges == "shipped":
-        return SHIPPED / f"{planet}_{kind}_g{n}.nc"
+        p = SHIPPED / f"{planet}_{kind}_g{n}.nc"
+        return p if p.exists() else TABLES / f"{planet}_{kind}_g{n}.nc"
     return TABLES / f"{planet}_{kind}_soc_g{n}.nc"
 
 
@@ -188,7 +190,7 @@ def planet_frame(planet):
     lbl = dict(np.load(OUT / f"lbl_{planet}.npz"))
     rows = []
     for edges_kind in ("shipped", "socrates"):
-        for n in NGPTS:
+        for n in LW_NGPTS[edges_kind]:
             lw_rows(planet, lbl, edges_kind, n, rows)
     ref, *_ = run_cork(planet, "sw", TABLES / f"{planet}_sw_g32.nc")
     for n in NGPTS:
@@ -208,10 +210,12 @@ def figure(frames):
                                             ("sw", "abs_atm", "Δ atmospheric SW absorption vs g32"))):
             ax = axes[i, j]
             sel = df[(df.kind == kind) & (df.edges == "shipped") & (df.quantity == q) & (df.band != "total")]
-            for k, n in enumerate(NGPTS):
+            ns = LW_NGPTS["shipped"] if kind == "lw" else NGPTS
+            wd = 0.8 / len(ns)
+            for k, n in enumerate(ns):
                 s = sel[sel.ngpt == n]
-                x = np.arange(len(s)) + (k - 0.5) * 0.38
-                ax.bar(x, s["diff"], width=0.38, label=f"g{n}")
+                x = np.arange(len(s)) + (k - (len(ns) - 1) / 2) * wd
+                ax.bar(x, s["diff"], width=wd, label=f"g{n}")
                 ax.set_xticks(np.arange(len(s)))
                 ax.set_xticklabels([f"{a:.0f}–{b:.0f}" for a, b in zip(s.nu_lo, s.nu_hi)], fontsize=8)
             ax.axhline(0, color="k", lw=0.6)
@@ -247,7 +251,7 @@ def report(frames):
         for kind, edges_list, q1, q2 in (("lw", ("shipped", "socrates"), "olr", "sfc_dn"),
                                          ("sw", ("shipped",), "abs_atm", "abs_sfc")):
             for edges in edges_list:
-                for n in NGPTS:
+                for n in (LW_NGPTS[edges] if kind == "lw" else NGPTS):
                     lines.append(f"| {kind} | {edges} | {n} | {pick(df, kind, edges, n, q1):+.2f} | "
                                  f"{pick(df, kind, edges, n, q2):+.2f} | {pick(df, kind, edges, n, 'max_abs_dQ'):.3f} | "
                                  f"{pick(df, kind, edges, n, 'mean_abs_dQ'):.3f} | {pick(df, kind, edges, n, 'time_ms'):.2f} |")

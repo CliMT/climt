@@ -8,10 +8,14 @@ each sample:
 - shipped-edge tables at ngpt 2, 8 -> climt/_data/cork/correlated_k/<name>_g{2,8}.nc
   (SW also ngpt 32 -> scripts/experiments/socrates_phase3/tables/<name>_g32.nc);
 - SOCRATES-edge tables at ngpt 2, 8 -> tables/<planet>_<kind>_soc_g{2,8}.nc,
-  SW with solar_band_flux = block-2 fraction x TOA irradiance (CORK order).
+  SW with solar_band_flux = block-2 fraction x TOA irradiance (CORK order);
+- LW candidate tables on shipped edges at ngpt 4 -> tables/<planet>_lw_g4.nc
+  (Joy, 2026-12-14: is g4 a reasonable compromise between g2 and g8?).
 
 Usage:
-    $LPL build_tables.py [--planet P ...] [--kind lw|sw ...] [--dry-run]
+    $LPL build_tables.py [--planet P ...] [--kind lw|sw ...] [--ngpt N ...] [--dry-run]
+
+``--ngpt`` keeps only the jobs at those g-point counts (others are not rewritten).
 """
 from __future__ import annotations
 
@@ -42,6 +46,7 @@ PLANETS = ("trappist1e_hab1", "trappist1e_hab2", "mars")
 SHIPPED_NGPT = (2, 8)
 SOC_NGPT = (2, 8)
 REF_NGPT = 32
+LW_CANDIDATE_NGPT = (4,)
 SPLIT_GB = 6.0  # float64 kappa above this is sampled in two halves
 SPLIT_NU = 14000.0
 
@@ -60,6 +65,10 @@ def jobs_for(planet, kind):
     for n in SHIPPED_NGPT:
         out.append((SHIPPED_DIR / f"{planet}_{kind}_g{n}.nc", shipped, n, None,
                     "shipped"))
+    if kind == "lw":
+        for n in LW_CANDIDATE_NGPT:
+            out.append((TABLE_DIR / f"{planet}_lw_g{n}.nc", shipped, n, None,
+                        "shipped"))
     if kind == "sw":
         out.append((TABLE_DIR / f"{planet}_sw_g{REF_NGPT}.nc", shipped, REF_NGPT,
                     None, "shipped"))
@@ -125,8 +134,10 @@ def get_kappa(planet, kind):
     return kappa, nu_grid
 
 
-def run(planet, kind, dry_run=False):
+def run(planet, kind, dry_run=False, ngpt=None):
     jobs = jobs_for(planet, kind)
+    if ngpt:
+        jobs = [j for j in jobs if j[2] in ngpt]
     gb = np.prod(kappa_shape(planet, kind)) * 8 / 1e9
     print(f"[{planet}/{kind}] kappa {kappa_shape(planet, kind)} = {gb:.2f} GB "
           f"(float64), {len(jobs)} tables", flush=True)
@@ -153,6 +164,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--planet", nargs="*", default=list(PLANETS))
     ap.add_argument("--kind", nargs="*", default=["lw", "sw"])
+    ap.add_argument("--ngpt", nargs="*", type=int, default=None)
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
     if not args.dry_run:
@@ -160,7 +172,7 @@ def main():
     total = 0
     for planet in args.planet:
         for kind in args.kind:
-            total += run(planet, kind, args.dry_run)
+            total += run(planet, kind, args.dry_run, args.ngpt)
     print(f"{total} tables")
 
 
