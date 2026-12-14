@@ -31,12 +31,17 @@ shared data layer underneath.
   that this changes CORK's inputs, so the shipped CORK tables must be
   re-validated.
 - Order: start only after (a) the SOCRATES builder branch
-  (`worktree-socrates-spectral`) is merged, including the all-isotopologue
-  CO₂ refit, and (b) Phase 3's CORK table work is merged.
-- **One environment.** linepyline is used only for data, so builds must not
-  need a separate conda env. The `climt-dev` environment gets an option
-  that installs linepyline too (Goal 8), and builds, tests and the harness
-  all run there.
+  (`worktree-socrates-spectral`) is merged and (b) Phase 3's CORK table
+  work is merged. The CO₂-only all-isotopologue refit, ordered earlier on
+  14 Dec, is **replaced** by the full refit in stage 3 below. It is not run
+  on the SOCRATES branch.
+- **No linepyline.** linepyline was only a data source, so the builders
+  stop depending on it. They fetch HITRAN and MT_CKD data themselves
+  (Goal 8). `pip install climt[dev]` installs everything a build, the tests
+  and the harness need.
+- **All isotopologues for every gas.** Fetched HITRAN line lists keep every
+  isotopologue, for every gas in every recipe. This extends the 14 Dec
+  decision for CO₂ to all gases.
 
 ## Goals
 
@@ -53,15 +58,15 @@ shared data layer underneath.
      - `[socrates]`: the p–T grid file, tolerance, maximum path, and the
        Ccorr_k options.
 3. **One data layer**, `scripts/spectral/data/`, used by both back ends:
-   - line lists: linepyline's netCDF or a HITRAN `.par` file, with
-     `source_by_band`;
+   - line lists: HITRAN fetched and cached (Goal 8), or a local `.par`
+     file, with `source_by_band`;
    - the line-by-line absorption engine (today's `lbl.py`);
    - MT_CKD 4.3, CIA and cross sections;
    - stellar spectra and Planck functions;
    - Rayleigh scattering.
-4. **CORK off linepyline's kernels.** CORK computes κ with the shared
-   engine. linepyline stays a data source only: line files, MT_CKD data,
-   and `hapi` for isotopologue abundances.
+4. **CORK off linepyline.** CORK computes κ with the shared engine, not
+   with linepyline's `rtm.get_kappa_hitran` and its racy `heavy_lifting`
+   kernel.
 5. **Recipes for every existing table and file.** CORK's `SCENARIOS`
    entries, including Phase 3's new ones, become TOML recipes. The seven
    SOCRATES recipes move to the new format.
@@ -76,26 +81,42 @@ shared data layer underneath.
      `./spectral_build/<recipe stem>/`;
    - nothing defaults into `/Users/...` or `debug_data/`.
 
-8. **A dev-environment option for linepyline.**
-   `scripts/bootstrap_dev_env.sh --with-linepyline` installs linepyline into
-   `climt-dev`, recorded in `envs/` next to `climt-dev.in` and the lock
-   file. The pin is the commit the current builds used, from
-   `github.com/JoyMonteiro/linepyline`. Today that is the
-   `fix-numba-race` worktree install, version 0.1.0. linepyline is not on
-   PyPI, and PyPI refuses packages whose metadata points at a git URL, so
-   this is not a pip extra of `climt`.
-   - Python: linepyline needs ≥ 3.10, and `climt-dev` runs 3.11.
-   - linepyline declares no dependencies, so the option must also add
-     whatever its data and `hapi` imports need. Check for this by importing
-     linepyline, `linepyline.hapi`, and the MT_CKD data loader in a fresh
-     `climt-dev`.
-   - The `linepyline` env is retired once every build and test passes in
-     `climt-dev`.
+8. **Fetched data in place of linepyline.** The builders use linepyline
+   for three things, and each is replaced:
+   - **HITRAN line lists.** Fetch them from HITRANonline with `hapi`
+     (`hapi.fetch_by_ids`, all isotopologues of the molecule) over each
+     recipe's band range, widened by the cut-off. Cache them under
+     `~/.cache/climt/hitran/`, which `CLIMT_HITRAN_DIR` overrides.
+     - The cache records each file's fetch date, HITRAN edition and sha256.
+     - The build log (`.build.json`) carries all three, so a build can be
+       traced to its data.
+     - A recipe may pin a sha256. A pinned recipe refuses a cache file that
+       does not match it, and never refetches silently.
+     - Builds work offline once the cache is filled.
+   - **Partition sums (TIPS) and molecular masses.** Use `hapi` from PyPI,
+     package `hitran-api`.
+   - **MT_CKD 4.3.** Download `absco-ref_wv-mt-ckd.nc` from AER's MT_CKD
+     4.3 release on GitHub, check it against a sha256 pinned in the code,
+     and cache it next to the HITRAN files. This follows the pattern of
+     `climt/_components/socrates/_spectral_files.py`. The constants copied
+     from `linepyline.phys` move into the data layer.
+
+   **A `dev` extra in `pyproject.toml`.** `pip install climt[dev]` installs:
+   - everything the builders, the tests and the harness need: numba,
+     xarray, netCDF4, `hitran-api` and pytest;
+   - whatever else `envs/climt-dev.in` lists that pip can install.
+
+   `bootstrap_dev_env.sh` installs `.[dev]`, and the lock file is
+   regenerated. The `linepyline` conda env is retired.
+
+   The harness still needs gfortran and a SOCRATES source tree. pip cannot
+   provide those: the docs say so, and `build_harness.sh` stays the way to
+   get them.
 
 ## Non-goals
 
-- Moving either builder into the `climt` package, or adding numba, xarray
-  or linepyline to climt's dependencies.
+- Moving either builder into the `climt` package, or adding to climt's core
+  dependencies. numba, xarray and `hitran-api` go only in the `dev` extra.
 - New physics, or new defaults for any shipped table beyond what the
   re-validation below forces.
 - Folding Chaverot's converter (`generate_cork_tables.py`, which turns
@@ -109,13 +130,15 @@ shared data layer underneath.
 
 The work has failed, even if every test passes, if:
 
-- any SOCRATES spectral file changes;
+- any SOCRATES spectral file changes in stage 1 (the code move);
+- a SOCRATES or CORK file changes in stages 2–3 without the change being
+  measured against the reference files and reported;
 - a CORK table changes without the change being explained and accepted;
 - a user needs to read the source to build a file for a new atmosphere.
 
 ## Constraints
 
-- **SOCRATES output must not change.** After the move, every SOCRATES
+- **SOCRATES output must not change in stage 1.** After the move, every SOCRATES
   recipe must reproduce its spectral and `_k` files byte for byte. A full
   rebuild takes hours per file, so check with the per-(band, absorber) fit
   cache: the refactor keeps cache keys and `CACHE_VERSION`, so a rebuild
@@ -127,8 +150,8 @@ The work has failed, even if every test passes, if:
     them aside before starting.
   - Byte-identity is required on the same machine only. Across machines
     nothing is promised: numba's chunked sums may round differently.
-- **CORK tables will change**, because their κ now comes from `lbl.py` and
-  not from linepyline's kernel. The tables affected are the shipped ones
+- **CORK tables will change in stages 2 and 3**, because their κ now comes
+  from `lbl.py` and fetched lines, not from linepyline. The tables affected are the shipped ones
   whose netCDF `source` attribute starts with `linepyline:`. Today these
   are:
   - `earth_low_res_lw`;
@@ -158,9 +181,30 @@ The work has failed, even if every test passes, if:
 
   Earth LW and Titan use the same checks on the Earth MLS column and on
   CORK's Titan test column.
-- Builds, tests and harness checks all run in `climt-dev` with the
-  linepyline option (Goal 8). Nothing may call linepyline's
-  `heavy_lifting*` kernels: they have a data race.
+- Builds, tests and harness checks all run in `climt-dev`, installed with
+  `.[dev]`. Nothing imports linepyline.
+- Fetching from HITRANonline needs the network and HITRAN's citation
+  (Gordon et al. 2022, plus the 2024 edition paper). The docs page and the
+  build log give both.
+- **Three stages, each checked on its own:**
+  1. **Move the code**, with no change to data or physics. Every SOCRATES
+     file is byte-identical (below), and every CORK table is unchanged
+     because CORK still uses its old κ path. Stage 1 still needs the
+     existing `linepyline` env for its byte-identity check. That env is
+     retired once stage 2 lands.
+  2. **Switch the data.** Fetched HITRAN and MT_CKD replace linepyline's,
+     and CORK moves to `lbl.py`.
+  3. **Refit and re-validate everything.** Every SOCRATES recipe and every
+     linepyline-built CORK table is rebuilt from the new data.
+     - SOCRATES files are re-run through the Task 9 comparisons
+       (`scripts/experiments/socrates_spectral/`), and the REPORT is
+       updated.
+     - CORK tables go through the checks below.
+- Before stage 2, check the fetched data. For one band per recipe, compare
+  the fetched main-isotopologue lines with linepyline's netCDF: line
+  count, centres and intensities agree to the `.par` format's rounding.
+  Then build once with iso 1 only, so the format change and the
+  isotopologue change can be told apart in flux.
 - While a long build runs, do not edit the modules it imports.
 - Run serially on efficiency cores (`taskpolicy -c background`), with no
   parallel pytest.
