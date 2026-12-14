@@ -12,13 +12,15 @@ import xarray as xr
 
 TABLE_DIR = Path(__file__).resolve().parents[1] / "climt" / "_data" / "cork" / "correlated_k"
 
+# g8 for LW and SW on all three planets (Joy, 2026-12-14: SW g8 from Task 7;
+# LW g8 after Task 7b, g4 measured as a candidate and rejected).
 DEFAULT_VARIANT = {
-    "trappist1e_hab1_lw": "g2",
-    "trappist1e_hab1_sw": "g2",
-    "trappist1e_hab2_lw": "g2",
-    "trappist1e_hab2_sw": "g2",
-    "mars_lw": "g2",
-    "mars_sw": "g2",
+    "trappist1e_hab1_lw": "g8",
+    "trappist1e_hab1_sw": "g8",
+    "trappist1e_hab2_lw": "g8",
+    "trappist1e_hab2_sw": "g8",
+    "mars_lw": "g8",
+    "mars_sw": "g8",
 }
 
 
