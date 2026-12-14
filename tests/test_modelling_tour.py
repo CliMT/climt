@@ -1824,9 +1824,10 @@ def test_page9_latent_flux_exceeds_sensible_over_a_saturated_surface(
     """Page 9's headline claim, at this column's own converged temperature.
 
     The spec phrases it "over a saturated ~288 K surface". Measured: the
-    column converges at 286.21 K with a Bowen ratio of 0.20 (30-day means,
-    1000 days, dt 1 h), so the claim holds as the spec states it. The page
-    quotes both.
+    column converges at 283.99 K with a Bowen ratio of 0.28 (30-day means,
+    1000 days, dt 1 h; 286.21 K and 0.20 before the log-k H2O
+    interpolation and 10-node Earth table, SOCRATES Phase 3, 2026-12-14).
+    The page quotes both.
     """
     _, _, state, record = page9_equilibrium
     with _unyt_backend_restored():
@@ -1835,12 +1836,12 @@ def test_page9_latent_flux_exceeds_sensible_over_a_saturated_surface(
     bowen = _bowen(record, 30.0)
 
     assert abs(imbalance) < 0.5, f"TOA imbalance {imbalance:+.3f} W/m^2"
-    assert 286.0 < surface < 292.0, (
-        f"converged surface {surface:.2f} K -- the page quotes 286.21 K")
+    assert 282.0 < surface < 288.0, (
+        f"converged surface {surface:.2f} K -- the page quotes 283.99 K")
     assert bowen < 1.0, (
         f"Bowen ratio {bowen:.2f} at surface {surface:.1f} K -- over a "
         "saturated surface the latent flux should dominate")
-    assert 0.15 < bowen < 0.25, f"Bowen ratio {bowen:.3f}; the page quotes 0.20"
+    assert 0.22 < bowen < 0.34, f"Bowen ratio {bowen:.3f}; the page quotes 0.28"
 
 
 @pytest.mark.slow
@@ -1945,18 +1946,19 @@ def test_page9_the_surface_supplies_a_greenhouse_and_a_deeper_mixed_layer(
         page9_equilibrium):
     """Two converged comparisons against the same column over a dry surface.
 
-    Measured: dry 266.69 K against moist 286.21 K, the water-vapour
-    greenhouse the surface supplied; and a boundary layer about 8.1 km deep
-    dry and 12.0 km moist (medians, a habit from when the depth jumped for
+    Measured: dry 266.69 K against moist 283.99 K (17.3 K; 19.5 K before
+    the log-k H2O interpolation and 10-node Earth table, 2026-12-14), the
+    water-vapour greenhouse the surface supplied; and a boundary layer
+    about 8.1 km deep dry and 11.9 km moist (medians, a habit from when the depth jumped for
     single steps; it now holds steady).
     """
     with _unyt_backend_restored():
         _, _, _, dry = _page9_run(PAGE9_STEPS, surface_relative_humidity=0.0)
     moist = page9_equilibrium[3]
     warming = moist.mean("ts") - dry.mean("ts")
-    assert 18.0 < warming < 28.0, (
+    assert 14.0 < warming < 24.0, (
         f"moist minus dry surface temperature {warming:.2f} K -- the page "
-        "quotes about 20 K")
+        "quotes about 17 K")
 
     def median_depth(record):
         days = record["days"]
