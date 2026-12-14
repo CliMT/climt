@@ -8,7 +8,7 @@ settings come from the CORK recipe scripts/spectral/recipes/cork/
 ``kappa_split_cm1`` hold the union range, float32 and the two-piece sampling).
 The shipped tables are built by their own recipes with
 ``python -m scripts.spectral build``; this script is kept for the SOCRATES-edge
-and g4/g32 experiment tables. From each sample:
+and g4/g32 experiment tables and the variants below. From each sample:
 
 - shipped-edge tables at ngpt 2, 8 -> climt/_data/cork/correlated_k/<name>_g{2,8}.nc
   (SW also ngpt 32 -> scripts/experiments/socrates_phase3/tables/<name>_g32.nc);
@@ -17,14 +17,26 @@ and g4/g32 experiment tables. From each sample:
 - LW candidate tables on shipped edges at ngpt 4 -> tables/<planet>_lw_g4.nc
   (Joy, 2026-12-14: is g4 a reasonable compromise between g2 and g8?).
 
+Variants for the band-by-band comparison (Task 9, ``--variant``):
+
+- ``soc_g32``: SW only, from the default cache -> tables/<planet>_sw_soc_g32.nc,
+  the converged quadrature reference on SOCRATES's edges;
+- ``nocont``: kappa sampled with the MT_CKD H2O continuum off (own cache) ->
+  tables/<planet>_<kind>_soc_g8_nocont.nc. With the continuum off linepyline
+  keeps each H2O line's 25 cm^-1 base ("plinth"), which MT_CKD otherwise
+  counts as continuum, so this removes the continuum less the plinth. Its
+  settings are recipe R's with ``include_mtckd_continuum = false`` (``recipe``).
+
 Usage:
-    $LPL build_tables.py [--planet P ...] [--kind lw|sw ...] [--ngpt N ...] [--dry-run]
+    $LPL build_tables.py [--planet P ...] [--kind lw|sw ...] [--ngpt N ...]
+        [--variant default|soc_g32|nocont] [--dry-run]
 
 ``--ngpt`` keeps only the jobs at those g-point counts (others are not rewritten).
 """
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import os
 import sys
 import time
@@ -42,6 +54,8 @@ import spectral_text as st  # noqa: E402
 
 RECIPE_TAG = "dnu0.1_pseudovoigt_unbinned_cont"
 RECIPES = REPO / "scripts" / "spectral" / "recipes" / "cork"
+NOCONT_TAG = "dnu0.1_pseudovoigt_unbinned_nocont"
+VARIANTS = ("default", "soc_g32", "nocont")
 SHIPPED_DIR = REPO / "climt" / "_data" / "cork" / "correlated_k"
 TABLE_DIR = HERE / "tables"
 OUT = REPO / "debug_data" / "socrates_phase3"
@@ -53,11 +67,18 @@ REF_NGPT = 32
 LW_CANDIDATE_NGPT = (4,)
 
 
-def recipe(planet, kind):
-    """Recipe R for (planet, kind): the shipped _g8 table's CORK recipe."""
+def recipe(planet, kind, variant="default"):
+    """Recipe R for (planet, kind): the shipped _g8 table's CORK recipe.
+
+    ``nocont`` is recipe R with the MT_CKD continuum off (Phase 3's
+    ``NOCONT_RECIPE = dict(RECIPE, include_mtckd_continuum=False)``); its
+    tables are experiment tables, so it has no recipe file of its own.
+    """
     r = load(str(RECIPES / f"{planet}_{kind}_g8.toml"))
     assert (r.dnu_cm1, r.line_shape, r.binning, r.include_mtckd_continuum) == (
         0.1, "pseudovoigt", False, True), f"{r.path} is not recipe R"
+    if variant == "nocont":
+        r = dataclasses.replace(r, include_mtckd_continuum=False)
     return r
 
 
@@ -67,10 +88,31 @@ def socrates_path(name):
     return cache / name
 
 
-def jobs_for(planet, kind):
+def soc_edges(planet, kind):
+    """(edges, solar_band_flux or None) on SOCRATES's band edges, CORK order."""
+    soc_name = st.PLANET_FILES[planet][kind]
+    edges, perm = st.cork_edges(socrates_path(soc_name))
+    flux = None
+    if kind == "sw":
+        fractions = st.read_solar_fractions(socrates_path(soc_name))
+        flux = np.empty(len(fractions))
+        flux[perm] = fractions * recipe(planet, kind).toa_irradiance_W_m2
+    return edges, flux, f"socrates:{soc_name}"
+
+
+def jobs_for(planet, kind, variant="default"):
     """[(path, edges, ngpt, solar_band_flux, edges_source)] for one sample."""
-    r = recipe(planet, kind)
-    shipped = r.band_edges
+    shipped = recipe(planet, kind).band_edges
+    if variant == "soc_g32":
+        if kind != "sw":
+            return []
+        edges, flux, src = soc_edges(planet, kind)
+        return [(TABLE_DIR / f"{planet}_sw_soc_g{REF_NGPT}.nc", edges, REF_NGPT,
+                 flux, src)]
+    if variant == "nocont":
+        edges, flux, src = soc_edges(planet, kind)
+        return [(TABLE_DIR / f"{planet}_{kind}_soc_g8_nocont.nc", edges, 8,
+                 flux, src)]
     out = []
     for n in SHIPPED_NGPT:
         out.append((SHIPPED_DIR / f"{planet}_{kind}_g{n}.nc", shipped, n, None,
@@ -82,16 +124,10 @@ def jobs_for(planet, kind):
     if kind == "sw":
         out.append((TABLE_DIR / f"{planet}_sw_g{REF_NGPT}.nc", shipped, REF_NGPT,
                     None, "shipped"))
-    soc_name = st.PLANET_FILES[planet][kind]
-    edges, perm = st.cork_edges(socrates_path(soc_name))
-    flux = None
-    if kind == "sw":
-        fractions = st.read_solar_fractions(socrates_path(soc_name))
-        flux = np.empty(len(fractions))
-        flux[perm] = fractions * r.toa_irradiance_W_m2
+    edges, flux, src = soc_edges(planet, kind)
     for n in SOC_NGPT:
         out.append((TABLE_DIR / f"{planet}_{kind}_soc_g{n}.nc", edges, n, flux,
-                    f"socrates:{soc_name}"))
+                    src))
     return out
 
 
@@ -105,10 +141,11 @@ def kappa_shape(planet, kind):
     return shape + (nnu,)
 
 
-def get_kappa(planet, kind):
-    r = recipe(planet, kind)
+def get_kappa(planet, kind, variant="default"):
+    r = recipe(planet, kind, variant)
+    tag = NOCONT_TAG if variant == "nocont" else RECIPE_TAG
     lo, hi = gen.sample_range(r)
-    path = KAPPA_DIR / f"{planet}_{kind}_{lo:g}-{hi:g}_{RECIPE_TAG}.npy"
+    path = KAPPA_DIR / f"{planet}_{kind}_{lo:g}-{hi:g}_{tag}.npy"
     nu_grid = gen.nu_grid(lo, hi, r.dnu_cm1)
     if path.exists():
         print(f"[{planet}/{kind}] reusing {path}", flush=True)
@@ -136,8 +173,10 @@ def get_kappa(planet, kind):
     return kappa, nu_grid
 
 
-def run(planet, kind, dry_run=False, ngpt=None):
-    jobs = jobs_for(planet, kind)
+def run(planet, kind, dry_run=False, ngpt=None, variant="default"):
+    jobs = jobs_for(planet, kind, variant)
+    if not jobs:
+        return 0
     if ngpt:
         jobs = [j for j in jobs if j[2] in ngpt]
     gb = np.prod(kappa_shape(planet, kind)) * 8 / 1e9
@@ -149,15 +188,17 @@ def run(planet, kind, dry_run=False, ngpt=None):
     if dry_run:
         return len(jobs)
     t0 = time.time()
-    kappa, nu_grid = get_kappa(planet, kind)
+    kappa, nu_grid = get_kappa(planet, kind, variant)
     print(f"[{planet}/{kind}] kappa ready in {time.time() - t0:.0f} s", flush=True)
     TABLE_DIR.mkdir(parents=True, exist_ok=True)
     for path, edges, n, flux, src in jobs:
-        attrs = {"recipe": f"R: {RECIPE_TAG}", "edges_source": src,
+        tag = NOCONT_TAG if variant == "nocont" else RECIPE_TAG
+        attrs = {"recipe": f"R: {tag}", "edges_source": src,
                  "socrates_file": st.PLANET_FILES[planet][kind],
                  "built_by": "scripts/experiments/socrates_phase3/build_tables.py"}
-        gen.write_table_from_kappa(recipe(planet, kind), kappa, nu_grid, edges, n,
-                                   str(path), solar_band_flux=flux, attrs=attrs)
+        gen.write_table_from_kappa(recipe(planet, kind, variant), kappa, nu_grid,
+                                   edges, n, str(path), solar_band_flux=flux,
+                                   attrs=attrs)
     print(f"[{planet}/{kind}] done in {time.time() - t0:.0f} s", flush=True)
     return len(jobs)
 
@@ -167,6 +208,7 @@ def main():
     ap.add_argument("--planet", nargs="*", default=list(PLANETS))
     ap.add_argument("--kind", nargs="*", default=["lw", "sw"])
     ap.add_argument("--ngpt", nargs="*", type=int, default=None)
+    ap.add_argument("--variant", choices=VARIANTS, default="default")
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
     if not args.dry_run:
@@ -174,7 +216,7 @@ def main():
     total = 0
     for planet in args.planet:
         for kind in args.kind:
-            total += run(planet, kind, args.dry_run, args.ngpt)
+            total += run(planet, kind, args.dry_run, args.ngpt, args.variant)
     print(f"{total} tables")
 
 

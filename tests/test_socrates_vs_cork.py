@@ -75,11 +75,14 @@ CASES = {
         "max_lw_q_tol_k_day": 5.4,
         "max_sw_q_tol_k_day": 8.0,
         "reason": (
-            "OLR: CORK g8 is +0.6 W/m^2 from line-by-line; neither has CO2-CO2 CIA. "
-            "SOCRATES's continuum blocks lower its OLR by 15.1 W/m^2 (no_continuum copy: "
-            "239.15); the remaining ~27 W/m^2 is unexplained until Task 9. SW: CORK has no "
-            "stellar flux below 3250 cm^-1, where 1 bar of CO2 absorbs (4.3 um), so it puts "
-            "less in the atmosphere and more at the surface (conjecture until Task 9)."
+            "OLR: CORK g8 is +0.6 W/m^2 from line-by-line. SOCRATES's CO2-CO2 continuum, "
+            "which CORK lacks, explains its continuum bands (no_continuum copy: OLR 239.15). "
+            "In the CO2 line bands CORK agrees with line-by-line, so the gap lies between "
+            "SOCRATES and line-by-line; linepyline's 25 cm^-1 CO2 line cut-off accounts for "
+            "part of it (line-by-line OLR 266 -> 258 W/m^2 with a 100 cm^-1 cut-off). The rest "
+            "is open and passes to stage 3 of the unified spectral builder. SW: CORK has no "
+            "stellar flux below 3250 cm^-1, and the cut-off plus all CO2 isotopologues remove "
+            "part of the SW gap. See debug_data/socrates_phase3/REPORT.md, 'Band by band'."
         ),
     },
     "mars": {
@@ -95,7 +98,10 @@ CASES = {
         "max_sw_q_tol_k_day": 141.0,
         "reason": (
             "Broadband fluxes agree within 2 W/m^2 except SW atmospheric absorption "
-            "(CORK 2x SOCRATES, cause for Task 9). The maxima sit in the 1.1 Pa top layer, "
+            "(CORK 2x SOCRATES); band by band every SW band agrees within 0.7 W/m^2. The main "
+            "LW gap is band 7 (570-750 cm^-1); a 100 cm^-1 CO2 cut-off plus all isotopologues "
+            "remove about half of it (53 %, a marginal attribution); see "
+            "debug_data/socrates_phase3/REPORT.md, 'Band by band'. The maxima sit in the 1.1 Pa top layer, "
             "where a few mW/m^2 of flux divergence is tens of K/day; CORK SW g8 itself is "
             "31 K/day from g32 there."
         ),

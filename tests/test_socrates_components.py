@@ -60,13 +60,19 @@ def test_default_state_runs_lw_and_sw():
     assert float(d_sw["downwelling_shortwave_flux_in_air"].values[-1, 0, 0]) > 500.0
 
 
-def test_rrtmg_state_runs_socrates():
+def test_mixed_rrtmg_socrates_state_is_rejected():
     lw_r = RRTMGLongwave()
     sw_r = RRTMGShortwave()
     lw_s = SocratesLongwave()
     sw_s = SocratesShortwave()
 
-    state = get_default_state([lw_r, sw_r, lw_s, sw_s])
+    # One state cannot carry both RRTMG (16) and SOCRATES (9) LW band dims.
+    with pytest.raises(ValueError) as excinfo:
+        get_default_state([lw_r, sw_r, lw_s, sw_s])
+    assert "RRTMGLongwave" in str(excinfo.value)
+    assert "SocratesLongwave" in str(excinfo.value)
+
+    state = get_default_state([lw_s, sw_s])
     state["zenith_angle"].values[:] = np.pi / 4
 
     t_lw, d_lw = lw_s(state)
