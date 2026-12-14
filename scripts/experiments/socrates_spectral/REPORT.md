@@ -1,6 +1,6 @@
 # SOCRATES spectral-file builder: validation (Task 9, pass 1)
 
-Date: 14 Dec 2026. Files compared: `earth_ga9_lw`, `earth_ga9_sw`, `trappist1e_lw17` and `mars_sw42`. `trappist1e_sw42` and `mars_lw17` were still building, so their rows say **pending**. To fill them in, see "Running the pending rows" at the end.
+Date: 14 Dec 2026. Files compared: `earth_ga9_lw`, `earth_ga9_sw`, `trappist1e_lw17`, `trappist1e_sw42` (rows added 14 Dec, 14:32) and `mars_sw42`. `mars_lw17` was still building, so its rows say **pending**. To fill them in, see "Running the pending rows" at the end.
 
 ## The core finding
 
@@ -40,7 +40,10 @@ Targets (spec): TOA and surface net flux within 2 W m⁻² (LW) or 2 % (SW) of t
 | trappist1e_lw17 | trappist_ben2 | 160.48 / 154.85 | -5.63 | -9.03 | -9.03 | 0.08 (984 hPa) | 0.03 | **no** | yes |
 | trappist1e_lw17 | trappist_hab1 | 194.74 / 195.43 | +0.69 | +0.91 | +0.91 | 0.02 (696 hPa) | 0.01 | yes | yes |
 | trappist1e_lw17 | trappist_hab2 | 139.88 / 135.41 | -4.47 | -3.82 | -3.82 | 0.03 (952 hPa) | 0.01 | **no** | yes |
-| trappist1e_sw42 | all | pending — file not built yet | | | | | | | |
+| trappist1e_sw42 | trappist_ben1 | 53.11 / 53.11 | -0.00 | +0.00 | +0.00 | 0.00 (38 hPa) | 0.00 | yes | yes |
+| trappist1e_sw42 | trappist_ben2 | 39.27 / 39.27 | +0.00 | -0.00 | -0.00 | 0.00 (69.8 hPa) | 0.06 | yes | yes |
+| trappist1e_sw42 | trappist_hab1 | 40.52 / 40.39 | -0.13 | +0.36 | +0.27 | 0.01 (984 hPa) | 0.01 | yes | yes |
+| trappist1e_sw42 | trappist_hab2 | 31.05 / 30.98 | -0.07 | +0.19 | +0.14 | 0.01 (984 hPa) | 0.06 | yes | yes |
 | mars_lw17 | mars_dry, mars_wet | pending — file not built yet | | | | | | | |
 | mars_sw42 | mars_dry | 36.70 / 36.60 | -0.10 | +0.31 | +0.23 | 0.77 (0.0738 hPa) | 18.64 | yes | **no** |
 | mars_sw42 | mars_wet | 36.63 / 36.53 | -0.09 | +0.31 | +0.23 | 0.77 (0.0738 hPa) | 18.64 | yes | **no** |
@@ -201,7 +204,14 @@ Target (plan): the worst band heating error of `k_eqv_scl` against exact random 
 | trappist1e_lw17 | trappist_hab1 | ref | 0.016 (b6) | 1 (b1, 95 hPa) | 0.004 (b1) | 1 (b1, 95 hPa) | yes |
 | trappist1e_lw17 | trappist_hab2 | ours | 0.017 (b12) | 24 (b1, 70 hPa) | 0.012 (b1) | 4 (b1, 70 hPa) | **no** |
 | trappist1e_lw17 | trappist_hab2 | ref | 0.017 (b12) | 24 (b1, 70 hPa) | 0.011 (b1) | 4 (b1, 70 hPa) | **no** |
-| trappist1e_sw42 | all | pending — file not built yet | | | | | |
+| trappist1e_sw42 | trappist_ben1 | ours | 0.001 (b38) | 0 (b38, 95 hPa) | 0.002 (b38) | 13 (b38, 21 hPa) | yes |
+| trappist1e_sw42 | trappist_ben1 | ref | 0.001 (b38) | 0 (b38, 95 hPa) | 0.005 (b38) | 12 (b38, 21 hPa) | yes |
+| trappist1e_sw42 | trappist_ben2 | ours | 0.002 (b25) | 0 (b20, 95 hPa) | 0.008 (b25) | 21 (b38, 1.8 hPa) | yes |
+| trappist1e_sw42 | trappist_ben2 | ref | 0.002 (b25) | 0 (b20, 95 hPa) | 0.073 (b25) | 24 (b38, 3.3 hPa) | yes |
+| trappist1e_sw42 | trappist_hab1 | ours | 0.001 (b29) | 0 (b38, 95 hPa) | 0.003 (b38) | 13 (b38, 21 hPa) | yes |
+| trappist1e_sw42 | trappist_hab1 | ref | 0.001 (b29) | 0 (b29, 95 hPa) | 0.005 (b38) | 12 (b38, 21 hPa) | yes |
+| trappist1e_sw42 | trappist_hab2 | ours | 0.002 (b25) | 0 (b20, 95 hPa) | 0.008 (b25) | 21 (b38, 1.8 hPa) | yes |
+| trappist1e_sw42 | trappist_hab2 | ref | 0.002 (b25) | 0 (b20, 95 hPa) | 0.073 (b25) | 24 (b38, 3.3 hPa) | yes |
 | mars_lw17 | all | pending — file not built yet | | | | | |
 | mars_sw42 | mars_dry | ours | 0.001 (b22) | 0 (b20, 0.48 hPa) | 0.000 (b22) | 3 (b22, 0.0053 hPa) | yes |
 | mars_sw42 | mars_dry | ref | 0.001 (b22) | 0 (b22, 0.48 hPa) | 0.003 (b28) | 96 (b22, 0.035 hPa) | yes |
@@ -227,7 +237,7 @@ Setup:
 - The same cos_zen, solar_irrad and albedo in every scheme; surface emissivity is 1.
 - Converged when max |dT/dt| < 10⁻³ K/day over layers and surface. Every run converged, with a final max of 1–8 × 10⁻⁴ K/day.
 
-Until the TRAPPIST SW file is built, the TRAPPIST runs pair our LW file with Giri's SW file (`ours_lw+ref_sw`), so they test the LW file alone.
+The TRAPPIST runs pair each of our files with Giri's other file, so `ours_lw+ref_sw` tests our LW file alone and `ref_lw+ours_sw` our SW file alone.
 
 | column | scheme | Ts (K) | OLR / absorbed SW (W m-2) | Ts − Ts(base) (K) | troposphere max abs ΔT (K) | above max abs ΔT (K) | base | target met |
 |---|---|---|---|---|---|---|---|---|
@@ -241,14 +251,23 @@ Until the TRAPPIST SW file is built, the TRAPPIST runs pair our LW file with Gir
 | mars_wet | ref_lw+ours_sw | 216.40 | 110.6 / 110.6 | +0.06 | 2.56 | 7.92 | ref (216.34 K) | yes |
 | mars_dry, mars_wet | ours, ours_lw+ref_sw | pending — mars_lw17 not built yet | | | | | | |
 | trappist_ben1 | ours_lw+ref_sw | 243.24 | 171.8 / 171.8 | +0.39 | 3.23 | 2.85 | ref (242.85 K) | **no** |
+| trappist_ben1 | ours | 243.24 | 171.8 / 171.8 | +0.39 | 3.24 | 2.87 | ref (242.85 K) | **no** |
+| trappist_ben1 | ref_lw+ours_sw | 242.85 | 171.8 / 171.8 | -0.00 | 0.01 | 0.26 | ref (242.85 K) | yes |
 | trappist_ben2 | ours_lw+ref_sw | 263.74 | 185.8 / 185.8 | -3.96 | 2.63 | 2.31 | ref (267.70 K) | **no** |
+| trappist_ben2 | ours | 263.73 | 185.8 / 185.8 | -3.96 | 2.63 | 2.31 | ref (267.70 K) | **no** |
+| trappist_ben2 | ref_lw+ours_sw | 267.69 | 185.8 / 185.8 | -0.00 | 0.00 | 0.09 | ref (267.70 K) | yes |
 | trappist_hab1 | ours_lw+ref_sw | 264.80 | 184.5 / 184.5 | +0.54 | 2.69 | 2.81 | ref (264.25 K) | yes |
+| trappist_hab1 | ours | 264.82 | 184.3 / 184.3 | +0.57 | 2.80 | 2.88 | ref (264.25 K) | yes |
+| trappist_hab1 | ref_lw+ours_sw | 264.27 | 184.3 / 184.3 | +0.02 | 0.30 | 0.22 | ref (264.25 K) | yes |
 | trappist_hab2 | ours_lw+ref_sw | 303.29 | 194.4 / 194.4 | -4.82 | 5.01 | 1.01 | ref (308.11 K) | **no** |
-| trappist_* | ours, ref_lw+ours_sw | pending — file not built yet | | | | | | |
+| trappist_hab2 | ours | 303.29 | 194.4 / 194.4 | -4.82 | 5.06 | 1.01 | ref (308.11 K) | **no** |
+| trappist_hab2 | ref_lw+ours_sw | 308.11 | 194.5 / 194.5 | +0.00 | 0.07 | 0.09 | ref (308.11 K) | yes |
 
 **Earth.** The whole miss comes from our LW file: `ours_lw+ref_sw` gives −2.71 K at the surface, while `ref_lw+ours_sw` gives +0.09 K. The colder surface is the weaker self continuum (§1a).
 
 **Mars (SW file only, until mars_lw17 is built).** `ref_lw+ours_sw` meets both targets: Ts +0.06 K, and 2.55 K at most in p > 0.2 p_s. The atmosphere is colder throughout: −7.9 K near 0.003 hPa, −2.7 K at 1 hPa, −0.2 K at 6 hPa. That is the expected response to the 25–33 % weaker CO₂ near-infrared heating of §1f (supported; no linear-response run). The 2.55 K at 1.32 hPa sits at the top of the p > 0.2 p_s range, 1.22 hPa, so it is that same upper-air deficit reaching down. Every Mars run converged (final max |dT/dt| ≤ 5.8 × 10⁻⁴ K/day).
+
+**TRAPPIST SW (built 14 Dec).** Our SW file alone (`ref_lw+ours_sw`) meets both targets on all four columns: Ts within 0.02 K, ΔT at most 0.30 K anywhere (Hab1). Its fluxes match Giri's to ≤ 0.36 W m⁻² at the surface (Hab1), and its heating rates to ≤ 0.011 K/day below 0.01 p_s and ≤ 0.31 K/day above (Ben2, Hab2, 0.12 hPa). So `ours` and `ours_lw+ref_sw` agree to 0.03 K in Ts: every TRAPPIST RE miss is the LW file's CO₂ cut-off (§1d) or, on Ben1, weak damping (row above).
 
 The stratosphere was +10.5 K warmer than GA9's at 1.4 hPa because CO₂ band 4 cooled too little (§1b). With band 4 rebuilt from all isotopologues (schemes `iso` and `iso_lw+ref_sw`):
 - At 1.4 hPa the difference is +2.9 K.
@@ -292,6 +311,7 @@ Spec target: within a factor of about 1.5 of the reference.
 | file | total terms, ours / ref | pairs within a factor 1.5 | target |
 |---|---|---|---|
 | TRAPPIST LW | 1489 / 1474 | 82 of 85 (band, absorber) pairs | met except CO₂ in bands 2–4 |
+| TRAPPIST SW | 3446 / 3386 | 168 of 170 | met except H₂O and its self continuum in band 37 |
 | Earth LW (GA9) | 645 / 166 | none of 18 | **missed** |
 | Earth SW (GA9) | 480 / 97 | 1 of 17 | **missed** |
 | Mars SW (DSA, Sun) | 3274 / 1078 | 6 of 110 | **missed** |
@@ -299,6 +319,7 @@ Spec target: within a factor of about 1.5 of the reference.
 The pair counts exclude (band, absorber) pairs where one file has no terms for that absorber, so a gas present in only one file is not counted as a miss.
 
 - **TRAPPIST LW.** CO₂ in bands 2–4 has 1/5, 1/3 and 16/10 terms. This is the cut-off difference of §1d: our weak-band k with a 100 cm⁻¹ cut-off needs only one grey term.
+- **TRAPPIST SW.** Only band 37 H₂O and H₂O–H₂O fall outside the factor 1.5, at 22/8 terms each. The next-worst pairs are within it: band 38 CO₂ 64/87, band 25 H₂O 25/19.
 - **Earth (GA9).** GA9 used pressure-binned (`-b`) or fixed-number (`-n`) ranking, so the spec's premise "same tolerance, same max path" does not hold. The spec's non-goal expects different term values, but the same fluxes. The cost is runtime: 4–5× the terms.
 - **Mars SW.** About 3× the reference's terms overall. Worst pairs: band 37 CO₂ 1/12, band 12 CO₂ 9/1, band 39 CO₂–CO₂ 12/2, band 5 H₂O 5/1, band 32 CO₂ 34/8. The reference's build script is not public, so a different ranking or term-count option, as with GA9, is **suspected**. The term values differ, but the fluxes still meet the target (§1). The CO₂ near-infrared miss is line data, not term count: the swap and line-by-line tests of §1f show it.
 
@@ -307,14 +328,14 @@ The pair counts exclude (band, absorber) pairs where one file has no terms for t
 | target | result | cause | status |
 |---|---|---|---|
 | LW flux within 2 W m⁻² | **miss**: Earth (sfc net −8.1), TRAPPIST Ben2 (−9.0), Hab2 (−3.8) | Earth: self continuum, about −6.6 from the data (MT_CKD vs CAVIAR) and about −1.4 from reused H₂O g-interval weights (band 5 k 9 % below MT_CKD); TRAPPIST: CO₂ line cut-off | data and cut-off: tested; weight reuse: mechanism tested, flux share supported |
-| SW flux within 2 % | met (Earth, Mars) | | |
+| SW flux within 2 % | met (Earth, Mars, TRAPPIST) | | |
 | HR within 0.3 K/day below 0.01 p_s | **miss**: by 0.01 at Earth LW's lowest layer (0.31); Mars SW 0.77 at 0.074 hPa | Earth: self continuum; Mars: missing CO₂ isotopologues in bands 29/34/38 (§1f) | tested (Earth counterfactual; Mars swap + all-isotopologue LBL) |
 | HR above 0.01 p_s (no target) | Earth LW 3.5 K/day at 1 hPa (0.38 with band-4 CO₂ from all isotopologues); Mars SW 116 K/day at 1.2 × 10⁻⁴ hPa (ours 0.67–0.76 × the reference) | missing CO₂ isotopologues: Earth 87 % of the band-4 gap, the rest GA9's Wenyi scaling and other line-data differences; Mars: swapping bands 29/34/38 leaves 1.5 K/day | Earth tested (rebuild); Mars tested (swap + LBL), rebuild not run |
 | Overlap below 0.1 p_s | met everywhere (≤ 0.035 K/day) | | |
 | Overlap above 0.1 p_s, 10 % | **miss** in Earth LW b7 and TRAPPIST Ben2/Hab2 b1, equally in the reference files | `k_eqv_scl` with CIA/weak bands | tested (identical in the reference) |
 | RE Ts within 2 K | **miss**: Earth −2.6, Ben2 −4.0, Hab2 −4.8 | the same flux misses | supported (flux swaps attribute the shift: ours_lw+ref_sw vs ref_lw+ours_sw; the linear response only shows the shift is linear in ΔH) |
 | RE troposphere within 3 K | **miss**: Ben1 3.2, Hab2 5.0 | Ben1: weak damping of ≤ 0.015 K/day errors; Hab2: cut-off | Ben1 tested (linear response); Hab2 supported (flux swap, §1d) |
-| k-terms within ×1.5 | met for TRAPPIST except CO₂ b2–4; **miss** for GA9 and Mars SW (3274 / 1078) | different ranking (GA9; Mars SW suspected, script not public); cut-off (TRAPPIST) | GA9: by construction; Mars SW: suspected |
+| k-terms within ×1.5 | met for TRAPPIST except LW CO₂ b2–4 and SW H₂O b37; **miss** for GA9 and Mars SW (3274 / 1078) | different ranking (GA9; Mars SW suspected, script not public); cut-off (TRAPPIST) | GA9: by construction; Mars SW: suspected |
 
 ## Decisions (Joy, 14 Dec 2026)
 
