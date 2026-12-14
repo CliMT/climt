@@ -14,16 +14,12 @@ TABLE_DIR = Path(__file__).resolve().parents[1] / "climt" / "_data" / "cork" / "
 
 EXPECTED_TOA = {
     "earth_low_res": 1361.0,
-    "earth": 1361.0,
     "mars": 1361.0,
     "venus": 1361.0,
     "titan": 15.0,
     "trappist1e_hab1": 878.0,
     "trappist1e_hab2": 878.0,
 }
-
-XFAIL = {}
-
 
 def _stem(name):
     s = name[:-3]
@@ -37,10 +33,7 @@ def _stem(name):
 def _params():
     out = []
     for p in sorted(TABLE_DIR.glob("*_sw*.nc")):
-        marks = []
-        if p.name in XFAIL:
-            marks.append(pytest.mark.xfail(strict=True, reason=XFAIL[p.name]))
-        out.append(pytest.param(p, id=p.name, marks=marks))
+        out.append(pytest.param(p, id=p.name))
     return out
 
 

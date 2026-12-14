@@ -1134,6 +1134,17 @@ def get_default_state(
 
     Returns:
         default_state (dict): A reasonable initial state.
+
+    Raises:
+        ValueError: If the components passed declare different numbers of
+            longwave or shortwave bands.
+
+    Notes:
+        Band dimensions are sized from the components passed that declare
+        ``num_longwave_bands`` / ``num_shortwave_bands``. Components that do
+        not declare them (including wrapped components) fall back to the
+        module setting (``set_num_longwave_bands`` /
+        ``set_num_shortwave_bands``), and then to RRTMG's band counts.
     """
     lw_bands = _band_count_from_components(component_list, "num_longwave_bands")
     sw_bands = _band_count_from_components(component_list, "num_shortwave_bands")
@@ -1148,18 +1159,20 @@ def _band_count_from_components(component_list, attr):
 
     Raises ValueError if the components declare different counts.
     """
-    counts = {}
+    counts = []
     for component in component_list:
         n = getattr(component, attr, None)
         if n is None:
             continue
         name = getattr(component, "__name__", type(component).__name__)
-        counts[name] = int(n)
-    if len(set(counts.values())) > 1:
+        counts.append((name, int(n)))
+    if len({n for _, n in counts}) > 1:
         raise ValueError(
-            "Components declare different {}: {}".format(attr, counts)
+            "Components declare different {}: {}".format(
+                attr, ", ".join("{}={}".format(name, n) for name, n in counts)
+            )
         )
-    return next(iter(counts.values()), None)
+    return counts[0][1] if counts else None
 
 
 @contextmanager

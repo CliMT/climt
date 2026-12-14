@@ -57,3 +57,12 @@ def test_global_unchanged_after_normal_call():
     before = (init._num_longwave_bands, init._num_shortwave_bands)
     climt.get_default_state([RRTMGLongwave(), RRTMGShortwave()])
     assert (init._num_longwave_bands, init._num_shortwave_bands) == before
+
+
+
+def test_same_class_different_band_counts_raises():
+    a = CorkLongwaveRadiation(optics="correlated_k", table="earth_low_res_lw")
+    b = CorkLongwaveRadiation(optics="correlated_k", table="trappist1e_hab1_lw")
+    assert a.num_longwave_bands != b.num_longwave_bands
+    with pytest.raises(ValueError, match="num_longwave_bands"):
+        climt.get_default_state([a, b])
