@@ -20,9 +20,8 @@ replaces one side by a converged reference) and re-measures ΔF_b:
   What it removes is CORK's whole k-distribution error: quadrature, the
   correlated-k assumption and table interpolation. TOA and surface only.
 - ``quadrature`` (SW): CORK at 32 g-points (``_soc_g32``) instead of 8.
-  The ``_soc_g32`` SW tables (7–10 MB) are not committed; rebuild them with
-  ``$LPL build_tables.py --planet <planet> --kind sw --variant soc_g32``
-  (linepyline env).
+  The ``_soc_g32`` SW tables are committed; ``build_tables.py --variant soc_g32``
+  (linepyline env) rebuilds them.
 - ``continuum``: SOCRATES without blocks 18 and 19 (``no_continuum`` copy),
   CORK from kappa sampled with MT_CKD off (``_soc_g8_nocont``; Hab2's tables
   carry no continuum, so its own table is used). With MT_CKD off linepyline
@@ -33,7 +32,11 @@ replaces one side by a converged reference) and re-measures ΔF_b:
 - ``absorber``: SOCRATES with N2 and Ar mole fractions set to zero (CORK's
   tables have no N2 or Ar absorption: N2 is only a broadener and no CIA is
   added). This also removes SOCRATES's N2–N2 continuum, which ``continuum``
-  removes too.
+  removes too, and, in SW, N2's and Ar's Rayleigh scattering: the SOCRATES SW
+  files use per-gas Rayleigh coefficients weighted by gas mass fraction
+  (block 3 subtype 1; grey_opt_prop.F90, ip_rayleigh_custom), so ``absorber``
+  is confounded with ``rayleigh`` in SW. Where the spectral file has no N2 or
+  Ar (Hab2 and Mars LW, Ar in Hab1) nothing is zeroed and the run says so.
 - ``cutoff``, ``isotopologues``, ``cutoff+iso`` (where the tables exist:
   Hab2 and Mars, from line_variants.py): CORK rebuilt with CO2 lines cut at
   100 cm^-1 instead of linepyline's 25, with all CO2 isotopologues instead of
@@ -147,8 +150,14 @@ def run_soc_bands(planet, kind, soc_file, zero_gases=()):
                    band_fluxes=True)
         state = prepare_state(planet, comp)
         for key in zero_gases:
-            if key in state:
-                state[key].values[:] = 0.0
+            if key not in comp.input_properties:
+                # By design: the spectral file has no such absorber, so the
+                # component neither takes nor uses it.
+                print(f"  {planet} {kind}: {key} is not an input of {Path(soc_file).name}; "
+                      "nothing to zero", flush=True)
+                continue
+            assert key in state, f"{key} is an input of {soc_file} but missing from the state"
+            state[key].values[:] = 0.0
         _, diag = comp(state)
         return _band_out(diag, state, kind)
 
@@ -222,6 +231,7 @@ def _norm(df):
 def planet_kind(planet, kind):
     """Baseline frame with the counterfactual ΔF columns, fractions and tags."""
     soc_file = socrates_path(st.PLANET_FILES[planet][kind])
+    print(f"{planet} {kind}: causes {', '.join(causes(planet, kind))}", flush=True)
     cf = make_counterfactuals(planet)
     base = band_differences(planet, kind, table(planet, kind), soc_file)
     cork_base = run_cork_bands(planet, kind, table(planet, kind))

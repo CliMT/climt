@@ -56,8 +56,8 @@ PINS = {
         2: (0.35, 0.30, "250–340 cm^-1, CO2 window: surface emission passes in both; "
                         "the CO2–CO2 CIA there is small"),
         # measured +0.079, −0.251
-        3: (0.35, 0.55, "340–400 cm^-1, CO2 window edge, still below the 25 cm^-1-cut "
-                        "line wings that open the gap in bands 4–9"),
+        3: (0.35, 0.55, "340–400 cm^-1, CO2 window edge, next to bands 4–9 where "
+                        "CORK and SOCRATES part (cause not settled; REPORT.md)"),
         # measured +0.006, +0.039
         15: (0.30, 0.30, "1550–1830 cm^-1, CO2 window between ν2 and ν3: no CIA, "
                          "no lines"),
@@ -103,19 +103,25 @@ def test_tolerances_below_t_ok():
             assert tol_toa < T_OK and tol_sfc < T_OK
 
 
-_FRAMES: dict = {}
+_FRAMES: dict = {}   # (planet, kind) -> band_differences frame
+_SKIPS: dict = {}    # (planet, kind) -> skip reason, so an unavailable file is resolved once
 
 
 def _frame(planet, kind):
-    if (planet, kind) not in _FRAMES:
+    key = (planet, kind)
+    if key in _SKIPS:
+        pytest.skip(_SKIPS[key])
+    if key not in _FRAMES:
         try:
             soc_file = socrates_path(st.PLANET_FILES[planet][kind])
         except FileNotFoundError as exc:
-            pytest.skip(f"SOCRATES spectral set unavailable for {planet} {kind}: {exc}")
+            _SKIPS[key] = f"SOCRATES spectral set unavailable for {planet} {kind}: {exc}"
+            pytest.skip(_SKIPS[key])
         if not soc_file.is_file():
-            pytest.skip(f"SOCRATES spectral file unavailable: {soc_file}")
-        _FRAMES[(planet, kind)] = band_differences(planet, kind, table(planet, kind), soc_file)
-    return _FRAMES[(planet, kind)]
+            _SKIPS[key] = f"SOCRATES spectral file unavailable: {soc_file}"
+            pytest.skip(_SKIPS[key])
+        _FRAMES[key] = band_differences(planet, kind, table(planet, kind), soc_file)
+    return _FRAMES[key]
 
 
 @pytest.mark.parametrize("planet,kind,band", CASES,
