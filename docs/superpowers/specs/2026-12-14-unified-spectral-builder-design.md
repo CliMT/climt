@@ -181,6 +181,23 @@ The work has failed, even if every test passes, if:
 
   Earth LW and Titan use the same checks on the Earth MLS column and on
   CORK's Titan test column.
+
+  Then rerun `scripts/experiments/socrates_phase3/compare_bands.py` on the
+  rebuilt tables. It reads the SOCRATES-edged `_soc_g8` tables, so rebuild
+  those with `scripts/experiments/socrates_phase3/build_tables.py` first.
+  The checks above compare CORK with line-by-line from the same engine and
+  line list, so they cannot show where both depart from SOCRATES;
+  `compare_bands.py` can. It should answer these questions, left open by
+  Phase 3:
+  - Hab2 LW bands 12–13 send about 9.9 and 7.6 W/m² to the surface in
+    SOCRATES's lines alone, and 0 in line-by-line at any cut-off.
+    Minor-isotopologue CO₂ ν1 bands are suspected.
+  - Mars LW band 7 (570–750 cm⁻¹): the cut-off plus all isotopologues
+    remove only 53 % of the gap.
+  - Mars top layer (~1 Pa): CORK g8 misses about +50 K/day in SW and
+    −41 K/day in LW, at only about 0.02 W/m² of flux.
+  - In SW, the SOCRATES absorber counterfactual is confounded with Rayleigh
+    scattering (N₂/Ar Rayleigh is weighted by mass fraction).
 - Builds, tests and harness checks all run in `climt-dev`, installed with
   `.[dev]`. Nothing imports linepyline.
 - Fetching from HITRANonline needs the network and HITRAN's citation
@@ -253,6 +270,15 @@ one and exit. Tests move to `tests/spectral/`.
   widths for any background (air, N₂, CO₂), as SOCRATES does. Self
   broadening follows each absorber's mixing ratio, so for H₂O it is set at
   each node of the VMR grid.
+
+  **The CO₂ line cut-off in CORK recipes is 100 cm⁻¹; H₂O stays at
+  25 cm⁻¹** (Joy, after Phase 3 Task 9). linepyline cut CO₂ lines at
+  25 cm⁻¹. On Phase 3's Hab2 column (pure 1-bar CO₂), a 100 cm⁻¹ cut-off
+  lowers line-by-line OLR from 266 to 258 W/m², and SOCRATES with its
+  continuum removed gives 239 W/m². 100 cm⁻¹ matches SOCRATES at TOA in
+  bands 5–8 (within about 1 W/m²; at the surface band 5 is still −2.6 and
+  band 8 −1.1 W/m²). Where the rest of the gap comes from is a stage-3
+  question (the `compare_bands.py` check under Constraints).
 
   CORK's decoupled continuum (lines and MT_CKD computed separately) is
   assembled in the CORK back end from the shared loaders. Any feature added

@@ -226,7 +226,7 @@
 **Files:**
 - Create: `scripts/spectral/data/kappa.py`.
 - Modify: `scripts/spectral/cork/build.py`, so it calls `kappa.kappa_grid` and not `sample_kappa_grid`; delete `scripts/spectral/cork/kappa_sampling.py` and its test.
-- Modify: the CORK recipes. Add `line_profile = "voigt"` and `cutoff_cm1` to each `[lines.GAS]`. The cut-off is 25 cm⁻¹ for H₂O and 100 cm⁻¹ elsewhere, matching the SOCRATES recipes for the same planets; each recipe comment says so.
+- Modify: the CORK recipes. Add `line_profile = "voigt"` and `cutoff_cm1` to each `[lines.GAS]`. The cut-off is 25 cm⁻¹ for H₂O and 100 cm⁻¹ elsewhere, matching the SOCRATES recipes for the same planets; each recipe comment says so. The evidence for CO₂ at 100 cm⁻¹ is in the spec ("My calls"): Hab2 line-by-line OLR 266 → 258 W/m², matching SOCRATES at TOA in bands 5–8.
 - Test: `tests/spectral/data/test_kappa.py`.
 
 **Interfaces:**
@@ -275,6 +275,7 @@ Tasks 9 and 10 are long runs: the controller starts them in the background, seri
   - Use Phase 3's D7 checks: LW against line-by-line on the D4 test columns for Hab1, Hab2 and Mars; SW against the 32-g-point table.
   - Earth LW and Titan use the Earth MLS column and CORK's Titan test column.
   - For each table, compare the new and old table with the line-by-line reference: per band and broadband TOA and surface ΔF, and ΔQ as both the maximum and the column mean.
+  - Rerun `scripts/experiments/socrates_phase3/compare_bands.py` on the rebuilt tables (rebuild its `_soc_g8` tables with `build_tables.py` first), and answer the open questions the spec lists under Constraints.
 - [ ] **Step 3: Classify** each table as large or small under the Global Constraints rule. For each large change, report it to Joy with its cause, and wait for a yes before replacing that file.
 - [ ] **Step 4: Replace the accepted tables.** Set the netCDF `source` attribute to `spectral:<recipe stem>`. Update MANIFEST (rows and sha256), and run `env PYTHONPATH=$PWD conda run -n climt-dev python -m pytest tests/test_cork_lw.py tests/test_cork_co2_interp.py tests/test_cork_ck_njit.py -q`. Tolerances that move need a stated reason in the test.
 - [ ] **Step 5: Commit.** Message: `data(cork): tables rebuilt from the shared engine and fetched HITRAN`.
