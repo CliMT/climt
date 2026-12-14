@@ -309,6 +309,15 @@ git commit -m "feat(socrates-phase3): g-point accuracy vs line-by-line (LW) and 
 
 ### Task 8: Shipped default and tightened broadband tolerances (D5)
 
+**Decisions (Joy, 2026-12-14), after Task 7b:**
+- LW default g8 on all three planets, as SW. g4 was measured as a compromise (c23cfb7a) and rejected. Mean |ΔQ| against line-by-line in K/day, g2 / g4 / g8: Hab1 0.38 / 0.31 / 0.29, Hab2 0.43 / 0.31 / 0.07, Mars 5.18 / 2.73 / 0.89. Time per call: 2.1 / 2.7 / 4.0 ms.
+- `test_spectrum_table::test_co2_forcing_survives_the_thinned_axis` limit 0.3 → 0.33 W/m², reason "log-k H₂O interpolation (Phase 3 Task 7a)".
+- Earth LW to be rebuilt on a finer H₂O grid before the tour numbers and moist RCE equilibria are regenerated once (see "Earth H₂O grid" below).
+
+**Done 2026-12-14 (a17cf087):** steps 1–5. Tolerances are measured + 10 %. Hab2's SW atmospheric absorption gap grew from 8 to 46 W/m² because g2's +38.5 W/m² quadrature error had hidden it. Hab2's OLR gap (42.5 W/m²) is on SOCRATES's side: CORK g8 is +0.6 from line-by-line, and SOCRATES's continuum accounts for 15.1. Both are left to Task 9.
+
+**Earth H₂O grid (2026-12-14, in progress):** `earth_hifi` rebuilt with `logspace(-6, 0, 13)`. Against RRTMG on the tour sounding (`scripts/experiments/socrates_phase3/earth_h2o_grid.py`), ΔOLR / ΔLW surface down in W/m²: Ts 288 K decade grid +5.0 / −2.7, 13 nodes +5.6 / −3.4; Ts 300 K decade grid +5.4 / −0.3, 13 nodes +6.2 / −2.3. The 13-node table taken at its decade nodes reproduces the old table exactly, so this is the whole interpolation effect: the finer grid moves CORK *away* from RRTMG, and the CORK–RRTMG gap is not interpolation error. A 10-node subset (decades, plus half-decades from 10⁻³·⁵ to 10⁻¹·⁵) matches 13 nodes to 0.03 W/m². Sizes (.npz): Earth LW 2.8 → 5.2 MB (13 nodes), tour spectrum 5.9 → 10.8 MB. Waiting for Joy to choose the grid before the tour regeneration.
+
 **Files:**
 - Modify: `climt/_data/cork/correlated_k/{planet}_{lw,sw}.nc` (copies), `tests/test_cork_table_variants.py` (`DEFAULT_VARIANT`), `tests/test_socrates_vs_cork.py` (`CASES`), `climt/_data/cork/correlated_k/MANIFEST.md`
 
