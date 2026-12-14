@@ -1,4 +1,5 @@
 import sys
+from contextlib import contextmanager
 from datetime import datetime
 
 import numpy as np
@@ -1134,6 +1135,51 @@ def get_default_state(
     Returns:
         default_state (dict): A reasonable initial state.
     """
+    lw_bands = _band_count_from_components(component_list, "num_longwave_bands")
+    sw_bands = _band_count_from_components(component_list, "num_shortwave_bands")
+    with _band_counts(lw_bands, sw_bands):
+        return _get_default_state(
+            component_list, grid_state, n_ice_interface_levels, n_soil_interface_levels
+        )
+
+
+def _band_count_from_components(component_list, attr):
+    """Band count declared by the components, or None if none declares one.
+
+    Raises ValueError if the components declare different counts.
+    """
+    counts = {}
+    for component in component_list:
+        n = getattr(component, attr, None)
+        if n is None:
+            continue
+        name = getattr(component, "__name__", type(component).__name__)
+        counts[name] = int(n)
+    if len(set(counts.values())) > 1:
+        raise ValueError(
+            "Components declare different {}: {}".format(attr, counts)
+        )
+    return next(iter(counts.values()), None)
+
+
+@contextmanager
+def _band_counts(lw_bands, sw_bands):
+    """Temporarily set the module band-count globals; always restore them."""
+    global _num_longwave_bands, _num_shortwave_bands
+    saved = (_num_longwave_bands, _num_shortwave_bands)
+    try:
+        if lw_bands is not None:
+            _num_longwave_bands = lw_bands
+        if sw_bands is not None:
+            _num_shortwave_bands = sw_bands
+        yield
+    finally:
+        _num_longwave_bands, _num_shortwave_bands = saved
+
+
+def _get_default_state(
+    component_list, grid_state, n_ice_interface_levels, n_soil_interface_levels
+):
     grid_state = grid_state or get_grid(
         n_ice_interface_levels=n_ice_interface_levels,
         n_soil_interface_levels=n_soil_interface_levels,
