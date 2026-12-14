@@ -1,0 +1,49 @@
+# Titan: 95% N2 + 5% CH4, N2-N2 and N2-CH4 CIA; SW, 2 g-points per band.
+# Builds the shipped climt/_data/cork/correlated_k/titan_sw.nc (netCDF source
+# "linepyline:titan"). Old command (MANIFEST: inferred, the defaults at the time):
+#   python scripts/generate_cork_tables_linepyline.py --scenario titan --kind sw \
+#       --ngpt 2 --dnu 0.5 --line-shape lorentz --binning
+# Values: SCENARIOS["titan"] of that script; each comment names the dict key or flag.
+# format, description and notes are new keys, with no old flag or dict key.
+format = "cork"
+kind = "sw"                             # --kind sw
+name = "titan_sw"                       # --output climt/_data/cork/correlated_k/titan_sw.nc
+description = "Titan (95% N2 + 5% CH4) SW, 2 g-points, N2-N2 and N2-CH4 CIA (linepyline, binned)"
+notes = [
+  "Binned, dnu 0.5 cm-1: not converged in dnu (MANIFEST, measured 2026-12-13); treat as qualitative until rebuilt without binning.",
+]
+
+[bands]
+edges_cm1 = [3250.0, 8000.0, 14000.0, 30000.0]  # SW_BAND_EDGES (the script's default)
+
+[weighting]
+kind = "stellar"                        # --kind sw: write_table_from_kappa's stellar source
+file = "../../../../climt/_data/cork/stellar_spectra/sun.npz"  # stellar_spectrum="sun"
+
+[continua.N2-N2]                        # cia_files[0]
+source = "hitran_cia"                   # a cia_files entry (HITRAN .cia file)
+file = "../../../../climt/_data/cork/cia/N2-N2_2021.cia"  # path="climt/_data/cork/cia/N2-N2_2021.cia"
+[continua.N2-N2.cork]
+vmr = [0.95, 0.95]                      # vmr_a, vmr_b
+
+[continua.N2-CH4]                       # cia_files[1]
+source = "hitran_cia"                   # a cia_files entry (HITRAN .cia file)
+file = "../../../../climt/_data/cork/cia/N2-CH4_2024.cia"  # path="climt/_data/cork/cia/N2-CH4_2024.cia"
+[continua.N2-CH4.cork]
+vmr = [0.95, 0.05]                      # vmr_a, vmr_b
+
+[cork]
+ngpt = 2                                # --ngpt 2
+dnu_cm1 = 0.5                           # --dnu 0.5
+line_shape = "lorentz"                  # --line-shape lorentz
+binning = true                          # --binning
+include_mtckd_continuum = true          # no --no-continuum
+background_gas = "N2"                   # background_gas="N2"
+composition = {CH4 = 0.05}              # absorbers={"CH4": 0.05}
+T_grid_K = {linspace = [70.0, 200.0, 10]}  # T_grid = np.linspace(70.0, 200.0, 10)
+p_grid_Pa = {logspace = [-1.0, 5.2, 15]}  # p_grid = np.logspace(-1.0, 5.2, 15)
+# h2o_vmr_grid=None: no h2o_vmr_grid key
+toa_irradiance_W_m2 = 15.0              # toa_irradiance_W_m2; 1 L_sun at 9.54 AU
+mean_molar_mass_g = 28.6                # mean_molar_mass_g
+rayleigh_refractivity = 2.97e-4         # rayleigh_refractivity
+source_attr = "linepyline:titan"        # write_table_from_kappa: source = f"linepyline:{scenario}"

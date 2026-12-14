@@ -5,15 +5,30 @@ import numpy as np
 import pytest
 
 REPO = Path(__file__).resolve().parents[2]
-# Test defaults for the builder's path variables (the builder itself has
-# none): recipes resolve socrates: and ref: through them.
-SOCRATES_SRC = Path(os.environ.get(
-    "SOCRATES_SRC", "/Users/joymonteiro/github/other_libs/socrates_2511"))
+# Recipes resolve socrates: through SOCRATES_SRC and ref: through
+# SPECTRAL_REF_DIR. SOCRATES_SRC has no default: tests that need SOCRATES's
+# data, and the harness tests, skip when it is unset (need(), need_socrates(),
+# pytest_collection_modifyitems). SPECTRAL_REF_DIR
+# defaults to the reference files extracted into this checkout.
+SOCRATES_SRC_SET = bool(os.environ.get("SOCRATES_SRC"))
+# When unset, a path that never exists, so need() skips (with the reason).
+SOCRATES_SRC = Path(os.environ["SOCRATES_SRC"] if SOCRATES_SRC_SET
+                    else "/nonexistent/SOCRATES_SRC-unset")
 SPECTRAL_REF_DIR = Path(os.environ.get(
     "SPECTRAL_REF_DIR",
     REPO / "debug_data/socrates_spectral/reference/spectral_files_THAI"))
-os.environ.setdefault("SOCRATES_SRC", str(SOCRATES_SRC))
 os.environ.setdefault("SPECTRAL_REF_DIR", str(SPECTRAL_REF_DIR))
+
+SOCRATES_SRC_SKIP = ("SOCRATES_SRC is not set: point it at a SOCRATES source tree "
+                     "(e.g. export SOCRATES_SRC=~/github/other_libs/socrates_2511) to run "
+                     "this test")
+
+
+def need_socrates():
+    """Skip the test when SOCRATES_SRC is unset; else return it."""
+    if not SOCRATES_SRC_SET:
+        pytest.skip(SOCRATES_SRC_SKIP)
+    return SOCRATES_SRC
 
 
 R_AIR = 287.05
@@ -21,7 +36,10 @@ R_CO2 = 188.9
 
 
 def need(path):
-    """Skip the test when a reference spectral file has not been extracted."""
+    """Skip the test when a reference spectral file has not been extracted
+    (or lives under SOCRATES_SRC and that is unset)."""
+    if not SOCRATES_SRC_SET and str(path).startswith(str(SOCRATES_SRC)):
+        pytest.skip(SOCRATES_SRC_SKIP)
     if not os.path.exists(path):
         pytest.skip(f"missing reference file {path} (run tools/extract_reference.sh)")
     return path
@@ -48,9 +66,15 @@ def _harness_available():
 
 
 def pytest_collection_modifyitems(config, items):
-    if _harness_available():
+    # The harness is SOCRATES's own code, built from SOCRATES_SRC: without it
+    # set, the harness tests skip, whether or not a library was built before.
+    if not SOCRATES_SRC_SET:
+        reason = SOCRATES_SRC_SKIP
+    elif not _harness_available():
+        reason = "libsocharness not built (run build_harness.sh)"
+    else:
         return
-    skip = pytest.mark.skip(reason="libsocharness not built (run build_harness.sh)")
+    skip = pytest.mark.skip(reason=reason)
     for item in items:
         if "socrates_harness" in item.keywords:
             item.add_marker(skip)

@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 
 from scripts.spectral import recipe as unified
-from tests.spectral.conftest import REPO, need
+from tests.spectral.conftest import REPO, need, need_socrates
 
 FIXTURES = Path(__file__).parent / "fixtures" / "recipes_pre_migration"
 RECIPES = REPO / "scripts" / "spectral" / "recipes" / "socrates"
@@ -72,6 +72,7 @@ def test_socrates_recipes_parse_identically(stem):
     """load(new recipe) equals the pre-migration Recipe field by field
     (``path`` and ``raw`` aside)."""
     from scripts.spectral.socrates.recipe import resolve_path
+    need_socrates()
     need(resolve_path("socrates:spectra/ga9/sp_lw_ga9"))
     need(resolve_path("ref:trappist_1e/sp_sw_42_trappist1e"))
     with open(FIXTURES / f"{stem}.pkl", "rb") as f:
@@ -163,11 +164,31 @@ def test_wrong_format_section_rejected(tmp_path):
         unified.load(_write(tmp_path, SOC.replace('format = "socrates"', "")))
 
 
-def test_cork_recipe_waits_for_task_3(tmp_path):
-    """A valid CORK recipe passes the shared checks, then stops at the CORK
-    parser, which Task 3 adds."""
-    with pytest.raises(NotImplementedError, match="Task 3"):
-        unified.load(_write(tmp_path, CORK))
+def test_cork_recipe_dispatches(tmp_path):
+    """format = "cork" goes to the CORK parser, which checks [cork] and the
+    sections it reads (here: [lines] is not read by CORK in stage 1)."""
+    ok = (CORK.replace("[lines.H2O]\ncutoff_cm1 = 25.0\n", "")
+              .replace("ngpt = 8", 'ngpt = 8\ndnu_cm1 = 0.1\nline_shape = "pseudovoigt"\n'
+                       'binning = false\nbackground_gas = "air"\ncomposition = {CO2 = 4e-4}\n'
+                       "T_grid_K = [200.0, 300.0]\np_grid_Pa = [1e3, 1e5]"))
+    r = unified.load(_write(tmp_path, ok))
+    assert type(r).__name__ == "CorkRecipe" and r.ngpt == 8 and r.kind == "lw"
+    with pytest.raises(ValueError, match=r"\[lines\.H2O\]"):
+        unified.load(_write(tmp_path, ok.replace("[cork]", "[lines.H2O]\ncutoff_cm1 = 25.0\n[cork]")))
+    with pytest.raises(ValueError, match=r"cork\.ngtp"):
+        unified.load(_write(tmp_path, ok.replace("ngpt = 8", "ngpt = 8\nngtp = 8")))
+
+
+def test_old_schema_without_format_points_to_new_keys(tmp_path):
+    """A pre-unified SOCRATES recipe (no format, top-level source and grid)
+    gets the migration hints, not only 'format must be one of'."""
+    old = SOC.replace('format = "socrates"\n', "").replace('kind = "lw"', 'source = "thermal"')
+    old = old.replace("[socrates.grid]", "[grid]")
+    with pytest.raises(ValueError) as e:
+        unified.load(_write(tmp_path, old))
+    msg = str(e.value)
+    assert "old-schema" in msg and 'format = "socrates"' in msg
+    assert "kind" in msg and "[socrates.grid]" in msg
 
 
 def test_kind_maps_to_source(tmp_path):

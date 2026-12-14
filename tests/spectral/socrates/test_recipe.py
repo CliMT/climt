@@ -46,7 +46,9 @@ max_path_kg_m2 = 1.0e5
             _load(tmp_path, bad)
 
 
-def test_overlap_default(tmp_path):
+def test_overlap_default(tmp_path, monkeypatch):
+    # Parsing only resolves the socrates: path; the file is not read.
+    monkeypatch.setenv("SOCRATES_SRC", str(tmp_path))
     text = BASE + """
 [lines.CO2]
 cutoff_cm1 = 25.0

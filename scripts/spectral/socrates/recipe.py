@@ -31,8 +31,6 @@ import numpy as np
 
 from ..recipe import check_keys, check_shared, read
 
-REPO = Path(__file__).resolve().parents[3]
-
 # SOCRATES gas type ids (gas_list_pcf.F90 ip_*) and molar weights in g mol-1
 # (gas_list_pcf.F90 molar_weight), for the gases a recipe may name.
 SOCRATES_GAS_ID = {

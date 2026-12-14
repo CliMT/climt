@@ -32,7 +32,8 @@ formats; everything only one format needs lives in a table named after it::
 
     [socrates]                     # SOCRATES only: grid, gas_order, xsc, clouds,
                                    # planck_table
-    [cork]                         # CORK only (scripts.spectral.cork.recipe)
+    [cork]                         # CORK only: ngpt, dnu_cm1, grids, composition, ...
+                                   # (scripts.spectral.cork.recipe)
 
 This module checks what both formats share: ``format``, ``kind``, the key
 names of the shared sections, and that no table of the other format appears.
@@ -117,6 +118,15 @@ def check_shared(raw: dict, path: str) -> str:
     or ``kind``.
     """
     fmt = raw.get("format")
+    if fmt is None:
+        old = [k for k in _MOVED if "." not in k and k in raw]
+        if old:
+            raise ValueError(
+                f"recipe {path}: no 'format' key and old-schema key(s) "
+                f"{', '.join(repr(k) for k in old)}: this recipe uses the pre-unified "
+                'SOCRATES schema. Add format = "socrates" and move: '
+                + "; ".join(f"{k} {_MOVED[k]}" for k in old)
+                + " (see scripts/spectral/README.md)")
     if fmt not in FORMATS:
         raise ValueError(f"recipe {path}: format must be one of "
                          f"{', '.join(repr(f) for f in FORMATS)}, got {fmt!r}")
@@ -155,13 +165,5 @@ def load(path: str):
     if fmt == "socrates":
         from .socrates.recipe import Recipe
         return Recipe.from_dict(raw, path)
-    try:
-        from .cork.recipe import CorkRecipe
-    except ModuleNotFoundError as e:
-        if e.name != f"{__package__}.cork.recipe":
-            raise
-        raise NotImplementedError(
-            f'recipe {path}: format = "cork" recipes are parsed by '
-            "scripts.spectral.cork.recipe, which Task 3 of the unified spectral builder "
-            "plan adds") from None
+    from .cork.recipe import CorkRecipe
     return CorkRecipe.from_dict(raw, path)

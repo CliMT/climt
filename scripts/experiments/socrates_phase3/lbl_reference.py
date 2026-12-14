@@ -28,8 +28,9 @@ import linepyline as lpl
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[2]
-sys.path.insert(0, str(REPO / "scripts"))
-import generate_cork_tables_linepyline as gen  # noqa: E402
+sys.path.insert(0, str(REPO))
+from scripts.spectral.cork.build import set_numba_threads  # noqa: E402
+from scripts.spectral.recipe import load  # noqa: E402
 
 NU_MIN, NU_MAX, DNU = 10.0, 3250.0, 0.1
 D_CORK = 1.66
@@ -66,7 +67,8 @@ def earth_regression():
 
 
 def planet(name):
-    cfg = gen.SCENARIOS[name]
+    # The old driver's SCENARIOS[name], now the planet's CORK recipe.
+    cfg = load(str(REPO / "scripts/spectral/recipes/cork" / f"{name}_lw_g8.toml")).scenario()
     c = np.load(OUT / f"columns_{name}.npz")
     order = np.argsort(c["p_mid"])                 # TOA first
     p_mid, T_mid, q = c["p_mid"][order], c["T_mid"][order], c["q"][order]
@@ -87,7 +89,7 @@ if __name__ == "__main__":
     ap.add_argument("--planet", nargs="*")
     ap.add_argument("--earth-regression", action="store_true")
     a = ap.parse_args()
-    gen.set_numba_threads(None)
+    set_numba_threads(None)
     if a.earth_regression:
         earth_regression()
     for name in a.planet or []:

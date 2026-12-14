@@ -2,8 +2,13 @@
 
 One kappa sample per (planet, kind) over the union range (LW 10-3250,
 SW 500-50000 cm^-1) with recipe R (dnu 0.1, pseudo-Voigt, unbinned, scenario
-continuum), cached as float32 .npy in debug_data/socrates_phase3/kappa/. From
-each sample:
+continuum), cached as float32 .npy in debug_data/socrates_phase3/kappa/. The
+settings come from the CORK recipe scripts/spectral/recipes/cork/
+<planet>_<kind>_g8.toml (``kappa_range_cm1``, ``kappa_dtype``,
+``kappa_split_cm1`` hold the union range, float32 and the two-piece sampling).
+The shipped tables are built by their own recipes with
+``python -m scripts.spectral build``; this script is kept for the SOCRATES-edge
+and g4/g32 experiment tables. From each sample:
 
 - shipped-edge tables at ngpt 2, 8 -> climt/_data/cork/correlated_k/<name>_g{2,8}.nc
   (SW also ngpt 32 -> scripts/experiments/socrates_phase3/tables/<name>_g32.nc);
@@ -29,15 +34,14 @@ import numpy as np
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[2]
-sys.path.insert(0, str(REPO / "scripts"))
+sys.path.insert(0, str(REPO))
 sys.path.insert(0, str(HERE))
-import generate_cork_tables_linepyline as gen  # noqa: E402
+from scripts.spectral.cork import build as gen  # noqa: E402
+from scripts.spectral.recipe import load  # noqa: E402
 import spectral_text as st  # noqa: E402
 
-RECIPE = dict(dnu=0.1, line_shape="pseudovoigt", binning=False,
-              include_mtckd_continuum=True)
 RECIPE_TAG = "dnu0.1_pseudovoigt_unbinned_cont"
-RANGES = {"lw": (10.0, 3250.0), "sw": (500.0, 50000.0)}
+RECIPES = REPO / "scripts" / "spectral" / "recipes" / "cork"
 SHIPPED_DIR = REPO / "climt" / "_data" / "cork" / "correlated_k"
 TABLE_DIR = HERE / "tables"
 OUT = REPO / "debug_data" / "socrates_phase3"
@@ -47,8 +51,14 @@ SHIPPED_NGPT = (2, 8)
 SOC_NGPT = (2, 8)
 REF_NGPT = 32
 LW_CANDIDATE_NGPT = (4,)
-SPLIT_GB = 6.0  # float64 kappa above this is sampled in two halves
-SPLIT_NU = 14000.0
+
+
+def recipe(planet, kind):
+    """Recipe R for (planet, kind): the shipped _g8 table's CORK recipe."""
+    r = load(str(RECIPES / f"{planet}_{kind}_g8.toml"))
+    assert (r.dnu_cm1, r.line_shape, r.binning, r.include_mtckd_continuum) == (
+        0.1, "pseudovoigt", False, True), f"{r.path} is not recipe R"
+    return r
 
 
 def socrates_path(name):
@@ -59,8 +69,8 @@ def socrates_path(name):
 
 def jobs_for(planet, kind):
     """[(path, edges, ngpt, solar_band_flux, edges_source)] for one sample."""
-    cfg = gen.SCENARIOS[planet]
-    shipped = gen._default_edges(cfg, kind)
+    r = recipe(planet, kind)
+    shipped = r.band_edges
     out = []
     for n in SHIPPED_NGPT:
         out.append((SHIPPED_DIR / f"{planet}_{kind}_g{n}.nc", shipped, n, None,
@@ -78,7 +88,7 @@ def jobs_for(planet, kind):
     if kind == "sw":
         fractions = st.read_solar_fractions(socrates_path(soc_name))
         flux = np.empty(len(fractions))
-        flux[perm] = fractions * cfg["toa_irradiance_W_m2"]
+        flux[perm] = fractions * r.toa_irradiance_W_m2
     for n in SOC_NGPT:
         out.append((TABLE_DIR / f"{planet}_{kind}_soc_g{n}.nc", edges, n, flux,
                     f"socrates:{soc_name}"))
@@ -86,49 +96,31 @@ def jobs_for(planet, kind):
 
 
 def kappa_shape(planet, kind):
-    cfg = gen.SCENARIOS[planet]
-    lo, hi = RANGES[kind]
-    nnu = len(gen._nu_grid(lo, hi, RECIPE["dnu"]))
-    shape = (len(cfg["T_grid"]), len(cfg["p_grid"]))
-    if cfg["h2o_vmr_grid"] is not None:
-        shape += (len(cfg["h2o_vmr_grid"]),)
+    r = recipe(planet, kind)
+    lo, hi = gen.sample_range(r)
+    nnu = len(gen.nu_grid(lo, hi, r.dnu_cm1))
+    shape = (len(r.T_grid), len(r.p_grid))
+    if r.h2o_vmr_grid is not None:
+        shape += (len(r.h2o_vmr_grid),)
     return shape + (nnu,)
 
 
 def get_kappa(planet, kind):
-    lo, hi = RANGES[kind]
+    r = recipe(planet, kind)
+    lo, hi = gen.sample_range(r)
     path = KAPPA_DIR / f"{planet}_{kind}_{lo:g}-{hi:g}_{RECIPE_TAG}.npy"
-    nu_grid = gen._nu_grid(lo, hi, RECIPE["dnu"])
+    nu_grid = gen.nu_grid(lo, hi, r.dnu_cm1)
     if path.exists():
         print(f"[{planet}/{kind}] reusing {path}", flush=True)
         kappa = np.load(path, mmap_mode="r")
         assert kappa.shape == kappa_shape(planet, kind), (
             f"stale kappa cache {path}: {kappa.shape} != {kappa_shape(planet, kind)}")
         return kappa, nu_grid
-    gb = np.prod(kappa_shape(planet, kind)) * 8 / 1e9
     KAPPA_DIR.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp.npy")
-    if gb > SPLIT_GB:
-        # Sample in two halves at SPLIT_NU on the same dnu grid, writing each
-        # straight into a float32 memmap, to bound peak memory.
-        dnu = RECIPE["dnu"]
-        n_lo = int(round((SPLIT_NU - lo) / dnu))
-        out = np.lib.format.open_memmap(tmp, mode="w+", dtype=np.float32,
-                                        shape=kappa_shape(planet, kind))
-        k, _ = gen.sample_kappa(planet, lo, lo + (n_lo - 1) * dnu, **RECIPE)
-        assert k.shape[-1] == n_lo
-        out[..., :n_lo] = k
-        del k
-        k, _ = gen.sample_kappa(planet, lo + n_lo * dnu, hi, **RECIPE)
-        assert n_lo + k.shape[-1] == len(nu_grid)
-        out[..., n_lo:] = k
-        del k
-        out.flush()
-        del out
-        tmp.rename(path)
-        return np.load(path, mmap_mode="r"), nu_grid
-    kappa, _ = gen.sample_kappa(planet, lo, hi, **RECIPE)
-    kappa = kappa.astype(np.float32)
+    # One piece or two (kappa_split_cm1), held as the recipe's kappa_dtype.
+    kappa, nu = gen.sample_kappa(r)
+    assert np.array_equal(nu, nu_grid)
     np.save(tmp, kappa)
     tmp.rename(path)
     return kappa, nu_grid
@@ -154,7 +146,7 @@ def run(planet, kind, dry_run=False, ngpt=None):
         attrs = {"recipe": f"R: {RECIPE_TAG}", "edges_source": src,
                  "socrates_file": st.PLANET_FILES[planet][kind],
                  "built_by": "scripts/experiments/socrates_phase3/build_tables.py"}
-        gen.write_table_from_kappa(planet, kind, kappa, nu_grid, edges, n,
+        gen.write_table_from_kappa(recipe(planet, kind), kappa, nu_grid, edges, n,
                                    str(path), solar_band_flux=flux, attrs=attrs)
     print(f"[{planet}/{kind}] done in {time.time() - t0:.0f} s", flush=True)
     return len(jobs)

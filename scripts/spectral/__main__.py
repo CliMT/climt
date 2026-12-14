@@ -72,10 +72,10 @@ def main(argv=None) -> int:
             from .socrates import build as build_mod
             path = build_mod.build(recipe, out, bands=bands)
             print(_inspect_socrates(path))
-        else:      # CorkRecipe (Task 3)
-            from .cork import build as cork_build
+        else:      # CorkRecipe
             if bands is not None:
                 ap.error("--bands is for SOCRATES recipes")
+            from .cork import build as cork_build
             path = cork_build.build(recipe, out)
             print(_inspect_cork(path))
     elif args.cmd == "inspect":

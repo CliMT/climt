@@ -11,7 +11,8 @@ import pytest
 pytest.importorskip("linepyline")
 
 from scripts.spectral.socrates import build as B  # noqa: E402
-from scripts.spectral.socrates.recipe import REPO, Recipe  # noqa: E402
+from scripts.spectral.socrates.recipe import Recipe  # noqa: E402
+from tests.spectral.conftest import REPO, need_socrates  # noqa: E402
 from tests.spectral.socrates.test_build_small import TOY  # noqa: E402
 
 GA9_LW = os.path.join(REPO, "scripts", "spectral", "recipes", "socrates", "earth_ga9_lw.toml")
@@ -22,6 +23,7 @@ def test_cache_keys_pinned():
     may change only with a deliberate CACHE_VERSION bump. The key includes
     the linepyline install path, so the pin is machine/env specific: a failure
     after moving the env is not a key change."""
+    need_socrates()
     r = Recipe.load(GA9_LW)
     ex = B._excluded_ranges(r, 3, B.bands_mod.wavelength_to_cm1(r.bands_m))
     h2o = B._gas_hash(r, "H2O", 3, ex)

@@ -32,7 +32,7 @@ def test_cia_t_interp_and_clamps_outside_range():
 
 
 def test_load_cia_file():
-    blocks = continua.load_cia(CO2_CIA)
+    blocks = continua.load_cia(need(CO2_CIA))
     assert len(blocks) == 20
     assert blocks[0].T == 200.0 and blocks[0].nu.size == 750
     assert blocks[0].sigma[0] == pytest.approx(3.439e-46)
@@ -41,7 +41,7 @@ def test_load_cia_file():
 
 
 def test_xsc_o3_peak():
-    blocks = continua.load_xsc(O3_XSC)
+    blocks = continua.load_xsc(need(O3_XSC))
     assert len(blocks) == 15
     nu = 1e7 / np.linspace(250.0, 260.0, 41)
     k = continua.xsc_k(blocks, nu, 1e4, 273.0, M_O3)
@@ -51,7 +51,7 @@ def test_xsc_o3_peak():
 
 def test_xsc_o3_t_interp():
     # Huggins band, between the 243 K and 253 K data sets: linear in T
-    blocks = continua.load_xsc(O3_XSC)
+    blocks = continua.load_xsc(need(O3_XSC))
     nu = np.linspace(29000.0, 32000.0, 3001)
     k = {T: continua.xsc_k(blocks, nu, 1e4, T, M_O3) for T in (243.0, 248.0, 253.0)}
     lo, hi = np.minimum(k[243.0], k[253.0]), np.maximum(k[243.0], k[253.0])
@@ -62,13 +62,13 @@ def test_xsc_o3_t_interp():
 
 
 def test_xsc_clamps_and_p0():
-    blocks = continua.load_xsc(O3_XSC)
+    blocks = continua.load_xsc(need(O3_XSC))
     nu = np.array([30000.0, 8000.0])
     cold = continua.xsc_k(blocks, nu, 1e4, 150.0, M_O3)
     np.testing.assert_allclose(cold, continua.xsc_k(blocks, nu, 1e4, 193.0, M_O3))
     np.testing.assert_allclose(cold, continua.xsc_k(blocks, nu, 10.0, 150.0, M_O3))
     assert cold[1] == 0.0
-    o2 = continua.load_xsc(O2_XSC)
+    o2 = continua.load_xsc(need(O2_XSC))
     k = continua.xsc_k(o2, np.array([45000.0]), 1e4, 250.0, 31.9988)
     assert k[0] > 0
 
@@ -114,7 +114,7 @@ N2_CIA = SPECTRAL_REF_DIR / "hitran_files/N2-N2_2021.cia"
 
 
 def test_load_cia_zeroes_negative_sigma():
-    raw = _raw_cia_values(CO2_CIA)
+    raw = _raw_cia_values(need(CO2_CIA))
     assert raw.min() < 0.0                     # the file itself has negatives
     blocks = continua.load_cia(CO2_CIA)
     sig = np.concatenate([b.sigma for b in blocks])

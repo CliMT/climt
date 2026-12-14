@@ -73,7 +73,7 @@ def test_stellar_weight_jacobian():
 
 def test_solar_fractions_match_giri(ref_files):
     spec = read_spectral_file(need(ref_files["trappist_sw"]))
-    sol = sources.read_solar_spectrum(SOLAR / "trappist1")
+    sol = sources.read_solar_spectrum(need(SOLAR / "trappist1"))
     f = sources.solar_fractions(_bands(spec), spec.exclusions, sol, enhance=True)
     err = np.max(np.abs(f - spec.solar_fraction))
     print("trappist solar max abs", err, "max rel", _rel(f, spec.solar_fraction))
@@ -82,7 +82,7 @@ def test_solar_fractions_match_giri(ref_files):
 
 def test_solar_fractions_match_mars_sun(ref_files):
     spec = read_spectral_file(need(ref_files["mars_sw"]))
-    sol = sources.read_solar_spectrum(SOLAR / "sun")
+    sol = sources.read_solar_spectrum(need(SOLAR / "sun"))
     f = sources.solar_fractions(_bands(spec), spec.exclusions, sol, enhance=True)
     err = np.max(np.abs(f - spec.solar_fraction))
     print("mars sun solar max abs", err, "max rel", _rel(f, spec.solar_fraction))
@@ -91,7 +91,7 @@ def test_solar_fractions_match_mars_sun(ref_files):
 
 def test_rayleigh_per_gas_matches_giri(ref_files):
     spec = read_spectral_file(need(ref_files["trappist_sw"]))
-    sol = sources.read_solar_spectrum(SOLAR / "trappist1")
+    sol = sources.read_solar_spectrum(need(SOLAR / "trappist1"))
     r = spec.rayleigh
     assert r.subtype == 1
     names = [_ID_TO_NAME[spec.gases[i - 1]] for i in r.gases]
@@ -105,7 +105,7 @@ def test_rayleigh_per_gas_matches_giri(ref_files):
 
 def test_rayleigh_air_matches_ga9(ref_files):
     spec = read_spectral_file(need(ref_files["ga9_sw"]))
-    sol = sources.read_solar_spectrum(SOLAR / "lean_12")
+    sol = sources.read_solar_spectrum(need(SOLAR / "lean_12"))
     assert spec.rayleigh.subtype == 0
     ours = sources.rayleigh_air(_bands(spec), spec.exclusions, sol)
     rel = _rel(ours, spec.rayleigh.coeff)

@@ -32,7 +32,7 @@ sys.path.insert(0, os.path.join(REPO, "scripts"))
 sys.path.insert(0, REPO)
 from spectral.cork.kappa_sampling import sample_kappa_grid  # noqa: E402
 from spectral.cork.k_distribution import kappa_to_k_coeffs  # noqa: E402
-from generate_cork_tables_linepyline import SCENARIOS  # noqa: E402
+from scripts.spectral.recipe import load  # noqa: E402
 
 SHIPPED = os.path.join(REPO, "climt", "_data", "cork", "correlated_k",
                        "earth_low_res_lw.nc")
@@ -62,7 +62,9 @@ def stats(name, k, ref):
 
 
 def main():
-    cfg = SCENARIOS["earth_hifi"]
+    # The old driver's SCENARIOS["earth_hifi"], now earth_low_res_lw's recipe.
+    cfg = load(os.path.join(REPO, "scripts", "spectral", "recipes", "cork",
+                            "earth_hifi_lw.toml")).scenario()
     with netCDF4.Dataset(SHIPPED) as d:
         ship = np.array(d["k_coefficients"][:])[0]   # (band, gpt, T, P, X, C)
         co2_grid = np.array(d["co2_vmr_grid"][:])

@@ -1,0 +1,44 @@
+# Mars: 95.32% CO2, N2 background (CO2 lines 95% self-broadened), variable H2O; SW, 8 g-points per band.
+# Builds the shipped climt/_data/cork/correlated_k/mars_sw_g8.nc (netCDF source
+# "linepyline:mars"). That table was built by SOCRATES Phase 3's
+#   scripts/experiments/socrates_phase3/build_tables.py --planet mars --kind sw
+# with recipe R (dnu 0.1, pseudo-Voigt, unbinned, scenario continuum): one kappa
+# sample over its union range RANGES["sw"], held as float32, written at each
+# g-point count on the shipped band edges.
+# Values: SCENARIOS["mars"] of scripts/generate_cork_tables_linepyline.py
+# and the constants of scripts/experiments/socrates_phase3/build_tables.py;
+# each comment names the dict key or constant.
+# format, description and notes are new keys, with no old flag or dict key.
+format = "cork"
+kind = "sw"                             # --kind sw
+name = "mars_sw_g8"                     # build_tables.py jobs_for: SHIPPED_DIR / "mars_sw_g8.nc"
+description = "Mars: 95.32% CO2, N2 background (CO2 lines 95% self-broadened), variable H2O; SW, 8 g-points (linepyline, Phase 3 recipe R)"
+notes = [
+  "Phase 3 also wrote SOCRATES-edge, g4 (LW) and g32 (SW) tables from the same kappa sample; those are experiment tables, not shipped, and have no recipe.",
+]
+
+[bands]
+edges_cm1 = [3250.0, 8000.0, 14000.0, 30000.0]  # sw_band_edges
+
+[weighting]
+kind = "stellar"                        # --kind sw: write_table_from_kappa's stellar source
+file = "../../../../climt/_data/cork/stellar_spectra/sun.npz"  # stellar_spectrum="sun"
+
+[cork]
+ngpt = 8                                # build_tables.py SHIPPED_NGPT = (2, 8): this file's 8
+dnu_cm1 = 0.1                           # RECIPE["dnu"]
+line_shape = "pseudovoigt"              # RECIPE["line_shape"]
+binning = false                         # RECIPE["binning"]
+include_mtckd_continuum = true          # RECIPE["include_mtckd_continuum"]
+background_gas = "N2"                   # background_gas="N2"
+composition = {CO2 = 0.9532}            # absorbers={"CO2": 0.9532}
+T_grid_K = {linspace = [100.0, 320.0, 10]}  # T_grid = np.linspace(100.0, 320.0, 10)
+p_grid_Pa = {logspace = [-2.0, 3.5, 15]}  # p_grid = np.logspace(-2.0, 3.5, 15)
+h2o_vmr_grid = {logspace = [-7.0, -3.0, 9]}  # h2o_vmr_grid = np.logspace(-7, -3, 9), two nodes per decade
+toa_irradiance_W_m2 = 1361.0            # toa_irradiance_W_m2; distance via flux_adjustment at runtime
+mean_molar_mass_g = 43.34               # mean_molar_mass_g
+rayleigh_refractivity = 4.50e-4         # rayleigh_refractivity
+source_attr = "linepyline:mars"         # write_table_from_kappa: source = f"linepyline:{scenario}"
+kappa_range_cm1 = [500.0, 50000.0]      # RANGES["sw"]: sampled once for shipped and SOCRATES edges
+kappa_dtype = "float32"                 # get_kappa caches kappa as float32
+# no kappa_split_cm1: float64 kappa is below SPLIT_GB = 6 GB, sampled in one piece

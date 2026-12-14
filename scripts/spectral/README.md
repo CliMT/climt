@@ -97,6 +97,33 @@ hold the Ccorr_k options and the spectral-file layout. They are listed in
 
 ### `format = "cork"`
 
-The `[cork]` keys (`ngpt`, `dnu_cm1`, the VMR and (T, p) grids, the
-composition, …) come with the CORK back end; until then a CORK recipe passes
-the shared checks and then stops with `NotImplementedError`.
+One recipe builds one table, `<out>/<name>.nc`. `recipes/cork/` has one
+recipe per shipped linepyline-built table, including each `_g2`/`_g8`
+variant and the default file that copies `_g8`; each value's comment names
+the old `generate_cork_tables_linepyline.py` flag or `SCENARIOS` key (or the
+Phase 3 `build_tables.py` constant) it came from.
+
+```bash
+python -m scripts.spectral build scripts/spectral/recipes/cork/mars_lw_g8.toml
+```
+
+Stage 1 still samples κ with linepyline (one numba thread unless the
+installed linepyline has the race fix), so a CORK recipe reads only these
+sections:
+
+| key | meaning |
+|---|---|
+| `[bands] edges_cm1` | N + 1 contiguous edges (or contiguous `[lo, hi]` pairs) |
+| `[weighting]` | sw: `kind = "stellar"` and `file` (a `.npz` stellar spectrum) |
+| `[continua.<G1>-<G2>]` | CIA only: `source = "hitran_cia"`, `file`, and `[continua.<G1>-<G2>.cork] vmr = [vmr_a, vmr_b]` |
+| `[cork] ngpt`, `dnu_cm1` | g-points per band; line-by-line resolution |
+| `line_shape`, `binning` | linepyline's `"lorentz"`, `"voigt"` or `"pseudovoigt"`, and its line-width binning |
+| `background_gas`, `composition` | `"air"`, `"N2"` or `"none"`; `{GAS = vmr}` at fixed VMR |
+| `T_grid_K`, `p_grid_Pa`, `h2o_vmr_grid`, `co2_vmr_grid` | grids: a list, or `{linspace = [a, b, n]}`, `{logspace = [a, b, n]}`, `{log10 = [x, ...]}`; the H2O and CO2 axes are optional runtime axes |
+| `include_mtckd_continuum`, `decouple_continuum` | H2O MT_CKD in κ (default true); stored band-grey apart from the lines (default false) |
+| `toa_irradiance_W_m2`, `mean_molar_mass_g`, `rayleigh_refractivity` | sw only: solar source and Rayleigh |
+| `source_attr` | the table's netCDF `source` (default `spectral:<recipe stem>`) |
+| `kappa_range_cm1`, `kappa_dtype`, `kappa_split_cm1` | sample κ over a wider range, hold it as float32, sample it in two pieces (how Phase 3 built its tables) |
+
+`[lines]` and `[rayleigh]` are refused until CORK moves to the shared
+line-by-line engine. The full list, with its checks, is in `cork/recipe.py`.
