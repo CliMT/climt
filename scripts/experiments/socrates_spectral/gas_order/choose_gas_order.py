@@ -29,7 +29,7 @@ Usage (repository root on PYTHONPATH)::
     python scripts/experiments/socrates_spectral/gas_order/choose_gas_order.py \
         <spectral file> <lw|sw> --columns earthlike [--out changes.json]
 
-prints per band the scores and the ``[bands.gas_order]`` lines for a recipe.
+prints per band the scores and the ``[socrates.gas_order]`` lines for a recipe.
 The 2026-12-13 result for Giri's/THAI files is ``changes.json`` (gas index
 of the new first gas per changed band): TRAPPIST-1e LW bands 6-9 and 17
 CO2-first; no change for the THAI Mars LW and the two SW files. The
@@ -142,7 +142,7 @@ def main(argv=None):
     for b, s in table.items():
         print(f"band {b:3d}  " + "  ".join(f"{g}-first {v:8.3f}" for g, v in s.items())
               + ("  -> " + changes[b][0] if b in changes else ""))
-    print("[bands.gas_order]" + ("" if changes else "   # no change"))
+    print("[socrates.gas_order]" + ("" if changes else "   # no change"))
     for b, order in changes.items():
         print(f"{b} = {json.dumps(order)}")
     if a.out:

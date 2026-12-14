@@ -25,6 +25,8 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from ..data.tables import PlanckTable
+
 # rad_pcf.F90: number of parameters of each scaling function, indexed by i_scale_fnc.
 N_SCALE_VARIABLE = (0, 2, 3, 4, 0, 0, 6, 8, 10, 0, 0)
 IP_SCALE_FNC_NULL = 0
@@ -118,15 +120,6 @@ class Rayleigh:
     subtype: int
     gases: list[int] | None
     coeff: np.ndarray
-
-
-@dataclass
-class PlanckTable:
-    """Block 6 table: ``values[n_band, n]`` at ``theta = T / t_ref`` (as stored
-    in the ``_k`` file, read_spectrum.F90:1838)."""
-    t_ref: float
-    theta: np.ndarray
-    values: np.ndarray
 
 
 @dataclass

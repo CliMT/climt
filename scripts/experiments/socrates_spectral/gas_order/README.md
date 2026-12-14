@@ -13,7 +13,7 @@ on the TRAPPIST-1e and Mars test columns. See
   `k_eqv_scl` and on the original under random overlap, and scores each band:
   score = max-over-columns RMS band heating-rate error (K/day) + 0.01 ×
   (|ΔTOA up| + |Δsurface net|) (W/m²). A band changes only if its best first
-  gas lowers the score by more than 0.01. Prints the `[bands.gas_order]` lines
+  gas lowers the score by more than 0.01. Prints the `[socrates.gas_order]` lines
   for a recipe. Test: `tests/spectral/socrates/test_choose_gas_order.py`.
 - `reorder_block4.py`: writes a file with a new block 4 order. Only block 4
   changes; block 5 and `_k` are keyed by gas index (`read_block_5_0_1`).
@@ -28,4 +28,4 @@ changed band): only Giri's `sp_lw_17_trappist1e` needed changes. Bands 6–9
 (520–1110 cm⁻¹) and 17 (2020–3000 cm⁻¹) are now CO₂-first. The THAI Mars LW
 file already puts CO₂ first where it matters, and in the two SW files the
 order moves fluxes by less than 0.1 W/m². The recipes in
-`scripts/spectral/socrates/recipes/` use this result.
+`scripts/spectral/recipes/socrates/` use this result.

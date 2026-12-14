@@ -2,7 +2,7 @@
 import numpy as np
 import pytest
 
-from tests.spectral.conftest import SOCRATES_REF_DIR, SOCRATES_SRC, need
+from tests.spectral.conftest import SPECTRAL_REF_DIR, SOCRATES_SRC, need
 from scripts.spectral.data import continua
 
 O3_XSC = SOCRATES_SRC / "data/gases/ser_bdm_o3.xsc"
@@ -110,7 +110,7 @@ def test_mtckd_zero_above_range(lpl):
 # (corr_k_single.f90:1879-1883 access_cia_int, 1814-1818 access_xsc_int).
 # HITRAN's N2-N2_2021.cia (fundamental band, 1850-3000 cm-1) and
 # CO2-CO2_2018.cia (2510-3250 cm-1) hold small negative values.
-N2_CIA = SOCRATES_REF_DIR / "hitran_files/N2-N2_2021.cia"
+N2_CIA = SPECTRAL_REF_DIR / "hitran_files/N2-N2_2021.cia"
 
 
 def test_load_cia_zeroes_negative_sigma():

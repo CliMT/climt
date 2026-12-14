@@ -1,15 +1,20 @@
-"""Build recipes (TOML): what goes into one SOCRATES spectral file.
+"""SOCRATES recipes: what goes into one SOCRATES spectral file.
 
-One recipe builds one file (LW or SW). ``Recipe.load`` reads the TOML,
-rejects any key it does not know (``ValueError`` naming the key), fills in
-defaults, resolves paths and checks that the sections agree with one another.
-The schema, with units in the key names, is documented in ``README.md``.
+One recipe builds one file (LW or SW). Recipes use the unified format of
+``scripts/spectral/recipe.py`` with ``format = "socrates"``: the shared
+sections (``[bands]``, ``[weighting]``, ``[lines.GAS]``, ``[continua.X-Y]``,
+``[rayleigh]``), the per-absorber fit options in ``[lines.GAS.socrates]`` and
+``[continua.X-Y.socrates]``, and ``[socrates]`` (``grid``, ``gas_order``,
+``xsc``, ``clouds``, ``planck_table``). ``Recipe.from_dict`` turns one into a
+``Recipe``: it rejects any key it does not know (``ValueError`` naming the
+key), fills in defaults, resolves paths and checks that the sections agree
+with one another. The schema, with units in the key names, is documented in
+``scripts/spectral/README.md``.
 
-Paths: ``socrates:<rel>`` resolves against ``SOCRATES_DATA`` (default
-``$SOCRATES_SRC/data``, ``SOCRATES_SRC`` defaulting to the local SOCRATES 25.11
-tree); ``ref:<rel>`` against ``SOCRATES_REF_DIR`` (default
-``debug_data/socrates_spectral/reference/spectral_files_THAI``); any other
-relative path against the recipe's directory.
+Paths: ``socrates:<rel>`` resolves against ``SOCRATES_DATA``, else
+``$SOCRATES_SRC/data``; ``ref:<rel>`` against ``SPECTRAL_REF_DIR``. Either is
+an error when its variable is unset. Any other relative path resolves against
+the recipe's directory.
 
 Gas indices (block 0 order, 1-based): line gases in recipe order, then
 cross-section-only gases, then gases that only appear in a continuum, then
@@ -19,11 +24,12 @@ from __future__ import annotations
 
 import copy
 import os
-import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
+
+from ..recipe import check_keys, check_shared, read
 
 REPO = Path(__file__).resolve().parents[3]
 
@@ -41,6 +47,9 @@ MOLAR_WEIGHT = {
     "OCS": 60.0751, "AR": 39.948,
 }
 
+# Recipe kind -> SOCRATES source (spectral region).
+KIND_SOURCE = {"lw": "thermal", "sw": "solar"}
+
 # Defaults from the reference scripts (global constraints).
 DEFAULT_RESOLUTION = {"thermal": 0.001, "solar": 0.005}   # cm-1
 DEFAULT_TOLERANCE = {"thermal": 1.0e-3, "solar": 5.0e-4}
@@ -49,31 +58,17 @@ LINE_PROFILES = {"voigt": None, "co2_perrin_hartmann_1989": "co2_perrin_hartmann
 FOREIGN_CONTINUA = (None, "mt_ckd", "mt_ckd_closure")
 CONTINUUM_SOURCES = ("mt_ckd_self", "hitran_cia")
 
-_TOP_KEYS = {"name", "source", "description", "notes", "bands", "grid", "weighting",
-             "lines", "continua", "xsc", "rayleigh", "clouds", "planck_table"}
-_BAND_KEYS = {"edges_cm1", "from_reference", "exclude", "gas_order"}
-_GRID_KEYS = {"pt_file", "pressures_pa", "temperatures_k", "continuum_pt_file",
-              "continuum_temperatures_k"}
-_WEIGHT_KEYS = {"kind", "file", "enhance"}
-_LINE_KEYS = {"max_path_kg_m2", "cutoff_cm1", "resolution_cm1", "tolerance",
-              "self_broadening_fractions", "line_profile", "subtract_cutoff_value",
-              "foreign_continuum", "continuum_bands", "source", "source_by_band",
-              "bands"}
-_CONT_KEYS = {"source", "file", "max_path_kg2_m5", "resolution_cm1", "tolerance",
-              "use_line_weights_of", "overlap", "closure", "bands"}
-_XSC_KEYS = {"file", "max_path_kg_m2", "resolution_cm1", "tolerance", "bands"}
-_RAYLEIGH_KEYS = {"mode", "gases"}
-_CLOUD_KEYS = {"copy_from"}
-_PLANCK_KEYS = {"t_min", "t_max", "n"}
-
-
-def _check_keys(table, allowed, where):
-    if not isinstance(table, dict):
-        raise ValueError(f"recipe key {where!r} must be a table")
-    for k in table:
-        if k not in allowed:
-            name = f"{where}.{k}" if where else k
-            raise ValueError(f"unknown recipe key {name!r} (allowed: {sorted(allowed)})")
+# Keys of the SOCRATES tables (the shared ones are in scripts/spectral/recipe.py).
+SOCRATES_KEYS = {"grid", "gas_order", "xsc", "clouds", "planck_table"}
+GRID_KEYS = {"pt_file", "pressures_pa", "temperatures_k", "continuum_pt_file",
+             "continuum_temperatures_k"}
+LINE_FIT_KEYS = {"max_path_kg_m2", "resolution_cm1", "tolerance", "subtract_cutoff_value",
+                 "foreign_continuum", "continuum_bands"}
+CONTINUUM_FIT_KEYS = {"max_path_kg2_m5", "resolution_cm1", "tolerance",
+                      "use_line_weights_of", "overlap", "closure"}
+XSC_KEYS = {"file", "max_path_kg_m2", "resolution_cm1", "tolerance", "bands"}
+CLOUD_KEYS = {"copy_from"}
+PLANCK_KEYS = {"t_min", "t_max", "n"}
 
 
 def _gas(name, where):
@@ -86,13 +81,20 @@ def _gas(name, where):
 def resolve_path(path: str, base_dir: str | None = None) -> str:
     """Resolve ``socrates:``/``ref:`` prefixes and paths relative to ``base_dir``."""
     if path.startswith("socrates:"):
-        src = os.environ.get("SOCRATES_SRC", "/Users/joymonteiro/github/other_libs/socrates_2511")
-        root = os.environ.get("SOCRATES_DATA", os.path.join(src, "data"))
+        root = os.environ.get("SOCRATES_DATA")
+        if root is None:
+            src = os.environ.get("SOCRATES_SRC")
+            if not src:
+                raise ValueError(f"{path!r}: set SOCRATES_SRC to the SOCRATES source tree "
+                                 "(or SOCRATES_DATA to its data directory) to resolve "
+                                 "socrates: paths")
+            root = os.path.join(src, "data")
         return os.path.join(root, path[len("socrates:"):])
     if path.startswith("ref:"):
-        root = os.environ.get(
-            "SOCRATES_REF_DIR",
-            str(REPO / "debug_data/socrates_spectral/reference/spectral_files_THAI"))
+        root = os.environ.get("SPECTRAL_REF_DIR")
+        if not root:
+            raise ValueError(f"{path!r}: set SPECTRAL_REF_DIR to the directory of the "
+                             "reference files to resolve ref: paths")
         return os.path.join(root, path[len("ref:"):])
     if not os.path.isabs(path) and base_dir is not None:
         return os.path.join(base_dir, path)
@@ -231,32 +233,41 @@ class Recipe:
 
     @classmethod
     def load(cls, path: str) -> "Recipe":
-        with open(path, "rb") as f:
-            raw = tomllib.load(f)
-        return cls.from_dict(raw, path)
+        return cls.from_dict(read(path), path)
 
     @classmethod
     def from_dict(cls, raw: dict, path: str) -> "Recipe":
         raw = copy.deepcopy(raw)
         base = os.path.dirname(os.path.abspath(path))
-        _check_keys(raw, _TOP_KEYS, "")
-        for k in ("name", "source", "bands", "grid", "weighting"):
-            if k not in raw:
-                raise ValueError(f"recipe {path}: missing required key {k!r}")
-        source = raw["source"]
-        if source not in ("thermal", "solar"):
-            raise ValueError(f"source must be 'thermal' or 'solar', got {source!r}")
+        fmt = check_shared(raw, path)
+        if fmt != "socrates":
+            raise ValueError(f'recipe {path}: format = "{fmt}"; Recipe reads '
+                             'format = "socrates" recipes (scripts.spectral.recipe.load '
+                             "dispatches on format)")
+        soc = raw["socrates"]
+        check_keys(soc, SOCRATES_KEYS, "socrates")
+        if "weighting" not in raw:
+            raise ValueError(f"recipe {path}: missing required key 'weighting'")
+        if "grid" not in soc:
+            raise ValueError(f"recipe {path}: missing required table [socrates.grid]")
+        source = KIND_SOURCE[raw["kind"]]
 
         # ---- bands
         b = raw["bands"]
-        _check_keys(b, _BAND_KEYS, "bands")
         if ("edges_cm1" in b) == ("from_reference" in b):
             raise ValueError("bands: give exactly one of edges_cm1 and from_reference")
         exclusions = None
         if "edges_cm1" in b:
             e = np.asarray(b["edges_cm1"], dtype=float)
+            if e.ndim == 1:
+                # N + 1 contiguous edges, as CORK writes them.
+                if e.size < 2 or np.any(np.diff(e) <= 0):
+                    raise ValueError("bands.edges_cm1 as a flat list must be N + 1 strictly "
+                                     "ascending edges")
+                e = np.stack([e[:-1], e[1:]], axis=1)
             if e.ndim != 2 or e.shape[1] != 2 or np.any(e[:, 1] <= e[:, 0]) or np.any(e <= 0):
-                raise ValueError("bands.edges_cm1 must be [[lo, hi], ...] with 0 < lo < hi")
+                raise ValueError("bands.edges_cm1 must be [[lo, hi], ...] with 0 < lo < hi, "
+                                 "or N + 1 ascending edges")
             bands_m = np.stack([1.0 / (100.0 * e[:, 0]), 1.0 / (100.0 * e[:, 1])], axis=1)
         else:
             from .specfile import read_spectral_file
@@ -286,34 +297,36 @@ class Recipe:
         exclusions = exclusions or []
 
         # ---- grid
-        g = raw["grid"]
-        _check_keys(g, _GRID_KEYS, "grid")
+        g = soc["grid"]
+        check_keys(g, GRID_KEYS, "socrates.grid")
         if "pt_file" in g:
             if "pressures_pa" in g or "temperatures_k" in g:
-                raise ValueError("grid: give pt_file or pressures_pa/temperatures_k, not both")
+                raise ValueError("socrates.grid: give pt_file or pressures_pa/temperatures_k, "
+                                 "not both")
             lookup_p, lookup_t = read_pt_file(resolve_path(g["pt_file"], base))
         elif "pressures_pa" in g and "temperatures_k" in g:
             lookup_p = np.asarray(g["pressures_pa"], dtype=float)
             t = np.asarray(g["temperatures_k"], dtype=float)
             lookup_t = np.tile(t, (lookup_p.size, 1)) if t.ndim == 1 else t
         else:
-            raise ValueError("grid: needs pt_file, or pressures_pa and temperatures_k")
+            raise ValueError("socrates.grid: needs pt_file, or pressures_pa and temperatures_k")
         if lookup_t.shape[0] != lookup_p.size:
-            raise ValueError("grid: temperatures_k needs one row per pressure")
+            raise ValueError("socrates.grid: temperatures_k needs one row per pressure")
         if np.any(np.diff(lookup_p) <= 0.0):
-            raise ValueError("grid: pressures must be strictly ascending (top to bottom)")
+            raise ValueError("socrates.grid: pressures must be strictly ascending "
+                             "(top to bottom)")
         cont_t = None
         if "continuum_pt_file" in g:
             cont_t = read_pt_file(resolve_path(g["continuum_pt_file"], base))[1]
             if cont_t.shape[0] != 1:
-                raise ValueError("grid.continuum_pt_file: expected a single pressure row")
+                raise ValueError("socrates.grid.continuum_pt_file: expected a single "
+                                 "pressure row")
             cont_t = cont_t[0]
         elif "continuum_temperatures_k" in g:
             cont_t = np.asarray(g["continuum_temperatures_k"], dtype=float)
 
         # ---- weighting
         w = raw["weighting"]
-        _check_keys(w, _WEIGHT_KEYS, "weighting")
         kind = w.get("kind", "planck" if source == "thermal" else "stellar")
         if kind not in ("planck", "stellar"):
             raise ValueError(f"weighting.kind must be 'planck' or 'stellar', got {kind!r}")
@@ -329,28 +342,33 @@ class Recipe:
         # ---- lines
         lines = {}
         for gname, sec in raw.get("lines", {}).items():
+            # sec: the shared [lines.GAS]; fit: its [lines.GAS.socrates]
+            # (shared key names checked by check_shared).
             where = f"lines.{gname}"
-            _check_keys(sec, _LINE_KEYS, where)
+            fwhere = f"{where}.socrates"
+            fit = sec.get("socrates", {})
+            check_keys(fit, LINE_FIT_KEYS, fwhere)
             gas = _gas(gname, where)
-            for req in ("max_path_kg_m2", "cutoff_cm1"):
-                if req not in sec:
-                    raise ValueError(f"{where}: missing {req!r}")
+            if "cutoff_cm1" not in sec:
+                raise ValueError(f"{where}: missing 'cutoff_cm1'")
+            if "max_path_kg_m2" not in fit:
+                raise ValueError(f"{fwhere}: missing 'max_path_kg_m2'")
             prof = sec.get("line_profile", "voigt")
             if prof not in LINE_PROFILES:
                 raise ValueError(f"{where}.line_profile: {prof!r} not in {list(LINE_PROFILES)}")
-            frn = sec.get("foreign_continuum")
+            frn = fit.get("foreign_continuum")
             if frn not in FOREIGN_CONTINUA:
-                raise ValueError(f"{where}.foreign_continuum: {frn!r} not in "
+                raise ValueError(f"{fwhere}.foreign_continuum: {frn!r} not in "
                                  f"{[x for x in FOREIGN_CONTINUA if x]}")
             if frn is not None and gas != "H2O":
-                raise ValueError(f"{where}.foreign_continuum: only H2O has one")
+                raise ValueError(f"{fwhere}.foreign_continuum: only H2O has one")
             fr = sec.get("self_broadening_fractions")
             src = sec.get("source", "linepyline")
             gas_bands = band_list(sec.get("bands"), f"{where}.bands")
-            cont_bands = band_list(sec.get("continuum_bands", gas_bands),
-                                   f"{where}.continuum_bands")
+            cont_bands = band_list(fit.get("continuum_bands", gas_bands),
+                                   f"{fwhere}.continuum_bands")
             if not set(cont_bands) <= set(gas_bands):
-                raise ValueError(f"{where}.continuum_bands must be a subset of the "
+                raise ValueError(f"{fwhere}.continuum_bands must be a subset of the "
                                  f"gas's bands {gas_bands}")
             by_band = {}
             for k, v in sec.get("source_by_band", {}).items():
@@ -359,13 +377,13 @@ class Recipe:
                                      f"gas's bands {gas_bands}")
                 by_band[int(k)] = v if v == "linepyline" else resolve_path(v, base)
             lines[gas] = LineGas(
-                name=gas, max_path=float(sec["max_path_kg_m2"]),
+                name=gas, max_path=float(fit["max_path_kg_m2"]),
                 cutoff=float(sec["cutoff_cm1"]),
-                resolution=float(sec.get("resolution_cm1", res0)),
-                tolerance=float(sec.get("tolerance", tol0)),
+                resolution=float(fit.get("resolution_cm1", res0)),
+                tolerance=float(fit.get("tolerance", tol0)),
                 gas_fractions=None if fr is None else [float(x) for x in fr],
                 chi_factor=LINE_PROFILES[prof], line_profile=prof,
-                subtract_cutoff=bool(sec.get("subtract_cutoff_value", False)),
+                subtract_cutoff=bool(fit.get("subtract_cutoff_value", False)),
                 foreign_continuum=frn,
                 source=src if src == "linepyline" else resolve_path(src, base),
                 bands=gas_bands, continuum_bands=cont_bands, source_by_band=by_band)
@@ -376,16 +394,16 @@ class Recipe:
 
         # ---- cross-sections
         xsc = {}
-        for gname, sec in raw.get("xsc", {}).items():
-            where = f"xsc.{gname}"
-            _check_keys(sec, _XSC_KEYS, where)
+        for gname, sec in soc.get("xsc", {}).items():
+            where = f"socrates.xsc.{gname}"
+            check_keys(sec, XSC_KEYS, where)
             gas = _gas(gname, where)
             if "file" not in sec:
                 raise ValueError(f"{where}: missing 'file'")
             fit_keys = [k for k in ("max_path_kg_m2", "resolution_cm1", "tolerance") if k in sec]
             if gas in lines and fit_keys:
-                raise ValueError(f"{where}: {fit_keys} come from lines.{gas} when the gas "
-                                 "also has lines")
+                raise ValueError(f"{where}: {fit_keys} come from [lines.{gas}.socrates] "
+                                 "when the gas also has lines")
             if gas not in lines and "max_path_kg_m2" not in sec:
                 raise ValueError(f"{where}: missing 'max_path_kg_m2'")
             xsc[gas] = XscGas(
@@ -405,8 +423,11 @@ class Recipe:
         # ---- continua
         continua = {}
         for cname, sec in raw.get("continua", {}).items():
+            # sec: the shared [continua.X-Y]; fit: its [continua.X-Y.socrates].
             where = f"continua.{cname}"
-            _check_keys(sec, _CONT_KEYS, where)
+            fwhere = f"{where}.socrates"
+            fit = sec.get("socrates", {})
+            check_keys(fit, CONTINUUM_FIT_KEYS, fwhere)
             parts = cname.split("-")
             if len(parts) != 2:
                 raise ValueError(f"{where}: name must be '<GAS1>-<GAS2>'")
@@ -418,45 +439,45 @@ class Recipe:
                 raise ValueError(f"{where}: hitran_cia needs 'file'")
             if csrc == "mt_ckd_self" and (g1, g2) != ("H2O", "H2O"):
                 raise ValueError(f"{where}: mt_ckd_self is the H2O-H2O continuum")
-            if "max_path_kg2_m5" not in sec:
-                raise ValueError(f"{where}: missing 'max_path_kg2_m5'")
-            ref = sec.get("use_line_weights_of")
-            res = sec.get("resolution_cm1")
+            if "max_path_kg2_m5" not in fit:
+                raise ValueError(f"{fwhere}: missing 'max_path_kg2_m5'")
+            ref = fit.get("use_line_weights_of")
+            res = fit.get("resolution_cm1")
             if ref is not None:
-                ref = _gas(ref, f"{where}.use_line_weights_of")
+                ref = _gas(ref, f"{fwhere}.use_line_weights_of")
                 if ref not in lines:
-                    raise ValueError(f"{where}.use_line_weights_of: no [lines.{ref}]")
+                    raise ValueError(f"{fwhere}.use_line_weights_of: no [lines.{ref}]")
                 if res is not None and float(res) != lines[ref].resolution:
-                    raise ValueError(f"{where}.resolution_cm1 must equal "
-                                     f"lines.{ref}.resolution_cm1 to reuse its weights")
+                    raise ValueError(f"{fwhere}.resolution_cm1 must equal "
+                                     f"lines.{ref}.socrates.resolution_cm1 to reuse its "
+                                     "weights")
                 res = lines[ref].resolution
             add_gas(g1)
             add_gas(g2)
             continua[f"{g1}-{g2}"] = Continuum(
                 name=f"{g1}-{g2}", gases=(g1, g2), source=csrc,
                 file=resolve_path(sec["file"], base) if "file" in sec else None,
-                max_path=float(sec["max_path_kg2_m5"]),
+                max_path=float(fit["max_path_kg2_m5"]),
                 resolution=float(res0 if res is None else res),
-                tolerance=float(sec.get("tolerance", tol0)),
+                tolerance=float(fit.get("tolerance", tol0)),
                 use_line_weights_of=ref, overlap=-1,
-                closure=bool(sec.get("closure", False)),
+                closure=bool(fit.get("closure", False)),
                 bands=band_list(sec.get("bands"), f"{where}.bands"))
-            if "overlap" in sec:
-                continua[f"{g1}-{g2}"].overlap = int(sec["overlap"])
+            if "overlap" in fit:
+                continua[f"{g1}-{g2}"].overlap = int(fit["overlap"])
         if continua and cont_t is None:
-            raise ValueError("continua need grid.continuum_pt_file or "
-                             "grid.continuum_temperatures_k")
+            raise ValueError("continua need socrates.grid.continuum_pt_file or "
+                             "socrates.grid.continuum_temperatures_k")
 
         # ---- Rayleigh
         ray_mode, ray_gases = None, []
         if "rayleigh" in raw:
             r = raw["rayleigh"]
-            _check_keys(r, _RAYLEIGH_KEYS, "rayleigh")
             ray_mode = r.get("mode", "air")
             if ray_mode not in ("air", "per_gas"):
                 raise ValueError(f"rayleigh.mode must be 'air' or 'per_gas', got {ray_mode!r}")
             if source != "solar":
-                raise ValueError("rayleigh is only for solar recipes")
+                raise ValueError("rayleigh is only for sw recipes")
             if ray_mode == "per_gas":
                 if not r.get("gases"):
                     raise ValueError("rayleigh.mode = 'per_gas' needs rayleigh.gases")
@@ -471,36 +492,40 @@ class Recipe:
                 c.overlap = (gases.index(c.use_line_weights_of) + 1
                              if c.use_line_weights_of else 0)
             if not 0 <= c.overlap <= len(gases):
-                raise ValueError(f"continua.{c.name}.overlap: {c.overlap} is not a gas index")
+                raise ValueError(f"continua.{c.name}.socrates.overlap: {c.overlap} is not "
+                                 "a gas index")
 
         # ---- per-band gas order (block 4)
         active = {i: [x for x in gases
                       if (x in lines and i in lines[x].bands) or (x in xsc and i in xsc[x].bands)]
                   for i in all_bands}
         gas_order = dict(active)
-        for k, v in b.get("gas_order", {}).items():
+        go = soc.get("gas_order", {})
+        if not isinstance(go, dict):
+            raise ValueError("recipe key 'socrates.gas_order' must be a table")
+        for k, v in go.items():
             i = int(k)
             if not 1 <= i <= n_band:
-                raise ValueError(f"bands.gas_order: band {k} out of range")
-            order = [_gas(x, f"bands.gas_order.{k}") for x in v]
+                raise ValueError(f"socrates.gas_order: band {k} out of range")
+            order = [_gas(x, f"socrates.gas_order.{k}") for x in v]
             if sorted(order) != sorted(active[i]) or len(set(order)) != len(order):
-                raise ValueError(f"bands.gas_order.{k}: {order} must list exactly the gases "
-                                 f"with k-terms in band {i}: {active[i]}")
+                raise ValueError(f"socrates.gas_order.{k}: {order} must list exactly the "
+                                 f"gases with k-terms in band {i}: {active[i]}")
             gas_order[i] = order
 
         # ---- clouds, Planck table, notes
         clouds_from = None
-        if "clouds" in raw:
-            _check_keys(raw["clouds"], _CLOUD_KEYS, "clouds")
-            if "copy_from" in raw["clouds"]:
-                clouds_from = resolve_path(raw["clouds"]["copy_from"], base)
+        if "clouds" in soc:
+            check_keys(soc["clouds"], CLOUD_KEYS, "socrates.clouds")
+            if "copy_from" in soc["clouds"]:
+                clouds_from = resolve_path(soc["clouds"]["copy_from"], base)
         planck = None
-        if "planck_table" in raw:
-            _check_keys(raw["planck_table"], _PLANCK_KEYS, "planck_table")
+        if "planck_table" in soc:
+            check_keys(soc["planck_table"], PLANCK_KEYS, "socrates.planck_table")
             if source != "thermal":
-                raise ValueError("planck_table is only for thermal recipes")
+                raise ValueError("socrates.planck_table is only for lw recipes")
         if source == "thermal":
-            pt = raw.get("planck_table", {})
+            pt = soc.get("planck_table", {})
             planck = dict(t_min=float(pt.get("t_min", 1.0)), t_max=float(pt.get("t_max", 500.0)),
                           n=int(pt.get("n", 500)))
         notes = raw.get("notes", [])

@@ -1,21 +1,14 @@
-"""Command line: ``python -m scripts.spectral.socrates <command>``.
+"""Summaries of SOCRATES spectral files for ``python -m scripts.spectral``.
 
-- ``build <recipe.toml> [--out DIR] [--bands 1,2]``: build a spectral file;
-  ``DIR`` defaults to ``debug_data/socrates_spectral/<recipe file stem>/``.
-- ``inspect <file>``: bands, absorbers and k-term counts of a spectral file.
-- ``compare <a> <b> [--fluxes ...]``: k-term counts side by side and,
-  with ``--fluxes``, SOCRATES (harness) fluxes of both files on one column,
-  with the same gas-overlap method on both sides.
+- ``inspect(path)``: bands, absorbers and k-term counts of a spectral file.
+- ``compare(a, b, fluxes=...)``: k-term counts side by side and, with
+  ``fluxes``, SOCRATES (harness) fluxes of both files on one column, with the
+  same gas-overlap method on both sides.
 """
 from __future__ import annotations
 
-import argparse
-import os
-import sys
-
 import numpy as np
 
-from .recipe import REPO, Recipe
 from .specfile import GAS_NAMES, read_spectral_file
 
 SHORT = {1: "H2O", 2: "CO2", 3: "O3", 4: "N2O", 5: "CO", 6: "CH4", 7: "O2", 13: "N2",
@@ -116,46 +109,3 @@ def compare(a: str, b: str, fluxes: bool = False, r_gas: float = 287.05,
         ua, ub = res[0]["flux_up_band"][0], res[1]["flux_up_band"][0]
         out.append("  TOA up per band B-A: " + " ".join(f"{d:+.2f}" for d in ub - ua))
     return "\n".join(out)
-
-
-def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(prog="python -m scripts.spectral.socrates")
-    sub = ap.add_subparsers(dest="cmd", required=True)
-    pb = sub.add_parser("build", help="build a spectral file from a recipe")
-    pb.add_argument("recipe")
-    pb.add_argument("--out", help="output directory "
-                    "(default debug_data/socrates_spectral/<recipe stem>)")
-    pb.add_argument("--bands", help="comma-separated 1-based bands (a checking subset)")
-    pi = sub.add_parser("inspect", help="summarise a spectral file")
-    pi.add_argument("file")
-    pc = sub.add_parser("compare", help="compare two spectral files")
-    pc.add_argument("a")
-    pc.add_argument("b")
-    pc.add_argument("--fluxes", action="store_true", help="also compare harness fluxes")
-    pc.add_argument("--r-gas", type=float, default=287.05, help="J kg-1 K-1")
-    pc.add_argument("--gas", action="append", default=[], metavar="NAME=MMR",
-                    help="gas mass mixing ratio (repeatable), e.g. co2=6.07e-4")
-    pc.add_argument("--overlap", default="k_eqv_scl",
-                    choices=["k_eqv_scl", "random", "random_resort_rebin"],
-                    help="SOCRATES gas overlap on both files (default k_eqv_scl); "
-                         "random_resort_rebin does not rebin here (the harness leaves "
-                         "n_esft_red unset), so it is random overlap with resorting only")
-    args = ap.parse_args(argv)
-
-    if args.cmd == "build":
-        from .build import build
-        recipe = Recipe.load(args.recipe)
-        out = args.out or os.path.join(REPO, "debug_data", "socrates_spectral", recipe.stem)
-        bands = [int(x) for x in args.bands.split(",")] if args.bands else None
-        path = build(recipe, out, bands=bands)
-        print(inspect(path))
-    elif args.cmd == "inspect":
-        print(inspect(args.file))
-    else:
-        gases = {k.lower(): float(v) for k, v in (g.split("=") for g in args.gas)}
-        print(compare(args.a, args.b, args.fluxes, args.r_gas, gases or None, args.overlap))
-    return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())

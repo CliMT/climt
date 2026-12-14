@@ -2,7 +2,7 @@
 
 ``build(recipe, out_dir)`` runs, for each band in turn and each absorber in it:
 
-- line gases (``[lines.*]``, ``[xsc.*]``): monochromatic k(nu) at every lookup
+- line gases (``[lines.*]``, ``[socrates.xsc.*]``): monochromatic k(nu) at every lookup
   pair (p, T) and gas fraction, streamed one spectrum at a time into
   ``ckd.fit_band`` (lines.py -> lbl.py, plus the MT_CKD foreign continuum and
   cross-sections where the recipe asks for them);
@@ -422,7 +422,9 @@ def _fit_continuum(recipe: Recipe, name: str, band: int, lo, hi, excluded, spect
 # ---------------------------------------------------------------------------
 
 def _git_state():
-    here = os.path.dirname(os.path.abspath(__file__))
+    # The whole builder (scripts/spectral: data/, socrates/, recipe.py, ...),
+    # so an edit to the shared data layer also marks the build dirty.
+    here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     try:
         head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=here, capture_output=True,
                               text=True, check=True).stdout.strip()

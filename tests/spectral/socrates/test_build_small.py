@@ -15,26 +15,28 @@ from scripts.spectral.socrates.specfile import read_spectral_file  # noqa: E402
 from tests.spectral.conftest import R_AIR, standard_column  # noqa: E402
 
 TOY = """
+format = "socrates"
+kind = "lw"
 name = "sp_lw_toy_co2"
-source = "thermal"
 [bands]
 edges_cm1 = [[600.0, 700.0], [700.0, 800.0]]
-[grid]
-pressures_pa = [1.0e2, 1.0e4, 1.0e5]
-temperatures_k = [200.0, 280.0]
 [weighting]
 kind = "planck"
-[lines.CO2]
-max_path_kg_m2 = 1.0e5
-cutoff_cm1 = 25.0
-resolution_cm1 = 0.01
-tolerance = 1.0e-3
-self_broadening_fractions = [0.0, 1.0]
-line_profile = "co2_perrin_hartmann_1989"
-[planck_table]
+[socrates.grid]
+pressures_pa = [1.0e2, 1.0e4, 1.0e5]
+temperatures_k = [200.0, 280.0]
+[socrates.planck_table]
 t_min = 1.0
 t_max = 500.0
 n = 500
+[lines.CO2]
+cutoff_cm1 = 25.0
+self_broadening_fractions = [0.0, 1.0]
+line_profile = "co2_perrin_hartmann_1989"
+[lines.CO2.socrates]
+max_path_kg_m2 = 1.0e5
+resolution_cm1 = 0.01
+tolerance = 1.0e-3
 """
 
 
@@ -104,16 +106,17 @@ def test_hash_sees_active_sources_of_gas_with_lines_and_xsc(tmp_path):
     from scripts.spectral.socrates.build import _gas_hash
     base = textwrap.dedent(TOY) + textwrap.dedent("""
     [lines.O3]
-    max_path_kg_m2 = 10.0
     cutoff_cm1 = 25.0
     bands = BANDS
-    [xsc.O3]
+    [lines.O3.socrates]
+    max_path_kg_m2 = 10.0
+    [socrates.xsc.O3]
     file = "missing.xsc"
     """)
 
     def hashes(o3_bands, co2_bands="[1, 2]"):
         text = base.replace("BANDS", o3_bands).replace(
-            "[planck_table]", f"bands = {co2_bands}\n[planck_table]")
+            "[lines.CO2.socrates]", f"bands = {co2_bands}\n[lines.CO2.socrates]")
         r = Recipe.from_dict(__import__("tomllib").loads(text), str(tmp_path / "r.toml"))
         return {g: _gas_hash(r, g, 2, []) for g in ("CO2", "O3")}
 
@@ -130,8 +133,9 @@ def test_continuum_bands_options_and_hash(tmp_path):
     from scripts.spectral.socrates.build import _gas_hash, _line_options
     text = textwrap.dedent(TOY) + textwrap.dedent("""
     [lines.H2O]
-    max_path_kg_m2 = 1.1e3
     cutoff_cm1 = 25.0
+    [lines.H2O.socrates]
+    max_path_kg_m2 = 1.1e3
     subtract_cutoff_value = true
     foreign_continuum = "mt_ckd"
     """)
@@ -146,8 +150,8 @@ def test_continuum_bands_options_and_hash(tmp_path):
     assert _gas_hash(split, "H2O", 1, []) != _gas_hash(full, "H2O", 1, [])
     assert _gas_hash(split, "CO2", 1, []) == _gas_hash(full, "CO2", 1, [])
     co2_sub = Recipe.from_dict(tl.loads(text.replace(
-        'line_profile = "co2_perrin_hartmann_1989"',
-        'line_profile = "co2_perrin_hartmann_1989"\nsubtract_cutoff_value = true')),
+        "[lines.CO2.socrates]",
+        "[lines.CO2.socrates]\nsubtract_cutoff_value = true")),
         str(tmp_path / "r.toml"))
     assert _line_options(co2_sub, "CO2", 1) == (False, None)
 

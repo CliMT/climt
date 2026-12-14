@@ -6,16 +6,17 @@ import pytest
 from scripts.spectral.socrates.recipe import Recipe
 
 BASE = """
+format = "socrates"
+kind = "lw"
 name = "toy"
-source = "thermal"
 [bands]
 edges_cm1 = [[600.0, 700.0], [700.0, 800.0]]
-[grid]
+[weighting]
+kind = "planck"
+[socrates.grid]
 pressures_pa = [1.0e2, 1.0e4, 1.0e5]
 temperatures_k = [200.0, 280.0]
 continuum_temperatures_k = [200.0, 250.0, 300.0]
-[weighting]
-kind = "planck"
 """
 
 
@@ -28,12 +29,14 @@ def _load(tmp_path, text):
 def test_recipe_rejects_unknown_key(tmp_path):
     good = BASE + """
 [lines.CO2]
-max_path_kg_m2 = 1.0e5
 cutoff_cm1 = 25.0
+[lines.CO2.socrates]
+max_path_kg_m2 = 1.0e5
 """
     _load(tmp_path, good)
     for bad, key in [
-        (good + "colour = 'blue'\n", "colour"),
+        ("colour = 'blue'\n" + good, "colour"),
+        (good + "tolerence = 1.0e-3\n", "lines.CO2.socrates.tolerence"),
         (good.replace("cutoff_cm1 = 25.0", "cutoff_cm1 = 25.0\ncut_off = 3.0"),
          "lines.CO2.cut_off"),
         (good.replace("kind = \"planck\"", "kind = \"planck\"\nenhanse = true"),
@@ -46,18 +49,22 @@ cutoff_cm1 = 25.0
 def test_overlap_default(tmp_path):
     text = BASE + """
 [lines.CO2]
+cutoff_cm1 = 25.0
+[lines.CO2.socrates]
 max_path_kg_m2 = 1.0e5
-cutoff_cm1 = 25.0
 [lines.H2O]
-max_path_kg_m2 = 1.1e3
 cutoff_cm1 = 25.0
+[lines.H2O.socrates]
+max_path_kg_m2 = 1.1e3
 [continua.H2O-H2O]
 source = "mt_ckd_self"
+[continua.H2O-H2O.socrates]
 max_path_kg2_m5 = 1.1e3
 use_line_weights_of = "H2O"
 [continua.CO2-CO2]
 source = "hitran_cia"
 file = "socrates:continua/CO2-CO2_2018.cia"
+[continua.CO2-CO2.socrates]
 max_path_kg2_m5 = 1.0e6
 """
     r = _load(tmp_path, text)
@@ -75,8 +82,9 @@ def test_continuum_bands(tmp_path):
     and the Mars SW scripts fit H2O in the visible bands without them)."""
     text = BASE + """
 [lines.H2O]
-max_path_kg_m2 = 1.1e3
 cutoff_cm1 = 25.0
+[lines.H2O.socrates]
+max_path_kg_m2 = 1.1e3
 subtract_cutoff_value = true
 foreign_continuum = "mt_ckd"
 """
@@ -87,6 +95,7 @@ foreign_continuum = "mt_ckd"
     assert r.lines["H2O"].options(1) == (False, None)
     assert r.lines["H2O"].options(2) == (True, "mt_ckd")
     with pytest.raises(ValueError, match="subset"):
-        _load(tmp_path, text + "bands = [1]\ncontinuum_bands = [2]\n")
+        _load(tmp_path, text.replace("[lines.H2O.socrates]", "bands = [1]\n[lines.H2O.socrates]")
+              + "continuum_bands = [2]\n")
     with pytest.raises(ValueError, match="continuum_bands"):
         _load(tmp_path, text + "continuum_bands = [3]\n")

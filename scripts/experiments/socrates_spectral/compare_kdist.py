@@ -55,12 +55,12 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from columns import (BUILT, FIGURES, FILES, band_heating_rate, column, heating_rate,  # noqa: E402
                      socrates_fluxes)
 
-from scripts.spectral.socrates.__main__ import SHORT, _gas_name  # noqa: E402
+from scripts.spectral.socrates.summary import SHORT, _gas_name  # noqa: E402
 from scripts.spectral.socrates.recipe import Recipe  # noqa: E402
 from scripts.spectral.socrates.specfile import read_spectral_file, write_spectral_file  # noqa: E402
 
 RECIPES = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(
-    os.path.abspath(__file__)))), "spectral", "socrates", "recipes")
+    os.path.abspath(__file__)))), "spectral", "recipes", "socrates")
 TYPE = {v: k for k, v in SHORT.items()}
 OUT = os.path.join(BUILT, "task9")
 

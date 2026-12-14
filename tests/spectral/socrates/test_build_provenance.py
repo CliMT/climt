@@ -14,7 +14,7 @@ from scripts.spectral.socrates import build as B  # noqa: E402
 from scripts.spectral.socrates.recipe import REPO, Recipe  # noqa: E402
 from tests.spectral.socrates.test_build_small import TOY  # noqa: E402
 
-GA9_LW = os.path.join(REPO, "scripts", "spectral", "socrates", "recipes", "earth_ga9_lw.toml")
+GA9_LW = os.path.join(REPO, "scripts", "spectral", "recipes", "socrates", "earth_ga9_lw.toml")
 
 
 def test_cache_keys_pinned():

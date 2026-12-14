@@ -16,7 +16,7 @@ from dataclasses import dataclass
 import numba
 import numpy as np
 
-from ..socrates.specfile import PlanckTable
+from .tables import PlanckTable
 
 # rad_ccf.F90 (modules_core) constants, as SOCRATES uses them.
 H_PLANCK = 6.626176e-34
