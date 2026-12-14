@@ -354,7 +354,14 @@ def test_toy_recipe_parses(tmp_path):
     (("T_grid_K = [200.0, 300.0]", "T_grid_K = {linspace = [200.0, 300.0]}"), r"T_grid_K"),
     (("binning = false", "binning = false\nco2_vmr_grid = [1e-4, 1e-3]"), r"co2_vmr_grid"),
     (("binning = false", "binning = false\ndecouple_continuum = true"), r"decouple_continuum"),
-    (("edges_cm1 = [10.0, 40.0, 100.0]", 'from_reference = "x"'), r"edges_cm1"),
+    (("edges_cm1 = [10.0, 40.0, 100.0]", 'from_reference = "x"'), r"bands\.from_reference"),
+    (("edges_cm1 = [10.0, 40.0, 100.0]", "edges_cm1 = [10.0, 40.0, 100.0]\nexclude = {1 = [2]}"),
+     r"bands\.exclude"),
+    (("edges_cm1 = [10.0, 40.0, 100.0]", ""), r"bands\.edges_cm1"),
+    (("[cork]", '[weighting]\nkind = "planck"\nenhance = true\n[cork]'), r"weighting\.enhance"),
+    (("[cork]", '[socrates]\ngrid = "x"\n[cork]'), r"\[socrates\]"),
+    (("[cork]", '[continua.N2-N2]\nsource = "hitran_cia"\nfile = "x.cia"\n'
+                '[continua.N2-N2.socrates]\nfoo = 1\n[cork]'), r"continua\.N2-N2\.socrates"),
 ])
 def test_bad_recipes_name_the_key(tmp_path, edit, match):
     with pytest.raises(ValueError, match=match):

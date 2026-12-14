@@ -213,9 +213,13 @@ class CorkRecipe:
 
         # ---- bands
         b = raw["bands"]
-        if "edges_cm1" not in b or set(b) != {"edges_cm1"}:
-            raise ValueError("bands: CORK recipes give bands.edges_cm1 only "
-                             "(no from_reference or exclude)")
+        extra = sorted(set(b) - {"edges_cm1"})
+        if extra:
+            raise ValueError(f"recipe {path}: {', '.join('bands.' + k for k in extra)}: "
+                             "CORK recipes give bands.edges_cm1 only (no from_reference "
+                             "or exclude)")
+        if "edges_cm1" not in b:
+            raise ValueError(f"recipe {path}: missing required key 'bands.edges_cm1'")
         e = np.asarray(b["edges_cm1"], dtype=float)
         if e.ndim == 2 and e.shape[1] == 2 and e.shape[0] >= 1:
             if np.any(e[1:, 0] != e[:-1, 1]):
@@ -229,8 +233,10 @@ class CorkRecipe:
         stellar_file = None
         w = raw.get("weighting")
         if w is not None:
-            if set(w) - {"kind", "file"}:
-                raise ValueError("weighting: CORK recipes take only kind and file")
+            extra = sorted(set(w) - {"kind", "file"})
+            if extra:
+                raise ValueError(f"recipe {path}: {', '.join('weighting.' + k for k in extra)}: "
+                                 "CORK recipes take only weighting.kind and weighting.file")
             wk = w.get("kind", "planck" if kind == "lw" else "stellar")
             if (kind, wk) not in (("lw", "planck"), ("sw", "stellar")):
                 raise ValueError(f"weighting.kind = {wk!r} does not fit kind = {kind!r} "
