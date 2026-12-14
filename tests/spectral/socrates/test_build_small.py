@@ -30,6 +30,7 @@ t_min = 1.0
 t_max = 500.0
 n = 500
 [lines.CO2]
+source = "linepyline"
 cutoff_cm1 = 25.0
 self_broadening_fractions = [0.0, 1.0]
 line_profile = "co2_perrin_hartmann_1989"
@@ -180,7 +181,7 @@ def test_source_by_band_hash_and_loader(tmp_path, monkeypatch):
 
     seen = []
 
-    def fake_load(gas, lo, hi, source):
+    def fake_load(gas, lo, hi, source, **kw):
         seen.append(source)
         return lines_mod._load_par(str(par), 2, 1e9, 1e9 + 1)      # no lines
 

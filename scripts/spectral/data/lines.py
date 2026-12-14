@@ -1,6 +1,7 @@
 """HITRAN line lists and their adjustment to a pressure, temperature and gas fraction.
 
-``load_lines`` reads the lines of one gas from linepyline's HITRAN 2024 netCDF
+``load_lines`` reads the lines of one gas from HITRANonline (fetched and
+cached by ``hitran.fetch_lines``), from linepyline's HITRAN 2024 netCDF
 files (``<GAS>_hitran_line_data.nc``, opened directly) or from a HITRAN
 160-character ``.par`` file. ``adjust_lines`` ports SOCRATES
 ``correlated_k/adjust_path.f90``.
@@ -56,14 +57,21 @@ def linepyline_data_dir() -> str:
     return os.path.join(os.path.dirname(linepyline.__file__), "HITRAN", "HITRAN2024", "netcdf")
 
 
-def load_lines(gas: str, nu_min: float, nu_max: float, source: str = "linepyline") -> LineList:
+def load_lines(gas: str, nu_min: float, nu_max: float, source: str = "hitran", *,
+               isotopologues="all", sha256: str | None = None) -> LineList:
     """Lines of ``gas`` with centres in [nu_min, nu_max] cm⁻¹.
 
     The caller widens the range by the line cut-off: lines outside a band
-    still reach into it. ``source`` is ``"linepyline"`` (HITRAN 2024 netCDF in
-    the linepyline package) or the path of a HITRAN ``.par`` file.
+    still reach into it. ``source`` is ``"hitran"`` (fetched from HITRANonline
+    and cached by ``hitran.fetch_lines``, with ``isotopologues`` and an
+    optional pinned ``sha256``), ``"linepyline"`` (HITRAN 2024 netCDF in the
+    linepyline package, until Task 7) or the path of a HITRAN ``.par`` file.
     """
     name = gas.upper()
+    if source == "hitran":
+        from . import hitran
+        source = str(hitran.fetch_lines(name, nu_min, nu_max,
+                                        isotopologues=isotopologues, sha256=sha256))
     if source == "linepyline":
         lines = _load_netcdf(os.path.join(linepyline_data_dir(), f"{name}_hitran_line_data.nc"),
                              nu_min, nu_max)

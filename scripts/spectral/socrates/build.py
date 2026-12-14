@@ -47,7 +47,7 @@ import numpy as np
 
 from . import bands as bands_mod
 from . import ckd
-from ..data import continua, lbl, lines, sources
+from ..data import continua, hitran, lbl, lines, sources
 from .recipe import MOLAR_WEIGHT, SOCRATES_GAS_ID, Recipe
 from .specfile import (ContKTerms, GasKTerms, LegacyContinuum, Rayleigh, SpectralFile,
                        read_spectral_file, write_spectral_file)
@@ -126,9 +126,25 @@ def _linepyline_version() -> str:
         return "?"
 
 
-def _line_data_provenance(source: str, gas: str):
+def _hitran_range(recipe: Recipe, gas: str, bands):
+    """[lo, hi] cm-1 spanning the given bands of ``gas`` widened by its cut-off."""
+    lg = recipe.lines[gas]
+    edges = bands_mod.wavelength_to_cm1(recipe.bands_m)[[b - 1 for b in bands]]
+    return float(edges.min()) - lg.cutoff, float(edges.max()) + lg.cutoff
+
+
+def _line_data_provenance(source: str, gas: str, recipe: Recipe | None = None,
+                          bands=None):
     """Line data used for ``gas``: file path and sha256 of its content (and
-    the linepyline version). For the build log only, not the cache key."""
+    the linepyline version). For the build log only, not the cache key.
+    For "hitran", the sidecar of the cached file covering ``bands`` (fetched
+    now if missing, so the per-band loads find it in the cache)."""
+    if source == "hitran":
+        lg = recipe.lines[gas]
+        lo, hi = _hitran_range(recipe, gas, bands)
+        path = hitran.fetch_lines(gas, lo, hi, isotopologues=lg.isotopologues,
+                                  sha256=lg.sha256)
+        return {"file": str(path), **hitran.provenance(path)}
     if source == "linepyline":
         f = os.path.join(lines.linepyline_data_dir(), f"{gas.upper()}_hitran_line_data.nc")
         return {"source": "linepyline", "version": _linepyline_version(),
@@ -158,7 +174,7 @@ def _par_coverage_warnings(recipe: Recipe) -> list[str]:
     for g, lg in recipe.lines.items():
         for b in lg.bands:
             src = lg.source_for(b)
-            if src == "linepyline" or not os.path.exists(src):
+            if src in ("linepyline", "hitran") or not os.path.exists(src):
                 continue
             lo, hi = (float(x) for x in bands_cm1[b - 1])
             first, last = _par_range(src)
@@ -191,7 +207,8 @@ def _gas_hash(recipe: Recipe, gas: str, band: int, excluded, xsc_blocks=None) ->
     if gas in recipe.lines:
         lg = recipe.lines[gas]
         sec = {k: v for k, v in asdict(lg).items()
-               if k not in ("bands", "continuum_bands", "source_by_band")}
+               if k not in ("bands", "continuum_bands", "source_by_band",
+                            "isotopologues", "sha256")}
         # The source in force in this band: bands without a source_by_band
         # entry hash exactly as before the key existed.
         sec["source"] = lg.source_for(band)
@@ -200,6 +217,9 @@ def _gas_hash(recipe: Recipe, gas: str, band: int, excluded, xsc_blocks=None) ->
         # bands whose options change.
         sec["subtract_cutoff"], sec["foreign_continuum"] = _line_options(recipe, gas, band)
         sec["line_data"] = _line_data_version(lg.source_for(band))
+        if lg.source_for(band) == "hitran":
+            # Only for "hitran", so that other sources hash as before.
+            sec["isotopologues"], sec["sha256"] = lg.isotopologues, lg.sha256
         p["lines"] = sec
     if gas in recipe.xsc:
         sec = {k: v for k, v in asdict(recipe.xsc[gas]).items() if k != "bands"}
@@ -337,7 +357,8 @@ def _fit_gas(recipe: Recipe, gas: str, band: int, lo, hi, excluded, spectrum, xs
     info = {"n_lines": 0}
     ll, frn = None, None
     if lg is not None and band in lg.bands:
-        ll = lines.load_lines(gas, lo - lg.cutoff, hi + lg.cutoff, lg.source_for(band))
+        ll = lines.load_lines(gas, lo - lg.cutoff, hi + lg.cutoff, lg.source_for(band),
+                              isotopologues=lg.isotopologues, sha256=lg.sha256)
         info["n_lines"] = int(ll.nu.size)
         if ll.nu.size == 0:
             ll = None
@@ -492,9 +513,19 @@ def build(recipe: Recipe, out_dir: str, *, bands: list[int] | None = None) -> st
             warn(m)
         return res, msgs
 
+    line_data = {}
     for g, lg in recipe.lines.items():
+        # Bands of the build that take lines from the gas's main source.
+        main = [b for b in lg.bands if b in sel and b not in lg.source_by_band] or lg.bands
+        line_data[g] = _line_data_provenance(lg.source, g, recipe, main)
         if lg.source == "linepyline":
             line_notes.append(f"{g}: linepyline HITRAN 2024 netCDF lines, isotopologue 1 only")
+        elif lg.source == "hitran":
+            iso = lg.isotopologues
+            iso_s = "all isotopologues" if iso == "all" else \
+                "isotopologues " + ", ".join(map(str, iso))
+            line_notes.append(f"{g}: HITRANonline lines ({iso_s}), fetched "
+                              f"{line_data[g]['fetched_utc'][:10]}")
         for b, src in sorted(lg.source_by_band.items()):
             line_notes.append(f"{g}: band {b} lines from {src}")
         if lg.subtract_cutoff and g != "H2O":
@@ -513,14 +544,18 @@ def build(recipe: Recipe, out_dir: str, *, bands: list[int] | None = None) -> st
         "env": {"python": sys.version.split()[0], "platform": platform.platform(),
                 "NUMBA_NUM_THREADS": os.environ.get("NUMBA_NUM_THREADS"),
                 "numpy": np.__version__},
-        "line_data": {g: _line_data_provenance(lg.source, g) for g, lg in recipe.lines.items()},
-        "line_data_by_band": {g: {b: _line_data_provenance(src, g)
+        "line_data": line_data,
+        "line_data_by_band": {g: {b: _line_data_provenance(src, g, recipe, [b])
                                   for b, src in lg.source_by_band.items()}
                               for g, lg in recipe.lines.items() if lg.source_by_band},
         "notes": list(recipe.notes) + line_notes,
         "warnings": build_warnings,
         "bands": [], "finished": None, "spectral_file": None,
     }
+
+    if any(src == "hitran" for lg in recipe.lines.values()
+           for src in [lg.source, *lg.source_by_band.values()]):
+        log["citations"] = list(hitran.CITATIONS)
 
     def write_log():
         with open(log_path + ".tmp", "w") as f:

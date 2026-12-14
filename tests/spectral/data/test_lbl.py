@@ -15,7 +15,7 @@ DNU = 1e-3
 
 
 def _absorption(gas, b0, b1, cutoff, p, T, gf, **kw):
-    ll = lines.load_lines(gas, b0 - cutoff, b1 + cutoff)
+    ll = lines.load_lines(gas, b0 - cutoff, b1 + cutoff, "linepyline")
     adj = lines.adjust_lines(ll, T, p, gf)
     n = int(round((b1 - b0) / DNU))
     two = lbl.absorption(b0 + 0.5 * DNU, DNU, n, adj, cutoff, T=T, **kw)
@@ -43,7 +43,7 @@ def test_twogrid_matches_brute(p):
 @pytest.mark.parametrize("subtract_cutoff", [False, True])
 def test_twogrid_high_pressure(subtract_cutoff):
     p, T = 1e6, 300.0
-    ll = lines.load_lines("h2o", 300.0 - 25.0, 400.0 + 25.0)
+    ll = lines.load_lines("h2o", 300.0 - 25.0, 400.0 + 25.0, "linepyline")
     adj = lines.adjust_lines(ll, T, p, 0.0)
     # The case the kernel must survive: Lorentz cores broader than the cut-off.
     assert np.max(30.0 * adj[2]) > 25.0
@@ -79,7 +79,7 @@ def test_cores_wider_than_cutoff_are_exact(subtract_cutoff, chi):
 
 
 def test_deterministic():
-    ll = lines.load_lines("co2", 660.0 - 25.0, 670.0 + 25.0)
+    ll = lines.load_lines("co2", 660.0 - 25.0, 670.0 + 25.0, "linepyline")
     adj = lines.adjust_lines(ll, 250.0, 1e4, 0.5)
     n = int(round(10.0 / DNU))
     runs = [lbl.absorption(660.0, DNU, n, adj, 25.0, T=250.0,
@@ -136,7 +136,7 @@ def test_chi_factor_values():
 
 def test_adjust_lines_hand_value():
     from linepyline import hapi
-    ll = lines.load_lines("co2", 667.0, 668.0)
+    ll = lines.load_lines("co2", 667.0, 668.0, "linepyline")
     j = int(np.argmax(ll.S296))
     one = lines.LineList(*(np.asarray(getattr(ll, f))[j:j + 1] for f in lines.LineList._fields))
     M = hapi.molecularMass(int(one.mol_id[0]), int(one.iso_id[0]))
@@ -165,7 +165,7 @@ def test_partition_sums_once_per_isotopologue(monkeypatch):
         return real(M, I, T, *a, **kw)
 
     monkeypatch.setattr(hapi, "partitionSum", counting)
-    ll = lines.load_lines("co2", 660.0, 670.0)
+    ll = lines.load_lines("co2", 660.0, 670.0, "linepyline")
     lines.adjust_lines(ll, 250.0, 1e5, 0.0)
     n_iso = len(set(zip(ll.mol_id.tolist(), ll.iso_id.tolist())))
     assert len(ll.nu) > 100

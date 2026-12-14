@@ -19,7 +19,9 @@ formats; everything only one format needs lives in a table named after it::
     [rayleigh]                     # shared: mode = "air" | "per_gas", gases
 
     [lines.H2O]                    # shared: what absorbs, from which lines
-    source = "linepyline"          # or a HITRAN .par path
+    source = "hitran"              # default; or "linepyline" or a HITRAN .par path
+    isotopologues = "all"          # for "hitran": "all" or [1, 2, ...]
+    sha256 = "..."                 # for "hitran": optional pinned file sum
     source_by_band = {4 = "co2.par"}
     cutoff_cm1 = 25.0
     line_profile = "voigt"
@@ -56,7 +58,7 @@ BAND_KEYS = frozenset({"edges_cm1", "from_reference", "exclude"})
 WEIGHTING_KEYS = frozenset({"kind", "file", "enhance"})
 RAYLEIGH_KEYS = frozenset({"mode", "gases"})
 LINE_KEYS = frozenset({"source", "source_by_band", "cutoff_cm1", "line_profile",
-                       "self_broadening_fractions", "bands"})
+                       "self_broadening_fractions", "bands", "isotopologues", "sha256"})
 CONTINUUM_KEYS = frozenset({"source", "file", "bands"})
 
 # Keys of the pre-unified SOCRATES schema, refused with where they went.

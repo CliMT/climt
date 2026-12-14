@@ -134,13 +134,17 @@ class LineGas:
     line_profile: str
     subtract_cutoff: bool           # as written in the recipe (build applies it to H2O only)
     foreign_continuum: str | None
-    source: str                     # "linepyline" or a HITRAN .par path
+    source: str                     # "hitran", "linepyline" or a HITRAN .par path
     bands: list[int]
     # Bands where subtract_cutoff and foreign_continuum apply (None: all).
     continuum_bands: list[int] | None = None
     # Per-band line source overriding ``source`` (band -> "linepyline" or a
     # .par path), e.g. a HITRAN file with every isotopologue for one band.
     source_by_band: dict[int, str] = field(default_factory=dict)
+    # For source "hitran": local isotopologue numbers or "all", and an
+    # optional pinned sha256 of the fetched file.
+    isotopologues: str | list[int] = "all"
+    sha256: str | None = None
 
     def source_for(self, band: int) -> str:
         """Line source used in ``band``."""
@@ -361,7 +365,12 @@ class Recipe:
             if frn is not None and gas != "H2O":
                 raise ValueError(f"{fwhere}.foreign_continuum: only H2O has one")
             fr = sec.get("self_broadening_fractions")
-            src = sec.get("source", "linepyline")
+            src = sec.get("source", "hitran")
+            iso = sec.get("isotopologues", "all")
+            if iso != "all" and not (isinstance(iso, list) and iso
+                                     and all(isinstance(i, int) for i in iso)):
+                raise ValueError(f"{where}.isotopologues: {iso!r} is not \"all\" or a "
+                                 "list of isotopologue numbers")
             gas_bands = band_list(sec.get("bands"), f"{where}.bands")
             cont_bands = band_list(fit.get("continuum_bands", gas_bands),
                                    f"{fwhere}.continuum_bands")
@@ -373,7 +382,7 @@ class Recipe:
                 if int(k) not in gas_bands:
                     raise ValueError(f"{where}.source_by_band: band {k} is not one of the "
                                      f"gas's bands {gas_bands}")
-                by_band[int(k)] = v if v == "linepyline" else resolve_path(v, base)
+                by_band[int(k)] = v if v in ("linepyline", "hitran") else resolve_path(v, base)
             lines[gas] = LineGas(
                 name=gas, max_path=float(fit["max_path_kg_m2"]),
                 cutoff=float(sec["cutoff_cm1"]),
@@ -383,8 +392,9 @@ class Recipe:
                 chi_factor=LINE_PROFILES[prof], line_profile=prof,
                 subtract_cutoff=bool(fit.get("subtract_cutoff_value", False)),
                 foreign_continuum=frn,
-                source=src if src == "linepyline" else resolve_path(src, base),
-                bands=gas_bands, continuum_bands=cont_bands, source_by_band=by_band)
+                source=src if src in ("linepyline", "hitran") else resolve_path(src, base),
+                bands=gas_bands, continuum_bands=cont_bands, source_by_band=by_band,
+                isotopologues=iso, sha256=sec.get("sha256"))
         fracs = {tuple(x.gas_fractions) for x in lines.values() if x.gas_fractions}
         if len(fracs) > 1:
             raise ValueError("every self-broadened gas must use the same "
