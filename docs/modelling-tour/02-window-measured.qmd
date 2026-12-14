@@ -172,40 +172,42 @@ browser blocks it, the static version is here.
 ## Reading it
 
 The left panel needs a log axis, which is the entire point. In the water vapour
-rotational band below 250 cm⁻¹ the column optical depth runs from 4 × 10³ to
-2 × 10⁴. At the clearest point of the window, 980–1005 cm⁻¹, it is 0.16 — **five
+rotational band below 250 cm⁻¹ the column optical depth runs from 3 × 10³ to
+2 × 10⁴. At the clearest point of the window, 980–1005 cm⁻¹, it is 0.15 — **five
 orders of magnitude** apart. These are the same atmosphere, the same column of
 air, seen at two wavelengths; and calling both of them "the atmosphere's
 emissivity" is the compression page 1 complained about.
 
-Eleven adjacent bands come in under τ = 1, and they are contiguous:
+Thirteen adjacent bands come in under τ = 1, and they are contiguous:
 
 | band | column τ | transmittance |
 |---|---|---|
-| 800–845 cm⁻¹ | 0.63 | 35% |
-| 845–890 cm⁻¹ | 0.53 | 41% |
-| 890–935 cm⁻¹ | 0.30 | 61% |
-| 935–980 cm⁻¹ | 0.25 | 66% |
-| 980–1005 cm⁻¹ | 0.16 | 77% |
-| 1005–1030 cm⁻¹ | 0.25 | 66% |
-| 1030–1055 cm⁻¹ | 0.19 | 73% |
-| 1055–1080 cm⁻¹ | 0.34 | 57% |
-| 1080–1105 cm⁻¹ | 0.29 | 61% |
-| 1105–1130 cm⁻¹ | 0.54 | 41% |
-| 1130–1155 cm⁻¹ | 0.95 | 21% |
+| 800–845 cm⁻¹ | 0.54 | 41% |
+| 845–890 cm⁻¹ | 0.45 | 47% |
+| 890–935 cm⁻¹ | 0.27 | 64% |
+| 935–980 cm⁻¹ | 0.23 | 68% |
+| 980–1005 cm⁻¹ | 0.15 | 78% |
+| 1005–1030 cm⁻¹ | 0.21 | 70% |
+| 1030–1055 cm⁻¹ | 0.17 | 75% |
+| 1055–1080 cm⁻¹ | 0.28 | 63% |
+| 1080–1105 cm⁻¹ | 0.24 | 67% |
+| 1105–1130 cm⁻¹ | 0.43 | 49% |
+| 1130–1155 cm⁻¹ | 0.73 | 30% |
+| 1155–1180 cm⁻¹ | 0.82 | 26% |
+| 1180–1198 cm⁻¹ | 0.93 | 21% |
 
-So the atmospheric window, measured rather than asserted, is **800–1155 cm⁻¹ —
-355 cm⁻¹ wide**, or 8.7 to 12.5 µm. That is not a definition anyone imposed; it
+So the atmospheric window, measured rather than asserted, is **800–1198 cm⁻¹ —
+398 cm⁻¹ wide**, or 8.3 to 12.5 µm. That is not a definition anyone imposed; it
 is where the gas ran out — and note that it does not end at a round number, or at
 a band edge someone chose. The printed list finds one more transparent band,
-2525–2888 cm⁻¹, out on the shortwave tail where τ is 0.014. It is transparent and
+2525–2888 cm⁻¹, out on the shortwave tail where τ is 0.013. It is transparent and
 irrelevant in the same breath: page 1 measured the entire region above 1800 cm⁻¹
-carrying 3.8 W m⁻² of the 246. A window only counts where there is something to
+carrying 4.0 W m⁻² of the 251. A window only counts where there is something to
 come through it.
 
 And "window" flatters even the real one: at its clearest, 980–1005 cm⁻¹, almost a
 quarter of the surface's emission is still absorbed on the way out, and at its
-800 cm⁻¹ edge nearly two thirds is. This is why page 1's window brightness
+800 cm⁻¹ edge nearly three fifths is. This is why page 1's window brightness
 temperature came back at 284 K rather than 288 K, and why the window sagged at its
 edges rather than sitting flat — the window is a screen door, not an open one.
 
@@ -221,7 +223,7 @@ It does not. Read the dims:
 `mid_levels`, so this is the transmittance of a **single model layer**, not of the
 column. On a 40-level grid the bottom layer is a couple of dozen hPa thick and
 transmits 97–99% in the window, but in the rotational band it still stops
-everything (10⁻²⁴⁵ at 130–190 cm⁻¹). Its value depends on how many levels you
+everything (10⁻¹⁷³ at 130–190 cm⁻¹). Its value depends on how many levels you
 asked for; the red curve does not.
 
 The habit worth taking away: before using a diagnostic, check what axis it lives
@@ -280,9 +282,9 @@ plt.show()
 ## The answer to the lecture's question
 
 Set `CO2_PPM = 10` and `HUMIDITY_SCALE = 0.001` and re-run. The window does not
-so much widen as **burst**: 2055 cm⁻¹ of open spectrum against Earth's 718, and
-the OLR rises from 247 to 354 W m⁻² — 91% of what the bare surface emits. The
-greenhouse effect has fallen from 144 W m⁻² to 36.
+so much widen as **burst**: 2055 cm⁻¹ of open spectrum against Earth's 760, and
+the OLR rises from 252 to 356 W m⁻² — 91% of what the bare surface emits. The
+greenhouse effect has fallen from 138 W m⁻² to 34.
 
 At this resolution you can see what "burst" means in detail. The transparent
 region is no longer one block: it is four stretches — 388–630, 725–1450,
@@ -355,9 +357,9 @@ these before indexing, as the transmittance trap above showed.
 1. **Where is CO₂'s leverage?** Step `CO2_PPM` over 10, 100, 1000, 10 000 with
    humidity at 1.0, and print the column optical depth in the 15 µm core
    (630–700) and in the window (800–1180) each time. The deepest core band,
-   665–682 cm⁻¹, goes from 93 to 88 000 — a factor of 950 — while the window's
-   mean τ moves about 10% over the first hundredfold increase and only doubles
-   across the whole range. Why does adding CO₂ do so little to the window, and
+   665–682 cm⁻¹, goes from 92 to 88 000 — a factor of 950 — while the window's
+   mean τ moves about 13% over the first hundredfold increase and only a little
+   more than doubles across the whole range. Why does adding CO₂ do so little to the window, and
    what does that imply about where the next doubling will act?
 
    Then look harder at the core's numbers. Above the 10 ppm floor they are very
@@ -369,12 +371,12 @@ these before indexing, as the transmittance trap above showed.
    them; the machinery you need is on [page 3](03-radiating-level.qmd).
 
 2. **Which absorber owns the window?** With `CO2_PPM = 280`, lower
-   `HUMIDITY_SCALE` alone and watch the eleven window bands' τ. Water vapour is
+   `HUMIDITY_SCALE` alone and watch the thirteen window bands' τ. Water vapour is
    supposed to be weak here — so why does the window's optical depth respond to
    humidity at all? (Search for "water vapour continuum".)
 
 3. **The core is already shut.** Exercise 1 shows the 15 µm core opaque at every
-   CO₂ the table can represent, τ > 20 even at 10 ppm. If the band is already
+   CO₂ the table can represent, τ > 18 even at 10 ppm. If the band is already
    completely opaque, how can adding more CO₂ change the OLR at all? Page 1's
    brightness temperatures are the clue; [page 3](03-radiating-level.qmd) is the
    answer.

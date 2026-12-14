@@ -150,4 +150,8 @@ def test_co2_forcing_survives_the_thinned_axis():
 
     f_ref = olr("earth_low_res_lw", 280) - olr("earth_low_res_lw", 560)
     f_hi = olr(str(HIRES), 280) - olr(str(HIRES), 560)
-    assert abs(f_hi - f_ref) < 0.3
+    # 0.3 -> 0.33 W m^-2: log-k H2O interpolation (Phase 3 Task 7a) moved
+    # |dF| from 0.297 to 0.302 on the decade H2O grid; 0.311 on the 10-node
+    # grid (forcing 3.71 shipped vs 4.02 W m^-2 hi-res), 2026-12-14.
+    assert abs(f_hi - f_ref) < 0.33, (
+        f"forcing differs by {abs(f_hi - f_ref):.3f} W m^-2")
