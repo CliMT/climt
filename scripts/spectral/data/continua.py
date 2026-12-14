@@ -3,7 +3,6 @@
 Units: wavenumber cm-1, pressure Pa, T K. CIA and MT_CKD self in m5 kg-2;
 MT_CKD foreign and cross-sections in m2 kg-1. Molar masses M in g mol-1.
 """
-import importlib.util
 from pathlib import Path
 from typing import NamedTuple
 
@@ -117,11 +116,8 @@ def cia_k(blocks, nu, T, M1, M2):
 
 # ---------------------------------------------------------------- MT_CKD
 def _mtckd_path():
-    spec = importlib.util.find_spec("linepyline")
-    if spec is None or not spec.submodule_search_locations:
-        raise FileNotFoundError("linepyline not installed: no MT_CKD data file")
-    root = Path(list(spec.submodule_search_locations)[0])
-    return root / "MT_CKD/MT_CKD_H2O-4.3/data/absco-ref_wv-mt-ckd.nc"
+    from . import mtckd
+    return mtckd.mtckd_path()
 
 
 _MTCKD = {}

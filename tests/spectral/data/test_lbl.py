@@ -135,7 +135,7 @@ def test_chi_factor_values():
 
 
 def test_adjust_lines_hand_value():
-    from linepyline import hapi
+    import hapi
     ll = lines.load_lines("co2", 667.0, 668.0, "linepyline")
     j = int(np.argmax(ll.S296))
     one = lines.LineList(*(np.asarray(getattr(ll, f))[j:j + 1] for f in lines.LineList._fields))
@@ -156,7 +156,7 @@ def test_adjust_lines_hand_value():
 
 
 def test_partition_sums_once_per_isotopologue(monkeypatch):
-    from linepyline import hapi
+    import hapi
     calls = []
     real = hapi.partitionSum
 

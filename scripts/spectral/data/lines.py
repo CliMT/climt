@@ -144,7 +144,7 @@ def adjust_lines(lines: LineList, T: float, p: float, gas_fraction: float):
     temperature exponent ``n_air``, as SOCRATES does. Partition sums (TIPS via
     ``hapi.partitionSum``) and masses are evaluated once per isotopologue.
     """
-    from linepyline import hapi
+    import hapi
 
     uniq, idx = isotopologue_table(lines)
     q_ratio = np.empty(len(uniq))
