@@ -5,7 +5,7 @@ All prior k-fidelity work (#1-#11) validated the CO2 bands at the DRY node
 on: it compares the CORK table band-mean k against the linepyline line-by-line
 band-mean kappa across the full H2O VMR axis, at tropospheric (T, p) nodes.
 
-LBL reference = `cork_table_builder.kappa_sampling.sample_kappa_grid` with the
+LBL reference = `spectral.cork.kappa_sampling.sample_kappa_grid` with the
 validated recipe (binning=False, dnu=0.1, pseudovoigt) — the exact kappa the
 earth linepyline table was built from (exp #7). We sample it TWICE, with the
 MT_CKD continuum ON and OFF, so we can:
@@ -34,7 +34,7 @@ import netCDF4 as nc
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _REPO = os.path.join(_HERE, "..", "..")
 sys.path.insert(0, os.path.join(_REPO, "scripts"))
-from cork_table_builder.kappa_sampling import sample_kappa_grid  # noqa: E402
+from spectral.cork.kappa_sampling import sample_kappa_grid  # noqa: E402
 
 _CK = os.path.join(_REPO, "climt", "_data", "cork", "correlated_k")
 

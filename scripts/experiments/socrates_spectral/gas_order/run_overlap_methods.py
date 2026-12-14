@@ -1,7 +1,7 @@
 import sys, ctypes, numpy as np, json
 import os
 _HERE = os.path.dirname(os.path.abspath(__file__))
-_HARNESS_DIR = os.path.join(_HERE, "..", "..", "..", "socrates_spectral", "harness")
+_HARNESS_DIR = os.path.join(_HERE, "..", "..", "..", "spectral", "socrates", "harness")
 # Library built from soc_harness_overlap.f90 (adds h_set_overlap); see README.md
 _LIB = os.environ["SOC_HARNESS_OVERLAP_LIB"]
 # git archive pr211 climt/_lib/socrates/spectral_files_THAI | tar -x -C <dir>

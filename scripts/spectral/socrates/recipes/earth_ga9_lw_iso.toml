@@ -1,0 +1,97 @@
+# Earth LW, GA9 bands, as earth_ga9_lw.toml except that CO2 in band 4
+# (590-750 cm-1) takes its lines from a HITRAN 2024 file with all 12 CO2
+# isotopologues (linepyline holds isotopologue 1 only). Task 9 follow-up:
+# tests whether the missing isotopologues explain the weak upper-stratosphere
+# cooling of earth_ga9_lw against GA9. Every other fit hashes as in
+# earth_ga9_lw, so with that cache copied in only CO2 band 4 is refitted.
+# Otherwise the counterpart of SOCRATES's data/spectra/ga9/sp_lw_ga9.
+# GA9's k-terms come from the GA7 file
+# built by examples/sp_lw_jm/mk_sp_lw_9_jm3 (per-band Ccorr_k calls); the
+# options here follow that script where it is per gas, and Giri's tolerance
+# ranking (-t) where it is not. Ccorr_k options in comments.
+#
+# The band-4 CO2 line file is git-ignored. Fetch it (HITRANonline, HITRAN
+# 2024 line list; the .header hapi writes alongside records no version) with
+#   from linepyline import hapi   # or: import hapi
+#   hapi.db_begin("debug_data/socrates_spectral/hitran")
+#   hapi.fetch_by_ids("co2_hitran_all_iso_565_775",
+#                     [7, 8, 9, 10, 11, 12, 13, 14, 121, 15, 120, 122],  # CO2 isotopologues 1-12 (global ids)
+#                     565.0, 775.0)                                       # cm-1
+# Expected: 92547 lines, local_iso_id 0-9, A, B, sha256 of the .par
+#   37ac34948130130164e481588bcbdcda86059cd3f55a45ea25aabbcde9c308e0
+# (a later HITRANonline revision changes the digest; record the new one).
+name = "sp_lw_ga9_iso"
+source = "thermal"
+description = "Earth (GA9 bands) LW, CO2 band 4 with all isotopologues: H2O, CO2, O3, CH4 lines; MT_CKD H2O foreign and self continua"
+notes = [
+  "Tolerance ranking (ip_ck_tol, -t 1e-3) as Giri's scripts; GA9 used pressure-binned ranking (-b) or fixed term numbers (-n), so k-term values in the wide bands differ from GA9's.",
+  "One max path per gas, the largest of mk_sp_lw_9_jm3's per-band values: H2O 1e2 (bands 1, 9), CO2 1e2 (band 4), O3 2e-2 (band 6), CH4 5e-3 (band 8).",
+  "Cut-off 25 cm-1 (-c 2500.0) for every gas, Voigt lines without the CO2 chi factor and without self-broadening, as mk_sp_lw_9_jm3.",
+  "H2O continua: MT_CKD 4.3 foreign added to the H2O lines (GA9: CAVIAR, -k -x) and MT_CKD self as a generalised continuum (blocks 18/19, overlap = H2O) in GA9's continuum bands 2-8 (GA9: CAVIAR self in legacy block 9).",
+  "Absorbers per band and block 4 order: GA9's, restricted to the gases built here; N2O, SO2, OCS and CFCs are left out (no line data in linepyline).",
+  "Planck: a 1-500 K table (GA9 stores a polynomial).",
+]
+
+[bands]
+# Band limits and the exclusions (band 3 excludes 4, band 5 excludes 6) from GA9.
+from_reference = "socrates:spectra/ga9/sp_lw_ga9"
+
+[bands.gas_order]                                       # GA9 block 4 order (bands 1, 2, 9: H2O only)
+3 = ["H2O", "CO2", "O3"]
+4 = ["CO2", "H2O", "O3"]
+5 = ["H2O", "CO2"]
+6 = ["O3", "CO2", "H2O"]
+7 = ["H2O", "CH4"]
+8 = ["H2O", "CH4"]
+
+[grid]
+pt_file = "socrates:gases/pt_ses_new"                   # GA9's lookup table (59 p x 5 T)
+continuum_pt_file = "socrates:continua/pt_cont_100_400"
+
+[weighting]
+kind = "planck"                                         # +p
+
+[lines.H2O]                                             # -l 1 1.0e2, all bands
+max_path_kg_m2 = 1.0e2
+cutoff_cm1 = 25.0                                       # -c 2500.0
+resolution_cm1 = 0.001
+tolerance = 1.0e-3
+subtract_cutoff_value = true                            # -k
+foreign_continuum = "mt_ckd"                            # -x (CAVIAR in GA9)
+
+[lines.CO2]                                             # -l 2 1.0e2 (band 4), 0.5e1 (3, 5, 6)
+max_path_kg_m2 = 1.0e2
+cutoff_cm1 = 25.0
+resolution_cm1 = 0.001
+tolerance = 1.0e-3
+bands = [3, 4, 5, 6]
+source_by_band = {4 = "../../../../debug_data/socrates_spectral/hitran/co2_hitran_all_iso_565_775.par"}   # HITRANonline, CO2 isotopologues 1-12, 565-775 cm-1 (band 4 +- 25 cm-1 cut-off)
+
+[lines.O3]                                              # -l 3 2.0e-2 (band 6), 2.0e-4 (3, 4)
+max_path_kg_m2 = 2.0e-2
+cutoff_cm1 = 25.0
+resolution_cm1 = 0.001
+tolerance = 1.0e-3
+bands = [3, 4, 6]
+
+[lines.CH4]                                             # -l 6 5.0e-3 (band 8), 2.5e-3 (7)
+max_path_kg_m2 = 5.0e-3
+cutoff_cm1 = 25.0
+resolution_cm1 = 0.001
+tolerance = 1.0e-3
+bands = [7, 8]
+
+[continua.H2O-H2O]
+source = "mt_ckd_self"
+max_path_kg2_m5 = 1.0e2                                 # = the H2O line max path (Giri's convention)
+use_line_weights_of = "H2O"                             # overlap defaults to the H2O index
+tolerance = 1.0e-3
+bands = [2, 3, 4, 5, 6, 7, 8]                           # GA9 block 8
+
+[clouds]
+copy_from = "socrates:spectra/ga9/sp_lw_ga9"            # blocks 10 and 12
+
+[planck_table]
+t_min = 1.0
+t_max = 500.0
+n = 500

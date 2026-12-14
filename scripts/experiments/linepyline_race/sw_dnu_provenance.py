@@ -11,8 +11,8 @@ identifies the build; the spread shows how unconverged the binned SW k is in dnu
 import sys, numpy as np, netCDF4
 sys.path.insert(0, "scripts")
 from generate_cork_tables_linepyline import SCENARIOS
-from cork_table_builder.kappa_sampling import sample_kappa_grid
-from cork_table_builder.k_distribution import kappa_to_k_coeffs
+from spectral.cork.kappa_sampling import sample_kappa_grid
+from spectral.cork.k_distribution import kappa_to_k_coeffs
 import numba; numba.set_num_threads(1)
 cfg = SCENARIOS["trappist1e_hab2"]
 edges = np.array([3250., 8000., 14000., 30000.])

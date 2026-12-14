@@ -32,14 +32,14 @@ import numpy as np
 _SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 _REPO_ROOT = os.path.dirname(_SCRIPT_DIR)
 sys.path.insert(0, _SCRIPT_DIR)
-from cork_table_builder.kappa_sampling import sample_kappa_grid
-from cork_table_builder.k_distribution import kappa_to_k_coeffs
-from cork_table_builder.planck_fraction import build_uniform_planck_fraction
-from cork_table_builder.solar_source import (
+from spectral.cork.kappa_sampling import sample_kappa_grid
+from spectral.cork.k_distribution import kappa_to_k_coeffs
+from spectral.cork.planck_fraction import build_uniform_planck_fraction
+from spectral.cork.solar_source import (
     build_solar_source_per_gpoint, build_rayleigh_per_band,
 )
-from cork_table_builder.netcdf_writer import write_lw_table, write_sw_table
-from cork_table_builder.cia import cia_kappa_on_grid
+from spectral.cork.netcdf_writer import write_lw_table, write_sw_table
+from spectral.cork.cia import cia_kappa_on_grid
 
 
 # Scenario configuration registry

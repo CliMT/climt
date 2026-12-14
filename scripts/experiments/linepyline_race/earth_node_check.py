@@ -30,8 +30,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
 sys.path.insert(0, os.path.join(REPO, "scripts"))
 sys.path.insert(0, REPO)
-from cork_table_builder.kappa_sampling import sample_kappa_grid  # noqa: E402
-from cork_table_builder.k_distribution import kappa_to_k_coeffs  # noqa: E402
+from spectral.cork.kappa_sampling import sample_kappa_grid  # noqa: E402
+from spectral.cork.k_distribution import kappa_to_k_coeffs  # noqa: E402
 from generate_cork_tables_linepyline import SCENARIOS  # noqa: E402
 
 SHIPPED = os.path.join(REPO, "climt", "_data", "cork", "correlated_k",

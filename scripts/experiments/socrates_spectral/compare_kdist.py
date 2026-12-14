@@ -55,12 +55,12 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from columns import (BUILT, FIGURES, FILES, band_heating_rate, column, heating_rate,  # noqa: E402
                      socrates_fluxes)
 
-from scripts.socrates_spectral.__main__ import SHORT, _gas_name  # noqa: E402
-from scripts.socrates_spectral.recipe import Recipe  # noqa: E402
-from scripts.socrates_spectral.specfile import read_spectral_file, write_spectral_file  # noqa: E402
+from scripts.spectral.socrates.__main__ import SHORT, _gas_name  # noqa: E402
+from scripts.spectral.socrates.recipe import Recipe  # noqa: E402
+from scripts.spectral.socrates.specfile import read_spectral_file, write_spectral_file  # noqa: E402
 
 RECIPES = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(
-    os.path.abspath(__file__)))), "socrates_spectral", "recipes")
+    os.path.abspath(__file__)))), "spectral", "socrates", "recipes")
 TYPE = {v: k for k, v in SHORT.items()}
 OUT = os.path.join(BUILT, "task9")
 
@@ -158,8 +158,9 @@ def lbl_transmission(recipe, gas, band, p, T, gf, u, no_chi=False, cutoff=None, 
     """Line-by-line band-mean transmission from our line data with the
     recipe's settings (lines, foreign continuum, cross-sections); ``resolution``
     (cm-1) overrides the recipe's fine-grid spacing."""
-    from scripts.socrates_spectral import build, continua, lbl, lines, sources
-    from scripts.socrates_spectral import bands as bands_mod
+    from scripts.spectral.socrates import build
+    from scripts.spectral.data import continua, lbl, lines, sources
+    from scripts.spectral.socrates import bands as bands_mod
     lg = recipe.lines[gas]
     lo, hi = bands_mod.wavelength_to_cm1(recipe.bands_m)[band - 1]
     lo, hi = min(lo, hi), max(lo, hi)
@@ -188,8 +189,9 @@ def lbl_transmission(recipe, gas, band, p, T, gf, u, no_chi=False, cutoff=None, 
 def lbl_cont_transmission(recipe, name, band, T, u):
     """Spectrally resolved band-mean transmission of a continuum at T
     (MT_CKD self or HITRAN CIA), Planck- or stellar-weighted."""
-    from scripts.socrates_spectral import build, continua, sources
-    from scripts.socrates_spectral import bands as bands_mod
+    from scripts.spectral.socrates import build
+    from scripts.spectral.data import continua, sources
+    from scripts.spectral.socrates import bands as bands_mod
     c = recipe.continua[name]
     cm1 = bands_mod.wavelength_to_cm1(recipe.bands_m)
     lo, hi = sorted(cm1[band - 1])
@@ -321,8 +323,8 @@ def _out_dir():
 
 
 def cmd_lines(a):
-    from scripts.socrates_spectral import lines
-    from scripts.socrates_spectral import bands as bands_mod
+    from scripts.spectral.data import lines
+    from scripts.spectral.socrates import bands as bands_mod
     recipe = Recipe.load(os.path.join(RECIPES, a.recipe + ".toml"))
     gas = a.gas.upper()
     lg = recipe.lines[gas]
@@ -518,8 +520,9 @@ def cmd_selfcont(a):
     band grid, excluded ranges dropped), and the reference file's legacy
     block 9 self term (SOCRATES rescale_continuum: k (p/p_ref)^a (1 + b d +
     c d^2) times the molar water density, so k / (eps M_air) per kg)."""
-    from scripts.socrates_spectral import bands as bands_mod
-    from scripts.socrates_spectral import build, continua, sources
+    from scripts.spectral.socrates import bands as bands_mod
+    from scripts.spectral.socrates import build
+    from scripts.spectral.data import continua, sources
     _, ours, ref = FILES[a.recipe]
     recipe = Recipe.load(os.path.join(RECIPES, a.recipe + ".toml"))
     so, sr = read_spectral_file(ours), read_spectral_file(ref)
@@ -549,8 +552,9 @@ def _cont_slots(recipe, cfit, name, band, T):
     cached g-intervals ``cfit["ig"]`` (as ckd.fit_band_continuum does) and
     return (Planck-weighted MT_CKD/CIA mean k, k_opt per slot, true weight of
     each slot in the continuum's own sort, Planck-weighted mean k per slot)."""
-    from scripts.socrates_spectral import bands as bands_mod
-    from scripts.socrates_spectral import build, ckd, continua
+    from scripts.spectral.socrates import bands as bands_mod
+    from scripts.spectral.socrates import build, ckd
+    from scripts.spectral.data import continua
     c = recipe.continua[name]
     cm1 = bands_mod.wavelength_to_cm1(recipe.bands_m)
     lo, hi = sorted(cm1[band - 1])

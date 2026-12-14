@@ -7,7 +7,7 @@ extinction, so the order matters; under random overlap (``ip_overlap_random``
 = 2) it does not. For every gas that shares a band with another, this script
 writes a copy of the file with that gas first wherever it appears
 (``reorder_block4.py``; only block 4 changes) and runs the Task 1 harness
-(``scripts/socrates_spectral/harness``) on validation columns, once per copy
+(``scripts/spectral/socrates/harness``) on validation columns, once per copy
 under ``k_eqv_scl`` and once on the original under random overlap. For a band
 b and a first gas g::
 
@@ -50,9 +50,9 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from reorder_block4 import read_block4, write_reordered  # noqa: E402
 
-from scripts.socrates_spectral.harness import harness  # noqa: E402
-from scripts.socrates_spectral.recipe import SOCRATES_GAS_ID  # noqa: E402
-from scripts.socrates_spectral.specfile import read_spectral_file  # noqa: E402
+from scripts.spectral.socrates.harness import harness  # noqa: E402
+from scripts.spectral.socrates.recipe import SOCRATES_GAS_ID  # noqa: E402
+from scripts.spectral.socrates.specfile import read_spectral_file  # noqa: E402
 
 G = 9.80665
 R_N2, R_CO2 = 296.8, 188.9

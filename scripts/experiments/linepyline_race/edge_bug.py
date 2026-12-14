@@ -45,7 +45,7 @@ from linepyline.heavy_lifting_numba import (
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
 sys.path.insert(0, os.path.join(REPO, "scripts"))
-from cork_table_builder.k_distribution import kappa_to_k_coeffs  # noqa: E402
+from spectral.cork.k_distribution import kappa_to_k_coeffs  # noqa: E402
 
 
 @nb.njit(fastmath=False)

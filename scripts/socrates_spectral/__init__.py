@@ -1,1 +1,1 @@
-"""Python builder for SOCRATES spectral files, plus a RUNES validation harness."""
+"""Moved to scripts.spectral; kept only as a pointer."""

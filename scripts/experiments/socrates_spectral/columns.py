@@ -19,7 +19,7 @@ import re
 
 import numpy as np
 
-from scripts.socrates_spectral.harness import harness
+from scripts.spectral.socrates.harness import harness
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 SOCRATES_SRC = os.environ.get("SOCRATES_SRC", "/Users/joymonteiro/github/other_libs/socrates_2511")
@@ -204,7 +204,7 @@ def pruned_file(path: str, gases: dict) -> str:
     mapping (spectral variability only, keyed by gas) is dropped, since it
     would name gases that no longer have k-terms.
     """
-    from scripts.socrates_spectral.specfile import read_spectral_file, write_spectral_file
+    from scripts.spectral.socrates.specfile import read_spectral_file, write_spectral_file
     present = {HARNESS_TYPE[k] for k, v in gases.items() if np.any(np.asarray(v) > 0)}
     spec = read_spectral_file(path)
     absent = {i for i, t in enumerate(spec.gases, 1) if t not in present}

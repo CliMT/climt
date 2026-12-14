@@ -11,7 +11,7 @@ import sys
 
 import numpy as np
 
-from scripts.socrates_spectral.harness import harness
+from scripts.spectral.socrates.harness import harness
 
 REF = {
     "earth_ga9_lw": ("lw", "/Users/joymonteiro/github/other_libs/socrates_2511/data/spectra/ga9/sp_lw_ga9", "earth"),
