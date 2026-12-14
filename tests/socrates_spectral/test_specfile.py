@@ -186,3 +186,25 @@ def test_roundtrip_fluxes(ref_files, tmp_path, key):
     assert np.all(np.isfinite(a["flux_up"])) and a["flux_up"][0] > 0.0
     for name in ("flux_up", "flux_down", "flux_up_band", "flux_down_band"):
         np.testing.assert_allclose(b[name], a[name], rtol=1e-10, atol=0, err_msg=name)
+
+
+def test_write_is_atomic(ref_files, tmp_path, monkeypatch):
+    """Both files go through temp names and os.replace; a failed replace
+    leaves the old files and no temp files."""
+    spec = _read(ref_files, "mars_lw")
+    path = str(tmp_path / "sp")
+    sf.write_spectral_file(spec, path)
+    assert sorted(os.listdir(tmp_path)) == ["sp", "sp_k"]
+    old = open(path).read(), open(path + "_k").read()
+    calls = []
+
+    def boom(src, dst):
+        calls.append(dst)
+        raise OSError("interrupted")
+
+    monkeypatch.setattr(sf.os, "replace", boom)
+    with pytest.raises(OSError):
+        sf.write_spectral_file(spec, path)
+    assert calls[0] == path + "_k"
+    assert (open(path).read(), open(path + "_k").read()) == old
+    assert sorted(os.listdir(tmp_path)) == ["sp", "sp_k"]

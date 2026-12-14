@@ -136,7 +136,10 @@ def main(argv=None) -> int:
     pc.add_argument("--gas", action="append", default=[], metavar="NAME=MMR",
                     help="gas mass mixing ratio (repeatable), e.g. co2=6.07e-4")
     pc.add_argument("--overlap", default="k_eqv_scl",
-                    choices=["k_eqv_scl", "random", "random_resort_rebin"])
+                    choices=["k_eqv_scl", "random", "random_resort_rebin"],
+                    help="SOCRATES gas overlap on both files (default k_eqv_scl); "
+                         "random_resort_rebin does not rebin here (the harness leaves "
+                         "n_esft_red unset), so it is random overlap with resorting only")
     args = ap.parse_args(argv)
 
     if args.cmd == "build":
