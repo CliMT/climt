@@ -136,7 +136,7 @@ browser blocks it, the static version is here.
 
 ## Reading the gap
 
-The frozen-moisture curve climbs at **3.52 W m⁻² K⁻¹**. That is the quantity the
+The frozen-moisture curve climbs at **3.61 W m⁻² K⁻¹**. That is the quantity the
 notes quote as `λ ≈ −3.3 W m⁻² K⁻¹`, and you have now computed it rather than
 been told it. (It is well below the bare-surface `4σT³ = 5.42` because the
 atmosphere warms along with the surface, so the greenhouse effect strengthens
@@ -152,7 +152,7 @@ the Planck response *plus* an implicit lapse-rate feedback. That is why one
 number can stand in for both in the notes' energy balance; it is also why you
 should know which one you are holding when you use it.
 
-Let the moisture respond and the same warming yields only **1.30 W m⁻² K⁻¹**.
+Let the moisture respond and the same warming yields only **1.40 W m⁻² K⁻¹**.
 The difference, **2.22 W m⁻² K⁻¹**, is the water vapour feedback. It is a
 positive feedback in the precise sense that matters: it *subtracts* from the
 rate at which the planet can shed heat, so a given forcing must be paid for with
@@ -166,14 +166,14 @@ picture of an integral, not of a quantity.
 
 Now carry the number into page 5's arithmetic. Chapter 4 divides a forcing by a
 feedback parameter, and page 5 measured the forcing for a CO₂ doubling as
-3.58 W m⁻²:
+3.71 W m⁻²:
 
 | | λ (W m⁻² K⁻¹) | ΔT per doubling |
 |---|---|---|
-| Planck response only (page 5's answer) | 3.52 | 1.02 K |
-| Planck + water vapour | 1.30 | **2.76 K** |
+| Planck response only (page 5's answer) | 3.61 | 1.03 K |
+| Planck + water vapour | 1.40 | **2.66 K** |
 
-Page 5 ended on 1.0 K and the observation that the real answer is nearer 3 K.
+Page 5 ended on 1.1 K and the observation that the real answer is nearer 3 K.
 One feedback, computed on one column with no clouds and no ice, closes most of
 that gap. This is the single largest reason climate sensitivity is not a
 textbook exercise in blackbody radiation.
@@ -257,20 +257,20 @@ This is the figure the cell above produces. Live cells need WebAssembly; if your
 browser blocks it, the static version is here.
 :::
 
-Seventy kelvin of surface warming buys **48 W m⁻² of extra outgoing radiation**.
+Seventy kelvin of surface warming buys **50 W m⁻² of extra outgoing radiation**.
 A bare rock over the same range would have gained 502. Above 310 K the curve
-straightens out at **0.385 W m⁻² K⁻¹** — four tenths of a watt per kelvin,
+straightens out at **0.392 W m⁻² K⁻¹** — four tenths of a watt per kelvin,
 against the 8.15 W m⁻² K⁻¹ a blackbody at those temperatures would manage. (The
-point-to-point slopes printed above scatter by about ±0.06 around that figure;
-that is the k-table's interpolation between H₂O nodes showing through, not
-physics.) The atmosphere is roughly twenty times stiffer than the surface
+point-to-point slopes printed above scatter by a few hundredths around that
+figure; that is the k-table's interpolation between H₂O nodes showing through,
+not physics.) The atmosphere is roughly twenty times stiffer than the surface
 underneath it, and it stays that way no matter how hot the surface gets.
 
 ## The window, closing
 
 Here is where the honest diagnostic matters. Look at the window band's outgoing
 flux alone and you would conclude nothing is happening — 980–1080 cm⁻¹ emits
-24.8 W m⁻² at 300 K and 26.1 W m⁻² at 350 K, essentially unchanged. That
+25.1 W m⁻² at 300 K and 26.4 W m⁻² at 350 K, essentially unchanged. That
 flatness *is* the phenomenon, but you cannot see why from the flux. Put the
 band's optical depth next to its brightness temperature and the mechanism is
 unmistakable.
@@ -311,16 +311,16 @@ for i, t in enumerate(T_hot[::2]):
           f"   Tb(window) = {band_hot[j, window]:6.2f} K")
 ```
 
-The window's column optical depth goes from **0.15 at 280 K to 94 at 350 K** — a
-factor of six hundred — and crosses 1 at about 300 K. That crossing is the whole
+The window's column optical depth goes from **0.13 at 280 K to 79 at 350 K** — a
+factor of six hundred — and crosses 1 just above 300 K. That crossing is the whole
 story. Below it the band really is a window and really does watch the ground.
 Above it the band has an emission level of its own, up in the atmosphere, and
 page 3's argument takes over: what escapes is set by the temperature *there*,
 not at the surface.
 
 And that temperature barely moves. The window's brightness temperature climbs
-from 277 K to 290 K while the surface warms from 280 to 300 — then gains just
-**2.8 K over the next fifty**. The dashed line in the right-hand panel is the
+from 277 K to 291 K while the surface warms from 280 to 300 — then gains just
+**2.9 K over the next fifty**. The dashed line in the right-hand panel is the
 surface temperature; watch the window peel away from it and flatten.
 
 This is Clausius–Clapeyron closing a loop on itself. The absorber is not an
@@ -401,7 +401,7 @@ print(f"  albedo 0.30  ASR = {asr_cloudy[1]:6.2f}  planetary albedo "
 
 A cloud-free ocean reflects almost nothing: Rayleigh scattering and a 6%
 sea-surface albedo together return only 12% of the incoming sunlight, so the
-planet absorbs about 299 W m⁻². Earth's actual planetary albedo is 0.29, and
+planet absorbs about 298 W m⁻². Earth's actual planetary albedo is 0.29, and
 most of the difference is cloud, which this model has none of. Raising the
 surface albedo to 0.30 is a crude stand-in — it puts the reflected fraction in
 the right place while leaving the physics honest about what it is representing.
@@ -455,13 +455,14 @@ print(f"bare ocean  : {equilibrium(asr_bare)}")
 print(f"OLR ceiling on this branch: {olr_hot.max():.2f} W/m2")
 ```
 
-The blue curve crosses the red one at **294.5 K**, from above, and that crossing
+The blue curve crosses the red one at **286.3 K**, from above, and that crossing
 is a stable equilibrium in the ordinary way: below it the planet absorbs more
-than it emits and warms, above it the reverse. It is a few kelvin warmer than the
-real Earth because a saturated column is moister than the real one.
+than it emits and warms, above it the reverse. It lands within two kelvin of the
+real Earth, which is closer than this column has any right to be: it is
+saturated where the real one is not, and its 0.30 albedo is a stand-in for cloud.
 
 The orange curve never crosses. There is no surface temperature at which this
-planet can get rid of 299 W m⁻². Not at 300 K, not at 350 K, not — since the OLR
+planet can get rid of 298 W m⁻². Not at 300 K, not at 350 K, not — since the OLR
 is climbing at four tenths of a watt per kelvin — at any temperature you could
 reach before the oceans were gone. That is the runaway greenhouse, and the only
 thing separating the two curves is a change in albedo.
@@ -475,19 +476,19 @@ scaled.
 
 ```{pyodide}
 print(" solar   TOA flux   equilibrium")
-for mult in (1.00, 1.01, 1.02, 1.03, 1.04, 1.05, 1.10):
+for mult in (1.00, 1.01, 1.02, 1.03, 1.04, 1.05, 1.06, 1.07, 1.08, 1.10):
     T_eq = equilibrium(mult * asr_cloudy)
     verdict = "none — runaway" if T_eq is None else f"{T_eq:8.2f} K"
     print(f"  {mult:4.2f}x  {340.25 * mult:7.1f}    {verdict}")
 ```
 
-One per cent more sunlight moves the equilibrium 3.7 K. The fourth per cent moves
-it 10.4 K. The fifth moves it to nowhere at all: the ASR curve lifts clear of the
+One per cent more sunlight moves the equilibrium 2.1 K. The seventh per cent moves
+it 9.2 K. The eighth moves it to nowhere at all: the ASR curve lifts clear of the
 OLR ceiling and the crossing does not move — it *ceases to exist*.
 
 That is the shape of the thing worth taking away. The runaway is not a gradual
 steepening you could watch coming. It is two curves losing contact, and the last
-stable state before they part is nowhere near hot enough to look alarming — 319 K
+stable state before they part is nowhere near hot enough to look alarming — 317 K
 in the table above, warm but not obviously terminal. Systems with a ceiling on
 their negative feedback fail this way: fine, fine, fine, gone.
 
@@ -542,7 +543,7 @@ begins by handing it this list.
 has 14 bands × 8 g-points against the shortwave's 3 × 2, and because the longwave
 kernel sweeps up and down while the two-stream shortwave does not. The solar
 ladder above exploits the other half of this: absorbed shortwave is linear in the
-incident flux with everything else fixed, so seven solar scenarios reuse one
+incident flux with everything else fixed, so ten solar scenarios reuse one
 sweep. Before writing a nested loop, ask which axis actually requires a new call.
 :::
 
@@ -565,7 +566,7 @@ sweep. Before writing a nested loop, ask which axis actually requires a new call
    the core had "run out of lapse rate" rather than out of absorber.
 
 3. **The window sets the ceiling.** The OLR ceiling in this column is
-   275 W m⁻², of which the four window bands (800–1250 cm⁻¹) supply 112 — two
+   282 W m⁻², of which the four window bands (800–1250 cm⁻¹) supply 114 — two
    fifths of it, from a sixth of the spectral range.
    Argue from the τ panel what the ceiling would be on a planet whose atmosphere
    had no window at all, and relate that to why the Simpson–Nakajima limit is
@@ -576,7 +577,7 @@ sweep. Before writing a nested loop, ask which axis actually requires a new call
 1. **Solve for the equilibrium instead of reading it off.** Write
    `equilibrium_temperature(asr, lo=270.0, hi=350.0, tol=0.01)` that bisects on
    `olr_saturated(T_s) − asr`, calling the radiation code inside the loop rather
-   than interpolating a precomputed curve. Check it against the 294.5 K above,
+   than interpolating a precomputed curve. Check it against the 286.3 K above,
    count the calls it costs, then hand it `asr = 300.0` and watch it converge
    confidently on `hi` — a bisection cannot fail, it can only lie. Add the guard
    that makes it report "no equilibrium in range" honestly.
@@ -590,7 +591,7 @@ sweep. Before writing a nested loop, ask which axis actually requires a new call
 3. **Put the surface budget back in.** This page balanced the *top* of the
    atmosphere. Plot the surface energy budget instead — downwelling longwave plus
    downwelling shortwave minus `σT_s⁴` — over the same 280–350 K sweep, and note
-   that it does not vanish at 294.5 K. Explain what is missing, and why every
+   that it does not vanish at 286.3 K. Explain what is missing, and why every
    model that runs to equilibrium in time needs the turbulent fluxes the next
    tranche introduces.
 

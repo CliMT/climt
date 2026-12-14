@@ -370,12 +370,12 @@ def _page3_column(soundings, spectra, table=LOW_RES, humidity_scale=1.0, nz=60):
 
 @pytest.mark.slow
 @pytest.mark.parametrize("table, n_levels, min_span, max_core_pa", [
-    pytest.param(LOW_RES, 12, 100.0, 2000.0, id="14band"),
-    # The numbers page 3 quotes in prose: forty-six of the fifty-six bands have
-    # a tau* = 1 level, and those levels run 1.3 hPa to 1005 hPa -- a factor of
-    # 770. The core reaches 46 hPa because the 56-band table resolves the band's
+    pytest.param(LOW_RES, 11, 100.0, 2000.0, id="14band"),
+    # The numbers page 3 quotes in prose: forty-five of the fifty-six bands have
+    # a tau* = 1 level, and those levels run 1.3 hPa to 975 hPa -- a factor of
+    # 750. The core reaches 46 hPa because the 56-band table resolves the band's
     # outer wing at 630-648, which the 14-band table averages away.
-    pytest.param(HI_RES, 46, 700.0, 5000.0, id="56band",
+    pytest.param(HI_RES, 45, 700.0, 5000.0, id="56band",
                  marks=pytest.mark.skipif(
                      HI_RES == _TABLES.FALLBACK,
                      reason="the 56-band spectrum table asset is not present")),
@@ -405,34 +405,35 @@ def test_page3_radiating_levels_are_a_distribution_not_a_height(
 @pytest.mark.slow
 @pytest.mark.skipif(HI_RES == _TABLES.FALLBACK,
                     reason="the 56-band spectrum table asset is not present")
-def test_page3_nine_of_the_eleven_window_bands_have_no_radiating_level(
+def test_page3_ten_of_the_thirteen_window_bands_have_no_radiating_level(
         soundings, spectra):
     """Page 3 states the count outright, so the count is what gets asserted.
 
-    The two exceptions are 800-845 and 1130-1155 cm^-1 at the window's edges,
-    whose column tau only just scrapes past 1/D, so their "radiating level"
-    lands at or below the bottom model layer and has degenerated into "the
-    ground". Page 2 measured the same eleven bands as the window.
+    The three exceptions are 1130-1155, 1155-1180 and 1180-1198 cm^-1 at the
+    window's upper edge, whose column tau only just scrapes past 1/D, so their
+    "radiating level" lands in the lowest kilometre or so and has degenerated
+    into "the ground". Page 2 measured the same thirteen bands as the window.
     """
     col = _page3_column(soundings, spectra, table=HI_RES)
     limits, p_emit = col["limits"], col["p_emit"]
-    window = (limits[:, 0] >= 800.0) & (limits[:, 1] <= 1155.0)
+    window = (limits[:, 0] >= 800.0) & (limits[:, 1] <= 1198.0)
 
-    assert window.sum() == 11
-    assert np.isnan(p_emit[window]).sum() == 9
-    # The two that do have one are at the edges, and both sit near the ground.
+    assert window.sum() == 13
+    assert np.isnan(p_emit[window]).sum() == 10
+    # The three that do have one are at the upper edge, all near the ground.
     edge = limits[window][np.isfinite(p_emit[window])]
-    np.testing.assert_allclose(edge, [[800.0, 845.0], [1130.0, 1155.0]])
+    np.testing.assert_allclose(edge, [[1130.0, 1155.0], [1155.0, 1180.0],
+                                      [1180.0, 1197.5]], atol=0.6)
     assert np.nanmin(p_emit[window]) > 9e4        # Pa: at or below the surface layer
 
 
 @pytest.mark.slow
 @pytest.mark.parametrize("table, n_below_weighted, n_below_level, max_bias, min_corr", [
-    pytest.param(LOW_RES, 0, 1, 45.0, 0.9, id="14band"),
+    pytest.param(LOW_RES, 0, 0, 45.0, 0.9, id="14band"),
     # Page 3 names all six: three window-edge bands whose level degenerates into
     # the ground, and the three saturated core bands emitting from an isothermal
     # 200 K stratosphere, where "the temperature at tau* = 1" barely constrains.
-    # The miss is larger here (the page quotes +13, +25 and +80 K) because the
+    # The miss is larger here (the page quotes +15, +25 and +80 K) because the
     # narrower bands separate the strongly and weakly absorbing g-points that
     # the 14-band table averages together.
     pytest.param(HI_RES, 3, 6, 90.0, 0.85, id="56band",
