@@ -10,7 +10,8 @@ Subcommands
   env) also the line-by-line truth from our own line data and recipe
   settings, T(u) = sum_nu W(nu) exp(-k(nu) u) / sum_nu W(nu), W = Planck
   (or stellar) weight; this tests each file against the line data it was
-  fitted from.
+  fitted from. ``--source PATH`` and ``--resolution CM1`` replace the
+  recipe's line file and fine-grid spacing for the LBL curve only.
 - ``lines <recipe> --gas CO2 --band B [--source PATH]``: lines in the band's
   window [lo - cutoff, hi + cutoff] per HITRAN isotopologue and their summed
   intensity, for linepyline and an optional .par file.
@@ -152,22 +153,25 @@ def transmission(kw, u):
     return np.exp(-np.outer(u, k)) @ w
 
 
-def lbl_transmission(recipe, gas, band, p, T, gf, u, no_chi=False, cutoff=None, source=None):
+def lbl_transmission(recipe, gas, band, p, T, gf, u, no_chi=False, cutoff=None, source=None,
+                     resolution=None):
     """Line-by-line band-mean transmission from our line data with the
-    recipe's settings (lines, foreign continuum, cross-sections)."""
+    recipe's settings (lines, foreign continuum, cross-sections); ``resolution``
+    (cm-1) overrides the recipe's fine-grid spacing."""
     from scripts.socrates_spectral import build, continua, lbl, lines, sources
     from scripts.socrates_spectral import bands as bands_mod
     lg = recipe.lines[gas]
     lo, hi = bands_mod.wavelength_to_cm1(recipe.bands_m)[band - 1]
     lo, hi = min(lo, hi), max(lo, hi)
     excl = build._excluded_ranges(recipe, band, bands_mod.wavelength_to_cm1(recipe.bands_m))
-    nu, keep = bands_mod.band_grid(lo, hi, lg.resolution, excl)
+    res = lg.resolution if resolution is None else resolution
+    nu, keep = bands_mod.band_grid(lo, hi, res, excl)
     cut = lg.cutoff if cutoff is None else cutoff
     ll = lines.load_lines(gas, lo - cut, hi + cut, lg.source_for(band) if source is None else source)
     sub, frn = build._line_options(recipe, gas, band)
     k = np.zeros(nu.size)
     if ll.nu.size:
-        k += lbl.absorption(nu[0], lg.resolution, nu.size, lines.adjust_lines(ll, T, p, gf),
+        k += lbl.absorption(nu[0], res, nu.size, lines.adjust_lines(ll, T, p, gf),
                             cut, chi_factor=None if no_chi else lg.chi_factor,
                             subtract_cutoff=sub, T=T,
                             mask=keep)
@@ -236,7 +240,7 @@ def cmd_transmission(a):
         curves["lbl"], kn = (lbl_cont_transmission(recipe, gas, a.band, a.t, u) if is_cont
                              else lbl_transmission(recipe, gas, a.band, a.p, a.t, a.gf, u,
                                                    no_chi=a.no_chi, cutoff=a.cutoff,
-                                                   source=a.source))
+                                                   source=a.source, resolution=a.resolution))
         print(f"  lbl  {gas} band {a.band}: {kn.size} points, k mean {kn.mean():.3e}, "
               f"median {np.median(kn):.3e}, max {kn.max():.3e} m2/kg")
     for x in (1e-6, 1e-5, 1e-4, 1e-3, 1e-2, 1e-1, 1.0):
@@ -672,6 +676,7 @@ def main():
     t.add_argument("--no-chi", action="store_true", help="LBL without the CO2 chi factor")
     t.add_argument("--cutoff", type=float, help="LBL line cut-off (cm-1) instead of the recipe's")
     t.add_argument("--source", help="LBL line source (HITRAN .par path) instead of the recipe's")
+    t.add_argument("--resolution", type=float, help="LBL grid spacing (cm-1) instead of the recipe's")
     li = sub.add_parser("lines")
     li.add_argument("recipe"); li.add_argument("--gas", required=True)
     li.add_argument("--band", type=int, nargs="+", required=True); li.add_argument("--source")
