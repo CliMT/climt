@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 
+import numpy as np
 import pytest
 
 hapi = pytest.importorskip("hapi")
@@ -163,3 +164,69 @@ def test_recipe_default_source_is_hitran(tmp_path):
         "cutoff_cm1 = 25.0", 'cutoff_cm1 = 25.0\nisotopologues = [1]\nsha256 = "ab"')),
         str(tmp_path / "r.toml"))
     assert r1.lines["CO2"].isotopologues == [1] and r1.lines["CO2"].sha256 == "ab"
+
+
+def _cache_entry(d, name, lo, hi, fetched, nu):
+    d.mkdir(parents=True, exist_ok=True)
+    par = d / name
+    par.write_text(_record(2, 1, nu) + "\n")
+    meta = {"gas": "CO2", "nu_min": lo, "nu_max": hi, "isotopologues": "all",
+            "fetched_utc": fetched, "hapi_version": "1.3.0.0", "hitran_edition": "unreported",
+            "sha256": _sha(par), "source": "HITRANonline"}
+    (d / (name + ".json")).write_text(json.dumps(meta))
+    return par
+
+
+def test_build_resolves_line_file_once(tmp_path, monkeypatch):
+    """With two covering cache files of different content, every band load
+    and the logged provenance name the same file and sha256."""
+    import tomllib
+
+    from scripts.spectral.socrates import build as B
+    from scripts.spectral.socrates.recipe import Recipe
+    cache = tmp_path / "cache"
+    monkeypatch.setenv("CLIMT_HITRAN_DIR", str(cache))
+    fake = FakeFetch()
+    monkeypatch.setattr(hapi, "fetch_by_ids", fake)
+    # A newer file covering band 1 only and an older one covering both bands:
+    # resolving per band would read the newer file in band 1 and log the older.
+    _cache_entry(cache, "a.par", 570.0, 730.0, "2026-06-01T00:00:00+00:00", 650.0)
+    wide = _cache_entry(cache, "b.par", 400.0, 1000.0, "2026-01-01T00:00:00+00:00", 750.0)
+    text = """
+        format = "socrates"
+        kind = "lw"
+        name = "toy"
+        [bands]
+        edges_cm1 = [[600.0, 700.0], [700.0, 800.0]]
+        [weighting]
+        kind = "planck"
+        [socrates.grid]
+        pressures_pa = [1.0e5]
+        temperatures_k = [280.0]
+        [socrates.planck_table]
+        t_min = 1.0
+        t_max = 500.0
+        n = 500
+        [lines.CO2]
+        cutoff_cm1 = 25.0
+        [lines.CO2.socrates]
+        max_path_kg_m2 = 1.0e5
+        """
+    import textwrap
+    r = Recipe.from_dict(tomllib.loads(textwrap.dedent(text)), str(tmp_path / "r.toml"))
+    seen = []
+
+    def fake_load(gas, lo, hi, source, **kw):
+        seen.append(source)
+        return lines.LineList(*(np.zeros(0, dtype=np.int64 if k in ("mol_id", "iso_id")
+                                         else float) for k in lines.LineList._fields))
+
+    monkeypatch.setattr(B.lines, "load_lines", fake_load)
+    B.build(r, str(tmp_path / "out"))
+    log = json.loads((tmp_path / "out" / "toy.build.json").read_text())
+    logged = log["line_data"]["CO2"]
+    assert len(seen) == 2 and len(set(seen)) == 1
+    assert logged["file"] == seen[0] == str(wide)
+    assert logged["sha256"] == _sha(seen[0])
+    assert fake.calls == []
+    assert "citations" in log
