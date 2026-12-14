@@ -19,7 +19,7 @@ order rebuilds only what changed. The file is assembled from the fits and
 written with ``specfile.write_spectral_file``; a JSON build log goes to
 ``out_dir/<name>.build.json``.
 
-Decisions carried from earlier tasks (see task-7-carry.md):
+Decisions carried from earlier tasks:
 
 - the cut-off subtraction (Ccorr_k ``-k``) is applied to H2O only, as SOCRATES
   does (corr_k_single.f90:1032), whatever the recipe says;
@@ -51,6 +51,12 @@ from .recipe import MOLAR_WEIGHT, SOCRATES_GAS_ID, Recipe
 from .specfile import (ContKTerms, GasKTerms, LegacyContinuum, Rayleigh, SpectralFile,
                        read_spectral_file, write_spectral_file)
 
+# Cache keys must stay as they are for existing caches (pinned by
+# tests/socrates_spectral/test_build_provenance.py::test_cache_keys_pinned).
+# AT THE NEXT DELIBERATE BUMP of CACHE_VERSION: key the line data on the
+# sha256 of the line files actually read (as _line_data_provenance records in
+# the log) and drop the linepyline install path and "?" version from
+# _line_data_version.
 CACHE_VERSION = 1
 CLOUD_BLOCK_TYPES = (10, 12)
 
@@ -100,11 +106,63 @@ def _hash(payload) -> str:
 
 
 def _line_data_version(source: str):
+    # Part of the cache key (_gas_hash): do not change what it returns before
+    # a CACHE_VERSION bump. Provenance for the log is _line_data_provenance.
     if source == "linepyline":
         import linepyline
         return {"source": "linepyline", "version": getattr(linepyline, "__version__", "?"),
                 "dir": lines.linepyline_data_dir()}
     return {"source": source, "sha256": _digest(source)}
+
+
+def _linepyline_version() -> str:
+    try:
+        from importlib.metadata import version
+        return version("linepyline")
+    except Exception:  # not installed as a distribution
+        return "?"
+
+
+def _line_data_provenance(source: str, gas: str):
+    """Line data used for ``gas``: file path and sha256 of its content (and
+    the linepyline version). For the build log only, not the cache key."""
+    if source == "linepyline":
+        f = os.path.join(lines.linepyline_data_dir(), f"{gas.upper()}_hitran_line_data.nc")
+        return {"source": "linepyline", "version": _linepyline_version(),
+                "file": f, "sha256": _digest(f)}
+    return {"source": source, "file": source, "sha256": _digest(source)}
+
+
+def _par_range(path: str):
+    """(first, last) line wavenumber of a HITRAN .par file, cm-1. HITRAN
+    files are sorted by wavenumber, so the first and last records suffice."""
+    with open(path, "rb") as f:
+        recs = [r for r in f.read(4096).decode(errors="replace").splitlines() if r.strip()]
+        first = float(recs[0][3:15])
+        f.seek(0, os.SEEK_END)
+        f.seek(max(0, f.tell() - 4096))
+        recs = [r for r in f.read().decode(errors="replace").splitlines() if len(r) >= 15]
+        last = float(recs[-1][3:15])
+    return first, last
+
+
+def _par_coverage_warnings(recipe: Recipe) -> list[str]:
+    """Messages for each band whose .par line source does not span the band
+    widened by the line cut-off."""
+    bands_cm1 = bands_mod.wavelength_to_cm1(recipe.bands_m)
+    out = []
+    for g, lg in recipe.lines.items():
+        for b in lg.bands:
+            src = lg.source_for(b)
+            if src == "linepyline" or not os.path.exists(src):
+                continue
+            lo, hi = (float(x) for x in bands_cm1[b - 1])
+            first, last = _par_range(src)
+            if first > lo - lg.cutoff or last < hi + lg.cutoff:
+                out.append(f"{g}: band {b} needs lines over {lo - lg.cutoff:g}-"
+                           f"{hi + lg.cutoff:g} cm-1 (band +- cut-off) but {src} "
+                           f"spans {first:g}-{last:g} cm-1; it does not cover the band")
+    return out
 
 
 def _common_payload(recipe: Recipe, band: int, excluded):
@@ -411,6 +469,12 @@ def build(recipe: Recipe, out_dir: str, *, bands: list[int] | None = None) -> st
     path = os.path.join(out_dir, name)
     log_path = os.path.join(out_dir, f"{name}.build.json")
     line_notes = []
+    build_warnings = []
+
+    def warn(msg):
+        warnings.warn(msg)
+        build_warnings.append(msg)
+
     for g, lg in recipe.lines.items():
         if lg.source == "linepyline":
             line_notes.append(f"{g}: linepyline HITRAN 2024 netCDF lines, isotopologue 1 only")
@@ -419,20 +483,25 @@ def build(recipe: Recipe, out_dir: str, *, bands: list[int] | None = None) -> st
         if lg.subtract_cutoff and g != "H2O":
             msg = (f"{g}: subtract_cutoff_value ignored; SOCRATES applies the cut-off "
                    "subtraction to H2O only (corr_k_single.f90:1032)")
-            warnings.warn(msg)
+            warn(msg)
             line_notes.append(msg)
+    for msg in _par_coverage_warnings(recipe):
+        warn(msg)
+    git = _git_state()
     log = {
         "recipe": recipe.raw, "recipe_path": recipe.path,
         "recipe_sha256": _file_digest(recipe.path), "name": name,
         "started": datetime.datetime.now().isoformat(timespec="seconds"),
-        "git": _git_state(),
+        "git": git,
         "env": {"python": sys.version.split()[0], "platform": platform.platform(),
                 "NUMBA_NUM_THREADS": os.environ.get("NUMBA_NUM_THREADS"),
                 "numpy": np.__version__},
-        "line_data": {g: _line_data_version(lg.source) for g, lg in recipe.lines.items()},
-        "line_data_by_band": {g: {b: _line_data_version(src) for b, src in lg.source_by_band.items()}
+        "line_data": {g: _line_data_provenance(lg.source, g) for g, lg in recipe.lines.items()},
+        "line_data_by_band": {g: {b: _line_data_provenance(src, g)
+                                  for b, src in lg.source_by_band.items()}
                               for g, lg in recipe.lines.items() if lg.source_by_band},
         "notes": list(recipe.notes) + line_notes,
+        "warnings": build_warnings,
         "bands": [], "finished": None, "spectral_file": None,
     }
 
@@ -465,7 +534,7 @@ def build(recipe: Recipe, out_dir: str, *, bands: list[int] | None = None) -> st
                 _log(f" {gas} band {band}: fitting")
                 fit, info = _fit_gas(recipe, gas, band, lo, hi, excluded, spectrum, xsc_blocks)
                 meta = {"hash": h, "kind": "transparent" if fit is None else "fit",
-                        "info": info, "seconds": time.time() - t0}
+                        "info": info, "seconds": time.time() - t0, "git": git}
                 _save(cp, fit, meta)
             gas_fits[(gas, band)] = fit
             entry["absorbers"].append(_absorber_entry(gas, fit, info, meta, hit is not None))
@@ -476,7 +545,7 @@ def build(recipe: Recipe, out_dir: str, *, bands: list[int] | None = None) -> st
         if len(order) > 1 and gas_fits[(order[0], band)] is None:
             msg = (f"band {band}: first gas {order[0]} is transparent; under k_eqv_scl "
                    "the first gas is the major absorber")
-            warnings.warn(msg)
+            warn(msg)
             log["notes"].append(msg)
         for cname in recipe.band_continua(band):
             c = recipe.continua[cname]
@@ -505,7 +574,7 @@ def build(recipe: Recipe, out_dir: str, *, bands: list[int] | None = None) -> st
                                            cia_blocks, reuse)
                 meta = {"hash": h, "kind": "transparent" if fit is None else "fit",
                         "info": info, "seconds": time.time() - t0,
-                        "reused": bool(fit is not None and fit.reused)}
+                        "reused": bool(fit is not None and fit.reused), "git": git}
                 _save(cp, fit, meta)
             cont_fits[(cname, band)] = fit
             entry["absorbers"].append(_absorber_entry(cname, fit, info, meta, hit is not None))
@@ -515,6 +584,9 @@ def build(recipe: Recipe, out_dir: str, *, bands: list[int] | None = None) -> st
 
     if subset and recipe.clouds_from is not None:
         log["notes"].append("band subset: cloud blocks not copied")
+    elif recipe.clouds_from is not None:
+        log["notes"].append(f"cloud blocks (types {CLOUD_BLOCK_TYPES}) copied verbatim from "
+                            f"{recipe.clouds_from}; they are not rebuilt")
     spec = assemble(recipe, sel, gas_fits, cont_fits, bands_cm1, spectrum)
     write_spectral_file(spec, path)
     log["spectral_file"] = path
