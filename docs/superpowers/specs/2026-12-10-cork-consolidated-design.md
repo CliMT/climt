@@ -248,6 +248,17 @@ nothing would say so.
 - Non-Earth tables (Mars, Venus, Titan, TRAPPIST-1e) are left as they are.
 - Line-side log-X interpolation for H₂O lines.
 
+## SOCRATES Phase 3 outcomes (2026-12-14)
+
+SOCRATES Phase 3 (plan `docs/superpowers/plans/2026-12-14-socrates-phase3-cork-band-edges.md`, results in `debug_data/socrates_phase3/REPORT.md`) changed the shipped CORK tables and code:
+
+- SW solar source: no longer divided by ngpt (b8d8dbac); titan_sw rescaled.
+- Tables: new Mars tables, and Hab1/Hab2 rebuilt, on recipe R (422bd27a).
+- H₂O axis: k is interpolated geometrically, k = exp((1−f)·ln k₀ + f·ln k₁), falling back to linear where a node has k = 0 (b907c934). H₂O grids are finer: Hab1 13 nodes, Mars 9 (77406860), Earth LW 10 (2a7c3c4a); the tour was regenerated on the Earth table.
+- g-points: g8 is the shipped default for LW and SW on all three planets (a17cf087). g4 was measured and rejected; numbers in the plan, Task 8.
+- Band by band against SOCRATES (acc9336b): SOCRATES's CO₂–CO₂ continuum, which CORK lacks, explains Hab2's continuum bands. The CO₂ line cut-off and the minor CO₂ isotopologues remain open and go to stage 3 of the unified spectral builder.
+- `get_default_state` sizes band dimensions from the components passed, so RRTMG after CORK no longer fails (23e90401).
+
 ## Decisions (2026-12-10)
 
 - Bar floors approved as proposed.

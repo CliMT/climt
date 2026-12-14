@@ -483,6 +483,11 @@ not new defaults; where they live (committed, or release assets like the
 SOCRATES files) follows their size. This phase depends on Phases 1–2 and
 could become its own plan.
 
+Phase 3 became its own spec and plan:
+`docs/superpowers/specs/2026-12-14-socrates-phase3-cork-band-edges-design.md` and
+`docs/superpowers/plans/2026-12-14-socrates-phase3-cork-band-edges.md`. Outcomes are recorded in
+the consolidated CORK spec (§ SOCRATES Phase 3 outcomes) and in `debug_data/socrates_phase3/REPORT.md`.
+
 ## Phases
 
 1. Vendored SOCRATES subset, host `ereport`, binder with handles, cffi module,
