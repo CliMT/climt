@@ -1,0 +1,93 @@
+# Earth SW, GA9's 6 bands: the counterpart of SOCRATES's
+# data/spectra/ga9/sp_sw_ga9. GA9's k-terms come from the GA7 file built by
+# examples/sp_sw_jm/mk_sp_sw_6_jm2 (per-band Ccorr_k calls, solar spectrum
+# lean_12); the options here follow that script where it is per gas, and
+# Giri's tolerance ranking (-t) where it is not. Ccorr_k options in comments.
+name = "sp_sw_ga9"
+source = "solar"
+description = "Earth (GA9 bands) SW: H2O, CO2, O3, CH4, O2 lines; O3 and O2 UV/visible cross-sections; MT_CKD H2O continua; Rayleigh (air)"
+notes = [
+  "Tolerance ranking (ip_ck_tol, -t 5e-4) as Giri's scripts; GA9 used -t 1e-2 to 2.2e-3 or fixed term numbers (-n), so k-term values differ from GA9's.",
+  "One max path per gas, the largest of mk_sp_sw_6_jm2's per-band values: H2O 1e2, CO2 1e1, O3 1e-2, CH4 1e-2, O2 2.3e3.",
+  "Cut-off 25 cm-1 (-c 2500.0) for every gas, Voigt lines without the CO2 chi factor and without self-broadening, as mk_sp_sw_6_jm2.",
+  "O3: Serdyuchenko/BDM cross-sections (ser_bdm_o3.xsc, as GA9) in bands 1-4, HITRAN lines in band 6. O2: HITRAN lines in bands 1, 3, 4, 5 (GA9 used 07_UV06 UV lines in band 1) plus the JPL Herzberg cross-sections (jpl_o2.xsc) in band 1. Cross-sections use the gas's line resolution, path and tolerance.",
+  "H2O continua: MT_CKD 4.3 foreign added to the H2O lines (GA9: CAVIAR, -k -x) and MT_CKD self as a generalised continuum (blocks 18/19, overlap = H2O) in GA9's continuum bands 3-6 (GA9: CAVIAR self in legacy block 9).",
+  "Absorbers per band and block 4 order: GA9's, restricted to the gases built here; N2O, SO2 and OCS are left out (no line data in linepyline).",
+]
+
+[bands]
+from_reference = "socrates:spectra/ga9/sp_sw_ga9"
+
+[bands.gas_order]                                       # GA9 block 4 order (band 2: O3 only)
+1 = ["O3", "O2"]
+3 = ["O3", "H2O", "O2"]
+4 = ["H2O", "O3", "O2"]
+5 = ["H2O", "CO2", "CH4", "O2"]
+6 = ["H2O", "CO2", "O3", "CH4"]
+
+[grid]
+pt_file = "socrates:gases/pt_ses_new"                   # GA9's lookup table (59 p x 5 T)
+continuum_pt_file = "socrates:continua/pt_cont_100_400"
+
+[weighting]
+kind = "stellar"                                        # +S lean_12
+file = "socrates:solar/lean_12"
+enhance = true                                          # reproduces GA9's solar fractions to 3e-8
+
+[lines.H2O]                                             # -l 1 1.0e2, bands 3-6
+max_path_kg_m2 = 1.0e2
+cutoff_cm1 = 25.0
+resolution_cm1 = 0.005
+tolerance = 5.0e-4
+subtract_cutoff_value = true                            # -k
+foreign_continuum = "mt_ckd"                            # -x (CAVIAR in GA9)
+bands = [3, 4, 5, 6]
+
+[lines.CO2]                                             # -l 2 1.0e1, bands 5-6
+max_path_kg_m2 = 1.0e1
+cutoff_cm1 = 25.0
+resolution_cm1 = 0.005
+tolerance = 5.0e-4
+bands = [5, 6]
+
+[lines.O3]                                              # -D 03 -l 3 1.0e-2, band 6
+max_path_kg_m2 = 1.0e-2
+cutoff_cm1 = 25.0
+resolution_cm1 = 0.005
+tolerance = 5.0e-4
+bands = [6]
+
+[lines.CH4]                                             # -l 6 1.0e-2, bands 5-6
+max_path_kg_m2 = 1.0e-2
+cutoff_cm1 = 25.0
+resolution_cm1 = 0.005
+tolerance = 5.0e-4
+bands = [5, 6]
+
+[lines.O2]                                              # -l 7 2.3e3, bands 1 (UV lines), 3, 4, 5
+max_path_kg_m2 = 2.3e3
+cutoff_cm1 = 25.0
+resolution_cm1 = 0.005
+tolerance = 5.0e-4
+bands = [1, 3, 4, 5]
+
+[xsc.O3]                                                # -X ser_bdm_o3.xsc, bands 1-4
+file = "socrates:gases/ser_bdm_o3.xsc"
+bands = [1, 2, 3, 4]
+
+[xsc.O2]
+file = "socrates:gases/jpl_o2.xsc"
+bands = [1]
+
+[continua.H2O-H2O]
+source = "mt_ckd_self"
+max_path_kg2_m5 = 1.0e2                                 # = the H2O line max path (Giri's convention)
+use_line_weights_of = "H2O"                             # overlap defaults to the H2O index
+tolerance = 5.0e-4
+bands = [3, 4, 5, 6]                                    # GA9 block 8
+
+[rayleigh]
+mode = "air"
+
+[clouds]
+copy_from = "socrates:spectra/ga9/sp_sw_ga9"            # blocks 10 and 12

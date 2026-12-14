@@ -1,0 +1,72 @@
+# Mars LW, 17 bands: the counterpart of the THAI sp_lw_17_dsa_mars that Giri
+# copied (ROCKE-3D DSA Mars file; ref:dsa_mars/sp_lw_17_dsa_mars). Its build
+# script is not public, so the options follow the reference file (bands,
+# lookup grid, gas fractions, absorbers per band, block 4 order), SOCRATES's
+# examples/mars/env_mars (max paths) and the THAI conventions of Giri's
+# TRAPPIST-1e scripts (cut-offs, resolution, tolerance). Ccorr_k options in comments.
+name = "sp_lw_17_dsa_mars"
+source = "thermal"
+description = "Mars (DSA, THAI) LW: CO2, H2O lines; H2O-H2O (overlap 1) and CO2-CO2 continua"
+notes = [
+  "Absorbers per band as in the reference file: CO2-CO2 only in bands 1 and 11-14 (tidy_90 removed it elsewhere).",
+  "CO2 cut-off 100 cm-1 (Giri's TRAPPIST scripts); SOCRATES's examples/mars line-by-line scripts use 500 cm-1 (-c 50000.0) with the same Perrin-Hartmann chi factor.",
+  "H2O continua: MT_CKD 4.3 foreign (added to the H2O lines, -k -x as in examples/mars/mk_h2o_lbl_lw_400_jm_mars) and self (block 19, overlap 1 = H2O, as the reference file).",
+  "gas_order: the reference file's order (CO2 first in bands 6-9 and 17); choose_gas_order.py (2026-12-13, changes.json ma_lw = {}) kept it under k_eqv_scl.",
+  "SO2 (in SOCRATES's sp_lw_17_dsa_mars_so2) is left out: no SO2 line data in linepyline.",
+]
+
+[bands]
+from_reference = "ref:dsa_mars/sp_lw_17_dsa_mars"
+
+[bands.gas_order]                                       # block 4 order; unlisted bands: recipe order (H2O first)
+6 = ["CO2", "H2O"]
+7 = ["CO2", "H2O"]
+8 = ["CO2", "H2O"]
+9 = ["CO2", "H2O"]
+17 = ["CO2", "H2O"]
+
+[grid]
+pt_file = "socrates:gases/pt793"                       # PT_FILE="pt793" (61 p x 13 T), as the reference _k
+continuum_pt_file = "socrates:continua/pt_cont_100_400" # CONT_PT_FILE, as the reference _k (31 T)
+
+[weighting]
+kind = "planck"                                         # +p
+
+[lines.H2O]                                             # -lo 1 -l 1 ${COL_MASS_K_H2O}
+max_path_kg_m2 = 1.0e3                                  # COL_MASS_K_H2O
+cutoff_cm1 = 25.0                                       # -c 2500.0
+resolution_cm1 = 0.001                                  # -i 0.1
+tolerance = 1.0e-3                                      # -t 1.0e-3 (Giri; the JM Mars scripts bin with -b 5.0e-4)
+subtract_cutoff_value = true                            # -k
+foreign_continuum = "mt_ckd"                            # -x (CAVIAR in the JM Mars scripts)
+
+[lines.CO2]                                             # -lo 2 -l 2 ${COL_MASS_K_CO2}
+max_path_kg_m2 = 1.0e5                                  # COL_MASS_K_CO2
+cutoff_cm1 = 100.0                                      # -c 10000.0 (THAI); JM Mars uses -c 50000.0
+resolution_cm1 = 0.001                                  # -i 0.1
+tolerance = 1.0e-3
+self_broadening_fractions = [0.9, 1.0]                  # -sb gas_fractions_09_10, as the reference _k
+line_profile = "co2_perrin_hartmann_1989"               # -lp 2
+
+[continua.H2O-H2O]                                      # -ct 1 1 ${COL_H2OC} -lw h2o map
+source = "mt_ckd_self"                                  # Elsey-Shine (-e) in the JM Mars scripts
+max_path_kg2_m5 = 1.0e3                                 # COL_H2OC
+use_line_weights_of = "H2O"
+overlap = 1                                             # H2O, as the reference file
+tolerance = 1.0e-3
+
+[continua.CO2-CO2]                                      # -ct 2 2 ${COL_CO2C} -i 1.0 -t 1.0e-3
+source = "hitran_cia"
+file = "socrates:continua/CO2-CO2_2018.cia"             # CONT_CO2_CO2
+max_path_kg2_m5 = 1.0e6                                 # COL_CO2C
+resolution_cm1 = 0.01
+tolerance = 1.0e-3
+bands = [1, 11, 12, 13, 14]                             # as the reference file
+
+[clouds]
+copy_from = "ref:dsa_mars/sp_lw_17_dsa_mars"            # blocks 10 and 12
+
+[planck_table]                                          # as the reference: 500 points, 1-500 K
+t_min = 1.0
+t_max = 500.0
+n = 500
