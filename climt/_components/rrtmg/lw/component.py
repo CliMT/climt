@@ -31,6 +31,13 @@ class RRTMGLongwave(TendencyComponent):
 
     This module wraps RRTMG for longwave radiation
     (i.e, emission from the earth's surface).
+
+    Note:
+        ``mass_content_of_cloud_liquid_water_in_atmosphere_layer`` and
+        ``mass_content_of_cloud_ice_in_atmosphere_layer`` must be **in-cloud**
+        water paths (not grid-box means). RRTMG weights by cloud fraction
+        internally in both McICA (setting subcolumn water path to the in-cloud
+        value in cloudy subcolumns and 0 in clear ones) and non-McICA modes.
     """
 
     num_longwave_bands = 16
@@ -202,7 +209,10 @@ class RRTMGLongwave(TendencyComponent):
                   Not available with McICA.
                 * :code:`liquid_and_ice_clouds` = Cloud fraction and cloud physical properties are input, ice and liquid
                   clouds are treated separately. Cloud optical depth is calculated from the cloud ice and water particle
-                  sizes and the mass content of cloud ice and cloud water.
+                  sizes and the **in-cloud** mass content of cloud ice and cloud liquid water
+                  (:code:`mass_content_of_cloud_ice_in_atmosphere_layer` and
+                  :code:`mass_content_of_cloud_liquid_water_in_atmosphere_layer`, weighted by cloud fraction internally
+                  by RRTMG in both McICA and non-McICA modes).
 
 
             cloud_ice_properties (string):

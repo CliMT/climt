@@ -8,6 +8,8 @@ Longwave and shortwave radiation components.
 | --- | --- |
 | [RRTMGLongwave](RRTMGLongwave.qmd#climt.RRTMGLongwave) | The Rapid Radiative Transfer Model (RRTMG). |
 | [RRTMGShortwave](RRTMGShortwave.qmd#climt.RRTMGShortwave) | The Rapid Radiative Transfer Model (RRTMG). |
+| [SocratesLongwave](SocratesLongwave.qmd#climt.SocratesLongwave) | SOCRATES 25.11 two-stream longwave radiation component. |
+| [SocratesShortwave](SocratesShortwave.qmd#climt.SocratesShortwave) | SOCRATES 25.11 two-stream shortwave radiation component. |
 | [GrayLongwaveRadiation](GrayLongwaveRadiation.qmd#climt.GrayLongwaveRadiation) |  |
 | [Frierson06LongwaveOpticalDepth](Frierson06LongwaveOpticalDepth.qmd#climt.Frierson06LongwaveOpticalDepth) |  |
 

@@ -23,6 +23,14 @@ from .slab_surface import SlabSurface
 from .codron_ocean import CodronOcean
 from .surface_ice import IceSheet
 from .surface_layer_diagnostics import SurfaceLayerDiagnostics
+from .socrates import SocratesLongwave, SocratesShortwave
+from .simcloud import SimCloud, HuangCondensation
+from .lagrangian_pressure_tendency import LagrangianPressureTendency
+from .surface_specific_humidity import SurfaceSpecificHumidity
+from .diagnostic_as_tendency import DiagnosticAsTendency
+from .grundner_cloud_cover import GrundnerCloudCover
+from .in_cloud_water_path import InCloudWaterPath
+from .sundqvist_condensation import SundqvistCondensation
 
 __all__ = (
     Frierson06LongwaveOpticalDepth,
@@ -33,6 +41,8 @@ __all__ = (
     SimplePhysics,
     RRTMGLongwave,
     RRTMGShortwave,
+    SocratesLongwave,
+    SocratesShortwave,
     EmanuelConvection,
     EmanuelConvectionPython,
     SlabSurface,
@@ -51,4 +61,12 @@ __all__ = (
     DataOcean,
     SimpleBoundaryLayer,
     SurfaceLayerDiagnostics,
+    SimCloud,
+    HuangCondensation,
+    LagrangianPressureTendency,
+    SurfaceSpecificHumidity,
+    DiagnosticAsTendency,
+    GrundnerCloudCover,
+    InCloudWaterPath,
+    SundqvistCondensation,
 )

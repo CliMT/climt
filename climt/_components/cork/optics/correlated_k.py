@@ -45,6 +45,23 @@ def _ck_bracket(grid, v):
 
 
 @njit
+def _ck_x_blend(x0, x1, fX):
+    """Blend k between two H2O nodes: geometric (log-k), linear if k <= 0.
+
+    ``x0``, ``x1`` are the (T, log p) bilinear k at the bracketing X nodes and
+    ``fX`` the weight in ln X. k = exp((1-f) ln k0 + f ln k1) is exact for any
+    power law k ~ X^a; the linear blend in k it replaces overestimates a
+    convex power law between decade-spaced nodes (k ~ X by ~1.8x and the
+    self-continuum-like k ~ X^2 by ~8x at X = 0.0166). A node with k = 0 (no
+    absorber lines in that g-point) has no logarithm, so it falls back to the
+    linear blend.
+    """
+    if x0 > 0.0 and x1 > 0.0:
+        return np.exp(np.log(x0) * (1.0 - fX) + np.log(x1) * fX)
+    return x0 * (1.0 - fX) + x1 * fX
+
+
+@njit
 def _ck_txx7(k, ig, ib, igp, iT, fT, iP, fP, iX, fX, iC):
     v000 = k[ig, ib, igp, iT,     iP,     iX,     iC]
     v100 = k[ig, ib, igp, iT + 1, iP,     iX,     iC]
@@ -58,7 +75,7 @@ def _ck_txx7(k, ig, ib, igp, iT, fT, iP, fP, iX, fX, iC):
           + v010 * (1.0 - fT) * fP + v110 * fT * fP)
     x1 = (v001 * (1.0 - fT) * (1.0 - fP) + v101 * fT * (1.0 - fP)
           + v011 * (1.0 - fT) * fP + v111 * fT * fP)
-    return x0 * (1.0 - fX) + x1 * fX
+    return _ck_x_blend(x0, x1, fX)
 
 
 @njit
@@ -221,11 +238,15 @@ def load_k_table(name_or_path):
 def interpolate_k(table, T, p, h2o_vmr=None, co2_vmr=None):
     """Interpolate k-coefficients in (T, log p[, log X_H2O[, log X_CO2]]) space.
 
+    k is bilinear in (T, log p); along the H2O axis it is geometric (log-k
+    linear in log X, see ``_ck_x_blend``); along the CO2 axis it is geometric
+    when ``_CO2_INTERP_LOGK`` is set.
+
     Args:
         table: loaded k-table. ``k_coefficients`` may be shaped
-            ``(ngas, nband, ngpt, nT, nP)`` (bilinear),
-            ``(..., nP, nX)`` (trilinear, H2O axis), or
-            ``(..., nP, nX, nC)`` (quadrilinear, H2O + CO2 axes).
+            ``(ngas, nband, ngpt, nT, nP)`` (T, log p only),
+            ``(..., nP, nX)`` (+ H2O axis), or
+            ``(..., nP, nX, nC)`` (+ H2O and CO2 axes).
         T: (ncol,) temperature values, K
         p: (ncol,) pressure values, Pa
         h2o_vmr: (ncol,) H2O mole fraction per column. Required if the table
@@ -297,7 +318,8 @@ def interpolate_k(table, T, p, h2o_vmr=None, co2_vmr=None):
             fC = max(0.0, min(1.0, fC))
 
         def _txx(base):
-            # Trilinear (T, P, X_H2O), linear-in-k. base shape (nT, nP, nX).
+            # (T, log p) bilinear in k at the two X nodes, then log-k in
+            # log X between them (_ck_x_blend). base shape (nT, nP, nX).
             v000 = base[iT, iP, iX]
             v100 = base[iT + 1, iP, iX]
             v010 = base[iT, iP + 1, iX]
@@ -310,7 +332,8 @@ def interpolate_k(table, T, p, h2o_vmr=None, co2_vmr=None):
                   + v010 * (1 - fT) * fP + v110 * fT * fP)
             x1 = (v001 * (1 - fT) * (1 - fP) + v101 * fT * (1 - fP)
                   + v011 * (1 - fT) * fP + v111 * fT * fP)
-            return x0 * (1 - fX) + x1 * fX
+            # float(): a float32 table must not get a float32 specialisation.
+            return _ck_x_blend(float(x0), float(x1), float(fX))
 
         def _tp(base):
             # Bilinear (T, P), linear-in-k. base shape (nT, nP).
@@ -378,9 +401,9 @@ def compute_ck_optical_depth(table, T, p, gas_amounts, h2o_vmr=None,
 
     Supports both additive and ESFT overlap methods. When the table has an
     ``h2o_vmr_grid`` axis, ``h2o_vmr`` (nlev, ncol) must be provided so
-    interpolate_k can do trilinear (T, log p, log X_H2O) lookup. When the
-    table has a ``co2_vmr_grid`` axis, ``co2_vmr`` (nlev, ncol) must be
-    provided for quadrilinear lookup.
+    interpolate_k can do the (T, log p, log X_H2O) lookup. When the
+    table has a ``co2_vmr_grid`` axis, ``co2_vmr`` (nlev, ncol) must also be
+    provided.
 
     Args:
         table: loaded k-table

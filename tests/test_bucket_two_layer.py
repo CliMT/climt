@@ -6,6 +6,7 @@ from climt import BucketHydrology, get_default_state, get_grid
 def _one_layer_state(smax):
     comp = BucketHydrology(soil_moisture_max=smax)
     state = get_default_state([comp], grid_state=get_grid(nx=1, ny=1, nz=10))
+    state["area_type"].values[:] = "land"
     state["downwelling_shortwave_flux_in_air"].values[:] = 40.0
     state["downwelling_longwave_flux_in_air"].values[:] = 40.0
     state["upwelling_shortwave_flux_in_air"].values[:] = 40.0
@@ -31,6 +32,7 @@ def _two_layer_state():
                            deep_soil_moisture_max=0.5,
                            moisture_diffusion_timescale=86400.0)
     state = get_default_state([comp], grid_state=get_grid(nx=1, ny=1, nz=10))
+    state["area_type"].values[:] = "land"
     state["downwelling_shortwave_flux_in_air"].values[:] = 200.0
     state["downwelling_longwave_flux_in_air"].values[:] = 300.0
     state["upwelling_shortwave_flux_in_air"].values[:] = 50.0
@@ -104,6 +106,7 @@ def test_two_layer_deep_store_is_slower_than_shallow():
                            moisture_diffusion_timescale=86400.0,
                            deep_drainage_timescale=30 * 86400.0)
     state = get_default_state([comp], grid_state=get_grid(nx=1, ny=1, nz=10))
+    state["area_type"].values[:] = "land"
     state["downwelling_shortwave_flux_in_air"].values[:] = 200.0
     state["downwelling_longwave_flux_in_air"].values[:] = 300.0
     state["upwelling_shortwave_flux_in_air"].values[:] = 50.0
@@ -144,3 +147,52 @@ def test_two_layer_deep_store_is_slower_than_shallow():
     # shallow store tracks the fast oscillation substantially more than the
     # low-pass-filtered deep store, once both are in quasi-equilibrium
     assert np.std(np.diff(shallow)) > 2 * np.std(np.diff(deep))
+
+
+def test_two_layer_mixed_area_type_evolves_land_only():
+    """In 2-layer mode on [sea, land, land_ice], beta=1 on sea/land_ice and
+    only the land cell evolves temperatures, soil moistures, or emits runoff."""
+    comp = BucketHydrology(
+        num_layers=2,
+        soil_moisture_max=0.15,
+        beta_parameter=0.75,
+        deep_soil_moisture_max=0.5,
+        moisture_diffusion_timescale=86400.0,
+    )
+    state = get_default_state([comp], grid_state=get_grid(nx=3, ny=1, nz=10))
+    state["northward_wind"].values[:] = 3.0
+    state["eastward_wind"].values[:] = 4.0
+    state["air_temperature"].values[:] = 290.0
+    state["specific_humidity"].values[:] = 0.005
+    state["surface_specific_humidity"].values[:] = 0.02
+    state["downwelling_shortwave_flux_in_air"].values[:] = 400.0
+    state["soil_layer_thickness"].values[:] = 1.0
+    state["surface_temperature"].values[:] = 295.0
+    state["deep_soil_temperature"].values[:] = 290.0
+    state["stratiform_precipitation_rate"].values[:] = 1e-3
+    state["convective_precipitation_rate"].values[:] = 0.0
+    state["lwe_thickness_of_soil_moisture_content"].values[:] = 0.05625
+    state["deep_soil_moisture_content"].values[:] = 0.20
+    state["area_type"].values[:] = np.array([["sea", "land", "land_ice"]], dtype="S100")
+
+    diag, new = comp(state, timedelta(seconds=600))
+
+    lh = diag["surface_upward_latent_heat_flux"].values[0]
+    np.testing.assert_allclose(lh[0], lh[2], rtol=1e-12)
+    np.testing.assert_allclose(lh[1], 0.5 * lh[0], rtol=1e-10)
+
+    for idx in (0, 2):
+        assert new["surface_temperature"].values[0, idx] == 295.0
+        assert new["deep_soil_temperature"].values[0, idx] == 290.0
+        assert new["lwe_thickness_of_soil_moisture_content"].values[0, idx] == 0.05625
+        assert new["deep_soil_moisture_content"].values[0, idx] == 0.20
+        assert diag["runoff_rate"].values[0, idx] == 0.0
+        assert np.isclose(
+            diag["deep_soil_moisture_fraction"].values[0, idx], 0.20 / 0.5
+        )
+
+    assert new["surface_temperature"].values[0, 1] != 295.0
+    assert new["deep_soil_temperature"].values[0, 1] != 290.0
+    assert new["lwe_thickness_of_soil_moisture_content"].values[0, 1] > 0.05625
+    assert new["deep_soil_moisture_content"].values[0, 1] != 0.20
+    assert diag["runoff_rate"].values[0, 1] > 0.0

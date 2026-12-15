@@ -1,0 +1,281 @@
+---
+title: "SOCRATES radiation"
+---
+
+## Introduction
+
+`SocratesLongwave` and `SocratesShortwave` (in `climt._components.socrates`,
+re-exported as `climt.SocratesLongwave` and `climt.SocratesShortwave`) wrap
+the Met Office **SOCRATES 25.11** two-stream correlated-$k$ radiative transfer
+code (via the RUNES interface in `climt-fortran`'s `_socrates` CFFI extension).
+Unlike RRTMG's fixed Earth-tuned band tables, SOCRATES reads external spectral
+files at construction time, allowing the same components to model Earth (`ga9`),
+Earth-like exoplanets, and Mars-like CO₂ atmospheres with optional trace gases
+such as SO₂.
+
+Both components are `TendencyComponent` subclasses compatible with `sympl`
+steppers, `climt.build_column_model`, and `climt.Scenarios` (including
+`SocratesShortwave.grouped_parameters = {"stellar_irradiance": "_solar_const"}`).
+
+## Constructors
+
+```python
+climt.SocratesLongwave(
+    spectral_file="sp_lw_ga9",
+    mcica_file=None,
+    cloud_overlap_method="maximum_random",
+    mcica=False,
+    seed=None,
+    trace_gases=(),
+    band_fluxes=False,
+    cloud_vertical_decorr=20000.0,
+    **kwargs,
+)
+
+climt.SocratesShortwave(
+    spectral_file="sp_sw_ga9",
+    mcica_file=None,
+    cloud_overlap_method="maximum_random",
+    mcica=False,
+    seed=None,
+    trace_gases=(),
+    band_fluxes=False,
+    cloud_vertical_decorr=20000.0,
+    **kwargs,
+)
+```
+
+| Parameter | Default (LW / SW) | Description |
+|---|---|---|
+| `spectral_file` | `"sp_lw_ga9"` / `"sp_sw_ga9"` | Packaged spectral-file name, downloadable planet set name, or filesystem path (companion `<name>_k` file must sit alongside it). |
+| `mcica_file` | `None` | McICA data file name or path. When `None`, resolved automatically from `spectral_file` where a default exists (`sp_lw_ga9`, `sp_sw_ga9`, `sp_lw_17_dsa_mars_so2`, `sp_sw_42_dsa_mars_sun_so2`). Required when `mcica=True` for spectral files without a default. |
+| `cloud_overlap_method` | `"maximum_random"` | One of `"clear_only"`, `"random"`, `"maximum_random"`, `"exponential_random"`. `"clear_only"` disables clouds (`CLOUD_OFF`) and omits cloud inputs from `input_properties`. |
+| `mcica` | `False` | Use McICA sub-column cloud sampling (`INHOM_MCICA`) instead of homogeneous layer cloud overlap (`INHOM_HOMOGENEOUS`). |
+| `seed` | `None` | Integer seed with `-2**31 < seed < 2**31` for deterministic McICA sampling, or `None` to draw a fresh random `int32` seed per column on each call. |
+| `trace_gases` | `()` | Iterable of RUNES gas names (e.g. `("so2",)`) for optional non-state absorbers present in the spectral file. |
+| `band_fluxes` | `False` | When `True`, emit per-band upwelling and downwelling flux diagnostics. |
+| `cloud_vertical_decorr` | `20000.0` | Vertical decorrelation pressure scale (Pa) used when `cloud_overlap_method="exponential_random"` (must be `> 0`). |
+
+Both components expose `num_longwave_bands` / `num_shortwave_bands` (`int`
+properties) and update `climt`'s global band-count metadata on construction.
+
+## Spectral Files and Release-Asset Cache
+
+### Packaged defaults
+
+Default Earth spectral files are packaged directly under `climt/_data/socrates/`:
+
+- **Longwave:** `sp_lw_ga9` (9 bands) and `sp_lw_ga9_k`
+- **Shortwave:** `sp_sw_ga9` (6 bands) and `sp_sw_ga9_k`
+- **McICA:** `mcica_data`
+
+### Downloadable planet spectral-file sets
+
+Larger planetary spectral-file sets are hosted as `.xz`-compressed assets on the
+`socrates-spectra-v1` GitHub release of `CliMT/climt` and fetched on demand on
+first use:
+
+| Planet / Regime | Longwave set | Shortwave set | Companion McICA |
+|---|---|---|---|
+| TRAPPIST-1e Hab1 | `sp_lw_17_trappist1e` | `sp_sw_42_trappist1e` | — |
+| TRAPPIST-1e Hab2 | `sp_lw_17_dsa_mars` | `sp_sw_42_dsa_mars_trappist1` | — |
+| Sun-lit Mars (with SO₂) | `sp_lw_17_dsa_mars_so2` | `sp_sw_42_dsa_mars_sun_so2` | `mcica_data_mars_dsa` |
+
+Each set downloads both the base spectral file and its `_k` k-distribution
+companion (plus `mcica_data_mars_dsa` for the sun-lit Mars sets), verifies the
+decompressed bytes against a pinned SHA-256 checksum, and caches them locally in
+the first defined location:
+
+1. `$CLIMT_SOCRATES_DATA_DIR`
+2. `$XDG_CACHE_HOME/climt/socrates`
+3. `~/.cache/climt/socrates`
+
+Explicit paths passed to `spectral_file` or `mcica_file` (absolute paths or
+paths containing a directory separator) bypass the packaged data and release
+manifest. All resolved file paths must fit within SOCRATES's 254-byte UTF-8
+path limit (`MAX_PATH_BYTES = 254`).
+
+## Gas Policy and Units
+
+### Gas selection (`trace_gases`)
+
+SOCRATES RUNES indexes 66 gaseous absorbers (IDs 1–67 excluding `ip_air = 38`).
+`climt` splits them into two groups:
+
+- **11 state gases** — automatically required in `input_properties` whenever
+  listed in the active spectral file: H₂O (`specific_humidity`), CO₂, O₃, N₂O,
+  CH₄, O₂, N₂, CFC-11, CFC-12, CFC-22 (`hcfc22` in RUNES,
+  `mole_fraction_of_cfc22_in_air` in state), and Ar.
+- **All other absorbers** (e.g. `so2`, `ocs`, `cfc113`, `hfc134a`) — left at
+  zero unless requested via `trace_gases=("so2", ...)`, which adds
+  `mole_fraction_of_<name>_in_air` (`dimensionless`, dims `["mid_levels", "*"]`)
+  to `input_properties` if the gas is present in the spectral file (a warning is
+  logged if a requested trace gas is absent from the spectral file).
+
+### Dry-air mole fraction to moist-air mass fraction
+
+Following `climt` and RRTMG conventions, gaseous state inputs (other than
+`specific_humidity`) are **dry-air mole fractions** (`dimensionless`). Before
+calling SOCRATES (`l_mixing_ratio = .false.`), `climt` converts each gas $i$ to
+a **moist-air mass fraction** (kg gas / kg moist air):
+
+$$
+w_i = x_i \, \frac{M_i}{M_{\text{dry}}} \, (1 - q)
+$$
+
+where $q$ is `specific_humidity` (kg H₂O / kg moist air), $M_i$ is the species
+molar mass from SOCRATES's `gas_list_pcf.F90`, and $M_{\text{dry}}$ is
+`molar_mass_of_dry_air` (g mol⁻¹) from the active atmospheric-properties profile
+(falling back to `28.970` g mol⁻¹ when `gas_constant_of_dry_air == 287.0` J kg⁻¹ K⁻¹,
+or $(R_{\text{univ}} / R_{\text{dry}}) \times 1000$). If any converted mass
+fraction exceeds `1.0` — for instance, running a pure-CO₂ atmosphere while
+Earth's `molar_mass_of_dry_air` is still active — `climt` raises a `ValueError`
+instructing you to call `load_atmospheric_properties()`.
+
+::: {.callout-note}
+## Known SOCRATES limitation: fixed dry-air molar mass in continuum/broadening
+
+While `climt` converts gas inputs using the active profile's
+`molar_mass_of_dry_air`, SOCRATES itself internally hard-codes dry-air molar
+mass (`0.028966 kg mol^-1` in `rad_ccf.F90`) inside its self-broadening gas
+fraction and H₂O foreign-continuum routines.
+:::
+
+## Cloud Conventions and Overlap
+
+When `cloud_overlap_method != "clear_only"`, `SocratesLongwave` and
+`SocratesShortwave` accept the same **in-cloud** water path and micrometre
+particle-size inputs as `RRTMGLongwave` and `RRTMGShortwave`, and convert them
+internally to SOCRATES RUNES conventions (`ip_cloud_combine_ice_water`, water
+type `5`, ice type `8` / scheme `12`):
+
+- **Water mixing ratios:** `climt` in-cloud liquid and ice water paths
+  (`kg m^-2`) are converted to **gridbox-mean** mass mixing ratios (`kg kg^-1`)
+  via $\text{mmr} = c_f \cdot \text{WP} / m_{\text{layer}}$, where
+  $m_{\text{layer}} = |\Delta p| / g$.
+- **Phase-split cloud fractions:** SOCRATES treats mixed-phase layers as
+  separate liquid and ice sub-parts (`liq_frac`, `ice_frac`), splitting
+  `cloud_area_fraction_in_atmosphere_layer` in proportion to liquid vs ice water
+  path (zero where both water paths vanish).
+- **Particle sizes (metres):**
+  - `cloud_water_droplet_radius` ($\mu\text{m}$) $\rightarrow$ liquid droplet
+    effective radius in metres (`r_liq * 1e-6`).
+  - `cloud_ice_particle_size` follows RRTMG's default `ebert_curry_two`
+    effective radius $r_{\text{ec}}$ ($\mu\text{m}$), converted internally to
+    Fu (1996) generalised effective size $D_{\text{ge}} = 1.0315\,r_{\text{ec}}$
+    and then to SOCRATES type-8 / scheme-12 (`ip_ice_agg_de` / `ip_ice_fu_phf`)
+    effective dimension $D_e = \frac{9}{4\sqrt{3}}\,D_{\text{ge}} \approx
+    1.3399578\,r_{\text{ec}}$ in metres.
+
+### Overlap methods
+
+| `cloud_overlap_method` | Behaviour |
+|---|---|
+| `"clear_only"` | Disables clouds (`CLOUD_OFF`); omits cloud fields from `input_properties`. |
+| `"random"` | Random vertical cloud overlap (`OVERLAP_RANDOM`). |
+| `"maximum_random"` | Maximum-random vertical cloud overlap (`OVERLAP_MAX_RANDOM`, default). |
+| `"exponential_random"` | Exponential-random vertical cloud overlap (`OVERLAP_EXPONENTIAL_RANDOM`) using `cloud_vertical_decorr` (Pa). |
+
+## Surface Boundary Conditions
+
+- **Longwave (`SocratesLongwave`):** Accepts `surface_longwave_emissivity`
+  with shape `(num_longwave_bands, *)` and passes `surface_albedo = 1 - emissivity`
+  to SOCRATES.
+- **Shortwave (`SocratesShortwave`):** Maps `climt`'s visible and near-IR
+  direct/diffuse albedos onto each spectral band by comparing the band centre
+  $\frac{1}{2}(\lambda_{\text{short}} + \lambda_{\text{long}})$ against
+  $0.7\,\mu\text{m}$ (`< 0.7 µm` uses the visible shortwave albedo;
+  `>= 0.7 µm` uses the near-infrared albedo). Top-of-atmosphere solar flux is
+  `get_constant("stellar_irradiance", "W/m^2") * flux_adjustment_for_earth_sun_distance`,
+  with $\cos(\text{zenith\_angle})$ clamped to `0.0` when $\le 10^{-12}$.
+
+## State
+
+### Common inputs
+
+| Quantity | Dims | Units | Notes |
+|---|---|---|---|
+| `air_pressure` | `["mid_levels", "*"]` | `Pa` | |
+| `air_pressure_on_interface_levels` | `["interface_levels", "*"]` | `Pa` | |
+| `air_temperature` | `["mid_levels", "*"]` | `degK` | |
+| `surface_temperature` | `["*"]` | `degK` | |
+| `specific_humidity` | `["mid_levels", "*"]` | `kg/kg` | Always required (also sets moist density). |
+| Active state gases | `["mid_levels", "*"]` | `dimensionless` | Dry-air mole fraction; subset required depends on spectral file. |
+| Requested `trace_gases` | `["mid_levels", "*"]` | `dimensionless` | Added as `mole_fraction_of_<name>_in_air`. |
+| `cloud_area_fraction_in_atmosphere_layer` | `["mid_levels", "*"]` | `dimensionless` | Omitted when `cloud_overlap_method="clear_only"`. |
+| `mass_content_of_cloud_liquid_water_in_atmosphere_layer` | `["mid_levels", "*"]` | `kg m^-2` | In-cloud LWP; omitted for `"clear_only"`. |
+| `mass_content_of_cloud_ice_in_atmosphere_layer` | `["mid_levels", "*"]` | `kg m^-2` | In-cloud IWP; omitted for `"clear_only"`. |
+| `cloud_water_droplet_radius` | `["mid_levels", "*"]` | `micrometer` | Omitted for `"clear_only"`. |
+| `cloud_ice_particle_size` | `["mid_levels", "*"]` | `micrometer` | Ebert–Curry radius; omitted for `"clear_only"`. |
+
+### Component-specific inputs
+
+| Component | Quantity | Dims | Units |
+|---|---|---|---|
+| `SocratesLongwave` | `surface_longwave_emissivity` | `["num_longwave_bands", "*"]` | `dimensionless` |
+| `SocratesShortwave` | `zenith_angle` | `["*"]` | `radians` |
+| `SocratesShortwave` | `surface_albedo_for_direct_shortwave` | `["*"]` | `dimensionless` |
+| `SocratesShortwave` | `surface_albedo_for_direct_near_infrared` | `["*"]` | `dimensionless` |
+| `SocratesShortwave` | `surface_albedo_for_diffuse_near_infrared` | `["*"]` | `dimensionless` |
+| `SocratesShortwave` | `surface_albedo_for_diffuse_shortwave` | `["*"]` | `dimensionless` |
+| `SocratesShortwave` | `flux_adjustment_for_earth_sun_distance` | `[]` | `dimensionless` |
+
+### Tendencies and diagnostics
+
+Both components output the tendency `air_temperature` (`["mid_levels", "*"]`,
+`degK s^-1`) and the following diagnostics (replace `<stream>` with `longwave`
+or `shortwave`):
+
+| Diagnostic | Dims | Units | Condition |
+|---|---|---|---|
+| `upwelling_<stream>_flux_in_air` | `["interface_levels", "*"]` | `W m^-2` | Always |
+| `downwelling_<stream>_flux_in_air` | `["interface_levels", "*"]` | `W m^-2` | Always |
+| `upwelling_<stream>_flux_in_air_assuming_clear_sky` | `["interface_levels", "*"]` | `W m^-2` | Always |
+| `downwelling_<stream>_flux_in_air_assuming_clear_sky` | `["interface_levels", "*"]` | `W m^-2` | Always |
+| `air_temperature_tendency_from_<stream>` | `["mid_levels", "*"]` | `degK day^-1` | Always |
+| `air_temperature_tendency_from_<stream>_assuming_clear_sky` | `["mid_levels", "*"]` | `degK day^-1` | Always |
+| `upwelling_<stream>_flux_in_air_per_band` | `["interface_levels", "*", "num_<stream>_bands"]` | `W m^-2` | `band_fluxes=True` |
+| `downwelling_<stream>_flux_in_air_per_band` | `["interface_levels", "*", "num_<stream>_bands"]` | `W m^-2` | `band_fluxes=True` |
+
+## Example
+
+```python
+import climt
+
+# Default Earth ga9 spectral files (9 LW bands, 6 SW bands)
+rad_lw = climt.SocratesLongwave(cloud_overlap_method="maximum_random", mcica=False)
+rad_sw = climt.SocratesShortwave(cloud_overlap_method="maximum_random", mcica=False)
+
+grid = climt.get_grid(nx=1, ny=1, nz=30)
+state = climt.get_default_state([rad_lw, rad_sw], grid_state=grid)
+
+lw_tend, lw_diag = rad_lw(state)
+sw_tend, sw_diag = rad_sw(state)
+```
+
+For a planetary atmosphere with an optional trace absorber:
+
+```python
+climt.load_atmospheric_properties("mars")
+try:
+    mars_lw = climt.SocratesLongwave(
+        spectral_file="sp_lw_17_dsa_mars_so2",
+        trace_gases=("so2",),
+        cloud_overlap_method="clear_only",
+    )
+    mars_sw = climt.SocratesShortwave(
+        spectral_file="sp_sw_42_dsa_mars_sun_so2",
+        trace_gases=("so2",),
+        cloud_overlap_method="clear_only",
+    )
+finally:
+    climt.reset_atmospheric_properties()
+```
+
+## Source and Credits
+
+- Python components: [`climt/_components/socrates/`](https://github.com/CliMT/climt/tree/develop/climt/_components/socrates)
+- Fortran RUNES subset and CFFI extension: [`fortran/_lib/socrates/`](https://github.com/CliMT/climt/tree/develop/fortran/_lib/socrates)
+- Credits: The `climt` SOCRATES 25.11 CFFI port builds on Giridharan Sankar's
+  original SOCRATES wrapper for `climt` (commits `1a26803f`, `f4675149`, and
+  `c7ab54d6`).

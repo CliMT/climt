@@ -142,11 +142,11 @@ whole of the famous result: **each doubling of CO₂ costs the planet about the
 same few watts per square metre**, whether you are going from 280 to 560 or from
 2240 to 4480.
 
-The measured value here is **3.58 W m⁻²** for the first doubling and 3.86 for the
+The measured value here is **3.71 W m⁻²** for the first doubling and 3.97 for the
 second, against the canonical 3.7 W m⁻². You just derived one of the most
 consequential numbers in climate science from an absorption table, on a laptop or
 a phone, in under a second — and if you carry it into chapter 4's arithmetic,
-`ΔT = F/|λ| = 3.58/3.3 = 1.09 K`, you land on the notes' no-feedback sensitivity
+`ΔT = F/|λ| = 3.71/3.3 = 1.12 K`, you land on the notes' no-feedback sensitivity
 of about 1.2 K without having been told either number.
 
 Take the "straight line" claim seriously enough to check how straight, though,
@@ -172,16 +172,16 @@ print(f"  worst departure from the line: "
 ```
 
 Over the range anybody actually argues about — 100 to 2000 ppm — the fit is a
-straight line to within a quarter of a watt, at 3.64 W m⁻² per doubling. Over the
-full three decades it drifts: the forcing per doubling climbs from 3.33 W m⁻²
-at 140→280 to 4.59 at 2240→4480. "Logarithmic" is an excellent approximation
+straight line to within a quarter of a watt, at 3.77 W m⁻² per doubling. Over the
+full three decades it drifts: the forcing per doubling climbs from 3.49 W m⁻²
+at 140→280 to 4.66 at 2240→4480. "Logarithmic" is an excellent approximation
 over the range it is usually quoted for, and it is an approximation. Hold that
 thought; the reason is the subject of the rest of this page.
 
 ## Which part of the spectrum pays for it?
 
 The OLR is a sum over fourteen bands, and the sweep above collapsed it to one
-number. Take the collapse back apart: how much of the 7.4 W m⁻² between 280 and
+number. Take the collapse back apart: how much of the 7.7 W m⁻² between 280 and
 1120 ppm comes out of each band?
 
 ```{pyodide}
@@ -293,8 +293,8 @@ for label, b in watch.items():
 
 There it is, in two rows.
 
-**The wing at 700–800 cm⁻¹ cools by 4.8 K per doubling, and by 4.8 K again, and
-again** — 4.31, 4.72, 4.85, 4.83, 4.88 across five doublings from 140 ppm to
+**The wing at 700–800 cm⁻¹ cools by 4.9 K per doubling, and by 4.9 K again, and
+again** — 4.39, 4.75, 4.86, 4.88, 4.95 across five doublings from 140 ppm to
 4480. A fixed temperature step for every *factor of two* in concentration. At a
 lapse rate of 6.5 K km⁻¹ that is the emission level climbing about 750 m every
 time you double, which is precisely what "τ ∝ concentration" implies: multiply
@@ -303,7 +303,7 @@ height, no matter where it started. Constant step per doubling *is* the
 logarithm. The forcing is logarithmic because height is logarithmic in pressure,
 and for no other reason.
 
-**The core at 630–700 cm⁻¹ does the opposite** — 2.65, 1.56, 0.82, 0.37, 0.13 K.
+**The core at 630–700 cm⁻¹ does the opposite** — 2.66, 1.56, 0.83, 0.37, 0.13 K.
 Each doubling buys less than half of the last, and the band is converging on
 197.8 K. This is saturation, seen properly. The core's emission level is *not*
 stuck: it climbs by the same fixed step as everyone else, faithfully, every time.
@@ -342,12 +342,12 @@ print(f"                          total {delta_warm.sum():+.3f}, "
 apply_sounding(state, T, q, T_surf=T_SURF)
 ```
 
-The 630–700 band goes from **+0.37 to −1.11 W m⁻²**: more CO₂ now *increases* the
+The 630–700 band goes from **+0.37 to −1.15 W m⁻²**: more CO₂ now *increases* the
 outgoing flux there. Nothing about the optical depth changed. The absorber is
 identical; only the temperature it sits in is different.
 
-Notice that the wings fall too, from +5.94 to +3.10, and the total from +7.44 to
-+2.94. A warming stratosphere is not a small correction to this picture — it is
+Notice that the wings fall too, from +6.12 to +3.24, and the total from +7.68 to
++3.10. A warming stratosphere is not a small correction to this picture — it is
 most of it. That is one reason the real 15 µm forcing calculation is a
 stratospheric-adjustment problem and not a troposphere one.
 
@@ -357,8 +357,8 @@ out of lapse rate the way the core already has. Meanwhile the absorption spreads
 outward into bands that were transparent before. At fourteen bands you see this
 only coarsely — a real spectrum has the band edges marching outward through the
 line wings, which is where the textbook "logarithmic because the band widens as
-the square root of concentration" argument lives. The drift from 3.33 to
-4.59 W m⁻² per doubling is that competition, resolved as well as fourteen bands
+the square root of concentration" argument lives. The drift from 3.49 to
+4.66 W m⁻² per doubling is that competition, resolved as well as fourteen bands
 can resolve it.
 
 ::: {.callout-note}
@@ -411,7 +411,7 @@ definition of the quantity.
 
 ### Physics
 
-1. **Finish chapter 4's calculation.** You have `F = 3.58 W m⁻²`. With the
+1. **Finish chapter 4's calculation.** You have `F = 3.71 W m⁻²`. With the
    Planck feedback `λ = −3.3 W m⁻² K⁻¹`, the no-feedback sensitivity is
    `ΔT = F/|λ|`. Compute it and compare with the ~1.2 K in the notes. Then ask
    what the observed ~3 K per doubling implies about everything *not* in this
@@ -440,11 +440,11 @@ definition of the quantity.
 1. **Three curves instead of one.** Rewrite the sweep to record, at each
    concentration, the total OLR, the window's contribution (800–1180 cm⁻¹) and
    the core's (630–700), and plot all three against log CO₂. Across the full
-   10 → 10 000 ppm span the total falls by 37 W m⁻², the window by 7 and the
+   10 → 10 000 ppm span the total falls by 39 W m⁻², the window by 7 and the
    core by 5.6 — so the two regions everyone names account for a third of the
    change between them. Then look at *where* along the axis each one moves. On
    the twelve-point `co2` grid this page already defines, the core does almost
-   all of its falling over the first five points — 11.74 → 7.14 W m⁻², from 10 to
+   all of its falling over the first five points — 11.80 → 7.14 W m⁻², from 10 to
    123 ppm — and almost none over the last four: 6.21, 6.17, 6.16, 6.16, from
    1520 to 10 000 ppm. That curve is what saturation looks like drawn out, and
    the total's is not parallel to it anywhere.

@@ -218,6 +218,23 @@ def set_constants(pi, grav, planck, boltz, clight, avogadro, loschmidt, gas_cons
         pi, grav, planck, boltz, clight, avogadro, loschmidt, gas_const, stef_boltz, secs_per_day)])
 
 
+def set_num_threads(num_threads):
+    """Set the OpenMP thread count used by RRTMG shortwave."""
+    if isinstance(num_threads, bool):
+        raise TypeError("num_threads must be a positive integer, got bool")
+    n = _int32(num_threads)
+    if n < 1:
+        raise ValueError("num_threads must be >= 1, got %d" % n)
+    lib.rrtmg_sw_set_num_threads(ffi.new("int32_t *", n))
+
+
+def get_max_threads():
+    """Return the OpenMP maximum thread count used by RRTMG shortwave."""
+    out = ffi.new("int32_t *")
+    lib.rrtmg_sw_get_max_threads(out)
+    return int(out[0])
+
+
 def _solar():
     """``(solar_var_banded, facular_sunspot_ampl)``, the kernels' last arguments."""
     if _solar_arrays is None:

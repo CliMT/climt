@@ -9,16 +9,16 @@ Run from the project root with an environment that has `exo_k` installed
     python scripts/regenerate_shipped_cork_tables.py \\
         --chaverot-dir /Users/joymonteiro/github/chaverot/data/correlated-k_tables
 
-Each invocation writes five ``.nc`` files under
+Each invocation writes three ``.nc`` files under
 ``climt/_data/cork/correlated_k/``:
 
     earth_low_res_sw.nc
-    mars_lw.nc   mars_sw.nc
     venus_lw.nc  venus_sw.nc
 
 The Earth LW table (``earth_low_res_lw.nc``) is built from HITRAN 2024 line
 data via ``scripts/generate_cork_tables_linepyline.py``; it is NOT regenerated
-by this script.
+by this script. Neither are the Mars tables, which are built by
+``generate_cork_tables_linepyline.py --scenario mars`` since SOCRATES Phase 3.
 
 This script is a thin wrapper around ``generate_cork_tables.py`` — it
 just fixes the per-planet source file, band edges, g-point count, and mixture
@@ -99,23 +99,6 @@ RECIPES = [
         "bands": "3250,8000,14000,30000",
         "ngpt": 2,
         "molar_mass": 0.028964,
-    },
-    # --- Mars LW: option B ---
-    {
-        "source": "CO2-N2_R500_1-30k.ktable.SI.h5",
-        "output": "mars_lw.nc",
-        "kind": "lw",
-        "bands": "10,500,800,1800,3250",
-        "ngpt": 2,
-        "molar_mass": 0.04355,
-    },
-    {
-        "source": "CO2-N2_R500_1-30k.ktable.SI.h5",
-        "output": "mars_sw.nc",
-        "kind": "sw",
-        "bands": "3250,8000,14000,30000",
-        "ngpt": 2,
-        "molar_mass": 0.04355,
     },
     # --- Venus LW: option B ---
     {

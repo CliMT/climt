@@ -131,7 +131,7 @@
 
 ! Initialize
 
-      hvrcld = '$Revision: 29812 $'
+!      hvrcld = '$Revision: 29812 $'  ! initialized in rrsw_vsn (avoid OpenMP race)
 
 !      ncbands = 29
       ib1 = jpb1

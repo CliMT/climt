@@ -22,6 +22,13 @@ It supports two configurations, selected by `num_layers`:
 The single-layer default is preserved **bit-for-bit**, so enabling the deep
 layer never changes existing single-layer runs.
 
+The bucket acts only where `area_type == "land"`. Elsewhere (`sea`, `sea_ice`,
+`land_ice`) it still returns the surface fluxes, with evaporation at the
+potential rate, but leaves soil moisture and surface temperature unchanged,
+since an ocean or ice component steps those columns. `get_default_state` sets
+`area_type` to `"sea"` everywhere, so set it to `"land"` where the bucket should
+act; the component warns once if it finds no land column.
+
 ## Shared surface physics
 
 Both configurations first compute the same near-surface quantities.
@@ -232,6 +239,7 @@ from climt import get_default_state, get_grid
 
 bucket = climt.BucketHydrology()
 state = get_default_state([bucket], grid_state=get_grid(nx=1, ny=1, nz=10))
+state["area_type"].values[:] = "land"
 diagnostics, new_state = bucket(state, timedelta(seconds=600))
 ```
 
@@ -241,6 +249,7 @@ Two-layer with shallow⇄deep exchange:
 bucket = climt.BucketHydrology(num_layers=2,
                                moisture_diffusion_timescale=86400.0)
 state = get_default_state([bucket], grid_state=get_grid(nx=1, ny=1, nz=10))
+state["area_type"].values[:] = "land"
 state["stratiform_precipitation_rate"].values[:] = 0.001
 diagnostics, new_state = bucket(state, timedelta(seconds=600))
 print(diagnostics["runoff_rate"].values,

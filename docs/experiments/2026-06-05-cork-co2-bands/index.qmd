@@ -24,7 +24,7 @@ Look at the left panel. The cork column (blue) is far warmer than RRTMG
 | quantity (moist RCE) | 4-band default | vs RRTMG |
 |---|---|---|
 | surface temperature | **+11.9 K warmer** | runaway |
-| surface humidity | 6.48 g/kg | vs 2.02 (≈3× too moist) |
+| surface humidity | 6.49 g/kg | vs 2.07 (≈3× too moist) |
 | tropopause (θ-curvature) | ≈23 hPa | vs 238 hPa — nowhere close |
 
 A +12 K surface bias with a humidity runaway is not a tuning problem; it is a
@@ -141,7 +141,7 @@ same moist RCE (the right panel of the first figure):
 |---|---|---|
 | surface temperature | +11.9 K | **+2.0 K** |
 | dry surface temperature | — | +0.8 K |
-| surface humidity | 6.48 vs 2.02 g/kg | 2.38 vs 2.02 |
+| surface humidity | 6.49 vs 2.07 g/kg | 2.38 vs 2.07 |
 | tropopause (θ-curvature) | 23 hPa vs RRTMG 238 | **238 hPa — co-located** |
 
 The warm runaway is gone, the humidity is sane, and the cork tropopause

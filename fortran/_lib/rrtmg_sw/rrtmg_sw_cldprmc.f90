@@ -125,7 +125,7 @@
 
 ! Initialize
 
-      hvrclc = '$Revision: 29812 $'
+!      hvrclc = '$Revision: 29812 $'  ! initialized in rrsw_vsn (avoid OpenMP race)
 
 ! Some of these initializations are done elsewhere
       do lay = 1, nlayers

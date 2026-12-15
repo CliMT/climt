@@ -1,0 +1,81 @@
+# SimCloud test runs
+
+Scripts used to test SimCloud in full GCM runs with the GFS dynamical core
+(`gfs_dynamical_core`, installed separately).
+
+| Script | What it does |
+|---|---|
+| `amip_runs.py` | AMIP-style runs: real land, observed SST (climt's `DataOcean`), RRTMG with SimCloud, Sundqvist or Grundner clouds (`--clouds`), or grey radiation (`--radiation grey`). Writes snapshots, daily and monthly means, and restartable checkpoints. |
+| `diagnose_crash.py` | After a run of `amip_runs.py` has stopped with a `crash_dump.nc`, re-runs the steps before the crash from the run's `latest_state.nc` and prints, for one column, what each physics component and the dynamics did to temperature and humidity at every step. |
+| `rest_test.py` | Atmosphere at rest over real, smoothed or flat topography with the dynamical core only (after DCMIP 2012 test 2-0): measures how much spurious wind the dycore makes over mountains. |
+| `run_aquaplanet.py` | Aquaplanet with a slab ocean, RRTMG and SimCloud, daily-mean insolation. Writes to `aquaplanet_run_output/` next to the script. |
+| `run_aquaplanet_diurnal.py` | The same with a diurnal cycle, writing to `aquaplanet_diurnal_run_output/`. |
+
+A quick check that everything is wired up (1 day on a 32x16 grid):
+
+```bash
+python amip_runs.py --smoke-test --out-dir /tmp/simcloud_smoke
+python amip_runs.py --smoke-test --clouds sundqvist --out-dir /tmp/sundqvist_smoke
+python run_aquaplanet.py --smoke-test
+python run_aquaplanet_diurnal.py --smoke-test
+```
+
+A full run is `python amip_runs.py --days 1095 --out-dir <folder>`; see
+`python amip_runs.py --help` for the options (condensation scheme, topography,
+convection and damping settings).
+
+Use `--topography spectral` for runs with real continents. GFS truncates the
+surface height at its spectral resolution (T40 on a 128x64 grid), and cutting
+the coastlines off at that wavenumber leaves Gibbs ripples all over the sphere:
+fake hills and dips of tens of metres over the open ocean, which pin fixed
+patches of rain and ring-shaped patterns in sea-level pressure. `spectral`
+applies a Hoskins (1980) filter up to the same truncation first, which removes
+the ripples while keeping the mountains much higher than the grid smoothing
+(`smoothed`) does.
+
+Thread counts default to 8 and are set at the top of each script, before
+numpy loads; override them by setting `OMP_NUM_THREADS` (and the others
+listed there) before launching.
+
+## Components used
+
+The GFS dycore accepts only tendency components, so diagnostics are wrapped
+with `DiagnosticAsTendency`:
+
+- `SimCloud`: cloud fraction and condensate for RRTMG. Its liquid and ice
+  water paths are in-cloud values, which is what RRTMG expects, and its
+  marine stratocumulus forms only where `area_type` is `'sea'` (the default
+  state is all sea, so the aquaplanets get it everywhere; in `amip_runs.py`
+  `LandMask` sets the land).
+- `LagrangianPressureTendency`: vertical velocity (omega), which SimCloud uses
+  to allow stratocumulus only in sinking air.
+- `SurfaceSpecificHumidity`: saturation humidity at the surface, needed for
+  evaporation (no other component sets it).
+- `HuangCondensation` (`--condensation huang`): grid-scale condensation with
+  the same mixed-phase saturation formula as SimCloud.
+
+Every condensation scheme reports `stratiform_precipitation_rate`, which
+refills `BucketHydrology`'s bucket.
+
+### Cloud schemes in `amip_runs.py` (`--clouds`)
+
+| `--clouds` | Condensation | Cloud cover | RRTMG water paths |
+|---|---|---|---|
+| `simcloud` (default) | `--condensation bolton` or `huang`, which rains out supersaturation at once | `SimCloud`, from relative humidity, plus marine stratocumulus | `SimCloud` |
+| `sundqvist` | `SundqvistCondensation`: cloud liquid and ice carried as GFS tracers, autoconversion to rain and snow | Sundqvist's own, from relative humidity above 0.85 (SBK89 eq. 3.13) | `InCloudWaterPath` |
+| `grundner` | the same | `GrundnerCloudCover` (Grundner et al. 2024) from the Sundqvist condensate | `InCloudWaterPath` |
+
+`--condensation` applies only to `simcloud`. A restart must use the `--clouds`
+of the original run; the Sundqvist runs keep the condensate in their saved
+states. From the script's dry, isothermal start, Sundqvist forms no cloud on the
+first day (no air reaches 85% relative humidity), while SimCloud gives some
+partial cloud below saturation; Sundqvist clouds appear on day 2 to 3 at 32x16.
+With `grundner`, condensate in layers whose Grundner cover is below
+`InCloudWaterPath`'s minimum (1e-4) does not reach the radiation; the column
+total is in `radiatively_ignored_condensate_path`.
+
+`BucketHydrology` evolves its bucket on land only and evaporates at the
+potential rate over sea, so the sea needs no soil moisture of its own.
+
+`SimpleBoundaryLayer` is run with `diffuse='temperature'`, matching the
+original runs; climt's default is now to mix dry static energy.

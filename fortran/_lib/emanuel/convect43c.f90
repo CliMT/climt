@@ -147,6 +147,64 @@ MODULE emanuel
           ND,  NL,   NTRA,   DELT, IFLAG,  FT,     FQ,   FU,&
           FV, PRECIP, WD,   TPRIME, QPRIME, CBMF, OUTCAPE, TRA,  FTRA)&
           bind(c,name='emanuel_convection')
+
+      integer(c_int), intent(in) :: ND,NTRA,NL
+      real(c_double), intent(in) :: DELT
+      real(c_double), dimension(ND), intent(inout) :: T, Q, QS, U, V, P
+      real(c_double), dimension(ND+1), intent(inout) :: PH
+      real(c_double), dimension(ND,NTRA), intent(inout) :: TRA
+      integer(c_int), intent(out) :: IFLAG
+      real(c_double), intent(out) :: PRECIP,TPRIME,WD,QPRIME,OUTCAPE
+      real(c_double), intent(inout) :: CBMF
+      real(c_double), dimension(ND), intent(out) :: FT,FQ,FU,FV
+      real(c_double), dimension(ND,NTRA), intent(out) :: FTRA
+      real(c_double), dimension(ND) :: FQL_DUM, FQI_DUM
+      real(c_double) :: LF_DUM, TMIN_DUM, TMAX_DUM
+      integer(c_int) :: DETRAIN_OFF
+
+      DETRAIN_OFF = 0
+      LF_DUM = 333550.0_c_double
+      TMIN_DUM = 233.15_c_double
+      TMAX_DUM = 268.15_c_double
+      CALL CONVECT_IMPL &
+         (T,   Q,    QS,     U,    V,    P,    PH,&
+          ND,  NL,   NTRA,   DELT, IFLAG,  FT,     FQ,   FU,&
+          FV, PRECIP, WD,   TPRIME, QPRIME, CBMF, OUTCAPE, TRA,  FTRA,&
+          DETRAIN_OFF, LF_DUM, TMIN_DUM, TMAX_DUM, FQL_DUM, FQI_DUM)
+        END SUBROUTINE CONVECT
+
+        SUBROUTINE CONVECT_DETRAIN &
+         (T,   Q,    QS,     U,    V,    P,    PH,&
+          ND,  NL,   NTRA,   DELT, IFLAG,  FT,     FQ,   FU,&
+          FV, PRECIP, WD,   TPRIME, QPRIME, CBMF, OUTCAPE, TRA,  FTRA,&
+          LF, T_MIN, T_MAX, FQL, FQI)&
+          bind(c,name='emanuel_convection_detrain')
+
+      integer(c_int), intent(in) :: ND,NTRA,NL
+      real(c_double), intent(in) :: DELT, LF, T_MIN, T_MAX
+      real(c_double), dimension(ND), intent(inout) :: T, Q, QS, U, V, P
+      real(c_double), dimension(ND+1), intent(inout) :: PH
+      real(c_double), dimension(ND,NTRA), intent(inout) :: TRA
+      integer(c_int), intent(out) :: IFLAG
+      real(c_double), intent(out) :: PRECIP,TPRIME,WD,QPRIME,OUTCAPE
+      real(c_double), intent(inout) :: CBMF
+      real(c_double), dimension(ND), intent(out) :: FT,FQ,FU,FV,FQL,FQI
+      real(c_double), dimension(ND,NTRA), intent(out) :: FTRA
+      integer(c_int) :: DETRAIN_ON
+
+      DETRAIN_ON = 1
+      CALL CONVECT_IMPL &
+         (T,   Q,    QS,     U,    V,    P,    PH,&
+          ND,  NL,   NTRA,   DELT, IFLAG,  FT,     FQ,   FU,&
+          FV, PRECIP, WD,   TPRIME, QPRIME, CBMF, OUTCAPE, TRA,  FTRA,&
+          DETRAIN_ON, LF, T_MIN, T_MAX, FQL, FQI)
+        END SUBROUTINE CONVECT_DETRAIN
+
+        SUBROUTINE CONVECT_IMPL &
+         (T,   Q,    QS,     U,    V,    P,    PH,&
+          ND,  NL,   NTRA,   DELT, IFLAG,  FT,     FQ,   FU,&
+          FV, PRECIP, WD,   TPRIME, QPRIME, CBMF, OUTCAPE, TRA,  FTRA,&
+          DETRAIN_FLAG, LF, T_MIN, T_MAX, FQL, FQI)
 !
 !-----------------------------------------------------------------------------
 !    *** On input:      ***
@@ -269,8 +327,8 @@ MODULE emanuel
       integer, parameter :: NA=70
 !
       integer(c_int), dimension(NA) :: NENT
-      integer(c_int), intent(in) :: ND,NTRA,NL
-      real(c_double), intent(in) :: DELT
+      integer(c_int), intent(in) :: ND,NTRA,NL,DETRAIN_FLAG
+      real(c_double), intent(in) :: DELT, LF, T_MIN, T_MAX
       real(c_double), dimension(ND), intent(inout) :: T, Q, QS, U, V, P
       real(c_double), dimension(ND+1), intent(inout) :: PH
       real(c_double), dimension(ND,NTRA), intent(inout) ::  TRA
@@ -278,7 +336,7 @@ MODULE emanuel
       integer(c_int), intent(out) :: IFLAG
       real(c_double), intent(out) :: PRECIP,TPRIME,WD,QPRIME,OUTCAPE
       real(c_double), intent(inout) :: CBMF
-      real(c_double), dimension(ND), intent(out) :: FT,FQ,FU,FV
+      real(c_double), dimension(ND), intent(out) :: FT,FQ,FU,FV,FQL,FQI
       real(c_double), dimension(ND,NTRA), intent(out) :: FTRA
 
 
@@ -302,6 +360,7 @@ MODULE emanuel
       real(c_double) :: RAT, RDCP, REVAP, RH, RM, SCRIT, SIGT
       real(c_double) :: SJMIN, SJMAX, SMID, SMIN, STEMP, SUM1, TC, TCA, THBAR
       real(c_double) :: TNEW, TRAAV, TVAPLCL, TVPPLCL, TVX, TVY, UAV, UM, VAV, VM, WDTRAIN, X
+      real(c_double) :: RET, DETR, FLIQ, PH_RATIO, FQLOLD, FQIOLD
 
       integer(c_int) :: I, ICB, IHMIN, INB, INB1, J, JC, K
       integer(c_int) :: JIT, JN, NK, JTT
@@ -323,6 +382,8 @@ MODULE emanuel
          FQ(I)=0.0
          FU(I)=0.0
          FV(I)=0.0
+         FQL(I)=0.0_c_double
+         FQI(I)=0.0_c_double
          DO 4 J=1,NTRA
           FTRA(I,J)=0.0
     4    CONTINUE
@@ -990,7 +1051,16 @@ MODULE emanuel
         END DO
         AMDE=0.0
         DO 415 J=2,INB
-         FQ(1)=FQ(1)+G*DPINV*MENT(J,1)*(QENT(J,1)-Q(1))
+         IF (DETRAIN_FLAG .NE. 0) THEN
+          RET=ELIJ(J,1)
+          DETR=G*DPINV*MENT(J,1)*RET
+          FLIQ=MIN(MAX((T(1)-T_MIN)/(T_MAX-T_MIN),0.0_c_double),1.0_c_double)
+          FQL(1)=FQL(1)+FLIQ*DETR
+          FQI(1)=FQI(1)+(1.0_c_double-FLIQ)*DETR
+          FQ(1)=FQ(1)+G*DPINV*MENT(J,1)*(QENT(J,1)-RET-Q(1))
+         ELSE
+          FQ(1)=FQ(1)+G*DPINV*MENT(J,1)*(QENT(J,1)-Q(1))
+         END IF
          FU(1)=FU(1)+G*DPINV*MENT(J,1)*(UENT(J,1)-U(1))
          FV(1)=FV(1)+G*DPINV*MENT(J,1)*(VENT(J,1)-V(1))
          DO K=1,NTRA
@@ -1048,7 +1118,16 @@ MODULE emanuel
         DO 480 K=1,I-1
          AWAT=ELIJ(K,I)-(1.-EP(I))*CLW(I)
          AWAT=MAX(AWAT,0.0)
-         FQ(I)=FQ(I)+G*DPINV*MENT(K,I)*(QENT(K,I)-AWAT-Q(I))
+         IF (DETRAIN_FLAG .NE. 0) THEN
+          RET=MIN(ELIJ(K,I),(1.0_c_double-EP(I))*CLW(I))
+          DETR=G*DPINV*MENT(K,I)*RET
+          FLIQ=MIN(MAX((T(I)-T_MIN)/(T_MAX-T_MIN),0.0_c_double),1.0_c_double)
+          FQL(I)=FQL(I)+FLIQ*DETR
+          FQI(I)=FQI(I)+(1.0_c_double-FLIQ)*DETR
+          FQ(I)=FQ(I)+G*DPINV*MENT(K,I)*(QENT(K,I)-AWAT-RET-Q(I))
+         ELSE
+          FQ(I)=FQ(I)+G*DPINV*MENT(K,I)*(QENT(K,I)-AWAT-Q(I))
+         END IF
          FU(I)=FU(I)+G*DPINV*MENT(K,I)*(UENT(K,I)-U(I))
          FV(I)=FV(I)+G*DPINV*MENT(K,I)*(VENT(K,I)-V(I))
          DO J=1,NTRA
@@ -1056,7 +1135,20 @@ MODULE emanuel
          END DO
   480   CONTINUE
         DO 490 K=I,INB
-         FQ(I)=FQ(I)+G*DPINV*MENT(K,I)*(QENT(K,I)-Q(I))
+         IF (DETRAIN_FLAG .NE. 0) THEN
+          IF (K .EQ. I) THEN
+           RET=(1.0_c_double-EP(I))*CLW(I)
+          ELSE
+           RET=ELIJ(K,I)
+          END IF
+          DETR=G*DPINV*MENT(K,I)*RET
+          FLIQ=MIN(MAX((T(I)-T_MIN)/(T_MAX-T_MIN),0.0_c_double),1.0_c_double)
+          FQL(I)=FQL(I)+FLIQ*DETR
+          FQI(I)=FQI(I)+(1.0_c_double-FLIQ)*DETR
+          FQ(I)=FQ(I)+G*DPINV*MENT(K,I)*(QENT(K,I)-RET-Q(I))
+         ELSE
+          FQ(I)=FQ(I)+G*DPINV*MENT(K,I)*(QENT(K,I)-Q(I))
+         END IF
          FU(I)=FU(I)+G*DPINV*MENT(K,I)*(UENT(K,I)-U(I))
          FV(I)=FV(I)+G*DPINV*MENT(K,I)*(VENT(K,I)-V(I))
          DO J=1,NTRA
@@ -1076,6 +1168,11 @@ MODULE emanuel
              MP(I)*(TRAP(I,J)-TRA(I-1,J)))
         END DO
   500   CONTINUE
+        IF (DETRAIN_FLAG .NE. 0) THEN
+         DO I=1,INB
+          FT(I)=FT(I)+(LV(I)*FQL(I)+(LV(I)+LF)*FQI(I))/CPN(I)
+         END DO
+        END IF
 !
 !   *** Adjust tendencies at top of convection layer to reflect  ***
 !   ***       actual position of the level zero CAPE             ***
@@ -1084,6 +1181,15 @@ MODULE emanuel
         FQ(INB)=FQ(INB)*(1.-FRAC)
         FQ(INB-1)=FQ(INB-1)+FRAC*FQOLD*((PH(INB)-PH(INB+1))/&
             (PH(INB-1)-PH(INB)))*LV(INB)/LV(INB-1)
+        IF (DETRAIN_FLAG .NE. 0) THEN
+         PH_RATIO=(PH(INB)-PH(INB+1))/(PH(INB-1)-PH(INB))
+         FQLOLD=FQL(INB)
+         FQL(INB)=FQL(INB)*(1.0_c_double-FRAC)
+         FQL(INB-1)=FQL(INB-1)+FRAC*FQLOLD*PH_RATIO
+         FQIOLD=FQI(INB)
+         FQI(INB)=FQI(INB)*(1.0_c_double-FRAC)
+         FQI(INB-1)=FQI(INB-1)+FRAC*FQIOLD*PH_RATIO
+        END IF
         FTOLD=FT(INB)
         FT(INB)=FT(INB)*(1.-FRAC)
         FT(INB-1)=FT(INB-1)+FRAC*FTOLD*((PH(INB)-PH(INB+1))/&
@@ -1110,7 +1216,11 @@ MODULE emanuel
         UAV=0.0
         VAV=0.0
         DO 680 I=1,INB
-         ENTS=ENTS+(CPN(I)*FT(I)+LV(I)*FQ(I))*(PH(I)-PH(I+1))
+         IF (DETRAIN_FLAG .NE. 0) THEN
+          ENTS=ENTS+(CPN(I)*FT(I)+LV(I)*FQ(I)-LF*FQI(I))*(PH(I)-PH(I+1))
+         ELSE
+          ENTS=ENTS+(CPN(I)*FT(I)+LV(I)*FQ(I))*(PH(I)-PH(I+1))
+         END IF
          UAV=UAV+FU(I)*(PH(I)-PH(I+1))
          VAV=VAV+FV(I)*(PH(I)-PH(I+1))
   680	CONTINUE

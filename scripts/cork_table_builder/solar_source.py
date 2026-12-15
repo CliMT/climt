@@ -15,7 +15,7 @@ def build_solar_source_per_gpoint(spectrum, band_edges, ngpt, toa_irradiance):
         toa_irradiance: total top-of-atmosphere flux (W/m^2) to distribute.
 
     Returns:
-        (nband, ngpt) array, W/m^2 per (band, g-point).
+        (nband, ngpt) array: the band flux (W/m^2), repeated at every g-point.
     """
     wn = np.asarray(spectrum["wavenumber"])
     irr = np.asarray(spectrum["irradiance"])
@@ -35,7 +35,8 @@ def build_solar_source_per_gpoint(spectrum, band_edges, ngpt, toa_irradiance):
         band_flux[ib] = _trapz(irr_b, wn_b)
     # Normalise shape, then scale to toa_irradiance
     band_flux = band_flux / band_flux.sum() * toa_irradiance
-    return np.repeat(band_flux[:, np.newaxis], ngpt, axis=1) / ngpt
+    # S[b,g] = band flux for every g: sum_g w[g] * S[b,g] = band flux since sum_g w = 1.
+    return np.repeat(band_flux[:, np.newaxis], ngpt, axis=1)
 
 
 def build_rayleigh_per_band(band_edges, mean_molar_mass_g,
