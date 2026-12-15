@@ -14,7 +14,7 @@ Design: `docs/superpowers/specs/2026-12-14-unified-spectral-builder-design.md`.
 User guide (install, HITRAN and MT_CKD cache, offline mode, citations, using a
 built file in climt): `docs/radiative-transfer/table-generation.qmd`.
 
-Install with `pip install -e .[dev]` (includes `hitran-api==1.3.0.0`), or
+Install with `pip install -e '.[dev]'` (includes `hitran-api==1.3.0.0`), or
 `scripts/bootstrap_dev_env.sh` then `python scripts/verify_dev_env.py --strict`.
 HITRAN lines and the MT_CKD 4.3 file are cached in `~/.cache/climt/hitran/`
 (override: `CLIMT_HITRAN_DIR`); `CLIMT_HITRAN_OFFLINE=1` makes a missing cache

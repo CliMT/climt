@@ -13,7 +13,7 @@ The builder's dependencies, including `hitran-api==1.3.0.0` (HAPI), come
 with the `dev` extra:
 
 ```bash
-pip install -e .[dev]
+pip install -e '.[dev]'
 ```
 
 For the full development environment, use the bootstrap script, then check
@@ -50,6 +50,7 @@ A CORK table:
 
 ```bash
 cp scripts/spectral/recipes/cork/mars_lw_g8.toml my_mars_lw.toml
+sed -i '' 's/^name = .*/name = "my_mars_lw_g8"/' my_mars_lw.toml   # macOS sed; GNU: sed -i
 python -m scripts.spectral build my_mars_lw.toml
 ```
 
@@ -80,8 +81,8 @@ Each absorbing gas has a `[lines.GAS]` table:
 [lines.CO2]
 source = "hitran"          # fetched from HITRANonline and cached
 isotopologues = "all"      # the default; or a list, e.g. [1]
-line_profile = "voigt"     # CORK recipes
-cutoff_cm1 = 100.0         # CORK recipes: 25 for H2O, 100 for other gases
+line_profile = "voigt"     # the default
+cutoff_cm1 = 100.0         # required; the CORK recipes use 25 for H2O, 100 for other gases
 # sha256 = "..."           # optional: pins the fetched line file
 ```
 
@@ -184,5 +185,5 @@ python scripts/generate_cork_tables.py \
     --kind lw \
     --bands 10,500,1250,2500,3250 \
     --ngpt 2 \
-    --vmr 0.01
+    --mixture-molar-mass 0.028964
 ```
