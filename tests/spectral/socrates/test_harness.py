@@ -8,11 +8,12 @@ import pytest
 
 from scripts.spectral.socrates.harness import harness
 from tests.spectral.conftest import R_AIR, R_CO2, standard_column
+from tests.spectral.conftest import REPO as _REPO
 from tests.spectral.conftest import need as _need
 
 pytestmark = pytest.mark.socrates_harness
 
-REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+REPO = str(_REPO)  # repo root, from tests/spectral/conftest.py
 
 
 def test_ga9_lw_olr_reasonable(ref_files):
