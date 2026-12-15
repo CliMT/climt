@@ -8,6 +8,7 @@ for _key in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS", "NUME
 os.environ.setdefault("NUMBA_NUM_THREADS", os.environ["OMP_NUM_THREADS"])  
 
 import argparse
+import json
 import collections
 import datetime
 import time as walltime
@@ -861,9 +862,11 @@ def build_ocean(choice, sst_dataset, heat_convergence=None):
 
 
 def set_gases(state):
-    """The frozen GAS_MOLE_FRACTIONS, everywhere in the column."""
+    """The frozen GAS_MOLE_FRACTIONS, everywhere in the column, for the gases the
+    state holds (grey radiation has none)."""
     for name, value in GAS_MOLE_FRACTIONS.items():
-        state[name].values[...] = value
+        if name in state:
+            state[name].values[...] = value
 
 
 # ---- initial state ------------------------------------------------------------
@@ -1035,8 +1038,8 @@ def advance_one_step(state, dycore, boundary, land_ice, ocean):
 def check_ocean_on_boundary(ocean):
     """A coupled ocean holds part of an interval's forcing between boundaries,
     which a saved state would lose."""
-    if isinstance(ocean, CoupledSurface):
-        assert ocean.state_on_boundary(), "saving a state between ocean coupling boundaries"
+    if isinstance(ocean, CoupledSurface) and not ocean.state_on_boundary():
+        raise RuntimeError("saving a state between ocean coupling boundaries")
 
 
 def check_sane(state, day):
@@ -1056,7 +1059,27 @@ def is_checkpoint_time(t):
     return t.month in CHECKPOINT_MONTHS and t.day == 1 and t.hour == 0 and t.minute == 0
 
 
-def print_daily_report(state, day, seconds_elapsed):
+def check_run_config(ocean, heat_convergence, restart):
+    """A restart must use the ocean of the run it continues; a new run records it."""
+    path = os.path.join(OUT_DIR, 'run_config.json')
+    config = {'ocean': ocean,
+              'heat_convergence': os.path.abspath(heat_convergence) if heat_convergence else None}
+    if restart:
+        if not os.path.isfile(path):
+            raise SystemExit(f"--restart: no {path}, so the saved run's ocean is unknown")
+        with open(path) as f:
+            saved = json.load(f)
+        for key, value in config.items():
+            if saved.get(key) != value:
+                raise SystemExit(f"--restart: the run in {OUT_DIR} has {key}={saved.get(key)!r}, "
+                                 f"but this run has {value!r}; restart with the original --ocean "
+                                 "and --heat-convergence")
+    else:
+        with open(path, 'w') as f:
+            json.dump(config, f, indent=1)
+
+
+def print_daily_report(state, day, seconds_elapsed, closure=None):
     ts = state['surface_temperature'].values
     max_q = state['specific_humidity'].values.max() * 1000
     line = f"  day {day:4d}: Ts=[{ts.min():.1f},{ts.max():.1f}] K  max_q={max_q:.3f} g/kg  "
@@ -1065,6 +1088,8 @@ def print_daily_report(state, day, seconds_elapsed):
     if 'cloud_liquid_water_mixing_ratio' in state:
         condensate = state['cloud_liquid_water_mixing_ratio'].values + state['cloud_ice_mixing_ratio'].values
         line += f"max_qc+qi={condensate.max() * 1000:.3f} g/kg  "
+    if closure is not None:
+        line += f"ocean closure max|res|={closure:.1e} W/m2  "
     print(line + f"({seconds_elapsed:.0f}s)", flush=True)
 
 
@@ -1122,6 +1147,7 @@ def run(days, nx, ny, radiation='rrtmg', condensation=None, topography='real', r
         raise SystemExit(f"--ocean {ocean} needs deep_ocean_temperature in the start state: "
                          "give a start file with --start-from")
 
+    check_run_config(ocean, heat_convergence, restart)
     if restart:
         print(f"Resuming from day {start_day} ({os.path.basename(path)}), advancing {days} more days", flush=True)
         if topography != 'real':
@@ -1155,11 +1181,15 @@ def run(days, nx, ny, radiation='rrtmg', condensation=None, topography='real', r
     crash = CrashRecorder()
 
     t0 = walltime.time()
+    max_closure = None       # the day's largest |ocean energy residual|, W m-2
     for i in range(days * STEPS_PER_DAY):
         step = i + 1
         day = start_day + i // STEPS_PER_DAY + 1
         try:
             state = advance_one_step(state, dycore, boundary, land_ice, ocean_model)
+            if coupled and ocean_model.last_closure is not None:
+                max_closure = max(max_closure or 0.0, abs(ocean_model.last_closure))
+                ocean_model.last_closure = None
             crash.add(state, step)
             check_sane(state, day)
         except Exception as error:
@@ -1180,7 +1210,8 @@ def run(days, nx, ny, radiation='rrtmg', condensation=None, topography='real', r
             monthly_means.flush()    # partial month, so a restart from latest_state.nc continues it
             check_ocean_on_boundary(ocean_model)
             save_latest(state, day)
-            print_daily_report(state, day, walltime.time() - t0)
+            print_daily_report(state, day, walltime.time() - t0, max_closure)
+            max_closure = None
 
     daily_means.flush()
     monthly_means.flush()

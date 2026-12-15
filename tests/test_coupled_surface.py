@@ -523,3 +523,48 @@ def test_monthly_climatology_converts_units(tmp_path):
     path = write_climatology(tmp_path / "q.nc", state, monthly, units="kW m^-2")
     clim = MonthlyClimatology(path, "q", "prescribed_ocean_heat_convergence", "W m^-2")
     np.testing.assert_allclose(clim(datetime(2001, 5, 3)), 25.0, rtol=1e-12)
+
+
+def test_last_closure_codron_with_floor():
+    ocean_component = CodronOcean(minimum_temperature=FLOOR)
+    state, sea = _codron_state(ocean_component)
+    ocean = CoupledSurface(ocean_component, interval=HOUR)
+    assert ocean.last_closure is None
+    floor_seen = 0.0
+    closures = []
+    for k in range(1, 13):
+        _codron_forcing(state, k)
+        out = advance(state, ocean)
+        if k % 6 == 0:
+            floor_seen = max(floor_seen, values(out["ocean_freezing_floor_heat_flux"])[sea].max())
+            closures.append(ocean.last_closure)
+    assert floor_seen > 0.0, "the freezing floor must bind somewhere"
+    assert all(c is not None and abs(c) <= 1e-9 for c in closures), closures
+
+
+def test_last_closure_none_without_params():
+    stub = StubSurface()
+    state = atmosphere_state(component=stub)
+    ocean = CoupledSurface(stub, interval=HOUR)
+    for _ in range(6):
+        set_forcing(state, 40.0)
+        advance(state, ocean)
+    assert ocean.last_closure is None
+
+
+def test_monthly_climatology_float32_grid(tmp_path):
+    state = atmosphere_state()
+    lat = values(state["latitude"])[:, 0]
+    lon = values(state["longitude"])[0, :]
+    monthly = np.zeros((12,) + values(state["latitude"]).shape)
+    for coords, ok in (((lat.astype(np.float32), lon.astype(np.float32)), True),
+                       ((lat.astype(np.float32) + np.float32(0.5), lon.astype(np.float32)), False)):
+        ds = xr.Dataset({"q": (("month", "lat", "lon"), monthly)},
+                        coords={"month": np.arange(1, 13), "lat": coords[0], "lon": coords[1]})
+        ds["q"].attrs["units"] = "W m^-2"
+        clim = MonthlyClimatology(ds, "q", "prescribed_ocean_heat_convergence", "W m^-2")
+        if ok:
+            clim.check_grid(state)
+        else:
+            with pytest.raises(ValueError, match="grid"):
+                clim.check_grid(state)

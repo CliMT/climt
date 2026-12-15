@@ -82,9 +82,9 @@ class MonthlyClimatology(object):
         """Raise ValueError unless the file's lat/lon are the state's grid."""
         lat, lon = _grid_axes(state)
         same = (lat.shape == self.latitude.shape and lon.shape == self.longitude.shape
-                and np.allclose(lat, self.latitude, rtol=0, atol=1e-6)
+                and np.allclose(lat, self.latitude, rtol=0, atol=1e-4)
                 and np.allclose(np.mod(lon, 360.0), np.mod(self.longitude, 360.0),
-                                rtol=0, atol=1e-6))
+                                rtol=0, atol=1e-4))
         if not same:
             raise ValueError(
                 "MonthlyClimatology ({}): the file's grid ({} lat x {} lon) is not the "
@@ -155,6 +155,13 @@ class CoupledSurface(object):
     (``state_on_boundary()``), and a wrapper built fresh on the restored state
     continues bit for bit.
 
+    After each step ``last_closure`` holds, in W m^-2, the area-weighted mean
+    over ``area_type`` cells of
+    ``ρc (H1 ΔT1 + H2 ΔT2)/Δt − (F̄ + Q + floor)``: the layers' heat change less
+    the mean forcing ``F̄``, the prescribed heat convergence ``Q`` (if any) and
+    ``ocean_freezing_floor_heat_flux`` (if reported). It is None for a
+    component without ``_params`` (density, heat capacity, layer depths).
+
     Args:
         component (sympl.Stepper): The surface model, e.g. ``CodronOcean()``.
         interval (datetime.timedelta): Coupling interval; must divide one day.
@@ -189,6 +196,9 @@ class CoupledSurface(object):
         self._last = {}
         self._window_end = None
         self._last_added = None
+        #: Energy closure of the last step, W m^-2 (None before the first step,
+        #: or when the component does not expose its heat capacity).
+        self.last_closure = None
 
     def state_on_boundary(self):
         """True when no forcing is held: a checkpoint now restarts exactly."""
@@ -262,8 +272,60 @@ class CoupledSurface(object):
                 value = _canonical(state, name, spec)
             model.state[name] = value
         model.time = start
+        before = {name: np.array(model.state[name], dtype=np.float64)
+                  for name in ("surface_temperature", "deep_ocean_temperature")
+                  if name in model.state}
         model.step()
         self._last = {name: np.array(model.state[name]) for name in self._names}
+        self.last_closure = self._closure(state, before, area, area_dims)
+
+    def _closure(self, state, before, area, area_dims):
+        """Area-mean energy residual of the step just taken, W m^-2 (float64)."""
+        params = getattr(self.component, "_params", None)
+        names = ("surface_temperature", "deep_ocean_temperature")
+        if params is None or any(name not in before for name in names):
+            return None
+        model = self._model
+        dims = model.specs["surface_temperature"].dims
+        mask = _mask_for(area, area_dims, dims)
+        shape = before["surface_temperature"].shape
+        mask = np.ones(shape, bool) if mask is None else np.broadcast_to(mask, shape)
+        weights = self._cell_areas(state, dims, shape)
+        f64 = lambda name: np.asarray(model.state[name], dtype=np.float64)
+        dt = self.interval.total_seconds()
+        rho_c = float(params.sea_water_density) * float(params.sea_water_heat_capacity)
+        storage = rho_c * (
+            float(params.mixed_layer_depth)
+            * (f64("surface_temperature") - before["surface_temperature"])
+            + float(params.deep_layer_depth)
+            * (f64("deep_ocean_temperature") - before["deep_ocean_temperature"])) / dt
+        supplied = f64("surface_net_downward_heat_flux")
+        for name in ("prescribed_ocean_heat_convergence", "ocean_freezing_floor_heat_flux"):
+            if name in model.state:
+                supplied = supplied + f64(name)
+        w = np.where(mask, weights, 0.0)
+        return float(np.sum(w * (storage - supplied)) / np.sum(w))
+
+    def _cell_areas(self, state, dims, shape):
+        """Cell areas on ``dims``: the component's own grid areas if it has them
+        (the measure its transports conserve), else the state's ``cell_area``,
+        else cos(latitude)."""
+        grid = getattr(self.component, "_grid", None)
+        if grid is not None and getattr(grid, "area", None) is not None and \
+                tuple(dims) == ("lat", "lon"):
+            area = np.asarray(grid.area, dtype=np.float64)
+            area = area[::-1] if getattr(grid, "flipped", False) else area
+            if area.shape == shape:
+                return area
+        if "cell_area" in state:
+            return np.asarray(_canonical(state, "cell_area", _Spec(dims, shape, "m^2")),
+                              dtype=np.float64)
+        lat, _ = _grid_axes(state)
+        coslat = np.cos(np.radians(lat))
+        index = list(dims).index("lat")
+        reshape = [1] * len(shape)
+        reshape[index] = coslat.size
+        return np.broadcast_to(coslat.reshape(reshape), shape).astype(np.float64)
 
     def _fed(self, name, array, dims, units, spec, area, area_dims):
         """A forcing or prescribed field in canonical form, 0 off the area type."""
@@ -328,6 +390,11 @@ class CoupledSurface(object):
             out[name] = backend.create_quantity(value, name=name, units=spec.units,
                                                 dims=spec.dims)
         return out
+
+
+class _Spec(object):
+    def __init__(self, dims, shape, units):
+        self.dims, self.shape, self.units = tuple(dims), tuple(shape), units
 
 
 def _canonical(state, name, spec):
