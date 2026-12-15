@@ -526,7 +526,7 @@ def test_toy_build_writes_a_table(tmp_path, monkeypatch):
         assert nc.variables["k_coefficients"].shape == (1, 2, 2, 2, 2)
     assert attrs["source"] == "spectral:toy_lw"
     assert attrs["build_command"].startswith("python -m scripts.spectral build ")
-    assert attrs["recipe_sha256"] == hashlib.sha256(open(recipe_path, "rb").read()).hexdigest()
+    assert attrs["recipe_sha256"] == hashlib.sha256(Path(recipe_path).read_bytes()).hexdigest()
     assert attrs["numba_threads"] == 1
 
 

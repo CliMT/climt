@@ -1,6 +1,7 @@
 """choose_gas_order.py on the Task 1 harness reproduces the 2026-12-13 gas
 order found with the prototype overlap harness (changes.json)."""
 import importlib.util
+from pathlib import Path
 import json
 import sys
 
@@ -32,7 +33,7 @@ def test_trappist_lw_gas_order(ref_files, tmp_path):
     write_reordered(need(ref_files["trappist_lw"]), h2o_first,
                     lambda b, idx: sorted(idx))           # 1 = H2O, 2 = CO2
     changes, table = mod.choose(h2o_first, "lw", mod.COLUMNS["earthlike"])
-    expected = json.load(open(GAS_ORDER / "changes.json"))["tr_lw"]
+    expected = json.loads(Path(GAS_ORDER / "changes.json").read_text())["tr_lw"]
     assert sorted(changes) == sorted(int(b) for b in expected) == [6, 7, 8, 9, 17]
     assert all(order == ["CO2", "H2O"] for order in changes.values())
     assert set(table) == set(range(1, 18))

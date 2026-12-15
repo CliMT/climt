@@ -12,7 +12,8 @@ def _block4_span(lines):
     return s, e
 
 def read_block4(path):
-    lines = open(path).read().split("\n")
+    with open(path) as f:
+        lines = f.read().split("\n")
     s, e = _block4_span(lines)
     version = int(re.search(r"VERSION =\s+(\d+)", lines[s], re.I).group(1))
     body = lines[s + 6:e]          # header line + 5 text lines (read as '(////)' after the header)
@@ -42,7 +43,8 @@ def write_reordered(src, dst, order_of_band):
         for k in range(0, len(new), 12):
             out.append(" " * 5 + "".join(f"  {g:3d}" for g in new[k:k + 12]))
     lines[s + 6:e] = out
-    open(dst, "w").write("\n".join(lines))
+    with open(dst, "w") as f:
+        f.write("\n".join(lines))
     shutil.copyfile(src + "_k", dst + "_k")
     return [(b, order_of_band(b, idx) if n > 0 else idx) for b, n, _, idx, _ in bands]
 

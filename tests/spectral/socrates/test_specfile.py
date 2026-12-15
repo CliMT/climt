@@ -1,4 +1,5 @@
 import os
+from pathlib import Path
 import re
 
 import numpy as np
@@ -195,7 +196,7 @@ def test_write_is_atomic(ref_files, tmp_path, monkeypatch):
     path = str(tmp_path / "sp")
     sf.write_spectral_file(spec, path)
     assert sorted(os.listdir(tmp_path)) == ["sp", "sp_k"]
-    old = open(path).read(), open(path + "_k").read()
+    old = Path(path).read_text(), Path(path + "_k").read_text()
     calls = []
 
     def boom(src, dst):
@@ -206,5 +207,5 @@ def test_write_is_atomic(ref_files, tmp_path, monkeypatch):
     with pytest.raises(OSError):
         sf.write_spectral_file(spec, path)
     assert calls[0] == path + "_k"
-    assert (open(path).read(), open(path + "_k").read()) == old
+    assert (Path(path).read_text(), Path(path + "_k").read_text()) == old
     assert sorted(os.listdir(tmp_path)) == ["sp", "sp_k"]

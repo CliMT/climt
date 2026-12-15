@@ -1,6 +1,7 @@
 """Build provenance (wave B): cache keys pinned, line-data digests and code
 state in the log and cache meta, warnings logged, .par coverage checked."""
 import json
+from pathlib import Path
 import os
 import textwrap
 import tomllib
@@ -77,7 +78,7 @@ def test_build_log_and_meta(tmp_path, monkeypatch, synthetic_hitran):
     out = str(tmp_path / "out")
     with pytest.warns(UserWarning, match="does not cover"):
         B.build(r, out)
-    log = json.load(open(os.path.join(out, "sp_lw_toy_co2.build.json")))
+    log = json.loads(Path(os.path.join(out, "sp_lw_toy_co2.build.json")).read_text())
     assert len(log["line_data"]["CO2"]["sha256"]) == 64
     assert log["line_data_by_band"]["CO2"]["2"]["sha256"] == B._file_digest(str(par))
     assert any("does not cover" in w for w in log["warnings"])
@@ -102,6 +103,6 @@ def test_fit_warnings_logged_and_cached(tmp_path, monkeypatch, synthetic_hitran)
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
             B.build(r, out)
-        w = json.load(open(log_path))["warnings"]
+        w = json.loads(Path(log_path).read_text())["warnings"]
         assert "CO2 band 1: optimal_k: ill-conditioned" in w
         assert "CO2 band 2: optimal_k: ill-conditioned" in w

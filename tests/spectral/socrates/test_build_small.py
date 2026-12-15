@@ -1,5 +1,6 @@
 """End-to-end build of a toy spectral file (build.py), checked in SOCRATES."""
 import json
+from pathlib import Path
 import os
 import textwrap
 
@@ -66,16 +67,16 @@ def test_build_two_band_toy(tmp_path, synthetic_hitran):
     assert np.isfinite(olr) and np.isfinite(olr0)
     assert olr0 - olr > 1.0
 
-    log = json.load(open(os.path.join(out, "sp_lw_toy_co2.build.json")))
+    log = json.loads(Path(os.path.join(out, "sp_lw_toy_co2.build.json")).read_text())
     assert [b["band"] for b in log["bands"]] == [1, 2]
     assert os.path.exists(os.path.join(out, "cache", "CO2_b1.npz"))
 
     # A rebuild reuses the cache and writes the same file.
-    text = open(path).read() + open(path + "_k").read()
+    text = Path(path).read_text() + Path(path + "_k").read_text()
     build(recipe, out)
-    log = json.load(open(os.path.join(out, "sp_lw_toy_co2.build.json")))
+    log = json.loads(Path(os.path.join(out, "sp_lw_toy_co2.build.json")).read_text())
     assert all(a["cached"] for b in log["bands"] for a in b["absorbers"])
-    assert open(path).read() + open(path + "_k").read() == text
+    assert Path(path).read_text() + Path(path + "_k").read_text() == text
 
 
 @pytest.mark.socrates_harness
@@ -90,7 +91,7 @@ def test_cache_miss_when_fit_input_changes(tmp_path, synthetic_hitran):
     def cached(text):
         rpath.write_text(textwrap.dedent(text))
         build(Recipe.load(str(rpath)), out, bands=[1])
-        return [a["cached"] for b in json.load(open(log_path))["bands"]
+        return [a["cached"] for b in json.loads(Path(log_path).read_text())["bands"]
                 for a in b["absorbers"]]
 
     assert cached(TOY) == [False]

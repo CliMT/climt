@@ -51,7 +51,7 @@ def _code_mentions(path):
 
 
 def test_linepyline_only_in_comments():
-    res = subprocess.run(["git", "grep", "-l", "linepyline", "--", "scripts/spectral/**/*.py",
+    res = subprocess.run(["git", "grep", "-l", "--untracked", "linepyline", "--", "scripts/spectral/**/*.py",
                           "scripts/spectral/*.py"], cwd=REPO, capture_output=True, text=True)
     assert res.returncode in (0, 1), res.stderr
     bad = {f: _code_mentions(REPO / f) for f in res.stdout.split()}

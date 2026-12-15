@@ -1,6 +1,7 @@
 """HITRAN fetch and cache (scripts/spectral/data/hitran.py). hapi.fetch_by_ids
 is faked throughout: no test touches the network."""
 import hashlib
+from pathlib import Path
 import json
 import os
 
@@ -46,13 +47,13 @@ def fake(tmp_path, monkeypatch):
 
 
 def _sha(path):
-    return hashlib.sha256(open(path, "rb").read()).hexdigest()
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
 def test_fetch_writes_par_and_sidecar(fake, tmp_path):
     path = hitran.fetch_lines("CO2", 500.0, 800.0)
     assert path.suffix == ".par" and path.parent == tmp_path / "cache"
-    side = json.loads(open(str(path) + ".json").read())
+    side = json.loads(Path(str(path) + ".json").read_text())
     for k in ("gas", "nu_min", "nu_max", "isotopologues", "fetched_utc", "hapi_version",
               "sha256", "source", "hitran_edition"):
         assert k in side
@@ -61,7 +62,7 @@ def test_fetch_writes_par_and_sidecar(fake, tmp_path):
     assert side["gas"] == "CO2" and side["isotopologues"] == "all"
     assert isinstance(side["hitran_edition"], str)
     assert hitran.provenance(path) == side
-    assert all(len(r.rstrip("\n")) == 160 for r in open(path))
+    assert all(len(r.rstrip("\n")) == 160 for r in Path(path).read_text().splitlines(True))
 
 
 def test_cache_hit_no_network(fake):

@@ -1,5 +1,6 @@
 """Continua (CIA, MT_CKD H2O) and UV/visible cross-sections."""
 import numpy as np
+from pathlib import Path
 import pytest
 
 from tests.spectral.conftest import SPECTRAL_REF_DIR, SOCRATES_SRC, need
@@ -123,7 +124,7 @@ def test_n2n2_band16_fit_non_negative():
 
 
 def _raw_cia_values(path):
-    lines = open(path).read().splitlines()
+    lines = Path(path).read_text().splitlines()
     out, i = [], 0
     while i < len(lines):
         if not lines[i].strip():
