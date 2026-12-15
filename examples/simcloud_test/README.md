@@ -5,7 +5,7 @@ Scripts used to test SimCloud in full GCM runs with the GFS dynamical core
 
 | Script | What it does |
 |---|---|
-| `amip_runs.py` | AMIP-style runs: real land, observed SST (climt's `DataOcean`), RRTMG with SimCloud, Sundqvist or Grundner clouds (`--clouds`), or grey radiation (`--radiation grey`). Writes snapshots, daily and monthly means, and restartable checkpoints. |
+| `amip_runs.py` | AMIP-style runs: real land, observed SST (climt's `DataOcean`) or a coupled slab/Codron ocean (`--ocean`, from a `--start-from` file), RRTMG with SimCloud, Sundqvist or Grundner clouds (`--clouds`), or grey radiation (`--radiation grey`). Writes snapshots, daily and monthly means, and restartable checkpoints. |
 | `diagnose_crash.py` | After a run of `amip_runs.py` has stopped with a `crash_dump.nc`, re-runs the steps before the crash from the run's `latest_state.nc` and prints, for one column, what each physics component and the dynamics did to temperature and humidity at every step. |
 | `rest_test.py` | Atmosphere at rest over real, smoothed or flat topography with the dynamical core only (after DCMIP 2012 test 2-0): measures how much spurious wind the dycore makes over mountains. |
 | `run_aquaplanet.py` | Aquaplanet with a slab ocean, RRTMG and SimCloud, daily-mean insolation. Writes to `aquaplanet_run_output/` next to the script. |
@@ -79,3 +79,30 @@ potential rate over sea, so the sea needs no soil moisture of its own.
 
 `SimpleBoundaryLayer` is run with `diffuse='temperature'`, matching the
 original runs; climt's default is now to mix dry static energy.
+
+### Oceans in `amip_runs.py` (`--ocean`)
+
+The ocean is one line, `build_ocean`, called as `state.update(ocean(state))`
+after each step's time advance. The coupled oceans are `CodronOcean` wrapped in
+`CoupledSurface` (hourly coupling on the mean surface forcing), all with a
+freezing floor of 271.35 K.
+
+| `--ocean` | Ocean | Needs |
+|---|---|---|
+| `data` (default) | `DataOcean`: observed monthly SST climatology | nothing |
+| `slab` | `CodronOcean` with Ekman, GM, diffusion and convective adjustment off | `--start-from` |
+| `slab-fixed` | as `slab`, plus a prescribed monthly mixed-layer heat convergence | `--start-from`, `--heat-convergence FILE` |
+| `codron` | `CodronOcean`, Case 7b defaults | `--start-from` |
+
+`--start-from FILE` starts a new run (day 0, outputs in `--out-dir` cleared)
+from the last state in a file written by the driver (`checkpoints.nc` or
+`latest_state.nc`), keeping its time, mass and topography; `--restart`
+instead continues the run already in `--out-dir`. A coupled ocean needs
+`deep_ocean_temperature` in that state; the driver does not invent one.
+The `--heat-convergence` file holds `ocean_mixed_layer_heat_convergence`
+(W m-2) on `(month=12, lat, lon)`, on the model grid.
+
+Every Earth run uses the same frozen atmosphere constants at the top of the
+script: `SOLAR_CONSTANT` (1361 W m-2), `GAS_MOLE_FRACTIONS` (1991-2020 NOAA
+GML global means, sources in `GAS_SOURCES`) and `SIMCLOUD_QCL_VAL`. The run
+log's header prints them with the `--ocean` choice.
