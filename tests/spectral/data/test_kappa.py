@@ -206,3 +206,13 @@ def test_bad_arguments(fake_lines, change, match):
               p_grid=P_GRID, nu_grid=NU, lines={"CO2": CO2})
     with pytest.raises(ValueError, match=match):
         kappa.kappa_grid(**{**kw, **change})
+
+
+def test_line_range_starts_at_zero(fake_lines):
+    """Lines are requested from 0 cm-1 when the grid minus the cut-off would
+    go below it (no line has a negative centre; HITRANonline needs numin >= 0)."""
+    nu = 10.0 + DNU * np.arange(50)
+    kappa.kappa_grid(composition={"CO2": 4e-4}, background_gas="air", T_grid=T_GRID,
+                     p_grid=P_GRID, nu_grid=nu, lines={"CO2": CO2}, mtckd=False)
+    assert fake_lines[0]["nu_min"] == 0.0
+    assert fake_lines[0]["nu_max"] == nu[-1] + 100.0

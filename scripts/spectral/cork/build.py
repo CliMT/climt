@@ -107,7 +107,7 @@ def resolve_data(recipe):
     hi = max(float(kw["nu_grid"][-1]) for kw in calls)
     pinned, attrs = {}, {}
     for g, s in recipe.lines.items():
-        path = hitran.fetch_lines(g, lo - s.cutoff_cm1, hi + s.cutoff_cm1,
+        path = hitran.fetch_lines(g, max(0.0, lo - s.cutoff_cm1), hi + s.cutoff_cm1,
                                   isotopologues=s.isotopologues, sha256=s.sha256)
         side = hitran.provenance(path)
         pinned[g] = s._replace(sha256=side["sha256"])

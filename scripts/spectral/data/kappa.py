@@ -25,7 +25,7 @@ multiplies by the column mass, and has the shape and units of the sampler it
 replaces (``scripts/spectral/cork/kappa_sampling.py``, deleted in plan Task 8).
 
 Line lists are loaded once per gas per call, over the grid widened by the
-gas's cut-off, from HITRANonline through the cache of ``hitran.fetch_lines``
+gas's cut-off (from 0 cm-1 at the lowest), from HITRANonline through the cache of ``hitran.fetch_lines``
 (all isotopologues unless the settings say otherwise).
 """
 from __future__ import annotations
@@ -186,7 +186,7 @@ def kappa_grid(*, composition: dict[str, float], background_gas: str | None,
     for g in absorbers:
         s = lines[g]
         line_lists[g] = lines_mod.load_lines(
-            g, nu0 - s.cutoff_cm1, nu[-1] + s.cutoff_cm1, "hitran",
+            g, max(0.0, nu0 - s.cutoff_cm1), nu[-1] + s.cutoff_cm1, "hitran",
             isotopologues=s.isotopologues, sha256=s.sha256)
     use_mtckd = mtckd and "H2O" in absorbers
 

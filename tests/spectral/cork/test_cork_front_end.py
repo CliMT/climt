@@ -558,8 +558,8 @@ def test_build_records_data_provenance(tmp_path, monkeypatch):
     assert len(fetch.calls) == 2                        # one fetch per gas
     assert len(calls) == 1
     for gas, cut in (("CO2", 100.0), ("H2O", 25.0)):
-        par = hitran.fetch_lines(gas, 10.0 - cut, 100.0 + cut)   # the cached file
-        side = json.loads(open(str(par) + ".json").read())
+        par = hitran.fetch_lines(gas, max(0.0, 10.0 - cut), 100.0 + cut)  # the cached file
+        side = json.loads(Path(str(par) + ".json").read_text())
         assert attrs[f"lines_{gas}_file"] == par.name
         assert attrs[f"lines_{gas}_sha256"] == side["sha256"]
         assert attrs[f"lines_{gas}_fetched_utc"] == side["fetched_utc"]
@@ -581,7 +581,8 @@ def test_resolved_line_files_cover_every_call(table, monkeypatch, tmp_path):
     """``resolve_data`` fetches each gas once over a range that covers every
     kappa call's grid widened by the cut-off, so no call needs another file
     (with the sha256 pinned, it would find none). Hab1 SW is sampled in two
-    pieces whose last point lies a rounding error above the one-piece grid's."""
+    pieces whose last point lies a rounding error above the one-piece grid's.
+    Earth LW starts at 10 cm-1, so its ranges start at 0, not below."""
     from scripts.spectral.data import hitran
     recipe = _load(table)
     fetched = {}
@@ -598,7 +599,8 @@ def test_resolved_line_files_cover_every_call(table, monkeypatch, tmp_path):
     for kw in build_mod.kappa_call_args(pinned):
         for gas, s in kw["lines"].items():
             lo, hi = fetched[gas]
-            assert lo <= kw["nu_grid"][0] - s.cutoff_cm1
+            assert lo == max(0.0, lo)
+            assert lo <= max(0.0, kw["nu_grid"][0] - s.cutoff_cm1)
             assert hi >= kw["nu_grid"][-1] + s.cutoff_cm1
             assert s.sha256 == "0" * 64
 
