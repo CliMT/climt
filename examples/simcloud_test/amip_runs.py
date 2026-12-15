@@ -42,6 +42,7 @@ from climt import (RRTMGShortwave,
                    GrundnerCloudCover,
                    InCloudWaterPath,
                    LagrangianPressureTendency,
+                   LandIce,
                    SurfaceSpecificHumidity,
                    DiagnosticAsTendency,
                    Frierson06LongwaveOpticalDepth,
@@ -84,6 +85,15 @@ SOIL_MOISTURE_MAX = 0.15     # m, BucketHydrology's default bucket size
 SOIL_LAYER_THICKNESS = 1.0   # m; climt's default of 50 m stores dry-season heat for weeks (notes, finding 6)
 ALBEDO_VALUES = {'sea': 0.07, 'land': 0.20, 'land_ice': 0.60}
 GREY_ALBEDO_VALUES = {'sea': 0.31, 'land': 0.31, 'land_ice': 0.60}
+RRTMG_ALBEDOS = ('surface_albedo_for_direct_shortwave', 'surface_albedo_for_diffuse_shortwave',
+                 'surface_albedo_for_direct_near_infrared', 'surface_albedo_for_diffuse_near_infrared')
+
+# Land ice (LandIceColumns): BucketHydrology only steps 'land' cells, so without
+# this the ice sheets would keep their initial surface temperature for ever.
+LAND_ICE_THICKNESS = 100.0          # m: cannot melt through in centuries
+LAND_ICE_LEVELS = 2000              # 0.05 m layers (LandIce uses dz = thickness / levels); see LandIceColumns
+LAND_ICE_ALBEDO = 0.6               # bare ice, also while melting
+LAND_ICE_START_TEMPERATURE = 250.0  # K, the whole column at the start, and its base throughout
 
 # The GFS dycore rescales surface pressure so its global mean stays at climt's
 # reference_air_pressure, so this sets the atmosphere's mass (Earth: ~985 hPa).
@@ -247,6 +257,7 @@ def daily_fields(state):
         'surface_lw_down': (lw_dn[0], 'W m-2'),
         'surface_lw_up': (lw_up[0], 'W m-2'),
         'water_vapour_path': ((get('specific_humidity', 'kg/kg') * layer_mass).sum(axis=0), 'kg m-2'),
+        'land_ice_ground_heat_flux': (get('land_ice_ground_heat_flux', 'W m^-2'), 'W m-2'),
     }
 
     if 'upwelling_shortwave_flux_in_air_assuming_clear_sky' in state:      # RRTMG
@@ -566,6 +577,75 @@ class OpticalDepth(TendencyComponent):
         return {}, self._frierson.array_call(state)
 
 
+class LandIceColumns:
+    """climt's LandIce, stepped on the land-ice columns (Antarctica, Greenland) only.
+
+    It is applied to those columns alone because LandIce writes a surface
+    temperature for every column it is given. Each column is LAND_ICE_THICKNESS
+    of ice with no snow, its base held at LAND_ICE_START_TEMPERATURE. The
+    column temperatures live in the model state as land_ice_column_temperature
+    (ice levels, land-ice columns), so checkpoints carry them; a state saved
+    without them starts its ice from LAND_ICE_START_TEMPERATURE.
+
+    The layers must be thin. The surface fluxes are computed from the previous
+    step's surface temperature, and LandIce's top node behaves like a skin,
+    Ts = T_below + F dz / k, so an error in Ts is multiplied every step by
+    (dF/dTs) dz / k: about 20 W m^-2 K^-1 x 0.5 m / 2.2 W m^-1 K^-1 = 4.5 with
+    0.5 m layers (Ts went 277, 230, 328, 91 K within a day over Greenland),
+    and about 0.5 with 0.05 m layers.
+
+    The albedo stays LAND_ICE_ALBEDO while melting (LandIce's default melt
+    albedo is 0.2): no snowfall brightens a melted surface again, and the
+    isothermal 288 K start otherwise locks Antarctica into melting in its first
+    summer.
+    """
+    FLUXES = ('downwelling_shortwave_flux_in_air', 'upwelling_shortwave_flux_in_air',
+              'downwelling_longwave_flux_in_air', 'upwelling_longwave_flux_in_air')
+
+    def __init__(self, state):
+        self.mask = np.asarray(state['area_type'].values).astype(str) == 'land_ice'
+        self.n = int(self.mask.sum())
+        self.ice = LandIce(maximum_snow_ice_height=10 * LAND_ICE_THICKNESS,
+                           albedo_ice=LAND_ICE_ALBEDO, albedo_melt=LAND_ICE_ALBEDO)
+        self.thickness = np.full(self.n, LAND_ICE_THICKNESS)
+        self.heights = np.repeat(np.linspace(0.0, LAND_ICE_THICKNESS, LAND_ICE_LEVELS)[:, None], self.n, axis=1)
+        self.conductivity = get_constant('thermal_conductivity_of_solid_phase_as_ice', 'W/m/degK')
+        if 'land_ice_column_temperature' not in state:
+            state['land_ice_column_temperature'] = DataArray(
+                np.full((LAND_ICE_LEVELS, self.n), LAND_ICE_START_TEMPERATURE),
+                dims=('land_ice_levels', 'land_ice_columns'), attrs={'units': 'K'})
+            state['surface_temperature'].values[self.mask] = LAND_ICE_START_TEMPERATURE
+        if 'land_ice_ground_heat_flux' not in state:
+            like = state['surface_temperature']
+            state['land_ice_ground_heat_flux'] = DataArray(np.zeros(like.shape), dims=like.dims,
+                                                           attrs={'units': 'W m^-2'})
+
+    def step(self, state, timestep):
+        m = self.mask
+        temperature = state['land_ice_column_temperature'].values
+        raw = {name: state[name].to_units('W m^-2').values[:, m].T for name in self.FLUXES}
+        for name in ('surface_upward_sensible_heat_flux', 'surface_upward_latent_heat_flux'):
+            raw[name] = state[name].to_units('W m^-2').values[m]
+        raw.update({
+            'land_ice_thickness': self.thickness.copy(),
+            'surface_snow_thickness': np.zeros(self.n),
+            'area_type': np.full(self.n, 'land_ice'),
+            'snow_and_ice_temperature': temperature.copy(),
+            'soil_surface_temperature': np.full(self.n, LAND_ICE_START_TEMPERATURE),
+            'height_on_ice_interface_levels': self.heights.copy(),
+        })
+        diagnostics, outputs = self.ice.array_call(raw, timestep)
+        temperature[...] = outputs['snow_and_ice_temperature']
+        self.thickness = outputs['land_ice_thickness']
+        state['surface_temperature'].values[m] = outputs['surface_temperature']
+        for name in RRTMG_ALBEDOS:            # grey runs have none: TransparentShortwave uses GREY_ALBEDO_VALUES
+            if name in state:
+                state[name].values[m] = diagnostics['surface_albedo_for_direct_shortwave']
+        dz = LAND_ICE_THICKNESS / LAND_ICE_LEVELS
+        # upward heat flux into the top layer from the ice below
+        state['land_ice_ground_heat_flux'].values[m] = self.conductivity * (temperature[-2] - temperature[-1]) / dz
+
+
 CLOUD_SCHEMES = ('simcloud', 'sundqvist', 'grundner')
 CLOUD_TRACERS = ('cloud_liquid_water_mixing_ratio', 'cloud_ice_mixing_ratio')
 
@@ -809,10 +889,11 @@ def apply_boundary_forcing(state, boundary):
     state.update(boundary['data_ocean'](state))
 
 
-def advance_one_step(state, dycore, boundary):
+def advance_one_step(state, dycore, boundary, land_ice):
     apply_boundary_forcing(state, boundary)
     diagnostics, state = dycore(state, MODEL_TIME_STEP)
     state.update(diagnostics)
+    land_ice.step(state, MODEL_TIME_STEP)
     state['time'] += MODEL_TIME_STEP
     return state
 
@@ -890,6 +971,7 @@ def run(days, nx, ny, radiation='rrtmg', condensation=None, topography='real', r
         state = fresh_state(dycore, boundary['land_mask'], nx, ny, topography)
         start_day = 0
 
+    land_ice = LandIceColumns(state)
     surface_dims = tuple(state['surface_temperature'].dims)
     level_dims = tuple(state['air_temperature'].dims)    # every monthly field is on the mid levels
     daily_means = PeriodMeans(DAILY_PATH, daily_fields,
@@ -904,7 +986,7 @@ def run(days, nx, ny, radiation='rrtmg', condensation=None, topography='real', r
         step = i + 1
         day = start_day + i // STEPS_PER_DAY + 1
         try:
-            state = advance_one_step(state, dycore, boundary)
+            state = advance_one_step(state, dycore, boundary, land_ice)
             crash.add(state, step)
             check_sane(state, day)
         except Exception as error:
