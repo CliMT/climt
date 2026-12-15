@@ -16,6 +16,14 @@ One recipe builds one table (LW or SW). Recipes use the unified format of
     kind = "stellar"
     file = "../../../../climt/_data/cork/stellar_spectra/sun.npz"
 
+    [lines.CO2]                     # one table per absorber: composition, H2O, CO2 axes
+    cutoff_cm1 = 100.0              # lines cut this far from their centre
+    line_profile = "voigt"          # or "co2_perrin_hartmann_1989" (CO2 only)
+    isotopologues = "all"           # default; or [1, 2, ...] (HITRAN local numbers)
+    sha256 = "..."                  # optional: pin the fetched line file
+    [lines.H2O]
+    cutoff_cm1 = 25.0
+
     [continua.N2-N2]                # collision-induced absorption, added to kappa
     source = "hitran_cia"
     file = "../../../../climt/_data/cork/cia/N2-N2_2021.cia"
@@ -25,8 +33,6 @@ One recipe builds one table (LW or SW). Recipes use the unified format of
     [cork]
     ngpt = 8                        # g-points per band
     dnu_cm1 = 0.1                   # line-by-line resolution
-    line_shape = "pseudovoigt"      # linepyline: "lorentz" | "voigt" | "pseudovoigt"
-    binning = false                 # linepyline's line-width binning
     background_gas = "N2"           # "air" | "N2" | "none"
     composition = {CO2 = 0.9532}    # absorbers at fixed VMR
     T_grid_K = {linspace = [100.0, 320.0, 10]}
@@ -38,7 +44,7 @@ One recipe builds one table (LW or SW). Recipes use the unified format of
     toa_irradiance_W_m2 = 1361.0    # sw only
     mean_molar_mass_g = 43.34       # sw only (Rayleigh)
     rayleigh_refractivity = 4.50e-4 # sw only (Rayleigh)
-    source_attr = "linepyline:mars" # netCDF ``source`` (default "spectral:<recipe stem>")
+    source_attr = "spectral:mars_lw"  # netCDF ``source`` (default "spectral:<recipe stem>")
     kappa_range_cm1 = [500.0, 50000.0]  # sample kappa over this range (default: the bands)
     kappa_dtype = "float32"         # hold kappa as float32 before the k-fit (default float64)
     kappa_split_cm1 = 14000.0       # sample kappa in two pieces, split here
@@ -47,10 +53,16 @@ A grid is a list of values, or ``{linspace = [a, b, n]}``,
 ``{logspace = [a, b, n]}`` (``np.logspace``) or ``{log10 = [x, ...]}``
 (``10.0 ** x``); each gives exactly the array numpy gives.
 
-Stage 1 of the unified builder (docs/superpowers/plans/2026-12-14-unified-
-spectral-builder.md) still samples kappa with linepyline, so ``[lines]`` is not
-used by CORK recipes yet and is refused; ``line_shape`` and ``binning`` are
-linepyline's options.
+Kappa comes from the shared line-by-line engine (``scripts.spectral.data.
+kappa.kappa_grid``): lines fetched from HITRANonline (``source = "hitran"``,
+the only source CORK takes), Voigt profile, cut at ``cutoff_cm1``. Every
+absorber (each ``composition`` gas, H2O with ``h2o_vmr_grid``, CO2 with
+``co2_vmr_grid``) has exactly one ``[lines.GAS]`` table. Each gas's lines are
+self-broadened by its own VMR. When MT_CKD is added, each H2O line's value at
+its cut-off is removed (``LineSettings.subtract_cutoff``), as MT_CKD counts
+it as continuum; the build sets that from ``include_mtckd_continuum``.
+SOCRATES-only line keys (``source_by_band``, ``self_broadening_fractions``,
+``bands``, ``[lines.GAS.socrates]``) are refused.
 
 Relative paths resolve against the recipe's directory (``socrates:`` and
 ``ref:`` prefixes as in SOCRATES recipes).
@@ -64,21 +76,29 @@ from pathlib import Path
 
 import numpy as np
 
+from ..data.kappa import LineSettings
+from ..data.lines import HITRAN_MOLECULE_ID
 from ..recipe import check_keys, check_shared, read
 from ..socrates.recipe import resolve_path
 
 CORK_KEYS = frozenset({
-    "ngpt", "dnu_cm1", "line_shape", "binning", "background_gas", "composition",
+    "ngpt", "dnu_cm1", "background_gas", "composition",
     "T_grid_K", "p_grid_Pa", "h2o_vmr_grid", "co2_vmr_grid", "include_mtckd_continuum",
     "decouple_continuum", "toa_irradiance_W_m2", "mean_molar_mass_g",
     "rayleigh_refractivity", "source_attr", "kappa_range_cm1", "kappa_dtype",
     "kappa_split_cm1",
 })
-REQUIRED = ("ngpt", "dnu_cm1", "line_shape", "binning", "background_gas", "composition",
-            "T_grid_K", "p_grid_Pa")
+REQUIRED = ("ngpt", "dnu_cm1", "background_gas", "composition", "T_grid_K", "p_grid_Pa")
 SW_ONLY = ("toa_irradiance_W_m2", "mean_molar_mass_g", "rayleigh_refractivity")
 CIA_KEYS = frozenset({"vmr"})
-LINE_SHAPES = ("lorentz", "voigt", "pseudovoigt")
+# [lines.GAS] keys CORK reads; the other shared line keys are SOCRATES's.
+CORK_LINE_KEYS = frozenset({"source", "cutoff_cm1", "line_profile", "isotopologues", "sha256"})
+LINE_PROFILES = {"voigt": None, "co2_perrin_hartmann_1989": "co2_perrin_hartmann_1989"}
+# Keys of the stage-1 schema (linepyline's sampler options), refused with where they went.
+_GONE = {
+    "line_shape": "the line profile is [lines.GAS] line_profile",
+    "binning": "the shared engine samples every line on the dnu_cm1 grid",
+}
 BACKGROUNDS = {"air": "air", "N2": "N2", "none": None}
 KAPPA_DTYPES = ("float64", "float32")
 GRID_FORMS = ("linspace", "logspace", "log10")
@@ -127,8 +147,7 @@ class CorkRecipe:
     band_edges: np.ndarray          # (nband + 1,) cm-1
     ngpt: int
     dnu_cm1: float
-    line_shape: str
-    binning: bool
+    lines: dict[str, LineSettings]  # one per absorber (see module docstring)
     background_gas: str | None
     composition: dict[str, float]
     T_grid: np.ndarray              # K
@@ -190,6 +209,13 @@ class CorkRecipe:
                              "dispatches on format)")
         kind = raw["kind"]
         c = raw["cork"]
+        for k, hint in _GONE.items():
+            if k in c:
+                raise ValueError(
+                    f"recipe {path}: cork.{k} was an option of the old kappa sampler, which "
+                    f"CORK no longer uses ({hint}). Kappa comes from the shared line-by-line "
+                    "engine: give each absorber a [lines.GAS] table with cutoff_cm1 (and "
+                    "line_profile).")
         check_keys(c, CORK_KEYS, "cork")
         for k in REQUIRED:
             if k not in c:
@@ -200,13 +226,6 @@ class CorkRecipe:
             if kind == "lw" and k in c:
                 raise ValueError(f"cork.{k} is only used by sw recipes")
 
-        # ---- sections CORK does not read in stage 1
-        for name in raw.get("lines", {}):
-            raise ValueError(
-                f"recipe {path}: [lines.{name}]: CORK recipes take their absorbers from "
-                "[cork] composition, h2o_vmr_grid and co2_vmr_grid, with linepyline's "
-                "line data, until CORK moves to the shared line-by-line engine (plan "
-                "Task 8)")
         if "rayleigh" in raw:
             raise ValueError("[rayleigh]: CORK takes Rayleigh scattering from "
                              "cork.mean_molar_mass_g and cork.rayleigh_refractivity")
@@ -280,9 +299,7 @@ class CorkRecipe:
         dnu = float(c["dnu_cm1"])
         if not dnu > 0:
             raise ValueError("cork.dnu_cm1 must be > 0")
-        if c["line_shape"] not in LINE_SHAPES:
-            raise ValueError(f"cork.line_shape: {c['line_shape']!r} not in {list(LINE_SHAPES)}")
-        for k in ("binning", "include_mtckd_continuum", "decouple_continuum"):
+        for k in ("include_mtckd_continuum", "decouple_continuum"):
             if k in c and not isinstance(c[k], bool):
                 raise ValueError(f"cork.{k} must be true or false")
         if c["background_gas"] not in BACKGROUNDS:
@@ -308,6 +325,13 @@ class CorkRecipe:
                              "follows the H2O axis)")
         mtckd = bool(c.get("include_mtckd_continuum", True))
         decouple = bool(c.get("decouple_continuum", False))
+        for gas, grid in (("H2O", h2o), ("CO2", co2)):
+            if grid is not None and gas in composition:
+                raise ValueError(f"{gas} is in cork.composition and has a VMR axis "
+                                 f"(cork.{gas.lower()}_vmr_grid); give it in one place")
+        absorbers = list(composition) + (["H2O"] if h2o is not None else []) \
+            + (["CO2"] if co2 is not None else [])
+        lines = _line_settings(raw.get("lines", {}), absorbers, mtckd, path)
         if decouple and (h2o is None or not mtckd):
             raise ValueError("cork.decouple_continuum needs cork.h2o_vmr_grid and "
                              "include_mtckd_continuum = true")
@@ -340,8 +364,8 @@ class CorkRecipe:
             notes = [notes]
         return cls(
             name=str(raw["name"]), kind=kind, path=os.path.abspath(path), raw=raw,
-            band_edges=e, ngpt=ngpt, dnu_cm1=dnu, line_shape=c["line_shape"],
-            binning=bool(c["binning"]), background_gas=background, composition=composition,
+            band_edges=e, ngpt=ngpt, dnu_cm1=dnu, lines=lines,
+            background_gas=background, composition=composition,
             T_grid=T_grid, p_grid=p_grid, h2o_vmr_grid=h2o, co2_vmr_grid=co2,
             include_mtckd_continuum=mtckd, decouple_continuum=decouple, cia=cia,
             stellar_file=stellar_file, toa_irradiance_W_m2=sw["toa_irradiance_W_m2"],
@@ -350,3 +374,62 @@ class CorkRecipe:
             source_attr=str(c.get("source_attr", f"spectral:{stem}")),
             kappa_range_cm1=rng, kappa_dtype=dtype, kappa_split_cm1=split,
             notes=list(notes), description=str(raw.get("description", "")))
+
+
+def subtract_cutoff(gas: str, mtckd: bool) -> bool:
+    """Whether ``gas``'s lines lose their value at the cut-off: H2O's, when
+    MT_CKD is added (MT_CKD counts that base as continuum; SOCRATES's
+    ``-k`` does the same, and so did the old sampler's plinth removal)."""
+    return gas == "H2O" and bool(mtckd)
+
+
+def _line_settings(tables: dict, absorbers: list[str], mtckd: bool,
+                   path: str) -> dict[str, LineSettings]:
+    """{gas: LineSettings} from the [lines.GAS] tables: one per absorber."""
+    out = {}
+    for name, sec in tables.items():
+        where = f"lines.{name}"
+        if name not in HITRAN_MOLECULE_ID:
+            raise ValueError(f"[{where}]: {name!r} is not a HITRAN molecule name "
+                             f"(known: {', '.join(HITRAN_MOLECULE_ID)})")
+        if name not in absorbers:
+            raise ValueError(f"recipe {path}: [{where}]: {name} is not an absorber of this "
+                             "recipe (cork.composition, cork.h2o_vmr_grid for H2O, "
+                             "cork.co2_vmr_grid for CO2)")
+        if "cork" in sec:
+            raise ValueError(f"[{where}.cork]: CORK takes no per-gas options; the "
+                             f"[{where}] keys are {sorted(CORK_LINE_KEYS)}")
+        for k in sec:
+            if k not in CORK_LINE_KEYS:
+                raise ValueError(f"{where}.{k}: a SOCRATES line option, not used by CORK "
+                                 f"recipes (CORK reads {sorted(CORK_LINE_KEYS)})")
+        src = sec.get("source", "hitran")
+        if src != "hitran":
+            raise ValueError(f'{where}.source = {src!r}: CORK takes its lines from '
+                             'HITRANonline, source = "hitran" (fetched and cached)')
+        if "cutoff_cm1" not in sec:
+            raise ValueError(f"recipe {path}: [{where}]: missing 'cutoff_cm1'")
+        cut = sec["cutoff_cm1"]
+        if isinstance(cut, bool) or not isinstance(cut, (int, float)) or not cut > 0:
+            raise ValueError(f"{where}.cutoff_cm1 must be > 0 (cm-1), got {cut!r}")
+        prof = sec.get("line_profile", "voigt")
+        if prof not in LINE_PROFILES:
+            raise ValueError(f"{where}.line_profile: {prof!r} not in {list(LINE_PROFILES)}")
+        if LINE_PROFILES[prof] is not None and name != "CO2":
+            raise ValueError(f"{where}.line_profile: {prof!r} is a CO2 line shape")
+        iso = sec.get("isotopologues", "all")
+        if iso != "all" and not (isinstance(iso, list) and iso and all(
+                isinstance(i, int) and not isinstance(i, bool) and i > 0 for i in iso)):
+            raise ValueError(f'{where}.isotopologues: {iso!r} is not "all" or a list of '
+                             "HITRAN isotopologue numbers")
+        sha = sec.get("sha256")
+        if sha is not None and not isinstance(sha, str):
+            raise ValueError(f"{where}.sha256 must be a string")
+        out[name] = LineSettings(cutoff_cm1=float(cut), chi_factor=LINE_PROFILES[prof],
+                                 subtract_cutoff=subtract_cutoff(name, mtckd),
+                                 isotopologues=iso, sha256=sha)
+    for g in absorbers:
+        if g not in out:
+            raise ValueError(f"recipe {path}: absorber {g} has no [lines.{g}] table "
+                             "(give its cutoff_cm1)")
+    return out

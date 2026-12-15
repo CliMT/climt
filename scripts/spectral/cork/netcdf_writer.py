@@ -31,7 +31,7 @@ def write_lw_table(
     gas_names=("effective",),
     overlap_method="additive",
     resolution="low",
-    source="linepyline",
+    source="scripts.spectral",
     continuum_kappa=None,
     attrs=None,
 ):
@@ -140,7 +140,7 @@ def write_sw_table(
     solar_source_per_gpoint, rayleigh_coefficient,
     h2o_vmr_grid=None,
     gas_names=("effective",),
-    overlap_method="additive", resolution="low", source="linepyline",
+    overlap_method="additive", resolution="low", source="scripts.spectral",
     attrs=None,
 ):
     _ensure_parent(out_path)

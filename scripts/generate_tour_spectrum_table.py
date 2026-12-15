@@ -23,13 +23,16 @@ It is a thin wrapper over the CORK recipe of the shipped table,
   without interpolation error. The gate in ``tests/test_spectrum_table.py``
   checks the 280 -> 560 ppm forcing survives the thinning anyway.
 
-Everything else -- the (T, p, X_H2O) grids, the pseudovoigt line shape, the
-decoupled MT_CKD continuum -- is inherited from that recipe, so the two
-tables differ only in resolution and not in physics.
+Everything else -- the (T, p, X_H2O) grids, the line settings (the shared
+line-by-line engine's Voigt lines, cut at 25 cm^-1 for H2O and 100 cm^-1 for
+CO2), the decoupled MT_CKD continuum -- is inherited from that recipe, so the
+two tables differ only in resolution and not in physics. (The shipped table
+and the tour table were built with linepyline's pseudo-Voigt lines; both
+change when rebuilt from the recipe.)
 
-Usage (needs the ``linepyline`` conda env, which owns the HITRAN line data):
+Usage (climt-dev env; HITRAN lines are fetched and cached on first use):
 
-    conda run -n linepyline python scripts/generate_tour_spectrum_table.py \\
+    conda run -n climt-dev python scripts/generate_tour_spectrum_table.py \\
         --output /tmp/earth_spectrum_lw.nc
 
 The defaults reproduce the shipped table exactly: 8 g-points over 4 sub-bands
@@ -122,13 +125,13 @@ def main():
           f"{np.diff(band_edges).min():.1f} cm^-1 "
           f"({np.diff(band_edges).min() / args.dnu:.0f} line-by-line points)")
 
-    # The recipe keeps the pseudovoigt, unbinned lines, the MT_CKD continuum
-    # and its decoupled (band-grey) storage, which is what makes the two
-    # tables comparable at all.
+    # The recipe keeps the line settings, the MT_CKD continuum and its
+    # decoupled (band-grey) storage, which is what makes the two tables
+    # comparable at all.
     tour = dataclasses.replace(
         recipe, name=os.path.splitext(os.path.basename(args.output))[0],
         band_edges=band_edges, co2_vmr_grid=co2_grid, ngpt=args.ngpt, dnu_cm1=args.dnu)
-    assert tour.decouple_continuum and tour.line_shape == "pseudovoigt" and not tour.binning
+    assert tour.decouple_continuum and tour.lines == recipe.lines
     build_table(tour, args.output)
 
     size = os.path.getsize(args.output)

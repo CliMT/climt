@@ -3,7 +3,7 @@
 HITRAN CIA distributes binary collision cross-sections per temperature
 block in cm⁻¹ amagat⁻². We convert to a per-mass absorption coefficient
 (m²/kg of total moist gas) so the result can be added directly to the
-gas-line kappa array from kappa_sampling.sample_kappa_grid.
+gas-line kappa array from scripts.spectral.data.kappa.kappa_grid.
 """
 from __future__ import annotations
 
@@ -48,7 +48,7 @@ def cia_kappa_on_grid(
         pair: tuple (species_a, species_b); used for the mass-fraction
             normalisation only (the file already encodes which pair).
         vmr_a, vmr_b: volume mixing ratios of the two colliders.
-        background_gas, absorbers: same conventions as kappa_sampling, used
+        background_gas, absorbers: same conventions as kappa.kappa_grid, used
             only to compute the mean molar mass for unit conversion.
         T_grid, p_grid, nu_grid: target grids.
 

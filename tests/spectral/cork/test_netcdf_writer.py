@@ -27,7 +27,7 @@ def test_write_lw_table_roundtrip(tmp_path):
         band_edges=band_edges,
         planck_fraction=planck_fraction,
         gas_names=("effective",),
-        source="linepyline:test",
+        source="spectral:test",
     )
     loaded = load_k_table(str(path))
     np.testing.assert_allclose(loaded["k_coefficients"], k, rtol=1e-5)
@@ -63,7 +63,7 @@ def test_write_lw_table_with_h2o_axis_roundtrip(tmp_path):
         planck_fraction=planck_fraction,
         h2o_vmr_grid=h2o_vmr,
         gas_names=("effective",),
-        source="linepyline:test_hmoist",
+        source="spectral:test_hmoist",
     )
     loaded = load_k_table(str(path))
     assert loaded["k_coefficients"].shape == (ngas, nband, ngpt, nT, nP, nX)
@@ -102,7 +102,7 @@ def test_write_lw_table_with_co2_axis_roundtrip(tmp_path):
         co2_vmr_grid=co2_vmr,
         continuum_kappa=cont,
         gas_names=("effective",),
-        source="linepyline:test_co2",
+        source="spectral:test_co2",
     )
     loaded = load_k_table(str(path))
     assert loaded["k_coefficients"].shape == (ngas, nband, ngpt, nT, nP, nX, nC)
@@ -133,8 +133,27 @@ def test_write_sw_table_roundtrip(tmp_path):
         k_coefficients=k, gpoint_weights=weights,
         T_grid=T_grid, log_p_grid=log_p_grid, band_edges=band_edges,
         solar_source_per_gpoint=solar, rayleigh_coefficient=rayleigh,
-        gas_names=("effective",), source="linepyline:test_sw",
+        gas_names=("effective",), source="spectral:test_sw",
     )
     loaded = load_k_table(str(path))
     np.testing.assert_allclose(loaded["solar_source_per_gpoint"], solar, rtol=1e-5)
     np.testing.assert_allclose(loaded["rayleigh_coefficient"], rayleigh, rtol=1e-5)
+
+
+def test_default_source_is_the_spectral_builder(tmp_path):
+    """Without a ``source``, a table says it came from the spectral builder,
+    not from linepyline (which no longer computes any CORK kappa)."""
+    from scipy.io import netcdf_file
+    from scripts.spectral.cork.netcdf_writer import write_lw_table, write_sw_table
+
+    kw = dict(gpoint_weights=np.full((1, 2), 0.5), T_grid=np.array([200.0, 300.0]),
+              log_p_grid=np.log([1e3, 1e5]), band_edges=np.array([10.0, 500.0]),
+              k_coefficients=np.full((1, 1, 2, 2, 2), 1e-3))
+    write_lw_table(str(tmp_path / "lw.nc"), planck_fraction=np.full((1, 2, 2), 0.5), **kw)
+    write_sw_table(str(tmp_path / "sw.nc"), solar_source_per_gpoint=np.full((1, 2), 1.0),
+                   rayleigh_coefficient=np.array([1e-6]), **kw)
+    for name in ("lw.nc", "sw.nc"):
+        with netcdf_file(str(tmp_path / name), "r", mmap=False) as nc:
+            source = nc._attributes["source"]
+        source = source.decode() if isinstance(source, bytes) else source
+        assert source == "scripts.spectral"

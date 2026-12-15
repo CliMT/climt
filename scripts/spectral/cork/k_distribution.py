@@ -41,7 +41,7 @@ def kappa_to_k_coeffs(kappa, nu_grid, band_edges, ngpt):
         # then evaluate at GL g-nodes.
         for i in range(flat.shape[0]):
             k_band = np.sort(flat[i, mask])
-            # Cumulative g axis: uniform in ν since the linepyline grid is uniform
+            # Cumulative g axis: uniform in ν since the kappa grid is uniform
             n_in = len(k_band)
             g_axis = (np.arange(n_in) + 0.5) / n_in
             # Interpolate k(g) onto the GL nodes

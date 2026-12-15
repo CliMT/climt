@@ -1,8 +1,13 @@
-"""Build the SOCRATES Phase 3 CORK tables (linepyline env).
+"""Build the SOCRATES Phase 3 CORK tables (climt-dev env).
 
 One kappa sample per (planet, kind) over the union range (LW 10-3250,
-SW 500-50000 cm^-1) with recipe R (dnu 0.1, pseudo-Voigt, unbinned, scenario
-continuum), cached as float32 .npy in debug_data/socrates_phase3/kappa/. The
+SW 500-50000 cm^-1) with recipe R (dnu 0.1, scenario continuum), cached as
+float32 .npy in debug_data/socrates_phase3/kappa/. Since plan Task 8 of the
+unified builder the kappa comes from the shared line-by-line engine
+(``kappa.kappa_grid``: Voigt lines from fetched HITRAN, all isotopologues, cut
+at 25 cm^-1 for H2O and 100 cm^-1 otherwise, the recipes' [lines]); Phase 3
+itself sampled with linepyline (pseudo-Voigt, unbinned, 25 cm^-1, main
+isotopologue), so the cache tag names the engine and old caches are not reused. The
 settings come from the CORK recipe scripts/spectral/recipes/cork/
 <planet>_<kind>_g8.toml (``kappa_range_cm1``, ``kappa_dtype``,
 ``kappa_split_cm1`` hold the union range, float32 and the two-piece sampling).
@@ -22,13 +27,13 @@ Variants for the band-by-band comparison (Task 9, ``--variant``):
 - ``soc_g32``: SW only, from the default cache -> tables/<planet>_sw_soc_g32.nc,
   the converged quadrature reference on SOCRATES's edges;
 - ``nocont``: kappa sampled with the MT_CKD H2O continuum off (own cache) ->
-  tables/<planet>_<kind>_soc_g8_nocont.nc. With the continuum off linepyline
-  keeps each H2O line's 25 cm^-1 base ("plinth"), which MT_CKD otherwise
-  counts as continuum, so this removes the continuum less the plinth. Its
+  tables/<planet>_<kind>_soc_g8_nocont.nc. With the continuum off each H2O
+  line keeps its value at the 25 cm^-1 cut-off ("plinth"), which MT_CKD
+  otherwise counts as continuum, so this removes the continuum less the plinth. Its
   settings are recipe R's with ``include_mtckd_continuum = false`` (``recipe``).
 
-Usage:
-    $LPL build_tables.py [--planet P ...] [--kind lw|sw ...] [--ngpt N ...]
+Usage (climt-dev):
+    python build_tables.py [--planet P ...] [--kind lw|sw ...] [--ngpt N ...]
         [--variant default|soc_g32|nocont] [--dry-run]
 
 ``--ngpt`` keeps only the jobs at those g-point counts (others are not rewritten).
@@ -52,9 +57,11 @@ from scripts.spectral.cork import build as gen  # noqa: E402
 from scripts.spectral.recipe import load  # noqa: E402
 import spectral_text as st  # noqa: E402
 
-RECIPE_TAG = "dnu0.1_pseudovoigt_unbinned_cont"
+# Kappa cache tags: they name the shared engine, so the linepyline-sampled
+# caches of Phase 3 ("dnu0.1_pseudovoigt_unbinned_*") are never reused.
+RECIPE_TAG = "dnu0.1_lbl_voigt_cont"
 RECIPES = REPO / "scripts" / "spectral" / "recipes" / "cork"
-NOCONT_TAG = "dnu0.1_pseudovoigt_unbinned_nocont"
+NOCONT_TAG = "dnu0.1_lbl_voigt_nocont"
 VARIANTS = ("default", "soc_g32", "nocont")
 SHIPPED_DIR = REPO / "climt" / "_data" / "cork" / "correlated_k"
 TABLE_DIR = HERE / "tables"
@@ -75,8 +82,8 @@ def recipe(planet, kind, variant="default"):
     tables are experiment tables, so it has no recipe file of its own.
     """
     r = load(str(RECIPES / f"{planet}_{kind}_g8.toml"))
-    assert (r.dnu_cm1, r.line_shape, r.binning, r.include_mtckd_continuum) == (
-        0.1, "pseudovoigt", False, True), f"{r.path} is not recipe R"
+    assert (r.dnu_cm1, r.include_mtckd_continuum) == (0.1, True), f"{r.path} is not recipe R"
+    assert all(s.chi_factor is None for s in r.lines.values()), f"{r.path}: not Voigt"
     if variant == "nocont":
         r = dataclasses.replace(r, include_mtckd_continuum=False)
     return r

@@ -1,4 +1,9 @@
-"""Is the shipped default earth_low_res_lw (linepyline:earth_hifi) race-contaminated?
+"""Historical: this script samples kappa with scripts/spectral/cork/kappa_sampling.py
+(linepyline), deleted in plan Task 8 of the unified spectral builder, when CORK moved
+to the shared line-by-line engine. Check out 62715d76 (the last commit with it) in
+the linepyline env to rerun it.
+
+Is the shipped default earth_low_res_lw (linepyline:earth_hifi) race-contaminated?
 
 The table was built 2026-06-04 with
     generate_cork_tables_linepyline.py --scenario earth_hifi --kind lw

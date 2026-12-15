@@ -98,7 +98,7 @@ hold the Ccorr_k options and the spectral-file layout. They are listed in
 ### `format = "cork"`
 
 One recipe builds one table, `<out>/<name>.nc`. `recipes/cork/` has one
-recipe per shipped linepyline-built table, including each `_g2`/`_g8`
+recipe per shipped table built by line-by-line sampling, including each `_g2`/`_g8`
 variant and the default file that copies `_g8`; each value's comment names
 the old `generate_cork_tables_linepyline.py` flag or `SCENARIOS` key (or the
 Phase 3 `build_tables.py` constant) it came from.
@@ -107,23 +107,30 @@ Phase 3 `build_tables.py` constant) it came from.
 python -m scripts.spectral build scripts/spectral/recipes/cork/mars_lw_g8.toml
 ```
 
-Stage 1 still samples κ with linepyline (one numba thread unless the
-installed linepyline has the race fix), so a CORK recipe reads only these
-sections:
+κ comes from the shared line-by-line engine (`data/kappa.py`
+`kappa_grid`: `data/lines.py` and `data/lbl.py`, the code SOCRATES's
+build uses, plus MT_CKD 4.3): HITRAN lines fetched from HITRANonline and
+cached (all isotopologues unless the recipe says otherwise), a Voigt profile,
+each absorber self-broadened by its own VMR (at each node of the H2O and CO2
+axes) and foreign-broadened with the HITRAN air widths, and weighted by its
+mass fraction. The kernels are race-free, so a build runs on numba's default
+thread count. Each table records its line files and the MT_CKD file with
+their sha256, and the citations. A CORK recipe reads these sections:
 
 | key | meaning |
 |---|---|
 | `[bands] edges_cm1` | N + 1 contiguous edges (or contiguous `[lo, hi]` pairs) |
 | `[weighting]` | sw: `kind = "stellar"` and `file` (a `.npz` stellar spectrum) |
+| `[lines.<GAS>]` | one per absorber (each `composition` gas, H2O with `h2o_vmr_grid`, CO2 with `co2_vmr_grid`): `cutoff_cm1` (required; the shipped recipes use 25 for H2O, 100 for every other gas), `line_profile` (`"voigt"`, or `"co2_perrin_hartmann_1989"` for CO2), `source = "hitran"` (the only source), `isotopologues` (`"all"` or a list), `sha256` (pins the fetched file) |
 | `[continua.<G1>-<G2>]` | CIA only: `source = "hitran_cia"`, `file`, and `[continua.<G1>-<G2>.cork] vmr = [vmr_a, vmr_b]` |
 | `[cork] ngpt`, `dnu_cm1` | g-points per band; line-by-line resolution |
-| `line_shape`, `binning` | linepyline's `"lorentz"`, `"voigt"` or `"pseudovoigt"`, and its line-width binning |
 | `background_gas`, `composition` | `"air"`, `"N2"` or `"none"`; `{GAS = vmr}` at fixed VMR |
 | `T_grid_K`, `p_grid_Pa`, `h2o_vmr_grid`, `co2_vmr_grid` | grids: a list, or `{linspace = [a, b, n]}`, `{logspace = [a, b, n]}`, `{log10 = [x, ...]}`; the H2O and CO2 axes are optional runtime axes |
-| `include_mtckd_continuum`, `decouple_continuum` | H2O MT_CKD in κ (default true); stored band-grey apart from the lines (default false) |
+| `include_mtckd_continuum`, `decouple_continuum` | H2O MT_CKD in κ (default true; each H2O line then loses its value at the cut-off, which MT_CKD counts); stored band-grey apart from the lines (default false) |
 | `toa_irradiance_W_m2`, `mean_molar_mass_g`, `rayleigh_refractivity` | sw only: solar source and Rayleigh |
 | `source_attr` | the table's netCDF `source` (default `spectral:<recipe stem>`) |
 | `kappa_range_cm1`, `kappa_dtype`, `kappa_split_cm1` | sample κ over a wider range, hold it as float32, sample it in two pieces (how Phase 3 built its tables) |
 
-`[lines]` and `[rayleigh]` are refused until CORK moves to the shared
-line-by-line engine. The full list, with its checks, is in `cork/recipe.py`.
+`[rayleigh]`, and the SOCRATES-only line keys (`source_by_band`,
+`self_broadening_fractions`, `bands`), are refused. The full list, with its
+checks, is in `cork/recipe.py`.

@@ -166,13 +166,17 @@ def test_wrong_format_section_rejected(tmp_path):
 
 def test_cork_recipe_dispatches(tmp_path):
     """format = "cork" goes to the CORK parser, which checks [cork] and the
-    sections it reads (here: [lines] is not read by CORK in stage 1)."""
-    ok = (CORK.replace("[lines.H2O]\ncutoff_cm1 = 25.0\n", "")
-              .replace("ngpt = 8", 'ngpt = 8\ndnu_cm1 = 0.1\nline_shape = "pseudovoigt"\n'
-                       'binning = false\nbackground_gas = "air"\ncomposition = {CO2 = 4e-4}\n'
+    [lines.GAS] tables it reads (one per absorber, for the shared
+    line-by-line engine)."""
+    ok = (CORK.replace("[lines.H2O]\ncutoff_cm1 = 25.0\n",
+                       "[lines.CO2]\ncutoff_cm1 = 100.0\n")
+              .replace("ngpt = 8", 'ngpt = 8\ndnu_cm1 = 0.1\n'
+                       'background_gas = "air"\ncomposition = {CO2 = 4e-4}\n'
                        "T_grid_K = [200.0, 300.0]\np_grid_Pa = [1e3, 1e5]"))
     r = unified.load(_write(tmp_path, ok))
     assert type(r).__name__ == "CorkRecipe" and r.ngpt == 8 and r.kind == "lw"
+    assert set(r.lines) == {"CO2"} and r.lines["CO2"].cutoff_cm1 == 100.0
+    # H2O is not an absorber of this recipe.
     with pytest.raises(ValueError, match=r"\[lines\.H2O\]"):
         unified.load(_write(tmp_path, ok.replace("[cork]", "[lines.H2O]\ncutoff_cm1 = 25.0\n[cork]")))
     with pytest.raises(ValueError, match=r"cork\.ngtp"):

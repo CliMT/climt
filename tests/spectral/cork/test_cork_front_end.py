@@ -1,7 +1,6 @@
-"""Stage 1 identity check for CORK: the recipes plus the new back end make the
-same calls as the code that built each shipped linepyline table.
+"""CORK recipes and back end against the code that built each shipped table.
 
-Two old code paths built the shipped tables (frozen copies, tests only):
+Two old code paths built the shipped linepyline tables (frozen copies, tests only):
 
 - ``_old_driver.build_table`` (``scripts/generate_cork_tables_linepyline.py``):
   ``earth_low_res_lw`` (MANIFEST: verified command) and ``titan_{lw,sw}``
@@ -12,21 +11,28 @@ Two old code paths built the shipped tables (frozen copies, tests only):
   it as float32, samples in two halves above 6 GB (Hab1 SW), then writes each
   table through the old driver's ``write_table_from_kappa``.
 
-linepyline's kernels never run here: ``sample_kappa_grid`` is replaced by a
-fake in both the old and the new code.
+Since plan Task 8 the new back end computes kappa with the shared line-by-line
+engine (``scripts.spectral.data.kappa.kappa_grid``: Voigt lines, cut at
+25 cm-1 for H2O and 100 cm-1 for the other gases, all isotopologues, fetched
+HITRAN lines), not with linepyline's sampler, so its kappa differs from the
+shipped tables' by design. What still holds, and is checked here:
 
-- ``test_recipe_matches_old_scenario``: the ``sample_kappa_grid`` keyword
-  arguments at the recipes' real settings. The fake returns zero-stride zeros
-  and the table writing is skipped, so the large grids cost no memory.
-- ``test_writer_args_match_old``: the ``write_lw_table``/``write_sw_table``
-  arguments, the fake returning seeded random kappa of the right shape. To keep
-  the arrays small, every case but Titan runs at a coarser dnu, set the same
-  way in the old and the new code; the real dnu is covered by the first test.
+- ``test_recipe_grids_match_old_scenario``: the new build samples the same
+  (T, p[, X_H2O[, X_CO2]], nu) grids, gases, background and continuum switch
+  as the old code did, call for call (a decoupled build's three old calls are
+  one ``kappa_grid(decouple_continuum=True)`` call), at the recipes' real
+  settings. Neither kernel runs: both samplers are faked.
+- ``test_writer_args_match_old``: given the same kappa arrays, the new build
+  writes the same table (the ``write_lw_table``/``write_sw_table`` arguments)
+  as the old code, but for the ``source`` attribute (now
+  ``spectral:<recipe stem>``). Every case but Titan runs at a coarser dnu, set
+  the same way in the old and the new code.
 
 Phase 3's own scripts, kept for its experiment tables, are checked against the
-frozen build_tables.py (f6784629) the same way: get_kappa for recipe R and the
-``nocont`` variant, the job list of each ``--variant``, and line_variants.py
-against the old driver's ``sample_kappa``/``write_table_from_kappa``.
+frozen build_tables.py (f6784629) the same way: the kappa grids and the memmap
+for recipe R and the ``nocont`` variant, the job list of each ``--variant``,
+and line_variants.py's table against the old driver's
+``write_table_from_kappa`` given the same kappa.
 """
 from __future__ import annotations
 
@@ -41,6 +47,8 @@ from scipy.io import netcdf_file
 
 from scripts.spectral import recipe as unified
 from scripts.spectral.cork import build as build_mod
+from scripts.spectral.data import hitran as _hitran
+from scripts.spectral.data.kappa import LineSettings
 from tests.spectral.cork import _old_driver as old
 from tests.spectral.cork import _old_phase3_build_tables as p3
 
@@ -67,19 +75,22 @@ for _planet in ("trappist1e_hab1", "trappist1e_hab2", "mars"):
             CASES[_name] = (_name, ("phase3", dict(planet=_planet, kind=_kind, ngpt=_n)))
 
 COARSE_DNU = {"lw": 5.0, "sw": 25.0}
+_REAL_FETCH = _hitran.fetch_lines     # before _no_real_kernel replaces it
 
 
 @pytest.fixture(autouse=True)
 def _no_real_kernel(monkeypatch):
-    """Belt and braces: the real sampler fails loudly if anything reaches it."""
-    from scripts.spectral.cork import kappa_sampling
+    """Belt and braces: the real samplers and any HITRAN or MT_CKD download
+    fail loudly if anything reaches them."""
+    from scripts.spectral.data import hitran, mtckd
 
     def refuse(*a, **k):
-        raise AssertionError("the real sample_kappa_grid ran (it calls linepyline's "
-                             "rtm.get_kappa_hitran); every test here must fake it")
-    monkeypatch.setattr(kappa_sampling, "sample_kappa_grid", refuse)
+        raise AssertionError("a real kappa sampler or data download ran; every test "
+                             "here must fake it")
     monkeypatch.setattr(old, "sample_kappa_grid", refuse)
-    monkeypatch.setattr(build_mod, "sample_kappa_grid", refuse)
+    monkeypatch.setattr(build_mod, "kappa_grid", refuse)
+    monkeypatch.setattr(hitran, "fetch_lines", refuse)
+    monkeypatch.setattr(mtckd, "mtckd_path", refuse)
 
 
 # ---------------------------------------------------------------------------
@@ -107,10 +118,75 @@ def _random(i, shape):
 
 
 def _fake_sampler(calls, fill):
+    """The old code's ``sample_kappa_grid``: call i returns fill(i, shape)."""
     def fake(**kw):
         calls.append(kw)
         return fill(len(calls) - 1, _kappa_shape(kw))
     return fake
+
+
+def _fake_kappa_grid(calls, fill):
+    """The new code's ``kappa_grid``, returning what the old sampler's calls
+    gave: a coupled call takes the next index; a decoupled call stands for the
+    old build's three (lines; lines and lines + MT_CKD without the CO2 axis),
+    so it returns (fill(i), fill(i + 2) - fill(i + 1)), the continuum the old
+    build took before clipping it."""
+    n = [0]
+
+    def fake(**kw):
+        calls.append(kw)
+        i = n[0]
+        if kw.get("decouple_continuum"):
+            n[0] += 3
+            shape = _kappa_shape(dict(kw, co2_vmr_grid=None))
+            return fill(i, _kappa_shape(kw)), fill(i + 2, shape) - fill(i + 1, shape)
+        n[0] += 1
+        return fill(i, _kappa_shape(kw))
+    return fake
+
+
+def _as_kappa_grid_calls(old_calls):
+    """The old ``sample_kappa_grid`` calls as ``kappa_grid`` calls, without
+    ``lines``: same grids, gases, background and continuum switch; the old
+    decoupled build's three calls become one. linepyline's options
+    (line_shape, binning) have no counterpart: the recipes' [lines] replace them."""
+    out, i = [], 0
+    while i < len(old_calls):
+        kw = old_calls[i]
+        new = dict(composition=kw["absorbers"], background_gas=kw["background_gas"],
+                   T_grid=kw["T_grid"], p_grid=kw["p_grid"], nu_grid=kw["nu_grid"],
+                   h2o_vmr_grid=kw["h2o_vmr_grid"], co2_vmr_grid=kw["co2_vmr_grid"],
+                   mtckd=kw["include_mtckd_continuum"], decouple_continuum=False)
+        third = old_calls[i + 2] if i + 2 < len(old_calls) else None
+        if (third is not None and not kw["include_mtckd_continuum"]
+                and not old_calls[i + 1]["include_mtckd_continuum"]
+                and third["include_mtckd_continuum"]
+                and old_calls[i + 1]["co2_vmr_grid"] is None
+                and np.array_equal(third["nu_grid"], kw["nu_grid"])):
+            for o in old_calls[i + 1:i + 3]:      # lines and lines + MT_CKD, no CO2 axis
+                _same({k: o[k] for k in ("absorbers", "T_grid", "p_grid", "nu_grid",
+                                         "h2o_vmr_grid")},
+                      {k: kw[k] for k in ("absorbers", "T_grid", "p_grid", "nu_grid",
+                                          "h2o_vmr_grid")}, "decoupled calls")
+            new.update(mtckd=True, decouple_continuum=True)
+            i += 3
+        else:
+            i += 1
+        out.append(new)
+    return out
+
+
+def _without_lines(calls):
+    return [{k: v for k, v in kw.items() if k != "lines"} for kw in calls]
+
+
+def _check_lines(calls, recipe):
+    """Every kappa_grid call carries the recipe's line settings, with each H2O
+    line's value at the cut-off removed exactly when MT_CKD is added."""
+    for kw in calls:
+        want = {g: s._replace(subtract_cutoff=(g == "H2O" and kw["mtckd"]))
+                for g, s in recipe.lines.items()}
+        assert kw["lines"] == want
 
 
 def _recorder(writes, kind):
@@ -171,9 +247,10 @@ def _load(table):
 
 
 def _quiet_build(monkeypatch):
-    """The new build without numba thread setting or a linepyline import."""
+    """The new build without numba thread setting or HITRAN/MT_CKD downloads
+    (``resolve_data`` fetches the line files and pins their sha256)."""
     monkeypatch.setattr(build_mod, "set_numba_threads", lambda requested=None: 1)
-    monkeypatch.setattr(build_mod, "linepyline_provenance", lambda: {})
+    monkeypatch.setattr(build_mod, "resolve_data", lambda recipe: (recipe, {}))
 
 
 # ---------------------------------------------------------------------------
@@ -187,15 +264,33 @@ def _source_attr(path):
 
 
 def test_every_linepyline_table_has_a_recipe():
-    """Every shipped table whose source is linepyline is a case, and every
-    CORK recipe is one."""
-    built = {p.stem for p in SHIPPED.glob("*.nc") if _source_attr(p).startswith("linepyline:")}
+    """Every shipped table built by line-by-line sampling (source
+    ``linepyline:<scenario>``, or ``spectral:<recipe stem>`` once rebuilt) is
+    a case, and every CORK recipe is one. A rebuilt table's source names its
+    recipe."""
+    built = {p.stem for p in SHIPPED.glob("*.nc")
+             if _source_attr(p).startswith(("linepyline:", "spectral:"))}
     assert built == set(CASES)
     assert {p.stem for p in RECIPES.glob("*.toml")} == {v[0] for v in CASES.values()}
     for table in CASES:
         r = _load(table)
         assert r.name == table
-        assert r.source_attr == _source_attr(SHIPPED / f"{table}.nc")
+        assert r.source_attr == f"spectral:{CASES[table][0]}"
+
+
+def test_recipes_line_settings():
+    """Each recipe's absorbers have Voigt lines from HITRANonline, all
+    isotopologues, cut at 25 cm-1 (H2O) or 100 cm-1 (every other gas)."""
+    for table in CASES:
+        r = _load(table)
+        gases = set(r.composition) | ({"H2O"} if r.h2o_vmr_grid is not None else set()) \
+            | ({"CO2"} if r.co2_vmr_grid is not None else set())
+        assert set(r.lines) == gases, table
+        for g, s in r.lines.items():
+            assert s.cutoff_cm1 == (25.0 if g == "H2O" else 100.0), (table, g)
+            assert s.chi_factor is None and s.isotopologues == "all" and s.sha256 is None
+        raw = r.raw["lines"]
+        assert all(raw[g]["line_profile"] == "voigt" for g in raw), table
 
 
 # ---------------------------------------------------------------------------
@@ -218,12 +313,14 @@ def _old_kappa_calls(how, a, monkeypatch):
 
 
 @pytest.mark.parametrize("table", list(CASES))
-def test_recipe_matches_old_scenario(table, monkeypatch):
+def test_recipe_grids_match_old_scenario(table, monkeypatch):
     how, a = CASES[table][1]
     old_calls = _old_kappa_calls(how, a, monkeypatch)
     assert old_calls
-    new_calls = build_mod.kappa_call_args(_load(table))
-    _same_calls(new_calls, old_calls, table)
+    recipe = _load(table)
+    new_calls = build_mod.kappa_call_args(recipe)
+    _same_calls(_without_lines(new_calls), _as_kappa_grid_calls(old_calls), table)
+    _check_lines(new_calls, recipe)
 
 
 @pytest.mark.parametrize("split", [False, True])
@@ -290,7 +387,7 @@ def test_writer_args_match_old(table, monkeypatch, tmp_path):
 
     new_calls, new_w = [], []
     _quiet_build(monkeypatch)
-    monkeypatch.setattr(build_mod, "sample_kappa_grid", _fake_sampler(new_calls, _random))
+    monkeypatch.setattr(build_mod, "kappa_grid", _fake_kappa_grid(new_calls, _random))
     monkeypatch.setattr(build_mod, "write_lw_table", _recorder(new_w, "lw"))
     monkeypatch.setattr(build_mod, "write_sw_table", _recorder(new_w, "sw"))
     monkeypatch.chdir(tmp_path)      # the recipes' paths must not depend on the cwd
@@ -298,7 +395,7 @@ def test_writer_args_match_old(table, monkeypatch, tmp_path):
     path = build_mod.build(coarse, str(tmp_path / "new"))
 
     assert Path(path).name == f"{table}.nc"
-    _same_calls(new_calls, old_calls, f"{table} kappa")
+    _same_calls(_without_lines(new_calls), _as_kappa_grid_calls(old_calls), f"{table} kappa")
     _same_calls(build_mod.kappa_call_args(coarse), new_calls, f"{table} kappa_call_args")
     assert len(new_w) == len(old_w) == 1
     (nk, npath, nkw), (ok, _, okw) = new_w[0], old_w[0]
@@ -307,6 +404,9 @@ def test_writer_args_match_old(table, monkeypatch, tmp_path):
     nkw, okw = dict(nkw), dict(okw)
     assert "build_command" in nkw.pop("attrs")     # provenance differs by design
     okw.pop("attrs")
+    # The source names the recipe, not linepyline: it differs by design.
+    assert nkw.pop("source") == f"spectral:{CASES[table][0]}"
+    assert okw.pop("source").startswith("linepyline:")
     _same(nkw, okw, f"{table} writer")
 
 
@@ -320,11 +420,12 @@ kind = "lw"
 name = "toy_lw"
 [bands]
 edges_cm1 = [10.0, 40.0, 100.0]
+[lines.CO2]
+cutoff_cm1 = 100.0
+line_profile = "voigt"
 [cork]
 ngpt = 2
 dnu_cm1 = 1.0
-line_shape = "pseudovoigt"
-binning = false
 background_gas = "N2"
 composition = {CO2 = 1.0e-3}
 T_grid_K = [200.0, 300.0]
@@ -342,6 +443,9 @@ def test_toy_recipe_parses(tmp_path):
     r = unified.load(_write(tmp_path, TOY))
     assert type(r).__name__ == "CorkRecipe"
     assert r.kind == "lw" and r.ngpt == 2 and r.composition == {"CO2": 1.0e-3}
+    assert r.lines == {"CO2": LineSettings(cutoff_cm1=100.0, chi_factor=None,
+                                           subtract_cutoff=False, isotopologues="all",
+                                           sha256=None)}
     np.testing.assert_array_equal(r.band_edges, [10.0, 40.0, 100.0])
     np.testing.assert_array_equal(r.p_grid, np.logspace(3.0, 5.0, 2))
     assert r.h2o_vmr_grid is None and r.co2_vmr_grid is None
@@ -352,21 +456,42 @@ def test_toy_recipe_parses(tmp_path):
 
 @pytest.mark.parametrize("edit, match", [
     (("ngpt = 2", "ngpt = 2\nnpgt = 2"), r"cork\.npgt"),
-    (("[cork]", "[lines.H2O]\ncutoff_cm1 = 25.0\n[cork]"), r"\[lines\.H2O\]"),
-    (("binning = false", "binning = false\ntoa_irradiance_W_m2 = 1361.0"),
+    (("[cork]", "[lines.H2O]\ncutoff_cm1 = 25.0\n[cork]"), r"\[lines\.H2O\].*not an absorber"),
+    (("dnu_cm1 = 1.0", "dnu_cm1 = 1.0\ntoa_irradiance_W_m2 = 1361.0"),
      r"toa_irradiance_W_m2.*sw"),
     (('background_gas = "N2"', ""), r"background_gas"),
     (("T_grid_K = [200.0, 300.0]", "T_grid_K = {linspace = [200.0, 300.0]}"), r"T_grid_K"),
-    (("binning = false", "binning = false\nco2_vmr_grid = [1e-4, 1e-3]"), r"co2_vmr_grid"),
-    (("binning = false", "binning = false\ndecouple_continuum = true"), r"decouple_continuum"),
+    (("dnu_cm1 = 1.0", "dnu_cm1 = 1.0\nco2_vmr_grid = [1e-4, 1e-3]"), r"co2_vmr_grid"),
+    (("dnu_cm1 = 1.0", "dnu_cm1 = 1.0\ndecouple_continuum = true"), r"decouple_continuum"),
     (("edges_cm1 = [10.0, 40.0, 100.0]", 'from_reference = "x"'), r"bands\.from_reference"),
     (("edges_cm1 = [10.0, 40.0, 100.0]", "edges_cm1 = [10.0, 40.0, 100.0]\nexclude = {1 = [2]}"),
      r"bands\.exclude"),
-    (("edges_cm1 = [10.0, 40.0, 100.0]", ""), r"bands\.edges_cm1"),
+    (("edges_cm1 = [10.0, 40.0, 100.0]\n", ""), r"bands\.edges_cm1"),
     (("[cork]", '[weighting]\nkind = "planck"\nenhance = true\n[cork]'), r"weighting\.enhance"),
     (("[cork]", '[socrates]\ngrid = "x"\n[cork]'), r"\[socrates\]"),
     (("[cork]", '[continua.N2-N2]\nsource = "hitran_cia"\nfile = "x.cia"\n'
                 '[continua.N2-N2.socrates]\nfoo = 1\n[cork]'), r"continua\.N2-N2\.socrates"),
+    # linepyline's options are gone: the [lines] tables say how lines are computed.
+    (("dnu_cm1 = 1.0", 'dnu_cm1 = 1.0\nline_shape = "pseudovoigt"'),
+     r"cork\.line_shape.*\[lines\.GAS\]"),
+    (("dnu_cm1 = 1.0", "dnu_cm1 = 1.0\nbinning = false"), r"cork\.binning.*\[lines\.GAS\]"),
+    # every absorber has one [lines.GAS] table, with a cut-off
+    (('[lines.CO2]\ncutoff_cm1 = 100.0\nline_profile = "voigt"\n', ""),
+     r"CO2.*no \[lines\.CO2\]"),
+    (("cutoff_cm1 = 100.0\n", ""), r"lines\.CO2.*cutoff_cm1"),
+    (("cutoff_cm1 = 100.0", "cutoff_cm1 = -1.0"), r"lines\.CO2\.cutoff_cm1"),
+    (("cutoff_cm1 = 100.0", 'cutoff_cm1 = 100.0\nsource = "linepyline"'),
+     r"lines\.CO2\.source.*hitran"),
+    (("cutoff_cm1 = 100.0", "cutoff_cm1 = 100.0\nself_broadening_fractions = [0.0, 1.0]"),
+     r"lines\.CO2\.self_broadening_fractions"),
+    (("cutoff_cm1 = 100.0", "cutoff_cm1 = 100.0\nsource_by_band = {1 = \"x.par\"}"),
+     r"lines\.CO2\.source_by_band"),
+    (('line_profile = "voigt"', 'line_profile = "lorentz"'), r"lines\.CO2\.line_profile"),
+    (("cutoff_cm1 = 100.0", 'cutoff_cm1 = 100.0\nisotopologues = "main"'),
+     r"lines\.CO2\.isotopologues"),
+    (("[cork]", "[lines.CO2.cork]\nfoo = 1\n[cork]"), r"\[lines\.CO2\.cork\]"),
+    (("composition = {CO2 = 1.0e-3}", "composition = {CO2 = 1.0e-3, H2O = 1e-3}\n"
+      "h2o_vmr_grid = [1e-4, 1e-3]"), r"H2O.*composition.*h2o_vmr_grid"),
 ])
 def test_bad_recipes_name_the_key(tmp_path, edit, match):
     with pytest.raises(ValueError, match=match):
@@ -390,7 +515,7 @@ def test_sw_needs_stellar_weighting(tmp_path):
 
 def test_toy_build_writes_a_table(tmp_path, monkeypatch):
     _quiet_build(monkeypatch)
-    monkeypatch.setattr(build_mod, "sample_kappa_grid", _fake_sampler([], _random))
+    monkeypatch.setattr(build_mod, "kappa_grid", _fake_kappa_grid([], _random))
     recipe_path = _write(tmp_path, TOY)
     path = build_mod.build(unified.load(recipe_path), str(tmp_path / "out"))
     assert path == os.path.join(str(tmp_path / "out"), "toy_lw.nc")
@@ -402,6 +527,80 @@ def test_toy_build_writes_a_table(tmp_path, monkeypatch):
     assert attrs["build_command"].startswith("python -m scripts.spectral build ")
     assert attrs["recipe_sha256"] == hashlib.sha256(open(recipe_path, "rb").read()).hexdigest()
     assert attrs["numba_threads"] == 1
+
+
+def test_build_records_data_provenance(tmp_path, monkeypatch):
+    """The table records the fetched line file of each gas (name, sha256,
+    fetch date, HITRAN edition), the MT_CKD file and the citations, and the
+    kappa is computed from exactly the recorded files (their sha256 pinned in
+    the line settings). Nothing names linepyline. HITRANonline is faked."""
+    import json
+    import hapi
+    from scripts.spectral.data import hitran, mtckd
+    from tests.spectral.data.test_hitran import FakeFetch
+
+    monkeypatch.setattr(hitran, "fetch_lines", _REAL_FETCH)
+    monkeypatch.setenv("CLIMT_HITRAN_DIR", str(tmp_path / "cache"))
+    fetch = FakeFetch()
+    monkeypatch.setattr(hapi, "fetch_by_ids", fetch)
+    monkeypatch.setattr(mtckd, "mtckd_path",
+                        lambda offline=None: tmp_path / "cache" / "mtckd" / mtckd.MTCKD_NAME)
+    monkeypatch.setattr(build_mod, "set_numba_threads", lambda requested=None: 1)
+    calls = []
+    monkeypatch.setattr(build_mod, "kappa_grid", _fake_kappa_grid(calls, _random))
+    moist = (TOY.replace("[cork]", "[lines.H2O]\ncutoff_cm1 = 25.0\n[cork]")
+                .replace("composition = {CO2 = 1.0e-3}",
+                         "composition = {CO2 = 1.0e-3}\nh2o_vmr_grid = [1e-4, 1e-2]"))
+    path = build_mod.build(unified.load(_write(tmp_path, moist)), str(tmp_path / "out"))
+    with netcdf_file(path, "r", mmap=False) as nc:
+        attrs = {k: (v.decode() if isinstance(v, bytes) else v)
+                 for k, v in nc._attributes.items()}
+    assert len(fetch.calls) == 2                        # one fetch per gas
+    assert len(calls) == 1
+    for gas, cut in (("CO2", 100.0), ("H2O", 25.0)):
+        par = hitran.fetch_lines(gas, 10.0 - cut, 100.0 + cut)   # the cached file
+        side = json.loads(open(str(par) + ".json").read())
+        assert attrs[f"lines_{gas}_file"] == par.name
+        assert attrs[f"lines_{gas}_sha256"] == side["sha256"]
+        assert attrs[f"lines_{gas}_fetched_utc"] == side["fetched_utc"]
+        assert attrs[f"lines_{gas}_hitran_edition"] == side["hitran_edition"]
+        assert attrs[f"lines_{gas}_isotopologues"] == "all"
+        assert attrs[f"lines_{gas}_cutoff_cm1"] == cut
+        assert attrs[f"lines_{gas}_line_profile"] == "voigt"
+        assert calls[0]["lines"][gas].sha256 == side["sha256"]
+    assert len(fetch.calls) == 2                        # the cache served the rest
+    assert attrs["mtckd_file"] == mtckd.MTCKD_NAME
+    assert attrs["mtckd_sha256"] == mtckd.MTCKD_SHA256
+    assert "Gordon" in attrs["citation"] and "Mlawer" in attrs["citation"]
+    assert attrs["source"] == "spectral:toy_lw"
+    assert not any("linepyline" in f"{k}={v}" for k, v in attrs.items())
+
+
+@pytest.mark.parametrize("table", ["trappist1e_hab1_sw", "earth_low_res_lw", "mars_sw"])
+def test_resolved_line_files_cover_every_call(table, monkeypatch, tmp_path):
+    """``resolve_data`` fetches each gas once over a range that covers every
+    kappa call's grid widened by the cut-off, so no call needs another file
+    (with the sha256 pinned, it would find none). Hab1 SW is sampled in two
+    pieces whose last point lies a rounding error above the one-piece grid's."""
+    from scripts.spectral.data import hitran
+    recipe = _load(table)
+    fetched = {}
+
+    def fetch(gas, lo, hi, *, isotopologues="all", sha256=None, offline=None):
+        fetched[gas] = (lo, hi)
+        return tmp_path / f"{gas}.par"
+    monkeypatch.setattr(hitran, "fetch_lines", fetch)
+    monkeypatch.setattr(hitran, "provenance", lambda path: {
+        "sha256": "0" * 64, "nu_min": 0.0, "nu_max": 1.0})
+    monkeypatch.setattr(build_mod.mtckd, "mtckd_path", lambda offline=None: tmp_path / "m.nc")
+    pinned, _ = build_mod.resolve_data(recipe)
+    assert set(fetched) == set(recipe.lines)
+    for kw in build_mod.kappa_call_args(pinned):
+        for gas, s in kw["lines"].items():
+            lo, hi = fetched[gas]
+            assert lo <= kw["nu_grid"][0] - s.cutoff_cm1
+            assert hi >= kw["nu_grid"][-1] + s.cutoff_cm1
+            assert s.sha256 == "0" * 64
 
 
 def test_scenario_view_matches_old_registry():
@@ -461,9 +660,10 @@ def test_build_tables_split_writes_through_memmap(planet, kind, split, variant,
                                                   monkeypatch, tmp_path):
     """With kappa_split_cm1, build_tables.get_kappa samples each piece straight
     into a float32 ``open_memmap`` file (never one in-memory array), as the
-    frozen script did; without it, no memmap. Either way kappa, and the kappa
-    cache file name, equal the frozen script's (coarse dnu, faked kernel), for
-    recipe R and for the ``nocont`` variant (MT_CKD off)."""
+    frozen script did; without it, no memmap. Either way it samples the frozen
+    script's grids, and, given the same kappa from the faked samplers, returns
+    the same float32 kappa (coarse dnu), for recipe R and for the ``nocont``
+    variant (MT_CKD off)."""
     bt = _new_build_tables()
     dnu = COARSE_DNU[kind]
     real_recipe = bt.recipe
@@ -488,9 +688,10 @@ def test_build_tables_split_writes_through_memmap(planet, kind, split, variant,
         return real_sample(recipe, out=out)
     monkeypatch.setattr(build_mod, "sample_kappa", spy_sample)
     new_calls = []
-    monkeypatch.setattr(build_mod, "sample_kappa_grid", _fake_sampler(new_calls, _random))
+    monkeypatch.setattr(build_mod, "kappa_grid", _fake_kappa_grid(new_calls, _random))
     kappa, nu = bt.get_kappa(planet, kind, variant)
-    assert {kw["include_mtckd_continuum"] for kw in new_calls} == {variant == "default"}
+    assert {kw["mtckd"] for kw in new_calls} == {variant == "default"}
+    _check_lines(new_calls, real_recipe(planet, kind))
 
     if split:
         assert len(memmaps) == 1 and len(new_calls) == 2
@@ -510,8 +711,15 @@ def test_build_tables_split_writes_through_memmap(planet, kind, split, variant,
     old_calls = []
     monkeypatch.setattr(old, "sample_kappa_grid", _fake_sampler(old_calls, _random))
     want, want_nu = p3.get_kappa(planet, kind, variant)
-    _same_calls(new_calls, old_calls, f"{planet}_{kind} {variant} kappa")
-    assert sorted(os.listdir(tmp_path / "new")) == sorted(os.listdir(tmp_path / "old"))
+    _same_calls(_without_lines(new_calls), _as_kappa_grid_calls(old_calls),
+                f"{planet}_{kind} {variant} kappa")
+    # The kappa cache is named as before but for the recipe tag, which names
+    # the shared engine, so a linepyline-sampled cache file is never reused.
+    tag, old_tag = ((bt.NOCONT_TAG, p3.NOCONT_TAG) if variant == "nocont"
+                    else (bt.RECIPE_TAG, p3.RECIPE_TAG))
+    assert tag != old_tag and "lbl" in tag
+    assert sorted(os.listdir(tmp_path / "new")) == sorted(
+        f.replace(old_tag, tag) for f in os.listdir(tmp_path / "old"))
     assert kappa.dtype == want.dtype == np.float32
     assert np.array_equal(np.asarray(kappa), np.asarray(want))
     assert np.array_equal(nu, want_nu)
@@ -552,7 +760,6 @@ def test_build_tables_jobs_match_frozen(variant):
 
 
 def _line_variants():
-    pytest.importorskip("linepyline")
     import importlib.util
     path = REPO / "scripts" / "experiments" / "socrates_phase3" / "line_variants.py"
     spec = importlib.util.spec_from_file_location("_p3_line_variants", path)
@@ -561,12 +768,17 @@ def _line_variants():
     return mod
 
 
+@pytest.mark.parametrize("variant, cutoff, iso", [
+    ("cut25_iso1", 25.0, [1]), ("cut100", 100.0, [1]), ("alliso", 25.0, "all"),
+    ("cut100_alliso", 100.0, "all")])
 @pytest.mark.parametrize("planet, kind", [("trappist1e_hab2", "lw"), ("mars", "sw")])
-def test_line_variants_match_old_driver(planet, kind, monkeypatch, tmp_path):
+def test_line_variants_match_old_driver(planet, kind, variant, cutoff, iso,
+                                        monkeypatch, tmp_path):
     """line_variants.py samples recipe R in one float64 piece over the union
-    range and writes the SOC-edged g8 table as it did through the old driver's
-    ``sample_kappa(planet, lo, hi, **RECIPE)`` and ``write_table_from_kappa``
-    (coarse dnu, faked kernel; linepyline's rtm is not wrapped here)."""
+    range with the variant's CO2 cut-off and isotopologues (the other gases
+    as the recipe), and, given the same kappa, writes the SOC-edged g8 table
+    the old driver's ``sample_kappa(planet, lo, hi, **RECIPE)`` and
+    ``write_table_from_kappa`` wrote (coarse dnu, faked samplers)."""
     lv = _line_variants()
     _socrates_files_or_skip(lv.bt)
     dnu = COARSE_DNU[kind]
@@ -574,13 +786,12 @@ def test_line_variants_match_old_driver(planet, kind, monkeypatch, tmp_path):
     monkeypatch.setattr(lv.bt, "recipe", lambda p, k, v="default": dataclasses.replace(
         real_recipe(p, k, v), dnu_cm1=dnu))
     monkeypatch.setattr(lv.bt, "TABLE_DIR", tmp_path / "new")
-    monkeypatch.setattr(lv, "patch", lambda cutoff, pars: None)
     new_calls, new_w = [], []
-    monkeypatch.setattr(build_mod, "sample_kappa_grid", _fake_sampler(new_calls, _random))
+    monkeypatch.setattr(build_mod, "kappa_grid", _fake_kappa_grid(new_calls, _random))
     monkeypatch.setattr(build_mod, "write_lw_table", _recorder(new_w, "lw"))
     monkeypatch.setattr(build_mod, "write_sw_table", _recorder(new_w, "sw"))
     monkeypatch.chdir(tmp_path)
-    lv.build(planet, kind, "cut100", [])
+    lv.build(planet, kind, variant)
 
     old_calls, old_w = [], []
     monkeypatch.setattr(old, "sample_kappa_grid", _fake_sampler(old_calls, _random))
@@ -593,12 +804,20 @@ def test_line_variants_match_old_driver(planet, kind, monkeypatch, tmp_path):
     old.write_table_from_kappa(planet, kind, kappa, nu, edges, 8, "unused.nc",
                                solar_band_flux=flux, attrs={})
 
-    _same_calls(new_calls, old_calls, f"{planet}_{kind} kappa")
+    _same_calls(_without_lines(new_calls), _as_kappa_grid_calls(old_calls),
+                f"{planet}_{kind} kappa")
+    r = real_recipe(planet, kind)
+    want = {g: s._replace(subtract_cutoff=(g == "H2O"))
+            for g, s in r.lines.items()}
+    want["CO2"] = want["CO2"]._replace(cutoff_cm1=cutoff, isotopologues=iso)
+    assert new_calls[0]["lines"] == want
     assert len(new_w) == len(old_w) == 1
     (nk, npath, nkw), (ok, _, okw) = new_w[0], old_w[0]
     assert nk == ok == kind
-    assert Path(npath) == tmp_path / "new" / f"{planet}_{kind}_soc_g8_cut100.nc"
+    assert Path(npath) == tmp_path / "new" / f"{planet}_{kind}_soc_g8_{variant}.nc"
     nkw, okw = dict(nkw), dict(okw)
-    assert "CO2 cutoff 100 cm^-1" in nkw.pop("attrs")["recipe"]
+    assert f"CO2 cutoff {cutoff:g} cm^-1" in nkw.pop("attrs")["recipe"]
     okw.pop("attrs")
+    assert nkw.pop("source") == f"spectral:{Path(r.path).stem}"
+    okw.pop("source")
     _same(nkw, okw, f"{planet}_{kind} writer")

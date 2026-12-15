@@ -35,9 +35,18 @@ import numpy as np
 # Changed from the original: this comment, the repo root (this file lives three
 # levels deeper) and the import block (package imports in place of the
 # scripts/ sys.path entry). Everything below the imports is verbatim.
+# Plan Task 8 deleted scripts/spectral/cork/kappa_sampling.py (linepyline's
+# sampler), so ``sample_kappa_grid`` is now the stub below; the tests always
+# replace it with a fake.
 _SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(_SCRIPT_DIR)))
-from scripts.spectral.cork.kappa_sampling import sample_kappa_grid
+
+
+def sample_kappa_grid(**kwargs):
+    raise AssertionError("frozen copy: the linepyline sampler is gone (plan Task 8); "
+                         "tests must replace sample_kappa_grid with a fake")
+
+
 from scripts.spectral.cork.k_distribution import kappa_to_k_coeffs
 from scripts.spectral.cork.planck_fraction import build_uniform_planck_fraction
 from scripts.spectral.cork.solar_source import (

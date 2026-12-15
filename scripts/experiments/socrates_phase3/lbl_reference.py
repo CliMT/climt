@@ -29,12 +29,28 @@ import linepyline as lpl
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[2]
 sys.path.insert(0, str(REPO))
-from scripts.spectral.cork.build import set_numba_threads  # noqa: E402
 from scripts.spectral.recipe import load  # noqa: E402
 
 NU_MIN, NU_MAX, DNU = 10.0, 3250.0, 0.1
 D_CORK = 1.66
 OUT = REPO / "debug_data" / "socrates_phase3"
+
+
+def set_numba_threads(requested=None) -> int:
+    """linepyline's numba line kernels lose updates on more than one thread
+    unless the installed linepyline has the race fix
+    (rodrigo-caballero/linepyline#1): run numba on one thread unless it does.
+    (This was scripts.spectral.cork.build.set_numba_threads until CORK left
+    linepyline in plan Task 8 of the unified builder.)"""
+    import numba
+    from linepyline import heavy_lifting_numba as hln
+    if requested is None:
+        requested = numba.config.NUMBA_NUM_THREADS if hasattr(hln, "lines_by_window") else 1
+        if requested == 1:
+            print("linepyline's numba kernels have the thread race: running numba on "
+                  "one thread")
+    numba.set_num_threads(int(requested))
+    return numba.get_num_threads()
 
 
 PAR_FIELDS = {  # HITRAN 160-character record: name -> (start, end)

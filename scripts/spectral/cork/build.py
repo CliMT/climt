@@ -2,87 +2,72 @@
 
 ``build(recipe, out_dir)`` writes ``<out_dir>/<recipe.name>.nc``:
 
-1. sample the mass absorption coefficient kappa(T, p[, X_H2O[, X_CO2]], nu)
-   with linepyline (``sample_kappa_grid``) over the bands (or
-   ``kappa_range_cm1``), on ``dnu_cm1``, in one call or in two pieces
-   (``kappa_split_cm1``); add the recipe's CIA pairs;
-   with ``decouple_continuum``, sample the lines and, apart from them, the
-   H2O MT_CKD continuum, stored band-grey;
-2. fit ``ngpt`` Gauss-Legendre g-points per band (``kappa_to_k_coeffs``);
-3. write the table with uniform Planck fractions (lw), or the stellar
+1. resolve each absorber's HITRAN line file (fetched once and cached, over the
+   sampled range widened by its cut-off) and pin its sha256, so the kappa is
+   computed from exactly the files the table records (``resolve_data``);
+2. sample the mass absorption coefficient kappa(T, p[, X_H2O[, X_CO2]], nu)
+   with the shared line-by-line engine (``scripts.spectral.data.kappa.
+   kappa_grid``) over the bands (or ``kappa_range_cm1``), on ``dnu_cm1``, in one
+   call or in two pieces (``kappa_split_cm1``); add the recipe's CIA pairs;
+   with ``decouple_continuum``, the H2O MT_CKD continuum comes apart from the
+   lines and is stored band-grey;
+3. fit ``ngpt`` Gauss-Legendre g-points per band (``kappa_to_k_coeffs``);
+4. write the table with uniform Planck fractions (lw), or the stellar
    source per g-point and Rayleigh coefficients (sw).
 
 This is the old driver ``scripts/generate_cork_tables_linepyline.py``
 (``build_table``, ``sample_kappa``, ``write_table_from_kappa``) with its
-scenario registry replaced by recipes; the Phase 3 options (sampling range,
-float32 kappa, two pieces) come from ``scripts/experiments/socrates_phase3/
-build_tables.py``. ``tests/spectral/cork/test_cork_front_end.py`` checks that
-both make the same ``sample_kappa_grid`` and table-writer calls.
+scenario registry replaced by recipes and its kappa sampler replaced by the
+engine SOCRATES uses; the Phase 3 options (sampling range, float32 kappa, two
+pieces) come from ``scripts/experiments/socrates_phase3/build_tables.py``.
+``tests/spectral/cork/test_cork_front_end.py`` checks that both sample the
+same grids and, given the same kappa, write the same table.
 
 ``kappa_call_args(recipe)`` lists the keyword arguments of every
-``sample_kappa_grid`` call the build makes, in order; the build makes exactly
-those calls.
+``kappa_grid`` call the build makes, in order; the build makes exactly those
+calls.
 
-Reproducibility: linepyline's numba line kernels lose updates on more than one
-thread unless the installed linepyline has the race fix
-(rodrigo-caballero/linepyline#1), so the build runs numba on one thread unless
-it does. Each table records the command, the recipe's sha256, the linepyline
-version, which fixes it has and the thread count as global attributes.
+Reproducibility: the engine's kernels are race-free and give the same result
+on any number of numba threads. Each table records the command, the recipe's
+sha256, the thread count, and each line file and the MT_CKD file with their
+sha256, as global attributes, with the HITRAN and MT_CKD citations.
 """
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import os
 import shlex
 
 import numpy as np
 
+from ..data import hitran, mtckd
+from ..data.kappa import kappa_grid
 from .cia import cia_kappa_on_grid
 from .k_distribution import kappa_to_k_coeffs
-from .kappa_sampling import sample_kappa_grid
 from .netcdf_writer import write_lw_table, write_sw_table
 from .planck_fraction import build_uniform_planck_fraction
+from .recipe import subtract_cutoff
 from .solar_source import build_rayleigh_per_band, build_solar_source_per_gpoint
+
+MTCKD_CITATION = ("E.J. Mlawer et al., The inclusion of the MT_CKD water vapor continuum "
+                  "model in the HITRAN molecular spectroscopic database, J. Quant. "
+                  "Spectrosc. Radiat. Transfer 306, 108645 (2023)")
 
 
 # ---------------------------------------------------------------------------
 # numba threads and provenance
 # ---------------------------------------------------------------------------
 
-def linepyline_fixes() -> dict:
-    """Which known kernel defects the installed linepyline has fixed.
-
-    race_fixed: the numba line kernels split the grid, not the lines, between
-        threads (rodrigo-caballero/linepyline#1), so results do not depend on
-        the thread count.
-    edge_weight_fixed: the binned kernel weights lines beyond the ends of the
-        grid correctly.
-    """
-    from linepyline import heavy_lifting_numba as hln
-    return {"race_fixed": hasattr(hln, "lines_by_window"),
-            "edge_weight_fixed": hasattr(hln, "edge_weight")}
-
-
 def set_numba_threads(requested=None) -> int:
-    """Set numba's thread count: ``requested``, or else numba's default if the
-    installed linepyline has the race fix and 1 if not. Returns the count."""
+    """Set numba's thread count: ``requested``, or else numba's default
+    (``NUMBA_NUM_THREADS``). The line-by-line kernels give the same result on
+    any thread count. Returns the count."""
     import numba
     if requested is None:
-        requested = (numba.config.NUMBA_NUM_THREADS
-                     if linepyline_fixes()["race_fixed"] else 1)
-        if requested == 1:
-            print("linepyline's numba kernels have the thread race: running "
-                  "numba on one thread")
+        requested = numba.config.NUMBA_NUM_THREADS
     numba.set_num_threads(int(requested))
     return numba.get_num_threads()
-
-
-def linepyline_provenance() -> dict:
-    from importlib.metadata import version
-    fixes = linepyline_fixes()
-    return {"linepyline_version": version("linepyline"),
-            "linepyline_race_fixed": str(fixes["race_fixed"]).lower(),
-            "linepyline_edge_weight_fixed": str(fixes["edge_weight_fixed"]).lower()}
 
 
 def _display_path(path: str) -> str:
@@ -91,14 +76,62 @@ def _display_path(path: str) -> str:
 
 
 def build_provenance(recipe, out_dir: str, numba_threads: int) -> dict:
-    """Global attributes that let a table be rebuilt exactly."""
+    """Global attributes that say how the table was built."""
     with open(recipe.path, "rb") as f:
         sha = hashlib.sha256(f.read()).hexdigest()
     cmd = ["python", "-m", "scripts.spectral", "build", _display_path(recipe.path),
            "--out", _display_path(os.path.abspath(out_dir))]
     return {"build_command": shlex.join(cmd), "recipe": _display_path(recipe.path),
-            "recipe_sha256": sha, **linepyline_provenance(),
-            "numba_threads": int(numba_threads)}
+            "recipe_sha256": sha, "numba_threads": int(numba_threads),
+            "kappa_engine": "scripts.spectral.data.kappa.kappa_grid (lines.py, lbl.py: "
+                            "Voigt, Humlicek W4, two-grid sum; MT_CKD 4.3)"}
+
+
+def _uses_mtckd(recipe) -> bool:
+    return recipe.include_mtckd_continuum and "H2O" in recipe.lines
+
+
+def resolve_data(recipe):
+    """Fetch (or find in the cache) each absorber's HITRAN line file over the
+    sampled range widened by its cut-off, and the MT_CKD file if used.
+
+    Returns ``(recipe, attrs)``: the recipe with each line file's sha256
+    pinned in its ``LineSettings`` (so every kappa call reads that same file,
+    whatever else the cache holds), and the global attributes recording the
+    files and the citations.
+    """
+    # Every call's grid, not the one-piece grid: a second piece's last point
+    # can lie a rounding error above the one-piece grid's.
+    calls = kappa_call_args(recipe)
+    lo = min(float(kw["nu_grid"][0]) for kw in calls)
+    hi = max(float(kw["nu_grid"][-1]) for kw in calls)
+    pinned, attrs = {}, {}
+    for g, s in recipe.lines.items():
+        path = hitran.fetch_lines(g, lo - s.cutoff_cm1, hi + s.cutoff_cm1,
+                                  isotopologues=s.isotopologues, sha256=s.sha256)
+        side = hitran.provenance(path)
+        pinned[g] = s._replace(sha256=side["sha256"])
+        iso = s.isotopologues
+        attrs.update({
+            f"lines_{g}_file": os.path.basename(str(path)),
+            f"lines_{g}_sha256": side["sha256"],
+            f"lines_{g}_source": str(side.get("source", "?")),
+            f"lines_{g}_fetched_utc": str(side.get("fetched_utc", "?")),
+            f"lines_{g}_hitran_edition": str(side.get("hitran_edition", "?")),
+            f"lines_{g}_hapi_version": str(side.get("hapi_version", "?")),
+            f"lines_{g}_nu_range_cm1": f"{side['nu_min']!r}-{side['nu_max']!r}",
+            f"lines_{g}_isotopologues": "all" if iso == "all" else ",".join(map(str, iso)),
+            f"lines_{g}_cutoff_cm1": float(s.cutoff_cm1),
+            f"lines_{g}_line_profile": s.chi_factor or "voigt",
+        })
+    citations = list(hitran.CITATIONS)
+    if _uses_mtckd(recipe):
+        mtckd.mtckd_path()          # downloads and checks the pinned sha256 if absent
+        attrs.update({"mtckd_file": mtckd.MTCKD_NAME, "mtckd_sha256": mtckd.MTCKD_SHA256,
+                      "mtckd_url": mtckd.MTCKD_URL})
+        citations.append(MTCKD_CITATION)
+    attrs["citation"] = "; ".join(citations)
+    return dataclasses.replace(recipe, lines=pinned), attrs
 
 
 # ---------------------------------------------------------------------------
@@ -110,18 +143,24 @@ def nu_grid(nu_min, nu_max, dnu) -> np.ndarray:
     return np.arange(nu_min, nu_max + dnu / 2, dnu)
 
 
-def _kwargs(recipe, nu, continuum: bool, with_co2: bool) -> dict:
+def line_settings(recipe, mtckd: bool) -> dict:
+    """The recipe's line settings for a kappa call with or without MT_CKD."""
+    return {g: s._replace(subtract_cutoff=subtract_cutoff(g, mtckd))
+            for g, s in recipe.lines.items()}
+
+
+def _kwargs(recipe, nu, mtckd: bool, decouple: bool = False) -> dict:
     return dict(
+        composition=recipe.composition,
         background_gas=recipe.background_gas,
-        absorbers=recipe.composition,
-        h2o_vmr_grid=recipe.h2o_vmr_grid,
-        co2_vmr_grid=(recipe.co2_vmr_grid if with_co2 else None),
         T_grid=recipe.T_grid,
         p_grid=recipe.p_grid,
         nu_grid=nu,
-        line_shape=recipe.line_shape,
-        binning=recipe.binning,
-        include_mtckd_continuum=continuum,
+        lines=line_settings(recipe, mtckd),
+        h2o_vmr_grid=recipe.h2o_vmr_grid,
+        co2_vmr_grid=recipe.co2_vmr_grid,
+        mtckd=mtckd,
+        decouple_continuum=decouple,
     )
 
 
@@ -133,8 +172,8 @@ def sample_range(recipe) -> tuple[float, float]:
 
 
 def _pieces(recipe) -> list[np.ndarray]:
-    """The nu grid of each coupled ``sample_kappa_grid`` call; with a split,
-    the two pieces are the grids the Phase 3 builder used."""
+    """The nu grid of each coupled ``kappa_grid`` call; with a split, the two
+    pieces are the grids the Phase 3 builder used."""
     lo, hi = sample_range(recipe)
     dnu = recipe.dnu_cm1
     if recipe.kappa_split_cm1 is None:
@@ -144,16 +183,13 @@ def _pieces(recipe) -> list[np.ndarray]:
 
 
 def kappa_call_args(recipe) -> list[dict]:
-    """Keyword arguments of every ``sample_kappa_grid`` call ``build`` makes,
-    in order."""
-    with_co2 = recipe.co2_vmr_grid is not None
+    """Keyword arguments of every ``kappa_grid`` call ``build`` makes, in order:
+    one per piece; with ``decouple_continuum``, one call that returns the lines
+    (CO2 axis if any) and, apart, the MT_CKD continuum (no CO2 axis)."""
     if recipe.decouple_continuum:
         nu = nu_grid(recipe.band_edges[0], recipe.band_edges[-1], recipe.dnu_cm1)
-        return [_kwargs(recipe, nu, False, with_co2),     # lines (CO2 axis if any)
-                _kwargs(recipe, nu, False, False),        # continuum: lines only ...
-                _kwargs(recipe, nu, True, False)]         # ... and lines + MT_CKD
-    return [_kwargs(recipe, nu, recipe.include_mtckd_continuum, with_co2)
-            for nu in _pieces(recipe)]
+        return [_kwargs(recipe, nu, True, decouple=True)]
+    return [_kwargs(recipe, nu, recipe.include_mtckd_continuum) for nu in _pieces(recipe)]
 
 
 def add_cia(recipe, kappa, nu):
@@ -196,11 +232,11 @@ def sample_kappa(recipe, out=None):
         raise ValueError(f"out must be {dtype} with {len(nu)} wavenumbers, "
                          f"got {out.dtype} {out.shape}")
     if len(calls) == 1 and out is None:
-        kappa = add_cia(recipe, sample_kappa_grid(**calls[0]), calls[0]["nu_grid"])
+        kappa = add_cia(recipe, kappa_grid(**calls[0]), calls[0]["nu_grid"])
         return (kappa if kappa.dtype == dtype else kappa.astype(dtype)), nu
     i0 = 0
     for kw in calls:
-        k = add_cia(recipe, sample_kappa_grid(**kw), kw["nu_grid"])
+        k = add_cia(recipe, kappa_grid(**kw), kw["nu_grid"])
         if out is None:
             out = np.empty(k.shape[:-1] + (len(nu),), dtype=dtype)
         n = k.shape[-1]
@@ -216,17 +252,16 @@ def sample_decoupled(recipe):
     """Line kappa (CIA added) and the band-grey H2O continuum.
 
     Returns ``(kappa, nu_grid, continuum_band)``; continuum_band is
-    (nband, nT, nP, nX), the band mean of (lines + MT_CKD) - lines, clipped at
-    zero, sampled without the CO2 axis (the continuum does not depend on CO2).
+    (nband, nT, nP, nX), the band mean of the MT_CKD kappa (clipped at zero),
+    sampled without the CO2 axis (the continuum does not depend on CO2). Each
+    H2O line's value at its cut-off is removed from the lines, as MT_CKD
+    counts it, so lines + continuum is the coupled kappa.
     """
-    lines_kw, cont_lines_kw, cont_total_kw = kappa_call_args(recipe)
-    nu = lines_kw["nu_grid"]
+    (kw,) = kappa_call_args(recipe)
+    nu = kw["nu_grid"]
     print(f"[{recipe.name}] sampling kappa on (nT={len(recipe.T_grid)}, "
           f"nP={len(recipe.p_grid)}, nNu={len(nu)})  [decoupled continuum]", flush=True)
-    kappa = sample_kappa_grid(**lines_kw)
-    cont_lines = sample_kappa_grid(**cont_lines_kw)
-    cont_total = sample_kappa_grid(**cont_total_kw)
-    kappa_cont = cont_total - cont_lines
+    kappa, kappa_cont = kappa_grid(**kw)
     np.clip(kappa_cont, 0.0, None, out=kappa_cont)
     edges = recipe.band_edges
     nT, nP, nX = len(recipe.T_grid), len(recipe.p_grid), len(recipe.h2o_vmr_grid)
@@ -341,4 +376,6 @@ def build(recipe, out_dir: str) -> str:
     os.makedirs(out_dir, exist_ok=True)
     path = os.path.join(out_dir, f"{recipe.name}.nc")
     threads = set_numba_threads(None)
-    return build_table(recipe, path, attrs=build_provenance(recipe, out_dir, threads))
+    recipe, data_attrs = resolve_data(recipe)
+    attrs = {**build_provenance(recipe, out_dir, threads), **data_attrs}
+    return build_table(recipe, path, attrs=attrs)

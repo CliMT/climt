@@ -9,10 +9,15 @@
 # and the constants of scripts/experiments/socrates_phase3/build_tables.py;
 # each comment names the dict key or constant.
 # format, description and notes are new keys, with no old flag or dict key.
+# Since plan Task 8 (unified spectral builder, stage 2) kappa comes from the shared
+# line-by-line engine (scripts/spectral/data/kappa.py): HITRAN lines fetched from
+# HITRANonline with all isotopologues, Voigt profile, cut at 25 cm-1 for H2O and
+# 100 cm-1 for every other gas ([lines.*] below). The comments further down record
+# how the shipped, linepyline-built table was made; the table changes when rebuilt.
 format = "cork"
 kind = "lw"                             # --kind lw
 name = "trappist1e_hab2_lw_g8"          # build_tables.py jobs_for: SHIPPED_DIR / "trappist1e_hab2_lw_g8.nc"
-description = "TRAPPIST-1e, THAI Hab2: pure 1-bar CO2; LW, 8 g-points (linepyline, Phase 3 recipe R)"
+description = "TRAPPIST-1e, THAI Hab2: pure 1-bar CO2; LW, 8 g-points (shared line-by-line engine; Phase 3 recipe R grids)"
 notes = [
   "Phase 3 also wrote SOCRATES-edge, g4 (LW) and g32 (SW) tables from the same kappa sample; those are experiment tables, not shipped, and have no recipe.",
 ]
@@ -20,18 +25,23 @@ notes = [
 [bands]
 edges_cm1 = [10.0, 500.0, 1250.0, 2500.0, 3250.0]  # LW_BAND_EDGES (the script's default)
 
+[lines.CO2]                             # CO2 lines (plan Task 8)
+source = "hitran"                       # fetched from HITRANonline and cached, all isotopologues
+line_profile = "voigt"
+cutoff_cm1 = 100.0                      # 100 cm-1 for every gas but H2O, as SOCRATES's THAI and Mars recipes (trappist1e_lw17, mars_lw17: -c 10000 m-1), which add the CO2 chi factor (line_profile co2_perrin_hartmann_1989) that CORK leaves out. On Hab2 the 100 cm-1 cut-off lowers line-by-line OLR from 266 to 258 W/m2 (spec, "My calls")
+
 [cork]
 ngpt = 8                                # build_tables.py SHIPPED_NGPT = (2, 8): this file's 8
 dnu_cm1 = 0.1                           # RECIPE["dnu"]
-line_shape = "pseudovoigt"              # RECIPE["line_shape"]
-binning = false                         # RECIPE["binning"]
+# was line_shape = "pseudovoigt" (RECIPE["line_shape"]), linepyline's; now [lines.*] line_profile
+# was binning = false (RECIPE["binning"]), linepyline's; the shared engine samples every line
 include_mtckd_continuum = true          # RECIPE["include_mtckd_continuum"]
 background_gas = "none"                 # background_gas=None
 composition = {CO2 = 1.0}               # absorbers={"CO2": 1.0}
 T_grid_K = {linspace = [150.0, 350.0, 10]}  # T_grid = np.linspace(150.0, 350.0, 10)
 p_grid_Pa = {logspace = [0.0, 5.05, 15]}  # p_grid = np.logspace(0.0, 5.05, 15)
 # h2o_vmr_grid=None (no H2O axis): no h2o_vmr_grid key
-source_attr = "linepyline:trappist1e_hab2"  # write_table_from_kappa: source = f"linepyline:{scenario}"
+# netCDF source: the default, "spectral:trappist1e_hab2_lw_g8" (the shipped table has "linepyline:trappist1e_hab2")
 kappa_range_cm1 = [10.0, 3250.0]        # RANGES["lw"]: sampled once for shipped and SOCRATES edges
 kappa_dtype = "float32"                 # get_kappa caches kappa as float32
 # no kappa_split_cm1: float64 kappa is below SPLIT_GB = 6 GB, sampled in one piece

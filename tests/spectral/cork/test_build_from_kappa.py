@@ -1,6 +1,6 @@
 """Builder split: sample kappa once, write tables for any edges / ngpt.
 
-Uses a synthetic kappa, so linepyline is not needed.
+Uses a synthetic kappa, so no line-by-line kappa is computed.
 """
 from pathlib import Path
 
@@ -20,14 +20,14 @@ kind = "{kind}"
 name = "synthetic_{kind}"
 [bands]
 edges_cm1 = [10.0, 40.0, 100.0]
+[lines.CO2]
+cutoff_cm1 = 100.0
 [weighting]
 kind = "stellar"
 file = "{star}"
 [cork]
 ngpt = 2
 dnu_cm1 = 1.0
-line_shape = "pseudovoigt"
-binning = false
 background_gas = "N2"
 composition = {{CO2 = 1e-3}}
 T_grid_K = [200.0, 300.0]

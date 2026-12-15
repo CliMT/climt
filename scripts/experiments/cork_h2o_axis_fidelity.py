@@ -1,4 +1,9 @@
-"""Experiment #13 — CORK table H2O-VMR-axis fidelity vs LBL (lines + MT_CKD).
+"""Historical: this script samples kappa with scripts/spectral/cork/kappa_sampling.py
+(linepyline), deleted in plan Task 8 of the unified spectral builder, when CORK moved
+to the shared line-by-line engine. Check out 62715d76 (the last commit with it) in
+the linepyline env to rerun it.
+
+Experiment #13 — CORK table H2O-VMR-axis fidelity vs LBL (lines + MT_CKD).
 
 All prior k-fidelity work (#1-#11) validated the CO2 bands at the DRY node
 (X_H2O=1e-6) only. This validates the water-vapour axis the moist RCE depends

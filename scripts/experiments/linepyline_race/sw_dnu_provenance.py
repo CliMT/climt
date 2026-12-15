@@ -1,4 +1,9 @@
-"""Which flags reproduce the shipped trappist1e_hab2_sw.nc?
+"""Historical: this script samples kappa with scripts/spectral/cork/kappa_sampling.py
+(linepyline), deleted in plan Task 8 of the unified spectral builder, when CORK moved
+to the shared line-by-line engine. Check out 62715d76 (the last commit with it) in
+the linepyline env to rerun it.
+
+Which flags reproduce the shipped trappist1e_hab2_sw.nc?
 
 The table's 2026-05-12 build is not recorded beyond the generator defaults
 (dnu=0.5, lorentz, binning). This rebuilds one temperature row (T=261 K, all
