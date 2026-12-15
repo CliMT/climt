@@ -1009,6 +1009,11 @@ default_values = {
         "units": "W m^-2",
         "domain": "ocean_horizontal",
     },
+    "prescribed_ocean_heat_convergence": {
+        "value": 0.0,
+        "units": "W m^-2",
+        "domain": "ocean_horizontal",
+    },
     "deep_ocean_temperature": {
         "value": 290.0,
         "units": "degK",

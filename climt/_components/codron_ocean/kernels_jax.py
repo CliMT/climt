@@ -191,13 +191,16 @@ def _convective_adjustment(ts, td, sea, params):
 
 
 @partial(jax.jit, static_argnames=("params", "dt"))
-def _ocean_step(ts0, td0, tau_x, tau_y, heat_flux, grid, params, dt):
+def _ocean_step(ts0, td0, tau_x, tau_y, heat_flux, prescribed, grid, params, dt):
     sea_cell = grid.sea > 0
     ts = jnp.where(sea_cell, ts0, 0.0)
     td = jnp.where(sea_cell, td0, 0.0)
     tau_x = jnp.where(sea_cell, tau_x, 0.0)
     tau_y = jnp.where(sea_cell, tau_y, 0.0)
     heat_flux = jnp.where(sea_cell, heat_flux, 0.0)
+    if prescribed is not None:
+        prescribed = jnp.where(sea_cell, prescribed, 0.0)
+    ts_start = ts
     rho, c = params.sea_water_density, params.sea_water_heat_capacity
     hs, hd = params.mixed_layer_depth, params.deep_layer_depth
 
@@ -229,9 +232,18 @@ def _ocean_step(ts0, td0, tau_x, tau_y, heat_flux, grid, params, dt):
     ts, td, acc_ek, acc_gm, acc_diff, acc_w = jax.lax.fori_loop(
         0, n, substep, (ts, td, zeros, zeros, zeros, zeros))
 
-    ts = ts + grid.sea * dt * heat_flux / (rho * c * hs)
+    surface = heat_flux if prescribed is None else heat_flux + prescribed
+    ts = ts + grid.sea * dt * surface / (rho * c * hs)
     if params.convective_adjustment:
         ts, td = _convective_adjustment(ts, td, grid.sea, params)
+
+    mixed_layer = jnp.where(sea_cell, rho * c * hs * (ts - ts_start) / dt - heat_flux, 0.0)
+    t_min = params.minimum_temperature
+    deficit_s = jnp.where(sea_cell, jnp.maximum(t_min - ts, 0.0), 0.0)
+    deficit_d = jnp.where(sea_cell, jnp.maximum(t_min - td, 0.0), 0.0)
+    floor = rho * c * (hs * deficit_s + hd * deficit_d) / dt
+    ts = ts + deficit_s
+    td = td + deficit_d
 
     land = grid.sea == 0
     ts = jnp.where(land, ts0, ts)
@@ -240,7 +252,9 @@ def _ocean_step(ts0, td0, tau_x, tau_y, heat_flux, grid, params, dt):
     diagnostics = {"ekman": rho * c * acc_ek / n,
                    "gent_mcwilliams": rho * c * acc_gm / n,
                    "diffusion": rho * c * acc_diff / n,
-                   "upward_mass_flux": acc_w / n}
+                   "upward_mass_flux": acc_w / n,
+                   "mixed_layer": mixed_layer,
+                   "floor": floor}
     return ts, td, diagnostics
 
 
@@ -253,13 +267,16 @@ def ocean_step_jax(ts, td, forcing, grid, params, dt):
     NumPy or ``jnp`` arrays; only its array fields are passed to ``jit``.
     """
     require_x64(ts, td, *forcing.values())
+    prescribed = forcing.get("prescribed_heat_convergence")
+    if prescribed is not None:
+        prescribed = jnp.asarray(prescribed, dtype=float)
     arrays = _GridArrays(**{name: getattr(grid, name) for name in _GridArrays._fields})
     return _ocean_step(
         jnp.asarray(ts, dtype=float), jnp.asarray(td, dtype=float),
         jnp.asarray(forcing["tau_x"], dtype=float),
         jnp.asarray(forcing["tau_y"], dtype=float),
         jnp.asarray(forcing["net_downward_heat_flux"], dtype=float),
-        arrays, params, float(dt))
+        prescribed, arrays, params, float(dt))
 
 
 def q_sat_jax(surf_temp, surf_press, Rd, Rv):

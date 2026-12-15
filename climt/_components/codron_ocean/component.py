@@ -60,6 +60,8 @@ class CodronOcean(Stepper):
         "ocean_heat_convergence_from_gent_mcwilliams": _field("W m^-2"),
         "ocean_heat_convergence_from_diffusion": _field("W m^-2"),
         "ocean_upward_mass_flux": _field("kg m^-2 s^-1"),
+        "ocean_mixed_layer_heat_convergence": _field("W m^-2"),
+        "ocean_freezing_floor_heat_flux": _field("W m^-2"),
     }
 
     # Read by build_column_model's scenario guard: the transports couple
@@ -76,7 +78,8 @@ class CodronOcean(Stepper):
                  gm_vertical_scale=500.0, gm_minimum_stratification=0.25,
                  horizontal_diffusivity=8000.0,
                  diffusivity_reference_depth=50.0, diffusion=True,
-                 convective_adjustment=True, **kwargs):
+                 convective_adjustment=True, minimum_temperature=None,
+                 prescribed_heat_convergence=False, **kwargs):
         """
         Args:
             mixed_layer_depth (float): Surface-layer depth Hs, m.
@@ -98,6 +101,13 @@ class CodronOcean(Stepper):
                 applied is D · L_ref / (Hs + Hd).
             diffusion (bool): Apply horizontal diffusion.
             convective_adjustment (bool): Mix the layers where Td > Ts.
+            minimum_temperature (float or None): Floor on both layer
+                temperatures, K, applied last in each step; the heat it adds
+                is reported as ``ocean_freezing_floor_heat_flux``. None
+                (default) applies no floor.
+            prescribed_heat_convergence (bool): Read the input
+                ``prescribed_ocean_heat_convergence`` (W m^-2) and add it to
+                the mixed layer with the surface flux.
         """
         self._params = OceanParameters(
             mixed_layer_depth=float(mixed_layer_depth),
@@ -117,7 +127,14 @@ class CodronOcean(Stepper):
             diffusivity_reference_depth=float(diffusivity_reference_depth),
             diffusion=bool(diffusion),
             convective_adjustment=bool(convective_adjustment),
+            minimum_temperature=(float("-inf") if minimum_temperature is None
+                                 else float(minimum_temperature)),
         )
+        self._prescribed = bool(prescribed_heat_convergence)
+        if self._prescribed:
+            self.input_properties = dict(
+                self.input_properties,
+                prescribed_ocean_heat_convergence=_field("W m^-2"))
         self._grid = None
         self._grid_key = None
         self._jax_grid = None
@@ -176,6 +193,9 @@ class CodronOcean(Stepper):
             "tau_x": ocean("surface_downward_eastward_stress"),
             "tau_y": ocean("surface_downward_northward_stress"),
         }
+        if self._prescribed:
+            forcing["prescribed_heat_convergence"] = ocean(
+                "prescribed_ocean_heat_convergence")
         ts, td, diags = ocean_step(ocean("surface_temperature"),
                                    ocean("deep_ocean_temperature"),
                                    forcing, grid, self._params, dt)
@@ -195,6 +215,8 @@ class CodronOcean(Stepper):
                 model(diags["gent_mcwilliams"]),
             "ocean_heat_convergence_from_diffusion": model(diags["diffusion"]),
             "ocean_upward_mass_flux": model(diags["upward_mass_flux"]),
+            "ocean_mixed_layer_heat_convergence": model(diags["mixed_layer"]),
+            "ocean_freezing_floor_heat_flux": model(diags["floor"]),
         }
         outputs = {"surface_temperature": ts, "deep_ocean_temperature": td}
         return diagnostics, outputs
@@ -221,6 +243,9 @@ class CodronOcean(Stepper):
             "tau_x": ocean("surface_downward_eastward_stress"),
             "tau_y": ocean("surface_downward_northward_stress"),
         }
+        if self._prescribed:
+            forcing["prescribed_heat_convergence"] = ocean(
+                "prescribed_ocean_heat_convergence")
         ts, td, diags = ocean_step_jax(ocean("surface_temperature"),
                                        ocean("deep_ocean_temperature"),
                                        forcing, jgrid, self._params, dt)
@@ -243,6 +268,8 @@ class CodronOcean(Stepper):
                 model(diags["gent_mcwilliams"]),
             "ocean_heat_convergence_from_diffusion": model(diags["diffusion"]),
             "ocean_upward_mass_flux": model(diags["upward_mass_flux"]),
+            "ocean_mixed_layer_heat_convergence": model(diags["mixed_layer"]),
+            "ocean_freezing_floor_heat_flux": model(diags["floor"]),
         }
         outputs = {"surface_temperature": ts, "deep_ocean_temperature": td}
         return diagnostics, outputs

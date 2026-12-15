@@ -29,6 +29,7 @@ class OceanParameters(NamedTuple):
     diffusivity_reference_depth: float = 50.0
     diffusion: bool = True
     convective_adjustment: bool = True
+    minimum_temperature: float = float("-inf")
 
 
 # --- face-value reconstruction: the seam for future schemes ---------------
@@ -212,6 +213,11 @@ def ocean_step(ts, td, forcing, grid, params, dt):
     tau_y = np.where(sea_cell, np.asarray(forcing["tau_y"], dtype=float), 0.0)
     heat_flux = np.where(sea_cell,
                          np.asarray(forcing["net_downward_heat_flux"], dtype=float), 0.0)
+    has_q = "prescribed_heat_convergence" in forcing
+    if has_q:
+        prescribed = np.where(
+            sea_cell, np.asarray(forcing["prescribed_heat_convergence"], dtype=float), 0.0)
+    ts_start = ts
     rho, c = params.sea_water_density, params.sea_water_heat_capacity
     hs, hd = params.mixed_layer_depth, params.deep_layer_depth
 
@@ -235,9 +241,19 @@ def ocean_step(ts, td, forcing, grid, params, dt):
             td = td + sub * dtd
             acc["diffusion"] += hs * dts + hd * dtd
 
-    ts = ts + grid.sea * dt * heat_flux / (rho * c * hs)
+    surface = heat_flux + prescribed if has_q else heat_flux
+    ts = ts + grid.sea * dt * surface / (rho * c * hs)
     if params.convective_adjustment:
         ts, td = convective_adjustment(ts, td, grid.sea, params)
+
+    # Everything that changed the mixed layer except the surface flux.
+    mixed_layer = np.where(sea_cell, rho * c * hs * (ts - ts_start) / dt - heat_flux, 0.0)
+    t_min = params.minimum_temperature
+    deficit_s = np.where(sea_cell, np.maximum(t_min - ts, 0.0), 0.0)
+    deficit_d = np.where(sea_cell, np.maximum(t_min - td, 0.0), 0.0)
+    floor = rho * c * (hs * deficit_s + hd * deficit_d) / dt
+    ts = ts + deficit_s
+    td = td + deficit_d
 
     land = grid.sea == 0
     ts = np.where(land, ts0, ts)
@@ -246,4 +262,6 @@ def ocean_step(ts, td, forcing, grid, params, dt):
     diagnostics = {k: rho * c * acc[k] / n
                    for k in ("ekman", "gent_mcwilliams", "diffusion")}
     diagnostics["upward_mass_flux"] = acc["upward_mass_flux"] / n
+    diagnostics["mixed_layer"] = mixed_layer
+    diagnostics["floor"] = floor
     return ts, td, diagnostics
