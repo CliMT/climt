@@ -81,8 +81,7 @@ def _assert_steps_match(grid, params, ts, td, forcing, dt=3 * 3600.0, nsteps=3,
     convergences (W m^-2) are differences of face fluxes of order 1e3 W m^-2,
     so jit compilation (XLA fusion / FMA contraction) leaves round-off of about
     1e-12 times the field's magnitude; with ``field_scaled_atol`` their atol is
-    1e-12 * max|NumPy reference| of that field. Under ``jax.disable_jit()``
-    the port is op-for-op exact, so callers pass ``field_scaled_atol=False``.
+    1e-12 * max|NumPy reference| of that field.
     """
     from climt._components.codron_ocean.kernels_jax import grid_to_jax, ocean_step_jax
     jgrid = grid_to_jax(grid)
@@ -137,12 +136,14 @@ def test_step_parity_with_numpy():
 
 
 def test_step_parity_with_numpy_eager():
-    """Without jit (no XLA fusion) the port is op-for-op exact: every field,
-    diagnostics included, agrees at rtol = atol = 1e-12."""
+    """Without jit (no XLA fusion) the port follows NumPy op for op. The heat
+    convergences are still differences of face fluxes of order 1e2-1e3 W m^-2
+    and can disagree by a few 1e-12 W m^-2 at a single point (backend
+    differences in, e.g., ``exp``), so they get the field-scaled atol too."""
     grid = _grid()
     ts, td, forcing = _random_fields(grid, seed=1)
     with jax.disable_jit():
-        _assert_steps_match(grid, CASE_7B, ts, td, forcing, field_scaled_atol=False)
+        _assert_steps_match(grid, CASE_7B, ts, td, forcing)
 
 
 def test_pure_slab_parity():

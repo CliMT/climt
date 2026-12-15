@@ -201,7 +201,9 @@ def test_meridional_flux_uses_area_weighted_stress_and_curl_term():
         txb = (a_s * tx[k - 1, i] + a_n * tx[k, i]) / (a_s + a_n)
         tyb = (a_s * ty[k - 1, i] + a_n * ty[k, i]) / (a_s + a_n)
         f = grid.f_m[k]
-        fs = np.sign(f) * max(abs(f), eps / 100)
+        # Same sign convention as the kernel: f = 0 (the equator face) counts
+        # as positive, so fs stays finite and (1 - w) * (-txb / fs) is 0, not nan.
+        fs = (1.0 if f >= 0 else -1.0) * max(abs(f), eps / 100)
         w = np.exp(-(f / eps)**2)
         expected = ((1 - w) * (-txb / fs) + w * tyb / eps
                     - w * (tx[k, i] - tx[k - 1, i]) / (grid.dy_m[k] * grid.beta_m[k]))
