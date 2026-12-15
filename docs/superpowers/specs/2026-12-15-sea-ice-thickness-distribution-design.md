@@ -203,10 +203,20 @@ with the new component, or is made safe.
 
 ### 5.2 Thermodynamics per bin (zero-layer)
 
-Zero heat capacity in ice and snow (Semtner's zero-layer model). Why: exact energy is trivial
-(all heat is latent), there is no explicit-step stability limit on thin ice, and it is cheap for
-N bins per cell. The cost is the lag from heat capacity that TMW23 credit for the timing of the
-summer second peak; accepted for v1.
+Zero heat capacity in ice and snow (Semtner's zero-layer model; the thermodynamics TW17 took from
+EW09). Ice and snow have a temperature, but it is diagnostic: a linear profile from T_f at the
+base to the surface temperature, adjusting instantly; the sensible heat ρ_i c_i h ΔT̄ is dropped.
+Justified by the Stefan number S = L/(cΔT) ≈ 10 (TMW23 §4.4). Why: exact energy is trivial (all
+stored heat is latent), there is no explicit-step stability limit on thin ice, and it is cheap for
+N bins per cell.
+
+The cost, for 2 m of ice: the seasonal swing in stored sensible heat is ≈ 917·2100·2·15 ≈
+6×10⁷ J m⁻², the heat to melt ≈ 0.2 m, about 20% of a 1 m seasonal melt. Melt onset comes ≈ 1–2
+weeks early (that heat at 50–100 W m⁻²), and the linear profile is marginal for thick ice, since
+it adjusts on h²/κ ≈ 6 weeks at 2 m. TMW23 credit heat capacity for the timing of the summer second
+peak. Accepted for v1 (Joy, 2026-12-15, "for now"). Deferred option if V4/V5 show the timing is
+off: one heat-storing temperature per bin (as PCM), stepped implicitly, its sensible heat carried
+as a tracer in the thickness transport.
 
 For bin n with ice thickness h_n and snow depth h_s, conductance K_n = 1/(h_n/k_i + h_s/k_s).
 Surface temperature T_n solves the surface energy balance
