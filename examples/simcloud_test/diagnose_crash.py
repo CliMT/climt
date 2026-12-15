@@ -49,6 +49,7 @@ set_constant('reference_air_pressure', units='Pa',
 tr.register_cloud_tracers(args.clouds)
 dycore, boundary = tr.build_components(nx, ny, args.radiation, args.condensation, args.min_convecting_layer,
                                        tr.DAMPED_LEVELS, tr.DAMPING_DAYS, clouds=args.clouds)
+land_ice = tr.LandIceColumns(state)
 dt = tr.MODEL_TIME_STEP.total_seconds()
 L = args.levels
 print(f"{args.run}: from day {day} ({state['time']}), column lat index {J}, lon index {I}, "
@@ -93,6 +94,7 @@ for step in range(1, args.steps + 1):
     tr.apply_boundary_forcing(state, boundary)
     diag, state = dycore(state, tr.MODEL_TIME_STEP)
     state.update(diag)
+    land_ice.step(state, tr.MODEL_TIME_STEP)
     state['time'] += tr.MODEL_TIME_STEP
     dT = column(state, 'air_temperature') - before_T
     dq = column(state, 'specific_humidity', 1e3) - before_q
