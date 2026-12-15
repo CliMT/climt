@@ -51,6 +51,7 @@ from climt import (RRTMGShortwave,
                    get_default_state)
 
 from gfs_dynamical_core import GFSDynamicalCore
+from gfs_dynamical_core.topography import hoskins_filter
 
 
 # ---- output paths -------------------------------------------------------------
@@ -728,8 +729,12 @@ def build_components(nx, ny, radiation, condensation, convection_min_layer, damp
     components.append(TimeDifferencingWrapper(SimpleBoundaryLayer(surface_fluxes='external',
                                                                   diffuse='temperature')))
 
+    # The dycore Hoskins-filters nonzero topography by default. Here --topography
+    # prepares the state's surface geopotential itself (so physics and the balanced
+    # surface pressure see the same field the dycore does), so its filter is off.
     dycore = GFSDynamicalCore(components, number_of_damped_levels=damped_levels,
-                              damping_timescale=damping_days * 86400)
+                              damping_timescale=damping_days * 86400,
+                              topography_filter_factor=None)
     return dycore, boundary
 
 
@@ -761,7 +766,9 @@ def set_topography(state, topography, nx, ny):
     elif topography == 'smoothed':
         phi[:] = smooth_topography(phi.reshape(ny, nx)).reshape(phi.shape)
     elif topography == 'spectral':
-        phi[:] = spectral_filter_topography(phi.reshape(ny, nx)).reshape(phi.shape)
+        # GFS truncates at T = nx/3 - 2; see gfs_dynamical_core.topography
+        phi[:] = hoskins_filter(phi.reshape(ny, nx), truncation=int(nx / 3 - 2),
+                                factor_at_truncation=HOSKINS_FACTOR_AT_TRUNCATION).reshape(phi.shape)
 
     height = phi.reshape(ny, nx) / GRAVITY
     step_between_latitudes = np.abs(np.diff(height, axis=0)).max()
@@ -778,57 +785,6 @@ def smooth_topography(phi, passes=SMOOTHING_PASSES):
         padded = np.concatenate([p[:1], p, p[-1:]])        # repeat the edge rows at the poles
         p = 0.25 * padded[:-2] + 0.5 * padded[1:-1] + 0.25 * padded[2:]
     return p
-
-
-def spectral_filter_topography(phi):
-    """Hoskins (1980)-type filter of the surface geopotential, on (lat, lon).
-
-    GFS truncates the topography at T = nx/3 - 2 (T40 at 128x64). Cutting the
-    coastlines off at that wavenumber leaves Gibbs ripples of ~9 degrees all
-    over the sphere, including fake hills over the open ocean, which force
-    fixed patches of rain. Here the field goes to spherical harmonics up to the
-    same truncation, degree n is multiplied by exp(-K [n(n+1) / (T(T+1))]^2)
-    with K chosen so the factor is HOSKINS_FACTOR_AT_TRUNCATION at n = T, and
-    it comes back to the grid. The result has no wavenumbers above T, so the
-    dycore's own truncation leaves it unchanged.
-    """
-    nlat, nlon = phi.shape
-    truncation = int(nlon / 3 - 2)
-    n = np.arange(truncation + 1)
-    strength = -np.log(HOSKINS_FACTOR_AT_TRUNCATION)
-    factors = np.exp(-strength * (n * (n + 1) / (truncation * (truncation + 1)))**2)
-
-    # Gaussian latitudes, as GFS uses. The filter treats north and south alike,
-    # so it does not matter which way round the rows are ordered.
-    sin_lat, weights = np.polynomial.legendre.leggauss(nlat)
-    legendre = orthonormal_legendre(sin_lat, truncation)       # (m, n, lat)
-
-    fourier = np.fft.rfft(phi, axis=1) / nlon                  # (lat, m)
-    filtered = np.zeros_like(fourier)
-    for m in range(truncation + 1):
-        coefficients = 2 * np.pi * (legendre[m] * weights) @ fourier[:, m]    # one per degree n
-        filtered[:, m] = (coefficients * factors) @ legendre[m]
-    return np.fft.irfft(filtered * nlon, n=nlon, axis=1)
-
-
-def orthonormal_legendre(x, truncation):
-    """Associated Legendre functions P[m, n, :] at x = sin(latitude), for
-    0 <= m <= n <= truncation, normalised so the spherical harmonics have unit
-    integral over the sphere. Standard three-term recursion in n."""
-    table = np.zeros((truncation + 1, truncation + 1, x.size))
-    cos_lat = np.sqrt(1.0 - x**2)
-    p_mm = np.full(x.size, 1.0 / np.sqrt(4.0 * np.pi))
-    for m in range(truncation + 1):
-        if m > 0:
-            p_mm = np.sqrt((2 * m + 1) / (2 * m)) * cos_lat * p_mm
-        table[m, m] = p_mm
-        if m + 1 <= truncation:
-            table[m, m + 1] = np.sqrt(2 * m + 3) * x * p_mm
-        for n in range(m + 2, truncation + 1):
-            a = np.sqrt((4 * n**2 - 1) / (n**2 - m**2))
-            b = np.sqrt(((n - 1)**2 - m**2) / (4 * (n - 1)**2 - 1))
-            table[m, n] = a * (x * table[m, n - 1] - b * table[m, n - 2])
-    return table
 
 
 def set_balanced_pressure(state):
