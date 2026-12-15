@@ -158,6 +158,31 @@ def test_co2_axis_self_broadened_at_node(fake_lines):
                 np.testing.assert_allclose(k[iT, iP, 0, iC], want, rtol=1e-12, atol=0.0)
 
 
+def test_node_over_one_drops_the_background(fake_lines, fake_mtckd):
+    """Earth's grids put X_H2O = 1 beside X_CO2 up to 1e-2. At such a node the
+    absorbers' VMRs sum past 1: the background is absent and the VMRs weight
+    only in ratio, so the mass fractions are v M / sum(v M) and sum to 1. The
+    broadening and MT_CKD still see the VMRs as given."""
+    xs, cs = np.array([1.0]), np.array([1e-2])
+    k = kappa.kappa_grid(composition={}, background_gas="air", T_grid=T_GRID,
+                         p_grid=P_GRID, nu_grid=NU, lines={"CO2": CO2, "H2O": H2O},
+                         h2o_vmr_grid=xs, co2_vmr_grid=cs)
+    x, c = 1.0, 1e-2
+    vm = x * M["H2O"] + c * M["CO2"]
+    for iT, T in enumerate(T_GRID):
+        for iP, p in enumerate(P_GRID):
+            want = (c * M["CO2"] / vm * _gas_k("CO2", T, p, c, CO2)
+                    + x * M["H2O"] / vm * (_gas_k("H2O", T, p, x, H2O) + _mtckd_k(T, p, x)))
+            np.testing.assert_allclose(k[iT, iP, 0, 0], want, rtol=1e-12, atol=0.0)
+
+
+def test_composition_over_one_is_refused(fake_lines):
+    with pytest.raises(ValueError, match=r"composition.*sum"):
+        kappa.kappa_grid(composition={"CO2": 0.9, "CH4": 0.2}, background_gas="N2",
+                         T_grid=T_GRID, p_grid=P_GRID, nu_grid=NU,
+                         lines={"CO2": CO2, "CH4": CO2}, mtckd=False)
+
+
 def test_decoupled_sums(fake_lines, fake_mtckd):
     kw = dict(composition={"CO2": 4e-4}, background_gas="air", T_grid=T_GRID,
               p_grid=P_GRID, nu_grid=NU, lines={"CO2": CO2, "H2O": H2O},

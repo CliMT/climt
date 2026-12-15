@@ -19,14 +19,21 @@ with the line-by-line engine SOCRATES uses (``lines.load_lines`` ->
 - q_g = x_g M_g / M_mix is g's mass fraction in the gas, at that node. M_mix
   is the VMR-weighted molar mass of the absorbers plus the background gas,
   which fills the rest (with no background gas, of the absorbers alone).
+  Where the axes push the absorbers' VMRs past 1 in sum (Earth's grids put
+  X_H2O = 1 beside X_CO2 up to 1e-2), the node has no background and its
+  VMRs weight only in ratio: q_g = x_g M_g / Σ x M, so the mass fractions
+  still sum to 1. (The old sampler let the background go negative there.)
+  The broadening and MT_CKD use the VMRs as given. ``composition`` alone
+  must sum to at most 1.
 
 So κ is in m² per kg of the total gas, the units ``compute_ck_optical_depth``
 multiplies by the column mass, and has the shape and units of the sampler it
 replaces (``scripts/spectral/cork/kappa_sampling.py``, deleted in plan Task 8).
 
 Line lists are loaded once per gas per call, over the grid widened by the
-gas's cut-off (from 0 cm-1 at the lowest), from HITRANonline through the cache of ``hitran.fetch_lines``
-(all isotopologues unless the settings say otherwise).
+gas's cut-off (from 0 cm-1 at the lowest), from HITRANonline through the
+cache of ``hitran.fetch_lines`` (all isotopologues unless the settings say
+otherwise).
 """
 from __future__ import annotations
 
@@ -77,17 +84,20 @@ def _molar_mass(gas: str) -> float:
     return MOLAR_MASS_G[gas]
 
 
-def mean_molar_mass(vmr: dict, background_gas: str | None) -> float:
-    """M_mix (g mol-1) of the absorbers ``vmr`` plus the background gas."""
+def mass_fractions(vmr: dict, background_gas: str | None) -> dict:
+    """{gas: x_g M_g / M_mix} for the absorbers ``vmr``, with the background
+    gas filling the rest. With no background gas, or VMRs summing past 1, the
+    absorbers alone make the gas and their VMRs weight only in ratio."""
     total = sum(vmr.values())
-    m = sum(v * _molar_mass(g) for g, v in vmr.items())
-    if background_gas is None:
+    vm = {g: v * _molar_mass(g) for g, v in vmr.items()}
+    m = sum(vm.values())
+    if background_gas is None or total > 1.0:
         if not total > 0:
             raise ValueError("with no background gas the absorbers' VMRs must sum to > 0")
-        return m / total
-    if total > 1.0 + 1e-12:
-        raise ValueError(f"absorber VMRs sum to {total:g} > 1")
-    return m + (1.0 - total) * _molar_mass(background_gas)
+        m_mix = m
+    else:
+        m_mix = m + (1.0 - total) * _molar_mass(background_gas)
+    return {g: x / m_mix for g, x in vm.items()}
 
 
 def kappa_grid(*, composition: dict[str, float], background_gas: str | None,
@@ -127,6 +137,8 @@ def kappa_grid(*, composition: dict[str, float], background_gas: str | None,
     if decouple_continuum and (h2o_vmr_grid is None or not mtckd):
         raise ValueError("decouple_continuum needs h2o_vmr_grid and mtckd=True")
     comp = {str(g): float(v) for g, v in composition.items()}
+    if sum(comp.values()) > 1.0 + 1e-12:
+        raise ValueError(f"composition VMRs sum to {sum(comp.values()):g} > 1")
     for gas, grid in (("H2O", h2o_vmr_grid), ("CO2", co2_vmr_grid)):
         if grid is not None and gas in comp:
             raise ValueError(f"{gas} is in composition and has a VMR axis "
@@ -174,13 +186,12 @@ def kappa_grid(*, composition: dict[str, float], background_gas: str | None,
     q_cont = np.empty(nX)
     for iX in range(nX):
         for iC in range(nC):
-            v = node_vmr(iX, iC)
-            m_mix = mean_molar_mass(v, background_gas)
+            qn = mass_fractions(node_vmr(iX, iC), background_gas)
             for g in absorbers:
-                q[g][iX, iC] = v[g] * _molar_mass(g) / m_mix
+                q[g][iX, iC] = qn[g]
         if "H2O" in absorbers:
-            v = node_vmr(iX, 0, with_co2_axis=False)
-            q_cont[iX] = v["H2O"] * _molar_mass("H2O") / mean_molar_mass(v, background_gas)
+            q_cont[iX] = mass_fractions(node_vmr(iX, 0, with_co2_axis=False),
+                                        background_gas)["H2O"]
 
     line_lists = {}
     for g in absorbers:
