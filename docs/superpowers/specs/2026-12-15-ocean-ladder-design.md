@@ -29,6 +29,7 @@ The first Earth and aquaplanet Codron runs were deleted on 15 Dec, at Joy's requ
 3. Four Earth runs and two grey aquaplanet runs from one tagged commit (§4.4).
 4. The analyses behind the paper's figures (§4.5).
 5. An offline calibration of Codron's transport parameters against the AMIP run, as a demo of the JAX kernels (§4.6).
+6. A JAX version of SimCloud, with parity against the NumPy version and gradients with respect to its parameters (§4.3). It goes into the paper as a third differentiable physics component, next to Emanuel and the Codron ocean.
 
 **Non-goals**
 - Sea ice and land snow, in any run. This was decided on 15 Dec so the comparison is like for like. Both ocean layers are held at the freezing point, and the heat that takes is reported.
@@ -40,6 +41,7 @@ The first Earth and aquaplanet Codron runs were deleted on 15 Dec, at Joy's requ
 **Anti-goals** (count as failure even if the runs complete)
 - Ocean-specific code left in the Earth driver beyond the `ocean` constructor line and its command-line choice. The paper's "one line" claim must be true of the shipped example.
 - Tuning anything against a coupled run. The SimCloud tune uses AMIP only, and the calibration demo uses AMIP only.
+- Tuning in a radiation scheme other than the one the runs use. A value tuned with CORK clouds belongs to a CORK atmosphere.
 - Runs from different commits, or a run whose configuration differs from the others in anything but the ocean.
 - Claiming the coupled model is differentiable end to end. The GFS core is NumPy; only the ocean kernels are JAX.
 
@@ -78,12 +80,21 @@ The atmosphere is frozen once §4.2 has run. From then on the only command-line 
 
 ### 4.2 Tuning SimCloud in the paper's own configuration
 
-`scripts/experiments/tune_simcloud_earth.py` keeps its sweep-and-interpolate method, with these changes:
-- **Model:** it builds the model from `amip_runs.py` in the frozen §4.1 configuration, instead of `examples/full_gcm_land_ocean_ice.py`, which is a different model.
-- **Target:** CERES EBAF net cloud radiative effect, averaged over **ice-free ocean 45°S–45°N**. That means model sea cells with |lat| ≤ 45°, with CERES put on the model grid by area-weighted averaging. Only `qcl_val` is varied, and it scales every cloud's condensate, so matching one region sets it everywhere. Using ice-free ocean keeps the missing sea ice and snow out of the target (decided 15 Dec).
-- **Data:** the CERES climatology the script already reads (2010–2024, `Ocean_module/ceres/app/assets/data`). The mismatch with 1991–2020 SST is noted, not corrected.
-- **Window (my call, after the builder check):** the target is the annual mean, so each sweep member runs 13 months from the fresh start: 1 month of spin-up, then 12 averaged. That is 3–5 `qcl_val` values in parallel at 1 thread each, about 10 h of wall time. The script's 30-day February window would tune to one season. E1 then reports its own years 2–11 masked cloud radiative effect against CERES. It is not retuned unless the miss exceeds 1 W m⁻², and then only after Joy decides.
-- **Output:** the tuned `qcl_val` is recorded in the driver's constant table, then the atmosphere is tagged. The global evaluation, including the polar residual the missing surface causes, is reported and not tuned.
+The tuning uses an offline Newton step on saved states (decided by Joy, 15 Dec, option A). It replaces the sweep in `scripts/experiments/tune_simcloud_earth.py`. The script is rewritten or replaced; the builder decides which.
+- **Model:** built from `amip_runs.py` in the frozen §4.1 configuration, not from `examples/full_gcm_land_ocean_ice.py`, which is a different model.
+- **Target:** CERES EBAF net cloud radiative effect (CRE), as an annual mean over **ice-free ocean 45°S–45°N**. That means model sea cells with |lat| ≤ 45°, with CERES put on the model grid by area-weighted averaging. Using ice-free ocean keeps the missing sea ice and snow out of the target (decided 15 Dec).
+- **Data:** the CERES climatology the old script reads (2010–2024, `Ocean_module/ceres/app/assets/data`). The mismatch with 1991–2020 SST is noted, not corrected.
+- **Why offline works:** `qcl_val` only scales the condensate SimCloud passes to RRTMG. In-cloud condensate is qcl_val · min(1, (T − 220 K)/60 K) above a tiny floor. Cloud fraction does not depend on it, and nothing else uses that condensate. So with the atmosphere held fixed, recomputing SimCloud + RRTMG on saved states gives CRE as a function of `qcl_val` directly.
+- **Steps:**
+  1. Run AMIP for 13 months at a first guess qcl₀ (SimCloud's default). Save the inputs SimCloud and RRTMG need, at sampled times over months 2–13, for the target cells. The sampling must cover the diurnal cycle evenly (for example 6-hourly, shifted by an hour each day). The builder picks the sampling and the storage format.
+  2. **Sampling check:** offline CRE at qcl₀ must reproduce the run's own masked annual CRE within 0.5 W m⁻².
+  3. Recompute offline at qcl₀(1 ± 0.1) for the slope S = ∂CRE/∂qcl. Both calls must use identical McICA random numbers. Test: two offline calls at the same `qcl_val` give identical fluxes.
+  4. Newton step: qcl₁ = qcl₀ + (CRE_CERES − CRE(qcl₀)) / S.
+  5. **Check run:** 13 months at qcl₁. If its masked CRE is within 1 W m⁻² of CERES, freeze. Otherwise take a second Newton step on the check run's own saved states.
+- **By-product:** the offline step predicts the change in CRE with the atmosphere frozen, and the check run measures the actual change. The difference is the atmosphere's adjustment to its own clouds. It is reported; with prescribed SST it is expected to be small, but that is a guess the check tests.
+- **Cost:** two 13-month runs (about 2 h each at 5 threads) plus offline radiation.
+- **Output:** the tuned `qcl_val` goes into the driver's constant table, then the atmosphere is tagged. E1 then reports its own years 2–11 masked CRE against CERES. The global evaluation, including the polar residual the missing surface causes, is reported and not tuned.
+- **What the paper says:** with one parameter the slope comes from finite differences, not from gradients. The differentiable version of this calibration (several SimCloud parameters at once, through JAX SimCloud and JAX radiation on the same saved states) is the follow-on in §7.
 
 ### 4.3 Software
 
@@ -103,6 +114,12 @@ The atmosphere is frozen once §4.2 has run. From then on the only command-line 
 - **State:** the ocean's prognostics live in the atmosphere state (`surface_temperature`, `deep_ocean_temperature`), so a checkpoint taken on a coupling boundary restarts the ocean exactly. Checkpoints already fall on month starts, which are on the hour.
 - **Prescribed fields:** for `prescribed_heat_convergence`, the wrapper (or a small data component it holds) supplies the monthly climatology from a file. It interpolates in time with the same mean-preserving mid-month method `DataOcean` uses for SST.
 - **First call:** the first call of a run has no surface fluxes yet; the wrapper must handle that without stepping on garbage.
+
+**JAX SimCloud:**
+- A JAX kernel for `SimCloud` (for example `climt/_components/simcloud/kernels_jax.py`), selected the way `CodronOcean` and CORK select theirs: a JAX array in the state selects it.
+- Its numeric parameters (`qcl_val`, the critical-humidity profile settings, the stratocumulus settings) are traced inputs, not compile-time constants.
+- **Tests:** parity with the NumPy kernel to round-off in float64, on random states and on a saved AMIP state, including stratocumulus columns. `jax.grad` of a scalar of the output (for example the column water path) with respect to each numeric parameter, checked against finite differences.
+- The ladder runs keep the NumPy SimCloud; this kernel is for the paper and for the follow-on in §7.
 
 **Drivers:**
 - **Earth:** `examples/simcloud_test/amip_runs.py` gains `--ocean {data,slab,slab-fixed,codron}` (default `data`) and `--heat-convergence FILE` for `slab-fixed`. Everything the deleted `amip_codron.py` did moves into the wrapper and the `CodronOcean` options: initial deep-layer temperature, freezing floor, flux averaging, copy-back to sea cells. The reference copy of that driver is untracked in `~/github/climt-runs/codron-earth/examples/simcloud_test/`.
@@ -176,13 +193,13 @@ This is for the paper's differentiability section, next to the JAX Emanuel conve
 
 ## 5. Order
 
-1. **Code (§4.3), the JAX parameter split and the §4.6 steady-state solve, with tests.** The solve is on the critical path, because E3's start depends on it.
+1. **Code (§4.3), the JAX parameter split and the §4.6 steady-state solve, with tests.** The solve is on the critical path, because E3's start depends on it. JAX SimCloud is not on the critical path.
    - wrapper unit tests (averaging, stepping at the interval, other cells untouched, energy closure in a short coupled run, bit-for-bit restart at a coupling boundary);
    - `CodronOcean` option tests (floor heat, prescribed convergence: ΔT₁ = (F + q)Δt/ρch₁, the new diagnostic closing the layer-1 budget);
    - a JAX gradient test against finite differences for ε, κ_GM and D;
    - 1-day 32×16 smoke tests for all four `--ocean` choices and both aquaplanet arms;
    - the full suite in `climt-dev`.
-2. **Freeze the gases and solar constant, then run the §4.2 tuning.** Record `qcl_val`, commit and tag.
+2. **Freeze the gases and solar constant, then run the §4.2 offline Newton tuning.** Record `qcl_val`, commit and tag.
 3. **Runs:**
    - E1 first.
    - Once E1's first year is done (about 2 h), the steady-state solve and the prep script write the start files.
@@ -200,6 +217,7 @@ This is for the paper's differentiability section, next to the JAX Emanuel conve
 - add the slab run and the fixed-transport slab;
 - add the offline calibration as a demo;
 - E3 spin-up: a pass test with 10-year extensions up to 60 years, starting from the deep layer's steady state;
+- SimCloud tuning by an offline Newton step on saved states, keeping RRTMG for the ladder; build JAX SimCloud now; the differentiable multi-parameter cloud calibration is a follow-on (option A);
 - delete the old Codron Earth and aquaplanet runs and redo them.
 
 **My calls (open to correction):**
@@ -220,7 +238,20 @@ This is for the paper's differentiability section, next to the JAX Emanuel conve
 
 ## 7. Effects on other work
 
+- **Follow-on: differentiable cloud calibration (its own design, after the ladder's code).** It needs JAX SimCloud (built here), a JAX cloud-optics component turning condensate and effective radius into CORK's per-band optics (longwave optical depth; shortwave optical depth, single-scattering albedo, asymmetry), and a JAX CORK shortwave (only the longwave has one). It would calibrate several SimCloud parameters at once on §4.2's saved states. It goes in the paper if ready, otherwise in the revision. It is a demo: the ladder runs use RRTMG, and the CORK backlog already lists the Earth shortwave and McICA clouds.
+
 - **Sea-ice plan** (`feature/sea-ice-itd`):
   - Task 6's own `coupling_interval` should use this wrapper once it exists.
   - Its coupled test (V6) needs a new start state from E3; the deleted run's checkpoint is gone.
 - **The paper:** Giri's AMIP figures are remade from E1. The listing in Sect. "Putting it together" uses the shipped driver's `ocean` line.
+
+## 8. Approaches considered
+
+| Decision | Options weighed | Chosen, and why |
+|---|---|---|
+| What the hierarchy demo shows | (1) predict coupled drift from AMIP's top-of-atmosphere balance; (2) a one-line ocean swap; (3) the same component on aquaplanet and Earth; a cloud-scheme ladder | (2) + (3). Switching cloud schemes is easy in any model. (1) is a separate tuning paper. |
+| Which atmosphere | (a) reuse the deleted control's (330 ppm CO₂, no other gases, old `qcl_val`); (b) freeze a corrected one and rerun everything | (b). AMIP is compared with observations, and the missing gases are several W m⁻². |
+| Surface under the tuning target | (i) prescribe observed sea ice and snow in the tuning run; (ii) tune over ice-free ocean only | (ii). It needs no new components and keeps the surface out of the target. |
+| How to tune `qcl_val` | a parallel sweep; an offline Newton step on saved states; end-to-end gradients (blocked: RRTMG and GFS not differentiable, and a year-mean of a chaotic run has no usable gradient, Lea et al. 2000); (B) move the ladder to CORK with clouds | Offline Newton with RRTMG, plus JAX SimCloud now and differentiable cloud calibration as a follow-on (A). (B) needs cloud optics, a JAX CORK shortwave and an Earth check before the runs, and would miss mid-January. |
+| Ocean rungs | AMIP → Codron; add a no-transport slab; add a slab with Codron's mean transport fixed | All four. Slab → Codron isolates the transport; the fixed-transport slab separates the mean transport from its response to the winds. |
+| Codron spin-up | (a) fixed 30 yr; (b) pass test with 10-yr extensions to 60 yr; (c) start the deep layer at its steady state | (b) + (c). |
