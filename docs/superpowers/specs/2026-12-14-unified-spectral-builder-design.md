@@ -280,6 +280,22 @@ one and exit. Tests move to `tests/spectral/`.
   band 8 −1.1 W/m²). Where the rest of the gap comes from is a stage-3
   question (the `compare_bands.py` check under Constraints).
 
+  Line-by-line minus SOCRATES, Hab2 LW, W/m² (TOA / surface):
+
+  | band | cut-off 25 cm⁻¹ | cut-off 100 cm⁻¹ |
+  |------|-----------------|------------------|
+  | 5    | +1.50 / −4.56   | +0.94 / −2.58    |
+  | 6    | +2.09 / −0.17   | −0.30 / +0.03    |
+  | 7    | +1.04 / +0.34   | −0.28 / +0.34    |
+  | 8    | +3.12 / −1.82   | +0.41 / −1.09    |
+
+  Provenance: `lbl_trappist1e_hab2_cut25.npz` / `_cut100.npz` binned with
+  `accuracy.lbl_binned` on the SOCRATES LW band edges, minus `toa_up_soc` /
+  `sfc_dn_soc` from Phase 3's `bands_trappist1e_hab2.csv`. In bands 5–8 the
+  continuum-off difference equals the baseline one. The band 12 and 13
+  numbers in Phase 3 (9.9 and 7.6 W/m²) are CORK minus SOCRATES with its
+  continuum removed; CORK is close to line-by-line there.
+
   CORK's decoupled continuum (lines and MT_CKD computed separately) is
   assembled in the CORK back end from the shared loaders. Any feature added
   to `lbl.py` must leave SOCRATES byte-identical.
