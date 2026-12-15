@@ -30,6 +30,7 @@ for recipe in $RECIPES; do
       "conda run --no-capture-output -n climt-dev" \
       "python -m scripts.spectral build $recipe --out $D/$stem" \
       "> $D/$stem/build.out 2>&1"
-  [ $DRY = 1 ] || echo "$stem exit $? $(date '+%F %T')" >> $STATUS
+  rc=$?
+  [ $DRY = 1 ] || echo "$stem exit $rc $(date '+%F %T')" >> $STATUS
 done
 [ $DRY = 1 ] || echo "chain finished $(date '+%F %T')" >> $STATUS
