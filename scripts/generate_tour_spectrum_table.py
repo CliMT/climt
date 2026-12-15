@@ -60,7 +60,7 @@ import numpy as np
 _SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 _REPO_ROOT = os.path.dirname(_SCRIPT_DIR)
 sys.path.insert(0, _REPO_ROOT)
-from scripts.spectral.cork.build import build_table  # noqa: E402
+from scripts.spectral.cork.build import build_table, resolve_data  # noqa: E402
 from scripts.spectral.recipe import load  # noqa: E402
 
 # The recipe the shipped `earth_low_res_lw` table is built from -- its
@@ -132,7 +132,10 @@ def main():
         recipe, name=os.path.splitext(os.path.basename(args.output))[0],
         band_edges=band_edges, co2_vmr_grid=co2_grid, ngpt=args.ngpt, dnu_cm1=args.dnu)
     assert tour.decouple_continuum and tour.lines == recipe.lines
-    build_table(tour, args.output)
+    # Fetch (or find) the line files and pin their sha256; the table records
+    # them, the MT_CKD file and the citations.
+    tour, data_attrs = resolve_data(tour)
+    build_table(tour, args.output, attrs=data_attrs)
 
     size = os.path.getsize(args.output)
     print(f"[tour-spectrum] {args.output}  {size / 1e6:.2f} MB")

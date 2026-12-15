@@ -39,6 +39,7 @@ from __future__ import annotations
 import dataclasses
 import hashlib
 import os
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -529,7 +530,7 @@ def test_toy_build_writes_a_table(tmp_path, monkeypatch):
     assert attrs["numba_threads"] == 1
 
 
-def test_build_records_data_provenance(tmp_path, monkeypatch):
+def test_build_records_data_provenance(tmp_path, monkeypatch, capsys):
     """The table records the fetched line file of each gas (name, sha256,
     fetch date, HITRAN edition), the MT_CKD file and the citations, and the
     kappa is computed from exactly the recorded files (their sha256 pinned in
@@ -573,6 +574,15 @@ def test_build_records_data_provenance(tmp_path, monkeypatch):
     assert attrs["mtckd_sha256"] == mtckd.MTCKD_SHA256
     assert "Gordon" in attrs["citation"] and "Mlawer" in attrs["citation"]
     assert attrs["source"] == "spectral:toy_lw"
+    # The build log (stdout) carries the citations and the data provenance,
+    # before the kappa sampling starts.
+    log = capsys.readouterr().out
+    for cite in attrs["citation"].split("; "):
+        assert cite in log
+    for gas in ("CO2", "H2O"):
+        assert attrs[f"lines_{gas}_file"] in log and attrs[f"lines_{gas}_sha256"] in log
+    assert attrs["mtckd_sha256"] in log
+    assert log.index("Gordon") < log.index("sampling kappa")
     assert not any("linepyline" in f"{k}={v}" for k, v in attrs.items())
 
 
@@ -727,6 +737,66 @@ def test_build_tables_split_writes_through_memmap(planet, kind, split, variant,
     assert np.array_equal(nu, want_nu)
 
 
+def _fake_resolve(seen):
+    """resolve_data stand-in: pins a fake sha256 and returns one data attr."""
+    def resolve(recipe):
+        pinned = {g: s._replace(sha256="f" * 64) for g, s in recipe.lines.items()}
+        seen.append(recipe.path)
+        return dataclasses.replace(recipe, lines=pinned), {"lines_CO2_sha256": "f" * 64,
+                                                           "citation": "C"}
+    return resolve
+
+
+def test_build_tables_run_records_data_provenance(monkeypatch, tmp_path):
+    """build_tables.run samples with the resolved recipe (line files pinned)
+    and writes the data provenance into every table it builds."""
+    bt = _new_build_tables()
+    _socrates_files_or_skip(bt)
+    seen, got, writes = [], [], []
+    monkeypatch.setattr(build_mod, "resolve_data", _fake_resolve(seen))
+
+    def get_kappa(planet, kind, variant="default", r=None):
+        got.append(r)
+        return np.zeros(bt.kappa_shape(planet, kind)), np.zeros(1)
+    monkeypatch.setattr(bt, "get_kappa", get_kappa)
+    monkeypatch.setattr(build_mod, "write_table_from_kappa",
+                        lambda r, *a, attrs=None, **k: writes.append((r, attrs)))
+    monkeypatch.setattr(bt, "REPO", Path("/"))             # run() prints paths relative to it
+    monkeypatch.setattr(bt, "TABLE_DIR", tmp_path / "tables")
+    n = bt.run("trappist1e_hab2", "lw")
+    assert n == len(writes) > 0 and len(seen) == 1
+    assert got[0].lines["CO2"].sha256 == "f" * 64
+    for r, attrs in writes:
+        assert r.lines["CO2"].sha256 == "f" * 64
+        assert attrs["lines_CO2_sha256"] == "f" * 64 and attrs["citation"] == "C"
+        assert attrs["built_by"].endswith("build_tables.py")
+
+
+def test_tour_spectrum_script_records_data_provenance(monkeypatch, tmp_path):
+    """generate_tour_spectrum_table.py builds from the resolved recipe and
+    writes the data provenance."""
+    import importlib.util
+    path = REPO / "scripts" / "generate_tour_spectrum_table.py"
+    spec = importlib.util.spec_from_file_location("_tour_spectrum", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    seen, built = [], []
+    monkeypatch.setattr(mod, "resolve_data", _fake_resolve(seen))
+
+    def build_table(r, out, attrs=None):
+        built.append((r, attrs))
+        Path(out).write_bytes(b"")
+    monkeypatch.setattr(mod, "build_table", build_table)
+    out = tmp_path / "tour.nc"
+    monkeypatch.setattr(sys, "argv", ["x", "--output", str(out), "--nsub", "1",
+                                      "--co2-nodes", "2"])
+    mod.main()
+    (r, attrs), = built
+    assert len(seen) == 1 and r.name == "tour"
+    assert r.lines["H2O"].sha256 == r.lines["CO2"].sha256 == "f" * 64
+    assert attrs == {"lines_CO2_sha256": "f" * 64, "citation": "C"}
+
+
 def _socrates_files_or_skip(bt):
     import spectral_text as st      # on sys.path once build_tables.py is loaded
     for planet in bt.PLANETS:
@@ -793,7 +863,10 @@ def test_line_variants_match_old_driver(planet, kind, variant, cutoff, iso,
     monkeypatch.setattr(build_mod, "write_lw_table", _recorder(new_w, "lw"))
     monkeypatch.setattr(build_mod, "write_sw_table", _recorder(new_w, "sw"))
     monkeypatch.chdir(tmp_path)
+    seen = []
+    monkeypatch.setattr(build_mod, "resolve_data", _fake_resolve(seen))
     lv.build(planet, kind, variant)
+    assert len(seen) == 1
 
     old_calls, old_w = [], []
     monkeypatch.setattr(old, "sample_kappa_grid", _fake_sampler(old_calls, _random))
@@ -812,13 +885,16 @@ def test_line_variants_match_old_driver(planet, kind, variant, cutoff, iso,
     want = {g: s._replace(subtract_cutoff=(g == "H2O"))
             for g, s in r.lines.items()}
     want["CO2"] = want["CO2"]._replace(cutoff_cm1=cutoff, isotopologues=iso)
+    want = {g: s._replace(sha256="f" * 64) for g, s in want.items()}
     assert new_calls[0]["lines"] == want
     assert len(new_w) == len(old_w) == 1
     (nk, npath, nkw), (ok, _, okw) = new_w[0], old_w[0]
     assert nk == ok == kind
     assert Path(npath) == tmp_path / "new" / f"{planet}_{kind}_soc_g8_{variant}.nc"
     nkw, okw = dict(nkw), dict(okw)
-    assert f"CO2 cutoff {cutoff:g} cm^-1" in nkw.pop("attrs")["recipe"]
+    nattrs = nkw.pop("attrs")
+    assert f"CO2 cutoff {cutoff:g} cm^-1" in nattrs["recipe"]
+    assert nattrs["lines_CO2_sha256"] == "f" * 64 and nattrs["citation"] == "C"
     okw.pop("attrs")
     assert nkw.pop("source") == f"spectral:{Path(r.path).stem}"
     okw.pop("source")

@@ -4,13 +4,12 @@ The line lists and the MT_CKD coefficients are faked throughout: no test
 touches the network or a cache. hapi (PyPI ``hitran-api``) supplies the
 partition sums and masses that ``lines.adjust_lines`` uses.
 """
+import hapi  # noqa: F401  (required: any CORK build needs hapi's partition sums)
 import numpy as np
 import pytest
 
-pytest.importorskip("hapi")
-
-from scripts.spectral.data import continua, kappa, lbl, lines  # noqa: E402
-from scripts.spectral.data.kappa import LineSettings  # noqa: E402
+from scripts.spectral.data import continua, kappa, lbl, lines
+from scripts.spectral.data.kappa import LineSettings
 
 # g mol-1, the values kappa.py weights by (as CORK's CIA conversion uses).
 M = {"CO2": 44.01, "H2O": 18.015, "air": 28.97, "N2": 28.014}

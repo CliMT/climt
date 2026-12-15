@@ -148,8 +148,10 @@ def kappa_shape(planet, kind):
     return shape + (nnu,)
 
 
-def get_kappa(planet, kind, variant="default"):
-    r = recipe(planet, kind, variant)
+def get_kappa(planet, kind, variant="default", r=None):
+    """Kappa of recipe ``r`` (default: ``recipe(planet, kind, variant)``; pass
+    the one ``resolve_data`` returned so the line files are pinned)."""
+    r = recipe(planet, kind, variant) if r is None else r
     tag = NOCONT_TAG if variant == "nocont" else RECIPE_TAG
     lo, hi = gen.sample_range(r)
     path = KAPPA_DIR / f"{planet}_{kind}_{lo:g}-{hi:g}_{tag}.npy"
@@ -195,15 +197,18 @@ def run(planet, kind, dry_run=False, ngpt=None, variant="default"):
     if dry_run:
         return len(jobs)
     t0 = time.time()
-    kappa, nu_grid = get_kappa(planet, kind, variant)
+    # Fetch (or find) the line files and pin their sha256; the tables record
+    # them, the MT_CKD file and the citations.
+    r, data_attrs = gen.resolve_data(recipe(planet, kind, variant))
+    kappa, nu_grid = get_kappa(planet, kind, variant, r=r)
     print(f"[{planet}/{kind}] kappa ready in {time.time() - t0:.0f} s", flush=True)
     TABLE_DIR.mkdir(parents=True, exist_ok=True)
     for path, edges, n, flux, src in jobs:
         tag = NOCONT_TAG if variant == "nocont" else RECIPE_TAG
-        attrs = {"recipe": f"R: {tag}", "edges_source": src,
+        attrs = {**data_attrs, "recipe": f"R: {tag}", "edges_source": src,
                  "socrates_file": st.PLANET_FILES[planet][kind],
                  "built_by": "scripts/experiments/socrates_phase3/build_tables.py"}
-        gen.write_table_from_kappa(recipe(planet, kind, variant), kappa, nu_grid,
+        gen.write_table_from_kappa(r, kappa, nu_grid,
                                    edges, n, str(path), solar_band_flux=flux,
                                    attrs=attrs)
     print(f"[{planet}/{kind}] done in {time.time() - t0:.0f} s", flush=True)

@@ -98,7 +98,8 @@ def resolve_data(recipe):
     Returns ``(recipe, attrs)``: the recipe with each line file's sha256
     pinned in its ``LineSettings`` (so every kappa call reads that same file,
     whatever else the cache holds), and the global attributes recording the
-    files and the citations.
+    files and the citations. Prints the files and the citations: they head
+    the build log (stdout), as SOCRATES's build log carries its citations.
     """
     # Every call's grid, not the one-piece grid: a second piece's last point
     # can lie a rounding error above the one-piece grid's.
@@ -131,7 +132,25 @@ def resolve_data(recipe):
                       "mtckd_url": mtckd.MTCKD_URL})
         citations.append(MTCKD_CITATION)
     attrs["citation"] = "; ".join(citations)
+    print_data_provenance(recipe.name, attrs, citations)
     return dataclasses.replace(recipe, lines=pinned), attrs
+
+
+def print_data_provenance(name: str, attrs: dict, citations: list) -> None:
+    """The build log's header: each line file and the MT_CKD file with their
+    sha256, then the citations."""
+    for key in sorted(k for k in attrs if k.startswith("lines_") and k.endswith("_file")):
+        g = key[len("lines_"):-len("_file")]
+        print(f"[{name}] {g} lines: {attrs[key]} (sha256 {attrs[f'lines_{g}_sha256']}; "
+              f"{attrs[f'lines_{g}_source']}, fetched {attrs[f'lines_{g}_fetched_utc']}, "
+              f"HITRAN edition {attrs[f'lines_{g}_hitran_edition']}, "
+              f"hapi {attrs[f'lines_{g}_hapi_version']})")
+    if "mtckd_file" in attrs:
+        print(f"[{name}] MT_CKD: {attrs['mtckd_file']} (sha256 {attrs['mtckd_sha256']}; "
+              f"{attrs['mtckd_url']})")
+    print(f"[{name}] cite:")
+    for c in citations:
+        print(f"  {c}")
 
 
 # ---------------------------------------------------------------------------

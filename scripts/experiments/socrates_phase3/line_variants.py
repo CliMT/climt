@@ -61,13 +61,14 @@ def variant_recipe(planet, kind, variant="cut100_alliso"):
 
 def build(planet, kind, variant):
     cutoff, iso = VARIANTS[variant]
-    r = variant_recipe(planet, kind, variant)
     t0 = time.time()
+    # Line files fetched (or found) and pinned; the table records them.
+    r, data_attrs = gen.resolve_data(variant_recipe(planet, kind, variant))
     kappa, nu = gen.sample_kappa(r)
     edges, flux, src = bt.soc_edges(planet, kind)
     out = bt.TABLE_DIR / f"{planet}_{kind}_soc_g8_{variant}.nc"
     iso_s = "all isotopologues" if iso == "all" else "isotopologues " + ",".join(map(str, iso))
-    attrs = {"recipe": f"R: {bt.RECIPE_TAG}; CO2 cutoff {cutoff:g} cm^-1, {iso_s}",
+    attrs = {**data_attrs, "recipe": f"R: {bt.RECIPE_TAG}; CO2 cutoff {cutoff:g} cm^-1, {iso_s}",
              "edges_source": src, "built_by": "scripts/experiments/socrates_phase3/line_variants.py"}
     gen.write_table_from_kappa(r, kappa, nu, edges, 8, str(out),
                                solar_band_flux=flux, attrs=attrs)
