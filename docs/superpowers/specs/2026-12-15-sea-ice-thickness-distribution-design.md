@@ -1,6 +1,8 @@
 # Sea ice with a prognostic thickness distribution — design
 
-Date: 2026-12-15. Status: draft for approval.
+Date: 2026-12-15. Status: approved by Joy 2026-12-15, then amended by the implementation plan
+(`docs/superpowers/plans/2026-12-15-sea-ice-thickness-distribution.md`, "Corrections to the spec"):
+§3.1 t_R, §5.2 albedo values, §5.4 surface temperature, §8 V4/V5 forcing and V6 start.
 Sources (Zotero, collection `Climt_Possible_Interface`; PDFs in
 `~/Dropbox/Zoterostorage/Climt_Possible_Interface/`):
 
@@ -92,7 +94,8 @@ of the collision time t_R):
 - Dimensional scales, using TW15's τ = t_R/t_D = 0.46 and t_D = H_eq²/κ with the thermal
   diffusivity of ice κ ≈ 1.1×10⁻⁶ m² s⁻¹: t_D ≈ 24 d, t_R ≈ 11 d. Then
   k₂ (dimensional) = 0.025·H_eq²/t_R ≈ 5×10⁻³ m² d⁻¹ and k₁ (dimensional) = 0.048·H_eq/t_R ≈ 6 mm d⁻¹.
-  t_R is not stated in the papers; this derivation is ours.
+  t_R is not stated in the papers. TMW23's solver (`FPT_MU71snow_Semtner.m`) sets t_R = L/U = 10⁶ s
+  (L = 100 km, U = 0.1 m s⁻¹), which gives k₂ = 5.625×10⁻⁸ m² s⁻¹ = 4.9×10⁻³ m² d⁻¹.
 
 ### 3.2 The mechanics removes ice (identity)
 
@@ -244,9 +247,11 @@ Snow:
   atmosphere's latent flux, already in F_n.
 
 Albedo per bin: a thickness-dependent bare-ice albedo, and snow albedo where snow covers it.
-Default: B26's spectral form (`hydrol.F90`: α_ice = α_snow − (α_snow − 0.08) e^(−h/0.3 m), per band),
-which gives RRTMG's visible and near-infrared albedos directly; TMW23 eq. 15 as an option. The
-builder takes α_snow and the snow-cover fraction rule from `hydrol.F90` / B26 Sect. 2.
+Default: B26's spectral form, α_ice = α_max − (α_max − 0.07) e^(−h/0.3 m) with α_max = 0.65 (visible)
+and 0.31 (near infrared) (B26 Sect. 2, Fig. 1a; the rev-3423 `hydrol.F90` uses the snow albedo and
+0.08 instead), which gives RRTMG's visible and near-infrared albedos directly; TMW23 eq. 15 as an
+option. Snow 0.95 / 0.56 (PCM's `albedo_snow_calc` weighted by a 5778 K spectrum), snow cover
+fraction min(1, h_s/0.05 m) (`ocean_slab_mod.F90`).
 
 No shortwave passes through the ice in v1.
 
@@ -310,7 +315,10 @@ density). The ice component then:
    D (T_ref − Σ a_k T_k) is computed every step and routed so that nothing is lost (into the
    ocean flux, or carried into the next step's balance; builder's choice). It alternates in sign
    and does not accumulate, but G1 requires it be accounted.
-3. Returns to the atmosphere: `surface_temperature` = (Σ_k a_k T_k⁴)^¼ (exact upwelling longwave),
+3. Returns to the atmosphere: `surface_temperature` = Σ_k a_k T_k, the area mean (amended: the
+   radiative mean (Σ_k a_k T_k⁴)^¼ would make the closure term systematic, D·(T_rad − T̄) ≈ 20 W m⁻²
+   in a half-covered cell, because the atmosphere's turbulent fluxes use the same temperature;
+   the area mean underestimates upwelling longwave by ≈ 6σT̄²·Var(T), ≈ 1 W m⁻² for 5 % leads),
    the four RRTMG albedos area-weighted (exact absorbed shortwave, since SW↓ is uniform within a
    cell), and `surface_specific_humidity` consistent with the new surface temperature.
 
@@ -467,7 +475,8 @@ Stage 1:
 - V2. Analytic time-dependent solution with constant growth rate (TW17 eqs. 15–17).
 - V3. Conservation per step to round-off: total area, ice volume (mechanics only), and energy
   (fluxes in = latent-heat change of ice and snow + heat to the ocean).
-- V4. Single column forced as in EW09, test mode, against TW17 Fig. 2 (⟨h⟩ max 2.36 m, min 1.72 m
+- V4. Single column forced with the MU71 monthly fluxes as listed in TMW23's solver (EW09's Table S1
+  is in its SI, not on disk), test mode, against TW17 Fig. 2 (⟨h⟩ max 2.36 m, min 1.72 m
   for ΔF₀ = 2 W m⁻²; TW17 used g(0) = 0 all year and 10% per year export). Qualitative.
 - V5. Same column, approach B (k₁ = 0, volume-conserving). Tests the §3.2 conjecture: does the
   annual-mean g(h) keep a roughly exponential thick tail, with e-folding near 0.78 m? Report either
@@ -475,8 +484,9 @@ Stage 1:
 - V6. Coupled Codron Earth run (Joy, 2026-12-15). The climate under it is still drifting (at
   year 6.6: TOA net +2.4 W m⁻², deep layer warming ~0.2 K yr⁻¹, ~4 K too warm), so an ice-volume
   trend cannot be separated from that drift within the run.
-  - Start: v2's restart (day 2434, 2006-08-31), with no ice; ice forms in the first winter.
-  - Window: to day 10950, the control's end (23.3 years of ice); extending both is a later choice.
+  - Start: v2's checkpoint of 2006-07-01 (day 2373), with no ice; ice forms in the first winter.
+    (Amended: the day-2434 restart file has been overwritten by the running control.)
+  - Window: to day 10950, the control's end (23.5 years of ice); extending both is a later choice.
   - Pass/fail: no blow-up; cumulative energy error of the ice component below 0.01 W m⁻² global
     mean (bookkeeping, unaffected by the drift).
   - Report only: ice volume and its trend, extent seasonal cycle against B26 (16–23 million km²)
@@ -513,7 +523,7 @@ coastal thickening over 30 years; energy as V3/V6.
 - k₂ dimensional value from our reading of TW15's time scales (§3.1).
 - Each surface absorbs shortwave by its own albedo, scaled so the cell total equals RRTMG's
   (raised by the builder check: a cell-mean split would remove the albedo feedback inside a cell).
-- V6 runs the control's window (to day 10950, 23.3 years of ice), not 30 years of ice.
+- V6 runs the control's window (day 2373 to 10950, 23.5 years of ice), not 30 years of ice.
 
 ## 11. Decisions with Joy (2026-12-15)
 
