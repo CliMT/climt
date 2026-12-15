@@ -140,7 +140,11 @@ and 29 min at 256×128 with the default $D_{\text{eff}}$. `CodronOcean` raises
 `ValueError` if `substep_seconds` exceeds the limit for the grid, so at
 256×128 set `substep_seconds=1500` or less.
 
-There is no sea ice and no freezing: open water may cool below 271.35 K.
+There is no sea ice. With `minimum_temperature` set (the ladder runs use
+271.35 K, the freezing point of sea water), both layers are clipped from
+below after each step and the heat this adds is reported as
+`ocean_freezing_floor_heat_flux`; with the default `None`, open water may
+cool without limit.
 
 ## Parameters
 
@@ -163,6 +167,8 @@ The constructor defaults are the Case 7b values of Bhatnagar et al. (2026).
 | `diffusivity_reference_depth` | $L_{\text{ref}}$ | 50 m |
 | `diffusion`, `convective_adjustment` | | `True`, `True` |
 | `substep_seconds` | $\delta t_{\max}$ | 3600 s |
+| `minimum_temperature` | | `None` (no floor) |
+| `prescribed_heat_convergence` | | `False` |
 
 Turning off all four processes gives a pure slab ocean of depth $H_s$, which
 is the control in an aquaplanet comparison:
@@ -228,6 +234,9 @@ upwelling = model.state["ocean_upward_mass_flux"]   # kg m^-2 s^-1, NumPy array
 surface layer there.
 
 ### Coupling to an atmosphere
+
+`CoupledSurface` (see [Coupling a surface model](#coupling-a-surface-model))
+does all of this in one call; the loop below shows what it does.
 
 The atmosphere runs as usual, here in `GFSDynamicalCore`. A
 `SurfaceForcingAccumulator` averages its net surface heat flux and wind stress
@@ -310,6 +319,101 @@ Both components run on JAX when any value in the state is a `jax.Array`
 and JAX ocean steps agree to about 1e-13 K under `jax.jit`, and the step can be
 differentiated with `jax.grad`.
 
+## Coupling a surface model
+
+`climt.CoupledSurface` wraps a surface `Stepper` such as `CodronOcean` so that
+a driver couples it with the call it uses for `DataOcean`:
+
+``` python
+state.update(ocean(state))
+```
+
+made once per atmosphere step, after `state["time"]` has advanced. Swapping
+the ocean of a run then changes only the line that builds `ocean`. These are
+the four oceans of the ocean-ladder runs:
+
+``` python
+# AMIP: observed SST.
+ocean = climt.DataOcean(sst)
+
+# Slab: all transports off.
+ocean = climt.CoupledSurface(climt.CodronOcean(
+    ekman=False, gent_mcwilliams=False, diffusion=False,
+    convective_adjustment=False, minimum_temperature=271.35))
+
+# Codron (Case 7b defaults).
+ocean = climt.CoupledSurface(climt.CodronOcean(minimum_temperature=271.35))
+
+# Fixed-transport slab: the slab plus a monthly heat-convergence file.
+ocean = climt.CoupledSurface(
+    climt.CodronOcean(ekman=False, gent_mcwilliams=False, diffusion=False,
+                      convective_adjustment=False, minimum_temperature=271.35,
+                      prescribed_heat_convergence=True),
+    prescribed={"prescribed_ocean_heat_convergence": climt.MonthlyClimatology(
+        "heat_convergence.nc", "ocean_mixed_layer_heat_convergence",
+        "prescribed_ocean_heat_convergence", "W m^-2")})
+```
+
+and the loop that drives any of them:
+
+``` python
+for step in range(n_steps):
+    diagnostics, state = dycore(state, dt)
+    state.update(diagnostics)
+    state["time"] = state["time"] + dt
+    state.update(ocean(state))
+```
+
+On each call the wrapper adds the atmosphere's surface forcing to a running
+sum: $F_{\text{net}}$ as `SurfaceForcingAccumulator` forms it, and the wind
+stress. Coupling boundaries are the multiples of `interval` (default one hour)
+after midnight, so `interval` must divide one day and the atmosphere's
+timestep must divide `interval`. On a boundary the component takes one step of
+length `interval`, on a `build_column_model` the wrapper builds on its first
+call. It is forced by the interval means, takes any `prescribed` field at the
+middle of the interval, and takes every other input (`surface_temperature`,
+`deep_ocean_temperature`, `surface_air_pressure`, …) from the state.
+
+The call returns the component's outputs and diagnostics, together with the
+mean forcing of the last step (`surface_net_downward_heat_flux`,
+`surface_downward_eastward_stress`, `surface_downward_northward_stress`). On
+cells whose `area_type` is not `area_type` (default `"sea"`), for example land
+and land ice written by other components, the values are copied unchanged from
+the state, NaNs included; a field the state does not have is 0 there. The
+component sees zero forcing on those cells, so land values never reach the
+ocean. Between boundaries the call returns the last step's values.
+
+With these fields the ocean's energy budget closes to round-off on every step:
+
+$$
+\sum_{\text{sea}} A\,\rho c\,(H_s \Delta T_s + H_d \Delta T_d)
+  = \Delta t \sum_{\text{sea}} A\,\big(F_{\text{net}} + F_{\text{floor}}\big),
+$$
+
+where $F_{\text{net}}$ is the returned `surface_net_downward_heat_flux` and
+$F_{\text{floor}}$ is `ocean_freezing_floor_heat_flux`. In words: the transports
+only move heat between sea cells, so the ocean gains exactly what the
+atmosphere and the freezing floor put in.
+
+**First call.** In a fresh run the first call may come before the atmosphere
+has produced any surface flux. If a forcing field is missing from the state,
+or every radiative flux is exactly 0, the call adds nothing and does not step.
+
+**Restart.** The ocean's prognostic fields live in the atmosphere's state, so
+the only thing a checkpoint can lose is the running sum. On a boundary that sum
+is empty, and `ocean.state_on_boundary()` returns `True`. A driver checks this
+before writing a checkpoint; a wrapper built fresh on the restored state then
+continues bit for bit.
+
+**Prescribed fields.** `MonthlyClimatology(path, variable, field_name, units)`
+reads a netCDF variable with dims `(month, lat, lon)`, 12 months on the model
+grid (it raises `ValueError` on another grid), and converts the file's `units`
+attribute to `units`. It interpolates in time with `DataOcean`'s mid-month
+method: a curve linear between mid-month values, solved for so that its mean
+over each month is the file's value. Unlike `DataOcean`, it solves with the
+calendar's month lengths, so the monthly means are kept exactly in a 365-day
+year, and the curve runs continuously from December into January.
+
 ## Where the papers and the Fortran disagree
 
 The implementation follows the Generic-PCM Fortran (rev. 3423,
@@ -335,9 +439,9 @@ papers:
 
 ## Limitations
 
-- **No sea ice.** Open water does not freeze and its temperature has no floor.
-  Cells marked `sea_ice` are left to the sea-ice components and close their
-  faces.
+- **No sea ice.** Open water does not freeze; `minimum_temperature` only
+  clips the temperature and books the heat it adds. Cells marked `sea_ice` are
+  left to the sea-ice components and close their faces.
 - **Density depends on temperature only.** There is no salinity, so the GM
   slope and the convective criterion use temperature.
 - **The Sverdrup term is an equatorial closure.** On an aquaplanet there is no
@@ -366,4 +470,5 @@ papers:
 - NumPy and JAX kernels: [`kernels.py`](https://github.com/CliMT/climt/blob/develop/climt/_components/codron_ocean/kernels.py), [`kernels_jax.py`](https://github.com/CliMT/climt/blob/develop/climt/_components/codron_ocean/kernels_jax.py)
 - Grid geometry: [`geometry.py`](https://github.com/CliMT/climt/blob/develop/climt/_components/codron_ocean/geometry.py)
 - Coupling accumulator: [`coupling.py`](https://github.com/CliMT/climt/blob/develop/climt/_components/codron_ocean/coupling.py)
+- Coupling wrapper and monthly climatology: [`coupled_surface.py`](https://github.com/CliMT/climt/blob/develop/climt/_components/coupled_surface.py)
 - Near-surface diagnostics: [`climt/_components/surface_layer_diagnostics/`](https://github.com/CliMT/climt/tree/develop/climt/_components/surface_layer_diagnostics)

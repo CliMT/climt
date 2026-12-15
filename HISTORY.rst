@@ -5,6 +5,19 @@ History
 Unreleased
 ----------
 
+* **New feature** — ``CoupledSurface`` wraps a surface ``Stepper`` such as
+  ``CodronOcean`` so that a driver couples it with ``state.update(ocean(state))``,
+  the call it uses for ``DataOcean``. It averages the atmosphere's surface
+  forcing (``SurfaceForcingAccumulator``) over each coupling ``interval``
+  (default 1 h), steps the component on its own ``build_column_model`` on each
+  boundary, and returns the component's outputs, diagnostics and mean forcing
+  on its ``area_type`` cells, copying every other cell from the state. A
+  checkpoint on a boundary (``state_on_boundary()``) restarts bit for bit.
+  ``MonthlyClimatology`` supplies a prescribed input (for example
+  ``prescribed_ocean_heat_convergence``) from a monthly file on the model grid,
+  with ``DataOcean``'s mean-preserving mid-month interpolation solved with the
+  calendar's month lengths (``mid_month_values`` gains ``month_lengths``).
+
 * **New feature** — ``CodronOcean``, a two-layer "dynamical slab" ocean
   (Codron 2012; Bhatnagar et al. 2026, Case 7b defaults) with Ekman and
   Sverdrup transport, Gent–McWilliams eddy transport, horizontal diffusion and

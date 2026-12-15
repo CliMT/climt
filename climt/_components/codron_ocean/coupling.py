@@ -35,9 +35,24 @@ class SurfaceForcingAccumulator:
       direction.
     """
 
+    #: The radiative flux fields ``add`` reads (on interface levels).
+    radiative_fields = tuple(name for name, _ in _RADIATION)
+    #: ``mean()`` returns arrays in this field's dimension order.
+    reference_field = _TURBULENT[0]
+    #: Units of the arrays ``mean()`` returns.
+    mean_units = {
+        "surface_net_downward_heat_flux": "W m^-2",
+        "surface_downward_eastward_stress": "N m^-2",
+        "surface_downward_northward_stress": "N m^-2",
+    }
+
     def __init__(self, stress_names=("eastward_wind_stress", "northward_wind_stress")):
         self._stress_names = tuple(stress_names)
         self.reset()
+
+    def required_fields(self):
+        """Names of every state field ``add`` reads."""
+        return self.radiative_fields + _TURBULENT + self._stress_names
 
     def reset(self):
         self.count = 0

@@ -179,6 +179,8 @@ quartodoc:
       contents:
         - SlabSurface
         - CodronOcean
+        - CoupledSurface
+        - MonthlyClimatology
         - SurfaceLayerDiagnostics
         - IceSheet
         - BucketHydrology
