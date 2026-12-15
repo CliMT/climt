@@ -215,3 +215,62 @@ def test_jax_options_parity():
             assert np.max(np.abs(np.asarray(out[i]) - ref[i])) <= 1e-10
         for key in ref[2]:
             assert np.max(np.abs(np.asarray(out[2][key]) - ref[2][key])) <= 1e-8
+
+
+def _slab_component_state(q):
+    ocean = CodronOcean(ekman=False, gent_mcwilliams=False, diffusion=False,
+                        convective_adjustment=False, prescribed_heat_convergence=True)
+    state = climt.get_default_state([ocean], grid_state=climt.get_grid(nx=16, ny=8))
+    area = np.full(state["area_type"].values.shape, "sea", dtype=object)
+    area[1:3, 4:7] = "land"
+    state["area_type"].values[:] = area
+    state["surface_net_downward_heat_flux"].values[:] = 0.0
+    state["surface_temperature"].values[:] = 285.0
+    state["deep_ocean_temperature"].values[:] = 280.0
+    state["prescribed_ocean_heat_convergence"].values[:] = q(state)
+    return ocean, state, area == "sea"
+
+
+def _component_step(ocean, state):
+    t0 = np.array(state["surface_temperature"].values, dtype=float)
+    diags, out = ocean(state, timedelta(hours=1))
+    return np.asarray(out["surface_temperature"].values) - t0, diags, out
+
+
+def test_component_prescribed_uniform_response():
+    ocean, state, sea = _slab_component_state(lambda s: 30.0)
+    dts, diags, out = _component_step(ocean, state)
+    np.testing.assert_allclose(dts[sea], 30.0 * DT / (RHO * C * H1), rtol=0, atol=1e-12)
+    assert np.all(dts[~sea] == 0)
+    np.testing.assert_array_equal(out["deep_ocean_temperature"].values, 280.0)
+    np.testing.assert_allclose(
+        np.asarray(diags["ocean_mixed_layer_heat_convergence"].values)[sea], 30.0,
+        rtol=1e-9)
+
+
+def test_component_prescribed_follows_latitude():
+    # q = +30 north of the equator, -30 south: the response must keep that
+    # sign cell by cell, so a flipped or transposed field fails.
+    def q(state):
+        return 30.0 * np.sign(np.asarray(state["latitude"].values, dtype=float))
+
+    ocean, state, sea = _slab_component_state(q)
+    lat = np.asarray(state["latitude"].values, dtype=float)
+    dts, _, _ = _component_step(ocean, state)
+    np.testing.assert_allclose(dts[sea], (q(state) * DT / (RHO * C * H1))[sea],
+                               rtol=0, atol=1e-12)
+    assert np.all(dts[sea & (lat > 0)] > 0) and np.all(dts[sea & (lat < 0)] < 0)
+
+
+@pytest.mark.parametrize("bad", [np.nan, 1e30])
+def test_component_prescribed_land_values_do_not_leak(bad):
+    ocean, state, sea = _slab_component_state(lambda s: 30.0)
+    ref, _, _ = _component_step(ocean, state)
+    ocean, state, sea = _slab_component_state(lambda s: 30.0)
+    values = state["prescribed_ocean_heat_convergence"].values
+    values[~sea] = bad
+    dts, diags, _ = _component_step(ocean, state)
+    assert np.all(np.isfinite(dts[sea]))
+    np.testing.assert_array_equal(dts[sea], ref[sea])
+    for name in ("ocean_mixed_layer_heat_convergence", "ocean_freezing_floor_heat_flux"):
+        assert np.all(np.asarray(diags[name].values)[~sea] == 0)
