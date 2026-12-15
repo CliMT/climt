@@ -1,0 +1,234 @@
+"""Mass absorption coefficient on a (T, p[, X_H2O[, X_CO2]], ν) grid, for CORK.
+
+CORK fits its k-distributions to κ sampled on a uniform wavenumber grid at
+every node of its (T, p[, X_H2O[, X_CO2]]) grid. ``kappa_grid`` computes it
+with the line-by-line engine SOCRATES uses (``lines.load_lines`` ->
+``lines.adjust_lines`` -> ``lbl.absorption``) and the MT_CKD H2O continuum
+(``continua.mtckd_*``)::
+
+    κ = Σ_g q_g · k_g(T, p, f_g)  +  q_H2O · k_MT_CKD(T, p, x_H2O)
+
+- k_g is the line absorption of absorber g per kg of g: Voigt lines (or Voigt
+  times the CO₂ χ factor), cut at the gas's cut-off, self-broadened by the
+  fraction f_g = the gas's own VMR (its ``composition`` value, or the node
+  value on the H2O or CO2 axis) and foreign-broadened with the HITRAN air
+  widths by the rest, whatever the background gas. Negative round-off is set
+  to 0, as the old sampler did.
+- k_MT_CKD, per kg of H2O, is the self continuum at the H2O density plus the
+  foreign continuum at the foreign-gas number density (1 − x_H2O)·p/(k_B T).
+- q_g = x_g M_g / M_mix is g's mass fraction in the gas, at that node. M_mix
+  is the VMR-weighted molar mass of the absorbers plus the background gas,
+  which fills the rest (with no background gas, of the absorbers alone).
+
+So κ is in m² per kg of the total gas, the units ``compute_ck_optical_depth``
+multiplies by the column mass, and has the shape and units of the sampler it
+replaces (``scripts/spectral/cork/kappa_sampling.py``, deleted in plan Task 8).
+
+Line lists are loaded once per gas per call, over the grid widened by the
+gas's cut-off, from HITRANonline through the cache of ``hitran.fetch_lines``
+(all isotopologues unless the settings say otherwise).
+"""
+from __future__ import annotations
+
+import time
+from typing import NamedTuple
+
+import numpy as np
+
+from . import continua, lbl
+from . import lines as lines_mod
+
+
+class LineSettings(NamedTuple):
+    """How one absorber's lines are computed."""
+    cutoff_cm1: float                 # lines are cut this far from their centre
+    chi_factor: str | None = None     # None (Voigt) or "co2_perrin_hartmann_1989"
+    subtract_cutoff: bool = False     # remove each line's value at the cut-off
+    isotopologues: object = "all"     # "all" or a list of HITRAN local numbers
+    sha256: str | None = None         # pinned sha256 of the fetched line file
+
+
+# g mol-1. The first seven are the values CORK's sampler and CIA conversion
+# have always used; the rest are SOCRATES's (socrates/recipe.py MOLAR_WEIGHT).
+MOLAR_MASS_G = {
+    "H2O": 18.015, "CO2": 44.01, "O3": 47.998, "CH4": 16.04, "NH3": 17.031,
+    "N2": 28.014, "air": 28.97,
+    "N2O": 44.0128, "CO": 28.0106, "O2": 31.9988, "NO": 30.0061, "SO2": 64.0628,
+    "NO2": 46.0055, "HNO3": 63.0129, "H2": 2.01588, "OCS": 60.0751,
+}
+
+
+def _uniform(nu_grid) -> tuple[float, float, int]:
+    nu = np.asarray(nu_grid, dtype=float)
+    if nu.ndim != 1 or nu.size == 0:
+        raise ValueError("nu_grid must be a non-empty 1-D array")
+    n = nu.size
+    if n == 1:
+        return float(nu[0]), 1.0, 1
+    dnu = (nu[-1] - nu[0]) / (n - 1)
+    if not dnu > 0 or np.max(np.abs(nu - (nu[0] + dnu * np.arange(n)))) > 1e-6 * dnu:
+        raise ValueError("nu_grid must be uniform and ascending (nu0 + i * dnu)")
+    return float(nu[0]), float(dnu), n
+
+
+def _molar_mass(gas: str) -> float:
+    if gas not in MOLAR_MASS_G:
+        raise ValueError(f"no molar mass for {gas!r}; known: {', '.join(MOLAR_MASS_G)}")
+    return MOLAR_MASS_G[gas]
+
+
+def mean_molar_mass(vmr: dict, background_gas: str | None) -> float:
+    """M_mix (g mol-1) of the absorbers ``vmr`` plus the background gas."""
+    total = sum(vmr.values())
+    m = sum(v * _molar_mass(g) for g, v in vmr.items())
+    if background_gas is None:
+        if not total > 0:
+            raise ValueError("with no background gas the absorbers' VMRs must sum to > 0")
+        return m / total
+    if total > 1.0 + 1e-12:
+        raise ValueError(f"absorber VMRs sum to {total:g} > 1")
+    return m + (1.0 - total) * _molar_mass(background_gas)
+
+
+def kappa_grid(*, composition: dict[str, float], background_gas: str | None,
+               T_grid: np.ndarray, p_grid: np.ndarray, nu_grid: np.ndarray,
+               lines: dict[str, LineSettings], h2o_vmr_grid: np.ndarray | None = None,
+               co2_vmr_grid: np.ndarray | None = None, mtckd: bool = True,
+               decouple_continuum: bool = False):
+    """κ(T, p[, X_H2O][, X_CO2], ν) in m² per kg of the total gas.
+
+    Args:
+        composition: {gas: VMR} of the absorbers at fixed VMR. H2O and CO2
+            given by an axis do not appear here.
+        background_gas: the gas filling the rest ("air", "N2", ...), or None.
+        T_grid (K), p_grid (Pa): the (T, p) nodes.
+        nu_grid: uniform wavenumbers, cm-1.
+        lines: {gas: LineSettings} for every absorber, and only those.
+        h2o_vmr_grid: H2O VMR nodes; adds an axis after p.
+        co2_vmr_grid: CO2 VMR nodes; adds an axis after the H2O one (needs
+            h2o_vmr_grid).
+        mtckd: add the MT_CKD H2O continuum (when H2O is an absorber).
+        decouple_continuum: return ``(kappa_lines, kappa_continuum)``: the
+            lines (CIA is the caller's) and, apart, the MT_CKD continuum,
+            which has no CO2 axis: it is evaluated with the CO2 axis absent
+            from the mixture. Needs h2o_vmr_grid and mtckd. Without a CO2
+            axis, kappa_lines + kappa_continuum is the coupled κ.
+
+    Returns:
+        (nT, nP[, nX[, nC]], nNu) float64, or the two arrays above.
+    """
+    T_grid = np.asarray(T_grid, dtype=float)
+    p_grid = np.asarray(p_grid, dtype=float)
+    nu = np.asarray(nu_grid, dtype=float)
+    nu0, dnu, n = _uniform(nu)
+    if co2_vmr_grid is not None and h2o_vmr_grid is None:
+        raise ValueError("co2_vmr_grid requires h2o_vmr_grid (the CO2 axis follows the "
+                         "H2O axis)")
+    if decouple_continuum and (h2o_vmr_grid is None or not mtckd):
+        raise ValueError("decouple_continuum needs h2o_vmr_grid and mtckd=True")
+    comp = {str(g): float(v) for g, v in composition.items()}
+    for gas, grid in (("H2O", h2o_vmr_grid), ("CO2", co2_vmr_grid)):
+        if grid is not None and gas in comp:
+            raise ValueError(f"{gas} is in composition and has a VMR axis "
+                             f"({gas.lower()}_vmr_grid); give it in one place")
+    absorbers = list(comp) + (["H2O"] if h2o_vmr_grid is not None else []) \
+        + (["CO2"] if co2_vmr_grid is not None else [])
+    for g in absorbers:
+        if g not in lines:
+            raise ValueError(f"absorber {g} has no line settings (lines[{g!r}])")
+        _molar_mass(g)
+    for g in lines:
+        if g not in absorbers:
+            raise ValueError(f"lines[{g!r}]: {g} is not an absorber (composition, "
+                             "h2o_vmr_grid, co2_vmr_grid)")
+    if background_gas is not None:
+        _molar_mass(background_gas)
+
+    xs = None if h2o_vmr_grid is None else np.asarray(h2o_vmr_grid, dtype=float)
+    cs = None if co2_vmr_grid is None else np.asarray(co2_vmr_grid, dtype=float)
+    nT, nP = T_grid.size, p_grid.size
+    nX = 1 if xs is None else xs.size
+    nC = 1 if cs is None else cs.size
+
+    # Each absorber's own VMR values (its self-broadening fractions) and, per
+    # (X, C) node, which of them applies.
+    own = {}
+    for g in absorbers:
+        if g == "H2O" and xs is not None:
+            own[g] = (xs, lambda iX, iC: iX)
+        elif g == "CO2" and cs is not None:
+            own[g] = (cs, lambda iX, iC: iC)
+        else:
+            own[g] = (np.array([comp[g]]), lambda iX, iC: 0)
+
+    def node_vmr(iX, iC, with_co2_axis=True):
+        v = dict(comp)
+        if xs is not None:
+            v["H2O"] = float(xs[iX])
+        if cs is not None and with_co2_axis:
+            v["CO2"] = float(cs[iC])
+        return v
+
+    # Mass fractions q[g][iX, iC]; the decoupled continuum's without the CO2 axis.
+    q = {g: np.empty((nX, nC)) for g in absorbers}
+    q_cont = np.empty(nX)
+    for iX in range(nX):
+        for iC in range(nC):
+            v = node_vmr(iX, iC)
+            m_mix = mean_molar_mass(v, background_gas)
+            for g in absorbers:
+                q[g][iX, iC] = v[g] * _molar_mass(g) / m_mix
+        if "H2O" in absorbers:
+            v = node_vmr(iX, 0, with_co2_axis=False)
+            q_cont[iX] = v["H2O"] * _molar_mass("H2O") / mean_molar_mass(v, background_gas)
+
+    line_lists = {}
+    for g in absorbers:
+        s = lines[g]
+        line_lists[g] = lines_mod.load_lines(
+            g, nu0 - s.cutoff_cm1, nu[-1] + s.cutoff_cm1, "hitran",
+            isotopologues=s.isotopologues, sha256=s.sha256)
+    use_mtckd = mtckd and "H2O" in absorbers
+
+    def line_k(g, T, p, f):
+        ll, s = line_lists[g], lines[g]
+        if ll.nu.size == 0:
+            return np.zeros(n)
+        adj = lines_mod.adjust_lines(ll, T, p, f)
+        k = lbl.absorption(nu0, dnu, n, adj, s.cutoff_cm1, chi_factor=s.chi_factor,
+                           subtract_cutoff=s.subtract_cutoff, T=T)
+        return np.maximum(k, 0.0, out=k)
+
+    out = np.zeros((nT, nP, nX, nC, n))
+    cont = np.zeros((nT, nP, nX, n)) if decouple_continuum else None
+    t0 = time.time()
+    for iT, T in enumerate(T_grid):
+        k_self = continua.mtckd_self_k(nu, T) if use_mtckd else None
+        for iP, p in enumerate(p_grid):
+            k = {g: [line_k(g, T, p, float(f)) for f in own[g][0]] for g in absorbers}
+            k_c = None
+            if use_mtckd:
+                k_for = continua.mtckd_foreign_k(nu, p, T)
+                k_c = []
+                for f in own["H2O"][0]:
+                    rho = f * p / (continua.K_BOLTZ * T) * continua.M_H2O * 1e-3 / continua.N_A
+                    kc = k_self * rho + k_for * (1.0 - f)
+                    k_c.append(np.maximum(kc, 0.0, out=kc))
+            for iX in range(nX):
+                for iC in range(nC):
+                    acc = out[iT, iP, iX, iC]
+                    for g in absorbers:
+                        kg = k[g][own[g][1](iX, iC)]
+                        if g == "H2O" and k_c is not None and not decouple_continuum:
+                            kg = kg + k_c[iX]
+                        acc += q[g][iX, iC] * kg
+            if decouple_continuum:
+                for iX in range(nX):
+                    cont[iT, iP, iX] = q_cont[iX] * k_c[iX]
+        print(f"  kappa: T {iT + 1}/{nT} done, {time.time() - t0:.0f} s", flush=True)
+
+    shape = (nT, nP) + ((nX,) if xs is not None else ()) + ((nC,) if cs is not None else ())
+    out = out.reshape(shape + (n,))
+    if decouple_continuum:
+        return out, cont
+    return out
