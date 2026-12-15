@@ -1,5 +1,7 @@
 """Fetched HITRANonline lines (isotopologue 1) against linepyline's netCDF lines.
 
+Ran at commit e58c8bd9; needs a checkout from before Task 7 (which removed source="linepyline") to rerun.
+
 For each SOCRATES recipe and each line gas, take the band with the most
 linepyline lines of that gas and compare: line counts, the fraction of
 linepyline lines matched by a fetched line within 1e-6 cm-1, the maximum

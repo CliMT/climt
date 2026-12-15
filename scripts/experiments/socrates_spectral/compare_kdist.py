@@ -1,5 +1,7 @@
 """Task 9: k-distribution comparison and diagnostics of the open items.
 
+The ``lines`` subcommand needs a checkout from before Task 7 of the unified builder (it reads source="linepyline", since removed).
+
 Subcommands
 - ``transmission <recipe> --band B --gas CO2 --p PA --t K [--gf F] [--lbl]``:
   band-mean transmission T(u) = sum_i w_i exp(-k_i(p, T) u) of one gas in one

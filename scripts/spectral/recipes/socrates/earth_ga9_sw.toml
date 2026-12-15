@@ -25,7 +25,7 @@ file = "socrates:solar/lean_12"
 enhance = true                                          # reproduces GA9's solar fractions to 3e-8
 
 [lines.H2O]                                             # -l 1 1.0e2, bands 3-6
-source = "linepyline"                                   # until Task 7 moves Stage 2 to HITRANonline
+source = "hitran"                                       # HITRANonline, all isotopologues
 cutoff_cm1 = 25.0
 bands = [3, 4, 5, 6]
 [lines.H2O.socrates]
@@ -36,7 +36,7 @@ subtract_cutoff_value = true                            # -k
 foreign_continuum = "mt_ckd"                            # -x (CAVIAR in GA9)
 
 [lines.CO2]                                             # -l 2 1.0e1, bands 5-6
-source = "linepyline"                                   # until Task 7 moves Stage 2 to HITRANonline
+source = "hitran"                                       # HITRANonline, all isotopologues
 cutoff_cm1 = 25.0
 bands = [5, 6]
 [lines.CO2.socrates]
@@ -45,7 +45,7 @@ resolution_cm1 = 0.005
 tolerance = 5.0e-4
 
 [lines.O3]                                              # -D 03 -l 3 1.0e-2, band 6
-source = "linepyline"                                   # until Task 7 moves Stage 2 to HITRANonline
+source = "hitran"                                       # HITRANonline, all isotopologues
 cutoff_cm1 = 25.0
 bands = [6]
 [lines.O3.socrates]
@@ -54,7 +54,7 @@ resolution_cm1 = 0.005
 tolerance = 5.0e-4
 
 [lines.CH4]                                             # -l 6 1.0e-2, bands 5-6
-source = "linepyline"                                   # until Task 7 moves Stage 2 to HITRANonline
+source = "hitran"                                       # HITRANonline, all isotopologues
 cutoff_cm1 = 25.0
 bands = [5, 6]
 [lines.CH4.socrates]
@@ -63,7 +63,7 @@ resolution_cm1 = 0.005
 tolerance = 5.0e-4
 
 [lines.O2]                                              # -l 7 2.3e3, bands 1 (UV lines), 3, 4, 5
-source = "linepyline"                                   # until Task 7 moves Stage 2 to HITRANonline
+source = "hitran"                                       # HITRANonline, all isotopologues
 cutoff_cm1 = 25.0
 bands = [1, 3, 4, 5]
 [lines.O2.socrates]

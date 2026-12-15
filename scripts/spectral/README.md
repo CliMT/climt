@@ -79,7 +79,7 @@ These mean the same in both formats.
 | `[bands] from_reference` | take the band limits (and exclusions) from a SOCRATES spectral file instead |
 | `[bands] exclude` | `{band = [excluded bands]}` (SOCRATES block 14). If given, it replaces every exclusion taken from `from_reference` |
 | `[weighting] kind` | `"planck"` or `"stellar"`; default `"planck"` for lw, `"stellar"` for sw. `file` is the stellar spectrum (needed for `"stellar"`). `enhance` (default true) adds the flux outside the bands to the end bands |
-| `[lines.<GAS>] source` | `"linepyline"` (HITRAN 2024 netCDF, isotopologue 1 only; the default) or a HITRAN `.par` path |
+| `[lines.<GAS>] source` | `"hitran"` (the default: fetched from HITRANonline and cached, all isotopologues unless `isotopologues` says otherwise, optional pinned `sha256`) or a HITRAN `.par` path. `"linepyline"` was removed and is an error |
 | `source_by_band` | `{band = source}`: lines for those bands from another source |
 | `cutoff_cm1` | line cut-off (required) |
 | `line_profile` | `"voigt"` (default) or `"co2_perrin_hartmann_1989"` (Voigt × χ) |

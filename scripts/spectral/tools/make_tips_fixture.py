@@ -1,6 +1,8 @@
 """One-off: write tests/spectral/data/tips_fixture.json, the TIPS partition sums
-and molecular masses from linepyline's hapi for every isotopologue of every gas
-with lines in the shipped SOCRATES recipes. Run in the ``linepyline`` env:
+and molecular masses from hapi for every isotopologue of every gas with lines
+in the shipped SOCRATES recipes. The committed fixture came from linepyline's
+copy of hapi; PyPI hapi (hitran-api 1.3.0.0, the same TIPS and ISO code) is
+used now. Run in the ``climt-dev`` env:
 
     python -m scripts.spectral.tools.make_tips_fixture
 """
@@ -8,7 +10,7 @@ import json
 import tomllib
 from pathlib import Path
 
-from linepyline import hapi
+import hapi
 
 from scripts.spectral.data.lines import HITRAN_MOLECULE_ID
 

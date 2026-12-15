@@ -70,13 +70,18 @@ def _assert_same(a, b, roots, where):
 @pytest.mark.parametrize("stem", STEMS)
 def test_socrates_recipes_parse_identically(stem):
     """load(new recipe) equals the pre-migration Recipe field by field
-    (``path`` and ``raw`` aside)."""
+    (``path`` and ``raw`` aside), after Task 7's change of line source."""
     from scripts.spectral.socrates.recipe import resolve_path
     need_socrates()
     need(resolve_path("socrates:spectra/ga9/sp_lw_ga9"))
     need(resolve_path("ref:trappist_1e/sp_sw_42_trappist1e"))
     with open(FIXTURES / f"{stem}.pkl", "rb") as f:
         old = pickle.load(f)
+    # The one deliberate change since the migration (Task 7): every gas reads
+    # lines fetched from HITRANonline (all isotopologues), so linepyline and
+    # earth_ga9_lw_iso's band-4 .par override are gone.
+    old.lines = {g: dataclasses.replace(lg, source="hitran", source_by_band={})
+                 for g, lg in old.lines.items()}
     new = unified.load(str(RECIPES / f"{stem}.toml"))
     assert type(new) is type(old)
     frozen = json.loads((FIXTURES / "roots.json").read_text())

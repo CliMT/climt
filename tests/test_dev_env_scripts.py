@@ -24,13 +24,28 @@ def _fake_conda(tmp_path, existing_envs=""):
     return fake, log
 
 
-def test_requirements_file_pins_the_jax_stack_and_omits_jax_metal():
-    text = (REPO / "envs" / "climt-dev.in").read_text()
+def _dev_extra():
+    import tomllib
+    with open(REPO / "pyproject.toml", "rb") as f:
+        return tomllib.load(f)["project"]["optional-dependencies"]["dev"]
+
+
+def test_dev_extra_pins_the_jax_stack_and_omits_jax_metal():
+    dev = _dev_extra()
     for line in ("jax==0.10.1", "jaxlib==0.10.1", "s2fft==1.4.0",
                  "flax==0.12.7", "optax==0.2.8", "numba>=0.64", "numpy>=2.0",
-                 "pyzmq", "zarr", "panel", "holoviews"):
-        assert line in text.splitlines()
-    assert "jax-metal" not in text
+                 "pyzmq", "zarr", "panel", "holoviews", "hitran-api==1.3.0.0"):
+        assert line in dev
+    assert not [d for d in dev if "metal" in d.lower()]
+    assert not [d for d in dev if "linepyline" in d.lower()]
+    assert "jax_metal" in (REPO / "envs" / "climt-dev.in").read_text()
+
+
+def test_core_dependencies_do_not_include_the_dev_extra():
+    import tomllib
+    with open(REPO / "pyproject.toml", "rb") as f:
+        deps = tomllib.load(f)["project"]["dependencies"]
+    assert not [d for d in deps if d.startswith(("hitran-api", "jax", "pytest"))]
 
 
 def test_bootstrap_refuses_to_touch_an_existing_environment(tmp_path):
@@ -85,9 +100,9 @@ def test_verify_reports_every_check_by_name_and_never_raises():
     checks = _load_verify().run_checks()
     assert [c["name"] for c in checks] == [
         "climt import", "numba", "jax cpu x64", "no jax-metal",
-        "climt component", "io stack", "fortran extensions",
-        "gfs_dynamical_core"]
-    assert [c["required"] for c in checks] == [True] * 6 + [False] * 2
+        "climt component", "io stack", "hapi", "mtckd", "no linepyline",
+        "fortran extensions", "gfs_dynamical_core"]
+    assert [c["required"] for c in checks] == [True] * 9 + [False] * 2
     for c in checks:
         assert isinstance(c["ok"], bool) and isinstance(c["detail"], str)
 
@@ -263,7 +278,7 @@ def test_bootstrap_installs_the_fortran_stub_when_the_fortran_build_fails(tmp_pa
     assert installs == [
         "STUB= run -n climt-dev python -m pip install -e " + fortran,
         "STUB=1 run -n climt-dev python -m pip install " + fortran,
-        "STUB= run -n climt-dev python -m pip install -e " + str(REPO),
+        "STUB= run -n climt-dev python -m pip install -e " + str(REPO) + "[dev]",
     ]
     assert not any("CLIMT_PURE_PYTHON" in c for c in calls)
 
@@ -272,5 +287,5 @@ def test_bootstrap_installs_fortran_editable_before_climt(tmp_path):
     result, calls, _ = _scratch_bootstrap(tmp_path, "")
     assert result.returncode == 0, result.stderr
     installs = [c for c in calls if "pip install -e" in c]
-    assert [c.split()[-1] for c in installs] == [str(REPO / "fortran"), str(REPO)]
+    assert [c.split()[-1] for c in installs] == [str(REPO / "fortran"), str(REPO) + "[dev]"]
     assert all(c.startswith("STUB= ") for c in installs)

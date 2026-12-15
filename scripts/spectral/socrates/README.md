@@ -10,11 +10,13 @@ Design: `docs/superpowers/specs/2026-12-13-socrates-spectral-builder-design.md`.
 
 ## Environment and commands
 
-Two conda envs, both with the repository root on `PYTHONPATH`: builds and the
-builder tests run in the `linepyline` env (they need linepyline's line data and
-kernels); the harness tests (`tests/spectral/socrates/test_harness.py`) and the
-Task 9 comparison scripts in `scripts/experiments/socrates_spectral/` run in
-`climt-dev` (harness library, climt/RRTMG), as `harness/README.md` and `REPORT.md` show. The harness library must be built once with
+One conda env, `climt-dev` (`pip install -e .[dev]`, made by
+`scripts/bootstrap_dev_env.sh`), with the repository root on `PYTHONPATH`:
+builds, the builder tests, the harness tests
+(`tests/spectral/socrates/test_harness.py`) and the Task 9 comparison scripts
+in `scripts/experiments/socrates_spectral/` all run there. Line data are
+fetched from HITRANonline and cached (`CLIMT_HITRAN_DIR`); linepyline is no
+longer used, as `harness/README.md` and `REPORT.md` show. The harness library must be built once with
 `harness/build_harness.sh` (see `harness/README.md`). On this machine the
 performance cores are reserved for climt runs, so confine work to the
 efficiency cores and run one job at a time:
@@ -22,13 +24,13 @@ efficiency cores and run one job at a time:
 ```bash
 # tests
 NUMBA_NUM_THREADS=4 OMP_NUM_THREADS=4 taskpolicy -c background \
-  env PYTHONPATH=$PWD conda run -n linepyline python -m pytest tests/spectral/socrates -q
+  env PYTHONPATH=$PWD conda run -n climt-dev python -m pytest tests/spectral/socrates -q
 
 # a full build (bands one after another, numba threads inside each spectrum)
 export SOCRATES_SRC=/path/to/socrates_2511                # socrates: paths
 export SPECTRAL_REF_DIR=$PWD/debug_data/socrates_spectral/reference/spectral_files_THAI  # ref: paths
 NUMBA_NUM_THREADS=6 OMP_NUM_THREADS=6 taskpolicy -c background \
-  env PYTHONPATH=$PWD conda run -n linepyline \
+  env PYTHONPATH=$PWD conda run -n climt-dev \
   python -m scripts.spectral build scripts/spectral/recipes/socrates/trappist1e_lw17.toml
 
 python -m scripts.spectral inspect <spectral file>
@@ -57,7 +59,7 @@ In the output directory:
   `CO2_b7.npz`, `H2O-H2O_b7.npz`. A fit is reused when its hash matches: the
   hash covers the absorber's recipe section (with defaults filled in), the
   band limits and excluded ranges, the (p, T) or T grid, the weighting, the
-  line or continuum data (linepyline version, or the sha256 of the file), the
+  line or continuum data (the source: for a `.par` or continuum file its sha256, for `"hitran"` the isotopologues and pinned sha256), the
   fit it reuses g-intervals from, and `build.CACHE_VERSION`. Editing one
   absorber, `gas_order` or `overlap` refits nothing else. A stopped build
   restarts where it stopped.

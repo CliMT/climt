@@ -1,5 +1,5 @@
 """PyPI hapi gives linepyline's hapi TIPS partition sums and masses (both
-HAPI 1.3.0.0). The fixture comes from scripts/spectral/tools/make_tips_fixture.py."""
+HAPI 1.3.0.0, the same TIPS code: exactly equal). The fixture comes from scripts/spectral/tools/make_tips_fixture.py."""
 import json
 from pathlib import Path
 
@@ -16,6 +16,6 @@ def test_partition_sums_match_linepyline():
     assert len(fx["isotopologues"]) > 0
     for row in fx["isotopologues"]:
         m, i = row["molecule"], row["isotopologue"]
-        assert hapi.molecularMass(m, i) == pytest.approx(row["molecularMass"], rel=1e-12)
+        assert hapi.molecularMass(m, i) == row["molecularMass"]
         for T, q in row["partitionSum"].items():
-            assert hapi.partitionSum(m, i, float(T)) == pytest.approx(q, rel=1e-12), (m, i, T)
+            assert hapi.partitionSum(m, i, float(T)) == q, (m, i, T)

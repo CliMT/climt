@@ -1,25 +1,15 @@
-# Earth LW, GA9 bands, as earth_ga9_lw.toml except that CO2 in band 4
-# (590-750 cm-1) takes its lines from a HITRAN 2024 file with all 12 CO2
-# isotopologues (linepyline holds isotopologue 1 only). Task 9 follow-up:
-# tests whether the missing isotopologues explain the weak upper-stratosphere
-# cooling of earth_ga9_lw against GA9. Every other fit hashes as in
-# earth_ga9_lw, so with that cache copied in only CO2 band 4 is refitted.
+# Earth LW, GA9 bands, as earth_ga9_lw.toml. It was the Task 9 follow-up
+# that read CO2 band 4 (590-750 cm-1) from a HITRANonline file with all 12
+# CO2 isotopologues (via source_by_band) when the other gases came from
+# linepyline (isotopologue 1 only), to test whether the missing isotopologues
+# explain the weak upper-stratosphere cooling of earth_ga9_lw against GA9.
+# Since Task 7 of the unified builder every gas is fetched from HITRANonline
+# with all isotopologues (source = "hitran"), so band 4 needs no override.
 # Otherwise the counterpart of SOCRATES's data/spectra/ga9/sp_lw_ga9.
 # GA9's k-terms come from the GA7 file
 # built by examples/sp_lw_jm/mk_sp_lw_9_jm3 (per-band Ccorr_k calls); the
 # options here follow that script where it is per gas, and Giri's tolerance
 # ranking (-t) where it is not. Ccorr_k options in comments.
-#
-# The band-4 CO2 line file is git-ignored. Fetch it (HITRANonline, HITRAN
-# 2024 line list; the .header hapi writes alongside records no version) with
-#   from linepyline import hapi   # or: import hapi
-#   hapi.db_begin("debug_data/socrates_spectral/hitran")
-#   hapi.fetch_by_ids("co2_hitran_all_iso_565_775",
-#                     [7, 8, 9, 10, 11, 12, 13, 14, 121, 15, 120, 122],  # CO2 isotopologues 1-12 (global ids)
-#                     565.0, 775.0)                                       # cm-1
-# Expected: 92547 lines, local_iso_id 0-9, A, B, sha256 of the .par
-#   37ac34948130130164e481588bcbdcda86059cd3f55a45ea25aabbcde9c308e0
-# (a later HITRANonline revision changes the digest; record the new one).
 format = "socrates"
 kind = "lw"
 name = "sp_lw_ga9_iso"
@@ -41,7 +31,7 @@ from_reference = "socrates:spectra/ga9/sp_lw_ga9"
 kind = "planck"                                         # +p
 
 [lines.H2O]                                             # -l 1 1.0e2, all bands
-source = "linepyline"                                   # until Task 7 moves Stage 2 to HITRANonline
+source = "hitran"                                       # HITRANonline, all isotopologues
 cutoff_cm1 = 25.0                                       # -c 2500.0
 [lines.H2O.socrates]
 max_path_kg_m2 = 1.0e2
@@ -51,17 +41,16 @@ subtract_cutoff_value = true                            # -k
 foreign_continuum = "mt_ckd"                            # -x (CAVIAR in GA9)
 
 [lines.CO2]                                             # -l 2 1.0e2 (band 4), 0.5e1 (3, 5, 6)
-source = "linepyline"                                   # until Task 7 moves Stage 2 to HITRANonline
+source = "hitran"                                       # HITRANonline, all isotopologues
 cutoff_cm1 = 25.0
 bands = [3, 4, 5, 6]
-source_by_band = {4 = "../../../../debug_data/socrates_spectral/hitran/co2_hitran_all_iso_565_775.par"}   # HITRANonline, CO2 isotopologues 1-12, 565-775 cm-1 (band 4 +- 25 cm-1 cut-off)
 [lines.CO2.socrates]
 max_path_kg_m2 = 1.0e2
 resolution_cm1 = 0.001
 tolerance = 1.0e-3
 
 [lines.O3]                                              # -l 3 2.0e-2 (band 6), 2.0e-4 (3, 4)
-source = "linepyline"                                   # until Task 7 moves Stage 2 to HITRANonline
+source = "hitran"                                       # HITRANonline, all isotopologues
 cutoff_cm1 = 25.0
 bands = [3, 4, 6]
 [lines.O3.socrates]
@@ -70,7 +59,7 @@ resolution_cm1 = 0.001
 tolerance = 1.0e-3
 
 [lines.CH4]                                             # -l 6 5.0e-3 (band 8), 2.5e-3 (7)
-source = "linepyline"                                   # until Task 7 moves Stage 2 to HITRANonline
+source = "hitran"                                       # HITRANonline, all isotopologues
 cutoff_cm1 = 25.0
 bands = [7, 8]
 [lines.CH4.socrates]

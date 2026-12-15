@@ -19,7 +19,7 @@ import shutil
 import tempfile
 from pathlib import Path
 
-from .lines import HITRAN_MOLECULE_ID
+from .lines import HITRAN_MOLECULE_ID, import_hapi
 
 CITATIONS = [
     "I.E. Gordon et al., The HITRAN2020 molecular spectroscopic database, "
@@ -136,7 +136,7 @@ def fetch_lines(gas: str, nu_min: float, nu_max: float, *,
     if offline:
         raise FileNotFoundError(f"no cached HITRAN lines for {name} ({iso}) over "
                                 f"{nu_min:g}-{nu_max:g} cm-1 in {d} (offline)")
-    import hapi
+    hapi = import_hapi()
 
     ids = _global_ids(hapi, mol, isotopologues)
     d.mkdir(parents=True, exist_ok=True)

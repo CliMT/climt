@@ -56,8 +56,7 @@ from .specfile import (ContKTerms, GasKTerms, LegacyContinuum, Rayleigh, Spectra
 # tests/spectral/socrates/test_build_provenance.py::test_cache_keys_pinned).
 # AT THE NEXT DELIBERATE BUMP of CACHE_VERSION: key the line data on the
 # sha256 of the line files actually read (as _line_data_provenance records in
-# the log) and drop the linepyline install path and "?" version from
-# _line_data_version.
+# the log).
 CACHE_VERSION = 1
 CLOUD_BLOCK_TYPES = (10, 12)
 
@@ -109,21 +108,7 @@ def _hash(payload) -> str:
 def _line_data_version(source: str):
     # Part of the cache key (_gas_hash): do not change what it returns before
     # a CACHE_VERSION bump. Provenance for the log is _line_data_provenance.
-    if source == "linepyline":
-        import linepyline
-        return {"source": "linepyline", "version": getattr(linepyline, "__version__", "?"),
-                "dir": lines.linepyline_data_dir()}
     return {"source": source, "sha256": _digest(source)}
-
-
-def _linepyline_version() -> str:
-    try:
-        from importlib.metadata import version
-        return version("linepyline")
-    except Exception:
-        # Not installed as a distribution; a git describe of its source would
-        # need the source tree, which an installed package does not carry.
-        return "?"
 
 
 def _hitran_range(recipe: Recipe, gas: str, bands):
@@ -158,15 +143,11 @@ def _resolve_line_files(recipe: Recipe, sel) -> dict:
 
 
 def _line_data_provenance(source: str, gas: str, path: str | None = None):
-    """Line data used for ``gas``: file path and sha256 of its content (and
-    the linepyline version). For the build log only, not the cache key.
+    """Line data used for ``gas``: file path and sha256 of its content. For
+    the build log only, not the cache key.
     For "hitran", the sidecar of ``path``, the file resolved for the build."""
     if source == "hitran":
         return {"file": path, **hitran.provenance(path)}
-    if source == "linepyline":
-        f = os.path.join(lines.linepyline_data_dir(), f"{gas.upper()}_hitran_line_data.nc")
-        return {"source": "linepyline", "version": _linepyline_version(),
-                "file": f, "sha256": _digest(f)}
     return {"source": source, "file": source, "sha256": _digest(source)}
 
 
@@ -192,7 +173,7 @@ def _par_coverage_warnings(recipe: Recipe) -> list[str]:
     for g, lg in recipe.lines.items():
         for b in lg.bands:
             src = lg.source_for(b)
-            if src in ("linepyline", "hitran") or not os.path.exists(src):
+            if src == "hitran" or not os.path.exists(src):
                 continue
             lo, hi = (float(x) for x in bands_cm1[b - 1])
             first, last = _par_range(src)
@@ -544,9 +525,7 @@ def build(recipe: Recipe, out_dir: str, *, bands: list[int] | None = None) -> st
                             "note": "no band of this build uses the main source"}
         else:
             line_data[g] = _line_data_provenance(lg.source, g, main_file)
-        if lg.source == "linepyline":
-            line_notes.append(f"{g}: linepyline HITRAN 2024 netCDF lines, isotopologue 1 only")
-        elif lg.source == "hitran":
+        if lg.source == "hitran":
             iso = lg.isotopologues
             iso_s = "all isotopologues" if iso == "all" else \
                 "isotopologues " + ", ".join(map(str, iso))

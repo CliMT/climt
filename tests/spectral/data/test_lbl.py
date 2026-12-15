@@ -1,4 +1,5 @@
-"""Line data (lines.py) and the two-grid line-by-line kernel (lbl.py).
+"""Line data (lines.py) and the two-grid line-by-line kernel (lbl.py), on
+seeded synthetic line lists.
 
 Every accuracy test compares the two-grid sum with the brute-force sum of the
 same line kernel on the same fine grid.
@@ -6,16 +7,39 @@ same line kernel on the same fine grid.
 import numpy as np
 import pytest
 
-pytest.importorskip("linepyline")
+pytest.importorskip("hapi")
 
 from scripts.spectral.data import lbl, lines  # noqa: E402
+from tests.spectral.conftest import write_synthetic_par  # noqa: E402
+
+# Synthetic line lists (seeded; no network): dense enough that the two-grid and
+# brute-force sums are tested over many overlapping lines, with HITRAN-like
+# widths (H2O broad enough that Lorentz cores at 10 bar pass the cut-off).
+_SYNTH = {"co2": (2, 500.0, 900.0, 0.07, (1, 2, 3)),
+          "h2o": (1, 250.0, 450.0, 0.10, (1, 2))}
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _synthetic_lines(tmp_path_factory):
+    d = tmp_path_factory.mktemp("lines")
+    for gas, (mol, lo, hi, ga, isos) in _SYNTH.items():
+        write_synthetic_par(d / f"{gas}.par", mol, lo, hi, per_cm1=20.0, gamma_air=ga,
+                            isos=isos)
+    _PAR.update({g: str(d / f"{g}.par") for g in _SYNTH})
+
+
+_PAR = {}
+
+
+def _load(gas, lo, hi):
+    return lines.load_lines(gas, lo, hi, _PAR[gas])
 
 N_A = 6.02214076e23
 DNU = 1e-3
 
 
 def _absorption(gas, b0, b1, cutoff, p, T, gf, **kw):
-    ll = lines.load_lines(gas, b0 - cutoff, b1 + cutoff, "linepyline")
+    ll = _load(gas, b0 - cutoff, b1 + cutoff)
     adj = lines.adjust_lines(ll, T, p, gf)
     n = int(round((b1 - b0) / DNU))
     two = lbl.absorption(b0 + 0.5 * DNU, DNU, n, adj, cutoff, T=T, **kw)
@@ -43,7 +67,7 @@ def test_twogrid_matches_brute(p):
 @pytest.mark.parametrize("subtract_cutoff", [False, True])
 def test_twogrid_high_pressure(subtract_cutoff):
     p, T = 1e6, 300.0
-    ll = lines.load_lines("h2o", 300.0 - 25.0, 400.0 + 25.0, "linepyline")
+    ll = _load("h2o", 300.0 - 25.0, 400.0 + 25.0)
     adj = lines.adjust_lines(ll, T, p, 0.0)
     # The case the kernel must survive: Lorentz cores broader than the cut-off.
     assert np.max(30.0 * adj[2]) > 25.0
@@ -79,7 +103,7 @@ def test_cores_wider_than_cutoff_are_exact(subtract_cutoff, chi):
 
 
 def test_deterministic():
-    ll = lines.load_lines("co2", 660.0 - 25.0, 670.0 + 25.0, "linepyline")
+    ll = _load("co2", 660.0 - 25.0, 670.0 + 25.0)
     adj = lines.adjust_lines(ll, 250.0, 1e4, 0.5)
     n = int(round(10.0 / DNU))
     runs = [lbl.absorption(660.0, DNU, n, adj, 25.0, T=250.0,
@@ -136,7 +160,7 @@ def test_chi_factor_values():
 
 def test_adjust_lines_hand_value():
     import hapi
-    ll = lines.load_lines("co2", 667.0, 668.0, "linepyline")
+    ll = _load("co2", 667.0, 668.0)
     j = int(np.argmax(ll.S296))
     one = lines.LineList(*(np.asarray(getattr(ll, f))[j:j + 1] for f in lines.LineList._fields))
     M = hapi.molecularMass(int(one.mol_id[0]), int(one.iso_id[0]))
@@ -165,7 +189,7 @@ def test_partition_sums_once_per_isotopologue(monkeypatch):
         return real(M, I, T, *a, **kw)
 
     monkeypatch.setattr(hapi, "partitionSum", counting)
-    ll = lines.load_lines("co2", 660.0, 670.0, "linepyline")
+    ll = _load("co2", 660.0, 670.0)
     lines.adjust_lines(ll, 250.0, 1e5, 0.0)
     n_iso = len(set(zip(ll.mol_id.tolist(), ll.iso_id.tolist())))
     assert len(ll.nu) > 100

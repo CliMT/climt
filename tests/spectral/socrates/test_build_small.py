@@ -6,8 +6,6 @@ import textwrap
 import numpy as np
 import pytest
 
-pytest.importorskip("linepyline")
-
 from scripts.spectral.socrates.build import build  # noqa: E402
 from scripts.spectral.socrates.harness import harness  # noqa: E402
 from scripts.spectral.socrates.recipe import Recipe  # noqa: E402
@@ -30,7 +28,7 @@ t_min = 1.0
 t_max = 500.0
 n = 500
 [lines.CO2]
-source = "linepyline"
+source = "hitran"
 cutoff_cm1 = 25.0
 self_broadening_fractions = [0.0, 1.0]
 line_profile = "co2_perrin_hartmann_1989"
@@ -42,7 +40,7 @@ tolerance = 1.0e-3
 
 
 @pytest.mark.socrates_harness
-def test_build_two_band_toy(tmp_path):
+def test_build_two_band_toy(tmp_path, synthetic_hitran):
     rpath = tmp_path / "toy.toml"
     rpath.write_text(textwrap.dedent(TOY))
     recipe = Recipe.load(str(rpath))
@@ -81,7 +79,7 @@ def test_build_two_band_toy(tmp_path):
 
 
 @pytest.mark.socrates_harness
-def test_cache_miss_when_fit_input_changes(tmp_path):
+def test_cache_miss_when_fit_input_changes(tmp_path, synthetic_hitran):
     """A changed input that drives a fit (here the line cut-off) refits; an
     unchanged recipe is all cache hits."""
     out = str(tmp_path / "out")
@@ -174,7 +172,7 @@ def test_source_by_band_hash_and_loader(tmp_path, monkeypatch):
         'line_profile = "co2_perrin_hartmann_1989"',
         f'line_profile = "co2_perrin_hartmann_1989"\nsource_by_band = {{2 = "{par.name}"}}')),
         str(tmp_path / "r.toml"))
-    assert over.lines["CO2"].source_for(1) == "linepyline"
+    assert over.lines["CO2"].source_for(1) == "hitran"
     assert over.lines["CO2"].source_for(2) == str(par)
     assert _gas_hash(over, "CO2", 1, []) == _gas_hash(plain, "CO2", 1, [])
     assert _gas_hash(over, "CO2", 2, []) != _gas_hash(plain, "CO2", 2, [])
@@ -188,7 +186,7 @@ def test_source_by_band_hash_and_loader(tmp_path, monkeypatch):
     monkeypatch.setattr(lines_mod, "load_lines", fake_load)
     for band, (lo, hi) in ((1, (600.0, 700.0)), (2, (700.0, 800.0))):
         build_mod._fit_gas(over, "CO2", band, lo, hi, [], None, {})
-    assert seen == ["linepyline", str(par)]
+    assert seen == ["hitran", str(par)]
 
     with pytest.raises(ValueError, match="source_by_band"):
         Recipe.from_dict(tl.loads(base.replace(

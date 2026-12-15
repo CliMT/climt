@@ -1,9 +1,8 @@
 """HITRAN line lists and their adjustment to a pressure, temperature and gas fraction.
 
 ``load_lines`` reads the lines of one gas from HITRANonline (fetched and
-cached by ``hitran.fetch_lines``), from linepyline's HITRAN 2024 netCDF
-files (``<GAS>_hitran_line_data.nc``, opened directly) or from a HITRAN
-160-character ``.par`` file. ``adjust_lines`` ports SOCRATES
+cached by ``hitran.fetch_lines``) or from a HITRAN 160-character ``.par``
+file. ``adjust_lines`` ports SOCRATES
 ``correlated_k/adjust_path.f90``.
 
 Units: wavenumbers and line widths in cm⁻¹, pressure in Pa, temperature in K.
@@ -12,7 +11,6 @@ intensities are in m² kg⁻¹ cm⁻¹, so that ∫ k dν over cm⁻¹ gives m²
 """
 from __future__ import annotations
 
-import os
 from typing import NamedTuple
 
 import numpy as np
@@ -52,9 +50,22 @@ class LineList(NamedTuple):
     iso_id: np.ndarray      # HITRAN local isotopologue number ('0','A','B' -> 10,11,12)
 
 
-def linepyline_data_dir() -> str:
-    import linepyline
-    return os.path.join(os.path.dirname(linepyline.__file__), "HITRAN", "HITRAN2024", "netcdf")
+def import_hapi():
+    """``hapi`` (PyPI hitran-api), imported without its banner on stdout."""
+    import contextlib
+    import io
+    with contextlib.redirect_stdout(io.StringIO()):
+        import hapi
+    return hapi
+
+
+def check_source(source: str) -> str:
+    """``source`` unchanged, or a ValueError for the removed linepyline source."""
+    if source == "linepyline":
+        raise ValueError('line source "linepyline" was removed: use source = "hitran" '
+                         "(lines fetched from HITRANonline, all isotopologues by default) "
+                         "or the path of a HITRAN .par file")
+    return source
 
 
 def load_lines(gas: str, nu_min: float, nu_max: float, source: str = "hitran", *,
@@ -64,42 +75,19 @@ def load_lines(gas: str, nu_min: float, nu_max: float, source: str = "hitran", *
     The caller widens the range by the line cut-off: lines outside a band
     still reach into it. ``source`` is ``"hitran"`` (fetched from HITRANonline
     and cached by ``hitran.fetch_lines``, with ``isotopologues`` and an
-    optional pinned ``sha256``), ``"linepyline"`` (HITRAN 2024 netCDF in the
-    linepyline package, until Task 7) or the path of a HITRAN ``.par`` file.
+    optional pinned ``sha256``) or the path of a HITRAN ``.par`` file.
     """
     name = gas.upper()
+    check_source(source)
     if source == "hitran":
         from . import hitran
         source = str(hitran.fetch_lines(name, nu_min, nu_max,
                                         isotopologues=isotopologues, sha256=sha256))
-    if source == "linepyline":
-        lines = _load_netcdf(os.path.join(linepyline_data_dir(), f"{name}_hitran_line_data.nc"),
-                             nu_min, nu_max)
-    else:
-        if name not in HITRAN_MOLECULE_ID:
-            raise ValueError(f"unknown HITRAN molecule {gas!r}")
-        lines = _load_par(source, HITRAN_MOLECULE_ID[name], nu_min, nu_max)
+    if name not in HITRAN_MOLECULE_ID:
+        raise ValueError(f"unknown HITRAN molecule {gas!r}")
+    lines = _load_par(source, HITRAN_MOLECULE_ID[name], nu_min, nu_max)
     order = np.argsort(lines.nu, kind="stable")
     return LineList(*(np.ascontiguousarray(a[order]) for a in lines))
-
-
-def _load_netcdf(path: str, nu_min: float, nu_max: float) -> LineList:
-    import xarray as xr
-    with xr.open_dataset(path) as ds:
-        nu_all = ds["nu_l"].values
-        i0 = int(np.searchsorted(nu_all, nu_min, side="left"))
-        i1 = int(np.searchsorted(nu_all, nu_max, side="right"))
-        sub = ds.isel(nu_l=slice(i0, i1))
-        return LineList(
-            nu=sub["nu_l"].values.astype(float),
-            S296=sub["sw"].values.astype(float),
-            elower=sub["elower"].values.astype(float),
-            gamma_air=sub["gamma_air"].values.astype(float),
-            gamma_self=sub["gamma_self"].values.astype(float),
-            n_air=sub["n_air"].values.astype(float),
-            mol_id=sub["molec_id"].values.astype(np.int64),
-            iso_id=sub["local_iso_id"].values.astype(np.int64),
-        )
 
 
 def _load_par(path: str, mol_id: int, nu_min: float, nu_max: float) -> LineList:
@@ -144,7 +132,7 @@ def adjust_lines(lines: LineList, T: float, p: float, gas_fraction: float):
     temperature exponent ``n_air``, as SOCRATES does. Partition sums (TIPS via
     ``hapi.partitionSum``) and masses are evaluated once per isotopologue.
     """
-    import hapi
+    hapi = import_hapi()
 
     uniq, idx = isotopologue_table(lines)
     q_ratio = np.empty(len(uniq))

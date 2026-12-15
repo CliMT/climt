@@ -75,6 +75,34 @@ def _io_stack():
         zmq.__version__, zarr.__version__, panel.__version__, holoviews.__version__)
 
 
+def _hapi():
+    import contextlib
+    import io
+    with contextlib.redirect_stdout(io.StringIO()):  # hapi prints a banner on import
+        import hapi
+    if hapi.HAPI_VERSION != "1.3.0.0":
+        raise AssertionError("hapi {} is installed, expected 1.3.0.0".format(hapi.HAPI_VERSION))
+    return "hapi {}".format(hapi.HAPI_VERSION)
+
+
+def _mtckd():
+    # The spectral builder's MT_CKD file: cached, or the URL it downloads from.
+    import os
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    from scripts.spectral.data import mtckd
+    try:
+        return "cached at {}".format(mtckd.mtckd_path(offline=True))
+    except FileNotFoundError:
+        return "not cached; downloads from {}".format(mtckd.MTCKD_URL)
+
+
+def _no_linepyline():
+    import importlib.util
+    if importlib.util.find_spec("linepyline") is not None:
+        raise AssertionError("linepyline is importable; the spectral builder must not use it")
+    return "linepyline not importable"
+
+
 def _fortran_extensions():
     import climt
     if not climt.has_fortran_extensions():
@@ -95,6 +123,9 @@ CHECKS = [
     ("no jax-metal", True, _no_jax_metal),
     ("climt component", True, _climt_component),
     ("io stack", True, _io_stack),
+    ("hapi", True, _hapi),
+    ("mtckd", True, _mtckd),
+    ("no linepyline", True, _no_linepyline),
     ("fortran extensions", False, _fortran_extensions),
     ("gfs_dynamical_core", False, _gfs_dynamical_core),
 ]

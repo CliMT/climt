@@ -12,7 +12,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
-REQUIREMENTS="$REPO_DIR/envs/climt-dev.in"
+PYPROJECT="$REPO_DIR/pyproject.toml"
 LOCK="$REPO_DIR/envs/climt-dev.lock.txt"
 
 CLIMT_DIR="${CLIMT_DIR:-$REPO_DIR}"
@@ -62,7 +62,18 @@ run "$CONDA" create -n "$ENV_NAME" -y python=3.11 pip
 WRITE_LOCK=0
 if [ "$RELOCK" -eq 1 ] || [ ! -f "$LOCK" ]; then
     WRITE_LOCK=1
-    pip_in_env install -r "$REQUIREMENTS"
+    # The requirements are climt's `dev` extra (pyproject.toml). Install them
+    # before climt-fortran, whose build needs numpy and cython.
+    if [ "$DRY_RUN" -eq 1 ]; then
+        echo "DRY-RUN: $CONDA run -n $ENV_NAME python -m pip install <dev extra of $PYPROJECT>"
+    else
+        DEV_REQS="$(mktemp)"
+        "$CONDA" run -n "$ENV_NAME" python -c \
+            'import sys, tomllib; print("\n".join(tomllib.load(open(sys.argv[1], "rb"))["project"]["optional-dependencies"]["dev"]))' \
+            "$PYPROJECT" > "$DEV_REQS"
+        pip_in_env install -r "$DEV_REQS"
+        rm -f "$DEV_REQS"
+    fi
 else
     pip_in_env install -r "$LOCK"
 fi
@@ -76,7 +87,7 @@ if ! pip_in_env install -e "$CLIMT_DIR/fortran"; then
     echo "climt-fortran build failed; installing the climt-fortran stub"
     run env CLIMT_FORTRAN_STUB=1 "$CONDA" run -n "$ENV_NAME" python -m pip install "$CLIMT_DIR/fortran"
 fi
-pip_in_env install -e "$CLIMT_DIR"
+pip_in_env install -e "$CLIMT_DIR[dev]"
 
 # 6. Put gfs_dynamical_core on the path with a .pth file (no build, no deps).
 link_dycore() {

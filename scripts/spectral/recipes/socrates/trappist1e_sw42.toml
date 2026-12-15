@@ -23,7 +23,7 @@ file = "socrates:solar/trappist1"                       # SOLFILE="trappist1" (B
 enhance = true                                          # prep_spec block 2: 'y' (flux outside the bands to the end bands)
 
 [lines.H2O]                                             # -lo 1 -l 1 ${COL_H2O}
-source = "linepyline"                                   # until Task 7 moves Stage 2 to HITRANonline
+source = "hitran"                                       # HITRANonline, all isotopologues
 cutoff_cm1 = 25.0                                       # -c 2500.0
 [lines.H2O.socrates]
 max_path_kg_m2 = 1.1e3                                  # COL_H2O
@@ -35,7 +35,7 @@ continuum_bands = [7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 
                    25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42]  # -R 7 42
 
 [lines.CO2]                                             # -lo 2 -R 1 42 -l 2 ${COL_CO2}
-source = "linepyline"                                   # until Task 7 moves Stage 2 to HITRANonline
+source = "hitran"                                       # HITRANonline, all isotopologues
 cutoff_cm1 = 100.0                                      # -c 10000.0
 self_broadening_fractions = [0.0, 1.0]                  # -sb gas_fractions
 line_profile = "co2_perrin_hartmann_1989"               # -lp 2

@@ -19,7 +19,7 @@ formats; everything only one format needs lives in a table named after it::
     [rayleigh]                     # shared: mode = "air" | "per_gas", gases
 
     [lines.H2O]                    # shared: what absorbs, from which lines
-    source = "hitran"              # default; or "linepyline" or a HITRAN .par path
+    source = "hitran"              # default; or a HITRAN .par path
     isotopologues = "all"          # for "hitran": "all" or [1, 2, ...]
     sha256 = "..."                 # for "hitran": optional pinned file sum
     source_by_band = {4 = "co2.par"}

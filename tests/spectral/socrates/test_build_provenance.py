@@ -8,8 +8,6 @@ import tomllib
 import numpy as np
 import pytest
 
-pytest.importorskip("linepyline")
-
 from scripts.spectral.socrates import build as B  # noqa: E402
 from scripts.spectral.socrates.recipe import Recipe  # noqa: E402
 from tests.spectral.conftest import REPO, need_socrates  # noqa: E402
@@ -19,17 +17,19 @@ GA9_LW = os.path.join(REPO, "scripts", "spectral", "recipes", "socrates", "earth
 
 
 def test_cache_keys_pinned():
-    """Existing caches must stay valid: these keys were taken at 5ea6571a and
-    may change only with a deliberate CACHE_VERSION bump. The key includes
-    the linepyline install path, so the pin is machine/env specific: a failure
-    after moving the env is not a key change."""
+    """Existing caches must stay valid: these keys may change only with a
+    deliberate CACHE_VERSION bump. Taken at Task 7 of the unified builder,
+    when the recipe moved from linepyline lines to source = "hitran" (which
+    changed every line key; the keys pinned at 5ea6571a were linepyline's).
+    The "hitran" key holds the source, isotopologues and pinned sha256, not
+    the cached file, so it needs no fetch."""
     need_socrates()
     r = Recipe.load(GA9_LW)
     ex = B._excluded_ranges(r, 3, B.bands_mod.wavelength_to_cm1(r.bands_m))
     h2o = B._gas_hash(r, "H2O", 3, ex)
-    assert h2o == "84c0476d3e49770fcb22"
-    assert B._gas_hash(r, "CO2", 3, ex) == "060b3660e12f4068474b"
-    assert B._cont_hash(r, "H2O-H2O", 3, ex, h2o) == "dee73e1fb7de6a7736f5"
+    assert h2o == "5045cd97b35492a20775"
+    assert B._gas_hash(r, "CO2", 3, ex) == "3a030f35a223b8ce9472"
+    assert B._cont_hash(r, "H2O-H2O", 3, ex, h2o) == "2ce51a63e2b4834e1725"
 
 
 def _par(path, nus):
@@ -44,13 +44,14 @@ def _recipe(tmp_path, extra=""):
     return Recipe.from_dict(tomllib.loads(text), str(tmp_path / "r.toml"))
 
 
-def test_line_data_provenance_digests(tmp_path):
+def test_line_data_provenance_digests(tmp_path, synthetic_hitran):
+    from scripts.spectral.data import hitran
     par = tmp_path / "co2.par"
     _par(par, [650.0, 750.0])
-    lp = B._line_data_provenance("linepyline", "CO2")
-    assert lp["version"] not in (None, "?")
-    assert os.path.basename(lp["file"]) == "CO2_hitran_line_data.nc"
-    assert len(lp["sha256"]) == 64
+    fetched = str(hitran.fetch_lines("CO2", 575.0, 825.0))
+    hp = B._line_data_provenance("hitran", "CO2", fetched)
+    assert hp["file"] == fetched
+    assert hp["sha256"] == B._file_digest(fetched)
     pp = B._line_data_provenance(str(par), "CO2")
     assert pp["sha256"] == B._file_digest(str(par))
 
@@ -66,7 +67,7 @@ def test_par_coverage_warning(tmp_path):
     assert B._par_coverage_warnings(r) == []
 
 
-def test_build_log_and_meta(tmp_path, monkeypatch):
+def test_build_log_and_meta(tmp_path, monkeypatch, synthetic_hitran):
     """Log carries line-data digests, warnings and the cache meta the git
     state; fits are faked (no line-by-line work)."""
     par = tmp_path / "co2.par"
@@ -85,7 +86,7 @@ def test_build_log_and_meta(tmp_path, monkeypatch):
     assert "commit" in meta["git"]
 
 
-def test_fit_warnings_logged_and_cached(tmp_path, monkeypatch):
+def test_fit_warnings_logged_and_cached(tmp_path, monkeypatch, synthetic_hitran):
     """Warnings raised inside a fit reach the log, and again on a cache hit."""
     import warnings
     r = _recipe(tmp_path)

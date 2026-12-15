@@ -73,33 +73,7 @@ def test_xsc_clamps_and_p0():
     assert k[0] > 0
 
 
-@pytest.fixture(scope="module")
-def lpl():
-    pytest.importorskip("linepyline")
-    from linepyline import phys, rtm
-    return rtm(), phys
-
-
-def test_mtckd_self_matches_linepyline(lpl):
-    r, phys = lpl
-    T, p_h2o = 280.0, 1500.0
-    ref = r.get_kappa_mtckd(100.0, 2900.0, 0.37, p=p_h2o, T=T, p_H2O=p_h2o)
-    nu = ref.nu.values
-    rho_w = p_h2o * phys.gases["H2O"].MolecularWeight * 1e-3 / (phys.Rstar * 1e-3 * T)
-    mine = continua.mtckd_self_k(nu, T) * rho_w
-    np.testing.assert_allclose(mine, ref.values, rtol=1e-6)
-
-
-def test_mtckd_foreign_matches_linepyline_dry_limit(lpl):
-    r, phys = lpl
-    T, p = 260.0, 8e4
-    eps = 1e-6
-    ref = r.get_kappa_mtckd(100.0, 2900.0, 0.37, p=p, T=T, p_H2O=eps)
-    mine = continua.mtckd_foreign_k(ref.nu.values, p, T)
-    np.testing.assert_allclose(mine, ref.values, rtol=1e-6)
-
-
-def test_mtckd_zero_above_range(lpl):
+def test_mtckd_zero_above_range():
     nu = np.array([25000.0, -100.0])
     assert np.all(continua.mtckd_self_k(nu, 280.0) == 0.0)
     assert np.all(continua.mtckd_foreign_k(nu, 1e5, 280.0) == 0.0)
