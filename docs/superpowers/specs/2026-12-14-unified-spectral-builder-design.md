@@ -38,7 +38,7 @@ shared data layer underneath.
 - **No linepyline.** linepyline was only a data source, so the builders
   stop depending on it. They fetch HITRAN and MT_CKD data themselves
   (Goal 8). `pip install climt[dev]` installs everything a build, the tests
-  and the harness need.
+  and the harness need. (Joy, 2026-12-15: the builder does not use linepyline, but the bootstrap installs it in the dev env from the pinned fork commit 03bca09, for band-by-band comparisons.)
 - **All isotopologues for every gas.** Fetched HITRAN line lists keep every
   isotopologue, for every gas in every recipe. This extends the 14 Dec
   decision for CO₂ to all gases.
@@ -107,7 +107,9 @@ shared data layer underneath.
    - whatever else `envs/climt-dev.in` lists that pip can install.
 
    `bootstrap_dev_env.sh` installs `.[dev]`, and the lock file is
-   regenerated. The `linepyline` conda env is retired.
+   regenerated. The `linepyline` conda env is retired; linepyline itself is
+   installed in `climt-dev` by the bootstrap from the pinned fork commit, for
+   comparisons only (Joy, 2026-12-15).
 
    The harness still needs gfortran and a SOCRATES source tree. pip cannot
    provide those: the docs say so, and `build_harness.sh` stays the way to
@@ -199,7 +201,8 @@ The work has failed, even if every test passes, if:
   - In SW, the SOCRATES absorber counterfactual is confounded with Rayleigh
     scattering (N₂/Ar Rayleigh is weighted by mass fraction).
 - Builds, tests and harness checks all run in `climt-dev`, installed with
-  `.[dev]`. Nothing imports linepyline.
+  `.[dev]`. Nothing in the builder imports linepyline; the bootstrap installs
+  it in `climt-dev` from the pinned fork commit, for comparisons (Joy, 2026-12-15).
 - Fetching from HITRANonline needs the network and HITRAN's citation
   (Gordon et al. 2022, plus the 2024 edition paper). The docs page and the
   build log give both.

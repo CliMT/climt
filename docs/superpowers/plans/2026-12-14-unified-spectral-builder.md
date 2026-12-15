@@ -32,7 +32,7 @@
 - MT_CKD 4.3 file `absco-ref_wv-mt-ckd.nc`, sha256 `69944eb8b045c268e2daeb2cddf536b99f9e9efe7e91c425067b46a5b287ddb3`. That is the checksum of linepyline's copy, the file every current build used.
 - Default output directory: `./spectral_build/<recipe stem>/`. No default path may point into `/Users/...` or `debug_data/`.
 - Citation: HITRAN (Gordon et al. 2022, plus the 2024 edition paper) goes in the docs page and in every build log.
-- Two env names: **`climt-dev`** is the target env; **`linepyline`** is used only for stage-1 baselines and the stage-2 line check (Task 6).
+- Two env names: **`climt-dev`** is the target env; **`linepyline`** is used only for stage-1 baselines and the stage-2 line check (Task 6). Since Task 7, linepyline is also installed in `climt-dev` by the bootstrap (pinned fork commit 03bca09), for band-by-band comparisons; the builder never uses it (Joy, 2026-12-15).
 - Commits end with the session's attribution lines.
 
 ## Review Focus

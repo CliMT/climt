@@ -19,6 +19,13 @@ CLIMT_DIR="${CLIMT_DIR:-$REPO_DIR}"
 ENV_NAME="${CLIMT_DEV_ENV_NAME:-climt-dev}"
 CONDA="${CONDA_EXE:-conda}"
 
+# linepyline, pinned to a commit of the fork. It is not on PyPI, and PyPI rejects
+# git dependencies in package metadata, so it cannot be in climt's [dev] extra.
+# Used for band-by-band heating-rate comparisons, not for building tables (the
+# spectral builder never imports it). Installed after climt on every path; kept
+# out of the lock file (step 7), since this line pins it.
+LINEPYLINE_SPEC="linepyline @ git+https://github.com/JoyMonteiro/linepyline@03bca09"
+
 RECREATE=0
 RELOCK=0
 DRY_RUN=0
@@ -88,6 +95,7 @@ if ! pip_in_env install -e "$CLIMT_DIR/fortran"; then
     run env CLIMT_FORTRAN_STUB=1 "$CONDA" run -n "$ENV_NAME" python -m pip install "$CLIMT_DIR/fortran"
 fi
 pip_in_env install -e "$CLIMT_DIR[dev]"
+pip_in_env install "$LINEPYLINE_SPEC"
 
 # 6. Put gfs_dynamical_core on the path with a .pth file (no build, no deps).
 link_dycore() {
@@ -114,7 +122,7 @@ fi
 # 7. Write the lock file.
 if [ "$WRITE_LOCK" -eq 1 ]; then
     if [ "$DRY_RUN" -eq 1 ]; then
-        echo "DRY-RUN: $CONDA run -n $ENV_NAME python -m pip freeze --exclude-editable | (drop gfs_dynamical_core, climt-fortran) > $LOCK"
+        echo "DRY-RUN: $CONDA run -n $ENV_NAME python -m pip freeze --exclude-editable | (drop gfs_dynamical_core, climt-fortran, linepyline) > $LOCK"
     else
         # The .pth-linked dycore shows up as a regular install via its egg-info;
         # it is not on PyPI and must never be pinned. climt-fortran comes from
@@ -122,7 +130,8 @@ if [ "$WRITE_LOCK" -eq 1 ]; then
         # pip freeze reports a local file path that must not be pinned either.
         "$CONDA" run -n "$ENV_NAME" python -m pip freeze --exclude-editable \
             | awk 'tolower($0) !~ /^gfs[-_.]dynamical[-_.]core([^a-z0-9_.-]|$)/' \
-            | awk 'tolower($0) !~ /^climt[-_.]fortran([^a-z0-9_.-]|$)/' > "$LOCK.tmp"
+            | awk 'tolower($0) !~ /^climt[-_.]fortran([^a-z0-9_.-]|$)/' \
+            | awk 'tolower($0) !~ /^linepyline([^a-z0-9_.-]|$)/' > "$LOCK.tmp"
         mv "$LOCK.tmp" "$LOCK"
     fi
 fi

@@ -96,11 +96,24 @@ def _mtckd():
         return "not cached; downloads from {}".format(mtckd.MTCKD_URL)
 
 
-def _no_linepyline():
-    import importlib.util
-    if importlib.util.find_spec("linepyline") is not None:
-        raise AssertionError("linepyline is importable; the spectral builder must not use it")
-    return "linepyline not importable"
+LINEPYLINE_COMMIT = "03bca09"
+
+
+def _linepyline():
+    # Installed by scripts/bootstrap_dev_env.sh from the pinned fork commit, for
+    # band-by-band comparisons; the spectral builder never imports it.
+    import json as _json
+    from importlib.metadata import distribution
+    dist = distribution("linepyline")
+    text = dist.read_text("direct_url.json")
+    if not text:
+        raise AssertionError("linepyline {} has no direct_url.json; install it from "
+                             "git (scripts/bootstrap_dev_env.sh)".format(dist.version))
+    commit = _json.loads(text).get("vcs_info", {}).get("commit_id", "")
+    if not commit.startswith(LINEPYLINE_COMMIT):
+        raise AssertionError("linepyline commit {!r}, expected {}".format(commit, LINEPYLINE_COMMIT))
+    import linepyline  # noqa: F401
+    return "linepyline {} at {}".format(dist.version, commit[:12])
 
 
 def _fortran_extensions():
@@ -125,7 +138,7 @@ CHECKS = [
     ("io stack", True, _io_stack),
     ("hapi", True, _hapi),
     ("mtckd", True, _mtckd),
-    ("no linepyline", True, _no_linepyline),
+    ("linepyline", True, _linepyline),
     ("fortran extensions", False, _fortran_extensions),
     ("gfs_dynamical_core", False, _gfs_dynamical_core),
 ]
