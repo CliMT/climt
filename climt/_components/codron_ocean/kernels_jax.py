@@ -18,6 +18,34 @@ import jax.numpy as jnp
 from climt._core.jax_support import require_x64
 
 from .geometry import OceanGrid
+from .kernels import OceanParameters
+
+
+_SWITCH_FIELDS = ("ekman", "sverdrup", "gent_mcwilliams", "diffusion",
+                  "convective_adjustment", "substep_seconds")
+
+
+class OceanSwitches(NamedTuple):
+    """Static (hashable) part of ``OceanParameters``: Python control flow only."""
+    ekman: bool
+    sverdrup: bool
+    gent_mcwilliams: bool
+    diffusion: bool
+    convective_adjustment: bool
+    substep_seconds: float
+
+
+OceanNumbers = NamedTuple("OceanNumbers", [
+    (name, float) for name in OceanParameters._fields if name not in _SWITCH_FIELDS])
+OceanNumbers.__doc__ = ("Traced part of ``OceanParameters``: floats or JAX scalars, "
+                        "so gradients with respect to them exist.")
+
+
+def split_parameters(params):
+    """Split ``OceanParameters`` into (static ``OceanSwitches``, traced ``OceanNumbers``)."""
+    switches = OceanSwitches(**{n: getattr(params, n) for n in OceanSwitches._fields})
+    numbers = OceanNumbers(**{n: getattr(params, n) for n in OceanNumbers._fields})
+    return switches, numbers
 
 
 class _GridArrays(NamedTuple):
@@ -80,9 +108,9 @@ def _pad_poles(interior):
 
 # --- mass fluxes ------------------------------------------------------------
 
-def _wind_mass_fluxes(tau_x, tau_y, grid, params):
+def _wind_mass_fluxes(tau_x, tau_y, grid, params, sverdrup):
     eps = params.ekman_friction
-    sv = bool(params.sverdrup)
+    sv = bool(sverdrup)
 
     a_s, a_n = grid.area[:-1], grid.area[1:]
     tx_s, tx_n = tau_x[:-1], tau_x[1:]
@@ -134,14 +162,14 @@ def _horizontal(ts, td, m_merid, m_zonal, grid):
     return in1, in2, w
 
 
-def _transport_tendencies(ts, td, tau_x, tau_y, grid, params):
+def _transport_tendencies(ts, td, tau_x, tau_y, grid, params, switches):
     zeros = jnp.zeros_like(ts)
-    if params.ekman:
-        m_m, m_z = _wind_mass_fluxes(tau_x, tau_y, grid, params)
+    if switches.ekman:
+        m_m, m_z = _wind_mass_fluxes(tau_x, tau_y, grid, params, switches.sverdrup)
         ek1, ek2, w_ek = _horizontal(ts, td, m_m, m_z, grid)
     else:
         ek1 = ek2 = w_ek = zeros
-    if params.gent_mcwilliams:
+    if switches.gent_mcwilliams:
         m_gm = _gm_mass_flux(ts, td, grid, params)
         gm1, gm2, w_gm = _horizontal(ts, td, m_gm, jnp.zeros_like(ts), grid)
     else:
@@ -190,8 +218,11 @@ def _convective_adjustment(ts, td, sea, params):
     return jnp.where(unstable, mix, ts), jnp.where(unstable, mix, td)
 
 
-@partial(jax.jit, static_argnames=("params", "dt"))
-def _ocean_step(ts0, td0, tau_x, tau_y, heat_flux, prescribed, grid, params, dt):
+@partial(jax.jit, static_argnames=("switches", "dt"))
+def _ocean_step(ts0, td0, tau_x, tau_y, heat_flux, q_prescribed, grid, numbers,
+                switches, dt):
+    params = numbers
+    prescribed = q_prescribed
     sea_cell = grid.sea > 0
     ts = jnp.where(sea_cell, ts0, 0.0)
     td = jnp.where(sea_cell, td0, 0.0)
@@ -204,14 +235,14 @@ def _ocean_step(ts0, td0, tau_x, tau_y, heat_flux, prescribed, grid, params, dt)
     rho, c = params.sea_water_density, params.sea_water_heat_capacity
     hs, hd = params.mixed_layer_depth, params.deep_layer_depth
 
-    n = max(int(math.ceil(dt / params.substep_seconds)), 1)
+    n = max(int(math.ceil(dt / switches.substep_seconds)), 1)
     sub = dt / n
-    transport = params.ekman or params.gent_mcwilliams
+    transport = switches.ekman or switches.gent_mcwilliams
 
     def substep(_, carry):
         ts, td, acc_ek, acc_gm, acc_diff, acc_w = carry
         if transport:
-            out = _transport_tendencies(ts, td, tau_x, tau_y, grid, params)
+            out = _transport_tendencies(ts, td, tau_x, tau_y, grid, params, switches)
             dts, dtd = out["ekman"]
             ts = ts + sub * dts
             td = td + sub * dtd
@@ -221,7 +252,7 @@ def _ocean_step(ts0, td0, tau_x, tau_y, heat_flux, prescribed, grid, params, dt)
             td = td + sub * dtd
             acc_gm = acc_gm + (hs * dts + hd * dtd)
             acc_w = acc_w + out["upward_mass_flux"]
-        if params.diffusion:
+        if switches.diffusion:
             dts, dtd = _diffusion_tendencies(ts, td, grid, params)
             ts = ts + sub * dts
             td = td + sub * dtd
@@ -234,7 +265,7 @@ def _ocean_step(ts0, td0, tau_x, tau_y, heat_flux, prescribed, grid, params, dt)
 
     surface = heat_flux if prescribed is None else heat_flux + prescribed
     ts = ts + grid.sea * dt * surface / (rho * c * hs)
-    if params.convective_adjustment:
+    if switches.convective_adjustment:
         ts, td = _convective_adjustment(ts, td, grid.sea, params)
 
     mixed_layer = jnp.where(sea_cell, rho * c * hs * (ts - ts_start) / dt - heat_flux, 0.0)
@@ -262,21 +293,23 @@ def ocean_step_jax(ts, td, forcing, grid, params, dt):
     """Advance (Ts, Td) by one coupling interval ``dt``; returns (ts, td, diagnostics).
 
     The JAX counterpart of ``kernels.ocean_step``, with the same arguments,
-    diagnostic keys and meaning. ``params`` (a hashable ``OceanParameters``)
-    and ``dt`` are static: each new pair compiles once. ``grid`` may hold
+    diagnostic keys and meaning. ``params`` is split by ``split_parameters``:
+    its switches and ``dt`` are static (each new pair compiles once), its
+    numbers are traced. ``grid`` may hold
     NumPy or ``jnp`` arrays; only its array fields are passed to ``jit``.
     """
     require_x64(ts, td, *forcing.values())
     prescribed = forcing.get("prescribed_heat_convergence")
     if prescribed is not None:
         prescribed = jnp.asarray(prescribed, dtype=float)
+    switches, numbers = split_parameters(params)
     arrays = _GridArrays(**{name: getattr(grid, name) for name in _GridArrays._fields})
     return _ocean_step(
         jnp.asarray(ts, dtype=float), jnp.asarray(td, dtype=float),
         jnp.asarray(forcing["tau_x"], dtype=float),
         jnp.asarray(forcing["tau_y"], dtype=float),
         jnp.asarray(forcing["net_downward_heat_flux"], dtype=float),
-        prescribed, arrays, params, float(dt))
+        prescribed, arrays, numbers, switches, float(dt))
 
 
 def q_sat_jax(surf_temp, surf_press, Rd, Rv):

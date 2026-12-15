@@ -380,3 +380,66 @@ def test_component_jax_dispatch_refuses_unstable_substep():
     raw = _raw_state(ocean, nx=256, ny=128, mixed=False)
     with pytest.raises(ValueError, match="CodronOcean.*256.*128"):
         ocean.array_call(_to_jax(raw), timedelta(hours=1))
+
+
+# --- traced numeric parameters ------------------------------------------------
+
+def _one_hour_loss(grid, ts, td, forcing):
+    from climt._components.codron_ocean.kernels_jax import (
+        _GridArrays, _ocean_step, split_parameters)
+    jgrid = grid_to_jax_arrays(grid)
+    switches, numbers = split_parameters(CASE_7B)
+    area = jnp.asarray(grid.area)
+    args = (jnp.asarray(ts), jnp.asarray(td), jnp.asarray(forcing["tau_x"]),
+            jnp.asarray(forcing["tau_y"]),
+            jnp.asarray(forcing["net_downward_heat_flux"]))
+
+    def loss(name, value):
+        nums = numbers._replace(**{name: value})
+        x, _, _ = _ocean_step(*args, None, jgrid, nums, switches, 3600.0)
+        # sum(area * ts_new**2) is ~4e19, so its round-off swamps a central
+        # difference; the one-step change keeps the same gradient structure.
+        return jnp.sum(area * (x - args[0])**2)
+
+    return numbers, loss
+
+
+def grid_to_jax_arrays(grid):
+    from climt._components.codron_ocean.kernels_jax import _GridArrays, grid_to_jax
+    jgrid = grid_to_jax(grid)
+    return _GridArrays(**{n: getattr(jgrid, n) for n in _GridArrays._fields})
+
+
+@pytest.mark.parametrize("name", ["ekman_friction", "gm_diffusivity",
+                                  "horizontal_diffusivity"])
+def test_grad_wrt_numbers_matches_finite_difference(name):
+    grid = _grid()
+    ts, td, forcing = _random_fields(grid, seed=7)
+    numbers, loss = _one_hour_loss(grid, ts, td, forcing)
+    p = float(getattr(numbers, name))
+    g = float(jax.grad(lambda v: loss(name, v))(p))
+    h = 1e-4 * p
+    fd = (float(loss(name, p + h)) - float(loss(name, p - h))) / (2 * h)
+    assert abs(g - fd) <= 1e-5 * abs(fd), (g, fd)
+
+
+def test_no_recompile_when_numbers_change():
+    from climt._components.codron_ocean.kernels_jax import _ocean_step
+    grid = _grid()
+    ts, td, forcing = _random_fields(grid, seed=3)
+    _, loss = _one_hour_loss(grid, ts, td, forcing)
+    loss("gm_diffusivity", 2000.0).block_until_ready()
+    before = _ocean_step._cache_size()
+    loss("gm_diffusivity", 1500.0).block_until_ready()
+    assert _ocean_step._cache_size() == before
+
+
+def test_numbers_hold_minimum_temperature_and_switches_hash():
+    from climt._components.codron_ocean.kernels_jax import split_parameters
+    switches, numbers = split_parameters(CASE_7B)
+    hash(switches)
+    assert numbers.minimum_temperature == float("-inf")
+    assert set(switches._fields) == {"ekman", "sverdrup", "gent_mcwilliams",
+                                     "diffusion", "convective_adjustment",
+                                     "substep_seconds"}
+    assert set(switches._fields) | set(numbers._fields) == set(CASE_7B._fields)
