@@ -22,10 +22,13 @@ helpers. climt-fv's FFSL sweep moves ice along thickness if it passes the gate i
 ## Global Constraints
 
 - **Energy (G1).** Every step, in every sea cell:
-  F̄ + Q_sf = (E_new − E_old)/Δt + H_ocean, with |residual| ≤ 1e-6 W m⁻². Here
-  E = −L_f (ρ_i Σ_n v_n + ρ_s V_s) (J m⁻²), F̄ = SW↓ − SW↑ + LW↓ − LW↑ − SH − LH at the surface,
-  Q_sf = ρ_liq L_f · snowfall · (1 − A) (latent heat of snow forming on the ice), and H_ocean
-  is the merged heat flux into the ocean. No clip, floor or cap whose energy is not routed and
+  F̄ + H_precip = (E_new − E_old)/Δt + H_ocean, with |residual| ≤ 1e-6 W m⁻². Here
+  E = −L_f (ρ_i Σ_n v_n + ρ_s V_s) (J m⁻², liquid water at 0 °C is the zero),
+  F̄ = SW↓ − SW↑ + LW↓ − LW↑ − SH − LH at the surface, H_ocean is the merged heat flux into the
+  ocean, and H_precip = −ρ_liq L_f·s_frozen is the enthalpy carried by precipitation that reaches
+  the surface already frozen (only `SundqvistCondensation` makes it; zero in the Earth run).
+  Liquid precipitation that freezes into snow on the ice is internal: the L_f it releases into
+  the surface balance is matched by the drop in E as the snow accumulates. No clip, floor or cap whose energy is not routed and
   counted.
 - Mechanics and transport change no ice volume: Σ_n v_n to 1e-13 relative. A + Σ_n a_n = 1 to 1e-12.
 - The component acts only on `area_type == "sea"` columns. Every output in other columns is
@@ -345,8 +348,10 @@ git commit -m "feat(sea-ice-itd): transport along thickness with climt-fv FFSL"
   - `net_downward_fluxes(sw_down, sw_up, lw_down, lw_up, sensible, latent) -> (net, shortwave)`.
   - `flux_derivative(t_ref, air_temperature, air_pressure, surface_pressure, wind_speed, params) -> D`
     (W m⁻² K⁻¹): 4σT_ref³ + ρ_a c_p C|U| + ρ_a L_v C|U|·∂q_sat/∂T, with ρ_a = p_air/(R_d·T_air) as
-    in `BucketHydrology`, ∂q_sat/∂T = `bolton_dqsat_dT(T_ref, L_v, R_v, calculate_q_sat(T_ref, p_s, R_d, R_v))`
-    (`climt._core.util`), constants from `sympl.get_constant`.
+    in `BucketHydrology`, and ∂q_sat/∂T a centred difference (±0.01 K) of
+    `huang_q_sat(T, p_s, SimCloud().params)` (`climt._components.simcloud.component`): the formula
+    `SurfaceSpecificHumidity` uses inside the dycore to set q_s from `surface_temperature` every
+    step. Constants from `sympl.get_constant`.
   - `split_shortwave(shortwave, fractions, albedo) -> (ncol, K)`: S_k = S·(1 − α_k)/(1 − ᾱ),
     ᾱ = Σ fractions·albedo; column 0 is open water, K = N + 1.
   - `bin_albedos(thickness, snow_depth, params) -> (visible, near_infrared)` and
@@ -357,14 +362,15 @@ git commit -m "feat(sea-ice-itd): transport along thickness with climt-fv FFSL"
   - `conductance(thickness, snow_depth, params) -> K` = 1/(h/k_i + h_s/k_s).
   - `surface_temperature_and_melt(shortwave_bins, rest, D, t_ref, K, snowfall_heat, params) -> (T, melt_flux)`:
     T = (S_n + R + D·T_ref + Q + K·T_f)/(D + K); where T > T_m: T = T_m and
-    melt_flux = S_n + R + D(T_ref − T_m) + Q + K(T_f − T_m), else 0. Q = ρ_liq·L_f·snowfall.
+    melt_flux = S_n + R + D(T_ref − T_m) + Q + K(T_f − T_m), else 0. Q = ρ_liq·L_f·snowfall_liquid
+    (liquid precipitation freezing on the ice; frozen snowfall releases nothing here).
   - `ThermoChange` NamedTuple: `dvolume (ncol, N)`, `snow_volume (ncol,)`, `heat_to_ocean (ncol,)`,
     `surface_melt_heat (ncol,)`, `basal_heat (ncol,)`, all heats in W m⁻² per unit cell area.
-  - `ice_and_snow_change(area, volume, snow_volume, open_water, K, T, melt_flux, basal_flux, snowfall, params, dt) -> ThermoChange`.
+  - `ice_and_snow_change(area, volume, snow_volume, open_water, K, T, melt_flux, basal_flux, snowfall_liquid, snowfall_frozen, params, dt) -> ThermoChange`.
     Rules:
     - evaporation changes no ice or snow mass (its heat is already in F̄);
-    - snow depth h_s = V_s/(1 − A), 0 where there is no ice; snowfall adds
-      (ρ_liq/ρ_s)·snowfall·(1 − A)·Δt to V_s;
+    - snow depth h_s = V_s/(1 − A), 0 where there is no ice; snowfall of both kinds adds
+      (ρ_liq/ρ_s)·(snowfall_liquid + snowfall_frozen)·(1 − A)·Δt to V_s (both in m s⁻¹ of liquid);
     - surface melt energy a_n·M_n·Δt melts snow first, each bin at most its share a_n·h_s, then
       that bin's ice from the top; the snow left is spread evenly again;
     - basal: a_n·[K_n(T_f − T_n) − F_B]·Δt/(ρ_i L_f) (positive = growth);
@@ -387,15 +393,17 @@ def test_tmw23_albedo_option():             # albedo_scheme='tmw23': h → 0 giv
 def test_split_shortwave_exact():            # random fractions summing to 1: Σ f·S_k == S to 1e-12; open water absorbs most
 def test_split_shortwave_edge_cases():       # Review Focus 4: S = 0 → zeros; all-snow ᾱ = 0.95 exact; zero-area surfaces finite
 def test_flux_derivative_matches_finite_difference():
-    # LW + bulk SH + bulk LH written out in the test (BucketHydrology's formulae, calculate_q_sat);
+    # LW + bulk SH + bulk LH written out in the test (BucketHydrology's formulae, huang_q_sat);
     # central difference at ±0.01 K agrees with D within 5 %
 def test_surface_balance_closes():           # below T_m: S + R + D(T_ref-T) + Q + K(T_f-T) == 0 to 1e-9; at T_m: equals melt_flux ≥ 0
 def test_thin_ice_surface_near_freezing():   # h = 1 cm, T_ref = 240 K, R = -100 W/m2 → |T - T_f| < 1 K
 def test_thermo_energy_exact():
-    # 200 random cells: Σ_n a_n (F_n + Q + F_B) == ΔE/dt + heat_to_ocean to 1e-6 W/m2,
-    # with F_n = S_n + R + D (T_ref - T_n) and E = -L_f (ρ_i Σv + ρ_s V_s)
+    # 200 random cells, random liquid and frozen snowfall:
+    # Σ_n a_n (F_n + F_B) - ρ_liq L_f s_frozen (1 - A) == ΔE/dt + heat_to_ocean to 1e-6 W/m2,
+    # with F_n = S_n + R + D (T_ref - T_n) and E = -L_f (ρ_i Σv + ρ_s V_s) (new snow included)
 def test_melt_cap_returns_heat():            # 2 cm bin, melt 500 W/m2 for 1 h → dvolume == -v; heat_to_ocean equals the excess
 def test_snow_melts_before_ice():            # 0.2 m snow, 1 h of 100 W/m2 → dvolume == 0, snow decreases
+def test_frozen_snowfall_releases_no_heat(): # same s on ice as frozen vs liquid: same snow added; Q only for liquid (T lower for frozen)
 ```
 
 - [ ] **Step 2: Run and see them fail**
@@ -408,7 +416,7 @@ Expected: FAIL on import.
 - [ ] **Step 4: Run and see them pass**
 
 Run: `conda run -n climt python -m pytest tests/test_sea_ice_itd_thermodynamics.py -q`
-Expected: 10 passed.
+Expected: 11 passed.
 
 - [ ] **Step 5: Commit**
 
@@ -486,40 +494,43 @@ git commit -m "feat(sea-ice-itd): basal heat flux and frazil"
   - `ColumnForcing` NamedTuple, all `(ncol,)`: `sw_down, sw_up, lw_down, lw_up, sensible, latent`
     (surface values), `surface_temperature` (T_ref, the value the atmosphere used),
     `sea_surface_temperature` (T₁), `air_temperature, air_pressure` (lowest level),
-    `surface_pressure, wind_speed, snowfall` (m s⁻¹ liquid, already zero where the lowest-level air
-    is at or above `snowfall_temperature`), `tau_x, tau_y`.
-  - `ColumnOutputs` NamedTuple, all `(ncol,)`: `surface_temperature, surface_specific_humidity,
-    albedo_visible, albedo_near_infrared, heat_to_ocean, surface_melt_heat, basal_heat,
-    snowfall_heat, closure_heat, energy_residual`.
+    `surface_pressure, wind_speed`, `snowfall_liquid` (m s⁻¹, liquid precipitation that turns to
+    snow on the ice; already zero where the lowest-level air is at or above `snowfall_temperature`),
+    `snowfall_frozen` (m s⁻¹ of liquid, precipitation that arrives frozen; zero unless the
+    atmosphere has an ice phase), `tau_x, tau_y`.
+  - `ColumnOutputs` NamedTuple, all `(ncol,)`: `surface_temperature, albedo_visible,
+    albedo_near_infrared, heat_to_ocean, surface_melt_heat, basal_heat, snowfall_heat` (L_f released
+    at the surface by liquid snowfall, diagnostic only), `frozen_snowfall_heat` (H_precip),
+    `closure_heat, energy_residual`. No surface humidity: `SurfaceSpecificHumidity` sets it from
+    `surface_temperature` inside the dycore every step, which matches the q_sat derivative in D.
   - `step_columns(ice, forcing, bins, params, dt, coupling_interval) -> (IceState, ColumnOutputs)`.
 
 Order inside `step_columns` (decided here):
 1. Albedos of open water and of each bin from the start-of-step state; broadband for the split.
 2. F̄ and S (`net_downward_fluxes`); R = F̄ − S; D; S_k (`split_shortwave`); F_B.
-3. Q = ρ_liq L_f·snowfall; per-bin T_n and melt flux.
+3. Q = ρ_liq L_f·snowfall_liquid; per-bin T_n and melt flux.
 4. `ice_and_snow_change`.
 5. Open water F_0 = S_0 + R + D(T_ref − T₁). T̄ = A·T₁ + Σ a_n T_n with start-of-step areas and the
    new temperatures. closure = D·(T_ref − T̄) (spec §5.4, point 2, routed into the ocean).
-6. heat_to_ocean = A·F_0 − (1 − A)·F_B + thermo leftovers − closure.
+6. heat_to_ocean = A·F_0 − (1 − A)·F_B + thermo leftovers − closure − A·ρ_liq L_f·snowfall_frozen
+   (frozen snow falling into open water is melted by the ocean).
 7. `step_thickness_space(area, volume, dvolume, bins, params.thickness_diffusivity, dt)`; A += opened.
 8. If no ice is left in a cell and V_s > 0: heat_to_ocean −= ρ_s L_f V_s/Δt and V_s = 0.
-9. Outputs: surface_temperature = T̄ from step 5 (correction 1);
-   surface_specific_humidity = A·q_sat(T₁) + Σ a_n q_sat(T_n) with the same areas (exact for the
-   bulk latent flux, which is linear in q_s); albedos from the end-of-step state;
+9. Outputs: surface_temperature = T̄ from step 5 (correction 1); albedos from the end-of-step state;
    energy_residual from the Global Constraints formula. `bin_temperature` = T_n in non-empty
    bins, T_f elsewhere.
 
 - [ ] **Step 1: Write the failing tests.**
 
 ```python
-def test_energy_closes_every_step():        # V3: 200 random columns x 50 steps of 600 s, T_ref fed back
+def test_energy_closes_every_step():        # V3: 200 random columns x 50 steps of 600 s, T_ref fed back, random liquid and frozen snowfall
     assert np.abs(out.energy_residual).max() <= 1e-6
     np.testing.assert_allclose(ice.open_water + ice.area.sum(1), 1.0, atol=1e-12)
 def test_ice_free_columns_match_open_ocean():   # A = 1, no ice, T1 > T_f
     np.testing.assert_allclose(out.heat_to_ocean, F_bar, atol=1e-9)
     np.testing.assert_array_equal(out.surface_temperature, forcing.sea_surface_temperature)
-    np.testing.assert_allclose(out.surface_specific_humidity, calculate_q_sat(T1, ps, Rd, Rv), rtol=1e-14)
     assert (out.albedo_visible == 0.07).all() and (out.albedo_near_infrared == 0.07).all()
+    # and with snowfall_frozen = s: heat_to_ocean == F_bar - ρ_liq L_f s
 def test_closure_telescopes():              # fixed forcing, 100 steps, T_ref = last output: |mean closure| < 0.01 W/m2
 def test_cold_column_grows_ice():           # 1 m ice, LW down 150 W/m2, snowfall on: Σv and V_s increase
 def test_mechanics_opens_water_without_changing_volume():   # compact 2 m pack, A = 0, no net heat: A > 0 after a day, Σv change == thermodynamic change (1e-13)
@@ -559,17 +570,25 @@ git commit -m "feat(sea-ice-itd): column step with exact energy closure"
 - Consumes: `step_columns` and the NamedTuples (Task 5), `sinh_bins`, `SeaIceParameters`.
 - Produces:
   - `ThicknessDistributionSeaIce(Stepper)`,
-    `__init__(self, bins=None, coupling_interval=3600.0, mechanics="volume_conserving", **kwargs)`.
+    `__init__(self, bins=None, coupling_interval=3600.0, mechanics="volume_conserving", frozen_snowfall=False, **kwargs)`.
     Keyword arguments named like `SeaIceParameters` fields override parameters; the rest go to
     `Stepper`. Any other `mechanics` raises `ValueError` saying the literal TMW23 mechanics is
     test-only (tests and `scripts/experiments/sea_ice_itd_column.py`). The parameters are kept as
     `self.params`, the bins as `self.bins`.
+  - `frozen_snowfall=True` is for atmospheres with an ice phase (`SundqvistCondensation`, i.e.
+    `--clouds sundqvist` or `grundner`): it adds `snowfall_amount` and `precipitation_amount`
+    (kg m⁻², over the condensation step) to the inputs. Then
+    snowfall_frozen = `stratiform_precipitation_rate`·`snowfall_amount`/`precipitation_amount`
+    (0 where `precipitation_amount` ≤ 0; the ratio does not depend on the condensation step), and
+    snowfall_liquid = (convective + stratiform − snowfall_frozen) where `air_temperature[0]` <
+    `snowfall_temperature`, else 0. With `frozen_snowfall=False`, snowfall_frozen = 0, and a state
+    that contains `snowfall_amount` raises `ValueError` naming the flag, so the L_f that Sundqvist
+    already released in the air is never added a second time.
   - State fields. Category fields have dims `["sea_ice_categories", "*"]`, units of fractions
     `"dimensionless"`:
     - in and out: `open_water_area_fraction`, `sea_ice_area_fraction_in_category`,
       `sea_ice_volume_in_category` (m, per unit cell area), `snow_volume_on_sea_ice` (m),
-      `sea_ice_surface_temperature_in_category` (K), `surface_temperature`,
-      `surface_specific_humidity`, and the four RRTMG albedos
+      `sea_ice_surface_temperature_in_category` (K), `surface_temperature`, and the four RRTMG albedos
       (`surface_albedo_for_{direct,diffuse}_{shortwave,near_infrared}`; visible value in the
       shortwave pair, near-infrared value in the other).
     - in only: `sea_surface_temperature` (K, ocean layer 1, written by the driver), the four
@@ -581,8 +600,8 @@ git commit -m "feat(sea-ice-itd): column step with exact energy closure"
     - diagnostics (W m⁻² unless stated, 0 off sea): `heat_flux_into_sea_water_from_sea_ice`,
       `sea_ice_concentration` (1 − A), `sea_ice_volume` (m), `sea_ice_mean_thickness` (m, 0 where
       no ice), `snow_depth_on_sea_ice` (m), `sea_ice_surface_melt_heat_flux`,
-      `sea_ice_basal_heat_flux`, `sea_ice_snowfall_heat_flux`, `sea_ice_closure_heat_flux`,
-      `sea_ice_energy_residual`.
+      `sea_ice_basal_heat_flux`, `sea_ice_snowfall_heat_flux`, `sea_ice_frozen_snowfall_heat_flux`,
+      `sea_ice_closure_heat_flux`, `sea_ice_energy_residual`.
   - `initial_sea_ice_state(state, bins=None) -> dict[str, DataArray]`: A = 1, a = v = 0, V_s = 0,
     bin temperatures T_f, and `sea_surface_temperature` = the state's `surface_temperature`. The
     caller adds only the fields the state lacks.
@@ -601,6 +620,9 @@ def test_initial_state_and_netcdf_round_trip(tmp_path):
     # outputs array_equal to stepping the in-memory state
 def test_rejects_test_only_mechanics():     # mechanics="toppaladoddi2023" → ValueError
 def test_parameter_override():              # ThicknessDistributionSeaIce(frazil_thickness=0.15).params.frazil_thickness == 0.15
+def test_frozen_snowfall_input():           # frozen_snowfall=True, state with snowfall_amount = half of precipitation_amount:
+    # residual <= 1e-6; sea_ice_frozen_snowfall_heat_flux == -ρ_liq L_f · strat_rate/2 in sea columns
+def test_refuses_unflagged_frozen_snowfall():   # frozen_snowfall=False and snowfall_amount in state → ValueError
 ```
 
 - [ ] **Step 2: Run and see them fail**
@@ -609,8 +631,7 @@ Run: `conda run -n climt python -m pytest tests/test_sea_ice_itd_component.py -q
 Expected: FAIL on import.
 
 - [ ] **Step 3: Implement `component.py` and the exports.** `array_call` selects sea columns,
-  builds `IceState` and `ColumnForcing` (snowfall = total precipitation where
-  `air_temperature[0] < snowfall_temperature`), calls `step_columns(..., timestep.total_seconds(), self._coupling_interval)`,
+  builds `IceState` and `ColumnForcing` (snowfall split as under `frozen_snowfall` above), calls `step_columns(..., timestep.total_seconds(), self._coupling_interval)`,
   and writes results into copies of the inputs.
 
 - [ ] **Step 4: Run all sea-ice tests and the export test**
@@ -663,7 +684,7 @@ The script runs one column for 30 years with a 10-minute step and analyses the l
   negatives of these, with wind_speed = 0, so that D = 4σT³.
 - **Each step:** SW↑ = cell albedo × SW↓ (last output), LW↑ = σ·T_ref⁴, T_ref = last T̄,
   ΔF₀ = 2 W m⁻² added to LW↓ (`--delta-f0`).
-- **Snow (our choice, stated in the docstring):** a constant snowfall from 20 August to 31 May,
+- **Snow (our choice, stated in the docstring):** as `snowfall_liquid` (so `snowfall_frozen` = 0), a constant snowfall from 20 August to 31 May,
   0.35 m of snow in all; `--no-snow` turns it off.
 - **Ocean:** a 50 m slab at T₁ that receives `heat_to_ocean`, with `basal_heat_flux` at
   τ = 0 and `form_frazil` every hour.
@@ -735,8 +756,11 @@ git commit -m "exp(sea-ice-itd): single-column V4, V5 and convergence"
     - It writes back the ice fields and, on sea columns, `sea_surface_temperature` and
       `deep_ocean_temperature`. It sets `sea_ice_frazil_heat_flux` = heat/coupling seconds.
     - It raises if |ρ_w c_w (H₁ΔT₁ + H₂ΔT₂) − ρ_i L_f ΔV| > 1e-6 J m⁻² anywhere.
-    - It never writes the atmosphere's `surface_temperature` or `surface_specific_humidity`: on
-      sea columns the ice component owns them.
+    - It never writes the atmosphere's `surface_temperature` (the ice component owns it on sea
+      columns) or `surface_specific_humidity` (`SurfaceSpecificHumidity` sets it from
+      `surface_temperature` inside the dycore; the base driver's copy from the ocean was
+      overwritten anyway).
+    - It passes `frozen_snowfall=(clouds != 'simcloud')` to the ice component.
   - `prepare_state(state, sea_ice)` adds what `initial_sea_ice_state` gives and the state lacks,
     and removes `freezing_floor_heating`.
   - `load_checkpoint_entry(path, day)`: like `amip.load_checkpoint`, but selects the entry whose

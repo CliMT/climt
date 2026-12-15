@@ -238,9 +238,14 @@ Snow:
 - Snowfall is the surface precipitation (`convective_precipitation_rate` +
   `stratiform_precipitation_rate`) wherever the lowest-level air temperature is below 273.15 K,
   falling on the ice area. Snow on open water goes to the ocean.
-- climt's condensation releases only L_v, so precipitation arrives as liquid at 0 °C. Snow
-  forming on the ice releases L_f into that bin's surface energy balance; melting snow takes it
-  back. This closes energy whatever the atmosphere's microphysics.
+- The Earth run's condensation (`GridScaleCondensation`) and `EmanuelConvection` release only
+  L_v, so precipitation arrives as liquid at 0 °C. Snow forming on the ice releases L_f into that
+  bin's surface energy balance; melting snow takes it back.
+- `SundqvistCondensation` (`--clouds sundqvist` or `grundner`) has an ice phase: it releases L_f in
+  the air and reports `snowfall_amount`. That snow arrives frozen: it adds snow with no surface
+  L_f, and where it falls into open water the ocean supplies the L_f to melt it (amended
+  2026-12-15; the component's `frozen_snowfall` flag, and a refusal when the flag is off but the
+  state carries `snowfall_amount`).
 - Snow is converted to ice when it pushes the ice below the waterline (PCM's rule, with its energy
   accounting) — builder's choice whether in v1.
 - Evaporation over ice changes no ice or snow mass (as for open water in climt). Its heat is the
@@ -320,7 +325,8 @@ density). The ice component then:
    in a half-covered cell, because the atmosphere's turbulent fluxes use the same temperature;
    the area mean underestimates upwelling longwave by ≈ 6σT̄²·Var(T), ≈ 1 W m⁻² for 5 % leads),
    the four RRTMG albedos area-weighted (exact absorbed shortwave, since SW↓ is uniform within a
-   cell), and `surface_specific_humidity` consistent with the new surface temperature.
+   cell). `surface_specific_humidity` is set from `surface_temperature` by `SurfaceSpecificHumidity`
+   inside the dycore (Huang mixed-phase saturation), so the ice does not write it.
 
 Open water uses the ocean's surface temperature; its share A·F_0 goes to the ocean.
 
