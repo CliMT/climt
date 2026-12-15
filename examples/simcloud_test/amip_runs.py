@@ -255,16 +255,23 @@ def wind_fields(state):
     v = state['northward_wind'].to_units('m s^-1').values
     p = state['air_pressure'].to_units('Pa').values
     omega = state['lagrangian_tendency_of_air_pressure'].to_units('Pa s^-1').values
+    u_850 = on_pressure_level(u, p, 85000.0)
+    v_850 = on_pressure_level(v, p, 85000.0)
     out = {
-        'eastward_wind_lowest_level': (u[0], 'm s-1'),
-        'northward_wind_lowest_level': (v[0], 'm s-1'),
+        'u_lowest_level': (u[0], 'm s-1'),
+        'v_lowest_level': (v[0], 'm s-1'),
         'wind_speed_lowest_level': (np.hypot(u[0], v[0]), 'm s-1'),
-        'eastward_wind_850hPa': (on_pressure_level(u, p, 85000.0), 'm s-1'),
-        'northward_wind_850hPa': (on_pressure_level(v, p, 85000.0), 'm s-1'),
+        'u_850hPa': (u_850, 'm s-1'),
+        'v_850hPa': (v_850, 'm s-1'),
         'u_250hPa': (on_pressure_level(u, p, 25000.0), 'm s-1'),
         'v_250hPa': (on_pressure_level(v, p, 25000.0), 'm s-1'),
         'omega_500hPa': (on_pressure_level(omega, p, 50000.0), 'Pa s-1'),
     }
+    # the same winds under their CF-style names, for the ocean-ladder analyses
+    out['eastward_wind_lowest_level'] = (u[0].copy(), 'm s-1')
+    out['northward_wind_lowest_level'] = (v[0].copy(), 'm s-1')
+    out['eastward_wind_850hPa'] = (u_850.copy(), 'm s-1')
+    out['northward_wind_850hPa'] = (v_850.copy(), 'm s-1')
     for name in ('eastward_wind_stress', 'northward_wind_stress'):
         if name in state:
             out[name] = (state[name].to_units('Pa').values, 'Pa')
@@ -1110,6 +1117,11 @@ def run(days, nx, ny, radiation='rrtmg', condensation=None, topography='real', r
     print("gases: " + ", ".join(f"{name.replace('mole_fraction_of_', '').replace('_in_air', '')}={value:.4g}"
                                 for name, value in GAS_MOLE_FRACTIONS.items()), flush=True)
 
+    # before any output is cleared or written; a fresh state never has a deep ocean
+    if coupled and not ((restart or start_from) and 'deep_ocean_temperature' in state):
+        raise SystemExit(f"--ocean {ocean} needs deep_ocean_temperature in the start state: "
+                         "give a start file with --start-from")
+
     if restart:
         print(f"Resuming from day {start_day} ({os.path.basename(path)}), advancing {days} more days", flush=True)
         if topography != 'real':
@@ -1126,9 +1138,6 @@ def run(days, nx, ny, radiation='rrtmg', condensation=None, topography='real', r
         else:
             state = fresh_state(dycore, boundary['land_mask'], nx, ny, topography)
             start_day = 0
-    if coupled and 'deep_ocean_temperature' not in state:
-        raise SystemExit(f"--ocean {ocean} needs deep_ocean_temperature in the start state: "
-                         "give a start file with --start-from")
     set_gases(state)
     if not restart and not coupled:
         state.update(ocean_model(state))      # the initial SST; a restored state already has it
