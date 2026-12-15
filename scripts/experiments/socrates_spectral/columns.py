@@ -23,29 +23,65 @@ from scripts.spectral.socrates.harness import harness
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 SOCRATES_SRC = os.environ.get("SOCRATES_SRC", "/Users/joymonteiro/github/other_libs/socrates_2511")
-BUILT = os.path.join(REPO, "debug_data", "socrates_spectral")
-THAI = os.path.join(BUILT, "reference", "spectral_files_THAI")
+# Builds: ``python -m scripts.spectral build`` writes ./spectral_build/<stem>/;
+# SPECTRAL_BUILD_DIR overrides. Results and figures go beside the builds.
+BUILT = os.environ.get("SPECTRAL_BUILD_DIR", os.path.join(REPO, "spectral_build"))
+# Stage-1 baselines (Task 1 of the unified builder: the pre-refit builds); select
+# them with ``--built baseline`` to compare the refit against stage 1.
+BASELINE = os.path.join(REPO, "debug_data", "spectral_baseline")
+THAI = os.environ.get("SPECTRAL_REF_DIR",
+                      os.path.join(REPO, "debug_data", "socrates_spectral", "reference",
+                                   "spectral_files_THAI"))
 FIGURES = os.path.join(BUILT, "figures")
 
-# recipe stem -> (source, our built file, reference file); global-constraints.md.
-FILES = {
-    "earth_ga9_lw": ("lw", os.path.join(BUILT, "earth_ga9_lw", "sp_lw_ga9"),
-                     os.path.join(SOCRATES_SRC, "data", "spectra", "ga9", "sp_lw_ga9")),
-    "earth_ga9_sw": ("sw", os.path.join(BUILT, "earth_ga9_sw", "sp_sw_ga9"),
-                     os.path.join(SOCRATES_SRC, "data", "spectra", "ga9", "sp_sw_ga9")),
-    # Task 9 follow-up: earth_ga9_lw with CO2 band 4 from all isotopologues.
-    "earth_ga9_lw_iso": ("lw", os.path.join(BUILT, "earth_ga9_lw_iso", "sp_lw_ga9_iso"),
+
+def files(built: str) -> dict:
+    """recipe stem -> (source, our built file under ``built``, reference file)."""
+    return {
+        "earth_ga9_lw": ("lw", os.path.join(built, "earth_ga9_lw", "sp_lw_ga9"),
                          os.path.join(SOCRATES_SRC, "data", "spectra", "ga9", "sp_lw_ga9")),
-    "trappist1e_lw17": ("lw", os.path.join(BUILT, "trappist1e_lw17", "sp_lw_17_trappist1e"),
-                        os.path.join(THAI, "trappist_1e", "sp_lw_17_trappist1e")),
-    "trappist1e_sw42": ("sw", os.path.join(BUILT, "trappist1e_sw42", "sp_sw_42_trappist1e"),
-                        os.path.join(THAI, "trappist_1e", "sp_sw_42_trappist1e")),
-    "mars_lw17": ("lw", os.path.join(BUILT, "mars_lw17", "sp_lw_17_dsa_mars"),
-                  os.path.join(THAI, "dsa_mars", "sp_lw_17_dsa_mars")),
-    "mars_sw42": ("sw", os.path.join(BUILT, "mars_sw42", "sp_sw_42_dsa_mars_sun"),
-                  os.path.join(SOCRATES_SRC, "data", "spectra", "mars_dsa",
-                               "sp_sw_42_dsa_mars_sun_so2")),
-}
+        "earth_ga9_sw": ("sw", os.path.join(built, "earth_ga9_sw", "sp_sw_ga9"),
+                         os.path.join(SOCRATES_SRC, "data", "spectra", "ga9", "sp_sw_ga9")),
+        # Task 9 follow-up: earth_ga9_lw with CO2 band 4 from all isotopologues.
+        "earth_ga9_lw_iso": ("lw", os.path.join(built, "earth_ga9_lw_iso", "sp_lw_ga9_iso"),
+                             os.path.join(SOCRATES_SRC, "data", "spectra", "ga9", "sp_lw_ga9")),
+        # Task 9 Step 1 (refit): earth_ga9_lw with every gas at isotopologue 1 only.
+        "earth_ga9_lw_iso1": ("lw", os.path.join(built, "earth_ga9_lw_iso1", "sp_lw_ga9_iso1"),
+                              os.path.join(SOCRATES_SRC, "data", "spectra", "ga9", "sp_lw_ga9")),
+        "trappist1e_lw17": ("lw", os.path.join(built, "trappist1e_lw17", "sp_lw_17_trappist1e"),
+                            os.path.join(THAI, "trappist_1e", "sp_lw_17_trappist1e")),
+        "trappist1e_sw42": ("sw", os.path.join(built, "trappist1e_sw42", "sp_sw_42_trappist1e"),
+                            os.path.join(THAI, "trappist_1e", "sp_sw_42_trappist1e")),
+        "mars_lw17": ("lw", os.path.join(built, "mars_lw17", "sp_lw_17_dsa_mars"),
+                      os.path.join(THAI, "dsa_mars", "sp_lw_17_dsa_mars")),
+        "mars_sw42": ("sw", os.path.join(built, "mars_sw42", "sp_sw_42_dsa_mars_sun"),
+                      os.path.join(SOCRATES_SRC, "data", "spectra", "mars_dsa",
+                                   "sp_sw_42_dsa_mars_sun_so2")),
+    }
+
+
+# recipe stem -> (source, our built file, reference file); global-constraints.md.
+FILES = files(BUILT)
+
+
+def add_built_arg(ap) -> None:
+    ap.add_argument("--built", metavar="DIR",
+                    help="directory of built recipes (default ./spectral_build or "
+                         "SPECTRAL_BUILD_DIR); 'baseline' = the stage-1 baselines in "
+                         "debug_data/spectral_baseline. Results and figures go under it.")
+
+
+def set_built(path) -> str:
+    """Point FILES, BUILT and FIGURES at another build directory (in place)."""
+    global BUILT, FIGURES
+    if path is None:
+        return BUILT
+    BUILT = BASELINE if path == "baseline" else os.path.abspath(path)
+    FIGURES = os.path.join(BUILT, "figures")
+    FILES.clear()
+    FILES.update(files(BUILT))
+    return BUILT
+
 
 # planet -> (LW recipe, SW recipe, columns compared)
 PLANETS = {
@@ -56,9 +92,9 @@ PLANETS = {
 }
 
 # variant recipe -> planet (variants are not in PLANETS; see VARIANT_LW)
-VARIANT_PLANET = {"earth_ga9_lw_iso": "earth"}
+VARIANT_PLANET = {"earth_ga9_lw_iso": "earth", "earth_ga9_lw_iso1": "earth"}
 # RE scheme prefix -> LW variant recipe per planet ("iso" -> earth_ga9_lw_iso)
-VARIANT_LW = {"iso": {"earth": "earth_ga9_lw_iso"}}
+VARIANT_LW = {"iso": {"earth": "earth_ga9_lw_iso"}, "iso1": {"earth": "earth_ga9_lw_iso1"}}
 
 
 def ready(path: str) -> bool:

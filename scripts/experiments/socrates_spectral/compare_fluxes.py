@@ -20,9 +20,10 @@ so 10 hPa and 100 hPa of a 1000 hPa column are 0.01 ps and 0.1 ps):
 usage (repository root, climt-dev env, efficiency cores, one thread):
     NUMBA_NUM_THREADS=1 OMP_NUM_THREADS=1 taskpolicy -c background env PYTHONPATH=$PWD \
       conda run -n climt-dev python scripts/experiments/socrates_spectral/compare_fluxes.py \
-      [--recipes earth_ga9_lw trappist1e_lw17 ...] [--no-rrtmg]
-Writes debug_data/socrates_spectral/task9/compare_fluxes.json and figures to
-debug_data/socrates_spectral/figures/.
+      [--built DIR|baseline] [--recipes earth_ga9_lw trappist1e_lw17 ...] [--no-rrtmg]
+Reads the builds in ./spectral_build/<stem>/ (``--built baseline``: the stage-1
+baselines in debug_data/spectral_baseline/). Writes <built>/task9/compare_fluxes.json
+and figures to <built>/figures/.
 """
 from __future__ import annotations
 
@@ -35,6 +36,7 @@ import time
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import columns  # noqa: E402
 from columns import (BUILT, FIGURES, FILES, PLANETS, RRTMG, VARIANT_PLANET,  # noqa: E402
                      band_heating_rate, column, heating_rate, pruned_file, ready,
                      socrates_fluxes)
@@ -275,13 +277,25 @@ def markdown(allres):
     return "\n".join(out + [""] + ov_rows + [""] + rr_rows)
 
 
+def _use_built(path) -> None:
+    """--built: rebind this module's BUILT/FIGURES/OUT to the chosen builds."""
+    global BUILT, FIGURES, OUT
+    BUILT = columns.set_built(path)
+    FIGURES = columns.FIGURES
+    OUT = os.path.join(BUILT, "task9")
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--recipes", nargs="*", default=list(FILES))
+    columns.add_built_arg(ap)
+    ap.add_argument("--recipes", nargs="*")
     ap.add_argument("--no-rrtmg", action="store_true")
     ap.add_argument("--tables", action="store_true",
                     help="only print the REPORT.md tables from the saved results")
     args = ap.parse_args()
+    _use_built(args.built)
+    if args.recipes is None:
+        args.recipes = list(FILES)
     os.makedirs(OUT, exist_ok=True)
     path = os.path.join(OUT, "compare_fluxes.json")
     allres = json.load(open(path)) if os.path.exists(path) else {}

@@ -54,6 +54,7 @@ import sys
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import columns  # noqa: E402
 from columns import (BUILT, FIGURES, FILES, band_heating_rate, column, heating_rate,  # noqa: E402
                      socrates_fluxes)
 
@@ -671,8 +672,17 @@ def cmd_plot(a):
     print(f"  figure {out}")
 
 
+def _use_built(path) -> None:
+    """--built: rebind this module's BUILT/FIGURES/OUT to the chosen builds."""
+    global BUILT, FIGURES, OUT
+    BUILT = columns.set_built(path)
+    FIGURES = columns.FIGURES
+    OUT = os.path.join(BUILT, "task9")
+
+
 def main():
     ap = argparse.ArgumentParser()
+    columns.add_built_arg(ap)
     sub = ap.add_subparsers(dest="cmd", required=True)
     t = sub.add_parser("transmission")
     t.add_argument("recipe"); t.add_argument("--band", type=int, required=True)
@@ -710,6 +720,7 @@ def main():
     pl = sub.add_parser("plot")
     pl.add_argument("npz", nargs="+"); pl.add_argument("--out", required=True)
     a = ap.parse_args()
+    _use_built(a.built)
     {"transmission": cmd_transmission, "lines": cmd_lines, "terms": cmd_terms, "swap": cmd_swap, "knockout": cmd_knockout,
      "nocontinuum": cmd_nocontinuum, "selfcont": cmd_selfcont, "contfit": cmd_contfit,
      "plot": cmd_plot}[a.cmd](a)

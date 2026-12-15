@@ -3,24 +3,26 @@ SOCRATES harness on one column of the planet and print TOA up, surface down
 and net fluxes and the heating-rate difference.
 
 usage (repository root on PYTHONPATH, efficiency cores):
-    python scripts/experiments/socrates_spectral/check_built.py <recipe stem> <built file>
+    python scripts/experiments/socrates_spectral/check_built.py <recipe stem> [<built file> | baseline]
+The built file defaults to the recipe's file under ./spectral_build/<stem>/;
+"baseline" takes the stage-1 baseline (debug_data/spectral_baseline/).
 Same column, gas_overlap (k_eqv_scl) and r_gas on both sides; gases the
 builder leaves out (N2O, SO2, CFCs) are zero in both.
 """
+import os
 import sys
 
 import numpy as np
 
 from scripts.spectral.socrates.harness import harness
 
-REF = {
-    "earth_ga9_lw": ("lw", "/Users/joymonteiro/github/other_libs/socrates_2511/data/spectra/ga9/sp_lw_ga9", "earth"),
-    "earth_ga9_sw": ("sw", "/Users/joymonteiro/github/other_libs/socrates_2511/data/spectra/ga9/sp_sw_ga9", "earth"),
-    "mars_sw42": ("sw", "/Users/joymonteiro/github/other_libs/socrates_2511/data/spectra/mars_dsa/sp_sw_42_dsa_mars_sun_so2", "mars"),
-    "mars_lw17": ("lw", "debug_data/socrates_spectral/reference/spectral_files_THAI/dsa_mars/sp_lw_17_dsa_mars", "mars"),
-    "trappist1e_sw42": ("sw", "debug_data/socrates_spectral/reference/spectral_files_THAI/trappist_1e/sp_sw_42_trappist1e", "trappist"),
-    "trappist1e_lw17": ("lw", "debug_data/socrates_spectral/reference/spectral_files_THAI/trappist_1e/sp_lw_17_trappist1e", "trappist"),
-}
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import columns  # noqa: E402
+
+# recipe stem -> column kind; the source and reference files come from columns.FILES.
+KIND = {"earth_ga9_lw": "earth", "earth_ga9_lw_iso": "earth", "earth_ga9_lw_iso1": "earth",
+        "earth_ga9_sw": "earth", "mars_sw42": "mars", "mars_lw17": "mars",
+        "trappist1e_sw42": "trappist", "trappist1e_lw17": "trappist"}
 
 
 def column(kind):
@@ -39,8 +41,13 @@ def column(kind):
     return p, t, {"co2": 6.07e-4, "h2o": h2o, "o3": o3, "ch4": 1.0e-6, "o2": 0.231}, 287.05, 1361.0
 
 
-stem, built = sys.argv[1], sys.argv[2]
-src, ref, kind = REF[stem]
+stem = sys.argv[1]
+built = sys.argv[2] if len(sys.argv) > 2 else None
+if built == "baseline":
+    built = columns.files(columns.BASELINE)[stem][1]
+src, default_built, ref = columns.FILES[stem]
+built = built or default_built
+kind = KIND[stem]
 p, t, gas, r, s0 = column(kind)
 kw = dict(solar_irrad=s0, cos_zen=0.5, albedo=0.1) if src == "sw" else {}
 res = {n: harness.column_fluxes(src, f, p, t, gas, r_gas=r, gas_overlap="k_eqv_scl", **kw)

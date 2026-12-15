@@ -26,8 +26,9 @@ usage (repository root, climt-dev env, efficiency cores, one thread):
       --column earth_mls --scheme ours ref rrtmg ours_lw+ref_sw
 Schemes: "ours" (both our files), "ref" (both reference files), "rrtmg",
 "ours_lw+ref_sw", "ref_lw+ours_sw"; "iso" and "iso_lw+ref_sw" use the LW
-variant of columns.VARIANT_LW (Earth: CO2 band 4 with all isotopologues). Results go to
-debug_data/socrates_spectral/task9/re_<column>.json and a figure.
+variant of columns.VARIANT_LW (Earth: CO2 band 4 with all isotopologues; "iso1": every
+gas at isotopologue 1). Files come from ./spectral_build/ (``--built DIR|baseline``).
+Results go to <built>/task9/re_<column>.json and a figure.
 """
 from __future__ import annotations
 
@@ -40,6 +41,7 @@ import time
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import columns  # noqa: E402
 from columns import (BUILT, FIGURES, FILES, PLANETS, RRTMG, VARIANT_LW, column,  # noqa: E402
                      heating_rate, ready, socrates_fluxes)
 
@@ -288,8 +290,16 @@ def markdown(columns):
     return "\n".join(rows)
 
 
+def _use_built(path) -> None:
+    """--built: rebind this module's BUILT/FIGURES to the chosen builds."""
+    global BUILT, FIGURES
+    BUILT = columns.set_built(path)
+    FIGURES = columns.FIGURES
+
+
 def main():
     ap = argparse.ArgumentParser()
+    columns.add_built_arg(ap)
     ap.add_argument("--column")
     ap.add_argument("--scheme", nargs="+", default=["ref", "ours"])
     ap.add_argument("--explain", metavar="SCHEME",
@@ -297,6 +307,7 @@ def main():
     ap.add_argument("--tables", nargs="*", metavar="COLUMN",
                     help="only print the REPORT.md table for these columns")
     args = ap.parse_args()
+    _use_built(args.built)
     if args.tables is not None:
         print(markdown(args.tables or [c for v in PLANETS.values() for c in v[2]]))
         return
