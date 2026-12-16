@@ -16,6 +16,16 @@ DRIVER = os.path.join(ROOT, "examples", "simcloud_test", "amip_runs.py")
 SCRIPT = os.path.join(ROOT, "scripts", "experiments", "tune_simcloud_offline.py")
 
 
+@pytest.fixture(autouse=True)
+def dataarray_backend():
+    """The script works on sympl DataArrays; other test files leave sympl's backend set to unyt."""
+    import sympl
+    saved = sympl.get_backend()
+    sympl.set_backend(sympl.DataArrayBackend())
+    yield
+    sympl.set_backend(saved)
+
+
 @pytest.fixture(scope="module")
 def tuning():
     spec = importlib.util.spec_from_file_location("tune_simcloud_offline", SCRIPT)
