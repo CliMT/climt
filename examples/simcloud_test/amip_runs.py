@@ -1498,6 +1498,9 @@ if __name__ == "__main__":
                         help="save SimCloud's and RRTMG's inputs and the run's TOA fluxes at sampled "
                              "radiation steps of model months 2-13 into DIR, for "
                              "scripts/experiments/tune_simcloud_offline.py (rrtmg + simcloud only)")
+    parser.add_argument('--qcl-val', type=float, default=None, metavar='G_PER_KG',
+                        help="SimCloud qcl_val, g/kg (--clouds simcloud only); default: SIMCLOUD_QCL_VAL "
+                             "in this file, or SimCloud's own default if that is None")
     # test-only: denser sampling and an earlier window, so a 1-day smoke run saves samples
     parser.add_argument('--save-every-hours', type=int, default=6, help=argparse.SUPPRESS)
     parser.add_argument('--save-start-day', type=int, default=None, help=argparse.SUPPRESS)
@@ -1510,6 +1513,12 @@ if __name__ == "__main__":
         parser.error(f"--condensation applies to --clouds simcloud; --clouds {args.clouds} uses Sundqvist")
     if (args.ocean == 'slab-fixed') != (args.heat_convergence is not None):
         parser.error("--heat-convergence is required with --ocean slab-fixed, and only applies to it")
+    if args.qcl_val is not None:
+        if args.clouds != 'simcloud':
+            parser.error("--qcl-val applies to --clouds simcloud only")
+        if args.qcl_val <= 0:
+            parser.error("--qcl-val must be positive")
+        SIMCLOUD_QCL_VAL = args.qcl_val
     if args.start_from is not None:
         args.start_from = os.path.abspath(args.start_from)
     if args.save_radiation_states is not None:
