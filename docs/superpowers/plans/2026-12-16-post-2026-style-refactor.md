@@ -33,7 +33,7 @@ Sampled on 2026-12-16: `grid_scale_condensation.py` and `emanuel/component.py` (
   3. Empirical or tunable parameters → fields of the component's `params` NamedTuple, with a citation.
   4. Numerical tolerances and iteration limits → named module constants, each with a one-line comment.
 - **273.15 in a fit is a °C conversion, not a freezing point.** Every 273.15 in the target files sits inside, or feeds, a saturation-vapour-pressure fit written in °C, so it is group 2 and stays a literal. It is not replaced by `freezing_temperature_of_liquid_phase`, even after Task 1 sets that constant to 273.15: a planet file may change the freezing point, but it may not change the definition of °C. Where a 273.15 sits outside its fit function (for example `simcloud/component.py:295`), move the conversion into the fit function instead of naming the number.
-- **Re-recording fixtures.** Only a change to a physical constant may re-record fixtures, and this plan has three: Task 1 (climt's freezing temperature 273.0 → 273.15 K), Task 2 Step 5 (Earth's irradiance, surface pressure and θ reference moving to their sourced values) and Task 7 (0.608 → Rv/Rd − 1 = 461.5/287 − 1 = 0.60801). Each goes in its own commit, re-records only the fixtures of the components it names, and states the largest relative change in the message. Every other commit must pass the existing fixtures unchanged. Task 2 Steps 1–4 change no Earth value. They may update the expected values of tests that run a non-Earth profile, as Step 4 describes, but they may not re-record fixtures.
+- **Re-recording fixtures.** Only a change to a physical constant may re-record fixtures, and this plan has four: Task 1 (climt's freezing temperature 273.0 → 273.15 K), Task 2 Step 5 (Earth's irradiance, surface pressure and θ reference moving to their sourced values), Task 2 Step 5b (one set of water properties at 0 °C) and Task 7 (0.608 → Rv/Rd − 1 = 461.5/287 − 1 = 0.60801). Each goes in its own commit, re-records only the fixtures of the components it names, and states the largest relative change in the message. Every other commit must pass the existing fixtures unchanged. Task 2 Steps 1–4 change no Earth value. They may update the expected values of tests that run a non-Earth profile, as Step 4 describes, but they may not re-record fixtures.
 - Every refactored module keeps working with numba absent (the `py310-pure` tox environment).
 - No mass reformatting (`ruff format` is not run). Only lines a task changes are restyled, so the blame history stays readable.
 - Environment: run the full suite in conda env `climt-dev` with `PYTHONPATH=$PWD` (inside a worktree), and always pass `--deselect tests/test_hd209458b_reproduction.py`.
@@ -213,6 +213,38 @@ Print the largest relative change per cache file. Any failure outside these grou
 ```bash
 git add climt/_data/atmospheric_properties/earth.toml tests/cached_component_output
 git commit -m "fix(earth): sourced irradiance 1361 W/m2, surface 101325 Pa, theta p0 1000 hPa (re-record; see table)"
+```
+
+- [ ] **Step 5b: One set of water properties, at 0 °C (re-record commit)**
+
+On Earth the condensible is water, so `[condensible_properties]` and `[water]` must give the same numbers. Today they differ, and the two Emanuel paths differ with them: the Fortran path reads sympl's 2.5e6 J/kg and 1846 J/kg/K, while the Python path reads the condensible's 2.501e6 and 1870. Decided 2026-12-16 (Joy: "choose the scientifically accurate version"). Values are taken at 0 °C, the reference temperature of the Kirchhoff relation the Emanuel scheme uses, Lv(T) = Lv0 − (cl − cpv)(T − 273.15):
+
+| quantity | both sections become | source to cite | was (water / condensible) |
+|---|---|---|---|
+| latent heat of vaporisation | 2.501e6 J/kg | saturated-water table at 0.01 °C (Çengel & Boles, *Thermodynamics*, Table A-4) | 2.5e6 / 2.501e6 |
+| heat capacity of water vapour | the ideal-gas cp of H₂O at 273.15 K from the NIST-JANAF tables (≈1860 J/kg/K; read the table, do not use this estimate) | NIST-JANAF Thermochemical Tables, H₂O (g) | 1846 / 1870 |
+| heat capacity of liquid water | 4217 J/kg/K | same saturated-water table, 0.01 °C | 4185.5 / 2500 |
+
+**Emanuel's CL = 2500 is not a property of water.** Emanuel's CONVECT 4.3c reference (`docs/references/emanuel/reference.pdf` after Task 5) calls it artificially small on purpose and says not to change it. It therefore becomes a scheme parameter:
+- add `condensate_heat_capacity: float | None = None` to `EmanuelConvection.__init__` and `EmanuelConvectionPython.__init__`;
+- with `None`, the default is 2500 J/kg/K when the active condensible is `h2o` (citing the CONVECT 4.3c reference), and the profile's `heat_capacity_of_condensible_liquid` for any other condensible (CO₂ on Mars, CH₄ on Titan), which is what runs today;
+- the Fortran path stops reading `specific_enthalpy_of_vapor_phase` and takes this value instead.
+
+So Emanuel's CL does not move on any planet. Its Lv0 and cpv do: on the Fortran path to the new values from sympl's, and on the Python path to the new values from 2.501e6 / 1870.
+
+Tests (in `tests/test_constants.py`):
+- `test_condensible_and_water_names_agree_on_earth` now covers all six pairs, adding latent heat of vaporisation, vapour heat capacity and liquid heat capacity.
+- `test_emanuel_condensate_heat_capacity_defaults`: on Earth both `EmanuelConvection()` and `EmanuelConvectionPython()` use 2500; after `load_atmospheric_properties("mars")` they use 709; with `condensate_heat_capacity=4217` they use 4217.
+
+Write the tests, check that they fail, implement, then run `python -m pytest tests/test_components.py tests/test_emanuel*.py -q`. Expected failures, with relative change roughly the size of the input change:
+- Lv (4e-4): `TestGridScaleCondensation`, `TestSimplePhysics*`, `TestSecondBEST`, `TestSimpleBoundaryLayer`, and any SimCloud or Sundqvist cache;
+- cpv (≈1 %): `TestDryConvection*` (it reads `Cvap`);
+- Lv0 and cpv: `TestEmanuel`, plus the Emanuel parity tests, which must still pass at their own tolerances.
+
+Print the largest relative change per cache, stop on anything outside these groups, then re-record and commit:
+
+```bash
+git add climt tests && git commit -m "fix(water): one set of water properties at 0 C (Lv0 2.501e6, cpv <JANAF>, cl 4217); Emanuel CL=2500 as a scheme parameter (re-record; see table)"
 ```
 
 - [ ] **Step 6: Sources in docstrings and in the docs**
@@ -514,15 +546,9 @@ git commit -am "docs: component house style; drop stale top-level notes"
 - [ ] **Step 2:** Run `tox -e py311-pure -- tests/test_golden_outputs.py tests/test_sundqvist_condensation.py tests/test_emanuel_python.py`. Expected: pass without numba.
 - [ ] **Step 3:** Rerun the size measurement from Task 0, Step 3, and report before and after line counts and the number of ratchet entries removed in the PR description. Rerun `scripts/literal_census.py` on the five target modules, and report the before/after totals alongside them.
 
-## Open questions (for Joy, before Tasks 1 and 2)
+## Decisions on constants (resolved 2026-12-16)
 
-On Earth the active condensible is water, yet these values disagree between the condensible names and the water names. Each one would be a value change, so none is made without a decision:
-
-| quantity | `[condensible_properties]` (used by Emanuel via `get_condensible_params`) | water name (sympl, used elsewhere) |
-|---|---|---|
-| latent heat of vaporisation | 2.501e6 J/kg | 2.5e6 J/kg |
-| heat capacity of vapour | 1870 J/kg/K | 1846 J/kg/K |
-| heat capacity of condensate | 2500 J/kg/K (Emanuel's mixed liquid/ice value) | 4185.5 J/kg/K (liquid) |
+**Resolved 2026-12-16:** the water values where the condensible and water names disagreed (Lv 2.501e6 vs 2.5e6, cpv 1870 vs 1846, condensate cp 2500 vs 4185.5) now take the accurate value at 0 °C, and Emanuel's CL = 2500 becomes a scheme parameter. Task 2 Step 5b carries this out.
 
 Also `reference_air_pressure` is 101320 Pa, not the standard 101325 Pa. It is used by `held_suarez`, `dry_convection` and `get_grid`.
 
