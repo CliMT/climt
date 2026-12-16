@@ -251,12 +251,7 @@ class CoupledSurface(object):
             self._forcing.reset()
 
     def _boundary_at_or_after(self, time):
-        midnight = time.replace(hour=0, minute=0, second=0, microsecond=0)
-        since = time - midnight
-        n = since // self.interval
-        if since % self.interval:
-            n += 1
-        return midnight + n * self.interval
+        return _boundary_at_or_after(time, self.interval)
 
     def _step(self, state):
         backend = sympl.get_backend()
@@ -300,43 +295,20 @@ class CoupledSurface(object):
         shape = before["surface_temperature"].shape
         mask = np.ones(shape, bool) if mask is None else np.broadcast_to(mask, shape)
         weights = self._cell_areas(state, dims, shape)
-        f64 = lambda name: np.asarray(model.state[name], dtype=np.float64)
-        dt = self.interval.total_seconds()
-        rho_c = float(params.sea_water_density) * float(params.sea_water_heat_capacity)
-        storage = rho_c * (
-            float(params.mixed_layer_depth)
-            * (f64("surface_temperature") - before["surface_temperature"])
-            + float(params.deep_layer_depth)
-            * (f64("deep_ocean_temperature") - before["deep_ocean_temperature"])) / dt
-        supplied = f64("surface_net_downward_heat_flux")
-        for name in ("prescribed_ocean_heat_convergence", "ocean_freezing_floor_heat_flux"):
-            if name in model.state:
-                supplied = supplied + f64(name)
-        w = np.where(mask, weights, 0.0)
-        # np.where, not w * residual: off-area cells may hold NaN (0 * NaN = NaN).
-        residual = np.where(mask, storage - supplied, 0.0)
-        return float(np.sum(w * residual) / np.sum(w))
+
+        def after(name):
+            if name not in model.state:
+                return None
+            return np.asarray(model.state[name], dtype=np.float64)
+
+        return _layer_closure(params, before, after, mask, weights,
+                              self.interval.total_seconds())
 
     def _cell_areas(self, state, dims, shape):
         """Cell areas on ``dims``: the component's own grid areas if it has them
         (the measure its transports conserve), else the state's ``cell_area``,
         else cos(latitude)."""
-        grid = getattr(self.component, "_grid", None)
-        if grid is not None and getattr(grid, "area", None) is not None and \
-                tuple(dims) == ("lat", "lon"):
-            area = np.asarray(grid.area, dtype=np.float64)
-            area = area[::-1] if getattr(grid, "flipped", False) else area
-            if area.shape == shape:
-                return area
-        if "cell_area" in state:
-            return np.asarray(_canonical(state, "cell_area", _Spec(dims, shape, "m^2")),
-                              dtype=np.float64)
-        lat, _ = _grid_axes(state)
-        coslat = np.cos(np.radians(lat))
-        index = list(dims).index("lat")
-        reshape = [1] * len(shape)
-        reshape[index] = coslat.size
-        return np.broadcast_to(coslat.reshape(reshape), shape).astype(np.float64)
+        return _cell_areas(self.component, state, dims, shape)
 
     def _fed(self, name, array, dims, units, spec, area, area_dims):
         """A forcing or prescribed field in canonical form, 0 off the area type."""
@@ -401,6 +373,69 @@ class CoupledSurface(object):
             out[name] = backend.create_quantity(value, name=name, units=spec.units,
                                                 dims=spec.dims)
         return out
+
+
+def _boundary_at_or_after(time, interval):
+    """The first coupling boundary (a multiple of ``interval`` after midnight) at or
+    after ``time``."""
+    midnight = time.replace(hour=0, minute=0, second=0, microsecond=0)
+    since = time - midnight
+    n = since // interval
+    if since % interval:
+        n += 1
+    return midnight + n * interval
+
+
+def _layer_closure(params, before, after, mask, weights, dt):
+    """Area-mean energy residual of a two-layer ocean step, W m^-2 (float64).
+
+    ``ρc (H1 ΔT1 + H2 ΔT2)/Δt − (F + Q + floor)`` averaged over ``mask`` with
+    ``weights``. ``before`` holds ``surface_temperature`` and
+    ``deep_ocean_temperature`` before the step (float64); ``after(name)``
+    returns a field after the step as float64 (the step's inputs included),
+    or None if the step has no such field. ``F`` is
+    ``surface_net_downward_heat_flux``; ``Q`` (``prescribed_ocean_heat_
+    convergence``) and the floor (``ocean_freezing_floor_heat_flux``) are
+    added if present. ``params`` gives density, heat capacity and layer
+    depths (``CodronOcean._params``).
+    """
+    rho_c = float(params.sea_water_density) * float(params.sea_water_heat_capacity)
+    storage = rho_c * (
+        float(params.mixed_layer_depth)
+        * (after("surface_temperature") - before["surface_temperature"])
+        + float(params.deep_layer_depth)
+        * (after("deep_ocean_temperature") - before["deep_ocean_temperature"])) / dt
+    supplied = after("surface_net_downward_heat_flux")
+    for name in ("prescribed_ocean_heat_convergence", "ocean_freezing_floor_heat_flux"):
+        value = after(name)
+        if value is not None:
+            supplied = supplied + value
+    w = np.where(mask, weights, 0.0)
+    # np.where, not w * residual: off-area cells may hold NaN (0 * NaN = NaN).
+    residual = np.where(mask, storage - supplied, 0.0)
+    return float(np.sum(w * residual) / np.sum(w))
+
+
+def _cell_areas(component, state, dims, shape):
+    """Cell areas on ``dims``: ``component``'s own grid areas if it has them
+    (the measure its transports conserve), else the state's ``cell_area``,
+    else cos(latitude)."""
+    grid = getattr(component, "_grid", None)
+    if grid is not None and getattr(grid, "area", None) is not None and \
+            tuple(dims) == ("lat", "lon"):
+        area = np.asarray(grid.area, dtype=np.float64)
+        area = area[::-1] if getattr(grid, "flipped", False) else area
+        if area.shape == shape:
+            return area
+    if "cell_area" in state:
+        return np.asarray(_canonical(state, "cell_area", _Spec(dims, shape, "m^2")),
+                          dtype=np.float64)
+    lat, _ = _grid_axes(state)
+    coslat = np.cos(np.radians(lat))
+    index = list(dims).index("lat")
+    reshape = [1] * len(shape)
+    reshape[index] = coslat.size
+    return np.broadcast_to(coslat.reshape(reshape), shape).astype(np.float64)
 
 
 class _Spec(object):

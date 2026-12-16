@@ -1,8 +1,10 @@
-"""CoupledSurface list form: every surface model of a run behind one call (spec §5.1-5.4, §6).
+"""CoupledSurface list form: every surface model of a run behind one call (spec §5, §6, §8).
 
-Surfaces here are stepped every call (``interval=None``); intervals, closure and
-restart come in later tasks.
+Surfaces stepped every call (``interval=None``) and at their own interval, prescribed
+fields, ``last_closure``, ``interface_residual`` and exact restart. Stacked surfaces
+(``over=``) come in a later task.
 """
+import copy
 from datetime import timedelta
 
 import numpy as np
@@ -17,8 +19,8 @@ from climt._core.surface_fluxes import (bulk_fluxes, lowest_level_air_density,
                                         lowest_level_wind_speed)
 from climt._core.unyt_backend import UnytBackend
 
-from .test_coupled_surface import (C, DT, H1, RAD, RHO, STRESS, TURBULENT, StubSurface,
-                                   _container, masks, set_areas, slab, values,
+from .test_coupled_surface import (C, DT, FLOOR, H1, HOUR, RAD, RHO, STRESS, TURBULENT,
+                                   StubSurface, _container, masks, set_areas, slab, values,
                                    write_climatology)
 
 SH, LH = TURBULENT
@@ -388,7 +390,8 @@ def test_empty_surface_is_allowed():
         out = advance(state, surface)
     assert bucket.calls == 0
     assert SOIL not in out and "precipitation_rate" not in out
-    assert surface.last_closure == {"sea": None, "land": None}
+    assert set(surface.last_closure) == {"sea", "land"}
+    assert surface.last_closure["land"] is None
 
 
 @pytest.mark.parametrize("bad", [np.nan, 1e30])
@@ -479,9 +482,16 @@ def test_call_before_prime_raises():
 
 
 def test_time_not_advanced_raises():
+    # Review Focus 5: the error names the surfaces it stops, as the one-surface form's does.
     state, _, _, _ = earth_state()
-    surface = CoupledSurface([Surface(Recorder(), n) for n in ("sea", "land", "land_ice")])
+    surface = CoupledSurface([Surface(Recorder(), "sea", interval=HOUR),
+                              Surface(Recorder(), "land"), Surface(Recorder(), "land_ice")])
     state.update(surface.prime(state, recompute=True))
+    with pytest.raises(ValueError, match="advance") as error:
+        surface(state)
+    assert "'sea'" in str(error.value) and "'land'" in str(error.value)
+    advance(state, surface)
+    state["time"] = state["time"] - DT / 2
     with pytest.raises(ValueError, match="advance"):
         surface(state)
 
@@ -526,8 +536,6 @@ def test_surface_argument_checks():
         CoupledSurface([Recorder()])
     with pytest.raises(ValueError, match="at least one"):
         CoupledSurface([])
-    with pytest.raises(NotImplementedError, match="interval"):
-        CoupledSurface([Surface(Recorder(), "sea", interval=timedelta(hours=1))])
     with pytest.raises(NotImplementedError, match="over"):
         CoupledSurface([Surface(Recorder(), "sea", over="ocean")])
     state, sea, _, _ = earth_state(land=False, land_ice=False)
@@ -620,3 +628,423 @@ def test_one_surface_form_unchanged():
     assert type(keyword) is CoupledSurface
     assert isinstance(CoupledSurface([Surface(StubSurface(), "sea")]), _MultiSurface)
     assert isinstance(CoupledSurface((Surface(StubSurface(), "sea"),)), _MultiSurface)
+
+
+# --- intervals, prescribed fields, closure, interface residual, restart -----------------------
+
+
+#: Air mass (kg m^-2) of the stub atmosphere's lowest level.
+COLUMN_MASS = 1000.0
+CONVERGENCES = ("ocean_heat_convergence_from_ekman", "ocean_heat_convergence_from_gent_mcwilliams",
+                "ocean_heat_convergence_from_diffusion")
+
+
+def stub_atmosphere_step(state):
+    """The atmosphere's step, reduced to its surface coupling: the lowest-level temperature
+    and humidity move by the state's (last returned) sensible heat flux and evaporation over DT."""
+    dt = DT.total_seconds()
+    cp = sympl.get_constant("heat_capacity_of_dry_air_at_constant_pressure", "J kg^-1 K^-1")
+    state["air_temperature"].values[0] += values(state[SH]) * dt / (cp * COLUMN_MASS)
+    state["specific_humidity"].values[0] += 1000.0 * values(state[EVAP]) * dt / COLUMN_MASS
+
+
+def run_steps(state, surface, n):
+    for _ in range(n):
+        stub_atmosphere_step(state)
+        advance(state, surface)
+
+
+def set_stress(state):
+    lat = values(state["latitude"])
+    state[STRESS[0]].values[...] = -0.1 * np.cos(np.radians(3 * lat))
+    state[STRESS[1]].values[...] = 0.02 * np.sin(np.radians(lat))
+
+
+def close(actual, desired):
+    """Equal to rtol 1e-12, with an absolute floor of 1e-12 of the largest value
+    (fluxes cross 0)."""
+    np.testing.assert_allclose(actual, desired, rtol=1e-12, atol=1e-12 * np.abs(desired).max())
+
+
+class CountingCodron(CodronOcean):
+    """CodronOcean that counts its steps and records the net heat flux it is stepped with."""
+
+    def __init__(self, **kwargs):
+        self.calls = 0
+        self.fluxes = []
+        super(CountingCodron, self).__init__(**kwargs)
+
+    def array_call(self, state, timestep):
+        self.calls += 1
+        self.fluxes.append(np.array(state[NET], dtype=float))
+        return super(CountingCodron, self).array_call(state, timestep)
+
+
+def codron_area(state):
+    """Codron's own cell areas, in model order (the measure its transports conserve)."""
+    from climt._components.codron_ocean.geometry import build_ocean_grid, to_model_order
+    grid = build_ocean_grid(values(state["latitude"]), values(state["longitude"]),
+                            np.asarray(values(state["area_type"])).astype(str),
+                            sympl.get_constant("planetary_radius", "m"),
+                            sympl.get_constant("planetary_rotation_rate", "s^-1"))
+    return to_model_order(grid.area, grid)
+
+
+def test_config4_codron_hourly_with_land():
+    state, sea, land, ice = earth_state()
+    add_land_ice(state)
+    set_stress(state)
+    ocean, bucket, land_ice = CountingCodron(), CountingBucket(), CountingLandIce()
+    surface = CoupledSurface([
+        Surface(ocean, "sea", interval=HOUR),
+        Surface(bucket, "land", fluxes="model"),
+        Surface(land_ice, "land_ice"),
+    ])
+    state.update(surface.prime(state, recompute=True))
+    assert surface.state_on_boundary()
+    for k in range(1, 13):
+        before = values(state["surface_temperature"]).copy()
+        stub_atmosphere_step(state)
+        out = advance(state, surface)
+        assert ocean.calls == k // 6, k
+        assert bucket.calls == k and land_ice.calls == k, k
+        assert surface.state_on_boundary() == (k % 6 == 0), k
+        ts = values(out["surface_temperature"])
+        assert np.all(ts[land] != before[land]), k
+        if k % 6:
+            np.testing.assert_array_equal(ts[sea], before[sea])    # between boundaries
+        else:
+            assert np.all(ts[sea] != before[sea]), k
+
+
+@pytest.mark.parametrize("interval, calls", [(None, 1), (HOUR, 6)])
+def test_hourly_surface_forced_with_mean_of_returned(interval, calls):
+    # G2 over an interval: what Codron is stepped with is the mean of what the atmosphere got.
+    state, sea, land, ice = earth_state()
+    add_land_ice(state)
+    set_stress(state)
+    ocean = CountingCodron()
+    surface = CoupledSurface([
+        Surface(ocean, "sea", interval=interval),
+        Surface(BucketHydrology(), "land", fluxes="model"),
+        Surface(LandIceSurface(), "land_ice"),
+    ])
+    state.update(surface.prime(state, recompute=True))
+    assert surface.interface_residual is None
+    returned = []
+    for k in range(1, 13):
+        stub_atmosphere_step(state)
+        set_radiation(state, scale=1.0 + 0.05 * k)
+        radiation = net_radiation(state)
+        out = advance(state, surface)
+        returned.append(radiation - values(out[SH]) - values(out[LH]))
+        if k < calls:     # until every surface has completed a step
+            assert surface.interface_residual is None, k
+        else:
+            assert abs(surface.interface_residual) < 1e-12, k
+    assert len(ocean.fluxes) == 12 // calls
+    for j, seen in enumerate(ocean.fluxes):
+        close(seen[sea], np.mean(returned[j * calls:(j + 1) * calls], axis=0)[sea])
+        assert np.all(seen[~sea] == 0.0)
+
+
+@pytest.mark.parametrize("backend", ["dataarray", "unyt"])
+def test_interval_surface_sees_mean_of_fluxes_it_takes(backend):
+    # A model that takes the turbulent fluxes themselves is stepped with their interval means.
+    use_backend(backend)
+    state, sea, land, ice = earth_state()
+    stub = Recorder()
+    surface = CoupledSurface([Surface(stub, "sea", interval=HOUR), Surface(Recorder(), "land"),
+                              Surface(Recorder(), "land_ice")])
+    state.update(surface.prime(state, recompute=True))
+    ts0 = values(state["surface_temperature"]).copy()
+    returned = {SH: [], LH: [], NET: []}
+    for k in range(1, 13):
+        stub_atmosphere_step(state)
+        radiation = net_radiation(state)
+        out = advance(state, surface)
+        sh, lh = values(out[SH]), values(out[LH])
+        returned[SH].append(sh)
+        returned[LH].append(lh)
+        returned[NET].append(radiation - sh - lh)
+        ts = values(out["surface_temperature"])
+        np.testing.assert_array_equal(ts[sea], ts0[sea] + k // 6)    # last values between
+    assert len(stub.seen) == 2
+    assert not np.array_equal(returned[SH][0][sea], returned[SH][5][sea])
+    for window, seen in enumerate(stub.seen):
+        for name, series in returned.items():
+            close(seen[name][sea], np.mean(series[6 * window:6 * window + 6], axis=0)[sea])
+            assert np.all(seen[name][~sea] == 0.0), name
+    assert abs(surface.interface_residual) < 1e-12
+
+
+def test_returns_last_values_between_boundaries():
+    state, sea, _, _ = earth_state(land=False, land_ice=False)
+    state["surface_temperature"].values[...] = 290.0
+    stub = StubSurface()
+    surface = CoupledSurface([Surface(stub, "sea", interval=HOUR)])
+    state.update(surface.prime(state, recompute=True))
+    for k in range(1, 7):
+        out = advance(state, surface)
+        np.testing.assert_array_equal(values(out["surface_temperature"]), 290.0 + k // 6)
+    assert len(stub.seen) == 1
+    # The last values come back even if the driver dropped them, and changing a
+    # returned array does not change what the wrapper holds.
+    flux_seen = values(out["stub_flux_seen"]).copy()
+    out["surface_temperature"].values[...] = -1.0
+    state["surface_temperature"].values[...] = 290.0
+    del state["stub_flux_seen"]
+    state["time"] = state["time"] + DT
+    out = surface(state)
+    np.testing.assert_array_equal(values(out["surface_temperature"]), 291.0)
+    np.testing.assert_array_equal(values(out["stub_flux_seen"]), flux_seen)
+    assert len(stub.seen) == 1 and not surface.state_on_boundary()
+
+
+def test_config5_basin_mask_codron_and_slab():
+    def run(basin_model):
+        state, sea, land, ice = earth_state()
+        add_land_ice(state)
+        set_stress(state)
+        basin = sea & (values(state["longitude"]) < 180.0)
+        surface = CoupledSurface([
+            Surface(basin_model, basin, interval=HOUR, name="codron"),
+            Surface(slab(), sea & ~basin, interval=HOUR, name="slab"),
+            Surface(BucketHydrology(), "land", fluxes="model"),
+            Surface(LandIceSurface(), "land_ice"),
+        ])
+        state.update(surface.prime(state, recompute=True))
+        outs = [advance(state, surface) for _ in range(12)]
+        return state, outs, basin, sea
+
+    state, outs, basin, sea = run(CodronOcean())
+    rest = sea & ~basin
+    assert basin.any() and rest.any()
+    area = codron_area(state)
+    # Codron sees the basin edge as a coast: its transports conserve heat within the basin.
+    for out in (outs[5], outs[11]):
+        for name in CONVERGENCES:
+            conv = values(out[name])
+            scale = np.sum(area[basin] * np.abs(conv[basin]))
+            assert scale > 0.0, name
+            assert abs(np.sum(area[basin] * conv[basin])) <= 1e-9 * scale, name
+            assert np.all(conv[rest] == 0.0), name
+    # The slab's cells are untouched by Codron: the same as with a slab on the basin too.
+    _, reference, _, _ = run(slab())
+    for out, ref in zip(outs, reference):
+        assert set(out) == set(ref)
+        for name in out:
+            a, b = values(out[name]), values(ref[name])
+            if a.shape[-2:] == sea.shape:
+                np.testing.assert_array_equal(a[..., rest], b[..., rest], err_msg=name)
+    ts = values(outs[-1]["surface_temperature"])
+    assert not np.array_equal(ts[basin], values(reference[-1]["surface_temperature"])[basin])
+
+
+def test_prescribed_reaches_component(tmp_path):
+    component = slab(prescribed_heat_convergence=True)
+    state, sea, _, _ = earth_state(land=False, land_ice=False)
+    path = write_climatology(tmp_path / "q.nc", state, np.full((12,) + sea.shape, 25.0))
+    times = []
+
+    class Recording(MonthlyClimatology):
+        def __call__(self, time, state=None):
+            times.append(time)
+            return super(Recording, self).__call__(time, state)
+
+    clim = Recording(path, "q", "prescribed_ocean_heat_convergence", "W m^-2")
+    surface = CoupledSurface([Surface(component, "sea", interval=HOUR, prescribed={
+        "prescribed_ocean_heat_convergence": clim})])
+    state.update(surface.prime(state, recompute=True))
+    start = state["time"]
+    ts0 = values(state["surface_temperature"]).copy()
+    net = []
+    for _ in range(6):
+        stub_atmosphere_step(state)
+        radiation = net_radiation(state)
+        out = advance(state, surface)
+        net.append(radiation - values(out[SH]) - values(out[LH]))
+    np.testing.assert_allclose(values(out["surface_temperature"]) - ts0,
+                               (np.mean(net, axis=0) + 25.0) * 3600.0 / (RHO * C * H1),
+                               rtol=0, atol=1e-12)
+    assert times == [start + timedelta(minutes=30)]      # at mid-interval
+
+
+def test_last_closure_by_surface():
+    state, sea, land, ice = earth_state()
+    add_land_ice(state)
+    set_stress(state)
+    surface = CoupledSurface([
+        Surface(CodronOcean(minimum_temperature=FLOOR), "sea", interval=HOUR),
+        Surface(BucketHydrology(), "land", fluxes="model"),
+        Surface(LandIceSurface(), "land_ice"),
+    ])
+    # The one-surface form, fed the same forcing: it reads the returned fluxes from the state.
+    legacy = CoupledSurface(CodronOcean(minimum_temperature=FLOOR), interval=HOUR)
+    state.update(surface.prime(state, recompute=True))
+    assert surface.last_closure == {"sea": None, "land": None, "land_ice": None}
+    for k in range(1, 13):
+        stub_atmosphere_step(state)
+        state["time"] = state["time"] + DT
+        legacy_state = copy.deepcopy(state)
+        out = surface(state)
+        state.update(out)
+        for name in TURBULENT:
+            legacy_state[name] = copy.deepcopy(out[name])
+        legacy(legacy_state)
+        closure = surface.last_closure
+        assert set(closure) == {"sea", "land", "land_ice"}
+        assert closure["land"] is None and closure["land_ice"] is None
+        if k < 6:
+            assert closure["sea"] is None
+            continue
+        # The one-surface form's formula, bit for bit, on the same step.
+        assert closure["sea"] == legacy.last_closure, (k, closure, legacy.last_closure)
+        # |closure| is round-off: below 4 ulp of each cell's heat content per step
+        # (about 6e-8 W m^-2 here; this state gives a few 1e-9).
+        t1, t2 = values(state["surface_temperature"]), values(state["deep_ocean_temperature"])
+        area = codron_area(state)
+        roundoff = 4 * np.finfo(float).eps * RHO * C * np.sum(
+            (area * (H1 * np.abs(t1) + 150.0 * np.abs(t2)))[sea]) / (
+            np.sum(area[sea]) * HOUR.total_seconds())
+        assert abs(closure["sea"]) < roundoff, (k, closure, roundoff)
+    # Every call: the step is the time since the last call. Over a 10-minute step the
+    # residual is round-off in the temperature change, rho c (H1 + H2) eps T / dt per cell.
+    roundoff = RHO * C * 200.0 * np.finfo(float).eps * 300.0 / DT.total_seconds()
+    state, _, _, _ = earth_state(land=False, land_ice=False)
+    surface = CoupledSurface([Surface(slab(), "sea")])
+    state.update(surface.prime(state, recompute=True))
+    for _ in range(2):
+        advance(state, surface)
+        assert abs(surface.last_closure["sea"]) < roundoff
+
+
+def test_skipped_boundary_raises_naming_surface():
+    state, _, _, _ = earth_state(land=False, land_ice=False)
+    surface = CoupledSurface([Surface(slab(), "sea", interval=HOUR)])
+    state.update(surface.prime(state, recompute=True))
+    step = timedelta(minutes=25)
+    for _ in range(2):
+        state["time"] = state["time"] + step
+        state.update(surface(state))
+    state["time"] = state["time"] + step
+    with pytest.raises(ValueError, match="boundary") as error:
+        surface(state)
+    assert "'sea'" in str(error.value)
+
+
+def test_model_fluxes_with_interval_longer_than_a_call_raise():
+    def run(interval):
+        state, _, _, _ = earth_state(land_ice=False)
+        surface = CoupledSurface([Surface(slab(), "sea"), Surface(
+            BucketHydrology(), "land", fluxes="model", interval=interval)])
+        state.update(surface.prime(state, recompute=True))
+        return [advance(state, surface) for _ in range(2)]
+
+    with pytest.raises(ValueError, match="interval=None") as error:
+        run(HOUR)
+    assert "'land'" in str(error.value)
+    for a, b in zip(run(DT), run(None)):     # an interval of one call is every call
+        assert set(a) == set(b)
+        for name in a:
+            np.testing.assert_array_equal(values(a[name]), values(b[name]), err_msg=name)
+
+
+def test_state_fluxes_reach_model_masked():
+    state, sea, land, ice = earth_state()
+    stubs = {"sea": Recorder(), "land": Recorder(), "land_ice": Recorder()}
+    surface = CoupledSurface([Surface(stubs["sea"], "sea", fluxes="state"),
+                              Surface(stubs["land"], "land"),
+                              Surface(stubs["land_ice"], "land_ice")])
+    state.update(surface.prime(state, recompute=True))
+    rng = np.random.default_rng(7)
+    shape = values(state["surface_temperature"]).shape
+    for name in (SH, LH):
+        state[name].values[...] = rng.uniform(-20.0, 100.0, shape)
+    given = {name: values(state[name]).copy() for name in (SH, LH)}
+    bulk = expected_bulk(state)
+    out = advance(state, surface)
+    seen = stubs["sea"].seen[0]
+    for name in (SH, LH):
+        np.testing.assert_array_equal(values(out[name])[sea], given[name][sea])
+        np.testing.assert_array_equal(values(out[name])[~sea], bulk[name][~sea])
+        np.testing.assert_array_equal(seen[name][sea], given[name][sea])
+        assert np.all(seen[name][~sea] == 0.0), name
+    assert abs(surface.interface_residual) < 1e-12
+    del state[SH]
+    state["time"] = state["time"] + DT
+    with pytest.raises(ValueError, match="from the state") as error:
+        surface(state)
+    assert "'sea'" in str(error.value)
+
+
+def config_state_and_builder(number):
+    """A fresh state for §6 configuration ``number``, and a builder of fresh wrappers for it."""
+    if number == 2:
+        state, _, _, _ = earth_state(land=False, land_ice=False)
+
+        def build():
+            return CoupledSurface([Surface(slab(), "sea", interval=HOUR)])
+    elif number == 3:
+        state, _, _, _ = earth_state()
+        add_land_ice(state)
+
+        def build():
+            return CoupledSurface([
+                Surface(DataOcean(sst_dataset(), compute_fluxes=False), "sea"),
+                Surface(BucketHydrology(), "land", fluxes="model"),
+                Surface(LandIceSurface(), "land_ice"),
+            ])
+    else:
+        state, sea, _, _ = earth_state()
+        add_land_ice(state)
+        set_stress(state)
+        basin = sea & (values(state["longitude"]) < 180.0)
+
+        def build():
+            return CoupledSurface([
+                Surface(CodronOcean(), basin, interval=HOUR, name="codron"),
+                Surface(slab(), sea & ~basin, interval=HOUR, name="slab"),
+                Surface(BucketHydrology(), "land", fluxes="model"),
+                Surface(LandIceSurface(), "land_ice"),
+            ])
+    return state, build
+
+
+def assert_same_state(a, b):
+    assert set(a) == set(b)
+    for name in a:
+        if name == "time":
+            assert a[name] == b[name]
+            continue
+        x, y = values(a[name]), values(b[name])
+        same = (np.array_equal(x, y, equal_nan=True) if x.dtype.kind in "fc"
+                else np.array_equal(x, y))
+        assert same, name
+
+
+@pytest.mark.parametrize("config", [2, 3, 5])
+def test_restart_through_stub_atmosphere(config):
+    # Review Focus 1: a checkpoint on a boundary, a new wrapper and prime(restored) continue
+    # bit for bit, through an atmosphere that applies the returned fluxes.
+    fresh, build = config_state_and_builder(config)
+
+    def start():
+        state, surface = copy.deepcopy(fresh), build()
+        state.update(surface.prime(state, recompute=True))
+        return state, surface
+
+    continuous, surface = start()
+    run_steps(continuous, surface, 12)
+
+    state, surface = start()
+    run_steps(state, surface, 6)
+    assert surface.state_on_boundary()
+    restored = copy.deepcopy(dict(state))         # the checkpoint
+    resumed = build()
+    restored.update(resumed.prime(restored))
+    run_steps(restored, resumed, 6)
+    assert_same_state(restored, continuous)
+    changed = [name for name in fresh if name != "time" and not np.array_equal(
+        values(continuous[name]), values(fresh[name]))]
+    assert "air_temperature" in changed and "surface_temperature" in changed

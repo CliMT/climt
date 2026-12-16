@@ -12,17 +12,23 @@ How the engine is organised (for the tasks that extend it):
 
 - ``Surface`` is a plain, validated record of what the user asked for.
 - ``_Entry`` holds what the engine keeps per surface: its resolved cell mask,
-  the runner that calls its model, and its ``SurfaceForcingAccumulator``.
-  A surface stepped every call adds one call's forcing, steps, and resets;
-  a surface with an interval keeps adding until its boundary.
+  the runner that calls its model, its running sums (``forcing``,
+  ``returned``, ``window``), the boundary that ends its open window, and the
+  fields of its last step. Every call adds to the sums of every surface; a
+  surface steps when the call lands on its boundary (every call for
+  ``interval=None``), and its sums are emptied after the merge.
 - ``_DirectRunner`` calls a sympl component as is; ``_ColumnRunner`` steps a
   component that couples columns (``couples_columns = True``, as
   ``CodronOcean``) through ``build_column_model``. Both return the model's
   fields as ``_Field`` (array, dims, units), named as the model names them.
-- One call is ``_surface_humidity`` (step 1), ``_bulk_or_state_fluxes``
-  (step 2 for ``fluxes="bulk"``/``"state"``), ``_view`` and the runner for
-  each surface (step 3; ``fluxes="model"`` surfaces report their fluxes
-  here), then ``_merge_fields`` and ``_merge_fluxes`` (step 4).
+- One call is ``_window`` for each surface (does it step now, from when,
+  for how long; every boundary error is raised here, before anything is
+  added), ``_surface_humidity`` (step 1), ``_bulk_or_state_fluxes`` (step 2
+  for ``fluxes="bulk"``/``"state"``), then for each surface ``_view`` and
+  ``_accumulate`` (step 3), and on its boundary ``_model_view``, ``_fed`` and
+  ``_step`` (the run and ``last_closure``; ``fluxes="model"`` surfaces report
+  their fluxes here). Then ``_merge_fields`` and ``_merge_fluxes`` (step 4)
+  and ``_account`` (``interface_residual``; the windows that ended close).
 - Only surfaces that own at least one cell take part (``_active``); a
   surface that owns none is never run and returns nothing.
 """
@@ -37,7 +43,8 @@ from .._core.column_model import build_column_model
 from .._core.surface_fluxes import (bulk_fluxes, lowest_level_air_density,
                                     lowest_level_wind_speed)
 from .codron_ocean.coupling import SurfaceForcingAccumulator
-from .coupled_surface import _DAY, _Spec, _canonical, _convert, _mask_for
+from .coupled_surface import (_DAY, _Spec, _boundary_at_or_after, _canonical, _cell_areas,
+                              _convert, _layer_closure, _mask_for)
 from .surface_specific_humidity import SurfaceSpecificHumidity
 
 __all__ = ("Surface",)
@@ -55,6 +62,14 @@ _WRAPPER_FIELDS = tuple(FLUX_UNITS) + (HUMIDITY,)
 FLUX_SOURCES = ("bulk", "model", "state")
 #: The ``area_type`` a model sees on the cells it does not own (spec §5.4).
 NOT_OWNED = "none"
+NET = "surface_net_downward_heat_flux"
+#: Atmospheric inputs a surface with an interval is stepped with as their mean over
+#: the interval, if its model takes them itself: the radiative fluxes, the turbulent
+#: fluxes and evaporation of step 2, the stresses and the precipitation rates. Every
+#: other input is the state's value at the boundary, as in the one-surface form.
+AVERAGED = (SurfaceForcingAccumulator.radiative_fields + tuple(FLUX_UNITS)
+            + ("eastward_wind_stress", "northward_wind_stress",
+               "convective_precipitation_rate", "stratiform_precipitation_rate"))
 
 
 class Surface(object):
@@ -73,7 +88,11 @@ class Surface(object):
             call (``prime`` or ``__call__``), and kept.
         interval (datetime.timedelta or None): ``None`` steps the model every
             call, over the time since the last call. Otherwise a timedelta
-            that divides one day.
+            that divides one day: the model steps over ``interval`` when a
+            call lands on a multiple of it after midnight, and returns its
+            last values in between (see ``CoupledSurface``). A
+            ``fluxes="model"`` surface cannot have an interval longer than one
+            call (``ValueError`` on the first call).
         fluxes (str): Where its turbulent fluxes come from (spec §5.3):
             ``"bulk"`` (the shared bulk formula, beta = 1), ``"model"`` (the
             model's own diagnostics ``surface_upward_sensible_heat_flux``,
@@ -254,20 +273,45 @@ class _ColumnRunner(object):
 
 
 class _Entry(object):
-    """What the engine keeps for one ``Surface``."""
+    """What the engine keeps for one ``Surface``.
+
+    Per coupling window (one call for ``interval=None``, else from one
+    boundary to the next) it holds three running sums, all emptied after the
+    surface steps:
+
+    - ``forcing``: the net downward heat flux and stresses it is forced with
+      (radiation from the state, its own turbulent fluxes). Its ``count`` is
+      the number of calls in the window, so ``forcing.count == 0`` means
+      "on a boundary".
+    - ``returned``: the same sum, built from the turbulent fluxes the wrapper
+      returned (``interface_residual``).
+    - ``window``: ``{state name: sum}`` of the ``AVERAGED`` inputs its model
+      takes itself (surfaces with an interval only).
+    """
 
     def __init__(self, surface, name):
         self.surface = surface
         self.name = name
         self.model = surface.model
+        self.interval = surface.interval
         self.kind = _kind(surface.model)
         self.mask = None                    # bool array on the dims of area_type
         couples = getattr(surface.model, "couples_columns", False)
         self.runner = _ColumnRunner(surface.model) if couples else _DirectRunner(surface.model)
         self.forcing = SurfaceForcingAccumulator()
+        self.returned = SurfaceForcingAccumulator()
         inputs = surface.model.input_properties
         self.forcing_names = tuple(
             name for name in SurfaceForcingAccumulator.mean_units if name in inputs)
+        reads = {surface.state_names.get(name, name): name for name in inputs}
+        self.averaged = {} if self.interval is None or surface.fluxes == "model" else {
+            name: inputs[reads[name]]["units"] for name in AVERAGED if name in reads}
+        self.window = {}                    # {state name: (sum array, _Spec)}
+        self.window_end = None              # the boundary that ends the open window
+        self.last = None                    # fields of the last step, under state names
+        #: Area sum (W m^-2 times weight) of forcing less returned fluxes over the
+        #: last completed window; None before the first.
+        self.residual = None
 
 
 class _MultiSurface(object):
@@ -281,15 +325,26 @@ class _MultiSurface(object):
     2. The turbulent fluxes of each surface on its cells: the bulk formula on
        the lowest model level (``fluxes="bulk"``), or the state's values
        (``"state"``).
-    3. Each model is run on its view: the state, with the fluxes of step 2
-       and the humidity of step 1 (both 0 off its cells), ``area_type`` set
-       to ``"none"`` off its cells, and ``state_names`` applied. A model that
-       takes ``surface_net_downward_heat_flux`` or the surface stresses gets
-       them from ``SurfaceForcingAccumulator`` (radiation from the state, the
-       turbulent fluxes of step 2), 0 off its cells, and a ``ValueError`` if
-       one is not finite on its cells. A ``Stepper`` steps over the time
-       since the last call or ``prime``, from that time; a
-       ``DiagnosticComponent`` is evaluated at the state's time. A
+    3. Each surface adds this call to its running sums, and steps if the
+       call is on its boundary. A surface with ``interval=None`` steps every
+       call, over the time since the last call or ``prime``. A surface with an
+       interval steps when the call lands on a multiple of it after
+       midnight, over ``interval``, from the boundary before; a call that
+       passes its boundary without landing on it raises ``ValueError`` naming
+       it. A ``Stepper`` sees the time its step starts from, a
+       ``DiagnosticComponent`` the time it ends, and ``prescribed`` fields are
+       taken at the middle of the step. The model is run on its view: the
+       state, with the fluxes of step 2 and the humidity of step 1 (both 0
+       off its cells), ``area_type`` set to ``"none"`` off its cells, and
+       ``state_names`` applied. A model that takes
+       ``surface_net_downward_heat_flux`` or the surface stresses gets their
+       mean over the window from ``SurfaceForcingAccumulator`` (radiation from
+       the state, the turbulent fluxes of step 2), 0 off its cells, and a
+       ``ValueError`` if one is not finite on its cells. The radiative and
+       turbulent fluxes, evaporation, stresses and precipitation rates a
+       model takes itself (``AVERAGED``) are also their means over the
+       window; every other input is the state's at the boundary. Between its
+       boundaries a surface returns the fields of its last step. A
        ``fluxes="model"`` surface's fluxes are its diagnostics of this step.
     4. The return, merged by owner: ``surface_temperature``,
        ``surface_specific_humidity``, the two turbulent fluxes and
@@ -310,11 +365,26 @@ class _MultiSurface(object):
 
     ``prime(state, recompute=False)`` is called once before the loop.
 
+    Every prognostic lives in the state, so the only thing a checkpoint can
+    lose is the running sums. When ``state_on_boundary()`` is true they are
+    all empty, and a new wrapper with ``prime(restored)`` (which returns the
+    saved fluxes) continues bit for bit.
+
     Attributes:
-        last_closure (dict): ``{surface name: float or None}``; None until
-            closure is computed for a surface.
-        interface_residual (float or None): W m^-2, area mean; None until
-            computed.
+        last_closure (dict): ``{surface name: float or None}``, W m^-2: the
+            one-surface form's heat-budget residual of the surface's last
+            step, ``ρc (H1 ΔT1 + H2 ΔT2)/Δt − (F̄ + Q + floor)`` averaged over its
+            cells with its own cell areas. None before its first step, and for
+            a model without ``_params`` (density, heat capacity, layer depths)
+            and two layer temperatures (``BucketHydrology``, ``LandIce``).
+        interface_residual (float or None): W m^-2. Over the last completed
+            window of each surface (the last call, for ``interval=None``), the
+            mean net downward heat flux it was forced with, less the same mean
+            built from the turbulent fluxes the wrapper returned, on its
+            cells; summed with weights (the state's ``cell_area``, else
+            cos(latitude)) and divided by the weights of all cells. 0 up to
+            round-off when the atmosphere gets what the surfaces were forced
+            with (G2). None until every surface that owns a cell has stepped.
     """
 
     def __init__(self, surfaces):
@@ -333,10 +403,6 @@ class _MultiSurface(object):
                 "CoupledSurface: surface names must be unique; {} is used more than once "
                 "(give name=)".format(", ".join(repr(name) for name in duplicates)))
         for surface, name in zip(surfaces, names):
-            if surface.interval is not None:
-                raise NotImplementedError(
-                    "CoupledSurface: surface {!r}: an interval is not supported yet; give "
-                    "interval=None".format(name))
             if surface.over is not None:
                 raise NotImplementedError(
                     "CoupledSurface: surface {!r}: a surface over another (over=) is not "
@@ -345,6 +411,7 @@ class _MultiSurface(object):
         self._humidity = SurfaceSpecificHumidity()
         self._area_dims = None
         self._area_shape = None
+        self._weights = None
         self._last_time = None
         #: ``{surface name: W m^-2 or None}``: heat-budget residual of each
         #: surface's last step.
@@ -363,7 +430,8 @@ class _MultiSurface(object):
     # --- the two calls --------------------------------------------------------------------
 
     def prime(self, state, recompute=False):
-        """The fields the atmosphere needs before its first step. Steps no ``Stepper``.
+        """The fields the atmosphere needs before its first step. Steps no ``Stepper``
+        and adds nothing to any running sum.
 
         If ``recompute`` is False and the state holds both turbulent fluxes
         and ``surface_specific_humidity`` (a restart), returns copies of them
@@ -390,8 +458,15 @@ class _MultiSurface(object):
         produced = {}
         for entry in self._active():
             if entry.kind == "diagnostic":
-                view = self._view(state, entry, None, None, state["time"], None)
-                produced[entry.name] = self._run(entry, view, None)
+                view = self._view(state, entry, None, None)
+                model_view = self._model_view(view, entry, state["time"], None)
+                if entry.forcing_names:     # this instant's forcing; nothing is held
+                    accumulator = SurfaceForcingAccumulator()
+                    self._check_forcing(view, entry, accumulator)
+                    with np.errstate(invalid="ignore", over="ignore"):
+                        accumulator.add(view)
+                    model_view.update(self._fed(entry, accumulator, view))
+                produced[entry.name] = entry.last = self._run(entry, model_view, None)
         fields = self._merge_fields(state, produced)
         working = dict(state)
         working.update(fields)
@@ -413,22 +488,78 @@ class _MultiSurface(object):
         timestep = time - self._last_time
         if timestep <= timedelta(0):
             raise ValueError(
-                "CoupledSurface: state time {} did not advance since the last call "
-                "({})".format(time, self._last_time))
+                "CoupledSurface: state time {} did not advance since the last call ({}); "
+                "surfaces {} cannot step".format(
+                    time, self._last_time,
+                    ", ".join(repr(entry.name) for entry in self._entries)))
         self._resolve(state)
-        start = self._last_time
+        active = self._active()
+        # Every boundary is checked before anything is added, so an error leaves no
+        # surface with a partial sum.
+        steps = {entry.name: self._window(entry, time, timestep) for entry in active}
         humidity = self._surface_humidity(state)
         fluxes = self._bulk_or_state_fluxes(state, humidity, required=True)
         produced = {}
-        for entry in self._active():
-            view = self._view(state, entry, fluxes.get(entry.name), humidity, start, timestep)
-            produced[entry.name] = self._run(entry, view, timestep)
+        stepped = []
+        for entry in active:
+            start, length = steps[entry.name]
+            if entry.surface.fluxes != "model":
+                view = self._view(state, entry, fluxes[entry.name], humidity)
+                self._accumulate(view, entry)
+            if length is None:          # between boundaries: its last values
+                produced[entry.name] = entry.last or {}
+                continue
+            if entry.surface.fluxes == "model":
+                view = self._view(state, entry, None, humidity)
+            model_view = self._model_view(view, entry, start, length)
+            if entry.forcing_names:
+                model_view.update(self._fed(entry, entry.forcing, view))
+            produced[entry.name] = entry.last = self._step(state, entry, model_view, length)
             if entry.surface.fluxes == "model":
                 fluxes[entry.name] = self._model_fluxes(state, entry, produced[entry.name])
+                self._accumulate(self._view(state, entry, fluxes[entry.name], humidity), entry)
+            stepped.append(entry)
         self._last_time = time
         out = self._merge_fields(state, produced)
         out.update(self._merge_fluxes(state, humidity, fluxes))
+        self._account(state, out, active, stepped)
         return out
+
+    def _window(self, entry, time, timestep):
+        """``(start, step length)`` of the step ``entry`` takes in this call, or
+        ``(None, None)`` if this call is between its boundaries.
+
+        A surface stepped every call steps over the time since the last call
+        or ``prime``. A surface with an interval steps when the call lands on
+        its boundary (a multiple of the interval after midnight), over the
+        interval, from the boundary before (Ruling B); a run that starts
+        between boundaries steps its first, partial window the same way, with
+        the mean of the calls it has.
+        """
+        interval = entry.interval
+        if interval is None:
+            return self._last_time, timestep
+        model_fluxes = entry.surface.fluxes == "model"
+        if model_fluxes and interval > timestep:
+            raise ValueError(
+                "CoupledSurface: surface {!r}: fluxes='model' with an interval ({}) longer "
+                "than one call ({}) is not supported; give it interval=None".format(
+                    entry.name, interval, timestep))
+        if entry.forcing.count == 0:
+            entry.window_end = _boundary_at_or_after(time, interval)
+        elif time > entry.window_end:
+            raise ValueError(
+                "CoupledSurface: surface {!r}: time {} passed its coupling boundary {} "
+                "without a call on it; the atmosphere timestep must divide interval={}".format(
+                    entry.name, time, entry.window_end, interval))
+        if time == entry.window_end:
+            return time - interval, interval
+        if model_fluxes:
+            raise ValueError(
+                "CoupledSurface: surface {!r}: fluxes='model' with an interval is stepped "
+                "on every call, but time {} is not on its boundary {}; give it "
+                "interval=None".format(entry.name, time, entry.window_end))
+        return None, None
 
     # --- cells ---------------------------------------------------------------------------
 
@@ -484,6 +615,10 @@ class _MultiSurface(object):
             entry.mask = masks[entry.name]
         self._area_dims = area_dims
         self._area_shape = area.shape
+        try:            # the state's cell_area, else cos(latitude)
+            self._weights = _cell_areas(None, state, area_dims, area.shape)
+        except ValueError:     # no latitude axis on area_type's dims (columns)
+            self._weights = np.ones(area.shape)
 
     def _spec(self, units):
         return _Spec(self._area_dims, self._area_shape, units)
@@ -580,17 +715,11 @@ class _MultiSurface(object):
 
     # --- step 3: the view and the run -----------------------------------------------------
 
-    def _view(self, state, entry, fluxes, humidity, start, timestep):
-        """The state as ``entry``'s model sees it, under the model's own names.
-
-        The step runs from ``start`` over ``timestep`` (None in ``prime``: no
-        step). A ``Stepper`` sees the time its step starts from, a
-        ``DiagnosticComponent`` the time the step ends; prescribed fields are
-        taken at the middle of the step.
-        """
+    def _view(self, state, entry, fluxes, humidity):
+        """The state as ``entry`` sees it, under the state's names: ``area_type``
+        ``"none"`` off its cells, and the fluxes of step 2 and the humidity of
+        step 1, if given (both 0 off its cells)."""
         view = dict(state)
-        end = start if timestep is None else start + timestep
-        view["time"] = start if entry.kind == "stepper" else end
         view["area_type"] = self._area_view(state["area_type"], entry.mask)
         if humidity is not None:
             view[HUMIDITY] = self._quantity(np.where(entry.mask, humidity, 0.0), HUMIDITY,
@@ -598,15 +727,33 @@ class _MultiSurface(object):
         if fluxes is not None:
             for name, units in FLUX_UNITS.items():
                 view[name] = self._quantity(fluxes[name], name, units)
+        return view
+
+    def _model_view(self, view, entry, start, timestep):
+        """What ``entry``'s model is run on, under the model's own names.
+
+        The step runs from ``start`` over ``timestep`` (None in ``prime``: no
+        step). A ``Stepper`` sees the time its step starts from, a
+        ``DiagnosticComponent`` the time the step ends; prescribed fields are
+        taken at the middle of the step. The ``AVERAGED`` inputs a surface with
+        an interval takes are their means over the window. The forcing fields
+        are added by the caller (``_fed``).
+        """
+        view = dict(view)
+        end = start if timestep is None else start + timestep
+        view["time"] = start if entry.kind == "stepper" else end
+        if entry.window:
+            count = entry.forcing.count
+            for name, (total, spec) in entry.window.items():
+                view[name] = sympl.get_backend().create_quantity(
+                    total / count, name=name, units=spec.units, dims=list(spec.dims))
         model_view = dict(view)
         for model_name, state_name in entry.surface.state_names.items():
             if state_name in view:
                 model_view[model_name] = view[state_name]
-        if entry.forcing_names:
-            model_view.update(self._forcing(view, entry))
         if entry.surface.prescribed:
             middle = start if timestep is None else start + timestep / 2
-            model_view.update(self._prescribed(state, entry, middle))
+            model_view.update(self._prescribed(view, entry, middle))
         return model_view
 
     def _area_view(self, quantity, mask):
@@ -616,18 +763,57 @@ class _MultiSurface(object):
             np.where(mask, raw, fill), name="area_type", units="dimensionless",
             dims=list(self._area_dims))
 
-    def _forcing(self, view, entry):
-        """Net downward heat flux and stresses of this call, 0 off the entry's cells."""
-        missing = [name for name in entry.forcing.required_fields() if name not in view]
+    # --- step 3: running sums, forcing and the step ---------------------------------------
+
+    def _check_forcing(self, view, entry, accumulator):
+        missing = [name for name in accumulator.required_fields() if name not in view]
         if missing:
             raise ValueError(
                 "CoupledSurface: surface {!r} needs {} to force {}".format(
                     entry.name, ", ".join(missing), type(entry.model).__name__))
-        accumulator = entry.forcing
+
+    def _accumulate(self, view, entry):
+        """Add this call to the entry's running sums (``view`` holds its fluxes)."""
+        if entry.forcing_names:
+            self._check_forcing(view, entry, entry.forcing)
         with np.errstate(invalid="ignore", over="ignore"):
-            accumulator.add(view)
+            entry.forcing.add(self._complete(view, entry.forcing))
+        backend = sympl.get_backend()
+        for name, units in entry.averaged.items():
+            if name not in view:       # the model raises its own missing-input error
+                continue
+            spec = _Spec(backend.get_dims(view[name]), backend.get_shape(view[name]), units)
+            value = _canonical(view, name, spec)
+            if name in entry.window:
+                with np.errstate(invalid="ignore", over="ignore"):
+                    value = entry.window[name][0] + value
+            entry.window[name] = (value, spec)
+
+    def _complete(self, view, accumulator):
+        """``view`` with 0 for any radiative flux or stress it lacks.
+
+        A state can lack them only for a model that does not take the forcing
+        (else ``_check_forcing`` raised). Its sums then serve only
+        ``interface_residual``, where these fields cancel between ``forcing``
+        and ``returned``.
+        """
+        missing = [name for name in accumulator.required_fields() if name not in view]
+        if not missing:
+            return view
+        view = dict(view)
+        for name in missing:
+            if name in SurfaceForcingAccumulator.radiative_fields:
+                view[name] = sympl.get_backend().create_quantity(
+                    np.zeros((1,) + self._area_shape), name=name, units="W m^-2",
+                    dims=["interface_levels"] + list(self._area_dims))
+            else:
+                view[name] = self._quantity(np.zeros(self._area_shape), name, "N m^-2")
+        return view
+
+    def _fed(self, entry, accumulator, view):
+        """The mean forcing of ``accumulator``, 0 off the entry's cells."""
+        with np.errstate(invalid="ignore", over="ignore"):
             mean = accumulator.mean()
-        accumulator.reset()        # stepped every call: nothing held between calls
         dims = sympl.get_backend().get_dims(view[SurfaceForcingAccumulator.reference_field])
         out = {}
         for name in entry.forcing_names:
@@ -654,9 +840,82 @@ class _MultiSurface(object):
 
     def _run(self, entry, view, timestep):
         """Run the model; its fields under the state's names."""
-        fields = entry.runner.run(view, timestep)
+        return self._renamed(entry, entry.runner.run(view, timestep))
+
+    def _step(self, state, entry, model_view, timestep):
+        """Run the model over ``timestep`` and set its ``last_closure``."""
+        fields = entry.runner.run(model_view, timestep)
+        self.last_closure[entry.name] = self._closure(state, entry, model_view, fields,
+                                                      timestep)
+        return self._renamed(entry, fields)
+
+    def _renamed(self, entry, fields):
         rename = entry.surface.state_names
         return {rename.get(name, name): field for name, field in fields.items()}
+
+    def _closure(self, state, entry, model_view, fields, timestep):
+        """The one-surface form's heat-budget residual of this step, W m^-2, on the
+        entry's cells; None for a model without ``_params`` or the two layer
+        temperatures and ``surface_net_downward_heat_flux``. Fields are read
+        under the model's names: its inputs from ``model_view``, its outputs and
+        diagnostics from ``fields``."""
+        params = getattr(entry.model, "_params", None)
+        layers = (TEMPERATURE, "deep_ocean_temperature")
+        inputs = entry.model.input_properties
+        if params is None or NET not in inputs or any(
+                name not in inputs or name not in fields for name in layers):
+            return None
+        dims, shape = fields[TEMPERATURE].dims, fields[TEMPERATURE].array.shape
+        units = {TEMPERATURE: "degK", "deep_ocean_temperature": "degK"}
+
+        def after(name):
+            spec = _Spec(dims, shape, units.get(name, "W m^-2"))
+            if name in fields:
+                field = fields[name]
+                return _convert(name, field.array, field.dims, field.units, spec)
+            if name in inputs and name in model_view:
+                return np.asarray(_canonical(model_view, name, spec), dtype=np.float64)
+            return None
+
+        before = {name: np.asarray(_canonical(model_view, name, _Spec(dims, shape, "degK")),
+                                   dtype=np.float64) for name in layers}
+        mask = _mask_for(entry.mask, self._area_dims, dims)
+        mask = np.ones(shape, bool) if mask is None else np.broadcast_to(mask, shape)
+        weights = _cell_areas(entry.model, state, dims, shape)
+        return _layer_closure(params, before, after, mask, weights, timestep.total_seconds())
+
+    # --- after the merge: interface residual ----------------------------------------------
+
+    def _account(self, state, out, active, stepped):
+        """Add the returned fluxes to each surface's ``returned`` sum; close the windows
+        of the surfaces that stepped, and update ``interface_residual``."""
+        view = dict(state)
+        for name in TURBULENT_FLUXES:      # on area_type's dims, as in the forcing views
+            view[name] = self._quantity(_canonical(out, name, self._spec("W m^-2")), name,
+                                        "W m^-2")
+        for entry in active:
+            with np.errstate(invalid="ignore", over="ignore"):
+                entry.returned.add(self._complete(view, entry.returned))
+        for entry in stepped:
+            forced = self._heat_mean(entry.forcing)
+            returned = self._heat_mean(entry.returned)
+            weights = np.where(entry.mask, self._weights, 0.0)
+            # np.where, not weights * difference: off-cell values may be NaN.
+            entry.residual = float(np.sum(weights * np.where(entry.mask, forced - returned,
+                                                             0.0)))
+            entry.forcing.reset()
+            entry.returned.reset()
+            entry.window = {}
+        if stepped and all(entry.residual is not None for entry in active):
+            self.interface_residual = (sum(entry.residual for entry in active)
+                                       / float(np.sum(self._weights)))
+
+    @staticmethod
+    def _heat_mean(accumulator):
+        """The mean net downward heat flux of ``accumulator``. Every view added to it
+        holds the turbulent fluxes on area_type's dims, so the mean is on them too."""
+        with np.errstate(invalid="ignore", over="ignore"):
+            return accumulator.mean()[NET]
 
     # --- step 4: the merge ----------------------------------------------------------------
 
