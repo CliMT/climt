@@ -14,6 +14,7 @@ import numpy as np
 
 from ..._core.backend import HAS_NUMBA, _renamed, prange
 from ..._core.parameters import PARALLEL_MIN_COLUMNS
+from ..._core.tridiagonal import solve_tridiagonal
 
 if HAS_NUMBA:
     from numba import njit
@@ -75,8 +76,8 @@ _EPS_FACTOR = float(_f32(0.378))
 # Rows of the per-column work array. The column profiles are stored top
 # level first (index 0 at the model top), the Fortran's order.
 (_T, _Q, _U, _V, _PMID, _PINT, _PDEL, _RPDEL, _KM, _KE,
- _CA, _CC, _CE, _CAM, _CCM, _CEM, _CFU, _CFV, _CFT, _CFQ) = range(20)
-_NWORK = 20
+ _CA, _CC, _CAM, _CCM) = range(14)
+_NWORK = 14
 
 
 def _simple_physics_columns(u, v, t, q, p, p_int, ps, ts, qs, lat, dt,
@@ -125,14 +126,8 @@ def _simple_physics_columns(u, v, t, q, p, p_int, ps, ts, qs, lat, dt,
         ke = w[_KE]
         ca = w[_CA]
         cc = w[_CC]
-        ce = w[_CE]
         cam = w[_CAM]
         ccm = w[_CCM]
-        cem = w[_CEM]
-        cfu = w[_CFU]
-        cfv = w[_CFV]
-        cft = w[_CFT]
-        cfq = w[_CFQ]
 
         # Reverse the level axis (climt has index 0 at the surface) and take
         # the layer thickness and its inverse, as _simple_physics.pyx does.
@@ -244,35 +239,20 @@ def _simple_physics_columns(u, v, t, q, p, p_int, ps, ts, qs, lat, dt,
                 cc[k + 1] = rpdel[k + 1] * dt * gravit * gravit * ke[k + 1] * rho * rho / dpmid
             cam[kb] = 0.0
             ccm[0] = 0.0
-            cem[ks] = 0.0
             ca[kb] = 0.0
             cc[0] = 0.0
-            ce[ks] = 0.0
-            cfu[ks] = 0.0
-            cfv[ks] = 0.0
-            cft[ks] = 0.0
-            cfq[ks] = 0.0
             kappa = rair / cpair
-            for k in range(kb, -1, -1):
-                denom_m = 1.0 + cam[k] + ccm[k] - cam[k] * cem[k + 1]
-                denom_e = 1.0 + ca[k] + cc[k] - ca[k] * ce[k + 1]
-                ce[k] = cc[k] / denom_e
-                cem[k] = ccm[k] / denom_m
-                cfu[k] = (uc[k] + cam[k] * cfu[k + 1]) / denom_m
-                cfv[k] = (vc[k] + cam[k] * cfv[k + 1]) / denom_m
-                cft[k] = ((_P0 / pmid[k]) ** kappa * tc[k] + ca[k] * cft[k + 1]) / denom_e
-                cfq[k] = (qc[k] + ca[k] * cfq[k + 1]) / denom_e
-
-            uc[0] = cfu[0]
-            vc[0] = cfv[0]
-            tc[0] = cft[0] * (pmid[0] / _P0) ** kappa
-            qc[0] = cfq[0]
-            for k in range(1, nlev):
-                uc[k] = cem[k] * uc[k - 1] + cfu[k]
-                vc[k] = cem[k] * vc[k - 1] + cfv[k]
-                tc[k] = (ce[k] * tc[k - 1] * (_P0 / pmid[k - 1]) ** kappa + cft[k]) * \
-                    (pmid[k] / _P0) ** kappa
-                qc[k] = ce[k] * qc[k - 1] + cfq[k]
+            # Backward Euler: (1 + ca + cc) x_k - ca_k x_(k+1) - cc_k x_(k-1) = x_k(old),
+            # solved with the shared Thomas solver (momentum with cam/ccm, potential
+            # temperature and q with ca/cc).
+            diag_m = 1.0 + cam[:nlev] + ccm[:nlev]
+            diag_e = 1.0 + ca[:nlev] + cc[:nlev]
+            theta = (_P0 / pmid[:nlev]) ** kappa * tc[:nlev]
+            uc[:nlev] = solve_tridiagonal(-ccm[1:nlev], diag_m, -cam[:nlev - 1], uc[:nlev].copy())
+            vc[:nlev] = solve_tridiagonal(-ccm[1:nlev], diag_m, -cam[:nlev - 1], vc[:nlev].copy())
+            theta = solve_tridiagonal(-cc[1:nlev], diag_e, -ca[:nlev - 1], theta)
+            tc[:nlev] = theta * (pmid[:nlev] / _P0) ** kappa
+            qc[:nlev] = solve_tridiagonal(-cc[1:nlev], diag_e, -ca[:nlev - 1], qc[:nlev].copy())
 
         # Back to climt's level order.
         precip[i] = precl

@@ -8,7 +8,12 @@ class SurfaceFluxes:
         """Return a dict with ``sensible_heat_flux``, ``latent_heat_flux``,
         ``momentum_flux``, ``evaporation`` (m s^-1 of liquid water) and ``beta``
         (the surface evaporative-wetness factor in [0, 1], used to form the
-        effective surface humidity for screen-level diagnostics)."""
+        effective surface humidity for screen-level diagnostics).
+
+        It may also return ``sensible_heat_flux_derivative`` and
+        ``latent_heat_flux_derivative`` (W m^-2 K^-1, d/d surface temperature);
+        SecondBEST then couples the soil's top node to the fluxes implicitly.
+        Without them the fluxes are applied explicitly."""
         raise NotImplementedError
 
 
@@ -50,6 +55,12 @@ class BestSurfaceFluxes(SurfaceFluxes):
         lhf = Lv * beta_u * E_usP
         u, v = atmos["u"], atmos["v"]
         momentum_flux = -rho * drag["C_Dm"] * U * np.array([u, v])
+        # d/dT_surf with drag and wetness held for the step (as in the bulk formula):
+        # q_sat(T_surf) is the only nonlinearity
+        dshf = rho * Cpd * U * C_Dh
+        dlhf = Lv * beta_u * rho * c_u * soil.get("saturation_specific_humidity_derivative", 0.0)
         return {"sensible_heat_flux": float(shf), "latent_heat_flux": float(lhf),
+                "sensible_heat_flux_derivative": float(dshf),
+                "latent_heat_flux_derivative": float(dlhf),
                 "momentum_flux": momentum_flux, "evaporation": float(evaporation),
                 "beta": float(np.clip(beta_u, 0.0, 1.0))}
