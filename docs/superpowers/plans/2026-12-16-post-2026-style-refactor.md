@@ -786,7 +786,7 @@ Notes:
 
 ## Left for later (listed so nobody adds it to this branch)
 
-- **Conservative enthalpy remap for the ice column.** Nodes sit at fixed fractions of the column height, so when the ice grows or melts the temperatures move with the nodes, and the column's heat content changes without a flux. A remap, as in CICE, would close this. It needs its own design.
+- **Conservative enthalpy remap for the ice column.** Nodes sit at fixed fractions of the column height, so when the ice grows or melts the temperatures move with the nodes, and the column's heat content changes without a flux. A remap, as in CICE, would close this. It needs its own design and plan. What that design must settle is in `docs/superpowers/specs/2026-12-16-ice-column-enthalpy-remap-note.md`, with an estimated error of about 2 W m⁻² while ice grows.
 
 - Splitting SimCloud's `simcloud_core` / `simcloud_kernel` / `kernels_jax` into smaller functions (its constants are done in Task 8). All three run in production, and the JAX port follows `simcloud_core` op for op. Splitting them means splitting all three in step; do it only alongside a SimCloud physics change.
 - Smaller near-copies, to clear up only when someone is already in the file: `rrtmg/sw` and `rrtmg/lw` `_get_mcica_arrays` (80% the same), the `cork/sw` and `cork/lw` `input_properties` dicts (69%), and the `socrates` longwave and shortwave `__init__` (66%, beside an existing `_base.py`).
