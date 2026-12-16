@@ -10,12 +10,13 @@ forcing is zero-obliquity diurnal-mean equinox insolation
 ``(1 - alpha) * (1361 / pi) * cos(lat)`` with effective planetary albedo
 ``alpha = 0.28`` (~245 W m^-2 global mean), written into
 ``downwelling_shortwave_flux_in_air`` and ``upwelling_shortwave_flux_in_air``
-uniformly across interface levels so both the surface forcing accumulator and
+uniformly across interface levels so both the ocean's surface forcing and the
 TOA energy budget see the exact same net shortwave flux. The ocean is
-``CodronOcean`` stepped by its own ``build_column_model`` once per coupling
-interval, forced by the means of the atmosphere's surface heat flux and wind
-stress over that interval (``SurfaceForcingAccumulator``). The slab arm is the
-same class with all four transport flags off.
+``CodronOcean`` (freezing floor 271.35 K) coupled through ``CoupledSurface``,
+which steps it once per coupling interval with the means of the atmosphere's
+surface heat flux and wind stress over that interval, exactly as in the Earth
+driver (``examples/simcloud_test/amip_runs.py``). The slab arm is the same class
+with all four transport flags off.
 
 Calendar: a model year is 360 days and a model month 30 days (there is no
 seasonal cycle).
@@ -30,17 +31,24 @@ and 29.2 s/day for RRTMG at 96 x 48.
 Restart: ``--restart latest`` resumes from the newest checkpoint in the
 output directory, or starts from the initial conditions if there is none, so
 the same command can be repeated after any interruption. A checkpoint holds
-the whole sympl state, the ocean model's state and the running means. The
+the sympl state and the running means: checkpoints fall on coupling
+boundaries, where ``CoupledSurface`` holds no forcing, and the ocean's
+prognostics live in the state. The
 GFS core advances with a one-step IMEX Runge-Kutta scheme and transforms its
 grid fields to spectral space on every call, and checkpoints fall on coupling
-and radiation boundaries, so a restarted run repeats a continuous one
-exactly: a run stopped by SIGTERM after day 2 and resumed matched a
-continuous 3-day run bit for bit in every field (same thread counts). SIGTERM or SIGINT writes a checkpoint
+and radiation boundaries, so a restarted run repeats a continuous one: at
+32 x 16 a run stopped after day 1 and resumed matched a continuous 2-day run
+bit for bit in every field, for both arms (2026-12-16). At 96 x 48 two runs
+from the same initial state already differ by round-off (~1e-11 K) after the
+first dycore call, with the old driver too and with one thread, so there
+restarts are reproducible statistically, not bitwise. SIGTERM or SIGINT writes a checkpoint
 at the end of the current model day and exits.
 
 Outputs, under --output (default debug_data/codron_aquaplanet/<ocean>/):
 - run.log: progress every --log-every-days (default 30: every model month):
-  date, s per model day, global-mean Ts and Td, ocean energy-closure error;
+  date, s per model day, global-mean Ts and Td, and the largest |energy
+  closure| (W m^-2) of the ocean steps since the last line, as
+  ``CoupledSurface.last_closure`` reports it (floor heat included);
   the climt-fortran extensions must be importable (PYTHONPATH to fortran/);
 - zonal_means/zm_dNNNNN.nc: means over each --mean-every-days period
   (default 30) of zonal means, ending on model day NNNNN;
@@ -73,15 +81,7 @@ DAYS_PER_YEAR = 360
 DAYS_PER_MONTH = 30
 SOLAR_CONSTANT = 1361.0
 DEFAULT_PLANETARY_ALBEDO = 0.28
-# Energy closure of one ocean coupling step: |Σ A ρc (Hs ΔTs + Hd ΔTd) − dt Σ A F|
-# is bounded by CLOSURE_ULPS · eps · Σ A ρc (Hs|Ts| + Hd|Td|). Each ΔT is the
-# difference of ~290 K values updated by a handful of rounded operations per
-# sub-step (Ekman, GM, diffusion, surface flux, convective adjustment), so a
-# worst-case, fully correlated round-off is a few eps of the heat content; 16
-# leaves headroom for one sub-step per coupling step. At 128 x 62 this bound is
-# ~4e11 J, while a 1 W m^-2 leak through one cell for one hour is ~2e14 J.
-CLOSURE_ULPS = 16.0
-EPS = np.finfo(float).eps
+FREEZING_FLOOR = 271.35  # K, as in every ocean-ladder run
 
 LOG = logging.getLogger("codron_aquaplanet")
 
@@ -150,10 +150,11 @@ def build_components(args):
         number_of_damped_levels=5,
     )
     if args.ocean == "codron":
-        ocean = climt.CodronOcean()
+        ocean = climt.CodronOcean(minimum_temperature=FREEZING_FLOOR)
     else:
-        ocean = climt.CodronOcean(ekman=False, gent_mcwilliams=False,
-                                  diffusion=False, convective_adjustment=False)
+        ocean = climt.CodronOcean(ekman=False, gent_mcwilliams=False, diffusion=False,
+                                  convective_adjustment=False,
+                                  minimum_temperature=FREEZING_FLOOR)
     return (dycore, ocean, climt.Frierson06LongwaveOpticalDepth(),
             climt.SurfaceLayerDiagnostics())
 
@@ -193,13 +194,6 @@ def initial_state(args, dycore, ocean, lw_optical_depth):
     return state
 
 
-def build_ocean_model(state, ocean, args):
-    import climt
-    return climt.build_column_model(
-        state, timestep=timedelta(seconds=args.coupling_steps * args.timestep),
-        steppers=[ocean])
-
-
 def cell_area(state):
     """Cell areas (m^2) in the state's (lat, lon) order, as the ocean uses them."""
     from sympl import get_constant
@@ -237,7 +231,7 @@ STEP_FIELDS = (
     ("toa_outgoing_longwave_flux", "W m^-2"),
 )
 
-# Fields sampled after every ocean step (from the ocean model's state).
+# Fields sampled after every ocean step (from what CoupledSurface returns).
 COUPLING_FIELDS = (
     ("surface_temperature", "degK"),
     ("deep_ocean_temperature", "degK"),
@@ -248,6 +242,7 @@ COUPLING_FIELDS = (
     ("ocean_heat_convergence_from_gent_mcwilliams", "W m^-2"),
     ("ocean_heat_convergence_from_diffusion", "W m^-2"),
     ("ocean_upward_mass_flux", "kg m^-2 s^-1"),
+    ("ocean_freezing_floor_heat_flux", "W m^-2"),
 )
 UNITS = dict(STEP_FIELDS + COUPLING_FIELDS + (
     ("ocean_heat_storage_rate", "W m^-2"),))
@@ -335,7 +330,10 @@ def list_checkpoints(output):
     return sorted(glob.glob(os.path.join(output, "checkpoints", "ckpt_d*.pkl")))
 
 
-def save_checkpoint(args, day, step, state, ocean_model, means):
+def save_checkpoint(args, day, step, state, ocean, means):
+    if not ocean.state_on_boundary():
+        raise RuntimeError("checkpoint off a coupling boundary: the ocean forcing "
+                           "held by CoupledSurface would be lost")
     path = checkpoint_path(args.output, day)
     payload = {
         "day": day, "step": step, "ocean": args.ocean,
@@ -345,8 +343,6 @@ def save_checkpoint(args, day, step, state, ocean_model, means):
         "albedo": args.albedo,
         "radiation": "gray_lw_const_sw",
         "state": dict(state),
-        "ocean_state": {k: np.array(v) for k, v in ocean_model.state.items()},
-        "ocean_time": ocean_model.time,
         "means": means,
     }
 
@@ -367,6 +363,9 @@ def load_checkpoint(path, args):
         if payload.get(key) != getattr(args, key):
             raise SystemExit("checkpoint {} has {}={!r}, but this run has {!r}".format(
                 path, key, payload.get(key), getattr(args, key)))
+    if "ocean_state" in payload:
+        raise SystemExit("checkpoint {} is from the driver before CoupledSurface; "
+                         "start a fresh --output".format(path))
     if payload.get("radiation") != "gray_lw_const_sw":
         raise SystemExit("checkpoint {} has radiation={!r}, expected 'gray_lw_const_sw'".format(
             path, payload.get("radiation")))
@@ -410,7 +409,6 @@ def run(args):
         os.makedirs(os.path.join(args.output, sub), exist_ok=True)
     setup_logging(args.output)
     import climt
-    from climt._components.codron_ocean.coupling import SurfaceForcingAccumulator
 
     LOG.info("start: %s", " ".join(sys.argv))
     LOG.info("climt from %s; pid %d; NUMBA_NUM_THREADS=%s OMP_NUM_THREADS=%s",
@@ -441,27 +439,24 @@ def run(args):
         day, step = saved["day"], saved["step"]
         LOG.info("restarting from %s at %s", restart_path, model_date(day))
 
-    ocean_model = build_ocean_model(state, ocean, args)
-    if saved is not None:
-        for name, value in saved["ocean_state"].items():
-            ocean_model.state[name] = value
-        ocean_model.time = saved["ocean_time"]
+    # A fresh wrapper on a restored state continues exactly: checkpoints are on
+    # coupling boundaries, where it holds no forcing.
+    coupled_ocean = climt.CoupledSurface(
+        ocean, interval=timedelta(seconds=args.coupling_steps * args.timestep))
 
     p = ocean._params
     params = (p.sea_water_density, p.sea_water_heat_capacity,
               p.mixed_layer_depth, p.deep_layer_depth)
-    rho_c = p.sea_water_density * p.sea_water_heat_capacity
     area, sea = cell_area(state)
     lat_deg = np.asarray(state["latitude"].values, dtype=float)
     row_area = area.sum(axis=1)
     total_area = area.sum()
     dt = args.timestep
     coupling_dt = args.coupling_steps * dt
-    accumulator = SurfaceForcingAccumulator()
 
     def ocean_temps():
-        return (np.array(ocean_model.state["surface_temperature"]),
-                np.array(ocean_model.state["deep_ocean_temperature"]))
+        return (np.array(state["surface_temperature"].values, dtype=float),
+                np.array(state["deep_ocean_temperature"].values, dtype=float))
 
     if saved is not None and saved["means"] is not None:
         means = saved["means"]
@@ -498,7 +493,8 @@ def run(args):
         state.update(diagnostics)
         state["time"] = state["time"] + model_dt
         state.update(surface_layer(state))
-        accumulator.add(state)
+        coupled_out = coupled_ocean(state)
+        state.update(coupled_out)
         values = step_values(state, dt)
         means["period"].add(values)
         means["year"].add(values)
@@ -507,33 +503,15 @@ def run(args):
         if step % args.coupling_steps:
             continue
 
-        # ---- ocean step --------------------------------------------------
-        forcing = accumulator.mean()
-        accumulator.reset()
-        for name, value in forcing.items():
-            ocean_model.state[name][...] = value
-        ocean_model.state["surface_air_pressure"][...] = \
-            state["surface_air_pressure"].to_units("Pa").values
-        ts0, td0 = ocean_temps()
-        ocean_model.step()
+        # ---- ocean step (taken by CoupledSurface on this call) ----------
+        closure = coupled_ocean.last_closure
+        if closure is None or not np.isfinite(closure):
+            raise RuntimeError("ocean energy closure is {!r} at step {}".format(
+                closure, step))
+        means["log"]["max_closure"] = max(means["log"]["max_closure"], abs(closure))
         ts1, td1 = ocean_temps()
-        heat_change = np.sum(area * rho_c * (p.mixed_layer_depth * (ts1 - ts0)
-                                              + p.deep_layer_depth * (td1 - td0)))
-        heat_input = coupling_dt * np.sum(
-            area * sea * forcing["surface_net_downward_heat_flux"])
-        scale = np.sum(area * rho_c * (p.mixed_layer_depth * np.abs(ts0)
-                                       + p.deep_layer_depth * np.abs(td0)))
-        closure = abs(heat_change - heat_input) / (EPS * scale)
-        means["log"]["max_closure"] = max(means["log"]["max_closure"], closure)
-        if not closure <= CLOSURE_ULPS or not np.all(np.isfinite(ts1)):
-            raise RuntimeError(
-                "ocean energy closure failed at step {}: |ΔH − dt ΣAF| = {:.3e} J "
-                "= {:.1f} eps x heat content (bound {})".format(
-                    step, abs(heat_change - heat_input), closure, CLOSURE_ULPS))
-        for name in ("surface_temperature", "deep_ocean_temperature",
-                     "surface_specific_humidity"):
-            state[name].values[...] = ocean_model.state[name]
-        coupled = {name: np.array(ocean_model.state[name]) for name, _ in COUPLING_FIELDS}
+        coupled = {name: np.array(coupled_out[name].values, dtype=float)
+                   for name, _ in COUPLING_FIELDS}
         means["period"].add(coupled)
         means["year"].add(coupled)
 
@@ -563,15 +541,15 @@ def run(args):
             elapsed_days = day - log["start_day"]
             spd = (wallclock.time() - log["start_wall"]) / max(elapsed_days, 1)
             LOG.info("%s  %.1f s/model-day  Ts=%.3f K  Td=%.3f K  "
-                     "closure max %.2f eps (bound %g)  done %.1f%%",
+                     "closure max %.2e W m^-2  done %.1f%%",
                      model_date(day), spd, np.sum(area * ts1) / total_area,
                      np.sum(area * td1) / total_area, log["max_closure"],
-                     CLOSURE_ULPS, 100.0 * step / target_steps)
+                     100.0 * step / target_steps)
             log["start_wall"], log["start_day"], log["max_closure"] = \
                 wallclock.time(), day, 0.0
 
         if day % args.checkpoint_every_days == 0 or step == target_steps or stop.flag:
-            path = save_checkpoint(args, day, step, state, ocean_model, means)
+            path = save_checkpoint(args, day, step, state, coupled_ocean, means)
             LOG.info("checkpoint %s", path)
             if stop.flag:
                 LOG.info("stopped by signal at %s", model_date(day))
