@@ -472,17 +472,21 @@ On Earth the active condensible is water, yet these values disagree between the 
 
 Also `reference_air_pressure` is 101320 Pa, not the standard 101325 Pa. It is used by `held_suarez`, `dry_convection` and `get_grid`.
 
-For Task 2, each profile needs a value, with a source, for:
+For Task 2, the sourced values (found 2026-12-16) are:
 
-| profile | `stellar_irradiance` (W/m²) | `reference_air_pressure` (Pa) | condensible |
+| profile | `stellar_irradiance` (W/m²) | surface / reference pressure (Pa) | sources |
 |---|---|---|---|
-| earth | 1367 (today's value; or 1361, the current measured value) | 101320 or 101325 (above) | h2o (has it) |
-| mars | ≈ S⊕ / 1.524² ≈ 586–589 | mean surface ≈ 610? | co2 (has it) |
-| titan | ≈ S⊕ / 9.58² ≈ 15 | surface ≈ 146 700? | ch4 (has it) |
-| trappist1e, trappist1e_hab2 | literature value for TRAPPIST-1e (≈ 0.6–0.7 S⊕) | the profile's assumed surface pressure | none |
-| hot_jupiter | the profile's assumed star and orbit | a reference level, for example 1 bar | none |
+| earth | 1361.0 (climt uses 1367 today) | 101325 (standard atmosphere; climt uses 101320 today) | NSSDC Earth/Saturn fact sheet comparison table; Kopp & Lean (2011, GRL 38, L01706) give 1360.8 ± 0.5 |
+| mars | 586.2 | 636 (6.36 mb at mean radius, varying from 4.0 to 8.7 mb with season) | NSSDC Mars fact sheet (current: 586.2 W/m²; an archived version gave 6.36 mb) |
+| titan | 14.82 (at Saturn's semi-major axis) | 146700 (1467 ± 1 hPa) | NSSDC Saturn fact sheet; Fulchignoni et al. (2005, Nature 438, 785), Huygens HASI |
+| trappist1e, trappist1e_hab2 | 900 | 100000 (1 bar in every THAI case) | Fauchez et al. (2020, GMD 13, 707), Tables 1 and 2 |
+| hot_jupiter | 1.0 × 10⁶, computed as σ T★⁴ (R★/a)² with T★ = 6065 K and a/R★ = 8.76 | 100000 (1 bar, the usual reference level; the planet has no surface) | Torres et al. (2008, ApJ 677, 1324), HD 209458. The profile's g = 9.42 m/s² and its 3.53-day rotation match HD 209458 b |
 
-The question-marked entries are my guesses, not sourced values.
+Notes:
+- `hot_jupiter.toml` should say it is HD 209458 b-like. `scripts/generate_hd209458b_reference.py` uses T_irr = 1450 K, which corresponds to σT⁴ ≈ 2.5 × 10⁵ W/m². That is an equilibrium-temperature choice, not the substellar flux, so it is not a conflict, but the TOML comment should say which one it holds.
+- THAI's Table 1 also gives R = 0.91 R⊕, g = 0.93 g⊕ and a 6.1-day rotation, which `trappist1e*.toml` already match. THAI's Ben1/Hab1 dry air molar mass is 28 g/mol, against 28.97 in `trappist1e.toml`. That is outside this plan, but worth knowing.
+
+**`reference_air_pressure` means two things.** `get_grid` uses it as the default *surface pressure*. `held_suarez` and `dry_convection` use it as the *p₀ of potential temperature*, which Held & Suarez (1994) fix at 1000 hPa. With one constant, Earth's choice is between 101325 (correct surface) and 100000 (correct θ, and the Held–Suarez protocol). On Mars, 636 Pa makes θ ≈ T at the surface, which is a sensible Mars convention, but it is a different convention from Earth's. Recommendation: in Task 2, split the constant into `mean_surface_air_pressure` (planet-dependent, required in every profile, used by `get_grid`) and `potential_temperature_reference_pressure` (in `[model]`, 100000 Pa, inherited by every profile, used by `held_suarez` and `dry_convection`). With that split, Earth's Held–Suarez output moves to the published protocol (1000 hPa instead of 1013.2 hPa), which is a value change and needs its own re-record commit.
 
 ## Left for later (listed so nobody adds it to this branch)
 
