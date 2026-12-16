@@ -5,7 +5,7 @@ from sympl import DiagnosticComponent
 # ``import climt`` stays scipy-free for the Pyodide/pure-wheel target
 # (see tests/test_no_scipy_import.py).
 from ._sst_interpolation import mid_month_values, interp_time
-from ..._core.surface_fluxes import bulk_fluxes
+from ..._core.surface_fluxes import bulk_fluxes, lowest_level_wind_speed
 
 
 class DataOcean(DiagnosticComponent):
@@ -124,9 +124,9 @@ class DataOcean(DiagnosticComponent):
         }
         if self._compute_fluxes:
             fluxes = bulk_fluxes(
-                wind_speed=np.sqrt(
-                    np.asarray(state["eastward_wind"]) ** 2
-                    + np.asarray(state["northward_wind"]) ** 2
+                wind_speed=lowest_level_wind_speed(
+                    np.asarray(state["northward_wind"]),
+                    np.asarray(state["eastward_wind"]),
                 ),
                 surface_temperature=np.reshape(surf, shape),
                 air_temperature=np.asarray(state["air_temperature"]),

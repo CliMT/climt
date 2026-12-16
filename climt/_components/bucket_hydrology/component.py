@@ -1,7 +1,12 @@
 import warnings
 
 import numpy as np
-from sympl import Stepper, get_constant, initialize_numpy_arrays_with_properties
+from sympl import Stepper, initialize_numpy_arrays_with_properties
+from ..._core.surface_fluxes import (
+    bulk_fluxes,
+    lowest_level_air_density,
+    lowest_level_wind_speed,
+)
 
 
 class BucketHydrology(Stepper):
@@ -215,26 +220,15 @@ class BucketHydrology(Stepper):
             self.diagnostic_properties, state, self.input_properties
         )
 
-        north_wind_speed = state["northward_wind"][0]
-        east_wind_speed = state["eastward_wind"][0]
-
-        wind_speed = np.sqrt(
-            np.power(north_wind_speed, 2) + np.power(east_wind_speed, 2)
+        wind_speed = lowest_level_wind_speed(
+            state["northward_wind"][0], state["eastward_wind"][0]
         )
 
         # Air density at the lowest model level from the ideal gas law, as in
         # SecondBEST. The bulk aerodynamic formulae are mass fluxes, so every
-        # flux below carries this factor; without it the sensible heat flux is
-        # ~1200x too small and the evaporation ~830x too large.
-        rd = get_constant("gas_constant_of_dry_air", "J kg^-1 K^-1")
-        air_density = state["air_pressure"][0] / (rd * state["air_temperature"][0])
-
-        # Potential evaporation as a mass flux, kg m^-2 s^-1.
-        potential_evaporation = (
-            air_density
-            * self._c
-            * wind_speed
-            * (state["surface_specific_humidity"] - state["specific_humidity"][0])
+        # flux carries this factor.
+        air_density = lowest_level_air_density(
+            state["air_pressure"][0], state["air_temperature"][0]
         )
 
         precipitation_rate = (
@@ -266,25 +260,24 @@ class BucketHydrology(Stepper):
         mask = is_land & (soil_moisture <= self._g * self._smax)
         beta_factor[mask] = soil_moisture[mask] / (self._g * self._smax)
 
-        # Evaporative mass flux, kg m^-2 s^-1 ...
-        evaporative_mass_flux = beta_factor * potential_evaporation
-        # ... reported and budgeted as a liquid-water-equivalent depth rate,
-        # m s^-1, so it is commensurate with the precipitation rates below.
-        rho_water = get_constant("density_of_liquid_water", "kg m^-3")
-        evaporation_rate = evaporative_mass_flux / rho_water
+        # Mass flux beta * rho * C * |v| * (qs - q), kg m^-2 s^-1, reported
+        # and budgeted as a liquid-water-equivalent depth rate, m s^-1.
+        fluxes = bulk_fluxes(
+            wind_speed,
+            state["surface_temperature"],
+            state["air_temperature"][0],
+            state["surface_specific_humidity"],
+            state["specific_humidity"][0],
+            air_density,
+            bulk_coefficient=self._c,
+            latent_heat=self._l,
+            beta=beta_factor,
+        )
+        evaporation_rate = fluxes["evaporation_rate"]
         diagnostics["evaporation_rate"] = evaporation_rate
 
-        surface_upward_latent_heat_flux = self._l * evaporative_mass_flux
-        cp = get_constant(
-            "heat_capacity_of_dry_air_at_constant_pressure", "J kg^-1 K^-1"
-        )
-        surface_upward_sensible_heat_flux = (
-            air_density
-            * cp
-            * self._c
-            * wind_speed
-            * (state["surface_temperature"] - state["air_temperature"][0])
-        )
+        surface_upward_latent_heat_flux = fluxes["latent_heat_flux"]
+        surface_upward_sensible_heat_flux = fluxes["sensible_heat_flux"]
         diagnostics["surface_upward_sensible_heat_flux"] = (
             surface_upward_sensible_heat_flux
         )
