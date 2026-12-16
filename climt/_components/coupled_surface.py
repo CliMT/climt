@@ -170,6 +170,15 @@ class CoupledSurface(object):
             the component taken from a file rather than from the state.
     """
 
+    def __new__(cls, *args, **kwargs):
+        """``CoupledSurface([Surface(...), ...])``, a list or tuple, builds the list
+        form (``climt._components.surfaces``), which owns every surface type; any
+        other first argument builds this one-surface wrapper."""
+        if cls is CoupledSurface and args and isinstance(args[0], (list, tuple)):
+            from .surfaces import _MultiSurface
+            return _MultiSurface(*args, **kwargs)
+        return super(CoupledSurface, cls).__new__(cls)
+
     def __init__(self, component, interval=timedelta(hours=1), area_type="sea",
                  prescribed=None):
         if not isinstance(interval, timedelta) or interval <= timedelta(0) \

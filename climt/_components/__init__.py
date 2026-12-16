@@ -23,6 +23,7 @@ from .slab_surface import SlabSurface
 from .codron_ocean import CodronOcean
 # Coupling helpers, not components: kept out of __all__, which list_components reads.
 from .coupled_surface import CoupledSurface, MonthlyClimatology  # noqa: F401
+from .surfaces import Surface  # noqa: F401
 from .surface_ice import IceSheet
 from .surface_layer_diagnostics import SurfaceLayerDiagnostics
 from .socrates import SocratesLongwave, SocratesShortwave
