@@ -7,6 +7,11 @@ floating-point operation order matches BucketHydrology exactly.
 import numpy as np
 from sympl import get_constant
 
+#: d(sensible + latent upward heat flux)/d(surface temperature), W m^-2 K^-1: the
+#: input of the snow/ice/soil columns that couple their skin implicitly
+#: (:class:`climt._core.snow_ice_column.Flux` ``coefficient``).
+TURBULENT_FLUX_DERIVATIVE = "surface_upward_turbulent_heat_flux_derivative"
+
 
 def lowest_level_wind_speed(northward_wind, eastward_wind):
     """Wind speed |v| from lowest-level wind components, m s^-1."""
@@ -57,3 +62,23 @@ def bulk_fluxes(wind_speed, surface_temperature, air_temperature,
         "evaporative_mass_flux": evaporative_mass_flux,
         "evaporation_rate": evaporation_rate,
     }
+
+
+def bulk_flux_derivatives(wind_speed, air_density, saturation_humidity_derivative,
+                          bulk_coefficient=0.0011, latent_heat=None, beta=1.0):
+    """d/d(surface temperature) of ``bulk_fluxes``' sensible and latent heat fluxes.
+
+    Same arguments and defaults as ``bulk_fluxes``, with
+    ``saturation_humidity_derivative`` = d(surface specific humidity)/dT in
+    kg kg^-1 K^-1 (the surface humidity being saturation at the surface
+    temperature). Returns ``(d sensible/dT, d latent/dT)`` in W m^-2 K^-1: the
+    bulk formula is linear in the surface temperature and in the surface
+    humidity, so these are exact for the sensible flux and first order for the
+    latent one.
+    """
+    if latent_heat is None:
+        latent_heat = get_constant("latent_heat_of_condensation", "J kg^-1")
+    cp = get_constant(
+        "heat_capacity_of_dry_air_at_constant_pressure", "J kg^-1 K^-1")
+    exchange = air_density * bulk_coefficient * wind_speed
+    return exchange * cp, latent_heat * beta * exchange * saturation_humidity_derivative

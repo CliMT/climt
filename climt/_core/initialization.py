@@ -945,6 +945,11 @@ default_values = {
         "units": "W m^-2",
         "domain": "surface",
     },
+    "surface_upward_turbulent_heat_flux_derivative": {
+        "value": 0.0,
+        "units": "W m^-2 K^-1",
+        "domain": "surface",
+    },
     "surface_downward_eastward_stress": {
         "value": 0.0,
         "units": "N m^-2",

@@ -1698,3 +1698,102 @@ def test_user_guide_configurations_run(monkeypatch):
         assert surface.state_on_boundary(), i
         assert surface.interface_residual is not None and abs(surface.interface_residual) < 1e-12, i
         assert np.isfinite(values(names["state"]["surface_temperature"])).all(), i
+
+
+# --- implicit land-ice skin ------------------------------------------------------------------
+
+
+def _windy_polar_night(state, ice, wind=40.0):
+    """Strong wind, dry air at 265 K over ice at 250 K, no sun: the explicit skin's error
+    grows by about (dF/dTs) dz / k ~ 1.4 per step here."""
+    state["eastward_wind"].values[...] = wind
+    state["northward_wind"].values[...] = 0.0
+    state["air_temperature"].values[0] = 265.0
+    state["specific_humidity"].values[0] = 0.0
+    for name, value in zip(RAD, (0.0, 0.0, 200.0, 200.0)):
+        set_radiation(state, where=ice, value=value)
+        arr = state[name]
+        view = np.moveaxis(arr.values, list(arr.dims).index("interface_levels"), -1)
+        view[ice] = value
+
+
+def _land_ice_run(implicit, steps=40):
+    state, sea, land, ice = earth_state()
+    add_land_ice(state)
+    _windy_polar_night(state, ice)
+    ice_surface = (Surface(LandIceSurface(implicit_fluxes=True), "land_ice", fluxes="model")
+                   if implicit else Surface(LandIceSurface(), "land_ice"))
+    surface = CoupledSurface([Surface(slab(), "sea"),
+                              Surface(BucketHydrology(), "land", fluxes="model"), ice_surface])
+    state.update(surface.prime(state, recompute=True))
+    history = []
+    try:
+        for _ in range(steps):
+            out = advance(state, surface)
+            history.append(values(out["surface_temperature"])[ice].copy())
+    except (ValueError, RuntimeError, FloatingPointError):
+        history.append(np.full(int(ice.sum()), np.nan))
+    return np.array(history), state, surface, ice
+
+
+def test_explicit_land_ice_skin_is_unstable_here():
+    """The setup of the next test does make the old explicit skin blow up."""
+    history, *_ = _land_ice_run(implicit=False)
+    assert not np.all(np.isfinite(history)) or np.max(np.abs(history - 257.5)) > 100.0
+
+
+def test_implicit_land_ice_skin_is_stable_in_strong_wind():
+    history, *_ = _land_ice_run(implicit=True)
+    assert np.all(np.isfinite(history))
+    assert np.all((history > 249.0) & (history < 265.0))
+    # warms towards the air without overshooting back and forth
+    steps = np.diff(history, axis=0)
+    assert np.all(steps > -1e-9)
+
+
+def test_implicit_land_ice_fluxes_are_the_fluxes_the_ice_used():
+    """Energy: the ice is stepped with exactly the turbulent fluxes the atmosphere gets.
+    Stepping the explicit LandIceSurface with the returned fluxes gives the same column."""
+    state, sea, land, ice = earth_state()
+    add_land_ice(state)
+    _windy_polar_night(state, ice)
+    model = LandIceSurface(implicit_fluxes=True)
+    surface = CoupledSurface([Surface(slab(), "sea"),
+                              Surface(BucketHydrology(), "land", fluxes="model"),
+                              Surface(model, "land_ice", fluxes="model")])
+    state.update(surface.prime(state, recompute=True))
+    before = copy.deepcopy(state)
+    out = advance(state, surface)
+    replay = dict(view_like(before, ice, "land_ice"))
+    for name in (SH, LH):
+        replay[name] = out[name]
+    replay["time"] = before["time"]
+    _, explicit = LandIceSurface()(replay, DT)
+    np.testing.assert_allclose(values(explicit["land_ice_column_temperature"]),
+                               values(out["land_ice_column_temperature"]), rtol=0, atol=1e-9)
+    np.testing.assert_allclose(values(explicit["surface_temperature"])[ice],
+                               values(out["surface_temperature"])[ice], rtol=0, atol=1e-9)
+    # evaporation is the latent heat flux's water, as in the bulk formula
+    rho_w = sympl.get_constant("density_of_liquid_water", "kg m^-3")
+    latent_heat = sympl.get_constant("latent_heat_of_condensation", "J kg^-1")
+    np.testing.assert_allclose(values(out[EVAP])[ice] * rho_w * latent_heat,
+                               values(out[LH])[ice], rtol=1e-12, atol=0)
+    # the fluxes are the bulk formula linearised about the old surface temperature
+    # (slope here by an independent finite difference of the same formula)
+    old_bulk = expected_bulk(before)
+    nudged = copy.deepcopy(before)
+    nudged["surface_temperature"].values[...] += 0.01
+    slope = {name: (expected_bulk(nudged)[name] - old_bulk[name]) / 0.01 for name in (SH, LH)}
+    change = (values(out["surface_temperature"]) - values(before["surface_temperature"]))[ice]
+    assert np.all(change > 1.0)                 # the skin did move, so the check means something
+    for name in (SH, LH):
+        np.testing.assert_allclose(values(out[name])[ice],
+                                   old_bulk[name][ice] + slope[name][ice] * change,
+                                   rtol=1e-3, err_msg=name)
+
+
+@pytest.mark.parametrize("fluxes", ["bulk", "state"])
+def test_model_computing_its_own_fluxes_must_be_fluxes_model(fluxes):
+    """Else the atmosphere would get other fluxes than the ones the model used: a leak."""
+    with pytest.raises(ValueError, match="fluxes='model'"):
+        Surface(LandIceSurface(implicit_fluxes=True), "land_ice", fluxes=fluxes)

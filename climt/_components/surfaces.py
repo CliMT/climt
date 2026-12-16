@@ -215,6 +215,8 @@ class Surface(object):
             raise TypeError("Surface: state_names must map str to str")
         if fluxes == "model":
             _check_model_fluxes(model)
+        else:
+            _check_not_own_fluxes(model, fluxes)
         if name is None:
             if isinstance(where, str):
                 name = where
@@ -254,6 +256,19 @@ def _check_model_fluxes(model):
         raise ValueError(
             "Surface: a fluxes='model' surface is stepped on the atmosphere itself, but {} "
             "takes {} as input".format(type(model).__name__, ", ".join(taken)))
+
+
+def _check_not_own_fluxes(model, fluxes):
+    """A model that computes its own turbulent fluxes (reports them, does not take them)
+    must be ``fluxes="model"``: else the atmosphere would get other fluxes than the ones
+    the model used, and energy and water would leak."""
+    reported = set(model.diagnostic_properties) | set(getattr(model, "output_properties", {}))
+    if (all(name in reported for name in TURBULENT_FLUXES)
+            and not any(name in model.input_properties for name in TURBULENT_FLUXES)):
+        raise ValueError(
+            "Surface: {} computes its own turbulent fluxes, so it must be fluxes='model' "
+            "(got fluxes={!r}): the atmosphere must get the fluxes the model used".format(
+                type(model).__name__, fluxes))
 
 
 def _kind(model):

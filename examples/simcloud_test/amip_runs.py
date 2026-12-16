@@ -817,7 +817,9 @@ def build_surface(ocean, radiation='rrtmg'):
     `ocean` (from build_ocean) on the sea, BucketHydrology on land, LandIceSurface
     on Antarctica and Greenland.
 
-    BucketHydrology computes its own fluxes (evaporation limited by soil moisture).
+    The land ice computes its own fluxes and couples its skin implicitly (the
+    explicit skin is unstable in strong wind: tune_1 crashed on day 58 over
+    Greenland); the atmosphere gets the fluxes it applied. BucketHydrology computes its own fluxes (evaporation limited by soil moisture).
     Its latent heat is the one SimpleBoundaryLayer converts the latent heat flux
     with, so the water that leaves the soil is the water the atmosphere gets.
     Grey runs have no surface albedos for the land ice to set.
@@ -827,7 +829,8 @@ def build_surface(ocean, radiation='rrtmg'):
         ocean,
         Surface(BucketHydrology(soil_moisture_max=SOIL_MOISTURE_MAX, specific_latent_heat_of_water=latent_heat),
                 'land', fluxes='model'),
-        Surface(LandIceSurface(albedo_names=RRTMG_ALBEDOS if radiation == 'rrtmg' else ()), 'land_ice'),
+        Surface(LandIceSurface(albedo_names=RRTMG_ALBEDOS if radiation == 'rrtmg' else (), implicit_fluxes=True),
+                'land_ice', fluxes='model'),
     ])
 
 
