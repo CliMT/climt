@@ -284,6 +284,10 @@ def test_steady_state_implicit_grad():         # d(sum area*td)/d gm_diffusivity
 - [ ] **Step 5: Write the script.** Check it on the Task 4 smoke output: it writes a file that `--start-from` accepts. Run `--steady-state` with the smoke run's stress repeated for 12 months.
 - [ ] **Step 6: Commit.** `feat(codron-ocean): offline layer convergence and deep-layer steady state; ocean-ladder start files`. Then comment on #44.
 
+### Task 6b: `CoupledSurface` for every surface type (added 2026-12-16, Joy)
+
+Joy: one `CoupledSurface` should own all surface types (sea, land, land ice), not the ocean alone; today the Earth driver calls `BucketHydrology` and `LandIceColumns` directly. Land and land ice step on the atmosphere timestep and need forcing beyond net heat flux and stress (precipitation, snowfall), so this needs a short design (brainstorm with Joy) before code. Must land before Task 9 freezes the atmosphere. The ocean-only API (`CoupledSurface(component, interval, area_type, prescribed)`) used by Tasks 4–6 stays valid as the one-surface case.
+
 ### Task 7: JAX SimCloud (issue #45, O6)
 
 **Files:**
