@@ -22,6 +22,10 @@ Unreleased
   longer lag the surface by a step, and the latent heat of the land is now the
   boundary layer's. Results change slightly for every ``--ocean`` choice.
 
+* **Fix** — ``SecondBEST`` reports ``evaporation_rate`` in m s⁻¹ of liquid water, as
+  ``BucketHydrology`` and ``bulk_fluxes`` do. It was divided by the density of air
+  and so about 800 times too large. Its heat fluxes and soil are unchanged.
+
 * **Changed** — the shared ``bulk_fluxes`` formula (``climt._core.surface_fluxes``)
   uses climt's constants and returns ``evaporation_rate`` in m s⁻¹ of liquid
   water. This changes the fluxes of ``DataOcean(compute_fluxes=True)`` slightly.

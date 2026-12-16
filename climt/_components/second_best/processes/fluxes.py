@@ -6,9 +6,9 @@ from sympl import get_constant
 class SurfaceFluxes:
     def __call__(self, drag, atmos, soil, soil_props, timestep):
         """Return a dict with ``sensible_heat_flux``, ``latent_heat_flux``,
-        ``momentum_flux``, ``evaporation`` and ``beta`` (the surface
-        evaporative-wetness factor in [0, 1], used to form the effective
-        surface humidity for screen-level diagnostics)."""
+        ``momentum_flux``, ``evaporation`` (m s^-1 of liquid water) and ``beta``
+        (the surface evaporative-wetness factor in [0, 1], used to form the
+        effective surface humidity for screen-level diagnostics)."""
         raise NotImplementedError
 
 
@@ -29,7 +29,8 @@ class BestSurfaceFluxes(SurfaceFluxes):
         W_Fu = soil["W_Fu"]
         c_u = C_Dh * U                         # soil conductance
         dq = soil["saturation_specific_humidity"] - atmos["air_specific_humidity"]
-        E_usP = rho * c_u * dq                 # potential evaporation rate
+        E_usP = rho * c_u * dq                 # potential evaporation, kg m^-2 s^-1
+        rho_w = get_constant("density_of_liquid_water", "kg/m^3")
         # exfiltration limit E_usmax (Eq. in Section 8) — clamp Theta to [0.01, 1]
         B = 4.0                                # placeholder overwritten below if given
         beta_u = np.clip(W_Lu, 0.0, 1.0)       # simplified when soil_props lacks B/K_H0
@@ -37,7 +38,6 @@ class BestSurfaceFluxes(SurfaceFluxes):
             B = soil_props["B"]
             K_H0 = soil_props["K_H0"]
             Theta = np.clip((W_Lu - 0.01) / max(1.0 - W_Fu, 1e-6), 1e-3, 1.0)
-            rho_w = get_constant("density_of_liquid_water", "kg/m^3")
             Xv = soil_props["porosity"]
             psi0 = soil_props["psi_0"]
             K_HD = (-4 * K_H0 * B * psi0 * rho_w * Xv * (1 - W_Fu)) / (np.pi * timestep)
@@ -46,8 +46,8 @@ class BestSurfaceFluxes(SurfaceFluxes):
             ratio = np.clip(E_usmax / E_usP, 0.0, 1.0) if abs(E_usP) > 1e-12 else 0.0
             beta_u = np.clip(frozen_term + ratio, 0.0, 1.0)
 
-        evaporation = beta_u * E_usP / rho     # m/s equivalent (per unit density)
-        lhf = Lv * rho * evaporation
+        evaporation = beta_u * E_usP / rho_w   # m s^-1 of liquid water
+        lhf = Lv * beta_u * E_usP
         u, v = atmos["u"], atmos["v"]
         momentum_flux = -rho * drag["C_Dm"] * U * np.array([u, v])
         return {"sensible_heat_flux": float(shf), "latent_heat_flux": float(lhf),

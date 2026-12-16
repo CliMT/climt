@@ -274,6 +274,14 @@ def test_config6_second_best_land():
         for name in (SH, LH):
             flux = values(out[name])
             assert np.all(np.isfinite(flux)) and np.all(flux[land] != 0.0), name
+        # evaporation_rate is liquid water, whichever model reports it: each flux is its own L
+        # (SecondBEST's Lv; the bulk formula's latent heat of condensation) times the water.
+        rho_w = sympl.get_constant("density_of_liquid_water", "kg m^-3")
+        for cells, name in ((land, "latent_heat_of_vaporization"),
+                            (sea, "latent_heat_of_condensation")):
+            latent_heat = sympl.get_constant(name, "J kg^-1")
+            np.testing.assert_allclose(values(out[EVAP])[cells] * rho_w * latent_heat,
+                                       values(out[LH])[cells], rtol=1e-12, atol=0)
         soil = values(out["soil_temperature"])
         assert np.all(soil[-1][land] != before["soil_temperature"][-1][land])   # top level
         np.testing.assert_array_equal(soil[:, ~land], before["soil_temperature"][:, ~land])
