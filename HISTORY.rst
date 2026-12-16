@@ -7,7 +7,7 @@ Unreleased
 
 * **New feature** — ``SimCloud`` has a JAX kernel (``simcloud_jax``), selected
   when the state holds ``jax.Array`` values (64-bit required). It agrees with the
-  NumPy reference ``simcloud_core`` to 1e-12, stratocumulus levels included. Its
+  NumPy reference ``simcloud_core`` to 1e-12 (relative for ``q_sat`` above 1 kg/kg), stratocumulus levels included. Its
   tunable numbers (``qcl_val``, ``park_a``, ``linear_a_surf`` and the rest) are
   traced, so cloud fields can be differentiated with respect to them, and
   changing them does not recompile; the physical constants and

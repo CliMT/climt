@@ -230,3 +230,16 @@ def test_component_selects_jax(use_omega):
         np.testing.assert_allclose(np.asarray(got[name]), np.asarray(expected[name]),
                                    rtol=0, atol=1e-12, err_msg=name)
     assert np.any(np.asarray(got["cloud_area_fraction_in_atmosphere_layer"]) > 0)
+
+
+def test_nan_column_propagates_like_reference():
+    """A NaN temperature column gives NaN cloud fraction in the low-cloud levels, as in
+    simcloud_core, rather than a finite low cloud."""
+    params = SimCloud().params
+    cols = random_columns(n=4)
+    cols["T"] = cols["T"].copy()
+    cols["T"][:, 1] = np.nan
+    expected = reference(cols, params)["cloud_fraction"][:, 1]
+    got = np.asarray(jax_kernel(cols, params)["cloud_fraction"])[:, 1]
+    np.testing.assert_array_equal(np.isnan(got), np.isnan(expected))
+    assert np.any(np.isnan(expected))

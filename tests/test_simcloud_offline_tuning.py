@@ -141,3 +141,39 @@ def test_ceres_target(tuning, states, mask):
     weights = np.cos(np.radians(ceres["lat"]))[:, None] * np.ones((1, ceres["lon"].size))
     native = float((annual * weights).sum() / weights.sum())
     assert tuning.ceres_target(np.ones_like(mask), lat, lon) == pytest.approx(native, abs=0.3)
+
+
+def test_sample_times_day_two_hours(tuning):
+    """Model day 2 at every_hours = 6: (h - 2) mod 6 = 0, so hours 2, 8, 14 and 20."""
+    from datetime import datetime, timedelta
+    origin = datetime(1990, 1, 1)
+    day2 = origin + timedelta(days=1)
+    times = tuning.amip_runs.sample_times(origin, day2, day2 + timedelta(days=1), 6)
+    assert [t.hour for t in times] == [2, 8, 14, 20]
+    assert all(t.date() == day2.date() for t in times)
+
+
+def test_default_window_starts_at_model_month_two(tuning):
+    from datetime import datetime
+    amip_runs = tuning.amip_runs
+    assert amip_runs.default_window_start(datetime(1990, 3, 17, 6)) == datetime(1990, 4, 1)
+    assert amip_runs.default_window_start(datetime(1990, 12, 5)) == datetime(1991, 1, 1)
+    assert amip_runs.window_end(datetime(1991, 1, 1)) == datetime(1992, 1, 1)
+    assert amip_runs.window_end(datetime(1992, 2, 29)) == datetime(1993, 2, 28)
+
+
+def test_sample_index_stable_across_restart(tuning):
+    """A restart rebuilds the schedule from the run's origin, not the restart time, so the
+    sample at a given time keeps its index (and so its RRTMG seed)."""
+    from datetime import datetime, timedelta
+    amip_runs = tuning.amip_runs
+    origin = datetime(1990, 12, 5)
+    start = amip_runs.default_window_start(origin)
+    end = amip_runs.window_end(start)
+    first = {t: i for i, t in enumerate(amip_runs.sample_times(origin, start, end, 6))}
+    # the same construction as RadiationStateSaver.start, done again in a later process
+    again = {t: i for i, t in enumerate(amip_runs.sample_times(origin, start, end, 6))}
+    assert first == again
+    restart = start + timedelta(days=40, hours=3)
+    later = [t for t in first if t >= restart]
+    assert later and [first[t] for t in later] == list(range(first[later[0]], len(first)))

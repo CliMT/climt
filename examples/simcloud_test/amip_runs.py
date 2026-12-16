@@ -1116,7 +1116,10 @@ class SampleHook:
     def arm(self, seed=None):
         self.armed, self.seed, self.inputs, self.outputs = True, seed, None, None
 
-    def __call__(self, state, timestep=None):     # UpdateFrequencyWrapper passes a timestep; ours take none
+    # UpdateFrequencyWrapper passes a timestep; ours take none. timestep=None also lets
+    # the hook pass sympl's duck-typed isinstance check in the composite, which would
+    # otherwise raise at construction.
+    def __call__(self, state, timestep=None):
         if not self.armed:
             return self.component(state)
         self.armed = False
@@ -1129,6 +1132,8 @@ class SampleHook:
         return self.outputs
 
     def __getattr__(self, item):
+        if item == 'component':       # not yet set (deepcopy, unpickling): no recursion
+            raise AttributeError(item)
         return getattr(self.component, item)
 
 
@@ -1138,6 +1143,11 @@ def window_end(start):
         return start.replace(year=start.year + 1)
     except ValueError:
         return start.replace(year=start.year + 1, day=28)
+
+
+def default_window_start(origin):
+    """The start of model month 2: the first of the calendar month after `origin`'s."""
+    return datetime.datetime(origin.year + origin.month // 12, origin.month % 12 + 1, 1)
 
 
 def sample_times(origin, start, end, every_hours):
@@ -1192,7 +1202,7 @@ class RadiationStateSaver:
         """`origin`: the time the run (not this process) started; `start_day`: the window
         opens this many days after it (None: at the start of model month 2)."""
         if start_day is None:
-            start = datetime.datetime(origin.year + origin.month // 12, origin.month % 12 + 1, 1)
+            start = default_window_start(origin)
         else:
             start = origin + timedelta(days=start_day)
         end = window_end(start)
@@ -1236,6 +1246,9 @@ class RadiationStateSaver:
         shortwave, longwave = self.hooks['shortwave'], self.hooks['longwave']
         if shortwave.armed or longwave.armed:
             raise RuntimeError(f"radiation states: RRTMG was not evaluated at the sample time {time}")
+        if simcloud_inputs is None:
+            raise RuntimeError(f"radiation states: SimCloud was not evaluated at the step before "
+                               f"the sample time {time}")
         radiation_inputs = dict(shortwave.inputs)
         for name, field in longwave.inputs.items():
             if name in radiation_inputs and not np.array_equal(radiation_inputs[name].values, field.values):
@@ -1263,6 +1276,10 @@ class RadiationStateSaver:
                 nc.createVariable('sample_index', 'i8', ('sample',))
                 for name, field in self.geography.items():
                     self._variable(nc, nc, name, field, ())[:] = self._values(field)
+            # Every sample of a file has the same variables: the components' input
+            # properties are fixed for the run.
+            assert all(set(fields) == set(nc.groups[name].variables)
+                       for name, fields in groups.items() if name in nc.groups), path
             indices = list(nc['sample_index'][:])
             i = indices.index(index) if index in indices else len(indices)
             nc['sample_index'][i] = index

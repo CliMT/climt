@@ -80,9 +80,18 @@ def sample_files(states_dir):
 
 
 def run_attributes(states_dir):
-    """The run's settings recorded in the files: qcl_val, seed_base, solar_constant, window, ..."""
-    with netCDF4.Dataset(sample_files(states_dir)[0]) as nc:
-        return {name: nc.getncattr(name) for name in nc.ncattrs()}
+    """The run's settings recorded in the files: qcl_val, seed_base, solar_constant, window, ...
+    Raises ValueError if the files disagree on the settings that must be one run's."""
+    files = sample_files(states_dir)
+    with netCDF4.Dataset(files[0]) as nc:
+        attributes = {name: nc.getncattr(name) for name in nc.ncattrs()}
+    for path in files[1:]:
+        with netCDF4.Dataset(path) as nc:
+            for name in ("qcl_val", "seed_base", "solar_constant", "every_hours", "run_output_directory"):
+                if nc.getncattr(name) != attributes[name]:
+                    raise ValueError(f"{path}: {name} = {nc.getncattr(name)!r}, but "
+                                     f"{files[0]} has {attributes[name]!r}")
+    return attributes
 
 
 def saved_geography(states_dir):

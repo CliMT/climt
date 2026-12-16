@@ -34,7 +34,9 @@ _NUMBER_FIELDS = ("linear_a_surf", "linear_a_top", "linear_power", "p_ref",
 
 SimCloudNumbers = NamedTuple("SimCloudNumbers", [(name, float) for name in _NUMBER_FIELDS])
 SimCloudNumbers.__doc__ = ("Traced part of ``SimCloudParams``: the tunable floats, as "
-                           "floats or JAX scalars, so gradients with respect to them exist.")
+                           "floats or JAX scalars, so gradients with respect to them exist. "
+                           "reff_liq and reff_ice are carried but the kernel's outputs do "
+                           "not use them; the component reads self.reff_liq and self.reff_ice.")
 
 SimCloudConstants = NamedTuple("SimCloudConstants", [
     (name, bool if name == "do_add_stratocumulus" else float)
@@ -147,8 +149,10 @@ def _low_cloud_fraction(t0, p0, rh0, q0, ps, t700, p700, n, c):
     zinv = jnp.clip(-lts / g_700 + z700 + 2750.0 * (g_lcl / g_700), zlcl, zlcl + 2750.0)
     f_fd_lowcloud = jnp.clip(q0 / n.qv_surface_lowcloud, 0.15, 1.0)
     # sqrt has an infinite derivative at 0 (saturated surface air, zlcl = 0).
+    # ~(product <= 0) rather than product > 0, so a NaN product stays NaN, as
+    # in the NumPy reference.
     product = zinv * jnp.maximum(zlcl, 0.0)
-    positive = product > 0.0
+    positive = ~(product <= 0.0)
     root = jnp.where(positive, jnp.sqrt(jnp.where(positive, product, 1.0)), 0.0)
     elf = f_fd_lowcloud * (1.0 - root / 2750.0)
     return jnp.clip(n.park_a * elf + n.park_b, 0.0, 1.0)
