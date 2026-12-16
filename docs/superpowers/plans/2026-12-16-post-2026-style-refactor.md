@@ -8,7 +8,7 @@
 
 **Tech Stack:** Python 3.10–3.12, numpy, numba (optional; `climt/_core/backend.py:jit_compile`), JAX (optional ports), sympl, pytest, ruff.
 
-**Spec:** No separate spec. The review that motivates this plan is the "Why" section below. The style rules this plan writes down are Task 6.
+**Spec:** No separate spec. The review that motivates this plan is the "Why" section below. The style rules this plan writes down are Task 8.
 
 ## Why (the review this plan argues from)
 
@@ -18,14 +18,22 @@ Sampled on 2026-12-16: `grid_scale_condensation.py` and `emanuel/component.py` (
 - **Test-only copies of the physics.** `sundqvist_condensation.py:502-766` repeats the jit kernels as `_cover_sbk89_py`, `_liquid_fraction_and_slope_py`, `_supersat_guard_layer_py` and `_sundqvist_step_numpy`. Only `tests/test_sundqvist_condensation.py` uses them. The magic numbers 250, 268 and 233 appear 10 times in the file because of this.
 - **Long kernels.** Examples: `_step5_and_6_column` (Sundqvist; nested `use_*` switches and the literals 250, 268, 233, 17, 18, 0.15, 1.07); `_boundary_layer_kernel` (168 lines, 25 arguments); `sundqvist_condensation.py` (1040 lines in one file).
 - **No enforced gate.** flake8 runs with `max-line-length = 150` and no complexity rule.
+- **Constants written by hand.** Numeric literals inside functions (ignoring 0, 1, 2, 0.5 and a few round numbers): `emanuel/kernel_jax.py` 84, `simcloud/component.py` 78, `emanuel/pure_python_v3.py` 40, `sundqvist_condensation.py` 29, `simple_boundary_layer/component.py` 7 (all 0.608). The pre-2026 `grid_scale_condensation.py` has 4, all coefficients of the Bolton fit. Emanuel's `lf=333550.0, t_min=233.15, t_max=268.15` appear as keyword defaults in five signatures across the numba and JAX files, and again in `__init__`. The component passes them explicitly, so the defaults are dead code, but they silently cover any caller that forgets to pass them.
 
-**Not a problem, so this plan keeps them:** the numba/JAX twins (`kernel_jax.py`, `simcloud/kernels_jax.py`). They exist for differentiability and are parity-tested. The NumPy `simcloud_core` beside `simcloud_kernel` is also kept: it is the runtime path when numba is absent (Pyodide). The rule Task 6 writes down: *a second implementation of the same physics stays only if it runs in production on some backend, and then it carries a parity test. A copy kept only for tests, or a superseded version, is deleted and its outputs are frozen as golden fixtures.*
+**Not a problem, so this plan keeps them:** the numba/JAX twins (`kernel_jax.py`, `simcloud/kernels_jax.py`). They exist for differentiability and are parity-tested. The NumPy `simcloud_core` beside `simcloud_kernel` is also kept: it is the runtime path when numba is absent (Pyodide). The rule Task 8 writes down: *a second implementation of the same physics stays only if it runs in production on some backend, and then it carries a parity test. A copy kept only for tests, or a superseded version, is deleted and its outputs are frozen as golden fixtures.*
 
 ## Global Constraints
 
 - **Gate:** start only when `feature/ocean-ladder` (which carries the Codron ocean) and `feature/unified-spectral` (the SOCRATES builder) are both merged into `develop`. Task 0 checks this.
-- Do not touch `climt/_components/sea_ice/` until `feature/sea-ice-itd` has landed. Do not touch `build_column_model` either.
-- Outputs must not change. Golden comparisons use `rtol=1e-12, atol=1e-14`, unless a task states otherwise.
+- Do not touch `climt/_components/sea_ice/` until `feature/sea-ice-itd` has landed. Task 1 changes a constant that sea ice reads and regenerates its test cache, but does not edit its code. Do not touch `build_column_model` either.
+- Outputs must not change. Golden comparisons use `rtol=1e-12, atol=1e-14`. The one exception is the re-record commit described below.
+- **Constants fall into four groups, each with its own treatment.**
+  1. Physical constants → `sympl.get_constant`.
+  2. Coefficients of a cited closed-form fit → stay inline, in the one function that implements the fit.
+  3. Empirical or tunable parameters → fields of the component's `params` NamedTuple, with a citation.
+  4. Numerical tolerances and iteration limits → named module constants, each with a one-line comment.
+- **273.15 in a fit is a °C conversion, not a freezing point.** Every 273.15 in the target files sits inside, or feeds, a saturation-vapour-pressure fit written in °C, so it is group 2 and stays a literal. It is not replaced by `freezing_temperature_of_liquid_phase`, even after Task 1 sets that constant to 273.15: a planet file may change the freezing point, but it may not change the definition of °C. Where a 273.15 sits outside its fit function (for example `simcloud/component.py:295`), move the conversion into the fit function instead of naming the number.
+- **Re-recording fixtures.** Only a change to a physical constant may re-record fixtures, and this plan has two: Task 1 (climt's freezing temperature 273.0 → 273.15 K) and Task 6 (0.608 → Rv/Rd − 1 = 461.5/287 − 1 = 0.60801). Each goes in its own commit, re-records only the fixtures of the components it names, and states the largest relative change in the message. Every other commit must pass the existing fixtures unchanged.
 - Every refactored module keeps working with numba absent (the `py310-pure` tox environment).
 - No mass reformatting (`ruff format` is not run). Only lines a task changes are restyled, so the blame history stays readable.
 - Environment: run the full suite in conda env `climt-dev` with `PYTHONPATH=$PWD` (inside a worktree), and always pass `--deselect tests/test_hd209458b_reproduction.py`.
@@ -33,11 +41,11 @@ Sampled on 2026-12-16: `grid_scale_condensation.py` and `emanuel/component.py` (
 
 ## Review Focus
 
-1. **Golden fixtures that test nothing.** A golden recorded from a state where convection or condensation never fires would pass for any refactor. Every golden case asserts that some output is nonzero (Task 1).
-2. **Memory across calls.** `SundqvistCondensation` with `closure="sbk89"` keeps the previous step's state (`reset_memory`, the moisture-supply terms). A single-call golden would miss a bug in moving that memory. Golden cases call the component three times in a row (Task 1).
-3. **Runs without numba.** After the Sundqvist twin is deleted, the no-numba path is the `.py_func` of the jit kernels. A test runs the component with numba disabled (Task 4).
-4. **Numba compile of split kernels.** Helpers taken out of a `parallel=True` kernel must themselves be `@jit_compile`, or numba fails on the first call. The golden test runs the compiled path whenever numba is installed (Tasks 4 and 5).
-5. **Private imports elsewhere in the repo.** Examples, notebooks and `scripts/experiments/` may import `climt._components.sundqvist_condensation` or `emanuel.pure_python_v3`. Each move task greps the whole repo, not only `climt/` and `tests/` (Tasks 3 and 4).
+1. **Golden fixtures that test nothing.** A golden recorded from a state where convection or condensation never fires would pass for any refactor. Every golden case asserts that some output is nonzero (Task 2).
+2. **Memory across calls.** `SundqvistCondensation` with `closure="sbk89"` keeps the previous step's state (`reset_memory`, the moisture-supply terms). A single-call golden would miss a bug in moving that memory. Golden cases call the component three times in a row (Task 2).
+3. **Runs without numba.** After the Sundqvist twin is deleted, the no-numba path is the `.py_func` of the jit kernels. A test runs the component with numba disabled (Task 5).
+4. **A fixture re-recorded to hide a change.** An implementer who hits a golden failure while moving a constant may be tempted to re-record. Only the Task 1 freezing-point commit and the Task 6 0.608 commit may re-record. For Task 1, the reviewer checks that the failing caches belong only to the components that read the freezing temperature. The reviewer checks that its stated relative change is about the expected size: (0.60801 − 0.608) · q / (1 + 0.608 q) is under 1e-5 for q ≤ 0.03 (Tasks 1, 6, 9).
+5. **Private imports elsewhere in the repo.** Examples, notebooks and `scripts/experiments/` may import `climt._components.sundqvist_condensation` or `emanuel.pure_python_v3`. Each move task greps the whole repo, not only `climt/` and `tests/` (Tasks 4 and 5).
 
 ---
 
@@ -62,25 +70,74 @@ Run `wc -l` on `climt/_components/sundqvist_condensation.py`, `climt/_components
 - [ ] **Step 4: Run the full suite as the baseline**
 
 Run: `conda run -n climt-dev env PYTHONPATH=$PWD python -m pytest tests -x -q --deselect tests/test_hd209458b_reproduction.py`
-Expected: all pass. Record the pass/skip counts in the commit message of Task 1.
+Expected: all pass. Record the pass/skip counts in the commit message of Task 1, the first commit.
 
-### Task 1: Golden outputs for every refactor target
+### Task 1: Override sympl where its default is plainly wrong for climt
+
+sympl's `freezing_temperature_of_liquid_phase` is 273.0 K, and climt inherits it (`climt.get_constant` gives 273.0). climt's own `earth.toml` uses 273.15 K for the same physical quantity (`freezing_point_of_condensible`). Three components read the 273.0 value: `land_ice/component.py:319`, `sea_ice/component.py:325` and `second_best/processes/subsurface.py:71`. This task records the new value before Task 2 records the golden outputs, so the goldens already carry it.
+
+**Files:**
+- Modify: `climt/__init__.py:72-74` (add one `sympl.set_constant` line beside the existing three overrides)
+- Create: `tests/test_constants.py`
+- Modify: `tests/cached_component_output/` (only the cache files of the components above)
+
+**Interfaces:**
+- Produces: `get_constant("freezing_temperature_of_liquid_phase", "degK") == 273.15` after `import climt`.
+
+- [ ] **Step 1: Write the failing test**
+
+```python
+def test_freezing_temperature_is_273_15():
+    import climt
+    assert float(climt.get_constant("freezing_temperature_of_liquid_phase", "degK")) == 273.15
+
+def test_freezing_temperature_matches_earth_condensible():
+    import climt
+    assert float(climt.get_constant("freezing_temperature_of_liquid_phase", "degK")) == float(
+        climt.get_constant("freezing_point_of_condensible", "degK"))
+```
+
+Run: `python -m pytest tests/test_constants.py -q`. Expected: both FAIL (273.0).
+
+- [ ] **Step 2: Add the override**
+
+Add `sympl.set_constant("freezing_temperature_of_liquid_phase", 273.15, "degK")` in `climt/__init__.py`, next to `heat_capacity_of_sea_water`. Comment: sympl's 273.0 differs from climt's `earth.toml`.
+
+- [ ] **Step 3: Re-record only what moved**
+
+Run: `python -m pytest tests/test_components.py -q`. Expected: failures only in `TestLandIce`, `TestSeaIce`, `TestSecondBEST` and, if it reads the constant, `TestIceSheet*`; any other failure means another path reads the constant, so stop and report it. Print the largest absolute change per output, delete just those cache files and rerun to regenerate them (`ComponentBase.get_cached_output` writes a missing cache).
+
+- [ ] **Step 4: Check the rest of the overrides list**
+
+Compare each sympl default that climt components read (`git grep -ho 'get_constant("[a-z_]*"' climt | sort -u`) with `earth.toml` and the other `climt.set_constant` calls. Fix in this task only a value that disagrees with another climt source for the *same* quantity, as this one does. List any other doubtful value in the commit message, without changing it.
+
+- [ ] **Step 5: Run the full suite and commit**
+
+Run the full suite as in Task 0, Step 4. If `feature/sea-ice-itd` is still open, tell its owner that the freezing point moved by 0.15 K.
+
+```bash
+git add climt/__init__.py tests/test_constants.py tests/cached_component_output
+git commit -m "fix(constants): freezing temperature 273.15 K, matching earth.toml (max change <stated>)"
+```
+
+### Task 2: Golden outputs for every refactor target
 
 **Files:**
 - Create: `tests/states.py`, which holds the shared state builders, moved here
 - Create: `tests/test_golden_outputs.py`
 - Create: `tests/golden/*.npz` (written by record mode)
-- Modify: `tests/test_emanuel_v3_parity.py` and `tests/test_sundqvist_condensation.py`, which now import the builders from `tests/states.py`
+- Modify: `tests/test_emanuel_v3_parity.py`, `tests/test_sundqvist_condensation.py` and `tests/test_simcloud_components.py`, which now import the builders from `tests/states.py`
 
 **Interfaces:**
 - Produces: `tests.states.emanuel_state(nlev: int, ncol: int, moisture_type: str) -> dict`. This is `create_test_state` from `test_emanuel_v3_parity.py`, moved without change.
 - Produces: `tests.states.emanuel_python_state(state: dict) -> dict[str, np.ndarray]`. It builds the hPa, `(nlev, ncol)` dict that `test_emanuel_v3_parity.py:46-55` builds inline.
 - Produces: `tests.states.sundqvist_default_params(**overrides)`, `tests.states.sundqvist_multi_regime_columns(params)` and `tests.states.sundqvist_column_state(...)`. These are `_default_params`, `_make_multi_regime_columns` and `_make_column_state`, moved without change.
+- Produces: `tests.states.simcloud_moist_state(components, nx=8, ny=6, nz=20, seed=0)`. This is `moist_state` from `test_simcloud_components.py`, moved without change.
 - Produces: `tests.test_golden_outputs.check_golden(name: str, outputs: dict[str, np.ndarray], rtol=1e-12, atol=1e-14) -> None`. When `CLIMT_RECORD_GOLDEN=1` it writes `tests/golden/{name}.npz`. Otherwise it loads the file, asserts the same key set, and runs `assert_allclose` on each key.
 
 - [ ] **Step 1: Move the builders into `tests/states.py` and repoint the two test files**
 
-Run: `python -m pytest tests/test_emanuel_v3_parity.py tests/test_sundqvist_condensation.py -q`
+Run: `python -m pytest tests/test_emanuel_v3_parity.py tests/test_sundqvist_condensation.py tests/test_simcloud_components.py -q`
 Expected: same pass count as the baseline.
 
 - [ ] **Step 2: Write `tests/test_golden_outputs.py`**
@@ -90,30 +147,32 @@ Golden cases. Each one flattens tendencies and diagnostics into one dict with ke
 | name | what runs | non-trivial assertion |
 |---|---|---|
 | `emanuel_python_{ncol}_{moisture}` for ncol ∈ {1, 4}, moisture ∈ {moist, dry, unstable} | `EmanuelConvectionPython().array_call(emanuel_python_state(emanuel_state(30, ncol, m)), timedelta(minutes=15))` | over the `moist`/`unstable` cases, some temperature tendency ≠ 0 |
-| `emanuel_v1_reference_{ncol}_{moisture}` (same grid) | v1 `pure_python.EmanuelConvectionPython().array_call(...)`. **Record only**: the test is skipped once v1 is gone (Task 3), but the file is kept | as above |
+| `emanuel_v1_reference_{ncol}_{moisture}` (same grid) | v1 `pure_python.EmanuelConvectionPython().array_call(...)`. **Record only**: the test is skipped once v1 is gone (Task 4), but the file is kept | as above |
 | `sundqvist_{closure}` for closure ∈ {sbk89, equilibrium} | `SundqvistCondensation(closure=closure)` called 3 times in a row on `sundqvist_column_state` built from the multi-regime columns, 1200 s step. Golden of the third call | precipitation diagnostic > 0 in some column |
 | `sbl_{mode}` for mode ∈ {bulk, external, none} | `SimpleBoundaryLayer(surface_fluxes=mode)` on `climt.get_default_state` with a 2 K air–surface temperature difference; for `external`, sensible/latent fluxes set to 10 and 50 W m⁻² | some sensible-flux or wind-stress output ≠ 0 |
+| `simcloud` | `SimCloud()` on `simcloud_moist_state([SimCloud()])` | some cloud fraction > 0 |
 
 - [ ] **Step 3: Record the fixtures**
 
 Run: `CLIMT_RECORD_GOLDEN=1 python -m pytest tests/test_golden_outputs.py -q`, then `python -m pytest tests/test_golden_outputs.py -q`
-Expected: 17 `.npz` files in `tests/golden/` (6 + 6 + 2 + 3), and the second run passes.
+Expected: 18 `.npz` files in `tests/golden/` (6 + 6 + 2 + 3 + 1), and the second run passes.
 
 - [ ] **Step 4: Commit**
 
 ```bash
-git add tests/states.py tests/test_golden_outputs.py tests/golden tests/test_emanuel_v3_parity.py tests/test_sundqvist_condensation.py
-git commit -m "test: golden outputs for Emanuel, Sundqvist and SBL before the style refactor"
+git add tests/states.py tests/test_golden_outputs.py tests/golden tests/test_emanuel_v3_parity.py tests/test_sundqvist_condensation.py tests/test_simcloud_components.py
+git commit -m "test: golden outputs for Emanuel, Sundqvist, SBL and SimCloud before the style refactor"
 ```
 
-### Task 2: Ruff ratchet replaces flake8
+### Task 3: Ruff ratchet replaces flake8
 
 **Files:**
 - Modify: `pyproject.toml` (add `[tool.ruff]`), `tox.ini` (the `flake8` env becomes `lint`, running `ruff check climt`), `.github/workflows/python-package.yml:34-37` (lint step)
 - Modify: `setup.cfg` and `tox.ini` (delete the `[flake8]` sections)
+- Create: `scripts/literal_census.py`
 
 **Interfaces:**
-- Produces: the per-file-ignore list in `pyproject.toml`. Tasks 3–5 delete their own entries from it.
+- Produces: the per-file-ignore list in `pyproject.toml`. Tasks 4–7 delete their own entries from it.
 
 - [ ] **Step 1: Add the config**
 
@@ -138,18 +197,22 @@ max-statements = 60
 
 Run `ruff check climt --output-format json` and write one `[tool.ruff.lint.per-file-ignores]` entry per file, listing only the codes that file breaks today. Put the comment `# ratchet: remove entries, never add` above the table. Fix any `F` findings that are real bugs (undefined name, unused variable hiding a typo) rather than ignoring them, and list each fix in the commit message.
 
-- [ ] **Step 3: Verify**
+- [ ] **Step 3: Write the literal census**
+
+`python scripts/literal_census.py FILE...` parses each file with `ast`. It counts int and float `ast.Constant` nodes inside function bodies (excluding `__init__` and bools), and ignores {0, 1, 2, 0.5, -1}. For each file it prints the count, the number of distinct values and the path, then one line per distinct value with its line numbers. Run it on `climt/_components/emanuel/pure_python_v3.py`, `climt/_components/emanuel/kernel_jax.py`, `climt/_components/sundqvist_condensation.py`, `climt/_components/simple_boundary_layer/component.py` and `climt/_components/simcloud/component.py`, plus `simcloud/kernels_jax.py`, and put the totals in the commit message. Expect totals somewhat higher than those in "Why", which also ignored 3, 4, 10, 100 and 1e-3.
+
+- [ ] **Step 4: Verify**
 
 Run: `ruff check climt && tox -e lint`
 Expected: both exit 0.
 
-- [ ] **Step 4: Commit**
+- [ ] **Step 5: Commit**
 
 ```bash
-git commit -am "build: ruff lint gate with a complexity ratchet, replacing flake8"
+git add scripts/literal_census.py && git commit -am "build: ruff lint gate with a complexity ratchet, replacing flake8; literal census"
 ```
 
-### Task 3: One Python Emanuel
+### Task 4: One Python Emanuel
 
 **Files:**
 - Delete: `climt/_components/emanuel/pure_python.py`, `pure_python_v2.py`, `pure_python_component.py`
@@ -159,8 +222,10 @@ git commit -am "build: ruff lint gate with a complexity ratchet, replacing flake
 - Move: `climt/_components/emanuel/convect_history.pdf`, `reference.pdf`, `essentials.txt` → `docs/references/emanuel/`
 
 **Interfaces:**
-- Consumes: `tests/golden/emanuel_v1_reference_*.npz` and `emanuel_python_*.npz` (Task 1)
+- Consumes: `tests/golden/emanuel_v1_reference_*.npz` and `emanuel_python_*.npz` (Task 2)
 - Produces: `climt._components.emanuel.python_component.EmanuelConvectionPython` and `.EmanuelParams`. The alias `EmanuelConvectionPythonV3` is deleted.
+- Produces: `EmanuelParams` gains the required fields `LF`, `T_MIN` and `T_MAX`, taking the place of the `lf`, `t_min` and `t_max` keyword arguments. Those arguments are removed from `pure_python_v3.py:377`, `:996` and `:1064` and from `kernel_jax.py:102` and `:926`, so no literal defaults remain. `__init__` sets `LF` from `get_constant("latent_heat_of_fusion", "J/kg")`, as it does today, and `T_MIN=233.15`, `T_MAX=268.15` (group 3, citing Emanuel's ice ramp). The values do not change, so the goldens do not change.
+- Produces: `climt/_components/emanuel/constants.py`, holding the group-4 constants (tolerances such as 1e-30, iteration limits), imported by both `python_component.py` and `kernel_jax.py`. Group-3 literals in either file become `EmanuelParams` fields. Group-2 fit coefficients (the saturation fits in `kernel_jax.py:18-37`, including 273.15 and 1013.25) stay where they are.
 
 - [ ] **Step 1: Rewrite the parity test against the frozen v1 outputs**
 
@@ -175,18 +240,26 @@ Expected: after the edits in this task, matches only in `docs/superpowers/plans/
 
 Replace the local `njit` fallback in the renamed file (`pure_python_v3.py:20-25`) with `from ..._core.backend import jit_compile`.
 
-- [ ] **Step 4: Verify**
+- [ ] **Step 4: Move the constants**
+
+Run `scripts/literal_census.py` on `python_component.py` and `kernel_jax.py`. Classify every literal it lists into the four groups and put the table in the commit message. Move groups 3 and 4 as described under Interfaces. A literal that appears in both files must end up as a single definition.
+
+- [ ] **Step 5: Pin numba–JAX agreement off the defaults**
+
+Add `test_numba_and_jax_agree_with_non_default_params` to `tests/test_emanuel_jax_parity.py`. It runs both paths on `emanuel_state(30, 4, "unstable")` with `T_MIN=238.15` and `T_MAX=263.15` and asserts agreement at the tolerance the existing JAX parity test uses. It also asserts that the result differs from the default-parameter run, so the parameters really reach both paths. Skip it if JAX is absent.
+
+- [ ] **Step 6: Verify**
 
 Run: `python -m pytest tests/test_emanuel_python.py tests/test_emanuel_jax_parity.py tests/test_emanuel_detrainment.py tests/test_golden_outputs.py tests/test_components.py -k "emanuel or Emanuel" -q && ruff check climt`
 Expected: pass. Also remove any ratchet entries for the deleted files.
 
-- [ ] **Step 5: Commit**
+- [ ] **Step 7: Commit**
 
 ```bash
-git commit -am "refactor(emanuel): keep one Python implementation; freeze v1 outputs as the oracle"
+git commit -am "refactor(emanuel): keep one Python implementation; freeze v1 outputs as the oracle; shared constants"
 ```
 
-### Task 4: Sundqvist as a package, physics written once
+### Task 5: Sundqvist as a package, physics written once
 
 **Files:**
 - Create: `climt/_components/sundqvist/__init__.py` (exports `SundqvistCondensation`, `SundqvistParams`, `require_cloud_tracers_registered`)
@@ -199,9 +272,10 @@ git commit -am "refactor(emanuel): keep one Python implementation; freeze v1 out
 
 **Interfaces:**
 - Produces: in `params.py`, new `SundqvistParams` fields with defaults, appended after `use_phase_split`: `T_bergeron_max=268.0`, `T_cold_switch=250.0`, `T_ice_centre=233.0`, `ice_ramp_width=17.0`, `c0_ramp_width=18.0`, `c0_cold_gain=4.0`, `ice_factor_a=0.15`, `ice_factor_b=1.07`. Each one gets a comment citing its SBK89 equation; look the numbers up in the paper (Zotero), not in this plan. `SundqvistCondensation.__init__` does not expose them.
+- Produces: also in `params.py`, the group-4 constants (the 1e-12 and 1e-13 tolerances and the 40/50 iteration limits that the census lists) as named module constants, each named for what it bounds.
 - Produces: in `microphysics.py`: `cover_sbk89(U, u00) -> float`, `liquid_fraction_and_slope(T, params) -> (float, float)`, `coalescence_factor(precip_above, params) -> float` and `temperature_factors(T, params) -> (F_T_c0, F_T_mr)`. The last two are the bodies of the `use_coalescence` and `use_cold_microphysics` branches at `sundqvist_condensation.py:147-168`, and they return 1.0 when their switch is off. `supersat_guard_layer(...)` is the same as `_supersat_guard_layer`. All are `@jit_compile(cache=True)`.
 - Produces: `component.py` calls the kernels through the module (`from . import kernels`, then `kernels._sundqvist_step_kernel(...)`), so the no-numba test can monkeypatch them.
-- Consumes: `tests/golden/sundqvist_*.npz` (Task 1).
+- Consumes: `tests/golden/sundqvist_*.npz` (Task 2).
 
 - [ ] **Step 1: Replace the twin-based test**
 
@@ -214,7 +288,7 @@ Delete `_cover_sbk89_py`, `_liquid_fraction_and_slope_py`, `_supersat_guard_laye
 - [ ] **Step 3: Verify**
 
 Run: `python -m pytest tests/test_sundqvist_condensation.py tests/test_golden_outputs.py -k "sundqvist" -q && ruff check climt`
-Expected: pass. `git grep -nE "\b(250|268|233)\.0\b" climt/_components/sundqvist` matches only `params.py`. No file in `sundqvist/` is over 400 lines. Remove the ratchet entry for the old file. Add none for the new files unless `_step5_and_6_column` still breaks C901; if it does, say so in the commit message.
+Expected: pass. `git grep -nE "\b(250|268|233)\.0\b" climt/_components/sundqvist` matches only `params.py`. `scripts/literal_census.py climt/_components/sundqvist/*.py` lists only group-2 fit coefficients outside `params.py`. No file in `sundqvist/` is over 400 lines. Remove the ratchet entry for the old file. Add none for the new files unless `_step5_and_6_column` still breaks C901; if it does, say so in the commit message.
 
 - [ ] **Step 4: Commit**
 
@@ -222,7 +296,7 @@ Expected: pass. `git grep -nE "\b(250|268|233)\.0\b" climt/_components/sundqvist
 git commit -am "refactor(sundqvist): package split, one implementation, named SBK89 constants"
 ```
 
-### Task 5: Split the boundary-layer kernel into named steps
+### Task 6: Split the boundary-layer kernel into named steps
 
 **Files:**
 - Create: `climt/_components/simple_boundary_layer/kernels.py`, which holds `_diffuse_profile` and `_boundary_layer_kernel`, moved from `component.py`, plus the helpers below
@@ -240,18 +314,57 @@ git commit -am "refactor(sundqvist): package split, one implementation, named SB
 
 The helper names and boundaries above are the contract. Where a helper's inputs differ from the sketch, follow the code and record the actual signature in the commit message.
 
-- [ ] **Step 2: Verify**
+- [ ] **Step 2: Verify the split alone**
+
+Run: `python -m pytest tests/test_golden_outputs.py -k sbl -q`
+Expected: pass against the existing fixtures. Commit: `git commit -am "refactor(sbl): kernel reads as named per-column steps"`.
+
+- [ ] **Step 3: Derive the virtual-temperature factor (the plan's only re-record)**
+
+Add the field `virtual_factor` to the SBL params tuple. `SimpleBoundaryLayer.__init__` sets it to `get_constant("gas_constant_of_vapor_phase", "J/kg/degK") / get_constant("gas_constant_of_dry_air", "J/kg/degK") - 1` (0.60801 with climt's defaults). Replace the seven uses of `0.608` with it. Run the golden test and confirm that it fails only for `sbl_*`. Then re-record those three fixtures with `CLIMT_RECORD_GOLDEN=1 python -m pytest tests/test_golden_outputs.py -k sbl`, and before re-recording print the largest relative change per key. Expected: under 1e-5.
+
+- [ ] **Step 4: Verify**
 
 Run: `python -m pytest tests/test_golden_outputs.py -k sbl tests/test_components.py -k "BoundaryLayer" tests/test_simple_boundary_layer.py -q && ruff check climt`
 Expected: pass. `_boundary_layer_kernel` is at most 80 lines, and its ratchet entry is removed.
 
-- [ ] **Step 3: Commit**
+- [ ] **Step 5: Commit**
 
 ```bash
-git commit -am "refactor(sbl): kernel reads as named per-column steps"
+git add tests/golden && git commit -am "refactor(sbl): virtual-temperature factor from gas constants (max rel. change <stated>)"
 ```
 
-### Task 6: Write the house style down; remove stale top-level docs
+### Task 7: SimCloud constants, in all three implementations
+
+**Files:**
+- Modify: `climt/_components/simcloud/component.py` (`SimCloudParams`, `simcloud_core`, `simcloud_kernel`, `SimCloud.__init__`)
+- Modify: `climt/_components/simcloud/kernels_jax.py`
+
+**Interfaces:**
+- Consumes: `tests/golden/simcloud.npz` (Task 2); the existing core-vs-kernel test (`tests/test_simcloud_components.py:58`) and `tests/test_simcloud_jax.py`.
+- Produces: new `SimCloudParams` fields for each group-3 literal the census lists (for example the 2750 m inversion offset, the 80000 Pa level and 0.05), with the citation in a comment. Each new field is static: it is not added to `_NUMBER_FIELDS`, so it lands in `SimCloudConstants`, and the traced set (and therefore which gradients exist) is unchanged. Group-4 constants go to module level in `component.py` and are imported by `kernels_jax.py`. Group 2 (the Huang and Park fits: 34.4942, 1.57, 105, 1.3, −0.1 …) stays inside the fit functions.
+- Out of scope: splitting `simcloud_core` or `simcloud_kernel` into smaller functions.
+
+- [ ] **Step 1: Classify**
+
+Run `scripts/literal_census.py climt/_components/simcloud/component.py climt/_components/simcloud/kernels_jax.py` and put the table of literals and groups in the commit message. A literal that appears in all three implementations must end up as a single definition.
+
+- [ ] **Step 2: Move groups 3 and 4 in all three implementations**
+
+Move each 273.15 that sits outside its fit function into the fit function (see Global Constraints).
+
+- [ ] **Step 3: Verify**
+
+Run: `python -m pytest tests/test_golden_outputs.py -k simcloud tests/test_simcloud_components.py tests/test_simcloud_jax.py -q && ruff check climt`
+Expected: pass with the fixture unchanged. The census on the two files lists only group-2 coefficients outside `SimCloudParams` and the module constants.
+
+- [ ] **Step 4: Commit**
+
+```bash
+git commit -am "refactor(simcloud): name tunable constants once for numpy, numba and JAX"
+```
+
+### Task 8: Write the house style down; remove stale top-level docs
 
 **Files:**
 - Modify: `CONTRIBUTING.rst`, adding a "Writing a component" section
@@ -264,7 +377,13 @@ It holds these rules, each in one or two sentences, with `grid_scale_condensatio
 1. Layout: a component is either a module, or a package with `component.py` (property dicts, validation in `__init__`, a thin `array_call`), `kernels.py` (numba-compilable), optionally `kernels_jax.py`, and optionally `params.py`.
 2. `array_call` unpacks the state, calls a kernel and packs the outputs. Physics does not go there.
 3. A second implementation of the same physics stays only if it runs in production on some backend (no-numba fallback, JAX) and has a parity test. A copy kept only for tests, or a superseded version, is deleted and its outputs are frozen in `tests/golden/`. No `_v2`/`_v3` modules: the history lives in git.
-4. Physical constants come from `sympl.get_constant`. Empirical numbers are `params` fields with a citation and an equation number. Kernels contain no other numeric literals except 0, 1, 2 and 0.5.
+4. Constants fall into four groups:
+   - physical constants come from `sympl.get_constant`;
+   - coefficients of a cited closed-form fit stay inline, in the one function that implements the fit;
+   - empirical or tunable numbers are `params` fields with a citation and an equation number;
+   - tolerances and iteration limits are named module constants.
+
+   A constant used by both a numba and a JAX implementation is defined once. `scripts/literal_census.py` lists the literals in a file.
 5. A helper's docstring names the equation or step it implements.
 6. Experiment scripts go in `scripts/experiments/`, never in `tests/`.
 7. The ruff ratchet in `pyproject.toml` only shrinks.
@@ -280,15 +399,15 @@ Expected: no matches outside `docs/superpowers/plans/`.
 git commit -am "docs: component house style; drop stale top-level notes"
 ```
 
-### Task 7: Whole-branch check
+### Task 9: Whole-branch check
 
-- [ ] **Step 1:** Run the full suite as in Task 0, Step 4. Expected: the same pass count, minus the deleted duplicate Emanuel tests, plus the new golden and Sundqvist tests.
+- [ ] **Step 1:** Run the full suite as in Task 0, Step 4. Expected: the same pass count, minus the deleted duplicate Emanuel tests, plus the new golden, Sundqvist and Emanuel numba–JAX tests.
 - [ ] **Step 2:** Run `tox -e py311-pure -- tests/test_golden_outputs.py tests/test_sundqvist_condensation.py tests/test_emanuel_python.py`. Expected: pass without numba.
-- [ ] **Step 3:** Rerun the size measurement from Task 0, Step 3, and report before and after line counts and the number of ratchet entries removed in the PR description.
+- [ ] **Step 3:** Rerun the size measurement from Task 0, Step 3, and report before and after line counts and the number of ratchet entries removed in the PR description. Rerun `scripts/literal_census.py` on the five target modules, and report the before/after totals alongside them.
 
 ## Left for later (listed so nobody adds it to this branch)
 
-- SimCloud `simcloud_core` / `simcloud_kernel` / `kernels_jax`. All three run in production, and the JAX port follows `simcloud_core` op for op. Splitting them means splitting all three in step; do it only alongside a SimCloud physics change.
+- Splitting SimCloud's `simcloud_core` / `simcloud_kernel` / `kernels_jax` into smaller functions (its constants are done in Task 7). All three run in production, and the JAX port follows `simcloud_core` op for op. Splitting them means splitting all three in step; do it only alongside a SimCloud physics change.
 - `sea_ice/component.py` (`_sea_ice_columns`, 138 lines; `array_call`, 110 lines): wait until the ITD work lands.
 - `build_column_model` (127 lines) and `initialization.get_grid` (121 lines, pre-2026). The ratchet lists them.
 - Tightening `line-length` below 150. Do it as a separate formatting-only commit, if at all.
