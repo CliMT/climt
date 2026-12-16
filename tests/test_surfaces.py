@@ -5,6 +5,8 @@ fields, ``last_closure``, ``interface_residual``, exact restart, and a surface o
 another (``over=``: sea ice over the ocean, with a stub ice).
 """
 import copy
+import os
+import re
 from datetime import timedelta
 
 import numpy as np
@@ -471,6 +473,37 @@ def test_prime_returns_saved_fluxes():
     out = surface.prime(state)
     np.testing.assert_array_equal(values(out[SH]), expected_bulk(state)[SH])
     assert all(stub.seen == [] for stub in stubs)
+
+
+def test_prime_fills_missing_fields_from_initial_fields():
+    """A start file from before LandIceSurface has no land_ice_thickness."""
+    state, _, _, ice = earth_state()
+    add_land_ice(state)
+    column = state["land_ice_column_temperature"]
+    column.values[...] = 240.0
+    state["surface_temperature"].values[ice] = 245.0
+    complete = dict(state)
+    del state["land_ice_thickness"]
+
+    def surface():
+        return CoupledSurface([Surface(slab(), "sea", interval=HOUR),
+                               Surface(BucketHydrology(), "land", fluxes="model"),
+                               Surface(LandIceSurface(thickness=80.0), "land_ice")])
+
+    primed = surface().prime(state, recompute=True)
+    assert "land_ice_thickness" not in state
+    np.testing.assert_array_equal(values(primed["land_ice_thickness"]), np.full(ice.sum(), 80.0))
+    # only what is missing: the file's column and surface temperatures stay
+    assert "land_ice_column_temperature" not in primed
+    np.testing.assert_array_equal(values(primed["surface_temperature"])[ice], 245.0)
+    assert "land_ice_thickness" not in surface().prime(complete, recompute=True)
+    # a restart fills nothing: a prognostic lost from a checkpoint must not be replaced silently
+    assert "land_ice_thickness" not in surface().prime(state)
+
+    wrapper = surface()
+    state.update(wrapper.prime(state, recompute=True))
+    advance(state, wrapper)
+    assert np.isfinite(values(state["land_ice_thickness"])).all()
 
 
 def test_call_before_prime_raises():
@@ -1547,3 +1580,52 @@ def test_stacking_argument_checks():
     with pytest.raises(ValueError, match="cover") as error:
         surface.prime(state, recompute=True)
     assert str(int((sea & ~basin).sum())) in str(error.value)
+
+
+# --- the user guide --------------------------------------------------------------------------
+
+
+def guide_blocks():
+    """The python blocks of the user guide's "Coupling every surface"."""
+    path = os.path.join(os.path.dirname(__file__), "..", "docs", "user-guide", "codron_ocean.qmd")
+    with open(path, encoding="utf-8") as f:
+        section = f.read().split("### Coupling every surface\n")[1].split("\n## ")[0]
+    return re.findall(r"``` python\n(.*?)```", section, flags=re.S)
+
+
+def test_user_guide_configurations_run(monkeypatch):
+    """Every list the guide builds steps for an hour, through the guide's own loop."""
+    built = []
+
+    def recording(surfaces):
+        built.append(CoupledSurface(surfaces))
+        return built[-1]
+
+    monkeypatch.setattr(climt, "CoupledSurface", recording)
+    amip, others, loop, land, initial = guide_blocks()
+    names = {"sst": sst_dataset(), "ice": StubIce()}
+    exec(amip, names)
+    exec(others, names)
+    exec(land, names)
+    assert names["land"].model._l == sympl.get_constant("latent_heat_of_condensation", "J kg^-1")
+    assert len(built) == 6
+
+    def dycore(state, dt):
+        stub_atmosphere_step(state)
+        return {}, state
+
+    for i, surface in enumerate(built):
+        everywhere_sea = i == 1
+        if i == 5:
+            state = ice_state()[0]
+        else:
+            state = earth_state(land=not everywhere_sea, land_ice=not everywhere_sea,
+                                extra=(SecondBEST(),) if i == 4 else ())[0]
+            set_stress(state)
+            add_land_ice(state)        # for the albedos, which RRTMG's default state has
+        names.update(state=state, surface=surface, dycore=dycore, dt=DT, n_steps=6)
+        exec(initial, names)
+        exec(loop, names)
+        assert surface.state_on_boundary(), i
+        assert surface.interface_residual is not None and abs(surface.interface_residual) < 1e-12, i
+        assert np.isfinite(values(names["state"]["surface_temperature"])).all(), i

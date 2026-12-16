@@ -659,20 +659,28 @@ class _MultiSurface(object):
         SST), then computes steps 1, 2 and 4 of a call from the result. A
         ``fluxes="model"`` surface that is not a ``DiagnosticComponent`` is not
         run, so its cells keep the state's fluxes (0 if the state has none), as
-        do a ``fluxes="state"`` surface's.
+        do a ``fluxes="state"`` surface's. A model input the state lacks is
+        filled from the model's ``initial_fields(state)``, if it has that method
+        (``LandIceSurface``), and returned with the rest. Fields the state has are
+        kept, so a fresh state, which has every field but at its default, must be
+        given the ``initial_fields`` by the caller first.
 
         The caller says which case it is: a fresh state from
         ``get_default_state`` already holds the flux fields, as zeros.
         """
         self._resolve(state)
+        saved = TURBULENT_FLUXES + (HUMIDITY,)
+        restored = not recompute and all(name in state for name in saved)
+        # Not after a restart: a prognostic a checkpoint lost must not be reset silently.
+        filled = {} if restored else self._missing_initial_fields(state)
+        state = dict(state, **filled)
         # Between its boundaries a surface with an interval returns its last fields. Until
         # it steps, those are the state's: after a restart, what the continuous run's last
         # step put there.
         for entry in self._active():
             if entry.interval is not None:
                 entry.last = self._from_state(state, entry)
-        saved = TURBULENT_FLUXES + (HUMIDITY,)
-        if not recompute and all(name in state for name in saved):
+        if restored:
             if EVAPORATION in state:
                 saved += (EVAPORATION,)
             units = dict(FLUX_UNITS, **{HUMIDITY: "kg/kg"})
@@ -703,7 +711,19 @@ class _MultiSurface(object):
                 fluxes[entry.name] = self._model_fluxes(working, entry, produced.get(entry.name))
         self._last_time = state["time"]
         fields.update(self._merge_fluxes(state, humidity, fluxes))
-        return fields
+        return dict(filled, **fields)
+
+    def _missing_initial_fields(self, state):
+        """The model inputs ``state`` lacks, from the ``initial_fields`` of the models
+        that have one."""
+        filled = {}
+        for entry in self._active():
+            missing = [name for name in entry.reads if name not in state]
+            if missing and hasattr(entry.model, "initial_fields"):
+                initial = {entry.state_names.get(name, name): field
+                           for name, field in entry.model.initial_fields(state).items()}
+                filled.update({name: initial[name] for name in missing if name in initial})
+        return filled
 
     def __call__(self, state):
         time = state["time"]

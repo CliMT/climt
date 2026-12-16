@@ -5,6 +5,27 @@ History
 Unreleased
 ----------
 
+* **New feature** — ``CoupledSurface`` also takes a list of ``Surface`` objects
+  and then owns every surface of a run: sea, land, land ice, and one surface over
+  another (sea ice over an ocean). Each model has its own cells and its own
+  interval. The wrapper computes the turbulent fluxes after the dycore, steps the
+  models with them and returns them for the boundary layer to apply over the next
+  step, so the atmosphere and the surfaces exchange the same heat and water.
+  ``prime`` starts or restarts a run, and ``interface_residual`` and
+  ``last_closure`` check the budgets. The new ``LandIceSurface`` steps
+  ``LandIce`` on the land-ice columns of a state. The one-component form is
+  unchanged.
+
+* **Changed** — the Earth driver ``examples/simcloud_test/amip_runs.py`` couples
+  sea, land and land ice through one ``CoupledSurface``. ``BucketHydrology`` and
+  ``SurfaceSpecificHumidity`` are no longer in its dycore list, the fluxes no
+  longer lag the surface by a step, and the latent heat of the land is now the
+  boundary layer's. Results change slightly for every ``--ocean`` choice.
+
+* **Changed** — the shared ``bulk_fluxes`` formula (``climt._core.surface_fluxes``)
+  uses climt's constants and returns ``evaporation_rate`` in m s⁻¹ of liquid
+  water. This changes the fluxes of ``DataOcean(compute_fluxes=True)`` slightly.
+
 * **New feature** — ``CoupledSurface`` wraps a surface ``Stepper`` such as
   ``CodronOcean`` so that a driver couples it with ``state.update(ocean(state))``,
   the call it uses for ``DataOcean``. It averages the atmosphere's surface

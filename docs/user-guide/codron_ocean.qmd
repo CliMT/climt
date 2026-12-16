@@ -414,6 +414,146 @@ over each month is the file's value. Unlike `DataOcean`, it solves with the
 calendar's month lengths, so the monthly means are kept exactly in a 365-day
 year, and the curve runs continuously from December into January.
 
+### Coupling every surface
+
+Given a list of `Surface`s instead of one component, `CoupledSurface` owns every
+surface of a run: ocean, land and land ice, each on its own cells. This is an
+Earth with observed SST:
+
+``` python
+from datetime import timedelta
+
+import numpy as np
+import climt
+from climt import (BucketHydrology, CodronOcean, CoupledSurface, DataOcean,
+                   LandIceSurface, SecondBEST, Surface)
+
+hour = timedelta(hours=1)
+
+# AMIP Earth: observed SST, bucket land, ice sheets.
+surface = CoupledSurface([
+    Surface(DataOcean(sst), where="sea"),
+    Surface(BucketHydrology(), where="land", fluxes="model"),
+    Surface(LandIceSurface(), where="land_ice"),
+])
+```
+
+`where` gives the cells a model owns: an `area_type`, a tuple of them, a boolean
+array, or a function of the state that returns one. Every cell needs exactly one
+owner, else the first call raises `ValueError`. A model steps on every call, or
+every `interval` if it has one. Other configurations change only the list:
+
+``` python
+slab = CodronOcean(ekman=False, gent_mcwilliams=False, diffusion=False,
+                   convective_adjustment=False)
+land = Surface(BucketHydrology(), where="land", fluxes="model")
+land_ice = Surface(LandIceSurface(), where="land_ice")
+
+# Aquaplanet: a slab ocean everywhere.
+surface = CoupledSurface([Surface(slab, where="sea", interval=hour)])
+
+# Earth with a two-layer ocean.
+surface = CoupledSurface([Surface(CodronOcean(), where="sea", interval=hour),
+                          land, land_ice])
+
+# The two-layer ocean in one basin, a slab in the rest of the sea.
+def sea(state):
+    return np.asarray(state["area_type"].values).astype(str) == "sea"
+
+def basin(state):
+    return sea(state) & (state["longitude"].values < 180.0)
+
+surface = CoupledSurface([
+    Surface(CodronOcean(), where=basin, interval=hour, name="basin"),
+    Surface(slab, where=lambda state: sea(state) & ~basin(state), interval=hour,
+            name="rest"),
+    land, land_ice])
+
+# A land model with its own drag coefficients and fluxes.
+surface = CoupledSurface([Surface(slab, where="sea", interval=hour),
+                          Surface(SecondBEST(), where="land", fluxes="model"),
+                          land_ice])
+
+# Sea ice over the ocean, in the same cells. climt has no such ice model yet.
+surface = CoupledSurface([
+    Surface(CodronOcean(), where="sea", interval=hour, name="ocean"),
+    Surface(ice, where="sea", over="ocean", name="ice"),
+    land, land_ice])
+```
+
+An aquaplanet whose boundary layer computes the fluxes itself
+(`SimpleBoundaryLayer(surface_fluxes="bulk")`) keeps the one-component form of
+the last section.
+
+The loop is the one above, with one `prime` call before it:
+
+``` python
+state.update(surface.prime(state, recompute=True))   # a restart: surface.prime(state)
+for step in range(n_steps):
+    diagnostics, state = dycore(state, dt)
+    state.update(diagnostics)
+    state["time"] = state["time"] + dt
+    state.update(surface(state))
+```
+
+**Fluxes.** Each call computes the sensible and latent heat fluxes from the
+atmosphere just computed and the surface temperature before the step. It steps
+the surface models with them and returns them in the state. Use
+`SimpleBoundaryLayer(surface_fluxes="external")`, which applies them to the
+atmosphere over the next step. The surfaces then gain exactly the heat the
+atmosphere loses through these fluxes. Nothing else in the run may compute
+surface fluxes or `surface_specific_humidity`, so `BucketHydrology` and
+`SurfaceSpecificHumidity` do not go in the dycore's component list. `fluxes`
+says where a surface's fluxes come from:
+
+| `fluxes` | Source |
+|---|---|
+| `"bulk"` (default) | the bulk formula, with evaporation at the potential rate |
+| `"model"` | the model's own, as `BucketHydrology` and `SecondBEST` report them |
+| `"state"` | the values already in the state |
+
+`BucketHydrology` has its own latent heat, 2.26e6 J kg⁻¹ by default. Give it the
+boundary layer's, so that the water leaving the soil is the water the
+atmosphere gets:
+
+``` python
+from sympl import get_constant
+
+land = Surface(BucketHydrology(specific_latent_heat_of_water=get_constant(
+    "latent_heat_of_condensation", "J kg^-1")), where="land", fluxes="model")
+```
+
+**Starting a run.** `prime` steps no model. In a fresh run
+(`recompute=True`) it sets `DataOcean`'s first SST and computes the fluxes the
+first atmosphere step needs. The land fluxes start at the state's values,
+because only a step of the land model gives them. In a restart it returns the
+saved fluxes unchanged. `LandIceSurface` needs fields that
+`get_default_state` cannot make. Add them to a fresh state after setting
+`area_type`, and before `prime`:
+
+``` python
+state.update(LandIceSurface().initial_fields(state))
+```
+
+It also sets RRTMG's four surface albedos on its cells. For a run without RRTMG,
+build it with `albedo_names=()`.
+
+**Checks.** `surface.interface_residual` (W m⁻²) is the heat the models were
+forced with less the heat in the returned fluxes. `surface.last_closure` is a
+dict with each two-layer ocean's heat-budget residual over its last step, and
+`None` for other models. Both are 0 up to round-off. As with one component, save
+a checkpoint only when `surface.state_on_boundary()` is true.
+
+**One surface over another.** With `over`, the upper model takes the
+atmosphere's fluxes and must report the heat it passes down,
+`heat_flux_into_surface_below`. That is the forcing of the model below. The
+upper model writes `surface_temperature`, and the ocean keeps its own in
+`sea_surface_temperature`, which a fresh state must hold. The docstring of
+`Surface` describes the other fields an ice model can pass.
+
+[`examples/simcloud_test/amip_runs.py`](https://github.com/CliMT/climt/blob/develop/examples/simcloud_test/amip_runs.py)
+is a complete Earth run on this form.
+
 ## Where the papers and the Fortran disagree
 
 The implementation follows the Generic-PCM Fortran (rev. 3423,
@@ -471,4 +611,5 @@ papers:
 - Grid geometry: [`geometry.py`](https://github.com/CliMT/climt/blob/develop/climt/_components/codron_ocean/geometry.py)
 - Coupling accumulator: [`coupling.py`](https://github.com/CliMT/climt/blob/develop/climt/_components/codron_ocean/coupling.py)
 - Coupling wrapper and monthly climatology: [`coupled_surface.py`](https://github.com/CliMT/climt/blob/develop/climt/_components/coupled_surface.py)
+- Coupling every surface: [`surfaces.py`](https://github.com/CliMT/climt/blob/develop/climt/_components/surfaces.py)
 - Near-surface diagnostics: [`climt/_components/surface_layer_diagnostics/`](https://github.com/CliMT/climt/tree/develop/climt/_components/surface_layer_diagnostics)

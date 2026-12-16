@@ -290,6 +290,10 @@ Joy: one `CoupledSurface` should own all surface types (sea, land, land ice), no
 
 **Design:** `docs/superpowers/specs/2026-12-16-coupled-surface-all-types-design.md` (approved by Joy 2026-12-16: option B, `CoupledSurface` after the dycore owns every surface and computes the fluxes the boundary layer applies). **Plan:** `docs/superpowers/plans/2026-12-16-coupled-surface-all-types.md` (6 tasks; Task 6 reruns this plan's Task 4 smoke and restart checks).
 
+**Status:** Plan: docs/superpowers/plans/2026-12-16-coupled-surface-all-types.md — done 5a21aee7..3e20ed5e (Tasks 1–5) plus the Earth driver commit (Task 6).
+
+**Follow-up:** amend the sea-ice spec §5.5 on `feature/sea-ice-itd` to couple through `Surface(..., over=...)`.
+
 ### Task 7: JAX SimCloud (issue #45, O6)
 
 **Files:**

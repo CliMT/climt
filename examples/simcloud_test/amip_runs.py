@@ -35,6 +35,7 @@ from climt import (RRTMGShortwave,
                    DataOcean,
                    CodronOcean,
                    CoupledSurface,
+                   Surface,
                    MonthlyClimatology,
                    BucketHydrology,
                    Instellation,
@@ -46,14 +47,14 @@ from climt import (RRTMGShortwave,
                    GrundnerCloudCover,
                    InCloudWaterPath,
                    LagrangianPressureTendency,
-                   LandIce,
-                   SurfaceSpecificHumidity,
+                   LandIceSurface,
                    DiagnosticAsTendency,
                    Frierson06LongwaveOpticalDepth,
                    GrayLongwaveRadiation,
                    get_grid,
                    get_default_state)
 
+from climt._components.land_ice.surface import RRTMG_ALBEDOS
 from gfs_dynamical_core import GFSDynamicalCore
 
 
@@ -82,6 +83,7 @@ MODEL_TIME_STEP = timedelta(minutes=10)
 TIME_UNITS = 'days since 2000-01-01 00:00:00'
 STEPS_PER_DAY = int(86400 / MODEL_TIME_STEP.total_seconds())
 RADIATION_TIME_STEP = timedelta(hours=1)    # RRTMG only; grey radiation runs every step (it is cheap)
+OCEAN_COUPLING_INTERVAL = timedelta(hours=1)    # the two-layer oceans; every other surface steps every MODEL_TIME_STEP
 CHECKPOINT_MONTHS = (1, 7)                  # full state saved at the start of these months
 GRAVITY = 9.80665                           # m s^-2
 GAS_CONSTANT_OF_DRY_AIR = 287.04            # J kg^-1 K^-1, for the height diagnostics
@@ -123,9 +125,9 @@ GAS_SOURCES = {
 # SimCloud's qcl_val (g/kg), tuned against CERES (spec section 4.2). None: SimCloud's default.
 SIMCLOUD_QCL_VAL = None
 
-# daily_means.nc, ocean runs only (those present in the state)
+# daily_means.nc, ocean runs only (those present in the state), with surface_net_downward_heat_flux
 OCEAN_DAILY_FIELDS = (
-    'surface_net_downward_heat_flux', 'deep_ocean_temperature', 'ocean_mixed_layer_heat_convergence',
+    'deep_ocean_temperature', 'ocean_mixed_layer_heat_convergence',
     'ocean_freezing_floor_heat_flux', 'ocean_heat_convergence_from_ekman',
     'ocean_heat_convergence_from_gent_mcwilliams', 'ocean_heat_convergence_from_diffusion',
 )
@@ -134,15 +136,6 @@ SOIL_MOISTURE_MAX = 0.15     # m, BucketHydrology's default bucket size
 SOIL_LAYER_THICKNESS = 1.0   # m; climt's default of 50 m stores dry-season heat for weeks (notes, finding 6)
 ALBEDO_VALUES = {'sea': 0.07, 'land': 0.20, 'land_ice': 0.60}
 GREY_ALBEDO_VALUES = {'sea': 0.31, 'land': 0.31, 'land_ice': 0.60}
-RRTMG_ALBEDOS = ('surface_albedo_for_direct_shortwave', 'surface_albedo_for_diffuse_shortwave',
-                 'surface_albedo_for_direct_near_infrared', 'surface_albedo_for_diffuse_near_infrared')
-
-# Land ice (LandIceColumns): BucketHydrology only steps 'land' cells, so without
-# this the ice sheets would keep their initial surface temperature for ever.
-LAND_ICE_THICKNESS = 100.0          # m: cannot melt through in centuries
-LAND_ICE_LEVELS = 2000              # 0.05 m layers (LandIce uses dz = thickness / levels); see LandIceColumns
-LAND_ICE_ALBEDO = 0.6               # bare ice, also while melting
-LAND_ICE_START_TEMPERATURE = 250.0  # K, the whole column at the start, and its base throughout
 
 # The GFS dycore rescales surface pressure so its global mean stays at climt's
 # reference_air_pressure, so this sets the atmosphere's mass (Earth: ~985 hPa).
@@ -333,7 +326,9 @@ def daily_fields(state, surface_geopotential, extra_fields=()):
     Flux index 0 is the surface, -1 the top of the atmosphere. Clear-sky fluxes
     and cloud fields are only written when the run has them (RRTMG + SimCloud).
     `extra_fields` are surface fields copied from the state when present
-    (OCEAN_DAILY_FIELDS in ocean runs).
+    (OCEAN_DAILY_FIELDS in ocean runs); ocean runs also get the net surface heat
+    flux. The turbulent fluxes in the state are the ones the surfaces were stepped
+    with over this step, so its daily mean is what the surfaces took up that day.
     """
     def get(name, units):
         return state[name].to_units(units).values   # converting to amenable units, whenever required
@@ -381,6 +376,12 @@ def daily_fields(state, surface_geopotential, extra_fields=()):
 
     fields.update(wind_fields(state))
     fields.update(height_fields(state, surface_geopotential))
+    if extra_fields:
+        def flux(name):
+            return fields[name][0]
+        net = (flux('surface_sw_down') - flux('surface_sw_up') + flux('surface_lw_down') - flux('surface_lw_up')
+               - flux('sensible_heat_flux') - flux('latent_heat_flux'))
+        fields['surface_net_downward_heat_flux'] = (net, 'W m-2')
     for name in extra_fields:
         if name in state:
             units = state[name].attrs.get('units', '')
@@ -688,75 +689,6 @@ class OpticalDepth(TendencyComponent):
         return {}, self._frierson.array_call(state)
 
 
-class LandIceColumns:
-    """climt's LandIce, stepped on the land-ice columns (Antarctica, Greenland) only.
-
-    It is applied to those columns alone because LandIce writes a surface
-    temperature for every column it is given. Each column is LAND_ICE_THICKNESS
-    of ice with no snow, its base held at LAND_ICE_START_TEMPERATURE. The
-    column temperatures live in the model state as land_ice_column_temperature
-    (ice levels, land-ice columns), so checkpoints carry them; a state saved
-    without them starts its ice from LAND_ICE_START_TEMPERATURE.
-
-    The layers must be thin. The surface fluxes are computed from the previous
-    step's surface temperature, and LandIce's top node behaves like a skin,
-    Ts = T_below + F dz / k, so an error in Ts is multiplied every step by
-    (dF/dTs) dz / k: about 20 W m^-2 K^-1 x 0.5 m / 2.2 W m^-1 K^-1 = 4.5 with
-    0.5 m layers (Ts went 277, 230, 328, 91 K within a day over Greenland),
-    and about 0.5 with 0.05 m layers.
-
-    The albedo stays LAND_ICE_ALBEDO while melting (LandIce's default melt
-    albedo is 0.2): no snowfall brightens a melted surface again, and the
-    isothermal 288 K start otherwise locks Antarctica into melting in its first
-    summer.
-    """
-    FLUXES = ('downwelling_shortwave_flux_in_air', 'upwelling_shortwave_flux_in_air',
-              'downwelling_longwave_flux_in_air', 'upwelling_longwave_flux_in_air')
-
-    def __init__(self, state):
-        self.mask = np.asarray(state['area_type'].values).astype(str) == 'land_ice'
-        self.n = int(self.mask.sum())
-        self.ice = LandIce(maximum_snow_ice_height=10 * LAND_ICE_THICKNESS,
-                           albedo_ice=LAND_ICE_ALBEDO, albedo_melt=LAND_ICE_ALBEDO)
-        self.thickness = np.full(self.n, LAND_ICE_THICKNESS)
-        self.heights = np.repeat(np.linspace(0.0, LAND_ICE_THICKNESS, LAND_ICE_LEVELS)[:, None], self.n, axis=1)
-        self.conductivity = get_constant('thermal_conductivity_of_solid_phase_as_ice', 'W/m/degK')
-        if 'land_ice_column_temperature' not in state:
-            state['land_ice_column_temperature'] = DataArray(
-                np.full((LAND_ICE_LEVELS, self.n), LAND_ICE_START_TEMPERATURE),
-                dims=('land_ice_levels', 'land_ice_columns'), attrs={'units': 'K'})
-            state['surface_temperature'].values[self.mask] = LAND_ICE_START_TEMPERATURE
-        if 'land_ice_ground_heat_flux' not in state:
-            like = state['surface_temperature']
-            state['land_ice_ground_heat_flux'] = DataArray(np.zeros(like.shape), dims=like.dims,
-                                                           attrs={'units': 'W m^-2'})
-
-    def step(self, state, timestep):
-        m = self.mask
-        temperature = state['land_ice_column_temperature'].values
-        raw = {name: state[name].to_units('W m^-2').values[:, m].T for name in self.FLUXES}
-        for name in ('surface_upward_sensible_heat_flux', 'surface_upward_latent_heat_flux'):
-            raw[name] = state[name].to_units('W m^-2').values[m]
-        raw.update({
-            'land_ice_thickness': self.thickness.copy(),
-            'surface_snow_thickness': np.zeros(self.n),
-            'area_type': np.full(self.n, 'land_ice'),
-            'snow_and_ice_temperature': temperature.copy(),
-            'soil_surface_temperature': np.full(self.n, LAND_ICE_START_TEMPERATURE),
-            'height_on_ice_interface_levels': self.heights.copy(),
-        })
-        diagnostics, outputs = self.ice.array_call(raw, timestep)
-        temperature[...] = outputs['snow_and_ice_temperature']
-        self.thickness = outputs['land_ice_thickness']
-        state['surface_temperature'].values[m] = outputs['surface_temperature']
-        for name in RRTMG_ALBEDOS:            # grey runs have none: TransparentShortwave uses GREY_ALBEDO_VALUES
-            if name in state:
-                state[name].values[m] = diagnostics['surface_albedo_for_direct_shortwave']
-        dz = LAND_ICE_THICKNESS / LAND_ICE_LEVELS
-        # upward heat flux into the top layer from the ice below
-        state['land_ice_ground_heat_flux'].values[m] = self.conductivity * (temperature[-2] - temperature[-1]) / dz
-
-
 CLOUD_SCHEMES = ('simcloud', 'sundqvist', 'grundner')
 CLOUD_TRACERS = ('cloud_liquid_water_mixing_ratio', 'cloud_ice_mixing_ratio')
 
@@ -775,6 +707,7 @@ def build_components(nx, ny, radiation, condensation, convection_min_layer, damp
                      clouds='simcloud'):
     """The GFS dycore with the physics for `radiation` ('rrtmg' or 'grey') and
     `clouds`, and the boundary components applied outside it every step.
+    The surface is not here: build_surface makes it, and it is stepped after the dycore.
 
     clouds='simcloud': `condensation` removes supersaturation and SimCloud
         diagnoses cloud fraction and condensate for RRTMG from the humidity.
@@ -816,9 +749,6 @@ def build_components(nx, ny, radiation, condensation, convection_min_layer, damp
         condensation_scheme = SundqvistCondensation(output_cloud_fraction=(clouds == 'sundqvist'))
 
     components = [
-        # no other component sets surface_specific_humidity (default 0: no evaporation)
-        DiagnosticAsTendency(SurfaceSpecificHumidity()),
-        TimeDifferencingWrapper(BucketHydrology()),
         *radiation_components,
         TimeDifferencingWrapper(condensation_scheme),
         EmanuelConvection(minimum_convecting_layer=convection_min_layer),
@@ -832,7 +762,8 @@ def build_components(nx, ny, radiation, condensation, convection_min_layer, damp
             if clouds == 'grundner':
                 components.append(DiagnosticAsTendency(GrundnerCloudCover()))
             components.append(DiagnosticAsTendency(InCloudWaterPath()))
-    # 'external': mixes BucketHydrology's surface fluxes up, doesn't compute its own.
+    # 'external': mixes up the surface fluxes in the state, which the coupled surface computed
+    # and stepped its models with at the end of the previous step; doesn't compute its own.
     # diffuse='temperature': mixes temperature, as in our runs (climt's default is now dry static energy)
     components.append(TimeDifferencingWrapper(SimpleBoundaryLayer(surface_fluxes='external',
                                                                   diffuse='temperature')))
@@ -846,19 +777,53 @@ OCEAN_CHOICES = ('data', 'slab', 'slab-fixed', 'codron')
 
 
 def build_ocean(choice, sst_dataset, heat_convergence=None):
-    """The ocean, called as state.update(ocean(state)) after each step (spec section 4.4).
+    """The ocean's entry in build_surface's list (spec section 4.4).
 
-    'data': DataOcean, observed SST (compute_fluxes=False: BucketHydrology computes the
-    surface fluxes). The others step a two-layer ocean hourly through CoupledSurface:
-    'slab' with every transport off, the third with Case 7b defaults, 'slab-fixed' as
-    'slab' plus the monthly mixed-layer heat convergence read from `heat_convergence`.
+    'data': DataOcean, observed SST. The others step a two-layer ocean every
+    OCEAN_COUPLING_INTERVAL on the mean forcing: 'slab' with every transport off, the
+    third with Case 7b defaults, 'slab-fixed' as 'slab' plus the monthly mixed-layer
+    heat convergence read from `heat_convergence`.
     """
     return {
-        'data': lambda: DataOcean(sst_dataset=sst_dataset, compute_fluxes=False),
-        'slab': lambda: CoupledSurface(CodronOcean(ekman=False, gent_mcwilliams=False, diffusion=False, convective_adjustment=False, minimum_temperature=271.35)),
-        'codron': lambda: CoupledSurface(CodronOcean(minimum_temperature=271.35)),
-        'slab-fixed': lambda: CoupledSurface(CodronOcean(ekman=False, gent_mcwilliams=False, diffusion=False, convective_adjustment=False, minimum_temperature=271.35, prescribed_heat_convergence=True), prescribed={'prescribed_ocean_heat_convergence': MonthlyClimatology(heat_convergence, 'ocean_mixed_layer_heat_convergence', 'prescribed_ocean_heat_convergence', 'W m^-2')}),
+        'data': lambda: Surface(DataOcean(sst_dataset=sst_dataset, compute_fluxes=False), 'sea'),
+        'slab': lambda: Surface(CodronOcean(ekman=False, gent_mcwilliams=False, diffusion=False, convective_adjustment=False, minimum_temperature=271.35), 'sea', interval=OCEAN_COUPLING_INTERVAL),
+        'codron': lambda: Surface(CodronOcean(minimum_temperature=271.35), 'sea', interval=OCEAN_COUPLING_INTERVAL),
+        'slab-fixed': lambda: Surface(CodronOcean(ekman=False, gent_mcwilliams=False, diffusion=False, convective_adjustment=False, minimum_temperature=271.35, prescribed_heat_convergence=True), 'sea', interval=OCEAN_COUPLING_INTERVAL, prescribed={'prescribed_ocean_heat_convergence': MonthlyClimatology(heat_convergence, 'ocean_mixed_layer_heat_convergence', 'prescribed_ocean_heat_convergence', 'W m^-2')}),
     }[choice]()
+
+
+def build_surface(ocean, radiation='rrtmg'):
+    """Every surface of the run behind one call, state.update(surface(state)):
+    `ocean` (from build_ocean) on the sea, BucketHydrology on land, LandIceSurface
+    on Antarctica and Greenland.
+
+    BucketHydrology computes its own fluxes (evaporation limited by soil moisture).
+    Its latent heat is the one SimpleBoundaryLayer converts the latent heat flux
+    with, so the water that leaves the soil is the water the atmosphere gets.
+    Grey runs have no surface albedos for the land ice to set.
+    """
+    latent_heat = get_constant('latent_heat_of_condensation', 'J kg^-1')
+    return CoupledSurface([
+        ocean,
+        Surface(BucketHydrology(soil_moisture_max=SOIL_MOISTURE_MAX, specific_latent_heat_of_water=latent_heat),
+                'land', fluxes='model'),
+        Surface(LandIceSurface(albedo_names=RRTMG_ALBEDOS if radiation == 'rrtmg' else ()), 'land_ice'),
+    ])
+
+
+def models_with_initial_fields(surface):
+    """The surface models whose prognostic fields climt's default state can't give."""
+    return [s.model for s in surface.surfaces if hasattr(s.model, 'initial_fields')]
+
+
+def fields_from_old_coupling(state, surface):
+    """The prognostic fields of the surface models that a saved state lacks, or holds with
+    other dims. Only states written before one CoupledSurface owned every surface have
+    any: their land_ice_thickness is LandMask's ice-sheet map (lat, lon), not the
+    thickness of LandIceSurface's columns. Their turbulent fluxes are the old coupling's."""
+    return [name for model in models_with_initial_fields(surface)
+            for name, field in model.initial_fields(state).items()
+            if name not in state or state[name].dims != field.dims]
 
 
 def set_gases(state):
@@ -871,9 +836,16 @@ def set_gases(state):
 
 # ---- initial state ------------------------------------------------------------
 
-def fresh_state(dycore, land_mask, nx, ny, topography):
+def fresh_state(dycore, surface, land_mask, nx, ny, topography):
     """Isothermal start with real geography, full buckets and a balanced surface pressure."""
-    state = get_default_state([dycore], grid_state=get_grid(nx=nx, ny=ny))
+    grid = get_grid(nx=nx, ny=ny)
+    own_start = models_with_initial_fields(surface)
+    state = get_default_state([dycore], grid_state=grid)
+    # the surface models' own inputs, e.g. soil moisture; one model at a time, as sympl
+    # can't combine their dims ('*') with the dycore's (lat, lon)
+    for model in (s.model for s in surface.surfaces if s.model not in own_start):
+        for name, field in get_default_state([model], grid_state=grid).items():
+            state.setdefault(name, field)
     state['surface_temperature'].values[:] = 288.0
     state['specific_humidity'].values[:] = 0.001
     # climt's default soil moisture is 0, which gives zero evaporation everywhere (a deadlock)
@@ -884,6 +856,8 @@ def fresh_state(dycore, land_mask, nx, ny, topography):
     set_topography(state, topography, nx, ny)
     set_balanced_pressure(state)
     set_rrtmg_surface_albedo(state)
+    for model in own_start:             # after the land mask, whose land_ice_thickness they replace
+        state.update(model.initial_fields(state))
     save_geography(state, nx, ny)
     return state
 
@@ -1017,29 +991,36 @@ def save_geography(state, nx, ny):
 
 # ---- every step -----------------------------------------------------------------
 
-def advance_one_step(state, dycore, boundary, land_ice, ocean):
-    """Zenith angle, dycore and physics, land ice, then the ocean at the new time.
+def advance_one_step(state, dycore, boundary, surface):
+    """Zenith angle, dycore and physics, then every surface at the new time.
 
-    The ocean comes last, after the time advance: DataOcean then gives the SST
-    the next step needs, and a coupled ocean adds the step just taken to its
-    forcing and steps on a coupling boundary before any checkpoint. BucketHydrology
-    evolves its bucket on land cells only and evaporates freely over sea, so the
-    sea needs no soil moisture of its own.
+    The surface comes last, after the time advance. It computes the turbulent fluxes
+    from the atmosphere just computed, steps its models with them (the two-layer
+    oceans on a coupling boundary, before any checkpoint), and returns them for the
+    boundary layer to apply over the next step.
     """
     state.update(boundary['instellation'](state))
     diagnostics, state = dycore(state, MODEL_TIME_STEP)
     state.update(diagnostics)
-    land_ice.step(state, MODEL_TIME_STEP)
     state['time'] += MODEL_TIME_STEP
-    state.update(ocean(state))
+    state.update(surface(state))
     return state
 
 
-def check_ocean_on_boundary(ocean):
-    """A coupled ocean holds part of an interval's forcing between boundaries,
+def check_surface_on_boundary(surface):
+    """Between its coupling boundaries a surface holds part of an interval's forcing,
     which a saved state would lose."""
-    if isinstance(ocean, CoupledSurface) and not ocean.state_on_boundary():
-        raise RuntimeError("saving a state between ocean coupling boundaries")
+    if not surface.state_on_boundary():
+        raise RuntimeError("saving a state between surface coupling boundaries")
+
+
+def surface_budget_checks(surface):
+    """{name: |residual|, W m-2} of the surface's budget checks, both 0 to round-off:
+    the heat its models were forced with less the fluxes it returned (interface), and
+    each two-layer ocean's heat budget over its last step (closure)."""
+    checks = {'interface residual': surface.interface_residual}
+    checks.update({f'{name} closure': residual for name, residual in surface.last_closure.items()})
+    return {name: abs(residual) for name, residual in checks.items() if residual is not None}
 
 
 def check_sane(state, day):
@@ -1079,7 +1060,8 @@ def check_run_config(ocean, heat_convergence, restart):
             json.dump(config, f, indent=1)
 
 
-def print_daily_report(state, day, seconds_elapsed, closure=None):
+def print_daily_report(state, day, seconds_elapsed, budget_checks):
+    """`budget_checks`: the day's largest surface_budget_checks."""
     ts = state['surface_temperature'].values
     max_q = state['specific_humidity'].values.max() * 1000
     line = f"  day {day:4d}: Ts=[{ts.min():.1f},{ts.max():.1f}] K  max_q={max_q:.3f} g/kg  "
@@ -1088,8 +1070,8 @@ def print_daily_report(state, day, seconds_elapsed, closure=None):
     if 'cloud_liquid_water_mixing_ratio' in state:
         condensate = state['cloud_liquid_water_mixing_ratio'].values + state['cloud_ice_mixing_ratio'].values
         line += f"max_qc+qi={condensate.max() * 1000:.3f} g/kg  "
-    if closure is not None:
-        line += f"ocean closure max|res|={closure:.1e} W/m2  "
+    for name, residual in budget_checks.items():
+        line += f"max|{name}|={residual:.1e} W/m2  "
     print(line + f"({seconds_elapsed:.0f}s)", flush=True)
 
 
@@ -1128,8 +1110,9 @@ def run(days, nx, ny, radiation='rrtmg', condensation=None, topography='real', r
                          "restart with the --clouds of the original run")
     dycore, boundary = build_components(nx, ny, radiation, condensation, convection_min_layer,
                                         damped_levels, damping_days, clouds=clouds)
-    ocean_model = build_ocean(ocean, SST_PATH, heat_convergence)
-    coupled = isinstance(ocean_model, CoupledSurface)
+    ocean_surface = build_ocean(ocean, SST_PATH, heat_convergence)
+    coupled = 'deep_ocean_temperature' in ocean_surface.model.input_properties
+    surface = build_surface(ocean_surface, radiation)
     scheme = (condensation or 'bolton') if clouds == 'simcloud' else 'sundqvist'
     qcl_val = SIMCLOUD_QCL_VAL if SIMCLOUD_QCL_VAL is not None else SimCloud().qcl_val
     print(f"{radiation} radiation, grid {nx}x{ny}, clouds={clouds}, condensation={scheme}, "
@@ -1146,6 +1129,10 @@ def run(days, nx, ny, radiation='rrtmg', condensation=None, topography='real', r
     if coupled and not ((restart or start_from) and 'deep_ocean_temperature' in state):
         raise SystemExit(f"--ocean {ocean} needs deep_ocean_temperature in the start state: "
                          "give a start file with --start-from")
+    old_coupling = fields_from_old_coupling(state, surface) if restart or start_from else []
+    if restart and old_coupling:
+        raise SystemExit(f"--restart: {path} was saved before one CoupledSurface owned every surface type; "
+                         "start a new run from it with --start-from")
 
     check_run_config(ocean, heat_convergence, restart)
     if restart:
@@ -1162,13 +1149,14 @@ def run(days, nx, ny, radiation='rrtmg', condensation=None, topography='real', r
                 print('note: --topography only applies to a fresh start; a start file keeps its own', flush=True)
             save_geography(state, nx, ny)
         else:
-            state = fresh_state(dycore, boundary['land_mask'], nx, ny, topography)
+            state = fresh_state(dycore, surface, boundary['land_mask'], nx, ny, topography)
             start_day = 0
     set_gases(state)
-    if not restart and not coupled:
-        state.update(ocean_model(state))      # the initial SST; a restored state already has it
-
-    land_ice = LandIceColumns(state)
+    # The fluxes the first step applies. A state saved with this coupling holds them; a fresh
+    # state doesn't (nor DataOcean's SST), and an old start file's came from the old coupling.
+    for name in old_coupling:
+        state.pop(name, None)      # prime fills it with the model's initial field
+    state.update(surface.prime(state, recompute=bool(old_coupling) or not (restart or start_from)))
     surface_dims = tuple(state['surface_temperature'].dims)
     level_dims = tuple(state['air_temperature'].dims)    # every monthly field is on the mid levels
     extra_daily = OCEAN_DAILY_FIELDS if coupled else ()
@@ -1181,15 +1169,14 @@ def run(days, nx, ny, radiation='rrtmg', condensation=None, topography='real', r
     crash = CrashRecorder()
 
     t0 = walltime.time()
-    max_closure = None       # the day's largest |ocean energy residual|, W m-2
+    worst = {}       # the day's largest surface_budget_checks
     for i in range(days * STEPS_PER_DAY):
         step = i + 1
         day = start_day + i // STEPS_PER_DAY + 1
         try:
-            state = advance_one_step(state, dycore, boundary, land_ice, ocean_model)
-            if coupled and ocean_model.last_closure is not None:
-                max_closure = max(max_closure or 0.0, abs(ocean_model.last_closure))
-                ocean_model.last_closure = None
+            state = advance_one_step(state, dycore, boundary, surface)
+            for name, residual in surface_budget_checks(surface).items():
+                worst[name] = np.maximum(worst.get(name, 0.0), residual)    # keeps a NaN
             crash.add(state, step)
             check_sane(state, day)
         except Exception as error:
@@ -1201,21 +1188,21 @@ def run(days, nx, ny, radiation='rrtmg', condensation=None, topography='real', r
         if snapshots is not None and snapshots.due(state['time']):
             snapshots.write(state)
         if is_checkpoint_time(state['time']):
-            check_ocean_on_boundary(ocean_model)
+            check_surface_on_boundary(surface)
             save_checkpoint(state, day, CHECKPOINT_PATH)
             print(f"  saved checkpoint, day {day}", flush=True)
 
         end_of_day = step % STEPS_PER_DAY == 0
         if end_of_day:
             monthly_means.flush()    # partial month, so a restart from latest_state.nc continues it
-            check_ocean_on_boundary(ocean_model)
+            check_surface_on_boundary(surface)
             save_latest(state, day)
-            print_daily_report(state, day, walltime.time() - t0, max_closure)
-            max_closure = None
+            print_daily_report(state, day, walltime.time() - t0, worst)
+            worst = {}
 
     daily_means.flush()
     monthly_means.flush()
-    check_ocean_on_boundary(ocean_model)
+    check_surface_on_boundary(surface)
     save_checkpoint(state, start_day + days, CHECKPOINT_PATH)
     print(f"Done: {days} days -> {OUT_DIR}", flush=True)
 

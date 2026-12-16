@@ -180,6 +180,8 @@ quartodoc:
         - SlabSurface
         - CodronOcean
         - CoupledSurface
+        - Surface
+        - LandIceSurface
         - MonthlyClimatology
         - SurfaceLayerDiagnostics
         - IceSheet
