@@ -8,7 +8,7 @@
 
 **Tech Stack:** Python 3.10–3.12, numpy, numba (optional; `climt/_core/backend.py:jit_compile`), JAX (optional ports), sympl, pytest, ruff.
 
-**Spec:** No separate spec. The review that motivates this plan is the "Why" section below. The style rules this plan writes down are Task 11.
+**Spec:** No separate spec. The review that motivates this plan is the "Why" section below. The style rules this plan writes down are Task 13.
 
 ## Why (the review this plan argues from)
 
@@ -21,7 +21,7 @@ Sampled on 2026-12-16: `grid_scale_condensation.py` and `emanuel/component.py` (
 - **Formulas written more than once.** The Bolton saturation vapour pressure is coded separately in `_core/util.py:bolton_q_sat`, inline in the `grid_scale_condensation` numba kernel (whose import of `bolton_q_sat` is commented out at line 6), in `second_best/component.py:_saturation_specific_humidity`, and as the water branch of `_core/condensibles._sat_vap_pressure` (the same formula in °C and hPa, since T − 29.65 = TC + 243.5). The Huang fit is coded three times in numpy/numba: `simcloud/component.py:huang_q_sat` and `:_huang_es`, and `simcloud/condensation.py:_huang_q_sat_and_slope`. Sundqvist reaches across components to import the last one. Seven files carry their own `HAS_NUMBA`/`njit` fallback instead of `_core/backend.jit_compile`. Earth's constants are set in four places: sympl's defaults, `climt/__init__.py:72-74`, `condensibles._H2O_DEFAULTS`, and again by hand in `tests/conftest.py:47-57`. `sea_ice` and `land_ice` are 76–100% the same function by function; they differ only in the bottom boundary condition, basal growth and clipping. `feature/ocean-ladder` added the same implicit surface-flux code to both files separately, which shows what the copy costs.
 - **Constants written by hand.** Numeric literals inside functions (ignoring 0, 1, 2, 0.5 and a few round numbers): `emanuel/kernel_jax.py` 84, `simcloud/component.py` 78, `emanuel/pure_python_v3.py` 40, `sundqvist_condensation.py` 29, `simple_boundary_layer/component.py` 7 (all 0.608). The pre-2026 `grid_scale_condensation.py` has 4, all coefficients of the Bolton fit. Emanuel's `lf=333550.0, t_min=233.15, t_max=268.15` appear as keyword defaults in five signatures across the numba and JAX files, and again in `__init__`. The component passes them explicitly, so the defaults are dead code, but they silently cover any caller that forgets to pass them.
 
-**Not a problem, so this plan keeps them:** the numba/JAX twins (`kernel_jax.py`, `simcloud/kernels_jax.py`). They exist for differentiability and are parity-tested. The NumPy `simcloud_core` beside `simcloud_kernel` is also kept: it is the runtime path when numba is absent (Pyodide). The rule Task 11 writes down: *a second implementation of the same physics stays only if it runs in production on some backend, and then it carries a parity test. A copy kept only for tests, or a superseded version, is deleted and its outputs are frozen as golden fixtures.*
+**Not a problem, so this plan keeps them:** the numba/JAX twins (`kernel_jax.py`, `simcloud/kernels_jax.py`). They exist for differentiability and are parity-tested. The NumPy `simcloud_core` beside `simcloud_kernel` is also kept: it is the runtime path when numba is absent (Pyodide). The rule Task 13 writes down: *a second implementation of the same physics stays only if it runs in production on some backend, and then it carries a parity test. A copy kept only for tests, or a superseded version, is deleted and its outputs are frozen as golden fixtures.*
 
 ## Global Constraints
 
@@ -34,7 +34,7 @@ Sampled on 2026-12-16: `grid_scale_condensation.py` and `emanuel/component.py` (
   3. Empirical or tunable parameters → fields of the component's `params` NamedTuple, with a citation.
   4. Numerical tolerances and iteration limits → named module constants, each with a one-line comment.
 - **273.15 in a fit is a °C conversion, not a freezing point.** Every 273.15 in the target files sits inside, or feeds, a saturation-vapour-pressure fit written in °C, so it is group 2 and stays a literal. It is not replaced by `freezing_temperature_of_liquid_phase`, even after Task 1 sets that constant to 273.15: a planet file may change the freezing point, but it may not change the definition of °C. Where a 273.15 sits outside its fit function (for example `simcloud/component.py:295`), move the conversion into the fit function instead of naming the number.
-- **Re-recording fixtures.** Only a change to a physical constant may re-record fixtures, and this plan has four: Task 1 (climt's freezing temperature 273.0 → 273.15 K), Task 2 Step 5 (Earth's irradiance, surface pressure and θ reference moving to their sourced values), Task 2 Step 5b (one set of water properties at 0 °C) and Task 7 (0.608 → Rv/Rd − 1 = 461.5/287 − 1 = 0.60801). Each goes in its own commit, re-records only the fixtures of the components it names, and states the largest relative change in the message. Every other commit must pass the existing fixtures unchanged. Task 2 Steps 1–4 change no Earth value. They may update the expected values of tests that run a non-Earth profile, as Step 4 describes, but they may not re-record fixtures.
+- **Re-recording fixtures.** Only a change to a physical constant, or one of the two ice fixes this plan names, may re-record fixtures. There are six: Task 1 (climt's freezing temperature 273.0 → 273.15 K), Task 2 Step 5 (Earth's irradiance, surface pressure and θ reference moving to their sourced values), Task 2 Step 5b (one set of water properties at 0 °C), Task 7 (0.608 → Rv/Rd − 1 = 461.5/287 − 1 = 0.60801), Task 11 (ice melt conserves energy) and Task 12 (backward-Euler ice column on a stretched grid). Each goes in its own commit, re-records only the fixtures of the components it names, and states the largest relative change in the message. Every other commit must pass the existing fixtures unchanged. Task 2 Steps 1–4 change no Earth value. They may update the expected values of tests that run a non-Earth profile, as Step 4 describes, but they may not re-record fixtures.
 - Every refactored module keeps working with numba absent (the `py310-pure` tox environment).
 - No mass reformatting (`ruff format` is not run). Only lines a task changes are restyled, so the blame history stays readable.
 - Environment: run the full suite in conda env `climt-dev` with `PYTHONPATH=$PWD` (inside a worktree), and always pass `--deselect tests/test_hd209458b_reproduction.py`.
@@ -45,7 +45,7 @@ Sampled on 2026-12-16: `grid_scale_condensation.py` and `emanuel/component.py` (
 1. **Golden fixtures that test nothing.** A golden recorded from a state where convection or condensation never fires would pass for any refactor. Every golden case asserts that some output is nonzero (Task 3).
 2. **Memory across calls.** `SundqvistCondensation` with `closure="sbk89"` keeps the previous step's state (`reset_memory`, the moisture-supply terms). A single-call golden would miss a bug in moving that memory. Golden cases call the component three times in a row (Task 3).
 3. **Runs without numba.** After the Sundqvist twin is deleted, the no-numba path is the `.py_func` of the jit kernels. A test runs the component with numba disabled (Task 6).
-4. **A fixture re-recorded to hide a change.** An implementer who hits a golden failure while moving a constant may be tempted to re-record. Only the Task 1 freezing-point commit and the Task 7 0.608 commit may re-record. For Task 1, the reviewer checks that the failing caches belong only to the components that read the freezing temperature. For Task 7, the reviewer checks that the stated relative change is about the expected size: (0.60801 − 0.608) · q / (1 + 0.608 q) is under 1e-5 for q ≤ 0.03 (Tasks 1, 7, 12).
+4. **A fixture re-recorded to hide a change.** An implementer who hits a golden failure may be tempted to re-record. Only the six re-record commits listed under Global Constraints may, each in its own commit and only for the components it names. For Task 1, the reviewer checks that the failing caches belong only to components that read the freezing temperature. For Task 7, that the stated relative change is about the expected size: (0.60801 − 0.608) · q / (1 + 0.608 q) is under 1e-5 for q ≤ 0.03. For Tasks 11 and 12, that only ice caches moved, and that the new energy-budget tests pass (Tasks 1, 7, 11, 12, 14).
 5. **Private imports elsewhere in the repo.** Examples, notebooks and `scripts/experiments/` may import `climt._components.sundqvist_condensation` or `emanuel.pure_python_v3`. Each move task greps the whole repo, not only `climt/` and `tests/` (Tasks 5 and 6).
 
 ---
@@ -599,7 +599,108 @@ Run the same tests plus `python -m pytest tests/test_sea_ice*.py tests/test_land
 git commit -am "refactor(ice): sea ice and land ice share one snow–ice column; each keeps only its bottom"
 ```
 
-### Task 11: Write the house style down; remove stale top-level docs
+### Task 11: Ice melt conserves energy (re-record)
+
+Two energy errors sit in the melt step that Task 10 moves into `surface_melt`:
+1. **Land ice drops the excess.** When the melt energy exceeds the snow and ice present, `LandIce` sets both to 0 and the rest of the energy disappears. `SeaIce` gives the rest to the ocean (`q_ocean_out`).
+2. **Both convert energy to height with the top layer's density.** `height = energy / (ρ_top L_f)`, with ρ_top the density of the top layer, is then taken from the snow first and from the ice for the remainder. When melt crosses from snow into ice in one step, the ice part is melted at snow density, so more ice melts than the energy allows (ρ_ice / ρ_snow ≈ 2.8 times too much). When the snow is thinner than the top layer, the top layer counts as ice and the snow melts at ice density. Sea ice's leftover flux uses the same ρ_top, so it inherits the error.
+
+The fix melts in energy, and sends what is left to the medium under the column: the ocean for sea ice, the soil for land ice. `SlabSurface` already reads `upward_heat_flux_at_ground_level_in_soil` from `LandIce`, so energy put there reaches the soil.
+
+**Files:**
+- Modify: `climt/_core/snow_ice_column.py` (`surface_melt`, from Task 10)
+- Modify: `climt/_components/sea_ice/component.py`, `climt/_components/land_ice/component.py` (their bottom code only)
+- Test: `tests/test_snow_ice_column.py`, `tests/test_sea_ice.py`, `tests/test_land_ice.py`; golden ice cases from Task 3
+
+**Interfaces:**
+- Consumes: Task 10's `surface_melt` and the two kernels.
+- Produces: `surface_melt(energy, snow_in, ice_in, rho_snow, rho_ice, Lf) -> (snow_out, ice_out, leftover)`. `energy` and `leftover` are in J m⁻², with `energy ≥ 0`. Energy melts snow at ρ_snow·L_f per metre until the snow is gone, then ice at ρ_ice·L_f, and returns what is left. Basal growth and melt in `SeaIce` use ρ_ice, not the bottom layer's density.
+- Sea ice: `q_ocean_out += leftover / dt`, as now. Land ice: `ground_flux_out -= leftover / dt`, i.e. the leftover goes down into the soil. Both docstrings say where the leftover goes.
+
+- [ ] **Step 1: Write the failing tests**
+
+```python
+@pytest.mark.parametrize("energy", [0.0, 1e6, 2.0e7, 5.0e8])  # none, part of the snow, snow and some ice, everything
+def test_surface_melt_closes_energy(energy):
+    snow, ice, lf = 0.05, 0.5, 3.34e5
+    snow_out, ice_out, leftover = surface_melt(energy, snow, ice, 330.0, 917.0, lf)
+    used = ((snow - snow_out) * 330.0 + (ice - ice_out) * 917.0) * lf
+    assert used + leftover == pytest.approx(energy, rel=1e-12, abs=1e-9)
+    assert snow_out >= 0 and ice_out >= 0 and leftover >= 0
+    assert leftover == 0 or (snow_out == 0 and ice_out == 0)
+```
+
+In `tests/test_land_ice.py`, `test_melt_out_goes_to_soil` calls `_land_ice_columns` directly on one column: 0.01 m of ice, no snow, all nodes at the melting point, a downward surface flux of 500 W m⁻², β = 0 and dt = 1 day. From the returned temperatures and the input layer thickness dz = 0.01/(N − 1), compute the bottom conductive flux (T₀ − T₁)k/dz and the top one, F_top. The melt energy is E = (500 − F_top)·86400 and the leftover is E − 0.01·ρ_ice·L_f. Expected: thickness 0, and `ground_flux_out` equal to the bottom conductive flux minus leftover/86400, to 1e-9 relative. Add the same test for `_sea_ice_columns`, with the leftover added to `q_ocean_out`.
+
+- [ ] **Step 2: Run them**
+
+Run: `python -m pytest tests/test_snow_ice_column.py -k surface_melt tests/test_land_ice.py::test_melt_out_goes_to_soil -q`. Expected: FAIL (wrong signature, and no leftover in land ice).
+
+- [ ] **Step 3: Implement as in Interfaces.** Keep `_round6` and the negative-energy flag where they are.
+
+- [ ] **Step 4: Re-record and commit**
+
+Run the ice tests and the golden ice cases. Only ice caches may fail. Print the largest relative change per cache. Expected: no change where the melt stays inside the snow layer; changes in the melting cases. Re-record those and commit:
+
+```bash
+git commit -am "fix(ice): melt in energy, snow then ice at their own densities; land ice sends leftover melt energy to the soil (re-record; see message)"
+```
+
+### Task 12: Backward-Euler ice column on a stretched grid (re-record)
+
+`_solve_column_kernel` is Crank–Nicolson on uniform layers dz = H/(N − 1), with N = 30 interface nodes by default in `get_default_state`. Each step multiplies the shortest mode by (1 − 2r)/(1 + 2r), with r = D·dt/(2dz²) and D = k/(ρc) ≈ 1.1 × 10⁻⁶ m² s⁻¹. On thin ice r is large and the factor is close to −1. The kernel, measured with dt = 30 min and a 1 K interior bump between fixed ends, shows this (see "Decisions and open questions"): at 0.3 m of ice the bump goes −0.69, +0.70, −0.55, +0.56 over four steps. Backward Euler multiplies every mode by 1/(1 + 4r sin²(…)), which lies between 0 and 1, so it damps every mode. Once the surface flux is implicit, accuracy needs only the top layer thinner than about √(D·dt) ≈ 4.5 cm. The layers below can be thicker.
+
+Thickness changes still move the nodes with the column, as now. A conservative enthalpy remap is not part of this task (see "Left for later").
+
+**Files:**
+- Modify: `climt/_core/snow_ice_column.py` (solver, `snow_ice_layer_properties`, new `ice_node_fractions`)
+- Modify: `climt/_components/sea_ice/component.py`, `climt/_components/land_ice/component.py`, `climt/_components/land_ice/surface.py` (its `np.linspace` heights at line 188), `climt/_core/initialization.py` (`get_default_state`'s `n_ice_interface_levels` default 30 → 10)
+- Modify: `HISTORY.rst` (new scheme, new default level count, new `layer_stretching` argument)
+- Test: `tests/test_snow_ice_column.py`, `tests/test_sea_ice.py`, `tests/test_land_ice.py`, `tests/test_conservation.py`; golden ice cases
+
+**Interfaces:**
+- `ice_node_fractions(n_nodes, stretching) -> ndarray`: node heights as fractions of the column height, 0 at the base and 1 at the top. The n_nodes − 1 layers thin upward geometrically, each `stretching` times thinner than the one below; `stretching = 1` is uniform. With 10 nodes and stretching 1.5, the top layer is 0.5/(1.5⁹ − 1) = 1.34% of the column: 1.3 cm at 1 m, 4 cm at 3 m and 13 cm at 10 m.
+- `_solve_column_kernel(rho, c, kappa, temperature, dt, dz, top_flag, top_val, bot_flag, bot_val, top_coef=0.0)`: `dz` becomes the array of the n − 1 layer thicknesses. The scheme becomes backward Euler in finite-volume form: node j holds half of each layer next to it, and the boundary conventions stay as they are. `solve_column` changes the same way.
+- `snow_ice_layer_properties` takes the layer edges and the ice thickness, and assigns material by position instead of by `snow_level = int((1 − f)N) − 1`. A layer that straddles the snow–ice boundary gets the thickness-weighted ρc and the series (harmonic) conductivity of its two parts.
+- `SeaIce(layer_stretching=1.5)` and `LandIce(layer_stretching=1.5)` write `height_on_ice_interface_levels` as `ice_node_fractions(N, layer_stretching) · H`.
+
+- [ ] **Step 1: Write the failing tests** in `tests/test_snow_ice_column.py`
+
+```python
+def test_backward_euler_never_rings():           # 0.1 m, 30 nodes, dt 1800 s, 1 K bump between fixed ends
+    ...                                          # bump > 0 and decreasing on each of 4 steps
+def test_column_conserves_enthalpy():            # flux top and bottom, stretched grid, random T
+    ...                                          # sum(rho*c*V_j*(T_new - T_old)) == dt*(F_top - F_bot), rel 1e-12
+def test_uniform_fractions_are_linspace():       # ice_node_fractions(7, 1.0) == np.linspace(0, 1, 7)
+def test_straddling_layer_is_in_series():        # half snow, half ice: kappa == 2/(1/K_snow + 1/K_ice)
+def test_stretched_matches_fine_reference():
+    # diurnal surface flux 100 sin(2 pi t / 1 day) W m^-2, beta = 20 W m^-2 K^-1 (implicit),
+    # base fixed at 271.35 K; H in {0.3, 1, 3} m sea ice and 10 m land ice.
+    # 10 nodes, stretching 1.5, dt 1800 s versus 400 uniform nodes, dt 60 s.
+    ...                                          # RMS surface-temperature difference over days 3-5 < 0.2 K
+```
+
+Keep the existing steady-state and linearised-flux tests; their expected values do not depend on the time scheme.
+
+- [ ] **Step 2: Run them**
+
+Run: `python -m pytest tests/test_snow_ice_column.py -q`. Expected: the first, second, fourth and fifth fail (the scheme rings, there is no array `dz`, the layer is all one material), and the third errors (`ice_node_fractions` undefined).
+
+- [ ] **Step 3: Implement as in Interfaces.**
+
+- [ ] **Step 4: Check the reference comparison**
+
+If any thickness fails the 0.2 K test, report the RMS errors for 10, 15 and 20 nodes at stretching 1.3, 1.5 and 1.8, and stop. Do not change the defaults without Joy.
+
+- [ ] **Step 5: Re-record and commit**
+
+Run all ice tests, `tests/test_conservation.py` and the golden ice cases. Only ice caches may fail. Print the largest change per cache, and the explicit-flux stability number β·dz_top/k for 3 m of ice before and after (0.94 with 30 uniform nodes, 0.36 with the stretched grid). Re-record and commit:
+
+```bash
+git commit -am "fix(ice): backward-Euler column on a stretched grid; straddling layers in series; 10 levels by default (re-record; see message)"
+```
+
+### Task 13: Write the house style down; remove stale top-level docs
 
 **Files:**
 - Modify: `CONTRIBUTING.rst`, adding a "Writing a component" section
@@ -637,7 +738,7 @@ Expected: no matches outside `docs/superpowers/plans/`.
 git commit -am "docs: component house style; drop stale top-level notes"
 ```
 
-### Task 12: Whole-branch check
+### Task 14: Whole-branch check
 
 - [ ] **Step 1:** Run the full suite as in Task 0, Step 4. Expected: the same pass count, minus the deleted duplicate Emanuel tests, plus the new golden, Sundqvist and Emanuel numba–JAX tests.
 - [ ] **Step 2:** Run `tox -e py311-pure -- tests/test_golden_outputs.py tests/test_sundqvist_condensation.py tests/test_emanuel_python.py`. Expected: pass without numba.
@@ -667,7 +768,7 @@ Notes:
 
 **Open (for Joy; Task 10 keeps today's behaviour):**
 - **Bottom conductive flux.** Sea ice uses the mean conductivity of the two bottom layers and rounds to 1e-6. Land ice uses the bottom layer's conductivity and does not round. One form is probably intended for both.
-- **Land-ice clipping drops energy.** When melt exceeds the land ice present, `LandIce` sets the thickness to 0 and the excess melt energy disappears. `SeaIce` returns the same excess to the ocean. This is a surface energy leak. The fix would pass the excess down as `ground_flux_out` or keep it at the surface; it is a value change and needs its own re-record commit.
+- **Land-ice clipping drops energy.** Resolved: Task 11 sends the leftover melt energy into the soil and also fixes the snow/ice density error in the melt.
 - **`_round6`** reproduces Python's `round(x, 6)` from an older reference implementation. It quantises energies to 1e-6 J m⁻², with no physical reason given.
 - **Layer thickness and the time scheme (found 2026-12-16).** The ice layers were made thin for stability of the *explicit* surface flux: an error in the skin temperature grows by β·dz/k per step, with β = −dF/dTs ≈ 20 W m⁻² K⁻¹, which is 4.5 at dz = 0.5 m and 0.45 at 0.05 m (`land_ice/surface.py` docstring). With `implicit_surface_flux=True` that limit is gone. Two things remain:
   1. **Accuracy needs only the *top* layer thin.** The top node is a skin, Ts = T_below + F·dz/k, which holds only if T is close to linear across dz, i.e. dz ≲ √(D·dt) ≈ 4.5 cm for ice at dt = 30 min (D = k/ρc ≈ 1.1 × 10⁻⁶ m² s⁻¹; the diurnal skin depth √(2D/ω) is ≈ 18 cm). The layers below can be much thicker.
@@ -681,9 +782,11 @@ Notes:
      | 0.1 m | 0.33 cm | 92 | −0.91 +0.88 −0.86 +0.84 | +0.03 +0.01 +0.00 +0.00 |
 
      So thin sea ice under Crank–Nicolson keeps a sign-flipping interior error that barely decays.
-  - **Proposed fix (a value change):** make the column backward Euler, which damps every mode, in line with the rule that every diffusion column is implicit. Then use a fixed number of layers (≈ 10) on a stretched grid: the top layer at min(5 cm, H/N), the rest growing downward, in place of 30 uniform layers. This would be its own task after Task 10, so it is done once, in the shared column, with its own re-record commit. It also cuts the cost of each column solve about threefold.
+  - **Fix (Task 12; a value change):** make the column backward Euler, which damps every mode, in line with the rule that every diffusion column is implicit. Then use a fixed number of layers (≈ 10) on a stretched grid: the top layer at min(5 cm, H/N), the rest growing downward, in place of 30 uniform layers. This would be its own task after Task 10, so it is done once, in the shared column, with its own re-record commit. It also cuts the cost of each column solve about threefold.
 
 ## Left for later (listed so nobody adds it to this branch)
+
+- **Conservative enthalpy remap for the ice column.** Nodes sit at fixed fractions of the column height, so when the ice grows or melts the temperatures move with the nodes, and the column's heat content changes without a flux. A remap, as in CICE, would close this. It needs its own design.
 
 - Splitting SimCloud's `simcloud_core` / `simcloud_kernel` / `kernels_jax` into smaller functions (its constants are done in Task 8). All three run in production, and the JAX port follows `simcloud_core` op for op. Splitting them means splitting all three in step; do it only alongside a SimCloud physics change.
 - Smaller near-copies, to clear up only when someone is already in the file: `rrtmg/sw` and `rrtmg/lw` `_get_mcica_arrays` (80% the same), the `cork/sw` and `cork/lw` `input_properties` dicts (69%), and the `socrates` longwave and shortwave `__init__` (66%, beside an existing `_base.py`).
