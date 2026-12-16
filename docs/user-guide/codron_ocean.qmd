@@ -427,15 +427,16 @@ import numpy as np
 import climt
 from climt import (BucketHydrology, CodronOcean, CoupledSurface, DataOcean,
                    LandIceSurface, SecondBEST, Surface)
+from sympl import get_constant
 
 hour = timedelta(hours=1)
+latent_heat = get_constant("latent_heat_of_condensation", "J kg^-1")
+land = Surface(BucketHydrology(specific_latent_heat_of_water=latent_heat),
+               where="land", fluxes="model")
+land_ice = Surface(LandIceSurface(), where="land_ice")
 
 # AMIP Earth: observed SST, bucket land, ice sheets.
-surface = CoupledSurface([
-    Surface(DataOcean(sst), where="sea"),
-    Surface(BucketHydrology(), where="land", fluxes="model"),
-    Surface(LandIceSurface(), where="land_ice"),
-])
+surface = CoupledSurface([Surface(DataOcean(sst), where="sea"), land, land_ice])
 ```
 
 `where` gives the cells a model owns: an `area_type`, a tuple of them, a boolean
@@ -446,8 +447,6 @@ every `interval` if it has one. Other configurations change only the list:
 ``` python
 slab = CodronOcean(ekman=False, gent_mcwilliams=False, diffusion=False,
                    convective_adjustment=False)
-land = Surface(BucketHydrology(), where="land", fluxes="model")
-land_ice = Surface(LandIceSurface(), where="land_ice")
 
 # Aquaplanet: a slab ocean everywhere.
 surface = CoupledSurface([Surface(slab, where="sea", interval=hour)])
@@ -512,16 +511,9 @@ says where a surface's fluxes come from:
 | `"model"` | the model's own, as `BucketHydrology` and `SecondBEST` report them |
 | `"state"` | the values already in the state |
 
-`BucketHydrology` has its own latent heat, 2.26e6 J kg⁻¹ by default. Give it the
-boundary layer's, so that the water leaving the soil is the water the
-atmosphere gets:
-
-``` python
-from sympl import get_constant
-
-land = Surface(BucketHydrology(specific_latent_heat_of_water=get_constant(
-    "latent_heat_of_condensation", "J kg^-1")), where="land", fluxes="model")
-```
+`BucketHydrology` has its own latent heat, 2.26e6 J kg⁻¹ by default. `land` above
+has the boundary layer's, so that the water leaving the soil is the water the
+atmosphere gets.
 
 **Starting a run.** `prime` steps no model. In a fresh run
 (`recompute=True`) it sets `DataOcean`'s first SST and computes the fluxes the
@@ -535,14 +527,20 @@ saved fluxes unchanged. `LandIceSurface` needs fields that
 state.update(LandIceSurface().initial_fields(state))
 ```
 
-It also sets RRTMG's four surface albedos on its cells. For a run without RRTMG,
-build it with `albedo_names=()`.
+This fills every `land_ice` cell. If the surface's `where` is a mask that leaves
+some of them out, give `initial_fields` a copy of the state whose `area_type` is
+`"none"` on those cells.
+
+`LandIceSurface` also sets RRTMG's four surface albedos on its cells. For a run
+without RRTMG, build it with `albedo_names=()`.
 
 **Checks.** `surface.interface_residual` (W m⁻²) is the heat the models were
 forced with less the heat in the returned fluxes. `surface.last_closure` is a
 dict with each two-layer ocean's heat-budget residual over its last step, and
-`None` for other models. Both are 0 up to round-off. As with one component, save
-a checkpoint only when `surface.state_on_boundary()` is true.
+`None` for other models. Both are 0 up to round-off. For a surface with
+`fluxes="model"`, both sides of `interface_residual` come from the fluxes the
+model reports, so it can't detect a model that reports one flux and steps on
+another. As with one component, save a checkpoint only when `surface.state_on_boundary()` is true.
 
 **One surface over another.** With `over`, the upper model takes the
 atmosphere's fluxes and must report the heat it passes down,

@@ -126,7 +126,10 @@ class Surface(object):
             ``surface_upward_latent_heat_flux`` and, if reported,
             ``evaporation_rate``), or ``"state"`` (the state's values).
         prescribed (dict): ``{model input name: MonthlyClimatology}``; the
-            field at the middle of the step replaces the state's.
+            field at the middle of the step replaces the state's. Not for the
+            forcing the wrapper computes (``surface_net_downward_heat_flux``,
+            the ``surface_downward_*_stress``) or a surface above passes down
+            (``freshwater_flux_into_surface_below``): ``ValueError``.
         over (str or None): The ``name`` of a surface this one lies on top of
             (sea ice over the ocean, spec §5.6). It must cover exactly that
             surface's cells, and the order in the list does not matter. This
@@ -200,6 +203,10 @@ class Surface(object):
             if field not in inputs:
                 raise ValueError("Surface: prescribed field {} is not an input of {}".format(
                     field, type(model).__name__))
+            if field in FORCING_UNITS:
+                raise ValueError(
+                    "Surface: {} cannot be prescribed; CoupledSurface computes the forcing of "
+                    "{} itself".format(field, type(model).__name__))
         if over is not None and not isinstance(over, str):
             raise TypeError("Surface: over must be the name of another Surface, got "
                             "{!r}".format(over))
@@ -464,6 +471,12 @@ class _Entry(object):
         #: last completed window; None before the first.
         self.residual = None
 
+    def empty_sums(self):
+        """Close the open window: its running sums are empty, as on a boundary."""
+        self.forcing.reset()
+        self.returned.reset()
+        self.window = {}
+
     def writes(self):
         """State names of every field its model reports."""
         names = list(self.model.diagnostic_properties)
@@ -592,7 +605,10 @@ class _MultiSurface(object):
             cells; summed with weights (the state's ``cell_area``, else
             cos(latitude)) and divided by the weights of all cells. 0 up to
             round-off when the atmosphere gets what the surfaces were forced
-            with (G2). For a surface under another, the same difference between
+            with (G2). It checks the wrapper, not the models: for a
+            ``fluxes="model"`` surface both sides are the fluxes the model
+            reports, so a model that reports one flux and steps on another is
+            not detected. For a surface under another, the same difference between
             its forcing and the returned ``heat_flux_into_surface_below``;
             heat moved by ``adjust_below`` is not part of it. None until every
             surface that owns a cell has stepped.
@@ -649,7 +665,8 @@ class _MultiSurface(object):
 
     def prime(self, state, recompute=False):
         """The fields the atmosphere needs before its first step. Steps no ``Stepper``
-        and adds nothing to any running sum.
+        and empties every running sum, so ``state_on_boundary()`` is true after it, also
+        when an earlier run of this wrapper stopped between boundaries.
 
         If ``recompute`` is False and the state holds both turbulent fluxes
         and ``surface_specific_humidity`` (a restart), returns copies of them
@@ -661,14 +678,17 @@ class _MultiSurface(object):
         run, so its cells keep the state's fluxes (0 if the state has none), as
         do a ``fluxes="state"`` surface's. A model input the state lacks is
         filled from the model's ``initial_fields(state)``, if it has that method
-        (``LandIceSurface``), and returned with the rest. Fields the state has are
-        kept, so a fresh state, which has every field but at its default, must be
-        given the ``initial_fields`` by the caller first.
+        (``LandIceSurface``), and returned with the rest. The model sees
+        ``area_type`` as ``"none"`` off its cells there too. Fields the state has
+        are kept, so a fresh state, which has every field but at its default, must
+        be given the ``initial_fields`` by the caller first.
 
         The caller says which case it is: a fresh state from
         ``get_default_state`` already holds the flux fields, as zeros.
         """
         self._resolve(state)
+        for entry in self._entries:
+            entry.empty_sums()
         saved = TURBULENT_FLUXES + (HUMIDITY,)
         restored = not recompute and all(name in state for name in saved)
         # Not after a restart: a prognostic a checkpoint lost must not be reset silently.
@@ -715,13 +735,14 @@ class _MultiSurface(object):
 
     def _missing_initial_fields(self, state):
         """The model inputs ``state`` lacks, from the ``initial_fields`` of the models
-        that have one."""
+        that have one, each given its own cells only (``area_type`` ``"none"`` elsewhere)."""
         filled = {}
         for entry in self._active():
             missing = [name for name in entry.reads if name not in state]
             if missing and hasattr(entry.model, "initial_fields"):
+                view = self._view(state, entry, None, None)
                 initial = {entry.state_names.get(name, name): field
-                           for name, field in entry.model.initial_fields(state).items()}
+                           for name, field in entry.model.initial_fields(view).items()}
                 filled.update({name: initial[name] for name in missing if name in initial})
         return filled
 
@@ -1286,9 +1307,7 @@ class _MultiSurface(object):
             # np.where, not weights * difference: off-cell values may be NaN.
             entry.residual = float(np.sum(weights * np.where(entry.mask, forced - returned,
                                                              0.0)))
-            entry.forcing.reset()
-            entry.returned.reset()
-            entry.window = {}
+            entry.empty_sums()
         if stepped and all(entry.residual is not None for entry in active):
             self.interface_residual = (sum(entry.residual for entry in active)
                                        / float(np.sum(self._weights)))

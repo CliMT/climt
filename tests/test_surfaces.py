@@ -514,6 +514,53 @@ def test_prime_fills_missing_fields_from_initial_fields():
     assert np.isfinite(values(state["land_ice_thickness"])).all()
 
 
+def test_prime_fills_only_the_owned_cells_of_a_masked_surface():
+    """LandIceSurface on part of the land_ice cells: prime makes its columns, not all of them."""
+    state, sea, land, ice = earth_state()
+    state["surface_temperature"].values[ice] = 245.0
+    for name in ALBEDOS:
+        state[name] = _container(np.full(ice.shape, 0.07), ["lat", "lon"], "dimensionless")
+    west = ice & (values(state["longitude"]) < 180.0)
+    assert 0 < west.sum() < ice.sum()
+    surface = CoupledSurface([
+        Surface(Recorder(), sea | (ice & ~west), name="rest"),
+        Surface(BucketHydrology(), "land", fluxes="model"),
+        Surface(LandIceSurface(), west, name="west"),
+    ])
+    primed = surface.prime(state, recompute=True)
+    assert values(primed["land_ice_thickness"]).shape == (west.sum(),)
+    assert values(primed["land_ice_column_temperature"]).shape == (2000, west.sum())
+    state.update(primed)
+    before = values(state["surface_temperature"]).copy()
+    advance(state, surface)
+    ts = values(state["surface_temperature"])
+    assert np.isfinite(ts).all() and np.any(ts[west] != before[west])
+    np.testing.assert_array_equal(ts[ice & ~west], before[ice & ~west] + 1.0)
+
+
+@pytest.mark.parametrize("recompute", [True, False])
+@pytest.mark.parametrize("config", [5, 7])
+def test_prime_empties_the_sums_of_a_stopped_run(config, recompute):
+    """A wrapper primed again after a run stopped mid-window continues as a new one does."""
+    fresh, build = config_state_and_builder(config)
+    used = build()
+    state = copy.deepcopy(fresh)
+    state.update(used.prime(state, recompute=True))
+    start = copy.deepcopy(dict(state))
+    run_steps(state, used, 4)                      # the ocean steps hourly: 6 calls
+    assert not used.state_on_boundary()
+
+    ends = []
+    for surface in (used, build()):
+        state = copy.deepcopy(start)
+        state.update(surface.prime(state, recompute=recompute))
+        assert surface.state_on_boundary()
+        run_steps(state, surface, 6)
+        assert surface.state_on_boundary()
+        ends.append(state)
+    assert_same_state(*ends)
+
+
 def test_call_before_prime_raises():
     state, _, _, _ = earth_state()
     surface = CoupledSurface([Surface(Recorder(), n) for n in ("sea", "land", "land_ice")])
@@ -583,6 +630,16 @@ def test_surface_argument_checks():
     surface = CoupledSurface([Surface(Recorder(), np.ones((3, 3), bool), name="odd")])
     with pytest.raises(ValueError, match="odd"):
         surface.prime(state, recompute=True)
+
+
+@pytest.mark.parametrize("field", [
+    NET, "surface_downward_eastward_stress", "surface_downward_northward_stress",
+    "freshwater_flux_into_surface_below"])
+def test_prescribed_forcing_field_refused(field):
+    """The wrapper computes these from the atmosphere: a prescribed one would be overwritten."""
+    with pytest.raises(ValueError, match=field) as error:
+        Surface(WaterRecorder(), "sea", prescribed={field: object()})
+    assert "prescribed" in str(error.value)
 
 
 def test_state_names_rename_to_and_from_the_state():
@@ -1610,13 +1667,17 @@ def test_user_guide_configurations_run(monkeypatch):
         return built[-1]
 
     monkeypatch.setattr(climt, "CoupledSurface", recording)
-    amip, others, loop, land, initial = guide_blocks()
+    amip, others, loop, initial = guide_blocks()
     names = {"sst": sst_dataset(), "ice": StubIce()}
     exec(amip, names)
     exec(others, names)
-    exec(land, names)
-    assert names["land"].model._l == sympl.get_constant("latent_heat_of_condensation", "J kg^-1")
     assert len(built) == 6
+    # Every bucket has the boundary layer's latent heat, not its own default.
+    buckets = [s.model for surface in built for s in surface.surfaces
+               if isinstance(s.model, BucketHydrology)]
+    assert len(buckets) == 4
+    assert {bucket._l for bucket in buckets} == {
+        sympl.get_constant("latent_heat_of_condensation", "J kg^-1")}
 
     def dycore(state, dt):
         stub_atmosphere_step(state)

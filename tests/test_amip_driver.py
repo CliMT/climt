@@ -74,3 +74,43 @@ def test_start_file_from_the_old_coupling(driver):
     state.update(surface.prime(state, recompute=True))
     assert driver.fields_from_old_coupling(state, surface) == []
     np.testing.assert_array_equal(values(state["land_ice_thickness"]), np.full(ice.sum(), 100.0))
+
+
+def test_loaded_state_drops_the_old_net_heat_flux(driver, tmp_path):
+    """The one-surface coupling left its mean forcing in the state. Nothing updates it now, so
+    a run started from such a file would save the same values in every checkpoint."""
+    state, sea, _, _ = earth_state()
+    assert "surface_net_downward_heat_flux" in state
+    path = str(tmp_path / "latest_state.nc")
+    driver.save_checkpoint(state, 3, path)
+    loaded, day = driver.load_checkpoint(path)
+    assert day == 3 and loaded["time"] == state["time"]
+    saved = {name for name, field in state.items() if isinstance(field, DataArray)}
+    assert saved - set(loaded) == {"surface_net_downward_heat_flux"}
+
+
+def test_daily_net_heat_flux_is_the_sum_of_its_components(driver):
+    """Positive into the surface, from the surface interface. The values are powers of two,
+    so one wrong sign or missing component changes the sum."""
+    state, sea, _, _ = earth_state()
+    interfaces = ("downwelling_shortwave_flux_in_air", "upwelling_shortwave_flux_in_air",
+                  "downwelling_longwave_flux_in_air", "upwelling_longwave_flux_in_air")
+    n_levels = state["air_temperature"].sizes["mid_levels"]
+    for k, name in enumerate(interfaces):       # index 0 is the surface
+        profile = np.full(n_levels + 1, 1000.0)
+        profile[0] = 2.0 ** k
+        state[name] = DataArray(profile[:, None, None] * np.ones(sea.shape),
+                                dims=("interface_levels", "lat", "lon"), attrs={"units": "W m^-2"})
+    for name, value, units in (("surface_upward_sensible_heat_flux", 16.0, "W m^-2"),
+                               ("surface_upward_latent_heat_flux", 32.0, "W m^-2"),
+                               ("convective_precipitation_rate", 0.0, "mm day^-1"),
+                               ("stratiform_precipitation_rate", 0.0, "mm day^-1"),
+                               ("land_ice_ground_heat_flux", 0.0, "W m^-2")):
+        state[name] = DataArray(np.full(sea.shape, value), dims=("lat", "lon"), attrs={"units": units})
+    state["lagrangian_tendency_of_air_pressure"] = DataArray(
+        np.zeros(state["air_temperature"].shape), dims=state["air_temperature"].dims, attrs={"units": "Pa s^-1"})
+    fields = driver.daily_fields(state, np.zeros(sea.shape), driver.OCEAN_DAILY_FIELDS)
+    net, units = fields["surface_net_downward_heat_flux"]
+    assert units == "W m-2"
+    np.testing.assert_array_equal(net, 1.0 - 2.0 + 4.0 - 8.0 - 16.0 - 32.0)
+    assert "surface_net_downward_heat_flux" not in driver.daily_fields(state, np.zeros(sea.shape))

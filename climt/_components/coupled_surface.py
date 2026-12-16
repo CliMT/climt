@@ -124,6 +124,15 @@ def _grid_axes(state):
 class CoupledSurface(object):
     """Step a surface ``Stepper`` from an atmosphere's state, one interval at a time.
 
+    ``CoupledSurface([Surface(...), ...])``, given a list, is another form: it owns
+    every surface of a run (sea, land, land ice, sea ice over an ocean), each
+    ``Surface`` with its own cells, ``interval`` and source of turbulent fluxes. It
+    also computes those fluxes, steps the models with them and returns them for the
+    boundary layer to apply over the next step. Call ``prime(state)`` once before the
+    loop; ``interface_residual`` and ``last_closure`` (one value per surface) check
+    the budgets. See ``Surface`` and the user guide's "Coupling every surface". The
+    rest of this docstring is about the one-surface form.
+
     ``state.update(ocean(state))``, called once per atmosphere step after
     ``state["time"]`` has advanced, is all a driver does.
 

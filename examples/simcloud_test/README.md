@@ -119,6 +119,8 @@ instead continues the run already in `--out-dir`. A coupled ocean needs
 A file saved before one `CoupledSurface` owned every surface still works with
 `--start-from`: the sea and land-ice fluxes are computed afresh and the land ice
 starts 100 m thick, keeping its saved temperatures. `--restart` refuses such a run.
+Starting `--ocean data` from a file saved by another ocean keeps that file's SST
+for the first 10-minute step.
 The `--heat-convergence` file holds `ocean_mixed_layer_heat_convergence`
 (W m-2) on `(month=12, lat, lon)`, on the model grid.
 

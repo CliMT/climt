@@ -132,6 +132,10 @@ OCEAN_DAILY_FIELDS = (
     'ocean_heat_convergence_from_gent_mcwilliams', 'ocean_heat_convergence_from_diffusion',
 )
 
+# Dropped from a loaded state: the one-surface coupling saved the ocean's mean forcing, which
+# nothing reads or updates now, so it would go unchanged into every checkpoint.
+STALE_FIELDS = ('surface_net_downward_heat_flux',)
+
 SOIL_MOISTURE_MAX = 0.15     # m, BucketHydrology's default bucket size
 SOIL_LAYER_THICKNESS = 1.0   # m; climt's default of 50 m stores dry-season heat for weeks (notes, finding 6)
 ALBEDO_VALUES = {'sea': 0.07, 'land': 0.20, 'land_ice': 0.60}
@@ -630,11 +634,11 @@ def newest_saved_state():
 
 
 def load_checkpoint(path):
-    """The last state saved in `path`, and its model day."""
+    """The last state saved in `path`, and its model day, without STALE_FIELDS."""
     with xr.open_dataset(path, decode_timedelta=False) as ds:
         last = ds.isel(checkpoint=-1).load()
     state = {name: DataArray(da.values, dims=da.dims, attrs=da.attrs)
-             for name, da in last.data_vars.items() if name != 'restart_time'}
+             for name, da in last.data_vars.items() if name != 'restart_time' and name not in STALE_FIELDS}
     state['time'] = datetime.datetime.fromisoformat(str(last['restart_time'].values))
     return state, int(last['checkpoint'].values)
 
