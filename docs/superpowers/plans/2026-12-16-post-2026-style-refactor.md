@@ -33,7 +33,7 @@ Sampled on 2026-12-16: `grid_scale_condensation.py` and `emanuel/component.py` (
   3. Empirical or tunable parameters → fields of the component's `params` NamedTuple, with a citation.
   4. Numerical tolerances and iteration limits → named module constants, each with a one-line comment.
 - **273.15 in a fit is a °C conversion, not a freezing point.** Every 273.15 in the target files sits inside, or feeds, a saturation-vapour-pressure fit written in °C, so it is group 2 and stays a literal. It is not replaced by `freezing_temperature_of_liquid_phase`, even after Task 1 sets that constant to 273.15: a planet file may change the freezing point, but it may not change the definition of °C. Where a 273.15 sits outside its fit function (for example `simcloud/component.py:295`), move the conversion into the fit function instead of naming the number.
-- **Re-recording fixtures.** Only a change to a physical constant may re-record fixtures, and this plan has two: Task 1 (climt's freezing temperature 273.0 → 273.15 K) and Task 7 (0.608 → Rv/Rd − 1 = 461.5/287 − 1 = 0.60801). Each goes in its own commit, re-records only the fixtures of the components it names, and states the largest relative change in the message. Every other commit must pass the existing fixtures unchanged. Task 2 changes no Earth value. It may update the expected values of tests that run a non-Earth profile, as its Step 4 describes, but it may not re-record fixtures.
+- **Re-recording fixtures.** Only a change to a physical constant may re-record fixtures, and this plan has three: Task 1 (climt's freezing temperature 273.0 → 273.15 K), Task 2 Step 5 (Earth's irradiance, surface pressure and θ reference moving to their sourced values) and Task 7 (0.608 → Rv/Rd − 1 = 461.5/287 − 1 = 0.60801). Each goes in its own commit, re-records only the fixtures of the components it names, and states the largest relative change in the message. Every other commit must pass the existing fixtures unchanged. Task 2 Steps 1–4 change no Earth value. They may update the expected values of tests that run a non-Earth profile, as Step 4 describes, but they may not re-record fixtures.
 - Every refactored module keeps working with numba absent (the `py310-pure` tox environment).
 - No mass reformatting (`ruff format` is not run). Only lines a task changes are restyled, so the blame history stays readable.
 - Environment: run the full suite in conda env `climt-dev` with `PYTHONPATH=$PWD` (inside a worktree), and always pass `--deselect tests/test_hd209458b_reproduction.py`.
@@ -123,56 +123,110 @@ git commit -m "fix(constants): load earth.toml at import as the one source; free
 
 **Decided before execution, not in this task** (they are listed in "Open questions" below): the values where the water names and the condensible names disagree on Earth.
 
-### Task 2: Every planet profile is authoritative
+### Task 2: Every planet profile is authoritative, sourced and documented
 
-A profile sets only the keys it lists, and anything it leaves out keeps the value of whatever was loaded before. So no profile sets `stellar_irradiance` (read by `berger_solar_insolation.py:539`) or `reference_air_pressure` (read by `held_suarez`, `dry_convection` and `get_grid`), and every planet runs with Earth's 1367 W/m² and 101320 Pa. Also, `trappist1e.toml`, `trappist1e_hab2.toml` and `hot_jupiter.toml` have no `[condensible]` section. That is valid (a planet need not have a condensible), but today the loader treats a missing section as `h2o` and keeps whatever condensible properties were set before. Loading one of these files after `mars` without a reset gives Mars's CO₂ properties under the name `h2o`. After this task, a profile is complete for every planet-dependent quantity, and the loader refuses one that is not. Substance properties (gas molar masses, water's own properties in `[water]`) and `[model]` settings are not planet-dependent: they come from the Earth base load, and a profile overrides them only by listing them.
+A profile sets only the keys it lists, and anything it leaves out keeps the value of whatever was loaded before. So no profile sets `stellar_irradiance` (read by `berger_solar_insolation.py:539`, `rrtmg/sw/component.py:402` and `socrates/shortwave.py:134`) or `reference_air_pressure`, and every planet runs with Earth's values. Also, `trappist1e.toml`, `trappist1e_hab2.toml` and `hot_jupiter.toml` have no `[condensible]` section. That is valid (a planet need not have a condensible), but today the loader treats a missing section as `h2o` and keeps whatever condensible properties were set before. Loading one of these files after `mars` without a reset gives Mars's CO₂ properties under the name `h2o`.
+
+`reference_air_pressure` also means two things. `get_grid` (`initialization.py:494`) uses it as the default surface pressure. `held_suarez.py:67`, used at `:122` inside the equilibrium-temperature formula, and `dry_convection/component.py:62` use it as the p₀ of potential temperature. Held & Suarez (1994) fix that p₀ at 1000 hPa.
+
+After this task:
+- every profile is complete for every planet-dependent quantity, and the loader refuses one that is not;
+- `reference_air_pressure` is split by meaning;
+- every built-in value carries its source as data;
+- the docstrings and the docs say where each value comes from.
+
+Substance properties (gas molar masses, water's own properties in `[water]`) and `[model]` settings are not planet-dependent: they come from the Earth base, and a profile overrides them only by listing them.
 
 **Files:**
-- Modify: `climt/_core/atmospheric_properties.py`: add `REQUIRED_KEYS` and validation in both `load_atmospheric_properties` and `load_base_profile`
+- Modify: `climt/_core/atmospheric_properties.py`: `REQUIRED_KEYS`, validation in both `load_atmospheric_properties` and `load_base_profile`, and a module docstring listing each built-in profile with its references
 - Modify: `climt/_core/exceptions.py`: add `IncompleteProfileError(ValueError)`
 - Modify: `climt/_core/condensibles.py`: support a profile with no condensible
 - Modify: all six files in `climt/_data/atmospheric_properties/`
-- Modify: `tests/test_atmospheric_properties.py`
+- Modify: `climt/_core/initialization.py` (`get_grid`), `climt/_components/held_suarez.py`, `climt/_components/dry_convection/component.py`, plus `berger_solar_insolation.py`, `rrtmg/sw/component.py` and `socrates/shortwave.py` (docstrings only)
+- Modify: every other use of `reference_air_pressure` found by `git grep -n reference_air_pressure -- climt examples scripts docs tests ':!docs/superpowers'`. Today that includes `examples/baroclinic_wave.py:19` and `examples/simcloud_test/{amip_runs,diagnose_crash,rest_test}.py`, which set it as the atmosphere's mass, so they become `mean_surface_air_pressure`.
+- Modify: `docs/radiative-transfer/08-multiplanet.qmd`, `docs/user-guide/utilities.qmd`, `references.bib`, `HISTORY.rst`
+- Modify: `tests/test_atmospheric_properties.py`, `tests/test_constants.py`, `tests/cached_component_output/` (Step 5 only)
 
 **Interfaces:**
-- Produces: `REQUIRED_KEYS: dict[str, str]` (name → units) in `atmospheric_properties.py`, containing `gravitational_acceleration`, `planetary_radius`, `planetary_rotation_rate`, `stellar_irradiance`, `reference_air_pressure`, `molar_mass_of_dry_air`, `gas_constant_of_dry_air` and `heat_capacity_of_dry_air_at_constant_pressure`. The `[condensible]` section is optional: a profile without one has no condensible. A profile that has it must give `species` and all six `[condensible_properties]` keys (`gas_constant_of_condensible_vapor`, `heat_capacity_of_condensible_vapor`, `heat_capacity_of_condensible_liquid`, `latent_heat_of_condensible_vaporization`, `density_of_condensible_liquid` and `freezing_point_of_condensible`). `[condensible_properties]` without `[condensible]`, or the reverse, is an error.
+- Produces: profile entries take an optional third field, `{ value = ..., units = ..., source = "..." }`. `_parse_toml_from_dict` keeps ignoring it when setting constants. `profile_sources(name_or_path) -> dict[str, str]` returns key → source for the docs.
+- Produces: `REQUIRED_KEYS: dict[str, str]` (name → units) containing `gravitational_acceleration`, `planetary_radius`, `planetary_rotation_rate`, `stellar_irradiance`, `mean_surface_air_pressure`, `molar_mass_of_dry_air`, `gas_constant_of_dry_air` and `heat_capacity_of_dry_air_at_constant_pressure`.
+- Produces: the `[condensible]` section is optional: a profile without one has no condensible. A profile that has it must give `species` and all six `[condensible_properties]` keys (`gas_constant_of_condensible_vapor`, `heat_capacity_of_condensible_vapor`, `heat_capacity_of_condensible_liquid`, `latent_heat_of_condensible_vaporization`, `density_of_condensible_liquid` and `freezing_point_of_condensible`). `[condensible_properties]` without `[condensible]`, or the reverse, is an error.
 - Produces: loading an incomplete profile raises `IncompleteProfileError`, whose message names the file and every missing key. Nothing is applied and no snapshot is pushed.
-- Produces: loading a profile without a condensible sets the active condensible to `None`, in place of today's default of `"h2o"`. While it is `None`, `get_condensible_params()` raises `ConstantNotFoundError` naming the active profile. Any stale `*_condensible_*` values still held in sympl are therefore never read. `reset_atmospheric_properties()` restores the previous species, as it does now.
+- Produces: loading a profile without a condensible sets the active condensible to `None`, in place of today's default of `"h2o"`. While it is `None`, `get_condensible_params()` raises `ConstantNotFoundError` naming the active profile. `reset_atmospheric_properties()` restores the previous species, as it does now.
+- Produces: `mean_surface_air_pressure` (required in every profile; the default `p_surf_in_Pa` of `get_grid`) and `potential_temperature_reference_pressure` (in `earth.toml [model]`, 100000 Pa, inherited by every profile; p₀ for `held_suarez` and `dry_convection`). climt stops reading `reference_air_pressure`. `HISTORY.rst` records the rename as a breaking change, because a user's `set_constant("reference_air_pressure", ...)` no longer has any effect.
 
-- [ ] **Step 1: Write the failing tests** in `tests/test_atmospheric_properties.py`
+- [ ] **Step 1: Write the failing tests**
 
+In `tests/test_atmospheric_properties.py`:
   - `test_every_builtin_profile_is_complete`, parametrised over the six built-in names: loading succeeds and, for every key in `REQUIRED_KEYS`, `get_constant(key, units)` equals the file's value.
+  - `test_every_builtin_value_has_a_source`, parametrised over the six built-in files: every `{value, units}` entry also has a non-empty `source`.
   - `test_incomplete_profile_raises`: a `tmp_path` copy of `mars.toml` without `stellar_irradiance` raises `IncompleteProfileError` naming `stellar_irradiance`. Afterwards the active profile and constants are unchanged.
   - `test_no_leak_between_profiles`: load `"mars"`, then `"trappist1e"`, with no reset in between. Every required key equals trappist1e's value, `get_active_condensible()` is `None`, and `get_condensible_params()` raises `ConstantNotFoundError`.
   - `test_no_condensible_profile`: after loading `"hot_jupiter"`, `get_condensible_params()` raises `ConstantNotFoundError`, and a reset restores `get_active_condensible() == "h2o"`.
   - `test_half_condensible_section_raises`: a `tmp_path` profile with `[condensible]` but no `[condensible_properties]` raises `IncompleteProfileError`.
 
-Run: `python -m pytest tests/test_atmospheric_properties.py -q`. Expected: the four new tests FAIL.
+In `tests/test_constants.py`:
+  - `test_potential_temperature_reference_is_1000_hpa`: `get_constant("potential_temperature_reference_pressure", "Pa") == 100000.0`.
+  - `test_held_suarez_reads_theta_reference`: monkeypatch `potential_temperature_reference_pressure` to 90000 Pa; `HeldSuarez()._p0 == 90000`.
+  - `test_get_grid_reads_mean_surface_pressure`: after `load_atmospheric_properties("mars")`, `get_grid(nz=10)` has a surface interface pressure of 636 Pa.
 
-- [ ] **Step 2: Complete the six profiles**
+Run: `python -m pytest tests/test_atmospheric_properties.py tests/test_constants.py -q`. Expected: the new tests FAIL.
 
-Add the missing keys:
-- `earth.toml`: `stellar_irradiance`, `reference_air_pressure`. If Task 1 added them under `[planetary]`, they are already there.
-- `mars.toml`, `titan.toml`: `stellar_irradiance`, `reference_air_pressure`.
-- `trappist1e.toml`, `trappist1e_hab2.toml`, `hot_jupiter.toml`: those two only. They stay without a condensible.
+- [ ] **Step 2: Complete the profiles, with a source on every value**
 
-Each new value carries a source in a comment beside it. The values themselves are the open questions below: take them from Joy's answers there, not from this plan.
+Every entry in all six files gains `source = "..."`. For keys already present, the source is the one the file's comments name today (for example THAI/Turbet for `trappist1e_hab2`). Where the file names none, find one and record it; a value you cannot source stays as it is, with `source = "unsourced; inherited from <file/commit>"`. In this step, Earth keeps today's numbers (`stellar_irradiance` 1367, `mean_surface_air_pressure` 101320, `potential_temperature_reference_pressure` 101320), so that Step 4 can show Earth unchanged. The new non-Earth values come from the sourced table in "Open questions", which Joy accepted on 2026-12-16:
 
-- [ ] **Step 3: Implement validation and the no-condensible case**
+| profile | `stellar_irradiance` (W/m²) | `mean_surface_air_pressure` (Pa) | `source` text |
+|---|---|---|---|
+| mars | 586.2 | 636 | "NSSDC Mars fact sheet (irradiance 586.2 W/m²; surface pressure 6.36 mb at mean radius)" |
+| titan | 14.82 | 146700 | "NSSDC Saturn fact sheet (irradiance at Saturn's semi-major axis); Fulchignoni et al. 2005, Nature 438, 785 (Huygens HASI, 1467 hPa)" |
+| trappist1e, trappist1e_hab2 | 900 | 100000 | "Fauchez et al. 2020, GMD 13, 707, Tables 1 and 2 (THAI)" |
+| hot_jupiter | 1.0e6 | 100000 | "HD 209458 b-like: σT★⁴(R★/a)² with T★ = 6065 K, a/R★ = 8.76 (Torres et al. 2008, ApJ 677, 1324); 1 bar is a reference level, not a surface" |
 
-Before changing the default, run `git grep -n "get_active_condensible\|get_condensible_params" climt` and check that no caller relies on `"h2o"` when no condensible is set. A caller that does must be given the condensible explicitly, or raise an error.
+`trappist1e.toml`, `trappist1e_hab2.toml` and `hot_jupiter.toml` stay without a condensible. Rename `reference_air_pressure` everywhere, as listed under Files.
+
+- [ ] **Step 3: Implement validation, `profile_sources` and the no-condensible case**
+
+Before changing the condensible default, run `git grep -n "get_active_condensible\|get_condensible_params" climt` and check that no caller relies on `"h2o"` when no condensible is set. A caller that does must be given the condensible explicitly, or raise an error.
 
 Run: `python -m pytest tests/test_atmospheric_properties.py tests/test_condensibles.py tests/test_constants.py -q`. Expected: pass.
 
-- [ ] **Step 4: Check that Earth is unchanged and find who moved**
+- [ ] **Step 4: Check that Earth is unchanged, find who moved, and commit**
 
-Run: `python -m pytest tests/test_golden_outputs.py tests/test_components.py -q`. Expected: pass unchanged, because Earth's values do not move in this task. Then run the full suite as in Task 0, Step 4. Any newly failing test runs a non-Earth profile and was relying on an inherited Earth value. List each one in the commit message with the key it inherited, and update its expected values only after confirming that the new value is the profile's own.
-
-- [ ] **Step 5: Commit**
+Run: `python -m pytest tests/test_golden_outputs.py tests/test_components.py -q`. Expected: pass unchanged, because Earth still has today's numbers. Then run the full suite as in Task 0, Step 4. Any newly failing test runs a non-Earth profile and was relying on an inherited Earth value. List each one in the commit message with the key it inherited, and update its expected values only after confirming that the new value is the profile's own.
 
 ```bash
-git add climt/_core climt/_data/atmospheric_properties tests/test_atmospheric_properties.py
-git commit -m "fix(profiles): every planet profile states every planet-dependent constant; loader rejects incomplete profiles"
+git add climt examples tests HISTORY.rst && git commit -m "fix(profiles): authoritative, sourced planet profiles; split reference_air_pressure by meaning"
+```
+
+- [ ] **Step 5: Move Earth to the sourced values (re-record commit)**
+
+In `earth.toml`, change `stellar_irradiance` from 1367 to 1361.0 (source: "NSSDC Earth fact sheet; Kopp & Lean 2011, GRL 38, L01706: 1360.8 ± 0.5"), `mean_surface_air_pressure` from 101320 to 101325 (source: "US Standard Atmosphere 1976"), and `potential_temperature_reference_pressure` from 101320 to 100000 (source: "conventional p₀ = 1000 hPa; Held & Suarez 1994, BAMS 75, 1825").
+
+Run `python -m pytest tests/test_components.py -q`. Expected failures:
+- irradiance: `TestBergerSolarInsolation*`, `TestInstellation`, `TestRRTMGShortwave*` and anything SOCRATES-shortwave, with relative change ≈ 6/1367 ≈ 4.4e-3;
+- p₀: `TestHeldSuarez` and `TestDryConvection*`;
+- surface pressure: any cache whose input state takes `get_grid`'s default surface pressure, with relative change about 5e-5 in pressure-dependent outputs.
+
+Print the largest relative change per cache file. Any failure outside these groups, or any change far beyond these sizes, means something else moved: stop and report. Otherwise delete exactly those cache files, regenerate them, and commit with the table of changes:
+
+```bash
+git add climt/_data/atmospheric_properties/earth.toml tests/cached_component_output
+git commit -m "fix(earth): sourced irradiance 1361 W/m2, surface 101325 Pa, theta p0 1000 hPa (re-record; see table)"
+```
+
+- [ ] **Step 6: Sources in docstrings and in the docs**
+
+- `atmospheric_properties.py` module docstring: one paragraph per built-in profile naming its references. `load_atmospheric_properties` and `load_base_profile` docstrings: the required keys, the optional condensible, `source`, and `IncompleteProfileError`.
+- Every function or class that reads one of these constants names it in its docstring, with its meaning and where the default comes from. For example, `HeldSuarez`: "p₀ is `potential_temperature_reference_pressure` (1000 hPa, as in Held & Suarez 1994)". `get_grid`: "`p_surf_in_Pa` defaults to the active profile's `mean_surface_air_pressure`". `BergerSolarInsolation`, `RRTMGShortwave` and `SocratesShortwave`: "uses the active profile's `stellar_irradiance`; see the profile for its source".
+- `docs/radiative-transfer/08-multiplanet.qmd`: rewrite "Profile TOML format". It covers the required keys, the optional condensible, `source`, and the inheritance of `[water]`, `[gas_species]` and `[model]` from Earth. It adds a "Built-in profiles and their sources" table, generated by a code cell that calls `profile_sources` for each built-in profile, so the table cannot drift from the files. The papers are cited in the prose with `[@key]`, after adding Fauchez2020, Fulchignoni2005, Torres2008, KoppLean2011 and HeldSuarez1994 to `references.bib` where missing.
+- `docs/user-guide/utilities.qmd`, "Constants" section: `earth.toml` is loaded at import as the one source of non-universal constants. sympl supplies only universal constants. Switching planets replaces every planet-dependent value. Link to chapter 8.
+- Rebuild the API pages: run `quartodoc build` in `docs/`, and check that `docs/api/load_atmospheric_properties.qmd` shows the new docstring.
+
+Run: `python -m pytest tests -q -k "atmospheric or constants or condensible"` and `cd docs && quarto render radiative-transfer/08-multiplanet.qmd user-guide/utilities.qmd`. Expected: pass, and the rendered table lists all six profiles with a source on every row.
+
+```bash
+git add climt docs references.bib && git commit -m "docs(profiles): sources in docstrings and in the multiplanet chapter"
 ```
 
 ### Task 3: Golden outputs for every refactor target
@@ -439,7 +493,7 @@ It holds these rules, each in one or two sentences, with `grid_scale_condensatio
    - tolerances and iteration limits are named module constants.
 
    A constant used by both a numba and a JAX implementation is defined once. `scripts/literal_census.py` lists the literals in a file.
-5. A helper's docstring names the equation or step it implements.
+5. A helper's docstring names the equation or step it implements. A component's docstring names every sympl constant it reads, with its meaning. Every value in a built-in planet profile carries a `source`.
 6. Experiment scripts go in `scripts/experiments/`, never in `tests/`.
 7. The ruff ratchet in `pyproject.toml` only shrinks.
 
@@ -472,7 +526,7 @@ On Earth the active condensible is water, yet these values disagree between the 
 
 Also `reference_air_pressure` is 101320 Pa, not the standard 101325 Pa. It is used by `held_suarez`, `dry_convection` and `get_grid`.
 
-For Task 2, the sourced values (found 2026-12-16) are:
+**Resolved 2026-12-16:** Joy accepted these sourced values and the split of `reference_air_pressure`. Task 2 carries them out, and this table is kept for reference:
 
 | profile | `stellar_irradiance` (W/m²) | surface / reference pressure (Pa) | sources |
 |---|---|---|---|
