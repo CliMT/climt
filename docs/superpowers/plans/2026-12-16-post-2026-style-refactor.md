@@ -315,7 +315,7 @@ git commit -m "test: golden outputs for Emanuel, Sundqvist, SBL and SimCloud bef
 - Create: `scripts/literal_census.py`
 
 **Interfaces:**
-- Produces: the per-file-ignore list in `pyproject.toml`. Tasks 5–8 delete their own entries from it.
+- Produces: the per-file-ignore list in `pyproject.toml`. Tasks 5–9 delete their own entries from it.
 
 - [ ] **Step 1: Add the config**
 
