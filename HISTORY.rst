@@ -5,6 +5,18 @@ History
 Unreleased
 ----------
 
+* **New feature** — ``SimCloud`` has a JAX kernel (``simcloud_jax``), selected
+  when the state holds ``jax.Array`` values (64-bit required). It agrees with the
+  NumPy reference ``simcloud_core`` to 1e-12, stratocumulus levels included. Its
+  tunable numbers (``qcl_val``, ``park_a``, ``linear_a_surf`` and the rest) are
+  traced, so cloud fields can be differentiated with respect to them, and
+  changing them does not recompile; the physical constants and
+  ``do_add_stratocumulus`` are static. Gradients with respect to temperature,
+  humidity and the numbers stay finite on land, in columns without an
+  inversion and in saturated surface air. The Lambert W in the lifting
+  condensation level has an exact derivative. Results with NumPy input are
+  unchanged, bit for bit.
+
 * **New feature** — ``CoupledSurface`` also takes a list of ``Surface`` objects
   and then owns every surface of a run: sea, land, land ice, and one surface over
   another (sea ice over an ocean). Each model has its own cells and its own
