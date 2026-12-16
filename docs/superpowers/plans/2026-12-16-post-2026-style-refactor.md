@@ -125,26 +125,27 @@ git commit -m "fix(constants): load earth.toml at import as the one source; free
 
 ### Task 2: Every planet profile is authoritative
 
-A profile sets only the keys it lists, and anything it leaves out keeps the value of whatever was loaded before. So no profile sets `stellar_irradiance` (read by `berger_solar_insolation.py:539`) or `reference_air_pressure` (read by `held_suarez`, `dry_convection` and `get_grid`), and every planet runs with Earth's 1367 W/m² and 101320 Pa. Also, `trappist1e.toml`, `trappist1e_hab2.toml` and `hot_jupiter.toml` have no `[condensible]` section. Loading one of them after `mars` without a reset sets the species to `h2o` but keeps Mars's CO₂ condensible properties. After this task, a profile is complete for every planet-dependent quantity, and the loader refuses one that is not. Substance properties (gas molar masses, water's own properties in `[water]`) and `[model]` settings are not planet-dependent: they come from the Earth base load, and a profile overrides them only by listing them.
+A profile sets only the keys it lists, and anything it leaves out keeps the value of whatever was loaded before. So no profile sets `stellar_irradiance` (read by `berger_solar_insolation.py:539`) or `reference_air_pressure` (read by `held_suarez`, `dry_convection` and `get_grid`), and every planet runs with Earth's 1367 W/m² and 101320 Pa. Also, `trappist1e.toml`, `trappist1e_hab2.toml` and `hot_jupiter.toml` have no `[condensible]` section. That is valid (a planet need not have a condensible), but today the loader treats a missing section as `h2o` and keeps whatever condensible properties were set before. Loading one of these files after `mars` without a reset gives Mars's CO₂ properties under the name `h2o`. After this task, a profile is complete for every planet-dependent quantity, and the loader refuses one that is not. Substance properties (gas molar masses, water's own properties in `[water]`) and `[model]` settings are not planet-dependent: they come from the Earth base load, and a profile overrides them only by listing them.
 
 **Files:**
 - Modify: `climt/_core/atmospheric_properties.py`: add `REQUIRED_KEYS` and validation in both `load_atmospheric_properties` and `load_base_profile`
 - Modify: `climt/_core/exceptions.py`: add `IncompleteProfileError(ValueError)`
-- Modify: `climt/_core/condensibles.py`: support `species = "none"`
+- Modify: `climt/_core/condensibles.py`: support a profile with no condensible
 - Modify: all six files in `climt/_data/atmospheric_properties/`
 - Modify: `tests/test_atmospheric_properties.py`
 
 **Interfaces:**
-- Produces: `REQUIRED_KEYS: dict[str, str]` (name → units) in `atmospheric_properties.py`, containing `gravitational_acceleration`, `planetary_radius`, `planetary_rotation_rate`, `stellar_irradiance`, `reference_air_pressure`, `molar_mass_of_dry_air`, `gas_constant_of_dry_air` and `heat_capacity_of_dry_air_at_constant_pressure`. The `[condensible]` section's `species` is also required. Unless `species = "none"`, so are the six `[condensible_properties]` keys (`gas_constant_of_condensible_vapor`, `heat_capacity_of_condensible_vapor`, `heat_capacity_of_condensible_liquid`, `latent_heat_of_condensible_vaporization`, `density_of_condensible_liquid` and `freezing_point_of_condensible`). With `species = "none"` those six must be absent.
+- Produces: `REQUIRED_KEYS: dict[str, str]` (name → units) in `atmospheric_properties.py`, containing `gravitational_acceleration`, `planetary_radius`, `planetary_rotation_rate`, `stellar_irradiance`, `reference_air_pressure`, `molar_mass_of_dry_air`, `gas_constant_of_dry_air` and `heat_capacity_of_dry_air_at_constant_pressure`. The `[condensible]` section is optional: a profile without one has no condensible. A profile that has it must give `species` and all six `[condensible_properties]` keys (`gas_constant_of_condensible_vapor`, `heat_capacity_of_condensible_vapor`, `heat_capacity_of_condensible_liquid`, `latent_heat_of_condensible_vaporization`, `density_of_condensible_liquid` and `freezing_point_of_condensible`). `[condensible_properties]` without `[condensible]`, or the reverse, is an error.
 - Produces: loading an incomplete profile raises `IncompleteProfileError`, whose message names the file and every missing key. Nothing is applied and no snapshot is pushed.
-- Produces: with `species = "none"`, `get_condensible_params()` raises `ConstantNotFoundError`, naming the active profile.
+- Produces: loading a profile without a condensible sets the active condensible to `None`, in place of today's default of `"h2o"`. While it is `None`, `get_condensible_params()` raises `ConstantNotFoundError` naming the active profile. Any stale `*_condensible_*` values still held in sympl are therefore never read. `reset_atmospheric_properties()` restores the previous species, as it does now.
 
 - [ ] **Step 1: Write the failing tests** in `tests/test_atmospheric_properties.py`
 
   - `test_every_builtin_profile_is_complete`, parametrised over the six built-in names: loading succeeds and, for every key in `REQUIRED_KEYS`, `get_constant(key, units)` equals the file's value.
   - `test_incomplete_profile_raises`: a `tmp_path` copy of `mars.toml` without `stellar_irradiance` raises `IncompleteProfileError` naming `stellar_irradiance`. Afterwards the active profile and constants are unchanged.
-  - `test_no_leak_between_profiles`: load `"mars"`, then `"trappist1e"`, with no reset in between. Every required key, and the active species, equal trappist1e's values.
-  - `test_no_condensible_profile`: after loading `"hot_jupiter"`, `get_condensible_params()` raises `ConstantNotFoundError`.
+  - `test_no_leak_between_profiles`: load `"mars"`, then `"trappist1e"`, with no reset in between. Every required key equals trappist1e's value, `get_active_condensible()` is `None`, and `get_condensible_params()` raises `ConstantNotFoundError`.
+  - `test_no_condensible_profile`: after loading `"hot_jupiter"`, `get_condensible_params()` raises `ConstantNotFoundError`, and a reset restores `get_active_condensible() == "h2o"`.
+  - `test_half_condensible_section_raises`: a `tmp_path` profile with `[condensible]` but no `[condensible_properties]` raises `IncompleteProfileError`.
 
 Run: `python -m pytest tests/test_atmospheric_properties.py -q`. Expected: the four new tests FAIL.
 
@@ -153,12 +154,13 @@ Run: `python -m pytest tests/test_atmospheric_properties.py -q`. Expected: the f
 Add the missing keys:
 - `earth.toml`: `stellar_irradiance`, `reference_air_pressure`. If Task 1 added them under `[planetary]`, they are already there.
 - `mars.toml`, `titan.toml`: `stellar_irradiance`, `reference_air_pressure`.
-- `trappist1e.toml`, `trappist1e_hab2.toml`: those two, plus a `[condensible]` section with `species = "h2o"` and `[condensible_properties]` with the same values as `earth.toml`.
-- `hot_jupiter.toml`: those two, plus `[condensible]` with `species = "none"`.
+- `trappist1e.toml`, `trappist1e_hab2.toml`, `hot_jupiter.toml`: those two only. They stay without a condensible.
 
 Each new value carries a source in a comment beside it. The values themselves are the open questions below: take them from Joy's answers there, not from this plan.
 
-- [ ] **Step 3: Implement validation and `species = "none"`**
+- [ ] **Step 3: Implement validation and the no-condensible case**
+
+Before changing the default, run `git grep -n "get_active_condensible\|get_condensible_params" climt` and check that no caller relies on `"h2o"` when no condensible is set. A caller that does must be given the condensible explicitly, or raise an error.
 
 Run: `python -m pytest tests/test_atmospheric_properties.py tests/test_condensibles.py tests/test_constants.py -q`. Expected: pass.
 
@@ -477,8 +479,8 @@ For Task 2, each profile needs a value, with a source, for:
 | earth | 1367 (today's value; or 1361, the current measured value) | 101320 or 101325 (above) | h2o (has it) |
 | mars | ≈ S⊕ / 1.524² ≈ 586–589 | mean surface ≈ 610? | co2 (has it) |
 | titan | ≈ S⊕ / 9.58² ≈ 15 | surface ≈ 146 700? | ch4 (has it) |
-| trappist1e, trappist1e_hab2 | literature value for TRAPPIST-1e (≈ 0.6–0.7 S⊕) | the profile's assumed surface pressure | h2o, Earth's values? |
-| hot_jupiter | the profile's assumed star and orbit | a reference level, for example 1 bar | `none`? |
+| trappist1e, trappist1e_hab2 | literature value for TRAPPIST-1e (≈ 0.6–0.7 S⊕) | the profile's assumed surface pressure | none |
+| hot_jupiter | the profile's assumed star and orbit | a reference level, for example 1 bar | none |
 
 The question-marked entries are my guesses, not sourced values.
 
