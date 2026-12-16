@@ -562,7 +562,7 @@ git commit -am "refactor(thermo): one module for saturation and condensible ther
 | bottom flux output | `_round6((T₁ − T₀)(κ₀ + κ₁)/2 / dz)` → `q_ocean_out`; basal growth `−flux·dt/(ρ₀ L_f)` | `(T₀ − T₁) κ₀ / dz` → `ground_flux_out`; no basal growth |
 | negative thickness | ice set to 0; the leftover energy goes to `q_ocean_out` | ice **and snow** set to 0; the leftover energy is dropped |
 
-This task moves the shared steps into `_core/snow_ice_column.py` and leaves each component with only its bottom. **Both components must give exactly the outputs they give today.** The two differences in the last two rows look like divergence rather than design, but this task does not resolve them; they are listed under "Decisions on constants" for Joy.
+This task moves the shared steps into `_core/snow_ice_column.py` and leaves each component with only its bottom. **Both components must give exactly the outputs they give today.** The two differences in the last two rows look like divergence rather than design, but this task does not resolve them; they are listed under "Decisions and open questions" for Joy.
 
 **Files:**
 - Modify: `climt/_core/snow_ice_column.py` (add the helpers below, beside `_solve_column_kernel`)
@@ -579,7 +579,7 @@ This task moves the shared steps into `_core/snow_ice_column.py` and leaves each
 
 - [ ] **Step 1: Check the starting point**
 
-Run `git diff develop~0 -- climt/_components/sea_ice climt/_components/land_ice | head`. The line numbers above are from `feature/ocean-ladder`'s version (sea ice). If `develop` differs, map each helper to the same code by content, not by line number, and note the mapping in the commit message.
+Run `git diff feature/ocean-ladder develop -- climt/_components/sea_ice climt/_components/land_ice`. The line numbers above are from `feature/ocean-ladder`'s version of `sea_ice/component.py`. If the diff is not empty, map each helper to the same code by content, not by line number, and note the mapping in the commit message.
 
 - [ ] **Step 2: Extract the column helpers, one at a time**
 
@@ -643,7 +643,7 @@ git commit -am "docs: component house style; drop stale top-level notes"
 - [ ] **Step 2:** Run `tox -e py311-pure -- tests/test_golden_outputs.py tests/test_sundqvist_condensation.py tests/test_emanuel_python.py`. Expected: pass without numba.
 - [ ] **Step 3:** Rerun the size measurement from Task 0, Step 3, and report before and after line counts and the number of ratchet entries removed in the PR description. Rerun `scripts/literal_census.py` on the five target modules, and report the before/after totals alongside them.
 
-## Decisions on constants (resolved 2026-12-16)
+## Decisions and open questions
 
 **Resolved 2026-12-16:** the water values where the condensible and water names disagreed (Lv 2.501e6 vs 2.5e6, cpv 1870 vs 1846, condensate cp 2500 vs 4185.5) now take the accurate value at 0 °C, and Emanuel's CL = 2500 becomes a scheme parameter. Task 2 Step 5b carries this out.
 
