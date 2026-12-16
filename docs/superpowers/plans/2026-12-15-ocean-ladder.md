@@ -288,6 +288,8 @@ def test_steady_state_implicit_grad():         # d(sum area*td)/d gm_diffusivity
 
 Joy: one `CoupledSurface` should own all surface types (sea, land, land ice), not the ocean alone; today the Earth driver calls `BucketHydrology` and `LandIceColumns` directly. Land and land ice step on the atmosphere timestep and need forcing beyond net heat flux and stress (precipitation, snowfall), so this needs a short design (brainstorm with Joy) before code. Must land before Task 9 freezes the atmosphere. The ocean-only API (`CoupledSurface(component, interval, area_type, prescribed)`) used by Tasks 4–6 stays valid as the one-surface case.
 
+**Design:** `docs/superpowers/specs/2026-12-16-coupled-surface-all-types-design.md` (approved by Joy 2026-12-16: option B, `CoupledSurface` after the dycore owns every surface and computes the fluxes the boundary layer applies). **Plan:** `docs/superpowers/plans/2026-12-16-coupled-surface-all-types.md` (6 tasks; Task 6 reruns this plan's Task 4 smoke and restart checks).
+
 ### Task 7: JAX SimCloud (issue #45, O6)
 
 **Files:**
