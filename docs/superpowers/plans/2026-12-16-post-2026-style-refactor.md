@@ -8,7 +8,7 @@
 
 **Tech Stack:** Python 3.10–3.12, numpy, numba (optional; `climt/_core/backend.py:jit_compile`), JAX (optional ports), sympl, pytest, ruff.
 
-**Spec:** No separate spec. The review that motivates this plan is the "Why" section below. The style rules this plan writes down are Task 8.
+**Spec:** No separate spec. The review that motivates this plan is the "Why" section below. The style rules this plan writes down are Task 9.
 
 ## Why (the review this plan argues from)
 
@@ -20,7 +20,7 @@ Sampled on 2026-12-16: `grid_scale_condensation.py` and `emanuel/component.py` (
 - **No enforced gate.** flake8 runs with `max-line-length = 150` and no complexity rule.
 - **Constants written by hand.** Numeric literals inside functions (ignoring 0, 1, 2, 0.5 and a few round numbers): `emanuel/kernel_jax.py` 84, `simcloud/component.py` 78, `emanuel/pure_python_v3.py` 40, `sundqvist_condensation.py` 29, `simple_boundary_layer/component.py` 7 (all 0.608). The pre-2026 `grid_scale_condensation.py` has 4, all coefficients of the Bolton fit. Emanuel's `lf=333550.0, t_min=233.15, t_max=268.15` appear as keyword defaults in five signatures across the numba and JAX files, and again in `__init__`. The component passes them explicitly, so the defaults are dead code, but they silently cover any caller that forgets to pass them.
 
-**Not a problem, so this plan keeps them:** the numba/JAX twins (`kernel_jax.py`, `simcloud/kernels_jax.py`). They exist for differentiability and are parity-tested. The NumPy `simcloud_core` beside `simcloud_kernel` is also kept: it is the runtime path when numba is absent (Pyodide). The rule Task 8 writes down: *a second implementation of the same physics stays only if it runs in production on some backend, and then it carries a parity test. A copy kept only for tests, or a superseded version, is deleted and its outputs are frozen as golden fixtures.*
+**Not a problem, so this plan keeps them:** the numba/JAX twins (`kernel_jax.py`, `simcloud/kernels_jax.py`). They exist for differentiability and are parity-tested. The NumPy `simcloud_core` beside `simcloud_kernel` is also kept: it is the runtime path when numba is absent (Pyodide). The rule Task 9 writes down: *a second implementation of the same physics stays only if it runs in production on some backend, and then it carries a parity test. A copy kept only for tests, or a superseded version, is deleted and its outputs are frozen as golden fixtures.*
 
 ## Global Constraints
 
@@ -33,7 +33,7 @@ Sampled on 2026-12-16: `grid_scale_condensation.py` and `emanuel/component.py` (
   3. Empirical or tunable parameters → fields of the component's `params` NamedTuple, with a citation.
   4. Numerical tolerances and iteration limits → named module constants, each with a one-line comment.
 - **273.15 in a fit is a °C conversion, not a freezing point.** Every 273.15 in the target files sits inside, or feeds, a saturation-vapour-pressure fit written in °C, so it is group 2 and stays a literal. It is not replaced by `freezing_temperature_of_liquid_phase`, even after Task 1 sets that constant to 273.15: a planet file may change the freezing point, but it may not change the definition of °C. Where a 273.15 sits outside its fit function (for example `simcloud/component.py:295`), move the conversion into the fit function instead of naming the number.
-- **Re-recording fixtures.** Only a change to a physical constant may re-record fixtures, and this plan has two: Task 1 (climt's freezing temperature 273.0 → 273.15 K) and Task 6 (0.608 → Rv/Rd − 1 = 461.5/287 − 1 = 0.60801). Each goes in its own commit, re-records only the fixtures of the components it names, and states the largest relative change in the message. Every other commit must pass the existing fixtures unchanged.
+- **Re-recording fixtures.** Only a change to a physical constant may re-record fixtures, and this plan has two: Task 1 (climt's freezing temperature 273.0 → 273.15 K) and Task 7 (0.608 → Rv/Rd − 1 = 461.5/287 − 1 = 0.60801). Each goes in its own commit, re-records only the fixtures of the components it names, and states the largest relative change in the message. Every other commit must pass the existing fixtures unchanged. Task 2 changes no Earth value. It may update the expected values of tests that run a non-Earth profile, as its Step 4 describes, but it may not re-record fixtures.
 - Every refactored module keeps working with numba absent (the `py310-pure` tox environment).
 - No mass reformatting (`ruff format` is not run). Only lines a task changes are restyled, so the blame history stays readable.
 - Environment: run the full suite in conda env `climt-dev` with `PYTHONPATH=$PWD` (inside a worktree), and always pass `--deselect tests/test_hd209458b_reproduction.py`.
@@ -41,11 +41,11 @@ Sampled on 2026-12-16: `grid_scale_condensation.py` and `emanuel/component.py` (
 
 ## Review Focus
 
-1. **Golden fixtures that test nothing.** A golden recorded from a state where convection or condensation never fires would pass for any refactor. Every golden case asserts that some output is nonzero (Task 2).
-2. **Memory across calls.** `SundqvistCondensation` with `closure="sbk89"` keeps the previous step's state (`reset_memory`, the moisture-supply terms). A single-call golden would miss a bug in moving that memory. Golden cases call the component three times in a row (Task 2).
-3. **Runs without numba.** After the Sundqvist twin is deleted, the no-numba path is the `.py_func` of the jit kernels. A test runs the component with numba disabled (Task 5).
-4. **A fixture re-recorded to hide a change.** An implementer who hits a golden failure while moving a constant may be tempted to re-record. Only the Task 1 freezing-point commit and the Task 6 0.608 commit may re-record. For Task 1, the reviewer checks that the failing caches belong only to the components that read the freezing temperature. The reviewer checks that its stated relative change is about the expected size: (0.60801 − 0.608) · q / (1 + 0.608 q) is under 1e-5 for q ≤ 0.03 (Tasks 1, 6, 9).
-5. **Private imports elsewhere in the repo.** Examples, notebooks and `scripts/experiments/` may import `climt._components.sundqvist_condensation` or `emanuel.pure_python_v3`. Each move task greps the whole repo, not only `climt/` and `tests/` (Tasks 4 and 5).
+1. **Golden fixtures that test nothing.** A golden recorded from a state where convection or condensation never fires would pass for any refactor. Every golden case asserts that some output is nonzero (Task 3).
+2. **Memory across calls.** `SundqvistCondensation` with `closure="sbk89"` keeps the previous step's state (`reset_memory`, the moisture-supply terms). A single-call golden would miss a bug in moving that memory. Golden cases call the component three times in a row (Task 3).
+3. **Runs without numba.** After the Sundqvist twin is deleted, the no-numba path is the `.py_func` of the jit kernels. A test runs the component with numba disabled (Task 6).
+4. **A fixture re-recorded to hide a change.** An implementer who hits a golden failure while moving a constant may be tempted to re-record. Only the Task 1 freezing-point commit and the Task 7 0.608 commit may re-record. For Task 1, the reviewer checks that the failing caches belong only to the components that read the freezing temperature. For Task 7, the reviewer checks that the stated relative change is about the expected size: (0.60801 − 0.608) · q / (1 + 0.608 q) is under 1e-5 for q ≤ 0.03 (Tasks 1, 7, 10).
+5. **Private imports elsewhere in the repo.** Examples, notebooks and `scripts/experiments/` may import `climt._components.sundqvist_condensation` or `emanuel.pure_python_v3`. Each move task greps the whole repo, not only `climt/` and `tests/` (Tasks 5 and 6).
 
 ---
 
@@ -74,7 +74,7 @@ Expected: all pass. Record the pass/skip counts in the commit message of Task 1,
 
 ### Task 1: `earth.toml` is the one source of Earth constants, loaded at import
 
-Today climt has three overlapping sets of constants: sympl's defaults, the three `sympl.set_constant` overrides in `climt/__init__.py:72-74`, and the `_H2O_DEFAULTS` dict in `climt/_core/condensibles.py:20-31`, which repeats `earth.toml`. `earth.toml` itself is applied only when a user calls `load_atmospheric_properties`. This is how the freezing point came to be 273.0 K (sympl's value, read by `land_ice`, `sea_ice` and `second_best`) while `earth.toml` says 273.15 K. After this task, `earth.toml` is loaded at import and holds every non-universal constant climt reads. sympl's defaults are left for the universal constants only: Stefan–Boltzmann, Planck, Boltzmann, Avogadro, the universal gas constant, the speed of light, Loschmidt, and `seconds_per_day` as a unit. This task runs before Task 2 records the golden outputs, so the goldens carry the corrected freezing point.
+Today climt has three overlapping sets of constants: sympl's defaults, the three `sympl.set_constant` overrides in `climt/__init__.py:72-74`, and the `_H2O_DEFAULTS` dict in `climt/_core/condensibles.py:20-31`, which repeats `earth.toml`. `earth.toml` itself is applied only when a user calls `load_atmospheric_properties`. This is how the freezing point came to be 273.0 K (sympl's value, read by `land_ice`, `sea_ice` and `second_best`) while `earth.toml` says 273.15 K. After this task, `earth.toml` is loaded at import and holds every non-universal constant climt reads. sympl's defaults are left for the universal constants only: Stefan–Boltzmann, Planck, Boltzmann, Avogadro, the universal gas constant, the speed of light, Loschmidt, and `seconds_per_day` as a unit. This task runs before Task 3 records the golden outputs, so the goldens carry the corrected freezing point.
 
 **Files:**
 - Modify: `climt/_core/atmospheric_properties.py`: add `load_base_profile`
@@ -123,7 +123,57 @@ git commit -m "fix(constants): load earth.toml at import as the one source; free
 
 **Decided before execution, not in this task** (they are listed in "Open questions" below): the values where the water names and the condensible names disagree on Earth.
 
-### Task 2: Golden outputs for every refactor target
+### Task 2: Every planet profile is authoritative
+
+A profile sets only the keys it lists, and anything it leaves out keeps the value of whatever was loaded before. So no profile sets `stellar_irradiance` (read by `berger_solar_insolation.py:539`) or `reference_air_pressure` (read by `held_suarez`, `dry_convection` and `get_grid`), and every planet runs with Earth's 1367 W/m² and 101320 Pa. Also, `trappist1e.toml`, `trappist1e_hab2.toml` and `hot_jupiter.toml` have no `[condensible]` section. Loading one of them after `mars` without a reset sets the species to `h2o` but keeps Mars's CO₂ condensible properties. After this task, a profile is complete for every planet-dependent quantity, and the loader refuses one that is not. Substance properties (gas molar masses, water's own properties in `[water]`) and `[model]` settings are not planet-dependent: they come from the Earth base load, and a profile overrides them only by listing them.
+
+**Files:**
+- Modify: `climt/_core/atmospheric_properties.py`: add `REQUIRED_KEYS` and validation in both `load_atmospheric_properties` and `load_base_profile`
+- Modify: `climt/_core/exceptions.py`: add `IncompleteProfileError(ValueError)`
+- Modify: `climt/_core/condensibles.py`: support `species = "none"`
+- Modify: all six files in `climt/_data/atmospheric_properties/`
+- Modify: `tests/test_atmospheric_properties.py`
+
+**Interfaces:**
+- Produces: `REQUIRED_KEYS: dict[str, str]` (name → units) in `atmospheric_properties.py`, containing `gravitational_acceleration`, `planetary_radius`, `planetary_rotation_rate`, `stellar_irradiance`, `reference_air_pressure`, `molar_mass_of_dry_air`, `gas_constant_of_dry_air` and `heat_capacity_of_dry_air_at_constant_pressure`. The `[condensible]` section's `species` is also required. Unless `species = "none"`, so are the six `[condensible_properties]` keys (`gas_constant_of_condensible_vapor`, `heat_capacity_of_condensible_vapor`, `heat_capacity_of_condensible_liquid`, `latent_heat_of_condensible_vaporization`, `density_of_condensible_liquid` and `freezing_point_of_condensible`). With `species = "none"` those six must be absent.
+- Produces: loading an incomplete profile raises `IncompleteProfileError`, whose message names the file and every missing key. Nothing is applied and no snapshot is pushed.
+- Produces: with `species = "none"`, `get_condensible_params()` raises `ConstantNotFoundError`, naming the active profile.
+
+- [ ] **Step 1: Write the failing tests** in `tests/test_atmospheric_properties.py`
+
+  - `test_every_builtin_profile_is_complete`, parametrised over the six built-in names: loading succeeds and, for every key in `REQUIRED_KEYS`, `get_constant(key, units)` equals the file's value.
+  - `test_incomplete_profile_raises`: a `tmp_path` copy of `mars.toml` without `stellar_irradiance` raises `IncompleteProfileError` naming `stellar_irradiance`. Afterwards the active profile and constants are unchanged.
+  - `test_no_leak_between_profiles`: load `"mars"`, then `"trappist1e"`, with no reset in between. Every required key, and the active species, equal trappist1e's values.
+  - `test_no_condensible_profile`: after loading `"hot_jupiter"`, `get_condensible_params()` raises `ConstantNotFoundError`.
+
+Run: `python -m pytest tests/test_atmospheric_properties.py -q`. Expected: the four new tests FAIL.
+
+- [ ] **Step 2: Complete the six profiles**
+
+Add the missing keys:
+- `earth.toml`: `stellar_irradiance`, `reference_air_pressure`. If Task 1 added them under `[planetary]`, they are already there.
+- `mars.toml`, `titan.toml`: `stellar_irradiance`, `reference_air_pressure`.
+- `trappist1e.toml`, `trappist1e_hab2.toml`: those two, plus a `[condensible]` section with `species = "h2o"` and `[condensible_properties]` with the same values as `earth.toml`.
+- `hot_jupiter.toml`: those two, plus `[condensible]` with `species = "none"`.
+
+Each new value carries a source in a comment beside it. The values themselves are the open questions below: take them from Joy's answers there, not from this plan.
+
+- [ ] **Step 3: Implement validation and `species = "none"`**
+
+Run: `python -m pytest tests/test_atmospheric_properties.py tests/test_condensibles.py tests/test_constants.py -q`. Expected: pass.
+
+- [ ] **Step 4: Check that Earth is unchanged and find who moved**
+
+Run: `python -m pytest tests/test_golden_outputs.py tests/test_components.py -q`. Expected: pass unchanged, because Earth's values do not move in this task. Then run the full suite as in Task 0, Step 4. Any newly failing test runs a non-Earth profile and was relying on an inherited Earth value. List each one in the commit message with the key it inherited, and update its expected values only after confirming that the new value is the profile's own.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add climt/_core climt/_data/atmospheric_properties tests/test_atmospheric_properties.py
+git commit -m "fix(profiles): every planet profile states every planet-dependent constant; loader rejects incomplete profiles"
+```
+
+### Task 3: Golden outputs for every refactor target
 
 **Files:**
 - Create: `tests/states.py`, which holds the shared state builders, moved here
@@ -150,7 +200,7 @@ Golden cases. Each one flattens tendencies and diagnostics into one dict with ke
 | name | what runs | non-trivial assertion |
 |---|---|---|
 | `emanuel_python_{ncol}_{moisture}` for ncol ∈ {1, 4}, moisture ∈ {moist, dry, unstable} | `EmanuelConvectionPython().array_call(emanuel_python_state(emanuel_state(30, ncol, m)), timedelta(minutes=15))` | over the `moist`/`unstable` cases, some temperature tendency ≠ 0 |
-| `emanuel_v1_reference_{ncol}_{moisture}` (same grid) | v1 `pure_python.EmanuelConvectionPython().array_call(...)`. **Record only**: the test is skipped once v1 is gone (Task 4), but the file is kept | as above |
+| `emanuel_v1_reference_{ncol}_{moisture}` (same grid) | v1 `pure_python.EmanuelConvectionPython().array_call(...)`. **Record only**: the test is skipped once v1 is gone (Task 5), but the file is kept | as above |
 | `sundqvist_{closure}` for closure ∈ {sbk89, equilibrium} | `SundqvistCondensation(closure=closure)` called 3 times in a row on `sundqvist_column_state` built from the multi-regime columns, 1200 s step. Golden of the third call | precipitation diagnostic > 0 in some column |
 | `sbl_{mode}` for mode ∈ {bulk, external, none} | `SimpleBoundaryLayer(surface_fluxes=mode)` on `climt.get_default_state` with a 2 K air–surface temperature difference; for `external`, sensible/latent fluxes set to 10 and 50 W m⁻² | some sensible-flux or wind-stress output ≠ 0 |
 | `simcloud` | `SimCloud()` on `simcloud_moist_state([SimCloud()])` | some cloud fraction > 0 |
@@ -167,7 +217,7 @@ git add tests/states.py tests/test_golden_outputs.py tests/golden tests/test_ema
 git commit -m "test: golden outputs for Emanuel, Sundqvist, SBL and SimCloud before the style refactor"
 ```
 
-### Task 3: Ruff ratchet replaces flake8
+### Task 4: Ruff ratchet replaces flake8
 
 **Files:**
 - Modify: `pyproject.toml` (add `[tool.ruff]`), `tox.ini` (the `flake8` env becomes `lint`, running `ruff check climt`), `.github/workflows/python-package.yml:34-37` (lint step)
@@ -175,7 +225,7 @@ git commit -m "test: golden outputs for Emanuel, Sundqvist, SBL and SimCloud bef
 - Create: `scripts/literal_census.py`
 
 **Interfaces:**
-- Produces: the per-file-ignore list in `pyproject.toml`. Tasks 4–7 delete their own entries from it.
+- Produces: the per-file-ignore list in `pyproject.toml`. Tasks 5–8 delete their own entries from it.
 
 - [ ] **Step 1: Add the config**
 
@@ -215,7 +265,7 @@ Expected: both exit 0.
 git add scripts/literal_census.py && git commit -am "build: ruff lint gate with a complexity ratchet, replacing flake8; literal census"
 ```
 
-### Task 4: One Python Emanuel
+### Task 5: One Python Emanuel
 
 **Files:**
 - Delete: `climt/_components/emanuel/pure_python.py`, `pure_python_v2.py`, `pure_python_component.py`
@@ -225,7 +275,7 @@ git add scripts/literal_census.py && git commit -am "build: ruff lint gate with 
 - Move: `climt/_components/emanuel/convect_history.pdf`, `reference.pdf`, `essentials.txt` → `docs/references/emanuel/`
 
 **Interfaces:**
-- Consumes: `tests/golden/emanuel_v1_reference_*.npz` and `emanuel_python_*.npz` (Task 2)
+- Consumes: `tests/golden/emanuel_v1_reference_*.npz` and `emanuel_python_*.npz` (Task 3)
 - Produces: `climt._components.emanuel.python_component.EmanuelConvectionPython` and `.EmanuelParams`. The alias `EmanuelConvectionPythonV3` is deleted.
 - Produces: `EmanuelParams` gains the required fields `LF`, `T_MIN` and `T_MAX`, taking the place of the `lf`, `t_min` and `t_max` keyword arguments. Those arguments are removed from `pure_python_v3.py:377`, `:996` and `:1064` and from `kernel_jax.py:102` and `:926`, so no literal defaults remain. `__init__` sets `LF` from `get_constant("latent_heat_of_fusion", "J/kg")`, as it does today, and `T_MIN=233.15`, `T_MAX=268.15` (group 3, citing Emanuel's ice ramp). The values do not change, so the goldens do not change.
 - Produces: `climt/_components/emanuel/constants.py`, holding the group-4 constants (tolerances such as 1e-30, iteration limits), imported by both `python_component.py` and `kernel_jax.py`. Group-3 literals in either file become `EmanuelParams` fields. Group-2 fit coefficients (the saturation fits in `kernel_jax.py:18-37`, including 273.15 and 1013.25) stay where they are.
@@ -262,7 +312,7 @@ Expected: pass. Also remove any ratchet entries for the deleted files.
 git commit -am "refactor(emanuel): keep one Python implementation; freeze v1 outputs as the oracle; shared constants"
 ```
 
-### Task 5: Sundqvist as a package, physics written once
+### Task 6: Sundqvist as a package, physics written once
 
 **Files:**
 - Create: `climt/_components/sundqvist/__init__.py` (exports `SundqvistCondensation`, `SundqvistParams`, `require_cloud_tracers_registered`)
@@ -278,7 +328,7 @@ git commit -am "refactor(emanuel): keep one Python implementation; freeze v1 out
 - Produces: also in `params.py`, the group-4 constants (the 1e-12 and 1e-13 tolerances and the 40/50 iteration limits that the census lists) as named module constants, each named for what it bounds.
 - Produces: in `microphysics.py`: `cover_sbk89(U, u00) -> float`, `liquid_fraction_and_slope(T, params) -> (float, float)`, `coalescence_factor(precip_above, params) -> float` and `temperature_factors(T, params) -> (F_T_c0, F_T_mr)`. The last two are the bodies of the `use_coalescence` and `use_cold_microphysics` branches at `sundqvist_condensation.py:147-168`, and they return 1.0 when their switch is off. `supersat_guard_layer(...)` is the same as `_supersat_guard_layer`. All are `@jit_compile(cache=True)`.
 - Produces: `component.py` calls the kernels through the module (`from . import kernels`, then `kernels._sundqvist_step_kernel(...)`), so the no-numba test can monkeypatch them.
-- Consumes: `tests/golden/sundqvist_*.npz` (Task 2).
+- Consumes: `tests/golden/sundqvist_*.npz` (Task 3).
 
 - [ ] **Step 1: Replace the twin-based test**
 
@@ -299,7 +349,7 @@ Expected: pass. `git grep -nE "\b(250|268|233)\.0\b" climt/_components/sundqvist
 git commit -am "refactor(sundqvist): package split, one implementation, named SBK89 constants"
 ```
 
-### Task 6: Split the boundary-layer kernel into named steps
+### Task 7: Split the boundary-layer kernel into named steps
 
 **Files:**
 - Create: `climt/_components/simple_boundary_layer/kernels.py`, which holds `_diffuse_profile` and `_boundary_layer_kernel`, moved from `component.py`, plus the helpers below
@@ -337,14 +387,14 @@ Expected: pass. `_boundary_layer_kernel` is at most 80 lines, and its ratchet en
 git add tests/golden && git commit -am "refactor(sbl): virtual-temperature factor from gas constants (max rel. change <stated>)"
 ```
 
-### Task 7: SimCloud constants, in all three implementations
+### Task 8: SimCloud constants, in all three implementations
 
 **Files:**
 - Modify: `climt/_components/simcloud/component.py` (`SimCloudParams`, `simcloud_core`, `simcloud_kernel`, `SimCloud.__init__`)
 - Modify: `climt/_components/simcloud/kernels_jax.py`
 
 **Interfaces:**
-- Consumes: `tests/golden/simcloud.npz` (Task 2); the existing core-vs-kernel test (`tests/test_simcloud_components.py:58`) and `tests/test_simcloud_jax.py`.
+- Consumes: `tests/golden/simcloud.npz` (Task 3); the existing core-vs-kernel test (`tests/test_simcloud_components.py:58`) and `tests/test_simcloud_jax.py`.
 - Produces: new `SimCloudParams` fields for each group-3 literal the census lists (for example the 2750 m inversion offset, the 80000 Pa level and 0.05), with the citation in a comment. Each new field is static: it is not added to `_NUMBER_FIELDS`, so it lands in `SimCloudConstants`, and the traced set (and therefore which gradients exist) is unchanged. Group-4 constants go to module level in `component.py` and are imported by `kernels_jax.py`. Group 2 (the Huang and Park fits: 34.4942, 1.57, 105, 1.3, −0.1 …) stays inside the fit functions.
 - Out of scope: splitting `simcloud_core` or `simcloud_kernel` into smaller functions.
 
@@ -367,7 +417,7 @@ Expected: pass with the fixture unchanged. The census on the two files lists onl
 git commit -am "refactor(simcloud): name tunable constants once for numpy, numba and JAX"
 ```
 
-### Task 8: Write the house style down; remove stale top-level docs
+### Task 9: Write the house style down; remove stale top-level docs
 
 **Files:**
 - Modify: `CONTRIBUTING.rst`, adding a "Writing a component" section
@@ -402,13 +452,13 @@ Expected: no matches outside `docs/superpowers/plans/`.
 git commit -am "docs: component house style; drop stale top-level notes"
 ```
 
-### Task 9: Whole-branch check
+### Task 10: Whole-branch check
 
 - [ ] **Step 1:** Run the full suite as in Task 0, Step 4. Expected: the same pass count, minus the deleted duplicate Emanuel tests, plus the new golden, Sundqvist and Emanuel numba–JAX tests.
 - [ ] **Step 2:** Run `tox -e py311-pure -- tests/test_golden_outputs.py tests/test_sundqvist_condensation.py tests/test_emanuel_python.py`. Expected: pass without numba.
 - [ ] **Step 3:** Rerun the size measurement from Task 0, Step 3, and report before and after line counts and the number of ratchet entries removed in the PR description. Rerun `scripts/literal_census.py` on the five target modules, and report the before/after totals alongside them.
 
-## Open questions (for Joy, before Task 1)
+## Open questions (for Joy, before Tasks 1 and 2)
 
 On Earth the active condensible is water, yet these values disagree between the condensible names and the water names. Each one would be a value change, so none is made without a decision:
 
@@ -420,9 +470,21 @@ On Earth the active condensible is water, yet these values disagree between the 
 
 Also `reference_air_pressure` is 101320 Pa, not the standard 101325 Pa. It is used by `held_suarez`, `dry_convection` and `get_grid`.
 
+For Task 2, each profile needs a value, with a source, for:
+
+| profile | `stellar_irradiance` (W/m²) | `reference_air_pressure` (Pa) | condensible |
+|---|---|---|---|
+| earth | 1367 (today's value; or 1361, the current measured value) | 101320 or 101325 (above) | h2o (has it) |
+| mars | ≈ S⊕ / 1.524² ≈ 586–589 | mean surface ≈ 610? | co2 (has it) |
+| titan | ≈ S⊕ / 9.58² ≈ 15 | surface ≈ 146 700? | ch4 (has it) |
+| trappist1e, trappist1e_hab2 | literature value for TRAPPIST-1e (≈ 0.6–0.7 S⊕) | the profile's assumed surface pressure | h2o, Earth's values? |
+| hot_jupiter | the profile's assumed star and orbit | a reference level, for example 1 bar | `none`? |
+
+The question-marked entries are my guesses, not sourced values.
+
 ## Left for later (listed so nobody adds it to this branch)
 
-- Splitting SimCloud's `simcloud_core` / `simcloud_kernel` / `kernels_jax` into smaller functions (its constants are done in Task 7). All three run in production, and the JAX port follows `simcloud_core` op for op. Splitting them means splitting all three in step; do it only alongside a SimCloud physics change.
+- Splitting SimCloud's `simcloud_core` / `simcloud_kernel` / `kernels_jax` into smaller functions (its constants are done in Task 8). All three run in production, and the JAX port follows `simcloud_core` op for op. Splitting them means splitting all three in step; do it only alongside a SimCloud physics change.
 - `sea_ice/component.py` (`_sea_ice_columns`, 138 lines; `array_call`, 110 lines): wait until the ITD work lands.
 - `build_column_model` (127 lines) and `initialization.get_grid` (121 lines, pre-2026). The ratchet lists them.
 - Tightening `line-length` below 150. Do it as a separate formatting-only commit, if at all.
