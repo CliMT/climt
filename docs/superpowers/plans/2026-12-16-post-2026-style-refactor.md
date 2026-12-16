@@ -669,6 +669,19 @@ Notes:
 - **Bottom conductive flux.** Sea ice uses the mean conductivity of the two bottom layers and rounds to 1e-6. Land ice uses the bottom layer's conductivity and does not round. One form is probably intended for both.
 - **Land-ice clipping drops energy.** When melt exceeds the land ice present, `LandIce` sets the thickness to 0 and the excess melt energy disappears. `SeaIce` returns the same excess to the ocean. This is a surface energy leak. The fix would pass the excess down as `ground_flux_out` or keep it at the surface; it is a value change and needs its own re-record commit.
 - **`_round6`** reproduces Python's `round(x, 6)` from an older reference implementation. It quantises energies to 1e-6 J m⁻², with no physical reason given.
+- **Layer thickness and the time scheme (found 2026-12-16).** The ice layers were made thin for stability of the *explicit* surface flux: an error in the skin temperature grows by β·dz/k per step, with β = −dF/dTs ≈ 20 W m⁻² K⁻¹, which is 4.5 at dz = 0.5 m and 0.45 at 0.05 m (`land_ice/surface.py` docstring). With `implicit_surface_flux=True` that limit is gone. Two things remain:
+  1. **Accuracy needs only the *top* layer thin.** The top node is a skin, Ts = T_below + F·dz/k, which holds only if T is close to linear across dz, i.e. dz ≲ √(D·dt) ≈ 4.5 cm for ice at dt = 30 min (D = k/ρc ≈ 1.1 × 10⁻⁶ m² s⁻¹; the diurnal skin depth √(2D/ω) is ≈ 18 cm). The layers below can be much thicker.
+  2. **Thin layers harm this solver.** `_solve_column_kernel` is Crank–Nicolson: the shortest mode is multiplied by (1 − 2r)/(1 + 2r) per step, with r = D·dt/(2dz²), which tends to −1 as dz shrinks. The layers are uniform, dz = H/N, so thin sea ice gets millimetre layers. Measured with the real kernel, 30 nodes, dt = 30 min, and a 1 K interior bump between fixed ends, the bump after steps 1–4 is:
+
+     | H | dz | r | Crank–Nicolson | backward Euler |
+     |---|---|---|---|---|
+     | 2 m | 6.7 cm | 0.23 | +0.44 +0.31 +0.25 +0.21 | +0.59 +0.40 +0.30 +0.25 |
+     | 1 m | 3.3 cm | 0.92 | −0.08 +0.27 +0.06 +0.14 | +0.35 +0.19 +0.14 +0.12 |
+     | 0.3 m | 1.0 cm | 10 | −0.69 +0.70 −0.55 +0.56 | +0.11 +0.05 +0.04 +0.03 |
+     | 0.1 m | 0.33 cm | 92 | −0.91 +0.88 −0.86 +0.84 | +0.03 +0.01 +0.00 +0.00 |
+
+     So thin sea ice under Crank–Nicolson keeps a sign-flipping interior error that barely decays.
+  - **Proposed fix (a value change):** make the column backward Euler, which damps every mode, in line with the rule that every diffusion column is implicit. Then use a fixed number of layers (≈ 10) on a stretched grid: the top layer at min(5 cm, H/N), the rest growing downward, in place of 30 uniform layers. This would be its own task after Task 10, so it is done once, in the shared column, with its own re-record commit. It also cuts the cost of each column solve about threefold.
 
 ## Left for later (listed so nobody adds it to this branch)
 
