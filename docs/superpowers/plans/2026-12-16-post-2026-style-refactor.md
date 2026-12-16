@@ -8,7 +8,7 @@
 
 **Tech Stack:** Python 3.10–3.12, numpy, numba (optional; `climt/_core/backend.py:jit_compile`), JAX (optional ports), sympl, pytest, ruff.
 
-**Spec:** No separate spec. The review that motivates this plan is the "Why" section below. The style rules this plan writes down are Task 9.
+**Spec:** No separate spec. The review that motivates this plan is the "Why" section below. The style rules this plan writes down are Task 10.
 
 ## Why (the review this plan argues from)
 
@@ -18,9 +18,10 @@ Sampled on 2026-12-16: `grid_scale_condensation.py` and `emanuel/component.py` (
 - **Test-only copies of the physics.** `sundqvist_condensation.py:502-766` repeats the jit kernels as `_cover_sbk89_py`, `_liquid_fraction_and_slope_py`, `_supersat_guard_layer_py` and `_sundqvist_step_numpy`. Only `tests/test_sundqvist_condensation.py` uses them. The magic numbers 250, 268 and 233 appear 10 times in the file because of this.
 - **Long kernels.** Examples: `_step5_and_6_column` (Sundqvist; nested `use_*` switches and the literals 250, 268, 233, 17, 18, 0.15, 1.07); `_boundary_layer_kernel` (168 lines, 25 arguments); `sundqvist_condensation.py` (1040 lines in one file).
 - **No enforced gate.** flake8 runs with `max-line-length = 150` and no complexity rule.
+- **Formulas written more than once.** The Bolton saturation vapour pressure is coded separately in `_core/util.py:bolton_q_sat`, inline in the `grid_scale_condensation` numba kernel (whose import of `bolton_q_sat` is commented out at line 6), in `second_best/component.py:_saturation_specific_humidity`, and as the water branch of `_core/condensibles._sat_vap_pressure` (the same formula in °C and hPa, since T − 29.65 = TC + 243.5). The Huang fit is coded three times in numpy/numba: `simcloud/component.py:huang_q_sat` and `:_huang_es`, and `simcloud/condensation.py:_huang_q_sat_and_slope`. Sundqvist reaches across components to import the last one. Seven files carry their own `HAS_NUMBA`/`njit` fallback instead of `_core/backend.jit_compile`. Earth's constants are set in four places: sympl's defaults, `climt/__init__.py:72-74`, `condensibles._H2O_DEFAULTS`, and again by hand in `tests/conftest.py:47-57`. `sea_ice` and `land_ice` are 76–100% the same function by function; they differ only in the bottom boundary condition, basal growth and clipping.
 - **Constants written by hand.** Numeric literals inside functions (ignoring 0, 1, 2, 0.5 and a few round numbers): `emanuel/kernel_jax.py` 84, `simcloud/component.py` 78, `emanuel/pure_python_v3.py` 40, `sundqvist_condensation.py` 29, `simple_boundary_layer/component.py` 7 (all 0.608). The pre-2026 `grid_scale_condensation.py` has 4, all coefficients of the Bolton fit. Emanuel's `lf=333550.0, t_min=233.15, t_max=268.15` appear as keyword defaults in five signatures across the numba and JAX files, and again in `__init__`. The component passes them explicitly, so the defaults are dead code, but they silently cover any caller that forgets to pass them.
 
-**Not a problem, so this plan keeps them:** the numba/JAX twins (`kernel_jax.py`, `simcloud/kernels_jax.py`). They exist for differentiability and are parity-tested. The NumPy `simcloud_core` beside `simcloud_kernel` is also kept: it is the runtime path when numba is absent (Pyodide). The rule Task 9 writes down: *a second implementation of the same physics stays only if it runs in production on some backend, and then it carries a parity test. A copy kept only for tests, or a superseded version, is deleted and its outputs are frozen as golden fixtures.*
+**Not a problem, so this plan keeps them:** the numba/JAX twins (`kernel_jax.py`, `simcloud/kernels_jax.py`). They exist for differentiability and are parity-tested. The NumPy `simcloud_core` beside `simcloud_kernel` is also kept: it is the runtime path when numba is absent (Pyodide). The rule Task 10 writes down: *a second implementation of the same physics stays only if it runs in production on some backend, and then it carries a parity test. A copy kept only for tests, or a superseded version, is deleted and its outputs are frozen as golden fixtures.*
 
 ## Global Constraints
 
@@ -44,7 +45,7 @@ Sampled on 2026-12-16: `grid_scale_condensation.py` and `emanuel/component.py` (
 1. **Golden fixtures that test nothing.** A golden recorded from a state where convection or condensation never fires would pass for any refactor. Every golden case asserts that some output is nonzero (Task 3).
 2. **Memory across calls.** `SundqvistCondensation` with `closure="sbk89"` keeps the previous step's state (`reset_memory`, the moisture-supply terms). A single-call golden would miss a bug in moving that memory. Golden cases call the component three times in a row (Task 3).
 3. **Runs without numba.** After the Sundqvist twin is deleted, the no-numba path is the `.py_func` of the jit kernels. A test runs the component with numba disabled (Task 6).
-4. **A fixture re-recorded to hide a change.** An implementer who hits a golden failure while moving a constant may be tempted to re-record. Only the Task 1 freezing-point commit and the Task 7 0.608 commit may re-record. For Task 1, the reviewer checks that the failing caches belong only to the components that read the freezing temperature. For Task 7, the reviewer checks that the stated relative change is about the expected size: (0.60801 − 0.608) · q / (1 + 0.608 q) is under 1e-5 for q ≤ 0.03 (Tasks 1, 7, 10).
+4. **A fixture re-recorded to hide a change.** An implementer who hits a golden failure while moving a constant may be tempted to re-record. Only the Task 1 freezing-point commit and the Task 7 0.608 commit may re-record. For Task 1, the reviewer checks that the failing caches belong only to the components that read the freezing temperature. For Task 7, the reviewer checks that the stated relative change is about the expected size: (0.60801 − 0.608) · q / (1 + 0.608 q) is under 1e-5 for q ≤ 0.03 (Tasks 1, 7, 11).
 5. **Private imports elsewhere in the repo.** Examples, notebooks and `scripts/experiments/` may import `climt._components.sundqvist_condensation` or `emanuel.pure_python_v3`. Each move task greps the whole repo, not only `climt/` and `tests/` (Tasks 5 and 6).
 
 ---
@@ -80,6 +81,7 @@ Today climt has three overlapping sets of constants: sympl's defaults, the three
 - Modify: `climt/_core/atmospheric_properties.py`: add `load_base_profile`
 - Modify: `climt/__init__.py:72-74`: the three `sympl.set_constant` lines become one `load_base_profile("earth")` call
 - Modify: `climt/_core/condensibles.py`: delete `_H2O_DEFAULTS` and the loop that registers it (lines 20-31)
+- Modify: `tests/conftest.py:47-57`: the autouse fixture re-sets the three overrides and `_H2O_DEFAULTS` by hand after `sympl.reset_constants()`. Replace both with `_ap._snapshot_stack.clear()` followed by `load_base_profile("earth")`, so that the tests reset to the same single source.
 - Modify: `climt/_data/atmospheric_properties/earth.toml`: add the sections below
 - Create: `tests/test_constants.py`
 - Modify: `tests/cached_component_output/`, only for the components whose output moves with the freezing point
@@ -505,16 +507,63 @@ Expected: pass with the fixture unchanged. The census on the two files lists onl
 git commit -am "refactor(simcloud): name tunable constants once for numpy, numba and JAX"
 ```
 
-### Task 9: Write the house style down; remove stale top-level docs
+### Task 9: One thermodynamics module; every formula written once
+
+`condensibles.py` loses its defaults in Task 1. What remains is thermodynamics that only Emanuel uses (`CondensibleParams`, `get_condensible_params`, `_sat_vap_pressure`, `_lv`, `_lcl_pressure`, `compute_qs`). Its water branch repeats Bolton, which other files also repeat, and the Huang fit is coded three times. This task puts each formula in one place, `_core/thermodynamics.py`, and deletes `condensibles.py`. The JAX ports (`emanuel/kernel_jax.py`, `simcloud/kernels_jax.py`) stay separate by the rule in "Why", but they call one JAX version of each formula and use no literals of their own.
+
+**Files:**
+- Create: `climt/_core/thermodynamics.py`
+- Delete: `climt/_core/condensibles.py`
+- Modify: `climt/_core/util.py` (remove `bolton_q_sat`, `bolton_dqsat_dT`, `calculate_q_sat`), `climt/_core/__init__.py`, `climt/__init__.py` (public names re-exported from the new module and unchanged)
+- Modify: `climt/_components/grid_scale_condensation.py`, `second_best/component.py`, `simcloud/component.py`, `simcloud/condensation.py`, `sundqvist/kernels.py` (from Task 6), `emanuel/python_component.py` and `emanuel/kernel_jax.py` (from Task 5)
+- Modify: the files that define a local `HAS_NUMBA`/`njit` fallback: `cork/common.py`, `grid_scale_condensation.py`, `held_suarez.py` and `radiation.py`. Emanuel's fallback goes in Task 5.
+- Modify: `earth.toml`, `mars.toml`, `titan.toml` (two new condensible keys), `REQUIRED_KEYS` handling in `atmospheric_properties.py`
+- Modify: `tests/test_condensibles.py`, renamed to `tests/test_thermodynamics.py`; `tests/test_emanuel_detrainment.py:332`; `tests/test_per_column_parameters.py:135`; `tests/test_utils.py`
+
+**Interfaces** (all `@jit_compile(cache=True)` scalar functions unless stated; T in K, pressures in Pa):
+- `bolton_es(T) -> float`: 611.2·exp(17.67(T − 273.15)/(T − 29.65)), citing Bolton (1980, MWR 108, 1046), eq. 10. `bolton_q_sat(T, p, Rd, Rv)` and `bolton_dqsat_dT(T, Lv, Rv, q_sat)` keep their public signatures and call it.
+- `buck_q_sat(surf_temp, surf_press, Rd, Rv)`: today's `calculate_q_sat` (Buck 1981, with enhancement factor). `calculate_q_sat` stays as a public alias. `simple_physics/kernel.py` keeps its own float32 copy, because the DCMIP simple-physics protocol fixes single precision; its docstring says so.
+- `huang_es_liquid(tc) -> float`, `huang_es_ice(tc) -> float` (tc in °C, already floored): Huang (2018, JAMC 57, 1265). `huang_q_sat` and `_huang_es` (simcloud) and `_huang_q_sat_and_slope` (simcloud and Sundqvist) call them, and keep only the derivative terms of the slope as their own code.
+- `clausius_clapeyron_es(T, Lv, Rv, T_ref, p_ref) -> float`: p_ref·exp((Lv/Rv)(1/T_ref − 1/T)).
+- `emanuel_ice_es(T) -> float`: the sub-freezing branch of today's `_sat_vap_pressure`, citing the Emanuel CONVECT 4.3c reference.
+- `CondensibleParams` gains `T_REF` and `P_REF`, read from two new keys required in every `[condensible_properties]`: `reference_saturation_temperature` and `reference_saturation_pressure`. Titan gets 111.65 K and 101325 Pa (the normal boiling point of CH₄), Mars 194.7 K and 101325 Pa (the 1-atm sublimation point of CO₂), and Earth 373.15 K and 101325 Pa (the normal boiling point; Bolton is used for water, so these are not read). Each has a `source`. `_sat_vap_pressure` becomes `saturation_vapor_pressure(T, cond) -> float` (Pa): `bolton_es` / `emanuel_ice_es` for `h2o`, and `clausius_clapeyron_es(T, cond.LV0, cond.RV, cond.T_REF, cond.P_REF)` otherwise. The literals `5.1e5/518.3`, `5.71e5/188.9`, `111.65`, `194.7` and `1013.25` disappear from both Emanuel paths. Their values equal Titan's and Mars's LV0/RV exactly, so outputs do not change. **Units:** callers that use hPa today (Emanuel) divide by 100 at the call site.
+- `latent_heat(T, cond) -> float`: today's `_lv`, which only tests use. Emanuel's kernels call it in place of their inline `cond.LV0 - CPVMCL * (T - cond.T_freeze)`.
+- `lcl_pressure(P, RH, T, cond)`, `compute_qs(T, P, cond, RD)`, `get_condensible_params()` and `SPECIES_ID` move unchanged.
+
+- [ ] **Step 1: Write the tests** in `tests/test_thermodynamics.py`
+
+Move the existing `test_condensibles.py` assertions across, adapting them to Pa. Add:
+- `test_bolton_written_once`: `bolton_es(T) / 100` equals Emanuel's water branch `saturation_vapor_pressure(T, cond_h2o) / 100` for T ∈ {250, 273.15, 300} K at rtol 1e-12;
+- `test_cc_branch_reads_profile`: under the Titan profile, `saturation_vapor_pressure(111.65, cond)` is 101325 Pa;
+- `test_no_formula_literals_outside_thermodynamics`: `git grep -nE "17\.67|34\.4942|5\.1e5|5\.71e5" -- climt/_components` returns only `grundner_cloud_cover.py`, whose RH closed form is that paper's own formula and stays.
+
+- [ ] **Step 2: Implement, then delete `condensibles.py`**
+
+Run `git grep -n "condensibles\|calculate_q_sat\|bolton_q_sat\|_huang_\|huang_q_sat" -- climt tests examples scripts docs ':!docs/superpowers'` and update every hit. Replace each local `HAS_NUMBA`/`njit` fallback with `from .._core.backend import jit_compile, HAS_NUMBA`.
+
+- [ ] **Step 3: Verify**
+
+Run: `python -m pytest tests/test_thermodynamics.py tests/test_golden_outputs.py tests/test_components.py tests/test_emanuel*.py tests/test_simcloud*.py tests/test_sundqvist_condensation.py tests/test_utils.py -q && ruff check climt`. Expected: pass with every fixture unchanged at rtol 1e-12. This task changes no value. Rerun the Task 0 suite without numba (`tox -e py311-pure` on the same tests).
+
+- [ ] **Step 4: Commit**
+
+```bash
+git commit -am "refactor(thermo): one module for saturation and condensible thermodynamics; drop condensibles.py and local njit fallbacks"
+```
+
+### Task 10: Write the house style down; remove stale top-level docs
 
 **Files:**
 - Modify: `CONTRIBUTING.rst`, adding a "Writing a component" section
 - Delete: `GEMINI.md` (it describes `graphify-out/`, which was removed 2026-08-08)
+- Delete: `appveyor.yml` (Python 3.6, replaced by GitHub Actions) and its badge at `README.rst:14-15`.
+- Move: `generate_test_table.py` (root) and `climt/_data/cork/parmentier/generate_data.py` (a generator script inside the package data) → `scripts/`. Fix any path they hard-code.
+- Delete: `climt/_core/fortran.py:imported_extension` (nothing references it).
 - Move: `EMANUEL_OPTIMIZATION.md` → `docs/dev/emanuel_optimization.md`. Rewrite the claim that a `JaxBackend` sympl backend exists (it was never merged) and the V2/V3 section, so they describe the single `python_component.py`.
 
 - [ ] **Step 1: Write the section**
 
-It holds these rules, each in one or two sentences, with `grid_scale_condensation.py` as the worked example of the target shape:
+It holds these rules, each in one or two sentences, with `grid_scale_condensation.py` as the worked example of the target shape (after Task 9 it again calls the shared Bolton function, as its pre-2026 version did):
 1. Layout: a component is either a module, or a package with `component.py` (property dicts, validation in `__init__`, a thin `array_call`), `kernels.py` (numba-compilable), optionally `kernels_jax.py`, and optionally `params.py`.
 2. `array_call` unpacks the state, calls a kernel and packs the outputs. Physics does not go there.
 3. A second implementation of the same physics stays only if it runs in production on some backend (no-numba fallback, JAX) and has a parity test. A copy kept only for tests, or a superseded version, is deleted and its outputs are frozen in `tests/golden/`. No `_v2`/`_v3` modules: the history lives in git.
@@ -540,7 +589,7 @@ Expected: no matches outside `docs/superpowers/plans/`.
 git commit -am "docs: component house style; drop stale top-level notes"
 ```
 
-### Task 10: Whole-branch check
+### Task 11: Whole-branch check
 
 - [ ] **Step 1:** Run the full suite as in Task 0, Step 4. Expected: the same pass count, minus the deleted duplicate Emanuel tests, plus the new golden, Sundqvist and Emanuel numba–JAX tests.
 - [ ] **Step 2:** Run `tox -e py311-pure -- tests/test_golden_outputs.py tests/test_sundqvist_condensation.py tests/test_emanuel_python.py`. Expected: pass without numba.
@@ -571,6 +620,7 @@ Notes:
 ## Left for later (listed so nobody adds it to this branch)
 
 - Splitting SimCloud's `simcloud_core` / `simcloud_kernel` / `kernels_jax` into smaller functions (its constants are done in Task 8). All three run in production, and the JAX port follows `simcloud_core` op for op. Splitting them means splitting all three in step; do it only alongside a SimCloud physics change.
-- `sea_ice/component.py` (`_sea_ice_columns`, 138 lines; `array_call`, 110 lines): wait until the ITD work lands.
+- `sea_ice` / `land_ice` shared core. The two components are 76–100% the same function by function: `_update_constants` is identical, `__init__` is 82% the same, the column kernels 79% and `array_call` 76%. A shared snow–ice column routine with the bottom boundary condition (ocean flux or fixed soil temperature), basal growth and clipping as its only arguments would remove about 250 lines. Do it after `feature/sea-ice-itd` lands, because that branch reshapes sea ice.
+- Smaller near-copies, to clear up only when someone is already in the file: `rrtmg/sw` and `rrtmg/lw` `_get_mcica_arrays` (80% the same), the `cork/sw` and `cork/lw` `input_properties` dicts (69%), and the `socrates` longwave and shortwave `__init__` (66%, beside an existing `_base.py`).
 - `build_column_model` (127 lines) and `initialization.get_grid` (121 lines, pre-2026). The ratchet lists them.
 - Tightening `line-length` below 150. Do it as a separate formatting-only commit, if at all.
