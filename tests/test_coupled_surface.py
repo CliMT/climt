@@ -568,3 +568,15 @@ def test_monthly_climatology_float32_grid(tmp_path):
         else:
             with pytest.raises(ValueError, match="grid"):
                 clim.check_grid(state)
+
+
+def test_last_closure_finite_with_nan_deep_on_land():
+    ocean_component = CodronOcean(minimum_temperature=FLOOR)
+    state, sea = _codron_state(ocean_component)
+    state["deep_ocean_temperature"].values[...] = np.where(
+        sea, state["deep_ocean_temperature"].values, np.nan)
+    ocean = CoupledSurface(ocean_component, interval=HOUR)
+    for k in range(1, 7):
+        _codron_forcing(state, k)
+        advance(state, ocean)
+    assert np.isfinite(ocean.last_closure) and abs(ocean.last_closure) <= 1e-9

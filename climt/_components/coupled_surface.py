@@ -304,7 +304,9 @@ class CoupledSurface(object):
             if name in model.state:
                 supplied = supplied + f64(name)
         w = np.where(mask, weights, 0.0)
-        return float(np.sum(w * (storage - supplied)) / np.sum(w))
+        # np.where, not w * residual: off-area cells may hold NaN (0 * NaN = NaN).
+        residual = np.where(mask, storage - supplied, 0.0)
+        return float(np.sum(w * residual) / np.sum(w))
 
     def _cell_areas(self, state, dims, shape):
         """Cell areas on ``dims``: the component's own grid areas if it has them

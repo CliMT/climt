@@ -35,7 +35,7 @@
 
 ## Review Focus
 
-1. **Restart.** A run stopped at a checkpoint and resumed must match an uninterrupted run bit for bit, with the wrapper, for every `--ocean` choice. Checkpoints fall on month starts, which are coupling boundaries. Owned by Task 3 (unit test) and Task 4 (driver test).
+1. **Restart (ocean side).** Restoring a checkpoint must restore the ocean exactly: the wrapper, `CodronOcean` and every field the wrapper returns, for every `--ocean` choice. Checkpoints fall on month starts, which are coupling boundaries. Owned by Task 3 (unit test) and Task 4 (driver checkpoint contents). *Amended 2026-12-16 (Joy):* a whole Earth-driver run is not bit-exact across a restart because of the atmosphere (unseeded RRTMG McICA `np.random`; dycore time-level state not checkpointed, ~1 K after 1 day). That fix is a separate task, not a gate for the runs; restarted runs are statistically, not bitwise, reproducible. The grey aquaplanet driver (Task 5) has no McICA and is still checked bit for bit.
 2. **Cells other than the wrapper's area type.** Land and land-ice cells are written by `BucketHydrology` and `LandIceColumns`. The wrapper must return those cells exactly as given, including NaNs and arrays shared with the state. Owned by Task 3.
 3. **First call of a fresh run.** The radiative and turbulent fluxes are not yet in the state, or are zeros from the default state. The wrapper must not step the ocean on that forcing. Owned by Task 3.
 4. **Land values in ocean inputs.** The prescribed-convergence file and the atmosphere's fluxes may hold NaN or huge values over land. Nothing may leak into sea cells or into the budget diagnostics. Owned by Tasks 1 and 3.
