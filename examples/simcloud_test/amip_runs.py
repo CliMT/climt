@@ -707,11 +707,26 @@ def register_cloud_tracers(clouds):
             register_tracer(name, 'kg/kg')
 
 
+def rrtmg_components():
+    """RRTMG shortwave and longwave, as every run (and the offline qcl_val tuning) builds them.
+    They read the solar constant when built, so set it first."""
+    # KISS: its McICA cloud sampling is faster at T42 than the default Mersenne Twister
+    return (RRTMGShortwave(mcica=True, random_number_generator='kissvec'),
+            RRTMGLongwave(mcica=True, random_number_generator='kissvec'))
+
+
+def build_simcloud(qcl_val=None):
+    """SimCloud with `qcl_val` (g/kg); None: SIMCLOUD_QCL_VAL, or SimCloud's default if that is None too."""
+    qcl_val = SIMCLOUD_QCL_VAL if qcl_val is None else qcl_val
+    return SimCloud() if qcl_val is None else SimCloud(qcl_val=qcl_val)
+
+
 def build_components(nx, ny, radiation, condensation, convection_min_layer, damped_levels, damping_days,
-                     clouds='simcloud'):
+                     clouds='simcloud', saver=None):
     """The GFS dycore with the physics for `radiation` ('rrtmg' or 'grey') and
     `clouds`, and the boundary components applied outside it every step.
     The surface is not here: build_surface makes it, and it is stepped after the dycore.
+    `saver`, a RadiationStateSaver, wraps RRTMG and SimCloud in its hooks.
 
     clouds='simcloud': `condensation` removes supersaturation and SimCloud
         diagnoses cloud fraction and condensate for RRTMG from the humidity.
@@ -731,13 +746,15 @@ def build_components(nx, ny, radiation, condensation, convection_min_layer, damp
         'instellation': Instellation(),
     }
 
+    def hook(name, component):
+        return component if saver is None else saver.hook(name, component)
+
     if radiation == 'rrtmg':
-        # KISS: its McICA cloud sampling is faster at T42 than the default Mersenne Twister
+        shortwave, longwave = rrtmg_components()
+        # the hooks inside the wrapper, so they only see the calls that compute new fluxes
         radiation_components = [
-            UpdateFrequencyWrapper(RRTMGShortwave(mcica=True, random_number_generator='kissvec'),
-                                   RADIATION_TIME_STEP),
-            UpdateFrequencyWrapper(RRTMGLongwave(mcica=True, random_number_generator='kissvec'),
-                                   RADIATION_TIME_STEP),
+            UpdateFrequencyWrapper(hook('shortwave', shortwave), RADIATION_TIME_STEP),
+            UpdateFrequencyWrapper(hook('longwave', longwave), RADIATION_TIME_STEP),
         ]
     else:
         radiation_components = [TransparentShortwave(GREY_ALBEDO_VALUES), OpticalDepth(), GrayLongwaveRadiation()]
@@ -760,8 +777,7 @@ def build_components(nx, ny, radiation, condensation, convection_min_layer, damp
     ]
     if radiation == 'rrtmg':                                     # clouds only affect RRTMG
         if clouds == 'simcloud':
-            simcloud = SimCloud() if SIMCLOUD_QCL_VAL is None else SimCloud(qcl_val=SIMCLOUD_QCL_VAL)
-            components.append(DiagnosticAsTendency(simcloud))
+            components.append(hook('simcloud', DiagnosticAsTendency(build_simcloud())))
         else:
             if clouds == 'grundner':
                 components.append(DiagnosticAsTendency(GrundnerCloudCover()))
@@ -1079,13 +1095,214 @@ def print_daily_report(state, day, seconds_elapsed, budget_checks):
     print(line + f"({seconds_elapsed:.0f}s)", flush=True)
 
 
+# ---- radiation states for the offline tuning of qcl_val -------------------------
+# scripts/experiments/tune_simcloud_offline.py reruns SimCloud and RRTMG on them.
+
+RADIATION_STATES_SEED_BASE = 0     # sample i seeds NumPy with this + i before each RRTMG call
+
+
+class SampleHook:
+    """Passes every call to `component` through, except when armed: then it keeps
+    copies of the inputs and the outputs of the next call and, given a seed, seeds
+    NumPy's global random numbers just before it (RRTMG draws its McICA seed from them)."""
+
+    def __init__(self, component):
+        self.component = component
+        self.armed = False
+        self.seed = None
+        self.inputs = None
+        self.outputs = None
+
+    def arm(self, seed=None):
+        self.armed, self.seed, self.inputs, self.outputs = True, seed, None, None
+
+    def __call__(self, state, timestep=None):     # UpdateFrequencyWrapper passes a timestep; ours take none
+        if not self.armed:
+            return self.component(state)
+        self.armed = False
+        self.inputs = {name: DataArray(np.array(state[name].values), dims=state[name].dims,
+                                       attrs=dict(state[name].attrs))
+                       for name in self.component.input_properties}
+        if self.seed is not None:
+            np.random.seed(self.seed)
+        self.outputs = self.component(state)
+        return self.outputs
+
+    def __getattr__(self, item):
+        return getattr(self.component, item)
+
+
+def window_end(start):
+    """12 months after `start` (28 February for a start on 29 February)."""
+    try:
+        return start.replace(year=start.year + 1)
+    except ValueError:
+        return start.replace(year=start.year + 1, day=28)
+
+
+def sample_times(origin, start, end, every_hours):
+    """Sample times in [start, end): the whole hours h (0-23) of model day d (1 = the day
+    that starts at `origin`) with (h - d) mod every_hours = 0, i.e. hours
+    (every_hours k + d) mod 24, so the time of day shifts by an hour each day."""
+    hour = timedelta(hours=1)
+    k = max(0, int(np.ceil((start - origin) / hour)))
+    times = []
+    while origin + k * hour < end:
+        if (k % 24 - (k // 24 + 1)) % every_hours == 0:
+            times.append(origin + k * hour)
+        k += 1
+    return times
+
+
+class RadiationStateSaver:
+    """What SimCloud and RRTMG saw at sampled radiation steps, for the offline tuning
+    of qcl_val (scripts/experiments/tune_simcloud_offline.py).
+
+    The lag. The dycore calls every physics component on the same state, and
+    advance_one_step adds their diagnostics to the state after the step. So RRTMG at
+    the step from time t reads the clouds SimCloud diagnosed from the state at
+    t - MODEL_TIME_STEP. A sample at t therefore holds SimCloud's inputs as SimCloud
+    saw them at t - MODEL_TIME_STEP (group simcloud_inputs) and RRTMG's inputs as
+    RRTMG saw them at t, those clouds among them (group radiation_inputs), with the
+    top-interface fluxes of that RRTMG call (group run_toa_fluxes). The hooks copy
+    the inputs inside the components' calls, so they are exactly what each saw.
+
+    Sample times: sample_times over the window, by default model months 2-13 (the
+    calendar month the run starts in is month 1). RRTMG runs every RADIATION_TIME_STEP
+    from the run's start, so it is evaluated at each sample time; after_step checks it.
+    Before both RRTMG calls of sample i, NumPy is seeded with
+    RADIATION_STATES_SEED_BASE + i. i counts the window's samples, so a restart keeps
+    it; a sample at a restart's first step is skipped, as SimCloud's step before it ran
+    in the earlier process. One float64 file per calendar month, radiation_states_YYYY-MM.nc.
+    """
+
+    def __init__(self, directory, every_hours):
+        self.directory = directory
+        self.every_hours = every_hours
+        self.hooks = {}
+        self.pending = None
+        self.simcloud_time = None     # the step whose SimCloud inputs the simcloud hook kept
+
+    def hook(self, name, component):
+        """`name`: 'shortwave', 'longwave' or 'simcloud'."""
+        self.hooks[name] = SampleHook(component)
+        return self.hooks[name]
+
+    def start(self, state, origin, start_day, qcl_val):
+        """`origin`: the time the run (not this process) started; `start_day`: the window
+        opens this many days after it (None: at the start of model month 2)."""
+        if start_day is None:
+            start = datetime.datetime(origin.year + origin.month // 12, origin.month % 12 + 1, 1)
+        else:
+            start = origin + timedelta(days=start_day)
+        end = window_end(start)
+        self.index = {t: i for i, t in enumerate(sample_times(origin, start, end, self.every_hours))}
+        self.geography = {name: state[name] for name in ('latitude', 'longitude', 'area_type')}
+        self.attributes = {
+            'title': 'SimCloud and RRTMG inputs at sampled radiation steps of an amip_runs.py run',
+            'sampling': 'simcloud_inputs: as SimCloud saw them one model step before the sample time; '
+                        'radiation_inputs and run_toa_fluxes: RRTMG at the sample time (it reads the '
+                        'clouds SimCloud diagnosed one step earlier). Before each RRTMG call NumPy was '
+                        'seeded with seed_base + sample_index.',
+            'seed_base': RADIATION_STATES_SEED_BASE, 'qcl_val': float(qcl_val), 'solar_constant': SOLAR_CONSTANT,
+            'every_hours': self.every_hours, 'model_time_step_seconds': MODEL_TIME_STEP.total_seconds(),
+            'window_start': start.isoformat(), 'window_end': end.isoformat(), 'run_output_directory': OUT_DIR,
+        }
+        os.makedirs(self.directory, exist_ok=True)
+        print(f"radiation states: {len(self.index)} samples from {start} to {end}, "
+              f"every {self.every_hours} h -> {self.directory}", flush=True)
+
+    def before_step(self, time):
+        """Arms the hooks for the step from `time`."""
+        self.pending = None
+        index = self.index.get(time)
+        if index is not None:
+            if self.simcloud_time == time - MODEL_TIME_STEP:
+                for name in ('shortwave', 'longwave'):
+                    self.hooks[name].arm(seed=RADIATION_STATES_SEED_BASE + index)
+                self.pending = (index, time, self.hooks['simcloud'].inputs)
+            else:
+                print(f"radiation states: no sample at {time}, the first step of this process", flush=True)
+        self.simcloud_time = None
+        if time + MODEL_TIME_STEP in self.index:
+            self.hooks['simcloud'].arm()
+            self.simcloud_time = time
+
+    def after_step(self):
+        """Writes the sample armed by before_step, if any."""
+        if self.pending is None:
+            return
+        index, time, simcloud_inputs = self.pending
+        shortwave, longwave = self.hooks['shortwave'], self.hooks['longwave']
+        if shortwave.armed or longwave.armed:
+            raise RuntimeError(f"radiation states: RRTMG was not evaluated at the sample time {time}")
+        radiation_inputs = dict(shortwave.inputs)
+        for name, field in longwave.inputs.items():
+            if name in radiation_inputs and not np.array_equal(radiation_inputs[name].values, field.values):
+                raise RuntimeError(f"radiation states: {name} changed between the shortwave and longwave calls")
+            radiation_inputs[name] = field
+        fluxes = {}
+        for hook in (shortwave, longwave):
+            for name, field in hook.outputs[1].items():
+                if name.endswith(('flux_in_air', 'flux_in_air_assuming_clear_sky')):
+                    fluxes[name] = DataArray(np.asarray(field.to_units('W m^-2').values)[-1], dims=field.dims[1:],
+                                             attrs={'units': 'W m^-2'})
+        self.write(index, time, {'simcloud_inputs': simcloud_inputs, 'radiation_inputs': radiation_inputs,
+                                 'run_toa_fluxes': fluxes})
+        self.pending = None
+
+    def write(self, index, time, groups):
+        """Sample `index` at `time` into its month's file, replacing an entry with the same index."""
+        path = os.path.join(self.directory, f'radiation_states_{time:%Y-%m}.nc')
+        new_file = not os.path.isfile(path)
+        with netCDF4.Dataset(path, 'w' if new_file else 'a') as nc:
+            if new_file:
+                nc.setncatts(self.attributes)
+                nc.createDimension('sample', None)
+                nc.createVariable('time', 'f8', ('sample',)).units = Snapshots.TIME_UNITS
+                nc.createVariable('sample_index', 'i8', ('sample',))
+                for name, field in self.geography.items():
+                    self._variable(nc, nc, name, field, ())[:] = self._values(field)
+            indices = list(nc['sample_index'][:])
+            i = indices.index(index) if index in indices else len(indices)
+            nc['sample_index'][i] = index
+            nc['time'][i] = netCDF4.date2num(time, Snapshots.TIME_UNITS)
+            for group_name, fields in groups.items():
+                group = nc.groups.get(group_name) or nc.createGroup(group_name)
+                for name, field in fields.items():
+                    if name not in group.variables:
+                        self._variable(nc, group, name, field, ('sample',))
+                    group[name][i] = self._values(field)
+
+    @staticmethod
+    def _values(field):
+        values = np.asarray(field.values)
+        return values.astype(str).astype(object) if values.dtype.kind in 'SU' else values.astype(np.float64)
+
+    @staticmethod
+    def _variable(nc, group, name, field, leading):
+        """A float64 (or text, e.g. area_type) variable on leading + the field's dims, made in the root group."""
+        for dim, size in zip(field.dims, field.shape):
+            if dim not in nc.dimensions:
+                nc.createDimension(dim, size)
+        if np.asarray(field.values).dtype.kind in 'SU':
+            var = group.createVariable(name, str, leading + tuple(field.dims))
+        else:
+            var = group.createVariable(name, 'f8', leading + tuple(field.dims), zlib=True, complevel=1, shuffle=True)
+        var.units = field.attrs.get('units', '')
+        return var
+
+
 # ---- the run ------------------------------------------------------------------
 
 def run(days, nx, ny, radiation='rrtmg', condensation=None, topography='real', restart=False,
         snapshot_hours=0, convection_min_layer=CONVECTION_MIN_LAYER, damped_levels=DAMPED_LEVELS,
-        damping_days=DAMPING_DAYS, clouds='simcloud', ocean='data', heat_convergence=None, start_from=None):
+        damping_days=DAMPING_DAYS, clouds='simcloud', ocean='data', heat_convergence=None, start_from=None,
+        save_radiation_states=None, save_every_hours=6, save_start_day=None):
     """`restart` continues the run in OUT_DIR; `start_from` starts a new run (day 0,
-    outputs cleared) from the state in that file."""
+    outputs cleared) from the state in that file. `save_radiation_states`: a directory for
+    RadiationStateSaver's samples, every `save_every_hours` from model month 2 (or from
+    `save_start_day` days after the run's start) for 12 months."""
     os.makedirs(OUT_DIR, exist_ok=True)
     set_constant('stellar_irradiance', value=SOLAR_CONSTANT, units='W m^-2')
     if restart and start_from:
@@ -1112,8 +1329,9 @@ def run(days, nx, ny, radiation='rrtmg', condensation=None, topography='real', r
     if (restart or start_from) and clouds != 'simcloud' and not all(name in state for name in CLOUD_TRACERS):
         raise SystemExit(f"--clouds {clouds} needs the cloud tracers, which the saved state lacks: "
                          "restart with the --clouds of the original run")
+    saver = RadiationStateSaver(save_radiation_states, save_every_hours) if save_radiation_states else None
     dycore, boundary = build_components(nx, ny, radiation, condensation, convection_min_layer,
-                                        damped_levels, damping_days, clouds=clouds)
+                                        damped_levels, damping_days, clouds=clouds, saver=saver)
     ocean_surface = build_ocean(ocean, SST_PATH, heat_convergence)
     coupled = 'deep_ocean_temperature' in ocean_surface.model.input_properties
     surface = build_surface(ocean_surface, radiation)
@@ -1156,6 +1374,8 @@ def run(days, nx, ny, radiation='rrtmg', condensation=None, topography='real', r
             state = fresh_state(dycore, surface, boundary['land_mask'], nx, ny, topography)
             start_day = 0
     set_gases(state)
+    if saver is not None:
+        saver.start(state, state['time'] - timedelta(days=start_day), save_start_day, qcl_val)
     # The fluxes the first step applies. A state saved with this coupling holds them; a fresh
     # state doesn't (nor DataOcean's SST), and an old start file's came from the old coupling.
     for name in old_coupling:
@@ -1178,7 +1398,11 @@ def run(days, nx, ny, radiation='rrtmg', condensation=None, topography='real', r
         step = i + 1
         day = start_day + i // STEPS_PER_DAY + 1
         try:
+            if saver is not None:
+                saver.before_step(state['time'])
             state = advance_one_step(state, dycore, boundary, surface)
+            if saver is not None:
+                saver.after_step()
             for name, residual in surface_budget_checks(surface).items():
                 worst[name] = np.maximum(worst.get(name, 0.0), residual)    # keeps a NaN
             crash.add(state, step)
@@ -1250,6 +1474,13 @@ if __name__ == "__main__":
                         help="levels from the top with Rayleigh damping of the winds")
     parser.add_argument('--damping-days', type=float, default=DAMPING_DAYS,
                         help="timescale of that damping, days")
+    parser.add_argument('--save-radiation-states', default=None, metavar='DIR',
+                        help="save SimCloud's and RRTMG's inputs and the run's TOA fluxes at sampled "
+                             "radiation steps of model months 2-13 into DIR, for "
+                             "scripts/experiments/tune_simcloud_offline.py (rrtmg + simcloud only)")
+    # test-only: denser sampling and an earlier window, so a 1-day smoke run saves samples
+    parser.add_argument('--save-every-hours', type=int, default=6, help=argparse.SUPPRESS)
+    parser.add_argument('--save-start-day', type=int, default=None, help=argparse.SUPPRESS)
     args = parser.parse_args()
 
     set_output_directory(os.path.abspath(args.out_dir))
@@ -1261,8 +1492,15 @@ if __name__ == "__main__":
         parser.error("--heat-convergence is required with --ocean slab-fixed, and only applies to it")
     if args.start_from is not None:
         args.start_from = os.path.abspath(args.start_from)
+    if args.save_radiation_states is not None:
+        if args.radiation != 'rrtmg' or args.clouds != 'simcloud':
+            parser.error("--save-radiation-states needs --radiation rrtmg and --clouds simcloud")
+        if 24 % args.save_every_hours:
+            parser.error("--save-every-hours must divide 24")
+        args.save_radiation_states = os.path.abspath(args.save_radiation_states)
     run(args.days, args.nx, args.ny, radiation=args.radiation, condensation=args.condensation, clouds=args.clouds,
         topography=args.topography, restart=args.restart, snapshot_hours=args.snapshot_hours,
         convection_min_layer=args.convection_min_layer, damped_levels=args.damped_levels,
         damping_days=args.damping_days, ocean=args.ocean, heat_convergence=args.heat_convergence,
-        start_from=args.start_from)
+        start_from=args.start_from, save_radiation_states=args.save_radiation_states,
+        save_every_hours=args.save_every_hours, save_start_day=args.save_start_day)
