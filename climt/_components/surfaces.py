@@ -31,6 +31,12 @@ How the engine is organised (for the tasks that extend it):
   and ``_account`` (``interface_residual``; the windows that ended close).
 - Only surfaces that own at least one cell take part (``_active``); a
   surface that owns none is never run and returns nothing.
+- A surface under another (``over=``, spec §5.6) is taken after it
+  (``_order``). ``_pass_down`` replaces ``_accumulate`` for it: its sums are
+  ``_PassedDown``, filled from what the surface over it reported in this
+  call. Right after it steps, ``_adjust_below`` applies the upper model's
+  corrections. Ownership, bulk fluxes and the flux merge see top surfaces
+  only. ``_check_stack`` refuses what cannot work when the list is built.
 """
 from collections import Counter
 from datetime import timedelta
@@ -70,6 +76,27 @@ NET = "surface_net_downward_heat_flux"
 AVERAGED = (SurfaceForcingAccumulator.radiative_fields + tuple(FLUX_UNITS)
             + ("eastward_wind_stress", "northward_wind_stress",
                "convective_precipitation_rate", "stratiform_precipitation_rate"))
+EAST_STRESS = "surface_downward_eastward_stress"
+NORTH_STRESS = "surface_downward_northward_stress"
+FRESHWATER = "freshwater_flux_into_surface_below"
+#: What a surface over another reports, and the forcing input of the surface under it that
+#: each becomes (spec §5.6). Heat is required; the stresses come as a pair or not at all
+#: (then the atmosphere's stress is passed down); freshwater is passed through when reported.
+PASS_DOWN = {
+    "heat_flux_into_surface_below": NET,
+    "eastward_stress_on_surface_below": EAST_STRESS,
+    "northward_stress_on_surface_below": NORTH_STRESS,
+    FRESHWATER: FRESHWATER,
+}
+PASS_HEAT = "heat_flux_into_surface_below"
+PASS_STRESSES = ("eastward_stress_on_surface_below", "northward_stress_on_surface_below")
+#: The atmosphere's stress, passed down when the surface over another passes none.
+ATMOSPHERE_STRESS = {EAST_STRESS: "eastward_wind_stress", NORTH_STRESS: "northward_wind_stress"}
+#: Units of every forcing field a model can be fed.
+FORCING_UNITS = dict(SurfaceForcingAccumulator.mean_units, **{FRESHWATER: "m s^-1"})
+#: The default ``state_names`` of a surface that another lies over: the surface over it
+#: writes ``surface_temperature`` on the shared cells.
+LOWER_STATE_NAMES = {TEMPERATURE: "sea_surface_temperature"}
 
 
 class Surface(object):
@@ -100,13 +127,42 @@ class Surface(object):
             ``evaporation_rate``), or ``"state"`` (the state's values).
         prescribed (dict): ``{model input name: MonthlyClimatology}``; the
             field at the middle of the step replaces the state's.
-        over (str or None): The ``name`` of a surface this one lies on top of.
+        over (str or None): The ``name`` of a surface this one lies on top of
+            (sea ice over the ocean, spec §5.6). It must cover exactly that
+            surface's cells, and the order in the list does not matter. This
+            surface is their top owner (surface temperature, albedos,
+            fluxes), and its model must report
+            ``heat_flux_into_surface_below`` (W m^-2, downward); it may also
+            report ``eastward_stress_on_surface_below`` and
+            ``northward_stress_on_surface_below`` (N m^-2, both or neither;
+            without them the atmosphere's stress is passed down) and
+            ``freshwater_flux_into_surface_below`` (m s^-1). These force the
+            surface under it, as ``surface_net_downward_heat_flux``, the two
+            ``surface_downward_*_stress`` and
+            ``freshwater_flux_into_surface_below``. They must be means over
+            the step the model reports them for.
+
+            If its model has ``adjust_below(lower_outputs) ->
+            (lower_corrections, own_updates)``, it is called once, right after
+            each step of the surface under it (and so after this model's own
+            step of the same call). ``lower_outputs`` is ``{state name:
+            quantity}`` of that step, on the full grid. Both results are
+            ``{state name: increment}``, arrays shaped like the field and in
+            its units, and are added before the merge: the first to the lower
+            surface's fields, the second to this surface's. One level of
+            stacking is supported.
         name (str or None): Used in messages and ``last_closure``. Defaults to
             ``where`` for a string, ``"+".join(where)`` for a tuple, and
             ``"surface_<i>"`` (its place in the list) otherwise. Names must be
-            unique within a ``CoupledSurface``.
+            unique within a ``CoupledSurface``, so of two surfaces on the same
+            ``where`` (a stack) one needs a ``name``.
         state_names (dict or None): ``{model field name: state field name}``.
-            The model reads and writes the state field under its own name.
+            The model reads and writes the state field under its own name; a
+            renamed input the state lacks raises ``ValueError``. For a surface
+            that another lies over, ``{"surface_temperature":
+            "sea_surface_temperature"}`` is added unless given, and any other
+            field it writes that the surface over it also writes must be
+            renamed here (else ``ValueError``).
     """
 
     def __init__(self, model, where, interval=None, fluxes="bulk", prescribed=None,
@@ -195,6 +251,85 @@ def _check_model_fluxes(model):
 
 def _kind(model):
     return "stepper" if isinstance(model, Stepper) else "diagnostic"
+
+
+def _check_over(surfaces, names):
+    """Check every ``over=``; return the names of the surfaces something lies over."""
+    by_name = dict(zip(names, surfaces))
+    targets = Counter(surface.over for surface in surfaces if surface.over is not None)
+    crowded = sorted(name for name, n in targets.items() if n > 1)
+    if crowded:
+        raise ValueError("CoupledSurface: more than one surface lies over {}".format(
+            ", ".join(repr(name) for name in crowded)))
+    for surface, name in zip(surfaces, names):
+        over = surface.over
+        if over is None:
+            continue
+        if over == name:
+            raise ValueError("CoupledSurface: surface {!r} lies over itself".format(name))
+        if over not in by_name:
+            raise ValueError(
+                "CoupledSurface: surface {!r} lies over {!r}, which is not the name of a "
+                "surface (names: {})".format(name, over, ", ".join(repr(n) for n in names)))
+        if by_name[over].over is not None or name in targets:
+            raise NotImplementedError(
+                "CoupledSurface: surface {!r} lies over {!r}, and one of them is also over "
+                "or under a third surface; only one level of stacking is supported".format(
+                    name, over))
+    return set(targets)
+
+
+def _check_stack(upper, lower):
+    """What a surface over another (``upper``) and the one under it must satisfy;
+    sets ``upper.passed``."""
+    where = "CoupledSurface: surface {!r} lies over {!r}".format(upper.name, lower.name)
+    reported = upper.writes()
+
+    def state_name(name):
+        return upper.state_names.get(name, name)
+
+    if state_name(PASS_HEAT) not in reported:
+        raise ValueError("{}, but {} does not report {}, the heat it passes down".format(
+            where, type(upper.model).__name__, PASS_HEAT))
+    stresses = [state_name(name) in reported for name in PASS_STRESSES]
+    if any(stresses) and not all(stresses):
+        raise ValueError("{}: {} reports one of {} but not both".format(
+            where, type(upper.model).__name__, " and ".join(PASS_STRESSES)))
+    upper.passed = {forcing: state_name(name) for name, forcing in PASS_DOWN.items()
+                    if state_name(name) in reported}
+    if lower.surface.fluxes != "bulk":
+        raise ValueError(
+            "{}: {!r} is forced by what {!r} passes down, so fluxes={!r} does not apply to "
+            "it".format(where, lower.name, upper.name, lower.surface.fluxes))
+    atmospheric = [name for name in AVERAGED if name in lower.reads]
+    if atmospheric:
+        raise ValueError(
+            "{}: {} takes {}, but the atmosphere's fields do not reach a surface under "
+            "another; it is forced only through {}".format(
+                where, type(lower.model).__name__, ", ".join(atmospheric),
+                ", ".join(FORCING_UNITS)))
+    if FRESHWATER in lower.forcing_names and FRESHWATER not in upper.passed:
+        raise ValueError("{}: {} takes {}, which {} does not report".format(
+            where, type(lower.model).__name__, FRESHWATER, type(upper.model).__name__))
+    if lower.kind == "diagnostic" and lower.forcing_names:
+        raise ValueError(
+            "{}: a DiagnosticComponent under another surface cannot take {} (prime has "
+            "nothing passed down to give it)".format(where, ", ".join(lower.forcing_names)))
+    if upper.interval is not None:
+        if lower.interval is None:
+            raise ValueError(
+                "{}: {!r} steps every {}, so {!r} under it needs an interval that is a "
+                "multiple of that, not interval=None".format(
+                    where, upper.name, upper.interval, lower.name))
+        if lower.interval % upper.interval:
+            raise ValueError(
+                "{}: the interval of {!r} ({}) must be a multiple of the interval of {!r} "
+                "({})".format(where, lower.name, lower.interval, upper.name, upper.interval))
+    clash = sorted((upper.writes() & lower.writes()) - set(_WRAPPER_FIELDS))
+    if clash:
+        raise ValueError(
+            "{}: both write {}; rename {!r}'s with state_names".format(
+                where, ", ".join(clash), lower.name))
 
 
 class _Field(object):
@@ -287,9 +422,14 @@ class _Entry(object):
       returned (``interface_residual``).
     - ``window``: ``{state name: sum}`` of the ``AVERAGED`` inputs its model
       takes itself (surfaces with an interval only).
+
+    For a surface that another lies over (``below``), ``forcing`` and
+    ``returned`` are ``_PassedDown`` sums instead: what the surface over it
+    passed down, from that model's diagnostics and from the fields the wrapper
+    returned.
     """
 
-    def __init__(self, surface, name):
+    def __init__(self, surface, name, below=False):
         self.surface = surface
         self.name = name
         self.model = surface.model
@@ -298,20 +438,75 @@ class _Entry(object):
         self.mask = None                    # bool array on the dims of area_type
         couples = getattr(surface.model, "couples_columns", False)
         self.runner = _ColumnRunner(surface.model) if couples else _DirectRunner(surface.model)
-        self.forcing = SurfaceForcingAccumulator()
-        self.returned = SurfaceForcingAccumulator()
+        self.upper = None                   # the _Entry over this one
+        self.lower = None                   # the _Entry under this one
+        #: ``{lower forcing name: state name of the field this surface passes down}``
+        self.passed = {}
+        self.state_names = (dict(LOWER_STATE_NAMES, **surface.state_names) if below
+                            else dict(surface.state_names))
         inputs = surface.model.input_properties
-        self.forcing_names = tuple(
-            name for name in SurfaceForcingAccumulator.mean_units if name in inputs)
-        reads = {surface.state_names.get(name, name): name for name in inputs}
-        self.averaged = {} if self.interval is None or surface.fluxes == "model" else {
-            name: inputs[reads[name]]["units"] for name in AVERAGED if name in reads}
+        self.reads = {self.state_names.get(name, name): name for name in inputs}
+        if below:
+            self.forcing = _PassedDown()
+            self.returned = _PassedDown()
+            self.forcing_names = tuple(name for name in FORCING_UNITS if name in inputs)
+        else:
+            self.forcing = SurfaceForcingAccumulator()
+            self.returned = SurfaceForcingAccumulator()
+            self.forcing_names = tuple(
+                name for name in SurfaceForcingAccumulator.mean_units if name in inputs)
+        self.averaged = {} if self.interval is None or surface.fluxes == "model" or below else {
+            name: inputs[self.reads[name]]["units"] for name in AVERAGED if name in self.reads}
         self.window = {}                    # {state name: (sum array, _Spec)}
         self.window_end = None              # the boundary that ends the open window
         self.last = None                    # fields of the last step, under state names
         #: Area sum (W m^-2 times weight) of forcing less returned fluxes over the
         #: last completed window; None before the first.
         self.residual = None
+
+    def writes(self):
+        """State names of every field its model reports."""
+        names = list(self.model.diagnostic_properties)
+        if self.kind == "stepper":
+            names += list(self.model.output_properties)
+        return {self.state_names.get(name, name) for name in names}
+
+
+class _PassedDown(object):
+    """Running sums of what a surface passes down to the surface under it.
+
+    The ``SurfaceForcingAccumulator`` interface the engine uses: ``count`` is
+    the number of calls in the lower surface's open window (``tick`` once per
+    call, so ``count == 0`` means "on a boundary"), ``mean()`` returns
+    ``{forcing name: array}`` and ``reset()`` empties it.
+
+    The surface over another reports its pass-down when it steps, for the
+    whole window it stepped over. So each field is added with a weight, the
+    number of calls that window covers (1 for a surface stepped every call).
+    The lower interval is a multiple of the upper one (``_check_stack``) and
+    both count from midnight, so at the lower surface's boundary the weights
+    of each field add up to ``count``. The mean is then the sum over its calls
+    divided by their number, as for the atmosphere's forcing, with no lag of
+    one upper window.
+    """
+
+    def __init__(self):
+        self.reset()
+
+    def reset(self):
+        self.count = 0
+        self._sums = {}
+
+    def tick(self):
+        self.count += 1
+
+    def add(self, name, value, weight):
+        self._sums[name] = self._sums.get(name, 0.0) + weight * np.asarray(value, dtype=float)
+
+    def mean(self):
+        if self.count == 0:
+            raise ValueError("_PassedDown.mean() called before any call was added")
+        return {name: total / self.count for name, total in self._sums.items()}
 
 
 class _MultiSurface(object):
@@ -330,12 +525,13 @@ class _MultiSurface(object):
        call, over the time since the last call or ``prime``. A surface with an
        interval steps when the call lands on a multiple of it after
        midnight, over ``interval``, from the boundary before; a call that
-       passes its boundary without landing on it raises ``ValueError`` naming
-       it. A ``Stepper`` sees the time its step starts from, a
-       ``DiagnosticComponent`` the time it ends, and ``prescribed`` fields are
-       taken at the middle of the step. The model is run on its view: the
-       state, with the fluxes of step 2 and the humidity of step 1 (both 0
-       off its cells), ``area_type`` set to ``"none"`` off its cells, and
+       passes its boundary without landing on it, or jumps over one to land
+       on a later one, raises ``ValueError`` naming it. A ``Stepper`` sees the
+       time its step starts from, a ``DiagnosticComponent`` the time it ends,
+       and ``prescribed`` fields are taken at the middle of the step. The
+       model is run on its view: the state, with the fluxes of step 2 and the
+       humidity of step 1 (both 0 off its cells), ``area_type`` set to
+       ``"none"`` off its cells, and
        ``state_names`` applied. A model that takes
        ``surface_net_downward_heat_flux`` or the surface stresses gets their
        mean over the window from ``SurfaceForcingAccumulator`` (radiation from
@@ -359,16 +555,27 @@ class _MultiSurface(object):
     the fluxes a model is stepped with are the fluxes the boundary layer
     applies over the next step (G2). A model that owns no cells is never run.
 
+    A surface under another (``Surface(..., over=)``, e.g. the ocean under sea
+    ice) is stepped after it in the same call. It takes no part in step 2: its
+    forcing is the mean over its window of what the surface over it passed
+    down, each value counting for the calls of the upper step that reported
+    it. ``surface_temperature`` on the shared cells is the upper surface's,
+    and the lower one keeps its own in the state as
+    ``sea_surface_temperature``, which the caller must put in a fresh state.
+
     On the first call (``prime`` or ``__call__``) every cell must have
-    exactly one owner, else ``ValueError`` names the cells' counts. Surface
-    names must be unique (checked when built).
+    exactly one owner (not counting surfaces under another), else
+    ``ValueError`` names the cells' counts. Surface names must be unique
+    (checked when built).
 
     ``prime(state, recompute=False)`` is called once before the loop.
 
     Every prognostic lives in the state, so the only thing a checkpoint can
     lose is the running sums. When ``state_on_boundary()`` is true they are
     all empty, and a new wrapper with ``prime(restored)`` (which returns the
-    saved fluxes) continues bit for bit.
+    saved fluxes) continues bit for bit, and its calls return the same fields:
+    until a surface with an interval first steps, it returns the values the
+    state held at ``prime``.
 
     Attributes:
         last_closure (dict): ``{surface name: float or None}``, W m^-2: the
@@ -376,7 +583,8 @@ class _MultiSurface(object):
             step, ``ρc (H1 ΔT1 + H2 ΔT2)/Δt − (F̄ + Q + floor)`` averaged over its
             cells with its own cell areas. None before its first step, and for
             a model without ``_params`` (density, heat capacity, layer depths)
-            and two layer temperatures (``BucketHydrology``, ``LandIce``).
+            and two layer temperatures (``BucketHydrology``, ``LandIce``). The
+            step itself, before any ``adjust_below`` correction.
         interface_residual (float or None): W m^-2. Over the last completed
             window of each surface (the last call, for ``interval=None``), the
             mean net downward heat flux it was forced with, less the same mean
@@ -384,7 +592,10 @@ class _MultiSurface(object):
             cells; summed with weights (the state's ``cell_area``, else
             cos(latitude)) and divided by the weights of all cells. 0 up to
             round-off when the atmosphere gets what the surfaces were forced
-            with (G2). None until every surface that owns a cell has stepped.
+            with (G2). For a surface under another, the same difference between
+            its forcing and the returned ``heat_flux_into_surface_below``;
+            heat moved by ``adjust_below`` is not part of it. None until every
+            surface that owns a cell has stepped.
     """
 
     def __init__(self, surfaces):
@@ -402,12 +613,19 @@ class _MultiSurface(object):
             raise ValueError(
                 "CoupledSurface: surface names must be unique; {} is used more than once "
                 "(give name=)".format(", ".join(repr(name) for name in duplicates)))
-        for surface, name in zip(surfaces, names):
-            if surface.over is not None:
-                raise NotImplementedError(
-                    "CoupledSurface: surface {!r}: a surface over another (over=) is not "
-                    "supported yet".format(name))
-        self._entries = [_Entry(surface, name) for surface, name in zip(surfaces, names)]
+        lowers = _check_over(surfaces, names)
+        self._entries = [_Entry(surface, name, below=name in lowers)
+                         for surface, name in zip(surfaces, names)]
+        by_name = {entry.name: entry for entry in self._entries}
+        for entry in self._entries:
+            if entry.surface.over is not None:
+                lower = by_name[entry.surface.over]
+                entry.lower, lower.upper = lower, entry
+                _check_stack(entry, lower)
+        #: The order surfaces are taken in within a call: every surface over another
+        #: before the one under it, so its pass-down of this call is there.
+        self._order = ([entry for entry in self._entries if entry.upper is None]
+                       + [entry for entry in self._entries if entry.upper is not None])
         self._humidity = SurfaceSpecificHumidity()
         self._area_dims = None
         self._area_shape = None
@@ -447,6 +665,12 @@ class _MultiSurface(object):
         ``get_default_state`` already holds the flux fields, as zeros.
         """
         self._resolve(state)
+        # Between its boundaries a surface with an interval returns its last fields. Until
+        # it steps, those are the state's: after a restart, what the continuous run's last
+        # step put there.
+        for entry in self._active():
+            if entry.interval is not None:
+                entry.last = self._from_state(state, entry)
         saved = TURBULENT_FLUXES + (HUMIDITY,)
         if not recompute and all(name in state for name in saved):
             if EVAPORATION in state:
@@ -461,11 +685,13 @@ class _MultiSurface(object):
                 view = self._view(state, entry, None, None)
                 model_view = self._model_view(view, entry, state["time"], None)
                 if entry.forcing_names:     # this instant's forcing; nothing is held
-                    accumulator = SurfaceForcingAccumulator()
+                    accumulator = SurfaceForcingAccumulator()   # (a top surface: _check_stack)
                     self._check_forcing(view, entry, accumulator)
                     with np.errstate(invalid="ignore", over="ignore"):
                         accumulator.add(view)
-                    model_view.update(self._fed(entry, accumulator, view))
+                    dims = sympl.get_backend().get_dims(
+                        view[SurfaceForcingAccumulator.reference_field])
+                    model_view.update(self._fed(entry, accumulator, dims))
                 produced[entry.name] = entry.last = self._run(entry, model_view, None)
         fields = self._merge_fields(state, produced)
         working = dict(state)
@@ -501,9 +727,14 @@ class _MultiSurface(object):
         fluxes = self._bulk_or_state_fluxes(state, humidity, required=True)
         produced = {}
         stepped = []
-        for entry in active:
+        calls = {}         # {name: calls of the window it stepped over}, for this call's steps
+        for entry in active:            # a surface over another before the one under it
             start, length = steps[entry.name]
-            if entry.surface.fluxes != "model":
+            if entry.upper is not None:
+                self._pass_down(state, entry, produced.get(entry.upper.name),
+                                calls.get(entry.upper.name))
+                view = self._view(state, entry, None, None)
+            elif entry.surface.fluxes != "model":
                 view = self._view(state, entry, fluxes[entry.name], humidity)
                 self._accumulate(view, entry)
             if length is None:          # between boundaries: its last values
@@ -513,16 +744,19 @@ class _MultiSurface(object):
                 view = self._view(state, entry, None, humidity)
             model_view = self._model_view(view, entry, start, length)
             if entry.forcing_names:
-                model_view.update(self._fed(entry, entry.forcing, view))
+                model_view.update(self._fed(entry, entry.forcing, self._area_dims))
             produced[entry.name] = entry.last = self._step(state, entry, model_view, length)
             if entry.surface.fluxes == "model":
                 fluxes[entry.name] = self._model_fluxes(state, entry, produced[entry.name])
                 self._accumulate(self._view(state, entry, fluxes[entry.name], humidity), entry)
+            calls[entry.name] = entry.forcing.count
+            if entry.upper is not None:
+                self._adjust_below(entry, produced)
             stepped.append(entry)
         self._last_time = time
         out = self._merge_fields(state, produced)
         out.update(self._merge_fluxes(state, humidity, fluxes))
-        self._account(state, out, active, stepped)
+        self._account(state, out, active, stepped, calls)
         return out
 
     def _window(self, entry, time, timestep):
@@ -547,6 +781,14 @@ class _MultiSurface(object):
                     entry.name, interval, timestep))
         if entry.forcing.count == 0:
             entry.window_end = _boundary_at_or_after(time, interval)
+            if self._last_time < entry.window_end - interval:
+                # e.g. a 40-minute call against a 20-minute interval: one window cannot
+                # stand for two.
+                raise ValueError(
+                    "CoupledSurface: surface {!r}: the call from {} to {} jumps over its "
+                    "coupling boundary {}; the atmosphere timestep must divide "
+                    "interval={}".format(entry.name, self._last_time, time,
+                                         entry.window_end - interval, interval))
         elif time > entry.window_end:
             raise ValueError(
                 "CoupledSurface: surface {!r}: time {} passed its coupling boundary {} "
@@ -564,7 +806,8 @@ class _MultiSurface(object):
     # --- cells ---------------------------------------------------------------------------
 
     def _active(self):
-        return [entry for entry in self._entries if entry.mask.any()]
+        """Surfaces with a cell, every surface over another before the one under it."""
+        return [entry for entry in self._order if entry.mask.any()]
 
     def _resolve(self, state):
         """Each surface's mask, and the ownership check; once, on the first call."""
@@ -592,7 +835,8 @@ class _MultiSurface(object):
                             entry.name, area.shape, mask.dtype, mask.shape))
                 mask = mask.copy()
             masks[entry.name] = mask
-        top = [entry for entry in self._entries if entry.surface.over is None]
+        # Top: no other surface lies over it (spec §5.1). Ownership is theirs alone.
+        top = [entry for entry in self._entries if entry.upper is None]
         count = sum(masks[entry.name].astype(int) for entry in top)
         missing = count == 0
         if missing.any():
@@ -611,6 +855,14 @@ class _MultiSurface(object):
                     int(shared.sum()), ", ".join(
                         "{}: {}".format(" and ".join(repr(n) for n in names), k)
                         for names, k in sorted(owners.items()))))
+        for entry in self._entries:
+            if entry.lower is not None:
+                differ = masks[entry.name] != masks[entry.lower.name]
+                if differ.any():
+                    raise ValueError(
+                        "CoupledSurface: surface {!r} lies over {!r} and must cover exactly "
+                        "its cells; {} cells are in one of them only".format(
+                            entry.name, entry.lower.name, int(differ.sum())))
         for entry in self._entries:
             entry.mask = masks[entry.name]
         self._area_dims = area_dims
@@ -649,10 +901,14 @@ class _MultiSurface(object):
         return _canonical(state, name, spec)[0]
 
     def _bulk_or_state_fluxes(self, state, humidity, required):
-        """Step 2 for every ``"bulk"`` and ``"state"`` surface, 0 off its cells."""
+        """Step 2 for every top ``"bulk"`` and ``"state"`` surface, 0 off its cells. A
+        surface under another exchanges nothing with the atmosphere. The bulk formula
+        uses the state's ``surface_temperature``, which is the top owner's."""
         fluxes = {}
         air = None
         for entry in self._active():
+            if entry.upper is not None:
+                continue
             if entry.surface.fluxes == "bulk":
                 if air is None:
                     temperature = self._lowest(state, "air_temperature", "degK")
@@ -748,9 +1004,16 @@ class _MultiSurface(object):
                 view[name] = sympl.get_backend().create_quantity(
                     total / count, name=name, units=spec.units, dims=list(spec.dims))
         model_view = dict(view)
-        for model_name, state_name in entry.surface.state_names.items():
+        for model_name, state_name in entry.state_names.items():
             if state_name in view:
                 model_view[model_name] = view[state_name]
+            elif (model_name in entry.model.input_properties
+                  and model_name not in entry.surface.prescribed):
+                # Else the model would read the state's field of its own name (for an
+                # ocean under ice, the ice's skin temperature).
+                raise ValueError(
+                    "CoupledSurface: surface {!r} reads {} from the state's {}, which the "
+                    "state does not hold".format(entry.name, model_name, state_name))
         if entry.surface.prescribed:
             middle = start if timestep is None else start + timestep / 2
             model_view.update(self._prescribed(view, entry, middle))
@@ -810,14 +1073,103 @@ class _MultiSurface(object):
                 view[name] = self._quantity(np.zeros(self._area_shape), name, "N m^-2")
         return view
 
-    def _fed(self, entry, accumulator, view):
-        """The mean forcing of ``accumulator``, 0 off the entry's cells."""
+    def _pass_down(self, state, entry, upper_fields, upper_calls):
+        """Add this call to the sums of ``entry``, a surface under another.
+
+        When the surface over it stepped in this call (``upper_calls`` is the
+        number of calls its step covered), each field it passes down is added
+        with that weight. The atmosphere's stress is added every call for a
+        stress it does not pass down. Every field is 0 off the entry's cells.
+        """
+        upper = entry.upper
+        entry.forcing.tick()
+        with np.errstate(invalid="ignore", over="ignore"):
+            if upper_calls:
+                for name, field_name in upper.passed.items():
+                    if field_name not in upper_fields:
+                        raise ValueError(
+                            "CoupledSurface: surface {!r} did not return {}, which it passes "
+                            "down to {!r}".format(upper.name, field_name, entry.name))
+                    field = upper_fields[field_name]
+                    value = _convert(field_name, field.array, field.dims, field.units,
+                                     self._spec(FORCING_UNITS[name]))
+                    entry.forcing.add(name, np.where(entry.mask, value, 0.0), upper_calls)
+            for name, atmosphere in ATMOSPHERE_STRESS.items():
+                if name in upper.passed:
+                    continue
+                if atmosphere in state:
+                    value = _canonical(state, atmosphere, self._spec("N m^-2"))
+                elif name in entry.forcing_names:
+                    raise ValueError(
+                        "CoupledSurface: surface {!r} needs {} to force {}, as {!r} passes "
+                        "no stress down".format(entry.name, atmosphere,
+                                                type(entry.model).__name__, upper.name))
+                else:
+                    value = np.zeros(self._area_shape)
+                entry.forcing.add(name, np.where(entry.mask, value, 0.0), 1)
+
+    def _adjust_below(self, lower, produced):
+        """Call ``adjust_below`` of the model over ``lower``, if it has one, on the step
+        ``lower`` just took, and add both results once."""
+        upper = lower.upper
+        adjust = getattr(upper.model, "adjust_below", None)
+        if adjust is None:
+            return
+        backend = sympl.get_backend()
+        outputs = {name: backend.create_quantity(np.array(field.array), name=name,
+                                                 units=field.units, dims=list(field.dims))
+                   for name, field in produced[lower.name].items()}
+        corrections, updates = adjust(outputs)
+        lower.last = produced[lower.name] = self._incremented(
+            lower, produced[lower.name], corrections, "lower_corrections")
+        upper.last = produced[upper.name] = self._incremented(
+            upper, produced.get(upper.name) or {}, updates, "own_updates")
+
+    @staticmethod
+    def _incremented(entry, fields, increments, what):
+        """``fields`` with ``increments`` ({state name: array on the field's dims, in its
+        units}) added."""
+        out = dict(fields)
+        for name, increment in dict(increments or {}).items():
+            if name not in out:
+                raise ValueError(
+                    "CoupledSurface: adjust_below of {!r} returned {} for {}, which "
+                    "surface {!r} did not write in this step".format(
+                        entry.upper.name if what == "lower_corrections" else entry.name,
+                        what, name, entry.name))
+            field = out[name]
+            delta = np.asarray(increment, dtype=float)
+            if delta.shape not in ((), field.array.shape):
+                raise ValueError(
+                    "CoupledSurface: adjust_below returned {} for {} shaped {}; {} is "
+                    "{} on {}".format(what, name, delta.shape, name, field.array.shape,
+                                      field.dims))
+            out[name] = _Field(field.array + delta, field.dims, field.units)
+        return out
+
+    def _from_state(self, state, entry):
+        """The state's values of every field ``entry``'s model reports, as its fields."""
+        backend = sympl.get_backend()
+        properties = dict(entry.model.diagnostic_properties)
+        if entry.kind == "stepper":
+            properties.update(entry.model.output_properties)
+        fields = {}
+        for model_name, prop in properties.items():
+            name = entry.state_names.get(model_name, model_name)
+            if name in state:
+                dims = tuple(backend.get_dims(state[name]))
+                spec = _Spec(dims, backend.get_shape(state[name]), prop["units"])
+                fields[name] = _Field(_canonical(state, name, spec), dims, prop["units"])
+        return fields
+
+    def _fed(self, entry, accumulator, dims):
+        """The mean forcing of ``accumulator`` (its arrays on ``dims``), 0 off the
+        entry's cells."""
         with np.errstate(invalid="ignore", over="ignore"):
             mean = accumulator.mean()
-        dims = sympl.get_backend().get_dims(view[SurfaceForcingAccumulator.reference_field])
         out = {}
         for name in entry.forcing_names:
-            units = SurfaceForcingAccumulator.mean_units[name]
+            units = FORCING_UNITS[name]
             value = _convert(name, mean[name], dims, units, self._spec(units))
             out[name] = self._quantity(self._owned(entry, name, value), name, units)
         return out
@@ -850,7 +1202,7 @@ class _MultiSurface(object):
         return self._renamed(entry, fields)
 
     def _renamed(self, entry, fields):
-        rename = entry.surface.state_names
+        rename = entry.state_names
         return {rename.get(name, name): field for name, field in fields.items()}
 
     def _closure(self, state, entry, model_view, fields, timestep):
@@ -886,16 +1238,27 @@ class _MultiSurface(object):
 
     # --- after the merge: interface residual ----------------------------------------------
 
-    def _account(self, state, out, active, stepped):
+    def _account(self, state, out, active, stepped, calls):
         """Add the returned fluxes to each surface's ``returned`` sum; close the windows
-        of the surfaces that stepped, and update ``interface_residual``."""
+        of the surfaces that stepped, and update ``interface_residual``.
+
+        For a surface under another, the returned side is the heat the surface
+        over it reported passing down, as the wrapper returned it, with the
+        weights of ``_pass_down``."""
         view = dict(state)
         for name in TURBULENT_FLUXES:      # on area_type's dims, as in the forcing views
             view[name] = self._quantity(_canonical(out, name, self._spec("W m^-2")), name,
                                         "W m^-2")
         for entry in active:
             with np.errstate(invalid="ignore", over="ignore"):
-                entry.returned.add(self._complete(view, entry.returned))
+                if entry.upper is None:
+                    entry.returned.add(self._complete(view, entry.returned))
+                    continue
+                entry.returned.tick()
+                upper_calls = calls.get(entry.upper.name)
+                if upper_calls:
+                    heat = _canonical(out, entry.upper.passed[NET], self._spec("W m^-2"))
+                    entry.returned.add(NET, np.where(entry.mask, heat, 0.0), upper_calls)
         for entry in stepped:
             forced = self._heat_mean(entry.forcing)
             returned = self._heat_mean(entry.returned)

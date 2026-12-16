@@ -1,8 +1,8 @@
 """CoupledSurface list form: every surface model of a run behind one call (spec §5, §6, §8).
 
 Surfaces stepped every call (``interval=None``) and at their own interval, prescribed
-fields, ``last_closure``, ``interface_residual`` and exact restart. Stacked surfaces
-(``over=``) come in a later task.
+fields, ``last_closure``, ``interface_residual``, exact restart, and a surface over
+another (``over=``: sea ice over the ocean, with a stub ice).
 """
 import copy
 from datetime import timedelta
@@ -536,7 +536,7 @@ def test_surface_argument_checks():
         CoupledSurface([Recorder()])
     with pytest.raises(ValueError, match="at least one"):
         CoupledSurface([])
-    with pytest.raises(NotImplementedError, match="over"):
+    with pytest.raises(ValueError, match="'ocean'"):
         CoupledSurface([Surface(Recorder(), "sea", over="ocean")])
     state, sea, _, _ = earth_state(land=False, land_ice=False)
     surface = CoupledSurface([Surface(Recorder(), np.ones((3, 3), bool), name="odd")])
@@ -635,6 +635,7 @@ def test_one_surface_form_unchanged():
 
 #: Air mass (kg m^-2) of the stub atmosphere's lowest level.
 COLUMN_MASS = 1000.0
+DOWNWARD_STRESS = ("surface_downward_eastward_stress", "surface_downward_northward_stress")
 CONVERGENCES = ("ocean_heat_convergence_from_ekman", "ocean_heat_convergence_from_gent_mcwilliams",
                 "ocean_heat_convergence_from_diffusion")
 
@@ -649,15 +650,17 @@ def stub_atmosphere_step(state):
 
 
 def run_steps(state, surface, n):
+    outs = []
     for _ in range(n):
         stub_atmosphere_step(state)
-        advance(state, surface)
+        outs.append(advance(state, surface))
+    return outs
 
 
-def set_stress(state):
+def set_stress(state, scale=1.0):
     lat = values(state["latitude"])
-    state[STRESS[0]].values[...] = -0.1 * np.cos(np.radians(3 * lat))
-    state[STRESS[1]].values[...] = 0.02 * np.sin(np.radians(lat))
+    state[STRESS[0]].values[...] = -0.1 * np.cos(np.radians(3 * lat)) * scale
+    state[STRESS[1]].values[...] = 0.02 * np.sin(np.radians(lat)) * scale
 
 
 def close(actual, desired):
@@ -667,16 +670,18 @@ def close(actual, desired):
 
 
 class CountingCodron(CodronOcean):
-    """CodronOcean that counts its steps and records the net heat flux it is stepped with."""
+    """CodronOcean that counts its steps and records the forcing it is stepped with."""
 
     def __init__(self, **kwargs):
         self.calls = 0
         self.fluxes = []
+        self.stresses = []
         super(CountingCodron, self).__init__(**kwargs)
 
     def array_call(self, state, timestep):
         self.calls += 1
         self.fluxes.append(np.array(state[NET], dtype=float))
+        self.stresses.append(tuple(np.array(state[name], dtype=float) for name in DOWNWARD_STRESS))
         return super(CountingCodron, self).array_call(state, timestep)
 
 
@@ -995,6 +1000,11 @@ def config_state_and_builder(number):
                 Surface(BucketHydrology(), "land", fluxes="model"),
                 Surface(LandIceSurface(), "land_ice"),
             ])
+    elif number in (7, "7, ice every 30 min"):
+        state, _, _, _ = ice_state()
+
+        def build():
+            return config7(ice_interval=None if number == 7 else timedelta(minutes=30))
     else:
         state, sea, _, _ = earth_state()
         add_land_ice(state)
@@ -1023,10 +1033,11 @@ def assert_same_state(a, b):
         assert same, name
 
 
-@pytest.mark.parametrize("config", [2, 3, 5])
+@pytest.mark.parametrize("config", [2, 3, 5, 7, "7, ice every 30 min"])
 def test_restart_through_stub_atmosphere(config):
     # Review Focus 1: a checkpoint on a boundary, a new wrapper and prime(restored) continue
-    # bit for bit, through an atmosphere that applies the returned fluxes.
+    # bit for bit, through an atmosphere that applies the returned fluxes. The calls return
+    # the same dicts too (the Earth driver may write diagnostics from them).
     fresh, build = config_state_and_builder(config)
 
     def start():
@@ -1035,7 +1046,7 @@ def test_restart_through_stub_atmosphere(config):
         return state, surface
 
     continuous, surface = start()
-    run_steps(continuous, surface, 12)
+    continuous_outs = run_steps(continuous, surface, 12)
 
     state, surface = start()
     run_steps(state, surface, 6)
@@ -1043,8 +1054,496 @@ def test_restart_through_stub_atmosphere(config):
     restored = copy.deepcopy(dict(state))         # the checkpoint
     resumed = build()
     restored.update(resumed.prime(restored))
-    run_steps(restored, resumed, 6)
+    resumed_outs = run_steps(restored, resumed, 6)
     assert_same_state(restored, continuous)
+    for k, (a, b) in enumerate(zip(resumed_outs, continuous_outs[6:])):
+        assert set(a) == set(b), (k, set(a) ^ set(b))
+        assert_same_state(a, b)
     changed = [name for name in fresh if name != "time" and not np.array_equal(
         values(continuous[name]), values(fresh[name]))]
     assert "air_temperature" in changed and "surface_temperature" in changed
+    if config not in (2, 3, 5):
+        assert SST in changed and THICKNESS in changed
+
+
+def test_call_over_a_whole_window_raises():
+    # A call that lands on a later boundary, jumping over one, cannot step two windows.
+    state, _, _, _ = earth_state(land=False, land_ice=False)
+    surface = CoupledSurface([Surface(slab(), "sea", interval=timedelta(minutes=20))])
+    state.update(surface.prime(state, recompute=True))
+    state["time"] = state["time"] + timedelta(minutes=40)
+    with pytest.raises(ValueError, match="boundary") as error:
+        surface(state)
+    assert "'sea'" in str(error.value)
+    # The same after a window stepped normally.
+    state["time"] = state["time"] - timedelta(minutes=20)
+    state.update(surface(state))
+    state["time"] = state["time"] + timedelta(minutes=40)
+    with pytest.raises(ValueError, match="boundary") as error:
+        surface(state)
+    assert "'sea'" in str(error.value)
+
+
+# --- a surface over another (spec §5.6) -----------------------------------------------------
+
+
+SST = "sea_surface_temperature"
+THICKNESS = "stub_ice_thickness"
+PASS_HEAT = "heat_flux_into_surface_below"
+PASS_STRESS = ("eastward_stress_on_surface_below", "northward_stress_on_surface_below")
+PASS_WATER = "freshwater_flux_into_surface_below"
+#: The stub ice's frazil-like corrections, added after each ocean step.
+SST_CORRECTION, THICKNESS_INCREMENT = 0.1, 0.01
+
+
+def _horizontal(units):
+    return {"dims": ["lat", "lon"], "units": units}
+
+
+class StubIce(sympl.Stepper):
+    """Sea ice reduced to its coupling: a 260 K skin and albedo 0.6 on every cell it is
+    given, half of its net forcing passed down, and after each ocean step 0.1 K added to
+    the SST and a fixed thickness increment (``adjust_below``)."""
+
+    input_properties = {"area_type": _horizontal("dimensionless"), SST: _horizontal("degK"),
+                        NET: _horizontal("W m^-2"), THICKNESS: _horizontal("m")}
+    diagnostic_properties = dict({PASS_HEAT: _horizontal("W m^-2"),
+                                  "surface_temperature": _horizontal("degK")},
+                                 **{name: _horizontal("dimensionless") for name in ALBEDOS})
+    output_properties = {THICKNESS: _horizontal("m")}
+
+    def __init__(self, **kwargs):
+        self.seen = []
+        self.adjusted = []
+        super(StubIce, self).__init__(**kwargs)
+
+    def array_call(self, state, timestep):
+        self.seen.append({name: np.array(state[name]) for name in (SST, NET, THICKNESS)})
+        shape = state[NET].shape
+        diagnostics = {PASS_HEAT: 0.5 * state[NET], "surface_temperature": np.full(shape, 260.0)}
+        diagnostics.update({name: np.full(shape, 0.6) for name in ALBEDOS})
+        return diagnostics, {THICKNESS: np.array(state[THICKNESS])}
+
+    def adjust_below(self, lower_outputs):
+        self.adjusted.append({name: values(q).copy() for name, q in lower_outputs.items()})
+        shape = values(lower_outputs[SST]).shape
+        return ({SST: np.full(shape, SST_CORRECTION)},
+                {THICKNESS: np.full(shape, THICKNESS_INCREMENT)})
+
+
+class PassingIce(StubIce):
+    """StubIce that also passes down its own stresses and a freshwater flux, changing every
+    call."""
+
+    diagnostic_properties = dict(StubIce.diagnostic_properties, **{
+        PASS_STRESS[0]: _horizontal("N m^-2"), PASS_STRESS[1]: _horizontal("N m^-2"),
+        PASS_WATER: _horizontal("m s^-1")})
+
+    def array_call(self, state, timestep):
+        diagnostics, outputs = super(PassingIce, self).array_call(state, timestep)
+        k, shape = len(self.seen), state[NET].shape
+        diagnostics[PASS_STRESS[0]] = np.full(shape, 0.04 + 0.001 * k)
+        diagnostics[PASS_STRESS[1]] = np.full(shape, -0.02 * k)
+        diagnostics[PASS_WATER] = np.full(shape, 1e-8 * k)
+        return diagnostics, outputs
+
+
+class WaterRecorder(sympl.Stepper):
+    """A lower surface that takes every pass-down field, records it and writes its SST."""
+
+    input_properties = {"area_type": _horizontal("dimensionless"),
+                        "surface_temperature": _horizontal("degK"), NET: _horizontal("W m^-2"),
+                        DOWNWARD_STRESS[0]: _horizontal("N m^-2"),
+                        DOWNWARD_STRESS[1]: _horizontal("N m^-2"),
+                        PASS_WATER: _horizontal("m s^-1")}
+    diagnostic_properties = {}
+    output_properties = {"surface_temperature": _horizontal("degK")}
+
+    def __init__(self, **kwargs):
+        self.seen = []
+        super(WaterRecorder, self).__init__(**kwargs)
+
+    def array_call(self, state, timestep):
+        self.seen.append({name: np.array(state[name]) for name in self.input_properties
+                          if name != "area_type"})
+        return {}, {"surface_temperature": np.array(state["surface_temperature"])}
+
+
+def ice_state(land_ice=True):
+    """earth_state with land ice and stress, the ocean's own SST and a stub ice thickness."""
+    state, sea, land, ice = earth_state(land_ice=land_ice)
+    if land_ice:
+        add_land_ice(state)
+    set_stress(state)
+    ref = state["surface_temperature"]
+    state[SST] = _container(values(ref).copy(), list(ref.dims), "degK")
+    state[THICKNESS] = _container(np.zeros(ref.shape), list(ref.dims), "m")
+    return state, sea, land, ice
+
+
+def config7(ocean=None, ice=None, ice_interval=None, ocean_interval=HOUR):
+    """§6 configuration 7: a slab ocean, stub ice over it, land and land ice."""
+    return CoupledSurface([
+        Surface(ocean if ocean is not None else slab(), "sea", interval=ocean_interval,
+                name="ocean"),
+        Surface(ice if ice is not None else StubIce(), "sea", interval=ice_interval,
+                over="ocean"),
+        Surface(BucketHydrology(), "land", fluxes="model"),
+        Surface(LandIceSurface(), "land_ice"),
+    ])
+
+
+def counting_slab():
+    return CountingCodron(ekman=False, gent_mcwilliams=False, diffusion=False,
+                          convective_adjustment=False)
+
+
+def test_config7_ice_over_slab():
+    state, sea, land, ice = ice_state()
+    ocean, stub = counting_slab(), StubIce()
+    surface = config7(ocean, stub)
+    state.update(surface.prime(state, recompute=True))
+    sst0 = values(state[SST]).copy()
+    for k in range(1, 13):
+        before = {name: values(state[name]).copy() for name in (SST, "surface_temperature")}
+        stub_atmosphere_step(state)
+        out = advance(state, surface)
+        assert ocean.calls == k // 6, k
+        # The ice is the top owner: its skin and albedo on the sea.
+        np.testing.assert_array_equal(values(out["surface_temperature"])[sea], 260.0)
+        for name in ALBEDOS:
+            np.testing.assert_array_equal(values(out[name])[sea], 0.6)
+        skin = values(out["surface_temperature"])
+        assert np.all(skin[land] != before["surface_temperature"][land])
+        # The ice reads the ocean's SST, not its own skin.
+        np.testing.assert_array_equal(stub.seen[-1][SST][sea], before[SST][sea])
+        # The ocean keeps its own SST and steps from it, forced by what the ice passes down.
+        sst = values(out[SST])
+        if k % 6:
+            np.testing.assert_array_equal(sst[sea], before[SST][sea])
+        else:
+            np.testing.assert_allclose(
+                sst[sea], (before[SST] + ocean.fluxes[-1] * 3600.0 / (RHO * C * H1))[sea]
+                + SST_CORRECTION, rtol=0, atol=1e-11)
+            assert np.all(np.abs(ocean.fluxes[-1][sea]) > 0.0)
+        np.testing.assert_array_equal(sst[~sea], sst0[~sea])
+        for name in (SH, LH, EVAP, QS, "surface_temperature", SST):
+            assert np.all(np.isfinite(values(out[name]))), name
+    # The ocean's heat budget closes on its own SST and the passed-down flux, to round-off
+    # (about 1e-8 W m^-2 here). The 0.1 K of adjust_below, some 5000 W m^-2, is not in it.
+    assert surface.last_closure["ocean"] is not None
+    assert abs(surface.last_closure["ocean"]) < 1e-7
+    assert surface.last_closure["sea"] is None
+
+
+@pytest.mark.parametrize("backend", ["dataarray", "unyt"])
+def test_lower_forced_by_passed_down_flux(backend):
+    use_backend(backend)
+    state, sea, _, _ = ice_state(land_ice=False)     # LandIceSurface needs DataArrays
+    ocean, stub = counting_slab(), StubIce()
+    surface = config7(ocean, stub)
+    state.update(surface.prime(state, recompute=True))
+    atmosphere, stresses = [], []
+    for k in range(1, 13):
+        stub_atmosphere_step(state)
+        set_radiation(state, scale=1.0 + 0.05 * k)
+        set_stress(state, scale=1.0 + 0.1 * k)
+        radiation = net_radiation(state)
+        stresses.append([values(state[name]).copy() for name in STRESS])
+        out = advance(state, surface)
+        atmosphere.append(radiation - values(out[SH]) - values(out[LH]))
+    assert len(ocean.fluxes) == 2 and len(stub.seen) == 12
+    for j, seen in enumerate(ocean.fluxes):
+        passed = [0.5 * s[NET] for s in stub.seen[6 * j:6 * j + 6]]
+        close(seen[sea], np.mean(passed, axis=0)[sea])
+        assert np.all(seen[~sea] == 0.0)
+        # Not the atmosphere's forcing: the ice is forced with that.
+        close(stub.seen[6 * j][NET][sea], atmosphere[6 * j][sea])
+        assert not np.allclose(seen[sea], np.mean(atmosphere[6 * j:6 * j + 6], axis=0)[sea])
+        # The ice passes no stress down, so the ocean gets the mean of the atmosphere's.
+        for stress, expected in zip(ocean.stresses[j], np.mean(stresses[6 * j:6 * j + 6], axis=0)):
+            close(stress[sea], expected[sea])
+            assert np.all(stress[~sea] == 0.0)
+
+
+def test_stress_and_freshwater_passed_down():
+    state, sea, _, _ = ice_state()
+    stub, lower = PassingIce(), WaterRecorder()
+    surface = config7(lower, stub)
+    state.update(surface.prime(state, recompute=True))
+    for _ in range(12):
+        advance(state, surface)
+    assert len(lower.seen) == 2
+    for j, seen in enumerate(lower.seen):
+        calls = np.arange(6 * j + 1, 6 * j + 7)          # the ice's call numbers, 1-based
+        expected = {NET: np.mean([0.5 * s[NET] for s in stub.seen[6 * j:6 * j + 6]], axis=0),
+                    DOWNWARD_STRESS[0]: np.mean(0.04 + 0.001 * calls),
+                    DOWNWARD_STRESS[1]: np.mean(-0.02 * calls),
+                    PASS_WATER: np.mean(1e-8 * calls)}
+        for name, value in expected.items():
+            close(seen[name][sea], np.broadcast_to(value, sea.shape)[sea])
+            assert np.all(seen[name][~sea] == 0.0), name
+
+
+class DirtyIce(PassingIce):
+    """PassingIce whose pass-down is ``bad`` off its cells, and on ``spoil`` of them."""
+
+    def __init__(self, bad=0.0, spoil=0, **kwargs):
+        self.bad, self.spoil = bad, spoil
+        super(DirtyIce, self).__init__(**kwargs)
+
+    def array_call(self, state, timestep):
+        diagnostics, outputs = super(DirtyIce, self).array_call(state, timestep)
+        sea = np.asarray(state["area_type"]).astype(str) == "sea"
+        off = ~sea
+        off[tuple(index[:self.spoil] for index in np.nonzero(sea))] = True
+        for name in (PASS_HEAT, PASS_WATER) + PASS_STRESS:
+            diagnostics[name] = np.where(off, self.bad, diagnostics[name])
+        return diagnostics, outputs
+
+
+@pytest.mark.parametrize("bad", [np.nan, 1e30])
+def test_passed_down_non_finite_off_owner_does_not_leak(bad):
+    def run(value):
+        state, sea, _, _ = ice_state()
+        if value:
+            state[SST].values[~sea] = value
+        lower = WaterRecorder()
+        surface = config7(lower, DirtyIce(bad=value))
+        state.update(surface.prime(state, recompute=True))
+        for _ in range(6):
+            out = advance(state, surface)
+        return out, lower.seen[-1], surface.interface_residual, sea
+
+    clean, clean_seen, _, sea = run(0.0)
+    dirty, dirty_seen, residual, _ = run(bad)
+    for name in (NET, PASS_WATER) + DOWNWARD_STRESS:
+        np.testing.assert_array_equal(dirty_seen[name], clean_seen[name], err_msg=name)
+    assert abs(residual) < 1e-12
+    for name in (PASS_HEAT, SST, THICKNESS):
+        np.testing.assert_array_equal(values(dirty[name])[sea], values(clean[name])[sea])
+    for name in (SH, LH, EVAP, QS, "surface_temperature", PASS_HEAT):
+        np.testing.assert_array_equal(values(dirty[name]), values(clean[name]), err_msg=name)
+
+
+def test_passed_down_non_finite_on_owner_raises():
+    state, _, _, _ = ice_state()
+    surface = config7(WaterRecorder(), DirtyIce(bad=np.nan, spoil=3))
+    state.update(surface.prime(state, recompute=True))
+    for _ in range(5):
+        advance(state, surface)
+    with pytest.raises(ValueError, match="not finite on 3 cells") as error:
+        advance(state, surface)
+    assert "'ocean'" in str(error.value)
+
+
+def test_upper_with_interval_feeds_lower_without_lag():
+    # Ice every 30 min, ocean hourly: the ocean gets the mean of the two ice steps of its
+    # hour, each weighted by the calls it covers, not the last ice step repeated.
+    state, sea, _, _ = ice_state()
+    ocean, stub = counting_slab(), StubIce()
+    surface = config7(ocean, stub, ice_interval=timedelta(minutes=30))
+    state.update(surface.prime(state, recompute=True))
+    for k in range(1, 13):
+        stub_atmosphere_step(state)
+        set_radiation(state, scale=1.0 + 0.05 * k)
+        advance(state, surface)
+    assert len(stub.seen) == 4 and len(ocean.fluxes) == 2
+    for j, seen in enumerate(ocean.fluxes):
+        close(seen[sea], (0.5 * (stub.seen[2 * j][NET] + stub.seen[2 * j + 1][NET]) / 2.0)[sea])
+    assert abs(surface.interface_residual) < 1e-12
+
+
+def test_returned_fluxes_are_the_upper_surface_s():
+    # The ice takes the state's fluxes; the ocean under it, listed last, must not put the
+    # bulk formula's in their place.
+    state, sea, _, _ = ice_state()
+    surface = CoupledSurface([
+        Surface(StubIce(), "sea", over="ocean", fluxes="state"),
+        Surface(Recorder(), "land"), Surface(Recorder(), "land_ice"),
+        Surface(slab(), "sea", interval=HOUR, name="ocean")])
+    state.update(surface.prime(state, recompute=True))
+    for name, value in zip((SH, LH), (12.0, 34.0)):
+        state[name].values[sea] = value
+    bulk = expected_bulk(state)
+    out = advance(state, surface)
+    for name, value in zip((SH, LH), (12.0, 34.0)):
+        np.testing.assert_array_equal(values(out[name])[sea], value)
+        np.testing.assert_array_equal(values(out[name])[~sea], bulk[name][~sea])
+
+
+def test_data_ocean_under_ice():
+    # A DiagnosticComponent under the ice, every call: prime sets its first SST, so the ice
+    # reads that on the first call and not the start state's.
+    state, sea, _, _ = ice_state()
+    start = values(state[SST]).copy()
+    stub = StubIce()
+    stub.adjust_below = None
+    surface = config7(DataOcean(sst_dataset(), compute_fluxes=False), stub, ocean_interval=None)
+    state.update(surface.prime(state, recompute=True))
+    assert np.all(values(state[SST])[sea] != start[sea])
+    for _ in range(3):
+        before = values(state[SST]).copy()
+        out = advance(state, surface)
+        np.testing.assert_array_equal(stub.seen[-1][SST][sea], before[sea])
+        assert np.all(values(out[SST])[sea] != before[sea])
+        np.testing.assert_array_equal(values(out["surface_temperature"])[sea], 260.0)
+        assert abs(surface.interface_residual) < 1e-12
+
+
+def test_adjust_below_applied_once_per_lower_step():
+    state, sea, _, _ = ice_state()
+    ocean, stub = counting_slab(), StubIce()
+    surface = config7(ocean, stub)
+    state.update(surface.prime(state, recompute=True))
+    for k in range(1, 13):
+        before = values(state[SST]).copy()
+        out = advance(state, surface)
+        assert len(stub.adjusted) == ocean.calls == k // 6, k
+        thickness = values(out[THICKNESS])
+        np.testing.assert_array_equal(thickness[sea], THICKNESS_INCREMENT * (k // 6))
+        assert np.all(thickness[~sea] == 0.0)
+        if k % 6 == 0:
+            # adjust_below sees the ocean's step, and the correction is added to it once.
+            seen = stub.adjusted[-1]
+            assert SST in seen and "deep_ocean_temperature" in seen
+            np.testing.assert_array_equal(values(out[SST])[sea], seen[SST][sea] + SST_CORRECTION)
+            assert np.all(seen[SST][sea] != before[sea])
+        else:
+            np.testing.assert_array_equal(values(out[SST]), before)
+
+
+@pytest.mark.parametrize("results, match", [
+    (({"surface_temperature": 0.1}, {}), "did not write"),     # the ocean's is renamed SST
+    (({}, {THICKNESS: np.zeros(3)}), "shaped"),
+])
+def test_adjust_below_bad_results_raise(results, match):
+    state, _, _, _ = ice_state()
+    stub = StubIce()
+    stub.adjust_below = lambda lower_outputs: results
+    surface = config7(ice=stub, ocean_interval=None)
+    state.update(surface.prime(state, recompute=True))
+    with pytest.raises(ValueError, match=match):
+        advance(state, surface)
+
+
+class AlbedoOcean(Recorder):
+    """A lower surface that also writes an albedo (as the ice over it does)."""
+
+    diagnostic_properties = {ALBEDOS[0]: _horizontal("dimensionless")}
+
+    def array_call(self, state, timestep):
+        diagnostics, outputs = super(AlbedoOcean, self).array_call(state, timestep)
+        return {ALBEDOS[0]: np.full(state[NET].shape, 0.06)}, outputs
+
+
+def test_unrenamed_clash_raises():
+    def build(**kwargs):
+        return CoupledSurface([
+            Surface(AlbedoOcean(fields=(NET,)), "sea", interval=HOUR, name="ocean", **kwargs),
+            Surface(StubIce(), "sea", over="ocean"),
+            Surface(Recorder(), "land"), Surface(Recorder(), "land_ice")])
+
+    with pytest.raises(ValueError, match=ALBEDOS[0]) as error:
+        build()
+    assert "'ocean'" in str(error.value) and "state_names" in str(error.value)
+    # Renamed, it builds; surface_temperature keeps its default renaming.
+    surface = build(state_names={ALBEDOS[0]: "ocean_albedo"})
+    state, sea, _, _ = ice_state()
+    state.update(surface.prime(state, recompute=True))
+    for _ in range(6):
+        out = advance(state, surface)
+    np.testing.assert_array_equal(values(out["ocean_albedo"])[sea], 0.06)
+    np.testing.assert_array_equal(values(out[ALBEDOS[0]])[sea], 0.6)
+    np.testing.assert_array_equal(values(out["surface_temperature"])[sea], 260.0)
+
+
+def test_closure_over_both_interfaces():
+    state, sea, _, _ = ice_state()
+    surface = config7()
+    state.update(surface.prime(state, recompute=True))
+    for k in range(1, 13):
+        stub_atmosphere_step(state)
+        set_radiation(state, scale=1.0 + 0.05 * k)
+        advance(state, surface)
+        if k < 6:       # the ocean (the ice-to-ocean interface) has not closed a window yet
+            assert surface.interface_residual is None, k
+        else:
+            assert abs(surface.interface_residual) < 1e-12, k
+
+
+class BlindIce(StubIce):
+    """StubIce that does not read the ocean's SST."""
+
+    input_properties = {name: p for name, p in StubIce.input_properties.items() if name != SST}
+
+    def array_call(self, state, timestep):
+        shape = state[NET].shape
+        diagnostics = {PASS_HEAT: 0.5 * state[NET], "surface_temperature": np.full(shape, 260.0)}
+        diagnostics.update({name: np.full(shape, 0.6) for name in ALBEDOS})
+        return diagnostics, {THICKNESS: np.array(state[THICKNESS])}
+
+
+def test_lower_reads_its_own_renamed_input():
+    # Without sea_surface_temperature the ocean would step from the ice skin: refused.
+    state, _, _, _ = ice_state()
+    del state[SST]
+    surface = config7(ice=BlindIce())
+    state.update(surface.prime(state, recompute=True))
+    for _ in range(5):
+        advance(state, surface)
+    with pytest.raises(ValueError, match=SST) as error:
+        advance(state, surface)
+    assert "'ocean'" in str(error.value)
+
+
+class ForcedDiagnostic(sympl.DiagnosticComponent):
+    input_properties = {"area_type": _horizontal("dimensionless"), NET: _horizontal("W m^-2")}
+    diagnostic_properties = {"surface_temperature": _horizontal("degK")}
+
+    def array_call(self, state):
+        return {"surface_temperature": 280.0 + 0.0 * state[NET]}
+
+
+def test_stacking_argument_checks():
+    def build(ocean, ice=None, ocean_kwargs=None, ice_kwargs=None):
+        return CoupledSurface([
+            Surface(ocean, "sea", name="ocean", **(ocean_kwargs or {})),
+            Surface(ice if ice is not None else StubIce(), "sea", over="ocean",
+                    **(ice_kwargs or {})),
+            Surface(Recorder(), "land"), Surface(Recorder(), "land_ice")])
+
+    with pytest.raises(ValueError, match="itself"):
+        CoupledSurface([Surface(StubIce(), "sea", name="ice", over="ice")])
+    with pytest.raises(ValueError, match="more than one"):
+        CoupledSurface([Surface(slab(), "sea", name="ocean"),
+                        Surface(StubIce(), "sea", name="a", over="ocean"),
+                        Surface(StubIce(), "sea", name="b", over="ocean")])
+    with pytest.raises(NotImplementedError, match="one level"):
+        CoupledSurface([Surface(slab(), "sea", name="ocean"),
+                        Surface(StubIce(), "sea", name="ice", over="ocean"),
+                        Surface(StubIce(), "sea", name="snow", over="ice")])
+    with pytest.raises(ValueError, match=PASS_HEAT):        # the upper must pass heat down
+        build(slab(), ice=Recorder(fields=(NET,)))
+    with pytest.raises(ValueError, match="fluxes"):
+        build(BucketHydrology(), ocean_kwargs={"fluxes": "model"})
+    with pytest.raises(ValueError, match=SH):                # the atmosphere's fluxes: no
+        build(Recorder())
+    with pytest.raises(ValueError, match="interval"):        # ice hourly, ocean every call
+        build(slab(), ice_kwargs={"interval": HOUR})
+    with pytest.raises(ValueError, match="multiple"):
+        build(slab(), ocean_kwargs={"interval": HOUR},
+              ice_kwargs={"interval": timedelta(minutes=40)})
+    with pytest.raises(ValueError, match=PASS_WATER):        # taken but not passed down
+        build(WaterRecorder())
+    with pytest.raises(ValueError, match="DiagnosticComponent"):
+        build(ForcedDiagnostic())
+    # The ice must cover exactly the ocean's cells.
+    state, sea, _, _ = ice_state()
+    basin = sea & (values(state["longitude"]) < 180.0)
+    surface = CoupledSurface([Surface(slab(), basin, name="ocean"),
+                              Surface(StubIce(), "sea", over="ocean"),
+                              Surface(Recorder(), "land"), Surface(Recorder(), "land_ice")])
+    with pytest.raises(ValueError, match="cover") as error:
+        surface.prime(state, recompute=True)
+    assert str(int((sea & ~basin).sum())) in str(error.value)
