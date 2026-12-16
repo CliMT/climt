@@ -25,8 +25,8 @@ Sampled on 2026-12-16: `grid_scale_condensation.py` and `emanuel/component.py` (
 
 ## Global Constraints
 
-- **Gate:** start only when `feature/ocean-ladder` (which carries the Codron ocean) and `feature/unified-spectral` (the SOCRATES builder) are both merged into `develop`. Task 0 checks this.
-- Do not touch `climt/_components/sea_ice/` until `feature/sea-ice-itd` has landed. Task 1 changes a constant that sea ice reads and regenerates its test cache, but does not edit its code. Do not touch `build_column_model` either.
+- **Gate:** start only when `feature/ocean-ladder` (which carries the Codron ocean), `feature/unified-spectral` (the SOCRATES builder) and `feature/sea-ice-itd` (the sea-ice thickness distribution) are all merged into `develop`. Task 0 checks this.
+- Do not touch `build_column_model`.
 - Outputs must not change. Golden comparisons use `rtol=1e-12, atol=1e-14`. The one exception is the re-record commit described below.
 - **Constants fall into four groups, each with its own treatment.**
   1. Physical constants → `sympl.get_constant`.
@@ -56,8 +56,8 @@ Sampled on 2026-12-16: `grid_scale_condensation.py` and `emanuel/component.py` (
 
 - [ ] **Step 1: Check the gate**
 
-Run: `git merge-base --is-ancestor feature/ocean-ladder develop && git merge-base --is-ancestor feature/unified-spectral develop && echo GATE-OK`
-Expected: `GATE-OK`. If not, stop and tell the user which branch has not landed.
+Run: `for b in feature/ocean-ladder feature/unified-spectral feature/sea-ice-itd; do git merge-base --is-ancestor $b develop || echo "NOT MERGED: $b"; done`
+Expected: no output. If any `NOT MERGED` line appears, stop and tell the user which branch has not landed.
 
 - [ ] **Step 2: Rebase this branch onto develop**
 
@@ -116,7 +116,7 @@ Run: `python -m pytest tests/test_components.py -q`. Expected: failures only in 
 
 - [ ] **Step 4: Run the full suite and commit**
 
-Run the full suite as in Task 0, Step 4. If `feature/sea-ice-itd` is still open, tell its owner that the freezing point moved by 0.15 K.
+Run the full suite as in Task 0, Step 4. This includes the sea-ice thickness-distribution tests, which read the freezing point, so their expected values may move by the 0.15 K change; update them in this commit, listing each one.
 
 ```bash
 git add climt tests/test_constants.py tests/cached_component_output
