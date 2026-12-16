@@ -72,53 +72,56 @@ Run `wc -l` on `climt/_components/sundqvist_condensation.py`, `climt/_components
 Run: `conda run -n climt-dev env PYTHONPATH=$PWD python -m pytest tests -x -q --deselect tests/test_hd209458b_reproduction.py`
 Expected: all pass. Record the pass/skip counts in the commit message of Task 1, the first commit.
 
-### Task 1: Override sympl where its default is plainly wrong for climt
+### Task 1: `earth.toml` is the one source of Earth constants, loaded at import
 
-sympl's `freezing_temperature_of_liquid_phase` is 273.0 K, and climt inherits it (`climt.get_constant` gives 273.0). climt's own `earth.toml` uses 273.15 K for the same physical quantity (`freezing_point_of_condensible`). Three components read the 273.0 value: `land_ice/component.py:319`, `sea_ice/component.py:325` and `second_best/processes/subsurface.py:71`. This task records the new value before Task 2 records the golden outputs, so the goldens already carry it.
+Today climt has three overlapping sets of constants: sympl's defaults, the three `sympl.set_constant` overrides in `climt/__init__.py:72-74`, and the `_H2O_DEFAULTS` dict in `climt/_core/condensibles.py:20-31`, which repeats `earth.toml`. `earth.toml` itself is applied only when a user calls `load_atmospheric_properties`. This is how the freezing point came to be 273.0 K (sympl's value, read by `land_ice`, `sea_ice` and `second_best`) while `earth.toml` says 273.15 K. After this task, `earth.toml` is loaded at import and holds every non-universal constant climt reads. sympl's defaults are left for the universal constants only: Stefan–Boltzmann, Planck, Boltzmann, Avogadro, the universal gas constant, the speed of light, Loschmidt, and `seconds_per_day` as a unit. This task runs before Task 2 records the golden outputs, so the goldens carry the corrected freezing point.
 
 **Files:**
-- Modify: `climt/__init__.py:72-74` (add one `sympl.set_constant` line beside the existing three overrides)
+- Modify: `climt/_core/atmospheric_properties.py`: add `load_base_profile`
+- Modify: `climt/__init__.py:72-74`: the three `sympl.set_constant` lines become one `load_base_profile("earth")` call
+- Modify: `climt/_core/condensibles.py`: delete `_H2O_DEFAULTS` and the loop that registers it (lines 20-31)
+- Modify: `climt/_data/atmospheric_properties/earth.toml`: add the sections below
 - Create: `tests/test_constants.py`
-- Modify: `tests/cached_component_output/` (only the cache files of the components above)
+- Modify: `tests/cached_component_output/`, only for the components whose output moves with the freezing point
 
 **Interfaces:**
-- Produces: `get_constant("freezing_temperature_of_liquid_phase", "degK") == 273.15` after `import climt`.
+- Produces: `climt._core.atmospheric_properties.load_base_profile(name_or_path: str = "earth") -> None`. It applies the profile's constants and sets the active profile and condensible, like `load_atmospheric_properties`, but pushes no snapshot. So `reset_atmospheric_properties()` after `load_atmospheric_properties("mars")` returns to Earth, and `reset_atmospheric_properties()` with nothing loaded still raises `RuntimeError`.
+- Produces: new sections in `earth.toml`, using sympl's canonical names (look each one up with `climt.list_available_constants()`, so that the alias names components read, such as `freezing_temperature_of_liquid_phase` and `latent_heat_of_fusion`, resolve to them). Every value is what `climt.get_constant` returns today, except the one marked:
+  - `[water]`, water's own properties, which stay water's on every planet: freezing temperature **273.15 K (today 273.0)**; latent heat of fusion 333550 J/kg; latent heat of vaporisation 2.5e6 J/kg; gas constant of water vapour 461.5 J/kg/K; heat capacity of water vapour 1846 J/kg/K; heat capacity of liquid water 4185.5 J/kg/K; density of liquid water 1000 kg/m³; ice 916.7 kg/m³ and 2108 J/kg/K; snow 100 kg/m³ and 2108 J/kg/K
+  - `[planetary]` (added to): `stellar_irradiance` 1367 W/m², `reference_air_pressure` 101320 Pa
+  - `[ocean]`: `heat_capacity_of_sea_water` 3985 J/kg/K
+  - `[model]`: `top_of_model_pressure` 20 Pa and `von_karman_constant` 0.4, with the comment "not planet-specific; other profiles inherit these, because a profile sets only the keys it lists"
+- The `[condensible_properties]` section stays as it is: it describes the active condensible, which on other planets is not water.
 
-- [ ] **Step 1: Write the failing test**
+- [ ] **Step 1: Write the failing tests** in `tests/test_constants.py`
 
-```python
-def test_freezing_temperature_is_273_15():
-    import climt
-    assert float(climt.get_constant("freezing_temperature_of_liquid_phase", "degK")) == 273.15
+  - `test_earth_toml_is_applied_at_import`: for every `(name, (value, units))` that `_parse_toml` returns for `earth.toml`, `float(climt.get_constant(name, units)) == value`.
+  - `test_freezing_temperature_is_273_15`: `get_constant("freezing_temperature_of_liquid_phase", "degK") == 273.15`.
+  - `test_reset_after_mars_returns_to_earth`: load `"mars"`, reset, then re-run the first test's assertion.
+  - `test_condensible_and_water_names_agree_on_earth`: for the pairs (`gas_constant_of_condensible_vapor`, `gas_constant_of_vapor_phase`), (`density_of_condensible_liquid`, `density_of_liquid_phase`) and (`freezing_point_of_condensible`, `freezing_temperature_of_liquid_phase`), the two values are equal.
 
-def test_freezing_temperature_matches_earth_condensible():
-    import climt
-    assert float(climt.get_constant("freezing_temperature_of_liquid_phase", "degK")) == float(
-        climt.get_constant("freezing_point_of_condensible", "degK"))
-```
+Run: `python -m pytest tests/test_constants.py -q`. Expected: FAIL. The first and fourth fail on the freezing point, and the new `earth.toml` keys do not exist yet.
 
-Run: `python -m pytest tests/test_constants.py -q`. Expected: both FAIL (273.0).
+- [ ] **Step 2: Implement**
 
-- [ ] **Step 2: Add the override**
+Add `load_base_profile`, extend `earth.toml`, replace the overrides in `climt/__init__.py`, and delete `_H2O_DEFAULTS`.
 
-Add `sympl.set_constant("freezing_temperature_of_liquid_phase", 273.15, "degK")` in `climt/__init__.py`, next to `heat_capacity_of_sea_water`. Comment: sympl's 273.0 differs from climt's `earth.toml`.
+Run: `python -m pytest tests/test_constants.py tests/test_atmospheric_properties.py tests/test_condensibles.py tests/test_constant_error_wrapper.py -q`. Expected: pass. If an existing test asserted that nothing is active before a load (for example that `_active_profile["name"]` is `None` at import), update it to expect `"earth"` and say so in the commit message.
 
 - [ ] **Step 3: Re-record only what moved**
 
-Run: `python -m pytest tests/test_components.py -q`. Expected: failures only in `TestLandIce`, `TestSeaIce`, `TestSecondBEST` and, if it reads the constant, `TestIceSheet*`; any other failure means another path reads the constant, so stop and report it. Print the largest absolute change per output, delete just those cache files and rerun to regenerate them (`ComponentBase.get_cached_output` writes a missing cache).
+Run: `python -m pytest tests/test_components.py -q`. Expected: failures only in components that read the freezing temperature: `TestLandIce`, `TestSeaIce`, `TestSecondBEST`, and `TestIceSheet*` if it reads it. Any other failure means some other constant's value changed; stop and find it, because every other value was meant to be unchanged. Print the largest absolute change per output, delete just those cache files and rerun to regenerate them (`ComponentBase.get_cached_output` writes a missing cache).
 
-- [ ] **Step 4: Check the rest of the overrides list**
-
-Compare each sympl default that climt components read (`git grep -ho 'get_constant("[a-z_]*"' climt | sort -u`) with `earth.toml` and the other `climt.set_constant` calls. Fix in this task only a value that disagrees with another climt source for the *same* quantity, as this one does. List any other doubtful value in the commit message, without changing it.
-
-- [ ] **Step 5: Run the full suite and commit**
+- [ ] **Step 4: Run the full suite and commit**
 
 Run the full suite as in Task 0, Step 4. If `feature/sea-ice-itd` is still open, tell its owner that the freezing point moved by 0.15 K.
 
 ```bash
-git add climt/__init__.py tests/test_constants.py tests/cached_component_output
-git commit -m "fix(constants): freezing temperature 273.15 K, matching earth.toml (max change <stated>)"
+git add climt tests/test_constants.py tests/cached_component_output
+git commit -m "fix(constants): load earth.toml at import as the one source; freezing point 273.15 K (max change <stated>)"
 ```
+
+**Decided before execution, not in this task** (they are listed in "Open questions" below): the values where the water names and the condensible names disagree on Earth.
 
 ### Task 2: Golden outputs for every refactor target
 
@@ -404,6 +407,18 @@ git commit -am "docs: component house style; drop stale top-level notes"
 - [ ] **Step 1:** Run the full suite as in Task 0, Step 4. Expected: the same pass count, minus the deleted duplicate Emanuel tests, plus the new golden, Sundqvist and Emanuel numba–JAX tests.
 - [ ] **Step 2:** Run `tox -e py311-pure -- tests/test_golden_outputs.py tests/test_sundqvist_condensation.py tests/test_emanuel_python.py`. Expected: pass without numba.
 - [ ] **Step 3:** Rerun the size measurement from Task 0, Step 3, and report before and after line counts and the number of ratchet entries removed in the PR description. Rerun `scripts/literal_census.py` on the five target modules, and report the before/after totals alongside them.
+
+## Open questions (for Joy, before Task 1)
+
+On Earth the active condensible is water, yet these values disagree between the condensible names and the water names. Each one would be a value change, so none is made without a decision:
+
+| quantity | `[condensible_properties]` (used by Emanuel via `get_condensible_params`) | water name (sympl, used elsewhere) |
+|---|---|---|
+| latent heat of vaporisation | 2.501e6 J/kg | 2.5e6 J/kg |
+| heat capacity of vapour | 1870 J/kg/K | 1846 J/kg/K |
+| heat capacity of condensate | 2500 J/kg/K (Emanuel's mixed liquid/ice value) | 4185.5 J/kg/K (liquid) |
+
+Also `reference_air_pressure` is 101320 Pa, not the standard 101325 Pa. It is used by `held_suarez`, `dry_convection` and `get_grid`.
 
 ## Left for later (listed so nobody adds it to this branch)
 
