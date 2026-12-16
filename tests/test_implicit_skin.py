@@ -9,6 +9,7 @@ from datetime import timedelta
 
 import numpy as np
 import pytest
+import sympl
 from sympl import get_constant
 
 from climt import LandIce, SeaIce, get_default_state, get_grid
@@ -16,6 +17,15 @@ from climt import LandIce, SeaIce, get_default_state, get_grid
 BETA = "surface_upward_turbulent_heat_flux_derivative"
 SH = "surface_upward_sensible_heat_flux"
 DT = timedelta(minutes=10)
+
+
+@pytest.fixture(autouse=True)
+def dataarray_backend():
+    """Other test files leave sympl's backend on unyt."""
+    saved = sympl.get_backend()
+    sympl.set_backend(sympl.DataArrayBackend())
+    yield
+    sympl.set_backend(saved)
 
 
 def _state(kind, implicit, top, thickness=2.0):
