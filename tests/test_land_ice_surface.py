@@ -39,6 +39,9 @@ def _fluxes(rng):
         out[name] = scale * rng.uniform(0.5, 1.0, (NLEV, NLAT, NLON))
     out['surface_upward_sensible_heat_flux'] = rng.normal(5.0, 10.0, (NLAT, NLON))
     out['surface_upward_latent_heat_flux'] = rng.uniform(0.0, 20.0, (NLAT, NLON))
+    # two land-ice cells in strong sunshine, so they melt and the thickness changes
+    out['downwelling_shortwave_flux_in_air'][:, 0, 0:2] *= 20.0
+    out['downwelling_longwave_flux_in_air'][:, 0, 0:2] *= 3.0
     return out
 
 
@@ -137,13 +140,38 @@ def test_other_columns_returned_as_given():
     assert np.all(diagnostics['land_ice_ground_heat_flux'].values[others] == 0.0)
 
 
+def _assert_unchanged(state, before, arrays):
+    assert set(state) == set(before)
+    for name in before:
+        if name == 'time':
+            assert state[name] == before[name]
+            continue
+        assert state[name].values is arrays[name], name          # same object, not replaced
+        assert np.array_equal(state[name].values, before[name].values), name
+        assert state[name].dims == before[name].dims, name
+        assert state[name].attrs == before[name].attrs, name
+
+
 def test_does_not_mutate_inputs():
     from datetime import timedelta
-    surface, state = _land_ice_state()
+    from climt import LandIceSurface
+    surface = LandIceSurface()
+    state = _state(_base_arrays(), _fluxes(np.random.default_rng(11)))
     before = copy.deepcopy(state)
-    surface(state, timedelta(seconds=TIMESTEP_SECONDS))
-    for name in (n for n in before if n != "time"):
-        assert np.array_equal(state[name].values, before[name].values), name
+    arrays = {name: state[name].values for name in state if name != 'time'}
+    fields = surface.initial_fields(state)
+    _assert_unchanged(state, before, arrays)
+    state.update(fields)
+    for step in range(NSTEPS):
+        before = copy.deepcopy(state)
+        arrays = {name: state[name].values for name in state if name != 'time'}
+        diagnostics, new_state = surface(state, timedelta(seconds=TIMESTEP_SECONDS))
+        _assert_unchanged(state, before, arrays)
+        for name, value in list(new_state.items()) + list(diagnostics.items()):
+            if name in arrays:
+                assert not np.shares_memory(value.values, arrays[name]), (step, name)
+        state.update(new_state)
+        state.update({name: diagnostics[name] for name in ALBEDOS})
 
 
 def test_initial_fields_match_land_ice_columns():
