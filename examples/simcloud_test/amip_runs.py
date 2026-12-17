@@ -1347,8 +1347,13 @@ def run(days, nx, ny, radiation='rrtmg', condensation=None, topography='real', r
 
     register_cloud_tracers(clouds)
     if (restart or start_from) and clouds != 'simcloud' and not all(name in state for name in CLOUD_TRACERS):
-        raise SystemExit(f"--clouds {clouds} needs the cloud tracers, which the saved state lacks: "
-                         "restart with the --clouds of the original run")
+        if restart:
+            raise SystemExit(f"--clouds {clouds} needs the cloud tracers, which the saved state lacks: "
+                             "restart with the --clouds of the original run")
+        # a new run from a SimCloud state: the condensate starts at zero and builds up in hours
+        for name in CLOUD_TRACERS:
+            state[name] = state['specific_humidity'].copy(data=np.zeros_like(state['specific_humidity'].values))
+        print(f"note: {start_from} has no cloud tracers; they start at zero", flush=True)
     saver = RadiationStateSaver(save_radiation_states, save_every_hours) if save_radiation_states else None
     dycore, boundary = build_components(nx, ny, radiation, condensation, convection_min_layer,
                                         damped_levels, damping_days, clouds=clouds, saver=saver)
