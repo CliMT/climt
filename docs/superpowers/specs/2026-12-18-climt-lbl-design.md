@@ -17,7 +17,7 @@ only the table builders can reach it.
 Joy wants it to be a first-class part of climt so that it can be used for
 other things. The first use is teaching: students exploring absorption lines
 in a **native Jupyter notebook** (local or Colab), and running a
-**MODTRAN-style clear-sky column** in the spirit of
+**MODTRAN-style clear-sky column**, as a climt diagnostic component, in the spirit of
 climatemodels.uchicago.edu/modtran/ — change CO₂, water vapour or the
 temperature profile and watch the outgoing spectrum and OLR respond.
 
@@ -27,9 +27,10 @@ temperature profile and watch the outgoing spectrum and OLR respond.
    - the absorption coefficient of a gas (or a mixture) on a wavenumber grid
      at a chosen p, T and mixing ratio — to see lines, pressure and Doppler
      broadening, isotopologues, cut-off and continuum;
-   - a clear-sky, non-scattering longwave column: upward and downward
-     spectral radiance/flux at every level, OLR, and the spectrum at the
-     top compared with Planck curves at chosen temperatures.
+   - a climt **diagnostic component** for clear-sky, non-scattering
+     longwave radiation: hand it a climt state, get back spectra at every
+     level, heating rates and the OLR spectrum (Joy, 2026-12-18: "I should
+     be able to hand it a state").
 2. One copy of the line code: the table builders in `scripts/spectral/`
    import it from `climt.lbl` instead of `scripts/spectral/data/`.
 3. Fast enough to explore interactively: changing a gas amount on an
@@ -42,9 +43,10 @@ temperature profile and watch the outgoing spectrum and OLR respond.
   keeps its CORK 56-band table. `import climt` in Pyodide must still work.
 - Scattering, clouds, aerosols, shortwave. (Shortwave is a possible later
   extension; nothing here should prevent it.)
-- A climt *component* (a sympl `Stepper`/`DiagnosticComponent` that runs LBL
-  every timestep). LBL is a diagnostic tool here, not a model radiation
-  scheme. Taking a climt state as input is in scope (below); stepping is not.
+- A radiation scheme to step a model with. The component is a sympl
+  `DiagnosticComponent`: it returns heating rates as diagnostics, not as
+  tendencies. (A user can still wrap it with climt's diagnostic-as-tendency
+  adapter; nothing here is designed or tested for that.)
 - Moving the SOCRATES- or CORK-specific parts of the builder
   (`kappa.py`, `sources.py`, `tables.py`, `socrates/`, `cork/`). They stay in
   `scripts/spectral/` and import from `climt.lbl`.
@@ -118,35 +120,78 @@ New:
   choices (H₂O cut-off 25 cm⁻¹ with cut-off subtraction and MT_CKD; CO₂
   100 cm⁻¹ with the χ factor). A mixture helper sums gases by mass fraction,
   as `kappa.py` does.
-- **A column solver** for clear-sky longwave emission without scattering:
-  - input: level or layer p, T, and gas mixing ratios (plain arrays with
-    units stated in the docstring), plus surface temperature and
-    emissivity; also a helper that takes a climt state dict
-    (`air_pressure`, `air_temperature`, `specific_humidity`,
-    `mole_fraction_of_*`) so tour/notebook states can be reused;
-  - per layer: optical depth from the per-gas k at that layer's (p, T) times
-    the gas's column mass;
-  - Schwarzschild integration up and down, with a source function linear in
-    optical depth within a layer (isothermal layers make OLR depend on layer
-    count);
-  - fluxes by angular integration (Gaussian quadrature in μ; the diffusivity
-    approximation 1/μ̄ = 1.66 as an option, because students meet it in the
-    course notes);
-  - outputs: spectral upward/downward flux at every level, OLR, surface
-    downward flux, spectral heating rate, and the TOA spectrum for plotting
-    against Planck curves; also brightness temperature.
+- **A diagnostic component**, e.g. `LineByLineLongwaveRadiation` (name is
+  the builder's call), a sympl `DiagnosticComponent` exported from `climt`
+  like the other components. It lives in `climt/_components/lbl/` and
+  imports `climt.lbl` only when constructed, so `import climt` stays light;
+  constructing it without the extra raises the `pip install climt[lbl]`
+  error. Details in "The component" below.
+- **The column solver** behind it, callable on plain arrays as well (for
+  students who want to see the method without sympl): optical depth per
+  layer from the per-gas k at the layer's (p, T) times the gas's column
+  mass; Schwarzschild integration up and down with a source function
+  linear in optical depth within a layer (isothermal layers make OLR depend
+  on layer count); fluxes by Gaussian quadrature in μ, with the diffusivity
+  approximation 1/μ̄ = 1.66 as an option because students meet it in the
+  course notes.
 - **Gases:** any HITRAN gas `lines.py` knows; the column's defaults and the
   reference case use H₂O, CO₂, O₃, CH₄ and N₂O (the MODTRAN demo's knobs;
   HITRANonline has N₂O, which linepyline lacked). H₂O gets MT_CKD self and
   foreign continua. CO₂–CO₂ and N₂–N₂ CIA are available as options and off
   by default for Earth.
-- **Reuse of computed absorption.** The column keeps per-gas, per-layer k.
+- **Reuse of computed absorption.** The component keeps per-gas, per-layer k
+  from its last call, keyed on the state's p and T.
   Changing only a gas *amount* rescales optical depth and reruns the
   integration (about a second); changing T or p recomputes k. CO₂
   self-broadening depends on its own fraction, so the rescale is exact only
   at fixed fraction — the object either notes this or recomputes when the
   change exceeds a tolerance (builder's call, stated in the docstring).
 - **Planck function** in wavenumber, and brightness temperature.
+
+## The component
+
+**Inputs** — the names climt's CORK and RRTMG components already read, so a
+state built for them (or by `get_default_state`) works unchanged:
+`air_pressure`, `air_pressure_on_interface_levels`, `air_temperature`
+(mid levels), `surface_temperature`, `specific_humidity`, and
+`mole_fraction_of_{carbon_dioxide,ozone,methane,nitrous_oxide}_in_air`.
+Surface emissivity is a constructor argument (scalar, default 1), not a
+state input: CORK's `surface_longwave_emissivity` is per CORK band and does
+not map onto a line-by-line grid. Level temperatures follow climt's
+`get_interface_values` rule, as RRTMG and the Task 9 columns do. Which
+gases are active is a constructor argument (default: the five above); a
+gas listed but absent from the state is an error, not a silent zero.
+Works on any horizontal shape (`"*"`), column by column.
+
+**Spectral dimension.** The line-by-line grid has ~10⁵–10⁶ points, too many
+to return at every level (0.01 cm⁻¹ from 10 to 2500 cm⁻¹ × 51 levels ×
+8 bytes ≈ 100 MB per flux). So the component computes on its fine grid and
+returns spectra averaged onto an **output grid**: a new dimension
+`longwave_wavenumber` with its coordinate in cm⁻¹ (bin centres) and bin
+edges available on the component. Default: 1 cm⁻¹ bins over the computed
+range (MODTRAN's demo resolution). Constructor arguments choose the output
+bin width, and a sub-range at native resolution for zooming into lines
+(e.g. 660–680 cm⁻¹ at the fine grid).
+
+**Diagnostics** (names the builder's call, but they must not collide with
+CORK's or RRTMG's, so the LBL component can run beside either on the same
+state for comparison):
+
+| quantity | dims | units |
+|---|---|---|
+| spectral upwelling flux | interface_levels, *, longwave_wavenumber | W m⁻² (cm⁻¹)⁻¹ |
+| spectral downwelling flux | interface_levels, *, longwave_wavenumber | W m⁻² (cm⁻¹)⁻¹ |
+| spectral heating rate | mid_levels, *, longwave_wavenumber | K day⁻¹ (cm⁻¹)⁻¹ |
+| broadband upwelling / downwelling flux | interface_levels, * | W m⁻² |
+| broadband heating rate | mid_levels, * | K day⁻¹ |
+| OLR | * | W m⁻² |
+| TOA brightness temperature spectrum | *, longwave_wavenumber | K |
+
+The OLR spectrum is the top level of the spectral upwelling flux; the
+component also exposes it as its own diagnostic so a student does not need
+to index levels. Broadband quantities are integrated on the fine grid, not
+from the binned spectra (so they are exact whatever the output bins).
+Spectral heating rates integrate over wavenumber to the broadband rate.
 
 ## Import behaviour
 
@@ -199,6 +244,9 @@ the cost and effect of `isotopologues=[1]`.
   thread or its numpy path, to avoid the race) for H₂O and CO₂ at two
   (p, T) points, with the expected differences named (profile, cut-off,
   χ factor, isotopologues) rather than hidden by a loose tolerance.
+- **Component:** runs on a `get_default_state` state and on a state built
+  for CORK; runs beside CORK in one diagnostic call without name clashes;
+  binned spectra integrate to the broadband outputs.
 - **Column:** OLR and surface downward LW for the reference column against
   RRTMG and CORK (shipped Earth table), and against linepyline's
   `radiative_transfer` on the same profile. Spectral TOA radiance against
@@ -220,7 +268,9 @@ builder's call whether CI executes it in a job that does):
 1. The CO₂ 15 µm band at 1 bar, then zoomed to a few lines; the same lines
    at 0.1 bar and 0.01 bar (broadening).
 2. H₂O: lines vs continuum in the window.
-3. The column: TOA spectrum over Planck curves at 300, 260 and 220 K; OLR.
+3. The column: build a climt state, hand it to the component, plot the OLR
+   spectrum over Planck curves at 300, 260 and 220 K, spectra at a few
+   levels, and the heating-rate profile (log-p axis).
 4. Knobs: CO₂ ×2 and ×4, H₂O ×0.5, surface +2 K; difference spectra and
    ΔOLR.
 
@@ -234,13 +284,19 @@ plot uses a log-pressure axis.
 - Default wavenumber resolution and any pressure-adaptive grid, subject to
   the 0.5 W m⁻² check above.
 - Number of quadrature angles.
-- How the column object handles CO₂ self-broadening on rescale.
+- How the component handles CO₂ self-broadening on rescale.
+- Diagnostic names (no collisions with CORK/RRTMG) and the default output
+  bin width beyond the 1 cm⁻¹ proposal.
 - Which netCDF engine the extra adds.
 - Whether CI executes the example notebook.
 
 ## Calls made by Claude (for Joy to check)
 
-- No sympl component in this work.
+- Diagnostic component, not a tendency component (heating rates as
+  diagnostics); scalar surface emissivity as a constructor argument.
+- Spectra returned on a binned output grid (default 1 cm⁻¹) plus an optional
+  native-resolution sub-range, because full-resolution spectra at every
+  level are ~100 MB per flux.
 - The builder-specific modules stay in `scripts/`.
 - Source function linear in optical depth; Gaussian angles by default with
   the 1.66 diffusivity factor as an option.
