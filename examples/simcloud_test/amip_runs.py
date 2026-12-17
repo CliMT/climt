@@ -51,6 +51,7 @@ from climt import (RRTMGShortwave,
                    DiagnosticAsTendency,
                    Frierson06LongwaveOpticalDepth,
                    GrayLongwaveRadiation,
+                   SurfaceLayerDiagnostics,
                    get_grid,
                    get_default_state)
 
@@ -70,6 +71,8 @@ def set_output_directory(out_dir):
     DAILY_PATH = os.path.join(out_dir, 'daily_means.nc')
     CRASH_PATH = os.path.join(out_dir, 'crash_dump.nc')
     MONTHLY_PATH = os.path.join(out_dir, 'monthly_means.nc')
+    global DAILY_BOX_PATH
+    DAILY_BOX_PATH = os.path.join(out_dir, 'daily_box.nc')
 
 
 set_output_directory(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'amip_run_output'))
@@ -393,6 +396,63 @@ def daily_fields(state, surface_geopotential, extra_fields=()):
     return fields
 
 
+# daily_box.nc (--daily-box): daily means over a lat-lon box, on the lowest --box-levels model levels.
+# Enough for a regional DSE budget offline: DSE = cp T + g z, with z from the hypsometric equation
+# (T, q, p, surface pressure and the dycore's surface geopotential in amip_geography.nc), the
+# advection terms from u, v, omega, and the physics tendencies of temperature that the state holds.
+BOX_LEVEL_FIELDS = [('air_temperature', 'K'), ('specific_humidity', 'kg kg^-1'),
+                    ('eastward_wind', 'm s^-1'), ('northward_wind', 'm s^-1'),
+                    ('lagrangian_tendency_of_air_pressure', 'Pa s^-1'), ('air_pressure', 'Pa'),
+                    ('air_temperature_tendency_from_longwave', 'K day^-1'),
+                    ('air_temperature_tendency_from_shortwave', 'K day^-1'),
+                    ('air_temperature_tendency_from_convection', 'K day^-1')]
+BOX_SURFACE_FIELDS = [('surface_temperature', 'K'), ('surface_air_pressure', 'Pa'),
+                      ('surface_upward_sensible_heat_flux', 'W m^-2'),
+                      ('surface_upward_latent_heat_flux', 'W m^-2'),
+                      ('soil_moisture', 'kg m^-2')]
+
+
+class DailyBox:
+    """Fields function for a PeriodMeans writing daily_box.nc: the box's cells, lowest `levels` levels.
+
+    Also the 2 m temperature and humidity of SurfaceLayerDiagnostics (computed here, on the box only,
+    so the model itself is unchanged) and the downward surface shortwave and longwave."""
+
+    def __init__(self, state, lat_range, lon_range, levels):
+        lat = state['latitude'].values
+        lon = np.mod(state['longitude'].values, 360.0)
+        rows = np.nonzero((lat[:, 0] >= lat_range[0]) & (lat[:, 0] <= lat_range[1]))[0]
+        cols = np.nonzero((lon[0] >= lon_range[0] % 360) & (lon[0] <= lon_range[1] % 360))[0]
+        if len(rows) == 0 or len(cols) == 0:
+            raise SystemExit(f"--daily-box {lat_range} {lon_range} contains no grid cells")
+        self.box = (slice(rows[0], rows[-1] + 1), slice(cols[0], cols[-1] + 1))
+        self.levels = levels
+        self.near_surface = SurfaceLayerDiagnostics()
+        print(f"daily box: lat {lat[rows[-1], 0]:.1f}..{lat[rows[0], 0]:.1f}, "
+              f"lon {lon[0, cols[0]]:.2f}..{lon[0, cols[-1]]:.2f} ({len(rows)}x{len(cols)} cells, "
+              f"{levels} levels) -> {DAILY_BOX_PATH}", flush=True)
+
+    def coordinates(self, state):
+        """Latitude and longitude of the box, for the file."""
+        return {'box_latitude': (state['latitude'].values[self.box], 'degrees_north'),
+                'box_longitude': (state['longitude'].values[self.box], 'degrees_east')}
+
+    def __call__(self, state):
+        out = {}
+        for name, units in BOX_LEVEL_FIELDS:
+            if name in state:
+                out[name] = (state[name].to_units(units).values[(slice(0, self.levels),) + self.box], units)
+        for name, units in BOX_SURFACE_FIELDS:
+            if name in state:
+                out[name] = (state[name].to_units(units).values[self.box], units)
+        out['surface_sw_down'] = (state['downwelling_shortwave_flux_in_air'].to_units('W m^-2').values[0][self.box], 'W m-2')
+        out['surface_lw_down'] = (state['downwelling_longwave_flux_in_air'].to_units('W m^-2').values[0][self.box], 'W m-2')
+        near = self.near_surface(state)
+        out['air_temperature_at_2m'] = (near['air_temperature_at_2m'].to_units('K').values[self.box], 'K')
+        out['specific_humidity_at_2m'] = (near['specific_humidity_at_2m'].to_units('kg kg^-1').values[self.box], 'kg kg-1')
+        return out
+
+
 def eddy_products(state):
     """Products whose monthly means give eddy fluxes after the run, e.g. the
     transient u'v' = mean(uv) - mean(u) mean(v)."""
@@ -501,7 +561,8 @@ class PeriodMeans:
             for name, (total, units) in self.sums.items():
                 n_prev = n_existing
                 if name not in nc.variables:     # new file, or a field added since the file was started
-                    create_variable(nc, name, self.dims, total.shape, units)
+                    dims = self.dims(total.ndim) if callable(self.dims) else self.dims
+                    create_variable(nc, name, dims, total.shape, units)
                     n_prev = 0
                 if n_prev:
                     total = total + nc[name][i].astype(np.float64) * n_prev
@@ -1318,7 +1379,8 @@ class RadiationStateSaver:
 def run(days, nx, ny, radiation='rrtmg', condensation=None, topography='real', restart=False,
         snapshot_hours=0, convection_min_layer=CONVECTION_MIN_LAYER, damped_levels=DAMPED_LEVELS,
         damping_days=DAMPING_DAYS, clouds='simcloud', ocean='data', heat_convergence=None, start_from=None,
-        save_radiation_states=None, save_every_hours=6, save_start_day=None):
+        save_radiation_states=None, save_every_hours=6, save_start_day=None, sst_path=None,
+        daily_box=None, box_levels=12):
     """`restart` continues the run in OUT_DIR; `start_from` starts a new run (day 0,
     outputs cleared) from the state in that file. `save_radiation_states`: a directory for
     RadiationStateSaver's samples, every `save_every_hours` from model month 2 (or from
@@ -1357,7 +1419,9 @@ def run(days, nx, ny, radiation='rrtmg', condensation=None, topography='real', r
     saver = RadiationStateSaver(save_radiation_states, save_every_hours) if save_radiation_states else None
     dycore, boundary = build_components(nx, ny, radiation, condensation, convection_min_layer,
                                         damped_levels, damping_days, clouds=clouds, saver=saver)
-    ocean_surface = build_ocean(ocean, SST_PATH, heat_convergence)
+    ocean_surface = build_ocean(ocean, sst_path or SST_PATH, heat_convergence)
+    if sst_path:
+        print(f"SST from {sst_path}", flush=True)
     coupled = 'deep_ocean_temperature' in ocean_surface.model.input_properties
     surface = build_surface(ocean_surface, radiation)
     scheme = (condensation or 'bolton') if clouds == 'simcloud' else 'sundqvist'
@@ -1387,7 +1451,8 @@ def run(days, nx, ny, radiation='rrtmg', condensation=None, topography='real', r
         if topography != 'real':
             print('note: --topography only applies to a fresh start; a restart keeps the saved one', flush=True)
     else:
-        for old_output in (CHECKPOINT_PATH, LATEST_PATH, SNAPSHOT_PATH, GEOGRAPHY_PATH, DAILY_PATH, MONTHLY_PATH):
+        for old_output in (CHECKPOINT_PATH, LATEST_PATH, SNAPSHOT_PATH, GEOGRAPHY_PATH, DAILY_PATH, MONTHLY_PATH,
+                           DAILY_BOX_PATH):
             if os.path.isfile(old_output):
                 os.remove(old_output)
         if start_from:
@@ -1415,6 +1480,20 @@ def run(days, nx, ny, radiation='rrtmg', condensation=None, topography='real', r
     monthly_means = PeriodMeans(MONTHLY_PATH, monthly_fields,
                                 lambda t: datetime.datetime(t.year, t.month, 1), level_dims)
     snapshots = Snapshots(SNAPSHOT_PATH, snapshot_hours) if snapshot_hours else None
+    box_means = None
+    if daily_box:
+        box = DailyBox(state, daily_box[:2], daily_box[2:], box_levels)
+        box_means = PeriodMeans(DAILY_BOX_PATH, box, lambda t: datetime.datetime(t.year, t.month, t.day),
+                                lambda ndim: ('box_level', 'box_lat', 'box_lon')[3 - ndim:])
+        with open_time_series(DAILY_BOX_PATH, TIME_UNITS) as nc:
+            for name, (values, units) in box.coordinates(state).items():
+                if name not in nc.variables:
+                    for dim, size in zip(('box_lat', 'box_lon'), values.shape):
+                        if dim not in nc.dimensions:
+                            nc.createDimension(dim, size)
+                    var = nc.createVariable(name, 'f8', ('box_lat', 'box_lon'))
+                    var.units = units
+                    var[:] = values
     crash = CrashRecorder()
 
     t0 = walltime.time()
@@ -1438,6 +1517,8 @@ def run(days, nx, ny, radiation='rrtmg', condensation=None, topography='real', r
 
         daily_means.add(state)
         monthly_means.add(state)
+        if box_means is not None:
+            box_means.add(state)
         if snapshots is not None and snapshots.due(state['time']):
             snapshots.write(state)
         if is_checkpoint_time(state['time']):
@@ -1455,6 +1536,8 @@ def run(days, nx, ny, radiation='rrtmg', condensation=None, topography='real', r
 
     daily_means.flush()
     monthly_means.flush()
+    if box_means is not None:
+        box_means.flush()
     check_surface_on_boundary(surface)
     save_checkpoint(state, start_day + days, CHECKPOINT_PATH)
     print(f"Done: {days} days -> {OUT_DIR}", flush=True)
@@ -1507,6 +1590,13 @@ if __name__ == "__main__":
                         help="SimCloud qcl_val, g/kg (--clouds simcloud only); default: SIMCLOUD_QCL_VAL "
                              "in this file, or SimCloud's own default if that is None")
     # test-only: denser sampling and an earlier window, so a 1-day smoke run saves samples
+    parser.add_argument('--sst', default=None, metavar='FILE',
+                        help="monthly SST climatology for --ocean data (DataOcean format: tos(time=12, lat, lon)); "
+                             "default: climt's NOAA OISST 1991-2020 climatology")
+    parser.add_argument('--daily-box', type=float, nargs=4, default=None, metavar=('LAT0', 'LAT1', 'LON0', 'LON1'),
+                        help="write daily_box.nc: daily means over this box on the lowest --box-levels levels")
+    parser.add_argument('--box-levels', type=int, default=12,
+                        help="model levels in daily_box.nc, from the bottom (12: sigma >= ~0.63)")
     parser.add_argument('--save-every-hours', type=int, default=6, help=argparse.SUPPRESS)
     parser.add_argument('--save-start-day', type=int, default=None, help=argparse.SUPPRESS)
     args = parser.parse_args()
@@ -1537,4 +1627,5 @@ if __name__ == "__main__":
         convection_min_layer=args.convection_min_layer, damped_levels=args.damped_levels,
         damping_days=args.damping_days, ocean=args.ocean, heat_convergence=args.heat_convergence,
         start_from=args.start_from, save_radiation_states=args.save_radiation_states,
-        save_every_hours=args.save_every_hours, save_start_day=args.save_start_day)
+        save_every_hours=args.save_every_hours, save_start_day=args.save_start_day, sst_path=args.sst,
+        daily_box=args.daily_box, box_levels=args.box_levels)
