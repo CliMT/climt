@@ -114,7 +114,7 @@ New:
 
 - **A student-facing absorption function**, roughly
   `absorption_coefficient(gas, nu, p, T, vmr=..., background="air",
-  isotopologues="all", cutoff=..., continuum=True)` returning k in
+  isotopologues=[1], cutoff=..., continuum=True)` returning k in
   m² kg⁻¹ (and a cross-section per molecule option, cm² molecule⁻¹, since
   that is what textbooks plot). Defaults follow the builder's per-gas
   choices (H₂O cut-off 25 cm⁻¹ with cut-off subtraction and MT_CKD; CO₂
@@ -235,8 +235,16 @@ default resolution and whether it adapts to pressure (Doppler widths near
 10⁻³ cm⁻¹ at the top; pressure widths near 0.1 cm⁻¹ at the surface) are the
 builder's call, provided the OLR error from the coarser grid is reported
 against a 0.001 cm⁻¹ run of the reference case and is below
-0.5 W m⁻². Defaults to all isotopologues; the example notebook can show
-the cost and effect of `isotopologues=[1]`.
+0.5 W m⁻².
+
+**Isotopologues: the main one by default** (Joy, 2026-12-18: "make the
+default light"). `absorption_coefficient`, the column solver and the
+component default to `isotopologues=[1]` for every gas; `"all"` is an
+argument away. The moved low-level functions (`hitran.fetch_lines`,
+`lines.load_lines`) keep their current signatures, and the builder's
+recipes keep stating `"all"`, so the builder's output does not change. The
+example notebook shows the cost and the effect (e.g. ΔOLR) of `"all"` on the
+reference column; the validation reports OLR at both settings.
 
 ## Validation
 
@@ -303,6 +311,5 @@ plot uses a log-pressure axis.
 - No bundled line data: HITRANonline needs no key, and the cache plus
   offline mode cover classrooms. A class can pre-fill the cache and point
   `CLIMT_HITRAN_DIR` at it.
-- Defaults to all isotopologues, as the builder does.
 - Default gases H₂O, CO₂, O₃, CH₄, N₂O; CIA off by default for Earth.
 - The MLS reference profile is shipped in the package as a small array file.
