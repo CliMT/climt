@@ -31,7 +31,11 @@ coarse nodes.
 
 The loops are chunked by wavenumber: each chunk owns a disjoint range of the
 output and sums its lines in line order, so the result is race-free and
-bit-identical from run to run, whatever the number of threads.
+bit-identical from run to run, whatever the number of threads. Numba's
+workqueue layer gives each thread one contiguous block of loop indices, and
+lines bunch in wavenumber (CO2 near 2350 cm⁻¹ fills one part of 2020-3000
+cm⁻¹), so loop index t runs chunk (t·CHUNK_STRIDE) mod N_CHUNK: each thread's
+block is spread over the whole range.
 
 Units: wavenumbers and widths in cm⁻¹, line intensities in m² kg⁻¹ cm⁻¹,
 k in m² kg⁻¹.
@@ -43,7 +47,8 @@ import numpy as np
 
 SQRT_LN2 = float(np.sqrt(np.log(2.0)))
 RSQRT_PI = float(1.0 / np.sqrt(np.pi))
-N_CHUNK = 64
+N_CHUNK = 256
+CHUNK_STRIDE = 97   # odd, so t -> (t*CHUNK_STRIDE) % N_CHUNK visits every chunk once
 
 CHI_NONE = 0
 CHI_CO2_PH1989 = 1
@@ -146,7 +151,8 @@ def _voigt_at(d, S, aL, aD):
 def _brute(nu0, dnu, n, lc, S, aL, aD, a_air, a_self, kcut, cutoff, ichi, b_co2, b_n2, keep):
     out = np.zeros(n)
     cs = (n + N_CHUNK - 1) // N_CHUNK
-    for c in nb.prange(N_CHUNK):
+    for t in nb.prange(N_CHUNK):
+        c = (np.int64(t) * CHUNK_STRIDE) % N_CHUNK
         i0 = c * cs
         i1 = min(n, i0 + cs)
         if i0 >= i1:
@@ -173,7 +179,8 @@ def _twogrid(nu0, dnu, n, m, lc, S, aL, aD, a_air, a_self, kcut, wcore, cutoff,
 
     # 1. Coarse pass, chunked over coarse nodes. Node k sits at fine index k*m.
     cs = (nc + N_CHUNK - 1) // N_CHUNK
-    for c in nb.prange(N_CHUNK):
+    for t in nb.prange(N_CHUNK):
+        c = (np.int64(t) * CHUNK_STRIDE) % N_CHUNK
         k0 = c * cs
         k1 = min(nc, k0 + cs)
         if k0 >= k1:
@@ -196,7 +203,8 @@ def _twogrid(nu0, dnu, n, m, lc, S, aL, aD, a_air, a_self, kcut, wcore, cutoff,
     #    covers the cut-off edges plus their rounding to coarse nodes.
     radius = cutoff + 3.0 * dc
     fs = (n + N_CHUNK - 1) // N_CHUNK
-    for c in nb.prange(N_CHUNK):
+    for t in nb.prange(N_CHUNK):
+        c = (np.int64(t) * CHUNK_STRIDE) % N_CHUNK
         i0 = c * fs
         i1 = min(n, i0 + fs)
         if i0 >= i1:
