@@ -85,41 +85,40 @@ def test_lcl_pressure_subsaturated():
     assert plcl > 500.0  # sanity bound
 
 
-def test_emanuel_titan_ch4_smoke():
-    """EmanuelConvectionPython runs without error on a Titan-like CH4 atmosphere."""
+def test_emanuel_convects_on_titan_with_methane():
+    """A moist-unstable ~94 K methane column on Titan convects in EmanuelConvectionPython."""
     import numpy as np
     from datetime import timedelta
     from climt import load_atmospheric_properties, reset_atmospheric_properties
     from climt._components.emanuel.pure_python_v3 import EmanuelConvectionPython
+    from climt._core.condensibles import compute_qs, get_condensible_params
 
     load_atmospheric_properties("titan")
     try:
         nlev, ncol = 30, 1
-        # Titan surface ~94 K, tropopause ~70 K, lapse rate ~1 K/km
-        T = np.linspace(94.0, 70.0, nlev).reshape(nlev, ncol)
-        # CH4 specific humidity: ~5% near surface, decreasing with altitude
-        q = np.linspace(0.05, 0.001, nlev).reshape(nlev, ncol)
-        u = np.zeros((nlev, ncol))
-        v = np.zeros((nlev, ncol))
         # Titan surface pressure ~1467 hPa
         p = np.linspace(1467.0, 10.0, nlev).reshape(nlev, ncol)
         ph = np.linspace(1500.0, 5.0, nlev + 1).reshape(nlev + 1, ncol)
-        cbmf = np.zeros(ncol)
-
-        conv = EmanuelConvectionPython()
+        # Dry adiabat from 94 K at the surface, floored at a 70 K tropopause
+        T = np.maximum(94.0 * (p / 1467.0) ** (303.4 / 1040.0), 70.0)
+        # Near-saturated methane in the lowest five levels, dry above
+        q = np.full((nlev, ncol), 1e-6)
+        q[:5] = 0.9 * compute_qs(T, p, get_condensible_params(), 303.4)[:5]
         state = {
             "air_temperature": T,
             "specific_humidity": q,
-            "eastward_wind": u,
-            "northward_wind": v,
+            "eastward_wind": np.zeros((nlev, ncol)),
+            "northward_wind": np.zeros((nlev, ncol)),
             "air_pressure": p,
             "air_pressure_on_interface_levels": ph,
-            "cloud_base_mass_flux": cbmf,
+            "cloud_base_mass_flux": np.zeros(ncol),
         }
-        # Should complete without exception; output values not checked here
-        tendencies, diagnostics = conv.array_call(state, timedelta(minutes=15))
-        assert "air_temperature" in tendencies
-        assert tendencies["air_temperature"].shape == (nlev, ncol)
+        tendencies, diagnostics = EmanuelConvectionPython().array_call(
+            state, timedelta(minutes=15))
+        assert np.all(diagnostics["cloud_base_mass_flux"] > 0)
+        assert np.any(tendencies["air_temperature"] != 0)
+        for out in (*tendencies.values(), *diagnostics.values()):
+            assert np.all(np.isfinite(out))
     finally:
         reset_atmospheric_properties()
 

@@ -58,6 +58,11 @@ class EmanuelConvectionPython(ImplicitTendencyComponent):
     frozen-moist-enthalpy conservation correction. This option adds only the
     convective detrainment source; convective tracer transport (``NTRA``) of
     pre-existing cloud condensate is not included.
+
+    The condensible's properties, the dry-air heat capacity and gas constant
+    (``CPD``, ``RD``) and gravity (``G``) are read from the loaded planet
+    profile when the component is built; a profile loaded afterwards does not
+    change them. The ``CPD``, ``RD`` and ``G`` keywords override the profile.
     """
 
     has_jax_kernel = True
@@ -126,9 +131,12 @@ class EmanuelConvectionPython(ImplicitTendencyComponent):
         self.DTMAX = 0.9
         self.ALPHA = 0.1
         self.DAMP = 0.1
-        self.CPD = 1005.7
-        self.RD = 287.04
-        self.G = 9.8
+        # Dry-air constants and gravity come from the loaded planet profile,
+        # read once here (as the condensible's properties are); keywords
+        # override them below.
+        self.CPD = float(get_constant("heat_capacity_of_dry_air_at_constant_pressure", "J/kg/K"))
+        self.RD = float(get_constant("gas_constant_of_dry_air", "J/kg/K"))
+        self.G = float(get_constant("gravitational_acceleration", "m/s^2"))
         self.DELT0 = 300.0
         # Tuning keywords set the parameters above; everything else (name,
         # tendencies_in_diagnostics, or an unknown keyword, which raises)

@@ -340,7 +340,9 @@ def test_emanuel_fortran_matches_numba_and_jax_with_detrain_on():
     nlev = state["air_temperature"].shape[0]
     ncol = state["air_temperature"].shape[2]
     dt_sec = 900.0
-    comp_py = EmanuelConvectionPython(detrain_condensate=True)
+    # The Fortran init cannot set CPD (its dummy argument Cpd shadows the module's
+    # CPD), so it always runs with 1005.7: pin the Python side to the same.
+    comp_py = EmanuelConvectionPython(detrain_condensate=True, CPD=1005.7, RD=287.04, G=9.8)
     p_sc = comp_py._params
     cond = comp_py._cond
 
