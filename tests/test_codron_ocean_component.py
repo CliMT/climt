@@ -47,11 +47,18 @@ def test_default_state_has_ocean_fields(backend):
 
 
 def test_constructor_defaults_are_case_7b():
+    """Codron's Case 7b, with rho and c from the registry (density_of_sea_water,
+    heat_capacity_of_sea_water) rather than Generic-PCM's 3994."""
     params = CodronOcean()._params
     assert params == OceanParameters()
+    assert params.sea_water_density == get_constant("density_of_sea_water", "kg m^-3")
+    assert params.sea_water_heat_capacity == get_constant("heat_capacity_of_sea_water",
+                                                          "J kg^-1 K^-1")
     assert params == OceanParameters(
-        mixed_layer_depth=50.0, deep_layer_depth=150.0, sea_water_density=1026.0,
-        sea_water_heat_capacity=3994.0, ekman_friction=1e-5, ekman=True, sverdrup=True,
+        mixed_layer_depth=50.0, deep_layer_depth=150.0,
+        sea_water_density=params.sea_water_density,
+        sea_water_heat_capacity=params.sea_water_heat_capacity, ekman_friction=1e-5,
+        ekman=True, sverdrup=True,
         gent_mcwilliams=True, substep_seconds=3600.0, gm_diffusivity=2000.0,
         gm_max_slope=2e-3, gm_vertical_scale=500.0, gm_minimum_stratification=0.25,
         horizontal_diffusivity=8000.0, diffusivity_reference_depth=50.0, diffusion=True,
@@ -67,7 +74,8 @@ def test_runs_in_build_column_model():
     model = climt.build_column_model(state, timestep=HOUR, steppers=[CodronOcean()])
     model.step()
     dts = model.state["surface_temperature"] - ts0
-    expected = 3600 * 100 / (1026 * 3994 * 50)
+    params = OceanParameters()
+    expected = 3600 * 100 / (params.sea_water_density * params.sea_water_heat_capacity * 50)
     # Ts ~ 290 K is stored to a spacing (one ulp) of 5.7e-14 K. Rounding to half
     # an ulp is ~1.6e-11 of the 1.76e-3 K change (1.4e-12 measured), so rtol 1e-12
     # can fail on round-off alone. Compare the change to an absolute 1e-12 K.

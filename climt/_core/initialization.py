@@ -995,7 +995,7 @@ default_values = {
     "runoff_rate": {
         "value": 0.0, "units": "m s^-1", "domain": "land_horizontal"},
     "sea_water_density": {
-        "value": 1.029e3,
+        "constant": "density_of_sea_water",    # the registry's value, read when the state is built
         "units": "kg m^-3",
         "domain": "ocean_horizontal",
     },
@@ -1083,6 +1083,15 @@ def aggregate_input_properties(component_list):
     return combine_component_properties(component_list, "input_properties")
 
 
+def _default_value(entry):
+    """The value of a ``default_values`` entry: its ``"value"``, or, for an entry
+    with ``"constant"``, that constant of the registry in the entry's units (read
+    now, so ``set_constant`` before ``get_default_state`` changes it)."""
+    if "constant" in entry:
+        return get_constant(entry["constant"], entry["units"])
+    return entry["value"]
+
+
 def get_init_diagnostic(name, grid_state):
     """
     Takes in a quantity name. Returns a DiagnosticComponent object which calculates that
@@ -1093,7 +1102,7 @@ def get_init_diagnostic(name, grid_state):
     if name in default_values:
         return ConstantDefaultValue(
             name,
-            default_values[name]["value"],
+            _default_value(default_values[name]),
             default_values[name]["units"],
             dtype=default_values[name].get("dtype", None),
             domain=default_values[name]["domain"],
@@ -1101,7 +1110,7 @@ def get_init_diagnostic(name, grid_state):
     elif name[-20:] == "_on_interface_levels" and name[:-20] in default_values:
         return ConstantDefaultValue(
             name,
-            default_values[name[:-20]]["value"],
+            _default_value(default_values[name[:-20]]),
             default_values[name[:-20]]["units"],
             dtype=default_values[name[:-20]].get("dtype", None),
             domain=default_values[name[:-20]]["domain"] + "_interface",

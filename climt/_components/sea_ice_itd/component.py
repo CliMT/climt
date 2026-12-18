@@ -4,7 +4,7 @@ from datetime import timedelta
 
 import numpy as np
 import sympl
-from sympl import DataArray, Stepper, get_constant
+from sympl import Stepper, get_constant
 
 from ..._core.surface_fluxes import (bulk_flux_derivatives, lowest_level_air_density,
                                      lowest_level_wind_speed)
@@ -38,6 +38,8 @@ TURBULENT = ("surface_upward_sensible_heat_flux", "surface_upward_latent_heat_fl
 AIR = (("air_temperature", "degK"), ("air_pressure", "Pa"),
        ("eastward_wind", "m s^-1"), ("northward_wind", "m s^-1"))
 FROZEN_SNOWFALL_INPUTS = ("snowfall_amount", "precipitation_amount")
+#: Units strings in which a temperature needs no conversion to K.
+KELVIN = ("degK", "K")
 DQSAT_STEP = 0.01   # K, half-width of the centred difference of the saturation humidity
 MECHANICS = ("volume_conserving", "toppaladoddi2023")
 #: TW17's thinning k1 = 0.048 H_eq / t_R, with H_eq = 1.5 m and t_R = 1e6 s (m s-1).
@@ -325,7 +327,9 @@ class ThicknessDistributionSeaIce(Stepper):
         if self._mechanics == "toppaladoddi2023":
             thickness = _safe_ratio(ice.volume, ice.area)
             rate = -(TW17_THINNING + TW17_EXPORT * thickness)
-        new, out = step_columns(ice, forcing, self.bins, p, timestep.total_seconds(),
+        # float(): under unyt, UnytTimeDelta.total_seconds() is a quantity in s.
+        dt = float(timestep.total_seconds())
+        new, out = step_columns(ice, forcing, self.bins, p, dt,
                                 self._coupling_interval, mechanical_growth_rate=rate)
 
         def put(target, value):
@@ -442,12 +446,26 @@ class ThicknessDistributionSeaIce(Stepper):
             return np.transpose(values.T.reshape((n,) + hshape), _order(cdims, dims))
 
         def layer(name):
+            """The layer temperature in K on the sea-ice order, its dims and a function
+            that turns an increment in K into one in the field's own units."""
             quantity = lower_outputs[name]
             dims = tuple(backend.get_dims(quantity))
-            return flat(np.asarray(_values(quantity), dtype=float), dims), dims
+            units = quantity.attrs["units"]
+            values = np.asarray(_values(quantity), dtype=float)
+            if units in KELVIN:
+                return flat(values, dims), dims, lambda increment: increment
+            kelvin = flat(np.asarray(_values(quantity.to_units("degK")), dtype=float), dims)
 
-        t1, t1_dims = layer(SST)
-        t2, t2_dims = layer(DEEP)
+            def in_own_units(increment):
+                # The new temperature in K, converted back, minus the old in its units.
+                new = backend.create_quantity(unflat(kelvin + increment, dims), name, "degK",
+                                              list(dims))
+                return flat(np.asarray(_values(new.to_units(units)), dtype=float),
+                            dims) - flat(values, dims)
+            return kelvin, dims, in_own_units
+
+        t1, t1_dims, t1_units = layer(SST)
+        t2, t2_dims, t2_units = layer(DEEP)
         A = flat(open_water, hdims)
         a = by_column(AREA)
         v = by_column(VOLUME)
@@ -494,7 +512,7 @@ class ThicknessDistributionSeaIce(Stepper):
         for name, increment in updates.items():
             array, dims = last[name]
             last[name] = (array + increment, dims)
-        corrections = {SST: unflat(d1, t1_dims), DEEP: unflat(d2, t2_dims)}
+        corrections = {SST: unflat(t1_units(d1), t1_dims), DEEP: unflat(t2_units(d2), t2_dims)}
         return corrections, updates
 
 
@@ -502,31 +520,33 @@ def initial_sea_ice_state(state, bins=None):
     """Ice-free starting fields for ``ThicknessDistributionSeaIce``.
 
     Open water everywhere (A = 1), no ice or snow, every category at the
-    freezing point (271.35 K), and ``sea_surface_temperature`` set to the
-    state's ``surface_temperature`` (a start from an ocean-only run, whose
-    surface temperature is the SST). Horizontal dims are those of
-    ``surface_temperature``. Returns new DataArrays; the caller adds only the
-    fields the state lacks.
+    freezing point of sea water (``SeaIceParameters().freezing_temperature``,
+    the registry's ``freezing_temperature_of_sea_water``), and
+    ``sea_surface_temperature`` set to the state's ``surface_temperature`` in K
+    (a start from an ocean-only run, whose surface temperature is the SST).
+    Horizontal dims are those of ``surface_temperature``. Returns new
+    quantities of the active sympl backend; the caller adds only the fields
+    the state lacks.
     """
     bins = sinh_bins() if bins is None else bins
+    backend = sympl.get_backend()
     reference = state["surface_temperature"]
+    dims = tuple(backend.get_dims(reference))
     if hasattr(reference, "to_units"):
         reference = reference.to_units("degK")
-    dims = tuple(reference.dims)
     surface = np.array(_values(reference), dtype=float)
     shape = surface.shape
     categories = (bins.n,) + shape
     cat_dims = (CATEGORIES,) + dims
     freezing = SeaIceParameters().freezing_temperature
 
-    def quantity(array, dims, units):
-        return DataArray(array, dims=dims, attrs={"units": units})
-
-    return {
-        OPEN_WATER: quantity(np.ones(shape), dims, "dimensionless"),
-        AREA: quantity(np.zeros(categories), cat_dims, "dimensionless"),
-        VOLUME: quantity(np.zeros(categories), cat_dims, "m"),
-        SNOW: quantity(np.zeros(shape), dims, "m"),
-        BIN_TEMPERATURE: quantity(np.full(categories, freezing), cat_dims, "degK"),
-        SST: quantity(surface, dims, "degK"),
+    fields = {
+        OPEN_WATER: (np.ones(shape), dims, "dimensionless"),
+        AREA: (np.zeros(categories), cat_dims, "dimensionless"),
+        VOLUME: (np.zeros(categories), cat_dims, "m"),
+        SNOW: (np.zeros(shape), dims, "m"),
+        BIN_TEMPERATURE: (np.full(categories, freezing), cat_dims, "degK"),
+        SST: (surface, dims, "degK"),
     }
+    return {name: backend.create_quantity(array, name, units, list(field_dims))
+            for name, (array, field_dims, units) in fields.items()}

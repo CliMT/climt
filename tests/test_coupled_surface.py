@@ -13,10 +13,13 @@ from climt._components.codron_ocean.geometry import build_ocean_grid, to_model_o
 from climt._components.data_ocean._sst_interpolation import _DAYS, mid_month_values
 from climt._core.unyt_backend import UnytBackend, UnytStateContainer
 
-RHO, C, H1, H2 = 1026.0, 3994.0, 50.0, 150.0
+# CodronOcean's rho and c are the registry's sea water; the floor is its freezing point.
+RHO = sympl.get_constant("density_of_sea_water", "kg m^-3")
+C = sympl.get_constant("heat_capacity_of_sea_water", "J kg^-1 K^-1")
+H1, H2 = 50.0, 150.0
 DT = timedelta(minutes=10)
 HOUR = timedelta(hours=1)
-FLOOR = 271.35
+FLOOR = sympl.get_constant("freezing_temperature_of_sea_water", "degK")
 RAD = (
     "downwelling_shortwave_flux_in_air",
     "upwelling_shortwave_flux_in_air",
@@ -539,7 +542,10 @@ def test_last_closure_codron_with_floor():
             floor_seen = max(floor_seen, values(out["ocean_freezing_floor_heat_flux"])[sea].max())
             closures.append(ocean.last_closure)
     assert floor_seen > 0.0, "the freezing floor must bind somewhere"
-    assert all(c is not None and abs(c) <= 1e-9 for c in closures), closures
+    # One ulp of T ~ 300 K (5.7e-14 K) in both layers is rho c (H1 + H2) ulp / 3600 s
+    # = 1.3e-8 W m-2: the closure scatters by ~3e-9 W m-2 as c moves by 1 J kg-1 K-1,
+    # so the old 1e-9 held for c = 3994 by luck. Bound it by that round-off.
+    assert all(c is not None and abs(c) <= 2e-8 for c in closures), closures
 
 
 def test_last_closure_none_without_params():

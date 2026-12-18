@@ -6,16 +6,23 @@ meridional faces and (nlat, nlon) for zonal faces (face i between columns
 i and i+1). Closed faces are handled by multiplying by the open-face masks;
 no Python loops over cells.
 """
-from typing import NamedTuple
+from typing import NamedTuple, Optional
 
 import numpy as np
+from sympl import get_constant
+
+#: Fields that default (None) to climt's constant registry: {field: (name, units)}.
+REGISTRY_DEFAULTS = {
+    "sea_water_density": ("density_of_sea_water", "kg m^-3"),
+    "sea_water_heat_capacity": ("heat_capacity_of_sea_water", "J kg^-1 K^-1"),
+}
 
 
-class OceanParameters(NamedTuple):
+class _OceanParameterFields(NamedTuple):
     mixed_layer_depth: float = 50.0
     deep_layer_depth: float = 150.0
-    sea_water_density: float = 1026.0
-    sea_water_heat_capacity: float = 3994.0
+    sea_water_density: Optional[float] = None
+    sea_water_heat_capacity: Optional[float] = None
     ekman_friction: float = 1e-5
     ekman: bool = True
     sverdrup: bool = True
@@ -30,6 +37,19 @@ class OceanParameters(NamedTuple):
     diffusion: bool = True
     convective_adjustment: bool = True
     minimum_temperature: float = float("-inf")
+
+
+class OceanParameters(_OceanParameterFields):
+    """The ocean's parameters. ``sea_water_density`` and ``sea_water_heat_capacity``
+    given as None (the default) take the registry's ``density_of_sea_water`` and
+    ``heat_capacity_of_sea_water`` when the instance is created."""
+    __slots__ = ()
+
+    def __new__(cls, *args, **kwargs):
+        self = super().__new__(cls, *args, **kwargs)
+        missing = {name: get_constant(*REGISTRY_DEFAULTS[name])
+                   for name in REGISTRY_DEFAULTS if getattr(self, name) is None}
+        return self._replace(**missing) if missing else self
 
 
 # --- face-value reconstruction: the seam for future schemes ---------------

@@ -14,10 +14,11 @@ from climt._components.codron_ocean.kernels import (
 
 A = get_constant("planetary_radius", "m")
 OMEGA = get_constant("planetary_rotation_rate", "s^-1")
-RHO, C = 1026.0, 3994.0
+CASE_7B = OceanParameters()
+# rho and c from the registry (OceanParameters' defaults), not typed copies.
+RHO, C = CASE_7B.sea_water_density, CASE_7B.sea_water_heat_capacity
 H1, H2 = 50.0, 150.0
 DT = 3600.0
-CASE_7B = OceanParameters()
 SLAB = CASE_7B._replace(ekman=False, gent_mcwilliams=False, diffusion=False,
                         convective_adjustment=False)
 OLD_DIAGS = ("ekman", "gent_mcwilliams", "diffusion", "upward_mass_flux")
@@ -122,7 +123,11 @@ def test_floor_clips_and_reports_heat(t1_start):
     if t1_start < 271.4:
         assert np.all(d["floor"][sea] > 0)
     lhs = RHO * C * (H1 * (ts1 - ts) + H2 * (td1 - td)) / DT
-    np.testing.assert_allclose(lhs[sea], (-2000.0 + d["floor"])[sea], rtol=1e-12)
+    # T ~ 271 K is stored to one ulp, 5.7e-14 K, so each layer's change carries that
+    # round-off: rho c (H1 + H2) ulp / DT = 1.3e-8 W m-2, up to 6e-12 of the 569 W m-2
+    # left when the floor binds. rtol 1e-12 passed with c = 3994 by luck; compare to
+    # an absolute bound of that round-off instead.
+    np.testing.assert_allclose(lhs[sea], (-2000.0 + d["floor"])[sea], rtol=0, atol=2e-8)
     assert np.all(d["floor"][~sea] == 0)
 
 

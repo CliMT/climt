@@ -5,6 +5,25 @@ History
 Unreleased
 ----------
 
+* **Changed** — One registry value per physical constant. climt registers
+  (``climt._core.constants.CLIMT_CONSTANTS``) ``heat_capacity_of_sea_water`` =
+  3991.87 J kg⁻¹ K⁻¹ (TEOS-10's cp0; was 3985), ``density_of_sea_water`` = 1026
+  kg m⁻³, ``freezing_temperature_of_sea_water`` = 271.35 K,
+  ``density_of_snow_on_sea_ice`` = 300 kg m⁻³ and
+  ``thermal_conductivity_of_snow_on_sea_ice`` = 0.31 W m⁻¹ K⁻¹ (wind-packed snow
+  on sea ice, distinct from the fresh snow of ``density_of_solid_phase_as_snow``),
+  and sets the melting point of ice, ``freezing_temperature_of_liquid_phase`` (and
+  ``freezing_temperature_of_liquid_water``), to 273.15 K (was sympl's 273.0); this
+  moves the melting point of ``LandIceSurface``, ``SeaIce`` and SecondBEST by
+  0.15 K. ``CodronOcean``'s ``sea_water_density`` and
+  ``sea_water_heat_capacity`` now default to the registry (c was 3994), as do the
+  physical constants of the sea ice's ``SeaIceParameters`` (ice density 916.7 kg
+  m⁻³, conductivity 2.22 W m⁻¹ K⁻¹ and L_f 3.3355 × 10⁵ J kg⁻¹, were 917, 2.17 and
+  3.34 × 10⁵). The default state's ``sea_water_density`` (``SlabSurface``) is the
+  registry's 1026 kg m⁻³ (was 1029). ``ThicknessDistributionSeaIce`` runs under
+  the unyt backend, and ``adjust_below`` reads the ocean's layer temperatures in
+  their own units.
+
 * **New feature** — ``ThicknessDistributionSeaIce``: sea ice with a thickness
   distribution in every sea cell (Toppaladoddi and Wettlaufer), stage 1, without
   drift. Each cell holds open water and 26 thickness categories with their area,

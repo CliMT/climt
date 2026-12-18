@@ -18,6 +18,7 @@ from climt._components.sea_ice_itd.component import flux_derivative  # noqa: E40
 from climt._components.sea_ice_itd.params import SeaIceParameters  # noqa: E402
 from climt._components.simcloud.component import SimCloud, huang_q_sat  # noqa: E402
 from climt._core.surface_fluxes import bulk_fluxes, lowest_level_air_density  # noqa: E402
+from climt._core.unyt_backend import UnytBackend, UnytTimeDelta  # noqa: E402
 
 P = SeaIceParameters()
 B = sinh_bins()
@@ -25,7 +26,7 @@ N = B.n
 TF = P.freezing_temperature
 RHO_I_LF = P.ice_density * P.latent_heat_of_fusion
 RHO_C = P.sea_water_density * P.sea_water_heat_capacity
-SIGMA = 5.670367e-08
+SIGMA = sympl.get_constant("stefan_boltzmann_constant", "W m^-2 K^-4")
 DT = timedelta(minutes=10)
 HOUR = timedelta(hours=1)
 H = ("lat", "lon")
@@ -43,22 +44,36 @@ SST, DEEP = "sea_surface_temperature", "deep_ocean_temperature"
 RESIDUAL = "sea_ice_energy_residual"
 PASS_HEAT = "heat_flux_into_surface_below"
 ICE_FIELDS = (OW, AREA, VOL, SNOW, TCAT, SST)
-K1 = 0.048 * 1.5 / 1e6                     # TW17's thinning, m s-1
-EXPORT = 0.1 / (365.0 * 86400.0)           # 10 % per year, s-1
+# TW17's published mechanics, pinned on purpose: thinning k1 = 0.048 H_eq / t_R (m s-1) and
+# an export of 10 % of the ice per year (s-1).
+K1 = 0.048 * 1.5 / 1e6
+EXPORT = 0.1 / (365.0 * 86400.0)
 K_2M = int(np.searchsorted(B.edges, 2.0, side="right") - 1)
 
 
-@pytest.fixture(autouse=True)
-def dataarray_backend():
-    sympl.set_backend(sympl.DataArrayBackend())
+@pytest.fixture(autouse=True, params=["dataarray", "unyt"])
+def backend(request):
+    """Every test on both state backends (conftest restores the backend afterwards)."""
+    sympl.set_backend(sympl.DataArrayBackend() if request.param == "dataarray"
+                      else UnytBackend())
+    return request.param
+
+
+def _unyt():
+    return isinstance(sympl.get_backend(), UnytBackend)
 
 
 def values(quantity):
     return np.asarray(quantity.values)
 
 
+def _container(array, dims, units, name=""):
+    """A state quantity of the active backend (a string array keeps no units under unyt)."""
+    return sympl.get_backend().create_quantity(np.array(array), name, units, list(dims))
+
+
 def _da(array, dims, units):
-    return sympl.DataArray(np.array(array, dtype=float), dims=dims, attrs={"units": units})
+    return _container(np.array(array, dtype=float), dims, units)
 
 
 def _h(row, units):
@@ -80,8 +95,8 @@ def _state():
         "time": datetime(2000, 1, 1),
         "latitude": _h([75.0] * 4, "degrees_north"),
         "longitude": _h([0.0, 90.0, 180.0, 270.0], "degrees_east"),
-        "area_type": sympl.DataArray(np.array([["sea", "sea", "land", "land_ice"]]), dims=H,
-                                     attrs={"units": "dimensionless"}),
+        "area_type": _container(np.array([["sea", "sea", "land", "land_ice"]]), H,
+                                "dimensionless"),
         "surface_temperature": _h(t_sfc, "degK"),
         SST: _h([TF + 0.02, TF + 0.5, 265.0, 250.0], "degK"),
         DEEP: _h([TF + 0.01, TF + 0.3, 265.0, 250.0], "degK"),
@@ -120,7 +135,8 @@ def _state():
 
 
 def _stack_state():
-    """``_state`` with what BucketHydrology needs on the land column."""
+    """``_state`` with what BucketHydrology needs on the land column. Under unyt the fourth
+    column is land too: LandIceSurface needs DataArrays (as in test_surfaces)."""
     state = _state()
     state.update({
         "surface_material_density": _h([1000.0] * 4, "kg m^-3"),
@@ -128,16 +144,22 @@ def _stack_state():
         "heat_capacity_of_soil": _h([2000.0] * 4, "J kg^-1 degK^-1"),
         "lwe_thickness_of_soil_moisture_content": _h([0.0, 0.0, 0.1, 0.0], "m"),
     })
+    if _unyt():
+        state["area_type"] = _container(np.array([["sea", "sea", "land", "land"]]), H,
+                                        "dimensionless")
+        state["lwe_thickness_of_soil_moisture_content"] = _h([0.0, 0.0, 0.1, 0.1], "m")
     return state
 
 
 def _stack(ocean, ice):
-    return CoupledSurface([
+    surfaces = [
         Surface(ocean, "sea", interval=HOUR, name="ocean"),
         Surface(ice, "sea", over="ocean"),
         Surface(BucketHydrology(), "land", fluxes="model"),
-        Surface(LandIceSurface(), "land_ice"),
-    ])
+    ]
+    if not _unyt():
+        surfaces.append(Surface(LandIceSurface(), "land_ice"))
+    return CoupledSurface(surfaces)
 
 
 def _slab():
@@ -161,7 +183,7 @@ def _row(quantity):
 
 
 def test_flux_derivative_matches_finite_difference():
-    t = np.array([245.0, 262.0, TF, 273.15])
+    t = np.array([245.0, 262.0, TF, P.melting_temperature])
     air_t, air_p, p_s, wind, q_air = 255.0, 99000.0, 101000.0, 8.0, 8e-4
     sat = SimCloud().params
     density = lowest_level_air_density(air_p, air_t)
@@ -259,13 +281,15 @@ def test_initial_state_and_netcdf_round_trip(tmp_path):
     ice = ThicknessDistributionSeaIce()
     first = _stepped(ice, control)
     assert np.all(np.abs(_row(first[RESIDUAL])[SEA]) <= 1e-6)
-    # Write every DataArray to netCDF and read it back.
+    # Write every quantity to netCDF and read it back as the backend's quantities.
     path = tmp_path / "checkpoint.nc"
-    xr.Dataset({name: xr.DataArray(q) for name, q in first.items() if name != "time"}
-               ).to_netcdf(path)
+    backend = sympl.get_backend()
+    xr.Dataset({name: xr.DataArray(values(q), dims=backend.get_dims(q),
+                                   attrs={"units": q.attrs.get("units", "dimensionless")})
+                for name, q in first.items() if name != "time"}).to_netcdf(path)
     with xr.open_dataset(path) as ds:
-        restored = {name: sympl.DataArray(ds[name].values, dims=ds[name].dims,
-                                          attrs=dict(ds[name].attrs)) for name in ds.data_vars}
+        restored = {name: _container(ds[name].values, ds[name].dims, ds[name].attrs["units"])
+                    for name in ds.data_vars}
     restored["time"] = first["time"]
     expected = _stepped(ThicknessDistributionSeaIce(), first)
     again = _stepped(ThicknessDistributionSeaIce(), restored)
@@ -427,3 +451,41 @@ def test_frazil_through_adjust_below():
 def _row_of(array):
     array = np.asarray(array)
     return array.reshape(array.shape[:-2] + (4,))
+
+
+def _below_freezing_layers(state, units):
+    """The ocean's layer temperatures, as ``adjust_below`` gets them, in ``units``: both
+    layers of the open-sea column below T_f."""
+    t1, t2 = _row(state[SST]).copy(), _row(state[DEEP]).copy()
+    t1[1], t2[1] = TF - 0.2, TF - 0.1
+    offset = 273.15 if units == "degC" else 0.0      # the kelvin-to-celsius offset
+    return {SST: _h(t1 - offset, units), DEEP: _h(t2 - offset, units)}
+
+
+def test_adjust_below_reads_layer_temperatures_in_their_units():
+    results = {}
+    for units in ("degK", "degC"):
+        state = _state()
+        ice = ThicknessDistributionSeaIce()
+        ice(state, DT)
+        results[units] = ice.adjust_below(_below_freezing_layers(state, units))
+    (kelvin, kelvin_updates), (celsius, celsius_updates) = results["degK"], results["degC"]
+    assert np.all(_row_of(kelvin[SST])[1] > 0.1)
+    for name in (SST, DEEP):        # an increment in degC is the same as in K
+        np.testing.assert_allclose(_row_of(celsius[name]), _row_of(kelvin[name]),
+                                   rtol=0, atol=1e-9)
+    for name, increment in kelvin_updates.items():
+        np.testing.assert_allclose(_row_of(celsius_updates[name]), _row_of(increment),
+                                   rtol=1e-8, atol=1e-15, err_msg=name)
+
+
+def test_step_takes_the_backend_timedelta():
+    """Under unyt a UnytTimeDelta (total_seconds() in s) steps as a plain timedelta."""
+    timestep = UnytTimeDelta(DT) if _unyt() else DT
+    expected_diagnostics, expected = ThicknessDistributionSeaIce()(_state(), DT)
+    diagnostics, new = ThicknessDistributionSeaIce()(_state(), timestep)
+    for name in expected:
+        np.testing.assert_array_equal(values(new[name]), values(expected[name]), name)
+    for name in expected_diagnostics:
+        np.testing.assert_array_equal(values(diagnostics[name]),
+                                      values(expected_diagnostics[name]), name)

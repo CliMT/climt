@@ -113,6 +113,9 @@ def _land_ice_state(reference=None):
 
 def test_matches_land_ice_columns_reference():
     from datetime import timedelta
+    # The reference was made when the registry's melting point was sympl's 273.0 K;
+    # climt now registers 273.15 K. Pin the reference's value (conftest restores it).
+    sympl.set_constant("freezing_temperature_of_liquid_phase", 273.0, "degK")
     reference = np.load(REFERENCE)
     surface, state = _land_ice_state()
     for name in ('surface_temperature', 'land_ice_column_temperature'):

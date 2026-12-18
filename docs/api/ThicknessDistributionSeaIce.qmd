@@ -116,8 +116,10 @@ initial_sea_ice_state(state, bins=None)
 Ice-free starting fields for ``ThicknessDistributionSeaIce``.
 
 Open water everywhere (A = 1), no ice or snow, every category at the
-freezing point (271.35 K), and ``sea_surface_temperature`` set to the
-state's ``surface_temperature`` (a start from an ocean-only run, whose
-surface temperature is the SST). Horizontal dims are those of
-``surface_temperature``. Returns new DataArrays; the caller adds only the
-fields the state lacks.
+freezing point of sea water (``SeaIceParameters().freezing_temperature``,
+the registry's ``freezing_temperature_of_sea_water``), and
+``sea_surface_temperature`` set to the state's ``surface_temperature`` in K
+(a start from an ocean-only run, whose surface temperature is the SST).
+Horizontal dims are those of ``surface_temperature``. Returns new
+quantities of the active sympl backend; the caller adds only the fields
+the state lacks.

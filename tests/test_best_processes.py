@@ -1,5 +1,6 @@
 import numpy as np
 import pytest
+from sympl import get_constant
 from climt._components.second_best.processes.soil_properties import BestSoilProperties
 
 
@@ -135,7 +136,7 @@ def test_subsurface_freezing_creates_ice_and_warms_toward_freezing():
     st = BestSubsurfaceTransport()
     n = 6
     profiles = {
-        "T": np.full(n, 270.0),        # below freezing (273)
+        "T": np.full(n, 270.0),        # below freezing
         "X_w": np.full(n, 0.2),        # liquid water present
         "X_i": np.zeros(n),
     }
@@ -143,7 +144,9 @@ def test_subsurface_freezing_creates_ice_and_warms_toward_freezing():
     assert np.all(out["X_i"] >= 0.0)
     assert out["X_i"].sum() > 0.0          # some water froze
     assert out["X_w"].sum() < profiles["X_w"].sum()  # liquid decreased
-    assert np.all(out["T"] <= 273.0 + 1e-6)          # cannot exceed freezing here
+    # cannot exceed freezing here: the registry's melting point (273.15 K; was sympl's 273.0)
+    freezing = get_constant("freezing_temperature_of_liquid_phase", "degK")
+    assert np.all(out["T"] <= freezing + 1e-6)
     assert not np.any(np.isnan(out["T"]))
 
 

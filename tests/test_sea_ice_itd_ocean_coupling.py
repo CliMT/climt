@@ -16,27 +16,37 @@ def _flux(t1, tx, params=P, interval=3600.0):
                            params, interval)
 
 
+RHO_C = P.sea_water_density * P.sea_water_heat_capacity
+
+
+def _basal(excess, u_star, params=P):
+    """c_h rho_w c_w u* (T1 - T_f), from the parameters."""
+    return params.ice_ocean_heat_transfer * RHO_C * u_star * excess
+
+
 def test_basal_flux_formula():
-    assert _flux(TF + 0.5, 0.1)[0] == approx(115.30, rel=1e-4)
+    # 115.24 W m-2 with the registry's rho_w = 1026, c_w = 3991.87 (115.30 with 3994).
+    u_star = np.sqrt(0.1 / P.sea_water_density)
+    assert _flux(TF + 0.5, 0.1)[0] == approx(_basal(0.5, u_star), rel=1e-12)
+    assert _flux(TF + 0.5, 0.1)[0] == approx(115.24, rel=1e-4)
 
 
 def test_basal_flux_floor_and_freezing():
-    assert _flux(TF + 0.5, 0.0)[0] == approx(5.84, rel=1e-3)
+    floor = _basal(0.5, P.minimum_friction_velocity)
+    assert _flux(TF + 0.5, 0.0)[0] == approx(floor, rel=1e-12)
     assert _flux(TF, 0.1)[0] == 0.0
     assert _flux(TF - 1.0, 0.1)[0] == 0.0
 
 
 def test_basal_flux_cap():
     p = SeaIceParameters(mixed_layer_depth=0.01)
-    assert _flux(TF + 0.5, 0.1, p)[0] == approx(
-        1026 * 3994 * 0.01 * 0.5 / 3600, rel=1e-12)
-    assert _flux(TF + 0.5, 0.1, p)[0] == approx(5.692, rel=1e-3)
+    assert _flux(TF + 0.5, 0.1, p)[0] == approx(RHO_C * 0.01 * 0.5 / 3600, rel=1e-12)
 
 
 def test_basal_cap_over_ocean_window():
     p = SeaIceParameters(mixed_layer_depth=0.01)
     total = sum(_flux(TF + 0.5, 1.0, p, 86400.0)[0] * 3600 for _ in range(24))
-    budget = 1026 * 3994 * 0.01 * 0.5
+    budget = RHO_C * 0.01 * 0.5
     assert total == approx(budget, rel=1e-12)
     assert total <= budget * (1 + 1e-12)
 
@@ -68,9 +78,14 @@ def test_frazil_new_area_at_h_new():
     f = form_frazil(np.array([1.0]), area, volume, np.array([TF - 0.1]),
                     np.array([TF + 1.0]), bins, P)
     assert bins.edges[6] <= 0.10 < bins.edges[7]
-    assert f.area[0, 6] == approx(0.66898, rel=1e-4)
+    # rho_w c_w H1 (T_f - T1) / (rho_i L_f h_new): 0.66974 with the registry's constants
+    # (0.66898 with 917 kg m-3, 3.34e5 J kg-1 and c_w = 3994).
+    new_area = RHO_C * P.mixed_layer_depth * 0.1 / (
+        P.ice_density * P.latent_heat_of_fusion * P.frazil_thickness)
+    assert f.area[0, 6] == approx(new_area, rel=1e-12)
+    assert f.area[0, 6] == approx(0.66974, rel=1e-4)
     assert f.volume[0, 6] == approx(f.area[0, 6] * 0.10, rel=1e-12)
-    assert f.open_water[0] == approx(0.33102, rel=1e-4)
+    assert f.open_water[0] == approx(1.0 - new_area, rel=1e-12)
     assert f.area.sum() - f.area[0, 6] == 0.0
     assert f.t2[0] == TF + 1.0
 

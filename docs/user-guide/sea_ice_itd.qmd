@@ -263,7 +263,8 @@ $$ {#eq-skin}
 
 with $S_n$ its absorbed shortwave, $R + D(T_{ref} - T_n)$ the rest of the atmosphere's flux
 (next section), $Q = \rho_{liq} L_f s$ the latent heat of liquid snowfall $s$ freezing on the ice,
-and $M_n$ the melt flux, zero below $T_m = 273.15$ K. Below $T_m$ this gives
+and $M_n$ the melt flux, zero below the melting point $T_m$ (273.15 K, climt's
+`freezing_temperature_of_liquid_phase`). Below $T_m$ this gives
 $T_n = (S_n + R + D T_{ref} + Q + K_n T_f)/(D + K_n)$. Where that is above $T_m$, $T_n = T_m$ and
 the surplus $M_n$ melts snow first, then ice from the top. At the base,
 $\rho_i L_f\, \mathrm{d}v_n/\mathrm{d}t = a_n [K_n (T_f - T_n) - F_B]$, with $F_B$ the heat the
@@ -276,7 +277,7 @@ over a year, the heat that melts about 0.2 m of ice. Melt then starts one to two
 The linear profile is also poor in thick ice, which adjusts on $h^2/\kappa \approx 6$ weeks at
 2 m.
 
-Snow falls on the ice wherever the lowest-level air is below `snowfall_temperature` (273.15 K),
+Snow falls on the ice wherever the lowest-level air is below `snowfall_temperature` ($T_m$),
 as the convective plus stratiform precipitation. It arrives as liquid at 0 °C, since climt's
 condensation and convection release only the latent heat of vaporisation, and its freezing
 releases $L_f$ into the bins' balance. `SundqvistCondensation` has an ice phase and releases $L_f$
@@ -397,8 +398,9 @@ the ocean under it gets the atmosphere's stress. Nothing checks that the two agr
 consistent:
 
 - the ice's `mixed_layer_depth`, `deep_layer_depth`, `sea_water_density` and
-  `sea_water_heat_capacity` must equal the ocean's (50 m, 150 m, 1026 kg m⁻³ and
-  3994 J kg⁻¹ K⁻¹ for both by default). With other values frazil and the basal cap use the wrong
+  `sea_water_heat_capacity` must equal the ocean's (50 m, 150 m, and by default both read
+  climt's `density_of_sea_water`, 1026 kg m⁻³, and `heat_capacity_of_sea_water`,
+  3991.87 J kg⁻¹ K⁻¹). With other values frazil and the basal cap use the wrong
   heat content. `sea_ice_energy_residual` does not see this; only a budget of the whole column
   does;
 - `coupling_interval` must equal the ocean's `Surface` interval, in seconds;
@@ -413,14 +415,32 @@ Any field of `SeaIceParameters` can be set by name, for example
 
 ## Parameters
 
-| parameter | default | source |
+The physical constants are not set by the sea ice: each defaults to climt's constant registry
+(`climt.list_available_constants()`), read when the parameters are created, so
+`sympl.set_constant(name, value, units)` before building the component changes it for every
+model that uses it. Scheme parameters have their own defaults.
+
+| parameter | default: registry constant, value | source of the value |
 |---|---|---|
-| `freezing_temperature`, `melting_temperature` | 271.35 K, 273.15 K | Bhatnagar et al. (2026) |
-| `ice_density`, `snow_density` | 917, 300 kg m⁻³ | Generic-PCM |
-| `sea_water_density`, `liquid_water_density` | 1026, 1000 kg m⁻³ | Generic-PCM |
-| `sea_water_heat_capacity` | 3994 J kg⁻¹ K⁻¹ | Generic-PCM, as `CodronOcean` |
-| `ice_conductivity`, `snow_conductivity` | 2.17, 0.31 W m⁻¹ K⁻¹ | Generic-PCM |
-| `latent_heat_of_fusion` | 3.34 × 10⁵ J kg⁻¹ | Generic-PCM |
+| `freezing_temperature` | `freezing_temperature_of_sea_water`, 271.35 K | Bhatnagar et al. (2026) |
+| `melting_temperature` | `freezing_temperature_of_liquid_phase`, 273.15 K | pure water |
+| `ice_density` | `density_of_solid_phase_as_ice`, 916.7 kg m⁻³ | sympl's ice |
+| `snow_density` | `density_of_snow_on_sea_ice`, 300 kg m⁻³ | Generic-PCM |
+| `sea_water_density` | `density_of_sea_water`, 1026 kg m⁻³ | Generic-PCM, as `CodronOcean` |
+| `liquid_water_density` | `density_of_liquid_water`, 1000 kg m⁻³ | sympl |
+| `sea_water_heat_capacity` | `heat_capacity_of_sea_water`, 3991.87 J kg⁻¹ K⁻¹ | TEOS-10's $c_{p0}$, as `CodronOcean` |
+| `ice_conductivity` | `thermal_conductivity_of_solid_phase_as_ice`, 2.22 W m⁻¹ K⁻¹ | sympl's ice |
+| `snow_conductivity` | `thermal_conductivity_of_snow_on_sea_ice`, 0.31 W m⁻¹ K⁻¹ | Generic-PCM |
+| `latent_heat_of_fusion` | `latent_heat_of_fusion`, 3.3355 × 10⁵ J kg⁻¹ | sympl |
+| `snowfall_temperature` | `melting_temperature` | |
+
+Snow on sea ice is a wind-packed snowpack, so it has its own two constants
+(`density_of_snow_on_sea_ice`, `thermal_conductivity_of_snow_on_sea_ice`), distinct from the
+registry's fresh snow (`density_of_solid_phase_as_snow`, 100 kg m⁻³, and
+`thermal_conductivity_of_solid_phase_as_snow`, 0.2 W m⁻¹ K⁻¹) that `LandIceSurface` uses.
+
+| scheme parameter | default | source |
+|---|---|---|
 | `bulk_coefficient` | 0.0011 | the stack's bulk formula (for $D$, whose latent part uses climt's `latent_heat_of_condensation`, as the fluxes the ice is given) |
 | `thickness_diffusivity` ($k_2$) | 5.625 × 10⁻⁸ m² s⁻¹ | @toppaladoddi2023, $t_R = 10^6$ s |
 | `frazil_thickness` ($h_{new}$) | 0.10 m | @toppaladoddi2023 ($H_c$) |
@@ -433,7 +453,6 @@ Any field of `SeaIceParameters` can be set by name, for example
 | `snow_albedo_visible`, `snow_albedo_near_infrared` | 0.95, 0.56 | Generic-PCM's spectral rule, 5778 K Planck weights |
 | `snow_cover_depth` | 0.05 m | Generic-PCM |
 | `visible_fraction` | 0.49 | the same Planck weights |
-| `snowfall_temperature` | 273.15 K | |
 | `minimum_thickness`, `minimum_area` | 1 mm, 10⁻¹² | numerical: a bin thinner than 1 mm, or smaller in area, melts out |
 | `albedo_scheme` | `"b26"` | `"tmw23"`: the tanh form of @toppaladoddi2023 |
 

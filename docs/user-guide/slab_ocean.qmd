@@ -209,7 +209,8 @@ so the default configuration is byte-for-byte backward compatible.
 | diag (Ekman) | `ekman_pumping` | `[*]` | `m s^-1` |
 
 The sea-water heat capacity used in the Ekman term is the registered constant
-`heat_capacity_of_sea_water` (3985 J kg⁻¹ K⁻¹).
+`heat_capacity_of_sea_water` (3991.87 J kg⁻¹ K⁻¹, TEOS-10's $c_{p0}$). The default state's
+`sea_water_density` is the registered `density_of_sea_water` (1026 kg m⁻³).
 
 ## Examples
 

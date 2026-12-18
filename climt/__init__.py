@@ -1,6 +1,4 @@
 # -*- coding: utf-8 -*-
-import sympl
-
 from ._components import (
     BergerSolarInsolation,
     BucketHydrology,
@@ -72,14 +70,15 @@ from ._core import (
     reset_atmospheric_properties,
     mass_to_volume_mixing_ratio,
     numpy_version_of,
+    register_climt_constants,
     set_constants_from_dict,
     show_versions,
 )
 
 
-sympl.set_constant("top_of_model_pressure", 20.0, "Pa")
-sympl.set_constant("von_karman_constant", 0.4, "dimensionless")
-sympl.set_constant("heat_capacity_of_sea_water", 3985.0, "J/kg/degK")
+# climt's own constants (sea water, the melting point of ice, snow on sea ice, ...);
+# the table is climt._core.constants.CLIMT_CONSTANTS.
+register_climt_constants()
 
 __all__ = (
     get_default_state,
