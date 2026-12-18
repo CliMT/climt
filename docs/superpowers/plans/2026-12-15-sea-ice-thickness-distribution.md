@@ -85,6 +85,30 @@ helpers. climt-fv's FFSL sweep moves ice along thickness if it passes the gate i
    TMW23's solver. EW09's own Table S1 is in its SI, which is not on disk. Only the published
    data values are used, not the solver's GPL code.
 
+## Interface amendments (2026-12-18)
+
+Checked against `develop` (b8066efb), `feature/ocean-ladder` (f6698d71), `chore/style-refactor`
+and climt-fv v0.2.0 before Task 1.
+
+1. `climt._core.solve_tridiagonal(lower, diag, upper, rhs)` and
+   `climt._components.simcloud.component.huang_q_sat(temperature, air_pressure, P)` are unchanged on
+   every branch. Tasks 1–3 use them as written.
+2. climt-fv: the 1-D FFSL API is unchanged from v0.1.0 to v0.2.0. Task 2 Step 0 now only checks
+   the existing editable install.
+3. `feature/ocean-ladder` (which contains `feature/codron-ocean`) moved the bulk formula into
+   `climt._core.surface_fluxes` (`bulk_fluxes`, `bulk_flux_derivatives`,
+   `lowest_level_air_density`, `TURBULENT_FLUX_DERIVATIVE`), with the Huang q_sat derivative by
+   a ±0.01 K centred difference as in `LandIceSurface._linearised_fluxes`. `flux_derivative` moves
+   from Task 3 to Task 6 and is built on those helpers; Task 6 Step 0 merges `feature/ocean-ladder`
+   (replacing Task 8 Step 1's merge of `feature/codron-ocean`).
+4. `feature/ocean-ladder` also couples every surface type through one `CoupledSurface`
+   (1fe88e8e), supports stacked surfaces, sea ice over ocean, with pass-down forcing and
+   `adjust_below` (3e20ed5e), refuses a model that computes its own turbulent fluxes unless
+   `fluxes='model'`, and makes every skin implicit (98eeaf74, 55244291). Tasks 4, 6 and 8 were
+   written for an exchange done in the driver. Before Task 4 they must be re-planned so that
+   `ThicknessDistributionSeaIce` is the upper surface of a stack over `CodronOcean`. That is a
+   design change, so it is left for Joy and not made here.
+
 ## Review Focus
 
 1. A checkpoint written by the control (no ice fields, has `freezing_floor_heating`) must start
@@ -252,11 +276,15 @@ git commit -m "feat(sea-ice-itd): thickness bins and volume-conserving mechanics
     `face_rate` (default `face_rates(...)` from the pre-source state); `spread_thickness`; `rebin`.
     `opened` sums all three routes.
 
-- [ ] **Step 0: Install climt-fv into both environments**
+- [ ] **Step 0: Check climt-fv is importable in both environments**
 
-Run: `conda run -n climt pip install -e /Users/joymonteiro/github/climt-fv --no-deps && conda run -n climt-dev pip install -e /Users/joymonteiro/github/climt-fv --no-deps`
-Then: `conda run -n climt python -c "import climt_fv; print(climt_fv.__version__)"`
-Expected: `0.1.0.dev0`.
+climt-fv is already installed editable in `climt` and `climt-dev` from `~/github/climt-fv`
+(amended 2026-12-18; do not reinstall: that working tree is on another branch, but it is an
+ancestor of tag v0.2.0 and `transport.py`, `reconstruct.py`, `limiters.py` and
+`grids/cartesian.py` are identical to v0.2.0, so `ffsl_sweep` and `CartesianGrid` have the
+v0.1.0/v0.2.0 signatures used below).
+Run: `conda run -n climt python -c "import climt_fv; print(climt_fv.ffsl_sweep, climt_fv.CartesianGrid)"`
+and the same in `climt-dev`. Expected: both print without error.
 
 - [ ] **Step 1: Write the failing tests** in `tests/test_sea_ice_itd_transport.py`.
 
@@ -346,12 +374,10 @@ git commit -m "feat(sea-ice-itd): transport along thickness with climt-fv FFSL"
     `snow_cover_depth=0.05`, `visible_fraction=0.49`, `minimum_thickness=1e-3`,
     `minimum_area=1e-12`, `snowfall_temperature=273.15`, `albedo_scheme="b26"`.
   - `net_downward_fluxes(sw_down, sw_up, lw_down, lw_up, sensible, latent) -> (net, shortwave)`.
-  - `flux_derivative(t_ref, air_temperature, air_pressure, surface_pressure, wind_speed, params) -> D`
-    (W m⁻² K⁻¹): 4σT_ref³ + ρ_a c_p C|U| + ρ_a L_v C|U|·∂q_sat/∂T, with ρ_a = p_air/(R_d·T_air) as
-    in `BucketHydrology`, and ∂q_sat/∂T a centred difference (±0.01 K) of
-    `huang_q_sat(T, p_s, SimCloud().params)` (`climt._components.simcloud.component`): the formula
-    `SurfaceSpecificHumidity` uses inside the dycore to set q_s from `surface_temperature` every
-    step. Constants from `sympl.get_constant`.
+  - (`flux_derivative` moved to Task 6, amended 2026-12-18: on `feature/ocean-ladder` the bulk
+    formula and its derivative live in `climt._core.surface_fluxes` (`bulk_flux_derivatives`,
+    `lowest_level_air_density`, `TURBULENT_FLUX_DERIVATIVE`), which this branch gets only at the
+    Task 8 merge. The thermodynamics here takes D as an argument and needs nothing else.)
   - `split_shortwave(shortwave, fractions, albedo) -> (ncol, K)`: S_k = S·(1 − α_k)/(1 − ᾱ),
     ᾱ = Σ fractions·albedo; column 0 is open water, K = N + 1.
   - `bin_albedos(thickness, snow_depth, params) -> (visible, near_infrared)` and
@@ -392,9 +418,6 @@ def test_tmw23_albedo_option():             # albedo_scheme='tmw23': h → 0 giv
 
 def test_split_shortwave_exact():            # random fractions summing to 1: Σ f·S_k == S to 1e-12; open water absorbs most
 def test_split_shortwave_edge_cases():       # Review Focus 4: S = 0 → zeros; all-snow ᾱ = 0.95 exact; zero-area surfaces finite
-def test_flux_derivative_matches_finite_difference():
-    # LW + bulk SH + bulk LH written out in the test (BucketHydrology's formulae, huang_q_sat);
-    # central difference at ±0.01 K agrees with D within 5 %
 def test_surface_balance_closes():           # below T_m: S + R + D(T_ref-T) + Q + K(T_f-T) == 0 to 1e-9; at T_m: equals melt_flux ≥ 0
 def test_thin_ice_surface_near_freezing():   # h = 1 cm, T_ref = 240 K, R = -100 W/m2 → |T - T_f| < 1 K
 def test_thermo_energy_exact():
@@ -416,7 +439,7 @@ Expected: FAIL on import.
 - [ ] **Step 4: Run and see them pass**
 
 Run: `conda run -n climt python -m pytest tests/test_sea_ice_itd_thermodynamics.py -q`
-Expected: 11 passed.
+Expected: 10 passed.
 
 - [ ] **Step 5: Commit**
 
@@ -607,6 +630,16 @@ git commit -m "feat(sea-ice-itd): column step with exact energy closure"
     caller adds only the fields the state lacks.
   - Exported from `climt`: `ThicknessDistributionSeaIce`, `initial_sea_ice_state`.
 
+- [ ] **Step 0 (amended 2026-12-18): Merge `feature/ocean-ladder`** (`git merge --no-ff
+  feature/ocean-ladder`; it contains `feature/codron-ocean`). Add to `component.py`
+  `flux_derivative(t_ref, air_temperature, air_pressure, surface_pressure, wind_speed, params) -> D`
+  (W m⁻² K⁻¹) = 4σT_ref³ + the sum of `bulk_flux_derivatives(wind_speed,
+  lowest_level_air_density(air_pressure, air_temperature), dq_sat, bulk_coefficient=params.bulk_coefficient,
+  latent_heat=params.latent_heat_of_vaporization)`, dq_sat the ±0.01 K centred difference of
+  `huang_q_sat(T, p_s, SimCloud().params)` as in `LandIceSurface._linearised_fluxes`. Test:
+  `test_flux_derivative_matches_finite_difference` (LW + `bulk_fluxes` SH + LH with huang_q_sat,
+  central difference at ±0.01 K agrees with D within 5 %).
+
 - [ ] **Step 1: Write the failing tests.** Build the state by hand (helper `_state()`): 4 columns
   (sea with 2 m ice and 5 % leads, open sea, land, land_ice), 2 model levels, realistic winter
   fluxes.
@@ -736,8 +769,8 @@ git commit -m "exp(sea-ice-itd): single-column V4, V5 and convergence"
   `check_sane`), `amip_codron` (`LandIceColumns`, `surface_field`, `COUPLING_STEPS`),
   `SurfaceForcingAccumulator`.
 
-- [ ] **Step 1: Merge the ocean** — `git merge --no-ff feature/codron-ocean`. It contains develop,
-  so this adds only the ocean. Run:
+- [ ] **Step 1: Merge the ocean** — done in Task 6 Step 0 (amended 2026-12-18: `feature/ocean-ladder`,
+  which contains `feature/codron-ocean`); merge it again here only if it has moved. Run:
   `conda run -n climt python -m pytest tests/test_codron_ocean_*.py tests/test_sea_ice_itd_*.py -q`.
   Expected: all pass. (Known failures in `climt`, unrelated: `test_jax_dispatch.py` on Metal and
   `test_dev_env_scripts::test_verify_json_output_and_exit_status_follow_required_checks`.)
