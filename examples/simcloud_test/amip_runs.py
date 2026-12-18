@@ -409,7 +409,7 @@ BOX_LEVEL_FIELDS = [('air_temperature', 'K'), ('specific_humidity', 'kg kg^-1'),
 BOX_SURFACE_FIELDS = [('surface_temperature', 'K'), ('surface_air_pressure', 'Pa'),
                       ('surface_upward_sensible_heat_flux', 'W m^-2'),
                       ('surface_upward_latent_heat_flux', 'W m^-2'),
-                      ('soil_moisture', 'kg m^-2')]
+                      ('lwe_thickness_of_soil_moisture_content', 'm')]
 
 
 class DailyBox:
@@ -439,9 +439,12 @@ class DailyBox:
 
     def __call__(self, state):
         out = {}
+        level_dims = state['air_temperature'].dims
         for name, units in BOX_LEVEL_FIELDS:
             if name in state:
-                out[name] = (state[name].to_units(units).values[(slice(0, self.levels),) + self.box], units)
+                # the convection tendency comes as (lat, lon, mid_levels); slice every field as (mid_levels, lat, lon)
+                values = state[name].transpose(*level_dims).to_units(units).values
+                out[name] = (values[(slice(0, self.levels),) + self.box], units)
         for name, units in BOX_SURFACE_FIELDS:
             if name in state:
                 out[name] = (state[name].to_units(units).values[self.box], units)
