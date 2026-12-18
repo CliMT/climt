@@ -141,7 +141,7 @@ class EmanuelConvectionPythonComponent(ImplicitTendencyComponent):
         self._Rcond = get_constant("gas_constant_of_vapor_phase", "J/kg/degK")
         self._Lv = get_constant("latent_heat_of_condensation", "J/kg")
         self._rho_condensible = get_constant("density_of_liquid_phase", "kg/m^3")
-        self._Cl = get_constant("specific_enthalpy_of_vapor_phase", "J/kg")
+        self._Cl = get_constant("heat_capacity_of_condensible_liquid", "J/kg/K")
 
         # Create the internal logic object
         self._python_scheme = EmanuelConvectionPythonV2(

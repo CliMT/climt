@@ -11,6 +11,7 @@ from sympl import (
 from ..._core import bolton_q_sat, ensure_contiguous_state
 
 from ..._core.atmospheric_properties import get_active_condensible
+from ..._core.condensibles import get_condensible_params
 from ..._core.fortran import load_extension, unavailable_error
 
 _emanuel_convection = load_extension("_emanuel_convection")
@@ -262,13 +263,17 @@ class EmanuelConvection(ImplicitTendencyComponent):
         self._Cpd = get_constant(
             "heat_capacity_of_dry_air_at_constant_pressure", "J/kg/degK"
         )
-        self._Cpv = get_constant("heat_capacity_of_vapor_phase", "J/kg/degK")
         self._Rdair = get_constant("gas_constant_of_dry_air", "J/kg/degK")
-        self._Rcond = get_constant("gas_constant_of_vapor_phase", "J/kg/degK")
-        self._Lv = get_constant("latent_heat_of_condensation", "J/kg")
+        # The condensible's constants are the ones EmanuelConvectionPython
+        # uses (Emanuel's CPV = 1870 and CL = 2500 for water), so both
+        # schemes see the same thermodynamics.
+        cond = get_condensible_params()
+        self._Cpv = cond.CPV
+        self._Cl = cond.CL
+        self._Rcond = cond.RV
+        self._Lv = cond.LV0
+        self._rho_condensible = cond.ROWL
         self._Lf = float(get_constant("latent_heat_of_fusion", "J/kg"))
-        self._rho_condensible = get_constant("density_of_liquid_phase", "kg/m^3")
-        self._Cl = get_constant("specific_enthalpy_of_vapor_phase", "J/kg")
         # Fix: Pass min_conv_layer for MINORIG
         _emanuel_convection.init_emanuel_convection(
             self._min_conv_layer,  # MINORIG
