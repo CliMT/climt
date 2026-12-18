@@ -76,6 +76,7 @@ website:
             - user-guide/socrates.qmd
             - user-guide/gray_radiation.qmd
             - user-guide/emanuel_convection.qmd
+            - user-guide/rain_earth_titan.qmd
             - user-guide/dry_convective_adjustment.qmd
             - user-guide/simple_boundary_layer.qmd
             - user-guide/grid_scale_condensation.qmd

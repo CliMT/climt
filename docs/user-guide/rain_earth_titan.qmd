@@ -1,0 +1,362 @@
+---
+title: "Falling precipitation on Earth and Titan"
+bibliography: ../../references.bib
+---
+
+The Emanuel convection scheme [@emanuel1991; @emanuel1999] lets
+precipitation fall through an unsaturated downdraft, where some of it
+evaporates. The rest reaches the ground. This page derives the two numbers
+that control that process, a fall speed and an evaporation coefficient,
+from the physics of single drops. It then shows what they become on Titan,
+where the rain is liquid methane, and how climt sets them for any planet.
+
+**The core in one paragraph.** The scheme describes falling rain with a
+fall speed $\omega$ (in Pa/s) and an evaporation coefficient AFAC (in
+s⁻¹). Both are averages over a drop size distribution of a single-drop law:
+
+- **Fall speed:** drag balances weight.
+- **Evaporation:** heat conduction and vapour diffusion limit how fast a drop loses mass.
+
+The "rain or snow" switch at the freezing temperature only chooses
+which pair is used. Titan's drops are liquid methane–nitrogen and fall at about
+6–9 Pa/s, because $\omega = \rho_a g w$ and Titan's gravity is 7× weaker.
+AFAC needs almost no change. Rain therefore evaporates within a pressure
+depth about 8× shallower than on Earth.
+
+## Symbols
+
+| symbol | meaning | units |
+|---|---|---|
+| $q_r$ | rain mixing ratio in the downdraft shaft (`WATER` in the code) | kg/kg |
+| $\omega$ | fall speed of rain in pressure units (`OMTRAIN`, `OMTSNOW`) | Pa/s |
+| $w$ | fall speed in height units | m/s |
+| $F_r$ | mass flux of rain through a level, $F_r = \omega q_r / g$ | kg m⁻² s⁻¹ |
+| $g$ | gravitational acceleration | m s⁻² |
+| $\rho_a$, $\rho_l$ | density of air, of the liquid condensate | kg m⁻³ |
+| $\Delta\rho$ | $\rho_l - \rho_a$ | kg m⁻³ |
+| $\sigma$ | surface tension of the liquid condensate | N m⁻¹ |
+| $D$ | drop diameter | m |
+| $C_D$ | drag coefficient | – |
+| $S$ | saturation ratio of the air, $e/e_s$; $1-S$ is the subsaturation | – |
+| $e$, $e_s$ | vapour pressure, saturation vapour pressure | Pa |
+| $q_s$ | saturation specific humidity | kg/kg |
+| $p$ | pressure (in hPa where noted, as in the code) | Pa |
+| $L$ | latent heat of condensation | J kg⁻¹ |
+| $R_v$ | gas constant of the vapour, $R^*/M$ ($M$ the molar mass) | J kg⁻¹ K⁻¹ |
+| $c_{pv}$, $c_l$ | heat capacity of the vapour, of the condensate | J kg⁻¹ K⁻¹ |
+| $K$ | thermal conductivity of air | W m⁻¹ K⁻¹ |
+| $D_v$ | diffusivity of the vapour in air | m² s⁻¹ |
+| $f_v$ | ventilation factor: how much airflow past a falling drop speeds its evaporation | – |
+| $N(D)$ | number of drops per unit volume per unit diameter | m⁻⁴ |
+| $N_0$, $\lambda$ | intercept and slope of $N(D) = N_0 e^{-\lambda D}$ | m⁻⁴, m⁻¹ |
+| $\sigma_s$ | fraction of precipitation falling through unsaturated air (`SIGS` = 0.12) | – |
+
+## What the scheme does with rain
+
+In the downdraft shaft, rain falls at a constant $\omega$ and evaporates
+at a rate $E$ per unit mass of air, in kg kg⁻¹ s⁻¹. The rain flux
+therefore changes with pressure as
+
+$$
+\frac{\mathrm d(\omega q_r)}{\mathrm d p} = -\sigma_s E,
+\qquad
+E = \mathrm{AFAC}\,\sqrt{q_r},
+\qquad
+\mathrm{AFAC} = \mathrm{COEFF}\,
+\frac{p_\text{hPa}\,(q_s - \bar q)}{10^4 + 2\times10^3\,p_\text{hPa}\,q_s}.
+$$ {#eq-shaft}
+
+Here $\bar q$ is the mean of the environmental and downdraft humidities.
+`COEFF` is `COEFFR` = 1 for rain and `COEFFS` = 0.8 for snow. Dividing the
+numerator and denominator by $p\,q_s$ shows what AFAC depends on:
+
+$$
+\mathrm{AFAC} = \mathrm{COEFF}\,\frac{1 - S}{2\times10^3 + 10^4/(p_\text{hPa}\,q_s)} .
+$$ {#eq-afac}
+
+Because $\omega$ and AFAC are constant within a layer, @eq-shaft can be
+solved exactly. Writing it for $\sqrt{q_r}$ gives
+$\mathrm d\sqrt{q_r}/\mathrm dp = \sigma_s\,\mathrm{AFAC}/(2\omega)$. So
+$\sqrt{q_r}$ falls linearly with pressure, and the rain is gone after a
+pressure depth
+
+$$
+\Delta p_\text{evap} = \frac{2\sqrt{\omega\, g\, F_r}}{\sigma_s\,\mathrm{AFAC}} .
+$$ {#eq-depth}
+
+In words: rain that falls slowly, and carries little mass, evaporates
+over a shallow layer. The next three sections derive $\omega$ and AFAC.
+
+## What sets the fall speed
+
+A drop stops accelerating when drag equals its weight:
+
+$$
+\tfrac12 C_D\, \rho_a w^2 \, \tfrac{\pi}{4}D^2 = \tfrac{\pi}{6} D^3 \Delta\rho\, g
+\quad\Longrightarrow\quad
+w = \sqrt{\frac{4\,\Delta\rho\, g\, D}{3\,\rho_a C_D}} .
+$$
+
+Large drops flatten and then break up. Rayleigh–Taylor instability of the
+drop's lower surface sets the largest stable size, about
+$D_\text{max} \approx \pi\sqrt{\sigma/(\Delta\rho\, g)}$ [@loftus2021, Eq. 36].
+At that size $w_\text{max} \approx 2(\sigma\Delta\rho\, g)^{1/4}\rho_a^{-1/2}$
+[@loftus2021, Sec. 3.3]. The scheme measures fall speed in pressure units,
+$\omega = \rho_a g w$, so for drops near the breakup size
+
+$$
+\omega_\text{max} \approx 2\, g^{5/4}\, \rho_a^{1/2}\, (\sigma\Delta\rho)^{1/4} .
+$$ {#eq-omega}
+
+To put it another way: weaker gravity slows the drop in metres per second,
+and it also shrinks the pressure difference across each metre fallen. That
+is why Titan's rain is so slow in pressure units.
+
+Full drag calculations, using the drag law and drop shape of
+@loftus2021 [Eqs. 2, 6–8], give these speeds. The calculations are in
+`scripts/experiments/rain_evaporation_physics.py`, for near-surface air
+(Earth 850 hPa and 285 K; Titan 1400 hPa and 92 K):
+
+| $D$ (mm) | Earth $w$ (m/s) | Earth $\omega$ (Pa/s) | Titan $w$ (m/s) | Titan $\omega$ (Pa/s) |
+|---|---|---|---|---|
+| 1 | 4.0 | 41 | 0.51 | 3.4 |
+| 2 | 6.7 | 68 | 0.85 | 5.7 |
+| 4 | 9.3 | 94 | 1.22 | 8.3 |
+| 9 | 9.8 | 100 | 1.48 | 10.0 |
+
+These numbers check out against measurements and earlier work:
+
+- **Earth:** within 5% of the measured speeds [@gunn1949].
+- **Titan:** the 9 mm drop's 1.48 m/s agrees with @lorenz1993, who gives 1.6 m/s for the largest drops.
+- **Bulk value:** averaged over the drop masses of a Marshall–Palmer distribution [@marshall1948] carrying 10 kg m⁻² h⁻¹, $\omega$ is 53 Pa/s on Earth, against Emanuel's `OMTRAIN` = 50 Pa/s, and 6.6–8.5 Pa/s on Titan.
+
+Titan's drops up to 2 mm, and the mass-weighted mean, fall more slowly than
+snowflakes do on Earth (about 1 m/s). Only the largest drops, about 1 cm
+across, are a little faster.
+
+**How climt sets the fall speeds.** `EmanuelConvectionPython` and
+`EmanuelConvection` take Emanuel's Earth values (50 Pa/s for rain, 5.5 Pa/s
+for snow) and carry them to the loaded planet with `emanuel_fall_speeds`.
+
+- **Rain** uses the scaling of @eq-omega, with $g$, the near-surface air
+  density, and the condensate's density and surface tension taken from the
+  planet's profile.
+- **Snow** is assumed to be particles of Earth's size and density in the same
+  drag regime, so $\omega_\text{snow} \propto g^{3/2}\rho_a^{1/2}$. This is a
+  conjecture: ice habits on other planets are not known.
+
+On Earth both factors are exactly 1. Passing `OMTRAIN` or `OMTSNOW` (or
+`speed_water_droplets` and `speed_snow` to the Fortran scheme) overrides
+the defaults. The defaults on the built-in profiles are:
+
+| profile | `OMTRAIN` (Pa/s) | `OMTSNOW` (Pa/s) |
+|---|---|---|
+| Earth | 50.0 | 5.5 |
+| TRAPPIST-1e | 45.7 | 4.9 |
+| Titan | 5.0 | 0.58 |
+| Mars | 1.3 | 0.14 |
+
+The scaling uses the large-drop limit, so on Titan it is 25–40% below the
+spectrum-averaged values above. That gap is smaller than the uncertainty
+in Titan's drop size distribution.
+
+## What sets the evaporation coefficient
+
+A drop at saturation ratio $S$ loses mass at
+
+$$
+\frac{\mathrm dm}{\mathrm dt} = \frac{2\pi D f_v (S - 1)}{F_k + F_d},
+\qquad
+F_k = \Big(\frac{L}{R_v T} - 1\Big)\frac{L}{K T},
+\qquad
+F_d = \frac{R_v T}{D_v\, e_s(T)}
+$$ {#eq-maxwell}
+
+[@rogers1989, Ch. 7]. The two terms in the denominator are resistances:
+
+- $F_k$ comes from conducting heat to the drop, which cools as it evaporates.
+- $F_d$ comes from diffusing vapour away from it.
+
+The ventilation factor $f_v$ follows @beard1971:
+$f_v = 0.78 + 0.308\,\mathrm{Sc}^{1/3}\mathrm{Re}^{1/2}$ for large drops.
+$\mathrm{Re}$ is the drop's Reynolds number and $\mathrm{Sc}$ the Schmidt
+number of the vapour in air.
+
+Integrate @eq-maxwell over a Marshall–Palmer distribution with fixed $N_0$.
+Its rain content is $\rho_a q_r = \pi\rho_l N_0/\lambda^4$, so
+$\lambda \propto q_r^{-1/4}$. Ignoring ventilation, the evaporation rate is
+
+$$
+E = (1 - S)\;\frac{2\,(\pi N_0/\rho_l)^{1/2}\,\rho_a^{-1/2}}{F_k + F_d}\;\sqrt{q_r} .
+$$ {#eq-bulk}
+
+Compare @eq-bulk with @eq-afac term by term:
+
+- **$\sqrt{q_r}$:** this is what a Marshall–Palmer distribution with fixed $N_0$ gives.
+- **The constant $2\times10^3$:** this stands for $F_k$, which depends only weakly on temperature.
+- **The term $10^4/(p_\text{hPa} q_s)$:** this stands for $F_d$. Since $p\,q_s \approx \varepsilon e_s$ (with $\varepsilon = R_d/R_v$), it is proportional to $1/e_s$. This drops the $D_v \propto 1/p$ dependence.
+
+The same form appears in the rain evaporation of @ogura1971 and
+@klemp1978:
+$(1-S)\,C\,(\rho q_r)^{0.525}/[\rho\,(5.4\times10^5 + 2.55\times10^6/(p\,q_s))]$,
+where $C$ carries the ventilation. Their diffusion-to-conduction ratio is 4.72;
+Emanuel's is 5. Emanuel's papers do not give the source of the constants, so
+this identification rests on the matching form and ratio.
+
+At 850 hPa and 285 K, the two resistances compare as follows:
+
+| quantity | from physics (@eq-maxwell) | from Emanuel's constants |
+|---|---|---|
+| $F_d/F_k$, Earth | 0.56 | 0.58 |
+| $F_d/F_k$, Titan | 0.26 | 0.06 |
+| $F_k$, Earth / Titan (m s kg⁻¹) | 6.2×10⁶ / 6.8×10⁶ | – |
+
+Now compare the size of $E/(1-S)$ on Earth, at 10 kg m⁻² h⁻¹ and before
+the factor $\sigma_s$. With ventilation, @eq-bulk gives 2.8×10⁻⁶ s⁻¹.
+@klemp1978 gives 4.7×10⁻⁶ s⁻¹, and Emanuel's formula with `COEFFR` = 1
+gives 7.2×10⁻⁶ s⁻¹. `COEFFR` is therefore a calibration, within a factor
+of about 2.5 of the physics.
+
+**Transfer to Titan.** Take the ratio of the physical coefficient to
+Emanuel's. It is 0.39 on Earth and 0.40 on Titan, if Titan's drops have
+Earth's $N_0$. So Emanuel's formula holds on Titan, but only because
+several factors cancel:
+
+- $F_k$ is nearly the same on both planets. This is a coincidence.
+- Ventilation is 2× larger on Titan.
+- $\rho_a^{-1/2}$ is 0.45× as large on Titan.
+- $\rho_l^{-1/2}$ is 1.5× as large on Titan.
+
+Emanuel's $F_d$ term is wrong on Titan, but $F_k$ dominates there. The open
+question is $N_0$. If Titan's drop distribution is Earth's rescaled by
+the capillary length $\sqrt{\sigma/(\Delta\rho g)}$, which is 2× longer
+on Titan, the ratio falls to 0.16. Emanuel's formula would then
+overestimate evaporation 2.5×. climt keeps AFAC as Emanuel wrote it.
+
+## Rain, snow and the freezing temperature
+
+Earth's snow falls slowly because it is made of low-density aggregates,
+not because it is solid. So the scheme's phase switch really chooses the
+type of hydrometeor. In climt the condensible's freezing temperature
+(`freezing_point_of_condensible`) now has one job: it marks where the
+condensate freezes. It sets:
+
+- **rain or snow:** below it, precipitation falls at `OMTSNOW` and evaporates with `COEFFS`;
+- **autoconversion:** below it, the condensate threshold decreases with temperature, reaching zero `TLCRIT` = 55 K colder;
+- **the top of the liquid-to-ice ramp** for detrained condensate (with `detrain_condensate=True`), whose bottom is `homogeneous_freezing_temperature_of_condensible`.
+
+The temperature at which the latent heat is stated is now separate
+(`latent_heat_reference_temperature_of_condensible`), as is the
+anchor of the saturation curve (see below).
+
+On Titan, nitrogen dissolves in methane drops, to 20–30% by mole
+[@tokano2006; @wang2010]. It lowers the freezing point by 10–15 K below pure
+methane's 90.6 K, so liquid CH₄–N₂ is stable up to about 15 km
+[@tokano2006]. In a clean atmosphere, laboratory experiments keep supercooled
+CH₄–N₂ drops liquid up to about 19 km (about 78 K). Above that, the
+condensate is nearly pure solid methane [@wang2010]. The Titan profile
+therefore uses a freezing temperature of 80 K and a homogeneous freezing
+temperature of 78 K, instead of pure methane's 90.69 K. With the old value,
+almost all of Titan's troposphere precipitated as "snow".
+
+## Saturation vapour pressure for any condensible
+
+climt follows the approach of CliMA's Thermodynamics.jl. A profile states
+measured quantities, and the loader derives the rest. The derivation uses
+the Rankine–Kirchhoff approximations [@romps2021]: an ideal-gas vapour and
+constant heat capacities. Then the latent heat varies linearly with
+temperature (Kirchhoff's law),
+
+$$
+L(T) = L(T_L) + (c_{pv} - c_l)(T - T_L),
+$$
+
+and the Clausius–Clapeyron equation $\mathrm d\ln e_s/\mathrm dT = L/(R_v T^2)$
+integrates exactly through a measured point $(T_r, p_r)$ on the saturation curve:
+
+$$
+e_s(T) = p_r \left(\frac{T}{T_r}\right)^{(c_{pv}-c_l)/R_v}
+\exp\!\left[\frac{L(T_r) - (c_{pv}-c_l)T_r}{R_v}\left(\frac1{T_r} - \frac1T\right)\right].
+$$
+
+| TOML key (`[condensible_properties]`) | stated or derived |
+|---|---|
+| `molar_mass_of_condensible` | stated; gives `gas_constant_of_condensible_vapor` = $R^*/M$ |
+| `latent_heat_of_condensible_vaporization` | stated, at `latent_heat_reference_temperature_of_condensible` ($T_L$; defaults to the freezing temperature) |
+| `heat_capacity_of_condensible_vapor`, `heat_capacity_of_condensible_liquid` | stated ($c_{pv}$, $c_l$; for a solid condensate, $c_l$ is the solid's) |
+| `saturation_reference_temperature_of_condensible`, `saturation_reference_pressure_of_condensible` | stated ($T_r$, $p_r$); required by `rankine_kirchhoff` |
+| `freezing_point_of_condensible` | stated: condensate freezes below it |
+| `homogeneous_freezing_temperature_of_condensible` | stated, or derived as 40 K below the freezing temperature (water's gap; an assumption) |
+| `latent_heat_of_condensible_fusion`, `density_of_condensible_liquid`, `surface_tension_of_condensible_liquid` | stated |
+| `[reference_state]` `reference_surface_air_pressure`, `_temperature` | stated; give `reference_surface_air_density` |
+
+`[condensible] saturation_vapor_pressure` chooses the formula. The default
+is `rankine_kirchhoff`. Water keeps `water_empirical` (Magnus over liquid,
+Tetens over ice, Bolton's condensation level), which Emanuel's scheme was
+tuned with, so Earth results do not change. A profile that states both
+the molar mass and the gas constant is refused if they disagree.
+
+**What this fixed for Titan.**
+
+- **Latent heat:** the profile gives methane's latent heat at its boiling point (111.65 K), but the scheme used it as the value at 90.69 K. By Kirchhoff, the value at 90.7 K is 5.36×10⁵ J/kg, not 5.1×10⁵.
+- **Saturation pressure:** a constant-$L$ fit through the 1-atm boiling point gave 132 hPa at the triple point, where the measured value is 117 hPa. The profile now anchors $e_s$ at the triple point, inside Titan's tropospheric range of 70–94 K.
+
+Near 1 atm the ideal-gas assumption fails, and $e_s$ comes out 6.5% low at
+111.65 K. That is far above Titan's temperatures. Mars anchors CO₂ at its
+1-atm sublimation point instead, which is closer to Mars's condensation
+temperatures.
+
+## How far rain falls
+
+Take rain flux $F_r$ = 10 kg m⁻² h⁻¹ and $1 - S = 0.5$. With the defaults
+above, @eq-depth gives about 1200 hPa on Earth, more than the whole
+troposphere. On Titan it gives about 100 hPa, roughly 1.5 km. Single drops
+tell the same story. At $1 - S = 0.5$:
+
+| drop | Earth | Titan |
+|---|---|---|
+| 1 mm | evaporates after 1.8 km | evaporates after 70 m |
+| 4 mm | evaporates after 30 km | evaporates after 1.2 km |
+
+Titan's drops fall 8× more slowly and shrink 3× faster, because the liquid
+is 2.2× less dense and ventilation is stronger. @lorenz1993 likewise found
+that Titan's raindrops evaporate before reaching the ground in standard
+conditions.
+
+Rain does reach Titan's surface: as drizzle from a near-saturated layer
+[@tokano2006], and as large drops and hail [@graves2008]. Two effects
+help:
+
+- Humid air below cloud base reduces $1 - S$.
+- Dissolved nitrogen lowers the vapour pressure at the drop surface (Raoult's law). With 20% N₂ in the drop, the subsaturation the drop sees falls from 0.50 to 0.38, and its fall distance grows 1.6×.
+
+climt's $e_s$ is that of pure methane, so the model leaves out this second effect.
+
+## Limits of the scheme
+
+These limits follow from the scheme's own assumptions:
+
+- **Constant fall speed.** $\omega$ does not depend on $q_r$ or on height, even though the mass-weighted speed grows slowly with rain content, roughly as $q_r^{1/8}$.
+- **Fixed $N_0$.** Evaporation goes as $\sqrt{q_r}$ only because $N_0$ is fixed. A distribution set by breakup would instead fix $\lambda$ and make evaporation linear in $q_r$.
+- **Emanuel's diffusion term.** AFAC's $10^4/(p\,q_s)$ uses hPa and water-in-air diffusion, with no $\rho_a^{-1/2}$ factor. On Titan these errors happen to cancel against stronger ventilation. It is unclear whether that holds in general.
+- **Fixed pressure limits.** The scheme convects only if the lifting condensation level lies between 200 and 2000 hPa. That excludes thin atmospheres such as Mars's and very thick ones such as Venus's.
+
+## Reproducing the numbers
+
+`scripts/experiments/rain_evaporation_physics.py` computes:
+
+- drop shapes and fall speeds;
+- the two resistances $F_k$ and $F_d$;
+- the averages over the drop size distribution;
+- the comparison with Emanuel's coefficient;
+- single-drop fall distances.
+
+It estimates diffusivities by the method of @fuller1966. The near-surface
+values of the gas properties of N₂ at 92 K are good to about ±10%.
+`tests/test_condensible_thermodynamics.py` checks the derived thermodynamics
+and the fall-speed defaults.
+
+## References
+
+::: {#refs}
+:::
