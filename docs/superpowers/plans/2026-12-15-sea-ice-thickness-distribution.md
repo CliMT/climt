@@ -93,8 +93,7 @@ and climt-fv v0.2.0 before Task 1.
 1. `climt._core.solve_tridiagonal(lower, diag, upper, rhs)` and
    `climt._components.simcloud.component.huang_q_sat(temperature, air_pressure, P)` are unchanged on
    every branch. Tasks 1–3 use them as written.
-2. climt-fv: the 1-D FFSL API is unchanged from v0.1.0 to v0.2.0. Task 2 Step 0 now only checks
-   the existing editable install.
+2. climt-fv: the 1-D FFSL API is unchanged from v0.1.0 to v0.2.0. Task 2 Step 0 installs tag v0.2.0.
 3. `feature/ocean-ladder` (which contains `feature/codron-ocean`) moved the bulk formula into
    `climt._core.surface_fluxes` (`bulk_fluxes`, `bulk_flux_derivatives`,
    `lowest_level_air_density`, `TURBULENT_FLUX_DERIVATIVE`), with the Huang q_sat derivative by
@@ -283,15 +282,12 @@ git commit -m "feat(sea-ice-itd): thickness bins and volume-conserving mechanics
     `face_rate` (default `face_rates(...)` from the pre-source state); `spread_thickness`; `rebin`.
     `opened` sums all three routes.
 
-- [ ] **Step 0: Check climt-fv is importable in both environments**
-
-climt-fv is already installed editable in `climt` and `climt-dev` from `~/github/climt-fv`
-(amended 2026-12-18; do not reinstall: that working tree is on another branch, but it is an
-ancestor of tag v0.2.0 and `transport.py`, `reconstruct.py`, `limiters.py` and
-`grids/cartesian.py` are identical to v0.2.0, so `ffsl_sweep` and `CartesianGrid` have the
-v0.1.0/v0.2.0 signatures used below).
-Run: `conda run -n climt python -c "import climt_fv; print(climt_fv.ffsl_sweep, climt_fv.CartesianGrid)"`
-and the same in `climt-dev`. Expected: both print without error.
+- [ ] **Step 0: Install climt-fv v0.2.0 into both environments** (corrected 2026-12-18: it is not
+  installed; an earlier amendment mistook an import from inside the climt-fv checkout for an
+  install). Install the tag, not the working tree, which is on another branch:
+  `conda run -n climt pip install --no-deps "git+file:///Users/joymonteiro/github/climt-fv@v0.2.0"`
+  and the same for `climt-dev`. Its 1-D API (`ffsl_sweep`, `CartesianGrid`) is unchanged from v0.1.0.
+  Check: `conda run -n climt python -c "import climt_fv; print(climt_fv.__version__)"` → `0.2.0`.
 
 - [ ] **Step 1: Write the failing tests** in `tests/test_sea_ice_itd_transport.py`.
 
