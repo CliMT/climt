@@ -10,6 +10,7 @@ from sympl import (
 
 from ..._core import bolton_q_sat, ensure_contiguous_state
 
+from ..._core.atmospheric_properties import get_active_condensible
 from ..._core.fortran import load_extension, unavailable_error
 
 _emanuel_convection = load_extension("_emanuel_convection")
@@ -198,6 +199,15 @@ class EmanuelConvection(ImplicitTendencyComponent):
         """
         if not _FORTRAN_AVAILABLE:
             raise unavailable_error("EmanuelConvection", "EmanuelConvectionPython")
+
+        species = get_active_condensible()
+        if species != "h2o":
+            raise ValueError(
+                "EmanuelConvection (Fortran) has water's saturation formulas, "
+                "Bolton's condensation level and the 273.15 K reference compiled "
+                f"in, so it cannot convect with {species!r}. Use "
+                "EmanuelConvectionPython for that condensible."
+            )
 
         if (
             convective_momentum_transfer_coefficient < 0

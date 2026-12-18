@@ -165,3 +165,16 @@ def test_parcel_too_cold_jax_matches_numpy(T, species, expected):
     import jax.numpy as jnp
     from climt._components.emanuel.kernel_jax import _parcel_too_cold_jax
     assert bool(_parcel_too_cold_jax(jnp.float64(T), species)) is expected
+
+
+def test_fortran_emanuel_refuses_methane():
+    import climt
+    from climt._components.emanuel import component
+    if not component._FORTRAN_AVAILABLE:
+        pytest.skip("Fortran extension not built")
+    climt.load_atmospheric_properties("titan")
+    try:
+        with pytest.raises(ValueError, match="EmanuelConvectionPython"):
+            climt.EmanuelConvection()
+    finally:
+        climt.reset_atmospheric_properties()
