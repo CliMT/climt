@@ -8,6 +8,13 @@ extra cell below h = 0 receives the area that melts out (open water): it only
 receives, and the volume carried into it goes back to bin 0, so the
 transport changes no volume. The thermodynamic volume change itself is
 applied exactly, outside the sweep, by ``step_thickness_space``.
+
+The growth rate at h = 0 (edge 0) is kept signed. Its two parts act in two
+places: the negative part (melt) is the transport's outflow into open water;
+the positive part (growth) is not an inflow, since open water never feeds the
+ice through transport, but is handed to ``spread_thickness`` as
+``edge0_rate``, where it suppresses the mechanics' area flux into open water
+(drift against diffusion across the half bin below bin 0's centre).
 """
 import math
 
@@ -41,8 +48,10 @@ def face_rates(area, volume, dvolume, bins, dt):
     (1 <= j <= N-1): linear interpolation in thickness between the mean
     thicknesses of bins j-1 and j (the weight is held in [0, 1], so a mean
     outside its bin never extrapolates); the one non-empty neighbour's rate
-    if only one is non-empty; 0 if neither. Edge 0: min(0, f_0) if bin 0 is
-    non-empty (open water never feeds ice through transport), else 0.
+    if only one is non-empty; 0 if neither. Edge 0: f_0, signed, if bin 0 is
+    non-empty, else 0. ``advect_thickness`` uses only its negative part
+    (outflow into open water; open water never feeds ice through transport)
+    and ``spread_thickness`` only its positive part, as ``edge0_rate``.
     Edge N: 0 (closed).
 
     Parameters
@@ -69,13 +78,16 @@ def face_rates(area, volume, dvolume, bins, dt):
     w = np.where(dh > 0, w, 0.5)
     both = fL + w * (fR - fL)
     inner = np.where(nL & nR, both, np.where(nL, fL, np.where(nR, fR, 0.0)))
-    edge0 = np.where(full[:, :1], np.minimum(f[:, :1], 0.0), 0.0)
+    edge0 = np.where(full[:, :1], f[:, :1], 0.0)
     edgeN = np.zeros_like(edge0)
     return np.concatenate([edge0, inner, edgeN], axis=1)
 
 
 def _courant(face_rate, bins, dt):
-    """Courant numbers on the N + 2 faces of the receiver-plus-bins grid."""
+    """Courant numbers on the N + 2 faces of the receiver-plus-bins grid.
+
+    Edge 0 (the face between the receiver and bin 0) takes only the outflow
+    part min(rate_0, 0), so a positive or +inf edge-0 rate gives Courant 0."""
     face_rate = np.asarray(face_rate, dtype=np.float64)
     n = bins.n
     scale = dt / bins.ds
@@ -104,8 +116,9 @@ def advect_thickness(area, volume, face_rate, bins, dt):
     area, volume : ndarray (ncol, N)
         Not mutated.
     face_rate : ndarray (ncol, N + 1)
-        Growth rate on edges 0..N (m s^-1). Inflow at edge 0 (> 0) is
-        ignored, and edge N is closed whatever its value.
+        Growth rate on edges 0..N (m s^-1). Only the negative part of the
+        edge-0 rate is used (a positive or +inf edge-0 rate moves nothing),
+        and edge N is closed whatever its value.
     bins : ThicknessBins
     dt : float (s)
 
@@ -179,9 +192,14 @@ def step_thickness_space(area, volume, dvolume, bins, k2, dt, *, face_rate=None)
     1. ``ValueError`` if any dvolume < -volume; then volume += dvolume exactly.
     2. Bins left with area > 0 and volume = 0 send their area to open water.
     3. ``advect_thickness`` with ``face_rate`` (default ``face_rates`` of the
-       pre-source state).
-    4. ``spread_thickness``.
+       pre-source state); it uses the negative part of the edge-0 rate.
+    4. ``spread_thickness`` with ``edge0_rate = face_rate[:, 0]``; it uses the
+       positive part, so growth at h = 0 suppresses the mechanics' flux of
+       area into open water (+inf closes it).
     5. ``rebin``.
+
+    ``face_rate`` is (ncol, N + 1); its edge-0 value may be +inf (e.g. a
+    rate eps / h evaluated at h = 0).
 
     Returns ``(area, volume, opened)``, ``opened`` the sum of the three routes
     to open water (2, 3 and 4).
@@ -193,11 +211,12 @@ def step_thickness_space(area, volume, dvolume, bins, k2, dt, *, face_rate=None)
         raise ValueError("step_thickness_space: dvolume < -volume removes more ice than exists")
     if face_rate is None:
         face_rate = face_rates(area, volume, dvolume, bins, dt)
+    face_rate = np.asarray(face_rate, dtype=np.float64)
     v = volume + dvolume
     melted = (area > 0) & (v == 0)
     opened = np.where(melted, area, 0.0).sum(axis=1)
     a = np.where(melted, 0.0, area)
     a, v, o_adv = advect_thickness(a, v, face_rate, bins, dt)
-    a, v, o_mech = spread_thickness(a, v, bins, k2, dt)
+    a, v, o_mech = spread_thickness(a, v, bins, k2, dt, edge0_rate=face_rate[:, 0])
     a, v = rebin(a, v, bins)
     return a, v, opened + o_adv + o_mech

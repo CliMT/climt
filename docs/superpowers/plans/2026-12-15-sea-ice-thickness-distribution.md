@@ -377,7 +377,8 @@ Rebin: one pass, vectorised with `np.searchsorted` on the edges and `np.add.at`.
 - [ ] **Step 4: Run the tests**
 
 Run: `conda run -n climt python -m pytest tests/test_sea_ice_itd_transport.py tests/test_sea_ice_itd_mechanics.py -q`
-Expected: all pass, the transport file in under a minute.
+Expected: all pass, the transport file in under a minute (amended 2026-12-18: about 2 min, the
+V1 test alone about 95 s; accepted, no slow marker).
 
 - [ ] **Step 5: Gate and decision.** Write in the Decision log: the V1 and V2 errors at N = 26 and
   52, the opened areas, the largest sub-step count, the run times. If every gate in Step 1 passes,
@@ -1072,3 +1073,35 @@ grows by ε/h·Δt ≈ 0.02–0.05 per step, several bin widths, so the bin's me
 `rebin` remaps it, as designed. The converged errors show it does no harm here; it says the
 Δt = 0.01 step is a remap, not a small transport step, for the thinnest bins. V1 takes about
 110 s (N = 52 needs 46 FFSL sub-steps).
+
+### 2026-12-18 — Task 2 gate rerun: passed
+
+**Option (a) adopted.** The step as planned, with Joy's decisions (i)–(iii): `face_rates` keeps
+the edge-0 rate signed, `advect_thickness` uses its negative part and `step_thickness_space`
+hands it to `spread_thickness` as `edge0_rate = face_rate[:, 0]`, which uses its positive part.
+V1 starts from the TW15 steady state (area = ref, volume = ref × bin centres), dt = 0.01 to
+t = 40. Thresholds unchanged. The xfail markers are removed; all gate tests pass.
+
+**Environment.** Step 0 done: climt-fv v0.2.0 (tag c607f5be) installed with `pip install
+--no-deps "git+file:///Users/joymonteiro/github/climt-fv@v0.2.0"` into `climt` and `climt-dev`;
+`import climt_fv` gives 0.2.0 in both, with no PYTHONPATH to the checkout.
+
+Commands: `PYTHONPATH=. conda run -n climt python scripts/experiments/sea_ice_itd_transport_gate.py
+v2 plan` and `... v1steady plan`; tests: `PYTHONPATH=. conda run -n climt python -m pytest
+tests/test_sea_ice_itd_transport.py -q`.
+
+| test | N = 26 | N = 52 | gate |
+|---|---|---|---|
+| V2 growth φ = −0.4, L1 error | 0.0053 | 0.0008 | pass (ratio 6.6) |
+| V2 melt φ = +0.5, L1 error | 0.0055 | 0.0019 | pass (ratio 2.9) |
+| V2 melt, opened (analytic 0.2996) | 0.2997 | 0.3005 | pass (+0.0 %, +0.3 %) |
+| V1 from steady, L1 error at t = 40 | 0.0128 | 0.0036 | pass (ratio 3.6) |
+| V1 from steady, opened | 0.0000 | 0.0000 | pass |
+
+The numbers agree with the prototype of the previous entry to the digits shown. Largest
+sub-step count: 46 (V1, N = 52); 12 (V1, N = 26); 1 in V2. `rebin` moved a bin 7 / 23 times in V2
+melt (N = 26 / 52), never in V2 growth, and 13 198 / 37 596 times in V1 (at N = 26: bins 2, 3, 4
+at every one of the 4000 steps and bin 5 at 1199; the thin-ice remap of the previous entry).
+Run times (script): V2 1.4 + 3.0 s (growth), 1.5 + 3.3 s (melt); V1 20 + 75 s. In pytest the V1
+test takes 96 s and the two V2 tests 5 s each; the transport test file runs in 105 s, the four
+Task 1–3 test files in 111 s.

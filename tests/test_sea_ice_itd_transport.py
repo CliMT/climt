@@ -79,8 +79,7 @@ def test_face_rates_interpolation():
     np.testing.assert_allclose(fr[:, 5], f4, rtol=1e-12)
     np.testing.assert_array_equal(fr[:, 6:b.n - 1], 0.0)            # neither neighbour filled
     np.testing.assert_array_equal(fr[0, 0:3], 0.0)
-    np.testing.assert_allclose(fr[1, 0], -2e-7, rtol=1e-12)         # edge 0: outflow only
-    assert fr[2, 0] == 0.0
+    np.testing.assert_allclose(fr[1:, 0], [-2e-7, 2e-7], rtol=1e-12)  # edge 0: f_0, signed
     np.testing.assert_allclose(fr[1:, 1], [-2e-7, 2e-7], rtol=1e-12)  # bin 0 one-sided at edge 1
     np.testing.assert_array_equal(fr[:, -1], 0.0)                   # edge N closed
 
@@ -111,6 +110,24 @@ def test_step_applies_dvolume_exactly():
     assert (a2 >= 0).all() and (v2 >= 0).all() and (opened >= 0).all()
     with pytest.raises(ValueError):
         step_thickness_space(a, v, -1.1 * v, b, 5.625e-8, 3600.0)
+
+
+def test_edge0_growth_reaches_mechanics():
+    """step_thickness_space hands the signed edge-0 rate to spread_thickness:
+    growth at h = 0 suppresses the mechanics' opening, +inf closes it."""
+    b = sinh_bins()
+    a = np.zeros((3, b.n))
+    a[:, 0], a[:, 1] = 0.3, 0.2
+    v = a * b.centres
+    dv = np.zeros_like(v)
+    fr = np.zeros((3, b.n + 1))
+    fr[1, 0], fr[2, 0] = 1e-7, np.inf
+    with np.errstate(divide="raise", invalid="raise", over="raise", under="ignore"):
+        a2, v2, opened = step_thickness_space(a, v, dv, b, 5.625e-8, 3600.0, face_rate=fr)
+    assert opened[0] > opened[1] > 0.0
+    assert opened[2] == 0.0
+    np.testing.assert_allclose(a2.sum(1) + opened, a.sum(1), rtol=0, atol=1e-12)
+    np.testing.assert_allclose(v2.sum(1), v.sum(1), rtol=1e-13)
 
 
 def test_fast_growth_substeps():
@@ -170,15 +187,7 @@ def _v2_errors(phi):
     return errs, opened
 
 
-@pytest.mark.parametrize("phi", [
-    pytest.param(-0.4, marks=pytest.mark.xfail(strict=True, reason=(
-        "Task 2 gate failed (2026-12-18, see plan Decision log): L1 err 0.081 (N=26), "
-        "0.111 (N=52). Cause: rebin undoes the donor-cell diffusion of spread_thickness"))),
-    pytest.param(0.5, marks=pytest.mark.xfail(strict=True, reason=(
-        "Task 2 gate failed (2026-12-18, see plan Decision log): L1 err 0.063 (N=26), "
-        "0.137 (N=52); opened 0.268 vs 0.300. Cause: rebin undoes the donor-cell "
-        "diffusion of spread_thickness"))),
-])
+@pytest.mark.parametrize("phi", [-0.4, 0.5])
 def test_v2_growth_and_melt(phi):
     (err26, err52), opened = _v2_errors(phi)
     assert err26 < 0.05 and err52 < err26 / 1.5
@@ -188,24 +197,27 @@ def test_v2_growth_and_melt(phi):
 
 
 def _v1_errors():
+    """V1 from the TW15 steady state (Joy, 2026-12-18): it must stay there.
+
+    From the decay = 2 start no scheme passes at t = 40, since the converged
+    continuum solution is itself still 0.108 from the steady state there (the
+    slowest mode decays at about k1^2 / (4 k2) = 0.023). Starting at the steady
+    state tests what V1 is for: TW15's steady state is the discrete step's
+    equilibrium up to a discretisation error that falls with N.
+    """
     k1, k2 = 0.048, 0.025
     eps = 1.849 * k2
     errs, opened = [], []
     for n, ds in ((26, 0.25), (52, 0.125)):
         b = sinh_bins(n, NONDIM["h0"], ds)
-        a0, v0 = tw17_reference_bins(b, phi=0.0, k2=k2, decay=2.0, t=0.0)
-        a, v, o = _test_mode_run(b, lambda h: eps / h - k1, k2, 0.01, 4000, a0, v0)
         ref = tw15_steady_bins(b, q=1.849, H=k2 / k1)
+        a, v, o = _test_mode_run(b, lambda h: eps / h - k1, k2, 0.01, 4000, ref, ref * b.centres)
         errs.append(np.abs(a / a.sum() - ref).sum())
         opened.append(o)
     return errs, opened
 
 
-@pytest.mark.xfail(run=False, reason=(
-    "Task 2 gate failed (2026-12-18, see plan Decision log): L1 err 1.700 (N=26), 1.705 (N=52), "
-    "opened 0.0013; 90 s. The exact continuum solution at t=40 is itself 0.062 from the steady "
-    "state, so the threshold cannot be met at t=40 by any scheme"))
 def test_v1_steady_state():
-    (err26, err52), (opened_total, _) = _v1_errors()
+    (err26, err52), (opened26, opened52) = _v1_errors()
     assert err26 < 0.05 and err52 < err26 / 1.5
-    assert opened_total < 0.01
+    assert opened26 < 0.01 and opened52 < 0.01
