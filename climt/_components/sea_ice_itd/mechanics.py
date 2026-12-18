@@ -4,7 +4,8 @@ Backward-Euler diffusion of g = a / width with zero flux at the thickest
 edge. At h = 0 the area flux is the Scharfetter-Gummel (exponentially
 fitted) flux of drift plus diffusion between open water (g = 0) and bin 0:
 with no growth at h = 0 it is the absorbing edge (area that crosses it
-becomes open water, carrying no volume, so bin 0 thickens); growth at
+becomes open water carrying no volume, so the ice-mean thickness
+sum(v)/sum(a) rises); growth at
 h = 0 suppresses it, and infinite growth closes it.
 
 Volume diffuses with the exact volume flux of the area diffusion: for
@@ -23,7 +24,7 @@ from climt._core import solve_tridiagonal_batched
 
 @functools.lru_cache(maxsize=64)
 def _volume_map(edges_bytes, k2, dt):
-    """Matrix V with v_new = V @ v for backward-Euler volume diffusion."""
+    """Matrix U with u = U @ v, u = v_new / (w c^2), for backward-Euler volume diffusion."""
     edges = np.frombuffer(edges_bytes, dtype=np.float64)
     widths = np.diff(edges)
     centres = 0.5 * (edges[:-1] + edges[1:])
@@ -38,7 +39,8 @@ def _volume_map(edges_bytes, k2, dt):
     # batch row k solves A u = e_k, i.e. column k of A^-1
     lower, diag, upper = (np.broadcast_to(x, (n,) + x.shape) for x in (lower, diag, upper))
     inv_u = solve_tridiagonal_batched(lower, diag, upper, np.eye(n)).T
-    return wc2[:, None] * inv_u
+    inv_u.setflags(write=False)
+    return inv_u
 
 
 def _bernoulli(x):
@@ -84,11 +86,13 @@ def spread_thickness(area, volume, bins, k2, dt, *, edge0_rate=None):
     widths = bins.widths
     k2 = float(k2)
     dt = float(dt)
+    if k2 == 0.0:
+        return area.copy(), volume.copy(), np.zeros(ncol)
 
     rate = 0.0 if edge0_rate is None else edge0_rate
     rate = np.broadcast_to(np.maximum(np.asarray(rate, dtype=np.float64), 0.0), (ncol,))
     d0 = centres[0] - edges[0]
-    with np.errstate(invalid="ignore", over="ignore"):
+    with np.errstate(over="ignore"):
         peclet = d0 * rate / k2
     c0 = dt * k2 / d0 * _bernoulli(peclet)             # (ncol,)
 
@@ -102,6 +106,10 @@ def spread_thickness(area, volume, bins, k2, dt, *, edge0_rate=None):
     new_area = widths * g
     opened = c0 * g[:, 0]
 
-    vmap = _volume_map(edges.tobytes(), k2, dt)
-    new_volume = volume @ vmap.T
+    # Volume in flux form, so sum(v) changes only by telescoping interior fluxes.
+    u = volume @ _volume_map(edges.tobytes(), k2, dt).T
+    kap = dt * k2 * edges[1:-1] ** 2 / np.diff(centres)
+    zero = np.zeros((ncol, 1))
+    jv = np.concatenate([zero, kap * np.diff(u, axis=1), zero], axis=1)
+    new_volume = volume + jv[:, 1:] - jv[:, :-1]
     return new_area, new_volume, opened

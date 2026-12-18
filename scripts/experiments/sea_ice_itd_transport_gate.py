@@ -7,15 +7,15 @@ problem, to separate the transport scheme from the rest of the step.
     PYTHONPATH=~/github/climt-fv python scripts/experiments/sea_ice_itd_transport_gate.py v2 plan
     ... v2 norebin | v2 moment | v1 plan | v1 moment | v1 continuum
 
-Variants: ``plan`` is the step as planned (source, advect, spread, rebin);
-``norebin`` drops the rebin; ``moment`` replaces spread_thickness's donor-cell
-volume flux by the exact moment flux of diffusion, -k2 (h g' - g) at each edge,
+Variants: ``plan`` is the step as planned (source, advect, spread, rebin); since the
+2026-12-18 rework spread_thickness runs the volume-diffusion scheme, so the Decision-log
+gate numbers for ``plan`` predate it. ``norebin`` drops the rebin; ``moment`` replaces
+spread_thickness's volume update by the exact moment flux of diffusion, -k2 (h g' - g) at each edge,
 i.e. e_j F_j + k2 dt g(e_j) (diagnostic only: it has no positivity guarantee).
 """
+import functools
 import sys
 import time
-
-import functools
 
 import numpy as np
 from scipy.linalg import solve_banded

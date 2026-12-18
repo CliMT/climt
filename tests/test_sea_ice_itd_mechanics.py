@@ -125,3 +125,22 @@ def test_spread_edge0_growth_suppresses_opening():      # amended 2026-12-18
     a3, v3, o3 = spread_thickness(A, V, b, **kw, edge0_rate=rates)
     _check(A, V, a3, v3, o3)
     np.testing.assert_allclose(o3, [opened[0], opened[2], 0.0], rtol=1e-14)
+
+
+@pytest.mark.filterwarnings("error")
+@pytest.mark.parametrize("rate", [None, 0.0, 5.0])
+def test_spread_zero_k2_is_identity(rate):
+    rng = np.random.default_rng(1); b = sinh_bins()
+    a = rng.uniform(0, 0.04, (3, b.n)); v = a * b.centres
+    a2, v2, o = spread_thickness(a, v, b, k2=0.0, dt=3600.0, edge0_rate=rate)
+    np.testing.assert_array_equal(a2, a); np.testing.assert_array_equal(v2, v)
+    assert (o == 0).all()
+
+
+def test_spread_stiff_step_conserves_volume():
+    rng = np.random.default_rng(2); b = sinh_bins()
+    a = rng.uniform(0, 0.04, (50, b.n))
+    v = a * (b.edges[:-1] + rng.uniform(0, 1, (50, b.n)) * b.widths)
+    a2, v2, o = spread_thickness(a, v, b, k2=1.0, dt=1e5)
+    np.testing.assert_allclose(v2.sum(1), v.sum(1), rtol=1e-13)
+    assert (a2 >= 0).all() and (v2 >= 0).all() and (o >= 0).all()
