@@ -51,6 +51,14 @@ def test_sat_vap_pressure_jax_grad_finite_at_extreme_cold():
     from climt._components.emanuel.kernel_jax import _sat_vap_pressure_jax
 
     temps = jnp.array([28.0, 29.65, 180.0, 273.15, 300.0], dtype=jnp.float64)
-    for species_id in (0, 1, 2):
-        grad = jax.grad(lambda t: jnp.sum(_sat_vap_pressure_jax(t, species_id)))(temps)
-        assert jnp.all(jnp.isfinite(grad)), f"species {species_id}: {grad}"
+    import climt
+    from climt._core.condensibles import get_condensible_params
+
+    for profile in ("earth", "titan", "mars"):
+        climt.load_atmospheric_properties(profile)
+        try:
+            cond = get_condensible_params()
+        finally:
+            climt.reset_atmospheric_properties()
+        grad = jax.grad(lambda t: jnp.sum(_sat_vap_pressure_jax(t, cond)))(temps)
+        assert jnp.all(jnp.isfinite(grad)), f"{profile}: {grad}"

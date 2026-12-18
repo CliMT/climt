@@ -5,6 +5,30 @@ History
 Unreleased
 ----------
 
+* **Condensible thermodynamics for any planet; Emanuel rain on Titan** —
+  user-visible changes:
+
+  - Profiles state measured condensible properties and the loader derives
+    the rest: the vapour gas constant from ``molar_mass_of_condensible``,
+    and, for ``saturation_vapor_pressure = "rankine_kirchhoff"`` (the default
+    for non-water condensibles), the saturation curve by Rankine–Kirchhoff
+    through a stated point (``saturation_reference_*``) with Kirchhoff's
+    ``L(T)``. Water keeps its empirical fits; Earth results are bit-identical.
+  - ``freezing_point_of_condensible`` now only marks where condensate freezes.
+    The latent heat's reference temperature
+    (``latent_heat_reference_temperature_of_condensible``), homogeneous
+    freezing and the latent heat of fusion are separate keys.
+  - Titan: methane's latent heat is carried from its boiling point to the
+    triple point (5.36e5, not 5.1e5 J/kg), ``e_s`` is anchored at the triple
+    point (117 hPa, not 132), the drops are liquid CH4–N2 down to 80 K
+    (not 90.69 K), and the methane convection cut-off moves from 61.5 to
+    63.6 K.
+  - Emanuel's fall speeds (``OMTRAIN``/``OMTSNOW``, and the Fortran
+    ``speed_water_droplets``/``speed_snow``) default to Emanuel's Earth values
+    carried to the loaded planet by the drag balance; unchanged on Earth,
+    45.7 Pa/s for rain on TRAPPIST-1e, 5.0 Pa/s on Titan. New user-guide page
+    "Falling precipitation on Earth and Titan".
+
 * **CORK band edges (SOCRATES Phase 3)** — user-visible changes:
 
   - Earth CORK LW results change: H2O is now interpolated in log-k on a
