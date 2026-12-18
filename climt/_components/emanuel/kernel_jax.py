@@ -37,6 +37,12 @@ def _sat_vap_pressure_jax(T, species_id):
         return 1013.25 * jnp.exp((5.71e5 / 188.9) * (1.0 / 194.7 - 1.0 / T_safe))
 
 
+def _parcel_too_cold_jax(T, species_id):
+    """JAX mirror of condensibles._parcel_too_cold (boolean mask; species_id is static)."""
+    from ..._core.condensibles import MINIMUM_CONVECTIVE_VAPOUR_PRESSURE_HPA
+
+    return _sat_vap_pressure_jax(T, species_id) < MINIMUM_CONVECTIVE_VAPOUR_PRESSURE_HPA
+
 def compute_qs_jax(T, P, cond, RD):
     """JAX mirror of condensibles.compute_qs (P in hPa). Vectorized over the array T."""
     EPS = RD / cond.RV
@@ -173,8 +179,9 @@ def _convect_functional_jax(
     # --- Block 4: Early exits (accumulated as `active` flag for JIT) ---
     active = jnp.ones((), dtype=jnp.bool_)
 
-    # Exit condition 1: T[NK] < 250 or Q[NK] <= 0 or IHMIN == NL-1
-    exit1 = (T[NK] < 250.0) | (Q[NK] <= 0.0) | (IHMIN == (NL - 1))
+    # Exit condition 1: parcel origin too cold to hold vapour (water: T < 250 K),
+    # or Q[NK] <= 0, or IHMIN == NL-1
+    exit1 = _parcel_too_cold_jax(T[NK], cond.species_id) | (Q[NK] <= 0.0) | (IHMIN == (NL - 1))
     active = active & ~exit1
 
     RH = Q[NK] / jnp.maximum(QS[NK], 1.0e-30)

@@ -138,3 +138,31 @@ def test_compute_qs_matches_bolton_h2o():
     qs_new = compute_qs(T, P_hpa, cond, 287.04)
     qs_ref = bolton_q_sat(T, P_hpa * 100.0, 287.04, 461.5)
     np.testing.assert_allclose(qs_new, qs_ref, rtol=1e-5)
+
+
+def test_minimum_convective_vapour_pressure_is_water_at_250K():
+    from climt._core.condensibles import MINIMUM_CONVECTIVE_VAPOUR_PRESSURE_HPA, _sat_vap_pressure
+    assert MINIMUM_CONVECTIVE_VAPOUR_PRESSURE_HPA == _sat_vap_pressure(250.0, 0)
+    assert abs(MINIMUM_CONVECTIVE_VAPOUR_PRESSURE_HPA - 0.75884) < 1e-4
+
+
+@pytest.mark.parametrize("T, expected", [(249.9, True), (250.0, False), (250.1, False)])
+def test_parcel_too_cold_water_is_the_old_250K_test(T, expected):
+    from climt._core.condensibles import _parcel_too_cold
+    assert _parcel_too_cold(T, 0) is expected
+
+
+@pytest.mark.parametrize("T, expected", [(61.4, True), (61.5, False), (94.0, False)])
+def test_parcel_too_cold_methane_cut_off_near_61_5K(T, expected):
+    from climt._core.condensibles import _parcel_too_cold
+    assert _parcel_too_cold(T, 1) is expected
+
+
+@pytest.mark.parametrize("T, species, expected",
+                         [(249.9, 0, True), (250.0, 0, False), (61.4, 1, True), (94.0, 1, False)])
+def test_parcel_too_cold_jax_matches_numpy(T, species, expected):
+    jax = pytest.importorskip("jax")
+    jax.config.update("jax_enable_x64", True)
+    import jax.numpy as jnp
+    from climt._components.emanuel.kernel_jax import _parcel_too_cold_jax
+    assert bool(_parcel_too_cold_jax(jnp.float64(T), species)) is expected

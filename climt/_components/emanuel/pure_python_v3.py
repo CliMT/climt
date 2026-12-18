@@ -10,7 +10,7 @@ from sympl import (
 from ..._core import ensure_contiguous_state
 from ..._core.backend import _renamed, prange
 from ..._core.parameters import PARALLEL_MIN_COLUMNS, per_column
-from ..._core.condensibles import get_condensible_params, _lcl_pressure, _sat_vap_pressure, compute_qs
+from ..._core.condensibles import get_condensible_params, _lcl_pressure, _parcel_too_cold, _sat_vap_pressure, compute_qs
 from ..._core.jax_support import is_jax_array, require_x64
 
 try:
@@ -345,7 +345,7 @@ def _tlift_functional_np(P, T, Q, QS, GZ, ICB, NK, ND, NL, KK, TVP, TPK, CLW, pa
                 + ALV * QG
                 + GZ[i]
             )
-            TG = max(TG + S * (AH0 - AHG), 35.0)  # TODO(condensibles): replace 35.0 with species-relative floor
+            TG = max(TG + S * (AH0 - AHG), 35.0)  # 35 K is below every species' convective cut-off (CH4 ~61.5 K), so it never binds for a parcel allowed to convect
             ES = _sat_vap_pressure(TG, cond.species_id)
             QG = EPS * ES / (P[i] - ES * (1.0 - EPS))
         TPK[i] = (
@@ -452,7 +452,7 @@ def _convect_functional_np(
         if HM[i] > AHMAX:
             NK = i
             AHMAX = HM[i]
-    if T[NK] < 250.0 or Q[NK] <= 0.0 or IHMIN == (NL - 1):
+    if _parcel_too_cold(T[NK], cond.species_id) or Q[NK] <= 0.0 or IHMIN == (NL - 1):
         CBMF = 0.0
         return FT, FQ, FU, FV, PRECIP, WD, TPRIME, QPRIME, CBMF, OUTCAPE, IFLAG, FQL, FQI
     RH = Q[NK] / QS[NK]

@@ -79,6 +79,26 @@ def _sat_vap_pressure(T, species_id):
         return 1013.25 * np.exp((5.71e5 / 188.9) * (1.0 / 194.7 - 1.0 / T))
 
 
+# Emanuel's convect43c skips convection when the parcel origin is colder than
+# 250 K, a check "whether parcel level temperature and specific humidity are
+# reasonable": water vapour that cold is too scarce for convection to matter.
+# Stated as the saturation vapour pressure water has at 250 K (~0.759 hPa), the
+# same rule applies to any condensible: ~61.5 K for CH4, ~133 K for CO2. The
+# pure-Python body is called so that importing this module compiles nothing.
+MINIMUM_CONVECTIVE_VAPOUR_PRESSURE_HPA = float(
+    getattr(_sat_vap_pressure, "py_func", _sat_vap_pressure)(250.0, SPECIES_ID["h2o"])
+)
+
+
+@njit
+def _parcel_too_cold(T, species_id):
+    """True if a parcel origin at T (K) holds too little vapour to convect.
+
+    Compares vapour pressures, not temperatures: with water a parcel at exactly
+    250 K gives the cut-off itself and convects, as in Emanuel's original test.
+    """
+    return bool(_sat_vap_pressure(T, species_id) < MINIMUM_CONVECTIVE_VAPOUR_PRESSURE_HPA)
+
 @njit
 def _lv(T, cond):
     """Latent heat of vaporization/sublimation (J/kg) as a function of temperature."""
