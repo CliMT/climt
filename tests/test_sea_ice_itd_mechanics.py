@@ -51,7 +51,8 @@ def test_spread_only_opens_water():
     assert v2.sum() == pytest.approx(v.sum(), rel=1e-13)
     assert (a2 >= 0).all() and (v2 >= 0).all()
     assert a2.sum() + opened[0] == pytest.approx(a.sum(), abs=1e-12)
-    assert v2[0, 0] / a2[0, 0] > v[0, 0] / a[0, 0]
+    # volume diffusion (2026-12-18) keeps the bin-0 mean in range; it need not thicken
+    assert 0.0 <= v2[0, 0] / a2[0, 0] <= b.edges[1]
 
 
 def test_spread_does_not_mutate_inputs():
@@ -83,3 +84,44 @@ def test_spread_matches_absorbing_diffusion():          # V2 with phi = 0
         else:
             assert err < err26 / 1.5
         assert lost == pytest.approx(1 - ref.sum(), rel=0.05)
+
+
+def test_spread_keeps_bin_means_in_range():            # amended 2026-12-18: rebin must never fire
+    b = sinh_bins(**NONDIM)
+    a, v = (x[None] for x in tw17_reference_bins(b, phi=0.0, k2=0.025, decay=2.0, t=0.0))
+    lo, hi = b.edges[:-1], b.edges[1:]
+    for _ in range(264):
+        a, v, _o = spread_thickness(a, v, b, k2=0.025, dt=1 / 264)
+        occ = a[0] > 1e-12
+        hm = v[0][occ] / a[0][occ]
+        assert ((hm >= lo[occ]) & (hm <= hi[occ])).all()
+
+
+def _check(a, v, a2, v2, o):
+    np.testing.assert_allclose(a2.sum(1) + o, a.sum(1), rtol=0, atol=1e-12)
+    np.testing.assert_allclose(v2.sum(1), v.sum(1), rtol=1e-13)
+    assert (a2 >= 0).all() and (v2 >= 0).all() and (o >= 0).all()
+
+
+def test_spread_edge0_growth_suppresses_opening():      # amended 2026-12-18
+    b = sinh_bins(**NONDIM)
+    a = np.zeros((1, b.n)); a[0, :4] = 0.2
+    v = a * b.centres
+    kw = dict(k2=0.025, dt=0.01)
+    base = spread_thickness(a, v, b, **kw)
+    for x, y in zip(base, spread_thickness(a, v, b, **kw, edge0_rate=0.0)):
+        np.testing.assert_array_equal(x, y)
+    for x, y in zip(base, spread_thickness(a, v, b, **kw, edge0_rate=-0.5)):
+        np.testing.assert_array_equal(x, y)
+    opened = []
+    for r in (0.0, 0.1, 1.0, 10.0, np.inf):
+        a2, v2, o = spread_thickness(a, v, b, **kw, edge0_rate=r)
+        _check(a, v, a2, v2, o)
+        opened.append(o[0])
+    assert np.all(np.diff(opened[:4]) < 0)
+    assert opened[-1] == 0.0
+    rates = np.array([0.0, 1.0, np.inf])
+    A, V = np.repeat(a, 3, 0), np.repeat(v, 3, 0)
+    a3, v3, o3 = spread_thickness(A, V, b, **kw, edge0_rate=rates)
+    _check(A, V, a3, v3, o3)
+    np.testing.assert_allclose(o3, [opened[0], opened[2], 0.0], rtol=1e-14)

@@ -15,6 +15,8 @@ i.e. e_j F_j + k2 dt g(e_j) (diagnostic only: it has no positivity guarantee).
 import sys
 import time
 
+import functools
+
 import numpy as np
 from scipy.linalg import solve_banded
 
@@ -28,9 +30,27 @@ K1, K2 = 0.048, 0.025
 EPS = 1.849 * K2
 
 
+@functools.lru_cache(maxsize=16)
+def _area_inverse(edges_bytes, k2, dt):
+    """Inverse of the absorbing-edge area system (the pre-2026-12-18 mechanics)."""
+    from climt._core import solve_tridiagonal_batched
+    edges = np.frombuffer(edges_bytes, dtype=np.float64)
+    widths = np.diff(edges)
+    centres = 0.5 * (edges[:-1] + edges[1:])
+    n = widths.shape[0]
+    c0 = dt * k2 / (centres[0] - edges[0])
+    ci = dt * k2 / np.diff(centres)
+    diag = widths.copy()
+    diag[0] += c0
+    diag[1:] += ci
+    diag[:-1] += ci
+    lower, diag, upper = (np.broadcast_to(x, (n,) + x.shape) for x in (-ci, diag, -ci))
+    return solve_tridiagonal_batched(lower, diag, upper, np.eye(n)).T
+
+
 def spread_moment(area, volume, bins, k2, dt):
     edges = np.ascontiguousarray(bins.edges, dtype=np.float64)
-    inv = M._inverse(edges.tobytes(), float(k2), float(dt))
+    inv = _area_inverse(edges.tobytes(), float(k2), float(dt))
     c = bins.centres
     D = dt * k2
     g = area @ inv.T
