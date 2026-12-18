@@ -231,13 +231,16 @@ change only by face fluxes:
 2. Area crossing each edge over the step, towards thicker ice:
    F_j = −Δt·k₂·(g*_j − g*_{j−1})/(centres_j − centres_{j−1}) for interior edges,
    F_0 = −Δt·k₂·g*_0/(centres_0 − edges_0), F_N = 0.
-3. a_j += F_j − F_{j+1}; v_j += W_j − W_{j+1}; opened = −F_0. The volume crossing interior edge j
-   is W_j = F_j·h̄_donor, with h̄ = v/a of the bin the area leaves (j−1 if F_j > 0, else j; the bin
-   centre where that bin is empty). W_0 = 0: the area that reaches open water carries no volume, so
-   bin 0 thickens (spec §5.3). W_N = 0. (Amended 2026-12-18: carrying the edge thickness instead
-   changes v_j − edges_j·a_j by −widths_j·F_{j+1}, which drives a bin filled from below negative at
-   any Δt; the donor mean keeps v ≥ 0 whenever a bin's outflow is at most its area. Bin means can
-   then leave their ranges; Task 2's `rebin` moves them back.)
+3. a_j += F_j − F_{j+1}; opened = −F_0. Volume moves as an implicit donor-cell tracer on those
+   fluxes (amended 2026-12-18, twice: carrying the edge thickness drives a bin filled from below
+   negative at any Δt, and carrying the donor's mean from the start of the step does the same when
+   area passes through a bin that was empty). With q_j = v_j/a_j after the step, solve the
+   tridiagonal system (a_new_j + out_j)·q_j − Σ_{k→j} |F|·q_k = v_j per column, out_j = the
+   area bin j sends to its neighbours (not to open water), Σ_{k→j} over the neighbours that send
+   area into j. Area reaching open water carries no volume, so bin 0 thickens (spec §5.3). The
+   matrix is column-diagonally dominant with non-positive off-diagonals, so q ≥ 0 at any Δt, and
+   summing the rows gives Σv_new = Σv. Where a row is all zero (a bin empty before and after with
+   no exchange), set its diagonal to 1 (q = 0). v_new = a_new·q.
 4. If any a or v comes out negative, redo the step as two half steps (at most 8 halvings, then
    raise `FloatingPointError`).
 
