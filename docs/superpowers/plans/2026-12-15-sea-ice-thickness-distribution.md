@@ -747,7 +747,7 @@ git commit -m "feat(sea-ice-itd): column step with exact energy closure"
     deep_ocean_temperature: Frazil.t2 − t2}` and the increments of `open_water_area_fraction`,
     `sea_ice_area_fraction_in_category`, `sea_ice_volume_in_category`, and of
     `sea_ice_concentration`, `sea_ice_volume`, `sea_ice_mean_thickness` to match. Raises if
-    |ρ_w c_w (H₁ΔT₁ + H₂ΔT₂) + ρ_i L_f ΔV| > 1e-6 J m⁻² anywhere.
+    |ρ_w c_w (H₁ΔT₁ + H₂ΔT₂) − ρ_i L_f ΔV| > 1e-6 J m⁻² anywhere.
   - `frozen_snowfall=True` is for atmospheres with an ice phase (`SundqvistCondensation`, i.e.
     `--clouds sundqvist` or `grundner`): it adds `snowfall_amount` and `precipitation_amount`
     (kg m⁻², over the condensation step) to the inputs. Then
@@ -817,7 +817,7 @@ def test_stack_over_slab_ocean():          # 12 calls of 10 min, ocean hourly:
     # |interface_residual| < 1e-10; |sea_ice_energy_residual| <= 1e-6
 def test_frazil_through_adjust_below():    # sea cell with SST = T_f + 0.05 and strong cooling, 1 day in the stack:
     # sea_surface_temperature never below T_f; new ice appears; per ocean step
-    # ρ_w c_w (H1 ΔT1 + H2 ΔT2) of the correction == −ρ_i L_f ΔΣv (rel 1e-12)
+    # ρ_w c_w (H1 ΔT1 + H2 ΔT2) of the correction == ρ_i L_f ΔΣv (rel 1e-12)
 def test_parameter_override():              # ThicknessDistributionSeaIce(frazil_thickness=0.15).params.frazil_thickness == 0.15
 def test_frozen_snowfall_input():           # frozen_snowfall=True, state with snowfall_amount = half of precipitation_amount:
     # residual <= 1e-6; sea_ice_frozen_snowfall_heat_flux == -ρ_liq L_f · strat_rate/2 in sea columns
