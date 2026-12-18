@@ -86,6 +86,7 @@ website:
             - user-guide/land_mask.qmd
             - user-guide/topography.qmd
             - user-guide/sea_land_ice.qmd
+            - user-guide/sea_ice_itd.qmd
             - user-guide/slab_ocean.qmd
             - user-guide/data_ocean.qmd
             - user-guide/bucket_hydrology.qmd

@@ -1,0 +1,200 @@
+---
+title: "Sea ice with a thickness distribution"
+bibliography: ../../references.bib
+---
+
+## Numerics in thickness space
+
+`ThicknessDistributionSeaIce` follows the sea-ice thickness distribution $g(h)$ of
+@toppaladoddi2015 and @toppaladoddi2023: $g(h)\,\mathrm{d}h$ is the fraction of a cell covered by
+ice of thickness between $h$ and $h + \mathrm{d}h$, and the open-water fraction $A$ makes up the
+rest. In thickness space the distribution moves for two reasons. Growth and melt carry ice to
+thicker or thinner categories at the growth rate $r(h)$, and the mechanics spreads it, which in
+this model (approach B of the design, $k_1 = 0$) is diffusion in $h$ at the rate $k_2$:
+
+$$
+\frac{\partial g}{\partial t} = -\frac{\partial}{\partial h}\left(r g\right)
+  + k_2 \frac{\partial^2 g}{\partial h^2}
+  = -\frac{\partial J}{\partial h},
+\qquad J = r g - k_2 \frac{\partial g}{\partial h} .
+$$ {#eq-itd}
+
+$J$ is the area of ice that crosses thickness $h$ per unit time, counted positive towards thicker
+ice. The mechanics only opens water: $g(0) = 0$, and whatever crosses $h = 0$ joins $A$ with no
+volume.
+
+The model keeps $g$ as $N$ bins with edges $e_0 = 0 < e_1 < \dots < e_N$, widths
+$w_j = e_{j+1} - e_j$ and centres $c_j$. Each bin carries an area $a_j$ and a volume $v_j$, so its
+mean thickness is $v_j/a_j$. The edges are $e_k = h_0 \sinh(k\,\Delta s)$, with $h_0 = 4$ cm and
+$\Delta s = 0.25$ (26 bins up to 13.3 m): about 1 cm wide near $h = 0$, widening exponentially for
+thick ice. One step applies, in order, the thermodynamic volume change, the transport along $h$
+with climt-fv's flux-form semi-Lagrangian sweep on the coordinate $s = \operatorname{asinh}(h/h_0)$
+(in which the bins are uniform), the mechanics, and a `rebin` that moves any bin whose mean
+thickness has left its range into the bin that contains it.
+
+Any discretisation has to keep four properties:
+
+1. the ice volume $\sum_j v_j$ changes only by the thermodynamic source, so that the latent heat
+   matches the surface energy balance exactly;
+2. $A + \sum_j a_j = 1$;
+3. $a_j \ge 0$ and $v_j \ge 0$;
+4. each bin's mean thickness stays inside the bin, otherwise `rebin` moves the ice back and the
+   step undoes itself.
+
+The first three hold for any flux-form scheme with a positive solver. The fourth is where the
+choices below come from.
+
+### Volume diffuses with its own flux
+
+Diffusion moves area between bins through the edges, and the question is how much volume goes
+with each unit of area. The obvious answer, carrying the donor bin's mean thickness across the
+edge, breaks property 4. The donor's mean lies on the donor's side of the edge. When area spreads
+into a bin that held little ice, the receiving bin's mean is pulled below its own lower edge, and
+`rebin` sends the area straight back. Diffusion then does nothing at all.
+
+The continuum says how much volume crosses. Multiplying @eq-itd's mechanical part by $h$ and
+writing $m = h g$ for the volume per unit thickness gives
+
+$$
+\frac{\partial m}{\partial t} = k_2 h \frac{\partial^2 g}{\partial h^2}
+ = \frac{\partial}{\partial h}\left[k_2\left(h \frac{\partial g}{\partial h} - g\right)\right]
+ = \frac{\partial}{\partial h}\left[k_2 h^2 \frac{\partial}{\partial h}\!\left(\frac{m}{h^2}\right)\right].
+$$ {#eq-volume}
+
+The middle step uses $h\,g'' = (h g' - g)'$. So the volume crossing $h$ per unit time is
+$J_v = -k_2(h\,\partial g/\partial h - g)$, against $J_a = -k_2\,\partial g/\partial h$ for the
+area. Their ratio, the thickness carried per unit area, is
+
+$$
+\frac{J_v}{J_a} = h - \frac{g}{\partial g/\partial h} .
+$$
+
+Where area moves towards thicker ice ($\partial g/\partial h < 0$) this is larger than $h$; where it
+moves towards thinner ice it is smaller. To put it another way, the ice that crosses an edge
+arrives with a thickness on the receiving side of the edge, which is the opposite of what the
+donor-cell rule does. The volume flux also vanishes at $h = 0$ whatever $g$ does there, so no
+volume reaches open water.
+
+The scheme discretises @eq-volume directly, in the variable $u_j = v_j/(w_j c_j^2)$ (the bin's
+$m/h^2$). Backward Euler gives, for each column,
+
+$$
+w_j c_j^2\, u_j - \Delta t\, k_2\left[
+  \frac{e_{j+1}^2 (u_{j+1} - u_j)}{c_{j+1} - c_j}
+ - \frac{e_j^2 (u_j - u_{j-1})}{c_j - c_{j-1}}\right] = v_j ,
+$$
+
+with no volume flux through $e_0$ and $e_N$. The matrix is symmetric, its diagonal is positive,
+its off-diagonals are negative, and each row sums to $w_j c_j^2 > 0$, so it is an M-matrix: its
+inverse has no negative entries, and $u \ge 0$ for any time step. The new volumes are then formed
+from the fluxes, $v_j^{\text{new}} = v_j + F_{j+1} - F_j$, where
+$F_j = \Delta t\, k_2\, e_j^2 (u_j - u_{j-1})/(c_j - c_{j-1})$ is the volume that moves through
+edge $e_j$ towards thinner ice over the step, so $\sum_j v_j$ is conserved to
+round-off by construction, not by the accuracy of the solve. The area obeys the same kind of
+system for $g_j = a_j/w_j$, with $g = 0$ at $h = 0$.
+
+Area and volume are now two discretisations of one continuum solution, so the mean $v_j/a_j$ stays
+inside its bin up to truncation error, not by guarantee. In practice that is enough. Spreading the
+test distribution of @toppaladoddi2017 (no growth, $k_2 = 0.025$ in units of $H_{eq} = 1.5$ m and
+the collision time, one time unit in 264 steps) with `rebin` after every step:
+
+| volume rule | error, 26 bins | error, 52 bins | area opened (exact 0.0643) | `rebin` moves |
+|---|---|---|---|---|
+| donor-cell mean | 0.097 | 0.082 | 0.0026 | 1884 / 3645 |
+| own flux (@eq-volume) | 0.0016 | 0.0004 | 0.0640 | 0 / 0 |
+
+(error: $\sum_j |a_j - a_j^{\text{exact}}| / \sum_j a_j^{\text{exact}}$ against the analytic solution.)
+
+### The edge at $h = 0$
+
+The step is split: the transport handles $r g$, the mechanics handles $k_2\,\partial g/\partial h$.
+At $h = 0$ the split loses something. On the open-water side there is no ice, so the transport
+cannot bring area in through $h = 0$, and the mechanics, with $g = 0$ there, sends
+$k_2\, g_0/(c_0 - e_0)$ of area out per unit time whatever the growth is doing. In the continuum the
+two parts of $J$ at $h = 0$ act together: growth carries ice away from $h = 0$ as fast as the
+spreading brings it there.
+
+The fix is to compute the edge-0 flux from both parts at once. Take the growth rate $r$ as
+constant over the half-bin $0 < h < c_0$ and ask for the steady flux $J$ between $g(0) = 0$ and
+$g(c_0) = g_0$. With $J$ constant, $r g - k_2\,\mathrm{d}g/\mathrm{d}h = J$ integrates to
+$g(h) = (J/r)(1 - e^{r h/k_2})$, so
+
+$$
+J = -\frac{k_2}{c_0}\, B(P)\, g_0, \qquad
+P = \frac{r\, c_0}{k_2}, \qquad B(x) = \frac{x}{e^x - 1}.
+$$ {#eq-sg}
+
+This is the exponentially fitted flux of @scharfetter1969, written for an absorbing end. $B(0) = 1$,
+which gives the absorbing edge of pure diffusion, and $B$ falls to zero as $P \to \infty$, which
+shuts the edge. The mechanics uses @eq-sg as its edge-0 coefficient with the positive part of
+the growth rate at $h = 0$, which the transport hands it. Melt ($r < 0$) stays with the
+transport, which moves area out through $h = 0$ at the melt rate.
+
+The test this has to pass is the steady state of @toppaladoddi2015. With the growth law
+$r = \varepsilon/h - k_1$ of their test problem, $J = 0$ everywhere gives
+
+$$
+g \propto h^{q} e^{-h/H}, \qquad q = \frac{\varepsilon}{k_2}, \quad H = \frac{k_2}{k_1},
+$$
+
+with $q = 1.849$ and $H = 0.783$ m fitted to ICESat thicknesses. Since $q > 1$, both $g$ and its
+slope vanish at $h = 0$ and nothing crosses the edge. The absorbing edge instead takes $g$ to be
+linear over the first half-bin and sends $k_2 g_0/c_0$ out per unit time: in 40 time units it
+opens about 6 % of the area. With @eq-sg, $r \to \infty$ at $h = 0$ gives $B = 0$, so the edge is
+closed, as the steady state requires.
+
+In the dimensional model the fitted flux changes little. The edge stays open unless
+$P \gtrsim 1$, that is, unless ice at $h = 0$ grows faster than $k_2/c_0$. With
+$k_2 = 5.6 \times 10^{-8}$ m² s⁻¹ and $c_0 = 5$ mm that is about 1 m per day. Thin ice losing
+300 W m⁻² grows at $300/(\rho_i L_f) \approx 8.5$ cm per day, so $P \approx 0.09$ and $B \approx 0.96$.
+The mechanics still opens water, as the design intends; the fitted flux removes a leak that
+matters where growth near $h = 0$ is strong compared with the spreading, as in the test problem.
+
+### How it is checked
+
+`tests/test_sea_ice_itd_transport.py` runs two problems in units of $H_{eq} = 1.5$ m and the
+collision time, at 26 and 52 bins. Each must have an error below 0.05 at 26 bins and an error at
+least 1.5 times smaller at 52.
+
+- **V2** is the analytic solution of @toppaladoddi2017 for uniform growth ($r = 0.4$) and uniform
+  melt ($r = -0.5$) with spreading, from $g = 4 h e^{-2h}$ to $t = 1$. In the melt case the area
+  opened must be within 5 % of the analytic loss.
+- **V1** is the steady state above, with $k_1 = 0.048$, $k_2 = 0.025$, $\varepsilon = q k_2$, run from
+  the steady state itself to $t = 40$ with $\Delta t = 0.01$. It checks that the steady state of
+  @toppaladoddi2015 is the discrete step's equilibrium, up to an error that falls with resolution,
+  and that less than 1 % of the area opens.
+
+V1 starts from the steady state because the approach to it is slow. A drift $-k_1$ against
+diffusion $k_2$ relaxes at about $k_1^2/(4 k_2) \approx 0.023$ per time unit, so from any other start
+the exact solution is still far from steady at $t = 40$: a converged continuum solver started from
+$g = 4h e^{-2h}$ is 0.108 from the steady state at $t = 40$, 0.038 at $t = 80$ and 0.015 at $t = 120$.
+
+The gate as it stands (commands in the design plan's Decision log, 2026-12-18):
+
+| test | 26 bins | 52 bins | gate |
+|---|---|---|---|
+| V2 growth, error | 0.0053 | 0.0008 | pass |
+| V2 melt, error | 0.0055 | 0.0019 | pass |
+| V2 melt, area opened (exact 0.2996) | 0.2997 | 0.3005 | pass |
+| V1 from the steady state, error at $t = 40$ | 0.0128 | 0.0036 | pass |
+| V1, area opened | 0 | 0 | pass |
+| V1, area opened with the absorbing edge instead of @eq-sg | 0.068 | 0.062 | fail |
+
+`rebin` moves ice 0 times in the V2 growth run, 7 and 23 times in the melt run, and in V1 about
+3 and 9 bins per step (see the limits below).
+
+### Limits
+
+- The split between transport and mechanics is first order in time. At $h = 0$ the fitted flux
+  removes the split's error only when the growth rate there is constant over the first half-bin;
+  with finite growth the leftover is of order $\Delta t$.
+- Where growth over one step is larger than a bin's width, the step is a remap, not a small move.
+  In V1 the thinnest bins grow by $\varepsilon \Delta t / h \approx 0.02$–$0.05$ $H_{eq}$ per step,
+  several bin widths, so their means leave their ranges and `rebin` moves them every step. The converged
+  errors above show that this does no harm there; it means the time step, not the transport,
+  sets the accuracy for the thinnest ice.
+- @eq-sg uses the growth rate of bin 0's mean thickness as the rate at $h = 0$. For a growth law
+  that grows like $1/h$ this underestimates it, so the fitted flux closes the edge less than the
+  continuum would; that errs on the side of more open water.
+- The mean thickness staying in its bin (property 4) holds only to truncation error. `rebin` is
+  kept as the backstop, and the tests count how often it moves ice.
