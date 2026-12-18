@@ -119,6 +119,35 @@ and climt-fv v0.2.0 before Task 1.
    `heat_flux_into_surface_below` (Task 5's `heat_to_ocean`, a mean over the ice step). Its cap
    uses the ocean's interval, since T₁ is fixed over the ocean's window while the ice may step
    several times in it. Tasks 6 and 8 still need re-planning around the stack (Joy's call).
+6. **Tasks 6 and 7 re-planned for the stack (Joy, 2026-12-18).** In climt a single column is a
+   grid with one column, so Task 7 runs the real component in the same `CoupledSurface` stack as
+   the coupled run, on `climt.get_grid(nx=1, ny=1)`, not a script around `step_columns`. Task 7 now
+   follows Task 6. Kept concise and in climt's style:
+   - The stack is written as any other: `Surface(ocean, "sea", interval=..., name="ocean")` and
+     `Surface(ice, "sea", over="ocean")`. No helper and no check across the two: the ice's
+     `mixed_layer_depth`, `deep_layer_depth` and `coupling_interval` are constructor arguments
+     whose docstring says they must equal the ocean's depths and interval, and that the ocean
+     needs `minimum_temperature=None`. The user keeps them consistent, as with other components.
+   - The ice reads `sea_surface_temperature` (the ocean's `surface_temperature`, renamed by the
+     stack), writes `surface_temperature` and the four albedos on the sea, reports
+     `heat_flux_into_surface_below` (Task 5's `heat_to_ocean`), passes no stress down (the
+     ocean gets the atmosphere's), and does the frazil in `adjust_below`. Its radiative and
+     turbulent fluxes, stresses and precipitation reach it from the stack as means over its step.
+     The ocean under it uses `fluxes="bulk"`, as the stack requires.
+   - `mechanics="toppaladoddi2023"` is a documented constructor option (TW17's k₁ thinning and
+     10 % yr⁻¹ export; removes ice volume without its latent heat, reported as
+     `sea_ice_mechanical_volume_loss_heat_flux`), for reproducing TW17 (V4). It replaces both
+     the `ValueError` of the earlier Task 6 and a script-only literal mode.
+   - No frazil heat diagnostic: frazil is applied once per ocean step and the ice reports every
+     call, so a per-call flux would be wrong in any mean. New ice shows in the ice fields.
+   - sympl's wrappers are not needed: `UpdateFrequencyWrapper` duplicates `Surface(interval=)`,
+     `ScalingWrapper` only multiplies (ΔF₀ is an offset), `TimeDifferencingWrapper` makes
+     tendencies, which nothing here uses.
+   - CodronOcean in one column must be a simple slab (`ekman=False, gent_mcwilliams=False,
+     diffusion=False`). The code does not enforce it; the `CodronOcean` docstring and the
+     manual page say so, and Task 7 sets the flags explicitly.
+   Task 8 shrinks to a `CoupledSurface` list (ice over ocean, land, land ice); it is re-planned
+   after Task 7.
 
 ## Review Focus
 
@@ -694,14 +723,31 @@ git commit -m "feat(sea-ice-itd): column step with exact energy closure"
   `climt/__init__.py`, `docs/api/index.qmd`, `docs/_quarto.yml`, `HISTORY.rst`
 
 **Interfaces:**
-- Consumes: `step_columns` and the NamedTuples (Task 5), `sinh_bins`, `SeaIceParameters`.
-- Produces:
+- Consumes: `step_columns` and the NamedTuples (Task 5), `form_frazil` (Task 4), `sinh_bins`,
+  `SeaIceParameters`, `CoupledSurface`/`Surface` (feature/ocean-ladder).
+- Produces (amendment 6: the ice is the upper surface of a `CoupledSurface` stack):
   - `ThicknessDistributionSeaIce(Stepper)`,
     `__init__(self, bins=None, coupling_interval=3600.0, mechanics="volume_conserving", frozen_snowfall=False, **kwargs)`.
     Keyword arguments named like `SeaIceParameters` fields override parameters; the rest go to
-    `Stepper`. Any other `mechanics` raises `ValueError` saying the literal TMW23 mechanics is
-    test-only (tests and `scripts/experiments/sea_ice_itd_column.py`). The parameters are kept as
-    `self.params`, the bins as `self.bins`.
+    `Stepper`. The parameters are kept as `self.params`, the bins as `self.bins`. The docstring
+    says that `mixed_layer_depth`, `deep_layer_depth` (and ρ_w, c_w) must equal the ocean's
+    under it, `coupling_interval` must equal that ocean's `Surface` interval, and the ocean
+    needs `minimum_temperature=None`; nothing checks this.
+  - `mechanics`: `"volume_conserving"` (approach B) or `"toppaladoddi2023"`, TW17's setup: k₁ =
+    0.048·1.5/10⁶ m s⁻¹ of thinning and an export of 10 % per year (−0.1 yr⁻¹·h), both added to the
+    bin growth rates. The docstring says it removes volume without its latent heat, so energy is
+    not conserved, and that it exists to reproduce TW17. The volume it removes is reported as
+    `sea_ice_mechanical_volume_loss_heat_flux` (ρ_i L_f × the volume rate, W m⁻²), is not charged
+    to `heat_flux_into_surface_below`, and is added to the energy residual's budget so that
+    `sea_ice_energy_residual` still closes. Any other value raises `ValueError`.
+  - `adjust_below(lower_outputs) -> (lower_corrections, own_updates)`: `form_frazil` on the sea
+    cells from `lower_outputs["sea_surface_temperature"]` and `["deep_ocean_temperature"]` and the
+    ice fields of its last step (kept on the instance; `adjust_below` only follows its own step
+    in the same call). Returns `{sea_surface_temperature: Frazil.t1 − t1,
+    deep_ocean_temperature: Frazil.t2 − t2}` and the increments of `open_water_area_fraction`,
+    `sea_ice_area_fraction_in_category`, `sea_ice_volume_in_category`, and of
+    `sea_ice_concentration`, `sea_ice_volume`, `sea_ice_mean_thickness` to match. Raises if
+    |ρ_w c_w (H₁ΔT₁ + H₂ΔT₂) + ρ_i L_f ΔV| > 1e-6 J m⁻² anywhere.
   - `frozen_snowfall=True` is for atmospheres with an ice phase (`SundqvistCondensation`, i.e.
     `--clouds sundqvist` or `grundner`): it adds `snowfall_amount` and `precipitation_amount`
     (kg m⁻², over the condensation step) to the inputs. Then
@@ -718,24 +764,29 @@ git commit -m "feat(sea-ice-itd): column step with exact energy closure"
       `sea_ice_surface_temperature_in_category` (K), `surface_temperature`, and the four RRTMG albedos
       (`surface_albedo_for_{direct,diffuse}_{shortwave,near_infrared}`; visible value in the
       shortwave pair, near-infrared value in the other).
-    - in only: `sea_surface_temperature` (K, ocean layer 1, written by the driver), the four
+    - in only: `sea_surface_temperature` (K, ocean layer 1: the ocean's `surface_temperature`,
+      renamed by the stack), the four
       radiative fluxes (dims as in `LandIce`, surface = interface 0),
-      `surface_upward_sensible_heat_flux`, `surface_upward_latent_heat_flux`, `air_temperature`,
+      `surface_upward_sensible_heat_flux`, `surface_upward_latent_heat_flux` (from the stack),
+      `air_temperature`,
       `air_pressure`, `surface_air_pressure`, `eastward_wind`, `northward_wind` (lowest level used),
       `convective_precipitation_rate`, `stratiform_precipitation_rate` (m s⁻¹),
       `eastward_wind_stress`, `northward_wind_stress` (Pa), `area_type`.
-    - diagnostics (W m⁻² unless stated, 0 off sea): `heat_flux_into_sea_water_from_sea_ice`,
+    - diagnostics (W m⁻² unless stated, 0 off sea): `heat_flux_into_surface_below` (what the
+      stack passes to the ocean, a mean over the step),
       `sea_ice_concentration` (1 − A), `sea_ice_volume` (m), `sea_ice_mean_thickness` (m, 0 where
       no ice), `snow_depth_on_sea_ice` (m), `sea_ice_surface_melt_heat_flux`,
       `sea_ice_basal_heat_flux`, `sea_ice_snowfall_heat_flux`, `sea_ice_frozen_snowfall_heat_flux`,
-      `sea_ice_closure_heat_flux`, `sea_ice_energy_residual`.
+      `sea_ice_closure_heat_flux`, `sea_ice_energy_residual`, and with
+      `mechanics="toppaladoddi2023"` `sea_ice_mechanical_volume_loss_heat_flux`. No stresses
+      and no freshwater are reported, so the stack passes the atmosphere's stress to the ocean.
   - `initial_sea_ice_state(state, bins=None) -> dict[str, DataArray]`: A = 1, a = v = 0, V_s = 0,
     bin temperatures T_f, and `sea_surface_temperature` = the state's `surface_temperature`. The
     caller adds only the fields the state lacks.
   - Exported from `climt`: `ThicknessDistributionSeaIce`, `initial_sea_ice_state`.
 
-- [ ] **Step 0 (amended 2026-12-18): Merge `feature/ocean-ladder`** (`git merge --no-ff
-  feature/ocean-ladder`; it contains `feature/codron-ocean`). Add to `component.py`
+- [ ] **Step 0 (amended 2026-12-18): Merge `feature/ocean-ladder`** — already done before Task 4
+  (amendment 5, e622fcb7); merge again only if it has moved. Add to `component.py`
   `flux_derivative(t_ref, air_temperature, air_pressure, surface_pressure, wind_speed, params) -> D`
   (W m⁻² K⁻¹) = 4σT_ref³ + the sum of `bulk_flux_derivatives(wind_speed,
   lowest_level_air_density(air_pressure, air_temperature), dq_sat, bulk_coefficient=params.bulk_coefficient,
@@ -746,7 +797,10 @@ git commit -m "feat(sea-ice-itd): column step with exact energy closure"
 
 - [ ] **Step 1: Write the failing tests.** Build the state by hand (helper `_state()`): 4 columns
   (sea with 2 m ice and 5 % leads, open sea, land, land_ice), 2 model levels, realistic winter
-  fluxes.
+  fluxes. The component tests call it directly; the stack tests run it in
+  `CoupledSurface([Surface(slab, "sea", interval=HOUR, name="ocean"), Surface(ice, "sea", over="ocean"), ...])`
+  with `slab = CodronOcean(ekman=False, gent_mcwilliams=False, diffusion=False, minimum_temperature=None)`,
+  as `tests/test_surfaces.py::config7` does with its stub ice.
 
 ```python
 def test_one_step_on_mixed_state():         # runs; |sea_ice_energy_residual| <= 1e-6 in sea columns
@@ -755,7 +809,15 @@ def test_initial_state_and_netcdf_round_trip(tmp_path):
     # Review Focus 1: state without ice fields (+ freezing_floor_heating) → initial_sea_ice_state → one step;
     # write all DataArrays with xarray to netCDF, read back as DataArrays, step again:
     # outputs array_equal to stepping the in-memory state
-def test_rejects_test_only_mechanics():     # mechanics="toppaladoddi2023" → ValueError
+def test_rejects_unknown_mechanics():       # mechanics="other" → ValueError
+def test_literal_mechanics_reports_volume_loss():   # mechanics="toppaladoddi2023", 1 day:
+    # Σv falls by k1 and export; ρ_i L_f × that rate == sea_ice_mechanical_volume_loss_heat_flux; residual <= 1e-6
+def test_stack_over_slab_ocean():          # 12 calls of 10 min, ocean hourly:
+    # ice writes surface_temperature and albedos on sea; the ocean's SST stays in sea_surface_temperature;
+    # |interface_residual| < 1e-10; |sea_ice_energy_residual| <= 1e-6
+def test_frazil_through_adjust_below():    # sea cell with SST = T_f + 0.05 and strong cooling, 1 day in the stack:
+    # sea_surface_temperature never below T_f; new ice appears; per ocean step
+    # ρ_w c_w (H1 ΔT1 + H2 ΔT2) of the correction == −ρ_i L_f ΔΣv (rel 1e-12)
 def test_parameter_override():              # ThicknessDistributionSeaIce(frazil_thickness=0.15).params.frazil_thickness == 0.15
 def test_frozen_snowfall_input():           # frozen_snowfall=True, state with snowfall_amount = half of precipitation_amount:
     # residual <= 1e-6; sea_ice_frozen_snowfall_heat_flux == -ρ_liq L_f · strat_rate/2 in sea columns
@@ -785,9 +847,13 @@ Expected: all pass; no error.
     - the flux split and the closure term, with correction 1;
     - frazil and the basal flux;
     - the parameter table;
-    - how to run it beside an ocean (the loop order of Task 8);
+    - how to stack it over an ocean with `CoupledSurface` (amendment 6): which depths and
+      interval must match, `minimum_temperature=None`, and that CodronOcean in a single column
+      must be a slab (`ekman=False, gent_mcwilliams=False, diffusion=False`);
     - the limits: stage 1, no drift, no heat capacity, one snow depth, no snow-to-ice conversion,
-      literal TMW23 mechanics test-only.
+      `mechanics="toppaladoddi2023"` does not conserve energy (for reproducing TW17 only).
+  - `CodronOcean` docstring: one sentence that in a single column it must be configured as a
+    slab (the three flags above); the code does not enforce it.
     Log-pressure axes where any profile is plotted.
   - `HISTORY.rst`, Unreleased: one entry.
 
@@ -802,37 +868,56 @@ git commit -m "feat(sea-ice-itd): ThicknessDistributionSeaIce component and docs
 
 ### Task 7: Single-column experiments (V4, V5, V7a)
 
+(Re-planned in amendment 6: the column is the climate run's stack on a one-column grid.)
+
 **Files:**
 - Create: `scripts/experiments/sea_ice_itd_column.py`
 - Output: `debug_data/sea_ice_itd/` (NetCDF and figures)
 - Modify: this plan, "Decision log"
 
 **Interfaces:**
-- Consumes: `step_columns`, `form_frazil`, `sinh_bins`, `SeaIceParameters`, `spread_thickness`,
-  `step_thickness_space` (for the literal mode).
+- Consumes: `ThicknessDistributionSeaIce`, `initial_sea_ice_state`, `sinh_bins` (Task 6),
+  `CodronOcean`, `CoupledSurface`, `Surface`, `MonthlyClimatology`, `climt.get_grid`,
+  `climt.get_default_state`.
 
 The script runs one column for 30 years with a 10-minute step and analyses the last 5:
-- **Forcing:** MU71 monthly means (×15.9 W m⁻²; correction 5):
+- **Grid and state:** `climt.get_grid(nx=1, ny=1, nz=2)`, latitude 80° N, `area_type` sea;
+  `get_default_state([atmosphere, ocean, ice])` plus `initial_sea_ice_state`; both ocean layers
+  start at T_f; winds 0, so the stack's bulk fluxes on the ocean and D are radiative only
+  (D = 4σT³).
+- **Ocean:** `CodronOcean(ekman=False, gent_mcwilliams=False, diffusion=False,
+  minimum_temperature=None)` (50 m + 150 m; convective adjustment at its default), set
+  explicitly with a comment that a single-column Codron must be a slab.
+- **Surface:** `CoupledSurface([Surface(ocean, "sea", interval=timedelta(hours=1), name="ocean"),
+  Surface(ice, "sea", over="ocean", fluxes="state")])`; the ice steps every call,
+  `coupling_interval=3600`.
+- **Atmosphere:** `MU71Atmosphere(DiagnosticComponent)` in the script (~30 lines). Constructor
+  `delta_f0=2.0, snow=True`. From MU71 monthly means (×15.9 W m⁻²; correction 5), interpolated by
+  `MonthlyClimatology` (built from an in-memory 1×1 `xarray.Dataset`, so the monthly means are
+  kept exactly):
   - SW↓ = [0, 0, 1.9, 9.9, 17.7, 19.2, 13.6, 9.0, 3.7, 0.4, 0, 0];
-  - LW↓ = [10.4, 10.3, 10.3, 11.6, 15.1, 18.0, 19.1, 18.7, 16.5, 13.9, 11.2, 10.9];
+  - LW↓ = [10.4, 10.3, 10.3, 11.6, 15.1, 18.0, 19.1, 18.7, 16.5, 13.9, 11.2, 10.9], + ΔF₀;
   - sensible heat towards the surface [1.18, 0.76, 0.72, 0.29, −0.45, −0.39, −0.30, −0.40, −0.17, 0.10, 0.56, 0.79];
   - latent [0, −0.02, −0.03, −0.09, −0.46, −0.70, −0.64, −0.66, −0.39, −0.19, −0.01, −0.01].
-  Values are mid-month, interpolated linearly and periodically. Upward turbulent fluxes are the
-  negatives of these, with wind_speed = 0, so that D = 4σT³.
-- **Each step:** SW↑ = cell albedo × SW↓ (last output), LW↑ = σ·T_ref⁴, T_ref = last T̄,
-  ΔF₀ = 2 W m⁻² added to LW↓ (`--delta-f0`).
-- **Snow (our choice, stated in the docstring):** as `snowfall_liquid` (so `snowfall_frozen` = 0), a constant snowfall from 20 August to 31 May,
-  0.35 m of snow in all; `--no-snow` turns it off.
-- **Ocean:** a 50 m slab at T₁ that receives `heat_to_ocean`, with `basal_heat_flux` at
-  τ = 0 and `form_frazil` every hour.
-- `--mechanics conserving` (default) is approach B. `--mechanics literal` is TW17's setup: k₁ =
-  0.048·1.5/10⁶ m s⁻¹ of thinning and an export of 10 % per year (−0.1 yr⁻¹·h), both added to the
-  bin growth rates. The volume they remove is reported as a heat flux
-  (`literal_volume_loss_heat`), and `heat_to_ocean` is not charged with it. This mode exists for
-  V4 only.
+  It writes the four radiative fluxes (surface = interface 0) with SW↑ = the state's albedo × SW↓
+  (visible/near-infrared halves) and LW↑ = σ·T_s⁴ of the state's `surface_temperature`, the two
+  turbulent fluxes upward (negatives of the above), and the snow (our choice, stated in the
+  docstring): a constant `stratiform_precipitation_rate` from 20 August to 31 May, 0.35 m of snow
+  in all, with `air_temperature[0]` = 250 K so it falls as `snowfall_liquid`; `--no-snow` sets
+  `snow=False`.
+- **Loop** (as climt's examples): `state.update(atmosphere(state))`; `state["time"] += dt`;
+  `state.update(surface(state))`; `surface.prime(state, recompute=True)` once before it.
+- **Checks every step:** |`sea_ice_energy_residual`| ≤ 1e-6 W m⁻²; |`surface.interface_residual`|
+  ≤ 1e-10 W m⁻²; the ocean's `last_closure` ≤ 1e-6 W m⁻². **Over the run:** the column's heat
+  E = ρ_w c_w (H₁T₁ + H₂T₂) − ρ_i L_f Σv − ρ_s L_f V_s against the time integral of the net
+  surface forcing the ice was given (radiative + turbulent − frozen-snowfall heat, plus, in the
+  literal mode, `sea_ice_mechanical_volume_loss_heat_flux`). Pass: |ΔE − ∫F dt|/(30 yr) <
+  0.01 W m⁻². This is the only check that catches ice depths that differ from the ocean's.
+- `--mechanics conserving` (default) or `--mechanics literal` (`mechanics="toppaladoddi2023"`,
+  V4 only).
 - `--n-bins/--ds/--dt-minutes` for V7a.
 
-Outputs: daily ⟨h⟩, A, g(h) and the energy residual to `debug_data/sea_ice_itd/column_<tag>.nc`;
+Outputs: daily ⟨h⟩, A, g(h), T₁ and the residuals to `debug_data/sea_ice_itd/column_<tag>.nc`;
 figures of the ⟨h⟩ seasonal cycle and of the annual-mean g(h) (log axis, exponential fit for
 h > 1.5 m).
 
@@ -1140,3 +1225,14 @@ conflicts; `tests/test_sea_ice_itd_*.py tests/test_surfaces.py tests/test_couple
 inside `heat_flux_into_surface_below` with the cap on the ocean's interval. See Interface
 amendment 5. Task 4's functions keep their signatures; one test added (the cap over an ocean
 window of 24 ice steps). Tasks 6 and 8 are still written for a driver exchange and wait for Joy.
+
+### 2026-12-18 — Tasks 6 and 7 re-planned for the stack (amendment 6)
+
+Joy: Task 7 must use the coupled surface too ("in climt we don't differentiate between single
+and multiple columns"), and a single-column CodronOcean should be a simple slab, documented, not
+enforced. After a review for concision against climt's components and examples and sympl's
+wrappers, Joy approved: no stack helper or cross-check (documented constructor arguments),
+literal mechanics as a documented `mechanics="toppaladoddi2023"` option, no frazil diagnostic,
+the column's atmosphere as a `DiagnosticComponent` using `MonthlyClimatology`, and a 30-year
+column heat budget as the stage-1 pass. Task 7 now follows Task 6. Task 8 is re-planned after
+Task 7.
