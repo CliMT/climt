@@ -47,7 +47,7 @@ helpers. climt-fv's FFSL sweep moves ice along thickness if it passes the gate i
   ρ_s = 300, ρ_w = 1026, ρ_liq = 1000 kg m⁻³, k_i = 2.17, k_s = 0.31 W m⁻¹ K⁻¹,
   L_f = 3.34e5 J kg⁻¹, c_w = 3994 J kg⁻¹ K⁻¹, k₂ = 5.625e-8 m² s⁻¹, h_new = 0.10 m, ice–ocean
   transfer coefficient 0.0057, u*_min = 5e-4 m s⁻¹, H₁ = 50 m, H₂ = 150 m, open-water albedo
-  0.07, bulk coefficient 0.0011 and L_v = 2.26e6 J kg⁻¹ (BucketHydrology's defaults).
+  0.07, bulk coefficient 0.0011 (BucketHydrology's default); D's latent part uses climt's `latent_heat_of_condensation`, as the stack's bulk formula (Task 6 ruling).
 - Unit tests: `conda run -n climt python -m pytest <files> -q`. Never run
   `tests/test_hd209458b_reproduction.py`. Experiment scripts go in `scripts/experiments/`, their
   output in `debug_data/sea_ice_itd/` (column) and `debug_data/codron_ice/` (coupled).
@@ -449,7 +449,7 @@ git commit -m "feat(sea-ice-itd): transport along thickness with climt-fv FFSL"
     `melting_temperature=273.15`, `ice_density=917.0`, `snow_density=300.0`,
     `sea_water_density=1026.0`, `sea_water_heat_capacity=3994.0`, `liquid_water_density=1000.0`,
     `ice_conductivity=2.17`, `snow_conductivity=0.31`, `latent_heat_of_fusion=3.34e5`,
-    `latent_heat_of_vaporization=2.26e6`, `bulk_coefficient=0.0011`, `thickness_diffusivity=5.625e-8`,
+    `bulk_coefficient=0.0011`, `thickness_diffusivity=5.625e-8`,
     `frazil_thickness=0.10`, `ice_ocean_heat_transfer=0.0057`, `minimum_friction_velocity=5e-4`,
     `mixed_layer_depth=50.0`, `deep_layer_depth=150.0`, `open_water_albedo=0.07`,
     `bare_ice_albedo_visible=0.65`, `bare_ice_albedo_near_infrared=0.31`,
@@ -790,7 +790,7 @@ git commit -m "feat(sea-ice-itd): column step with exact energy closure"
   `flux_derivative(t_ref, air_temperature, air_pressure, surface_pressure, wind_speed, params) -> D`
   (W m⁻² K⁻¹) = 4σT_ref³ + the sum of `bulk_flux_derivatives(wind_speed,
   lowest_level_air_density(air_pressure, air_temperature), dq_sat, bulk_coefficient=params.bulk_coefficient,
-  latent_heat=params.latent_heat_of_vaporization)`, dq_sat the ±0.01 K centred difference of
+  latent_heat=None)` (the stack's latent heat, Task 6 ruling), dq_sat the ±0.01 K centred difference of
   `huang_q_sat(T, p_s, SimCloud().params)` as in `LandIceSurface._linearised_fluxes`. Test:
   `test_flux_derivative_matches_finite_difference` (LW + `bulk_fluxes` SH + LH with huang_q_sat,
   central difference at ±0.01 K agrees with D within 5 %).
