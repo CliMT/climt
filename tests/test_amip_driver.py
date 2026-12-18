@@ -1,0 +1,116 @@
+"""The Earth driver's surface coupling (examples/simcloud_test/amip_runs.py), without its dycore."""
+import importlib.util
+import os
+from datetime import timedelta
+
+import numpy as np
+import pytest
+import sympl
+from sympl import DataArray
+
+from .test_coupled_surface import write_climatology
+from .test_surfaces import ALBEDOS, add_land_ice, advance, earth_state, sst_dataset, values
+
+pytest.importorskip("gfs_dynamical_core")
+
+
+@pytest.fixture(scope="module")
+def driver():
+    path = os.path.join(os.path.dirname(__file__), "..", "examples", "simcloud_test", "amip_runs.py")
+    spec = importlib.util.spec_from_file_location("amip_runs", path)
+    module = importlib.util.module_from_spec(spec)
+    environment = dict(os.environ)        # the driver sets the thread-count variables
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        os.environ.clear()
+        os.environ.update(environment)
+    return module
+
+
+@pytest.fixture(autouse=True)
+def dataarray_backend():
+    sympl.set_backend(sympl.DataArrayBackend())
+
+
+@pytest.mark.parametrize("radiation", ["rrtmg", "grey"])
+@pytest.mark.parametrize("ocean", ["data", "slab", "slab-fixed", "codron"])
+def test_surface_steps_for_every_ocean(driver, ocean, radiation, tmp_path):
+    state, sea, land, ice = earth_state()
+    if radiation == "rrtmg":        # its default state has the albedos
+        add_land_ice(state)
+    heat_convergence = None
+    if ocean == "slab-fixed":
+        heat_convergence = write_climatology(
+            tmp_path / "q.nc", state, np.zeros((12,) + sea.shape), name="ocean_mixed_layer_heat_convergence")
+    surface = driver.build_surface(driver.build_ocean(ocean, sst_dataset(), heat_convergence), radiation)
+    assert [s.name for s in surface.surfaces] == ["sea", "land", "land_ice"]
+    assert surface.surfaces[0].interval == (None if ocean == "data" else timedelta(hours=1))
+    state.update(surface.prime(state, recompute=True))     # fills the land-ice fields
+    for step in range(1, 7):
+        before = values(state["surface_temperature"]).copy()
+        advance(state, surface)
+        assert surface.state_on_boundary() == (ocean == "data" or step == 6)
+    for cells in (land, ice):
+        assert np.any(values(state["surface_temperature"])[cells] != before[cells])
+    checks = driver.surface_budget_checks(surface)
+    assert set(checks) == {"interface residual"} | (set() if ocean == "data" else {"sea closure"})
+    assert checks["interface residual"] < 1e-12
+    assert all((name in state) == (radiation == "rrtmg") for name in ALBEDOS)
+
+
+def test_start_file_from_the_old_coupling(driver):
+    """Its land_ice_thickness is LandMask's (lat, lon) map; LandIceSurface needs its columns'."""
+    state, _, _, ice = earth_state()
+    surface = driver.build_surface(driver.build_ocean("data", sst_dataset()))
+    land_ice = surface.surfaces[2].model
+    state.update(land_ice.initial_fields(state))
+    assert driver.fields_from_old_coupling(state, surface) == []
+    state["land_ice_thickness"] = DataArray(np.where(ice, 3000.0, 0.0), dims=("lat", "lon"),
+                                            attrs={"units": "m"})
+    assert driver.fields_from_old_coupling(state, surface) == ["land_ice_thickness"]
+    del state["land_ice_thickness"]
+    assert driver.fields_from_old_coupling(state, surface) == ["land_ice_thickness"]
+    state.update(surface.prime(state, recompute=True))
+    assert driver.fields_from_old_coupling(state, surface) == []
+    np.testing.assert_array_equal(values(state["land_ice_thickness"]), np.full(ice.sum(), 100.0))
+
+
+def test_loaded_state_drops_the_old_net_heat_flux(driver, tmp_path):
+    """The one-surface coupling left its mean forcing in the state. Nothing updates it now, so
+    a run started from such a file would save the same values in every checkpoint."""
+    state, sea, _, _ = earth_state()
+    assert "surface_net_downward_heat_flux" in state
+    path = str(tmp_path / "latest_state.nc")
+    driver.save_checkpoint(state, 3, path)
+    loaded, day = driver.load_checkpoint(path)
+    assert day == 3 and loaded["time"] == state["time"]
+    saved = {name for name, field in state.items() if isinstance(field, DataArray)}
+    assert saved - set(loaded) == {"surface_net_downward_heat_flux"}
+
+
+def test_daily_net_heat_flux_is_the_sum_of_its_components(driver):
+    """Positive into the surface, from the surface interface. The values are powers of two,
+    so one wrong sign or missing component changes the sum."""
+    state, sea, _, _ = earth_state()
+    interfaces = ("downwelling_shortwave_flux_in_air", "upwelling_shortwave_flux_in_air",
+                  "downwelling_longwave_flux_in_air", "upwelling_longwave_flux_in_air")
+    n_levels = state["air_temperature"].sizes["mid_levels"]
+    for k, name in enumerate(interfaces):       # index 0 is the surface
+        profile = np.full(n_levels + 1, 1000.0)
+        profile[0] = 2.0 ** k
+        state[name] = DataArray(profile[:, None, None] * np.ones(sea.shape),
+                                dims=("interface_levels", "lat", "lon"), attrs={"units": "W m^-2"})
+    for name, value, units in (("surface_upward_sensible_heat_flux", 16.0, "W m^-2"),
+                               ("surface_upward_latent_heat_flux", 32.0, "W m^-2"),
+                               ("convective_precipitation_rate", 0.0, "mm day^-1"),
+                               ("stratiform_precipitation_rate", 0.0, "mm day^-1"),
+                               ("land_ice_ground_heat_flux", 0.0, "W m^-2")):
+        state[name] = DataArray(np.full(sea.shape, value), dims=("lat", "lon"), attrs={"units": units})
+    state["lagrangian_tendency_of_air_pressure"] = DataArray(
+        np.zeros(state["air_temperature"].shape), dims=state["air_temperature"].dims, attrs={"units": "Pa s^-1"})
+    fields = driver.daily_fields(state, np.zeros(sea.shape), driver.OCEAN_DAILY_FIELDS)
+    net, units = fields["surface_net_downward_heat_flux"]
+    assert units == "W m-2"
+    np.testing.assert_array_equal(net, 1.0 - 2.0 + 4.0 - 8.0 - 16.0 - 32.0)
+    assert "surface_net_downward_heat_flux" not in driver.daily_fields(state, np.zeros(sea.shape))

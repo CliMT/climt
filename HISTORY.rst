@@ -5,6 +5,82 @@ History
 Unreleased
 ----------
 
+* **New feature** — ``SimCloud`` has a JAX kernel (``simcloud_jax``), selected
+  when the state holds ``jax.Array`` values (64-bit required). It agrees with the
+  NumPy reference ``simcloud_core`` to 1e-12 (relative for ``q_sat`` above 1 kg/kg), stratocumulus levels included. Its
+  tunable numbers (``qcl_val``, ``park_a``, ``linear_a_surf`` and the rest) are
+  traced, so cloud fields can be differentiated with respect to them, and
+  changing them does not recompile; the physical constants and
+  ``do_add_stratocumulus`` are static. Gradients with respect to temperature,
+  humidity and the numbers stay finite on land, in columns without an
+  inversion and in saturated surface air. The Lambert W in the lifting
+  condensation level has an exact derivative. Results with NumPy input are
+  unchanged, bit for bit.
+
+* **New feature** — ``CoupledSurface`` also takes a list of ``Surface`` objects
+  and then owns every surface of a run: sea, land, land ice, and one surface over
+  another (sea ice over an ocean). Each model has its own cells and its own
+  interval. The wrapper computes the turbulent fluxes after the dycore, steps the
+  models with them and returns them for the boundary layer to apply over the next
+  step, so the atmosphere and the surfaces exchange the same heat and water.
+  ``prime`` starts or restarts a run, and ``interface_residual`` and
+  ``last_closure`` check the budgets. The new ``LandIceSurface`` steps
+  ``LandIce`` on the land-ice columns of a state. The one-component form is
+  unchanged.
+
+* **Changed** — the Earth driver ``examples/simcloud_test/amip_runs.py`` couples
+  sea, land and land ice through one ``CoupledSurface``. ``BucketHydrology`` and
+  ``SurfaceSpecificHumidity`` are no longer in its dycore list, the fluxes no
+  longer lag the surface by a step, and the latent heat of the land is now the
+  boundary layer's. Results change slightly for every ``--ocean`` choice.
+
+* **Fix** — ``SecondBEST`` reports ``evaporation_rate`` in m s⁻¹ of liquid water, as
+  ``BucketHydrology`` and ``bulk_fluxes`` do. It was divided by the density of air
+  and so about 800 times too large. Its heat fluxes and soil are unchanged.
+
+* **Changed** — the shared ``bulk_fluxes`` formula (``climt._core.surface_fluxes``)
+  uses climt's constants and returns ``evaporation_rate`` in m s⁻¹ of liquid
+  water. This changes the fluxes of ``DataOcean(compute_fluxes=True)`` slightly.
+
+* **New feature** — ``CoupledSurface`` wraps a surface ``Stepper`` such as
+  ``CodronOcean`` so that a driver couples it with ``state.update(ocean(state))``,
+  the call it uses for ``DataOcean``. It averages the atmosphere's surface
+  forcing (``SurfaceForcingAccumulator``) over each coupling ``interval``
+  (default 1 h), steps the component on its own ``build_column_model`` on each
+  boundary, and returns the component's outputs, diagnostics and mean forcing
+  on its ``area_type`` cells, copying every other cell from the state. A
+  checkpoint on a boundary (``state_on_boundary()``) restarts bit for bit.
+  ``MonthlyClimatology`` supplies a prescribed input (for example
+  ``prescribed_ocean_heat_convergence``) from a monthly file on the model grid,
+  with ``DataOcean``'s mean-preserving mid-month interpolation solved with the
+  calendar's month lengths (``mid_month_values`` gains ``month_lengths``).
+
+* **New feature** — ``CodronOcean``, a two-layer "dynamical slab" ocean
+  (Codron 2012; Bhatnagar et al. 2026, Case 7b defaults) with Ekman and
+  Sverdrup transport, Gent–McWilliams eddy transport, horizontal diffusion and
+  convective adjustment, ported from the Generic-PCM rev. 3423 Fortran as
+  finite volumes on the atmosphere's grid with closed faces at land and sea
+  ice. It is a sympl ``Stepper`` advanced once per coupling interval by
+  ``build_column_model`` (never inside ``GFSDynamicalCore``), forced by the
+  interval means from ``SurfaceForcingAccumulator``; it refuses ``Scenarios``
+  and raises ``ValueError`` if ``substep_seconds`` exceeds the polar-row
+  diffusion limit. NumPy kernels are the reference, with JAX kernels (parity
+  ~1e-13 K under ``jax.jit``, differentiable) selected when the state holds
+  ``jax.Array`` values. New default state fields ``deep_ocean_temperature``
+  (290 K) and ``surface_net_downward_heat_flux``.
+  ``scripts/experiments/codron_aquaplanet.py`` compares it with a pure slab
+  in an aquaplanet.
+
+* **New feature** — ``SurfaceLayerDiagnostics`` reports ``air_temperature_at_2m``,
+  ``specific_humidity_at_2m``, ``eastward_wind_at_10m`` and
+  ``northward_wind_at_10m`` from the BEST surface-layer profile, with NumPy
+  and JAX kernels.
+
+* **Deprecation** — ``SlabSurface(include_ekman=True)`` now emits a
+  ``DeprecationWarning``: it transports the surface temperature with no return
+  flow, which overstates upwelling cooling roughly 30-fold. Its numbers are
+  unchanged. Use ``CodronOcean``.
+
 * **CORK band edges (SOCRATES Phase 3)** — user-visible changes:
 
   - Earth CORK LW results change: H2O is now interpolated in log-k on a

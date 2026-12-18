@@ -15,6 +15,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import amip_runs as tr  # first: sets the thread defaults before numpy loads
 
 import argparse
+import json
 import re
 
 import numpy as np
@@ -41,7 +42,7 @@ else:
     J, I = (int(x) for x in re.findall(r'np\.int64\((\d+)\)', error)[1:3])
 state, day = tr.load_checkpoint(tr.newest_saved_state())
 ny, nx = state['air_temperature'].shape[-2:]
-set_constant('stellar_irradiance', value=1367, units='W m^-2')
+set_constant('stellar_irradiance', value=tr.SOLAR_CONSTANT, units='W m^-2')
 # keep the saved run's atmospheric mass, as a restart does (the dycore rescales to this)
 weights = np.cos(np.radians(state['latitude'].values))
 set_constant('reference_air_pressure', units='Pa',
@@ -49,7 +50,12 @@ set_constant('reference_air_pressure', units='Pa',
 tr.register_cloud_tracers(args.clouds)
 dycore, boundary = tr.build_components(nx, ny, args.radiation, args.condensation, args.min_convecting_layer,
                                        tr.DAMPED_LEVELS, tr.DAMPING_DAYS, clouds=args.clouds)
-land_ice = tr.LandIceColumns(state)
+with open(os.path.join(args.run, 'run_config.json')) as f:      # the run's ocean, saved by tr.run
+    config = json.load(f)
+surface = tr.build_surface(tr.build_ocean(config['ocean'], tr.SST_PATH, config['heat_convergence']), args.radiation)
+if tr.fields_from_old_coupling(state, surface):
+    raise SystemExit(f"{args.run} was saved before one CoupledSurface owned every surface type")
+state.update(surface.prime(state))
 dt = tr.MODEL_TIME_STEP.total_seconds()
 L = args.levels
 print(f"{args.run}: from day {day} ({state['time']}), column lat index {J}, lon index {I}, "
@@ -90,17 +96,13 @@ def column(st, var, scale=1.0):
 fmt = lambda a: " ".join(f"{x:8.2f}" for x in a)
 for step in range(1, args.steps + 1):
     before_T, before_q = column(state, 'air_temperature'), column(state, 'specific_humidity', 1e3)
+    lh = float(np.asarray(state['surface_upward_latent_heat_flux'].values)[J, I])    # applied in this step
     RECORD.clear()
-    tr.apply_boundary_forcing(state, boundary)
-    diag, state = dycore(state, tr.MODEL_TIME_STEP)
-    state.update(diag)
-    land_ice.step(state, tr.MODEL_TIME_STEP)
-    state['time'] += tr.MODEL_TIME_STEP
+    state = tr.advance_one_step(state, dycore, boundary, surface)
     dT = column(state, 'air_temperature') - before_T
     dq = column(state, 'specific_humidity', 1e3) - before_q
     phys_T = sum((r['air_temperature'] for r in RECORD.values() if 'air_temperature' in r), np.zeros(L))
     phys_q = sum((r['specific_humidity'] * 1e3 for r in RECORD.values() if 'specific_humidity' in r), np.zeros(L))
-    lh = float(np.asarray(state['surface_upward_latent_heat_flux'].values)[J, I])
     if step == 1:
         print("recording T/q tendencies from:", ", ".join(RECORD))
     print(f"\nstep {step} ({state['time']})  LH {lh:.0f} W/m2   levels 0..{L - 1}")

@@ -1,0 +1,44 @@
+# CodronOcean { #climt.CodronOcean }
+
+```python
+CodronOcean(
+    mixed_layer_depth=50.0,
+    deep_layer_depth=150.0,
+    sea_water_density=1026.0,
+    sea_water_heat_capacity=3994.0,
+    ekman_friction=1e-05,
+    ekman=True,
+    sverdrup=True,
+    gent_mcwilliams=True,
+    substep_seconds=3600.0,
+    gm_diffusivity=2000.0,
+    gm_max_slope=0.002,
+    gm_vertical_scale=500.0,
+    gm_minimum_stratification=0.25,
+    horizontal_diffusivity=8000.0,
+    diffusivity_reference_depth=50.0,
+    diffusion=True,
+    convective_adjustment=True,
+    **kwargs,
+)
+```
+
+Two-layer ocean with Ekman, Sverdrup and Gent-McWilliams transports.
+
+The surface layer (depth ``mixed_layer_depth``, temperature
+``surface_temperature``) and the deep layer (depth ``deep_layer_depth``,
+temperature ``deep_ocean_temperature``) exchange heat through wind-driven
+and Gent-McWilliams mass fluxes on the faces of the atmosphere's grid,
+diffuse horizontally and mix when unstable (Codron 2012, Case 7b
+defaults). Only ``area_type == "sea"`` cells take part; land and sea-ice
+cells keep their values.
+
+Each call advances one coupling interval ``timestep``, forced by the mean
+``surface_net_downward_heat_flux`` and wind stress over that interval.
+The ocean couples neighbouring columns, so it is stepped on the whole
+(lat, lon) grid by ``build_column_model(state, ..., steppers=[ocean])``
+and is refused with ``Scenarios``. It is never put in
+``GFSDynamicalCore``'s component list.
+
+``CodronOcean(ekman=False, gent_mcwilliams=False, diffusion=False,
+convective_adjustment=False)`` is a pure slab ocean.

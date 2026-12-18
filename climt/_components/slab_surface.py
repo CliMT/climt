@@ -1,3 +1,5 @@
+import warnings
+
 import numpy as np
 from sympl import TendencyComponent, get_constant
 
@@ -112,7 +114,8 @@ class SlabSurface(TendencyComponent):
     def __init__(self, include_ekman=False, equatorial_ekman_cap_latitude=5.0, **kwargs):
         """
         Args:
-            include_ekman (bool, optional): If True, additionally compute an
+            include_ekman (bool, optional): Deprecated; use
+                ``CodronOcean`` for wind-driven ocean heat transport. If True, additionally compute an
                 Ekman heat-transport convergence from wind-stress curl and
                 fold it into the ocean heat-transport q-flux. The emitted
                 ``ocean_heat_transport_convergence`` diagnostic then reports
@@ -131,6 +134,13 @@ class SlabSurface(TendencyComponent):
         self._eq_cap = equatorial_ekman_cap_latitude
 
         if include_ekman:
+            warnings.warn(
+                "SlabSurface(include_ekman=True) transports the surface "
+                "temperature with no return flow, which overstates upwelling "
+                "cooling roughly 30-fold; use CodronOcean.",
+                DeprecationWarning,
+                stacklevel=2,
+            )
             # Instance-level copies so that include_ekman=False (the default)
             # leaves the class-level dictionaries, and therefore this
             # component's declared inputs/outputs, completely unchanged.

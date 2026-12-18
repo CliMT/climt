@@ -35,6 +35,8 @@ Non-grey correlated-k (CORK) scheme.
 | | |
 | --- | --- |
 | [SlabSurface](SlabSurface.qmd#climt.SlabSurface) | Calculate the surface energy balance. |
+| [CodronOcean](CodronOcean.qmd#climt.CodronOcean) | Two-layer ocean with Ekman, Sverdrup and Gent-McWilliams transports. |
+| [SurfaceLayerDiagnostics](SurfaceLayerDiagnostics.qmd#climt.SurfaceLayerDiagnostics) | Near-surface diagnostics: 2 m temperature and humidity, 10 m wind. |
 | [IceSheet](IceSheet.qmd#climt.IceSheet) | Deprecated monolithic 1-d snow-ice energy balance model. |
 | [BucketHydrology](BucketHydrology.qmd#climt.BucketHydrology) | Manages surface energy and moisture balance |
 

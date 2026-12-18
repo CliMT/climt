@@ -54,7 +54,7 @@ class SecondBEST(Stepper):
 
     def __init__(self, soil_type="clay", num_soil_layers=3, minimum_wind_speed=1.0,
                  soil_properties=None, albedo=None, surface_layer=None,
-                 fluxes=None, subsurface=None, **kwargs):
+                 fluxes=None, subsurface=None, implicit_surface_flux=True, **kwargs):
         self._soil_type = soil_type
         self._num_soil_layers = num_soil_layers
         self._min_wind = minimum_wind_speed
@@ -63,6 +63,10 @@ class SecondBEST(Stepper):
         self._surface_layer = surface_layer or BestSurfaceLayer()
         self._fluxes = fluxes or BestSurfaceFluxes()
         self._subsurface = subsurface or BestSubsurfaceTransport()
+        # Couple the top soil node to the turbulent fluxes implicitly (linearised about
+        # the old surface temperature, drag and wetness held for the step); the fluxes
+        # reported are the ones applied, so the atmosphere gets exactly what the soil got.
+        self._implicit = bool(implicit_surface_flux)
         super(SecondBEST, self).__init__(**kwargs)
 
     def array_call(self, state, timestep):
@@ -127,8 +131,11 @@ class SecondBEST(Stepper):
                      "air_specific_humidity": state["specific_humidity"][0, col],
                      "u": u, "v": v}
             q_sat = _saturation_specific_humidity(T_surf, p)
+            dq_sat = (_saturation_specific_humidity(T_surf + DQSAT_STEP, p)
+                      - _saturation_specific_humidity(T_surf - DQSAT_STEP, p)) / (2 * DQSAT_STEP)
             soil = {"surface_temperature": T_surf,
                     "saturation_specific_humidity": q_sat,
+                    "saturation_specific_humidity_derivative": dq_sat,
                     "W_Lu": W_Lu, "W_Fu": state["soil_ice_content"][-1, col]
                     / props["porosity"]}
             flux = self._fluxes(drag, atmos, soil, props, dt)
@@ -141,10 +148,24 @@ class SecondBEST(Stepper):
 
             z = state["height_on_soil_interface_levels"][:, col]
             dz = float(abs(z[1] - z[0])) if z.shape[0] > 1 else 0.5
+            d_sensible = d_latent = 0.0
+            if self._implicit:      # a flux process that gives no derivatives stays explicit
+                d_sensible = flux.get("sensible_heat_flux_derivative", 0.0)
+                d_latent = flux.get("latent_heat_flux_derivative", 0.0)
             new_prof = self._subsurface(
                 {"T": state["soil_temperature"][:, col],
                  "X_w": X_w, "X_i": state["soil_ice_content"][:, col]},
-                surface_flux_bc=net, timestep=dt, dz=dz)
+                surface_flux_bc=net, timestep=dt, dz=dz,
+                flux_coefficient=d_sensible + d_latent, reference_temperature=T_surf)
+            if self._implicit and d_sensible + d_latent > 0.0:
+                # the change of the top temperature the flux was solved at (before the
+                # freeze/melt adjustment), from the flux the subsurface applied
+                change = (net - new_prof["applied_surface_flux"]) / (d_sensible + d_latent)
+                Lv = get_constant("latent_heat_of_vaporization", "J/kg")
+                rho_w = get_constant("density_of_liquid_water", "kg/m^3")
+                flux["sensible_heat_flux"] += d_sensible * change
+                flux["latent_heat_flux"] += d_latent * change
+                flux["evaporation"] = flux["latent_heat_flux"] / (Lv * rho_w)
 
             outputs["soil_temperature"][:, col] = new_prof["T"]
             outputs["soil_liquid_water_content"][:, col] = new_prof["X_w"]
@@ -181,6 +202,9 @@ class SecondBEST(Stepper):
                 diagnostics["eastward_wind_at_10m"][col] = spd10 * u / spd
                 diagnostics["northward_wind_at_10m"][col] = spd10 * v / spd
         return diagnostics, outputs
+
+
+DQSAT_STEP = 0.01   # K, half-width of the centred difference of the saturation humidity
 
 
 def _saturation_specific_humidity(T, p):

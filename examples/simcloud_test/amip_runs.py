@@ -8,6 +8,7 @@ for _key in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS", "NUME
 os.environ.setdefault("NUMBA_NUM_THREADS", os.environ["OMP_NUM_THREADS"])  
 
 import argparse
+import json
 import collections
 import datetime
 import time as walltime
@@ -32,6 +33,10 @@ from climt import (RRTMGShortwave,
                    EmanuelConvection,
                    LandMask,
                    DataOcean,
+                   CodronOcean,
+                   CoupledSurface,
+                   Surface,
+                   MonthlyClimatology,
                    BucketHydrology,
                    Instellation,
                    SimpleBoundaryLayer,
@@ -42,14 +47,15 @@ from climt import (RRTMGShortwave,
                    GrundnerCloudCover,
                    InCloudWaterPath,
                    LagrangianPressureTendency,
-                   LandIce,
-                   SurfaceSpecificHumidity,
+                   LandIceSurface,
                    DiagnosticAsTendency,
                    Frierson06LongwaveOpticalDepth,
                    GrayLongwaveRadiation,
+                   SurfaceLayerDiagnostics,
                    get_grid,
                    get_default_state)
 
+from climt._components.land_ice.surface import RRTMG_ALBEDOS
 from gfs_dynamical_core import GFSDynamicalCore
 
 
@@ -65,6 +71,8 @@ def set_output_directory(out_dir):
     DAILY_PATH = os.path.join(out_dir, 'daily_means.nc')
     CRASH_PATH = os.path.join(out_dir, 'crash_dump.nc')
     MONTHLY_PATH = os.path.join(out_dir, 'monthly_means.nc')
+    global DAILY_BOX_PATH
+    DAILY_BOX_PATH = os.path.join(out_dir, 'daily_box.nc')
 
 
 set_output_directory(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'amip_run_output'))
@@ -78,22 +86,63 @@ MODEL_TIME_STEP = timedelta(minutes=10)
 TIME_UNITS = 'days since 2000-01-01 00:00:00'
 STEPS_PER_DAY = int(86400 / MODEL_TIME_STEP.total_seconds())
 RADIATION_TIME_STEP = timedelta(hours=1)    # RRTMG only; grey radiation runs every step (it is cheap)
+OCEAN_COUPLING_INTERVAL = timedelta(hours=1)    # the two-layer oceans; every other surface steps every MODEL_TIME_STEP
 CHECKPOINT_MONTHS = (1, 7)                  # full state saved at the start of these months
 GRAVITY = 9.80665                           # m s^-2
+GAS_CONSTANT_OF_DRY_AIR = 287.04            # J kg^-1 K^-1, for the height diagnostics
+VIRTUAL_TEMPERATURE_FACTOR = 0.608          # Tv = T (1 + 0.608 q)
+SEA_LEVEL_LAPSE_RATE = 0.0065               # K m^-1, for sea_level_pressure
+
+# ---- the frozen atmosphere (spec section 4.1) -----------------------------------
+# Every Earth run of the ocean ladder uses these; only --ocean differs between them.
+
+SOLAR_CONSTANT = 1361.0      # W m^-2, the CERES-era value
+
+# 1991-2020 means of NOAA GML global means (the SST climatology's period), as
+# mole fractions. CO2 and CH4: mean of the 30 annual global means. N2O, CFC-11,
+# CFC-12, CCl4: mean of the 360 monthly global means (Global column) of the
+# HATS combined files. HCFC-22 has no global-mean product: the monthly means
+# of the 12 HATS background flask sites (8 NH, 4 SH; the sites of the combined
+# files) are averaged per hemisphere, the hemispheres averaged, and the annual
+# means over 1992-2020 averaged (the flask record starts in 1992).
+GAS_MOLE_FRACTIONS = {
+    'mole_fraction_of_carbon_dioxide_in_air': 380.9e-6,
+    'mole_fraction_of_methane_in_air': 1789.7e-9,
+    'mole_fraction_of_nitrous_oxide_in_air': 319.9e-9,
+    'mole_fraction_of_cfc11_in_air': 247.9e-12,
+    'mole_fraction_of_cfc12_in_air': 525.0e-12,
+    'mole_fraction_of_cfc22_in_air': 178.7e-12,
+    'mole_fraction_of_carbon_tetrachloride_in_air': 93.3e-12,
+}
+GAS_SOURCES = {
+    'mole_fraction_of_carbon_dioxide_in_air': 'https://gml.noaa.gov/webdata/ccgg/trends/co2/co2_annmean_gl.txt',
+    'mole_fraction_of_methane_in_air': 'https://gml.noaa.gov/webdata/ccgg/trends/ch4/ch4_annmean_gl.txt',
+    'mole_fraction_of_nitrous_oxide_in_air': 'https://gml.noaa.gov/aftp/data/hats/n2o/combined/HATS_global_N2O.txt',
+    'mole_fraction_of_cfc11_in_air': 'https://gml.noaa.gov/aftp/data/hats/cfcs/cfc11/combined/HATS_global_F11.txt',
+    'mole_fraction_of_cfc12_in_air': 'https://gml.noaa.gov/aftp/data/hats/cfcs/cfc12/combined/HATS_global_F12.txt',
+    'mole_fraction_of_cfc22_in_air': 'https://gml.noaa.gov/aftp/data/hats/hcfcs/hcfc22/flasks/HCFC22_GCMS_flask.txt',
+    'mole_fraction_of_carbon_tetrachloride_in_air':
+        'https://gml.noaa.gov/aftp/data/hats/solvents/CCl4/combined/HATS_global_CCl4.txt',
+}
+
+# SimCloud's qcl_val (g/kg), tuned against CERES (spec section 4.2). None: SimCloud's default.
+SIMCLOUD_QCL_VAL = None
+
+# daily_means.nc, ocean runs only (those present in the state), with surface_net_downward_heat_flux
+OCEAN_DAILY_FIELDS = (
+    'deep_ocean_temperature', 'ocean_mixed_layer_heat_convergence',
+    'ocean_freezing_floor_heat_flux', 'ocean_heat_convergence_from_ekman',
+    'ocean_heat_convergence_from_gent_mcwilliams', 'ocean_heat_convergence_from_diffusion',
+)
+
+# Dropped from a loaded state: the one-surface coupling saved the ocean's mean forcing, which
+# nothing reads or updates now, so it would go unchanged into every checkpoint.
+STALE_FIELDS = ('surface_net_downward_heat_flux',)
 
 SOIL_MOISTURE_MAX = 0.15     # m, BucketHydrology's default bucket size
 SOIL_LAYER_THICKNESS = 1.0   # m; climt's default of 50 m stores dry-season heat for weeks (notes, finding 6)
 ALBEDO_VALUES = {'sea': 0.07, 'land': 0.20, 'land_ice': 0.60}
 GREY_ALBEDO_VALUES = {'sea': 0.31, 'land': 0.31, 'land_ice': 0.60}
-RRTMG_ALBEDOS = ('surface_albedo_for_direct_shortwave', 'surface_albedo_for_diffuse_shortwave',
-                 'surface_albedo_for_direct_near_infrared', 'surface_albedo_for_diffuse_near_infrared')
-
-# Land ice (LandIceColumns): BucketHydrology only steps 'land' cells, so without
-# this the ice sheets would keep their initial surface temperature for ever.
-LAND_ICE_THICKNESS = 100.0          # m: cannot melt through in centuries
-LAND_ICE_LEVELS = 2000              # 0.05 m layers (LandIce uses dz = thickness / levels); see LandIceColumns
-LAND_ICE_ALBEDO = 0.6               # bare ice, also while melting
-LAND_ICE_START_TEMPERATURE = 250.0  # K, the whole column at the start, and its base throughout
 
 # The GFS dycore rescales surface pressure so its global mean stays at climt's
 # reference_air_pressure, so this sets the atmosphere's mass (Earth: ~985 hPa).
@@ -207,27 +256,86 @@ def wind_fields(state):
     v = state['northward_wind'].to_units('m s^-1').values
     p = state['air_pressure'].to_units('Pa').values
     omega = state['lagrangian_tendency_of_air_pressure'].to_units('Pa s^-1').values
+    u_850 = on_pressure_level(u, p, 85000.0)
+    v_850 = on_pressure_level(v, p, 85000.0)
     out = {
         'u_lowest_level': (u[0], 'm s-1'),
         'v_lowest_level': (v[0], 'm s-1'),
         'wind_speed_lowest_level': (np.hypot(u[0], v[0]), 'm s-1'),
-        'u_850hPa': (on_pressure_level(u, p, 85000.0), 'm s-1'),
-        'v_850hPa': (on_pressure_level(v, p, 85000.0), 'm s-1'),
+        'u_850hPa': (u_850, 'm s-1'),
+        'v_850hPa': (v_850, 'm s-1'),
         'u_250hPa': (on_pressure_level(u, p, 25000.0), 'm s-1'),
         'v_250hPa': (on_pressure_level(v, p, 25000.0), 'm s-1'),
         'omega_500hPa': (on_pressure_level(omega, p, 50000.0), 'Pa s-1'),
     }
+    # the same winds under their CF-style names, for the ocean-ladder analyses
+    out['eastward_wind_lowest_level'] = (u[0].copy(), 'm s-1')
+    out['northward_wind_lowest_level'] = (v[0].copy(), 'm s-1')
+    out['eastward_wind_850hPa'] = (u_850.copy(), 'm s-1')
+    out['northward_wind_850hPa'] = (v_850.copy(), 'm s-1')
     for name in ('eastward_wind_stress', 'northward_wind_stress'):
         if name in state:
             out[name] = (state[name].to_units('Pa').values, 'Pa')
     return out
 
 
-def daily_fields(state):
+def height_fields(state, surface_geopotential):
+    """Sea-level pressure and 500 hPa geopotential height.
+
+    `surface_geopotential` (lat, lon) must be the dycore's own topography
+    (dycore_surface_geopotential), which the surface pressure is in balance
+    with; the state's unfiltered one puts z500 off by its Gibbs ripples.
+    Geopotential on the mid levels by the hypsometric equation, upward from
+    that surface geopotential: across each layer d(phi) = R Tv d(ln p), with
+    Tv = T (1 + 0.608 q) the layer's virtual temperature, from the interface
+    below to the mid level and on to the interface above. The 500 hPa height
+    is that geopotential, linear in log p, divided by g.
+
+    Sea-level pressure reduces the lowest-level pressure p1, at height
+    z1 = phi1 / g, to z = 0 hypsometrically through a layer whose virtual
+    temperature rises downward from the lowest level's Tv1 at
+    SEA_LEVEL_LAPSE_RATE (6.5 K/km): p_sl = p1 (1 + 6.5 K/km z1 / Tv1)^(g / (R 6.5 K/km)).
+    """
+    t = state['air_temperature'].to_units('K').values
+    q = state['specific_humidity'].to_units('kg/kg').values
+    p = state['air_pressure'].to_units('Pa').values
+    p_int = state['air_pressure_on_interface_levels'].to_units('Pa').values
+    phi_surface = surface_geopotential
+    r = GAS_CONSTANT_OF_DRY_AIR
+    tv = t * (1.0 + VIRTUAL_TEMPERATURE_FACTOR * q)
+
+    phi_below = phi_surface
+    phi = np.empty_like(tv)
+    for k in range(tv.shape[0]):
+        phi[k] = phi_below + r * tv[k] * np.log(p_int[k] / p[k])
+        phi_below = phi_below + r * tv[k] * np.log(p_int[k] / p_int[k + 1])
+
+    gamma = SEA_LEVEL_LAPSE_RATE
+    z1 = phi[0] / GRAVITY
+    sea_level_pressure = p[0] * (1.0 + gamma * z1 / tv[0]) ** (GRAVITY / (r * gamma))
+    return {
+        'sea_level_pressure': (sea_level_pressure, 'Pa'),
+        'geopotential_height_500hPa': (on_pressure_level(phi, p, 50000.0) / GRAVITY, 'm'),
+    }
+
+
+def dycore_surface_geopotential(dycore, state, nx):
+    """The surface geopotential the GFS dycore integrates with: the state's,
+    passed through the dycore's own Hoskins topography filter at its
+    truncation T = nx/3 - 2 (the same call its step makes)."""
+    phi = state['surface_geopotential'].to_units('m^2 s^-2').values
+    return np.array(dycore._topography_filter(phi, int(nx / 3 - 2)), dtype=np.float64)
+
+
+def daily_fields(state, surface_geopotential, extra_fields=()):
     """2D fields for daily_means.nc: {name: (array, units)}.
 
     Flux index 0 is the surface, -1 the top of the atmosphere. Clear-sky fluxes
     and cloud fields are only written when the run has them (RRTMG + SimCloud).
+    `extra_fields` are surface fields copied from the state when present
+    (OCEAN_DAILY_FIELDS in ocean runs); ocean runs also get the net surface heat
+    flux. The turbulent fluxes in the state are the ones the surfaces were stepped
+    with over this step, so its daily mean is what the surfaces took up that day.
     """
     def get(name, units):
         return state[name].to_units(units).values   # converting to amenable units, whenever required
@@ -274,7 +382,78 @@ def daily_fields(state):
         fields.update(cloud_amounts(state))
 
     fields.update(wind_fields(state))
+    fields.update(height_fields(state, surface_geopotential))
+    if extra_fields:
+        def flux(name):
+            return fields[name][0]
+        net = (flux('surface_sw_down') - flux('surface_sw_up') + flux('surface_lw_down') - flux('surface_lw_up')
+               - flux('sensible_heat_flux') - flux('latent_heat_flux'))
+        fields['surface_net_downward_heat_flux'] = (net, 'W m-2')
+    for name in extra_fields:
+        if name in state:
+            units = state[name].attrs.get('units', '')
+            fields[name] = (np.asarray(state[name].values, dtype=np.float64), units)
     return fields
+
+
+# daily_box.nc (--daily-box): daily means over a lat-lon box, on the lowest --box-levels model levels.
+# Enough for a regional DSE budget offline: DSE = cp T + g z, with z from the hypsometric equation
+# (T, q, p, surface pressure and the dycore's surface geopotential in amip_geography.nc), the
+# advection terms from u, v, omega, and the physics tendencies of temperature that the state holds.
+BOX_LEVEL_FIELDS = [('air_temperature', 'K'), ('specific_humidity', 'kg kg^-1'),
+                    ('eastward_wind', 'm s^-1'), ('northward_wind', 'm s^-1'),
+                    ('lagrangian_tendency_of_air_pressure', 'Pa s^-1'), ('air_pressure', 'Pa'),
+                    ('air_temperature_tendency_from_longwave', 'K day^-1'),
+                    ('air_temperature_tendency_from_shortwave', 'K day^-1'),
+                    ('air_temperature_tendency_from_convection', 'K day^-1')]
+BOX_SURFACE_FIELDS = [('surface_temperature', 'K'), ('surface_air_pressure', 'Pa'),
+                      ('surface_upward_sensible_heat_flux', 'W m^-2'),
+                      ('surface_upward_latent_heat_flux', 'W m^-2'),
+                      ('lwe_thickness_of_soil_moisture_content', 'm')]
+
+
+class DailyBox:
+    """Fields function for a PeriodMeans writing daily_box.nc: the box's cells, lowest `levels` levels.
+
+    Also the 2 m temperature and humidity of SurfaceLayerDiagnostics (computed here, on the box only,
+    so the model itself is unchanged) and the downward surface shortwave and longwave."""
+
+    def __init__(self, state, lat_range, lon_range, levels):
+        lat = state['latitude'].values
+        lon = np.mod(state['longitude'].values, 360.0)
+        rows = np.nonzero((lat[:, 0] >= lat_range[0]) & (lat[:, 0] <= lat_range[1]))[0]
+        cols = np.nonzero((lon[0] >= lon_range[0] % 360) & (lon[0] <= lon_range[1] % 360))[0]
+        if len(rows) == 0 or len(cols) == 0:
+            raise SystemExit(f"--daily-box {lat_range} {lon_range} contains no grid cells")
+        self.box = (slice(rows[0], rows[-1] + 1), slice(cols[0], cols[-1] + 1))
+        self.levels = levels
+        self.near_surface = SurfaceLayerDiagnostics()
+        print(f"daily box: lat {lat[rows[-1], 0]:.1f}..{lat[rows[0], 0]:.1f}, "
+              f"lon {lon[0, cols[0]]:.2f}..{lon[0, cols[-1]]:.2f} ({len(rows)}x{len(cols)} cells, "
+              f"{levels} levels) -> {DAILY_BOX_PATH}", flush=True)
+
+    def coordinates(self, state):
+        """Latitude and longitude of the box, for the file."""
+        return {'box_latitude': (state['latitude'].values[self.box], 'degrees_north'),
+                'box_longitude': (state['longitude'].values[self.box], 'degrees_east')}
+
+    def __call__(self, state):
+        out = {}
+        level_dims = state['air_temperature'].dims
+        for name, units in BOX_LEVEL_FIELDS:
+            if name in state:
+                # the convection tendency comes as (lat, lon, mid_levels); slice every field as (mid_levels, lat, lon)
+                values = state[name].transpose(*level_dims).to_units(units).values
+                out[name] = (values[(slice(0, self.levels),) + self.box], units)
+        for name, units in BOX_SURFACE_FIELDS:
+            if name in state:
+                out[name] = (state[name].to_units(units).values[self.box], units)
+        out['surface_sw_down'] = (state['downwelling_shortwave_flux_in_air'].to_units('W m^-2').values[0][self.box], 'W m-2')
+        out['surface_lw_down'] = (state['downwelling_longwave_flux_in_air'].to_units('W m^-2').values[0][self.box], 'W m-2')
+        near = self.near_surface(state)
+        out['air_temperature_at_2m'] = (near['air_temperature_at_2m'].to_units('K').values[self.box], 'K')
+        out['specific_humidity_at_2m'] = (near['specific_humidity_at_2m'].to_units('kg kg^-1').values[self.box], 'kg kg-1')
+        return out
 
 
 def eddy_products(state):
@@ -385,7 +564,8 @@ class PeriodMeans:
             for name, (total, units) in self.sums.items():
                 n_prev = n_existing
                 if name not in nc.variables:     # new file, or a field added since the file was started
-                    create_variable(nc, name, self.dims, total.shape, units)
+                    dims = self.dims(total.ndim) if callable(self.dims) else self.dims
+                    create_variable(nc, name, dims, total.shape, units)
                     n_prev = 0
                 if n_prev:
                     total = total + nc[name][i].astype(np.float64) * n_prev
@@ -518,11 +698,11 @@ def newest_saved_state():
 
 
 def load_checkpoint(path):
-    """The last state saved in `path`, and its model day."""
+    """The last state saved in `path`, and its model day, without STALE_FIELDS."""
     with xr.open_dataset(path, decode_timedelta=False) as ds:
         last = ds.isel(checkpoint=-1).load()
     state = {name: DataArray(da.values, dims=da.dims, attrs=da.attrs)
-             for name, da in last.data_vars.items() if name != 'restart_time'}
+             for name, da in last.data_vars.items() if name != 'restart_time' and name not in STALE_FIELDS}
     state['time'] = datetime.datetime.fromisoformat(str(last['restart_time'].values))
     return state, int(last['checkpoint'].values)
 
@@ -577,75 +757,6 @@ class OpticalDepth(TendencyComponent):
         return {}, self._frierson.array_call(state)
 
 
-class LandIceColumns:
-    """climt's LandIce, stepped on the land-ice columns (Antarctica, Greenland) only.
-
-    It is applied to those columns alone because LandIce writes a surface
-    temperature for every column it is given. Each column is LAND_ICE_THICKNESS
-    of ice with no snow, its base held at LAND_ICE_START_TEMPERATURE. The
-    column temperatures live in the model state as land_ice_column_temperature
-    (ice levels, land-ice columns), so checkpoints carry them; a state saved
-    without them starts its ice from LAND_ICE_START_TEMPERATURE.
-
-    The layers must be thin. The surface fluxes are computed from the previous
-    step's surface temperature, and LandIce's top node behaves like a skin,
-    Ts = T_below + F dz / k, so an error in Ts is multiplied every step by
-    (dF/dTs) dz / k: about 20 W m^-2 K^-1 x 0.5 m / 2.2 W m^-1 K^-1 = 4.5 with
-    0.5 m layers (Ts went 277, 230, 328, 91 K within a day over Greenland),
-    and about 0.5 with 0.05 m layers.
-
-    The albedo stays LAND_ICE_ALBEDO while melting (LandIce's default melt
-    albedo is 0.2): no snowfall brightens a melted surface again, and the
-    isothermal 288 K start otherwise locks Antarctica into melting in its first
-    summer.
-    """
-    FLUXES = ('downwelling_shortwave_flux_in_air', 'upwelling_shortwave_flux_in_air',
-              'downwelling_longwave_flux_in_air', 'upwelling_longwave_flux_in_air')
-
-    def __init__(self, state):
-        self.mask = np.asarray(state['area_type'].values).astype(str) == 'land_ice'
-        self.n = int(self.mask.sum())
-        self.ice = LandIce(maximum_snow_ice_height=10 * LAND_ICE_THICKNESS,
-                           albedo_ice=LAND_ICE_ALBEDO, albedo_melt=LAND_ICE_ALBEDO)
-        self.thickness = np.full(self.n, LAND_ICE_THICKNESS)
-        self.heights = np.repeat(np.linspace(0.0, LAND_ICE_THICKNESS, LAND_ICE_LEVELS)[:, None], self.n, axis=1)
-        self.conductivity = get_constant('thermal_conductivity_of_solid_phase_as_ice', 'W/m/degK')
-        if 'land_ice_column_temperature' not in state:
-            state['land_ice_column_temperature'] = DataArray(
-                np.full((LAND_ICE_LEVELS, self.n), LAND_ICE_START_TEMPERATURE),
-                dims=('land_ice_levels', 'land_ice_columns'), attrs={'units': 'K'})
-            state['surface_temperature'].values[self.mask] = LAND_ICE_START_TEMPERATURE
-        if 'land_ice_ground_heat_flux' not in state:
-            like = state['surface_temperature']
-            state['land_ice_ground_heat_flux'] = DataArray(np.zeros(like.shape), dims=like.dims,
-                                                           attrs={'units': 'W m^-2'})
-
-    def step(self, state, timestep):
-        m = self.mask
-        temperature = state['land_ice_column_temperature'].values
-        raw = {name: state[name].to_units('W m^-2').values[:, m].T for name in self.FLUXES}
-        for name in ('surface_upward_sensible_heat_flux', 'surface_upward_latent_heat_flux'):
-            raw[name] = state[name].to_units('W m^-2').values[m]
-        raw.update({
-            'land_ice_thickness': self.thickness.copy(),
-            'surface_snow_thickness': np.zeros(self.n),
-            'area_type': np.full(self.n, 'land_ice'),
-            'snow_and_ice_temperature': temperature.copy(),
-            'soil_surface_temperature': np.full(self.n, LAND_ICE_START_TEMPERATURE),
-            'height_on_ice_interface_levels': self.heights.copy(),
-        })
-        diagnostics, outputs = self.ice.array_call(raw, timestep)
-        temperature[...] = outputs['snow_and_ice_temperature']
-        self.thickness = outputs['land_ice_thickness']
-        state['surface_temperature'].values[m] = outputs['surface_temperature']
-        for name in RRTMG_ALBEDOS:            # grey runs have none: TransparentShortwave uses GREY_ALBEDO_VALUES
-            if name in state:
-                state[name].values[m] = diagnostics['surface_albedo_for_direct_shortwave']
-        dz = LAND_ICE_THICKNESS / LAND_ICE_LEVELS
-        # upward heat flux into the top layer from the ice below
-        state['land_ice_ground_heat_flux'].values[m] = self.conductivity * (temperature[-2] - temperature[-1]) / dz
-
-
 CLOUD_SCHEMES = ('simcloud', 'sundqvist', 'grundner')
 CLOUD_TRACERS = ('cloud_liquid_water_mixing_ratio', 'cloud_ice_mixing_ratio')
 
@@ -660,10 +771,26 @@ def register_cloud_tracers(clouds):
             register_tracer(name, 'kg/kg')
 
 
+def rrtmg_components():
+    """RRTMG shortwave and longwave, as every run (and the offline qcl_val tuning) builds them.
+    They read the solar constant when built, so set it first."""
+    # KISS: its McICA cloud sampling is faster at T42 than the default Mersenne Twister
+    return (RRTMGShortwave(mcica=True, random_number_generator='kissvec'),
+            RRTMGLongwave(mcica=True, random_number_generator='kissvec'))
+
+
+def build_simcloud(qcl_val=None):
+    """SimCloud with `qcl_val` (g/kg); None: SIMCLOUD_QCL_VAL, or SimCloud's default if that is None too."""
+    qcl_val = SIMCLOUD_QCL_VAL if qcl_val is None else qcl_val
+    return SimCloud() if qcl_val is None else SimCloud(qcl_val=qcl_val)
+
+
 def build_components(nx, ny, radiation, condensation, convection_min_layer, damped_levels, damping_days,
-                     clouds='simcloud'):
+                     clouds='simcloud', saver=None):
     """The GFS dycore with the physics for `radiation` ('rrtmg' or 'grey') and
     `clouds`, and the boundary components applied outside it every step.
+    The surface is not here: build_surface makes it, and it is stepped after the dycore.
+    `saver`, a RadiationStateSaver, wraps RRTMG and SimCloud in its hooks.
 
     clouds='simcloud': `condensation` removes supersaturation and SimCloud
         diagnoses cloud fraction and condensate for RRTMG from the humidity.
@@ -680,19 +807,18 @@ def build_components(nx, ny, radiation, condensation, convection_min_layer, damp
         raise ValueError(f"clouds={clouds!r} uses SundqvistCondensation; leave condensation unset")
     boundary = {
         'land_mask': LandMask(),
-        # compute_fluxes=False: BucketHydrology computes the surface fluxes, and
-        # DataOcean's surface_temperature diagnostic would overwrite the land temperature.
-        'data_ocean': DataOcean(sst_dataset=SST_PATH, compute_fluxes=False),
         'instellation': Instellation(),
     }
 
+    def hook(name, component):
+        return component if saver is None else saver.hook(name, component)
+
     if radiation == 'rrtmg':
-        # KISS: its McICA cloud sampling is faster at T42 than the default Mersenne Twister
+        shortwave, longwave = rrtmg_components()
+        # the hooks inside the wrapper, so they only see the calls that compute new fluxes
         radiation_components = [
-            UpdateFrequencyWrapper(RRTMGShortwave(mcica=True, random_number_generator='kissvec'),
-                                   RADIATION_TIME_STEP),
-            UpdateFrequencyWrapper(RRTMGLongwave(mcica=True, random_number_generator='kissvec'),
-                                   RADIATION_TIME_STEP),
+            UpdateFrequencyWrapper(hook('shortwave', shortwave), RADIATION_TIME_STEP),
+            UpdateFrequencyWrapper(hook('longwave', longwave), RADIATION_TIME_STEP),
         ]
     else:
         radiation_components = [TransparentShortwave(GREY_ALBEDO_VALUES), OpticalDepth(), GrayLongwaveRadiation()]
@@ -708,9 +834,6 @@ def build_components(nx, ny, radiation, condensation, convection_min_layer, damp
         condensation_scheme = SundqvistCondensation(output_cloud_fraction=(clouds == 'sundqvist'))
 
     components = [
-        # no other component sets surface_specific_humidity (default 0: no evaporation)
-        DiagnosticAsTendency(SurfaceSpecificHumidity()),
-        TimeDifferencingWrapper(BucketHydrology()),
         *radiation_components,
         TimeDifferencingWrapper(condensation_scheme),
         EmanuelConvection(minimum_convecting_layer=convection_min_layer),
@@ -718,12 +841,13 @@ def build_components(nx, ny, radiation, condensation, convection_min_layer, damp
     ]
     if radiation == 'rrtmg':                                     # clouds only affect RRTMG
         if clouds == 'simcloud':
-            components.append(DiagnosticAsTendency(SimCloud()))
+            components.append(hook('simcloud', DiagnosticAsTendency(build_simcloud())))
         else:
             if clouds == 'grundner':
                 components.append(DiagnosticAsTendency(GrundnerCloudCover()))
             components.append(DiagnosticAsTendency(InCloudWaterPath()))
-    # 'external': mixes BucketHydrology's surface fluxes up, doesn't compute its own.
+    # 'external': mixes up the surface fluxes in the state, which the coupled surface computed
+    # and stepped its models with at the end of the previous step; doesn't compute its own.
     # diffuse='temperature': mixes temperature, as in our runs (climt's default is now dry static energy)
     components.append(TimeDifferencingWrapper(SimpleBoundaryLayer(surface_fluxes='external',
                                                                   diffuse='temperature')))
@@ -733,11 +857,82 @@ def build_components(nx, ny, radiation, condensation, convection_min_layer, damp
     return dycore, boundary
 
 
+OCEAN_CHOICES = ('data', 'slab', 'slab-fixed', 'codron')
+
+
+def build_ocean(choice, sst_dataset, heat_convergence=None):
+    """The ocean's entry in build_surface's list (spec section 4.4).
+
+    'data': DataOcean, observed SST. The others step a two-layer ocean every
+    OCEAN_COUPLING_INTERVAL on the mean forcing: 'slab' with every transport off, the
+    third with Case 7b defaults, 'slab-fixed' as 'slab' plus the monthly mixed-layer
+    heat convergence read from `heat_convergence`.
+    """
+    return {
+        'data': lambda: Surface(DataOcean(sst_dataset=sst_dataset, compute_fluxes=False), 'sea'),
+        'slab': lambda: Surface(CodronOcean(ekman=False, gent_mcwilliams=False, diffusion=False, convective_adjustment=False, minimum_temperature=271.35), 'sea', interval=OCEAN_COUPLING_INTERVAL),
+        'codron': lambda: Surface(CodronOcean(minimum_temperature=271.35), 'sea', interval=OCEAN_COUPLING_INTERVAL),
+        'slab-fixed': lambda: Surface(CodronOcean(ekman=False, gent_mcwilliams=False, diffusion=False, convective_adjustment=False, minimum_temperature=271.35, prescribed_heat_convergence=True), 'sea', interval=OCEAN_COUPLING_INTERVAL, prescribed={'prescribed_ocean_heat_convergence': MonthlyClimatology(heat_convergence, 'ocean_mixed_layer_heat_convergence', 'prescribed_ocean_heat_convergence', 'W m^-2')}),
+    }[choice]()
+
+
+def build_surface(ocean, radiation='rrtmg'):
+    """Every surface of the run behind one call, state.update(surface(state)):
+    `ocean` (from build_ocean) on the sea, BucketHydrology on land, LandIceSurface
+    on Antarctica and Greenland.
+
+    The land ice computes its own fluxes and couples its skin implicitly (the
+    explicit skin is unstable in strong wind: tune_1 crashed on day 58 over
+    Greenland); the atmosphere gets the fluxes it applied. BucketHydrology computes its own fluxes (evaporation limited by soil moisture).
+    Its latent heat is the one SimpleBoundaryLayer converts the latent heat flux
+    with, so the water that leaves the soil is the water the atmosphere gets.
+    Grey runs have no surface albedos for the land ice to set.
+    """
+    latent_heat = get_constant('latent_heat_of_condensation', 'J kg^-1')
+    return CoupledSurface([
+        ocean,
+        Surface(BucketHydrology(soil_moisture_max=SOIL_MOISTURE_MAX, specific_latent_heat_of_water=latent_heat),
+                'land', fluxes='model'),
+        Surface(LandIceSurface(albedo_names=RRTMG_ALBEDOS if radiation == 'rrtmg' else (), implicit_fluxes=True),
+                'land_ice', fluxes='model'),
+    ])
+
+
+def models_with_initial_fields(surface):
+    """The surface models whose prognostic fields climt's default state can't give."""
+    return [s.model for s in surface.surfaces if hasattr(s.model, 'initial_fields')]
+
+
+def fields_from_old_coupling(state, surface):
+    """The prognostic fields of the surface models that a saved state lacks, or holds with
+    other dims. Only states written before one CoupledSurface owned every surface have
+    any: their land_ice_thickness is LandMask's ice-sheet map (lat, lon), not the
+    thickness of LandIceSurface's columns. Their turbulent fluxes are the old coupling's."""
+    return [name for model in models_with_initial_fields(surface)
+            for name, field in model.initial_fields(state).items()
+            if name not in state or state[name].dims != field.dims]
+
+
+def set_gases(state):
+    """The frozen GAS_MOLE_FRACTIONS, everywhere in the column, for the gases the
+    state holds (grey radiation has none)."""
+    for name, value in GAS_MOLE_FRACTIONS.items():
+        if name in state:
+            state[name].values[...] = value
+
+
 # ---- initial state ------------------------------------------------------------
 
-def fresh_state(dycore, land_mask, nx, ny, topography):
+def fresh_state(dycore, surface, land_mask, nx, ny, topography):
     """Isothermal start with real geography, full buckets and a balanced surface pressure."""
-    state = get_default_state([dycore], grid_state=get_grid(nx=nx, ny=ny))
+    grid = get_grid(nx=nx, ny=ny)
+    own_start = models_with_initial_fields(surface)
+    state = get_default_state([dycore], grid_state=grid)
+    # the surface models' own inputs, e.g. soil moisture; one model at a time, as sympl
+    # can't combine their dims ('*') with the dycore's (lat, lon)
+    for model in (s.model for s in surface.surfaces if s.model not in own_start):
+        for name, field in get_default_state([model], grid_state=grid).items():
+            state.setdefault(name, field)
     state['surface_temperature'].values[:] = 288.0
     state['specific_humidity'].values[:] = 0.001
     # climt's default soil moisture is 0, which gives zero evaporation everywhere (a deadlock)
@@ -748,6 +943,8 @@ def fresh_state(dycore, land_mask, nx, ny, topography):
     set_topography(state, topography, nx, ny)
     set_balanced_pressure(state)
     set_rrtmg_surface_albedo(state)
+    for model in own_start:             # after the land mask, whose land_ice_thickness they replace
+        state.update(model.initial_fields(state))
     save_geography(state, nx, ny)
     return state
 
@@ -881,21 +1078,36 @@ def save_geography(state, nx, ny):
 
 # ---- every step -----------------------------------------------------------------
 
-def apply_boundary_forcing(state, boundary):
-    """Zenith angle, and SST on sea cells. BucketHydrology evolves its bucket
-    on land cells only and evaporates freely over sea, so the sea needs no
-    soil moisture of its own."""
+def advance_one_step(state, dycore, boundary, surface):
+    """Zenith angle, dycore and physics, then every surface at the new time.
+
+    The surface comes last, after the time advance. It computes the turbulent fluxes
+    from the atmosphere just computed, steps its models with them (the two-layer
+    oceans on a coupling boundary, before any checkpoint), and returns them for the
+    boundary layer to apply over the next step.
+    """
     state.update(boundary['instellation'](state))
-    state.update(boundary['data_ocean'](state))
-
-
-def advance_one_step(state, dycore, boundary, land_ice):
-    apply_boundary_forcing(state, boundary)
     diagnostics, state = dycore(state, MODEL_TIME_STEP)
     state.update(diagnostics)
-    land_ice.step(state, MODEL_TIME_STEP)
     state['time'] += MODEL_TIME_STEP
+    state.update(surface(state))
     return state
+
+
+def check_surface_on_boundary(surface):
+    """Between its coupling boundaries a surface holds part of an interval's forcing,
+    which a saved state would lose."""
+    if not surface.state_on_boundary():
+        raise RuntimeError("saving a state between surface coupling boundaries")
+
+
+def surface_budget_checks(surface):
+    """{name: |residual|, W m-2} of the surface's budget checks, both 0 to round-off:
+    the heat its models were forced with less the fluxes it returned (interface), and
+    each two-layer ocean's heat budget over its last step (closure)."""
+    checks = {'interface residual': surface.interface_residual}
+    checks.update({f'{name} closure': residual for name, residual in surface.last_closure.items()})
+    return {name: abs(residual) for name, residual in checks.items() if residual is not None}
 
 
 def check_sane(state, day):
@@ -915,7 +1127,28 @@ def is_checkpoint_time(t):
     return t.month in CHECKPOINT_MONTHS and t.day == 1 and t.hour == 0 and t.minute == 0
 
 
-def print_daily_report(state, day, seconds_elapsed):
+def check_run_config(ocean, heat_convergence, restart):
+    """A restart must use the ocean of the run it continues; a new run records it."""
+    path = os.path.join(OUT_DIR, 'run_config.json')
+    config = {'ocean': ocean,
+              'heat_convergence': os.path.abspath(heat_convergence) if heat_convergence else None}
+    if restart:
+        if not os.path.isfile(path):
+            raise SystemExit(f"--restart: no {path}, so the saved run's ocean is unknown")
+        with open(path) as f:
+            saved = json.load(f)
+        for key, value in config.items():
+            if saved.get(key) != value:
+                raise SystemExit(f"--restart: the run in {OUT_DIR} has {key}={saved.get(key)!r}, "
+                                 f"but this run has {value!r}; restart with the original --ocean "
+                                 "and --heat-convergence")
+    else:
+        with open(path, 'w') as f:
+            json.dump(config, f, indent=1)
+
+
+def print_daily_report(state, day, seconds_elapsed, budget_checks):
+    """`budget_checks`: the day's largest surface_budget_checks."""
     ts = state['surface_temperature'].values
     max_q = state['specific_humidity'].values.max() * 1000
     line = f"  day {day:4d}: Ts=[{ts.min():.1f},{ts.max():.1f}] K  max_q={max_q:.3f} g/kg  "
@@ -924,24 +1157,253 @@ def print_daily_report(state, day, seconds_elapsed):
     if 'cloud_liquid_water_mixing_ratio' in state:
         condensate = state['cloud_liquid_water_mixing_ratio'].values + state['cloud_ice_mixing_ratio'].values
         line += f"max_qc+qi={condensate.max() * 1000:.3f} g/kg  "
+    for name, residual in budget_checks.items():
+        line += f"max|{name}|={residual:.1e} W/m2  "
     print(line + f"({seconds_elapsed:.0f}s)", flush=True)
+
+
+# ---- radiation states for the offline tuning of qcl_val -------------------------
+# scripts/experiments/tune_simcloud_offline.py reruns SimCloud and RRTMG on them.
+
+RADIATION_STATES_SEED_BASE = 0     # sample i seeds NumPy with this + i before each RRTMG call
+
+
+class SampleHook:
+    """Passes every call to `component` through, except when armed: then it keeps
+    copies of the inputs and the outputs of the next call and, given a seed, seeds
+    NumPy's global random numbers just before it (RRTMG draws its McICA seed from them)."""
+
+    def __init__(self, component):
+        self.component = component
+        self.armed = False
+        self.seed = None
+        self.inputs = None
+        self.outputs = None
+
+    def arm(self, seed=None):
+        self.armed, self.seed, self.inputs, self.outputs = True, seed, None, None
+
+    # UpdateFrequencyWrapper passes a timestep; ours take none. timestep=None also lets
+    # the hook pass sympl's duck-typed isinstance check in the composite, which would
+    # otherwise raise at construction.
+    def __call__(self, state, timestep=None):
+        if not self.armed:
+            return self.component(state)
+        self.armed = False
+        self.inputs = {name: DataArray(np.array(state[name].values), dims=state[name].dims,
+                                       attrs=dict(state[name].attrs))
+                       for name in self.component.input_properties}
+        if self.seed is not None:
+            np.random.seed(self.seed)
+        self.outputs = self.component(state)
+        return self.outputs
+
+    def __getattr__(self, item):
+        if item == 'component':       # not yet set (deepcopy, unpickling): no recursion
+            raise AttributeError(item)
+        return getattr(self.component, item)
+
+
+def window_end(start):
+    """12 months after `start` (28 February for a start on 29 February)."""
+    try:
+        return start.replace(year=start.year + 1)
+    except ValueError:
+        return start.replace(year=start.year + 1, day=28)
+
+
+def default_window_start(origin):
+    """The start of model month 2: the first of the calendar month after `origin`'s."""
+    return datetime.datetime(origin.year + origin.month // 12, origin.month % 12 + 1, 1)
+
+
+def sample_times(origin, start, end, every_hours):
+    """Sample times in [start, end): the whole hours h (0-23) of model day d (1 = the day
+    that starts at `origin`) with (h - d) mod every_hours = 0, i.e. hours
+    (every_hours k + d) mod 24, so the time of day shifts by an hour each day."""
+    hour = timedelta(hours=1)
+    k = max(0, int(np.ceil((start - origin) / hour)))
+    times = []
+    while origin + k * hour < end:
+        if (k % 24 - (k // 24 + 1)) % every_hours == 0:
+            times.append(origin + k * hour)
+        k += 1
+    return times
+
+
+class RadiationStateSaver:
+    """What SimCloud and RRTMG saw at sampled radiation steps, for the offline tuning
+    of qcl_val (scripts/experiments/tune_simcloud_offline.py).
+
+    The lag. The dycore calls every physics component on the same state, and
+    advance_one_step adds their diagnostics to the state after the step. So RRTMG at
+    the step from time t reads the clouds SimCloud diagnosed from the state at
+    t - MODEL_TIME_STEP. A sample at t therefore holds SimCloud's inputs as SimCloud
+    saw them at t - MODEL_TIME_STEP (group simcloud_inputs) and RRTMG's inputs as
+    RRTMG saw them at t, those clouds among them (group radiation_inputs), with the
+    top-interface fluxes of that RRTMG call (group run_toa_fluxes). The hooks copy
+    the inputs inside the components' calls, so they are exactly what each saw.
+
+    Sample times: sample_times over the window, by default model months 2-13 (the
+    calendar month the run starts in is month 1). RRTMG runs every RADIATION_TIME_STEP
+    from the run's start, so it is evaluated at each sample time; after_step checks it.
+    Before both RRTMG calls of sample i, NumPy is seeded with
+    RADIATION_STATES_SEED_BASE + i. i counts the window's samples, so a restart keeps
+    it; a sample at a restart's first step is skipped, as SimCloud's step before it ran
+    in the earlier process. One float64 file per calendar month, radiation_states_YYYY-MM.nc.
+    """
+
+    def __init__(self, directory, every_hours):
+        self.directory = directory
+        self.every_hours = every_hours
+        self.hooks = {}
+        self.pending = None
+        self.simcloud_time = None     # the step whose SimCloud inputs the simcloud hook kept
+
+    def hook(self, name, component):
+        """`name`: 'shortwave', 'longwave' or 'simcloud'."""
+        self.hooks[name] = SampleHook(component)
+        return self.hooks[name]
+
+    def start(self, state, origin, start_day, qcl_val):
+        """`origin`: the time the run (not this process) started; `start_day`: the window
+        opens this many days after it (None: at the start of model month 2)."""
+        if start_day is None:
+            start = default_window_start(origin)
+        else:
+            start = origin + timedelta(days=start_day)
+        end = window_end(start)
+        self.index = {t: i for i, t in enumerate(sample_times(origin, start, end, self.every_hours))}
+        self.geography = {name: state[name] for name in ('latitude', 'longitude', 'area_type')}
+        self.attributes = {
+            'title': 'SimCloud and RRTMG inputs at sampled radiation steps of an amip_runs.py run',
+            'sampling': 'simcloud_inputs: as SimCloud saw them one model step before the sample time; '
+                        'radiation_inputs and run_toa_fluxes: RRTMG at the sample time (it reads the '
+                        'clouds SimCloud diagnosed one step earlier). Before each RRTMG call NumPy was '
+                        'seeded with seed_base + sample_index.',
+            'seed_base': RADIATION_STATES_SEED_BASE, 'qcl_val': float(qcl_val), 'solar_constant': SOLAR_CONSTANT,
+            'every_hours': self.every_hours, 'model_time_step_seconds': MODEL_TIME_STEP.total_seconds(),
+            'window_start': start.isoformat(), 'window_end': end.isoformat(), 'run_output_directory': OUT_DIR,
+        }
+        os.makedirs(self.directory, exist_ok=True)
+        print(f"radiation states: {len(self.index)} samples from {start} to {end}, "
+              f"every {self.every_hours} h -> {self.directory}", flush=True)
+
+    def before_step(self, time):
+        """Arms the hooks for the step from `time`."""
+        self.pending = None
+        index = self.index.get(time)
+        if index is not None:
+            if self.simcloud_time == time - MODEL_TIME_STEP:
+                for name in ('shortwave', 'longwave'):
+                    self.hooks[name].arm(seed=RADIATION_STATES_SEED_BASE + index)
+                self.pending = (index, time, self.hooks['simcloud'].inputs)
+            else:
+                print(f"radiation states: no sample at {time}, the first step of this process", flush=True)
+        self.simcloud_time = None
+        if time + MODEL_TIME_STEP in self.index:
+            self.hooks['simcloud'].arm()
+            self.simcloud_time = time
+
+    def after_step(self):
+        """Writes the sample armed by before_step, if any."""
+        if self.pending is None:
+            return
+        index, time, simcloud_inputs = self.pending
+        shortwave, longwave = self.hooks['shortwave'], self.hooks['longwave']
+        if shortwave.armed or longwave.armed:
+            raise RuntimeError(f"radiation states: RRTMG was not evaluated at the sample time {time}")
+        if simcloud_inputs is None:
+            raise RuntimeError(f"radiation states: SimCloud was not evaluated at the step before "
+                               f"the sample time {time}")
+        radiation_inputs = dict(shortwave.inputs)
+        for name, field in longwave.inputs.items():
+            if name in radiation_inputs and not np.array_equal(radiation_inputs[name].values, field.values):
+                raise RuntimeError(f"radiation states: {name} changed between the shortwave and longwave calls")
+            radiation_inputs[name] = field
+        fluxes = {}
+        for hook in (shortwave, longwave):
+            for name, field in hook.outputs[1].items():
+                if name.endswith(('flux_in_air', 'flux_in_air_assuming_clear_sky')):
+                    fluxes[name] = DataArray(np.asarray(field.to_units('W m^-2').values)[-1], dims=field.dims[1:],
+                                             attrs={'units': 'W m^-2'})
+        self.write(index, time, {'simcloud_inputs': simcloud_inputs, 'radiation_inputs': radiation_inputs,
+                                 'run_toa_fluxes': fluxes})
+        self.pending = None
+
+    def write(self, index, time, groups):
+        """Sample `index` at `time` into its month's file, replacing an entry with the same index."""
+        path = os.path.join(self.directory, f'radiation_states_{time:%Y-%m}.nc')
+        new_file = not os.path.isfile(path)
+        with netCDF4.Dataset(path, 'w' if new_file else 'a') as nc:
+            if new_file:
+                nc.setncatts(self.attributes)
+                nc.createDimension('sample', None)
+                nc.createVariable('time', 'f8', ('sample',)).units = Snapshots.TIME_UNITS
+                nc.createVariable('sample_index', 'i8', ('sample',))
+                for name, field in self.geography.items():
+                    self._variable(nc, nc, name, field, ())[:] = self._values(field)
+            # Every sample of a file has the same variables: the components' input
+            # properties are fixed for the run.
+            assert all(set(fields) == set(nc.groups[name].variables)
+                       for name, fields in groups.items() if name in nc.groups), path
+            indices = list(nc['sample_index'][:])
+            i = indices.index(index) if index in indices else len(indices)
+            nc['sample_index'][i] = index
+            nc['time'][i] = netCDF4.date2num(time, Snapshots.TIME_UNITS)
+            for group_name, fields in groups.items():
+                group = nc.groups.get(group_name) or nc.createGroup(group_name)
+                for name, field in fields.items():
+                    if name not in group.variables:
+                        self._variable(nc, group, name, field, ('sample',))
+                    group[name][i] = self._values(field)
+
+    @staticmethod
+    def _values(field):
+        values = np.asarray(field.values)
+        return values.astype(str).astype(object) if values.dtype.kind in 'SU' else values.astype(np.float64)
+
+    @staticmethod
+    def _variable(nc, group, name, field, leading):
+        """A float64 (or text, e.g. area_type) variable on leading + the field's dims, made in the root group."""
+        for dim, size in zip(field.dims, field.shape):
+            if dim not in nc.dimensions:
+                nc.createDimension(dim, size)
+        if np.asarray(field.values).dtype.kind in 'SU':
+            var = group.createVariable(name, str, leading + tuple(field.dims))
+        else:
+            var = group.createVariable(name, 'f8', leading + tuple(field.dims), zlib=True, complevel=1, shuffle=True)
+        var.units = field.attrs.get('units', '')
+        return var
 
 
 # ---- the run ------------------------------------------------------------------
 
 def run(days, nx, ny, radiation='rrtmg', condensation=None, topography='real', restart=False,
         snapshot_hours=0, convection_min_layer=CONVECTION_MIN_LAYER, damped_levels=DAMPED_LEVELS,
-        damping_days=DAMPING_DAYS, clouds='simcloud'):
+        damping_days=DAMPING_DAYS, clouds='simcloud', ocean='data', heat_convergence=None, start_from=None,
+        save_radiation_states=None, save_every_hours=6, save_start_day=None, sst_path=None,
+        daily_box=None, box_levels=12):
+    """`restart` continues the run in OUT_DIR; `start_from` starts a new run (day 0,
+    outputs cleared) from the state in that file. `save_radiation_states`: a directory for
+    RadiationStateSaver's samples, every `save_every_hours` from model month 2 (or from
+    `save_start_day` days after the run's start) for 12 months."""
     os.makedirs(OUT_DIR, exist_ok=True)
-    set_constant('stellar_irradiance', value=1367, units='W m^-2')
+    set_constant('stellar_irradiance', value=SOLAR_CONSTANT, units='W m^-2')
+    if restart and start_from:
+        raise SystemExit("--restart and --start-from exclude each other")
 
     # The atmosphere's mass is set by reference_air_pressure, which must be set
-    # before the dycore is built. A restart keeps the saved run's mass.
-    if restart:
-        path = newest_saved_state()
+    # before the dycore is built. A restart or a start file keeps the saved run's mass.
+    if restart or start_from:
+        path = newest_saved_state() if restart else start_from
         if path is None:
             raise SystemExit(f"--restart given but no {LATEST_PATH} or {CHECKPOINT_PATH} found")
         state, start_day = load_checkpoint(path)
+        if start_from:
+            start_day = 0
+            if state['surface_temperature'].size != nx * ny:
+                raise SystemExit(f"{start_from} is not on the {nx}x{ny} grid")
         weights = np.cos(np.radians(state['latitude'].values))
         reference_pressure = float((state['surface_air_pressure'].values * weights).sum() / weights.sum())
     else:
@@ -949,44 +1411,107 @@ def run(days, nx, ny, radiation='rrtmg', condensation=None, topography='real', r
     set_constant('reference_air_pressure', value=reference_pressure, units='Pa')
 
     register_cloud_tracers(clouds)
-    if restart and clouds != 'simcloud' and not all(name in state for name in CLOUD_TRACERS):
-        raise SystemExit(f"--clouds {clouds} needs the cloud tracers, which the saved state lacks: "
-                         "restart with the --clouds of the original run")
+    if (restart or start_from) and clouds != 'simcloud' and not all(name in state for name in CLOUD_TRACERS):
+        if restart:
+            raise SystemExit(f"--clouds {clouds} needs the cloud tracers, which the saved state lacks: "
+                             "restart with the --clouds of the original run")
+        # a new run from a SimCloud state: the condensate starts at zero and builds up in hours
+        for name in CLOUD_TRACERS:
+            state[name] = state['specific_humidity'].copy(data=np.zeros_like(state['specific_humidity'].values))
+        print(f"note: {start_from} has no cloud tracers; they start at zero", flush=True)
+    saver = RadiationStateSaver(save_radiation_states, save_every_hours) if save_radiation_states else None
     dycore, boundary = build_components(nx, ny, radiation, condensation, convection_min_layer,
-                                        damped_levels, damping_days, clouds=clouds)
+                                        damped_levels, damping_days, clouds=clouds, saver=saver)
+    ocean_surface = build_ocean(ocean, sst_path or SST_PATH, heat_convergence)
+    if sst_path:
+        print(f"SST from {sst_path}", flush=True)
+    coupled = 'deep_ocean_temperature' in ocean_surface.model.input_properties
+    surface = build_surface(ocean_surface, radiation)
     scheme = (condensation or 'bolton') if clouds == 'simcloud' else 'sundqvist'
+    qcl_val = SIMCLOUD_QCL_VAL if SIMCLOUD_QCL_VAL is not None else SimCloud().qcl_val
     print(f"{radiation} radiation, grid {nx}x{ny}, clouds={clouds}, condensation={scheme}, "
           f"global-mean surface pressure {reference_pressure / 100:.1f} hPa, "
           f"convection from level {convection_min_layer}, top {damped_levels} levels damped ({damping_days:g} d), "
           f"output -> {OUT_DIR}", flush=True)
+    print(f"--ocean {ocean}" + (f" (heat convergence {heat_convergence})" if heat_convergence else "")
+          + f", solar constant {SOLAR_CONSTANT:g} W m-2, SimCloud qcl_val {qcl_val:g} g/kg"
+          + ("" if SIMCLOUD_QCL_VAL is not None else " (SimCloud default)"), flush=True)
+    print("gases: " + ", ".join(f"{name.replace('mole_fraction_of_', '').replace('_in_air', '')}={value:.4g}"
+                                for name, value in GAS_MOLE_FRACTIONS.items()), flush=True)
 
+    # before any output is cleared or written; a fresh state never has a deep ocean
+    if coupled and not ((restart or start_from) and 'deep_ocean_temperature' in state):
+        raise SystemExit(f"--ocean {ocean} needs deep_ocean_temperature in the start state: "
+                         "give a start file with --start-from")
+    old_coupling = fields_from_old_coupling(state, surface) if restart or start_from else []
+    if restart and old_coupling:
+        raise SystemExit(f"--restart: {path} was saved before one CoupledSurface owned every surface type; "
+                         "start a new run from it with --start-from")
+
+    check_run_config(ocean, heat_convergence, restart)
     if restart:
         print(f"Resuming from day {start_day} ({os.path.basename(path)}), advancing {days} more days", flush=True)
         if topography != 'real':
             print('note: --topography only applies to a fresh start; a restart keeps the saved one', flush=True)
     else:
-        for old_output in (CHECKPOINT_PATH, LATEST_PATH, SNAPSHOT_PATH, GEOGRAPHY_PATH, DAILY_PATH, MONTHLY_PATH):
+        for old_output in (CHECKPOINT_PATH, LATEST_PATH, SNAPSHOT_PATH, GEOGRAPHY_PATH, DAILY_PATH, MONTHLY_PATH,
+                           DAILY_BOX_PATH):
             if os.path.isfile(old_output):
                 os.remove(old_output)
-        state = fresh_state(dycore, boundary['land_mask'], nx, ny, topography)
-        start_day = 0
-
-    land_ice = LandIceColumns(state)
+        if start_from:
+            print(f"Starting from {start_from} ({state['time']}) at day 0", flush=True)
+            if topography != 'real':
+                print('note: --topography only applies to a fresh start; a start file keeps its own', flush=True)
+            save_geography(state, nx, ny)
+        else:
+            state = fresh_state(dycore, surface, boundary['land_mask'], nx, ny, topography)
+            start_day = 0
+    set_gases(state)
+    if saver is not None:
+        saver.start(state, state['time'] - timedelta(days=start_day), save_start_day, qcl_val)
+    # The fluxes the first step applies. A state saved with this coupling holds them; a fresh
+    # state doesn't (nor DataOcean's SST), and an old start file's came from the old coupling.
+    for name in old_coupling:
+        state.pop(name, None)      # prime fills it with the model's initial field
+    state.update(surface.prime(state, recompute=bool(old_coupling) or not (restart or start_from)))
     surface_dims = tuple(state['surface_temperature'].dims)
     level_dims = tuple(state['air_temperature'].dims)    # every monthly field is on the mid levels
-    daily_means = PeriodMeans(DAILY_PATH, daily_fields,
+    extra_daily = OCEAN_DAILY_FIELDS if coupled else ()
+    model_topography = dycore_surface_geopotential(dycore, state, nx)
+    daily_means = PeriodMeans(DAILY_PATH, lambda s: daily_fields(s, model_topography, extra_daily),
                               lambda t: datetime.datetime(t.year, t.month, t.day), surface_dims)
     monthly_means = PeriodMeans(MONTHLY_PATH, monthly_fields,
                                 lambda t: datetime.datetime(t.year, t.month, 1), level_dims)
     snapshots = Snapshots(SNAPSHOT_PATH, snapshot_hours) if snapshot_hours else None
+    box_means = None
+    if daily_box:
+        box = DailyBox(state, daily_box[:2], daily_box[2:], box_levels)
+        box_means = PeriodMeans(DAILY_BOX_PATH, box, lambda t: datetime.datetime(t.year, t.month, t.day),
+                                lambda ndim: ('box_level', 'box_lat', 'box_lon')[3 - ndim:])
+        with open_time_series(DAILY_BOX_PATH, TIME_UNITS) as nc:
+            for name, (values, units) in box.coordinates(state).items():
+                if name not in nc.variables:
+                    for dim, size in zip(('box_lat', 'box_lon'), values.shape):
+                        if dim not in nc.dimensions:
+                            nc.createDimension(dim, size)
+                    var = nc.createVariable(name, 'f8', ('box_lat', 'box_lon'))
+                    var.units = units
+                    var[:] = values
     crash = CrashRecorder()
 
     t0 = walltime.time()
+    worst = {}       # the day's largest surface_budget_checks
     for i in range(days * STEPS_PER_DAY):
         step = i + 1
         day = start_day + i // STEPS_PER_DAY + 1
         try:
-            state = advance_one_step(state, dycore, boundary, land_ice)
+            if saver is not None:
+                saver.before_step(state['time'])
+            state = advance_one_step(state, dycore, boundary, surface)
+            if saver is not None:
+                saver.after_step()
+            for name, residual in surface_budget_checks(surface).items():
+                worst[name] = np.maximum(worst.get(name, 0.0), residual)    # keeps a NaN
             crash.add(state, step)
             check_sane(state, day)
         except Exception as error:
@@ -995,20 +1520,28 @@ def run(days, nx, ny, radiation='rrtmg', condensation=None, topography='real', r
 
         daily_means.add(state)
         monthly_means.add(state)
+        if box_means is not None:
+            box_means.add(state)
         if snapshots is not None and snapshots.due(state['time']):
             snapshots.write(state)
         if is_checkpoint_time(state['time']):
+            check_surface_on_boundary(surface)
             save_checkpoint(state, day, CHECKPOINT_PATH)
             print(f"  saved checkpoint, day {day}", flush=True)
 
         end_of_day = step % STEPS_PER_DAY == 0
         if end_of_day:
             monthly_means.flush()    # partial month, so a restart from latest_state.nc continues it
+            check_surface_on_boundary(surface)
             save_latest(state, day)
-            print_daily_report(state, day, walltime.time() - t0)
+            print_daily_report(state, day, walltime.time() - t0, worst)
+            worst = {}
 
     daily_means.flush()
     monthly_means.flush()
+    if box_means is not None:
+        box_means.flush()
+    check_surface_on_boundary(surface)
     save_checkpoint(state, start_day + days, CHECKPOINT_PATH)
     print(f"Done: {days} days -> {OUT_DIR}", flush=True)
 
@@ -1022,6 +1555,16 @@ if __name__ == "__main__":
     parser.add_argument('--nx', type=int, default=128, help="T42-equivalent default")
     parser.add_argument('--ny', type=int, default=64)
     parser.add_argument('--restart', action='store_true', help="continue from the newest saved state in --out-dir")
+    parser.add_argument('--start-from', default=None, metavar='FILE',
+                        help="start a new run (day 0, in --out-dir) from the last state in FILE, "
+                             "written by save_checkpoint (e.g. checkpoints.nc or latest_state.nc)")
+    parser.add_argument('--ocean', choices=OCEAN_CHOICES, default='data',
+                        help="data: observed SST (DataOcean); the others are the two-layer ocean of "
+                             "build_ocean (slab: no transport; slab-fixed: slab plus the --heat-convergence "
+                             "climatology; the last with Case 7b transports). They need --start-from a state "
+                             "with deep_ocean_temperature")
+    parser.add_argument('--heat-convergence', default=None, metavar='FILE',
+                        help="monthly (month, lat, lon) ocean_mixed_layer_heat_convergence, W m-2, for slab-fixed")
     parser.add_argument('--snapshot-hours', type=int, default=0,
                         help="instantaneous 3D fields every N hours in snapshots.nc (0 = off; 18 recommended)")
     parser.add_argument('--smoke-test', action='store_true', help="1 day on a 32x16 grid")
@@ -1042,6 +1585,23 @@ if __name__ == "__main__":
                         help="levels from the top with Rayleigh damping of the winds")
     parser.add_argument('--damping-days', type=float, default=DAMPING_DAYS,
                         help="timescale of that damping, days")
+    parser.add_argument('--save-radiation-states', default=None, metavar='DIR',
+                        help="save SimCloud's and RRTMG's inputs and the run's TOA fluxes at sampled "
+                             "radiation steps of model months 2-13 into DIR, for "
+                             "scripts/experiments/tune_simcloud_offline.py (rrtmg + simcloud only)")
+    parser.add_argument('--qcl-val', type=float, default=None, metavar='G_PER_KG',
+                        help="SimCloud qcl_val, g/kg (--clouds simcloud only); default: SIMCLOUD_QCL_VAL "
+                             "in this file, or SimCloud's own default if that is None")
+    # test-only: denser sampling and an earlier window, so a 1-day smoke run saves samples
+    parser.add_argument('--sst', default=None, metavar='FILE',
+                        help="monthly SST climatology for --ocean data (DataOcean format: tos(time=12, lat, lon)); "
+                             "default: climt's NOAA OISST 1991-2020 climatology")
+    parser.add_argument('--daily-box', type=float, nargs=4, default=None, metavar=('LAT0', 'LAT1', 'LON0', 'LON1'),
+                        help="write daily_box.nc: daily means over this box on the lowest --box-levels levels")
+    parser.add_argument('--box-levels', type=int, default=12,
+                        help="model levels in daily_box.nc, from the bottom (12: sigma >= ~0.63)")
+    parser.add_argument('--save-every-hours', type=int, default=6, help=argparse.SUPPRESS)
+    parser.add_argument('--save-start-day', type=int, default=None, help=argparse.SUPPRESS)
     args = parser.parse_args()
 
     set_output_directory(os.path.abspath(args.out_dir))
@@ -1049,7 +1609,26 @@ if __name__ == "__main__":
         args.days, args.nx, args.ny = 1, 32, 16
     if args.clouds != 'simcloud' and args.condensation is not None:
         parser.error(f"--condensation applies to --clouds simcloud; --clouds {args.clouds} uses Sundqvist")
+    if (args.ocean == 'slab-fixed') != (args.heat_convergence is not None):
+        parser.error("--heat-convergence is required with --ocean slab-fixed, and only applies to it")
+    if args.qcl_val is not None:
+        if args.clouds != 'simcloud':
+            parser.error("--qcl-val applies to --clouds simcloud only")
+        if args.qcl_val <= 0:
+            parser.error("--qcl-val must be positive")
+        SIMCLOUD_QCL_VAL = args.qcl_val
+    if args.start_from is not None:
+        args.start_from = os.path.abspath(args.start_from)
+    if args.save_radiation_states is not None:
+        if args.radiation != 'rrtmg' or args.clouds != 'simcloud':
+            parser.error("--save-radiation-states needs --radiation rrtmg and --clouds simcloud")
+        if 24 % args.save_every_hours:
+            parser.error("--save-every-hours must divide 24")
+        args.save_radiation_states = os.path.abspath(args.save_radiation_states)
     run(args.days, args.nx, args.ny, radiation=args.radiation, condensation=args.condensation, clouds=args.clouds,
         topography=args.topography, restart=args.restart, snapshot_hours=args.snapshot_hours,
         convection_min_layer=args.convection_min_layer, damped_levels=args.damped_levels,
-        damping_days=args.damping_days)
+        damping_days=args.damping_days, ocean=args.ocean, heat_convergence=args.heat_convergence,
+        start_from=args.start_from, save_radiation_states=args.save_radiation_states,
+        save_every_hours=args.save_every_hours, save_start_day=args.save_start_day, sst_path=args.sst,
+        daily_box=args.daily_box, box_levels=args.box_levels)

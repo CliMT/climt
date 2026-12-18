@@ -9,6 +9,7 @@ from ..._core.snow_ice_column import (
     _BC_FLUX,
     _solve_column_kernel,
 )
+from ..._core.surface_fluxes import TURBULENT_FLUX_DERIVATIVE
 
 logger = logging.getLogger(__name__)
 
@@ -22,7 +23,7 @@ def _round6(x):
 @jit_compile(parallel=True)
 def _sea_ice_columns(
     active, temperature_in, sea_ice_thickness_in, surface_snow_thickness_in,
-    q_ocean_in, net_flux, dt,
+    q_ocean_in, net_flux, flux_coefficient, dt,
     rho_ice, rho_snow, C_ice, C_snow, Kice, Ksnow, Lf, T_melt, eps,
     albedo_snow, albedo_ice, albedo_melt,
     sea_ice_thickness_out, surface_snow_thickness_out, temperature_out,
@@ -34,6 +35,11 @@ def _sea_ice_columns(
     Pass-through columns must be pre-filled by the caller; this kernel only
     writes columns flagged ``active[col] != 0``. Columns are independent, so
     the ``prange`` loop is embarrassingly parallel.
+
+    ``net_flux`` is the downward surface flux at the column's old top
+    temperature T0, and ``flux_coefficient`` its sensitivity beta = -dF/dT
+    (0: a fixed flux). The flux used is F0 - beta (T_top - T0) at the new top
+    temperature: implicit in the column solve, and at T_melt while melting.
     """
     num_cols = active.shape[0]
     num_layers = temperature_in.shape[0]
@@ -64,6 +70,10 @@ def _sea_ice_columns(
                 kappa_snow_ice[i] = Kice
 
         check_melting = temp_profile[-1] >= T_melt - eps
+        old_top = temp_profile[-1]
+        beta = flux_coefficient[col]
+        flux_at_melt = net_flux[col] - beta * (T_melt - old_top)
+        implicit_top = net_flux[col] + beta * old_top
 
         bot_flag = _BC_FLUX
         bot_val = -q_ocean_in[col]
@@ -72,11 +82,11 @@ def _sea_ice_columns(
             top_val = T_melt
         else:
             top_flag = _BC_FLUX
-            top_val = net_flux[col]
+            top_val = implicit_top
 
         new_temperature = _solve_column_kernel(
             rho_snow_ice, heat_capacity_snow_ice, kappa_snow_ice,
-            temp_profile, dt, dz, top_flag, top_val, bot_flag, bot_val,
+            temp_profile, dt, dz, top_flag, top_val, bot_flag, bot_val, beta,
         )
 
         heat_flux_through_ice = (
@@ -84,13 +94,13 @@ def _sea_ice_columns(
             * (kappa_snow_ice[-1] + kappa_snow_ice[-2]) * 0.5 / dz
         )
         if temp_profile[-1] > T_melt - eps:
-            if heat_flux_through_ice > net_flux[col]:
+            if heat_flux_through_ice > flux_at_melt:
                 temp_profile[-1] = temp_profile[-1] - 10.0 * eps
                 top_flag = _BC_FLUX
-                top_val = net_flux[col]
+                top_val = implicit_top
                 new_temperature = _solve_column_kernel(
                     rho_snow_ice, heat_capacity_snow_ice, kappa_snow_ice,
-                    temp_profile, dt, dz, top_flag, top_val, bot_flag, bot_val,
+                    temp_profile, dt, dz, top_flag, top_val, bot_flag, bot_val, beta,
                 )
                 check_melting = False
 
@@ -115,7 +125,7 @@ def _sea_ice_columns(
         height_of_melting_ice = 0.0
         if check_melting:
             energy_to_melt_ice = _round6(
-                (net_flux[col] - heat_flux_through_ice) * dt
+                (flux_at_melt - heat_flux_through_ice) * dt
             )
             if energy_to_melt_ice < 0:
                 neg_energy_flag[col] = 1
@@ -288,6 +298,7 @@ class SeaIce(Stepper):
         albedo_snow=0.8,
         albedo_ice=0.5,
         albedo_melt=0.2,
+        implicit_surface_flux=False,
         **kwargs
     ):
         """
@@ -301,12 +312,25 @@ class SeaIce(Stepper):
                 Surface albedo used for bare (snow-free) sea ice.
             albedo_melt (float):
                 Surface albedo used when the surface is actively melting.
+            implicit_surface_flux (bool):
+                Take the input ``surface_upward_turbulent_heat_flux_derivative``
+                (beta, W m^-2 K^-1) and couple the skin implicitly: the given
+                turbulent fluxes are taken at the column's old top temperature
+                T0 and applied as ``flux - beta (T_top_new - T0)``, solved with
+                the column. The caller must give the atmosphere the same
+                corrected fluxes. False: the fluxes are applied as given, which
+                is unstable once ``beta dz / k > 1``.
         """
         self._max_height = maximum_snow_ice_height
         self._albedo_snow = albedo_snow
         self._albedo_ice = albedo_ice
         self._albedo_melt = albedo_melt
         self._epsilon = 1e-5
+        self._implicit = bool(implicit_surface_flux)
+        if self._implicit:
+            self.input_properties = dict(type(self).input_properties)
+            self.input_properties[TURBULENT_FLUX_DERIVATIVE] = {
+                "dims": ["*"], "units": "W m^-2 K^-1"}
         super(SeaIce, self).__init__(**kwargs)
 
     def _update_constants(self):
@@ -406,6 +430,8 @@ class SeaIce(Stepper):
                 dtype=float,
             ),
             np.ascontiguousarray(net_heat_flux, dtype=float),
+            (np.ascontiguousarray(raw_state[TURBULENT_FLUX_DERIVATIVE], dtype=float)
+             if self._implicit else np.zeros(num_cols)),
             dt,
             self._rho_ice, self._rho_snow, self._C_ice, self._C_snow,
             self._Kice, self._Ksnow, self._Lf, self._melting_temperature,

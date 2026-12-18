@@ -945,6 +945,11 @@ default_values = {
         "units": "W m^-2",
         "domain": "surface",
     },
+    "surface_upward_turbulent_heat_flux_derivative": {
+        "value": 0.0,
+        "units": "W m^-2 K^-1",
+        "domain": "surface",
+    },
     "surface_downward_eastward_stress": {
         "value": 0.0,
         "units": "N m^-2",
@@ -953,6 +958,11 @@ default_values = {
     "surface_downward_northward_stress": {
         "value": 0.0,
         "units": "N m^-2",
+        "domain": "surface",
+    },
+    "surface_net_downward_heat_flux": {
+        "value": 0.0,
+        "units": "W m^-2",
         "domain": "surface",
     },
     "soil_type": {
@@ -1002,6 +1012,16 @@ default_values = {
     "ocean_heat_transport_convergence": {
         "value": 0.0,
         "units": "W m^-2",
+        "domain": "ocean_horizontal",
+    },
+    "prescribed_ocean_heat_convergence": {
+        "value": 0.0,
+        "units": "W m^-2",
+        "domain": "ocean_horizontal",
+    },
+    "deep_ocean_temperature": {
+        "value": 290.0,
+        "units": "degK",
         "domain": "ocean_horizontal",
     },
     "snow_and_ice_temperature": {

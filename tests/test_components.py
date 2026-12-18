@@ -47,7 +47,17 @@ from climt import (
 )
 from climt._core.unyt_backend import UnytBackend, UnytStateContainer
 
-set_backend(UnytBackend())
+
+@pytest.fixture(autouse=True)
+def _unyt_backend():
+    """Run this file's tests under UnytBackend.
+
+    A fixture, not a module-level ``set_backend`` call: pytest imports every
+    test file at collection, so a module-level call switches the backend for
+    the whole session, and ``conftest.reset_sympl_backend`` then restores to
+    it after every test in every other file.
+    """
+    set_backend(UnytBackend())
 
 # Note: NUMBA_DISABLE_JIT must NOT be set here — the components use @njit
 # kernels that are decorated at import time but compiled lazily. Setting

@@ -88,6 +88,7 @@ website:
             - user-guide/sea_land_ice.qmd
             - user-guide/sea_ice_itd.qmd
             - user-guide/slab_ocean.qmd
+            - user-guide/codron_ocean.qmd
             - user-guide/data_ocean.qmd
             - user-guide/bucket_hydrology.qmd
             - user-guide/second_best.qmd
@@ -178,6 +179,12 @@ quartodoc:
     - title: "Surface & ice"
       contents:
         - SlabSurface
+        - CodronOcean
+        - CoupledSurface
+        - Surface
+        - LandIceSurface
+        - MonthlyClimatology
+        - SurfaceLayerDiagnostics
         - IceSheet
         - BucketHydrology
     - title: "Solar & insolation"

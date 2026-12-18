@@ -4,6 +4,7 @@ from sympl import (DiagnosticComponent, get_constant,
                    initialize_numpy_arrays_with_properties)
 
 from ..._core.backend import HAS_NUMBA, jit_compile, prange
+from ..._core.jax_support import is_jax_array, require_x64
 
 SimCloudParams = namedtuple(
     'SimCloudParams',
@@ -383,6 +384,10 @@ class SimCloud(DiagnosticComponent):
     value is 0, which never counts as sinking, so without a component that
     computes omega, either add one or pass ``use_omega=False``.
 
+    Runs on JAX when any state value is a ``jax.Array`` (64-bit required),
+    through ``kernels_jax.simcloud_jax``; the numeric parameters are traced
+    there, so the outputs can be differentiated with respect to them.
+
     Cloud water outputs ``mass_content_of_cloud_liquid_water_in_atmosphere_layer``
     and ``mass_content_of_cloud_ice_in_atmosphere_layer`` are **in-cloud** water
     paths (``in_cloud_q * f_liq * dp / g`` and ``in_cloud_q * (1 - f_liq) * dp / g``
@@ -588,6 +593,9 @@ class SimCloud(DiagnosticComponent):
          - ``documented choice`` (prevents NaNs in column calls)
     """
 
+    # A JAX array anywhere in the state selects kernels_jax.simcloud_jax.
+    has_jax_kernel = True
+
     input_properties = {
         'air_pressure': {'dims': ['mid_levels', '*'], 'units': 'Pa'},
         'air_pressure_on_interface_levels': {'dims': ['interface_levels', '*'], 'units': 'Pa'},
@@ -703,8 +711,12 @@ class SimCloud(DiagnosticComponent):
 
         Returns:
             dict of this class's diagnostic_properties (see class docstring
-            / diagnostic_properties for field names and units).
+            / diagnostic_properties for field names and units); JAX arrays
+            when any value in ``state`` is a ``jax.Array``.
         """
+        if any(is_jax_array(v) for v in state.values()):
+            require_x64(*state.values())
+            return self._array_call_jax(state)
         air_pressure = np.asarray(state['air_pressure'])
         interface_pressure = np.asarray(state['air_pressure_on_interface_levels'])
         temperature = np.asarray(state['air_temperature'])
@@ -744,6 +756,34 @@ class SimCloud(DiagnosticComponent):
         diagnostics['cloud_ice_particle_size'] = self.reff_ice * np.ones_like(air_pressure)      # fixed ice particle size, micrometer
 
         return diagnostics
+
+    def _array_call_jax(self, state):
+        """``array_call`` on JAX arrays, through ``kernels_jax.simcloud_jax``.
+        The ocean mask is computed in NumPy: area_type is a string array."""
+        import jax.numpy as jnp
+
+        from .kernels_jax import simcloud_jax, split_parameters
+
+        def f64(name):
+            return jnp.asarray(state[name], dtype=float)
+
+        air_pressure = f64('air_pressure')
+        interface_pressure = f64('air_pressure_on_interface_levels')
+        is_ocean = np.asarray(state['area_type']).astype(str) == 'sea'
+        omega = f64('lagrangian_tendency_of_air_pressure') if self.use_omega else None
+        constants, numbers = split_parameters(self.params)
+        core = simcloud_jax(air_pressure, interface_pressure, f64('air_temperature'),
+                            f64('specific_humidity'), f64('surface_air_pressure'),
+                            numbers, constants, omega=omega, is_ocean=is_ocean)
+
+        dp = jnp.abs(jnp.diff(interface_pressure, axis=0))
+        return {
+            'cloud_area_fraction_in_atmosphere_layer': core['cloud_fraction'],
+            'mass_content_of_cloud_liquid_water_in_atmosphere_layer': core['qcl'] * dp / self._g,
+            'mass_content_of_cloud_ice_in_atmosphere_layer': core['qci'] * dp / self._g,
+            'cloud_water_droplet_radius': self.reff_liq * jnp.ones_like(air_pressure),
+            'cloud_ice_particle_size': self.reff_ice * jnp.ones_like(air_pressure),
+        }
 
 
 def compute_max_random_total_cover(cloud_fraction, optical_depth=None, tau_threshold=0.0):
