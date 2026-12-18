@@ -473,7 +473,8 @@ surface = CoupledSurface([Surface(slab, where="sea", interval=hour),
                           Surface(SecondBEST(), where="land", fluxes="model"),
                           land_ice])
 
-# Sea ice over the ocean, in the same cells. climt has no such ice model yet.
+# Sea ice over the ocean, in the same cells (ThicknessDistributionSeaIce, see the
+# sea-ice page; the ocean then needs minimum_temperature=None).
 surface = CoupledSurface([
     Surface(CodronOcean(), where="sea", interval=hour, name="ocean"),
     Surface(ice, where="sea", over="ocean", name="ice"),

@@ -180,6 +180,7 @@ quartodoc:
       contents:
         - SlabSurface
         - CodronOcean
+        - ThicknessDistributionSeaIce
         - CoupledSurface
         - Surface
         - LandIceSurface

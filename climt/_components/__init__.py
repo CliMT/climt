@@ -16,6 +16,7 @@ from .cork import CorkLongwaveRadiation, CorkShortwaveRadiation
 from .radiation import Frierson06LongwaveOpticalDepth, GrayLongwaveRadiation
 from .rrtmg import RRTMGLongwave, RRTMGShortwave
 from .sea_ice import SeaIce
+from .sea_ice_itd import ThicknessDistributionSeaIce, initial_sea_ice_state  # noqa: F401
 from .second_best import SecondBEST
 from .simple_boundary_layer import SimpleBoundaryLayer
 from .simple_physics import SimplePhysics
@@ -60,6 +61,7 @@ __all__ = (
     CorkShortwaveRadiation,
     SecondBEST,
     SeaIce,
+    ThicknessDistributionSeaIce,
     LandIce,
     LandIceSurface,
     DataOcean,

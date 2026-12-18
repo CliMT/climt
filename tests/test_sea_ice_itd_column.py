@@ -167,3 +167,40 @@ def test_degenerate_states_stay_finite():
         np.testing.assert_allclose(new.open_water + new.area.sum(1), 1.0, atol=1e-12)
         ice = new
     assert ice.area[1].sum() == 0 and ice.area[2].sum() == 0
+
+
+def test_mechanical_growth_rate_removes_volume_and_counts_its_heat():
+    # Literal (TW17) mechanics: a thinning rate removes volume without its latent heat. Thin
+    # ice is thinned to nothing within the step (the loss is capped at the bin's volume), thick
+    # ice loses a * rate * dt. The removed volume's latent heat is reported and closes G1.
+    ncol, dt = 3, 86400.0
+    ice = _one_bin(ncol, 2.0, frac=0.9, snow=0.1)
+    a = ice.area.copy()
+    v = ice.volume.copy()
+    a[1] = 0.0; v[1] = 0.0
+    a[1, 1] = 0.9; v[1, 1] = 0.9 * 0.005                 # 5 mm: thinned out in a day
+    ice = ice._replace(area=a, volume=v)
+    f = _forcing(ncol, sw_down=0.0, sw_up=0.0, lw_down=200.0, lw_up=250.0)
+    rate = np.full((ncol, N), -1e-7)
+    rate[1] = -1e-5                                      # 0.86 m per day
+    rate[2] = 0.0
+    plain, plain_out = step_columns(ice, f, B, P, dt, 3600.0)
+    new, out = step_columns(ice, f, B, P, dt, 3600.0, mechanical_growth_rate=rate)
+    rli = P.ice_density * P.latent_heat_of_fusion
+    removed = plain.volume.sum(1) - new.volume.sum(1)
+    np.testing.assert_allclose(removed[0], 0.9 * 1e-7 * dt, rtol=1e-9)
+    assert new.volume[1].sum() == 0.0 and new.area[1].sum() == 0.0   # capped: all of it
+    np.testing.assert_allclose(removed[1], plain.volume[1].sum(), rtol=1e-12)
+    np.testing.assert_allclose(new.volume[2], plain.volume[2], rtol=1e-12, atol=1e-15)
+    np.testing.assert_allclose(out.mechanical_volume_loss_heat, rli * removed / dt, rtol=1e-9,
+                               atol=1e-9)
+    np.testing.assert_array_equal(plain_out.mechanical_volume_loss_heat, 0.0)
+    # Not charged to the ocean (column 1's snow, left without ice, melts with ocean heat).
+    np.testing.assert_array_equal(out.heat_to_ocean[[0, 2]], plain_out.heat_to_ocean[[0, 2]])
+    assert np.abs(out.energy_residual).max() <= 1e-6
+    fbar = net_downward_fluxes(f.sw_down, f.sw_up, f.lw_down, f.lw_up, f.sensible, f.latent)[0]
+    expect = (fbar - RHO_LF * f.snowfall_frozen + out.mechanical_volume_loss_heat
+              - (_energy(new) - _energy(ice)) / dt - out.heat_to_ocean)
+    np.testing.assert_allclose(out.energy_residual, expect, atol=1e-9)
+    with pytest.raises(ValueError, match="mechanical_growth_rate"):
+        step_columns(ice, f, B, P, dt, 3600.0, mechanical_growth_rate=-rate + 1e-9)

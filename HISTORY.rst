@@ -5,6 +5,19 @@ History
 Unreleased
 ----------
 
+* **New feature** — ``ThicknessDistributionSeaIce``: sea ice with a thickness
+  distribution in every sea cell (Toppaladoddi and Wettlaufer), stage 1, without
+  drift. Each cell holds open water and 26 thickness categories with their area,
+  volume and one snow depth. Ice and snow have no heat capacity, growth and melt
+  move ice along thickness (climt-fv, an optional dependency), and the mechanics
+  spreads it in thickness without changing its volume. The energy closes to
+  round-off every step (``sea_ice_energy_residual``). It is the upper surface of a
+  ``CoupledSurface`` stack over ``CodronOcean``: it passes its heat down, and after
+  each ocean step turns water below freezing into new ice (``adjust_below``).
+  ``initial_sea_ice_state`` starts it ice-free from an ocean-only state.
+  ``mechanics="toppaladoddi2023"`` reproduces their literal thinning and export,
+  which does not conserve energy. See the user guide's sea-ice page.
+
 * **New feature** — ``SimCloud`` has a JAX kernel (``simcloud_jax``), selected
   when the state holds ``jax.Array`` values (64-bit required). It agrees with the
   NumPy reference ``simcloud_core`` to 1e-12 (relative for ``q_sat`` above 1 kg/kg), stratocumulus levels included. Its

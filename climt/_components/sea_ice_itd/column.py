@@ -62,6 +62,7 @@ class ColumnOutputs(NamedTuple):
     frozen_snowfall_heat: np.ndarray
     closure_heat: np.ndarray
     energy_residual: np.ndarray
+    mechanical_volume_loss_heat: np.ndarray   # W m-2, >= 0; 0 unless mechanical_growth_rate
 
 
 def _safe_ratio(num, den):
@@ -83,10 +84,19 @@ def _energy(volume, snow_volume, params):
                                             + params.snow_density * snow_volume)
 
 
-def step_columns(ice, forcing, bins, params, dt, coupling_interval):
+def step_columns(ice, forcing, bins, params, dt, coupling_interval, *,
+                 mechanical_growth_rate=None):
     """Advance the ice over ``dt`` in every column given; returns (IceState, ColumnOutputs).
 
     ``coupling_interval`` is the ocean's interval (caps the basal flux).
+    ``mechanical_growth_rate`` (ncol, N), m s-1 of thickness per unit ice area,
+    <= 0, is a thinning that removes ice volume without its latent heat
+    (TW17's literal mechanics). It is added to the bins' volume change before
+    the thickness-space step, at most down to zero volume in each bin. The
+    latent heat of the volume it removes, ``mechanical_volume_loss_heat``
+    (W m-2, >= 0), enters the budget, F̄ + H_precip + that = ΔE/Δt +
+    heat_to_ocean, so ``energy_residual`` still closes; it is not charged to
+    ``heat_to_ocean``. None (default) removes nothing.
     ``heat_to_ocean`` is a mean over ``dt``. The returned ``bin_temperature`` is
     T_n of the start-of-step bin n where the end-of-step bin n is non-empty
     (a > minimum_area, v > 0), T_f elsewhere; rebin may have reshuffled bins, so
@@ -136,8 +146,19 @@ def step_columns(ice, forcing, bins, params, dt, coupling_interval):
     frozen_heat = -rho_liq_lf * np.asarray(f.snowfall_frozen, dtype=float)
     heat = A * f0 - ice_cover * f_b + th.heat_to_ocean - closure + A * frozen_heat
 
-    # 7. Thickness space.
-    a_new, v_new, opened = step_thickness_space(a, v, th.dvolume, bins,
+    # 7. Thickness space, with the literal mechanics' thinning if given.
+    dvolume = th.dvolume
+    if mechanical_growth_rate is not None:
+        rate = np.asarray(mechanical_growth_rate, dtype=float)
+        if np.any(rate > 0):
+            raise ValueError("step_columns: mechanical_growth_rate must be <= 0")
+        # v + dvolume >= 0 holds exactly, since the new volume is formed first.
+        after = np.maximum(v + th.dvolume + a * rate * dt, 0.0)
+        dvolume = after - v
+        mechanical_heat = -p.ice_density * lf * (dvolume - th.dvolume).sum(-1) / dt
+    else:
+        mechanical_heat = np.zeros_like(A)
+    a_new, v_new, opened = step_thickness_space(a, v, dvolume, bins,
                                                 p.thickness_diffusivity, dt)
     A_new = A + opened
 
@@ -152,8 +173,10 @@ def step_columns(ice, forcing, bins, params, dt, coupling_interval):
     cover_e = np.concatenate([A_new[:, None], a_new], 1)
     alb_vis = (cover_e * vis_e).sum(-1)
     alb_nir = (cover_e * nir_e).sum(-1)
-    residual = (fbar + frozen_heat
-                - (_energy(v_new, vs_new, p) - _energy(v, vs, p)) / dt - heat)
+    budget = fbar + frozen_heat
+    if mechanical_growth_rate is not None:
+        budget = budget + mechanical_heat
+    residual = budget - (_energy(v_new, vs_new, p) - _energy(v, vs, p)) / dt - heat
     non_empty = (a_new > p.minimum_area) & (v_new > 0)
     t_out = np.where(non_empty, t_bins, p.freezing_temperature)
 
@@ -163,5 +186,5 @@ def step_columns(ice, forcing, bins, params, dt, coupling_interval):
         heat_to_ocean=heat, surface_melt_heat=th.surface_melt_heat,
         basal_heat=th.basal_heat, snowfall_heat=ice_cover * q,
         frozen_snowfall_heat=frozen_heat, closure_heat=closure,
-        energy_residual=residual)
+        energy_residual=residual, mechanical_volume_loss_heat=mechanical_heat)
     return new, out

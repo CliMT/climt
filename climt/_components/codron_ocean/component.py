@@ -34,6 +34,9 @@ class CodronOcean(Stepper):
 
     ``CodronOcean(ekman=False, gent_mcwilliams=False, diffusion=False,
     convective_adjustment=False)`` is a pure slab ocean.
+
+    In a single column it must be configured as a slab (``ekman=False,
+    gent_mcwilliams=False, diffusion=False``); nothing enforces it.
     """
 
     input_properties = {

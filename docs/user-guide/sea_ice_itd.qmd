@@ -3,6 +3,53 @@ title: "Sea ice with a thickness distribution"
 bibliography: ../../references.bib
 ---
 
+`ThicknessDistributionSeaIce` is sea ice that keeps, in every sea cell, how much of the cell
+is covered by ice of each thickness. It is the upper surface of a `CoupledSurface` stack over an
+ocean (see [Using it over an ocean](#using-it-over-an-ocean)). This is stage 1: the ice grows,
+melts and spreads in thickness inside each cell, but does not drift between cells.
+
+## The thickness equation
+
+@toppaladoddi2015 and @toppaladoddi2023 write the evolution of the thickness distribution
+$g(h)$ as an advection and a diffusion in thickness:
+
+$$
+\frac{\partial g}{\partial t} = -\frac{\partial}{\partial h}\left[(r - k_1)\, g\right]
+  + k_2 \frac{\partial^2 g}{\partial h^2} .
+$$ {#eq-tw}
+
+$r(h)$ is the thermodynamic growth rate. The other two terms stand for the mechanics (ridging,
+rafting, leads opening): $k_1$ thins all ice at the same rate, and $k_2$ spreads it. Fitting the
+winter steady state $g \propto h^q e^{-h/H}$, with $H = k_2/k_1$, to ICESat thicknesses gives
+$k_1 = 0.048$ and $k_2 = 0.025$ in units of $H_{eq} = 1.5$ m and the collision time $t_R$. With
+$t_R = 10^6$ s, the value in the solver of @toppaladoddi2023, that is $k_1 = 7.2 \times 10^{-8}$
+m s⁻¹ (about 6 mm per day) and $k_2 = 5.6 \times 10^{-8}$ m² s⁻¹.
+
+### The mechanics removes ice
+
+Multiply the mechanical terms of @eq-tw by $h$ and integrate over the ice. Integrating by parts
+once, the $k_1$ term gives $-k_1 \int g\,\mathrm{d}h = -k_1 (1 - A)$, and the $k_2$ term gives
+$k_2\, g(0)$:
+
+$$
+\frac{\mathrm{d}}{\mathrm{d}t} \int_0^\infty h\, g\, \mathrm{d}h \,\Big|_{\text{mechanics}}
+  = -k_1 (1 - A) + k_2\, g(0) .
+$$ {#eq-k1}
+
+The left side is the ice volume per unit cell area. To put it another way, $k_1$ destroys about
+6 mm of ice per day wherever there is ice, by mechanics alone. Melting that ice would take
+$\rho_i L_f k_1 \approx 22$ W m⁻², and nothing pays for it. This is an identity, true for any
+$g$; in the winter steady state of @toppaladoddi2015 the mean growth rate equals $k_1$, so
+freezing makes ice exactly as fast as $k_1$ removes it. In a climate model the latent heat of
+that ice would be lost every step.
+
+So this model sets $k_1 = 0$. The mechanics is the spreading $k_2$ alone, and with $g(0) = 0$
+the right side of @eq-k1 is zero: the mechanics conserves ice volume and only opens water. Our
+reading, a conjecture not shown here, is that $k_1$ was fitted with growth alone, so it stands in
+for every thinning process, summer melt and export among them. Here melt is explicit, and export
+comes with drift in stage 2. `mechanics="toppaladoddi2023"` keeps a literal $k_1$ to reproduce
+@toppaladoddi2017 (see [What stage 1 leaves out](#what-stage-1-leaves-out)).
+
 ## Numerics in thickness space
 
 `ThicknessDistributionSeaIce` follows the sea-ice thickness distribution $g(h)$ of
@@ -198,3 +245,212 @@ The gate as it stands (commands in the design plan's Decision log, 2026-12-18):
   continuum would; that errs on the side of more open water.
 - The mean thickness staying in its bin (property 4) holds only to truncation error. `rebin` is
   kept as the backstop, and the tests count how often it moves ice.
+
+## The surface of each bin
+
+Ice and snow have no heat capacity (Semtner's zero-layer model). The temperature in a bin is
+linear from the freezing point $T_f$ at the base to the surface temperature $T_n$, and adjusts at
+once. So all the energy the ice stores is latent heat:
+$E = -L_f (\rho_i \sum_n v_n + \rho_s V_s)$, with liquid water at 0 °C as the zero. Bin $n$ has
+thickness $h_n = v_n / a_n$ and the snow depth $h_s = V_s/(1 - A)$ that all bins of a cell share,
+so its conductance is $K_n = 1/(h_n/k_i + h_s/k_s)$.
+
+The surface balance of bin $n$ is linear in $T_n$:
+
+$$
+S_n + R + D\,(T_{ref} - T_n) + Q + K_n (T_f - T_n) = M_n ,
+$$ {#eq-skin}
+
+with $S_n$ its absorbed shortwave, $R + D(T_{ref} - T_n)$ the rest of the atmosphere's flux
+(next section), $Q = \rho_{liq} L_f s$ the latent heat of liquid snowfall $s$ freezing on the ice,
+and $M_n$ the melt flux, zero below $T_m = 273.15$ K. Below $T_m$ this gives
+$T_n = (S_n + R + D T_{ref} + Q + K_n T_f)/(D + K_n)$. Where that is above $T_m$, $T_n = T_m$ and
+the surplus $M_n$ melts snow first, then ice from the top. At the base,
+$\rho_i L_f\, \mathrm{d}v_n/\mathrm{d}t = a_n [K_n (T_f - T_n) - F_B]$, with $F_B$ the heat the
+ocean gives the ice. Because the balance is solved for $T_n$ in one step, the lag of the fluxes
+behind the surface temperature sets no limit on the time step.
+
+The cost of dropping the heat capacity: in 2 m of ice, about
+$917 \times 2100 \times 2 \times 15 \approx 6 \times 10^7$ J m⁻² of sensible heat comes and goes
+over a year, the heat that melts about 0.2 m of ice. Melt then starts one to two weeks early.
+The linear profile is also poor in thick ice, which adjusts on $h^2/\kappa \approx 6$ weeks at
+2 m.
+
+Snow falls on the ice wherever the lowest-level air is below `snowfall_temperature` (273.15 K),
+as the convective plus stratiform precipitation. It arrives as liquid at 0 °C, since climt's
+condensation and convection release only the latent heat of vaporisation, and its freezing
+releases $L_f$ into the bins' balance. `SundqvistCondensation` has an ice phase and releases $L_f$
+in the air. With `frozen_snowfall=True` the ice reads its `snowfall_amount` and
+`precipitation_amount` and takes that fraction of the stratiform rate as snow that arrives
+frozen, with no $L_f$ at the surface. A state that holds `snowfall_amount` while the flag is off
+raises `ValueError`, so that $L_f$ is never counted twice. Snow on open water goes to the ocean.
+
+## Splitting the cell's fluxes
+
+The atmosphere sees one surface per cell: one `surface_temperature` and one set of albedos. Each
+step the ice splits the cell's net downward flux
+$\bar F = SW_\downarrow - SW_\uparrow + LW_\downarrow - LW_\uparrow - SH - LH$ over open water
+($k = 0$, fraction $A$, the ocean's temperature $T_1$) and the bins ($k = n$, fraction $a_n$).
+The shortwave is shared by each surface's own albedo $\alpha_k$,
+$S_k = S (1 - \alpha_k)/(1 - \bar\alpha)$, with $S = SW_\downarrow - SW_\uparrow$ and
+$\bar\alpha = \sum_k f_k \alpha_k$, so dark open water and thin ice absorb more than snowy ice and
+$\sum_k f_k S_k = S$ exactly. The rest, $R = \bar F - S$, is linearised in surface temperature:
+
+$$
+F_k = S_k + R + D\,(T_{ref} - T_k), \qquad
+D = 4\sigma T_{ref}^3 + \rho_a c_p C |U| + \rho_a L_v C |U| \frac{\partial q_{sat}}{\partial T} ,
+$$ {#eq-split}
+
+where $T_{ref}$ is the cell's `surface_temperature` that the atmosphere's fluxes came from. In
+words, a surface colder than $T_{ref}$ loses less longwave and turbulent heat than the cell mean,
+by $D$ per kelvin. Summing over the surfaces,
+$\sum_k f_k F_k = \bar F + D (T_{ref} - \bar T)$, with $\bar T = \sum_k f_k T_k$. The surfaces
+together take $D(T_{ref} - \bar T)$ more than the atmosphere gave. This closure term is taken
+from the heat passed to the ocean and reported as `sea_ice_closure_heat_flux`.
+
+The ice hands the area mean $\bar T$ back to the atmosphere as `surface_temperature`. The next
+step's $T_{ref}$ is then $\bar T$, and the closure telescopes: over many steps with a constant
+$D$ its sum is $D$ times the first $T_{ref}$ less the last $\bar T$. The design first returned the
+radiative mean $(\sum_k f_k T_k^4)^{1/4}$, which is warmer than $\bar T$; since the turbulent
+fluxes use the same temperature, the closure would then carry a systematic part
+$D (T_{rad} - \bar T)$, about 20 W m⁻² in a half-covered cell with a 30 K contrast, put into the
+ocean every step. The area mean has its own cost: the atmosphere's upward longwave is too small
+by $\sigma (\sum_k f_k T_k^4 - \bar T^4) \approx 6 \sigma \bar T^2 \operatorname{Var}(T)$, about
+1 W m⁻² with 5 % leads and 5 W m⁻² in the half-covered extreme.
+
+The albedos the ice writes are the area means of the visible and the near-infrared albedo of
+open water (0.07) and each bin, in RRTMG's shortwave and near-infrared pair. Bare ice has
+$\alpha = \alpha_{max} - (\alpha_{max} - 0.07)\, e^{-h/0.3\,\mathrm{m}}$, with $\alpha_{max} = 0.65$
+(visible) and 0.31 (near infrared), from Bhatnagar et al. (2026). Snow has 0.95 and 0.56, and
+covers a fraction $\min(1, h_s/0.05\,\mathrm{m})$ of the ice.
+
+The energy closes every step in every sea cell:
+
+$$
+\bar F + H_{precip} = \frac{E_{new} - E_{old}}{\Delta t} + H_{ocean} ,
+$$ {#eq-budget}
+
+where $H_{precip} = -\rho_{liq} L_f s_{frozen}$ is the enthalpy of snow that arrives frozen and
+$H_{ocean}$ is `heat_flux_into_surface_below`. The residual is `sea_ice_energy_residual`; it is
+zero to round-off (below $10^{-6}$ W m⁻² in the tests).
+
+## The ocean below: basal heat and frazil
+
+The ice reads the ocean's first-layer temperature $T_1$ as `sea_surface_temperature`. The ocean
+heats the ice from below at
+
+$$
+F_B = \min\left(c\, \rho_w c_w\, u_* (T_1 - T_f)^+,\;
+               \frac{\rho_w c_w H_1 (T_1 - T_f)^+}{\Delta t_c}\right), \qquad
+u_* = \max\left(5 \times 10^{-4}\ \mathrm{m\,s^{-1}}, \sqrt{|\tau|/\rho_w}\right),
+$$ {#eq-basal}
+
+with $c = 0.0057$, $H_1$ the mixed-layer depth and $\Delta t_c$ the ocean's coupling interval.
+Under a wind stress of 0.1 Pa ($u_* \approx 1$ cm s⁻¹), water 0.1 K above freezing gives the ice
+about 23 W m⁻². $T_1$ stays fixed over the ocean's window while the ice steps several times in
+it, so the cap keeps the ice from drawing more than the heat above freezing in one window.
+
+The heat the ice passes to the ocean, `heat_flux_into_surface_below`, is a mean over its step:
+the open water's share $A F_0$, less the basal flux $(1 - A) F_B$, plus any melt energy the ice
+had no ice left to spend on, less the closure term, less the latent heat that melts frozen snow
+falling into open water and any snow left with no ice under it.
+
+New ice forms in `adjust_below`, which `CoupledSurface` calls right after each ocean step. A layer
+below the freezing point holds a deficit
+$E = \rho_w c_w [H_1 (T_f - T_1)^+ + H_2 (T_f - T_2)^+]$, which becomes a volume
+$\Delta V = E/(\rho_i L_f)$ of ice. It is placed as new area at thickness $h_{new} = 0.10$ m taken
+from open water, and what open water cannot hold thickens the thinnest ice. Both layers are set
+back to $T_f$. A 50 m layer 0.01 K below freezing makes 6.7 mm of ice. The exchange is exact:
+`adjust_below` raises if $\rho_w c_w (H_1 \Delta T_1 + H_2 \Delta T_2)$ and
+$\rho_i L_f \Delta V$ differ by more than $10^{-6}$ J m⁻² in any cell. There is no freezing floor
+in the ocean: frazil takes that heat. There is no frazil diagnostic either. Frazil happens once
+per ocean step while the ice reports every call, so a per-call flux would be wrong in any mean;
+the new ice shows in the ice fields.
+
+## Using it over an ocean
+
+The ice is the upper surface of a stack. It steps every call; the ocean under it steps at its own
+interval, a multiple of the ice's.
+
+``` python
+from datetime import timedelta
+
+from climt import (CodronOcean, CoupledSurface, Surface, ThicknessDistributionSeaIce,
+                   initial_sea_ice_state)
+
+ocean = CodronOcean(minimum_temperature=None)
+ice = ThicknessDistributionSeaIce(coupling_interval=3600.0)
+surface = CoupledSurface([
+    Surface(ocean, "sea", interval=timedelta(hours=1), name="ocean"),
+    Surface(ice, "sea", over="ocean"),
+    land, land_ice])          # land and land_ice as on the Codron ocean page
+
+# A start from an ocean-only run: ice-free sea, the ocean's SST kept as sea_surface_temperature.
+state.update({name: field for name, field in initial_sea_ice_state(state).items()
+              if name not in state})
+state.update(surface.prime(state, recompute=True))
+```
+
+The stack keeps the ocean's own `surface_temperature` in the state as `sea_surface_temperature`,
+and the cell's `surface_temperature` is the ice's $\bar T$. Since the ice passes no stress down,
+the ocean under it gets the atmosphere's stress. Nothing checks that the two agree, so keep them
+consistent:
+
+- the ice's `mixed_layer_depth`, `deep_layer_depth`, `sea_water_density` and
+  `sea_water_heat_capacity` must equal the ocean's (50 m, 150 m, 1026 kg m⁻³ and
+  3994 J kg⁻¹ K⁻¹ for both by default). With other values frazil and the basal cap use the wrong
+  heat content. `sea_ice_energy_residual` does not see this; only a budget of the whole column
+  does;
+- `coupling_interval` must equal the ocean's `Surface` interval, in seconds;
+- the ocean needs `minimum_temperature=None`;
+- `CodronOcean` in a single column must be a slab:
+  `CodronOcean(ekman=False, gent_mcwilliams=False, diffusion=False, minimum_temperature=None)`;
+- with `SundqvistCondensation` (`--clouds sundqvist` or `grundner`), use
+  `frozen_snowfall=True`.
+
+Any field of `SeaIceParameters` can be set by name, for example
+`ThicknessDistributionSeaIce(frazil_thickness=0.15)`. The bins default to `sinh_bins()`.
+
+## Parameters
+
+| parameter | default | source |
+|---|---|---|
+| `freezing_temperature`, `melting_temperature` | 271.35 K, 273.15 K | Bhatnagar et al. (2026) |
+| `ice_density`, `snow_density` | 917, 300 kg m⁻³ | Generic-PCM |
+| `sea_water_density`, `liquid_water_density` | 1026, 1000 kg m⁻³ | Generic-PCM |
+| `sea_water_heat_capacity` | 3994 J kg⁻¹ K⁻¹ | Generic-PCM, as `CodronOcean` |
+| `ice_conductivity`, `snow_conductivity` | 2.17, 0.31 W m⁻¹ K⁻¹ | Generic-PCM |
+| `latent_heat_of_fusion` | 3.34 × 10⁵ J kg⁻¹ | Generic-PCM |
+| `latent_heat_of_vaporization`, `bulk_coefficient` | 2.26 × 10⁶ J kg⁻¹, 0.0011 | `BucketHydrology`'s defaults (for $D$) |
+| `thickness_diffusivity` ($k_2$) | 5.625 × 10⁻⁸ m² s⁻¹ | @toppaladoddi2023, $t_R = 10^6$ s |
+| `frazil_thickness` ($h_{new}$) | 0.10 m | @toppaladoddi2023 ($H_c$) |
+| `ice_ocean_heat_transfer` ($c$) | 0.0057 | Generic-PCM |
+| `minimum_friction_velocity` | 5 × 10⁻⁴ m s⁻¹ | Generic-PCM |
+| `mixed_layer_depth`, `deep_layer_depth` | 50 m, 150 m | as `CodronOcean` |
+| `open_water_albedo` | 0.07 | Bhatnagar et al. (2026) |
+| `bare_ice_albedo_visible`, `bare_ice_albedo_near_infrared` | 0.65, 0.31 | Bhatnagar et al. (2026) |
+| `ice_albedo_thickness_scale` | 0.3 m | Bhatnagar et al. (2026) |
+| `snow_albedo_visible`, `snow_albedo_near_infrared` | 0.95, 0.56 | Generic-PCM's spectral rule, 5778 K Planck weights |
+| `snow_cover_depth` | 0.05 m | Generic-PCM |
+| `visible_fraction` | 0.49 | the same Planck weights |
+| `snowfall_temperature` | 273.15 K | |
+| `minimum_thickness`, `minimum_area` | 1 mm, 10⁻¹² | numerical: a bin thinner than 1 mm, or smaller in area, melts out |
+| `albedo_scheme` | `"b26"` | `"tmw23"`: the tanh form of @toppaladoddi2023 |
+
+## What stage 1 leaves out
+
+- **Drift.** Ice does not move between cells, and convergence does not ridge it. Stage 2 adds
+  both.
+- **Heat capacity** of ice and snow; the cost is above.
+- **More than one snow depth.** All bins of a cell share one.
+- **Snow-ice.** Snow never turns into ice, even when its weight pushes the ice below the
+  waterline.
+- **Light through the ice.** All the shortwave the ice absorbs heats its surface.
+- **Freshwater and stress.** The ice reports neither, so the ocean under it gets no freshwater
+  from melt or growth and the atmosphere's stress.
+- **The literal mechanics.** `mechanics="toppaladoddi2023"` adds the thinning $k_1$ and an export
+  of 10 % of the ice per year to the growth rates, as in @toppaladoddi2017. It removes ice volume
+  without its latent heat, about 22 W m⁻² of ice-covered area from $k_1$ alone, so it does not
+  conserve energy. The heat it removes is reported as `sea_ice_mechanical_volume_loss_heat_flux`
+  and counted in `sea_ice_energy_residual`, which still closes, but the ocean does not pay it. It
+  exists to reproduce @toppaladoddi2017 only.

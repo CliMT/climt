@@ -42,3 +42,6 @@ and is refused with ``Scenarios``. It is never put in
 
 ``CodronOcean(ekman=False, gent_mcwilliams=False, diffusion=False,
 convective_adjustment=False)`` is a pure slab ocean.
+
+In a single column it must be configured as a slab (``ekman=False,
+gent_mcwilliams=False, diffusion=False``); nothing enforces it.
