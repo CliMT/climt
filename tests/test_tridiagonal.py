@@ -1,7 +1,8 @@
 import numpy as np
 import pytest
 
-from climt._core.tridiagonal import solve_tridiagonal, tridiagonal_matvec
+from climt._core.tridiagonal import (
+    solve_tridiagonal, solve_tridiagonal_batched, tridiagonal_matvec)
 
 
 def _dense(lower, diag, upper):
@@ -59,3 +60,22 @@ def test_solve_matvec_roundtrip():
     x = rng.rand(n)
     rhs = tridiagonal_matvec(lower, diag, upper, x)
     assert np.allclose(solve_tridiagonal(lower, diag, upper, rhs), x, atol=1e-10)
+
+
+@pytest.mark.parametrize("n", [1, 2, 7])
+def test_batched_matches_single(n):
+    rng = np.random.default_rng(n)
+    shape = (4, 3)
+    lower = rng.uniform(-1, 1, shape + (n - 1,))
+    upper = rng.uniform(-1, 1, shape + (n - 1,))
+    diag = rng.uniform(3, 4, shape + (n,))
+    rhs = rng.uniform(-1, 1, shape + (n,))
+    args = (lower, diag, upper, rhs)
+    copies = [x.copy() for x in args]
+    x = solve_tridiagonal_batched(*args)
+    assert x.shape == rhs.shape
+    for idx in np.ndindex(*shape):
+        ref = solve_tridiagonal(lower[idx], diag[idx], upper[idx], rhs[idx])
+        np.testing.assert_allclose(x[idx], ref, rtol=0, atol=1e-12)
+    for a, c in zip(args, copies):
+        np.testing.assert_array_equal(a, c)

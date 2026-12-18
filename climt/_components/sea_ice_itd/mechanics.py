@@ -10,7 +10,7 @@ import functools
 
 import numpy as np
 
-from climt._core import solve_tridiagonal
+from climt._core import solve_tridiagonal_batched
 
 _MAX_HALVINGS = 8
 
@@ -31,35 +31,9 @@ def _inverse(edges_bytes, k2, dt):
     diag[:-1] += ci
     lower = -ci.copy()
     upper = -ci.copy()
-    inv = np.empty((n, n))
-    for k in range(n):
-        e = np.zeros(n)
-        e[k] = 1.0
-        inv[:, k] = solve_tridiagonal(lower, diag, upper, e)
-    return inv
-
-
-def _batched_thomas(lower, diag, upper, rhs):
-    """Thomas algorithm vectorised over columns: arrays (ncol, N), lower/upper (ncol, N-1).
-
-    ``climt._core.solve_tridiagonal`` solves one system at a time, so the
-    per-column systems here use this batched sweep (loops over bins only).
-    """
-    n = diag.shape[1]
-    cp = [None] * n
-    dp = [None] * n
-    cp[0] = upper[:, 0] / diag[:, 0] if n > 1 else None
-    dp[0] = rhs[:, 0] / diag[:, 0]
-    for i in range(1, n):
-        m = diag[:, i] - lower[:, i - 1] * cp[i - 1]
-        if i < n - 1:
-            cp[i] = upper[:, i] / m
-        dp[i] = (rhs[:, i] - lower[:, i - 1] * dp[i - 1]) / m
-    x = [None] * n
-    x[n - 1] = dp[n - 1]
-    for i in range(n - 2, -1, -1):
-        x[i] = dp[i] - cp[i] * x[i + 1]
-    return np.stack(x, axis=1)
+    # batch row k solves A x = e_k, i.e. column k of A^-1
+    lower, diag, upper = (np.broadcast_to(x, (n,) + x.shape) for x in (lower, diag, upper))
+    return solve_tridiagonal_batched(lower, diag, upper, np.eye(n)).T
 
 
 def _step(area, volume, bins, k2, dt):
@@ -85,7 +59,7 @@ def _step(area, volume, bins, k2, dt):
     empty = (diag == 0.0) & (np.concatenate([zero, lower], axis=1) == 0.0) \
         & (np.concatenate([upper, zero], axis=1) == 0.0)
     diag = np.where(empty, 1.0, diag)
-    q = _batched_thomas(lower, diag, upper, volume)
+    q = solve_tridiagonal_batched(lower, diag, upper, volume)
     new_volume = new_area * q
     return new_area, new_volume, -F[:, 0]
 
