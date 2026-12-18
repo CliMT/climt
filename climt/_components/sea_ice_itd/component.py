@@ -51,7 +51,8 @@ def flux_derivative(t_ref, air_temperature, air_pressure, surface_pressure, wind
     """D = d(LW↑ + SH + LH)/dT at ``t_ref`` (W m-2 K-1).
 
     4 σ T_ref³ plus ``bulk_flux_derivatives`` of the bulk formula, with
-    ``params.bulk_coefficient`` and ``params.latent_heat_of_vaporization``,
+    ``params.bulk_coefficient`` and climt's ``latent_heat_of_condensation``
+    (the latent heat of the stack's bulk fluxes the ice is forced with),
     the air density of the lowest level and dq_sat/dT the ±0.01 K centred
     difference of the Huang saturation humidity at ``surface_pressure`` (as
     ``LandIceSurface``). ``air_temperature`` and ``air_pressure`` are the
@@ -66,7 +67,7 @@ def flux_derivative(t_ref, air_temperature, air_pressure, surface_pressure, wind
     density = lowest_level_air_density(air_pressure, air_temperature)
     d_sensible, d_latent = bulk_flux_derivatives(
         wind_speed, density, dq_sat, bulk_coefficient=params.bulk_coefficient,
-        latent_heat=params.latent_heat_of_vaporization)
+        latent_heat=None)
     return 4.0 * sigma * t_ref ** 3 + d_sensible + d_latent
 
 

@@ -14,7 +14,6 @@ class SeaIceParameters:
     ice_conductivity: float = 2.17                # W m-1 K-1
     snow_conductivity: float = 0.31
     latent_heat_of_fusion: float = 3.34e5         # J kg-1
-    latent_heat_of_vaporization: float = 2.26e6
     bulk_coefficient: float = 0.0011
     thickness_diffusivity: float = 5.625e-8       # m2 s-1
     frazil_thickness: float = 0.10                # m

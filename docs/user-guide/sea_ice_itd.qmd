@@ -421,7 +421,7 @@ Any field of `SeaIceParameters` can be set by name, for example
 | `sea_water_heat_capacity` | 3994 J kg⁻¹ K⁻¹ | Generic-PCM, as `CodronOcean` |
 | `ice_conductivity`, `snow_conductivity` | 2.17, 0.31 W m⁻¹ K⁻¹ | Generic-PCM |
 | `latent_heat_of_fusion` | 3.34 × 10⁵ J kg⁻¹ | Generic-PCM |
-| `latent_heat_of_vaporization`, `bulk_coefficient` | 2.26 × 10⁶ J kg⁻¹, 0.0011 | `BucketHydrology`'s defaults (for $D$) |
+| `bulk_coefficient` | 0.0011 | the stack's bulk formula (for $D$, whose latent part uses climt's `latent_heat_of_condensation`, as the fluxes the ice is given) |
 | `thickness_diffusivity` ($k_2$) | 5.625 × 10⁻⁸ m² s⁻¹ | @toppaladoddi2023, $t_R = 10^6$ s |
 | `frazil_thickness` ($h_{new}$) | 0.10 m | @toppaladoddi2023 ($H_c$) |
 | `ice_ocean_heat_transfer` ($c$) | 0.0057 | Generic-PCM |

@@ -168,8 +168,7 @@ def test_flux_derivative_matches_finite_difference():
 
     def upward(ts):
         bulk = bulk_fluxes(wind, ts, air_t, huang_q_sat(ts, p_s, sat), q_air, density,
-                           bulk_coefficient=P.bulk_coefficient,
-                           latent_heat=P.latent_heat_of_vaporization)
+                           bulk_coefficient=P.bulk_coefficient)   # the stack's latent heat
         return SIGMA * ts ** 4 + bulk["sensible_heat_flux"] + bulk["latent_heat_flux"]
 
     centred = (upward(t + 0.01) - upward(t - 0.01)) / 0.02
