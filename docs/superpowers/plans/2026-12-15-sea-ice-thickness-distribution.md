@@ -107,6 +107,18 @@ and climt-fv v0.2.0 before Task 1.
    written for an exchange done in the driver. Before Task 4 they must be re-planned so that
    `ThicknessDistributionSeaIce` is the upper surface of a stack over `CodronOcean`. That is a
    design change, so it is left for Joy and not made here.
+5. **Task 4 re-planned for the stack (Joy, 2026-12-18).** `feature/ocean-ladder` was merged into
+   this branch before Task 4 (e622fcb7), not in Task 6 Step 0. The ice is the upper surface of a
+   `CoupledSurface` stack over `CodronOcean`, the top owner of every sea cell (open water included,
+   one blended surface per cell). Frazil is the core of the ice model's `adjust_below`: after each
+   ocean step it reads the ocean's new `sea_surface_temperature` (T₁) and `deep_ocean_temperature`
+   (T₂), returns the increments that set the layers below T_f to T_f as `lower_corrections`, and
+   the new ice as `own_updates`. The ocean under the ice runs with `minimum_temperature=None`, so
+   frazil, not the freezing floor, takes that heat. The basal flux is drawn during the ice's own
+   step from the T₁ the ocean last wrote, and leaves the ocean through
+   `heat_flux_into_surface_below` (Task 5's `heat_to_ocean`, a mean over the ice step). Its cap
+   uses the ocean's interval, since T₁ is fixed over the ocean's window while the ice may step
+   several times in it. Tasks 6 and 8 still need re-planning around the stack (Joy's call).
 
 ## Review Focus
 
@@ -540,11 +552,21 @@ gate is rerun, so that it quotes the final numbers.
     (ncol,), W m⁻² per unit ice area, ≥ 0:
     min(c·ρ_w c_w u*·(T₁ − T_f)⁺, ρ_w c_w H₁ (T₁ − T_f)⁺/coupling_interval), u* = max(u*_min, √(|τ|/ρ_w)).
     The cap is per unit ice area, so the cell's draw (1 − A)·F_B never exceeds it.
+    `coupling_interval` is the interval of the ocean under the ice (amendment 5): T₁ is the value
+    the ocean last wrote and stays fixed over the ocean's window, so k ice steps of Δt = interval/k
+    together draw at most ρ_w c_w H₁ (T₁ − T_f)⁺ per unit ice area. `sea_surface_temperature` is
+    the state's `sea_surface_temperature` (the ocean's renamed `surface_temperature`).
   - `Frazil` NamedTuple: `open_water, area, volume, t1, t2, heat` (heat in J m⁻²).
   - `form_frazil(open_water, area, volume, t1, t2, bins, params) -> Frazil`: deficit
     E = ρ_w c_w [H₁(T_f − T₁)⁺ + H₂(T_f − T₂)⁺]; ΔV = E/(ρ_i L_f); new area ΔA = min(A, ΔV/h_new) into
     the bin containing h_new with volume ΔA·h_new; the rest of ΔV is added to the thinnest
     non-empty bin (to the h_new bin if none); layers below T_f are set to T_f.
+    This is the array core of the ice model's `adjust_below` (amendment 5): `t1`, `t2` are the
+    ocean's `sea_surface_temperature` and `deep_ocean_temperature` after its step; Task 6 turns
+    `Frazil.t1 − t1`, `Frazil.t2 − t2` into `lower_corrections` and the new `open_water`, `area`,
+    `volume` minus the old into `own_updates`. H₁, H₂ are `params.mixed_layer_depth`,
+    `params.deep_layer_depth`, which must equal the ocean's depths (checked in Task 6). Pure
+    numpy, no sympl.
 
 - [ ] **Step 1: Write the failing tests.**
 
@@ -552,6 +574,8 @@ gate is rerun, so that it quotes the final numbers.
 def test_basal_flux_formula():   # tau = (0.1, 0), T1 = T_f + 0.5 → 115.30 W/m2 (rel 1e-4)
 def test_basal_flux_floor_and_freezing():   # tau = 0 → 5.84 W/m2; T1 <= T_f → 0
 def test_basal_flux_cap():       # mixed_layer_depth = 0.01 → 1026*3994*0.01*0.5/3600 = 5.692 W/m2
+def test_basal_cap_over_ocean_window():   # mixed_layer_depth = 0.01, T1 = T_f + 0.5, tau = 1 N/m2, coupling_interval = 86400:
+    # 24 ice steps of 3600 s at the same T1 draw sum(F_B*3600) == 1026*3994*0.01*0.5 (rel 1e-12), never more
 def test_frazil_energy_exact():  # T1 = T_f - 0.1, T2 = T_f - 0.05:
     assert f.heat == approx(rho_w*c_w*(50*0.1 + 150*0.05))
     assert rho_i*L_f*(f.volume.sum() - volume.sum()) == approx(f.heat, rel=1e-13)
@@ -571,7 +595,7 @@ Expected: FAIL on import.
 - [ ] **Step 4: Run and see them pass**
 
 Run: `conda run -n climt python -m pytest tests/test_sea_ice_itd_ocean_coupling.py -q`
-Expected: 7 passed.
+Expected: 8 passed.
 
 - [ ] **Step 5: Commit**
 
@@ -605,6 +629,8 @@ git commit -m "feat(sea-ice-itd): basal heat flux and frazil"
     `closure_heat, energy_residual`. No surface humidity: `SurfaceSpecificHumidity` sets it from
     `surface_temperature` inside the dycore every step, which matches the q_sat derivative in D.
   - `step_columns(ice, forcing, bins, params, dt, coupling_interval) -> (IceState, ColumnOutputs)`.
+    `coupling_interval` is the ocean's interval (amendment 5); `heat_to_ocean` is what the
+    component reports as `heat_flux_into_surface_below`, a mean over `dt`.
 
 Order inside `step_columns` (decided here):
 1. Albedos of open water and of each bin from the start-of-step state; broadband for the split.
@@ -1105,3 +1131,12 @@ at every one of the 4000 steps and bin 5 at 1199; the thin-ice remap of the prev
 Run times (script): V2 1.4 + 3.0 s (growth), 1.5 + 3.3 s (melt); V1 20 + 75 s. In pytest the V1
 test takes 96 s and the two V2 tests 5 s each; the transport test file runs in 105 s, the four
 Task 1–3 test files in 111 s.
+
+### 2026-12-18 — Task 4 re-planned for the CoupledSurface stack
+
+Joy approved the controller's proposal: merge `feature/ocean-ladder` first (done, e622fcb7, no
+conflicts; `tests/test_sea_ice_itd_*.py tests/test_surfaces.py tests/test_coupled_surface.py`:
+161 passed in 137 s, `conda run -n climt`), frazil as the core of `adjust_below`, basal flux
+inside `heat_flux_into_surface_below` with the cap on the ocean's interval. See Interface
+amendment 5. Task 4's functions keep their signatures; one test added (the cap over an ocean
+window of 24 ice steps). Tasks 6 and 8 are still written for a driver exchange and wait for Joy.
