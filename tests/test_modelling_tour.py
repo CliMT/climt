@@ -3279,10 +3279,11 @@ def test_page11_saved_state_round_trips(monkeypatch, tmp_path):
 # from scripts/experiments/tour_page12_measurements.py, and the slow tests at
 # the end re-measure the ones that can be afforded.
 #
-# The page's reveal is not the one its spec expected. The spec says latent
-# heating relaxes the lapse rate to near 6.5 K/km. In this column it relaxes it
-# by ~0.3 K/km: the grid-scale condensation does ~99 % of the raining, and the
-# dry adjustment keeps the lowest ~180 hPa on the dry adiabat. The tests pin
+# The page's reveal is not quite the one its spec expected. The spec says
+# latent heating relaxes the lapse rate to near 6.5 K/km. In this column
+# Emanuel's scheme does the raining and, above the boundary layer, the column
+# lies on the moist adiabat that starts at its cloud base; but the column is
+# ~10 K colder than Earth, so that adiabat is steeper than 6.5. The tests pin
 # what the column does, and what the page says about it.
 
 PAGE12_PAGE = REPO_ROOT / "docs/modelling-tour/12-moist-rce.qmd"
@@ -3381,9 +3382,9 @@ def test_describe_adds_the_moist_lines_only_for_moist_states(states):
         _, dry = states.load(str(DATA / "rce_dry_equilibrium.npz"),
                              generator.dry_components(), grid_state=grid)
     moist_text, dry_text = states.describe(moist), states.describe(dry)
-    assert "312600 steps at dt = 5 min" in moist_text
+    assert "337450 steps at dt = 5 min" in moist_text
     assert "surface RH     100 %" in moist_text
-    assert "settled TOA    -0.510 W/m^2" in moist_text
+    assert "settled TOA    -0.560 W/m^2" in moist_text
     assert "3650 steps at dt = 12.0 h" in dry_text
     # The dry file records its settled TOA as well (the generator writes it
     # for both); only the surface humidity and the perturbation are moist.
@@ -3401,16 +3402,16 @@ def test_page12_headline_cells_print_what_the_page_says(monkeypatch, capsys):
 
     for text in ("'CorkLongwaveRadiation', 'SlabSurface', "
                  "'EmanuelConvectionPython', 'UnytRelaxation'",
-                 "312600 steps at dt = 5 min",
-                 "settled TOA    -0.510 W/m^2",
+                 "337450 steps at dt = 5 min",
+                 "settled TOA    -0.560 W/m^2",
                  "surface_temperature     278.06",
-                 "toa_imbalance            -0.50",
+                 "toa_imbalance            -0.92",
                  "dry surface (p. 11)     266.62",
                  "adjusted layer      1010 to 911 hPa, lapse rate 9.76 K/km, "
                  "relative humidity 40 to 66 %",
-                 "above it, to 500    lapse rate 8.95 K/km (page 11's dry "
+                 "above it, to 500    lapse rate 8.96 K/km (page 11's dry "
                  "column: 9.76); the moist adiabat there 7.4 to 9.5",
-                 "(272.8 K): 6.53 K/km; already steeper than 6.5",
+                 "(272.8 K): 6.54 K/km; already steeper than 6.5",
                  "(278.1 K): 7.48 K/km on average to 500 hPa, where it is "
                  "238.2 K and this column 226.2 K",
                  "+11.43 K"):
@@ -3440,7 +3441,7 @@ def test_page12_lapse_rate_relaxes_toward_the_moist_adiabat(soundings):
     assert np.all(np.abs(lapse[0:5] - DRY_ADIABAT_K_PER_KM) < 0.01), (
         "the adjusted layer should be on the dry adiabat")
     assert moist[band].mean() < lapse[band].mean() < DRY_ADIABAT_K_PER_KM - 0.5
-    assert lapse[band].mean() == pytest.approx(8.95, abs=0.005)
+    assert lapse[band].mean() == pytest.approx(8.96, abs=0.005)
     p_mid = np.sqrt(p[:-1] * p[1:]) / 100.0
     upper = (p_mid < 700.0) & (p_mid > 240.0)
     assert np.all(np.abs(lapse[upper] - moist[upper]) < 0.3), (
@@ -3469,12 +3470,12 @@ def test_page12_knob_cell_takes_the_warming_apart(monkeypatch, capsys):
         _page_cells(PAGE12_PAGE, (0, 1, 4), monkeypatch)
     out = capsys.readouterr().out
     for text in ("CO2            660.0 ppm",
-                 "198400 steps at dt = 5 min",
+                 "201800 steps at dt = 5 min",
                  "perturbed from rce_moist_equilibrium.npz "
-                 "(saved 2026-12-14T00:46:47)",
-                 "+2.07 K file to file; +2.06 K between",
+                 "(saved 2026-12-18T21:58:25)",
+                 "+2.10 K file to file; +2.09 K between",
                  "forcing, CO2 doubled and nothing else   +4.59 W/m^2",
-                 "(+4.06 per K)", "(-1.85 per K)",
+                 "(+4.08 per K)", "(-2.05 per K)",
                  "warming if the vapour had not changed   +1.13 K"):
         assert text in out, f"{text!r} not printed:\n{out}"
 
@@ -3514,14 +3515,14 @@ def test_page12_budget_cell_closes_the_moisture_budget(monkeypatch, capsys):
     with _unyt_backend_restored():
         namespace = _page_cells(PAGE12_PAGE, range(4), monkeypatch)
     out = capsys.readouterr().out
-    for text in ("precipitation    2.32 mm/day  (Emanuel 2.32, grid-scale "
+    for text in ("precipitation    2.31 mm/day  (Emanuel 2.31, grid-scale "
                  "0.00)",
                  "evaporation      2.31 mm/day",
-                 "P - E           +0.00 mm/day",
-                 "sensible 34.9, latent 67.0 W/m^2: Bowen ratio 0.52",
+                 "P - E           -0.00 mm/day",
+                 "sensible 35.0, latent 66.9 W/m^2: Bowen ratio 0.52",
                  "where the grid-scale condensation heats (K/day):\n\n",
                  "column enthalpy added: adjustment +0.23, condensation "
-                 "-0.00 W/m^2"):
+                 "+0.00 W/m^2"):
         assert text in out, f"{text!r} not printed:\n{out}"
     P, E = namespace["P"], namespace["E"]
     assert P > 0.0, "an equilibrium moist column must precipitate"
@@ -3538,10 +3539,10 @@ def test_page12_timestep_cell_moves_emanuel_not_the_column(monkeypatch,
         _page_cells(PAGE12_PAGE, (0, 1, 3, 5), monkeypatch)
     out = capsys.readouterr().out
     for text in ("surface temperature (K)    278.06   278.10",
-                 "precipitation (mm/day)       2.32     2.11",
-                 "  from Emanuel              2.316    2.104",
+                 "precipitation (mm/day)       2.31     2.10",
+                 "  from Emanuel              2.309    2.098",
                  "evaporation (mm/day)         2.31     2.18",
-                 "TOA imbalance (W/m^2)       -0.50    -1.01",
+                 "TOA imbalance (W/m^2)       -0.57    -1.04",
                  "largest difference: -0.33 K at 836 hPa"):
         assert text in out, f"{text!r} not printed:\n{out}"
 
@@ -3549,7 +3550,7 @@ def test_page12_timestep_cell_moves_emanuel_not_the_column(monkeypatch,
 @pytest.mark.slow
 def test_page12_thirty_day_means_the_page_quotes():
     """The 30-day numbers page 12 quotes for the base state
-    (``tour_page12_measurements.py month``): P and E 2.32 mm/day, all of it
+    (``tour_page12_measurements.py month``): P and E 2.31 mm/day, all of it
     Emanuel's, the Bowen ratio, and the lapse rates."""
     with _unyt_backend_restored():
         tendencies, steppers, state, provenance = _page12_equilibrium()
@@ -3574,10 +3575,10 @@ def test_page12_thirty_day_means_the_page_quotes():
     T = record["air_temperature"].mean(axis=0)
     dz = (287.0 * 0.5 * (T[:-1] + T[1:]) / 9.80665) * np.log(p[:-1] / p[1:])
     lapse = -np.diff(T) / dz * 1000.0
-    assert record.mean("precipitation") == pytest.approx(2.316, abs=0.005)
-    assert record.mean("evaporation") == pytest.approx(2.315, abs=0.005)
-    assert record.mean("convective") == pytest.approx(2.315, abs=0.005)
+    assert record.mean("precipitation") == pytest.approx(2.312, abs=0.005)
+    assert record.mean("evaporation") == pytest.approx(2.312, abs=0.005)
+    assert record.mean("convective") == pytest.approx(2.310, abs=0.005)
     assert (record.mean("sensible") / record.mean("latent")
             == pytest.approx(0.52, abs=0.005))
-    assert lapse[_band(p)].mean() == pytest.approx(8.95, abs=0.01)
-    assert lapse[p[:-1] > 5.0e4].mean() == pytest.approx(9.24, abs=0.005)
+    assert lapse[_band(p)].mean() == pytest.approx(8.96, abs=0.01)
+    assert lapse[p[:-1] > 5.0e4].mean() == pytest.approx(9.25, abs=0.005)

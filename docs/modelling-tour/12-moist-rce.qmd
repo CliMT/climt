@@ -74,8 +74,8 @@ sunlight, and its sunlight is a number written in at the surface.
 ## You are perturbing a shipped equilibrium
 
 As on page 11, the column is not spun up here. It was stepped by
-`scripts/generate_tour_equilibria.py`: 379 000 steps of 5 minutes, about 1316
-simulated days, which would take about seventeen hours in your browser. The file
+`scripts/generate_tour_equilibria.py`: 337 450 steps of 5 minutes, about 1172
+simulated days, which would take about fifteen hours in your browser. The file
 beside this page, `_data/rce_moist_equilibrium.npz`, is where it ended.
 
 The timestep is 5 minutes, not page 11's 12 hours, because of Emanuel's scheme.
@@ -155,8 +155,9 @@ print(f"{'dry surface (p. 11)':20s} "
 ```
 
 The surface is at 278.06 K, 11.43 K warmer than page 11's. The TOA imbalance in
-the file is −0.50 W m⁻², and the column settled at about −0.51 W m⁻², the mean
-over the last 60 days of its spin-up. **This column never quite balances at the
+the file is −0.92 W m⁻², but that is one 5-minute step of a noisy series. The
+column settled at about −0.56 W m⁻², the mean over the last 60 days of its
+spin-up. **This column never quite balances at the
 top.** Page 11's dry column does: stepped on from its file, its TOA imbalance
 averages −0.01 W m⁻² over 30 days (`scripts/experiments/tour_page11_measurements.py
 convection`). The budget section
@@ -325,7 +326,7 @@ the layer from 1010 to 911 hPa shaded. Left: temperature. This page's moist
 profile lies about 9 K to the right of page 11's dashed dry one near the ground,
 10 to 10.5 K through the middle troposphere, and closes on it above 250 hPa, to
 within 1 to 2 K in the stratosphere. Through the shaded layer it lies on a dotted
-dry adiabat, θ = 272.04 K. A green dash-dotted moist adiabat from the surface at
+dry adiabat, θ = 272.03 K. A green dash-dotted moist adiabat from the surface at
 278.1 K lies to its right, about 12 K warmer by 500 hPa. Middle: the lapse rate.
 The moist column's is 9.76 K/km through the shaded layer, 8.5 to 9.1 K/km from
 there to about 700 hPa, and from about 700 to 250 hPa it lies on a green
@@ -384,7 +385,7 @@ The layer from 1010 to 911 hPa is on the dry adiabat, at 9.76 K km⁻¹, exactly
 page 11's convecting layer was. It is the boundary layer, mixed by
 `SimpleBoundaryLayer` and the dry adjustment, and it is not saturated: its
 relative humidity runs from 40 % at the bottom to 66 % at the top. Above it, up
-to 500 hPa, the lapse rate is 8.95 K km⁻¹ in the loaded state, and about the same
+to 500 hPa, the lapse rate is 8.96 K km⁻¹ in the loaded state, and about the same
 averaged over 30 days of stepping
 (`scripts/experiments/tour_page12_measurements.py month`). Page 11's dry column
 has 9.76 K km⁻¹ across the same levels. So the water has relaxed the lapse rate
@@ -413,7 +414,7 @@ denominator is the latent heat, and it depends steeply on temperature, because
 r_s does. Warm air holds a lot of vapour, so Γ_m is small. Cold air holds almost
 none, so Γ_m climbs back towards g/c_p.
 
-In this column Γ_m is 6.53 K km⁻¹ at the lowest level, where the air is at
+In this column Γ_m is 6.54 K km⁻¹ at the lowest level, where the air is at
 272.8 K, already just steeper than 6.5, and it reaches 9.4 K km⁻¹ by 534 hPa. A single moist adiabat is therefore not one
 number. What pages 1 to 6 used is an average. A parcel saturated at 284 K at
 1000 hPa cools by 6.52 K km⁻¹ on average between 1000 and 500 hPa
@@ -441,8 +442,8 @@ Three measurements say why. They come from the cells below and from
 `tour_page12_measurements.py`, which steps the loaded state on and averages
 (`month`, `heating` and `closure`).
 
-- **Emanuel's scheme does the raining.** Of the 2.32 mm day⁻¹ this column rains,
-  averaged over 30 days, Emanuel's scheme supplies all but 0.001.
+- **Emanuel's scheme does the raining.** Of the 2.31 mm day⁻¹ this column rains,
+  averaged over 30 days, Emanuel's scheme supplies all but 0.002.
   `GridScaleCondensation` acts only where the air is saturated, near 250 hPa, and
   heats it by under 0.01 K per day.
 - **The convection has used up the instability.** The scheme decides how much air
@@ -456,7 +457,7 @@ Three measurements say why. They come from the cells below and from
   scheme also outputs an `atmosphere_convective_available_potential_energy`.
   Despite the name, it is an internal cloud-top sum in kelvin, not CAPE.)
 - **The middle troposphere is dry.** Between 792 and 318 hPa the relative
-  humidity is 9 to 41 %. The scheme's rising air rains out its water, and the
+  humidity is 9 to 43 %. The scheme's rising air rains out its water, and the
   slow sinking that compensates for it brings down air that has already lost
   its vapour. So the column's temperature follows the saturated parcel, while
   the air itself is far from saturated.
@@ -563,16 +564,16 @@ print(f"\ncolumn enthalpy added: adjustment "
 
 ### The moisture budget closes
 
-Over the two days the column rains 2.32 mm day⁻¹ and evaporates 2.31, a residual
+Over the two days the column rains 2.31 mm day⁻¹ and evaporates 2.31, a residual
 of less than 0.01 mm day⁻¹, and over 30 days it is the same
 (`tour_page12_measurements.py month`). The rain is steady, too: Emanuel's scheme
-rains a little on every step, and one-day means of P − E do not move from
-+0.002 mm day⁻¹ over the month. At equilibrium the column cannot be storing
+rains a little on every step, and over the month no one-day mean of P − E is
+more than 0.01 mm day⁻¹ from zero. At equilibrium the column cannot be storing
 water, so everything the surface evaporates comes down again. The list of levels
 where the grid-scale condensation heats is empty: over these two days it heats
 nowhere by as much as 0.1 K per day.
 
-The surface loses 34.9 W m⁻² as sensible heat and 67.0 W m⁻² as latent heat
+The surface loses 35.0 W m⁻² as sensible heat and 66.9 W m⁻² as latent heat
 over the two days, a Bowen ratio of 0.52 (0.52 over 30 days as well). That is
 page 9's saturated surface doing what page 9 said it would: most of what the
 surface loses to the air, it loses as water.
@@ -593,9 +594,9 @@ off by the ratio, with nothing to tell you.
 
 ### Where the missing half-watt comes from
 
-The column settled at a TOA imbalance of −0.51 W m⁻². It sends 0.51 W m⁻² more
-to space than it absorbs, and yet it is not cooling. Stepped on for 60 000 more
-steps, its surface drifts by −0.006 K per 100 days
+The column settled at a TOA imbalance of −0.56 W m⁻². It sends about half a
+watt per square metre more to space than it absorbs, and yet it is not cooling.
+Stepped on for 60 000 more steps, its surface drifts by −0.007 K per 100 days
 (`scripts/experiments/tour_rce_shipped_remeasure.py settle-moist`), which takes
 less than a hundredth of a W m⁻² out of the 2 m slab, not half a watt. So
 something in the column is adding energy that the budget does not count.
@@ -603,11 +604,12 @@ something in the column is adding energy that the budget does not count.
 The last line of the cell's output says where to start. Over the two days, the
 dry adjustment adds +0.23 W m⁻² of column enthalpy, c_p T + L_v q, and the
 condensation adds none. The same measurement over five days, applied to every
-component, gives +0.23 W m⁻² for the adjustment and +0.19 W m⁻² for Emanuel's
+component, gives +0.23 W m⁻² for the adjustment and +0.26 W m⁻² for Emanuel's
 scheme, and zero for everything else except the boundary layer, whose
-101.92 W m⁻² is exactly the surface's sensible and latent heat
-(`tour_page12_measurements.py energy`). The two sources add up to 0.41 W m⁻²,
-most of the −0.50 at the top; five days is too short to pin the rest.
+101.90 W m⁻² is exactly the surface's sensible and latent heat
+(`tour_page12_measurements.py energy`). The two sources add up to 0.48 W m⁻²,
+against a TOA imbalance of −0.52 W m⁻² over the same five days; five days is
+too short to pin the rest.
 
 The adjustment's share is its bookkeeping. Page 10's second code exercise met
 the ingredient: the scheme uses a heat capacity that depends on the moisture. The scheme conserves the enthalpy of moist air, whose heat
@@ -616,7 +618,7 @@ show a change of 0.0000 W m⁻² in it. Everything else in the stack, and
 `budgets.column_enthalpy`, counts c_p of dry air. In a column of uniform
 humidity, as on page 10, the two agree. When the scheme mixes moist air near the
 ground with drier air above, they do not, and in this column the difference is
-about 0.2 W m⁻², step after step. Emanuel's +0.19 W m⁻² is its own, and this
+about 0.2 W m⁻², step after step. Emanuel's +0.26 W m⁻² is its own, and this
 page does not take it apart. Page 11's column had no vapour at all, so it
 balanced at the top.
 
@@ -627,7 +629,7 @@ balanced at the top.
 state before and after, keep the difference. The same idea checks a tendency
 component, by calling it on the state and integrating its tendencies over the
 column's mass. It is the cheapest test there is that a component conserves what
-you think it conserves. A number like the −0.50 W m⁻² at the top is a sum over
+you think it conserves. A number like the −0.56 W m⁻² at the top is a sum over
 every component in the stack. Metering them one at a time is how you find out
 whose it is, instead of guessing.
 :::
@@ -643,8 +645,8 @@ doubled to 660 ppm and stepped on until it settled again, by
 :::
 
 Page 11 doubled CO₂ in the browser and watched its column warm: 1000 steps of 12
-hours, about two minutes. This column needed 198 400 steps of 5 minutes, about
-689 simulated days, to settle again, and at about 0.16 s a step that is about
+hours, about two minutes. This column needed 201 800 steps of 5 minutes, about
+701 simulated days, to settle again, and at about 0.16 s a step that is about
 nine hours in a browser. So the experiment was run offline, and ships as
 a third file. The cell loads it beside the base state, prints what the file says
 was run, and takes the warming apart with the radiation alone, the way page 11's
@@ -709,33 +711,39 @@ fig.tight_layout()
 plt.show()
 ```
 
-The two files differ by +2.07 K at the surface. Stepped on for 60 000 more steps
+The two files differ by +2.10 K at the surface. Stepped on for 60 000 more steps
 each and averaged over the last 30 000, the base settles at 278.04 K and the
-doubled state at 280.14 K, **+2.09 K**
+doubled state at 280.17 K, **+2.13 K**
 (`scripts/experiments/tour_rce_shipped_remeasure.py settle-moist`). Averaging
-each over 30 days, as page 11 did, gives +2.07 K. The provenance's own
+each over 30 days, as page 11 did, gives +2.10 K. The provenance's own
 cross-check, the difference between the two spin-ups' last 60-day means, is
-+2.06 K.
++2.09 K.
 
-**+2.09 K per doubling is this column's climate sensitivity, about 1.8 times
-page 11's dry +1.16 K.** The rest of the cell's output says why. Doubling CO₂
+**About +2.1 K per doubling is this column's climate sensitivity, about 1.8
+times page 11's dry +1.16 K.** The rest of the cell's output says why. Doubling CO₂
 cuts the OLR of the moist column by 4.59 W m⁻², a little more than the dry
 column's 4.09. To get those watts back, the column warms. Warmer temperatures
-alone would raise the OLR by 4.06 W m⁻² per kelvin of surface warming. But the
+alone would raise the OLR by 4.08 W m⁻² per kelvin of surface warming. But the
 warmer air holds more vapour: averaged over 30 days of each state, 21 % more
-through the boundary layer and 28 to 41 % more above it, up to 640 hPa
+through the boundary layer and 28 to 43 % more above it, up to 640 hPa
 (`tour_page12_measurements.py month`; the cell's right panel shows the same
 change file to file). The extra vapour on its own lowers the OLR by
-1.85 W m⁻² per kelvin. Each kelvin of warming buys only the difference, about
-2.2 W m⁻². Had the vapour stayed where it was, the column would have warmed by
-1.13 K: close to page 11's dry answer, and a little below it. **The water vapour
+2.05 W m⁻² per kelvin in the cell. That number is the least steady one on the
+page, because each file is a single 5-minute snapshot and the vapour near the
+tropopause comes and goes. Taken a day apart, the same comparison gives
+anything from 1.78 to 2.05, and with each state averaged over eleven daily
+snapshots it gives 1.88 W m⁻² per kelvin, against 4.07 for the temperatures
+(`tour_page12_measurements.py feedback`). Over the 2.10 K of warming those two
+add up to 4.61 W m⁻², the 4.59 W m⁻² of forcing to within 0.02. Each kelvin of
+warming buys only the difference, about 2.2 W m⁻². Had the vapour stayed where
+it was, the column would have warmed by 1.13 K: close to page 11's dry answer, and a little below it. **The water vapour
 feedback is the whole difference between the two sensitivities.**
 
 The lapse rate changes the way the moist adiabat says it should. Averaged over
-30 days, the layers below 500 hPa lapse at 9.24 K km⁻¹ in the base state and
-9.15 in the doubled one (`tour_page12_measurements.py month`), so the upper air
-warms more than the lower: over the same 30-day means, 2.48 K at the lowest
-level and 2.62 K at 534 hPa. A warmer moist adiabat is a less steep one, and air
+30 days, the layers below 500 hPa lapse at 9.25 K km⁻¹ in the base state and
+9.16 in the doubled one (`tour_page12_measurements.py month`), so the upper air
+warms more than the lower: over the same 30-day means, 2.52 K at the lowest
+level and 2.67 K at 534 hPa. A warmer moist adiabat is a less steep one, and air
 that warms more aloft radiates more to space for each kelvin of surface warming.
 That is the lapse-rate feedback, and it offsets part of the water vapour
 feedback. It is part of why this column, with its vapour held fixed, would warm
@@ -776,29 +784,29 @@ print(f"\n{N_DAYS}-day mean temperature, largest difference: "
 ```
 
 The warning is right that the timestep matters to Emanuel's scheme. At
-10 minutes it rains 2.11 mm day⁻¹ over the two days, against 2.32 at 5. sympl's
+10 minutes it rains 2.10 mm day⁻¹ over the two days, against 2.31 at 5. sympl's
 warning is generic, and knows nothing of this scheme, but here the step
 dependence is written into the closure. Each call adds 0.01 × its cloud-base
 buoyancy to the mass flux, however long the step, and damps the mass flux by a
 fraction 0.1 × dt/300 s. Double the step and the damping per hour is nearly
 unchanged, but the push per hour is halved. Over 30 days of a 60-day run the
-cloud-base mass flux is 0.052, 0.050, 0.040 and 0.025 kg m⁻² s⁻¹ at 2.5, 5, 10
-and 20 minutes, and the scheme's rain 2.35, 2.32, 2.20 and 1.44 mm day⁻¹
+cloud-base mass flux is 0.052, 0.050, 0.040 and 0.024 kg m⁻² s⁻¹ at 2.5, 5, 10
+and 20 minutes, and the scheme's rain 2.35, 2.31, 2.20 and 1.46 mm day⁻¹
 (`tour_page12_measurements.py timestep`). Up to 10 minutes the scheme does all
 the raining, so the rain falls with the evaporation, by 5 % from 5 to 10
 minutes. At 20 minutes it no longer keeps up: `GridScaleCondensation` rains the
 other 0.80 mm day⁻¹.
 
-The column notices, a little. Over the same 30 days the surface is at 278.01,
-278.05, 278.11 and 278.61 K, and the lapse rate from 792 to 500 hPa is 9.10,
-9.07, 9.00 and 8.90 K km⁻¹. At 10 minutes the two days' mean temperature differs
+The column notices, a little. Over the same 30 days the surface is at 278.00,
+278.05, 278.12 and 278.69 K, and the lapse rate from 792 to 500 hPa is 9.11,
+9.08, 9.01 and 8.90 K km⁻¹. At 10 minutes the two days' mean temperature differs
 by at most 0.33 K anywhere in the column. From 2.5 to 10 minutes the surface
-stays within 0.10 K and the lapse rate within 0.10 K km⁻¹; at 20 minutes the
-surface is 0.56 K warmer than at 5. So 5 minutes, the step climt's examples use,
+stays within 0.12 K and the lapse rate within 0.10 K km⁻¹; at 20 minutes the
+surface is 0.64 K warmer than at 5. So 5 minutes, the step climt's examples use,
 is inside the range where the answer has stopped moving much, and running
 Emanuel inside `AdamsBashforth` at that step is a measured choice, not an
-assumed one. The TOA residual moves with the step, too, from −0.41 W m⁻² at
-2.5 minutes to −0.48 at 5 and −0.93 at 10, and back to −0.49 at 20, where the
+assumed one. The TOA residual moves with the step, too, from −0.48 W m⁻² at
+2.5 minutes to −0.54 at 5 and −0.93 at 10, and back to −0.29 at 20, where the
 grid-scale condensation has taken over part of the raining.
 
 ## Exercises
@@ -814,7 +822,7 @@ grid-scale condensation has taken over part of the raining.
    fixed it would warm by 1.13 K, a little less than the dry 1.16 K.)
 
 2. **The moist adiabat is not one number.** In this column the moist adiabatic
-   rate is 6.53 K km⁻¹ at the lowest level, and steeper everywhere above. Why? Use
+   rate is 6.54 K km⁻¹ at the lowest level, and steeper everywhere above. Why? Use
    `soundings.moist_adiabat` to find the temperature at which a parcel saturated
    at 1000 hPa averages 6.5 K km⁻¹ between 1000 and 500 hPa. (The rate is set
    by how much vapour saturated air holds, and that falls by about 7 % for every
@@ -828,8 +836,8 @@ grid-scale condensation has taken over part of the raining.
 1. **Halve the timestep.** Set `DT_LONG = UnytTimeDelta(minutes=2.5)` in the
    last cell and run it again. The cell works out the step count itself, 1152
    steps, **about three minutes in a browser**. Does Emanuel's rain change
-   much? (A little: over those two days it is 2.40 mm day⁻¹, against 2.32 at
-   5 minutes, about 3 % more. The surface temperature is within 0.02 K.)
+   much? (A little: over those two days it is 2.39 mm day⁻¹, against 2.31 at
+   5 minutes, about 4 % more. The surface temperature is within 0.02 K.)
 
 2. **Take the grid-scale condensation out.** Emanuel's scheme does all the
    raining, so does this column need `GridScaleCondensation` at all? Step a copy
@@ -848,9 +856,9 @@ grid-scale condensation has taken over part of the raining.
    That is 2880 steps, **about eight minutes in a browser**. (The lapse rates
    are 9.1, 8.6, 8.5, 8.7 and 8.8 K km⁻¹ and the top of the adjusted layer
    stays at 66 %, as with the condensation. But the air at 221 hPa, just below
-   the tropopause, reaches 648 % relative humidity. The only level where
+   the tropopause, reaches 616 % relative humidity. The only level where
    `GridScaleCondensation` does anything is the one it is needed at. Left for
-   300 days without it, the surface ends 0.25 K warmer,
+   300 days without it, the surface ends 0.26 K warmer,
    `tour_page12_measurements.py nogsc`.)
 
 ## Going deeper, and where the tour ends
@@ -870,7 +878,7 @@ are deliberately absent:
 
 Two things this page found are properties of this stack rather than of the
 atmosphere. The dry adjustment's heat capacity and Emanuel's scheme between them
-put about 0.4 W m⁻² into the column that the budget does not count. And the
+put about 0.5 W m⁻² into the column that the budget does not count. And the
 column reaches its moist adiabat only because its boundary layer mixes dry
 static energy, which lets the convection scheme's closure see the instability.
 With a boundary layer that mixed temperature instead, the scheme had little to
