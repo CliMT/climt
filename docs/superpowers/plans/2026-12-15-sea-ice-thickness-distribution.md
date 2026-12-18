@@ -491,6 +491,42 @@ git commit -m "feat(sea-ice-itd): zero-layer thermodynamics and the flux-derivat
 
 ---
 
+### Task 3b: Manual — numerics in thickness space (added 2026-12-18 at Joy's request)
+
+Joy asked for the mathematical justification of the thickness-space numerics chosen on
+2026-12-18 to go into the climt manual, as its own task. Written by the controller after Task 2's
+gate is rerun, so that it quotes the final numbers.
+
+**Files:**
+- Create: `docs/user-guide/sea_ice_itd.qmd` (Task 6 Step 5 extends this page; it no longer
+  creates it), sidebar entry in `docs/_quarto.yml` under User Guide → Components, after
+  `sea_land_ice.qmd`.
+
+**Content** (one section, "Numerics in thickness space"; LaTeX, rendered by Quarto):
+1. The equation the step solves (spec §3.1 with k₁ = 0, plus the thermodynamic drift), and the
+   three things a discretisation must keep: Σv changes only by the thermodynamic source, Σa + A is
+   conserved, a, v ≥ 0, and the bin means stay in their bins.
+2. Why the volume diffuses with its own flux: derivation of
+   ∂(hg)/∂t = ∂_h[k₂ h² ∂_h(hg/h²)] from ∂g/∂t = k₂ ∂²g/∂h²; the zero volume flux at h = 0;
+   the discrete system in u = v/(w c²), why it is an M-matrix (u ≥ 0 at any Δt) and why the flux
+   form conserves Σv exactly. The null it replaces: the donor-cell tracer, and why it makes the
+   receiving bin's mean leave its range, so `rebin` undoes the spreading (with the numbers).
+3. Why the edge-0 flux is exponentially fitted: the continuum flux J = −r g + … at h = 0, the
+   split step's leak, the Scharfetter–Gummel flux between g = 0 and bin 0 with the Bernoulli
+   function, its two limits (absorbing edge with no growth; TW15's entrance boundary for
+   r = ε/h, where 1 + ε/k₂ ≥ 2), and what it does in the dimensional model (weak suppression,
+   mechanics still opens water as spec §5.3 intends).
+4. The test that checks it: V1 from the TW15 steady state, and why V1 from the decay start
+   cannot pass at t = 40 (slowest mode ≈ k₁²/(4k₂)); the gate table.
+5. Scope and limits: drawn from the method (split error O(Δt) at edge 0 when growth is finite;
+   `rebin` acts as a remap for the thinnest bins when growth·Δt exceeds a bin width).
+
+- [ ] **Step 1:** Write the page; `quarto render docs/user-guide/sea_ice_itd.qmd` (or the project's
+  docs build) without errors.
+- [ ] **Step 2: Commit** `docs(sea-ice-itd): manual page, numerics in thickness space`.
+
+---
+
 ### Task 4: Ocean coupling helpers
 
 **Files:**
@@ -716,7 +752,7 @@ Expected: all pass; no error.
 - [ ] **Step 5: Documentation.**
   - `docs/api/ThicknessDistributionSeaIce.qmd`, `docs/api/index.qmd` and the `docs/_quarto.yml`
     quartodoc list, following `docs/api/LandIce.qmd`.
-  - `docs/user-guide/sea_ice_itd.qmd` (sidebar entry in `docs/_quarto.yml`), with:
+  - `docs/user-guide/sea_ice_itd.qmd` (created in Task 3b with the numerics section; extend it), with:
     - the thickness equation and the k₁ identity (spec §3.1, §3.2);
     - the zero-layer surface balance and its cost (§5.2);
     - the flux split and the closure term, with correction 1;
