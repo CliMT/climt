@@ -273,3 +273,80 @@ def compute_qs(T, P, cond, RD):
             es = _sat_vap_pressure(T[k, i], cond)
             qs[k, i] = EPS * es / (P[k, i] - (1.0 - EPS) * es)
     return qs
+
+
+@njit
+def _rk_es_and_dlnes_dT(T, T_r, p_r, a, b):
+    """Rankine-Kirchhoff saturation vapour pressure (in p_r's units) and
+    d ln e_s / dT, from plain numbers, for kernels that cannot take a
+    CondensibleParams (numba's parallel loops flatten nested tuples):
+
+        e_s = p_r (T/T_r)^a exp[b (1/T_r - 1/T)],   a = (c_pv - c_l)/R_v,
+        b = (L(T_r) - (c_pv - c_l) T_r)/R_v,   d ln e_s/dT = a/T + b/T² = L(T)/(R_v T²).
+    """
+    return p_r * (T / T_r) ** a * np.exp(b * (1.0 / T_r - 1.0 / T)), a / T + b / (T * T)
+
+
+def rankine_kirchhoff_coefficients(cond):
+    """(T_r in K, p_r in Pa, a, b) of the condensible's saturation curve; see
+    _rk_es_and_dlnes_dT."""
+    dcp = cond.CPV - cond.CL
+    L_r = cond.LV0 + dcp * (cond.T_sat_ref - cond.T_lv_ref)
+    return (float(cond.T_sat_ref), 100.0 * float(cond.p_sat_ref),
+            float(dcp / cond.RV), float((L_r - dcp * cond.T_sat_ref) / cond.RV))
+
+
+class CondensibleConstants(NamedTuple):
+    """Constants a component without its own condensible physics needs.
+
+    For water (``water_empirical``) these are the generic sympl constants the
+    components have always read, so Earth results do not change; for any other
+    condensible they come from its profile. ``Lv`` is a constant latent heat,
+    for components whose energy bookkeeping assumes one: for a non-water
+    condensible, L at its saturation reference temperature. ``T_min`` and
+    ``T_max`` bound the liquid-to-ice ramp of mixed-phase condensate.
+    ``sat_T_ref``, ``sat_p_ref`` (Pa), ``sat_a`` and ``sat_b`` are the
+    Rankine-Kirchhoff curve for _rk_es_and_dlnes_dT; components use it only
+    when ``is_water`` is False.
+    """
+    is_water: bool
+    Lv: float
+    Lf: float
+    Rv: float
+    rho_l: float
+    T_min: float
+    T_max: float
+    sat_T_ref: float
+    sat_p_ref: float
+    sat_a: float
+    sat_b: float
+    cond: CondensibleParams
+
+
+def get_condensible_constants() -> CondensibleConstants:
+    cond = get_condensible_params()
+    T_max = cond.T_freeze - (cond.T_freeze - cond.T_homogeneous_freeze) / 8.0
+    curve = rankine_kirchhoff_coefficients(cond)
+    if cond.svp_formula == WATER_EMPIRICAL:
+        return CondensibleConstants(
+            True,
+            float(get_constant("latent_heat_of_condensation", "J/kg")),
+            float(get_constant("latent_heat_of_fusion", "J/kg")),
+            float(get_constant("gas_constant_of_vapor_phase", "J/kg/K")),
+            float(get_constant("density_of_liquid_water", "kg/m^3")),
+            float(cond.T_homogeneous_freeze),
+            float(T_max),
+            *curve,
+            cond,
+        )
+    return CondensibleConstants(
+        False,
+        float(getattr(_lv, "py_func", _lv)(cond.T_sat_ref, cond)),
+        float(cond.LF),
+        float(cond.RV),
+        float(cond.ROWL),
+        float(cond.T_homogeneous_freeze),
+        float(T_max),
+        *curve,
+        cond,
+    )

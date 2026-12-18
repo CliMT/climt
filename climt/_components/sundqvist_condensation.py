@@ -5,6 +5,7 @@ import numpy as np
 from sympl import Stepper, get_constant, get_tracer_names
 
 from .._core.backend import jit_compile, prange
+from .._core.condensibles import get_condensible_constants
 from .simcloud.condensation import _huang_q_sat_and_slope
 
 _huang_q_sat_and_slope_py = getattr(_huang_q_sat_and_slope, "py_func", _huang_q_sat_and_slope)
@@ -30,6 +31,11 @@ class SundqvistParams(NamedTuple):
     use_rain_evaporation: bool
     use_fill_term: bool
     use_phase_split: bool
+    is_water: bool = True      # Huang's water fits; else the condensible's own curve
+    sat_T_ref: float = 0.0     # Rankine-Kirchhoff curve (_rk_es_and_dlnes_dT),
+    sat_p_ref: float = 0.0     # read only when is_water is False
+    sat_a: float = 0.0
+    sat_b: float = 0.0
 
 
 @jit_compile(cache=True)
@@ -904,16 +910,20 @@ class SundqvistCondensation(Stepper):
         if not self._output_cloud_fraction:
             self.diagnostic_properties.pop("cloud_area_fraction_in_atmosphere_layer", None)
 
+        cc = get_condensible_constants()
         Rd = float(get_constant("gas_constant_of_dry_air", "J kg^-1 K^-1"))
-        Rv = float(get_constant("gas_constant_of_water_vapor", "J kg^-1 K^-1"))
+        if cc.is_water:
+            Rv = float(get_constant("gas_constant_of_water_vapor", "J kg^-1 K^-1"))
+        else:
+            Rv = cc.Rv
         self._params = SundqvistParams(
             Cpd=float(get_constant("heat_capacity_of_dry_air_at_constant_pressure", "J/kg/degK")),
-            Lv=float(get_constant("latent_heat_of_condensation", "J/kg")),
-            Lf=float(get_constant("latent_heat_of_fusion", "J/kg")),
+            Lv=cc.Lv,
+            Lf=cc.Lf,
             g=float(get_constant("gravitational_acceleration", "m/s^2")),
-            rho_w=float(get_constant("density_of_liquid_water", "kg m^-3")),
-            T_min=233.15,
-            T_max=268.15,
+            rho_w=cc.rho_l,
+            T_min=cc.T_min,
+            T_max=cc.T_max,
             epsilon=Rd / Rv,
             c0=float(c0),
             mr=float(mr),
@@ -926,6 +936,11 @@ class SundqvistCondensation(Stepper):
             use_rain_evaporation=bool(use_rain_evaporation),
             use_fill_term=bool(use_fill_term),
             use_phase_split=bool(use_phase_split),
+            is_water=cc.is_water,
+            sat_T_ref=cc.sat_T_ref,
+            sat_p_ref=cc.sat_p_ref,
+            sat_a=cc.sat_a,
+            sat_b=cc.sat_b,
         )
 
         self.reset_memory()

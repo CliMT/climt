@@ -14,7 +14,8 @@ class SurfaceSpecificHumidity(DiagnosticComponent):
     there is no evaporation at all. This sets it to saturation at the
     surface, using the same mixed-phase Huang (2018) formula as SimCloud and
     HuangCondensation. Over land, the bucket's soil-moisture factor then
-    scales the evaporation down.
+    scales the evaporation down. For a condensible other than water the
+    saturation is the condensible's own curve, as in SimCloud.
     """
 
     input_properties = {

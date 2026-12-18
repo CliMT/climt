@@ -28,6 +28,14 @@ Unreleased
     carried to the loaded planet by the drag balance; unchanged on Earth,
     45.7 Pa/s for rain on TRAPPIST-1e, 5.0 Pa/s on Titan. New user-guide page
     "Falling precipitation on Earth and Titan".
+  - ``GridScaleCondensation``, ``HuangCondensation``,
+    ``SundqvistCondensation``, ``SimCloud``, ``SurfaceSpecificHumidity``,
+    ``SimplePhysics`` and ``SimpleBoundaryLayer`` follow the active
+    condensible: its saturation curve, latent heats, liquid density and gas
+    constant. They were water-only before and silently treated Titan's
+    methane as water. On Earth they are bit-identical. The older
+    ``EmanuelConvectionPythonComponent`` now refuses a condensible other
+    than water, as the Fortran ``EmanuelConvection`` does.
 
 * **CORK band edges (SOCRATES Phase 3)** — user-visible changes:
 

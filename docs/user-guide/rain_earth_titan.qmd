@@ -301,6 +301,22 @@ the molar mass and the gas constant is refused if they disagree.
 - **Latent heat:** the profile gives methane's latent heat at its boiling point (111.65 K), but the scheme used it as the value at 90.69 K. By Kirchhoff, the value at 90.7 K is 5.36×10⁵ J/kg, not 5.1×10⁵.
 - **Saturation pressure:** a constant-$L$ fit through the 1-atm boiling point gave 132 hPa at the triple point, where the measured value is 117 hPa. The profile now anchors $e_s$ at the triple point, inside Titan's tropospheric range of 70–94 K.
 
+**Other components use the same curve.** Components with no condensible
+physics of their own also follow the active condensible:
+`GridScaleCondensation`, `HuangCondensation`, `SundqvistCondensation`,
+`SimCloud` (including Romps's exact lifting condensation level, which is
+itself Rankine–Kirchhoff), `SurfaceSpecificHumidity`, `SimplePhysics` and
+`SimpleBoundaryLayer`. For water each keeps its own fit (Bolton, Huang,
+Buck) and gives bit-identical results. For any other condensible each uses
+the curve above, its latent heats, liquid density and gas constant. They
+use a single curve for both phases, as Emanuel's scheme does, while still
+counting the heat of fusion. SimCloud's and Sundqvist's tunable
+coefficients (the critical humidities and autoconversion rates, for
+example) are Earth's and are not rescaled. The Fortran `EmanuelConvection`
+and the older pure-Python port behind `EmanuelConvectionPythonComponent`
+refuse a condensible other than water; `EmanuelConvectionPython` follows
+it.
+
 Near 1 atm the ideal-gas assumption fails, and $e_s$ comes out 6.5% low at
 111.65 K. That is far above Titan's temperatures. Mars anchors CO₂ at its
 1-atm sublimation point instead, which is closer to Mars's condensation

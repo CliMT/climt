@@ -7,6 +7,7 @@ from sympl import (
 )
 
 from ..._core import ensure_contiguous_state
+from ..._core.atmospheric_properties import get_active_condensible
 from .pure_python_v2 import EmanuelConvectionPythonV2
 
 
@@ -130,6 +131,16 @@ class EmanuelConvectionPythonComponent(ImplicitTendencyComponent):
         self._alpha = mass_flux_relaxation_rate
         self._mf_timescale = reference_mass_flux_timescale
         self._ntracers = 0
+
+        # This older port's saturation (Bolton) and latent heat (referenced
+        # to 273.15 K) are water's; EmanuelConvectionPython follows the
+        # active condensible.
+        if get_active_condensible() != "h2o":
+            raise ValueError(
+                "EmanuelConvectionPythonComponent supports only water; the "
+                "active condensible is {!r}. Use climt.EmanuelConvectionPython, "
+                "which follows the active condensible.".format(get_active_condensible())
+            )
 
         # Get constants from sympl
         self._g = get_constant("gravitational_acceleration", "m/s^2")
