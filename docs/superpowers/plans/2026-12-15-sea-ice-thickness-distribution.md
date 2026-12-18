@@ -231,9 +231,13 @@ change only by face fluxes:
 2. Area crossing each edge over the step, towards thicker ice:
    F_j = −Δt·k₂·(g*_j − g*_{j−1})/(centres_j − centres_{j−1}) for interior edges,
    F_0 = −Δt·k₂·g*_0/(centres_0 − edges_0), F_N = 0.
-3. a_j += F_j − F_{j+1}; v_j += edges_j·F_j − edges_{j+1}·F_{j+1}; opened = −F_0. Area crossing an
-   edge carries the edge's thickness, so the area that reaches open water (edges_0 = 0) carries no
-   volume: bin 0 thickens (spec §5.3).
+3. a_j += F_j − F_{j+1}; v_j += W_j − W_{j+1}; opened = −F_0. The volume crossing interior edge j
+   is W_j = F_j·h̄_donor, with h̄ = v/a of the bin the area leaves (j−1 if F_j > 0, else j; the bin
+   centre where that bin is empty). W_0 = 0: the area that reaches open water carries no volume, so
+   bin 0 thickens (spec §5.3). W_N = 0. (Amended 2026-12-18: carrying the edge thickness instead
+   changes v_j − edges_j·a_j by −widths_j·F_{j+1}, which drives a bin filled from below negative at
+   any Δt; the donor mean keeps v ≥ 0 whenever a bin's outflow is at most its area. Bin means can
+   then leave their ranges; Task 2's `rebin` moves them back.)
 4. If any a or v comes out negative, redo the step as two half steps (at most 8 halvings, then
    raise `FloatingPointError`).
 
