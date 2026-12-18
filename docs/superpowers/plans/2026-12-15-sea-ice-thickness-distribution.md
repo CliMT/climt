@@ -910,3 +910,69 @@ the default, `--coupling-steps 3`, and `--n-bins 52`.
 
 (Filled in during execution: the Task 2 gate numbers and the transport decision; V4, V5, V7a
 results; V7b; V6. One dated entry per result, with the command that produced it.)
+
+### 2026-12-18 — Task 2 gate: failed; option (a) not adopted (stopped per the stop rule)
+
+**Environment.** Step 0 failed as written: climt-fv is not installed in `climt` or `climt-dev`.
+Nothing was installed. Runs used `PYTHONPATH=~/github/climt-fv` (branch
+fix/departure-point-courant, an ancestor of v0.2.0; `transport.py`, `flux.py`, `reconstruct.py`,
+`limiters.py`, `grids/cartesian.py` identical to v0.2.0).
+
+**Gate numbers, step as planned** (source, `advect_thickness`, `spread_thickness`, `rebin`).
+Command: `PYTHONPATH=~/github/climt-fv:. conda run -n climt python
+scripts/experiments/sea_ice_itd_transport_gate.py v2 plan` (and `v1 plan`).
+
+| test | N = 26 | N = 52 | gate |
+|---|---|---|---|
+| V2 growth φ = −0.4, L1 error | 0.0808 | 0.1113 | < 0.05 and err52 < err26/1.5: fail |
+| V2 melt φ = +0.5, L1 error | 0.0635 | 0.1371 | same: fail |
+| V2 melt, opened area (analytic 0.2996) | 0.2676 | 0.2703 | within 5 %: fail (−10.7 %) |
+| V1, L1 error at t = 40 | 1.700 | 1.705 | < 0.05 and err52 < err26/1.5: fail |
+| V1, opened area | 0.0013 | 0.0011 | < 0.01: pass |
+
+Largest sub-step count: 46 (V1, N = 52); 12 (V1, N = 26); 1 in V2; 3 in the 0.5 m/d test.
+Run times: V1 19 s (N = 26) + 71 s (N = 52); V2 about 2 + 11 s (growth) and 2 + 5 s (melt).
+The transport test file would take about 2 min with the gates running (the V1 test alone 90 s).
+
+**What fails, by counterfactual runs** (same script, variants `norebin`, `moment`, `continuum`;
+the k₂ = 10⁻³, steady-start and dt runs are scratch variants of it).
+
+1. *The FFSL advection is not what fails.* Without `rebin`: V2 growth 0.0053 / 0.0008, melt
+   0.0026 / 0.0027 (opened 0.301 / 0.302). With k₂ = 10⁻³ (advection dominates), no rebin:
+   growth 0.0036 / 0.0014, melt 0.0044 / 0.0033.
+2. *`rebin` undoes the diffusion.* `spread_thickness` alone, φ = 0: error 0.0016 / 0.0004 and
+   opened 0.0640 (analytic 0.0643). With `rebin` after each step: 0.097 / 0.082, opened 0.0026.
+   Mechanism: since the Task 1 amendment the mechanics moves volume as a donor-cell tracer, so
+   area diffused across edge j carries the donor bin's mean thickness, which lies outside the
+   receiving bin. Where the receiver is empty or thin, the merged mean is out of range and
+   `rebin` sends the whole bin back. Over V1's 4000 steps this collapses g into one bin (bin 17,
+   99 % of the area), hence error 1.70.
+3. *A moment-consistent diffusive volume flux removes the conflict.* Replacing the donor-cell
+   volume flux by the exact volume flux of the diffusion, −k₂(h ∂g/∂h − g) at the edge, that is
+   e_j F_j + k₂ Δt g(e_j) with F_j the area flux (diagnostic only: no positivity proof):
+   `rebin` never fires in the φ = 0 and growth runs. V2 growth 0.0053 / 0.0008 (pass); melt
+   0.0041 / 0.0035, opened 0.2986 (pass on the 0.05 and 5 % thresholds, fail on the ratio, 1.17).
+   The melt N = 52 error is the time step's: at dt = 1/1056 (no rebin) 0.00098 / 0.00055.
+4. *V1 as written cannot be passed by any scheme.* The converged continuum solution
+   (Scharfetter–Gummel, 6000 cells, implicit Euler; zero flux at h = 0, an entrance boundary since
+   the Bessel dimension 1 + ε/k₂ = 2.849 ≥ 2) is 0.108 (N = 26) and 0.109 (N = 52) in L1 from the
+   TW15 steady state at t = 40; 0.062 at t = 60, 0.038 at 80, 0.015 at 120. The slow decay fits a
+   spectral gap of about k₁²/(4k₂) = 0.023, so t = 40 is about one e-folding. The transient is
+   already resolved at N = 26, so err52 < err26/1.5 cannot hold either.
+5. *V1's opened area is a splitting leak.* With the moment flux, starting from the exact steady
+   state (no transient), 4000 steps open 0.062 / 0.060 of area and end 0.034 / 0.033 from steady. At
+   t = 10 the opened area falls slowly with dt (0.0167, 0.0106, 0.0079 at dt = 0.01, 0.0025,
+   0.000625) and the error floors at 0.013. Source: the mechanics' absorbing edge at h = 0
+   (flux k₂Δt·g₀/(c₀ − e₀)) is split from the advection that cancels it in the continuum
+   (ε/h → ∞ there; the transport takes only outflow at edge 0). That is a property of the split
+   step, not of climt-fv. (With the planned step the leak is hidden by the collapse in 2.)
+
+**Decision.** Option (a) is not adopted; stopped, for Joy. Routes (b) and (c) of spec §5.7 replace
+the advection engine, which passes (1), so neither would fix 2, 4 or 5. Questions:
+(i) mechanics volume flux: keep the donor-cell flux (v ≥ 0 at any dt) and drop or restrict
+`rebin`, or adopt the moment flux of 3 (a Task 1 change, needs a positivity limiter or proof);
+(ii) V1: compare with the continuum solution at t = 40 (the script's `continuum` variant), or
+start from the steady state, or run to t ≳ 150; (iii) V1's opened area against the absorbing
+mechanics edge: accept a tolerance, or treat bin 0 unsplit; (iv) V2 melt convergence at fixed
+dt = 1/264: refine dt with N, or test the ratio at dt/4. The gate tests are committed as strict
+xfails (V1 not run) with these numbers.
