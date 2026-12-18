@@ -162,8 +162,10 @@ than edges[N].
     properties `n`, `widths` (N,), `centres` (N,, midpoints); methods `s(h) = asinh(h/h0)`,
     `ds_dh(h) = 1/sqrt(h² + h0²)`.
   - `sinh_bins(n_bins=26, h0=0.04, ds=0.25) -> ThicknessBins`, edges = h0·sinh(k·ds), k = 0…n.
-  - `spread_thickness(area, volume, bins, k2, dt) -> (area, volume, opened)`: arrays `(ncol, N)`,
-    `opened` `(ncol,)` ≥ 0 is the area moved into open water.
+  - `spread_thickness(area, volume, bins, k2, dt, *, edge0_rate=None) -> (area, volume, opened)`:
+    arrays `(ncol, N)`, `opened` `(ncol,)` ≥ 0 is the area moved into open water. `edge0_rate`
+    (scalar or `(ncol,)`, units of thickness per time, may be ±inf) is the growth rate at h = 0;
+    only its positive part is used (amended 2026-12-18, Step 3 item 2). None means 0.
   - `tests.sea_ice_itd_analytic.tw17_reference_bins(bins, phi, k2, decay, t) -> (area, volume)`, each
     (N,): TW17 eq. 16 with the Green's function of eq. 15,
     G(y, s; y₀) = (4πk₂s)^(−½)·[exp(−(y−y₀)²/(4k₂s)) − exp(−(y+y₀)²/(4k₂s) + φy₀/k₂)], evaluated at
@@ -199,6 +201,16 @@ def test_spread_only_opens_water():
     a2, v2, opened = spread_thickness(a, v, b, k2=5.625e-8, dt=86400.0)
     assert opened[0] > 0 and v2.sum() == pytest.approx(v.sum(), rel=1e-13)
 
+def test_spread_keeps_bin_means_in_range():            # amended 2026-12-18: rebin must never fire
+    # V2 start (tw17, phi = 0, decay = 2) on NONDIM bins, 264 steps of 1/264: after every step no
+    # bin with a > 1e-12 has v/a outside [edges_j, edges_{j+1}]
+
+def test_spread_edge0_growth_suppresses_opening():      # amended 2026-12-18
+    # one column, area in bins 0-3: edge0_rate = 0 gives the same result as None; opened falls
+    # strictly as edge0_rate goes 0 -> 0.1 -> 1 -> 10 (NONDIM, k2 = 0.025, dt = 0.01); inf gives
+    # opened == 0 exactly; a negative rate gives the same as 0; conservation and positivity hold
+    # in every case; a (ncol,) edge0_rate acts per column
+
 def test_spread_matches_absorbing_diffusion():          # V2 with phi = 0
     for n, ds, tol in ((26, 0.25, 0.05), (52, 0.125, None)):
         b = sinh_bins(n, NONDIM["h0"], ds)
@@ -230,18 +242,36 @@ change only by face fluxes:
 2. Area crossing each edge over the step, towards thicker ice:
    F_j = −Δt·k₂·(g*_j − g*_{j−1})/(centres_j − centres_{j−1}) for interior edges,
    F_0 = −Δt·k₂·g*_0/(centres_0 − edges_0), F_N = 0.
-3. a_j += F_j − F_{j+1}; opened = −F_0. Volume moves as an implicit donor-cell tracer on those
-   fluxes (amended 2026-12-18, twice: carrying the edge thickness drives a bin filled from below
-   negative at any Δt, and carrying the donor's mean from the start of the step does the same when
-   area passes through a bin that was empty). With q_j = v_j/a_j after the step, solve the
-   tridiagonal system (a_new_j + out_j)·q_j − Σ_{k→j} |F|·q_k = v_j per column, out_j = the
-   area bin j sends to its neighbours (not to open water), Σ_{k→j} over the neighbours that send
-   area into j. Area reaching open water carries no volume, so bin 0 thickens (spec §5.3). The
-   matrix is column-diagonally dominant with non-positive off-diagonals, so q ≥ 0 at any Δt, and
-   summing the rows gives Σv_new = Σv. Where a row is all zero (a bin empty before and after with
-   no exchange), set its diagonal to 1 (q = 0). v_new = a_new·q.
-4. If any a or v comes out negative, redo the step as two half steps (at most 8 halvings, then
-   raise `FloatingPointError`).
+3. a_j += F_j − F_{j+1}; opened = −F_0.
+4. **Volume** (amended 2026-12-18, third time, Joy's decision on the Task 2 gate): volume diffuses
+   with the exact volume flux of the area diffusion, not as a tracer of the area flux. For
+   ∂g/∂t = k₂ ∂²g/∂h², the volume density m = h·g obeys ∂m/∂t = ∂_h[k₂(h ∂g/∂h − g)] =
+   ∂_h[k₂ h² ∂(m/h²)/∂h], whose flux vanishes at h = 0 whatever g does there, so no volume
+   reaches open water (spec §5.3). Discretely, with u_j = v_j/(w_j c_j²) (w = widths, c = centres)
+   solve per column, backward Euler,
+   w_j c_j² u_j − Δt k₂ [e_{j+1}² (u_{j+1} − u_j)/(c_{j+1} − c_j) − e_j² (u_j − u_{j−1})/(c_j − c_{j−1})] = v_j,
+   with zero flux at edges 0 and N; v_new = w c² u. The matrix is symmetric with positive diagonal,
+   non-positive off-diagonals and row sums w_j c_j² > 0, so u ≥ 0 at any Δt, and summing the rows
+   gives Σv_new = Σv exactly. It depends only on (bins, k2, dt): cache the map v → v_new as a matrix
+   (as in item 1). Why: the earlier donor-cell tracer carried the donor's mean thickness across each
+   edge, so a receiving bin's mean left its range and Task 2's `rebin` sent the area straight back,
+   collapsing g(h) (Decision log, 2026-12-18). With this flux area and volume are discretisations of
+   the same continuum solution, so v/a stays in range up to truncation error: in the V2 φ = 0 run
+   `rebin` fires 0 times, against 1884 (N = 26) and 3645 (N = 52) with the tracer.
+5. **Edge 0 with growth** (amended 2026-12-18, Joy's decision): the edge-0 coefficient in item 1
+   is k₂/(c₀ − e₀)·B(P) instead of k₂/(c₀ − e₀), with P = (c₀ − e₀)·max(edge0_rate, 0)/k₂ and
+   B(x) = x/(eˣ − 1) (B(0) = 1, B(+∞) = 0; evaluate stably: 1 for x < 1e-12, 0 for x > 700, ±inf
+   handled). This is the Scharfetter–Gummel (exponentially fitted) flux of drift plus diffusion
+   between open water (g = 0) and bin 0: growth at h = 0 pushes ice away from the edge that the
+   diffusion would open. With TW15's growth ε/h (infinite at h = 0) it becomes TW15's zero-flux
+   entrance boundary; with no growth it is the absorbing edge of item 1. Melt (edge0_rate < 0) is
+   left to the transport (Task 2), so B uses only the positive part. Because the coefficient now
+   varies by column, the area system is no longer one cached inverse: solve it per call with
+   `climt._core.solve_tridiagonal_batched` (diagonal per column). Why: without it the split step
+   opened 0.068 of the area in V1 started from the steady state, against TW15's none; with it,
+   0 (Decision log, 2026-12-18).
+6. Both systems are M-matrices, so a, v ≥ 0 at any Δt: the step-halving safety net of the earlier
+   version is removed.
 
 - [ ] **Step 4: Run the tests and see them pass**
 
@@ -269,8 +299,10 @@ git commit -m "feat(sea-ice-itd): thickness bins and volume-conserving mechanics
   - `face_rates(area, volume, dvolume, bins, dt) -> (ncol, N+1)` m s⁻¹ at edges 0…N. Bin growth
     rate f_j = dvolume_j/(area_j·dt) where area_j > 0. Edge j (1 ≤ j ≤ N−1): linear interpolation in
     thickness between the mean thicknesses of bins j−1 and j; the value of the one non-empty
-    neighbour if only one is non-empty; 0 if neither. Edge 0: min(0, f_0) if bin 0 is non-empty,
-    else 0 (open water never feeds the ice through transport). Edge N: 0 (closed).
+    neighbour if only one is non-empty; 0 if neither. Edge 0: f_0 if bin 0 is non-empty, else 0
+    (amended 2026-12-18: signed; `advect_thickness` uses only its negative part, since open water
+    never feeds the ice through transport, and `spread_thickness` only its positive part, as
+    `edge0_rate`). Edge N: 0 (closed).
   - `advect_thickness(area, volume, face_rate, bins, dt) -> (area, volume, opened)`: moves area
     along h with the edge rates, carrying volume. Conserves Σv exactly; Σa + opened exactly.
     Volume that crosses edge 0 is put back into bin 0.
@@ -279,7 +311,8 @@ git commit -m "feat(sea-ice-itd): thickness bins and volume-conserving mechanics
   - `step_thickness_space(area, volume, dvolume, bins, k2, dt, *, face_rate=None) -> (area, volume, opened)`:
     raises `ValueError` if any dvolume < −volume; then volume += dvolume exactly; bins left with
     area > 0 and volume = 0 send their area to `opened`; `advect_thickness` with
-    `face_rate` (default `face_rates(...)` from the pre-source state); `spread_thickness`; `rebin`.
+    `face_rate` (default `face_rates(...)` from the pre-source state); `spread_thickness` with
+    `edge0_rate = face_rate[:, 0]`; `rebin`.
     `opened` sums all three routes.
 
 - [ ] **Step 0: Install climt-fv v0.2.0 into both environments** (corrected 2026-12-18: it is not
@@ -311,7 +344,12 @@ def test_v2_growth_and_melt():                 # phi = -0.4 and +0.5, k2 = 0.025
     assert err26 < 0.05 and err52 < err26 / 1.5          # L1 of bin areas vs tw17_reference_bins
     assert opened_total == pytest.approx(1 - ref.sum(), rel=0.05)   # melt case
 def test_v1_steady_state():                    # rate = eps/h - k1, eps = 1.849*0.025, k1 = 0.048, k2 = 0.025
-    # from the decay = 2 start, dt = 0.01, to t = 40; compare a/a.sum() with tw15_steady_bins(q=1.849, H=0.025/0.048)
+    # amended 2026-12-18 (Joy's decision): start FROM ref = tw15_steady_bins(q=1.849, H=0.025/0.048),
+    # area = ref, volume = ref * centres; dt = 0.01, to t = 40; compare a/a.sum() with ref.
+    # (From the decay = 2 start no scheme can pass at t = 40: the converged continuum solution is
+    # still 0.108 from the steady state, the slowest mode decaying at about k1²/(4 k2) = 0.023.
+    # Starting from the steady state tests what V1 is for, that TW15's steady state is the
+    # discrete step's equilibrium up to a discretisation error that falls with N.)
     assert err26 < 0.05 and err52 < err26 / 1.5
     assert opened_total < 0.01
 ```
@@ -972,3 +1010,29 @@ start from the steady state, or run to t ≳ 150; (iii) V1's opened area against
 mechanics edge: accept a tolerance, or treat bin 0 unsplit; (iv) V2 melt convergence at fixed
 dt = 1/264: refine dt with N, or test the ratio at dt/4. The gate tests are committed as strict
 xfails (V1 not run) with these numbers.
+
+### 2026-12-18 — Joy's decisions on the Task 2 gate
+
+Joy chose, for questions (i)–(iii): (i) volume diffuses with the exact volume flux of the area
+diffusion, solved implicitly (Task 1 Step 3 item 4); (ii) V1 starts from the TW15 steady state
+(Task 2 Step 1); (iii) the edge-0 area flux of the mechanics is the exponentially fitted flux
+with the growth rate at h = 0 (Task 1 Step 3 item 5). (iv) needs no change: with (i) the V2 melt
+ratio passes at dt = 1/264. Thresholds unchanged.
+
+Prototype numbers before implementation (scratch scripts, the step of Task 2 with (i) and (iii)):
+
+| test | N = 26 | N = 52 | gate |
+|---|---|---|---|
+| V2 growth φ = −0.4, L1 error | 0.0053 | 0.0008 | pass |
+| V2 melt φ = +0.5, L1 error | 0.0055 | 0.0019 | pass (ratio 2.9) |
+| V2 melt, opened (analytic 0.2996) | 0.2997 | 0.3005 | pass |
+| V1 from steady, L1 error at t = 40 | 0.0128 | 0.0036 | pass (ratio 3.6) |
+| V1 from steady, opened | 0 | 0 | pass |
+| V1 from steady, opened, without (iii) | 0.068 | 0.062 | fail |
+| V1 from decay = 2 at t = 40 (for reference) | 0.116 | 0.112 | (continuum 0.108) |
+
+`rebin` still fires in V1, in bins 2–5 at nearly every step (13 198 times at N = 26): thin ice
+grows by ε/h·Δt ≈ 0.02–0.05 per step, several bin widths, so the bin's mean leaves its range and
+`rebin` remaps it, as designed. The converged errors show it does no harm here; it says the
+Δt = 0.01 step is a remap, not a small transport step, for the thinnest bins. V1 takes about
+110 s (N = 52 needs 46 FFSL sub-steps).
