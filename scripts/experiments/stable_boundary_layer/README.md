@@ -51,9 +51,14 @@ atmosphere c = 7.4 l² b [((z + Δz)/z)^(1/3) − 1]^(3/2) / (z^(1/2) Δz^(3/2))
 - **The Ri < −5 branch** computes c from `C`, which by then holds the
   unstable value instead of the neutral C₀.
 - **λ = 100 m** in the code. The thesis leaves λ as an adjustable parameter.
-- Joy recalls a suspected typo in the reference paper that was carried
-  through. It isn't recorded in the thesis or the code; check against Louis
-  (1979) before porting.
+- Joy recalls a typo in one of the references themselves: an expression
+  whose units were wrong, carried through into the scheme. It isn't recorded
+  in the thesis or the code. Every expression above, as written in the thesis
+  and the code, is dimensionally consistent (c and F are dimensionless,
+  K is in m² s⁻¹), so the typo has to be found in the original papers.
+  Zotero holds Blackadar (1962), Frierson et al. (2006), Long (1986, a scan
+  whose text layer is unreadable) and Zheng et al. (2017), but not Louis
+  (1979) or Kondo et al. (1978).
 
 ## References
 
