@@ -142,8 +142,8 @@ def test_bulk_is_the_default_mode():
 def test_bulk_mode_diagnoses_surface_fluxes():
     c = climt.SimpleBoundaryLayer(surface_fluxes='bulk')
     assert set(c.diagnostic_properties) == {
-        'northward_wind_stress',
-        'eastward_wind_stress',
+        'surface_downward_northward_stress',
+        'surface_downward_eastward_stress',
         'boundary_layer_height',
         'surface_upward_sensible_heat_flux',
         'surface_upward_latent_heat_flux',
@@ -159,8 +159,8 @@ def test_bulk_mode_diagnoses_surface_fluxes():
 def test_none_mode_has_no_flux_diagnostics():
     c = climt.SimpleBoundaryLayer(surface_fluxes=None)
     assert set(c.diagnostic_properties) == {
-        'northward_wind_stress',
-        'eastward_wind_stress',
+        'surface_downward_northward_stress',
+        'surface_downward_eastward_stress',
         'boundary_layer_height',
     }
     assert 'surface_upward_sensible_heat_flux' not in c.input_properties
@@ -207,8 +207,8 @@ def test_bulk_momentum_budget_closes_against_the_stress_diagnostic():
     }
     diagnostics, new_state = component(state, timestep=timestep)
 
-    for name, stress in (('eastward_wind', 'eastward_wind_stress'),
-                         ('northward_wind', 'northward_wind_stress')):
+    for name, stress in (('eastward_wind', 'surface_downward_eastward_stress'),
+                         ('northward_wind', 'surface_downward_northward_stress')):
         change = _column_momentum(new_state, dp, name) - before[name]
         assert np.isclose(
             change, -_scalar(diagnostics[stress]) * dt, rtol=1e-10
@@ -241,7 +241,7 @@ def test_bulk_wind_stress_uses_the_post_solve_layer_zero_wind():
     dt = timestep.total_seconds()
     diagnostics, new_state = component(state, timestep=timestep)
 
-    tau = _scalar(diagnostics['eastward_wind_stress'])
+    tau = _scalar(diagnostics['surface_downward_eastward_stress'])
     u_new_0 = _scalar(np.asarray(new_state['eastward_wind'])[0])
     momentum_lost = before - _column_momentum(new_state, dp, 'eastward_wind')
     kappa = momentum_lost / (u_new_0 * dt)
@@ -265,7 +265,7 @@ def test_none_mode_stress_is_diagnosed_but_not_applied():
     diagnostics, new_state = component(state, timestep=timedelta(seconds=1200))
 
     # advisory: a real stress is reported ...
-    assert _scalar(diagnostics['eastward_wind_stress']) > 0.0
+    assert _scalar(diagnostics['surface_downward_eastward_stress']) > 0.0
     # ... but no momentum left the column
     after = _column_momentum(new_state, dp, 'eastward_wind')
     assert np.isclose(after, before, rtol=1e-12)
@@ -441,8 +441,8 @@ def test_external_momentum_budget_closes_against_the_stress_diagnostic():
     }
     diagnostics, new_state = component(state, timestep=timestep)
 
-    for name, stress in (('eastward_wind', 'eastward_wind_stress'),
-                         ('northward_wind', 'northward_wind_stress')):
+    for name, stress in (('eastward_wind', 'surface_downward_eastward_stress'),
+                         ('northward_wind', 'surface_downward_northward_stress')):
         change = _column_momentum(new_state, dp, name) - before[name]
         assert np.isclose(
             change, -_scalar(diagnostics[stress]) * dt, rtol=1e-10
@@ -475,7 +475,7 @@ def test_bulk_and_external_agree_when_fed_the_bulk_fluxes():
             rtol=1e-10, atol=1e-12,
         ), name
     # momentum is bulk-internal in both modes, so the stresses match too
-    for name in ('eastward_wind_stress', 'northward_wind_stress'):
+    for name in ('surface_downward_eastward_stress', 'surface_downward_northward_stress'):
         assert np.isclose(
             _scalar(diagnostics[name]),
             _scalar(external_diagnostics[name]),

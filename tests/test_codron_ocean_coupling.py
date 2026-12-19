@@ -43,8 +43,8 @@ def _slab_state(nx=4, ny=3):
         arr.values[...] = 10.0 + 30.0 * rng.random(arr.shape)
     ref = state["surface_upward_latent_heat_flux"]
     shape, dims = ref.shape, list(ref.dims)
-    state["eastward_wind_stress"] = _container(rng.standard_normal(shape) * 0.1, dims, "N m^-2")
-    state["northward_wind_stress"] = _container(np.full(shape, 0.05), dims, "N m^-2")
+    state["surface_downward_eastward_stress"] = _container(rng.standard_normal(shape) * 0.1, dims, "N m^-2")
+    state["surface_downward_northward_stress"] = _container(np.full(shape, 0.05), dims, "N m^-2")
     return slab, state
 
 
@@ -70,11 +70,11 @@ def test_mean_of_constant_inputs():
     assert acc.count == 6
     out = acc.mean()
     np.testing.assert_allclose(out["surface_net_downward_heat_flux"], _expected_F(state), rtol=1e-12)
-    np.testing.assert_allclose(out["surface_downward_eastward_stress"], state["eastward_wind_stress"].values, rtol=1e-12)
-    np.testing.assert_allclose(out["surface_downward_northward_stress"], state["northward_wind_stress"].values, rtol=1e-12)
+    np.testing.assert_allclose(out["surface_downward_eastward_stress"], state["surface_downward_eastward_stress"].values, rtol=1e-12)
+    np.testing.assert_allclose(out["surface_downward_northward_stress"], state["surface_downward_northward_stress"].values, rtol=1e-12)
     assert out["surface_net_downward_heat_flux"].shape == state["surface_temperature"].shape
     # later in-place changes must not alias the accumulated values
-    state["eastward_wind_stress"].values[...] = 99.0
+    state["surface_downward_eastward_stress"].values[...] = 99.0
     np.testing.assert_allclose(acc.mean()["surface_downward_eastward_stress"], out["surface_downward_eastward_stress"])
     acc.reset()
     assert acc.count == 0
@@ -105,7 +105,7 @@ def test_stress_sign():
     state = get_default_state([pbl, SlabSurface()], grid_state=get_grid(nx=1, ny=1, nz=10))
     state["eastward_wind"].values[...] = 5.0
     diags, _ = pbl(state, timedelta(minutes=10))
-    assert (diags["eastward_wind_stress"].values > 0).all()
+    assert (diags["surface_downward_eastward_stress"].values > 0).all()
     state.update(diags)
     acc = SurfaceForcingAccumulator()
     acc.add(state)
@@ -117,8 +117,8 @@ def test_mean_of_two_different_states():
     _, b = _slab_state()
     for name in RAD + ("surface_upward_sensible_heat_flux", "surface_upward_latent_heat_flux"):
         b[name].values[...] = 2.0 * a[name].values + 7.0
-    b["eastward_wind_stress"].values[...] = -3.0 * a["eastward_wind_stress"].values
-    b["northward_wind_stress"].values[...] = 0.2
+    b["surface_downward_eastward_stress"].values[...] = -3.0 * a["surface_downward_eastward_stress"].values
+    b["surface_downward_northward_stress"].values[...] = 0.2
     acc = SurfaceForcingAccumulator()
     acc.add(a)
     acc.add(b)
@@ -126,7 +126,7 @@ def test_mean_of_two_different_states():
     out = acc.mean()
     np.testing.assert_allclose(
         out["surface_net_downward_heat_flux"], 0.5 * (_expected_F(a) + _expected_F(b)), rtol=1e-12)
-    for key, name in (("surface_downward_eastward_stress", "eastward_wind_stress"),
-                      ("surface_downward_northward_stress", "northward_wind_stress")):
+    for key, name in (("surface_downward_eastward_stress", "surface_downward_eastward_stress"),
+                      ("surface_downward_northward_stress", "surface_downward_northward_stress")):
         np.testing.assert_allclose(
             out[key], 0.5 * (np.asarray(a[name].values) + np.asarray(b[name].values)), rtol=1e-12)

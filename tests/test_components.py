@@ -822,8 +822,8 @@ def test_simple_boundary_layer_properties(mode):
         "surface_specific_humidity",
     }
     expected_diagnostics = {
-        "northward_wind_stress",
-        "eastward_wind_stress",
+        "surface_downward_northward_stress",
+        "surface_downward_eastward_stress",
         "boundary_layer_height",
     }
     if mode == "external":

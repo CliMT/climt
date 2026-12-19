@@ -27,7 +27,7 @@ RAD = (
     "upwelling_longwave_flux_in_air",
 )
 TURBULENT = ("surface_upward_sensible_heat_flux", "surface_upward_latent_heat_flux")
-STRESS = ("eastward_wind_stress", "northward_wind_stress")
+STRESS = ("surface_downward_eastward_stress", "surface_downward_northward_stress")
 
 
 @pytest.fixture(autouse=True, params=["dataarray", "unyt"])
@@ -231,7 +231,7 @@ def test_missing_forcing_field_does_not_step():
     stub = StubSurface()
     state = atmosphere_state(component=stub)
     set_forcing(state, 50.0)
-    del state["northward_wind_stress"]
+    del state["surface_downward_northward_stress"]
     ocean = CoupledSurface(stub, interval=HOUR)
     for _ in range(7):
         advance(state, ocean)
@@ -323,6 +323,21 @@ def test_restart_on_boundary_is_exact():
         assert set(out) == set(expected)
         for name, quantity in out.items():
             np.testing.assert_array_equal(values(quantity), expected[name], err_msg=name)
+
+
+def test_atmosphere_stress_is_not_overwritten():
+    """The ocean is forced by the window mean of surface_downward_*_stress, the
+    atmosphere's field of the same name; CoupledSurface must not return that mean."""
+    component = CodronOcean(minimum_temperature=FLOOR)
+    state, _ = _codron_state(component)
+    ocean = CoupledSurface(component, interval=HOUR)
+    for k in range(1, 8):
+        _codron_forcing(state, k)
+        given = {name: values(state[name]).copy() for name in STRESS}
+        out = advance(state, ocean)
+        for name in STRESS:
+            assert name not in out
+            np.testing.assert_array_equal(values(state[name]), given[name])
 
 
 def test_returned_units_and_dims():

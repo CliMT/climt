@@ -111,7 +111,10 @@ approximately.
 
 ::: {.callout-important}
 ## Changed: the wind-stress diagnostics
-`northward_wind_stress` and `eastward_wind_stress` previously used the
+The diagnostics are named `surface_downward_northward_stress` and
+`surface_downward_eastward_stress` (CF's names, the ones the surface models read;
+they were `northward_wind_stress` and `eastward_wind_stress` until December 2026).
+They previously used the
 *pre-step interface* wind, $\kappa\,\cdot\,\tfrac{1}{2}(u_0 + u_1)$, which did
 not match the momentum the column actually lost. They now use the post-solve
 layer-0 wind, so the momentum budget closes like the heat and moisture ones.
@@ -130,8 +133,8 @@ $$
 $$
 
 with $L_v = 2.5\times10^6$ J kg$^{-1}$. Momentum stays bulk-internal: surface
-components do not compute wind stress, and `northward_wind_stress` /
-`eastward_wind_stress` are already diagnostics of this component.
+components do not compute wind stress, and `surface_downward_northward_stress` /
+`surface_downward_eastward_stress` are already diagnostics of this component.
 
 **`None`.** No surface exchange at all — the historical behaviour, requiring a
 separate component to have already applied the surface fluxes.
@@ -208,7 +211,7 @@ round-off.
 | Inputs | `air_temperature`, `specific_humidity`, `air_pressure`, `air_pressure_on_interface_levels`, `northward_wind`, `eastward_wind`, `surface_air_pressure`, `surface_temperature`, `surface_specific_humidity` |
 | Inputs (`'external'` only) | `surface_upward_sensible_heat_flux`, `surface_upward_latent_heat_flux` |
 | Outputs | `air_temperature`, `specific_humidity`, `northward_wind`, `eastward_wind` |
-| Diagnostics | `northward_wind_stress`, `eastward_wind_stress`, `boundary_layer_height` |
+| Diagnostics | `surface_downward_northward_stress`, `surface_downward_eastward_stress`, `boundary_layer_height` |
 | Diagnostics (`'bulk'` only) | `surface_upward_sensible_heat_flux`, `surface_upward_latent_heat_flux` |
 
 ## Parameters

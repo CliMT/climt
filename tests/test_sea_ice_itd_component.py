@@ -110,8 +110,8 @@ def _state():
         "surface_air_pressure": _h([101000.0] * 4, "Pa"),
         "convective_precipitation_rate": _h([0.0] * 4, "m s^-1"),
         "stratiform_precipitation_rate": _h([1e-8] * 4, "m s^-1"),
-        "eastward_wind_stress": _h([0.1] * 4, "N m^-2"),
-        "northward_wind_stress": _h([0.02] * 4, "N m^-2"),
+        "surface_downward_eastward_stress": _h([0.1] * 4, "N m^-2"),
+        "surface_downward_northward_stress": _h([0.02] * 4, "N m^-2"),
     }
     surface = {RAD[0]: np.full(4, sw_down), RAD[1]: sw_down * albedo,
                RAD[2]: np.full(4, 180.0), RAD[3]: SIGMA * t_sfc ** 4}

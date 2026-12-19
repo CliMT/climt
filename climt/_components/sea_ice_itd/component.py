@@ -241,8 +241,8 @@ class ThicknessDistributionSeaIce(Stepper):
             "surface_air_pressure": _horizontal("Pa"),
             "convective_precipitation_rate": _horizontal("m s^-1"),
             "stratiform_precipitation_rate": _horizontal("m s^-1"),
-            "eastward_wind_stress": _horizontal("N m^-2"),
-            "northward_wind_stress": _horizontal("N m^-2"),
+            "surface_downward_eastward_stress": _horizontal("N m^-2"),
+            "surface_downward_northward_stress": _horizontal("N m^-2"),
             "area_type": _horizontal("dimensionless"),
         })
         if self._frozen_snowfall:
@@ -320,7 +320,8 @@ class ThicknessDistributionSeaIce(Stepper):
             air_temperature=air_temperature, air_pressure=air_pressure,
             surface_pressure=surface_pressure, wind_speed=wind,
             snowfall_liquid=liquid, snowfall_frozen=frozen,
-            tau_x=columns("eastward_wind_stress"), tau_y=columns("northward_wind_stress"),
+            tau_x=columns("surface_downward_eastward_stress"),
+            tau_y=columns("surface_downward_northward_stress"),
             flux_derivative=flux_derivative(t_ref, air_temperature, air_pressure,
                                             surface_pressure, wind, p))
         rate = None

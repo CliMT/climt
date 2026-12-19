@@ -178,7 +178,7 @@ SNAPSHOT_FIELDS = [
     'cloud_area_fraction_in_atmosphere_layer', 'mass_content_of_cloud_liquid_water_in_atmosphere_layer',
     'mass_content_of_cloud_ice_in_atmosphere_layer',
     'cloud_liquid_water_mixing_ratio', 'cloud_ice_mixing_ratio',
-    'surface_air_pressure', 'surface_temperature', 'eastward_wind_stress', 'northward_wind_stress',
+    'surface_air_pressure', 'surface_temperature', 'surface_downward_eastward_stress', 'surface_downward_northward_stress',
     'convective_precipitation_rate', 'stratiform_precipitation_rate',
     'surface_upward_latent_heat_flux', 'surface_upward_sensible_heat_flux',
 ]
@@ -274,7 +274,7 @@ def wind_fields(state):
     out['northward_wind_lowest_level'] = (v[0].copy(), 'm s-1')
     out['eastward_wind_850hPa'] = (u_850.copy(), 'm s-1')
     out['northward_wind_850hPa'] = (v_850.copy(), 'm s-1')
-    for name in ('eastward_wind_stress', 'northward_wind_stress'):
+    for name in ('surface_downward_eastward_stress', 'surface_downward_northward_stress'):
         if name in state:
             out[name] = (state[name].to_units('Pa').values, 'Pa')
     return out

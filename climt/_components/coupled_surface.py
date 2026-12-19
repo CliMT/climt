@@ -355,7 +355,12 @@ class CoupledSurface(object):
         produced = (list(self.component.output_properties)
                     + list(self.component.diagnostic_properties))
         names = [name for name in produced if name in self._model.specs]
-        names += [name for name in self._forcing_names if name not in names]
+        # The forcing is returned too, except a field read from the state under
+        # its own name (the stresses): its window mean would overwrite the
+        # atmosphere's value.
+        read = set(SurfaceForcingAccumulator().required_fields())
+        names += [name for name in self._forcing_names
+                  if name not in names and name not in read]
         self._names = tuple(names)
 
     def _area(self, state):

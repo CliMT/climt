@@ -71,11 +71,11 @@ NOT_OWNED = "none"
 NET = "surface_net_downward_heat_flux"
 #: Atmospheric inputs a surface with an interval is stepped with as their mean over
 #: the interval, if its model takes them itself: the radiative fluxes, the turbulent
-#: fluxes and evaporation of step 2, the stresses and the precipitation rates. Every
-#: other input is the state's value at the boundary, as in the one-surface form.
+#: fluxes and evaporation of step 2 and the precipitation rates. (The stresses are
+#: forcing, averaged by the ``SurfaceForcingAccumulator``.) Every other input is
+#: the state's value at the boundary, as in the one-surface form.
 AVERAGED = (SurfaceForcingAccumulator.radiative_fields + tuple(FLUX_UNITS)
-            + ("eastward_wind_stress", "northward_wind_stress",
-               "convective_precipitation_rate", "stratiform_precipitation_rate"))
+            + ("convective_precipitation_rate", "stratiform_precipitation_rate"))
 EAST_STRESS = "surface_downward_eastward_stress"
 NORTH_STRESS = "surface_downward_northward_stress"
 FRESHWATER = "freshwater_flux_into_surface_below"
@@ -91,7 +91,10 @@ PASS_DOWN = {
 PASS_HEAT = "heat_flux_into_surface_below"
 PASS_STRESSES = ("eastward_stress_on_surface_below", "northward_stress_on_surface_below")
 #: The atmosphere's stress, passed down when the surface over another passes none.
-ATMOSPHERE_STRESS = {EAST_STRESS: "eastward_wind_stress", NORTH_STRESS: "northward_wind_stress"}
+#: One name: the stress on a surface is ``surface_downward_*_stress`` whichever
+#: medium exerts it. In the state it is the atmosphere's; as the forcing of a
+#: surface under another, it is what the surface above passes down.
+ATMOSPHERE_STRESS = {EAST_STRESS: EAST_STRESS, NORTH_STRESS: NORTH_STRESS}
 #: Units of every forcing field a model can be fed.
 FORCING_UNITS = dict(SurfaceForcingAccumulator.mean_units, **{FRESHWATER: "m s^-1"})
 #: The default ``state_names`` of a surface that another lies over: the surface over it

@@ -20,8 +20,8 @@ class SurfaceForcingAccumulator:
     """Running mean of the net downward surface heat flux and surface stress.
 
     F = SW_down - SW_up + LW_down - LW_up - SH - LH, with the radiative fluxes
-    taken at interface index 0 (the surface). Stresses are passed through
-    unchanged: the atmosphere's wind stress is the stress on the ocean.
+    taken at interface index 0 (the surface). Stresses are averaged under their
+    own names: the atmosphere's stress on the surface is the stress on the ocean.
 
     Works with any sympl backend (DataArray or UnytStateContainer).
 
@@ -46,7 +46,8 @@ class SurfaceForcingAccumulator:
         "surface_downward_northward_stress": "N m^-2",
     }
 
-    def __init__(self, stress_names=("eastward_wind_stress", "northward_wind_stress")):
+    def __init__(self, stress_names=("surface_downward_eastward_stress",
+                                     "surface_downward_northward_stress")):
         self._stress_names = tuple(stress_names)
         self.reset()
 

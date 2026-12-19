@@ -292,7 +292,9 @@ class SimpleBoundaryLayer(Stepper):
       already applied the surface fluxes.
 
     Every surface-flux diagnostic -- the two above plus
-    ``northward_wind_stress`` and ``eastward_wind_stress`` -- reports the flux
+    ``surface_downward_northward_stress`` and
+    ``surface_downward_eastward_stress`` (the stress the air exerts on the
+    surface; CF's names, which the surface models read) -- reports the flux
     the solve actually delivered, evaluated with the post-solve layer-0 value,
     so the column budgets close to round-off. In ``None`` mode the stresses are
     advisory: they are diagnosed but nothing applies them.
@@ -323,8 +325,8 @@ class SimpleBoundaryLayer(Stepper):
     }
 
     diagnostic_properties = {
-        'northward_wind_stress': {'dims': ['*'], 'units': 'Pa'},
-        'eastward_wind_stress': {'dims': ['*'], 'units': 'Pa'},
+        'surface_downward_northward_stress': {'dims': ['*'], 'units': 'Pa'},
+        'surface_downward_eastward_stress': {'dims': ['*'], 'units': 'Pa'},
         'boundary_layer_height': {'dims': ['*'], 'units': 'm'},
     }
 
@@ -474,8 +476,8 @@ class SimpleBoundaryLayer(Stepper):
             new_state['specific_humidity'],
             new_state['northward_wind'],
             new_state['eastward_wind'],
-            diagnostics['northward_wind_stress'],
-            diagnostics['eastward_wind_stress'],
+            diagnostics['surface_downward_northward_stress'],
+            diagnostics['surface_downward_eastward_stress'],
             diagnostics['boundary_layer_height'],
             applied_sensible,
             applied_latent,

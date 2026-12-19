@@ -5,6 +5,14 @@ History
 Unreleased
 ----------
 
+* **Changed** — The surface stress has one name, CF's
+  ``surface_downward_eastward_stress`` / ``_northward_stress`` (the registry's
+  since 2017). ``SimpleBoundaryLayer`` writes it (was ``eastward_wind_stress`` /
+  ``northward_wind_stress``) and ``ThicknessDistributionSeaIce``, ``CodronOcean``
+  and ``SlabSurface`` read it; under another surface it is what that surface
+  passes down. The one-component ``CoupledSurface`` no longer returns the
+  window-mean stress it forces the ocean with, which under one name would
+  overwrite the atmosphere's.
 * **Changed** — The solar zenith angle has one name, ``solar_zenith_angle``
   (CF's, and ``BergerSolarInsolation``'s since 2016). ``Instellation`` writes it
   and every shortwave scheme (RRTMG, CORK, SOCRATES) reads it; ``zenith_angle``

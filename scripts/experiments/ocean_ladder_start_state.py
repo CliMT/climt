@@ -81,7 +81,11 @@ def observed_monthly_sst(sst_path, lat, lon):
 def monthly_stress(daily_path, first_year, repeat):
     """(12, lat, lon) monthly means of E1's (eastward, northward) wind stress in year 1."""
     with xr.open_dataset(daily_path) as ds:
-        tx, ty = ds["eastward_wind_stress"].load(), ds["northward_wind_stress"].load()
+        # Runs before the 2026-12-19 rename wrote the stress as *_wind_stress.
+        east, north = (("surface_downward_eastward_stress", "surface_downward_northward_stress")
+                       if "surface_downward_eastward_stress" in ds
+                       else ("eastward_wind_stress", "northward_wind_stress"))
+        tx, ty = ds[east].load(), ds[north].load()
     year1 = tx["time"].dt.year == first_year
     months = tx["time"].dt.month
     have = sorted(set(int(m) for m in months[year1].values))

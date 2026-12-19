@@ -15,6 +15,8 @@ REMOVED = (
     "surface_drag_coefficient_for_heat",      # -> ..._for_heat_in_air
     "surface_drag_coefficient_for_momentum",  # -> ..._for_momentum_in_air
     "mole_fraction_of_h2_in_air",             # -> mole_fraction_of_hydrogen_in_air
+    "eastward_wind_stress",                   # -> surface_downward_eastward_stress
+    "northward_wind_stress",                  # -> surface_downward_northward_stress
 )
 
 
@@ -45,3 +47,14 @@ def test_second_best_drag_diagnostics_are_registered_names():
     for name in climt.SecondBEST().diagnostic_properties:
         if name.startswith("surface_drag_coefficient"):
             assert name in default_values, name
+
+
+def test_boundary_layer_stress_is_what_the_surfaces_read():
+    stress = ("surface_downward_eastward_stress", "surface_downward_northward_stress")
+    writer = climt.SimpleBoundaryLayer()
+    for name in stress:
+        assert name in writer.diagnostic_properties
+    for reader in (climt.CodronOcean(), climt.ThicknessDistributionSeaIce(),
+                   climt.SlabSurface(include_ekman=True)):
+        for name in stress:
+            assert name in reader.input_properties, type(reader).__name__
