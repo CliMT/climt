@@ -24,8 +24,8 @@ SST = "sea_surface_temperature"
 DEEP = "deep_ocean_temperature"
 CONCENTRATION = "sea_ice_concentration"
 TOTAL_VOLUME = "sea_ice_volume"
-MEAN_THICKNESS = "sea_ice_mean_thickness"
-SNOW_DEPTH = "snow_depth_on_sea_ice"
+MEAN_THICKNESS = "sea_ice_thickness"
+SNOW_DEPTH = "surface_snow_thickness"
 PASS_HEAT = "heat_flux_into_surface_below"
 MECHANICAL_HEAT = "sea_ice_mechanical_volume_loss_heat_flux"
 VISIBLE_ALBEDOS = ("surface_albedo_for_direct_shortwave",
@@ -159,8 +159,9 @@ class ThicknessDistributionSeaIce(Stepper):
       precipitation rates, the two wind stresses and ``area_type``;
     - diagnostics (W m⁻² unless stated): ``heat_flux_into_surface_below``,
       ``sea_ice_concentration`` (1 − A), ``sea_ice_volume`` (m),
-      ``sea_ice_mean_thickness`` (m, Σv/Σa, 0 where no ice),
-      ``snow_depth_on_sea_ice`` (m), ``sea_ice_surface_melt_heat_flux``,
+      ``sea_ice_thickness`` (m, Σv/Σa, 0 where no ice; ``SeaIce``'s name),
+      ``surface_snow_thickness`` (m, snow over the ice-covered part; the name
+      of ``SeaIce``, ``LandIce`` and ``SecondBEST``), ``sea_ice_surface_melt_heat_flux``,
       ``sea_ice_basal_heat_flux``, ``sea_ice_snowfall_heat_flux``,
       ``sea_ice_frozen_snowfall_heat_flux``, ``sea_ice_closure_heat_flux``,
       ``sea_ice_energy_residual`` and, with ``mechanics="toppaladoddi2023"``,

@@ -13,6 +13,10 @@ Unreleased
   passes down. The one-component ``CoupledSurface`` no longer returns the
   window-mean stress it forces the ocean with, which under one name would
   overwrite the atmosphere's.
+* **Changed** — ``ThicknessDistributionSeaIce`` reports its mean ice thickness
+  and snow thickness as ``sea_ice_thickness`` and ``surface_snow_thickness``,
+  the names ``SeaIce`` (and for snow ``LandIce`` and ``SecondBEST``) use (were
+  ``sea_ice_mean_thickness`` and ``snow_depth_on_sea_ice``).
 * **Changed** — The solar zenith angle has one name, ``solar_zenith_angle``
   (CF's, and ``BergerSolarInsolation``'s since 2016). ``Instellation`` writes it
   and every shortwave scheme (RRTMG, CORK, SOCRATES) reads it; ``zenith_angle``

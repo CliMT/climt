@@ -70,8 +70,8 @@ State fields (category fields on ``["sea_ice_categories", "*"]``):
   precipitation rates, the two wind stresses and ``area_type``;
 - diagnostics (W m⁻² unless stated): ``heat_flux_into_surface_below``,
   ``sea_ice_concentration`` (1 − A), ``sea_ice_volume`` (m),
-  ``sea_ice_mean_thickness`` (m, Σv/Σa, 0 where no ice),
-  ``snow_depth_on_sea_ice`` (m), ``sea_ice_surface_melt_heat_flux``,
+  ``sea_ice_thickness`` (m, Σv/Σa, 0 where no ice),
+  ``surface_snow_thickness`` (m), ``sea_ice_surface_melt_heat_flux``,
   ``sea_ice_basal_heat_flux``, ``sea_ice_snowfall_heat_flux``,
   ``sea_ice_frozen_snowfall_heat_flux``, ``sea_ice_closure_heat_flux``,
   ``sea_ice_energy_residual`` and, with ``mechanics="toppaladoddi2023"``,

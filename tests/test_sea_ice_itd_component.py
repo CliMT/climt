@@ -216,7 +216,7 @@ def test_one_step_on_mixed_state():
     np.testing.assert_allclose((ow + area.sum(0))[SEA], 1.0, atol=1e-12)
     np.testing.assert_allclose(_row(diagnostics["sea_ice_concentration"])[SEA], 1 - ow[SEA])
     np.testing.assert_allclose(_row(diagnostics["sea_ice_volume"])[SEA], volume.sum(0)[SEA])
-    thickness = _row(diagnostics["sea_ice_mean_thickness"])
+    thickness = _row(diagnostics["sea_ice_thickness"])
     assert 1.9 < thickness[0] < 2.1 and thickness[1] == 0.0
     # The open sea shows the ocean's SST and open-water albedo; the ice is colder and brighter.
     t_sfc = _row(new["surface_temperature"])

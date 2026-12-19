@@ -17,6 +17,8 @@ REMOVED = (
     "mole_fraction_of_h2_in_air",             # -> mole_fraction_of_hydrogen_in_air
     "eastward_wind_stress",                   # -> surface_downward_eastward_stress
     "northward_wind_stress",                  # -> surface_downward_northward_stress
+    "sea_ice_mean_thickness",                 # -> sea_ice_thickness
+    "snow_depth_on_sea_ice",                  # -> surface_snow_thickness
 )
 
 
@@ -58,3 +60,10 @@ def test_boundary_layer_stress_is_what_the_surfaces_read():
                    climt.SlabSurface(include_ekman=True)):
         for name in stress:
             assert name in reader.input_properties, type(reader).__name__
+
+
+def test_thickness_distribution_reports_sea_ice_names():
+    diagnostics = climt.ThicknessDistributionSeaIce().diagnostic_properties
+    for name in ("sea_ice_thickness", "surface_snow_thickness"):
+        assert name in diagnostics and name in default_values
+        assert name in climt.SeaIce().output_properties
