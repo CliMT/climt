@@ -1,0 +1,58 @@
+"""Louis (1979) stability functions, mixing length and the coefficient c.
+
+Equation numbers are Louis (1979), Boundary-Layer Meteorol. 17, 187-202.
+All functions take and return scalars, so the column kernel can call them
+under numba or as plain Python.
+"""
+import numpy as np
+
+from ..._core.backend import jit_compile
+
+
+@jit_compile
+def stability_function(Ri, c, b, long_tail):
+    """F(Ri), the factor that scales a neutral exchange coefficient.
+
+    Unstable (Ri < 0), eq. 14: ``1 - b Ri / (1 + c sqrt|Ri|)``.
+    Stable, with ``b' = b/2`` so that F and dF/dRi are continuous at 0:
+
+    * ``long_tail``: ``1 / (1 + 2 b' Ri / sqrt(1 + Ri))``. It falls as
+      ``Ri^(-1/2)``, so the flux ``F Ri`` keeps growing with the inversion.
+    * otherwise eq. 15: ``1 / (1 + b' Ri)^2``. The flux peaks at ``b' Ri = 1``
+      and then falls, which lets the surface decouple from the air.
+    """
+    if Ri < 0.0:
+        return 1.0 - b * Ri / (1.0 + c * np.sqrt(-Ri))
+    b_prime = 0.5 * b
+    if long_tail:
+        return 1.0 / (1.0 + 2.0 * b_prime * Ri / np.sqrt(1.0 + Ri))
+    return 1.0 / ((1.0 + b_prime * Ri) * (1.0 + b_prime * Ri))
+
+
+@jit_compile
+def surface_c(a2, z, z0, b, c_star):
+    """Eq. 20: ``c = C* a^2 b sqrt(z / z0)`` for the surface layer.
+
+    ``a2`` is the neutral drag coefficient ``k^2 / ln^2(z / z0)`` (eq. 13).
+    """
+    return c_star * a2 * b * np.sqrt(z / z0)
+
+
+@jit_compile
+def interior_c(l, z, dz, b, c_star):
+    """Eq. 24, with its units misprint corrected.
+
+    Louis prints ``[(z + dz/z)^(1/3) - 1]``, which adds a length to a pure
+    number. The dimensional argument of eq. 18 (``(z/z0)^(1/3)``) with
+    ``z0 -> z`` and ``z -> z + dz`` gives ``((z + dz)/z)^(1/3)``:
+
+        c = C* l^2 b [((z + dz)/z)^(1/3) - 1]^(3/2) / (z^(1/2) dz^(3/2))
+    """
+    ratio = np.power((z + dz) / z, 1.0 / 3.0) - 1.0
+    return c_star * l * l * b * np.power(ratio, 1.5) / (np.sqrt(z) * np.power(dz, 1.5))
+
+
+@jit_compile
+def mixing_length(z, k, lam):
+    """Eq. 22 (Blackadar 1962): ``l = k z / (1 + k z / lambda)``."""
+    return k * z / (1.0 + k * z / lam)
