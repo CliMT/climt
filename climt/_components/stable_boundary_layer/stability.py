@@ -53,6 +53,13 @@ def interior_c(length, z, dz, b, c_star):
 
 
 @jit_compile
+def interface_c(length, z_lower, z_upper, b, c_star):
+    """Eq. 24 between two levels: ``z`` is the lower level, ``dz`` the distance
+    to the upper one, as the mapping from eq. 18 above requires."""
+    return interior_c(length, z_lower, z_upper - z_lower, b, c_star)
+
+
+@jit_compile
 def mixing_length(z, k, lam):
     """Eq. 22 (Blackadar 1962): ``l = k z / (1 + k z / lambda)``."""
     return k * z / (1.0 + k * z / lam)

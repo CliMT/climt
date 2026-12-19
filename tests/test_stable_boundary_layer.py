@@ -7,9 +7,19 @@ import numpy as np
 import pytest
 
 from climt._components.stable_boundary_layer.stability import (
-    interior_c, mixing_length, stability_function, surface_c)
+    interface_c, interior_c, mixing_length, stability_function, surface_c)
 
 B = 9.4
+
+
+def test_interface_c_takes_the_lower_level_as_z():
+    # Eq. 24 maps eq. 18's z0 -> z and z -> z + dz: z is the lower level of
+    # the pair, dz the distance to the upper one (Louis 1979, p. 193).
+    lower, upper, length = 1000.0, 1500.0, 80.0
+    expected = interior_c(length, lower, upper - lower, B, 7.4)
+    assert interface_c(length, lower, upper, B, 7.4) == pytest.approx(expected, rel=1e-14)
+    midpoint = interior_c(length, 0.5 * (lower + upper), upper - lower, B, 7.4)
+    assert abs(expected - midpoint) > 0.1 * expected
 
 
 # ------------------------------------------------------ stability functions
@@ -121,7 +131,10 @@ def _set(state, air_T=250.0, q=0.0, u=10.0, v=0.0, Ts=320.0, qs=0.02):
 
 @pytest.mark.parametrize("kwargs", [dict(surface_fluxes='flux'),
                                     dict(stable_function='short'),
-                                    dict(diffuse='theta')])
+                                    dict(diffuse='theta'),
+                                    dict(gustiness=0.0),
+                                    dict(minimum_shear=0.0),
+                                    dict(minimum_shear=-1e-3)])
 def test_invalid_options_raise(kwargs):
     with pytest.raises(ValueError):
         climt.StableBoundaryLayer(**kwargs)
@@ -177,6 +190,17 @@ def test_none_mode_conserves(diffuse):
     _, new = component(state, timestep=DT)
     for n in names:
         assert _integral(new, n, state)[0] == pytest.approx(before[n], rel=1e-12), n
+
+
+def test_none_mode_stress_is_advisory():
+    # No drag is applied without surface fluxes; the stress reported is the
+    # bulk stress a separate surface component could apply.
+    component = climt.StableBoundaryLayer(surface_fluxes=None)
+    state = _set(_state(component), u=10.0)
+    before = _integral(state, 'eastward_wind')[0]
+    diagnostics, new = component(state, timestep=DT)
+    assert _integral(new, 'eastward_wind', state)[0] == pytest.approx(before, rel=1e-12)
+    assert _scalar(diagnostics['surface_downward_eastward_stress']) > 0.0
 
 
 def test_external_mode_applies_prescribed_fluxes_exactly():

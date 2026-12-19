@@ -6,7 +6,7 @@ from sympl import Stepper, get_constant, initialize_numpy_arrays_with_properties
 from ..._core.backend import jit_compile, prange
 from ..._core.condensibles import get_condensible_constants
 from ..simple_boundary_layer.component import _FLUX_MODES, _diffuse_profile
-from .stability import interior_c, mixing_length, stability_function, surface_c
+from .stability import interface_c, mixing_length, stability_function, surface_c
 
 
 class StableBoundaryLayerParams(NamedTuple):
@@ -89,8 +89,9 @@ def _stable_boundary_layer_kernel(
             theta_mean = 0.5 * (theta_v[i] + theta_v[i + 1])
             Ri = g * (theta_v[i + 1] - theta_v[i]) / (theta_mean * shear * shear * dz)
             length = mixing_length(z, k, params.lam)
-            c_m = interior_c(length, z, dz, params.b, params.c_star_m)
-            c_h = interior_c(length, z, dz, params.b, params.c_star_h)
+            # Eq. 24 takes the lower level as z; l takes the interface height.
+            c_m = interface_c(length, z_mid[i], z_mid[i + 1], params.b, params.c_star_m)
+            c_h = interface_c(length, z_mid[i], z_mid[i + 1], params.b, params.c_star_h)
             K_m[i] = length * length * shear * stability_function(Ri, c_m, params.b, long_tail)
             K_h[i] = length * length * shear * stability_function(Ri, c_h, params.b, long_tail)
 
@@ -245,6 +246,10 @@ class StableBoundaryLayer(Stepper):
             raise ValueError(
                 "stable_function must be 'long_tail' or 'louis1979', got %r"
                 % (stable_function,))
+        if not gustiness > 0.0 or not minimum_shear > 0.0:
+            raise ValueError(
+                "gustiness and minimum_shear must be positive (calm air divides "
+                "by them), got %r and %r" % (gustiness, minimum_shear))
         if diffuse not in ('temperature', 'dry_static_energy'):
             raise ValueError(
                 "diffuse must be 'temperature' or 'dry_static_energy', got %r"
