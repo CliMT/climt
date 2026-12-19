@@ -854,7 +854,7 @@ default_values = {
         "units": "kg m^-2 s^-1",
         "domain": "atmosphere_horizontal",
     },
-    "zenith_angle": {
+    "solar_zenith_angle": {
         "value": 0.0,
         "units": "radians",
         "domain": "atmosphere_horizontal",

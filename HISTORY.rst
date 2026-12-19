@@ -5,6 +5,11 @@ History
 Unreleased
 ----------
 
+* **Changed** — The solar zenith angle has one name, ``solar_zenith_angle``
+  (CF's, and ``BergerSolarInsolation``'s since 2016). ``Instellation`` writes it
+  and every shortwave scheme (RRTMG, CORK, SOCRATES) reads it; ``zenith_angle``
+  is gone from the registry. ``BergerSolarInsolation`` now feeds the radiation
+  directly. ``tests/test_quantity_names.py`` pins the names unified so far.
 * **Fixed** — ``SlabSurface(include_ekman=True)`` reported the total q-flux
   (prescribed + Ekman) under its input's own name,
   ``ocean_heat_transport_convergence``. Merged into the state, it replaced the

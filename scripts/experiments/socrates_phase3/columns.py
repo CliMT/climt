@@ -72,7 +72,7 @@ def sync_shared_state(src: dict, dst: dict) -> dict:
 
 def populate_case_state(case: str, state: dict, flux_adjustment: float) -> None:
     """Populate CORK/SOCRATES test column profile and composition for ``case``."""
-    state["zenith_angle"].values[:] = np.pi / 4
+    state["solar_zenith_angle"].values[:] = np.pi / 4
     state["flux_adjustment_for_earth_sun_distance"].values[()] = flux_adjustment
     for albedo_key in (
         "surface_albedo_for_direct_shortwave",

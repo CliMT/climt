@@ -85,7 +85,7 @@ def test_smoke_run_saves_two_samples(tuning, states):
             assert numeric and all(v.dtype == np.float64 for v in numeric)
         assert "lagrangian_tendency_of_air_pressure" in nc["simcloud_inputs"].variables
         assert "mole_fraction_of_cfc11_in_air" in nc["radiation_inputs"].variables     # longwave-only input
-        assert "zenith_angle" in nc["radiation_inputs"].variables                      # shortwave-only input
+        assert "solar_zenith_angle" in nc["radiation_inputs"].variables                      # shortwave-only input
 
 
 @pytest.mark.slow

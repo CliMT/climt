@@ -36,7 +36,7 @@ def gmd_column(convection="EmanuelConvection"):
     for name in ("surface_albedo_for_direct_shortwave", "surface_albedo_for_direct_near_infrared",
                  "surface_albedo_for_diffuse_shortwave"):
         set_values(state, name, 0.5)
-    set_values(state, "zenith_angle", np.pi / 2.5)
+    set_values(state, "solar_zenith_angle", np.pi / 2.5)
     set_values(state, "surface_temperature", 300.)
     set_values(state, "ocean_mixed_layer_thickness", 5)
     set_values(state, "area_type", "sea")

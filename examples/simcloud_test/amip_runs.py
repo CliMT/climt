@@ -716,7 +716,7 @@ class TransparentShortwave(TendencyComponent):
     """Grey runs: sunlight S0 cos(zenith) reaches the surface unchanged (zero at
     night), and the surface reflects a fixed albedo straight back to space."""
     input_properties = {
-        'zenith_angle': {'dims': ['*'], 'units': 'radians'},
+        'solar_zenith_angle': {'dims': ['*'], 'units': 'radians'},
         'area_type': {'dims': ['*'], 'units': 'dimensionless'},
         'air_pressure_on_interface_levels': {'dims': ['interface_levels', '*'], 'units': 'Pa'},  # for its shape
     }
@@ -736,7 +736,7 @@ class TransparentShortwave(TendencyComponent):
         if self._albedo is None:      # area_type is static, so look the albedos up once
             area = np.asarray(state['area_type']).astype(str)
             self._albedo = np.vectorize(self._albedo_values.get)(area)
-        down = self._s0 * np.maximum(np.cos(state['zenith_angle']), 0.0)
+        down = self._s0 * np.maximum(np.cos(state['solar_zenith_angle']), 0.0)
         shape = state['air_pressure_on_interface_levels'].shape    # same flux at every level
         return {}, {
             'downwelling_shortwave_flux_in_air': np.broadcast_to(down, shape).copy(),

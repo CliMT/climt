@@ -132,7 +132,7 @@ def initialise(state, surface_rh):
     sin2 = np.sin(np.radians(lat)) ** 2
     state["surface_temperature"].values[...] = (
         T_SURF_EQUATOR - (T_SURF_EQUATOR - T_SURF_POLE) * sin2)
-    state["zenith_angle"].values[...] = np.radians(np.abs(lat))
+    state["solar_zenith_angle"].values[...] = np.radians(np.abs(lat))
     state["flux_adjustment_for_earth_sun_distance"].values[...] = 1.0 / np.pi
     for name in ("surface_albedo_for_direct_shortwave", "surface_albedo_for_diffuse_shortwave",
                  "surface_albedo_for_direct_near_infrared",

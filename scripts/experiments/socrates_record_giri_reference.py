@@ -166,7 +166,7 @@ state = {
         attrs={"units": "degK"},
     ),
     "surface_temperature": sympl.DataArray(t_ground.copy(), dims=dims_col, attrs={"units": "degK"}),
-    "zenith_angle": sympl.DataArray(
+    "solar_zenith_angle": sympl.DataArray(
         np.array([float(lw._zenith_angle)], dtype=np.float64),
         dims=dims_col,
         attrs={"units": "radians"},

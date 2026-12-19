@@ -56,7 +56,7 @@ class SocratesShortwave(_SocratesRadiationBase):
         **kwargs,
     ):
         extra_inputs = {
-            "zenith_angle": {"dims": ["*"], "units": "radians"},
+            "solar_zenith_angle": {"dims": ["*"], "units": "radians"},
             "surface_albedo_for_direct_shortwave": {
                 "dims": ["*"],
                 "units": "dimensionless",
@@ -142,7 +142,7 @@ class SocratesShortwave(_SocratesRadiationBase):
     def array_call(self, state):
         n_layer, n_profile, common_kwargs, _ = self._prepare_common_inputs(state)
 
-        cos_z = np.cos(np.asarray(state["zenith_angle"], dtype=np.float64)).reshape(
+        cos_z = np.cos(np.asarray(state["solar_zenith_angle"], dtype=np.float64)).reshape(
             n_profile
         )
         cos_zenith_angle = np.where(cos_z > 1e-12, cos_z, 0.0)

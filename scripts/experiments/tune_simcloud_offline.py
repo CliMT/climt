@@ -101,8 +101,13 @@ def saved_geography(states_dir):
         return {name: np.asarray(nc[name][:]) for name in ("latitude", "longitude", "area_type")}
 
 
+#: Names written by runs before a rename, and the name each has now.
+_RENAMED = {"zenith_angle": "solar_zenith_angle"}
+
+
 def _fields(group, i):
-    return {name: DataArray(np.asarray(var[i]), dims=var.dimensions[1:], attrs={"units": var.units})
+    return {_RENAMED.get(name, name): DataArray(np.asarray(var[i]), dims=var.dimensions[1:],
+                                                attrs={"units": var.units})
             for name, var in group.variables.items()}
 
 

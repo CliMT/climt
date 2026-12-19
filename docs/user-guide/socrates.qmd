@@ -215,7 +215,7 @@ type `5`, ice type `8` / scheme `12`):
 | Component | Quantity | Dims | Units |
 |---|---|---|---|
 | `SocratesLongwave` | `surface_longwave_emissivity` | `["num_longwave_bands", "*"]` | `dimensionless` |
-| `SocratesShortwave` | `zenith_angle` | `["*"]` | `radians` |
+| `SocratesShortwave` | `solar_zenith_angle` | `["*"]` | `radians` |
 | `SocratesShortwave` | `surface_albedo_for_direct_shortwave` | `["*"]` | `dimensionless` |
 | `SocratesShortwave` | `surface_albedo_for_direct_near_infrared` | `["*"]` | `dimensionless` |
 | `SocratesShortwave` | `surface_albedo_for_diffuse_near_infrared` | `["*"]` | `dimensionless` |

@@ -100,7 +100,7 @@ class CorkShortwaveRadiation(TendencyComponent):
                 "alias": "p_int",
             },
             "surface_temperature": {"dims": ["*"], "units": "degK", "alias": "T_surf"},
-            "zenith_angle": {"dims": ["*"], "units": "radians", "alias": "zenith"},
+            "solar_zenith_angle": {"dims": ["*"], "units": "radians", "alias": "zenith"},
             "surface_albedo_for_direct_shortwave": {
                 "dims": ["*"],
                 "units": "dimensionless",

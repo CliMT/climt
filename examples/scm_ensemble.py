@@ -24,7 +24,7 @@ def gmd_column():
         "surface_albedo_for_direct_shortwave": 0.5,
         "surface_albedo_for_direct_near_infrared": 0.5,
         "surface_albedo_for_diffuse_shortwave": 0.5,
-        "zenith_angle": np.pi / 2.5,
+        "solar_zenith_angle": np.pi / 2.5,
         "surface_temperature": 300.,
         "ocean_mixed_layer_thickness": 5.,
         "area_type": "sea",

@@ -162,7 +162,7 @@ RRTMG_SCRIPT = textwrap.dedent("""
     state['air_temperature'].values[:] += rng.normal(0, 4, state['air_temperature'].shape)
     state['specific_humidity'].values[:] = (0.015 * np.exp(-np.arange(28) / 5.0)[:, None, None]
                                             * rng.uniform(0.7, 1.2, state['specific_humidity'].shape))
-    state['zenith_angle'].values[:] = rng.uniform(0, 1.4, state['zenith_angle'].shape)
+    state['solar_zenith_angle'].values[:] = rng.uniform(0, 1.4, state['solar_zenith_angle'].shape)
     state.update(clouds(state))
     out = {}
     for name, component in (('lw', lw), ('sw', sw)):
@@ -608,8 +608,8 @@ def test_rrtmg_cre_scales_linearly_with_cloud_fraction_at_fixed_in_cloud_lwp(mci
     ps = state['surface_air_pressure'].values
     state['surface_temperature'].values[:] = 300.0
     state['air_temperature'].values[:] = np.maximum(200.0, 300.0 * (p / ps[None, ...]) ** 0.19)
-    if 'zenith_angle' in state:
-        state['zenith_angle'].values[:] = 0.0
+    if 'solar_zenith_angle' in state:
+        state['solar_zenith_angle'].values[:] = 0.0
 
     k_cloud = int(np.argmin(np.abs(p[:, 0, 0] - 8.0e4)))
     state['mass_content_of_cloud_liquid_water_in_atmosphere_layer'].values[:] = 0.0
