@@ -21,8 +21,13 @@ can run it and adapt it to their own planet.
 - One driver, `examples/aquaplanet.py --planet {earth,titan,trappist1e}
   --mode {column,gcm}`, that builds the same physics for both modes.
 - Per planet, only these differ: the atmospheric profile
-  (`load_atmospheric_properties`), the SOCRATES spectral files, the gas
-  amounts, the insolation geometry, the slab's liquid, and the initial state.
+  (`load_atmospheric_properties`), the SOCRATES spectral files, the insolation
+  geometry, the slab's liquid, and the initial state.
+- Every gas amount comes from `get_default_state`, which reads it from the
+  active profile (Joy, 19 Dec). No script sets a gas by hand. A profile states
+  its composition in a `[composition]` section of dry-air mole fractions; gases
+  it does not list keep climt's defaults (Earth's; zero for SOCRATES's optional
+  trace gases).
   The component list and the driver code are the same for all three.
 - The column and the GCM of a planet start from the same initial profile and
   run for the same simulated length, so their differences come from the
@@ -75,10 +80,10 @@ can run it and adapt it to their own planet.
    manifest, so a user cannot fetch them yet. The TRAPPIST-1e files
    (`sp_lw_17_trappist1e`, `sp_sw_42_trappist1e`) are in the manifest. Earth uses
    the packaged GA9 files. Titan's files have no cloud blocks.
-5. **Titan's dry air.** The Titan profile's dry air contains 5% CH4 (27.4 g/mol),
-   right for the dry column example. In a moist run methane is the tracer, so it
-   would be counted twice; the GCM script currently overrides dry air to N2 with
-   0.1% H2 (27.99 g/mol).
+5. **Titan's dry air.** The Titan profile's dry air contains 5% CH4 (27.4 g/mol).
+   In a moist run methane is the tracer, so it would be counted twice; the GCM
+   script currently overrides dry air to N2 with 0.1% H2 (27.99 g/mol) and sets
+   N2 and H2 by hand. Both move into `titan.toml`.
 6. **Cost.** At T24 the Titan GCM takes ~4.7 s per Earth day at a 15-minute step.
    A 5-minute step triples that.
 
@@ -120,9 +125,9 @@ can run it and adapt it to their own planet.
 
 | | Earth | Titan | TRAPPIST-1e |
 |---|---|---|---|
-| profile | `earth` | `titan`, dry air overridden to N2 + H2 | `trappist1e` |
+| profile | `earth` | `titan` (dry air N2 + H2) | `trappist1e` |
 | spectral files | GA9 (packaged) | SOCRATES 25.11 DSA Titan | THAI 17/42 bands |
-| gases | Earth defaults, CO2 400 ppm | CH4 from the tracer; N2 0.999, H2 0.001 | N2 1 bar, CO2 400 ppm (THAI Hab1) |
+| gases (from the profile via `get_default_state`) | climt defaults (CO2 330 ppm) | `titan.toml`: N2 0.999, H2 0.001; radiation CH4 from the tracer each step | `trappist1e.toml`: N2 0.9996, CO2 400 ppm, O2 0 (THAI Hab1) |
 | insolation | diurnal-mean equinox, S = 1361 W m⁻² | diurnal-mean equinox, S = 14.9 W m⁻² | fixed substellar point, THAI Hab1 instellation |
 | slab liquid | sea water | liquid CH4 (ρ ≈ 450 kg m⁻³, c ≈ 3400 J kg⁻¹ K⁻¹) | sea water |
 | clouds in radiation | SimCloud's, max-random overlap | none (`clear_only`: no cloud optics in the files) | SimCloud's, max-random overlap |
@@ -155,9 +160,15 @@ over the GCM's global mean, and the GCM's zonal-mean zonal wind.
   30 minutes and drops to 5 if Emanuel blows up, as the TRAPPIST-1e column did.
   (The 15-minute limit in constraint 3 was gfs_dynamical_core v0.3.1 stepping
   gravity waves explicitly; v0.3.2 restores the semi-implicit default.)
-- **Titan's dry air:** overridden in the driver's planet table (N2 + 0.1% H2),
-  not in `titan.toml`, whose 5% CH4 premix stays right for the dry column example.
-- **Earth CO2:** 400 ppm, as in THAI Hab1, instead of climt's default 330 ppm.
+- **Titan's dry air:** `titan.toml` becomes N2 + 0.1% H2 (27.99 g/mol,
+  R_d = 297.1 J/kg/K): methane is the profile's condensible, so it is no longer
+  counted in dry air. The dry column example (CORK, methane premixed in the
+  tables) sees R_d change from 303.4 to 297.1.
+- **Earth CO2:** climt's default, 330 ppm (from `get_default_state`).
+- **Gas defaults and reset:** every gas a profile may set is registered with a
+  default (climt's Earth values for the core gases, zero for SOCRATES's other
+  trace gases), because sympl cannot remove a constant and
+  `reset_atmospheric_properties` would otherwise leave a profile's gas behind.
 
 ## Left to the builder
 
