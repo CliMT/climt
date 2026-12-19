@@ -4,7 +4,6 @@ from sympl import set_constant, get_constants_string
 #: them. ``climt`` registers them on import (``register_climt_constants``);
 #: ``sympl.reset_constants()`` drops them, so call that function again after it.
 CLIMT_CONSTANTS = {
-    "top_of_model_pressure": (20.0, "Pa"),
     "von_karman_constant": (0.4, "dimensionless"),
     # Sea water: TEOS-10's cp0, a reference density and the freezing point of
     # sea water of salinity ~34 g/kg (as Generic-PCM and CodronOcean use).

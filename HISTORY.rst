@@ -5,6 +5,13 @@ History
 Unreleased
 ----------
 
+* **Changed** — The model top's pressure is part of the grid, not a constant.
+  ``get_grid(p_toa_in_Pa=20.0)`` builds the grid with it, and
+  ``HybridSigmaPressureDiagnosticComponent`` and ``DcmipInitialConditions``
+  read it back as the top interface's ``a`` coordinate (``b`` is zero there),
+  through ``climt._core.initialization.top_of_model_pressure``. The
+  ``top_of_model_pressure`` constant is gone: ``get_grid`` used to overwrite
+  it, so building a second grid changed the pressures diagnosed on the first.
 * **Removed** — ``SlabSurface``'s Ekman option (``include_ekman``,
   ``equatorial_ekman_cap_latitude``, the ``ekman_heat_transport_convergence``
   and ``ekman_pumping`` diagnostics) and the spherical operators only it used
