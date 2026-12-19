@@ -1,0 +1,289 @@
+# Three-planet aquaplanet suite Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** One example driver that runs Earth, Titan and TRAPPIST-1e aquaplanets as a single column or as a T24 GCM from the same component list, plus the figure that sets the two side by side.
+
+**Architecture:** `examples/aquaplanet/planets.py` holds a table of per-planet settings and the builders (`make_physics`, `make_surface`, `make_state`, `set_instellation`). The physics list contains only TendencyComponents, so the GCM passes it to `GFSDynamicalCore` and the column to `AdamsBashforth`: that one line is the difference between the modes. The slab (`CodronOcean`, transports off) is stepped by `CoupledSurface` after each step in both modes, as in `examples/simcloud_test/amip_runs.py`.
+
+**Tech Stack:** climt (SOCRATES, EmanuelConvectionPython, GridScaleCondensation, SimCloud, SimpleBoundaryLayer, CodronOcean, CoupledSurface), sympl, gfs_dynamical_core ≥ 0.3.2, xarray, matplotlib.
+
+**Spec:** `docs/superpowers/specs/2026-12-19-three-planet-aquaplanet-design.md`
+
+## Global Constraints
+
+- Branch `feature/aquaplanet-suite`, worktree `.worktrees/aquaplanet-suite`. Nothing is pushed.
+- Environment: `conda run -n climt-dev`, with `PYTHONPATH=$PWD` (worktree).
+- Never run `tests/test_hd209458b_reproduction.py`; pass `--ignore=tests/test_hd209458b_reproduction.py` to every full-suite run.
+- gfs_dynamical_core ≥ 0.3.2. v0.3.1 stepped gravity waves explicitly (`explicit = .true.`); the climt-dev copy at `~/github/gfs_dynamical_core` has been rebuilt with the fix.
+- GCM grid: T24 = `get_grid(nx=80, ny=40, nz=25)` (GFS truncation is nlon/3 − 2).
+- The component list is the same for every planet (types and order). Per planet, only the profile, spectral files, gas amounts, insolation geometry, slab liquid and initial state differ.
+- The column and the GCM of a planet use the same time step, initial profile and simulated length.
+- Slab: `CodronOcean(ekman=False, gent_mcwilliams=False, diffusion=False, convective_adjustment=False, minimum_temperature=<floor>)`, no sea ice. Floor 271.35 K for sea water (Earth, TRAPPIST-1e); Titan's `freezing_point_of_condensible`, 80 K.
+- Clouds: `SimCloud(use_omega=False)` on all three planets, `qcl_val` at its default. Titan's SOCRATES runs `cloud_overlap_method="clear_only"` (no cloud optics in the DSA files); Earth and TRAPPIST-1e use `"maximum_random"`.
+- Titan: SOCRATES 25.11 files `sp_sw_14_dsa_titan_sun`, `sp_lw_10_dsa_titan` (with their `_k` files) from `$TITAN_SOCRATES_DIR`, default `~/github/other_libs/socrates_2511/examples/titan`; dry air overridden to N2 0.999 + H2 0.001 (molar mass 27.99 g/mol, R_d = 8314.462618/27.99 J/kg/K); radiation methane from the tracer, x = q / ((1 − q) M_CH4/M_dry).
+- TRAPPIST-1e (THAI Hab1, Fauchez et al. 2020, Table 1): S = 900 W m⁻², p_s = 1e5 Pa, CO2 400e-6, N2 the rest, ocean albedo 0.06, files `sp_sw_42_trappist1e`, `sp_lw_17_trappist1e`, synchronous rotation from `trappist1e.toml`.
+- Earth: S = 1361 W m⁻², CO2 400e-6, GA9 files (`sp_sw_ga9`, `sp_lw_ga9`), ocean albedo 0.06.
+- Titan: S = 14.9 W m⁻², p_s = 1.467e5 Pa, surface albedo 0.15.
+- Instellation with one `stellar_irradiance` S per planet in both modes. GCM, Earth and Titan: zenith = |latitude|, `flux_adjustment_for_earth_sun_distance` = 1/π (diurnal-mean equinox, global mean S/4). GCM, TRAPPIST-1e: cos(zenith) = cos(lat)·cos(lon − 180°), factor 1. Column, all three: zenith 60°, factor 0.5 (S/4).
+- Experiment outputs go to `--out` (default `debug_data/aquaplanet/` at the repo root), never into `examples/`.
+
+## Review Focus
+
+- **TRAPPIST-1e's night side:** columns with zenith > 90° must get zero shortwave heating, not negative heating. Test in Task 3.
+- **A time step that does not divide the day, the radiation interval (1 h) or the ocean interval (1 h):** the driver must refuse it before building anything, not drift. Test in Task 4.
+- **Titan's spectral files missing:** a clear error naming `TITAN_SOCRATES_DIR` and the path tried, raised before any component is built. Test in Task 3.
+- **Building two planets in one process** (as the tests and the figure do): planet constants must not leak. Building Titan, then Earth, must give Earth's molar mass (28.97 g/mol) and R_d (287 J/kg/K). Test in Task 3.
+- **The floor's heat:** `ocean_freezing_floor_heat_flux` is written in both modes for every planet (zero on Titan), so the figure can show the energy the floor adds. Test in Task 4.
+
+---
+
+### Task 1: Merge the condensible branch into the suite branch
+
+**Files:**
+- Modify (conflicts): `HISTORY.rst`, `references.bib`, `climt/_components/simcloud/component.py`
+
+**Interfaces:**
+- Produces: a branch with both the slab stack (`CoupledSurface`, `CodronOcean`, sea ice, constants registry 48d1a8cb) and the condensible work (fafdfc95, q_s cap 17c43fd3, SOCRATES trace-gas defaults b2bd3017, `scripts/experiments/titan_gcm_lowres.py`, `docs/user-guide/debugging_blowups.qmd`).
+
+- [ ] **Step 1: Merge**
+
+Run: `git merge --no-ff fix/emanuel-condensible-threshold`
+Expected: conflicts in exactly the three files above (checked with `git merge-tree` on 19 Dec).
+
+- [ ] **Step 2: Resolve**
+
+`simcloud/component.py`: keep both import blocks (`jax_support` from this branch, the `condensibles` imports and `_rk_es_and_dlnes_dT_np` from the other). `HISTORY.rst`, `references.bib`: keep both sides' entries, no duplicates.
+
+- [ ] **Step 3: Clean Fortran rebuild and full suite**
+
+Run: `conda run -n climt-dev python -m pytest -q --ignore=tests/test_hd209458b_reproduction.py tests`
+Expected: no failure that is not on either parent. Record pass/fail counts of both parents and the merge in the commit message.
+
+- [ ] **Step 4: Check that SimCloud's JAX path follows the condensible or refuses it**
+
+Add to `tests/test_condensible_components.py`:
+
+```python
+def test_simcloud_jax_follows_or_refuses_methane(titan):
+    # NumPy and JAX SimCloud agree on a Titan column (rtol 1e-8),
+    # or the JAX path raises NotImplementedError naming the condensible.
+```
+
+Use the module's existing Titan fixture. If they disagree, make JAX refuse non-water (the pattern of the legacy Emanuel in fafdfc95); NumPy is what the suite uses.
+
+- [ ] **Step 5: Commit** (merge commit, then the test commit)
+
+---
+
+### Task 2: The surface follows methane
+
+**Files:**
+- Modify (only if a test fails): `climt/_core/surface_fluxes.py`, `climt/_components/surfaces.py`, `climt/_components/codron_ocean/kernels.py`
+- Test: `tests/test_condensible_components.py`
+
+**Interfaces:**
+- Produces: `CoupledSurface` with a `CodronOcean(sea_water_density=451.0, sea_water_heat_capacity=3469.0, minimum_temperature=80.0)` works under the Titan profile: bulk latent heat and evaporation are methane's.
+
+- [ ] **Step 1: Write the failing tests**
+
+```python
+def test_bulk_latent_heat_flux_is_methanes_under_titan(titan):
+    # bulk_fluxes(latent_heat=None) over a 92 K surface at 1467 hPa:
+    # latent_heat_flux / (evaporation_rate * 451.0) == pytest.approx(_lv(92.0, cond), rel=2e-2)
+
+def test_coupled_surface_humidity_is_methane_saturation(titan):
+    # one CoupledSurface call on a 1x1 sea column at 92 K, 1467 hPa:
+    # surface_specific_humidity == pytest.approx(compute_qs(92 K, 1467 hPa, cond, R_d), rel=1e-6)
+
+def test_methane_slab_steps_with_methane_heat_capacity(titan):
+    # 1 W m^-2 net into a 50 m methane slab for 1 day warms it by
+    # 86400 / (451.0 * 3469.0 * 50) K (rel 1e-6); no floor heat above 80 K
+```
+
+- [ ] **Step 2: Run, note which fail**
+
+Run: `conda run -n climt-dev python -m pytest -q tests/test_condensible_components.py -k "titan and (bulk or coupled or slab)"`
+
+- [ ] **Step 3: Fix what fails**
+
+Follow fafdfc95: water keeps its formula and constants bit-identically; another condensible uses `get_condensible_constants()` (its L(T), liquid density). Do not rename the public `evaporation_rate` field; its docstring says "of liquid condensate".
+
+- [ ] **Step 4: Run the tests and the Earth surface tests**
+
+Run: `conda run -n climt-dev python -m pytest -q tests/test_condensible_components.py tests/test_coupled_surface.py tests/test_surface_fluxes.py`
+Expected: PASS.
+
+- [ ] **Step 5: Commit**
+
+---
+
+### Task 3: Planet table and builders
+
+**Files:**
+- Create: `examples/aquaplanet/__init__.py` (empty), `examples/aquaplanet/planets.py`
+- Test: `tests/test_aquaplanet_example.py` (imports `examples.aquaplanet.planets` with the repo root on `sys.path`)
+
+**Interfaces:**
+- Produces, in `planets.py`:
+  - `PLANETS: dict[str, Planet]` with keys `"earth"`, `"titan"`, `"trappist1e"`; `Planet` a frozen dataclass with fields `profile: str`, `stellar_irradiance: float` (W m⁻²), `surface_pressure: float` (Pa), `surface_albedo: float`, `sw_file: str`, `lw_file: str`, `trace_gases: tuple[str, ...]`, `cloud_overlap: str`, `gases: dict[str, float]` (state name → dry mole fraction), `slab_density: float | None`, `slab_heat_capacity: float | None`, `floor: float`, `substellar: bool`, `initial_surface_temperature: float` (K), `dry_air_override: tuple[float, float] | None` (molar mass g/mol, R_d).
+  - `activate(name: str) -> Planet`: `reset_atmospheric_properties()`, then `load_atmospheric_properties(planet.profile)`, then the overrides (`stellar_irradiance`, `reference_air_pressure`, Titan's dry air and vapour constants as in `titan_gcm_lowres.set_titan_constants`). Raises `FileNotFoundError` naming `TITAN_SOCRATES_DIR` and the path if a spectral file is missing.
+  - `make_physics(planet: Planet) -> list[TendencyComponent]`, in this order: `UpdateFrequencyWrapper(SocratesShortwave(...), 1 h)`, `UpdateFrequencyWrapper(SocratesLongwave(...), 1 h)`, `TimeDifferencingWrapper(GridScaleCondensation())`, `EmanuelConvectionPython()`, `DiagnosticAsTendency(SimCloud(use_omega=False))`, `TimeDifferencingWrapper(SimpleBoundaryLayer(surface_fluxes="external", diffuse="temperature"))`.
+  - `make_surface(planet: Planet) -> CoupledSurface`: `CoupledSurface([Surface(CodronOcean(...), where="sea", interval=timedelta(hours=1))])`.
+  - `make_state(planet: Planet, grid: dict, physics: list, surface: CoupledSurface, dycore=None) -> dict`: default state for the dycore (GCM) or the physics plus the slab (column); all `area_type` "sea"; albedos, emissivity 1, gases, surface and deep-ocean temperature `initial_surface_temperature`; air temperature and humidity profiles as in the existing column examples (Titan: `huygens_like_temperature` and the capped half-saturation methane from `titan_gcm_lowres.py`); then `set_instellation` and `radiative_methane`.
+  - `set_instellation(state: dict, planet: Planet, mode: str) -> None`, mode `"column"` or `"gcm"` (values in Global Constraints).
+  - `radiative_methane(state: dict) -> None`: no-op unless the planet's condensible is CH4; sets `mole_fraction_of_methane_in_air` from `specific_humidity`.
+
+- [ ] **Step 1: Write the failing tests**
+
+```python
+def test_every_planet_has_the_same_components():
+    names = {p: [type(c).__name__ + "/" + type(getattr(c, "component", c)).__name__
+                 for c in make_physics(activate(p))] for p in PLANETS}
+    assert names["earth"] == names["titan"] == names["trappist1e"]
+
+@pytest.mark.parametrize("planet", list(PLANETS))
+@pytest.mark.parametrize("mode", ["column", "gcm"])
+def test_global_mean_instellation_is_a_quarter_of_s(planet, mode):
+    # S * factor * max(cos(zenith), 0), area-weighted (cos lat) on 80x40 or the 1x1 column,
+    # == pytest.approx(S / 4, rel=1e-2)
+
+def test_trappist_night_side_gets_no_shortwave_heating():
+    # one SocratesShortwave call on the GCM state: heating == 0 where zenith > pi/2
+
+def test_missing_titan_files_name_the_variable(monkeypatch, tmp_path):
+    monkeypatch.setenv("TITAN_SOCRATES_DIR", str(tmp_path))
+    with pytest.raises(FileNotFoundError, match="TITAN_SOCRATES_DIR"):
+        activate("titan")
+
+def test_planet_constants_do_not_leak():
+    activate("titan"); activate("earth")
+    assert get_constant("molar_mass_of_dry_air", "g/mol") == pytest.approx(28.97, rel=1e-3)
+    assert get_constant("gas_constant_of_dry_air", "J/kg/K") == pytest.approx(287.0, rel=1e-3)
+
+@pytest.mark.parametrize("planet", list(PLANETS))
+def test_one_column_step_is_finite(planet):
+    # activate, make_physics, make_surface, make_state on get_grid(1, 1, 25, p_surf_in_Pa=...),
+    # surface.prime(state, recompute=True), one AdamsBashforth(physics) step of 30 min,
+    # state.update(surface(state)): every float field finite
+```
+
+- [ ] **Step 2: Run to verify they fail**
+
+Run: `conda run -n climt-dev python -m pytest -q tests/test_aquaplanet_example.py`
+Expected: FAIL (module not found).
+
+- [ ] **Step 3: Implement `planets.py`**
+
+Take the Titan helpers from `scripts/experiments/titan_gcm_lowres.py` (move, don't copy; make the script import them). Take the TRAPPIST-1e state set-up from `examples/trappist1e_column_moist.py`.
+
+- [ ] **Step 4: Run to verify they pass**
+
+Run: `conda run -n climt-dev python -m pytest -q tests/test_aquaplanet_example.py`
+Expected: PASS.
+
+- [ ] **Step 5: Commit**
+
+---
+
+### Task 4: The driver
+
+**Files:**
+- Create: `examples/aquaplanet/run.py`
+- Test: `tests/test_aquaplanet_example.py`
+
+**Interfaces:**
+- Consumes: Task 3's `activate`, `make_physics`, `make_surface`, `make_state`, `radiative_methane`.
+- Produces: `run(planet: str, mode: str, days: int, dt_minutes: float, out: str, nx=80, ny=40, nz=25) -> str` (path of the netCDF it wrote, `{out}/{planet}_{mode}.nc`) and a CLI `python examples/aquaplanet/run.py --planet {earth,titan,trappist1e} --mode {column,gcm} --days N --dt MINUTES --out DIR`.
+  - Stepper: `GFSDynamicalCore(physics, number_of_damped_levels=3)` for `"gcm"`, `AdamsBashforth(physics)` for `"column"`. Each step: `radiative_methane(state)`, the stepper, `state.update(diagnostics)`, time += dt, `state.update(surface(state))`.
+  - Output, daily means: GCM zonal means of `air_temperature`, `specific_humidity`, `eastward_wind`, `cloud_area_fraction_in_atmosphere_layer` (pressure, lat) and the global means of the same profiles; column profiles; both modes `surface_temperature`, TOA net flux, `convective_precipitation_rate`, `stratiform_precipitation_rate`, `ocean_freezing_floor_heat_flux` (global mean). Attributes: planet, mode, dt, days, spectral files.
+
+- [ ] **Step 1: Write the failing tests**
+
+```python
+def test_time_step_must_divide_the_hour(tmp_path):
+    with pytest.raises(ValueError, match="divide"):
+        run("earth", "column", days=1, dt_minutes=7, out=str(tmp_path))
+
+@pytest.mark.parametrize("planet", list(PLANETS))
+def test_column_day_writes_the_floor_heat_and_profiles(planet, tmp_path):
+    ds = xr.open_dataset(run(planet, "column", days=1, dt_minutes=30, out=str(tmp_path)))
+    assert "ocean_freezing_floor_heat_flux" in ds
+    assert ds["air_temperature"].dims == ("day", "pressure")
+    assert np.isfinite(ds["air_temperature"]).all()
+```
+
+- [ ] **Step 2: Run to verify they fail**
+
+- [ ] **Step 3: Implement `run.py`**
+
+- [ ] **Step 4: Run the tests; then one GCM day per planet by hand**
+
+Run: `conda run -n climt-dev python examples/aquaplanet/run.py --planet titan --mode gcm --days 1 --dt 30 --out debug_data/aquaplanet/smoke` (and earth, trappist1e)
+Expected: each writes its netCDF; winds finite.
+
+- [ ] **Step 5: Commit**
+
+---
+
+### Task 5: Time steps and production runs
+
+**Files:**
+- Modify: `examples/aquaplanet/planets.py` (add `Planet.timestep_minutes` and `Planet.days`)
+- Create: `examples/aquaplanet/run_all.sh`
+
+- [ ] **Step 1: Find each planet's time step**
+
+Starting at 30 minutes, run 20 days of the GCM and of the column for each planet. Halve the step while either goes non-finite, down to 5 minutes; if 5 fails, stop and report (it is a bug, not a tuning question). Record each trial in the plan's log below.
+
+- [ ] **Step 2: Choose run lengths**
+
+Time one GCM day per planet at its step; pick `days` per planet so all six runs fit in about 24 h on this machine, at least 365 Earth days for Earth and TRAPPIST-1e. Titan gets the same length in both modes; its spin-up length goes into the figure caption.
+
+- [ ] **Step 3: `run_all.sh`** runs the six runs one at a time in the background lane (`taskpolicy -c background`, `NUMBA_NUM_THREADS=6`), each logging to `debug_data/aquaplanet/<planet>_<mode>.log`, with a status file as `spectral_build/*.status` does.
+
+- [ ] **Step 4: Run it; check each log ends with "wrote"; commit the settings and the script**
+
+---
+
+### Task 6: The figure
+
+**Files:**
+- Create: `examples/aquaplanet/figure.py`
+- Test: `tests/test_aquaplanet_example.py`
+
+**Interfaces:**
+- Consumes: the six netCDFs of Task 4/5.
+- Produces: `figure(directory: str, path: str) -> None` and a CLI. Three rows (Earth, Titan, TRAPPIST-1e), three columns: temperature against log pressure (column line over the GCM's global-mean line), condensible specific humidity likewise, GCM zonal-mean zonal wind (lat, log p). Mean of the last 10% of days. Each row's title gives the planet, days simulated and the mean floor heat in W m⁻². Style of `~/github/model_tour_climate/gemini_output`; log-p axis always.
+
+- [ ] **Step 1: Write the failing test**
+
+```python
+def test_figure_from_minimal_files(tmp_path):
+    # write six tiny netCDFs with the Task 4 variable names and dims (2 days, 3 levels, 4 lats),
+    # figure(tmp_path, tmp_path / "f.png"); assert the PNG exists and is non-empty
+```
+
+- [ ] **Step 2–4: Fail, implement, pass**
+
+- [ ] **Step 5: Draw it from the production runs to `debug_data/aquaplanet/aquaplanet_suite.png`; commit the script**
+
+---
+
+### Task 7: Documentation and history
+
+**Files:**
+- Create: `examples/aquaplanet/README.md`
+- Modify: `HISTORY.rst`
+
+- [ ] **Step 1: README**: what the suite shows (column and GCM from one component list); the one line that differs between modes, quoted from `run.py`; how to run each planet and the figure; where the Titan spectral files come from (SOCRATES 25.11 `examples/titan`, not yet in climt's download manifest; W10 will archive them) and `TITAN_SOCRATES_DIR`; what each planet leaves out (no haze on Titan, untuned SimCloud, no sea ice, the floor's added heat; Titan is a spin-up).
+
+- [ ] **Step 2: HISTORY entry** under the unreleased section.
+
+- [ ] **Step 3: Commit**
+
+---
+
+## Log
+
+(Task 5 time-step trials and timings go here.)

@@ -152,7 +152,9 @@ over the GCM's global mean, and the GCM's zonal-mean zonal wind.
 - **Branch:** a new `feature/aquaplanet-suite`, from `feature/sea-ice-itd` with
   `fix/emanuel-condensible-threshold` merged in. Nothing is pushed.
 - **Time step:** one per planet, the same in both modes; the builder starts at
-  15 minutes and drops to 5 if Emanuel blows up, as the TRAPPIST-1e column did.
+  30 minutes and drops to 5 if Emanuel blows up, as the TRAPPIST-1e column did.
+  (The 15-minute limit in constraint 3 was gfs_dynamical_core v0.3.1 stepping
+  gravity waves explicitly; v0.3.2 restores the semi-implicit default.)
 - **Titan's dry air:** overridden in the driver's planet table (N2 + 0.1% H2),
   not in `titan.toml`, whose 5% CH4 premix stays right for the dry column example.
 - **Earth CO2:** 400 ppm, as in THAI Hab1, instead of climt's default 330 ppm.
