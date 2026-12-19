@@ -212,7 +212,7 @@ class StableBoundaryLayer(Stepper):
     }
 
     def __init__(self, surface_fluxes='bulk', roughness_length=3.21e-5,
-                 reference_pressure=1e5, stability_constant=9.4,
+                 stability_constant=9.4,
                  louis_c_star_momentum=7.4, louis_c_star_heat=5.3,
                  neutral_drag_ratio=0.74, asymptotic_mixing_length=100.0,
                  gustiness=1.0, minimum_shear=1e-3, stable_function='long_tail',
@@ -223,7 +223,6 @@ class StableBoundaryLayer(Stepper):
                 ``SimpleBoundaryLayer``. In ``'external'`` mode momentum still
                 uses this component's drag.
             roughness_length: z0 (m).
-            reference_pressure: P0 (Pa) of the potential temperature.
             stability_constant: Louis's b; the stable branch uses b' = b/2,
                 which keeps F and dF/dRi continuous at Ri = 0.
             louis_c_star_momentum, louis_c_star_heat: Louis's C* in the
@@ -255,7 +254,6 @@ class StableBoundaryLayer(Stepper):
         self._long_tail = stable_function == 'long_tail'
         self._diffuse_dse = diffuse == 'dry_static_energy'
         self._z0 = roughness_length
-        self._P0 = reference_pressure
         self._b = stability_constant
         self._c_star_m = louis_c_star_momentum
         self._c_star_h = louis_c_star_heat
@@ -286,7 +284,9 @@ class StableBoundaryLayer(Stepper):
             k=get_constant('von_karman_constant', 'dimensionless'),
             Lv=condensible.Lv,
             eps_v=condensible.Rv / rd - 1.0,
-            z0=self._z0, P0=self._P0, b=self._b, c_star_m=self._c_star_m,
+            z0=self._z0,
+            # Cancels out of the Richardson numbers; read so no constant is a keyword.
+            P0=get_constant('reference_air_pressure', 'Pa'), b=self._b, c_star_m=self._c_star_m,
             c_star_h=self._c_star_h, R=self._R, lam=self._lam, gust=self._gust,
             s_min=self._s_min,
         )
