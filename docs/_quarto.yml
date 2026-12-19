@@ -70,6 +70,7 @@ website:
         - user-guide/naming.qmd
         - user-guide/memory_management.qmd
         - user-guide/column-ensembles.qmd
+        - user-guide/debugging_blowups.qmd
         - section: "Components"
           contents:
             - user-guide/rrtmg_clouds.qmd
