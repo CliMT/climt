@@ -44,8 +44,8 @@ class SecondBEST(Stepper):
         "evaporation_rate": {"dims": ["*"], "units": "m s^-1"},
         "surface_albedo_for_direct_shortwave": {"dims": ["*"], "units": "dimensionless"},
         "surface_albedo_for_diffuse_shortwave": {"dims": ["*"], "units": "dimensionless"},
-        "surface_drag_coefficient_for_heat": {"dims": ["*"], "units": "dimensionless"},
-        "surface_drag_coefficient_for_momentum": {"dims": ["*"], "units": "dimensionless"},
+        "surface_drag_coefficient_for_heat_in_air": {"dims": ["*"], "units": "dimensionless"},
+        "surface_drag_coefficient_for_momentum_in_air": {"dims": ["*"], "units": "dimensionless"},
         "air_temperature_at_2m": {"dims": ["*"], "units": "degK"},
         "specific_humidity_at_2m": {"dims": ["*"], "units": "kg/kg"},
         "eastward_wind_at_10m": {"dims": ["*"], "units": "m s^-1"},
@@ -178,8 +178,8 @@ class SecondBEST(Stepper):
             diagnostics["evaporation_rate"][col] = flux["evaporation"]
             diagnostics["surface_albedo_for_direct_shortwave"][col] = albedo["alpha_sw"]
             diagnostics["surface_albedo_for_diffuse_shortwave"][col] = albedo["alpha_sw"]
-            diagnostics["surface_drag_coefficient_for_heat"][col] = drag["C_Dh"]
-            diagnostics["surface_drag_coefficient_for_momentum"][col] = drag["C_Dm"]
+            diagnostics["surface_drag_coefficient_for_heat_in_air"][col] = drag["C_Dh"]
+            diagnostics["surface_drag_coefficient_for_momentum_in_air"][col] = drag["C_Dm"]
 
             # Screen/anemometer-level diagnostics, interpolated between the
             # surface and the lowest model level with the surface-layer's own
