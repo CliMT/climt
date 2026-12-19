@@ -85,7 +85,7 @@ def test_set_constant_before_creation_changes_the_models():
     with pytest.raises(TypeError):
         climt.CodronOcean(sea_water_density=1030.0)  # a physical constant: the registry's
     state = climt.get_default_state([climt.SlabSurface()])
-    assert float(state["sea_water_density"].values.ravel()[0]) == 1025.0
+    assert float(state["surface_material_density"].values.ravel()[0]) == 1025.0
 
 
 def test_ocean_parameters_keep_type_through_replace_and_per_column():
@@ -97,6 +97,6 @@ def test_ocean_parameters_keep_type_through_replace_and_per_column():
     assert type(columns) is OceanParameters and columns.sea_water_density.shape == (3,)
 
 
-def test_default_state_sea_water_density_is_the_registry_value():
+def test_default_slab_density_is_the_registry_sea_water_density():
     state = climt.get_default_state([climt.SlabSurface()])
-    assert float(state["sea_water_density"].values.ravel()[0]) == pytest.approx(1026.0, abs=0)
+    assert float(state["surface_material_density"].values.ravel()[0]) == pytest.approx(1026.0, abs=0)

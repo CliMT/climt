@@ -79,11 +79,6 @@ def build_column_model(state, *, timestep, tendency_components=(), diagnostic_co
                 raise CompileError(
                     "{} couples neighbouring columns; it cannot be used with scenarios, "
                     "whose columns are independent copies".format(type(component).__name__))
-            if getattr(component, "_include_ekman", False):
-                raise CompileError(
-                    "{}: include_ekman=True couples neighbouring columns through the "
-                    "Ekman convergence; it cannot be used with scenarios".format(
-                        type(component).__name__))
         state, columns = _scenario_state(state, scenarios.n)
         replace, grouped = _resolve_parameters(scenarios)
         diagnostic_components = [replace.get(id(c), c) for c in diagnostic_components]

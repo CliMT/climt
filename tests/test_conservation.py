@@ -202,7 +202,7 @@ class SlabSurfaceConservation(SurfaceEnergyConservation):
         C = state["surface_thermal_capacity"].values
         T = state["surface_temperature"].values
         mass = (
-            state["sea_water_density"].values
+            state["surface_material_density"].values
             * state["ocean_mixed_layer_thickness"].values
         )
 

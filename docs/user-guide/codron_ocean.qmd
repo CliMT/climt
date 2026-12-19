@@ -13,10 +13,10 @@ is the one introduced by Codron (2012) and extended with a Sverdrup closure near
 the equator and the GM transport in the Generic-PCM's Dynamical Slab Ocean
 Model (Bhatnagar et al., 2026). The defaults are that paper's Case 7b.
 
-`CodronOcean` replaces `SlabSurface(include_ekman=True)` (see the
-[slab ocean](slab_ocean.qmd) page). That option moves the surface temperature
-with the Ekman flow but has no return flow below it, so equatorial upwelling
-brings up no cold water and the cooling it implies is overstated about 30-fold.
+`CodronOcean` replaces the Ekman option `SlabSurface` once had (removed; see
+the [slab ocean](slab_ocean.qmd) page). That option moved the surface temperature
+with the Ekman flow but had no return flow below it, so equatorial upwelling
+brought up no cold water and the cooling it implied was overstated about 30-fold.
 In `CodronOcean` the return flow runs in the deep layer, so a column that loses
 surface water by Ekman divergence gains deep water from below, and the energy
 of the two layers together is conserved.

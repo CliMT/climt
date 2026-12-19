@@ -525,14 +525,6 @@ def test_grouped_and_per_column_parameters_on_one_component_are_refused():
             cls.per_column_parameters = original
 
 
-def test_slab_surface_with_ekman_refused_with_scenarios():
-    state, kwargs = gmd_column()
-    with pytest.warns(DeprecationWarning):
-        kwargs["tendency_components"][3] = climt.SlabSurface(include_ekman=True)
-    with pytest.raises(climt.CompileError, match="SlabSurface.*Ekman"):
-        climt.build_column_model(state, scenarios=climt.Scenarios(4), **kwargs)
-
-
 @pytest.mark.parametrize("order", [True, False])
 def test_bool_order_is_refused(order):
     state, kwargs = dry_column()

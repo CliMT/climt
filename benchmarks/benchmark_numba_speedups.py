@@ -218,7 +218,6 @@ def bench_slab_surface():
     sh       = _flat('surface_upward_sensible_heat_flux')
     up_soil  = _flat('upward_heat_flux_at_ground_level_in_soil')
     hf_ice   = _flat('heat_flux_into_sea_water_due_to_sea_ice')
-    sw_dens  = _flat('sea_water_density')
     sf_dens  = _flat('surface_material_density')
     hc_soil  = _flat('heat_capacity_of_soil')
     stc      = _flat('surface_thermal_capacity')
@@ -227,8 +226,8 @@ def bench_slab_surface():
     oht      = np.zeros_like(omt)
 
     print(f"\nSlabSurface  ({NCOL} cols, {ITERS} iters)")
-    t_py = wall(lambda: _slab_surface_kernel_np.py_func(sw_down, lw_down, sw_up, lw_up, lh, sh, area_code, up_soil, hf_ice, sw_dens, sf_dens, hc_soil, stc, omt, slt, oht), ITERS)
-    t_nb = wall(lambda: _slab_surface_kernel_np(sw_down, lw_down, sw_up, lw_up, lh, sh, area_code, up_soil, hf_ice, sw_dens, sf_dens, hc_soil, stc, omt, slt, oht), ITERS)
+    t_py = wall(lambda: _slab_surface_kernel_np.py_func(sw_down, lw_down, sw_up, lw_up, lh, sh, area_code, up_soil, hf_ice, sf_dens, hc_soil, stc, omt, slt, oht), ITERS)
+    t_nb = wall(lambda: _slab_surface_kernel_np(sw_down, lw_down, sw_up, lw_up, lh, sh, area_code, up_soil, hf_ice, sf_dens, hc_soil, stc, omt, slt, oht), ITERS)
     report("SlabSurface", t_py, t_nb, ITERS, NCOL)
 
 

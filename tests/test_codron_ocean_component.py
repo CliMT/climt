@@ -120,7 +120,7 @@ def test_pure_slab_matches_slab_surface():
 
     tendencies, _ = slab(state)
     # SlabSurface takes rho and c from the state; give the registry the same.
-    set_constant("density_of_sea_water", float(state["sea_water_density"].values[0, 0]),
+    set_constant("density_of_sea_water", float(state["surface_material_density"].values[0, 0]),
                  "kg m^-3")
     set_constant("heat_capacity_of_sea_water",
                  float(state["surface_thermal_capacity"].values[0, 0]), "J kg^-1 K^-1")

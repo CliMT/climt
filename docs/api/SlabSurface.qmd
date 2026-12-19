@@ -1,10 +1,17 @@
 # SlabSurface { #climt.SlabSurface }
 
 ```python
-SlabSurface(include_ekman=False, equatorial_ekman_cap_latitude=5.0, **kwargs)
+SlabSurface(**kwargs)
 ```
 
 Calculate the surface energy balance.
 
 This component assumes the surface is a slab of possibly
 varying heat capacity, and calculates the surface temperature.
+
+The slab's density is ``surface_material_density`` everywhere (sea
+and land); its default is the registry's ``density_of_sea_water``.
+Make it vary in space to represent other slabs, a swamp for instance.
+Ocean heat transport enters only as the prescribed q-flux
+``ocean_heat_transport_convergence`` on open-ocean cells; use
+``CodronOcean`` for wind-driven transport.

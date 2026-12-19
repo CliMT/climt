@@ -5,6 +5,20 @@ History
 Unreleased
 ----------
 
+* **Removed** — ``SlabSurface``'s Ekman option (``include_ekman``,
+  ``equatorial_ekman_cap_latitude``, the ``ekman_heat_transport_convergence``
+  and ``ekman_pumping`` diagnostics) and the spherical operators only it used
+  (``climt._core.horizontal_operators``). Ocean heat transport enters
+  ``SlabSurface`` only as the prescribed q-flux
+  ``ocean_heat_transport_convergence``; use ``CodronOcean`` for wind-driven
+  transport.
+* **Changed** — ``SlabSurface`` reads one slab density,
+  ``surface_material_density``, in sea and land columns alike (sea columns read
+  ``sea_water_density``, now removed from the registry). Its default is the
+  registry's ``density_of_sea_water``, 1026 kg m⁻³ (was 1000 kg m⁻³), and it can
+  vary in space to represent other slabs, a swamp for instance. A default-built
+  land column's slab, and ``BucketHydrology``'s soil, which read the same field,
+  are 2.6 % heavier.
 * **Changed** — The surface stress has one name, CF's
   ``surface_downward_eastward_stress`` / ``_northward_stress`` (the registry's
   since 2017). ``SimpleBoundaryLayer`` writes it (was ``eastward_wind_stress`` /

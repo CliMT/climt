@@ -92,7 +92,7 @@ def test_net_flux_matches_slab_surface():
     F = acc.mean()["surface_net_downward_heat_flux"]
     slab_F = (
         tend["surface_temperature"].values
-        * state["sea_water_density"].values
+        * state["surface_material_density"].values
         * state["ocean_mixed_layer_thickness"].values
         * state["surface_thermal_capacity"].values
     )

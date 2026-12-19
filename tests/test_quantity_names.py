@@ -56,8 +56,7 @@ def test_boundary_layer_stress_is_what_the_surfaces_read():
     writer = climt.SimpleBoundaryLayer()
     for name in stress:
         assert name in writer.diagnostic_properties
-    for reader in (climt.CodronOcean(), climt.ThicknessDistributionSeaIce(),
-                   climt.SlabSurface(include_ekman=True)):
+    for reader in (climt.CodronOcean(), climt.ThicknessDistributionSeaIce()):
         for name in stress:
             assert name in reader.input_properties, type(reader).__name__
 

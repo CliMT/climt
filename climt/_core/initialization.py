@@ -890,7 +890,7 @@ default_values = {
     },
     "depth_of_slab_surface": {"value": 50.0, "units": "m", "domain": "surface"},
     "surface_material_density": {
-        "value": 1000.0,
+        "constant": "density_of_sea_water",    # the slab's density; vary it for other slabs
         "units": "kg m^-3",
         "domain": "surface",
     },
@@ -994,11 +994,6 @@ default_values = {
         "value": 285.0, "units": "degK", "domain": "land_horizontal"},
     "runoff_rate": {
         "value": 0.0, "units": "m s^-1", "domain": "land_horizontal"},
-    "sea_water_density": {
-        "constant": "density_of_sea_water",    # the registry's value, read when the state is built
-        "units": "kg m^-3",
-        "domain": "ocean_horizontal",
-    },
     "sea_surface_temperature": {
         "value": 300.0,
         "units": "degK",
