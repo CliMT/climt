@@ -470,6 +470,9 @@ def cmd_swap(a):
     os.makedirs(d, exist_ok=True)
     pairs = [] if a.swap == ["none"] else [(int(x.split(":")[0]), x.split(":")[1]) for x in a.swap]
     tag = "_".join(x.replace(":", "") for x in a.swap)
+    if len(tag) > 80:                         # e.g. every band of a 42-band file: keep the name legal
+        import hashlib
+        tag = f"{len(pairs)}pairs_{hashlib.sha1(tag.encode()).hexdigest()[:8]}"
     new = os.path.join(d, f"{a.recipe}_swap_{tag}")
     write_spectral_file(_swap_terms(so, sr, pairs), new)
     res = {lab: _src_fluxes(src, col, path, col["gases"])
