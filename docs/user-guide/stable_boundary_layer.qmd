@@ -11,8 +11,8 @@ the night side of a tidally locked planet, a polar winter or a snowfield on a
 clear night, where [`SimpleBoundaryLayer`](simple_boundary_layer.qmd) can
 disconnect the surface from the atmosphere.
 
-Shijil Amin wrote the scheme for climt in his MS thesis at IISER Pune (2025),
-for TRAPPIST-1e simulations. This component is his scheme with the changes
+Shijil Amin wrote the scheme for climt in an MS thesis at IISER Pune (2025),
+for TRAPPIST-1e simulations. This component is Shijil's scheme with the changes
 listed under [Choices](#choices). Its inputs, outputs and `surface_fluxes`
 modes are the same as `SimpleBoundaryLayer`'s, so one can replace the other.
 
@@ -43,7 +43,7 @@ air above it. The [test below](#test) shows both behaviours in the same column.
 
 ## The scheme
 
-All of the following is in @louis1979parametric; equation numbers are his.
+All of the following is in @louis1979parametric; equation numbers are the paper's.
 
 **Surface.** The surface fluxes of momentum and heat are bulk formulas,
 $\tau = \rho\,C_m\,|\mathbf{v}_1|\,\mathbf{v}_1$ and
@@ -91,15 +91,20 @@ components are diffused with the implicit tridiagonal solver that
 `SimpleBoundaryLayer` uses. In `'bulk'` mode the surface flux depends on the
 unknown lowest-level value, so it goes into the first row of the matrix and is
 implicit as well. The surface-flux diagnostics are computed from the values
-after the solve. As a result, every column budget of enthalpy, water and
-momentum closes to round-off, and the tests check this.
+after the solve. As a result, in `'bulk'` and `'external'` modes every column
+budget of enthalpy, water and momentum closes to round-off, and the tests check
+this. With `surface_fluxes=None` no drag is applied, and the stress diagnostics
+are advisory only: the bulk stress a separate surface component could apply.
+As in `SimpleBoundaryLayer`, the kinetic energy that drag and momentum
+diffusion remove (about $\rho C_m U^3$, of order 1 W m⁻² at 10 m s⁻¹) is not
+returned as heat.
 
 ### A misprint in eq. 24
 
 As printed, eq. 24 reads $(z + \Delta z/z)^{1/3}$. That adds a length to a
 number, so it cannot be right. The bracket has to be
 $\left((z + \Delta z)/z\right)^{1/3}$, which is a pure number, and with it $c$
-has the units eq. 14 needs. Shijil's thesis (its eq. 2.20) and his first code
+has the units eq. 14 needs. Shijil's thesis (its eq. 2.20) and first code
 copied the misprint. Joy Monteiro's revision of May 2026 corrected it, and this
 component uses the corrected form. The term affects only unstable air, so
 night-side results do not depend on it.
@@ -206,7 +211,7 @@ The ceiling column is $H_{\max}$ above, computed from the lowest-level wind of
 each run (with gustiness) and Louis's $b' = 4.7$. The temperature difference
 is in potential temperature.
 
-The runs show three things:
+The runs show four things:
 
 1. **`SimpleBoundaryLayer` disconnects the surface at 2 m/s.** The surface heat
    flux is zero, and the wind at the lowest level is the full 2 m/s, so the
@@ -214,12 +219,20 @@ The runs show three things:
    surface connected: it drags on the wind and draws heat from the air. At
    5 m/s, `SimpleBoundaryLayer` stays connected too.
 2. **Louis's eq. 15 sits on its ceiling at 2 m/s.** It delivers 0.5 W m⁻², which
-   is exactly $H_{\max}$. The long tail delivers 1.5 W m⁻², three times that
-   ceiling, without changing $b$. At 5 m/s the long tail with $b = 9.4$ also
-   delivers more than Louis's form with $b = 1$ (3.4 against 2.4 W m⁻²). The
-   reason is that at large $Ri$, $1/(2b'\sqrt{Ri})$ exceeds $4/Ri^2$ once
-   $Ri > 11$.
-3. **The surface temperature barely moves, and the shear floor matters more
+   is exactly $H_{\max}$ for its lowest-level wind of 1.0 m/s. The long tail
+   delivers 1.5 W m⁻², about twice what Louis's function could give at its own
+   lowest-level wind (1.3 m/s, ceiling 0.8 W m⁻²), without changing $b$. The
+   ceiling column constrains only this row: at 5 m/s no run is near its surface
+   ceiling, and the surface Richardson number is below about 0.5 in every run
+   with Louis's functions.
+3. **At 5 m/s the inversion aloft, not the surface, limits the flux.** The
+   ordering long tail (3.4 W m⁻²) > Louis's form with $b = 1$ (2.4) > Louis's
+   form with $b = 9.4$ (1.2) is the ordering of the three functions at large
+   $Ri$. Between 950 and 700 hPa, with the shear at its floor, $Ri$ is of order
+   several hundred. There the long tail, $1/(2b'\sqrt{Ri})$, is far larger than
+   Louis's $1/(b'Ri)^2$ even with $b' = 0.5$; the two full functions cross at
+   $Ri \approx 8.3$.
+4. **The surface temperature barely moves, and the shear floor matters more
    than the stable function.** The surface balances its own emission against
    the longwave from the air (50 W m⁻²) plus the sensible heat. Each extra
    W m⁻² of sensible heat therefore warms it by only $1/(4\sigma T_s^3)$, about
@@ -240,7 +253,7 @@ there is not established by this test.
 
 | parameter | default | where it comes from |
 |---|---|---|
-| `stable_function` | `'long_tail'` | Louis's eq. 15 caps the heat flux to a cold surface (test, row 2); the long tail matches it near neutral and has no cap |
+| `stable_function` | `'long_tail'` | Louis's eq. 15 caps the heat flux to a cold surface (test, point 2); the long tail matches it near neutral and has no cap |
 | `stability_constant` ($b$) | 9.4 | Louis; $b' = b/2$ |
 | `louis_c_star_momentum`, `louis_c_star_heat` | 7.4, 5.3 | Louis eq. 20 |
 | `neutral_drag_ratio` ($R$) | 0.74 | Louis |
@@ -263,16 +276,16 @@ include Titan).
 - One stable function is used everywhere, with Louis's $b = 9.4$ at the surface
   as well as in the interior. Shijil used $b = 1$ at the surface. Instead, the
   long tail removes the ceiling.
-- His 5 m s⁻¹ floors on the wind and on the wind difference are replaced by a
+- Shijil's 5 m s⁻¹ floors on the wind and on the wind difference are replaced by a
   1 m s⁻¹ gustiness and a shear floor in s⁻¹, both added in quadrature. A floor
   on the wind difference made the background mixing depend on layer thickness,
   and a 5 m s⁻¹ wind floor overstated calm-air exchange.
-- The surface fluxes are implicit. His were explicit, with a 200 W m⁻² cap.
+- The surface fluxes are implicit. Shijil's were explicit, with a 200 W m⁻² cap.
 - Heat and moisture use $C^\ast = 5.3$ and the $1/R$ factor.
 - Diffusivities below 10⁻³ m² s⁻¹ are kept rather than set to zero.
 - $\lambda$ is a parameter.
 
-His original files, thesis notes and the history of these choices are in
+Shijil's original files, thesis notes and the history of these choices are in
 `scripts/experiments/stable_boundary_layer/`.
 
 ## References

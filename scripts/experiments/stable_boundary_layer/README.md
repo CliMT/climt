@@ -97,7 +97,7 @@ Checked against Louis (1979) itself on 19 Dec 2026.
   −5 (unstable) in the surface drag.
 - **The Ri < −5 branch** computes c from `C`, which by then holds the
   unstable value instead of the neutral a².
-- **λ = 100 m** in the code. This is the value Louis used in his experiments.
+- **λ = 100 m** in the code. This is the value Louis used in the paper's experiments.
 
 ## References
 
@@ -125,7 +125,9 @@ argument). Results and interpretation are on the docs page. In brief:
   drag, surface 6 K below the lowest level); every Louis variant keeps it
   connected.
 - Louis's eq. 15 delivers exactly its ceiling at 2 m/s (0.5 W/m2); the long
-  tail delivers 1.5 W/m2 with b = 9.4, and more than Shijil's b = 1 at 5 m/s.
+  tail delivers 1.5 W/m2 with b = 9.4. At 5 m/s the surface is far from any
+  ceiling and the flux is limited by mixing across the inversion aloft, where
+  the long tail beats Shijil's b = 1 (functions cross at Ri ~ 8.3).
 - The surface temperature moves only ~0.85 K per W/m2 of sensible heat; the
   shear floor sets the heat crossing the 950–700 hPa inversion (K ~ s_min^2):
   3e-3 s^-1 warms the surface 4 K over the default 1e-3.
@@ -134,4 +136,9 @@ argument). Results and interpretation are on the docs page. In brief:
 A first version held the wind uniform each step, which removes the shear drag
 builds; all schemes then gave ~173 K with mixing aloft from the floor alone.
 Its output is kept in `debug_data/stable_boundary_layer/v1_held_wind/`.
+
+After the final review, eq. 24 takes the lower level's height (it had taken
+the interface midpoint). The ten runs were repeated: no number changed (the
+night-side columns are stable throughout, and eq. 24 acts only in unstable
+air). The midpoint runs are in `debug_data/stable_boundary_layer/v2_midpoint_eq24/`.
 
