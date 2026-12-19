@@ -6,11 +6,18 @@ They are committed here unchanged, as they were found in an untracked,
 git-ignored folder (`debug_data/scripts/examples/`, last edited 13–14 May
 2026). They are not yet a climt component.
 
-- `shijilBL.py`: `StableBoundaryLayer`, 13 May 2026. It uses an older
+- `shijil_original_component.py`: Shijil's original component, as handed
+  over (file dated 8 Jun 2025; written to sit in climt as
+  `climt/_components/stable_boundary_layer/component.py`, beside the simple
+  boundary layer, which it was built from). This is the reference version.
+- `shijilBL.py`: `StableBoundaryLayer`, 13 May 2026, Joy's later revision:
+  it fixes the eq. 24 typo, follows the active condensible, and makes the
+  wind floor a parameter (`wind_threshold`). It uses an older
   condensible API (`CondensibleParams`, `get_condensible_params`,
   `_sat_vap_pressure`) that no longer exists, so it doesn't import on develop.
-- `ShijilBL_copy.py`: the 14 May variant, water only (Bolton saturation,
-  hard-coded 0.608).
+- `ShijilBL_copy.py`: the original with 10 lines changed (absolute import,
+  prints commented out, `float()` on the time step). Water only (Bolton
+  saturation, hard-coded 0.608).
 - `earth_radiative_convective_shijilBL.py`, `titan_radiative_convective_shijilBL.py`:
   column drivers. They use the old `picket_fence` module name (now CORK).
 
@@ -23,6 +30,26 @@ number exceeds its critical value. The surface then loses heat with nothing to
 replace it. Its diffusivity is also confined to a boundary layer of diagnosed
 height, so the whole boundary layer can also lose contact with the free
 atmosphere.
+
+## Shijil's notes on using it (handover note)
+
+- It is built on the simple boundary layer's template and is used the same
+  way. The physics is Louis (1979); thesis Sect. 2.2 discusses the
+  differences.
+- In the stable regime the diffusivity drops off very fast with Ri (thesis
+  Fig. 2.3) with Louis's constants. A slightly unstable layer gets far more
+  diffusivity than a slightly stable one. The constants can be tuned to make
+  the curve gentler.
+- Stability is computed layer by layer (a Richardson number per layer), not
+  once per column.
+- No critical Richardson number sets the boundary-layer top. The
+  diffusivity just tapers off with height.
+- Wind speed in each layer and the wind difference between layers are
+  floored, at 5 m/s in the original, to keep runs stable in an optically
+  thin atmosphere. A floor that high weakens the effect of shear. Choose it
+  from the typical winds and shear of the atmosphere being modelled.
+- Also in the original, not in the note: diffusivities below 1e-3 m² s⁻¹
+  are set to zero.
 
 ## The formulation (thesis Ch. 2)
 
@@ -49,7 +76,9 @@ Checked against Louis (1979) itself on 19 Dec 2026.
   The term (z + Δz/z) adds a length to a dimensionless ratio. The intended
   term is ((z + Δz)/z)^(1/3), the free-atmosphere analogue of the
   (z/z₀)^(1/3) in eq. 18, with z₀ → z and z → z + Δz. The thesis copies the
-  misprint (eq. 2.20). The code uses the corrected form. Keep the corrected
+  misprint (eq. 2.20), and so does Shijil's original code
+  (`z_int + del_z/z_int`). Joy's 13 May revision (`shijilBL.py`) corrects
+  it. Keep the corrected
   form, and say so in the component's docstring.
 - **c at the surface.** Louis eq. 20 is c = C* a² b (z/z₀)^(1/2), with
   C* = 7.4 for momentum and 5.3 for heat and moisture. The code matches it
