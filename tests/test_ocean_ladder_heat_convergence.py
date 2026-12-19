@@ -88,7 +88,7 @@ def test_climatology_over_chosen_years(tmp_path):
     assert mean == pytest.approx(annual, rel=1e-6)
 
     clim = MonthlyClimatology(str(out), "ocean_mixed_layer_heat_convergence",
-                              "prescribed_ocean_heat_convergence", "W m^-2")
+                              "ocean_heat_transport_convergence", "W m^-2")
     assert clim.latitude.shape == (NY,)
 
 

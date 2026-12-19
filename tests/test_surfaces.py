@@ -666,9 +666,9 @@ def test_prescribed_every_call(tmp_path):
             times.append(time)
             return super(Recording, self).__call__(time, state)
 
-    clim = Recording(path, "q", "prescribed_ocean_heat_convergence", "W m^-2")
+    clim = Recording(path, "q", "ocean_heat_transport_convergence", "W m^-2")
     surface = CoupledSurface([Surface(component, "sea", prescribed={
-        "prescribed_ocean_heat_convergence": clim})])
+        "ocean_heat_transport_convergence": clim})])
     state.update(surface.prime(state, recompute=True))
     start = state["time"]
     expected = expected_bulk(state)
@@ -686,12 +686,12 @@ class PrescribedDiagnostic(sympl.DiagnosticComponent):
 
     input_properties = {
         "area_type": {"dims": ["lat", "lon"], "units": "dimensionless"},
-        "prescribed_ocean_heat_convergence": {"dims": ["lat", "lon"], "units": "W m^-2"},
+        "ocean_heat_transport_convergence": {"dims": ["lat", "lon"], "units": "W m^-2"},
     }
     diagnostic_properties = {"surface_temperature": {"dims": ["lat", "lon"], "units": "degK"}}
 
     def array_call(self, state):
-        return {"surface_temperature": 300.0 + state["prescribed_ocean_heat_convergence"]}
+        return {"surface_temperature": 300.0 + state["ocean_heat_transport_convergence"]}
 
 
 def test_prescribed_diagnostic_at_middle_of_step(tmp_path):
@@ -704,9 +704,9 @@ def test_prescribed_diagnostic_at_middle_of_step(tmp_path):
             times.append(time)
             return super(Recording, self).__call__(time, state)
 
-    clim = Recording(path, "q", "prescribed_ocean_heat_convergence", "W m^-2")
+    clim = Recording(path, "q", "ocean_heat_transport_convergence", "W m^-2")
     surface = CoupledSurface([Surface(PrescribedDiagnostic(), "sea", prescribed={
-        "prescribed_ocean_heat_convergence": clim})])
+        "ocean_heat_transport_convergence": clim})])
     start = state["time"]
     out = surface.prime(state, recompute=True)
     np.testing.assert_array_equal(values(out["surface_temperature"]), 305.0)
@@ -952,9 +952,9 @@ def test_prescribed_reaches_component(tmp_path):
             times.append(time)
             return super(Recording, self).__call__(time, state)
 
-    clim = Recording(path, "q", "prescribed_ocean_heat_convergence", "W m^-2")
+    clim = Recording(path, "q", "ocean_heat_transport_convergence", "W m^-2")
     surface = CoupledSurface([Surface(component, "sea", interval=HOUR, prescribed={
-        "prescribed_ocean_heat_convergence": clim})])
+        "ocean_heat_transport_convergence": clim})])
     state.update(surface.prime(state, recompute=True))
     start = state["time"]
     ts0 = values(state["surface_temperature"]).copy()

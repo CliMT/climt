@@ -43,13 +43,11 @@ def test_ekman_pumping_from_wind_stress_curl():
     assert not np.any(np.isnan(tend["surface_temperature"].values))
 
 
-def test_ocean_heat_transport_convergence_reports_total_with_ekman():
-    # Fix (final review): ocean_heat_transport_convergence must report the
-    # TOTAL (prescribed q-flux + Ekman) actually applied to sea cells when
-    # include_ekman=True, not just echo the prescribed input. This locks
-    # that behavior: with a nonzero prescribed q-flux AND a nonzero Ekman
-    # contribution (from a wind-stress curl), the diagnostic must equal
-    # prescribed + ekman_heat_transport_convergence pointwise.
+def test_applied_q_flux_is_input_plus_ekman_and_input_is_not_overwritten():
+    # The q-flux applied to sea cells is the input plus
+    # ekman_heat_transport_convergence. SlabSurface used to report that total
+    # under the input's own name; merging diagnostics into the state then
+    # added the Ekman term again on every step.
     sympl.set_backend(sympl.DataArrayBackend())
     with pytest.warns(DeprecationWarning):
         slab = SlabSurface(include_ekman=True)
@@ -60,15 +58,18 @@ def test_ocean_heat_transport_convergence_reports_total_with_ekman():
     state["surface_downward_northward_stress"].values[:] = 0.0
     prescribed = 15.0
     state["ocean_heat_transport_convergence"].values[:] = prescribed
-    _, diag = slab(state)
+    tend, diag = slab(state)
+    assert "ocean_heat_transport_convergence" not in diag
 
     ekman_conv = diag["ekman_heat_transport_convergence"].values
     assert np.any(ekman_conv != 0.0)  # sanity: Ekman actually contributes here
 
-    np.testing.assert_allclose(
-        diag["ocean_heat_transport_convergence"].values,
-        prescribed + ekman_conv,
-    )
+    # The same tendency as a slab without Ekman given prescribed + Ekman.
+    plain = SlabSurface()
+    state["ocean_heat_transport_convergence"].values[:] = prescribed + ekman_conv
+    tend_plain, _ = plain(state)
+    np.testing.assert_allclose(tend["surface_temperature"].values,
+                               tend_plain["surface_temperature"].values, rtol=1e-12)
 
 
 def test_ekman_zero_curl_gives_zero_pumping():

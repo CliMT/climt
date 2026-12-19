@@ -352,9 +352,9 @@ ocean = climt.CoupledSurface(
     climt.CodronOcean(ekman=False, gent_mcwilliams=False, diffusion=False,
                       convective_adjustment=False, minimum_temperature=271.35,
                       prescribed_heat_convergence=True),
-    prescribed={"prescribed_ocean_heat_convergence": climt.MonthlyClimatology(
+    prescribed={"ocean_heat_transport_convergence": climt.MonthlyClimatology(
         "heat_convergence.nc", "ocean_mixed_layer_heat_convergence",
-        "prescribed_ocean_heat_convergence", "W m^-2")})
+        "ocean_heat_transport_convergence", "W m^-2")})
 ```
 
 and the loop that drives any of them:

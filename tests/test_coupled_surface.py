@@ -388,9 +388,9 @@ def test_prescribed_field_reaches_component(tmp_path):
             times.append(time)
             return super(Recording, self).__call__(time, state)
 
-    clim = Recording(path, "q", "prescribed_ocean_heat_convergence", "W m^-2")
+    clim = Recording(path, "q", "ocean_heat_transport_convergence", "W m^-2")
     ocean = CoupledSurface(component, interval=HOUR,
-                           prescribed={"prescribed_ocean_heat_convergence": clim})
+                           prescribed={"ocean_heat_transport_convergence": clim})
     start = state["time"]
     for _ in range(6):
         set_forcing(state, 40.0)
@@ -411,9 +411,9 @@ def test_land_values_do_not_leak(tmp_path, bad):
         if bad_value is not None:
             monthly[:, ~sea] = bad_value
         path = write_climatology(tmp_path / "q{}.nc".format(bad_value), state, monthly)
-        clim = MonthlyClimatology(path, "q", "prescribed_ocean_heat_convergence", "W m^-2")
+        clim = MonthlyClimatology(path, "q", "ocean_heat_transport_convergence", "W m^-2")
         ocean = CoupledSurface(component, interval=HOUR,
-                               prescribed={"prescribed_ocean_heat_convergence": clim})
+                               prescribed={"ocean_heat_transport_convergence": clim})
         for k in range(1, 7):
             _codron_forcing(state, k)
             if bad_value is not None:
@@ -445,10 +445,10 @@ def test_non_finite_prescribed_on_sea_raises(tmp_path):
     monthly = np.full((12,) + values(state["latitude"]).shape, 25.0)
     monthly[:, 3, 4] = np.nan
     path = write_climatology(tmp_path / "q.nc", state, monthly)
-    clim = MonthlyClimatology(path, "q", "prescribed_ocean_heat_convergence", "W m^-2")
+    clim = MonthlyClimatology(path, "q", "ocean_heat_transport_convergence", "W m^-2")
     ocean = CoupledSurface(component, interval=HOUR,
-                           prescribed={"prescribed_ocean_heat_convergence": clim})
-    with pytest.raises(ValueError, match="prescribed_ocean_heat_convergence"):
+                           prescribed={"ocean_heat_transport_convergence": clim})
+    with pytest.raises(ValueError, match="ocean_heat_transport_convergence"):
         for _ in range(6):
             set_forcing(state, 40.0)
             advance(state, ocean)
@@ -470,7 +470,7 @@ def test_monthly_climatology_mean_preserving_and_wraps(tmp_path):
     monthly = (60.0 * np.cos(2 * np.pi * (month + 0.5) / 12 + np.radians(lat)[None])
                + rng.normal(0.0, 5.0, (12,) + lat.shape))
     path = write_climatology(tmp_path / "q.nc", state, monthly)
-    clim = MonthlyClimatology(path, "q", "prescribed_ocean_heat_convergence", "W m^-2")
+    clim = MonthlyClimatology(path, "q", "ocean_heat_transport_convergence", "W m^-2")
     clim.check_grid(state)
 
     # The interpolant is linear between a month edge and its mid-month, so the
@@ -511,20 +511,20 @@ def test_monthly_climatology_rejects_wrong_grid(tmp_path):
     small = atmosphere_state(nx=16, ny=8)
     monthly = np.zeros((12,) + values(small["latitude"]).shape)
     path = write_climatology(tmp_path / "q.nc", small, monthly)
-    clim = MonthlyClimatology(path, "q", "prescribed_ocean_heat_convergence", "W m^-2")
+    clim = MonthlyClimatology(path, "q", "ocean_heat_transport_convergence", "W m^-2")
     big = atmosphere_state(nx=32, ny=16)
     with pytest.raises(ValueError, match="grid"):
         clim(big["time"], big)
     with pytest.raises(ValueError, match="grid"):
         CoupledSurface(slab(prescribed_heat_convergence=True),
-                       prescribed={"prescribed_ocean_heat_convergence": clim})(big)
+                       prescribed={"ocean_heat_transport_convergence": clim})(big)
 
 
 def test_monthly_climatology_converts_units(tmp_path):
     state = atmosphere_state(nx=16, ny=8)
     monthly = np.full((12,) + values(state["latitude"]).shape, 0.025)
     path = write_climatology(tmp_path / "q.nc", state, monthly, units="kW m^-2")
-    clim = MonthlyClimatology(path, "q", "prescribed_ocean_heat_convergence", "W m^-2")
+    clim = MonthlyClimatology(path, "q", "ocean_heat_transport_convergence", "W m^-2")
     np.testing.assert_allclose(clim(datetime(2001, 5, 3)), 25.0, rtol=1e-12)
 
 
@@ -568,7 +568,7 @@ def test_monthly_climatology_float32_grid(tmp_path):
         ds = xr.Dataset({"q": (("month", "lat", "lon"), monthly)},
                         coords={"month": np.arange(1, 13), "lat": coords[0], "lon": coords[1]})
         ds["q"].attrs["units"] = "W m^-2"
-        clim = MonthlyClimatology(ds, "q", "prescribed_ocean_heat_convergence", "W m^-2")
+        clim = MonthlyClimatology(ds, "q", "ocean_heat_transport_convergence", "W m^-2")
         if ok:
             clim.check_grid(state)
         else:

@@ -112,8 +112,9 @@ class CodronOcean(Stepper):
                 is reported as ``ocean_freezing_floor_heat_flux``. None
                 (default) applies no floor.
             prescribed_heat_convergence (bool): Read the input
-                ``prescribed_ocean_heat_convergence`` (W m^-2) and add it to
-                the mixed layer with the surface flux.
+                ``ocean_heat_transport_convergence`` (W m^-2), the prescribed
+                q-flux (the name ``SlabSurface`` reads), and add it to the
+                mixed layer with the surface flux.
         """
         self._params = OceanParameters(
             mixed_layer_depth=float(mixed_layer_depth),
@@ -142,7 +143,7 @@ class CodronOcean(Stepper):
         if self._prescribed:
             self.input_properties = dict(
                 self.input_properties,
-                prescribed_ocean_heat_convergence=_field("W m^-2"))
+                ocean_heat_transport_convergence=_field("W m^-2"))
         self._grid = None
         self._grid_key = None
         self._jax_grid = None
@@ -203,7 +204,7 @@ class CodronOcean(Stepper):
         }
         if self._prescribed:
             forcing["prescribed_heat_convergence"] = ocean(
-                "prescribed_ocean_heat_convergence")
+                "ocean_heat_transport_convergence")
         ts, td, diags = ocean_step(ocean("surface_temperature"),
                                    ocean("deep_ocean_temperature"),
                                    forcing, grid, self._params, dt)
@@ -253,7 +254,7 @@ class CodronOcean(Stepper):
         }
         if self._prescribed:
             forcing["prescribed_heat_convergence"] = ocean(
-                "prescribed_ocean_heat_convergence")
+                "ocean_heat_transport_convergence")
         ts, td, diags = ocean_step_jax(ocean("surface_temperature"),
                                        ocean("deep_ocean_temperature"),
                                        forcing, jgrid, self._params, dt)

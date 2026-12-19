@@ -189,10 +189,10 @@ def test_land_values_do_not_leak(bad):
 
 def test_component_prescribed_input_and_diagnostics():
     ocean = CodronOcean(prescribed_heat_convergence=True, minimum_temperature=271.35)
-    assert "prescribed_ocean_heat_convergence" in ocean.input_properties
-    assert "prescribed_ocean_heat_convergence" not in CodronOcean().input_properties
+    assert "ocean_heat_transport_convergence" in ocean.input_properties
+    assert "ocean_heat_transport_convergence" not in CodronOcean().input_properties
     state = climt.get_default_state([ocean], grid_state=climt.get_grid(nx=16, ny=8))
-    state["prescribed_ocean_heat_convergence"].values[:] = 30.0
+    state["ocean_heat_transport_convergence"].values[:] = 30.0
     diags, _ = ocean(state, timedelta(hours=1))
     assert "ocean_mixed_layer_heat_convergence" in diags
     assert "ocean_freezing_floor_heat_flux" in diags
@@ -232,7 +232,7 @@ def _slab_component_state(q):
     state["surface_net_downward_heat_flux"].values[:] = 0.0
     state["surface_temperature"].values[:] = 285.0
     state["deep_ocean_temperature"].values[:] = 280.0
-    state["prescribed_ocean_heat_convergence"].values[:] = q(state)
+    state["ocean_heat_transport_convergence"].values[:] = q(state)
     return ocean, state, area == "sea"
 
 
@@ -272,7 +272,7 @@ def test_component_prescribed_land_values_do_not_leak(bad):
     ocean, state, sea = _slab_component_state(lambda s: 30.0)
     ref, _, _ = _component_step(ocean, state)
     ocean, state, sea = _slab_component_state(lambda s: 30.0)
-    values = state["prescribed_ocean_heat_convergence"].values
+    values = state["ocean_heat_transport_convergence"].values
     values[~sea] = bad
     dts, diags, _ = _component_step(ocean, state)
     assert np.all(np.isfinite(dts[sea]))

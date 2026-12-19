@@ -5,6 +5,18 @@ History
 Unreleased
 ----------
 
+* **Fixed** — ``SlabSurface(include_ekman=True)`` reported the total q-flux
+  (prescribed + Ekman) under its input's own name,
+  ``ocean_heat_transport_convergence``. Merged into the state, it replaced the
+  input, so the Ekman term was added again on every step (15 → 4717 → 9418 W m⁻²
+  over three steps at the worst cell of a test grid). That diagnostic is
+  removed: the applied q-flux is the input plus
+  ``ekman_heat_transport_convergence``.
+* **Changed** — ``CodronOcean(prescribed_heat_convergence=True)`` and
+  ``CoupledSurface`` read the prescribed q-flux as
+  ``ocean_heat_transport_convergence``, the name ``SlabSurface`` has read since
+  July 2026 (was ``prescribed_ocean_heat_convergence``, removed from the
+  registry).
 * **Changed** — Physical constants are no longer constructor arguments.
   ``SimpleBoundaryLayer`` reads ``von_karman_constant`` from the registry (0.4,
   as before), and ``BucketHydrology`` reads ``latent_heat_of_vaporization``

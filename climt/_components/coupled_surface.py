@@ -43,7 +43,7 @@ class MonthlyClimatology(object):
         path (str or xarray.Dataset): The netCDF file (or an open dataset).
         variable (str): Name of the variable in the file.
         field_name (str): The quantity it supplies, e.g.
-            ``"prescribed_ocean_heat_convergence"``; used in messages.
+            ``"ocean_heat_transport_convergence"``; used in messages.
         units (str): Units of the values returned. The file's ``units``
             attribute, if present, is converted to these.
     """
@@ -403,8 +403,8 @@ def _layer_closure(params, before, after, mask, weights, dt):
     ``deep_ocean_temperature`` before the step (float64); ``after(name)``
     returns a field after the step as float64 (the step's inputs included),
     or None if the step has no such field. ``F`` is
-    ``surface_net_downward_heat_flux``; ``Q`` (``prescribed_ocean_heat_
-    convergence``) and the floor (``ocean_freezing_floor_heat_flux``) are
+    ``surface_net_downward_heat_flux``; ``Q`` (``ocean_heat_transport_
+    convergence``, the prescribed q-flux) and the floor (``ocean_freezing_floor_heat_flux``) are
     added if present. ``params`` gives density, heat capacity and layer
     depths (``CodronOcean._params``).
     """
@@ -415,7 +415,7 @@ def _layer_closure(params, before, after, mask, weights, dt):
         + float(params.deep_layer_depth)
         * (after("deep_ocean_temperature") - before["deep_ocean_temperature"])) / dt
     supplied = after("surface_net_downward_heat_flux")
-    for name in ("prescribed_ocean_heat_convergence", "ocean_freezing_floor_heat_flux"):
+    for name in ("ocean_heat_transport_convergence", "ocean_freezing_floor_heat_flux"):
         value = after(name)
         if value is not None:
             supplied = supplied + value

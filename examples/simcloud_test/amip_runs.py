@@ -877,7 +877,7 @@ def build_ocean(choice, sst_dataset, heat_convergence=None):
         'data': lambda: Surface(DataOcean(sst_dataset=sst_dataset, compute_fluxes=False), 'sea'),
         'slab': lambda: Surface(CodronOcean(ekman=False, gent_mcwilliams=False, diffusion=False, convective_adjustment=False, minimum_temperature=271.35), 'sea', interval=OCEAN_COUPLING_INTERVAL),
         'codron': lambda: Surface(CodronOcean(minimum_temperature=271.35), 'sea', interval=OCEAN_COUPLING_INTERVAL),
-        'slab-fixed': lambda: Surface(CodronOcean(ekman=False, gent_mcwilliams=False, diffusion=False, convective_adjustment=False, minimum_temperature=271.35, prescribed_heat_convergence=True), 'sea', interval=OCEAN_COUPLING_INTERVAL, prescribed={'prescribed_ocean_heat_convergence': MonthlyClimatology(heat_convergence, 'ocean_mixed_layer_heat_convergence', 'prescribed_ocean_heat_convergence', 'W m^-2')}),
+        'slab-fixed': lambda: Surface(CodronOcean(ekman=False, gent_mcwilliams=False, diffusion=False, convective_adjustment=False, minimum_temperature=271.35, prescribed_heat_convergence=True), 'sea', interval=OCEAN_COUPLING_INTERVAL, prescribed={'ocean_heat_transport_convergence': MonthlyClimatology(heat_convergence, 'ocean_mixed_layer_heat_convergence', 'ocean_heat_transport_convergence', 'W m^-2')}),
     }[choice]()
 
 

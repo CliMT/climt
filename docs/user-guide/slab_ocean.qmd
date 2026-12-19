@@ -70,10 +70,11 @@ registered default of `0.0 W m⁻²`, so leaving it untouched recovers the plain
 slab ocean. You can prescribe it from a diagnosed climatology, or let
 `SlabSurface` compute an Ekman contribution for you (below).
 
-The applied value is echoed back as the `ocean_heat_transport_convergence`
-diagnostic. When `include_ekman=True`, this diagnostic reports the **total**
-(prescribed + Ekman) actually applied, so a user closing the surface energy
-budget from that single diagnostic gets the right number.
+`CodronOcean(prescribed_heat_convergence=True)` reads the same field. When
+`include_ekman=True`, the q-flux applied is `ocean_heat_transport_convergence`
+plus the `ekman_heat_transport_convergence` diagnostic. (`SlabSurface` used to
+report this total under the input's own name, which replaced the input when
+diagnostics were merged into the state, adding the Ekman term again every step.)
 
 ## Ekman energy transport
 
@@ -155,8 +156,8 @@ proxy, not a textbook-exact vertical velocity.
 
 Only open-ocean (`sea`, not `sea_ice`) cells receive the Ekman convergence,
 matching the q-flux masking. The Ekman-only value is reported separately as the
-`ekman_heat_transport_convergence` diagnostic, while
-`ocean_heat_transport_convergence` reports prescribed + Ekman combined.
+`ekman_heat_transport_convergence` diagnostic; add it to the input
+`ocean_heat_transport_convergence` for the total.
 
 ## Constructor
 
@@ -204,7 +205,6 @@ so the default configuration is byte-for-byte backward compatible.
 |------|----------|------|-------|
 | tendency | `surface_temperature` | `[*]` | `degK s^-1` |
 | diag | `depth_of_slab_surface` | `[*]` | `m` |
-| diag | `ocean_heat_transport_convergence` | `[*]` | `W m^-2` (total q-flux applied) |
 | diag (Ekman) | `ekman_heat_transport_convergence` | `[*]` | `W m^-2` |
 | diag (Ekman) | `ekman_pumping` | `[*]` | `m s^-1` |
 
