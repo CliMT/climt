@@ -5,6 +5,15 @@ History
 Unreleased
 ----------
 
+* **Changed** — Gas molar masses have one value. ``CLIMT_CONSTANTS`` holds
+  ``molar_mass_of_water_vapor``, ``_carbon_dioxide``, ``_ozone``, ``_methane``,
+  ``_nitrous_oxide``, ``_oxygen`` and Earth's ``molar_mass_of_dry_air``, so they
+  are registered on import; profiles no longer restate the gases' (their
+  ``[gas_species]`` sections are gone) and state only their dry air's. CORK
+  reads them from the registry (``cork.common.molar_mass_ratio``) instead of its
+  own table, so on another planet it converts mole fractions with that planet's
+  dry-air molar mass (it used Earth's 28.970 g mol⁻¹ everywhere). Earth results
+  do not move. SOCRATES drops its fallback for a missing dry-air molar mass.
 * **Changed** — The model top's pressure is part of the grid, not a constant.
   ``get_grid(p_toa_in_Pa=20.0)`` builds the grid with it, and
   ``HybridSigmaPressureDiagnosticComponent`` and ``DcmipInitialConditions``

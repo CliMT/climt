@@ -287,7 +287,7 @@ species' own name; for methane:
 
 | TOML key (`[condensible_properties]`, methane shown) | stated or derived |
 |---|---|
-| `molar_mass_of_methane` (`[gas_species]`) | stated; gives `gas_constant_of_methane_vapor` = $R^*/M$ |
+| `molar_mass_of_methane` (the registry's, not the profile's) | registered; gives `gas_constant_of_methane_vapor` = $R^*/M$ |
 | `latent_heat_of_vaporization_of_methane` | stated, at `latent_heat_reference_temperature_of_methane` ($T_L$; defaults to the freezing temperature) |
 | `heat_capacity_of_methane_vapor_at_constant_pressure`, `heat_capacity_of_liquid_methane` | stated ($c_{pv}$, $c_l$) |
 | `saturation_reference_temperature_of_methane`, `saturation_reference_pressure_of_methane` | stated ($T_r$, $p_r$); required by `rankine_kirchhoff` |

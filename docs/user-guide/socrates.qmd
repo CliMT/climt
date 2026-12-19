@@ -127,9 +127,8 @@ $$
 
 where $q$ is `specific_humidity` (kg H₂O / kg moist air), $M_i$ is the species
 molar mass from SOCRATES's `gas_list_pcf.F90`, and $M_{\text{dry}}$ is
-`molar_mass_of_dry_air` (g mol⁻¹) from the active atmospheric-properties profile
-(falling back to `28.970` g mol⁻¹ when `gas_constant_of_dry_air == 287.0` J kg⁻¹ K⁻¹,
-or $(R_{\text{univ}} / R_{\text{dry}}) \times 1000$). If any converted mass
+`molar_mass_of_dry_air` (g mol⁻¹) from the registry (Earth's 28.970 g mol⁻¹
+unless a profile sets another). If any converted mass
 fraction exceeds `1.0` — for instance, running a pure-CO₂ atmosphere while
 Earth's `molar_mass_of_dry_air` is still active — `climt` raises a `ValueError`
 instructing you to call `load_atmospheric_properties()`.

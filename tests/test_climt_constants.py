@@ -100,3 +100,32 @@ def test_ocean_parameters_keep_type_through_replace_and_per_column():
 def test_default_slab_density_is_the_registry_sea_water_density():
     state = climt.get_default_state([climt.SlabSurface()])
     assert float(state["surface_material_density"].values.ravel()[0]) == pytest.approx(1026.0, abs=0)
+
+
+def test_no_profile_restates_a_gas_molar_mass():
+    # A gas's molar mass is the same on every planet: CLIMT_CONSTANTS holds it
+    # and no profile repeats it. A profile states only its dry air's.
+    import pathlib
+    import tomllib
+    gases = [n for n in CLIMT_CONSTANTS
+             if n.startswith("molar_mass_of_") and n != "molar_mass_of_dry_air"]
+    folder = pathlib.Path(climt.__file__).parent / "_data" / "atmospheric_properties"
+    for path in folder.glob("*.toml"):
+        raw = tomllib.loads(path.read_text())
+        stated = {key for section in raw.values() if isinstance(section, dict)
+                  for key in section}
+        assert not stated.intersection(gases), path.name
+
+
+def test_cork_reads_molar_masses_from_the_registry():
+    from climt._components.cork import common
+    assert not hasattr(common, "MOLAR_MASS")
+    earth = common.molar_mass_ratio("co2")
+    assert earth == pytest.approx(44.010 / 28.970, rel=1e-12)
+    climt.load_atmospheric_properties("mars")
+    try:
+        assert common.molar_mass_ratio("co2") == pytest.approx(44.010 / 43.34, rel=1e-12)
+    finally:
+        climt.reset_atmospheric_properties()
+    with pytest.raises(KeyError, match="no molar mass"):
+        common.molar_mass_ratio("xenon")

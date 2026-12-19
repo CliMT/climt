@@ -35,6 +35,15 @@ CLIMT_CONSTANTS = {
     # component read). With reference_air_pressure it sets the reference air
     # density that carries Emanuel's fall speeds to other planets.
     "reference_air_temperature": (288.15, "degK"),
+    # Molar masses of the gases: the same on every planet, so no profile
+    # restates them. A profile states its own dry air's (Earth's here).
+    "molar_mass_of_dry_air": (28.970, "g/mol"),
+    "molar_mass_of_water_vapor": (18.015, "g/mol"),
+    "molar_mass_of_carbon_dioxide": (44.010, "g/mol"),
+    "molar_mass_of_ozone": (47.998, "g/mol"),
+    "molar_mass_of_methane": (16.043, "g/mol"),
+    "molar_mass_of_nitrous_oxide": (44.013, "g/mol"),
+    "molar_mass_of_oxygen": (31.998, "g/mol"),
 }
 
 

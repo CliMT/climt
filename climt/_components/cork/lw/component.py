@@ -4,8 +4,7 @@ from sympl import TendencyComponent, get_constant
 from climt._core.jax_support import is_jax_array, require_x64
 
 from ..common import (
-    MOLAR_MASS,
-    MOLAR_MASS_DRY_AIR,
+    molar_mass_ratio,
     compute_column_amount,
     compute_heating_rate,
 )
@@ -305,7 +304,7 @@ class CorkLongwaveRadiation(TendencyComponent):
                 q_h2o = state["h2o"].reshape(nlev, -1)  # kg/kg (specific humidity)
                 one = np.ones_like(q_h2o)
                 gas_amounts[0, :, :] = compute_column_amount(one, p_int_flat, g)
-                M_H2O = MOLAR_MASS["h2o"] / MOLAR_MASS_DRY_AIR  # ratio (dimensionless)
+                M_H2O = molar_mass_ratio("h2o")
                 # x_H2O = (q/M_H2O) / (q/M_H2O + (1-q)/M_dry); express as
                 # x = q / (q + (1-q) * M_H2O/M_dry) in mass-ratio form.
                 h2o_vmr = q_h2o / np.maximum(
@@ -318,8 +317,7 @@ class CorkLongwaveRadiation(TendencyComponent):
                 for ig, gas in enumerate(self._gas_names):
                     q_gas_flat = state[gas].reshape(nlev, -1)
                     if gas != "h2o":
-                        M_gas = MOLAR_MASS.get(gas, MOLAR_MASS_DRY_AIR)
-                        q_gas_flat = q_gas_flat * (M_gas / MOLAR_MASS_DRY_AIR)
+                        q_gas_flat = q_gas_flat * molar_mass_ratio(gas)
                     gas_amounts[ig, :, :] = compute_column_amount(
                         q_gas_flat, p_int_flat, g
                     )
@@ -448,6 +446,7 @@ class CorkLongwaveRadiation(TendencyComponent):
         sigma = get_constant("stefan_boltzmann_constant", "W/m^2/K^4")
         g = get_constant("gravitational_acceleration", "m/s^2")
         cpd = get_constant("heat_capacity_of_dry_air_at_constant_pressure", "J/kg/K")
+        h2o_ratio = molar_mass_ratio("h2o")
 
         T = jnp.asarray(state["T"])
         orig_shape_T = T.shape
@@ -467,7 +466,7 @@ class CorkLongwaveRadiation(TendencyComponent):
 
         tendency, up_broad, down_broad, up_band, down_band, tau = cork_lw_jax(
             T_flat, p_flat, p_int_flat, T_surf_flat, h2o, co2,
-            emissivity, tau_cloud, self._jax_table, sigma, g, cpd,
+            emissivity, tau_cloud, self._jax_table, sigma, g, cpd, h2o_ratio,
             diffusivity_factor=self._diffusivity_factor,
         )
 
