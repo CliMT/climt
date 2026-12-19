@@ -39,7 +39,7 @@ def surface_c(a2, z, z0, b, c_star):
 
 
 @jit_compile
-def interior_c(l, z, dz, b, c_star):
+def interior_c(length, z, dz, b, c_star):
     """Eq. 24, with its units misprint corrected.
 
     Louis prints ``[(z + dz/z)^(1/3) - 1]``, which adds a length to a pure
@@ -49,7 +49,7 @@ def interior_c(l, z, dz, b, c_star):
         c = C* l^2 b [((z + dz)/z)^(1/3) - 1]^(3/2) / (z^(1/2) dz^(3/2))
     """
     ratio = np.power((z + dz) / z, 1.0 / 3.0) - 1.0
-    return c_star * l * l * b * np.power(ratio, 1.5) / (np.sqrt(z) * np.power(dz, 1.5))
+    return c_star * length * length * b * np.power(ratio, 1.5) / (np.sqrt(z) * np.power(dz, 1.5))
 
 
 @jit_compile
