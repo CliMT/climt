@@ -28,7 +28,7 @@ Never:
 
 Before you add a name, look for it:
 
-1. sympl's constants: `python -c "import climt; climt.list_available_constants()"`, and sympl's condensible map (`sympl._core.constants.get_condensible_map("water")`).
+1. sympl's constants: `python -c "import climt; climt.list_available_constants()"`, and sympl's condensible map (`sympl.get_condensible_map("water")`).
 2. climt's registry and components: `climt._core.initialization.default_values`, and `grep -rn '"<name>"' climt` for the property dictionaries.
 3. The CF standard name table.
 
@@ -102,7 +102,9 @@ Two traps that one name per quantity exposes:
 
 ## sympl
 
-Constants and the condensible map belong to sympl (`github.com/JoyMonteiro/sympl`).
-climt must not shadow a sympl name with one of its own. A constant that every
-planet and model shares, but which sympl lacks, goes to sympl. Until sympl
-exports `get_condensible_map`, climt imports it from `sympl._core.constants`.
+Constants and the condensible map belong to sympl (`github.com/mcgibbon/sympl`,
+released to PyPI from there). climt must not shadow a sympl name with one of its
+own. A constant that every planet and model shares, but which sympl lacks, goes
+to sympl. Import sympl's public names (`from sympl import get_condensible_map`),
+not its private modules, where a public one exists; if climt needs a private
+one, export it from sympl and raise climt's minimum sympl version.

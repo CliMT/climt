@@ -2,7 +2,7 @@ from typing import NamedTuple
 
 import numpy as np
 from sympl import get_constant
-from sympl._core.constants import get_condensible_map
+from sympl import get_condensible_map
 
 from .atmospheric_properties import get_active_condensible, get_active_svp_formula
 from .backend import jit_compile, prange

@@ -5,6 +5,8 @@ History
 Unreleased
 ----------
 
+* **Changed** — climt needs sympl ≥ 0.5.2, which exports ``get_condensible_map``;
+  climt imported it from sympl's private ``sympl._core.constants``.
 * **Changed** — Gas molar masses have one value. ``CLIMT_CONSTANTS`` holds
   ``molar_mass_of_water_vapor``, ``_carbon_dioxide``, ``_ozone``, ``_methane``,
   ``_nitrous_oxide``, ``_oxygen`` and Earth's ``molar_mass_of_dry_air``, so they
