@@ -14,6 +14,8 @@ Unreleased
   did, are unchanged). ``BucketHydrology`` refuses a condensible with no liquid
   phase. ``SecondBEST``'s drag diagnostics are named as the registry names them,
   ``surface_drag_coefficient_for_heat_in_air`` and ``_momentum_in_air``.
+  ``EmanuelConvectionPython`` refuses the keywords ``CPD``, ``RD`` and ``G``:
+  they are the registry's dry-air heat capacity, gas constant and gravity.
 * **Changed** — The condensible is sympl's. A profile's ``[condensible]
   species`` names it as sympl does (``water``, ``methane``, ``carbon_dioxide``;
   was ``h2o``, ``ch4``, ``co2``), and the loader calls

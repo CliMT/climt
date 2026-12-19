@@ -56,9 +56,13 @@ def test_emanuel_v3_parity(ncol, moisture_type):
         "northward_wind": raw_state["northward_wind"].reshape(nlev, ncol),
     }
 
-    conv_v1 = EmanuelConvectionPython()
-    # V1 hardcodes these constants; V3 reads the profile's.
-    conv_v3 = EmanuelConvectionPythonV3(CPD=1005.7, RD=287.04, G=9.8)
+    # V1 hard-codes Emanuel's constants; V3 reads the registry's. Give V1
+    # V3's values, so the test compares the algorithms.
+    conv_v3 = EmanuelConvectionPythonV3()
+    p, c = conv_v3._params, conv_v3._cond
+    conv_v1 = EmanuelConvectionPython(
+        CPD=float(p.CPD), RD=float(p.RD), G=float(p.G), CPV=float(c.CPV), CL=float(c.CL),
+        RV=float(c.RV), LV0=float(c.LV0), ROWL=float(c.ROWL))
 
     tend_v1, diag_v1 = conv_v1.array_call(python_state, timestep)
     tend_v3, diag_v3 = conv_v3.array_call(python_state, timestep)

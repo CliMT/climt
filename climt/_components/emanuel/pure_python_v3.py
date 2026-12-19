@@ -108,6 +108,14 @@ class EmanuelParams(NamedTuple):
     DELT0: float
 
 
+#: EmanuelParams fields that are physical constants, read from the registry.
+_PHYSICAL_CONSTANTS = {
+    "CPD": "heat_capacity_of_dry_air_at_constant_pressure",
+    "RD": "gas_constant_of_dry_air",
+    "G": "gravitational_acceleration",
+}
+
+
 class EmanuelConvectionPython(ImplicitTendencyComponent):
     """Pure-Python / Numba / JAX implementation of Emanuel (1991) 4.3c convection.
 
@@ -123,7 +131,8 @@ class EmanuelConvectionPython(ImplicitTendencyComponent):
     The condensible's properties, the dry-air heat capacity and gas constant
     (``CPD``, ``RD``) and gravity (``G``) are read from the loaded planet
     profile when the component is built; a profile loaded afterwards does not
-    change them. The ``CPD``, ``RD`` and ``G`` keywords override the profile.
+    change them. They are physical constants, so no keyword sets them: change
+    them with ``sympl.set_constant`` or a profile.
     """
 
     has_jax_kernel = True
@@ -202,8 +211,7 @@ class EmanuelConvectionPython(ImplicitTendencyComponent):
         self.ALPHA = 0.1
         self.DAMP = 0.1
         # Dry-air constants and gravity come from the loaded planet profile,
-        # read once here (as the condensible's properties are); keywords
-        # override them below.
+        # read once here (as the condensible's properties are).
         self.CPD = float(get_constant("heat_capacity_of_dry_air_at_constant_pressure", "J/kg/K"))
         self.RD = float(get_constant("gas_constant_of_dry_air", "J/kg/K"))
         self.G = float(get_constant("gravitational_acceleration", "m/s^2"))
@@ -215,6 +223,11 @@ class EmanuelConvectionPython(ImplicitTendencyComponent):
         # hasattr would swallow them.
         super_kwargs = {}
         for key, value in kwargs.items():
+            if key in _PHYSICAL_CONSTANTS:
+                raise TypeError(
+                    "{} is the physical constant {}; set it with "
+                    "sympl.set_constant (or a planet profile), not as a keyword "
+                    "of EmanuelConvectionPython".format(key, _PHYSICAL_CONSTANTS[key]))
             if key in EmanuelParams._fields:
                 setattr(self, key, value)
             else:

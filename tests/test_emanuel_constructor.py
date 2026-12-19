@@ -66,6 +66,7 @@ def test_dry_air_constants_and_gravity_come_from_the_loaded_profile():
     assert (p.G, p.CPD, p.RD) == (9.80665, 1004.64, 287.0)
 
 
-def test_constant_keywords_still_override():
-    p = climt.EmanuelConvectionPython(CPD=1005.7, RD=287.04, G=9.8)._params
-    assert (p.G, p.CPD, p.RD) == (9.8, 1005.7, 287.04)
+@pytest.mark.parametrize("key", ["CPD", "RD", "G"])
+def test_physical_constant_keywords_are_refused(key):
+    with pytest.raises(TypeError, match="set_constant"):
+        climt.EmanuelConvectionPython(**{key: 1.0})
