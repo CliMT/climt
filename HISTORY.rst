@@ -5,6 +5,15 @@ History
 Unreleased
 ----------
 
+* **Changed** — Physical constants are no longer constructor arguments.
+  ``SimpleBoundaryLayer`` reads ``von_karman_constant`` from the registry (0.4,
+  as before), and ``BucketHydrology`` reads ``latent_heat_of_vaporization``
+  (sympl's water: 2.5 × 10⁶ J kg⁻¹; the bucket's own default was 2.26 × 10⁶, so a
+  bucket built with defaults now evaporates about 10 % less water per W m⁻² of
+  latent heat flux; callers that passed the registry's value, as the AMIP runs
+  did, are unchanged). ``BucketHydrology`` refuses a condensible with no liquid
+  phase. ``SecondBEST``'s drag diagnostics are named as the registry names them,
+  ``surface_drag_coefficient_for_heat_in_air`` and ``_momentum_in_air``.
 * **Changed** — The condensible is sympl's. A profile's ``[condensible]
   species`` names it as sympl does (``water``, ``methane``, ``carbon_dioxide``;
   was ``h2o``, ``ch4``, ``co2``), and the loader calls

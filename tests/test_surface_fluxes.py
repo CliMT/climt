@@ -71,7 +71,7 @@ def test_bulk_fluxes_equal_bucket_on_sea_bit_for_bit():
     ts = np.asarray(state["surface_temperature"].values)
     qs = np.asarray(state["surface_specific_humidity"].values)
     out = bulk_fluxes(lowest_level_wind_speed(v0, u0), ts, t0, qs, q0,
-                      lowest_level_air_density(p0, t0), latent_heat=2260000.0)
+                      lowest_level_air_density(p0, t0))
 
     def b(name):
         return np.asarray(diags[name].transpose(*dims).values)

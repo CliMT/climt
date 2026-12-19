@@ -433,9 +433,7 @@ from climt import (BucketHydrology, CodronOcean, CoupledSurface, DataOcean,
 from sympl import get_constant
 
 hour = timedelta(hours=1)
-latent_heat = get_constant("latent_heat_of_condensation", "J kg^-1")
-land = Surface(BucketHydrology(specific_latent_heat_of_water=latent_heat),
-               where="land", fluxes="model")
+land = Surface(BucketHydrology(), where="land", fluxes="model")
 land_ice = Surface(LandIceSurface(), where="land_ice")
 
 # AMIP Earth: observed SST, bucket land, ice sheets.
@@ -515,9 +513,9 @@ says where a surface's fluxes come from:
 | `"model"` | the model's own, as `BucketHydrology` and `SecondBEST` report them |
 | `"state"` | the values already in the state |
 
-`BucketHydrology` has its own latent heat, 2.26e6 J kg⁻¹ by default. `land` above
-has the boundary layer's, so that the water leaving the soil is the water the
-atmosphere gets.
+`BucketHydrology` reads the registry's latent heat of vaporization, the one the
+boundary layer uses, so the water leaving the soil is the water the atmosphere
+gets.
 
 **Starting a run.** `prime` steps no model. In a fresh run
 (`recompute=True`) it sets `DataOcean`'s first SST and computes the fluxes the

@@ -216,12 +216,13 @@ round-off.
 | Parameter | Default | Meaning |
 |-----------|---------|---------|
 | `surface_fluxes` | `'bulk'` | `'bulk'`, `'external'` or `None` — see [Surface fluxes](#surface-fluxes) |
-| `von_karman_constant` | `0.4` | von Kármán constant $k$ |
 | `roughness_length` | `3.21e-5` m | surface roughness length $z_0$ |
 | `specific_fraction` | `0.1` | surface-layer fraction $f_b$ of the boundary-layer depth |
 | `reference_pressure` | `100000` Pa | reference pressure $P_0$ for potential temperature |
 | `critical_richardson_number` | `1` | critical Richardson number $Ri_c$ |
 | `diffuse` | `'dry_static_energy'` | the heat variable diffused: `'dry_static_energy'` or `'temperature'` — see [What is diffused](#what-is-diffused) |
+
+The von Kármán constant $k$ is the registered constant `von_karman_constant` (0.4), not a parameter.
 
 ## Usage
 

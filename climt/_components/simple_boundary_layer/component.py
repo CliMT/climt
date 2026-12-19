@@ -328,7 +328,7 @@ class SimpleBoundaryLayer(Stepper):
         'boundary_layer_height': {'dims': ['*'], 'units': 'm'},
     }
 
-    def __init__(self, surface_fluxes='bulk', von_karman_constant=0.4,
+    def __init__(self, surface_fluxes='bulk',
                  roughness_length=0.0000321, specific_fraction=0.1,
                  reference_pressure=100000, critical_richardson_number=1,
                  diffuse='dry_static_energy', **kwargs):
@@ -351,7 +351,6 @@ class SimpleBoundaryLayer(Stepper):
                 Pairing ``'bulk'`` with a component that already applies
                 surface fluxes -- ``SimplePhysics(surface_fluxes=True)``, which
                 is its default -- applies them twice.
-            von_karman_constant: von Karman constant k.
             roughness_length: surface roughness length z0 (m).
             specific_fraction: surface-layer fraction fb of the boundary
                 layer depth.
@@ -381,7 +380,8 @@ class SimpleBoundaryLayer(Stepper):
             )
         self._surface_fluxes = surface_fluxes
         self._flux_mode = _FLUX_MODES[surface_fluxes]
-        self._k = von_karman_constant
+        # A physical constant: the registry's, as SecondBEST reads it.
+        self._k = get_constant("von_karman_constant", "dimensionless")
         self._z0 = roughness_length
         self._fb = specific_fraction
         self._P0 = reference_pressure

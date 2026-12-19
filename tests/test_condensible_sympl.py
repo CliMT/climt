@@ -73,16 +73,17 @@ def test_mars_carbon_dioxide_condenses_as_ice():
         reset_atmospheric_properties()
 
 
-def test_ice_models_refuse_a_condensible_without_liquid():
+def test_liquid_surface_models_refuse_a_condensible_without_liquid():
     load_atmospheric_properties("mars")
     try:
-        for cls in (climt.LandIce, climt.SeaIce):
+        for cls in (climt.LandIce, climt.SeaIce, climt.BucketHydrology):
             with pytest.raises(ValueError, match="triple point"):
                 cls()
     finally:
         reset_atmospheric_properties()
     climt.LandIce()
     climt.SeaIce()
+    climt.BucketHydrology()
 
 
 def test_legacy_profile_keys_are_refused_with_the_new_name(tmp_path):

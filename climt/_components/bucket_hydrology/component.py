@@ -1,7 +1,8 @@
 import warnings
 
 import numpy as np
-from sympl import Stepper, initialize_numpy_arrays_with_properties
+from sympl import Stepper, get_constant, initialize_numpy_arrays_with_properties
+from ..._core.condensibles import require_liquid_condensible
 from ..._core.surface_fluxes import (
     bulk_fluxes,
     lowest_level_air_density,
@@ -123,7 +124,6 @@ class BucketHydrology(Stepper):
         num_layers=1,
         soil_moisture_max=0.15,
         beta_parameter=0.75,
-        specific_latent_heat_of_water=2260000,
         bulk_coefficient=0.0011,
         deep_soil_moisture_max=0.50,
         moisture_diffusion_timescale=None,
@@ -157,13 +157,17 @@ class BucketHydrology(Stepper):
             Timescale governing drainage out of the deep soil layer (used
             only when ``num_layers=2``).
         """
+        # The bucket holds the condensible as liquid.
+        require_liquid_condensible("BucketHydrology")
         if num_layers not in (1, 2):
             raise ValueError("num_layers must be 1 or 2")
         self._num_layers = num_layers
         self._smax = soil_moisture_max
         self._g = beta_parameter
         self._c = bulk_coefficient
-        self._l = specific_latent_heat_of_water
+        # The condensible's latent heat, the one the atmosphere's moisture
+        # budget uses, so the water leaving the soil is the water it receives.
+        self._l = get_constant("latent_heat_of_vaporization", "J kg^-1")
         self._deep_smax = deep_soil_moisture_max
         self._tau_m = moisture_diffusion_timescale
         self._deep_ratio = deep_layer_thickness_ratio

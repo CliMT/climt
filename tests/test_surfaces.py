@@ -319,16 +319,13 @@ def test_model_fluxes_come_from_the_model():
     state, sea, land, ice = earth_state()
     dry = land & (values(state[SOIL]) < 0.75 * 0.15)
     assert dry.any() and (land & ~dry).any()
-    # The boundary layer's latent heat, so wet land matches the bulk formula exactly.
-    latent_heat = sympl.get_constant("latent_heat_of_condensation", "J kg^-1")
     surface = CoupledSurface([
         Surface(Recorder(), "sea"),
-        Surface(BucketHydrology(specific_latent_heat_of_water=latent_heat), "land",
-                fluxes="model"),
+        Surface(BucketHydrology(), "land", fluxes="model"),
         Surface(Recorder(), "land_ice"),
     ])
     state.update(surface.prime(state, recompute=True))
-    bucket_diagnostics, _ = BucketHydrology(specific_latent_heat_of_water=latent_heat)(
+    bucket_diagnostics, _ = BucketHydrology()(
         view_like(state, land, "land"), DT)
     bulk = expected_bulk(state)
     out = advance(state, surface)
