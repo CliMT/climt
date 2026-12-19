@@ -121,16 +121,19 @@ Expected: PASS.
 
 ### Task 3: Gas amounts from the active profile
 
+Gas amounts are quantities, so they live in climt's quantity registry (`default_values`), not in sympl's constants (Monteiro et al. 2018, Fig. 5). No `mole_fraction_of_*` name is ever passed to `set_constant`.
+
 **Files:**
-- Modify: `climt/_core/constants.py` (register gas defaults), `climt/_core/initialization.py` (gas entries of `default_values` read constants; SOCRATES trace-gas fallback), `climt/_data/atmospheric_properties/titan.toml`, `climt/_data/atmospheric_properties/trappist1e.toml`
+- Modify: `climt/_core/atmospheric_properties.py` (read `[composition]`, push and pop it), `climt/_core/initialization.py` (gas defaults consult the active composition; SOCRATES trace-gas fallback), `climt/_data/atmospheric_properties/titan.toml`, `climt/_data/atmospheric_properties/trappist1e.toml`
 - Test: `tests/test_atmospheric_properties.py`, `tests/test_socrates_components.py`
 
 **Interfaces:**
-- Produces: after `load_atmospheric_properties(name)`, `get_default_state` gives every `mole_fraction_of_*_in_air` field the profile's `[composition]` value, else climt's default; `reset_atmospheric_properties()` restores the previous values.
-  - `CLIMT_CONSTANTS` gains one entry per gas, named as its state field, in units `dimensionless`: the current `default_values` numbers for the core gases (CO2 330e-6, CH4 0, N2O 0, O2 0.21, N2 0.78084, Ar 0.00934, CFC11/12/22 0, CCl4 0, ...) and 0.0 for every non-state SOCRATES gas (`f"mole_fraction_of_{name}_in_air"` for each `GASES` entry with `state_gas=False`). Registering all of them is what makes reset work: sympl cannot remove a constant, and the loader restores only constants that existed before.
-  - The gas entries of `default_values` become `{"constant": <same name>, "units": "dimensionless", "domain": "atmosphere"}` (the `_default_value` mechanism of 48d1a8cb).
-  - The zero fallback for SOCRATES trace gases in `get_init_diagnostic` (from b2bd3017, merged in Task 1) reads the registered constant instead of a literal 0.
-  - `titan.toml`: `[composition]` with `mole_fraction_of_nitrogen_in_air = 0.999`, `mole_fraction_of_h2_in_air = 1.0e-3`; `[bulk_atmosphere]` `molar_mass_of_dry_air = 27.99` g/mol, `gas_constant_of_dry_air = 297.05` J/kg/K, comment: methane is the condensible, not part of dry air.
+- Produces: after `load_atmospheric_properties(name)`, `get_default_state` gives every `mole_fraction_of_*_in_air` field the profile's `[composition]` value, else its `default_values` entry (or zero for a SOCRATES trace gas); `reset_atmospheric_properties()` restores the previous composition.
+  - `[composition]` holds plain numbers (dry-air mole fractions, dimensionless), not `{value, units}` tables, and `_parse_toml_from_dict` skips the section, so none of it becomes a sympl constant.
+  - `atmospheric_properties` keeps a `_composition_stack` parallel to `_snapshot_stack`; `load_atmospheric_properties` pushes the profile's composition, `reset_atmospheric_properties` pops it. `active_composition() -> dict[str, float]` returns the top (empty with no profile loaded).
+  - The loader refuses (`ValueError` naming the key and the profile) any `[composition]` key that is neither a `default_values` gas nor a SOCRATES trace-gas `state_name`. So a second name for a gas already in the registry cannot be introduced through a profile.
+  - `get_init_diagnostic` returns `active_composition().get(name, <registry default>)` for gas names, including the SOCRATES trace-gas fallback (from b2bd3017, merged in Task 1).
+  - `titan.toml`: `[composition]` with `mole_fraction_of_nitrogen_in_air = 0.999`, `mole_fraction_of_hydrogen_in_air = 1.0e-3`; `[bulk_atmosphere]` `molar_mass_of_dry_air = 27.99` g/mol, `gas_constant_of_dry_air = 297.05` J/kg/K, comment: methane is the condensible, not part of dry air.
   - `trappist1e.toml`: `[composition]` with `mole_fraction_of_nitrogen_in_air = 0.9996`, `mole_fraction_of_carbon_dioxide_in_air = 4.0e-4`, `mole_fraction_of_oxygen_in_air = 0.0` (THAI Hab1).
 
 - [ ] **Step 1: Write the failing tests**
@@ -145,14 +148,26 @@ def test_default_state_gases_follow_the_profile():
 
 def test_reset_restores_gas_defaults():
     load_atmospheric_properties("titan"); reset_atmospheric_properties()
-    assert get_constant("mole_fraction_of_h2_in_air", "dimensionless") == 0.0
-    assert get_constant("mole_fraction_of_nitrogen_in_air", "dimensionless") == 0.78084
+    state = get_default_state([SocratesLongwave(spectral_file="sp_lw_ga9")])
+    assert np.all(state["mole_fraction_of_nitrogen_in_air"].values == 0.78084)
+    assert active_composition() == {}
+
+def test_composition_is_not_a_sympl_constant():
+    load_atmospheric_properties("titan")
+    with pytest.raises((KeyError, ValueError)):
+        get_constant("mole_fraction_of_hydrogen_in_air", "dimensionless")
+    reset_atmospheric_properties()
+
+def test_unknown_composition_key_is_refused(tmp_path):
+    # a copy of titan.toml whose [composition] says mole_fraction_of_h2_in_air
+    with pytest.raises(ValueError, match="mole_fraction_of_h2_in_air"):
+        load_atmospheric_properties(str(tmp_path / "titan_typo.toml"))
 
 def test_requested_trace_gas_takes_the_profile_value():
     load_atmospheric_properties("titan")
     state = get_default_state([SocratesLongwave(spectral_file=<titan lw path>, trace_gases=("h2",),
                                                 cloud_overlap_method="clear_only")])
-    assert np.all(state["mole_fraction_of_h2_in_air"].values == 1.0e-3)
+    assert np.all(state["mole_fraction_of_hydrogen_in_air"].values == 1.0e-3)
     reset_atmospheric_properties()
 
 def test_earth_default_state_unchanged():
@@ -163,7 +178,7 @@ Skip the Titan test with a reason if `$TITAN_SOCRATES_DIR` files are absent.
 
 - [ ] **Step 2: Run to verify they fail**
 
-Run: `conda run -n climt-dev python -m pytest -q tests/test_atmospheric_properties.py tests/test_socrates_components.py -k "gas or trace or reset"`
+Run: `conda run -n climt-dev python -m pytest -q tests/test_atmospheric_properties.py tests/test_socrates_components.py -k "gas or trace or reset or composition"`
 
 - [ ] **Step 3: Implement** (constants, `default_values`, the fallback, the two profiles)
 
@@ -215,7 +230,7 @@ def test_missing_titan_files_name_the_variable(monkeypatch, tmp_path):
         activate("titan")
 
 @pytest.mark.parametrize("planet,name,value", [
-    ("titan", "mole_fraction_of_h2_in_air", 1e-3), ("titan", "mole_fraction_of_nitrogen_in_air", 0.999),
+    ("titan", "mole_fraction_of_hydrogen_in_air", 1e-3), ("titan", "mole_fraction_of_nitrogen_in_air", 0.999),
     ("trappist1e", "mole_fraction_of_carbon_dioxide_in_air", 400e-6),
     ("trappist1e", "mole_fraction_of_oxygen_in_air", 0.0),
     ("earth", "mole_fraction_of_carbon_dioxide_in_air", 330e-6)])

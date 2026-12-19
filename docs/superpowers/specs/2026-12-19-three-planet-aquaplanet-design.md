@@ -165,10 +165,16 @@ over the GCM's global mean, and the GCM's zonal-mean zonal wind.
   counted in dry air. The dry column example (CORK, methane premixed in the
   tables) sees R_d change from 303.4 to 297.1.
 - **Earth CO2:** climt's default, 330 ppm (from `get_default_state`).
-- **Gas defaults and reset:** every gas a profile may set is registered with a
-  default (climt's Earth values for the core gases, zero for SOCRATES's other
-  trace gases), because sympl cannot remove a constant and
-  `reset_atmospheric_properties` would otherwise leave a profile's gas behind.
+- **Gas defaults and reset:** gas amounts are quantities, not physical
+  constants (Monteiro et al. 2018, Fig. 5: physical constants go through
+  sympl's constants API, algorithmic parameters to the constructor, and model
+  quantities to climt's registry). A profile's `[composition]` therefore
+  never reaches sympl: the loader pushes it onto a climt-side overlay of
+  `default_values`, and `reset_atmospheric_properties` pops it. A
+  `[composition]` key that is not a registered quantity is an error at load,
+  so a second name for a gas already in the registry (such as
+  `mole_fraction_of_h2_in_air` beside `mole_fraction_of_hydrogen_in_air`)
+  cannot creep in.
 
 ## Left to the builder
 
