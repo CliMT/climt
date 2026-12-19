@@ -41,6 +41,9 @@ Unreleased
   ``surface_drag_coefficient_for_heat_in_air`` and ``_momentum_in_air``.
   ``EmanuelConvectionPython`` refuses the keywords ``CPD``, ``RD`` and ``G``:
   they are the registry's dry-air heat capacity, gas constant and gravity.
+  ``CodronOcean`` no longer takes ``sea_water_density`` or
+  ``sea_water_heat_capacity``: they are the registry's ``density_of_sea_water``
+  and ``heat_capacity_of_sea_water``.
 * **Changed** — The condensible is sympl's. A profile's ``[condensible]
   species`` names it as sympl does (``water``, ``methane``, ``carbon_dioxide``;
   was ``h2o``, ``ch4``, ``co2``), and the loader calls

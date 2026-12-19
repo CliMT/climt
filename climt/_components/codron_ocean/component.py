@@ -74,7 +74,6 @@ class CodronOcean(Stepper):
     has_jax_kernel = True
 
     def __init__(self, mixed_layer_depth=50.0, deep_layer_depth=150.0,
-                 sea_water_density=None, sea_water_heat_capacity=None,
                  ekman_friction=1e-5, ekman=True, sverdrup=True,
                  gent_mcwilliams=True, substep_seconds=3600.0,
                  gm_diffusivity=2000.0, gm_max_slope=2e-3,
@@ -87,11 +86,6 @@ class CodronOcean(Stepper):
         Args:
             mixed_layer_depth (float): Surface-layer depth Hs, m.
             deep_layer_depth (float): Deep-layer depth Hd, m.
-            sea_water_density (float or None): ρ, kg m^-3; None (default)
-                is the registry's ``density_of_sea_water`` (1026).
-            sea_water_heat_capacity (float or None): c, J kg^-1 K^-1; None
-                (default) is the registry's ``heat_capacity_of_sea_water``
-                (3991.87, TEOS-10's cp0).
             ekman_friction (float): ε, s^-1; sets the near-equator weight.
             ekman (bool): Apply the wind-driven (Ekman) transport.
             sverdrup (bool): Add the curl-driven (Sverdrup) term near the
@@ -115,14 +109,14 @@ class CodronOcean(Stepper):
                 ``ocean_heat_transport_convergence`` (W m^-2), the prescribed
                 q-flux (the name ``SlabSurface`` reads), and add it to the
                 mixed layer with the surface flux.
+
+        The density and heat capacity of sea water are the registry's
+        ``density_of_sea_water`` and ``heat_capacity_of_sea_water``, read when
+        the component is built; change them with ``sympl.set_constant``.
         """
         self._params = OceanParameters(
             mixed_layer_depth=float(mixed_layer_depth),
             deep_layer_depth=float(deep_layer_depth),
-            sea_water_density=(None if sea_water_density is None
-                               else float(sea_water_density)),
-            sea_water_heat_capacity=(None if sea_water_heat_capacity is None
-                                     else float(sea_water_heat_capacity)),
             ekman_friction=float(ekman_friction),
             ekman=bool(ekman),
             sverdrup=bool(sverdrup),

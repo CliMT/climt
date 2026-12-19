@@ -4,7 +4,7 @@ from datetime import timedelta
 import numpy as np
 import pytest
 import sympl
-from sympl import get_constant
+from sympl import get_constant, set_constant
 
 import climt
 from climt import CodronOcean, calculate_q_sat
@@ -119,10 +119,13 @@ def test_pure_slab_matches_slab_surface():
     set_values(state, "surface_net_downward_heat_flux", flux)
 
     tendencies, _ = slab(state)
+    # SlabSurface takes rho and c from the state; give the registry the same.
+    set_constant("density_of_sea_water", float(state["sea_water_density"].values[0, 0]),
+                 "kg m^-3")
+    set_constant("heat_capacity_of_sea_water",
+                 float(state["surface_thermal_capacity"].values[0, 0]), "J kg^-1 K^-1")
     ocean = CodronOcean(
         ekman=False, gent_mcwilliams=False, diffusion=False, convective_adjustment=False,
-        sea_water_density=float(state["sea_water_density"].values[0, 0]),
-        sea_water_heat_capacity=float(state["surface_thermal_capacity"].values[0, 0]),
         mixed_layer_depth=float(state["ocean_mixed_layer_thickness"].values[0, 0]))
     _, new = ocean(state, HOUR)
     dts = new["surface_temperature"].values - state["surface_temperature"].values

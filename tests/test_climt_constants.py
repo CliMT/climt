@@ -82,7 +82,8 @@ def test_set_constant_before_creation_changes_the_models():
     ocean = climt.CodronOcean()._params
     assert (ocean.sea_water_density, ocean.sea_water_heat_capacity) == (1025.0, 4000.0)
     assert OceanParameters().sea_water_density == 1025.0
-    assert climt.CodronOcean(sea_water_density=1030.0)._params.sea_water_density == 1030.0
+    with pytest.raises(TypeError):
+        climt.CodronOcean(sea_water_density=1030.0)  # a physical constant: the registry's
     state = climt.get_default_state([climt.SlabSurface()])
     assert float(state["sea_water_density"].values.ravel()[0]) == 1025.0
 

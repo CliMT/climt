@@ -4,8 +4,6 @@
 CodronOcean(
     mixed_layer_depth=50.0,
     deep_layer_depth=150.0,
-    sea_water_density=None,
-    sea_water_heat_capacity=None,
     ekman_friction=1e-05,
     ekman=True,
     sverdrup=True,

@@ -148,17 +148,16 @@ cool without limit.
 
 ## Parameters
 
-The constructor defaults are the Case 7b values of Bhatnagar et al. (2026), except
-that $\rho$ and $c$ default (`None`) to climt's constant registry: `density_of_sea_water`
-and `heat_capacity_of_sea_water` (TEOS-10's $c_{p0}$; Case 7b used 3994 J kg⁻¹ K⁻¹), read
-when the ocean is built. Change them with `sympl.set_constant` or the arguments.
+The constructor defaults are the Case 7b values of Bhatnagar et al. (2026). The
+density and heat capacity of sea water, $\rho$ and $c$, are physical constants, so
+they are not arguments: they are climt's registry's `density_of_sea_water` (1026 kg
+m⁻³) and `heat_capacity_of_sea_water` (3991.87 J kg⁻¹ K⁻¹, TEOS-10's $c_{p0}$; Case 7b
+used 3994), read when the ocean is built. Change them with `sympl.set_constant`.
 
 | Argument | Symbol | Default |
 |---|---|---|
 | `mixed_layer_depth` | $H_s$ | 50 m |
 | `deep_layer_depth` | $H_d$ | 150 m |
-| `sea_water_density` | $\rho$ | `density_of_sea_water`, 1026 kg m⁻³ |
-| `sea_water_heat_capacity` | $c$ | `heat_capacity_of_sea_water`, 3991.87 J kg⁻¹ K⁻¹ |
 | `ekman_friction` | $\varepsilon$ | 1e-5 s⁻¹ |
 | `ekman`, `sverdrup` | | `True`, `True` |
 | `gent_mcwilliams` | | `True` |
