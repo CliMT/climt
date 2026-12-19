@@ -21,9 +21,9 @@ gravitational_acceleration = { value = 3.721, units = "m/s^2" }
 
     try:
         with pytest.raises(ConstantNotFoundError) as exc_info:
-            get_constant_checked("molar_mass_of_water_vapor", "g/mol")
+            get_constant_checked("molar_mass_of_xenon", "g/mol")
         msg = str(exc_info.value)
-        assert "molar_mass_of_water_vapor" in msg
+        assert "molar_mass_of_xenon" in msg
         assert "sparse" in msg or str(p) in msg
         assert "set_constant" in msg or "profile" in msg.lower()
     finally:
