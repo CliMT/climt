@@ -40,30 +40,38 @@ Diffusivity throughout the column, not only in a diagnosed boundary layer
 per level, and F's stable or unstable branch is picked per level. In the free
 atmosphere c = 7.4 l² b [((z + Δz)/z)^(1/3) − 1]^(3/2) / (z^(1/2) Δz^(3/2)).
 
-## Where thesis and code differ (to settle when porting)
+## Where thesis, code and Louis (1979) differ (to settle when porting)
 
-- **c at the surface.** The thesis writes c = 7.4 b C₀ (eq. 2.12). The code
-  has c = 7.4 C₀ b √(z/z₀), which is Louis's form.
-- **b in the surface drag.** The thesis says b = 9.4. The code's surface drag
-  uses `b = 1`, while its diffusivity uses `b = 9.4`.
-- **Clamps not in the thesis.** The code caps Ri at 10 (stable) and −5
-  (unstable) in the surface drag.
+Checked against Louis (1979) itself on 19 Dec 2026.
+
+- **The units typo, in Louis (1979) eq. 24.** It is printed as
+  c = C* l² b [(z + Δz/z)^(1/3) − 1]^(3/2) / (z^(1/2) Δz^(3/2)).
+  The term (z + Δz/z) adds a length to a dimensionless ratio. The intended
+  term is ((z + Δz)/z)^(1/3), the free-atmosphere analogue of the
+  (z/z₀)^(1/3) in eq. 18, with z₀ → z and z → z + Δz. The thesis copies the
+  misprint (eq. 2.20). The code uses the corrected form. Keep the corrected
+  form, and say so in the component's docstring.
+- **c at the surface.** Louis eq. 20 is c = C* a² b (z/z₀)^(1/2), with
+  C* = 7.4 for momentum and 5.3 for heat and moisture. The code matches it
+  (with 7.4 for both). The thesis (eq. 2.12, c = 7.4 b C₀) drops the
+  (z/z₀)^(1/2).
+- **b in the surface drag.** Louis chose b = 2b′ = 9.4, so that the first
+  derivative of F is continuous at Ri = 0. The thesis agrees. The code's
+  surface drag uses `b = 1`, while its diffusivity uses `b = 9.4`. Louis
+  says b = 9.4.
+- **C* for heat.** Louis uses 5.3 for heat and moisture. The code uses 7.4
+  for everything.
+- **Clamps not in Louis or the thesis.** The code caps Ri at 10 (stable) and
+  −5 (unstable) in the surface drag.
 - **The Ri < −5 branch** computes c from `C`, which by then holds the
-  unstable value instead of the neutral C₀.
-- **λ = 100 m** in the code. The thesis leaves λ as an adjustable parameter.
-- Joy recalls a typo in one of the references themselves: an expression
-  whose units were wrong, carried through into the scheme. It isn't recorded
-  in the thesis or the code. Every expression above, as written in the thesis
-  and the code, is dimensionally consistent (c and F are dimensionless,
-  K is in m² s⁻¹), so the typo has to be found in the original papers.
-  Zotero holds Blackadar (1962), Frierson et al. (2006), Long (1986, a scan
-  whose text layer is unreadable) and Zheng et al. (2017), but not Louis
-  (1979) or Kondo et al. (1978).
+  unstable value instead of the neutral a².
+- **λ = 100 m** in the code. This is the value Louis used in his experiments.
 
 ## References
 
 - Louis, J.-F. (1979). A parametric model of vertical eddy fluxes in the
-  atmosphere. Boundary-Layer Meteorology 17, 187–202.
+  atmosphere. Boundary-Layer Meteorology 17, 187–202. Equations used here:
+  (14), (15), (20)–(24).
 - Kondo, J., Kanechika, O. and Yasuda, N. (1978). Heat and momentum transfers
   under strong stability in the atmospheric surface layer. J. Atmos. Sci. 35,
   1012–1021.
