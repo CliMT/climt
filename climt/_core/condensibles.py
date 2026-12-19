@@ -264,13 +264,18 @@ def compute_qs(T, P, cond, RD):
 
     Returns:
         qs array with same shape as T.
+
+    Where e_s >= p a saturated parcel would be pure vapour, so e_s is capped at p
+    and q_s = 1 (continuous at e_s = p); uncapped, the denominator goes negative.
+    This happens in Titan's stratosphere (warmer than methane's 90.7 K triple
+    point below its 117 hPa vapour pressure) and near a warm Earth stratopause.
     """
     nlev, ncol = T.shape
     qs = np.zeros_like(T)
     EPS = RD / cond.RV
     for i in prange(ncol):
         for k in range(nlev):
-            es = _sat_vap_pressure(T[k, i], cond)
+            es = min(_sat_vap_pressure(T[k, i], cond), P[k, i])
             qs[k, i] = EPS * es / (P[k, i] - (1.0 - EPS) * es)
     return qs
 

@@ -208,3 +208,23 @@ def test_titan_jax_kernel_matches_numpy(profile):
     assert np.any(out_np["air_temperature"] != 0)
     for key in out_np:
         np.testing.assert_allclose(np.asarray(out_jx[key]), out_np[key], rtol=1e-8, atol=1e-14)
+
+
+def test_saturation_specific_humidity_is_one_where_vapour_pressure_exceeds_air_pressure(profile):
+    """Titan's stratosphere is warmer than methane's 90.7 K triple point at pressures
+    below its 117 hPa vapour pressure, so e_s > p there. q_s = eps e_s / (p - (1 - eps) e_s)
+    then has a negative denominator (q_s = -13 at 91 K, 44 hPa), and a saturated parcel
+    there would be pure vapour: q_s is 1, and it reaches 1 continuously at e_s = p."""
+    from climt._components.emanuel.kernel_jax import compute_qs_jax
+    from climt._core.condensibles import compute_qs
+
+    cond = profile("titan")
+    T = np.array([[91.0], [91.0], [80.0]])
+    p = np.array([[44.0], [_sat_vap_pressure(91.0, cond) * (1 + 1e-9)], [44.0]])
+    qs = compute_qs(T, p, cond, 303.4)
+    assert qs[0, 0] == 1.0
+    assert qs[1, 0] == pytest.approx(1.0, rel=1e-8)
+    assert 0.0 < qs[2, 0] < 1.0
+    jax = pytest.importorskip("jax")
+    jax.config.update("jax_enable_x64", True)
+    np.testing.assert_allclose(np.asarray(compute_qs_jax(T, p, cond, 303.4)), qs, rtol=1e-12)
