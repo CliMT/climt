@@ -57,7 +57,12 @@ def states(tmp_path_factory):
 
 @pytest.fixture(scope="module")
 def mask(tuning, states):
-    return tuning.target_mask(tuning.saved_geography(states))
+    """Every sea cell. The tuning region (sea within 45 degrees, target_mask) has no
+    cloud at the smoke run's two day-1 samples once the dycore stops filtering the
+    topography a second time (topography_filter_factor=None), so its CRE is 0 for any
+    seed or qcl_val. These tests check the machinery, not the region."""
+    geography = tuning.saved_geography(states)
+    return np.asarray(geography["area_type"]).astype(str) == "sea"
 
 
 @pytest.fixture(scope="module")
