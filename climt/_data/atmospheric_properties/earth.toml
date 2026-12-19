@@ -17,29 +17,11 @@ molar_mass_of_ozone = { value = 47.998, units = "g/mol" }
 molar_mass_of_methane = { value = 16.043, units = "g/mol" }
 molar_mass_of_nitrous_oxide = { value = 44.013, units = "g/mol" }
 
-[reference_state]
-# Near-surface air; reference_surface_air_density is derived from these.
-reference_surface_air_pressure    = { value = 101325.0, units = "Pa" }
-reference_surface_air_temperature = { value = 288.15,   units = "degK" }
-
 [condensible]
-species = "h2o"
+species = "water"
 # Magnus/Tetens saturation and Bolton's LCL, as Emanuel's scheme was tuned with.
 saturation_vapor_pressure = "water_empirical"
-
-[condensible_properties]
-# Stated rather than derived from the molar mass (R*/M = 461.53) so that Earth
-# results stay as they were.
-gas_constant_of_condensible_vapor         = { value = 461.5,   units = "J/kg/K" }
-heat_capacity_of_condensible_vapor        = { value = 1870.0,  units = "J/kg/K" }
-heat_capacity_of_condensible_liquid       = { value = 2500.0,  units = "J/kg/K" }
-latent_heat_of_condensible_vaporization   = { value = 2.501e6, units = "J/kg" }
-latent_heat_reference_temperature_of_condensible = { value = 273.15, units = "degK" }
-latent_heat_of_condensible_fusion         = { value = 333550.0, units = "J/kg" }
-density_of_condensible_liquid             = { value = 1000.0,  units = "kg/m^3" }
-surface_tension_of_condensible_liquid     = { value = 0.0735,  units = "N/m" }
-freezing_point_of_condensible            = { value = 273.15,  units = "degK" }
-homogeneous_freezing_temperature_of_condensible = { value = 233.15, units = "degK" }
-# Water's triple point (not used by the empirical fits).
-saturation_reference_temperature_of_condensible = { value = 273.16,  units = "degK" }
-saturation_reference_pressure_of_condensible    = { value = 611.657, units = "Pa" }
+# Water's constants are sympl's (heat capacities, latent heats, densities) and
+# climt's CLIMT_CONSTANTS (reference temperatures, triple point, surface
+# tension); Earth's reference air pressure and temperature likewise. This
+# profile restates none of them, so each has one value.

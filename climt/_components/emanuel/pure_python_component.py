@@ -9,6 +9,7 @@ from sympl import (
 from ..._core import ensure_contiguous_state
 from ..._core.atmospheric_properties import get_active_condensible
 from .pure_python_v2 import EmanuelConvectionPythonV2
+from .pure_python_v3 import EMANUEL_WATER_CONDENSATE_HEAT_CAPACITY
 
 
 class EmanuelConvectionPythonComponent(ImplicitTendencyComponent):
@@ -135,7 +136,7 @@ class EmanuelConvectionPythonComponent(ImplicitTendencyComponent):
         # This older port's saturation (Bolton) and latent heat (referenced
         # to 273.15 K) are water's; EmanuelConvectionPython follows the
         # active condensible.
-        if get_active_condensible() != "h2o":
+        if get_active_condensible() != "water":
             raise ValueError(
                 "EmanuelConvectionPythonComponent supports only water; the "
                 "active condensible is {!r}. Use climt.EmanuelConvectionPython, "
@@ -152,7 +153,8 @@ class EmanuelConvectionPythonComponent(ImplicitTendencyComponent):
         self._Rcond = get_constant("gas_constant_of_vapor_phase", "J/kg/degK")
         self._Lv = get_constant("latent_heat_of_condensation", "J/kg")
         self._rho_condensible = get_constant("density_of_liquid_phase", "kg/m^3")
-        self._Cl = get_constant("heat_capacity_of_condensible_liquid", "J/kg/K")
+        # Emanuel's condensate heat capacity for water (this port is water-only).
+        self._Cl = EMANUEL_WATER_CONDENSATE_HEAT_CAPACITY
 
         # Create the internal logic object
         self._python_scheme = EmanuelConvectionPythonV2(

@@ -69,11 +69,12 @@ gas_constant_of_dry_air = { value = 191.8, units = "J/kg/K" }
 heat_capacity_of_dry_air_at_constant_pressure = { value = 735.0, units = "J/kg/K" }
 
 [condensible]
-species = "co2"
+species = "carbon_dioxide"
 ```
 
 The `[condensible]` section tells climt which condensible species to track
-(CO₂ dry ice on Mars, CH₄ rain on Titan). Omitting it defaults to `h2o`.
+(CO₂ dry ice on Mars, CH₄ rain on Titan), named as sympl names it (`water`,
+`methane`, `carbon_dioxide`). Omitting it defaults to `water`.
 
 ## Built-in profiles
 

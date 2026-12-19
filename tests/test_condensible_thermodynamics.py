@@ -100,18 +100,21 @@ def test_titan_condensate_freezes_below_the_pure_methane_triple_point(profile):
 def test_gas_constant_derived_from_molar_mass(tmp_path, profile):
     path = _write_profile(tmp_path, """
         [condensible]
-        species = "nh3"
+        species = "ammonia"
         saturation_vapor_pressure = "rankine_kirchhoff"
         [condensible_properties]
-        molar_mass_of_condensible = { value = 17.031, units = "g/mol" }
-        heat_capacity_of_condensible_vapor = { value = 2060.0, units = "J/kg/K" }
-        heat_capacity_of_condensible_liquid = { value = 4700.0, units = "J/kg/K" }
-        latent_heat_of_condensible_vaporization = { value = 1.37e6, units = "J/kg" }
-        latent_heat_reference_temperature_of_condensible = { value = 239.8, units = "degK" }
-        saturation_reference_temperature_of_condensible = { value = 239.8, units = "degK" }
-        saturation_reference_pressure_of_condensible = { value = 101325.0, units = "Pa" }
-        density_of_condensible_liquid = { value = 682.0, units = "kg/m^3" }
-        freezing_point_of_condensible = { value = 195.4, units = "degK" }
+        molar_mass_of_ammonia = { value = 17.031, units = "g/mol" }
+        heat_capacity_of_ammonia_vapor_at_constant_pressure = { value = 2060.0, units = "J/kg/K" }
+        heat_capacity_of_liquid_ammonia = { value = 4700.0, units = "J/kg/K" }
+        latent_heat_of_vaporization_of_ammonia = { value = 1.37e6, units = "J/kg" }
+        latent_heat_of_fusion_of_ammonia = { value = 3.32e5, units = "J/kg" }
+        latent_heat_reference_temperature_of_ammonia = { value = 239.8, units = "degK" }
+        saturation_reference_temperature_of_ammonia = { value = 239.8, units = "degK" }
+        saturation_reference_pressure_of_ammonia = { value = 101325.0, units = "Pa" }
+        triple_point_pressure_of_ammonia = { value = 6060.0, units = "Pa" }
+        density_of_liquid_ammonia = { value = 682.0, units = "kg/m^3" }
+        surface_tension_of_liquid_ammonia = { value = 0.034, units = "N/m" }
+        freezing_temperature_of_liquid_ammonia = { value = 195.4, units = "degK" }
     """)
     cond = profile(path)
     assert cond.RV == pytest.approx(8.314462618 / 0.017031)
@@ -123,10 +126,10 @@ def test_gas_constant_derived_from_molar_mass(tmp_path, profile):
 def test_inconsistent_gas_constant_and_molar_mass_is_refused(tmp_path):
     path = _write_profile(tmp_path, """
         [condensible]
-        species = "h2o"
+        species = "water"
         [condensible_properties]
-        molar_mass_of_condensible = { value = 18.015, units = "g/mol" }
-        gas_constant_of_condensible_vapor = { value = 400.0, units = "J/kg/K" }
+        molar_mass_of_water_vapor = { value = 18.015, units = "g/mol" }
+        gas_constant_of_water_vapor = { value = 400.0, units = "J/kg/K" }
     """)
     with pytest.raises(ValueError, match="molar mass"):
         load_atmospheric_properties(path)
@@ -135,10 +138,10 @@ def test_inconsistent_gas_constant_and_molar_mass_is_refused(tmp_path):
 def test_rankine_kirchhoff_needs_a_saturation_reference_point(tmp_path):
     path = _write_profile(tmp_path, """
         [condensible]
-        species = "ch4"
+        species = "methane"
         saturation_vapor_pressure = "rankine_kirchhoff"
         [condensible_properties]
-        latent_heat_of_condensible_vaporization = { value = 5.1e5, units = "J/kg" }
+        latent_heat_of_vaporization_of_methane = { value = 5.1e5, units = "J/kg" }
     """)
     with pytest.raises(ValueError, match="saturation_reference"):
         load_atmospheric_properties(path)
@@ -151,7 +154,7 @@ def test_derived_constants_are_restored_on_reset():
     assert cond.svp_formula == WATER_EMPIRICAL
     assert cond.T_lv_ref == 273.15
     assert cond.LF == 333550.0
-    assert get_constant("homogeneous_freezing_temperature_of_condensible", "degK") == 233.15
+    assert get_constant("homogeneous_freezing_temperature_of_water", "degK") == 233.15
 
 
 # ------------------------------------------------------------------ Emanuel roles

@@ -81,18 +81,15 @@ REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 
 
 def set_titan_constants():
+    # The profile makes methane sympl's condensible, so GFS's virtual
+    # temperature and moist cp (the *_vapor_phase constants) are methane's.
     climt.load_atmospheric_properties("titan")
-    # GFS's virtual temperature and moist cp read the vapour-phase constants,
-    # which the Titan profile leaves at water's values; the tracer is methane.
-    set_constant("gas_constant_of_vapor_phase", 518.3, "J/kg/K")
-    set_constant("heat_capacity_of_vapor_phase", 2232.0, "J/kg/K")
     # The profile's dry air is N2 with 5% CH4 mixed in (27.4 g/mol), right for a
     # dry column with premixed methane. Here methane is the tracer, so dry air is
     # what is left: N2 with 0.1% H2.
     m_dry = N2_MOLE_FRACTION * 28.0134 + H2_MOLE_FRACTION * 2.01588
     set_constant("molar_mass_of_dry_air", m_dry, "g/mol")
     set_constant("gas_constant_of_dry_air", 8314.462618 / m_dry, "J/kg/K")
-    set_constant("reference_air_pressure", SURFACE_PRESSURE, "Pa")
     set_constant("stellar_irradiance", SOLAR_CONSTANT_AT_TITAN, "W m^-2")
 
 
@@ -183,7 +180,7 @@ def initialise(state, surface_rh):
 
 def radiative_methane(state):
     """Set the methane SOCRATES sees from the tracer: x = q / ((1 - q) M_CH4 / M_dry)."""
-    ratio = (get_constant("molar_mass_of_condensible", "g/mol")
+    ratio = (get_constant("molar_mass_of_methane", "g/mol")
              / get_constant("molar_mass_of_dry_air", "g/mol"))
     q = state["specific_humidity"].values
     state["mole_fraction_of_methane_in_air"].values[...] = q / ((1.0 - q) * ratio)

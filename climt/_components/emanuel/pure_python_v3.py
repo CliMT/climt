@@ -10,7 +10,8 @@ from sympl import (
 from ..._core import ensure_contiguous_state
 from ..._core.backend import _renamed, prange
 from ..._core.parameters import PARALLEL_MIN_COLUMNS, per_column
-from ..._core.condensibles import get_condensible_params, _lcl_pressure, _parcel_too_cold, _sat_vap_pressure, compute_qs
+from ..._core.atmospheric_properties import get_active_condensible
+from ..._core.condensibles import condensible_constant, get_condensible_params, _lcl_pressure, _parcel_too_cold, _sat_vap_pressure, compute_qs
 from ..._core.jax_support import is_jax_array, require_x64
 
 try:
@@ -26,9 +27,12 @@ except ImportError:
 
 # Earth values Emanuel's OMTRAIN = 50 Pa/s and OMTSNOW = 5.5 Pa/s belong to:
 # gravity, near-surface air density, and water's density and surface tension.
+# Earth, where Emanuel's fall speeds were calibrated: sympl's and climt's
+# defaults (g, reference_air_pressure / (R_d reference_air_temperature),
+# density_of_liquid_water, surface_tension_of_liquid_water).
 _EARTH_FALL_SPEED_REFERENCE = dict(
     g=9.80665,
-    rho_air=101325.0 / (287.0 * 288.15),
+    rho_air=1.0132e5 / (287.0 * 288.15),
     rho_liquid=1000.0,
     sigma=0.0735,
 )
@@ -51,9 +55,11 @@ def emanuel_fall_speeds(omtrain=50.0, omtsnow=5.5):
     """
     ref = _EARTH_FALL_SPEED_REFERENCE
     g = get_constant("gravitational_acceleration", "m/s^2")
-    rho_a = get_constant("reference_surface_air_density", "kg/m^3")
-    rho_l = get_constant("density_of_condensible_liquid", "kg/m^3")
-    sigma = get_constant("surface_tension_of_condensible_liquid", "N/m")
+    rho_a = get_constant("reference_air_pressure", "Pa") / (
+        get_constant("gas_constant_of_dry_air", "J/kg/K")
+        * get_constant("reference_air_temperature", "degK"))
+    rho_l = get_condensible_params().ROWL
+    sigma = condensible_constant("surface_tension_of_liquid")
     g_ratio = g / ref["g"]
     rho_ratio = rho_a / ref["rho_air"]
     capillary_ratio = (sigma * (rho_l - rho_a)) / (
@@ -61,6 +67,22 @@ def emanuel_fall_speeds(omtrain=50.0, omtsnow=5.5):
     rain = omtrain * g_ratio ** 1.25 * rho_ratio ** 0.5 * capillary_ratio ** 0.25
     snow = omtsnow * g_ratio ** 1.5 * rho_ratio ** 0.5
     return float(rain), float(snow)
+
+
+#: Emanuel's heat capacity of condensate for water (convect43c's CL), J/kg/K.
+EMANUEL_WATER_CONDENSATE_HEAT_CAPACITY = 2500.0
+
+
+def emanuel_condensible_params(condensate_heat_capacity=None):
+    """The active condensible's CondensibleParams with Emanuel's condensate heat
+    capacity: ``condensate_heat_capacity`` if given, else 2500 J/kg/K for water
+    (Emanuel's) and the condensed phase's own for any other condensible."""
+    cond = get_condensible_params()
+    if condensate_heat_capacity is None:
+        if get_active_condensible() != "water":
+            return cond
+        condensate_heat_capacity = EMANUEL_WATER_CONDENSATE_HEAT_CAPACITY
+    return cond._replace(CL=float(condensate_heat_capacity))
 
 
 class EmanuelParams(NamedTuple):
@@ -153,7 +175,15 @@ class EmanuelConvectionPython(ImplicitTendencyComponent):
         "northward_wind": {"units": "m s^-2"},
     }
 
-    def __init__(self, detrain_condensate=False, **kwargs):
+    def __init__(self, detrain_condensate=False, condensate_heat_capacity=None, **kwargs):
+        """
+        Args:
+            condensate_heat_capacity (float or None): the heat capacity (J/kg/K)
+                Emanuel's energetics give the condensate. None: Emanuel's 2500
+                for water (between liquid water's 4186 and ice's 2108, for
+                condensate that is part ice), and the condensed phase's own heat
+                capacity for any other condensible.
+        """
         self.IPBL = 0
         self.MINORIG = 1
         self.ELCRIT = 0.0011
@@ -190,7 +220,7 @@ class EmanuelConvectionPython(ImplicitTendencyComponent):
             else:
                 super_kwargs[key] = value
         self._detrain_condensate = bool(detrain_condensate)
-        cond = get_condensible_params()
+        cond = emanuel_condensible_params(condensate_heat_capacity)
         # Detrained condensate is all ice below homogeneous freezing and all
         # liquid above t_max. For water Emanuel's 233.15 K and 268.15 K: the
         # ramp spans the colder 7/8 of the supercooling range, which this

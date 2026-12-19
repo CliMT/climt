@@ -5,6 +5,27 @@ History
 Unreleased
 ----------
 
+* **Changed** — The condensible is sympl's. A profile's ``[condensible]
+  species`` names it as sympl does (``water``, ``methane``, ``carbon_dioxide``;
+  was ``h2o``, ``ch4``, ``co2``), and the loader calls
+  ``sympl.set_condensible_name``, so every component reading sympl's
+  ``*_phase`` aliases (GFS's virtual temperature and moist cp, DryConvection,
+  CodronOcean, ...) sees the profile's species. Before, those stayed water's
+  while climt read a parallel ``*_condensible_*`` set; that set is removed, and
+  each constant is stated once, under the species' own name
+  (``density_of_liquid_methane``). A profile with the old names is refused with
+  the new name. ``reference_surface_air_pressure`` and ``_temperature`` became
+  sympl's ``reference_air_pressure`` and ``reference_air_temperature``;
+  ``molar_mass_of_condensible`` became ``molar_mass_of_<species>``. Water's
+  constants are sympl's (c_pv 1846 J kg⁻¹ K⁻¹, L_v 2.5 × 10⁶ J kg⁻¹; Emanuel used
+  1870 and 2.501 × 10⁶), so Earth's Emanuel convection moves slightly (the
+  modelling tour's 5-min column TOA imbalance: −0.57 → −0.56 W m⁻²). Emanuel's
+  2500 J kg⁻¹ K⁻¹ for water condensate is now the default of a constructor
+  argument, ``condensate_heat_capacity``.
+* **Added** — ``triple_point_pressure_of_<species>`` is required in a profile.
+  Where it is above the planet's ``reference_air_pressure`` (CO₂ on Mars) the
+  condensate is the solid: climt uses its heat capacity, density and latent heat
+  of sublimation, and ``LandIce`` and ``SeaIce`` refuse to run.
 * **Changed** — One registry value per physical constant. climt registers
   (``climt._core.constants.CLIMT_CONSTANTS``) ``heat_capacity_of_sea_water`` =
   3991.87 J kg⁻¹ K⁻¹ (TEOS-10's cp0; was 3985), ``density_of_sea_water`` = 1026

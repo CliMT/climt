@@ -24,7 +24,6 @@ def test_registered_values():
 def test_every_alias_of_the_melting_point_reads_273_15():
     for name in ("freezing_temperature_of_liquid_phase", "freezing_temperature_of_liquid_water"):
         assert get_constant(name, "degK") == 273.15, name
-    assert get_constant("freezing_point_of_condensible", "degK") == 273.15
 
 
 def test_snow_on_sea_ice_is_not_fresh_snow():

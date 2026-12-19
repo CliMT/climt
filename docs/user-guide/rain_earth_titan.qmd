@@ -238,15 +238,15 @@ overestimate evaporation 2.5×. climt keeps AFAC as Emanuel wrote it.
 Earth's snow falls slowly because it is made of low-density aggregates,
 not because it is solid. So the scheme's phase switch really chooses the
 type of hydrometeor. In climt the condensible's freezing temperature
-(`freezing_point_of_condensible`) now has one job: it marks where the
+(`freezing_temperature_of_liquid_phase`, sympl's alias for the active species' `freezing_temperature_of_liquid_<species>`) now has one job: it marks where the
 condensate freezes. It sets:
 
 - **rain or snow:** below it, precipitation falls at `OMTSNOW` and evaporates with `COEFFS`;
 - **autoconversion:** below it, the condensate threshold decreases with temperature, reaching zero `TLCRIT` = 55 K colder;
-- **the top of the liquid-to-ice ramp** for detrained condensate (with `detrain_condensate=True`), whose bottom is `homogeneous_freezing_temperature_of_condensible`.
+- **the top of the liquid-to-ice ramp** for detrained condensate (with `detrain_condensate=True`), whose bottom is `homogeneous_freezing_temperature_of_<species>`.
 
 The temperature at which the latent heat is stated is now separate
-(`latent_heat_reference_temperature_of_condensible`), as is the
+(`latent_heat_reference_temperature_of_<species>`), as is the
 anchor of the saturation curve (see below).
 
 On Titan, nitrogen dissolves in methane drops, to 20–30% by mole
@@ -279,21 +279,35 @@ e_s(T) = p_r \left(\frac{T}{T_r}\right)^{(c_{pv}-c_l)/R_v}
 \exp\!\left[\frac{L(T_r) - (c_{pv}-c_l)T_r}{R_v}\left(\frac1{T_r} - \frac1T\right)\right].
 $$
 
-| TOML key (`[condensible_properties]`) | stated or derived |
+The condensible is sympl's (Monteiro et al. 2018, §5.2): `[condensible]
+species` names it as sympl does (`water`, `methane`, `carbon_dioxide`), and the
+loader calls `sympl.set_condensible_name`, so every component reading sympl's
+`*_phase` aliases sees that species. Each constant is stored once, under the
+species' own name; for methane:
+
+| TOML key (`[condensible_properties]`, methane shown) | stated or derived |
 |---|---|
-| `molar_mass_of_condensible` | stated; gives `gas_constant_of_condensible_vapor` = $R^*/M$ |
-| `latent_heat_of_condensible_vaporization` | stated, at `latent_heat_reference_temperature_of_condensible` ($T_L$; defaults to the freezing temperature) |
-| `heat_capacity_of_condensible_vapor`, `heat_capacity_of_condensible_liquid` | stated ($c_{pv}$, $c_l$; for a solid condensate, $c_l$ is the solid's) |
-| `saturation_reference_temperature_of_condensible`, `saturation_reference_pressure_of_condensible` | stated ($T_r$, $p_r$); required by `rankine_kirchhoff` |
-| `freezing_point_of_condensible` | stated: condensate freezes below it |
-| `homogeneous_freezing_temperature_of_condensible` | stated, or derived as 40 K below the freezing temperature (water's gap; an assumption) |
-| `latent_heat_of_condensible_fusion`, `density_of_condensible_liquid`, `surface_tension_of_condensible_liquid` | stated |
-| `[reference_state]` `reference_surface_air_pressure`, `_temperature` | stated; give `reference_surface_air_density` |
+| `molar_mass_of_methane` (`[gas_species]`) | stated; gives `gas_constant_of_methane_vapor` = $R^*/M$ |
+| `latent_heat_of_vaporization_of_methane` | stated, at `latent_heat_reference_temperature_of_methane` ($T_L$; defaults to the freezing temperature) |
+| `heat_capacity_of_methane_vapor_at_constant_pressure`, `heat_capacity_of_liquid_methane` | stated ($c_{pv}$, $c_l$) |
+| `saturation_reference_temperature_of_methane`, `saturation_reference_pressure_of_methane` | stated ($T_r$, $p_r$); required by `rankine_kirchhoff` |
+| `triple_point_pressure_of_methane` | stated; required. Above the planet's `reference_air_pressure` the condensate is the solid |
+| `freezing_temperature_of_liquid_methane` | stated: condensate freezes below it |
+| `homogeneous_freezing_temperature_of_methane` | stated, or derived as 40 K below the freezing temperature (water's gap; an assumption) |
+| `latent_heat_of_fusion_of_methane`, `density_of_liquid_methane`, `surface_tension_of_liquid_methane` | stated |
+| `[reference_state]` `reference_air_pressure`, `reference_air_temperature` | stated; their ratio over $R_d$ is the reference air density of the fall speeds |
+
+Where the triple point lies above the planet's surface pressure (CO₂ on
+Mars: $5.18\times10^5$ Pa against 610 Pa), the condensate is the solid: climt
+uses `heat_capacity_of_solid_<species>_as_ice`, `density_of_solid_<species>_as_ice`
+and `latent_heat_of_sublimation_of_<species>`, and `LandIce` and `SeaIce`, which
+melt ice to liquid, refuse to run. Water's constants are sympl's and climt's
+defaults (`CLIMT_CONSTANTS`), so `earth.toml` restates none of them.
 
 `[condensible] saturation_vapor_pressure` chooses the formula. The default
 is `rankine_kirchhoff`. Water keeps `water_empirical` (Magnus over liquid,
 Tetens over ice, Bolton's condensation level), which Emanuel's scheme was
-tuned with, so Earth results do not change. A profile that states both
+tuned with. A profile that states both
 the molar mass and the gas constant is refused if they disagree.
 
 **What this fixed for Titan.**

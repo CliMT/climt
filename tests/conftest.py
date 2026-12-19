@@ -47,13 +47,7 @@ def reset_sympl_backend():
     sympl.reset_constants()
     # Re-set climt's custom constants that reset_constants() clears
     from climt._core.constants import register_climt_constants
-    register_climt_constants()
-
-    try:
-        from climt._core.condensibles import register_condensible_defaults
-        register_condensible_defaults()
-    except ImportError:
-        pass
+    register_climt_constants()   # reset_constants() also points the condensible back at water
 
     # Reset climt-side global state that survives sympl.reset_constants().
     from climt._core import initialization as _init
@@ -64,4 +58,4 @@ def reset_sympl_backend():
     _ap._active_profile["name"] = None
     _ap._active_profile["path"] = None
     _ap._condensible_stack.clear()
-    _ap._active_condensible.update(species="h2o", svp_formula=0)
+    _ap._active_condensible.update(species="water", svp_formula=0)

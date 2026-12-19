@@ -11,8 +11,7 @@ from sympl import (
 from ..._core import bolton_q_sat, ensure_contiguous_state
 
 from ..._core.atmospheric_properties import get_active_condensible
-from ..._core.condensibles import get_condensible_params
-from .pure_python_v3 import emanuel_fall_speeds
+from .pure_python_v3 import emanuel_condensible_params, emanuel_fall_speeds
 from ..._core.fortran import load_extension, unavailable_error
 
 _emanuel_convection = load_extension("_emanuel_convection")
@@ -121,6 +120,7 @@ class EmanuelConvection(ImplicitTendencyComponent):
         mass_flux_damping_rate=0.1,
         reference_mass_flux_timescale=300.0,
         detrain_condensate=False,
+        condensate_heat_capacity=None,
         **kwargs,
     ):
         """
@@ -201,12 +201,17 @@ class EmanuelConvection(ImplicitTendencyComponent):
                 conservation. Adds only the convective detrainment source; convective
                 tracer transport (:code:`NTRA`) of existing cloud water is not included.
 
+            condensate_heat_capacity (float, optional):
+                The heat capacity (J/kg/K) Emanuel's energetics give the condensate.
+                Default: Emanuel's 2500 for water (between liquid water's 4186 and
+                ice's 2108, for condensate that is part ice).
+
         """
         if not _FORTRAN_AVAILABLE:
             raise unavailable_error("EmanuelConvection", "EmanuelConvectionPython")
 
         species = get_active_condensible()
-        if species != "h2o":
+        if species != "water":
             raise ValueError(
                 "EmanuelConvection (Fortran) has water's saturation formulas, "
                 "Bolton's condensation level and the 273.15 K reference compiled "
@@ -249,6 +254,7 @@ class EmanuelConvection(ImplicitTendencyComponent):
         self._alpha = mass_flux_relaxation_rate
         self._mf_timescale = reference_mass_flux_timescale
         self._detrain_condensate = bool(detrain_condensate)
+        self._condensate_heat_capacity = condensate_heat_capacity
         self._ntracers = 0
         self.tendency_properties = dict(self.tendency_properties)
         if self._detrain_condensate:
@@ -270,9 +276,9 @@ class EmanuelConvection(ImplicitTendencyComponent):
         )
         self._Rdair = get_constant("gas_constant_of_dry_air", "J/kg/degK")
         # The condensible's constants are the ones EmanuelConvectionPython
-        # uses (Emanuel's CPV = 1870 and CL = 2500 for water), so both
-        # schemes see the same thermodynamics.
-        cond = get_condensible_params()
+        # uses (sympl's for water, with Emanuel's CL = 2500 by default), so
+        # both schemes see the same thermodynamics.
+        cond = emanuel_condensible_params(self._condensate_heat_capacity)
         self._Cpv = cond.CPV
         self._Cl = cond.CL
         self._Rcond = cond.RV

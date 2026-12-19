@@ -1,7 +1,8 @@
 from typing import NamedTuple
 
 import numpy as np
-from sympl import get_constant, set_constant
+from sympl import get_constant
+from sympl._core.constants import get_condensible_map
 
 from .atmospheric_properties import get_active_condensible, get_active_svp_formula
 from .backend import jit_compile, prange
@@ -15,7 +16,9 @@ except ImportError:
     def njit(x, **kwargs):
         return x
 
-SPECIES_ID = {"h2o": 0, "ch4": 1, "co2": 2}
+# Species are named as sympl names them (``set_condensible_name``): its
+# ``*_phase`` aliases resolve to ``<constant>_of_<species>`` entries.
+SPECIES_ID = {"water": 0, "methane": 1, "carbon_dioxide": 2}
 
 # Saturation vapour pressure formulas (``[condensible] saturation_vapor_pressure``).
 WATER_EMPIRICAL = 0    # Magnus over liquid, Tetens over ice; Bolton's LCL (H2O only)
@@ -24,39 +27,87 @@ SVP_FORMULAS = {"water_empirical": WATER_EMPIRICAL, "rankine_kirchhoff": RANKINE
 
 UNIVERSAL_GAS_CONSTANT = 8.314462618  # J/mol/K
 
-# Register H2O condensible constants as sympl defaults.
-# load_atmospheric_properties() overrides these when a profile is loaded.
-_H2O_DEFAULTS = {
-    "gas_constant_of_condensible_vapor":       (461.5,   "J/kg/K"),
-    "heat_capacity_of_condensible_vapor":      (1870.0,  "J/kg/K"),
-    "heat_capacity_of_condensible_liquid":     (2500.0,  "J/kg/K"),
-    "latent_heat_of_condensible_vaporization": (2.501e6, "J/kg"),
-    "latent_heat_reference_temperature_of_condensible": (273.15, "degK"),
-    "latent_heat_of_condensible_fusion":       (333550.0, "J/kg"),
-    "density_of_condensible_liquid":           (1000.0,  "kg/m^3"),
-    "freezing_point_of_condensible":           (273.15,  "degK"),
-    "homogeneous_freezing_temperature_of_condensible": (233.15, "degK"),
-    # Water's triple point; used only by the Rankine-Kirchhoff formula.
-    "saturation_reference_temperature_of_condensible": (273.16, "degK"),
-    "saturation_reference_pressure_of_condensible": (611.657, "Pa"),
-    "surface_tension_of_condensible_liquid":   (0.0735,  "N/m"),
+# Condensible constants sympl has no alias for. Each is stored once per species,
+# under the species' name, like sympl's own (density_of_liquid_water, ...);
+# condensible_constant() reads the active species' entry.
+_SPECIES_CONSTANTS = {
+    "molar_mass": ("molar_mass_of_{gas}", "g/mol"),
+    "latent_heat_reference_temperature": ("latent_heat_reference_temperature_of_{}", "degK"),
+    "homogeneous_freezing_temperature": ("homogeneous_freezing_temperature_of_{}", "degK"),
+    "saturation_reference_temperature": ("saturation_reference_temperature_of_{}", "degK"),
+    "saturation_reference_pressure": ("saturation_reference_pressure_of_{}", "Pa"),
+    "surface_tension_of_liquid": ("surface_tension_of_liquid_{}", "N/m"),
+    "triple_point_pressure": ("triple_point_pressure_of_{}", "Pa"),
+    "latent_heat_of_sublimation": ("latent_heat_of_sublimation_of_{}", "J/kg"),
 }
-# Earth's near-surface reference state, against which fall speeds calibrated on
-# Earth are carried to other planets.
-_REFERENCE_STATE_DEFAULTS = {
-    "reference_surface_air_pressure":    (101325.0, "Pa"),
-    "reference_surface_air_temperature": (288.15,   "degK"),
-    "reference_surface_air_density":     (101325.0 / (287.0 * 288.15), "kg/m^3"),
+# The gas's name where it differs from the species' (climt's molar masses
+# predate this table: molar_mass_of_water_vapor).
+_GAS_NAMES = {"water": "water_vapor"}
+
+# Names the profiles used before the condensible went through sympl, and the
+# names that replace them (for species s; water's shown).
+LEGACY_SPECIES = {"h2o": "water", "ch4": "methane", "co2": "carbon_dioxide"}
+LEGACY_CONSTANTS = {
+    "gas_constant_of_condensible_vapor": "gas_constant_of_{}_vapor",
+    "heat_capacity_of_condensible_vapor": "heat_capacity_of_{}_vapor_at_constant_pressure",
+    "heat_capacity_of_condensible_liquid": "heat_capacity_of_liquid_{}",
+    "latent_heat_of_condensible_vaporization": "latent_heat_of_vaporization_of_{}",
+    "latent_heat_of_condensible_fusion": "latent_heat_of_fusion_of_{}",
+    "density_of_condensible_liquid": "density_of_liquid_{}",
+    "freezing_point_of_condensible": "freezing_temperature_of_liquid_{}",
+    "molar_mass_of_condensible": "molar_mass_of_{}",
+    "latent_heat_reference_temperature_of_condensible": "latent_heat_reference_temperature_of_{}",
+    "homogeneous_freezing_temperature_of_condensible": "homogeneous_freezing_temperature_of_{}",
+    "saturation_reference_temperature_of_condensible": "saturation_reference_temperature_of_{}",
+    "saturation_reference_pressure_of_condensible": "saturation_reference_pressure_of_{}",
+    "surface_tension_of_condensible_liquid": "surface_tension_of_liquid_{}",
+    "reference_surface_air_pressure": "reference_air_pressure",
+    "reference_surface_air_temperature": "reference_air_temperature",
 }
 
 
-def register_condensible_defaults():
-    """Set water's condensible constants and Earth's reference state in sympl."""
-    for name, (val, units) in {**_H2O_DEFAULTS, **_REFERENCE_STATE_DEFAULTS}.items():
-        set_constant(name, val, units)
+def condensible_constant_name(kind, species=None):
+    """The registry name of a condensible constant sympl has no alias for, for
+    ``species`` (default: the active condensible)."""
+    species = species or get_active_condensible()
+    template, _ = _SPECIES_CONSTANTS[kind]
+    return template.format(species, gas=_GAS_NAMES.get(species, species))
 
 
-register_condensible_defaults()
+def condensible_constant(kind, species=None):
+    """The value, in the units of ``_SPECIES_CONSTANTS``, of such a constant."""
+    return get_constant(condensible_constant_name(kind, species), _SPECIES_CONSTANTS[kind][1])
+
+
+def _registered(name, units):
+    try:
+        get_constant(name, units)
+        return True
+    except (KeyError, ValueError):
+        return False
+
+
+def check_legacy_names(raw, path):
+    """Refuse a profile written with the names climt used before its condensible
+    went through sympl, naming the replacement."""
+    species = raw.get("condensible", {}).get("species")
+    if species in LEGACY_SPECIES:
+        raise ValueError(
+            f"{path}: [condensible] species = {species!r} is now named as sympl names it: "
+            f"species = {LEGACY_SPECIES[species]!r}")
+    new_species = LEGACY_SPECIES.get(species, species) or "water"
+    for section in raw.values():
+        if not isinstance(section, dict):
+            continue
+        for key in section:
+            if key in LEGACY_CONSTANTS:
+                new = LEGACY_CONSTANTS[key].format(_GAS_NAMES.get(new_species, new_species)
+                                                   if key == "molar_mass_of_condensible"
+                                                   else new_species)
+                raise ValueError(
+                    f"{path}: {key} is no longer a constant; state it as {new} "
+                    "(one value per constant, under the species' own name)")
+
 
 # Offset of a derived default from the freezing point: water's homogeneous
 # freezing (233.15 K) lies 40 K below its melting point. An assumption for
@@ -68,77 +119,107 @@ def derive_condensible_constants(raw, constants, species):
     """Fill the condensible constants a profile leaves out, and check the rest.
 
     ``raw`` is the parsed TOML, ``constants`` its ``{name: (value, units)}``
-    entries; returns the derived entries to set alongside them. The profile
-    states measured quantities; this computes what follows from them, as
-    CliMA's Thermodynamics.jl does from ClimaParams:
+    entries; returns the derived entries to set alongside them and the
+    saturation formula's id. A constant already in the registry (water's, which
+    sympl and ``CLIMT_CONSTANTS`` hold) is checked, never re-derived. The
+    profile states measured quantities; this computes what follows from them,
+    as CliMA's Thermodynamics.jl does from ClimaParams:
 
-    * gas constant R_v = R*/M from ``molar_mass_of_condensible``;
-    * the temperature the latent heat is stated at defaults to the freezing
-      point (the meaning ``latent_heat_of_condensible_vaporization`` had before);
+    * gas constant R_v = R*/M from the molar mass;
+    * the temperature the latent heat is stated at defaults to the freezing point;
     * homogeneous freezing defaults to 40 K below the freezing point (water's gap);
-    * the saturation formula: ``water_empirical`` for H2O unless stated,
-      ``rankine_kirchhoff`` otherwise, which needs a reference point
-      (T, p) on the saturation curve.
+    * the saturation formula: ``water_empirical`` for water unless stated,
+      ``rankine_kirchhoff`` otherwise, which needs a point (T, p) on the
+      saturation curve;
+    * the triple-point pressure must be known: it says whether the condensate
+      is liquid or solid at the planet's surface pressure.
     """
     derived = {}
+    aliases = get_condensible_map(species)
+
+    def name_of(kind):
+        if kind in _SPECIES_CONSTANTS:
+            return condensible_constant_name(kind, species)
+        return aliases[kind]
 
     def value(name, units):
-        if name not in constants:
-            return None
-        v, u = constants[name]
-        if u != units:
-            raise ValueError(f"State {name} in {units!r}, not {u!r}")
-        return v
+        if name in constants:
+            v, u = constants[name]
+            if u != units:
+                raise ValueError(f"State {name} in {units!r}, not {u!r}")
+            return v
+        if name in derived:
+            return derived[name][0]
+        if _registered(name, units):
+            return float(get_constant(name, units))
+        return None
 
-    M = value("molar_mass_of_condensible", "g/mol")
-    Rv = value("gas_constant_of_condensible_vapor", "J/kg/K")
+    def stated_or_registered(name, units):
+        return value(name, units) is not None
+
+    M = value(name_of("molar_mass"), "g/mol")
+    rv_name = name_of("gas_constant_of_vapor_phase")
+    Rv = value(rv_name, "J/kg/K")
     if M is not None:
         Rv_from_M = UNIVERSAL_GAS_CONSTANT / (M * 1e-3)
         if Rv is None:
-            derived["gas_constant_of_condensible_vapor"] = (Rv_from_M, "J/kg/K")
+            derived[rv_name] = (Rv_from_M, "J/kg/K")
         elif abs(Rv - Rv_from_M) > 1e-3 * Rv_from_M:
             raise ValueError(
-                f"gas_constant_of_condensible_vapor = {Rv} J/kg/K disagrees with "
-                f"molar mass {M} g/mol, which gives R*/M = {Rv_from_M:.2f} J/kg/K. "
-                "State one of them.")
+                f"{rv_name} = {Rv} J/kg/K disagrees with molar mass {M} g/mol, which "
+                f"gives R*/M = {Rv_from_M:.2f} J/kg/K. State one of them.")
 
-    freeze = value("freezing_point_of_condensible", "degK")
+    freeze = value(name_of("freezing_temperature_of_liquid_phase"), "degK")
     if freeze is not None:
-        if "latent_heat_reference_temperature_of_condensible" not in constants:
-            derived["latent_heat_reference_temperature_of_condensible"] = (freeze, "degK")
-        if "homogeneous_freezing_temperature_of_condensible" not in constants:
-            derived["homogeneous_freezing_temperature_of_condensible"] = (
-                freeze - _HOMOGENEOUS_FREEZING_DEPTH, "degK")
+        for kind, default in (("latent_heat_reference_temperature", freeze),
+                              ("homogeneous_freezing_temperature",
+                               freeze - _HOMOGENEOUS_FREEZING_DEPTH)):
+            if not stated_or_registered(name_of(kind), "degK"):
+                derived[name_of(kind)] = (default, "degK")
 
     formula = raw.get("condensible", {}).get(
         "saturation_vapor_pressure",
-        "water_empirical" if species == "h2o" else "rankine_kirchhoff")
+        "water_empirical" if species == "water" else "rankine_kirchhoff")
     if formula not in SVP_FORMULAS:
         raise ValueError(
             f"saturation_vapor_pressure = {formula!r}; choose one of {sorted(SVP_FORMULAS)}")
-    if formula == "water_empirical" and species != "h2o":
+    if formula == "water_empirical" and species != "water":
         raise ValueError("saturation_vapor_pressure = 'water_empirical' is a fit to water only")
     if formula == "rankine_kirchhoff":
-        missing = [n for n in ("saturation_reference_temperature_of_condensible",
-                               "saturation_reference_pressure_of_condensible")
-                   if n not in constants]
+        missing = [name_of(k) for k, u in (("saturation_reference_temperature", "degK"),
+                                           ("saturation_reference_pressure", "Pa"))
+                   if not stated_or_registered(name_of(k), u)]
         if missing:
             raise ValueError(
                 "saturation_vapor_pressure = 'rankine_kirchhoff' needs a point on the "
                 f"saturation curve; the profile lacks {missing}")
-
-    # Planetary reference state -> near-surface air density.
-    ps = value("reference_surface_air_pressure", "Pa")
-    Ts = value("reference_surface_air_temperature", "degK")
-    if (ps is None) != (Ts is None):
-        raise ValueError("State both reference_surface_air_pressure and "
-                         "reference_surface_air_temperature, or neither")
-    if ps is not None:
-        Rd = value("gas_constant_of_dry_air", "J/kg/K")
-        if Rd is None:
-            Rd = get_constant("gas_constant_of_dry_air", "J/kg/K")
-        derived["reference_surface_air_density"] = (ps / (Rd * Ts), "kg/m^3")
+    if not stated_or_registered(name_of("triple_point_pressure"), "Pa"):
+        raise ValueError(
+            f"State {name_of('triple_point_pressure')}: it says whether {species} "
+            "condenses as a liquid or as ice at the planet's surface pressure")
     return derived, SVP_FORMULAS[formula]
+
+
+def condensible_has_liquid():
+    """True if the active condensible has a liquid phase at the planet's
+    reference surface pressure: above its triple-point pressure. Below it (CO2
+    on Mars: 610 Pa against 5.18e5 Pa) the condensate is the solid, which forms
+    by deposition and is lost by sublimation."""
+    return bool(condensible_constant("triple_point_pressure")
+                < get_constant("reference_air_pressure", "Pa"))
+
+
+def require_liquid_condensible(component_name):
+    """Refuse to build a component whose physics melts ice to liquid when the
+    active condensible has no liquid phase at the planet's surface pressure."""
+    if not condensible_has_liquid():
+        species = get_active_condensible()
+        raise ValueError(
+            f"{component_name} melts its ice to liquid, but {species} has no liquid "
+            f"phase here: its triple point ({condensible_constant('triple_point_pressure'):g} Pa) "
+            f"lies above the reference surface pressure "
+            f"({get_constant('reference_air_pressure', 'Pa'):g} Pa), so its ice forms by "
+            "deposition and is lost by sublimation. No climt component models that yet.")
 
 
 class CondensibleParams(NamedTuple):
@@ -158,27 +239,36 @@ class CondensibleParams(NamedTuple):
 
 
 def get_condensible_params() -> CondensibleParams:
-    """Read active condensible constants from sympl and return a CondensibleParams.
+    """The active condensible's constants, read from sympl through its
+    ``*_phase`` aliases. Where the condensible has no liquid phase at the
+    surface (condensible_has_liquid), the condensed phase is the solid: its
+    heat capacity and density, and the latent heat of sublimation.
 
-    Call once per component __init__. Requires either H2O defaults (registered
-    at module import) or a profile loaded via load_atmospheric_properties().
+    Call once per component __init__.
     """
     species = get_active_condensible()
+    if condensible_has_liquid():
+        CL = get_constant("heat_capacity_of_liquid_phase", "J/kg/K")
+        LV0 = get_constant("latent_heat_of_vaporization", "J/kg")
+        ROWL = get_constant("density_of_liquid_phase", "kg/m^3")
+    else:
+        CL = get_constant("heat_capacity_of_solid_phase_as_ice", "J/kg/K")
+        LV0 = condensible_constant("latent_heat_of_sublimation")
+        ROWL = get_constant("density_of_solid_phase_as_ice", "kg/m^3")
     return CondensibleParams(
         species_id=SPECIES_ID.get(species, -1),
-        RV=get_constant("gas_constant_of_condensible_vapor", "J/kg/K"),
-        CPV=get_constant("heat_capacity_of_condensible_vapor", "J/kg/K"),
-        CL=get_constant("heat_capacity_of_condensible_liquid", "J/kg/K"),
-        LV0=get_constant("latent_heat_of_condensible_vaporization", "J/kg"),
-        ROWL=get_constant("density_of_condensible_liquid", "kg/m^3"),
-        T_freeze=get_constant("freezing_point_of_condensible", "degK"),
-        T_lv_ref=get_constant("latent_heat_reference_temperature_of_condensible", "degK"),
-        T_homogeneous_freeze=get_constant(
-            "homogeneous_freezing_temperature_of_condensible", "degK"),
-        LF=get_constant("latent_heat_of_condensible_fusion", "J/kg"),
+        RV=get_constant("gas_constant_of_vapor_phase", "J/kg/K"),
+        CPV=get_constant("heat_capacity_of_vapor_phase", "J/kg/K"),
+        CL=CL,
+        LV0=LV0,
+        ROWL=ROWL,
+        T_freeze=get_constant("freezing_temperature_of_liquid_phase", "degK"),
+        T_lv_ref=condensible_constant("latent_heat_reference_temperature"),
+        T_homogeneous_freeze=condensible_constant("homogeneous_freezing_temperature"),
+        LF=get_constant("latent_heat_of_fusion", "J/kg"),
         svp_formula=get_active_svp_formula(),
-        T_sat_ref=get_constant("saturation_reference_temperature_of_condensible", "degK"),
-        p_sat_ref=get_constant("saturation_reference_pressure_of_condensible", "Pa") / 100.0,
+        T_sat_ref=condensible_constant("saturation_reference_temperature"),
+        p_sat_ref=condensible_constant("saturation_reference_pressure") / 100.0,
     )
 
 
@@ -304,9 +394,7 @@ def rankine_kirchhoff_coefficients(cond):
 class CondensibleConstants(NamedTuple):
     """Constants a component without its own condensible physics needs.
 
-    For water (``water_empirical``) these are the generic sympl constants the
-    components have always read, so Earth results do not change; for any other
-    condensible they come from its profile. ``Lv`` is a constant latent heat,
+    All come from sympl's entries for the active condensible. ``Lv`` is a constant latent heat,
     for components whose energy bookkeeping assumes one: for a non-water
     condensible, L at its saturation reference temperature. ``T_min`` and
     ``T_max`` bound the liquid-to-ice ramp of mixed-phase condensate.
@@ -332,21 +420,12 @@ def get_condensible_constants() -> CondensibleConstants:
     cond = get_condensible_params()
     T_max = cond.T_freeze - (cond.T_freeze - cond.T_homogeneous_freeze) / 8.0
     curve = rankine_kirchhoff_coefficients(cond)
-    if cond.svp_formula == WATER_EMPIRICAL:
-        return CondensibleConstants(
-            True,
-            float(get_constant("latent_heat_of_condensation", "J/kg")),
-            float(get_constant("latent_heat_of_fusion", "J/kg")),
-            float(get_constant("gas_constant_of_vapor_phase", "J/kg/K")),
-            float(get_constant("density_of_liquid_water", "kg/m^3")),
-            float(cond.T_homogeneous_freeze),
-            float(T_max),
-            *curve,
-            cond,
-        )
+    is_water = cond.svp_formula == WATER_EMPIRICAL
     return CondensibleConstants(
-        False,
-        float(getattr(_lv, "py_func", _lv)(cond.T_sat_ref, cond)),
+        is_water,
+        # Water's components assume a constant latent heat; another condensible's
+        # is L at its saturation reference temperature.
+        float(cond.LV0) if is_water else float(getattr(_lv, "py_func", _lv)(cond.T_sat_ref, cond)),
         float(cond.LF),
         float(cond.RV),
         float(cond.ROWL),

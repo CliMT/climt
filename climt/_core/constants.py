@@ -21,6 +21,21 @@ CLIMT_CONSTANTS = {
     # Values of Generic-PCM's sea ice.
     "density_of_snow_on_sea_ice": (300.0, "kg/m^3"),
     "thermal_conductivity_of_snow_on_sea_ice": (0.31, "W/m/degK"),
+    # Water's condensible constants that sympl has no entry for (sympl holds the
+    # rest: heat capacities, latent heats, densities). Another condensible's
+    # come from its profile, under its own name (climt._core.condensibles).
+    "latent_heat_reference_temperature_of_water": (273.15, "degK"),
+    "homogeneous_freezing_temperature_of_water": (233.15, "degK"),
+    "triple_point_pressure_of_water": (611.657, "Pa"),
+    # A point on the saturation curve (water's triple point); used only by the
+    # Rankine-Kirchhoff formula, not by water's empirical fits.
+    "saturation_reference_temperature_of_water": (273.16, "degK"),
+    "saturation_reference_pressure_of_water": (611.657, "Pa"),
+    "surface_tension_of_liquid_water": (0.0735, "N/m"),
+    # Earth's near-surface air temperature (sympl's default is 300 K, which no
+    # component read). With reference_air_pressure it sets the reference air
+    # density that carries Emanuel's fall speeds to other planets.
+    "reference_air_temperature": (288.15, "degK"),
 }
 
 

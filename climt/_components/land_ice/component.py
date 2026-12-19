@@ -4,6 +4,7 @@ import numpy as np
 from sympl import Stepper, get_constant, initialize_numpy_arrays_with_properties
 
 from ..._core.backend import jit_compile, prange
+from ..._core.condensibles import require_liquid_condensible
 from ..._core.snow_ice_column import (
     _BC_DIRICHLET,
     _BC_FLUX,
@@ -316,6 +317,8 @@ class LandIce(Stepper):
                 does). False: the fluxes are applied as given, which is
                 unstable once ``beta dz / k > 1``.
         """
+        # Melting to liquid at a fixed freezing point needs a liquid phase.
+        require_liquid_condensible("LandIce")
         self._max_height = maximum_snow_ice_height
         self._albedo_snow = albedo_snow
         self._albedo_ice = albedo_ice

@@ -3534,7 +3534,8 @@ def test_page12_budget_cell_closes_the_moisture_budget(monkeypatch, capsys):
 def test_page12_timestep_cell_moves_emanuel_not_the_column(monkeypatch,
                                                            capsys):
     """Cell 5: at 10 min Emanuel's rain falls by 9 % over the two days; the
-    column hardly moves."""
+    column hardly moves. (The 5-min TOA imbalance went from -0.57 to -0.56 W/m^2
+    when Emanuel took sympl's water vapour constants, cpv 1846 and Lv 2.5e6.)"""
     with _unyt_backend_restored():
         _page_cells(PAGE12_PAGE, (0, 1, 3, 5), monkeypatch)
     out = capsys.readouterr().out
@@ -3542,7 +3543,7 @@ def test_page12_timestep_cell_moves_emanuel_not_the_column(monkeypatch,
                  "precipitation (mm/day)       2.31     2.10",
                  "  from Emanuel              2.309    2.098",
                  "evaporation (mm/day)         2.31     2.18",
-                 "TOA imbalance (W/m^2)       -0.57    -1.04",
+                 "TOA imbalance (W/m^2)       -0.56    -1.04",
                  "largest difference: -0.33 K at 836 hPa"):
         assert text in out, f"{text!r} not printed:\n{out}"
 
