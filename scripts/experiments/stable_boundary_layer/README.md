@@ -4,7 +4,10 @@ These are the original scripts of the stable boundary-layer scheme written by
 Shijil Amin for an MS thesis at IISER Pune, supervised by Joy Monteiro (2025).
 They are committed here unchanged, as they were found in an untracked,
 git-ignored folder (`debug_data/scripts/examples/`, last edited 13–14 May
-2026). They are not yet a climt component.
+2026). The scheme is now the climt component `climt.StableBoundaryLayer`
+(`climt/_components/stable_boundary_layer/`), documented in
+`docs/user-guide/stable_boundary_layer.qmd`; see the end of this file for the
+night-side test that set its defaults.
 
 - `shijil_original_component.py`: Shijil's original component, as handed
   over (file dated 8 Jun 2025; written to sit in climt as
@@ -108,3 +111,27 @@ Checked against Louis (1979) itself on 19 Dec 2026.
   exchange in a neutral atmosphere. J. Geophys. Res. 67, 3095–3102.
 - Frierson, D. M. W., Held, I. M. and Zurita-Gotor, P. (2006). A gray-radiation
   aquaplanet moist GCM. Part I. J. Atmos. Sci. 63, 2548–2566.
+
+## Night-side test of the component (20 Dec 2026)
+
+`night_side_column.py` runs one TRAPPIST-1e night-side column (SOCRATES
+longwave, no sunlight, 1 m slab via `CoupledSurface`, T above 700 hPa relaxed
+to 250 K over 5 days, wind relaxed to 2 or 5 m/s over 1 day) for 400 days;
+`analyse_night_side.py` tabulates the last 30 days and draws the figures
+(`debug_data/stable_boundary_layer/`, and the docs figure with a second
+argument). Results and interpretation are on the docs page. In brief:
+
+- `SimpleBoundaryLayer` at 2 m/s disconnects the surface (zero heat flux, no
+  drag, surface 6 K below the lowest level); every Louis variant keeps it
+  connected.
+- Louis's eq. 15 delivers exactly its ceiling at 2 m/s (0.5 W/m2); the long
+  tail delivers 1.5 W/m2 with b = 9.4, and more than Shijil's b = 1 at 5 m/s.
+- The surface temperature moves only ~0.85 K per W/m2 of sensible heat; the
+  shear floor sets the heat crossing the 950–700 hPa inversion (K ~ s_min^2):
+  3e-3 s^-1 warms the surface 4 K over the default 1e-3.
+- No 2Δt oscillation; no over-implicit weighting added.
+
+A first version held the wind uniform each step, which removes the shear drag
+builds; all schemes then gave ~173 K with mixing aloft from the floor alone.
+Its output is kept in `debug_data/stable_boundary_layer/v1_held_wind/`.
+
