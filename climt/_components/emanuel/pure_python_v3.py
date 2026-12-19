@@ -10,7 +10,7 @@ from sympl import (
 from ..._core import ensure_contiguous_state
 from ..._core.backend import _renamed, prange
 from ..._core.parameters import PARALLEL_MIN_COLUMNS, per_column
-from ..._core.condensibles import get_condensible_params, _lcl_pressure, _sat_vap_pressure, compute_qs
+from ..._core.condensibles import get_condensible_params, _lcl_pressure, _parcel_too_cold, _sat_vap_pressure, compute_qs
 from ..._core.jax_support import is_jax_array, require_x64
 
 try:
@@ -22,6 +22,45 @@ except ImportError:
 
     def njit(x, **kwargs):
         return x
+
+
+# Earth values Emanuel's OMTRAIN = 50 Pa/s and OMTSNOW = 5.5 Pa/s belong to:
+# gravity, near-surface air density, and water's density and surface tension.
+_EARTH_FALL_SPEED_REFERENCE = dict(
+    g=9.80665,
+    rho_air=101325.0 / (287.0 * 288.15),
+    rho_liquid=1000.0,
+    sigma=0.0735,
+)
+
+
+def emanuel_fall_speeds(omtrain=50.0, omtsnow=5.5):
+    """Emanuel's rain and snow fall speeds (Pa/s), carried to the loaded planet.
+
+    In pressure units a particle falling at w falls at ω = ρ_a g w. Raindrops
+    grow until they break up, at D_max ≈ π √(σ / (Δρ g)) (Rayleigh-Taylor;
+    Loftus & Wordsworth 2021), where drag balances weight at
+    w ≈ 2 (σ Δρ g)^(1/4) ρ_a^(-1/2). So
+
+        ω_rain ∝ g^(5/4) ρ_a^(1/2) (σ Δρ)^(1/4).
+
+    Snow is taken as particles of Earth's size and density in the same
+    inertial drag regime, w ∝ (g/ρ_a)^(1/2), so ω_snow ∝ g^(3/2) ρ_a^(1/2);
+    this is a conjecture, since ice habits on other planets are unknown.
+    Δρ = ρ_liquid − ρ_air. On Earth both factors are exactly 1.
+    """
+    ref = _EARTH_FALL_SPEED_REFERENCE
+    g = get_constant("gravitational_acceleration", "m/s^2")
+    rho_a = get_constant("reference_surface_air_density", "kg/m^3")
+    rho_l = get_constant("density_of_condensible_liquid", "kg/m^3")
+    sigma = get_constant("surface_tension_of_condensible_liquid", "N/m")
+    g_ratio = g / ref["g"]
+    rho_ratio = rho_a / ref["rho_air"]
+    capillary_ratio = (sigma * (rho_l - rho_a)) / (
+        ref["sigma"] * (ref["rho_liquid"] - ref["rho_air"]))
+    rain = omtrain * g_ratio ** 1.25 * rho_ratio ** 0.5 * capillary_ratio ** 0.25
+    snow = omtsnow * g_ratio ** 1.5 * rho_ratio ** 0.5
+    return float(rain), float(snow)
 
 
 class EmanuelParams(NamedTuple):
@@ -58,6 +97,11 @@ class EmanuelConvectionPython(ImplicitTendencyComponent):
     frozen-moist-enthalpy conservation correction. This option adds only the
     convective detrainment source; convective tracer transport (``NTRA``) of
     pre-existing cloud condensate is not included.
+
+    The condensible's properties, the dry-air heat capacity and gas constant
+    (``CPD``, ``RD``) and gravity (``G``) are read from the loaded planet
+    profile when the component is built; a profile loaded afterwards does not
+    change them. The ``CPD``, ``RD`` and ``G`` keywords override the profile.
     """
 
     has_jax_kernel = True
@@ -117,8 +161,9 @@ class EmanuelConvectionPython(ImplicitTendencyComponent):
         self.ENTP = 1.5
         self.SIGD = 0.05
         self.SIGS = 0.12
-        self.OMTRAIN = 50.0
-        self.OMTSNOW = 5.5
+        # Emanuel's fall speeds are calibrated on Earth; carried to the loaded
+        # planet by the drag balance (see emanuel_fall_speeds).
+        self.OMTRAIN, self.OMTSNOW = emanuel_fall_speeds()
         self.COEFFR = 1.0
         self.COEFFS = 0.8
         self.CU = 0.7
@@ -126,9 +171,12 @@ class EmanuelConvectionPython(ImplicitTendencyComponent):
         self.DTMAX = 0.9
         self.ALPHA = 0.1
         self.DAMP = 0.1
-        self.CPD = 1005.7
-        self.RD = 287.04
-        self.G = 9.8
+        # Dry-air constants and gravity come from the loaded planet profile,
+        # read once here (as the condensible's properties are); keywords
+        # override them below.
+        self.CPD = float(get_constant("heat_capacity_of_dry_air_at_constant_pressure", "J/kg/K"))
+        self.RD = float(get_constant("gas_constant_of_dry_air", "J/kg/K"))
+        self.G = float(get_constant("gravitational_acceleration", "m/s^2"))
         self.DELT0 = 300.0
         # Tuning keywords set the parameters above; everything else (name,
         # tendencies_in_diagnostics, or an unknown keyword, which raises)
@@ -142,9 +190,15 @@ class EmanuelConvectionPython(ImplicitTendencyComponent):
             else:
                 super_kwargs[key] = value
         self._detrain_condensate = bool(detrain_condensate)
-        self._lf = float(get_constant("latent_heat_of_fusion", "J/kg"))
-        self._t_min = 233.15
-        self._t_max = 268.15
+        cond = get_condensible_params()
+        # Detrained condensate is all ice below homogeneous freezing and all
+        # liquid above t_max. For water Emanuel's 233.15 K and 268.15 K: the
+        # ramp spans the colder 7/8 of the supercooling range, which this
+        # carries to the condensible's own freezing temperatures.
+        self._lf = float(cond.LF)
+        self._t_min = float(cond.T_homogeneous_freeze)
+        self._t_max = float(cond.T_freeze) - (
+            float(cond.T_freeze) - float(cond.T_homogeneous_freeze)) / 8.0
         # Per-instance copies: sympl's tendencies_in_diagnostics adds entries
         # to diagnostic_properties, which would otherwise be the class dict
         # and leak into every later instance.
@@ -181,7 +235,7 @@ class EmanuelConvectionPython(ImplicitTendencyComponent):
             G=float(self.G),
             DELT0=float(self.DELT0),
         )
-        self._cond = get_condensible_params()
+        self._cond = cond
         # (params, ncol, per_column(params, ncol)) from the last call.
         self._column_params = None
         super(EmanuelConvectionPython, self).__init__(**super_kwargs)
@@ -320,7 +374,7 @@ def _tlift_functional_np(P, T, Q, QS, GZ, ICB, NK, ND, NL, KK, TVP, TPK, CLW, pa
     EPSI = 1.0 / EPS
     AH0 = (
         (params.CPD * (1.0 - Q[NK]) + cond.CL * Q[NK]) * T[NK]
-        + Q[NK] * (cond.LV0 - CPVMCL * (T[NK] - cond.T_freeze))
+        + Q[NK] * (cond.LV0 - CPVMCL * (T[NK] - cond.T_lv_ref))
         + GZ[NK]
     )
     CPP = params.CPD * (1.0 - Q[NK]) + Q[NK] * cond.CPV
@@ -336,7 +390,7 @@ def _tlift_functional_np(P, T, Q, QS, GZ, ICB, NK, ND, NL, KK, TVP, TPK, CLW, pa
     for i in range(NSB, NST + 1):
         TG = T[i]
         QG = QS[i]
-        ALV = cond.LV0 - CPVMCL * (T[i] - cond.T_freeze)
+        ALV = cond.LV0 - CPVMCL * (T[i] - cond.T_lv_ref)
         for j in range(2):
             S = 1.0 / (params.CPD + ALV * ALV * QG / (cond.RV * T[i] * T[i]))
             AHG = (
@@ -345,8 +399,8 @@ def _tlift_functional_np(P, T, Q, QS, GZ, ICB, NK, ND, NL, KK, TVP, TPK, CLW, pa
                 + ALV * QG
                 + GZ[i]
             )
-            TG = max(TG + S * (AH0 - AHG), 35.0)  # TODO(condensibles): replace 35.0 with species-relative floor
-            ES = _sat_vap_pressure(TG, cond.species_id)
+            TG = max(TG + S * (AH0 - AHG), 35.0)  # 35 K is below every species' convective cut-off (CH4 ~61.5 K), so it never binds for a parcel allowed to convect
+            ES = _sat_vap_pressure(TG, cond)
             QG = EPS * ES / (P[i] - ES * (1.0 - EPS))
         TPK[i] = (
             AH0 - (cond.CL - params.CPD) * Q[NK] * T[i] - GZ[i] - ALV * QG
@@ -424,7 +478,7 @@ def _convect_functional_np(
     GZ[0] = 0.0
     CPN[0] = params.CPD * (1.0 - Q[0]) + Q[0] * cond.CPV
     H[0] = T[0] * CPN[0]
-    LV[0] = cond.LV0 - CPVMCL * (T[0] - cond.T_freeze)
+    LV[0] = cond.LV0 - CPVMCL * (T[0] - cond.T_lv_ref)
     HM[0] = LV[0] * Q[0]
     TV[0] = T[0] * (1.0 + Q[0] * EPSI - Q[0])
     AHMIN = 1.0e12
@@ -435,7 +489,7 @@ def _convect_functional_np(
         GZ[i] = GZ[i - 1] + 0.5 * params.RD * (TVX + TVY) * (P[i - 1] - P[i]) / PH[i]
         CPN[i] = params.CPD * (1.0 - Q[i]) + cond.CPV * Q[i]
         H[i] = T[i] * CPN[i] + GZ[i]
-        LV[i] = cond.LV0 - CPVMCL * (T[i] - cond.T_freeze)
+        LV[i] = cond.LV0 - CPVMCL * (T[i] - cond.T_lv_ref)
         HM[i] = (
             (params.CPD * (1.0 - Q[i]) + cond.CL * Q[i]) * (T[i] - T[0])
             + LV[i] * Q[i]
@@ -452,7 +506,7 @@ def _convect_functional_np(
         if HM[i] > AHMAX:
             NK = i
             AHMAX = HM[i]
-    if T[NK] < 250.0 or Q[NK] <= 0.0 or IHMIN == (NL - 1):
+    if _parcel_too_cold(T[NK], cond) or Q[NK] <= 0.0 or IHMIN == (NL - 1):
         CBMF = 0.0
         return FT, FQ, FU, FV, PRECIP, WD, TPRIME, QPRIME, CBMF, OUTCAPE, IFLAG, FQL, FQI
     RH = Q[NK] / QS[NK]

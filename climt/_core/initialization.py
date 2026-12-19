@@ -1122,6 +1122,11 @@ def get_init_diagnostic(name, grid_state):
         for diag in init_diagnostics:
             if name in diag.diagnostic_properties:
                 return diag
+        # SOCRATES's optional trace gases (trace_gases=("so2", ...)) start at
+        # zero, the same as not requesting them; the caller sets the amount.
+        from .._components.socrates._gases import GASES
+        if any(name == gas.state_name and not gas.state_gas for gas in GASES.values()):
+            return ConstantDefaultValue(name, 0.0, "dimensionless", domain="atmosphere")
     # If it still isn't, raise an exception because we can't calculate it.
     raise NotImplementedError(
         "No initialization method for quantity name {}".format(name)

@@ -624,3 +624,15 @@ def test_seed_int32_min_rejected():
     with pytest.raises(OverflowError, match="seed"):
         SocratesLongwave(mcica=True, seed=-(2**31))
     SocratesLongwave(mcica=True, seed=-(2**31) + 1)
+
+
+def test_default_state_creates_requested_trace_gases_at_zero():
+    """A trace gas named in trace_gases is an input; get_default_state creates it at
+    zero (the same as not requesting it), so a component inside a dycore can be
+    initialised and the caller then sets the amount."""
+    lw = SocratesLongwave(trace_gases=("so2",))
+    state = get_default_state([lw])
+    so2 = state["mole_fraction_of_so2_in_air"]
+    assert so2.dims == state["air_temperature"].dims
+    assert so2.attrs["units"] == "dimensionless"
+    assert np.all(so2.values == 0.0)

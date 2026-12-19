@@ -9,6 +9,7 @@ from sympl import (
 
 from ..._core.backend import jit_compile, prange
 from ..._core.tridiagonal import solve_tridiagonal
+from ..._core.condensibles import get_condensible_constants
 
 
 class BoundaryLayerParams(NamedTuple):
@@ -421,7 +422,9 @@ class SimpleBoundaryLayer(Stepper):
             'heat_capacity_of_dry_air_at_constant_pressure', 'J kg^-1 K^-1'
         )
         self._g = get_constant('gravitational_acceleration', 'm s^-2')
-        self._Lv = get_constant('latent_heat_of_condensation', 'J kg^-1')
+        # Latent heat of the active condensible: sympl's for water, the
+        # profile's for any other (see climt._core.condensibles).
+        self._Lv = get_condensible_constants().Lv
 
     def array_call(self, state, timestep):
         """Diffuse temperature, humidity and wind profiles for each column."""

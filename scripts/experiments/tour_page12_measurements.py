@@ -440,6 +440,67 @@ def feedback():
     surface["surface_temperature"].values[:] += 1.0
     print(f"  surface +1 K, air fixed: OLR {olr(surface) - olr(base):+.2f} "
           "W/m^2")
+    _feedback_averaged()
+
+
+def _feedback_averaged(days=10):
+    """The same decomposition on daily snapshots, and on their mean.
+
+    The files are one 5-minute snapshot each, and the upper-tropospheric
+    humidity in a snapshot is noisy: the vapour term moves by ~10 % from one
+    day to the next (in the 2026-12-18 files, -1.78 to -2.05 W/m^2 per K).
+    The mean of ``days + 1`` daily snapshots of each state is the steadier
+    number, and its two terms add up to the forcing.
+    """
+    tb, sb, base, _ = load()
+    td, sd, doubled, _ = load(DOUBLED)
+    longwave = climt.CorkLongwaveRadiation(optics="correlated_k",
+                                           table="earth_low_res_lw")
+    timestep = climt.UnytTimeDelta(minutes=5)
+    names = ("air_temperature", "specific_humidity", "surface_temperature")
+    snapshots = {"base": [], "doubled": []}
+
+    def olr(s):
+        return float(longwave(s)[1]["upwelling_longwave_flux_in_air"]
+                     .values[-1, 0, 0])
+
+    def terms(b, d):
+        def swap(*fields):
+            s = copy.deepcopy(b)
+            for name in fields:
+                s[name].values[:] = d[name].values
+            return s
+        warming = (scalar(d, "surface_temperature")
+                   - scalar(b, "surface_temperature"))
+        return (warming,
+                olr(b) - olr(swap("mole_fraction_of_carbon_dioxide_in_air")),
+                olr(swap("air_temperature", "surface_temperature")) - olr(b),
+                olr(swap("specific_humidity")) - olr(b))
+
+    for day in range(days + 1):
+        if day:
+            stepping.integrate(tb, sb, base, timestep, STEPS_PER_DAY)
+            stepping.integrate(td, sd, doubled, timestep, STEPS_PER_DAY)
+        warming, _, temperature, vapour = terms(base, doubled)
+        print(f"  day {day:2d}: temperatures {temperature / warming:+.2f}, "
+              f"humidity {vapour / warming:+.2f} W/m^2 per K; sum "
+              f"{temperature + vapour:+.2f}")
+        for label, s in (("base", base), ("doubled", doubled)):
+            snapshots[label].append({n: np.asarray(s[n].values, dtype=float)
+                                     .copy() for n in names})
+    mean = {}
+    for label, s in (("base", base), ("doubled", doubled)):
+        mean[label] = copy.deepcopy(s)
+        for n in names:
+            mean[label][n].values[:] = np.mean(
+                [snap[n] for snap in snapshots[label]], axis=0)
+    warming, forcing, temperature, vapour = terms(mean["base"],
+                                                  mean["doubled"])
+    print(f"  mean of {days + 1} daily snapshots: warming {warming:+.3f} K, "
+          f"forcing {forcing:+.2f}, temperatures "
+          f"{temperature / warming:+.2f}, humidity {vapour / warming:+.2f} "
+          f"W/m^2 per K; sum {temperature + vapour:+.2f}; humidity held "
+          f"fixed {forcing / (temperature / warming):.2f} K")
 
 
 def adiabat():

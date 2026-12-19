@@ -72,13 +72,16 @@ def build_params_and_flags(case, **overrides):
     kwargs = constructor_kwargs(case)
     fields = {}
     for name in SimplePhysicsParams._fields:
+        if name in SimplePhysicsParams._field_defaults:
+            continue  # condensible fields; their defaults are the Fortran's
         if name in CONSTANT_UNITS:
             fields[name] = get_constant(name, CONSTANT_UNITS[name])
         else:
             fields[name] = kwargs[name]
     fields.update(overrides)
     flags = SimplePhysicsFlags(
-        **{name: bool(kwargs[name]) for name in SimplePhysicsFlags._fields})
+        **{name: bool(kwargs[name]) for name in SimplePhysicsFlags._fields
+           if name not in SimplePhysicsFlags._field_defaults})
     return SimplePhysicsParams(**fields), flags
 
 

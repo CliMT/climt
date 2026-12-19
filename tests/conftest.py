@@ -50,9 +50,8 @@ def reset_sympl_backend():
     register_climt_constants()
 
     try:
-        from climt._core.condensibles import _H2O_DEFAULTS
-        for _name, (_val, _units) in _H2O_DEFAULTS.items():
-            sympl.set_constant(_name, _val, _units)
+        from climt._core.condensibles import register_condensible_defaults
+        register_condensible_defaults()
     except ImportError:
         pass
 
@@ -64,3 +63,5 @@ def reset_sympl_backend():
     _ap._snapshot_stack.clear()
     _ap._active_profile["name"] = None
     _ap._active_profile["path"] = None
+    _ap._condensible_stack.clear()
+    _ap._active_condensible.update(species="h2o", svp_formula=0)

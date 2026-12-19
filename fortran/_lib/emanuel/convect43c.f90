@@ -90,8 +90,9 @@ MODULE emanuel
         crit_temp, entrain_coeff, downdraft_frac_area,&
         precip_frac_outside_cloud, rain_speed, snow_speed,&
         rain_evap_coeff, snow_evap_coeff, mom_tran_coeff,&
-        max_neg_temp_pert, beta, alpha, damp_amp,&
-        Cpd, Cpv, Cl, gas_const_vapour, gas_const_air,&
+        max_neg_temp_pert, downdraft_vel_coeff, relaxation_rate, damp_amp,&
+        heat_cap_dry_air, heat_cap_vapour, heat_cap_liquid,&
+        gas_const_vapour, gas_const_air,&
         lat_heat, grav, density_water,&
         relaxation_ref_time_scale)bind(c, name='init_emanuel_convection_fortran')
 
@@ -99,8 +100,13 @@ MODULE emanuel
         real(c_double) :: thresh_water_level, crit_temp, entrain_coeff
         real(c_double) :: downdraft_frac_area, precip_frac_outside_cloud
         real(c_double) :: rain_speed, snow_speed, rain_evap_coeff, snow_evap_coeff
-        real(c_double) :: mom_tran_coeff, max_neg_temp_pert, beta, alpha
-        real(c_double) :: damp_amp, Cpd, Cpv, Cl, gas_const_vapour
+        ! Fortran ignores case: a dummy argument named beta, alpha, Cpd, Cpv or
+        ! Cl would hide the module's BETA, ALPHA, CPD, CPV or CL, and
+        ! "CPD = Cpd" would assign the argument to itself.
+        real(c_double) :: mom_tran_coeff, max_neg_temp_pert
+        real(c_double) :: downdraft_vel_coeff, relaxation_rate
+        real(c_double) :: heat_cap_dry_air, heat_cap_vapour, heat_cap_liquid
+        real(c_double) :: damp_amp, gas_const_vapour
         real(c_double) :: gas_const_air, lat_heat, grav, density_water
         real(c_double) :: relaxation_ref_time_scale
 
@@ -117,13 +123,13 @@ MODULE emanuel
         COEFFS = snow_evap_coeff
         CU = mom_tran_coeff
         DTMAX = max_neg_temp_pert
-        BETA = beta
-        ALPHA = alpha
+        BETA = downdraft_vel_coeff
+        ALPHA = relaxation_rate
         DAMP = damp_amp
 
-        CPD = Cpd
-        CPV = Cpv
-        CL = Cl
+        CPD = heat_cap_dry_air
+        CPV = heat_cap_vapour
+        CL = heat_cap_liquid
         RV = gas_const_vapour
         RD = gas_const_air
         LV0 = lat_heat

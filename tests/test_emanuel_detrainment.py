@@ -3,7 +3,7 @@ from datetime import timedelta
 
 import numpy as np
 import pytest
-from sympl import get_constant
+from sympl import get_constant, set_constant
 
 import climt
 from climt._components.emanuel.pure_python_v3 import EmanuelConvectionPython
@@ -438,18 +438,52 @@ def test_emanuel_fortran_matches_numba_and_jax_with_detrain_on():
     assert np.all(fql_c >= 0.0) and np.all(fqi_c >= 0.0)
     assert np.all(np.max(fql_c + fqi_c, axis=0) > 0.0)
 
-    # Note: in convect43c.f90, init_emanuel_convection's dummy args Cpd/Cpv/Cl shadow
-    # the case-insensitive module globals CPD/CPV/CL, so the Fortran module retains its
-    # default float32-initialized values (1005.7, 1870.0, 2500.0) while LV0 = c_on._Lv.
+    # The Fortran module holds the constants init_emanuel_convection was given;
+    # its 273.15 is a single-precision literal in convect43c.f90.
     T = state_on["air_temperature"].values[:, 0, :]
     q = state_on["specific_humidity"].values[:, 0, :]
     dp = np.abs(np.diff(state_on["air_pressure_on_interface_levels"].values[:, 0, :], axis=0))
-    cpd_f = float(np.float32(1005.7))
-    cpv_f = float(np.float32(1870.0))
-    cl_f = float(np.float32(2500.0))
+    cpd_f = c_on._Cpd
+    cpv_f = c_on._Cpv
+    cl_f = c_on._Cl
     t0_f = float(np.float32(273.15))
     CPN = cpd_f * (1.0 - q) + cpv_f * q
     LV = c_on._Lv - (cl_f - cpv_f) * (T - t0_f)
     ent_off = np.sum((CPN * ft_off + LV * fq_off) * dp, axis=0)
     ent_on = np.sum((CPN * ft_on + LV * fq_on - lf * fqi_c) * dp, axis=0)
     np.testing.assert_allclose(ent_on, ent_off, atol=1e-7, rtol=1e-10)
+
+
+def test_emanuel_fortran_honours_its_constructor_constants():
+    """init_emanuel_convection once ignored beta, alpha, Cpd, Cpv and Cl: its
+    dummy arguments had those names, and Fortran ignores case, so they hid the
+    module's BETA, ALPHA, CPD, CPV and CL.
+
+    From a zero cloud-base mass flux one step gives 0.1 * ALPHA * DTMA, so
+    doubling ALPHA doubles it; a different cp changes the tendencies.
+    """
+    if not climt.has_fortran_extensions():
+        pytest.skip("climt-fortran not available")
+    dt = timedelta(minutes=15)
+
+    def run(**kwargs):
+        state = _make_convective_state()
+        tend, diag = climt.EmanuelConvection(**kwargs)(state, dt)
+        return tend, diag["cloud_base_mass_flux"].values.ravel().copy()
+
+    _, mb_01 = run(mass_flux_relaxation_rate=0.1)
+    _, mb_02 = run(mass_flux_relaxation_rate=0.2)
+    convecting = mb_01 > 0
+    assert convecting.any()
+    np.testing.assert_allclose(mb_02[convecting], 2.0 * mb_01[convecting], rtol=1e-10)
+
+    tend_def, _ = run()
+    name = "heat_capacity_of_dry_air_at_constant_pressure"
+    cp_earth = get_constant(name, "J/kg/degK")
+    set_constant(name, 1100.0, "J/kg/degK")
+    try:
+        tend_cp, _ = run()
+    finally:
+        set_constant(name, cp_earth, "J/kg/degK")
+    assert not np.allclose(tend_cp["air_temperature"].values,
+                           tend_def["air_temperature"].values, rtol=1e-6, atol=0)

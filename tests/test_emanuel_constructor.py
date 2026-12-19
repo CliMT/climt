@@ -53,3 +53,19 @@ def test_tendencies_in_diagnostics_does_not_leak_into_class():
     assert climt.EmanuelConvectionPython.diagnostic_properties == before
     assert not any("_tendency_from_deep_convection" in k
                    for k in climt.EmanuelConvectionPython().diagnostic_properties)
+
+
+def test_dry_air_constants_and_gravity_come_from_the_loaded_profile():
+    climt.load_atmospheric_properties("titan")
+    try:
+        p = climt.EmanuelConvectionPython()._params
+        assert (p.G, p.CPD, p.RD) == (1.352, 1040.0, 303.4)
+    finally:
+        climt.reset_atmospheric_properties()
+    p = climt.EmanuelConvectionPython()._params
+    assert (p.G, p.CPD, p.RD) == (9.80665, 1004.64, 287.0)
+
+
+def test_constant_keywords_still_override():
+    p = climt.EmanuelConvectionPython(CPD=1005.7, RD=287.04, G=9.8)._params
+    assert (p.G, p.CPD, p.RD) == (9.8, 1005.7, 287.04)

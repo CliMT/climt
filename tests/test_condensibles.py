@@ -23,11 +23,25 @@ def test_species_id_mapping():
     assert SPECIES_ID["co2"] == 2
 
 
+def _cond_for(profile):
+    """CondensibleParams of a built-in profile (None: the water defaults)."""
+    import climt
+    from climt._core.condensibles import get_condensible_params
+
+    if profile is None:
+        return get_condensible_params()
+    climt.load_atmospheric_properties(profile)
+    try:
+        return get_condensible_params()
+    finally:
+        climt.reset_atmospheric_properties()
+
+
 def test_sat_vap_pressure_h2o_above_freezing():
     """H2O saturation pressure at 273.15 K (0°C) is ~6.112 hPa."""
     from climt._core.condensibles import _sat_vap_pressure
 
-    es = _sat_vap_pressure(273.15, 0)
+    es = _sat_vap_pressure(273.15, _cond_for(None))
     assert abs(es - 6.112) < 0.01
 
 
@@ -36,32 +50,36 @@ def test_sat_vap_pressure_h2o_below_freezing():
     from climt._core.condensibles import _sat_vap_pressure
 
     # At -20°C (253.15 K), ice saturation should be ~1.03 hPa
-    es = _sat_vap_pressure(253.15, 0)
+    es = _sat_vap_pressure(253.15, _cond_for(None))
     assert 0.9 < es < 1.2
 
 
 def test_sat_vap_pressure_ch4_at_boiling():
-    """CH4 saturation pressure at 111.65 K equals 1 atm (1013.25 hPa) by construction."""
+    """Anchored at the triple point, CH4's ideal-gas curve is 6.5% low at 1 atm.
+
+    The vapour is no longer ideal near 1 atm; in Titan's range (70-94 K) the
+    triple-point anchor is the accurate one.
+    """
     from climt._core.condensibles import _sat_vap_pressure
 
-    es = _sat_vap_pressure(111.65, 1)
-    assert abs(es - 1013.25) < 1.0
+    es = _sat_vap_pressure(111.65, _cond_for("titan"))
+    assert 0.92 * 1013.25 < es < 0.95 * 1013.25
 
 
 def test_sat_vap_pressure_co2_at_sublimation():
     """CO2 saturation pressure at 194.7 K equals 1 atm by construction."""
     from climt._core.condensibles import _sat_vap_pressure
 
-    es = _sat_vap_pressure(194.7, 2)
+    es = _sat_vap_pressure(194.7, _cond_for("mars"))
     assert abs(es - 1013.25) < 1.0
 
 
-def test_lv_at_freeze():
-    """_lv at T_freeze returns LV0."""
+def test_lv_at_its_reference_temperature():
+    """_lv at the temperature the latent heat is stated at returns LV0."""
     from climt._core.condensibles import _lv, get_condensible_params
 
     cond = get_condensible_params()
-    lv = _lv(cond.T_freeze, cond)
+    lv = _lv(cond.T_lv_ref, cond)
     assert abs(lv - cond.LV0) < 1.0
 
 
@@ -85,41 +103,40 @@ def test_lcl_pressure_subsaturated():
     assert plcl > 500.0  # sanity bound
 
 
-def test_emanuel_titan_ch4_smoke():
-    """EmanuelConvectionPython runs without error on a Titan-like CH4 atmosphere."""
+def test_emanuel_convects_on_titan_with_methane():
+    """A moist-unstable ~94 K methane column on Titan convects in EmanuelConvectionPython."""
     import numpy as np
     from datetime import timedelta
     from climt import load_atmospheric_properties, reset_atmospheric_properties
     from climt._components.emanuel.pure_python_v3 import EmanuelConvectionPython
+    from climt._core.condensibles import compute_qs, get_condensible_params
 
     load_atmospheric_properties("titan")
     try:
         nlev, ncol = 30, 1
-        # Titan surface ~94 K, tropopause ~70 K, lapse rate ~1 K/km
-        T = np.linspace(94.0, 70.0, nlev).reshape(nlev, ncol)
-        # CH4 specific humidity: ~5% near surface, decreasing with altitude
-        q = np.linspace(0.05, 0.001, nlev).reshape(nlev, ncol)
-        u = np.zeros((nlev, ncol))
-        v = np.zeros((nlev, ncol))
         # Titan surface pressure ~1467 hPa
         p = np.linspace(1467.0, 10.0, nlev).reshape(nlev, ncol)
         ph = np.linspace(1500.0, 5.0, nlev + 1).reshape(nlev + 1, ncol)
-        cbmf = np.zeros(ncol)
-
-        conv = EmanuelConvectionPython()
+        # Dry adiabat from 94 K at the surface, floored at a 70 K tropopause
+        T = np.maximum(94.0 * (p / 1467.0) ** (303.4 / 1040.0), 70.0)
+        # Near-saturated methane in the lowest five levels, dry above
+        q = np.full((nlev, ncol), 1e-6)
+        q[:5] = 0.9 * compute_qs(T, p, get_condensible_params(), 303.4)[:5]
         state = {
             "air_temperature": T,
             "specific_humidity": q,
-            "eastward_wind": u,
-            "northward_wind": v,
+            "eastward_wind": np.zeros((nlev, ncol)),
+            "northward_wind": np.zeros((nlev, ncol)),
             "air_pressure": p,
             "air_pressure_on_interface_levels": ph,
-            "cloud_base_mass_flux": cbmf,
+            "cloud_base_mass_flux": np.zeros(ncol),
         }
-        # Should complete without exception; output values not checked here
-        tendencies, diagnostics = conv.array_call(state, timedelta(minutes=15))
-        assert "air_temperature" in tendencies
-        assert tendencies["air_temperature"].shape == (nlev, ncol)
+        tendencies, diagnostics = EmanuelConvectionPython().array_call(
+            state, timedelta(minutes=15))
+        assert np.all(diagnostics["cloud_base_mass_flux"] > 0)
+        assert np.any(tendencies["air_temperature"] != 0)
+        for out in (*tendencies.values(), *diagnostics.values()):
+            assert np.all(np.isfinite(out))
     finally:
         reset_atmospheric_properties()
 
@@ -138,3 +155,45 @@ def test_compute_qs_matches_bolton_h2o():
     qs_new = compute_qs(T, P_hpa, cond, 287.04)
     qs_ref = bolton_q_sat(T, P_hpa * 100.0, 287.04, 461.5)
     np.testing.assert_allclose(qs_new, qs_ref, rtol=1e-5)
+
+
+def test_minimum_convective_vapour_pressure_is_water_at_250K():
+    from climt._core.condensibles import MINIMUM_CONVECTIVE_VAPOUR_PRESSURE_HPA, _sat_vap_pressure
+    assert MINIMUM_CONVECTIVE_VAPOUR_PRESSURE_HPA == _sat_vap_pressure(250.0, _cond_for(None))
+    assert abs(MINIMUM_CONVECTIVE_VAPOUR_PRESSURE_HPA - 0.75884) < 1e-4
+
+
+@pytest.mark.parametrize("T, expected", [(249.9, True), (250.0, False), (250.1, False)])
+def test_parcel_too_cold_water_is_the_old_250K_test(T, expected):
+    from climt._core.condensibles import _parcel_too_cold
+    assert _parcel_too_cold(T, _cond_for(None)) is expected
+
+
+@pytest.mark.parametrize("T, expected", [(63.5, True), (63.6, False), (94.0, False)])
+def test_parcel_too_cold_methane_cut_off_near_63_6K(T, expected):
+    from climt._core.condensibles import _parcel_too_cold
+    assert _parcel_too_cold(T, _cond_for("titan")) is expected
+
+
+@pytest.mark.parametrize("T, profile, expected",
+                         [(249.9, None, True), (250.0, None, False),
+                          (63.5, "titan", True), (94.0, "titan", False)])
+def test_parcel_too_cold_jax_matches_numpy(T, profile, expected):
+    jax = pytest.importorskip("jax")
+    jax.config.update("jax_enable_x64", True)
+    import jax.numpy as jnp
+    from climt._components.emanuel.kernel_jax import _parcel_too_cold_jax
+    assert bool(_parcel_too_cold_jax(jnp.float64(T), _cond_for(profile))) is expected
+
+
+def test_fortran_emanuel_refuses_methane():
+    import climt
+    from climt._components.emanuel import component
+    if not component._FORTRAN_AVAILABLE:
+        pytest.skip("Fortran extension not built")
+    climt.load_atmospheric_properties("titan")
+    try:
+        with pytest.raises(ValueError, match="EmanuelConvectionPython"):
+            climt.EmanuelConvection()
+    finally:
+        climt.reset_atmospheric_properties()

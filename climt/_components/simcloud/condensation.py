@@ -4,6 +4,7 @@ import numpy as np
 from sympl import Stepper, get_constant
 
 from ..._core.backend import jit_compile, prange
+from ..._core.condensibles import _rk_es_and_dlnes_dT, get_condensible_constants
 from .component import SimCloud
 
 
@@ -15,6 +16,11 @@ class CondensationParams(NamedTuple):
     T_min: float
     T_max: float
     epsilon: float
+    is_water: bool = True      # Huang's water fits; else the condensible's own curve
+    sat_T_ref: float = 0.0     # Rankine-Kirchhoff curve (_rk_es_and_dlnes_dT),
+    sat_p_ref: float = 0.0     # read only when is_water is False
+    sat_a: float = 0.0
+    sat_b: float = 0.0
 
 
 class HuangCondensation(Stepper):
@@ -28,6 +34,10 @@ class HuangCondensation(Stepper):
     plus fusion for the ice part), and the condensate falls out immediately
     as precipitation. Between T_min and T_max the liquid share of the
     condensate goes linearly from 0 to 1, as in SimCloud.
+
+    For a condensible other than water the saturation curve is its own
+    Rankine-Kirchhoff curve, for liquid and ice alike, and the latent heats
+    and liquid density are the condensible's.
     """
 
     input_properties = {
@@ -64,19 +74,25 @@ class HuangCondensation(Stepper):
 
     def __init__(self, **kwargs):
         self._update_constants()
-        self._rho_water = float(get_constant("density_of_liquid_water", "kg m^-3"))
+        self._rho_water = get_condensible_constants().rho_l
         super(HuangCondensation, self).__init__(**kwargs)
 
     def _update_constants(self):
         sc = SimCloud().params
+        cc = get_condensible_constants()
         self._params = CondensationParams(
             Cpd=float(get_constant("heat_capacity_of_dry_air_at_constant_pressure", "J/kg/degK")),
-            Lv=float(get_constant("latent_heat_of_condensation", "J/kg")),
-            Lf=float(get_constant("latent_heat_of_fusion", "J/kg")),
+            Lv=cc.Lv,
+            Lf=cc.Lf,
             g=float(get_constant("gravitational_acceleration", "m/s^2")),
             T_min=float(sc.T_min),
             T_max=float(sc.T_max),
             epsilon=float(sc.epsilon),
+            is_water=cc.is_water,
+            sat_T_ref=cc.sat_T_ref,
+            sat_p_ref=cc.sat_p_ref,
+            sat_a=cc.sat_a,
+            sat_b=cc.sat_b,
         )
 
     def array_call(self, state, timestep):
@@ -100,7 +116,17 @@ class HuangCondensation(Stepper):
 
 @jit_compile
 def _huang_q_sat_and_slope(T, p, params):
-    """Saturation specific humidity (kg/kg) and its temperature derivative (kg/kg/K)."""
+    """Saturation specific humidity (kg/kg) and its temperature derivative (kg/kg/K).
+
+    Huang's mixed-phase water fits, or for another condensible its own
+    curve (one curve for both phases, so no ramp-slope term)."""
+    if not params.is_water:
+        es, dlnes = _rk_es_and_dlnes_dT(
+            T, params.sat_T_ref, params.sat_p_ref, params.sat_a, params.sat_b)
+        denom = p - (1.0 - params.epsilon) * es
+        if denom < 1.0:
+            return params.epsilon * es, params.epsilon * es * dlnes
+        return params.epsilon * es / denom, params.epsilon * p * es * dlnes / denom ** 2
     tc = T - 273.15
     floored = tc < -100.0
     if floored:

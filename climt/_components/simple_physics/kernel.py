@@ -35,6 +35,10 @@ class SimplePhysicsParams(NamedTuple):
     base_momentum_drag_coefficient: float
     wind_dependent_momentum_drag_coefficient: float
     maximum_momentum_drag_coefficient: float
+    # Reference point of the saturation curve e_s = e0 exp[-(L/R_v)(1/T - 1/T0)]
+    # (the Fortran's T0 and E0, for water); the condensible's otherwise.
+    saturation_reference_temperature: float = 273.16   # K
+    saturation_reference_pressure: float = 610.78      # Pa
 
 
 class SimplePhysicsFlags(NamedTuple):
@@ -44,6 +48,9 @@ class SimplePhysicsFlags(NamedTuple):
     surface_fluxes: bool
     use_external_surface_temperature: bool
     use_external_surface_specific_humidity: bool
+    # Buck (1981) water/ice fits for surface saturation (the Fortran);
+    # False uses the Clausius-Clapeyron curve of the active condensible.
+    water_surface_saturation: bool = True
 
 
 # Literal constants of the Fortran. Literals written there without the _r8
@@ -55,8 +62,6 @@ _SST_TC = 302.15       # SST for the tropical cyclone test (K)
 # Latitude arrives in degrees; the conversion is not in the Fortran, so it
 # uses the exact float64 pi (as numpy.deg2rad does).
 _DEG_TO_RAD = np.pi / 180.0
-_T0 = 273.16           # control temperature for qsat (K)
-_E0 = 610.78           # saturation vapour pressure at T0 (Pa)
 _V20 = 20.0            # wind speed above which Cd = Cm (m s-1)
 _P0 = 100000.0         # reference pressure for potential temperature (Pa)
 _T00 = 288.0           # moist baroclinic wave: mean surface T (K)
@@ -110,6 +115,8 @@ def _simple_physics_columns(u, v, t, q, p, p_int, ps, ts, qs, lat, dt,
         cm = params.maximum_momentum_drag_coefficient[i]
         epsilo = rair / rh2o
         zvir = (rh2o / rair) - 1.0
+        t0_sat = params.saturation_reference_temperature[i]
+        e0_sat = params.saturation_reference_pressure[i]
 
         # Zeroed: Km and Ke are read by the boundary layer even when the
         # surface fluxes, which set them, are off.
@@ -171,8 +178,8 @@ def _simple_physics_columns(u, v, t, q, p, p_int, ps, ts, qs, lat, dt,
         precl = 0.0
         if flags.large_scale_condensation:
             for k in range(nlev):
-                qsat = epsilo * _E0 / pmid[k] * np.exp(
-                    -latvap / rh2o * ((1.0 / tc[k]) - 1.0 / _T0))
+                qsat = epsilo * e0_sat / pmid[k] * np.exp(
+                    -latvap / rh2o * ((1.0 / tc[k]) - 1.0 / t0_sat))
                 if qc[k] > qsat:
                     tmp = 1.0 / dt * (qc[k] - qsat) / (
                         1.0 + (latvap / cpair) *
@@ -213,6 +220,10 @@ def _simple_physics_columns(u, v, t, q, p, p_int, ps, ts, qs, lat, dt,
 
             if flags.use_external_surface_specific_humidity:
                 qsats = qs[i]
+            elif not flags.water_surface_saturation:
+                esats = e0_sat * np.exp(
+                    -latvap / rh2o * ((1.0 / tsurf) - 1.0 / t0_sat))
+                qsats = epsilo * esats / (ps[i] - (1.0 - epsilo) * esats)
             else:
                 if tsurf > 271.0:
                     esats = (_W_A + _W_B * ps[i]) * _W_C * np.exp(

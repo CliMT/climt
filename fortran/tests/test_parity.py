@@ -69,10 +69,30 @@ def cffi_module(call):
     return importlib.import_module(name)
 
 
+# The build that recorded the reference ignored init_emanuel_convection's
+# beta, alpha, Cpd, Cpv and Cl: its dummy arguments had those names, and
+# Fortran ignores case, so they hid the module's BETA, ALPHA, CPD, CPV and CL.
+# The reference was therefore computed with the module's defaults, which are
+# single-precision literals (ALPHA = 0.1 is 0.10000000149), and the replay
+# passes those instead.
+_RAN_WITH = {
+    "init_emanuel_convection": {
+        "py_beta": float(np.float32(10.0)),
+        "py_alpha": float(np.float32(0.1)),
+        "py_Cpd": float(np.float32(1005.7)),
+        "py_Cpv": float(np.float32(1870.0)),
+        "py_Cl": float(np.float32(2500.0)),
+    },
+}
+
+
 def replay_set_up(call, module):
-    """Make the set-up calls the component made before ``call``."""
+    """Make the set-up calls the component made before ``call``, with the
+    constants the recording build actually used (see ``_RAN_WITH``)."""
     for function in REFERENCE[call + "/init_order"]:
-        getattr(module, function)(*_arguments("%s/init/%s/" % (call, function)).values())
+        arguments = _arguments("%s/init/%s/" % (call, function))
+        arguments.update(_RAN_WITH.get(str(function), {}))
+        getattr(module, function)(*arguments.values())
 
 
 def run_call(call, inputs):

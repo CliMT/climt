@@ -57,7 +57,8 @@ def test_emanuel_v3_parity(ncol, moisture_type):
     }
 
     conv_v1 = EmanuelConvectionPython()
-    conv_v3 = EmanuelConvectionPythonV3()
+    # V1 hardcodes these constants; V3 reads the profile's.
+    conv_v3 = EmanuelConvectionPythonV3(CPD=1005.7, RD=287.04, G=9.8)
 
     tend_v1, diag_v1 = conv_v1.array_call(python_state, timestep)
     tend_v3, diag_v3 = conv_v3.array_call(python_state, timestep)
