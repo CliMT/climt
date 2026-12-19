@@ -110,7 +110,9 @@ SOCRATES RUNES indexes 66 gaseous absorbers (IDs 1–67 excluding `ip_air = 38`)
   zero unless requested via `trace_gases=("so2", ...)`, which adds
   `mole_fraction_of_<name>_in_air` (`dimensionless`, dims `["mid_levels", "*"]`)
   to `input_properties` if the gas is present in the spectral file (a warning is
-  logged if a requested trace gas is absent from the spectral file).
+  logged if a requested trace gas is absent from the spectral file). A gas that
+  climt's default state already holds keeps climt's name: `trace_gases=("h2",)`
+  reads `mole_fraction_of_hydrogen_in_air`.
 
 ### Dry-air mole fraction to moist-air mass fraction
 
@@ -201,7 +203,7 @@ type `5`, ice type `8` / scheme `12`):
 | `surface_temperature` | `["*"]` | `degK` | |
 | `specific_humidity` | `["mid_levels", "*"]` | `kg/kg` | Always required (also sets moist density). |
 | Active state gases | `["mid_levels", "*"]` | `dimensionless` | Dry-air mole fraction; subset required depends on spectral file. |
-| Requested `trace_gases` | `["mid_levels", "*"]` | `dimensionless` | Added as `mole_fraction_of_<name>_in_air`. |
+| Requested `trace_gases` | `["mid_levels", "*"]` | `dimensionless` | Added as `mole_fraction_of_<name>_in_air` (`h2`: `mole_fraction_of_hydrogen_in_air`). |
 | `cloud_area_fraction_in_atmosphere_layer` | `["mid_levels", "*"]` | `dimensionless` | Omitted when `cloud_overlap_method="clear_only"`. |
 | `mass_content_of_cloud_liquid_water_in_atmosphere_layer` | `["mid_levels", "*"]` | `kg m^-2` | In-cloud LWP; omitted for `"clear_only"`. |
 | `mass_content_of_cloud_ice_in_atmosphere_layer` | `["mid_levels", "*"]` | `kg m^-2` | In-cloud IWP; omitted for `"clear_only"`. |

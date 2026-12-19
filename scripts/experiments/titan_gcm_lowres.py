@@ -142,7 +142,7 @@ def initialise(state, surface_rh):
                  "surface_albedo_for_diffuse_near_infrared"):
         state[name].values[...] = SURFACE_ALBEDO
     state["mole_fraction_of_nitrogen_in_air"].values[...] = N2_MOLE_FRACTION
-    state["mole_fraction_of_h2_in_air"].values[...] = H2_MOLE_FRACTION
+    state["mole_fraction_of_hydrogen_in_air"].values[...] = H2_MOLE_FRACTION
     state["surface_longwave_emissivity"].values[...] = 1.0
 
     p = state["air_pressure"].values

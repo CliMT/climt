@@ -44,6 +44,18 @@ def test_gas_table_covers_all_runes_gases():
     assert GASES[9].state_gas is False
 
 
+def test_every_socrates_gas_already_in_climt_has_one_state_name():
+    """A SOCRATES gas that climt's default state already holds is read under
+    that name: no second name for the same quantity."""
+    from climt._core.initialization import default_values
+
+    assert GASES[23].socrates_name == "h2"
+    assert GASES[23].state_name == "mole_fraction_of_hydrogen_in_air"
+    assert GASES[23].state_name in default_values
+    assert GASES[23].state_gas is False  # still read only when requested
+    assert "mole_fraction_of_h2_in_air" not in {gas.state_name for gas in GASES.values()}
+
+
 def test_co2_mass_fraction_on_earth():
     co2_vmr = np.full((3, 2), 4e-4)
     w = gas_mass_fractions(
