@@ -47,6 +47,8 @@ implementation plan"). The design is the proposal in the conversation of
   wall-clock time inside it. Everything it remembers is in the carry.
 - **The surface model declares its heat budget** (`heat_budget()`, Task 1), so
   no coupler reads `model._params` or hard-codes CodronOcean's field names.
+  Host-side inputs already go through the declared `host_inputs` and
+  `prepare_grid` (added on `fix/jax-build-review`); keep using them.
 - **Masks are fixed-shape.** Every model runs on the whole grid with
   `area_type` set to `"none"` off its cells, as `_MultiSurface._view` does
   today, and results merge with `xp.where(mask, new, old)`. This works
@@ -207,8 +209,7 @@ git commit -m "refactor(surfaces): models declare their heat budget; one layer_c
     Same validation as `RawSurface.build`. `_extra_specs` is renamed to
     `extra_specs`.
   - `SurfaceCoupler.initial_carry(xp=np) -> dict`. Per-surface sums live
-    under `carry["surfaces"][name]`, in readiness for Task 4. The unused
-    `step_offset` is gone.
+    under `carry["surfaces"][name]`, in readiness for Task 4.
   - `SurfaceCoupler.boundaries(step_index) -> tuple`: one boolean per surface
     in list order, from the build-time start. `step_index` may be a Python
     int or a traced int32.
