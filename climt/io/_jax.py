@@ -82,10 +82,12 @@ def _statics(model):
     return {**model.static_fields, **model._static_raw}
 
 
-def _bind(model, plan):
+def bind_plan(model, plan):
+    """Bind ``plan`` to a JAX model (restoring the model if the plan resumes);
+    returns the static fields the kernels close over."""
     statics = _statics(model)
     plan.bind({**model.static_specs, **model.specs}, model.time, model._timestep,
-              model.step_index, jnp, fields={**statics, **model.state})
+              model.step_index, jnp, fields={**statics, **model.state}, model=model)
     return statics
 
 
@@ -93,9 +95,12 @@ def _kernel(model, plan, stretch, statics):
     """The compiled kernel for this stretch's shape, cached on the model.
 
     The key is the stretch shape and the plan's signature, plus the sample
-    gates (period and offset), which the kernel bakes in as constants."""
-    key = (stretch.n_steps, tuple(sorted(stretch.host_samples.items())), stretch.emits,
-           plan.signature(), tuple(sorted(plan._gates.items())))
+    gates (period and offset), which the kernel bakes in as constants, and the
+    plan itself (the kernel closes over it: a resumed run's new plan compiles
+    its own kernels once).  The cached kernel keeps the plan alive, so its id
+    is not reused while the entry exists."""
+    key = (id(plan), stretch.n_steps, tuple(sorted(stretch.host_samples.items())),
+           stretch.emits, plan.signature(), tuple(sorted(plan._gates.items())))
     cache = model._plan_kernels
     if key not in cache:
         cache[key] = make_stretch_kernel(model._step, plan, stretch.n_steps,
@@ -113,6 +118,8 @@ def _host_samples(plan, buffers, start_time, step_index, n_steps, timestep):
         arrays = {n: np.array(v) for n, v in buffers[a.name].items()}
         steps = [i for i in range(step_index + 1, step_index + n_steps + 1)
                  if plan._is_sample_step(a, i)]
+        rows = {len(v) for v in arrays.values()}
+        assert rows <= {len(steps)}, (a.name, rows, len(steps))
         out[a.name] = [(start_time + (i - step_index) * timestep,
                         {n: v[j] for n, v in arrays.items()})
                        for j, i in enumerate(steps)]
@@ -126,18 +133,19 @@ def run_plan(model, plan, n_steps, params):
     from climt._core.jax_support import require_x64
 
     require_x64(*jax.tree_util.tree_leaves((model.state, params, model._carry)))
-    statics = _bind(model, plan)
-    for stretch in plan.stretches(model.time, model.step_index, n_steps):
-        kernel = _kernel(model, plan, stretch, statics)
-        start_time, start_index = model.time, model.step_index
-        state, carry, plan.carries, buffers, emitted = kernel(
-            model.state, params, model._carry, plan.carries, jnp.asarray(start_index))
-        model.state, model._carry = state, carry
-        model.step_index = start_index + stretch.n_steps
-        model.time = start_time + stretch.n_steps * model._timestep
-        samples = _host_samples(plan, buffers, start_time, start_index, stretch.n_steps,
-                                model._timestep)
-        plan.at_cut(stretch, emitted, samples, model)
+    statics = bind_plan(model, plan)
+    with plan.running(model):
+        for stretch in plan.stretches(model.time, model.step_index, n_steps):
+            kernel = _kernel(model, plan, stretch, statics)
+            start_time, start_index = model.time, model.step_index
+            state, carry, plan.carries, buffers, emitted = kernel(
+                model.state, params, model._carry, plan.carries, jnp.asarray(start_index))
+            model.state, model._carry = state, carry
+            model.step_index = start_index + stretch.n_steps
+            model.time = start_time + stretch.n_steps * model._timestep
+            samples = _host_samples(plan, buffers, start_time, start_index, stretch.n_steps,
+                                    model._timestep)
+            plan.at_cut(stretch, emitted, samples, model)
 
 
 def plan_run_function(model, plan, n_steps):
@@ -165,7 +173,7 @@ def plan_run_function(model, plan, n_steps):
     if plan.host:
         raise ValueError("run_function cannot run a host analysis ("
                          + ", ".join(a.name for a in plan.host) + "); use run()")
-    statics = _bind(model, plan)
+    statics = bind_plan(model, plan)
     step0 = model.step_index
     stretches = plan.stretches(model.time, step0, n_steps)
     kernels = [_kernel(model, plan, s, statics) for s in stretches]

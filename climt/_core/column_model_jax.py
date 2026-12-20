@@ -20,6 +20,8 @@ from .column_model import (
     _collect_prescribed,
     _collect_static_fields,
     _validate_time_stepping,
+    check_checkpoint_state,
+    steps_until,
 )
 from .compile import CompileError
 from .jax_support import JaxPrecisionError, require_x64
@@ -486,6 +488,72 @@ def _refuse_output_every(output_every):
                          "analysis its own schedule")
 
 
+def _to_host(leaf):
+    """A host copy of one carry leaf.  A weakly typed 0-d array (one that came
+    from a Python scalar) goes back to a Python scalar, which a jitted function
+    sees as weakly typed again; other arrays become numpy copies."""
+    if isinstance(leaf, jax.Array):
+        if leaf.weak_type and leaf.ndim == 0:
+            return jax.device_get(leaf).item()
+        return np.array(jax.device_get(leaf))
+    if isinstance(leaf, np.ndarray):
+        return leaf.copy()
+    return leaf
+
+
+def _to_device(leaf):
+    if isinstance(leaf, (np.ndarray, np.generic)):
+        return jnp.array(leaf, dtype=leaf.dtype)
+    return leaf
+
+
+def checkpoint_jax_model(model):
+    """``model.checkpoint()`` for ``JaxColumnModel`` and ``JaxGCM``: numpy copies
+    of the state and of the carry's leaves (Adams-Bashforth history, cached
+    outputs, surface carry, the GCM's spectral state), the time and step index.
+
+    The carry is stored as its flattened leaves, so a checkpoint holds only
+    numpy and Python values; ``restore`` rebuilds it with the live model's
+    tree structure.
+    """
+    return {
+        "state": {name: _to_host(value) for name, value in model.state.items()},
+        "carry": [_to_host(leaf) for leaf in jax.tree_util.tree_leaves(model._carry)],
+        "time": copy.deepcopy(model.time),
+        "step_index": int(model.step_index),
+    }
+
+
+def restore_jax_model(model, checkpoint):
+    """``model.restore(checkpoint)``: device copies with the saved dtypes."""
+    check_checkpoint_state(checkpoint["state"], model.state)
+    live, treedef = jax.tree_util.tree_flatten(model._carry)
+    saved = checkpoint["carry"]
+    if len(saved) != len(live):
+        raise ValueError("the checkpoint's carry has {} arrays, this model's has {}: it was "
+                         "written by a model built differently".format(len(saved), len(live)))
+    for i, (a, b) in enumerate(zip(saved, live)):
+        if np.shape(a) != np.shape(b):
+            raise ValueError("the checkpoint's carry array {} has shape {}, this model's has "
+                             "shape {}".format(i, np.shape(a), np.shape(b)))
+    model.state = {name: _to_device(value) for name, value in checkpoint["state"].items()}
+    model._carry = jax.tree_util.tree_unflatten(treedef, [_to_device(x) for x in saved])
+    model.time = copy.deepcopy(checkpoint["time"])
+    model.step_index = int(checkpoint["step_index"])
+
+
+def run_until_jax_model(model, end_time, params, outputs, output_every):
+    """``model.run_until``: restore first if ``outputs`` is a plan that resumes,
+    then ``model.run`` for the whole number of steps left (none if not positive)."""
+    if _is_plan(outputs) and outputs.resume_pending:
+        from climt.io._jax import bind_plan
+        bind_plan(model, outputs)
+    n_steps = steps_until(model.time, end_time, model._timestep)
+    if n_steps <= 0:
+        return None
+    return model.run(n_steps, params=params, outputs=outputs, output_every=output_every)
+
+
 def _validate_run_counts(n_steps, output_every):
     if (not isinstance(n_steps, (int, np.integer)) or isinstance(n_steps, bool)
             or n_steps < 0):
@@ -765,6 +833,27 @@ class JaxColumnModel(object):
         return build_run_result(
             record, out_names, self.specs, start_time, self._timestep, n_steps, output_every
         )
+
+    def run_until(self, end_time, params=None, outputs=None, output_every=1):
+        """Step until ``self.time == end_time``; as ``run`` otherwise.
+
+        ``end_time - self.time`` must be a whole number of steps
+        (``ValueError`` otherwise); if it is not positive, nothing happens and
+        the result is None.  With an ``OutputPlan`` made with ``resume=``, the
+        model is first restored from the plan's checkpoint.
+        """
+        return run_until_jax_model(self, end_time, params, outputs, output_every)
+
+    def checkpoint(self):
+        """The state, carry (Adams-Bashforth history, cached outputs, surface
+        carry), time and step index as numpy and Python values, picklable; see
+        ``checkpoint_jax_model``."""
+        return checkpoint_jax_model(self)
+
+    def restore(self, checkpoint):
+        """Continue from ``checkpoint`` (from ``checkpoint()`` on a model built the
+        same way), bit for bit."""
+        restore_jax_model(self, checkpoint)
 
     def to_state(self):
         """The current state (including static fields) as active sympl backend quantities."""

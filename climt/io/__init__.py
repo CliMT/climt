@@ -25,6 +25,8 @@ _LAZY = {
     "check_unique_names": "climt.io.analysis",
     "OutputPlan": "climt.io.plan",
     "Stretch": "climt.io.plan",
+    "Checkpoint": "climt.io.plan",
+    "RunInterrupted": "climt.io.plan",
     "PlanMonitor": "climt.io.monitor",
 }
 

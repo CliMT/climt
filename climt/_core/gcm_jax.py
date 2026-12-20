@@ -27,11 +27,14 @@ from .column_model_jax import (
     _update_state,
     _validate_run_counts,
     build_run_result,
+    checkpoint_jax_model,
     collect_tendency_keys,
     extract_jax_params,
     initial_entry_cache,
+    restore_jax_model,
     run_physics_step,
     run_surface_step,
+    run_until_jax_model,
     split_static_and_traced,
     to_sympl_state,
     validate_outputs,
@@ -547,6 +550,27 @@ class JaxGCM(object):
         return build_run_result(
             record, out_names, self.specs, start_time, self._timestep, n_steps, output_every
         )
+
+    def run_until(self, end_time, params=None, outputs=None, output_every=1):
+        """Step until ``self.time == end_time``; as ``run`` otherwise.
+
+        ``end_time - self.time`` must be a whole number of steps
+        (``ValueError`` otherwise); if it is not positive, nothing happens and
+        the result is None.  With an ``OutputPlan`` made with ``resume=``, the
+        model is first restored from the plan's checkpoint.
+        """
+        return run_until_jax_model(self, end_time, params, outputs, output_every)
+
+    def checkpoint(self):
+        """The state, carry (spectral state, cached outputs, surface carry), time
+        and step index as numpy and Python values, picklable; see
+        ``climt._core.column_model_jax.checkpoint_jax_model``."""
+        return checkpoint_jax_model(self)
+
+    def restore(self, checkpoint):
+        """Continue from ``checkpoint`` (from ``checkpoint()`` on a GCM built the
+        same way), bit for bit."""
+        restore_jax_model(self, checkpoint)
 
     def to_state(self):
         """The current state (including static fields) as active sympl backend quantities."""

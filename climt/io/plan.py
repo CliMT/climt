@@ -22,7 +22,17 @@ through the builder protocol only:
     The transformed copies each host analysis receives.
 ``at_cut(stretch, emitted, host_samples, model)``
     Emits to the store, host samples and emits to the worker, then drain,
-    re-raise a worker error, commit.
+    re-raise a worker error, commit; then a checkpoint if the stretch ends on
+    one, and ``RunInterrupted`` if SIGTERM or SIGINT arrived.
+``running(model)``
+    A context manager around a builder's stretch loop: SIGTERM and SIGINT
+    only set a flag while it is open (main thread only), and the previous
+    handlers come back on exit.
+
+``bind`` also takes ``model=`` (the built model, or None for a sympl loop):
+a plan made with ``resume=`` restores it from the checkpoint at the first
+``bind``, so the builder reads ``model.time`` and ``model.step_index`` after
+``bind``, never before.
 
 The builder keeps ``plan.carries`` current (assign the carries returned by
 ``device_step`` and ``device_emit`` back to it), so a plan spans any number of
@@ -34,7 +44,21 @@ multiple of its period, counted from 00:00 of the epoch's date (from
 ``timedelta(0)`` for elapsed time), as emits are.  The first period of every
 analysis starts at the first run's start time, so a run that starts mid-period
 emits a partial first period with its true ``time_bnds`` and ``n_samples``.
+
+Restarts: a checkpoint is ``<root>/checkpoints/ckpt-<ISO time>/checkpoint.pkl``,
+a pickle of ``{"model": model.checkpoint(), "device": analysis carries (numpy),
+"host": host carries, "period_start", "time", "epoch", "timestep", "commit":
+run.json contents, "signature": plan.signature()}``.  It is written after the
+cut's commit, to a temporary name and then renamed, so a crash leaves either
+the previous file or the new one.  Only the newest ``keep`` are kept.
 """
+import contextlib
+import json
+import os
+import pickle
+import shutil
+import signal
+import threading
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import NamedTuple
@@ -43,6 +67,84 @@ import numpy as np
 
 from climt.io.analysis import Derived, Snapshot, check_unique_names
 from climt.io.schedule import Every, _check_time, emit_times, plan_cuts
+
+
+_CKPT_DIR = "checkpoints"
+_CKPT_FILE = "checkpoint.pkl"
+_CKPT_FORMAT = 1
+
+
+class RunInterrupted(Exception):
+    """``run`` stopped at a cut after SIGTERM or SIGINT.
+
+    ``signum`` is the signal, ``time`` the model time of the cut and
+    ``checkpoint`` the directory of the checkpoint written there (None for an
+    in-memory plan).  Repeat the run with ``OutputPlan(..., resume="latest")``
+    to continue it.
+    """
+
+    def __init__(self, signum, checkpoint, time):
+        self.signum, self.checkpoint, self.time = signum, checkpoint, time
+        where = f"; checkpoint {checkpoint}" if checkpoint is not None else ""
+        super().__init__(f"run interrupted by signal {signum} at {time}{where}")
+
+
+class Checkpoint:
+    """An entry in a plan's analyses: write a checkpoint every ``every`` (an
+    ``Every`` or ``Monthly``), keeping the newest ``keep``.
+
+    Its times are cuts.  A plan takes at most one.  It enters the plan's
+    signature with its name and schedule (not ``keep``, which changes nothing
+    a run writes).
+    """
+
+    on = "checkpoint"
+    kind = "checkpoint"
+    fields = ()
+    sample = None
+    levels = None
+    reduce = None
+
+    def __init__(self, every, keep=2, name="checkpoint"):
+        if not hasattr(every, "step_multiple"):
+            raise TypeError(f"Checkpoint needs an Every or Monthly schedule, not {every!r}")
+        if not isinstance(keep, int) or isinstance(keep, bool) or keep < 1:
+            raise ValueError(f"Checkpoint keep must be a positive integer, not {keep!r}")
+        self.every = every
+        self.emit_schedule = every
+        self.keep = keep
+        self.name = name
+
+    def signature(self):
+        return ("Checkpoint", self.name, self.every.label)
+
+
+def _ckpt_name(t):
+    if isinstance(t, datetime):
+        return "ckpt-" + t.isoformat()
+    seconds = t.total_seconds()
+    return "ckpt-" + (f"{int(seconds)}s" if seconds == int(seconds) else f"{seconds!r}s")
+
+
+def _ckpt_key(name):
+    text = name[len("ckpt-"):]
+    try:
+        return datetime.fromisoformat(text)
+    except ValueError:
+        return timedelta(seconds=float(text.rstrip("s")))
+
+
+def _map(fn, tree):
+    """``fn`` on every leaf of nested dicts, lists and tuples."""
+    if isinstance(tree, dict):
+        return {k: _map(fn, v) for k, v in tree.items()}
+    if isinstance(tree, (list, tuple)):
+        return type(tree)(_map(fn, v) for v in tree)
+    return fn(tree)
+
+
+def _host_array(value):
+    return np.array(value) if hasattr(value, "shape") or isinstance(value, np.generic) else value
 
 
 class Stretch(NamedTuple):
@@ -76,8 +178,15 @@ class OutputPlan:
         ``plan.results``: ``{name: [(time, (start, end), arrays), ...]}``.
     analyses : sequence
         Device analyses (``Snapshot``, ``TimeMean`` ...) and host analyses.
-    resume : None
-        Restarting from a checkpoint is not supported yet.
+    resume : None, "latest" or path
+        Continue from a checkpoint: "latest" (the newest under
+        ``root/checkpoints``; with none there, a fresh run, and any output an
+        earlier attempt left in ``root`` is removed) or the path of a
+        checkpoint directory or file.  At the first ``bind`` the plan refuses
+        (``ValueError``) a checkpoint written by a plan with another signature,
+        restores the model (if the builder passes it) and every carry, removes
+        checkpoints newer than the one it resumes from, and truncates the store
+        to the checkpoint's commit point.
     max_stretch : timedelta
         The longest run between two cuts (default one day); each cut commits
         the store.
@@ -86,6 +195,12 @@ class OutputPlan:
 
     Notes
     -----
+    During a builder's ``run`` SIGTERM and SIGINT only set a flag (main thread
+    only); at the next cut, after the commit, the plan writes a checkpoint
+    (if it has a root, with or without a ``Checkpoint`` entry) and ``run``
+    raises :class:`RunInterrupted`.  A sympl loop driving ``plan.monitor()``
+    keeps its own signal handling.
+
     Output written by ``close(emit_partial=True)`` covers the open period up to
     the current time; ``Snapshot`` has no open period and writes nothing then.
     A snapshot is instantaneous: its group has no ``time_bnds``, and its
@@ -94,17 +209,25 @@ class OutputPlan:
 
     def __init__(self, root, analyses, *, resume=None, max_stretch=timedelta(days=1),
                  host_queue=4):
-        if resume is not None:
-            raise NotImplementedError("resuming an OutputPlan is not supported yet")
+        if resume is not None and root is None:
+            raise ValueError("resume needs a run store: give the plan a root")
         self.root = None if root is None else Path(root)
+        self.resume = resume
         self.analyses = tuple(analyses)
         check_unique_names(self.analyses)
         for a in self.analyses:
-            if a.on not in ("device", "host"):
+            if a.on not in ("device", "host", "checkpoint"):
                 raise NotImplementedError(
                     f"{a.name}: analyses run on {a.on!r} are not supported yet")
         self.device = tuple(a for a in self.analyses if a.on == "device")
         self.host = tuple(a for a in self.analyses if a.on == "host")
+        checkpoints = [a for a in self.analyses if a.on == "checkpoint"]
+        if len(checkpoints) > 1:
+            raise ValueError("an OutputPlan takes one Checkpoint, not "
+                             + ", ".join(a.name for a in checkpoints))
+        self._checkpoint = checkpoints[0] if checkpoints else None
+        if self._checkpoint is not None and root is None:
+            raise ValueError("a Checkpoint needs a run store: give the plan a root")
         self.max_stretch = max_stretch
         self.host_queue = host_queue
         self.results = (None if root is not None
@@ -113,8 +236,17 @@ class OutputPlan:
         self.store = None
         self.epoch = None
         self._worker = None
+        self._model = None
+        self._interrupt = None
         self._bound = False
         self._closed = False
+
+    @property
+    def resume_pending(self):
+        """True until the first ``bind`` of a plan made with ``resume=``; a
+        builder's ``run_until`` binds first, so it counts steps from the
+        restored time."""
+        return self.resume is not None and not self._bound
 
     # -- declaration ---------------------------------------------------------
     def signature(self):
@@ -145,7 +277,7 @@ class OutputPlan:
         return PlanMonitor(self, timestep)
 
     # -- builder protocol ------------------------------------------------------
-    def bind(self, specs, start_time, timestep, step_index, xp, fields=None):
+    def bind(self, specs, start_time, timestep, step_index, xp, fields=None, model=None):
         if self._closed:
             raise RuntimeError("this OutputPlan is closed")
         _check_time(start_time)
@@ -160,11 +292,29 @@ class OutputPlan:
                     f"ended at {self._time} with dt = {_fmt_dt(self._timestep)}; this run "
                     f"starts at {start_time} with dt = {_fmt_dt(timestep)}")
             self._gates = self._sample_gates(start_time, step_index)
+            if model is not None:
+                self._model = model
             return
 
-        self.epoch = start_time
+        ckpt = self._load_resume() if self.resume is not None else None
+        if ckpt is not None:
+            # Everything that can refuse the checkpoint comes before the model
+            # or the store is touched.
+            self._check_resume(ckpt, timestep)
+            restore_model = model is not None and ckpt["model"] is not None
+            if not restore_model and start_time != ckpt["time"]:
+                raise ValueError(
+                    f"the checkpoint {ckpt['path']} is at {ckpt['time']}, but this run starts "
+                    f"at {start_time}; start it from the state at the checkpoint")
+            self.epoch = ckpt["epoch"]
+            start_time = ckpt["time"]
+        else:
+            self.epoch = start_time
         self._timestep = timestep
         self._check_schedules(start_time)
+        if ckpt is not None and restore_model:
+            model.restore(ckpt["model"])
+            step_index = model.step_index
         self._gates = self._sample_gates(start_time, step_index)
         self._specs = dict(specs)
         if fields is not None:
@@ -174,13 +324,29 @@ class OutputPlan:
         self._xp = xp
         self.carries = self.device_init(xp)
         self._out_specs = {a.name: a.output_specs(self._specs) for a in self.device}
+        if ckpt is not None:
+            self.carries = _map(lambda v: xp.asarray(v) if isinstance(
+                v, (np.ndarray, np.generic)) else v, _map(_host_array, ckpt["device"]))
         if self.root is not None:
             from climt.io.store import RunStore
-            elapsed = not isinstance(start_time, datetime)
-            self.store = RunStore(self.root, self.signature(),
-                                  timedelta(0) if elapsed else start_time,
-                                  "elapsed" if elapsed else "datetime")
-            self.store.commit()
+            if ckpt is not None:
+                # Newer checkpoints describe output the truncation removes.
+                for key, path in self._checkpoints():
+                    if key > ckpt["time"]:
+                        shutil.rmtree(path)
+                self.store = RunStore.open(self.root, commit=ckpt["commit"])
+                self.store.commit()
+                self.store.truncate_to_commit()
+            else:
+                elapsed = not isinstance(start_time, datetime)
+                self.store = RunStore(self.root, self.signature(),
+                                      timedelta(0) if elapsed else start_time,
+                                      "elapsed" if elapsed else "datetime")
+                self.store.commit()
+                if self.resume is not None:
+                    # A fresh start of a resumable run: clear an earlier attempt
+                    # that died before its first checkpoint.
+                    self.store.truncate_to_commit()
         if self.host:
             from climt.io.host import HostWorker
             self._worker = HostWorker(
@@ -188,14 +354,52 @@ class OutputPlan:
                 maxsize=self.host_queue,
                 analysis_specs={a.name: {**self._specs, **self._host_specs(a)}
                                 for a in self.host})
-        self._period_start = {a.name: start_time for a in self.device + self.host}
+            if ckpt is not None:
+                self._worker.set_carries(ckpt["host"])
+        if ckpt is not None:
+            self._period_start = dict(ckpt["period_start"])
+        else:
+            self._period_start = {a.name: start_time for a in self.device + self.host}
         self._time = start_time
+        self._model = model
         self._bound = True
+
+    @contextlib.contextmanager
+    def running(self, model=None):
+        """Around a builder's stretch loop: SIGTERM and SIGINT set a flag that
+        ``at_cut`` acts on (handlers installed in the main thread only, the
+        previous ones restored on exit).  A signal after the last cut is acted
+        on at exit: the plan, already at that cut, checkpoints and raises."""
+        self._interrupt = None
+        installed = {}
+        if threading.current_thread() is threading.main_thread():
+            def handler(signum, frame):
+                self._interrupt = signum
+
+            try:
+                for s in (signal.SIGTERM, signal.SIGINT):
+                    installed[s] = signal.signal(s, handler)
+            except BaseException:
+                self._restore_handlers(installed)
+                raise
+        try:
+            yield
+            if self._interrupt is not None:
+                self._interrupted(model, None)
+        finally:
+            self._restore_handlers(installed)
+            self._interrupt = None
+
+    @staticmethod
+    def _restore_handlers(installed):
+        for s, previous in installed.items():
+            signal.signal(s, previous if previous is not None else signal.SIG_DFL)
 
     def stretches(self, time, step_index, n_steps):
         cuts = plan_cuts(self.epoch, time, n_steps, self._timestep,
                          {a.name: a.emit_schedule for a in self.device + self.host},
-                         None, self.max_stretch)
+                         None if self._checkpoint is None else self._checkpoint.every,
+                         self.max_stretch)
         out, s = [], step_index
         for n, end, emits, checkpoint in cuts:
             counts = {a.name: sum(1 for i in range(s + 1, s + n + 1)
@@ -245,11 +449,19 @@ class OutputPlan:
             self._period_start[name] = t
         self._time = t
         self._finish_cut()
+        written = None
+        if stretch.checkpoint and self.root is not None:
+            written = self._write_checkpoint(model)
+        if self._interrupt is not None:
+            self._interrupted(model, written)
 
     def close(self, emit_partial=False):
-        """Wait for the host analyses and close the worker.  With
-        ``emit_partial=True``, first emit every open period, with bounds
-        (period start, current time)."""
+        """Wait for the host analyses and close the worker.
+
+        The open period of each analysis is not emitted; with a ``Checkpoint``
+        in the plan, ``close`` writes a checkpoint at the current time, so a
+        resumed run continues it.  With ``emit_partial=True``, every open period
+        is first emitted, with bounds (period start, current time)."""
         if self._closed:
             return
         self._closed = True
@@ -270,12 +482,96 @@ class OutputPlan:
                         self._worker.submit(a.name, "emit", (t, self._bounds(a, t)))
                         self._period_start[a.name] = t
             self._finish_cut()
+            if self._checkpoint is not None:
+                self._write_checkpoint(self._model)
         finally:
             if self._worker is not None:
                 self._worker.close()
 
+    # -- checkpoints -------------------------------------------------------------
+    def _checkpoints(self):
+        """``[(time, directory)]`` of the complete checkpoints, oldest first."""
+        d = self.root / _CKPT_DIR
+        if not d.is_dir():
+            return []
+        found = [(_ckpt_key(p.name), p) for p in d.iterdir()
+                 if p.name.startswith("ckpt-") and (p / _CKPT_FILE).is_file()]
+        return sorted(found, key=lambda x: x[0])
+
+    def _write_checkpoint(self, model):
+        """Write a checkpoint at the plan's time, after the cut's commit; returns
+        its directory.  ``model`` is None for a sympl loop (the plan's own
+        carries and commit point only)."""
+        t = self._time
+        if model is not None and model.time != t:
+            raise ValueError(f"the model is at {model.time} and the plan at {t}; a "
+                             "checkpoint needs both at one time")
+        payload = {
+            "format": _CKPT_FORMAT,
+            "time": t,
+            "epoch": self.epoch,
+            "timestep": self._timestep,
+            "model": None if model is None else model.checkpoint(),
+            "device": _map(_host_array, self.carries),
+            "host": self._worker.get_carries() if self._worker is not None else {},
+            "period_start": dict(self._period_start),
+            "commit": json.loads((self.root / "run.json").read_text()),
+            "signature": self.signature(),
+        }
+        d = self.root / _CKPT_DIR / _ckpt_name(t)
+        d.mkdir(parents=True, exist_ok=True)
+        tmp = d / (_CKPT_FILE + ".tmp")
+        with open(tmp, "wb") as f:
+            pickle.dump(payload, f, protocol=pickle.HIGHEST_PROTOCOL)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, d / _CKPT_FILE)
+        keep = self._checkpoint.keep if self._checkpoint is not None else 2
+        for _, old in self._checkpoints()[:-keep]:
+            shutil.rmtree(old)
+        return d
+
+    def _load_resume(self):
+        """The checkpoint to resume from, or None for "latest" with none written."""
+        if self.resume == "latest":
+            found = self._checkpoints()
+            if not found:
+                return None
+            path = found[-1][1] / _CKPT_FILE
+        else:
+            path = Path(self.resume)
+            if path.is_dir():
+                path = path / _CKPT_FILE
+        with open(path, "rb") as f:
+            ckpt = pickle.load(f)
+        ckpt["path"] = path.parent
+        return ckpt
+
+    def _check_resume(self, ckpt, timestep):
+        if ckpt.get("format") != _CKPT_FORMAT:
+            raise ValueError(f"{ckpt['path']}: checkpoint format {ckpt.get('format')!r}, "
+                             f"this climt reads format {_CKPT_FORMAT}")
+        mine = self.signature()
+        if repr(ckpt["signature"]) != repr(mine):
+            raise ValueError(
+                f"the checkpoint {ckpt['path']} was written by a plan with another "
+                f"signature; resume with the same analyses.\n  checkpoint: "
+                f"{ckpt['signature']!r}\n  this plan:  {mine!r}")
+        if ckpt["timestep"] != timestep:
+            raise ValueError(f"the checkpoint {ckpt['path']} was written with dt = "
+                             f"{_fmt_dt(ckpt['timestep'])}, this run has dt = {_fmt_dt(timestep)}")
+
+    def _interrupted(self, model, written):
+        signum, self._interrupt = self._interrupt, None
+        if written is None and self.root is not None:
+            written = self._write_checkpoint(model)
+        raise RunInterrupted(signum, written, self._time)
+
     # -- internals -------------------------------------------------------------
     def _check_schedules(self, start_time):
+        if self._checkpoint is not None:
+            self._checkpoint.every.step_multiple(self._timestep)
+            emit_times(self._checkpoint.every, self.epoch, start_time, start_time)
         for a in self.device + self.host:
             for s in (a.emit_schedule, a.sample):
                 if s is None:

@@ -16,6 +16,7 @@ of ``examples/gmd_radiative_convective_unyt.py`` using only NumPy:
 import contextlib
 import copy
 import warnings
+from datetime import timedelta
 
 import numpy as np
 import sympl
@@ -27,6 +28,41 @@ from .schedule import GROUP_KINDS, ScheduledComponent, call_scheduled, translate
 from .surface_coupling import RawSurface
 
 __all__ = ("ColumnModel", "RunResult", "Scenarios", "build_column_model")
+
+
+def _is_output_plan(outputs):
+    """A ``climt.io.OutputPlan``, detected by duck typing so ``climt._core``
+    never imports ``climt.io``."""
+    return callable(getattr(outputs, "stretches", None))
+
+
+def steps_until(time, end_time, timestep):
+    """The number of steps of ``timestep`` from ``time`` to ``end_time``.
+
+    Raises ``ValueError`` unless ``end_time - time`` is a whole number of steps;
+    the result is negative or zero when ``end_time`` is not after ``time``."""
+    plain = timedelta(days=timestep.days, seconds=timestep.seconds,
+                      microseconds=timestep.microseconds)
+    n, rem = divmod(end_time - time, plain)
+    if rem != timedelta(0):
+        raise ValueError(
+            "run_until({}): the model is at {}, and {} is not a whole number of time "
+            "steps of {}".format(end_time, time, end_time - time, plain))
+    return int(n)
+
+
+def check_checkpoint_state(saved, state):
+    """Refuse a checkpoint whose state does not have this model's names and shapes."""
+    missing = sorted(set(state) - set(saved))
+    extra = sorted(set(saved) - set(state))
+    if missing or extra:
+        raise ValueError(
+            "the checkpoint's state does not match this model's state: missing {}, "
+            "not in the model {}".format(missing, extra))
+    for name, value in saved.items():
+        if np.shape(value) != np.shape(state[name]):
+            raise ValueError("the checkpoint's state has {} with shape {}, this model's "
+                             "has shape {}".format(name, np.shape(value), np.shape(state[name])))
 
 _TIME_STEPPING = ("euler", "adams_bashforth")
 _BACKENDS = ("numba", "jax")
@@ -490,13 +526,12 @@ class ColumnModel(object):
                 or output_every < 1):
             raise ValueError("output_every must be a positive integer, got {!r}"
                              .format(output_every))
-        if callable(getattr(outputs, "stretches", None)):
+        if _is_output_plan(outputs):
             if output_every != 1:
                 raise ValueError("output_every does not apply to an OutputPlan; give each "
                                  "analysis its own schedule")
-            outputs.bind({**self.static_specs, **self.specs}, self.time, self._timestep,
-                         self.step_index, np, fields={**self.static_fields, **self.state})
-            with self._run_threads():
+            self._bind_plan(outputs)
+            with self._run_threads(), outputs.running(self):
                 self._run_plan(outputs, n_steps)
             return None
         names = list(self.state) if outputs is None else list(outputs)
@@ -518,6 +553,58 @@ class ColumnModel(object):
             for name, values in stored.items()
         }
         return RunResult(times, arrays, {name: self.specs[name] for name in names})
+
+    def run_until(self, end_time, output_every=1, outputs=None):
+        """Step until ``self.time == end_time``; as ``run`` otherwise.
+
+        ``end_time - self.time`` must be a whole number of steps
+        (``ValueError`` otherwise); if it is not positive, nothing happens and
+        the result is None.  With an ``OutputPlan`` made with ``resume=``, the
+        model is first restored from the plan's checkpoint, so the same call
+        finishes an interrupted run when it is repeated.
+        """
+        if _is_output_plan(outputs) and outputs.resume_pending:
+            self._bind_plan(outputs)
+        n_steps = steps_until(self.time, end_time, self._timestep)
+        if n_steps <= 0:
+            return None
+        return self.run(n_steps, output_every=output_every, outputs=outputs)
+
+    def checkpoint(self):
+        """Everything a continued run needs to repeat an uninterrupted one bit for
+        bit: the state, time, step index, Adams-Bashforth history, the cached
+        outputs of scheduled components and the surface carry.
+
+        A deep copy (numpy arrays and Python values, picklable) that shares no
+        array with the live model; arrays shared inside the model (a cached
+        output that is also in the state) stay shared inside the copy.
+        """
+        return copy.deepcopy({
+            "state": self.state,
+            "time": self.time,
+            "step_index": self.step_index,
+            "history": self._history,
+            "cached": self._cached,
+            "surface_carry": self._surface_carry,
+        })
+
+    def restore(self, checkpoint):
+        """Continue from ``checkpoint`` (from ``checkpoint()`` on a model built the
+        same way); ``checkpoint`` is copied, not kept."""
+        check_checkpoint_state(checkpoint["state"], self.state)
+        saved = copy.deepcopy(checkpoint)
+        self.state.clear()
+        self.state.update(saved["state"])
+        self.time = saved["time"]
+        self.step_index = int(saved["step_index"])
+        self._history = list(saved["history"])
+        self._cached = dict(saved["cached"])
+        self._surface_carry = saved["surface_carry"]
+
+    def _bind_plan(self, plan):
+        plan.bind({**self.static_specs, **self.specs}, self.time, self._timestep,
+                  self.step_index, np, fields={**self.static_fields, **self.state},
+                  model=self)
 
     def _run_plan(self, plan, n_steps):
         """Step in Python; device analyses run as numpy after every step."""

@@ -49,8 +49,12 @@ class RunStore:
         self.root.mkdir(parents=True, exist_ok=True)
 
     @classmethod
-    def open(cls, root):
-        meta = json.loads((Path(root) / _RUN_JSON).read_text())
+    def open(cls, root, commit=None):
+        """The store at ``root`` as of its ``run.json``, or as of ``commit`` (the
+        ``run.json`` contents a checkpoint saved).  Nothing is written or
+        truncated: call :meth:`commit` and then :meth:`truncate_to_commit` to
+        make the store match."""
+        meta = commit if commit is not None else json.loads((Path(root) / _RUN_JSON).read_text())
         kind = meta["time_kind"]
         epoch = (datetime.fromisoformat(meta["epoch"]) if kind == "datetime"
                  else timedelta(seconds=float(meta["epoch"])))
