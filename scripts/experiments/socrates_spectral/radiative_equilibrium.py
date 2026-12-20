@@ -25,9 +25,10 @@ usage (repository root, climt-dev env, efficiency cores, one thread):
       conda run -n climt-dev python scripts/experiments/socrates_spectral/radiative_equilibrium.py \
       --column earth_mls --scheme ours ref rrtmg ours_lw+ref_sw
 Schemes: "ours" (both our files), "ref" (both reference files), "rrtmg",
-"ours_lw+ref_sw", "ref_lw+ours_sw"; "iso" and "iso_lw+ref_sw" use the LW
-variant of columns.VARIANT_LW (Earth: CO2 band 4 with all isotopologues; "iso1": every
-gas at isotopologue 1). Files come from ./spectral_build/ (``--built DIR|baseline``).
+"ours_lw+ref_sw", "ref_lw+ours_sw"; "iso1" and "iso1_lw+ref_sw" use the LW
+variant of columns.VARIANT_LW (Earth: every gas at isotopologue 1). The "iso"
+variant (CO2 band 4 with all isotopologues) was retired on 21 Dec 2026: every
+recipe now uses all isotopologues, so it equalled "ours". Files come from ./spectral_build/ (``--built DIR|baseline``).
 Results go to <built>/task9/re_<column>.json and a figure.
 """
 from __future__ import annotations
@@ -56,7 +57,7 @@ def flux_function(scheme, col):
     if scheme == "rrtmg":
         r = RRTMG(col)
         return lambda c, t, ts, lw_only=False: r(c, t, ts)
-    # "iso" and "iso_lw+ref_sw": the planet's LW variant file (VARIANT_LW) in
+    # "iso1" and "iso1_lw+ref_sw": the planet's LW variant file (VARIANT_LW) in
     # place of our LW file, with our or the reference SW file.
     variant = scheme.split("_lw+")[0] if scheme.split("_lw+")[0] in VARIANT_LW else (
         scheme if scheme in VARIANT_LW else None)

@@ -220,7 +220,7 @@ Those are code changes to the experiment scripts, about 40 lines. Committing the
 
 Open for Joy:
 1. The TRAPPIST-1e reference files lack the minor isotopologues, so our refit files now disagree with them by design. Two options: keep the refit files (physically more complete; they agree with GA9 and the DSA Mars files), or keep a main-isotopologue variant for like-for-like comparison with Giri's runs. Neither is chosen here.
-2. The 14 Dec decision on all-isotopologue CO₂ is now applied to every gas in every recipe, as the unified spec requires. `earth_ga9_lw_iso` is redundant and could be retired.
+2. The 14 Dec decision on all-isotopologue CO₂ is now applied to every gas in every recipe, as the unified spec requires. `earth_ga9_lw_iso` was redundant and was retired (Joy, 21 Dec 2026): recipe, fixture and build removed; the sections below keep its results as history.
 
 ## Commands (this pass)
 

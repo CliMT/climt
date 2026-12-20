@@ -16,7 +16,7 @@ export SPECTRAL_REF_DIR="$REPO/debug_data/socrates_spectral/reference/spectral_f
 D=spectral_build
 STATUS=$D/task9_builds.status
 RECIPES="scripts/experiments/socrates_spectral/recipes/earth_ga9_lw_iso1.toml"
-for r in trappist1e_lw17 earth_ga9_lw earth_ga9_sw mars_sw42 trappist1e_sw42 mars_lw17 earth_ga9_lw_iso; do
+for r in trappist1e_lw17 earth_ga9_lw earth_ga9_sw mars_sw42 trappist1e_sw42 mars_lw17; do  # earth_ga9_lw_iso also ran here; retired 21 Dec 2026
   RECIPES="$RECIPES scripts/spectral/recipes/socrates/$r.toml"
 done
 run() {

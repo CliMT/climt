@@ -20,7 +20,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import columns  # noqa: E402
 
 # recipe stem -> column kind; the source and reference files come from columns.FILES.
-KIND = {"earth_ga9_lw": "earth", "earth_ga9_lw_iso": "earth", "earth_ga9_lw_iso1": "earth",
+KIND = {"earth_ga9_lw": "earth", "earth_ga9_lw_iso1": "earth",
         "earth_ga9_sw": "earth", "mars_sw42": "mars", "mars_lw17": "mars",
         "trappist1e_sw42": "trappist", "trappist1e_lw17": "trappist"}
 

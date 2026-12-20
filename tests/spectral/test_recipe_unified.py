@@ -15,12 +15,12 @@ from tests.spectral.conftest import REPO, need, need_socrates
 
 FIXTURES = Path(__file__).parent / "fixtures" / "recipes_pre_migration"
 RECIPES = REPO / "scripts" / "spectral" / "recipes" / "socrates"
-STEMS = ["earth_ga9_lw", "earth_ga9_lw_iso", "earth_ga9_sw", "mars_lw17", "mars_sw42",
+STEMS = ["earth_ga9_lw", "earth_ga9_sw", "mars_lw17", "mars_sw42",
          "trappist1e_lw17", "trappist1e_sw42"]
 
 
 # ---------------------------------------------------------------------------
-# The 7 SOCRATES recipes parse as they did before the migration
+# The 6 SOCRATES recipes parse as they did before the migration
 # ---------------------------------------------------------------------------
 
 def _roots(repo, socrates_data, ref_dir):
@@ -78,8 +78,9 @@ def test_socrates_recipes_parse_identically(stem):
     with open(FIXTURES / f"{stem}.pkl", "rb") as f:
         old = pickle.load(f)
     # The one deliberate change since the migration (Task 7): every gas reads
-    # lines fetched from HITRANonline (all isotopologues), so linepyline and
-    # earth_ga9_lw_iso's band-4 .par override are gone.
+    # lines fetched from HITRANonline (all isotopologues), so linepyline is
+    # gone (earth_ga9_lw_iso, whose band-4 .par override this replaced, was
+    # retired on 21 Dec 2026).
     old.lines = {g: dataclasses.replace(lg, source="hitran", source_by_band={})
                  for g, lg in old.lines.items()}
     new = unified.load(str(RECIPES / f"{stem}.toml"))
