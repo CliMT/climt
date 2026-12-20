@@ -3,6 +3,7 @@ from collections import namedtuple
 from sympl import (DiagnosticComponent, get_constant,
                    initialize_numpy_arrays_with_properties)
 
+from ..._core.atmospheric_properties import get_active_condensible
 from ..._core.backend import HAS_NUMBA, jit_compile, prange
 from ..._core.jax_support import is_jax_array, require_x64
 from ..._core.condensibles import (
@@ -828,6 +829,11 @@ class SimCloud(DiagnosticComponent):
     def _array_call_jax(self, state):
         """``array_call`` on JAX arrays, through ``kernels_jax.simcloud_jax``.
         The ocean mask is computed in NumPy: area_type is a string array."""
+        if not self.params.is_water:
+            raise NotImplementedError(
+                f"SimCloud's JAX kernel only supports water; active condensible "
+                f"is {get_active_condensible()!r}."
+            )
         import jax.numpy as jnp
 
         from .kernels_jax import simcloud_jax, split_parameters

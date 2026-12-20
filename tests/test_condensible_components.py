@@ -171,3 +171,48 @@ def test_legacy_python_emanuel_refuses_methane(titan):
     )
     with pytest.raises(ValueError, match="EmanuelConvectionPython"):
         EmanuelConvectionPythonComponent()
+
+
+def test_simcloud_jax_follows_or_refuses_methane(titan):
+    jax = pytest.importorskip("jax")
+    jax.config.update("jax_enable_x64", True)
+    import jax.numpy as jnp
+
+    sc = climt.SimCloud(use_omega=False)
+    nz = 10
+    ps = np.array([1.467e5])
+    sigma = np.linspace(1.0, 0.1, nz + 1)[:, None]
+    p_int = sigma * ps[None, :]
+    p = 0.5 * (p_int[:-1] + p_int[1:])
+    T = np.linspace(93.0, 75.0, nz)[:, None]
+    q = 0.98 * _q_sat(T, p, titan)
+    area_type = np.array(["sea"])
+
+    np_state = {
+        "air_pressure": p,
+        "air_pressure_on_interface_levels": p_int,
+        "air_temperature": T,
+        "specific_humidity": q,
+        "surface_air_pressure": ps,
+        "area_type": area_type,
+    }
+    np_out = sc.array_call(np_state)
+    assert np.any(np_out["cloud_area_fraction_in_atmosphere_layer"] > 0.0)
+
+    jax_state = {
+        k: (jnp.asarray(v, dtype=jnp.float64) if k != "area_type" else v)
+        for k, v in np_state.items()
+    }
+    try:
+        jax_out = sc.array_call(jax_state)
+    except NotImplementedError as exc:
+        assert "methane" in str(exc).lower()
+    else:
+        for key in (
+            "cloud_area_fraction_in_atmosphere_layer",
+            "mass_content_of_cloud_liquid_water_in_atmosphere_layer",
+            "mass_content_of_cloud_ice_in_atmosphere_layer",
+        ):
+            np.testing.assert_allclose(
+                np.asarray(jax_out[key]), np_out[key], rtol=1e-8
+            )
