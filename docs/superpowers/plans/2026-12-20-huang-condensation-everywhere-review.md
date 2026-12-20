@@ -129,3 +129,66 @@ the next `quarto publish`, or preview with the unreleased wheel.
 - `12-moist-rce.qmd:469` names `HuangCondensation` in a historical sentence.
 - `test_matches_scalar_function` pre-broadcasts its inputs, so it does not
   test broadcasting of distinct shapes.
+
+## Follow-up, 20 Dec: the fix (Joy chose option 2, melting on the way down)
+
+**What changed.** `_condensation_kernel` now walks each column from the top
+down, carrying the ice that falls out of the layers above. Each layer first
+melts what it can of the falling ice. It melts
+min(ice, c_p (T − T_freeze) Δp / (g L_f)) kilograms per square metre and cools by
+L_f g × melt / (c_p Δp), never below T_freeze. Only then does it condense at its
+cooled temperature, adding (1 − f_liq) of what it condenses to the falling
+ice. Whatever ice reaches the ground is melted by the lowest layer. So the
+column gains exactly L_v × precipitation, as `GridScaleCondensation` did, and
+keeps Huang's mixed-phase saturation and fusion warming aloft.
+`CondensationParams` gained `T_freeze` (the condensible's freezing point, 273.15 K
+for water; 273.0 K from sympl on the ocean-ladder branch).
+
+Melting before condensing, not after, was a measured choice. With melting
+last, a saturated layer that melts ice is cooled after its adjustment and is
+left supersaturated: page 9's day-30 column peaked at 100.1 % relative
+humidity. With melting first it peaks at 100.0 %.
+
+**Commits.** `refactor/huang-everywhere`: 34568bc1 (melting), 46003653 (melt
+before condensing), b82bd027 (AMIP README), 7c474672 (page 9). The JAX kernel on
+`feature/jax-three-planet`: 3258ab61 and 1c7243f4, one `lax.scan` from the top
+over levels, after merging this branch (346212cc, ba414422).
+`feature/ocean-ladder`: fb32d794, the same kernel on that branch's water-only
+`condensation.py`, with a HISTORY line warning that earlier
+`--condensation huang` runs carried the spurious heat. That branch is two
+commits ahead of origin (Gemini's 3957cc87 and fb32d794) and is not pushed.
+
+**Tests.** `test_huang_condensation_conserves_water_and_energy` (two columns: ice
+melting in the air, and ice reaching the ground) requires Σ c_p ΔT Δp/g =
+L_v × precipitation to 1e-10. Three more tests pin the melting itself: ice
+melts in warm air below, a saturated melting layer is left saturated, and
+melting stops at T_freeze. All failed on the old kernel, and the saturated-layer
+test failed on the melt-after order. The JAX branch has the same energy test
+over all three planets (`test_column_keeps_lv_times_precipitation`). It failed
+on the old kernel for Earth and TRAPPIST-1e; Titan's test column makes no ice.
+
+**Page 9.** Converged (1000 days, dt 1 h): TOA −0.22 W m⁻² (was −9.63),
+surface 282.35 K (was 287.3), Bowen ratio 0.37 (was 0.18; 0.28 under Bolton),
+precipitation 2.50 mm day⁻¹. The page's explanation of the imbalance as fusion
+heat is gone, and its test is back to |TOA| < 0.5. Every number the page quotes,
+the converged profile and the headline figure were re-measured. The Bowen
+ratio now lands above the real range, and the page says so.
+`test_page9_condensation_removes_the_supersaturation` keeps Gemini's 1 + 3e-4
+bound, now with a comment. A step warming across the T_max = 268.15 K kink
+leaves 1.6e-4 of the excess, because the adjustment is linearised.
+
+**Page 12.** Both moist equilibria were regenerated (base 277.98 K, 327 300 steps,
+settled TOA −0.556; 2×CO₂ 198 700 steps), and every measurement was re-run.
+The condensation's share of the column enthalpy goes from +0.01 to +0.00 W m⁻²,
+and the "+0.01 from ice fusion heat" text is gone from the page and from
+`_data/README.md`. Elsewhere numbers moved in the second decimal: the settled
+warming stays +2.04 K, and the humidity feedback in the cell is −1.71 W m⁻² per K
+(was −1.81; the eleven-day mean stays −1.77). One change is not small: at a
+20-minute step the TOA residual is now +0.00 W m⁻² (was −0.73), because there
+the grid-scale condensation does a third of the raining.
+
+**Night side** (JAX branch review, item 1 there): the TRAPPIST-1e night-side
+column is unchanged, at 175.9351 K against 175.9352 K, so its table stands.
+
+**Item 2 is resolved** by the fix on `feature/ocean-ladder`. Giri still needs
+to hear that earlier `--condensation huang` runs carried the leak.

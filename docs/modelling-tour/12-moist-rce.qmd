@@ -75,7 +75,7 @@ sunlight, and its sunlight is a number written in at the surface.
 ## You are perturbing a shipped equilibrium
 
 As on page 11, the column is not spun up here. It was stepped by
-`scripts/generate_tour_equilibria.py`: 327 200 steps of 5 minutes, about 1136
+`scripts/generate_tour_equilibria.py`: 327 300 steps of 5 minutes, about 1136
 simulated days, which would take about fifteen hours in your browser. The file
 beside this page, `_data/rce_moist_equilibrium.npz`, is where it ended.
 
@@ -156,7 +156,7 @@ print(f"{'dry surface (p. 11)':20s} "
 ```
 
 The surface is at 277.98 K, 11.36 K warmer than page 11's. The TOA imbalance in
-the file is −0.55 W m⁻², one 5-minute step of a noisy series; the column settled
+the file is −0.54 W m⁻², one 5-minute step of a noisy series; the column settled
 at −0.56 W m⁻², the mean over the last 60 days of its spin-up. **This column
 never quite balances at the top.** Page 11's dry column does: stepped on from its file, its TOA imbalance
 averages −0.01 W m⁻² over 30 days (`scripts/experiments/tour_page11_measurements.py
@@ -575,7 +575,7 @@ where the grid-scale condensation heats is empty: over these two days it heats
 nowhere by as much as 0.1 K per day.
 
 The surface loses 35.1 W m⁻² as sensible heat and 66.8 W m⁻² as latent heat
-over the two days, a Bowen ratio of 0.52 (0.53 over 30 days). That is
+over the two days, a Bowen ratio of 0.53 (the same over 30 days). That is
 page 9's saturated surface doing what page 9 said it would: most of what the
 surface loses to the air, it loses as water.
 
@@ -604,13 +604,12 @@ something in the column is adding energy that the budget does not count.
 
 The last line of the cell's output says where to start. Over the two days, the
 dry adjustment adds +0.23 W m⁻² of column enthalpy, c_p T + L_v q, and the
-condensation adds +0.01 W m⁻² (from ice fusion heat aloft). The same measurement
-over five days, applied to every component, gives +0.23 W m⁻² for the
-adjustment, +0.24 W m⁻² for Emanuel's scheme and +0.01 W m⁻² for
-`HuangCondensation`, and zero for everything else except the boundary layer,
-whose 101.82 W m⁻² is exactly the surface's sensible and latent heat
-(`tour_page12_measurements.py energy`). Those sources add up to 0.47 W m⁻²,
-against a TOA imbalance of −0.55 W m⁻² over the same five days; five days is
+condensation adds nothing. The same measurement over five days, applied to
+every component, gives +0.23 W m⁻² for the adjustment, +0.24 W m⁻² for
+Emanuel's scheme, and zero for everything else except the boundary layer,
+whose 101.81 W m⁻² is exactly the surface's sensible and latent heat
+(`tour_page12_measurements.py energy`). Those sources add up to 0.46 W m⁻²,
+against a TOA imbalance of −0.54 W m⁻² over the same five days; five days is
 too short to pin the rest.
 
 The adjustment's share is its bookkeeping. Page 10's second code exercise met
@@ -647,8 +646,8 @@ doubled to 660 ppm and stepped on until it settled again, by
 :::
 
 Page 11 doubled CO₂ in the browser and watched its column warm: 1000 steps of 12
-hours, about two minutes. This column needed 200 250 steps of 5 minutes, about
-695 simulated days, to settle again, and at about 0.16 s a step that is about
+hours, about two minutes. This column needed 198 700 steps of 5 minutes, about
+690 simulated days, to settle again, and at about 0.16 s a step that is about
 nine hours in a browser. So the experiment was run offline, and ships as
 a third file. The cell loads it beside the base state, prints what the file says
 was run, and takes the warming apart with the radiation alone, the way page 11's
@@ -714,10 +713,10 @@ plt.show()
 ```
 
 The two files differ by +2.01 K at the surface. Stepped on for 60 000 more steps
-each and averaged over the last 30 000, the base settles at 277.97 K and the
-doubled state at 280.01 K, **+2.04 K**
+each and averaged over the last 30 000, the base settles at 277.96 K and the
+doubled state at 280.00 K, **+2.04 K**
 (`scripts/experiments/tour_rce_shipped_remeasure.py settle-moist`). Averaging
-each over 30 days, as page 11 did, gives +2.02 K. The provenance's own
+each over 30 days, as page 11 did, gives +2.01 K. The provenance's own
 cross-check, the difference between the two spin-ups' last 60-day means, is
 +2.00 K.
 
@@ -730,11 +729,11 @@ warmer air holds more vapour: averaged over 30 days of each state, 20 % more
 through the boundary layer and 27 to 40 % more above it, up to 640 hPa
 (`tour_page12_measurements.py month`; the cell's right panel shows the same
 change file to file). The extra vapour on its own lowers the OLR by
-1.81 W m⁻² per kelvin in the cell. That number is the least steady one on the
+1.71 W m⁻² per kelvin in the cell. That number is the least steady one on the
 page, because each file is a single 5-minute snapshot and the vapour near the
 tropopause comes and goes. Taken a day apart, the same comparison gives
-anything from 1.72 to 1.81, and with each state averaged over eleven daily
-snapshots it gives 1.77 W m⁻² per kelvin, against 4.06 for the temperatures
+anything from 1.71 to 1.81, and with each state averaged over eleven daily
+snapshots it gives 1.77 W m⁻² per kelvin, against 4.05 for the temperatures
 (`tour_page12_measurements.py feedback`). Over the 2.01 K of warming those two
 add up to 4.59 W m⁻², matching the 4.59 W m⁻² of forcing. Each kelvin of
 warming buys only the difference, about 2.3 W m⁻². Had the vapour stayed where
@@ -792,25 +791,24 @@ dependence is written into the closure. Each call adds 0.01 × its cloud-base
 buoyancy to the mass flux, however long the step, and damps the mass flux by a
 fraction 0.1 × dt/300 s. Double the step and the damping per hour is nearly
 unchanged, but the push per hour is halved. Over 30 days of a 60-day run the
-cloud-base mass flux is 0.052, 0.050, 0.040 and 0.026 kg m⁻² s⁻¹ at 2.5, 5, 10
-and 20 minutes, and the scheme's rain 2.34, 2.31, 2.20 and 1.45 mm day⁻¹
+cloud-base mass flux is 0.052, 0.050, 0.040 and 0.024 kg m⁻² s⁻¹ at 2.5, 5, 10
+and 20 minutes, and the scheme's rain 2.34, 2.31, 2.20 and 1.46 mm day⁻¹
 (`tour_page12_measurements.py timestep`). Up to 10 minutes the scheme does all
 the raining, so the rain falls with the evaporation, by 5 % from 5 to 10
 minutes. At 20 minutes it no longer keeps up: `HuangCondensation` rains the
-other 0.83 mm day⁻¹.
+other 0.79 mm day⁻¹.
 
 The column notices, a little. Over the same 30 days the surface is at 277.93,
-277.98, 278.06 and 278.71 K, and the lapse rate from 792 to 500 hPa is 9.11,
-9.08, 9.02 and 8.90 K km⁻¹. At 10 minutes the two days' mean temperature differs
+277.97, 278.06 and 278.73 K, and the lapse rate from 792 to 500 hPa is 9.11,
+9.08, 9.02 and 8.96 K km⁻¹. At 10 minutes the two days' mean temperature differs
 by at most 0.33 K anywhere in the column. From 2.5 to 10 minutes the surface
 stays within 0.13 K and the lapse rate within 0.10 K km⁻¹; at 20 minutes the
-surface is 0.74 K warmer than at 5. So 5 minutes, the step climt's examples use,
+surface is 0.76 K warmer than at 5. So 5 minutes, the step climt's examples use,
 is inside the range where the answer has stopped moving much, and running
 Emanuel inside `AdamsBashforth` at that step is a measured choice, not an
-assumed one. The TOA residual moves with the step, too, from −0.48 W m⁻² at
-2.5 minutes to −0.54 at 5 and −0.85 at 10, and −0.73 at 20, where the
-grid-scale condensation has taken over part of the raining (and adds ice fusion
-heat aloft).
+assumed one. The TOA residual moves with the step, too, from −0.47 W m⁻² at
+2.5 minutes to −0.53 at 5 and −0.84 at 10, and +0.00 at 20, where the
+grid-scale condensation has taken over part of the raining.
 
 ## Exercises
 
