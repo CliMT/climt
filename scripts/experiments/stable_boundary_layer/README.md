@@ -142,3 +142,10 @@ the interface midpoint). The ten runs were repeated: no number changed (the
 night-side columns are stable throughout, and eq. 24 acts only in unstable
 air). The midpoint runs are in `debug_data/stable_boundary_layer/v2_midpoint_eq24/`.
 
+On 20 Dec 2026 `night_side_column.py` switched from `GridScaleCondensation` to
+`HuangCondensation` (mixed-phase saturation) and `CodronOcean` switched to
+Huang's surface saturation formula; all ten runs were repeated. Surface
+temperatures rose by 0.4–0.7 K across the 2 and 5 m/s runs (173.5–175.8 K; the
+`3e-3` s⁻¹ shear-floor run stayed at 179.6 K with 7.5 W m⁻² downward heat flux),
+and every conclusion above holds unchanged.
+

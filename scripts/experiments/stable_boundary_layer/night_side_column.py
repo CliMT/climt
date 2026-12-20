@@ -11,7 +11,7 @@ A large-scale forcing relaxes the wind toward ``--wind`` m/s at every level with
 the wind fixed at every level each step removes that shear, and the diffusivity
 aloft then comes from the minimum shear alone; that was the first version.)
 
-Components: SocratesLongwave (THAI 17-band file), GridScaleCondensation, the
+Components: SocratesLongwave (THAI 17-band file), HuangCondensation, the
 boundary layer under test (bulk surface fluxes), the relaxation.
 
     conda run -n climt-dev python scripts/experiments/stable_boundary_layer/night_side_column.py \
@@ -29,7 +29,7 @@ import xarray as xr
 from sympl import AdamsBashforth, TendencyComponent, UpdateFrequencyWrapper, get_constant
 
 import climt
-from climt import (CodronOcean, CoupledSurface, GridScaleCondensation, SimpleBoundaryLayer,
+from climt import (CodronOcean, CoupledSurface, HuangCondensation, SimpleBoundaryLayer,
                    SocratesLongwave, StableBoundaryLayer, Surface, get_default_state, get_grid)
 
 NZ = 30
@@ -83,7 +83,7 @@ class DayToNightForcing(TendencyComponent):
 def build(scheme, wind, overrides):
     climt.load_atmospheric_properties("trappist1e")
     longwave = SocratesLongwave(spectral_file="sp_lw_17_trappist1e")
-    condensation = GridScaleCondensation()
+    condensation = HuangCondensation()
     boundary_layer = SCHEMES[scheme]() if not overrides else StableBoundaryLayer(**overrides)
     slab = CodronOcean(mixed_layer_depth=1.0, ekman=False, gent_mcwilliams=False,
                        diffusion=False, convective_adjustment=False, minimum_temperature=150.0)

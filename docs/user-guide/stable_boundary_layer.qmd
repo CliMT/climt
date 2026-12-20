@@ -178,7 +178,7 @@ column, on a 1 × 1 grid, of a 1 bar N₂ atmosphere with 400 ppm CO₂ on
 TRAPPIST-1e. It uses:
 
 - `SocratesLongwave` with the THAI 17-band file, and no sunlight;
-- `GridScaleCondensation`;
+- `HuangCondensation`;
 - the boundary layer under test, in `'bulk'` mode;
 - a 1 m slab ocean (`CodronOcean`, transports off, floor at 150 K), stepped by
   `CoupledSurface` with the fluxes the boundary layer applied.
@@ -197,15 +197,15 @@ level.*](stable_boundary_layer_night_side.png)
 
 | scheme, wind | surface (K) | lowest level − surface (K) | downward heat flux (W m⁻²) | Louis ceiling (W m⁻²) |
 |---|---|---|---|---|
-| SimpleBoundaryLayer, 2 m/s | 172.9 | 5.8 | 0.0 | 2.0 |
-| Louis eq. 15, 2 m/s | 173.0 | 0.5 | 0.5 | 0.5 |
-| long tail (default), 2 m/s | 173.9 | 1.4 | 1.5 | 0.8 |
-| SimpleBoundaryLayer, 5 m/s | 173.3 | 0.3 | 1.1 | 2.8 |
-| Louis eq. 15, 5 m/s | 173.4 | 0.3 | 1.2 | 2.4 |
-| Louis eq. 15 with b = 1, 5 m/s | 174.2 | 0.3 | 2.4 | 3.9 |
-| long tail (default), 5 m/s | 175.4 | 0.8 | 3.4 | 4.0 |
-| long tail, $s_{\min} = 10^{-4}$ s⁻¹, 5 m/s | 174.5 | 0.5 | 2.7 | 3.9 |
-| long tail, $s_{\min} = 3\times10^{-3}$ s⁻¹, 5 m/s | 179.6 | 2.8 | 7.4 | 5.0 |
+| SimpleBoundaryLayer, 2 m/s | 173.5 | 5.9 | 0.0 | 2.0 |
+| Louis eq. 15, 2 m/s | 173.7 | 0.5 | 0.5 | 0.5 |
+| long tail (default), 2 m/s | 174.5 | 1.5 | 1.5 | 0.8 |
+| SimpleBoundaryLayer, 5 m/s | 173.9 | 0.3 | 1.1 | 2.8 |
+| Louis eq. 15, 5 m/s | 174.0 | 0.3 | 1.2 | 2.4 |
+| Louis eq. 15 with b = 1, 5 m/s | 174.8 | 0.3 | 2.4 | 3.9 |
+| long tail (default), 5 m/s | 175.8 | 0.8 | 3.4 | 4.0 |
+| long tail, $s_{\min} = 10^{-4}$ s⁻¹, 5 m/s | 175.1 | 0.6 | 2.7 | 3.9 |
+| long tail, $s_{\min} = 3\times10^{-3}$ s⁻¹, 5 m/s | 179.6 | 2.8 | 7.5 | 5.0 |
 
 The ceiling column is $H_{\max}$ above, computed from the lowest-level wind of
 each run (with gustiness) and Louis's $b' = 4.7$. The temperature difference
@@ -234,12 +234,12 @@ The runs show four things:
    $Ri \approx 8.3$.
 4. **The surface temperature barely moves, and the shear floor matters more
    than the stable function.** The surface balances its own emission against
-   the longwave from the air (50 W m⁻²) plus the sensible heat. Each extra
+   the longwave from the air (51 W m⁻²) plus the sensible heat. Each extra
    W m⁻² of sensible heat therefore warms it by only $1/(4\sigma T_s^3)$, about
    0.85 K at 175 K. Between 950 and 700 hPa the column holds a 45 K inversion,
    and the heat must cross it by diffusion, with $K \propto s_{\min}^2$. Tripling
    $s_{\min}$ to $3\times10^{-3}$ s⁻¹ multiplies $K$ there by about nine. The
-   flux reaching the surface then doubles to 7.4 W m⁻², the surface warms by
+   flux reaching the surface then doubles to 7.5 W m⁻², the surface warms by
    4 K and the air between 950 and 700 hPa by 6 to 17 K.
 
 The lowest-level temperature shows no step-to-step oscillation in any run, so

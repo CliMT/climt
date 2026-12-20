@@ -5,6 +5,9 @@ History
 Unreleased
 ----------
 
+* **Changed** — ``scripts/experiments/stable_boundary_layer/night_side_column.py``
+  condenses with ``HuangCondensation``; the TRAPPIST-1e night-side table and
+  figure in ``docs/user-guide/stable_boundary_layer.qmd`` were regenerated.
 * **Fixed** — ``CodronOcean`` computes ``surface_specific_humidity`` with
   Huang's saturation formula (mixed-phase water fits, or the active
   condensible's Rankine–Kirchhoff curve on non-water planets such as Titan) on
