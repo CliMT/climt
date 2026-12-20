@@ -36,6 +36,11 @@ Unreleased
   on the heat flux to a cold surface), Louis's eq. 24 with its units misprint
   corrected, 1 m/s gustiness and a 1e-3 s^-1 shear floor. Docs page
   ``stable_boundary_layer.qmd`` with a TRAPPIST-1e night-side test.
+* **Fixed** — ``HuangCondensation`` melts the ice it rains out: each layer
+  warmer than freezing melts what it can on the way down, and the lowest layer
+  melts the rest. It released the latent heat of fusion for the ice share but
+  never took it back, so a column that made ice gained energy (−9.6 W m⁻² at
+  the top of page 9's converged tour column).
 * **Changed** — Examples, scripts, benchmarks and the modelling tour condense
   with ``HuangCondensation`` (mixed-phase saturation) instead of
   ``GridScaleCondensation``; the tour's moist equilibria were regenerated.
