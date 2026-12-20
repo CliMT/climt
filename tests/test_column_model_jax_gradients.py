@@ -149,9 +149,12 @@ def test_five_day_gradient_matches_finite_differences(planet):
                     round_limited.append((label, field))
                     continue
 
-                h7, fd7 = _central_fd(label, field, v0, 1e-7)
-                round_atol7 = 10.0 * eps * abs(loss0) / (2.0 * h7)
-                if jvp_ok and np.isclose(g_val, fd7, rtol=1e-4, atol=round_atol7):
+                _, fd7 = _central_fd(label, field, v0, 1e-7)
+                if (
+                    jvp_ok
+                    and abs(g_val - fd7) < abs(g_val - fd_val)
+                    and np.isclose(g_val, fd7, rtol=1e-4, atol=0.0)
+                ):
                     step_refined.append((label, field))
                     continue
 
@@ -164,6 +167,9 @@ def test_five_day_gradient_matches_finite_differences(planet):
         print(
             f"5-day grad [{planet}]: checked={checked}, zeros={len(zeros)}, "
             f"round_limited={len(round_limited)}, step_refined={len(step_refined)}"
+        )
+        assert len(step_refined) <= 2, (
+            f"Too many step-refined fields on {planet}: {step_refined}"
         )
         if mismatches:
             lines = [

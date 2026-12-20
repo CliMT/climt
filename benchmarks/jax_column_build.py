@@ -152,11 +152,16 @@ def _bench_planet(planet, forward_steps, gradient_steps, output_every, numba_war
             timestep=TIMESTEP,
             surface=_make_surface(planet),
             backend="numba",
+            threads=1,
             **numba_components,
         )
-        numba_model.run(numba_warmup)
+        numba_model.run(
+            numba_warmup, outputs=["surface_temperature"], output_every=output_every
+        )
         start = time.perf_counter()
-        numba_model.run(numba_steps)
+        numba_model.run(
+            numba_steps, outputs=["surface_temperature"], output_every=output_every
+        )
         numba_elapsed_s = time.perf_counter() - start
         numba_ms_per_step = 1e3 * numba_elapsed_s / numba_steps
 
@@ -230,6 +235,8 @@ def main():
         "forward_steps": args.forward_steps,
         "gradient_steps": args.gradient_steps,
         "output_every": args.output_every,
+        "outputs": ["surface_temperature"],
+        "numba_threads": 1,
         "numba_warmup_steps": args.numba_warmup,
         "numba_run_steps": args.numba_steps,
         "results": results,
