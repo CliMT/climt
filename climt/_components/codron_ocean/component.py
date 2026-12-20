@@ -1,11 +1,29 @@
 """The Codron (2012) two-layer "dynamical slab" ocean as a sympl Stepper."""
+import copy
+
 import numpy as np
 from sympl import Stepper, get_constant
 
 from ..._core.jax_support import is_jax_array, require_x64
 from ..simcloud.condensation import huang_condensation_params, huang_q_sat
 from .geometry import build_ocean_grid, to_model_order, to_ocean_order
-from .kernels import OceanParameters, max_stable_substep, ocean_step
+from .kernels import (
+    REGISTRY_DEFAULTS,
+    OceanParameters,
+    _SWITCH_FIELDS,
+    max_stable_substep,
+    ocean_step,
+)
+
+_JAX_PARAMETER_FIELDS = tuple(
+    name for name in OceanParameters._fields if name not in _SWITCH_FIELDS
+)
+_DIFFUSION_BOUND_FIELDS = (
+    "horizontal_diffusivity",
+    "diffusivity_reference_depth",
+    "mixed_layer_depth",
+    "deep_layer_depth",
+)
 
 _LATLON = ["lat", "lon"]
 
@@ -144,6 +162,41 @@ class CodronOcean(Stepper):
         self._sat_params = huang_condensation_params()
         super(CodronOcean, self).__init__(**kwargs)
 
+    #: Traced fields that are physical constants read from the registry when the
+    #: component is built. They stay out of ``jax_parameters()`` (so a model's
+    #: ``params`` hold only tunable numbers) but ``with_jax_parameters`` accepts them.
+    jax_constant_fields = tuple(REGISTRY_DEFAULTS)
+
+    def jax_parameters(self):
+        """Return the OceanParameters fields traced by the JAX kernel."""
+        return {name: float(getattr(self._params, name)) for name in _JAX_PARAMETER_FIELDS
+                if name not in self.jax_constant_fields}
+
+    def with_jax_parameters(self, values):
+        """Return a shallow copy with the named JAX parameters replaced."""
+        cls = type(self)
+        for name in values:
+            if name not in _JAX_PARAMETER_FIELDS:
+                raise ValueError(
+                    "{} does not declare {!r} as a JAX parameter; "
+                    "declared: {}".format(cls.__name__, name, ", ".join(_JAX_PARAMETER_FIELDS))
+                )
+        new = copy.copy(self)
+        new._params = self._params._replace(**values)
+        return new
+
+    #: Inputs read host-side, as NumPy, to build the ocean grid. Compiled
+    #: builders pass them as static arrays and never trace them.
+    host_inputs = ("latitude", "longitude", "area_type")
+
+    def prepare_grid(self, state):
+        """Build (or reuse) the ocean grid for ``state``'s ``host_inputs``.
+
+        Compiled builders call it once when they are built, so an unstable
+        ``substep_seconds`` is refused then, and the grid is cached for the run.
+        """
+        return self._ocean_grid(state)
+
     def _ocean_grid(self, state):
         """The cached OceanGrid, rebuilt when the grid or land-sea mask changes."""
         latitude = np.asarray(state["latitude"], dtype=float)
@@ -159,7 +212,9 @@ class CodronOcean(Stepper):
                 or key[3] != (radius, rotation_rate)):
             grid = build_ocean_grid(latitude, longitude, area_type,
                                     radius, rotation_rate)
-            if self._params.diffusion:
+            if self._params.diffusion and not any(
+                    is_jax_array(getattr(self._params, name))
+                    for name in _DIFFUSION_BOUND_FIELDS):
                 bound = max_stable_substep(grid, self._params)
                 if self._params.substep_seconds > bound:
                     nlat, nlon = grid.sea.shape

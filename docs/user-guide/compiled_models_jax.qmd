@@ -1,0 +1,408 @@
+---
+title: "Compiled column models (JAX)"
+---
+
+## Introduction
+
+`climt.build_column_model` accepts `backend="jax"` to compile a single-column
+model into pure JAX `jax.lax.scan` and `jax.lax.cond` kernels. It returns a
+`JaxColumnModel` that supports:
+
+- reverse- and forward-mode differentiation (`jax.grad`, `jax.jvp`) with
+  respect to component parameters and state;
+- batched parameter ensembles with `jax.vmap` instead of `Scenarios`;
+- wrapped components (`UpdateFrequencyWrapper`, `TimeDifferencingWrapper`,
+  `DiagnosticAsTendency`) and single-surface `CoupledSurface` coupling.
+
+The JAX builder module (`climt._core.column_model_jax`) is imported lazily
+only when `backend="jax"` is passed. Importing `climt` and calling
+`build_column_model(..., backend="numba")` stay free of JAX.
+
+## 64-bit precision requirement
+
+CliMT's JAX kernels require 64-bit floating-point precision. Enable `x64` mode
+**before** creating JAX arrays or calling `build_column_model(..., backend="jax")`:
+
+```python
+import jax
+jax.config.update("jax_enable_x64", True)
+```
+
+If `jax_enable_x64` is disabled, or if any floating-point JAX array in `state`,
+`params`, or `carry` is lower precision (such as `float32`), CliMT raises
+`JaxPrecisionError`.
+
+## Building a JAX column model
+
+The call mirrors the [numba column builder](column-ensembles.qmd), adding
+`backend="jax"`:
+
+```python
+from datetime import timedelta
+import jax
+jax.config.update("jax_enable_x64", True)
+import jax.numpy as jnp
+import climt
+from climt import CoupledSurface, Surface
+import sympl
+
+tendency_components = [
+    sympl.UpdateFrequencyWrapper(
+        climt.CorkShortwaveRadiation(optics="correlated_k", table="earth_low_res_sw"),
+        timedelta(hours=1),
+    ),
+    sympl.UpdateFrequencyWrapper(
+        climt.CorkLongwaveRadiation(optics="correlated_k", table="earth_low_res_lw"),
+        timedelta(hours=1),
+    ),
+    climt.EmanuelConvectionPython(),
+    climt.DiagnosticAsTendency(climt.SimCloud(use_omega=False)),
+]
+# Steppers step themselves after the Adams-Bashforth step, in list order.
+steppers = [climt.HuangCondensation(), climt.StableBoundaryLayer()]
+surface = CoupledSurface([
+    Surface(
+        climt.CodronOcean(
+            ekman=False,
+            gent_mcwilliams=False,
+            diffusion=False,
+            convective_adjustment=False,
+            minimum_temperature=271.2,
+        ),
+        where="sea",
+        fluxes="state",
+        interval=timedelta(hours=1),
+    ),
+])
+
+model = climt.build_column_model(
+    state,
+    timestep=timedelta(minutes=10),
+    tendency_components=tendency_components,
+    steppers=steppers,
+    surface=surface,
+    time_stepping="adams_bashforth",   # or "euler"
+    order=3,                           # Adams-Bashforth order, 1 to 4
+    prescribed=[],
+    backend="jax",
+)
+
+result = model.run(144, outputs=["surface_temperature"], output_every=6)
+ds = result.to_xarray()
+sympl_state = model.to_state()
+```
+
+Numeric state fields are stored in `model.state` as JAX arrays (floating-point
+fields in `float64`, integer fields keeping their declared dtype such as
+`int32` for `convective_state`). Non-numeric fields such as string `area_type`
+stay outside the traced `state` pytree and are merged back inside steps and in
+`model.to_state()`. The `threads` keyword is accepted and ignored under JAX.
+
+Calling `model.run(...)` advances `model.state`, `model.time`,
+`model.step_index`, and `model.carry` (Adams–Bashforth history, periodic
+component caches, and surface accumulator). Unlike the numba `ColumnModel`,
+`outputs` is required in `JaxColumnModel.run(...)`.
+
+## Supported components, wrappers, and surfaces
+
+### Components with JAX paths
+
+The following components implement JAX `array_call` paths:
+
+- `CorkShortwaveRadiation` and `CorkLongwaveRadiation` (5-D Titan, 6-D
+  TRAPPIST-1e, and 7-D Earth correlated-k tables);
+- `HuangCondensation`;
+- `EmanuelConvectionPython`;
+- `SimCloud`;
+- `StableBoundaryLayer`;
+- `CodronOcean` (used as the `surface` model);
+- `SurfaceSpecificHumidity` (called internally by `RawSurface`, and also
+  usable directly);
+- `SurfaceLayerDiagnostics`.
+
+Custom components whose `array_call` traces cleanly under JAX can also be
+passed.
+
+### Wrappers
+
+Both `backend="numba"` and `backend="jax"` translate wrappers through the same
+schedule (`climt._core.schedule`):
+
+- `sympl.UpdateFrequencyWrapper(component, interval)` — caches outputs and
+  executes the inner component inside `jax.lax.cond` only when
+  `step_index % every == 0`. `interval` must be a positive whole multiple of
+  `timestep`.
+- `sympl.TimeDifferencingWrapper(stepper)` — runs a `Stepper` as a tendency
+  entry returning `(new_state - state) / dt` plus its diagnostics. Its
+  tendency enters the Adams–Bashforth history, as in sympl. In a column, pass
+  Steppers in `steppers=` instead: extrapolated by the order-3 weights, the
+  tendencies of `HuangCondensation` and `StableBoundaryLayer` grow a 2-Δt
+  mode in the lowest levels (TRAPPIST-1e reached q = −2 g/kg on day 32 at
+  dt = 15 min). `build_gcm` needs the wrapper, because GFS takes only
+  tendencies.
+- `climt.DiagnosticAsTendency(diagnostic)` — runs a `DiagnosticComponent` as a
+  tendency entry with no tendencies.
+
+`UpdateFrequencyWrapper` may wrap either `TimeDifferencingWrapper` or
+`DiagnosticAsTendency`. It may not wrap a bare `Stepper`: on the steps it
+skips it would write the cached outputs back and reset the state to its value
+at the last update.
+
+### Surface coupling
+
+`surface` is compiled through `RawSurface` and stepped inside `jax.lax.cond`
+on coupling boundaries. The supported subset is:
+
+- list-form `CoupledSurface([Surface(...)])` with **exactly one** `Surface`;
+- `fluxes="state"`;
+- an explicit `interval` that is a positive whole multiple of `timestep`;
+- a mask covering every cell (no `over=`);
+- `prescribed` surface fields given as constants or arrays.
+
+### What is refused
+
+Unsupported configurations raise `CompileError` (unless another exception is
+noted):
+
+- `scenarios=...` with `backend="jax"` (use `jax.vmap` over `params`
+  instead), or any `backend` other than `"numba"` and `"jax"`;
+- `sympl.ScalingWrapper`;
+- invalid wrapper nestings (`TimeDifferencingWrapper` or `DiagnosticAsTendency`
+  around `UpdateFrequencyWrapper`, nested wrappers of the same kind,
+  `TimeDifferencingWrapper` around a non-`Stepper`, `DiagnosticAsTendency`
+  around a non-`DiagnosticComponent`), or a component placed in the wrong group;
+- non-positive or non-whole-multiple intervals on `UpdateFrequencyWrapper` or
+  `Surface`;
+- `TimeDifferencingWrapper` whose output is absent from `state`;
+- `time_stepping` other than `"euler"` or `"adams_bashforth"` (orders 1 to 4),
+  duplicate diagnostic producers, missing inputs, non-affine unit conversions,
+  or tendency quantities stored in offset units;
+- dict-form or multi-surface `CoupledSurface`, `over=`, `fluxes != "state"`,
+  `interval=None`, partial masks, or callable prescribed surface fields under
+  JAX;
+- components that fail JAX tracing (for example `TracerArrayConversionError`
+  or `ConcretizationTypeError`) or define `jax_parameters()` without
+  `with_jax_parameters()`;
+- missing `outputs` on `JaxColumnModel.run(...)` (`ValueError`), unknown output
+  names, or passing a string instead of a sequence for `outputs`;
+- unexpected or missing labels or field names in `params` (`ValueError`,
+  checked on dictionary keys only so validation remains safe under `jax.grad`
+  and `jax.vmap`);
+- disabled `jax_enable_x64` or float32 JAX arrays (`JaxPrecisionError`).
+
+## Parameters, `run_function`, and gradients
+
+Components that implement `jax_parameters()` and `with_jax_parameters()`
+contribute their tunable float parameters to `model.params` as
+`{label: {field: float}}`. Labels are the innermost component class names (with
+`_2`, `_3`, ... suffixes if a class appears more than once).
+
+Physical constants are not parameters. Each component lists the traced fields
+it reads from the registry when it is built in `jax_constant_fields` (c_p, R_d,
+g, L_v, the condensible's saturation curve, sea-water density, …). They stay
+compiled in at those values. A gradient with respect to one component's private
+copy of R_d would mean nothing, and an optimiser given one would break "one
+value per constant". `with_jax_parameters` still accepts them, since the
+kernels trace them.
+
+Five components expose JAX parameters:
+
+| Component | Tunable parameters | Constants kept out |
+|---|---:|---:|
+| `HuangCondensation` | 2 | 10 |
+| `EmanuelConvectionPython` | 15 | 3 |
+| `SimCloud` | 14 | 0 |
+| `StableBoundaryLayer` | 8 | 7 |
+| `CodronOcean` | 10 | 2 |
+
+In the three-planet demo column above, `model.params` holds 49 scalar
+parameters.
+
+`model.run_function(n_steps, outputs, output_every=1)` returns a jitted pure
+function:
+
+```python
+f(state, params, carry=None) -> (final_state, final_carry, record)
+```
+
+If `carry` is omitted or `None`, the run starts afresh from `state`:
+Adams–Bashforth at order 1, every periodic component run on the first step,
+the surface's running sums empty and its coupling boundaries counted from the
+time the model was built (`state` holds no time). Pass `model.carry` to
+continue a run exactly instead. When
+`output_every > 1`, `run_function` uses nested `jax.lax.scan` loops so only
+`n_steps // output_every` snapshots are stored in `record` (any trailing
+`n_steps % output_every` steps still advance `final_state` and `final_carry`).
+
+```python
+# 720 steps x 10 min = 5 days; record hourly (120 snapshots).
+f = model.run_function(720, outputs=["surface_temperature"], output_every=6)
+carry0 = model.initial_carry()
+
+def loss(params):
+    _, _, rec = f(model.state, params, carry0)
+    return jnp.mean(rec["surface_temperature"])
+
+grad_fn = jax.jit(jax.grad(loss))
+grads = grad_fn(model.params)
+print(grads["EmanuelConvectionPython"]["ALPHA"])
+```
+
+The returned gradient tree has the same `{label: {field: array}}` structure as
+`model.params`. Parameters that do not affect the output (such as
+`SimCloud.qcl_val` under clear-sky CORK, or disabled `CodronOcean` switches)
+have exact zero gradients.
+
+When checking long-window gradients against central finite differences on a
+warm slab ocean (`mean(surface_temperature)` near 290 K), small-sensitivity
+parameters can sit within a few ULPs of the 290 K baseline at relative step
+10⁻⁶, and discrete convection branch transitions can appear in finite
+differences (a branch crossed at relative step 10⁻⁶ that clears at 10⁻⁷).
+In those cases, comparing
+`jax.grad` against forward-mode `jax.jvp` verifies exactness without
+truncation or cancellation error.
+
+## Ensembles with `jax.vmap`
+
+To run a parameter ensemble, stack matching parameter dicts along axis 0 and
+map `run_function` over `params` with `in_axes=(None, 0, None)`:
+
+```python
+emanuel_base = model.params["EmanuelConvectionPython"]
+overrides = [
+    {"ALPHA": 0.05, "ENTP": 1.0, "ELCRIT": 0.0008},
+    {"ALPHA": 0.10, "ENTP": 1.5, "ELCRIT": 0.0011},
+    {"ALPHA": 0.25, "ENTP": 2.0, "ELCRIT": 0.0015},
+]
+param_sets = [
+    {**model.params, "EmanuelConvectionPython": {**emanuel_base, **ov}}
+    for ov in overrides
+]
+batched_params = jax.tree_util.tree_map(lambda *xs: jnp.stack(xs), *param_sets)
+
+f = model.run_function(20, outputs=["surface_temperature", "air_temperature"], output_every=5)
+final_state, final_carry, record = jax.vmap(f, in_axes=(None, 0, None))(
+    model.state, batched_params, model.initial_carry()
+)
+```
+
+Each output array has the ensemble dimension on axis 0, matching separate
+calls to `f` to `rtol=1e-12`, and periodic components wrapped in
+`UpdateFrequencyWrapper` still execute only on their update steps inside
+`jax.lax.cond`.
+
+## Measured compile and run times
+
+`benchmarks/jax_column_build.py` times the wrapped three-planet demo column
+(`CorkShortwaveRadiation` and `CorkLongwaveRadiation` every hour,
+`HuangCondensation`, `EmanuelConvectionPython`, `SimCloud`,
+`StableBoundaryLayer`, and `CodronOcean` every hour, `dt = 10 min`,
+`outputs=["surface_temperature"]`, `output_every = 6`). Results are stored in
+`benchmarks/results/jax_column_build.json` (Darwin arm64, 11 cores,
+Python 3.11.18, JAX 0.10.1 / jaxlib 0.10.1 on CPU, numba 0.68.1, commit
+`37b86d56`; numba run with `threads=1` and matching `outputs` /
+`output_every`, timed over 144 steps after 12 warm-up steps).
+
+These numbers were measured before the demo column moved `HuangCondensation`
+and `StableBoundaryLayer` out of Adams–Bashforth into `steppers=`, and before
+physical constants left `params` (71 parameters then, 49 now). Re-measure
+with `python benchmarks/jax_column_build.py` on an idle machine.
+
+| Planet | Forward 1-step compile (s) | Forward 144-step compile (s) | 720-step grad compile (s) | 720-step grad run (s) | JAX (ms/step) | numba (ms/step) |
+|---|---:|---:|---:|---:|---:|---:|
+| Earth | 1.84 | 1.81 | 19.13 | 0.813 | 0.141 | 0.796 |
+| TRAPPIST-1e | 1.30 | 1.61 | 16.38 | 0.682 | 0.126 | 1.495 |
+| Titan | 1.56 | 1.51 | 16.22 | 0.491 | 0.116 | 0.690 |
+
+Because `run_function` lowers to nested `jax.lax.scan` loops instead of
+unrolling steps, compile time stays nearly flat between 1 step (1.30–1.84 s)
+and 144 steps (1.51–1.81 s). Once compiled, the single-column JAX path runs
+5.6× faster than numba on Earth, 11.9× faster on TRAPPIST-1e, and 5.9× faster
+on Titan, and a single reverse-mode pass over 720 steps (5 days) computes all
+71 parameter gradients in 0.49–0.81 s after a 16.2–19.1 s compile.
+
+## Compiled GCMs (`build_gcm`)
+
+`climt.build_gcm` pairs the same JAX physics, wrapper, parameter, and surface
+coupling machinery with the pure JAX GFS spectral dynamical core
+(`gfs_dynamical_core.jax.pure_step.gfs_setup` and `gfs_step`), returning a
+`JaxGCM`:
+
+```python
+from datetime import timedelta
+import jax
+jax.config.update("jax_enable_x64", True)
+import climt
+from climt import CoupledSurface, Surface
+from gfs_dynamical_core.component_jax import GFSDynamicsJAX
+
+# Gauss-Legendre grid: n_lon must equal 2 * n_lat - 1 (T24: nx=79, ny=40).
+grid = climt.get_grid(nx=79, ny=40, nz=25)
+state = climt.get_default_state([GFSDynamicsJAX], grid_state=grid)
+# Merge any extra physics fields from climt.get_default_state(physics, grid_state=grid).
+
+gcm = climt.build_gcm(
+    state,
+    timestep=timedelta(minutes=30),
+    tendency_components=tendency_components,
+    diagnostic_components=(),
+    surface=surface,
+    dycore={
+        "adiabatic": False,
+        "zero_negative_moisture": True,
+        "number_of_damped_levels": 3,
+        "damping_timescale": 2.0 * 86400.0,
+    },
+    backend="jax",
+)
+
+result = gcm.run(
+    48,
+    outputs=["air_temperature", "surface_temperature", "specific_humidity"],
+    output_every=6,
+)
+```
+
+`climt.build_gcm` keeps `import climt` free of JAX by validating `backend` and
+`steppers` before lazily importing `climt._core.gcm_jax`.
+
+`JaxGCM` exposes the same `params`, `state`, `time`, `step_index`, `carry`,
+`initial_carry`, `run_function`, `run`, `to_state`, and `RunResult` interface
+as `JaxColumnModel`. Its carry also holds the dynamics' spectral state
+(`carry["spec_state"]`). The function `run_function` returns, called without a
+carry, rebuilds the spectral state from the `state` it is given
+(`gfs_dynamical_core.jax.pure_step.spectral_state_from_grid`), so the dynamics
+start from that state, not from the one the model was built with.
+`gcm.initial_carry(state)` does the same, and with no argument it uses the
+current `gcm.state`, so `f(gcm.state, p, gcm.initial_carry())` after a run
+also starts the dynamics where the run left off.
+`build_gcm` needs `gfs_dynamical_core` 0.3.6 or later, and raises
+`ImportError` naming the version otherwise. Each step:
+
+1. runs diagnostic and tendency components on the grid state (periodic entries
+   under `jax.lax.cond`), summing tendencies in component order;
+2. calls `gfs_step` with the current spectral state, grid state, and summed
+   physics tendencies;
+3. writes the updated GFS grid fields (`air_temperature`, `eastward_wind`,
+   `northward_wind`, `surface_air_pressure`, `air_pressure`,
+   `air_pressure_on_interface_levels`, and tracers), applies forward Euler to
+   any tendency not stepped by GFS, and writes tendency diagnostics;
+4. accumulates and conditionally steps the coupled surface inside
+   `jax.lax.cond`, then increments `step_index`.
+
+`build_gcm` validates the following and raises `CompileError` when violated:
+
+- `backend` must be `"jax"` (a numba `build_gcm` is not provided);
+- `steppers` must be empty (wrap steppers in `sympl.TimeDifferencingWrapper`
+  and pass them in `tendency_components`);
+- the horizontal grid must match `s2fft` Gauss-Legendre sampling
+  (`n_lon == 2 * n_lat - 1`, such as `nx=79, ny=40` for T24);
+- `dycore`, when given, must be a mapping containing only
+  `adiabatic`, `zero_negative_moisture`, `topography_filter_factor`,
+  `number_of_damped_levels`, and `damping_timescale`;
+- required GFS fields and registered tracers must be present in `state`;
+  components may not emit spectral fields (`eastward_wind`, `northward_wind`,
+  `air_temperature`, `surface_air_pressure`, or tracers) or GFS-diagnosed
+  pressures (`air_pressure`, `air_pressure_on_interface_levels`) as
+  diagnostics, and may not emit tendencies for `air_pressure` or
+  `air_pressure_on_interface_levels`.

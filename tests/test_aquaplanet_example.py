@@ -538,3 +538,69 @@ def test_planet_has_no_duplicate_slab_constants():
     ocean = surface.surfaces[0].model
     assert ocean._params.sea_water_density == pytest.approx(451.0)
     assert ocean._params.sea_water_heat_capacity == pytest.approx(3469.0)
+
+
+def test_jax_backend_requires_cork(tmp_path):
+    from examples.aquaplanet.run import main
+
+    with pytest.raises(ValueError, match="CORK"):
+        main([
+            "--planet", "earth",
+            "--mode", "column",
+            "--backend", "jax",
+            "--radiation", "socrates",
+            "--days", "1",
+            "--dt", "30",
+            "--out", str(tmp_path),
+        ])
+
+
+@pytest.mark.jax
+@pytest.mark.parametrize("planet", ["earth", "titan", "trappist1e"])
+def test_jax_column_day_matches_numba_cork(planet, tmp_path):
+    pytest.importorskip("jax")
+    from examples.aquaplanet.run import run
+
+    numba_path = run(
+        planet, "column", days=1, dt_minutes=30, out=str(tmp_path),
+        radiation="cork", backend="numba",
+    )
+    jax_path = run(
+        planet, "column", days=1, dt_minutes=30, out=str(tmp_path),
+        radiation="cork", backend="jax",
+    )
+    assert numba_path.endswith(f"{planet}_column_cork.nc")
+    assert jax_path.endswith(f"{planet}_column_cork_jax.nc")
+
+    with xr.open_dataset(numba_path) as ds_numba, xr.open_dataset(jax_path) as ds_jax:
+        assert ds_jax.attrs["backend"] == "jax"
+        assert ds_jax.attrs["radiation"] == "cork"
+        assert ds_jax.attrs["days_completed"] == 1
+        for name, var in ds_jax.data_vars.items():
+            assert np.all(np.isfinite(var.values)), f"{planet} JAX column non-finite: {name}"
+        ts_numba = float(ds_numba["surface_temperature"].isel(day=-1))
+        ts_jax = float(ds_jax["surface_temperature"].isel(day=-1))
+        assert ts_jax == pytest.approx(ts_numba, rel=1e-5)
+
+
+@pytest.mark.jax
+@pytest.mark.parametrize("planet", ["earth", "titan", "trappist1e"])
+def test_jax_gcm_day_writes_finite_netcdf(planet, tmp_path):
+    pytest.importorskip("jax")
+    # build_gcm compiles gfs_dynamical_core's pure step (0.3.6 and later).
+    pytest.importorskip("gfs_dynamical_core.jax.pure_step")
+    from examples.aquaplanet.run import run
+
+    jax_path = run(
+        planet, "gcm", days=1, dt_minutes=30, out=str(tmp_path),
+        radiation="cork", backend="jax",
+    )
+    assert jax_path.endswith(f"{planet}_gcm_cork_jax.nc")
+    with xr.open_dataset(jax_path) as ds_jax:
+        assert ds_jax.attrs["backend"] == "jax"
+        assert ds_jax.attrs["radiation"] == "cork"
+        assert ds_jax.attrs["days_completed"] == 1
+        assert "lat" in ds_jax.coords
+        assert ds_jax.sizes["lat"] == 40
+        for name, var in ds_jax.data_vars.items():
+            assert np.all(np.isfinite(var.values)), f"{planet} JAX GCM non-finite: {name}"

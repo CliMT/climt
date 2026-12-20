@@ -5,25 +5,42 @@ History
 Unreleased
 ----------
 
-* **Added** — Three-planet aquaplanet suite (``examples/aquaplanet/``) running
-  Earth, Titan, and TRAPPIST-1e (THAI Hab1) in both single-column and T24 GCM
-  modes from one shared component list (SOCRATES radiation, ``HuangCondensation``,
-  ``EmanuelConvectionPython``, ``SimCloud``, ``StableBoundaryLayer``, and a
-  ``CoupledSurface``/``CodronOcean`` slab), plus ``figure.py`` for side-by-side
-  column-vs-GCM comparison and a ``--radiation cork`` switch (numba CORK
-  clear-sky reference for the JAX three-planet demo).
-* **Added** — Profile ``[composition]`` support in
-  ``load_atmospheric_properties`` / ``reset_atmospheric_properties``
-  (``active_composition()``) so ``get_default_state`` populates gas mole
-  fractions from the active profile without registering state quantities as
-  sympl constants; ``titan.toml`` dry air updated to N2 + 0.1% H2
-  (27.99 g/mol, 297.05 J/kg/K) and ``trappist1e.toml`` populated with THAI Hab1
-  composition.
-* **Fixed** — ``bulk_fluxes``, ``bulk_flux_derivatives``, and ``CodronOcean``
-  follow the active condensible (e.g. Titan's liquid methane density, heat
-  capacity, latent heat, and saturation curve) while keeping water bit-identical;
-  ``SimCloud``'s JAX path refuses non-water condensibles with
-  ``NotImplementedError``.
+* **Added** — ``climt.build_gcm`` and ``JaxGCM`` (``climt._core.gcm_jax``)
+  pairing ``climt``'s JAX physics, wrapper, parameter, and surface-coupling
+  machinery with ``gfs_dynamical_core.jax.pure_step`` (``gfs_setup`` /
+  ``gfs_step``). Lazily imported to keep ``import climt`` JAX-free, enforces
+  ``backend="jax"``, empty ``steppers``, Gauss-Legendre grids
+  (``n_lon == 2 * n_lat - 1``), and the five supported ``dycore`` options.
+  Documented in ``docs/user-guide/compiled_models_jax.qmd``.
+* **Changed** — A JAX model's ``params`` hold only tunable numbers. Each
+  component lists in ``jax_constant_fields`` the traced fields that are physical
+  constants read from the registry when it is built (Emanuel's ``CPD``, ``RD``,
+  ``G``; Huang's ``Cpd``, ``Lv``, ``Lf``, ``g``, ``epsilon``, saturation curve
+  and ``T_freeze``; the boundary layer's ``Rd``, ``Cp``, ``g``, ``k``, ``Lv``,
+  ``eps_v``, ``P0``; Codron's sea-water density and heat capacity). They stay
+  compiled in; ``with_jax_parameters`` still accepts them. The demo column has
+  49 parameters, down from 71.
+* **Changed** — ``JaxColumnModel`` and ``JaxGCM`` share one run implementation
+  and expose ``model.carry``. ``JaxGCM.run_function``'s function, called
+  without a carry, rebuilds the dynamics' spectral state from the state it is
+  given (``gfs_dynamical_core.jax.pure_step.spectral_state_from_grid``); it
+  used to start the dynamics from the state the model was built with.
+  ``JaxGCM.initial_carry()`` with no argument does the same for the current
+  ``gcm.state``, not the build-time state.
+  ``build_gcm`` raises ``ImportError`` naming the version if
+  ``gfs_dynamical_core`` is older than 0.3.6.
+* **Changed** — The builders refuse ``UpdateFrequencyWrapper`` around a bare
+  ``Stepper``, which would reset the state to its last update on every skipped
+  step. Components read host-side inputs through a declared ``host_inputs``
+  and ``prepare_grid`` (``CodronOcean``), not a private ``_ocean_grid``. A kernel
+  error raised while tracing keeps its own type.
+* **Added** — ``build_column_model(..., backend="jax")`` returning a
+  ``JaxColumnModel`` with pure JAX ``lax.scan`` / ``lax.cond`` execution,
+  ``params`` extraction/validation, ``run_function`` for ``jax.grad`` and
+  ``jax.vmap`` ensembles, 5-day gradient and parameter-vmap tests,
+  ``benchmarks/jax_column_build.py`` (results in
+  ``benchmarks/results/jax_column_build.json``), and user-guide documentation
+  in ``docs/user-guide/compiled_models_jax.qmd``.
 * **Changed** — ``scripts/experiments/stable_boundary_layer/night_side_column.py``
   condenses with ``HuangCondensation``; the TRAPPIST-1e night-side table and
   figure in ``docs/user-guide/stable_boundary_layer.qmd`` were regenerated.
@@ -46,6 +63,24 @@ Unreleased
   addition to 7-D Earth tables.
 * **Added** — JAX batched tridiagonal solver ``solve_tridiagonal_jax`` in
   ``climt._core.tridiagonal_jax`` (Thomas algorithm via ``jax.lax.scan``).
+* **Added** — Three-planet aquaplanet suite (``examples/aquaplanet/``) running
+  Earth, Titan, and TRAPPIST-1e (THAI Hab1) in both single-column and T24 GCM
+  modes from one shared component list (SOCRATES radiation, ``HuangCondensation``,
+  ``EmanuelConvectionPython``, ``SimCloud``, ``StableBoundaryLayer``, and a
+  ``CoupledSurface``/``CodronOcean`` slab), plus ``figure.py`` for side-by-side
+  column-vs-GCM comparison and a ``--radiation cork`` switch (numba CORK
+  clear-sky reference for the JAX three-planet demo).
+* **Added** — Profile ``[composition]`` support in
+  ``load_atmospheric_properties`` / ``reset_atmospheric_properties``
+  (``active_composition()``) so ``get_default_state`` populates gas mole
+  fractions from the active profile without registering state quantities as
+  sympl constants; ``titan.toml`` dry air updated to N2 + 0.1% H2
+  (27.99 g/mol, 297.05 J/kg/K) and ``trappist1e.toml`` populated with THAI Hab1
+  composition.
+* **Fixed** — ``bulk_fluxes``, ``bulk_flux_derivatives``, ``CodronOcean``, and
+  ``SimCloud`` (both NumPy and JAX paths) follow the active condensible (e.g.
+  Titan's liquid methane density, heat capacity, latent heat, and
+  Rankine–Kirchhoff saturation curve) while keeping water bit-identical.
 * **Added** — ``StableBoundaryLayer``, the boundary layer of Louis (1979) written
   for climt by Shijil Amin (MS thesis, IISER Pune, 2025). Its stability functions
   never reach zero, so a cold surface stays coupled to the air where

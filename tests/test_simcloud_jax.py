@@ -140,6 +140,40 @@ def test_parity_saved_state():
     assert_parity(cols, params)
 
 
+@pytest.mark.parametrize("use_omega", [True, False])
+def test_parity_titan_stratocumulus_inversion(use_omega):
+    """Titan (is_water=False, T ~ 92 K) with a sharp low-level inversion exercises
+    _romps_lcl without clamping surface air temperature to the 200 K water floor."""
+    from climt import load_atmospheric_properties, reset_atmospheric_properties
+
+    load_atmospheric_properties("titan")
+    try:
+        params = SimCloud().params
+        assert not params.is_water
+        nz, n = 12, 4
+        ps = np.full(n, 1.467e5)
+        sigma = np.linspace(1.0, 0.1, nz + 1)[:, None]
+        p_int = sigma * ps
+        p = 0.5 * (p_int[:-1] + p_int[1:])
+        T = np.maximum(92.0 * (p / ps) ** 0.11, 70.0)
+        level = np.arange(nz)[:, None]
+        # Sharp low-level inversion well below 200 K that clears dth_dp * 100 < -0.05.
+        T = T + np.where(level >= 2, 10.0 * np.exp(-(level - 2) / 3.0), 0.0)
+        assert float(T[0].max()) < 100.0
+        # High surface RH keeps zlcl below the 2750 m ELF scale height under Titan's
+        # low gravity (1.352 m/s^2) while leaving low_cld strictly inside (0, 1).
+        rh = np.where(level == 0, 0.95, 0.5)
+        q = rh * huang_q_sat(T, p, params)
+        omega = np.full(T.shape, 0.05)
+        is_ocean = np.ones(n, dtype=bool)
+        cols = dict(p=p, p_int=p_int, T=T, q=q, ps=ps, omega=omega, is_ocean=is_ocean)
+
+        assert stratocumulus_columns(cols, params, use_omega) == n
+        assert_parity(cols, params, use_omega)
+    finally:
+        reset_atmospheric_properties()
+
+
 # --- gradients -------------------------------------------------------------------
 
 # The loss is piecewise smooth (clips) and jumps where a column's level nearest

@@ -23,13 +23,7 @@ import jax.numpy as jnp
 
 from climt._core.jax_support import require_x64
 
-from .component import SimCloudParams
-
-
-_NUMBER_FIELDS = ("linear_a_surf", "linear_a_top", "linear_power", "p_ref",
-                  "qv_surface", "qv_surface_lowcloud", "freezedry_power",
-                  "park_a", "park_b", "T_min", "T_max", "reff_liq", "reff_ice",
-                  "qcl_val")
+from .component import SimCloudParams, _NUMBER_FIELDS
 
 
 SimCloudNumbers = NamedTuple("SimCloudNumbers", [(name, float) for name in _NUMBER_FIELDS])
@@ -111,10 +105,31 @@ def _huang_es(tc, lf):
     return lf * es_w + (1.0 - lf) * es_i
 
 
+def _rk_es(T, c):
+    """Rankine-Kirchhoff saturation vapour pressure (Pa) for non-water condensibles."""
+    T_safe = jnp.maximum(T, 1.0)
+    return (
+        c.sat_p_ref
+        * jnp.power(T_safe / c.sat_T_ref, c.sat_a)
+        * jnp.exp(c.sat_b * (1.0 / c.sat_T_ref - 1.0 / T_safe))
+    )
+
+
+def _saturation_es(T, lf, c):
+    """Saturation vapour pressure, Pa: Huang's mixed-phase water fits with
+    liquid fraction lf, or the condensible's own curve (lf unused)."""
+    if c.is_water:
+        return _huang_es(jnp.maximum(T - 273.15, -100.0), lf)
+    return _rk_es(T, c)
+
+
 def _gamma_moist(T, pres, c):
     """Moist-adiabatic potential-temperature lapse rate, K/m (Wood & Bretherton, 2006)."""
-    tc_c = jnp.maximum(T - 273.15, -100.0)
-    es_m = jnp.exp(34.4942 - 4924.99 / (tc_c + 237.1)) / (tc_c + 105.0) ** 1.57
+    if c.is_water:
+        tc_c = jnp.maximum(T - 273.15, -100.0)
+        es_m = jnp.exp(34.4942 - 4924.99 / (tc_c + 237.1)) / (tc_c + 105.0) ** 1.57
+    else:
+        es_m = _rk_es(T, c)
     qs_m = c.epsilon * es_m / (pres - (1.0 - c.epsilon) * es_m)
     R = (1.0 + c.L * qs_m / (c.Rd * T)) / (1.0 + c.L ** 2 * qs_m / (c.Cpd * c.Rv * T ** 2))
     return (c.g / c.Cpd) * (1.0 - R)
@@ -123,7 +138,8 @@ def _gamma_moist(T, pres, c):
 def _romps_lcl(t_s, rh_s, q_s, ps, c):
     """Romps (2017) lifting condensation level of surface air, per column:
     (T_lcl in K, z_lcl in m above the surface, p_lcl in Pa)."""
-    t_s = jnp.maximum(t_s, 200.0)
+    # 200 K is the water guard; for another condensible only 0 K is guarded.
+    t_s = jnp.maximum(t_s, 200.0 if c.is_water else 1.0)
     rh_s = jnp.maximum(rh_s, 1e-4)
     rm_s = (1.0 - q_s) * c.Rd + q_s * c.Rv
     cpm_s = (1.0 - q_s) * c.Cpd + q_s * c.c_pv
@@ -168,7 +184,7 @@ def _simcloud(air_pressure, temperature, q_vapor, surface_pressure, omega, is_oc
     ps = surface_pressure[jnp.newaxis, :]
 
     liquid_fraction = jnp.clip((T - n.T_min) / (n.T_max - n.T_min), 0.0, 1.0)
-    es = _huang_es(jnp.maximum(T - 273.15, -100.0), liquid_fraction)
+    es = _saturation_es(T, liquid_fraction, c)
     q_sat = c.epsilon * es / jnp.maximum(p - (1.0 - c.epsilon) * es, 1.0)
     relative_humidity = jnp.clip(q / q_sat, 0.0, 1.0)
 

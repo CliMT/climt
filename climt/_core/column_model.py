@@ -19,19 +19,146 @@ import warnings
 import numpy as np
 import sympl
 
-from .compile import CompileError, compile_component
+from .compile import ArraySpec, CompileError, build_array_plan, compile_component
 from .fortran import openmp_modules
 from .parameters import PARALLEL_MIN_COLUMNS, with_parameters
+from .schedule import GROUP_KINDS, ScheduledComponent, call_scheduled, translate
+from .surface_coupling import RawSurface
 
 __all__ = ("ColumnModel", "RunResult", "Scenarios", "build_column_model")
 
 _TIME_STEPPING = ("euler", "adams_bashforth")
+_BACKENDS = ("numba", "jax")
+
+
+def _validate_time_stepping(time_stepping, order):
+    if time_stepping not in _TIME_STEPPING:
+        raise CompileError(
+            "time_stepping {!r} is not supported; use one of {}".format(
+                time_stepping, _TIME_STEPPING))
+    if time_stepping == "euler":
+        order = 1
+    if isinstance(order, float) and order.is_integer():
+        order = int(order)
+    if (not isinstance(order, int) or isinstance(order, bool)
+            or not 1 <= order <= 4):
+        raise CompileError("Adams-Bashforth order must be an integer from 1 to 4, got {!r}"
+                           .format(order))
+    return order
+
+
+def _check_duplicate_diagnostics(all_entries):
+    producer = {}
+    for entry in all_entries:
+        for name in entry.compiled.diagnostics:
+            if name in producer:
+                raise CompileError(
+                    "diagnostic {} is produced by both {} and {}".format(
+                        name, type(producer[name].component).__name__,
+                        type(entry.component).__name__))
+            producer[name] = entry
+
+
+def _state_field_raw(state, name, backend):
+    """``state[name]`` as a C-ordered array in its own units and dims, with its spec."""
+    value = state[name]
+    dims = tuple(backend.get_dims(value))
+    shape = tuple(backend.get_shape(value))
+    units = getattr(value, "attrs", {}).get("units", "")
+    array = np.array(
+        backend.get_array(value, name, units, list(dims), dict(zip(dims, shape))),
+        order="C",
+    )
+    return array, ArraySpec(units=units, dims=dims, shape=shape)
+
+
+def _collect_initial_raw(all_entries, state, extra_names=()):
+    """Raw arrays and specs of every field the components read or write.
+
+    ``extra_names`` are state fields no component reads but the caller needs
+    (``build_gcm``'s dynamical-core fields), taken in the state's own units.
+    """
+    specs = {}
+    raw = {}
+    backend = sympl.get_backend()
+    for entry in all_entries:
+        c = entry.compiled
+        for name, array in c.extract(state).items():
+            if name not in raw:
+                raw[name] = array
+                specs[name] = c.inputs[name]
+    for name in extra_names:
+        if name not in raw:
+            raw[name], specs[name] = _state_field_raw(state, name, backend)
+    for entry in all_entries:
+        c = entry.compiled
+        if entry.time_differenced:
+            for name, spec in c.outputs.items():
+                if name not in raw:
+                    raw[name] = np.array(
+                        backend.get_array(
+                            state[name], name, spec.units, list(spec.dims),
+                            dict(zip(spec.dims, spec.shape))),
+                        order="C")
+                    specs[name] = spec
+            output_specs = list(c.diagnostics.items())
+        else:
+            output_specs = list(c.diagnostics.items()) + list(c.outputs.items())
+        for name, spec in output_specs:
+            if name not in raw:
+                raw[name] = np.zeros(spec.shape)
+                specs[name] = spec
+        for name in c.tendencies:
+            if name not in raw:
+                raise CompileError("{}: tendency of {}, which is not in the state".format(
+                    type(entry.component).__name__, name))
+    return raw, specs
+
+
+def _attach_surface_raw(raw, specs, raw_surface, backend):
+    for name, array in raw_surface.inputs.items():
+        if name not in raw:
+            raw[name] = array.copy()
+            specs[name] = raw_surface.input_specs[name]
+    for name, array in raw_surface.primed.items():
+        if name not in raw:
+            raw[name] = array.copy()
+            specs[name] = raw_surface.primed_specs[name]
+        else:
+            from_spec = raw_surface.primed_specs[name]
+            to_spec = specs[name]
+            if from_spec == to_spec:
+                raw[name] = array.copy()
+            else:
+                raw[name] = build_array_plan(name, from_spec, to_spec, backend).apply(
+                    array, xp=np
+                )
+    for name, spec in raw_surface.output_specs.items():
+        if name not in raw:
+            if name in (raw_surface.residual_field, raw_surface.closure_field):
+                raw[name] = np.array(np.nan, dtype=np.float64)
+            else:
+                raw[name] = np.zeros(spec.shape, dtype=np.float64)
+            specs[name] = spec
+
+
+def _collect_prescribed(raw, state, prescribed):
+    prescribed_values = {}
+    for name in prescribed:
+        if name not in raw:
+            if name not in state:
+                raise CompileError("prescribed quantity {} is not in the state".format(name))
+            raise CompileError(
+                "prescribed quantity {} is not read or written by any component".format(name))
+        prescribed_values[name] = raw[name].copy()
+    return prescribed_values
 
 
 def build_column_model(state, *, timestep, tendency_components=(), diagnostic_components=(),
                        steppers=(), time_stepping="adams_bashforth", order=3,
-                       prescribed=(), scenarios=None, threads=None):
-    """Compile components against ``state`` into a ``ColumnModel``.
+                       prescribed=(), scenarios=None, threads=None, surface=None,
+                       backend="numba"):
+    """Compile components against ``state`` into a ``ColumnModel`` or ``JaxColumnModel``.
 
     Parameters
     ----------
@@ -50,25 +177,44 @@ def build_column_model(state, *, timestep, tendency_components=(), diagnostic_co
     threads : int, optional
         numba and RRTMG OpenMP threads used during ``run``. Default: 1 below
         ``PARALLEL_MIN_COLUMNS`` columns, else ``numba.config.NUMBA_NUM_THREADS``.
-        Ignored without numba.
+        Ignored without numba or under JAX.
+    surface : CoupledSurface, optional
+        List-form ``CoupledSurface([Surface(...)])``, run after the steppers and
+        the prescribed reset. The sympl loop calls the surface after advancing
+        the time; the builders call it before, but count its coupling
+        boundaries from the end of the step, so both step it on the same calls.
+    backend : {"numba", "jax"}, optional
+        Default ``"numba"``. Passing ``"jax"`` lazily imports
+        ``climt._core.column_model_jax`` and returns a ``JaxColumnModel``.
 
     Raises
     ------
     CompileError
-        For any unsupported component or configuration.
+        For any unsupported component, backend or configuration.
     """
-    if time_stepping not in _TIME_STEPPING:
+    if backend not in _BACKENDS:
         raise CompileError(
-            "time_stepping {!r} is not supported; use one of {}".format(
-                time_stepping, _TIME_STEPPING))
-    if time_stepping == "euler":
-        order = 1
-    if isinstance(order, float) and order.is_integer():
-        order = int(order)
-    if (not isinstance(order, int) or isinstance(order, bool)
-            or not 1 <= order <= 4):
-        raise CompileError("Adams-Bashforth order must be an integer from 1 to 4, got {!r}"
-                           .format(order))
+            "unknown backend {!r}; use one of {}".format(backend, _BACKENDS))
+    if backend == "jax":
+        if scenarios is not None:
+            raise CompileError(
+                "scenarios are not supported with backend='jax'; "
+                "run ensembles with jax.vmap over params")
+        from .column_model_jax import build_jax_column_model
+        return build_jax_column_model(
+            state,
+            timestep=timestep,
+            tendency_components=tendency_components,
+            diagnostic_components=diagnostic_components,
+            steppers=steppers,
+            time_stepping=time_stepping,
+            order=order,
+            prescribed=prescribed,
+            threads=threads,
+            surface=surface,
+        )
+
+    order = _validate_time_stepping(time_stepping, order)
 
     columns = None
     grouped = {}
@@ -79,59 +225,51 @@ def build_column_model(state, *, timestep, tendency_components=(), diagnostic_co
                 raise CompileError(
                     "{} couples neighbouring columns; it cannot be used with scenarios, "
                     "whose columns are independent copies".format(type(component).__name__))
+        for entry in getattr(surface, "_entries", ()):
+            if getattr(entry.model, "couples_columns", False):
+                raise CompileError(
+                    "{} couples neighbouring columns; it cannot be used with scenarios, "
+                    "whose columns are independent copies".format(type(entry.model).__name__))
         state, columns = _scenario_state(state, scenarios.n)
         replace, grouped = _resolve_parameters(scenarios)
         diagnostic_components = [replace.get(id(c), c) for c in diagnostic_components]
         tendency_components = [replace.get(id(c), c) for c in tendency_components]
         steppers = [replace.get(id(c), c) for c in steppers]
 
+    dt = float(getattr(timestep.total_seconds(), "value", timestep.total_seconds()))
     groups = (
-        (diagnostic_components, ("diagnostic",), "diagnostic_components"),
-        (tendency_components, ("tendency", "implicit"), "tendency_components"),
-        (steppers, ("stepper",), "steppers"),
+        (diagnostic_components, "diagnostic_components"),
+        (tendency_components, "tendency_components"),
+        (steppers, "steppers"),
     )
-    compiled = []
-    for components, kinds, label in groups:
+    seen_counts = {}
+    scheduled = []
+    for components, label in groups:
         group = []
         for component in components:
             if id(component) in grouped:
-                c = _GroupedComponent(component, grouped[id(component)], state, columns)
+                gc = _GroupedComponent(component, grouped[id(component)], state, columns)
+                kind = "tendency" if gc.kind == "implicit" else gc.kind
+                if kind != GROUP_KINDS[label]:
+                    raise CompileError("{}: a {} component cannot be given in {}".format(
+                        type(component).__name__, kind, label))
+                name = type(component).__name__
+                count = seen_counts.get(name, 0) + 1
+                seen_counts[name] = count
+                entry_label = name if count == 1 else "{}_{}".format(name, count)
+                group.append(ScheduledComponent(
+                    compiled=gc, kind=kind, every=1, time_differenced=False,
+                    label=entry_label, component=component))
             else:
-                c = compile_component(component, state)
-            if c.kind not in kinds:
-                raise CompileError("{}: a {} component cannot be given in {}".format(
-                    type(component).__name__, c.kind, label))
-            group.append(c)
-        compiled.append(group)
-    diagnostic_cs, tendency_cs, stepper_cs = compiled
+                group.extend(translate([component], label, state, dt, seen_counts=seen_counts))
+        scheduled.append(group)
+    diagnostic_cs, tendency_cs, stepper_cs = scheduled
 
-    # A diagnostic produced by two components.
-    producer = {}
-    for c in diagnostic_cs + tendency_cs + stepper_cs:
-        for name in c.diagnostics:
-            if name in producer:
-                raise CompileError(
-                    "diagnostic {} is produced by both {} and {}".format(
-                        name, type(producer[name].component).__name__,
-                        type(c.component).__name__))
-            producer[name] = c
+    all_entries = diagnostic_cs + tendency_cs + stepper_cs
+    _check_duplicate_diagnostics(all_entries)
 
-    specs = {}
-    raw = {}
-    for c in diagnostic_cs + tendency_cs + stepper_cs:
-        for name, array in c.extract(state).items():
-            if name not in raw:
-                raw[name] = array
-                specs[name] = c.inputs[name]
-    for c in diagnostic_cs + tendency_cs + stepper_cs:
-        for name, spec in list(c.diagnostics.items()) + list(c.outputs.items()):
-            if name not in raw:
-                raw[name] = np.zeros(spec.shape)
-                specs[name] = spec
-        for name in c.tendencies:
-            if name not in raw:
-                raise CompileError("{}: tendency of {}, which is not in the state".format(
-                    type(c.component).__name__, name))
+    raw, specs = _collect_initial_raw(all_entries, state)
+    sympl_backend = sympl.get_backend()
 
     if scenarios is not None:
         for name, value in scenarios.inputs.items():
@@ -141,17 +279,15 @@ def build_column_model(state, *, timestep, tendency_components=(), diagnostic_co
             value = _convert_input(name, value, specs[name].units)
             _set_columns(raw[name], specs[name].dims, columns, value, name)
 
-    prescribed_values = {}
-    for name in prescribed:
-        if name not in raw:
-            if name not in state:
-                raise CompileError("prescribed quantity {} is not in the state".format(name))
-            raise CompileError(
-                "prescribed quantity {} is not read or written by any component".format(name))
-        prescribed_values[name] = raw[name].copy()
+    raw_surface = None
+    if surface is not None:
+        raw_surface = RawSurface.build(surface, state, dt, _extra_specs=specs)
+        _attach_surface_raw(raw, specs, raw_surface, sympl_backend)
+
+    prescribed_values = _collect_prescribed(raw, state, prescribed)
 
     model = ColumnModel(raw, specs, state["time"], timestep, diagnostic_cs, tendency_cs,
-                        stepper_cs, order, prescribed_values, columns)
+                        stepper_cs, order, prescribed_values, columns, surface=raw_surface)
     model.threads = _choose_threads(state, threads)
     return model
 
@@ -229,7 +365,8 @@ class ColumnModel(object):
     """
 
     def __init__(self, state, specs, time, timestep, diagnostic_components,
-                 tendency_components, steppers, order, prescribed, columns=None):
+                 tendency_components, steppers, order, prescribed, columns=None,
+                 surface=None):
         self.state = state
         self.specs = specs
         self.time = time
@@ -242,10 +379,23 @@ class ColumnModel(object):
         self._order = order
         self._prescribed = prescribed
         self._history = []
+        self._cached = {}
+        self.step_index = 0
         # (horizontal dims, their lengths) when built with scenarios.
         self._columns = columns
+        self._surface = surface
+        self._surface_carry = surface.initial_carry() if surface is not None else None
         # numba threads during run; None without numba.
         self.threads = None
+
+    def _call(self, entry, state, dt, time):
+        if entry.every == 1:
+            return call_scheduled(entry, state, dt, time=time)
+        if self.step_index % entry.every == 0:
+            result = call_scheduled(entry, state, dt, time=time)
+            self._cached[entry.label] = result
+            return result
+        return self._cached[entry.label]
 
     def step(self):
         """Advance the model one timestep, in place."""
@@ -253,17 +403,14 @@ class ColumnModel(object):
         dt = self._dt
         time = self.time
 
-        for c in self._diagnostic_components:
-            _, diagnostics = c(state, time=time)
+        for entry in self._diagnostic_components:
+            _, diagnostics = self._call(entry, state, dt, time)
             state.update(diagnostics)
 
         tendencies = {}
         tendency_diagnostics = {}
-        for c in self._tendency_components:
-            if c.takes_timestep:
-                tnd, diagnostics = c(state, timestep=dt, time=time)
-            else:
-                tnd, diagnostics = c(state, time=time)
+        for entry in self._tendency_components:
+            tnd, diagnostics = self._call(entry, state, dt, time)
             for name, value in tnd.items():
                 if name in tendencies:
                     tendencies[name] += value
@@ -278,14 +425,19 @@ class ColumnModel(object):
                 self._history.pop(0)
         state.update(tendency_diagnostics)
 
-        for c in self._steppers:
-            diagnostics, outputs = c(state, timestep=dt, time=time)
+        for entry in self._steppers:
+            diagnostics, outputs = self._call(entry, state, dt, time)
             state.update(diagnostics)
             state.update(outputs)
 
         for name, value in self._prescribed.items():
             state[name] = value.copy()
+        if self._surface is not None:
+            writes, self._surface_carry = self._surface.update(
+                state, self._surface_carry, self.step_index, xp=np)
+            state.update(writes)
         self.time = self.time + self._timestep
+        self.step_index += 1
 
     def _update(self, state, history, dt):
         # The expressions of sympl/_components/timesteppers.py, in its order.
@@ -654,7 +806,7 @@ class _GroupedComponent(object):
         else:
             self._specs = (full.tendencies, full.diagnostics)
 
-    def __call__(self, raw, timestep=None, time=None):
+    def __call__(self, raw, timestep=None, time=None, xp=np):
         results = ({}, {})
         for indices, c in self._groups:
             sub = {}
@@ -663,7 +815,7 @@ class _GroupedComponent(object):
                     sub[name] = np.take(raw[name], indices, axis=spec.dims.index(self.dim))
                 else:
                     sub[name] = raw[name]
-            returned = c(sub, timestep=timestep, time=time)
+            returned = c(sub, timestep=timestep, time=time, xp=xp)
             for out, arrays, specs in zip(results, returned, self._specs):
                 for name, array in arrays.items():
                     spec = specs[name]

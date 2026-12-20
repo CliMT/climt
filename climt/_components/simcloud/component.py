@@ -1,9 +1,9 @@
+import copy
 import numpy as np
 from collections import namedtuple
 from sympl import (DiagnosticComponent, get_constant,
                    initialize_numpy_arrays_with_properties)
 
-from ..._core.atmospheric_properties import get_active_condensible
 from ..._core.backend import HAS_NUMBA, jit_compile, prange
 from ..._core.jax_support import is_jax_array, require_x64
 from ..._core.condensibles import (
@@ -47,6 +47,11 @@ SimCloudParams = namedtuple(
         'sat_b',
     ],
 )
+
+_NUMBER_FIELDS = ("linear_a_surf", "linear_a_top", "linear_power", "p_ref",
+                  "qv_surface", "qv_surface_lowcloud", "freezedry_power",
+                  "park_a", "park_b", "T_min", "T_max", "reff_liq", "reff_ice",
+                  "qcl_val")
 
 
 def huang_q_sat(temperature, air_pressure, P):
@@ -746,6 +751,28 @@ class SimCloud(DiagnosticComponent):
 
         super(SimCloud, self).__init__(**kwargs)
 
+    #: SimCloud keeps its physical constants static (``SimCloudConstants``); none are traced.
+    jax_constant_fields = ()
+
+    def jax_parameters(self):
+        """Return the SimCloudParams fields traced by the JAX kernel."""
+        return {name: float(getattr(self.params, name)) for name in _NUMBER_FIELDS}
+
+    def with_jax_parameters(self, values):
+        """Return a shallow copy with the named JAX parameters replaced."""
+        cls = type(self)
+        for name in values:
+            if name not in _NUMBER_FIELDS:
+                raise ValueError(
+                    "{} does not declare {!r} as a JAX parameter; "
+                    "declared: {}".format(cls.__name__, name, ", ".join(_NUMBER_FIELDS))
+                )
+        new = copy.copy(self)
+        new.params = self.params._replace(**values)
+        for name, value in values.items():
+            setattr(new, name, value)
+        return new
+
     @staticmethod
     def _lcl_constants(cc):
         """Constants of the Romps (2017) LCL. Its saturation curve is
@@ -829,11 +856,6 @@ class SimCloud(DiagnosticComponent):
     def _array_call_jax(self, state):
         """``array_call`` on JAX arrays, through ``kernels_jax.simcloud_jax``.
         The ocean mask is computed in NumPy: area_type is a string array."""
-        if not self.params.is_water:
-            raise NotImplementedError(
-                f"SimCloud's JAX kernel only supports water; active condensible "
-                f"is {get_active_condensible()!r}."
-            )
         import jax.numpy as jnp
 
         from .kernels_jax import simcloud_jax, split_parameters

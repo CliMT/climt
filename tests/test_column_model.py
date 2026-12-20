@@ -123,8 +123,8 @@ def test_dry_column_matches_sympl():
 @pytest.mark.parametrize("bad,match", [
     ({"time_stepping": "leapfrog"}, "leapfrog"),
     ({"order": 5}, "order"),
-    ({"steppers": [sympl.UpdateFrequencyWrapper(climt.SimplePhysics(), timedelta(hours=1))]},
-     "UpdateFrequencyWrapper"),
+    ({"steppers": [sympl.ScalingWrapper(climt.SimplePhysics())]},
+     "ScalingWrapper"),
 ])
 def test_build_refusals(bad, match):
     state, kwargs = gmd_column()

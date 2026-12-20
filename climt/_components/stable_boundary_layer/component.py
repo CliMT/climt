@@ -1,3 +1,4 @@
+import copy
 from typing import NamedTuple
 
 import numpy as np
@@ -280,12 +281,9 @@ class StableBoundaryLayer(Stepper):
             for name in ('surface_upward_sensible_heat_flux',
                          'surface_upward_latent_heat_flux'):
                 self.input_properties[name] = {'dims': ['*'], 'units': 'W m^-2'}
-        super(StableBoundaryLayer, self).__init__(**kwargs)
-
-    def _params(self):
         rd = get_constant('gas_constant_of_dry_air', 'J kg^-1 K^-1')
         condensible = get_condensible_constants()
-        return StableBoundaryLayerParams(
+        self._params = StableBoundaryLayerParams(
             Rd=rd,
             Cp=get_constant('heat_capacity_of_dry_air_at_constant_pressure', 'J kg^-1 K^-1'),
             g=get_constant('gravitational_acceleration', 'm s^-2'),
@@ -298,6 +296,34 @@ class StableBoundaryLayer(Stepper):
             c_star_h=self._c_star_h, R=self._R, lam=self._lam, gust=self._gust,
             s_min=self._s_min,
         )
+        super(StableBoundaryLayer, self).__init__(**kwargs)
+
+    #: Traced fields that are physical constants read from the registry when the
+    #: component is built. They stay out of ``jax_parameters()`` (so a model's
+    #: ``params`` hold only tunable numbers) but ``with_jax_parameters`` accepts them.
+    jax_constant_fields = ("Rd", "Cp", "g", "k", "Lv", "eps_v", "P0")
+
+    def jax_parameters(self):
+        """Return the StableBoundaryLayerParams fields traced by the JAX kernel."""
+        return {
+            name: float(getattr(self._params, name))
+            for name in StableBoundaryLayerParams._fields
+            if name not in self.jax_constant_fields
+        }
+
+    def with_jax_parameters(self, values):
+        """Return a shallow copy with the named JAX parameters replaced."""
+        cls = type(self)
+        declared = StableBoundaryLayerParams._fields
+        for name in values:
+            if name not in declared:
+                raise ValueError(
+                    "{} does not declare {!r} as a JAX parameter; "
+                    "declared: {}".format(cls.__name__, name, ", ".join(declared))
+                )
+        new = copy.copy(self)
+        new._params = self._params._replace(**values)
+        return new
 
     def array_call(self, state, timestep):
         if any(is_jax_array(v) for v in state.values()):
@@ -334,7 +360,7 @@ class StableBoundaryLayer(Stepper):
             diagnostics['surface_downward_northward_stress'],
             diagnostics['surface_downward_eastward_stress'],
             applied_sensible, applied_latent,
-            self._params(), num_cols,
+            self._params, num_cols,
             # A plain float: Pyodide has no numba, and a unyt quantity would
             # carry seconds into the solver's dimensionless diagonal.
             float(timestep.total_seconds()),
@@ -373,7 +399,7 @@ class StableBoundaryLayer(Stepper):
             jnp.asarray(state['eastward_wind']).reshape(nlev, ncol),
             sensible,
             latent,
-            self._params(),
+            self._params,
             float(timestep.total_seconds()),
             self._flux_mode,
             self._diffuse_dse,

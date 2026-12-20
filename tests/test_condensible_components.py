@@ -177,7 +177,7 @@ def test_legacy_python_emanuel_refuses_methane(titan):
         EmanuelConvectionPythonComponent()
 
 
-def test_simcloud_jax_follows_or_refuses_methane(titan):
+def test_simcloud_jax_follows_methane(titan):
     jax = pytest.importorskip("jax")
     jax.config.update("jax_enable_x64", True)
     import jax.numpy as jnp
@@ -207,19 +207,15 @@ def test_simcloud_jax_follows_or_refuses_methane(titan):
         k: (jnp.asarray(v, dtype=jnp.float64) if k != "area_type" else v)
         for k, v in np_state.items()
     }
-    try:
-        jax_out = sc.array_call(jax_state)
-    except NotImplementedError as exc:
-        assert "methane" in str(exc).lower()
-    else:
-        for key in (
-            "cloud_area_fraction_in_atmosphere_layer",
-            "mass_content_of_cloud_liquid_water_in_atmosphere_layer",
-            "mass_content_of_cloud_ice_in_atmosphere_layer",
-        ):
-            np.testing.assert_allclose(
-                np.asarray(jax_out[key]), np_out[key], rtol=1e-8
-            )
+    jax_out = sc.array_call(jax_state)
+    for key in (
+        "cloud_area_fraction_in_atmosphere_layer",
+        "mass_content_of_cloud_liquid_water_in_atmosphere_layer",
+        "mass_content_of_cloud_ice_in_atmosphere_layer",
+    ):
+        np.testing.assert_allclose(
+            np.asarray(jax_out[key]), np_out[key], rtol=1e-8
+        )
 
 
 def test_bulk_latent_heat_flux_is_methanes_under_titan(titan):
