@@ -123,9 +123,16 @@ class HuangCondensation(Stepper):
     def _update_constants(self):
         self._params = huang_condensation_params()
 
+    #: Traced fields that are physical constants read from the registry when the
+    #: component is built. They stay out of ``jax_parameters()`` (so a model's
+    #: ``params`` hold only tunable numbers) but ``with_jax_parameters`` accepts them.
+    jax_constant_fields = ("Cpd", "Lv", "Lf", "g", "epsilon", "sat_T_ref", "sat_p_ref", "sat_a", "sat_b",
+                           "T_freeze")
+
     def jax_parameters(self):
         """Return the float CondensationParams fields traced by the JAX kernel."""
-        return {name: float(getattr(self._params, name)) for name in _JAX_PARAMETER_FIELDS}
+        return {name: float(getattr(self._params, name)) for name in _JAX_PARAMETER_FIELDS
+                if name not in self.jax_constant_fields}
 
     def with_jax_parameters(self, values):
         """Return a shallow copy with the named JAX parameters replaced."""

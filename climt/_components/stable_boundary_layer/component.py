@@ -298,11 +298,17 @@ class StableBoundaryLayer(Stepper):
         )
         super(StableBoundaryLayer, self).__init__(**kwargs)
 
+    #: Traced fields that are physical constants read from the registry when the
+    #: component is built. They stay out of ``jax_parameters()`` (so a model's
+    #: ``params`` hold only tunable numbers) but ``with_jax_parameters`` accepts them.
+    jax_constant_fields = ("Rd", "Cp", "g", "k", "Lv", "eps_v", "P0")
+
     def jax_parameters(self):
         """Return the StableBoundaryLayerParams fields traced by the JAX kernel."""
         return {
             name: float(getattr(self._params, name))
             for name in StableBoundaryLayerParams._fields
+            if name not in self.jax_constant_fields
         }
 
     def with_jax_parameters(self, values):

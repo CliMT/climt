@@ -120,8 +120,8 @@ def test_five_day_gradient_matches_finite_differences(planet):
 
         # Evaluate central differences reusing the single compiled forward function.
         # At rel_step=1e-6, parameters with small sensitivity sit within a few ULPs
-        # of the ~290 K mean(surface_temperature) baseline, and two Earth Emanuel
-        # constants (CPD, RD) straddle a discrete convection branch that clears at 1e-7.
+        # of the ~290 K mean(surface_temperature) baseline, and a parameter can
+        # straddle a discrete convection branch that clears at 1e-7.
         mismatches = []
         checked = 0
         zeros = []
