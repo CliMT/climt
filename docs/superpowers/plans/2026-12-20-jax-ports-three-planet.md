@@ -4,7 +4,7 @@
 >
 > **Implementer: Gemini ("neon").** If the superpowers skills are not available to you, keep their discipline anyway: work the tasks in order; in each task write the test first, run it and watch it fail, implement, watch it pass, then commit. Keep a ledger file at `.superpowers/sdd/2026-12-20-jax-ports-three-planet/progress.md` (git-ignored) with one line per finished task, plus a `Ruling:` line for every deviation from this plan, saying why and what it costs if wrong. Do not push and do not merge.
 
-**Goal:** Every component of the three-planet slab demo gets a JAX path: a JAX tridiagonal solver, the CORK optics for the Titan and TRAPPIST-1e tables, CORK shortwave, `HuangCondensation` (the demo's grid-scale condensation) and the stable boundary layer. Emanuel on Titan and the Codron freezing floor get checked, and Codron's surface humidity follows the active condensible.
+**Goal:** Every component of the three-planet slab demo gets a JAX path: a JAX tridiagonal solver, the CORK optics for the Titan and TRAPPIST-1e tables, CORK shortwave, `HuangCondensation` (the demo's grid-scale condensation) and the stable boundary layer. Emanuel on Titan and the Codron freezing floor get checked, and Codron's surface humidity uses Huang's saturation formula on every planet.
 
 **Architecture:** Each JAX kernel lives in a sibling module (`kernels_jax.py` or `*_jax.py`); the NumPy/numba kernel stays untouched as the reference. A component's `array_call` switches to JAX when any state value is a JAX array, calls `require_x64` first, and refuses by name anything it does not cover. Tables are loaded on the host and enter JAX as constants.
 
@@ -19,7 +19,7 @@
 - climt never calls `jax.config.update`; tests do, at the top of each JAX test module.
 - 64-bit only: every JAX dispatch calls `require_x64(*state.values())` before anything else.
 - The dispatch test is `any(is_jax_array(v) for v in state.values())` (`climt._core.jax_support`).
-- Numba/NumPy numbers do not change. The only exception is Task 7, which changes Titan (non-water) surface humidity, and only after Joy approves it.
+- Numba/NumPy numbers do not change. The only exception is Task 7 (approved by Joy, 20 Dec): Codron's surface humidity moves from Buck's formula to Huang's on every planet.
 - Anything a JAX path does not support raises `NotImplementedError`. The message names the class and the offending option or table property.
 - Physical constants come from the sympl registry (`get_constant`) or `get_condensible_constants()`, never from constructor keywords.
 - No host conversion of traced values: no `float(x)`, `np.asarray(x)`, `initialize_numpy_arrays_with_properties` or in-place assignment on anything derived from the state, on a JAX path. The timestep is a Python object and may be converted.
@@ -235,26 +235,30 @@ SimCloud on Titan is checked by the three-planet plan (`feature/aquaplanet-suite
 - [ ] **Step 2: Run them.** These may pass at once, because they check existing code. If one fails, find the cause first. If the JAX path lacks something (for example, it does not follow the condensible), either make it follow the NumPy kernel, or make it raise `NotImplementedError` naming what it lacks. Ledger the choice as a `Ruling:`.
 - [ ] **Step 3: Commit** `test(jax): Emanuel on Titan and the Codron freezing floor match NumPy`.
 
-### Task 7: Codron's surface humidity follows the active condensible (needs Joy's yes)
+### Task 7: Codron's surface humidity from Huang's formula, on every planet
 
-`CodronOcean` writes `surface_specific_humidity` from water's formula (`calculate_q_sat`, Buck) on both paths, even on Titan. Over a methane sea at 93.5 K that is about 0, so the boundary layer's bulk latent flux nearly vanishes. Skip this task unless the hand-off message says Joy approved it.
+`CodronOcean` writes `surface_specific_humidity` from water's Buck formula (`calculate_q_sat`) on both paths, even on Titan. Over a methane sea at 93.5 K that is about 0, so the boundary layer's bulk latent flux nearly vanishes. Joy (20 Dec): use Huang's saturation on every planet. That is `HuangCondensation`'s `_huang_q_sat_and_slope`: Huang's mixed-phase fits for water, and the active condensible's own Rankine–Kirchhoff curve otherwise. On Earth and TRAPPIST-1e the sea is floored at 271.35 K, above Huang's `T_max` = 268.15 K, so the sea always uses Huang's liquid-water fit. The Earth change is therefore Buck to Huang over liquid water, a small one.
 
 **Files:**
-- Modify: `climt/_components/codron_ocean/component.py:205-215` and the JAX block at `:262-268`; `climt/_components/codron_ocean/kernels_jax.py:315` (`q_sat_jax`)
+- Modify: `climt/_components/simcloud/condensation.py`. Add a module function `huang_condensation_params() -> CondensationParams`, which builds what `HuangCondensation._update_constants` builds today; make `_update_constants` call it. Add `huang_q_sat(T, p, params) -> np.ndarray`, a `jit_compile` loop over the flattened arrays that calls `_huang_q_sat_and_slope` and keeps the shape of T.
+- Modify: `climt/_components/codron_ocean/component.py:205-215`. Replace the NumPy `calculate_q_sat` call with `huang_q_sat(ts, ps, huang_condensation_params())`; the params are built in `__init__` and kept.
+- Modify: the JAX block at `:262-268`. Use `huang_q_sat_and_slope_jax` (Task 4) on the same finite stand-ins off the sea. Remove `q_sat_jax` from `codron_ocean/kernels_jax.py`, and its import, once nothing uses it.
+- Modify: `tests/test_codron_ocean_component.py:189`. The expected humidity becomes `huang_q_sat(...)` in place of `calculate_q_sat(...)`.
+- Modify: the Codron page `docs/user-guide/codron_ocean.qmd`, wherever it names the surface-humidity formula.
 - Test: `tests/test_codron_ocean_condensible.py`
 
 **Interfaces:**
-- `q_sat_jax(surf_temp, surf_press, Rd, Rv, curve=None)`. With `curve=None` it is unchanged (water). With `curve = (T_r, p_r, a, b)`, from `get_condensible_constants()` fields `sat_T_ref`, `sat_p_ref`, `sat_a` and `sat_b`, it computes `e_s = min(p_r (T/T_r)^a exp[b(1/T_r − 1/T)], p)` and returns `ε e_s / (p − (1 − ε) e_s)` with ε = Rd/Rv.
-- The NumPy path does the same with `np.minimum`. Water keeps `calculate_q_sat` exactly, so Earth numbers do not change. For a non-water condensible, Rv is `get_condensible_constants().Rv`.
+- Consumes: `huang_q_sat_and_slope_jax(T, p, params)` from Task 4.
+- Produces: `huang_condensation_params()` and `huang_q_sat(T, p, params)` in `climt/_components/simcloud/condensation.py`.
 
 - [ ] **Step 1: Write the failing tests:**
-  - `test_titan_surface_humidity_is_methane_saturation`: under Titan, use the state from `_raw_state(CodronOcean(...), mixed=False)` in `tests/test_codron_ocean_jax.py` (import it), ts = 93.5 K and ps = 1.467e5 Pa. The NumPy `surface_specific_humidity` equals the formula above at `rtol=1e-12` and exceeds 0.01.
-  - `test_earth_surface_humidity_unchanged`: equals `calculate_q_sat` exactly.
-  - `test_jax_matches_numpy_on_titan`: `rtol=1e-12`.
-- [ ] **Step 2: Run.** Expected: the Titan tests FAIL (q ≈ 0); the Earth test PASSES.
-- [ ] **Step 3: Implement** both paths.
-- [ ] **Step 4: Run** `pytest tests/test_codron_ocean_condensible.py tests/test_codron_ocean_jax.py tests -k codron -q`. Expected: PASS.
-- [ ] **Step 5: Commit** `fix(codron): surface humidity follows the active condensible`.
+  - `test_titan_surface_humidity_is_methane_saturation`: under Titan, use the state from `_raw_state(CodronOcean(...), mixed=False)` in `tests/test_codron_ocean_jax.py` (import it), with ts = 93.5 K and ps = 1.467e5 Pa. The NumPy `surface_specific_humidity` equals `huang_q_sat` at `rtol=1e-12` and exceeds 0.01.
+  - `test_earth_surface_humidity_is_huang`: the same comparison on Earth at ts = 290 K. Also assert that it differs from `calculate_q_sat` by less than 1 %, which bounds the size of the change.
+  - `test_jax_matches_numpy[planet]` for Earth and Titan: `rtol=1e-12`.
+- [ ] **Step 2: Run.** Expected: FAIL (ImportError for `huang_q_sat`).
+- [ ] **Step 3: Implement** the helpers and both Codron paths. Then update the existing test and the docs.
+- [ ] **Step 4: Run** `pytest tests/test_codron_ocean_condensible.py tests/test_codron_ocean_component.py tests/test_codron_ocean_jax.py tests/test_simcloud_components.py tests/test_condensible_components.py -q`. Expected: PASS.
+- [ ] **Step 5: Commit** `fix(codron): surface humidity from Huang's saturation, on every planet`.
 
 ### Finish
 

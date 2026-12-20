@@ -131,9 +131,9 @@ needs no port.
   scheme before its runs; that edit belongs to that branch.
 
 - `CodronOcean` computes the surface's saturation humidity with water's
-  formula on both paths, even on Titan, where it gives almost no methane
-  evaporation. The plan's last task fixes this for non-water condensibles
-  (water numbers unchanged), if Joy agrees.
+  Buck formula on both paths, even on Titan, where it gives almost no
+  methane evaporation. Joy (20 Dec): use Huang's saturation on every planet.
+  The plan's last task does this; Earth's sea humidity changes slightly.
 
 ## Left to the builder
 
