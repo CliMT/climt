@@ -13,11 +13,17 @@ import numpy as np
 import sympl
 from gfs_dynamical_core.jax.pure_step import gfs_setup, gfs_step
 
-from .column_model import _attach_surface_raw, _check_duplicate_diagnostics
+from .column_model import (
+    _attach_surface_raw,
+    _check_duplicate_diagnostics,
+    _collect_static_fields,
+)
 from .column_model_jax import (
     _build_entry_static_inputs,
     _build_surface_static_inputs,
     _declared_dtypes,
+    _is_plan,
+    _refuse_output_every,
     _update_state,
     _validate_run_counts,
     build_run_result,
@@ -320,8 +326,12 @@ class JaxGCM(object):
         params=None,
         entry_static_inputs=None,
         surface_static_inputs=None,
+        static_fields=None,
+        static_specs=None,
     ):
         self.state = state
+        self.static_fields = dict(static_fields or {})
+        self.static_specs = dict(static_specs or {})
         self._static_raw = static_raw
         self.specs = specs
         self.time = time
@@ -349,6 +359,7 @@ class JaxGCM(object):
         self._carry = self.initial_carry()
         self.step_index = 0
         self._run_fn_cache = {}
+        self._plan_kernels = {}
 
     def initial_carry(self):
         """Return a fresh JAX carry pytree at step 0 with the initial spectral state."""
@@ -439,8 +450,17 @@ class JaxGCM(object):
         return next_state, next_carry
 
     def run_function(self, n_steps, outputs, output_every=1):
-        """Return a jitted pure ``f(state, params, carry=None) -> (state, carry, record)``."""
+        """Return a jitted pure ``f(state, params, carry=None) -> (state, carry, record)``.
+
+        With ``outputs`` a ``climt.io.OutputPlan`` (in memory, device analyses
+        only), ``f`` returns ``(state, carry, emitted)`` instead; see
+        ``climt.io._jax.plan_run_function``.
+        """
         n_steps, output_every = _validate_run_counts(n_steps, output_every)
+        if _is_plan(outputs):
+            _refuse_output_every(output_every)
+            from climt.io._jax import plan_run_function
+            return plan_run_function(self, outputs, n_steps)
         out_names = validate_outputs(outputs, self.state)
         n_samples = n_steps // output_every
         remainder = n_steps % output_every
@@ -492,10 +512,22 @@ class JaxGCM(object):
         return run_fn
 
     def run(self, n_steps, params=None, outputs=None, output_every=1):
-        """Step ``n_steps`` times, advancing state, time, step_index and carry."""
+        """Step ``n_steps`` times, advancing state, time, step_index and carry.
+
+        ``outputs`` is a list of state names, returned every ``output_every``
+        steps as a ``RunResult``; or a ``climt.io.OutputPlan``, which writes its
+        own output, and then ``run`` returns None.
+        """
         if outputs is None:
             raise ValueError("outputs is required for JaxGCM.run")
         n_steps, output_every = _validate_run_counts(n_steps, output_every)
+        if _is_plan(outputs):
+            _refuse_output_every(output_every)
+            use_params = self.params if params is None else params
+            validate_params(use_params, self._expected_params)
+            from climt.io._jax import run_plan
+            run_plan(self, outputs, n_steps, use_params)
+            return None
         out_names = validate_outputs(outputs, self.state)
         use_params = self.params if params is None else params
         validate_params(use_params, self._expected_params)
@@ -610,6 +642,7 @@ def build_jax_gcm(
     )
     entry_static_inputs = _build_entry_static_inputs(all_entries, raw_np)
     surface_static_inputs = _build_surface_static_inputs(raw_surface, raw_np)
+    static_fields, static_specs = _collect_static_fields(state, raw_np, backend)
     traced_state, static_raw = split_static_and_traced(raw_np)
 
     return JaxGCM(
@@ -631,4 +664,6 @@ def build_jax_gcm(
         params=params,
         entry_static_inputs=entry_static_inputs,
         surface_static_inputs=surface_static_inputs,
+        static_fields=static_fields,
+        static_specs=static_specs,
     )

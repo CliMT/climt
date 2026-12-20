@@ -18,6 +18,7 @@ from .column_model import (
     _check_duplicate_diagnostics,
     _collect_initial_raw,
     _collect_prescribed,
+    _collect_static_fields,
     _validate_time_stepping,
 )
 from .compile import CompileError
@@ -474,6 +475,17 @@ def validate_outputs(outputs, state_keys):
     return out_names
 
 
+def _is_plan(outputs):
+    """A ``climt.io.OutputPlan``, by duck typing (``climt._core`` never imports ``climt.io``)."""
+    return callable(getattr(outputs, "stretches", None))
+
+
+def _refuse_output_every(output_every):
+    if output_every != 1:
+        raise ValueError("output_every does not apply to an OutputPlan; give each "
+                         "analysis its own schedule")
+
+
 def _validate_run_counts(n_steps, output_every):
     if (not isinstance(n_steps, (int, np.integer)) or isinstance(n_steps, bool)
             or n_steps < 0):
@@ -543,8 +555,12 @@ class JaxColumnModel(object):
         params=None,
         entry_static_inputs=None,
         surface_static_inputs=None,
+        static_fields=None,
+        static_specs=None,
     ):
         self.state = state
+        self.static_fields = dict(static_fields or {})
+        self.static_specs = dict(static_specs or {})
         self._static_raw = static_raw
         self.specs = specs
         self.time = time
@@ -579,6 +595,7 @@ class JaxColumnModel(object):
         self._carry = self.initial_carry()
         self.step_index = 0
         self._run_fn_cache = {}
+        self._plan_kernels = {}
 
     def initial_carry(self):
         """Return a fresh JAX carry pytree at step 0 with empty history and caches."""
@@ -650,8 +667,17 @@ class JaxColumnModel(object):
         return next_state, next_carry
 
     def run_function(self, n_steps, outputs, output_every=1):
-        """Return a jitted pure ``f(state, params, carry=None) -> (state, carry, record)``."""
+        """Return a jitted pure ``f(state, params, carry=None) -> (state, carry, record)``.
+
+        With ``outputs`` a ``climt.io.OutputPlan`` (in memory, device analyses
+        only), ``f`` returns ``(state, carry, emitted)`` instead; see
+        ``climt.io._jax.plan_run_function``.
+        """
         n_steps, output_every = _validate_run_counts(n_steps, output_every)
+        if _is_plan(outputs):
+            _refuse_output_every(output_every)
+            from climt.io._jax import plan_run_function
+            return plan_run_function(self, outputs, n_steps)
         out_names = validate_outputs(outputs, self.state)
         n_samples = n_steps // output_every
         remainder = n_steps % output_every
@@ -704,10 +730,22 @@ class JaxColumnModel(object):
         return run_fn
 
     def run(self, n_steps, params=None, outputs=None, output_every=1):
-        """Step ``n_steps`` times, advancing state, time, step_index and carry."""
+        """Step ``n_steps`` times, advancing state, time, step_index and carry.
+
+        ``outputs`` is a list of state names, returned every ``output_every``
+        steps as a ``RunResult``; or a ``climt.io.OutputPlan``, which writes its
+        own output, and then ``run`` returns None.
+        """
         if outputs is None:
             raise ValueError("outputs is required for JaxColumnModel.run")
         n_steps, output_every = _validate_run_counts(n_steps, output_every)
+        if _is_plan(outputs):
+            _refuse_output_every(output_every)
+            use_params = self.params if params is None else params
+            validate_params(use_params, self._expected_params)
+            from climt.io._jax import run_plan
+            run_plan(self, outputs, n_steps, use_params)
+            return None
         out_names = validate_outputs(outputs, self.state)
         use_params = self.params if params is None else params
         validate_params(use_params, self._expected_params)
@@ -787,6 +825,7 @@ def build_jax_column_model(
     )
     entry_static_inputs = _build_entry_static_inputs(all_entries, raw_np)
     surface_static_inputs = _build_surface_static_inputs(raw_surface, raw_np)
+    static_fields, static_specs = _collect_static_fields(state, raw_np, backend)
     traced_state, static_raw = split_static_and_traced(raw_np)
 
     return JaxColumnModel(
@@ -805,4 +844,6 @@ def build_jax_column_model(
         params=params,
         entry_static_inputs=entry_static_inputs,
         surface_static_inputs=surface_static_inputs,
+        static_fields=static_fields,
+        static_specs=static_specs,
     )

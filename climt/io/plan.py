@@ -308,10 +308,17 @@ class OutputPlan:
         return (step_index - offset) % k == 0
 
     def _gated_update(self, a, carry, fields, step_index, xp):
-        """The one place a sample schedule is applied to a device analysis."""
-        if self._is_sample_step(a, step_index):
+        """The one place a sample schedule is applied to a device analysis.
+
+        With a traced ``step_index`` (the JAX builders) the gate is a
+        ``lax.cond``; otherwise it is a Python ``if``."""
+        if a.sample is None:
             return a.update(carry, fields, xp)
-        return carry
+        sample = self._is_sample_step(a, step_index)
+        if isinstance(sample, (bool, np.bool_)):
+            return a.update(carry, fields, xp) if sample else carry
+        from jax import lax
+        return lax.cond(sample, lambda c: a.update(c, fields, xp), lambda c: c, carry)
 
     def _host_specs(self, a):
         out = {}
