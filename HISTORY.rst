@@ -5,6 +5,9 @@ History
 Unreleased
 ----------
 
+* **Added** — JAX path for ``CorkShortwaveRadiation`` (delta-Eddington
+  two-stream with adding, Rayleigh scattering, and cloud mixing) for 5- and 6-D
+  pre-mixed correlated-k tables.
 * **Added** — JAX CORK optics (``compute_tau_jax``) and ``CorkLongwaveRadiation``
   JAX path now support 5-D (Titan) and 6-D (TRAPPIST-1e) correlated-k tables in
   addition to 7-D Earth tables.
