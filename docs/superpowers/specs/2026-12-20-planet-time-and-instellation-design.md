@@ -131,7 +131,7 @@ against the sources:
 | earth | 365.24219 (tropical year, so seasons stay on the Gregorian calendar) | 23.44° | 0.0167 | 282.9° | real, at 2000-01-01 00:00 UTC, taken from `Instellation`'s kernel at that instant (L_s ≈ 280°, subsolar ≈ 180.75° E: the Sun crosses Greenwich at about 12:03 UT on 1 January) | no |
 | mars | 686.98 | 25.19° | 0.0934 | 251.0° | real, from Allison & McEwen (2000) | no |
 | titan | 10 759.22 (Saturn's orbit) | 26.73° | 0.0565 | ≈ 279° | real if a published Saturn ephemeris gives them, else L_s 0°, subsolar 180° | no (it is synchronous with Saturn, not with its orbit around the Sun; Ω stays 4.56e-6 s⁻¹) |
-| trappist1e, trappist1e_hab2 | 6.099 (Agol et al. 2021) | 0° | 0 | 0° | L_s 0°, subsolar 180° | yes |
+| trappist1e, trappist1e_hab2 | 6.1 (Fauchez et al. 2020, THAI Table 1; Agol et al. 2021 reports 6.101013 ± 0.000035 d) | 0° | 0 | 0° | L_s 0°, subsolar 180° | yes |
 | hot_jupiter | 2π / 2.06e-5 s⁻¹ = 3.5301967 (generic planet: the period is chosen from its Ω, to enough digits that Ω moves by less than 1e-7 relative) | 0° | 0 | 0° | L_s 0°, subsolar 180° | yes |
 
 Subsolar 180° at the epoch matches the substellar point the aquaplanet suite
@@ -168,7 +168,7 @@ saying it is a unit conversion, not a planet's day, and pointing to
 
 For a synchronously rotating planet, Ω equals the orbital mean motion
 n = 2π/`orbital_period` exactly, and the solar day is infinite. The profiles
-store Ω rounded (TRAPPIST-1e's 1.19e-5 s⁻¹ against n = 1.1924e-5 s⁻¹), which
+store Ω rounded (TRAPPIST-1e's 1.19e-5 s⁻¹ against n = 1.19216e-5 s⁻¹), which
 would give a solar day of 2π/(Ω − n) ≈ −8 Earth years. So:
 
 - A profile with `synchronous_rotation = true` must not state
@@ -178,7 +178,7 @@ would give a solar day of 2π/(Ω − n) ≈ −8 Earth years. So:
 - The loader records the flag in its active-profile state (as it records the
   condensible), restores it on `reset_atmospheric_properties()`, and exposes it
   to the helpers.
-- TRAPPIST-1e's Ω moves from 1.19e-5 to 1.1924e-5 s⁻¹ (+0.2 %). The hot Jupiter's
+- TRAPPIST-1e's Ω moves from 1.19e-5 to 1.19216e-5 s⁻¹ (+0.18 %). The hot Jupiter's
   period is chosen from its Ω to 8 digits, so its Ω moves by less than 1e-7
   relative. State both in the commit message.
 

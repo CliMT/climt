@@ -38,3 +38,18 @@ freezing_temperature_of_liquid_carbon_dioxide = { value = 216.6,  units = "degK"
 triple_point_pressure_of_carbon_dioxide      = { value = 5.185e5, units = "Pa" }
 # Liquid CO2 near its triple point (approximate; unused while the condensate is solid).
 surface_tension_of_liquid_carbon_dioxide     = { value = 0.0165, units = "N/m" }
+
+[orbit]
+# Epoch: 2000-01-01 00:00 UTC (JD_UTC = 2451544.5, TT - UTC = 64.184 s).
+# Source: NASA Mars Fact Sheet (sidereal orbital period, obliquity, eccentricity).
+orbital_period = { value = 686.980, units = "day" }
+obliquity = { value = 25.19, units = "degrees" }
+eccentricity = { value = 0.0934, units = "dimensionless" }
+# Source: Allison & McEwen (2000), Planet. Space Sci. 48, 215-235 (Mars24 algorithm).
+# L_p = alpha_FMS,0 - M_0 = 270.3863 - 19.3870 = 250.9993 deg.
+longitude_of_perihelion = { value = 250.9993, units = "degrees" }
+# Evaluated at dt_J2000 = -0.49925713 d (PBS = 0): L_s = 274.0606 deg.
+solar_longitude_at_epoch = { value = 274.0606, units = "degrees" }
+# Evaluated from MSD = 44791.13354, MTC = 3.20493 h, EOT = -4.3608 deg:
+# subsolar east longitude = (180 - 15 * MTC - EOT) mod 360 = 136.2868 deg.
+subsolar_longitude_at_epoch = { value = 136.2868, units = "degrees" }

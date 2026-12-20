@@ -5,6 +5,25 @@ History
 Unreleased
 ----------
 
+* **Added** — ``[orbit]`` sections in all six built-in planet profiles
+  (``earth``, ``mars``, ``titan``, ``trappist1e``, ``trappist1e_hab2``,
+  ``hot_jupiter``) and Earth's six orbit constants in ``CLIMT_CONSTANTS``
+  (``orbital_period``, ``obliquity``, ``eccentricity``,
+  ``longitude_of_perihelion``, ``solar_longitude_at_epoch``,
+  ``subsolar_longitude_at_epoch``; all angles in ``degrees``).
+  ``load_atmospheric_properties`` / ``reset_atmospheric_properties`` now track
+  and stack active orbit state via ``active_orbit_defined()`` and
+  ``active_rotation_is_synchronous()``, reject partial ``[orbit]`` sections,
+  refuse ``seconds_per_day`` in any profile section (it is a unit conversion
+  of 86400 s, not a planet's day), and derive ``planetary_rotation_rate = 2π /
+  orbital_period`` when ``synchronous_rotation = true`` (refusing profiles that
+  also state ``planetary_rotation_rate``).
+* **Changed** — ``trappist1e.toml`` and ``trappist1e_hab2.toml`` now use
+  ``synchronous_rotation = true`` with THAI Table 1's 6.1-day orbital period
+  (Fauchez et al. 2020), deriving ``planetary_rotation_rate = 1.19216e-5 s^-1``
+  (+0.18 % vs the previous rounded ``1.19e-5 s^-1``); ``hot_jupiter.toml`` sets
+  ``orbital_period = 305008.9954941547 s`` and derives
+  ``planetary_rotation_rate`` within ``< 1e-7`` relative of ``2.06e-5 s^-1``.
 * **Added** — ``climt.build_gcm`` and ``JaxGCM`` (``climt._core.gcm_jax``)
   pairing ``climt``'s JAX physics, wrapper, parameter, and surface-coupling
   machinery with ``gfs_dynamical_core.jax.pure_step`` (``gfs_setup`` /
