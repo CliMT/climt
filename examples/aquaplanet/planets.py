@@ -1,0 +1,337 @@
+"""Planet table and shared physics/state builders for the three-planet aquaplanet suite.
+
+Every planet (Earth, Titan, TRAPPIST-1e) is built from the exact same component
+list and order; only the atmospheric profile, spectral files, insolation
+geometry, slab liquid properties and initial state differ.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import timedelta
+import os
+
+import numpy as np
+from sympl import (
+    TimeDifferencingWrapper,
+    UpdateFrequencyWrapper,
+    get_constant,
+    set_constant,
+)
+
+import climt
+from climt import (
+    CodronOcean,
+    CoupledSurface,
+    DiagnosticAsTendency,
+    EmanuelConvectionPython,
+    HuangCondensation,
+    SimCloud,
+    SocratesLongwave,
+    SocratesShortwave,
+    StableBoundaryLayer,
+    Surface,
+    get_default_state,
+    load_atmospheric_properties,
+    reset_atmospheric_properties,
+)
+from climt._core.atmospheric_properties import (
+    _snapshot_stack,
+    get_active_condensible,
+)
+from climt._core.condensibles import compute_qs, get_condensible_params
+
+TITAN_SOCRATES_ENV = "TITAN_SOCRATES_DIR"
+DEFAULT_TITAN_SOCRATES_DIR = os.path.expanduser(
+    "~/github/other_libs/socrates_2511/examples/titan"
+)
+
+RADIATION_INTERVAL = timedelta(hours=1)
+OCEAN_INTERVAL = timedelta(hours=1)
+SLAB_DEPTH_M = 50.0
+
+# Huygens-like reference parameters for Titan's initial temperature profile.
+_TITAN_T_SURF_REF = 93.7
+_TITAN_P_SURF_REF = 1.467e5
+_TITAN_T_TROPOPAUSE = 70.4
+_TITAN_P_TROPOPAUSE = 115e2
+_TITAN_T_STRAT_1HPA = 170.0
+
+_ALBEDO_FIELDS = (
+    "surface_albedo_for_direct_shortwave",
+    "surface_albedo_for_diffuse_shortwave",
+    "surface_albedo_for_direct_near_infrared",
+    "surface_albedo_for_diffuse_near_infrared",
+)
+
+
+@dataclass(frozen=True)
+class Planet:
+    """Per-planet settings; gases come from the profile's [composition]."""
+
+    profile: str
+    stellar_irradiance: float
+    surface_pressure: float
+    surface_albedo: float
+    sw_file: str
+    lw_file: str
+    trace_gases: tuple[str, ...]
+    cloud_overlap: str
+    slab_density: float | None
+    slab_heat_capacity: float | None
+    floor: float
+    substellar: bool
+    initial_surface_temperature: float
+
+
+PLANETS: dict[str, Planet] = {
+    "earth": Planet(
+        profile="earth",
+        stellar_irradiance=1361.0,
+        surface_pressure=1.0e5,
+        surface_albedo=0.06,
+        sw_file="sp_sw_ga9",
+        lw_file="sp_lw_ga9",
+        trace_gases=(),
+        cloud_overlap="maximum_random",
+        slab_density=None,
+        slab_heat_capacity=None,
+        floor=271.35,
+        substellar=False,
+        initial_surface_temperature=288.0,
+    ),
+    "titan": Planet(
+        profile="titan",
+        stellar_irradiance=14.9,
+        surface_pressure=1.467e5,
+        surface_albedo=0.15,
+        sw_file="sp_sw_14_dsa_titan_sun",
+        lw_file="sp_lw_10_dsa_titan",
+        trace_gases=("h2",),
+        cloud_overlap="clear_only",
+        slab_density=451.0,
+        slab_heat_capacity=3469.0,
+        floor=80.0,
+        substellar=False,
+        initial_surface_temperature=93.65,
+    ),
+    "trappist1e": Planet(
+        profile="trappist1e",
+        stellar_irradiance=900.0,
+        surface_pressure=1.0e5,
+        surface_albedo=0.06,
+        sw_file="sp_sw_42_trappist1e",
+        lw_file="sp_lw_17_trappist1e",
+        trace_gases=(),
+        cloud_overlap="maximum_random",
+        slab_density=None,
+        slab_heat_capacity=None,
+        floor=271.35,
+        substellar=True,
+        initial_surface_temperature=280.0,
+    ),
+}
+
+
+def _resolve_spectral_files(planet: Planet) -> tuple[str, str]:
+    """Return (sw_file, lw_file) ready to pass to SOCRATES.
+
+    Titan's DSA files are not yet in climt's download manifest and are loaded
+    from $TITAN_SOCRATES_DIR (default ~/github/other_libs/socrates_2511/examples/titan).
+    """
+    if planet.profile != "titan":
+        return planet.sw_file, planet.lw_file
+
+    titan_dir = os.environ.get(TITAN_SOCRATES_ENV, DEFAULT_TITAN_SOCRATES_DIR)
+    sw_path = os.path.join(titan_dir, planet.sw_file)
+    lw_path = os.path.join(titan_dir, planet.lw_file)
+    missing = [
+        p for p in (sw_path, sw_path + "_k", lw_path, lw_path + "_k")
+        if not os.path.isfile(p)
+    ]
+    if missing:
+        raise FileNotFoundError(
+            f"Titan SOCRATES spectral file(s) not found in {TITAN_SOCRATES_ENV}={titan_dir!r}: "
+            f"{', '.join(missing)}. Set {TITAN_SOCRATES_ENV} to the directory containing "
+            f"{planet.sw_file} and {planet.lw_file} (with their _k files)."
+        )
+    return sw_path, lw_path
+
+
+def activate(name: str) -> Planet:
+    """Activate a planet's atmospheric profile and constants cleanly."""
+    if name not in PLANETS:
+        raise ValueError(f"Unknown planet {name!r}; expected one of {tuple(PLANETS)}")
+    planet = PLANETS[name]
+    # Validate spectral files before mutating global constants or building components.
+    _resolve_spectral_files(planet)
+
+    if _snapshot_stack:
+        reset_atmospheric_properties()
+    load_atmospheric_properties(planet.profile)
+    set_constant("stellar_irradiance", planet.stellar_irradiance, "W m^-2")
+    set_constant("reference_air_pressure", planet.surface_pressure, "Pa")
+    return planet
+
+
+def make_physics(planet: Planet) -> list:
+    """Build the TendencyComponent list (identical types and order for every planet)."""
+    sw_file, lw_file = _resolve_spectral_files(planet)
+    return [
+        UpdateFrequencyWrapper(
+            SocratesShortwave(
+                spectral_file=sw_file,
+                trace_gases=planet.trace_gases,
+                cloud_overlap_method=planet.cloud_overlap,
+            ),
+            RADIATION_INTERVAL,
+        ),
+        UpdateFrequencyWrapper(
+            SocratesLongwave(
+                spectral_file=lw_file,
+                trace_gases=planet.trace_gases,
+                cloud_overlap_method=planet.cloud_overlap,
+            ),
+            RADIATION_INTERVAL,
+        ),
+        TimeDifferencingWrapper(HuangCondensation()),
+        EmanuelConvectionPython(),
+        DiagnosticAsTendency(SimCloud(use_omega=False)),
+        TimeDifferencingWrapper(StableBoundaryLayer()),
+    ]
+
+
+def make_surface(planet: Planet) -> CoupledSurface:
+    """Build the slab ocean coupled through CoupledSurface (identical for every planet).
+
+    CodronOcean reads sea-water constants for water planets and the active
+    condensible's liquid density and heat capacity for non-water planets
+    (e.g. Titan's methane) directly from the constants registry.
+    """
+    ocean = CodronOcean(
+        mixed_layer_depth=SLAB_DEPTH_M,
+        ekman=False,
+        gent_mcwilliams=False,
+        diffusion=False,
+        convective_adjustment=False,
+        minimum_temperature=planet.floor,
+    )
+    return CoupledSurface([
+        Surface(ocean, where="sea", fluxes="state", interval=OCEAN_INTERVAL)
+    ])
+
+
+def huygens_like_temperature(p, t_surf):
+    """94 K surface, 70.4 K at 115 hPa, then linear in log p to 170 K at 1 hPa."""
+    kappa = np.log(_TITAN_T_TROPOPAUSE / _TITAN_T_SURF_REF) / np.log(
+        _TITAN_P_TROPOPAUSE / _TITAN_P_SURF_REF
+    )
+    trop = t_surf * (p / _TITAN_P_SURF_REF) ** kappa
+    strat = _TITAN_T_TROPOPAUSE + (_TITAN_T_STRAT_1HPA - _TITAN_T_TROPOPAUSE) * (
+        np.log(_TITAN_P_TROPOPAUSE / p) / np.log(_TITAN_P_TROPOPAUSE / 100.0)
+    )
+    return np.where(
+        p > _TITAN_P_TROPOPAUSE,
+        np.maximum(trop, _TITAN_T_TROPOPAUSE),
+        np.minimum(strat, 180.0),
+    )
+
+
+def radiative_methane(state: dict) -> None:
+    """Set the methane SOCRATES sees from the tracer: x = q / ((1 - q) M_CH4 / M_dry).
+
+    No-op unless the active condensible is methane and the state carries the
+    methane mole-fraction field.
+    """
+    if get_active_condensible() != "methane":
+        return
+    if "mole_fraction_of_methane_in_air" not in state:
+        return
+    ratio = (
+        get_constant("molar_mass_of_methane", "g/mol")
+        / get_constant("molar_mass_of_dry_air", "g/mol")
+    )
+    q = state["specific_humidity"].values
+    state["mole_fraction_of_methane_in_air"].values[...] = q / ((1.0 - q) * ratio)
+
+
+def set_instellation(state: dict, planet: Planet, mode: str) -> None:
+    """Set solar zenith angle and Sun-distance factor (global mean S/4 in both modes)."""
+    if mode == "column":
+        state["solar_zenith_angle"].values[...] = np.radians(60.0)
+        state["flux_adjustment_for_earth_sun_distance"].values[...] = 0.5
+    elif mode == "gcm":
+        lat_rad = np.radians(state["latitude"].values)
+        if planet.substellar:
+            lon_rad = np.radians(state["longitude"].values)
+            cos_z = np.cos(lat_rad) * np.cos(lon_rad - np.pi)
+            state["solar_zenith_angle"].values[...] = np.arccos(
+                np.clip(cos_z, -1.0, 1.0)
+            )
+            state["flux_adjustment_for_earth_sun_distance"].values[...] = 1.0
+        else:
+            state["solar_zenith_angle"].values[...] = np.abs(lat_rad)
+            state["flux_adjustment_for_earth_sun_distance"].values[...] = 1.0 / np.pi
+    else:
+        raise ValueError(f"mode must be 'column' or 'gcm', got {mode!r}")
+
+
+def _initial_temperature(p, t_surf, planet: Planet):
+    if get_active_condensible() == "methane":
+        return huygens_like_temperature(p, t_surf)
+    return np.maximum(t_surf * (p / planet.surface_pressure) ** 0.19, 200.0)
+
+
+def make_state(
+    planet: Planet,
+    grid: dict,
+    physics: list,
+    surface: CoupledSurface,
+    dycore=None,
+) -> dict:
+    """Build the initial state on any grid (column or GCM) with the same profile."""
+    state = get_default_state(
+        [dycore] if dycore is not None else physics, grid_state=grid
+    )
+    for s in surface.surfaces:
+        for name, field in get_default_state([s.model], grid_state=grid).items():
+            state.setdefault(name, field)
+
+    state["area_type"].values[...] = "sea"
+    for name in _ALBEDO_FIELDS:
+        if name in state:
+            state[name].values[...] = planet.surface_albedo
+    if "surface_longwave_emissivity" in state:
+        state["surface_longwave_emissivity"].values[...] = 1.0
+
+    t_s = planet.initial_surface_temperature
+    state["surface_temperature"].values[...] = t_s
+    if "deep_ocean_temperature" in state:
+        state["deep_ocean_temperature"].values[...] = t_s
+
+    p = state["air_pressure"].values
+    T = _initial_temperature(p, state["surface_temperature"].values[None], planet)
+    state["air_temperature"].values[...] = T
+
+    cond = get_condensible_params()
+    rd = get_constant("gas_constant_of_dry_air", "J/kg/K")
+    shape = T.shape
+    qs = compute_qs(
+        T.reshape(shape[0], -1), p.reshape(shape[0], -1) / 100.0, cond, rd
+    ).reshape(shape)
+    q = np.minimum.accumulate(0.5 * qs, axis=0)
+    # Slight upward decrease avoids identical adjacent-level tracer values in GFS's
+    # van Leer vertical advection limiter.
+    q *= (1.0 - 1.0e-6 * np.arange(shape[0]))[:, None, None]
+    state["specific_humidity"].values[...] = q
+
+    if dycore is not None:
+        rng = np.random.default_rng(0)
+        state["eastward_wind"].values[...] = 0.5 * rng.standard_normal(
+            state["eastward_wind"].shape
+        )
+        state["northward_wind"].values[...] = 0.0
+
+    mode = "gcm" if dycore is not None else "column"
+    set_instellation(state, planet, mode)
+    radiative_methane(state)
+    return state

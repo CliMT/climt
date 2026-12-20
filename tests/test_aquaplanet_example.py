@@ -1,0 +1,214 @@
+"""Tests for the three-planet aquaplanet suite (examples/aquaplanet)."""
+from datetime import timedelta
+from pathlib import Path
+import re
+import sys
+
+import numpy as np
+import pytest
+from sympl import AdamsBashforth, get_constant
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+import climt
+from climt import SocratesShortwave, get_default_state, get_grid, reset_atmospheric_properties
+from climt._core.atmospheric_properties import _snapshot_stack, active_composition
+
+
+@pytest.fixture(autouse=True)
+def _restore_atmospheric_properties():
+    depth = len(_snapshot_stack)
+    yield
+    while len(_snapshot_stack) > depth:
+        reset_atmospheric_properties()
+
+
+def _unwrap_name(comp):
+    inner = (
+        getattr(comp, "component", None)
+        or getattr(comp, "_component", None)
+        or getattr(comp, "_implicit", None)
+        or comp
+    )
+    return f"{type(comp).__name__}/{type(inner).__name__}"
+
+
+def test_every_planet_has_the_same_components():
+    from examples.aquaplanet.planets import PLANETS, activate, make_physics
+
+    names = {p: [_unwrap_name(c) for c in make_physics(activate(p))] for p in PLANETS}
+    assert names["earth"] == names["titan"] == names["trappist1e"]
+
+
+@pytest.mark.parametrize("planet", ["earth", "titan", "trappist1e"])
+@pytest.mark.parametrize("mode", ["column", "gcm"])
+def test_global_mean_instellation_is_a_quarter_of_s(planet, mode):
+    from examples.aquaplanet.planets import (
+        activate,
+        make_physics,
+        make_state,
+        make_surface,
+        set_instellation,
+    )
+
+    p = activate(planet)
+    physics = make_physics(p)
+    surface = make_surface(p)
+    grid = (
+        get_grid(nx=1, ny=1, nz=25, p_surf_in_Pa=p.surface_pressure)
+        if mode == "column"
+        else get_grid(nx=80, ny=40, nz=25, p_surf_in_Pa=p.surface_pressure)
+    )
+    state = make_state(p, grid, physics, surface)
+    set_instellation(state, p, mode)
+
+    cos_z = np.maximum(np.cos(state["solar_zenith_angle"].values), 0.0)
+    factor = float(state["flux_adjustment_for_earth_sun_distance"].values)
+    flux = p.stellar_irradiance * factor * cos_z
+    if mode == "column":
+        mean_flux = float(flux.mean())
+    else:
+        lat_rad = np.radians(state["latitude"].values)
+        weights = np.cos(lat_rad)
+        mean_flux = float(np.sum(flux * weights) / np.sum(weights))
+    assert mean_flux == pytest.approx(p.stellar_irradiance / 4.0, rel=1e-2)
+
+
+def test_trappist_night_side_gets_no_shortwave_heating():
+    from examples.aquaplanet.planets import (
+        activate,
+        make_physics,
+        make_state,
+        make_surface,
+        set_instellation,
+    )
+
+    p = activate("trappist1e")
+    physics = make_physics(p)
+    surface = make_surface(p)
+    grid = get_grid(nx=80, ny=40, nz=25, p_surf_in_Pa=p.surface_pressure)
+    state = make_state(p, grid, physics, surface)
+    set_instellation(state, p, "gcm")
+
+    sw = physics[0].component
+    assert isinstance(sw, SocratesShortwave)
+    tendencies, diagnostics = sw(state)
+    zenith = state["solar_zenith_angle"].values
+    night = zenith > np.pi / 2.0
+    assert np.any(night)
+    assert np.any(~night)
+    heating = tendencies["air_temperature"].values
+    assert np.all(heating[:, night] == 0.0)
+    assert np.all(heating >= 0.0)
+    assert float(diagnostics["downwelling_shortwave_flux_in_air"].values[:, night].max()) == 0.0
+
+
+def test_missing_titan_files_name_the_variable(monkeypatch, tmp_path):
+    from examples.aquaplanet.planets import activate
+
+    monkeypatch.setenv("TITAN_SOCRATES_DIR", str(tmp_path))
+    with pytest.raises(FileNotFoundError, match="TITAN_SOCRATES_DIR"):
+        activate("titan")
+
+
+@pytest.mark.parametrize(
+    "planet,name,value",
+    [
+        ("titan", "mole_fraction_of_hydrogen_in_air", 1e-3),
+        ("titan", "mole_fraction_of_nitrogen_in_air", 0.999),
+        ("trappist1e", "mole_fraction_of_carbon_dioxide_in_air", 400e-6),
+        ("trappist1e", "mole_fraction_of_nitrogen_in_air", 0.9996),
+        ("trappist1e", "mole_fraction_of_oxygen_in_air", 0.0),
+        ("earth", "mole_fraction_of_carbon_dioxide_in_air", 330e-6),
+    ],
+)
+def test_gases_come_from_the_profile(planet, name, value):
+    from examples.aquaplanet.planets import (
+        activate,
+        make_physics,
+        make_state,
+        make_surface,
+    )
+
+    p = activate(planet)
+    physics = make_physics(p)
+    surface = make_surface(p)
+    grid = get_grid(nx=1, ny=1, nz=25, p_surf_in_Pa=p.surface_pressure)
+    state = make_state(p, grid, physics, surface)
+    if name in state:
+        assert np.all(state[name].values == value)
+    else:
+        # e.g. sp_lw_17_trappist1e / sp_sw_42_trappist1e have no O2 bands;
+        # verify the active profile's composition supplies the value to a
+        # component that does request that gas.
+        assert active_composition()[name] == value
+        o2_state = get_default_state([SocratesShortwave(spectral_file="sp_sw_ga9")], grid_state=grid)
+        assert np.all(o2_state[name].values == value)
+
+
+def test_no_example_code_sets_a_gas():
+    """In planets.py and run.py, every assignment to a 'mole_fraction_of_' field
+    must live inside radiative_methane."""
+    aquaplanet_dir = REPO_ROOT / "examples" / "aquaplanet"
+    files = [aquaplanet_dir / "planets.py"]
+    run_py = aquaplanet_dir / "run.py"
+    if run_py.exists():
+        files.append(run_py)
+
+    for path in files:
+        assert path.exists(), f"Expected {path} to exist"
+        lines = path.read_text().splitlines()
+        current_def = None
+        for lineno, line in enumerate(lines, start=1):
+            m = re.match(r"^def\s+(\w+)\s*\(", line)
+            if m:
+                current_def = m.group(1)
+            if "mole_fraction_of_" in line and "=" in line and not line.lstrip().startswith("#"):
+                assert current_def == "radiative_methane", (
+                    f"{path.name}:{lineno} assigns a gas outside radiative_methane: {line}"
+                )
+
+
+def test_planet_constants_do_not_leak():
+    from examples.aquaplanet.planets import activate
+
+    activate("titan")
+    activate("earth")
+    assert get_constant("molar_mass_of_dry_air", "g/mol") == pytest.approx(28.97, rel=1e-3)
+    assert get_constant("gas_constant_of_dry_air", "J/kg/K") == pytest.approx(287.0, rel=1e-3)
+
+
+@pytest.mark.parametrize("planet", ["earth", "titan", "trappist1e"])
+def test_one_column_step_is_finite(planet):
+    from examples.aquaplanet.planets import (
+        activate,
+        make_physics,
+        make_state,
+        make_surface,
+        radiative_methane,
+    )
+
+    p = activate(planet)
+    physics = make_physics(p)
+    surface = make_surface(p)
+    grid = get_grid(nx=1, ny=1, nz=25, p_surf_in_Pa=p.surface_pressure)
+    state = make_state(p, grid, physics, surface)
+    state.update(surface.prime(state, recompute=True))
+
+    stepper = AdamsBashforth(physics)
+    dt = timedelta(minutes=30)
+    radiative_methane(state)
+    diagnostics, new_state = stepper(state, dt)
+    state.update(diagnostics)
+    state.update(new_state)
+    state["time"] += dt
+    state.update(surface(state))
+
+    for name, field in state.items():
+        if name == "time":
+            continue
+        arr = np.asarray(field.values)
+        if np.issubdtype(arr.dtype, np.floating):
+            assert np.all(np.isfinite(arr)), f"{planet}: non-finite field {name}"
