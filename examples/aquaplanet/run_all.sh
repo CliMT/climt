@@ -10,6 +10,10 @@
 #   DAYS      override simulated days for every run (default: Planet.days = 730)
 #   THREADS   NUMBA_NUM_THREADS / OMP_NUM_THREADS (default: 6)
 #   PY        python executable (default: climt-dev env python)
+#
+# A run that fails does not stop the queue: the next run starts, the failure is
+# recorded in queue.status, and the script exits non-zero at the end. A failed
+# run's netCDF holds the days it completed (attribute days_completed).
 set -euo pipefail
 
 BATCH="${1:-all}"
@@ -34,6 +38,7 @@ export NUMBA_NUM_THREADS="$THREADS"
 export OMP_NUM_THREADS="$THREADS"
 
 STATUS_FILE="$OUT/queue.status"
+FAILED=()
 
 run_one() {
   local planet="$1"
@@ -62,7 +67,9 @@ run_one() {
       ${extra_args[@]+"${extra_args[@]}"} > "$logfile" 2>&1 || rc=$?
   fi
   echo "$label exit $rc $(date '+%F %T')" | tee -a "$STATUS_FILE"
-  return "$rc"
+  if [ "$rc" -ne 0 ]; then
+    FAILED+=("$label")
+  fi
 }
 
 run_batch() {
@@ -92,3 +99,8 @@ case "$BATCH" in
     exit 2
     ;;
 esac
+
+if [ "${#FAILED[@]}" -gt 0 ]; then
+  echo "failed: ${FAILED[*]}" | tee -a "$STATUS_FILE"
+  exit 1
+fi

@@ -242,6 +242,41 @@ def test_column_day_writes_the_floor_heat_and_profiles(planet, tmp_path):
             assert float(ds["ocean_freezing_floor_heat_flux"].max()) == 0.0
 
 
+def test_checkpoints_keep_completed_days(tmp_path):
+    from examples.aquaplanet.run import run
+
+    path = run("titan", "column", days=3, dt_minutes=60, out=str(tmp_path),
+               checkpoint_every=1)
+    with xr.open_dataset(path) as ds:
+        assert ds.attrs["days_completed"] == 3
+        assert ds.sizes["day"] == 3
+    assert not Path(path + ".tmp").exists()
+
+
+def test_a_blow_up_keeps_the_days_before_it(tmp_path, monkeypatch):
+    import examples.aquaplanet.run as run_module
+
+    calls = {"n": 0}
+    real = run_module.radiative_methane
+
+    def poison_on_day_two(state):
+        calls["n"] += 1
+        real(state)
+        if calls["n"] > 24:  # dt = 60 min: day 2 starts at call 25
+            state["air_temperature"].values[...] = np.nan
+
+    monkeypatch.setattr(run_module, "radiative_methane", poison_on_day_two)
+    # The NaN surfaces as the driver's FloatingPointError or, first, as
+    # CoupledSurface refusing a non-finite flux; either way day 1 is kept.
+    with pytest.raises((FloatingPointError, ValueError), match="finite"):
+        run_module.run("titan", "column", days=3, dt_minutes=60, out=str(tmp_path),
+                       checkpoint_every=0)
+    with xr.open_dataset(tmp_path / "titan_column.nc") as ds:
+        assert ds.attrs["days_completed"] == 1
+        assert ds.sizes["day"] == 1
+        assert np.isfinite(ds["air_temperature"]).all()
+
+
 def test_figure_from_minimal_files(tmp_path):
     from examples.aquaplanet.figure import figure
 
