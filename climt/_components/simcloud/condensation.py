@@ -5,6 +5,7 @@ from sympl import Stepper, get_constant
 
 from ..._core.backend import jit_compile, prange
 from ..._core.condensibles import _rk_es_and_dlnes_dT, get_condensible_constants
+from ..._core.jax_support import is_jax_array, require_x64
 from .component import SimCloud
 
 
@@ -39,6 +40,8 @@ class HuangCondensation(Stepper):
     Rankine-Kirchhoff curve, for liquid and ice alike, and the latent heats
     and liquid density are the condensible's.
     """
+
+    has_jax_kernel = True
 
     input_properties = {
         "air_temperature": {
@@ -96,6 +99,32 @@ class HuangCondensation(Stepper):
         )
 
     def array_call(self, state, timestep):
+        if any(is_jax_array(v) for v in state.values()):
+            require_x64(*state.values())
+            import jax.numpy as jnp
+            from .condensation_jax import huang_condensation_jax
+
+            T = jnp.asarray(state["air_temperature"])
+            orig_shape = T.shape
+            nlev = orig_shape[0]
+            col_shape = orig_shape[1:]
+            t_new, q_new, precip = huang_condensation_jax(
+                T.reshape(nlev, -1),
+                jnp.asarray(state["specific_humidity"]).reshape(nlev, -1),
+                jnp.asarray(state["air_pressure"]).reshape(nlev, -1),
+                jnp.asarray(state["air_pressure_on_interface_levels"]).reshape(nlev + 1, -1),
+                self._params,
+            )
+            dt = float(timestep.total_seconds())
+            precip_out = precip.reshape(col_shape)
+            return {
+                "precipitation_amount": precip_out,
+                "stratiform_precipitation_rate": precip_out / (self._rho_water * dt),
+            }, {
+                "air_temperature": t_new.reshape(orig_shape),
+                "specific_humidity": q_new.reshape(orig_shape),
+            }
+
         t_new, q_new, precip = _condensation_kernel(
             np.ascontiguousarray(state["air_temperature"], dtype=np.float64),
             np.ascontiguousarray(state["specific_humidity"], dtype=np.float64),

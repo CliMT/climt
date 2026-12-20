@@ -5,6 +5,8 @@ History
 Unreleased
 ----------
 
+* **Added** — JAX path for ``HuangCondensation`` (mixed-phase Huang 2018 water
+  fits and Rankine–Kirchhoff saturation for other condensibles).
 * **Added** — JAX path for ``CorkShortwaveRadiation`` (delta-Eddington
   two-stream with adding, Rayleigh scattering, and cloud mixing) for 5- and 6-D
   pre-mixed correlated-k tables.
