@@ -29,14 +29,24 @@ the two modes is:
 
 ```python
     # The only difference between column and GCM is the grid and the stepper.
+    # GFS takes the whole list; in the column the wrapped Steppers step themselves.
     if mode == "gcm":
         from gfs_dynamical_core import GFSDynamicalCore
         grid = get_grid(nx=nx, ny=ny, nz=nz, p_surf_in_Pa=p.surface_pressure)
-        stepper = GFSDynamicalCore(physics, number_of_damped_levels=3)
+        stepper, steppers = GFSDynamicalCore(physics, number_of_damped_levels=3), []
     else:
         grid = get_grid(nx=1, ny=1, nz=nz, p_surf_in_Pa=p.surface_pressure)
-        stepper = AdamsBashforth(*physics)
+        stepper, steppers = make_column_stepper(physics)
 ```
+
+GFS steps the physics tendencies with forward Euler, so a
+`TimeDifferencingWrapper` tendency, (x_implicit − x)/Δt, reproduces the wrapped
+Stepper's implicit step exactly. sympl's `AdamsBashforth` is order 3 and would
+extrapolate those tendencies instead (TRAPPIST-1e's column grew a 2Δt mode in
+its lowest levels and reached q = −2 g/kg on day 32). So in the column,
+`make_column_stepper` gives `AdamsBashforth` only the tendency components
+(radiation, convection, clouds), and `HuangCondensation` and
+`StableBoundaryLayer` step themselves after it, in list order.
 
 ## Running the suite
 

@@ -242,6 +242,27 @@ def test_column_day_writes_the_floor_heat_and_profiles(planet, tmp_path):
             assert float(ds["ocean_freezing_floor_heat_flux"].max()) == 0.0
 
 
+def test_column_steppers_step_themselves():
+    # TimeDifferencingWrapper turns an implicit step into (x_implicit - x) / dt.
+    # Inside sympl's order-3 Adams-Bashforth those tendencies are extrapolated
+    # and grow a 2-dt mode in the lowest levels (TRAPPIST-1e's column went to
+    # q = -2 g/kg on day 32 at dt = 15 min). The column must step the bare
+    # Steppers itself, in list order, and keep them out of Adams-Bashforth.
+    from sympl import Stepper, TimeDifferencingWrapper
+    from climt import HuangCondensation, StableBoundaryLayer
+    from examples.aquaplanet.planets import activate, make_physics
+    from examples.aquaplanet.run import make_column_stepper
+
+    for radiation in ("socrates", "cork"):
+        physics = make_physics(activate("trappist1e", radiation=radiation), radiation=radiation)
+        stepper, steppers = make_column_stepper(physics)
+        assert [type(s) for s in steppers] == [HuangCondensation, StableBoundaryLayer]
+        assert all(isinstance(s, Stepper) for s in steppers)
+        inside = stepper.prognostic.component_list
+        assert not any(isinstance(c, TimeDifferencingWrapper) for c in inside)
+        assert len(inside) + len(steppers) == len(physics)
+
+
 def test_checkpoints_keep_completed_days(tmp_path):
     from examples.aquaplanet.run import run
 

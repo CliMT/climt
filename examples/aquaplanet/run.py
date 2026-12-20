@@ -17,7 +17,7 @@ import time
 
 import numpy as np
 import xarray as xr
-from sympl import AdamsBashforth
+from sympl import AdamsBashforth, TimeDifferencingWrapper
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 if str(REPO_ROOT) not in sys.path:
@@ -85,6 +85,23 @@ def _validate_inputs(
     return dt
 
 
+def make_column_stepper(physics: list) -> tuple[AdamsBashforth, list]:
+    """The column's time stepping: Adams-Bashforth on the tendencies, Steppers on their own.
+
+    Returns ``(stepper, steppers)``. The physics list wraps two Steppers
+    (``HuangCondensation``, ``StableBoundaryLayer``) in ``TimeDifferencingWrapper``
+    because GFS takes only tendency components. In the column they step
+    themselves, in list order, after the Adams-Bashforth step, as in climt's
+    other column models. Left inside Adams-Bashforth, their tendencies,
+    (x_implicit - x) / dt, are extrapolated by the order-3 weights and grow a
+    2-dt mode in the lowest levels: TRAPPIST-1e's column reached
+    q = -2 g/kg on day 32 at dt = 15 min.
+    """
+    steppers = [c._implicit for c in physics if isinstance(c, TimeDifferencingWrapper)]
+    tendencies = [c for c in physics if not isinstance(c, TimeDifferencingWrapper)]
+    return AdamsBashforth(*tendencies), steppers
+
+
 def _toa_net_flux(state: dict) -> np.ndarray:
     """Net downward radiative flux at TOA (top interface), W m^-2."""
     sw_down = np.asarray(state["downwelling_shortwave_flux_in_air"].values)[-1]
@@ -144,13 +161,14 @@ def run(
     surface = make_surface(p)
 
     # The only difference between column and GCM is the grid and the stepper.
+    # GFS takes the whole list; in the column the wrapped Steppers step themselves.
     if mode == "gcm":
         from gfs_dynamical_core import GFSDynamicalCore
         grid = get_grid(nx=nx, ny=ny, nz=nz, p_surf_in_Pa=p.surface_pressure)
-        stepper = GFSDynamicalCore(physics, number_of_damped_levels=3)
+        stepper, steppers = GFSDynamicalCore(physics, number_of_damped_levels=3), []
     else:
         grid = get_grid(nx=1, ny=1, nz=nz, p_surf_in_Pa=p.surface_pressure)
-        stepper = AdamsBashforth(*physics)
+        stepper, steppers = make_column_stepper(physics)
 
     state = make_state(
         p, grid, physics, surface, dycore=stepper if mode == "gcm" else None
@@ -255,6 +273,10 @@ def run(
                 diagnostics, new_state = stepper(state, dt)
                 state.update(new_state)
                 state.update(diagnostics)
+                for component in steppers:
+                    diagnostics, new_state = component(state, dt)
+                    state.update(new_state)
+                    state.update(diagnostics)
                 state["time"] += dt
                 state.update(surface(state))
 
