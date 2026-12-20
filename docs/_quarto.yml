@@ -80,6 +80,7 @@ website:
             - user-guide/rain_earth_titan.qmd
             - user-guide/dry_convective_adjustment.qmd
             - user-guide/simple_boundary_layer.qmd
+            - user-guide/stable_boundary_layer.qmd
             - user-guide/grid_scale_condensation.qmd
             - user-guide/insolation.qmd
             - user-guide/held_suarez.qmd

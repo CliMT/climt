@@ -1,0 +1,291 @@
+---
+title: "Stable boundary layer"
+---
+
+## Introduction
+
+`StableBoundaryLayer` is a [`Stepper`](component_types.qmd) that mixes heat,
+moisture and momentum between the surface and the air above. It implements the
+scheme of @louis1979parametric. It is meant for cold, stable surfaces such as
+the night side of a tidally locked planet, a polar winter or a snowfield on a
+clear night, where [`SimpleBoundaryLayer`](simple_boundary_layer.qmd) can
+disconnect the surface from the atmosphere.
+
+Shijil Amin wrote the scheme for climt in an MS thesis at IISER Pune (2025),
+for TRAPPIST-1e simulations. This component is Shijil's scheme with the changes
+listed under [Choices](#choices). Its inputs, outputs and `surface_fluxes`
+modes are the same as `SimpleBoundaryLayer`'s, so one can replace the other.
+
+```python
+import climt
+boundary_layer = climt.StableBoundaryLayer()                    # bulk surface fluxes
+boundary_layer = climt.StableBoundaryLayer(surface_fluxes=None)  # interior mixing only
+```
+
+## Why it exists
+
+Over a surface that cools by radiation, the air near the ground becomes
+stable. The bulk Richardson number between the lowest level and the surface,
+
+$$
+Ri_B = \frac{g\,z_1\,(\theta_{v1} - \theta_{vs})}{\bar\theta_v\,|\mathbf{v}_1|^2},
+$$
+
+grows as the surface cools. `SimpleBoundaryLayer` follows
+@frierson2006gray and switches off all exchange once $Ri_B$ passes a critical
+value. The surface then neither gains heat from the air nor exerts drag on it,
+so it keeps cooling and $Ri_B$ keeps growing. Nothing brings it back. On a
+night side the surface stays disconnected for as long as the winds are weak.
+
+Louis's stability functions never reach zero. Exchange weakens as the air
+becomes more stable, but it does not stop, so the surface stays tied to the
+air above it. The [test below](#test) shows both behaviours in the same column.
+
+## The scheme
+
+All of the following is in @louis1979parametric; equation numbers are the paper's.
+
+**Surface.** The surface fluxes of momentum and heat are bulk formulas,
+$\tau = \rho\,C_m\,|\mathbf{v}_1|\,\mathbf{v}_1$ and
+$H = \rho\,c_p\,C_h\,|\mathbf{v}_1|\,(\theta_s - \theta_1)$, with coefficients
+
+$$
+C_m = a^2\,F_m(Ri_B, z_1/z_0), \qquad C_h = \frac{a^2}{R}\,F_h(Ri_B, z_1/z_0),
+\qquad a^2 = \frac{k^2}{\ln^2(z_1/z_0)}
+$$
+
+(eq. 12). Here $k$ is von Kármán's constant, $z_1$ the height of the lowest
+level, $z_0$ the roughness length, and $R = 0.74$ the neutral ratio of the drag
+coefficient to the heat transfer coefficient. Moisture uses the heat
+coefficient.
+
+**Interior.** At each interface between layers the diffusivity is
+
+$$
+K = l^2\,\left|\frac{\Delta\mathbf{v}}{\Delta z}\right|\,F(Ri),
+\qquad l = \frac{k\,z}{1 + k\,z/\lambda}
+$$
+
+(eqs. 21, 22). $l$ is @blackadar1962vertical's mixing length, which is $kz$ near
+the ground and tends to $\lambda = 100$ m aloft. $Ri$ is the gradient Richardson
+number between the two layers (eq. 23).
+
+**Stability functions.** For unstable air ($Ri < 0$)
+
+$$
+F = 1 - \frac{b\,Ri}{1 + c\,\sqrt{|Ri|}}
+$$
+
+(eq. 14), with $b = 9.4$. At the surface $c = C^\ast a^2 b\,\sqrt{z_1/z_0}$
+(eq. 20). In the interior
+
+$$
+c = C^\ast\,l^2\,b\,\frac{\left[\left(\frac{z + \Delta z}{z}\right)^{1/3} - 1\right]^{3/2}}{z^{1/2}\,\Delta z^{3/2}}
+$$
+
+(eq. 24). $C^\ast = 7.4$ for momentum and $5.3$ for heat. For stable air the
+choice is discussed [below](#the-stable-function).
+
+**Time stepping.** Heat (as dry static energy), humidity and both wind
+components are diffused with the implicit tridiagonal solver that
+`SimpleBoundaryLayer` uses. In `'bulk'` mode the surface flux depends on the
+unknown lowest-level value, so it goes into the first row of the matrix and is
+implicit as well. The surface-flux diagnostics are computed from the values
+after the solve. As a result, in `'bulk'` and `'external'` modes every column
+budget of enthalpy, water and momentum closes to round-off, and the tests check
+this. With `surface_fluxes=None` no drag is applied, and the stress diagnostics
+are advisory only: the bulk stress a separate surface component could apply.
+As in `SimpleBoundaryLayer`, the kinetic energy that drag and momentum
+diffusion remove (about $\rho C_m U^3$, of order 1 W m⁻² at 10 m s⁻¹) is not
+returned as heat.
+
+### A misprint in eq. 24
+
+As printed, eq. 24 reads $(z + \Delta z/z)^{1/3}$. That adds a length to a
+number, so it cannot be right. The bracket has to be
+$\left((z + \Delta z)/z\right)^{1/3}$, which is a pure number, and with it $c$
+has the units eq. 14 needs. Shijil's thesis (its eq. 2.20) and first code
+copied the misprint. Joy Monteiro's revision of May 2026 corrected it, and this
+component uses the corrected form. The term affects only unstable air, so
+night-side results do not depend on it.
+
+### The stable function
+
+Louis's stable function is $F = 1/(1 + b'\,Ri)^2$ (eq. 15), with $b' = b/2$.
+That choice makes $F$ and its slope continuous at $Ri = 0$. It sets a ceiling
+on how much heat the air can give the surface. Write the surface heat flux in
+terms of $Ri_B$, using $\theta_1 - \theta_s = Ri_B\,\bar\theta\,U^2/(g z_1)$:
+
+$$
+H = \rho\,c_p\,\frac{a^2}{R}\,U\,\frac{\bar\theta\,U^2}{g\,z_1}\;\frac{Ri_B}{(1 + b'\,Ri_B)^2}.
+$$
+
+The last factor rises with $Ri_B$, peaks at $b'\,Ri_B = 1$ with value $1/(4b')$,
+and then falls. So however cold the surface gets, the downward flux cannot
+exceed
+
+$$
+H_{\max} = \rho\,c_p\,\frac{a^2}{R}\,\frac{U^3\,\bar\theta}{4\,g\,z_1\,b'}.
+$$
+
+Colder surfaces beyond that point get less heat, not more. With a 1 m s⁻¹ wind
+at the lowest level plus the 1 m s⁻¹ gustiness, as in the test, this ceiling is 0.5 W m⁻². Shijil raised it
+by using $b = 1$ ($b' = 0.5$) for the surface, which multiplies the ceiling by
+9.4. That also changes the exchange in nearly neutral air, where Louis
+chose $b = 9.4$.
+
+The default here is a long-tailed function instead:
+
+$$
+F = \frac{1}{1 + 2\,b'\,Ri/\sqrt{1 + Ri}}.
+$$
+
+Near $Ri = 0$ it equals Louis's to first order: both are $1 - 2b'Ri$. At large
+$Ri$ it falls as $1/(2b'\sqrt{Ri})$ rather than as $1/(b'Ri)^2$. The factor in
+$H$ then grows like $\sqrt{Ri_B}$, so there is no ceiling, and a colder surface
+always draws more heat from the air. Long-tailed functions of this kind were
+used at ECMWF; @viterbo1999representation describe that history. The exact
+form above has not been checked against the original ECMWF report.
+`stable_function='louis1979'` selects eq. 15.
+
+The same function is used at the surface and in the interior. With a long tail
+and large $Ri$, the interior diffusivity is
+
+$$
+K \approx \frac{l^2\,s^2}{2\,b'\,N},
+$$
+
+where $s$ is the shear and $N$ the buoyancy frequency. In stable air the
+mixing therefore grows as the square of the shear. That makes the shear floor,
+below, the parameter that matters most for how much heat reaches a cold surface
+through a deep inversion.
+
+### Gustiness and the shear floor
+
+The surface wind is $\sqrt{|\mathbf{v}_1|^2 + w_g^2}$ with gustiness
+$w_g = 1$ m s⁻¹, so the surface exchange does not vanish in calm air. The shear
+at each interface is $\sqrt{|\Delta\mathbf{v}/\Delta z|^2 + s_{\min}^2}$ with
+$s_{\min} = 10^{-3}$ s⁻¹. That floor stands for shear the model does not
+resolve, such as gravity waves and inertial oscillations. Both are added in
+quadrature, so they only matter when the resolved value is small. The floor is
+a shear in s⁻¹, not a wind difference, so the background mixing does not change
+when the layers are made thinner.
+
+## The test: a TRAPPIST-1e night-side column {#test}
+
+`scripts/experiments/stable_boundary_layer/night_side_column.py` builds one
+column, on a 1 × 1 grid, of a 1 bar N₂ atmosphere with 400 ppm CO₂ on
+TRAPPIST-1e. It uses:
+
+- `SocratesLongwave` with the THAI 17-band file, and no sunlight;
+- `GridScaleCondensation`;
+- the boundary layer under test, in `'bulk'` mode;
+- a 1 m slab ocean (`CodronOcean`, transports off, floor at 150 K), stepped by
+  `CoupledSurface` with the fluxes the boundary layer applied.
+
+Heat arrives only from above: the temperature above 700 hPa is relaxed toward
+250 K over 5 days, standing for heat the circulation carries over from the day
+side. The wind is relaxed toward 2 or 5 m s⁻¹ over 1 day, so surface drag can
+slow the air near the ground. Each run lasts 400 days with a 30-minute step.
+All runs reach equilibrium, with less than 0.2 K drift over the last 30 days.
+
+![*Mean of the last 30 days. Left: temperature, with the surface as a dot.
+Right: wind. With SimpleBoundaryLayer at 2 m/s the wind does not slow near the
+ground and the surface is 6 K colder than the air above it. With Louis's
+functions the surface drags the wind and stays within about 1 K of the lowest
+level.*](stable_boundary_layer_night_side.png)
+
+| scheme, wind | surface (K) | lowest level − surface (K) | downward heat flux (W m⁻²) | Louis ceiling (W m⁻²) |
+|---|---|---|---|---|
+| SimpleBoundaryLayer, 2 m/s | 172.9 | 5.8 | 0.0 | 2.0 |
+| Louis eq. 15, 2 m/s | 173.0 | 0.5 | 0.5 | 0.5 |
+| long tail (default), 2 m/s | 173.9 | 1.4 | 1.5 | 0.8 |
+| SimpleBoundaryLayer, 5 m/s | 173.3 | 0.3 | 1.1 | 2.8 |
+| Louis eq. 15, 5 m/s | 173.4 | 0.3 | 1.2 | 2.4 |
+| Louis eq. 15 with b = 1, 5 m/s | 174.2 | 0.3 | 2.4 | 3.9 |
+| long tail (default), 5 m/s | 175.4 | 0.8 | 3.4 | 4.0 |
+| long tail, $s_{\min} = 10^{-4}$ s⁻¹, 5 m/s | 174.5 | 0.5 | 2.7 | 3.9 |
+| long tail, $s_{\min} = 3\times10^{-3}$ s⁻¹, 5 m/s | 179.6 | 2.8 | 7.4 | 5.0 |
+
+The ceiling column is $H_{\max}$ above, computed from the lowest-level wind of
+each run (with gustiness) and Louis's $b' = 4.7$. The temperature difference
+is in potential temperature.
+
+The runs show four things:
+
+1. **`SimpleBoundaryLayer` disconnects the surface at 2 m/s.** The surface heat
+   flux is zero, and the wind at the lowest level is the full 2 m/s, so the
+   surface exerts no drag either. Every run with Louis's functions keeps the
+   surface connected: it drags on the wind and draws heat from the air. At
+   5 m/s, `SimpleBoundaryLayer` stays connected too.
+2. **Louis's eq. 15 sits on its ceiling at 2 m/s.** It delivers 0.5 W m⁻², which
+   is exactly $H_{\max}$ for its lowest-level wind of 1.0 m/s. The long tail
+   delivers 1.5 W m⁻², about twice what Louis's function could give at its own
+   lowest-level wind (1.3 m/s, ceiling 0.8 W m⁻²), without changing $b$. The
+   ceiling column constrains only this row: at 5 m/s no run is near its surface
+   ceiling, and the surface Richardson number is below about 0.5 in every run
+   with Louis's functions.
+3. **At 5 m/s the inversion aloft, not the surface, limits the flux.** The
+   ordering long tail (3.4 W m⁻²) > Louis's form with $b = 1$ (2.4) > Louis's
+   form with $b = 9.4$ (1.2) is the ordering of the three functions at large
+   $Ri$. Between 950 and 700 hPa, with the shear at its floor, $Ri$ is of order
+   several hundred. There the long tail, $1/(2b'\sqrt{Ri})$, is far larger than
+   Louis's $1/(b'Ri)^2$ even with $b' = 0.5$; the two full functions cross at
+   $Ri \approx 8.3$.
+4. **The surface temperature barely moves, and the shear floor matters more
+   than the stable function.** The surface balances its own emission against
+   the longwave from the air (50 W m⁻²) plus the sensible heat. Each extra
+   W m⁻² of sensible heat therefore warms it by only $1/(4\sigma T_s^3)$, about
+   0.85 K at 175 K. Between 950 and 700 hPa the column holds a 45 K inversion,
+   and the heat must cross it by diffusion, with $K \propto s_{\min}^2$. Tripling
+   $s_{\min}$ to $3\times10^{-3}$ s⁻¹ multiplies $K$ there by about nine. The
+   flux reaching the surface then doubles to 7.4 W m⁻², the surface warms by
+   4 K and the air between 950 and 700 hPa by 6 to 17 K.
+
+The lowest-level temperature shows no step-to-step oscillation in any run, so
+the scheme needs no over-implicit weighting [@kalnay1988time].
+
+This column has no subsidence and no horizontal heat transport below 700 hPa.
+In a GCM those carry heat down as well, so the size of the shear floor's effect
+there is not established by this test.
+
+## Choices {#choices}
+
+| parameter | default | where it comes from |
+|---|---|---|
+| `stable_function` | `'long_tail'` | Louis's eq. 15 caps the heat flux to a cold surface (test, point 2); the long tail matches it near neutral and has no cap |
+| `stability_constant` ($b$) | 9.4 | Louis; $b' = b/2$ |
+| `louis_c_star_momentum`, `louis_c_star_heat` | 7.4, 5.3 | Louis eq. 20 |
+| `neutral_drag_ratio` ($R$) | 0.74 | Louis |
+| `asymptotic_mixing_length` ($\lambda$) | 100 m | Blackadar; Louis |
+| `roughness_length` ($z_0$) | 3.21 × 10⁻⁵ m | as `SimpleBoundaryLayer` |
+| `gustiness` ($w_g$) | 1 m s⁻¹ | keeps calm-air exchange finite; added in quadrature |
+| `minimum_shear` ($s_{\min}$) | 10⁻³ s⁻¹ | gives $K \approx 0.1$ m² s⁻¹ in Earth's free troposphere ($N = 0.01$ s⁻¹); $3\times10^{-3}$ gives about 1 m² s⁻¹ and a 4 K warmer night-side surface in the test |
+| `diffuse` | `'dry_static_energy'` | as `SimpleBoundaryLayer` |
+
+The smaller shear floor is the default because background mixing erodes
+inversions that the resolved flow builds. Raise it where a night-side surface is
+too cold compared with a reference. Gravity, $R_d$, $c_p$, von Kármán's constant,
+the reference pressure and the condensible's latent heat and gas constant come
+from the constants registry, so the scheme runs on any planet profile (the tests
+include Titan).
+
+### Changes from Shijil's original code
+
+- The eq. 24 misprint is corrected.
+- One stable function is used everywhere, with Louis's $b = 9.4$ at the surface
+  as well as in the interior. Shijil used $b = 1$ at the surface. Instead, the
+  long tail removes the ceiling.
+- Shijil's 5 m s⁻¹ floors on the wind and on the wind difference are replaced by a
+  1 m s⁻¹ gustiness and a shear floor in s⁻¹, both added in quadrature. A floor
+  on the wind difference made the background mixing depend on layer thickness,
+  and a 5 m s⁻¹ wind floor overstated calm-air exchange.
+- The surface fluxes are implicit. Shijil's were explicit, with a 200 W m⁻² cap.
+- Heat and moisture use $C^\ast = 5.3$ and the $1/R$ factor.
+- Diffusivities below 10⁻³ m² s⁻¹ are kept rather than set to zero.
+- $\lambda$ is a parameter.
+
+Shijil's original files, thesis notes and the history of these choices are in
+`scripts/experiments/stable_boundary_layer/`.
+
+## References

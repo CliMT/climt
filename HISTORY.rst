@@ -5,6 +5,15 @@ History
 Unreleased
 ----------
 
+* **Added** — ``StableBoundaryLayer``, the boundary layer of Louis (1979) written
+  for climt by Shijil Amin (MS thesis, IISER Pune, 2025). Its stability functions
+  never reach zero, so a cold surface stays coupled to the air where
+  ``SimpleBoundaryLayer`` switches exchange off; use it for night sides and
+  polar winters. Same inputs, outputs and ``surface_fluxes`` modes as
+  ``SimpleBoundaryLayer``. Defaults: a long-tailed stable function (no ceiling
+  on the heat flux to a cold surface), Louis's eq. 24 with its units misprint
+  corrected, 1 m/s gustiness and a 1e-3 s^-1 shear floor. Docs page
+  ``stable_boundary_layer.qmd`` with a TRAPPIST-1e night-side test.
 * **Changed** — climt needs sympl ≥ 0.5.2, which exports ``get_condensible_map``;
   climt imported it from sympl's private ``sympl._core.constants``.
 * **Changed** — Gas molar masses have one value. ``CLIMT_CONSTANTS`` holds

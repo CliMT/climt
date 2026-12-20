@@ -18,6 +18,7 @@ title: "Authors"
 - Raymond Pierrehumbert \<raymond.pierrehumbert@physics.ox.ac.uk\>
 - Dargan Frierson \<dargan@atmos.washington.edu\>
 - Jonathan Mitchell \<jonmitch@ucla.edu\>
+- Shijil Amin (IISER Pune): `StableBoundaryLayer`
 - Suhas D L \<suhasd@iisc.ac.in\>
 - Abel Shibu \<abel.shibu@students.iiserpune.ac.in\>
 - Monali Vadje \<monali.sv4@gmail.com\>
