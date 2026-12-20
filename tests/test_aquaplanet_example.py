@@ -237,3 +237,82 @@ def test_column_day_writes_the_floor_heat_and_profiles(planet, tmp_path):
         assert float(ds["toa_net_flux"][0]) != float(ds["toa_net_flux"][1])
         if planet == "titan":
             assert float(ds["ocean_freezing_floor_heat_flux"].max()) == 0.0
+
+
+def test_figure_from_minimal_files(tmp_path):
+    from examples.aquaplanet.figure import figure
+
+    days = np.array([1, 2], dtype=int)
+    pressure = np.array([1000.0, 500.0, 100.0], dtype=float)
+    lat = np.array([-60.0, -20.0, 20.0, 60.0], dtype=float)
+
+    for planet in ("earth", "titan", "trappist1e"):
+        for mode in ("column", "gcm"):
+            t_prof = np.broadcast_to(np.array([280.0, 250.0, 210.0]), (2, 3)).copy()
+            q_prof = np.broadcast_to(np.array([1e-2, 2e-3, 1e-5]), (2, 3)).copy()
+            u_prof = np.zeros((2, 3), dtype=float)
+            c_prof = np.full((2, 3), 0.2, dtype=float)
+            coords = {
+                "day": days,
+                "pressure": ("pressure", pressure, {"units": "hPa"}),
+            }
+            data_vars = {
+                "air_temperature": (("day", "pressure"), t_prof, {"units": "K"}),
+                "specific_humidity": (("day", "pressure"), q_prof, {"units": "kg/kg"}),
+                "eastward_wind": (("day", "pressure"), u_prof, {"units": "m s^-1"}),
+                "cloud_area_fraction_in_atmosphere_layer": (
+                    ("day", "pressure"),
+                    c_prof,
+                    {"units": "1"},
+                ),
+                "surface_temperature": (("day",), np.array([285.0, 285.0]), {"units": "K"}),
+                "toa_net_flux": (("day",), np.array([0.0, 0.0]), {"units": "W m^-2"}),
+                "convective_precipitation_rate": (
+                    ("day",),
+                    np.array([1e-8, 1e-8]),
+                    {"units": "m s^-1"},
+                ),
+                "stratiform_precipitation_rate": (
+                    ("day",),
+                    np.array([1e-8, 1e-8]),
+                    {"units": "m s^-1"},
+                ),
+                "ocean_freezing_floor_heat_flux": (
+                    ("day",),
+                    np.array([0.0, 0.0] if planet == "titan" else [5.0, 5.0]),
+                    {"units": "W m^-2"},
+                ),
+            }
+            if mode == "gcm":
+                coords["lat"] = ("lat", lat, {"units": "degrees_north"})
+                zonal_u = np.broadcast_to(
+                    np.array([[-5.0, 10.0, 10.0, -5.0]] * 3), (2, 3, 4)
+                ).copy()
+                data_vars["eastward_wind_zonal_mean"] = (
+                    ("day", "pressure", "lat"),
+                    zonal_u,
+                    {"units": "m s^-1"},
+                )
+                data_vars["air_temperature_zonal_mean"] = (
+                    ("day", "pressure", "lat"),
+                    np.broadcast_to(t_prof[:, :, None], (2, 3, 4)).copy(),
+                    {"units": "K"},
+                )
+                data_vars["specific_humidity_zonal_mean"] = (
+                    ("day", "pressure", "lat"),
+                    np.broadcast_to(q_prof[:, :, None], (2, 3, 4)).copy(),
+                    {"units": "kg/kg"},
+                )
+                data_vars["cloud_area_fraction_in_atmosphere_layer_zonal_mean"] = (
+                    ("day", "pressure", "lat"),
+                    np.broadcast_to(c_prof[:, :, None], (2, 3, 4)).copy(),
+                    {"units": "1"},
+                )
+            ds = xr.Dataset(data_vars, coords=coords)
+            ds.attrs.update(planet=planet, mode=mode, days=2, dt_minutes=30.0)
+            ds.to_netcdf(tmp_path / f"{planet}_{mode}.nc")
+
+    out_png = tmp_path / "f.png"
+    figure(str(tmp_path), str(out_png))
+    assert out_png.is_file()
+    assert out_png.stat().st_size > 0
