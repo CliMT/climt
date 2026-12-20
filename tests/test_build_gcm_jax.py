@@ -24,7 +24,12 @@ _FLOOR = {
 
 @pytest.fixture(autouse=True)
 def dataarray_backend():
+    prev = sympl.get_backend()
     sympl.set_backend(sympl.DataArrayBackend())
+    try:
+        yield
+    finally:
+        sympl.set_backend(prev)
 
 
 def _slab_ocean(planet):
@@ -354,14 +359,18 @@ def test_gfs_tendency_plans_use_tendency_units():
     specs["passive_tracer"] = ArraySpec("", ("mid_levels", "lat", "lon"), (n_lev, n_lat, n_lon))
 
     backend = climt.UnytBackend()
+    prev = sympl.get_backend()
     sympl.set_backend(backend)
-    _, _, tend_plans = _build_gfs_plans(
-        specs,
-        gfs_specs,
-        ("eastward_wind", "air_temperature", "specific_humidity", "passive_tracer"),
-        tracer_names,
-        backend,
-    )
+    try:
+        _, _, tend_plans = _build_gfs_plans(
+            specs,
+            gfs_specs,
+            ("eastward_wind", "air_temperature", "specific_humidity", "passive_tracer"),
+            tracer_names,
+            backend,
+        )
+    finally:
+        sympl.set_backend(prev)
     assert set(tend_plans) == {
         "eastward_wind",
         "air_temperature",

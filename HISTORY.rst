@@ -55,11 +55,10 @@ Unreleased
   sympl constants; ``titan.toml`` dry air updated to N2 + 0.1% H2
   (27.99 g/mol, 297.05 J/kg/K) and ``trappist1e.toml`` populated with THAI Hab1
   composition.
-* **Fixed** — ``bulk_fluxes``, ``bulk_flux_derivatives``, and ``CodronOcean``
-  follow the active condensible (e.g. Titan's liquid methane density, heat
-  capacity, latent heat, and saturation curve) while keeping water bit-identical;
-  ``SimCloud``'s JAX path refuses non-water condensibles with
-  ``NotImplementedError``.
+* **Fixed** — ``bulk_fluxes``, ``bulk_flux_derivatives``, ``CodronOcean``, and
+  ``SimCloud`` (both NumPy and JAX paths) follow the active condensible (e.g.
+  Titan's liquid methane density, heat capacity, latent heat, and
+  Rankine–Kirchhoff saturation curve) while keeping water bit-identical.
 * **Added** — ``StableBoundaryLayer``, the boundary layer of Louis (1979) written
   for climt by Shijil Amin (MS thesis, IISER Pune, 2025). Its stability functions
   never reach zero, so a cold surface stays coupled to the air where

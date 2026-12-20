@@ -399,4 +399,55 @@ Gated: start only when the numba CORK GCM runs of the three-planet plan's Task 9
 
 ## Log
 
-(Task 8's commit hash, rulings, the cost numbers of Task 7 and the table of Task 11 go here.)
+### Task 8 — `gfs_dynamical_core` (`feature/pure-step`)
+
+Worktree: `/Users/joymonteiro/github/gfs_dynamical_core/.worktrees/pure-step`, branch `feature/pure-step` (base `68db8a8`). Pending Joy's confirmation before push/tag.
+
+| Commit | Summary |
+|---|---|
+| `d61b174` | Add pure-step JAX entry points (`GFSSetup`, `gfs_setup`, `gfs_step`) |
+| `fece38c` | Bump `gfs_dynamical_core` version to `0.3.6` |
+| `bb48000` | Fix round 1: unit conversion in `get_tracer_input_properties` and `KeyError` on unknown tracer tendencies |
+| `9db010f` | Fix `air_pressure_on_interface_levels` orientation (`_real(pd.pk)`, bottom-to-top) and wire `number_of_damped_levels` + `damping_timescale` through `gfs_setup` & `GFSDynamicsJAX.__init__` |
+| `fd9e2f1` | Check `_gfs_input_properties` and `tracer_props` (concrete dims) before `self.input_properties` when transposing tendencies in `GFSDynamicsJAX.array_call` |
+| `d79523c` | Pass `_gfs_output_properties` and `_gfs_input_properties` to `restore_data_arrays_with_properties` in `GFSDynamicsJAX.__call__` to prevent physics alias (`p_int`) and wildcard-dim collisions |
+
+### Task 7 — Apples-to-Apples Column Benchmark (`benchmarks/results/jax_column_build.json`)
+
+Measured at commit `37b86d56` on Darwin arm64 (11 cores), Python 3.11.18, JAX 0.10.1 (CPU), jaxlib 0.10.1, numba 0.68.1 (`threads=1`, `dt=10 min`, `forward_steps=144`, `gradient_steps=720`, `outputs=["surface_temperature"]`, `output_every=6`, `numba_warmup_steps=12`, `numba_run_steps=144`).
+
+| Planet | `f1` compile (s) | `f1` run (s) | `f144` compile (s) | `f144` run (s) | `grad720` compile (s) | `grad720` run (s) | JAX (ms/step) | numba (ms/step) | Speedup (numba/JAX) |
+|---|---|---|---|---|---|---|---|---|---|
+| `earth` | 1.836 | 0.000589 | 1.811 | 0.020305 | 19.131 | 0.813077 | 0.1410 | 0.7963 | 5.65x |
+| `trappist1e` | 1.303 | 0.000572 | 1.613 | 0.018101 | 16.381 | 0.682129 | 0.1257 | 1.4953 | 11.90x |
+| `titan` | 1.559 | 0.000495 | 1.513 | 0.016763 | 16.218 | 0.491220 | 0.1164 | 0.6896 | 5.92x |
+
+### Task 6 — CORK 100 / 200 / 300-Step Drift (JAX vs numba reference)
+
+Max relative differences across 100, 200, and 300 steps:
+
+| Planet | 100 steps | 200 steps | 300 steps | 300/100 ratio |
+|---|---|---|---|---|
+| `earth` | `3.184e-10` | `2.623e-10` | `4.980e-10` | 1.56x |
+| `trappist1e` | `3.695e-11` | `2.007e-11` | `1.876e-11` | 0.51x |
+| `titan` | `1.524e-10` | `1.524e-10` | `1.524e-10` | 1.00x |
+
+### Controller Rulings
+
+- **Cross-task interface (`schedule.py` labels):** `labels(components)` assigns unique labels (`ClassName`, `ClassName_2`, ...) across all groups and surface together to prevent parameter-key collisions in `model.params`.
+- **Cross-task interface (`RawSurface` step timing & closure):** `boundary(step_index)` matches end-of-step time `t0 + (step_index + 1) * dt` (matching `CoupledSurface._window`); `test_raw_surface_matches_coupled_surface` compares closure against `coupled_surface.last_closure`.
+- **Cross-task interface (`JaxColumnModel` API):** `model.run(...)` returns `RunResult` and `model.to_state()` returns sympl state (matching numba `ColumnModel`); `run_function` accepts `(state, params, carry=None)` so both 2-arg and 3-arg `jax.vmap(f, in_axes=(None, 0, None))` work.
+- **Cross-task interface (`gfs_dynamical_core` worktree):** Task 8 used `~/github/gfs_dynamical_core/.worktrees/pure-step` without touching dirty files in the main checkout; push/tag deferred pending Joy's confirmation.
+- **Task 2 (`test_column_model.py` & invalid wrappers):** Replaced the obsolete `UpdateFrequencyWrapper` refusal test with `sympl.ScalingWrapper`; `translate` refuses `TimeDifferencingWrapper(UpdateFrequencyWrapper(...))`, nested `UpdateFrequencyWrapper`, and mismatched inner kinds.
+- **Task 2 (`demo_state` T/q profiles):** Initialized realistic planet T/q profiles (Earth/TRAPPIST-1e and Titan) so all three planets stay within CORK table bounds and exercise moist physics/convection over 300–720 steps.
+- **Task 6 (`SimCloud` Titan, `trappist1e` `cork=False`):** Kept the `simcloud/kernels_jax.py` fix for `is_water=False` (Rankine–Kirchhoff saturation); accepted `dt=5 min` for `trappist1e` `cork=False` (300 steps) because `dt=10 min` without radiation blows up in the numba reference itself at step 37.
+- **Task 7 (5-day gradient FD check):** Accepted `jax.jvp` (`rtol=1e-8`) + float64 rounding floor `10*eps*|loss0|/(2*h)` + `rel_step=1e-7` fallback for the 25 rounding-limited (0.4–5.4 ULP of ~290 K) and 2 branch-crossing (`CPD`, `RD`) parameters; all 71/71 parameters per planet verified exact against `jax.jvp` (`2.9e-14..4.0e-10`).
+- **Task 9 pre-check / Task 8 upstream fixes:** Fixed inverted `air_pressure_on_interface_levels` (`_real(pd.pk)` bottom-to-top); wired `number_of_damped_levels` and `damping_timescale` through `gfs_setup`/`GFSDynamicsJAX.__init__`; enforced `n_lon == 2 * n_lat - 1` for native s2fft GL grids; kept `steppers=()` in `build_gcm` signature and refused non-empty values with `CompileError`.
+- **Task 9 (`test_one_gcm_step_matches_one_sympl_step`):** Asserted 53/55 fields to `rtol=1e-10` and allowed `atol=1e-9` for the two CORK SW heating diagnostics (`air_temperature_tendency_from_shortwave`, `air_temperature_tendency_from_shortwave_per_band`; measured diff `2.8e-10`, matching `test_column_model_jax.py`).
+- **Demo run length (Joy):** Adjusted from ~30 days to **200 days** to demonstrate stability; Giri will run full production integrations.
+- **Final whole-branch review fix wave:** Fixed Titan `_romps_lcl` 200 K floor in `simcloud/kernels_jax.py` (using `200.0 if c.is_water else 1.0`) with stratocumulus inversion parity test; restored `sympl` backend in `test_build_gcm_jax.py`; removed obsolete `SimCloud` JAX refusal note in `HISTORY.rst`; made `test_simcloud_jax_follows_methane` unconditional; populated this `## Log`; chunked `examples/aquaplanet/run.py` JAX daily runs into hourly `OCEAN_INTERVAL` windows (24x peak buffer reduction).
+
+### Task 11 — Gate Status
+
+- Blocked on missing numba reference files: `{planet}_gcm_cork.nc` are absent in `debug_data/aquaplanet/`.
+- 200-day JAX column stability runs completed in 24 s total; 200-day JAX GCM stability runs are queued next.

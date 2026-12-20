@@ -240,6 +240,9 @@ def run(
             dt_minutes = PLANETS[planet].timestep_minutes
     dt = _validate_inputs(planet, mode, days, dt_minutes, radiation, backend)
     steps_per_day = int(DAY // dt)
+    steps_per_chunk = int(OCEAN_INTERVAL // dt)
+    chunks_per_day = steps_per_day // steps_per_chunk
+    assert steps_per_chunk * chunks_per_day == steps_per_day
     if nx is None:
         nx = 2 * ny - 1 if backend == "jax" else 80
 
@@ -378,46 +381,56 @@ def run(
             scal_sum = {name: 0.0 for name in scalars}
 
             if jax_model is not None:
-                res = jax_model.run(steps_per_day, outputs=jax_outputs, output_every=1)
-                for guard in ("air_temperature", "surface_temperature", "eastward_wind"):
-                    if guard in res.arrays and not np.all(np.isfinite(res.arrays[guard])):
-                        raise FloatingPointError(
-                            f"{planet} ({mode}) went non-finite on day {day + 1} "
-                            f"(dt={dt_minutes} min, field={guard})"
-                        )
-                for name in PROFILE_FIELDS:
-                    mean_arr = np.mean(np.asarray(res.arrays[name], dtype=float), axis=0)
-                    arr = _array_in_units(
-                        mean_arr, jax_model.specs[name], ("mid_levels", "lat", "lon")
-                    )
-                    zonal, gmean = _zonal_and_global(arr, weights)
-                    prof_g_sum[name] = gmean
-                    if mode == "gcm":
-                        prof_z_sum[name] = zonal
-                for name in SCALAR_FIELDS:
-                    if name in res.arrays:
-                        units = "m s^-1" if "precipitation_rate" in name else None
-                        mean_arr = np.mean(np.asarray(res.arrays[name], dtype=float), axis=0)
+                # Chunk each day into hourly windows (OCEAN_INTERVAL) so peak output
+                # buffer memory stays bounded while keeping exact step-by-step daily
+                # means and per-step finiteness checks across the entire day.
+                for _ in range(chunks_per_day):
+                    res = jax_model.run(steps_per_chunk, outputs=jax_outputs, output_every=1)
+                    for guard in ("air_temperature", "surface_temperature", "eastward_wind"):
+                        if guard in res.arrays and not np.all(np.isfinite(res.arrays[guard])):
+                            raise FloatingPointError(
+                                f"{planet} ({mode}) went non-finite on day {day + 1} "
+                                f"(dt={dt_minutes} min, field={guard})"
+                            )
+                    for name in PROFILE_FIELDS:
+                        chunk_sum = np.sum(np.asarray(res.arrays[name], dtype=float), axis=0)
                         arr = _array_in_units(
-                            mean_arr, jax_model.specs[name], ("lat", "lon"), units=units
+                            chunk_sum, jax_model.specs[name], ("mid_levels", "lat", "lon")
                         )
-                        _, gmean = _zonal_and_global(arr, weights)
-                        scal_sum[name] = float(gmean)
-                toa_terms = {}
-                for name in _TOA_FIELDS:
-                    mean_arr = np.mean(np.asarray(res.arrays[name], dtype=float), axis=0)
-                    toa_terms[name] = _array_in_units(
-                        mean_arr, jax_model.specs[name], ("interface_levels", "lat", "lon")
-                    )[-1]
-                toa = (
-                    toa_terms["downwelling_shortwave_flux_in_air"]
-                    - toa_terms["upwelling_shortwave_flux_in_air"]
-                ) + (
-                    toa_terms["downwelling_longwave_flux_in_air"]
-                    - toa_terms["upwelling_longwave_flux_in_air"]
-                )
-                _, toa_gmean = _zonal_and_global(toa, weights)
-                scal_sum["toa_net_flux"] = float(toa_gmean)
+                        zonal, gmean = _zonal_and_global(arr, weights)
+                        prof_g_sum[name] += gmean
+                        if mode == "gcm":
+                            prof_z_sum[name] += zonal
+                    for name in SCALAR_FIELDS:
+                        if name in res.arrays:
+                            units = "m s^-1" if "precipitation_rate" in name else None
+                            chunk_sum = np.sum(np.asarray(res.arrays[name], dtype=float), axis=0)
+                            arr = _array_in_units(
+                                chunk_sum, jax_model.specs[name], ("lat", "lon"), units=units
+                            )
+                            _, gmean = _zonal_and_global(arr, weights)
+                            scal_sum[name] += float(gmean)
+                    toa_terms = {}
+                    for name in _TOA_FIELDS:
+                        chunk_sum = np.sum(np.asarray(res.arrays[name], dtype=float), axis=0)
+                        toa_terms[name] = _array_in_units(
+                            chunk_sum, jax_model.specs[name], ("interface_levels", "lat", "lon")
+                        )[-1]
+                    toa = (
+                        toa_terms["downwelling_shortwave_flux_in_air"]
+                        - toa_terms["upwelling_shortwave_flux_in_air"]
+                    ) + (
+                        toa_terms["downwelling_longwave_flux_in_air"]
+                        - toa_terms["upwelling_longwave_flux_in_air"]
+                    )
+                    _, toa_gmean = _zonal_and_global(toa, weights)
+                    scal_sum["toa_net_flux"] += float(toa_gmean)
+                for name in PROFILE_FIELDS:
+                    prof_g_sum[name] /= steps_per_day
+                    if mode == "gcm":
+                        prof_z_sum[name] /= steps_per_day
+                for name in scalars:
+                    scal_sum[name] /= steps_per_day
             else:
                 for step in range(steps_per_day):
                     radiative_methane(state)

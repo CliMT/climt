@@ -138,7 +138,8 @@ def _gamma_moist(T, pres, c):
 def _romps_lcl(t_s, rh_s, q_s, ps, c):
     """Romps (2017) lifting condensation level of surface air, per column:
     (T_lcl in K, z_lcl in m above the surface, p_lcl in Pa)."""
-    t_s = jnp.maximum(t_s, 200.0)
+    # 200 K is the water guard; for another condensible only 0 K is guarded.
+    t_s = jnp.maximum(t_s, 200.0 if c.is_water else 1.0)
     rh_s = jnp.maximum(rh_s, 1e-4)
     rm_s = (1.0 - q_s) * c.Rd + q_s * c.Rv
     cpm_s = (1.0 - q_s) * c.Cpd + q_s * c.c_pv
