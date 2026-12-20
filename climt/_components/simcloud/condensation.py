@@ -60,7 +60,9 @@ class HuangCondensation(Stepper):
 
     The ice melts on its way down. Each layer warmer than the condensible's
     freezing temperature melts as much of the falling ice as it can without
-    cooling below that temperature, and pays the latent heat of fusion.
+    cooling below that temperature, and pays the latent heat of fusion,
+    before it condenses its own excess vapour (so the cooling cannot leave it
+    supersaturated).
     Ice that is still frozen at the bottom of the column is melted by the
     lowest layer, standing in for the surface. Every kilogram of
     precipitation therefore leaves the column as liquid, and the column gains
@@ -243,6 +245,14 @@ def _condensation_kernel(T, q, p, p_int, params):
         for k in range(nlev - 1, -1, -1):          # top of the column down
             dp = p_int[k, i] - p_int[k + 1, i]
             T_k = T[k, i]
+
+            # the ice falling in melts first, cooling the layer no further
+            # than freezing; the layer then condenses at its cooled temperature
+            if ice > 0.0 and T_k > params.T_freeze:
+                melt = min(ice, params.Cpd * (T_k - params.T_freeze) * dp / (params.g * params.Lf))
+                T_k = T_k - params.Lf * params.g * melt / (params.Cpd * dp)
+                ice -= melt
+
             q_sat_k, dqsat_dT = _huang_q_sat_and_slope(T_k, p[k, i], params)
             if q[k, i] > q_sat_k:
                 f_liq = min(max((T_k - params.T_min) / (params.T_max - params.T_min), 0.0), 1.0)
@@ -255,12 +265,6 @@ def _condensation_kernel(T, q, p, p_int, params):
                 condensed = condensed_q * dp / params.g
                 col_precip += condensed
                 ice += (1.0 - f_liq) * condensed
-
-            # melt falling ice, cooling the layer no further than freezing
-            if ice > 0.0 and T_k > params.T_freeze:
-                melt = min(ice, params.Cpd * (T_k - params.T_freeze) * dp / (params.g * params.Lf))
-                T_k = T_k - params.Lf * params.g * melt / (params.Cpd * dp)
-                ice -= melt
             new_T[k, i] = T_k
 
         if ice > 0.0:   # still frozen at the ground: the lowest layer melts it
