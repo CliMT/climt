@@ -82,3 +82,17 @@ def emanuel_loss(component, state, timestep):
         return jnp.sum(tendency ** 2)
 
     return loss
+
+
+def directional_fd_check(loss, x, h, rtol=1e-5, seed=0):
+    """Assert jax.grad(loss)(x) . v matches central finite difference along a random direction v."""
+    import jax
+    import jax.numpy as jnp
+
+    x_arr = jnp.asarray(x, dtype=jnp.float64)
+    rng = np.random.default_rng(seed)
+    v = jnp.asarray(rng.standard_normal(x_arr.shape), dtype=jnp.float64)
+    grad = jax.grad(loss)(x_arr)
+    directional = float(jnp.sum(grad * v))
+    fd = float((loss(x_arr + h * v) - loss(x_arr - h * v)) / (2.0 * h))
+    np.testing.assert_allclose(directional, fd, rtol=rtol)

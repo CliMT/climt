@@ -5,6 +5,8 @@ History
 Unreleased
 ----------
 
+* **Added** — JAX batched tridiagonal solver ``solve_tridiagonal_jax`` in
+  ``climt._core.tridiagonal_jax`` (Thomas algorithm via ``jax.lax.scan``).
 * **Added** — ``StableBoundaryLayer``, the boundary layer of Louis (1979) written
   for climt by Shijil Amin (MS thesis, IISER Pune, 2025). Its stability functions
   never reach zero, so a cold surface stays coupled to the air where
