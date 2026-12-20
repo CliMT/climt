@@ -72,8 +72,6 @@ T_STRAT_1HPA = 170.0
 SPECTRAL_DIR = os.environ.get(
     "TITAN_SOCRATES_DIR",
     os.path.expanduser("~/github/other_libs/socrates_2511/examples/titan"))
-H2_MOLE_FRACTION = 1.0e-3
-N2_MOLE_FRACTION = 1.0 - H2_MOLE_FRACTION
 
 TITAN_DAY = timedelta(seconds=2 * np.pi / 4.56e-6)   # 15.95 Earth days
 
@@ -81,15 +79,9 @@ REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 
 
 def set_titan_constants():
-    # The profile makes methane sympl's condensible, so GFS's virtual
-    # temperature and moist cp (the *_vapor_phase constants) are methane's.
+    # The profile sets dry air (N2 + 0.1% H2), [composition] (N2 0.999, H2 0.001),
+    # and methane as sympl's condensible.
     climt.load_atmospheric_properties("titan")
-    # The profile's dry air is N2 with 5% CH4 mixed in (27.4 g/mol), right for a
-    # dry column with premixed methane. Here methane is the tracer, so dry air is
-    # what is left: N2 with 0.1% H2.
-    m_dry = N2_MOLE_FRACTION * 28.0134 + H2_MOLE_FRACTION * 2.01588
-    set_constant("molar_mass_of_dry_air", m_dry, "g/mol")
-    set_constant("gas_constant_of_dry_air", 8314.462618 / m_dry, "J/kg/K")
     set_constant("stellar_irradiance", SOLAR_CONSTANT_AT_TITAN, "W m^-2")
 
 
@@ -138,8 +130,6 @@ def initialise(state, surface_rh):
                  "surface_albedo_for_direct_near_infrared",
                  "surface_albedo_for_diffuse_near_infrared"):
         state[name].values[...] = SURFACE_ALBEDO
-    state["mole_fraction_of_nitrogen_in_air"].values[...] = N2_MOLE_FRACTION
-    state["mole_fraction_of_hydrogen_in_air"].values[...] = H2_MOLE_FRACTION
     state["surface_longwave_emissivity"].values[...] = 1.0
 
     p = state["air_pressure"].values
