@@ -6,6 +6,7 @@ import sys
 
 import numpy as np
 import pytest
+import xarray as xr
 from sympl import AdamsBashforth, get_constant
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -197,7 +198,7 @@ def test_one_column_step_is_finite(planet):
     state = make_state(p, grid, physics, surface)
     state.update(surface.prime(state, recompute=True))
 
-    stepper = AdamsBashforth(physics)
+    stepper = AdamsBashforth(*physics)
     dt = timedelta(minutes=30)
     radiative_methane(state)
     diagnostics, new_state = stepper(state, dt)
@@ -212,3 +213,25 @@ def test_one_column_step_is_finite(planet):
         arr = np.asarray(field.values)
         if np.issubdtype(arr.dtype, np.floating):
             assert np.all(np.isfinite(arr)), f"{planet}: non-finite field {name}"
+
+
+def test_time_step_must_divide_the_hour(tmp_path):
+    from examples.aquaplanet.run import run
+
+    with pytest.raises(ValueError, match="divide"):
+        run("earth", "column", days=1, dt_minutes=7, out=str(tmp_path))
+
+
+@pytest.mark.parametrize("planet", ["earth", "titan", "trappist1e"])
+def test_column_day_writes_the_floor_heat_and_profiles(planet, tmp_path):
+    from examples.aquaplanet.run import run
+
+    path = run(planet, "column", days=1, dt_minutes=30, out=str(tmp_path))
+    assert path.endswith(f"{planet}_column.nc")
+    with xr.open_dataset(path) as ds:
+        assert "ocean_freezing_floor_heat_flux" in ds
+        assert ds["air_temperature"].dims == ("day", "pressure")
+        assert np.isfinite(ds["air_temperature"]).all()
+        assert np.isfinite(ds["ocean_freezing_floor_heat_flux"]).all()
+        if planet == "titan":
+            assert float(ds["ocean_freezing_floor_heat_flux"].max()) == 0.0
