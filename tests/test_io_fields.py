@@ -159,3 +159,20 @@ def test_snapshot_applies_levels_and_reduce():
     np.testing.assert_allclose(out["air_temperature"], np.full(10, 7.0))
     assert a.output_specs(specs)["air_temperature"].dims == ("mid_levels",)
     assert a.cell_methods() == "area: mean"
+
+
+@pytest.mark.parametrize("pos", [0, 1, 2])
+def test_pressure_levels_level_axis_anywhere(pos):
+    p = GRID["air_pressure"].values
+    field = 3.0 * np.log(p) + 1.0
+    base = np.moveaxis(field, 0, pos)
+    pp = np.moveaxis(p, 0, pos)
+    dims = list(("lat", "lon")); dims.insert(pos, "mid_levels")
+    shape = pp.shape
+    spec = ArraySpec("K", tuple(dims), shape)
+    specs = {"air_pressure": ArraySpec("Pa", tuple(dims), shape)}
+    out, ospec = PressureLevels([85000.0, 30000.0]).apply(base, spec, {"air_pressure": pp}, specs, np)
+    assert ospec.dims == tuple("plev" if d == "mid_levels" else d for d in dims)
+    assert out.shape == ospec.shape
+    ref = 3.0 * np.log([85000.0, 30000.0]).reshape(2, 1, 1) + 1.0 + 0 * field[:2]
+    np.testing.assert_allclose(out, np.moveaxis(ref, 0, pos), rtol=1e-12)

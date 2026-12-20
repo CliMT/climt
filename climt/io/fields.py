@@ -45,8 +45,14 @@ class PressureLevels:
     def cell_methods(self):
         return ""
 
-    def bind(self, air_pressure, axis=0):
-        """Record whether pressure decreases or increases along ``mid_levels``."""
+    def bind(self, air_pressure, spec=None, axis=None):
+        """Record whether pressure decreases or increases along ``mid_levels``.
+
+        Call with a concrete array before tracing, giving the level axis either as
+        ``bind(air_pressure, specs["air_pressure"])`` (an ArraySpec; the axis is
+        ``spec.dims.index("mid_levels")``) or as ``bind(air_pressure, axis=n)``."""
+        if axis is None:
+            axis = spec.dims.index("mid_levels") if spec is not None else 0
         d = np.diff(np.log(np.asarray(air_pressure, dtype=float)), axis=axis)
         if np.all(d < 0):
             self._decreasing = True
@@ -67,10 +73,12 @@ class PressureLevels:
         if "mid_levels" not in spec.dims:
             return array, spec
         if self._decreasing is None:
-            self.bind(fields["air_pressure"])
+            self.bind(fields["air_pressure"], specs.get("air_pressure", spec))
         axis = spec.dims.index("mid_levels")
+        pdims = specs["air_pressure"].dims if "air_pressure" in specs else spec.dims
         v = xp.moveaxis(xp.asarray(array, dtype=xp.float64), axis, 0)
-        lp = xp.log(xp.asarray(fields["air_pressure"], dtype=xp.float64))
+        lp = xp.moveaxis(xp.log(xp.asarray(fields["air_pressure"], dtype=xp.float64)),
+                         pdims.index("mid_levels"), 0)
         if self._decreasing:
             lp, v = xp.flip(lp, axis=0), xp.flip(v, axis=0)
         n = lp.shape[0]
