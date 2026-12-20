@@ -12,6 +12,7 @@ omitted from :func:`open_run`.
 """
 import json
 import os
+import shutil
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -126,12 +127,14 @@ class RunStore:
         self._pending[group]["last"] = self._seconds(time)
 
     # -- tables ----------------------------------------------------------
-    def append_table(self, group, df):
+    def append_table(self, group, df, time=None):
         entry = self._pending.setdefault(group, {"emits": 0, "last": 0.0})
         d = self.root / group
         d.mkdir(parents=True, exist_ok=True)
         df.to_parquet(d / f"part-{entry['emits']:04d}.parquet")
         entry["emits"] += 1
+        if time is not None:
+            entry["last"] = self._seconds(time)
 
     # -- commit ------------------------------------------------------------
     def commit(self):
@@ -152,8 +155,10 @@ class RunStore:
         """Cut every zarr group and parquet directory back to ``run.json``."""
         zpath = self.root / _ZARR
         for group in _zarr_groups(zpath):
-            n = self._committed.get(group, {}).get("emits", 0)
-            _resize_group(zpath, group, n)
+            if group not in self._committed:
+                shutil.rmtree(zpath / group)
+            else:
+                _resize_group(zpath, group, self._committed[group]["emits"])
         for group, entry in self._committed.items():
             d = self.root / group
             if d.is_dir():
@@ -162,8 +167,7 @@ class RunStore:
                         p.unlink()
         for d in self.root.iterdir():
             if d.is_dir() and d.name != _ZARR and d.name not in self._committed:
-                for p in d.glob("part-*.parquet"):
-                    p.unlink()
+                shutil.rmtree(d)
         self._pending = {g: dict(v) for g, v in self._committed.items()}
 
 

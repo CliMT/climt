@@ -142,11 +142,8 @@ def test_scalars_share_a_chunk(tmp_path):
 
 @pytest.mark.parametrize("fmt", [2, 3])
 def test_zarr_2_and_3_layouts(tmp_path, fmt):
-    try:
-        s = RunStore(tmp_path, ("sig",), T0, "datetime", zarr_format=fmt)
-        emit(s, 2)
-    except Exception as e:  # installed zarr cannot write this format
-        pytest.skip(f"zarr_format={fmt} unsupported: {e}")
+    s = RunStore(tmp_path, ("sig",), T0, "datetime", zarr_format=fmt)
+    emit(s, 2)
     emit(s, 3)
     s.commit()
     emit(s, 4)
@@ -158,3 +155,27 @@ def test_zarr_2_and_3_layouts(tmp_path, fmt):
     g = zarr.open_group(str(tmp_path / "output.zarr"), mode="r", path="g")
     assert g["time"].shape[0] == 2
     assert g.metadata.zarr_format == fmt
+
+
+def test_resume_after_crash_in_first_emit_of_a_group(tmp_path):
+    s = RunStore(tmp_path, ("sig",), T0, "datetime")
+    emit(s, 2, group="g")
+    s.commit()
+    emit(s, 2, group="h")                       # first emit of h, never committed
+    s.append_table("t", pd.DataFrame({"x": [1]}))
+    r = RunStore.open(tmp_path)
+    r.truncate_to_commit()
+    assert not (tmp_path / "output.zarr" / "h").exists()
+    assert not (tmp_path / "t").exists()
+    emit(r, 2, group="h")
+    r.commit()
+    out = open_run(tmp_path)
+    assert out["h"].sizes["time"] == 1 and out["g"].sizes["time"] == 1
+
+
+def test_table_last_emit_time_recorded(tmp_path):
+    s = RunStore(tmp_path, ("sig",), T0, "datetime")
+    s.append_table("t", pd.DataFrame({"x": [1]}), time=datetime(2000, 1, 3))
+    s.commit()
+    meta = json.loads((tmp_path / "run.json").read_text())
+    assert meta["groups"]["t"]["last"] == 2 * 86400.0
