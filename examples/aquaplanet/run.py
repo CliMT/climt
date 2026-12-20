@@ -115,8 +115,8 @@ def _zonal_and_global(arr: np.ndarray, weights: np.ndarray) -> tuple[np.ndarray,
 def run(
     planet: str,
     mode: str,
-    days: int,
-    dt_minutes: float,
+    days: int | None = None,
+    dt_minutes: float | None = None,
     out: str = DEFAULT_OUT,
     nx: int = 80,
     ny: int = 40,
@@ -125,6 +125,11 @@ def run(
     radiation: str = "socrates",
 ) -> str:
     """Run one planet in column or GCM mode and write daily means to netCDF."""
+    if planet in PLANETS:
+        if days is None:
+            days = PLANETS[planet].days
+        if dt_minutes is None:
+            dt_minutes = PLANETS[planet].timestep_minutes
     dt = _validate_inputs(planet, mode, days, dt_minutes, radiation)
     steps_per_day = int(DAY // dt)
 
@@ -290,8 +295,8 @@ def main(argv: list[str] | None = None) -> None:
     )
     parser.add_argument("--planet", required=True, choices=tuple(PLANETS))
     parser.add_argument("--mode", required=True, choices=MODES)
-    parser.add_argument("--days", type=int, required=True)
-    parser.add_argument("--dt", type=float, required=True, dest="dt_minutes")
+    parser.add_argument("--days", type=int, default=None)
+    parser.add_argument("--dt", type=float, default=None, dest="dt_minutes")
     parser.add_argument("--radiation", default="socrates", choices=RADIATION)
     parser.add_argument("--out", default=DEFAULT_OUT)
     parser.add_argument("--nx", type=int, default=80)

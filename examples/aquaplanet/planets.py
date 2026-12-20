@@ -94,6 +94,8 @@ class Planet:
     floor: float
     substellar: bool
     initial_surface_temperature: float
+    timestep_minutes: float
+    days: int
 
 
 PLANETS: dict[str, Planet] = {
@@ -113,6 +115,8 @@ PLANETS: dict[str, Planet] = {
         floor=271.35,
         substellar=False,
         initial_surface_temperature=288.0,
+        timestep_minutes=5.0,
+        days=730,
     ),
     "titan": Planet(
         profile="titan",
@@ -130,6 +134,8 @@ PLANETS: dict[str, Planet] = {
         floor=80.0,
         substellar=False,
         initial_surface_temperature=93.65,
+        timestep_minutes=30.0,
+        days=730,
     ),
     "trappist1e": Planet(
         profile="trappist1e",
@@ -147,6 +153,8 @@ PLANETS: dict[str, Planet] = {
         floor=271.35,
         substellar=True,
         initial_surface_temperature=280.0,
+        timestep_minutes=15.0,
+        days=730,
     ),
 }
 

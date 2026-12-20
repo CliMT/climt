@@ -460,3 +460,45 @@ Add the six CORK runs to `run_all.sh` after the six SOCRATES runs, same time ste
 - Task 2: Ruling: CodronOcean reads `density_of_liquid_phase` and `heat_capacity_of_liquid_phase` from the constants registry when the active condensible is not water, rather than taking `sea_water_density`/`sea_water_heat_capacity` constructor kwargs - commit `e874767f` removed those constructor keywords per `AGENTS.md` ("Never pass a physical constant as a constructor keyword"). Earth/water keeps `density_of_sea_water` and `heat_capacity_of_sea_water` bit-identically.
 - Task 3: Ruling: SOCRATES dynamically includes only gases present in its spectral file in `input_properties` (`sp_lw_17_trappist1e` has CO2 and N2, not O2; `sp_lw_ga9` has no N2). In `test_default_state_gases_follow_the_profile` and `test_reset_restores_gas_defaults`, we check O2 against `SocratesShortwave(spectral_file="sp_sw_ga9")` and N2 against `SocratesLongwave(spectral_file="sp_lw_17_trappist1e")` rather than expecting absent spectral gases in `get_default_state`.
 - Task 4: Ruling: Created an empty `examples/__init__.py` alongside `examples/aquaplanet/__init__.py` because the editable-installed `gfs_dynamical_core` has its own `examples/__init__.py` that otherwise shadows the namespace package `examples`. `pyproject.toml` restricts wheel discovery to `["climt", "climt.*"]`, so `examples` is not packaged. Also applied the Task 3 ruling in `test_gases_come_from_the_profile` for `trappist1e`'s `mole_fraction_of_oxygen_in_air` (verified via `active_composition()` and `sp_sw_ga9`).
+- Task 6: Ruling: Local validation runs are set to 730 days (2 Earth years) per planet per user instruction ("do the 2 year runs locally so that we know things are ok. the longer runs giri can do"); `run_all.sh` runs the 6 SOCRATES runs first and the 6 CORK runs as a second batch (`run_all.sh [socrates|cork|all]`).
+
+### Task 6 Time-step trials (20-day runs, SOCRATES radiation)
+
+| Planet | Mode | `dt` (min) | Result | Notes |
+|---|---|---|---|---|
+| Earth | column | 30 | FAIL | Day 1+, `specific_humidity` blew up (H2O mass fraction > 1) |
+| Earth | column | 15 | FAIL | Day 10+, non-finite `surface_upward_sensible_heat_flux` |
+| Earth | column | 10 | FAIL | Day 15+, non-finite `surface_upward_sensible_heat_flux` |
+| Earth | column | 5 | PASS | 20 d in 83.8 s (`Ts=288.70 K`, `TOA=+48.10 W m^-2`) |
+| Earth | GCM | 5 | PASS | 20 d in 813.1 s (`38.2 s/day` post-compile, `Ts=288.83 K`, `TOA=+56.47 W m^-2`) |
+| Titan | column | 30 | PASS | 20 d in 17.9 s (`Ts=92.76 K`, `TOA=-0.33 W m^-2`) |
+| Titan | GCM | 30 | PASS | 20 d in 480.9 s (`21.7 s/day` post-compile, `Ts=92.78 K`, `TOA=-0.14 W m^-2`) |
+| TRAPPIST-1e | column | 30 | FAIL | Day 5+, negative `specific_humidity` -> N2 mass fraction > 1 |
+| TRAPPIST-1e | column | 15 | PASS | 20 d in 35.7 s (`Ts=280.07 K`, `TOA=-20.23 W m^-2`) |
+| TRAPPIST-1e | GCM | 15 | PASS | 20 d in 5224.7 s (`260.2 s/day` post-compile, `Ts=279.55 K`, `TOA=-64.29 W m^-2`) |
+
+Chosen time steps and lengths: Earth `dt = 5 min`, Titan `dt = 30 min`, TRAPPIST-1e `dt = 15 min`; `days = 730` (2 Earth years local validation; longer production runs assigned to Giri).
+
+### Timings (1-day GCM smoke runs at `dt = 30 min`, including day-1 numba JIT compile)
+
+- SOCRATES: Titan `68.9 s`, Earth `63.0 s`, TRAPPIST-1e `241.8 s`.
+- CORK: Titan `96.0 s`, Earth `92.7 s`, TRAPPIST-1e `363.4 s`.
+- Steady-state post-compile GCM rates (20-day SOCRATES trials, `NUMBA_NUM_THREADS=3` with 3 parallel jobs): Titan `21.7 s/day`, Earth `38.2 s/day`, TRAPPIST-1e `260.2 s/day`.
+
+### Task 9 CORK vs SOCRATES comparison (recorded without interpretation)
+
+20-day column runs (mean of last 10% = days 19–20; Earth `dt=5`, Titan `dt=30`, TRAPPIST-1e `dt=15`):
+
+| Planet | Mode | SOCRATES `Ts` (K) | CORK `Ts` (K) | `ΔTs` (CORK − SOC) | SOCRATES TOA (W m⁻²) | CORK TOA (W m⁻²) | `ΔTOA` (CORK − SOC) |
+|---|---|---|---|---|---|---|---|
+| Earth | column | 288.68 | 288.82 | +0.14 | +48.12 | +37.78 | −10.34 |
+| Titan | column | 92.77 | 92.76 | −0.01 | −0.33 | +0.09 | +0.43 |
+| TRAPPIST-1e | column | 280.07 | 279.91 | −0.16 | −19.83 | −35.28 | −15.46 |
+
+1-day GCM smoke runs (`dt = 30 min`; full 730-day GCM comparison will be added once the background runs complete):
+
+| Planet | Mode | SOCRATES `Ts` (K) | CORK `Ts` (K) | `ΔTs` (CORK − SOC) | SOCRATES TOA (W m⁻²) | CORK TOA (W m⁻²) | `ΔTOA` (CORK − SOC) |
+|---|---|---|---|---|---|---|---|
+| Earth | GCM | 288.03 | 288.03 | −0.00 | +50.00 | +42.10 | −7.90 |
+| Titan | GCM | 93.65 | 93.59 | −0.06 | −0.16 | +0.24 | +0.40 |
+| TRAPPIST-1e | GCM | 280.01 | 280.00 | −0.01 | −34.34 | −43.77 | −9.43 |
