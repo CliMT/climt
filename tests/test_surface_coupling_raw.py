@@ -197,7 +197,7 @@ def test_raw_surface_matches_coupled_surface(planet):
         raw, specs = _extract_raw(raw_init_state)
         raw.update({k: v.copy() for k, v in raw_surface.primed.items()})
         carry = raw_surface.initial_carry()
-        assert carry["step_offset"] == 5
+        assert raw_surface.first_boundary_step == 5
 
         for i in range(20):
             values = _flux_perturbation(i)
@@ -239,7 +239,7 @@ def test_start_between_boundaries_steps_a_partial_first_window():
         raw, specs = _extract_raw(raw_init_state)
         raw.update({k: v.copy() for k, v in raw_surface.primed.items()})
         carry = raw_surface.initial_carry()
-        assert carry["step_offset"] == 3
+        assert raw_surface.first_boundary_step == 3
 
         initial_ts = raw["surface_temperature"].copy()
         for i in range(10):
