@@ -2,6 +2,7 @@
 import numpy as np
 from sympl import Stepper, get_constant
 
+from ..._core.condensibles import compute_qs, get_condensible_constants
 from ..._core.jax_support import is_jax_array, require_x64
 from ..._core.util import calculate_q_sat
 from .geometry import build_ocean_grid, to_model_order, to_ocean_order
@@ -205,10 +206,16 @@ class CodronOcean(Stepper):
         ts, td = model(ts), model(td)
 
         rd = get_constant("gas_constant_of_dry_air", "J/kg/degK")
-        rv = get_constant("gas_constant_of_vapor_phase", "J/kg/degK")
         q_old = np.asarray(state["surface_specific_humidity"], dtype=float)
-        q_sat = calculate_q_sat(ts, np.asarray(state["surface_air_pressure"], dtype=float),
-                                rd, rv)
+        p_surf = np.asarray(state["surface_air_pressure"], dtype=float)
+        cc = get_condensible_constants()
+        if cc.is_water:
+            rv = get_constant("gas_constant_of_vapor_phase", "J/kg/degK")
+            q_sat = calculate_q_sat(ts, p_surf, rd, rv)
+        else:
+            q_sat = compute_qs(
+                ts.reshape(1, -1), (p_surf / 100.0).reshape(1, -1), cc.cond, rd
+            ).reshape(ts.shape)
         sea = model(grid.sea) > 0
 
         diagnostics = {

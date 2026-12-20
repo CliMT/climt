@@ -11,10 +11,18 @@ from typing import NamedTuple, Optional
 import numpy as np
 from sympl import get_constant
 
+from ..._core.atmospheric_properties import get_active_condensible
+
 #: Fields that default (None) to climt's constant registry: {field: (name, units)}.
 REGISTRY_DEFAULTS = {
     "sea_water_density": ("density_of_sea_water", "kg m^-3"),
     "sea_water_heat_capacity": ("heat_capacity_of_sea_water", "J kg^-1 K^-1"),
+}
+
+#: Registry defaults for non-water oceans (e.g. Titan's liquid methane seas).
+CONDENSIBLE_REGISTRY_DEFAULTS = {
+    "sea_water_density": ("density_of_liquid_phase", "kg m^-3"),
+    "sea_water_heat_capacity": ("heat_capacity_of_liquid_phase", "J kg^-1 K^-1"),
 }
 
 
@@ -47,8 +55,13 @@ class OceanParameters(_OceanParameterFields):
 
     def __new__(cls, *args, **kwargs):
         self = super().__new__(cls, *args, **kwargs)
-        missing = {name: get_constant(*REGISTRY_DEFAULTS[name])
-                   for name in REGISTRY_DEFAULTS if getattr(self, name) is None}
+        defaults = (
+            REGISTRY_DEFAULTS
+            if get_active_condensible() == "water"
+            else CONDENSIBLE_REGISTRY_DEFAULTS
+        )
+        missing = {name: get_constant(*defaults[name])
+                   for name in defaults if getattr(self, name) is None}
         return self._replace(**missing) if missing else self
 
 

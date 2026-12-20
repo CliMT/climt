@@ -456,3 +456,5 @@ Add the six CORK runs to `run_all.sh` after the six SOCRATES runs, same time ste
 ## Log
 
 (Task 6 time-step trials and timings go here.)
+
+- Task 2: Ruling: CodronOcean reads `density_of_liquid_phase` and `heat_capacity_of_liquid_phase` from the constants registry when the active condensible is not water, rather than taking `sea_water_density`/`sea_water_heat_capacity` constructor kwargs - commit `e874767f` removed those constructor keywords per `AGENTS.md` ("Never pass a physical constant as a constructor keyword"). Earth/water keeps `density_of_sea_water` and `heat_capacity_of_sea_water` bit-identically.
