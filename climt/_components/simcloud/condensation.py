@@ -23,6 +23,26 @@ class CondensationParams(NamedTuple):
     sat_b: float = 0.0
 
 
+def huang_condensation_params() -> CondensationParams:
+    """Build CondensationParams from the active atmospheric properties."""
+    sc = SimCloud().params
+    cc = get_condensible_constants()
+    return CondensationParams(
+        Cpd=float(get_constant("heat_capacity_of_dry_air_at_constant_pressure", "J/kg/degK")),
+        Lv=cc.Lv,
+        Lf=cc.Lf,
+        g=float(get_constant("gravitational_acceleration", "m/s^2")),
+        T_min=float(sc.T_min),
+        T_max=float(sc.T_max),
+        epsilon=float(sc.epsilon),
+        is_water=cc.is_water,
+        sat_T_ref=cc.sat_T_ref,
+        sat_p_ref=cc.sat_p_ref,
+        sat_a=cc.sat_a,
+        sat_b=cc.sat_b,
+    )
+
+
 class HuangCondensation(Stepper):
     """
     Grid-scale condensation with the mixed-phase Huang (2018) saturation
@@ -78,22 +98,7 @@ class HuangCondensation(Stepper):
         super(HuangCondensation, self).__init__(**kwargs)
 
     def _update_constants(self):
-        sc = SimCloud().params
-        cc = get_condensible_constants()
-        self._params = CondensationParams(
-            Cpd=float(get_constant("heat_capacity_of_dry_air_at_constant_pressure", "J/kg/degK")),
-            Lv=cc.Lv,
-            Lf=cc.Lf,
-            g=float(get_constant("gravitational_acceleration", "m/s^2")),
-            T_min=float(sc.T_min),
-            T_max=float(sc.T_max),
-            epsilon=float(sc.epsilon),
-            is_water=cc.is_water,
-            sat_T_ref=cc.sat_T_ref,
-            sat_p_ref=cc.sat_p_ref,
-            sat_a=cc.sat_a,
-            sat_b=cc.sat_b,
-        )
+        self._params = huang_condensation_params()
 
     def array_call(self, state, timestep):
         t_new, q_new, precip = _condensation_kernel(
@@ -156,6 +161,33 @@ def _huang_q_sat_and_slope(T, p, params):
     if denom < 1.0:
         return params.epsilon * es, params.epsilon * des_dT
     return params.epsilon * es / denom, params.epsilon * p * des_dT / denom ** 2
+
+
+@jit_compile
+def _huang_q_sat_flat(T_flat, p_flat, params):
+    n = T_flat.shape[0]
+    out = np.empty(n, dtype=np.float64)
+    for i in range(n):
+        out[i] = _huang_q_sat_and_slope(T_flat[i], p_flat[i], params)[0]
+    return out
+
+
+def huang_q_sat(T, p, params) -> np.ndarray:
+    """Saturation specific humidity (kg/kg) using HuangCondensation's exact formula.
+
+    Broadcasts ``T`` (K) and ``p`` (Pa) and evaluates ``_huang_q_sat_and_slope``
+    element by element, returning an array of the broadcast shape.
+    """
+    T_arr, p_arr = np.broadcast_arrays(
+        np.asarray(T, dtype=np.float64),
+        np.asarray(p, dtype=np.float64),
+    )
+    out = _huang_q_sat_flat(
+        np.ascontiguousarray(T_arr.ravel(), dtype=np.float64),
+        np.ascontiguousarray(p_arr.ravel(), dtype=np.float64),
+        params,
+    )
+    return out.reshape(T_arr.shape)
 
 
 @jit_compile
