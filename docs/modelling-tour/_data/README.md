@@ -106,7 +106,7 @@ reaches TOA = 0. It settles with a steady imbalance of about −0.55 W m⁻² th
 no amount of stepping removes. About half of it is `DryConvectiveAdjustment`,
 which conserves enthalpy with a moist heat capacity while the rest of the stack
 counts dry air's: +0.23 W m⁻² of the source, against +0.24 from
-`EmanuelConvectionPython` and +0.01 from `HuangCondensation`
+`EmanuelConvectionPython`
 (`scripts/experiments/tour_page12_measurements.py
 energy`; page 12 explains it). So the moist gate works on trends over 60-day
 (17 280-step) windows. The mean surface temperature and the mean TOA must each
@@ -139,14 +139,17 @@ made the Fortran Emanuel initialisation honour the profile's constants (c_p
 moist files were regenerated again after the tour switched from Bolton
 liquid-only condensation to `HuangCondensation` (mixed-phase saturation,
 Huang 2018): the base came back at 277.98 K (327 200 steps, settled TOA
-−0.564 W m⁻²).
+−0.564 W m⁻²). They were regenerated once more the same day, after
+`HuangCondensation` was made to melt its falling ice on the way down (it had
+released the heat of fusion aloft and never taken it back): 277.98 K again
+(327 300 steps, settled TOA −0.556 W m⁻²).
 
 ### `rce_moist_2xco2_equilibrium.npz` — page 12's 2×CO₂, run offline
 
 `rce_moist_equilibrium.npz` with CO₂ doubled to 660 ppm and re-converged under
 the same gate, same components, same 5 min timestep. Page 12 loads it beside
-the base state rather than running the experiment. It took 200 250 steps
-(≈ 695 simulated days), and at the ~0.16 s a step the moist column costs in
+the base state rather than running the experiment. It took 198 700 steps
+(≈ 690 simulated days), and at the ~0.16 s a step the moist column costs in
 the browser that is about nine hours. Page 11's dry 2×CO₂ still runs live:
 1000 steps at 12 h, about two minutes.
 
@@ -159,9 +162,9 @@ stamp against the shipped base. Regenerating the base without this file then
 fails a test instead of quietly changing the number page 12 quotes.
 
 **The warming.** Stepped on for 60 000 steps, the base settles at
-277.97 K (TOA −0.52) and the 2×CO₂ state at 280.01 K (TOA −0.40), within 0.02 K
+277.96 K (TOA −0.51) and the 2×CO₂ state at 280.00 K (TOA −0.38), within 0.02 K
 of their files. **Page 12 quotes the settled difference, +2.04 K,** beside the
-file difference, +2.01 K, the 30-day difference, +2.02 K, and the gates'
+file difference, +2.01 K, the 30-day difference, +2.01 K, and the gates'
 window difference, +2.00 K, and calls it about +2.0 K per doubling. They agree
 to 0.04 K; the old fixed-humidity files did not,
 because the old gate stopped them wherever TOA first crossed ±0.5.
