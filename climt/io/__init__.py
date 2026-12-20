@@ -20,6 +20,8 @@ _LAZY = {
     "ZonalMean": "climt.io.fields",
     "RunStore": "climt.io.store",
     "open_run": "climt.io.store",
+    "HostAnalysis": "climt.io.host",
+    "HostWorker": "climt.io.host",
     "check_unique_names": "climt.io.analysis",
 }
 
