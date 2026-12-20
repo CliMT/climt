@@ -20,6 +20,28 @@ def test_import_climt_does_not_import_jax():
     assert result.returncode == 0, result.stderr
 
 
+def test_build_gcm_refusals_do_not_import_jax():
+    code = (
+        "import sys, climt\n"
+        "from datetime import timedelta\n"
+        "try:\n"
+        "    climt.build_gcm({}, timestep=timedelta(minutes=30), backend='numba')\n"
+        "except climt.CompileError:\n"
+        "    pass\n"
+        "else:\n"
+        "    raise AssertionError('expected CompileError for numba backend')\n"
+        "try:\n"
+        "    climt.build_gcm({}, timestep=timedelta(minutes=30), steppers=[object()])\n"
+        "except climt.CompileError:\n"
+        "    pass\n"
+        "else:\n"
+        "    raise AssertionError('expected CompileError for steppers')\n"
+        "assert 'jax' not in sys.modules, 'jax was imported'\n"
+    )
+    result = run(code, block_jax=True)
+    assert result.returncode == 0, result.stderr
+
+
 def test_build_numba_column_model_does_not_import_jax():
     code = (
         "import sys\n"

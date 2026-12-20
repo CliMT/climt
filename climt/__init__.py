@@ -81,6 +81,45 @@ from ._core import (
 # the table is climt._core.constants.CLIMT_CONSTANTS.
 register_climt_constants()
 
+
+def build_gcm(
+    state,
+    *,
+    timestep,
+    tendency_components=(),
+    diagnostic_components=(),
+    steppers=(),
+    surface=None,
+    dycore=None,
+    backend="jax",
+):
+    """Compile components and the JAX GFS dynamical core into a ``JaxGCM``.
+
+    Only ``backend="jax"`` is supported. ``steppers`` are refused; wrap them in
+    ``sympl.TimeDifferencingWrapper`` and pass them in ``tendency_components``.
+    """
+    if backend != "jax":
+        raise CompileError(
+            "build_gcm only supports backend='jax', got {!r}".format(backend)
+        )
+    if steppers:
+        raise CompileError(
+            "build_gcm does not accept steppers; wrap them in "
+            "sympl.TimeDifferencingWrapper and pass them in tendency_components"
+        )
+    from ._core.gcm_jax import build_jax_gcm
+
+    return build_jax_gcm(
+        state,
+        timestep=timestep,
+        tendency_components=tendency_components,
+        diagnostic_components=diagnostic_components,
+        steppers=steppers,
+        surface=surface,
+        dycore=dycore,
+    )
+
+
 __all__ = (
     get_default_state,
     get_grid,
@@ -149,6 +188,7 @@ __all__ = (
     compile_component,
     CompileError,
     build_column_model,
+    build_gcm,
     with_parameters,
     ColumnModel,
     RunResult,

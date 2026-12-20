@@ -5,6 +5,13 @@ History
 Unreleased
 ----------
 
+* **Added** — ``climt.build_gcm`` and ``JaxGCM`` (``climt._core.gcm_jax``)
+  pairing ``climt``'s JAX physics, wrapper, parameter, and surface-coupling
+  machinery with ``gfs_dynamical_core.jax.pure_step`` (``gfs_setup`` /
+  ``gfs_step``). Lazily imported to keep ``import climt`` JAX-free, enforces
+  ``backend="jax"``, empty ``steppers``, Gauss-Legendre grids
+  (``n_lon == 2 * n_lat - 1``), and the five supported ``dycore`` options.
+  Documented in ``docs/user-guide/compiled_models_jax.qmd``.
 * **Added** — ``build_column_model(..., backend="jax")`` returning a
   ``JaxColumnModel`` with pure JAX ``lax.scan`` / ``lax.cond`` execution,
   ``params`` extraction/validation, ``run_function`` for ``jax.grad`` and
