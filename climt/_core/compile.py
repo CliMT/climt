@@ -69,8 +69,8 @@ class _InputPlan(object):
     __slots__ = ("name", "key", "perm", "expand_shape", "scale", "offset",
                  "broadcast_shape", "flat_shape")
 
-    def apply(self, array):
-        a = array
+    def apply(self, array, xp=np):
+        a = array if xp is np else xp.asarray(array)
         if self.perm is not None:
             a = a.transpose(self.perm)
         if self.expand_shape is not None:
@@ -83,10 +83,11 @@ class _InputPlan(object):
             a = a + self.offset
             fresh = True
         if self.broadcast_shape is not None:
-            a = np.broadcast_to(a, self.broadcast_shape)
+            a = xp.broadcast_to(a, self.broadcast_shape)
             fresh = False
         # The component may write into its inputs: never hand it a view of raw.
-        a = np.asarray(a, order="C") if fresh else np.array(a, order="C")
+        if xp is np:
+            a = np.asarray(a, order="C") if fresh else np.array(a, order="C")
         if self.flat_shape is not None:
             a = a.reshape(self.flat_shape)
         return a
@@ -102,8 +103,8 @@ class _OutputPlan(object):
     __slots__ = ("name", "source", "key", "wildcard_axis", "wildcard_shape",
                  "perm", "expand_shape", "broadcast_shape", "scale", "offset")
 
-    def apply(self, array):
-        a = np.asarray(array)
+    def apply(self, array, xp=np):
+        a = xp.asarray(array)
         if self.wildcard_axis is not None:
             i = self.wildcard_axis
             a = a.reshape(a.shape[:i] + self.wildcard_shape + a.shape[i + 1:])
@@ -116,7 +117,9 @@ class _OutputPlan(object):
         if self.offset is not None:
             a = a + self.offset
         if self.broadcast_shape is not None:
-            a = np.array(np.broadcast_to(a, self.broadcast_shape))
+            a = xp.broadcast_to(a, self.broadcast_shape)
+            if xp is np:
+                a = np.array(a)
         return a
 
 
@@ -184,7 +187,7 @@ class CompiledComponent(object):
             raw[name] = array
         return raw
 
-    def __call__(self, raw, timestep=None, time=None):
+    def __call__(self, raw, timestep=None, time=None, xp=np):
         """Run the component on raw canonical arrays; ``raw`` is not modified.
 
         Returns ``(tendencies, diagnostics)`` as dicts of raw canonical arrays;
@@ -195,7 +198,7 @@ class CompiledComponent(object):
             raise TypeError(
                 "{} ({} component) requires a timestep in seconds".format(
                     type(self.component).__name__, self.kind))
-        state = {plan.key: plan.apply(raw[plan.name]) for plan in self._input_plans}
+        state = {plan.key: plan.apply(raw[plan.name], xp=xp) for plan in self._input_plans}
         if time is not None:
             state["time"] = time
         if self.kind == "diagnostic":
@@ -209,9 +212,9 @@ class CompiledComponent(object):
             for out_name, name, time_unit in self._tendency_diagnostics:
                 diagnostics[out_name] = (
                     (new_state[name] - state[name]) / timestep * time_unit)
-        first = {plan.name: plan.apply(returned[plan.source][plan.key])
+        first = {plan.name: plan.apply(returned[plan.source][plan.key], xp=xp)
                  for plan in self._first_plans}
-        second = {plan.name: plan.apply(returned[plan.source][plan.key])
+        second = {plan.name: plan.apply(returned[plan.source][plan.key], xp=xp)
                   for plan in self._second_plans}
         return first, second
 
