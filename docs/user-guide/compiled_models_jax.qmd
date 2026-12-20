@@ -303,6 +303,11 @@ Python 3.11.18, JAX 0.10.1 / jaxlib 0.10.1 on CPU, numba 0.68.1, commit
 `37b86d56`; numba run with `threads=1` and matching `outputs` /
 `output_every`, timed over 144 steps after 12 warm-up steps).
 
+These numbers were measured before the demo column moved `HuangCondensation`
+and `StableBoundaryLayer` out of Adams–Bashforth into `steppers=`, and before
+physical constants left `params` (71 parameters then, 49 now). Re-measure
+with `python benchmarks/jax_column_build.py` on an idle machine.
+
 | Planet | Forward 1-step compile (s) | Forward 144-step compile (s) | 720-step grad compile (s) | 720-step grad run (s) | JAX (ms/step) | numba (ms/step) |
 |---|---:|---:|---:|---:|---:|---:|
 | Earth | 1.84 | 1.81 | 19.13 | 0.813 | 0.141 | 0.796 |
