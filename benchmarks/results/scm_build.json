@@ -1,8 +1,12 @@
 {
   "machine": "Darwin arm64 (11 cores)",
   "python": "3.11.18",
+  "numpy": "2.4.6",
   "numba": "0.68.1",
-  "commit": "e073f030",
+  "sympl": "0.5.2",
+  "unyt": "3.2.0",
+  "climt": "0.31.0",
+  "commit": "9a0a62f3",
   "approach": "C",
   "steps": 200,
   "warmup": 20,
@@ -11,182 +15,217 @@
       "convection": "EmanuelConvection",
       "columns": 1,
       "threads": 1,
-      "path": "sympl",
-      "ms_per_step": 1.778153749764897,
-      "ms_per_step_per_column": 1.778153749764897,
-      "outside_kernels": 0.8303972302415574
+      "path": "sympl-dataarray",
+      "ms_per_step": 8.330134584684856,
+      "ms_per_step_per_column": 8.330134584684856,
+      "outside_kernels": 0.9673392546969528
+    },
+    {
+      "convection": "EmanuelConvection",
+      "columns": 1,
+      "threads": 1,
+      "path": "sympl-unyt",
+      "ms_per_step": 1.6318627051077783,
+      "ms_per_step_per_column": 1.6318627051077783,
+      "outside_kernels": 0.8398909362754474
     },
     {
       "convection": "EmanuelConvection",
       "columns": 1,
       "threads": 1,
       "path": "compiled",
-      "ms_per_step": 0.34034333482850343,
-      "ms_per_step_per_column": 0.34034333482850343,
-      "outside_kernels": 0.23982030389912756
+      "ms_per_step": 0.30759125016629696,
+      "ms_per_step_per_column": 0.30759125016629696,
+      "outside_kernels": 0.22948641231047262
     },
     {
       "convection": "EmanuelConvection",
       "columns": 1,
       "threads": 11,
       "path": "compiled",
-      "ms_per_step": 0.3423793747788295,
-      "ms_per_step_per_column": 0.3423793747788295,
-      "outside_kernels": 0.2385553856995022
+      "ms_per_step": 0.30866249988321215,
+      "ms_per_step_per_column": 0.30866249988321215,
+      "outside_kernels": 0.22725385338675574
     },
     {
       "convection": "EmanuelConvection",
       "columns": 16,
       "threads": 1,
-      "path": "sympl",
-      "ms_per_step": 4.126591040403582,
-      "ms_per_step_per_column": 0.2579119400252239,
-      "outside_kernels": 0.3823056211607607
+      "path": "sympl-dataarray",
+      "ms_per_step": 10.421327709918842,
+      "ms_per_step_per_column": 0.6513329818699276,
+      "outside_kernels": 0.7707580964489812
+    },
+    {
+      "convection": "EmanuelConvection",
+      "columns": 16,
+      "threads": 1,
+      "path": "sympl-unyt",
+      "ms_per_step": 3.7933554203482345,
+      "ms_per_step_per_column": 0.23708471377176465,
+      "outside_kernels": 0.37858343487612167
     },
     {
       "convection": "EmanuelConvection",
       "columns": 16,
       "threads": 1,
       "path": "compiled",
-      "ms_per_step": 2.628021664568223,
-      "ms_per_step_per_column": 0.16425135403551394,
-      "outside_kernels": 0.04324315913387855
+      "ms_per_step": 2.386188749806024,
+      "ms_per_step_per_column": 0.1491367968628765,
+      "outside_kernels": 0.03769315251798733
     },
     {
       "convection": "EmanuelConvection",
       "columns": 16,
       "threads": 11,
       "path": "compiled",
-      "ms_per_step": 2.6126141648273915,
-      "ms_per_step_per_column": 0.16328838530171197,
-      "outside_kernels": 0.042981909694898346
+      "ms_per_step": 0.8378843747777864,
+      "ms_per_step_per_column": 0.05236777342361165,
+      "outside_kernels": 0.14010050939461138
     },
     {
       "convection": "EmanuelConvection",
       "columns": 256,
       "threads": 1,
       "path": "compiled",
-      "ms_per_step": 38.57109562493861,
-      "ms_per_step_per_column": 0.15066834228491643,
-      "outside_kernels": 0.020688090199152187
+      "ms_per_step": 37.14244000031613,
+      "ms_per_step_per_column": 0.14508765625123488,
+      "outside_kernels": 0.01947055240425133
     },
     {
       "convection": "EmanuelConvection",
       "columns": 256,
       "threads": 11,
       "path": "compiled",
-      "ms_per_step": 39.52419520996045,
-      "ms_per_step_per_column": 0.15439138753890802,
-      "outside_kernels": 0.021538179552323733
+      "ms_per_step": 7.708578539895825,
+      "ms_per_step_per_column": 0.030111634921468067,
+      "outside_kernels": 0.09470030962839915
     },
     {
       "convection": "EmanuelConvection",
       "columns": 4096,
       "threads": 1,
       "path": "compiled",
-      "ms_per_step": 662.928688749671,
-      "ms_per_step_per_column": 0.16184782440177514,
-      "outside_kernels": 0.020882861383416773
+      "ms_per_step": 623.5924291698029,
+      "ms_per_step_per_column": 0.15224424540278392,
+      "outside_kernels": 0.018401723133478654
     },
     {
       "convection": "EmanuelConvection",
       "columns": 4096,
       "threads": 11,
       "path": "compiled",
-      "ms_per_step": 650.403344585211,
-      "ms_per_step_per_column": 0.15878987904912378,
-      "outside_kernels": 0.021821114507915573
+      "ms_per_step": 119.53014333033934,
+      "ms_per_step_per_column": 0.02918216389900863,
+      "outside_kernels": 0.10415145359069611
     },
     {
       "convection": "EmanuelConvectionPython",
       "columns": 1,
       "threads": 1,
-      "path": "sympl",
-      "ms_per_step": 1.8739683349849656,
-      "ms_per_step_per_column": 1.8739683349849656,
-      "outside_kernels": 0.791355318662766
+      "path": "sympl-dataarray",
+      "ms_per_step": 8.882299165125005,
+      "ms_per_step_per_column": 8.882299165125005,
+      "outside_kernels": 0.9593262843417047
+    },
+    {
+      "convection": "EmanuelConvectionPython",
+      "columns": 1,
+      "threads": 1,
+      "path": "sympl-unyt",
+      "ms_per_step": 1.8287452100776136,
+      "ms_per_step_per_column": 1.8287452100776136,
+      "outside_kernels": 0.8148735213460018
     },
     {
       "convection": "EmanuelConvectionPython",
       "columns": 1,
       "threads": 1,
       "path": "compiled",
-      "ms_per_step": 0.39536792028229684,
-      "ms_per_step_per_column": 0.39536792028229684,
-      "outside_kernels": 0.2141497035684522
+      "ms_per_step": 0.3870327048934996,
+      "ms_per_step_per_column": 0.3870327048934996,
+      "outside_kernels": 0.2056022368285405
     },
     {
       "convection": "EmanuelConvectionPython",
       "columns": 1,
       "threads": 11,
       "path": "compiled",
-      "ms_per_step": 0.42532666528131813,
-      "ms_per_step_per_column": 0.42532666528131813,
-      "outside_kernels": 0.2009579679627137
+      "ms_per_step": 0.40665812499355525,
+      "ms_per_step_per_column": 0.40665812499355525,
+      "outside_kernels": 0.19205424435091267
     },
     {
       "convection": "EmanuelConvectionPython",
       "columns": 16,
       "threads": 1,
-      "path": "sympl",
-      "ms_per_step": 4.313915835227817,
-      "ms_per_step_per_column": 0.2696197397017386,
-      "outside_kernels": 0.38160496664934695
+      "path": "sympl-dataarray",
+      "ms_per_step": 11.210315420175903,
+      "ms_per_step_per_column": 0.7006447137609939,
+      "outside_kernels": 0.7655426880940189
+    },
+    {
+      "convection": "EmanuelConvectionPython",
+      "columns": 16,
+      "threads": 1,
+      "path": "sympl-unyt",
+      "ms_per_step": 4.119438749621622,
+      "ms_per_step_per_column": 0.2574649218513514,
+      "outside_kernels": 0.3745765228146408
     },
     {
       "convection": "EmanuelConvectionPython",
       "columns": 16,
       "threads": 1,
       "path": "compiled",
-      "ms_per_step": 2.699738960363902,
-      "ms_per_step_per_column": 0.16873368502274388,
-      "outside_kernels": 0.05867590035853554
+      "ms_per_step": 2.633418960031122,
+      "ms_per_step_per_column": 0.16458868500194512,
+      "outside_kernels": 0.03781661727960273
     },
     {
       "convection": "EmanuelConvectionPython",
       "columns": 16,
       "threads": 11,
       "path": "compiled",
-      "ms_per_step": 2.753656664863229,
-      "ms_per_step_per_column": 0.1721035415539518,
-      "outside_kernels": 0.059936222178946785
+      "ms_per_step": 0.9604302054503933,
+      "ms_per_step_per_column": 0.06002688784064958,
+      "outside_kernels": 0.1283739180889023
     },
     {
       "convection": "EmanuelConvectionPython",
       "columns": 256,
       "threads": 1,
       "path": "compiled",
-      "ms_per_step": 40.480059170513414,
-      "ms_per_step_per_column": 0.15812523113481802,
-      "outside_kernels": 0.026249779479653568
+      "ms_per_step": 40.6286872952478,
+      "ms_per_step_per_column": 0.15870580974706172,
+      "outside_kernels": 0.023247726305273053
     },
     {
       "convection": "EmanuelConvectionPython",
       "columns": 256,
       "threads": 11,
       "path": "compiled",
-      "ms_per_step": 39.56878374970984,
-      "ms_per_step_per_column": 0.15456556152230405,
-      "outside_kernels": 0.026400311340715188
+      "ms_per_step": 8.0865525000263,
+      "ms_per_step_per_column": 0.031588095703227737,
+      "outside_kernels": 0.09786547476098273
     },
     {
       "convection": "EmanuelConvectionPython",
       "columns": 4096,
       "threads": 1,
       "path": "compiled",
-      "ms_per_step": 656.9958920800127,
-      "ms_per_step_per_column": 0.16039938771484685,
-      "outside_kernels": 0.02046872480986872
+      "ms_per_step": 674.5359074999578,
+      "ms_per_step_per_column": 0.1646816180419819,
+      "outside_kernels": 0.01928279032528213
     },
     {
       "convection": "EmanuelConvectionPython",
       "columns": 4096,
       "threads": 11,
       "path": "compiled",
-      "ms_per_step": 648.4752374998061,
-      "ms_per_step_per_column": 0.1583191497802261,
-      "outside_kernels": 0.023040542789517504
+      "ms_per_step": 135.2857608301565,
+      "ms_per_step_per_column": 0.03302875020267493,
+      "outside_kernels": 0.10708804021014762
     }
-  ],
-  "notes": "Threading gains for the GMD column are negligible (within about 8%, with no consistent sign) because RRTMG runs serially; PARALLEL_MIN_COLUMNS was left at 32 for that reason. The benchmark does not separate thread count from kernel variant: PARALLEL_MIN_COLUMNS also selects the serial/parallel Emanuel-Python and SimplePhysics kernels, so both thread settings ran the same variant at each column count. 'commit' is the base commit the benchmark ran on; the script itself was added in 54a98a8b. The run used PARALLEL_MIN_COLUMNS=32 (its value at e073f030), so 1 and 16 columns ran the serial kernels and 256 and 4096 the parallel ones."
+  ]
 }

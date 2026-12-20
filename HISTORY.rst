@@ -72,7 +72,9 @@ Unreleased
   warmer than freezing melts what it can on the way down, and the lowest layer
   melts the rest. It released the latent heat of fusion for the ice share but
   never took it back, so a column that made ice gained energy (−9.6 W m⁻² at
-  the top of page 9's converged tour column).
+  the top of page 9's converged tour column). Runs with
+  ``amip_runs.py --condensation huang`` (now the default) made before this fix
+  had that spurious heat source.
 * **Changed** — Examples, scripts, benchmarks and the modelling tour condense
   with ``HuangCondensation`` (mixed-phase saturation) instead of
   ``GridScaleCondensation``; the tour's moist equilibria were regenerated.
