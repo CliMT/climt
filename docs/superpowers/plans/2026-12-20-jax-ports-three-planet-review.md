@@ -142,3 +142,25 @@ Two more:
   This is the same pattern as `HuangCondensation`, but it means a
   `CodronOcean` built before `load_atmospheric_properties("titan")` keeps
   Earth's saturation curve. Worth one line in its docstring.
+
+## Follow-up, 20 Dec: item 1 fixed
+
+Joy chose to melt the falling ice on the way down. The NumPy kernel was fixed
+on `refactor/huang-everywhere` (the follow-up section of
+`2026-12-20-huang-condensation-everywhere-review.md` there describes the scheme
+and its tests) and merged here (346212cc, ba414422). `huang_condensation_jax` was
+rewritten to match (3258ab61, 1c7243f4). It is now one
+`lax.scan(..., reverse=True)` over levels, carrying the falling ice: each level
+melts, then condenses, and the lowest level melts what is left. The parity test
+with the NumPy kernel is kept. The new `test_column_keeps_lv_times_precipitation`
+requires each planet's column to gain exactly L_v × precipitation. It failed
+on the old kernel for Earth and TRAPPIST-1e; Titan's test column makes no ice,
+so it passed there before and after. After the fix, the Huang, SimCloud,
+Codron, isolation and dispatch tests here pass (67).
+
+The TRAPPIST-1e night-side column (item 2's table) is unchanged by the fix:
+175.9351 K with melting against 175.9352 K without.
+
+Still open here: merge `refactor/huang-everywhere` once more for its page 12
+update, and item 2 (the night-side outputs live only in this worktree's
+`debug_data/`).
