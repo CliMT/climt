@@ -52,8 +52,12 @@ with `DiagnosticAsTendency`:
 - `SurfaceSpecificHumidity`: saturation humidity at the surface, needed for
   evaporation (no other component sets it). In `amip_runs.py`,
   `CoupledSurface` computes it instead.
-- `HuangCondensation` (`--condensation huang`): grid-scale condensation with
-  the same mixed-phase saturation formula as SimCloud.
+- `HuangCondensation` (`--condensation huang`, the default): grid-scale
+  condensation with the same mixed-phase saturation formula as SimCloud. The
+  ice it makes melts on the way down, in layers warmer than freezing or else
+  in the lowest layer, so the column keeps only the vapourisation heat.
+  `--condensation bolton` (`GridScaleCondensation`, liquid only) reproduces
+  runs made before the default changed.
 
 Every condensation scheme reports `stratiform_precipitation_rate`, which
 refills `BucketHydrology`'s bucket.
@@ -62,7 +66,7 @@ refills `BucketHydrology`'s bucket.
 
 | `--clouds` | Condensation | Cloud cover | RRTMG water paths |
 |---|---|---|---|
-| `simcloud` (default) | `--condensation bolton` or `huang`, which rains out supersaturation at once | `SimCloud`, from relative humidity, plus marine stratocumulus | `SimCloud` |
+| `simcloud` (default) | `--condensation huang` (default) or `bolton`, which rains out supersaturation at once | `SimCloud`, from relative humidity, plus marine stratocumulus | `SimCloud` |
 | `sundqvist` | `SundqvistCondensation`: cloud liquid and ice carried as GFS tracers, autoconversion to rain and snow | Sundqvist's own, from relative humidity above 0.85 (SBK89 eq. 3.13) | `InCloudWaterPath` |
 | `grundner` | the same | `GrundnerCloudCover` (Grundner et al. 2024) from the Sundqvist condensate | `InCloudWaterPath` |
 

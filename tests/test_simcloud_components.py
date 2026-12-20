@@ -707,7 +707,6 @@ def test_emanuel_autoconversion_docstring_refers_to_cloud_water_not_vapour():
     assert "cloud water" in section.lower() or "condensate" in section.lower()
 
 
-
 def test_max_random_total_cover_and_tau_filter():
     """Maximum-random overlap total cloud cover:
     - all-clear -> 0.0
