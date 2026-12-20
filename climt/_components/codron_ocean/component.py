@@ -3,7 +3,7 @@ import numpy as np
 from sympl import Stepper, get_constant
 
 from ..._core.jax_support import is_jax_array, require_x64
-from ..._core.util import calculate_q_sat
+from ..simcloud.condensation import huang_condensation_params, huang_q_sat
 from .geometry import build_ocean_grid, to_model_order, to_ocean_order
 from .kernels import OceanParameters, max_stable_substep, ocean_step
 
@@ -141,6 +141,7 @@ class CodronOcean(Stepper):
         self._grid = None
         self._grid_key = None
         self._jax_grid = None
+        self._sat_params = huang_condensation_params()
         super(CodronOcean, self).__init__(**kwargs)
 
     def _ocean_grid(self, state):
@@ -204,11 +205,9 @@ class CodronOcean(Stepper):
                                    forcing, grid, self._params, dt)
         ts, td = model(ts), model(td)
 
-        rd = get_constant("gas_constant_of_dry_air", "J/kg/degK")
-        rv = get_constant("gas_constant_of_vapor_phase", "J/kg/degK")
         q_old = np.asarray(state["surface_specific_humidity"], dtype=float)
-        q_sat = calculate_q_sat(ts, np.asarray(state["surface_air_pressure"], dtype=float),
-                                rd, rv)
+        q_sat = huang_q_sat(ts, np.asarray(state["surface_air_pressure"], dtype=float),
+                            self._sat_params)
         sea = model(grid.sea) > 0
 
         diagnostics = {
@@ -229,7 +228,8 @@ class CodronOcean(Stepper):
         ``to_ocean_order``/``to_model_order`` slice the arrays host-side."""
         import jax.numpy as jnp
 
-        from .kernels_jax import grid_to_jax, ocean_step_jax, q_sat_jax
+        from ..simcloud.condensation_jax import huang_q_sat_and_slope_jax
+        from .kernels_jax import grid_to_jax, ocean_step_jax
 
         if self._jax_grid is None:
             self._jax_grid = grid_to_jax(grid)
@@ -254,15 +254,16 @@ class CodronOcean(Stepper):
                                        forcing, jgrid, self._params, dt)
         ts, td = model(ts), model(td)
 
-        rd = get_constant("gas_constant_of_dry_air", "J/kg/degK")
-        rv = get_constant("gas_constant_of_vapor_phase", "J/kg/degK")
         q_old = jnp.asarray(state["surface_specific_humidity"], dtype=float)
         p_surf = jnp.asarray(state["surface_air_pressure"], dtype=float)
         sea = model(grid.sea) > 0
         # Evaluate q_sat on finite stand-ins off the sea, so a NaN land value
         # cannot reach the gradient through the branch jnp.where discards.
-        q_sat = q_sat_jax(jnp.where(sea, ts, 300.0), jnp.where(sea, p_surf, 1.0e5),
-                          rd, rv)
+        q_sat, _ = huang_q_sat_and_slope_jax(
+            jnp.where(sea, ts, 300.0),
+            jnp.where(sea, p_surf, 1.0e5),
+            self._sat_params,
+        )
 
         diagnostics = {
             "surface_specific_humidity": jnp.where(sea, q_sat, q_old),

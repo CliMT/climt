@@ -5,6 +5,11 @@ History
 Unreleased
 ----------
 
+* **Fixed** — ``CodronOcean`` computes ``surface_specific_humidity`` with
+  Huang's saturation formula (mixed-phase water fits, or the active
+  condensible's Rankine–Kirchhoff curve on non-water planets such as Titan) on
+  both NumPy and JAX paths, replacing water-only Buck ``calculate_q_sat``
+  (Earth sea humidity shifts by ~1.6 % at 290 K).
 * **Added** — JAX parity tests covering ``EmanuelConvectionPython`` on Titan
   (methane condensible) and ``CodronOcean`` with ``minimum_temperature`` active.
 * **Added** — JAX path for ``StableBoundaryLayer`` covering all ``surface_fluxes``,

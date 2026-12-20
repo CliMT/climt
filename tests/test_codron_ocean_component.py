@@ -7,8 +7,12 @@ import sympl
 from sympl import get_constant, set_constant
 
 import climt
-from climt import CodronOcean, calculate_q_sat
+from climt import CodronOcean
 from climt._components.codron_ocean.kernels import OceanParameters
+from climt._components.simcloud.condensation import (
+    huang_condensation_params,
+    huang_q_sat,
+)
 
 HOUR = timedelta(hours=1)
 
@@ -184,10 +188,9 @@ def test_surface_humidity_is_saturated_on_sea():
     state, area = mixed_surface_state(ocean)
     diagnostics, new = ocean(state, HOUR)
     sea = area == b"sea"
-    rd = get_constant("gas_constant_of_dry_air", "J/kg/degK")
-    rv = get_constant("gas_constant_of_vapor_phase", "J/kg/degK")
-    expected = calculate_q_sat(new["surface_temperature"].values[sea],
-                               state["surface_air_pressure"].values[sea], rd, rv)
+    expected = huang_q_sat(new["surface_temperature"].values[sea],
+                           state["surface_air_pressure"].values[sea],
+                           huang_condensation_params())
     q = diagnostics["surface_specific_humidity"].to_units("kg/kg").values
     np.testing.assert_allclose(q[sea], expected, rtol=1e-14, atol=0)
 

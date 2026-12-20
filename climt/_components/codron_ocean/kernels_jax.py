@@ -310,21 +310,3 @@ def ocean_step_jax(ts, td, forcing, grid, params, dt):
         jnp.asarray(forcing["tau_y"], dtype=float),
         jnp.asarray(forcing["net_downward_heat_flux"], dtype=float),
         prescribed, arrays, numbers, switches, float(dt))
-
-
-def q_sat_jax(surf_temp, surf_press, Rd, Rv):
-    """``climt._core.util.calculate_q_sat`` with ``jnp.where`` in place of the
-    boolean-mask assignments, which JAX arrays do not support."""
-    eps = Rd / Rv
-    above = (
-        (1.0007 + 3.46e-8 * surf_press)
-        * 611.21
-        * jnp.exp(17.966 * (surf_temp - 273.0) / (247.15 + (surf_temp - 273.0)))
-    )
-    below = (
-        (1.0003 + 4.18e-8 * surf_press)
-        * 611.15
-        * jnp.exp(22.452 * (surf_temp - 273.0) / (272.5 + (surf_temp - 273.0)))
-    )
-    sat_vap_press = jnp.where(surf_temp > 273, above, below)
-    return eps * sat_vap_press / (surf_press - (1 - eps) * sat_vap_press)

@@ -193,7 +193,7 @@ All fields are on `["lat", "lon"]`.
 | input | `surface_net_downward_heat_flux` (mean over the interval) | W m⁻² |
 | input | `surface_downward_eastward_stress`, `surface_downward_northward_stress` (mean over the interval) | N m⁻² |
 | input | `surface_air_pressure` | Pa |
-| input / diag | `surface_specific_humidity` (saturation at the new $T_s$ on sea cells) | kg kg⁻¹ |
+| input / diag | `surface_specific_humidity` (saturation at the new $T_s$ on sea cells, using Huang's mixed-phase formula for water and Rankine–Kirchhoff for other condensibles) | kg kg⁻¹ |
 | diag | `ocean_heat_convergence_from_ekman` | W m⁻² |
 | diag | `ocean_heat_convergence_from_gent_mcwilliams` | W m⁻² |
 | diag | `ocean_heat_convergence_from_diffusion` | W m⁻² |
