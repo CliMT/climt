@@ -1,3 +1,4 @@
+import copy
 from typing import NamedTuple
 
 import numpy as np
@@ -23,6 +24,12 @@ class CondensationParams(NamedTuple):
     sat_a: float = 0.0
     sat_b: float = 0.0
     T_freeze: float = 273.15   # falling ice melts in air warmer than this (K)
+
+
+_JAX_PARAMETER_FIELDS = tuple(
+    name for name, annotation in CondensationParams.__annotations__.items()
+    if annotation is float
+)
 
 
 def huang_condensation_params() -> CondensationParams:
@@ -115,6 +122,23 @@ class HuangCondensation(Stepper):
 
     def _update_constants(self):
         self._params = huang_condensation_params()
+
+    def jax_parameters(self):
+        """Return the float CondensationParams fields traced by the JAX kernel."""
+        return {name: float(getattr(self._params, name)) for name in _JAX_PARAMETER_FIELDS}
+
+    def with_jax_parameters(self, values):
+        """Return a shallow copy with the named JAX parameters replaced."""
+        cls = type(self)
+        for name in values:
+            if name not in _JAX_PARAMETER_FIELDS:
+                raise ValueError(
+                    "{} does not declare {!r} as a JAX parameter; "
+                    "declared: {}".format(cls.__name__, name, ", ".join(_JAX_PARAMETER_FIELDS))
+                )
+        new = copy.copy(self)
+        new._params = self._params._replace(**values)
+        return new
 
     def array_call(self, state, timestep):
         if any(is_jax_array(v) for v in state.values()):

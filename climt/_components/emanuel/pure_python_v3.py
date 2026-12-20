@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+import copy
 from typing import NamedTuple
 
 import numpy as np
@@ -114,6 +115,12 @@ _PHYSICAL_CONSTANTS = {
     "RD": "gas_constant_of_dry_air",
     "G": "gravitational_acceleration",
 }
+
+#: EmanuelParams fields traced by the JAX kernel (all float fields, excluding integer indices).
+_JAX_PARAMETER_FIELDS = tuple(
+    name for name, annotation in EmanuelParams.__annotations__.items()
+    if annotation is float
+)
 
 
 class EmanuelConvectionPython(ImplicitTendencyComponent):
@@ -282,6 +289,24 @@ class EmanuelConvectionPython(ImplicitTendencyComponent):
         # (params, ncol, per_column(params, ncol)) from the last call.
         self._column_params = None
         super(EmanuelConvectionPython, self).__init__(**super_kwargs)
+
+    def jax_parameters(self):
+        """Return the EmanuelParams fields traced by the JAX kernel."""
+        return {name: float(getattr(self._params, name)) for name in _JAX_PARAMETER_FIELDS}
+
+    def with_jax_parameters(self, values):
+        """Return a shallow copy with the named JAX parameters replaced."""
+        cls = type(self)
+        for name in values:
+            if name not in _JAX_PARAMETER_FIELDS:
+                raise ValueError(
+                    "{} does not declare {!r} as a JAX parameter; "
+                    "declared: {}".format(cls.__name__, name, ", ".join(_JAX_PARAMETER_FIELDS))
+                )
+        new = copy.copy(self)
+        new._params = self._params._replace(**values)
+        new._column_params = None
+        return new
 
     def _per_column_params(self, ncol):
         """``per_column(self._params, ncol)``, rebuilt only when ncol or

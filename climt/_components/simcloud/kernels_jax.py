@@ -23,13 +23,7 @@ import jax.numpy as jnp
 
 from climt._core.jax_support import require_x64
 
-from .component import SimCloudParams
-
-
-_NUMBER_FIELDS = ("linear_a_surf", "linear_a_top", "linear_power", "p_ref",
-                  "qv_surface", "qv_surface_lowcloud", "freezedry_power",
-                  "park_a", "park_b", "T_min", "T_max", "reff_liq", "reff_ice",
-                  "qcl_val")
+from .component import SimCloudParams, _NUMBER_FIELDS
 
 
 SimCloudNumbers = NamedTuple("SimCloudNumbers", [(name, float) for name in _NUMBER_FIELDS])

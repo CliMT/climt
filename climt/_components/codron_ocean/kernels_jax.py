@@ -18,11 +18,7 @@ import jax.numpy as jnp
 from climt._core.jax_support import require_x64
 
 from .geometry import OceanGrid
-from .kernels import OceanParameters
-
-
-_SWITCH_FIELDS = ("ekman", "sverdrup", "gent_mcwilliams", "diffusion",
-                  "convective_adjustment", "substep_seconds")
+from .kernels import OceanParameters, _SWITCH_FIELDS
 
 
 class OceanSwitches(NamedTuple):

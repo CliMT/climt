@@ -52,6 +52,10 @@ class OceanParameters(_OceanParameterFields):
         return self._replace(**missing) if missing else self
 
 
+_SWITCH_FIELDS = ("ekman", "sverdrup", "gent_mcwilliams", "diffusion",
+                  "convective_adjustment", "substep_seconds")
+
+
 # --- face-value reconstruction: the seam for future schemes ---------------
 
 def face_value_centred(t_south, t_north):
