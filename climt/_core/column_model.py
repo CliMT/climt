@@ -23,6 +23,7 @@ from .compile import CompileError, compile_component
 from .fortran import openmp_modules
 from .parameters import PARALLEL_MIN_COLUMNS, with_parameters
 from .schedule import GROUP_KINDS, ScheduledComponent, call_scheduled, translate
+from .surface_coupling import RawSurface, _build_plan
 
 __all__ = ("ColumnModel", "RunResult", "Scenarios", "build_column_model")
 
@@ -31,7 +32,7 @@ _TIME_STEPPING = ("euler", "adams_bashforth")
 
 def build_column_model(state, *, timestep, tendency_components=(), diagnostic_components=(),
                        steppers=(), time_stepping="adams_bashforth", order=3,
-                       prescribed=(), scenarios=None, threads=None):
+                       prescribed=(), scenarios=None, threads=None, surface=None):
     """Compile components against ``state`` into a ``ColumnModel``.
 
     Parameters
@@ -52,6 +53,9 @@ def build_column_model(state, *, timestep, tendency_components=(), diagnostic_co
         numba and RRTMG OpenMP threads used during ``run``. Default: 1 below
         ``PARALLEL_MIN_COLUMNS`` columns, else ``numba.config.NUMBA_NUM_THREADS``.
         Ignored without numba.
+    surface : CoupledSurface, optional
+        List-form ``CoupledSurface([Surface(...)])`` called after steppers and
+        the prescribed reset, before time advances.
 
     Raises
     ------
@@ -80,6 +84,11 @@ def build_column_model(state, *, timestep, tendency_components=(), diagnostic_co
                 raise CompileError(
                     "{} couples neighbouring columns; it cannot be used with scenarios, "
                     "whose columns are independent copies".format(type(component).__name__))
+        for entry in getattr(surface, "_entries", ()):
+            if getattr(entry.model, "couples_columns", False):
+                raise CompileError(
+                    "{} couples neighbouring columns; it cannot be used with scenarios, "
+                    "whose columns are independent copies".format(type(entry.model).__name__))
         state, columns = _scenario_state(state, scenarios.n)
         replace, grouped = _resolve_parameters(scenarios)
         diagnostic_components = [replace.get(id(c), c) for c in diagnostic_components]
@@ -167,6 +176,32 @@ def build_column_model(state, *, timestep, tendency_components=(), diagnostic_co
             value = _convert_input(name, value, specs[name].units)
             _set_columns(raw[name], specs[name].dims, columns, value, name)
 
+    raw_surface = None
+    if surface is not None:
+        raw_surface = RawSurface.build(surface, state, dt, _extra_specs=specs)
+        for name, array in raw_surface.inputs.items():
+            if name not in raw:
+                raw[name] = array.copy()
+                specs[name] = raw_surface.input_specs[name]
+        for name, array in raw_surface.primed.items():
+            if name not in raw:
+                raw[name] = array.copy()
+                specs[name] = raw_surface.primed_specs[name]
+            else:
+                from_spec = raw_surface.primed_specs[name]
+                to_spec = specs[name]
+                if from_spec == to_spec:
+                    raw[name] = array.copy()
+                else:
+                    raw[name] = _build_plan(name, from_spec, to_spec, backend).apply(array, xp=np)
+        for name, spec in raw_surface.output_specs.items():
+            if name not in raw:
+                if name in (raw_surface.residual_field, raw_surface.closure_field):
+                    raw[name] = np.array(np.nan, dtype=np.float64)
+                else:
+                    raw[name] = np.zeros(spec.shape, dtype=np.float64)
+                specs[name] = spec
+
     prescribed_values = {}
     for name in prescribed:
         if name not in raw:
@@ -177,7 +212,7 @@ def build_column_model(state, *, timestep, tendency_components=(), diagnostic_co
         prescribed_values[name] = raw[name].copy()
 
     model = ColumnModel(raw, specs, state["time"], timestep, diagnostic_cs, tendency_cs,
-                        stepper_cs, order, prescribed_values, columns)
+                        stepper_cs, order, prescribed_values, columns, surface=raw_surface)
     model.threads = _choose_threads(state, threads)
     return model
 
@@ -255,7 +290,8 @@ class ColumnModel(object):
     """
 
     def __init__(self, state, specs, time, timestep, diagnostic_components,
-                 tendency_components, steppers, order, prescribed, columns=None):
+                 tendency_components, steppers, order, prescribed, columns=None,
+                 surface=None):
         self.state = state
         self.specs = specs
         self.time = time
@@ -272,6 +308,8 @@ class ColumnModel(object):
         self.step_index = 0
         # (horizontal dims, their lengths) when built with scenarios.
         self._columns = columns
+        self._surface = surface
+        self._surface_carry = surface.initial_carry() if surface is not None else None
         # numba threads during run; None without numba.
         self.threads = None
 
@@ -319,6 +357,10 @@ class ColumnModel(object):
 
         for name, value in self._prescribed.items():
             state[name] = value.copy()
+        if self._surface is not None:
+            writes, self._surface_carry = self._surface.update(
+                state, self._surface_carry, self.step_index, xp=np)
+            state.update(writes)
         self.time = self.time + self._timestep
         self.step_index += 1
 

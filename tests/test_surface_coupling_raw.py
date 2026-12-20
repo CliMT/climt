@@ -1,0 +1,512 @@
+"""Tests for climt._core.surface_coupling.RawSurface and ColumnModel surface=."""
+
+from datetime import datetime, timedelta
+
+import numpy as np
+import pytest
+import sympl
+
+import climt
+from climt import CompileError, CoupledSurface, Surface
+from climt._core.compile import CompiledComponent
+from tests.column_demo_cases import demo_components, demo_state, sympl_loop
+from tests.jax_cases import PLANETS, planet as planet_context
+
+_FLOOR = {
+    "earth": 271.2,
+    "trappist1e": 271.2,
+    "titan": 90.0,
+}
+
+_SURFACE_FLUX_SPECS = {
+    "downwelling_shortwave_flux_in_air": (("interface_levels", "lat", "lon"), "W m^-2"),
+    "upwelling_shortwave_flux_in_air": (("interface_levels", "lat", "lon"), "W m^-2"),
+    "downwelling_longwave_flux_in_air": (("interface_levels", "lat", "lon"), "W m^-2"),
+    "upwelling_longwave_flux_in_air": (("interface_levels", "lat", "lon"), "W m^-2"),
+    "surface_upward_sensible_heat_flux": (("lat", "lon"), "W m^-2"),
+    "surface_upward_latent_heat_flux": (("lat", "lon"), "W m^-2"),
+    "surface_downward_eastward_stress": (("lat", "lon"), "N m^-2"),
+    "surface_downward_northward_stress": (("lat", "lon"), "N m^-2"),
+    "evaporation_rate": (("lat", "lon"), "m s^-1"),
+}
+
+
+@pytest.fixture(autouse=True)
+def dataarray_backend():
+    sympl.set_backend(sympl.DataArrayBackend())
+
+
+def _slab_ocean(planet, minimum_temperature=None, prescribed_heat_convergence=False):
+    floor = _FLOOR[planet] if minimum_temperature is None else minimum_temperature
+    return climt.CodronOcean(
+        ekman=False,
+        gent_mcwilliams=False,
+        diffusion=False,
+        convective_adjustment=False,
+        minimum_temperature=floor,
+        prescribed_heat_convergence=prescribed_heat_convergence,
+    )
+
+
+def _ocean_state(planet, components=None, start_time=datetime(2000, 1, 1, 0, 0),
+                 with_forcing=False, deep_offset=-5.0):
+    if components is None:
+        components = demo_components(planet)
+    state = demo_state(planet, components)
+    state["time"] = start_time
+    ts = float(np.asarray(state["surface_temperature"].values).item())
+    backend = sympl.get_backend()
+    state["deep_ocean_temperature"] = backend.create_quantity(
+        np.full((1, 1), ts + deep_offset, dtype=np.float64),
+        name="deep_ocean_temperature",
+        units="degK",
+        dims=("lat", "lon"),
+    )
+    if with_forcing:
+        n_int = state["air_pressure_on_interface_levels"].shape[0]
+        for name, (dims, units) in _SURFACE_FLUX_SPECS.items():
+            shape = (n_int, 1, 1) if "interface_levels" in dims else (1, 1)
+            state[name] = backend.create_quantity(
+                np.zeros(shape, dtype=np.float64),
+                name=name,
+                units=units,
+                dims=dims,
+            )
+    return state
+
+
+def _flux_perturbation(step):
+    return {
+        "downwelling_shortwave_flux_in_air": 250.0 + 40.0 * np.sin(0.5 * step),
+        "upwelling_shortwave_flux_in_air": 30.0 + 5.0 * np.cos(0.3 * step),
+        "downwelling_longwave_flux_in_air": 310.0 + 15.0 * np.sin(0.2 * step),
+        "upwelling_longwave_flux_in_air": 360.0 + 20.0 * np.cos(0.4 * step),
+        "surface_upward_sensible_heat_flux": 20.0 + 8.0 * np.sin(0.7 * step),
+        "surface_upward_latent_heat_flux": 80.0 + 12.0 * np.cos(0.6 * step),
+        "surface_downward_eastward_stress": 0.05 + 0.02 * np.sin(0.4 * step),
+        "surface_downward_northward_stress": -0.02 + 0.01 * np.cos(0.3 * step),
+        "evaporation_rate": 3e-8 + 1e-8 * np.sin(0.6 * step),
+    }
+
+
+def _apply_perturbation_sympl(state, values):
+    for name, val in values.items():
+        if "interface_levels" in state[name].dims:
+            state[name].values[0, :, :] = val
+        else:
+            state[name].values[...] = val
+
+
+def _apply_perturbation_raw(raw, specs, values):
+    for name, val in values.items():
+        if "interface_levels" in specs[name].dims:
+            axis = specs[name].dims.index("interface_levels")
+            arr = raw[name].copy()
+            slc = [slice(None)] * arr.ndim
+            slc[axis] = 0
+            arr[tuple(slc)] = val
+            raw[name] = arr
+        else:
+            raw[name] = np.full(specs[name].shape, val, dtype=np.float64)
+
+
+def _extract_raw(state):
+    from climt._core.compile import ArraySpec
+
+    raw = {}
+    specs = {}
+    for name, value in state.items():
+        if name == "time":
+            continue
+        dims = tuple(value.dims)
+        units = value.attrs.get("units", "")
+        arr = np.array(value.values)
+        raw[name] = arr
+        specs[name] = ArraySpec(units=units, dims=dims, shape=arr.shape)
+    return raw, specs
+
+
+def _assert_writes_match(raw_surface, writes, coupled_surface, out, rtol=1e-12, atol=1e-14):
+    for name, quantity in out.items():
+        assert name in writes, name
+        spec = raw_surface.output_specs[name]
+        expected = np.asarray(quantity.to_units(spec.units).transpose(*spec.dims).values)
+        np.testing.assert_allclose(writes[name], expected, rtol=rtol, atol=atol, err_msg=name)
+
+    expected_res = coupled_surface.interface_residual
+    if expected_res is None:
+        assert np.isnan(writes["interface_residual"])
+    else:
+        np.testing.assert_allclose(
+            writes["interface_residual"], expected_res, rtol=rtol, atol=atol,
+            err_msg="interface_residual",
+        )
+
+    expected_closure = coupled_surface.last_closure[raw_surface.name]
+    closure_field = raw_surface.closure_field
+    if expected_closure is None:
+        assert np.isnan(writes[closure_field])
+    else:
+        np.testing.assert_allclose(
+            writes[closure_field], expected_closure, rtol=rtol, atol=atol,
+            err_msg=closure_field,
+        )
+
+
+def _assert_state_matches(model, expected, rtol=1e-10, atol=1e-12, skip=()):
+    assert model.time == expected["time"]
+    for name, array in model.state.items():
+        if name in skip:
+            continue
+        spec = model.specs[name]
+        value = expected[name]
+        if spec.units and "units" in value.attrs:
+            value = value.to_units(spec.units)
+        value = np.asarray(value.transpose(*spec.dims).values)
+        if np.issubdtype(value.dtype, np.number):
+            np.testing.assert_allclose(array, value, rtol=rtol, atol=atol, err_msg=name)
+        else:
+            np.testing.assert_array_equal(array, value, err_msg=name)
+
+
+@pytest.mark.parametrize("planet", PLANETS)
+def test_raw_surface_matches_coupled_surface(planet):
+    from climt._core.surface_coupling import RawSurface
+
+    dt = timedelta(minutes=10)
+    interval = timedelta(hours=1)
+    with planet_context(planet):
+        ref_state = _ocean_state(planet, with_forcing=True)
+        raw_init_state = _ocean_state(planet, with_forcing=True)
+
+        ref_ocean = _slab_ocean(planet)
+        raw_ocean = _slab_ocean(planet)
+        ref_surface = CoupledSurface([
+            Surface(ref_ocean, where="sea", fluxes="state", interval=interval),
+        ])
+        surface_for_raw = CoupledSurface([
+            Surface(raw_ocean, where="sea", fluxes="state", interval=interval),
+        ])
+
+        ref_state.update(ref_surface.prime(ref_state))
+        raw_surface = RawSurface.build(surface_for_raw, raw_init_state, dt.total_seconds())
+        assert isinstance(raw_surface.compiled_model, CompiledComponent)
+        assert raw_surface.compiled_model.component is raw_ocean
+        assert raw_surface.closure_field == "surface_energy_closure_sea"
+
+        raw, specs = _extract_raw(raw_init_state)
+        raw.update({k: v.copy() for k, v in raw_surface.primed.items()})
+        carry = raw_surface.initial_carry()
+        assert carry["step_offset"] == 5
+
+        for i in range(20):
+            values = _flux_perturbation(i)
+            _apply_perturbation_sympl(ref_state, values)
+            _apply_perturbation_raw(raw, specs, values)
+
+            ref_state["time"] += dt
+            out = ref_surface(ref_state)
+            ref_state.update(out)
+
+            writes, carry = raw_surface.update(raw, carry, step_index=i, xp=np)
+            raw.update(writes)
+
+            _assert_writes_match(raw_surface, writes, ref_surface, out)
+
+        assert ref_surface.last_closure["sea"] is not None
+        assert ref_surface.interface_residual is not None
+
+
+def test_start_between_boundaries_steps_a_partial_first_window():
+    from climt._core.surface_coupling import RawSurface
+
+    dt = timedelta(minutes=10)
+    interval = timedelta(hours=1)
+    start = datetime(2000, 1, 1, 0, 20)
+    with planet_context("earth"):
+        ref_state = _ocean_state("earth", start_time=start, with_forcing=True)
+        raw_init_state = _ocean_state("earth", start_time=start, with_forcing=True)
+
+        ref_surface = CoupledSurface([
+            Surface(_slab_ocean("earth"), where="sea", fluxes="state", interval=interval),
+        ])
+        surface_for_raw = CoupledSurface([
+            Surface(_slab_ocean("earth"), where="sea", fluxes="state", interval=interval),
+        ])
+
+        ref_state.update(ref_surface.prime(ref_state))
+        raw_surface = RawSurface.build(surface_for_raw, raw_init_state, dt.total_seconds())
+        raw, specs = _extract_raw(raw_init_state)
+        raw.update({k: v.copy() for k, v in raw_surface.primed.items()})
+        carry = raw_surface.initial_carry()
+        assert carry["step_offset"] == 3
+
+        initial_ts = raw["surface_temperature"].copy()
+        for i in range(10):
+            values = _flux_perturbation(i)
+            _apply_perturbation_sympl(ref_state, values)
+            _apply_perturbation_raw(raw, specs, values)
+
+            ref_state["time"] += dt
+            out = ref_surface(ref_state)
+            ref_state.update(out)
+
+            writes, carry = raw_surface.update(raw, carry, step_index=i, xp=np)
+            raw.update(writes)
+
+            if i < 3:
+                assert not raw_surface.boundary(i)
+                np.testing.assert_array_equal(writes["surface_temperature"], initial_ts)
+                assert np.isnan(writes["interface_residual"])
+                assert np.isnan(writes[raw_surface.closure_field])
+            elif i == 3:
+                assert raw_surface.boundary(i)
+                assert ref_state["time"] == datetime(2000, 1, 1, 1, 0)
+                assert not np.array_equal(writes["surface_temperature"], initial_ts)
+                # Verify step used the mean of the 4 calls (0..3), not 6.
+                rho_c = (
+                    float(surface_for_raw._entries[0].model._params.sea_water_density)
+                    * float(surface_for_raw._entries[0].model._params.sea_water_heat_capacity)
+                )
+                depth = float(surface_for_raw._entries[0].model._params.mixed_layer_depth)
+                mean_net = np.mean([
+                    _flux_perturbation(k)["downwelling_shortwave_flux_in_air"]
+                    - _flux_perturbation(k)["upwelling_shortwave_flux_in_air"]
+                    + _flux_perturbation(k)["downwelling_longwave_flux_in_air"]
+                    - _flux_perturbation(k)["upwelling_longwave_flux_in_air"]
+                    - _flux_perturbation(k)["surface_upward_sensible_heat_flux"]
+                    - _flux_perturbation(k)["surface_upward_latent_heat_flux"]
+                    for k in range(4)
+                ])
+                expected_ts = initial_ts + mean_net * interval.total_seconds() / (rho_c * depth)
+                np.testing.assert_allclose(
+                    writes["surface_temperature"], expected_ts, rtol=1e-12, atol=1e-14
+                )
+            elif i == 9:
+                assert raw_surface.boundary(i)
+                assert ref_state["time"] == datetime(2000, 1, 1, 2, 0)
+
+            _assert_writes_match(raw_surface, writes, ref_surface, out)
+
+
+@pytest.mark.parametrize("planet", PLANETS)
+def test_numba_column_with_surface_matches_the_sympl_loop(planet):
+    timestep = timedelta(minutes=10)
+    interval = timedelta(hours=1)
+    with planet_context(planet):
+        components = demo_components(planet)
+        state = _ocean_state(planet, components=components)
+        ref_state = _ocean_state(planet, components=components)
+
+        model_surface = CoupledSurface([
+            Surface(_slab_ocean(planet), where="sea", fluxes="state", interval=interval),
+        ])
+        ref_surface = CoupledSurface([
+            Surface(_slab_ocean(planet), where="sea", fluxes="state", interval=interval),
+        ])
+        ref_state.update(ref_surface.prime(ref_state))
+
+        model = climt.build_column_model(
+            state, timestep=timestep, surface=model_surface, **components
+        )
+        expected = sympl_loop(ref_state, components, timestep, 300, surface=ref_surface)
+        model.run(300)
+
+        skip = ("interface_residual", "surface_energy_closure_sea")
+        _assert_state_matches(model, expected, rtol=1e-10, atol=1e-12, skip=skip)
+        np.testing.assert_allclose(
+            model.state["interface_residual"],
+            ref_surface.interface_residual,
+            rtol=1e-10,
+            atol=1e-12,
+        )
+        np.testing.assert_allclose(
+            model.state["surface_energy_closure_sea"],
+            ref_surface.last_closure["sea"],
+            rtol=1e-10,
+            atol=1e-12,
+        )
+
+
+@pytest.mark.parametrize(
+    "bad",
+    ["two surfaces", "bulk", "model", "no interval", "partial mask", "over", "non-whole interval"],
+)
+def test_unsupported_surfaces_are_refused(bad):
+    from climt._core.surface_coupling import RawSurface
+
+    dt = 600.0
+    with planet_context("earth"):
+        state = _ocean_state("earth", with_forcing=True)
+        ocean = _slab_ocean("earth")
+
+        if bad == "two surfaces":
+            surface = CoupledSurface([
+                Surface(ocean, where="sea", fluxes="state", interval=timedelta(hours=1)),
+                Surface(_slab_ocean("earth"), where="land", fluxes="state",
+                        interval=timedelta(hours=1)),
+            ])
+            match = "one Surface|2"
+        elif bad == "bulk":
+            surface = CoupledSurface([
+                Surface(ocean, where="sea", fluxes="bulk", interval=timedelta(hours=1)),
+            ])
+            match = "bulk"
+        elif bad == "model":
+            class ModelFluxSurface(sympl.DiagnosticComponent):
+                input_properties = {"surface_temperature": {"dims": ["*"], "units": "degK"}}
+                diagnostic_properties = {
+                    "surface_upward_sensible_heat_flux": {"dims": ["*"], "units": "W m^-2"},
+                    "surface_upward_latent_heat_flux": {"dims": ["*"], "units": "W m^-2"},
+                }
+
+                def array_call(self, s):
+                    z = np.zeros_like(s["surface_temperature"])
+                    return {
+                        "surface_upward_sensible_heat_flux": z,
+                        "surface_upward_latent_heat_flux": z,
+                    }
+
+            surface = CoupledSurface([
+                Surface(ModelFluxSurface(), where="sea", fluxes="model",
+                        interval=timedelta(hours=1)),
+            ])
+            match = "model"
+        elif bad == "no interval":
+            surface = CoupledSurface([
+                Surface(ocean, where="sea", fluxes="state", interval=None),
+            ])
+            match = "interval=None"
+        elif bad == "partial mask":
+            state["area_type"].values[...] = "land"
+            surface = CoupledSurface([
+                Surface(ocean, where="sea", fluxes="state", interval=timedelta(hours=1)),
+            ])
+            match = "partial mask|no surface"
+        elif bad == "over":
+            class UpperSurface(sympl.DiagnosticComponent):
+                input_properties = {"surface_temperature": {"dims": ["*"], "units": "degK"}}
+                diagnostic_properties = {
+                    "heat_flux_into_surface_below": {"dims": ["*"], "units": "W m^-2"},
+                }
+
+                def array_call(self, s):
+                    return {"heat_flux_into_surface_below": np.zeros_like(s["surface_temperature"])}
+
+            surface = CoupledSurface([
+                Surface(ocean, where="sea", fluxes="bulk", interval=timedelta(hours=1), name="sea"),
+                Surface(UpperSurface(), where="sea", fluxes="state", interval=timedelta(hours=1),
+                        over="sea", name="ice"),
+            ])
+            match = "over|one Surface"
+        elif bad == "non-whole interval":
+            dt = 45.0 * 60.0
+            surface = CoupledSurface([
+                Surface(ocean, where="sea", fluxes="state", interval=timedelta(hours=1)),
+            ])
+            match = "whole|1 h"
+        else:
+            raise AssertionError(bad)
+
+        with pytest.raises(CompileError, match=match):
+            RawSurface.build(surface, state, dt)
+
+
+def test_prescribed_callable_is_refused_for_non_numpy_xp():
+    from climt._core.surface_coupling import RawSurface
+
+    with planet_context("earth"):
+        state = _ocean_state("earth", with_forcing=True)
+        ocean = _slab_ocean("earth", prescribed_heat_convergence=True)
+
+        def q_flux(time, s=None):
+            return np.zeros((1, 1), dtype=np.float64)
+
+        q_flux.units = "W m^-2"
+        surface = CoupledSurface([
+            Surface(
+                ocean,
+                where="sea",
+                fluxes="state",
+                interval=timedelta(hours=1),
+                prescribed={"ocean_heat_transport_convergence": q_flux},
+            ),
+        ])
+        with pytest.raises(CompileError, match="ocean_heat_transport_convergence"):
+            RawSurface.build(surface, state, 600.0, xp=object())
+
+
+def test_prescribed_callable_midpoint_and_floor_closure_match_coupled_surface():
+    from climt._core.surface_coupling import RawSurface
+
+    dt = timedelta(minutes=10)
+    interval = timedelta(hours=1)
+    start = datetime(2000, 1, 1, 0, 0)
+    seen_ref_times = []
+    seen_raw_times = []
+
+    def make_q_flux(seen):
+        def q_flux(time, s=None):
+            seen.append(time)
+            return np.full((1, 1), -5000.0 - time.minute * 10.0, dtype=np.float64)
+
+        q_flux.units = "W m^-2"
+        return q_flux
+
+    with planet_context("earth"):
+        ref_state = _ocean_state("earth", start_time=start, with_forcing=True)
+        raw_init_state = _ocean_state("earth", start_time=start, with_forcing=True)
+
+        ref_surface = CoupledSurface([
+            Surface(
+                _slab_ocean("earth", minimum_temperature=289.99,
+                            prescribed_heat_convergence=True),
+                where="sea",
+                fluxes="state",
+                interval=interval,
+                prescribed={"ocean_heat_transport_convergence": make_q_flux(seen_ref_times)},
+            ),
+        ])
+        surface_for_raw = CoupledSurface([
+            Surface(
+                _slab_ocean("earth", minimum_temperature=289.99,
+                            prescribed_heat_convergence=True),
+                where="sea",
+                fluxes="state",
+                interval=interval,
+                prescribed={"ocean_heat_transport_convergence": make_q_flux(seen_raw_times)},
+            ),
+        ])
+
+        ref_state.update(ref_surface.prime(ref_state))
+        raw_surface = RawSurface.build(surface_for_raw, raw_init_state, dt.total_seconds())
+        raw, specs = _extract_raw(raw_init_state)
+        raw.update({k: v.copy() for k, v in raw_surface.primed.items()})
+        carry = raw_surface.initial_carry()
+
+        for i in range(12):
+            values = _flux_perturbation(i)
+            _apply_perturbation_sympl(ref_state, values)
+            _apply_perturbation_raw(raw, specs, values)
+
+            ref_state["time"] += dt
+            out = ref_surface(ref_state)
+            ref_state.update(out)
+
+            # Exercise the accumulate/boundary/step/keep decomposition directly.
+            _, _, acc_carry = raw_surface.accumulate(raw, carry, xp=np)
+            if raw_surface.boundary(i):
+                writes, carry = raw_surface.step(raw, acc_carry, step_index=i, xp=np)
+            else:
+                writes, carry = raw_surface.keep(raw, acc_carry, xp=np)
+            raw.update(writes)
+
+            _assert_writes_match(raw_surface, writes, ref_surface, out)
+
+        assert seen_raw_times == seen_ref_times == [
+            datetime(2000, 1, 1, 0, 30),
+            datetime(2000, 1, 1, 1, 30),
+        ]
+        assert float(raw["ocean_freezing_floor_heat_flux"].item()) > 0.0
+        # Float64 cancellation in rho_c * H * T / dt (~1.7e7 W m^-2) limits closure to ~1e-9.
+        assert abs(float(raw[raw_surface.closure_field].item())) < 1e-9
