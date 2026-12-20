@@ -50,6 +50,7 @@ debug_data/titan_gcm_lowres.png.
 """
 import argparse
 import os
+import sys
 import time
 from datetime import timedelta
 
@@ -59,6 +60,12 @@ from sympl import TimeDifferencingWrapper, UpdateFrequencyWrapper, get_constant,
 
 import climt
 from climt._core.condensibles import compute_qs, get_condensible_params
+
+REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+if REPO not in sys.path:
+    sys.path.insert(0, REPO)
+
+from examples.aquaplanet.planets import huygens_like_temperature, radiative_methane  # noqa: E402
 
 SOLAR_CONSTANT_AT_TITAN = 14.9   # W m^-2: 1361 W m^-2 at 9.55 AU
 SURFACE_PRESSURE = 1.467e5       # Pa, Huygens (Fulchignoni et al. 2005)
@@ -72,24 +79,14 @@ T_STRAT_1HPA = 170.0
 SPECTRAL_DIR = os.environ.get(
     "TITAN_SOCRATES_DIR",
     os.path.expanduser("~/github/other_libs/socrates_2511/examples/titan"))
-H2_MOLE_FRACTION = 1.0e-3
-N2_MOLE_FRACTION = 1.0 - H2_MOLE_FRACTION
 
 TITAN_DAY = timedelta(seconds=2 * np.pi / 4.56e-6)   # 15.95 Earth days
 
-REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-
 
 def set_titan_constants():
-    # The profile makes methane sympl's condensible, so GFS's virtual
-    # temperature and moist cp (the *_vapor_phase constants) are methane's.
+    # The profile sets dry air (N2 + 0.1% H2), [composition] (N2 0.999, H2 0.001),
+    # and methane as sympl's condensible.
     climt.load_atmospheric_properties("titan")
-    # The profile's dry air is N2 with 5% CH4 mixed in (27.4 g/mol), right for a
-    # dry column with premixed methane. Here methane is the tracer, so dry air is
-    # what is left: N2 with 0.1% H2.
-    m_dry = N2_MOLE_FRACTION * 28.0134 + H2_MOLE_FRACTION * 2.01588
-    set_constant("molar_mass_of_dry_air", m_dry, "g/mol")
-    set_constant("gas_constant_of_dry_air", 8314.462618 / m_dry, "J/kg/K")
     set_constant("stellar_irradiance", SOLAR_CONSTANT_AT_TITAN, "W m^-2")
 
 
@@ -138,8 +135,6 @@ def initialise(state, surface_rh):
                  "surface_albedo_for_direct_near_infrared",
                  "surface_albedo_for_diffuse_near_infrared"):
         state[name].values[...] = SURFACE_ALBEDO
-    state["mole_fraction_of_nitrogen_in_air"].values[...] = N2_MOLE_FRACTION
-    state["mole_fraction_of_hydrogen_in_air"].values[...] = H2_MOLE_FRACTION
     state["surface_longwave_emissivity"].values[...] = 1.0
 
     p = state["air_pressure"].values
@@ -176,24 +171,6 @@ def initialise(state, surface_rh):
     rng = np.random.default_rng(0)
     state["eastward_wind"].values[...] = 0.5 * rng.standard_normal(state["eastward_wind"].shape)
     state["northward_wind"].values[...] = 0.0
-
-
-def radiative_methane(state):
-    """Set the methane SOCRATES sees from the tracer: x = q / ((1 - q) M_CH4 / M_dry)."""
-    ratio = (get_constant("molar_mass_of_methane", "g/mol")
-             / get_constant("molar_mass_of_dry_air", "g/mol"))
-    q = state["specific_humidity"].values
-    state["mole_fraction_of_methane_in_air"].values[...] = q / ((1.0 - q) * ratio)
-
-
-def huygens_like_temperature(p, t_surf):
-    """94 K surface, 70.4 K at 115 hPa, then linear in log p to 170 K at 1 hPa."""
-    kappa = np.log(T_TROPOPAUSE / T_SURF_EQUATOR) / np.log(P_TROPOPAUSE / SURFACE_PRESSURE)
-    trop = t_surf * (p / SURFACE_PRESSURE) ** kappa
-    strat = T_TROPOPAUSE + (T_STRAT_1HPA - T_TROPOPAUSE) * (
-        np.log(P_TROPOPAUSE / p) / np.log(P_TROPOPAUSE / 100.0))
-    return np.where(p > P_TROPOPAUSE, np.maximum(trop, T_TROPOPAUSE),
-                    np.minimum(strat, 180.0))
 
 
 ZONAL = ("air_temperature", "eastward_wind", "northward_wind", "specific_humidity",

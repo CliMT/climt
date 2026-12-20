@@ -636,3 +636,31 @@ def test_default_state_creates_requested_trace_gases_at_zero():
     assert so2.dims == state["air_temperature"].dims
     assert so2.attrs["units"] == "dimensionless"
     assert np.all(so2.values == 0.0)
+
+
+def test_requested_trace_gas_takes_the_profile_value():
+    import os
+
+    titan_dir = os.environ.get(
+        "TITAN_SOCRATES_DIR",
+        os.path.expanduser("~/github/other_libs/socrates_2511/examples/titan"),
+    )
+    lw_path = os.path.join(titan_dir, "sp_lw_10_dsa_titan")
+    if not os.path.isfile(lw_path):
+        pytest.skip(f"Titan SOCRATES spectral file not found at {lw_path}")
+
+    climt.load_atmospheric_properties("titan")
+    try:
+        state = get_default_state(
+            [
+                SocratesLongwave(
+                    spectral_file=lw_path,
+                    trace_gases=("h2",),
+                    cloud_overlap_method="clear_only",
+                )
+            ]
+        )
+        assert np.all(state["mole_fraction_of_hydrogen_in_air"].values == 1.0e-3)
+        assert np.all(state["mole_fraction_of_nitrogen_in_air"].values == 0.999)
+    finally:
+        climt.reset_atmospheric_properties()

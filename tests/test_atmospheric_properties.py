@@ -129,3 +129,78 @@ def test_nested_load_restores_previous_condensible():
         assert get_active_condensible() == "methane"  # should restore titan, not water
     finally:
         reset_atmospheric_properties()
+
+
+def test_default_state_gases_follow_the_profile():
+    from climt import (
+        SocratesLongwave,
+        SocratesShortwave,
+        get_default_state,
+        load_atmospheric_properties,
+        reset_atmospheric_properties,
+    )
+
+    load_atmospheric_properties("trappist1e")
+    try:
+        state = get_default_state([SocratesLongwave(spectral_file="sp_lw_17_trappist1e")])
+        assert np.all(state["mole_fraction_of_carbon_dioxide_in_air"].values == 4.0e-4)
+        assert np.all(state["mole_fraction_of_nitrogen_in_air"].values == 0.9996)
+        # sp_lw_17_trappist1e has no O2 bands; verify O2 override with a component that reads O2.
+        state_o2 = get_default_state([SocratesShortwave(spectral_file="sp_sw_ga9")])
+        assert np.all(state_o2["mole_fraction_of_oxygen_in_air"].values == 0.0)
+    finally:
+        reset_atmospheric_properties()
+
+
+def test_reset_restores_gas_defaults():
+    from climt import (
+        SocratesLongwave,
+        get_default_state,
+        load_atmospheric_properties,
+        reset_atmospheric_properties,
+    )
+    from climt._core.atmospheric_properties import active_composition
+
+    load_atmospheric_properties("titan")
+    reset_atmospheric_properties()
+    # sp_lw_17_trappist1e requests N2 and CO2; sp_lw_ga9 does not request N2.
+    state = get_default_state([SocratesLongwave(spectral_file="sp_lw_17_trappist1e")])
+    assert np.all(state["mole_fraction_of_nitrogen_in_air"].values == 0.78084)
+    assert np.all(state["mole_fraction_of_carbon_dioxide_in_air"].values == 330e-6)
+    assert active_composition() == {}
+
+
+def test_composition_is_not_a_sympl_constant():
+    from sympl import get_constant
+    from climt import load_atmospheric_properties, reset_atmospheric_properties
+
+    load_atmospheric_properties("titan")
+    try:
+        with pytest.raises((KeyError, ValueError)):
+            get_constant("mole_fraction_of_hydrogen_in_air", "dimensionless")
+    finally:
+        reset_atmospheric_properties()
+
+
+def test_unknown_composition_key_is_refused(tmp_path):
+    from pathlib import Path
+    from climt import load_atmospheric_properties
+    from climt._core.atmospheric_properties import _BUILTIN_DIR
+
+    titan_text = Path(_BUILTIN_DIR, "titan.toml").read_text().split("[composition]")[0]
+    typo_path = tmp_path / "titan_typo.toml"
+    typo_path.write_text(
+        titan_text + "\n[composition]\nmole_fraction_of_h2_in_air = 1.0e-3\n"
+    )
+    with pytest.raises(ValueError, match="mole_fraction_of_h2_in_air"):
+        load_atmospheric_properties(str(typo_path))
+
+
+def test_earth_default_state_unchanged():
+    from climt import SocratesLongwave, get_default_state
+    from climt._core.initialization import default_values
+
+    state = get_default_state([SocratesLongwave(spectral_file="sp_lw_ga9")])
+    for name, value in state.items():
+        if name.startswith("mole_fraction_of_") and name in default_values:
+            assert np.all(value.values == default_values[name]["value"])

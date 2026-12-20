@@ -59,7 +59,7 @@ def test_dry_air_constants_and_gravity_come_from_the_loaded_profile():
     climt.load_atmospheric_properties("titan")
     try:
         p = climt.EmanuelConvectionPython()._params
-        assert (p.G, p.CPD, p.RD) == (1.352, 1040.0, 303.4)
+        assert (p.G, p.CPD, p.RD) == (1.352, 1040.0, 297.05)
     finally:
         climt.reset_atmospheric_properties()
     p = climt.EmanuelConvectionPython()._params
