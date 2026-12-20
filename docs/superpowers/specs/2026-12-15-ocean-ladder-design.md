@@ -137,6 +137,7 @@ Every run comes from one local tag (for example `ocean-ladder-v1`), in a frozen 
 | E2 slab | `CoupledSurface(CodronOcean(ekman=False, gent_mcwilliams=False, diffusion=False, convective_adjustment=False, minimum_temperature=271.35))` | 15 yr | 6–15 | E1 state at the start of year 2 |
 | E3 Codron | `CoupledSurface(CodronOcean(minimum_temperature=271.35))` (Case 7b defaults) | 30 yr, then the pass test below; extended in 10-yr chunks to at most 60 yr | last 10 yr | E1 state at the start of year 2, deep layer from the steady-state solve (below) |
 | E4 fixed-transport slab | as E2, plus `prescribed_heat_convergence=True` and the E3 climatology file | 15 yr | 6–15 | E1 state at the start of year 2; runs after E3 passes |
+| E5 AMIP-q-flux slab (added 19 Dec, issue O18) | as E4, with the AMIP-diagnosed monthly q-flux file | 15 yr | 6–15 | E1 state at the start of year 2; runs after E1 |
 | A1 aquaplanet slab | as E2 (transport off) | 15 yr (360-day years) | 6–15 | aquaplanet initial state |
 | A2 aquaplanet Codron | as E3 | 30 yr | 21–30 | aquaplanet initial state |
 
@@ -144,6 +145,7 @@ Every run comes from one local tag (for example `ocean-ladder-v1`), in a frozen 
   - **Pass test:** over the last 10 years, the global-mean top-of-atmosphere net is below 0.5 W m⁻² in magnitude, and the trend of global-mean T₂ is below 0.01 K/yr. If it fails at 30 years, E3 continues in 10-year chunks and is retested, up to 60 years. If it still fails at 60, the runs stop and the drift is reported.
   - **Deep-layer start:** E3's T₂ starts at the deep layer's own steady state, from the §4.6 solve. That uses Case 7b parameters, observed monthly SST, and the monthly wind stress from E1's first year. Where the solution is below 271.35 K it is clipped to 271.35 K. Where it exceeds the annual-mean observed SST (an unstable column) it is set to that SST. The prep script writes this into E3's start file. If the solve fails to converge, E3 starts from the (2/3, 1/3) rule instead, and RUNS.md says so.
 - **E4's file:** the monthly climatology of E3's `ocean_mixed_layer_heat_convergence` over E3's averaging window. The global mean is **kept** (my call), so E4's mixed-layer budget equals E3's term for term. If E3 is still taking up heat into its deep layer, that mean is the uptake, not transport. It is reported next to the transport so that the E4–E3 comparison isn't misread.
+- **E5's file (Joy, 19 Dec):** the standard diagnosed q-flux, Q_m = ρ c Hs · (T_obs(end of month m) − T_obs(start of month m)) / (length of month m) − F̄_m, with F̄_m E1's monthly net surface flux over sea (years 2–11, rebuilt from its SW, LW, sensible and latent parts) and T_obs the SST curve E1 saw (DataOcean's mid-month reconstruction). Observed SST is then a steady state of E5 by construction. The global mean is kept, as for E4 (confirmed by Joy, 19 Dec): the mean, E1's net surface imbalance over sea, is reported as implied ocean heat uptake, not transport. It is a closed form, so it is a composability rung, not a differentiability demo; §4.6 stays the demo. Script: `scripts/experiments/ocean_ladder_amip_qflux.py`.
 - **Cost:** at 5 threads, about 21 + 29 + 58 + 29 + 15 + 30 h, roughly 7.5 days if the runs go one after another, plus the §4.2 sweep (about 10 h). Each extra 10-year chunk of E3 adds about 19 h, so the worst case (60 years) adds 2.4 days. To be ready by mid-January, the runs must start by about 25 December.
 
 ### 4.5 Analyses (scripts in `scripts/experiments/`)
@@ -151,11 +153,12 @@ Every run comes from one local tag (for example `ocean-ladder-v1`), in a frozen 
 1. **Energy closure per run:**
    - global top-of-atmosphere net, surface net, ocean heat-content change and floor heat;
    - for every ocean run, the residual between surface flux plus floor and ocean heat change, which must be at round-off level.
-2. **Drift:** annual global means of T_s, T₂ and top-of-atmosphere net for E2–E4, A1 and A2.
-3. **SST:** bias against the observed SST for E2–E4, as zonal means and maps. E1 has zero bias by construction.
+2. **Drift:** annual global means of T_s, T₂ and top-of-atmosphere net for E2–E5, A1 and A2.
+3. **SST:** bias against the observed SST for E2–E5, as zonal means and maps. E1 has zero bias by construction. E5's bias measures what the q-flux diagnosis leaves out (daily SST anomalies feeding back on the fluxes); conjecture: within 0.5 K in the zonal mean equatorward of 60°.
 4. **Ocean heat transport against latitude:**
    - E3, from its convergence;
    - E4, from its prescribed forcing;
+   - E5, from its prescribed forcing (E1's implied transport by construction, a check);
    - E1's implied transport, from the poleward integral of F̄ − ⟨F̄⟩ over the sea;
    - E2, which has none;
    - atmosphere transport from top-of-atmosphere minus surface, and the total.

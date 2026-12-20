@@ -326,7 +326,10 @@ def test_methane_slab_steps_with_methane_heat_capacity(titan):
     assert float(state["ocean_freezing_floor_heat_flux"].values.ravel()[0]) == 0.0
 
 
-def test_codron_ocean_jax_follows_methane(titan):
+def test_codron_ocean_jax_matches_numpy_on_methane(titan):
+    """The JAX path follows Titan's methane sea: Huang's saturation falls back to
+    the condensible's Rankine-Kirchhoff curve, and the layer heat capacity is
+    liquid methane's, as on NumPy."""
     jax = pytest.importorskip("jax")
     jax.config.update("jax_enable_x64", True)
     import jax.numpy as jnp
@@ -341,30 +344,26 @@ def test_codron_ocean_jax_follows_methane(titan):
         minimum_temperature=80.0,
     )
     state = climt.get_default_state([ocean], grid_state=grid)
-    np_state = {k: v.values.copy() for k, v in state.items() if k != "time"}
+    host = ("latitude", "longitude", "area_type")
+    np_state = {
+        k: (np.asarray(v.values, dtype=float) if k not in host else v.values)
+        for k, v in state.items()
+        if k != "time"
+    }
     np_state["surface_temperature"] = np.full_like(np_state["surface_temperature"], 92.0)
     np_state["deep_ocean_temperature"] = np.full_like(np_state["deep_ocean_temperature"], 92.0)
     np_state["surface_net_downward_heat_flux"] = np.full_like(
-        np_state["surface_net_downward_heat_flux"], 5.0
-    )
-    np_diags, np_out = ocean.array_call(np_state, timedelta(hours=1))
-
+        np_state["surface_net_downward_heat_flux"], 1.0)
     jax_state = {
-        k: (
-            jnp.asarray(v, dtype=jnp.float64)
-            if k not in ("latitude", "longitude", "area_type")
-            else v
-        )
+        k: (jnp.asarray(v, dtype=jnp.float64) if k not in host else v)
         for k, v in np_state.items()
     }
-    jax_diags, jax_out = ocean.array_call(jax_state, timedelta(hours=1))
-    np.testing.assert_allclose(
-        np.asarray(jax_out["surface_temperature"]),
-        np_out["surface_temperature"],
-        rtol=1e-12,
-    )
-    np.testing.assert_allclose(
-        np.asarray(jax_diags["surface_specific_humidity"]),
-        np_diags["surface_specific_humidity"],
-        rtol=1e-12,
-    )
+
+    diag_np, out_np = ocean.array_call(np_state, timedelta(hours=1))
+    diag_jx, out_jx = ocean.array_call(jax_state, timedelta(hours=1))
+    for name in ("surface_temperature", "deep_ocean_temperature"):
+        np.testing.assert_allclose(np.asarray(out_jx[name]), out_np[name],
+                                   rtol=1e-12, atol=0.0)
+    np.testing.assert_allclose(np.asarray(diag_jx["surface_specific_humidity"]),
+                               diag_np["surface_specific_humidity"],
+                               rtol=1e-12, atol=0.0)

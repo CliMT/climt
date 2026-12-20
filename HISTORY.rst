@@ -19,6 +19,24 @@ Unreleased
   ``benchmarks/jax_column_build.py`` (results in
   ``benchmarks/results/jax_column_build.json``), and user-guide documentation
   in ``docs/user-guide/compiled_models_jax.qmd``.
+* **Added** — Three-planet aquaplanet suite (``examples/aquaplanet/``) running
+  Earth, Titan, and TRAPPIST-1e (THAI Hab1) in both single-column and T24 GCM
+  modes from one shared component list (SOCRATES radiation, ``HuangCondensation``,
+  ``EmanuelConvectionPython``, ``SimCloud``, ``StableBoundaryLayer``, and a
+  ``CoupledSurface``/``CodronOcean`` slab), plus ``figure.py`` for side-by-side
+  column-vs-GCM comparison and a ``--radiation cork`` switch (numba CORK
+  clear-sky reference for the JAX three-planet demo).
+* **Added** — Profile ``[composition]`` support in
+  ``load_atmospheric_properties`` / ``reset_atmospheric_properties``
+  (``active_composition()``) so ``get_default_state`` populates gas mole
+  fractions from the active profile without registering state quantities as
+  sympl constants; ``titan.toml`` dry air updated to N2 + 0.1% H2
+  (27.99 g/mol, 297.05 J/kg/K) and ``trappist1e.toml`` populated with THAI Hab1
+  composition.
+* **Fixed** — ``bulk_fluxes``, ``bulk_flux_derivatives``, ``CodronOcean``, and
+  ``SimCloud`` (both NumPy and JAX paths) follow the active condensible (e.g.
+  Titan's liquid methane density, heat capacity, latent heat, and
+  Rankine–Kirchhoff saturation curve) while keeping water bit-identical.
 * **Changed** — ``scripts/experiments/stable_boundary_layer/night_side_column.py``
   condenses with ``HuangCondensation``; the TRAPPIST-1e night-side table and
   figure in ``docs/user-guide/stable_boundary_layer.qmd`` were regenerated.
@@ -41,24 +59,6 @@ Unreleased
   addition to 7-D Earth tables.
 * **Added** — JAX batched tridiagonal solver ``solve_tridiagonal_jax`` in
   ``climt._core.tridiagonal_jax`` (Thomas algorithm via ``jax.lax.scan``).
-* **Added** — Three-planet aquaplanet suite (``examples/aquaplanet/``) running
-  Earth, Titan, and TRAPPIST-1e (THAI Hab1) in both single-column and T24 GCM
-  modes from one shared component list (SOCRATES radiation, ``HuangCondensation``,
-  ``EmanuelConvectionPython``, ``SimCloud``, ``StableBoundaryLayer``, and a
-  ``CoupledSurface``/``CodronOcean`` slab), plus ``figure.py`` for side-by-side
-  column-vs-GCM comparison and a ``--radiation cork`` switch (numba CORK
-  clear-sky reference for the JAX three-planet demo).
-* **Added** — Profile ``[composition]`` support in
-  ``load_atmospheric_properties`` / ``reset_atmospheric_properties``
-  (``active_composition()``) so ``get_default_state`` populates gas mole
-  fractions from the active profile without registering state quantities as
-  sympl constants; ``titan.toml`` dry air updated to N2 + 0.1% H2
-  (27.99 g/mol, 297.05 J/kg/K) and ``trappist1e.toml`` populated with THAI Hab1
-  composition.
-* **Fixed** — ``bulk_fluxes``, ``bulk_flux_derivatives``, ``CodronOcean``, and
-  ``SimCloud`` (both NumPy and JAX paths) follow the active condensible (e.g.
-  Titan's liquid methane density, heat capacity, latent heat, and
-  Rankine–Kirchhoff saturation curve) while keeping water bit-identical.
 * **Added** — ``StableBoundaryLayer``, the boundary layer of Louis (1979) written
   for climt by Shijil Amin (MS thesis, IISER Pune, 2025). Its stability functions
   never reach zero, so a cold surface stays coupled to the air where
@@ -72,7 +72,9 @@ Unreleased
   warmer than freezing melts what it can on the way down, and the lowest layer
   melts the rest. It released the latent heat of fusion for the ice share but
   never took it back, so a column that made ice gained energy (−9.6 W m⁻² at
-  the top of page 9's converged tour column).
+  the top of page 9's converged tour column). Runs with
+  ``amip_runs.py --condensation huang`` (now the default) made before this fix
+  had that spurious heat source.
 * **Changed** — Examples, scripts, benchmarks and the modelling tour condense
   with ``HuangCondensation`` (mixed-phase saturation) instead of
   ``GridScaleCondensation``; the tour's moist equilibria were regenerated.
