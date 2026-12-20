@@ -129,3 +129,19 @@ def test_jit_matches_eager(planet_name):
                 rtol=1e-12,
                 atol=1e-14,
             )
+
+
+@pytest.mark.parametrize("planet_name", PLANETS)
+def test_column_keeps_lv_times_precipitation(planet_name):
+    """Fusion heat released where ice forms is paid back where it melts, so
+    the column gains exactly Lv times the precipitation, as on NumPy."""
+    with planet(planet_name):
+        comp = HuangCondensation()
+        params = comp._params
+        s_jx = _make_state(planet_name, as_jax=True)
+        diag, out = comp.array_call(s_jx, TIMESTEP)
+        T = np.asarray(s_jx["air_temperature"])
+        dp = -np.diff(np.asarray(s_jx["air_pressure_on_interface_levels"]), axis=0)
+        heating = np.sum(params.Cpd * (np.asarray(out["air_temperature"]) - T) * dp / params.g, axis=0)
+        precip = np.asarray(diag["precipitation_amount"])
+        np.testing.assert_allclose(heating, params.Lv * precip, rtol=1e-10, atol=1e-9)

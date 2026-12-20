@@ -5,6 +5,7 @@ and :func:`climt._components.simcloud.condensation._condensation_kernel`.
 Not imported by ``climt`` on package import so ``import climt`` stays free of JAX.
 """
 import jax.numpy as jnp
+from jax import lax
 
 
 def huang_q_sat_and_slope_jax(T, p, params):
@@ -75,7 +76,13 @@ def huang_q_sat_and_slope_jax(T, p, params):
 
 
 def huang_condensation_jax(T, q, p, p_int, params):
-    """Vectorised grid-scale condensation on JAX over ``(nlev, ncol)``."""
+    """Vectorised grid-scale condensation on JAX over ``(nlev, ncol)``.
+
+    Condensation is local to each level; the ice it makes then falls from the
+    top of the column down (a ``lax.scan``), melting in layers warmer than
+    ``params.T_freeze`` and, for what reaches the ground, in the lowest layer,
+    exactly as the NumPy kernel does.
+    """
     q_sat, dqsat_dT = huang_q_sat_and_slope_jax(T, p, params)
     supersat = q > q_sat
 
@@ -88,8 +95,24 @@ def huang_condensation_jax(T, q, p, p_int, params):
         0.0,
     )
     new_q = q - condensed_q
-    new_T = T + L / params.Cpd * condensed_q
+    T_cond = T + L / params.Cpd * condensed_q
 
     dp = p_int[:-1] - p_int[1:]
-    precip = jnp.sum(condensed_q * dp / params.g, axis=0)
+    condensed = condensed_q * dp / params.g
+    precip = jnp.sum(condensed, axis=0)
+    ice_made = (1.0 - f_liq) * condensed
+
+    def fall(ice, level):
+        T_k, dp_k, made_k = level
+        ice = ice + made_k
+        room = params.Cpd * (T_k - params.T_freeze) * dp_k / (params.g * params.Lf)
+        melt = jnp.clip(room, 0.0, None)
+        melt = jnp.minimum(ice, melt)
+        T_k = T_k - params.Lf * params.g * melt / (params.Cpd * dp_k)
+        return ice - melt, T_k
+
+    ice_left, T_melted = lax.scan(
+        fall, jnp.zeros_like(precip), (T_cond, dp, ice_made), reverse=True
+    )
+    new_T = T_melted.at[0].add(-params.Lf * params.g * ice_left / (params.Cpd * dp[0]))
     return new_T, new_q, precip
