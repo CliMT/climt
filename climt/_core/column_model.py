@@ -20,7 +20,7 @@ import warnings
 import numpy as np
 import sympl
 
-from .compile import CompileError, build_array_plan, compile_component
+from .compile import ArraySpec, CompileError, build_array_plan, compile_component
 from .fortran import openmp_modules
 from .parameters import PARALLEL_MIN_COLUMNS, with_parameters
 from .schedule import GROUP_KINDS, ScheduledComponent, call_scheduled, translate
@@ -93,6 +93,37 @@ def _collect_initial_raw(all_entries, state):
                 raise CompileError("{}: tendency of {}, which is not in the state".format(
                     type(entry.component).__name__, name))
     return raw, specs
+
+
+def _static_units(value):
+    attrs = getattr(value, "attrs", None)
+    if isinstance(attrs, dict) and "units" in attrs:
+        return attrs["units"]
+    units = getattr(getattr(value, "data", None), "units", None)
+    return None if units is None else str(units)
+
+
+def _collect_static_fields(state, raw, backend):
+    """Numeric quantities of ``state`` on the horizontal grid only (``latitude``,
+    ``longitude`` ...) that no component reads or writes, as canonical arrays and
+    their specs.  The model never changes them; output plans read them."""
+    horizontal = set(_horizontal_dims(state))
+    fields, specs = {}, {}
+    for name, value in state.items():
+        if name == "time" or name in raw:
+            continue
+        dims = tuple(backend.get_dims(value))
+        units = _static_units(value)
+        if not dims or not set(dims) <= horizontal or units is None:
+            continue
+        shape = tuple(backend.get_shape(value))
+        array = np.array(backend.get_array(value, name, units, list(dims),
+                                           dict(zip(dims, shape))))
+        if not np.issubdtype(array.dtype, np.number):
+            continue
+        fields[name] = array
+        specs[name] = ArraySpec(units, dims, shape)
+    return fields, specs
 
 
 def _attach_surface_raw(raw, specs, raw_surface, backend):
@@ -264,8 +295,10 @@ def build_column_model(state, *, timestep, tendency_components=(), diagnostic_co
 
     prescribed_values = _collect_prescribed(raw, state, prescribed)
 
+    static_fields, static_specs = _collect_static_fields(state, raw, sympl_backend)
     model = ColumnModel(raw, specs, state["time"], timestep, diagnostic_cs, tendency_cs,
-                        stepper_cs, order, prescribed_values, columns, surface=raw_surface)
+                        stepper_cs, order, prescribed_values, columns, surface=raw_surface,
+                        static_fields=static_fields, static_specs=static_specs)
     model.threads = _choose_threads(state, threads)
     return model
 
@@ -337,6 +370,10 @@ class ColumnModel(object):
         Raw arrays in canonical form of every quantity any component reads or writes.
     specs : dict
         ``{name: ArraySpec}`` of ``state``.
+    static_fields, static_specs : dict
+        Quantities of the build state on the horizontal grid only (``latitude``,
+        ``longitude``) that no component reads or writes, and their specs; never
+        stepped, read by output plans.
     time : datetime.datetime
     threads : int or None
         numba's thread count during ``run`` (restored afterwards); None without numba.
@@ -344,9 +381,11 @@ class ColumnModel(object):
 
     def __init__(self, state, specs, time, timestep, diagnostic_components,
                  tendency_components, steppers, order, prescribed, columns=None,
-                 surface=None):
+                 surface=None, static_fields=None, static_specs=None):
         self.state = state
         self.specs = specs
+        self.static_fields = dict(static_fields or {})
+        self.static_specs = dict(static_specs or {})
         self.time = time
         self._timestep = timestep
         # UnytTimeDelta.total_seconds() is a unyt quantity in s: keep a float.
@@ -455,8 +494,8 @@ class ColumnModel(object):
             if output_every != 1:
                 raise ValueError("output_every does not apply to an OutputPlan; give each "
                                  "analysis its own schedule")
-            outputs.bind(self.specs, self.time, self._timestep, self.step_index, np,
-                         fields=self.state)
+            outputs.bind({**self.static_specs, **self.specs}, self.time, self._timestep,
+                         self.step_index, np, fields={**self.static_fields, **self.state})
             with self._run_threads():
                 self._run_plan(outputs, n_steps)
             return None
@@ -486,9 +525,10 @@ class ColumnModel(object):
             samples = {}
             for _ in range(stretch.n_steps):
                 self.step()
-                plan.carries = plan.device_step(plan.carries, self.state, self.step_index, np)
-                plan.host_step(samples, self.state, self.step_index, self.time, np)
-            emitted, plan.carries = plan.device_emit(plan.carries, self.state,
+                fields = {**self.static_fields, **self.state}
+                plan.carries = plan.device_step(plan.carries, fields, self.step_index, np)
+                plan.host_step(samples, fields, self.step_index, self.time, np)
+            emitted, plan.carries = plan.device_emit(plan.carries, fields,
                                                      stretch.emits, np)
             plan.at_cut(stretch, emitted, samples, self)
 

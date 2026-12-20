@@ -201,3 +201,15 @@ def test_truncate_leaves_directories_the_store_did_not_write(tmp_path):
     assert not (tmp_path / "t").exists()
     assert (mixed / "notes.txt").exists()
     assert not (mixed / "part-0000.parquet").exists()
+
+
+def test_no_bounds_for_instantaneous_output(tmp_path):
+    store = RunStore(tmp_path, ("sig",), T0, "datetime")
+    for h in (1, 2):
+        store.append_grids("snap", T0 + timedelta(hours=h), None, {"x": np.ones(3)},
+                           {"x": ArraySpec("K", ("z",), (3,))}, {})
+    store.commit()
+    ds = open_run(tmp_path)["snap"]
+    assert ds.sizes["time"] == 2
+    assert "time_bnds" not in ds.variables
+    assert "bounds" not in ds["time"].attrs

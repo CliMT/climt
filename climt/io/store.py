@@ -76,18 +76,26 @@ class RunStore:
 
     def append_grids(self, group, time, bounds, arrays, specs, attrs,
                      coords=None):
-        """One emit of ``arrays`` into ``output.zarr/<group>``.  Arrays with
+        """One emit of ``arrays`` into ``output.zarr/<group>``.  ``bounds`` is
+        ``(start, end)`` of the period, written as ``time_bnds``, or None for
+        instantaneous output (CF: no bounds); a group keeps the choice of its
+        first emit.  Arrays with
         no spec are written with dims taken from their shape (a scalar gets
         only the time dimension) and ``units="1"``.  ``coords`` are written
         once, when the group is created."""
         tattrs = self._time_attrs()
-        data = {
-            "time": xr.Variable(("time",), np.array([self._seconds(time)]), dict(tattrs, bounds="time_bnds")),
-            "time_bnds": xr.Variable(
-                ("time", "nv"),
-                np.array([[self._seconds(bounds[0]), self._seconds(bounds[1])]]),
-                dict(tattrs)),
-        }
+        if bounds is None:
+            data = {"time": xr.Variable(("time",), np.array([self._seconds(time)]),
+                                        dict(tattrs))}
+        else:
+            data = {
+                "time": xr.Variable(("time",), np.array([self._seconds(time)]),
+                                    dict(tattrs, bounds="time_bnds")),
+                "time_bnds": xr.Variable(
+                    ("time", "nv"),
+                    np.array([[self._seconds(bounds[0]), self._seconds(bounds[1])]]),
+                    dict(tattrs)),
+            }
         for name, value in arrays.items():
             value = np.asarray(value)
             spec = specs.get(name)
@@ -115,7 +123,8 @@ class RunStore:
                     chunks = (max(_CHUNK_BYTES // per, 1),) + var.shape[1:]
                 enc[name] = {"chunks": chunks}
             enc["time"] = {"chunks": (_SCALAR_TIME_CHUNK,)}
-            enc["time_bnds"] = {"chunks": (_SCALAR_TIME_CHUNK, 2)}
+            if "time_bnds" in data:
+                enc["time_bnds"] = {"chunks": (_SCALAR_TIME_CHUNK, 2)}
             ds = xr.Dataset(data)
             for cname, cval in (coords or {}).items():
                 ds = ds.assign_coords({cname: (cname, np.asarray(cval))})

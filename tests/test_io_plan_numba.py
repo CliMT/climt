@@ -20,8 +20,8 @@ pytest.importorskip("xarray")
 import climt  # noqa: E402
 from climt._core.column_model import RunResult  # noqa: E402
 from climt.io import (  # noqa: E402
-    Derived, Every, HostAnalysis, OutputPlan, PlanMonitor, PressureLevels, Snapshot,
-    TimeMean, open_run)
+    Derived, Every, GlobalMean, HostAnalysis, OutputPlan, PlanMonitor, PressureLevels,
+    Snapshot, TimeMean, open_run)
 
 DT = timedelta(minutes=10)
 
@@ -96,6 +96,9 @@ def test_time_mean_equals_mean_of_snapshots(tmp_path):
     np.testing.assert_array_equal(out["snapshot_10min"]["air_temperature"].values[-1],
                                   model.state["air_temperature"])
     assert "cell_methods" not in out["snapshot_10min"]["air_temperature"].attrs
+    # CF: instantaneous values have no bounds.
+    assert "time_bnds" not in out["snapshot_10min"].variables
+    assert "bounds" not in out["snapshot_10min"]["time"].attrs
 
 
 def _plan(root):
@@ -307,8 +310,12 @@ def test_monitor_matches_built_model(tmp_path):
         for name in set(a[group].data_vars) - {"time_bnds"}:
             np.testing.assert_allclose(b[group][name].values, a[group][name].values,
                                        rtol=1e-12, atol=0, err_msg=f"{group}/{name}")
-        np.testing.assert_array_equal(b[group]["time_bnds"].values,
-                                      a[group]["time_bnds"].values)
+        if group.startswith("time_mean"):
+            np.testing.assert_array_equal(b[group]["time_bnds"].values,
+                                          a[group]["time_bnds"].values)
+        else:
+            assert "time_bnds" not in a[group].variables
+            assert "time_bnds" not in b[group].variables
     assert (json.loads((tmp_path / "built" / "run.json").read_text())["groups"]
             == json.loads((tmp_path / "loop" / "run.json").read_text())["groups"])
 
@@ -396,3 +403,37 @@ def test_host_analysis_with_levels_receives_interpolated_copies():
                 for _, _, arrays in plan.results[snap.name]]
     assert list(df["t500"]) == expected
     assert len(set(expected)) == 6
+
+
+def test_global_mean_on_a_built_column(tmp_path):
+    """latitude is read by no component of the dry column, so it is not in
+    model.state; the plan still gets it, from the build state's static fields."""
+    model = dry_model()
+    assert "latitude" not in model.state
+    plan = OutputPlan(tmp_path, [
+        TimeMean(["air_temperature"], emit=Every(hours=1), reduce=GlobalMean()),
+        TimeMean(["air_temperature"], emit=Every(hours=1)),
+    ])
+    model.run(6, outputs=plan)
+    plan.close()
+    out = open_run(tmp_path)
+    gm = out["time_mean_1h_global_mean"]["air_temperature"]
+    assert gm.dims == ("time", "mid_levels")
+    assert gm.attrs["cell_methods"] == "time: mean area: mean"
+    # one column: the area mean is the column's value
+    np.testing.assert_allclose(gm.values[0],
+                               out["time_mean_1h"]["air_temperature"].values[0, :, 0, 0],
+                               rtol=1e-14)
+
+
+def test_static_fields_are_kept_but_not_in_the_state():
+    state, kwargs = dry_column()
+    model = climt.build_column_model(state, **kwargs)
+    assert {"latitude", "longitude"} <= set(model.static_fields)
+    assert not set(model.static_fields) & set(model.state)
+    assert model.static_specs["latitude"].units == "degrees_north"
+    assert model.static_specs["latitude"].dims == ("lat", "lon")
+    np.testing.assert_array_equal(model.static_fields["latitude"],
+                                  state["latitude"].values)
+    assert "atmosphere_hybrid_sigma_pressure_a_coordinate_on_interface_levels" not in \
+        model.static_fields

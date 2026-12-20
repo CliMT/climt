@@ -3,6 +3,9 @@
 A plan holds the analyses, their carries and the store.  A builder drives it
 through the builder protocol only:
 
+``fields`` is always ``{**static_fields, **state}`` and ``specs`` likewise
+(static fields: coordinates such as ``latitude`` that no component steps).
+
 ``bind(specs, start_time, timestep, step_index, xp, fields=None)``
     Once per ``run`` call, before the first step.  The first call checks every
     schedule and field, records the epoch (the start time), sets
@@ -85,7 +88,8 @@ class OutputPlan:
     -----
     Output written by ``close(emit_partial=True)`` covers the open period up to
     the current time; ``Snapshot`` has no open period and writes nothing then.
-    A snapshot's ``time_bnds`` are ``(time, time)``.
+    A snapshot is instantaneous: its group has no ``time_bnds``, and its
+    in-memory results have bounds None.
     """
 
     def __init__(self, root, analyses, *, resume=None, max_stretch=timedelta(days=1),
@@ -329,8 +333,9 @@ class OutputPlan:
         return out
 
     def _bounds(self, a, t):
+        """``(period start, t)``; None for a snapshot (CF: instantaneous, no bounds)."""
         if isinstance(a, Snapshot):
-            return (t, t)
+            return None
         return (self._period_start[a.name], t)
 
     def _write(self, a, t, bounds, arrays):
