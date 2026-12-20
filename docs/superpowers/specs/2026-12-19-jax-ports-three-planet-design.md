@@ -67,7 +67,7 @@ needs no port.
    layer) go through item 1. All of the component's options are ported,
    because each is a scalar switch in the surface row or the stability
    function: the three surface-flux modes (`'bulk'`, `'external'`, `None`),
-   both `diffuse` choices and the three `stable_function` forms. The demo
+   both `diffuse` choices and both `stable_function` forms. The demo
    uses bulk fluxes, dry static energy and the long tail.
 6. **A check of the existing JAX paths under the demo's settings**: Emanuel
    and SimCloud on Titan's methane, and Codron with transports off and the
@@ -125,6 +125,11 @@ needs no port.
   `SimpleBoundaryLayer(surface_fluxes="external", diffuse="temperature")` and
   a `Surface` without `fluxes="state"`. It must switch to the stable scheme
   before its runs; that edit belongs to that branch.
+
+- `CodronOcean` computes the surface's saturation humidity with water's
+  formula on both paths, even on Titan, where it gives almost no methane
+  evaporation. The plan's last task fixes this for non-water condensibles
+  (water numbers unchanged), if Joy agrees.
 
 ## Left to the builder
 
