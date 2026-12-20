@@ -82,7 +82,7 @@ def test_extending_second_best_swap_example():
         nx=1, ny=1, nz=10, n_soil_interface_levels=4))
     state["area_type"].values[:] = "land"
     diag, _ = comp(state, timedelta(seconds=100))
-    assert np.isclose(diag["surface_drag_coefficient_for_heat"].values[0], 0.002)
+    assert np.isclose(diag["surface_drag_coefficient_for_heat_in_air"].values[0], 0.002)
 
 
 def _land_state_for_drag():
@@ -110,13 +110,13 @@ def test_surface_layer_reference_height_uses_lowest_model_level():
     # thin lowest layer: surface pressure just above lowest mid-level
     state["surface_air_pressure"].values[:] = p_lowest + 200.0
     d_thin, _ = comp(state, timedelta(seconds=1))
-    cdn_thin = d_thin["surface_drag_coefficient_for_momentum"].values.item(0)
+    cdn_thin = d_thin["surface_drag_coefficient_for_momentum_in_air"].values.item(0)
 
     # thick lowest layer: much larger gap -> larger reference height
     comp2, state2 = _land_state_for_drag()
     state2["surface_air_pressure"].values[:] = p_lowest + 3000.0
     d_thick, _ = comp2(state2, timedelta(seconds=1))
-    cdn_thick = d_thick["surface_drag_coefficient_for_momentum"].values.item(0)
+    cdn_thick = d_thick["surface_drag_coefficient_for_momentum_in_air"].values.item(0)
 
     # taller reference height -> smaller neutral drag coefficient
     assert cdn_thick < cdn_thin

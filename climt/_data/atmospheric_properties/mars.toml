@@ -10,20 +10,31 @@ molar_mass_of_dry_air = { value = 43.34, units = "g/mol" }
 gas_constant_of_dry_air = { value = 191.8, units = "J/kg/K" }
 heat_capacity_of_dry_air_at_constant_pressure = { value = 735.0, units = "J/kg/K" }
 
-[gas_species]
-molar_mass_of_carbon_dioxide = { value = 44.010, units = "g/mol" }
-molar_mass_of_water_vapor = { value = 18.015, units = "g/mol" }
+[reference_state]
+reference_air_pressure    = { value = 610.0, units = "Pa" }
+reference_air_temperature = { value = 210.0, units = "degK" }
 
 [condensible]
-species = "co2"
+species = "carbon_dioxide"
+saturation_vapor_pressure = "rankine_kirchhoff"
 
 [condensible_properties]
-# CO2 condensible properties — condensate is solid (dry ice) at Mars surface conditions
-# Latent heat is sublimation heat anchored at 194.7 K (1 atm sublimation point)
-# T_freeze set to CO2 triple point; at Mars pressures CO2 always precipitates as dry ice
-gas_constant_of_condensible_vapor         = { value = 188.9,  units = "J/kg/K" }
-heat_capacity_of_condensible_vapor        = { value = 846.0,  units = "J/kg/K" }
-heat_capacity_of_condensible_liquid       = { value = 709.0,  units = "J/kg/K" }
-latent_heat_of_condensible_vaporization   = { value = 5.71e5, units = "J/kg" }
-density_of_condensible_liquid             = { value = 1562.0, units = "kg/m^3" }
-freezing_point_of_condensible            = { value = 216.6,  units = "degK" }
+# CO2, under sympl's names for it. Mars's surface pressure (610 Pa) is far below
+# CO2's triple point (5.185e5 Pa), so the condensate is the solid: climt then
+# uses the solid's heat capacity and density and the latent heat of
+# sublimation. The saturation curve is anchored at the 1-atm sublimation point
+# (194.7 K), nearer Mars's condensation temperatures (~145 K) than the triple
+# point. The molar mass is the registry's molar_mass_of_carbon_dioxide.
+heat_capacity_of_carbon_dioxide_vapor_at_constant_pressure = { value = 846.0,  units = "J/kg/K" }
+heat_capacity_of_solid_carbon_dioxide_as_ice = { value = 709.0,  units = "J/kg/K" }
+density_of_solid_carbon_dioxide_as_ice       = { value = 1562.0, units = "kg/m^3" }
+latent_heat_of_sublimation_of_carbon_dioxide = { value = 5.71e5, units = "J/kg" }
+latent_heat_reference_temperature_of_carbon_dioxide = { value = 194.7, units = "degK" }
+latent_heat_of_fusion_of_carbon_dioxide      = { value = 1.96e5, units = "J/kg" }
+saturation_reference_temperature_of_carbon_dioxide = { value = 194.7,    units = "degK" }
+saturation_reference_pressure_of_carbon_dioxide    = { value = 101325.0, units = "Pa" }
+# Triple point (216.6 K, 5.185e5 Pa): below it the condensate is solid.
+freezing_temperature_of_liquid_carbon_dioxide = { value = 216.6,  units = "degK" }
+triple_point_pressure_of_carbon_dioxide      = { value = 5.185e5, units = "Pa" }
+# Liquid CO2 near its triple point (approximate; unused while the condensate is solid).
+surface_tension_of_liquid_carbon_dioxide     = { value = 0.0165, units = "N/m" }

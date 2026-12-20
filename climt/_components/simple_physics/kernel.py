@@ -14,6 +14,7 @@ import numpy as np
 
 from ..._core.backend import HAS_NUMBA, _renamed, prange
 from ..._core.parameters import PARALLEL_MIN_COLUMNS
+from ..._core.tridiagonal import solve_tridiagonal
 
 if HAS_NUMBA:
     from numba import njit
@@ -34,6 +35,10 @@ class SimplePhysicsParams(NamedTuple):
     base_momentum_drag_coefficient: float
     wind_dependent_momentum_drag_coefficient: float
     maximum_momentum_drag_coefficient: float
+    # Reference point of the saturation curve e_s = e0 exp[-(L/R_v)(1/T - 1/T0)]
+    # (the Fortran's T0 and E0, for water); the condensible's otherwise.
+    saturation_reference_temperature: float = 273.16   # K
+    saturation_reference_pressure: float = 610.78      # Pa
 
 
 class SimplePhysicsFlags(NamedTuple):
@@ -43,6 +48,9 @@ class SimplePhysicsFlags(NamedTuple):
     surface_fluxes: bool
     use_external_surface_temperature: bool
     use_external_surface_specific_humidity: bool
+    # Buck (1981) water/ice fits for surface saturation (the Fortran);
+    # False uses the Clausius-Clapeyron curve of the active condensible.
+    water_surface_saturation: bool = True
 
 
 # Literal constants of the Fortran. Literals written there without the _r8
@@ -54,8 +62,6 @@ _SST_TC = 302.15       # SST for the tropical cyclone test (K)
 # Latitude arrives in degrees; the conversion is not in the Fortran, so it
 # uses the exact float64 pi (as numpy.deg2rad does).
 _DEG_TO_RAD = np.pi / 180.0
-_T0 = 273.16           # control temperature for qsat (K)
-_E0 = 610.78           # saturation vapour pressure at T0 (Pa)
 _V20 = 20.0            # wind speed above which Cd = Cm (m s-1)
 _P0 = 100000.0         # reference pressure for potential temperature (Pa)
 _T00 = 288.0           # moist baroclinic wave: mean surface T (K)
@@ -75,8 +81,8 @@ _EPS_FACTOR = float(_f32(0.378))
 # Rows of the per-column work array. The column profiles are stored top
 # level first (index 0 at the model top), the Fortran's order.
 (_T, _Q, _U, _V, _PMID, _PINT, _PDEL, _RPDEL, _KM, _KE,
- _CA, _CC, _CE, _CAM, _CCM, _CEM, _CFU, _CFV, _CFT, _CFQ) = range(20)
-_NWORK = 20
+ _CA, _CC, _CAM, _CCM) = range(14)
+_NWORK = 14
 
 
 def _simple_physics_columns(u, v, t, q, p, p_int, ps, ts, qs, lat, dt,
@@ -109,6 +115,8 @@ def _simple_physics_columns(u, v, t, q, p, p_int, ps, ts, qs, lat, dt,
         cm = params.maximum_momentum_drag_coefficient[i]
         epsilo = rair / rh2o
         zvir = (rh2o / rair) - 1.0
+        t0_sat = params.saturation_reference_temperature[i]
+        e0_sat = params.saturation_reference_pressure[i]
 
         # Zeroed: Km and Ke are read by the boundary layer even when the
         # surface fluxes, which set them, are off.
@@ -125,14 +133,8 @@ def _simple_physics_columns(u, v, t, q, p, p_int, ps, ts, qs, lat, dt,
         ke = w[_KE]
         ca = w[_CA]
         cc = w[_CC]
-        ce = w[_CE]
         cam = w[_CAM]
         ccm = w[_CCM]
-        cem = w[_CEM]
-        cfu = w[_CFU]
-        cfv = w[_CFV]
-        cft = w[_CFT]
-        cfq = w[_CFQ]
 
         # Reverse the level axis (climt has index 0 at the surface) and take
         # the layer thickness and its inverse, as _simple_physics.pyx does.
@@ -176,8 +178,8 @@ def _simple_physics_columns(u, v, t, q, p, p_int, ps, ts, qs, lat, dt,
         precl = 0.0
         if flags.large_scale_condensation:
             for k in range(nlev):
-                qsat = epsilo * _E0 / pmid[k] * np.exp(
-                    -latvap / rh2o * ((1.0 / tc[k]) - 1.0 / _T0))
+                qsat = epsilo * e0_sat / pmid[k] * np.exp(
+                    -latvap / rh2o * ((1.0 / tc[k]) - 1.0 / t0_sat))
                 if qc[k] > qsat:
                     tmp = 1.0 / dt * (qc[k] - qsat) / (
                         1.0 + (latvap / cpair) *
@@ -218,6 +220,10 @@ def _simple_physics_columns(u, v, t, q, p, p_int, ps, ts, qs, lat, dt,
 
             if flags.use_external_surface_specific_humidity:
                 qsats = qs[i]
+            elif not flags.water_surface_saturation:
+                esats = e0_sat * np.exp(
+                    -latvap / rh2o * ((1.0 / tsurf) - 1.0 / t0_sat))
+                qsats = epsilo * esats / (ps[i] - (1.0 - epsilo) * esats)
             else:
                 if tsurf > 271.0:
                     esats = (_W_A + _W_B * ps[i]) * _W_C * np.exp(
@@ -244,35 +250,20 @@ def _simple_physics_columns(u, v, t, q, p, p_int, ps, ts, qs, lat, dt,
                 cc[k + 1] = rpdel[k + 1] * dt * gravit * gravit * ke[k + 1] * rho * rho / dpmid
             cam[kb] = 0.0
             ccm[0] = 0.0
-            cem[ks] = 0.0
             ca[kb] = 0.0
             cc[0] = 0.0
-            ce[ks] = 0.0
-            cfu[ks] = 0.0
-            cfv[ks] = 0.0
-            cft[ks] = 0.0
-            cfq[ks] = 0.0
             kappa = rair / cpair
-            for k in range(kb, -1, -1):
-                denom_m = 1.0 + cam[k] + ccm[k] - cam[k] * cem[k + 1]
-                denom_e = 1.0 + ca[k] + cc[k] - ca[k] * ce[k + 1]
-                ce[k] = cc[k] / denom_e
-                cem[k] = ccm[k] / denom_m
-                cfu[k] = (uc[k] + cam[k] * cfu[k + 1]) / denom_m
-                cfv[k] = (vc[k] + cam[k] * cfv[k + 1]) / denom_m
-                cft[k] = ((_P0 / pmid[k]) ** kappa * tc[k] + ca[k] * cft[k + 1]) / denom_e
-                cfq[k] = (qc[k] + ca[k] * cfq[k + 1]) / denom_e
-
-            uc[0] = cfu[0]
-            vc[0] = cfv[0]
-            tc[0] = cft[0] * (pmid[0] / _P0) ** kappa
-            qc[0] = cfq[0]
-            for k in range(1, nlev):
-                uc[k] = cem[k] * uc[k - 1] + cfu[k]
-                vc[k] = cem[k] * vc[k - 1] + cfv[k]
-                tc[k] = (ce[k] * tc[k - 1] * (_P0 / pmid[k - 1]) ** kappa + cft[k]) * \
-                    (pmid[k] / _P0) ** kappa
-                qc[k] = ce[k] * qc[k - 1] + cfq[k]
+            # Backward Euler: (1 + ca + cc) x_k - ca_k x_(k+1) - cc_k x_(k-1) = x_k(old),
+            # solved with the shared Thomas solver (momentum with cam/ccm, potential
+            # temperature and q with ca/cc).
+            diag_m = 1.0 + cam[:nlev] + ccm[:nlev]
+            diag_e = 1.0 + ca[:nlev] + cc[:nlev]
+            theta = (_P0 / pmid[:nlev]) ** kappa * tc[:nlev]
+            uc[:nlev] = solve_tridiagonal(-ccm[1:nlev], diag_m, -cam[:nlev - 1], uc[:nlev].copy())
+            vc[:nlev] = solve_tridiagonal(-ccm[1:nlev], diag_m, -cam[:nlev - 1], vc[:nlev].copy())
+            theta = solve_tridiagonal(-cc[1:nlev], diag_e, -ca[:nlev - 1], theta)
+            tc[:nlev] = theta * (pmid[:nlev] / _P0) ** kappa
+            qc[:nlev] = solve_tridiagonal(-cc[1:nlev], diag_e, -ca[:nlev - 1], qc[:nlev].copy())
 
         # Back to climt's level order.
         precip[i] = precl

@@ -15,9 +15,9 @@ import jax.numpy as jnp
 # JAX path: jax.jit + vmap over columns, condensible-aware (cond threaded through)
 # ---------------------------------------------------------------------------
 
-def _sat_vap_pressure_jax(T, species_id):
-    """JAX mirror of condensibles._sat_vap_pressure (hPa). species_id is static."""
-    if species_id == 0:  # H2O
+def _sat_vap_pressure_jax(T, cond):
+    """JAX mirror of condensibles._sat_vap_pressure (hPa). cond is static."""
+    if cond.svp_formula == 0:  # water's empirical fits
         TC = T - 273.15
         # jnp.where differentiates both branches, so each gets an operand that
         # is safe on its unselected side: otherwise 1/(243.5 + TC) at
@@ -29,18 +29,24 @@ def _sat_vap_pressure_jax(T, species_id):
             6.112 * jnp.exp(17.67 * TC_warm / (243.5 + TC_warm)),
             jnp.exp(23.33086 - 6111.72784 / T_cold + 0.15215 * jnp.log(T_cold)),
         )
-    elif species_id == 1:  # CH4
-        T_safe = jnp.maximum(T, 1.0)
-        return 1013.25 * jnp.exp((5.1e5 / 518.3) * (1.0 / 111.65 - 1.0 / T_safe))
-    else:  # CO2
-        T_safe = jnp.maximum(T, 1.0)
-        return 1013.25 * jnp.exp((5.71e5 / 188.9) * (1.0 / 194.7 - 1.0 / T_safe))
+    # Rankine-Kirchhoff through the reference point (see condensibles._sat_vap_pressure)
+    T_safe = jnp.maximum(T, 1.0)
+    dcp = cond.CPV - cond.CL
+    L_r = cond.LV0 + dcp * (cond.T_sat_ref - cond.T_lv_ref)
+    return cond.p_sat_ref * (T_safe / cond.T_sat_ref) ** (dcp / cond.RV) * jnp.exp(
+        (L_r - dcp * cond.T_sat_ref) / cond.RV * (1.0 / cond.T_sat_ref - 1.0 / T_safe))
 
+
+def _parcel_too_cold_jax(T, cond):
+    """JAX mirror of condensibles._parcel_too_cold (boolean mask; cond is static)."""
+    from ..._core.condensibles import MINIMUM_CONVECTIVE_VAPOUR_PRESSURE_HPA
+
+    return _sat_vap_pressure_jax(T, cond) < MINIMUM_CONVECTIVE_VAPOUR_PRESSURE_HPA
 
 def compute_qs_jax(T, P, cond, RD):
     """JAX mirror of condensibles.compute_qs (P in hPa). Vectorized over the array T."""
     EPS = RD / cond.RV
-    es = _sat_vap_pressure_jax(T, cond.species_id)
+    es = jnp.minimum(_sat_vap_pressure_jax(T, cond), P)   # q_s = 1 where e_s >= p
     return EPS * es / (P - (1.0 - EPS) * es)
 
 
@@ -54,7 +60,7 @@ def _tlift_functional_jax(P, T, Q, QS, GZ, ICB, NK, ND, NL, KK, TVP, TPK, CLW, p
     gzNK = GZ[NK]
     AH0 = (
         (params.CPD * (1.0 - qNK) + cond.CL * qNK) * tNK
-        + qNK * (cond.LV0 - CPVMCL * (tNK - cond.T_freeze))
+        + qNK * (cond.LV0 - CPVMCL * (tNK - cond.T_lv_ref))
         + gzNK
     )
     CPP = params.CPD * (1.0 - qNK) + qNK * cond.CPV
@@ -75,7 +81,7 @@ def _tlift_functional_jax(P, T, Q, QS, GZ, ICB, NK, ND, NL, KK, TVP, TPK, CLW, p
     gzi = jnp.where(loop_mask, GZ[:ND], 0.0)
     TG = ti
     QG = jnp.where(loop_mask, QS, 0.0)
-    ALV = cond.LV0 - CPVMCL * (ti - cond.T_freeze)
+    ALV = cond.LV0 - CPVMCL * (ti - cond.T_lv_ref)
     for _ in range(2):
         S = 1.0 / (params.CPD + ALV * ALV * QG / (cond.RV * ti * ti))
         AHG = (
@@ -85,7 +91,7 @@ def _tlift_functional_jax(P, T, Q, QS, GZ, ICB, NK, ND, NL, KK, TVP, TPK, CLW, p
             + gzi
         )
         TG = jnp.where(loop_mask, jnp.maximum(TG + S * (AH0 - AHG), 35.0), 250.0)
-        ES = _sat_vap_pressure_jax(TG, cond.species_id)
+        ES = _sat_vap_pressure_jax(TG, cond)
         denom = jnp.where(loop_mask, pi - ES * (1.0 - EPS), 500.0)
         QG = jnp.where(loop_mask, EPS * ES / denom, 0.0)
     tpk_sat = (AH0 - (cond.CL - params.CPD) * qNK * ti - gzi - ALV * QG) / params.CPD
@@ -140,7 +146,7 @@ def _convect_functional_jax(
     GZ_sub = jnp.concatenate([jnp.zeros(1), jnp.cumsum(dgz)])
     CPN_sub = params.CPD * (1.0 - q_sub) + cond.CPV * q_sub
     H_sub = t_sub * CPN_sub + GZ_sub
-    LV_sub = cond.LV0 - CPVMCL * (t_sub - cond.T_freeze)
+    LV_sub = cond.LV0 - CPVMCL * (t_sub - cond.T_lv_ref)
     HM_sub = (
         (params.CPD * (1.0 - q_sub) + cond.CL * q_sub) * (t_sub - t_sub[0])
         + LV_sub * q_sub
@@ -173,19 +179,20 @@ def _convect_functional_jax(
     # --- Block 4: Early exits (accumulated as `active` flag for JIT) ---
     active = jnp.ones((), dtype=jnp.bool_)
 
-    # Exit condition 1: T[NK] < 250 or Q[NK] <= 0 or IHMIN == NL-1
-    exit1 = (T[NK] < 250.0) | (Q[NK] <= 0.0) | (IHMIN == (NL - 1))
+    # Exit condition 1: parcel origin too cold to hold vapour (water: T < 250 K),
+    # or Q[NK] <= 0, or IHMIN == NL-1
+    exit1 = _parcel_too_cold_jax(T[NK], cond) | (Q[NK] <= 0.0) | (IHMIN == (NL - 1))
     active = active & ~exit1
 
     RH = Q[NK] / jnp.maximum(QS[NK], 1.0e-30)
     # Guard RH away from 0 when Q[NK] <= 0 (already exiting via exit1) so
     # reverse-mode AD through RH ** CHI never hits 0 * inf = NaN.
     RH_safe = jnp.where(Q[NK] > 0.0, RH, 1.0)
-    if cond.species_id == 0:
+    if cond.svp_formula == 0:
         CHI = T[NK] / jnp.maximum(1669.0 - 122.0 * RH_safe - T[NK], 1.0e-30)
         PLCL = P[NK] * (RH_safe ** CHI)
     else:
-        chi = cond.RV * T[NK] / cond.LV0
+        chi = cond.RV * T[NK] / (cond.LV0 - (cond.CL - cond.CPV) * (T[NK] - cond.T_lv_ref))
         PLCL = P[NK] * (RH_safe ** chi)
 
     # Exit condition 2: PLCL out of range

@@ -36,7 +36,7 @@ def gmd_column(convection="EmanuelConvection"):
     for name in ("surface_albedo_for_direct_shortwave", "surface_albedo_for_direct_near_infrared",
                  "surface_albedo_for_diffuse_shortwave"):
         set_values(state, name, 0.5)
-    set_values(state, "zenith_angle", np.pi / 2.5)
+    set_values(state, "solar_zenith_angle", np.pi / 2.5)
     set_values(state, "surface_temperature", 300.)
     set_values(state, "ocean_mixed_layer_thickness", 5)
     set_values(state, "area_type", "sea")
@@ -523,13 +523,6 @@ def test_grouped_and_per_column_parameters_on_one_component_are_refused():
             del cls.per_column_parameters
         else:
             cls.per_column_parameters = original
-
-
-def test_slab_surface_with_ekman_refused_with_scenarios():
-    state, kwargs = gmd_column()
-    kwargs["tendency_components"][3] = climt.SlabSurface(include_ekman=True)
-    with pytest.raises(climt.CompileError, match="SlabSurface.*Ekman"):
-        climt.build_column_model(state, scenarios=climt.Scenarios(4), **kwargs)
 
 
 @pytest.mark.parametrize("order", [True, False])

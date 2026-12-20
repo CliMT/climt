@@ -19,13 +19,12 @@ from climt import BucketHydrology, get_default_state, get_grid
 
 
 BULK_COEFFICIENT = 0.0011
-LATENT_HEAT = 2260000.0
+LATENT_HEAT = get_constant("latent_heat_of_vaporization", "J kg^-1")
 
 
 def _flux_state(soil_moisture=0.12, surface_humidity=0.02):
     """A windy, warm-surfaced column with a wet enough bucket that beta == 1."""
-    comp = BucketHydrology(bulk_coefficient=BULK_COEFFICIENT,
-                           specific_latent_heat_of_water=LATENT_HEAT)
+    comp = BucketHydrology(bulk_coefficient=BULK_COEFFICIENT)
     state = get_default_state([comp], grid_state=get_grid(nx=1, ny=1, nz=10))
     state["area_type"].values[:] = "land"
     state["soil_layer_thickness"].values[:] = 1.0
@@ -162,7 +161,6 @@ def test_mixed_area_type_grid_evolves_land_only_and_handles_bytes_and_str():
     only the land cell changes temperature/soil moisture and applies beta < 1."""
     comp = BucketHydrology(
         bulk_coefficient=BULK_COEFFICIENT,
-        specific_latent_heat_of_water=LATENT_HEAT,
     )
     state = get_default_state([comp], grid_state=get_grid(nx=3, ny=1, nz=10))
     state["soil_layer_thickness"].values[:] = 1.0

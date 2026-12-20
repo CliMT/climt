@@ -1,0 +1,173 @@
+"""Components without their own condensible physics follow the active condensible.
+
+On Earth each keeps its own water formula (Bolton, Huang, Buck) and sympl's
+water constants, so Earth results are unchanged. For any other condensible
+they use its Rankine-Kirchhoff saturation curve and its latent heats, liquid
+density and gas constant, as EmanuelConvectionPython does. Titan's methane is
+the test case.
+"""
+import numpy as np
+import pytest
+from sympl import get_constant
+
+import climt
+from climt import load_atmospheric_properties, reset_atmospheric_properties
+from climt._components.grid_scale_condensation import _gsc_kernel_np
+from climt._components.simcloud.component import _romps_lcl, huang_q_sat
+from climt._components.simcloud.condensation import _huang_q_sat_and_slope
+from climt._core.condensibles import (
+    _lv,
+    _rk_es_and_dlnes_dT,
+    _sat_vap_pressure,
+    get_condensible_constants,
+)
+
+_es_hpa = getattr(_sat_vap_pressure, "py_func", _sat_vap_pressure)
+_lv_py = getattr(_lv, "py_func", _lv)
+_rk_py = getattr(_rk_es_and_dlnes_dT, "py_func", _rk_es_and_dlnes_dT)
+_slope_py = getattr(_huang_q_sat_and_slope, "py_func", _huang_q_sat_and_slope)
+_lcl_py = getattr(_romps_lcl, "py_func", _romps_lcl)
+
+
+@pytest.fixture
+def titan():
+    load_atmospheric_properties("titan")
+    yield get_condensible_constants()
+    reset_atmospheric_properties()
+
+
+def _epsilon(cc):
+    return get_constant("gas_constant_of_dry_air", "J/kg/K") / cc.Rv
+
+
+def _q_sat(T, p, cc):
+    """Saturation specific humidity from the condensible's own curve."""
+    es = 100.0 * _es_hpa(T, cc.cond)
+    eps = _epsilon(cc)
+    return eps * es / (p - (1.0 - eps) * es)
+
+
+def test_scalar_curve_is_the_condensible_curve(titan):
+    for T in (70.0, 85.0, 90.694, 100.0):
+        es, dlnes = _rk_py(T, titan.sat_T_ref, titan.sat_p_ref, titan.sat_a, titan.sat_b)
+        assert es == pytest.approx(100.0 * _es_hpa(T, titan.cond), rel=1e-12)
+        # d ln e_s / dT = L(T) / (R_v T^2): Clausius-Clapeyron with Kirchhoff's L
+        assert dlnes == pytest.approx(_lv_py(T, titan.cond) / (titan.Rv * T * T), rel=1e-12)
+
+
+def test_earth_components_keep_water_constants():
+    cc = get_condensible_constants()
+    assert cc.is_water
+    assert (cc.Lv, cc.Lf, cc.Rv, cc.rho_l) == (2.5e6, 333550.0, 461.5, 1000.0)
+    assert (cc.T_min, cc.T_max) == (233.15, 268.15)
+    P = climt.SimCloud().params
+    assert P.is_water and (P.T_min, P.T_max) == (233.15, 268.15)
+    assert (P.c_vv, P.c_vl, P.c_pv, P.E0v, P.T_trip) == (1418.0, 4119.0, 1879.0, 2.374e6, 273.16)
+    sp = climt.SimplePhysics()
+    assert sp._flags.water_surface_saturation
+    assert sp._params.saturation_reference_temperature == 273.16
+    assert sp._params.saturation_reference_pressure == 610.78
+
+
+def test_constants_follow_methane(titan):
+    assert not titan.is_water
+    # L at the saturation reference point (Titan: the methane triple point)
+    assert titan.Lv == pytest.approx(_lv_py(90.694, titan.cond))
+    assert (titan.Lf, titan.rho_l) == (58600.0, 451.0)
+    assert titan.Rv == pytest.approx(8.314462618 / 0.016043)
+    assert titan.T_min == 78.0 and titan.T_max == pytest.approx(80.0 - 2.0 / 8.0)
+
+    assert climt.SimpleBoundaryLayer()._Lv == titan.Lv
+    gsc = climt.GridScaleCondensation()
+    assert not gsc._params.is_water and gsc._rho_water == 451.0
+    s = climt.SundqvistCondensation()._params
+    assert (s.Lv, s.Lf, s.rho_w, s.T_min, s.T_max) == (
+        titan.Lv, titan.Lf, 451.0, titan.T_min, titan.T_max)
+    assert s.epsilon == pytest.approx(_epsilon(titan))
+    P = climt.SimCloud().params
+    assert (P.T_min, P.T_max, P.L) == (titan.T_min, titan.T_max, titan.Lv)
+    h = climt.HuangCondensation()._params
+    assert (h.Lv, h.Lf) == (titan.Lv, titan.Lf)
+
+
+def test_grid_scale_condensation_condenses_methane_to_saturation(titan):
+    gsc = climt.GridScaleCondensation()
+    p = np.array([[1.4e5]])
+    p_int = np.array([[1.45e5], [1.35e5]])
+    T = np.array([[88.0]])
+    q = 1.05 * _q_sat(88.0, 1.4e5, titan) * np.ones((1, 1))
+    T_new, q_new, precip = _gsc_kernel_np(T, q, p, p_int, gsc._params)
+    dq = q[0, 0] - q_new[0, 0]
+    assert dq > 0.0
+    # one linearised step lands on the methane saturation curve (its error
+    # is second order in the supersaturation)
+    assert q_new[0, 0] == pytest.approx(_q_sat(T_new[0, 0], 1.4e5, titan), rel=2e-3)
+    # the layer warms by L(T) dq / c_p
+    cpd = get_constant("heat_capacity_of_dry_air_at_constant_pressure", "J/kg/K")
+    assert T_new[0, 0] - 88.0 == pytest.approx(_lv_py(88.0, titan.cond) * dq / cpd, rel=1e-12)
+    g = get_constant("gravitational_acceleration", "m/s^2")
+    assert precip[0] == pytest.approx(dq * 1e4 / g, rel=1e-12)
+
+
+def test_simcloud_saturation_and_surface_humidity_follow_methane(titan):
+    P = climt.SimCloud().params
+    T = np.array([75.0, 85.0, 93.65])
+    p = np.array([0.6e5, 1.0e5, 1.467e5])
+    assert huang_q_sat(T, p, P) == pytest.approx(_q_sat(T, p, titan), rel=1e-12)
+    ssh = climt.SurfaceSpecificHumidity()
+    out = ssh.array_call({"surface_temperature": T, "surface_air_pressure": p})
+    assert out["surface_specific_humidity"] == pytest.approx(_q_sat(T, p, titan), rel=1e-12)
+
+
+def test_condensation_slope_is_the_derivative_of_q_sat(titan):
+    params = climt.HuangCondensation()._params
+    T, p, h = 85.0, 1.2e5, 1e-3
+    qs, slope = _slope_py(T, p, params)
+    assert qs == pytest.approx(_q_sat(T, p, titan), rel=1e-12)
+    fd = (_slope_py(T + h, p, params)[0] - _slope_py(T - h, p, params)[0]) / (2 * h)
+    assert slope == pytest.approx(fd, rel=1e-6)
+
+
+def test_romps_lcl_is_exact_for_methane(titan):
+    """At the LCL Romps (2017) returns, the lifted parcel is saturated on the
+    methane curve: the LCL formula and the saturation curve agree."""
+    P = climt.SimCloud().params
+    t_s, ps = 93.65, 1.467e5
+    q = 0.6 * _q_sat(t_s, ps, titan)
+    Rm = (1.0 - q) * P.Rd + q * P.Rv
+    rh = ps * q * P.Rv / Rm / (100.0 * _es_hpa(t_s, titan.cond))
+    tlcl, zlcl, plcl = _lcl_py(t_s, rh, q, ps, P)
+    assert tlcl < t_s and zlcl > 0.0
+    e_parcel = plcl * q * P.Rv / Rm
+    assert e_parcel == pytest.approx(100.0 * _es_hpa(tlcl, titan.cond), rel=1e-8)
+    tsat, zsat, _ = _lcl_py(t_s, 1.0, _q_sat(t_s, ps, titan), ps, P)
+    assert tsat == pytest.approx(t_s, rel=1e-6)
+
+
+def test_simple_physics_follows_methane(titan):
+    sp = climt.SimplePhysics()
+    assert not sp._flags.water_surface_saturation
+    assert sp._params.saturation_reference_temperature == 90.694
+    assert sp._params.saturation_reference_pressure == pytest.approx(11696.0)
+    assert sp._params.latent_heat_of_condensation == titan.Lv
+    assert sp._params.gas_constant_of_vapor_phase == titan.Rv
+    assert sp._params.density_of_liquid_water == 451.0
+
+    state = climt.get_default_state([sp], grid_state=climt.get_grid(nx=1, ny=1, nz=10))
+    p = state["air_pressure"].values
+    state["air_temperature"].values[:] = 90.0
+    state["specific_humidity"].values[:] = 0.5 * _q_sat(90.0, p, titan)
+    state["surface_temperature"].values[:] = 93.65
+    state["eastward_wind"].values[:] = 1.0
+    diagnostics, new_state = sp(state, __import__("datetime").timedelta(minutes=10))
+    # a surface warmer than the air and wetter than its saturation evaporates
+    assert float(diagnostics["surface_upward_latent_heat_flux"].values.max()) > 0.0
+    assert np.all(np.isfinite(new_state["specific_humidity"].values))
+
+
+def test_legacy_python_emanuel_refuses_methane(titan):
+    from climt._components.emanuel.pure_python_component import (
+        EmanuelConvectionPythonComponent,
+    )
+    with pytest.raises(ValueError, match="EmanuelConvectionPython"):
+        EmanuelConvectionPythonComponent()

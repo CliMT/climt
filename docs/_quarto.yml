@@ -70,14 +70,17 @@ website:
         - user-guide/naming.qmd
         - user-guide/memory_management.qmd
         - user-guide/column-ensembles.qmd
+        - user-guide/debugging_blowups.qmd
         - section: "Components"
           contents:
             - user-guide/rrtmg_clouds.qmd
             - user-guide/socrates.qmd
             - user-guide/gray_radiation.qmd
             - user-guide/emanuel_convection.qmd
+            - user-guide/rain_earth_titan.qmd
             - user-guide/dry_convective_adjustment.qmd
             - user-guide/simple_boundary_layer.qmd
+            - user-guide/stable_boundary_layer.qmd
             - user-guide/grid_scale_condensation.qmd
             - user-guide/insolation.qmd
             - user-guide/held_suarez.qmd
@@ -86,7 +89,9 @@ website:
             - user-guide/land_mask.qmd
             - user-guide/topography.qmd
             - user-guide/sea_land_ice.qmd
+            - user-guide/sea_ice_itd.qmd
             - user-guide/slab_ocean.qmd
+            - user-guide/codron_ocean.qmd
             - user-guide/data_ocean.qmd
             - user-guide/bucket_hydrology.qmd
             - user-guide/second_best.qmd
@@ -177,6 +182,13 @@ quartodoc:
     - title: "Surface & ice"
       contents:
         - SlabSurface
+        - CodronOcean
+        - ThicknessDistributionSeaIce
+        - CoupledSurface
+        - Surface
+        - LandIceSurface
+        - MonthlyClimatology
+        - SurfaceLayerDiagnostics
         - IceSheet
         - BucketHydrology
     - title: "Solar & insolation"

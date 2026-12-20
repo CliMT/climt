@@ -1,10 +1,13 @@
 from ..._core import ensure_contiguous_state
 from sympl import Stepper, get_constant
 
+from ..._core.condensibles import get_condensible_constants
 from ..._core.parameters import per_column
 from .kernel import SimplePhysicsFlags, SimplePhysicsParams, simple_physics_kernel
 
-# Physical constants read once in __init__: params field -> units.
+# Physical constants read once in __init__: params field -> units. For a
+# condensible other than water, the vapour gas constant, latent heat and
+# liquid density come from its profile instead (see __init__).
 _CONSTANT_UNITS = {
     "gravitational_acceleration": "m/s^2",
     "heat_capacity_of_dry_air_at_constant_pressure": "J/kg/degK",
@@ -24,6 +27,13 @@ class SimplePhysics(Stepper):
     Reed and Jablonowski 2012:
     title = {Idealized tropical cyclone simulations of intermediate complexity: a test case for {AGCMs}}
     journal = {Journal of Advances in Modeling Earth Systems}
+
+    The condensing species is the active condensible
+    (``climt.load_atmospheric_properties``). For water the package is the
+    Reed and Jablonowski formulation unchanged. For any other condensible,
+    saturation follows the Clausius-Clapeyron curve through the profile's
+    saturation reference point with the latent heat L there, at the surface
+    as well as aloft (the Buck water and ice fits are water-only).
 
     Physical constants are read once, at construction: after changing a
     constant (``climt.set_constants_from_dict``, ``sympl.set_constant``),
@@ -174,7 +184,9 @@ class SimplePhysics(Stepper):
             maximum_momentum_drag_coefficient (float):
                 This drag coefficient is used for surface wind speeds exceeding :math:`20 m/s`.
         """
+        cc = get_condensible_constants()
         self._flags = SimplePhysicsFlags(
+            water_surface_saturation=cc.is_water,
             simulate_cyclone=bool(simulate_cyclone),
             large_scale_condensation=bool(large_scale_condensation),
             boundary_layer=bool(boundary_layer),
@@ -191,14 +203,27 @@ class SimplePhysics(Stepper):
             base_momentum_drag_coefficient=base_momentum_drag_coefficient,
             wind_dependent_momentum_drag_coefficient=wind_dependent_momentum_drag_coefficient,
             maximum_momentum_drag_coefficient=maximum_momentum_drag_coefficient,
-            **{
-                name: get_constant(name, units)
-                for name, units in _CONSTANT_UNITS.items()
-            }
+            **self._physical_constants(cc)
         )
         # (params, ncol, per_column(params, ncol)) from the last call.
         self._column_params = None
         super(SimplePhysics, self).__init__(**kwargs)
+
+    @staticmethod
+    def _physical_constants(cc):
+        constants = {
+            name: get_constant(name, units)
+            for name, units in _CONSTANT_UNITS.items()
+        }
+        if not cc.is_water:
+            constants.update(
+                gas_constant_of_vapor_phase=cc.Rv,
+                latent_heat_of_condensation=cc.Lv,
+                density_of_liquid_water=cc.rho_l,
+                saturation_reference_temperature=float(cc.cond.T_sat_ref),
+                saturation_reference_pressure=100.0 * float(cc.cond.p_sat_ref),
+            )
+        return constants
 
     def _per_column_params(self, ncol):
         """``per_column(self._params, ncol)``, rebuilt only when ncol changes.

@@ -26,7 +26,7 @@ climt's bundled boundary data:
                        ``--clouds simcloud``).
 * ``RRTMGLongwave`` / ``RRTMGShortwave`` -> radiation with ``mcica=True`` and
                        ``cloud_overlap_method='maximum_random'``.
-* ``EmanuelConvection`` + ``GridScaleCondensation`` -> moist processes.
+* ``EmanuelConvection`` + ``HuangCondensation`` -> moist processes.
 * ``Instellation``  -> zenith angle / insolation.
 
 Design notes and known limitations:
@@ -37,9 +37,9 @@ Design notes and known limitations:
   *before* ``dycore(state, timestep)`` rather than inside ``GFSDynamicalCore``.
   This removes the 1-2 step lag between winds, omega, clouds, and radiation, and
   avoids ``dims: ['*']`` vs ``['lat', 'lon']`` conflicts in ``get_default_state``.
-* **Saturation humidity:** ``GridScaleCondensation`` uses Bolton ``q_sat`` while
-  ``SimCloud`` and ``SurfaceSpecificHumidity`` use Huang (2018) ``q_sat`` (a
-  small, documented difference).
+* **Saturation humidity:** ``HuangCondensation``, ``SimCloud``, and
+  ``SurfaceSpecificHumidity`` all use Huang (2018) mixed-phase ``q_sat``
+  (``EmanuelConvection`` uses its own internal saturation formula).
 * **Trace gases:** CO2 defaults to 400 ppm (matching the CERES period), while
   ozone uses climt's single bundled vertical profile with no latitude or
   seasonal variation (known limitation).
@@ -88,7 +88,7 @@ def build_model(nx, ny, timestep, radiation_interval, clouds="simcloud",
             climt.SimCloud(qcl_val=qcl_val),
         ])
 
-    # BucketHydrology, SimpleBoundaryLayer and GridScaleCondensation are
+    # BucketHydrology, SimpleBoundaryLayer and HuangCondensation are
     # Steppers; GFSDynamicalCore's component list accepts only
     # TendencyComponent / ImplicitTendencyComponent, so each needs
     # TimeDifferencingWrapper (UpdateFrequencyWrapper, used on the radiation
@@ -103,7 +103,7 @@ def build_model(nx, ny, timestep, radiation_interval, clouds="simcloud",
         climt.SimpleBoundaryLayer(surface_fluxes="external")
     )
     convection = climt.EmanuelConvection()
-    condensation = TimeDifferencingWrapper(climt.GridScaleCondensation())
+    condensation = TimeDifferencingWrapper(climt.HuangCondensation())
     radiation_lw = UpdateFrequencyWrapper(
         climt.RRTMGLongwave(mcica=True, cloud_overlap_method="maximum_random"),
         radiation_interval,

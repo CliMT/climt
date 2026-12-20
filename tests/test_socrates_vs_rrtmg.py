@@ -5,7 +5,7 @@ default hybrid-sigma grid, US Standard Atmosphere / mid-latitude 6.5 K km^-1
 troposphere capped at a 216.65 K stratosphere, 80% tropospheric RH with a
 3e-6 kg kg^-1 stratospheric floor, climt's default ozone profile, and Earth
 CH4/N2O abundances) with ``mcica=False``, ``cloud_overlap_method="maximum_random"``,
-``zenith_angle = pi / 4``, and ``ignore_day_of_year=True`` on ``RRTMGShortwave``
+``solar_zenith_angle = pi / 4``, and ``ignore_day_of_year=True`` on ``RRTMGShortwave``
 so both schemes receive identical unadjusted TOA solar irradiance.
 
 Because ``SocratesLongwave`` and ``SocratesShortwave`` update climt's global
@@ -49,7 +49,7 @@ def _sync_socrates_state(state_r, base_s):
 
 def _populate_midlatitude_profile(state):
     """Apply US Standard / mid-latitude T(p), 80% RH q(p), and trace-gas profile."""
-    state["zenith_angle"].values[:] = np.pi / 4
+    state["solar_zenith_angle"].values[:] = np.pi / 4
 
     p_pa = state["air_pressure"].values[:, 0, 0]
     p_surf = float(state["surface_air_pressure"].values[0, 0])

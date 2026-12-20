@@ -16,7 +16,7 @@ def test_lw_sw_combined_energy_balance():
     grid = get_grid(nx=1, ny=1, nz=30)
     state = get_default_state([lw, sw], grid_state=grid)
 
-    state["zenith_angle"].values[:] = np.pi / 3  # daytime
+    state["solar_zenith_angle"].values[:] = np.pi / 3  # daytime
     state["surface_albedo_for_direct_shortwave"].values[:] = 0.3
     state["irradiation_temperature"].values[:] = (
         300.0  # SW flux to ensure net heating at TOA
@@ -117,7 +117,7 @@ def test_correlated_k_lw_sw_combined():
         grid = get_grid(nx=1, ny=1, nz=20)
         state = get_default_state([lw, sw], grid_state=grid)
 
-        state["zenith_angle"].values[:] = np.pi / 4
+        state["solar_zenith_angle"].values[:] = np.pi / 4
 
         tend_lw, diag_lw = lw(state)
         tend_sw, diag_sw = sw(state)

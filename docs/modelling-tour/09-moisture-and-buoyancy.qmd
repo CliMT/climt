@@ -50,7 +50,8 @@ Page 8's column, with three changes:
 - the surface is wet. `stepping.SurfaceHumidity` sets the surface's specific
   humidity to a fixed relative humidity of its own temperature every step, and the
   boundary layer computes a latent heat flux from it;
-- `GridScaleCondensation` removes any vapour above saturation, and rains it out.
+- `HuangCondensation` removes any vapour above mixed-phase saturation
+  [@huang2018simple], and rains it out.
   [What condensation removes](#what-condensation-removes) shows why it has to be
   there.
 
@@ -69,7 +70,7 @@ import matplotlib.pyplot as plt
 import sympl
 import climt
 from climt import (get_default_state, get_grid, CorkLongwaveRadiation,
-                   SlabSurface, SimpleBoundaryLayer, GridScaleCondensation,
+                   SlabSurface, SimpleBoundaryLayer, HuangCondensation,
                    UnytTimeDelta)
 
 import budgets
@@ -96,7 +97,7 @@ def moist_column(surface_rh=SURFACE_RH, condensation=True):
         SimpleBoundaryLayer(surface_fluxes="bulk", roughness_length=Z0),
     ]                                             # ^ mixes specific_humidity
     if condensation:
-        steppers.append(GridScaleCondensation())  # removes the excess
+        steppers.append(HuangCondensation())      # removes the excess
     state = get_default_state([lw, surface] + steppers,
                               grid_state=get_grid(nx=1, ny=1, nz=NZ))
     state["ocean_mixed_layer_thickness"].values[:] = SLAB_DEPTH
@@ -138,8 +139,8 @@ print("stepper components: ", [type(c).__name__ for c in steppers])
 
 Thirty days from climt's default start, stepped hourly, as on page 8 and for the
 same reason: the turbulent column's fluxes depend on the timestep. Converged, this
-column's sensible heat flux is 20.7 W m⁻² stepped at 6 h, 21.7 at 3 h, 22.4 at 1 h
-and 22.6 at 30 minutes. Hourly is where halving the step stops mattering much.
+column's sensible heat flux is 25.4 W m⁻² stepped at 6 h, 26.2 at 3 h, 26.4 at 1 h
+and 26.5 at 30 minutes. Hourly is where halving the step stops mattering much.
 
 **This cell takes about a minute and a half in a browser.** That is 720 steps at
 about 0.12 s each in Pyodide, measured with the JIT off, the native stand-in for
@@ -166,7 +167,7 @@ print(f"TOA imbalance {record.mean('toa', 10):+.1f} W/m2 "
 
 ![Left: potential temperature θ and virtual potential temperature θ_v over the
 lowest 220 hPa of the column, with the gap between them shaded. The gap is 1.43 K
-at the lowest level and closes with height. θ falls with height from about 288.6 K
+at the lowest level and closes with height. θ falls with height from about 288.5 K
 at the ground to about 287.0 K near 876 hPa. Middle: specific humidity, 8.1 g/kg
 at the lowest level and falling with height, below its saturation curve up to
 about 836 hPa and lying on it above that. Right: the sensible and latent heat
@@ -177,8 +178,8 @@ browser blocks it, the static version is here.
 :::
 
 Over the last ten days of the run the surface loses 99.9 W m⁻² as latent heat and
-22.4 W m⁻² as sensible heat. The ratio of the two, sensible over latent, is the
-**Bowen ratio**, and here it is 0.22. Most of the heat the turbulence takes from
+22.5 W m⁻² as sensible heat. The ratio of the two, sensible over latent, is the
+**Bowen ratio**, and here it is 0.23. Most of the heat the turbulence takes from
 this surface leaves as evaporated water. It only becomes heat in the air where
 that water condenses.
 
@@ -191,29 +192,29 @@ here is where it ends up:
 
 | | day 30 (the cell; 10-day means) | day 1000 (converged; 30-day means) |
 |---|---|---|
-| surface temperature | 293.71 K | 283.99 K |
-| sensible heat flux | 22.4 W m⁻² | 22.4 W m⁻² |
-| latent heat flux | 99.9 W m⁻² | 78.6 W m⁻² |
-| Bowen ratio | 0.22 | 0.28 |
-| TOA imbalance | −84 W m⁻² | −0.14 W m⁻² |
-| precipitation | 3.42 mm day⁻¹ | 2.72 mm day⁻¹ |
+| surface temperature | 293.69 K | 282.35 K |
+| sensible heat flux | 22.5 W m⁻² | 26.4 W m⁻² |
+| latent heat flux | 99.9 W m⁻² | 72.3 W m⁻² |
+| Bowen ratio | 0.23 | 0.37 |
+| TOA imbalance | −84 W m⁻² | −0.22 W m⁻² |
+| precipitation | 3.43 mm day⁻¹ | 2.50 mm day⁻¹ |
 
-The converged column sits at 284.0 K, about 4 K below Earth's mean surface
+The converged column sits at 282.4 K, about 6 K below Earth's mean surface
 temperature, and over its saturated surface the latent flux far exceeds the
-sensible, with a Bowen ratio of 0.28. The precipitation matches the evaporation:
-78.6 W m⁻² of latent heat is 2.72 mm of water a day, which is what falls. Over a
-real ocean the Bowen ratio is typically 0.1 to 0.2, so this lands somewhat above
-the real range. Real air over the ocean is not saturated:
+sensible, with a Bowen ratio of 0.37. The precipitation matches the evaporation:
+72.3 W m⁻² of latent heat is 2.50 mm of water a day, which is what falls. Over a
+real ocean the Bowen ratio is typically 0.1 to 0.2, so this lands above the real
+range. Real air over the ocean is not saturated:
 convection and the large-scale circulation carry vapour away and bring drier air
 down, and the humidity difference between the sea and the air drives the latent
 flux. This column has neither. What it has instead is a boundary layer that has
 grown about 12 km deep, and does the carrying: it mixes the vapour up into cold
-air that rains it out, and leaves the lowest air at about 50 % relative humidity
+air that rains it out, and leaves the lowest air at about 52 % relative humidity
 (`scripts/experiments/tour_page9_measurements.py`). What the column gets right
 for the right reason is the direction: over water, evaporation carries most of
 the heat.
 
-The same run with a *dry* surface converges at 266.69 K, about 17 K colder. That
+The same run with a *dry* surface converges at 266.69 K, about 16 K colder. That
 column has no water in it at all, so its radiation sees only CO₂. The difference
 is the greenhouse effect of the vapour the surface supplied, which is the
 quantity page 6 drew from prescribed profiles.
@@ -244,7 +245,7 @@ where the air is wettest.
 (page 8) is written in θ_v, with the coefficient 0.608. That is `R_v/R_d − 1`
 unrounded, and the cell below computes it from sympl's constants. So the moisture
 changes the depth of the mixing. In the converged moist column the boundary layer
-reaches about 11.9 km. The same column over a dry surface reaches about 8.1 km, so
+reaches about 11.8 km. The same column over a dry surface reaches about 8.1 km, so
 the moisture raises the top of the mixing by roughly 4 km. (Page 8's layer sat at
 2.5 km, but that column differs in more than its moisture: its radiation is gray
 and its surface is 52 K warmer.)
@@ -289,11 +290,11 @@ it. [Page 10](10-dry-convection.qmd) introduces the component that does. In the
 middle panel, the water has got as far as the boundary layer reaches, about
 745 hPa at day 30. The mixing carries it up into colder air, which it saturates
 from about 836 hPa upward, while the air nearest the ground stays below
-saturation, at about 70 %. Above the boundary layer the air is still as dry as
+saturation, at about 71 %. Above the boundary layer the air is still as dry as
 climt's default state left it.
 
 Converged, the boundary layer is far deeper, and the vapour goes with it: the air
-is saturated from about 640 to 180 hPa, and θ is within 1 K of 279 K all the way
+is saturated from about 640 to 180 hPa, and θ is within 1 K of 277 K all the way
 from the ground to 180 hPa. A boundary layer 12 km deep is doing the job of
 convection, and doing it crudely: it mixes the whole troposphere toward one θ,
 the dry adiabat, whether the air is rising or not. Lifting vapour through the
@@ -345,11 +346,11 @@ model, though, and the first code exercise measures how different.
 `SimpleBoundaryLayer` treats it as an *input*, and nothing else in the browser's
 stack writes it. Set it once to a number and it stays there while the surface
 temperature moves underneath it. For example, 0.015 kg kg⁻¹ is saturated at about
-293 K, but in a column that settles at 284 K it is 187 % of saturation. The
+293 K, but in a column that settles at 282 K it is 209 % of saturation. The
 surface would then be evaporating from something wetter than water.
 `SurfaceHumidity` recomputes it from the surface temperature every step, using the
-same saturation formula `GridScaleCondensation` uses, so "relative humidity 1"
-means the same thing at the surface and in the air.
+same mixed-phase saturation formula `HuangCondensation` uses [@huang2018simple], so
+"relative humidity 1" means the same thing at the surface and in the air.
 :::
 
 ## The knob: surface relative humidity
@@ -390,15 +391,15 @@ for surface_rh in rhs:
     report(f"surface RH {surface_rh:.1f}", knob[surface_rh])
 ```
 
-At relative humidity 0.4 the Bowen ratio is 0.97: the sensible flux has grown to
+At relative humidity 0.4 the Bowen ratio is 0.98: the sensible flux has grown to
 nearly match the latent. The latent flux is proportional to the surface's humidity
 minus the air's, and drying the surface shrinks that difference. The heat still
 has to go somewhere, so the surface warms until the sensible flux and the
-radiation take it. After 30 days the drier surface is about 3.1 K warmer.
-Converged, the partition has flipped, with Bowen ratios of 1.65 against 0.28, and
-the surfaces sit at 281.92 K against 283.99 K
+radiation take it. After 30 days the drier surface is about 3.0 K warmer.
+Converged, the partition has flipped, with Bowen ratios of 1.85 against 0.37, and
+the surfaces sit at 280.32 K against 282.35 K
 (`scripts/experiments/tour_page9_measurements.py`). The order of the temperatures
-has reversed: converged, the drier surface is 2.07 K *colder*. A drier surface puts less water
+has reversed: converged, the drier surface is 2.03 K *colder*. A drier surface puts less water
 vapour into the air, so the column has less greenhouse effect. Once the whole
 column has adjusted, that outweighs the surface's reluctance to evaporate.
 
@@ -415,7 +416,7 @@ for label, keep in (("with condensation", True), ("without", False)):
     state = copy.deepcopy(moist)
     here_steppers = steppers if keep else steppers[:2]   # drop the last one
     if not keep:
-        # GridScaleCondensation's last diagnostic is still in the state, and
+        # HuangCondensation's last diagnostic is still in the state, and
         # nothing will overwrite it now. Left there, it would keep reporting
         # rain from a column that has no way to make any.
         del state["precipitation_amount"]
@@ -433,7 +434,7 @@ for label, run in continued.items():
 ```
 
 With condensation, the peak relative humidity never exceeds 100 %, and 3.44 mm of
-rain falls a day. Without it, the peak reaches 2641 % over the ten days (190 % after the first day, measured
+rain falls a day. Without it, the peak reaches 3495 % over the ten days (193 % after the first day, measured
 by `scripts/experiments/tour_page9_measurements.py`).
 It sits at about 589 hPa, at the top of the boundary layer, now about 4.5 km deep,
 where the mixing carries surface air up into air that is 50 K colder. That air can hold
@@ -441,7 +442,7 @@ far less water, and without a sink nothing takes the excess out.
 
 The fluxes change as well. With no rain to remove it, the vapour builds up near the
 ground, the air above the surface approaches the surface's own humidity, and the
-latent flux falls from 100.0 to 78.1 W m⁻². The Bowen ratio goes from 0.21 to
+latent flux falls from 99.7 to 78.1 W m⁻². The Bowen ratio goes from 0.21 to
 0.49.
 
 Left alone for longer, the sink-free column does not settle at all. Started cold
@@ -449,9 +450,9 @@ without condensation (`scripts/experiments/tour_page9_measurements.py supersat`)
 its lowest level holds 19 g kg⁻¹ of vapour at day 30, 51 at day 100 and 232 at
 day 360. The vapour is a greenhouse gas, so the surface warms as it accumulates,
 from 302 K at day 30 to 346 K at day 360, and a warmer surface evaporates more.
-After 11 245 steps (469 days) the radiation returns non-finite fluxes and the run
+After 11 146 steps (464 days) the radiation returns non-finite fluxes and the run
 stops. A column that can evaporate but cannot rain has no equilibrium. That is why
-`GridScaleCondensation` is in the stack on this page and every page after it.
+`HuangCondensation` is in the stack on this page and every page after it.
 
 ## Exercises
 
@@ -469,7 +470,7 @@ stops. A column that can evaporate but cannot rain has no equilibrium. That is w
    not; the knob section says why.) Then add 0.7 to `SURFACE_RHS` and check whether
    the Bowen ratio falls along a straight line.
 
-3. **The water-vapour greenhouse, supplied.** A moist column converges at 284.0 K
+3. **The water-vapour greenhouse, supplied.** A moist column converges at 282.4 K
    and a dry-surface column at 266.7 K. Set `SURFACE_RH = 0.0` in the first cell
    (it is bound into `moist_column` when that cell runs), re-run the first two cells, and confirm that the dry column's humidity stays at zero and its
    latent flux vanishes. Which of the page's components read `specific_humidity`
@@ -477,13 +478,13 @@ stops. A column that can evaporate but cannot rain has no equilibrium. That is w
 
 ### Code
 
-1. **Swap the order.** Build the stepper list with `GridScaleCondensation`
+1. **Swap the order.** Build the stepper list with `HuangCondensation`
    *before* `SimpleBoundaryLayer`, run the headline cell, and compare the peak
    relative humidity the step leaves behind and the Bowen ratio. (Measured on
-   converged 1000-day runs: condensing first leaves the column at 172 % relative
+   converged 1000-day runs: condensing first leaves the column at 194 % relative
    humidity at its peak at the end of each step, because the mixing comes after
-   the sink. The climate notices too, a little: the surface is 1.07 K warmer, and
-   the Bowen ratio is 0.23 against 0.28. One likely reason: the vapour the mixing carries up to
+   the sink. The climate notices too: the surface is 1.20 K warmer, and
+   the Bowen ratio is 0.29 against 0.37. One likely reason: the vapour the mixing carries up to
    supersaturation waits a step before it rains, and while it waits the
    radiation sees it.)
 
@@ -493,7 +494,7 @@ stops. A column that can evaporate but cannot rain has no equilibrium. That is w
    `boundary_layer_height` diagnostic, in metres, is one clue.
 
 3. **Close the water budget.** Converged, the column rains out exactly what it
-   evaporates: 2.72 mm a day each. Add `evap=budgets.evaporation_rate` to
+   evaporates: 2.50 mm a day each. Add `evap=budgets.evaporation_rate` to
    `recorder()`, re-run the headline cell, and plot evaporation and precipitation
    against time. When they differ, the column's water content is changing. Check
    that with the column's total water, `(q * dp / g).sum()`, where `dp` comes

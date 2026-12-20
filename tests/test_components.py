@@ -47,7 +47,17 @@ from climt import (
 )
 from climt._core.unyt_backend import UnytBackend, UnytStateContainer
 
-set_backend(UnytBackend())
+
+@pytest.fixture(autouse=True)
+def _unyt_backend():
+    """Run this file's tests under UnytBackend.
+
+    A fixture, not a module-level ``set_backend`` call: pytest imports every
+    test file at collection, so a module-level call switches the backend for
+    the whole session, and ``conftest.reset_sympl_backend`` then restores to
+    it after every test in every other file.
+    """
+    set_backend(UnytBackend())
 
 # Note: NUMBA_DISABLE_JIT must NOT be set here — the components use @njit
 # kernels that are decorated at import time but compiled lazily. Setting
@@ -539,7 +549,6 @@ class TestSlabSurface(ComponentBaseColumn, ComponentBase3D):
         if isinstance(component, (TendencyComponent, ImplicitTendencyComponent)):
             component = AdamsBashforth(self.get_component_instance())
             state = self.get_1d_input_state(component)
-            state["surface_material_density"].values[:] = state["sea_water_density"]
             output = call_with_timestep_if_needed(component, state)
             cached_output = self.get_cached_output("column_stepping")
             if cached_output is None:
@@ -555,7 +564,6 @@ class TestSlabSurface(ComponentBaseColumn, ComponentBase3D):
         if isinstance(component, (TendencyComponent, ImplicitTendencyComponent)):
             component = AdamsBashforth(component)
             state = self.get_3d_input_state(component)
-            state["surface_material_density"].values[:] = state["sea_water_density"]
             output = call_with_timestep_if_needed(component, state)
             cached_output = self.get_cached_output("3d_stepping")
             if cached_output is None:
@@ -812,8 +820,8 @@ def test_simple_boundary_layer_properties(mode):
         "surface_specific_humidity",
     }
     expected_diagnostics = {
-        "northward_wind_stress",
-        "eastward_wind_stress",
+        "surface_downward_northward_stress",
+        "surface_downward_eastward_stress",
         "boundary_layer_height",
     }
     if mode == "external":

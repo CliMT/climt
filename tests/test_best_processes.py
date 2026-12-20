@@ -1,4 +1,6 @@
 import numpy as np
+import pytest
+from sympl import get_constant
 from climt._components.second_best.processes.soil_properties import BestSoilProperties
 
 
@@ -97,6 +99,25 @@ def test_sensible_heat_flux_bulk_formula():
     assert out["latent_heat_flux"] > 0.0   # surface wetter than air
 
 
+@pytest.mark.parametrize("extra", [{}, {"B": 10.0, "K_H0": 0.001, "psi_0": -0.2}])
+def test_evaporation_is_a_liquid_water_rate(extra):
+    """m s^-1 of liquid water, as every climt evaporation_rate: latent heat flux / (Lv rho_w)."""
+    from sympl import get_constant
+    drag = {"C_Dm": 0.003, "C_Dh": 0.003, "C_DN": 0.003, "Ri": 0.0}
+    atmos = {"air_density": 1.2, "wind_speed": 5.0, "air_temperature": 295.0,
+             "air_specific_humidity": 0.01, "u": 5.0, "v": 0.0}
+    soil = {"surface_temperature": 300.0, "saturation_specific_humidity": 0.02,
+            "W_Lu": 0.5, "W_Fu": 0.0}
+    out = BestSurfaceFluxes()(drag, atmos, soil, dict(extra, porosity=0.6), 600.0)
+    water = out["beta"] * 1.2 * 5.0 * 0.003 * 0.01            # kg m^-2 s^-1
+    assert water > 0.0
+    np.testing.assert_allclose(
+        out["evaporation"], water / get_constant("density_of_liquid_water", "kg/m^3"), rtol=1e-14)
+    np.testing.assert_allclose(
+        out["latent_heat_flux"], water * get_constant("latent_heat_of_vaporization", "J/kg"),
+        rtol=1e-14)
+
+
 def test_latent_flux_zero_when_no_humidity_gradient():
     fx = BestSurfaceFluxes()
     drag = {"C_Dm": 0.003, "C_Dh": 0.003, "C_DN": 0.003, "Ri": 0.0}
@@ -115,7 +136,7 @@ def test_subsurface_freezing_creates_ice_and_warms_toward_freezing():
     st = BestSubsurfaceTransport()
     n = 6
     profiles = {
-        "T": np.full(n, 270.0),        # below freezing (273)
+        "T": np.full(n, 270.0),        # below freezing
         "X_w": np.full(n, 0.2),        # liquid water present
         "X_i": np.zeros(n),
     }
@@ -123,7 +144,9 @@ def test_subsurface_freezing_creates_ice_and_warms_toward_freezing():
     assert np.all(out["X_i"] >= 0.0)
     assert out["X_i"].sum() > 0.0          # some water froze
     assert out["X_w"].sum() < profiles["X_w"].sum()  # liquid decreased
-    assert np.all(out["T"] <= 273.0 + 1e-6)          # cannot exceed freezing here
+    # cannot exceed freezing here: the registry's melting point (273.15 K; was sympl's 273.0)
+    freezing = get_constant("freezing_temperature_of_liquid_phase", "degK")
+    assert np.all(out["T"] <= freezing + 1e-6)
     assert not np.any(np.isnan(out["T"]))
 
 

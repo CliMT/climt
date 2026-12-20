@@ -102,14 +102,14 @@ def bench_gray_radiation():
     report("Frierson tau", t_py, t_nb, ITERS, NCOL)
 
 
-def bench_gsc():
-    from climt import GridScaleCondensation
-    from climt._components.grid_scale_condensation import _gsc_kernel_np
+def bench_huang_condensation():
+    from climt import HuangCondensation
+    from climt._components.simcloud.condensation import _condensation_kernel
 
     ITERS = 20
     grid = get_grid(nx=NCOL, ny=1, nz=NLEV)
     sympl.set_backend(sympl.DataArrayBackend())
-    comp = GridScaleCondensation()
+    comp = HuangCondensation()
     state = get_default_state([comp], grid_state=grid)
     state['specific_humidity'].values[:] = 0.02
     comp(state, TIMESTEP)  # trigger JIT
@@ -120,10 +120,10 @@ def bench_gsc():
     pint_flat = np.ascontiguousarray(state['air_pressure_on_interface_levels'].values.reshape(NLEV+1, -1))
     params = comp._params
 
-    print(f"\nGridScaleCondensation  ({NCOL} cols, {ITERS} iters)")
-    t_py = wall(lambda: _gsc_kernel_np.py_func(t_flat, q_flat, p_flat, pint_flat, params), ITERS)
-    t_nb = wall(lambda: _gsc_kernel_np(t_flat, q_flat, p_flat, pint_flat, params), ITERS)
-    report("GSC", t_py, t_nb, ITERS, NCOL)
+    print(f"\nHuangCondensation  ({NCOL} cols, {ITERS} iters)")
+    t_py = wall(lambda: _condensation_kernel.py_func(t_flat, q_flat, p_flat, pint_flat, params), ITERS)
+    t_nb = wall(lambda: _condensation_kernel(t_flat, q_flat, p_flat, pint_flat, params), ITERS)
+    report("HuangCondensation", t_py, t_nb, ITERS, NCOL)
 
 
 def bench_dry_convection():
@@ -218,7 +218,6 @@ def bench_slab_surface():
     sh       = _flat('surface_upward_sensible_heat_flux')
     up_soil  = _flat('upward_heat_flux_at_ground_level_in_soil')
     hf_ice   = _flat('heat_flux_into_sea_water_due_to_sea_ice')
-    sw_dens  = _flat('sea_water_density')
     sf_dens  = _flat('surface_material_density')
     hc_soil  = _flat('heat_capacity_of_soil')
     stc      = _flat('surface_thermal_capacity')
@@ -227,8 +226,8 @@ def bench_slab_surface():
     oht      = np.zeros_like(omt)
 
     print(f"\nSlabSurface  ({NCOL} cols, {ITERS} iters)")
-    t_py = wall(lambda: _slab_surface_kernel_np.py_func(sw_down, lw_down, sw_up, lw_up, lh, sh, area_code, up_soil, hf_ice, sw_dens, sf_dens, hc_soil, stc, omt, slt, oht), ITERS)
-    t_nb = wall(lambda: _slab_surface_kernel_np(sw_down, lw_down, sw_up, lw_up, lh, sh, area_code, up_soil, hf_ice, sw_dens, sf_dens, hc_soil, stc, omt, slt, oht), ITERS)
+    t_py = wall(lambda: _slab_surface_kernel_np.py_func(sw_down, lw_down, sw_up, lw_up, lh, sh, area_code, up_soil, hf_ice, sf_dens, hc_soil, stc, omt, slt, oht), ITERS)
+    t_nb = wall(lambda: _slab_surface_kernel_np(sw_down, lw_down, sw_up, lw_up, lh, sh, area_code, up_soil, hf_ice, sf_dens, hc_soil, stc, omt, slt, oht), ITERS)
     report("SlabSurface", t_py, t_nb, ITERS, NCOL)
 
 
@@ -266,7 +265,7 @@ if __name__ == "__main__":
     print("=" * 55)
     bench_held_suarez()
     bench_gray_radiation()
-    bench_gsc()
+    bench_huang_condensation()
     bench_dry_convection()
     bench_berger()
     bench_slab_surface()

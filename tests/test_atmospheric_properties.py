@@ -94,23 +94,23 @@ def test_load_trappist1e_profile():
 
 
 def test_get_active_condensible_default():
-    """get_active_condensible() returns 'h2o' before any profile is loaded."""
+    """get_active_condensible() returns 'water' before any profile is loaded."""
     from climt._core.atmospheric_properties import get_active_condensible
 
-    assert get_active_condensible() == "h2o"
+    assert get_active_condensible() == "water"
 
 
 def test_reset_restores_condensible():
-    """reset_atmospheric_properties() restores condensible to 'h2o'."""
+    """reset_atmospheric_properties() restores condensible to 'water'."""
     from climt import load_atmospheric_properties, reset_atmospheric_properties
     from climt._core.atmospheric_properties import get_active_condensible
 
     load_atmospheric_properties("earth")
     try:
         load_atmospheric_properties("titan")
-        assert get_active_condensible() == "ch4"
+        assert get_active_condensible() == "methane"
         reset_atmospheric_properties()
-        assert get_active_condensible() == "h2o"
+        assert get_active_condensible() == "water"
     finally:
         reset_atmospheric_properties()
 
@@ -122,10 +122,10 @@ def test_nested_load_restores_previous_condensible():
 
     load_atmospheric_properties("titan")
     try:
-        assert get_active_condensible() == "ch4"
+        assert get_active_condensible() == "methane"
         load_atmospheric_properties("mars")
-        assert get_active_condensible() == "co2"
+        assert get_active_condensible() == "carbon_dioxide"
         reset_atmospheric_properties()
-        assert get_active_condensible() == "ch4"  # should restore titan, not h2o
+        assert get_active_condensible() == "methane"  # should restore titan, not water
     finally:
         reset_atmospheric_properties()

@@ -1,0 +1,33 @@
+# SurfaceLayerDiagnostics { #climt.SurfaceLayerDiagnostics }
+
+```python
+SurfaceLayerDiagnostics(
+    roughness_length=3.21e-05,
+    minimum_wind_speed=1.0,
+    **kwargs,
+)
+```
+
+Near-surface diagnostics: 2 m temperature and humidity, 10 m wind.
+
+Values are interpolated between the surface and the lowest model level
+with the BEST stability-dependent surface-layer profile (the same
+formulas as ``SecondBEST``'s ``BestSurfaceLayer`` and
+``SurfaceLayer.interpolate_to_height``). Differences from SecondBEST:
+
+* one ``roughness_length`` is used for every area type;
+* the stability factor is 1.0 over "sea" and "sea_ice", else 0.01;
+* q2m interpolates between ``surface_specific_humidity`` and the
+  lowest-level ``specific_humidity`` (no evaporative beta);
+* the drag (Ri, C_D) uses the lowest-level wind speed floored at
+  ``minimum_wind_speed``, but the 10 m wind is weight * (u1, v1), where
+  weight is the profile value for a unit level speed. This equals
+  SecondBEST whenever the lowest-level speed is at least the floor,
+  keeps |U10| <= |U1|, and gives zero 10 m wind for a calm column.
+
+The lowest-level height is z1 = max((R_d T1 / g) ln(ps / p1), 2 m).
+
+The diagnostic names are also produced by ``SecondBEST``, so do not use
+both components in one model.
+
+Runs on JAX when any state value is a ``jax.Array`` (64-bit required).

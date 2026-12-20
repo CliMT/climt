@@ -13,7 +13,7 @@ Two component categories, and only two:
   ``EmanuelConvectionPython``) return rates of change, and are wrapped in a
   ``sympl.AdamsBashforth`` time integrator that turns them into a new state;
 * **stepper components** (``SimpleBoundaryLayer``,
-  ``DryConvectiveAdjustment``, ``GridScaleCondensation``) return the new state
+  ``DryConvectiveAdjustment``, ``HuangCondensation``) return the new state
   themselves, and are called directly.
 
 ``EmanuelConvectionPython`` is an ``ImplicitTendencyComponent``, a third sympl
@@ -520,10 +520,10 @@ class SurfaceHumidity(sympl.Stepper):
     it in the stepper list *before* the boundary layer, so the boundary layer
     sees the humidity of the surface it is exchanging with.
 
-    ``q_sat`` is ``soundings.saturation_specific_humidity``, the form
-    ``GridScaleCondensation`` uses, so relative humidity 1 here and in the
-    air mean the same thing. A page using this must list ``_tour/soundings.py``
-    in its ``pyodide: resources:``.
+    ``q_sat`` is ``soundings.saturation_specific_humidity``, the mixed-phase
+    Huang (2018) form ``HuangCondensation`` uses, so relative humidity 1 here
+    and in the air mean the same thing. A page using this must list
+    ``_tour/soundings.py`` in its ``pyodide: resources:``.
     """
 
     input_properties = {
@@ -536,7 +536,10 @@ class SurfaceHumidity(sympl.Stepper):
     }
 
     def __init__(self, relative_humidity=1.0, **kwargs):
+        from climt._components.simcloud.condensation import huang_condensation_params
+
         self.relative_humidity = float(relative_humidity)
+        self._params = huang_condensation_params()
         super(SurfaceHumidity, self).__init__(**kwargs)
 
     def array_call(self, state, timestep):
@@ -544,7 +547,8 @@ class SurfaceHumidity(sympl.Stepper):
 
         q_surface = self.relative_humidity * saturation_specific_humidity(
             np.asarray(state["surface_temperature"], dtype=float),
-            np.asarray(state["surface_air_pressure"], dtype=float))
+            np.asarray(state["surface_air_pressure"], dtype=float),
+            params=self._params)
         return {}, {"surface_specific_humidity": q_surface}
 
 

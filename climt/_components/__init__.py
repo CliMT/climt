@@ -10,18 +10,25 @@ from .emanuel import (
 from .grid_scale_condensation import GridScaleCondensation
 from .held_suarez import HeldSuarez
 from .instellation import Instellation
-from .land_ice import LandIce
+from .land_ice import LandIce, LandIceSurface
 from .land_mask import LandMask
 from .cork import CorkLongwaveRadiation, CorkShortwaveRadiation
 from .radiation import Frierson06LongwaveOpticalDepth, GrayLongwaveRadiation
 from .rrtmg import RRTMGLongwave, RRTMGShortwave
 from .sea_ice import SeaIce
+from .sea_ice_itd import ThicknessDistributionSeaIce, initial_sea_ice_state  # noqa: F401
 from .second_best import SecondBEST
 from .simple_boundary_layer import SimpleBoundaryLayer
+from .stable_boundary_layer import StableBoundaryLayer
 from .simple_physics import SimplePhysics
 from .slab_surface import SlabSurface
-from .socrates import SocratesLongwave, SocratesShortwave
+from .codron_ocean import CodronOcean
+# Coupling helpers, not components: kept out of __all__, which list_components reads.
+from .coupled_surface import CoupledSurface, MonthlyClimatology  # noqa: F401
+from .surfaces import Surface  # noqa: F401
 from .surface_ice import IceSheet
+from .surface_layer_diagnostics import SurfaceLayerDiagnostics
+from .socrates import SocratesLongwave, SocratesShortwave
 from .simcloud import SimCloud, HuangCondensation
 from .lagrangian_pressure_tendency import LagrangianPressureTendency
 from .surface_specific_humidity import SurfaceSpecificHumidity
@@ -44,6 +51,7 @@ __all__ = (
     EmanuelConvection,
     EmanuelConvectionPython,
     SlabSurface,
+    CodronOcean,
     DcmipInitialConditions,
     IceSheet,
     Instellation,
@@ -54,9 +62,13 @@ __all__ = (
     CorkShortwaveRadiation,
     SecondBEST,
     SeaIce,
+    ThicknessDistributionSeaIce,
     LandIce,
+    LandIceSurface,
     DataOcean,
     SimpleBoundaryLayer,
+    StableBoundaryLayer,
+    SurfaceLayerDiagnostics,
     SimCloud,
     HuangCondensation,
     LagrangianPressureTendency,

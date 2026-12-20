@@ -9,7 +9,7 @@ jax.config.update("jax_platform_name", "cpu")
 import jax.numpy as jnp  # noqa: E402
 import numpy as np  # noqa: E402
 
-from tests.jax_cases import emanuel_case  # noqa: E402
+from tests.jax_cases import emanuel_case, planet  # noqa: E402
 
 
 def _assert_parity(tend_jax, diag_jax, tend_np, diag_np, label):
@@ -96,3 +96,16 @@ def test_emanuel_jax_exit5_preserves_outcape_and_iflag():
     assert diag_np["cloud_base_mass_flux"][0] == 0.0
     assert diag_np["atmosphere_convective_available_potential_energy"][0] != 0.0
     _assert_parity(tend_jax, diag_jax, tend_np, diag_np, "exit 5")
+
+
+def test_jax_vs_numpy_parity_on_titan():
+    with planet("titan"):
+        conv_np, np_state, timestep = emanuel_case(
+            profile="titan", p_surf_in_Pa=1.467e5, as_jax=False
+        )
+        conv_jax, jax_state, _ = emanuel_case(
+            profile="titan", p_surf_in_Pa=1.467e5, as_jax=True
+        )
+        tend_np, diag_np = conv_np.array_call(np_state, timestep)
+        tend_jax, diag_jax = conv_jax.array_call(jax_state, timestep)
+        _assert_parity(tend_jax, diag_jax, tend_np, diag_np, "titan")

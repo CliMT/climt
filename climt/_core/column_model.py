@@ -75,11 +75,10 @@ def build_column_model(state, *, timestep, tendency_components=(), diagnostic_co
     if scenarios is not None:
         for component in (list(diagnostic_components) + list(tendency_components)
                           + list(steppers)):
-            if getattr(component, "_include_ekman", False):
+            if getattr(component, "couples_columns", False):
                 raise CompileError(
-                    "{}: include_ekman=True couples neighbouring columns through the "
-                    "Ekman convergence; it cannot be used with scenarios".format(
-                        type(component).__name__))
+                    "{} couples neighbouring columns; it cannot be used with scenarios, "
+                    "whose columns are independent copies".format(type(component).__name__))
         state, columns = _scenario_state(state, scenarios.n)
         replace, grouped = _resolve_parameters(scenarios)
         diagnostic_components = [replace.get(id(c), c) for c in diagnostic_components]

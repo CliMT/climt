@@ -4,6 +4,16 @@ from sympl import (DiagnosticComponent, get_constant,
                    initialize_numpy_arrays_with_properties)
 
 from ..._core.backend import HAS_NUMBA, jit_compile, prange
+from ..._core.jax_support import is_jax_array, require_x64
+from ..._core.condensibles import (
+    _lv,
+    _rk_es_and_dlnes_dT,
+    get_condensible_constants,
+)
+
+# Pure-Python body of the Rankine-Kirchhoff saturation curve: it is written
+# with numpy operations only, so it takes arrays (huang_q_sat is numpy code).
+_rk_es_and_dlnes_dT_np = getattr(_rk_es_and_dlnes_dT, "py_func", _rk_es_and_dlnes_dT)
 
 SimCloudParams = namedtuple(
     'SimCloudParams',
@@ -29,6 +39,11 @@ SimCloudParams = namedtuple(
         'c_pv',
         'E0v',
         'T_trip',
+        'is_water',   # Huang (2018) water fits; else the condensible's own curve
+        'sat_T_ref',  # its Rankine-Kirchhoff curve (_rk_es_and_dlnes_dT)
+        'sat_p_ref',
+        'sat_a',
+        'sat_b',
     ],
 )
 
@@ -36,6 +51,9 @@ SimCloudParams = namedtuple(
 def huang_q_sat(temperature, air_pressure, P):
     """
     Saturation specific humidity, Huang (2018, JAMC) formula.
+
+    For a condensible other than water (``P.is_water`` False), its own
+    Rankine-Kirchhoff curve is used instead, for liquid and ice alike.
 
     Args:
         temperature: air temperature, K.
@@ -45,6 +63,11 @@ def huang_q_sat(temperature, air_pressure, P):
     Returns:
         Saturation specific humidity, kg/kg, same shape as temperature.
     """
+    if not P.is_water:
+        es, _ = _rk_es_and_dlnes_dT_np(np.asarray(temperature, dtype=float),
+                                       P.sat_T_ref, P.sat_p_ref, P.sat_a, P.sat_b)
+        denom = np.maximum(air_pressure - (1.0 - P.epsilon) * es, 1.0)
+        return P.epsilon * es / denom
     tc = np.maximum(temperature - 273.15, -100.0)  # deg C, floored so the fit doesn't blow up
     liquid_fraction = np.clip((temperature - P.T_min) / (P.T_max - P.T_min), 0.0, 1.0)
     es_w = np.exp(34.4942 - 4924.99 / (tc + 237.1)) / (tc + 105.0) ** 1.57  # sat. vapor pressure over liquid, Pa
@@ -89,10 +112,22 @@ def _huang_es(tc, lf):
 
 
 @jit_compile(cache=True)
+def _saturation_es(T, lf, P):
+    """Saturation vapour pressure, Pa: Huang's mixed-phase water fits with
+    liquid fraction lf, or the condensible's own curve (lf unused)."""
+    if P.is_water:
+        return _huang_es(max(T - 273.15, -100.0), lf)
+    return _rk_es_and_dlnes_dT(T, P.sat_T_ref, P.sat_p_ref, P.sat_a, P.sat_b)[0]
+
+
+@jit_compile(cache=True)
 def _gamma_moist(T, pres, P):
     """Moist-adiabatic potential-temperature lapse rate, K/m (Wood & Bretherton, 2006)."""
-    tc_c = max(T - 273.15, -100.0)
-    es_m = np.exp(34.4942 - 4924.99 / (tc_c + 237.1)) / (tc_c + 105.0) ** 1.57
+    if P.is_water:
+        tc_c = max(T - 273.15, -100.0)
+        es_m = np.exp(34.4942 - 4924.99 / (tc_c + 237.1)) / (tc_c + 105.0) ** 1.57
+    else:
+        es_m = _rk_es_and_dlnes_dT(T, P.sat_T_ref, P.sat_p_ref, P.sat_a, P.sat_b)[0]
     qs_m = P.epsilon * es_m / (pres - (1.0 - P.epsilon) * es_m)
     R = (1.0 + P.L * qs_m / (P.Rd * T)) / (1.0 + P.L ** 2 * qs_m / (P.Cpd * P.Rv * T ** 2))
     return (P.g / P.Cpd) * (1.0 - R)
@@ -104,7 +139,8 @@ def _romps_lcl(t_s, rh_s, q_s, ps, P):
     (2017, JAS, Eq. 22a-d): returns (T_lcl in K, z_lcl in m above the
     surface, p_lcl in Pa). t_s and rh_s are floored first to guard against
     unphysical inputs (e.g. 0 K or negative RH)."""
-    t_s = max(t_s, 200.0)
+    # 200 K is the water guard; for another condensible only 0 K is guarded.
+    t_s = max(t_s, 200.0 if P.is_water else 1.0)
     rh_s = max(rh_s, 1e-4)
     rm_s = (1.0 - q_s) * P.Rd + q_s * P.Rv     # moist gas constant, J/kg/K
     cpm_s = (1.0 - q_s) * P.Cpd + q_s * P.c_pv  # moist heat capacity, J/kg/K (c_pv = c_vv + R_v)
@@ -292,7 +328,7 @@ def simcloud_kernel(air_pressure, temperature, q_vapor, surface_pressure, omega,
             p = air_pressure[k, i]
             q = q_vapor[k, i]
             lf = min(max((T - P.T_min) / (P.T_max - P.T_min), 0.0), 1.0)
-            es = _huang_es(max(T - 273.15, -100.0), lf)
+            es = _saturation_es(T, lf, P)
             qs = P.epsilon * es / max(p - (1.0 - P.epsilon) * es, 1.0)
             rh[k] = min(max(q / qs, 0.0), 1.0)
             liquid_fraction[k, i] = lf
@@ -364,7 +400,11 @@ class SimCloud(DiagnosticComponent):
     (``cloud_simple.F90``, ``large_scale_cloud.F90``, ``marine_strat_cloud.F90``,
     ``lcl.F90``).
     LCL calculation follows the exact expression from Romps (2017), JAS.
-    Saturation vapor pressure follows Huang (2018), JAMC.
+    Saturation vapor pressure follows Huang (2018), JAMC. For a condensible
+    other than water it is the condensible's own Rankine-Kirchhoff curve (see
+    ``climt._core.condensibles``), and ``T_min``/``T_max`` default to its
+    homogeneous-freezing temperature and 1/8 of the way below its freezing
+    point (-40 C and -5 C for water). The tunable coefficients are Earth's.
     Ported to climt by Giridharan Sankar (CliMT/climt#211).
 
     Two points checked against the papers on 2026-12-12:
@@ -382,6 +422,10 @@ class SimCloud(DiagnosticComponent):
     (omega) in the state, e.g. from ``LagrangianPressureTendency``. Its default
     value is 0, which never counts as sinking, so without a component that
     computes omega, either add one or pass ``use_omega=False``.
+
+    Runs on JAX when any state value is a ``jax.Array`` (64-bit required),
+    through ``kernels_jax.simcloud_jax``; the numeric parameters are traced
+    there, so the outputs can be differentiated with respect to them.
 
     Cloud water outputs ``mass_content_of_cloud_liquid_water_in_atmosphere_layer``
     and ``mass_content_of_cloud_ice_in_atmosphere_layer`` are **in-cloud** water
@@ -588,6 +632,9 @@ class SimCloud(DiagnosticComponent):
          - ``documented choice`` (prevents NaNs in column calls)
     """
 
+    # A JAX array anywhere in the state selects kernels_jax.simcloud_jax.
+    has_jax_kernel = True
+
     input_properties = {
         'air_pressure': {'dims': ['mid_levels', '*'], 'units': 'Pa'},
         'air_pressure_on_interface_levels': {'dims': ['interface_levels', '*'], 'units': 'Pa'},
@@ -617,8 +664,8 @@ class SimCloud(DiagnosticComponent):
         freezedry_power=2.5,
         park_a=1.3,
         park_b=-0.1,
-        T_min=233.15,
-        T_max=268.15,
+        T_min=None,
+        T_max=None,
         reff_liq=14.0,
         reff_ice=25.0,
         qcl_val=0.18,
@@ -626,6 +673,11 @@ class SimCloud(DiagnosticComponent):
         use_omega=True,
         **kwargs
     ):
+        cc = get_condensible_constants()
+        # The liquid-ice ramp runs from homogeneous freezing to 1/8 of the
+        # way below the freezing point: -40 C to -5 C for water (Isca).
+        T_min = cc.T_min if T_min is None else T_min
+        T_max = cc.T_max if T_max is None else T_max
         self.linear_a_surf = linear_a_surf
         self.linear_a_top = linear_a_top
         self.linear_power = linear_power
@@ -653,9 +705,13 @@ class SimCloud(DiagnosticComponent):
 
         self._g = get_constant('gravitational_acceleration', 'm/s^2')
         self._Rd = get_constant('gas_constant_of_dry_air', 'J kg^-1 K^-1')
-        self._Rv = get_constant('gas_constant_of_water_vapor', 'J kg^-1 K^-1')
+        if cc.is_water:
+            self._Rv = get_constant('gas_constant_of_water_vapor', 'J kg^-1 K^-1')
+            self._L = get_constant('latent_heat_of_condensation', 'J/kg')
+        else:
+            self._Rv = cc.Rv
+            self._L = cc.Lv
         self._Cpd = get_constant('heat_capacity_of_dry_air_at_constant_pressure', 'J/kg/K')
-        self._L = get_constant('latent_heat_of_condensation', 'J/kg')
         self._epsilon = self._Rd / self._Rv
         self._kappa = self._Rd / self._Cpd
 
@@ -679,14 +735,34 @@ class SimCloud(DiagnosticComponent):
             Cpd=self._Cpd, L=self._L,
             epsilon=self._epsilon,
             kappa=self._kappa,
-            c_vv=1418.0,
-            c_vl=4119.0,
-            c_pv=1879.0,
-            E0v=2.3740e6,
-            T_trip=273.16,
+            **self._lcl_constants(cc),
+            is_water=cc.is_water,
+            sat_T_ref=cc.sat_T_ref,
+            sat_p_ref=cc.sat_p_ref,
+            sat_a=cc.sat_a,
+            sat_b=cc.sat_b,
         )
 
         super(SimCloud, self).__init__(**kwargs)
+
+    @staticmethod
+    def _lcl_constants(cc):
+        """Constants of the Romps (2017) LCL. Its saturation curve is
+        Rankine-Kirchhoff through the triple point, the same curve climt uses
+        for any condensible but water; for water Romps's own values."""
+        if cc.is_water:
+            return dict(c_vv=1418.0, c_vl=4119.0, c_pv=1879.0,
+                        E0v=2.3740e6, T_trip=273.16)
+        cond = cc.cond
+        lv = getattr(_lv, "py_func", _lv)
+        return dict(
+            c_vv=float(cond.CPV - cond.RV),
+            c_vl=float(cond.CL),
+            c_pv=float(cond.CPV),
+            # internal energy of vaporisation at the reference point: L - R_v T
+            E0v=float(lv(cond.T_sat_ref, cond) - cond.RV * cond.T_sat_ref),
+            T_trip=float(cond.T_sat_ref),
+        )
 
     def array_call(self, state):
         """
@@ -703,8 +779,12 @@ class SimCloud(DiagnosticComponent):
 
         Returns:
             dict of this class's diagnostic_properties (see class docstring
-            / diagnostic_properties for field names and units).
+            / diagnostic_properties for field names and units); JAX arrays
+            when any value in ``state`` is a ``jax.Array``.
         """
+        if any(is_jax_array(v) for v in state.values()):
+            require_x64(*state.values())
+            return self._array_call_jax(state)
         air_pressure = np.asarray(state['air_pressure'])
         interface_pressure = np.asarray(state['air_pressure_on_interface_levels'])
         temperature = np.asarray(state['air_temperature'])
@@ -744,6 +824,34 @@ class SimCloud(DiagnosticComponent):
         diagnostics['cloud_ice_particle_size'] = self.reff_ice * np.ones_like(air_pressure)      # fixed ice particle size, micrometer
 
         return diagnostics
+
+    def _array_call_jax(self, state):
+        """``array_call`` on JAX arrays, through ``kernels_jax.simcloud_jax``.
+        The ocean mask is computed in NumPy: area_type is a string array."""
+        import jax.numpy as jnp
+
+        from .kernels_jax import simcloud_jax, split_parameters
+
+        def f64(name):
+            return jnp.asarray(state[name], dtype=float)
+
+        air_pressure = f64('air_pressure')
+        interface_pressure = f64('air_pressure_on_interface_levels')
+        is_ocean = np.asarray(state['area_type']).astype(str) == 'sea'
+        omega = f64('lagrangian_tendency_of_air_pressure') if self.use_omega else None
+        constants, numbers = split_parameters(self.params)
+        core = simcloud_jax(air_pressure, interface_pressure, f64('air_temperature'),
+                            f64('specific_humidity'), f64('surface_air_pressure'),
+                            numbers, constants, omega=omega, is_ocean=is_ocean)
+
+        dp = jnp.abs(jnp.diff(interface_pressure, axis=0))
+        return {
+            'cloud_area_fraction_in_atmosphere_layer': core['cloud_fraction'],
+            'mass_content_of_cloud_liquid_water_in_atmosphere_layer': core['qcl'] * dp / self._g,
+            'mass_content_of_cloud_ice_in_atmosphere_layer': core['qci'] * dp / self._g,
+            'cloud_water_droplet_radius': self.reff_liq * jnp.ones_like(air_pressure),
+            'cloud_ice_particle_size': self.reff_ice * jnp.ones_like(air_pressure),
+        }
 
 
 def compute_max_random_total_cover(cloud_fraction, optical_depth=None, tau_threshold=0.0):

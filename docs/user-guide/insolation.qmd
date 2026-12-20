@@ -61,14 +61,14 @@ diurnal cycle. It takes no constructor arguments.
 
 ## Instellation
 
-`Instellation` computes the solar `zenith_angle` for the Earth–Sun system from
+`Instellation` computes `solar_zenith_angle` for the Earth–Sun system from
 latitude, longitude and the model time. It is the lightweight option when a
 shortwave scheme needs only the zenith angle and you are not varying the orbit.
 
 | Role | Quantity | Dims | Units |
 |------|----------|------|-------|
 | in | `latitude`, `longitude` | `[*]` | `degrees_north` / `degrees_east` |
-| diag | `zenith_angle` | `[*]` | `radians` |
+| diag | `solar_zenith_angle` | `[*]` | `radians` |
 
 It takes no constructor arguments and reads `state["time"]`.
 
@@ -91,7 +91,7 @@ Swap in `Instellation` when only the zenith angle is needed:
 ``` python
 zen = climt.Instellation()
 diagnostics = zen(state)
-print(diagnostics["zenith_angle"].values)
+print(diagnostics["solar_zenith_angle"].values)
 ```
 
 ## Source

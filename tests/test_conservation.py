@@ -1,4 +1,5 @@
 import numpy as np
+import pytest
 import unyt
 from sympl import (
     AdamsBashforth,
@@ -11,7 +12,17 @@ from sympl import (
 import climt
 from climt import UnytBackend, UnytTimeDelta
 
-set_backend(UnytBackend())
+
+@pytest.fixture(autouse=True)
+def _unyt_backend():
+    """Run this file's tests under UnytBackend.
+
+    A fixture, not a module-level ``set_backend`` call: pytest imports every
+    test file at collection, so a module-level call switches the backend for
+    the whole session, and ``conftest.reset_sympl_backend`` then restores to
+    it after every test in every other file.
+    """
+    set_backend(UnytBackend())
 
 
 class ConservationTestBase(object):
@@ -191,7 +202,7 @@ class SlabSurfaceConservation(SurfaceEnergyConservation):
         C = state["surface_thermal_capacity"].values
         T = state["surface_temperature"].values
         mass = (
-            state["sea_water_density"].values
+            state["surface_material_density"].values
             * state["ocean_mixed_layer_thickness"].values
         )
 

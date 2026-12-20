@@ -222,7 +222,7 @@ def test_cork_sw_misses_flux_below_3250_cm():
             pytest.skip(f"SOCRATES TRAPPIST-1e SW spectral set unavailable: {exc}")
 
         state = get_default_state([sw], grid_state=get_grid(nx=1, ny=1, nz=10))
-        state["zenith_angle"].values[:] = np.pi / 4
+        state["solar_zenith_angle"].values[:] = np.pi / 4
         _, diag = sw(state)
 
         toa_dn_band = diag["downwelling_shortwave_flux_in_air_per_band"].values[
@@ -264,7 +264,7 @@ def test_mars_dsa_mcica_runs_when_cached():
         state["air_pressure"].values[:, 0, 0] = p_mid
         state["air_temperature"].values[:, 0, 0] = 190.0
         state["surface_temperature"].values[:] = 210.0
-        state["zenith_angle"].values[:] = np.pi / 4
+        state["solar_zenith_angle"].values[:] = np.pi / 4
         state["mole_fraction_of_carbon_dioxide_in_air"].values[:] = 0.9532
         state["mole_fraction_of_nitrogen_in_air"].values[:] = 0.027
         state["mole_fraction_of_argon_in_air"].values[:] = 0.016

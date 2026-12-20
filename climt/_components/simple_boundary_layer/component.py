@@ -9,6 +9,7 @@ from sympl import (
 
 from ..._core.backend import jit_compile, prange
 from ..._core.tridiagonal import solve_tridiagonal
+from ..._core.condensibles import get_condensible_constants
 
 
 class BoundaryLayerParams(NamedTuple):
@@ -291,7 +292,9 @@ class SimpleBoundaryLayer(Stepper):
       already applied the surface fluxes.
 
     Every surface-flux diagnostic -- the two above plus
-    ``northward_wind_stress`` and ``eastward_wind_stress`` -- reports the flux
+    ``surface_downward_northward_stress`` and
+    ``surface_downward_eastward_stress`` (the stress the air exerts on the
+    surface; CF's names, which the surface models read) -- reports the flux
     the solve actually delivered, evaluated with the post-solve layer-0 value,
     so the column budgets close to round-off. In ``None`` mode the stresses are
     advisory: they are diagnosed but nothing applies them.
@@ -322,12 +325,12 @@ class SimpleBoundaryLayer(Stepper):
     }
 
     diagnostic_properties = {
-        'northward_wind_stress': {'dims': ['*'], 'units': 'Pa'},
-        'eastward_wind_stress': {'dims': ['*'], 'units': 'Pa'},
+        'surface_downward_northward_stress': {'dims': ['*'], 'units': 'Pa'},
+        'surface_downward_eastward_stress': {'dims': ['*'], 'units': 'Pa'},
         'boundary_layer_height': {'dims': ['*'], 'units': 'm'},
     }
 
-    def __init__(self, surface_fluxes='bulk', von_karman_constant=0.4,
+    def __init__(self, surface_fluxes='bulk',
                  roughness_length=0.0000321, specific_fraction=0.1,
                  reference_pressure=100000, critical_richardson_number=1,
                  diffuse='dry_static_energy', **kwargs):
@@ -350,7 +353,6 @@ class SimpleBoundaryLayer(Stepper):
                 Pairing ``'bulk'`` with a component that already applies
                 surface fluxes -- ``SimplePhysics(surface_fluxes=True)``, which
                 is its default -- applies them twice.
-            von_karman_constant: von Karman constant k.
             roughness_length: surface roughness length z0 (m).
             specific_fraction: surface-layer fraction fb of the boundary
                 layer depth.
@@ -380,7 +382,8 @@ class SimpleBoundaryLayer(Stepper):
             )
         self._surface_fluxes = surface_fluxes
         self._flux_mode = _FLUX_MODES[surface_fluxes]
-        self._k = von_karman_constant
+        # A physical constant: the registry's, as SecondBEST reads it.
+        self._k = get_constant("von_karman_constant", "dimensionless")
         self._z0 = roughness_length
         self._fb = specific_fraction
         self._P0 = reference_pressure
@@ -421,7 +424,9 @@ class SimpleBoundaryLayer(Stepper):
             'heat_capacity_of_dry_air_at_constant_pressure', 'J kg^-1 K^-1'
         )
         self._g = get_constant('gravitational_acceleration', 'm s^-2')
-        self._Lv = get_constant('latent_heat_of_condensation', 'J kg^-1')
+        # Latent heat of the active condensible: sympl's for water, the
+        # profile's for any other (see climt._core.condensibles).
+        self._Lv = get_condensible_constants().Lv
 
     def array_call(self, state, timestep):
         """Diffuse temperature, humidity and wind profiles for each column."""
@@ -471,8 +476,8 @@ class SimpleBoundaryLayer(Stepper):
             new_state['specific_humidity'],
             new_state['northward_wind'],
             new_state['eastward_wind'],
-            diagnostics['northward_wind_stress'],
-            diagnostics['eastward_wind_stress'],
+            diagnostics['surface_downward_northward_stress'],
+            diagnostics['surface_downward_eastward_stress'],
             diagnostics['boundary_layer_height'],
             applied_sensible,
             applied_latent,

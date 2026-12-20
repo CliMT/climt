@@ -102,7 +102,7 @@ class RRTMGShortwave(TendencyComponent):
             "units": "dimensionless",
         },
         "surface_temperature": {"dims": ["*"], "units": "degK"},
-        "zenith_angle": {"dims": ["*"], "units": "radians"},
+        "solar_zenith_angle": {"dims": ["*"], "units": "radians"},
         "surface_albedo_for_direct_shortwave": {
             "dims": ["*"],
             "units": "dimensionless",
@@ -530,7 +530,7 @@ class RRTMGShortwave(TendencyComponent):
             day_of_year = 0
         else:
             day_of_year = model_time.timetuple().tm_yday
-        cos_zenith_angle = np.cos(state["zenith_angle"])
+        cos_zenith_angle = np.cos(state["solar_zenith_angle"])
 
         if self._mcica:
 

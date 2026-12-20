@@ -7,7 +7,7 @@ single session.
 """
 import os
 
-from sympl import get_constant, set_constant
+from sympl import get_constant, set_condensible_name, set_constant
 
 from .exceptions import ConstantNotFoundError
 
@@ -29,7 +29,7 @@ _snapshot_stack = []
 _condensible_stack = []  # parallel to _snapshot_stack; tracks species before each load
 
 _active_profile = {"name": None, "path": None}
-_active_condensible = {"species": "h2o"}
+_active_condensible = {"species": "water", "svp_formula": 0}
 
 
 def _resolve_profile_path(name_or_path):
@@ -88,19 +88,31 @@ def load_atmospheric_properties(name_or_path):
     path = _resolve_profile_path(name_or_path)
     with open(path, "rb") as f:
         raw = tomllib.load(f)
+    from .condensibles import check_legacy_names, derive_condensible_constants
+
+    check_legacy_names(raw, path)
     constants = _parse_toml_from_dict(raw)
+    # Named as sympl names it; a profile that names none has water.
+    species = raw.get("condensible", {}).get("species", "water")
+
+    # Quantities the profile leaves out but its measured values determine
+    # (gas constant from molar mass, reference temperatures...).
+    derived, svp_formula = derive_condensible_constants(raw, constants, species)
+    constants.update(derived)
 
     # Snapshot current state before overwriting
     _snapshot_stack.append(_snapshot_constants(constants))
-    _condensible_stack.append(_active_condensible["species"])
+    _condensible_stack.append(dict(_active_condensible))
 
     _active_profile["name"] = os.path.splitext(os.path.basename(path))[0]
     _active_profile["path"] = path
-    _active_condensible["species"] = raw.get("condensible", {}).get("species", "h2o")
+    _active_condensible["species"] = species
+    _active_condensible["svp_formula"] = svp_formula
 
-    # Apply new constants
+    # Apply new constants, then point sympl's *_phase aliases at the species.
     for key, (value, units) in constants.items():
         set_constant(key, value, units)
+    set_condensible_name(species)
 
 
 def reset_atmospheric_properties():
@@ -121,12 +133,18 @@ def reset_atmospheric_properties():
             set_constant(key, value, units)
     _active_profile["name"] = None
     _active_profile["path"] = None
-    _active_condensible["species"] = _condensible_stack.pop()
+    _active_condensible.update(_condensible_stack.pop())
+    set_condensible_name(_active_condensible["species"])
 
 
 def get_active_condensible() -> str:
-    """Return the species string of the currently loaded condensible (e.g. 'ch4')."""
+    """The active condensible, named as sympl names it (e.g. 'methane')."""
     return _active_condensible["species"]
+
+
+def get_active_svp_formula() -> int:
+    """Return the saturation vapour pressure formula id of the loaded condensible."""
+    return _active_condensible["svp_formula"]
 
 
 def get_constant_checked(name, units):

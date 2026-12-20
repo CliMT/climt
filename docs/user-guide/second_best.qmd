@@ -233,7 +233,7 @@ climt.SecondBEST(soil_type="clay", num_soil_layers=3, minimum_wind_speed=1.0,
 | `surface_upward_sensible_heat_flux`, `surface_upward_latent_heat_flux` | `[*]` | `W m^-2` |
 | `evaporation_rate` | `[*]` | `m s^-1` |
 | `surface_albedo_for_direct_shortwave`, `surface_albedo_for_diffuse_shortwave` | `[*]` | `dimensionless` |
-| `surface_drag_coefficient_for_heat`, `surface_drag_coefficient_for_momentum` | `[*]` | `dimensionless` |
+| `surface_drag_coefficient_for_heat_in_air`, `surface_drag_coefficient_for_momentum_in_air` | `[*]` | `dimensionless` |
 | `air_temperature_at_2m` | `[*]` | `degK` |
 | `specific_humidity_at_2m` | `[*]` | `kg/kg` |
 | `eastward_wind_at_10m`, `northward_wind_at_10m` | `[*]` | `m s^-1` |

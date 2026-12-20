@@ -1,0 +1,614 @@
+---
+title: "Two-layer ocean (Codron)"
+---
+
+## Introduction
+
+`CodronOcean` is a two-layer "dynamical slab" ocean. A surface mixed layer and a
+deep layer below it carry heat between neighbouring columns through three
+processes: wind-driven Ekman transport with its deep return flow, the
+Gent–McWilliams (GM) transport by mesoscale eddies, and horizontal diffusion.
+Where the deep layer is warmer than the surface layer, the two mix. The scheme
+is the one introduced by Codron (2012) and extended with a Sverdrup closure near
+the equator and the GM transport in the Generic-PCM's Dynamical Slab Ocean
+Model (Bhatnagar et al., 2026). The defaults are that paper's Case 7b.
+
+`CodronOcean` replaces the Ekman option `SlabSurface` once had (removed; see
+the [slab ocean](slab_ocean.qmd) page). That option moved the surface temperature
+with the Ekman flow but had no return flow below it, so equatorial upwelling
+brought up no cold water and the cooling it implied was overstated about 30-fold.
+In `CodronOcean` the return flow runs in the deep layer, so a column that loses
+surface water by Ekman divergence gains deep water from below, and the energy
+of the two layers together is conserved.
+
+Unlike the other surface components, `CodronOcean` is a sympl `Stepper` that
+couples neighbouring columns. It is stepped on the whole (lat, lon) grid by
+`climt.build_column_model`, once per coupling interval, and is never placed in
+`GFSDynamicalCore`'s component list. The [coupling recipe](#coupling-to-an-atmosphere)
+below shows the loop.
+
+## The model
+
+Each sea cell has a surface layer of depth $H_s$ and temperature $T_s$
+(`surface_temperature`) and a deep layer of depth $H_d$ and temperature $T_d$
+(`deep_ocean_temperature`). Mass moves horizontally in the surface layer, an
+equal and opposite mass moves in the deep layer, and the difference between
+the inflow and outflow of a cell is closed by a vertical flux between the
+layers. The heat budget of the two layers is
+
+$$
+\rho H_s \frac{\partial T_s}{\partial t} = -\nabla\cdot(\mathbf{M}\,T_s) + W\,\hat T
+  + \rho H_s D_{\text{eff}} \nabla^2 T_s + \frac{F_{\text{net}}}{c},
+$$
+
+$$
+\rho H_d \frac{\partial T_d}{\partial t} = +\nabla\cdot(\mathbf{M}\,T_d) - W\,\hat T
+  + \rho H_d D_{\text{eff}} \nabla^2 T_d ,
+$$
+
+where $\mathbf{M}$ is the surface-layer mass flux (kg m⁻¹ s⁻¹), the sum of an
+Ekman part and a GM part; $W = \nabla\cdot\mathbf{M}$ is the upward mass flux
+between the layers; $\hat T$ is the temperature of the water crossing between
+them, $T_d$ where the flow is upward and $T_s$ where it is downward; and
+$F_{\text{net}}$ is the net downward surface heat flux. The vertical term
+appears with opposite signs in the two layers, and the horizontal terms are
+fluxes through cell faces, so summed over the ocean they cancel: the
+transports only move heat, and the total heat content changes only through
+$F_{\text{net}}$.
+
+### Ekman and Sverdrup mass flux
+
+Away from the equator the surface-layer flux is the Ekman transport, at right
+angles to the wind stress $\boldsymbol\tau = (\tau_x, \tau_y)$. Near the equator
+it is replaced by a frictional flux down the stress and, meridionally, by a
+Sverdrup flux driven by the wind-stress curl:
+
+$$
+M_x = (1 - w)\,\frac{\tau_y}{f} + w\,\frac{\tau_x}{\varepsilon},
+$$
+
+$$
+M_y = (1 - w)\left(-\frac{\tau_x}{f}\right) + w\,\frac{\tau_y}{\varepsilon}
+      - w\,\frac{1}{\beta}\frac{\partial \tau_x}{\partial y},
+$$
+
+with $f = 2\Omega\sin\varphi$, $\beta = 2\Omega\cos\varphi/a$, the Ekman friction
+$\varepsilon$ and the weight $w = \exp(-f^2/\varepsilon^2)$, which is 1 at the
+equator and falls to $e^{-1}$ where $|f| = \varepsilon$ (about 4° for
+$\varepsilon = 10^{-5}$ s⁻¹). To put it another way: poleward of a few degrees
+the water moves at right angles to the wind, and on the equator it moves with
+the wind, plus a meridional part set by how fast the zonal stress changes with
+latitude. $1/f$ is evaluated with $|f|$ floored at $\varepsilon/100$.
+
+With `sverdrup=False` the curl term is dropped and the weight is
+$w = \varepsilon^2/(f^2 + \varepsilon^2)$, which gives Codron's (2012) Eq. 3
+exactly:
+
+$$
+M_x = \frac{\varepsilon\tau_x + f\tau_y}{\varepsilon^2 + f^2},
+\qquad
+M_y = \frac{\varepsilon\tau_y - f\tau_x}{\varepsilon^2 + f^2}.
+$$
+
+### Gent–McWilliams mass flux
+
+Eddies flatten the sloping surfaces of constant density. With density a
+function of temperature alone, the slope is that of the layer-mean temperature
+$\bar T = (T_s + T_d)/2$, divided by the vertical temperature difference:
+
+$$
+\sigma = \frac{\partial \bar T/\partial y \; L_{\text{gm}}}{\max(T_s - T_d,\ 0.25\ \text{K})},
+\qquad |\sigma| \le \sigma_{\max},
+\qquad M^{\text{gm}}_y = -\rho\,\kappa\,\sigma .
+$$
+
+The GM flux is meridional only. It carries surface water toward the cold side
+and deep water back, restratifying the column.
+
+### Diffusion, surface flux and convection
+
+Each layer is diffused horizontally with
+$D_{\text{eff}} = D\,L_{\text{ref}}/(H_s + H_d)$, which is
+$8000 \times 50/200 = 2000$ m² s⁻¹ with the defaults. The net surface flux
+warms the surface layer only. Where $T_d > T_s$ after these steps, both layers
+are set to the heat-weighted mean $(H_s T_s + H_d T_d)/(H_s + H_d)$.
+
+### Discretisation
+
+The ocean uses the atmosphere's (lat, lon) grid as a finite-volume grid.
+Fluxes are computed on cell faces and a face is open only if both of its cells
+are `sea`; faces touching land or sea ice, and the polar faces, carry no flux.
+Land and sea-ice cells keep their values. Meridional face temperatures are the
+mean of the two cells; zonal ones are taken from the upstream cell (for the
+deep layer, upstream of the deep flow, which runs the other way). These
+schemes are kept as in the Generic-PCM Fortran because Case 7b's $\varepsilon$,
+$\kappa$ and $D$ were tuned with them, including the implicit diffusion of the
+zonal upstream advection. On a Gaussian grid the cell areas equal the dynamical
+core's quadrature weights.
+
+One call advances one coupling interval $\Delta t$:
+
+1. In $n = \lceil \Delta t/\delta t_{\max} \rceil$ sub-steps (`substep_seconds`,
+   default 1 h), apply the Ekman and GM tendencies, both computed from the
+   temperatures at the start of the sub-step, then diffusion.
+2. Add $\Delta t\,F_{\text{net}}/(\rho c H_s)$ to $T_s$ on sea cells.
+3. Apply convective adjustment.
+
+The sub-steps are forward Euler. The diffusion limit is tightest in the polar
+row, whose cells are narrow in longitude: about 8 h at 128×62, 1.6 h at 192×94
+and 29 min at 256×128 with the default $D_{\text{eff}}$. `CodronOcean` raises
+`ValueError` if `substep_seconds` exceeds the limit for the grid, so at
+256×128 set `substep_seconds=1500` or less.
+
+There is no sea ice. With `minimum_temperature` set (the ladder runs use
+271.35 K, the freezing point of sea water), both layers are clipped from
+below after each step and the heat this adds is reported as
+`ocean_freezing_floor_heat_flux`; with the default `None`, open water may
+cool without limit.
+
+## Parameters
+
+The constructor defaults are the Case 7b values of Bhatnagar et al. (2026). The
+density and heat capacity of sea water, $\rho$ and $c$, are physical constants, so
+they are not arguments: they are climt's registry's `density_of_sea_water` (1026 kg
+m⁻³) and `heat_capacity_of_sea_water` (3991.87 J kg⁻¹ K⁻¹, TEOS-10's $c_{p0}$; Case 7b
+used 3994), read when the ocean is built. Change them with `sympl.set_constant`.
+
+| Argument | Symbol | Default |
+|---|---|---|
+| `mixed_layer_depth` | $H_s$ | 50 m |
+| `deep_layer_depth` | $H_d$ | 150 m |
+| `ekman_friction` | $\varepsilon$ | 1e-5 s⁻¹ |
+| `ekman`, `sverdrup` | | `True`, `True` |
+| `gent_mcwilliams` | | `True` |
+| `gm_diffusivity` | $\kappa$ | 2000 m² s⁻¹ |
+| `gm_max_slope` | $\sigma_{\max}$ | 2e-3 |
+| `gm_vertical_scale` | $L_{\text{gm}}$ | 500 m |
+| `gm_minimum_stratification` | | 0.25 K |
+| `horizontal_diffusivity` | $D$ | 8000 m² s⁻¹ |
+| `diffusivity_reference_depth` | $L_{\text{ref}}$ | 50 m |
+| `diffusion`, `convective_adjustment` | | `True`, `True` |
+| `substep_seconds` | $\delta t_{\max}$ | 3600 s |
+| `minimum_temperature` | | `None` (no floor) |
+| `prescribed_heat_convergence` | | `False` |
+
+Turning off all four processes gives a pure slab ocean of depth $H_s$, which
+is the control in an aquaplanet comparison:
+
+``` python
+slab = climt.CodronOcean(ekman=False, gent_mcwilliams=False,
+                         diffusion=False, convective_adjustment=False)
+```
+
+## Inputs and outputs
+
+All fields are on `["lat", "lon"]`.
+
+| Role | Quantity | Units |
+|---|---|---|
+| input | `latitude`, `longitude` | degrees |
+| input | `area_type` (only `"sea"` cells take part) | — |
+| input / output | `surface_temperature` | K |
+| input / output | `deep_ocean_temperature` | K |
+| input | `surface_net_downward_heat_flux` (mean over the interval) | W m⁻² |
+| input | `surface_downward_eastward_stress`, `surface_downward_northward_stress` (mean over the interval) | N m⁻² |
+| input | `surface_air_pressure` | Pa |
+| input / diag | `surface_specific_humidity` (saturation at the new $T_s$ on sea cells, using Huang's mixed-phase formula for water and Rankine–Kirchhoff for other condensibles) | kg kg⁻¹ |
+| diag | `ocean_heat_convergence_from_ekman` | W m⁻² |
+| diag | `ocean_heat_convergence_from_gent_mcwilliams` | W m⁻² |
+| diag | `ocean_heat_convergence_from_diffusion` | W m⁻² |
+| diag | `ocean_upward_mass_flux` | kg m⁻² s⁻¹ |
+
+Each heat-convergence diagnostic is the column total over both layers,
+$\rho c\,(H_s \Delta T_s + H_d \Delta T_d)/\Delta t$ for that process, so it can
+be compared directly with the q-flux of a slab ocean.
+
+## Examples
+
+A stand-alone ocean under a fixed zonal wind stress:
+
+``` python
+from datetime import timedelta
+
+import numpy as np
+import climt
+from climt import get_default_state, get_grid
+
+ocean = climt.CodronOcean()
+state = get_default_state([ocean], grid_state=get_grid(nx=64, ny=32))
+state["area_type"].values[:] = "sea"
+lat = np.radians(state["latitude"].values)
+state["surface_temperature"].values[:] = 300.0 - 40.0 * np.sin(lat) ** 2
+state["deep_ocean_temperature"].values[:] = state["surface_temperature"].values - 5.0
+# Easterlies within 30 degrees of the equator, westerlies poleward.
+state["surface_downward_eastward_stress"].values[:] = -0.1 * np.cos(3 * lat)
+
+model = climt.build_column_model(state, timestep=timedelta(hours=1),
+                                 steppers=[ocean])
+for _ in range(24):
+    model.step()
+
+upwelling = model.state["ocean_upward_mass_flux"]   # kg m^-2 s^-1, NumPy array
+```
+
+`model.state` holds plain arrays. The equatorial rows upwell at about
+0.01 kg m⁻² s⁻¹ (0.8 m per day), and the deep water they bring up cools the
+surface layer there.
+
+### Coupling to an atmosphere
+
+`CoupledSurface` (see [Coupling a surface model](#coupling-a-surface-model))
+does all of this in one call; the loop below shows what it does.
+
+The atmosphere runs as usual, here in `GFSDynamicalCore`. A
+`SurfaceForcingAccumulator` averages its net surface heat flux and wind stress
+over each coupling interval; the ocean takes one step with those means, and its
+new surface temperature and humidity are copied back into the atmosphere's
+state:
+
+``` python
+from datetime import timedelta
+
+import climt
+from climt._components.codron_ocean.coupling import SurfaceForcingAccumulator
+
+ocean = climt.CodronOcean()
+state = climt.get_default_state([dycore, ocean], grid_state=grid)
+# ... set area_type, initial surface and deep temperatures ...
+
+coupling_steps = 6                     # atmosphere steps per ocean step
+dt = timedelta(minutes=10)
+ocean_model = climt.build_column_model(state, timestep=coupling_steps * dt,
+                                       steppers=[ocean])
+accumulator = SurfaceForcingAccumulator()
+
+for step in range(1, n_steps + 1):
+    diagnostics, state = dycore(state, dt)
+    state.update(diagnostics)
+    state["time"] = state["time"] + dt
+    accumulator.add(state)
+    if step % coupling_steps:
+        continue
+    for name, value in accumulator.mean().items():
+        ocean_model.state[name][...] = value
+    accumulator.reset()
+    ocean_model.state["surface_air_pressure"][...] = \
+        state["surface_air_pressure"].to_units("Pa").values
+    ocean_model.step()
+    for name in ("surface_temperature", "deep_ocean_temperature",
+                 "surface_specific_humidity"):
+        state[name].values[...] = ocean_model.state[name]
+```
+
+The accumulator forms
+$F_{\text{net}} = SW^{\downarrow} - SW^{\uparrow} + LW^{\downarrow} - LW^{\uparrow} - H_s - H_l$
+from the radiative fluxes at the lowest interface and the surface turbulent
+fluxes, and averages the stress `surface_downward_eastward_stress` and
+`surface_downward_northward_stress` that `SimpleBoundaryLayer` writes. Because the
+ocean is stepped only on coupling boundaries, one hour is a natural interval:
+it resolves the diurnal cycle of the forcing. A longer interval is sub-stepped
+internally, so it stays stable.
+
+[`scripts/experiments/codron_aquaplanet.py`](https://github.com/CliMT/climt/blob/develop/scripts/experiments/codron_aquaplanet.py)
+is a complete, restartable aquaplanet run with RRTMG radiation, Emanuel
+convection and `SimpleBoundaryLayer`. It checks the ocean's energy closure on
+every coupling step: the change in ocean heat content equals
+$\Delta t \sum A F_{\text{net}}$ to round-off.
+
+### Near-surface diagnostics
+
+`SurfaceLayerDiagnostics` reports the 2 m air temperature and humidity and the
+10 m wind (`air_temperature_at_2m`, `specific_humidity_at_2m`,
+`eastward_wind_at_10m`, `northward_wind_at_10m`), interpolated between the
+surface and the lowest model level with the stability-dependent surface-layer
+profile of the BEST scheme (see [SecondBEST](second_best.qmd)). It is a
+`DiagnosticComponent` and works with any surface scheme:
+
+``` python
+surface_layer = climt.SurfaceLayerDiagnostics()
+state = get_default_state([surface_layer], grid_state=get_grid(nx=4, ny=2, nz=10))
+state["area_type"].values[:] = "sea"
+diagnostics = surface_layer(state)
+```
+
+`SecondBEST` produces the same diagnostic names, so do not use both in one
+model.
+
+### JAX
+
+Both components run on JAX when any value in the state is a `jax.Array`
+(64-bit mode required: `jax.config.update("jax_enable_x64", True)`). The NumPy
+and JAX ocean steps agree to about 1e-13 K under `jax.jit`, and the step can be
+differentiated with `jax.grad`.
+
+## Coupling a surface model
+
+`climt.CoupledSurface` wraps a surface `Stepper` such as `CodronOcean` so that
+a driver couples it with the call it uses for `DataOcean`:
+
+``` python
+state.update(ocean(state))
+```
+
+made once per atmosphere step, after `state["time"]` has advanced. Swapping
+the ocean of a run then changes only the line that builds `ocean`. These are
+the four oceans of the ocean-ladder runs:
+
+``` python
+# AMIP: observed SST.
+ocean = climt.DataOcean(sst)
+
+# Slab: all transports off.
+ocean = climt.CoupledSurface(climt.CodronOcean(
+    ekman=False, gent_mcwilliams=False, diffusion=False,
+    convective_adjustment=False, minimum_temperature=271.35))
+
+# Codron (Case 7b defaults).
+ocean = climt.CoupledSurface(climt.CodronOcean(minimum_temperature=271.35))
+
+# Fixed-transport slab: the slab plus a monthly heat-convergence file.
+ocean = climt.CoupledSurface(
+    climt.CodronOcean(ekman=False, gent_mcwilliams=False, diffusion=False,
+                      convective_adjustment=False, minimum_temperature=271.35,
+                      prescribed_heat_convergence=True),
+    prescribed={"ocean_heat_transport_convergence": climt.MonthlyClimatology(
+        "heat_convergence.nc", "ocean_mixed_layer_heat_convergence",
+        "ocean_heat_transport_convergence", "W m^-2")})
+```
+
+and the loop that drives any of them:
+
+``` python
+for step in range(n_steps):
+    diagnostics, state = dycore(state, dt)
+    state.update(diagnostics)
+    state["time"] = state["time"] + dt
+    state.update(ocean(state))
+```
+
+On each call the wrapper adds the atmosphere's surface forcing to a running
+sum: $F_{\text{net}}$ as `SurfaceForcingAccumulator` forms it, and the wind
+stress. Coupling boundaries are the multiples of `interval` (default one hour)
+after midnight, so `interval` must divide one day and the atmosphere's
+timestep must divide `interval`. On a boundary the component takes one step of
+length `interval`, on a `build_column_model` the wrapper builds on its first
+call. It is forced by the interval means, takes any `prescribed` field at the
+middle of the interval, and takes every other input (`surface_temperature`,
+`deep_ocean_temperature`, `surface_air_pressure`, …) from the state.
+
+The call returns the component's outputs and diagnostics, together with the
+mean forcing of the last step (`surface_net_downward_heat_flux`,
+`surface_downward_eastward_stress`, `surface_downward_northward_stress`). On
+cells whose `area_type` is not `area_type` (default `"sea"`), for example land
+and land ice written by other components, the values are copied unchanged from
+the state, NaNs included; a field the state does not have is 0 there. The
+component sees zero forcing on those cells, so land values never reach the
+ocean. Between boundaries the call returns the last step's values.
+
+With these fields the ocean's energy budget closes to round-off on every step:
+
+$$
+\sum_{\text{sea}} A\,\rho c\,(H_s \Delta T_s + H_d \Delta T_d)
+  = \Delta t \sum_{\text{sea}} A\,\big(F_{\text{net}} + F_{\text{floor}}\big),
+$$
+
+where $F_{\text{net}}$ is the returned `surface_net_downward_heat_flux` and
+$F_{\text{floor}}$ is `ocean_freezing_floor_heat_flux`. In words: the transports
+only move heat between sea cells, so the ocean gains exactly what the
+atmosphere and the freezing floor put in.
+
+**First call.** In a fresh run the first call may come before the atmosphere
+has produced any surface flux. If a forcing field is missing from the state,
+or every radiative flux is exactly 0, the call adds nothing and does not step.
+
+**Restart.** The ocean's prognostic fields live in the atmosphere's state, so
+the only thing a checkpoint can lose is the running sum. On a boundary that sum
+is empty, and `ocean.state_on_boundary()` returns `True`. A driver checks this
+before writing a checkpoint; a wrapper built fresh on the restored state then
+continues bit for bit.
+
+**Prescribed fields.** `MonthlyClimatology(path, variable, field_name, units)`
+reads a netCDF variable with dims `(month, lat, lon)`, 12 months on the model
+grid (it raises `ValueError` on another grid), and converts the file's `units`
+attribute to `units`. It interpolates in time with `DataOcean`'s mid-month
+method: a curve linear between mid-month values, solved for so that its mean
+over each month is the file's value. Unlike `DataOcean`, it solves with the
+calendar's month lengths, so the monthly means are kept exactly in a 365-day
+year, and the curve runs continuously from December into January.
+
+### Coupling every surface
+
+Given a list of `Surface`s instead of one component, `CoupledSurface` owns every
+surface of a run: ocean, land and land ice, each on its own cells. This is an
+Earth with observed SST:
+
+``` python
+from datetime import timedelta
+
+import numpy as np
+import climt
+from climt import (BucketHydrology, CodronOcean, CoupledSurface, DataOcean,
+                   LandIceSurface, SecondBEST, Surface)
+from sympl import get_constant
+
+hour = timedelta(hours=1)
+land = Surface(BucketHydrology(), where="land", fluxes="model")
+land_ice = Surface(LandIceSurface(), where="land_ice")
+
+# AMIP Earth: observed SST, bucket land, ice sheets.
+surface = CoupledSurface([Surface(DataOcean(sst), where="sea"), land, land_ice])
+```
+
+`where` gives the cells a model owns: an `area_type`, a tuple of them, a boolean
+array, or a function of the state that returns one. Every cell needs exactly one
+owner, else the first call raises `ValueError`. A model steps on every call, or
+every `interval` if it has one. Other configurations change only the list:
+
+``` python
+slab = CodronOcean(ekman=False, gent_mcwilliams=False, diffusion=False,
+                   convective_adjustment=False)
+
+# Aquaplanet: a slab ocean everywhere.
+surface = CoupledSurface([Surface(slab, where="sea", interval=hour)])
+
+# Earth with a two-layer ocean.
+surface = CoupledSurface([Surface(CodronOcean(), where="sea", interval=hour),
+                          land, land_ice])
+
+# The two-layer ocean in one basin, a slab in the rest of the sea.
+def sea(state):
+    return np.asarray(state["area_type"].values).astype(str) == "sea"
+
+def basin(state):
+    return sea(state) & (state["longitude"].values < 180.0)
+
+surface = CoupledSurface([
+    Surface(CodronOcean(), where=basin, interval=hour, name="basin"),
+    Surface(slab, where=lambda state: sea(state) & ~basin(state), interval=hour,
+            name="rest"),
+    land, land_ice])
+
+# A land model with its own drag coefficients and fluxes.
+surface = CoupledSurface([Surface(slab, where="sea", interval=hour),
+                          Surface(SecondBEST(), where="land", fluxes="model"),
+                          land_ice])
+
+# Sea ice over the ocean, in the same cells (ThicknessDistributionSeaIce, see the
+# sea-ice page; the ocean then needs minimum_temperature=None).
+surface = CoupledSurface([
+    Surface(CodronOcean(), where="sea", interval=hour, name="ocean"),
+    Surface(ice, where="sea", over="ocean", name="ice"),
+    land, land_ice])
+```
+
+An aquaplanet whose boundary layer computes the fluxes itself
+(`SimpleBoundaryLayer(surface_fluxes="bulk")`) keeps the one-component form of
+the last section.
+
+The loop is the one above, with one `prime` call before it:
+
+``` python
+state.update(surface.prime(state, recompute=True))   # a restart: surface.prime(state)
+for step in range(n_steps):
+    diagnostics, state = dycore(state, dt)
+    state.update(diagnostics)
+    state["time"] = state["time"] + dt
+    state.update(surface(state))
+```
+
+**Fluxes.** Each call computes the sensible and latent heat fluxes from the
+atmosphere just computed and the surface temperature before the step. It steps
+the surface models with them and returns them in the state. Use
+`SimpleBoundaryLayer(surface_fluxes="external")`, which applies them to the
+atmosphere over the next step. The surfaces then gain exactly the heat the
+atmosphere loses through these fluxes. Nothing else in the run may compute
+surface fluxes or `surface_specific_humidity`, so `BucketHydrology` and
+`SurfaceSpecificHumidity` do not go in the dycore's component list. `fluxes`
+says where a surface's fluxes come from:
+
+| `fluxes` | Source |
+|---|---|
+| `"bulk"` (default) | the bulk formula, with evaporation at the potential rate |
+| `"model"` | the model's own, as `BucketHydrology` and `SecondBEST` report them |
+| `"state"` | the values already in the state |
+
+`BucketHydrology` reads the registry's latent heat of vaporization, the one the
+boundary layer uses, so the water leaving the soil is the water the atmosphere
+gets.
+
+**Starting a run.** `prime` steps no model. In a fresh run
+(`recompute=True`) it sets `DataOcean`'s first SST and computes the fluxes the
+first atmosphere step needs. The land fluxes start at the state's values,
+because only a step of the land model gives them. In a restart it returns the
+saved fluxes unchanged. `LandIceSurface` needs fields that
+`get_default_state` cannot make. Add them to a fresh state after setting
+`area_type`, and before `prime`:
+
+``` python
+state.update(LandIceSurface().initial_fields(state))
+```
+
+This fills every `land_ice` cell. If the surface's `where` is a mask that leaves
+some of them out, give `initial_fields` a copy of the state whose `area_type` is
+`"none"` on those cells.
+
+`LandIceSurface` also sets RRTMG's four surface albedos on its cells. For a run
+without RRTMG, build it with `albedo_names=()`.
+
+**Checks.** `surface.interface_residual` (W m⁻²) is the heat the models were
+forced with less the heat in the returned fluxes. `surface.last_closure` is a
+dict with each two-layer ocean's heat-budget residual over its last step, and
+`None` for other models. Both are 0 up to round-off. For a surface with
+`fluxes="model"`, both sides of `interface_residual` come from the fluxes the
+model reports, so it can't detect a model that reports one flux and steps on
+another. As with one component, save a checkpoint only when `surface.state_on_boundary()` is true.
+
+**One surface over another.** With `over`, the upper model takes the
+atmosphere's fluxes and must report the heat it passes down,
+`heat_flux_into_surface_below`. That is the forcing of the model below. The
+upper model writes `surface_temperature`, and the ocean keeps its own in
+`sea_surface_temperature`, which a fresh state must hold. The docstring of
+`Surface` describes the other fields an ice model can pass.
+
+[`examples/simcloud_test/amip_runs.py`](https://github.com/CliMT/climt/blob/develop/examples/simcloud_test/amip_runs.py)
+is a complete Earth run on this form.
+
+## Where the papers and the Fortran disagree
+
+The implementation follows the Generic-PCM Fortran (rev. 3423,
+`slab_heat_transp_mod.F90` and `ocean_slab_mod.F90`) where it differs from the
+papers:
+
+- **Convective adjustment.** Bhatnagar et al. (2026, Eqs. 6–7) give the
+  convective flux the same sign in both layers. The code mixes the two layers
+  to their heat-weighted mean, which conserves energy; that is what
+  `CodronOcean` does.
+- **Diffusion sign.** Codron (2012, Eq. 7) prints the diffusion term as
+  $-D\nabla^2 T_s$. The code diffuses down the gradient, $+D\nabla^2 T$.
+- **GM diffusivity.** The code's default $\kappa$ is 1000 m² s⁻¹; Case 7b uses
+  2000 m² s⁻¹, which is `CodronOcean`'s default.
+- **GM vertical scale.** The slope uses a fixed $L_{\text{gm}} = 500$ m,
+  although the layer centres are 100 m apart with the default depths.
+- **Diffusivity normalisation.** The code scales $D$ by
+  $50\ \text{m}/(H_s + H_d)$, so the paper's $D = 8000$ m² s⁻¹ acts as
+  2000 m² s⁻¹.
+- **Equatorial closure.** The paper describes the curl-driven flux as
+  replacing the frictional flux near the equator. In the code the frictional
+  term $w\,\tau_y/\varepsilon$ keeps its full weight there in both modes.
+
+## Limitations
+
+- **No sea ice.** Open water does not freeze; `minimum_temperature` only
+  clips the temperature and books the heat it adds. Cells marked `sea_ice` are
+  left to the sea-ice components and close their faces.
+- **Density depends on temperature only.** There is no salinity, so the GM
+  slope and the convective criterion use temperature.
+- **The Sverdrup term is an equatorial closure.** On an aquaplanet there is no
+  western boundary to close the gyre, so the curl-driven flux acts only as a
+  way to bring $M_y$ smoothly through the equator, not as Sverdrup dynamics.
+- **Hard-coded scales.** The 500 m GM vertical scale and the 50 m diffusivity
+  reference depth come from the Fortran. Changing $H_s$ or $H_d$ changes the
+  effective diffusivity through $L_{\text{ref}}/(H_s + H_d)$ but leaves
+  $L_{\text{gm}}$ alone.
+- **No `Scenarios`.** The ocean couples neighbouring columns, so
+  `build_column_model` refuses it when given independent scenario columns.
+
+## References
+
+- Codron, F. (2012). Ekman heat transport for slab oceans. *Climate Dynamics*,
+  38, 379–389. <https://doi.org/10.1007/s00382-011-1031-3>
+- Bhatnagar, S., Codron, F., Millour, E., Bolmont, E., Brunetti, M.,
+  Kasparian, J., Turbet, M. and Chaverot, G. (2026). A fast and physically
+  grounded ocean model for GCMs: the Dynamical Slab Ocean Model of the
+  Generic-PCM (rev. 3423). *Geoscientific Model Development*, 19, 3285–3316.
+  <https://doi.org/10.5194/gmd-19-3285-2026>
+
+## Source
+
+- Component: [`climt/_components/codron_ocean/component.py`](https://github.com/CliMT/climt/blob/develop/climt/_components/codron_ocean/component.py)
+- NumPy and JAX kernels: [`kernels.py`](https://github.com/CliMT/climt/blob/develop/climt/_components/codron_ocean/kernels.py), [`kernels_jax.py`](https://github.com/CliMT/climt/blob/develop/climt/_components/codron_ocean/kernels_jax.py)
+- Grid geometry: [`geometry.py`](https://github.com/CliMT/climt/blob/develop/climt/_components/codron_ocean/geometry.py)
+- Coupling accumulator: [`coupling.py`](https://github.com/CliMT/climt/blob/develop/climt/_components/codron_ocean/coupling.py)
+- Coupling wrapper and monthly climatology: [`coupled_surface.py`](https://github.com/CliMT/climt/blob/develop/climt/_components/coupled_surface.py)
+- Coupling every surface: [`surfaces.py`](https://github.com/CliMT/climt/blob/develop/climt/_components/surfaces.py)
+- Near-surface diagnostics: [`climt/_components/surface_layer_diagnostics/`](https://github.com/CliMT/climt/tree/develop/climt/_components/surface_layer_diagnostics)
