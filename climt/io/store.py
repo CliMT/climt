@@ -165,9 +165,17 @@ class RunStore:
                 for p in d.glob("part-*.parquet"):
                     if int(p.stem.split("-")[1]) >= entry["emits"]:
                         p.unlink()
+        # A table group that was never committed is known only by its
+        # part-*.parquet files: delete those, and the directory only if it is
+        # then empty. Anything else in the run root (checkpoints/, figures)
+        # is not the store's and is left alone.
         for d in self.root.iterdir():
             if d.is_dir() and d.name != _ZARR and d.name not in self._committed:
-                shutil.rmtree(d)
+                parts = list(d.glob("part-*.parquet"))
+                for p in parts:
+                    p.unlink()
+                if parts and not any(d.iterdir()):
+                    d.rmdir()
         self._pending = {g: dict(v) for g, v in self._committed.items()}
 
 

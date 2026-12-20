@@ -179,3 +179,25 @@ def test_table_last_emit_time_recorded(tmp_path):
     s.commit()
     meta = json.loads((tmp_path / "run.json").read_text())
     assert meta["groups"]["t"]["last"] == 2 * 86400.0
+
+
+def test_truncate_leaves_directories_the_store_did_not_write(tmp_path):
+    s = RunStore(tmp_path, ("sig",), T0, "datetime")
+    emit(s, 2, group="g")
+    s.commit()
+    s.append_table("t", pd.DataFrame({"x": [1]}))   # never committed
+    (tmp_path / "figures").mkdir()
+    (tmp_path / "figures" / "a.png").write_bytes(b"x")
+    ck = tmp_path / "checkpoints" / "ckpt-x"
+    ck.mkdir(parents=True)
+    (ck / "checkpoint.pkl").write_bytes(b"x")
+    mixed = tmp_path / "mixed"
+    mixed.mkdir()
+    pd.DataFrame({"x": [1]}).to_parquet(mixed / "part-0000.parquet")
+    (mixed / "notes.txt").write_text("keep")
+    RunStore.open(tmp_path).truncate_to_commit()
+    assert (tmp_path / "figures" / "a.png").exists()
+    assert (ck / "checkpoint.pkl").exists()
+    assert not (tmp_path / "t").exists()
+    assert (mixed / "notes.txt").exists()
+    assert not (mixed / "part-0000.parquet").exists()
