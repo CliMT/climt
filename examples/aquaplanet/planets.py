@@ -21,6 +21,8 @@ from sympl import (
 import climt
 from climt import (
     CodronOcean,
+    CorkLongwaveRadiation,
+    CorkShortwaveRadiation,
     CoupledSurface,
     DiagnosticAsTendency,
     EmanuelConvectionPython,
@@ -43,6 +45,15 @@ from climt._core.condensibles import compute_qs, get_condensible_params
 TITAN_SOCRATES_ENV = "TITAN_SOCRATES_DIR"
 DEFAULT_TITAN_SOCRATES_DIR = os.path.expanduser(
     "~/github/other_libs/socrates_2511/examples/titan"
+)
+
+RADIATION = ("socrates", "cork")
+CORK_RADIATION_NOTE = (
+    "CORK clear-sky reference run: (1) Titan's titan_lw/titan_sw tables are "
+    "premixed for 95% N2 + 5% CH4 with no methane axis, so changes in the "
+    "methane tracer do not affect radiation; (2) TRAPPIST-1e's trappist1e_hab1 "
+    "tables fix CO2 with no CO2 axis; (3) clear sky on every planet (SimCloud "
+    "still writes cloud fraction, but CORK does not read cloud optics)."
 )
 
 RADIATION_INTERVAL = timedelta(hours=1)
@@ -74,6 +85,8 @@ class Planet:
     surface_albedo: float
     sw_file: str
     lw_file: str
+    cork_sw_table: str
+    cork_lw_table: str
     trace_gases: tuple[str, ...]
     cloud_overlap: str
     slab_density: float | None
@@ -91,6 +104,8 @@ PLANETS: dict[str, Planet] = {
         surface_albedo=0.06,
         sw_file="sp_sw_ga9",
         lw_file="sp_lw_ga9",
+        cork_sw_table="earth_low_res_sw",
+        cork_lw_table="earth_low_res_lw",
         trace_gases=(),
         cloud_overlap="maximum_random",
         slab_density=None,
@@ -106,6 +121,8 @@ PLANETS: dict[str, Planet] = {
         surface_albedo=0.15,
         sw_file="sp_sw_14_dsa_titan_sun",
         lw_file="sp_lw_10_dsa_titan",
+        cork_sw_table="titan_sw",
+        cork_lw_table="titan_lw",
         trace_gases=("h2",),
         cloud_overlap="clear_only",
         slab_density=451.0,
@@ -121,6 +138,8 @@ PLANETS: dict[str, Planet] = {
         surface_albedo=0.06,
         sw_file="sp_sw_42_trappist1e",
         lw_file="sp_lw_17_trappist1e",
+        cork_sw_table="trappist1e_hab1_sw",
+        cork_lw_table="trappist1e_hab1_lw",
         trace_gases=(),
         cloud_overlap="maximum_random",
         slab_density=None,
@@ -157,13 +176,22 @@ def _resolve_spectral_files(planet: Planet) -> tuple[str, str]:
     return sw_path, lw_path
 
 
-def activate(name: str) -> Planet:
+def _check_radiation(radiation: str) -> None:
+    if radiation not in RADIATION:
+        raise ValueError(
+            f"Unknown radiation scheme {radiation!r}; expected one of {RADIATION}"
+        )
+
+
+def activate(name: str, radiation: str = "socrates") -> Planet:
     """Activate a planet's atmospheric profile and constants cleanly."""
     if name not in PLANETS:
         raise ValueError(f"Unknown planet {name!r}; expected one of {tuple(PLANETS)}")
+    _check_radiation(radiation)
     planet = PLANETS[name]
     # Validate spectral files before mutating global constants or building components.
-    _resolve_spectral_files(planet)
+    if radiation == "socrates":
+        _resolve_spectral_files(planet)
 
     if _snapshot_stack:
         reset_atmospheric_properties()
@@ -173,26 +201,32 @@ def activate(name: str) -> Planet:
     return planet
 
 
-def make_physics(planet: Planet) -> list:
+def make_physics(planet: Planet, radiation: str = "socrates") -> list:
     """Build the TendencyComponent list (identical types and order for every planet)."""
-    sw_file, lw_file = _resolve_spectral_files(planet)
+    _check_radiation(radiation)
+    if radiation == "socrates":
+        sw_file, lw_file = _resolve_spectral_files(planet)
+        sw = SocratesShortwave(
+            spectral_file=sw_file,
+            trace_gases=planet.trace_gases,
+            cloud_overlap_method=planet.cloud_overlap,
+        )
+        lw = SocratesLongwave(
+            spectral_file=lw_file,
+            trace_gases=planet.trace_gases,
+            cloud_overlap_method=planet.cloud_overlap,
+        )
+    else:
+        sw = CorkShortwaveRadiation(
+            optics="correlated_k", table=planet.cork_sw_table
+        )
+        lw = CorkLongwaveRadiation(
+            optics="correlated_k", table=planet.cork_lw_table
+        )
+
     return [
-        UpdateFrequencyWrapper(
-            SocratesShortwave(
-                spectral_file=sw_file,
-                trace_gases=planet.trace_gases,
-                cloud_overlap_method=planet.cloud_overlap,
-            ),
-            RADIATION_INTERVAL,
-        ),
-        UpdateFrequencyWrapper(
-            SocratesLongwave(
-                spectral_file=lw_file,
-                trace_gases=planet.trace_gases,
-                cloud_overlap_method=planet.cloud_overlap,
-            ),
-            RADIATION_INTERVAL,
-        ),
+        UpdateFrequencyWrapper(sw, RADIATION_INTERVAL),
+        UpdateFrequencyWrapper(lw, RADIATION_INTERVAL),
         TimeDifferencingWrapper(HuangCondensation()),
         EmanuelConvectionPython(),
         DiagnosticAsTendency(SimCloud(use_omega=False)),

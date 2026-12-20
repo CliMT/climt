@@ -10,7 +10,8 @@ Unreleased
   modes from one shared component list (SOCRATES radiation, ``HuangCondensation``,
   ``EmanuelConvectionPython``, ``SimCloud``, ``StableBoundaryLayer``, and a
   ``CoupledSurface``/``CodronOcean`` slab), plus ``figure.py`` for side-by-side
-  column-vs-GCM comparison.
+  column-vs-GCM comparison and a ``--radiation cork`` switch (numba CORK
+  clear-sky reference for the JAX three-planet demo).
 * **Added** — Profile ``[composition]`` support in
   ``load_atmospheric_properties`` / ``reset_atmospheric_properties``
   (``active_composition()``) so ``get_default_state`` populates gas mole

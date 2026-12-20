@@ -29,8 +29,10 @@ DEFAULT_OUT = str(MAIN_REPO_ROOT / "debug_data" / "aquaplanet")
 
 from climt import get_grid  # noqa: E402
 from examples.aquaplanet.planets import (  # noqa: E402
+    CORK_RADIATION_NOTE,
     OCEAN_INTERVAL,
     PLANETS,
+    RADIATION,
     RADIATION_INTERVAL,
     activate,
     make_physics,
@@ -55,11 +57,17 @@ SCALAR_FIELDS = (
 DAY = timedelta(days=1)
 
 
-def _validate_inputs(planet: str, mode: str, days: int, dt_minutes: float) -> timedelta:
+def _validate_inputs(
+    planet: str, mode: str, days: int, dt_minutes: float, radiation: str
+) -> timedelta:
     if planet not in PLANETS:
         raise ValueError(f"Unknown planet {planet!r}; expected one of {tuple(PLANETS)}")
     if mode not in MODES:
         raise ValueError(f"Unknown mode {mode!r}; expected one of {MODES}")
+    if radiation not in RADIATION:
+        raise ValueError(
+            f"Unknown radiation scheme {radiation!r}; expected one of {RADIATION}"
+        )
     if days < 1:
         raise ValueError(f"days must be >= 1, got {days}")
     if dt_minutes <= 0:
@@ -114,13 +122,14 @@ def run(
     ny: int = 40,
     nz: int = 25,
     report_every: int = 10,
+    radiation: str = "socrates",
 ) -> str:
     """Run one planet in column or GCM mode and write daily means to netCDF."""
-    dt = _validate_inputs(planet, mode, days, dt_minutes)
+    dt = _validate_inputs(planet, mode, days, dt_minutes, radiation)
     steps_per_day = int(DAY // dt)
 
-    p = activate(planet)
-    physics = make_physics(p)
+    p = activate(planet, radiation=radiation)
+    physics = make_physics(p, radiation=radiation)
     surface = make_surface(p)
 
     # The only difference between column and GCM is the grid and the stepper.
@@ -248,20 +257,28 @@ def run(
         data_vars[name] = (("day",), arr, {"units": scalar_units[name]})
 
     ds = xr.Dataset(data_vars, coords=coords)
-    ds.attrs.update(
+    attrs = dict(
         planet=planet,
         mode=mode,
+        radiation=radiation,
         dt_minutes=float(dt_minutes),
         days=int(days),
-        sw_file=p.sw_file,
-        lw_file=p.lw_file,
         stellar_irradiance=float(p.stellar_irradiance),
         surface_pressure=float(p.surface_pressure),
         floor_temperature=float(p.floor),
     )
+    if radiation == "cork":
+        attrs["cork_sw_table"] = p.cork_sw_table
+        attrs["cork_lw_table"] = p.cork_lw_table
+        attrs["radiation_note"] = CORK_RADIATION_NOTE
+    else:
+        attrs["sw_file"] = p.sw_file
+        attrs["lw_file"] = p.lw_file
+    ds.attrs.update(attrs)
 
     os.makedirs(out, exist_ok=True)
-    out_path = os.path.join(out, f"{planet}_{mode}.nc")
+    suffix = "_cork" if radiation == "cork" else ""
+    out_path = os.path.join(out, f"{planet}_{mode}{suffix}.nc")
     ds.to_netcdf(out_path)
     print(f"wrote {out_path}", flush=True)
     return out_path
@@ -275,6 +292,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--mode", required=True, choices=MODES)
     parser.add_argument("--days", type=int, required=True)
     parser.add_argument("--dt", type=float, required=True, dest="dt_minutes")
+    parser.add_argument("--radiation", default="socrates", choices=RADIATION)
     parser.add_argument("--out", default=DEFAULT_OUT)
     parser.add_argument("--nx", type=int, default=80)
     parser.add_argument("--ny", type=int, default=40)
@@ -291,6 +309,7 @@ def main(argv: list[str] | None = None) -> None:
         ny=args.ny,
         nz=args.nz,
         report_every=args.report_every,
+        radiation=args.radiation,
     )
 
 

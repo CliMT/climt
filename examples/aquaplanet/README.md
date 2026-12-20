@@ -98,3 +98,41 @@ are not yet in climt's download manifest (they will be archived with W10). Point
 - **Perpetual insolation, no seasons or topography.** Earth and Titan use
   diurnal-mean equinox insolation (global mean `S / 4`); TRAPPIST-1e uses a
   fixed substellar point (THAI Hab1, `S = 900 W m^-2`).
+
+## CORK instead of SOCRATES
+
+The JAX version of this demo (`feature/jax-three-planet`) uses CORK clear-sky
+radiation because SOCRATES is Fortran and has no JAX kernel. To provide a
+numba reference run with identical non-radiative physics, `run.py` accepts
+`--radiation {socrates,cork}` (default: `socrates`):
+
+```bash
+PYTHONPATH=$PWD conda run -n climt-dev python examples/aquaplanet/run.py \
+    --planet trappist1e --mode gcm --days 730 --dt 15 --radiation cork
+```
+
+With `--radiation cork`, the two SOCRATES components are replaced by
+`CorkShortwaveRadiation` and `CorkLongwaveRadiation` (still updated every
+1 h); every other component, setting, and time step stays unchanged. Output is
+written to `{out}/{planet}_{mode}_cork.nc` with `radiation="cork"`, the two
+table names, and `radiation_note` in its netCDF attributes.
+
+| Planet | CORK SW table | CORK LW table |
+|---|---|---|
+| Earth | `earth_low_res_sw` | `earth_low_res_lw` |
+| Titan | `titan_sw` | `titan_lw` |
+| TRAPPIST-1e | `trappist1e_hab1_sw` | `trappist1e_hab1_lw` |
+
+What CORK leaves fixed (also stored in `radiation_note`):
+
+- **Titan's methane has a fixed radiative effect.** `titan_lw` and `titan_sw`
+  are premixed for 95% N₂ + 5% CH₄ (see
+  `climt/_data/cork/correlated_k/MANIFEST.md`) and have no methane axis.
+  `radiative_methane` still updates `mole_fraction_of_methane_in_air` from the
+  tracer each step, but CORK does not read it, so evaporating, condensing, or
+  raining methane changes nothing in the radiation (unlike SOCRATES).
+- **TRAPPIST-1e's CO₂ is fixed** by the `trappist1e_hab1` tables, which have
+  an H₂O axis but no CO₂ axis.
+- **Clear sky on every planet.** `SimCloud` still runs and writes its cloud
+  fraction, but nothing turns cloud water into CORK's band optics, so clouds
+  have no radiative effect (unlike SOCRATES on Earth and TRAPPIST-1e).

@@ -316,3 +316,127 @@ def test_figure_from_minimal_files(tmp_path):
     figure(str(tmp_path), str(out_png))
     assert out_png.is_file()
     assert out_png.stat().st_size > 0
+
+
+@pytest.mark.parametrize("planet", ["earth", "titan", "trappist1e"])
+def test_cork_swaps_only_the_radiation(planet):
+    from examples.aquaplanet.planets import activate, make_physics
+
+    soc = [
+        type(
+            getattr(c, "component", None)
+            or getattr(c, "_component", None)
+            or getattr(c, "_implicit", None)
+            or c
+        ).__name__
+        for c in make_physics(activate(planet))
+    ]
+    p = activate(planet, radiation="cork")
+    cork = [
+        type(
+            getattr(c, "component", None)
+            or getattr(c, "_component", None)
+            or getattr(c, "_implicit", None)
+            or c
+        ).__name__
+        for c in make_physics(p, radiation="cork")
+    ]
+    assert cork[:2] == ["CorkShortwaveRadiation", "CorkLongwaveRadiation"]
+    assert cork[2:] == soc[2:]
+
+
+def test_unknown_radiation_is_refused():
+    from examples.aquaplanet.planets import activate, make_physics
+
+    with pytest.raises(ValueError, match="socrates"):
+        make_physics(activate("earth"), radiation="rrtmg")
+
+
+def test_cork_titan_needs_no_socrates_files(monkeypatch, tmp_path):
+    from examples.aquaplanet.planets import activate
+
+    monkeypatch.setenv("TITAN_SOCRATES_DIR", str(tmp_path))
+    activate("titan", radiation="cork")
+
+
+def test_cork_titan_radiation_ignores_methane():
+    from examples.aquaplanet.planets import (
+        activate,
+        make_physics,
+        make_state,
+        make_surface,
+    )
+
+    p = activate("titan", radiation="cork")
+    physics = make_physics(p, radiation="cork")
+    surface = make_surface(p)
+    grid = get_grid(nx=1, ny=1, nz=25, p_surf_in_Pa=p.surface_pressure)
+    state = make_state(p, grid, physics, surface)
+
+    sw = physics[0].component
+    lw = physics[1].component
+
+    if "mole_fraction_of_methane_in_air" not in state:
+        ch4 = state["specific_humidity"].copy(deep=True)
+        ch4.values[...] = 0.05
+        ch4.attrs["units"] = "dimensionless"
+        state["mole_fraction_of_methane_in_air"] = ch4
+
+    t_sw_1, _ = sw(state)
+    t_lw_1, _ = lw(state)
+
+    state["mole_fraction_of_methane_in_air"].values[...] *= 2.0
+
+    t_sw_2, _ = sw(state)
+    t_lw_2, _ = lw(state)
+
+    np.testing.assert_allclose(
+        t_sw_2["air_temperature"].values,
+        t_sw_1["air_temperature"].values,
+        rtol=1e-12,
+    )
+    np.testing.assert_allclose(
+        t_lw_2["air_temperature"].values,
+        t_lw_1["air_temperature"].values,
+        rtol=1e-12,
+    )
+
+
+def test_cork_trappist_night_side_gets_no_shortwave_heating():
+    from examples.aquaplanet.planets import (
+        activate,
+        make_physics,
+        make_state,
+        make_surface,
+        set_instellation,
+    )
+
+    p = activate("trappist1e", radiation="cork")
+    physics = make_physics(p, radiation="cork")
+    surface = make_surface(p)
+    grid = get_grid(nx=80, ny=40, nz=25, p_surf_in_Pa=p.surface_pressure)
+    state = make_state(p, grid, physics, surface)
+    set_instellation(state, p, "gcm")
+
+    sw = physics[0].component
+    tendencies, diagnostics = sw(state)
+    zenith = state["solar_zenith_angle"].values
+    night = zenith > np.pi / 2.0
+    assert np.any(night)
+    assert np.any(~night)
+    heating = tendencies["air_temperature"].values
+    assert np.all(heating[:, night] == 0.0)
+    assert np.all(heating >= 0.0)
+    assert float(diagnostics["downwelling_shortwave_flux_in_air"].values[:, night].max()) == 0.0
+
+
+@pytest.mark.parametrize("planet", ["earth", "titan", "trappist1e"])
+def test_cork_column_day(planet, tmp_path):
+    from examples.aquaplanet.run import run
+
+    path = run(planet, "column", days=1, dt_minutes=30, out=str(tmp_path), radiation="cork")
+    assert path.endswith(f"{planet}_column_cork.nc")
+    with xr.open_dataset(path) as ds:
+        assert ds.attrs["radiation"] == "cork"
+        assert "radiation_note" in ds.attrs
+        assert np.isfinite(ds["air_temperature"]).all()
