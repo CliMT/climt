@@ -146,3 +146,52 @@ What CORK leaves fixed (also stored in `radiation_note`):
 - **Clear sky on every planet.** `SimCloud` still runs and writes its cloud
   fraction, but nothing turns cloud water into CORK's band optics, so clouds
   have no radiative effect (unlike SOCRATES on Earth and TRAPPIST-1e).
+
+## JAX backend
+
+Pass `--backend jax` with `--radiation cork` to run the same `make_physics` and
+`make_surface` setup through `climt.build_column_model(..., backend="jax")`
+(`--mode column`) or `climt.build_gcm(..., backend="jax")` (`--mode gcm`):
+
+```bash
+PYTHONPATH=$GFS_PURE_STEP:$PWD conda run -n climt-dev python examples/aquaplanet/run.py \
+    --planet earth --mode column --days 1 --dt 30 --radiation cork --backend jax
+
+PYTHONPATH=$GFS_PURE_STEP:$PWD conda run -n climt-dev python examples/aquaplanet/run.py \
+    --planet trappist1e --mode gcm --days 1 --dt 30 --radiation cork --backend jax
+```
+
+Outputs are written to `{out}/{planet}_{mode}_cork_jax.nc` with `backend="jax"`
+and `radiation="cork"` in the netCDF attributes.
+
+Requirements and differences from `--backend numba`:
+
+- **`--radiation cork` is required.** Passing `--backend jax --radiation socrates`
+  raises `ValueError` naming CORK, because SOCRATES is Fortran and has no JAX
+  kernel.
+- **Lazy JAX import and 64-bit precision.** `run.py` imports `jax` and calls
+  `jax.config.update("jax_enable_x64", True)` only when `--backend jax` is
+  selected, keeping `--backend numba` free of JAX.
+- **Gauss–Legendre longitude count in GCM mode.** `build_gcm` requires
+  `n_lon == 2 * n_lat - 1` (for example `nx=79, ny=40` at T24). When `--nx` is
+  omitted, `run.py` defaults to `2 * ny - 1` for `--backend jax` and `80` for
+  `--backend numba`; an explicit incompatible `--nx` raises `CompileError`.
+- **Single-column time stepping.** Just as `make_column_stepper` keeps
+  `HuangCondensation` and `StableBoundaryLayer` outside `AdamsBashforth` under
+  numba, the JAX column path passes their unwrapped `Stepper` instances via
+  `steppers=...` to `build_column_model(..., backend="jax")`.
+
+### Single-column JAX vs numba cost (Task 7 benchmark)
+
+From `benchmarks/results/jax_column_build.json` (`benchmarks/jax_column_build.py`,
+Darwin arm64, 11 cores, Python 3.11.18, JAX 0.10.1 / jaxlib 0.10.1 on CPU,
+numba 0.68.1, commit `37b86d56`). Both backends run the wrapped three-planet
+CORK column with `dt = 10 min`, `outputs=["surface_temperature"]`, and
+`output_every=6`; numba runs with `threads=1` (144 steps after 12 warm-up
+steps).
+
+| Planet | Forward 1-step compile (s) | Forward 144-step compile (s) | 720-step grad compile (s) | 720-step grad run (s) | JAX (ms/step) | numba (ms/step) |
+|---|---:|---:|---:|---:|---:|---:|
+| Earth | 1.84 | 1.81 | 19.13 | 0.813 | 0.141 | 0.796 |
+| TRAPPIST-1e | 1.30 | 1.61 | 16.38 | 0.682 | 0.126 | 1.495 |
+| Titan | 1.56 | 1.51 | 16.22 | 0.491 | 0.116 | 0.690 |
