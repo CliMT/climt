@@ -166,8 +166,8 @@ def run(
         for step in range(steps_per_day):
             radiative_methane(state)
             diagnostics, new_state = stepper(state, dt)
-            state.update(diagnostics)
             state.update(new_state)
+            state.update(diagnostics)
             state["time"] += dt
             state.update(surface(state))
 

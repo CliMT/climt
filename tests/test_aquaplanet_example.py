@@ -202,8 +202,8 @@ def test_one_column_step_is_finite(planet):
     dt = timedelta(minutes=30)
     radiative_methane(state)
     diagnostics, new_state = stepper(state, dt)
-    state.update(diagnostics)
     state.update(new_state)
+    state.update(diagnostics)
     state["time"] += dt
     state.update(surface(state))
 
@@ -226,12 +226,14 @@ def test_time_step_must_divide_the_hour(tmp_path):
 def test_column_day_writes_the_floor_heat_and_profiles(planet, tmp_path):
     from examples.aquaplanet.run import run
 
-    path = run(planet, "column", days=1, dt_minutes=30, out=str(tmp_path))
+    path = run(planet, "column", days=2, dt_minutes=30, out=str(tmp_path))
     assert path.endswith(f"{planet}_column.nc")
     with xr.open_dataset(path) as ds:
         assert "ocean_freezing_floor_heat_flux" in ds
         assert ds["air_temperature"].dims == ("day", "pressure")
         assert np.isfinite(ds["air_temperature"]).all()
         assert np.isfinite(ds["ocean_freezing_floor_heat_flux"]).all()
+        # Diagnostics must not be clobbered by copy_untouched_quantities in new_state.
+        assert float(ds["toa_net_flux"][0]) != float(ds["toa_net_flux"][1])
         if planet == "titan":
             assert float(ds["ocean_freezing_floor_heat_flux"].max()) == 0.0
