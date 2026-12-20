@@ -5,6 +5,9 @@ History
 Unreleased
 ----------
 
+* **Added** — JAX CORK optics (``compute_tau_jax``) and ``CorkLongwaveRadiation``
+  JAX path now support 5-D (Titan) and 6-D (TRAPPIST-1e) correlated-k tables in
+  addition to 7-D Earth tables.
 * **Added** — JAX batched tridiagonal solver ``solve_tridiagonal_jax`` in
   ``climt._core.tridiagonal_jax`` (Thomas algorithm via ``jax.lax.scan``).
 * **Added** — ``StableBoundaryLayer``, the boundary layer of Louis (1979) written

@@ -218,31 +218,30 @@ class CorkLongwaveRadiation(TendencyComponent):
                     "CorkLongwaveRadiation JAX kernel requires optics='correlated_k', "
                     f"got optics={self._optics_mode!r}."
                 )
-            if not self._premixed_bg:
+            if not (self._premixed_bg or self._fully_premixed):
                 raise NotImplementedError(
-                    "CorkLongwaveRadiation JAX kernel requires a pre-mixed background "
+                    "CorkLongwaveRadiation JAX kernel requires a pre-mixed "
                     "correlated-k table."
                 )
             k_coefficients = self._table["k_coefficients"]
-            if k_coefficients.ndim != 7:
-                raise NotImplementedError(
-                    "CorkLongwaveRadiation JAX kernel requires a 7-dimensional "
-                    f"pre-mixed correlated-k table, got {k_coefficients.ndim}-D."
-                )
-            # The JAX optics give every gas the column air mass, where the
-            # NumPy path gives gases after the first zero amount, so a
-            # multi-gas table would be silently wrong rather than refused.
             overlap = str(self._table.get("overlap_method", np.array("additive")))
-            if (
-                k_coefficients.shape[0] != 1
-                or overlap != "additive"
-                or "h2o_vmr_grid" not in self._table
-                or not self._has_co2_axis
-            ):
+            if k_coefficients.shape[0] != 1 or overlap != "additive":
                 raise NotImplementedError(
                     "CorkLongwaveRadiation JAX kernel requires a single-gas, "
-                    "additive-overlap correlated-k table with H2O and CO2 axes; "
+                    "additive-overlap correlated-k table; "
                     f"got {k_coefficients.shape[0]} gas(es), overlap={overlap!r}."
+                )
+            has_h2o_grid = "h2o_vmr_grid" in self._table
+            if (
+                k_coefficients.ndim not in (5, 6, 7)
+                or (k_coefficients.ndim >= 6) != has_h2o_grid
+                or (k_coefficients.ndim == 7) != self._has_co2_axis
+            ):
+                raise NotImplementedError(
+                    "CorkLongwaveRadiation JAX kernel requires a 5-, 6- or 7-dimensional "
+                    "correlated-k table whose axes match its H2O/CO2 grids; "
+                    f"got {k_coefficients.ndim}-D (h2o_vmr_grid={has_h2o_grid}, "
+                    f"co2_vmr_grid={self._has_co2_axis})."
                 )
             if self._diagnostics_level != 0:
                 raise NotImplementedError(
@@ -460,8 +459,16 @@ class CorkLongwaveRadiation(TendencyComponent):
         T_surf_flat = jnp.asarray(state["T_surf"]).reshape(-1)
         nband = self._num_bands
         emissivity = jnp.asarray(state["emissivity"]).reshape(nband, ncol)
-        h2o = jnp.asarray(state["h2o"]).reshape(nlev, ncol)
-        co2 = jnp.asarray(state["co2"]).reshape(nlev, ncol)
+        h2o = (
+            jnp.asarray(state["h2o"]).reshape(nlev, ncol)
+            if self._jax_table.ndim >= 6
+            else None
+        )
+        co2 = (
+            jnp.asarray(state["co2"]).reshape(nlev, ncol)
+            if self._jax_table.ndim == 7
+            else None
+        )
         tau_cloud = jnp.asarray(state["tau_cloud_lw"]).reshape(nlev, ncol, nband)
 
         tendency, up_broad, down_broad, up_band, down_band, tau = cork_lw_jax(

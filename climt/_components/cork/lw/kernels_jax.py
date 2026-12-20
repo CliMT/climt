@@ -105,26 +105,39 @@ class CorkLWTable(NamedTuple):
     has_cont: bool
     log_cont: jnp.ndarray
     co2_logk: bool
+    ndim: int
 
 
 def build_cork_lw_table(table):
     """Host-side: pack a loaded numpy k-table dict into static jnp arrays.
 
-    Only valid for the 7-D additive-CO2 premixed-background case.
+    Supports 5-, 6- and 7-D additive premixed correlated-k tables.
     """
     k = np.asarray(table["k_coefficients"])
-    assert k.ndim == 7, "JAX LW path requires a 7-D additive-CO2 k-table"
-    x_grid = np.asarray(table["h2o_vmr_grid"], dtype=np.float64)
-    c_grid = np.asarray(table["co2_vmr_grid"], dtype=np.float64)
-    has_cont = ("continuum_kappa" in table
-                and np.asarray(table["continuum_kappa"]).ndim == 4)
+    if k.ndim not in (5, 6, 7):
+        raise ValueError(
+            f"JAX LW path requires a 5-, 6- or 7-D correlated-k table; got {k.ndim}-D"
+        )
+    if k.ndim >= 6:
+        x_grid = np.asarray(table["h2o_vmr_grid"], dtype=np.float64)
+        log_x_grid = np.log(np.maximum(x_grid, 1e-30))
+    else:
+        log_x_grid = np.zeros(2, dtype=np.float64)
+    if k.ndim == 7:
+        c_grid = np.asarray(table["co2_vmr_grid"], dtype=np.float64)
+        log_c_grid = np.log(np.maximum(c_grid, 1e-30))
+    else:
+        log_c_grid = np.zeros(2, dtype=np.float64)
+    has_cont = (
+        k.ndim >= 6
+        and "continuum_kappa" in table
+        and np.asarray(table["continuum_kappa"]).ndim == 4
+    )
     if has_cont:
         log_cont = np.log(np.maximum(
             np.asarray(table["continuum_kappa"], dtype=np.float64), 1e-40))
     else:
         log_cont = np.zeros((k.shape[1], 1, 1, 1), dtype=np.float64)
-    log_x_grid = np.log(np.maximum(x_grid, 1e-30))
-    log_c_grid = np.log(np.maximum(c_grid, 1e-30))
     with jax.ensure_compile_time_eval():
         return CorkLWTable(
             k=jnp.asarray(k, dtype=jnp.float64),
@@ -137,6 +150,7 @@ def build_cork_lw_table(table):
             has_cont=bool(has_cont),
             log_cont=jnp.asarray(log_cont, dtype=jnp.float64),
             co2_logk=bool(_CO2_INTERP_LOGK),
+            ndim=int(k.ndim),
         )
 
 
@@ -185,20 +199,27 @@ def cork_lw_jax(T, p, p_int, T_surf, h2o, co2, emissivity, tau_cloud,
     air = _column_amount_jax(jnp.ones((nlev, ncol)), p_int, g)
     gas_amounts = air[None, :, :]                       # (1,nlev,ncol)
 
-    h2o_vmr = h2o / jnp.maximum(h2o + (1.0 - h2o) * h2o_molar_mass_ratio, 1e-30)
-    x_lo = jnp.exp(jtable.log_x_grid[0])
-    x_hi = jnp.exp(jtable.log_x_grid[-1])
-    c_lo = jnp.exp(jtable.log_c_grid[0])
-    c_hi = jnp.exp(jtable.log_c_grid[-1])
     log_p = jnp.log(jnp.maximum(p, 1.0))
-    log_x = jnp.log(jnp.maximum(jnp.clip(h2o_vmr, x_lo, x_hi), 1e-30))
-    log_c = jnp.log(jnp.maximum(jnp.clip(co2, c_lo, c_hi), 1e-30))
+    if jtable.ndim >= 6:
+        h2o_vmr = h2o / jnp.maximum(h2o + (1.0 - h2o) * h2o_molar_mass_ratio, 1e-30)
+        x_lo = jnp.exp(jtable.log_x_grid[0])
+        x_hi = jnp.exp(jtable.log_x_grid[-1])
+        log_x = jnp.log(jnp.maximum(jnp.clip(h2o_vmr, x_lo, x_hi), 1e-30))
+    else:
+        log_x = None
+    if jtable.ndim == 7:
+        c_lo = jnp.exp(jtable.log_c_grid[0])
+        c_hi = jnp.exp(jtable.log_c_grid[-1])
+        log_c = jnp.log(jnp.maximum(jnp.clip(co2, c_lo, c_hi), 1e-30))
+    else:
+        log_c = None
 
     tau = compute_tau_jax(
         T, log_p, log_x, log_c, gas_amounts,
         jtable.k, jtable.T_grid, jtable.p_grid_log,
         jtable.log_x_grid, jtable.log_c_grid,
-        jtable.has_cont, jtable.log_cont, jtable.co2_logk)
+        jtable.has_cont, jtable.log_cont, jtable.co2_logk,
+        ndim=jtable.ndim)
 
     # cloud optical depth: (nlev,ncol,nband) -> (nband,1,nlev,ncol)
     tau = tau + jnp.transpose(tau_cloud, (2, 0, 1))[:, None, :, :]
