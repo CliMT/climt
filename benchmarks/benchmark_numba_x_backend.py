@@ -24,7 +24,7 @@ COMPONENTS = [
     "HeldSuarez",
     "GrayLongwaveRadiation",
     "Frierson06LongwaveOpticalDepth",
-    "GridScaleCondensation",
+    "HuangCondensation",
     "DryConvectiveAdjustment",
     "BergerSolarInsolation",
     "SlabSurface",
@@ -35,7 +35,7 @@ COMPONENTS = [
 
 # Components that need a timestep (Steppers / ImplicitTendency)
 NEEDS_TIMESTEP = {
-    "GridScaleCondensation",
+    "HuangCondensation",
     "DryConvectiveAdjustment",
     "BucketHydrology",
     "EmanuelConvectionPython",
