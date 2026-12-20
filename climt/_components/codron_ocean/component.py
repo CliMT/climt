@@ -2,6 +2,7 @@
 import numpy as np
 from sympl import Stepper, get_constant
 
+from ..._core.atmospheric_properties import get_active_condensible
 from ..._core.condensibles import compute_qs, get_condensible_constants
 from ..._core.jax_support import is_jax_array, require_x64
 from ..._core.util import calculate_q_sat
@@ -139,6 +140,7 @@ class CodronOcean(Stepper):
             self.input_properties = dict(
                 self.input_properties,
                 ocean_heat_transport_convergence=_field("W m^-2"))
+        self._condensible = get_active_condensible()
         self._grid = None
         self._grid_key = None
         self._jax_grid = None
@@ -234,6 +236,11 @@ class CodronOcean(Stepper):
     def _array_call_jax(self, state, grid, dt):
         """``array_call`` on JAX arrays. The latitude flips stay outside ``jit``:
         ``to_ocean_order``/``to_model_order`` slice the arrays host-side."""
+        if self._condensible != "water":
+            raise NotImplementedError(
+                f"CodronOcean's JAX kernel only supports water; active condensible "
+                f"is {self._condensible!r}."
+            )
         import jax.numpy as jnp
 
         from .kernels_jax import grid_to_jax, ocean_step_jax, q_sat_jax

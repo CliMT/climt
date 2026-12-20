@@ -328,3 +328,33 @@ def test_methane_slab_steps_with_methane_heat_capacity(titan):
     expected_dT = 86400.0 / (451.0 * 3469.0 * 50.0)
     assert dT == pytest.approx(expected_dT, rel=1e-6)
     assert float(state["ocean_freezing_floor_heat_flux"].values.ravel()[0]) == 0.0
+
+
+def test_codron_ocean_jax_refuses_methane(titan):
+    jax = pytest.importorskip("jax")
+    jax.config.update("jax_enable_x64", True)
+    import jax.numpy as jnp
+
+    grid = climt.get_grid(nx=2, ny=2, nz=5, p_surf_in_Pa=1.467e5)
+    ocean = climt.CodronOcean(
+        mixed_layer_depth=50.0,
+        ekman=False,
+        gent_mcwilliams=False,
+        diffusion=False,
+        convective_adjustment=False,
+        minimum_temperature=80.0,
+    )
+    state = climt.get_default_state([ocean], grid_state=grid)
+    jax_state = {
+        k: (
+            jnp.asarray(v.values, dtype=jnp.float64)
+            if k not in ("latitude", "longitude", "area_type", "time")
+            else v.values
+        )
+        for k, v in state.items()
+        if k != "time"
+    }
+    jax_state["surface_temperature"] = jnp.full_like(jax_state["surface_temperature"], 92.0)
+    jax_state["deep_ocean_temperature"] = jnp.full_like(jax_state["deep_ocean_temperature"], 92.0)
+    with pytest.raises(NotImplementedError, match="methane"):
+        ocean.array_call(jax_state, timedelta(hours=1))

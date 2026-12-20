@@ -36,10 +36,7 @@ from climt import (
     load_atmospheric_properties,
     reset_atmospheric_properties,
 )
-from climt._core.atmospheric_properties import (
-    _snapshot_stack,
-    get_active_condensible,
-)
+from climt._core.atmospheric_properties import get_active_condensible
 from climt._core.condensibles import compute_qs, get_condensible_params
 
 TITAN_SOCRATES_ENV = "TITAN_SOCRATES_DIR"
@@ -77,7 +74,7 @@ _ALBEDO_FIELDS = (
 
 @dataclass(frozen=True)
 class Planet:
-    """Per-planet settings; gases come from the profile's [composition]."""
+    """Per-planet settings; gases and slab liquid properties come from the profile."""
 
     profile: str
     stellar_irradiance: float
@@ -89,8 +86,6 @@ class Planet:
     cork_lw_table: str
     trace_gases: tuple[str, ...]
     cloud_overlap: str
-    slab_density: float | None
-    slab_heat_capacity: float | None
     floor: float
     substellar: bool
     initial_surface_temperature: float
@@ -110,8 +105,6 @@ PLANETS: dict[str, Planet] = {
         cork_lw_table="earth_low_res_lw",
         trace_gases=(),
         cloud_overlap="maximum_random",
-        slab_density=None,
-        slab_heat_capacity=None,
         floor=271.35,
         substellar=False,
         initial_surface_temperature=288.0,
@@ -129,8 +122,6 @@ PLANETS: dict[str, Planet] = {
         cork_lw_table="titan_lw",
         trace_gases=("h2",),
         cloud_overlap="clear_only",
-        slab_density=451.0,
-        slab_heat_capacity=3469.0,
         floor=80.0,
         substellar=False,
         initial_surface_temperature=93.65,
@@ -148,8 +139,6 @@ PLANETS: dict[str, Planet] = {
         cork_lw_table="trappist1e_hab1_lw",
         trace_gases=(),
         cloud_overlap="maximum_random",
-        slab_density=None,
-        slab_heat_capacity=None,
         floor=271.35,
         substellar=True,
         initial_surface_temperature=280.0,
@@ -157,6 +146,10 @@ PLANETS: dict[str, Planet] = {
         days=730,
     ),
 }
+
+# Constants modified by activate() outside load_atmospheric_properties(); restored
+# by deactivate() so switching planets or tearing down tests leaks nothing.
+_saved_constants: dict[str, tuple[float, str]] | None = None
 
 
 def _resolve_spectral_files(planet: Planet) -> tuple[str, str]:
@@ -191,8 +184,21 @@ def _check_radiation(radiation: str) -> None:
         )
 
 
+def deactivate() -> None:
+    """Restore the profile and constants active before the last activate()."""
+    global _saved_constants
+    if _saved_constants is None:
+        return
+    saved = _saved_constants
+    _saved_constants = None
+    reset_atmospheric_properties()
+    for key, (val, units) in saved.items():
+        set_constant(key, val, units)
+
+
 def activate(name: str, radiation: str = "socrates") -> Planet:
     """Activate a planet's atmospheric profile and constants cleanly."""
+    global _saved_constants
     if name not in PLANETS:
         raise ValueError(f"Unknown planet {name!r}; expected one of {tuple(PLANETS)}")
     _check_radiation(radiation)
@@ -201,9 +207,20 @@ def activate(name: str, radiation: str = "socrates") -> Planet:
     if radiation == "socrates":
         _resolve_spectral_files(planet)
 
-    if _snapshot_stack:
-        reset_atmospheric_properties()
+    if _saved_constants is not None:
+        deactivate()
+    saved = {
+        "stellar_irradiance": (
+            float(get_constant("stellar_irradiance", "W m^-2")),
+            "W m^-2",
+        ),
+        "reference_air_pressure": (
+            float(get_constant("reference_air_pressure", "Pa")),
+            "Pa",
+        ),
+    }
     load_atmospheric_properties(planet.profile)
+    _saved_constants = saved
     set_constant("stellar_irradiance", planet.stellar_irradiance, "W m^-2")
     set_constant("reference_air_pressure", planet.surface_pressure, "Pa")
     return planet

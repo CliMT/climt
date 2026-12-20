@@ -22,6 +22,9 @@ from climt._core.atmospheric_properties import _snapshot_stack, active_compositi
 def _restore_atmospheric_properties():
     depth = len(_snapshot_stack)
     yield
+    from examples.aquaplanet.planets import deactivate
+
+    deactivate()
     while len(_snapshot_stack) > depth:
         reset_atmospheric_properties()
 
@@ -440,3 +443,42 @@ def test_cork_column_day(planet, tmp_path):
         assert ds.attrs["radiation"] == "cork"
         assert "radiation_note" in ds.attrs
         assert np.isfinite(ds["air_temperature"]).all()
+
+
+def test_activate_restores_stellar_irradiance_and_preserves_outer_profile():
+    from climt import load_atmospheric_properties
+    from examples.aquaplanet.planets import activate, deactivate
+
+    s0 = get_constant("stellar_irradiance", "W m^-2")
+    p0 = get_constant("reference_air_pressure", "Pa")
+
+    load_atmospheric_properties("mars")
+    try:
+        g_mars = get_constant("gravitational_acceleration", "m/s^2")
+        p_mars = get_constant("reference_air_pressure", "Pa")
+        activate("titan")
+        assert get_constant("stellar_irradiance", "W m^-2") == pytest.approx(14.9)
+        activate("trappist1e")
+        assert get_constant("stellar_irradiance", "W m^-2") == pytest.approx(900.0)
+        deactivate()
+        # Outer Mars profile and pre-activate stellar_irradiance / reference_air_pressure restored.
+        assert get_constant("gravitational_acceleration", "m/s^2") == pytest.approx(g_mars)
+        assert get_constant("stellar_irradiance", "W m^-2") == pytest.approx(s0)
+        assert get_constant("reference_air_pressure", "Pa") == pytest.approx(p_mars)
+    finally:
+        reset_atmospheric_properties()
+    assert get_constant("reference_air_pressure", "Pa") == pytest.approx(p0)
+
+
+def test_planet_has_no_duplicate_slab_constants():
+    from dataclasses import fields
+    from examples.aquaplanet.planets import Planet, activate, make_surface
+
+    names = {f.name for f in fields(Planet)}
+    assert "slab_density" not in names
+    assert "slab_heat_capacity" not in names
+
+    surface = make_surface(activate("titan"))
+    ocean = surface.surfaces[0].model
+    assert ocean._params.sea_water_density == pytest.approx(451.0)
+    assert ocean._params.sea_water_heat_capacity == pytest.approx(3469.0)
