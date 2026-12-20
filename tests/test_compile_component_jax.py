@@ -117,3 +117,24 @@ def test_numpy_call_unchanged():
         assert isinstance(applied, np.ndarray)
         applied[...] = -999.0
         np.testing.assert_array_equal(arr, orig)
+
+
+def test_input_plan_preserves_non_numeric_numpy_array_for_jax():
+    from climt._core.compile import ArrayPlan, _InputPlan
+
+    area = np.array([["sea", "land"]], dtype="<U4")
+    input_plan = _InputPlan()
+    input_plan.perm = (1, 0)
+    input_plan.expand_shape = None
+    input_plan.scale = None
+    input_plan.offset = None
+    input_plan.broadcast_shape = None
+    input_plan.flat_shape = None
+    out = input_plan.apply(area, xp=jnp)
+    assert isinstance(out, np.ndarray)
+    np.testing.assert_array_equal(out, area.T)
+
+    array_plan = ArrayPlan(None, 0, (1, 0), None, None, None, None)
+    out2 = array_plan.apply(area, xp=jnp)
+    assert isinstance(out2, np.ndarray)
+    np.testing.assert_array_equal(out2, area.T)

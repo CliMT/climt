@@ -19,11 +19,11 @@ import warnings
 import numpy as np
 import sympl
 
-from .compile import CompileError, compile_component
+from .compile import CompileError, build_array_plan, compile_component
 from .fortran import openmp_modules
 from .parameters import PARALLEL_MIN_COLUMNS, with_parameters
 from .schedule import GROUP_KINDS, ScheduledComponent, call_scheduled, translate
-from .surface_coupling import RawSurface, _build_plan
+from .surface_coupling import RawSurface
 
 __all__ = ("ColumnModel", "RunResult", "Scenarios", "build_column_model")
 
@@ -193,7 +193,9 @@ def build_column_model(state, *, timestep, tendency_components=(), diagnostic_co
                 if from_spec == to_spec:
                     raw[name] = array.copy()
                 else:
-                    raw[name] = _build_plan(name, from_spec, to_spec, backend).apply(array, xp=np)
+                    raw[name] = build_array_plan(name, from_spec, to_spec, backend).apply(
+                        array, xp=np
+                    )
         for name, spec in raw_surface.output_specs.items():
             if name not in raw:
                 if name in (raw_surface.residual_field, raw_surface.closure_field):

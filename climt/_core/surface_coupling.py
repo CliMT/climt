@@ -22,12 +22,11 @@ from datetime import timedelta
 import numpy as np
 import sympl
 
-from .compile import ArraySpec, CompileError, compile_component
+from .compile import ArraySpec, CompileError, build_array_plan, compile_component
 from .schedule import _format_duration
 
 __all__ = ("RawSurface",)
 
-_PROBE_DIM = "_surface_coupling_probe"
 _RADIATION = (
     ("downwelling_shortwave_flux_in_air", 1.0),
     ("upwelling_shortwave_flux_in_air", -1.0),
@@ -56,131 +55,11 @@ _CLOSURE_FIELD_PREFIX = "surface_energy_closure_"
 _RESIDUAL_FIELD = "interface_residual"
 
 
-def _identity_to_none(perm):
-    return None if perm == tuple(range(len(perm))) else perm
-
-
-def _affine(name, from_units, to_units, backend):
-    """Return ``(scale, offset)`` with ``to = from * scale + offset``; None for 1/0."""
-    if not from_units or not to_units or from_units == to_units:
-        return None, None
-    probe = np.array([0.0, 1.0, 2.0])
-    try:
-        quantity = backend.create_quantity(probe, name, from_units, (_PROBE_DIM,))
-        converted = np.asarray(
-            backend.get_array(quantity, name, to_units, [_PROBE_DIM], {_PROBE_DIM: 3}),
-            dtype=float,
-        )
-    except Exception as err:
-        raise CompileError(
-            "RawSurface: cannot convert {} from {!r} to {!r}: {}".format(
-                name, from_units, to_units, err
-            )
-        ) from err
-    offset = converted[0]
-    scale = converted[1] - converted[0]
-    if not abs(converted[2] - (offset + 2.0 * scale)) <= 1e-9 * max(1.0, abs(converted[2])):
-        raise CompileError(
-            "RawSurface: conversion of {} from {!r} to {!r} is not affine".format(
-                name, from_units, to_units
-            )
-        )
-    return (
-        None if scale == 1.0 else float(scale),
-        None if offset == 0.0 else float(offset),
+def _plan(name, from_spec, to_spec, backend, slice_dim=None, slice_index=0):
+    return build_array_plan(
+        name, from_spec, to_spec, backend,
+        slice_dim=slice_dim, slice_index=slice_index, error_prefix="RawSurface",
     )
-
-
-class _ArrayPlan(object):
-    """Pure-``xp`` slice/transpose/reshape/affine/broadcast plan."""
-
-    __slots__ = (
-        "slice_axis",
-        "slice_index",
-        "perm",
-        "expand_shape",
-        "broadcast_shape",
-        "scale",
-        "offset",
-    )
-
-    def __init__(self, slice_axis, slice_index, perm, expand_shape,
-                 broadcast_shape, scale, offset):
-        self.slice_axis = slice_axis
-        self.slice_index = slice_index
-        self.perm = perm
-        self.expand_shape = expand_shape
-        self.broadcast_shape = broadcast_shape
-        self.scale = scale
-        self.offset = offset
-
-    def apply(self, array, xp=np):
-        if xp is np:
-            a = array
-        elif (isinstance(array, np.ndarray)
-              and not np.issubdtype(array.dtype, np.number)
-              and array.dtype != np.bool_):
-            a = array
-        else:
-            a = xp.asarray(array)
-        if self.slice_axis is not None:
-            slc = [slice(None)] * a.ndim
-            slc[self.slice_axis] = self.slice_index
-            a = a[tuple(slc)]
-        if self.perm is not None:
-            a = a.transpose(self.perm)
-        if self.expand_shape is not None:
-            a = a.reshape(self.expand_shape)
-        fresh = False
-        if self.scale is not None:
-            a = a * self.scale
-            fresh = True
-        if self.offset is not None:
-            a = a + self.offset
-            fresh = True
-        if self.broadcast_shape is not None:
-            a = xp.broadcast_to(a, self.broadcast_shape)
-            fresh = False
-        if xp is np:
-            a = np.asarray(a, order="C") if fresh else np.array(a, order="C")
-        return a
-
-
-def _build_plan(name, from_spec, to_spec, backend, slice_dim=None, slice_index=0):
-    cur_dims = list(from_spec.dims)
-    cur_shape = list(from_spec.shape)
-    slice_axis = None
-    if slice_dim is not None:
-        if slice_dim not in cur_dims:
-            raise CompileError(
-                "RawSurface: {} must have dim {!r}, got {}".format(name, slice_dim, tuple(cur_dims))
-            )
-        slice_axis = cur_dims.index(slice_dim)
-        cur_dims.pop(slice_axis)
-        cur_shape.pop(slice_axis)
-    extra = [d for d in cur_dims if d not in to_spec.dims]
-    if extra:
-        raise CompileError(
-            "RawSurface: {} has dims {} which are not in target dims {}".format(
-                name, tuple(cur_dims), to_spec.dims
-            )
-        )
-    cur_lengths = dict(zip(cur_dims, cur_shape))
-    for d in cur_dims:
-        target_len = to_spec.shape[to_spec.dims.index(d)]
-        if cur_lengths[d] != target_len:
-            raise CompileError(
-                "RawSurface: dim {} of {} has length {}, expected {}".format(
-                    d, name, cur_lengths[d], target_len
-                )
-            )
-    present = [d for d in to_spec.dims if d in cur_dims]
-    perm = _identity_to_none(tuple(cur_dims.index(d) for d in present))
-    expanded = tuple(cur_lengths[d] if d in cur_dims else 1 for d in to_spec.dims)
-    expand_shape = None if len(to_spec.dims) == len(cur_dims) else expanded
-    broadcast_shape = None if expanded == to_spec.shape else to_spec.shape
-    scale, offset = _affine(name, from_spec.units, to_spec.units, backend)
-    return _ArrayPlan(slice_axis, slice_index, perm, expand_shape, broadcast_shape, scale, offset)
 
 
 def _spec_of(state, name, backend):
@@ -251,7 +130,7 @@ def _convert_prescribed_constant(name, source, target_spec, backend):
                               dict(zip(from_spec.dims, from_spec.shape))),
             dtype=np.float64,
         )
-        return _build_plan(name, from_spec, target_spec, backend).apply(arr, xp=np)
+        return _plan(name, from_spec, target_spec, backend).apply(arr, xp=np)
     arr = np.asarray(source, dtype=np.float64)
     if arr.shape == ():
         return np.full(target_spec.shape, float(arr), dtype=np.float64)
@@ -446,10 +325,12 @@ class RawSurface(object):
         interface_weights = np.array(surface._weights, dtype=np.float64)
 
         def lookup_spec(field_name):
-            if field_name in primed_state:
-                return _spec_of(primed_state, field_name, backend)
+            # Prefer extra_specs (e.g. build_column_model's canonical specs for
+            # atmosphere diagnostics absent from initial state) over primed_state.
             if field_name in extra_specs:
                 return extra_specs[field_name]
+            if field_name in primed_state:
+                return _spec_of(primed_state, field_name, backend)
             return None
 
         # Validate prescribed fields early so xp != np fails at build time.
@@ -496,7 +377,7 @@ class RawSurface(object):
         # Compile SurfaceSpecificHumidity against the example state.
         hum_example = {}
         hum_component = SurfaceSpecificHumidity()
-        hum_input_plans = {}
+        hum_requested_specs = {}
         for inp_name, props in hum_component.input_properties.items():
             spec = lookup_spec(inp_name)
             if spec is None:
@@ -505,6 +386,7 @@ class RawSurface(object):
                         entry.name, inp_name
                     )
                 )
+            hum_requested_specs[inp_name] = spec
             if inp_name in primed_state:
                 hum_example[inp_name] = primed_state[inp_name]
             else:
@@ -514,11 +396,15 @@ class RawSurface(object):
                     units=spec.units,
                     dims=list(spec.dims),
                 )
-            hum_input_plans[inp_name] = _build_plan(inp_name, spec, spec, backend)
         compiled_humidity = compile_component(hum_component, hum_example)
+        hum_input_plans = {
+            inp_name: _plan(inp_name, hum_requested_specs[inp_name],
+                            compiled_humidity.inputs[inp_name], backend)
+            for inp_name in hum_component.input_properties
+        }
         hum_area_spec = ArraySpec("kg/kg", area_dims, area_shape)
         hum_src_spec = compiled_humidity.diagnostics[_HUMIDITY]
-        hum_to_area_plan = _build_plan(_HUMIDITY, hum_src_spec, hum_area_spec, backend)
+        hum_to_area_plan = _plan(_HUMIDITY, hum_src_spec, hum_area_spec, backend)
 
         # Flux specs: SENSIBLE and LATENT are required at step time for fluxes="state".
         area_flux_specs = {
@@ -535,7 +421,7 @@ class RawSurface(object):
                         "no {}".format(entry.name, name)
                     )
                 continue
-            flux_input_plans[name] = _build_plan(name, spec, area_flux_specs[name], backend)
+            flux_input_plans[name] = _plan(name, spec, area_flux_specs[name], backend)
 
         # Forcing (radiation + stresses) plans onto area_dims/area_shape.
         accumulator = SurfaceForcingAccumulator()
@@ -556,8 +442,8 @@ class RawSurface(object):
             if spec is None:
                 continue
             target = ArraySpec("W m^-2", area_dims, area_shape)
-            plan = _build_plan(rad_name, spec, target, backend,
-                               slice_dim="interface_levels", slice_index=0)
+            plan = _plan(rad_name, spec, target, backend,
+                         slice_dim="interface_levels", slice_index=0)
             radiation_plans.append((rad_name, sign, plan))
 
         stress_plans = {}
@@ -566,7 +452,7 @@ class RawSurface(object):
             if spec is None:
                 continue
             target = ArraySpec("N m^-2", area_dims, area_shape)
-            stress_plans[stress_name] = _build_plan(stress_name, spec, target, backend)
+            stress_plans[stress_name] = _plan(stress_name, spec, target, backend)
 
         # Averaged inputs (excluding wrapper-owned fields handled via fluxes/humidity).
         averaged_specs = {}
@@ -631,7 +517,7 @@ class RawSurface(object):
                 src_spec = area_flux_specs[state_name]
             else:
                 src_spec = lookup_spec(state_name)
-            averaged_input_plans[state_name] = _build_plan(state_name, src_spec, avg_spec, backend)
+            averaged_input_plans[state_name] = _plan(state_name, src_spec, avg_spec, backend)
 
         model_input_plans = {}
         for model_name, target_spec in compiled_model.inputs.items():
@@ -642,7 +528,7 @@ class RawSurface(object):
                 if prescribed[model_name][0] == "array":
                     arr = prescribed[model_name][1]
                     src_spec = ArraySpec(prescribed[model_name][2], area_dims, area_shape)
-                    plan = _build_plan(model_name, src_spec, target_spec, backend)
+                    plan = _plan(model_name, src_spec, target_spec, backend)
                     prescribed[model_name] = ("array", plan.apply(arr, xp=np), target_spec.units)
                 else:
                     prescribed[model_name] = (
@@ -657,7 +543,7 @@ class RawSurface(object):
                 src_spec = area_flux_specs[state_name]
             else:
                 src_spec = lookup_spec(state_name)
-            model_input_plans[model_name] = _build_plan(state_name, src_spec, target_spec, backend)
+            model_input_plans[model_name] = _plan(state_name, src_spec, target_spec, backend)
 
         # Output specs and plans for model fields (excluding wrapper-owned fields).
         model_produced_specs = dict(compiled_model.diagnostics)
@@ -669,7 +555,7 @@ class RawSurface(object):
         last_plans = {}
         initial_last = {}
 
-        write_state_temperature = _TEMPERATURE in primed_state or _TEMPERATURE in extra_specs
+        write_state_temperature = _TEMPERATURE in extra_specs or _TEMPERATURE in primed_state
         if write_state_temperature:
             output_specs[_TEMPERATURE] = lookup_spec(_TEMPERATURE)
 
@@ -682,7 +568,7 @@ class RawSurface(object):
             last_names.append(state_name)
             last_plans[state_name] = (
                 model_name,
-                _build_plan(state_name, src_spec, target_spec, backend),
+                _plan(state_name, src_spec, target_spec, backend),
             )
             if state_name in primed_state:
                 initial_last[state_name] = _canonical_np(
@@ -694,13 +580,13 @@ class RawSurface(object):
         # Wrapper-owned output fields: humidity and fluxes.
         hum_target_spec = lookup_spec(_HUMIDITY) or hum_area_spec
         output_specs[_HUMIDITY] = hum_target_spec
-        hum_output_plan = _build_plan(_HUMIDITY, hum_area_spec, hum_target_spec, backend)
+        hum_output_plan = _plan(_HUMIDITY, hum_area_spec, hum_target_spec, backend)
 
         flux_output_plans = {}
         for name, units in _FLUX_UNITS.items():
             target_spec = lookup_spec(name) or area_flux_specs[name]
             output_specs[name] = target_spec
-            flux_output_plans[name] = _build_plan(name, area_flux_specs[name], target_spec, backend)
+            flux_output_plans[name] = _plan(name, area_flux_specs[name], target_spec, backend)
 
         # Diagnostic scalar fields for interface residual and energy closure.
         closure_field = "{}{}".format(_CLOSURE_FIELD_PREFIX, entry.name)
@@ -726,7 +612,7 @@ class RawSurface(object):
         inputs = {}
         for state_name in sorted(raw_input_names):
             if state_name in primed_state:
-                spec = _spec_of(primed_state, state_name, backend)
+                spec = lookup_spec(state_name)
                 input_specs[state_name] = spec
                 inputs[state_name] = _canonical_np(primed_state, state_name, spec, backend)
 
@@ -781,23 +667,23 @@ class RawSurface(object):
             layer_target = ArraySpec("degK", ts_spec.dims, ts_spec.shape)
             flux_target = ArraySpec("W m^-2", ts_spec.dims, ts_spec.shape)
             for layer_name in layers:
-                closure_before_plans[layer_name] = _build_plan(
+                closure_before_plans[layer_name] = _plan(
                     layer_name, compiled_model.inputs[layer_name], layer_target, backend
                 )
-                closure_after_plans[layer_name] = _build_plan(
+                closure_after_plans[layer_name] = _plan(
                     layer_name, model_produced_specs[layer_name], layer_target, backend
                 )
-            closure_after_plans[_NET] = _build_plan(
+            closure_after_plans[_NET] = _plan(
                 _NET, compiled_model.inputs[_NET], flux_target, backend
             )
             for opt_name, src in _CLOSURE_SUPPLIED_OPTIONAL:
                 if src == "produced" and opt_name in model_produced_specs:
-                    plan = _build_plan(opt_name, model_produced_specs[opt_name],
-                                       flux_target, backend)
+                    plan = _plan(opt_name, model_produced_specs[opt_name],
+                                 flux_target, backend)
                     closure_supplied_plans.append((opt_name, src, plan))
                 elif src == "model_raw" and opt_name in compiled_model.inputs:
-                    plan = _build_plan(opt_name, compiled_model.inputs[opt_name],
-                                       flux_target, backend)
+                    plan = _plan(opt_name, compiled_model.inputs[opt_name],
+                                 flux_target, backend)
                     closure_supplied_plans.append((opt_name, src, plan))
 
         return cls(
@@ -1034,7 +920,7 @@ class RawSurface(object):
                         )
                     raw_val = np.asarray(source(middle, self._grid_state), dtype=np.float64)
                     src_spec = ArraySpec(units, ("lat", "lon"), raw_val.shape)
-                    val = _build_plan(
+                    val = _plan(
                         model_name, src_spec, cm.inputs[model_name], backend
                     ).apply(raw_val, xp=np)
                     _check_finite_np(model_name, self.name, val)

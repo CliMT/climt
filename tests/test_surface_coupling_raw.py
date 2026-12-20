@@ -510,3 +510,176 @@ def test_prescribed_callable_midpoint_and_floor_closure_match_coupled_surface():
         assert float(raw["ocean_freezing_floor_heat_flux"].item()) > 0.0
         # Float64 cancellation in rho_c * H * T / dt (~1.7e7 W m^-2) limits closure to ~1e-9.
         assert abs(float(raw[raw_surface.closure_field].item())) < 1e-9
+
+
+def test_extra_specs_take_precedence_over_primed_state_specs():
+    from climt._core.compile import ArraySpec
+    from climt._core.surface_coupling import RawSurface
+
+    class TransposedFluxDiagnostic(sympl.DiagnosticComponent):
+        input_properties = {
+            "air_temperature": {"dims": ["mid_levels", "lat", "lon"], "units": "degK"},
+            "air_pressure_on_interface_levels": {
+                "dims": ["interface_levels", "lat", "lon"], "units": "Pa"
+            },
+        }
+        diagnostic_properties = {
+            "downwelling_shortwave_flux_in_air": {
+                "dims": ["interface_levels", "lat", "lon"], "units": "W m^-2"
+            },
+            "upwelling_shortwave_flux_in_air": {
+                "dims": ["interface_levels", "lat", "lon"], "units": "W m^-2"
+            },
+            "downwelling_longwave_flux_in_air": {
+                "dims": ["interface_levels", "lat", "lon"], "units": "W m^-2"
+            },
+            "upwelling_longwave_flux_in_air": {
+                "dims": ["interface_levels", "lat", "lon"], "units": "W m^-2"
+            },
+            "surface_upward_sensible_heat_flux": {
+                "dims": ["lon", "lat"], "units": "kW m^-2"
+            },
+            "surface_upward_latent_heat_flux": {
+                "dims": ["lon", "lat"], "units": "kW m^-2"
+            },
+            "surface_downward_eastward_stress": {"dims": ["lat", "lon"], "units": "N m^-2"},
+            "surface_downward_northward_stress": {"dims": ["lat", "lon"], "units": "N m^-2"},
+        }
+
+        def array_call(self, s):
+            _, nlat, nlon = s["air_temperature"].shape
+            nint = 6
+            sw_down = np.zeros((nint, nlat, nlon), dtype=np.float64)
+            sw_down[0, :, :] = 300.0
+            sw_up = np.zeros((nint, nlat, nlon), dtype=np.float64)
+            sw_up[0, :, :] = 30.0
+            lw_down = np.zeros((nint, nlat, nlon), dtype=np.float64)
+            lw_down[0, :, :] = 320.0
+            lw_up = np.zeros((nint, nlat, nlon), dtype=np.float64)
+            lw_up[0, :, :] = 390.0
+            sh = np.array([[0.01, 0.02], [0.03, 0.04], [0.05, 0.06]], dtype=np.float64)
+            lh = np.array([[0.05, 0.06], [0.07, 0.08], [0.09, 0.10]], dtype=np.float64)
+            return {
+                "downwelling_shortwave_flux_in_air": sw_down,
+                "upwelling_shortwave_flux_in_air": sw_up,
+                "downwelling_longwave_flux_in_air": lw_down,
+                "upwelling_longwave_flux_in_air": lw_up,
+                "surface_upward_sensible_heat_flux": sh,
+                "surface_upward_latent_heat_flux": lh,
+                "surface_downward_eastward_stress": np.full((nlat, nlon), 0.05),
+                "surface_downward_northward_stress": np.full((nlat, nlon), -0.02),
+            }
+
+    dt = timedelta(minutes=10)
+    interval = timedelta(hours=1)
+    with planet_context("earth"):
+        diag = TransposedFluxDiagnostic()
+        grid = climt.get_grid(nx=3, ny=2, nz=5)
+        state = climt.get_default_state([diag], grid_state=grid)
+        state["time"] = datetime(2000, 1, 1, 0, 0)
+        state["air_temperature"].values[...] = 288.0
+        backend = sympl.get_backend()
+        state["area_type"] = backend.create_quantity(
+            np.full((2, 3), "sea", dtype="<U3"),
+            name="area_type", units="dimensionless", dims=("lat", "lon"),
+        )
+        state["surface_temperature"] = backend.create_quantity(
+            np.full((2, 3), 290.0, dtype=np.float64),
+            name="surface_temperature", units="degK", dims=("lat", "lon"),
+        )
+        state["surface_specific_humidity"] = backend.create_quantity(
+            np.zeros((2, 3), dtype=np.float64),
+            name="surface_specific_humidity", units="kg/kg", dims=("lat", "lon"),
+        )
+        state["deep_ocean_temperature"] = backend.create_quantity(
+            np.full((2, 3), 285.0, dtype=np.float64),
+            name="deep_ocean_temperature", units="degK", dims=("lat", "lon"),
+        )
+        # Ensure fluxes are absent from initial state so surface.prime() synthesizes
+        # them in ("lat", "lon") and "W m^-2" while diag writes ("lon", "lat") "kW m^-2".
+        for flux_name in ("surface_upward_sensible_heat_flux", "surface_upward_latent_heat_flux"):
+            state.pop(flux_name, None)
+
+        components = {"diagnostic_components": [diag]}
+        model_surface = CoupledSurface([
+            Surface(_slab_ocean("earth"), where="sea", fluxes="state", interval=interval),
+        ])
+        ref_surface = CoupledSurface([
+            Surface(_slab_ocean("earth"), where="sea", fluxes="state", interval=interval),
+        ])
+        ref_state = dict(state)
+        ref_state.update(ref_surface.prime(ref_state))
+
+        model = climt.build_column_model(
+            state, timestep=dt, surface=model_surface, **components
+        )
+        assert model.specs["surface_upward_sensible_heat_flux"] == ArraySpec(
+            "kW m^-2", ("lon", "lat"), (3, 2)
+        )
+        assert model.specs["surface_upward_latent_heat_flux"] == ArraySpec(
+            "kW m^-2", ("lon", "lat"), (3, 2)
+        )
+
+        expected = sympl_loop(ref_state, components, dt, 12, surface=ref_surface)
+        model.run(12)
+
+        skip = ("interface_residual", "surface_energy_closure_sea")
+        _assert_state_matches(model, expected, rtol=1e-12, atol=1e-14, skip=skip)
+        np.testing.assert_allclose(
+            model.state["interface_residual"],
+            ref_surface.interface_residual,
+            rtol=1e-12,
+            atol=1e-14,
+        )
+        np.testing.assert_allclose(
+            model.state["surface_energy_closure_sea"],
+            ref_surface.last_closure["sea"],
+            rtol=1e-12,
+            atol=1e-14,
+        )
+
+        # Also exercise RawSurface.build directly with _extra_specs overriding
+        # surface_specific_humidity and surface_temperature in transposed dims/units.
+        direct_state = dict(state)
+        direct_state.update(diag(state))
+        direct_ref_surface = CoupledSurface([
+            Surface(_slab_ocean("earth"), where="sea", fluxes="state", interval=interval),
+        ])
+        direct_raw_surface = CoupledSurface([
+            Surface(_slab_ocean("earth"), where="sea", fluxes="state", interval=interval),
+        ])
+        direct_ref_state = dict(direct_state)
+        direct_ref_state.update(direct_ref_surface.prime(direct_ref_state))
+
+        extra_specs = {
+            "surface_temperature": ArraySpec("degC", ("lon", "lat"), (3, 2)),
+            "surface_specific_humidity": ArraySpec("g/kg", ("lon", "lat"), (3, 2)),
+            "surface_upward_sensible_heat_flux": ArraySpec("kW m^-2", ("lon", "lat"), (3, 2)),
+            "surface_upward_latent_heat_flux": ArraySpec("kW m^-2", ("lon", "lat"), (3, 2)),
+        }
+        raw_surface = RawSurface.build(
+            direct_raw_surface, direct_state, dt.total_seconds(), _extra_specs=extra_specs
+        )
+        for field_name, expected_spec in extra_specs.items():
+            assert raw_surface.output_specs[field_name] == expected_spec
+        assert raw_surface.input_specs["surface_temperature"] == extra_specs["surface_temperature"]
+
+        raw = {}
+        for name, value in direct_state.items():
+            if name == "time":
+                continue
+            if name in extra_specs:
+                spec = extra_specs[name]
+                raw[name] = np.array(
+                    value.to_units(spec.units).transpose(*spec.dims).values, order="C"
+                )
+            else:
+                raw[name] = np.array(value.values, order="C")
+        carry = raw_surface.initial_carry()
+        for i in range(6):
+            direct_ref_state["time"] += dt
+            out = direct_ref_surface(direct_ref_state)
+            direct_ref_state.update(out)
+            writes, carry = raw_surface.update(raw, carry, step_index=i, xp=np)
+            raw.update(writes)
+            _assert_writes_match(raw_surface, writes, direct_ref_surface, out)
