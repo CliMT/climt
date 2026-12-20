@@ -22,6 +22,7 @@ import sympl
 from .compile import CompileError, compile_component
 from .fortran import openmp_modules
 from .parameters import PARALLEL_MIN_COLUMNS, with_parameters
+from .schedule import GROUP_KINDS, ScheduledComponent, call_scheduled, translate
 
 __all__ = ("ColumnModel", "RunResult", "Scenarios", "build_column_model")
 
@@ -85,53 +86,78 @@ def build_column_model(state, *, timestep, tendency_components=(), diagnostic_co
         tendency_components = [replace.get(id(c), c) for c in tendency_components]
         steppers = [replace.get(id(c), c) for c in steppers]
 
+    dt = float(getattr(timestep.total_seconds(), "value", timestep.total_seconds()))
     groups = (
-        (diagnostic_components, ("diagnostic",), "diagnostic_components"),
-        (tendency_components, ("tendency", "implicit"), "tendency_components"),
-        (steppers, ("stepper",), "steppers"),
+        (diagnostic_components, "diagnostic_components"),
+        (tendency_components, "tendency_components"),
+        (steppers, "steppers"),
     )
-    compiled = []
-    for components, kinds, label in groups:
+    seen_counts = {}
+    scheduled = []
+    for components, label in groups:
         group = []
         for component in components:
             if id(component) in grouped:
-                c = _GroupedComponent(component, grouped[id(component)], state, columns)
+                gc = _GroupedComponent(component, grouped[id(component)], state, columns)
+                kind = "tendency" if gc.kind == "implicit" else gc.kind
+                if kind != GROUP_KINDS[label]:
+                    raise CompileError("{}: a {} component cannot be given in {}".format(
+                        type(component).__name__, kind, label))
+                name = type(component).__name__
+                count = seen_counts.get(name, 0) + 1
+                seen_counts[name] = count
+                entry_label = name if count == 1 else "{}_{}".format(name, count)
+                group.append(ScheduledComponent(
+                    compiled=gc, kind=kind, every=1, time_differenced=False,
+                    label=entry_label, component=component))
             else:
-                c = compile_component(component, state)
-            if c.kind not in kinds:
-                raise CompileError("{}: a {} component cannot be given in {}".format(
-                    type(component).__name__, c.kind, label))
-            group.append(c)
-        compiled.append(group)
-    diagnostic_cs, tendency_cs, stepper_cs = compiled
+                group.extend(translate([component], label, state, dt, seen_counts=seen_counts))
+        scheduled.append(group)
+    diagnostic_cs, tendency_cs, stepper_cs = scheduled
 
     # A diagnostic produced by two components.
     producer = {}
-    for c in diagnostic_cs + tendency_cs + stepper_cs:
-        for name in c.diagnostics:
+    all_entries = diagnostic_cs + tendency_cs + stepper_cs
+    for entry in all_entries:
+        for name in entry.compiled.diagnostics:
             if name in producer:
                 raise CompileError(
                     "diagnostic {} is produced by both {} and {}".format(
                         name, type(producer[name].component).__name__,
-                        type(c.component).__name__))
-            producer[name] = c
+                        type(entry.component).__name__))
+            producer[name] = entry
 
     specs = {}
     raw = {}
-    for c in diagnostic_cs + tendency_cs + stepper_cs:
+    backend = sympl.get_backend()
+    for entry in all_entries:
+        c = entry.compiled
         for name, array in c.extract(state).items():
             if name not in raw:
                 raw[name] = array
                 specs[name] = c.inputs[name]
-    for c in diagnostic_cs + tendency_cs + stepper_cs:
-        for name, spec in list(c.diagnostics.items()) + list(c.outputs.items()):
+    for entry in all_entries:
+        c = entry.compiled
+        if entry.time_differenced:
+            for name, spec in c.outputs.items():
+                if name not in raw:
+                    raw[name] = np.array(
+                        backend.get_array(
+                            state[name], name, spec.units, list(spec.dims),
+                            dict(zip(spec.dims, spec.shape))),
+                        order="C")
+                    specs[name] = spec
+            output_specs = list(c.diagnostics.items())
+        else:
+            output_specs = list(c.diagnostics.items()) + list(c.outputs.items())
+        for name, spec in output_specs:
             if name not in raw:
                 raw[name] = np.zeros(spec.shape)
                 specs[name] = spec
         for name in c.tendencies:
             if name not in raw:
                 raise CompileError("{}: tendency of {}, which is not in the state".format(
-                    type(c.component).__name__, name))
+                    type(entry.component).__name__, name))
 
     if scenarios is not None:
         for name, value in scenarios.inputs.items():
@@ -242,10 +268,21 @@ class ColumnModel(object):
         self._order = order
         self._prescribed = prescribed
         self._history = []
+        self._cached = {}
+        self.step_index = 0
         # (horizontal dims, their lengths) when built with scenarios.
         self._columns = columns
         # numba threads during run; None without numba.
         self.threads = None
+
+    def _call(self, entry, state, dt, time):
+        if entry.every == 1:
+            return call_scheduled(entry, state, dt, time=time)
+        if self.step_index % entry.every == 0:
+            result = call_scheduled(entry, state, dt, time=time)
+            self._cached[entry.label] = result
+            return result
+        return self._cached[entry.label]
 
     def step(self):
         """Advance the model one timestep, in place."""
@@ -253,17 +290,14 @@ class ColumnModel(object):
         dt = self._dt
         time = self.time
 
-        for c in self._diagnostic_components:
-            _, diagnostics = c(state, time=time)
+        for entry in self._diagnostic_components:
+            _, diagnostics = self._call(entry, state, dt, time)
             state.update(diagnostics)
 
         tendencies = {}
         tendency_diagnostics = {}
-        for c in self._tendency_components:
-            if c.takes_timestep:
-                tnd, diagnostics = c(state, timestep=dt, time=time)
-            else:
-                tnd, diagnostics = c(state, time=time)
+        for entry in self._tendency_components:
+            tnd, diagnostics = self._call(entry, state, dt, time)
             for name, value in tnd.items():
                 if name in tendencies:
                     tendencies[name] += value
@@ -278,14 +312,15 @@ class ColumnModel(object):
                 self._history.pop(0)
         state.update(tendency_diagnostics)
 
-        for c in self._steppers:
-            diagnostics, outputs = c(state, timestep=dt, time=time)
+        for entry in self._steppers:
+            diagnostics, outputs = self._call(entry, state, dt, time)
             state.update(diagnostics)
             state.update(outputs)
 
         for name, value in self._prescribed.items():
             state[name] = value.copy()
         self.time = self.time + self._timestep
+        self.step_index += 1
 
     def _update(self, state, history, dt):
         # The expressions of sympl/_components/timesteppers.py, in its order.
@@ -654,7 +689,7 @@ class _GroupedComponent(object):
         else:
             self._specs = (full.tendencies, full.diagnostics)
 
-    def __call__(self, raw, timestep=None, time=None):
+    def __call__(self, raw, timestep=None, time=None, xp=np):
         results = ({}, {})
         for indices, c in self._groups:
             sub = {}
@@ -663,7 +698,7 @@ class _GroupedComponent(object):
                     sub[name] = np.take(raw[name], indices, axis=spec.dims.index(self.dim))
                 else:
                     sub[name] = raw[name]
-            returned = c(sub, timestep=timestep, time=time)
+            returned = c(sub, timestep=timestep, time=time, xp=xp)
             for out, arrays, specs in zip(results, returned, self._specs):
                 for name, array in arrays.items():
                     spec = specs[name]
