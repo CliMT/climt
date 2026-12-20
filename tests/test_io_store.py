@@ -1,0 +1,160 @@
+import json
+from datetime import datetime, timedelta
+
+import numpy as np
+import pandas as pd
+import pytest
+
+pytest.importorskip("zarr")
+pytest.importorskip("pyarrow")
+
+from climt._core.compile import ArraySpec  # noqa: E402
+from climt.io.store import RunStore, open_run  # noqa: E402
+
+T0 = datetime(2000, 1, 1)
+SPEC = {"air_temperature": ArraySpec("degK", ("mid_levels",), (3,))}
+ATTR = {"air_temperature": {"cell_methods": "time: mean"}}
+
+
+def emit(s, day, group="g", value=280.0, **kw):
+    s.append_grids(group, datetime(2000, 1, day),
+                   (datetime(2000, 1, day - 1), datetime(2000, 1, day)),
+                   {"air_temperature": np.full((3,), value + day),
+                    "n_samples": np.array(144)}, SPEC, ATTR, **kw)
+
+
+def test_round_trip_with_cf_time_and_bounds(tmp_path):
+    s = RunStore(tmp_path, ("sig",), T0, "datetime")
+    s.append_grids("time_mean_daily", datetime(2000, 1, 2),
+                   (datetime(2000, 1, 1), datetime(2000, 1, 2)),
+                   {"air_temperature": np.full((3,), 280.0), "n_samples": np.array(144)},
+                   SPEC, ATTR)
+    s.commit()
+    ds = open_run(tmp_path)["time_mean_daily"]
+    assert ds["time"].values[0] == np.datetime64("2000-01-02")
+    assert ds["air_temperature"].attrs["units"] == "degK"
+    assert ds["air_temperature"].attrs["cell_methods"] == "time: mean"
+    assert ds["n_samples"].attrs["units"] == "1"
+    assert int(ds["n_samples"].values[0]) == 144
+    assert "time_bnds" in ds
+    assert ds["time_bnds"].values[0, 0] == np.datetime64("2000-01-01")
+    assert ds["time_bnds"].values[0, 1] == np.datetime64("2000-01-02")
+
+
+def test_elapsed_time(tmp_path):
+    s = RunStore(tmp_path, ("sig",), timedelta(0), "elapsed")
+    s.append_grids("g", timedelta(days=1), (timedelta(0), timedelta(days=1)),
+                   {"air_temperature": np.zeros(3)}, SPEC, {})
+    s.commit()
+    ds = open_run(tmp_path)["g"]
+    assert ds["time"].values[0] == np.timedelta64(1, "D")
+    assert ds["time_bnds"].values[0, 0] == np.timedelta64(0, "D")
+
+
+def test_run_json_is_serialisable(tmp_path):
+    s = RunStore(tmp_path, (("a", 1), ("b", 2.5)), T0, "datetime")
+    emit(s, 2)
+    s.commit()
+    meta = json.loads((tmp_path / "run.json").read_text())
+    assert meta["plan_signature"] == repr((("a", 1), ("b", 2.5)))
+    assert meta["time_kind"] == "datetime"
+    assert meta["groups"]["g"]["emits"] == 1
+    assert RunStore.open(tmp_path).plan_signature == meta["plan_signature"]
+
+
+def test_extra_coords_written_once(tmp_path):
+    s = RunStore(tmp_path, ("sig",), T0, "datetime")
+    emit(s, 2, coords={"plev": np.array([85000.0, 30000.0])})
+    emit(s, 3, coords={"plev": np.array([85000.0, 30000.0])})
+    s.commit()
+    ds = open_run(tmp_path)["g"]
+    assert list(ds["plev"].values) == [85000.0, 30000.0]
+    assert ds.sizes["time"] == 2
+
+
+def test_uncommitted_append_is_invisible_and_truncated(tmp_path):
+    s = RunStore(tmp_path, ("sig",), T0, "datetime")
+    emit(s, 2)
+    emit(s, 3)
+    s.commit()
+    emit(s, 4)          # appended, then "crash" before commit
+    assert open_run(tmp_path)["g"].sizes["time"] == 2
+    r = RunStore.open(tmp_path)
+    r.truncate_to_commit()
+    import zarr
+    g = zarr.open_group(str(tmp_path / "output.zarr"), mode="r", path="g")
+    for name in ("time", "time_bnds", "air_temperature", "n_samples"):
+        assert g[name].shape[0] == 2
+    emit_r = r  # resume: appending continues from the commit
+    emit(emit_r, 4, value=300.0)
+    emit_r.commit()
+    ds = open_run(tmp_path)["g"]
+    assert ds.sizes["time"] == 3
+    assert ds["air_temperature"].values[2, 0] == 304.0
+
+
+def test_crash_between_append_and_commit_reads_last_commit(tmp_path):
+    s = RunStore(tmp_path, ("sig",), T0, "datetime")
+    emit(s, 2)
+    s.commit()
+    emit(s, 3)
+    s.append_table("t", pd.DataFrame({"x": [1]}))
+    del s               # process dies; run.json still says one emit
+    ds = open_run(tmp_path)
+    assert ds["g"].sizes["time"] == 1
+    assert "t" not in ds
+    assert float(ds["g"]["air_temperature"].values[0, 0]) == 282.0
+
+
+def test_table_parts(tmp_path):
+    s = RunStore(tmp_path, ("sig",), T0, "datetime")
+    s.append_table("track", pd.DataFrame({"x": [1, 2]}))
+    s.commit()
+    s.append_table("track", pd.DataFrame({"x": [3]}))
+    s.commit()
+    assert (tmp_path / "track" / "part-0000.parquet").exists()
+    assert (tmp_path / "track" / "part-0001.parquet").exists()
+    df = open_run(tmp_path)["track"]
+    assert list(df["x"]) == [1, 2, 3]
+
+
+def test_truncate_deletes_uncommitted_parts(tmp_path):
+    s = RunStore(tmp_path, ("sig",), T0, "datetime")
+    s.append_table("track", pd.DataFrame({"x": [1]}))
+    s.commit()
+    s.append_table("track", pd.DataFrame({"x": [2]}))
+    r = RunStore.open(tmp_path)
+    r.truncate_to_commit()
+    assert not (tmp_path / "track" / "part-0001.parquet").exists()
+    assert list(open_run(tmp_path)["track"]["x"]) == [1]
+
+
+def test_scalars_share_a_chunk(tmp_path):
+    s = RunStore(tmp_path, ("sig",), T0, "datetime")
+    for d in range(2, 6):
+        emit(s, d)
+    s.commit()
+    import zarr
+    g = zarr.open_group(str(tmp_path / "output.zarr"), mode="r", path="g")
+    assert g["n_samples"].chunks[0] >= 1024
+    assert g["air_temperature"].chunks[0] >= 1
+
+
+@pytest.mark.parametrize("fmt", [2, 3])
+def test_zarr_2_and_3_layouts(tmp_path, fmt):
+    try:
+        s = RunStore(tmp_path, ("sig",), T0, "datetime", zarr_format=fmt)
+        emit(s, 2)
+    except Exception as e:  # installed zarr cannot write this format
+        pytest.skip(f"zarr_format={fmt} unsupported: {e}")
+    emit(s, 3)
+    s.commit()
+    emit(s, 4)
+    marker = "zarr.json" if fmt == 3 else ".zgroup"
+    assert (tmp_path / "output.zarr" / "g" / marker).exists()
+    assert open_run(tmp_path)["g"].sizes["time"] == 2
+    RunStore.open(tmp_path).truncate_to_commit()
+    import zarr
+    g = zarr.open_group(str(tmp_path / "output.zarr"), mode="r", path="g")
+    assert g["time"].shape[0] == 2
+    assert g.metadata.zarr_format == fmt

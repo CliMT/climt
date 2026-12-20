@@ -18,6 +18,8 @@ _LAZY = {
     "PressureLevels": "climt.io.fields",
     "GlobalMean": "climt.io.fields",
     "ZonalMean": "climt.io.fields",
+    "RunStore": "climt.io.store",
+    "open_run": "climt.io.store",
     "check_unique_names": "climt.io.analysis",
 }
 
