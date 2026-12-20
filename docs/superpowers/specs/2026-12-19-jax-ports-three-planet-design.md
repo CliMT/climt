@@ -29,10 +29,19 @@ The demo uses SOCRATES, which is a Fortran library.
 ## What is ported
 
 The demo's component list is: SOCRATES SW and LW (each hourly), grid-scale
-condensation, Emanuel convection, SimCloud (`use_omega=False`), the simple
-boundary layer (`surface_fluxes="external"`, `diffuse="temperature"`), and
-the Codron slab (all transports off, freezing floor) stepped by
-`CoupledSurface`. Insolation is set once per planet and never updated, so it
+condensation, Emanuel convection, SimCloud (`use_omega=False`), the stable
+boundary layer, and the Codron slab (all transports off, freezing floor)
+stepped by `CoupledSurface`.
+
+The demo first listed the simple boundary layer. It is replaced (Joy, 20 Dec)
+by `StableBoundaryLayer`, Louis (1979) as implemented by Shijil Amin and
+merged into this branch from `feature/stable-boundary-layer`. Under very cold,
+stable conditions the simple scheme's surface flux shuts off and the
+atmosphere decouples from the surface, which matters for every TRAPPIST-1e
+run, not only the JAX ones. The stable scheme computes the surface fluxes
+itself (`surface_fluxes="bulk"`), so the slab's `Surface` takes them from the
+state (`fluxes="state"`), as in
+`scripts/experiments/stable_boundary_layer/night_side_column.py`. Insolation is set once per planet and never updated, so it
 needs no port.
 
 1. **A JAX tridiagonal solver**, beside `climt/_core/tridiagonal.py`, for
@@ -50,10 +59,16 @@ needs no port.
    is adjusted on its own. It must follow the active condensible (Bolton for
    water, the Rankine–Kirchhoff curve otherwise), as the numba kernel does
    on this branch.
-5. **The simple boundary layer on JAX**, for the demo's mode (external
-   surface fluxes, temperature diffusion): the Richardson-number diffusivity
-   and implicit diffusion through item 1. Other modes raise
-   `NotImplementedError` naming the mode.
+5. **The stable boundary layer on JAX**: `StableBoundaryLayer`'s kernel
+   (`climt/_components/stable_boundary_layer/component.py`) and its stability
+   functions (`stability.py`). Every column is independent and the only loop
+   with a carry is the height integral, which is a cumulative sum; the four
+   implicit solves of `_diffuse_profile` (shared with the simple boundary
+   layer) go through item 1. All of the component's options are ported,
+   because each is a scalar switch in the surface row or the stability
+   function: the three surface-flux modes (`'bulk'`, `'external'`, `None`),
+   both `diffuse` choices and the three `stable_function` forms. The demo
+   uses bulk fluxes, dry static energy and the long tail.
 6. **A check of the existing JAX paths under the demo's settings**: Emanuel
    and SimCloud on Titan's methane, and Codron with transports off and the
    freezing floor. Each one matches its numba kernel or refuses with a
@@ -77,7 +92,12 @@ needs no port.
 - 64-bit only; CPU is enough to test.
 - Numba numbers do not change.
 - Base: `refactor/condensible-sympl`, because the kernels must follow the
-  condensible changes that are not yet on develop. Branch `feature/jax-ports`.
+  condensible changes that are not yet on develop, with
+  `feature/stable-boundary-layer` merged in. Branch `feature/jax-three-planet`
+  (worktree `.worktrees/jax-three-planet`); it supersedes `feature/jax-ports`,
+  which holds only the first version of this design.
+- `StableBoundaryLayer`'s numba numbers are the reference: they were checked
+  against Louis (1979) and a TRAPPIST-1e night-side column on its own branch.
 
 ## Non-goals
 
@@ -87,7 +107,8 @@ needs no port.
   `CoupledSurface`'s flux exchange. These belong to the build step.
 - A CORK variant of the numba demo as a whole-model reference. It is needed
   once `build_gcm` exists, not for the kernel ports.
-- Diagnostics levels above 0, other boundary-layer modes, GPU, float32.
+- Diagnostics levels above 0, a JAX port of the simple boundary layer, GPU,
+  float32.
 
 ## Anti-goals
 
@@ -99,6 +120,11 @@ needs no port.
 - The Titan CORK tables have no methane axis, so the CORK Titan run keeps
   methane's radiative effect fixed. The demo's `radiative_methane` step
   changes nothing under CORK.
+
+- The three-planet plan (`feature/aquaplanet-suite`) still lists
+  `SimpleBoundaryLayer(surface_fluxes="external", diffuse="temperature")` and
+  a `Surface` without `fluxes="state"`. It must switch to the stable scheme
+  before its runs; that edit belongs to that branch.
 
 ## Left to the builder
 
