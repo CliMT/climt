@@ -3,7 +3,8 @@
 Draws a 3 x 3 panel figure (rows: Earth, Titan, TRAPPIST-1e; columns:
 temperature profile, condensible specific humidity profile, GCM zonal-mean
 zonal wind) averaged over the last 10 % of simulated days, with a log-pressure
-vertical axis throughout.
+vertical axis throughout. It reads the ``climt.io`` stores that ``run.py``
+writes (``<dir>/<planet>_<mode><suffix>/``) with ``climt.io.open_run``.
 
 Usage::
 
@@ -36,47 +37,55 @@ ROWS = (
 )
 
 
+# The default names of run.py's two daily-mean analyses (see make_plan there).
+GLOBAL_MEANS = "time_mean_1d_global_mean"
+ZONAL_MEANS = "time_mean_1d_zonal_mean"
+
+
 def _tail_mean(ds: xr.Dataset) -> xr.Dataset:
-    n_days = ds.sizes["day"]
+    n_days = ds.sizes["time"]
     n_tail = max(1, int(np.ceil(0.1 * n_days)))
-    return ds.isel(day=slice(-n_tail, None)).mean("day")
+    return ds.isel(time=slice(-n_tail, None)).mean("time")
 
 
 def _pressure_hpa(ds: xr.Dataset) -> np.ndarray:
-    p = np.asarray(ds["pressure"].values, dtype=float)
-    units = str(ds["pressure"].attrs.get("units", "hPa")).strip().lower()
-    if units == "pa":
-        return p / 100.0
-    return p
+    """The level pressures, hPa, from the time mean of ``air_pressure``."""
+    p = np.asarray(ds["air_pressure"].values, dtype=float)
+    units = str(ds["air_pressure"].attrs.get("units", "Pa")).strip().lower()
+    return p if units == "hpa" else p / 100.0
 
 
 def figure(directory: str, path: str, suffix: str = "") -> str:
-    """Read the six aquaplanet netCDF files from ``directory`` and save the PNG to ``path``."""
+    """Read the six aquaplanet stores in ``directory`` and save the PNG to ``path``."""
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
+    from climt.io import open_run
 
     fig, axes = plt.subplots(3, 3, figsize=(13.5, 10.5), constrained_layout=True)
 
     for row_idx, (slug, label, q_xlabel) in enumerate(ROWS):
-        col_path = os.path.join(directory, f"{slug}_column{suffix}.nc")
-        gcm_path = os.path.join(directory, f"{slug}_gcm{suffix}.nc")
-        with xr.open_dataset(col_path) as ds_col, xr.open_dataset(gcm_path) as ds_gcm:
-            col = _tail_mean(ds_col)
-            gcm = _tail_mean(ds_gcm)
-            p_col = _pressure_hpa(ds_col)
-            p_gcm = _pressure_hpa(ds_gcm)
-            lat = np.asarray(ds_gcm["lat"].values, dtype=float)
-            n_days = int(ds_gcm.sizes["day"])
+        col_groups = open_run(os.path.join(directory, f"{slug}_column{suffix}"))
+        gcm_groups = open_run(os.path.join(directory, f"{slug}_gcm{suffix}"))
+        col = _tail_mean(col_groups[GLOBAL_MEANS])
+        gcm = _tail_mean(gcm_groups[GLOBAL_MEANS])
+        zonal = _tail_mean(gcm_groups[ZONAL_MEANS])
+        p_col = _pressure_hpa(col)
+        p_gcm = _pressure_hpa(gcm)
+        lat = np.asarray(zonal["latitude"].values, dtype=float)
+        n_days = int(gcm_groups[GLOBAL_MEANS].sizes["time"])
 
-            t_col = np.asarray(col["air_temperature"].values, dtype=float)
-            t_gcm = np.asarray(gcm["air_temperature"].values, dtype=float)
-            q_col = np.asarray(col["specific_humidity"].values, dtype=float)
-            q_gcm = np.asarray(gcm["specific_humidity"].values, dtype=float)
-            u_zonal = np.asarray(gcm["eastward_wind_zonal_mean"].values, dtype=float)
+        t_col = np.asarray(col["air_temperature"].values, dtype=float)
+        t_gcm = np.asarray(gcm["air_temperature"].values, dtype=float)
+        q_col = np.asarray(col["specific_humidity"].values, dtype=float)
+        q_gcm = np.asarray(gcm["specific_humidity"].values, dtype=float)
+        # (mid_levels, lat): pressure down the rows, latitude along them.
+        u_zonal = np.asarray(
+            zonal["eastward_wind"].transpose("mid_levels", "lat").values, dtype=float
+        )
 
-            floor_gcm = float(gcm["ocean_freezing_floor_heat_flux"].values)
-            floor_col = float(col["ocean_freezing_floor_heat_flux"].values)
+        floor_gcm = float(gcm["ocean_freezing_floor_heat_flux"].values)
+        floor_col = float(col["ocean_freezing_floor_heat_flux"].values)
 
         ax_t, ax_q, ax_u = axes[row_idx]
 
@@ -141,7 +150,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument(
         "--out", default=os.path.join(DEFAULT_DIR, "aquaplanet_suite.png")
     )
-    parser.add_argument("--suffix", default="", help="Optional filename suffix (e.g. _cork)")
+    parser.add_argument("--suffix", default="", help="Optional run-directory suffix (e.g. _cork)")
     args = parser.parse_args(argv)
     figure(args.directory, args.out, suffix=args.suffix)
 

@@ -5,6 +5,40 @@ History
 Unreleased
 ----------
 
+* **Added** — ``climt.io``, output plans: one declaration of what a run
+  writes, used unchanged by the numba ``ColumnModel``, ``JaxColumnModel``,
+  ``JaxGCM`` and plain sympl loops. Everything is an analysis, and the store
+  only receives what analyses emit. Public names: ``OutputPlan``,
+  ``Checkpoint``, ``RunInterrupted``, ``Stretch``, ``PlanMonitor``;
+  schedules ``Every``, ``Monthly``, ``emit_times``, ``plan_cuts``,
+  ``period_bounds``; analyses ``Analysis``, ``DeviceAnalysis``, ``Snapshot``,
+  ``TimeMean``, ``TimeMin``, ``TimeMax``, ``Derived``, ``HostAnalysis``,
+  ``HostWorker``, ``check_unique_names``; transforms ``PressureLevels``,
+  ``GlobalMean``, ``ZonalMean``; store ``RunStore``, ``open_run``. Built
+  models take a plan in ``run(n_steps, outputs=plan)`` and the new
+  ``run_until(end_time, outputs=plan)``; ``plan.monitor(timestep)`` drives
+  it from a sympl loop; ``run_function(n_steps, plan)`` stays pure for
+  ``jax.grad``. Gridded output goes to zarr and tables to parquet, with
+  ``run.json`` as the commit point; checkpoints and ``resume="latest"``
+  continue a run (bit for bit for the built models), and SIGTERM/SIGINT
+  checkpoint at the next cut. New ``io`` extra
+  (``pip install "climt[io]"``: zarr, pyarrow, xarray); ``import climt``
+  imports none of them. Documented in ``docs/user-guide/output.qmd``.
+* **Changed** — ``examples/aquaplanet/run.py`` writes its output through one
+  ``OutputPlan``: daily global and zonal means of the profiles, daily global
+  means of the surface fields and of ``toa_net_downward_radiative_flux``,
+  and a checkpoint every ``--checkpoint-every`` days, into a store at
+  ``<out>/<planet>_<mode>[_cork][_jax]/`` (``run`` and ``main`` return its
+  path) in place of ``<out>/<planet>_<mode>[_cork][_jax].nc``. The
+  hand-written daily accumulators and the rewrite-the-netCDF checkpoint are
+  gone. Repeating a command continues the run from its newest checkpoint
+  (the JAX models through ``run_until``; the numba sympl loops through
+  ``plan.monitor()``, saving their own state beside each checkpoint). The
+  run attributes moved to ``attributes.json``. The global-mean TOA flux is
+  now named ``toa_net_downward_radiative_flux`` (was ``toa_net_flux``), and
+  values keep the state's units (convective precipitation in mm day^-1).
+  ``examples/aquaplanet/figure.py`` reads the stores with
+  ``climt.io.open_run``.
 * **Added** — ``climt.build_gcm`` and ``JaxGCM`` (``climt._core.gcm_jax``)
   pairing ``climt``'s JAX physics, wrapper, parameter, and surface-coupling
   machinery with ``gfs_dynamical_core.jax.pure_step`` (``gfs_setup`` /

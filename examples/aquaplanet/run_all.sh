@@ -13,7 +13,8 @@
 #
 # A run that fails does not stop the queue: the next run starts, the failure is
 # recorded in queue.status, and the script exits non-zero at the end. A failed
-# run's netCDF holds the days it completed (attribute days_completed).
+# run's store keeps the days it completed; rerunning the script continues each
+# run from its newest checkpoint (finished runs do nothing).
 set -euo pipefail
 
 BATCH="${1:-all}"
