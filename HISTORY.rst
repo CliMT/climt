@@ -28,6 +28,9 @@ Unreleased
   on the heat flux to a cold surface), Louis's eq. 24 with its units misprint
   corrected, 1 m/s gustiness and a 1e-3 s^-1 shear floor. Docs page
   ``stable_boundary_layer.qmd`` with a TRAPPIST-1e night-side test.
+* **Changed** — Examples, scripts, benchmarks and the modelling tour condense
+  with ``HuangCondensation`` (mixed-phase saturation) instead of
+  ``GridScaleCondensation``; the tour's moist equilibria were regenerated.
 * **Changed** — climt needs sympl ≥ 0.5.2, which exports ``get_condensible_map``;
   climt imported it from sympl's private ``sympl._core.constants``.
 * **Changed** — Gas molar masses have one value. ``CLIMT_CONSTANTS`` holds

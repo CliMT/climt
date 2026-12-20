@@ -5,7 +5,7 @@ boundary-layer column, switches its radiation to the 14-band
 ``earth_low_res_lw`` table, and gives the slab a wet surface: a
 ``stepping.SurfaceHumidity`` stepper holds ``surface_specific_humidity`` at a
 fixed relative humidity of the surface's own temperature, so the boundary
-layer has a latent heat flux to compute. ``GridScaleCondensation`` follows the
+layer has a latent heat flux to compute. ``HuangCondensation`` follows the
 boundary layer in the stepper list. The column is built here exactly as the
 page builds it: nz = 28, a 2 m slab, 240 W m^-2 absorbed at the surface, the
 wind relaxed toward 5 m/s over 24 h, z0 = 1e-3.
@@ -59,9 +59,9 @@ def column(relative_humidity=1.0, condensation=True, condense_first=False,
     moist = [boundary_layer]
     if condensation:
         if condense_first:
-            moist.insert(0, climt.GridScaleCondensation())
+            moist.insert(0, climt.HuangCondensation())
         else:
-            moist.append(climt.GridScaleCondensation())
+            moist.append(climt.HuangCondensation())
     steppers = [stepping.SurfaceHumidity(relative_humidity)] + moist
     state = climt.get_default_state(
         [longwave, surface] + steppers,

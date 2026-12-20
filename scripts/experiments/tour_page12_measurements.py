@@ -29,7 +29,7 @@ everything below is a mean, over 30 days unless it says otherwise.
     closure    1 day, JIT off: Emanuel's own parcel buoyancy, its positive
                area, and the cloud-base closure terms that limit it
     timestep   the shipped state stepped 60 days at 2.5, 5, 10 and 20 min
-    nogsc      code exercise 2: GridScaleCondensation removed, 300 days
+    nogsc      code exercise 2: HuangCondensation removed, 300 days
     nodca      DryConvectiveAdjustment removed, 300 days
     feedback   radiation-only: the 2xCO2 forcing and the OLR change from the
                temperature and from the humidity, each alone
@@ -289,7 +289,7 @@ def heating(days=5):
                 heat[name][:] += (np.asarray(new["air_temperature"].values,
                                              dtype=float).reshape(28, -1)[:, 0]
                                   - T0)
-            if name == "GridScaleCondensation":
+            if name == "HuangCondensation":
                 condensing[:] += np.asarray(
                     new["specific_humidity"].values,
                     dtype=float).reshape(28, -1)[:, 0] < q0 - 1e-12
@@ -395,7 +395,7 @@ def _dropped(name, days=300):
 
 
 def nogsc():
-    _dropped("GridScaleCondensation")
+    _dropped("HuangCondensation")
 
 
 def nodca():

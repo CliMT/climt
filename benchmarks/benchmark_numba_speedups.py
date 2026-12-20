@@ -102,14 +102,14 @@ def bench_gray_radiation():
     report("Frierson tau", t_py, t_nb, ITERS, NCOL)
 
 
-def bench_gsc():
-    from climt import GridScaleCondensation
-    from climt._components.grid_scale_condensation import _gsc_kernel_np
+def bench_huang_condensation():
+    from climt import HuangCondensation
+    from climt._components.simcloud.condensation import _condensation_kernel
 
     ITERS = 20
     grid = get_grid(nx=NCOL, ny=1, nz=NLEV)
     sympl.set_backend(sympl.DataArrayBackend())
-    comp = GridScaleCondensation()
+    comp = HuangCondensation()
     state = get_default_state([comp], grid_state=grid)
     state['specific_humidity'].values[:] = 0.02
     comp(state, TIMESTEP)  # trigger JIT
@@ -120,10 +120,10 @@ def bench_gsc():
     pint_flat = np.ascontiguousarray(state['air_pressure_on_interface_levels'].values.reshape(NLEV+1, -1))
     params = comp._params
 
-    print(f"\nGridScaleCondensation  ({NCOL} cols, {ITERS} iters)")
-    t_py = wall(lambda: _gsc_kernel_np.py_func(t_flat, q_flat, p_flat, pint_flat, params), ITERS)
-    t_nb = wall(lambda: _gsc_kernel_np(t_flat, q_flat, p_flat, pint_flat, params), ITERS)
-    report("GSC", t_py, t_nb, ITERS, NCOL)
+    print(f"\nHuangCondensation  ({NCOL} cols, {ITERS} iters)")
+    t_py = wall(lambda: _condensation_kernel.py_func(t_flat, q_flat, p_flat, pint_flat, params), ITERS)
+    t_nb = wall(lambda: _condensation_kernel(t_flat, q_flat, p_flat, pint_flat, params), ITERS)
+    report("HuangCondensation", t_py, t_nb, ITERS, NCOL)
 
 
 def bench_dry_convection():
@@ -265,7 +265,7 @@ if __name__ == "__main__":
     print("=" * 55)
     bench_held_suarez()
     bench_gray_radiation()
-    bench_gsc()
+    bench_huang_condensation()
     bench_dry_convection()
     bench_berger()
     bench_slab_surface()

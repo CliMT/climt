@@ -144,7 +144,7 @@ def build_components(args):
         [
             lw_radiation,
             climt.EmanuelConvection(),
-            TimeDifferencingWrapper(climt.GridScaleCondensation()),
+            TimeDifferencingWrapper(climt.HuangCondensation()),
             TimeDifferencingWrapper(climt.SimpleBoundaryLayer(surface_fluxes="bulk")),
         ],
         number_of_damped_levels=5,
