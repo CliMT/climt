@@ -90,27 +90,87 @@ def test_use_omega_false_needs_no_omega():
     simcloud(state)
 
 
-def test_huang_condensation_conserves_water_and_energy():
+@pytest.mark.parametrize('warming', [-15.0, -40.0], ids=['melts_in_air', 'melts_at_ground'])
+def test_huang_condensation_conserves_water_and_energy(warming):
+    """The column keeps exactly Lv times the precipitation: fusion heat
+    released where ice forms is paid back where the ice melts, in warm air on
+    the way down or, for a column below freezing, by the lowest layer."""
     condensation = HuangCondensation()
     state = moist_state([condensation])
+    state['air_temperature'].values[:] += warming
     state['specific_humidity'].values[:] *= 3.0          # well above saturation
     diagnostics, new = condensation(state, timedelta(minutes=10))
 
     dp = -np.diff(state['air_pressure_on_interface_levels'].values, axis=0)
-    g = condensation._params.g
-    water_lost = np.sum((state['specific_humidity'].values - new['specific_humidity'].values) * dp / g, axis=0)
+    params = condensation._params
+    water_lost = np.sum((state['specific_humidity'].values - new['specific_humidity'].values) * dp / params.g,
+                        axis=0)
     precipitation = diagnostics['precipitation_amount'].values
     assert precipitation.max() > 0
     np.testing.assert_allclose(precipitation, water_lost, rtol=1e-10, atol=1e-12)
 
-    # warming = latent heat released / cp, with fusion added for the ice share
-    params = condensation._params
     T = state['air_temperature'].values
     ice_share = 1.0 - np.clip((T - params.T_min) / (params.T_max - params.T_min), 0.0, 1.0)
-    latent_heat = params.Lv + ice_share * params.Lf
     condensed = state['specific_humidity'].values - new['specific_humidity'].values
-    np.testing.assert_allclose(new['air_temperature'].values - T, latent_heat * condensed / params.Cpd,
-                               rtol=1e-10, atol=1e-12)
+    assert np.sum(ice_share * condensed) > 0             # some of it formed as ice
+    column_heating = np.sum(params.Cpd * (new['air_temperature'].values - T) * dp / params.g, axis=0)
+    np.testing.assert_allclose(column_heating, params.Lv * precipitation, rtol=1e-10, atol=1e-9)
+
+
+def _column(T, q_over_q_sat, p, p_int, params):
+    from climt._components.simcloud.condensation import _condensation_kernel, huang_q_sat
+    T = np.array(T, dtype=float)[:, None]
+    p = np.array(p, dtype=float)[:, None]
+    q = np.array(q_over_q_sat, dtype=float)[:, None] * huang_q_sat(T, p, params)
+    return T, q, _condensation_kernel(T, q, p, np.array(p_int, dtype=float)[:, None], params)
+
+
+def test_huang_condensation_melts_ice_in_warm_air_below():
+    """Ice formed at 250 K melts in the 290 K layer under it, which pays
+    Lf per kilogram; the ice-forming layer keeps its fusion heat."""
+    params = HuangCondensation()._params
+    p_int = [1.0e5, 8.0e4, 3.0e4]
+    T, q, (T_new, q_new, precip) = _column([290.0, 250.0], [0.5, 3.0], [9.0e4, 5.0e4], p_int, params)
+    g, cp = params.g, params.Cpd
+    f_liq = (250.0 - params.T_min) / (params.T_max - params.T_min)
+    condensed = q[1, 0] - q_new[1, 0]
+    ice = (1.0 - f_liq) * condensed * 5.0e4 / g
+    assert q_new[0, 0] == q[0, 0]                         # the warm layer is subsaturated
+    assert T_new[1, 0] - 250.0 == pytest.approx((params.Lv + (1.0 - f_liq) * params.Lf) * condensed / cp,
+                                                rel=1e-12)
+    assert 290.0 - T_new[0, 0] == pytest.approx(params.Lf * g * ice / (cp * 2.0e4), rel=1e-12)
+    assert precip[0] == pytest.approx(condensed * 5.0e4 / g, rel=1e-12)
+
+
+def test_huang_condensation_melting_layer_is_left_saturated():
+    """A saturated warm layer melts the ice falling into it before it
+    condenses, so the melting's cooling cannot leave it supersaturated."""
+    from climt._components.simcloud.condensation import huang_q_sat
+    params = HuangCondensation()._params
+    p_int = [1.0e5, 8.0e4, 3.0e4]
+    T, q, (T_new, q_new, precip) = _column([290.0, 250.0], [1.0, 3.0], [9.0e4, 5.0e4], p_int, params)
+    assert T_new[0, 0] < 290.0                            # it melted ice
+    assert q_new[0, 0] < q[0, 0]                          # and condensed what the cooling released
+    relative_humidity = q_new[0, 0] / huang_q_sat(T_new[0, 0], 9.0e4, params)
+    assert relative_humidity < 1.0 + 1e-4
+
+
+def test_huang_condensation_melting_stops_at_freezing():
+    """A layer just above freezing melts what it can and stops at the
+    freezing temperature; the warm layer below melts the rest."""
+    params = HuangCondensation()._params
+    p_int = [1.0e5, 9.0e4, 8.9e4, 2.0e4]
+    T_cold, T_marginal = 240.0, params.T_freeze + 0.01
+    T, q, (T_new, q_new, precip) = _column(
+        [290.0, T_marginal, T_cold], [0.5, 0.5, 3.0], [9.5e4, 8.95e4, 5.0e4], p_int, params)
+    g, cp = params.g, params.Cpd
+    f_liq = (T_cold - params.T_min) / (params.T_max - params.T_min)
+    ice = (1.0 - f_liq) * (q[2, 0] - q_new[2, 0]) * 6.9e4 / g
+    melted_marginal = cp * 0.01 * 1.0e3 / (g * params.Lf)
+    assert ice > melted_marginal
+    assert T_new[1, 0] == pytest.approx(params.T_freeze, abs=1e-9)
+    assert 290.0 - T_new[0, 0] == pytest.approx(params.Lf * g * (ice - melted_marginal) / (cp * 1.0e4),
+                                                rel=1e-9)
 
 
 def test_huang_condensation_leaves_air_at_saturation():
@@ -658,7 +718,6 @@ def test_emanuel_autoconversion_docstring_refers_to_cloud_water_not_vapour():
     section = doc.split("autoconversion_water_content_threshold")[1].split("entrainment_mixing_coefficient")[0]
     assert "vapour" not in section.lower() and "vapor" not in section.lower()
     assert "cloud water" in section.lower() or "condensate" in section.lower()
-
 
 
 def test_max_random_total_cover_and_tau_filter():

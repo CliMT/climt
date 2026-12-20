@@ -22,7 +22,7 @@ Components represent physical processes. They compute tendencies or diagnostics 
 ### Convection & Condensation
 - **`EmanuelConvection`**: Emanuel convection scheme (with pure Python and C-extension variants).
 - **`DryConvectiveAdjustment`**: Conservative scheme to maintain the dry adiabat.
-- **`GridScaleCondensation`**: Condenses supersaturated water vapor.
+- **`HuangCondensation`**: Condenses supersaturated vapour with mixed-phase (Huang 2018) saturation (`GridScaleCondensation` is the liquid-only alternative).
 
 ### Surface & Boundary Layer
 - **`SlabSurface`**: Simple surface energy balance with a prescribed heat capacity/mixed layer depth.

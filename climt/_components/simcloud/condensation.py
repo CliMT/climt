@@ -21,6 +21,28 @@ class CondensationParams(NamedTuple):
     sat_p_ref: float = 0.0     # read only when is_water is False
     sat_a: float = 0.0
     sat_b: float = 0.0
+    T_freeze: float = 273.15   # falling ice melts in air warmer than this (K)
+
+
+def huang_condensation_params() -> CondensationParams:
+    """Build CondensationParams from the active atmospheric properties."""
+    sc = SimCloud().params
+    cc = get_condensible_constants()
+    return CondensationParams(
+        Cpd=float(get_constant("heat_capacity_of_dry_air_at_constant_pressure", "J/kg/degK")),
+        Lv=cc.Lv,
+        Lf=cc.Lf,
+        g=float(get_constant("gravitational_acceleration", "m/s^2")),
+        T_min=float(sc.T_min),
+        T_max=float(sc.T_max),
+        epsilon=float(sc.epsilon),
+        is_water=cc.is_water,
+        sat_T_ref=cc.sat_T_ref,
+        sat_p_ref=cc.sat_p_ref,
+        sat_a=cc.sat_a,
+        sat_b=cc.sat_b,
+        T_freeze=float(cc.cond.T_freeze),
+    )
 
 
 class HuangCondensation(Stepper):
@@ -34,6 +56,17 @@ class HuangCondensation(Stepper):
     plus fusion for the ice part), and the condensate falls out immediately
     as precipitation. Between T_min and T_max the liquid share of the
     condensate goes linearly from 0 to 1, as in SimCloud.
+
+    The ice melts on its way down. Each layer warmer than the condensible's
+    freezing temperature melts as much of the falling ice as it can without
+    cooling below that temperature, and pays the latent heat of fusion,
+    before it condenses its own excess vapour (so the cooling cannot leave it
+    supersaturated).
+    Ice that is still frozen at the bottom of the column is melted by the
+    lowest layer, standing in for the surface. Every kilogram of
+    precipitation therefore leaves the column as liquid, and the column gains
+    exactly ``Lv`` times the precipitation, the heat that evaporation took
+    from the surface.
 
     For a condensible other than water the saturation curve is its own
     Rankine-Kirchhoff curve, for liquid and ice alike, and the latent heats
@@ -78,22 +111,7 @@ class HuangCondensation(Stepper):
         super(HuangCondensation, self).__init__(**kwargs)
 
     def _update_constants(self):
-        sc = SimCloud().params
-        cc = get_condensible_constants()
-        self._params = CondensationParams(
-            Cpd=float(get_constant("heat_capacity_of_dry_air_at_constant_pressure", "J/kg/degK")),
-            Lv=cc.Lv,
-            Lf=cc.Lf,
-            g=float(get_constant("gravitational_acceleration", "m/s^2")),
-            T_min=float(sc.T_min),
-            T_max=float(sc.T_max),
-            epsilon=float(sc.epsilon),
-            is_water=cc.is_water,
-            sat_T_ref=cc.sat_T_ref,
-            sat_p_ref=cc.sat_p_ref,
-            sat_a=cc.sat_a,
-            sat_b=cc.sat_b,
-        )
+        self._params = huang_condensation_params()
 
     def array_call(self, state, timestep):
         t_new, q_new, precip = _condensation_kernel(
@@ -159,6 +177,33 @@ def _huang_q_sat_and_slope(T, p, params):
 
 
 @jit_compile
+def _huang_q_sat_flat(T_flat, p_flat, params):
+    n = T_flat.shape[0]
+    out = np.empty(n, dtype=np.float64)
+    for i in range(n):
+        out[i] = _huang_q_sat_and_slope(T_flat[i], p_flat[i], params)[0]
+    return out
+
+
+def huang_q_sat(T, p, params) -> np.ndarray:
+    """Saturation specific humidity (kg/kg) using HuangCondensation's exact formula.
+
+    Broadcasts ``T`` (K) and ``p`` (Pa) and evaluates ``_huang_q_sat_and_slope``
+    element by element, returning an array of the broadcast shape.
+    """
+    T_arr, p_arr = np.broadcast_arrays(
+        np.asarray(T, dtype=np.float64),
+        np.asarray(p, dtype=np.float64),
+    )
+    out = _huang_q_sat_flat(
+        np.ascontiguousarray(T_arr.ravel(), dtype=np.float64),
+        np.ascontiguousarray(p_arr.ravel(), dtype=np.float64),
+        params,
+    )
+    return out.reshape(T_arr.shape)
+
+
+@jit_compile
 def _condensation_kernel(T, q, p, p_int, params):
     nlev, ncol = T.shape
     new_T = T.copy()
@@ -167,19 +212,35 @@ def _condensation_kernel(T, q, p, p_int, params):
 
     for i in prange(ncol):
         col_precip = 0.0
-        for k in range(nlev):
-            q_sat_k, dqsat_dT = _huang_q_sat_and_slope(T[k, i], p[k, i], params)
+        ice = 0.0       # ice falling into the current layer from above, kg m^-2
+        for k in range(nlev - 1, -1, -1):          # top of the column down
+            dp = p_int[k, i] - p_int[k + 1, i]
+            T_k = T[k, i]
+
+            # the ice falling in melts first, cooling the layer no further
+            # than freezing; the layer then condenses at its cooled temperature
+            if ice > 0.0 and T_k > params.T_freeze:
+                melt = min(ice, params.Cpd * (T_k - params.T_freeze) * dp / (params.g * params.Lf))
+                T_k = T_k - params.Lf * params.g * melt / (params.Cpd * dp)
+                ice -= melt
+
+            q_sat_k, dqsat_dT = _huang_q_sat_and_slope(T_k, p[k, i], params)
             if q[k, i] > q_sat_k:
-                f_liq = min(max((T[k, i] - params.T_min) / (params.T_max - params.T_min), 0.0), 1.0)
+                f_liq = min(max((T_k - params.T_min) / (params.T_max - params.T_min), 0.0), 1.0)
                 L = params.Lv + (1.0 - f_liq) * params.Lf
 
                 condensed_q = (q[k, i] - q_sat_k) / (1.0 + L / params.Cpd * dqsat_dT)
                 new_q[k, i] = q[k, i] - condensed_q
-                new_T[k, i] = T[k, i] + L / params.Cpd * condensed_q
+                T_k = T_k + L / params.Cpd * condensed_q
 
-                dp = p_int[k, i] - p_int[k + 1, i]
-                col_precip += condensed_q * dp / params.g
+                condensed = condensed_q * dp / params.g
+                col_precip += condensed
+                ice += (1.0 - f_liq) * condensed
+            new_T[k, i] = T_k
 
+        if ice > 0.0:   # still frozen at the ground: the lowest layer melts it
+            dp = p_int[0, i] - p_int[1, i]
+            new_T[0, i] = new_T[0, i] - params.Lf * params.g * ice / (params.Cpd * dp)
         precip[i] = col_precip
 
     return new_T, new_q, precip

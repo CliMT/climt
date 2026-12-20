@@ -66,7 +66,7 @@ thousands of in-browser steps spinning up. `_tour/states.py` loads them;
 
 | | dry (page 11) | moist (page 12) |
 |---|---|---|
-| components | Cork LW, SlabSurface, SimpleBoundaryLayer, DryConvectiveAdjustment | + EmanuelConvectionPython, SurfaceHumidity, GridScaleCondensation |
+| components | Cork LW, SlabSurface, SimpleBoundaryLayer, DryConvectiveAdjustment | + EmanuelConvectionPython, SurfaceHumidity, HuangCondensation |
 | water vapour | none — a CO₂-only atmosphere | evolves, supplied by the surface |
 | surface humidity | 0 | saturated at the surface's own temperature, every step (`stepping.SurfaceHumidity(1.0)`, page 9) |
 | LW table | `earth_low_res_lw` (14 bands) | `earth_low_res_lw` |
@@ -105,8 +105,9 @@ about 0.05 K a month, and 1000 steps at 5 min is 3.5 days. Second, it never
 reaches TOA = 0. It settles with a steady imbalance of about −0.55 W m⁻² that
 no amount of stepping removes. About half of it is `DryConvectiveAdjustment`,
 which conserves enthalpy with a moist heat capacity while the rest of the stack
-counts dry air's: +0.23 W m⁻² of the source, against +0.26 from
-`EmanuelConvectionPython` (`scripts/experiments/tour_page12_measurements.py
+counts dry air's: +0.23 W m⁻² of the source, against +0.24 from
+`EmanuelConvectionPython` and +0.01 from `HuangCondensation`
+(`scripts/experiments/tour_page12_measurements.py
 energy`; page 12 explains it). So the moist gate works on trends over 60-day
 (17 280-step) windows. The mean surface temperature and the mean TOA must each
 match the previous window's, to 0.01 K and 0.1 W m⁻², and the mean TOA must be
@@ -134,14 +135,18 @@ Earth table, which make moist air less opaque: the moist column moved from
 2026-12-18 both moist files were regenerated once more, after commit 77ac67c7
 made the Fortran Emanuel initialisation honour the profile's constants (c_p
 1005.7 → 1004.64, L_v 2.500e6 → 2.501e6, among others). The base came back at
-278.06 K (337 450 steps), within 0.01 K of where it was.
+278.06 K (337 450 steps), within 0.01 K of where it was. On 2026-12-20 both
+moist files were regenerated again after the tour switched from Bolton
+liquid-only condensation to `HuangCondensation` (mixed-phase saturation,
+Huang 2018): the base came back at 277.98 K (327 200 steps, settled TOA
+−0.564 W m⁻²).
 
 ### `rce_moist_2xco2_equilibrium.npz` — page 12's 2×CO₂, run offline
 
 `rce_moist_equilibrium.npz` with CO₂ doubled to 660 ppm and re-converged under
 the same gate, same components, same 5 min timestep. Page 12 loads it beside
-the base state rather than running the experiment. It took 201 800 steps
-(≈ 701 simulated days), and at the ~0.16 s a step the moist column costs in
+the base state rather than running the experiment. It took 200 250 steps
+(≈ 695 simulated days), and at the ~0.16 s a step the moist column costs in
 the browser that is about nine hours. Page 11's dry 2×CO₂ still runs live:
 1000 steps at 12 h, about two minutes.
 
@@ -154,10 +159,10 @@ stamp against the shipped base. Regenerating the base without this file then
 fails a test instead of quietly changing the number page 12 quotes.
 
 **The warming.** Stepped on for 60 000 steps, the base settles at
-278.04 K (TOA −0.52) and the 2×CO₂ state at 280.17 K (TOA −0.41), within 0.02 K
-of their files. **Page 12 quotes the settled difference, +2.13 K,** beside the
-file difference, +2.10 K, the 30-day difference, +2.10 K, and the gates'
-window difference, +2.09 K, and calls it about +2.1 K per doubling. They agree
+277.97 K (TOA −0.52) and the 2×CO₂ state at 280.01 K (TOA −0.40), within 0.02 K
+of their files. **Page 12 quotes the settled difference, +2.04 K,** beside the
+file difference, +2.01 K, the 30-day difference, +2.02 K, and the gates'
+window difference, +2.00 K, and calls it about +2.0 K per doubling. They agree
 to 0.04 K; the old fixed-humidity files did not,
 because the old gate stopped them wherever TOA first crossed ±0.5.
 `scripts/experiments/tour_rce_shipped_remeasure.py settle-moist` reproduces it.

@@ -10,7 +10,8 @@ supersaturated with respect to water, the excess vapour condenses, releases
 latent heat, and is assumed to fall out immediately as precipitation. It is the
 grid-scale complement to a convective scheme — it removes the supersaturation
 that resolved ascent produces on the model grid, rather than sub-grid
-convective plumes.
+convective plumes. CliMT's examples and modelling tour use `HuangCondensation`;
+this component computes saturation over liquid water only.
 
 ## Physics
 
