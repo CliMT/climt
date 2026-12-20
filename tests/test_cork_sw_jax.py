@@ -184,6 +184,11 @@ def test_jit_matches_eager(planet_name):
         ("parmentier", "optics"),
         ("diag1", "diagnostics_level"),
         ("non_premixed", "pre-mixed"),
+        ("multi_gas", "single-gas"),
+        ("esft", "additive"),
+        ("seven_d", "5- or 6-dimensional"),
+        ("missing_h2o_grid", "H2O"),
+        ("continuum", "continuum_kappa"),
     ],
 )
 def test_refusals(case, word):
@@ -193,10 +198,23 @@ def test_refusals(case, word):
         comp = CorkShortwaveRadiation(
             optics="correlated_k", table="earth_low_res_sw", diagnostics_level=1
         )
-    elif case == "non_premixed":
+    else:
         comp = CorkShortwaveRadiation(optics="correlated_k", table="earth_low_res_sw")
-        comp._premixed_bg = False
-        comp._fully_premixed = False
+        if case == "non_premixed":
+            comp._premixed_bg = False
+            comp._fully_premixed = False
+        elif case == "multi_gas":
+            comp._table = dict(comp._table, k_coefficients=np.zeros((2, 2, 2, 2, 2, 2)))
+        elif case == "esft":
+            comp._table = dict(comp._table, overlap_method=np.array("esft"))
+        elif case == "seven_d":
+            comp._table = dict(comp._table, k_coefficients=np.zeros((1, 2, 2, 2, 2, 2, 2)))
+        elif case == "missing_h2o_grid":
+            table = dict(comp._table)
+            del table["h2o_vmr_grid"]
+            comp._table = table
+        elif case == "continuum":
+            comp._table = dict(comp._table, continuum_kappa=np.ones((3, 2, 2, 2)))
 
     with pytest.raises(NotImplementedError, match=word) as info:
         comp.array_call({"T": jnp.ones((10, 2))})

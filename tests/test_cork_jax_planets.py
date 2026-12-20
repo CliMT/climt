@@ -142,6 +142,24 @@ def test_out_of_range_state_clamps_like_numpy():
         np.testing.assert_allclose(np.asarray(tau_jx), tau_np, rtol=1e-10, atol=1e-12)
 
 
+def test_out_of_range_array_call_clamps_like_numpy():
+    with planet("trappist1e"):
+        comp, s_np = _make_lw_state("trappist1e", as_jax=False)
+        s_np["T"] = s_np["T"].copy()
+        s_np["T"][-1, :] = 50.0
+        s_np["h2o"] = s_np["h2o"].copy()
+        s_np["h2o"][0, :] = 0.5
+        s_jx = {k: jnp.asarray(v) for k, v in s_np.items()}
+
+        tend_np, diag_np = comp.array_call(s_np)
+        tend_jx, diag_jx = comp.array_call(s_jx)
+        np.testing.assert_allclose(np.asarray(tend_jx["T"]), tend_np["T"], rtol=1e-6, atol=1e-9)
+        for key in diag_np:
+            np.testing.assert_allclose(
+                np.asarray(diag_jx[key]), diag_np[key], rtol=1e-6, atol=1e-6, err_msg=key
+            )
+
+
 def _make_lw_state(planet_name, as_jax):
     comp = CorkLongwaveRadiation(optics="correlated_k", table=CORK_TABLES[planet_name][0])
     col = planet_column(planet_name)

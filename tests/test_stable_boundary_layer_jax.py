@@ -88,10 +88,11 @@ def test_parity_all_options(planet_name, surface_fluxes, diffuse, stable_functio
             )
 
 
-def test_neutral_calm_column_has_finite_gradient():
+@pytest.mark.parametrize("stable_function", ("long_tail", "louis1979"))
+def test_neutral_calm_column_has_finite_gradient(stable_function):
     assert callable(stable_boundary_layer_jax)
     with planet("earth"):
-        comp = StableBoundaryLayer()
+        comp = StableBoundaryLayer(stable_function=stable_function)
         col = planet_column("earth", ncol=2)
         p = col["air_pressure"]
         ps = col["surface_air_pressure"]
@@ -117,18 +118,15 @@ def test_neutral_calm_column_has_finite_gradient():
             "surface_specific_humidity": jnp.zeros_like(Ts),
         }
 
-        def loss_T(T_arr):
-            _, out = comp.array_call({**s_jx, "air_temperature": T_arr}, TIMESTEP)
-            return jnp.sum(out["air_temperature"] ** 2)
+        def loss_for(key):
+            def _loss(val):
+                _, out = comp.array_call({**s_jx, key: val}, TIMESTEP)
+                return jnp.sum(out["air_temperature"] ** 2)
+            return _loss
 
-        def loss_Ts(Ts_arr):
-            _, out = comp.array_call({**s_jx, "surface_temperature": Ts_arr}, TIMESTEP)
-            return jnp.sum(out["air_temperature"] ** 2)
-
-        gT = np.asarray(jax.grad(loss_T)(s_jx["air_temperature"]))
-        gTs = np.asarray(jax.grad(loss_Ts)(s_jx["surface_temperature"]))
-        assert np.all(np.isfinite(gT))
-        assert np.all(np.isfinite(gTs))
+        for key in ("air_temperature", "surface_temperature", "eastward_wind", "northward_wind"):
+            grad = np.asarray(jax.grad(loss_for(key))(s_jx[key]))
+            assert np.all(np.isfinite(grad)), f"{stable_function}: non-finite grad wrt {key}"
 
 
 def test_sensible_flux_gradient_matches_finite_difference():
