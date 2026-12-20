@@ -83,14 +83,14 @@ def planet_column(name, nlev=20, ncol=3, seed=0):
     }
 
 
-def emanuel_case(nlev=30, ncol=1, profile="unstable", as_jax=True):
+def emanuel_case(nlev=30, ncol=1, profile="unstable", as_jax=True, p_surf_in_Pa=101325.0):
     """Return (component, state, timestep): an EmanuelConvectionPython, the
     array_call state dictionary (pressures in hPa, arrays (nlev, ncol)), and
     timedelta(minutes=15). profile is 'moist', 'dry', 'unstable' (as in
-    tests/test_emanuel_jax_parity.py) or 'stable' (isothermal 250 K,
-    specific humidity 1e-6)."""
+    tests/test_emanuel_jax_parity.py), 'stable' (isothermal 250 K, specific
+    humidity 1e-6) or 'titan' (for use inside ``planet('titan')``)."""
     component = EmanuelConvectionPython()
-    grid = get_grid(nx=ncol, ny=1, nz=nlev, p_surf_in_Pa=101325.0)
+    grid = get_grid(nx=ncol, ny=1, nz=nlev, p_surf_in_Pa=p_surf_in_Pa)
     sympl_state = get_default_state([component], grid_state=grid)
 
     if profile == "moist":
@@ -108,6 +108,11 @@ def emanuel_case(nlev=30, ncol=1, profile="unstable", as_jax=True):
     elif profile == "stable":
         sympl_state["air_temperature"].values[:] = 250.0
         q = np.full_like(sympl_state["specific_humidity"].values, 1e-6)
+    elif profile == "titan":
+        for i in range(nlev):
+            sympl_state["air_temperature"].values[i, :, :] = max(93.5 - 1.2 * i, 70.0)
+        q = np.full_like(sympl_state["specific_humidity"].values, 1e-4)
+        q[0:8, :, :] = 0.03
     else:
         raise ValueError(f"Unknown Emanuel test profile: {profile!r}")
 

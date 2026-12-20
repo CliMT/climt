@@ -155,6 +155,19 @@ def test_pure_slab_parity():
         assert np.all(diags[k] == 0), k
 
 
+def test_freezing_floor_parity():
+    grid = _grid()
+    ts, td, forcing = _random_fields(grid, seed=3)
+    # 4 x 4 sea block (land is at rows 5..7, cols 10..12 in north-first -> rows 8..10 in ocean order).
+    ts[0:4, 0:4] = 265.0
+    td[0:4, 0:4] = 265.0
+    assert np.all(grid.sea[0:4, 0:4] == 1.0)
+    _, _, diags = _assert_steps_match(
+        grid, PURE_SLAB._replace(minimum_temperature=271.35), ts, td, forcing
+    )
+    assert diags["floor"].max() > 0.0
+
+
 def test_non_finite_land_values_do_not_leak():
     """NaN on land in every input: land keeps its NaN, sea and diagnostics stay finite."""
     grid = _grid()
@@ -386,7 +399,7 @@ def test_component_jax_dispatch_refuses_unstable_substep():
 
 def _one_hour_loss(grid, ts, td, forcing):
     from climt._components.codron_ocean.kernels_jax import (
-        _GridArrays, _ocean_step, split_parameters)
+        _ocean_step, split_parameters)
     jgrid = grid_to_jax_arrays(grid)
     switches, numbers = split_parameters(CASE_7B)
     area = jnp.asarray(grid.area)
