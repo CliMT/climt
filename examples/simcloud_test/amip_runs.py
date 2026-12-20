@@ -785,6 +785,18 @@ def build_simcloud(qcl_val=None):
     return SimCloud() if qcl_val is None else SimCloud(qcl_val=qcl_val)
 
 
+def condensation_component(clouds, condensation):
+    """Return the grid-scale condensation component for `clouds` and `condensation`."""
+    if clouds == 'simcloud':
+        # 'huang' (default): HuangCondensation, the mixed-phase saturation SimCloud uses
+        # for its relative humidity; 'bolton': GridScaleCondensation, liquid-only (for old runs)
+        return {'bolton': GridScaleCondensation,
+                'huang': HuangCondensation}[condensation or 'huang']()
+    # cover from Sundqvist itself, or left to GrundnerCloudCover so that
+    # two components never write the same field
+    return SundqvistCondensation(output_cloud_fraction=(clouds == 'sundqvist'))
+
+
 def build_components(nx, ny, radiation, condensation, convection_min_layer, damped_levels, damping_days,
                      clouds='simcloud', saver=None):
     """The GFS dycore with the physics for `radiation` ('rrtmg' or 'grey') and
@@ -823,15 +835,7 @@ def build_components(nx, ny, radiation, condensation, convection_min_layer, damp
     else:
         radiation_components = [TransparentShortwave(GREY_ALBEDO_VALUES), OpticalDepth(), GrayLongwaveRadiation()]
 
-    if clouds == 'simcloud':
-        # 'bolton': GridScaleCondensation, saturation over liquid; 'huang': HuangCondensation,
-        # the same mixed-phase saturation SimCloud uses for its relative humidity
-        condensation_scheme = {'bolton': GridScaleCondensation,
-                               'huang': HuangCondensation}[condensation or 'bolton']()
-    else:
-        # cover from Sundqvist itself, or left to GrundnerCloudCover so that
-        # two components never write the same field
-        condensation_scheme = SundqvistCondensation(output_cloud_fraction=(clouds == 'sundqvist'))
+    condensation_scheme = condensation_component(clouds, condensation)
 
     components = [
         *radiation_components,
@@ -1427,7 +1431,7 @@ def run(days, nx, ny, radiation='rrtmg', condensation=None, topography='real', r
         print(f"SST from {sst_path}", flush=True)
     coupled = 'deep_ocean_temperature' in ocean_surface.model.input_properties
     surface = build_surface(ocean_surface, radiation)
-    scheme = (condensation or 'bolton') if clouds == 'simcloud' else 'sundqvist'
+    scheme = (condensation or 'huang') if clouds == 'simcloud' else 'sundqvist'
     qcl_val = SIMCLOUD_QCL_VAL if SIMCLOUD_QCL_VAL is not None else SimCloud().qcl_val
     print(f"{radiation} radiation, grid {nx}x{ny}, clouds={clouds}, condensation={scheme}, "
           f"global-mean surface pressure {reference_pressure / 100:.1f} hPa, "
@@ -1574,7 +1578,8 @@ if __name__ == "__main__":
                              "prognostic SundqvistCondensation with its own cover; grundner: the same "
                              "condensate with Grundner et al. (2024) cover. Keep it when using --restart")
     parser.add_argument('--condensation', choices=['bolton', 'huang'], default=None,
-                        help="grid-scale condensation with --clouds simcloud (default bolton); "
+                        help="grid-scale condensation with --clouds simcloud (default huang; "
+                             "bolton reproduces earlier liquid-only runs); "
                              "keep the same one when using --restart")
     parser.add_argument('--topography', choices=['real', 'smoothed', 'spectral', 'flat'], default='real',
                         help="surface height for a fresh start (land/sea mask unchanged); "
