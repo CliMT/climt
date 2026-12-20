@@ -104,7 +104,9 @@ restore themselves bit for bit. The numba column and GCM are sympl loops: the
 script saves the loop's state (`loop_state.pkl`) beside each of the plan's
 checkpoints, and the resumed loop restarts Adams-Bashforth at first order (and
 GFS rebuilds its spectral arrays from the grid), so it continues the run
-without repeating it bit for bit.
+without repeating it bit for bit. In a 2-day Earth CORK test (dt = 30 min,
+restart after day 1) the column's day-2 mean air temperature moved by up to
+2e-3 K; the GCM's (32 x 16) by up to 7e-13 K (round-off).
 
 Draw the 3 × 3 column-vs-GCM comparison figure once the six stores exist:
 

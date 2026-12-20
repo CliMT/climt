@@ -7,13 +7,16 @@ title: "Output plans"
 Everything a run writes is an *analysis*, and the store only receives what
 analyses emit.
 
-An analysis is three functions:
+In outline, an analysis is three functions:
 
 ```
 init(specs)                 -> carry
 update(carry, fields, time) -> carry              # on its sample schedule
 emit(carry, time)           -> (outputs, carry)   # on its emit schedule
 ```
+
+This is the shape, not the exact signatures: device and host analyses each
+have their own (see [Device and host analyses](#device-and-host-analyses)).
 
 A snapshot does nothing in `update`; its `emit` copies the fields. A time mean
 sums in `update`, then divides and resets in `emit`. A global or zonal mean is
@@ -86,8 +89,9 @@ written with its true bounds: time-mean groups carry `time_bnds`, the period
 each value covers, and `n_samples`, the number of steps in it. A short period
 shows up in the data itself.
 
-Each analysis also takes `sample=`, when its `update` runs. The default is
-every step. `TimeMean(["precipitation_rate"], sample=Every(hours=1),
+Each time analysis (`TimeMean`, `TimeMin`, `TimeMax`) and each host analysis
+also takes `sample=`, when its `update` runs. The default is every step.
+`TimeMean(["convective_precipitation_rate"], sample=Every(hours=1),
 emit=Monthly())` averages hourly values.
 
 The period still open when `plan.close()` is called is not written. It goes
@@ -136,9 +140,56 @@ TimeMean(["surface_temperature", toa], emit=Every(days=1), reduce=GlobalMean())
 Use the CF standard name for a derived field where one exists, and never a
 second name for a quantity that already has one.
 
-To write your own device analysis, subclass `climt.io.DeviceAnalysis` and write
-`init`, `update` and `emit` with `xp`. Do not branch in Python on array values:
-the JAX path traces them.
+To write your own device analysis, subclass `climt.io.DeviceAnalysis`. Its
+methods take `xp` (numpy or `jax.numpy`) and differ from a host analysis's:
+
+```python
+from climt._core.compile import ArraySpec
+from climt.io import DeviceAnalysis
+
+
+class TimeVariance(DeviceAnalysis):
+    """Variance of the fields over each period."""
+
+    kind = "time_variance"      # default name: time_variance_<period>[_<transforms>]
+
+    def output_specs(self, specs):
+        # Units, dims and shape of what emit returns, by output name.
+        return {n: ArraySpec(s.units + "^2", s.dims, s.shape)
+                for n, s in self._specs(specs).items()}
+
+    def init(self, specs, xp):
+        carry = {"n": xp.zeros((), dtype=xp.float64)}
+        for n, s in self._specs(specs).items():
+            carry["sum:" + n] = xp.zeros(s.shape, dtype=xp.float64)
+            carry["sq:" + n] = xp.zeros(s.shape, dtype=xp.float64)
+        return carry
+
+    def update(self, carry, fields, xp):
+        new = {"n": carry["n"] + 1}
+        for n, v in self._values(fields, xp).items():
+            new["sum:" + n] = carry["sum:" + n] + v
+            new["sq:" + n] = carry["sq:" + n] + v * v
+        return new
+
+    def emit(self, carry, fields, xp):
+        n = xp.maximum(carry["n"], 1)
+        out = {k[4:]: carry["sq:" + k[4:]] / n - (carry[k] / n) ** 2
+               for k in carry if k.startswith("sum:")}
+        return out, {k: xp.zeros_like(v) for k, v in carry.items()}
+
+
+TimeVariance(["surface_temperature"], emit=Every(days=1), reduce=GlobalMean())
+```
+
+`init(specs, xp)` returns the carry, a dict of arrays. `update(carry, fields,
+xp)` returns the new carry. `emit(carry, fields, xp)` returns the outputs and
+the reset carry. `output_specs(specs)` gives the units, dimensions and shape of
+each output. The base class's `self._specs(specs)` and `self._values(fields,
+xp)` give the specs and values of the analysis's fields after `levels` and
+`reduce`, so a subclass that uses them takes those keywords for free. Set the
+class attribute `kind`, or pass `name=`; otherwise the default name starts with
+`analysis`. Do not branch in Python on array values: the JAX path traces them.
 
 A *host* analysis is Python code that cannot run inside a JAX scan: a tracker,
 a call to an external program. Subclass `climt.io.HostAnalysis`. It runs on a
@@ -249,7 +300,9 @@ same command to continue.
 Through `plan.monitor()`, a checkpoint holds the plan's own carries and commit
 point, not the loop's components. Restoring the loop's state is the script's
 job; the plan checks that the loop restarts at the checkpoint's time. The
-aquaplanet example below does this.
+aquaplanet example below does this. A loop restarted from its saved state
+continues the run but does not repeat it bit for bit: fresh components hold no
+history, so sympl's Adams-Bashforth restarts at first order.
 
 ## Differentiating through a plan
 
