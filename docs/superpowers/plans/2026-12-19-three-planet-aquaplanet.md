@@ -6,7 +6,7 @@
 
 **Architecture:** `examples/aquaplanet/planets.py` holds a table of per-planet settings and the builders (`make_physics`, `make_surface`, `make_state`, `set_instellation`). The physics list contains only TendencyComponents, so the GCM passes it to `GFSDynamicalCore` and the column to `AdamsBashforth`: that one line is the difference between the modes. The slab (`CodronOcean`, transports off) is stepped by `CoupledSurface` after each step in both modes, as in `examples/simcloud_test/amip_runs.py`.
 
-**Tech Stack:** climt (SOCRATES, EmanuelConvectionPython, HuangCondensation, SimCloud, StableBoundaryLayer, CodronOcean, CoupledSurface), sympl, gfs_dynamical_core ≥ 0.3.2, xarray, matplotlib.
+**Tech Stack:** climt (SOCRATES; CORK as a switch in Task 9, EmanuelConvectionPython, HuangCondensation, SimCloud, StableBoundaryLayer, CodronOcean, CoupledSurface), sympl, gfs_dynamical_core ≥ 0.3.2, xarray, matplotlib.
 
 **Spec:** `docs/superpowers/specs/2026-12-19-three-planet-aquaplanet-design.md`
 
@@ -370,6 +370,86 @@ def test_figure_from_minimal_files(tmp_path):
 - [ ] **Step 2: HISTORY entry** under the unreleased section.
 
 - [ ] **Step 3: Commit**
+
+### Task 9: A CORK radiation option (numba reference for the JAX demo)
+
+Joy, 20 Dec. The JAX version of this demo (branch `feature/jax-three-planet`, design `docs/superpowers/specs/2026-12-19-jax-ports-three-planet-design.md` there) runs CORK, clear sky, because SOCRATES is Fortran and has no JAX kernel. So that it can be checked against a numba run, the driver gets a radiation switch. With `cork`, the two SOCRATES entries are replaced by CORK longwave and shortwave; every other component, setting and step stays as it is.
+
+**Files:**
+- Modify: `examples/aquaplanet/planets.py`, `examples/aquaplanet/run.py`, `examples/aquaplanet/run_all.sh`, `examples/aquaplanet/README.md`, `HISTORY.rst`
+- Test: `tests/test_aquaplanet_example.py`
+
+**Interfaces:**
+- Consumes: Tasks 4–6 as built.
+- Produces:
+  - `Planet` gains `cork_lw_table: str` and `cork_sw_table: str`: Earth `earth_low_res_lw` / `earth_low_res_sw`, TRAPPIST-1e `trappist1e_hab1_lw` / `trappist1e_hab1_sw`, Titan `titan_lw` / `titan_sw`. These are the tables the JAX tests use (`CORK_TABLES` in `tests/jax_cases.py` on `feature/jax-three-planet`); keep the two lists the same.
+  - `RADIATION = ("socrates", "cork")`.
+  - `activate(name: str, radiation: str = "socrates") -> Planet`: the SOCRATES file check (and its `TITAN_SOCRATES_DIR` error) runs only for `"socrates"`.
+  - `make_physics(planet: Planet, radiation: str = "socrates") -> list`: for `"cork"`, the first two entries are `UpdateFrequencyWrapper(CorkShortwaveRadiation(optics="correlated_k", table=planet.cork_sw_table), 1 h)` and `UpdateFrequencyWrapper(CorkLongwaveRadiation(optics="correlated_k", table=planet.cork_lw_table), 1 h)`. The rest of the list is the same objects' types in the same order. Any other value raises `ValueError` naming `RADIATION`.
+  - `run(..., radiation: str = "socrates")` and the CLI flag `--radiation {socrates,cork}`. A CORK run writes `{out}/{planet}_{mode}_cork.nc` (SOCRATES keeps `{planet}_{mode}.nc`), with attributes `radiation` and the two table names in place of the spectral files.
+
+**What CORK leaves fixed (write this in the README, and as a netCDF attribute `radiation_note` on CORK runs):**
+- **Titan's methane has a fixed radiative effect.** `titan_lw` and `titan_sw` are premixed for 95 % N₂ + 5 % CH₄ (see `climt/_data/cork/correlated_k/MANIFEST.md`) and have no methane axis. `radiative_methane` still sets `mole_fraction_of_methane_in_air` from the tracer each step, but CORK does not read it, so methane that evaporates, condenses or rains out changes nothing in the radiation. In the SOCRATES run it does.
+- **TRAPPIST-1e's CO₂ is fixed** by the `trappist1e_hab1` tables, which have an H₂O axis but no CO₂ axis.
+- **Clear sky on every planet.** SimCloud still runs and writes its cloud fraction, but nothing turns cloud water into CORK's band optics, so clouds have no radiative effect. Compare with SOCRATES runs knowing that their clouds do.
+
+- [ ] **Step 1: Write the failing tests**
+
+```python
+@pytest.mark.parametrize("planet", list(PLANETS))
+def test_cork_swaps_only_the_radiation(planet):
+    p = activate(planet, radiation="cork")
+    soc = [type(getattr(c, "component", c)).__name__ for c in make_physics(activate(planet))]
+    cork = [type(getattr(c, "component", c)).__name__ for c in make_physics(p, radiation="cork")]
+    assert cork[:2] == ["CorkShortwaveRadiation", "CorkLongwaveRadiation"]
+    assert cork[2:] == soc[2:]
+
+def test_unknown_radiation_is_refused():
+    with pytest.raises(ValueError, match="socrates"):
+        make_physics(activate("earth"), radiation="rrtmg")
+
+def test_cork_titan_needs_no_socrates_files(monkeypatch, tmp_path):
+    monkeypatch.setenv("TITAN_SOCRATES_DIR", str(tmp_path))
+    activate("titan", radiation="cork")   # no FileNotFoundError
+
+def test_cork_titan_radiation_ignores_methane():
+    # Titan column state (make_state with radiation="cork"); one call of the bare
+    # CorkLongwaveRadiation and CorkShortwaveRadiation; double
+    # mole_fraction_of_methane_in_air everywhere; call again:
+    # both heating rates unchanged (rtol 1e-12). Pins the note above: if this fails,
+    # CORK has started reading methane and the note is wrong.
+
+def test_cork_trappist_night_side_gets_no_shortwave_heating():
+    # as test_trappist_night_side_gets_no_shortwave_heating, with CorkShortwaveRadiation
+
+@pytest.mark.parametrize("planet", list(PLANETS))
+def test_cork_column_day(planet, tmp_path):
+    path = run(planet, "column", days=1, dt_minutes=30, out=str(tmp_path), radiation="cork")
+    assert path.endswith(f"{planet}_column_cork.nc")
+    ds = xr.open_dataset(path)
+    assert ds.attrs["radiation"] == "cork" and "radiation_note" in ds.attrs
+    assert np.isfinite(ds["air_temperature"]).all()
+```
+
+- [ ] **Step 2: Run to verify they fail**
+
+Run: `conda run -n climt-dev python -m pytest -q tests/test_aquaplanet_example.py -k cork`
+Expected: FAIL (`radiation` is not a keyword yet).
+
+- [ ] **Step 3: Implement the switch in `planets.py` and `run.py`**
+
+If a numba CORK component refuses a planet's table layout or state, stop and report it with the error: the JAX branch's parity tests (`tests/test_cork_jax_planets.py`, `tests/test_cork_sw_jax.py` on `feature/jax-three-planet`) run the numba CORK on all three planets' tables, so a refusal here is a finding, not something to work around.
+
+- [ ] **Step 4: Run the tests; then one GCM day per planet with CORK by hand**
+
+Run: `conda run -n climt-dev python -m pytest -q tests/test_aquaplanet_example.py` (all of it, SOCRATES tests included), then `conda run -n climt-dev python examples/aquaplanet/run.py --planet trappist1e --mode gcm --days 1 --dt 30 --radiation cork --out debug_data/aquaplanet/smoke` (and earth, titan).
+Expected: all pass; each GCM day writes its `_cork.nc` with finite winds.
+
+- [ ] **Step 5: Production runs**
+
+Add the six CORK runs to `run_all.sh` after the six SOCRATES runs, same time step and length per planet as Task 6 chose. If the twelve no longer fit in about 24 h, run the CORK six as a second batch rather than shortening anything. In the Log below, record per planet and mode the last-10 %-mean surface temperature and TOA net flux of both radiation schemes and their difference. Do not explain the differences; Joy decides what to make of them.
+
+- [ ] **Step 6: README section "CORK instead of SOCRATES"** (why it exists, the flag, the three fixed things above, the table names) and a HISTORY line. Commit.
 
 ---
 
