@@ -15,6 +15,7 @@ class CondensationParams(NamedTuple):
     T_min: float
     T_max: float
     epsilon: float
+    T_freeze: float = 273.15   # falling ice melts in air warmer than this (K)
 
 
 class HuangCondensation(Stepper):
@@ -28,6 +29,16 @@ class HuangCondensation(Stepper):
     plus fusion for the ice part), and the condensate falls out immediately
     as precipitation. Between T_min and T_max the liquid share of the
     condensate goes linearly from 0 to 1, as in SimCloud.
+
+    The ice melts on its way down. Each layer warmer than the freezing
+    temperature melts as much of the falling ice as it can without cooling
+    below that temperature, and pays the latent heat of fusion, before it
+    condenses its own excess vapour (so the cooling cannot leave it
+    supersaturated). Ice that is
+    still frozen at the bottom of the column is melted by the lowest layer,
+    standing in for the surface. Every kilogram of precipitation therefore
+    leaves the column as liquid, and the column gains exactly ``Lv`` times the
+    precipitation, the heat that evaporation took from the surface.
     """
 
     input_properties = {
@@ -77,6 +88,7 @@ class HuangCondensation(Stepper):
             T_min=float(sc.T_min),
             T_max=float(sc.T_max),
             epsilon=float(sc.epsilon),
+            T_freeze=float(get_constant("freezing_temperature_of_liquid_phase", "degK")),
         )
 
     def array_call(self, state, timestep):
@@ -141,19 +153,35 @@ def _condensation_kernel(T, q, p, p_int, params):
 
     for i in prange(ncol):
         col_precip = 0.0
-        for k in range(nlev):
-            q_sat_k, dqsat_dT = _huang_q_sat_and_slope(T[k, i], p[k, i], params)
+        ice = 0.0       # ice falling into the current layer from above, kg m^-2
+        for k in range(nlev - 1, -1, -1):          # top of the column down
+            dp = p_int[k, i] - p_int[k + 1, i]
+            T_k = T[k, i]
+
+            # the ice falling in melts first, cooling the layer no further
+            # than freezing; the layer then condenses at its cooled temperature
+            if ice > 0.0 and T_k > params.T_freeze:
+                melt = min(ice, params.Cpd * (T_k - params.T_freeze) * dp / (params.g * params.Lf))
+                T_k = T_k - params.Lf * params.g * melt / (params.Cpd * dp)
+                ice -= melt
+
+            q_sat_k, dqsat_dT = _huang_q_sat_and_slope(T_k, p[k, i], params)
             if q[k, i] > q_sat_k:
-                f_liq = min(max((T[k, i] - params.T_min) / (params.T_max - params.T_min), 0.0), 1.0)
+                f_liq = min(max((T_k - params.T_min) / (params.T_max - params.T_min), 0.0), 1.0)
                 L = params.Lv + (1.0 - f_liq) * params.Lf
 
                 condensed_q = (q[k, i] - q_sat_k) / (1.0 + L / params.Cpd * dqsat_dT)
                 new_q[k, i] = q[k, i] - condensed_q
-                new_T[k, i] = T[k, i] + L / params.Cpd * condensed_q
+                T_k = T_k + L / params.Cpd * condensed_q
 
-                dp = p_int[k, i] - p_int[k + 1, i]
-                col_precip += condensed_q * dp / params.g
+                condensed = condensed_q * dp / params.g
+                col_precip += condensed
+                ice += (1.0 - f_liq) * condensed
+            new_T[k, i] = T_k
 
+        if ice > 0.0:   # still frozen at the ground: the lowest layer melts it
+            dp = p_int[0, i] - p_int[1, i]
+            new_T[0, i] = new_T[0, i] - params.Lf * params.g * ice / (params.Cpd * dp)
         precip[i] = col_precip
 
     return new_T, new_q, precip

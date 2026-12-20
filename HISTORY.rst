@@ -5,6 +5,12 @@ History
 Unreleased
 ----------
 
+* **Fixed** — ``HuangCondensation`` melts the ice it rains out: each layer
+  warmer than freezing melts what it can on the way down, and the lowest layer
+  melts the rest. It released the latent heat of fusion for the ice share but
+  never took it back, so a column that made ice gained energy. Runs with
+  ``amip_runs.py --condensation huang`` (now the default) made before this fix
+  had that spurious heat source.
 * **New feature** — ``SimCloud`` has a JAX kernel (``simcloud_jax``), selected
   when the state holds ``jax.Array`` values (64-bit required). It agrees with the
   NumPy reference ``simcloud_core`` to 1e-12 (relative for ``q_sat`` above 1 kg/kg), stratocumulus levels included. Its
