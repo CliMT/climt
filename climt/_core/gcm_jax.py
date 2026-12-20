@@ -254,7 +254,7 @@ def _build_gfs_plans(specs, gfs_specs, tendency_keys, tracer_names, backend):
         )
         gfs_spec = gfs_specs[name]
         to_spec = ArraySpec(
-            gfs_spec.units + " s^-1", gfs_spec.dims, gfs_spec.shape
+            tendency_units(gfs_spec.units), gfs_spec.dims, gfs_spec.shape
         )
         tend_plans[name] = build_array_plan(
             name, from_spec, to_spec, backend, error_prefix="build_gcm"
@@ -557,11 +557,26 @@ def build_jax_gcm(
     _check_duplicate_diagnostics(all_entries)
 
     spectral_names = set(_GFS_BASE_TEND_NAMES) | set(tracer_names)
+    gfs_pressure_names = {"air_pressure", "air_pressure_on_interface_levels"}
+    gfs_owned_diag_names = spectral_names | gfs_pressure_names
     for entry in all_entries:
-        bad = set(entry.compiled.diagnostics).intersection(spectral_names)
+        bad = set(entry.compiled.diagnostics).intersection(gfs_owned_diag_names)
         if bad:
             raise CompileError(
-                "{}: may not emit {} as diagnostics; these are stepped spectrally by GFS".format(
+                "{}: may not emit {} as diagnostics; these are owned by GFS "
+                "(stepped spectrally or diagnosed from surface_air_pressure)".format(
+                    entry.label, ", ".join(sorted(bad))
+                )
+            )
+    for entry in tendency_cs:
+        emitted = (
+            entry.compiled.outputs if entry.time_differenced else entry.compiled.tendencies
+        )
+        bad = set(emitted).intersection(gfs_pressure_names)
+        if bad:
+            raise CompileError(
+                "{}: may not emit tendencies for {}; these are diagnosed from "
+                "surface_air_pressure by GFS".format(
                     entry.label, ", ".join(sorted(bad))
                 )
             )

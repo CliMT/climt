@@ -288,3 +288,86 @@ def test_dycore_kwargs_forwarded():
         assert setup.zero_negative_moisture is False
         dmp = np.asarray(setup.stepper_config.dmp_prof)
         assert np.any(dmp[-3:] > 0.0)
+
+
+@pytest.mark.jax
+@pytest.mark.parametrize("field,dims", [
+    ("air_pressure", ["mid_levels", "lat", "lon"]),
+    ("air_pressure_on_interface_levels", ["interface_levels", "lat", "lon"]),
+])
+def test_gfs_pressure_tendency_refused(field, dims):
+    class PressureTendency(sympl.TendencyComponent):
+        input_properties = {field: {"dims": dims, "units": "Pa"}}
+        tendency_properties = {field: {"dims": dims, "units": "Pa s^-1"}}
+        diagnostic_properties = {}
+
+        def array_call(self, state):
+            return {field: np.zeros_like(state[field])}, {}
+
+    with planet_context("earth"):
+        state = _gcm_state("earth", {}, nx=31, ny=16, nz=10)
+        with pytest.raises(CompileError, match=f"PressureTendency.*{field}"):
+            climt.build_gcm(
+                state,
+                timestep=timedelta(minutes=30),
+                tendency_components=[PressureTendency()],
+            )
+
+
+@pytest.mark.jax
+@pytest.mark.parametrize("field,dims", [
+    ("air_pressure", ["mid_levels", "lat", "lon"]),
+    ("air_pressure_on_interface_levels", ["interface_levels", "lat", "lon"]),
+])
+def test_gfs_pressure_diagnostic_refused(field, dims):
+    class PressureDiagnostic(sympl.DiagnosticComponent):
+        input_properties = {"surface_air_pressure": {"dims": ["lat", "lon"], "units": "Pa"}}
+        diagnostic_properties = {field: {"dims": dims, "units": "Pa"}}
+
+        def array_call(self, state):
+            return {field: state["surface_air_pressure"]}
+
+    with planet_context("earth"):
+        state = _gcm_state("earth", {}, nx=31, ny=16, nz=10)
+        with pytest.raises(CompileError, match=f"PressureDiagnostic.*{field}"):
+            climt.build_gcm(
+                state,
+                timestep=timedelta(minutes=30),
+                diagnostic_components=[PressureDiagnostic()],
+            )
+
+
+@pytest.mark.jax
+def test_gfs_tendency_plans_use_tendency_units():
+    from climt._core.compile import ArraySpec
+    from climt._core.gcm_jax import _build_gfs_plans, _gfs_field_specs
+
+    n_lev, n_lat, n_lon = 10, 16, 31
+    tracer_names = ("specific_humidity", "passive_tracer")
+    tracer_props = {
+        "specific_humidity": {"units": "kg/kg", "dims": ["mid_levels", "lat", "lon"]},
+        "passive_tracer": {"units": "", "dims": ["mid_levels", "lat", "lon"]},
+    }
+    gfs_specs = _gfs_field_specs(n_lev, n_lat, n_lon, tracer_names, tracer_props)
+    specs = dict(gfs_specs)
+    specs["eastward_wind"] = ArraySpec("m/s", ("mid_levels", "lat", "lon"), (n_lev, n_lat, n_lon))
+    specs["passive_tracer"] = ArraySpec("", ("mid_levels", "lat", "lon"), (n_lev, n_lat, n_lon))
+
+    backend = climt.UnytBackend()
+    sympl.set_backend(backend)
+    _, _, tend_plans = _build_gfs_plans(
+        specs,
+        gfs_specs,
+        ("eastward_wind", "air_temperature", "specific_humidity", "passive_tracer"),
+        tracer_names,
+        backend,
+    )
+    assert set(tend_plans) == {
+        "eastward_wind",
+        "air_temperature",
+        "specific_humidity",
+        "passive_tracer",
+    }
+    sample = np.full((n_lev, n_lat, n_lon), 2.0)
+    np.testing.assert_allclose(tend_plans["passive_tracer"].apply(sample), sample)
+    np.testing.assert_allclose(tend_plans["eastward_wind"].apply(sample), sample)

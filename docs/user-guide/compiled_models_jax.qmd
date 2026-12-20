@@ -366,6 +366,9 @@ as `JaxColumnModel`. Its carry additionally holds the spectral state
 - `dycore`, when given, must be a mapping containing only
   `adiabatic`, `zero_negative_moisture`, `topography_filter_factor`,
   `number_of_damped_levels`, and `damping_timescale`;
-- required GFS fields and registered tracers must be present in `state`, and
+- required GFS fields and registered tracers must be present in `state`;
   components may not emit spectral fields (`eastward_wind`, `northward_wind`,
-  `air_temperature`, `surface_air_pressure`, or tracers) as diagnostics.
+  `air_temperature`, `surface_air_pressure`, or tracers) or GFS-diagnosed
+  pressures (`air_pressure`, `air_pressure_on_interface_levels`) as
+  diagnostics, and may not emit tendencies for `air_pressure` or
+  `air_pressure_on_interface_levels`.
