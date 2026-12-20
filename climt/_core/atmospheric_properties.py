@@ -8,7 +8,7 @@ single session.
 import math
 import os
 
-from sympl import get_constant, set_condensible_name, set_constant
+from sympl import DataArray, get_constant, set_condensible_name, set_constant
 
 from .exceptions import ConstantNotFoundError
 
@@ -126,9 +126,9 @@ def _check_seconds_per_day(raw):
 
 
 def _parse_orbit(raw, constants, path):
-    """Validate [orbit] and return (defined, synchronous)."""
+    """Validate [orbit] and return (defined, synchronous, sync_omega)."""
     if "orbit" not in raw:
-        return False, False
+        return False, False, None
     section = raw["orbit"]
     if not isinstance(section, dict):
         raise ValueError(f"{path}: [orbit] must be a table of orbital constants")
@@ -149,12 +149,33 @@ def _parse_orbit(raw, constants, path):
             "planetary_rotation_rate from orbital_period; "
             "do not also state planetary_rotation_rate"
         )
-    if float(constants["orbital_period"][0]) <= 0.0:
+    period, period_units = constants["orbital_period"]
+    if (
+        isinstance(period, bool)
+        or not isinstance(period, (int, float))
+        or not math.isfinite(period)
+        or period <= 0.0
+    ):
         raise ValueError(
-            f"{path}: [orbit] orbital_period must be positive, "
-            f"got {constants['orbital_period'][0]!r}"
+            f"{path}: [orbit] orbital_period must be a finite positive number, "
+            f"got {period!r}"
         )
-    return True, synchronous
+    try:
+        period_s = float(
+            DataArray(period, attrs={"units": period_units}).to_units("s").values.item()
+        )
+    except Exception as exc:
+        raise ValueError(
+            f"{path}: [orbit] orbital_period units {period_units!r} cannot be "
+            f"converted to 's': {exc}"
+        ) from exc
+    if not math.isfinite(period_s) or period_s <= 0.0:
+        raise ValueError(
+            f"{path}: [orbit] orbital_period must convert to a finite positive "
+            f"number of seconds, got {period_s!r}"
+        )
+    sync_omega = 2.0 * math.pi / period_s if synchronous else None
+    return True, synchronous, sync_omega
 
 
 def _parse_toml(path):
@@ -195,7 +216,7 @@ def load_atmospheric_properties(name_or_path):
     _check_seconds_per_day(raw)
     composition = _parse_composition(raw, path)
     constants = _parse_toml_from_dict(raw)
-    orbit_defined, synchronous = _parse_orbit(raw, constants, path)
+    orbit_defined, synchronous, sync_omega = _parse_orbit(raw, constants, path)
     # Named as sympl names it; a profile that names none has water.
     species = raw.get("condensible", {}).get("species", "water")
 
@@ -225,9 +246,8 @@ def load_atmospheric_properties(name_or_path):
     # Apply new constants, derive synchronous Ω, then point sympl's *_phase aliases at the species.
     for key, (value, units) in constants.items():
         set_constant(key, value, units)
-    if synchronous:
-        period_s = get_constant("orbital_period", "s")
-        set_constant("planetary_rotation_rate", 2.0 * math.pi / period_s, "s^-1")
+    if sync_omega is not None:
+        set_constant("planetary_rotation_rate", sync_omega, "s^-1")
     set_condensible_name(species)
 
 

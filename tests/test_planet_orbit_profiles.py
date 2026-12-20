@@ -4,6 +4,7 @@ import pytest
 from sympl import get_constant
 
 from climt import load_atmospheric_properties, reset_atmospheric_properties
+from climt._core import atmospheric_properties as ap
 from climt._core.atmospheric_properties import (
     active_orbit_defined,
     active_rotation_is_synchronous,
@@ -223,4 +224,95 @@ def test_nested_load_restores_orbit_and_rotation_rate(tmp_path):
     assert active_rotation_is_synchronous() is False
     assert get_constant("planetary_rotation_rate", "s^-1") == pytest.approx(
         7.292e-5, rel=1e-12
+    )
+
+
+@pytest.mark.parametrize(
+    "period_literal",
+    ["nan", "inf", "-inf", "0.0", "-6.1", "true", '"6.1"'],
+)
+def test_invalid_orbital_period_value_is_refused(tmp_path, period_literal):
+    profile = tmp_path / "bad_period.toml"
+    profile.write_text(
+        "[orbit]\n"
+        f'orbital_period = {{ value = {period_literal}, units = "day" }}\n'
+        'obliquity = { value = 0.0, units = "degrees" }\n'
+        'eccentricity = { value = 0.0, units = "dimensionless" }\n'
+        'longitude_of_perihelion = { value = 0.0, units = "degrees" }\n'
+        'solar_longitude_at_epoch = { value = 0.0, units = "degrees" }\n'
+        'subsolar_longitude_at_epoch = { value = 180.0, units = "degrees" }\n'
+        "synchronous_rotation = true\n"
+    )
+    snap_len = len(ap._snapshot_stack)
+    cond_len = len(ap._condensible_stack)
+    comp_len = len(ap._composition_stack)
+    orbit_len = len(ap._orbit_stack)
+    period_before = get_constant("orbital_period", "day")
+    omega_before = get_constant("planetary_rotation_rate", "s^-1")
+
+    with pytest.raises(ValueError) as exc_info:
+        load_atmospheric_properties(str(profile))
+
+    msg = str(exc_info.value)
+    assert str(profile) in msg
+    assert "orbital_period" in msg
+    assert len(ap._snapshot_stack) == snap_len
+    assert len(ap._condensible_stack) == cond_len
+    assert len(ap._composition_stack) == comp_len
+    assert len(ap._orbit_stack) == orbit_len
+    assert active_orbit_defined() is True
+    assert active_rotation_is_synchronous() is False
+    assert get_constant("orbital_period", "day") == pytest.approx(
+        period_before, rel=1e-15, abs=0.0
+    )
+    assert get_constant("planetary_rotation_rate", "s^-1") == pytest.approx(
+        omega_before, rel=1e-15, abs=0.0
+    )
+
+
+@pytest.mark.parametrize("bad_units", ["degrees", "bogus"])
+def test_synchronous_profile_incompatible_period_units_leaves_state_unchanged(
+    tmp_path, bad_units
+):
+    profile = tmp_path / "bad_units.toml"
+    profile.write_text(
+        "[orbit]\n"
+        f'orbital_period = {{ value = 6.1, units = "{bad_units}" }}\n'
+        'obliquity = { value = 12.0, units = "degrees" }\n'
+        'eccentricity = { value = 0.0, units = "dimensionless" }\n'
+        'longitude_of_perihelion = { value = 0.0, units = "degrees" }\n'
+        'solar_longitude_at_epoch = { value = 0.0, units = "degrees" }\n'
+        'subsolar_longitude_at_epoch = { value = 180.0, units = "degrees" }\n'
+        "synchronous_rotation = true\n"
+    )
+    snap_len = len(ap._snapshot_stack)
+    cond_len = len(ap._condensible_stack)
+    comp_len = len(ap._composition_stack)
+    orbit_len = len(ap._orbit_stack)
+    period_before = get_constant("orbital_period", "day")
+    obliquity_before = get_constant("obliquity", "degrees")
+    omega_before = get_constant("planetary_rotation_rate", "s^-1")
+    active_profile_before = dict(ap._active_profile)
+
+    with pytest.raises(ValueError) as exc_info:
+        load_atmospheric_properties(str(profile))
+
+    msg = str(exc_info.value)
+    assert str(profile) in msg
+    assert "orbital_period" in msg
+    assert len(ap._snapshot_stack) == snap_len
+    assert len(ap._condensible_stack) == cond_len
+    assert len(ap._composition_stack) == comp_len
+    assert len(ap._orbit_stack) == orbit_len
+    assert ap._active_profile == active_profile_before
+    assert active_orbit_defined() is True
+    assert active_rotation_is_synchronous() is False
+    assert get_constant("orbital_period", "day") == pytest.approx(
+        period_before, rel=1e-15, abs=0.0
+    )
+    assert get_constant("obliquity", "degrees") == pytest.approx(
+        obliquity_before, rel=1e-15, abs=0.0
+    )
+    assert get_constant("planetary_rotation_rate", "s^-1") == pytest.approx(
+        omega_before, rel=1e-15, abs=0.0
     )
