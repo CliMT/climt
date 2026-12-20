@@ -1,0 +1,413 @@
+"""Tests for build_column_model(..., backend='jax') and JaxColumnModel."""
+
+from datetime import datetime, timedelta
+
+import numpy as np
+import pytest
+import sympl
+
+import climt
+from climt import CompileError, CoupledSurface, Surface
+from tests.column_demo_cases import demo_components, demo_state
+from tests.jax_cases import PLANETS, planet as planet_context
+
+jax = pytest.importorskip("jax")
+jax.config.update("jax_enable_x64", True)
+
+_FLOOR = {
+    "earth": 271.2,
+    "trappist1e": 271.2,
+    "titan": 90.0,
+}
+
+
+@pytest.fixture(autouse=True)
+def dataarray_backend():
+    sympl.set_backend(sympl.DataArrayBackend())
+
+
+def _slab_ocean(planet):
+    return climt.CodronOcean(
+        ekman=False,
+        gent_mcwilliams=False,
+        diffusion=False,
+        convective_adjustment=False,
+        minimum_temperature=_FLOOR[planet],
+    )
+
+
+_RAD_FLUXES = {
+    "earth": {
+        "downwelling_shortwave_flux_in_air": 250.0,
+        "upwelling_shortwave_flux_in_air": 30.0,
+        "downwelling_longwave_flux_in_air": 310.0,
+        "upwelling_longwave_flux_in_air": 360.0,
+    },
+    "trappist1e": {
+        "downwelling_shortwave_flux_in_air": 220.0,
+        "upwelling_shortwave_flux_in_air": 25.0,
+        "downwelling_longwave_flux_in_air": 290.0,
+        "upwelling_longwave_flux_in_air": 350.0,
+    },
+    "titan": {
+        "downwelling_shortwave_flux_in_air": 3.0,
+        "upwelling_shortwave_flux_in_air": 0.5,
+        "downwelling_longwave_flux_in_air": 3.0,
+        "upwelling_longwave_flux_in_air": 4.0,
+    },
+}
+
+
+def _ocean_state(planet, components, start_time=datetime(2000, 1, 1, 0, 0), with_rad=False):
+    state = demo_state(planet, components)
+    state["time"] = start_time
+    ts = float(np.asarray(state["surface_temperature"].values).item())
+    backend = sympl.get_backend()
+    state["deep_ocean_temperature"] = backend.create_quantity(
+        np.full((1, 1), ts - 5.0, dtype=np.float64),
+        name="deep_ocean_temperature",
+        units="degK",
+        dims=("lat", "lon"),
+    )
+    if with_rad:
+        n_int = state["air_pressure_on_interface_levels"].shape[0]
+        for name, val in _RAD_FLUXES[planet].items():
+            state[name] = backend.create_quantity(
+                np.full((n_int, 1, 1), val, dtype=np.float64),
+                name=name,
+                units="W m^-2",
+                dims=("interface_levels", "lat", "lon"),
+            )
+    return state
+
+
+def _make_surface(planet, interval=timedelta(hours=1)):
+    return CoupledSurface([
+        Surface(_slab_ocean(planet), where="sea", fluxes="state", interval=interval),
+    ])
+
+
+# Float64 cancellation in rho_c * H * T / dt (~1.7e7 W m^-2) limits closure
+# diagnostics to ~1e-9 W m^-2 (see tests/test_surface_coupling_raw.py:511).
+_CLOSURE_FIELDS = ("surface_energy_closure_sea", "ocean_mixed_layer_heat_convergence")
+# CORK SW uses atol=1e-9 for per-band heating rates (see tests/test_cork_sw_jax.py:115).
+_CORK_SW_PER_BAND = ("air_temperature_tendency_from_shortwave_per_band",)
+
+
+def _assert_models_match(jax_model, numba_model, rtol, atol=1e-12, field_atols=None):
+    assert jax_model.time == numba_model.time
+    assert jax_model.step_index == numba_model.step_index
+    assert "area_type" not in jax_model.state
+    field_atols = field_atols or {}
+    for name, value in jax_model.state.items():
+        assert isinstance(value, jax.Array), name
+        if np.issubdtype(value.dtype, np.floating):
+            assert value.dtype == np.float64, (name, value.dtype)
+        else:
+            assert value.dtype == numba_model.state[name].dtype, (
+                name, value.dtype, numba_model.state[name].dtype
+            )
+        np.testing.assert_allclose(
+            np.asarray(value),
+            numba_model.state[name],
+            rtol=rtol,
+            atol=field_atols.get(name, atol),
+            err_msg=name,
+        )
+    jax_sympl = jax_model.to_state()
+    numba_sympl = numba_model.to_state()
+    assert jax_sympl["time"] == numba_sympl["time"]
+    assert set(jax_sympl) == set(numba_sympl)
+    np.testing.assert_array_equal(jax_sympl["area_type"].values, numba_sympl["area_type"].values)
+
+
+def _max_rel_diff(jax_model, numba_model):
+    """Max |got - ref| / max(|ref|) over physical fields (excluding closure noise)."""
+    worst = 0.0
+    worst_name = None
+    for name, value in jax_model.state.items():
+        if name in _CLOSURE_FIELDS:
+            continue
+        got = np.asarray(value)
+        ref = np.asarray(numba_model.state[name])
+        scale = float(np.max(np.abs(ref)))
+        if scale > 0.0:
+            rel = float(np.max(np.abs(got - ref)) / scale)
+            if rel > worst:
+                worst = rel
+                worst_name = name
+    return worst, worst_name
+
+
+@pytest.mark.jax
+@pytest.mark.parametrize("planet", PLANETS)
+def test_jax_column_matches_numba_without_cork(planet):
+    # trappist1e without radiative forcing blows up at step 37 under dt=10 min
+    # in the numba reference itself (AB3 + SurfaceSpecificHumidity + SBL drives
+    # q negative); dt=5 min remains stable for 300 steps (25 h, 25 slab steps).
+    timestep = timedelta(minutes=5) if planet == "trappist1e" else timedelta(minutes=10)
+    with planet_context(planet):
+        numba_components = demo_components(planet, cork=False)
+        jax_components = demo_components(planet, cork=False)
+        numba_state = _ocean_state(planet, numba_components, with_rad=True)
+        jax_state = _ocean_state(planet, jax_components, with_rad=True)
+
+        numba_model = climt.build_column_model(
+            numba_state, timestep=timestep, surface=_make_surface(planet),
+            backend="numba", **numba_components,
+        )
+        jax_model = climt.build_column_model(
+            jax_state, timestep=timestep, surface=_make_surface(planet),
+            backend="jax", **jax_components,
+        )
+
+        numba_model.run(300)
+        res = jax_model.run(300, outputs=["surface_temperature", "air_temperature"], output_every=6)
+
+        closure_atols = {name: 1e-9 for name in _CLOSURE_FIELDS}
+        _assert_models_match(
+            jax_model, numba_model, rtol=1e-10, atol=1e-12, field_atols=closure_atols
+        )
+        ds = res.to_xarray()
+        assert ds["surface_temperature"].sizes["time"] == 50
+        assert res.times[-1] == jax_model.time
+
+
+@pytest.mark.jax
+@pytest.mark.parametrize("planet", PLANETS)
+def test_jax_column_matches_numba_with_cork(planet):
+    timestep = timedelta(minutes=10)
+    with planet_context(planet):
+        numba_components = demo_components(planet, cork=True)
+        jax_components = demo_components(planet, cork=True)
+        numba_state = _ocean_state(planet, numba_components)
+        jax_state = _ocean_state(planet, jax_components)
+
+        numba_model = climt.build_column_model(
+            numba_state, timestep=timestep, surface=_make_surface(planet),
+            backend="numba", **numba_components,
+        )
+        jax_model = climt.build_column_model(
+            jax_state, timestep=timestep, surface=_make_surface(planet),
+            backend="jax", **jax_components,
+        )
+
+        field_atols = {name: 1e-9 for name in _CLOSURE_FIELDS + _CORK_SW_PER_BAND}
+        drifts = {}
+        for step in (100, 200, 300):
+            numba_model.run(100)
+            jax_model.run(100, outputs=["surface_temperature"], output_every=10)
+            rel, field = _max_rel_diff(jax_model, numba_model)
+            drifts[step] = (rel, field)
+            _assert_models_match(
+                jax_model, numba_model, rtol=1e-5, atol=1e-12, field_atols=field_atols
+            )
+
+        d100, f100 = drifts[100]
+        d200, f200 = drifts[200]
+        d300, f300 = drifts[300]
+        print(
+            f"CORK drift [{planet}]: "
+            f"step 100={d100:.3e} ({f100}), "
+            f"step 200={d200:.3e} ({f200}), "
+            f"step 300={d300:.3e} ({f300})"
+        )
+        if d100 > 0.0 and d300 > 10.0 * d100:
+            pytest.fail(
+                f"CORK relative diff grew >10x for {planet}: "
+                f"step 100={d100:.3e} ({f100}), "
+                f"step 200={d200:.3e} ({f200}), "
+                f"step 300={d300:.3e} ({f300})"
+            )
+
+
+@pytest.mark.jax
+def test_two_runs_equal_one():
+    timestep = timedelta(minutes=10)
+    with planet_context("earth"):
+        c1 = demo_components("earth", cork=True)
+        c2 = demo_components("earth", cork=True)
+        s1 = _ocean_state("earth", c1)
+        s2 = _ocean_state("earth", c2)
+
+        m1 = climt.build_column_model(
+            s1, timestep=timestep, surface=_make_surface("earth"), backend="jax", **c1,
+        )
+        m2 = climt.build_column_model(
+            s2, timestep=timestep, surface=_make_surface("earth"), backend="jax", **c2,
+        )
+
+        outs = ["air_temperature", "surface_temperature", "surface_energy_closure_sea"]
+        r1a = m1.run(150, outputs=outs, output_every=6)
+        r1b = m1.run(150, outputs=outs, output_every=6)
+        r2 = m2.run(300, outputs=outs, output_every=6)
+
+        assert m1.time == m2.time
+        assert m1.step_index == m2.step_index == 300
+        for name in m1.state:
+            np.testing.assert_allclose(
+                np.asarray(m1.state[name]), np.asarray(m2.state[name]),
+                rtol=0.0, atol=0.0, err_msg=name,
+            )
+        assert r1a.times + r1b.times == r2.times
+        for name in outs:
+            combined = np.concatenate([r1a.arrays[name], r1b.arrays[name]], axis=0)
+            np.testing.assert_allclose(
+                combined, r2.arrays[name], rtol=0.0, atol=0.0, err_msg=name,
+            )
+
+
+@pytest.mark.jax
+def test_start_between_surface_boundaries():
+    timestep = timedelta(minutes=10)
+    start = datetime(2000, 1, 1, 0, 20)
+    with planet_context("earth"):
+        numba_components = demo_components("earth", cork=False)
+        jax_components = demo_components("earth", cork=False)
+        numba_state = _ocean_state("earth", numba_components, start_time=start, with_rad=True)
+        jax_state = _ocean_state("earth", jax_components, start_time=start, with_rad=True)
+
+        numba_model = climt.build_column_model(
+            numba_state, timestep=timestep, surface=_make_surface("earth"),
+            backend="numba", **numba_components,
+        )
+        jax_model = climt.build_column_model(
+            jax_state, timestep=timestep, surface=_make_surface("earth"),
+            backend="jax", **jax_components,
+        )
+
+        initial_ts = np.asarray(jax_model.state["surface_temperature"]).copy()
+        numba_model.run(3)
+        r_pre = jax_model.run(3, outputs=["surface_temperature", "interface_residual"])
+        assert jax_model.time == datetime(2000, 1, 1, 0, 50)
+        np.testing.assert_array_equal(np.asarray(jax_model.state["surface_temperature"]), initial_ts)
+        assert np.all(np.isnan(r_pre.arrays["interface_residual"]))
+        _assert_models_match(jax_model, numba_model, rtol=1e-10, atol=1e-12)
+
+        numba_model.run(1)
+        r_hit = jax_model.run(1, outputs=["surface_temperature", "interface_residual"])
+        assert jax_model.time == datetime(2000, 1, 1, 1, 0)
+        assert not np.array_equal(np.asarray(jax_model.state["surface_temperature"]), initial_ts)
+        assert np.all(np.isfinite(r_hit.arrays["interface_residual"]))
+        _assert_models_match(jax_model, numba_model, rtol=1e-10, atol=1e-12)
+
+        numba_model.run(6)
+        jax_model.run(6, outputs=["surface_temperature", "interface_residual"])
+        assert jax_model.time == datetime(2000, 1, 1, 2, 0)
+        _assert_models_match(jax_model, numba_model, rtol=1e-10, atol=1e-12)
+
+
+@pytest.mark.jax
+def test_params_validation():
+    timestep = timedelta(minutes=10)
+    with planet_context("earth"):
+        components = demo_components("earth", cork=False)
+        state = _ocean_state("earth", components, with_rad=True)
+        model = climt.build_column_model(
+            state, timestep=timestep, surface=_make_surface("earth"),
+            backend="jax", **components,
+        )
+        p = model.params
+        assert set(p) == {
+            "HuangCondensation",
+            "EmanuelConvectionPython",
+            "SimCloud",
+            "StableBoundaryLayer",
+            "CodronOcean",
+        }
+
+        with pytest.raises(ValueError, match="Nope"):
+            model.run(10, params={**p, "Nope": {}}, outputs=["surface_temperature"])
+
+        missing_label = {k: v for k, v in p.items() if k != "CodronOcean"}
+        with pytest.raises(ValueError, match="CodronOcean"):
+            model.run(10, params=missing_label, outputs=["surface_temperature"])
+
+        label = "EmanuelConvectionPython"
+        field = next(iter(p[label]))
+        missing_field = {
+            **p,
+            label: {k: v for k, v in p[label].items() if k != field},
+        }
+        with pytest.raises(ValueError, match=f"{label}.*{field}|{field}.*{label}"):
+            model.run(10, params=missing_field, outputs=["surface_temperature"])
+
+        extra_field = {**p, label: {**p[label], "bogus_param": 1.0}}
+        with pytest.raises(ValueError, match=f"{label}.*bogus_param|bogus_param.*{label}"):
+            model.run(10, params=extra_field, outputs=["surface_temperature"])
+
+
+@pytest.mark.jax
+def test_outputs_required_and_checked():
+    timestep = timedelta(minutes=10)
+    with planet_context("earth"):
+        components = demo_components("earth", cork=False)
+        state = _ocean_state("earth", components, with_rad=True)
+        model = climt.build_column_model(
+            state, timestep=timestep, surface=_make_surface("earth"),
+            backend="jax", **components,
+        )
+        with pytest.raises(ValueError, match="outputs"):
+            model.run(10)
+
+        with pytest.raises(CompileError, match="not_a_field"):
+            model.run(10, outputs=["not_a_field"])
+
+        with pytest.raises(CompileError, match="not_a_field"):
+            model.run_function(10, outputs=["not_a_field"])
+
+
+@pytest.mark.jax
+def test_scenarios_refused_under_jax():
+    timestep = timedelta(minutes=10)
+    with planet_context("earth"):
+        components = demo_components("earth", cork=False)
+        state = _ocean_state("earth", components)
+        scenarios = climt.Scenarios(2, inputs={"surface_temperature": [288.0, 292.0]})
+        with pytest.raises(CompileError, match="jax\\.vmap"):
+            climt.build_column_model(
+                state, timestep=timestep, scenarios=scenarios,
+                backend="jax", **components,
+            )
+
+
+@pytest.mark.jax
+def test_unknown_backend_refused():
+    timestep = timedelta(minutes=10)
+    with planet_context("earth"):
+        components = demo_components("earth", cork=False)
+        state = _ocean_state("earth", components)
+        with pytest.raises(CompileError, match="unknown_backend"):
+            climt.build_column_model(
+                state, timestep=timestep, backend="unknown_backend", **components,
+            )
+
+
+@pytest.mark.jax
+def test_run_function_two_and_three_arg_and_vmap_and_grad():
+    import jax.numpy as jnp
+
+    timestep = timedelta(minutes=10)
+    with planet_context("earth"):
+        components = demo_components("earth", cork=False)
+        state = _ocean_state("earth", components, with_rad=True)
+        model = climt.build_column_model(
+            state, timestep=timestep, surface=_make_surface("earth"),
+            backend="jax", **components,
+        )
+        f = model.run_function(6, outputs=["surface_temperature"], output_every=2)
+        s2, c2, r2 = f(model.state, model.params)
+        s3, c3, r3 = f(model.state, model.params, model.initial_carry())
+        np.testing.assert_allclose(np.asarray(s2["surface_temperature"]),
+                                   np.asarray(s3["surface_temperature"]), rtol=0.0, atol=0.0)
+        np.testing.assert_allclose(np.asarray(r2["surface_temperature"]),
+                                   np.asarray(r3["surface_temperature"]), rtol=0.0, atol=0.0)
+        assert int(c2["step_index"]) == int(c3["step_index"]) == 6
+        assert r2["surface_temperature"].shape == (3, 1, 1)
+
+        def loss(params):
+            _, _, rec = f(model.state, params, model.initial_carry())
+            return jnp.mean(rec["surface_temperature"])
+
+        grad = jax.grad(loss)(model.params)
+        assert np.isfinite(float(grad["CodronOcean"]["mixed_layer_depth"]))
