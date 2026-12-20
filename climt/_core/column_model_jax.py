@@ -558,7 +558,11 @@ class JaxColumnModel(object):
         )
         self._order = int(order)
         self._prescribed = {
-            name: jnp.asarray(val, dtype=jnp.float64)
+            name: (
+                jnp.asarray(val, dtype=jnp.float64)
+                if np.issubdtype(np.asarray(val).dtype, np.floating)
+                else jnp.asarray(val)
+            )
             for name, val in prescribed.items()
             if name in state
         }
@@ -682,7 +686,7 @@ class JaxColumnModel(object):
                 pair, record = jax.lax.scan(chunk_body, pair, None, length=n_samples)
             else:
                 record = {
-                    name: jnp.empty((0,) + specs[name].shape, dtype=jnp.float64)
+                    name: jnp.empty((0,) + specs[name].shape, dtype=state[name].dtype)
                     for name in out_names
                 }
 

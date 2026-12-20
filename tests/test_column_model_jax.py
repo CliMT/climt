@@ -411,3 +411,100 @@ def test_run_function_two_and_three_arg_and_vmap_and_grad():
 
         grad = jax.grad(loss)(model.params)
         assert np.isfinite(float(grad["CodronOcean"]["mixed_layer_depth"]))
+
+        base_depth = model.params["CodronOcean"]["mixed_layer_depth"]
+        depths = [0.5 * base_depth, base_depth, 2.0 * base_depth]
+        param_sets = [
+            {
+                **model.params,
+                "CodronOcean": {**model.params["CodronOcean"], "mixed_layer_depth": d},
+            }
+            for d in depths
+        ]
+        batched_params = jax.tree_util.tree_map(lambda *xs: jnp.stack(xs), *param_sets)
+        carry0 = model.initial_carry()
+        s_batched, c_batched, r_batched = jax.vmap(f, in_axes=(None, 0, None))(
+            model.state, batched_params, carry0
+        )
+        assert s_batched["surface_temperature"].shape == (3, 1, 1)
+        assert r_batched["surface_temperature"].shape == (3, 3, 1, 1)
+        assert np.array_equal(np.asarray(c_batched["step_index"]), np.array([6, 6, 6]))
+
+        singles = [f(model.state, p_i, carry0) for p_i in param_sets]
+        for i, (si, _, ri) in enumerate(singles):
+            np.testing.assert_allclose(
+                np.asarray(s_batched["surface_temperature"][i]),
+                np.asarray(si["surface_temperature"]),
+                rtol=1e-12,
+                atol=0.0,
+            )
+            np.testing.assert_allclose(
+                np.asarray(r_batched["surface_temperature"][i]),
+                np.asarray(ri["surface_temperature"]),
+                rtol=1e-12,
+                atol=0.0,
+            )
+        assert not np.allclose(
+            np.asarray(s_batched["surface_temperature"][0]),
+            np.asarray(s_batched["surface_temperature"][2]),
+            rtol=0.0,
+            atol=1e-12,
+        )
+
+
+@pytest.mark.jax
+def test_non_float64_prescribed_and_empty_record_preserve_dtype():
+    class IntFlagDiagnostic(sympl.DiagnosticComponent):
+        input_properties = {
+            "air_temperature": {"dims": ["mid_levels", "lat", "lon"], "units": "degK"},
+            "flag_index": {"dims": ["lat", "lon"], "units": "dimensionless"},
+        }
+        diagnostic_properties = {
+            "shifted_flag": {
+                "dims": ["lat", "lon"], "units": "dimensionless", "dtype": np.int32,
+            },
+        }
+
+        def array_call(self, s):
+            return {"shifted_flag": s["flag_index"] + 1}
+
+    timestep = timedelta(minutes=10)
+    with planet_context("earth"):
+        diag = IntFlagDiagnostic()
+        backend = sympl.get_backend()
+        state = {
+            "time": datetime(2000, 1, 1, 0, 0),
+            "air_temperature": backend.create_quantity(
+                np.full((5, 1, 1), 280.0, dtype=np.float64),
+                name="air_temperature", units="degK", dims=("mid_levels", "lat", "lon"),
+            ),
+            "flag_index": backend.create_quantity(
+                np.array([[7]], dtype=np.int32),
+                name="flag_index", units="dimensionless", dims=("lat", "lon"),
+            ),
+        }
+        m_int = climt.build_column_model(
+            state, timestep=timestep, diagnostic_components=[diag],
+            prescribed=["flag_index"], backend="jax",
+        )
+        assert m_int._prescribed["flag_index"].dtype == np.int32
+        res_int = m_int.run(4, outputs=["flag_index", "shifted_flag"], output_every=2)
+        assert m_int.state["flag_index"].dtype == np.int32
+        assert res_int.arrays["flag_index"].dtype == np.int32
+        assert int(m_int.state["flag_index"].item()) == 7
+        assert int(m_int.state["shifted_flag"].item()) == 8
+
+        components = demo_components("earth", cork=False)
+        demo_s = _ocean_state("earth", components, with_rad=True)
+        m_demo = climt.build_column_model(
+            demo_s, timestep=timestep, surface=_make_surface("earth"),
+            backend="jax", **components,
+        )
+        res_empty = m_demo.run(
+            2, outputs=["convective_state", "surface_temperature"], output_every=6
+        )
+        assert m_demo.step_index == 2
+        assert res_empty.arrays["convective_state"].shape == (0, 1, 1)
+        assert res_empty.arrays["convective_state"].dtype == np.int32
+        assert res_empty.arrays["surface_temperature"].shape == (0, 1, 1)
+        assert res_empty.arrays["surface_temperature"].dtype == np.float64
