@@ -511,3 +511,71 @@ def test_derived_signature_tells_functions_apart_and_is_stable():
         out.add(subprocess.run([sys.executable, "-c", code], env=env, cwd=root, check=True,
                                capture_output=True, text=True).stdout.strip())
     assert out == {repr(h.signature())}
+
+
+# -- committed output is never deleted or overwritten ------------------------------
+def _store_bytes(root):
+    """Every file of the store (run.json, output.zarr) by relative path."""
+    root = Path(root)
+    files = [root / "run.json"] + sorted(p for p in (root / "output.zarr").rglob("*")
+                                         if p.is_file())
+    return {str(p.relative_to(root)): p.read_bytes() for p in files}
+
+
+def _six_hourly(root, resume=None, extra=()):
+    return OutputPlan(root, [TimeMean(["air_temperature"], emit=Every(hours=6)), *extra],
+                      resume=resume)
+
+
+@pytest.mark.parametrize("resume", [None, "latest"])
+def test_committed_output_without_a_checkpoint_is_refused(tmp_path, resume):
+    # A finished run whose plan had no Checkpoint: there is nothing to resume from.
+    model = cheap_column("numba")
+    first = _six_hourly(tmp_path)
+    model.run_until(START + timedelta(hours=12), outputs=first)
+    first.close()
+    assert not (tmp_path / "checkpoints").exists()
+    before = _store_bytes(tmp_path)
+
+    model = cheap_column("numba")
+    with pytest.raises(ValueError) as info:
+        model.run_until(START + timedelta(days=1), outputs=_six_hourly(tmp_path, resume))
+    message = str(info.value)
+    assert str(tmp_path) in message and "delete" in message
+    assert model.time == START and model.step_index == 0
+    assert _store_bytes(tmp_path) == before
+
+
+@pytest.mark.parametrize("resume", [None, "latest"])
+def test_another_plans_store_is_refused(tmp_path, resume):
+    # An empty commit, but written by a plan with other analyses.
+    other = _six_hourly(tmp_path, extra=[Snapshot(["air_temperature"], emit=Every(hours=6))])
+    cheap_column("numba").run(0, outputs=other)
+    other.close()
+    before = _store_bytes(tmp_path)
+    with pytest.raises(ValueError, match="another plan"):
+        cheap_column("numba").run(12, outputs=_six_hourly(tmp_path, resume))
+    assert _store_bytes(tmp_path) == before
+
+
+@pytest.mark.parametrize("resume", [None, "latest"])
+def test_fresh_start_over_an_empty_commit_clears_leftovers(tmp_path, resume):
+    # An attempt that died before its first commit with data: run.json has no
+    # emits and this plan's signature; a zarr append was never committed.
+    from climt._core.compile import ArraySpec
+    plan = _six_hourly(tmp_path / "run", resume)
+    store = RunStore(tmp_path / "run", plan.signature(), START, "datetime")
+    store.commit()
+    spec = ArraySpec("degK", ("mid_levels", "lat", "lon"), (25, 1, 1))
+    store.append_grids("time_mean_6h", START + timedelta(hours=6), (START, START +
+                       timedelta(hours=6)), {"air_temperature": np.full(spec.shape, -1.0)},
+                       {"air_temperature": spec}, {})
+
+    cheap_column("numba").run_until(START + timedelta(hours=12), outputs=plan)
+    plan.close()
+    reference = _six_hourly(tmp_path / "ref")
+    cheap_column("numba").run_until(START + timedelta(hours=12), outputs=reference)
+    reference.close()
+    got = open_run(tmp_path / "run")["time_mean_6h"]
+    assert got.sizes["time"] == 2 and np.all(got["air_temperature"].values > 0)
+    assert_stores_equal(tmp_path / "run", tmp_path / "ref")

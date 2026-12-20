@@ -180,8 +180,7 @@ class OutputPlan:
         Device analyses (``Snapshot``, ``TimeMean`` ...) and host analyses.
     resume : None, "latest" or path
         Continue from a checkpoint: "latest" (the newest under
-        ``root/checkpoints``; with none there, a fresh run, and any output an
-        earlier attempt left in ``root`` is removed) or the path of a
+        ``root/checkpoints``; with none there, a fresh run) or the path of a
         checkpoint directory or file.  At the first ``bind`` the plan refuses
         (``ValueError``) a checkpoint written by a plan with another signature,
         restores the model (if the builder passes it) and every carry, removes
@@ -195,6 +194,12 @@ class OutputPlan:
 
     Notes
     -----
+    A plan never deletes or overwrites committed output it did not resume
+    from.  A fresh run (``resume=None``, or "latest" with no checkpoint) over a
+    ``root`` whose ``run.json`` has committed emits, or was written by a plan
+    with another signature, raises ``ValueError`` at the first ``bind``; an
+    earlier attempt of the same plan that committed nothing is cleared.
+
     During a builder's ``run`` SIGTERM and SIGINT only set a flag (main thread
     only); at the next cut, after the commit, the plan writes a checkpoint
     (if it has a root, with or without a ``Checkpoint`` entry) and ``run``
@@ -309,6 +314,7 @@ class OutputPlan:
             self.epoch = ckpt["epoch"]
             start_time = ckpt["time"]
         else:
+            clear_leftovers = self._check_fresh_root() if self.root is not None else False
             self.epoch = start_time
         self._timestep = timestep
         self._check_schedules(start_time)
@@ -343,9 +349,9 @@ class OutputPlan:
                                       timedelta(0) if elapsed else start_time,
                                       "elapsed" if elapsed else "datetime")
                 self.store.commit()
-                if self.resume is not None:
-                    # A fresh start of a resumable run: clear an earlier attempt
-                    # that died before its first checkpoint.
+                if clear_leftovers:
+                    # An earlier attempt of this plan that committed nothing:
+                    # remove what it appended without committing.
                     self.store.truncate_to_commit()
         if self.host:
             from climt.io.host import HostWorker
@@ -546,6 +552,35 @@ class OutputPlan:
             ckpt = pickle.load(f)
         ckpt["path"] = path.parent
         return ckpt
+
+    def _check_fresh_root(self):
+        """Refuse to start a fresh run over output this plan did not resume from.
+
+        Returns True when ``root`` holds an earlier attempt of this plan that
+        committed nothing (its leftovers may be cleared), False when there is no
+        store there.  Raises ``ValueError`` for committed output, for another
+        plan's store, and for a zarr store without ``run.json``.
+        """
+        remedy = ("delete it, give the plan a new root, or resume from a checkpoint "
+                  "(resume=\"latest\" finds none here)" if self.resume == "latest" else
+                  "delete it, give the plan a new root, or resume from a checkpoint")
+        run_json = self.root / "run.json"
+        if not run_json.is_file():
+            if (self.root / "output.zarr").exists():
+                raise ValueError(f"{self.root} holds output.zarr but no run.json, so it is "
+                                 f"not known to be this plan's; {remedy}")
+            return False
+        meta = json.loads(run_json.read_text())
+        if meta.get("plan_signature") != repr(self.signature()):
+            raise ValueError(
+                f"{self.root} holds the store of another plan; {remedy}.\n  store:     "
+                f"{meta.get('plan_signature')}\n  this plan: {self.signature()!r}")
+        committed = {g: v["emits"] for g, v in meta.get("groups", {}).items() if v["emits"]}
+        if committed:
+            raise ValueError(
+                f"{self.root} already holds committed output ({committed}) and this plan "
+                f"would overwrite it; {remedy}")
+        return True
 
     def _check_resume(self, ckpt, timestep):
         if ckpt.get("format") != _CKPT_FORMAT:
