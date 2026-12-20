@@ -5,6 +5,24 @@ History
 Unreleased
 ----------
 
+* **Added** — Three-planet aquaplanet suite (``examples/aquaplanet/``) running
+  Earth, Titan, and TRAPPIST-1e (THAI Hab1) in both single-column and T24 GCM
+  modes from one shared component list (SOCRATES radiation, ``HuangCondensation``,
+  ``EmanuelConvectionPython``, ``SimCloud``, ``StableBoundaryLayer``, and a
+  ``CoupledSurface``/``CodronOcean`` slab), plus ``figure.py`` for side-by-side
+  column-vs-GCM comparison.
+* **Added** — Profile ``[composition]`` support in
+  ``load_atmospheric_properties`` / ``reset_atmospheric_properties``
+  (``active_composition()``) so ``get_default_state`` populates gas mole
+  fractions from the active profile without registering state quantities as
+  sympl constants; ``titan.toml`` dry air updated to N2 + 0.1% H2
+  (27.99 g/mol, 297.05 J/kg/K) and ``trappist1e.toml`` populated with THAI Hab1
+  composition.
+* **Fixed** — ``bulk_fluxes``, ``bulk_flux_derivatives``, and ``CodronOcean``
+  follow the active condensible (e.g. Titan's liquid methane density, heat
+  capacity, latent heat, and saturation curve) while keeping water bit-identical;
+  ``SimCloud``'s JAX path refuses non-water condensibles with
+  ``NotImplementedError``.
 * **Added** — ``StableBoundaryLayer``, the boundary layer of Louis (1979) written
   for climt by Shijil Amin (MS thesis, IISER Pune, 2025). Its stability functions
   never reach zero, so a cold surface stays coupled to the air where
