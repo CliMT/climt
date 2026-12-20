@@ -11,25 +11,25 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 import sympl
-from gfs_dynamical_core.jax.pure_step import gfs_setup, gfs_step
+from gfs_dynamical_core.jax.pure_step import gfs_setup, gfs_step, spectral_state_from_grid
 
-from .column_model import _attach_surface_raw, _check_duplicate_diagnostics
+from .column_model import (
+    _attach_surface_raw,
+    _check_duplicate_diagnostics,
+    _collect_initial_raw,
+)
 from .column_model_jax import (
+    _JaxScanModel,
     _build_entry_static_inputs,
     _build_surface_static_inputs,
     _declared_dtypes,
     _update_state,
-    _validate_run_counts,
-    build_run_result,
     collect_tendency_keys,
     extract_jax_params,
     initial_entry_cache,
     run_physics_step,
     run_surface_step,
     split_static_and_traced,
-    to_sympl_state,
-    validate_outputs,
-    validate_params,
 )
 from .compile import ArraySpec, CompileError, build_array_plan, tendency_units
 from .jax_support import require_x64
@@ -113,18 +113,6 @@ def _validate_dycore_options(dycore):
     return dict(dycore)
 
 
-def _extract_state_field(state, name, backend):
-    value = state[name]
-    dims = tuple(backend.get_dims(value))
-    shape = tuple(backend.get_shape(value))
-    units = getattr(value, "attrs", {}).get("units", "")
-    array = np.array(
-        backend.get_array(value, name, units, list(dims), dict(zip(dims, shape))),
-        order="C",
-    )
-    return array, ArraySpec(units=units, dims=dims, shape=shape)
-
-
 def _validate_gl_grid(state, tracer_names, backend):
     required = _GFS_REQUIRED_INPUTS + tracer_names
     missing = [name for name in required if name not in state]
@@ -186,51 +174,6 @@ def _gfs_field_specs(n_lev, n_lat, n_lon, tracer_names, tracer_props):
     return specs
 
 
-def _collect_gcm_raw(all_entries, state, gfs_names, backend):
-    specs = {}
-    raw = {}
-    for entry in all_entries:
-        c = entry.compiled
-        for name, array in c.extract(state).items():
-            if name not in raw:
-                raw[name] = array
-                specs[name] = c.inputs[name]
-    for name in gfs_names:
-        if name not in raw:
-            raw[name], specs[name] = _extract_state_field(state, name, backend)
-    for entry in all_entries:
-        c = entry.compiled
-        if entry.time_differenced:
-            for name, spec in c.outputs.items():
-                if name not in raw:
-                    raw[name] = np.array(
-                        backend.get_array(
-                            state[name],
-                            name,
-                            spec.units,
-                            list(spec.dims),
-                            dict(zip(spec.dims, spec.shape)),
-                        ),
-                        order="C",
-                    )
-                    specs[name] = spec
-            output_specs = list(c.diagnostics.items())
-        else:
-            output_specs = list(c.diagnostics.items()) + list(c.outputs.items())
-        for name, spec in output_specs:
-            if name not in raw:
-                raw[name] = np.zeros(spec.shape)
-                specs[name] = spec
-        for name in c.tendencies:
-            if name not in raw:
-                raise CompileError(
-                    "{}: tendency of {}, which is not in the state".format(
-                        type(entry.component).__name__, name
-                    )
-                )
-    return raw, specs
-
-
 def _build_gfs_plans(specs, gfs_specs, tendency_keys, tracer_names, backend):
     in_plans = {
         name: build_array_plan(
@@ -285,19 +228,12 @@ def _build_gfs_setup_grid(raw_np, in_plans, tracer_names):
     return grid
 
 
-class JaxGCM(object):
+class JaxGCM(_JaxScanModel):
     """A GCM compiled to pure JAX ``lax.scan`` / ``lax.cond`` with GFS dynamics.
 
-    Attributes
-    ----------
-    state : dict
-        Canonical traced JAX arrays (numeric fields only).
-    specs : dict
-        ``{name: ArraySpec}`` covering both traced and static state fields.
-    time : datetime.datetime
-    step_index : int
-    params : dict
-        ``{label: {field: float}}`` extracted from components exposing ``jax_parameters``.
+    See ``_JaxScanModel`` for the attributes and the run methods. The carry
+    holds the dynamics' spectral state; ``run_function``'s function, called
+    without a carry, rebuilds it from the state it is given.
     """
 
     def __init__(
@@ -321,12 +257,7 @@ class JaxGCM(object):
         entry_static_inputs=None,
         surface_static_inputs=None,
     ):
-        self.state = state
-        self._static_raw = static_raw
-        self.specs = specs
-        self.time = time
-        self._timestep = timestep
-        self._dt = float(getattr(timestep.total_seconds(), "value", timestep.total_seconds()))
+        self._init_run_state(state, static_raw, specs, time, timestep, params)
         self._diagnostic_components = list(diagnostic_components)
         self._tendency_components = list(tendency_components)
         self._all_entries = self._diagnostic_components + self._tendency_components
@@ -342,19 +273,31 @@ class JaxGCM(object):
         self._entry_static_inputs = dict(entry_static_inputs or {})
         self._surface_static_inputs = dict(surface_static_inputs or {})
         self._dtypes = _declared_dtypes(self._all_entries)
-        self.params = dict(params or {})
-        self._expected_params = {
-            label: tuple(fields) for label, fields in self.params.items()
-        }
         self._carry = self.initial_carry()
-        self.step_index = 0
-        self._run_fn_cache = {}
 
-    def initial_carry(self):
-        """Return a fresh JAX carry pytree at step 0 with the initial spectral state."""
+    def _spectral_state(self, state):
+        """The dynamics' spectral state of the grid fields in ``state``."""
+        grid = {
+            name: self._gfs_in_plans[name].apply(state[name], xp=jnp)
+            for name in ("eastward_wind", "northward_wind", "air_temperature",
+                         "surface_air_pressure")
+        }
+        grid["tracers"] = jnp.stack(
+            [self._gfs_in_plans[name].apply(state[name], xp=jnp) for name in self._tracer_names],
+            axis=0,
+        )
+        return spectral_state_from_grid(grid, self._gfs_setup)
+
+    def initial_carry(self, state=None):
+        """A fresh carry at step 0.
+
+        Its spectral state is the one of ``state``'s grid fields, or of the
+        state the model was built with if ``state`` is None.
+        """
+        spec_state = self._initial_spec_state if state is None else self._spectral_state(state)
         return {
             "step_index": jnp.asarray(0, dtype=jnp.int32),
-            "spec_state": self._initial_spec_state,
+            "spec_state": spec_state,
             "cached": initial_entry_cache(self._all_entries, self.specs, dtypes=self._dtypes),
             "surface": self._surface.initial_carry(xp=jnp) if self._surface is not None else None,
         }
@@ -438,88 +381,6 @@ class JaxGCM(object):
         }
         return next_state, next_carry
 
-    def run_function(self, n_steps, outputs, output_every=1):
-        """Return a jitted pure ``f(state, params, carry=None) -> (state, carry, record)``."""
-        n_steps, output_every = _validate_run_counts(n_steps, output_every)
-        out_names = validate_outputs(outputs, self.state)
-        n_samples = n_steps // output_every
-        remainder = n_steps % output_every
-        expected_params = self._expected_params
-        specs = self.specs
-
-        @jax.jit
-        def kernel(state, params, carry):
-            def inner_body(pair, _):
-                st, cy = pair
-                return self._step(st, params, cy), None
-
-            if output_every == 1:
-                def emit_body(pair, _):
-                    st, cy = self._step(pair[0], params, pair[1])
-                    return (st, cy), {name: st[name] for name in out_names}
-
-                (final_state, final_carry), record = jax.lax.scan(
-                    emit_body, (state, carry), None, length=n_steps
-                )
-                return final_state, final_carry, record
-
-            pair = (state, carry)
-            if n_samples > 0:
-                def chunk_body(chunk_pair, _):
-                    next_pair, _ = jax.lax.scan(
-                        inner_body, chunk_pair, None, length=output_every
-                    )
-                    return next_pair, {name: next_pair[0][name] for name in out_names}
-
-                pair, record = jax.lax.scan(chunk_body, pair, None, length=n_samples)
-            else:
-                record = {
-                    name: jnp.empty((0,) + specs[name].shape, dtype=state[name].dtype)
-                    for name in out_names
-                }
-
-            if remainder > 0:
-                pair, _ = jax.lax.scan(inner_body, pair, None, length=remainder)
-            return pair[0], pair[1], record
-
-        def run_fn(state, params, carry=None):
-            validate_params(params, expected_params)
-            if carry is None:
-                carry = self.initial_carry()
-            require_x64(*jax.tree_util.tree_leaves((state, params, carry)))
-            return kernel(state, params, carry)
-
-        return run_fn
-
-    def run(self, n_steps, params=None, outputs=None, output_every=1):
-        """Step ``n_steps`` times, advancing state, time, step_index and carry."""
-        if outputs is None:
-            raise ValueError("outputs is required for JaxGCM.run")
-        n_steps, output_every = _validate_run_counts(n_steps, output_every)
-        out_names = validate_outputs(outputs, self.state)
-        use_params = self.params if params is None else params
-        validate_params(use_params, self._expected_params)
-
-        cache_key = (n_steps, out_names, output_every)
-        run_fn = self._run_fn_cache.get(cache_key)
-        if run_fn is None:
-            run_fn = self.run_function(n_steps, outputs=out_names, output_every=output_every)
-            self._run_fn_cache[cache_key] = run_fn
-
-        new_state, new_carry, record = run_fn(self.state, use_params, self._carry)
-        start_time = self.time
-        self.state = new_state
-        self._carry = new_carry
-        self.step_index = int(new_carry["step_index"])
-        self.time = self.time + n_steps * self._timestep
-        return build_run_result(
-            record, out_names, self.specs, start_time, self._timestep, n_steps, output_every
-        )
-
-    def to_state(self):
-        """The current state (including static fields) as active sympl backend quantities."""
-        return to_sympl_state(self.state, self._static_raw, self.specs, self.time)
-
 
 def build_jax_gcm(
     state,
@@ -581,7 +442,7 @@ def build_jax_gcm(
                 )
             )
 
-    raw_np, specs = _collect_gcm_raw(all_entries, state, tuple(gfs_specs), backend)
+    raw_np, specs = _collect_initial_raw(all_entries, state, extra_names=tuple(gfs_specs))
     declared_dtypes = _declared_dtypes(all_entries)
     for name, dtype in declared_dtypes.items():
         if name in raw_np and name not in state:
