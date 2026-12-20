@@ -5,6 +5,13 @@ History
 Unreleased
 ----------
 
+* **Added** — ``build_column_model(..., backend="jax")`` returning a
+  ``JaxColumnModel`` with pure JAX ``lax.scan`` / ``lax.cond`` execution,
+  ``params`` extraction/validation, ``run_function`` for ``jax.grad`` and
+  ``jax.vmap`` ensembles, 5-day gradient and parameter-vmap tests,
+  ``benchmarks/jax_column_build.py`` (results in
+  ``benchmarks/results/jax_column_build.json``), and user-guide documentation
+  in ``docs/user-guide/compiled_models_jax.qmd``.
 * **Changed** — ``scripts/experiments/stable_boundary_layer/night_side_column.py``
   condenses with ``HuangCondensation``; the TRAPPIST-1e night-side table and
   figure in ``docs/user-guide/stable_boundary_layer.qmd`` were regenerated.

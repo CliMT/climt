@@ -1,0 +1,59 @@
+{
+  "machine": "Darwin arm64 (11 cores)",
+  "python": "3.11.18",
+  "numba": "0.68.1",
+  "jax": "0.10.1",
+  "jaxlib": "0.10.1",
+  "jax_backend": "cpu",
+  "commit": "c9ac167e",
+  "timestep_minutes": 10,
+  "forward_steps": 144,
+  "gradient_steps": 720,
+  "output_every": 6,
+  "numba_warmup_steps": 12,
+  "numba_run_steps": 144,
+  "results": [
+    {
+      "planet": "earth",
+      "forward_1step_first_call_s": 1.8208138339687139,
+      "forward_1step_compile_s": 1.8202091259881854,
+      "forward_1step_run_s": 0.0006047079805284739,
+      "forward_144_first_call_s": 1.877757832990028,
+      "forward_144_compile_s": 1.8577363329241052,
+      "forward_144_run_s": 0.020021500065922737,
+      "grad_720_first_call_s": 19.79128391703125,
+      "grad_720_compile_s": 18.952466082992032,
+      "grad_720_run_s": 0.8388178340392187,
+      "jax_ms_per_step": 0.13903819490224123,
+      "numba_ms_per_step": 0.8337572362506762
+    },
+    {
+      "planet": "trappist1e",
+      "forward_1step_first_call_s": 1.3392025830689818,
+      "forward_1step_compile_s": 1.3386061250930652,
+      "forward_1step_run_s": 0.0005964579759165645,
+      "forward_144_first_call_s": 1.6530420409981161,
+      "forward_144_compile_s": 1.635491791064851,
+      "forward_144_run_s": 0.01755024993326515,
+      "grad_720_first_call_s": 17.16830654197838,
+      "grad_720_compile_s": 16.478161458973773,
+      "grad_720_run_s": 0.6901450830046088,
+      "jax_ms_per_step": 0.12187673564767465,
+      "numba_ms_per_step": 1.548223666355221
+    },
+    {
+      "planet": "titan",
+      "forward_1step_first_call_s": 1.56499108299613,
+      "forward_1step_compile_s": 1.5645040828967467,
+      "forward_1step_run_s": 0.0004870000993832946,
+      "forward_144_first_call_s": 1.562368334038183,
+      "forward_144_compile_s": 1.5456027920590714,
+      "forward_144_run_s": 0.01676554197911173,
+      "grad_720_first_call_s": 17.17445549997501,
+      "grad_720_compile_s": 16.67367720894981,
+      "grad_720_run_s": 0.500778291025199,
+      "jax_ms_per_step": 0.11642737485494258,
+      "numba_ms_per_step": 0.7292199022938601
+    }
+  ]
+}
