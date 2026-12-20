@@ -84,7 +84,8 @@ def test_cork_lw_refuses_non_7d_or_non_premixed_table():
 def test_has_jax_kernel_flags():
     flagged = {cls.__name__ for cls in climt._components.__all__ if getattr(cls, "has_jax_kernel", False)}
     assert flagged == {"EmanuelConvectionPython", "CorkLongwaveRadiation", "CorkShortwaveRadiation",
-                       "HuangCondensation", "SurfaceLayerDiagnostics", "CodronOcean", "SimCloud"}
+                       "HuangCondensation", "StableBoundaryLayer", "SurfaceLayerDiagnostics",
+                       "CodronOcean", "SimCloud"}
 
 
 def test_dispatch_triggers_on_non_temperature_jax_input():

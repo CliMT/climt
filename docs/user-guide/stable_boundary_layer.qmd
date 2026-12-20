@@ -288,4 +288,15 @@ include Titan).
 Shijil's original files, thesis notes and the history of these choices are in
 `scripts/experiments/stable_boundary_layer/`.
 
+## JAX
+
+`StableBoundaryLayer.array_call` dispatches automatically to its JAX kernel
+(`climt._components.stable_boundary_layer.kernels_jax`) whenever any value in
+the input state is a JAX array. Every option is supported on JAX: all three
+`surface_fluxes` modes (`'bulk'`, `'external'`, `None`), both `diffuse`
+settings (`'dry_static_energy'`, `'temperature'`) and both `stable_function`
+forms (`'long_tail'`, `'louis1979'`). The JAX path is 64-bit only
+(`jax.config.update("jax_enable_x64", True)`) and works under `jax.jit` and
+`jax.grad`.
+
 ## References

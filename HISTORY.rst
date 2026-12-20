@@ -5,6 +5,8 @@ History
 Unreleased
 ----------
 
+* **Added** — JAX path for ``StableBoundaryLayer`` covering all ``surface_fluxes``,
+  ``diffuse`` and ``stable_function`` options via ``solve_tridiagonal_jax``.
 * **Added** — JAX path for ``HuangCondensation`` (mixed-phase Huang 2018 water
   fits and Rankine–Kirchhoff saturation for other condensibles).
 * **Added** — JAX path for ``CorkShortwaveRadiation`` (delta-Eddington

@@ -5,6 +5,7 @@ from sympl import Stepper, get_constant, initialize_numpy_arrays_with_properties
 
 from ..._core.backend import jit_compile, prange
 from ..._core.condensibles import get_condensible_constants
+from ..._core.jax_support import is_jax_array, require_x64
 from ..simple_boundary_layer.component import _FLUX_MODES, _diffuse_profile
 from .stability import interface_c, mixing_length, stability_function, surface_c
 
@@ -187,6 +188,8 @@ class StableBoundaryLayer(Stepper):
     solver, and heat is diffused as dry static energy by default.
     """
 
+    has_jax_kernel = True
+
     input_properties = {
         'air_temperature': {'dims': ['mid_levels', '*'], 'units': 'degK'},
         'specific_humidity': {'dims': ['mid_levels', '*'], 'units': 'kg/kg'},
@@ -297,6 +300,10 @@ class StableBoundaryLayer(Stepper):
         )
 
     def array_call(self, state, timestep):
+        if any(is_jax_array(v) for v in state.values()):
+            require_x64(*state.values())
+            return self._array_call_jax(state, timestep)
+
         num_cols = state['air_temperature'].shape[1]
         new_state = initialize_numpy_arrays_with_properties(
             self.output_properties, state, self.input_properties)
@@ -333,4 +340,63 @@ class StableBoundaryLayer(Stepper):
             float(timestep.total_seconds()),
             self._flux_mode, self._diffuse_dse, self._long_tail,
         )
+        return diagnostics, new_state
+
+    def _array_call_jax(self, state, timestep):
+        import jax.numpy as jnp
+
+        from .kernels_jax import stable_boundary_layer_jax
+
+        T = jnp.asarray(state['air_temperature'])
+        orig_shape = T.shape
+        nlev = orig_shape[0]
+        col_shape = orig_shape[1:]
+        T_2d = T.reshape(nlev, -1)
+        ncol = T_2d.shape[1]
+
+        zeros = jnp.zeros((ncol,), dtype=T.dtype)
+        if self._flux_mode == 2:
+            sensible = jnp.asarray(state['surface_upward_sensible_heat_flux']).reshape(ncol)
+            latent = jnp.asarray(state['surface_upward_latent_heat_flux']).reshape(ncol)
+        else:
+            sensible = latent = zeros
+
+        res = stable_boundary_layer_jax(
+            T_2d,
+            jnp.asarray(state['surface_temperature']).reshape(ncol),
+            jnp.asarray(state['air_pressure']).reshape(nlev, ncol),
+            jnp.asarray(state['air_pressure_on_interface_levels']).reshape(nlev + 1, ncol),
+            jnp.asarray(state['surface_air_pressure']).reshape(ncol),
+            jnp.asarray(state['specific_humidity']).reshape(nlev, ncol),
+            jnp.asarray(state['surface_specific_humidity']).reshape(ncol),
+            jnp.asarray(state['northward_wind']).reshape(nlev, ncol),
+            jnp.asarray(state['eastward_wind']).reshape(nlev, ncol),
+            sensible,
+            latent,
+            self._params(),
+            float(timestep.total_seconds()),
+            self._flux_mode,
+            self._diffuse_dse,
+            self._long_tail,
+        )
+
+        new_state = {
+            'air_temperature': res['air_temperature'].reshape(orig_shape),
+            'specific_humidity': res['specific_humidity'].reshape(orig_shape),
+            'northward_wind': res['northward_wind'].reshape(orig_shape),
+            'eastward_wind': res['eastward_wind'].reshape(orig_shape),
+        }
+        diagnostics = {
+            'surface_downward_northward_stress':
+                res['surface_downward_northward_stress'].reshape(col_shape),
+            'surface_downward_eastward_stress':
+                res['surface_downward_eastward_stress'].reshape(col_shape),
+        }
+        if self._flux_mode == 1:
+            diagnostics['surface_upward_sensible_heat_flux'] = (
+                res['surface_upward_sensible_heat_flux'].reshape(col_shape)
+            )
+            diagnostics['surface_upward_latent_heat_flux'] = (
+                res['surface_upward_latent_heat_flux'].reshape(col_shape)
+            )
         return diagnostics, new_state
