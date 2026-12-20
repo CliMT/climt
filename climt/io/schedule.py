@@ -4,7 +4,6 @@ Times are standard-library ``datetime`` (proleptic Gregorian) or elapsed
 ``timedelta``. cftime calendars are refused.  This module imports only the
 standard library, so it is safe to import without zarr or pyarrow.
 """
-import calendar
 from datetime import datetime, timedelta
 
 
@@ -24,7 +23,7 @@ def _fmt_seconds(seconds):
 
 
 class Every:
-    """A fixed period: ``Every(hours=6)`` emits every six hours from the epoch."""
+    """A fixed period: ``Every(hours=6)`` emits every six hours from 00:00 of the epoch's date."""
 
     def __init__(self, *, seconds=0, minutes=0, hours=0, days=0):
         self.period = timedelta(seconds=seconds, minutes=minutes, hours=hours, days=days)
@@ -46,14 +45,21 @@ class Every:
                 f"multiple of the time step dt = {timestep.total_seconds() / 60:g} min")
         return n
 
+    @staticmethod
+    def _anchor(epoch):
+        if isinstance(epoch, datetime):
+            return datetime.combine(epoch.date(), datetime.min.time())
+        return timedelta(0)
+
     def _emit_times(self, epoch, start, end):
-        k = (start - epoch) // self.period + 1
+        anchor = self._anchor(epoch)
+        k = (start - anchor) // self.period + 1
         out = []
-        t = epoch + k * self.period
+        t = anchor + k * self.period
         while t <= end:
             out.append(t)
             k += 1
-            t = epoch + k * self.period
+            t = anchor + k * self.period
         return out
 
     def _bounds(self, epoch, emit_time):
@@ -61,7 +67,8 @@ class Every:
 
 
 class Monthly:
-    """Calendar months: emits on the epoch's day and time of each month."""
+    """Calendar months: emits at 00:00 on the 1st of each month.  The epoch does
+    not shift the calendar, so a run started mid-month has a partial first period."""
 
     label = "monthly"
 
@@ -72,11 +79,8 @@ class Monthly:
         return None
 
     @staticmethod
-    def _add_months(epoch, k):
-        m = epoch.month - 1 + k
-        year, month = epoch.year + m // 12, m % 12 + 1
-        day = min(epoch.day, calendar.monthrange(year, month)[1])
-        return epoch.replace(year=year, month=month, day=day)
+    def _first_of(year, month_index):
+        return datetime(year + month_index // 12, month_index % 12 + 1, 1)
 
     def _check(self, *times):
         for t in times:
@@ -85,10 +89,10 @@ class Monthly:
 
     def _emit_times(self, epoch, start, end):
         self._check(epoch, start, end)
-        k = (start.year - epoch.year) * 12 + start.month - epoch.month - 1
+        k = start.month - 1
         out = []
         while True:
-            t = self._add_months(epoch, k)
+            t = self._first_of(start.year, k)
             if t > end:
                 break
             if t > start:
@@ -98,18 +102,19 @@ class Monthly:
 
     def _bounds(self, epoch, emit_time):
         self._check(epoch, emit_time)
-        k = (emit_time.year - epoch.year) * 12 + emit_time.month - epoch.month
-        return self._add_months(epoch, k - 1), emit_time
+        return self._first_of(emit_time.year, emit_time.month - 2), emit_time
 
 
 def emit_times(schedule, epoch, start, end):
-    """Emit times in ``(start, end]``, counted from ``epoch``."""
+    """Emit times in ``(start, end]``, on the calendar: ``Every`` counts from 00:00 of
+    the epoch's date (``timedelta(0)`` for elapsed runs), ``Monthly`` is the 1st."""
     _check_time(epoch, start, end)
     return schedule._emit_times(epoch, start, end)
 
 
 def period_bounds(schedule, epoch, emit_time):
-    """The ``(start, end)`` of the period that ends at ``emit_time``."""
+    """The ``(start, end)`` of the period that ends at ``emit_time``: one period
+    back for ``Every``, the previous 1st of the month for ``Monthly``."""
     _check_time(epoch, emit_time)
     return schedule._bounds(epoch, emit_time)
 

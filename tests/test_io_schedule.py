@@ -42,6 +42,24 @@ def test_cuts_checkpoint_flag():
     assert [(c[0], c[3]) for c in cuts] == [(144, True), (144, True)]
 
 
+def test_calendar_alignment_not_epoch_time_of_day():
+    t = emit_times(Every(days=1), datetime(2000, 1, 1, 3), datetime(2000, 1, 1, 3), datetime(2000, 1, 3))
+    assert t == [datetime(2000, 1, 2), datetime(2000, 1, 3)]
+    t = emit_times(Monthly(), datetime(2000, 1, 15, 3), datetime(2000, 1, 15, 3), datetime(2000, 2, 1))
+    assert t == [datetime(2000, 2, 1)]
+    assert period_bounds(Monthly(), datetime(2000, 1, 15), datetime(2000, 2, 1)) == \
+        (datetime(2000, 1, 1), datetime(2000, 2, 1))
+    assert period_bounds(Monthly(), datetime(2000, 1, 1), datetime(2000, 1, 1)) == \
+        (datetime(1999, 12, 1), datetime(2000, 1, 1))
+
+
+def test_cuts_with_03h_start():
+    cuts = plan_cuts(datetime(2000, 1, 1, 3), datetime(2000, 1, 1, 3), 6 * 24,
+                     timedelta(minutes=10), {"daily": Every(days=1)}, None, timedelta(days=5))
+    assert [(c[0], c[1], c[2]) for c in cuts] == [
+        (126, datetime(2000, 1, 2), ("daily",)), (18, datetime(2000, 1, 2, 3), ())]
+
+
 def test_period_bounds():
     assert period_bounds(Monthly(), datetime(2000, 1, 1), datetime(2000, 3, 1)) == \
         (datetime(2000, 2, 1), datetime(2000, 3, 1))
