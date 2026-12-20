@@ -8,6 +8,14 @@ _LAZY = {
     "emit_times": "climt.io.schedule",
     "plan_cuts": "climt.io.schedule",
     "period_bounds": "climt.io.schedule",
+    "Analysis": "climt.io.analysis",
+    "DeviceAnalysis": "climt.io.analysis",
+    "Snapshot": "climt.io.analysis",
+    "TimeMean": "climt.io.analysis",
+    "TimeMin": "climt.io.analysis",
+    "TimeMax": "climt.io.analysis",
+    "Derived": "climt.io.analysis",
+    "check_unique_names": "climt.io.analysis",
 }
 
 __all__ = sorted(_LAZY)
