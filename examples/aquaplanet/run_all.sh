@@ -55,11 +55,11 @@ run_one() {
   if command -v taskpolicy >/dev/null 2>&1; then
     taskpolicy -c background "$PY" -u "$WORKTREE_ROOT/examples/aquaplanet/run.py" \
       --planet "$planet" --mode "$mode" --radiation "$radiation" --out "$OUT" \
-      "${extra_args[@]}" > "$logfile" 2>&1 || rc=$?
+      ${extra_args[@]+"${extra_args[@]}"} > "$logfile" 2>&1 || rc=$?
   else
     "$PY" -u "$WORKTREE_ROOT/examples/aquaplanet/run.py" \
       --planet "$planet" --mode "$mode" --radiation "$radiation" --out "$OUT" \
-      "${extra_args[@]}" > "$logfile" 2>&1 || rc=$?
+      ${extra_args[@]+"${extra_args[@]}"} > "$logfile" 2>&1 || rc=$?
   fi
   echo "$label exit $rc $(date '+%F %T')" | tee -a "$STATUS_FILE"
   return "$rc"
