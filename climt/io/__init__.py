@@ -15,6 +15,9 @@ _LAZY = {
     "TimeMin": "climt.io.analysis",
     "TimeMax": "climt.io.analysis",
     "Derived": "climt.io.analysis",
+    "PressureLevels": "climt.io.fields",
+    "GlobalMean": "climt.io.fields",
+    "ZonalMean": "climt.io.fields",
     "check_unique_names": "climt.io.analysis",
 }
 

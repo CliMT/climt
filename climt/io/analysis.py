@@ -6,7 +6,7 @@ carry.  Nothing here branches on an array value.
 
 The emit schedule is stored as ``emit_schedule``, because ``emit`` is the method
 that closes a period.  ``levels`` and ``reduce`` are stored and enter the name and
-the signature; applying them is done elsewhere.
+the signature; they are applied in ``_values`` (levels, then reduce).
 """
 from climt._core.compile import ArraySpec
 
@@ -44,6 +44,16 @@ def _label(obj):
     return None if obj is None else getattr(obj, "label", type(obj).__name__)
 
 
+def _sig(obj):
+    if obj is None:
+        return None
+    return obj.signature() if hasattr(obj, "signature") else _label(obj)
+
+
+def _spec_of(value, name):
+    raise KeyError(f"{name!r}: output_specs must be called before values are transformed")
+
+
 class Analysis:
     """Common attributes: ``name``, ``fields``, ``sample``, ``emit_schedule``, ``on``."""
 
@@ -66,26 +76,51 @@ class Analysis:
     def signature(self):
         fields = tuple(f.signature() if isinstance(f, Derived) else f for f in self.fields)
         return (type(self).__name__, fields, _label(self.sample), self.emit_schedule.label,
-                _label(self.reduce), _label(self.levels))
+                _sig(self.reduce), _sig(self.levels))
 
 
 class DeviceAnalysis(Analysis):
-    def _values(self, fields, xp):
-        return {n: (f.compute(xp, fields) if isinstance(f, Derived)
-                    else _get(fields, f, self.name))
-                for n, f in zip(self.field_names, self.fields)}
-
-    def _specs(self, specs):
+    def _raw_specs(self, specs):
         return {n: (f.spec(specs) if isinstance(f, Derived) else _get(specs, f, self.name))
                 for n, f in zip(self.field_names, self.fields)}
+
+    def _values(self, fields, xp):
+        """Field values after ``levels`` then ``reduce``."""
+        specs = getattr(self, "_bound_specs", None)
+        raw = self._raw_specs(specs) if specs is not None else None
+        out = {}
+        for n, f in zip(self.field_names, self.fields):
+            v = f.compute(xp, fields) if isinstance(f, Derived) else _get(fields, f, self.name)
+            if self.levels is not None or self.reduce is not None:
+                spec = raw[n] if raw is not None else _spec_of(v, n)
+                for t in (self.levels, self.reduce):
+                    if t is not None:
+                        v, spec = t.apply(v, spec, fields, specs or {}, xp)
+            out[n] = v
+        return out
+
+    def _specs(self, specs):
+        self._bound_specs = specs
+        out = {}
+        for n, s in self._raw_specs(specs).items():
+            for t in (self.levels, self.reduce):
+                if t is not None:
+                    s = t.spec(s, specs)
+            out[n] = s
+        return out
 
     def output_specs(self, specs):
         return dict(self._specs(specs))
 
+    def _cell_methods(self, base):
+        extra = self.reduce.cell_methods() if self.reduce is not None else ""
+        return " ".join(x for x in (base, extra) if x)
+
     def cell_methods(self):
-        return ""
+        return self._cell_methods("")
 
     def init(self, specs, xp):
+        self._specs(specs)
         return {}
 
     def update(self, carry, fields, xp):
@@ -113,8 +148,8 @@ class _TimeAccumulator(DeviceAnalysis):
         out = dict(self._specs(specs))
         out["n_samples"] = ArraySpec("1", (), ())
         if self.levels is not None:
-            out["n_valid"] = ArraySpec("1", out[self.field_names[0]].dims,
-                                       out[self.field_names[0]].shape)
+            first = out[self.field_names[0]]
+            out["n_valid"] = ArraySpec("1", first.dims, first.shape)
         return out
 
     def _fresh(self, carry, xp):
@@ -133,7 +168,7 @@ class TimeMean(_TimeAccumulator):
     kind = "time_mean"
 
     def cell_methods(self):
-        return "time: mean"
+        return self._cell_methods("time: mean")
 
     def init(self, specs, xp):
         carry = {"n_samples": xp.zeros((), dtype=xp.int64)}
@@ -193,7 +228,7 @@ class TimeMin(_Extreme):
     _combine = "fmin"
 
     def cell_methods(self):
-        return "time: minimum"
+        return self._cell_methods("time: minimum")
 
 
 class TimeMax(_Extreme):
@@ -201,7 +236,7 @@ class TimeMax(_Extreme):
     _combine = "fmax"
 
     def cell_methods(self):
-        return "time: maximum"
+        return self._cell_methods("time: maximum")
 
 
 def check_unique_names(analyses):
