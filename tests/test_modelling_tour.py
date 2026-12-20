@@ -10,6 +10,7 @@ import contextlib
 import copy
 import importlib.util
 import os
+import re
 import sys
 import warnings
 from pathlib import Path
@@ -3385,9 +3386,9 @@ def test_describe_adds_the_moist_lines_only_for_moist_states(states):
         _, dry = states.load(str(DATA / "rce_dry_equilibrium.npz"),
                              generator.dry_components(), grid_state=grid)
     moist_text, dry_text = states.describe(moist), states.describe(dry)
-    assert "327200 steps at dt = 5 min" in moist_text
+    assert "327300 steps at dt = 5 min" in moist_text
     assert "surface RH     100 %" in moist_text
-    assert "settled TOA    -0.564 W/m^2" in moist_text
+    assert "settled TOA    -0.556 W/m^2" in moist_text
     assert "3650 steps at dt = 12.0 h" in dry_text
     # The dry file records its settled TOA as well (the generator writes it
     # for both); only the surface humidity and the perturbation are moist.
@@ -3405,10 +3406,10 @@ def test_page12_headline_cells_print_what_the_page_says(monkeypatch, capsys):
 
     for text in ("'CorkLongwaveRadiation', 'SlabSurface', "
                  "'EmanuelConvectionPython', 'UnytRelaxation'",
-                 "327200 steps at dt = 5 min",
-                 "settled TOA    -0.564 W/m^2",
+                 "327300 steps at dt = 5 min",
+                 "settled TOA    -0.556 W/m^2",
                  "surface_temperature     277.98",
-                 "toa_imbalance            -0.55",
+                 "toa_imbalance            -0.54",
                  "dry surface (p. 11)     266.62",
                  "adjusted layer      1010 to 911 hPa, lapse rate 9.76 K/km, "
                  "relative humidity 40 to 66 %",
@@ -3473,12 +3474,12 @@ def test_page12_knob_cell_takes_the_warming_apart(monkeypatch, capsys):
         _page_cells(PAGE12_PAGE, (0, 1, 4), monkeypatch)
     out = capsys.readouterr().out
     for text in ("CO2            660.0 ppm",
-                 "200250 steps at dt = 5 min",
+                 "198700 steps at dt = 5 min",
                  "perturbed from rce_moist_equilibrium.npz "
-                 "(saved 2026-12-20T02:31:14)",
+                 "(saved 2026-12-20T05:16:06)",
                  "+2.01 K file to file; +2.00 K between",
                  "forcing, CO2 doubled and nothing else   +4.59 W/m^2",
-                 "(+4.05 per K)", "(-1.81 per K)",
+                 "(+4.05 per K)", "(-1.71 per K)",
                  "warming if the vapour had not changed   +1.13 K"):
         assert text in out, f"{text!r} not printed:\n{out}"
 
@@ -3522,11 +3523,14 @@ def test_page12_budget_cell_closes_the_moisture_budget(monkeypatch, capsys):
                  "0.00)",
                  "evaporation      2.31 mm/day",
                  "P - E           +0.00 mm/day",
-                 "sensible 35.1, latent 66.8 W/m^2: Bowen ratio 0.52",
+                 "sensible 35.1, latent 66.8 W/m^2: Bowen ratio 0.53",
                  "where the grid-scale condensation heats (K/day):\n\n",
-                 "column enthalpy added: adjustment +0.23, condensation "
-                 "+0.01 W/m^2"):
+                 "column enthalpy added: adjustment +0.23, condensation "):
         assert text in out, f"{text!r} not printed:\n{out}"
+    # HuangCondensation conserves column enthalpy (it melts its falling ice),
+    # so its share prints as +0.00 or -0.00.
+    added = re.search(r"condensation ([+-]\d+\.\d+) W/m\^2", out)
+    assert added and abs(float(added.group(1))) < 0.005, out
     P, E = namespace["P"], namespace["E"]
     assert P > 0.0, "an equilibrium moist column must precipitate"
     assert abs(P - E) < 0.05 * E, "the moisture budget does not close"
@@ -3546,7 +3550,7 @@ def test_page12_timestep_cell_moves_emanuel_not_the_column(monkeypatch,
                  "precipitation (mm/day)       2.31     2.09",
                  "  from Emanuel              2.305    2.091",
                  "evaporation (mm/day)         2.31     2.18",
-                 "TOA imbalance (W/m^2)       -0.55    -0.94",
+                 "TOA imbalance (W/m^2)       -0.55    -0.93",
                  "largest difference: -0.33 K at 836 hPa"):
         assert text in out, f"{text!r} not printed:\n{out}"
 
