@@ -12,6 +12,26 @@ Unreleased
   ``backend="jax"``, empty ``steppers``, Gauss-Legendre grids
   (``n_lon == 2 * n_lat - 1``), and the five supported ``dycore`` options.
   Documented in ``docs/user-guide/compiled_models_jax.qmd``.
+* **Changed** — A JAX model's ``params`` hold only tunable numbers. Each
+  component lists in ``jax_constant_fields`` the traced fields that are physical
+  constants read from the registry when it is built (Emanuel's ``CPD``, ``RD``,
+  ``G``; Huang's ``Cpd``, ``Lv``, ``Lf``, ``g``, ``epsilon``, saturation curve
+  and ``T_freeze``; the boundary layer's ``Rd``, ``Cp``, ``g``, ``k``, ``Lv``,
+  ``eps_v``, ``P0``; Codron's sea-water density and heat capacity). They stay
+  compiled in; ``with_jax_parameters`` still accepts them. The demo column has
+  49 parameters, down from 71.
+* **Changed** — ``JaxColumnModel`` and ``JaxGCM`` share one run implementation
+  and expose ``model.carry``. ``JaxGCM.run_function``'s function, called
+  without a carry, rebuilds the dynamics' spectral state from the state it is
+  given (``gfs_dynamical_core.jax.pure_step.spectral_state_from_grid``); it
+  used to start the dynamics from the state the model was built with.
+  ``build_gcm`` raises ``ImportError`` naming the version if
+  ``gfs_dynamical_core`` is older than 0.3.6.
+* **Changed** — The builders refuse ``UpdateFrequencyWrapper`` around a bare
+  ``Stepper``, which would reset the state to its last update on every skipped
+  step. Components read host-side inputs through a declared ``host_inputs``
+  and ``prepare_grid`` (``CodronOcean``), not a private ``_ocean_grid``. A kernel
+  error raised while tracing keeps its own type.
 * **Added** — ``build_column_model(..., backend="jax")`` returning a
   ``JaxColumnModel`` with pure JAX ``lax.scan`` / ``lax.cond`` execution,
   ``params`` extraction/validation, ``run_function`` for ``jax.grad`` and

@@ -164,8 +164,9 @@ Recommendation: split `model.params` into tunable parameters and constants
 unless asked for. A gradient with respect to a constant should then change it
 for every component at once.
 
-Also: `SimCloud._NUMBER_FIELDS` is a hand-written tuple, the second list the
-design's anti-goals forbid. Derive it from `SimCloudNumbers._fields`.
+(Correction, same day: an earlier version of this item called
+`SimCloud._NUMBER_FIELDS` a second list. It is the only one:
+`SimCloudNumbers` is built from it in `simcloud/kernels_jax.py`.)
 
 ### 7. The column's pure function restarts the run's memory without saying so
 
