@@ -4,7 +4,7 @@
 >
 > **Implementer: Gemini ("neon").** If the superpowers skills are not available to you, keep their discipline anyway: work the tasks in order; in each task write the test first, run it and watch it fail, implement, watch it pass, then commit. Keep a ledger file at `.superpowers/sdd/2026-12-20-jax-ports-three-planet/progress.md` (git-ignored) with one line per finished task, plus a `Ruling:` line for every deviation from this plan, saying why and what it costs if wrong. Do not push and do not merge.
 
-**Goal:** Every component of the three-planet slab demo gets a JAX path: a JAX tridiagonal solver, the CORK optics for the Titan and TRAPPIST-1e tables, CORK shortwave, grid-scale condensation and the stable boundary layer. Emanuel on Titan and the Codron freezing floor get checked, and Codron's surface humidity follows the active condensible.
+**Goal:** Every component of the three-planet slab demo gets a JAX path: a JAX tridiagonal solver, the CORK optics for the Titan and TRAPPIST-1e tables, CORK shortwave, `HuangCondensation` (the demo's grid-scale condensation) and the stable boundary layer. Emanuel on Titan and the Codron freezing floor get checked, and Codron's surface humidity follows the active condensible.
 
 **Architecture:** Each JAX kernel lives in a sibling module (`kernels_jax.py` or `*_jax.py`); the NumPy/numba kernel stays untouched as the reference. A component's `array_call` switches to JAX when any state value is a JAX array, calls `require_x64` first, and refuses by name anything it does not cover. Tables are loaded on the host and enter JAX as constants.
 
@@ -34,7 +34,7 @@
 1. Night-side columns (solar zenith > 90°) on the shortwave JAX path: zero fluxes and finite gradients, not NaN. Test in Task 3.
 2. Neutral or calm air in the stable boundary layer (Ri = 0, zero wind): finite gradients through `sqrt(-Ri)` and the shear. Test in Task 5.
 3. State values outside a k-table's grids (T below the grid, H₂O above its top): the JAX optics clamp exactly as NumPy does. Test in Task 2.
-4. Titan's upper layers, where e_s > p makes the saturation humidity negative: no condensation on either path. Test in Task 4.
+4. The branches of Huang's saturation humidity: water colder than −100 °C (TRAPPIST-1e's upper levels reach 170 K), where the fit is floored, and e_s within 1 Pa of p or above it (Titan's upper levels), where q_sat becomes ε·e_s. The JAX path takes the same branches, with finite gradients. Test in Task 4.
 5. A component called inside `jax.jit` (tracers, not concrete arrays): it works and matches eager. Test in every task.
 
 ---
@@ -152,30 +152,43 @@
 - [ ] **Step 4: Run** `pytest tests/test_cork_sw_jax.py tests/test_jax_isolation.py -v` plus the existing CORK shortwave tests (`pytest tests -k "cork and sw" -q`). Expected: PASS.
 - [ ] **Step 5: Commit** `feat(jax): CORK shortwave (delta-Eddington two-stream with adding)`.
 
-### Task 4: Grid-scale condensation on JAX
+### Task 4: HuangCondensation on JAX
+
+The demo condenses with `HuangCondensation` (Joy, 20 Dec), not `GridScaleCondensation`. `GridScaleCondensation` computes saturation over liquid water only (Bolton). Huang (2018) blends the water and ice fits between SimCloud's `T_min` and `T_max`, and adds the heat of fusion for the ice share. For a condensible other than water, it uses that condensible's Rankine–Kirchhoff curve. `GridScaleCondensation` gets no JAX port.
 
 **Files:**
-- Create: `climt/_components/grid_scale_condensation_jax.py`
-- Modify: `climt/_components/grid_scale_condensation.py` (dispatch in `array_call`)
-- Test: `tests/test_grid_scale_condensation_jax.py`
+- Create: `climt/_components/simcloud/condensation_jax.py`
+- Modify: `climt/_components/simcloud/condensation.py` (dispatch in `HuangCondensation.array_call`)
+- Test: `tests/test_huang_condensation_jax.py`
 
 **Interfaces:**
 - Consumes: `planet`, `planet_column` and `directional_fd_check`.
-- Produces: `gsc_jax(T, q, p, p_int, params: GSCParams) -> (new_T, new_q, precip)`. It mirrors `_gsc_kernel_np`, vectorised over `(nlev, ncol)`, and branches on `params.is_water` in Python:
-  - water uses Bolton with the constant `Lv`;
-  - any other condensible uses the Rankine–Kirchhoff `e_s = p_r (T/T_r)^a exp[b (1/T_r − 1/T)]` and `d ln e_s/dT = a/T + b/T²`, written in `jnp`, with `L = d ln e_s/dT · R_v T²`.
+- Produces: `huang_q_sat_and_slope_jax(T, p, params: CondensationParams) -> (q_sat, dq_sat_dT)`. It mirrors `_huang_q_sat_and_slope` elementwise over arrays, with a Python branch on `params.is_water` and `jnp.where` for every runtime branch:
+  - the −100 °C floor, where the slope is zero;
+  - the 0 ≤ f ≤ 1 liquid-share clamp and its zero slope;
+  - `denom < 1`, which gives `ε e_s` and `ε des/dT` (water), or `ε e_s` and `ε e_s d ln e_s/dT` (other condensibles).
 
-  Condensation happens only where `q_sat > 0 and q > q_sat`, applied with `jnp.where`. The denominators are guarded so that masked-out levels stay finite. `array_call` computes the precipitation rate as `precip / (rho_l · dt)`, with dt a Python float from the timestep.
+  Divisions and powers are evaluated on safe stand-ins in the branch not taken, so gradients stay finite. The Rankine–Kirchhoff curve is written in `jnp`, because the numba `_rk_es_and_dlnes_dT` cannot take tracers. Do not import `simcloud/kernels_jax.py` for `_huang_es`: it has no slope and no non-water branch.
+- Produces: `huang_condensation_jax(T, q, p, p_int, params) -> (new_T, new_q, precip)`. It mirrors `_condensation_kernel`, vectorised over `(nlev, ncol)`:
+  - condensation happens where `q > q_sat`;
+  - the liquid share comes from the ramp, and `L = Lv + (1 − f_liq) Lf`;
+  - precipitation is the column sum of `condensed · dp / g`.
+
+  `array_call` computes the precipitation rate as `precip / (rho_l · dt)`, with dt a Python float from the timestep.
 
 - [ ] **Step 1: Write the failing tests:**
   - `test_parity[planet]`: the planet column with q multiplied by 3. Assert that at least one level condenses (`precip > 0` in every column), then check parity of both outputs and both diagnostics at `rtol=1e-10, atol=1e-12`.
-  - `test_warm_top_does_not_condense_on_titan` (Review Focus 4): under Titan, set the top layer to T = 120 K so that e_s > p there, with q = 1e-3. That layer's q and T come back unchanged on both paths.
-  - `test_gradient_matches_finite_difference`: on Earth with q × 3, `sum(new_T²)` with respect to T, `h=1e-4`.
+  - `test_q_sat_branches_match_numpy` (Review Focus 4): compare `huang_q_sat_and_slope_jax` with the numba function point by point.
+    - Water: T in {150, 173.15, 240, 260, 280} K at p in {1, 1e3, 1e5} Pa. This covers the floor, both ramp ends and `denom < 1`.
+    - Titan: T in {70, 93.5, 120} K at p in {10, 1e4, 1.467e5} Pa.
+
+    Parity at `rtol=1e-12`. `jax.grad` of q_sat with respect to T is finite at every point.
+  - `test_gradient_matches_finite_difference[planet]`: `sum(new_T²)` with respect to T on the q × 3 column, `h=1e-4`.
   - `test_jit_matches_eager[planet]`.
 - [ ] **Step 2: Run.** Expected: FAIL (ImportError).
-- [ ] **Step 3: Implement** `gsc_jax` and the dispatch (`require_x64` first, reshape with `jnp`).
-- [ ] **Step 4: Run** the new tests and `pytest tests -k grid_scale -q`. Expected: PASS.
-- [ ] **Step 5: Commit** `feat(jax): grid-scale condensation for any condensible`.
+- [ ] **Step 3: Implement** the two functions and the dispatch (`require_x64` first, reshape with `jnp`).
+- [ ] **Step 4: Run** the new tests and `pytest tests/test_simcloud_components.py tests/test_condensible_components.py tests/test_sundqvist_condensation.py tests/test_jax_isolation.py -q`. Expected: PASS.
+- [ ] **Step 5: Commit** `feat(jax): HuangCondensation for any condensible`.
 
 ### Task 5: Stable boundary layer on JAX
 

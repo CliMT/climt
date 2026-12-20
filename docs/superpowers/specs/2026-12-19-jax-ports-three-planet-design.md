@@ -28,8 +28,8 @@ The demo uses SOCRATES, which is a Fortran library.
 
 ## What is ported
 
-The demo's component list is: SOCRATES SW and LW (each hourly), grid-scale
-condensation, Emanuel convection, SimCloud (`use_omega=False`), the stable
+The demo's component list is: SOCRATES SW and LW (each hourly),
+`HuangCondensation`, Emanuel convection, SimCloud (`use_omega=False`), the stable
 boundary layer, and the Codron slab (all transports off, freezing floor)
 stepped by `CoupledSurface`.
 
@@ -55,10 +55,12 @@ needs no port.
    adding (`cork/sw/kernels.py`, Meador and Weaver 1980), Rayleigh
    scattering, and the solar source per g-point, in a new `cork/sw/kernels_jax.py`.
    Columns with the sun below the horizon get zero heating.
-4. **Grid-scale condensation on JAX.** It has no loop to carry: every level
-   is adjusted on its own. It must follow the active condensible (Bolton for
-   water, the Rankine–Kirchhoff curve otherwise), as the numba kernel does
-   on this branch.
+4. **`HuangCondensation` on JAX.** The demo first listed `GridScaleCondensation`,
+   which computes saturation over liquid water only (Bolton). Joy (20 Dec):
+   use Huang condensation everywhere. Huang (2018) blends the water and ice
+   fits and adds the heat of fusion for the ice share; for any other
+   condensible it uses that condensible's Rankine–Kirchhoff curve. It has no
+   loop to carry: every level is adjusted on its own.
 5. **The stable boundary layer on JAX**: `StableBoundaryLayer`'s kernel
    (`climt/_components/stable_boundary_layer/component.py`) and its stability
    functions (`stability.py`). Every column is independent and the only loop
@@ -122,9 +124,11 @@ needs no port.
   changes nothing under CORK.
 
 - The three-planet plan (`feature/aquaplanet-suite`) still lists
+  `TimeDifferencingWrapper(GridScaleCondensation())` (to become
+  `HuangCondensation`),
   `SimpleBoundaryLayer(surface_fluxes="external", diffuse="temperature")` and
-  a `Surface` without `fluxes="state"`. It must switch to the stable scheme
-  before its runs; that edit belongs to that branch.
+  a `Surface` without `fluxes="state"`. It must switch to Huang condensation and the stable
+  scheme before its runs; that edit belongs to that branch.
 
 - `CodronOcean` computes the surface's saturation humidity with water's
   formula on both paths, even on Titan, where it gives almost no methane
