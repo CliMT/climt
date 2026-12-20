@@ -25,6 +25,8 @@ Unreleased
   without a carry, rebuilds the dynamics' spectral state from the state it is
   given (``gfs_dynamical_core.jax.pure_step.spectral_state_from_grid``); it
   used to start the dynamics from the state the model was built with.
+  ``JaxGCM.initial_carry()`` with no argument does the same for the current
+  ``gcm.state``, not the build-time state.
   ``build_gcm`` raises ``ImportError`` naming the version if
   ``gfs_dynamical_core`` is older than 0.3.6.
 * **Changed** — The builders refuse ``UpdateFrequencyWrapper`` around a bare

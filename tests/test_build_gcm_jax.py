@@ -197,14 +197,19 @@ def test_run_function_starts_dynamics_from_the_given_state():
             tendency_components=components["tendency_components"], backend="jax",
         )
         gcm.run(2, outputs=["air_temperature"])
-        rebuilt = gcm.initial_carry(gcm.state)["spec_state"]
-        for field in ("vorticity", "divergence", "temperature",
-                      "log_surface_pressure", "tracers"):
-            expected = np.asarray(getattr(gcm.carry["spec_state"], field))
-            scale = max(float(np.max(np.abs(expected))), 1e-30)
-            np.testing.assert_allclose(
-                np.asarray(getattr(rebuilt, field)), expected, rtol=0, atol=1e-10 * scale
-            )
+        # initial_carry() with no argument is the carry of the current state,
+        # so f(gcm.state, p, gcm.initial_carry()) does not pair today's physics
+        # with the dynamics of the day the model was built.
+        for rebuilt in (gcm.initial_carry(gcm.state)["spec_state"],
+                        gcm.initial_carry()["spec_state"]):
+            for field in ("vorticity", "divergence", "temperature",
+                          "log_surface_pressure", "tracers"):
+                expected = np.asarray(getattr(gcm.carry["spec_state"], field))
+                scale = max(float(np.max(np.abs(expected))), 1e-30)
+                np.testing.assert_allclose(
+                    np.asarray(getattr(rebuilt, field)), expected, rtol=0,
+                    atol=1e-10 * scale, err_msg=field,
+                )
         f = gcm.run_function(1, outputs=["eastward_wind", "air_temperature"])
         _, _, with_carry = f(gcm.state, gcm.params, gcm.carry)
         _, _, without = f(gcm.state, gcm.params)

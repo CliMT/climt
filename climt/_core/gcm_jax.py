@@ -262,7 +262,6 @@ class JaxGCM(_JaxScanModel):
         self._tendency_components = list(tendency_components)
         self._all_entries = self._diagnostic_components + self._tendency_components
         self._gfs_setup = setup
-        self._initial_spec_state = initial_spec_state
         self._tracer_names = tuple(tracer_names)
         self._gfs_in_plans = gfs_in_plans
         self._gfs_out_plans = gfs_out_plans
@@ -273,7 +272,7 @@ class JaxGCM(_JaxScanModel):
         self._entry_static_inputs = dict(entry_static_inputs or {})
         self._surface_static_inputs = dict(surface_static_inputs or {})
         self._dtypes = _declared_dtypes(self._all_entries)
-        self._carry = self.initial_carry()
+        self._carry = self._fresh_carry(initial_spec_state)
 
     def _spectral_state(self, state):
         """The dynamics' spectral state of the grid fields in ``state``."""
@@ -289,12 +288,16 @@ class JaxGCM(_JaxScanModel):
         return spectral_state_from_grid(grid, self._gfs_setup)
 
     def initial_carry(self, state=None):
-        """A fresh carry at step 0.
+        """A fresh carry at step 0 for ``state`` (default: the current ``self.state``).
 
-        Its spectral state is the one of ``state``'s grid fields, or of the
-        state the model was built with if ``state`` is None.
+        Its spectral state is built from ``state``'s grid fields, so the
+        dynamics start from the same state as the physics. (The default is not
+        the state the model was built with: after a ``run``, that would pair
+        today's physics with the dynamics of the first day.)
         """
-        spec_state = self._initial_spec_state if state is None else self._spectral_state(state)
+        return self._fresh_carry(self._spectral_state(self.state if state is None else state))
+
+    def _fresh_carry(self, spec_state):
         return {
             "step_index": jnp.asarray(0, dtype=jnp.int32),
             "spec_state": spec_state,
