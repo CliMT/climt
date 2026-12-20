@@ -1825,8 +1825,8 @@ def test_page9_latent_flux_exceeds_sensible_over_a_saturated_surface(
 
     The spec phrases it "over a saturated ~288 K surface". Measured with
     HuangCondensation: the column converges at 287.28 K with a Bowen ratio of
-    0.18 (30-day means, 1000 days, dt 1 h; 283.99 K and 0.28 under
-    GridScaleCondensation). Because HuangCondensation releases the latent heat
+    0.18 (30-day means, 1000 days, dt 1 h; 283.99 K and 0.28 under liquid-only
+    Bolton condensation). Because HuangCondensation releases the latent heat
     of fusion for the ice share aloft while evaporation only removes L_v at
     the surface, the stationary column radiates ~9.6 W/m^2 more to space than
     the 240 W/m^2 absorbed shortwave.
@@ -1954,7 +1954,7 @@ def test_page9_the_surface_supplies_a_greenhouse_and_a_deeper_mixed_layer(
     """Two converged comparisons against the same column over a dry surface.
 
     Measured: dry 266.69 K against moist 287.28 K (20.6 K; 17.3 K under
-    GridScaleCondensation), the water-vapour greenhouse the surface supplied;
+    liquid-only Bolton condensation), the water-vapour greenhouse the surface supplied;
     and a boundary layer about 8.1 km deep dry and 12.1 km moist (medians, a
     habit from when the depth jumped for single steps; it now holds steady).
     """
