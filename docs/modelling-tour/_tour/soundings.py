@@ -15,32 +15,32 @@ EPSILON = 0.622   # ratio of molar masses, water vapour to dry air
 
 
 def saturation_vapour_pressure(T):
-    """Saturation vapour pressure over liquid water, in Pa (Bolton 1980)."""
+    """Saturation vapour pressure over liquid water, in Pa (Bolton 1980).
+
+    Used by the prescribed ``lapse_rate_sounding`` profiles; not the
+    condensation threshold (see :func:`saturation_specific_humidity`).
+    """
     Tc = np.asarray(T) - 273.15
     return 611.2 * np.exp(17.67 * Tc / (Tc + 243.5))
 
 
-def saturation_specific_humidity(T, p):
+def saturation_specific_humidity(T, p, params=None):
     """Saturation specific humidity, kg/kg, at temperature ``T`` (K) and
     pressure ``p`` (Pa).
 
-    Written the way ``climt.GridScaleCondensation`` writes it -- Bolton's
-    vapour pressure, ``epsilon = Rd / Rv`` from sympl's constants, and
-    ``q = epsilon e / (p - (1 - epsilon) e)`` -- so that "relative humidity
-    1" here is exactly the threshold at which that component starts to
-    condense. (``lapse_rate_sounding`` above uses the rounder 0.622 and the
-    mixing-ratio form; the two differ by well under 1 % in the troposphere,
-    which is harmless for a prescribed profile but not for a test asserting
-    that the condensation holds relative humidity at 1.)
+    Delegates to ``HuangCondensation``'s mixed-phase Huang (2018) saturation
+    formula (``huang_q_sat(T, p, huang_condensation_params())``), so that
+    "relative humidity 1" here is exactly the threshold at which that
+    component starts to condense.
     """
-    from sympl import get_constant
+    from climt._components.simcloud.condensation import (
+        huang_condensation_params,
+        huang_q_sat,
+    )
 
-    epsilon = (float(get_constant("gas_constant_of_dry_air", "J/kg/degK"))
-               / float(get_constant("gas_constant_of_vapor_phase",
-                                    "J/kg/degK")))
-    e_sat = saturation_vapour_pressure(T)
-    return epsilon * e_sat / np.maximum(
-        np.asarray(p, dtype=float) - (1.0 - epsilon) * e_sat, 1.0)
+    if params is None:
+        params = huang_condensation_params()
+    return huang_q_sat(T, p, params)
 
 
 def relative_humidity(state):
@@ -84,7 +84,8 @@ def moist_adiabatic_lapse_rate(T, p):
     it condenses, and that is the one that matters: warm air holds a lot of
     vapour and releases a lot of heat per kelvin of cooling, so its rate is
     far below the dry g/cp. Cold air holds little, and its rate tends back to
-    g/cp. Same constants, and same q_sat, as ``GridScaleCondensation``.
+    g/cp. Uses climt's dry-air constants and Bolton's liquid saturation vapour
+    pressure.
     """
     return _moist_lapse(np.asarray(T, dtype=float), p, _moist_constants())
 

@@ -66,7 +66,7 @@ thousands of in-browser steps spinning up. `_tour/states.py` loads them;
 
 | | dry (page 11) | moist (page 12) |
 |---|---|---|
-| components | Cork LW, SlabSurface, SimpleBoundaryLayer, DryConvectiveAdjustment | + EmanuelConvectionPython, SurfaceHumidity, GridScaleCondensation |
+| components | Cork LW, SlabSurface, SimpleBoundaryLayer, DryConvectiveAdjustment | + EmanuelConvectionPython, SurfaceHumidity, HuangCondensation |
 | water vapour | none — a CO₂-only atmosphere | evolves, supplied by the surface |
 | surface humidity | 0 | saturated at the surface's own temperature, every step (`stepping.SurfaceHumidity(1.0)`, page 9) |
 | LW table | `earth_low_res_lw` (14 bands) | `earth_low_res_lw` |

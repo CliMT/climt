@@ -146,7 +146,7 @@ def moist_components():
         climt.SimpleBoundaryLayer(surface_fluxes="bulk",
                                   roughness_length=ROUGHNESS_LENGTH_M),
         climt.DryConvectiveAdjustment(),
-        climt.GridScaleCondensation(),
+        climt.HuangCondensation(),
     ]
 
 

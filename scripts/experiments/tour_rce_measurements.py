@@ -74,7 +74,7 @@ def column(table, with_boundary_layer=False, with_dry_adjustment=False,
     if with_emanuel:
         tendencies.append(climt.EmanuelConvectionPython())
     if with_condensation:
-        steppers.append(climt.GridScaleCondensation())
+        steppers.append(climt.HuangCondensation())
     if saturated_surface is None:
         saturated_surface = with_condensation or with_emanuel
 
@@ -297,7 +297,7 @@ def independence(name="11-dry-rce", dt_hours=1.0, threshold=0.5,
 # ---------------------------------------------------------- 5: supersat
 
 def supersaturation(dt_hours=1.0, n_steps=200):
-    """How much supersaturation GridScaleCondensation removes on page 9.
+    """How much supersaturation HuangCondensation removes on page 9.
 
     Page 9's stack is the boundary layer over a saturated surface with 14-band
     radiation. Without a moisture sink the column supersaturates: the BL mixes
@@ -305,16 +305,13 @@ def supersaturation(dt_hours=1.0, n_steps=200):
     condensation, once without -- and reports the peak relative humidity each
     reaches, and the precipitation the sink produces.
     """
-    from sympl import get_constant
+    import soundings
+    from climt._components.simcloud.condensation import huang_condensation_params
 
-    Rd = float(get_constant("gas_constant_of_dry_air", "J/kg/degK"))
-    Rv = float(get_constant("gas_constant_of_vapor_phase", "J/kg/degK"))
-    epsilon = Rd / Rv
+    params = huang_condensation_params()
 
     def saturation_specific_humidity(T, p):
-        # Bolton (1980), the same form _tour/soundings.py uses.
-        e_sat = 611.2 * np.exp(17.67 * (T - 273.15) / (T - 29.65))
-        return epsilon * e_sat / np.maximum(p - (1.0 - epsilon) * e_sat, 1.0)
+        return soundings.saturation_specific_humidity(T, p, params=params)
 
     results = {}
     for label, with_sink in (("with condensation", True),
