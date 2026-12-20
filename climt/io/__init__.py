@@ -23,6 +23,9 @@ _LAZY = {
     "HostAnalysis": "climt.io.host",
     "HostWorker": "climt.io.host",
     "check_unique_names": "climt.io.analysis",
+    "OutputPlan": "climt.io.plan",
+    "Stretch": "climt.io.plan",
+    "PlanMonitor": "climt.io.monitor",
 }
 
 __all__ = sorted(_LAZY)

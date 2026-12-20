@@ -53,12 +53,15 @@ _STOP = object()
 
 
 class HostWorker:
-    def __init__(self, store, analyses, specs, maxsize=4):
+    def __init__(self, store, analyses, specs, maxsize=4, analysis_specs=None):
+        """``analysis_specs`` maps an analysis name to the specs that analysis
+        sees (its inputs after ``levels``); others see ``specs``."""
         self.store = store
         self.analyses = dict(analyses)
         self.results = []
-        self._specs = {n: a.output_specs(specs) for n, a in self.analyses.items()}
-        self._carries = {n: a.init(specs) for n, a in self.analyses.items()}
+        own = analysis_specs or {}
+        self._specs = {n: a.output_specs(own.get(n, specs)) for n, a in self.analyses.items()}
+        self._carries = {n: a.init(own.get(n, specs)) for n, a in self.analyses.items()}
         self._error = None
         self._closed = False
         self._queue = queue.Queue(maxsize)

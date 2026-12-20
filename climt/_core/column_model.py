@@ -13,6 +13,7 @@ of ``examples/gmd_radiative_convective_unyt.py`` using only NumPy:
 4. each stepper in order: its diagnostics, then its outputs, written;
 5. prescribed quantities reset to their build-time values; time advanced.
 """
+import contextlib
 import copy
 import warnings
 
@@ -436,9 +437,12 @@ class ColumnModel(object):
         return new
 
     def run(self, n_steps, output_every=1, outputs=None):
-        """Step ``n_steps`` times, storing every ``output_every``-th step.
+        """Step ``n_steps`` times.
 
-        ``outputs`` names the quantities to store (default: all of ``state``).
+        ``outputs`` is a list of the quantities to store every
+        ``output_every``-th step (default: all of ``state``), returned as a
+        ``RunResult``; or a ``climt.io.OutputPlan``, which receives every step
+        and writes its own output, and then ``run`` returns None.
         """
         if (not isinstance(n_steps, (int, np.integer)) or isinstance(n_steps, bool)
                 or n_steps < 0):
@@ -447,12 +451,50 @@ class ColumnModel(object):
                 or output_every < 1):
             raise ValueError("output_every must be a positive integer, got {!r}"
                              .format(output_every))
+        if callable(getattr(outputs, "stretches", None)):
+            if output_every != 1:
+                raise ValueError("output_every does not apply to an OutputPlan; give each "
+                                 "analysis its own schedule")
+            outputs.bind(self.specs, self.time, self._timestep, self.step_index, np,
+                         fields=self.state)
+            with self._run_threads():
+                self._run_plan(outputs, n_steps)
+            return None
         names = list(self.state) if outputs is None else list(outputs)
         for name in names:
             if name not in self.state:
                 raise KeyError("{} is not in the model state".format(name))
         times = []
         stored = {name: [] for name in names}
+        with self._run_threads():
+            for i in range(n_steps):
+                self.step()
+                if (i + 1) % output_every == 0:
+                    times.append(self.time)
+                    for name in names:
+                        stored[name].append(np.array(self.state[name]))
+        arrays = {
+            name: (np.stack(values) if values
+                   else np.empty((0,) + self.specs[name].shape))
+            for name, values in stored.items()
+        }
+        return RunResult(times, arrays, {name: self.specs[name] for name in names})
+
+    def _run_plan(self, plan, n_steps):
+        """Step in Python; device analyses run as numpy after every step."""
+        for stretch in plan.stretches(self.time, self.step_index, n_steps):
+            samples = {}
+            for _ in range(stretch.n_steps):
+                self.step()
+                plan.carries = plan.device_step(plan.carries, self.state, self.step_index, np)
+                plan.host_step(samples, self.state, self.step_index, self.time, np)
+            emitted, plan.carries = plan.device_emit(plan.carries, self.state,
+                                                     stretch.emits, np)
+            plan.at_cut(stretch, emitted, samples, self)
+
+    @contextlib.contextmanager
+    def _run_threads(self):
+        """numba and OpenMP threads set to ``self.threads``, restored on exit."""
         numba = _numba() if self.threads is not None else None
         if numba is not None:
             previous = numba.get_num_threads()
@@ -462,23 +504,12 @@ class ColumnModel(object):
         for mod in omp_modules:
             mod.set_num_threads(self.threads)
         try:
-            for i in range(n_steps):
-                self.step()
-                if (i + 1) % output_every == 0:
-                    times.append(self.time)
-                    for name in names:
-                        stored[name].append(np.array(self.state[name]))
+            yield
         finally:
             for mod, prev in reversed(previous_omp):
                 mod.set_num_threads(prev)
             if numba is not None:
                 numba.set_num_threads(previous)
-        arrays = {
-            name: (np.stack(values) if values
-                   else np.empty((0,) + self.specs[name].shape))
-            for name, values in stored.items()
-        }
-        return RunResult(times, arrays, {name: self.specs[name] for name in names})
 
     def to_state(self, scenario=None):
         """The current state as quantities of the active sympl backend.

@@ -1,6 +1,7 @@
 """Transforms applied to a field before it is accumulated: pressure levels and
 space reductions.  Each is written against ``xp`` (numpy or ``jax.numpy``) and
-does not branch on array values, so it can be traced."""
+does not branch on array values, so it can be traced.  ``requires`` names the
+model fields a transform reads besides the field itself."""
 import numpy as np
 
 from climt._core.compile import ArraySpec
@@ -30,6 +31,8 @@ class PressureLevels:
 
     Replaces ``mid_levels`` with ``plev``; NaN where a target lies outside a column's
     range.  The direction of pressure along ``mid_levels`` is fixed by ``bind``."""
+
+    requires = ("air_pressure",)
 
     def __init__(self, pressures_pa):
         self.pressures_pa = tuple(float(p) for p in pressures_pa)
@@ -100,6 +103,7 @@ class GlobalMean:
     """Area-weighted mean over ``lat`` and ``lon``, weights cos(latitude), NaN-ignoring."""
 
     label = "global_mean"
+    requires = ("latitude",)
 
     def signature(self):
         return ("GlobalMean",)
@@ -133,6 +137,7 @@ class ZonalMean:
     """Unweighted mean over ``lon``, NaN-ignoring."""
 
     label = "zonal_mean"
+    requires = ()
 
     def signature(self):
         return ("ZonalMean",)
