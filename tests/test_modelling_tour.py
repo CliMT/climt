@@ -1668,8 +1668,8 @@ def test_page8_headline_figure_draws(tmp_path):
 # the page's 30-day runs, as the page quotes them.
 
 PAGE9_DT = dict(hours=1)
-PAGE9_STEPS = 21600          # 900 days; the surface is within 0.03 K of its
-                             # day-1000 value, and |TOA| < 0.25 W/m^2
+PAGE9_STEPS = 21600          # 900 days; the surface is within 0.06 K of its
+                             # day-1000 value, and |TOA| < 0.4 W/m^2
 PAGE9_CELL_STEPS = 720       # the page's cold-start cells: 30 days
 PAGE9_RESTART_STEPS = 240    # its condensation cell: 10 more days
 
@@ -1824,12 +1824,11 @@ def test_page9_latent_flux_exceeds_sensible_over_a_saturated_surface(
     """Page 9's headline claim, at this column's own converged temperature.
 
     The spec phrases it "over a saturated ~288 K surface". Measured with
-    HuangCondensation: the column converges at 287.28 K with a Bowen ratio of
-    0.18 (30-day means, 1000 days, dt 1 h; 283.99 K and 0.28 under liquid-only
-    Bolton condensation). Because HuangCondensation releases the latent heat
-    of fusion for the ice share aloft while evaporation only removes L_v at
-    the surface, the stationary column radiates ~9.6 W/m^2 more to space than
-    the 240 W/m^2 absorbed shortwave.
+    HuangCondensation: the column converges at 282.35 K with a Bowen ratio of
+    0.37 and a TOA imbalance of -0.22 W/m^2 (30-day means, 1000 days, dt 1 h;
+    283.99 K and 0.28 under liquid-only Bolton condensation). Before
+    HuangCondensation melted the ice it rains out, the column kept the fusion
+    heat and sat at -9.6 W/m^2 and 287.3 K; the TOA bound below catches that.
     """
     _, _, state, record = page9_equilibrium
     with _unyt_backend_restored():
@@ -1839,22 +1838,20 @@ def test_page9_latent_flux_exceeds_sensible_over_a_saturated_surface(
 
     assert abs(record.mean("ts", 30.0) - record.mean("ts", 100.0)) < 0.1, (
         "surface temperature has not settled over the last 100 days")
-    assert -11.0 < imbalance < -8.0, (
-        f"TOA imbalance {imbalance:+.3f} W/m^2 -- expected ~-9.6 W/m^2 from "
-        "HuangCondensation ice fusion heat aloft")
-    assert 284.0 < surface < 290.0, (
-        f"converged surface {surface:.2f} K -- the page quotes 287.28 K")
+    assert abs(imbalance) < 0.5, f"TOA imbalance {imbalance:+.3f} W/m^2"
+    assert 280.0 < surface < 285.0, (
+        f"converged surface {surface:.2f} K -- the page quotes 282.35 K")
     assert bowen < 1.0, (
         f"Bowen ratio {bowen:.2f} at surface {surface:.1f} K -- over a "
         "saturated surface the latent flux should dominate")
-    assert 0.12 < bowen < 0.24, f"Bowen ratio {bowen:.3f}; the page quotes 0.18"
+    assert 0.28 < bowen < 0.46, f"Bowen ratio {bowen:.3f}; the page quotes 0.37"
 
 
 @pytest.mark.slow
 def test_page9_headline_cell_is_already_latent_dominated(page9_cell):
     """The headline cell's 30 days: far from equilibrium, and the page says
     so, but the partition it shows is already the converged one's sign.
-    Measured 10-day means: SH 22.0, LH 102.4 W/m^2, Bowen 0.21, TOA -82."""
+    Measured 10-day means: SH 22.5, LH 99.9 W/m^2, Bowen 0.23, TOA -84."""
     _, _, state, record = page9_cell
     with _unyt_backend_restored():
         imbalance = _load("budgets").toa_imbalance(state)
@@ -1869,7 +1866,7 @@ def test_page9_condensation_removes_the_supersaturation(page9_cell):
     """The reason HuangCondensation is in the stack from this page on,
     by the page's own route: from the headline cell's state, ten more days
     with the sink and without it. Measured: peak relative humidity 100 %
-    with it, 3480 % without, and the precipitation 3.44 mm/day."""
+    with it, 3495 % without, and the precipitation 3.44 mm/day."""
     tendencies, steppers, base, _ = page9_cell
     peaks, rain = {}, {}
     with _unyt_backend_restored():
@@ -1899,7 +1896,7 @@ def test_page9_condensation_removes_the_supersaturation(page9_cell):
         "list -- nothing the step leaves behind should be supersaturated")
     assert peaks["without"] > 4.0, (
         f"peak RH without condensation {peaks['without']:.2f} -- the page "
-        "quotes 3480 % after ten days")
+        "quotes 3495 % after ten days")
     assert rain["with"] > 1.0 and rain["without"] == 0.0, rain
 
 
@@ -1920,8 +1917,8 @@ def test_page9_a_column_with_no_moisture_sink_has_no_equilibrium():
 @pytest.mark.slow
 def test_page9_surface_relative_humidity_moves_the_bowen_ratio(page9_cell):
     """Page 9's knob, by the knob cell's route (30-day cold starts), over the
-    range the page says was tested. Measured 10-day means: Bowen 0.89 at RH
-    0.4 and 0.21 at 1.0 -- the partition moves toward sensible heat (it flips
+    range the page says was tested. Measured 10-day means: Bowen 0.98 at RH
+    0.4 and 0.23 at 1.0 -- the partition moves toward sensible heat (it flips
     only once the column has converged)."""
     with _unyt_backend_restored():
         _, _, _, dry = _page9_run(PAGE9_CELL_STEPS,
@@ -1936,8 +1933,8 @@ def test_page9_surface_relative_humidity_moves_the_bowen_ratio(page9_cell):
 @pytest.mark.slow
 def test_page9_a_drier_surface_ends_colder(page9_equilibrium):
     """The knob's converged half, which the page quotes because it reverses
-    the 30-day answer: at RH 0.4 the column settles at 283.45 K, 2.76 K
-    colder than at RH 1.0, at Bowen 1.48. Less vapour, less greenhouse."""
+    the 30-day answer: at RH 0.4 the column settles at 280.32 K, 2.03 K
+    colder than at RH 1.0, at Bowen 1.85. Less vapour, less greenhouse."""
     with _unyt_backend_restored():
         _, _, _, dry = _page9_run(PAGE9_STEPS, surface_relative_humidity=0.4)
     wet = page9_equilibrium[3]
@@ -1953,9 +1950,9 @@ def test_page9_the_surface_supplies_a_greenhouse_and_a_deeper_mixed_layer(
         page9_equilibrium):
     """Two converged comparisons against the same column over a dry surface.
 
-    Measured: dry 266.69 K against moist 287.28 K (20.6 K; 17.3 K under
+    Measured: dry 266.69 K against moist 282.35 K (15.7 K; 17.3 K under
     liquid-only Bolton condensation), the water-vapour greenhouse the surface supplied;
-    and a boundary layer about 8.1 km deep dry and 12.1 km moist (medians, a
+    and a boundary layer about 8.1 km deep dry and 11.8 km moist (medians, a
     habit from when the depth jumped for single steps; it now holds steady).
     """
     with _unyt_backend_restored():
@@ -1964,7 +1961,7 @@ def test_page9_the_surface_supplies_a_greenhouse_and_a_deeper_mixed_layer(
     warming = moist.mean("ts") - dry.mean("ts")
     assert 14.0 < warming < 24.0, (
         f"moist minus dry surface temperature {warming:.2f} K -- the page "
-        "quotes about 21 K")
+        "quotes about 16 K")
 
     def median_depth(record):
         days = record["days"]
