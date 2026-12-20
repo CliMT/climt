@@ -142,6 +142,19 @@ def test_huang_condensation_melts_ice_in_warm_air_below():
     assert precip[0] == pytest.approx(condensed * 5.0e4 / g, rel=1e-12)
 
 
+def test_huang_condensation_melting_layer_is_left_saturated():
+    """A saturated warm layer melts the ice falling into it before it
+    condenses, so the melting's cooling cannot leave it supersaturated."""
+    from climt._components.simcloud.condensation import huang_q_sat
+    params = HuangCondensation()._params
+    p_int = [1.0e5, 8.0e4, 3.0e4]
+    T, q, (T_new, q_new, precip) = _column([290.0, 250.0], [1.0, 3.0], [9.0e4, 5.0e4], p_int, params)
+    assert T_new[0, 0] < 290.0                            # it melted ice
+    assert q_new[0, 0] < q[0, 0]                          # and condensed what the cooling released
+    relative_humidity = q_new[0, 0] / huang_q_sat(T_new[0, 0], 9.0e4, params)
+    assert relative_humidity < 1.0 + 1e-4
+
+
 def test_huang_condensation_melting_stops_at_freezing():
     """A layer just above freezing melts what it can and stops at the
     freezing temperature; the warm layer below melts the rest."""
