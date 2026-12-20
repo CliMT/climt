@@ -6,7 +6,7 @@
 
 **Architecture:** `examples/aquaplanet/planets.py` holds a table of per-planet settings and the builders (`make_physics`, `make_surface`, `make_state`, `set_instellation`). The physics list contains only TendencyComponents, so the GCM passes it to `GFSDynamicalCore` and the column to `AdamsBashforth`: that one line is the difference between the modes. The slab (`CodronOcean`, transports off) is stepped by `CoupledSurface` after each step in both modes, as in `examples/simcloud_test/amip_runs.py`.
 
-**Tech Stack:** climt (SOCRATES, EmanuelConvectionPython, GridScaleCondensation, SimCloud, SimpleBoundaryLayer, CodronOcean, CoupledSurface), sympl, gfs_dynamical_core ≥ 0.3.2, xarray, matplotlib.
+**Tech Stack:** climt (SOCRATES, EmanuelConvectionPython, HuangCondensation, SimCloud, StableBoundaryLayer, CodronOcean, CoupledSurface), sympl, gfs_dynamical_core ≥ 0.3.2, xarray, matplotlib.
 
 **Spec:** `docs/superpowers/specs/2026-12-19-three-planet-aquaplanet-design.md`
 
@@ -74,6 +74,10 @@ def test_simcloud_jax_follows_or_refuses_methane(titan):
 Use the module's existing Titan fixture. If they disagree, make JAX refuse non-water (the pattern of the legacy Emanuel in fafdfc95); NumPy is what the suite uses.
 
 - [ ] **Step 5: Commit** (merge commit, then the test commit)
+
+- [ ] **Step 6: Merge the boundary layer and the condensation change** (Joy, 20 Dec)
+
+Run `git merge --no-ff feature/stable-boundary-layer`, then `git merge --no-ff refactor/huang-everywhere`. The first brings `StableBoundaryLayer` (Louis 1979, Shijil Amin's scheme). The simple boundary layer decouples from the surface in very cold, stable air, which matters for every TRAPPIST-1e run. The second makes every example and the tour condense with `HuangCondensation`, which has mixed-phase saturation, instead of the liquid-only `GridScaleCondensation`. Do this step once `refactor/huang-everywhere` is complete (see its plan, `docs/superpowers/plans/2026-12-20-huang-condensation-everywhere.md`). Resolve `HISTORY.rst`, `references.bib`, `AUTHORS.rst` and `docs/_quarto.yml` by keeping both sides. Rerun the full suite as in Step 3.
 
 ---
 
@@ -201,8 +205,8 @@ Expected: no new failures. Earth results unchanged; Titan dry-column tests that 
 - Produces, in `planets.py`:
   - `PLANETS: dict[str, Planet]` with keys `"earth"`, `"titan"`, `"trappist1e"`; `Planet` a frozen dataclass with fields `profile: str`, `stellar_irradiance: float` (W m⁻²), `surface_pressure: float` (Pa), `surface_albedo: float`, `sw_file: str`, `lw_file: str`, `trace_gases: tuple[str, ...]`, `cloud_overlap: str`, `slab_density: float | None`, `slab_heat_capacity: float | None`, `floor: float`, `substellar: bool`, `initial_surface_temperature: float` (K). No gas amounts: they come from the profile (Task 3).
   - `activate(name: str) -> Planet`: `reset_atmospheric_properties()`, then `load_atmospheric_properties(planet.profile)`, then `stellar_irradiance` and `reference_air_pressure`. No gas or dry-air overrides. Raises `FileNotFoundError` naming `TITAN_SOCRATES_DIR` and the path if a spectral file is missing.
-  - `make_physics(planet: Planet) -> list[TendencyComponent]`, in this order: `UpdateFrequencyWrapper(SocratesShortwave(...), 1 h)`, `UpdateFrequencyWrapper(SocratesLongwave(...), 1 h)`, `TimeDifferencingWrapper(GridScaleCondensation())`, `EmanuelConvectionPython()`, `DiagnosticAsTendency(SimCloud(use_omega=False))`, `TimeDifferencingWrapper(SimpleBoundaryLayer(surface_fluxes="external", diffuse="temperature"))`.
-  - `make_surface(planet: Planet) -> CoupledSurface`: `CoupledSurface([Surface(CodronOcean(...), where="sea", interval=timedelta(hours=1))])`.
+  - `make_physics(planet: Planet) -> list[TendencyComponent]`, in this order: `UpdateFrequencyWrapper(SocratesShortwave(...), 1 h)`, `UpdateFrequencyWrapper(SocratesLongwave(...), 1 h)`, `TimeDifferencingWrapper(HuangCondensation())`, `EmanuelConvectionPython()`, `DiagnosticAsTendency(SimCloud(use_omega=False))`, `TimeDifferencingWrapper(StableBoundaryLayer())` (bulk surface fluxes, dry static energy, long tail: its defaults).
+  - `make_surface(planet: Planet) -> CoupledSurface`: `CoupledSurface([Surface(CodronOcean(...), where="sea", fluxes="state", interval=timedelta(hours=1))])`. The boundary layer computes the surface fluxes, and the slab takes them from the state.
   - `make_state(planet: Planet, grid: dict, physics: list, surface: CoupledSurface, dycore=None) -> dict`: default state for the dycore (GCM) or the physics plus the slab (column); all `area_type` "sea"; albedos, emissivity 1, surface and deep-ocean temperature (gases left as `get_default_state` gives them) `initial_surface_temperature`; air temperature and humidity profiles as in the existing column examples (Titan: `huygens_like_temperature` and the capped half-saturation methane from `titan_gcm_lowres.py`); then `set_instellation` and `radiative_methane`.
   - `set_instellation(state: dict, planet: Planet, mode: str) -> None`, mode `"column"` or `"gcm"` (values in Global Constraints).
   - `radiative_methane(state: dict) -> None`: no-op unless the planet's condensible is CH4; sets `mole_fraction_of_methane_in_air` from `specific_humidity`.
