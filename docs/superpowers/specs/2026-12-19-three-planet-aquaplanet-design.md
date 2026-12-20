@@ -105,15 +105,17 @@ can run it and adapt it to their own planet.
   `UpdateFrequencyWrapper` (1 hour).
 - Convection: `EmanuelConvectionPython`, which follows the active condensible.
   The Fortran `EmanuelConvection` has water built in.
-- Large-scale condensation: `GridScaleCondensation`.
+- Large-scale condensation: `HuangCondensation`, with mixed-phase saturation (Joy, 20 Dec: Huang everywhere; `GridScaleCondensation` is liquid-only).
 - Clouds: `SimCloud`, which follows the active condensible, giving cloud
   fraction and condensate to SOCRATES (Joy, 19 Dec). On Titan it makes methane
   clouds that the radiation cannot see: the DSA Titan spectral files have no
   cloud optics, so SOCRATES runs `clear_only` there. SimCloud's `qcl_val` stays
   at its Earth default on all three planets, untuned.
-- Boundary layer: `SimpleBoundaryLayer(surface_fluxes="external")`.
+- Boundary layer: `StableBoundaryLayer()` (Louis 1979, Shijil Amin's scheme;
+  Joy, 20 Dec), which computes the surface fluxes itself. The simple boundary
+  layer decouples from the surface in very cold, stable air.
 - Surface: `CoupledSurface([Surface(CodronOcean(...transports off...), where="ocean",
-  fluxes="bulk")])`, with the planet's liquid density and heat capacity, and a
+  fluxes="state")])`, with the planet's liquid density and heat capacity, and a
   freezing floor (`minimum_temperature`) at the freezing temperature of the
   planet's condensate: 271.35 K for sea water, Titan's CH4–N2 freezing point
   (80 K, never reached at ~90 K) for methane (Joy, 19 Dec). No sea ice. The heat

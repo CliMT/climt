@@ -1109,23 +1109,34 @@ def get_init_diagnostic(name, grid_state):
     Takes in a quantity name. Returns a DiagnosticComponent object which calculates that
     quantity from a grid state.
     """
+    from .atmospheric_properties import active_composition
+
+    composition = active_composition()
+
     # First, check if the quantity is in the default_values dict, and return
     # a constructed ConstantDefaultValue DiagnosticComponent if it is.
     if name in default_values:
+        val = composition[name] if name in composition else _default_value(default_values[name])
         return ConstantDefaultValue(
             name,
-            _default_value(default_values[name]),
+            val,
             default_values[name]["units"],
             dtype=default_values[name].get("dtype", None),
             domain=default_values[name]["domain"],
         )
     elif name[-20:] == "_on_interface_levels" and name[:-20] in default_values:
+        base = name[:-20]
+        val = composition[base] if base in composition else _default_value(default_values[base])
         return ConstantDefaultValue(
             name,
-            _default_value(default_values[name[:-20]]),
-            default_values[name[:-20]]["units"],
-            dtype=default_values[name[:-20]].get("dtype", None),
-            domain=default_values[name[:-20]]["domain"] + "_interface",
+            val,
+            default_values[base]["units"],
+            dtype=default_values[base].get("dtype", None),
+            domain=default_values[base]["domain"] + "_interface",
+        )
+    elif name in composition:
+        return ConstantDefaultValue(
+            name, composition[name], "dimensionless", domain="atmosphere"
         )
     # If it isn't, check if there is a diagnostic defined in some library of DiagnosticComponent
     # classes (probably a list stored here) that can calculate the quantity,
@@ -1138,7 +1149,9 @@ def get_init_diagnostic(name, grid_state):
         # zero, the same as not requesting them; the caller sets the amount.
         from .._components.socrates._gases import GASES
         if any(name == gas.state_name and not gas.state_gas for gas in GASES.values()):
-            return ConstantDefaultValue(name, 0.0, "dimensionless", domain="atmosphere")
+            return ConstantDefaultValue(
+                name, composition.get(name, 0.0), "dimensionless", domain="atmosphere"
+            )
     # If it still isn't, raise an exception because we can't calculate it.
     raise NotImplementedError(
         "No initialization method for quantity name {}".format(name)

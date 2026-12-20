@@ -27,9 +27,11 @@ _BUILTIN_DIR = os.path.join(
 # {constant_name: (value, units)} captured before a profile was loaded.
 _snapshot_stack = []
 _condensible_stack = []  # parallel to _snapshot_stack; tracks species before each load
+_composition_stack = []  # parallel to _snapshot_stack; tracks [composition] before each load
 
 _active_profile = {"name": None, "path": None}
 _active_condensible = {"species": "water", "svp_formula": 0}
+_active_composition = {}
 
 
 def _resolve_profile_path(name_or_path):
@@ -48,12 +50,55 @@ def _resolve_profile_path(name_or_path):
 def _parse_toml_from_dict(data):
     """Extract sympl constants from a parsed TOML dict."""
     constants = {}
-    for section in data.values():
+    for section_name, section in data.items():
+        if section_name == "composition":
+            continue
         if isinstance(section, dict):
             for key, val in section.items():
                 if isinstance(val, dict) and "value" in val and "units" in val:
                     constants[key] = (val["value"], val["units"])
     return constants
+
+
+def _known_composition_keys():
+    """Every registered gas quantity name accepted in a profile's [composition]."""
+    from .initialization import default_values, init_diagnostics
+    from .._components.socrates._gases import GASES
+
+    keys = {k for k in default_values if k.startswith("mole_fraction_of_")}
+    for diag in init_diagnostics:
+        for k in diag.diagnostic_properties:
+            if k.startswith("mole_fraction_of_"):
+                keys.add(k)
+    for gas in GASES.values():
+        if gas.state_name.startswith("mole_fraction_of_"):
+            keys.add(gas.state_name)
+    return keys
+
+
+def _parse_composition(raw, path):
+    """Validate and extract plain dry-air mole fractions from [composition]."""
+    section = raw.get("composition")
+    if section is None:
+        return {}
+    if not isinstance(section, dict):
+        raise ValueError(f"{path}: [composition] must be a table of gas mole fractions")
+    known = _known_composition_keys()
+    composition = {}
+    for key, val in section.items():
+        if key not in known:
+            raise ValueError(
+                f"{path}: unknown [composition] key {key!r}; must be a registered "
+                "gas quantity (a mole_fraction_of_*_in_air entry in climt's "
+                "default_values or SOCRATES's trace gases)."
+            )
+        if isinstance(val, bool) or not isinstance(val, (int, float)):
+            raise ValueError(
+                f"{path}: [composition] {key!r} must be a plain number "
+                f"(dry-air mole fraction, not a {{value, units}} table), got {val!r}"
+            )
+        composition[key] = float(val)
+    return composition
 
 
 def _parse_toml(path):
@@ -91,6 +136,7 @@ def load_atmospheric_properties(name_or_path):
     from .condensibles import check_legacy_names, derive_condensible_constants
 
     check_legacy_names(raw, path)
+    composition = _parse_composition(raw, path)
     constants = _parse_toml_from_dict(raw)
     # Named as sympl names it; a profile that names none has water.
     species = raw.get("condensible", {}).get("species", "water")
@@ -103,11 +149,14 @@ def load_atmospheric_properties(name_or_path):
     # Snapshot current state before overwriting
     _snapshot_stack.append(_snapshot_constants(constants))
     _condensible_stack.append(dict(_active_condensible))
+    _composition_stack.append(dict(_active_composition))
 
     _active_profile["name"] = os.path.splitext(os.path.basename(path))[0]
     _active_profile["path"] = path
     _active_condensible["species"] = species
     _active_condensible["svp_formula"] = svp_formula
+    _active_composition.clear()
+    _active_composition.update(composition)
 
     # Apply new constants, then point sympl's *_phase aliases at the species.
     for key, (value, units) in constants.items():
@@ -134,7 +183,14 @@ def reset_atmospheric_properties():
     _active_profile["name"] = None
     _active_profile["path"] = None
     _active_condensible.update(_condensible_stack.pop())
+    _active_composition.clear()
+    _active_composition.update(_composition_stack.pop())
     set_condensible_name(_active_condensible["species"])
+
+
+def active_composition() -> dict[str, float]:
+    """Return the active profile's [composition] gas mole fractions (empty if none)."""
+    return dict(_active_composition)
 
 
 def get_active_condensible() -> str:

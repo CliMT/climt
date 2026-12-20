@@ -6,6 +6,8 @@ they use its Rankine-Kirchhoff saturation curve and its latent heats, liquid
 density and gas constant, as EmanuelConvectionPython does. Titan's methane is
 the test case.
 """
+from datetime import timedelta
+
 import numpy as np
 import pytest
 from sympl import get_constant
@@ -19,8 +21,10 @@ from climt._core.condensibles import (
     _lv,
     _rk_es_and_dlnes_dT,
     _sat_vap_pressure,
+    compute_qs,
     get_condensible_constants,
 )
+from climt._core.surface_fluxes import bulk_fluxes
 
 _es_hpa = getattr(_sat_vap_pressure, "py_func", _sat_vap_pressure)
 _lv_py = getattr(_lv, "py_func", _lv)
@@ -171,3 +175,200 @@ def test_legacy_python_emanuel_refuses_methane(titan):
     )
     with pytest.raises(ValueError, match="EmanuelConvectionPython"):
         EmanuelConvectionPythonComponent()
+
+
+def test_simcloud_jax_follows_or_refuses_methane(titan):
+    jax = pytest.importorskip("jax")
+    jax.config.update("jax_enable_x64", True)
+    import jax.numpy as jnp
+
+    sc = climt.SimCloud(use_omega=False)
+    nz = 10
+    ps = np.array([1.467e5])
+    sigma = np.linspace(1.0, 0.1, nz + 1)[:, None]
+    p_int = sigma * ps[None, :]
+    p = 0.5 * (p_int[:-1] + p_int[1:])
+    T = np.linspace(93.0, 75.0, nz)[:, None]
+    q = 0.98 * _q_sat(T, p, titan)
+    area_type = np.array(["sea"])
+
+    np_state = {
+        "air_pressure": p,
+        "air_pressure_on_interface_levels": p_int,
+        "air_temperature": T,
+        "specific_humidity": q,
+        "surface_air_pressure": ps,
+        "area_type": area_type,
+    }
+    np_out = sc.array_call(np_state)
+    assert np.any(np_out["cloud_area_fraction_in_atmosphere_layer"] > 0.0)
+
+    jax_state = {
+        k: (jnp.asarray(v, dtype=jnp.float64) if k != "area_type" else v)
+        for k, v in np_state.items()
+    }
+    try:
+        jax_out = sc.array_call(jax_state)
+    except NotImplementedError as exc:
+        assert "methane" in str(exc).lower()
+    else:
+        for key in (
+            "cloud_area_fraction_in_atmosphere_layer",
+            "mass_content_of_cloud_liquid_water_in_atmosphere_layer",
+            "mass_content_of_cloud_ice_in_atmosphere_layer",
+        ):
+            np.testing.assert_allclose(
+                np.asarray(jax_out[key]), np_out[key], rtol=1e-8
+            )
+
+
+def test_bulk_latent_heat_flux_is_methanes_under_titan(titan):
+    T_s = 92.0
+    p_s = 1.467e5
+    rd = get_constant("gas_constant_of_dry_air", "J/kg/K")
+    q_s = _q_sat(T_s, p_s, titan)
+    rho_a = p_s / (rd * T_s)
+    out = bulk_fluxes(
+        wind_speed=np.array([2.0]),
+        surface_temperature=np.array([T_s]),
+        air_temperature=np.array([91.0]),
+        surface_specific_humidity=np.array([q_s]),
+        air_specific_humidity=np.array([0.5 * q_s]),
+        air_density=np.array([rho_a]),
+        latent_heat=None,
+    )
+    L_eff = float(out["latent_heat_flux"][0]) / (float(out["evaporation_rate"][0]) * 451.0)
+    assert L_eff == pytest.approx(_lv_py(T_s, titan.cond), rel=2e-2)
+    assert float(out["evaporation_rate"][0]) == pytest.approx(
+        float(out["evaporative_mass_flux"][0]) / 451.0, rel=1e-12
+    )
+
+
+def _coupled_ocean_state(grid, ocean):
+    state = climt.get_default_state([ocean], grid_state=grid)
+    fluxes = climt.get_default_state([climt.SlabSurface()], grid_state=grid)
+    for name in (
+        "downwelling_shortwave_flux_in_air",
+        "upwelling_shortwave_flux_in_air",
+        "downwelling_longwave_flux_in_air",
+        "upwelling_longwave_flux_in_air",
+        "surface_upward_sensible_heat_flux",
+        "surface_upward_latent_heat_flux",
+    ):
+        state[name] = fluxes[name]
+    return state
+
+
+def test_coupled_surface_humidity_is_methane_saturation(titan):
+    grid = climt.get_grid(nx=1, ny=1, nz=5, p_surf_in_Pa=1.467e5)
+    ocean = climt.CodronOcean(
+        ekman=False,
+        gent_mcwilliams=False,
+        diffusion=False,
+        convective_adjustment=False,
+        minimum_temperature=80.0,
+    )
+    surface = climt.CoupledSurface(
+        [climt.Surface(ocean, where="sea", fluxes="state", interval=timedelta(hours=1))]
+    )
+    state = _coupled_ocean_state(grid, ocean)
+    state["area_type"].values[:] = "sea"
+    state["surface_temperature"].values[:] = 92.0
+    state["deep_ocean_temperature"].values[:] = 92.0
+    state["surface_air_pressure"].values[:] = 1.467e5
+    state.update(surface.prime(state, recompute=True))
+    state["time"] += timedelta(hours=1)
+    out = surface(state)
+
+    rd = get_constant("gas_constant_of_dry_air", "J/kg/K")
+    expected = float(
+        compute_qs(np.array([[92.0]]), np.array([[1467.0]]), titan.cond, rd)[0, 0]
+    )
+    assert float(out["surface_specific_humidity"].values.ravel()[0]) == pytest.approx(
+        expected, rel=1e-6
+    )
+
+
+def test_methane_slab_steps_with_methane_heat_capacity(titan):
+    grid = climt.get_grid(nx=1, ny=1, nz=5, p_surf_in_Pa=1.467e5)
+    ocean = climt.CodronOcean(
+        mixed_layer_depth=50.0,
+        ekman=False,
+        gent_mcwilliams=False,
+        diffusion=False,
+        convective_adjustment=False,
+        minimum_temperature=80.0,
+    )
+    surface = climt.CoupledSurface(
+        [climt.Surface(ocean, where="sea", fluxes="state", interval=timedelta(hours=1))]
+    )
+    state = _coupled_ocean_state(grid, ocean)
+    state["area_type"].values[:] = "sea"
+    t0 = 92.0
+    state["surface_temperature"].values[:] = t0
+    state["deep_ocean_temperature"].values[:] = t0
+    state["surface_air_pressure"].values[:] = 1.467e5
+    # 1 W m^-2 net downward heat flux via downwelling shortwave at every interface
+    for name in (
+        "downwelling_shortwave_flux_in_air",
+        "upwelling_shortwave_flux_in_air",
+        "downwelling_longwave_flux_in_air",
+        "upwelling_longwave_flux_in_air",
+    ):
+        state[name].values[:] = 1.0 if name == "downwelling_shortwave_flux_in_air" else 0.0
+    state["surface_upward_sensible_heat_flux"].values[:] = 0.0
+    state["surface_upward_latent_heat_flux"].values[:] = 0.0
+    state.update(surface.prime(state, recompute=True))
+
+    for _ in range(24):
+        state["time"] += timedelta(hours=1)
+        state.update(surface(state))
+
+    dT = float(state["surface_temperature"].values.ravel()[0]) - t0
+    expected_dT = 86400.0 / (451.0 * 3469.0 * 50.0)
+    assert dT == pytest.approx(expected_dT, rel=1e-6)
+    assert float(state["ocean_freezing_floor_heat_flux"].values.ravel()[0]) == 0.0
+
+
+def test_codron_ocean_jax_follows_methane(titan):
+    jax = pytest.importorskip("jax")
+    jax.config.update("jax_enable_x64", True)
+    import jax.numpy as jnp
+
+    grid = climt.get_grid(nx=2, ny=2, nz=5, p_surf_in_Pa=1.467e5)
+    ocean = climt.CodronOcean(
+        mixed_layer_depth=50.0,
+        ekman=False,
+        gent_mcwilliams=False,
+        diffusion=False,
+        convective_adjustment=False,
+        minimum_temperature=80.0,
+    )
+    state = climt.get_default_state([ocean], grid_state=grid)
+    np_state = {k: v.values.copy() for k, v in state.items() if k != "time"}
+    np_state["surface_temperature"] = np.full_like(np_state["surface_temperature"], 92.0)
+    np_state["deep_ocean_temperature"] = np.full_like(np_state["deep_ocean_temperature"], 92.0)
+    np_state["surface_net_downward_heat_flux"] = np.full_like(
+        np_state["surface_net_downward_heat_flux"], 5.0
+    )
+    np_diags, np_out = ocean.array_call(np_state, timedelta(hours=1))
+
+    jax_state = {
+        k: (
+            jnp.asarray(v, dtype=jnp.float64)
+            if k not in ("latitude", "longitude", "area_type")
+            else v
+        )
+        for k, v in np_state.items()
+    }
+    jax_diags, jax_out = ocean.array_call(jax_state, timedelta(hours=1))
+    np.testing.assert_allclose(
+        np.asarray(jax_out["surface_temperature"]),
+        np_out["surface_temperature"],
+        rtol=1e-12,
+    )
+    np.testing.assert_allclose(
+        np.asarray(jax_diags["surface_specific_humidity"]),
+        np_diags["surface_specific_humidity"],
+        rtol=1e-12,
+    )
