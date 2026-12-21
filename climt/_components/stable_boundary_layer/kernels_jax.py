@@ -77,6 +77,51 @@ def diffuse_profile_jax(
     return sol_T.T
 
 
+def louis_drag_jax(
+    T0,
+    q0,
+    u0,
+    v0,
+    p0,
+    ps,
+    Ts,
+    qs,
+    z0,
+    Rd,
+    Cp,
+    g,
+    k,
+    eps_v,
+    P0,
+    b,
+    c_star_m,
+    c_star_h,
+    R,
+    gust,
+    long_tail,
+):
+    """Louis (1979) surface drag coefficients (eqs. 11-14, 20) on JAX arrays."""
+    kappa = Rd / Cp
+    z1 = Rd * (1.0 + eps_v * q0) * T0 / g * jnp.log(ps / p0)
+    theta_v0 = T0 * jnp.power(P0 / p0, kappa) * (1.0 + eps_v * q0)
+    theta_v_s = Ts * jnp.power(P0 / ps, kappa) * (1.0 + eps_v * qs)
+    wind = jnp.sqrt(u0 * u0 + v0 * v0 + gust * gust)
+    log_z = jnp.log(z1 / z0)
+    a2 = k * k / (log_z * log_z)
+    Ri_B = g * z1 * (theta_v0 - theta_v_s) / (theta_v_s * wind * wind)
+    C_m = a2 * stability_function_jax(
+        Ri_B, surface_c_jax(a2, z1, z0, b, c_star_m), b, long_tail
+    )
+    C_h = (
+        a2
+        * stability_function_jax(
+            Ri_B, surface_c_jax(a2, z1, z0, b, c_star_h), b, long_tail
+        )
+        / R
+    )
+    return C_m, C_h
+
+
 def stable_boundary_layer_jax(
     T,
     Ts,
@@ -89,6 +134,8 @@ def stable_boundary_layer_jax(
     u,
     sensible,
     latent,
+    C_m,
+    C_h,
     params,
     dt,
     flux_mode,
@@ -117,7 +164,6 @@ def stable_boundary_layer_jax(
         geopotential_T = jnp.zeros_like(T)
 
     theta_v = T * jnp.power(params.P0 / p, kappa) * (1.0 + eps_v * q)
-    theta_v_s = Ts * jnp.power(params.P0 / ps, kappa) * (1.0 + eps_v * qs)
 
     rho = p_int[1:-1] / (Rd * (1.0 + eps_v * q_int) * T_int)
     dz = z_mid[1:] - z_mid[:-1]
@@ -133,27 +179,7 @@ def stable_boundary_layer_jax(
     K_m = length * length * shear * stability_function_jax(Ri, c_m, params.b, long_tail)
     K_h = length * length * shear * stability_function_jax(Ri, c_h, params.b, long_tail)
 
-    z1 = z_mid[0]
     wind = jnp.sqrt(u[0] * u[0] + v[0] * v[0] + params.gust * params.gust)
-    log_z = jnp.log(z1 / params.z0)
-    a2 = k * k / (log_z * log_z)
-    Ri_B = g * z1 * (theta_v[0] - theta_v_s) / (theta_v_s * wind * wind)
-    C_m = a2 * stability_function_jax(
-        Ri_B,
-        surface_c_jax(a2, z1, params.z0, params.b, params.c_star_m),
-        params.b,
-        long_tail,
-    )
-    C_h = (
-        a2
-        * stability_function_jax(
-            Ri_B,
-            surface_c_jax(a2, z1, params.z0, params.b, params.c_star_h),
-            params.b,
-            long_tail,
-        )
-        / params.R
-    )
     rho_1 = p[0] / (Rd * (1.0 + eps_v * q[0]) * T[0])
     conductance_m = rho_1 * C_m * wind
     conductance_h = rho_1 * C_h * wind

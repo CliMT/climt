@@ -22,7 +22,7 @@ from .sea_ice import SeaIce
 from .sea_ice_itd import ThicknessDistributionSeaIce, initial_sea_ice_state  # noqa: F401
 from .second_best import SecondBEST
 from .simple_boundary_layer import SimpleBoundaryLayer
-from .stable_boundary_layer import StableBoundaryLayer
+from .stable_boundary_layer import LouisDrag, StableBoundaryLayer
 from .simple_physics import SimplePhysics
 from .slab_surface import SlabSurface
 from .soil_properties import SoilProperties
@@ -75,6 +75,7 @@ __all__ = (
     LandIceSurface,
     DataOcean,
     SimpleBoundaryLayer,
+    LouisDrag,
     StableBoundaryLayer,
     SurfaceLayerDiagnostics,
     SurfaceLayerDrag,
