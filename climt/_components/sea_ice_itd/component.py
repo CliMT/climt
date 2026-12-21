@@ -8,7 +8,7 @@ from sympl import Stepper, get_constant
 
 from ..._core.surface_fluxes import (bulk_flux_derivatives, lowest_level_air_density,
                                      lowest_level_wind_speed)
-from ..simcloud.component import SimCloud, huang_q_sat
+from ..._core.saturation import huang_q_sat, saturation_params
 from .bins import sinh_bins
 from .column import ColumnForcing, IceState, step_columns
 from .ocean_coupling import form_frazil
@@ -62,7 +62,7 @@ def flux_derivative(t_ref, air_temperature, air_pressure, surface_pressure, wind
     """
     t_ref = np.asarray(t_ref, dtype=float)
     sigma = get_constant("stefan_boltzmann_constant", "W m^-2 K^-4")
-    saturation = SimCloud().params
+    saturation = saturation_params()
     dq_sat = (huang_q_sat(t_ref + DQSAT_STEP, surface_pressure, saturation)
               - huang_q_sat(t_ref - DQSAT_STEP, surface_pressure, saturation)
               ) / (2.0 * DQSAT_STEP)

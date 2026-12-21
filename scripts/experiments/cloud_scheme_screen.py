@@ -45,7 +45,7 @@ import zarr
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import tune_simcloud_offline as t
 
-from climt._components.simcloud.component import huang_q_sat
+from climt._core.saturation import huang_q_sat
 
 MONTH_EDGES = np.cumsum([0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31])
 GOCCP_VARS = {'low': 'cllcalipso', 'mid': 'clmcalipso', 'high': 'clhcalipso', 'total': 'cltcalipso'}

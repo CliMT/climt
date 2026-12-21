@@ -15,8 +15,9 @@ from sympl import get_constant
 import climt
 from climt import load_atmospheric_properties, reset_atmospheric_properties
 from climt._components.grid_scale_condensation import _gsc_kernel_np
-from climt._components.simcloud.component import _romps_lcl, huang_q_sat
-from climt._components.simcloud.condensation import _huang_q_sat_and_slope
+from climt._components.simcloud.component import _romps_lcl
+from climt._core.saturation import huang_q_sat
+from climt._core.saturation import huang_q_sat_and_slope as _huang_q_sat_and_slope
 from climt._core.condensibles import (
     _lv,
     _rk_es_and_dlnes_dT,

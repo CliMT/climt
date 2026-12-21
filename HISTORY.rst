@@ -5,6 +5,22 @@ History
 Unreleased
 ----------
 
+* **Changed** — The saturation vapour pressure and humidity of the active
+  condensible (Huang's mixed-phase fits for water, the condensible's own
+  Rankine-Kirchhoff curve otherwise) live once, in ``climt._core.saturation``
+  (``SaturationParams``, ``saturation_params``, ``huang_es``,
+  ``huang_es_liquid``, ``huang_es_ice``, ``saturation_es``,
+  ``huang_q_sat_and_slope``, ``huang_q_sat``) and its JAX twin
+  ``climt._core.saturation_jax``. They were written three times inside
+  SimCloud and HuangCondensation, and SurfaceSpecificHumidity, LandIceSurface,
+  SeaIceITD and CodronOcean built a ``SimCloud`` only to read its
+  parameters; all of them now call the core module. Removed:
+  ``climt._components.simcloud.huang_q_sat``,
+  ``climt._components.simcloud.component.huang_q_sat``,
+  ``climt._components.simcloud.condensation.huang_q_sat`` and
+  ``_huang_q_sat_and_slope``, and
+  ``climt._components.simcloud.condensation_jax.huang_q_sat_and_slope_jax``.
+  Results are unchanged bit for bit.
 * **Added** — ``climt.io``, output plans: one declaration of what a run
   writes, used unchanged by the numba ``ColumnModel``, ``JaxColumnModel``,
   ``JaxGCM`` and plain sympl loops. Everything is an analysis, and the store

@@ -2,7 +2,7 @@ import numpy as np
 from sympl import DiagnosticComponent
 
 from .._core.jax_support import is_jax_array, require_x64
-from .simcloud.component import SimCloud, huang_q_sat
+from .._core.saturation import huang_q_sat, saturation_params
 
 
 class SurfaceSpecificHumidity(DiagnosticComponent):
@@ -29,13 +29,13 @@ class SurfaceSpecificHumidity(DiagnosticComponent):
     }
 
     def __init__(self, **kwargs):
-        self._params = SimCloud().params    # T_min, T_max and Rd/Rv for the saturation formula
+        self._params = saturation_params()
         super(SurfaceSpecificHumidity, self).__init__(**kwargs)
 
     def array_call(self, state):
         if any(is_jax_array(v) for v in state.values()):
             require_x64(*state.values())
-            from .simcloud.condensation_jax import huang_q_sat_and_slope_jax
+            from .._core.saturation_jax import huang_q_sat_and_slope_jax
 
             q_sat, _ = huang_q_sat_and_slope_jax(
                 state['surface_temperature'],

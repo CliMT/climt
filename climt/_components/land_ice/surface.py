@@ -5,7 +5,7 @@ from sympl import DataArray, Stepper, get_constant
 from ..._core.surface_fluxes import (TURBULENT_FLUX_DERIVATIVE, bulk_flux_derivatives,
                                      bulk_fluxes, lowest_level_air_density,
                                      lowest_level_wind_speed)
-from ..simcloud.component import SimCloud, huang_q_sat
+from ..._core.saturation import huang_q_sat, saturation_params
 from .component import LandIce
 
 RRTMG_ALBEDOS = ('surface_albedo_for_direct_shortwave', 'surface_albedo_for_diffuse_shortwave',
@@ -86,7 +86,7 @@ class LandIceSurface(Stepper):
         self._implicit = bool(implicit_fluxes)
         self._ice = LandIce(maximum_snow_ice_height=10 * thickness, albedo_ice=albedo, albedo_melt=albedo,
                             implicit_surface_flux=self._implicit)
-        self._saturation_params = SimCloud().params
+        self._saturation_params = saturation_params()
         self._conductivity = get_constant('thermal_conductivity_of_solid_phase_as_ice', 'W/m/degK')
         self.input_properties = {
             **{name: {'dims': ['interface_levels', '*'], 'units': 'W m^-2'} for name in FLUXES},

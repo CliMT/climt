@@ -6,9 +6,9 @@ from sympl import Stepper, get_constant, get_tracer_names
 
 from .._core.backend import jit_compile, prange
 from .._core.condensibles import get_condensible_constants
-from .simcloud.condensation import _huang_q_sat_and_slope
+from .._core.saturation import huang_q_sat_and_slope
 
-_huang_q_sat_and_slope_py = getattr(_huang_q_sat_and_slope, "py_func", _huang_q_sat_and_slope)
+_huang_q_sat_and_slope_py = getattr(huang_q_sat_and_slope, "py_func", huang_q_sat_and_slope)
 
 
 class SundqvistParams(NamedTuple):
@@ -66,7 +66,7 @@ def _liquid_fraction_and_slope(T, params):
 def _supersat_guard_layer(T0, qv0, qc0, qi0, p_k, params):
     """Adjust a supersaturated layer (qv0 > q_s(T0)) to saturation via safeguarded Newton,
     preserving total water and frozen moist enthalpy Cpd*T + Lv*qv - Lf*qi identically."""
-    qs0, _ = _huang_q_sat_and_slope(T0, p_k, params)
+    qs0, _ = huang_q_sat_and_slope(T0, p_k, params)
     if qv0 <= qs0:
         return T0, qv0, qc0, qi0, 0.0
 
@@ -76,7 +76,7 @@ def _supersat_guard_layer(T0, qv0, qc0, qi0, p_k, params):
 
     # Expand upper bracket if needed (extremely rare)
     for _ in range(10):
-        qs_hi, _ = _huang_q_sat_and_slope(t_hi, p_k, params)
+        qs_hi, _ = huang_q_sat_and_slope(t_hi, p_k, params)
         f_hi_liq, _ = _liquid_fraction_and_slope(t_hi, params)
         L_hi = params.Lv + (1.0 - f_hi_liq) * params.Lf
         if params.Cpd * (t_hi - T0) - L_hi * (qv0 - qs_hi) >= 0.0:
@@ -89,7 +89,7 @@ def _supersat_guard_layer(T0, qv0, qc0, qi0, p_k, params):
         T = 0.5 * (t_lo + t_hi)
 
     for _ in range(40):
-        qs, dqs_dT = _huang_q_sat_and_slope(T, p_k, params)
+        qs, dqs_dT = huang_q_sat_and_slope(T, p_k, params)
         f_liq, df_dT = _liquid_fraction_and_slope(T, params)
         L_eff = params.Lv + (1.0 - f_liq) * params.Lf
         dq = qv0 - qs
@@ -109,7 +109,7 @@ def _supersat_guard_layer(T0, qv0, qc0, qi0, p_k, params):
             T_new = 0.5 * (t_lo + t_hi)
         T = T_new
 
-    qs_star, _ = _huang_q_sat_and_slope(T, p_k, params)
+    qs_star, _ = huang_q_sat_and_slope(T, p_k, params)
     dq = qv0 - qs_star
     if dq < 0.0:
         dq = 0.0
@@ -144,7 +144,7 @@ def _step5_and_6_column(T_col, qv_col, qc_col, qi_col, p_col, p_int_col, u00, dt
         qi_k = qi_col[k]
         p_k = p_col[k]
 
-        qs, _ = _huang_q_sat_and_slope(T_k, p_k, params)
+        qs, _ = huang_q_sat_and_slope(T_k, p_k, params)
         U = (qv_k / qs) if qs > 0.0 else 0.0
         b = _cover_sbk89(U, u00)
         m = qc_k + qi_k
@@ -235,7 +235,7 @@ def _step5_and_6_column(T_col, qv_col, qc_col, qi_col, p_col, p_int_col, u00, dt
         qc_col[k] = qc_k
         qi_col[k] = qi_k
         guard_col += dq * dp / params.g
-        qs_f, _ = _huang_q_sat_and_slope(T_k, p_col[k], params)
+        qs_f, _ = huang_q_sat_and_slope(T_k, p_col[k], params)
         U_f = (qv_k / qs_f) if qs_f > 0.0 else 0.0
         b_col[k] = _cover_sbk89(U_f, u00)
 
@@ -289,7 +289,7 @@ def _sundqvist_step_kernel(T, qv, qc, qi, p, p_int, M, u00_col, dt, params):
                 shortfall_col += (-qv_k) * dp / params.g
                 qv_k = 0.0
 
-            qs, dqs_dT = _huang_q_sat_and_slope(T_k, p_k, params)
+            qs, dqs_dT = huang_q_sat_and_slope(T_k, p_k, params)
             m = qc_k + qi_k
             U = (qv_k / qs) if qs > 0.0 else 0.0
 
@@ -358,7 +358,7 @@ def _sundqvist_step_kernel(T, qv, qc, qi, p, p_int, M, u00_col, dt, params):
 @jit_compile(cache=True)
 def _equilibrium_eval_layer(T, qt, p_k, u00, s, params):
     """Evaluate equilibrium residual G(T) = Cpd*T - L_eff(T)*m(T) - s and dG/dT."""
-    qs, dqs_dT = _huang_q_sat_and_slope(T, p_k, params)
+    qs, dqs_dT = huang_q_sat_and_slope(T, p_k, params)
     f_liq, df_dT = _liquid_fraction_and_slope(T, params)
     L_eff = params.Lv + (1.0 - f_liq) * params.Lf
     w_fac = 1.0 - u00
@@ -802,7 +802,7 @@ def _compute_moisture_supply(T, qv, p, qv_prev, T_prev, p_prev, dqv_prev, dT_pre
             dq = qv[k, i] - qv_prev[k, i] - dqv_prev[k, i]
             dT = T[k, i] - T_prev[k, i] - dT_prev[k, i]
             dp_t = p[k, i] - p_prev[k, i]
-            qs, dqs_dT = _huang_q_sat_and_slope(T[k, i], p[k, i], params)
+            qs, dqs_dT = huang_q_sat_and_slope(T[k, i], p[k, i], params)
             U = (qv[k, i] / qs) if qs > 0.0 else 0.0
             p_k = p[k, i]
             p_term = (U * (qs / p_k) * dp_t) if p_k > 0.0 else 0.0
