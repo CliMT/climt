@@ -1,6 +1,6 @@
 ---
 title: "What it takes to build a longwave scheme that rivals RRTMG"
-description: "A cork correlated-k table ran 12 K too warm. Chasing down why — and the dead-ends along the way — turned into a lesson in how correlated-k really works, and how it fails."
+description: "A cork correlated-k table ran 11 K too warm. Chasing down why — and the dead-ends along the way — turned into a lesson in how correlated-k really works, and how it fails."
 date: 2026-06-05
 author: "Joy Monteiro"
 bibliography: ../../../references.bib
@@ -23,11 +23,11 @@ Look at the left panel. The cork column (blue) is far warmer than RRTMG
 
 | quantity (moist RCE) | 4-band default | vs RRTMG |
 |---|---|---|
-| surface temperature | **+11.9 K warmer** | runaway |
-| surface humidity | 6.49 g/kg | vs 2.07 (≈3× too moist) |
+| surface temperature | **+10.5 K warmer** | runaway |
+| surface humidity | 5.58 g/kg | vs 2.05 (≈3× too moist) |
 | tropopause (θ-curvature) | ≈23 hPa | vs 238 hPa — nowhere close |
 
-A +12 K surface bias with a humidity runaway is not a tuning problem; it is a
+A +11 K surface bias with a humidity runaway is not a tuning problem; it is a
 *the scheme is wrong* problem. The detective question for the rest of this post:
 **is it the line data, or the scheme?**
 
@@ -139,13 +139,23 @@ same moist RCE (the right panel of the first figure):
 
 | quantity (moist RCE vs RRTMG) | 4-band | 14-band |
 |---|---|---|
-| surface temperature | +11.9 K | **+2.0 K** |
+| surface temperature | +10.5 K | **+0.7 K** |
 | dry surface temperature | — | +0.8 K |
-| surface humidity | 6.49 vs 2.07 g/kg | 2.38 vs 2.07 |
+| surface humidity | 5.58 vs 2.05 g/kg | 2.22 vs 2.05 |
 | tropopause (θ-curvature) | 23 hPa vs RRTMG 238 | **238 hPa — co-located** |
 
 The warm runaway is gone, the humidity is sane, and the cork tropopause
 now sits right on top of RRTMG's.
+
+::: {.callout-note}
+## Numbers rerun on 21 Dec 2026
+
+The moist-RCE figure and the numbers in both tables were regenerated after
+cork began interpolating k geometrically along the H₂O axis (14 Dec 2026).
+When this post was first written the 4-band column ran +11.9 K warm
+(6.49 g/kg) and the 14-band column +2.0 K (2.38 g/kg); the tropopause
+pressures did not move.
+:::
 
 ::: {.callout-tip}
 ## A diagnostic that survives a broken climate
@@ -168,7 +178,7 @@ read it in `scripts/experiments/tropopause.py`.
 There's a trap here worth internalising. A **fixed-profile** single-column
 comparison reads about +11 W/m² of over-trapping for *both* the prototype and the
 shipped 14-band table — it looks like the band work barely helped. Yet the
-self-adjusting RCE column converges to only ~2 K. The fixed-profile metric
+self-adjusting RCE column converges to within 0.7 K. The fixed-profile metric
 **over-states** the error a column that can adjust its own humidity and lapse rate
 actually incurs. Always match the diagnostic to the question you're asking.
 :::
