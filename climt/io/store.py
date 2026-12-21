@@ -27,6 +27,8 @@ import pandas as pd
 import xarray as xr
 import zarr
 
+_ZARR_MAJOR = int(zarr.__version__.split(".")[0])
+
 _CHUNK_BYTES = 4 * 2**20
 _SCALAR_TIME_CHUNK = 4096
 _ZARR = "output.zarr"
@@ -70,6 +72,8 @@ class RunStore:
         self.plan_signature = repr(plan_signature)
         self.epoch = epoch
         self.time_kind = time_kind
+        if zarr_format == 3 and _ZARR_MAJOR < 3:
+            raise ValueError(f"zarr_format=3 needs zarr >= 3; zarr {zarr.__version__} is installed")
         self.zarr_format = zarr_format
         self._committed = {}   # group -> {"emits": int, "last": float seconds}
         self._pending = {}

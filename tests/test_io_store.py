@@ -140,7 +140,11 @@ def test_scalars_share_a_chunk(tmp_path):
     assert g["air_temperature"].chunks[0] >= 1
 
 
-@pytest.mark.parametrize("fmt", [2, 3])
+_ZARR_MAJOR = int(__import__("zarr").__version__.split(".")[0])
+
+
+@pytest.mark.parametrize("fmt", [2, pytest.param(3, marks=pytest.mark.skipif(
+    _ZARR_MAJOR < 3, reason="zarr 2 writes only format 2"))])
 def test_zarr_2_and_3_layouts(tmp_path, fmt):
     s = RunStore(tmp_path, ("sig",), T0, "datetime", zarr_format=fmt)
     emit(s, 2)
@@ -154,7 +158,14 @@ def test_zarr_2_and_3_layouts(tmp_path, fmt):
     import zarr
     g = zarr.open_group(str(tmp_path / "output.zarr"), mode="r", path="g")
     assert g["time"].shape[0] == 2
-    assert g.metadata.zarr_format == fmt
+    if _ZARR_MAJOR >= 3:
+        assert g.metadata.zarr_format == fmt
+
+
+@pytest.mark.skipif(_ZARR_MAJOR >= 3, reason="zarr 3 writes format 3")
+def test_zarr_2_refuses_format_3(tmp_path):
+    with pytest.raises(ValueError, match="zarr_format=3 needs zarr >= 3"):
+        RunStore(tmp_path, ("sig",), T0, "datetime", zarr_format=3)
 
 
 def test_resume_after_crash_in_first_emit_of_a_group(tmp_path):
