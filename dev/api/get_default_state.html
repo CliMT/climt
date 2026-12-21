@@ -80,7 +80,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="../site_libs/quarto-html/quarto-syntax-highlighting-40cd9bb16e81c53a65da4d2a95e5b683.css" rel="stylesheet" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-292375ed67d780c217b0233d165e2a8c.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-e2ed4cb165f6bbf640285a7122d6d658.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -201,6 +201,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <p>Retrieves a reasonable initial state for the set of components given.</p>
 <p>Args: component_list (list): Components for which to retrieve an initial state. grid_state (dict, optional): An initial state containing grid quantities. If none is given, a default will be created. n_ice_interface_levels (int, optional): Number of vertical interface levels to use for ice. Use None to disable the ice vertical grid. n_soil_interface_levels (int, optional): Number of vertical interface levels to use for soil. Use None to disable the soil vertical grid.</p>
 <p>Returns: default_state (dict): A reasonable initial state.</p>
+<p>Raises: ValueError: If the components passed declare different numbers of longwave or shortwave bands.</p>
+<p>Notes: Band dimensions are sized from the components passed that declare <code>num_longwave_bands</code> / <code>num_shortwave_bands</code>. Components that do not declare them (including wrapped components) fall back to the module setting (<code>set_num_longwave_bands</code> / <code>set_num_shortwave_bands</code>), and then to RRTMG’s band counts.</p>
 
 
 <!-- -->
@@ -685,7 +687,18 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb2-24"><a href="#cb2-24" aria-hidden="true" tabindex="-1"></a>        vertical grid.</span>
 <span id="cb2-25"><a href="#cb2-25" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb2-26"><a href="#cb2-26" aria-hidden="true" tabindex="-1"></a>Returns:</span>
-<span id="cb2-27"><a href="#cb2-27" aria-hidden="true" tabindex="-1"></a>    default_state (dict): A reasonable initial state.</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
+<span id="cb2-27"><a href="#cb2-27" aria-hidden="true" tabindex="-1"></a>    default_state (dict): A reasonable initial state.</span>
+<span id="cb2-28"><a href="#cb2-28" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-29"><a href="#cb2-29" aria-hidden="true" tabindex="-1"></a>Raises:</span>
+<span id="cb2-30"><a href="#cb2-30" aria-hidden="true" tabindex="-1"></a>    ValueError: If the components passed declare different numbers of</span>
+<span id="cb2-31"><a href="#cb2-31" aria-hidden="true" tabindex="-1"></a>        longwave or shortwave bands.</span>
+<span id="cb2-32"><a href="#cb2-32" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-33"><a href="#cb2-33" aria-hidden="true" tabindex="-1"></a>Notes:</span>
+<span id="cb2-34"><a href="#cb2-34" aria-hidden="true" tabindex="-1"></a>    Band dimensions are sized from the components passed that declare</span>
+<span id="cb2-35"><a href="#cb2-35" aria-hidden="true" tabindex="-1"></a>    ``num_longwave_bands`` / ``num_shortwave_bands``. Components that do</span>
+<span id="cb2-36"><a href="#cb2-36" aria-hidden="true" tabindex="-1"></a>    not declare them (including wrapped components) fall back to the</span>
+<span id="cb2-37"><a href="#cb2-37" aria-hidden="true" tabindex="-1"></a>    module setting (``set_num_longwave_bands`` /</span>
+<span id="cb2-38"><a href="#cb2-38" aria-hidden="true" tabindex="-1"></a>    ``set_num_shortwave_bands``), and then to RRTMG's band counts.</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
 </div></div></div></div></div>
 </div> <!-- /content -->
 

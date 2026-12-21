@@ -80,7 +80,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="../site_libs/quarto-html/quarto-syntax-highlighting-40cd9bb16e81c53a65da4d2a95e5b683.css" rel="stylesheet" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-292375ed67d780c217b0233d165e2a8c.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-e2ed4cb165f6bbf640285a7122d6d658.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
 <script src="../site_libs/quarto-contrib/live-runtime/live-runtime.js" type="module"></script>
 <link href="../site_libs/quarto-contrib/live-runtime/live-runtime.css" rel="stylesheet">
 <script id="quarto-search-options" type="application/json">{
@@ -601,7 +601,7 @@ eyJhdHRyIjp7ImVkaXQiOnRydWUsImV2YWwiOnRydWV9LCJjb2RlIjoiU0xBQl9ERVBUSFMgPSAoMS4w
 <ol type="1">
 <li><p><strong>A 10 m slab.</strong> Before you run it, predict: does a 10 m slab change the equilibrium surface temperature? Then set <code>SLAB_DEPTHS = (10.0,)</code> and find out. Check the TOA imbalance the cell prints before you believe the answer — at <code>N_KNOB = 1400</code> it has not finished (still +3.0 W m⁻² out of balance); at 3000 steps it has (335.52 K, +0.05 W m⁻²).</p></li>
 <li><p><strong>The e-folding time.</strong> Late in the run the surface approaches equilibrium exponentially. From <code>history["surface_temperature"]</code> (or the OLR, which gives the same answer), fit <code>log(T_final − T_s)</code> against time over the part of the curve within a few kelvin of the end, and read off the e-folding time. For this page’s 2 m slab it comes out near 58 days.</p>
-<p>Now compare with the textbook estimate for a slab radiating as a blackbody, <code>ρ c_p h / (4σT³)</code> — with <code>h = 2</code> m, <code>ρ c_p ≈ 4.3 × 10⁶</code> J m⁻³ K⁻¹ (read the <code>sea_water_density</code> and <code>surface_thermal_capacity</code> out of the state) and <code>T = 335.5</code> K. It gives about 12 days, five times too fast. Find the two reasons. (One: the surface does not radiate to space — at <code>τ_∞ = 4</code> most of what it emits is absorbed above it, so the OLR rises by far less than <code>4σT³</code> per kelvin of surface warming. Two: the slab is not the only reservoir. Estimate the air column’s heat capacity, <code>c_p p_s / g</code>, and compare.) Repeat the fit for the 1 m and 5 m runs and check that the e-folding time is roughly linear in <code>h</code> with a nonzero intercept — and say what the intercept is.</p></li>
+<p>Now compare with the textbook estimate for a slab radiating as a blackbody, <code>ρ c_p h / (4σT³)</code> — with <code>h = 2</code> m, <code>ρ c_p ≈ 4.3 × 10⁶</code> J m⁻³ K⁻¹ (read the <code>surface_material_density</code> and <code>surface_thermal_capacity</code> out of the state) and <code>T = 335.5</code> K. It gives about 12 days, five times too fast. Find the two reasons. (One: the surface does not radiate to space — at <code>τ_∞ = 4</code> most of what it emits is absorbed above it, so the OLR rises by far less than <code>4σT³</code> per kelvin of surface warming. Two: the slab is not the only reservoir. Estimate the air column’s heat capacity, <code>c_p p_s / g</code>, and compare.) Repeat the fit for the 1 m and 5 m runs and check that the e-folding time is roughly linear in <code>h</code> with a nonzero intercept — and say what the intercept is.</p></li>
 </ol>
 </section>
 <section id="code" class="level3">
@@ -1527,7 +1527,7 @@ window._ojs.runtime.interpretFromScriptTags();
 <span id="cb2-440"><a href="#cb2-440" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb2-441"><a href="#cb2-441" aria-hidden="true" tabindex="-1"></a>   Now compare with the textbook estimate for a slab radiating as a blackbody,</span>
 <span id="cb2-442"><a href="#cb2-442" aria-hidden="true" tabindex="-1"></a>   <span class="in">`ρ c_p h / (4σT³)`</span> — with <span class="in">`h = 2`</span> m, <span class="in">`ρ c_p ≈ 4.3 × 10⁶`</span> J m⁻³ K⁻¹ (read the</span>
-<span id="cb2-443"><a href="#cb2-443" aria-hidden="true" tabindex="-1"></a>   <span class="in">`sea_water_density`</span> and <span class="in">`surface_thermal_capacity`</span> out of the state) and</span>
+<span id="cb2-443"><a href="#cb2-443" aria-hidden="true" tabindex="-1"></a>   <span class="in">`surface_material_density`</span> and <span class="in">`surface_thermal_capacity`</span> out of the state) and</span>
 <span id="cb2-444"><a href="#cb2-444" aria-hidden="true" tabindex="-1"></a>   <span class="in">`T = 335.5`</span> K. It gives about 12 days, five times too fast. Find the two</span>
 <span id="cb2-445"><a href="#cb2-445" aria-hidden="true" tabindex="-1"></a>   reasons. (One: the surface does not radiate to space — at <span class="in">`τ_∞ = 4`</span> most of</span>
 <span id="cb2-446"><a href="#cb2-446" aria-hidden="true" tabindex="-1"></a>   what it emits is absorbed above it, so the OLR rises by far less than <span class="in">`4σT³`</span></span>

@@ -80,7 +80,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="../site_libs/quarto-html/quarto-syntax-highlighting-40cd9bb16e81c53a65da4d2a95e5b683.css" rel="stylesheet" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-292375ed67d780c217b0233d165e2a8c.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-e2ed4cb165f6bbf640285a7122d6d658.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -216,6 +216,14 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <td>The Rapid Radiative Transfer Model (RRTMG).</td>
 </tr>
 <tr class="odd">
+<td><a href="../api/SocratesLongwave.html#climt.SocratesLongwave">SocratesLongwave</a></td>
+<td>SOCRATES 25.11 two-stream longwave radiation component.</td>
+</tr>
+<tr class="even">
+<td><a href="../api/SocratesShortwave.html#climt.SocratesShortwave">SocratesShortwave</a></td>
+<td>SOCRATES 25.11 two-stream shortwave radiation component.</td>
+</tr>
+<tr class="odd">
 <td><a href="../api/GrayLongwaveRadiation.html#climt.GrayLongwaveRadiation">GrayLongwaveRadiation</a></td>
 <td></td>
 </tr>
@@ -256,7 +264,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </tr>
 <tr class="odd">
 <td><a href="../api/GridScaleCondensation.html#climt.GridScaleCondensation">GridScaleCondensation</a></td>
-<td>Calculate condensation due to supersaturation of water.</td>
+<td>Calculate condensation due to supersaturation of the active condensible.</td>
 </tr>
 </tbody>
 </table>
@@ -270,10 +278,38 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <td>Calculate the surface energy balance.</td>
 </tr>
 <tr class="even">
+<td><a href="../api/CodronOcean.html#climt.CodronOcean">CodronOcean</a></td>
+<td>Two-layer ocean with Ekman, Sverdrup and Gent-McWilliams transports.</td>
+</tr>
+<tr class="odd">
+<td><a href="../api/ThicknessDistributionSeaIce.html#climt.ThicknessDistributionSeaIce">ThicknessDistributionSeaIce</a></td>
+<td>Sea ice with a thickness distribution g(h) in every sea cell (stage 1: no drift).</td>
+</tr>
+<tr class="even">
+<td><a href="../api/CoupledSurface.html#climt.CoupledSurface">CoupledSurface</a></td>
+<td>Step a surface <code>Stepper</code> from an atmosphere’s state, one interval at a time.</td>
+</tr>
+<tr class="odd">
+<td><a href="../api/Surface.html#climt.Surface">Surface</a></td>
+<td>One surface model of a <code>CoupledSurface</code> list, and the cells it owns.</td>
+</tr>
+<tr class="even">
+<td><a href="../api/LandIceSurface.html#climt.LandIceSurface">LandIceSurface</a></td>
+<td>climt’s LandIce, stepped on the land-ice columns (Antarctica, Greenland) only.</td>
+</tr>
+<tr class="odd">
+<td><a href="../api/MonthlyClimatology.html#climt.MonthlyClimatology">MonthlyClimatology</a></td>
+<td>A monthly climatology on the model grid, interpolated in time.</td>
+</tr>
+<tr class="even">
+<td><a href="../api/SurfaceLayerDiagnostics.html#climt.SurfaceLayerDiagnostics">SurfaceLayerDiagnostics</a></td>
+<td>Near-surface diagnostics: 2 m temperature and humidity, 10 m wind.</td>
+</tr>
+<tr class="odd">
 <td><a href="../api/IceSheet.html#climt.IceSheet">IceSheet</a></td>
 <td>Deprecated monolithic 1-d snow-ice energy balance model.</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td><a href="../api/BucketHydrology.html#climt.BucketHydrology">BucketHydrology</a></td>
 <td>Manages surface energy and moisture balance</td>
 </tr>
@@ -828,66 +864,75 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a><span class="pp">| ---</span> <span class="pp">| ---</span> <span class="pp">|</span></span>
 <span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="co">[</span><span class="ot">RRTMGLongwave</span><span class="co">](RRTMGLongwave.qmd#climt.RRTMGLongwave)</span> <span class="pp">|</span> The Rapid Radiative Transfer Model (RRTMG). <span class="pp">|</span></span>
 <span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="co">[</span><span class="ot">RRTMGShortwave</span><span class="co">](RRTMGShortwave.qmd#climt.RRTMGShortwave)</span> <span class="pp">|</span> The Rapid Radiative Transfer Model (RRTMG). <span class="pp">|</span></span>
-<span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="co">[</span><span class="ot">GrayLongwaveRadiation</span><span class="co">](GrayLongwaveRadiation.qmd#climt.GrayLongwaveRadiation)</span> <span class="pp">|</span>  <span class="pp">|</span></span>
-<span id="cb1-12"><a href="#cb1-12" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="co">[</span><span class="ot">Frierson06LongwaveOpticalDepth</span><span class="co">](Frierson06LongwaveOpticalDepth.qmd#climt.Frierson06LongwaveOpticalDepth)</span> <span class="pp">|</span>  <span class="pp">|</span></span>
-<span id="cb1-13"><a href="#cb1-13" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-14"><a href="#cb1-14" aria-hidden="true" tabindex="-1"></a><span class="fu">## Cork radiation</span></span>
+<span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="co">[</span><span class="ot">SocratesLongwave</span><span class="co">](SocratesLongwave.qmd#climt.SocratesLongwave)</span> <span class="pp">|</span> SOCRATES 25.11 two-stream longwave radiation component. <span class="pp">|</span></span>
+<span id="cb1-12"><a href="#cb1-12" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="co">[</span><span class="ot">SocratesShortwave</span><span class="co">](SocratesShortwave.qmd#climt.SocratesShortwave)</span> <span class="pp">|</span> SOCRATES 25.11 two-stream shortwave radiation component. <span class="pp">|</span></span>
+<span id="cb1-13"><a href="#cb1-13" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="co">[</span><span class="ot">GrayLongwaveRadiation</span><span class="co">](GrayLongwaveRadiation.qmd#climt.GrayLongwaveRadiation)</span> <span class="pp">|</span>  <span class="pp">|</span></span>
+<span id="cb1-14"><a href="#cb1-14" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="co">[</span><span class="ot">Frierson06LongwaveOpticalDepth</span><span class="co">](Frierson06LongwaveOpticalDepth.qmd#climt.Frierson06LongwaveOpticalDepth)</span> <span class="pp">|</span>  <span class="pp">|</span></span>
 <span id="cb1-15"><a href="#cb1-15" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-16"><a href="#cb1-16" aria-hidden="true" tabindex="-1"></a>Non-grey correlated-k (CORK) scheme.</span>
+<span id="cb1-16"><a href="#cb1-16" aria-hidden="true" tabindex="-1"></a><span class="fu">## Cork radiation</span></span>
 <span id="cb1-17"><a href="#cb1-17" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-18"><a href="#cb1-18" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="pp">|</span> <span class="pp">|</span></span>
-<span id="cb1-19"><a href="#cb1-19" aria-hidden="true" tabindex="-1"></a><span class="pp">| ---</span> <span class="pp">| ---</span> <span class="pp">|</span></span>
-<span id="cb1-20"><a href="#cb1-20" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="co">[</span><span class="ot">CorkLongwaveRadiation</span><span class="co">](CorkLongwaveRadiation.qmd#climt._components.cork.lw.component.CorkLongwaveRadiation)</span> <span class="pp">|</span>  <span class="pp">|</span></span>
-<span id="cb1-21"><a href="#cb1-21" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="co">[</span><span class="ot">CorkShortwaveRadiation</span><span class="co">](CorkShortwaveRadiation.qmd#climt._components.cork.sw.component.CorkShortwaveRadiation)</span> <span class="pp">|</span>  <span class="pp">|</span></span>
-<span id="cb1-22"><a href="#cb1-22" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-23"><a href="#cb1-23" aria-hidden="true" tabindex="-1"></a><span class="fu">## Convection &amp; condensation</span></span>
+<span id="cb1-18"><a href="#cb1-18" aria-hidden="true" tabindex="-1"></a>Non-grey correlated-k (CORK) scheme.</span>
+<span id="cb1-19"><a href="#cb1-19" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-20"><a href="#cb1-20" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="pp">|</span> <span class="pp">|</span></span>
+<span id="cb1-21"><a href="#cb1-21" aria-hidden="true" tabindex="-1"></a><span class="pp">| ---</span> <span class="pp">| ---</span> <span class="pp">|</span></span>
+<span id="cb1-22"><a href="#cb1-22" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="co">[</span><span class="ot">CorkLongwaveRadiation</span><span class="co">](CorkLongwaveRadiation.qmd#climt._components.cork.lw.component.CorkLongwaveRadiation)</span> <span class="pp">|</span>  <span class="pp">|</span></span>
+<span id="cb1-23"><a href="#cb1-23" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="co">[</span><span class="ot">CorkShortwaveRadiation</span><span class="co">](CorkShortwaveRadiation.qmd#climt._components.cork.sw.component.CorkShortwaveRadiation)</span> <span class="pp">|</span>  <span class="pp">|</span></span>
 <span id="cb1-24"><a href="#cb1-24" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-25"><a href="#cb1-25" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="pp">|</span> <span class="pp">|</span></span>
-<span id="cb1-26"><a href="#cb1-26" aria-hidden="true" tabindex="-1"></a><span class="pp">| ---</span> <span class="pp">| ---</span> <span class="pp">|</span></span>
-<span id="cb1-27"><a href="#cb1-27" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="co">[</span><span class="ot">EmanuelConvection</span><span class="co">](EmanuelConvection.qmd#climt.EmanuelConvection)</span> <span class="pp">|</span> The Emanuel convection scheme from <span class="in">`[Emanuel and Zivkovic-Rothman]`</span>_ <span class="pp">|</span></span>
-<span id="cb1-28"><a href="#cb1-28" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="co">[</span><span class="ot">DryConvectiveAdjustment</span><span class="co">](DryConvectiveAdjustment.qmd#climt.DryConvectiveAdjustment)</span> <span class="pp">|</span> A conservative scheme to keep the temperature profile close to the <span class="pp">|</span></span>
-<span id="cb1-29"><a href="#cb1-29" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="co">[</span><span class="ot">GridScaleCondensation</span><span class="co">](GridScaleCondensation.qmd#climt.GridScaleCondensation)</span> <span class="pp">|</span> Calculate condensation due to supersaturation of water. <span class="pp">|</span></span>
-<span id="cb1-30"><a href="#cb1-30" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-31"><a href="#cb1-31" aria-hidden="true" tabindex="-1"></a><span class="fu">## Surface &amp; ice</span></span>
+<span id="cb1-25"><a href="#cb1-25" aria-hidden="true" tabindex="-1"></a><span class="fu">## Convection &amp; condensation</span></span>
+<span id="cb1-26"><a href="#cb1-26" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-27"><a href="#cb1-27" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="pp">|</span> <span class="pp">|</span></span>
+<span id="cb1-28"><a href="#cb1-28" aria-hidden="true" tabindex="-1"></a><span class="pp">| ---</span> <span class="pp">| ---</span> <span class="pp">|</span></span>
+<span id="cb1-29"><a href="#cb1-29" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="co">[</span><span class="ot">EmanuelConvection</span><span class="co">](EmanuelConvection.qmd#climt.EmanuelConvection)</span> <span class="pp">|</span> The Emanuel convection scheme from <span class="in">`[Emanuel and Zivkovic-Rothman]`</span>_ <span class="pp">|</span></span>
+<span id="cb1-30"><a href="#cb1-30" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="co">[</span><span class="ot">DryConvectiveAdjustment</span><span class="co">](DryConvectiveAdjustment.qmd#climt.DryConvectiveAdjustment)</span> <span class="pp">|</span> A conservative scheme to keep the temperature profile close to the <span class="pp">|</span></span>
+<span id="cb1-31"><a href="#cb1-31" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="co">[</span><span class="ot">GridScaleCondensation</span><span class="co">](GridScaleCondensation.qmd#climt.GridScaleCondensation)</span> <span class="pp">|</span> Calculate condensation due to supersaturation of the active condensible. <span class="pp">|</span></span>
 <span id="cb1-32"><a href="#cb1-32" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-33"><a href="#cb1-33" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="pp">|</span> <span class="pp">|</span></span>
-<span id="cb1-34"><a href="#cb1-34" aria-hidden="true" tabindex="-1"></a><span class="pp">| ---</span> <span class="pp">| ---</span> <span class="pp">|</span></span>
-<span id="cb1-35"><a href="#cb1-35" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="co">[</span><span class="ot">SlabSurface</span><span class="co">](SlabSurface.qmd#climt.SlabSurface)</span> <span class="pp">|</span> Calculate the surface energy balance. <span class="pp">|</span></span>
-<span id="cb1-36"><a href="#cb1-36" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="co">[</span><span class="ot">IceSheet</span><span class="co">](IceSheet.qmd#climt.IceSheet)</span> <span class="pp">|</span> Deprecated monolithic 1-d snow-ice energy balance model. <span class="pp">|</span></span>
-<span id="cb1-37"><a href="#cb1-37" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="co">[</span><span class="ot">BucketHydrology</span><span class="co">](BucketHydrology.qmd#climt.BucketHydrology)</span> <span class="pp">|</span> Manages surface energy and moisture balance <span class="pp">|</span></span>
-<span id="cb1-38"><a href="#cb1-38" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-39"><a href="#cb1-39" aria-hidden="true" tabindex="-1"></a><span class="fu">## Solar &amp; insolation</span></span>
-<span id="cb1-40"><a href="#cb1-40" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-41"><a href="#cb1-41" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="pp">|</span> <span class="pp">|</span></span>
-<span id="cb1-42"><a href="#cb1-42" aria-hidden="true" tabindex="-1"></a><span class="pp">| ---</span> <span class="pp">| ---</span> <span class="pp">|</span></span>
-<span id="cb1-43"><a href="#cb1-43" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="co">[</span><span class="ot">BergerSolarInsolation</span><span class="co">](BergerSolarInsolation.qmd#climt.BergerSolarInsolation)</span> <span class="pp">|</span> Determines solar insolation using spectral solutions for orbital <span class="pp">|</span></span>
-<span id="cb1-44"><a href="#cb1-44" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="co">[</span><span class="ot">Instellation</span><span class="co">](Instellation.qmd#climt.Instellation)</span> <span class="pp">|</span> Calculates the zenith angle and star-planet correction <span class="pp">|</span></span>
-<span id="cb1-45"><a href="#cb1-45" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="co">[</span><span class="ot">HeldSuarez</span><span class="co">](HeldSuarez.qmd#climt.HeldSuarez)</span> <span class="pp">|</span>  <span class="pp">|</span></span>
-<span id="cb1-46"><a href="#cb1-46" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-47"><a href="#cb1-47" aria-hidden="true" tabindex="-1"></a><span class="fu">## Idealised &amp; test physics</span></span>
-<span id="cb1-48"><a href="#cb1-48" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-49"><a href="#cb1-49" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="pp">|</span> <span class="pp">|</span></span>
-<span id="cb1-50"><a href="#cb1-50" aria-hidden="true" tabindex="-1"></a><span class="pp">| ---</span> <span class="pp">| ---</span> <span class="pp">|</span></span>
-<span id="cb1-51"><a href="#cb1-51" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="co">[</span><span class="ot">SimplePhysics</span><span class="co">](SimplePhysics.qmd#climt.SimplePhysics)</span> <span class="pp">|</span> Interface to the simple physics package. <span class="pp">|</span></span>
-<span id="cb1-52"><a href="#cb1-52" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="co">[</span><span class="ot">DcmipInitialConditions</span><span class="co">](DcmipInitialConditions.qmd#climt.DcmipInitialConditions)</span> <span class="pp">|</span> Climt interface to the DCMIP initial conditions. <span class="pp">|</span></span>
-<span id="cb1-53"><a href="#cb1-53" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-54"><a href="#cb1-54" aria-hidden="true" tabindex="-1"></a><span class="fu">## State &amp; grid utilities</span></span>
+<span id="cb1-33"><a href="#cb1-33" aria-hidden="true" tabindex="-1"></a><span class="fu">## Surface &amp; ice</span></span>
+<span id="cb1-34"><a href="#cb1-34" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-35"><a href="#cb1-35" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="pp">|</span> <span class="pp">|</span></span>
+<span id="cb1-36"><a href="#cb1-36" aria-hidden="true" tabindex="-1"></a><span class="pp">| ---</span> <span class="pp">| ---</span> <span class="pp">|</span></span>
+<span id="cb1-37"><a href="#cb1-37" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="co">[</span><span class="ot">SlabSurface</span><span class="co">](SlabSurface.qmd#climt.SlabSurface)</span> <span class="pp">|</span> Calculate the surface energy balance. <span class="pp">|</span></span>
+<span id="cb1-38"><a href="#cb1-38" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="co">[</span><span class="ot">CodronOcean</span><span class="co">](CodronOcean.qmd#climt.CodronOcean)</span> <span class="pp">|</span> Two-layer ocean with Ekman, Sverdrup and Gent-McWilliams transports. <span class="pp">|</span></span>
+<span id="cb1-39"><a href="#cb1-39" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="co">[</span><span class="ot">ThicknessDistributionSeaIce</span><span class="co">](ThicknessDistributionSeaIce.qmd#climt.ThicknessDistributionSeaIce)</span> <span class="pp">|</span> Sea ice with a thickness distribution g(h) in every sea cell (stage 1: no drift). <span class="pp">|</span></span>
+<span id="cb1-40"><a href="#cb1-40" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="co">[</span><span class="ot">CoupledSurface</span><span class="co">](CoupledSurface.qmd#climt.CoupledSurface)</span> <span class="pp">|</span> Step a surface ``Stepper`` from an atmosphere's state, one interval at a time. <span class="pp">|</span></span>
+<span id="cb1-41"><a href="#cb1-41" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="co">[</span><span class="ot">Surface</span><span class="co">](Surface.qmd#climt.Surface)</span> <span class="pp">|</span> One surface model of a ``CoupledSurface`` list, and the cells it owns. <span class="pp">|</span></span>
+<span id="cb1-42"><a href="#cb1-42" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="co">[</span><span class="ot">LandIceSurface</span><span class="co">](LandIceSurface.qmd#climt.LandIceSurface)</span> <span class="pp">|</span> climt's LandIce, stepped on the land-ice columns (Antarctica, Greenland) only. <span class="pp">|</span></span>
+<span id="cb1-43"><a href="#cb1-43" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="co">[</span><span class="ot">MonthlyClimatology</span><span class="co">](MonthlyClimatology.qmd#climt.MonthlyClimatology)</span> <span class="pp">|</span> A monthly climatology on the model grid, interpolated in time. <span class="pp">|</span></span>
+<span id="cb1-44"><a href="#cb1-44" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="co">[</span><span class="ot">SurfaceLayerDiagnostics</span><span class="co">](SurfaceLayerDiagnostics.qmd#climt.SurfaceLayerDiagnostics)</span> <span class="pp">|</span> Near-surface diagnostics: 2 m temperature and humidity, 10 m wind. <span class="pp">|</span></span>
+<span id="cb1-45"><a href="#cb1-45" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="co">[</span><span class="ot">IceSheet</span><span class="co">](IceSheet.qmd#climt.IceSheet)</span> <span class="pp">|</span> Deprecated monolithic 1-d snow-ice energy balance model. <span class="pp">|</span></span>
+<span id="cb1-46"><a href="#cb1-46" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="co">[</span><span class="ot">BucketHydrology</span><span class="co">](BucketHydrology.qmd#climt.BucketHydrology)</span> <span class="pp">|</span> Manages surface energy and moisture balance <span class="pp">|</span></span>
+<span id="cb1-47"><a href="#cb1-47" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-48"><a href="#cb1-48" aria-hidden="true" tabindex="-1"></a><span class="fu">## Solar &amp; insolation</span></span>
+<span id="cb1-49"><a href="#cb1-49" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-50"><a href="#cb1-50" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="pp">|</span> <span class="pp">|</span></span>
+<span id="cb1-51"><a href="#cb1-51" aria-hidden="true" tabindex="-1"></a><span class="pp">| ---</span> <span class="pp">| ---</span> <span class="pp">|</span></span>
+<span id="cb1-52"><a href="#cb1-52" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="co">[</span><span class="ot">BergerSolarInsolation</span><span class="co">](BergerSolarInsolation.qmd#climt.BergerSolarInsolation)</span> <span class="pp">|</span> Determines solar insolation using spectral solutions for orbital <span class="pp">|</span></span>
+<span id="cb1-53"><a href="#cb1-53" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="co">[</span><span class="ot">Instellation</span><span class="co">](Instellation.qmd#climt.Instellation)</span> <span class="pp">|</span> Calculates the zenith angle and star-planet correction <span class="pp">|</span></span>
+<span id="cb1-54"><a href="#cb1-54" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="co">[</span><span class="ot">HeldSuarez</span><span class="co">](HeldSuarez.qmd#climt.HeldSuarez)</span> <span class="pp">|</span>  <span class="pp">|</span></span>
 <span id="cb1-55"><a href="#cb1-55" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-56"><a href="#cb1-56" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="pp">|</span> <span class="pp">|</span></span>
-<span id="cb1-57"><a href="#cb1-57" aria-hidden="true" tabindex="-1"></a><span class="pp">| ---</span> <span class="pp">| ---</span> <span class="pp">|</span></span>
-<span id="cb1-58"><a href="#cb1-58" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="co">[</span><span class="ot">get_default_state</span><span class="co">](get_default_state.qmd#climt.get_default_state)</span> <span class="pp">|</span> Retrieves a reasonable initial state for the set of components given. <span class="pp">|</span></span>
-<span id="cb1-59"><a href="#cb1-59" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="co">[</span><span class="ot">get_grid</span><span class="co">](get_grid.qmd#climt.get_grid)</span> <span class="pp">|</span> Args: <span class="pp">|</span></span>
-<span id="cb1-60"><a href="#cb1-60" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="co">[</span><span class="ot">mass_to_volume_mixing_ratio</span><span class="co">](mass_to_volume_mixing_ratio.qmd#climt.mass_to_volume_mixing_ratio)</span> <span class="pp">|</span> g/g or g/kg to mole/mole <span class="pp">|</span></span>
-<span id="cb1-61"><a href="#cb1-61" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="co">[</span><span class="ot">get_interface_values</span><span class="co">](get_interface_values.qmd#climt.get_interface_values)</span> <span class="pp">|</span> Calculate interface values given mid-level values. <span class="pp">|</span></span>
+<span id="cb1-56"><a href="#cb1-56" aria-hidden="true" tabindex="-1"></a><span class="fu">## Idealised &amp; test physics</span></span>
+<span id="cb1-57"><a href="#cb1-57" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-58"><a href="#cb1-58" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="pp">|</span> <span class="pp">|</span></span>
+<span id="cb1-59"><a href="#cb1-59" aria-hidden="true" tabindex="-1"></a><span class="pp">| ---</span> <span class="pp">| ---</span> <span class="pp">|</span></span>
+<span id="cb1-60"><a href="#cb1-60" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="co">[</span><span class="ot">SimplePhysics</span><span class="co">](SimplePhysics.qmd#climt.SimplePhysics)</span> <span class="pp">|</span> Interface to the simple physics package. <span class="pp">|</span></span>
+<span id="cb1-61"><a href="#cb1-61" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="co">[</span><span class="ot">DcmipInitialConditions</span><span class="co">](DcmipInitialConditions.qmd#climt.DcmipInitialConditions)</span> <span class="pp">|</span> Climt interface to the DCMIP initial conditions. <span class="pp">|</span></span>
 <span id="cb1-62"><a href="#cb1-62" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-63"><a href="#cb1-63" aria-hidden="true" tabindex="-1"></a><span class="fu">## Constants</span></span>
+<span id="cb1-63"><a href="#cb1-63" aria-hidden="true" tabindex="-1"></a><span class="fu">## State &amp; grid utilities</span></span>
 <span id="cb1-64"><a href="#cb1-64" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb1-65"><a href="#cb1-65" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="pp">|</span> <span class="pp">|</span></span>
 <span id="cb1-66"><a href="#cb1-66" aria-hidden="true" tabindex="-1"></a><span class="pp">| ---</span> <span class="pp">| ---</span> <span class="pp">|</span></span>
-<span id="cb1-67"><a href="#cb1-67" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="co">[</span><span class="ot">list_available_constants</span><span class="co">](list_available_constants.qmd#climt.list_available_constants)</span> <span class="pp">|</span> Prints all the constants currently registered with sympl. <span class="pp">|</span></span>
-<span id="cb1-68"><a href="#cb1-68" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="co">[</span><span class="ot">set_constants_from_dict</span><span class="co">](set_constants_from_dict.qmd#climt.set_constants_from_dict)</span> <span class="pp">|</span> Modify/Add constants in the library. <span class="pp">|</span></span>
-<span id="cb1-69"><a href="#cb1-69" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="co">[</span><span class="ot">load_atmospheric_properties</span><span class="co">](load_atmospheric_properties.qmd#climt.load_atmospheric_properties)</span> <span class="pp">|</span> Load an atmospheric profile and set sympl constants accordingly. <span class="pp">|</span></span>
-<span id="cb1-70"><a href="#cb1-70" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="co">[</span><span class="ot">reset_atmospheric_properties</span><span class="co">](reset_atmospheric_properties.qmd#climt.reset_atmospheric_properties)</span> <span class="pp">|</span> Restore constants to the state before the last load_atmospheric_properties call. <span class="pp">|</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
+<span id="cb1-67"><a href="#cb1-67" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="co">[</span><span class="ot">get_default_state</span><span class="co">](get_default_state.qmd#climt.get_default_state)</span> <span class="pp">|</span> Retrieves a reasonable initial state for the set of components given. <span class="pp">|</span></span>
+<span id="cb1-68"><a href="#cb1-68" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="co">[</span><span class="ot">get_grid</span><span class="co">](get_grid.qmd#climt.get_grid)</span> <span class="pp">|</span> Args: <span class="pp">|</span></span>
+<span id="cb1-69"><a href="#cb1-69" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="co">[</span><span class="ot">mass_to_volume_mixing_ratio</span><span class="co">](mass_to_volume_mixing_ratio.qmd#climt.mass_to_volume_mixing_ratio)</span> <span class="pp">|</span> g/g or g/kg to mole/mole <span class="pp">|</span></span>
+<span id="cb1-70"><a href="#cb1-70" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="co">[</span><span class="ot">get_interface_values</span><span class="co">](get_interface_values.qmd#climt.get_interface_values)</span> <span class="pp">|</span> Calculate interface values given mid-level values. <span class="pp">|</span></span>
+<span id="cb1-71"><a href="#cb1-71" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-72"><a href="#cb1-72" aria-hidden="true" tabindex="-1"></a><span class="fu">## Constants</span></span>
+<span id="cb1-73"><a href="#cb1-73" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-74"><a href="#cb1-74" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="pp">|</span> <span class="pp">|</span></span>
+<span id="cb1-75"><a href="#cb1-75" aria-hidden="true" tabindex="-1"></a><span class="pp">| ---</span> <span class="pp">| ---</span> <span class="pp">|</span></span>
+<span id="cb1-76"><a href="#cb1-76" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="co">[</span><span class="ot">list_available_constants</span><span class="co">](list_available_constants.qmd#climt.list_available_constants)</span> <span class="pp">|</span> Prints all the constants currently registered with sympl. <span class="pp">|</span></span>
+<span id="cb1-77"><a href="#cb1-77" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="co">[</span><span class="ot">set_constants_from_dict</span><span class="co">](set_constants_from_dict.qmd#climt.set_constants_from_dict)</span> <span class="pp">|</span> Modify/Add constants in the library. <span class="pp">|</span></span>
+<span id="cb1-78"><a href="#cb1-78" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="co">[</span><span class="ot">load_atmospheric_properties</span><span class="co">](load_atmospheric_properties.qmd#climt.load_atmospheric_properties)</span> <span class="pp">|</span> Load an atmospheric profile and set sympl constants accordingly. <span class="pp">|</span></span>
+<span id="cb1-79"><a href="#cb1-79" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="co">[</span><span class="ot">reset_atmospheric_properties</span><span class="co">](reset_atmospheric_properties.qmd#climt.reset_atmospheric_properties)</span> <span class="pp">|</span> Restore constants to the state before the last load_atmospheric_properties call. <span class="pp">|</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
 </div></div></div></div></div>
 </div> <!-- /content -->
 

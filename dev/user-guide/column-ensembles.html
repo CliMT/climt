@@ -80,7 +80,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="../site_libs/quarto-html/quarto-syntax-highlighting-40cd9bb16e81c53a65da4d2a95e5b683.css" rel="stylesheet" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-292375ed67d780c217b0233d165e2a8c.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-e2ed4cb165f6bbf640285a7122d6d658.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -253,6 +253,18 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
  <span class="menu-text">Column ensembles</span></a>
   </div>
 </li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/compiled_models_jax.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Compiled column models (JAX)</span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/debugging_blowups.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Finding why a model blows up</span></a>
+  </div>
+</li>
         <li class="sidebar-item sidebar-item-section">
       <div class="sidebar-item-container"> 
             <a class="sidebar-item-text sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-1" role="navigation" aria-expanded="true">
@@ -270,6 +282,12 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </li>
           <li class="sidebar-item">
   <div class="sidebar-item-container"> 
+  <a href="../user-guide/socrates.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">SOCRATES radiation</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
   <a href="../user-guide/gray_radiation.html" class="sidebar-item-text sidebar-link">
  <span class="menu-text">Gray longwave radiation</span></a>
   </div>
@@ -282,6 +300,12 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </li>
           <li class="sidebar-item">
   <div class="sidebar-item-container"> 
+  <a href="../user-guide/rain_earth_titan.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Falling precipitation on Earth and Titan</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
   <a href="../user-guide/dry_convective_adjustment.html" class="sidebar-item-text sidebar-link">
  <span class="menu-text">Dry convective adjustment</span></a>
   </div>
@@ -290,6 +314,12 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   <div class="sidebar-item-container"> 
   <a href="../user-guide/simple_boundary_layer.html" class="sidebar-item-text sidebar-link">
  <span class="menu-text">Simple boundary layer</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/stable_boundary_layer.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Stable boundary layer</span></a>
   </div>
 </li>
           <li class="sidebar-item">
@@ -342,8 +372,20 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </li>
           <li class="sidebar-item">
   <div class="sidebar-item-container"> 
+  <a href="../user-guide/sea_ice_itd.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Sea ice with a thickness distribution</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
   <a href="../user-guide/slab_ocean.html" class="sidebar-item-text sidebar-link">
  <span class="menu-text">Slab ocean and heat transport</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/codron_ocean.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Two-layer ocean (Codron)</span></a>
   </div>
 </li>
           <li class="sidebar-item">
@@ -601,7 +643,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <ul>
 <li>No sympl wrappers; apply update frequencies or scalings yourself.</li>
 <li>Euler and Adams–Bashforth (orders 1 to 4) only.</li>
-<li>Each column is independent: there is no horizontal transport. <code>SlabSurface(include_ekman=True)</code> couples neighbouring columns, so it is refused with scenarios.</li>
+<li>Each column is independent: there is no horizontal transport. A component that couples neighbouring columns (<code>couples_columns = True</code>, as <code>CodronOcean</code> sets) is refused with scenarios.</li>
 </ul>
 
 
@@ -1244,8 +1286,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb4-181"><a href="#cb4-181" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>No sympl wrappers; apply update frequencies or scalings yourself.</span>
 <span id="cb4-182"><a href="#cb4-182" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>Euler and Adams–Bashforth (orders 1 to 4) only.</span>
 <span id="cb4-183"><a href="#cb4-183" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>Each column is independent: there is no horizontal transport.</span>
-<span id="cb4-184"><a href="#cb4-184" aria-hidden="true" tabindex="-1"></a>  <span class="in">`SlabSurface(include_ekman=True)`</span> couples neighbouring columns, so it is</span>
-<span id="cb4-185"><a href="#cb4-185" aria-hidden="true" tabindex="-1"></a>  refused with scenarios.</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
+<span id="cb4-184"><a href="#cb4-184" aria-hidden="true" tabindex="-1"></a>  A component that couples neighbouring columns (<span class="in">`couples_columns = True`</span>, as</span>
+<span id="cb4-185"><a href="#cb4-185" aria-hidden="true" tabindex="-1"></a>  <span class="in">`CodronOcean`</span> sets) is refused with scenarios.</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
 </div></div></div></div></div>
 </div> <!-- /content -->
 

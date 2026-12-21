@@ -80,7 +80,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="../site_libs/quarto-html/quarto-syntax-highlighting-40cd9bb16e81c53a65da4d2a95e5b683.css" rel="stylesheet" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-292375ed67d780c217b0233d165e2a8c.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-e2ed4cb165f6bbf640285a7122d6d658.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -282,6 +282,18 @@ window.Quarto = {
  <span class="menu-text">Column ensembles</span></a>
   </div>
 </li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/compiled_models_jax.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Compiled column models (JAX)</span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/debugging_blowups.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Finding why a model blows up</span></a>
+  </div>
+</li>
         <li class="sidebar-item sidebar-item-section">
       <div class="sidebar-item-container"> 
             <a class="sidebar-item-text sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-1" role="navigation" aria-expanded="true">
@@ -299,6 +311,12 @@ window.Quarto = {
 </li>
           <li class="sidebar-item">
   <div class="sidebar-item-container"> 
+  <a href="../user-guide/socrates.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">SOCRATES radiation</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
   <a href="../user-guide/gray_radiation.html" class="sidebar-item-text sidebar-link">
  <span class="menu-text">Gray longwave radiation</span></a>
   </div>
@@ -311,6 +329,12 @@ window.Quarto = {
 </li>
           <li class="sidebar-item">
   <div class="sidebar-item-container"> 
+  <a href="../user-guide/rain_earth_titan.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Falling precipitation on Earth and Titan</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
   <a href="../user-guide/dry_convective_adjustment.html" class="sidebar-item-text sidebar-link">
  <span class="menu-text">Dry convective adjustment</span></a>
   </div>
@@ -319,6 +343,12 @@ window.Quarto = {
   <div class="sidebar-item-container"> 
   <a href="../user-guide/simple_boundary_layer.html" class="sidebar-item-text sidebar-link">
  <span class="menu-text">Simple boundary layer</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/stable_boundary_layer.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Stable boundary layer</span></a>
   </div>
 </li>
           <li class="sidebar-item">
@@ -371,8 +401,20 @@ window.Quarto = {
 </li>
           <li class="sidebar-item">
   <div class="sidebar-item-container"> 
+  <a href="../user-guide/sea_ice_itd.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Sea ice with a thickness distribution</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
   <a href="../user-guide/slab_ocean.html" class="sidebar-item-text sidebar-link">
  <span class="menu-text">Slab ocean and heat transport</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/codron_ocean.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Two-layer ocean (Codron)</span></a>
   </div>
 </li>
           <li class="sidebar-item">
@@ -815,7 +857,7 @@ Note
 <td><code>dimensionless</code></td>
 </tr>
 <tr class="even">
-<td><code>surface_drag_coefficient_for_heat</code>, <code>surface_drag_coefficient_for_momentum</code></td>
+<td><code>surface_drag_coefficient_for_heat_in_air</code>, <code>surface_drag_coefficient_for_momentum_in_air</code></td>
 <td><code>[*]</code></td>
 <td><code>dimensionless</code></td>
 </tr>
@@ -1557,7 +1599,7 @@ Note
 <span id="cb5-233"><a href="#cb5-233" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`surface_upward_sensible_heat_flux`</span>, <span class="in">`surface_upward_latent_heat_flux`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`W m^-2`</span> <span class="pp">|</span></span>
 <span id="cb5-234"><a href="#cb5-234" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`evaporation_rate`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`m s^-1`</span> <span class="pp">|</span></span>
 <span id="cb5-235"><a href="#cb5-235" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`surface_albedo_for_direct_shortwave`</span>, <span class="in">`surface_albedo_for_diffuse_shortwave`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`dimensionless`</span> <span class="pp">|</span></span>
-<span id="cb5-236"><a href="#cb5-236" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`surface_drag_coefficient_for_heat`</span>, <span class="in">`surface_drag_coefficient_for_momentum`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`dimensionless`</span> <span class="pp">|</span></span>
+<span id="cb5-236"><a href="#cb5-236" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`surface_drag_coefficient_for_heat_in_air`</span>, <span class="in">`surface_drag_coefficient_for_momentum_in_air`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`dimensionless`</span> <span class="pp">|</span></span>
 <span id="cb5-237"><a href="#cb5-237" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`air_temperature_at_2m`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`degK`</span> <span class="pp">|</span></span>
 <span id="cb5-238"><a href="#cb5-238" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`specific_humidity_at_2m`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`kg/kg`</span> <span class="pp">|</span></span>
 <span id="cb5-239"><a href="#cb5-239" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`eastward_wind_at_10m`</span>, <span class="in">`northward_wind_at_10m`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`m s^-1`</span> <span class="pp">|</span></span>

@@ -80,7 +80,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="../site_libs/quarto-html/quarto-syntax-highlighting-40cd9bb16e81c53a65da4d2a95e5b683.css" rel="stylesheet" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-292375ed67d780c217b0233d165e2a8c.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-e2ed4cb165f6bbf640285a7122d6d658.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -282,6 +282,18 @@ window.Quarto = {
  <span class="menu-text">Column ensembles</span></a>
   </div>
 </li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/compiled_models_jax.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Compiled column models (JAX)</span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/debugging_blowups.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Finding why a model blows up</span></a>
+  </div>
+</li>
         <li class="sidebar-item sidebar-item-section">
       <div class="sidebar-item-container"> 
             <a class="sidebar-item-text sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-1" role="navigation" aria-expanded="true">
@@ -299,6 +311,12 @@ window.Quarto = {
 </li>
           <li class="sidebar-item">
   <div class="sidebar-item-container"> 
+  <a href="../user-guide/socrates.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">SOCRATES radiation</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
   <a href="../user-guide/gray_radiation.html" class="sidebar-item-text sidebar-link">
  <span class="menu-text">Gray longwave radiation</span></a>
   </div>
@@ -311,6 +329,12 @@ window.Quarto = {
 </li>
           <li class="sidebar-item">
   <div class="sidebar-item-container"> 
+  <a href="../user-guide/rain_earth_titan.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Falling precipitation on Earth and Titan</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
   <a href="../user-guide/dry_convective_adjustment.html" class="sidebar-item-text sidebar-link">
  <span class="menu-text">Dry convective adjustment</span></a>
   </div>
@@ -319,6 +343,12 @@ window.Quarto = {
   <div class="sidebar-item-container"> 
   <a href="../user-guide/simple_boundary_layer.html" class="sidebar-item-text sidebar-link">
  <span class="menu-text">Simple boundary layer</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/stable_boundary_layer.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Stable boundary layer</span></a>
   </div>
 </li>
           <li class="sidebar-item">
@@ -371,8 +401,20 @@ window.Quarto = {
 </li>
           <li class="sidebar-item">
   <div class="sidebar-item-container"> 
+  <a href="../user-guide/sea_ice_itd.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Sea ice with a thickness distribution</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
   <a href="../user-guide/slab_ocean.html" class="sidebar-item-text sidebar-link">
  <span class="menu-text">Slab ocean and heat transport</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/codron_ocean.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Two-layer ocean (Codron)</span></a>
   </div>
 </li>
           <li class="sidebar-item">
@@ -441,6 +483,12 @@ window.Quarto = {
   <li><a href="#state" id="toc-state" class="nav-link" data-scroll-target="#state">State</a></li>
   </ul></li>
   <li><a href="#instellation" id="toc-instellation" class="nav-link" data-scroll-target="#instellation">Instellation</a></li>
+  <li><a href="#keplerinstellation" id="toc-keplerinstellation" class="nav-link" data-scroll-target="#keplerinstellation">KeplerInstellation</a>
+  <ul class="collapse">
+  <li><a href="#geometry" id="toc-geometry" class="nav-link" data-scroll-target="#geometry">Geometry</a></li>
+  <li><a href="#state-1" id="toc-state-1" class="nav-link" data-scroll-target="#state-1">State</a></li>
+  <li><a href="#time-on-other-planets" id="toc-time-on-other-planets" class="nav-link" data-scroll-target="#time-on-other-planets">Time on other planets</a></li>
+  </ul></li>
   <li><a href="#example" id="toc-example" class="nav-link" data-scroll-target="#example">Example</a></li>
   <li><a href="#source" id="toc-source" class="nav-link" data-scroll-target="#source">Source</a>
   <ul class="collapse">
@@ -473,13 +521,40 @@ window.Quarto = {
 
 <section id="introduction" class="level2">
 <h2 class="anchored" data-anchor-id="introduction">Introduction</h2>
-<p>Two diagnostic components supply the solar geometry that drives shortwave radiation:</p>
+<p>Three diagnostic components supply the solar geometry that drives shortwave radiation:</p>
 <ul>
+<li><strong><code>KeplerInstellation</code></strong> — computes the solar zenith angle, inverse-square distance factor, and top-of-atmosphere insolation for any planet whose active profile defines an <code>[orbit]</code> section, holding the orbit fixed for the run.</li>
 <li><strong><code>BergerSolarInsolation</code></strong> — computes the top-of-atmosphere solar insolation, the solar zenith angle, and the Earth’s orbital constants (obliquity, eccentricity, Earth–Sun distance) from the spectral orbital solution of <strong>Berger (1978)</strong> — the same approach used by CAM 3.</li>
 <li><strong><code>Instellation</code></strong> — computes just the solar zenith angle for the present-day Earth–Sun system.</li>
 </ul>
-<p>Both are <a href="../user-guide/component_types.html"><code>DiagnosticComponent</code></a>s: they read the grid geometry (and the model time) and return solar-geometry diagnostics that a shortwave scheme such as <a href="../user-guide/rrtmg_clouds.html">RRTMG</a> or <a href="../radiative-transfer/index.html">Cork</a> consumes to set the incoming solar flux.</p>
-<p>Use <code>BergerSolarInsolation</code> when you want time-varying orbital forcing (seasonal cycle, and — because the orbital elements are computed from Berger’s series — paleoclimate/Milankovitch configurations). Use <code>Instellation</code> when you only need the zenith angle for a present-day run.</p>
+<p>All three are <a href="../user-guide/component_types.html"><code>DiagnosticComponent</code></a>s: they read the grid geometry (and the model time) and return solar-geometry diagnostics that a shortwave scheme such as <a href="../user-guide/rrtmg_clouds.html">RRTMG</a>, <a href="../user-guide/socrates.html">SOCRATES</a>, or <a href="../radiative-transfer/index.html">Cork</a> consumes to set the incoming solar flux.</p>
+<p>Choose the component that matches your run:</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Component</th>
+<th>When to use</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>KeplerInstellation</code></td>
+<td>Any planet with an <code>[orbit]</code> profile (Earth, Mars, Titan, TRAPPIST-1e, hot Jupiters, custom planets), diurnal and seasonal cycles under a fixed orbit, or compiled JAX models (<code>has_jax_kernel = True</code>).</td>
+</tr>
+<tr class="even">
+<td><code>BergerSolarInsolation</code></td>
+<td>Earth runs needing time-varying orbital elements (paleoclimate / Milankovitch configurations).</td>
+</tr>
+<tr class="odd">
+<td><code>Instellation</code></td>
+<td>Present-day Earth runs needing only <code>solar_zenith_angle</code> from a real-date ephemeris.</td>
+</tr>
+</tbody>
+</table>
 </section>
 <section id="bergersolarinsolation" class="level2">
 <h2 class="anchored" data-anchor-id="bergersolarinsolation">BergerSolarInsolation</h2>
@@ -539,7 +614,7 @@ window.Quarto = {
 <td>diag</td>
 <td><code>eccentricity</code></td>
 <td><code>[]</code></td>
-<td><code>radians</code></td>
+<td><code>dimensionless</code></td>
 </tr>
 <tr class="even">
 <td>diag</td>
@@ -554,7 +629,7 @@ window.Quarto = {
 </section>
 <section id="instellation" class="level2">
 <h2 class="anchored" data-anchor-id="instellation">Instellation</h2>
-<p><code>Instellation</code> computes the solar <code>zenith_angle</code> for the Earth–Sun system from latitude, longitude and the model time. It is the lightweight option when a shortwave scheme needs only the zenith angle and you are not varying the orbit.</p>
+<p><code>Instellation</code> computes <code>solar_zenith_angle</code> for the Earth–Sun system from latitude, longitude and the model time. It is the lightweight option when a shortwave scheme needs only the zenith angle and you are not varying the orbit.</p>
 <table class="caption-top table">
 <colgroup>
 <col style="width: 20%">
@@ -579,7 +654,7 @@ window.Quarto = {
 </tr>
 <tr class="even">
 <td>diag</td>
-<td><code>zenith_angle</code></td>
+<td><code>solar_zenith_angle</code></td>
 <td><code>[*]</code></td>
 <td><code>radians</code></td>
 </tr>
@@ -587,25 +662,101 @@ window.Quarto = {
 </table>
 <p>It takes no constructor arguments and reads <code>state["time"]</code>.</p>
 </section>
+<section id="keplerinstellation" class="level2">
+<h2 class="anchored" data-anchor-id="keplerinstellation">KeplerInstellation</h2>
+<p><code>KeplerInstellation</code> reads the active planet’s <code>[orbit]</code> constants and <code>stellar_irradiance</code> (<span class="math inline">\(S_0\)</span>) from sympl’s registry when constructed, so loading a planet profile before instantiating it changes the orbit, rotation, and host star. The orbit is held fixed for the duration of the run; if the active profile has no <code>[orbit]</code> section, constructing <code>KeplerInstellation()</code> raises <code>OrbitNotDefinedError</code>.</p>
+<section id="geometry" class="level3">
+<h3 class="anchored" data-anchor-id="geometry">Geometry</h3>
+<p>With <span class="math inline">\(t\)</span> the elapsed time in seconds since the planet-time epoch (<code>2000-01-01 00:00</code>), orbital period <span class="math inline">\(P\)</span>, mean motion <span class="math inline">\(n = 2\pi / P\)</span>, eccentricity <span class="math inline">\(e\)</span>, obliquity <span class="math inline">\(\varepsilon\)</span>, longitude of perihelion <span class="math inline">\(L_p\)</span>, and epoch phases <span class="math inline">\((L_{s,0}, \lambda_{\mathrm{ss},0})\)</span>:</p>
+<ol type="1">
+<li>From the epoch true anomaly <span class="math inline">\(\nu_0 = L_{s,0} - L_p\)</span>, compute the epoch eccentric and mean anomalies <span class="math inline">\(E_0\)</span> and <span class="math inline">\(M_0\)</span>.</li>
+<li>Advance the mean anomaly <span class="math inline">\(M = M_0 + n t\)</span> and solve Kepler’s equation <span class="math inline">\(E - e \sin E = M\)</span> with a fixed 8-step Newton iteration.</li>
+<li>Compute the true anomaly <span class="math inline">\(\nu\)</span> from <span class="math inline">\(E\)</span>, solar longitude <span class="math inline">\(L_s = \nu + L_p\)</span>, and distance ratio <span class="math inline">\(r / a = 1 - e \cos E\)</span>, giving the flux scaling <span class="math inline">\((a / r)^2\)</span>.</li>
+<li>Compute solar declination <span class="math inline">\(\sin\delta = \sin\varepsilon \sin L_s\)</span> and right ascension <span class="math inline">\(\alpha = \operatorname{atan2}(\cos\varepsilon \sin L_s, \cos L_s)\)</span>.</li>
+<li>Update the subsolar longitude <span class="math inline">\(\lambda_{\mathrm{ss}} = \lambda_{\mathrm{ss},0} - \Omega t + (\alpha - \alpha_0)\)</span>, where <span class="math inline">\(\Omega\)</span> is <code>planetary_rotation_rate</code> (negative for retrograde planets, and equal to <span class="math inline">\(n\)</span> for synchronous rotators, holding the substellar point fixed on a circular orbit).</li>
+<li>For latitude <span class="math inline">\(\varphi\)</span> and longitude <span class="math inline">\(\lambda\)</span>, form the hour angle <span class="math inline">\(h = \lambda - \lambda_{\mathrm{ss}}\)</span> and cosine zenith angle <span class="math inline">\(\cos z = \sin\varphi\sin\delta + \cos\varphi\cos\delta\cos h\)</span>. Night-side values are clamped to <span class="math inline">\(\cos z = 0\)</span> (<span class="math inline">\(z = \pi/2\)</span>), and insolation is <span class="math inline">\(S = S_0 (a / r)^2 \max(\cos z, 0)\)</span>.</li>
+</ol>
+</section>
+<section id="state-1" class="level3">
+<h3 class="anchored" data-anchor-id="state-1">State</h3>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 20%">
+<col style="width: 34%">
+<col style="width: 20%">
+<col style="width: 24%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Role</th>
+<th>Quantity</th>
+<th>Dims</th>
+<th>Units</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>in</td>
+<td><code>latitude</code>, <code>longitude</code></td>
+<td><code>[*]</code></td>
+<td><code>degrees_north</code> / <code>degrees_east</code></td>
+</tr>
+<tr class="even">
+<td>diag</td>
+<td><code>solar_zenith_angle</code></td>
+<td><code>[*]</code></td>
+<td><code>radians</code></td>
+</tr>
+<tr class="odd">
+<td>diag</td>
+<td><code>flux_adjustment_for_earth_sun_distance</code></td>
+<td><code>[]</code></td>
+<td><code>dimensionless</code></td>
+</tr>
+<tr class="even">
+<td>diag</td>
+<td><code>solar_insolation</code></td>
+<td><code>[*]</code></td>
+<td><code>W m^-2</code></td>
+</tr>
+</tbody>
+</table>
+<p><code>state["time"]</code> may be a Python <code>datetime</code>, a <code>cftime</code> datetime (measured from <code>2000-01-01 00:00</code> in the same calendar), or a numeric time in seconds since <code>2000-01-01 00:00</code> (including a 0-d NumPy or 0-d JAX array). When <code>latitude</code>, <code>longitude</code>, or <code>state["time"]</code> is a JAX array, the component dispatches to <code>jax.numpy</code> and requires 64-bit precision. It takes no physical constants as constructor arguments.</p>
+</section>
+<section id="time-on-other-planets" class="level3">
+<h3 class="anchored" data-anchor-id="time-on-other-planets">Time on other planets</h3>
+<p>The simulation clock (<code>state["time"]</code>, <code>timedelta</code>) and the <code>day</code> unit (<code>degK day^-1</code>, <code>mm day^-1</code>, 86 400 s) stay SI on every planet so that unit conversions, <code>cftime</code>, <code>sympl</code>, and NetCDF output remain consistent across profiles. Use the planet-time helpers for planetary run lengths and labels:</p>
+<ul>
+<li><code>climt.planet_day()</code> — mean solar day (or rotation period for a synchronous planet) as a <code>timedelta</code> rounded to whole seconds.</li>
+<li><code>climt.planet_year()</code> — orbital period as a <code>timedelta</code> rounded to whole seconds.</li>
+<li><code>climt.planet_date(time)</code> — returns a <code>PlanetDate(year, day, solar_longitude)</code> for plot titles and filenames (e.g., <code>"year 3, day 12.4, Ls 87°"</code>).</li>
+</ul>
+<p>Because <code>timedelta</code> holds whole microseconds, <code>planet_day() / 24</code> and <code>planet_day() / 48</code> round separately and the smaller need not divide the larger. Define the timestep first and express longer intervals and run lengths as multiples of it:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a>dt <span class="op">=</span> climt.planet_day() <span class="op">/</span> <span class="dv">48</span></span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a>interval <span class="op">=</span> <span class="dv">2</span> <span class="op">*</span> dt</span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>n_steps <span class="op">=</span> <span class="bu">round</span>(run_for <span class="op">/</span> dt)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</section>
+</section>
 <section id="example" class="level2">
 <h2 class="anchored" data-anchor-id="example">Example</h2>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> climt</span>
-<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> climt <span class="im">import</span> get_default_state, get_grid</span>
-<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a>insolation <span class="op">=</span> climt.BergerSolarInsolation()</span>
-<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a>state <span class="op">=</span> get_default_state([insolation], grid_state<span class="op">=</span>get_grid(nx<span class="op">=</span><span class="dv">128</span>, ny<span class="op">=</span><span class="dv">62</span>, nz<span class="op">=</span><span class="dv">30</span>))</span>
-<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a>diagnostics <span class="op">=</span> insolation(state)</span>
-<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(diagnostics[<span class="st">"solar_insolation"</span>].values.<span class="bu">max</span>())   <span class="co"># W/m^2 at the substellar point</span></span>
-<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="bu">float</span>(diagnostics[<span class="st">"obliquity"</span>].values))          <span class="co"># radians</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> climt</span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> climt <span class="im">import</span> get_default_state, get_grid</span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a>insolation <span class="op">=</span> climt.BergerSolarInsolation()</span>
+<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a>state <span class="op">=</span> get_default_state([insolation], grid_state<span class="op">=</span>get_grid(nx<span class="op">=</span><span class="dv">128</span>, ny<span class="op">=</span><span class="dv">62</span>, nz<span class="op">=</span><span class="dv">30</span>))</span>
+<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a>diagnostics <span class="op">=</span> insolation(state)</span>
+<span id="cb2-8"><a href="#cb2-8" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(diagnostics[<span class="st">"solar_insolation"</span>].values.<span class="bu">max</span>())   <span class="co"># W/m^2 at the substellar point</span></span>
+<span id="cb2-9"><a href="#cb2-9" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="bu">float</span>(diagnostics[<span class="st">"obliquity"</span>].values))          <span class="co"># radians</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>Swap in <code>Instellation</code> when only the zenith angle is needed:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a>zen <span class="op">=</span> climt.Instellation()</span>
-<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a>diagnostics <span class="op">=</span> zen(state)</span>
-<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(diagnostics[<span class="st">"zenith_angle"</span>].values)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a>zen <span class="op">=</span> climt.Instellation()</span>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a>diagnostics <span class="op">=</span> zen(state)</span>
+<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(diagnostics[<span class="st">"solar_zenith_angle"</span>].values)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </section>
 <section id="source" class="level2">
 <h2 class="anchored" data-anchor-id="source">Source</h2>
 <ul>
+<li><code>KeplerInstellation</code>: <a href="https://github.com/CliMT/climt/blob/develop/climt/_components/kepler_instellation/component.py"><code>climt/_components/kepler_instellation/component.py</code></a></li>
 <li><code>BergerSolarInsolation</code>: <a href="https://github.com/CliMT/climt/blob/develop/climt/_components/berger_solar_insolation.py"><code>climt/_components/berger_solar_insolation.py</code></a></li>
 <li><code>Instellation</code>: <a href="https://github.com/CliMT/climt/blob/develop/climt/_components/instellation/component.py"><code>climt/_components/instellation/component.py</code></a></li>
 </ul>
@@ -1071,111 +1222,196 @@ window.Quarto = {
     }
   });
   </script><div class="modal fade" id="quarto-embedded-source-code-modal" tabindex="-1" aria-labelledby="quarto-embedded-source-code-modal-label" aria-hidden="true"><div class="modal-dialog modal-dialog-scrollable"><div class="modal-content"><div class="modal-header"><h5 class="modal-title" id="quarto-embedded-source-code-modal-label">Source Code</h5><button class="btn-close" data-bs-dismiss="modal"></button></div><div class="modal-body"><div class="">
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3" data-shortcodes="false"><pre class="sourceCode markdown code-with-copy"><code class="sourceCode markdown"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="co">---</span></span>
-<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a><span class="an">title:</span><span class="co"> "Solar insolation and zenith angle"</span></span>
-<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a><span class="co">---</span></span>
-<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a><span class="fu">## Introduction</span></span>
-<span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-7"><a href="#cb3-7" aria-hidden="true" tabindex="-1"></a>Two diagnostic components supply the solar geometry that drives shortwave</span>
-<span id="cb3-8"><a href="#cb3-8" aria-hidden="true" tabindex="-1"></a>radiation:</span>
-<span id="cb3-9"><a href="#cb3-9" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-10"><a href="#cb3-10" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**`BergerSolarInsolation`** — computes the top-of-atmosphere solar insolation,</span>
-<span id="cb3-11"><a href="#cb3-11" aria-hidden="true" tabindex="-1"></a>  the solar zenith angle, and the Earth's orbital constants (obliquity,</span>
-<span id="cb3-12"><a href="#cb3-12" aria-hidden="true" tabindex="-1"></a>  eccentricity, Earth–Sun distance) from the spectral orbital solution of</span>
-<span id="cb3-13"><a href="#cb3-13" aria-hidden="true" tabindex="-1"></a>  **Berger (1978)** — the same approach used by CAM 3.</span>
-<span id="cb3-14"><a href="#cb3-14" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**`Instellation`** — computes just the solar zenith angle for the present-day</span>
-<span id="cb3-15"><a href="#cb3-15" aria-hidden="true" tabindex="-1"></a>  Earth–Sun system.</span>
-<span id="cb3-16"><a href="#cb3-16" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-17"><a href="#cb3-17" aria-hidden="true" tabindex="-1"></a>Both are <span class="co">[</span><span class="ot">`DiagnosticComponent`</span><span class="co">](component_types.qmd)</span>s: they read the grid</span>
-<span id="cb3-18"><a href="#cb3-18" aria-hidden="true" tabindex="-1"></a>geometry (and the model time) and return solar-geometry diagnostics that a</span>
-<span id="cb3-19"><a href="#cb3-19" aria-hidden="true" tabindex="-1"></a>shortwave scheme such as <span class="co">[</span><span class="ot">RRTMG</span><span class="co">](rrtmg_clouds.qmd)</span> or</span>
-<span id="cb3-20"><a href="#cb3-20" aria-hidden="true" tabindex="-1"></a><span class="co">[</span><span class="ot">Cork</span><span class="co">](../radiative-transfer/index.qmd)</span> consumes to set the incoming solar flux.</span>
-<span id="cb3-21"><a href="#cb3-21" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-22"><a href="#cb3-22" aria-hidden="true" tabindex="-1"></a>Use <span class="in">`BergerSolarInsolation`</span> when you want time-varying orbital forcing</span>
-<span id="cb3-23"><a href="#cb3-23" aria-hidden="true" tabindex="-1"></a>(seasonal cycle, and — because the orbital elements are computed from Berger's</span>
-<span id="cb3-24"><a href="#cb3-24" aria-hidden="true" tabindex="-1"></a>series — paleoclimate/Milankovitch configurations). Use <span class="in">`Instellation`</span> when you</span>
-<span id="cb3-25"><a href="#cb3-25" aria-hidden="true" tabindex="-1"></a>only need the zenith angle for a present-day run.</span>
-<span id="cb3-26"><a href="#cb3-26" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-27"><a href="#cb3-27" aria-hidden="true" tabindex="-1"></a><span class="fu">## BergerSolarInsolation</span></span>
-<span id="cb3-28"><a href="#cb3-28" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-29"><a href="#cb3-29" aria-hidden="true" tabindex="-1"></a><span class="fu">### Physics</span></span>
-<span id="cb3-30"><a href="#cb3-30" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-31"><a href="#cb3-31" aria-hidden="true" tabindex="-1"></a>Berger (1978) expresses the slowly varying orbital elements — obliquity</span>
-<span id="cb3-32"><a href="#cb3-32" aria-hidden="true" tabindex="-1"></a>$\varepsilon$, eccentricity $e$, and longitude of perihelion — as truncated</span>
-<span id="cb3-33"><a href="#cb3-33" aria-hidden="true" tabindex="-1"></a>trigonometric series in time, with tabulated amplitudes and frequencies. From</span>
-<span id="cb3-34"><a href="#cb3-34" aria-hidden="true" tabindex="-1"></a>these, and the model date, the component computes:</span>
-<span id="cb3-35"><a href="#cb3-35" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-36"><a href="#cb3-36" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>the **normalized Earth–Sun distance** and the associated inverse-square</span>
-<span id="cb3-37"><a href="#cb3-37" aria-hidden="true" tabindex="-1"></a>  scaling of the solar constant,</span>
-<span id="cb3-38"><a href="#cb3-38" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>the **solar declination**, and from it the **solar zenith angle**</span>
-<span id="cb3-39"><a href="#cb3-39" aria-hidden="true" tabindex="-1"></a>  $\theta_z$ at each grid point given its latitude, longitude and the time of</span>
-<span id="cb3-40"><a href="#cb3-40" aria-hidden="true" tabindex="-1"></a>  day, and</span>
-<span id="cb3-41"><a href="#cb3-41" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>the **top-of-atmosphere insolation** $S = S_0\,(\bar d/d)^2 \cos\theta_z$</span>
-<span id="cb3-42"><a href="#cb3-42" aria-hidden="true" tabindex="-1"></a>  (zero on the night side).</span>
-<span id="cb3-43"><a href="#cb3-43" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-44"><a href="#cb3-44" aria-hidden="true" tabindex="-1"></a>Because the orbital elements come from Berger's series rather than being fixed,</span>
-<span id="cb3-45"><a href="#cb3-45" aria-hidden="true" tabindex="-1"></a>setting the model time far in the past or future yields the corresponding</span>
-<span id="cb3-46"><a href="#cb3-46" aria-hidden="true" tabindex="-1"></a>Milankovitch orbital configuration.</span>
-<span id="cb3-47"><a href="#cb3-47" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-48"><a href="#cb3-48" aria-hidden="true" tabindex="-1"></a><span class="fu">### State</span></span>
-<span id="cb3-49"><a href="#cb3-49" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-50"><a href="#cb3-50" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Role <span class="pp">|</span> Quantity <span class="pp">|</span> Dims <span class="pp">|</span> Units <span class="pp">|</span></span>
-<span id="cb3-51"><a href="#cb3-51" aria-hidden="true" tabindex="-1"></a><span class="pp">|------|----------|------|-------|</span></span>
-<span id="cb3-52"><a href="#cb3-52" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> in <span class="pp">|</span> <span class="in">`latitude`</span>, <span class="in">`longitude`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`degrees_north`</span> / <span class="in">`degrees_east`</span> <span class="pp">|</span></span>
-<span id="cb3-53"><a href="#cb3-53" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> diag <span class="pp">|</span> <span class="in">`solar_insolation`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`W m^-2`</span> <span class="pp">|</span></span>
-<span id="cb3-54"><a href="#cb3-54" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> diag <span class="pp">|</span> <span class="in">`solar_zenith_angle`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`radians`</span> <span class="pp">|</span></span>
-<span id="cb3-55"><a href="#cb3-55" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> diag <span class="pp">|</span> <span class="in">`obliquity`</span> <span class="pp">|</span> <span class="in">`[]`</span> <span class="pp">|</span> <span class="in">`radians`</span> <span class="pp">|</span></span>
-<span id="cb3-56"><a href="#cb3-56" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> diag <span class="pp">|</span> <span class="in">`eccentricity`</span> <span class="pp">|</span> <span class="in">`[]`</span> <span class="pp">|</span> <span class="in">`radians`</span> <span class="pp">|</span></span>
-<span id="cb3-57"><a href="#cb3-57" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> diag <span class="pp">|</span> <span class="in">`normalized_earth_sun_distance`</span> <span class="pp">|</span> <span class="in">`[]`</span> <span class="pp">|</span> <span class="in">`dimensionless`</span> <span class="pp">|</span></span>
-<span id="cb3-58"><a href="#cb3-58" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-59"><a href="#cb3-59" aria-hidden="true" tabindex="-1"></a>The component reads <span class="in">`state["time"]`</span> to evaluate the orbital series and the</span>
-<span id="cb3-60"><a href="#cb3-60" aria-hidden="true" tabindex="-1"></a>diurnal cycle. It takes no constructor arguments.</span>
-<span id="cb3-61"><a href="#cb3-61" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-62"><a href="#cb3-62" aria-hidden="true" tabindex="-1"></a><span class="fu">## Instellation</span></span>
-<span id="cb3-63"><a href="#cb3-63" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-64"><a href="#cb3-64" aria-hidden="true" tabindex="-1"></a><span class="in">`Instellation`</span> computes the solar <span class="in">`zenith_angle`</span> for the Earth–Sun system from</span>
-<span id="cb3-65"><a href="#cb3-65" aria-hidden="true" tabindex="-1"></a>latitude, longitude and the model time. It is the lightweight option when a</span>
-<span id="cb3-66"><a href="#cb3-66" aria-hidden="true" tabindex="-1"></a>shortwave scheme needs only the zenith angle and you are not varying the orbit.</span>
-<span id="cb3-67"><a href="#cb3-67" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-68"><a href="#cb3-68" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Role <span class="pp">|</span> Quantity <span class="pp">|</span> Dims <span class="pp">|</span> Units <span class="pp">|</span></span>
-<span id="cb3-69"><a href="#cb3-69" aria-hidden="true" tabindex="-1"></a><span class="pp">|------|----------|------|-------|</span></span>
-<span id="cb3-70"><a href="#cb3-70" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> in <span class="pp">|</span> <span class="in">`latitude`</span>, <span class="in">`longitude`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`degrees_north`</span> / <span class="in">`degrees_east`</span> <span class="pp">|</span></span>
-<span id="cb3-71"><a href="#cb3-71" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> diag <span class="pp">|</span> <span class="in">`zenith_angle`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`radians`</span> <span class="pp">|</span></span>
-<span id="cb3-72"><a href="#cb3-72" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-73"><a href="#cb3-73" aria-hidden="true" tabindex="-1"></a>It takes no constructor arguments and reads <span class="in">`state["time"]`</span>.</span>
-<span id="cb3-74"><a href="#cb3-74" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-75"><a href="#cb3-75" aria-hidden="true" tabindex="-1"></a><span class="fu">## Example</span></span>
-<span id="cb3-76"><a href="#cb3-76" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-77"><a href="#cb3-77" aria-hidden="true" tabindex="-1"></a><span class="in">``` python</span></span>
-<span id="cb3-78"><a href="#cb3-78" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> climt</span>
-<span id="cb3-79"><a href="#cb3-79" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> climt <span class="im">import</span> get_default_state, get_grid</span>
-<span id="cb3-80"><a href="#cb3-80" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-81"><a href="#cb3-81" aria-hidden="true" tabindex="-1"></a>insolation <span class="op">=</span> climt.BergerSolarInsolation()</span>
-<span id="cb3-82"><a href="#cb3-82" aria-hidden="true" tabindex="-1"></a>state <span class="op">=</span> get_default_state([insolation], grid_state<span class="op">=</span>get_grid(nx<span class="op">=</span><span class="dv">128</span>, ny<span class="op">=</span><span class="dv">62</span>, nz<span class="op">=</span><span class="dv">30</span>))</span>
-<span id="cb3-83"><a href="#cb3-83" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-84"><a href="#cb3-84" aria-hidden="true" tabindex="-1"></a>diagnostics <span class="op">=</span> insolation(state)</span>
-<span id="cb3-85"><a href="#cb3-85" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(diagnostics[<span class="st">"solar_insolation"</span>].values.<span class="bu">max</span>())   <span class="co"># W/m^2 at the substellar point</span></span>
-<span id="cb3-86"><a href="#cb3-86" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="bu">float</span>(diagnostics[<span class="st">"obliquity"</span>].values))          <span class="co"># radians</span></span>
-<span id="cb3-87"><a href="#cb3-87" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
-<span id="cb3-88"><a href="#cb3-88" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-89"><a href="#cb3-89" aria-hidden="true" tabindex="-1"></a>Swap in <span class="in">`Instellation`</span> when only the zenith angle is needed:</span>
-<span id="cb3-90"><a href="#cb3-90" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-91"><a href="#cb3-91" aria-hidden="true" tabindex="-1"></a><span class="in">``` python</span></span>
-<span id="cb3-92"><a href="#cb3-92" aria-hidden="true" tabindex="-1"></a>zen <span class="op">=</span> climt.Instellation()</span>
-<span id="cb3-93"><a href="#cb3-93" aria-hidden="true" tabindex="-1"></a>diagnostics <span class="op">=</span> zen(state)</span>
-<span id="cb3-94"><a href="#cb3-94" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(diagnostics[<span class="st">"zenith_angle"</span>].values)</span>
-<span id="cb3-95"><a href="#cb3-95" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
-<span id="cb3-96"><a href="#cb3-96" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-97"><a href="#cb3-97" aria-hidden="true" tabindex="-1"></a><span class="fu">## Source</span></span>
-<span id="cb3-98"><a href="#cb3-98" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-99"><a href="#cb3-99" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`BergerSolarInsolation`</span>: <span class="co">[</span><span class="ot">`climt/_components/berger_solar_insolation.py`</span><span class="co">](https://github.com/CliMT/climt/blob/develop/climt/_components/berger_solar_insolation.py)</span></span>
-<span id="cb3-100"><a href="#cb3-100" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`Instellation`</span>: <span class="co">[</span><span class="ot">`climt/_components/instellation/component.py`</span><span class="co">](https://github.com/CliMT/climt/blob/develop/climt/_components/instellation/component.py)</span></span>
-<span id="cb3-101"><a href="#cb3-101" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-102"><a href="#cb3-102" aria-hidden="true" tabindex="-1"></a><span class="fu">### Reference</span></span>
-<span id="cb3-103"><a href="#cb3-103" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-104"><a href="#cb3-104" aria-hidden="true" tabindex="-1"></a>Berger, A. (1978). *Long-term variations of daily insolation and Quaternary</span>
-<span id="cb3-105"><a href="#cb3-105" aria-hidden="true" tabindex="-1"></a>climatic changes.* J. Atmos. Sci. **35**, 2362–2367.</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4" data-shortcodes="false"><pre class="sourceCode markdown code-with-copy"><code class="sourceCode markdown"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="co">---</span></span>
+<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a><span class="an">title:</span><span class="co"> "Solar insolation and zenith angle"</span></span>
+<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a><span class="co">---</span></span>
+<span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a><span class="fu">## Introduction</span></span>
+<span id="cb4-6"><a href="#cb4-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-7"><a href="#cb4-7" aria-hidden="true" tabindex="-1"></a>Three diagnostic components supply the solar geometry that drives shortwave</span>
+<span id="cb4-8"><a href="#cb4-8" aria-hidden="true" tabindex="-1"></a>radiation:</span>
+<span id="cb4-9"><a href="#cb4-9" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-10"><a href="#cb4-10" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**`KeplerInstellation`** — computes the solar zenith angle, inverse-square</span>
+<span id="cb4-11"><a href="#cb4-11" aria-hidden="true" tabindex="-1"></a>  distance factor, and top-of-atmosphere insolation for any planet whose active</span>
+<span id="cb4-12"><a href="#cb4-12" aria-hidden="true" tabindex="-1"></a>  profile defines an <span class="in">`[orbit]`</span> section, holding the orbit fixed for the run.</span>
+<span id="cb4-13"><a href="#cb4-13" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**`BergerSolarInsolation`** — computes the top-of-atmosphere solar insolation,</span>
+<span id="cb4-14"><a href="#cb4-14" aria-hidden="true" tabindex="-1"></a>  the solar zenith angle, and the Earth's orbital constants (obliquity,</span>
+<span id="cb4-15"><a href="#cb4-15" aria-hidden="true" tabindex="-1"></a>  eccentricity, Earth–Sun distance) from the spectral orbital solution of</span>
+<span id="cb4-16"><a href="#cb4-16" aria-hidden="true" tabindex="-1"></a>  **Berger (1978)** — the same approach used by CAM 3.</span>
+<span id="cb4-17"><a href="#cb4-17" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**`Instellation`** — computes just the solar zenith angle for the present-day</span>
+<span id="cb4-18"><a href="#cb4-18" aria-hidden="true" tabindex="-1"></a>  Earth–Sun system.</span>
+<span id="cb4-19"><a href="#cb4-19" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-20"><a href="#cb4-20" aria-hidden="true" tabindex="-1"></a>All three are <span class="co">[</span><span class="ot">`DiagnosticComponent`</span><span class="co">](component_types.qmd)</span>s: they read the grid</span>
+<span id="cb4-21"><a href="#cb4-21" aria-hidden="true" tabindex="-1"></a>geometry (and the model time) and return solar-geometry diagnostics that a</span>
+<span id="cb4-22"><a href="#cb4-22" aria-hidden="true" tabindex="-1"></a>shortwave scheme such as <span class="co">[</span><span class="ot">RRTMG</span><span class="co">](rrtmg_clouds.qmd)</span>,</span>
+<span id="cb4-23"><a href="#cb4-23" aria-hidden="true" tabindex="-1"></a><span class="co">[</span><span class="ot">SOCRATES</span><span class="co">](socrates.qmd)</span>, or <span class="co">[</span><span class="ot">Cork</span><span class="co">](../radiative-transfer/index.qmd)</span> consumes to</span>
+<span id="cb4-24"><a href="#cb4-24" aria-hidden="true" tabindex="-1"></a>set the incoming solar flux.</span>
+<span id="cb4-25"><a href="#cb4-25" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-26"><a href="#cb4-26" aria-hidden="true" tabindex="-1"></a>Choose the component that matches your run:</span>
+<span id="cb4-27"><a href="#cb4-27" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-28"><a href="#cb4-28" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Component <span class="pp">|</span> When to use <span class="pp">|</span></span>
+<span id="cb4-29"><a href="#cb4-29" aria-hidden="true" tabindex="-1"></a><span class="pp">|---|---|</span></span>
+<span id="cb4-30"><a href="#cb4-30" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`KeplerInstellation`</span> <span class="pp">|</span> Any planet with an <span class="in">`[orbit]`</span> profile (Earth, Mars, Titan, TRAPPIST-1e, hot Jupiters, custom planets), diurnal and seasonal cycles under a fixed orbit, or compiled JAX models (<span class="in">`has_jax_kernel = True`</span>). <span class="pp">|</span></span>
+<span id="cb4-31"><a href="#cb4-31" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`BergerSolarInsolation`</span> <span class="pp">|</span> Earth runs needing time-varying orbital elements (paleoclimate / Milankovitch configurations). <span class="pp">|</span></span>
+<span id="cb4-32"><a href="#cb4-32" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`Instellation`</span> <span class="pp">|</span> Present-day Earth runs needing only <span class="in">`solar_zenith_angle`</span> from a real-date ephemeris. <span class="pp">|</span></span>
+<span id="cb4-33"><a href="#cb4-33" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-34"><a href="#cb4-34" aria-hidden="true" tabindex="-1"></a><span class="fu">## BergerSolarInsolation</span></span>
+<span id="cb4-35"><a href="#cb4-35" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-36"><a href="#cb4-36" aria-hidden="true" tabindex="-1"></a><span class="fu">### Physics</span></span>
+<span id="cb4-37"><a href="#cb4-37" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-38"><a href="#cb4-38" aria-hidden="true" tabindex="-1"></a>Berger (1978) expresses the slowly varying orbital elements — obliquity</span>
+<span id="cb4-39"><a href="#cb4-39" aria-hidden="true" tabindex="-1"></a>$\varepsilon$, eccentricity $e$, and longitude of perihelion — as truncated</span>
+<span id="cb4-40"><a href="#cb4-40" aria-hidden="true" tabindex="-1"></a>trigonometric series in time, with tabulated amplitudes and frequencies. From</span>
+<span id="cb4-41"><a href="#cb4-41" aria-hidden="true" tabindex="-1"></a>these, and the model date, the component computes:</span>
+<span id="cb4-42"><a href="#cb4-42" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-43"><a href="#cb4-43" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>the **normalized Earth–Sun distance** and the associated inverse-square</span>
+<span id="cb4-44"><a href="#cb4-44" aria-hidden="true" tabindex="-1"></a>  scaling of the solar constant,</span>
+<span id="cb4-45"><a href="#cb4-45" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>the **solar declination**, and from it the **solar zenith angle**</span>
+<span id="cb4-46"><a href="#cb4-46" aria-hidden="true" tabindex="-1"></a>  $\theta_z$ at each grid point given its latitude, longitude and the time of</span>
+<span id="cb4-47"><a href="#cb4-47" aria-hidden="true" tabindex="-1"></a>  day, and</span>
+<span id="cb4-48"><a href="#cb4-48" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>the **top-of-atmosphere insolation** $S = S_0\,(\bar d/d)^2 \cos\theta_z$</span>
+<span id="cb4-49"><a href="#cb4-49" aria-hidden="true" tabindex="-1"></a>  (zero on the night side).</span>
+<span id="cb4-50"><a href="#cb4-50" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-51"><a href="#cb4-51" aria-hidden="true" tabindex="-1"></a>Because the orbital elements come from Berger's series rather than being fixed,</span>
+<span id="cb4-52"><a href="#cb4-52" aria-hidden="true" tabindex="-1"></a>setting the model time far in the past or future yields the corresponding</span>
+<span id="cb4-53"><a href="#cb4-53" aria-hidden="true" tabindex="-1"></a>Milankovitch orbital configuration.</span>
+<span id="cb4-54"><a href="#cb4-54" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-55"><a href="#cb4-55" aria-hidden="true" tabindex="-1"></a><span class="fu">### State</span></span>
+<span id="cb4-56"><a href="#cb4-56" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-57"><a href="#cb4-57" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Role <span class="pp">|</span> Quantity <span class="pp">|</span> Dims <span class="pp">|</span> Units <span class="pp">|</span></span>
+<span id="cb4-58"><a href="#cb4-58" aria-hidden="true" tabindex="-1"></a><span class="pp">|------|----------|------|-------|</span></span>
+<span id="cb4-59"><a href="#cb4-59" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> in <span class="pp">|</span> <span class="in">`latitude`</span>, <span class="in">`longitude`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`degrees_north`</span> / <span class="in">`degrees_east`</span> <span class="pp">|</span></span>
+<span id="cb4-60"><a href="#cb4-60" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> diag <span class="pp">|</span> <span class="in">`solar_insolation`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`W m^-2`</span> <span class="pp">|</span></span>
+<span id="cb4-61"><a href="#cb4-61" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> diag <span class="pp">|</span> <span class="in">`solar_zenith_angle`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`radians`</span> <span class="pp">|</span></span>
+<span id="cb4-62"><a href="#cb4-62" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> diag <span class="pp">|</span> <span class="in">`obliquity`</span> <span class="pp">|</span> <span class="in">`[]`</span> <span class="pp">|</span> <span class="in">`radians`</span> <span class="pp">|</span></span>
+<span id="cb4-63"><a href="#cb4-63" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> diag <span class="pp">|</span> <span class="in">`eccentricity`</span> <span class="pp">|</span> <span class="in">`[]`</span> <span class="pp">|</span> <span class="in">`dimensionless`</span> <span class="pp">|</span></span>
+<span id="cb4-64"><a href="#cb4-64" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> diag <span class="pp">|</span> <span class="in">`normalized_earth_sun_distance`</span> <span class="pp">|</span> <span class="in">`[]`</span> <span class="pp">|</span> <span class="in">`dimensionless`</span> <span class="pp">|</span></span>
+<span id="cb4-65"><a href="#cb4-65" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-66"><a href="#cb4-66" aria-hidden="true" tabindex="-1"></a>The component reads <span class="in">`state["time"]`</span> to evaluate the orbital series and the</span>
+<span id="cb4-67"><a href="#cb4-67" aria-hidden="true" tabindex="-1"></a>diurnal cycle. It takes no constructor arguments.</span>
+<span id="cb4-68"><a href="#cb4-68" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-69"><a href="#cb4-69" aria-hidden="true" tabindex="-1"></a><span class="fu">## Instellation</span></span>
+<span id="cb4-70"><a href="#cb4-70" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-71"><a href="#cb4-71" aria-hidden="true" tabindex="-1"></a><span class="in">`Instellation`</span> computes <span class="in">`solar_zenith_angle`</span> for the Earth–Sun system from</span>
+<span id="cb4-72"><a href="#cb4-72" aria-hidden="true" tabindex="-1"></a>latitude, longitude and the model time. It is the lightweight option when a</span>
+<span id="cb4-73"><a href="#cb4-73" aria-hidden="true" tabindex="-1"></a>shortwave scheme needs only the zenith angle and you are not varying the orbit.</span>
+<span id="cb4-74"><a href="#cb4-74" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-75"><a href="#cb4-75" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Role <span class="pp">|</span> Quantity <span class="pp">|</span> Dims <span class="pp">|</span> Units <span class="pp">|</span></span>
+<span id="cb4-76"><a href="#cb4-76" aria-hidden="true" tabindex="-1"></a><span class="pp">|------|----------|------|-------|</span></span>
+<span id="cb4-77"><a href="#cb4-77" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> in <span class="pp">|</span> <span class="in">`latitude`</span>, <span class="in">`longitude`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`degrees_north`</span> / <span class="in">`degrees_east`</span> <span class="pp">|</span></span>
+<span id="cb4-78"><a href="#cb4-78" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> diag <span class="pp">|</span> <span class="in">`solar_zenith_angle`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`radians`</span> <span class="pp">|</span></span>
+<span id="cb4-79"><a href="#cb4-79" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-80"><a href="#cb4-80" aria-hidden="true" tabindex="-1"></a>It takes no constructor arguments and reads <span class="in">`state["time"]`</span>.</span>
+<span id="cb4-81"><a href="#cb4-81" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-82"><a href="#cb4-82" aria-hidden="true" tabindex="-1"></a><span class="fu">## KeplerInstellation</span></span>
+<span id="cb4-83"><a href="#cb4-83" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-84"><a href="#cb4-84" aria-hidden="true" tabindex="-1"></a><span class="in">`KeplerInstellation`</span> reads the active planet's <span class="in">`[orbit]`</span> constants and</span>
+<span id="cb4-85"><a href="#cb4-85" aria-hidden="true" tabindex="-1"></a><span class="in">`stellar_irradiance`</span> ($S_0$) from sympl's registry when constructed, so loading</span>
+<span id="cb4-86"><a href="#cb4-86" aria-hidden="true" tabindex="-1"></a>a planet profile before instantiating it changes the orbit, rotation, and host</span>
+<span id="cb4-87"><a href="#cb4-87" aria-hidden="true" tabindex="-1"></a>star. The orbit is held fixed for the duration of the run; if the active profile</span>
+<span id="cb4-88"><a href="#cb4-88" aria-hidden="true" tabindex="-1"></a>has no <span class="in">`[orbit]`</span> section, constructing <span class="in">`KeplerInstellation()`</span> raises</span>
+<span id="cb4-89"><a href="#cb4-89" aria-hidden="true" tabindex="-1"></a><span class="in">`OrbitNotDefinedError`</span>.</span>
+<span id="cb4-90"><a href="#cb4-90" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-91"><a href="#cb4-91" aria-hidden="true" tabindex="-1"></a><span class="fu">### Geometry</span></span>
+<span id="cb4-92"><a href="#cb4-92" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-93"><a href="#cb4-93" aria-hidden="true" tabindex="-1"></a>With $t$ the elapsed time in seconds since the planet-time epoch (<span class="in">`2000-01-01 00:00`</span>),</span>
+<span id="cb4-94"><a href="#cb4-94" aria-hidden="true" tabindex="-1"></a>orbital period $P$, mean motion $n = 2\pi / P$, eccentricity $e$, obliquity</span>
+<span id="cb4-95"><a href="#cb4-95" aria-hidden="true" tabindex="-1"></a>$\varepsilon$, longitude of perihelion $L_p$, and epoch phases</span>
+<span id="cb4-96"><a href="#cb4-96" aria-hidden="true" tabindex="-1"></a>$(L_{s,0}, \lambda_{\mathrm{ss},0})$:</span>
+<span id="cb4-97"><a href="#cb4-97" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-98"><a href="#cb4-98" aria-hidden="true" tabindex="-1"></a><span class="ss">1. </span>From the epoch true anomaly $\nu_0 = L_{s,0} - L_p$, compute the epoch</span>
+<span id="cb4-99"><a href="#cb4-99" aria-hidden="true" tabindex="-1"></a>   eccentric and mean anomalies $E_0$ and $M_0$.</span>
+<span id="cb4-100"><a href="#cb4-100" aria-hidden="true" tabindex="-1"></a><span class="ss">2. </span>Advance the mean anomaly $M = M_0 + n t$ and solve Kepler's equation</span>
+<span id="cb4-101"><a href="#cb4-101" aria-hidden="true" tabindex="-1"></a>   $E - e \sin E = M$ with a fixed 8-step Newton iteration.</span>
+<span id="cb4-102"><a href="#cb4-102" aria-hidden="true" tabindex="-1"></a><span class="ss">3. </span>Compute the true anomaly $\nu$ from $E$, solar longitude $L_s = \nu + L_p$,</span>
+<span id="cb4-103"><a href="#cb4-103" aria-hidden="true" tabindex="-1"></a>   and distance ratio $r / a = 1 - e \cos E$, giving the flux scaling</span>
+<span id="cb4-104"><a href="#cb4-104" aria-hidden="true" tabindex="-1"></a>   $(a / r)^2$.</span>
+<span id="cb4-105"><a href="#cb4-105" aria-hidden="true" tabindex="-1"></a><span class="ss">4. </span>Compute solar declination $\sin\delta = \sin\varepsilon \sin L_s$ and right</span>
+<span id="cb4-106"><a href="#cb4-106" aria-hidden="true" tabindex="-1"></a>   ascension $\alpha = \operatorname{atan2}(\cos\varepsilon \sin L_s, \cos L_s)$.</span>
+<span id="cb4-107"><a href="#cb4-107" aria-hidden="true" tabindex="-1"></a><span class="ss">5. </span>Update the subsolar longitude</span>
+<span id="cb4-108"><a href="#cb4-108" aria-hidden="true" tabindex="-1"></a>   $\lambda_{\mathrm{ss}} = \lambda_{\mathrm{ss},0} - \Omega t + (\alpha - \alpha_0)$,</span>
+<span id="cb4-109"><a href="#cb4-109" aria-hidden="true" tabindex="-1"></a>   where $\Omega$ is <span class="in">`planetary_rotation_rate`</span> (negative for retrograde</span>
+<span id="cb4-110"><a href="#cb4-110" aria-hidden="true" tabindex="-1"></a>   planets, and equal to $n$ for synchronous rotators, holding the substellar</span>
+<span id="cb4-111"><a href="#cb4-111" aria-hidden="true" tabindex="-1"></a>   point fixed on a circular orbit).</span>
+<span id="cb4-112"><a href="#cb4-112" aria-hidden="true" tabindex="-1"></a><span class="ss">6. </span>For latitude $\varphi$ and longitude $\lambda$, form the hour angle</span>
+<span id="cb4-113"><a href="#cb4-113" aria-hidden="true" tabindex="-1"></a>   $h = \lambda - \lambda_{\mathrm{ss}}$ and cosine zenith angle</span>
+<span id="cb4-114"><a href="#cb4-114" aria-hidden="true" tabindex="-1"></a>   $\cos z = \sin\varphi\sin\delta + \cos\varphi\cos\delta\cos h$. Night-side</span>
+<span id="cb4-115"><a href="#cb4-115" aria-hidden="true" tabindex="-1"></a>   values are clamped to $\cos z = 0$ ($z = \pi/2$), and insolation is</span>
+<span id="cb4-116"><a href="#cb4-116" aria-hidden="true" tabindex="-1"></a>   $S = S_0 (a / r)^2 \max(\cos z, 0)$.</span>
+<span id="cb4-117"><a href="#cb4-117" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-118"><a href="#cb4-118" aria-hidden="true" tabindex="-1"></a><span class="fu">### State</span></span>
+<span id="cb4-119"><a href="#cb4-119" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-120"><a href="#cb4-120" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Role <span class="pp">|</span> Quantity <span class="pp">|</span> Dims <span class="pp">|</span> Units <span class="pp">|</span></span>
+<span id="cb4-121"><a href="#cb4-121" aria-hidden="true" tabindex="-1"></a><span class="pp">|------|----------|------|-------|</span></span>
+<span id="cb4-122"><a href="#cb4-122" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> in <span class="pp">|</span> <span class="in">`latitude`</span>, <span class="in">`longitude`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`degrees_north`</span> / <span class="in">`degrees_east`</span> <span class="pp">|</span></span>
+<span id="cb4-123"><a href="#cb4-123" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> diag <span class="pp">|</span> <span class="in">`solar_zenith_angle`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`radians`</span> <span class="pp">|</span></span>
+<span id="cb4-124"><a href="#cb4-124" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> diag <span class="pp">|</span> <span class="in">`flux_adjustment_for_earth_sun_distance`</span> <span class="pp">|</span> <span class="in">`[]`</span> <span class="pp">|</span> <span class="in">`dimensionless`</span> <span class="pp">|</span></span>
+<span id="cb4-125"><a href="#cb4-125" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> diag <span class="pp">|</span> <span class="in">`solar_insolation`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`W m^-2`</span> <span class="pp">|</span></span>
+<span id="cb4-126"><a href="#cb4-126" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-127"><a href="#cb4-127" aria-hidden="true" tabindex="-1"></a><span class="in">`state["time"]`</span> may be a Python <span class="in">`datetime`</span>, a <span class="in">`cftime`</span> datetime (measured from</span>
+<span id="cb4-128"><a href="#cb4-128" aria-hidden="true" tabindex="-1"></a><span class="in">`2000-01-01 00:00`</span> in the same calendar), or a numeric time in seconds since</span>
+<span id="cb4-129"><a href="#cb4-129" aria-hidden="true" tabindex="-1"></a><span class="in">`2000-01-01 00:00`</span> (including a 0-d NumPy or 0-d JAX array). When</span>
+<span id="cb4-130"><a href="#cb4-130" aria-hidden="true" tabindex="-1"></a><span class="in">`latitude`</span>, <span class="in">`longitude`</span>, or <span class="in">`state["time"]`</span> is a JAX array, the component</span>
+<span id="cb4-131"><a href="#cb4-131" aria-hidden="true" tabindex="-1"></a>dispatches to <span class="in">`jax.numpy`</span> and requires 64-bit precision. It takes no physical</span>
+<span id="cb4-132"><a href="#cb4-132" aria-hidden="true" tabindex="-1"></a>constants as constructor arguments.</span>
+<span id="cb4-133"><a href="#cb4-133" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-134"><a href="#cb4-134" aria-hidden="true" tabindex="-1"></a><span class="fu">### Time on other planets</span></span>
+<span id="cb4-135"><a href="#cb4-135" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-136"><a href="#cb4-136" aria-hidden="true" tabindex="-1"></a>The simulation clock (<span class="in">`state["time"]`</span>, <span class="in">`timedelta`</span>) and the <span class="in">`day`</span> unit</span>
+<span id="cb4-137"><a href="#cb4-137" aria-hidden="true" tabindex="-1"></a>(<span class="in">`degK day^-1`</span>, <span class="in">`mm day^-1`</span>, 86 400 s) stay SI on every planet so that unit</span>
+<span id="cb4-138"><a href="#cb4-138" aria-hidden="true" tabindex="-1"></a>conversions, <span class="in">`cftime`</span>, <span class="in">`sympl`</span>, and NetCDF output remain consistent across</span>
+<span id="cb4-139"><a href="#cb4-139" aria-hidden="true" tabindex="-1"></a>profiles. Use the planet-time helpers for planetary run lengths and labels:</span>
+<span id="cb4-140"><a href="#cb4-140" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-141"><a href="#cb4-141" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`climt.planet_day()`</span> — mean solar day (or rotation period for a synchronous</span>
+<span id="cb4-142"><a href="#cb4-142" aria-hidden="true" tabindex="-1"></a>  planet) as a <span class="in">`timedelta`</span> rounded to whole seconds.</span>
+<span id="cb4-143"><a href="#cb4-143" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`climt.planet_year()`</span> — orbital period as a <span class="in">`timedelta`</span> rounded to whole</span>
+<span id="cb4-144"><a href="#cb4-144" aria-hidden="true" tabindex="-1"></a>  seconds.</span>
+<span id="cb4-145"><a href="#cb4-145" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`climt.planet_date(time)`</span> — returns a <span class="in">`PlanetDate(year, day, solar_longitude)`</span></span>
+<span id="cb4-146"><a href="#cb4-146" aria-hidden="true" tabindex="-1"></a>  for plot titles and filenames (e.g., <span class="in">`"year 3, day 12.4, Ls 87°"`</span>).</span>
+<span id="cb4-147"><a href="#cb4-147" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-148"><a href="#cb4-148" aria-hidden="true" tabindex="-1"></a>Because <span class="in">`timedelta`</span> holds whole microseconds, <span class="in">`planet_day() / 24`</span> and</span>
+<span id="cb4-149"><a href="#cb4-149" aria-hidden="true" tabindex="-1"></a><span class="in">`planet_day() / 48`</span> round separately and the smaller need not divide the larger.</span>
+<span id="cb4-150"><a href="#cb4-150" aria-hidden="true" tabindex="-1"></a>Define the timestep first and express longer intervals and run lengths as</span>
+<span id="cb4-151"><a href="#cb4-151" aria-hidden="true" tabindex="-1"></a>multiples of it:</span>
+<span id="cb4-152"><a href="#cb4-152" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-153"><a href="#cb4-153" aria-hidden="true" tabindex="-1"></a><span class="in">``` python</span></span>
+<span id="cb4-154"><a href="#cb4-154" aria-hidden="true" tabindex="-1"></a>dt <span class="op">=</span> climt.planet_day() <span class="op">/</span> <span class="dv">48</span></span>
+<span id="cb4-155"><a href="#cb4-155" aria-hidden="true" tabindex="-1"></a>interval <span class="op">=</span> <span class="dv">2</span> <span class="op">*</span> dt</span>
+<span id="cb4-156"><a href="#cb4-156" aria-hidden="true" tabindex="-1"></a>n_steps <span class="op">=</span> <span class="bu">round</span>(run_for <span class="op">/</span> dt)</span>
+<span id="cb4-157"><a href="#cb4-157" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb4-158"><a href="#cb4-158" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-159"><a href="#cb4-159" aria-hidden="true" tabindex="-1"></a><span class="fu">## Example</span></span>
+<span id="cb4-160"><a href="#cb4-160" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-161"><a href="#cb4-161" aria-hidden="true" tabindex="-1"></a><span class="in">``` python</span></span>
+<span id="cb4-162"><a href="#cb4-162" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> climt</span>
+<span id="cb4-163"><a href="#cb4-163" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> climt <span class="im">import</span> get_default_state, get_grid</span>
+<span id="cb4-164"><a href="#cb4-164" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-165"><a href="#cb4-165" aria-hidden="true" tabindex="-1"></a>insolation <span class="op">=</span> climt.BergerSolarInsolation()</span>
+<span id="cb4-166"><a href="#cb4-166" aria-hidden="true" tabindex="-1"></a>state <span class="op">=</span> get_default_state([insolation], grid_state<span class="op">=</span>get_grid(nx<span class="op">=</span><span class="dv">128</span>, ny<span class="op">=</span><span class="dv">62</span>, nz<span class="op">=</span><span class="dv">30</span>))</span>
+<span id="cb4-167"><a href="#cb4-167" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-168"><a href="#cb4-168" aria-hidden="true" tabindex="-1"></a>diagnostics <span class="op">=</span> insolation(state)</span>
+<span id="cb4-169"><a href="#cb4-169" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(diagnostics[<span class="st">"solar_insolation"</span>].values.<span class="bu">max</span>())   <span class="co"># W/m^2 at the substellar point</span></span>
+<span id="cb4-170"><a href="#cb4-170" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="bu">float</span>(diagnostics[<span class="st">"obliquity"</span>].values))          <span class="co"># radians</span></span>
+<span id="cb4-171"><a href="#cb4-171" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb4-172"><a href="#cb4-172" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-173"><a href="#cb4-173" aria-hidden="true" tabindex="-1"></a>Swap in <span class="in">`Instellation`</span> when only the zenith angle is needed:</span>
+<span id="cb4-174"><a href="#cb4-174" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-175"><a href="#cb4-175" aria-hidden="true" tabindex="-1"></a><span class="in">``` python</span></span>
+<span id="cb4-176"><a href="#cb4-176" aria-hidden="true" tabindex="-1"></a>zen <span class="op">=</span> climt.Instellation()</span>
+<span id="cb4-177"><a href="#cb4-177" aria-hidden="true" tabindex="-1"></a>diagnostics <span class="op">=</span> zen(state)</span>
+<span id="cb4-178"><a href="#cb4-178" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(diagnostics[<span class="st">"solar_zenith_angle"</span>].values)</span>
+<span id="cb4-179"><a href="#cb4-179" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb4-180"><a href="#cb4-180" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-181"><a href="#cb4-181" aria-hidden="true" tabindex="-1"></a><span class="fu">## Source</span></span>
+<span id="cb4-182"><a href="#cb4-182" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-183"><a href="#cb4-183" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`KeplerInstellation`</span>: <span class="co">[</span><span class="ot">`climt/_components/kepler_instellation/component.py`</span><span class="co">](https://github.com/CliMT/climt/blob/develop/climt/_components/kepler_instellation/component.py)</span></span>
+<span id="cb4-184"><a href="#cb4-184" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`BergerSolarInsolation`</span>: <span class="co">[</span><span class="ot">`climt/_components/berger_solar_insolation.py`</span><span class="co">](https://github.com/CliMT/climt/blob/develop/climt/_components/berger_solar_insolation.py)</span></span>
+<span id="cb4-185"><a href="#cb4-185" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`Instellation`</span>: <span class="co">[</span><span class="ot">`climt/_components/instellation/component.py`</span><span class="co">](https://github.com/CliMT/climt/blob/develop/climt/_components/instellation/component.py)</span></span>
+<span id="cb4-186"><a href="#cb4-186" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-187"><a href="#cb4-187" aria-hidden="true" tabindex="-1"></a><span class="fu">### Reference</span></span>
+<span id="cb4-188"><a href="#cb4-188" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-189"><a href="#cb4-189" aria-hidden="true" tabindex="-1"></a>Berger, A. (1978). *Long-term variations of daily insolation and Quaternary</span>
+<span id="cb4-190"><a href="#cb4-190" aria-hidden="true" tabindex="-1"></a>climatic changes.* J. Atmos. Sci. **35**, 2362–2367.</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
 </div></div></div></div></div>
 </div> <!-- /content -->
 

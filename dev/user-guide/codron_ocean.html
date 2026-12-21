@@ -1,0 +1,2099 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en"><head>
+
+<meta charset="utf-8">
+<meta name="generator" content="quarto-1.10.18">
+
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+
+
+<title>Two-layer ocean (Codron) – climt</title>
+<style>
+/* Default styles provided by pandoc.
+** See https://pandoc.org/MANUAL.html#variables-for-html for config info.
+*/
+span.smallcaps{font-variant: small-caps;}
+div.columns{display: flex; gap: 1.5em;}
+div.column{flex: auto;}
+@media screen {
+div.columns{gap: min(4vw, 1.5em);}
+div.column{overflow-x: auto;}
+}
+div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+ul.task-list{list-style: none;}
+ul.task-list li input[type="checkbox"] {
+  width: 0.8em;
+  margin: 0 0.8em 0.2em -1em; /* quarto-specific, see https://github.com/quarto-dev/quarto-cli/issues/4556 */ 
+  vertical-align: middle;
+}
+/* CSS for syntax highlighting */
+html { -webkit-text-size-adjust: 100%; }
+pre > code.sourceCode { white-space: pre; position: relative; }
+pre > code.sourceCode > span { display: inline-block; line-height: 1.25; }
+pre > code.sourceCode > span:empty { height: 1.2em; }
+.sourceCode { overflow: visible; }
+code.sourceCode > span { color: inherit; text-decoration: inherit; }
+div.sourceCode { margin: 1em 0; }
+pre.sourceCode { margin: 0; }
+@media screen {
+div.sourceCode { overflow: auto; }
+}
+@media print {
+pre > code.sourceCode { white-space: pre-wrap; }
+pre > code.sourceCode > span { text-indent: -5em; padding-left: 5em; }
+}
+pre.numberSource code
+  { counter-reset: source-line 0; }
+pre.numberSource code > span
+  { position: relative; left: -4em; counter-increment: source-line; }
+pre.numberSource code > span > a:first-child::before
+  { content: counter(source-line);
+    position: relative; left: -1em; text-align: right; vertical-align: baseline;
+    border: none; display: inline-block;
+    -webkit-touch-callout: none; -webkit-user-select: none;
+    -khtml-user-select: none; -moz-user-select: none;
+    -ms-user-select: none; user-select: none;
+    padding: 0 4px; width: 4em;
+  }
+pre.numberSource { margin-left: 3em;  padding-left: 4px; }
+div.sourceCode
+  {   }
+@media screen {
+pre > code.sourceCode > span > a:first-child::before { text-decoration: underline; }
+}
+</style>
+
+
+<script src="../site_libs/quarto-nav/quarto-nav.js"></script>
+<script src="../site_libs/quarto-nav/headroom.min.js"></script>
+<script src="../site_libs/clipboard/clipboard.min.js"></script>
+<script src="../site_libs/quarto-search/autocomplete.umd.js"></script>
+<script src="../site_libs/quarto-search/fuse.min.js"></script>
+<script src="../site_libs/quarto-search/quarto-search.js"></script>
+<meta name="quarto:offset" content="../">
+<script src="../site_libs/quarto-html/quarto.js" type="module"></script>
+<script src="../site_libs/quarto-html/tabsets/tabsets.js" type="module"></script>
+<script src="../site_libs/quarto-html/popper.min.js"></script>
+<script src="../site_libs/quarto-html/tippy.umd.min.js"></script>
+<script src="../site_libs/quarto-html/anchor.min.js"></script>
+<link href="../site_libs/quarto-html/tippy.css" rel="stylesheet">
+<link href="../site_libs/quarto-html/quarto-syntax-highlighting-40cd9bb16e81c53a65da4d2a95e5b683.css" rel="stylesheet" id="quarto-text-highlighting-styles">
+<script src="../site_libs/bootstrap/bootstrap.min.js"></script>
+<link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
+<link href="../site_libs/bootstrap/bootstrap-e2ed4cb165f6bbf640285a7122d6d658.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
+<script id="quarto-search-options" type="application/json">{
+  "location": "navbar",
+  "copy-button": false,
+  "collapse-after": 3,
+  "panel-placement": "end",
+  "type": "overlay",
+  "limit": 50,
+  "keyboard-shortcut": [
+    "f",
+    "/",
+    "s"
+  ],
+  "show-item-context": false,
+  "language": {
+    "search-no-results-text": "No results",
+    "search-matching-documents-text": "matching documents",
+    "search-copy-link-title": "Copy link to search",
+    "search-hide-matches-text": "Hide additional matches",
+    "search-more-match-text": "more match in this document",
+    "search-more-matches-text": "more matches in this document",
+    "search-clear-button-title": "Clear",
+    "search-text-placeholder": "",
+    "search-detached-cancel-button-title": "Cancel",
+    "search-submit-button-title": "Submit",
+    "search-label": "Search"
+  }
+}</script>
+
+  <script src="https://cdnjs.cloudflare.com/polyfill/v3/polyfill.min.js?features=es6"></script>
+  <script defer="" src="https://cdn.jsdelivr.net/npm/mathjax@4/tex-chtml.js" type="text/javascript"></script>
+
+<script type="text/javascript">
+const typesetMath = (el) => {
+  if (window.MathJax) {
+    // MathJax Typeset
+    window.MathJax.typeset([el]);
+  } else if (window.katex) {
+    // KaTeX Render
+    var mathElements = el.getElementsByClassName("math");
+    var macros = [];
+    for (var i = 0; i < mathElements.length; i++) {
+      var texText = mathElements[i].firstChild;
+      if (mathElements[i].tagName == "SPAN" && texText && texText.data) {
+        window.katex.render(texText.data, mathElements[i], {
+          displayMode: mathElements[i].classList.contains('display'),
+          throwOnError: false,
+          macros: macros,
+          fleqn: false
+        });
+      }
+    }
+  }
+}
+window.Quarto = {
+  typesetMath
+};
+</script>
+
+</head>
+
+<body class="nav-sidebar docked nav-fixed quarto-light">
+
+<div id="quarto-search-results"></div>
+  <header id="quarto-header" class="headroom fixed-top">
+    <nav class="navbar navbar-expand-lg " data-bs-theme="dark">
+      <div class="navbar-container container-fluid">
+      <div class="navbar-brand-container mx-auto">
+    <a href="../index.html" class="navbar-brand navbar-brand-logo">
+    <img src="../climt_logo.jpg" alt="climt logo" class="navbar-logo light-content">
+    <img src="../climt_logo.jpg" alt="climt logo" class="navbar-logo dark-content">
+    </a>
+    <a class="navbar-brand" href="../index.html">
+    <span class="navbar-title">climt</span>
+    </a>
+  </div>
+            <div id="quarto-search" class="" title="Search"></div>
+          <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarCollapse" aria-controls="navbarCollapse" role="menu" aria-expanded="false" aria-label="Toggle navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
+  <span class="navbar-toggler-icon"></span>
+</button>
+          <div class="collapse navbar-collapse" id="navbarCollapse">
+            <ul class="navbar-nav navbar-nav-scroll me-auto">
+  <li class="nav-item">
+    <a class="nav-link" href="../get-started/installation.html"> 
+<span class="menu-text">Get Started</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link active" href="../user-guide/introduction.html" aria-current="page"> 
+<span class="menu-text">User Guide</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../radiative-transfer/index.html"> 
+<span class="menu-text">Radiative Transfer</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../modelling-tour/index.html"> 
+<span class="menu-text">Modelling Tour</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../experiments/index.html"> 
+<span class="menu-text">Experiments</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../api/index.html"> 
+<span class="menu-text">API</span></a>
+  </li>  
+</ul>
+            <ul class="navbar-nav navbar-nav-scroll ms-auto">
+  <li class="nav-item compact">
+    <a class="nav-link" href="https://github.com/CliMT/climt"> <i class="bi bi-github" role="img">
+</i> 
+<span class="menu-text"></span></a>
+  </li>  
+</ul>
+          </div> <!-- /navcollapse -->
+            <div class="quarto-navbar-tools">
+</div>
+      </div> <!-- /container-fluid -->
+    </nav>
+  <nav class="quarto-secondary-nav">
+    <div class="container-fluid d-flex">
+      <button type="button" class="quarto-btn-toggle btn" data-bs-toggle="collapse" role="button" data-bs-target=".quarto-sidebar-collapse-item" aria-controls="quarto-sidebar" aria-expanded="false" aria-label="Toggle sidebar navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
+        <i class="bi bi-layout-text-sidebar-reverse"></i>
+      </button>
+        <nav class="quarto-page-breadcrumbs" aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="../user-guide/rrtmg_clouds.html">Components</a></li><li class="breadcrumb-item"><a href="../user-guide/codron_ocean.html">Two-layer ocean (Codron)</a></li></ol></nav>
+        <a class="flex-grow-1" role="navigation" data-bs-toggle="collapse" data-bs-target=".quarto-sidebar-collapse-item" aria-controls="quarto-sidebar" aria-expanded="false" aria-label="Toggle sidebar navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">      
+        </a>
+    </div>
+  </nav>
+</header>
+<!-- content -->
+<div id="quarto-content" class="quarto-container page-columns page-rows-contents page-layout-article page-navbar">
+<!-- sidebar -->
+  <nav id="quarto-sidebar" class="sidebar collapse collapse-horizontal quarto-sidebar-collapse-item sidebar-navigation docked overflow-auto">
+    <div class="sidebar-menu-container"> 
+    <ul class="list-unstyled mt-1">
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/introduction.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Introduction</span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/interaction.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Interacting with climt</span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/realistic.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">A realistic model</span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/component_types.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Component types</span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/components.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Built-in components</span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/configuration.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Configuration</span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/initialisation.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Initialisation</span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/utilities.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Utilities</span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/naming.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Naming conventions</span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/memory_management.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Memory management</span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/column-ensembles.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Column ensembles</span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/compiled_models_jax.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Compiled column models (JAX)</span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/debugging_blowups.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Finding why a model blows up</span></a>
+  </div>
+</li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <a class="sidebar-item-text sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-1" role="navigation" aria-expanded="true">
+ <span class="menu-text">Components</span></a>
+          <a class="sidebar-item-toggle text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-1" role="navigation" aria-expanded="true" aria-label="Toggle section">
+            <i class="bi bi-chevron-right ms-2"></i>
+          </a> 
+      </div>
+      <ul id="quarto-sidebar-section-1" class="collapse list-unstyled sidebar-section depth1 show">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/rrtmg_clouds.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">RRTMG and clouds</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/socrates.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">SOCRATES radiation</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/gray_radiation.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Gray longwave radiation</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/emanuel_convection.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Emanuel convection</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/rain_earth_titan.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Falling precipitation on Earth and Titan</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/dry_convective_adjustment.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Dry convective adjustment</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/simple_boundary_layer.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Simple boundary layer</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/stable_boundary_layer.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Stable boundary layer</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/grid_scale_condensation.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Grid-scale condensation</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/insolation.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Solar insolation and zenith angle</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/held_suarez.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Held–Suarez forcing</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/simple_physics.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">SimplePhysics</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/dcmip.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">DCMIP initial conditions</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/land_mask.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">LandMask</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/topography.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Topography &amp; land-ice thickness (boundary data)</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/sea_land_ice.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Sea ice and land ice</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/sea_ice_itd.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Sea ice with a thickness distribution</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/slab_ocean.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Slab ocean and heat transport</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/codron_ocean.html" class="sidebar-item-text sidebar-link active">
+ <span class="menu-text">Two-layer ocean (Codron)</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/data_ocean.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">DataOcean (prescribed SSTs)</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/bucket_hydrology.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">BucketHydrology</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/second_best.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">SecondBEST</span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <a class="sidebar-item-text sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-2" role="navigation" aria-expanded="true">
+ <span class="menu-text">Project</span></a>
+          <a class="sidebar-item-toggle text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-2" role="navigation" aria-expanded="true" aria-label="Toggle section">
+            <i class="bi bi-chevron-right ms-2"></i>
+          </a> 
+      </div>
+      <ul id="quarto-sidebar-section-2" class="collapse list-unstyled sidebar-section depth1 show">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/contributing.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Contributing</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/authors.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Authors</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/history.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Changelog</span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+    </ul>
+    </div>
+</nav>
+<div id="quarto-sidebar-glass" class="quarto-sidebar-collapse-item" data-bs-toggle="collapse" data-bs-target=".quarto-sidebar-collapse-item"></div>
+<!-- margin-sidebar -->
+    <div id="quarto-margin-sidebar" class="sidebar margin-sidebar">
+        <nav id="TOC" role="doc-toc" class="toc-active">
+    <h2 id="toc-title">On this page</h2>
+   
+  <ul>
+  <li><a href="#introduction" id="toc-introduction" class="nav-link active" data-scroll-target="#introduction">Introduction</a></li>
+  <li><a href="#the-model" id="toc-the-model" class="nav-link" data-scroll-target="#the-model">The model</a>
+  <ul class="collapse">
+  <li><a href="#ekman-and-sverdrup-mass-flux" id="toc-ekman-and-sverdrup-mass-flux" class="nav-link" data-scroll-target="#ekman-and-sverdrup-mass-flux">Ekman and Sverdrup mass flux</a></li>
+  <li><a href="#gentmcwilliams-mass-flux" id="toc-gentmcwilliams-mass-flux" class="nav-link" data-scroll-target="#gentmcwilliams-mass-flux">Gent–McWilliams mass flux</a></li>
+  <li><a href="#diffusion-surface-flux-and-convection" id="toc-diffusion-surface-flux-and-convection" class="nav-link" data-scroll-target="#diffusion-surface-flux-and-convection">Diffusion, surface flux and convection</a></li>
+  <li><a href="#discretisation" id="toc-discretisation" class="nav-link" data-scroll-target="#discretisation">Discretisation</a></li>
+  </ul></li>
+  <li><a href="#parameters" id="toc-parameters" class="nav-link" data-scroll-target="#parameters">Parameters</a></li>
+  <li><a href="#inputs-and-outputs" id="toc-inputs-and-outputs" class="nav-link" data-scroll-target="#inputs-and-outputs">Inputs and outputs</a></li>
+  <li><a href="#examples" id="toc-examples" class="nav-link" data-scroll-target="#examples">Examples</a>
+  <ul class="collapse">
+  <li><a href="#coupling-to-an-atmosphere" id="toc-coupling-to-an-atmosphere" class="nav-link" data-scroll-target="#coupling-to-an-atmosphere">Coupling to an atmosphere</a></li>
+  <li><a href="#near-surface-diagnostics" id="toc-near-surface-diagnostics" class="nav-link" data-scroll-target="#near-surface-diagnostics">Near-surface diagnostics</a></li>
+  <li><a href="#jax" id="toc-jax" class="nav-link" data-scroll-target="#jax">JAX</a></li>
+  </ul></li>
+  <li><a href="#coupling-a-surface-model" id="toc-coupling-a-surface-model" class="nav-link" data-scroll-target="#coupling-a-surface-model">Coupling a surface model</a>
+  <ul class="collapse">
+  <li><a href="#coupling-every-surface" id="toc-coupling-every-surface" class="nav-link" data-scroll-target="#coupling-every-surface">Coupling every surface</a></li>
+  </ul></li>
+  <li><a href="#where-the-papers-and-the-fortran-disagree" id="toc-where-the-papers-and-the-fortran-disagree" class="nav-link" data-scroll-target="#where-the-papers-and-the-fortran-disagree">Where the papers and the Fortran disagree</a></li>
+  <li><a href="#limitations" id="toc-limitations" class="nav-link" data-scroll-target="#limitations">Limitations</a></li>
+  <li><a href="#references" id="toc-references" class="nav-link" data-scroll-target="#references">References</a></li>
+  <li><a href="#source" id="toc-source" class="nav-link" data-scroll-target="#source">Source</a></li>
+  </ul>
+</nav>
+    </div>
+<!-- main -->
+<main class="content" id="quarto-document-content">
+
+<header id="title-block-header" class="quarto-title-block default"><nav class="quarto-page-breadcrumbs quarto-title-breadcrumbs d-none d-lg-block" aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="../user-guide/rrtmg_clouds.html">Components</a></li><li class="breadcrumb-item"><a href="../user-guide/codron_ocean.html">Two-layer ocean (Codron)</a></li></ol></nav>
+<div class="quarto-title">
+<div class="quarto-title-block"><div><h1 class="title">Two-layer ocean (Codron)</h1><button type="button" class="btn code-tools-button" id="quarto-code-tools-source"><i class="bi"></i> Code</button></div></div>
+</div>
+
+
+
+<div class="quarto-title-meta">
+
+    
+  
+    
+  </div>
+  
+
+
+</header>
+
+
+<section id="introduction" class="level2">
+<h2 class="anchored" data-anchor-id="introduction">Introduction</h2>
+<p><code>CodronOcean</code> is a two-layer “dynamical slab” ocean. A surface mixed layer and a deep layer below it carry heat between neighbouring columns through three processes: wind-driven Ekman transport with its deep return flow, the Gent–McWilliams (GM) transport by mesoscale eddies, and horizontal diffusion. Where the deep layer is warmer than the surface layer, the two mix. The scheme is the one introduced by Codron (2012) and extended with a Sverdrup closure near the equator and the GM transport in the Generic-PCM’s Dynamical Slab Ocean Model (Bhatnagar et al., 2026). The defaults are that paper’s Case 7b.</p>
+<p><code>CodronOcean</code> replaces the Ekman option <code>SlabSurface</code> once had (removed; see the <a href="../user-guide/slab_ocean.html">slab ocean</a> page). That option moved the surface temperature with the Ekman flow but had no return flow below it, so equatorial upwelling brought up no cold water and the cooling it implied was overstated about 30-fold. In <code>CodronOcean</code> the return flow runs in the deep layer, so a column that loses surface water by Ekman divergence gains deep water from below, and the energy of the two layers together is conserved.</p>
+<p>Unlike the other surface components, <code>CodronOcean</code> is a sympl <code>Stepper</code> that couples neighbouring columns. It is stepped on the whole (lat, lon) grid by <code>climt.build_column_model</code>, once per coupling interval, and is never placed in <code>GFSDynamicalCore</code>’s component list. The <a href="#coupling-to-an-atmosphere">coupling recipe</a> below shows the loop.</p>
+</section>
+<section id="the-model" class="level2">
+<h2 class="anchored" data-anchor-id="the-model">The model</h2>
+<p>Each sea cell has a surface layer of depth <span class="math inline">\(H_s\)</span> and temperature <span class="math inline">\(T_s\)</span> (<code>surface_temperature</code>) and a deep layer of depth <span class="math inline">\(H_d\)</span> and temperature <span class="math inline">\(T_d\)</span> (<code>deep_ocean_temperature</code>). Mass moves horizontally in the surface layer, an equal and opposite mass moves in the deep layer, and the difference between the inflow and outflow of a cell is closed by a vertical flux between the layers. The heat budget of the two layers is</p>
+<p><span class="math display">\[
+\rho H_s \frac{\partial T_s}{\partial t} = -\nabla\cdot(\mathbf{M}\,T_s) + W\,\hat T
+  + \rho H_s D_{\text{eff}} \nabla^2 T_s + \frac{F_{\text{net}}}{c},
+\]</span></p>
+<p><span class="math display">\[
+\rho H_d \frac{\partial T_d}{\partial t} = +\nabla\cdot(\mathbf{M}\,T_d) - W\,\hat T
+  + \rho H_d D_{\text{eff}} \nabla^2 T_d ,
+\]</span></p>
+<p>where <span class="math inline">\(\mathbf{M}\)</span> is the surface-layer mass flux (kg m⁻¹ s⁻¹), the sum of an Ekman part and a GM part; <span class="math inline">\(W = \nabla\cdot\mathbf{M}\)</span> is the upward mass flux between the layers; <span class="math inline">\(\hat T\)</span> is the temperature of the water crossing between them, <span class="math inline">\(T_d\)</span> where the flow is upward and <span class="math inline">\(T_s\)</span> where it is downward; and <span class="math inline">\(F_{\text{net}}\)</span> is the net downward surface heat flux. The vertical term appears with opposite signs in the two layers, and the horizontal terms are fluxes through cell faces, so summed over the ocean they cancel: the transports only move heat, and the total heat content changes only through <span class="math inline">\(F_{\text{net}}\)</span>.</p>
+<section id="ekman-and-sverdrup-mass-flux" class="level3">
+<h3 class="anchored" data-anchor-id="ekman-and-sverdrup-mass-flux">Ekman and Sverdrup mass flux</h3>
+<p>Away from the equator the surface-layer flux is the Ekman transport, at right angles to the wind stress <span class="math inline">\(\boldsymbol\tau = (\tau_x, \tau_y)\)</span>. Near the equator it is replaced by a frictional flux down the stress and, meridionally, by a Sverdrup flux driven by the wind-stress curl:</p>
+<p><span class="math display">\[
+M_x = (1 - w)\,\frac{\tau_y}{f} + w\,\frac{\tau_x}{\varepsilon},
+\]</span></p>
+<p><span class="math display">\[
+M_y = (1 - w)\left(-\frac{\tau_x}{f}\right) + w\,\frac{\tau_y}{\varepsilon}
+      - w\,\frac{1}{\beta}\frac{\partial \tau_x}{\partial y},
+\]</span></p>
+<p>with <span class="math inline">\(f = 2\Omega\sin\varphi\)</span>, <span class="math inline">\(\beta = 2\Omega\cos\varphi/a\)</span>, the Ekman friction <span class="math inline">\(\varepsilon\)</span> and the weight <span class="math inline">\(w = \exp(-f^2/\varepsilon^2)\)</span>, which is 1 at the equator and falls to <span class="math inline">\(e^{-1}\)</span> where <span class="math inline">\(|f| = \varepsilon\)</span> (about 4° for <span class="math inline">\(\varepsilon = 10^{-5}\)</span> s⁻¹). To put it another way: poleward of a few degrees the water moves at right angles to the wind, and on the equator it moves with the wind, plus a meridional part set by how fast the zonal stress changes with latitude. <span class="math inline">\(1/f\)</span> is evaluated with <span class="math inline">\(|f|\)</span> floored at <span class="math inline">\(\varepsilon/100\)</span>.</p>
+<p>With <code>sverdrup=False</code> the curl term is dropped and the weight is <span class="math inline">\(w = \varepsilon^2/(f^2 + \varepsilon^2)\)</span>, which gives Codron’s (2012) Eq. 3 exactly:</p>
+<p><span class="math display">\[
+M_x = \frac{\varepsilon\tau_x + f\tau_y}{\varepsilon^2 + f^2},
+\qquad
+M_y = \frac{\varepsilon\tau_y - f\tau_x}{\varepsilon^2 + f^2}.
+\]</span></p>
+</section>
+<section id="gentmcwilliams-mass-flux" class="level3">
+<h3 class="anchored" data-anchor-id="gentmcwilliams-mass-flux">Gent–McWilliams mass flux</h3>
+<p>Eddies flatten the sloping surfaces of constant density. With density a function of temperature alone, the slope is that of the layer-mean temperature <span class="math inline">\(\bar T = (T_s + T_d)/2\)</span>, divided by the vertical temperature difference:</p>
+<p><span class="math display">\[
+\sigma = \frac{\partial \bar T/\partial y \; L_{\text{gm}}}{\max(T_s - T_d,\ 0.25\ \text{K})},
+\qquad |\sigma| \le \sigma_{\max},
+\qquad M^{\text{gm}}_y = -\rho\,\kappa\,\sigma .
+\]</span></p>
+<p>The GM flux is meridional only. It carries surface water toward the cold side and deep water back, restratifying the column.</p>
+</section>
+<section id="diffusion-surface-flux-and-convection" class="level3">
+<h3 class="anchored" data-anchor-id="diffusion-surface-flux-and-convection">Diffusion, surface flux and convection</h3>
+<p>Each layer is diffused horizontally with <span class="math inline">\(D_{\text{eff}} = D\,L_{\text{ref}}/(H_s + H_d)\)</span>, which is <span class="math inline">\(8000 \times 50/200 = 2000\)</span> m² s⁻¹ with the defaults. The net surface flux warms the surface layer only. Where <span class="math inline">\(T_d &gt; T_s\)</span> after these steps, both layers are set to the heat-weighted mean <span class="math inline">\((H_s T_s + H_d T_d)/(H_s + H_d)\)</span>.</p>
+</section>
+<section id="discretisation" class="level3">
+<h3 class="anchored" data-anchor-id="discretisation">Discretisation</h3>
+<p>The ocean uses the atmosphere’s (lat, lon) grid as a finite-volume grid. Fluxes are computed on cell faces and a face is open only if both of its cells are <code>sea</code>; faces touching land or sea ice, and the polar faces, carry no flux. Land and sea-ice cells keep their values. Meridional face temperatures are the mean of the two cells; zonal ones are taken from the upstream cell (for the deep layer, upstream of the deep flow, which runs the other way). These schemes are kept as in the Generic-PCM Fortran because Case 7b’s <span class="math inline">\(\varepsilon\)</span>, <span class="math inline">\(\kappa\)</span> and <span class="math inline">\(D\)</span> were tuned with them, including the implicit diffusion of the zonal upstream advection. On a Gaussian grid the cell areas equal the dynamical core’s quadrature weights.</p>
+<p>One call advances one coupling interval <span class="math inline">\(\Delta t\)</span>:</p>
+<ol type="1">
+<li>In <span class="math inline">\(n = \lceil \Delta t/\delta t_{\max} \rceil\)</span> sub-steps (<code>substep_seconds</code>, default 1 h), apply the Ekman and GM tendencies, both computed from the temperatures at the start of the sub-step, then diffusion.</li>
+<li>Add <span class="math inline">\(\Delta t\,F_{\text{net}}/(\rho c H_s)\)</span> to <span class="math inline">\(T_s\)</span> on sea cells.</li>
+<li>Apply convective adjustment.</li>
+</ol>
+<p>The sub-steps are forward Euler. The diffusion limit is tightest in the polar row, whose cells are narrow in longitude: about 8 h at 128×62, 1.6 h at 192×94 and 29 min at 256×128 with the default <span class="math inline">\(D_{\text{eff}}\)</span>. <code>CodronOcean</code> raises <code>ValueError</code> if <code>substep_seconds</code> exceeds the limit for the grid, so at 256×128 set <code>substep_seconds=1500</code> or less.</p>
+<p>There is no sea ice. With <code>minimum_temperature</code> set (the ladder runs use 271.35 K, the freezing point of sea water), both layers are clipped from below after each step and the heat this adds is reported as <code>ocean_freezing_floor_heat_flux</code>; with the default <code>None</code>, open water may cool without limit.</p>
+</section>
+</section>
+<section id="parameters" class="level2">
+<h2 class="anchored" data-anchor-id="parameters">Parameters</h2>
+<p>The constructor defaults are the Case 7b values of Bhatnagar et al.&nbsp;(2026). The density and heat capacity of sea water, <span class="math inline">\(\rho\)</span> and <span class="math inline">\(c\)</span>, are physical constants, so they are not arguments: they are climt’s registry’s <code>density_of_sea_water</code> (1026 kg m⁻³) and <code>heat_capacity_of_sea_water</code> (3991.87 J kg⁻¹ K⁻¹, TEOS-10’s <span class="math inline">\(c_{p0}\)</span>; Case 7b used 3994), read when the ocean is built. Change them with <code>sympl.set_constant</code>.</p>
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th>Argument</th>
+<th>Symbol</th>
+<th>Default</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>mixed_layer_depth</code></td>
+<td><span class="math inline">\(H_s\)</span></td>
+<td>50 m</td>
+</tr>
+<tr class="even">
+<td><code>deep_layer_depth</code></td>
+<td><span class="math inline">\(H_d\)</span></td>
+<td>150 m</td>
+</tr>
+<tr class="odd">
+<td><code>ekman_friction</code></td>
+<td><span class="math inline">\(\varepsilon\)</span></td>
+<td>1e-5 s⁻¹</td>
+</tr>
+<tr class="even">
+<td><code>ekman</code>, <code>sverdrup</code></td>
+<td></td>
+<td><code>True</code>, <code>True</code></td>
+</tr>
+<tr class="odd">
+<td><code>gent_mcwilliams</code></td>
+<td></td>
+<td><code>True</code></td>
+</tr>
+<tr class="even">
+<td><code>gm_diffusivity</code></td>
+<td><span class="math inline">\(\kappa\)</span></td>
+<td>2000 m² s⁻¹</td>
+</tr>
+<tr class="odd">
+<td><code>gm_max_slope</code></td>
+<td><span class="math inline">\(\sigma_{\max}\)</span></td>
+<td>2e-3</td>
+</tr>
+<tr class="even">
+<td><code>gm_vertical_scale</code></td>
+<td><span class="math inline">\(L_{\text{gm}}\)</span></td>
+<td>500 m</td>
+</tr>
+<tr class="odd">
+<td><code>gm_minimum_stratification</code></td>
+<td></td>
+<td>0.25 K</td>
+</tr>
+<tr class="even">
+<td><code>horizontal_diffusivity</code></td>
+<td><span class="math inline">\(D\)</span></td>
+<td>8000 m² s⁻¹</td>
+</tr>
+<tr class="odd">
+<td><code>diffusivity_reference_depth</code></td>
+<td><span class="math inline">\(L_{\text{ref}}\)</span></td>
+<td>50 m</td>
+</tr>
+<tr class="even">
+<td><code>diffusion</code>, <code>convective_adjustment</code></td>
+<td></td>
+<td><code>True</code>, <code>True</code></td>
+</tr>
+<tr class="odd">
+<td><code>substep_seconds</code></td>
+<td><span class="math inline">\(\delta t_{\max}\)</span></td>
+<td>3600 s</td>
+</tr>
+<tr class="even">
+<td><code>minimum_temperature</code></td>
+<td></td>
+<td><code>None</code> (no floor)</td>
+</tr>
+<tr class="odd">
+<td><code>prescribed_heat_convergence</code></td>
+<td></td>
+<td><code>False</code></td>
+</tr>
+</tbody>
+</table>
+<p>Turning off all four processes gives a pure slab ocean of depth <span class="math inline">\(H_s\)</span>, which is the control in an aquaplanet comparison:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a>slab <span class="op">=</span> climt.CodronOcean(ekman<span class="op">=</span><span class="va">False</span>, gent_mcwilliams<span class="op">=</span><span class="va">False</span>,</span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a>                         diffusion<span class="op">=</span><span class="va">False</span>, convective_adjustment<span class="op">=</span><span class="va">False</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</section>
+<section id="inputs-and-outputs" class="level2">
+<h2 class="anchored" data-anchor-id="inputs-and-outputs">Inputs and outputs</h2>
+<p>All fields are on <code>["lat", "lon"]</code>.</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 33%">
+<col style="width: 33%">
+<col style="width: 33%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Role</th>
+<th>Quantity</th>
+<th>Units</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>input</td>
+<td><code>latitude</code>, <code>longitude</code></td>
+<td>degrees</td>
+</tr>
+<tr class="even">
+<td>input</td>
+<td><code>area_type</code> (only <code>"sea"</code> cells take part)</td>
+<td>—</td>
+</tr>
+<tr class="odd">
+<td>input / output</td>
+<td><code>surface_temperature</code></td>
+<td>K</td>
+</tr>
+<tr class="even">
+<td>input / output</td>
+<td><code>deep_ocean_temperature</code></td>
+<td>K</td>
+</tr>
+<tr class="odd">
+<td>input</td>
+<td><code>surface_net_downward_heat_flux</code> (mean over the interval)</td>
+<td>W m⁻²</td>
+</tr>
+<tr class="even">
+<td>input</td>
+<td><code>surface_downward_eastward_stress</code>, <code>surface_downward_northward_stress</code> (mean over the interval)</td>
+<td>N m⁻²</td>
+</tr>
+<tr class="odd">
+<td>input</td>
+<td><code>surface_air_pressure</code></td>
+<td>Pa</td>
+</tr>
+<tr class="even">
+<td>input / diag</td>
+<td><code>surface_specific_humidity</code> (saturation at the new <span class="math inline">\(T_s\)</span> on sea cells, using Huang’s mixed-phase formula for water and Rankine–Kirchhoff for other condensibles)</td>
+<td>kg kg⁻¹</td>
+</tr>
+<tr class="odd">
+<td>diag</td>
+<td><code>ocean_heat_convergence_from_ekman</code></td>
+<td>W m⁻²</td>
+</tr>
+<tr class="even">
+<td>diag</td>
+<td><code>ocean_heat_convergence_from_gent_mcwilliams</code></td>
+<td>W m⁻²</td>
+</tr>
+<tr class="odd">
+<td>diag</td>
+<td><code>ocean_heat_convergence_from_diffusion</code></td>
+<td>W m⁻²</td>
+</tr>
+<tr class="even">
+<td>diag</td>
+<td><code>ocean_upward_mass_flux</code></td>
+<td>kg m⁻² s⁻¹</td>
+</tr>
+</tbody>
+</table>
+<p>Each heat-convergence diagnostic is the column total over both layers, <span class="math inline">\(\rho c\,(H_s \Delta T_s + H_d \Delta T_d)/\Delta t\)</span> for that process, so it can be compared directly with the q-flux of a slab ocean.</p>
+</section>
+<section id="examples" class="level2">
+<h2 class="anchored" data-anchor-id="examples">Examples</h2>
+<p>A stand-alone ocean under a fixed zonal wind stress:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> datetime <span class="im">import</span> timedelta</span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> numpy <span class="im">as</span> np</span>
+<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> climt</span>
+<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> climt <span class="im">import</span> get_default_state, get_grid</span>
+<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a>ocean <span class="op">=</span> climt.CodronOcean()</span>
+<span id="cb2-8"><a href="#cb2-8" aria-hidden="true" tabindex="-1"></a>state <span class="op">=</span> get_default_state([ocean], grid_state<span class="op">=</span>get_grid(nx<span class="op">=</span><span class="dv">64</span>, ny<span class="op">=</span><span class="dv">32</span>))</span>
+<span id="cb2-9"><a href="#cb2-9" aria-hidden="true" tabindex="-1"></a>state[<span class="st">"area_type"</span>].values[:] <span class="op">=</span> <span class="st">"sea"</span></span>
+<span id="cb2-10"><a href="#cb2-10" aria-hidden="true" tabindex="-1"></a>lat <span class="op">=</span> np.radians(state[<span class="st">"latitude"</span>].values)</span>
+<span id="cb2-11"><a href="#cb2-11" aria-hidden="true" tabindex="-1"></a>state[<span class="st">"surface_temperature"</span>].values[:] <span class="op">=</span> <span class="fl">300.0</span> <span class="op">-</span> <span class="fl">40.0</span> <span class="op">*</span> np.sin(lat) <span class="op">**</span> <span class="dv">2</span></span>
+<span id="cb2-12"><a href="#cb2-12" aria-hidden="true" tabindex="-1"></a>state[<span class="st">"deep_ocean_temperature"</span>].values[:] <span class="op">=</span> state[<span class="st">"surface_temperature"</span>].values <span class="op">-</span> <span class="fl">5.0</span></span>
+<span id="cb2-13"><a href="#cb2-13" aria-hidden="true" tabindex="-1"></a><span class="co"># Easterlies within 30 degrees of the equator, westerlies poleward.</span></span>
+<span id="cb2-14"><a href="#cb2-14" aria-hidden="true" tabindex="-1"></a>state[<span class="st">"surface_downward_eastward_stress"</span>].values[:] <span class="op">=</span> <span class="op">-</span><span class="fl">0.1</span> <span class="op">*</span> np.cos(<span class="dv">3</span> <span class="op">*</span> lat)</span>
+<span id="cb2-15"><a href="#cb2-15" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-16"><a href="#cb2-16" aria-hidden="true" tabindex="-1"></a>model <span class="op">=</span> climt.build_column_model(state, timestep<span class="op">=</span>timedelta(hours<span class="op">=</span><span class="dv">1</span>),</span>
+<span id="cb2-17"><a href="#cb2-17" aria-hidden="true" tabindex="-1"></a>                                 steppers<span class="op">=</span>[ocean])</span>
+<span id="cb2-18"><a href="#cb2-18" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> _ <span class="kw">in</span> <span class="bu">range</span>(<span class="dv">24</span>):</span>
+<span id="cb2-19"><a href="#cb2-19" aria-hidden="true" tabindex="-1"></a>    model.step()</span>
+<span id="cb2-20"><a href="#cb2-20" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-21"><a href="#cb2-21" aria-hidden="true" tabindex="-1"></a>upwelling <span class="op">=</span> model.state[<span class="st">"ocean_upward_mass_flux"</span>]   <span class="co"># kg m^-2 s^-1, NumPy array</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p><code>model.state</code> holds plain arrays. The equatorial rows upwell at about 0.01 kg m⁻² s⁻¹ (0.8 m per day), and the deep water they bring up cools the surface layer there.</p>
+<section id="coupling-to-an-atmosphere" class="level3">
+<h3 class="anchored" data-anchor-id="coupling-to-an-atmosphere">Coupling to an atmosphere</h3>
+<p><code>CoupledSurface</code> (see <a href="#coupling-a-surface-model">Coupling a surface model</a>) does all of this in one call; the loop below shows what it does.</p>
+<p>The atmosphere runs as usual, here in <code>GFSDynamicalCore</code>. A <code>SurfaceForcingAccumulator</code> averages its net surface heat flux and wind stress over each coupling interval; the ocean takes one step with those means, and its new surface temperature and humidity are copied back into the atmosphere’s state:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> datetime <span class="im">import</span> timedelta</span>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> climt</span>
+<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> climt._components.codron_ocean.coupling <span class="im">import</span> SurfaceForcingAccumulator</span>
+<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a>ocean <span class="op">=</span> climt.CodronOcean()</span>
+<span id="cb3-7"><a href="#cb3-7" aria-hidden="true" tabindex="-1"></a>state <span class="op">=</span> climt.get_default_state([dycore, ocean], grid_state<span class="op">=</span>grid)</span>
+<span id="cb3-8"><a href="#cb3-8" aria-hidden="true" tabindex="-1"></a><span class="co"># ... set area_type, initial surface and deep temperatures ...</span></span>
+<span id="cb3-9"><a href="#cb3-9" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-10"><a href="#cb3-10" aria-hidden="true" tabindex="-1"></a>coupling_steps <span class="op">=</span> <span class="dv">6</span>                     <span class="co"># atmosphere steps per ocean step</span></span>
+<span id="cb3-11"><a href="#cb3-11" aria-hidden="true" tabindex="-1"></a>dt <span class="op">=</span> timedelta(minutes<span class="op">=</span><span class="dv">10</span>)</span>
+<span id="cb3-12"><a href="#cb3-12" aria-hidden="true" tabindex="-1"></a>ocean_model <span class="op">=</span> climt.build_column_model(state, timestep<span class="op">=</span>coupling_steps <span class="op">*</span> dt,</span>
+<span id="cb3-13"><a href="#cb3-13" aria-hidden="true" tabindex="-1"></a>                                       steppers<span class="op">=</span>[ocean])</span>
+<span id="cb3-14"><a href="#cb3-14" aria-hidden="true" tabindex="-1"></a>accumulator <span class="op">=</span> SurfaceForcingAccumulator()</span>
+<span id="cb3-15"><a href="#cb3-15" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-16"><a href="#cb3-16" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> step <span class="kw">in</span> <span class="bu">range</span>(<span class="dv">1</span>, n_steps <span class="op">+</span> <span class="dv">1</span>):</span>
+<span id="cb3-17"><a href="#cb3-17" aria-hidden="true" tabindex="-1"></a>    diagnostics, state <span class="op">=</span> dycore(state, dt)</span>
+<span id="cb3-18"><a href="#cb3-18" aria-hidden="true" tabindex="-1"></a>    state.update(diagnostics)</span>
+<span id="cb3-19"><a href="#cb3-19" aria-hidden="true" tabindex="-1"></a>    state[<span class="st">"time"</span>] <span class="op">=</span> state[<span class="st">"time"</span>] <span class="op">+</span> dt</span>
+<span id="cb3-20"><a href="#cb3-20" aria-hidden="true" tabindex="-1"></a>    accumulator.add(state)</span>
+<span id="cb3-21"><a href="#cb3-21" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> step <span class="op">%</span> coupling_steps:</span>
+<span id="cb3-22"><a href="#cb3-22" aria-hidden="true" tabindex="-1"></a>        <span class="cf">continue</span></span>
+<span id="cb3-23"><a href="#cb3-23" aria-hidden="true" tabindex="-1"></a>    <span class="cf">for</span> name, value <span class="kw">in</span> accumulator.mean().items():</span>
+<span id="cb3-24"><a href="#cb3-24" aria-hidden="true" tabindex="-1"></a>        ocean_model.state[name][...] <span class="op">=</span> value</span>
+<span id="cb3-25"><a href="#cb3-25" aria-hidden="true" tabindex="-1"></a>    accumulator.reset()</span>
+<span id="cb3-26"><a href="#cb3-26" aria-hidden="true" tabindex="-1"></a>    ocean_model.state[<span class="st">"surface_air_pressure"</span>][...] <span class="op">=</span> <span class="op">\</span></span>
+<span id="cb3-27"><a href="#cb3-27" aria-hidden="true" tabindex="-1"></a>        state[<span class="st">"surface_air_pressure"</span>].to_units(<span class="st">"Pa"</span>).values</span>
+<span id="cb3-28"><a href="#cb3-28" aria-hidden="true" tabindex="-1"></a>    ocean_model.step()</span>
+<span id="cb3-29"><a href="#cb3-29" aria-hidden="true" tabindex="-1"></a>    <span class="cf">for</span> name <span class="kw">in</span> (<span class="st">"surface_temperature"</span>, <span class="st">"deep_ocean_temperature"</span>,</span>
+<span id="cb3-30"><a href="#cb3-30" aria-hidden="true" tabindex="-1"></a>                 <span class="st">"surface_specific_humidity"</span>):</span>
+<span id="cb3-31"><a href="#cb3-31" aria-hidden="true" tabindex="-1"></a>        state[name].values[...] <span class="op">=</span> ocean_model.state[name]</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>The accumulator forms <span class="math inline">\(F_{\text{net}} = SW^{\downarrow} - SW^{\uparrow} + LW^{\downarrow} - LW^{\uparrow} - H_s - H_l\)</span> from the radiative fluxes at the lowest interface and the surface turbulent fluxes, and averages the stress <code>surface_downward_eastward_stress</code> and <code>surface_downward_northward_stress</code> that <code>SimpleBoundaryLayer</code> writes. Because the ocean is stepped only on coupling boundaries, one hour is a natural interval: it resolves the diurnal cycle of the forcing. A longer interval is sub-stepped internally, so it stays stable.</p>
+<p><a href="https://github.com/CliMT/climt/blob/develop/scripts/experiments/codron_aquaplanet.py"><code>scripts/experiments/codron_aquaplanet.py</code></a> is a complete, restartable aquaplanet run with RRTMG radiation, Emanuel convection and <code>SimpleBoundaryLayer</code>. It checks the ocean’s energy closure on every coupling step: the change in ocean heat content equals <span class="math inline">\(\Delta t \sum A F_{\text{net}}\)</span> to round-off.</p>
+</section>
+<section id="near-surface-diagnostics" class="level3">
+<h3 class="anchored" data-anchor-id="near-surface-diagnostics">Near-surface diagnostics</h3>
+<p><code>SurfaceLayerDiagnostics</code> reports the 2 m air temperature and humidity and the 10 m wind (<code>air_temperature_at_2m</code>, <code>specific_humidity_at_2m</code>, <code>eastward_wind_at_10m</code>, <code>northward_wind_at_10m</code>), interpolated between the surface and the lowest model level with the stability-dependent surface-layer profile of the BEST scheme (see <a href="../user-guide/second_best.html">SecondBEST</a>). It is a <code>DiagnosticComponent</code> and works with any surface scheme:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a>surface_layer <span class="op">=</span> climt.SurfaceLayerDiagnostics()</span>
+<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a>state <span class="op">=</span> get_default_state([surface_layer], grid_state<span class="op">=</span>get_grid(nx<span class="op">=</span><span class="dv">4</span>, ny<span class="op">=</span><span class="dv">2</span>, nz<span class="op">=</span><span class="dv">10</span>))</span>
+<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a>state[<span class="st">"area_type"</span>].values[:] <span class="op">=</span> <span class="st">"sea"</span></span>
+<span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a>diagnostics <span class="op">=</span> surface_layer(state)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p><code>SecondBEST</code> produces the same diagnostic names, so do not use both in one model.</p>
+</section>
+<section id="jax" class="level3">
+<h3 class="anchored" data-anchor-id="jax">JAX</h3>
+<p>Both components run on JAX when any value in the state is a <code>jax.Array</code> (64-bit mode required: <code>jax.config.update("jax_enable_x64", True)</code>). The NumPy and JAX ocean steps agree to about 1e-13 K under <code>jax.jit</code>, and the step can be differentiated with <code>jax.grad</code>.</p>
+</section>
+</section>
+<section id="coupling-a-surface-model" class="level2">
+<h2 class="anchored" data-anchor-id="coupling-a-surface-model">Coupling a surface model</h2>
+<p><code>climt.CoupledSurface</code> wraps a surface <code>Stepper</code> such as <code>CodronOcean</code> so that a driver couples it with the call it uses for <code>DataOcean</code>:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb5"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a>state.update(ocean(state))</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>made once per atmosphere step, after <code>state["time"]</code> has advanced. Swapping the ocean of a run then changes only the line that builds <code>ocean</code>. These are the four oceans of the ocean-ladder runs:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb6"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="co"># AMIP: observed SST.</span></span>
+<span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a>ocean <span class="op">=</span> climt.DataOcean(sst)</span>
+<span id="cb6-3"><a href="#cb6-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-4"><a href="#cb6-4" aria-hidden="true" tabindex="-1"></a><span class="co"># Slab: all transports off.</span></span>
+<span id="cb6-5"><a href="#cb6-5" aria-hidden="true" tabindex="-1"></a>ocean <span class="op">=</span> climt.CoupledSurface(climt.CodronOcean(</span>
+<span id="cb6-6"><a href="#cb6-6" aria-hidden="true" tabindex="-1"></a>    ekman<span class="op">=</span><span class="va">False</span>, gent_mcwilliams<span class="op">=</span><span class="va">False</span>, diffusion<span class="op">=</span><span class="va">False</span>,</span>
+<span id="cb6-7"><a href="#cb6-7" aria-hidden="true" tabindex="-1"></a>    convective_adjustment<span class="op">=</span><span class="va">False</span>, minimum_temperature<span class="op">=</span><span class="fl">271.35</span>))</span>
+<span id="cb6-8"><a href="#cb6-8" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-9"><a href="#cb6-9" aria-hidden="true" tabindex="-1"></a><span class="co"># Codron (Case 7b defaults).</span></span>
+<span id="cb6-10"><a href="#cb6-10" aria-hidden="true" tabindex="-1"></a>ocean <span class="op">=</span> climt.CoupledSurface(climt.CodronOcean(minimum_temperature<span class="op">=</span><span class="fl">271.35</span>))</span>
+<span id="cb6-11"><a href="#cb6-11" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-12"><a href="#cb6-12" aria-hidden="true" tabindex="-1"></a><span class="co"># Fixed-transport slab: the slab plus a monthly heat-convergence file.</span></span>
+<span id="cb6-13"><a href="#cb6-13" aria-hidden="true" tabindex="-1"></a>ocean <span class="op">=</span> climt.CoupledSurface(</span>
+<span id="cb6-14"><a href="#cb6-14" aria-hidden="true" tabindex="-1"></a>    climt.CodronOcean(ekman<span class="op">=</span><span class="va">False</span>, gent_mcwilliams<span class="op">=</span><span class="va">False</span>, diffusion<span class="op">=</span><span class="va">False</span>,</span>
+<span id="cb6-15"><a href="#cb6-15" aria-hidden="true" tabindex="-1"></a>                      convective_adjustment<span class="op">=</span><span class="va">False</span>, minimum_temperature<span class="op">=</span><span class="fl">271.35</span>,</span>
+<span id="cb6-16"><a href="#cb6-16" aria-hidden="true" tabindex="-1"></a>                      prescribed_heat_convergence<span class="op">=</span><span class="va">True</span>),</span>
+<span id="cb6-17"><a href="#cb6-17" aria-hidden="true" tabindex="-1"></a>    prescribed<span class="op">=</span>{<span class="st">"ocean_heat_transport_convergence"</span>: climt.MonthlyClimatology(</span>
+<span id="cb6-18"><a href="#cb6-18" aria-hidden="true" tabindex="-1"></a>        <span class="st">"heat_convergence.nc"</span>, <span class="st">"ocean_mixed_layer_heat_convergence"</span>,</span>
+<span id="cb6-19"><a href="#cb6-19" aria-hidden="true" tabindex="-1"></a>        <span class="st">"ocean_heat_transport_convergence"</span>, <span class="st">"W m^-2"</span>)})</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>and the loop that drives any of them:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb7"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> step <span class="kw">in</span> <span class="bu">range</span>(n_steps):</span>
+<span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a>    diagnostics, state <span class="op">=</span> dycore(state, dt)</span>
+<span id="cb7-3"><a href="#cb7-3" aria-hidden="true" tabindex="-1"></a>    state.update(diagnostics)</span>
+<span id="cb7-4"><a href="#cb7-4" aria-hidden="true" tabindex="-1"></a>    state[<span class="st">"time"</span>] <span class="op">=</span> state[<span class="st">"time"</span>] <span class="op">+</span> dt</span>
+<span id="cb7-5"><a href="#cb7-5" aria-hidden="true" tabindex="-1"></a>    state.update(ocean(state))</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>On each call the wrapper adds the atmosphere’s surface forcing to a running sum: <span class="math inline">\(F_{\text{net}}\)</span> as <code>SurfaceForcingAccumulator</code> forms it, and the wind stress. Coupling boundaries are the multiples of <code>interval</code> (default one hour) after <code>2000-01-01 00:00</code>: any positive <code>timedelta</code> is accepted, and the atmosphere’s timestep must still divide <code>interval</code>. On a boundary the component takes one step of length <code>interval</code>, on a <code>build_column_model</code> the wrapper builds on its first call. It is forced by the interval means, takes any <code>prescribed</code> field at the middle of the interval, and takes every other input (<code>surface_temperature</code>, <code>deep_ocean_temperature</code>, <code>surface_air_pressure</code>, …) from the state.</p>
+<p>The call returns the component’s outputs and diagnostics, together with the mean forcing of the last step (<code>surface_net_downward_heat_flux</code>, <code>surface_downward_eastward_stress</code>, <code>surface_downward_northward_stress</code>). On cells whose <code>area_type</code> is not <code>area_type</code> (default <code>"sea"</code>), for example land and land ice written by other components, the values are copied unchanged from the state, NaNs included; a field the state does not have is 0 there. The component sees zero forcing on those cells, so land values never reach the ocean. Between boundaries the call returns the last step’s values.</p>
+<p>With these fields the ocean’s energy budget closes to round-off on every step:</p>
+<p><span class="math display">\[
+\sum_{\text{sea}} A\,\rho c\,(H_s \Delta T_s + H_d \Delta T_d)
+  = \Delta t \sum_{\text{sea}} A\,\big(F_{\text{net}} + F_{\text{floor}}\big),
+\]</span></p>
+<p>where <span class="math inline">\(F_{\text{net}}\)</span> is the returned <code>surface_net_downward_heat_flux</code> and <span class="math inline">\(F_{\text{floor}}\)</span> is <code>ocean_freezing_floor_heat_flux</code>. In words: the transports only move heat between sea cells, so the ocean gains exactly what the atmosphere and the freezing floor put in.</p>
+<p><strong>First call.</strong> In a fresh run the first call may come before the atmosphere has produced any surface flux. If a forcing field is missing from the state, or every radiative flux is exactly 0, the call adds nothing and does not step.</p>
+<p><strong>Restart.</strong> The ocean’s prognostic fields live in the atmosphere’s state, so the only thing a checkpoint can lose is the running sum. On a boundary that sum is empty, and <code>ocean.state_on_boundary()</code> returns <code>True</code>. A driver checks this before writing a checkpoint; a wrapper built fresh on the restored state then continues bit for bit.</p>
+<p><strong>Prescribed fields.</strong> <code>MonthlyClimatology(path, variable, field_name, units)</code> reads a netCDF variable with dims <code>(month, lat, lon)</code>, 12 months on the model grid (it raises <code>ValueError</code> on another grid), and converts the file’s <code>units</code> attribute to <code>units</code>. It interpolates in time with <code>DataOcean</code>’s mid-month method: a curve linear between mid-month values, solved for so that its mean over each month is the file’s value. Unlike <code>DataOcean</code>, it solves with the calendar’s month lengths, so the monthly means are kept exactly in a 365-day year, and the curve runs continuously from December into January.</p>
+<section id="coupling-every-surface" class="level3">
+<h3 class="anchored" data-anchor-id="coupling-every-surface">Coupling every surface</h3>
+<p>Given a list of <code>Surface</code>s instead of one component, <code>CoupledSurface</code> owns every surface of a run: ocean, land and land ice, each on its own cells. This is an Earth with observed SST:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb8"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> datetime <span class="im">import</span> timedelta</span>
+<span id="cb8-2"><a href="#cb8-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-3"><a href="#cb8-3" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> numpy <span class="im">as</span> np</span>
+<span id="cb8-4"><a href="#cb8-4" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> climt</span>
+<span id="cb8-5"><a href="#cb8-5" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> climt <span class="im">import</span> (BucketHydrology, CodronOcean, CoupledSurface, DataOcean,</span>
+<span id="cb8-6"><a href="#cb8-6" aria-hidden="true" tabindex="-1"></a>                   LandIceSurface, SecondBEST, Surface)</span>
+<span id="cb8-7"><a href="#cb8-7" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> sympl <span class="im">import</span> get_constant</span>
+<span id="cb8-8"><a href="#cb8-8" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-9"><a href="#cb8-9" aria-hidden="true" tabindex="-1"></a>hour <span class="op">=</span> timedelta(hours<span class="op">=</span><span class="dv">1</span>)</span>
+<span id="cb8-10"><a href="#cb8-10" aria-hidden="true" tabindex="-1"></a>land <span class="op">=</span> Surface(BucketHydrology(), where<span class="op">=</span><span class="st">"land"</span>, fluxes<span class="op">=</span><span class="st">"model"</span>)</span>
+<span id="cb8-11"><a href="#cb8-11" aria-hidden="true" tabindex="-1"></a>land_ice <span class="op">=</span> Surface(LandIceSurface(), where<span class="op">=</span><span class="st">"land_ice"</span>)</span>
+<span id="cb8-12"><a href="#cb8-12" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-13"><a href="#cb8-13" aria-hidden="true" tabindex="-1"></a><span class="co"># AMIP Earth: observed SST, bucket land, ice sheets.</span></span>
+<span id="cb8-14"><a href="#cb8-14" aria-hidden="true" tabindex="-1"></a>surface <span class="op">=</span> CoupledSurface([Surface(DataOcean(sst), where<span class="op">=</span><span class="st">"sea"</span>), land, land_ice])</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p><code>where</code> gives the cells a model owns: an <code>area_type</code>, a tuple of them, a boolean array, or a function of the state that returns one. Every cell needs exactly one owner, else the first call raises <code>ValueError</code>. A model steps on every call, or every <code>interval</code> if it has one. Other configurations change only the list:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb9"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a>slab <span class="op">=</span> CodronOcean(ekman<span class="op">=</span><span class="va">False</span>, gent_mcwilliams<span class="op">=</span><span class="va">False</span>, diffusion<span class="op">=</span><span class="va">False</span>,</span>
+<span id="cb9-2"><a href="#cb9-2" aria-hidden="true" tabindex="-1"></a>                   convective_adjustment<span class="op">=</span><span class="va">False</span>)</span>
+<span id="cb9-3"><a href="#cb9-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb9-4"><a href="#cb9-4" aria-hidden="true" tabindex="-1"></a><span class="co"># Aquaplanet: a slab ocean everywhere.</span></span>
+<span id="cb9-5"><a href="#cb9-5" aria-hidden="true" tabindex="-1"></a>surface <span class="op">=</span> CoupledSurface([Surface(slab, where<span class="op">=</span><span class="st">"sea"</span>, interval<span class="op">=</span>hour)])</span>
+<span id="cb9-6"><a href="#cb9-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb9-7"><a href="#cb9-7" aria-hidden="true" tabindex="-1"></a><span class="co"># Earth with a two-layer ocean.</span></span>
+<span id="cb9-8"><a href="#cb9-8" aria-hidden="true" tabindex="-1"></a>surface <span class="op">=</span> CoupledSurface([Surface(CodronOcean(), where<span class="op">=</span><span class="st">"sea"</span>, interval<span class="op">=</span>hour),</span>
+<span id="cb9-9"><a href="#cb9-9" aria-hidden="true" tabindex="-1"></a>                          land, land_ice])</span>
+<span id="cb9-10"><a href="#cb9-10" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb9-11"><a href="#cb9-11" aria-hidden="true" tabindex="-1"></a><span class="co"># The two-layer ocean in one basin, a slab in the rest of the sea.</span></span>
+<span id="cb9-12"><a href="#cb9-12" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> sea(state):</span>
+<span id="cb9-13"><a href="#cb9-13" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> np.asarray(state[<span class="st">"area_type"</span>].values).astype(<span class="bu">str</span>) <span class="op">==</span> <span class="st">"sea"</span></span>
+<span id="cb9-14"><a href="#cb9-14" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb9-15"><a href="#cb9-15" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> basin(state):</span>
+<span id="cb9-16"><a href="#cb9-16" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> sea(state) <span class="op">&amp;</span> (state[<span class="st">"longitude"</span>].values <span class="op">&lt;</span> <span class="fl">180.0</span>)</span>
+<span id="cb9-17"><a href="#cb9-17" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb9-18"><a href="#cb9-18" aria-hidden="true" tabindex="-1"></a>surface <span class="op">=</span> CoupledSurface([</span>
+<span id="cb9-19"><a href="#cb9-19" aria-hidden="true" tabindex="-1"></a>    Surface(CodronOcean(), where<span class="op">=</span>basin, interval<span class="op">=</span>hour, name<span class="op">=</span><span class="st">"basin"</span>),</span>
+<span id="cb9-20"><a href="#cb9-20" aria-hidden="true" tabindex="-1"></a>    Surface(slab, where<span class="op">=</span><span class="kw">lambda</span> state: sea(state) <span class="op">&amp;</span> <span class="op">~</span>basin(state), interval<span class="op">=</span>hour,</span>
+<span id="cb9-21"><a href="#cb9-21" aria-hidden="true" tabindex="-1"></a>            name<span class="op">=</span><span class="st">"rest"</span>),</span>
+<span id="cb9-22"><a href="#cb9-22" aria-hidden="true" tabindex="-1"></a>    land, land_ice])</span>
+<span id="cb9-23"><a href="#cb9-23" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb9-24"><a href="#cb9-24" aria-hidden="true" tabindex="-1"></a><span class="co"># A land model with its own drag coefficients and fluxes.</span></span>
+<span id="cb9-25"><a href="#cb9-25" aria-hidden="true" tabindex="-1"></a>surface <span class="op">=</span> CoupledSurface([Surface(slab, where<span class="op">=</span><span class="st">"sea"</span>, interval<span class="op">=</span>hour),</span>
+<span id="cb9-26"><a href="#cb9-26" aria-hidden="true" tabindex="-1"></a>                          Surface(SecondBEST(), where<span class="op">=</span><span class="st">"land"</span>, fluxes<span class="op">=</span><span class="st">"model"</span>),</span>
+<span id="cb9-27"><a href="#cb9-27" aria-hidden="true" tabindex="-1"></a>                          land_ice])</span>
+<span id="cb9-28"><a href="#cb9-28" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb9-29"><a href="#cb9-29" aria-hidden="true" tabindex="-1"></a><span class="co"># Sea ice over the ocean, in the same cells (ThicknessDistributionSeaIce, see the</span></span>
+<span id="cb9-30"><a href="#cb9-30" aria-hidden="true" tabindex="-1"></a><span class="co"># sea-ice page; the ocean then needs minimum_temperature=None).</span></span>
+<span id="cb9-31"><a href="#cb9-31" aria-hidden="true" tabindex="-1"></a>surface <span class="op">=</span> CoupledSurface([</span>
+<span id="cb9-32"><a href="#cb9-32" aria-hidden="true" tabindex="-1"></a>    Surface(CodronOcean(), where<span class="op">=</span><span class="st">"sea"</span>, interval<span class="op">=</span>hour, name<span class="op">=</span><span class="st">"ocean"</span>),</span>
+<span id="cb9-33"><a href="#cb9-33" aria-hidden="true" tabindex="-1"></a>    Surface(ice, where<span class="op">=</span><span class="st">"sea"</span>, over<span class="op">=</span><span class="st">"ocean"</span>, name<span class="op">=</span><span class="st">"ice"</span>),</span>
+<span id="cb9-34"><a href="#cb9-34" aria-hidden="true" tabindex="-1"></a>    land, land_ice])</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>An aquaplanet whose boundary layer computes the fluxes itself (<code>SimpleBoundaryLayer(surface_fluxes="bulk")</code>) keeps the one-component form of the last section.</p>
+<p>The loop is the one above, with one <code>prime</code> call before it:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb10"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb10-1"><a href="#cb10-1" aria-hidden="true" tabindex="-1"></a>state.update(surface.prime(state, recompute<span class="op">=</span><span class="va">True</span>))   <span class="co"># a restart: surface.prime(state)</span></span>
+<span id="cb10-2"><a href="#cb10-2" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> step <span class="kw">in</span> <span class="bu">range</span>(n_steps):</span>
+<span id="cb10-3"><a href="#cb10-3" aria-hidden="true" tabindex="-1"></a>    diagnostics, state <span class="op">=</span> dycore(state, dt)</span>
+<span id="cb10-4"><a href="#cb10-4" aria-hidden="true" tabindex="-1"></a>    state.update(diagnostics)</span>
+<span id="cb10-5"><a href="#cb10-5" aria-hidden="true" tabindex="-1"></a>    state[<span class="st">"time"</span>] <span class="op">=</span> state[<span class="st">"time"</span>] <span class="op">+</span> dt</span>
+<span id="cb10-6"><a href="#cb10-6" aria-hidden="true" tabindex="-1"></a>    state.update(surface(state))</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p><strong>Fluxes.</strong> Each call computes the sensible and latent heat fluxes from the atmosphere just computed and the surface temperature before the step. It steps the surface models with them and returns them in the state. Use <code>SimpleBoundaryLayer(surface_fluxes="external")</code>, which applies them to the atmosphere over the next step. The surfaces then gain exactly the heat the atmosphere loses through these fluxes. Nothing else in the run may compute surface fluxes or <code>surface_specific_humidity</code>, so <code>BucketHydrology</code> and <code>SurfaceSpecificHumidity</code> do not go in the dycore’s component list. <code>fluxes</code> says where a surface’s fluxes come from:</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th><code>fluxes</code></th>
+<th>Source</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>"bulk"</code> (default)</td>
+<td>the bulk formula, with evaporation at the potential rate</td>
+</tr>
+<tr class="even">
+<td><code>"model"</code></td>
+<td>the model’s own, as <code>BucketHydrology</code> and <code>SecondBEST</code> report them</td>
+</tr>
+<tr class="odd">
+<td><code>"state"</code></td>
+<td>the values already in the state</td>
+</tr>
+</tbody>
+</table>
+<p><code>BucketHydrology</code> reads the registry’s latent heat of vaporization, the one the boundary layer uses, so the water leaving the soil is the water the atmosphere gets.</p>
+<p><strong>Starting a run.</strong> <code>prime</code> steps no model. In a fresh run (<code>recompute=True</code>) it sets <code>DataOcean</code>’s first SST and computes the fluxes the first atmosphere step needs. The land fluxes start at the state’s values, because only a step of the land model gives them. In a restart it returns the saved fluxes unchanged. <code>LandIceSurface</code> needs fields that <code>get_default_state</code> cannot make. Add them to a fresh state after setting <code>area_type</code>, and before <code>prime</code>:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb11"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb11-1"><a href="#cb11-1" aria-hidden="true" tabindex="-1"></a>state.update(LandIceSurface().initial_fields(state))</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>This fills every <code>land_ice</code> cell. If the surface’s <code>where</code> is a mask that leaves some of them out, give <code>initial_fields</code> a copy of the state whose <code>area_type</code> is <code>"none"</code> on those cells.</p>
+<p><code>LandIceSurface</code> also sets RRTMG’s four surface albedos on its cells. For a run without RRTMG, build it with <code>albedo_names=()</code>.</p>
+<p><strong>Checks.</strong> <code>surface.interface_residual</code> (W m⁻²) is the heat the models were forced with less the heat in the returned fluxes. <code>surface.last_closure</code> is a dict with each two-layer ocean’s heat-budget residual over its last step, and <code>None</code> for other models. Both are 0 up to round-off. For a surface with <code>fluxes="model"</code>, both sides of <code>interface_residual</code> come from the fluxes the model reports, so it can’t detect a model that reports one flux and steps on another. As with one component, save a checkpoint only when <code>surface.state_on_boundary()</code> is true.</p>
+<p><strong>One surface over another.</strong> With <code>over</code>, the upper model takes the atmosphere’s fluxes and must report the heat it passes down, <code>heat_flux_into_surface_below</code>. That is the forcing of the model below. The upper model writes <code>surface_temperature</code>, and the ocean keeps its own in <code>sea_surface_temperature</code>, which a fresh state must hold. The docstring of <code>Surface</code> describes the other fields an ice model can pass.</p>
+<p><a href="https://github.com/CliMT/climt/blob/develop/examples/simcloud_test/amip_runs.py"><code>examples/simcloud_test/amip_runs.py</code></a> is a complete Earth run on this form.</p>
+</section>
+</section>
+<section id="where-the-papers-and-the-fortran-disagree" class="level2">
+<h2 class="anchored" data-anchor-id="where-the-papers-and-the-fortran-disagree">Where the papers and the Fortran disagree</h2>
+<p>The implementation follows the Generic-PCM Fortran (rev. 3423, <code>slab_heat_transp_mod.F90</code> and <code>ocean_slab_mod.F90</code>) where it differs from the papers:</p>
+<ul>
+<li><strong>Convective adjustment.</strong> Bhatnagar et al.&nbsp;(2026, Eqs. 6–7) give the convective flux the same sign in both layers. The code mixes the two layers to their heat-weighted mean, which conserves energy; that is what <code>CodronOcean</code> does.</li>
+<li><strong>Diffusion sign.</strong> Codron (2012, Eq. 7) prints the diffusion term as <span class="math inline">\(-D\nabla^2 T_s\)</span>. The code diffuses down the gradient, <span class="math inline">\(+D\nabla^2 T\)</span>.</li>
+<li><strong>GM diffusivity.</strong> The code’s default <span class="math inline">\(\kappa\)</span> is 1000 m² s⁻¹; Case 7b uses 2000 m² s⁻¹, which is <code>CodronOcean</code>’s default.</li>
+<li><strong>GM vertical scale.</strong> The slope uses a fixed <span class="math inline">\(L_{\text{gm}} = 500\)</span> m, although the layer centres are 100 m apart with the default depths.</li>
+<li><strong>Diffusivity normalisation.</strong> The code scales <span class="math inline">\(D\)</span> by <span class="math inline">\(50\ \text{m}/(H_s + H_d)\)</span>, so the paper’s <span class="math inline">\(D = 8000\)</span> m² s⁻¹ acts as 2000 m² s⁻¹.</li>
+<li><strong>Equatorial closure.</strong> The paper describes the curl-driven flux as replacing the frictional flux near the equator. In the code the frictional term <span class="math inline">\(w\,\tau_y/\varepsilon\)</span> keeps its full weight there in both modes.</li>
+</ul>
+</section>
+<section id="limitations" class="level2">
+<h2 class="anchored" data-anchor-id="limitations">Limitations</h2>
+<ul>
+<li><strong>No sea ice.</strong> Open water does not freeze; <code>minimum_temperature</code> only clips the temperature and books the heat it adds. Cells marked <code>sea_ice</code> are left to the sea-ice components and close their faces.</li>
+<li><strong>Density depends on temperature only.</strong> There is no salinity, so the GM slope and the convective criterion use temperature.</li>
+<li><strong>The Sverdrup term is an equatorial closure.</strong> On an aquaplanet there is no western boundary to close the gyre, so the curl-driven flux acts only as a way to bring <span class="math inline">\(M_y\)</span> smoothly through the equator, not as Sverdrup dynamics.</li>
+<li><strong>Hard-coded scales.</strong> The 500 m GM vertical scale and the 50 m diffusivity reference depth come from the Fortran. Changing <span class="math inline">\(H_s\)</span> or <span class="math inline">\(H_d\)</span> changes the effective diffusivity through <span class="math inline">\(L_{\text{ref}}/(H_s + H_d)\)</span> but leaves <span class="math inline">\(L_{\text{gm}}\)</span> alone.</li>
+<li><strong>No <code>Scenarios</code>.</strong> The ocean couples neighbouring columns, so <code>build_column_model</code> refuses it when given independent scenario columns.</li>
+</ul>
+</section>
+<section id="references" class="level2">
+<h2 class="anchored" data-anchor-id="references">References</h2>
+<ul>
+<li>Codron, F. (2012). Ekman heat transport for slab oceans. <em>Climate Dynamics</em>, 38, 379–389. <a href="https://doi.org/10.1007/s00382-011-1031-3" class="uri">https://doi.org/10.1007/s00382-011-1031-3</a></li>
+<li>Bhatnagar, S., Codron, F., Millour, E., Bolmont, E., Brunetti, M., Kasparian, J., Turbet, M. and Chaverot, G. (2026). A fast and physically grounded ocean model for GCMs: the Dynamical Slab Ocean Model of the Generic-PCM (rev. 3423). <em>Geoscientific Model Development</em>, 19, 3285–3316. <a href="https://doi.org/10.5194/gmd-19-3285-2026" class="uri">https://doi.org/10.5194/gmd-19-3285-2026</a></li>
+</ul>
+</section>
+<section id="source" class="level2">
+<h2 class="anchored" data-anchor-id="source">Source</h2>
+<ul>
+<li>Component: <a href="https://github.com/CliMT/climt/blob/develop/climt/_components/codron_ocean/component.py"><code>climt/_components/codron_ocean/component.py</code></a></li>
+<li>NumPy and JAX kernels: <a href="https://github.com/CliMT/climt/blob/develop/climt/_components/codron_ocean/kernels.py"><code>kernels.py</code></a>, <a href="https://github.com/CliMT/climt/blob/develop/climt/_components/codron_ocean/kernels_jax.py"><code>kernels_jax.py</code></a></li>
+<li>Grid geometry: <a href="https://github.com/CliMT/climt/blob/develop/climt/_components/codron_ocean/geometry.py"><code>geometry.py</code></a></li>
+<li>Coupling accumulator: <a href="https://github.com/CliMT/climt/blob/develop/climt/_components/codron_ocean/coupling.py"><code>coupling.py</code></a></li>
+<li>Coupling wrapper and monthly climatology: <a href="https://github.com/CliMT/climt/blob/develop/climt/_components/coupled_surface.py"><code>coupled_surface.py</code></a></li>
+<li>Coupling every surface: <a href="https://github.com/CliMT/climt/blob/develop/climt/_components/surfaces.py"><code>surfaces.py</code></a></li>
+<li>Near-surface diagnostics: <a href="https://github.com/CliMT/climt/tree/develop/climt/_components/surface_layer_diagnostics"><code>climt/_components/surface_layer_diagnostics/</code></a></li>
+</ul>
+
+
+<!-- -->
+
+</section>
+
+</main> <!-- /main -->
+<script id="quarto-html-after-body" type="application/javascript">
+  window.document.addEventListener("DOMContentLoaded", function (event) {
+    const icon = "";
+    const anchorJS = new window.AnchorJS();
+    anchorJS.options = {
+      placement: 'right',
+      icon: icon
+    };
+    anchorJS.add('.anchored');
+    const isCodeAnnotation = (el) => {
+      for (const clz of el.classList) {
+        if (clz.startsWith('code-annotation-')) {                     
+          return true;
+        }
+      }
+      return false;
+    }
+    const onCopySuccess = function(e) {
+      // button target
+      const button = e.trigger;
+      // don't keep focus
+      button.blur();
+      // flash "checked"
+      button.classList.add('code-copy-button-checked');
+      var currentTitle = button.getAttribute("title");
+      button.setAttribute("title", "Copied!");
+      let tooltip;
+      if (window.bootstrap) {
+        button.setAttribute("data-bs-toggle", "tooltip");
+        button.setAttribute("data-bs-placement", "left");
+        button.setAttribute("data-bs-title", "Copied!");
+        tooltip = new bootstrap.Tooltip(button, 
+          { trigger: "manual", 
+            customClass: "code-copy-button-tooltip",
+            offset: [0, -8]});
+        tooltip.show();    
+      }
+      setTimeout(function() {
+        if (tooltip) {
+          tooltip.hide();
+          button.removeAttribute("data-bs-title");
+          button.removeAttribute("data-bs-toggle");
+          button.removeAttribute("data-bs-placement");
+        }
+        button.setAttribute("title", currentTitle);
+        button.classList.remove('code-copy-button-checked');
+      }, 1000);
+      // clear code selection
+      e.clearSelection();
+    }
+    const getTextToCopy = function(trigger) {
+      const outerScaffold = trigger.parentElement.cloneNode(true);
+      const codeEl = outerScaffold.querySelector('code');
+      for (const childEl of codeEl.children) {
+        if (isCodeAnnotation(childEl)) {
+          childEl.remove();
+        }
+      }
+      return codeEl.innerText;
+    }
+    const clipboard = new window.ClipboardJS('.code-copy-button:not([data-in-quarto-modal])', {
+      text: getTextToCopy
+    });
+    clipboard.on('success', onCopySuccess);
+    if (window.document.getElementById('quarto-embedded-source-code-modal')) {
+      const clipboardModal = new window.ClipboardJS('.code-copy-button[data-in-quarto-modal]', {
+        text: getTextToCopy,
+        container: window.document.getElementById('quarto-embedded-source-code-modal')
+      });
+      clipboardModal.on('success', onCopySuccess);
+    }
+    const viewSource = window.document.getElementById('quarto-view-source') ||
+                       window.document.getElementById('quarto-code-tools-source');
+    if (viewSource) {
+      const sourceUrl = viewSource.getAttribute("data-quarto-source-url");
+      viewSource.addEventListener("click", function(e) {
+        if (sourceUrl) {
+          // rstudio viewer pane
+          if (/\bcapabilities=\b/.test(window.location)) {
+            window.open(sourceUrl);
+          } else {
+            window.location.href = sourceUrl;
+          }
+        } else {
+          const modal = new bootstrap.Modal(document.getElementById('quarto-embedded-source-code-modal'));
+          modal.show();
+        }
+        return false;
+      });
+    }
+    function toggleCodeHandler(show) {
+      return function(e) {
+        const cellDetails = window.document.querySelectorAll(".cell details.code-fold");
+        for (let i=0; i<cellDetails.length; i++) {
+          const details = cellDetails[i];
+          if (show) {
+            details.open = true;
+          } else {
+            details.removeAttribute("open");
+          }
+        }
+        const cellCodeDivs = window.document.querySelectorAll(".cell div.sourceCode.cell-code");
+        const fromCls = show ? "hidden" : "unhidden";
+        const toCls = show ? "unhidden" : "hidden";
+        for (let i=0; i<cellCodeDivs.length; i++) {
+          const codeDiv = cellCodeDivs[i];
+          if (codeDiv.classList.contains(fromCls)) {
+            codeDiv.classList.remove(fromCls);
+            codeDiv.classList.add(toCls);
+          } 
+        }
+        return false;
+      }
+    }
+    const hideAllCode = window.document.getElementById("quarto-hide-all-code");
+    if (hideAllCode) {
+      hideAllCode.addEventListener("click", toggleCodeHandler(false));
+    }
+    const showAllCode = window.document.getElementById("quarto-show-all-code");
+    if (showAllCode) {
+      showAllCode.addEventListener("click", toggleCodeHandler(true));
+    }
+      var localhostRegex = new RegExp(/^(?:http|https):\/\/localhost\:?[0-9]*\//);
+      var mailtoRegex = new RegExp(/^mailto:/);
+        var filterRegex = new RegExp('/' + window.location.host + '/');
+      var isInternal = (href) => {
+          return filterRegex.test(href) || localhostRegex.test(href) || mailtoRegex.test(href);
+      }
+      // Inspect non-navigation links and adorn them if external
+     var links = window.document.querySelectorAll('a[href]:not(.nav-link):not(.navbar-brand):not(.toc-action):not(.sidebar-link):not(.sidebar-item-toggle):not(.pagination-link):not(.no-external):not([aria-hidden]):not(.dropdown-item):not(.quarto-navigation-tool):not(.about-link)');
+      for (var i=0; i<links.length; i++) {
+        const link = links[i];
+        if (!isInternal(link.href)) {
+          // undo the damage that might have been done by quarto-nav.js in the case of
+          // links that we want to consider external
+          if (link.dataset.originalHref !== undefined) {
+            link.href = link.dataset.originalHref;
+          }
+        }
+      }
+    function tippyHover(el, contentFn, onTriggerFn, onUntriggerFn) {
+      const config = {
+        allowHTML: true,
+        maxWidth: 500,
+        delay: 100,
+        arrow: false,
+        appendTo: function(el) {
+            return el.parentElement;
+        },
+        interactive: true,
+        interactiveBorder: 10,
+        theme: 'quarto',
+        placement: 'bottom-start',
+      };
+      if (contentFn) {
+        config.content = contentFn;
+      }
+      if (onTriggerFn) {
+        config.onTrigger = onTriggerFn;
+      }
+      if (onUntriggerFn) {
+        config.onUntrigger = onUntriggerFn;
+      }
+      window.tippy(el, config); 
+    }
+    const noterefs = window.document.querySelectorAll('a[role="doc-noteref"]');
+    for (var i=0; i<noterefs.length; i++) {
+      const ref = noterefs[i];
+      tippyHover(ref, function() {
+        // use id or data attribute instead here
+        let href = ref.getAttribute('data-footnote-href') || ref.getAttribute('href');
+        try { href = new URL(href).hash; } catch {}
+        const id = href.replace(/^#\/?/, "");
+        const note = window.document.getElementById(id);
+        if (note) {
+          return note.innerHTML;
+        } else {
+          return "";
+        }
+      });
+    }
+    const xrefs = window.document.querySelectorAll('a.quarto-xref');
+    const processXRef = (id, note) => {
+      // Strip column container classes
+      const stripColumnClz = (el) => {
+        el.classList.remove("page-full", "page-columns");
+        if (el.children) {
+          for (const child of el.children) {
+            stripColumnClz(child);
+          }
+        }
+      }
+      stripColumnClz(note)
+      if (id === null || id.startsWith('sec-')) {
+        // Special case sections, only their first couple elements
+        const container = document.createElement("div");
+        if (note.children && note.children.length > 2) {
+          container.appendChild(note.children[0].cloneNode(true));
+          for (let i = 1; i < note.children.length; i++) {
+            const child = note.children[i];
+            if (child.tagName === "P" && child.innerText === "") {
+              continue;
+            } else {
+              container.appendChild(child.cloneNode(true));
+              break;
+            }
+          }
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(container);
+          }
+          return container.innerHTML
+        } else {
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(note);
+          }
+          return note.innerHTML;
+        }
+      } else {
+        // Remove any anchor links if they are present
+        const anchorLink = note.querySelector('a.anchorjs-link');
+        if (anchorLink) {
+          anchorLink.remove();
+        }
+        if (window.Quarto?.typesetMath) {
+          window.Quarto.typesetMath(note);
+        }
+        if (note.classList.contains("callout")) {
+          return note.outerHTML;
+        } else {
+          return note.innerHTML;
+        }
+      }
+    }
+    for (var i=0; i<xrefs.length; i++) {
+      const xref = xrefs[i];
+      tippyHover(xref, undefined, function(instance) {
+        instance.disable();
+        let url = xref.getAttribute('href');
+        let hash = undefined; 
+        if (url.startsWith('#')) {
+          hash = url;
+        } else {
+          try { hash = new URL(url).hash; } catch {}
+        }
+        if (hash) {
+          const id = hash.replace(/^#\/?/, "");
+          const note = window.document.getElementById(id);
+          if (note !== null) {
+            try {
+              const html = processXRef(id, note.cloneNode(true));
+              instance.setContent(html);
+            } finally {
+              instance.enable();
+              instance.show();
+            }
+          } else {
+            // See if we can fetch this
+            fetch(url.split('#')[0])
+            .then(res => res.text())
+            .then(html => {
+              const parser = new DOMParser();
+              const htmlDoc = parser.parseFromString(html, "text/html");
+              const note = htmlDoc.getElementById(id);
+              if (note !== null) {
+                const html = processXRef(id, note);
+                instance.setContent(html);
+              } 
+            }).finally(() => {
+              instance.enable();
+              instance.show();
+            });
+          }
+        } else {
+          // See if we can fetch a full url (with no hash to target)
+          // This is a special case and we should probably do some content thinning / targeting
+          fetch(url)
+          .then(res => res.text())
+          .then(html => {
+            const parser = new DOMParser();
+            const htmlDoc = parser.parseFromString(html, "text/html");
+            const note = htmlDoc.querySelector('main.content');
+            if (note !== null) {
+              // This should only happen for chapter cross references
+              // (since there is no id in the URL)
+              // remove the first header
+              if (note.children.length > 0 && note.children[0].tagName === "HEADER") {
+                note.children[0].remove();
+              }
+              const html = processXRef(null, note);
+              instance.setContent(html);
+            } 
+          }).finally(() => {
+            instance.enable();
+            instance.show();
+          });
+        }
+      }, function(instance) {
+      });
+    }
+        let selectedAnnoteEl;
+        const selectorForAnnotation = ( cell, annotation) => {
+          let cellAttr = 'data-code-cell="' + cell + '"';
+          let lineAttr = 'data-code-annotation="' +  annotation + '"';
+          const selector = 'span[' + cellAttr + '][' + lineAttr + ']';
+          return selector;
+        }
+        const selectCodeLines = (annoteEl) => {
+          const doc = window.document;
+          const targetCell = annoteEl.getAttribute("data-target-cell");
+          const targetAnnotation = annoteEl.getAttribute("data-target-annotation");
+          const annoteSpan = window.document.querySelector(selectorForAnnotation(targetCell, targetAnnotation));
+          const lines = annoteSpan.getAttribute("data-code-lines").split(",");
+          const lineIds = lines.map((line) => {
+            return targetCell + "-" + line;
+          })
+          let top = null;
+          let height = null;
+          let parent = null;
+          if (lineIds.length > 0) {
+              //compute the position of the single el (top and bottom and make a div)
+              const el = window.document.getElementById(lineIds[0]);
+              top = el.offsetTop;
+              height = el.offsetHeight;
+              parent = el.parentElement.parentElement;
+            if (lineIds.length > 1) {
+              const lastEl = window.document.getElementById(lineIds[lineIds.length - 1]);
+              const bottom = lastEl.offsetTop + lastEl.offsetHeight;
+              height = bottom - top;
+            }
+            if (top !== null && height !== null && parent !== null) {
+              // cook up a div (if necessary) and position it 
+              let div = window.document.getElementById("code-annotation-line-highlight");
+              if (div === null) {
+                div = window.document.createElement("div");
+                div.setAttribute("id", "code-annotation-line-highlight");
+                div.style.position = 'absolute';
+                parent.appendChild(div);
+              }
+              div.style.top = top - 2 + "px";
+              div.style.height = height + 4 + "px";
+              div.style.left = 0;
+              let gutterDiv = window.document.getElementById("code-annotation-line-highlight-gutter");
+              if (gutterDiv === null) {
+                gutterDiv = window.document.createElement("div");
+                gutterDiv.setAttribute("id", "code-annotation-line-highlight-gutter");
+                gutterDiv.style.position = 'absolute';
+                const codeCell = window.document.getElementById(targetCell);
+                const gutter = codeCell.querySelector('.code-annotation-gutter');
+                gutter.appendChild(gutterDiv);
+              }
+              gutterDiv.style.top = top - 2 + "px";
+              gutterDiv.style.height = height + 4 + "px";
+            }
+            selectedAnnoteEl = annoteEl;
+          }
+        };
+        const unselectCodeLines = () => {
+          const elementsIds = ["code-annotation-line-highlight", "code-annotation-line-highlight-gutter"];
+          elementsIds.forEach((elId) => {
+            const div = window.document.getElementById(elId);
+            if (div) {
+              div.remove();
+            }
+          });
+          selectedAnnoteEl = undefined;
+        };
+          // Handle positioning of the toggle
+      window.addEventListener(
+        "resize",
+        throttle(() => {
+          elRect = undefined;
+          if (selectedAnnoteEl) {
+            selectCodeLines(selectedAnnoteEl);
+          }
+        }, 10)
+      );
+      function throttle(fn, ms) {
+      let throttle = false;
+      let timer;
+        return (...args) => {
+          if(!throttle) { // first call gets through
+              fn.apply(this, args);
+              throttle = true;
+          } else { // all the others get throttled
+              if(timer) clearTimeout(timer); // cancel #2
+              timer = setTimeout(() => {
+                fn.apply(this, args);
+                timer = throttle = false;
+              }, ms);
+          }
+        };
+      }
+        // Attach click handler to the DT
+        const annoteDls = window.document.querySelectorAll('dt[data-target-cell]');
+        for (const annoteDlNode of annoteDls) {
+          annoteDlNode.addEventListener('click', (event) => {
+            const clickedEl = event.target;
+            if (clickedEl !== selectedAnnoteEl) {
+              unselectCodeLines();
+              const activeEl = window.document.querySelector('dt[data-target-cell].code-annotation-active');
+              if (activeEl) {
+                activeEl.classList.remove('code-annotation-active');
+              }
+              selectCodeLines(clickedEl);
+              clickedEl.classList.add('code-annotation-active');
+            } else {
+              // Unselect the line
+              unselectCodeLines();
+              clickedEl.classList.remove('code-annotation-active');
+            }
+          });
+        }
+    const findCites = (el) => {
+      const parentEl = el.parentElement;
+      if (parentEl) {
+        const cites = parentEl.dataset.cites;
+        if (cites) {
+          return {
+            el,
+            cites: cites.split(' ')
+          };
+        } else {
+          return findCites(el.parentElement)
+        }
+      } else {
+        return undefined;
+      }
+    };
+    var bibliorefs = window.document.querySelectorAll('a[role="doc-biblioref"]');
+    for (var i=0; i<bibliorefs.length; i++) {
+      const ref = bibliorefs[i];
+      const citeInfo = findCites(ref);
+      if (citeInfo) {
+        tippyHover(citeInfo.el, function() {
+          var popup = window.document.createElement('div');
+          citeInfo.cites.forEach(function(cite) {
+            var citeDiv = window.document.createElement('div');
+            citeDiv.classList.add('hanging-indent');
+            citeDiv.classList.add('csl-entry');
+            var biblioDiv = window.document.getElementById('ref-' + cite);
+            if (biblioDiv) {
+              citeDiv.innerHTML = biblioDiv.innerHTML;
+            }
+            popup.appendChild(citeDiv);
+          });
+          return popup.innerHTML;
+        });
+      }
+    }
+  });
+  </script><div class="modal fade" id="quarto-embedded-source-code-modal" tabindex="-1" aria-labelledby="quarto-embedded-source-code-modal-label" aria-hidden="true"><div class="modal-dialog modal-dialog-scrollable"><div class="modal-content"><div class="modal-header"><h5 class="modal-title" id="quarto-embedded-source-code-modal-label">Source Code</h5><button class="btn-close" data-bs-dismiss="modal"></button></div><div class="modal-body"><div class="">
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb12" data-shortcodes="false"><pre class="sourceCode markdown code-with-copy"><code class="sourceCode markdown"><span id="cb12-1"><a href="#cb12-1" aria-hidden="true" tabindex="-1"></a><span class="co">---</span></span>
+<span id="cb12-2"><a href="#cb12-2" aria-hidden="true" tabindex="-1"></a><span class="an">title:</span><span class="co"> "Two-layer ocean (Codron)"</span></span>
+<span id="cb12-3"><a href="#cb12-3" aria-hidden="true" tabindex="-1"></a><span class="co">---</span></span>
+<span id="cb12-4"><a href="#cb12-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-5"><a href="#cb12-5" aria-hidden="true" tabindex="-1"></a><span class="fu">## Introduction</span></span>
+<span id="cb12-6"><a href="#cb12-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-7"><a href="#cb12-7" aria-hidden="true" tabindex="-1"></a><span class="in">`CodronOcean`</span> is a two-layer "dynamical slab" ocean. A surface mixed layer and a</span>
+<span id="cb12-8"><a href="#cb12-8" aria-hidden="true" tabindex="-1"></a>deep layer below it carry heat between neighbouring columns through three</span>
+<span id="cb12-9"><a href="#cb12-9" aria-hidden="true" tabindex="-1"></a>processes: wind-driven Ekman transport with its deep return flow, the</span>
+<span id="cb12-10"><a href="#cb12-10" aria-hidden="true" tabindex="-1"></a>Gent–McWilliams (GM) transport by mesoscale eddies, and horizontal diffusion.</span>
+<span id="cb12-11"><a href="#cb12-11" aria-hidden="true" tabindex="-1"></a>Where the deep layer is warmer than the surface layer, the two mix. The scheme</span>
+<span id="cb12-12"><a href="#cb12-12" aria-hidden="true" tabindex="-1"></a>is the one introduced by Codron (2012) and extended with a Sverdrup closure near</span>
+<span id="cb12-13"><a href="#cb12-13" aria-hidden="true" tabindex="-1"></a>the equator and the GM transport in the Generic-PCM's Dynamical Slab Ocean</span>
+<span id="cb12-14"><a href="#cb12-14" aria-hidden="true" tabindex="-1"></a>Model (Bhatnagar et al., 2026). The defaults are that paper's Case 7b.</span>
+<span id="cb12-15"><a href="#cb12-15" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-16"><a href="#cb12-16" aria-hidden="true" tabindex="-1"></a><span class="in">`CodronOcean`</span> replaces the Ekman option <span class="in">`SlabSurface`</span> once had (removed; see</span>
+<span id="cb12-17"><a href="#cb12-17" aria-hidden="true" tabindex="-1"></a>the <span class="co">[</span><span class="ot">slab ocean</span><span class="co">](slab_ocean.qmd)</span> page). That option moved the surface temperature</span>
+<span id="cb12-18"><a href="#cb12-18" aria-hidden="true" tabindex="-1"></a>with the Ekman flow but had no return flow below it, so equatorial upwelling</span>
+<span id="cb12-19"><a href="#cb12-19" aria-hidden="true" tabindex="-1"></a>brought up no cold water and the cooling it implied was overstated about 30-fold.</span>
+<span id="cb12-20"><a href="#cb12-20" aria-hidden="true" tabindex="-1"></a>In <span class="in">`CodronOcean`</span> the return flow runs in the deep layer, so a column that loses</span>
+<span id="cb12-21"><a href="#cb12-21" aria-hidden="true" tabindex="-1"></a>surface water by Ekman divergence gains deep water from below, and the energy</span>
+<span id="cb12-22"><a href="#cb12-22" aria-hidden="true" tabindex="-1"></a>of the two layers together is conserved.</span>
+<span id="cb12-23"><a href="#cb12-23" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-24"><a href="#cb12-24" aria-hidden="true" tabindex="-1"></a>Unlike the other surface components, <span class="in">`CodronOcean`</span> is a sympl <span class="in">`Stepper`</span> that</span>
+<span id="cb12-25"><a href="#cb12-25" aria-hidden="true" tabindex="-1"></a>couples neighbouring columns. It is stepped on the whole (lat, lon) grid by</span>
+<span id="cb12-26"><a href="#cb12-26" aria-hidden="true" tabindex="-1"></a><span class="in">`climt.build_column_model`</span>, once per coupling interval, and is never placed in</span>
+<span id="cb12-27"><a href="#cb12-27" aria-hidden="true" tabindex="-1"></a><span class="in">`GFSDynamicalCore`</span>'s component list. The <span class="co">[</span><span class="ot">coupling recipe</span><span class="co">](#coupling-to-an-atmosphere)</span></span>
+<span id="cb12-28"><a href="#cb12-28" aria-hidden="true" tabindex="-1"></a>below shows the loop.</span>
+<span id="cb12-29"><a href="#cb12-29" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-30"><a href="#cb12-30" aria-hidden="true" tabindex="-1"></a><span class="fu">## The model</span></span>
+<span id="cb12-31"><a href="#cb12-31" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-32"><a href="#cb12-32" aria-hidden="true" tabindex="-1"></a>Each sea cell has a surface layer of depth $H_s$ and temperature $T_s$</span>
+<span id="cb12-33"><a href="#cb12-33" aria-hidden="true" tabindex="-1"></a>(<span class="in">`surface_temperature`</span>) and a deep layer of depth $H_d$ and temperature $T_d$</span>
+<span id="cb12-34"><a href="#cb12-34" aria-hidden="true" tabindex="-1"></a>(<span class="in">`deep_ocean_temperature`</span>). Mass moves horizontally in the surface layer, an</span>
+<span id="cb12-35"><a href="#cb12-35" aria-hidden="true" tabindex="-1"></a>equal and opposite mass moves in the deep layer, and the difference between</span>
+<span id="cb12-36"><a href="#cb12-36" aria-hidden="true" tabindex="-1"></a>the inflow and outflow of a cell is closed by a vertical flux between the</span>
+<span id="cb12-37"><a href="#cb12-37" aria-hidden="true" tabindex="-1"></a>layers. The heat budget of the two layers is</span>
+<span id="cb12-38"><a href="#cb12-38" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-39"><a href="#cb12-39" aria-hidden="true" tabindex="-1"></a>$$</span>
+<span id="cb12-40"><a href="#cb12-40" aria-hidden="true" tabindex="-1"></a>\rho H_s \frac{\partial T_s}{\partial t} = -\nabla\cdot(\mathbf{M}\,T_s) + W\,\hat T</span>
+<span id="cb12-41"><a href="#cb12-41" aria-hidden="true" tabindex="-1"></a><span class="ss">  + </span>\rho H_s D_{\text{eff}} \nabla^2 T_s + \frac{F_{\text{net}}}{c},</span>
+<span id="cb12-42"><a href="#cb12-42" aria-hidden="true" tabindex="-1"></a>$$</span>
+<span id="cb12-43"><a href="#cb12-43" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-44"><a href="#cb12-44" aria-hidden="true" tabindex="-1"></a>$$</span>
+<span id="cb12-45"><a href="#cb12-45" aria-hidden="true" tabindex="-1"></a>\rho H_d \frac{\partial T_d}{\partial t} = +\nabla\cdot(\mathbf{M}\,T_d) - W\,\hat T</span>
+<span id="cb12-46"><a href="#cb12-46" aria-hidden="true" tabindex="-1"></a><span class="ss">  + </span>\rho H_d D_{\text{eff}} \nabla^2 T_d ,</span>
+<span id="cb12-47"><a href="#cb12-47" aria-hidden="true" tabindex="-1"></a>$$</span>
+<span id="cb12-48"><a href="#cb12-48" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-49"><a href="#cb12-49" aria-hidden="true" tabindex="-1"></a>where $\mathbf{M}$ is the surface-layer mass flux (kg m⁻¹ s⁻¹), the sum of an</span>
+<span id="cb12-50"><a href="#cb12-50" aria-hidden="true" tabindex="-1"></a>Ekman part and a GM part; $W = \nabla\cdot\mathbf{M}$ is the upward mass flux</span>
+<span id="cb12-51"><a href="#cb12-51" aria-hidden="true" tabindex="-1"></a>between the layers; $\hat T$ is the temperature of the water crossing between</span>
+<span id="cb12-52"><a href="#cb12-52" aria-hidden="true" tabindex="-1"></a>them, $T_d$ where the flow is upward and $T_s$ where it is downward; and</span>
+<span id="cb12-53"><a href="#cb12-53" aria-hidden="true" tabindex="-1"></a>$F_{\text{net}}$ is the net downward surface heat flux. The vertical term</span>
+<span id="cb12-54"><a href="#cb12-54" aria-hidden="true" tabindex="-1"></a>appears with opposite signs in the two layers, and the horizontal terms are</span>
+<span id="cb12-55"><a href="#cb12-55" aria-hidden="true" tabindex="-1"></a>fluxes through cell faces, so summed over the ocean they cancel: the</span>
+<span id="cb12-56"><a href="#cb12-56" aria-hidden="true" tabindex="-1"></a>transports only move heat, and the total heat content changes only through</span>
+<span id="cb12-57"><a href="#cb12-57" aria-hidden="true" tabindex="-1"></a>$F_{\text{net}}$.</span>
+<span id="cb12-58"><a href="#cb12-58" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-59"><a href="#cb12-59" aria-hidden="true" tabindex="-1"></a><span class="fu">### Ekman and Sverdrup mass flux</span></span>
+<span id="cb12-60"><a href="#cb12-60" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-61"><a href="#cb12-61" aria-hidden="true" tabindex="-1"></a>Away from the equator the surface-layer flux is the Ekman transport, at right</span>
+<span id="cb12-62"><a href="#cb12-62" aria-hidden="true" tabindex="-1"></a>angles to the wind stress $\boldsymbol\tau = (\tau_x, \tau_y)$. Near the equator</span>
+<span id="cb12-63"><a href="#cb12-63" aria-hidden="true" tabindex="-1"></a>it is replaced by a frictional flux down the stress and, meridionally, by a</span>
+<span id="cb12-64"><a href="#cb12-64" aria-hidden="true" tabindex="-1"></a>Sverdrup flux driven by the wind-stress curl:</span>
+<span id="cb12-65"><a href="#cb12-65" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-66"><a href="#cb12-66" aria-hidden="true" tabindex="-1"></a>$$</span>
+<span id="cb12-67"><a href="#cb12-67" aria-hidden="true" tabindex="-1"></a>M_x = (1 - w)\,\frac{\tau_y}{f} + w\,\frac{\tau_x}{\varepsilon},</span>
+<span id="cb12-68"><a href="#cb12-68" aria-hidden="true" tabindex="-1"></a>$$</span>
+<span id="cb12-69"><a href="#cb12-69" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-70"><a href="#cb12-70" aria-hidden="true" tabindex="-1"></a>$$</span>
+<span id="cb12-71"><a href="#cb12-71" aria-hidden="true" tabindex="-1"></a>M_y = (1 - w)\left(-\frac{\tau_x}{f}\right) + w\,\frac{\tau_y}{\varepsilon}</span>
+<span id="cb12-72"><a href="#cb12-72" aria-hidden="true" tabindex="-1"></a><span class="ss">      - </span>w\,\frac{1}{\beta}\frac{\partial \tau_x}{\partial y},</span>
+<span id="cb12-73"><a href="#cb12-73" aria-hidden="true" tabindex="-1"></a>$$</span>
+<span id="cb12-74"><a href="#cb12-74" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-75"><a href="#cb12-75" aria-hidden="true" tabindex="-1"></a>with $f = 2\Omega\sin\varphi$, $\beta = 2\Omega\cos\varphi/a$, the Ekman friction</span>
+<span id="cb12-76"><a href="#cb12-76" aria-hidden="true" tabindex="-1"></a>$\varepsilon$ and the weight $w = \exp(-f^2/\varepsilon^2)$, which is 1 at the</span>
+<span id="cb12-77"><a href="#cb12-77" aria-hidden="true" tabindex="-1"></a>equator and falls to $e^{-1}$ where $|f| = \varepsilon$ (about 4° for</span>
+<span id="cb12-78"><a href="#cb12-78" aria-hidden="true" tabindex="-1"></a>$\varepsilon = 10^{-5}$ s⁻¹). To put it another way: poleward of a few degrees</span>
+<span id="cb12-79"><a href="#cb12-79" aria-hidden="true" tabindex="-1"></a>the water moves at right angles to the wind, and on the equator it moves with</span>
+<span id="cb12-80"><a href="#cb12-80" aria-hidden="true" tabindex="-1"></a>the wind, plus a meridional part set by how fast the zonal stress changes with</span>
+<span id="cb12-81"><a href="#cb12-81" aria-hidden="true" tabindex="-1"></a>latitude. $1/f$ is evaluated with $|f|$ floored at $\varepsilon/100$.</span>
+<span id="cb12-82"><a href="#cb12-82" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-83"><a href="#cb12-83" aria-hidden="true" tabindex="-1"></a>With <span class="in">`sverdrup=False`</span> the curl term is dropped and the weight is</span>
+<span id="cb12-84"><a href="#cb12-84" aria-hidden="true" tabindex="-1"></a>$w = \varepsilon^2/(f^2 + \varepsilon^2)$, which gives Codron's (2012) Eq. 3</span>
+<span id="cb12-85"><a href="#cb12-85" aria-hidden="true" tabindex="-1"></a>exactly:</span>
+<span id="cb12-86"><a href="#cb12-86" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-87"><a href="#cb12-87" aria-hidden="true" tabindex="-1"></a>$$</span>
+<span id="cb12-88"><a href="#cb12-88" aria-hidden="true" tabindex="-1"></a>M_x = \frac{\varepsilon\tau_x + f\tau_y}{\varepsilon^2 + f^2},</span>
+<span id="cb12-89"><a href="#cb12-89" aria-hidden="true" tabindex="-1"></a>\qquad</span>
+<span id="cb12-90"><a href="#cb12-90" aria-hidden="true" tabindex="-1"></a>M_y = \frac{\varepsilon\tau_y - f\tau_x}{\varepsilon^2 + f^2}.</span>
+<span id="cb12-91"><a href="#cb12-91" aria-hidden="true" tabindex="-1"></a>$$</span>
+<span id="cb12-92"><a href="#cb12-92" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-93"><a href="#cb12-93" aria-hidden="true" tabindex="-1"></a><span class="fu">### Gent–McWilliams mass flux</span></span>
+<span id="cb12-94"><a href="#cb12-94" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-95"><a href="#cb12-95" aria-hidden="true" tabindex="-1"></a>Eddies flatten the sloping surfaces of constant density. With density a</span>
+<span id="cb12-96"><a href="#cb12-96" aria-hidden="true" tabindex="-1"></a>function of temperature alone, the slope is that of the layer-mean temperature</span>
+<span id="cb12-97"><a href="#cb12-97" aria-hidden="true" tabindex="-1"></a>$\bar T = (T_s + T_d)/2$, divided by the vertical temperature difference:</span>
+<span id="cb12-98"><a href="#cb12-98" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-99"><a href="#cb12-99" aria-hidden="true" tabindex="-1"></a>$$</span>
+<span id="cb12-100"><a href="#cb12-100" aria-hidden="true" tabindex="-1"></a>\sigma = \frac{\partial \bar T/\partial y \; L_{\text{gm}}}{\max(T_s - T_d,\ 0.25\ \text{K})},</span>
+<span id="cb12-101"><a href="#cb12-101" aria-hidden="true" tabindex="-1"></a>\qquad |\sigma| \le \sigma_{\max},</span>
+<span id="cb12-102"><a href="#cb12-102" aria-hidden="true" tabindex="-1"></a>\qquad M^{\text{gm}}_y = -\rho\,\kappa\,\sigma .</span>
+<span id="cb12-103"><a href="#cb12-103" aria-hidden="true" tabindex="-1"></a>$$</span>
+<span id="cb12-104"><a href="#cb12-104" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-105"><a href="#cb12-105" aria-hidden="true" tabindex="-1"></a>The GM flux is meridional only. It carries surface water toward the cold side</span>
+<span id="cb12-106"><a href="#cb12-106" aria-hidden="true" tabindex="-1"></a>and deep water back, restratifying the column.</span>
+<span id="cb12-107"><a href="#cb12-107" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-108"><a href="#cb12-108" aria-hidden="true" tabindex="-1"></a><span class="fu">### Diffusion, surface flux and convection</span></span>
+<span id="cb12-109"><a href="#cb12-109" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-110"><a href="#cb12-110" aria-hidden="true" tabindex="-1"></a>Each layer is diffused horizontally with</span>
+<span id="cb12-111"><a href="#cb12-111" aria-hidden="true" tabindex="-1"></a>$D_{\text{eff}} = D\,L_{\text{ref}}/(H_s + H_d)$, which is</span>
+<span id="cb12-112"><a href="#cb12-112" aria-hidden="true" tabindex="-1"></a>$8000 \times 50/200 = 2000$ m² s⁻¹ with the defaults. The net surface flux</span>
+<span id="cb12-113"><a href="#cb12-113" aria-hidden="true" tabindex="-1"></a>warms the surface layer only. Where $T_d &gt; T_s$ after these steps, both layers</span>
+<span id="cb12-114"><a href="#cb12-114" aria-hidden="true" tabindex="-1"></a>are set to the heat-weighted mean $(H_s T_s + H_d T_d)/(H_s + H_d)$.</span>
+<span id="cb12-115"><a href="#cb12-115" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-116"><a href="#cb12-116" aria-hidden="true" tabindex="-1"></a><span class="fu">### Discretisation</span></span>
+<span id="cb12-117"><a href="#cb12-117" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-118"><a href="#cb12-118" aria-hidden="true" tabindex="-1"></a>The ocean uses the atmosphere's (lat, lon) grid as a finite-volume grid.</span>
+<span id="cb12-119"><a href="#cb12-119" aria-hidden="true" tabindex="-1"></a>Fluxes are computed on cell faces and a face is open only if both of its cells</span>
+<span id="cb12-120"><a href="#cb12-120" aria-hidden="true" tabindex="-1"></a>are <span class="in">`sea`</span>; faces touching land or sea ice, and the polar faces, carry no flux.</span>
+<span id="cb12-121"><a href="#cb12-121" aria-hidden="true" tabindex="-1"></a>Land and sea-ice cells keep their values. Meridional face temperatures are the</span>
+<span id="cb12-122"><a href="#cb12-122" aria-hidden="true" tabindex="-1"></a>mean of the two cells; zonal ones are taken from the upstream cell (for the</span>
+<span id="cb12-123"><a href="#cb12-123" aria-hidden="true" tabindex="-1"></a>deep layer, upstream of the deep flow, which runs the other way). These</span>
+<span id="cb12-124"><a href="#cb12-124" aria-hidden="true" tabindex="-1"></a>schemes are kept as in the Generic-PCM Fortran because Case 7b's $\varepsilon$,</span>
+<span id="cb12-125"><a href="#cb12-125" aria-hidden="true" tabindex="-1"></a>$\kappa$ and $D$ were tuned with them, including the implicit diffusion of the</span>
+<span id="cb12-126"><a href="#cb12-126" aria-hidden="true" tabindex="-1"></a>zonal upstream advection. On a Gaussian grid the cell areas equal the dynamical</span>
+<span id="cb12-127"><a href="#cb12-127" aria-hidden="true" tabindex="-1"></a>core's quadrature weights.</span>
+<span id="cb12-128"><a href="#cb12-128" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-129"><a href="#cb12-129" aria-hidden="true" tabindex="-1"></a>One call advances one coupling interval $\Delta t$:</span>
+<span id="cb12-130"><a href="#cb12-130" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-131"><a href="#cb12-131" aria-hidden="true" tabindex="-1"></a><span class="ss">1. </span>In $n = \lceil \Delta t/\delta t_{\max} \rceil$ sub-steps (<span class="in">`substep_seconds`</span>,</span>
+<span id="cb12-132"><a href="#cb12-132" aria-hidden="true" tabindex="-1"></a>   default 1 h), apply the Ekman and GM tendencies, both computed from the</span>
+<span id="cb12-133"><a href="#cb12-133" aria-hidden="true" tabindex="-1"></a>   temperatures at the start of the sub-step, then diffusion.</span>
+<span id="cb12-134"><a href="#cb12-134" aria-hidden="true" tabindex="-1"></a><span class="ss">2. </span>Add $\Delta t\,F_{\text{net}}/(\rho c H_s)$ to $T_s$ on sea cells.</span>
+<span id="cb12-135"><a href="#cb12-135" aria-hidden="true" tabindex="-1"></a><span class="ss">3. </span>Apply convective adjustment.</span>
+<span id="cb12-136"><a href="#cb12-136" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-137"><a href="#cb12-137" aria-hidden="true" tabindex="-1"></a>The sub-steps are forward Euler. The diffusion limit is tightest in the polar</span>
+<span id="cb12-138"><a href="#cb12-138" aria-hidden="true" tabindex="-1"></a>row, whose cells are narrow in longitude: about 8 h at 128×62, 1.6 h at 192×94</span>
+<span id="cb12-139"><a href="#cb12-139" aria-hidden="true" tabindex="-1"></a>and 29 min at 256×128 with the default $D_{\text{eff}}$. <span class="in">`CodronOcean`</span> raises</span>
+<span id="cb12-140"><a href="#cb12-140" aria-hidden="true" tabindex="-1"></a><span class="in">`ValueError`</span> if <span class="in">`substep_seconds`</span> exceeds the limit for the grid, so at</span>
+<span id="cb12-141"><a href="#cb12-141" aria-hidden="true" tabindex="-1"></a>256×128 set <span class="in">`substep_seconds=1500`</span> or less.</span>
+<span id="cb12-142"><a href="#cb12-142" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-143"><a href="#cb12-143" aria-hidden="true" tabindex="-1"></a>There is no sea ice. With <span class="in">`minimum_temperature`</span> set (the ladder runs use</span>
+<span id="cb12-144"><a href="#cb12-144" aria-hidden="true" tabindex="-1"></a>271.35 K, the freezing point of sea water), both layers are clipped from</span>
+<span id="cb12-145"><a href="#cb12-145" aria-hidden="true" tabindex="-1"></a>below after each step and the heat this adds is reported as</span>
+<span id="cb12-146"><a href="#cb12-146" aria-hidden="true" tabindex="-1"></a><span class="in">`ocean_freezing_floor_heat_flux`</span>; with the default <span class="in">`None`</span>, open water may</span>
+<span id="cb12-147"><a href="#cb12-147" aria-hidden="true" tabindex="-1"></a>cool without limit.</span>
+<span id="cb12-148"><a href="#cb12-148" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-149"><a href="#cb12-149" aria-hidden="true" tabindex="-1"></a><span class="fu">## Parameters</span></span>
+<span id="cb12-150"><a href="#cb12-150" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-151"><a href="#cb12-151" aria-hidden="true" tabindex="-1"></a>The constructor defaults are the Case 7b values of Bhatnagar et al. (2026). The</span>
+<span id="cb12-152"><a href="#cb12-152" aria-hidden="true" tabindex="-1"></a>density and heat capacity of sea water, $\rho$ and $c$, are physical constants, so</span>
+<span id="cb12-153"><a href="#cb12-153" aria-hidden="true" tabindex="-1"></a>they are not arguments: they are climt's registry's <span class="in">`density_of_sea_water`</span> (1026 kg</span>
+<span id="cb12-154"><a href="#cb12-154" aria-hidden="true" tabindex="-1"></a>m⁻³) and <span class="in">`heat_capacity_of_sea_water`</span> (3991.87 J kg⁻¹ K⁻¹, TEOS-10's $c_{p0}$; Case 7b</span>
+<span id="cb12-155"><a href="#cb12-155" aria-hidden="true" tabindex="-1"></a>used 3994), read when the ocean is built. Change them with <span class="in">`sympl.set_constant`</span>.</span>
+<span id="cb12-156"><a href="#cb12-156" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-157"><a href="#cb12-157" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Argument <span class="pp">|</span> Symbol <span class="pp">|</span> Default <span class="pp">|</span></span>
+<span id="cb12-158"><a href="#cb12-158" aria-hidden="true" tabindex="-1"></a><span class="pp">|---|---|---|</span></span>
+<span id="cb12-159"><a href="#cb12-159" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`mixed_layer_depth`</span> <span class="pp">|</span> $H_s$ <span class="pp">|</span> 50 m <span class="pp">|</span></span>
+<span id="cb12-160"><a href="#cb12-160" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`deep_layer_depth`</span> <span class="pp">|</span> $H_d$ <span class="pp">|</span> 150 m <span class="pp">|</span></span>
+<span id="cb12-161"><a href="#cb12-161" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`ekman_friction`</span> <span class="pp">|</span> $\varepsilon$ <span class="pp">|</span> 1e-5 s⁻¹ <span class="pp">|</span></span>
+<span id="cb12-162"><a href="#cb12-162" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`ekman`</span>, <span class="in">`sverdrup`</span> <span class="pp">|</span> <span class="pp">|</span> <span class="in">`True`</span>, <span class="in">`True`</span> <span class="pp">|</span></span>
+<span id="cb12-163"><a href="#cb12-163" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`gent_mcwilliams`</span> <span class="pp">|</span> <span class="pp">|</span> <span class="in">`True`</span> <span class="pp">|</span></span>
+<span id="cb12-164"><a href="#cb12-164" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`gm_diffusivity`</span> <span class="pp">|</span> $\kappa$ <span class="pp">|</span> 2000 m² s⁻¹ <span class="pp">|</span></span>
+<span id="cb12-165"><a href="#cb12-165" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`gm_max_slope`</span> <span class="pp">|</span> $\sigma_{\max}$ <span class="pp">|</span> 2e-3 <span class="pp">|</span></span>
+<span id="cb12-166"><a href="#cb12-166" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`gm_vertical_scale`</span> <span class="pp">|</span> $L_{\text{gm}}$ <span class="pp">|</span> 500 m <span class="pp">|</span></span>
+<span id="cb12-167"><a href="#cb12-167" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`gm_minimum_stratification`</span> <span class="pp">|</span> <span class="pp">|</span> 0.25 K <span class="pp">|</span></span>
+<span id="cb12-168"><a href="#cb12-168" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`horizontal_diffusivity`</span> <span class="pp">|</span> $D$ <span class="pp">|</span> 8000 m² s⁻¹ <span class="pp">|</span></span>
+<span id="cb12-169"><a href="#cb12-169" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`diffusivity_reference_depth`</span> <span class="pp">|</span> $L_{\text{ref}}$ <span class="pp">|</span> 50 m <span class="pp">|</span></span>
+<span id="cb12-170"><a href="#cb12-170" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`diffusion`</span>, <span class="in">`convective_adjustment`</span> <span class="pp">|</span> <span class="pp">|</span> <span class="in">`True`</span>, <span class="in">`True`</span> <span class="pp">|</span></span>
+<span id="cb12-171"><a href="#cb12-171" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`substep_seconds`</span> <span class="pp">|</span> $\delta t_{\max}$ <span class="pp">|</span> 3600 s <span class="pp">|</span></span>
+<span id="cb12-172"><a href="#cb12-172" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`minimum_temperature`</span> <span class="pp">|</span> <span class="pp">|</span> <span class="in">`None`</span> (no floor) <span class="pp">|</span></span>
+<span id="cb12-173"><a href="#cb12-173" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`prescribed_heat_convergence`</span> <span class="pp">|</span> <span class="pp">|</span> <span class="in">`False`</span> <span class="pp">|</span></span>
+<span id="cb12-174"><a href="#cb12-174" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-175"><a href="#cb12-175" aria-hidden="true" tabindex="-1"></a>Turning off all four processes gives a pure slab ocean of depth $H_s$, which</span>
+<span id="cb12-176"><a href="#cb12-176" aria-hidden="true" tabindex="-1"></a>is the control in an aquaplanet comparison:</span>
+<span id="cb12-177"><a href="#cb12-177" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-178"><a href="#cb12-178" aria-hidden="true" tabindex="-1"></a><span class="in">``` python</span></span>
+<span id="cb12-179"><a href="#cb12-179" aria-hidden="true" tabindex="-1"></a>slab <span class="op">=</span> climt.CodronOcean(ekman<span class="op">=</span><span class="va">False</span>, gent_mcwilliams<span class="op">=</span><span class="va">False</span>,</span>
+<span id="cb12-180"><a href="#cb12-180" aria-hidden="true" tabindex="-1"></a>                         diffusion<span class="op">=</span><span class="va">False</span>, convective_adjustment<span class="op">=</span><span class="va">False</span>)</span>
+<span id="cb12-181"><a href="#cb12-181" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb12-182"><a href="#cb12-182" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-183"><a href="#cb12-183" aria-hidden="true" tabindex="-1"></a><span class="fu">## Inputs and outputs</span></span>
+<span id="cb12-184"><a href="#cb12-184" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-185"><a href="#cb12-185" aria-hidden="true" tabindex="-1"></a>All fields are on <span class="in">`["lat", "lon"]`</span>.</span>
+<span id="cb12-186"><a href="#cb12-186" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-187"><a href="#cb12-187" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Role <span class="pp">|</span> Quantity <span class="pp">|</span> Units <span class="pp">|</span></span>
+<span id="cb12-188"><a href="#cb12-188" aria-hidden="true" tabindex="-1"></a><span class="pp">|---|---|---|</span></span>
+<span id="cb12-189"><a href="#cb12-189" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> input <span class="pp">|</span> <span class="in">`latitude`</span>, <span class="in">`longitude`</span> <span class="pp">|</span> degrees <span class="pp">|</span></span>
+<span id="cb12-190"><a href="#cb12-190" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> input <span class="pp">|</span> <span class="in">`area_type`</span> (only <span class="in">`"sea"`</span> cells take part) <span class="pp">|</span> — <span class="pp">|</span></span>
+<span id="cb12-191"><a href="#cb12-191" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> input / output <span class="pp">|</span> <span class="in">`surface_temperature`</span> <span class="pp">|</span> K <span class="pp">|</span></span>
+<span id="cb12-192"><a href="#cb12-192" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> input / output <span class="pp">|</span> <span class="in">`deep_ocean_temperature`</span> <span class="pp">|</span> K <span class="pp">|</span></span>
+<span id="cb12-193"><a href="#cb12-193" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> input <span class="pp">|</span> <span class="in">`surface_net_downward_heat_flux`</span> (mean over the interval) <span class="pp">|</span> W m⁻² <span class="pp">|</span></span>
+<span id="cb12-194"><a href="#cb12-194" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> input <span class="pp">|</span> <span class="in">`surface_downward_eastward_stress`</span>, <span class="in">`surface_downward_northward_stress`</span> (mean over the interval) <span class="pp">|</span> N m⁻² <span class="pp">|</span></span>
+<span id="cb12-195"><a href="#cb12-195" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> input <span class="pp">|</span> <span class="in">`surface_air_pressure`</span> <span class="pp">|</span> Pa <span class="pp">|</span></span>
+<span id="cb12-196"><a href="#cb12-196" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> input / diag <span class="pp">|</span> <span class="in">`surface_specific_humidity`</span> (saturation at the new $T_s$ on sea cells, using Huang's mixed-phase formula for water and Rankine–Kirchhoff for other condensibles) <span class="pp">|</span> kg kg⁻¹ <span class="pp">|</span></span>
+<span id="cb12-197"><a href="#cb12-197" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> diag <span class="pp">|</span> <span class="in">`ocean_heat_convergence_from_ekman`</span> <span class="pp">|</span> W m⁻² <span class="pp">|</span></span>
+<span id="cb12-198"><a href="#cb12-198" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> diag <span class="pp">|</span> <span class="in">`ocean_heat_convergence_from_gent_mcwilliams`</span> <span class="pp">|</span> W m⁻² <span class="pp">|</span></span>
+<span id="cb12-199"><a href="#cb12-199" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> diag <span class="pp">|</span> <span class="in">`ocean_heat_convergence_from_diffusion`</span> <span class="pp">|</span> W m⁻² <span class="pp">|</span></span>
+<span id="cb12-200"><a href="#cb12-200" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> diag <span class="pp">|</span> <span class="in">`ocean_upward_mass_flux`</span> <span class="pp">|</span> kg m⁻² s⁻¹ <span class="pp">|</span></span>
+<span id="cb12-201"><a href="#cb12-201" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-202"><a href="#cb12-202" aria-hidden="true" tabindex="-1"></a>Each heat-convergence diagnostic is the column total over both layers,</span>
+<span id="cb12-203"><a href="#cb12-203" aria-hidden="true" tabindex="-1"></a>$\rho c\,(H_s \Delta T_s + H_d \Delta T_d)/\Delta t$ for that process, so it can</span>
+<span id="cb12-204"><a href="#cb12-204" aria-hidden="true" tabindex="-1"></a>be compared directly with the q-flux of a slab ocean.</span>
+<span id="cb12-205"><a href="#cb12-205" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-206"><a href="#cb12-206" aria-hidden="true" tabindex="-1"></a><span class="fu">## Examples</span></span>
+<span id="cb12-207"><a href="#cb12-207" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-208"><a href="#cb12-208" aria-hidden="true" tabindex="-1"></a>A stand-alone ocean under a fixed zonal wind stress:</span>
+<span id="cb12-209"><a href="#cb12-209" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-210"><a href="#cb12-210" aria-hidden="true" tabindex="-1"></a><span class="in">``` python</span></span>
+<span id="cb12-211"><a href="#cb12-211" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> datetime <span class="im">import</span> timedelta</span>
+<span id="cb12-212"><a href="#cb12-212" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-213"><a href="#cb12-213" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> numpy <span class="im">as</span> np</span>
+<span id="cb12-214"><a href="#cb12-214" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> climt</span>
+<span id="cb12-215"><a href="#cb12-215" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> climt <span class="im">import</span> get_default_state, get_grid</span>
+<span id="cb12-216"><a href="#cb12-216" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-217"><a href="#cb12-217" aria-hidden="true" tabindex="-1"></a>ocean <span class="op">=</span> climt.CodronOcean()</span>
+<span id="cb12-218"><a href="#cb12-218" aria-hidden="true" tabindex="-1"></a>state <span class="op">=</span> get_default_state([ocean], grid_state<span class="op">=</span>get_grid(nx<span class="op">=</span><span class="dv">64</span>, ny<span class="op">=</span><span class="dv">32</span>))</span>
+<span id="cb12-219"><a href="#cb12-219" aria-hidden="true" tabindex="-1"></a>state[<span class="st">"area_type"</span>].values[:] <span class="op">=</span> <span class="st">"sea"</span></span>
+<span id="cb12-220"><a href="#cb12-220" aria-hidden="true" tabindex="-1"></a>lat <span class="op">=</span> np.radians(state[<span class="st">"latitude"</span>].values)</span>
+<span id="cb12-221"><a href="#cb12-221" aria-hidden="true" tabindex="-1"></a>state[<span class="st">"surface_temperature"</span>].values[:] <span class="op">=</span> <span class="fl">300.0</span> <span class="op">-</span> <span class="fl">40.0</span> <span class="op">*</span> np.sin(lat) <span class="op">**</span> <span class="dv">2</span></span>
+<span id="cb12-222"><a href="#cb12-222" aria-hidden="true" tabindex="-1"></a>state[<span class="st">"deep_ocean_temperature"</span>].values[:] <span class="op">=</span> state[<span class="st">"surface_temperature"</span>].values <span class="op">-</span> <span class="fl">5.0</span></span>
+<span id="cb12-223"><a href="#cb12-223" aria-hidden="true" tabindex="-1"></a><span class="co"># Easterlies within 30 degrees of the equator, westerlies poleward.</span></span>
+<span id="cb12-224"><a href="#cb12-224" aria-hidden="true" tabindex="-1"></a>state[<span class="st">"surface_downward_eastward_stress"</span>].values[:] <span class="op">=</span> <span class="op">-</span><span class="fl">0.1</span> <span class="op">*</span> np.cos(<span class="dv">3</span> <span class="op">*</span> lat)</span>
+<span id="cb12-225"><a href="#cb12-225" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-226"><a href="#cb12-226" aria-hidden="true" tabindex="-1"></a>model <span class="op">=</span> climt.build_column_model(state, timestep<span class="op">=</span>timedelta(hours<span class="op">=</span><span class="dv">1</span>),</span>
+<span id="cb12-227"><a href="#cb12-227" aria-hidden="true" tabindex="-1"></a>                                 steppers<span class="op">=</span>[ocean])</span>
+<span id="cb12-228"><a href="#cb12-228" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> _ <span class="kw">in</span> <span class="bu">range</span>(<span class="dv">24</span>):</span>
+<span id="cb12-229"><a href="#cb12-229" aria-hidden="true" tabindex="-1"></a>    model.step()</span>
+<span id="cb12-230"><a href="#cb12-230" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-231"><a href="#cb12-231" aria-hidden="true" tabindex="-1"></a>upwelling <span class="op">=</span> model.state[<span class="st">"ocean_upward_mass_flux"</span>]   <span class="co"># kg m^-2 s^-1, NumPy array</span></span>
+<span id="cb12-232"><a href="#cb12-232" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb12-233"><a href="#cb12-233" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-234"><a href="#cb12-234" aria-hidden="true" tabindex="-1"></a><span class="in">`model.state`</span> holds plain arrays. The equatorial rows upwell at about</span>
+<span id="cb12-235"><a href="#cb12-235" aria-hidden="true" tabindex="-1"></a>0.01 kg m⁻² s⁻¹ (0.8 m per day), and the deep water they bring up cools the</span>
+<span id="cb12-236"><a href="#cb12-236" aria-hidden="true" tabindex="-1"></a>surface layer there.</span>
+<span id="cb12-237"><a href="#cb12-237" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-238"><a href="#cb12-238" aria-hidden="true" tabindex="-1"></a><span class="fu">### Coupling to an atmosphere</span></span>
+<span id="cb12-239"><a href="#cb12-239" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-240"><a href="#cb12-240" aria-hidden="true" tabindex="-1"></a><span class="in">`CoupledSurface`</span> (see <span class="co">[</span><span class="ot">Coupling a surface model</span><span class="co">](#coupling-a-surface-model)</span>)</span>
+<span id="cb12-241"><a href="#cb12-241" aria-hidden="true" tabindex="-1"></a>does all of this in one call; the loop below shows what it does.</span>
+<span id="cb12-242"><a href="#cb12-242" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-243"><a href="#cb12-243" aria-hidden="true" tabindex="-1"></a>The atmosphere runs as usual, here in <span class="in">`GFSDynamicalCore`</span>. A</span>
+<span id="cb12-244"><a href="#cb12-244" aria-hidden="true" tabindex="-1"></a><span class="in">`SurfaceForcingAccumulator`</span> averages its net surface heat flux and wind stress</span>
+<span id="cb12-245"><a href="#cb12-245" aria-hidden="true" tabindex="-1"></a>over each coupling interval; the ocean takes one step with those means, and its</span>
+<span id="cb12-246"><a href="#cb12-246" aria-hidden="true" tabindex="-1"></a>new surface temperature and humidity are copied back into the atmosphere's</span>
+<span id="cb12-247"><a href="#cb12-247" aria-hidden="true" tabindex="-1"></a>state:</span>
+<span id="cb12-248"><a href="#cb12-248" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-249"><a href="#cb12-249" aria-hidden="true" tabindex="-1"></a><span class="in">``` python</span></span>
+<span id="cb12-250"><a href="#cb12-250" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> datetime <span class="im">import</span> timedelta</span>
+<span id="cb12-251"><a href="#cb12-251" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-252"><a href="#cb12-252" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> climt</span>
+<span id="cb12-253"><a href="#cb12-253" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> climt._components.codron_ocean.coupling <span class="im">import</span> SurfaceForcingAccumulator</span>
+<span id="cb12-254"><a href="#cb12-254" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-255"><a href="#cb12-255" aria-hidden="true" tabindex="-1"></a>ocean <span class="op">=</span> climt.CodronOcean()</span>
+<span id="cb12-256"><a href="#cb12-256" aria-hidden="true" tabindex="-1"></a>state <span class="op">=</span> climt.get_default_state([dycore, ocean], grid_state<span class="op">=</span>grid)</span>
+<span id="cb12-257"><a href="#cb12-257" aria-hidden="true" tabindex="-1"></a><span class="co"># ... set area_type, initial surface and deep temperatures ...</span></span>
+<span id="cb12-258"><a href="#cb12-258" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-259"><a href="#cb12-259" aria-hidden="true" tabindex="-1"></a>coupling_steps <span class="op">=</span> <span class="dv">6</span>                     <span class="co"># atmosphere steps per ocean step</span></span>
+<span id="cb12-260"><a href="#cb12-260" aria-hidden="true" tabindex="-1"></a>dt <span class="op">=</span> timedelta(minutes<span class="op">=</span><span class="dv">10</span>)</span>
+<span id="cb12-261"><a href="#cb12-261" aria-hidden="true" tabindex="-1"></a>ocean_model <span class="op">=</span> climt.build_column_model(state, timestep<span class="op">=</span>coupling_steps <span class="op">*</span> dt,</span>
+<span id="cb12-262"><a href="#cb12-262" aria-hidden="true" tabindex="-1"></a>                                       steppers<span class="op">=</span>[ocean])</span>
+<span id="cb12-263"><a href="#cb12-263" aria-hidden="true" tabindex="-1"></a>accumulator <span class="op">=</span> SurfaceForcingAccumulator()</span>
+<span id="cb12-264"><a href="#cb12-264" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-265"><a href="#cb12-265" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> step <span class="kw">in</span> <span class="bu">range</span>(<span class="dv">1</span>, n_steps <span class="op">+</span> <span class="dv">1</span>):</span>
+<span id="cb12-266"><a href="#cb12-266" aria-hidden="true" tabindex="-1"></a>    diagnostics, state <span class="op">=</span> dycore(state, dt)</span>
+<span id="cb12-267"><a href="#cb12-267" aria-hidden="true" tabindex="-1"></a>    state.update(diagnostics)</span>
+<span id="cb12-268"><a href="#cb12-268" aria-hidden="true" tabindex="-1"></a>    state[<span class="st">"time"</span>] <span class="op">=</span> state[<span class="st">"time"</span>] <span class="op">+</span> dt</span>
+<span id="cb12-269"><a href="#cb12-269" aria-hidden="true" tabindex="-1"></a>    accumulator.add(state)</span>
+<span id="cb12-270"><a href="#cb12-270" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> step <span class="op">%</span> coupling_steps:</span>
+<span id="cb12-271"><a href="#cb12-271" aria-hidden="true" tabindex="-1"></a>        <span class="cf">continue</span></span>
+<span id="cb12-272"><a href="#cb12-272" aria-hidden="true" tabindex="-1"></a>    <span class="cf">for</span> name, value <span class="kw">in</span> accumulator.mean().items():</span>
+<span id="cb12-273"><a href="#cb12-273" aria-hidden="true" tabindex="-1"></a>        ocean_model.state[name][...] <span class="op">=</span> value</span>
+<span id="cb12-274"><a href="#cb12-274" aria-hidden="true" tabindex="-1"></a>    accumulator.reset()</span>
+<span id="cb12-275"><a href="#cb12-275" aria-hidden="true" tabindex="-1"></a>    ocean_model.state[<span class="st">"surface_air_pressure"</span>][...] <span class="op">=</span> <span class="op">\</span></span>
+<span id="cb12-276"><a href="#cb12-276" aria-hidden="true" tabindex="-1"></a>        state[<span class="st">"surface_air_pressure"</span>].to_units(<span class="st">"Pa"</span>).values</span>
+<span id="cb12-277"><a href="#cb12-277" aria-hidden="true" tabindex="-1"></a>    ocean_model.step()</span>
+<span id="cb12-278"><a href="#cb12-278" aria-hidden="true" tabindex="-1"></a>    <span class="cf">for</span> name <span class="kw">in</span> (<span class="st">"surface_temperature"</span>, <span class="st">"deep_ocean_temperature"</span>,</span>
+<span id="cb12-279"><a href="#cb12-279" aria-hidden="true" tabindex="-1"></a>                 <span class="st">"surface_specific_humidity"</span>):</span>
+<span id="cb12-280"><a href="#cb12-280" aria-hidden="true" tabindex="-1"></a>        state[name].values[...] <span class="op">=</span> ocean_model.state[name]</span>
+<span id="cb12-281"><a href="#cb12-281" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb12-282"><a href="#cb12-282" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-283"><a href="#cb12-283" aria-hidden="true" tabindex="-1"></a>The accumulator forms</span>
+<span id="cb12-284"><a href="#cb12-284" aria-hidden="true" tabindex="-1"></a>$F_{\text{net}} = SW^{\downarrow} - SW^{\uparrow} + LW^{\downarrow} - LW^{\uparrow} - H_s - H_l$</span>
+<span id="cb12-285"><a href="#cb12-285" aria-hidden="true" tabindex="-1"></a>from the radiative fluxes at the lowest interface and the surface turbulent</span>
+<span id="cb12-286"><a href="#cb12-286" aria-hidden="true" tabindex="-1"></a>fluxes, and averages the stress <span class="in">`surface_downward_eastward_stress`</span> and</span>
+<span id="cb12-287"><a href="#cb12-287" aria-hidden="true" tabindex="-1"></a><span class="in">`surface_downward_northward_stress`</span> that <span class="in">`SimpleBoundaryLayer`</span> writes. Because the</span>
+<span id="cb12-288"><a href="#cb12-288" aria-hidden="true" tabindex="-1"></a>ocean is stepped only on coupling boundaries, one hour is a natural interval:</span>
+<span id="cb12-289"><a href="#cb12-289" aria-hidden="true" tabindex="-1"></a>it resolves the diurnal cycle of the forcing. A longer interval is sub-stepped</span>
+<span id="cb12-290"><a href="#cb12-290" aria-hidden="true" tabindex="-1"></a>internally, so it stays stable.</span>
+<span id="cb12-291"><a href="#cb12-291" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-292"><a href="#cb12-292" aria-hidden="true" tabindex="-1"></a><span class="co">[</span><span class="ot">`scripts/experiments/codron_aquaplanet.py`</span><span class="co">](https://github.com/CliMT/climt/blob/develop/scripts/experiments/codron_aquaplanet.py)</span></span>
+<span id="cb12-293"><a href="#cb12-293" aria-hidden="true" tabindex="-1"></a>is a complete, restartable aquaplanet run with RRTMG radiation, Emanuel</span>
+<span id="cb12-294"><a href="#cb12-294" aria-hidden="true" tabindex="-1"></a>convection and <span class="in">`SimpleBoundaryLayer`</span>. It checks the ocean's energy closure on</span>
+<span id="cb12-295"><a href="#cb12-295" aria-hidden="true" tabindex="-1"></a>every coupling step: the change in ocean heat content equals</span>
+<span id="cb12-296"><a href="#cb12-296" aria-hidden="true" tabindex="-1"></a>$\Delta t \sum A F_{\text{net}}$ to round-off.</span>
+<span id="cb12-297"><a href="#cb12-297" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-298"><a href="#cb12-298" aria-hidden="true" tabindex="-1"></a><span class="fu">### Near-surface diagnostics</span></span>
+<span id="cb12-299"><a href="#cb12-299" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-300"><a href="#cb12-300" aria-hidden="true" tabindex="-1"></a><span class="in">`SurfaceLayerDiagnostics`</span> reports the 2 m air temperature and humidity and the</span>
+<span id="cb12-301"><a href="#cb12-301" aria-hidden="true" tabindex="-1"></a>10 m wind (<span class="in">`air_temperature_at_2m`</span>, <span class="in">`specific_humidity_at_2m`</span>,</span>
+<span id="cb12-302"><a href="#cb12-302" aria-hidden="true" tabindex="-1"></a><span class="in">`eastward_wind_at_10m`</span>, <span class="in">`northward_wind_at_10m`</span>), interpolated between the</span>
+<span id="cb12-303"><a href="#cb12-303" aria-hidden="true" tabindex="-1"></a>surface and the lowest model level with the stability-dependent surface-layer</span>
+<span id="cb12-304"><a href="#cb12-304" aria-hidden="true" tabindex="-1"></a>profile of the BEST scheme (see <span class="co">[</span><span class="ot">SecondBEST</span><span class="co">](second_best.qmd)</span>). It is a</span>
+<span id="cb12-305"><a href="#cb12-305" aria-hidden="true" tabindex="-1"></a><span class="in">`DiagnosticComponent`</span> and works with any surface scheme:</span>
+<span id="cb12-306"><a href="#cb12-306" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-307"><a href="#cb12-307" aria-hidden="true" tabindex="-1"></a><span class="in">``` python</span></span>
+<span id="cb12-308"><a href="#cb12-308" aria-hidden="true" tabindex="-1"></a>surface_layer <span class="op">=</span> climt.SurfaceLayerDiagnostics()</span>
+<span id="cb12-309"><a href="#cb12-309" aria-hidden="true" tabindex="-1"></a>state <span class="op">=</span> get_default_state([surface_layer], grid_state<span class="op">=</span>get_grid(nx<span class="op">=</span><span class="dv">4</span>, ny<span class="op">=</span><span class="dv">2</span>, nz<span class="op">=</span><span class="dv">10</span>))</span>
+<span id="cb12-310"><a href="#cb12-310" aria-hidden="true" tabindex="-1"></a>state[<span class="st">"area_type"</span>].values[:] <span class="op">=</span> <span class="st">"sea"</span></span>
+<span id="cb12-311"><a href="#cb12-311" aria-hidden="true" tabindex="-1"></a>diagnostics <span class="op">=</span> surface_layer(state)</span>
+<span id="cb12-312"><a href="#cb12-312" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb12-313"><a href="#cb12-313" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-314"><a href="#cb12-314" aria-hidden="true" tabindex="-1"></a><span class="in">`SecondBEST`</span> produces the same diagnostic names, so do not use both in one</span>
+<span id="cb12-315"><a href="#cb12-315" aria-hidden="true" tabindex="-1"></a>model.</span>
+<span id="cb12-316"><a href="#cb12-316" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-317"><a href="#cb12-317" aria-hidden="true" tabindex="-1"></a><span class="fu">### JAX</span></span>
+<span id="cb12-318"><a href="#cb12-318" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-319"><a href="#cb12-319" aria-hidden="true" tabindex="-1"></a>Both components run on JAX when any value in the state is a <span class="in">`jax.Array`</span></span>
+<span id="cb12-320"><a href="#cb12-320" aria-hidden="true" tabindex="-1"></a>(64-bit mode required: <span class="in">`jax.config.update("jax_enable_x64", True)`</span>). The NumPy</span>
+<span id="cb12-321"><a href="#cb12-321" aria-hidden="true" tabindex="-1"></a>and JAX ocean steps agree to about 1e-13 K under <span class="in">`jax.jit`</span>, and the step can be</span>
+<span id="cb12-322"><a href="#cb12-322" aria-hidden="true" tabindex="-1"></a>differentiated with <span class="in">`jax.grad`</span>.</span>
+<span id="cb12-323"><a href="#cb12-323" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-324"><a href="#cb12-324" aria-hidden="true" tabindex="-1"></a><span class="fu">## Coupling a surface model</span></span>
+<span id="cb12-325"><a href="#cb12-325" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-326"><a href="#cb12-326" aria-hidden="true" tabindex="-1"></a><span class="in">`climt.CoupledSurface`</span> wraps a surface <span class="in">`Stepper`</span> such as <span class="in">`CodronOcean`</span> so that</span>
+<span id="cb12-327"><a href="#cb12-327" aria-hidden="true" tabindex="-1"></a>a driver couples it with the call it uses for <span class="in">`DataOcean`</span>:</span>
+<span id="cb12-328"><a href="#cb12-328" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-329"><a href="#cb12-329" aria-hidden="true" tabindex="-1"></a><span class="in">``` python</span></span>
+<span id="cb12-330"><a href="#cb12-330" aria-hidden="true" tabindex="-1"></a>state.update(ocean(state))</span>
+<span id="cb12-331"><a href="#cb12-331" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb12-332"><a href="#cb12-332" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-333"><a href="#cb12-333" aria-hidden="true" tabindex="-1"></a>made once per atmosphere step, after <span class="in">`state["time"]`</span> has advanced. Swapping</span>
+<span id="cb12-334"><a href="#cb12-334" aria-hidden="true" tabindex="-1"></a>the ocean of a run then changes only the line that builds <span class="in">`ocean`</span>. These are</span>
+<span id="cb12-335"><a href="#cb12-335" aria-hidden="true" tabindex="-1"></a>the four oceans of the ocean-ladder runs:</span>
+<span id="cb12-336"><a href="#cb12-336" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-337"><a href="#cb12-337" aria-hidden="true" tabindex="-1"></a><span class="in">``` python</span></span>
+<span id="cb12-338"><a href="#cb12-338" aria-hidden="true" tabindex="-1"></a><span class="co"># AMIP: observed SST.</span></span>
+<span id="cb12-339"><a href="#cb12-339" aria-hidden="true" tabindex="-1"></a>ocean <span class="op">=</span> climt.DataOcean(sst)</span>
+<span id="cb12-340"><a href="#cb12-340" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-341"><a href="#cb12-341" aria-hidden="true" tabindex="-1"></a><span class="co"># Slab: all transports off.</span></span>
+<span id="cb12-342"><a href="#cb12-342" aria-hidden="true" tabindex="-1"></a>ocean <span class="op">=</span> climt.CoupledSurface(climt.CodronOcean(</span>
+<span id="cb12-343"><a href="#cb12-343" aria-hidden="true" tabindex="-1"></a>    ekman<span class="op">=</span><span class="va">False</span>, gent_mcwilliams<span class="op">=</span><span class="va">False</span>, diffusion<span class="op">=</span><span class="va">False</span>,</span>
+<span id="cb12-344"><a href="#cb12-344" aria-hidden="true" tabindex="-1"></a>    convective_adjustment<span class="op">=</span><span class="va">False</span>, minimum_temperature<span class="op">=</span><span class="fl">271.35</span>))</span>
+<span id="cb12-345"><a href="#cb12-345" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-346"><a href="#cb12-346" aria-hidden="true" tabindex="-1"></a><span class="co"># Codron (Case 7b defaults).</span></span>
+<span id="cb12-347"><a href="#cb12-347" aria-hidden="true" tabindex="-1"></a>ocean <span class="op">=</span> climt.CoupledSurface(climt.CodronOcean(minimum_temperature<span class="op">=</span><span class="fl">271.35</span>))</span>
+<span id="cb12-348"><a href="#cb12-348" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-349"><a href="#cb12-349" aria-hidden="true" tabindex="-1"></a><span class="co"># Fixed-transport slab: the slab plus a monthly heat-convergence file.</span></span>
+<span id="cb12-350"><a href="#cb12-350" aria-hidden="true" tabindex="-1"></a>ocean <span class="op">=</span> climt.CoupledSurface(</span>
+<span id="cb12-351"><a href="#cb12-351" aria-hidden="true" tabindex="-1"></a>    climt.CodronOcean(ekman<span class="op">=</span><span class="va">False</span>, gent_mcwilliams<span class="op">=</span><span class="va">False</span>, diffusion<span class="op">=</span><span class="va">False</span>,</span>
+<span id="cb12-352"><a href="#cb12-352" aria-hidden="true" tabindex="-1"></a>                      convective_adjustment<span class="op">=</span><span class="va">False</span>, minimum_temperature<span class="op">=</span><span class="fl">271.35</span>,</span>
+<span id="cb12-353"><a href="#cb12-353" aria-hidden="true" tabindex="-1"></a>                      prescribed_heat_convergence<span class="op">=</span><span class="va">True</span>),</span>
+<span id="cb12-354"><a href="#cb12-354" aria-hidden="true" tabindex="-1"></a>    prescribed<span class="op">=</span>{<span class="st">"ocean_heat_transport_convergence"</span>: climt.MonthlyClimatology(</span>
+<span id="cb12-355"><a href="#cb12-355" aria-hidden="true" tabindex="-1"></a>        <span class="st">"heat_convergence.nc"</span>, <span class="st">"ocean_mixed_layer_heat_convergence"</span>,</span>
+<span id="cb12-356"><a href="#cb12-356" aria-hidden="true" tabindex="-1"></a>        <span class="st">"ocean_heat_transport_convergence"</span>, <span class="st">"W m^-2"</span>)})</span>
+<span id="cb12-357"><a href="#cb12-357" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb12-358"><a href="#cb12-358" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-359"><a href="#cb12-359" aria-hidden="true" tabindex="-1"></a>and the loop that drives any of them:</span>
+<span id="cb12-360"><a href="#cb12-360" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-361"><a href="#cb12-361" aria-hidden="true" tabindex="-1"></a><span class="in">``` python</span></span>
+<span id="cb12-362"><a href="#cb12-362" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> step <span class="kw">in</span> <span class="bu">range</span>(n_steps):</span>
+<span id="cb12-363"><a href="#cb12-363" aria-hidden="true" tabindex="-1"></a>    diagnostics, state <span class="op">=</span> dycore(state, dt)</span>
+<span id="cb12-364"><a href="#cb12-364" aria-hidden="true" tabindex="-1"></a>    state.update(diagnostics)</span>
+<span id="cb12-365"><a href="#cb12-365" aria-hidden="true" tabindex="-1"></a>    state[<span class="st">"time"</span>] <span class="op">=</span> state[<span class="st">"time"</span>] <span class="op">+</span> dt</span>
+<span id="cb12-366"><a href="#cb12-366" aria-hidden="true" tabindex="-1"></a>    state.update(ocean(state))</span>
+<span id="cb12-367"><a href="#cb12-367" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb12-368"><a href="#cb12-368" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-369"><a href="#cb12-369" aria-hidden="true" tabindex="-1"></a>On each call the wrapper adds the atmosphere's surface forcing to a running</span>
+<span id="cb12-370"><a href="#cb12-370" aria-hidden="true" tabindex="-1"></a>sum: $F_{\text{net}}$ as <span class="in">`SurfaceForcingAccumulator`</span> forms it, and the wind</span>
+<span id="cb12-371"><a href="#cb12-371" aria-hidden="true" tabindex="-1"></a>stress. Coupling boundaries are the multiples of <span class="in">`interval`</span> (default one hour)</span>
+<span id="cb12-372"><a href="#cb12-372" aria-hidden="true" tabindex="-1"></a>after <span class="in">`2000-01-01 00:00`</span>: any positive <span class="in">`timedelta`</span> is accepted, and the</span>
+<span id="cb12-373"><a href="#cb12-373" aria-hidden="true" tabindex="-1"></a>atmosphere's timestep must still divide <span class="in">`interval`</span>. On a boundary the</span>
+<span id="cb12-374"><a href="#cb12-374" aria-hidden="true" tabindex="-1"></a>component takes one step of</span>
+<span id="cb12-375"><a href="#cb12-375" aria-hidden="true" tabindex="-1"></a>length <span class="in">`interval`</span>, on a <span class="in">`build_column_model`</span> the wrapper builds on its first</span>
+<span id="cb12-376"><a href="#cb12-376" aria-hidden="true" tabindex="-1"></a>call. It is forced by the interval means, takes any <span class="in">`prescribed`</span> field at the</span>
+<span id="cb12-377"><a href="#cb12-377" aria-hidden="true" tabindex="-1"></a>middle of the interval, and takes every other input (<span class="in">`surface_temperature`</span>,</span>
+<span id="cb12-378"><a href="#cb12-378" aria-hidden="true" tabindex="-1"></a><span class="in">`deep_ocean_temperature`</span>, <span class="in">`surface_air_pressure`</span>, …) from the state.</span>
+<span id="cb12-379"><a href="#cb12-379" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-380"><a href="#cb12-380" aria-hidden="true" tabindex="-1"></a>The call returns the component's outputs and diagnostics, together with the</span>
+<span id="cb12-381"><a href="#cb12-381" aria-hidden="true" tabindex="-1"></a>mean forcing of the last step (<span class="in">`surface_net_downward_heat_flux`</span>,</span>
+<span id="cb12-382"><a href="#cb12-382" aria-hidden="true" tabindex="-1"></a><span class="in">`surface_downward_eastward_stress`</span>, <span class="in">`surface_downward_northward_stress`</span>). On</span>
+<span id="cb12-383"><a href="#cb12-383" aria-hidden="true" tabindex="-1"></a>cells whose <span class="in">`area_type`</span> is not <span class="in">`area_type`</span> (default <span class="in">`"sea"`</span>), for example land</span>
+<span id="cb12-384"><a href="#cb12-384" aria-hidden="true" tabindex="-1"></a>and land ice written by other components, the values are copied unchanged from</span>
+<span id="cb12-385"><a href="#cb12-385" aria-hidden="true" tabindex="-1"></a>the state, NaNs included; a field the state does not have is 0 there. The</span>
+<span id="cb12-386"><a href="#cb12-386" aria-hidden="true" tabindex="-1"></a>component sees zero forcing on those cells, so land values never reach the</span>
+<span id="cb12-387"><a href="#cb12-387" aria-hidden="true" tabindex="-1"></a>ocean. Between boundaries the call returns the last step's values.</span>
+<span id="cb12-388"><a href="#cb12-388" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-389"><a href="#cb12-389" aria-hidden="true" tabindex="-1"></a>With these fields the ocean's energy budget closes to round-off on every step:</span>
+<span id="cb12-390"><a href="#cb12-390" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-391"><a href="#cb12-391" aria-hidden="true" tabindex="-1"></a>$$</span>
+<span id="cb12-392"><a href="#cb12-392" aria-hidden="true" tabindex="-1"></a>\sum_{\text{sea}} A\,\rho c\,(H_s \Delta T_s + H_d \Delta T_d)</span>
+<span id="cb12-393"><a href="#cb12-393" aria-hidden="true" tabindex="-1"></a>  = \Delta t \sum_{\text{sea}} A\,\big(F_{\text{net}} + F_{\text{floor}}\big),</span>
+<span id="cb12-394"><a href="#cb12-394" aria-hidden="true" tabindex="-1"></a>$$</span>
+<span id="cb12-395"><a href="#cb12-395" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-396"><a href="#cb12-396" aria-hidden="true" tabindex="-1"></a>where $F_{\text{net}}$ is the returned <span class="in">`surface_net_downward_heat_flux`</span> and</span>
+<span id="cb12-397"><a href="#cb12-397" aria-hidden="true" tabindex="-1"></a>$F_{\text{floor}}$ is <span class="in">`ocean_freezing_floor_heat_flux`</span>. In words: the transports</span>
+<span id="cb12-398"><a href="#cb12-398" aria-hidden="true" tabindex="-1"></a>only move heat between sea cells, so the ocean gains exactly what the</span>
+<span id="cb12-399"><a href="#cb12-399" aria-hidden="true" tabindex="-1"></a>atmosphere and the freezing floor put in.</span>
+<span id="cb12-400"><a href="#cb12-400" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-401"><a href="#cb12-401" aria-hidden="true" tabindex="-1"></a>**First call.** In a fresh run the first call may come before the atmosphere</span>
+<span id="cb12-402"><a href="#cb12-402" aria-hidden="true" tabindex="-1"></a>has produced any surface flux. If a forcing field is missing from the state,</span>
+<span id="cb12-403"><a href="#cb12-403" aria-hidden="true" tabindex="-1"></a>or every radiative flux is exactly 0, the call adds nothing and does not step.</span>
+<span id="cb12-404"><a href="#cb12-404" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-405"><a href="#cb12-405" aria-hidden="true" tabindex="-1"></a>**Restart.** The ocean's prognostic fields live in the atmosphere's state, so</span>
+<span id="cb12-406"><a href="#cb12-406" aria-hidden="true" tabindex="-1"></a>the only thing a checkpoint can lose is the running sum. On a boundary that sum</span>
+<span id="cb12-407"><a href="#cb12-407" aria-hidden="true" tabindex="-1"></a>is empty, and <span class="in">`ocean.state_on_boundary()`</span> returns <span class="in">`True`</span>. A driver checks this</span>
+<span id="cb12-408"><a href="#cb12-408" aria-hidden="true" tabindex="-1"></a>before writing a checkpoint; a wrapper built fresh on the restored state then</span>
+<span id="cb12-409"><a href="#cb12-409" aria-hidden="true" tabindex="-1"></a>continues bit for bit.</span>
+<span id="cb12-410"><a href="#cb12-410" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-411"><a href="#cb12-411" aria-hidden="true" tabindex="-1"></a>**Prescribed fields.** <span class="in">`MonthlyClimatology(path, variable, field_name, units)`</span></span>
+<span id="cb12-412"><a href="#cb12-412" aria-hidden="true" tabindex="-1"></a>reads a netCDF variable with dims <span class="in">`(month, lat, lon)`</span>, 12 months on the model</span>
+<span id="cb12-413"><a href="#cb12-413" aria-hidden="true" tabindex="-1"></a>grid (it raises <span class="in">`ValueError`</span> on another grid), and converts the file's <span class="in">`units`</span></span>
+<span id="cb12-414"><a href="#cb12-414" aria-hidden="true" tabindex="-1"></a>attribute to <span class="in">`units`</span>. It interpolates in time with <span class="in">`DataOcean`</span>'s mid-month</span>
+<span id="cb12-415"><a href="#cb12-415" aria-hidden="true" tabindex="-1"></a>method: a curve linear between mid-month values, solved for so that its mean</span>
+<span id="cb12-416"><a href="#cb12-416" aria-hidden="true" tabindex="-1"></a>over each month is the file's value. Unlike <span class="in">`DataOcean`</span>, it solves with the</span>
+<span id="cb12-417"><a href="#cb12-417" aria-hidden="true" tabindex="-1"></a>calendar's month lengths, so the monthly means are kept exactly in a 365-day</span>
+<span id="cb12-418"><a href="#cb12-418" aria-hidden="true" tabindex="-1"></a>year, and the curve runs continuously from December into January.</span>
+<span id="cb12-419"><a href="#cb12-419" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-420"><a href="#cb12-420" aria-hidden="true" tabindex="-1"></a><span class="fu">### Coupling every surface</span></span>
+<span id="cb12-421"><a href="#cb12-421" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-422"><a href="#cb12-422" aria-hidden="true" tabindex="-1"></a>Given a list of <span class="in">`Surface`</span>s instead of one component, <span class="in">`CoupledSurface`</span> owns every</span>
+<span id="cb12-423"><a href="#cb12-423" aria-hidden="true" tabindex="-1"></a>surface of a run: ocean, land and land ice, each on its own cells. This is an</span>
+<span id="cb12-424"><a href="#cb12-424" aria-hidden="true" tabindex="-1"></a>Earth with observed SST:</span>
+<span id="cb12-425"><a href="#cb12-425" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-426"><a href="#cb12-426" aria-hidden="true" tabindex="-1"></a><span class="in">``` python</span></span>
+<span id="cb12-427"><a href="#cb12-427" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> datetime <span class="im">import</span> timedelta</span>
+<span id="cb12-428"><a href="#cb12-428" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-429"><a href="#cb12-429" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> numpy <span class="im">as</span> np</span>
+<span id="cb12-430"><a href="#cb12-430" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> climt</span>
+<span id="cb12-431"><a href="#cb12-431" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> climt <span class="im">import</span> (BucketHydrology, CodronOcean, CoupledSurface, DataOcean,</span>
+<span id="cb12-432"><a href="#cb12-432" aria-hidden="true" tabindex="-1"></a>                   LandIceSurface, SecondBEST, Surface)</span>
+<span id="cb12-433"><a href="#cb12-433" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> sympl <span class="im">import</span> get_constant</span>
+<span id="cb12-434"><a href="#cb12-434" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-435"><a href="#cb12-435" aria-hidden="true" tabindex="-1"></a>hour <span class="op">=</span> timedelta(hours<span class="op">=</span><span class="dv">1</span>)</span>
+<span id="cb12-436"><a href="#cb12-436" aria-hidden="true" tabindex="-1"></a>land <span class="op">=</span> Surface(BucketHydrology(), where<span class="op">=</span><span class="st">"land"</span>, fluxes<span class="op">=</span><span class="st">"model"</span>)</span>
+<span id="cb12-437"><a href="#cb12-437" aria-hidden="true" tabindex="-1"></a>land_ice <span class="op">=</span> Surface(LandIceSurface(), where<span class="op">=</span><span class="st">"land_ice"</span>)</span>
+<span id="cb12-438"><a href="#cb12-438" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-439"><a href="#cb12-439" aria-hidden="true" tabindex="-1"></a><span class="co"># AMIP Earth: observed SST, bucket land, ice sheets.</span></span>
+<span id="cb12-440"><a href="#cb12-440" aria-hidden="true" tabindex="-1"></a>surface <span class="op">=</span> CoupledSurface([Surface(DataOcean(sst), where<span class="op">=</span><span class="st">"sea"</span>), land, land_ice])</span>
+<span id="cb12-441"><a href="#cb12-441" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb12-442"><a href="#cb12-442" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-443"><a href="#cb12-443" aria-hidden="true" tabindex="-1"></a><span class="in">`where`</span> gives the cells a model owns: an <span class="in">`area_type`</span>, a tuple of them, a boolean</span>
+<span id="cb12-444"><a href="#cb12-444" aria-hidden="true" tabindex="-1"></a>array, or a function of the state that returns one. Every cell needs exactly one</span>
+<span id="cb12-445"><a href="#cb12-445" aria-hidden="true" tabindex="-1"></a>owner, else the first call raises <span class="in">`ValueError`</span>. A model steps on every call, or</span>
+<span id="cb12-446"><a href="#cb12-446" aria-hidden="true" tabindex="-1"></a>every <span class="in">`interval`</span> if it has one. Other configurations change only the list:</span>
+<span id="cb12-447"><a href="#cb12-447" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-448"><a href="#cb12-448" aria-hidden="true" tabindex="-1"></a><span class="in">``` python</span></span>
+<span id="cb12-449"><a href="#cb12-449" aria-hidden="true" tabindex="-1"></a>slab <span class="op">=</span> CodronOcean(ekman<span class="op">=</span><span class="va">False</span>, gent_mcwilliams<span class="op">=</span><span class="va">False</span>, diffusion<span class="op">=</span><span class="va">False</span>,</span>
+<span id="cb12-450"><a href="#cb12-450" aria-hidden="true" tabindex="-1"></a>                   convective_adjustment<span class="op">=</span><span class="va">False</span>)</span>
+<span id="cb12-451"><a href="#cb12-451" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-452"><a href="#cb12-452" aria-hidden="true" tabindex="-1"></a><span class="co"># Aquaplanet: a slab ocean everywhere.</span></span>
+<span id="cb12-453"><a href="#cb12-453" aria-hidden="true" tabindex="-1"></a>surface <span class="op">=</span> CoupledSurface([Surface(slab, where<span class="op">=</span><span class="st">"sea"</span>, interval<span class="op">=</span>hour)])</span>
+<span id="cb12-454"><a href="#cb12-454" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-455"><a href="#cb12-455" aria-hidden="true" tabindex="-1"></a><span class="co"># Earth with a two-layer ocean.</span></span>
+<span id="cb12-456"><a href="#cb12-456" aria-hidden="true" tabindex="-1"></a>surface <span class="op">=</span> CoupledSurface([Surface(CodronOcean(), where<span class="op">=</span><span class="st">"sea"</span>, interval<span class="op">=</span>hour),</span>
+<span id="cb12-457"><a href="#cb12-457" aria-hidden="true" tabindex="-1"></a>                          land, land_ice])</span>
+<span id="cb12-458"><a href="#cb12-458" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-459"><a href="#cb12-459" aria-hidden="true" tabindex="-1"></a><span class="co"># The two-layer ocean in one basin, a slab in the rest of the sea.</span></span>
+<span id="cb12-460"><a href="#cb12-460" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> sea(state):</span>
+<span id="cb12-461"><a href="#cb12-461" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> np.asarray(state[<span class="st">"area_type"</span>].values).astype(<span class="bu">str</span>) <span class="op">==</span> <span class="st">"sea"</span></span>
+<span id="cb12-462"><a href="#cb12-462" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-463"><a href="#cb12-463" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> basin(state):</span>
+<span id="cb12-464"><a href="#cb12-464" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> sea(state) <span class="op">&amp;</span> (state[<span class="st">"longitude"</span>].values <span class="op">&lt;</span> <span class="fl">180.0</span>)</span>
+<span id="cb12-465"><a href="#cb12-465" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-466"><a href="#cb12-466" aria-hidden="true" tabindex="-1"></a>surface <span class="op">=</span> CoupledSurface([</span>
+<span id="cb12-467"><a href="#cb12-467" aria-hidden="true" tabindex="-1"></a>    Surface(CodronOcean(), where<span class="op">=</span>basin, interval<span class="op">=</span>hour, name<span class="op">=</span><span class="st">"basin"</span>),</span>
+<span id="cb12-468"><a href="#cb12-468" aria-hidden="true" tabindex="-1"></a>    Surface(slab, where<span class="op">=</span><span class="kw">lambda</span> state: sea(state) <span class="op">&amp;</span> <span class="op">~</span>basin(state), interval<span class="op">=</span>hour,</span>
+<span id="cb12-469"><a href="#cb12-469" aria-hidden="true" tabindex="-1"></a>            name<span class="op">=</span><span class="st">"rest"</span>),</span>
+<span id="cb12-470"><a href="#cb12-470" aria-hidden="true" tabindex="-1"></a>    land, land_ice])</span>
+<span id="cb12-471"><a href="#cb12-471" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-472"><a href="#cb12-472" aria-hidden="true" tabindex="-1"></a><span class="co"># A land model with its own drag coefficients and fluxes.</span></span>
+<span id="cb12-473"><a href="#cb12-473" aria-hidden="true" tabindex="-1"></a>surface <span class="op">=</span> CoupledSurface([Surface(slab, where<span class="op">=</span><span class="st">"sea"</span>, interval<span class="op">=</span>hour),</span>
+<span id="cb12-474"><a href="#cb12-474" aria-hidden="true" tabindex="-1"></a>                          Surface(SecondBEST(), where<span class="op">=</span><span class="st">"land"</span>, fluxes<span class="op">=</span><span class="st">"model"</span>),</span>
+<span id="cb12-475"><a href="#cb12-475" aria-hidden="true" tabindex="-1"></a>                          land_ice])</span>
+<span id="cb12-476"><a href="#cb12-476" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-477"><a href="#cb12-477" aria-hidden="true" tabindex="-1"></a><span class="co"># Sea ice over the ocean, in the same cells (ThicknessDistributionSeaIce, see the</span></span>
+<span id="cb12-478"><a href="#cb12-478" aria-hidden="true" tabindex="-1"></a><span class="co"># sea-ice page; the ocean then needs minimum_temperature=None).</span></span>
+<span id="cb12-479"><a href="#cb12-479" aria-hidden="true" tabindex="-1"></a>surface <span class="op">=</span> CoupledSurface([</span>
+<span id="cb12-480"><a href="#cb12-480" aria-hidden="true" tabindex="-1"></a>    Surface(CodronOcean(), where<span class="op">=</span><span class="st">"sea"</span>, interval<span class="op">=</span>hour, name<span class="op">=</span><span class="st">"ocean"</span>),</span>
+<span id="cb12-481"><a href="#cb12-481" aria-hidden="true" tabindex="-1"></a>    Surface(ice, where<span class="op">=</span><span class="st">"sea"</span>, over<span class="op">=</span><span class="st">"ocean"</span>, name<span class="op">=</span><span class="st">"ice"</span>),</span>
+<span id="cb12-482"><a href="#cb12-482" aria-hidden="true" tabindex="-1"></a>    land, land_ice])</span>
+<span id="cb12-483"><a href="#cb12-483" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb12-484"><a href="#cb12-484" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-485"><a href="#cb12-485" aria-hidden="true" tabindex="-1"></a>An aquaplanet whose boundary layer computes the fluxes itself</span>
+<span id="cb12-486"><a href="#cb12-486" aria-hidden="true" tabindex="-1"></a>(<span class="in">`SimpleBoundaryLayer(surface_fluxes="bulk")`</span>) keeps the one-component form of</span>
+<span id="cb12-487"><a href="#cb12-487" aria-hidden="true" tabindex="-1"></a>the last section.</span>
+<span id="cb12-488"><a href="#cb12-488" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-489"><a href="#cb12-489" aria-hidden="true" tabindex="-1"></a>The loop is the one above, with one <span class="in">`prime`</span> call before it:</span>
+<span id="cb12-490"><a href="#cb12-490" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-491"><a href="#cb12-491" aria-hidden="true" tabindex="-1"></a><span class="in">``` python</span></span>
+<span id="cb12-492"><a href="#cb12-492" aria-hidden="true" tabindex="-1"></a>state.update(surface.prime(state, recompute<span class="op">=</span><span class="va">True</span>))   <span class="co"># a restart: surface.prime(state)</span></span>
+<span id="cb12-493"><a href="#cb12-493" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> step <span class="kw">in</span> <span class="bu">range</span>(n_steps):</span>
+<span id="cb12-494"><a href="#cb12-494" aria-hidden="true" tabindex="-1"></a>    diagnostics, state <span class="op">=</span> dycore(state, dt)</span>
+<span id="cb12-495"><a href="#cb12-495" aria-hidden="true" tabindex="-1"></a>    state.update(diagnostics)</span>
+<span id="cb12-496"><a href="#cb12-496" aria-hidden="true" tabindex="-1"></a>    state[<span class="st">"time"</span>] <span class="op">=</span> state[<span class="st">"time"</span>] <span class="op">+</span> dt</span>
+<span id="cb12-497"><a href="#cb12-497" aria-hidden="true" tabindex="-1"></a>    state.update(surface(state))</span>
+<span id="cb12-498"><a href="#cb12-498" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb12-499"><a href="#cb12-499" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-500"><a href="#cb12-500" aria-hidden="true" tabindex="-1"></a>**Fluxes.** Each call computes the sensible and latent heat fluxes from the</span>
+<span id="cb12-501"><a href="#cb12-501" aria-hidden="true" tabindex="-1"></a>atmosphere just computed and the surface temperature before the step. It steps</span>
+<span id="cb12-502"><a href="#cb12-502" aria-hidden="true" tabindex="-1"></a>the surface models with them and returns them in the state. Use</span>
+<span id="cb12-503"><a href="#cb12-503" aria-hidden="true" tabindex="-1"></a><span class="in">`SimpleBoundaryLayer(surface_fluxes="external")`</span>, which applies them to the</span>
+<span id="cb12-504"><a href="#cb12-504" aria-hidden="true" tabindex="-1"></a>atmosphere over the next step. The surfaces then gain exactly the heat the</span>
+<span id="cb12-505"><a href="#cb12-505" aria-hidden="true" tabindex="-1"></a>atmosphere loses through these fluxes. Nothing else in the run may compute</span>
+<span id="cb12-506"><a href="#cb12-506" aria-hidden="true" tabindex="-1"></a>surface fluxes or <span class="in">`surface_specific_humidity`</span>, so <span class="in">`BucketHydrology`</span> and</span>
+<span id="cb12-507"><a href="#cb12-507" aria-hidden="true" tabindex="-1"></a><span class="in">`SurfaceSpecificHumidity`</span> do not go in the dycore's component list. <span class="in">`fluxes`</span></span>
+<span id="cb12-508"><a href="#cb12-508" aria-hidden="true" tabindex="-1"></a>says where a surface's fluxes come from:</span>
+<span id="cb12-509"><a href="#cb12-509" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-510"><a href="#cb12-510" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`fluxes`</span> <span class="pp">|</span> Source <span class="pp">|</span></span>
+<span id="cb12-511"><a href="#cb12-511" aria-hidden="true" tabindex="-1"></a><span class="pp">|---|---|</span></span>
+<span id="cb12-512"><a href="#cb12-512" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`"bulk"`</span> (default) <span class="pp">|</span> the bulk formula, with evaporation at the potential rate <span class="pp">|</span></span>
+<span id="cb12-513"><a href="#cb12-513" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`"model"`</span> <span class="pp">|</span> the model's own, as <span class="in">`BucketHydrology`</span> and <span class="in">`SecondBEST`</span> report them <span class="pp">|</span></span>
+<span id="cb12-514"><a href="#cb12-514" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`"state"`</span> <span class="pp">|</span> the values already in the state <span class="pp">|</span></span>
+<span id="cb12-515"><a href="#cb12-515" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-516"><a href="#cb12-516" aria-hidden="true" tabindex="-1"></a><span class="in">`BucketHydrology`</span> reads the registry's latent heat of vaporization, the one the</span>
+<span id="cb12-517"><a href="#cb12-517" aria-hidden="true" tabindex="-1"></a>boundary layer uses, so the water leaving the soil is the water the atmosphere</span>
+<span id="cb12-518"><a href="#cb12-518" aria-hidden="true" tabindex="-1"></a>gets.</span>
+<span id="cb12-519"><a href="#cb12-519" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-520"><a href="#cb12-520" aria-hidden="true" tabindex="-1"></a>**Starting a run.** <span class="in">`prime`</span> steps no model. In a fresh run</span>
+<span id="cb12-521"><a href="#cb12-521" aria-hidden="true" tabindex="-1"></a>(<span class="in">`recompute=True`</span>) it sets <span class="in">`DataOcean`</span>'s first SST and computes the fluxes the</span>
+<span id="cb12-522"><a href="#cb12-522" aria-hidden="true" tabindex="-1"></a>first atmosphere step needs. The land fluxes start at the state's values,</span>
+<span id="cb12-523"><a href="#cb12-523" aria-hidden="true" tabindex="-1"></a>because only a step of the land model gives them. In a restart it returns the</span>
+<span id="cb12-524"><a href="#cb12-524" aria-hidden="true" tabindex="-1"></a>saved fluxes unchanged. <span class="in">`LandIceSurface`</span> needs fields that</span>
+<span id="cb12-525"><a href="#cb12-525" aria-hidden="true" tabindex="-1"></a><span class="in">`get_default_state`</span> cannot make. Add them to a fresh state after setting</span>
+<span id="cb12-526"><a href="#cb12-526" aria-hidden="true" tabindex="-1"></a><span class="in">`area_type`</span>, and before <span class="in">`prime`</span>:</span>
+<span id="cb12-527"><a href="#cb12-527" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-528"><a href="#cb12-528" aria-hidden="true" tabindex="-1"></a><span class="in">``` python</span></span>
+<span id="cb12-529"><a href="#cb12-529" aria-hidden="true" tabindex="-1"></a>state.update(LandIceSurface().initial_fields(state))</span>
+<span id="cb12-530"><a href="#cb12-530" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb12-531"><a href="#cb12-531" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-532"><a href="#cb12-532" aria-hidden="true" tabindex="-1"></a>This fills every <span class="in">`land_ice`</span> cell. If the surface's <span class="in">`where`</span> is a mask that leaves</span>
+<span id="cb12-533"><a href="#cb12-533" aria-hidden="true" tabindex="-1"></a>some of them out, give <span class="in">`initial_fields`</span> a copy of the state whose <span class="in">`area_type`</span> is</span>
+<span id="cb12-534"><a href="#cb12-534" aria-hidden="true" tabindex="-1"></a><span class="in">`"none"`</span> on those cells.</span>
+<span id="cb12-535"><a href="#cb12-535" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-536"><a href="#cb12-536" aria-hidden="true" tabindex="-1"></a><span class="in">`LandIceSurface`</span> also sets RRTMG's four surface albedos on its cells. For a run</span>
+<span id="cb12-537"><a href="#cb12-537" aria-hidden="true" tabindex="-1"></a>without RRTMG, build it with <span class="in">`albedo_names=()`</span>.</span>
+<span id="cb12-538"><a href="#cb12-538" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-539"><a href="#cb12-539" aria-hidden="true" tabindex="-1"></a>**Checks.** <span class="in">`surface.interface_residual`</span> (W m⁻²) is the heat the models were</span>
+<span id="cb12-540"><a href="#cb12-540" aria-hidden="true" tabindex="-1"></a>forced with less the heat in the returned fluxes. <span class="in">`surface.last_closure`</span> is a</span>
+<span id="cb12-541"><a href="#cb12-541" aria-hidden="true" tabindex="-1"></a>dict with each two-layer ocean's heat-budget residual over its last step, and</span>
+<span id="cb12-542"><a href="#cb12-542" aria-hidden="true" tabindex="-1"></a><span class="in">`None`</span> for other models. Both are 0 up to round-off. For a surface with</span>
+<span id="cb12-543"><a href="#cb12-543" aria-hidden="true" tabindex="-1"></a><span class="in">`fluxes="model"`</span>, both sides of <span class="in">`interface_residual`</span> come from the fluxes the</span>
+<span id="cb12-544"><a href="#cb12-544" aria-hidden="true" tabindex="-1"></a>model reports, so it can't detect a model that reports one flux and steps on</span>
+<span id="cb12-545"><a href="#cb12-545" aria-hidden="true" tabindex="-1"></a>another. As with one component, save a checkpoint only when <span class="in">`surface.state_on_boundary()`</span> is true.</span>
+<span id="cb12-546"><a href="#cb12-546" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-547"><a href="#cb12-547" aria-hidden="true" tabindex="-1"></a>**One surface over another.** With <span class="in">`over`</span>, the upper model takes the</span>
+<span id="cb12-548"><a href="#cb12-548" aria-hidden="true" tabindex="-1"></a>atmosphere's fluxes and must report the heat it passes down,</span>
+<span id="cb12-549"><a href="#cb12-549" aria-hidden="true" tabindex="-1"></a><span class="in">`heat_flux_into_surface_below`</span>. That is the forcing of the model below. The</span>
+<span id="cb12-550"><a href="#cb12-550" aria-hidden="true" tabindex="-1"></a>upper model writes <span class="in">`surface_temperature`</span>, and the ocean keeps its own in</span>
+<span id="cb12-551"><a href="#cb12-551" aria-hidden="true" tabindex="-1"></a><span class="in">`sea_surface_temperature`</span>, which a fresh state must hold. The docstring of</span>
+<span id="cb12-552"><a href="#cb12-552" aria-hidden="true" tabindex="-1"></a><span class="in">`Surface`</span> describes the other fields an ice model can pass.</span>
+<span id="cb12-553"><a href="#cb12-553" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-554"><a href="#cb12-554" aria-hidden="true" tabindex="-1"></a><span class="co">[</span><span class="ot">`examples/simcloud_test/amip_runs.py`</span><span class="co">](https://github.com/CliMT/climt/blob/develop/examples/simcloud_test/amip_runs.py)</span></span>
+<span id="cb12-555"><a href="#cb12-555" aria-hidden="true" tabindex="-1"></a>is a complete Earth run on this form.</span>
+<span id="cb12-556"><a href="#cb12-556" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-557"><a href="#cb12-557" aria-hidden="true" tabindex="-1"></a><span class="fu">## Where the papers and the Fortran disagree</span></span>
+<span id="cb12-558"><a href="#cb12-558" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-559"><a href="#cb12-559" aria-hidden="true" tabindex="-1"></a>The implementation follows the Generic-PCM Fortran (rev. 3423,</span>
+<span id="cb12-560"><a href="#cb12-560" aria-hidden="true" tabindex="-1"></a><span class="in">`slab_heat_transp_mod.F90`</span> and <span class="in">`ocean_slab_mod.F90`</span>) where it differs from the</span>
+<span id="cb12-561"><a href="#cb12-561" aria-hidden="true" tabindex="-1"></a>papers:</span>
+<span id="cb12-562"><a href="#cb12-562" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-563"><a href="#cb12-563" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**Convective adjustment.** Bhatnagar et al. (2026, Eqs. 6–7) give the</span>
+<span id="cb12-564"><a href="#cb12-564" aria-hidden="true" tabindex="-1"></a>  convective flux the same sign in both layers. The code mixes the two layers</span>
+<span id="cb12-565"><a href="#cb12-565" aria-hidden="true" tabindex="-1"></a>  to their heat-weighted mean, which conserves energy; that is what</span>
+<span id="cb12-566"><a href="#cb12-566" aria-hidden="true" tabindex="-1"></a>  <span class="in">`CodronOcean`</span> does.</span>
+<span id="cb12-567"><a href="#cb12-567" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**Diffusion sign.** Codron (2012, Eq. 7) prints the diffusion term as</span>
+<span id="cb12-568"><a href="#cb12-568" aria-hidden="true" tabindex="-1"></a>  $-D\nabla^2 T_s$. The code diffuses down the gradient, $+D\nabla^2 T$.</span>
+<span id="cb12-569"><a href="#cb12-569" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**GM diffusivity.** The code's default $\kappa$ is 1000 m² s⁻¹; Case 7b uses</span>
+<span id="cb12-570"><a href="#cb12-570" aria-hidden="true" tabindex="-1"></a>  2000 m² s⁻¹, which is <span class="in">`CodronOcean`</span>'s default.</span>
+<span id="cb12-571"><a href="#cb12-571" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**GM vertical scale.** The slope uses a fixed $L_{\text{gm}} = 500$ m,</span>
+<span id="cb12-572"><a href="#cb12-572" aria-hidden="true" tabindex="-1"></a>  although the layer centres are 100 m apart with the default depths.</span>
+<span id="cb12-573"><a href="#cb12-573" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**Diffusivity normalisation.** The code scales $D$ by</span>
+<span id="cb12-574"><a href="#cb12-574" aria-hidden="true" tabindex="-1"></a>  $50\ \text{m}/(H_s + H_d)$, so the paper's $D = 8000$ m² s⁻¹ acts as</span>
+<span id="cb12-575"><a href="#cb12-575" aria-hidden="true" tabindex="-1"></a>  2000 m² s⁻¹.</span>
+<span id="cb12-576"><a href="#cb12-576" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**Equatorial closure.** The paper describes the curl-driven flux as</span>
+<span id="cb12-577"><a href="#cb12-577" aria-hidden="true" tabindex="-1"></a>  replacing the frictional flux near the equator. In the code the frictional</span>
+<span id="cb12-578"><a href="#cb12-578" aria-hidden="true" tabindex="-1"></a>  term $w\,\tau_y/\varepsilon$ keeps its full weight there in both modes.</span>
+<span id="cb12-579"><a href="#cb12-579" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-580"><a href="#cb12-580" aria-hidden="true" tabindex="-1"></a><span class="fu">## Limitations</span></span>
+<span id="cb12-581"><a href="#cb12-581" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-582"><a href="#cb12-582" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**No sea ice.** Open water does not freeze; <span class="in">`minimum_temperature`</span> only</span>
+<span id="cb12-583"><a href="#cb12-583" aria-hidden="true" tabindex="-1"></a>  clips the temperature and books the heat it adds. Cells marked <span class="in">`sea_ice`</span> are</span>
+<span id="cb12-584"><a href="#cb12-584" aria-hidden="true" tabindex="-1"></a>  left to the sea-ice components and close their faces.</span>
+<span id="cb12-585"><a href="#cb12-585" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**Density depends on temperature only.** There is no salinity, so the GM</span>
+<span id="cb12-586"><a href="#cb12-586" aria-hidden="true" tabindex="-1"></a>  slope and the convective criterion use temperature.</span>
+<span id="cb12-587"><a href="#cb12-587" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**The Sverdrup term is an equatorial closure.** On an aquaplanet there is no</span>
+<span id="cb12-588"><a href="#cb12-588" aria-hidden="true" tabindex="-1"></a>  western boundary to close the gyre, so the curl-driven flux acts only as a</span>
+<span id="cb12-589"><a href="#cb12-589" aria-hidden="true" tabindex="-1"></a>  way to bring $M_y$ smoothly through the equator, not as Sverdrup dynamics.</span>
+<span id="cb12-590"><a href="#cb12-590" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**Hard-coded scales.** The 500 m GM vertical scale and the 50 m diffusivity</span>
+<span id="cb12-591"><a href="#cb12-591" aria-hidden="true" tabindex="-1"></a>  reference depth come from the Fortran. Changing $H_s$ or $H_d$ changes the</span>
+<span id="cb12-592"><a href="#cb12-592" aria-hidden="true" tabindex="-1"></a>  effective diffusivity through $L_{\text{ref}}/(H_s + H_d)$ but leaves</span>
+<span id="cb12-593"><a href="#cb12-593" aria-hidden="true" tabindex="-1"></a>  $L_{\text{gm}}$ alone.</span>
+<span id="cb12-594"><a href="#cb12-594" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**No `Scenarios`.** The ocean couples neighbouring columns, so</span>
+<span id="cb12-595"><a href="#cb12-595" aria-hidden="true" tabindex="-1"></a>  <span class="in">`build_column_model`</span> refuses it when given independent scenario columns.</span>
+<span id="cb12-596"><a href="#cb12-596" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-597"><a href="#cb12-597" aria-hidden="true" tabindex="-1"></a><span class="fu">## References</span></span>
+<span id="cb12-598"><a href="#cb12-598" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-599"><a href="#cb12-599" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>Codron, F. (2012). Ekman heat transport for slab oceans. *Climate Dynamics*,</span>
+<span id="cb12-600"><a href="#cb12-600" aria-hidden="true" tabindex="-1"></a>  38, 379–389. <span class="ot">&lt;https://doi.org/10.1007/s00382-011-1031-3&gt;</span></span>
+<span id="cb12-601"><a href="#cb12-601" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>Bhatnagar, S., Codron, F., Millour, E., Bolmont, E., Brunetti, M.,</span>
+<span id="cb12-602"><a href="#cb12-602" aria-hidden="true" tabindex="-1"></a>  Kasparian, J., Turbet, M. and Chaverot, G. (2026). A fast and physically</span>
+<span id="cb12-603"><a href="#cb12-603" aria-hidden="true" tabindex="-1"></a>  grounded ocean model for GCMs: the Dynamical Slab Ocean Model of the</span>
+<span id="cb12-604"><a href="#cb12-604" aria-hidden="true" tabindex="-1"></a>  Generic-PCM (rev. 3423). *Geoscientific Model Development*, 19, 3285–3316.</span>
+<span id="cb12-605"><a href="#cb12-605" aria-hidden="true" tabindex="-1"></a>  <span class="ot">&lt;https://doi.org/10.5194/gmd-19-3285-2026&gt;</span></span>
+<span id="cb12-606"><a href="#cb12-606" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-607"><a href="#cb12-607" aria-hidden="true" tabindex="-1"></a><span class="fu">## Source</span></span>
+<span id="cb12-608"><a href="#cb12-608" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-609"><a href="#cb12-609" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>Component: <span class="co">[</span><span class="ot">`climt/_components/codron_ocean/component.py`</span><span class="co">](https://github.com/CliMT/climt/blob/develop/climt/_components/codron_ocean/component.py)</span></span>
+<span id="cb12-610"><a href="#cb12-610" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>NumPy and JAX kernels: <span class="co">[</span><span class="ot">`kernels.py`</span><span class="co">](https://github.com/CliMT/climt/blob/develop/climt/_components/codron_ocean/kernels.py)</span>, <span class="co">[</span><span class="ot">`kernels_jax.py`</span><span class="co">](https://github.com/CliMT/climt/blob/develop/climt/_components/codron_ocean/kernels_jax.py)</span></span>
+<span id="cb12-611"><a href="#cb12-611" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>Grid geometry: <span class="co">[</span><span class="ot">`geometry.py`</span><span class="co">](https://github.com/CliMT/climt/blob/develop/climt/_components/codron_ocean/geometry.py)</span></span>
+<span id="cb12-612"><a href="#cb12-612" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>Coupling accumulator: <span class="co">[</span><span class="ot">`coupling.py`</span><span class="co">](https://github.com/CliMT/climt/blob/develop/climt/_components/codron_ocean/coupling.py)</span></span>
+<span id="cb12-613"><a href="#cb12-613" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>Coupling wrapper and monthly climatology: <span class="co">[</span><span class="ot">`coupled_surface.py`</span><span class="co">](https://github.com/CliMT/climt/blob/develop/climt/_components/coupled_surface.py)</span></span>
+<span id="cb12-614"><a href="#cb12-614" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>Coupling every surface: <span class="co">[</span><span class="ot">`surfaces.py`</span><span class="co">](https://github.com/CliMT/climt/blob/develop/climt/_components/surfaces.py)</span></span>
+<span id="cb12-615"><a href="#cb12-615" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>Near-surface diagnostics: <span class="co">[</span><span class="ot">`climt/_components/surface_layer_diagnostics/`</span><span class="co">](https://github.com/CliMT/climt/tree/develop/climt/_components/surface_layer_diagnostics)</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
+</div></div></div></div></div>
+</div> <!-- /content -->
+
+
+
+
+</body></html>

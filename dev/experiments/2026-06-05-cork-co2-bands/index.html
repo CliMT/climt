@@ -8,7 +8,7 @@
 
 <meta name="author" content="Joy Monteiro">
 <meta name="dcterms.date" content="2026-06-05">
-<meta name="description" content="A cork correlated-k table ran 12 K too warm. Chasing down why — and the dead-ends along the way — turned into a lesson in how correlated-k really works, and how it fails.">
+<meta name="description" content="A cork correlated-k table ran 11 K too warm. Chasing down why — and the dead-ends along the way — turned into a lesson in how correlated-k really works, and how it fails.">
 
 <title>What it takes to build a longwave scheme that rivals RRTMG – climt</title>
 <style>
@@ -102,7 +102,7 @@ div.csl-indent {
 <link href="../../site_libs/quarto-html/quarto-syntax-highlighting-40cd9bb16e81c53a65da4d2a95e5b683.css" rel="stylesheet" id="quarto-text-highlighting-styles">
 <script src="../../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../../site_libs/bootstrap/bootstrap-292375ed67d780c217b0233d165e2a8c.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
+<link href="../../site_libs/bootstrap/bootstrap-e2ed4cb165f6bbf640285a7122d6d658.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -272,7 +272,7 @@ window.Quarto = {
 
 <div>
   <div class="description">
-    A cork correlated-k table ran 12 K too warm. Chasing down why — and the dead-ends along the way — turned into a lesson in how correlated-k really works, and how it fails.
+    A cork correlated-k table ran 11 K too warm. Chasing down why — and the dead-ends along the way — turned into a lesson in how correlated-k really works, and how it fails.
   </div>
 </div>
 
@@ -322,13 +322,13 @@ window.Quarto = {
 <tbody>
 <tr class="odd">
 <td>surface temperature</td>
-<td><strong>+11.9 K warmer</strong></td>
+<td><strong>+10.5 K warmer</strong></td>
 <td>runaway</td>
 </tr>
 <tr class="even">
 <td>surface humidity</td>
-<td>6.49 g/kg</td>
-<td>vs 2.07 (≈3× too moist)</td>
+<td>5.58 g/kg</td>
+<td>vs 2.05 (≈3× too moist)</td>
 </tr>
 <tr class="odd">
 <td>tropopause (θ-curvature)</td>
@@ -337,7 +337,7 @@ window.Quarto = {
 </tr>
 </tbody>
 </table>
-<p>A +12 K surface bias with a humidity runaway is not a tuning problem; it is a <em>the scheme is wrong</em> problem. The detective question for the rest of this post: <strong>is it the line data, or the scheme?</strong></p>
+<p>A +11 K surface bias with a humidity runaway is not a tuning problem; it is a <em>the scheme is wrong</em> problem. The detective question for the rest of this post: <strong>is it the line data, or the scheme?</strong></p>
 </section>
 <section id="a-primer-the-k-distribution-and-the-one-assumption-it-rests-on" class="level2">
 <h2 class="anchored" data-anchor-id="a-primer-the-k-distribution-and-the-one-assumption-it-rests-on">2. A primer: the k-distribution, and the one assumption it rests on</h2>
@@ -444,8 +444,8 @@ window.Quarto = {
 <tbody>
 <tr class="odd">
 <td>surface temperature</td>
-<td>+11.9 K</td>
-<td><strong>+2.0 K</strong></td>
+<td>+10.5 K</td>
+<td><strong>+0.7 K</strong></td>
 </tr>
 <tr class="even">
 <td>dry surface temperature</td>
@@ -454,8 +454,8 @@ window.Quarto = {
 </tr>
 <tr class="odd">
 <td>surface humidity</td>
-<td>6.49 vs 2.07 g/kg</td>
-<td>2.38 vs 2.07</td>
+<td>5.58 vs 2.05 g/kg</td>
+<td>2.22 vs 2.05</td>
 </tr>
 <tr class="even">
 <td>tropopause (θ-curvature)</td>
@@ -465,6 +465,19 @@ window.Quarto = {
 </tbody>
 </table>
 <p>The warm runaway is gone, the humidity is sane, and the cork tropopause now sits right on top of RRTMG’s.</p>
+<div class="callout callout-style-default callout-note callout-titled">
+<div class="callout-header d-flex align-content-center">
+<div class="callout-icon-container">
+<i class="callout-icon"></i>
+</div>
+<div class="callout-title-container flex-fill">
+<span class="screen-reader-only">Note</span>Numbers rerun on 21 Dec 2026
+</div>
+</div>
+<div class="callout-body-container callout-body">
+<p>The moist-RCE figure and the numbers in both tables were regenerated after cork began interpolating k geometrically along the H₂O axis (14 Dec 2026). When this post was first written the 4-band column ran +11.9 K warm (6.49 g/kg) and the 14-band column +2.0 K (2.38 g/kg); the tropopause pressures did not move.</p>
+</div>
+</div>
 <div class="callout callout-style-default callout-tip callout-titled">
 <div class="callout-header d-flex align-content-center">
 <div class="callout-icon-container">
@@ -488,7 +501,7 @@ window.Quarto = {
 </div>
 </div>
 <div class="callout-body-container callout-body">
-<p>There’s a trap here worth internalising. A <strong>fixed-profile</strong> single-column comparison reads about +11 W/m² of over-trapping for <em>both</em> the prototype and the shipped 14-band table — it looks like the band work barely helped. Yet the self-adjusting RCE column converges to only ~2 K. The fixed-profile metric <strong>over-states</strong> the error a column that can adjust its own humidity and lapse rate actually incurs. Always match the diagnostic to the question you’re asking.</p>
+<p>There’s a trap here worth internalising. A <strong>fixed-profile</strong> single-column comparison reads about +11 W/m² of over-trapping for <em>both</em> the prototype and the shipped 14-band table — it looks like the band work barely helped. Yet the self-adjusting RCE column converges to within 0.7 K. The fixed-profile metric <strong>over-states</strong> the error a column that can adjust its own humidity and lapse rate actually incurs. Always match the diagnostic to the question you’re asking.</p>
 </div>
 </div>
 </section>
@@ -522,7 +535,7 @@ window.Quarto = {
 <section id="try-it-yourself-the-cork-longwave-discovery" class="level1 quarto-embed-nb-cell">
 <h1>Try it yourself — the cork longwave discovery</h1>
 <p>This notebook reproduces every figure and headline number in the companion post, straight from the regenerated artifacts in <code>_artifacts/</code>. Run it top to bottom in the <code>climt</code> conda environment. Each section mirrors a beat of the post: symptom → k-distribution → culprit → dead-ends → fix → payoff.</p>
-<div id="1f544dd6" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-06-28T01:23:19.566309Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-06-28T01:23:19.566197Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-06-28T01:23:22.259498Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-06-28T01:23:22.259041Z&quot;}}" data-execution_count="1">
+<div id="1f544dd6" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-12-21T05:58:24.338959Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-12-21T05:58:24.338737Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-12-21T05:58:25.587960Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-12-21T05:58:25.587555Z&quot;}}" data-execution_count="1">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb1"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> os, sys</span>
 <span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> numpy <span class="im">as</span> np</span>
 <span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> matplotlib.pyplot <span class="im">as</span> plt</span>
@@ -555,7 +568,7 @@ window.Quarto = {
 <section id="the-symptom-1" class="level2">
 <h2 class="anchored" data-anchor-id="the-symptom-1">1. The symptom</h2>
 <p>The shipped-<em>before</em> 4-band Earth-LW table, run to moist radiative-convective equilibrium against RRTMG, runs away: a much warmer surface, runaway humidity, and a tropopause nowhere near RRTMG’s.</p>
-<div id="556c28db" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-06-28T01:23:22.261300Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-06-28T01:23:22.261112Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-06-28T01:23:22.266438Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-06-28T01:23:22.265681Z&quot;}}" data-execution_count="2">
+<div id="556c28db" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-12-21T05:58:25.589130Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-12-21T05:58:25.589014Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-12-21T05:58:25.592741Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-12-21T05:58:25.592305Z&quot;}}" data-execution_count="2">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb3"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a>before <span class="op">=</span> load_rce(<span class="st">'rce_moist_before.npz'</span>)</span>
 <span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a>rr <span class="op">=</span> <span class="bu">next</span>(l <span class="cf">for</span> l <span class="kw">in</span> before <span class="cf">if</span> l.startswith(<span class="st">'RRTMG'</span>))</span>
 <span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a>cork <span class="op">=</span> <span class="bu">next</span>(l <span class="cf">for</span> l <span class="kw">in</span> before <span class="cf">if</span> l.startswith(<span class="st">'CORK'</span>))</span>
@@ -571,8 +584,8 @@ window.Quarto = {
 <span id="cb3-13"><a href="#cb3-13" aria-hidden="true" tabindex="-1"></a><span class="cf">assert</span> dT <span class="op">&gt;</span> <span class="fl">8.0</span>, dT</span>
 <span id="cb3-14"><a href="#cb3-14" aria-hidden="true" tabindex="-1"></a><span class="cf">assert</span> tp_cork <span class="op">&lt;</span> <span class="fl">100.0</span>, tp_cork   <span class="co"># convection driven absurdly deep vs RRTMG</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-stdout">
-<pre><code>surface warming  CORK - RRTMG : +11.91 K
-q_sfc  CORK 6.49 g/kg   vs RRTMG 2.07 g/kg
+<pre><code>surface warming  CORK - RRTMG : +10.55 K
+q_sfc  CORK 5.58 g/kg   vs RRTMG 2.05 g/kg
 tropopause (theta-curvature)  CORK 23 hPa   vs RRTMG 238 hPa</code></pre>
 </div>
 </div>
@@ -580,7 +593,7 @@ tropopause (theta-curvature)  CORK 23 hPa   vs RRTMG 238 hPa</code></pre>
 <section id="the-k-distribution-and-how-it-fails" class="level2">
 <h2 class="anchored" data-anchor-id="the-k-distribution-and-how-it-fails">2. The k-distribution, and how it fails</h2>
 <p>A correlated-k band replaces the messy absorption spectrum with its <em>sorted</em> values — a smooth <code>k(g)</code>. That is exact for one band of one population. It breaks when a band <strong>lumps two populations</strong> (a transparent window + opaque lines): the sorted curve grows a low-<code>g</code> shelf and a high-<code>g</code> cliff, and one shared set of g-points / Planck weight can’t represent both. The regenerated figure shows exactly that for the 800–1800 cm⁻¹ window band.</p>
-<div id="b714a96b" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-06-28T01:23:22.267709Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-06-28T01:23:22.267604Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-06-28T01:23:22.509234Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-06-28T01:23:22.508744Z&quot;}}" data-execution_count="3">
+<div id="b714a96b" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-12-21T05:58:25.593671Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-12-21T05:58:25.593618Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-12-21T05:58:25.793769Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-12-21T05:58:25.793355Z&quot;}}" data-execution_count="3">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb5"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a>display(Image(os.path.join(ARTIF, <span class="st">'kg_window_band.png'</span>)))</span>
 <span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a><span class="co"># Pure-Python toy (runs live, even under Pyodide): a k-distribution is just the</span></span>
@@ -616,7 +629,7 @@ tropopause (theta-curvature)  CORK 23 hPa   vs RRTMG 238 hPa</code></pre>
 <section id="isolating-the-culprit-1" class="level2">
 <h2 class="anchored" data-anchor-id="isolating-the-culprit-1">3. Isolating the culprit</h2>
 <p>Is the warm bias bad line data, or the scheme? Line-by-line truth (linepyline at the CORK diffusivity angle) matches RRTMG; CORK over-traps. So it’s the <strong>correlated-k scheme</strong>, not the physics input.</p>
-<div id="4e7755b3" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-06-28T01:23:22.510476Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-06-28T01:23:22.510377Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-06-28T01:23:22.689544Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-06-28T01:23:22.688994Z&quot;}}" data-execution_count="4">
+<div id="4e7755b3" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-12-21T05:58:25.794791Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-12-21T05:58:25.794729Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-12-21T05:58:25.869047Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-12-21T05:58:25.868745Z&quot;}}" data-execution_count="4">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb6"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a>fig, axes <span class="op">=</span> plt.subplots(<span class="dv">1</span>, <span class="dv">2</span>, figsize<span class="op">=</span>(<span class="dv">13</span>, <span class="dv">4</span>), sharey<span class="op">=</span><span class="va">True</span>)</span>
 <span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> ax, kind <span class="kw">in</span> <span class="bu">zip</span>(axes, (<span class="st">'moist'</span>, <span class="st">'dry'</span>)):</span>
 <span id="cb6-3"><a href="#cb6-3" aria-hidden="true" tabindex="-1"></a>    d <span class="op">=</span> np.load(os.path.join(ARTIF, <span class="ss">f'lbl_olr_spec_</span><span class="sc">{</span>kind<span class="sc">}</span><span class="ss">.npz'</span>))</span>
@@ -648,8 +661,8 @@ tropopause (theta-curvature)  CORK 23 hPa   vs RRTMG 238 hPa</code></pre>
 </section>
 <section id="the-fix-and-the-payoff" class="level2">
 <h2 class="anchored" data-anchor-id="the-fix-and-the-payoff">5. The fix, and the payoff</h2>
-<p>The 14-band table with a decoupled, log-X-interpolated H₂O continuum co-locates CORK with RRTMG and tames the surface warming from ~+12 K to ~+2 K.</p>
-<div id="4cc678f3" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-06-28T01:23:22.691441Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-06-28T01:23:22.691258Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-06-28T01:23:22.933146Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-06-28T01:23:22.932187Z&quot;}}" data-execution_count="5">
+<p>The 14-band table with a decoupled, log-X-interpolated H₂O continuum co-locates CORK with RRTMG and tames the surface warming from ~+11 K to under 1 K.</p>
+<div id="4cc678f3" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-12-21T05:58:25.870150Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-12-21T05:58:25.870093Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-12-21T05:58:25.996032Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-12-21T05:58:25.995616Z&quot;}}" data-execution_count="5">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb7"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a>after <span class="op">=</span> load_rce(<span class="st">'rce_moist_after.npz'</span>)</span>
 <span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a>fig, axes <span class="op">=</span> plt.subplots(<span class="dv">1</span>, <span class="dv">2</span>, figsize<span class="op">=</span>(<span class="dv">12</span>, <span class="dv">6</span>), sharey<span class="op">=</span><span class="va">True</span>)</span>
 <span id="cb7-3"><a href="#cb7-3" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> ax, cols, title <span class="kw">in</span> ((axes[<span class="dv">0</span>], before, <span class="st">'before: 4-band default'</span>),</span>
@@ -680,19 +693,19 @@ tropopause (theta-curvature)  CORK 23 hPa   vs RRTMG 238 hPa</code></pre>
 </div>
 </div>
 <div class="cell-output cell-output-stdout">
-<pre><code>surface warming CORK-RRTMG:  before +11.9 K  -&gt;  after +2.0 K
+<pre><code>surface warming CORK-RRTMG:  before +10.5 K  -&gt;  after +0.7 K
 after tropopause  CORK 238 hPa  vs RRTMG 238 hPa  (co-located)</code></pre>
 </div>
 </div>
 <section id="which-diagnostic-do-you-trust" class="level3">
 <h3 class="anchored" data-anchor-id="which-diagnostic-do-you-trust">Which diagnostic do you trust?</h3>
-<p>A subtlety worth carrying away: a <em>fixed-profile</em> single-column LBL−CORK comparison reads about +11 W/m² for <strong>both</strong> the prototype and the shipped table — yet the self-adjusting RCE column above converges to only ~2 K. The fixed-profile metric <strong>over-states</strong> the error a column that can adjust its own humidity and lapse rate actually incurs. Trust the diagnostic that matches the question you’re asking.</p>
+<p>A subtlety worth carrying away: a <em>fixed-profile</em> single-column LBL−CORK comparison reads about +11 W/m² for <strong>both</strong> the prototype and the shipped table — yet the self-adjusting RCE column above converges to within 0.7 K. The fixed-profile metric <strong>over-states</strong> the error a column that can adjust its own humidity and lapse rate actually incurs. Trust the diagnostic that matches the question you’re asking.</p>
 </section>
 </section>
 <section id="two-more-things-this-bought-us-1" class="level2">
 <h2 class="anchored" data-anchor-id="two-more-things-this-bought-us-1">6. Two more things this bought us</h2>
 <p><strong>Fast vs faithful.</strong> Making the table faithful made the Python optical-depth / Planck assembly the bottleneck. Compiling the two hot loops with <code>@njit(parallel=True)</code> made the faithful 14-band scheme <em>faster</em> than RRTMG, bit-for-bit. <strong>The free knob.</strong> The same table is CO₂-adjustable 10–10000 ppm via one runtime axis, log-k interpolated — interpolating between nodes is fidelity-free (see <code>scripts/experiments/eval_co2_interp_accuracy.py</code>).</p>
-<div id="21b48fc4" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-06-28T01:23:22.934646Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-06-28T01:23:22.934545Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-06-28T01:23:22.938023Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-06-28T01:23:22.937520Z&quot;}}" data-execution_count="6">
+<div id="21b48fc4" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-12-21T05:58:25.997016Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-12-21T05:58:25.996956Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-12-21T05:58:25.999825Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-12-21T05:58:25.999497Z&quot;}}" data-execution_count="6">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb9"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a>t <span class="op">=</span> np.load(os.path.join(ARTIF, <span class="st">'throughput.npz'</span>))</span>
 <span id="cb9-2"><a href="#cb9-2" aria-hidden="true" tabindex="-1"></a>rr_us, cork_us <span class="op">=</span> <span class="bu">float</span>(t[<span class="st">'rrtmg_us_per_col'</span>]), <span class="bu">float</span>(t[<span class="st">'cork_us_per_col'</span>])</span>
 <span id="cb9-3"><a href="#cb9-3" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="ss">f'throughput @ NCOL=</span><span class="sc">{</span><span class="bu">int</span>(t[<span class="st">"ncol"</span>])<span class="sc">}</span><span class="ss">:  '</span></span>
@@ -701,7 +714,7 @@ after tropopause  CORK 238 hPa  vs RRTMG 238 hPa  (co-located)</code></pre>
 <span id="cb9-6"><a href="#cb9-6" aria-hidden="true" tabindex="-1"></a><span class="co"># The faithful 14-band CORK scheme is faster than RRTMG.</span></span>
 <span id="cb9-7"><a href="#cb9-7" aria-hidden="true" tabindex="-1"></a><span class="cf">assert</span> cork_us <span class="op">&lt;</span> rr_us, (cork_us, rr_us)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-stdout">
-<pre><code>throughput @ NCOL=100:  RRTMG 63.3 us/col   CORK 52.9 us/col   (CORK/RRTMG = 0.84x)</code></pre>
+<pre><code>throughput @ NCOL=100:  RRTMG 91.4 us/col   CORK 73.5 us/col   (CORK/RRTMG = 0.80x)</code></pre>
 </div>
 </div>
 </section>
@@ -1185,7 +1198,7 @@ Parmentier, V., and T. Guillot. 2014. <span>“A Non-Grey Analytical Model for I
   </script><div class="modal fade" id="quarto-embedded-source-code-modal" tabindex="-1" aria-labelledby="quarto-embedded-source-code-modal-label" aria-hidden="true"><div class="modal-dialog modal-dialog-scrollable"><div class="modal-content"><div class="modal-header"><h5 class="modal-title" id="quarto-embedded-source-code-modal-label">Source Code</h5><button class="btn-close" data-bs-dismiss="modal"></button></div><div class="modal-body"><div class="">
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb11" data-shortcodes="false"><pre class="sourceCode markdown code-with-copy"><code class="sourceCode markdown"><span id="cb11-1"><a href="#cb11-1" aria-hidden="true" tabindex="-1"></a><span class="co">---</span></span>
 <span id="cb11-2"><a href="#cb11-2" aria-hidden="true" tabindex="-1"></a><span class="an">title:</span><span class="co"> "What it takes to build a longwave scheme that rivals RRTMG"</span></span>
-<span id="cb11-3"><a href="#cb11-3" aria-hidden="true" tabindex="-1"></a><span class="an">description:</span><span class="co"> "A cork correlated-k table ran 12 K too warm. Chasing down why — and the dead-ends along the way — turned into a lesson in how correlated-k really works, and how it fails."</span></span>
+<span id="cb11-3"><a href="#cb11-3" aria-hidden="true" tabindex="-1"></a><span class="an">description:</span><span class="co"> "A cork correlated-k table ran 11 K too warm. Chasing down why — and the dead-ends along the way — turned into a lesson in how correlated-k really works, and how it fails."</span></span>
 <span id="cb11-4"><a href="#cb11-4" aria-hidden="true" tabindex="-1"></a><span class="an">date:</span><span class="co"> 2026-06-05</span></span>
 <span id="cb11-5"><a href="#cb11-5" aria-hidden="true" tabindex="-1"></a><span class="an">author:</span><span class="co"> "Joy Monteiro"</span></span>
 <span id="cb11-6"><a href="#cb11-6" aria-hidden="true" tabindex="-1"></a><span class="an">bibliography:</span><span class="co"> ../../../references.bib</span></span>
@@ -1208,11 +1221,11 @@ Parmentier, V., and T. Guillot. 2014. <span>“A Non-Grey Analytical Model for I
 <span id="cb11-23"><a href="#cb11-23" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb11-24"><a href="#cb11-24" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> quantity (moist RCE) <span class="pp">|</span> 4-band default <span class="pp">|</span> vs RRTMG <span class="pp">|</span></span>
 <span id="cb11-25"><a href="#cb11-25" aria-hidden="true" tabindex="-1"></a><span class="pp">|---|---|---|</span></span>
-<span id="cb11-26"><a href="#cb11-26" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> surface temperature <span class="pp">|</span> **+11.9 K warmer** <span class="pp">|</span> runaway <span class="pp">|</span></span>
-<span id="cb11-27"><a href="#cb11-27" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> surface humidity <span class="pp">|</span> 6.49 g/kg <span class="pp">|</span> vs 2.07 (≈3× too moist) <span class="pp">|</span></span>
+<span id="cb11-26"><a href="#cb11-26" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> surface temperature <span class="pp">|</span> **+10.5 K warmer** <span class="pp">|</span> runaway <span class="pp">|</span></span>
+<span id="cb11-27"><a href="#cb11-27" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> surface humidity <span class="pp">|</span> 5.58 g/kg <span class="pp">|</span> vs 2.05 (≈3× too moist) <span class="pp">|</span></span>
 <span id="cb11-28"><a href="#cb11-28" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> tropopause (θ-curvature) <span class="pp">|</span> ≈23 hPa <span class="pp">|</span> vs 238 hPa — nowhere close <span class="pp">|</span></span>
 <span id="cb11-29"><a href="#cb11-29" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb11-30"><a href="#cb11-30" aria-hidden="true" tabindex="-1"></a>A +12 K surface bias with a humidity runaway is not a tuning problem; it is a</span>
+<span id="cb11-30"><a href="#cb11-30" aria-hidden="true" tabindex="-1"></a>A +11 K surface bias with a humidity runaway is not a tuning problem; it is a</span>
 <span id="cb11-31"><a href="#cb11-31" aria-hidden="true" tabindex="-1"></a>*the scheme is wrong* problem. The detective question for the rest of this post:</span>
 <span id="cb11-32"><a href="#cb11-32" aria-hidden="true" tabindex="-1"></a>**is it the line data, or the scheme?**</span>
 <span id="cb11-33"><a href="#cb11-33" aria-hidden="true" tabindex="-1"></a></span>
@@ -1324,87 +1337,97 @@ Parmentier, V., and T. Guillot. 2014. <span>“A Non-Grey Analytical Model for I
 <span id="cb11-139"><a href="#cb11-139" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb11-140"><a href="#cb11-140" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> quantity (moist RCE vs RRTMG) <span class="pp">|</span> 4-band <span class="pp">|</span> 14-band <span class="pp">|</span></span>
 <span id="cb11-141"><a href="#cb11-141" aria-hidden="true" tabindex="-1"></a><span class="pp">|---|---|---|</span></span>
-<span id="cb11-142"><a href="#cb11-142" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> surface temperature <span class="pp">|</span> +11.9 K <span class="pp">|</span> **+2.0 K** <span class="pp">|</span></span>
+<span id="cb11-142"><a href="#cb11-142" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> surface temperature <span class="pp">|</span> +10.5 K <span class="pp">|</span> **+0.7 K** <span class="pp">|</span></span>
 <span id="cb11-143"><a href="#cb11-143" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> dry surface temperature <span class="pp">|</span> — <span class="pp">|</span> +0.8 K <span class="pp">|</span></span>
-<span id="cb11-144"><a href="#cb11-144" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> surface humidity <span class="pp">|</span> 6.49 vs 2.07 g/kg <span class="pp">|</span> 2.38 vs 2.07 <span class="pp">|</span></span>
+<span id="cb11-144"><a href="#cb11-144" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> surface humidity <span class="pp">|</span> 5.58 vs 2.05 g/kg <span class="pp">|</span> 2.22 vs 2.05 <span class="pp">|</span></span>
 <span id="cb11-145"><a href="#cb11-145" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> tropopause (θ-curvature) <span class="pp">|</span> 23 hPa vs RRTMG 238 <span class="pp">|</span> **238 hPa — co-located** <span class="pp">|</span></span>
 <span id="cb11-146"><a href="#cb11-146" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb11-147"><a href="#cb11-147" aria-hidden="true" tabindex="-1"></a>The warm runaway is gone, the humidity is sane, and the cork tropopause</span>
 <span id="cb11-148"><a href="#cb11-148" aria-hidden="true" tabindex="-1"></a>now sits right on top of RRTMG's.</span>
 <span id="cb11-149"><a href="#cb11-149" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb11-150"><a href="#cb11-150" aria-hidden="true" tabindex="-1"></a>::: {.callout-tip}</span>
-<span id="cb11-151"><a href="#cb11-151" aria-hidden="true" tabindex="-1"></a><span class="fu">## A diagnostic that survives a broken climate</span></span>
+<span id="cb11-150"><a href="#cb11-150" aria-hidden="true" tabindex="-1"></a>::: {.callout-note}</span>
+<span id="cb11-151"><a href="#cb11-151" aria-hidden="true" tabindex="-1"></a><span class="fu">## Numbers rerun on 21 Dec 2026</span></span>
 <span id="cb11-152"><a href="#cb11-152" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb11-153"><a href="#cb11-153" aria-hidden="true" tabindex="-1"></a>Locating the tropopause turned out to need its own work. The simple "potential</span>
-<span id="cb11-154"><a href="#cb11-154" aria-hidden="true" tabindex="-1"></a>temperature exceeds the surface value by 10 K" marker mislocated the runaway</span>
-<span id="cb11-155"><a href="#cb11-155" aria-hidden="true" tabindex="-1"></a>column badly — it reported a tropopause near **583 hPa**, deep in the</span>
-<span id="cb11-156"><a href="#cb11-156" aria-hidden="true" tabindex="-1"></a>mid-troposphere, which is physically nonsense. This post instead uses a</span>
-<span id="cb11-157"><a href="#cb11-157" aria-hidden="true" tabindex="-1"></a>**θ-curvature** criterion: the tropopause is the kink where potential temperature</span>
-<span id="cb11-158"><a href="#cb11-158" aria-hidden="true" tabindex="-1"></a>stops being convectively well-mixed and shoots up into the stratosphere — the</span>
-<span id="cb11-159"><a href="#cb11-159" aria-hidden="true" tabindex="-1"></a>level of maximum |d²θ/d(ln p)²|. It locates the well-behaved 14-band column at</span>
-<span id="cb11-160"><a href="#cb11-160" aria-hidden="true" tabindex="-1"></a>238 hPa (matching RRTMG) and correctly reports the broken 4-band column as</span>
-<span id="cb11-161"><a href="#cb11-161" aria-hidden="true" tabindex="-1"></a>pathological — convection driven absurdly deep, tropopause near 23 hPa. You can</span>
-<span id="cb11-162"><a href="#cb11-162" aria-hidden="true" tabindex="-1"></a>read it in <span class="in">`scripts/experiments/tropopause.py`</span>.</span>
-<span id="cb11-163"><a href="#cb11-163" aria-hidden="true" tabindex="-1"></a>:::</span>
-<span id="cb11-164"><a href="#cb11-164" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb11-165"><a href="#cb11-165" aria-hidden="true" tabindex="-1"></a>::: {.callout-note}</span>
-<span id="cb11-166"><a href="#cb11-166" aria-hidden="true" tabindex="-1"></a><span class="fu">## Which error metric should you believe?</span></span>
-<span id="cb11-167"><a href="#cb11-167" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb11-168"><a href="#cb11-168" aria-hidden="true" tabindex="-1"></a>There's a trap here worth internalising. A **fixed-profile** single-column</span>
-<span id="cb11-169"><a href="#cb11-169" aria-hidden="true" tabindex="-1"></a>comparison reads about +11 W/m² of over-trapping for *both* the prototype and the</span>
-<span id="cb11-170"><a href="#cb11-170" aria-hidden="true" tabindex="-1"></a>shipped 14-band table — it looks like the band work barely helped. Yet the</span>
-<span id="cb11-171"><a href="#cb11-171" aria-hidden="true" tabindex="-1"></a>self-adjusting RCE column converges to only ~2 K. The fixed-profile metric</span>
-<span id="cb11-172"><a href="#cb11-172" aria-hidden="true" tabindex="-1"></a>**over-states** the error a column that can adjust its own humidity and lapse rate</span>
-<span id="cb11-173"><a href="#cb11-173" aria-hidden="true" tabindex="-1"></a>actually incurs. Always match the diagnostic to the question you're asking.</span>
-<span id="cb11-174"><a href="#cb11-174" aria-hidden="true" tabindex="-1"></a>:::</span>
-<span id="cb11-175"><a href="#cb11-175" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb11-176"><a href="#cb11-176" aria-hidden="true" tabindex="-1"></a><span class="fu">## 8. Two more things this bought us</span></span>
+<span id="cb11-153"><a href="#cb11-153" aria-hidden="true" tabindex="-1"></a>The moist-RCE figure and the numbers in both tables were regenerated after</span>
+<span id="cb11-154"><a href="#cb11-154" aria-hidden="true" tabindex="-1"></a>cork began interpolating k geometrically along the H₂O axis (14 Dec 2026).</span>
+<span id="cb11-155"><a href="#cb11-155" aria-hidden="true" tabindex="-1"></a>When this post was first written the 4-band column ran +11.9 K warm</span>
+<span id="cb11-156"><a href="#cb11-156" aria-hidden="true" tabindex="-1"></a>(6.49 g/kg) and the 14-band column +2.0 K (2.38 g/kg); the tropopause</span>
+<span id="cb11-157"><a href="#cb11-157" aria-hidden="true" tabindex="-1"></a>pressures did not move.</span>
+<span id="cb11-158"><a href="#cb11-158" aria-hidden="true" tabindex="-1"></a>:::</span>
+<span id="cb11-159"><a href="#cb11-159" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb11-160"><a href="#cb11-160" aria-hidden="true" tabindex="-1"></a>::: {.callout-tip}</span>
+<span id="cb11-161"><a href="#cb11-161" aria-hidden="true" tabindex="-1"></a><span class="fu">## A diagnostic that survives a broken climate</span></span>
+<span id="cb11-162"><a href="#cb11-162" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb11-163"><a href="#cb11-163" aria-hidden="true" tabindex="-1"></a>Locating the tropopause turned out to need its own work. The simple "potential</span>
+<span id="cb11-164"><a href="#cb11-164" aria-hidden="true" tabindex="-1"></a>temperature exceeds the surface value by 10 K" marker mislocated the runaway</span>
+<span id="cb11-165"><a href="#cb11-165" aria-hidden="true" tabindex="-1"></a>column badly — it reported a tropopause near **583 hPa**, deep in the</span>
+<span id="cb11-166"><a href="#cb11-166" aria-hidden="true" tabindex="-1"></a>mid-troposphere, which is physically nonsense. This post instead uses a</span>
+<span id="cb11-167"><a href="#cb11-167" aria-hidden="true" tabindex="-1"></a>**θ-curvature** criterion: the tropopause is the kink where potential temperature</span>
+<span id="cb11-168"><a href="#cb11-168" aria-hidden="true" tabindex="-1"></a>stops being convectively well-mixed and shoots up into the stratosphere — the</span>
+<span id="cb11-169"><a href="#cb11-169" aria-hidden="true" tabindex="-1"></a>level of maximum |d²θ/d(ln p)²|. It locates the well-behaved 14-band column at</span>
+<span id="cb11-170"><a href="#cb11-170" aria-hidden="true" tabindex="-1"></a>238 hPa (matching RRTMG) and correctly reports the broken 4-band column as</span>
+<span id="cb11-171"><a href="#cb11-171" aria-hidden="true" tabindex="-1"></a>pathological — convection driven absurdly deep, tropopause near 23 hPa. You can</span>
+<span id="cb11-172"><a href="#cb11-172" aria-hidden="true" tabindex="-1"></a>read it in <span class="in">`scripts/experiments/tropopause.py`</span>.</span>
+<span id="cb11-173"><a href="#cb11-173" aria-hidden="true" tabindex="-1"></a>:::</span>
+<span id="cb11-174"><a href="#cb11-174" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb11-175"><a href="#cb11-175" aria-hidden="true" tabindex="-1"></a>::: {.callout-note}</span>
+<span id="cb11-176"><a href="#cb11-176" aria-hidden="true" tabindex="-1"></a><span class="fu">## Which error metric should you believe?</span></span>
 <span id="cb11-177"><a href="#cb11-177" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb11-178"><a href="#cb11-178" aria-hidden="true" tabindex="-1"></a>**Fast vs faithful.** Making the table faithful — 14 bands, 8 g-points, a runtime</span>
-<span id="cb11-179"><a href="#cb11-179" aria-hidden="true" tabindex="-1"></a>CO₂ axis — made the *Python* optical-depth and Planck assembly the bottleneck, not</span>
-<span id="cb11-180"><a href="#cb11-180" aria-hidden="true" tabindex="-1"></a>the physics. Compiling the two hot loops with Numba's <span class="in">`@njit(parallel=True)`</span> (on</span>
-<span id="cb11-181"><a href="#cb11-181" aria-hidden="true" tabindex="-1"></a>top of the already-compiled transport kernel) recovered all of it, bit-for-bit:</span>
-<span id="cb11-182"><a href="#cb11-182" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb11-183"><a href="#cb11-183" aria-hidden="true" tabindex="-1"></a><span class="al">![Longwave throughput. The faithful 14-band cork scheme is faster than RRTMG.](_artifacts/throughput.png)</span></span>
-<span id="cb11-184"><a href="#cb11-184" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb11-185"><a href="#cb11-185" aria-hidden="true" tabindex="-1"></a>The faithful scheme ends up **faster than RRTMG** — 73.5 against 91.4 µs/column</span>
-<span id="cb11-186"><a href="#cb11-186" aria-hidden="true" tabindex="-1"></a>in the run the figure above was built from, a ratio of 0.80. Your absolute numbers</span>
-<span id="cb11-187"><a href="#cb11-187" aria-hidden="true" tabindex="-1"></a>will vary with machine, thread count and column count; it is the ratio that</span>
-<span id="cb11-188"><a href="#cb11-188" aria-hidden="true" tabindex="-1"></a>carries the point, and the notebook alongside this page records a different</span>
-<span id="cb11-189"><a href="#cb11-189" aria-hidden="true" tabindex="-1"></a>machine at 52.9 against 63.3. The lesson is that accuracy and speed were never the</span>
-<span id="cb11-190"><a href="#cb11-190" aria-hidden="true" tabindex="-1"></a>trade-off — the cost was un-compiled assembly loops.</span>
-<span id="cb11-191"><a href="#cb11-191" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb11-192"><a href="#cb11-192" aria-hidden="true" tabindex="-1"></a>**The free knob.** The same table is CO₂-adjustable from 10 to 10 000 ppm through</span>
-<span id="cb11-193"><a href="#cb11-193" aria-hidden="true" tabindex="-1"></a>a single runtime axis, interpolated geometrically (log-k against log-X_CO₂).</span>
-<span id="cb11-194"><a href="#cb11-194" aria-hidden="true" tabindex="-1"></a>Interpolating CO₂ *between* table nodes turns out to be fidelity-free: the</span>
-<span id="cb11-195"><a href="#cb11-195" aria-hidden="true" tabindex="-1"></a>off-node bias against line-by-line equals the on-node bias. (A leave-one-out test</span>
-<span id="cb11-196"><a href="#cb11-196" aria-hidden="true" tabindex="-1"></a>puts log-k interpolation at 5.5 % vs 30.9 % for linear-k.) The probe lives in</span>
-<span id="cb11-197"><a href="#cb11-197" aria-hidden="true" tabindex="-1"></a><span class="in">`scripts/experiments/eval_co2_interp_accuracy.py`</span>.</span>
-<span id="cb11-198"><a href="#cb11-198" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb11-199"><a href="#cb11-199" aria-hidden="true" tabindex="-1"></a><span class="fu">## 9. The answer key</span></span>
-<span id="cb11-200"><a href="#cb11-200" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb11-201"><a href="#cb11-201" aria-hidden="true" tabindex="-1"></a>The shipped recipe, for reference:</span>
-<span id="cb11-202"><a href="#cb11-202" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb11-203"><a href="#cb11-203" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**14 bands**, edges (cm⁻¹): `10, 250, 350, 500, 630, 700, 800, 980, 1080, 1180,</span>
-<span id="cb11-204"><a href="#cb11-204" aria-hidden="true" tabindex="-1"></a>  1250, 1400, 1600, 1800, 3250`; **8 g-points** per band.</span>
-<span id="cb11-205"><a href="#cb11-205" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**Line-only** k-distribution + a **decoupled band-grey H₂O continuum**, log-X</span>
-<span id="cb11-206"><a href="#cb11-206" aria-hidden="true" tabindex="-1"></a>  interpolated.</span>
-<span id="cb11-207"><a href="#cb11-207" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>A runtime **CO₂ axis** (10 log nodes, 10–10 000 ppm).</span>
-<span id="cb11-208"><a href="#cb11-208" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>Quadrilinear interpolation: T (linear), log p (linear), log X_H₂O (linear-k),</span>
-<span id="cb11-209"><a href="#cb11-209" aria-hidden="true" tabindex="-1"></a>  log X_CO₂ (**log-k**).</span>
+<span id="cb11-178"><a href="#cb11-178" aria-hidden="true" tabindex="-1"></a>There's a trap here worth internalising. A **fixed-profile** single-column</span>
+<span id="cb11-179"><a href="#cb11-179" aria-hidden="true" tabindex="-1"></a>comparison reads about +11 W/m² of over-trapping for *both* the prototype and the</span>
+<span id="cb11-180"><a href="#cb11-180" aria-hidden="true" tabindex="-1"></a>shipped 14-band table — it looks like the band work barely helped. Yet the</span>
+<span id="cb11-181"><a href="#cb11-181" aria-hidden="true" tabindex="-1"></a>self-adjusting RCE column converges to within 0.7 K. The fixed-profile metric</span>
+<span id="cb11-182"><a href="#cb11-182" aria-hidden="true" tabindex="-1"></a>**over-states** the error a column that can adjust its own humidity and lapse rate</span>
+<span id="cb11-183"><a href="#cb11-183" aria-hidden="true" tabindex="-1"></a>actually incurs. Always match the diagnostic to the question you're asking.</span>
+<span id="cb11-184"><a href="#cb11-184" aria-hidden="true" tabindex="-1"></a>:::</span>
+<span id="cb11-185"><a href="#cb11-185" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb11-186"><a href="#cb11-186" aria-hidden="true" tabindex="-1"></a><span class="fu">## 8. Two more things this bought us</span></span>
+<span id="cb11-187"><a href="#cb11-187" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb11-188"><a href="#cb11-188" aria-hidden="true" tabindex="-1"></a>**Fast vs faithful.** Making the table faithful — 14 bands, 8 g-points, a runtime</span>
+<span id="cb11-189"><a href="#cb11-189" aria-hidden="true" tabindex="-1"></a>CO₂ axis — made the *Python* optical-depth and Planck assembly the bottleneck, not</span>
+<span id="cb11-190"><a href="#cb11-190" aria-hidden="true" tabindex="-1"></a>the physics. Compiling the two hot loops with Numba's <span class="in">`@njit(parallel=True)`</span> (on</span>
+<span id="cb11-191"><a href="#cb11-191" aria-hidden="true" tabindex="-1"></a>top of the already-compiled transport kernel) recovered all of it, bit-for-bit:</span>
+<span id="cb11-192"><a href="#cb11-192" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb11-193"><a href="#cb11-193" aria-hidden="true" tabindex="-1"></a><span class="al">![Longwave throughput. The faithful 14-band cork scheme is faster than RRTMG.](_artifacts/throughput.png)</span></span>
+<span id="cb11-194"><a href="#cb11-194" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb11-195"><a href="#cb11-195" aria-hidden="true" tabindex="-1"></a>The faithful scheme ends up **faster than RRTMG** — 73.5 against 91.4 µs/column</span>
+<span id="cb11-196"><a href="#cb11-196" aria-hidden="true" tabindex="-1"></a>in the run the figure above was built from, a ratio of 0.80. Your absolute numbers</span>
+<span id="cb11-197"><a href="#cb11-197" aria-hidden="true" tabindex="-1"></a>will vary with machine, thread count and column count; it is the ratio that</span>
+<span id="cb11-198"><a href="#cb11-198" aria-hidden="true" tabindex="-1"></a>carries the point, and the notebook alongside this page records a different</span>
+<span id="cb11-199"><a href="#cb11-199" aria-hidden="true" tabindex="-1"></a>machine at 52.9 against 63.3. The lesson is that accuracy and speed were never the</span>
+<span id="cb11-200"><a href="#cb11-200" aria-hidden="true" tabindex="-1"></a>trade-off — the cost was un-compiled assembly loops.</span>
+<span id="cb11-201"><a href="#cb11-201" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb11-202"><a href="#cb11-202" aria-hidden="true" tabindex="-1"></a>**The free knob.** The same table is CO₂-adjustable from 10 to 10 000 ppm through</span>
+<span id="cb11-203"><a href="#cb11-203" aria-hidden="true" tabindex="-1"></a>a single runtime axis, interpolated geometrically (log-k against log-X_CO₂).</span>
+<span id="cb11-204"><a href="#cb11-204" aria-hidden="true" tabindex="-1"></a>Interpolating CO₂ *between* table nodes turns out to be fidelity-free: the</span>
+<span id="cb11-205"><a href="#cb11-205" aria-hidden="true" tabindex="-1"></a>off-node bias against line-by-line equals the on-node bias. (A leave-one-out test</span>
+<span id="cb11-206"><a href="#cb11-206" aria-hidden="true" tabindex="-1"></a>puts log-k interpolation at 5.5 % vs 30.9 % for linear-k.) The probe lives in</span>
+<span id="cb11-207"><a href="#cb11-207" aria-hidden="true" tabindex="-1"></a><span class="in">`scripts/experiments/eval_co2_interp_accuracy.py`</span>.</span>
+<span id="cb11-208"><a href="#cb11-208" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb11-209"><a href="#cb11-209" aria-hidden="true" tabindex="-1"></a><span class="fu">## 9. The answer key</span></span>
 <span id="cb11-210"><a href="#cb11-210" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb11-211"><a href="#cb11-211" aria-hidden="true" tabindex="-1"></a>The cork optics follow the analytic non-grey framework of</span>
-<span id="cb11-212"><a href="#cb11-212" aria-hidden="true" tabindex="-1"></a>@parmentier2014; the table ships as <span class="in">`earth_low_res_lw`</span>, with the original 4-band</span>
-<span id="cb11-213"><a href="#cb11-213" aria-hidden="true" tabindex="-1"></a>table preserved as <span class="in">`earth_low_res_lw_4band_ngpt2_before`</span> for the before/after</span>
-<span id="cb11-214"><a href="#cb11-214" aria-hidden="true" tabindex="-1"></a>comparison above.</span>
-<span id="cb11-215"><a href="#cb11-215" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb11-216"><a href="#cb11-216" aria-hidden="true" tabindex="-1"></a><span class="fu">## Try it yourself</span></span>
-<span id="cb11-217"><a href="#cb11-217" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb11-218"><a href="#cb11-218" aria-hidden="true" tabindex="-1"></a>Every figure and number above is reproduced by the companion notebook, which</span>
-<span id="cb11-219"><a href="#cb11-219" aria-hidden="true" tabindex="-1"></a>loads the same regenerated artifacts and re-runs the analysis. Run it in the</span>
-<span id="cb11-220"><a href="#cb11-220" aria-hidden="true" tabindex="-1"></a><span class="in">`climt`</span> environment, or read it through here:</span>
-<span id="cb11-221"><a href="#cb11-221" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb11-222"><a href="#cb11-222" aria-hidden="true" tabindex="-1"></a>{{&lt; embed cork_co2_bands.ipynb echo=true &gt;}}</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
+<span id="cb11-211"><a href="#cb11-211" aria-hidden="true" tabindex="-1"></a>The shipped recipe, for reference:</span>
+<span id="cb11-212"><a href="#cb11-212" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb11-213"><a href="#cb11-213" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**14 bands**, edges (cm⁻¹): `10, 250, 350, 500, 630, 700, 800, 980, 1080, 1180,</span>
+<span id="cb11-214"><a href="#cb11-214" aria-hidden="true" tabindex="-1"></a>  1250, 1400, 1600, 1800, 3250`; **8 g-points** per band.</span>
+<span id="cb11-215"><a href="#cb11-215" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**Line-only** k-distribution + a **decoupled band-grey H₂O continuum**, log-X</span>
+<span id="cb11-216"><a href="#cb11-216" aria-hidden="true" tabindex="-1"></a>  interpolated.</span>
+<span id="cb11-217"><a href="#cb11-217" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>A runtime **CO₂ axis** (10 log nodes, 10–10 000 ppm).</span>
+<span id="cb11-218"><a href="#cb11-218" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>Quadrilinear interpolation: T (linear), log p (linear), log X_H₂O (linear-k),</span>
+<span id="cb11-219"><a href="#cb11-219" aria-hidden="true" tabindex="-1"></a>  log X_CO₂ (**log-k**).</span>
+<span id="cb11-220"><a href="#cb11-220" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb11-221"><a href="#cb11-221" aria-hidden="true" tabindex="-1"></a>The cork optics follow the analytic non-grey framework of</span>
+<span id="cb11-222"><a href="#cb11-222" aria-hidden="true" tabindex="-1"></a>@parmentier2014; the table ships as <span class="in">`earth_low_res_lw`</span>, with the original 4-band</span>
+<span id="cb11-223"><a href="#cb11-223" aria-hidden="true" tabindex="-1"></a>table preserved as <span class="in">`earth_low_res_lw_4band_ngpt2_before`</span> for the before/after</span>
+<span id="cb11-224"><a href="#cb11-224" aria-hidden="true" tabindex="-1"></a>comparison above.</span>
+<span id="cb11-225"><a href="#cb11-225" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb11-226"><a href="#cb11-226" aria-hidden="true" tabindex="-1"></a><span class="fu">## Try it yourself</span></span>
+<span id="cb11-227"><a href="#cb11-227" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb11-228"><a href="#cb11-228" aria-hidden="true" tabindex="-1"></a>Every figure and number above is reproduced by the companion notebook, which</span>
+<span id="cb11-229"><a href="#cb11-229" aria-hidden="true" tabindex="-1"></a>loads the same regenerated artifacts and re-runs the analysis. Run it in the</span>
+<span id="cb11-230"><a href="#cb11-230" aria-hidden="true" tabindex="-1"></a><span class="in">`climt`</span> environment, or read it through here:</span>
+<span id="cb11-231"><a href="#cb11-231" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb11-232"><a href="#cb11-232" aria-hidden="true" tabindex="-1"></a>{{&lt; embed cork_co2_bands.ipynb echo=true &gt;}}</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
 </div></div></div></div></div>
 </div> <!-- /content -->
 

@@ -99,7 +99,7 @@ div.csl-indent {
 <link href="../site_libs/quarto-html/quarto-syntax-highlighting-40cd9bb16e81c53a65da4d2a95e5b683.css" rel="stylesheet" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-292375ed67d780c217b0233d165e2a8c.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-e2ed4cb165f6bbf640285a7122d6d658.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -369,7 +369,7 @@ window.Quarto = {
 <p>Every radiation scheme makes hidden assumptions about planetary constants: gravitational acceleration <span class="math inline">\(g\)</span>, the molar mass of dry air, heat capacity, rotation rate. Hard-coded Earth values make reuse on other planets painful. climt routes all of these through sympl’s constants dictionary and exposes a <strong>profile-swap API</strong> that lets a single codebase run Earth, Mars, Titan, or a hot Jupiter without touching any component code.</p>
 <section id="the-api" class="level2">
 <h2 class="anchored" data-anchor-id="the-api">The API</h2>
-<div id="64220141" class="cell" data-execution_count="1">
+<div id="9a3a44a9" class="cell" data-execution_count="1">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb1"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> inspect</span>
 <span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> climt._core.atmospheric_properties <span class="im">import</span> load_atmospheric_properties</span>
 <span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(inspect.getsource(load_atmospheric_properties))</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
@@ -387,23 +387,49 @@ window.Quarto = {
     path = _resolve_profile_path(name_or_path)
     with open(path, "rb") as f:
         raw = tomllib.load(f)
-    constants = _parse_toml_from_dict(raw)
+    from .condensibles import check_legacy_names, derive_condensible_constants
 
-    # Snapshot current state before overwriting
-    _snapshot_stack.append(_snapshot_constants(constants))
-    _condensible_stack.append(_active_condensible["species"])
+    check_legacy_names(raw, path)
+    _check_seconds_per_day(raw)
+    composition = _parse_composition(raw, path)
+    constants = _parse_toml_from_dict(raw)
+    orbit_defined, synchronous, sync_omega = _parse_orbit(raw, constants, path)
+    # Named as sympl names it; a profile that names none has water.
+    species = raw.get("condensible", {}).get("species", "water")
+
+    # Quantities the profile leaves out but its measured values determine
+    # (gas constant from molar mass, reference temperatures...).
+    derived, svp_formula = derive_condensible_constants(raw, constants, species)
+    constants.update(derived)
+
+    # Snapshot current state before overwriting (include Ω when derived from orbit).
+    snap_keys = dict(constants)
+    if synchronous:
+        snap_keys["planetary_rotation_rate"] = (None, "s^-1")
+    _snapshot_stack.append(_snapshot_constants(snap_keys))
+    _condensible_stack.append(dict(_active_condensible))
+    _composition_stack.append(dict(_active_composition))
+    _orbit_stack.append(dict(_active_orbit))
 
     _active_profile["name"] = os.path.splitext(os.path.basename(path))[0]
     _active_profile["path"] = path
-    _active_condensible["species"] = raw.get("condensible", {}).get("species", "h2o")
+    _active_condensible["species"] = species
+    _active_condensible["svp_formula"] = svp_formula
+    _active_composition.clear()
+    _active_composition.update(composition)
+    _active_orbit["defined"] = orbit_defined
+    _active_orbit["synchronous"] = synchronous
 
-    # Apply new constants
+    # Apply new constants, derive synchronous Ω, then point sympl's *_phase aliases at the species.
     for key, (value, units) in constants.items():
         set_constant(key, value, units)
+    if sync_omega is not None:
+        set_constant("planetary_rotation_rate", sync_omega, "s^-1")
+    set_condensible_name(species)
 </code></pre>
 </div>
 </div>
-<div id="97b80a06" class="cell" data-execution_count="2">
+<div id="47e39c82" class="cell" data-execution_count="2">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb3"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> inspect</span>
 <span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> climt._core.atmospheric_properties <span class="im">import</span> reset_atmospheric_properties</span>
 <span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(inspect.getsource(reset_atmospheric_properties))</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
@@ -426,7 +452,11 @@ window.Quarto = {
             set_constant(key, value, units)
     _active_profile["name"] = None
     _active_profile["path"] = None
-    _active_condensible["species"] = _condensible_stack.pop()
+    _active_condensible.update(_condensible_stack.pop())
+    _active_composition.clear()
+    _active_composition.update(_composition_stack.pop())
+    _active_orbit.update(_orbit_stack.pop())
+    set_condensible_name(_active_condensible["species"])
 </code></pre>
 </div>
 </div>
@@ -447,7 +477,7 @@ window.Quarto = {
 </section>
 <section id="profile-toml-format" class="level2">
 <h2 class="anchored" data-anchor-id="profile-toml-format">Profile TOML format</h2>
-<p>A profile TOML has three sections: <code>[planetary]</code>, <code>[bulk_atmosphere]</code>, and <code>[gas_species]</code>. Each entry is <code>{ value = ..., units = ... }</code>. A profile declares only the constants its planet needs — a bone-dry Mars profile can omit <code>molar_mass_of_water_vapor</code> entirely if no component asks for it.</p>
+<p>A profile TOML has the sections <code>[planetary]</code>, <code>[bulk_atmosphere]</code>, <code>[reference_state]</code>, <code>[condensible]</code> and <code>[condensible_properties]</code>. Each entry is <code>{ value = ..., units = ... }</code>. A profile declares only what belongs to its planet: the gases’ molar masses (<code>molar_mass_of_carbon_dioxide</code>, …) are the same everywhere and live in the registry, so no profile restates them; its dry air’s (<code>molar_mass_of_dry_air</code>) is its own.</p>
 <p>For example, the Mars profile at <code>climt/_data/atmospheric_properties/mars.toml</code> sets:</p>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb6"><pre class="sourceCode toml code-with-copy"><code class="sourceCode toml"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="kw">[planetary]</span></span>
 <span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a><span class="dt">gravitational_acceleration</span> <span class="op">=</span> <span class="op">{ </span><span class="dt">value</span><span class="op"> =</span> <span class="fl">3.721</span><span class="op">, </span><span class="dt">units</span><span class="op"> =</span> <span class="st">"m/s^2"</span><span class="op"> }</span></span>
@@ -459,8 +489,8 @@ window.Quarto = {
 <span id="cb6-8"><a href="#cb6-8" aria-hidden="true" tabindex="-1"></a><span class="dt">heat_capacity_of_dry_air_at_constant_pressure</span> <span class="op">=</span> <span class="op">{ </span><span class="dt">value</span><span class="op"> =</span> <span class="fl">735.0</span><span class="op">, </span><span class="dt">units</span><span class="op"> =</span> <span class="st">"J/kg/K"</span><span class="op"> }</span></span>
 <span id="cb6-9"><a href="#cb6-9" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb6-10"><a href="#cb6-10" aria-hidden="true" tabindex="-1"></a><span class="kw">[condensible]</span></span>
-<span id="cb6-11"><a href="#cb6-11" aria-hidden="true" tabindex="-1"></a><span class="dt">species</span> <span class="op">=</span> <span class="st">"co2"</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<p>The <code>[condensible]</code> section tells climt which condensible species to track (CO₂ dry ice on Mars, CH₄ rain on Titan). Omitting it defaults to <code>h2o</code>.</p>
+<span id="cb6-11"><a href="#cb6-11" aria-hidden="true" tabindex="-1"></a><span class="dt">species</span> <span class="op">=</span> <span class="st">"carbon_dioxide"</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>The <code>[condensible]</code> section tells climt which condensible species to track (CO₂ dry ice on Mars, CH₄ rain on Titan), named as sympl names it (<code>water</code>, <code>methane</code>, <code>carbon_dioxide</code>). Omitting it defaults to <code>water</code>.</p>
 </section>
 <section id="built-in-profiles" class="level2">
 <h2 class="anchored" data-anchor-id="built-in-profiles">Built-in profiles</h2>
@@ -639,7 +669,7 @@ Current profile: mars (climt/_data/atmospheric_properties/mars.toml)</code></pre
 <span id="cb11-39"><a href="#cb11-39" aria-hidden="true" tabindex="-1"></a>    state <span class="op">=</span> get_default_state([lw, sw])</span>
 <span id="cb11-40"><a href="#cb11-40" aria-hidden="true" tabindex="-1"></a>    state[<span class="st">'irradiation_temperature'</span>].data[:] <span class="op">=</span> T_IRR</span>
 <span id="cb11-41"><a href="#cb11-41" aria-hidden="true" tabindex="-1"></a>    state[<span class="st">'internal_temperature'</span>].data[:] <span class="op">=</span> T_INT</span>
-<span id="cb11-42"><a href="#cb11-42" aria-hidden="true" tabindex="-1"></a>    state[<span class="st">'zenith_angle'</span>].data[:] <span class="op">=</span> <span class="fl">0.0</span></span>
+<span id="cb11-42"><a href="#cb11-42" aria-hidden="true" tabindex="-1"></a>    state[<span class="st">'solar_zenith_angle'</span>].data[:] <span class="op">=</span> <span class="fl">0.0</span></span>
 <span id="cb11-43"><a href="#cb11-43" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb11-44"><a href="#cb11-44" aria-hidden="true" tabindex="-1"></a>    p_bar <span class="op">=</span> np.asarray(state[<span class="st">'air_pressure'</span>].data)[:, <span class="dv">0</span>, <span class="dv">0</span>] <span class="op">/</span> <span class="fl">1e5</span></span>
 <span id="cb11-45"><a href="#cb11-45" aria-hidden="true" tabindex="-1"></a>    <span class="bu">print</span>(<span class="ss">f'Model grid: </span><span class="sc">{</span><span class="bu">len</span>(p_bar)<span class="sc">}</span><span class="ss"> levels, p=</span><span class="sc">{</span>p_bar<span class="sc">.</span><span class="bu">min</span>()<span class="sc">:.4f}</span><span class="ss">–</span><span class="sc">{</span>p_bar<span class="sc">.</span><span class="bu">max</span>()<span class="sc">:.3f}</span><span class="ss"> bar'</span>)</span>
@@ -1476,116 +1506,119 @@ Pierrehumbert, R. T. 2010. <em>Principles of Planetary Climate</em>. Cambridge U
 <span id="cb18-54"><a href="#cb18-54" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb18-55"><a href="#cb18-55" aria-hidden="true" tabindex="-1"></a><span class="fu">## Profile TOML format</span></span>
 <span id="cb18-56"><a href="#cb18-56" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb18-57"><a href="#cb18-57" aria-hidden="true" tabindex="-1"></a>A profile TOML has three sections: <span class="in">`[planetary]`</span>, <span class="in">`[bulk_atmosphere]`</span>, and</span>
-<span id="cb18-58"><a href="#cb18-58" aria-hidden="true" tabindex="-1"></a><span class="in">`[gas_species]`</span>. Each entry is <span class="in">`{ value = ..., units = ... }`</span>. A profile</span>
-<span id="cb18-59"><a href="#cb18-59" aria-hidden="true" tabindex="-1"></a>declares only the constants its planet needs — a bone-dry Mars profile can</span>
-<span id="cb18-60"><a href="#cb18-60" aria-hidden="true" tabindex="-1"></a>omit <span class="in">`molar_mass_of_water_vapor`</span> entirely if no component asks for it.</span>
-<span id="cb18-61"><a href="#cb18-61" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb18-62"><a href="#cb18-62" aria-hidden="true" tabindex="-1"></a>For example, the Mars profile at</span>
-<span id="cb18-63"><a href="#cb18-63" aria-hidden="true" tabindex="-1"></a><span class="in">`climt/_data/atmospheric_properties/mars.toml`</span> sets:</span>
-<span id="cb18-64"><a href="#cb18-64" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb18-65"><a href="#cb18-65" aria-hidden="true" tabindex="-1"></a><span class="in">```toml</span></span>
-<span id="cb18-66"><a href="#cb18-66" aria-hidden="true" tabindex="-1"></a><span class="in">[planetary]</span></span>
-<span id="cb18-67"><a href="#cb18-67" aria-hidden="true" tabindex="-1"></a><span class="in">gravitational_acceleration = { value = 3.721, units = "m/s^2" }</span></span>
-<span id="cb18-68"><a href="#cb18-68" aria-hidden="true" tabindex="-1"></a><span class="in">planetary_radius           = { value = 3389500.0, units = "m" }</span></span>
-<span id="cb18-69"><a href="#cb18-69" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb18-70"><a href="#cb18-70" aria-hidden="true" tabindex="-1"></a><span class="in">[bulk_atmosphere]</span></span>
-<span id="cb18-71"><a href="#cb18-71" aria-hidden="true" tabindex="-1"></a><span class="in">molar_mass_of_dry_air = { value = 43.34, units = "g/mol" }</span></span>
-<span id="cb18-72"><a href="#cb18-72" aria-hidden="true" tabindex="-1"></a><span class="in">gas_constant_of_dry_air = { value = 191.8, units = "J/kg/K" }</span></span>
-<span id="cb18-73"><a href="#cb18-73" aria-hidden="true" tabindex="-1"></a><span class="in">heat_capacity_of_dry_air_at_constant_pressure = { value = 735.0, units = "J/kg/K" }</span></span>
-<span id="cb18-74"><a href="#cb18-74" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb18-75"><a href="#cb18-75" aria-hidden="true" tabindex="-1"></a><span class="in">[condensible]</span></span>
-<span id="cb18-76"><a href="#cb18-76" aria-hidden="true" tabindex="-1"></a><span class="in">species = "co2"</span></span>
-<span id="cb18-77"><a href="#cb18-77" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
-<span id="cb18-78"><a href="#cb18-78" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb18-79"><a href="#cb18-79" aria-hidden="true" tabindex="-1"></a>The <span class="in">`[condensible]`</span> section tells climt which condensible species to track</span>
-<span id="cb18-80"><a href="#cb18-80" aria-hidden="true" tabindex="-1"></a>(CO₂ dry ice on Mars, CH₄ rain on Titan). Omitting it defaults to <span class="in">`h2o`</span>.</span>
-<span id="cb18-81"><a href="#cb18-81" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb18-82"><a href="#cb18-82" aria-hidden="true" tabindex="-1"></a><span class="fu">## Built-in profiles</span></span>
-<span id="cb18-83"><a href="#cb18-83" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb18-84"><a href="#cb18-84" aria-hidden="true" tabindex="-1"></a>climt ships five built-in profiles:</span>
-<span id="cb18-85"><a href="#cb18-85" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb18-86"><a href="#cb18-86" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Name <span class="pp">|</span> Description <span class="pp">|</span></span>
-<span id="cb18-87"><a href="#cb18-87" aria-hidden="true" tabindex="-1"></a><span class="pp">|------|-------------|</span></span>
-<span id="cb18-88"><a href="#cb18-88" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`earth`</span> <span class="pp">|</span> Earth standard atmosphere (loaded at <span class="in">`import climt`</span>) <span class="pp">|</span></span>
-<span id="cb18-89"><a href="#cb18-89" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`mars`</span> <span class="pp">|</span> Mars CO₂-dominated atmosphere <span class="pp">|</span></span>
-<span id="cb18-90"><a href="#cb18-90" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`titan`</span> <span class="pp">|</span> Titan N₂/CH₄ atmosphere <span class="pp">|</span></span>
-<span id="cb18-91"><a href="#cb18-91" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`hot_jupiter`</span> <span class="pp">|</span> Generic H₂/He hot Jupiter <span class="pp">|</span></span>
-<span id="cb18-92"><a href="#cb18-92" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`trappist1e`</span> <span class="pp">|</span> TRAPPIST-1e estimated atmosphere <span class="pp">|</span></span>
-<span id="cb18-93"><a href="#cb18-93" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb18-94"><a href="#cb18-94" aria-hidden="true" tabindex="-1"></a>Adding your own is two steps: write a TOML following the format above, then</span>
-<span id="cb18-95"><a href="#cb18-95" aria-hidden="true" tabindex="-1"></a>pass its path to <span class="in">`load_atmospheric_properties`</span>. No code changes in climt are</span>
-<span id="cb18-96"><a href="#cb18-96" aria-hidden="true" tabindex="-1"></a>required.</span>
-<span id="cb18-97"><a href="#cb18-97" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb18-98"><a href="#cb18-98" aria-hidden="true" tabindex="-1"></a><span class="fu">## Missing-constant errors</span></span>
-<span id="cb18-99"><a href="#cb18-99" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb18-100"><a href="#cb18-100" aria-hidden="true" tabindex="-1"></a>If a component asks for a constant the active profile does not declare, climt</span>
-<span id="cb18-101"><a href="#cb18-101" aria-hidden="true" tabindex="-1"></a>raises <span class="in">`ConstantNotFoundError`</span> with a message pointing you to the fix:</span>
+<span id="cb18-57"><a href="#cb18-57" aria-hidden="true" tabindex="-1"></a>A profile TOML has the sections <span class="in">`[planetary]`</span>, <span class="in">`[bulk_atmosphere]`</span>,</span>
+<span id="cb18-58"><a href="#cb18-58" aria-hidden="true" tabindex="-1"></a><span class="in">`[reference_state]`</span>, <span class="in">`[condensible]`</span> and <span class="in">`[condensible_properties]`</span>. Each entry</span>
+<span id="cb18-59"><a href="#cb18-59" aria-hidden="true" tabindex="-1"></a>is <span class="in">`{ value = ..., units = ... }`</span>. A profile declares only what belongs to its</span>
+<span id="cb18-60"><a href="#cb18-60" aria-hidden="true" tabindex="-1"></a>planet: the gases' molar masses (<span class="in">`molar_mass_of_carbon_dioxide`</span>, ...) are the</span>
+<span id="cb18-61"><a href="#cb18-61" aria-hidden="true" tabindex="-1"></a>same everywhere and live in the registry, so no profile restates them; its dry</span>
+<span id="cb18-62"><a href="#cb18-62" aria-hidden="true" tabindex="-1"></a>air's (<span class="in">`molar_mass_of_dry_air`</span>) is its own.</span>
+<span id="cb18-63"><a href="#cb18-63" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb18-64"><a href="#cb18-64" aria-hidden="true" tabindex="-1"></a>For example, the Mars profile at</span>
+<span id="cb18-65"><a href="#cb18-65" aria-hidden="true" tabindex="-1"></a><span class="in">`climt/_data/atmospheric_properties/mars.toml`</span> sets:</span>
+<span id="cb18-66"><a href="#cb18-66" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb18-67"><a href="#cb18-67" aria-hidden="true" tabindex="-1"></a><span class="in">```toml</span></span>
+<span id="cb18-68"><a href="#cb18-68" aria-hidden="true" tabindex="-1"></a><span class="in">[planetary]</span></span>
+<span id="cb18-69"><a href="#cb18-69" aria-hidden="true" tabindex="-1"></a><span class="in">gravitational_acceleration = { value = 3.721, units = "m/s^2" }</span></span>
+<span id="cb18-70"><a href="#cb18-70" aria-hidden="true" tabindex="-1"></a><span class="in">planetary_radius           = { value = 3389500.0, units = "m" }</span></span>
+<span id="cb18-71"><a href="#cb18-71" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb18-72"><a href="#cb18-72" aria-hidden="true" tabindex="-1"></a><span class="in">[bulk_atmosphere]</span></span>
+<span id="cb18-73"><a href="#cb18-73" aria-hidden="true" tabindex="-1"></a><span class="in">molar_mass_of_dry_air = { value = 43.34, units = "g/mol" }</span></span>
+<span id="cb18-74"><a href="#cb18-74" aria-hidden="true" tabindex="-1"></a><span class="in">gas_constant_of_dry_air = { value = 191.8, units = "J/kg/K" }</span></span>
+<span id="cb18-75"><a href="#cb18-75" aria-hidden="true" tabindex="-1"></a><span class="in">heat_capacity_of_dry_air_at_constant_pressure = { value = 735.0, units = "J/kg/K" }</span></span>
+<span id="cb18-76"><a href="#cb18-76" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb18-77"><a href="#cb18-77" aria-hidden="true" tabindex="-1"></a><span class="in">[condensible]</span></span>
+<span id="cb18-78"><a href="#cb18-78" aria-hidden="true" tabindex="-1"></a><span class="in">species = "carbon_dioxide"</span></span>
+<span id="cb18-79"><a href="#cb18-79" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb18-80"><a href="#cb18-80" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb18-81"><a href="#cb18-81" aria-hidden="true" tabindex="-1"></a>The <span class="in">`[condensible]`</span> section tells climt which condensible species to track</span>
+<span id="cb18-82"><a href="#cb18-82" aria-hidden="true" tabindex="-1"></a>(CO₂ dry ice on Mars, CH₄ rain on Titan), named as sympl names it (<span class="in">`water`</span>,</span>
+<span id="cb18-83"><a href="#cb18-83" aria-hidden="true" tabindex="-1"></a><span class="in">`methane`</span>, <span class="in">`carbon_dioxide`</span>). Omitting it defaults to <span class="in">`water`</span>.</span>
+<span id="cb18-84"><a href="#cb18-84" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb18-85"><a href="#cb18-85" aria-hidden="true" tabindex="-1"></a><span class="fu">## Built-in profiles</span></span>
+<span id="cb18-86"><a href="#cb18-86" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb18-87"><a href="#cb18-87" aria-hidden="true" tabindex="-1"></a>climt ships five built-in profiles:</span>
+<span id="cb18-88"><a href="#cb18-88" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb18-89"><a href="#cb18-89" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Name <span class="pp">|</span> Description <span class="pp">|</span></span>
+<span id="cb18-90"><a href="#cb18-90" aria-hidden="true" tabindex="-1"></a><span class="pp">|------|-------------|</span></span>
+<span id="cb18-91"><a href="#cb18-91" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`earth`</span> <span class="pp">|</span> Earth standard atmosphere (loaded at <span class="in">`import climt`</span>) <span class="pp">|</span></span>
+<span id="cb18-92"><a href="#cb18-92" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`mars`</span> <span class="pp">|</span> Mars CO₂-dominated atmosphere <span class="pp">|</span></span>
+<span id="cb18-93"><a href="#cb18-93" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`titan`</span> <span class="pp">|</span> Titan N₂/CH₄ atmosphere <span class="pp">|</span></span>
+<span id="cb18-94"><a href="#cb18-94" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`hot_jupiter`</span> <span class="pp">|</span> Generic H₂/He hot Jupiter <span class="pp">|</span></span>
+<span id="cb18-95"><a href="#cb18-95" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`trappist1e`</span> <span class="pp">|</span> TRAPPIST-1e estimated atmosphere <span class="pp">|</span></span>
+<span id="cb18-96"><a href="#cb18-96" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb18-97"><a href="#cb18-97" aria-hidden="true" tabindex="-1"></a>Adding your own is two steps: write a TOML following the format above, then</span>
+<span id="cb18-98"><a href="#cb18-98" aria-hidden="true" tabindex="-1"></a>pass its path to <span class="in">`load_atmospheric_properties`</span>. No code changes in climt are</span>
+<span id="cb18-99"><a href="#cb18-99" aria-hidden="true" tabindex="-1"></a>required.</span>
+<span id="cb18-100"><a href="#cb18-100" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb18-101"><a href="#cb18-101" aria-hidden="true" tabindex="-1"></a><span class="fu">## Missing-constant errors</span></span>
 <span id="cb18-102"><a href="#cb18-102" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb18-103"><a href="#cb18-103" aria-hidden="true" tabindex="-1"></a><span class="in">```text</span></span>
-<span id="cb18-104"><a href="#cb18-104" aria-hidden="true" tabindex="-1"></a><span class="in">ConstantNotFoundError: 'molar_mass_of_water_vapor' is not set in the current</span></span>
-<span id="cb18-105"><a href="#cb18-105" aria-hidden="true" tabindex="-1"></a><span class="in">atmospheric profile. To add it, either:</span></span>
-<span id="cb18-106"><a href="#cb18-106" aria-hidden="true" tabindex="-1"></a><span class="in">  1. Add it to your profile TOML under the appropriate section:</span></span>
-<span id="cb18-107"><a href="#cb18-107" aria-hidden="true" tabindex="-1"></a><span class="in">       molar_mass_of_water_vapor = { value = ..., units = ... }</span></span>
-<span id="cb18-108"><a href="#cb18-108" aria-hidden="true" tabindex="-1"></a><span class="in">  2. Set it directly: climt.set_constant('molar_mass_of_water_vapor', value, 'units')</span></span>
-<span id="cb18-109"><a href="#cb18-109" aria-hidden="true" tabindex="-1"></a><span class="in">Current profile: mars (climt/_data/atmospheric_properties/mars.toml)</span></span>
-<span id="cb18-110"><a href="#cb18-110" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
-<span id="cb18-111"><a href="#cb18-111" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb18-112"><a href="#cb18-112" aria-hidden="true" tabindex="-1"></a><span class="in">`ConstantNotFoundError`</span> subclasses <span class="in">`KeyError`</span>, so legacy code that already</span>
-<span id="cb18-113"><a href="#cb18-113" aria-hidden="true" tabindex="-1"></a>catches <span class="in">`KeyError`</span> continues to work.</span>
+<span id="cb18-103"><a href="#cb18-103" aria-hidden="true" tabindex="-1"></a>If a component asks for a constant the active profile does not declare, climt</span>
+<span id="cb18-104"><a href="#cb18-104" aria-hidden="true" tabindex="-1"></a>raises <span class="in">`ConstantNotFoundError`</span> with a message pointing you to the fix:</span>
+<span id="cb18-105"><a href="#cb18-105" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb18-106"><a href="#cb18-106" aria-hidden="true" tabindex="-1"></a><span class="in">```text</span></span>
+<span id="cb18-107"><a href="#cb18-107" aria-hidden="true" tabindex="-1"></a><span class="in">ConstantNotFoundError: 'molar_mass_of_water_vapor' is not set in the current</span></span>
+<span id="cb18-108"><a href="#cb18-108" aria-hidden="true" tabindex="-1"></a><span class="in">atmospheric profile. To add it, either:</span></span>
+<span id="cb18-109"><a href="#cb18-109" aria-hidden="true" tabindex="-1"></a><span class="in">  1. Add it to your profile TOML under the appropriate section:</span></span>
+<span id="cb18-110"><a href="#cb18-110" aria-hidden="true" tabindex="-1"></a><span class="in">       molar_mass_of_water_vapor = { value = ..., units = ... }</span></span>
+<span id="cb18-111"><a href="#cb18-111" aria-hidden="true" tabindex="-1"></a><span class="in">  2. Set it directly: climt.set_constant('molar_mass_of_water_vapor', value, 'units')</span></span>
+<span id="cb18-112"><a href="#cb18-112" aria-hidden="true" tabindex="-1"></a><span class="in">Current profile: mars (climt/_data/atmospheric_properties/mars.toml)</span></span>
+<span id="cb18-113"><a href="#cb18-113" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
 <span id="cb18-114"><a href="#cb18-114" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb18-115"><a href="#cb18-115" aria-hidden="true" tabindex="-1"></a><span class="fu">## Worked example — Earth RCE, then Mars</span></span>
-<span id="cb18-116"><a href="#cb18-116" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb18-117"><a href="#cb18-117" aria-hidden="true" tabindex="-1"></a><span class="in">```python</span></span>
-<span id="cb18-118"><a href="#cb18-118" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> climt</span>
+<span id="cb18-115"><a href="#cb18-115" aria-hidden="true" tabindex="-1"></a><span class="in">`ConstantNotFoundError`</span> subclasses <span class="in">`KeyError`</span>, so legacy code that already</span>
+<span id="cb18-116"><a href="#cb18-116" aria-hidden="true" tabindex="-1"></a>catches <span class="in">`KeyError`</span> continues to work.</span>
+<span id="cb18-117"><a href="#cb18-117" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb18-118"><a href="#cb18-118" aria-hidden="true" tabindex="-1"></a><span class="fu">## Worked example — Earth RCE, then Mars</span></span>
 <span id="cb18-119"><a href="#cb18-119" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb18-120"><a href="#cb18-120" aria-hidden="true" tabindex="-1"></a><span class="co"># Earth run</span></span>
-<span id="cb18-121"><a href="#cb18-121" aria-hidden="true" tabindex="-1"></a>climt.load_atmospheric_properties(<span class="st">"earth"</span>)</span>
-<span id="cb18-122"><a href="#cb18-122" aria-hidden="true" tabindex="-1"></a>run_rce_earth()</span>
-<span id="cb18-123"><a href="#cb18-123" aria-hidden="true" tabindex="-1"></a>climt.reset_atmospheric_properties()</span>
-<span id="cb18-124"><a href="#cb18-124" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb18-125"><a href="#cb18-125" aria-hidden="true" tabindex="-1"></a><span class="co"># Mars run — same component constructors, different planetary constants</span></span>
-<span id="cb18-126"><a href="#cb18-126" aria-hidden="true" tabindex="-1"></a>climt.load_atmospheric_properties(<span class="st">"mars"</span>)</span>
-<span id="cb18-127"><a href="#cb18-127" aria-hidden="true" tabindex="-1"></a>run_rce_mars()</span>
-<span id="cb18-128"><a href="#cb18-128" aria-hidden="true" tabindex="-1"></a>climt.reset_atmospheric_properties()</span>
-<span id="cb18-129"><a href="#cb18-129" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
-<span id="cb18-130"><a href="#cb18-130" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb18-131"><a href="#cb18-131" aria-hidden="true" tabindex="-1"></a>The <span class="in">`CorkLongwaveRadiation`</span> and <span class="in">`CorkShortwaveRadiation`</span> constructors are</span>
-<span id="cb18-132"><a href="#cb18-132" aria-hidden="true" tabindex="-1"></a>identical in both runs. What changes is only the sympl constants that the</span>
-<span id="cb18-133"><a href="#cb18-133" aria-hidden="true" tabindex="-1"></a>components read at call time: $g$, molar masses, heat capacities.</span>
-<span id="cb18-134"><a href="#cb18-134" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb18-135"><a href="#cb18-135" aria-hidden="true" tabindex="-1"></a>::: {.callout-warning}</span>
-<span id="cb18-136"><a href="#cb18-136" aria-hidden="true" tabindex="-1"></a><span class="fu">## Profile swaps are process-global</span></span>
+<span id="cb18-120"><a href="#cb18-120" aria-hidden="true" tabindex="-1"></a><span class="in">```python</span></span>
+<span id="cb18-121"><a href="#cb18-121" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> climt</span>
+<span id="cb18-122"><a href="#cb18-122" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb18-123"><a href="#cb18-123" aria-hidden="true" tabindex="-1"></a><span class="co"># Earth run</span></span>
+<span id="cb18-124"><a href="#cb18-124" aria-hidden="true" tabindex="-1"></a>climt.load_atmospheric_properties(<span class="st">"earth"</span>)</span>
+<span id="cb18-125"><a href="#cb18-125" aria-hidden="true" tabindex="-1"></a>run_rce_earth()</span>
+<span id="cb18-126"><a href="#cb18-126" aria-hidden="true" tabindex="-1"></a>climt.reset_atmospheric_properties()</span>
+<span id="cb18-127"><a href="#cb18-127" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb18-128"><a href="#cb18-128" aria-hidden="true" tabindex="-1"></a><span class="co"># Mars run — same component constructors, different planetary constants</span></span>
+<span id="cb18-129"><a href="#cb18-129" aria-hidden="true" tabindex="-1"></a>climt.load_atmospheric_properties(<span class="st">"mars"</span>)</span>
+<span id="cb18-130"><a href="#cb18-130" aria-hidden="true" tabindex="-1"></a>run_rce_mars()</span>
+<span id="cb18-131"><a href="#cb18-131" aria-hidden="true" tabindex="-1"></a>climt.reset_atmospheric_properties()</span>
+<span id="cb18-132"><a href="#cb18-132" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb18-133"><a href="#cb18-133" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb18-134"><a href="#cb18-134" aria-hidden="true" tabindex="-1"></a>The <span class="in">`CorkLongwaveRadiation`</span> and <span class="in">`CorkShortwaveRadiation`</span> constructors are</span>
+<span id="cb18-135"><a href="#cb18-135" aria-hidden="true" tabindex="-1"></a>identical in both runs. What changes is only the sympl constants that the</span>
+<span id="cb18-136"><a href="#cb18-136" aria-hidden="true" tabindex="-1"></a>components read at call time: $g$, molar masses, heat capacities.</span>
 <span id="cb18-137"><a href="#cb18-137" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb18-138"><a href="#cb18-138" aria-hidden="true" tabindex="-1"></a><span class="in">`load_atmospheric_properties`</span> calls <span class="in">`sympl.set_constant`</span>, which writes to a</span>
-<span id="cb18-139"><a href="#cb18-139" aria-hidden="true" tabindex="-1"></a>module-level dictionary. Don't load one profile in a notebook cell and then</span>
-<span id="cb18-140"><a href="#cb18-140" aria-hidden="true" tabindex="-1"></a>compute fluxes in another cell expecting a different profile to be active. If</span>
-<span id="cb18-141"><a href="#cb18-141" aria-hidden="true" tabindex="-1"></a>fluxes look wrong for the intended planet, call</span>
-<span id="cb18-142"><a href="#cb18-142" aria-hidden="true" tabindex="-1"></a><span class="in">`get_constant("gravitational_acceleration", "m/s^2")`</span> to verify which profile</span>
-<span id="cb18-143"><a href="#cb18-143" aria-hidden="true" tabindex="-1"></a>is active.</span>
-<span id="cb18-144"><a href="#cb18-144" aria-hidden="true" tabindex="-1"></a>:::</span>
-<span id="cb18-145"><a href="#cb18-145" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb18-146"><a href="#cb18-146" aria-hidden="true" tabindex="-1"></a>::: {.callout-tip}</span>
-<span id="cb18-147"><a href="#cb18-147" aria-hidden="true" tabindex="-1"></a><span class="fu">## Try it yourself</span></span>
+<span id="cb18-138"><a href="#cb18-138" aria-hidden="true" tabindex="-1"></a>::: {.callout-warning}</span>
+<span id="cb18-139"><a href="#cb18-139" aria-hidden="true" tabindex="-1"></a><span class="fu">## Profile swaps are process-global</span></span>
+<span id="cb18-140"><a href="#cb18-140" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb18-141"><a href="#cb18-141" aria-hidden="true" tabindex="-1"></a><span class="in">`load_atmospheric_properties`</span> calls <span class="in">`sympl.set_constant`</span>, which writes to a</span>
+<span id="cb18-142"><a href="#cb18-142" aria-hidden="true" tabindex="-1"></a>module-level dictionary. Don't load one profile in a notebook cell and then</span>
+<span id="cb18-143"><a href="#cb18-143" aria-hidden="true" tabindex="-1"></a>compute fluxes in another cell expecting a different profile to be active. If</span>
+<span id="cb18-144"><a href="#cb18-144" aria-hidden="true" tabindex="-1"></a>fluxes look wrong for the intended planet, call</span>
+<span id="cb18-145"><a href="#cb18-145" aria-hidden="true" tabindex="-1"></a><span class="in">`get_constant("gravitational_acceleration", "m/s^2")`</span> to verify which profile</span>
+<span id="cb18-146"><a href="#cb18-146" aria-hidden="true" tabindex="-1"></a>is active.</span>
+<span id="cb18-147"><a href="#cb18-147" aria-hidden="true" tabindex="-1"></a>:::</span>
 <span id="cb18-148"><a href="#cb18-148" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb18-149"><a href="#cb18-149" aria-hidden="true" tabindex="-1"></a><span class="in">`examples/cork_vs_rrtmg.ipynb`</span> (embedded below) runs CORK across the two ends of</span>
-<span id="cb18-150"><a href="#cb18-150" aria-hidden="true" tabindex="-1"></a>its design range: a Parmentier-mode HD 209458b hot-Jupiter T-p profile checked</span>
-<span id="cb18-151"><a href="#cb18-151" aria-hidden="true" tabindex="-1"></a>against the Parmentier &amp; Guillot (2014) analytic reference, and an Earth</span>
-<span id="cb18-152"><a href="#cb18-152" aria-hidden="true" tabindex="-1"></a>clear-sky correlated-k broadband LW flux compared directly against RRTMG on an</span>
-<span id="cb18-153"><a href="#cb18-153" aria-hidden="true" tabindex="-1"></a>identical atmospheric column. A closing discussion covers where the CORK/RRTMG</span>
-<span id="cb18-154"><a href="#cb18-154" aria-hidden="true" tabindex="-1"></a>agreement holds and where it breaks down (ozone, CO₂ sensitivity, throughput).</span>
-<span id="cb18-155"><a href="#cb18-155" aria-hidden="true" tabindex="-1"></a>:::</span>
-<span id="cb18-156"><a href="#cb18-156" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb18-157"><a href="#cb18-157" aria-hidden="true" tabindex="-1"></a><span class="fu">## Further reading</span></span>
-<span id="cb18-158"><a href="#cb18-158" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb18-159"><a href="#cb18-159" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>@pierrehumbert2010 — comprehensive treatment of planetary climate, with</span>
-<span id="cb18-160"><a href="#cb18-160" aria-hidden="true" tabindex="-1"></a>  radiative transfer worked out for terrestrial and gas-giant atmospheres.</span>
-<span id="cb18-161"><a href="#cb18-161" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>@parmentier2015 — the ratio-coefficient tables that CORK uses; the same</span>
-<span id="cb18-162"><a href="#cb18-162" aria-hidden="true" tabindex="-1"></a>  optics run unchanged across hot Jupiters and brown dwarfs.</span>
-<span id="cb18-163"><a href="#cb18-163" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb18-164"><a href="#cb18-164" aria-hidden="true" tabindex="-1"></a><span class="fu">## Hands-on: CORK across planets, and against RRTMG</span></span>
-<span id="cb18-165"><a href="#cb18-165" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb18-166"><a href="#cb18-166" aria-hidden="true" tabindex="-1"></a>{{&lt; embed cork_vs_rrtmg.ipynb echo=true &gt;}}</span>
+<span id="cb18-149"><a href="#cb18-149" aria-hidden="true" tabindex="-1"></a>::: {.callout-tip}</span>
+<span id="cb18-150"><a href="#cb18-150" aria-hidden="true" tabindex="-1"></a><span class="fu">## Try it yourself</span></span>
+<span id="cb18-151"><a href="#cb18-151" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb18-152"><a href="#cb18-152" aria-hidden="true" tabindex="-1"></a><span class="in">`examples/cork_vs_rrtmg.ipynb`</span> (embedded below) runs CORK across the two ends of</span>
+<span id="cb18-153"><a href="#cb18-153" aria-hidden="true" tabindex="-1"></a>its design range: a Parmentier-mode HD 209458b hot-Jupiter T-p profile checked</span>
+<span id="cb18-154"><a href="#cb18-154" aria-hidden="true" tabindex="-1"></a>against the Parmentier &amp; Guillot (2014) analytic reference, and an Earth</span>
+<span id="cb18-155"><a href="#cb18-155" aria-hidden="true" tabindex="-1"></a>clear-sky correlated-k broadband LW flux compared directly against RRTMG on an</span>
+<span id="cb18-156"><a href="#cb18-156" aria-hidden="true" tabindex="-1"></a>identical atmospheric column. A closing discussion covers where the CORK/RRTMG</span>
+<span id="cb18-157"><a href="#cb18-157" aria-hidden="true" tabindex="-1"></a>agreement holds and where it breaks down (ozone, CO₂ sensitivity, throughput).</span>
+<span id="cb18-158"><a href="#cb18-158" aria-hidden="true" tabindex="-1"></a>:::</span>
+<span id="cb18-159"><a href="#cb18-159" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb18-160"><a href="#cb18-160" aria-hidden="true" tabindex="-1"></a><span class="fu">## Further reading</span></span>
+<span id="cb18-161"><a href="#cb18-161" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb18-162"><a href="#cb18-162" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>@pierrehumbert2010 — comprehensive treatment of planetary climate, with</span>
+<span id="cb18-163"><a href="#cb18-163" aria-hidden="true" tabindex="-1"></a>  radiative transfer worked out for terrestrial and gas-giant atmospheres.</span>
+<span id="cb18-164"><a href="#cb18-164" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>@parmentier2015 — the ratio-coefficient tables that CORK uses; the same</span>
+<span id="cb18-165"><a href="#cb18-165" aria-hidden="true" tabindex="-1"></a>  optics run unchanged across hot Jupiters and brown dwarfs.</span>
+<span id="cb18-166"><a href="#cb18-166" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb18-167"><a href="#cb18-167" aria-hidden="true" tabindex="-1"></a><span class="fu">## Hands-on: CORK across planets, and against RRTMG</span></span>
+<span id="cb18-168"><a href="#cb18-168" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb18-169"><a href="#cb18-169" aria-hidden="true" tabindex="-1"></a>{{&lt; embed cork_vs_rrtmg.ipynb echo=true &gt;}}</span>
 </code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
 </div></div></div></div></div>
 </div> <!-- /content -->

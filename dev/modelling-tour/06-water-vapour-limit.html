@@ -80,7 +80,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="../site_libs/quarto-html/quarto-syntax-highlighting-40cd9bb16e81c53a65da4d2a95e5b683.css" rel="stylesheet" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-292375ed67d780c217b0233d165e2a8c.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-e2ed4cb165f6bbf640285a7122d6d658.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
 <script src="../site_libs/quarto-contrib/live-runtime/live-runtime.js" type="module"></script>
 <link href="../site_libs/quarto-contrib/live-runtime/live-runtime.css" rel="stylesheet">
 <script id="quarto-search-options" type="application/json">{
@@ -412,11 +412,11 @@ eyJhdHRyIjp7ImVkaXQiOnRydWUsImV2YWwiOnRydWV9LCJjb2RlIjoiVF9zID0gbnAubGluc3BhY2Uo
 </section>
 <section id="reading-the-gap" class="level2">
 <h2 class="anchored" data-anchor-id="reading-the-gap">Reading the gap</h2>
-<p>The frozen-moisture curve climbs at <strong>3.52 W m⁻² K⁻¹</strong>. That is the quantity the notes quote as <code>λ ≈ −3.3 W m⁻² K⁻¹</code>, and you have now computed it rather than been told it. (It is well below the bare-surface <code>4σT³ = 5.42</code> because the atmosphere warms along with the surface, so the greenhouse effect strengthens even with the moisture held still.)</p>
+<p>The frozen-moisture curve climbs at <strong>3.61 W m⁻² K⁻¹</strong>. That is the quantity the notes quote as <code>λ ≈ −3.3 W m⁻² K⁻¹</code>, and you have now computed it rather than been told it. (It is well below the bare-surface <code>4σT³ = 5.42</code> because the atmosphere warms along with the surface, so the greenhouse effect strengthens even with the moisture held still.)</p>
 <p>Calling it “the Planck response” is a small abuse worth naming, because it is the same abuse the notes make. A pure Planck response warms every level by the same amount. This sounding does not: <code>lapse_rate_sounding</code> builds <code>T(p) = T_surf (p/p_s)^(R Γ/g)</code>, so a 1 K surface warming reaches the upper troposphere as only <code>(p/p_s)^0.19</code> of a kelvin — and not at all in the stratosphere, which is pinned at <code>T_strat</code>. What you have measured is therefore the Planck response <em>plus</em> an implicit lapse-rate feedback. That is why one number can stand in for both in the notes’ energy balance; it is also why you should know which one you are holding when you use it.</p>
-<p>Let the moisture respond and the same warming yields only <strong>1.30 W m⁻² K⁻¹</strong>. The difference, <strong>2.22 W m⁻² K⁻¹</strong>, is the water vapour feedback. It is a positive feedback in the precise sense that matters: it <em>subtracts</em> from the rate at which the planet can shed heat, so a given forcing must be paid for with more warming.</p>
+<p>Let the moisture respond and the same warming yields only <strong>1.40 W m⁻² K⁻¹</strong>. The difference, <strong>2.22 W m⁻² K⁻¹</strong>, is the water vapour feedback. It is a positive feedback in the precise sense that matters: it <em>subtracts</em> from the rate at which the planet can shed heat, so a given forcing must be paid for with more warming.</p>
 <p>Notice where the two curves cross — at 288 K, and by construction, because that is the temperature the frozen profile was frozen at. Below it the “fixed q” column is the <em>moister</em> of the two and radiates less. The feedback is not the gap at any one temperature; it is the difference in slope. The shading is a picture of an integral, not of a quantity.</p>
-<p>Now carry the number into page 5’s arithmetic. Chapter 4 divides a forcing by a feedback parameter, and page 5 measured the forcing for a CO₂ doubling as 3.58 W m⁻²:</p>
+<p>Now carry the number into page 5’s arithmetic. Chapter 4 divides a forcing by a feedback parameter, and page 5 measured the forcing for a CO₂ doubling as 3.71 W m⁻²:</p>
 <table class="caption-top table">
 <thead>
 <tr class="header">
@@ -428,17 +428,17 @@ eyJhdHRyIjp7ImVkaXQiOnRydWUsImV2YWwiOnRydWV9LCJjb2RlIjoiVF9zID0gbnAubGluc3BhY2Uo
 <tbody>
 <tr class="odd">
 <td>Planck response only (page 5’s answer)</td>
-<td>3.52</td>
-<td>1.02 K</td>
+<td>3.61</td>
+<td>1.03 K</td>
 </tr>
 <tr class="even">
 <td>Planck + water vapour</td>
-<td>1.30</td>
-<td><strong>2.76 K</strong></td>
+<td>1.40</td>
+<td><strong>2.66 K</strong></td>
 </tr>
 </tbody>
 </table>
-<p>Page 5 ended on 1.0 K and the observation that the real answer is nearer 3 K. One feedback, computed on one column with no clouds and no ice, closes most of that gap. This is the single largest reason climate sensitivity is not a textbook exercise in blackbody radiation.</p>
+<p>Page 5 ended on 1.1 K and the observation that the real answer is nearer 3 K. One feedback, computed on one column with no clouds and no ice, closes most of that gap. This is the single largest reason climate sensitivity is not a textbook exercise in blackbody radiation.</p>
 <p>Two honest caveats, both of which matter. The lapse rate is held at 6.5 K km⁻¹ throughout, so this is a <em>fixed-lapse-rate</em> water vapour feedback; letting the troposphere warm more aloft than at the surface would claw back roughly a third of it. And there are no clouds anywhere on this page.</p>
 </section>
 <section id="why-the-curve-is-so-nearly-straight-and-where-it-stops-being" class="level2">
@@ -475,11 +475,11 @@ eyJhdHRyIjp7ImVkaXQiOnRydWUsImV2YWwiOnRydWV9LCJjb2RlIjoiVF9ob3QgPSBucC5hcmFuZ2Uo
 </div>
 </div>
 </div>
-<p>Seventy kelvin of surface warming buys <strong>48 W m⁻² of extra outgoing radiation</strong>. A bare rock over the same range would have gained 502. Above 310 K the curve straightens out at <strong>0.385 W m⁻² K⁻¹</strong> — four tenths of a watt per kelvin, against the 8.15 W m⁻² K⁻¹ a blackbody at those temperatures would manage. (The point-to-point slopes printed above scatter by about ±0.06 around that figure; that is the k-table’s interpolation between H₂O nodes showing through, not physics.) The atmosphere is roughly twenty times stiffer than the surface underneath it, and it stays that way no matter how hot the surface gets.</p>
+<p>Seventy kelvin of surface warming buys <strong>50 W m⁻² of extra outgoing radiation</strong>. A bare rock over the same range would have gained 502. Above 310 K the curve straightens out at <strong>0.392 W m⁻² K⁻¹</strong> — four tenths of a watt per kelvin, against the 8.15 W m⁻² K⁻¹ a blackbody at those temperatures would manage. (The point-to-point slopes printed above scatter by a few hundredths around that figure; that is the k-table’s interpolation between H₂O nodes showing through, not physics.) The atmosphere is roughly twenty times stiffer than the surface underneath it, and it stays that way no matter how hot the surface gets.</p>
 </section>
 <section id="the-window-closing" class="level2">
 <h2 class="anchored" data-anchor-id="the-window-closing">The window, closing</h2>
-<p>Here is where the honest diagnostic matters. Look at the window band’s outgoing flux alone and you would conclude nothing is happening — 980–1080 cm⁻¹ emits 24.8 W m⁻² at 300 K and 26.1 W m⁻² at 350 K, essentially unchanged. That flatness <em>is</em> the phenomenon, but you cannot see why from the flux. Put the band’s optical depth next to its brightness temperature and the mechanism is unmistakable.</p>
+<p>Here is where the honest diagnostic matters. Look at the window band’s outgoing flux alone and you would conclude nothing is happening — 980–1080 cm⁻¹ emits 25.1 W m⁻² at 300 K and 26.4 W m⁻² at 350 K, essentially unchanged. That flatness <em>is</em> the phenomenon, but you cannot see why from the flux. Put the band’s optical depth next to its brightness temperature and the mechanism is unmistakable.</p>
 <div>
 <div id="pyodide-5" class="exercise-cell">
 
@@ -488,8 +488,8 @@ eyJhdHRyIjp7ImVkaXQiOnRydWUsImV2YWwiOnRydWV9LCJjb2RlIjoiVF9ob3QgPSBucC5hcmFuZ2Uo
 eyJhdHRyIjp7ImVkaXQiOnRydWUsImV2YWwiOnRydWV9LCJjb2RlIjoid2luZG93ID0gaW50KG5wLmZsYXRub256ZXJvKChudSA+IDk4MCkgJiAobnUgPCAxMDgwKSlbMF0pXG5jbzJfY29yZSA9IGludChucC5mbGF0bm9uemVybygobnUgPiA2MzApICYgKG51IDwgNzAwKSlbMF0pXG5cbmZpZywgKGF4MSwgYXgyKSA9IHBsdC5zdWJwbG90cygxLCAyLCBmaWdzaXplPSgxMSwgNC40KSlcblxuYXgxLnNlbWlsb2d5KFRfaG90LCB0YXVfaG90WzosIHdpbmRvd10sIFwiby1cIiwgY29sb3I9XCIjMWM3ZWQ2XCIsIGx3PTIsIG1zPTQsXG4gICAgICAgICAgICAgbGFiZWw9XCI5ODDigJMxMDgwIGNtJF57LTF9JCAod2luZG93KVwiKVxuYXgxLnNlbWlsb2d5KFRfaG90LCB0YXVfaG90WzosIGNvMl9jb3JlXSwgXCJvLVwiLCBjb2xvcj1cIiNjOTJhMmFcIiwgbHc9MiwgbXM9NCxcbiAgICAgICAgICAgICBsYWJlbD1cIjYzMOKAkzcwMCBjbSReey0xfSQgKENPJF8yJCBjb3JlKVwiKVxuYXgxLmF4aGxpbmUoMS4wLCBjb2xvcj1cIjAuNFwiLCBsdz0wLjkpXG5heDEudGV4dCgyODEsIDEuNywgclwiJFxcdGF1ID0gMSQ6IHRoZSB3aW5kb3cgc2h1dHMgaGVyZVwiLCBmb250c2l6ZT04LCBjb2xvcj1cIjAuM1wiKVxuYXgxLnNldCh4bGFiZWw9XCJzdXJmYWNlIHRlbXBlcmF0dXJlIChLKVwiLCB5bGFiZWw9XCJjb2x1bW4gb3B0aWNhbCBkZXB0aFwiKVxuYXgxLnNldF90aXRsZShcIldoYXQgdGhlIHdhdGVyIHZhcG91ciBkb2VzXCIpXG5heDEuZ3JpZChhbHBoYT0wLjMsIHdoaWNoPVwiYm90aFwiKVxuYXgxLmxlZ2VuZChmb250c2l6ZT04KVxuXG5heDIucGxvdChUX2hvdCwgVF9ob3QsIFwiLS1cIiwgY29sb3I9XCIwLjZcIiwgbHc9MS41LCBsYWJlbD1cInN1cmZhY2UgdGVtcGVyYXR1cmVcIilcbmF4Mi5wbG90KFRfaG90LCBiYW5kX2hvdFs6LCB3aW5kb3ddLCBcIm8tXCIsIGNvbG9yPVwiIzFjN2VkNlwiLCBsdz0yLCBtcz00LFxuICAgICAgICAgbGFiZWw9XCI5ODDigJMxMDgwIGNtJF57LTF9JCAod2luZG93KVwiKVxuYXgyLnBsb3QoVF9ob3QsIGJhbmRfaG90WzosIGNvMl9jb3JlXSwgXCJvLVwiLCBjb2xvcj1cIiNjOTJhMmFcIiwgbHc9MiwgbXM9NCxcbiAgICAgICAgIGxhYmVsPVwiNjMw4oCTNzAwIGNtJF57LTF9JCAoQ08kXzIkIGNvcmUpXCIpXG5heDIuc2V0KHhsYWJlbD1cInN1cmZhY2UgdGVtcGVyYXR1cmUgKEspXCIsIHlsYWJlbD1cImJyaWdodG5lc3MgdGVtcGVyYXR1cmUgKEspXCIpXG5heDIuc2V0X3RpdGxlKFwiV2hhdCBzcGFjZSBzZWVzXCIpXG5heDIuZ3JpZChhbHBoYT0wLjMpXG5heDIubGVnZW5kKGZvbnRzaXplPTgpXG5cbmZpZy50aWdodF9sYXlvdXQoKVxucGx0LnNob3coKVxuXG5mb3IgaSwgdCBpbiBlbnVtZXJhdGUoVF9ob3RbOjoyXSk6XG4gICAgaiA9IDIgKiBpXG4gICAgcHJpbnQoZlwiICBUcz17dDo1LjBmfSAgIHRhdSh3aW5kb3cpID0ge3RhdV9ob3Rbaiwgd2luZG93XTo4LjJmfVwiXG4gICAgICAgICAgZlwiICAgVGIod2luZG93KSA9IHtiYW5kX2hvdFtqLCB3aW5kb3ddOjYuMmZ9IEtcIikifQ==
 </script>
 </div>
-<p>The window’s column optical depth goes from <strong>0.15 at 280 K to 94 at 350 K</strong> — a factor of six hundred — and crosses 1 at about 300 K. That crossing is the whole story. Below it the band really is a window and really does watch the ground. Above it the band has an emission level of its own, up in the atmosphere, and page 3’s argument takes over: what escapes is set by the temperature <em>there</em>, not at the surface.</p>
-<p>And that temperature barely moves. The window’s brightness temperature climbs from 277 K to 290 K while the surface warms from 280 to 300 — then gains just <strong>2.8 K over the next fifty</strong>. The dashed line in the right-hand panel is the surface temperature; watch the window peel away from it and flatten.</p>
+<p>The window’s column optical depth goes from <strong>0.13 at 280 K to 79 at 350 K</strong> — a factor of six hundred — and crosses 1 just above 300 K. That crossing is the whole story. Below it the band really is a window and really does watch the ground. Above it the band has an emission level of its own, up in the atmosphere, and page 3’s argument takes over: what escapes is set by the temperature <em>there</em>, not at the surface.</p>
+<p>And that temperature barely moves. The window’s brightness temperature climbs from 277 K to 291 K while the surface warms from 280 to 300 — then gains just <strong>2.9 K over the next fifty</strong>. The dashed line in the right-hand panel is the surface temperature; watch the window peel away from it and flatten.</p>
 <p>This is Clausius–Clapeyron closing a loop on itself. The absorber is not an independent variable you get to set, the way CO₂ was on page 5 — it is a function of temperature, and an exponential one. Warm the column and it manufactures more of its own opacity, which lifts the emission level, which is colder, which cancels most of the warming you were trying to radiate away. Every extra kelvin at the surface pays for its own blanket.</p>
 <div class="callout callout-style-default callout-important callout-titled">
 <div class="callout-header d-flex align-content-center">
@@ -517,10 +517,10 @@ eyJhdHRyIjp7ImVkaXQiOnRydWUsImV2YWwiOnRydWV9LCJjb2RlIjoid2luZG93ID0gaW50KG5wLmZs
 
 </div>
 <script type="pyodide-6-contents">
-eyJhdHRyIjp7ImVkaXQiOnRydWUsImV2YWwiOnRydWV9LCJjb2RlIjoic3RhdGVbXCJ6ZW5pdGhfYW5nbGVcIl0udmFsdWVzWzpdID0gbnAuZGVnMnJhZCg2MC4wKSAgICAgICAgICAjIGNvcyh6KSA9IDEvMlxuc3RhdGVbXCJmbHV4X2FkanVzdG1lbnRfZm9yX2VhcnRoX3N1bl9kaXN0YW5jZVwiXS52YWx1ZXNbLi4uXSA9IDAuNVxuXG5cbmRlZiBhc3JfY3VydmUoc3VyZmFjZV9hbGJlZG8pOlxuICAgIFwiXCJcIkFic29yYmVkIHNob3J0d2F2ZSBhdCBlYWNoIFRfaG90LCBvbiB0aGUgc2FtZSBzYXR1cmF0ZWQgc291bmRpbmdzLlwiXCJcIlxuICAgIHN0YXRlW1wic3VyZmFjZV9hbGJlZG9fZm9yX2RpcmVjdF9zaG9ydHdhdmVcIl0udmFsdWVzWzpdID0gc3VyZmFjZV9hbGJlZG9cbiAgICBvdXQgPSBbXVxuICAgIGZvciB0IGluIFRfaG90OlxuICAgICAgICBULCBxID0gbGFwc2VfcmF0ZV9zb3VuZGluZyhwLCBwcywgVF9zdXJmPXQsIHJoPTEuMClcbiAgICAgICAgYXBwbHlfc291bmRpbmcoc3RhdGUsIFQsIHEsIFRfc3VyZj10KVxuICAgICAgICBfLCBkID0gc3coc3RhdGUpXG4gICAgICAgIG91dC5hcHBlbmQoZmxvYXQoZFtcImRvd253ZWxsaW5nX3Nob3J0d2F2ZV9mbHV4X2luX2FpclwiXS52YWx1ZXNbLTEsIDAsIDBdXG4gICAgICAgICAgICAgICAgICAgICAgICAgLSBkW1widXB3ZWxsaW5nX3Nob3J0d2F2ZV9mbHV4X2luX2FpclwiXS52YWx1ZXNbLTEsIDAsIDBdKSlcbiAgICByZXR1cm4gbnAuYXJyYXkob3V0KVxuXG5cbmFzcl9iYXJlID0gYXNyX2N1cnZlKDAuMDYpICAgICAgIyBiYXJlIG9jZWFuLCBubyBjbG91ZHNcbmFzcl9jbG91ZHkgPSBhc3JfY3VydmUoMC4zMCkgICAgIyBhbGJlZG8gcmFpc2VkIHRvIHN0YW5kIGluIGZvciBjbG91ZFxuXG5wcmludChmXCJUT0EgaW5zb2xhdGlvbjogXCJcbiAgICAgIGZcIntmbG9hdChzdGF0ZVsnZmx1eF9hZGp1c3RtZW50X2Zvcl9lYXJ0aF9zdW5fZGlzdGFuY2UnXS52YWx1ZXMpICogMTM2MSAqIDAuNTouMWZ9XCJcbiAgICAgIGZcIiBXL20yXCIpXG5wcmludChmXCJhdCBUcyA9IHtUX2hvdFsxXTouMGZ9IEs6XCIpXG5wcmludChmXCIgIGJhcmUgb2NlYW4gICBBU1IgPSB7YXNyX2JhcmVbMV06Ni4yZn0gIHBsYW5ldGFyeSBhbGJlZG8gXCJcbiAgICAgIGZcInsxIC0gYXNyX2JhcmVbMV0gLyAzNDAuMjU6LjNmfVwiKVxucHJpbnQoZlwiICBhbGJlZG8gMC4zMCAgQVNSID0ge2Fzcl9jbG91ZHlbMV06Ni4yZn0gIHBsYW5ldGFyeSBhbGJlZG8gXCJcbiAgICAgIGZcInsxIC0gYXNyX2Nsb3VkeVsxXSAvIDM0MC4yNTouM2Z9XCIpIn0=
+eyJhdHRyIjp7ImVkaXQiOnRydWUsImV2YWwiOnRydWV9LCJjb2RlIjoic3RhdGVbXCJzb2xhcl96ZW5pdGhfYW5nbGVcIl0udmFsdWVzWzpdID0gbnAuZGVnMnJhZCg2MC4wKSAgICAgICAgICAjIGNvcyh6KSA9IDEvMlxuc3RhdGVbXCJmbHV4X2FkanVzdG1lbnRfZm9yX2VhcnRoX3N1bl9kaXN0YW5jZVwiXS52YWx1ZXNbLi4uXSA9IDAuNVxuXG5cbmRlZiBhc3JfY3VydmUoc3VyZmFjZV9hbGJlZG8pOlxuICAgIFwiXCJcIkFic29yYmVkIHNob3J0d2F2ZSBhdCBlYWNoIFRfaG90LCBvbiB0aGUgc2FtZSBzYXR1cmF0ZWQgc291bmRpbmdzLlwiXCJcIlxuICAgIHN0YXRlW1wic3VyZmFjZV9hbGJlZG9fZm9yX2RpcmVjdF9zaG9ydHdhdmVcIl0udmFsdWVzWzpdID0gc3VyZmFjZV9hbGJlZG9cbiAgICBvdXQgPSBbXVxuICAgIGZvciB0IGluIFRfaG90OlxuICAgICAgICBULCBxID0gbGFwc2VfcmF0ZV9zb3VuZGluZyhwLCBwcywgVF9zdXJmPXQsIHJoPTEuMClcbiAgICAgICAgYXBwbHlfc291bmRpbmcoc3RhdGUsIFQsIHEsIFRfc3VyZj10KVxuICAgICAgICBfLCBkID0gc3coc3RhdGUpXG4gICAgICAgIG91dC5hcHBlbmQoZmxvYXQoZFtcImRvd253ZWxsaW5nX3Nob3J0d2F2ZV9mbHV4X2luX2FpclwiXS52YWx1ZXNbLTEsIDAsIDBdXG4gICAgICAgICAgICAgICAgICAgICAgICAgLSBkW1widXB3ZWxsaW5nX3Nob3J0d2F2ZV9mbHV4X2luX2FpclwiXS52YWx1ZXNbLTEsIDAsIDBdKSlcbiAgICByZXR1cm4gbnAuYXJyYXkob3V0KVxuXG5cbmFzcl9iYXJlID0gYXNyX2N1cnZlKDAuMDYpICAgICAgIyBiYXJlIG9jZWFuLCBubyBjbG91ZHNcbmFzcl9jbG91ZHkgPSBhc3JfY3VydmUoMC4zMCkgICAgIyBhbGJlZG8gcmFpc2VkIHRvIHN0YW5kIGluIGZvciBjbG91ZFxuXG5wcmludChmXCJUT0EgaW5zb2xhdGlvbjogXCJcbiAgICAgIGZcIntmbG9hdChzdGF0ZVsnZmx1eF9hZGp1c3RtZW50X2Zvcl9lYXJ0aF9zdW5fZGlzdGFuY2UnXS52YWx1ZXMpICogMTM2MSAqIDAuNTouMWZ9XCJcbiAgICAgIGZcIiBXL20yXCIpXG5wcmludChmXCJhdCBUcyA9IHtUX2hvdFsxXTouMGZ9IEs6XCIpXG5wcmludChmXCIgIGJhcmUgb2NlYW4gICBBU1IgPSB7YXNyX2JhcmVbMV06Ni4yZn0gIHBsYW5ldGFyeSBhbGJlZG8gXCJcbiAgICAgIGZcInsxIC0gYXNyX2JhcmVbMV0gLyAzNDAuMjU6LjNmfVwiKVxucHJpbnQoZlwiICBhbGJlZG8gMC4zMCAgQVNSID0ge2Fzcl9jbG91ZHlbMV06Ni4yZn0gIHBsYW5ldGFyeSBhbGJlZG8gXCJcbiAgICAgIGZcInsxIC0gYXNyX2Nsb3VkeVsxXSAvIDM0MC4yNTouM2Z9XCIpIn0=
 </script>
 </div>
-<p>A cloud-free ocean reflects almost nothing: Rayleigh scattering and a 6% sea-surface albedo together return only 12% of the incoming sunlight, so the planet absorbs about 299 W m⁻². Earth’s actual planetary albedo is 0.29, and most of the difference is cloud, which this model has none of. Raising the surface albedo to 0.30 is a crude stand-in — it puts the reflected fraction in the right place while leaving the physics honest about what it is representing.</p>
+<p>A cloud-free ocean reflects almost nothing: Rayleigh scattering and a 6% sea-surface albedo together return only 12% of the incoming sunlight, so the planet absorbs about 298 W m⁻². Earth’s actual planetary albedo is 0.29, and most of the difference is cloud, which this model has none of. Raising the surface albedo to 0.30 is a crude stand-in — it puts the reflected fraction in the right place while leaving the physics honest about what it is representing.</p>
 <p>Now put the two curves on one axis.</p>
 <div>
 <div id="pyodide-7" class="exercise-cell">
@@ -530,8 +530,8 @@ eyJhdHRyIjp7ImVkaXQiOnRydWUsImV2YWwiOnRydWV9LCJjb2RlIjoic3RhdGVbXCJ6ZW5pdGhfYW5n
 eyJhdHRyIjp7ImVkaXQiOnRydWUsImV2YWwiOnRydWV9LCJjb2RlIjoiZGVmIGVxdWlsaWJyaXVtKGFzcik6XG4gICAgXCJcIlwiV2hlcmUgdGhlIE9MUiBjdXJ2ZSBjcm9zc2VzIGZyb20gYmVsb3cg4oCUIHRoZSBzdGFibGUgYmFsYW5jZSBwb2ludC5cIlwiXCJcbiAgICBuZXQgPSBhc3IgLSBvbHJfaG90XG4gICAgZG93biA9IG5wLmZsYXRub256ZXJvKG5wLmRpZmYobnAuc2lnbihuZXQpKSA8IDApXG4gICAgaWYgZG93bi5zaXplID09IDA6XG4gICAgICAgIHJldHVybiBOb25lXG4gICAgaSA9IGRvd25bMF1cbiAgICAjIExpbmVhciBpbnRlcnBvbGF0aW9uIGFjcm9zcyB0aGUgYnJhY2tldGluZyBwYWlyLiBUYWtlIHRoZSBzdGVwIGZyb20gVF9ob3RcbiAgICAjIGl0c2VsZiByYXRoZXIgdGhhbiB3cml0aW5nIDUuMDogZXhlcmNpc2UgMSBhc2tzIHlvdSB0byByZWZpbmUgdGhlIGdyaWQsXG4gICAgIyBhbmQgYSBoYXJkLWNvZGVkIHN0ZXAgd291bGQgc2lsZW50bHkgbWlzcGxhY2UgZXZlcnkgY3Jvc3NpbmcgaWYgeW91IGRpZC5cbiAgICBzdGVwID0gVF9ob3RbaSArIDFdIC0gVF9ob3RbaV1cbiAgICByZXR1cm4gVF9ob3RbaV0gKyBzdGVwICogbmV0W2ldIC8gKG5ldFtpXSAtIG5ldFtpICsgMV0pXG5cblxuZmlnLCBheCA9IHBsdC5zdWJwbG90cyhmaWdzaXplPSg3LjUsIDUpKVxuYXgucGxvdChUX2hvdCwgb2xyX2hvdCwgXCJvLVwiLCBjb2xvcj1cIiNjOTJhMmFcIiwgbHc9Mi40LCBtcz01LFxuICAgICAgICBsYWJlbD1cIk9MUiAod2hhdCB0aGUgcGxhbmV0IGVtaXRzKVwiKVxuYXgucGxvdChUX2hvdCwgYXNyX2Nsb3VkeSwgXCJzLVwiLCBjb2xvcj1cIiMxYzdlZDZcIiwgbHc9MiwgbXM9NCxcbiAgICAgICAgbGFiZWw9XCJhYnNvcmJlZCBzb2xhciwgYWxiZWRvIDAuMzBcIilcbmF4LnBsb3QoVF9ob3QsIGFzcl9iYXJlLCBcInMtXCIsIGNvbG9yPVwiI2YwOGMwMFwiLCBsdz0yLCBtcz00LFxuICAgICAgICBsYWJlbD1cImFic29yYmVkIHNvbGFyLCBiYXJlIG9jZWFuXCIpXG5cblRfZXEgPSBlcXVpbGlicml1bShhc3JfY2xvdWR5KVxuaWYgVF9lcSBpcyBub3QgTm9uZTpcbiAgICBheC5wbG90KFtUX2VxXSwgW25wLmludGVycChUX2VxLCBUX2hvdCwgb2xyX2hvdCldLCBcIipcIiwgY29sb3I9XCJrXCIsIG1zPTE2LFxuICAgICAgICAgICAgem9yZGVyPTUpXG4gICAgYXguYW5ub3RhdGUoZlwiZXF1aWxpYnJpdW1cXG57VF9lcTouMWZ9IEtcIiwgeHk9KFRfZXEsIG5wLmludGVycChUX2VxLCBUX2hvdCwgb2xyX2hvdCkpLFxuICAgICAgICAgICAgICAgIHh5dGV4dD0oMC4zMCwgMC4xOCksIHRleHRjb29yZHM9XCJheGVzIGZyYWN0aW9uXCIsIGZvbnRzaXplPTksXG4gICAgICAgICAgICAgICAgYXJyb3dwcm9wcz1kaWN0KGFycm93c3R5bGU9XCItPlwiLCBjb2xvcj1cIjAuM1wiKSlcbmF4LmFubm90YXRlKFwibm8gY3Jvc3NpbmcgYW55d2hlcmU6XFxuYWJzb3JiZWQgc3VubGlnaHQgYWx3YXlzIHdpbnNcIixcbiAgICAgICAgICAgIHh5PShUX2hvdFstNV0sIGFzcl9iYXJlWy01XSksIHh5dGV4dD0oMC40MCwgMC42MCksXG4gICAgICAgICAgICB0ZXh0Y29vcmRzPVwiYXhlcyBmcmFjdGlvblwiLCBmb250c2l6ZT05LCBjb2xvcj1cIiNiMzVjMDBcIixcbiAgICAgICAgICAgIGhhPVwiY2VudGVyXCIsIGFycm93cHJvcHM9ZGljdChhcnJvd3N0eWxlPVwiLT5cIiwgY29sb3I9XCIjYjM1YzAwXCIpKVxuXG5heC5zZXQoeGxhYmVsPVwic3VyZmFjZSB0ZW1wZXJhdHVyZSAoSylcIiwgeWxhYmVsPVwiZmx1eCAoVyBtJF57LTJ9JClcIilcbmF4LnNldF90aXRsZShcIldoZXJlIHRoZSB0d28gc2lkZXMgb2YgdGhlIGJ1ZGdldCBtZWV0IOKAlCBhbmQgd2hlcmUgdGhleSBkbyBub3RcIilcbmF4LmdyaWQoYWxwaGE9MC4zKVxuYXgubGVnZW5kKGZvbnRzaXplPTksIGxvYz1cImxvd2VyIHJpZ2h0XCIpXG5maWcudGlnaHRfbGF5b3V0KClcbnBsdC5zaG93KClcblxucHJpbnQoZlwiYWxiZWRvIDAuMzAgOiBlcXVpbGlicml1bSBhdCB7ZXF1aWxpYnJpdW0oYXNyX2Nsb3VkeSk6LjJmfSBLXCIpXG5wcmludChmXCJiYXJlIG9jZWFuICA6IHtlcXVpbGlicml1bShhc3JfYmFyZSl9XCIpXG5wcmludChmXCJPTFIgY2VpbGluZyBvbiB0aGlzIGJyYW5jaDoge29scl9ob3QubWF4KCk6LjJmfSBXL20yXCIpIn0=
 </script>
 </div>
-<p>The blue curve crosses the red one at <strong>294.5 K</strong>, from above, and that crossing is a stable equilibrium in the ordinary way: below it the planet absorbs more than it emits and warms, above it the reverse. It is a few kelvin warmer than the real Earth because a saturated column is moister than the real one.</p>
-<p>The orange curve never crosses. There is no surface temperature at which this planet can get rid of 299 W m⁻². Not at 300 K, not at 350 K, not — since the OLR is climbing at four tenths of a watt per kelvin — at any temperature you could reach before the oceans were gone. That is the runaway greenhouse, and the only thing separating the two curves is a change in albedo.</p>
+<p>The blue curve crosses the red one at <strong>286.3 K</strong>, from above, and that crossing is a stable equilibrium in the ordinary way: below it the planet absorbs more than it emits and warms, above it the reverse. It lands within two kelvin of the real Earth, which is closer than this column has any right to be: it is saturated where the real one is not, and its 0.30 albedo is a stand-in for cloud.</p>
+<p>The orange curve never crosses. There is no surface temperature at which this planet can get rid of 298 W m⁻². Not at 300 K, not at 350 K, not — since the OLR is climbing at four tenths of a watt per kelvin — at any temperature you could reach before the oceans were gone. That is the runaway greenhouse, and the only thing separating the two curves is a change in albedo.</p>
 </section>
 <section id="how-close-is-close" class="level2">
 <h2 class="anchored" data-anchor-id="how-close-is-close">How close is close</h2>
@@ -541,11 +541,11 @@ eyJhdHRyIjp7ImVkaXQiOnRydWUsImV2YWwiOnRydWV9LCJjb2RlIjoiZGVmIGVxdWlsaWJyaXVtKGFz
 
 </div>
 <script type="pyodide-8-contents">
-eyJhdHRyIjp7ImVkaXQiOnRydWUsImV2YWwiOnRydWV9LCJjb2RlIjoicHJpbnQoXCIgc29sYXIgICBUT0EgZmx1eCAgIGVxdWlsaWJyaXVtXCIpXG5mb3IgbXVsdCBpbiAoMS4wMCwgMS4wMSwgMS4wMiwgMS4wMywgMS4wNCwgMS4wNSwgMS4xMCk6XG4gICAgVF9lcSA9IGVxdWlsaWJyaXVtKG11bHQgKiBhc3JfY2xvdWR5KVxuICAgIHZlcmRpY3QgPSBcIm5vbmUg4oCUIHJ1bmF3YXlcIiBpZiBUX2VxIGlzIE5vbmUgZWxzZSBmXCJ7VF9lcTo4LjJmfSBLXCJcbiAgICBwcmludChmXCIgIHttdWx0OjQuMmZ9eCAgezM0MC4yNSAqIG11bHQ6Ny4xZn0gICAge3ZlcmRpY3R9XCIpIn0=
+eyJhdHRyIjp7ImVkaXQiOnRydWUsImV2YWwiOnRydWV9LCJjb2RlIjoicHJpbnQoXCIgc29sYXIgICBUT0EgZmx1eCAgIGVxdWlsaWJyaXVtXCIpXG5mb3IgbXVsdCBpbiAoMS4wMCwgMS4wMSwgMS4wMiwgMS4wMywgMS4wNCwgMS4wNSwgMS4wNiwgMS4wNywgMS4wOCwgMS4xMCk6XG4gICAgVF9lcSA9IGVxdWlsaWJyaXVtKG11bHQgKiBhc3JfY2xvdWR5KVxuICAgIHZlcmRpY3QgPSBcIm5vbmUg4oCUIHJ1bmF3YXlcIiBpZiBUX2VxIGlzIE5vbmUgZWxzZSBmXCJ7VF9lcTo4LjJmfSBLXCJcbiAgICBwcmludChmXCIgIHttdWx0OjQuMmZ9eCAgezM0MC4yNSAqIG11bHQ6Ny4xZn0gICAge3ZlcmRpY3R9XCIpIn0=
 </script>
 </div>
-<p>One per cent more sunlight moves the equilibrium 3.7 K. The fourth per cent moves it 10.4 K. The fifth moves it to nowhere at all: the ASR curve lifts clear of the OLR ceiling and the crossing does not move — it <em>ceases to exist</em>.</p>
-<p>That is the shape of the thing worth taking away. The runaway is not a gradual steepening you could watch coming. It is two curves losing contact, and the last stable state before they part is nowhere near hot enough to look alarming — 319 K in the table above, warm but not obviously terminal. Systems with a ceiling on their negative feedback fail this way: fine, fine, fine, gone.</p>
+<p>One per cent more sunlight moves the equilibrium 2.1 K. The seventh per cent moves it 9.2 K. The eighth moves it to nowhere at all: the ASR curve lifts clear of the OLR ceiling and the crossing does not move — it <em>ceases to exist</em>.</p>
+<p>That is the shape of the thing worth taking away. The runaway is not a gradual steepening you could watch coming. It is two curves losing contact, and the last stable state before they part is nowhere near hot enough to look alarming — 317 K in the table above, warm but not obviously terminal. Systems with a ceiling on their negative feedback fail this way: fine, fine, fine, gone.</p>
 <p>Venus receives about 1.9 times Earth’s insolation, which is not marginal at all. The Sun was 30% fainter when the Earth formed and has been brightening since; it will pass this column’s threshold in roughly a billion years, whatever anyone does about CO₂. And notice that CO₂ <em>cannot</em> do this, however much of it you add — page 5 showed why. Its optical depth is something you impose from outside, and its bands saturate against a fixed lapse rate. Water vapour’s optical depth is a function of the temperature it is trying to control. Only a feedback that supplies its own absorber can run away.</p>
 <div class="callout callout-style-default callout-note callout-titled">
 <div class="callout-header d-flex align-content-center">
@@ -561,10 +561,10 @@ eyJhdHRyIjp7ImVkaXQiOnRydWUsImV2YWwiOnRydWV9LCJjb2RlIjoicHJpbnQoXCIgc29sYXIgICBU
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a>lw <span class="op">=</span> CorkLongwaveRadiation(optics<span class="op">=</span><span class="st">"correlated_k"</span>, table<span class="op">=</span><span class="st">"earth_low_res_lw"</span>)</span>
 <span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a>sw <span class="op">=</span> CorkShortwaveRadiation(optics<span class="op">=</span><span class="st">"correlated_k"</span>, table<span class="op">=</span><span class="st">"earth_low_res_sw"</span>)</span>
 <span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>state <span class="op">=</span> get_default_state([lw, sw], grid_state<span class="op">=</span>get_grid(nx<span class="op">=</span><span class="dv">1</span>, ny<span class="op">=</span><span class="dv">1</span>, nz<span class="op">=</span><span class="dv">40</span>))</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<p><strong>Pass the whole list to <code>get_default_state</code>.</strong> It reads each component’s <code>input_properties</code> and builds one state satisfying the union of them. Build the state from <code>[lw]</code> alone and the shortwave call fails on a missing <code>zenith_angle</code>; build it twice and you have two states that will silently drift apart. The list is how components declare what they need, and the state is the single place those needs are met.</p>
+<p><strong>Pass the whole list to <code>get_default_state</code>.</strong> It reads each component’s <code>input_properties</code> and builds one state satisfying the union of them. Build the state from <code>[lw]</code> alone and the shortwave call fails on a missing <code>solar_zenith_angle</code>; build it twice and you have two states that will silently drift apart. The list is how components declare what they need, and the state is the single place those needs are met.</p>
 <p><strong>Each component owns its own tables.</strong> <code>lw</code> and <code>sw</code> load different files — <code>earth_low_res_lw</code> covers 10–3250 cm⁻¹ in 14 bands, <code>earth_low_res_sw</code> covers 3250–30 000 cm⁻¹ in 3. Neither knows the other exists. <code>sw.num_shortwave_bands</code> is 3 and <code>lw.num_longwave_bands</code> is 14, and the <code>_per_band</code> diagnostics are indexed on each component’s own band axis — which is why <code>band_limits_of(lw)</code> takes the component as its argument rather than being a module constant. Never index a shortwave diagnostic with longwave band limits; the shapes happen not to match here, which is luck, not protection.</p>
 <p><strong>Two calls, two dictionaries.</strong> <code>lw(state)</code> and <code>sw(state)</code> each return their own <code>(tendencies, diagnostics)</code>. Nothing merges them for you. This page never needs to, because it only reads fluxes — but if you wanted the column’s total heating you would add <code>lw(state)[0]["air_temperature"]</code> to <code>sw(state)[0]["air_temperature"]</code> yourself. That addition is the entire content of what a time integrator does, repeated: sum the tendencies, take a step, call everything again. <code>sympl.AdamsBashforth</code> does exactly that, and the next tranche begins by handing it this list.</p>
-<p><strong>Know which call you are paying for.</strong> In the browser the longwave costs about 70 ms and the shortwave about 6 — a factor of eleven, because the longwave table has 14 bands × 8 g-points against the shortwave’s 3 × 2, and because the longwave kernel sweeps up and down while the two-stream shortwave does not. The solar ladder above exploits the other half of this: absorbed shortwave is linear in the incident flux with everything else fixed, so seven solar scenarios reuse one sweep. Before writing a nested loop, ask which axis actually requires a new call.</p>
+<p><strong>Know which call you are paying for.</strong> In the browser the longwave costs about 70 ms and the shortwave about 6 — a factor of eleven, because the longwave table has 14 bands × 8 g-points against the shortwave’s 3 × 2, and because the longwave kernel sweeps up and down while the two-stream shortwave does not. The solar ladder above exploits the other half of this: absorbed shortwave is linear in the incident flux with everything else fixed, so ten solar scenarios reuse one sweep. Before writing a nested loop, ask which axis actually requires a new call.</p>
 </div>
 </div>
 </section>
@@ -575,15 +575,15 @@ eyJhdHRyIjp7ImVkaXQiOnRydWUsImV2YWwiOnRydWV9LCJjb2RlIjoicHJpbnQoXCIgc29sYXIgICBU
 <ol type="1">
 <li><p><strong>Find the limit properly.</strong> The runaway threshold is the maximum of the OLR curve, and this page only bounded it from below — the curve was still rising at 350 K, where the sounding stops being trustworthy. Extend <code>T_hot</code> to 355 K, watch the surface <code>q</code> pass 0.65 kg/kg, and decide for yourself where the calculation stops meaning anything. Then look up the Komabayashi–Ingersoll limit and explain why a genuine asymptote requires the <em>stratospheric</em> temperature to be pinned, not the tropospheric one.</p></li>
 <li><p><strong>Why CO₂ cannot do this.</strong> Repeat the crossing plot with the CO₂ raised to 10 000 ppm at fixed 80% relative humidity, and confirm the crossing moves but never disappears. State the difference between the two gases in one sentence that mentions Clausius–Clapeyron, and check it against page 5’s finding that the core had “run out of lapse rate” rather than out of absorber.</p></li>
-<li><p><strong>The window sets the ceiling.</strong> The OLR ceiling in this column is 275 W m⁻², of which the four window bands (800–1250 cm⁻¹) supply 112 — two fifths of it, from a sixth of the spectral range. Argue from the τ panel what the ceiling would be on a planet whose atmosphere had no window at all, and relate that to why the Simpson–Nakajima limit is sometimes quoted as roughly <code>σT⁴</code> evaluated at the tropopause.</p></li>
+<li><p><strong>The window sets the ceiling.</strong> The OLR ceiling in this column is 282 W m⁻², of which the four window bands (800–1250 cm⁻¹) supply 114 — two fifths of it, from a sixth of the spectral range. Argue from the τ panel what the ceiling would be on a planet whose atmosphere had no window at all, and relate that to why the Simpson–Nakajima limit is sometimes quoted as roughly <code>σT⁴</code> evaluated at the tropopause.</p></li>
 </ol>
 </section>
 <section id="code" class="level3">
 <h3 class="anchored" data-anchor-id="code">Code</h3>
 <ol type="1">
-<li><p><strong>Solve for the equilibrium instead of reading it off.</strong> Write <code>equilibrium_temperature(asr, lo=270.0, hi=350.0, tol=0.01)</code> that bisects on <code>olr_saturated(T_s) − asr</code>, calling the radiation code inside the loop rather than interpolating a precomputed curve. Check it against the 294.5 K above, count the calls it costs, then hand it <code>asr = 300.0</code> and watch it converge confidently on <code>hi</code> — a bisection cannot fail, it can only lie. Add the guard that makes it report “no equilibrium in range” honestly.</p></li>
+<li><p><strong>Solve for the equilibrium instead of reading it off.</strong> Write <code>equilibrium_temperature(asr, lo=270.0, hi=350.0, tol=0.01)</code> that bisects on <code>olr_saturated(T_s) − asr</code>, calling the radiation code inside the loop rather than interpolating a precomputed curve. Check it against the 286.3 K above, count the calls it costs, then hand it <code>asr = 300.0</code> and watch it converge confidently on <code>hi</code> — a bisection cannot fail, it can only lie. Add the guard that makes it report “no equilibrium in range” honestly.</p></li>
 <li><p><strong>Separate the two feedbacks.</strong> The 2.22 W m⁻² K⁻¹ measured above mixes the response of the whole moisture profile. Split it: recompute the fixed-RH curve letting the humidity respond only <em>below</em> 500 hPa, then only above. Which half of the atmosphere carries the feedback, and does that match what page 3’s weighting function would have predicted?</p></li>
-<li><p><strong>Put the surface budget back in.</strong> This page balanced the <em>top</em> of the atmosphere. Plot the surface energy budget instead — downwelling longwave plus downwelling shortwave minus <code>σT_s⁴</code> — over the same 280–350 K sweep, and note that it does not vanish at 294.5 K. Explain what is missing, and why every model that runs to equilibrium in time needs the turbulent fluxes the next tranche introduces.</p></li>
+<li><p><strong>Put the surface budget back in.</strong> This page balanced the <em>top</em> of the atmosphere. Plot the surface energy budget instead — downwelling longwave plus downwelling shortwave minus <code>σT_s⁴</code> — over the same 280–350 K sweep, and note that it does not vanish at 286.3 K. Explain what is missing, and why every model that runs to equilibrium in time needs the turbulent fluxes the next tranche introduces.</p></li>
 </ol>
 <div class="callout callout-style-default callout-note callout-titled">
 <div class="callout-header d-flex align-content-center">
@@ -1228,7 +1228,7 @@ window._ojs.runtime.interpretFromScriptTags();
 <span id="cb2-140"><a href="#cb2-140" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb2-141"><a href="#cb2-141" aria-hidden="true" tabindex="-1"></a><span class="fu">## Reading the gap</span></span>
 <span id="cb2-142"><a href="#cb2-142" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-143"><a href="#cb2-143" aria-hidden="true" tabindex="-1"></a>The frozen-moisture curve climbs at **3.52 W m⁻² K⁻¹**. That is the quantity the</span>
+<span id="cb2-143"><a href="#cb2-143" aria-hidden="true" tabindex="-1"></a>The frozen-moisture curve climbs at **3.61 W m⁻² K⁻¹**. That is the quantity the</span>
 <span id="cb2-144"><a href="#cb2-144" aria-hidden="true" tabindex="-1"></a>notes quote as <span class="in">`λ ≈ −3.3 W m⁻² K⁻¹`</span>, and you have now computed it rather than</span>
 <span id="cb2-145"><a href="#cb2-145" aria-hidden="true" tabindex="-1"></a>been told it. (It is well below the bare-surface <span class="in">`4σT³ = 5.42`</span> because the</span>
 <span id="cb2-146"><a href="#cb2-146" aria-hidden="true" tabindex="-1"></a>atmosphere warms along with the surface, so the greenhouse effect strengthens</span>
@@ -1244,7 +1244,7 @@ window._ojs.runtime.interpretFromScriptTags();
 <span id="cb2-156"><a href="#cb2-156" aria-hidden="true" tabindex="-1"></a>number can stand in for both in the notes' energy balance; it is also why you</span>
 <span id="cb2-157"><a href="#cb2-157" aria-hidden="true" tabindex="-1"></a>should know which one you are holding when you use it.</span>
 <span id="cb2-158"><a href="#cb2-158" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-159"><a href="#cb2-159" aria-hidden="true" tabindex="-1"></a>Let the moisture respond and the same warming yields only **1.30 W m⁻² K⁻¹**.</span>
+<span id="cb2-159"><a href="#cb2-159" aria-hidden="true" tabindex="-1"></a>Let the moisture respond and the same warming yields only **1.40 W m⁻² K⁻¹**.</span>
 <span id="cb2-160"><a href="#cb2-160" aria-hidden="true" tabindex="-1"></a>The difference, **2.22 W m⁻² K⁻¹**, is the water vapour feedback. It is a</span>
 <span id="cb2-161"><a href="#cb2-161" aria-hidden="true" tabindex="-1"></a>positive feedback in the precise sense that matters: it *subtracts* from the</span>
 <span id="cb2-162"><a href="#cb2-162" aria-hidden="true" tabindex="-1"></a>rate at which the planet can shed heat, so a given forcing must be paid for with</span>
@@ -1258,14 +1258,14 @@ window._ojs.runtime.interpretFromScriptTags();
 <span id="cb2-170"><a href="#cb2-170" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb2-171"><a href="#cb2-171" aria-hidden="true" tabindex="-1"></a>Now carry the number into page 5's arithmetic. Chapter 4 divides a forcing by a</span>
 <span id="cb2-172"><a href="#cb2-172" aria-hidden="true" tabindex="-1"></a>feedback parameter, and page 5 measured the forcing for a CO₂ doubling as</span>
-<span id="cb2-173"><a href="#cb2-173" aria-hidden="true" tabindex="-1"></a>3.58 W m⁻²:</span>
+<span id="cb2-173"><a href="#cb2-173" aria-hidden="true" tabindex="-1"></a>3.71 W m⁻²:</span>
 <span id="cb2-174"><a href="#cb2-174" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb2-175"><a href="#cb2-175" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="pp">|</span> λ (W m⁻² K⁻¹) <span class="pp">|</span> ΔT per doubling <span class="pp">|</span></span>
 <span id="cb2-176"><a href="#cb2-176" aria-hidden="true" tabindex="-1"></a><span class="pp">|---|---|---|</span></span>
-<span id="cb2-177"><a href="#cb2-177" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Planck response only (page 5's answer) <span class="pp">|</span> 3.52 <span class="pp">|</span> 1.02 K <span class="pp">|</span></span>
-<span id="cb2-178"><a href="#cb2-178" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Planck + water vapour <span class="pp">|</span> 1.30 <span class="pp">|</span> **2.76 K** <span class="pp">|</span></span>
+<span id="cb2-177"><a href="#cb2-177" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Planck response only (page 5's answer) <span class="pp">|</span> 3.61 <span class="pp">|</span> 1.03 K <span class="pp">|</span></span>
+<span id="cb2-178"><a href="#cb2-178" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Planck + water vapour <span class="pp">|</span> 1.40 <span class="pp">|</span> **2.66 K** <span class="pp">|</span></span>
 <span id="cb2-179"><a href="#cb2-179" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-180"><a href="#cb2-180" aria-hidden="true" tabindex="-1"></a>Page 5 ended on 1.0 K and the observation that the real answer is nearer 3 K.</span>
+<span id="cb2-180"><a href="#cb2-180" aria-hidden="true" tabindex="-1"></a>Page 5 ended on 1.1 K and the observation that the real answer is nearer 3 K.</span>
 <span id="cb2-181"><a href="#cb2-181" aria-hidden="true" tabindex="-1"></a>One feedback, computed on one column with no clouds and no ice, closes most of</span>
 <span id="cb2-182"><a href="#cb2-182" aria-hidden="true" tabindex="-1"></a>that gap. This is the single largest reason climate sensitivity is not a</span>
 <span id="cb2-183"><a href="#cb2-183" aria-hidden="true" tabindex="-1"></a>textbook exercise in blackbody radiation.</span>
@@ -1349,20 +1349,20 @@ window._ojs.runtime.interpretFromScriptTags();
 <span id="cb2-263"><a href="#cb2-263" aria-hidden="true" tabindex="-1"></a>browser blocks it, the static version is here.</span>
 <span id="cb2-264"><a href="#cb2-264" aria-hidden="true" tabindex="-1"></a>:::</span>
 <span id="cb2-265"><a href="#cb2-265" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-266"><a href="#cb2-266" aria-hidden="true" tabindex="-1"></a>Seventy kelvin of surface warming buys **48 W m⁻² of extra outgoing radiation**.</span>
+<span id="cb2-266"><a href="#cb2-266" aria-hidden="true" tabindex="-1"></a>Seventy kelvin of surface warming buys **50 W m⁻² of extra outgoing radiation**.</span>
 <span id="cb2-267"><a href="#cb2-267" aria-hidden="true" tabindex="-1"></a>A bare rock over the same range would have gained 502. Above 310 K the curve</span>
-<span id="cb2-268"><a href="#cb2-268" aria-hidden="true" tabindex="-1"></a>straightens out at **0.385 W m⁻² K⁻¹** — four tenths of a watt per kelvin,</span>
+<span id="cb2-268"><a href="#cb2-268" aria-hidden="true" tabindex="-1"></a>straightens out at **0.392 W m⁻² K⁻¹** — four tenths of a watt per kelvin,</span>
 <span id="cb2-269"><a href="#cb2-269" aria-hidden="true" tabindex="-1"></a>against the 8.15 W m⁻² K⁻¹ a blackbody at those temperatures would manage. (The</span>
-<span id="cb2-270"><a href="#cb2-270" aria-hidden="true" tabindex="-1"></a>point-to-point slopes printed above scatter by about ±0.06 around that figure;</span>
-<span id="cb2-271"><a href="#cb2-271" aria-hidden="true" tabindex="-1"></a>that is the k-table's interpolation between H₂O nodes showing through, not</span>
-<span id="cb2-272"><a href="#cb2-272" aria-hidden="true" tabindex="-1"></a>physics.) The atmosphere is roughly twenty times stiffer than the surface</span>
+<span id="cb2-270"><a href="#cb2-270" aria-hidden="true" tabindex="-1"></a>point-to-point slopes printed above scatter by a few hundredths around that</span>
+<span id="cb2-271"><a href="#cb2-271" aria-hidden="true" tabindex="-1"></a>figure; that is the k-table's interpolation between H₂O nodes showing through,</span>
+<span id="cb2-272"><a href="#cb2-272" aria-hidden="true" tabindex="-1"></a>not physics.) The atmosphere is roughly twenty times stiffer than the surface</span>
 <span id="cb2-273"><a href="#cb2-273" aria-hidden="true" tabindex="-1"></a>underneath it, and it stays that way no matter how hot the surface gets.</span>
 <span id="cb2-274"><a href="#cb2-274" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb2-275"><a href="#cb2-275" aria-hidden="true" tabindex="-1"></a><span class="fu">## The window, closing</span></span>
 <span id="cb2-276"><a href="#cb2-276" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb2-277"><a href="#cb2-277" aria-hidden="true" tabindex="-1"></a>Here is where the honest diagnostic matters. Look at the window band's outgoing</span>
 <span id="cb2-278"><a href="#cb2-278" aria-hidden="true" tabindex="-1"></a>flux alone and you would conclude nothing is happening — 980–1080 cm⁻¹ emits</span>
-<span id="cb2-279"><a href="#cb2-279" aria-hidden="true" tabindex="-1"></a>24.8 W m⁻² at 300 K and 26.1 W m⁻² at 350 K, essentially unchanged. That</span>
+<span id="cb2-279"><a href="#cb2-279" aria-hidden="true" tabindex="-1"></a>25.1 W m⁻² at 300 K and 26.4 W m⁻² at 350 K, essentially unchanged. That</span>
 <span id="cb2-280"><a href="#cb2-280" aria-hidden="true" tabindex="-1"></a>flatness *is* the phenomenon, but you cannot see why from the flux. Put the</span>
 <span id="cb2-281"><a href="#cb2-281" aria-hidden="true" tabindex="-1"></a>band's optical depth next to its brightness temperature and the mechanism is</span>
 <span id="cb2-282"><a href="#cb2-282" aria-hidden="true" tabindex="-1"></a>unmistakable.</span>
@@ -1403,16 +1403,16 @@ window._ojs.runtime.interpretFromScriptTags();
 <span id="cb2-319"><a href="#cb2-319" aria-hidden="true" tabindex="-1"></a>          <span class="ss">f"   Tb(window) = </span><span class="sc">{</span>band_hot[j, window]<span class="sc">:6.2f}</span><span class="ss"> K"</span>)</span>
 <span id="cb2-320"><a href="#cb2-320" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
 <span id="cb2-321"><a href="#cb2-321" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-322"><a href="#cb2-322" aria-hidden="true" tabindex="-1"></a>The window's column optical depth goes from **0.15 at 280 K to 94 at 350 K** — a</span>
-<span id="cb2-323"><a href="#cb2-323" aria-hidden="true" tabindex="-1"></a>factor of six hundred — and crosses 1 at about 300 K. That crossing is the whole</span>
+<span id="cb2-322"><a href="#cb2-322" aria-hidden="true" tabindex="-1"></a>The window's column optical depth goes from **0.13 at 280 K to 79 at 350 K** — a</span>
+<span id="cb2-323"><a href="#cb2-323" aria-hidden="true" tabindex="-1"></a>factor of six hundred — and crosses 1 just above 300 K. That crossing is the whole</span>
 <span id="cb2-324"><a href="#cb2-324" aria-hidden="true" tabindex="-1"></a>story. Below it the band really is a window and really does watch the ground.</span>
 <span id="cb2-325"><a href="#cb2-325" aria-hidden="true" tabindex="-1"></a>Above it the band has an emission level of its own, up in the atmosphere, and</span>
 <span id="cb2-326"><a href="#cb2-326" aria-hidden="true" tabindex="-1"></a>page 3's argument takes over: what escapes is set by the temperature *there*,</span>
 <span id="cb2-327"><a href="#cb2-327" aria-hidden="true" tabindex="-1"></a>not at the surface.</span>
 <span id="cb2-328"><a href="#cb2-328" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb2-329"><a href="#cb2-329" aria-hidden="true" tabindex="-1"></a>And that temperature barely moves. The window's brightness temperature climbs</span>
-<span id="cb2-330"><a href="#cb2-330" aria-hidden="true" tabindex="-1"></a>from 277 K to 290 K while the surface warms from 280 to 300 — then gains just</span>
-<span id="cb2-331"><a href="#cb2-331" aria-hidden="true" tabindex="-1"></a>**2.8 K over the next fifty**. The dashed line in the right-hand panel is the</span>
+<span id="cb2-330"><a href="#cb2-330" aria-hidden="true" tabindex="-1"></a>from 277 K to 291 K while the surface warms from 280 to 300 — then gains just</span>
+<span id="cb2-331"><a href="#cb2-331" aria-hidden="true" tabindex="-1"></a>**2.9 K over the next fifty**. The dashed line in the right-hand panel is the</span>
 <span id="cb2-332"><a href="#cb2-332" aria-hidden="true" tabindex="-1"></a>surface temperature; watch the window peel away from it and flatten.</span>
 <span id="cb2-333"><a href="#cb2-333" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb2-334"><a href="#cb2-334" aria-hidden="true" tabindex="-1"></a>This is Clausius–Clapeyron closing a loop on itself. The absorber is not an</span>
@@ -1461,7 +1461,7 @@ window._ojs.runtime.interpretFromScriptTags();
 <span id="cb2-377"><a href="#cb2-377" aria-hidden="true" tabindex="-1"></a>compromise.</span>
 <span id="cb2-378"><a href="#cb2-378" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb2-381"><a href="#cb2-381" aria-hidden="true" tabindex="-1"></a><span class="in">```{pyodide}</span></span>
-<span id="cb2-382"><a href="#cb2-382" aria-hidden="true" tabindex="-1"></a>state[<span class="st">"zenith_angle"</span>].values[:] <span class="op">=</span> np.deg2rad(<span class="fl">60.0</span>)          <span class="co"># cos(z) = 1/2</span></span>
+<span id="cb2-382"><a href="#cb2-382" aria-hidden="true" tabindex="-1"></a>state[<span class="st">"solar_zenith_angle"</span>].values[:] <span class="op">=</span> np.deg2rad(<span class="fl">60.0</span>)          <span class="co"># cos(z) = 1/2</span></span>
 <span id="cb2-383"><a href="#cb2-383" aria-hidden="true" tabindex="-1"></a>state[<span class="st">"flux_adjustment_for_earth_sun_distance"</span>].values[...] <span class="op">=</span> <span class="fl">0.5</span></span>
 <span id="cb2-384"><a href="#cb2-384" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb2-385"><a href="#cb2-385" aria-hidden="true" tabindex="-1"></a></span>
@@ -1493,7 +1493,7 @@ window._ojs.runtime.interpretFromScriptTags();
 <span id="cb2-411"><a href="#cb2-411" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb2-412"><a href="#cb2-412" aria-hidden="true" tabindex="-1"></a>A cloud-free ocean reflects almost nothing: Rayleigh scattering and a 6%</span>
 <span id="cb2-413"><a href="#cb2-413" aria-hidden="true" tabindex="-1"></a>sea-surface albedo together return only 12% of the incoming sunlight, so the</span>
-<span id="cb2-414"><a href="#cb2-414" aria-hidden="true" tabindex="-1"></a>planet absorbs about 299 W m⁻². Earth's actual planetary albedo is 0.29, and</span>
+<span id="cb2-414"><a href="#cb2-414" aria-hidden="true" tabindex="-1"></a>planet absorbs about 298 W m⁻². Earth's actual planetary albedo is 0.29, and</span>
 <span id="cb2-415"><a href="#cb2-415" aria-hidden="true" tabindex="-1"></a>most of the difference is cloud, which this model has none of. Raising the</span>
 <span id="cb2-416"><a href="#cb2-416" aria-hidden="true" tabindex="-1"></a>surface albedo to 0.30 is a crude stand-in — it puts the reflected fraction in</span>
 <span id="cb2-417"><a href="#cb2-417" aria-hidden="true" tabindex="-1"></a>the right place while leaving the physics honest about what it is representing.</span>
@@ -1547,170 +1547,171 @@ window._ojs.runtime.interpretFromScriptTags();
 <span id="cb2-467"><a href="#cb2-467" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="ss">f"OLR ceiling on this branch: </span><span class="sc">{</span>olr_hot<span class="sc">.</span><span class="bu">max</span>()<span class="sc">:.2f}</span><span class="ss"> W/m2"</span>)</span>
 <span id="cb2-468"><a href="#cb2-468" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
 <span id="cb2-469"><a href="#cb2-469" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-470"><a href="#cb2-470" aria-hidden="true" tabindex="-1"></a>The blue curve crosses the red one at **294.5 K**, from above, and that crossing</span>
+<span id="cb2-470"><a href="#cb2-470" aria-hidden="true" tabindex="-1"></a>The blue curve crosses the red one at **286.3 K**, from above, and that crossing</span>
 <span id="cb2-471"><a href="#cb2-471" aria-hidden="true" tabindex="-1"></a>is a stable equilibrium in the ordinary way: below it the planet absorbs more</span>
-<span id="cb2-472"><a href="#cb2-472" aria-hidden="true" tabindex="-1"></a>than it emits and warms, above it the reverse. It is a few kelvin warmer than the</span>
-<span id="cb2-473"><a href="#cb2-473" aria-hidden="true" tabindex="-1"></a>real Earth because a saturated column is moister than the real one.</span>
-<span id="cb2-474"><a href="#cb2-474" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-475"><a href="#cb2-475" aria-hidden="true" tabindex="-1"></a>The orange curve never crosses. There is no surface temperature at which this</span>
-<span id="cb2-476"><a href="#cb2-476" aria-hidden="true" tabindex="-1"></a>planet can get rid of 299 W m⁻². Not at 300 K, not at 350 K, not — since the OLR</span>
-<span id="cb2-477"><a href="#cb2-477" aria-hidden="true" tabindex="-1"></a>is climbing at four tenths of a watt per kelvin — at any temperature you could</span>
-<span id="cb2-478"><a href="#cb2-478" aria-hidden="true" tabindex="-1"></a>reach before the oceans were gone. That is the runaway greenhouse, and the only</span>
-<span id="cb2-479"><a href="#cb2-479" aria-hidden="true" tabindex="-1"></a>thing separating the two curves is a change in albedo.</span>
-<span id="cb2-480"><a href="#cb2-480" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-481"><a href="#cb2-481" aria-hidden="true" tabindex="-1"></a><span class="fu">## How close is close</span></span>
-<span id="cb2-482"><a href="#cb2-482" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-483"><a href="#cb2-483" aria-hidden="true" tabindex="-1"></a>The margin is easier to feel if you turn the one knob nobody on Earth controls.</span>
-<span id="cb2-484"><a href="#cb2-484" aria-hidden="true" tabindex="-1"></a>Absorbed sunlight is exactly proportional to the incoming flux, so a brighter sun</span>
-<span id="cb2-485"><a href="#cb2-485" aria-hidden="true" tabindex="-1"></a>costs no extra radiative-transfer calls at all — the same <span class="in">`asr_cloudy`</span> array,</span>
-<span id="cb2-486"><a href="#cb2-486" aria-hidden="true" tabindex="-1"></a>scaled.</span>
-<span id="cb2-487"><a href="#cb2-487" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-490"><a href="#cb2-490" aria-hidden="true" tabindex="-1"></a><span class="in">```{pyodide}</span></span>
-<span id="cb2-491"><a href="#cb2-491" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="st">" solar   TOA flux   equilibrium"</span>)</span>
-<span id="cb2-492"><a href="#cb2-492" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> mult <span class="kw">in</span> (<span class="fl">1.00</span>, <span class="fl">1.01</span>, <span class="fl">1.02</span>, <span class="fl">1.03</span>, <span class="fl">1.04</span>, <span class="fl">1.05</span>, <span class="fl">1.10</span>):</span>
-<span id="cb2-493"><a href="#cb2-493" aria-hidden="true" tabindex="-1"></a>    T_eq <span class="op">=</span> equilibrium(mult <span class="op">*</span> asr_cloudy)</span>
-<span id="cb2-494"><a href="#cb2-494" aria-hidden="true" tabindex="-1"></a>    verdict <span class="op">=</span> <span class="st">"none — runaway"</span> <span class="cf">if</span> T_eq <span class="kw">is</span> <span class="va">None</span> <span class="cf">else</span> <span class="ss">f"</span><span class="sc">{</span>T_eq<span class="sc">:8.2f}</span><span class="ss"> K"</span></span>
-<span id="cb2-495"><a href="#cb2-495" aria-hidden="true" tabindex="-1"></a>    <span class="bu">print</span>(<span class="ss">f"  </span><span class="sc">{</span>mult<span class="sc">:4.2f}</span><span class="ss">x  </span><span class="sc">{</span><span class="fl">340.25</span> <span class="op">*</span> mult<span class="sc">:7.1f}</span><span class="ss">    </span><span class="sc">{</span>verdict<span class="sc">}</span><span class="ss">"</span>)</span>
-<span id="cb2-496"><a href="#cb2-496" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
-<span id="cb2-497"><a href="#cb2-497" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-498"><a href="#cb2-498" aria-hidden="true" tabindex="-1"></a>One per cent more sunlight moves the equilibrium 3.7 K. The fourth per cent moves</span>
-<span id="cb2-499"><a href="#cb2-499" aria-hidden="true" tabindex="-1"></a>it 10.4 K. The fifth moves it to nowhere at all: the ASR curve lifts clear of the</span>
-<span id="cb2-500"><a href="#cb2-500" aria-hidden="true" tabindex="-1"></a>OLR ceiling and the crossing does not move — it *ceases to exist*.</span>
-<span id="cb2-501"><a href="#cb2-501" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-502"><a href="#cb2-502" aria-hidden="true" tabindex="-1"></a>That is the shape of the thing worth taking away. The runaway is not a gradual</span>
-<span id="cb2-503"><a href="#cb2-503" aria-hidden="true" tabindex="-1"></a>steepening you could watch coming. It is two curves losing contact, and the last</span>
-<span id="cb2-504"><a href="#cb2-504" aria-hidden="true" tabindex="-1"></a>stable state before they part is nowhere near hot enough to look alarming — 319 K</span>
-<span id="cb2-505"><a href="#cb2-505" aria-hidden="true" tabindex="-1"></a>in the table above, warm but not obviously terminal. Systems with a ceiling on</span>
-<span id="cb2-506"><a href="#cb2-506" aria-hidden="true" tabindex="-1"></a>their negative feedback fail this way: fine, fine, fine, gone.</span>
-<span id="cb2-507"><a href="#cb2-507" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-508"><a href="#cb2-508" aria-hidden="true" tabindex="-1"></a>Venus receives about 1.9 times Earth's insolation, which is not marginal at all.</span>
-<span id="cb2-509"><a href="#cb2-509" aria-hidden="true" tabindex="-1"></a>The Sun was 30% fainter when the Earth formed and has been brightening since; it</span>
-<span id="cb2-510"><a href="#cb2-510" aria-hidden="true" tabindex="-1"></a>will pass this column's threshold in roughly a billion years, whatever anyone</span>
-<span id="cb2-511"><a href="#cb2-511" aria-hidden="true" tabindex="-1"></a>does about CO₂. And notice that CO₂ *cannot* do this, however much of it you add</span>
-<span id="cb2-512"><a href="#cb2-512" aria-hidden="true" tabindex="-1"></a>— page 5 showed why. Its optical depth is something you impose from outside, and</span>
-<span id="cb2-513"><a href="#cb2-513" aria-hidden="true" tabindex="-1"></a>its bands saturate against a fixed lapse rate. Water vapour's optical depth is a</span>
-<span id="cb2-514"><a href="#cb2-514" aria-hidden="true" tabindex="-1"></a>function of the temperature it is trying to control. Only a feedback that</span>
-<span id="cb2-515"><a href="#cb2-515" aria-hidden="true" tabindex="-1"></a>supplies its own absorber can run away.</span>
-<span id="cb2-516"><a href="#cb2-516" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-517"><a href="#cb2-517" aria-hidden="true" tabindex="-1"></a>::: {.callout-note}</span>
-<span id="cb2-518"><a href="#cb2-518" aria-hidden="true" tabindex="-1"></a><span class="fu">## climt craft: two components on one state</span></span>
-<span id="cb2-519"><a href="#cb2-519" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-520"><a href="#cb2-520" aria-hidden="true" tabindex="-1"></a>Every previous page ran one component. This one runs two, and the pattern is</span>
-<span id="cb2-521"><a href="#cb2-521" aria-hidden="true" tabindex="-1"></a>worth stating because it is the pattern every model in climt is built from.</span>
-<span id="cb2-522"><a href="#cb2-522" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-523"><a href="#cb2-523" aria-hidden="true" tabindex="-1"></a><span class="in">```python</span></span>
-<span id="cb2-524"><a href="#cb2-524" aria-hidden="true" tabindex="-1"></a>lw <span class="op">=</span> CorkLongwaveRadiation(optics<span class="op">=</span><span class="st">"correlated_k"</span>, table<span class="op">=</span><span class="st">"earth_low_res_lw"</span>)</span>
-<span id="cb2-525"><a href="#cb2-525" aria-hidden="true" tabindex="-1"></a>sw <span class="op">=</span> CorkShortwaveRadiation(optics<span class="op">=</span><span class="st">"correlated_k"</span>, table<span class="op">=</span><span class="st">"earth_low_res_sw"</span>)</span>
-<span id="cb2-526"><a href="#cb2-526" aria-hidden="true" tabindex="-1"></a>state <span class="op">=</span> get_default_state([lw, sw], grid_state<span class="op">=</span>get_grid(nx<span class="op">=</span><span class="dv">1</span>, ny<span class="op">=</span><span class="dv">1</span>, nz<span class="op">=</span><span class="dv">40</span>))</span>
-<span id="cb2-527"><a href="#cb2-527" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
-<span id="cb2-528"><a href="#cb2-528" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-529"><a href="#cb2-529" aria-hidden="true" tabindex="-1"></a>**Pass the whole list to `get_default_state`.** It reads each component's</span>
-<span id="cb2-530"><a href="#cb2-530" aria-hidden="true" tabindex="-1"></a><span class="in">`input_properties`</span> and builds one state satisfying the union of them. Build the</span>
-<span id="cb2-531"><a href="#cb2-531" aria-hidden="true" tabindex="-1"></a>state from <span class="in">`[lw]`</span> alone and the shortwave call fails on a missing</span>
-<span id="cb2-532"><a href="#cb2-532" aria-hidden="true" tabindex="-1"></a><span class="in">`zenith_angle`</span>; build it twice and you have two states that will silently drift</span>
-<span id="cb2-533"><a href="#cb2-533" aria-hidden="true" tabindex="-1"></a>apart. The list is how components declare what they need, and the state is the</span>
-<span id="cb2-534"><a href="#cb2-534" aria-hidden="true" tabindex="-1"></a>single place those needs are met.</span>
-<span id="cb2-535"><a href="#cb2-535" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-536"><a href="#cb2-536" aria-hidden="true" tabindex="-1"></a>**Each component owns its own tables.** <span class="in">`lw`</span> and <span class="in">`sw`</span> load different files —</span>
-<span id="cb2-537"><a href="#cb2-537" aria-hidden="true" tabindex="-1"></a><span class="in">`earth_low_res_lw`</span> covers 10–3250 cm⁻¹ in 14 bands, <span class="in">`earth_low_res_sw`</span> covers</span>
-<span id="cb2-538"><a href="#cb2-538" aria-hidden="true" tabindex="-1"></a>3250–30 000 cm⁻¹ in 3. Neither knows the other exists. <span class="in">`sw.num_shortwave_bands`</span></span>
-<span id="cb2-539"><a href="#cb2-539" aria-hidden="true" tabindex="-1"></a>is 3 and <span class="in">`lw.num_longwave_bands`</span> is 14, and the <span class="in">`_per_band`</span> diagnostics are</span>
-<span id="cb2-540"><a href="#cb2-540" aria-hidden="true" tabindex="-1"></a>indexed on each component's own band axis — which is why <span class="in">`band_limits_of(lw)`</span></span>
-<span id="cb2-541"><a href="#cb2-541" aria-hidden="true" tabindex="-1"></a>takes the component as its argument rather than being a module constant. Never</span>
-<span id="cb2-542"><a href="#cb2-542" aria-hidden="true" tabindex="-1"></a>index a shortwave diagnostic with longwave band limits; the shapes happen not to</span>
-<span id="cb2-543"><a href="#cb2-543" aria-hidden="true" tabindex="-1"></a>match here, which is luck, not protection.</span>
-<span id="cb2-544"><a href="#cb2-544" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-545"><a href="#cb2-545" aria-hidden="true" tabindex="-1"></a>**Two calls, two dictionaries.** <span class="in">`lw(state)`</span> and <span class="in">`sw(state)`</span> each return their</span>
-<span id="cb2-546"><a href="#cb2-546" aria-hidden="true" tabindex="-1"></a>own <span class="in">`(tendencies, diagnostics)`</span>. Nothing merges them for you. This page never</span>
-<span id="cb2-547"><a href="#cb2-547" aria-hidden="true" tabindex="-1"></a>needs to, because it only reads fluxes — but if you wanted the column's total</span>
-<span id="cb2-548"><a href="#cb2-548" aria-hidden="true" tabindex="-1"></a>heating you would add <span class="in">`lw(state)[0]["air_temperature"]`</span> to</span>
-<span id="cb2-549"><a href="#cb2-549" aria-hidden="true" tabindex="-1"></a><span class="in">`sw(state)[0]["air_temperature"]`</span> yourself. That addition is the entire content</span>
-<span id="cb2-550"><a href="#cb2-550" aria-hidden="true" tabindex="-1"></a>of what a time integrator does, repeated: sum the tendencies, take a step, call</span>
-<span id="cb2-551"><a href="#cb2-551" aria-hidden="true" tabindex="-1"></a>everything again. <span class="in">`sympl.AdamsBashforth`</span> does exactly that, and the next tranche</span>
-<span id="cb2-552"><a href="#cb2-552" aria-hidden="true" tabindex="-1"></a>begins by handing it this list.</span>
-<span id="cb2-553"><a href="#cb2-553" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-554"><a href="#cb2-554" aria-hidden="true" tabindex="-1"></a>**Know which call you are paying for.** In the browser the longwave costs about</span>
-<span id="cb2-555"><a href="#cb2-555" aria-hidden="true" tabindex="-1"></a>70 ms and the shortwave about 6 — a factor of eleven, because the longwave table</span>
-<span id="cb2-556"><a href="#cb2-556" aria-hidden="true" tabindex="-1"></a>has 14 bands × 8 g-points against the shortwave's 3 × 2, and because the longwave</span>
-<span id="cb2-557"><a href="#cb2-557" aria-hidden="true" tabindex="-1"></a>kernel sweeps up and down while the two-stream shortwave does not. The solar</span>
-<span id="cb2-558"><a href="#cb2-558" aria-hidden="true" tabindex="-1"></a>ladder above exploits the other half of this: absorbed shortwave is linear in the</span>
-<span id="cb2-559"><a href="#cb2-559" aria-hidden="true" tabindex="-1"></a>incident flux with everything else fixed, so seven solar scenarios reuse one</span>
-<span id="cb2-560"><a href="#cb2-560" aria-hidden="true" tabindex="-1"></a>sweep. Before writing a nested loop, ask which axis actually requires a new call.</span>
-<span id="cb2-561"><a href="#cb2-561" aria-hidden="true" tabindex="-1"></a>:::</span>
-<span id="cb2-562"><a href="#cb2-562" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-563"><a href="#cb2-563" aria-hidden="true" tabindex="-1"></a><span class="fu">## Exercises</span></span>
-<span id="cb2-564"><a href="#cb2-564" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-565"><a href="#cb2-565" aria-hidden="true" tabindex="-1"></a><span class="fu">### Physics</span></span>
-<span id="cb2-566"><a href="#cb2-566" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-567"><a href="#cb2-567" aria-hidden="true" tabindex="-1"></a><span class="ss">1. </span>**Find the limit properly.** The runaway threshold is the maximum of the OLR</span>
-<span id="cb2-568"><a href="#cb2-568" aria-hidden="true" tabindex="-1"></a>   curve, and this page only bounded it from below — the curve was still rising</span>
-<span id="cb2-569"><a href="#cb2-569" aria-hidden="true" tabindex="-1"></a>   at 350 K, where the sounding stops being trustworthy. Extend <span class="in">`T_hot`</span> to</span>
-<span id="cb2-570"><a href="#cb2-570" aria-hidden="true" tabindex="-1"></a>   355 K, watch the surface <span class="in">`q`</span> pass 0.65 kg/kg, and decide for yourself where</span>
-<span id="cb2-571"><a href="#cb2-571" aria-hidden="true" tabindex="-1"></a>   the calculation stops meaning anything. Then look up the Komabayashi–Ingersoll</span>
-<span id="cb2-572"><a href="#cb2-572" aria-hidden="true" tabindex="-1"></a>   limit and explain why a genuine asymptote requires the *stratospheric*</span>
-<span id="cb2-573"><a href="#cb2-573" aria-hidden="true" tabindex="-1"></a>   temperature to be pinned, not the tropospheric one.</span>
-<span id="cb2-574"><a href="#cb2-574" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-575"><a href="#cb2-575" aria-hidden="true" tabindex="-1"></a><span class="ss">2. </span>**Why CO₂ cannot do this.** Repeat the crossing plot with the CO₂ raised to</span>
-<span id="cb2-576"><a href="#cb2-576" aria-hidden="true" tabindex="-1"></a>   10 000 ppm at fixed 80% relative humidity, and confirm the crossing moves but</span>
-<span id="cb2-577"><a href="#cb2-577" aria-hidden="true" tabindex="-1"></a>   never disappears. State the difference between the two gases in one sentence</span>
-<span id="cb2-578"><a href="#cb2-578" aria-hidden="true" tabindex="-1"></a>   that mentions Clausius–Clapeyron, and check it against page 5's finding that</span>
-<span id="cb2-579"><a href="#cb2-579" aria-hidden="true" tabindex="-1"></a>   the core had "run out of lapse rate" rather than out of absorber.</span>
-<span id="cb2-580"><a href="#cb2-580" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-581"><a href="#cb2-581" aria-hidden="true" tabindex="-1"></a><span class="ss">3. </span>**The window sets the ceiling.** The OLR ceiling in this column is</span>
-<span id="cb2-582"><a href="#cb2-582" aria-hidden="true" tabindex="-1"></a>   275 W m⁻², of which the four window bands (800–1250 cm⁻¹) supply 112 — two</span>
-<span id="cb2-583"><a href="#cb2-583" aria-hidden="true" tabindex="-1"></a>   fifths of it, from a sixth of the spectral range.</span>
-<span id="cb2-584"><a href="#cb2-584" aria-hidden="true" tabindex="-1"></a>   Argue from the τ panel what the ceiling would be on a planet whose atmosphere</span>
-<span id="cb2-585"><a href="#cb2-585" aria-hidden="true" tabindex="-1"></a>   had no window at all, and relate that to why the Simpson–Nakajima limit is</span>
-<span id="cb2-586"><a href="#cb2-586" aria-hidden="true" tabindex="-1"></a>   sometimes quoted as roughly <span class="in">`σT⁴`</span> evaluated at the tropopause.</span>
-<span id="cb2-587"><a href="#cb2-587" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-588"><a href="#cb2-588" aria-hidden="true" tabindex="-1"></a><span class="fu">### Code</span></span>
-<span id="cb2-589"><a href="#cb2-589" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-590"><a href="#cb2-590" aria-hidden="true" tabindex="-1"></a><span class="ss">1. </span>**Solve for the equilibrium instead of reading it off.** Write</span>
-<span id="cb2-591"><a href="#cb2-591" aria-hidden="true" tabindex="-1"></a>   <span class="in">`equilibrium_temperature(asr, lo=270.0, hi=350.0, tol=0.01)`</span> that bisects on</span>
-<span id="cb2-592"><a href="#cb2-592" aria-hidden="true" tabindex="-1"></a>   <span class="in">`olr_saturated(T_s) − asr`</span>, calling the radiation code inside the loop rather</span>
-<span id="cb2-593"><a href="#cb2-593" aria-hidden="true" tabindex="-1"></a>   than interpolating a precomputed curve. Check it against the 294.5 K above,</span>
-<span id="cb2-594"><a href="#cb2-594" aria-hidden="true" tabindex="-1"></a>   count the calls it costs, then hand it <span class="in">`asr = 300.0`</span> and watch it converge</span>
-<span id="cb2-595"><a href="#cb2-595" aria-hidden="true" tabindex="-1"></a>   confidently on <span class="in">`hi`</span> — a bisection cannot fail, it can only lie. Add the guard</span>
-<span id="cb2-596"><a href="#cb2-596" aria-hidden="true" tabindex="-1"></a>   that makes it report "no equilibrium in range" honestly.</span>
-<span id="cb2-597"><a href="#cb2-597" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-598"><a href="#cb2-598" aria-hidden="true" tabindex="-1"></a><span class="ss">2. </span>**Separate the two feedbacks.** The 2.22 W m⁻² K⁻¹ measured above mixes the</span>
-<span id="cb2-599"><a href="#cb2-599" aria-hidden="true" tabindex="-1"></a>   response of the whole moisture profile. Split it: recompute the fixed-RH curve</span>
-<span id="cb2-600"><a href="#cb2-600" aria-hidden="true" tabindex="-1"></a>   letting the humidity respond only *below* 500 hPa, then only above. Which half</span>
-<span id="cb2-601"><a href="#cb2-601" aria-hidden="true" tabindex="-1"></a>   of the atmosphere carries the feedback, and does that match what page 3's</span>
-<span id="cb2-602"><a href="#cb2-602" aria-hidden="true" tabindex="-1"></a>   weighting function would have predicted?</span>
-<span id="cb2-603"><a href="#cb2-603" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-604"><a href="#cb2-604" aria-hidden="true" tabindex="-1"></a><span class="ss">3. </span>**Put the surface budget back in.** This page balanced the *top* of the</span>
-<span id="cb2-605"><a href="#cb2-605" aria-hidden="true" tabindex="-1"></a>   atmosphere. Plot the surface energy budget instead — downwelling longwave plus</span>
-<span id="cb2-606"><a href="#cb2-606" aria-hidden="true" tabindex="-1"></a>   downwelling shortwave minus <span class="in">`σT_s⁴`</span> — over the same 280–350 K sweep, and note</span>
-<span id="cb2-607"><a href="#cb2-607" aria-hidden="true" tabindex="-1"></a>   that it does not vanish at 294.5 K. Explain what is missing, and why every</span>
-<span id="cb2-608"><a href="#cb2-608" aria-hidden="true" tabindex="-1"></a>   model that runs to equilibrium in time needs the turbulent fluxes the next</span>
-<span id="cb2-609"><a href="#cb2-609" aria-hidden="true" tabindex="-1"></a>   tranche introduces.</span>
-<span id="cb2-610"><a href="#cb2-610" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-611"><a href="#cb2-611" aria-hidden="true" tabindex="-1"></a>::: {.callout-note}</span>
-<span id="cb2-612"><a href="#cb2-612" aria-hidden="true" tabindex="-1"></a><span class="fu">## Where next</span></span>
-<span id="cb2-613"><a href="#cb2-613" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-614"><a href="#cb2-614" aria-hidden="true" tabindex="-1"></a>That is the radiation tranche. Six pages, and not one of them integrated</span>
-<span id="cb2-615"><a href="#cb2-615" aria-hidden="true" tabindex="-1"></a>anything in time: every figure came from prescribing a state and asking a</span>
-<span id="cb2-616"><a href="#cb2-616" aria-hidden="true" tabindex="-1"></a>component what it made of it. That was deliberate. Radiative transfer is a</span>
-<span id="cb2-617"><a href="#cb2-617" aria-hidden="true" tabindex="-1"></a>mapping from a profile to a set of fluxes, and it is far easier to understand</span>
-<span id="cb2-618"><a href="#cb2-618" aria-hidden="true" tabindex="-1"></a>when nothing is moving.</span>
-<span id="cb2-619"><a href="#cb2-619" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-620"><a href="#cb2-620" aria-hidden="true" tabindex="-1"></a>But exercise 3 above has the last word. The surface budget does not close, and it</span>
-<span id="cb2-621"><a href="#cb2-621" aria-hidden="true" tabindex="-1"></a>cannot, because radiation alone does not carry heat away from a surface —</span>
-<span id="cb2-622"><a href="#cb2-622" aria-hidden="true" tabindex="-1"></a>convection and turbulence do. Chapters 10 to 12 of the notes take that up:</span>
-<span id="cb2-623"><a href="#cb2-623" aria-hidden="true" tabindex="-1"></a>turbulent heat exchange, dry convection, and radiative–convective equilibrium.</span>
-<span id="cb2-624"><a href="#cb2-624" aria-hidden="true" tabindex="-1"></a>Those need a state that evolves, which means <span class="in">`AdamsBashforth`</span>, a timestep, and a</span>
-<span id="cb2-625"><a href="#cb2-625" aria-hidden="true" tabindex="-1"></a>loop — and a whole new set of ways to be wrong.</span>
-<span id="cb2-626"><a href="#cb2-626" aria-hidden="true" tabindex="-1"></a>:::</span>
-<span id="cb2-627"><a href="#cb2-627" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-628"><a href="#cb2-628" aria-hidden="true" tabindex="-1"></a><span class="fu">## Going deeper</span></span>
-<span id="cb2-629"><a href="#cb2-629" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-630"><a href="#cb2-630" aria-hidden="true" tabindex="-1"></a>The runaway greenhouse is a question about a planet, not about Earth, and the</span>
-<span id="cb2-631"><a href="#cb2-631" aria-hidden="true" tabindex="-1"></a>same components run on other planets with other tables.</span>
-<span id="cb2-632"><a href="#cb2-632" aria-hidden="true" tabindex="-1"></a><span class="co">[</span><span class="ot">Multi-planet radiation</span><span class="co">](../radiative-transfer/08-multiplanet.qmd)</span> puts Mars,</span>
-<span id="cb2-633"><a href="#cb2-633" aria-hidden="true" tabindex="-1"></a>Venus and Titan through the machinery this page has been using, with the</span>
-<span id="cb2-634"><a href="#cb2-634" aria-hidden="true" tabindex="-1"></a>opacity tables each one needs — including a Venus table that has already been</span>
-<span id="cb2-635"><a href="#cb2-635" aria-hidden="true" tabindex="-1"></a>through the door this page has only opened.</span>
+<span id="cb2-472"><a href="#cb2-472" aria-hidden="true" tabindex="-1"></a>than it emits and warms, above it the reverse. It lands within two kelvin of the</span>
+<span id="cb2-473"><a href="#cb2-473" aria-hidden="true" tabindex="-1"></a>real Earth, which is closer than this column has any right to be: it is</span>
+<span id="cb2-474"><a href="#cb2-474" aria-hidden="true" tabindex="-1"></a>saturated where the real one is not, and its 0.30 albedo is a stand-in for cloud.</span>
+<span id="cb2-475"><a href="#cb2-475" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-476"><a href="#cb2-476" aria-hidden="true" tabindex="-1"></a>The orange curve never crosses. There is no surface temperature at which this</span>
+<span id="cb2-477"><a href="#cb2-477" aria-hidden="true" tabindex="-1"></a>planet can get rid of 298 W m⁻². Not at 300 K, not at 350 K, not — since the OLR</span>
+<span id="cb2-478"><a href="#cb2-478" aria-hidden="true" tabindex="-1"></a>is climbing at four tenths of a watt per kelvin — at any temperature you could</span>
+<span id="cb2-479"><a href="#cb2-479" aria-hidden="true" tabindex="-1"></a>reach before the oceans were gone. That is the runaway greenhouse, and the only</span>
+<span id="cb2-480"><a href="#cb2-480" aria-hidden="true" tabindex="-1"></a>thing separating the two curves is a change in albedo.</span>
+<span id="cb2-481"><a href="#cb2-481" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-482"><a href="#cb2-482" aria-hidden="true" tabindex="-1"></a><span class="fu">## How close is close</span></span>
+<span id="cb2-483"><a href="#cb2-483" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-484"><a href="#cb2-484" aria-hidden="true" tabindex="-1"></a>The margin is easier to feel if you turn the one knob nobody on Earth controls.</span>
+<span id="cb2-485"><a href="#cb2-485" aria-hidden="true" tabindex="-1"></a>Absorbed sunlight is exactly proportional to the incoming flux, so a brighter sun</span>
+<span id="cb2-486"><a href="#cb2-486" aria-hidden="true" tabindex="-1"></a>costs no extra radiative-transfer calls at all — the same <span class="in">`asr_cloudy`</span> array,</span>
+<span id="cb2-487"><a href="#cb2-487" aria-hidden="true" tabindex="-1"></a>scaled.</span>
+<span id="cb2-488"><a href="#cb2-488" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-491"><a href="#cb2-491" aria-hidden="true" tabindex="-1"></a><span class="in">```{pyodide}</span></span>
+<span id="cb2-492"><a href="#cb2-492" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="st">" solar   TOA flux   equilibrium"</span>)</span>
+<span id="cb2-493"><a href="#cb2-493" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> mult <span class="kw">in</span> (<span class="fl">1.00</span>, <span class="fl">1.01</span>, <span class="fl">1.02</span>, <span class="fl">1.03</span>, <span class="fl">1.04</span>, <span class="fl">1.05</span>, <span class="fl">1.06</span>, <span class="fl">1.07</span>, <span class="fl">1.08</span>, <span class="fl">1.10</span>):</span>
+<span id="cb2-494"><a href="#cb2-494" aria-hidden="true" tabindex="-1"></a>    T_eq <span class="op">=</span> equilibrium(mult <span class="op">*</span> asr_cloudy)</span>
+<span id="cb2-495"><a href="#cb2-495" aria-hidden="true" tabindex="-1"></a>    verdict <span class="op">=</span> <span class="st">"none — runaway"</span> <span class="cf">if</span> T_eq <span class="kw">is</span> <span class="va">None</span> <span class="cf">else</span> <span class="ss">f"</span><span class="sc">{</span>T_eq<span class="sc">:8.2f}</span><span class="ss"> K"</span></span>
+<span id="cb2-496"><a href="#cb2-496" aria-hidden="true" tabindex="-1"></a>    <span class="bu">print</span>(<span class="ss">f"  </span><span class="sc">{</span>mult<span class="sc">:4.2f}</span><span class="ss">x  </span><span class="sc">{</span><span class="fl">340.25</span> <span class="op">*</span> mult<span class="sc">:7.1f}</span><span class="ss">    </span><span class="sc">{</span>verdict<span class="sc">}</span><span class="ss">"</span>)</span>
+<span id="cb2-497"><a href="#cb2-497" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb2-498"><a href="#cb2-498" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-499"><a href="#cb2-499" aria-hidden="true" tabindex="-1"></a>One per cent more sunlight moves the equilibrium 2.1 K. The seventh per cent moves</span>
+<span id="cb2-500"><a href="#cb2-500" aria-hidden="true" tabindex="-1"></a>it 9.2 K. The eighth moves it to nowhere at all: the ASR curve lifts clear of the</span>
+<span id="cb2-501"><a href="#cb2-501" aria-hidden="true" tabindex="-1"></a>OLR ceiling and the crossing does not move — it *ceases to exist*.</span>
+<span id="cb2-502"><a href="#cb2-502" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-503"><a href="#cb2-503" aria-hidden="true" tabindex="-1"></a>That is the shape of the thing worth taking away. The runaway is not a gradual</span>
+<span id="cb2-504"><a href="#cb2-504" aria-hidden="true" tabindex="-1"></a>steepening you could watch coming. It is two curves losing contact, and the last</span>
+<span id="cb2-505"><a href="#cb2-505" aria-hidden="true" tabindex="-1"></a>stable state before they part is nowhere near hot enough to look alarming — 317 K</span>
+<span id="cb2-506"><a href="#cb2-506" aria-hidden="true" tabindex="-1"></a>in the table above, warm but not obviously terminal. Systems with a ceiling on</span>
+<span id="cb2-507"><a href="#cb2-507" aria-hidden="true" tabindex="-1"></a>their negative feedback fail this way: fine, fine, fine, gone.</span>
+<span id="cb2-508"><a href="#cb2-508" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-509"><a href="#cb2-509" aria-hidden="true" tabindex="-1"></a>Venus receives about 1.9 times Earth's insolation, which is not marginal at all.</span>
+<span id="cb2-510"><a href="#cb2-510" aria-hidden="true" tabindex="-1"></a>The Sun was 30% fainter when the Earth formed and has been brightening since; it</span>
+<span id="cb2-511"><a href="#cb2-511" aria-hidden="true" tabindex="-1"></a>will pass this column's threshold in roughly a billion years, whatever anyone</span>
+<span id="cb2-512"><a href="#cb2-512" aria-hidden="true" tabindex="-1"></a>does about CO₂. And notice that CO₂ *cannot* do this, however much of it you add</span>
+<span id="cb2-513"><a href="#cb2-513" aria-hidden="true" tabindex="-1"></a>— page 5 showed why. Its optical depth is something you impose from outside, and</span>
+<span id="cb2-514"><a href="#cb2-514" aria-hidden="true" tabindex="-1"></a>its bands saturate against a fixed lapse rate. Water vapour's optical depth is a</span>
+<span id="cb2-515"><a href="#cb2-515" aria-hidden="true" tabindex="-1"></a>function of the temperature it is trying to control. Only a feedback that</span>
+<span id="cb2-516"><a href="#cb2-516" aria-hidden="true" tabindex="-1"></a>supplies its own absorber can run away.</span>
+<span id="cb2-517"><a href="#cb2-517" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-518"><a href="#cb2-518" aria-hidden="true" tabindex="-1"></a>::: {.callout-note}</span>
+<span id="cb2-519"><a href="#cb2-519" aria-hidden="true" tabindex="-1"></a><span class="fu">## climt craft: two components on one state</span></span>
+<span id="cb2-520"><a href="#cb2-520" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-521"><a href="#cb2-521" aria-hidden="true" tabindex="-1"></a>Every previous page ran one component. This one runs two, and the pattern is</span>
+<span id="cb2-522"><a href="#cb2-522" aria-hidden="true" tabindex="-1"></a>worth stating because it is the pattern every model in climt is built from.</span>
+<span id="cb2-523"><a href="#cb2-523" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-524"><a href="#cb2-524" aria-hidden="true" tabindex="-1"></a><span class="in">```python</span></span>
+<span id="cb2-525"><a href="#cb2-525" aria-hidden="true" tabindex="-1"></a>lw <span class="op">=</span> CorkLongwaveRadiation(optics<span class="op">=</span><span class="st">"correlated_k"</span>, table<span class="op">=</span><span class="st">"earth_low_res_lw"</span>)</span>
+<span id="cb2-526"><a href="#cb2-526" aria-hidden="true" tabindex="-1"></a>sw <span class="op">=</span> CorkShortwaveRadiation(optics<span class="op">=</span><span class="st">"correlated_k"</span>, table<span class="op">=</span><span class="st">"earth_low_res_sw"</span>)</span>
+<span id="cb2-527"><a href="#cb2-527" aria-hidden="true" tabindex="-1"></a>state <span class="op">=</span> get_default_state([lw, sw], grid_state<span class="op">=</span>get_grid(nx<span class="op">=</span><span class="dv">1</span>, ny<span class="op">=</span><span class="dv">1</span>, nz<span class="op">=</span><span class="dv">40</span>))</span>
+<span id="cb2-528"><a href="#cb2-528" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb2-529"><a href="#cb2-529" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-530"><a href="#cb2-530" aria-hidden="true" tabindex="-1"></a>**Pass the whole list to `get_default_state`.** It reads each component's</span>
+<span id="cb2-531"><a href="#cb2-531" aria-hidden="true" tabindex="-1"></a><span class="in">`input_properties`</span> and builds one state satisfying the union of them. Build the</span>
+<span id="cb2-532"><a href="#cb2-532" aria-hidden="true" tabindex="-1"></a>state from <span class="in">`[lw]`</span> alone and the shortwave call fails on a missing</span>
+<span id="cb2-533"><a href="#cb2-533" aria-hidden="true" tabindex="-1"></a><span class="in">`solar_zenith_angle`</span>; build it twice and you have two states that will silently drift</span>
+<span id="cb2-534"><a href="#cb2-534" aria-hidden="true" tabindex="-1"></a>apart. The list is how components declare what they need, and the state is the</span>
+<span id="cb2-535"><a href="#cb2-535" aria-hidden="true" tabindex="-1"></a>single place those needs are met.</span>
+<span id="cb2-536"><a href="#cb2-536" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-537"><a href="#cb2-537" aria-hidden="true" tabindex="-1"></a>**Each component owns its own tables.** <span class="in">`lw`</span> and <span class="in">`sw`</span> load different files —</span>
+<span id="cb2-538"><a href="#cb2-538" aria-hidden="true" tabindex="-1"></a><span class="in">`earth_low_res_lw`</span> covers 10–3250 cm⁻¹ in 14 bands, <span class="in">`earth_low_res_sw`</span> covers</span>
+<span id="cb2-539"><a href="#cb2-539" aria-hidden="true" tabindex="-1"></a>3250–30 000 cm⁻¹ in 3. Neither knows the other exists. <span class="in">`sw.num_shortwave_bands`</span></span>
+<span id="cb2-540"><a href="#cb2-540" aria-hidden="true" tabindex="-1"></a>is 3 and <span class="in">`lw.num_longwave_bands`</span> is 14, and the <span class="in">`_per_band`</span> diagnostics are</span>
+<span id="cb2-541"><a href="#cb2-541" aria-hidden="true" tabindex="-1"></a>indexed on each component's own band axis — which is why <span class="in">`band_limits_of(lw)`</span></span>
+<span id="cb2-542"><a href="#cb2-542" aria-hidden="true" tabindex="-1"></a>takes the component as its argument rather than being a module constant. Never</span>
+<span id="cb2-543"><a href="#cb2-543" aria-hidden="true" tabindex="-1"></a>index a shortwave diagnostic with longwave band limits; the shapes happen not to</span>
+<span id="cb2-544"><a href="#cb2-544" aria-hidden="true" tabindex="-1"></a>match here, which is luck, not protection.</span>
+<span id="cb2-545"><a href="#cb2-545" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-546"><a href="#cb2-546" aria-hidden="true" tabindex="-1"></a>**Two calls, two dictionaries.** <span class="in">`lw(state)`</span> and <span class="in">`sw(state)`</span> each return their</span>
+<span id="cb2-547"><a href="#cb2-547" aria-hidden="true" tabindex="-1"></a>own <span class="in">`(tendencies, diagnostics)`</span>. Nothing merges them for you. This page never</span>
+<span id="cb2-548"><a href="#cb2-548" aria-hidden="true" tabindex="-1"></a>needs to, because it only reads fluxes — but if you wanted the column's total</span>
+<span id="cb2-549"><a href="#cb2-549" aria-hidden="true" tabindex="-1"></a>heating you would add <span class="in">`lw(state)[0]["air_temperature"]`</span> to</span>
+<span id="cb2-550"><a href="#cb2-550" aria-hidden="true" tabindex="-1"></a><span class="in">`sw(state)[0]["air_temperature"]`</span> yourself. That addition is the entire content</span>
+<span id="cb2-551"><a href="#cb2-551" aria-hidden="true" tabindex="-1"></a>of what a time integrator does, repeated: sum the tendencies, take a step, call</span>
+<span id="cb2-552"><a href="#cb2-552" aria-hidden="true" tabindex="-1"></a>everything again. <span class="in">`sympl.AdamsBashforth`</span> does exactly that, and the next tranche</span>
+<span id="cb2-553"><a href="#cb2-553" aria-hidden="true" tabindex="-1"></a>begins by handing it this list.</span>
+<span id="cb2-554"><a href="#cb2-554" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-555"><a href="#cb2-555" aria-hidden="true" tabindex="-1"></a>**Know which call you are paying for.** In the browser the longwave costs about</span>
+<span id="cb2-556"><a href="#cb2-556" aria-hidden="true" tabindex="-1"></a>70 ms and the shortwave about 6 — a factor of eleven, because the longwave table</span>
+<span id="cb2-557"><a href="#cb2-557" aria-hidden="true" tabindex="-1"></a>has 14 bands × 8 g-points against the shortwave's 3 × 2, and because the longwave</span>
+<span id="cb2-558"><a href="#cb2-558" aria-hidden="true" tabindex="-1"></a>kernel sweeps up and down while the two-stream shortwave does not. The solar</span>
+<span id="cb2-559"><a href="#cb2-559" aria-hidden="true" tabindex="-1"></a>ladder above exploits the other half of this: absorbed shortwave is linear in the</span>
+<span id="cb2-560"><a href="#cb2-560" aria-hidden="true" tabindex="-1"></a>incident flux with everything else fixed, so ten solar scenarios reuse one</span>
+<span id="cb2-561"><a href="#cb2-561" aria-hidden="true" tabindex="-1"></a>sweep. Before writing a nested loop, ask which axis actually requires a new call.</span>
+<span id="cb2-562"><a href="#cb2-562" aria-hidden="true" tabindex="-1"></a>:::</span>
+<span id="cb2-563"><a href="#cb2-563" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-564"><a href="#cb2-564" aria-hidden="true" tabindex="-1"></a><span class="fu">## Exercises</span></span>
+<span id="cb2-565"><a href="#cb2-565" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-566"><a href="#cb2-566" aria-hidden="true" tabindex="-1"></a><span class="fu">### Physics</span></span>
+<span id="cb2-567"><a href="#cb2-567" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-568"><a href="#cb2-568" aria-hidden="true" tabindex="-1"></a><span class="ss">1. </span>**Find the limit properly.** The runaway threshold is the maximum of the OLR</span>
+<span id="cb2-569"><a href="#cb2-569" aria-hidden="true" tabindex="-1"></a>   curve, and this page only bounded it from below — the curve was still rising</span>
+<span id="cb2-570"><a href="#cb2-570" aria-hidden="true" tabindex="-1"></a>   at 350 K, where the sounding stops being trustworthy. Extend <span class="in">`T_hot`</span> to</span>
+<span id="cb2-571"><a href="#cb2-571" aria-hidden="true" tabindex="-1"></a>   355 K, watch the surface <span class="in">`q`</span> pass 0.65 kg/kg, and decide for yourself where</span>
+<span id="cb2-572"><a href="#cb2-572" aria-hidden="true" tabindex="-1"></a>   the calculation stops meaning anything. Then look up the Komabayashi–Ingersoll</span>
+<span id="cb2-573"><a href="#cb2-573" aria-hidden="true" tabindex="-1"></a>   limit and explain why a genuine asymptote requires the *stratospheric*</span>
+<span id="cb2-574"><a href="#cb2-574" aria-hidden="true" tabindex="-1"></a>   temperature to be pinned, not the tropospheric one.</span>
+<span id="cb2-575"><a href="#cb2-575" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-576"><a href="#cb2-576" aria-hidden="true" tabindex="-1"></a><span class="ss">2. </span>**Why CO₂ cannot do this.** Repeat the crossing plot with the CO₂ raised to</span>
+<span id="cb2-577"><a href="#cb2-577" aria-hidden="true" tabindex="-1"></a>   10 000 ppm at fixed 80% relative humidity, and confirm the crossing moves but</span>
+<span id="cb2-578"><a href="#cb2-578" aria-hidden="true" tabindex="-1"></a>   never disappears. State the difference between the two gases in one sentence</span>
+<span id="cb2-579"><a href="#cb2-579" aria-hidden="true" tabindex="-1"></a>   that mentions Clausius–Clapeyron, and check it against page 5's finding that</span>
+<span id="cb2-580"><a href="#cb2-580" aria-hidden="true" tabindex="-1"></a>   the core had "run out of lapse rate" rather than out of absorber.</span>
+<span id="cb2-581"><a href="#cb2-581" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-582"><a href="#cb2-582" aria-hidden="true" tabindex="-1"></a><span class="ss">3. </span>**The window sets the ceiling.** The OLR ceiling in this column is</span>
+<span id="cb2-583"><a href="#cb2-583" aria-hidden="true" tabindex="-1"></a>   282 W m⁻², of which the four window bands (800–1250 cm⁻¹) supply 114 — two</span>
+<span id="cb2-584"><a href="#cb2-584" aria-hidden="true" tabindex="-1"></a>   fifths of it, from a sixth of the spectral range.</span>
+<span id="cb2-585"><a href="#cb2-585" aria-hidden="true" tabindex="-1"></a>   Argue from the τ panel what the ceiling would be on a planet whose atmosphere</span>
+<span id="cb2-586"><a href="#cb2-586" aria-hidden="true" tabindex="-1"></a>   had no window at all, and relate that to why the Simpson–Nakajima limit is</span>
+<span id="cb2-587"><a href="#cb2-587" aria-hidden="true" tabindex="-1"></a>   sometimes quoted as roughly <span class="in">`σT⁴`</span> evaluated at the tropopause.</span>
+<span id="cb2-588"><a href="#cb2-588" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-589"><a href="#cb2-589" aria-hidden="true" tabindex="-1"></a><span class="fu">### Code</span></span>
+<span id="cb2-590"><a href="#cb2-590" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-591"><a href="#cb2-591" aria-hidden="true" tabindex="-1"></a><span class="ss">1. </span>**Solve for the equilibrium instead of reading it off.** Write</span>
+<span id="cb2-592"><a href="#cb2-592" aria-hidden="true" tabindex="-1"></a>   <span class="in">`equilibrium_temperature(asr, lo=270.0, hi=350.0, tol=0.01)`</span> that bisects on</span>
+<span id="cb2-593"><a href="#cb2-593" aria-hidden="true" tabindex="-1"></a>   <span class="in">`olr_saturated(T_s) − asr`</span>, calling the radiation code inside the loop rather</span>
+<span id="cb2-594"><a href="#cb2-594" aria-hidden="true" tabindex="-1"></a>   than interpolating a precomputed curve. Check it against the 286.3 K above,</span>
+<span id="cb2-595"><a href="#cb2-595" aria-hidden="true" tabindex="-1"></a>   count the calls it costs, then hand it <span class="in">`asr = 300.0`</span> and watch it converge</span>
+<span id="cb2-596"><a href="#cb2-596" aria-hidden="true" tabindex="-1"></a>   confidently on <span class="in">`hi`</span> — a bisection cannot fail, it can only lie. Add the guard</span>
+<span id="cb2-597"><a href="#cb2-597" aria-hidden="true" tabindex="-1"></a>   that makes it report "no equilibrium in range" honestly.</span>
+<span id="cb2-598"><a href="#cb2-598" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-599"><a href="#cb2-599" aria-hidden="true" tabindex="-1"></a><span class="ss">2. </span>**Separate the two feedbacks.** The 2.22 W m⁻² K⁻¹ measured above mixes the</span>
+<span id="cb2-600"><a href="#cb2-600" aria-hidden="true" tabindex="-1"></a>   response of the whole moisture profile. Split it: recompute the fixed-RH curve</span>
+<span id="cb2-601"><a href="#cb2-601" aria-hidden="true" tabindex="-1"></a>   letting the humidity respond only *below* 500 hPa, then only above. Which half</span>
+<span id="cb2-602"><a href="#cb2-602" aria-hidden="true" tabindex="-1"></a>   of the atmosphere carries the feedback, and does that match what page 3's</span>
+<span id="cb2-603"><a href="#cb2-603" aria-hidden="true" tabindex="-1"></a>   weighting function would have predicted?</span>
+<span id="cb2-604"><a href="#cb2-604" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-605"><a href="#cb2-605" aria-hidden="true" tabindex="-1"></a><span class="ss">3. </span>**Put the surface budget back in.** This page balanced the *top* of the</span>
+<span id="cb2-606"><a href="#cb2-606" aria-hidden="true" tabindex="-1"></a>   atmosphere. Plot the surface energy budget instead — downwelling longwave plus</span>
+<span id="cb2-607"><a href="#cb2-607" aria-hidden="true" tabindex="-1"></a>   downwelling shortwave minus <span class="in">`σT_s⁴`</span> — over the same 280–350 K sweep, and note</span>
+<span id="cb2-608"><a href="#cb2-608" aria-hidden="true" tabindex="-1"></a>   that it does not vanish at 286.3 K. Explain what is missing, and why every</span>
+<span id="cb2-609"><a href="#cb2-609" aria-hidden="true" tabindex="-1"></a>   model that runs to equilibrium in time needs the turbulent fluxes the next</span>
+<span id="cb2-610"><a href="#cb2-610" aria-hidden="true" tabindex="-1"></a>   tranche introduces.</span>
+<span id="cb2-611"><a href="#cb2-611" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-612"><a href="#cb2-612" aria-hidden="true" tabindex="-1"></a>::: {.callout-note}</span>
+<span id="cb2-613"><a href="#cb2-613" aria-hidden="true" tabindex="-1"></a><span class="fu">## Where next</span></span>
+<span id="cb2-614"><a href="#cb2-614" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-615"><a href="#cb2-615" aria-hidden="true" tabindex="-1"></a>That is the radiation tranche. Six pages, and not one of them integrated</span>
+<span id="cb2-616"><a href="#cb2-616" aria-hidden="true" tabindex="-1"></a>anything in time: every figure came from prescribing a state and asking a</span>
+<span id="cb2-617"><a href="#cb2-617" aria-hidden="true" tabindex="-1"></a>component what it made of it. That was deliberate. Radiative transfer is a</span>
+<span id="cb2-618"><a href="#cb2-618" aria-hidden="true" tabindex="-1"></a>mapping from a profile to a set of fluxes, and it is far easier to understand</span>
+<span id="cb2-619"><a href="#cb2-619" aria-hidden="true" tabindex="-1"></a>when nothing is moving.</span>
+<span id="cb2-620"><a href="#cb2-620" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-621"><a href="#cb2-621" aria-hidden="true" tabindex="-1"></a>But exercise 3 above has the last word. The surface budget does not close, and it</span>
+<span id="cb2-622"><a href="#cb2-622" aria-hidden="true" tabindex="-1"></a>cannot, because radiation alone does not carry heat away from a surface —</span>
+<span id="cb2-623"><a href="#cb2-623" aria-hidden="true" tabindex="-1"></a>convection and turbulence do. Chapters 10 to 12 of the notes take that up:</span>
+<span id="cb2-624"><a href="#cb2-624" aria-hidden="true" tabindex="-1"></a>turbulent heat exchange, dry convection, and radiative–convective equilibrium.</span>
+<span id="cb2-625"><a href="#cb2-625" aria-hidden="true" tabindex="-1"></a>Those need a state that evolves, which means <span class="in">`AdamsBashforth`</span>, a timestep, and a</span>
+<span id="cb2-626"><a href="#cb2-626" aria-hidden="true" tabindex="-1"></a>loop — and a whole new set of ways to be wrong.</span>
+<span id="cb2-627"><a href="#cb2-627" aria-hidden="true" tabindex="-1"></a>:::</span>
+<span id="cb2-628"><a href="#cb2-628" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-629"><a href="#cb2-629" aria-hidden="true" tabindex="-1"></a><span class="fu">## Going deeper</span></span>
+<span id="cb2-630"><a href="#cb2-630" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-631"><a href="#cb2-631" aria-hidden="true" tabindex="-1"></a>The runaway greenhouse is a question about a planet, not about Earth, and the</span>
+<span id="cb2-632"><a href="#cb2-632" aria-hidden="true" tabindex="-1"></a>same components run on other planets with other tables.</span>
+<span id="cb2-633"><a href="#cb2-633" aria-hidden="true" tabindex="-1"></a><span class="co">[</span><span class="ot">Multi-planet radiation</span><span class="co">](../radiative-transfer/08-multiplanet.qmd)</span> puts Mars,</span>
+<span id="cb2-634"><a href="#cb2-634" aria-hidden="true" tabindex="-1"></a>Venus and Titan through the machinery this page has been using, with the</span>
+<span id="cb2-635"><a href="#cb2-635" aria-hidden="true" tabindex="-1"></a>opacity tables each one needs — including a Venus table that has already been</span>
+<span id="cb2-636"><a href="#cb2-636" aria-hidden="true" tabindex="-1"></a>through the door this page has only opened.</span>
 </code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
 </div></div></div></div></div>
 </div> <!-- /content -->

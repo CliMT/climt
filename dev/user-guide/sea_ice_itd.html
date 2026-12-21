@@ -1,0 +1,1922 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en"><head>
+
+<meta charset="utf-8">
+<meta name="generator" content="quarto-1.10.18">
+
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+
+
+<title>Sea ice with a thickness distribution – climt</title>
+<style>
+/* Default styles provided by pandoc.
+** See https://pandoc.org/MANUAL.html#variables-for-html for config info.
+*/
+span.smallcaps{font-variant: small-caps;}
+div.columns{display: flex; gap: 1.5em;}
+div.column{flex: auto;}
+@media screen {
+div.columns{gap: min(4vw, 1.5em);}
+div.column{overflow-x: auto;}
+}
+div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+ul.task-list{list-style: none;}
+ul.task-list li input[type="checkbox"] {
+  width: 0.8em;
+  margin: 0 0.8em 0.2em -1em; /* quarto-specific, see https://github.com/quarto-dev/quarto-cli/issues/4556 */ 
+  vertical-align: middle;
+}
+/* CSS for syntax highlighting */
+html { -webkit-text-size-adjust: 100%; }
+pre > code.sourceCode { white-space: pre; position: relative; }
+pre > code.sourceCode > span { display: inline-block; line-height: 1.25; }
+pre > code.sourceCode > span:empty { height: 1.2em; }
+.sourceCode { overflow: visible; }
+code.sourceCode > span { color: inherit; text-decoration: inherit; }
+div.sourceCode { margin: 1em 0; }
+pre.sourceCode { margin: 0; }
+@media screen {
+div.sourceCode { overflow: auto; }
+}
+@media print {
+pre > code.sourceCode { white-space: pre-wrap; }
+pre > code.sourceCode > span { text-indent: -5em; padding-left: 5em; }
+}
+pre.numberSource code
+  { counter-reset: source-line 0; }
+pre.numberSource code > span
+  { position: relative; left: -4em; counter-increment: source-line; }
+pre.numberSource code > span > a:first-child::before
+  { content: counter(source-line);
+    position: relative; left: -1em; text-align: right; vertical-align: baseline;
+    border: none; display: inline-block;
+    -webkit-touch-callout: none; -webkit-user-select: none;
+    -khtml-user-select: none; -moz-user-select: none;
+    -ms-user-select: none; user-select: none;
+    padding: 0 4px; width: 4em;
+  }
+pre.numberSource { margin-left: 3em;  padding-left: 4px; }
+div.sourceCode
+  {   }
+@media screen {
+pre > code.sourceCode > span > a:first-child::before { text-decoration: underline; }
+}
+/* CSS for citations */
+div.csl-bib-body { }
+div.csl-entry {
+  clear: both;
+}
+.hanging-indent div.csl-entry {
+  margin-left:2em;
+  text-indent:-2em;
+}
+div.csl-left-margin {
+  min-width:2em;
+  float:left;
+}
+div.csl-right-inline {
+  margin-left:2em;
+  padding-left:1em;
+}
+div.csl-indent {
+  margin-left: 2em;
+}</style>
+
+
+<script src="../site_libs/quarto-nav/quarto-nav.js"></script>
+<script src="../site_libs/quarto-nav/headroom.min.js"></script>
+<script src="../site_libs/clipboard/clipboard.min.js"></script>
+<script src="../site_libs/quarto-search/autocomplete.umd.js"></script>
+<script src="../site_libs/quarto-search/fuse.min.js"></script>
+<script src="../site_libs/quarto-search/quarto-search.js"></script>
+<meta name="quarto:offset" content="../">
+<script src="../site_libs/quarto-html/quarto.js" type="module"></script>
+<script src="../site_libs/quarto-html/tabsets/tabsets.js" type="module"></script>
+<script src="../site_libs/quarto-html/popper.min.js"></script>
+<script src="../site_libs/quarto-html/tippy.umd.min.js"></script>
+<script src="../site_libs/quarto-html/anchor.min.js"></script>
+<link href="../site_libs/quarto-html/tippy.css" rel="stylesheet">
+<link href="../site_libs/quarto-html/quarto-syntax-highlighting-40cd9bb16e81c53a65da4d2a95e5b683.css" rel="stylesheet" id="quarto-text-highlighting-styles">
+<script src="../site_libs/bootstrap/bootstrap.min.js"></script>
+<link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
+<link href="../site_libs/bootstrap/bootstrap-e2ed4cb165f6bbf640285a7122d6d658.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
+<script id="quarto-search-options" type="application/json">{
+  "location": "navbar",
+  "copy-button": false,
+  "collapse-after": 3,
+  "panel-placement": "end",
+  "type": "overlay",
+  "limit": 50,
+  "keyboard-shortcut": [
+    "f",
+    "/",
+    "s"
+  ],
+  "show-item-context": false,
+  "language": {
+    "search-no-results-text": "No results",
+    "search-matching-documents-text": "matching documents",
+    "search-copy-link-title": "Copy link to search",
+    "search-hide-matches-text": "Hide additional matches",
+    "search-more-match-text": "more match in this document",
+    "search-more-matches-text": "more matches in this document",
+    "search-clear-button-title": "Clear",
+    "search-text-placeholder": "",
+    "search-detached-cancel-button-title": "Cancel",
+    "search-submit-button-title": "Submit",
+    "search-label": "Search"
+  }
+}</script>
+
+  <script src="https://cdnjs.cloudflare.com/polyfill/v3/polyfill.min.js?features=es6"></script>
+  <script defer="" src="https://cdn.jsdelivr.net/npm/mathjax@4/tex-chtml.js" type="text/javascript"></script>
+
+<script type="text/javascript">
+const typesetMath = (el) => {
+  if (window.MathJax) {
+    // MathJax Typeset
+    window.MathJax.typeset([el]);
+  } else if (window.katex) {
+    // KaTeX Render
+    var mathElements = el.getElementsByClassName("math");
+    var macros = [];
+    for (var i = 0; i < mathElements.length; i++) {
+      var texText = mathElements[i].firstChild;
+      if (mathElements[i].tagName == "SPAN" && texText && texText.data) {
+        window.katex.render(texText.data, mathElements[i], {
+          displayMode: mathElements[i].classList.contains('display'),
+          throwOnError: false,
+          macros: macros,
+          fleqn: false
+        });
+      }
+    }
+  }
+}
+window.Quarto = {
+  typesetMath
+};
+</script>
+
+</head>
+
+<body class="nav-sidebar docked nav-fixed quarto-light">
+
+<div id="quarto-search-results"></div>
+  <header id="quarto-header" class="headroom fixed-top">
+    <nav class="navbar navbar-expand-lg " data-bs-theme="dark">
+      <div class="navbar-container container-fluid">
+      <div class="navbar-brand-container mx-auto">
+    <a href="../index.html" class="navbar-brand navbar-brand-logo">
+    <img src="../climt_logo.jpg" alt="climt logo" class="navbar-logo light-content">
+    <img src="../climt_logo.jpg" alt="climt logo" class="navbar-logo dark-content">
+    </a>
+    <a class="navbar-brand" href="../index.html">
+    <span class="navbar-title">climt</span>
+    </a>
+  </div>
+            <div id="quarto-search" class="" title="Search"></div>
+          <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarCollapse" aria-controls="navbarCollapse" role="menu" aria-expanded="false" aria-label="Toggle navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
+  <span class="navbar-toggler-icon"></span>
+</button>
+          <div class="collapse navbar-collapse" id="navbarCollapse">
+            <ul class="navbar-nav navbar-nav-scroll me-auto">
+  <li class="nav-item">
+    <a class="nav-link" href="../get-started/installation.html"> 
+<span class="menu-text">Get Started</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link active" href="../user-guide/introduction.html" aria-current="page"> 
+<span class="menu-text">User Guide</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../radiative-transfer/index.html"> 
+<span class="menu-text">Radiative Transfer</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../modelling-tour/index.html"> 
+<span class="menu-text">Modelling Tour</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../experiments/index.html"> 
+<span class="menu-text">Experiments</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../api/index.html"> 
+<span class="menu-text">API</span></a>
+  </li>  
+</ul>
+            <ul class="navbar-nav navbar-nav-scroll ms-auto">
+  <li class="nav-item compact">
+    <a class="nav-link" href="https://github.com/CliMT/climt"> <i class="bi bi-github" role="img">
+</i> 
+<span class="menu-text"></span></a>
+  </li>  
+</ul>
+          </div> <!-- /navcollapse -->
+            <div class="quarto-navbar-tools">
+</div>
+      </div> <!-- /container-fluid -->
+    </nav>
+  <nav class="quarto-secondary-nav">
+    <div class="container-fluid d-flex">
+      <button type="button" class="quarto-btn-toggle btn" data-bs-toggle="collapse" role="button" data-bs-target=".quarto-sidebar-collapse-item" aria-controls="quarto-sidebar" aria-expanded="false" aria-label="Toggle sidebar navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
+        <i class="bi bi-layout-text-sidebar-reverse"></i>
+      </button>
+        <nav class="quarto-page-breadcrumbs" aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="../user-guide/rrtmg_clouds.html">Components</a></li><li class="breadcrumb-item"><a href="../user-guide/sea_ice_itd.html">Sea ice with a thickness distribution</a></li></ol></nav>
+        <a class="flex-grow-1" role="navigation" data-bs-toggle="collapse" data-bs-target=".quarto-sidebar-collapse-item" aria-controls="quarto-sidebar" aria-expanded="false" aria-label="Toggle sidebar navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">      
+        </a>
+    </div>
+  </nav>
+</header>
+<!-- content -->
+<div id="quarto-content" class="quarto-container page-columns page-rows-contents page-layout-article page-navbar">
+<!-- sidebar -->
+  <nav id="quarto-sidebar" class="sidebar collapse collapse-horizontal quarto-sidebar-collapse-item sidebar-navigation docked overflow-auto">
+    <div class="sidebar-menu-container"> 
+    <ul class="list-unstyled mt-1">
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/introduction.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Introduction</span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/interaction.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Interacting with climt</span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/realistic.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">A realistic model</span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/component_types.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Component types</span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/components.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Built-in components</span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/configuration.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Configuration</span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/initialisation.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Initialisation</span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/utilities.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Utilities</span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/naming.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Naming conventions</span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/memory_management.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Memory management</span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/column-ensembles.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Column ensembles</span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/compiled_models_jax.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Compiled column models (JAX)</span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/debugging_blowups.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Finding why a model blows up</span></a>
+  </div>
+</li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <a class="sidebar-item-text sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-1" role="navigation" aria-expanded="true">
+ <span class="menu-text">Components</span></a>
+          <a class="sidebar-item-toggle text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-1" role="navigation" aria-expanded="true" aria-label="Toggle section">
+            <i class="bi bi-chevron-right ms-2"></i>
+          </a> 
+      </div>
+      <ul id="quarto-sidebar-section-1" class="collapse list-unstyled sidebar-section depth1 show">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/rrtmg_clouds.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">RRTMG and clouds</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/socrates.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">SOCRATES radiation</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/gray_radiation.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Gray longwave radiation</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/emanuel_convection.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Emanuel convection</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/rain_earth_titan.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Falling precipitation on Earth and Titan</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/dry_convective_adjustment.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Dry convective adjustment</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/simple_boundary_layer.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Simple boundary layer</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/stable_boundary_layer.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Stable boundary layer</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/grid_scale_condensation.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Grid-scale condensation</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/insolation.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Solar insolation and zenith angle</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/held_suarez.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Held–Suarez forcing</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/simple_physics.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">SimplePhysics</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/dcmip.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">DCMIP initial conditions</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/land_mask.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">LandMask</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/topography.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Topography &amp; land-ice thickness (boundary data)</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/sea_land_ice.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Sea ice and land ice</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/sea_ice_itd.html" class="sidebar-item-text sidebar-link active">
+ <span class="menu-text">Sea ice with a thickness distribution</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/slab_ocean.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Slab ocean and heat transport</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/codron_ocean.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Two-layer ocean (Codron)</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/data_ocean.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">DataOcean (prescribed SSTs)</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/bucket_hydrology.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">BucketHydrology</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/second_best.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">SecondBEST</span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <a class="sidebar-item-text sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-2" role="navigation" aria-expanded="true">
+ <span class="menu-text">Project</span></a>
+          <a class="sidebar-item-toggle text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-2" role="navigation" aria-expanded="true" aria-label="Toggle section">
+            <i class="bi bi-chevron-right ms-2"></i>
+          </a> 
+      </div>
+      <ul id="quarto-sidebar-section-2" class="collapse list-unstyled sidebar-section depth1 show">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/contributing.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Contributing</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/authors.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Authors</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/history.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Changelog</span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+    </ul>
+    </div>
+</nav>
+<div id="quarto-sidebar-glass" class="quarto-sidebar-collapse-item" data-bs-toggle="collapse" data-bs-target=".quarto-sidebar-collapse-item"></div>
+<!-- margin-sidebar -->
+    <div id="quarto-margin-sidebar" class="sidebar margin-sidebar">
+        <nav id="TOC" role="doc-toc" class="toc-active">
+    <h2 id="toc-title">On this page</h2>
+   
+  <ul>
+  <li><a href="#the-thickness-equation" id="toc-the-thickness-equation" class="nav-link active" data-scroll-target="#the-thickness-equation">The thickness equation</a>
+  <ul class="collapse">
+  <li><a href="#the-mechanics-removes-ice" id="toc-the-mechanics-removes-ice" class="nav-link" data-scroll-target="#the-mechanics-removes-ice">The mechanics removes ice</a></li>
+  </ul></li>
+  <li><a href="#numerics-in-thickness-space" id="toc-numerics-in-thickness-space" class="nav-link" data-scroll-target="#numerics-in-thickness-space">Numerics in thickness space</a>
+  <ul class="collapse">
+  <li><a href="#volume-diffuses-with-its-own-flux" id="toc-volume-diffuses-with-its-own-flux" class="nav-link" data-scroll-target="#volume-diffuses-with-its-own-flux">Volume diffuses with its own flux</a></li>
+  <li><a href="#the-edge-at-h-0" id="toc-the-edge-at-h-0" class="nav-link" data-scroll-target="#the-edge-at-h-0">The edge at <span class="math inline">\(h = 0\)</span></a></li>
+  <li><a href="#how-it-is-checked" id="toc-how-it-is-checked" class="nav-link" data-scroll-target="#how-it-is-checked">How it is checked</a></li>
+  <li><a href="#limits" id="toc-limits" class="nav-link" data-scroll-target="#limits">Limits</a></li>
+  </ul></li>
+  <li><a href="#the-surface-of-each-bin" id="toc-the-surface-of-each-bin" class="nav-link" data-scroll-target="#the-surface-of-each-bin">The surface of each bin</a></li>
+  <li><a href="#splitting-the-cells-fluxes" id="toc-splitting-the-cells-fluxes" class="nav-link" data-scroll-target="#splitting-the-cells-fluxes">Splitting the cell’s fluxes</a></li>
+  <li><a href="#the-ocean-below-basal-heat-and-frazil" id="toc-the-ocean-below-basal-heat-and-frazil" class="nav-link" data-scroll-target="#the-ocean-below-basal-heat-and-frazil">The ocean below: basal heat and frazil</a></li>
+  <li><a href="#using-it-over-an-ocean" id="toc-using-it-over-an-ocean" class="nav-link" data-scroll-target="#using-it-over-an-ocean">Using it over an ocean</a></li>
+  <li><a href="#parameters" id="toc-parameters" class="nav-link" data-scroll-target="#parameters">Parameters</a></li>
+  <li><a href="#what-stage-1-leaves-out" id="toc-what-stage-1-leaves-out" class="nav-link" data-scroll-target="#what-stage-1-leaves-out">What stage 1 leaves out</a></li>
+  </ul>
+</nav>
+    </div>
+<!-- main -->
+<main class="content" id="quarto-document-content">
+
+<header id="title-block-header" class="quarto-title-block default"><nav class="quarto-page-breadcrumbs quarto-title-breadcrumbs d-none d-lg-block" aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="../user-guide/rrtmg_clouds.html">Components</a></li><li class="breadcrumb-item"><a href="../user-guide/sea_ice_itd.html">Sea ice with a thickness distribution</a></li></ol></nav>
+<div class="quarto-title">
+<div class="quarto-title-block"><div><h1 class="title">Sea ice with a thickness distribution</h1><button type="button" class="btn code-tools-button" id="quarto-code-tools-source"><i class="bi"></i> Code</button></div></div>
+</div>
+
+
+
+<div class="quarto-title-meta">
+
+    
+  
+    
+  </div>
+  
+
+
+</header>
+
+
+<p><code>ThicknessDistributionSeaIce</code> is sea ice that keeps, in every sea cell, how much of the cell is covered by ice of each thickness. It is the upper surface of a <code>CoupledSurface</code> stack over an ocean (see <a href="#using-it-over-an-ocean">Using it over an ocean</a>). This is stage 1: the ice grows, melts and spreads in thickness inside each cell, but does not drift between cells.</p>
+<section id="the-thickness-equation" class="level2">
+<h2 class="anchored" data-anchor-id="the-thickness-equation">The thickness equation</h2>
+<p><span class="citation" data-cites="toppaladoddi2015">Toppaladoddi and Wettlaufer (<a href="#ref-toppaladoddi2015" role="doc-biblioref">2015</a>)</span> and <span class="citation" data-cites="toppaladoddi2023">Toppaladoddi et al. (<a href="#ref-toppaladoddi2023" role="doc-biblioref">2023</a>)</span> write the evolution of the thickness distribution <span class="math inline">\(g(h)\)</span> as an advection and a diffusion in thickness:</p>
+<p><span id="eq-tw"><span class="math display">\[
+\frac{\partial g}{\partial t} = -\frac{\partial}{\partial h}\left[(r - k_1)\, g\right]
+  + k_2 \frac{\partial^2 g}{\partial h^2} .
+\tag{1}\]</span></span></p>
+<p><span class="math inline">\(r(h)\)</span> is the thermodynamic growth rate. The other two terms stand for the mechanics (ridging, rafting, leads opening): <span class="math inline">\(k_1\)</span> thins all ice at the same rate, and <span class="math inline">\(k_2\)</span> spreads it. Fitting the winter steady state <span class="math inline">\(g \propto h^q e^{-h/H}\)</span>, with <span class="math inline">\(H = k_2/k_1\)</span>, to ICESat thicknesses gives <span class="math inline">\(k_1 = 0.048\)</span> and <span class="math inline">\(k_2 = 0.025\)</span> in units of <span class="math inline">\(H_{eq} = 1.5\)</span> m and the collision time <span class="math inline">\(t_R\)</span>. With <span class="math inline">\(t_R = 10^6\)</span> s, the value in the solver of <span class="citation" data-cites="toppaladoddi2023">Toppaladoddi et al. (<a href="#ref-toppaladoddi2023" role="doc-biblioref">2023</a>)</span>, that is <span class="math inline">\(k_1 = 7.2 \times 10^{-8}\)</span> m s⁻¹ (about 6 mm per day) and <span class="math inline">\(k_2 = 5.6 \times 10^{-8}\)</span> m² s⁻¹.</p>
+<section id="the-mechanics-removes-ice" class="level3">
+<h3 class="anchored" data-anchor-id="the-mechanics-removes-ice">The mechanics removes ice</h3>
+<p>Multiply the mechanical terms of <a href="#eq-tw" class="quarto-xref">Equation&nbsp;1</a> by <span class="math inline">\(h\)</span> and integrate over the ice. Integrating by parts once, the <span class="math inline">\(k_1\)</span> term gives <span class="math inline">\(-k_1 \int g\,\mathrm{d}h = -k_1 (1 - A)\)</span>, and the <span class="math inline">\(k_2\)</span> term gives <span class="math inline">\(k_2\, g(0)\)</span>:</p>
+<p><span id="eq-k1"><span class="math display">\[
+\frac{\mathrm{d}}{\mathrm{d}t} \int_0^\infty h\, g\, \mathrm{d}h \,\Big|_{\text{mechanics}}
+  = -k_1 (1 - A) + k_2\, g(0) .
+\tag{2}\]</span></span></p>
+<p>The left side is the ice volume per unit cell area. To put it another way, <span class="math inline">\(k_1\)</span> destroys about 6 mm of ice per day wherever there is ice, by mechanics alone. Melting that ice would take <span class="math inline">\(\rho_i L_f k_1 \approx 22\)</span> W m⁻², and nothing pays for it. This is an identity, true for any <span class="math inline">\(g\)</span>; in the winter steady state of <span class="citation" data-cites="toppaladoddi2015">Toppaladoddi and Wettlaufer (<a href="#ref-toppaladoddi2015" role="doc-biblioref">2015</a>)</span> the mean growth rate equals <span class="math inline">\(k_1\)</span>, so freezing makes ice exactly as fast as <span class="math inline">\(k_1\)</span> removes it. In a climate model the latent heat of that ice would be lost every step.</p>
+<p>So this model sets <span class="math inline">\(k_1 = 0\)</span>. The mechanics is the spreading <span class="math inline">\(k_2\)</span> alone, and with <span class="math inline">\(g(0) = 0\)</span> the right side of <a href="#eq-k1" class="quarto-xref">Equation&nbsp;2</a> is zero: the mechanics conserves ice volume and only opens water. Our reading, a conjecture not shown here, is that <span class="math inline">\(k_1\)</span> was fitted with growth alone, so it stands in for every thinning process, summer melt and export among them. Here melt is explicit, and export comes with drift in stage 2. <code>mechanics="toppaladoddi2023"</code> keeps a literal <span class="math inline">\(k_1\)</span> to reproduce <span class="citation" data-cites="toppaladoddi2017">Toppaladoddi and Wettlaufer (<a href="#ref-toppaladoddi2017" role="doc-biblioref">2017</a>)</span> (see <a href="#what-stage-1-leaves-out">What stage 1 leaves out</a>).</p>
+</section>
+</section>
+<section id="numerics-in-thickness-space" class="level2">
+<h2 class="anchored" data-anchor-id="numerics-in-thickness-space">Numerics in thickness space</h2>
+<p><code>ThicknessDistributionSeaIce</code> follows the sea-ice thickness distribution <span class="math inline">\(g(h)\)</span> of <span class="citation" data-cites="toppaladoddi2015">Toppaladoddi and Wettlaufer (<a href="#ref-toppaladoddi2015" role="doc-biblioref">2015</a>)</span> and <span class="citation" data-cites="toppaladoddi2023">Toppaladoddi et al. (<a href="#ref-toppaladoddi2023" role="doc-biblioref">2023</a>)</span>: <span class="math inline">\(g(h)\,\mathrm{d}h\)</span> is the fraction of a cell covered by ice of thickness between <span class="math inline">\(h\)</span> and <span class="math inline">\(h + \mathrm{d}h\)</span>, and the open-water fraction <span class="math inline">\(A\)</span> makes up the rest. In thickness space the distribution moves for two reasons. Growth and melt carry ice to thicker or thinner categories at the growth rate <span class="math inline">\(r(h)\)</span>, and the mechanics spreads it, which in this model (approach B of the design, <span class="math inline">\(k_1 = 0\)</span>) is diffusion in <span class="math inline">\(h\)</span> at the rate <span class="math inline">\(k_2\)</span>:</p>
+<p><span id="eq-itd"><span class="math display">\[
+\frac{\partial g}{\partial t} = -\frac{\partial}{\partial h}\left(r g\right)
+  + k_2 \frac{\partial^2 g}{\partial h^2}
+  = -\frac{\partial J}{\partial h},
+\qquad J = r g - k_2 \frac{\partial g}{\partial h} .
+\tag{3}\]</span></span></p>
+<p><span class="math inline">\(J\)</span> is the area of ice that crosses thickness <span class="math inline">\(h\)</span> per unit time, counted positive towards thicker ice. The mechanics only opens water: <span class="math inline">\(g(0) = 0\)</span>, and whatever crosses <span class="math inline">\(h = 0\)</span> joins <span class="math inline">\(A\)</span> with no volume.</p>
+<p>The model keeps <span class="math inline">\(g\)</span> as <span class="math inline">\(N\)</span> bins with edges <span class="math inline">\(e_0 = 0 &lt; e_1 &lt; \dots &lt; e_N\)</span>, widths <span class="math inline">\(w_j = e_{j+1} - e_j\)</span> and centres <span class="math inline">\(c_j\)</span>. Each bin carries an area <span class="math inline">\(a_j\)</span> and a volume <span class="math inline">\(v_j\)</span>, so its mean thickness is <span class="math inline">\(v_j/a_j\)</span>. The edges are <span class="math inline">\(e_k = h_0 \sinh(k\,\Delta s)\)</span>, with <span class="math inline">\(h_0 = 4\)</span> cm and <span class="math inline">\(\Delta s = 0.25\)</span> (26 bins up to 13.3 m): about 1 cm wide near <span class="math inline">\(h = 0\)</span>, widening exponentially for thick ice. One step applies, in order, the thermodynamic volume change, the transport along <span class="math inline">\(h\)</span> with climt-fv’s flux-form semi-Lagrangian sweep on the coordinate <span class="math inline">\(s = \operatorname{asinh}(h/h_0)\)</span> (in which the bins are uniform), the mechanics, and a <code>rebin</code> that moves any bin whose mean thickness has left its range into the bin that contains it.</p>
+<p>Any discretisation has to keep four properties:</p>
+<ol type="1">
+<li>the ice volume <span class="math inline">\(\sum_j v_j\)</span> changes only by the thermodynamic source, so that the latent heat matches the surface energy balance exactly;</li>
+<li><span class="math inline">\(A + \sum_j a_j = 1\)</span>;</li>
+<li><span class="math inline">\(a_j \ge 0\)</span> and <span class="math inline">\(v_j \ge 0\)</span>;</li>
+<li>each bin’s mean thickness stays inside the bin, otherwise <code>rebin</code> moves the ice back and the step undoes itself.</li>
+</ol>
+<p>The first three hold for any flux-form scheme with a positive solver. The fourth is where the choices below come from.</p>
+<section id="volume-diffuses-with-its-own-flux" class="level3">
+<h3 class="anchored" data-anchor-id="volume-diffuses-with-its-own-flux">Volume diffuses with its own flux</h3>
+<p>Diffusion moves area between bins through the edges, and the question is how much volume goes with each unit of area. The obvious answer, carrying the donor bin’s mean thickness across the edge, breaks property 4. The donor’s mean lies on the donor’s side of the edge. When area spreads into a bin that held little ice, the receiving bin’s mean is pulled below its own lower edge, and <code>rebin</code> sends the area straight back. Diffusion then does nothing at all.</p>
+<p>The continuum says how much volume crosses. Multiplying <a href="#eq-itd" class="quarto-xref">Equation&nbsp;3</a>’s mechanical part by <span class="math inline">\(h\)</span> and writing <span class="math inline">\(m = h g\)</span> for the volume per unit thickness gives</p>
+<p><span id="eq-volume"><span class="math display">\[
+\frac{\partial m}{\partial t} = k_2 h \frac{\partial^2 g}{\partial h^2}
+= \frac{\partial}{\partial h}\left[k_2\left(h \frac{\partial g}{\partial h} - g\right)\right]
+= \frac{\partial}{\partial h}\left[k_2 h^2 \frac{\partial}{\partial h}\!\left(\frac{m}{h^2}\right)\right].
+\tag{4}\]</span></span></p>
+<p>The middle step uses <span class="math inline">\(h\,g'' = (h g' - g)'\)</span>. So the volume crossing <span class="math inline">\(h\)</span> per unit time is <span class="math inline">\(J_v = -k_2(h\,\partial g/\partial h - g)\)</span>, against <span class="math inline">\(J_a = -k_2\,\partial g/\partial h\)</span> for the area. Their ratio, the thickness carried per unit area, is</p>
+<p><span class="math display">\[
+\frac{J_v}{J_a} = h - \frac{g}{\partial g/\partial h} .
+\]</span></p>
+<p>Where area moves towards thicker ice (<span class="math inline">\(\partial g/\partial h &lt; 0\)</span>) this is larger than <span class="math inline">\(h\)</span>; where it moves towards thinner ice it is smaller. To put it another way, the ice that crosses an edge arrives with a thickness on the receiving side of the edge, which is the opposite of what the donor-cell rule does. The volume flux also vanishes at <span class="math inline">\(h = 0\)</span> whatever <span class="math inline">\(g\)</span> does there, so no volume reaches open water.</p>
+<p>The scheme discretises <a href="#eq-volume" class="quarto-xref">Equation&nbsp;4</a> directly, in the variable <span class="math inline">\(u_j = v_j/(w_j c_j^2)\)</span> (the bin’s <span class="math inline">\(m/h^2\)</span>). Backward Euler gives, for each column,</p>
+<p><span class="math display">\[
+w_j c_j^2\, u_j - \Delta t\, k_2\left[
+  \frac{e_{j+1}^2 (u_{j+1} - u_j)}{c_{j+1} - c_j}
+- \frac{e_j^2 (u_j - u_{j-1})}{c_j - c_{j-1}}\right] = v_j ,
+\]</span></p>
+<p>with no volume flux through <span class="math inline">\(e_0\)</span> and <span class="math inline">\(e_N\)</span>. The matrix is symmetric, its diagonal is positive, its off-diagonals are negative, and each row sums to <span class="math inline">\(w_j c_j^2 &gt; 0\)</span>, so it is an M-matrix: its inverse has no negative entries, and <span class="math inline">\(u \ge 0\)</span> for any time step. The new volumes are then formed from the fluxes, <span class="math inline">\(v_j^{\text{new}} = v_j + F_{j+1} - F_j\)</span>, where <span class="math inline">\(F_j = \Delta t\, k_2\, e_j^2 (u_j - u_{j-1})/(c_j - c_{j-1})\)</span> is the volume that moves through edge <span class="math inline">\(e_j\)</span> towards thinner ice over the step, so <span class="math inline">\(\sum_j v_j\)</span> is conserved to round-off by construction, not by the accuracy of the solve. The area obeys the same kind of system for <span class="math inline">\(g_j = a_j/w_j\)</span>, with <span class="math inline">\(g = 0\)</span> at <span class="math inline">\(h = 0\)</span>.</p>
+<p>Area and volume are now two discretisations of one continuum solution, so the mean <span class="math inline">\(v_j/a_j\)</span> stays inside its bin up to truncation error, not by guarantee. In practice that is enough. Spreading the test distribution of <span class="citation" data-cites="toppaladoddi2017">Toppaladoddi and Wettlaufer (<a href="#ref-toppaladoddi2017" role="doc-biblioref">2017</a>)</span> (no growth, <span class="math inline">\(k_2 = 0.025\)</span> in units of <span class="math inline">\(H_{eq} = 1.5\)</span> m and the collision time, one time unit in 264 steps) with <code>rebin</code> after every step:</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 20%">
+<col style="width: 20%">
+<col style="width: 20%">
+<col style="width: 20%">
+<col style="width: 20%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>volume rule</th>
+<th>error, 26 bins</th>
+<th>error, 52 bins</th>
+<th>area opened (exact 0.0643)</th>
+<th><code>rebin</code> moves</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>donor-cell mean</td>
+<td>0.097</td>
+<td>0.082</td>
+<td>0.0026</td>
+<td>1884 / 3645</td>
+</tr>
+<tr class="even">
+<td>own flux (<a href="#eq-volume" class="quarto-xref">Equation&nbsp;4</a>)</td>
+<td>0.0016</td>
+<td>0.0004</td>
+<td>0.0640</td>
+<td>0 / 0</td>
+</tr>
+</tbody>
+</table>
+<p>(error: <span class="math inline">\(\sum_j |a_j - a_j^{\text{exact}}| / \sum_j a_j^{\text{exact}}\)</span> against the analytic solution.)</p>
+</section>
+<section id="the-edge-at-h-0" class="level3">
+<h3 class="anchored" data-anchor-id="the-edge-at-h-0">The edge at <span class="math inline">\(h = 0\)</span></h3>
+<p>The step is split: the transport handles <span class="math inline">\(r g\)</span>, the mechanics handles <span class="math inline">\(k_2\,\partial g/\partial h\)</span>. At <span class="math inline">\(h = 0\)</span> the split loses something. On the open-water side there is no ice, so the transport cannot bring area in through <span class="math inline">\(h = 0\)</span>, and the mechanics, with <span class="math inline">\(g = 0\)</span> there, sends <span class="math inline">\(k_2\, g_0/(c_0 - e_0)\)</span> of area out per unit time whatever the growth is doing. In the continuum the two parts of <span class="math inline">\(J\)</span> at <span class="math inline">\(h = 0\)</span> act together: growth carries ice away from <span class="math inline">\(h = 0\)</span> as fast as the spreading brings it there.</p>
+<p>The fix is to compute the edge-0 flux from both parts at once. Take the growth rate <span class="math inline">\(r\)</span> as constant over the half-bin <span class="math inline">\(0 &lt; h &lt; c_0\)</span> and ask for the steady flux <span class="math inline">\(J\)</span> between <span class="math inline">\(g(0) = 0\)</span> and <span class="math inline">\(g(c_0) = g_0\)</span>. With <span class="math inline">\(J\)</span> constant, <span class="math inline">\(r g - k_2\,\mathrm{d}g/\mathrm{d}h = J\)</span> integrates to <span class="math inline">\(g(h) = (J/r)(1 - e^{r h/k_2})\)</span>, so</p>
+<p><span id="eq-sg"><span class="math display">\[
+J = -\frac{k_2}{c_0}\, B(P)\, g_0, \qquad
+P = \frac{r\, c_0}{k_2}, \qquad B(x) = \frac{x}{e^x - 1}.
+\tag{5}\]</span></span></p>
+<p>This is the exponentially fitted flux of <span class="citation" data-cites="scharfetter1969">Scharfetter and Gummel (<a href="#ref-scharfetter1969" role="doc-biblioref">1969</a>)</span>, written for an absorbing end. <span class="math inline">\(B(0) = 1\)</span>, which gives the absorbing edge of pure diffusion, and <span class="math inline">\(B\)</span> falls to zero as <span class="math inline">\(P \to \infty\)</span>, which shuts the edge. The mechanics uses <a href="#eq-sg" class="quarto-xref">Equation&nbsp;5</a> as its edge-0 coefficient with the positive part of the growth rate at <span class="math inline">\(h = 0\)</span>, which the transport hands it. Melt (<span class="math inline">\(r &lt; 0\)</span>) stays with the transport, which moves area out through <span class="math inline">\(h = 0\)</span> at the melt rate.</p>
+<p>The test this has to pass is the steady state of <span class="citation" data-cites="toppaladoddi2015">Toppaladoddi and Wettlaufer (<a href="#ref-toppaladoddi2015" role="doc-biblioref">2015</a>)</span>. With the growth law <span class="math inline">\(r = \varepsilon/h - k_1\)</span> of their test problem, <span class="math inline">\(J = 0\)</span> everywhere gives</p>
+<p><span class="math display">\[
+g \propto h^{q} e^{-h/H}, \qquad q = \frac{\varepsilon}{k_2}, \quad H = \frac{k_2}{k_1},
+\]</span></p>
+<p>with <span class="math inline">\(q = 1.849\)</span> and <span class="math inline">\(H = 0.783\)</span> m fitted to ICESat thicknesses. Since <span class="math inline">\(q &gt; 1\)</span>, both <span class="math inline">\(g\)</span> and its slope vanish at <span class="math inline">\(h = 0\)</span> and nothing crosses the edge. The absorbing edge instead takes <span class="math inline">\(g\)</span> to be linear over the first half-bin and sends <span class="math inline">\(k_2 g_0/c_0\)</span> out per unit time: in 40 time units it opens about 6 % of the area. With <a href="#eq-sg" class="quarto-xref">Equation&nbsp;5</a>, <span class="math inline">\(r \to \infty\)</span> at <span class="math inline">\(h = 0\)</span> gives <span class="math inline">\(B = 0\)</span>, so the edge is closed, as the steady state requires.</p>
+<p>In the dimensional model the fitted flux changes little. The edge stays open unless <span class="math inline">\(P \gtrsim 1\)</span>, that is, unless ice at <span class="math inline">\(h = 0\)</span> grows faster than <span class="math inline">\(k_2/c_0\)</span>. With <span class="math inline">\(k_2 = 5.6 \times 10^{-8}\)</span> m² s⁻¹ and <span class="math inline">\(c_0 = 5\)</span> mm that is about 1 m per day. Thin ice losing 300 W m⁻² grows at <span class="math inline">\(300/(\rho_i L_f) \approx 8.5\)</span> cm per day, so <span class="math inline">\(P \approx 0.09\)</span> and <span class="math inline">\(B \approx 0.96\)</span>. The mechanics still opens water, as the design intends; the fitted flux removes a leak that matters where growth near <span class="math inline">\(h = 0\)</span> is strong compared with the spreading, as in the test problem.</p>
+</section>
+<section id="how-it-is-checked" class="level3">
+<h3 class="anchored" data-anchor-id="how-it-is-checked">How it is checked</h3>
+<p><code>tests/test_sea_ice_itd_transport.py</code> runs two problems in units of <span class="math inline">\(H_{eq} = 1.5\)</span> m and the collision time, at 26 and 52 bins. Each must have an error below 0.05 at 26 bins and an error at least 1.5 times smaller at 52.</p>
+<ul>
+<li><strong>V2</strong> is the analytic solution of <span class="citation" data-cites="toppaladoddi2017">Toppaladoddi and Wettlaufer (<a href="#ref-toppaladoddi2017" role="doc-biblioref">2017</a>)</span> for uniform growth (<span class="math inline">\(r = 0.4\)</span>) and uniform melt (<span class="math inline">\(r = -0.5\)</span>) with spreading, from <span class="math inline">\(g = 4 h e^{-2h}\)</span> to <span class="math inline">\(t = 1\)</span>. In the melt case the area opened must be within 5 % of the analytic loss.</li>
+<li><strong>V1</strong> is the steady state above, with <span class="math inline">\(k_1 = 0.048\)</span>, <span class="math inline">\(k_2 = 0.025\)</span>, <span class="math inline">\(\varepsilon = q k_2\)</span>, run from the steady state itself to <span class="math inline">\(t = 40\)</span> with <span class="math inline">\(\Delta t = 0.01\)</span>. It checks that the steady state of <span class="citation" data-cites="toppaladoddi2015">Toppaladoddi and Wettlaufer (<a href="#ref-toppaladoddi2015" role="doc-biblioref">2015</a>)</span> is the discrete step’s equilibrium, up to an error that falls with resolution, and that less than 1 % of the area opens.</li>
+</ul>
+<p>V1 starts from the steady state because the approach to it is slow. A drift <span class="math inline">\(-k_1\)</span> against diffusion <span class="math inline">\(k_2\)</span> relaxes at about <span class="math inline">\(k_1^2/(4 k_2) \approx 0.023\)</span> per time unit, so from any other start the exact solution is still far from steady at <span class="math inline">\(t = 40\)</span>: a converged continuum solver started from <span class="math inline">\(g = 4h e^{-2h}\)</span> is 0.108 from the steady state at <span class="math inline">\(t = 40\)</span>, 0.038 at <span class="math inline">\(t = 80\)</span> and 0.015 at <span class="math inline">\(t = 120\)</span>.</p>
+<p>The gate as it stands (commands in the design plan’s Decision log, 2026-12-18):</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 25%">
+<col style="width: 25%">
+<col style="width: 25%">
+<col style="width: 25%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>test</th>
+<th>26 bins</th>
+<th>52 bins</th>
+<th>gate</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>V2 growth, error</td>
+<td>0.0053</td>
+<td>0.0008</td>
+<td>pass</td>
+</tr>
+<tr class="even">
+<td>V2 melt, error</td>
+<td>0.0055</td>
+<td>0.0019</td>
+<td>pass</td>
+</tr>
+<tr class="odd">
+<td>V2 melt, area opened (exact 0.2996)</td>
+<td>0.2997</td>
+<td>0.3005</td>
+<td>pass</td>
+</tr>
+<tr class="even">
+<td>V1 from the steady state, error at <span class="math inline">\(t = 40\)</span></td>
+<td>0.0128</td>
+<td>0.0036</td>
+<td>pass</td>
+</tr>
+<tr class="odd">
+<td>V1, area opened</td>
+<td>0</td>
+<td>0</td>
+<td>pass</td>
+</tr>
+<tr class="even">
+<td>V1, area opened with the absorbing edge instead of <a href="#eq-sg" class="quarto-xref">Equation&nbsp;5</a></td>
+<td>0.068</td>
+<td>0.062</td>
+<td>fail</td>
+</tr>
+</tbody>
+</table>
+<p><code>rebin</code> moves ice 0 times in the V2 growth run, 7 and 23 times in the melt run, and in V1 about 3 and 9 bins per step (see the limits below).</p>
+</section>
+<section id="limits" class="level3">
+<h3 class="anchored" data-anchor-id="limits">Limits</h3>
+<ul>
+<li>The split between transport and mechanics is first order in time. At <span class="math inline">\(h = 0\)</span> the fitted flux removes the split’s error only when the growth rate there is constant over the first half-bin; with finite growth the leftover is of order <span class="math inline">\(\Delta t\)</span>.</li>
+<li>Where growth over one step is larger than a bin’s width, the step is a remap, not a small move. In V1 the thinnest bins grow by <span class="math inline">\(\varepsilon \Delta t / h \approx 0.02\)</span>–<span class="math inline">\(0.05\)</span> <span class="math inline">\(H_{eq}\)</span> per step, several bin widths, so their means leave their ranges and <code>rebin</code> moves them every step. The converged errors above show that this does no harm there; it means the time step, not the transport, sets the accuracy for the thinnest ice.</li>
+<li><a href="#eq-sg" class="quarto-xref">Equation&nbsp;5</a> uses the growth rate of bin 0’s mean thickness as the rate at <span class="math inline">\(h = 0\)</span>. For a growth law that grows like <span class="math inline">\(1/h\)</span> this underestimates it, so the fitted flux closes the edge less than the continuum would; that errs on the side of more open water.</li>
+<li>The mean thickness staying in its bin (property 4) holds only to truncation error. <code>rebin</code> is kept as the backstop, and the tests count how often it moves ice.</li>
+</ul>
+</section>
+</section>
+<section id="the-surface-of-each-bin" class="level2">
+<h2 class="anchored" data-anchor-id="the-surface-of-each-bin">The surface of each bin</h2>
+<p>Ice and snow have no heat capacity (Semtner’s zero-layer model). The temperature in a bin is linear from the freezing point <span class="math inline">\(T_f\)</span> at the base to the surface temperature <span class="math inline">\(T_n\)</span>, and adjusts at once. So all the energy the ice stores is latent heat: <span class="math inline">\(E = -L_f (\rho_i \sum_n v_n + \rho_s V_s)\)</span>, with liquid water at 0 °C as the zero. Bin <span class="math inline">\(n\)</span> has thickness <span class="math inline">\(h_n = v_n / a_n\)</span> and the snow depth <span class="math inline">\(h_s = V_s/(1 - A)\)</span> that all bins of a cell share, so its conductance is <span class="math inline">\(K_n = 1/(h_n/k_i + h_s/k_s)\)</span>.</p>
+<p>The surface balance of bin <span class="math inline">\(n\)</span> is linear in <span class="math inline">\(T_n\)</span>:</p>
+<p><span id="eq-skin"><span class="math display">\[
+S_n + R + D\,(T_{ref} - T_n) + Q + K_n (T_f - T_n) = M_n ,
+\tag{6}\]</span></span></p>
+<p>with <span class="math inline">\(S_n\)</span> its absorbed shortwave, <span class="math inline">\(R + D(T_{ref} - T_n)\)</span> the rest of the atmosphere’s flux (next section), <span class="math inline">\(Q = \rho_{liq} L_f s\)</span> the latent heat of liquid snowfall <span class="math inline">\(s\)</span> freezing on the ice, and <span class="math inline">\(M_n\)</span> the melt flux, zero below the melting point <span class="math inline">\(T_m\)</span> (273.15 K, climt’s <code>freezing_temperature_of_liquid_phase</code>). Below <span class="math inline">\(T_m\)</span> this gives <span class="math inline">\(T_n = (S_n + R + D T_{ref} + Q + K_n T_f)/(D + K_n)\)</span>. Where that is above <span class="math inline">\(T_m\)</span>, <span class="math inline">\(T_n = T_m\)</span> and the surplus <span class="math inline">\(M_n\)</span> melts snow first, then ice from the top. At the base, <span class="math inline">\(\rho_i L_f\, \mathrm{d}v_n/\mathrm{d}t = a_n [K_n (T_f - T_n) - F_B]\)</span>, with <span class="math inline">\(F_B\)</span> the heat the ocean gives the ice. Because the balance is solved for <span class="math inline">\(T_n\)</span> in one step, the lag of the fluxes behind the surface temperature sets no limit on the time step.</p>
+<p>The cost of dropping the heat capacity: in 2 m of ice, about <span class="math inline">\(917 \times 2100 \times 2 \times 15 \approx 6 \times 10^7\)</span> J m⁻² of sensible heat comes and goes over a year, the heat that melts about 0.2 m of ice. Melt then starts one to two weeks early. The linear profile is also poor in thick ice, which adjusts on <span class="math inline">\(h^2/\kappa \approx 6\)</span> weeks at 2 m.</p>
+<p>Snow falls on the ice wherever the lowest-level air is below <code>snowfall_temperature</code> (<span class="math inline">\(T_m\)</span>), as the convective plus stratiform precipitation. It arrives as liquid at 0 °C, since climt’s condensation and convection release only the latent heat of vaporisation, and its freezing releases <span class="math inline">\(L_f\)</span> into the bins’ balance. <code>SundqvistCondensation</code> has an ice phase and releases <span class="math inline">\(L_f\)</span> in the air. With <code>frozen_snowfall=True</code> the ice reads its <code>snowfall_amount</code> and <code>precipitation_amount</code> and takes that fraction of the stratiform rate as snow that arrives frozen, with no <span class="math inline">\(L_f\)</span> at the surface. A state that holds <code>snowfall_amount</code> while the flag is off raises <code>ValueError</code>, so that <span class="math inline">\(L_f\)</span> is never counted twice. Snow on open water goes to the ocean.</p>
+</section>
+<section id="splitting-the-cells-fluxes" class="level2">
+<h2 class="anchored" data-anchor-id="splitting-the-cells-fluxes">Splitting the cell’s fluxes</h2>
+<p>The atmosphere sees one surface per cell: one <code>surface_temperature</code> and one set of albedos. Each step the ice splits the cell’s net downward flux <span class="math inline">\(\bar F = SW_\downarrow - SW_\uparrow + LW_\downarrow - LW_\uparrow - SH - LH\)</span> over open water (<span class="math inline">\(k = 0\)</span>, fraction <span class="math inline">\(A\)</span>, the ocean’s temperature <span class="math inline">\(T_1\)</span>) and the bins (<span class="math inline">\(k = n\)</span>, fraction <span class="math inline">\(a_n\)</span>). The shortwave is shared by each surface’s own albedo <span class="math inline">\(\alpha_k\)</span>, <span class="math inline">\(S_k = S (1 - \alpha_k)/(1 - \bar\alpha)\)</span>, with <span class="math inline">\(S = SW_\downarrow - SW_\uparrow\)</span> and <span class="math inline">\(\bar\alpha = \sum_k f_k \alpha_k\)</span>, so dark open water and thin ice absorb more than snowy ice and <span class="math inline">\(\sum_k f_k S_k = S\)</span> exactly. The rest, <span class="math inline">\(R = \bar F - S\)</span>, is linearised in surface temperature:</p>
+<p><span id="eq-split"><span class="math display">\[
+F_k = S_k + R + D\,(T_{ref} - T_k), \qquad
+D = 4\sigma T_{ref}^3 + \rho_a c_p C |U| + \rho_a L_v C |U| \frac{\partial q_{sat}}{\partial T} ,
+\tag{7}\]</span></span></p>
+<p>where <span class="math inline">\(T_{ref}\)</span> is the cell’s <code>surface_temperature</code> that the atmosphere’s fluxes came from. In words, a surface colder than <span class="math inline">\(T_{ref}\)</span> loses less longwave and turbulent heat than the cell mean, by <span class="math inline">\(D\)</span> per kelvin. Summing over the surfaces, <span class="math inline">\(\sum_k f_k F_k = \bar F + D (T_{ref} - \bar T)\)</span>, with <span class="math inline">\(\bar T = \sum_k f_k T_k\)</span>. The surfaces together take <span class="math inline">\(D(T_{ref} - \bar T)\)</span> more than the atmosphere gave. This closure term is taken from the heat passed to the ocean and reported as <code>sea_ice_closure_heat_flux</code>.</p>
+<p>The ice hands the area mean <span class="math inline">\(\bar T\)</span> back to the atmosphere as <code>surface_temperature</code>. The next step’s <span class="math inline">\(T_{ref}\)</span> is then <span class="math inline">\(\bar T\)</span>, and the closure telescopes: over many steps with a constant <span class="math inline">\(D\)</span> its sum is <span class="math inline">\(D\)</span> times the first <span class="math inline">\(T_{ref}\)</span> less the last <span class="math inline">\(\bar T\)</span>. The design first returned the radiative mean <span class="math inline">\((\sum_k f_k T_k^4)^{1/4}\)</span>, which is warmer than <span class="math inline">\(\bar T\)</span>; since the turbulent fluxes use the same temperature, the closure would then carry a systematic part <span class="math inline">\(D (T_{rad} - \bar T)\)</span>, about 20 W m⁻² in a half-covered cell with a 30 K contrast, put into the ocean every step. The area mean has its own cost: the atmosphere’s upward longwave is too small by <span class="math inline">\(\sigma (\sum_k f_k T_k^4 - \bar T^4) \approx 6 \sigma \bar T^2 \operatorname{Var}(T)\)</span>, about 1 W m⁻² with 5 % leads and 5 W m⁻² in the half-covered extreme.</p>
+<p>The albedos the ice writes are the area means of the visible and the near-infrared albedo of open water (0.07) and each bin, in RRTMG’s shortwave and near-infrared pair. Bare ice has <span class="math inline">\(\alpha = \alpha_{max} - (\alpha_{max} - 0.07)\, e^{-h/0.3\,\mathrm{m}}\)</span>, with <span class="math inline">\(\alpha_{max} = 0.65\)</span> (visible) and 0.31 (near infrared), from Bhatnagar et al.&nbsp;(2026). Snow has 0.95 and 0.56, and covers a fraction <span class="math inline">\(\min(1, h_s/0.05\,\mathrm{m})\)</span> of the ice.</p>
+<p>The energy closes every step in every sea cell:</p>
+<p><span id="eq-budget"><span class="math display">\[
+\bar F + H_{precip} = \frac{E_{new} - E_{old}}{\Delta t} + H_{ocean} ,
+\tag{8}\]</span></span></p>
+<p>where <span class="math inline">\(H_{precip} = -\rho_{liq} L_f s_{frozen}\)</span> is the enthalpy of snow that arrives frozen and <span class="math inline">\(H_{ocean}\)</span> is <code>heat_flux_into_surface_below</code>. The residual is <code>sea_ice_energy_residual</code>; it is zero to round-off (below <span class="math inline">\(10^{-6}\)</span> W m⁻² in the tests).</p>
+</section>
+<section id="the-ocean-below-basal-heat-and-frazil" class="level2">
+<h2 class="anchored" data-anchor-id="the-ocean-below-basal-heat-and-frazil">The ocean below: basal heat and frazil</h2>
+<p>The ice reads the ocean’s first-layer temperature <span class="math inline">\(T_1\)</span> as <code>sea_surface_temperature</code>. The ocean heats the ice from below at</p>
+<p><span id="eq-basal"><span class="math display">\[
+F_B = \min\left(c\, \rho_w c_w\, u_* (T_1 - T_f)^+,\;
+               \frac{\rho_w c_w H_1 (T_1 - T_f)^+}{\Delta t_c}\right), \qquad
+u_* = \max\left(5 \times 10^{-4}\ \mathrm{m\,s^{-1}}, \sqrt{|\tau|/\rho_w}\right),
+\tag{9}\]</span></span></p>
+<p>with <span class="math inline">\(c = 0.0057\)</span>, <span class="math inline">\(H_1\)</span> the mixed-layer depth and <span class="math inline">\(\Delta t_c\)</span> the ocean’s coupling interval. Under a wind stress of 0.1 Pa (<span class="math inline">\(u_* \approx 1\)</span> cm s⁻¹), water 0.1 K above freezing gives the ice about 23 W m⁻². <span class="math inline">\(T_1\)</span> stays fixed over the ocean’s window while the ice steps several times in it, so the cap keeps the ice from drawing more than the heat above freezing in one window.</p>
+<p>The heat the ice passes to the ocean, <code>heat_flux_into_surface_below</code>, is a mean over its step: the open water’s share <span class="math inline">\(A F_0\)</span>, less the basal flux <span class="math inline">\((1 - A) F_B\)</span>, plus any melt energy the ice had no ice left to spend on, less the closure term, less the latent heat that melts frozen snow falling into open water and any snow left with no ice under it.</p>
+<p>New ice forms in <code>adjust_below</code>, which <code>CoupledSurface</code> calls right after each ocean step. A layer below the freezing point holds a deficit <span class="math inline">\(E = \rho_w c_w [H_1 (T_f - T_1)^+ + H_2 (T_f - T_2)^+]\)</span>, which becomes a volume <span class="math inline">\(\Delta V = E/(\rho_i L_f)\)</span> of ice. It is placed as new area at thickness <span class="math inline">\(h_{new} = 0.10\)</span> m taken from open water, and what open water cannot hold thickens the thinnest ice. Both layers are set back to <span class="math inline">\(T_f\)</span>. A 50 m layer 0.01 K below freezing makes 6.7 mm of ice. The exchange is exact: <code>adjust_below</code> raises if <span class="math inline">\(\rho_w c_w (H_1 \Delta T_1 + H_2 \Delta T_2)\)</span> and <span class="math inline">\(\rho_i L_f \Delta V\)</span> differ by more than <span class="math inline">\(10^{-6}\)</span> J m⁻² in any cell. There is no freezing floor in the ocean: frazil takes that heat. There is no frazil diagnostic either. Frazil happens once per ocean step while the ice reports every call, so a per-call flux would be wrong in any mean; the new ice shows in the ice fields.</p>
+</section>
+<section id="using-it-over-an-ocean" class="level2">
+<h2 class="anchored" data-anchor-id="using-it-over-an-ocean">Using it over an ocean</h2>
+<p>The ice is the upper surface of a stack. It steps every call; the ocean under it steps at its own interval, a multiple of the ice’s.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> datetime <span class="im">import</span> timedelta</span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> climt <span class="im">import</span> (CodronOcean, CoupledSurface, Surface, ThicknessDistributionSeaIce,</span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a>                   initial_sea_ice_state)</span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a>ocean <span class="op">=</span> CodronOcean(minimum_temperature<span class="op">=</span><span class="va">None</span>)</span>
+<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a>ice <span class="op">=</span> ThicknessDistributionSeaIce(coupling_interval<span class="op">=</span><span class="fl">3600.0</span>)</span>
+<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a>surface <span class="op">=</span> CoupledSurface([</span>
+<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a>    Surface(ocean, <span class="st">"sea"</span>, interval<span class="op">=</span>timedelta(hours<span class="op">=</span><span class="dv">1</span>), name<span class="op">=</span><span class="st">"ocean"</span>),</span>
+<span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a>    Surface(ice, <span class="st">"sea"</span>, over<span class="op">=</span><span class="st">"ocean"</span>),</span>
+<span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a>    land, land_ice])          <span class="co"># land and land_ice as on the Codron ocean page</span></span>
+<span id="cb1-12"><a href="#cb1-12" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-13"><a href="#cb1-13" aria-hidden="true" tabindex="-1"></a><span class="co"># A start from an ocean-only run: ice-free sea, the ocean's SST kept as sea_surface_temperature.</span></span>
+<span id="cb1-14"><a href="#cb1-14" aria-hidden="true" tabindex="-1"></a>state.update({name: field <span class="cf">for</span> name, field <span class="kw">in</span> initial_sea_ice_state(state).items()</span>
+<span id="cb1-15"><a href="#cb1-15" aria-hidden="true" tabindex="-1"></a>              <span class="cf">if</span> name <span class="kw">not</span> <span class="kw">in</span> state})</span>
+<span id="cb1-16"><a href="#cb1-16" aria-hidden="true" tabindex="-1"></a>state.update(surface.prime(state, recompute<span class="op">=</span><span class="va">True</span>))</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>The stack keeps the ocean’s own <code>surface_temperature</code> in the state as <code>sea_surface_temperature</code>, and the cell’s <code>surface_temperature</code> is the ice’s <span class="math inline">\(\bar T\)</span>. Since the ice passes no stress down, the ocean under it gets the atmosphere’s stress. Nothing checks that the two agree, so keep them consistent:</p>
+<ul>
+<li>the ice’s <code>mixed_layer_depth</code>, <code>deep_layer_depth</code>, <code>sea_water_density</code> and <code>sea_water_heat_capacity</code> must equal the ocean’s (50 m, 150 m, and by default both read climt’s <code>density_of_sea_water</code>, 1026 kg m⁻³, and <code>heat_capacity_of_sea_water</code>, 3991.87 J kg⁻¹ K⁻¹). With other values frazil and the basal cap use the wrong heat content. <code>sea_ice_energy_residual</code> does not see this; only a budget of the whole column does;</li>
+<li><code>coupling_interval</code> must equal the ocean’s <code>Surface</code> interval, in seconds;</li>
+<li>the ocean needs <code>minimum_temperature=None</code>;</li>
+<li><code>CodronOcean</code> in a single column must be a slab: <code>CodronOcean(ekman=False, gent_mcwilliams=False, diffusion=False, minimum_temperature=None)</code>;</li>
+<li>with <code>SundqvistCondensation</code> (<code>--clouds sundqvist</code> or <code>grundner</code>), use <code>frozen_snowfall=True</code>.</li>
+</ul>
+<p>Any field of <code>SeaIceParameters</code> can be set by name, for example <code>ThicknessDistributionSeaIce(frazil_thickness=0.15)</code>. The bins default to <code>sinh_bins()</code>.</p>
+</section>
+<section id="parameters" class="level2">
+<h2 class="anchored" data-anchor-id="parameters">Parameters</h2>
+<p>The physical constants are not set by the sea ice: each defaults to climt’s constant registry (<code>climt.list_available_constants()</code>), read when the parameters are created, so <code>sympl.set_constant(name, value, units)</code> before building the component changes it for every model that uses it. Scheme parameters have their own defaults.</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 33%">
+<col style="width: 33%">
+<col style="width: 33%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>parameter</th>
+<th>default: registry constant, value</th>
+<th>source of the value</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>freezing_temperature</code></td>
+<td><code>freezing_temperature_of_sea_water</code>, 271.35 K</td>
+<td>Bhatnagar et al.&nbsp;(2026)</td>
+</tr>
+<tr class="even">
+<td><code>melting_temperature</code></td>
+<td><code>freezing_temperature_of_liquid_phase</code>, 273.15 K</td>
+<td>pure water</td>
+</tr>
+<tr class="odd">
+<td><code>ice_density</code></td>
+<td><code>density_of_solid_phase_as_ice</code>, 916.7 kg m⁻³</td>
+<td>sympl’s ice</td>
+</tr>
+<tr class="even">
+<td><code>snow_density</code></td>
+<td><code>density_of_snow_on_sea_ice</code>, 300 kg m⁻³</td>
+<td>Generic-PCM</td>
+</tr>
+<tr class="odd">
+<td><code>sea_water_density</code></td>
+<td><code>density_of_sea_water</code>, 1026 kg m⁻³</td>
+<td>Generic-PCM, as <code>CodronOcean</code></td>
+</tr>
+<tr class="even">
+<td><code>liquid_water_density</code></td>
+<td><code>density_of_liquid_water</code>, 1000 kg m⁻³</td>
+<td>sympl</td>
+</tr>
+<tr class="odd">
+<td><code>sea_water_heat_capacity</code></td>
+<td><code>heat_capacity_of_sea_water</code>, 3991.87 J kg⁻¹ K⁻¹</td>
+<td>TEOS-10’s <span class="math inline">\(c_{p0}\)</span>, as <code>CodronOcean</code></td>
+</tr>
+<tr class="even">
+<td><code>ice_conductivity</code></td>
+<td><code>thermal_conductivity_of_solid_phase_as_ice</code>, 2.22 W m⁻¹ K⁻¹</td>
+<td>sympl’s ice</td>
+</tr>
+<tr class="odd">
+<td><code>snow_conductivity</code></td>
+<td><code>thermal_conductivity_of_snow_on_sea_ice</code>, 0.31 W m⁻¹ K⁻¹</td>
+<td>Generic-PCM</td>
+</tr>
+<tr class="even">
+<td><code>latent_heat_of_fusion</code></td>
+<td><code>latent_heat_of_fusion</code>, 3.3355 × 10⁵ J kg⁻¹</td>
+<td>sympl</td>
+</tr>
+<tr class="odd">
+<td><code>snowfall_temperature</code></td>
+<td><code>melting_temperature</code></td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<p>Snow on sea ice is a wind-packed snowpack, so it has its own two constants (<code>density_of_snow_on_sea_ice</code>, <code>thermal_conductivity_of_snow_on_sea_ice</code>), distinct from the registry’s fresh snow (<code>density_of_solid_phase_as_snow</code>, 100 kg m⁻³, and <code>thermal_conductivity_of_solid_phase_as_snow</code>, 0.2 W m⁻¹ K⁻¹) that <code>LandIceSurface</code> uses.</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 33%">
+<col style="width: 33%">
+<col style="width: 33%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>scheme parameter</th>
+<th>default</th>
+<th>source</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>bulk_coefficient</code></td>
+<td>0.0011</td>
+<td>the stack’s bulk formula (for <span class="math inline">\(D\)</span>, whose latent part uses climt’s <code>latent_heat_of_condensation</code>, as the fluxes the ice is given)</td>
+</tr>
+<tr class="even">
+<td><code>thickness_diffusivity</code> (<span class="math inline">\(k_2\)</span>)</td>
+<td>5.625 × 10⁻⁸ m² s⁻¹</td>
+<td><span class="citation" data-cites="toppaladoddi2023">Toppaladoddi et al. (<a href="#ref-toppaladoddi2023" role="doc-biblioref">2023</a>)</span>, <span class="math inline">\(t_R = 10^6\)</span> s</td>
+</tr>
+<tr class="odd">
+<td><code>frazil_thickness</code> (<span class="math inline">\(h_{new}\)</span>)</td>
+<td>0.10 m</td>
+<td><span class="citation" data-cites="toppaladoddi2023">Toppaladoddi et al. (<a href="#ref-toppaladoddi2023" role="doc-biblioref">2023</a>)</span> (<span class="math inline">\(H_c\)</span>)</td>
+</tr>
+<tr class="even">
+<td><code>ice_ocean_heat_transfer</code> (<span class="math inline">\(c\)</span>)</td>
+<td>0.0057</td>
+<td>Generic-PCM</td>
+</tr>
+<tr class="odd">
+<td><code>minimum_friction_velocity</code></td>
+<td>5 × 10⁻⁴ m s⁻¹</td>
+<td>Generic-PCM</td>
+</tr>
+<tr class="even">
+<td><code>mixed_layer_depth</code>, <code>deep_layer_depth</code></td>
+<td>50 m, 150 m</td>
+<td>as <code>CodronOcean</code></td>
+</tr>
+<tr class="odd">
+<td><code>open_water_albedo</code></td>
+<td>0.07</td>
+<td>Bhatnagar et al.&nbsp;(2026)</td>
+</tr>
+<tr class="even">
+<td><code>bare_ice_albedo_visible</code>, <code>bare_ice_albedo_near_infrared</code></td>
+<td>0.65, 0.31</td>
+<td>Bhatnagar et al.&nbsp;(2026)</td>
+</tr>
+<tr class="odd">
+<td><code>ice_albedo_thickness_scale</code></td>
+<td>0.3 m</td>
+<td>Bhatnagar et al.&nbsp;(2026)</td>
+</tr>
+<tr class="even">
+<td><code>snow_albedo_visible</code>, <code>snow_albedo_near_infrared</code></td>
+<td>0.95, 0.56</td>
+<td>Generic-PCM’s spectral rule, 5778 K Planck weights</td>
+</tr>
+<tr class="odd">
+<td><code>snow_cover_depth</code></td>
+<td>0.05 m</td>
+<td>Generic-PCM</td>
+</tr>
+<tr class="even">
+<td><code>visible_fraction</code></td>
+<td>0.49</td>
+<td>the same Planck weights</td>
+</tr>
+<tr class="odd">
+<td><code>minimum_thickness</code>, <code>minimum_area</code></td>
+<td>1 mm, 10⁻¹²</td>
+<td>numerical: a bin thinner than 1 mm, or smaller in area, melts out</td>
+</tr>
+<tr class="even">
+<td><code>albedo_scheme</code></td>
+<td><code>"b26"</code></td>
+<td><code>"tmw23"</code>: the tanh form of <span class="citation" data-cites="toppaladoddi2023">Toppaladoddi et al. (<a href="#ref-toppaladoddi2023" role="doc-biblioref">2023</a>)</span></td>
+</tr>
+</tbody>
+</table>
+</section>
+<section id="what-stage-1-leaves-out" class="level2">
+<h2 class="anchored" data-anchor-id="what-stage-1-leaves-out">What stage 1 leaves out</h2>
+<ul>
+<li><strong>Drift.</strong> Ice does not move between cells, and convergence does not ridge it. Stage 2 adds both.</li>
+<li><strong>Heat capacity</strong> of ice and snow; the cost is above.</li>
+<li><strong>More than one snow depth.</strong> All bins of a cell share one.</li>
+<li><strong>Snow-ice.</strong> Snow never turns into ice, even when its weight pushes the ice below the waterline.</li>
+<li><strong>Light through the ice.</strong> All the shortwave the ice absorbs heats its surface.</li>
+<li><strong>Freshwater and stress.</strong> The ice reports neither, so the ocean under it gets no freshwater from melt or growth and the atmosphere’s stress.</li>
+<li><strong>The literal mechanics.</strong> <code>mechanics="toppaladoddi2023"</code> adds the thinning <span class="math inline">\(k_1\)</span> and an export of 10 % of the ice per year to the growth rates, as in <span class="citation" data-cites="toppaladoddi2017">Toppaladoddi and Wettlaufer (<a href="#ref-toppaladoddi2017" role="doc-biblioref">2017</a>)</span>. It removes ice volume without its latent heat, about 22 W m⁻² of ice-covered area from <span class="math inline">\(k_1\)</span> alone, so it does not conserve energy. The heat it removes is reported as <code>sea_ice_mechanical_volume_loss_heat_flux</code> and counted in <code>sea_ice_energy_residual</code>, which still closes, but the ocean does not pay it. It exists to reproduce <span class="citation" data-cites="toppaladoddi2017">Toppaladoddi and Wettlaufer (<a href="#ref-toppaladoddi2017" role="doc-biblioref">2017</a>)</span> only.</li>
+</ul>
+
+
+<!-- -->
+
+
+</section>
+
+<div id="quarto-appendix" class="default"><section class="quarto-appendix-contents" role="doc-bibliography" id="quarto-bibliography"><h2 class="anchored quarto-appendix-heading">References</h2><div id="refs" class="references csl-bib-body hanging-indent" role="list">
+<div id="ref-scharfetter1969" class="csl-entry" role="listitem">
+Scharfetter, D. L., and H. K. Gummel. 1969. <span>“Large-Signal Analysis of a Silicon <span>Read</span> Diode Oscillator.”</span> <em>IEEE Transactions on Electron Devices</em> 16 (1): 64–77. <a href="https://doi.org/10.1109/T-ED.1969.16566">https://doi.org/10.1109/T-ED.1969.16566</a>.
+</div>
+<div id="ref-toppaladoddi2023" class="csl-entry" role="listitem">
+Toppaladoddi, S., W. Moon, and J. S. Wettlaufer. 2023. <span>“Seasonal Evolution of the Arctic Sea Ice Thickness Distribution.”</span> <em>Journal of Geophysical Research: Oceans</em> 128 (5): e2022JC019540. <a href="https://doi.org/10.1029/2022JC019540">https://doi.org/10.1029/2022JC019540</a>.
+</div>
+<div id="ref-toppaladoddi2015" class="csl-entry" role="listitem">
+Toppaladoddi, Srikanth, and J. S. Wettlaufer. 2015. <span>“Theory of the Sea Ice Thickness Distribution.”</span> <em>Physical Review Letters</em> 115 (14): 148501. <a href="https://doi.org/10.1103/PhysRevLett.115.148501">https://doi.org/10.1103/PhysRevLett.115.148501</a>.
+</div>
+<div id="ref-toppaladoddi2017" class="csl-entry" role="listitem">
+Toppaladoddi, Srikanth, and J. S. Wettlaufer. 2017. <span>“Statistical Mechanics and the Climatology of the Arctic Sea Ice Thickness Distribution.”</span> <em>Journal of Statistical Physics</em> 167: 683–702. <a href="https://doi.org/10.1007/s10955-016-1704-8">https://doi.org/10.1007/s10955-016-1704-8</a>.
+</div>
+</div></section></div></main> <!-- /main -->
+<script id="quarto-html-after-body" type="application/javascript">
+  window.document.addEventListener("DOMContentLoaded", function (event) {
+    const icon = "";
+    const anchorJS = new window.AnchorJS();
+    anchorJS.options = {
+      placement: 'right',
+      icon: icon
+    };
+    anchorJS.add('.anchored');
+    const isCodeAnnotation = (el) => {
+      for (const clz of el.classList) {
+        if (clz.startsWith('code-annotation-')) {                     
+          return true;
+        }
+      }
+      return false;
+    }
+    const onCopySuccess = function(e) {
+      // button target
+      const button = e.trigger;
+      // don't keep focus
+      button.blur();
+      // flash "checked"
+      button.classList.add('code-copy-button-checked');
+      var currentTitle = button.getAttribute("title");
+      button.setAttribute("title", "Copied!");
+      let tooltip;
+      if (window.bootstrap) {
+        button.setAttribute("data-bs-toggle", "tooltip");
+        button.setAttribute("data-bs-placement", "left");
+        button.setAttribute("data-bs-title", "Copied!");
+        tooltip = new bootstrap.Tooltip(button, 
+          { trigger: "manual", 
+            customClass: "code-copy-button-tooltip",
+            offset: [0, -8]});
+        tooltip.show();    
+      }
+      setTimeout(function() {
+        if (tooltip) {
+          tooltip.hide();
+          button.removeAttribute("data-bs-title");
+          button.removeAttribute("data-bs-toggle");
+          button.removeAttribute("data-bs-placement");
+        }
+        button.setAttribute("title", currentTitle);
+        button.classList.remove('code-copy-button-checked');
+      }, 1000);
+      // clear code selection
+      e.clearSelection();
+    }
+    const getTextToCopy = function(trigger) {
+      const outerScaffold = trigger.parentElement.cloneNode(true);
+      const codeEl = outerScaffold.querySelector('code');
+      for (const childEl of codeEl.children) {
+        if (isCodeAnnotation(childEl)) {
+          childEl.remove();
+        }
+      }
+      return codeEl.innerText;
+    }
+    const clipboard = new window.ClipboardJS('.code-copy-button:not([data-in-quarto-modal])', {
+      text: getTextToCopy
+    });
+    clipboard.on('success', onCopySuccess);
+    if (window.document.getElementById('quarto-embedded-source-code-modal')) {
+      const clipboardModal = new window.ClipboardJS('.code-copy-button[data-in-quarto-modal]', {
+        text: getTextToCopy,
+        container: window.document.getElementById('quarto-embedded-source-code-modal')
+      });
+      clipboardModal.on('success', onCopySuccess);
+    }
+    const viewSource = window.document.getElementById('quarto-view-source') ||
+                       window.document.getElementById('quarto-code-tools-source');
+    if (viewSource) {
+      const sourceUrl = viewSource.getAttribute("data-quarto-source-url");
+      viewSource.addEventListener("click", function(e) {
+        if (sourceUrl) {
+          // rstudio viewer pane
+          if (/\bcapabilities=\b/.test(window.location)) {
+            window.open(sourceUrl);
+          } else {
+            window.location.href = sourceUrl;
+          }
+        } else {
+          const modal = new bootstrap.Modal(document.getElementById('quarto-embedded-source-code-modal'));
+          modal.show();
+        }
+        return false;
+      });
+    }
+    function toggleCodeHandler(show) {
+      return function(e) {
+        const cellDetails = window.document.querySelectorAll(".cell details.code-fold");
+        for (let i=0; i<cellDetails.length; i++) {
+          const details = cellDetails[i];
+          if (show) {
+            details.open = true;
+          } else {
+            details.removeAttribute("open");
+          }
+        }
+        const cellCodeDivs = window.document.querySelectorAll(".cell div.sourceCode.cell-code");
+        const fromCls = show ? "hidden" : "unhidden";
+        const toCls = show ? "unhidden" : "hidden";
+        for (let i=0; i<cellCodeDivs.length; i++) {
+          const codeDiv = cellCodeDivs[i];
+          if (codeDiv.classList.contains(fromCls)) {
+            codeDiv.classList.remove(fromCls);
+            codeDiv.classList.add(toCls);
+          } 
+        }
+        return false;
+      }
+    }
+    const hideAllCode = window.document.getElementById("quarto-hide-all-code");
+    if (hideAllCode) {
+      hideAllCode.addEventListener("click", toggleCodeHandler(false));
+    }
+    const showAllCode = window.document.getElementById("quarto-show-all-code");
+    if (showAllCode) {
+      showAllCode.addEventListener("click", toggleCodeHandler(true));
+    }
+      var localhostRegex = new RegExp(/^(?:http|https):\/\/localhost\:?[0-9]*\//);
+      var mailtoRegex = new RegExp(/^mailto:/);
+        var filterRegex = new RegExp('/' + window.location.host + '/');
+      var isInternal = (href) => {
+          return filterRegex.test(href) || localhostRegex.test(href) || mailtoRegex.test(href);
+      }
+      // Inspect non-navigation links and adorn them if external
+     var links = window.document.querySelectorAll('a[href]:not(.nav-link):not(.navbar-brand):not(.toc-action):not(.sidebar-link):not(.sidebar-item-toggle):not(.pagination-link):not(.no-external):not([aria-hidden]):not(.dropdown-item):not(.quarto-navigation-tool):not(.about-link)');
+      for (var i=0; i<links.length; i++) {
+        const link = links[i];
+        if (!isInternal(link.href)) {
+          // undo the damage that might have been done by quarto-nav.js in the case of
+          // links that we want to consider external
+          if (link.dataset.originalHref !== undefined) {
+            link.href = link.dataset.originalHref;
+          }
+        }
+      }
+    function tippyHover(el, contentFn, onTriggerFn, onUntriggerFn) {
+      const config = {
+        allowHTML: true,
+        maxWidth: 500,
+        delay: 100,
+        arrow: false,
+        appendTo: function(el) {
+            return el.parentElement;
+        },
+        interactive: true,
+        interactiveBorder: 10,
+        theme: 'quarto',
+        placement: 'bottom-start',
+      };
+      if (contentFn) {
+        config.content = contentFn;
+      }
+      if (onTriggerFn) {
+        config.onTrigger = onTriggerFn;
+      }
+      if (onUntriggerFn) {
+        config.onUntrigger = onUntriggerFn;
+      }
+      window.tippy(el, config); 
+    }
+    const noterefs = window.document.querySelectorAll('a[role="doc-noteref"]');
+    for (var i=0; i<noterefs.length; i++) {
+      const ref = noterefs[i];
+      tippyHover(ref, function() {
+        // use id or data attribute instead here
+        let href = ref.getAttribute('data-footnote-href') || ref.getAttribute('href');
+        try { href = new URL(href).hash; } catch {}
+        const id = href.replace(/^#\/?/, "");
+        const note = window.document.getElementById(id);
+        if (note) {
+          return note.innerHTML;
+        } else {
+          return "";
+        }
+      });
+    }
+    const xrefs = window.document.querySelectorAll('a.quarto-xref');
+    const processXRef = (id, note) => {
+      // Strip column container classes
+      const stripColumnClz = (el) => {
+        el.classList.remove("page-full", "page-columns");
+        if (el.children) {
+          for (const child of el.children) {
+            stripColumnClz(child);
+          }
+        }
+      }
+      stripColumnClz(note)
+      if (id === null || id.startsWith('sec-')) {
+        // Special case sections, only their first couple elements
+        const container = document.createElement("div");
+        if (note.children && note.children.length > 2) {
+          container.appendChild(note.children[0].cloneNode(true));
+          for (let i = 1; i < note.children.length; i++) {
+            const child = note.children[i];
+            if (child.tagName === "P" && child.innerText === "") {
+              continue;
+            } else {
+              container.appendChild(child.cloneNode(true));
+              break;
+            }
+          }
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(container);
+          }
+          return container.innerHTML
+        } else {
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(note);
+          }
+          return note.innerHTML;
+        }
+      } else {
+        // Remove any anchor links if they are present
+        const anchorLink = note.querySelector('a.anchorjs-link');
+        if (anchorLink) {
+          anchorLink.remove();
+        }
+        if (window.Quarto?.typesetMath) {
+          window.Quarto.typesetMath(note);
+        }
+        if (note.classList.contains("callout")) {
+          return note.outerHTML;
+        } else {
+          return note.innerHTML;
+        }
+      }
+    }
+    for (var i=0; i<xrefs.length; i++) {
+      const xref = xrefs[i];
+      tippyHover(xref, undefined, function(instance) {
+        instance.disable();
+        let url = xref.getAttribute('href');
+        let hash = undefined; 
+        if (url.startsWith('#')) {
+          hash = url;
+        } else {
+          try { hash = new URL(url).hash; } catch {}
+        }
+        if (hash) {
+          const id = hash.replace(/^#\/?/, "");
+          const note = window.document.getElementById(id);
+          if (note !== null) {
+            try {
+              const html = processXRef(id, note.cloneNode(true));
+              instance.setContent(html);
+            } finally {
+              instance.enable();
+              instance.show();
+            }
+          } else {
+            // See if we can fetch this
+            fetch(url.split('#')[0])
+            .then(res => res.text())
+            .then(html => {
+              const parser = new DOMParser();
+              const htmlDoc = parser.parseFromString(html, "text/html");
+              const note = htmlDoc.getElementById(id);
+              if (note !== null) {
+                const html = processXRef(id, note);
+                instance.setContent(html);
+              } 
+            }).finally(() => {
+              instance.enable();
+              instance.show();
+            });
+          }
+        } else {
+          // See if we can fetch a full url (with no hash to target)
+          // This is a special case and we should probably do some content thinning / targeting
+          fetch(url)
+          .then(res => res.text())
+          .then(html => {
+            const parser = new DOMParser();
+            const htmlDoc = parser.parseFromString(html, "text/html");
+            const note = htmlDoc.querySelector('main.content');
+            if (note !== null) {
+              // This should only happen for chapter cross references
+              // (since there is no id in the URL)
+              // remove the first header
+              if (note.children.length > 0 && note.children[0].tagName === "HEADER") {
+                note.children[0].remove();
+              }
+              const html = processXRef(null, note);
+              instance.setContent(html);
+            } 
+          }).finally(() => {
+            instance.enable();
+            instance.show();
+          });
+        }
+      }, function(instance) {
+      });
+    }
+        let selectedAnnoteEl;
+        const selectorForAnnotation = ( cell, annotation) => {
+          let cellAttr = 'data-code-cell="' + cell + '"';
+          let lineAttr = 'data-code-annotation="' +  annotation + '"';
+          const selector = 'span[' + cellAttr + '][' + lineAttr + ']';
+          return selector;
+        }
+        const selectCodeLines = (annoteEl) => {
+          const doc = window.document;
+          const targetCell = annoteEl.getAttribute("data-target-cell");
+          const targetAnnotation = annoteEl.getAttribute("data-target-annotation");
+          const annoteSpan = window.document.querySelector(selectorForAnnotation(targetCell, targetAnnotation));
+          const lines = annoteSpan.getAttribute("data-code-lines").split(",");
+          const lineIds = lines.map((line) => {
+            return targetCell + "-" + line;
+          })
+          let top = null;
+          let height = null;
+          let parent = null;
+          if (lineIds.length > 0) {
+              //compute the position of the single el (top and bottom and make a div)
+              const el = window.document.getElementById(lineIds[0]);
+              top = el.offsetTop;
+              height = el.offsetHeight;
+              parent = el.parentElement.parentElement;
+            if (lineIds.length > 1) {
+              const lastEl = window.document.getElementById(lineIds[lineIds.length - 1]);
+              const bottom = lastEl.offsetTop + lastEl.offsetHeight;
+              height = bottom - top;
+            }
+            if (top !== null && height !== null && parent !== null) {
+              // cook up a div (if necessary) and position it 
+              let div = window.document.getElementById("code-annotation-line-highlight");
+              if (div === null) {
+                div = window.document.createElement("div");
+                div.setAttribute("id", "code-annotation-line-highlight");
+                div.style.position = 'absolute';
+                parent.appendChild(div);
+              }
+              div.style.top = top - 2 + "px";
+              div.style.height = height + 4 + "px";
+              div.style.left = 0;
+              let gutterDiv = window.document.getElementById("code-annotation-line-highlight-gutter");
+              if (gutterDiv === null) {
+                gutterDiv = window.document.createElement("div");
+                gutterDiv.setAttribute("id", "code-annotation-line-highlight-gutter");
+                gutterDiv.style.position = 'absolute';
+                const codeCell = window.document.getElementById(targetCell);
+                const gutter = codeCell.querySelector('.code-annotation-gutter');
+                gutter.appendChild(gutterDiv);
+              }
+              gutterDiv.style.top = top - 2 + "px";
+              gutterDiv.style.height = height + 4 + "px";
+            }
+            selectedAnnoteEl = annoteEl;
+          }
+        };
+        const unselectCodeLines = () => {
+          const elementsIds = ["code-annotation-line-highlight", "code-annotation-line-highlight-gutter"];
+          elementsIds.forEach((elId) => {
+            const div = window.document.getElementById(elId);
+            if (div) {
+              div.remove();
+            }
+          });
+          selectedAnnoteEl = undefined;
+        };
+          // Handle positioning of the toggle
+      window.addEventListener(
+        "resize",
+        throttle(() => {
+          elRect = undefined;
+          if (selectedAnnoteEl) {
+            selectCodeLines(selectedAnnoteEl);
+          }
+        }, 10)
+      );
+      function throttle(fn, ms) {
+      let throttle = false;
+      let timer;
+        return (...args) => {
+          if(!throttle) { // first call gets through
+              fn.apply(this, args);
+              throttle = true;
+          } else { // all the others get throttled
+              if(timer) clearTimeout(timer); // cancel #2
+              timer = setTimeout(() => {
+                fn.apply(this, args);
+                timer = throttle = false;
+              }, ms);
+          }
+        };
+      }
+        // Attach click handler to the DT
+        const annoteDls = window.document.querySelectorAll('dt[data-target-cell]');
+        for (const annoteDlNode of annoteDls) {
+          annoteDlNode.addEventListener('click', (event) => {
+            const clickedEl = event.target;
+            if (clickedEl !== selectedAnnoteEl) {
+              unselectCodeLines();
+              const activeEl = window.document.querySelector('dt[data-target-cell].code-annotation-active');
+              if (activeEl) {
+                activeEl.classList.remove('code-annotation-active');
+              }
+              selectCodeLines(clickedEl);
+              clickedEl.classList.add('code-annotation-active');
+            } else {
+              // Unselect the line
+              unselectCodeLines();
+              clickedEl.classList.remove('code-annotation-active');
+            }
+          });
+        }
+    const findCites = (el) => {
+      const parentEl = el.parentElement;
+      if (parentEl) {
+        const cites = parentEl.dataset.cites;
+        if (cites) {
+          return {
+            el,
+            cites: cites.split(' ')
+          };
+        } else {
+          return findCites(el.parentElement)
+        }
+      } else {
+        return undefined;
+      }
+    };
+    var bibliorefs = window.document.querySelectorAll('a[role="doc-biblioref"]');
+    for (var i=0; i<bibliorefs.length; i++) {
+      const ref = bibliorefs[i];
+      const citeInfo = findCites(ref);
+      if (citeInfo) {
+        tippyHover(citeInfo.el, function() {
+          var popup = window.document.createElement('div');
+          citeInfo.cites.forEach(function(cite) {
+            var citeDiv = window.document.createElement('div');
+            citeDiv.classList.add('hanging-indent');
+            citeDiv.classList.add('csl-entry');
+            var biblioDiv = window.document.getElementById('ref-' + cite);
+            if (biblioDiv) {
+              citeDiv.innerHTML = biblioDiv.innerHTML;
+            }
+            popup.appendChild(citeDiv);
+          });
+          return popup.innerHTML;
+        });
+      }
+    }
+  });
+  </script><div class="modal fade" id="quarto-embedded-source-code-modal" tabindex="-1" aria-labelledby="quarto-embedded-source-code-modal-label" aria-hidden="true"><div class="modal-dialog modal-dialog-scrollable"><div class="modal-content"><div class="modal-header"><h5 class="modal-title" id="quarto-embedded-source-code-modal-label">Source Code</h5><button class="btn-close" data-bs-dismiss="modal"></button></div><div class="modal-body"><div class="">
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2" data-shortcodes="false"><pre class="sourceCode markdown code-with-copy"><code class="sourceCode markdown"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="co">---</span></span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="an">title:</span><span class="co"> "Sea ice with a thickness distribution"</span></span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a><span class="an">bibliography:</span><span class="co"> ../../references.bib</span></span>
+<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a><span class="co">---</span></span>
+<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a><span class="in">`ThicknessDistributionSeaIce`</span> is sea ice that keeps, in every sea cell, how much of the cell</span>
+<span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a>is covered by ice of each thickness. It is the upper surface of a <span class="in">`CoupledSurface`</span> stack over an</span>
+<span id="cb2-8"><a href="#cb2-8" aria-hidden="true" tabindex="-1"></a>ocean (see <span class="co">[</span><span class="ot">Using it over an ocean</span><span class="co">](#using-it-over-an-ocean)</span>). This is stage 1: the ice grows,</span>
+<span id="cb2-9"><a href="#cb2-9" aria-hidden="true" tabindex="-1"></a>melts and spreads in thickness inside each cell, but does not drift between cells.</span>
+<span id="cb2-10"><a href="#cb2-10" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-11"><a href="#cb2-11" aria-hidden="true" tabindex="-1"></a><span class="fu">## The thickness equation</span></span>
+<span id="cb2-12"><a href="#cb2-12" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-13"><a href="#cb2-13" aria-hidden="true" tabindex="-1"></a>@toppaladoddi2015 and @toppaladoddi2023 write the evolution of the thickness distribution</span>
+<span id="cb2-14"><a href="#cb2-14" aria-hidden="true" tabindex="-1"></a>$g(h)$ as an advection and a diffusion in thickness:</span>
+<span id="cb2-15"><a href="#cb2-15" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-16"><a href="#cb2-16" aria-hidden="true" tabindex="-1"></a>$$</span>
+<span id="cb2-17"><a href="#cb2-17" aria-hidden="true" tabindex="-1"></a>\frac{\partial g}{\partial t} = -\frac{\partial}{\partial h}\left<span class="co">[</span><span class="ot">(r - k_1)\, g\right</span><span class="co">]</span></span>
+<span id="cb2-18"><a href="#cb2-18" aria-hidden="true" tabindex="-1"></a><span class="ss">  + </span>k_2 \frac{\partial^2 g}{\partial h^2} .</span>
+<span id="cb2-19"><a href="#cb2-19" aria-hidden="true" tabindex="-1"></a>$$ {#eq-tw}</span>
+<span id="cb2-20"><a href="#cb2-20" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-21"><a href="#cb2-21" aria-hidden="true" tabindex="-1"></a>$r(h)$ is the thermodynamic growth rate. The other two terms stand for the mechanics (ridging,</span>
+<span id="cb2-22"><a href="#cb2-22" aria-hidden="true" tabindex="-1"></a>rafting, leads opening): $k_1$ thins all ice at the same rate, and $k_2$ spreads it. Fitting the</span>
+<span id="cb2-23"><a href="#cb2-23" aria-hidden="true" tabindex="-1"></a>winter steady state $g \propto h^q e^{-h/H}$, with $H = k_2/k_1$, to ICESat thicknesses gives</span>
+<span id="cb2-24"><a href="#cb2-24" aria-hidden="true" tabindex="-1"></a>$k_1 = 0.048$ and $k_2 = 0.025$ in units of $H_{eq} = 1.5$ m and the collision time $t_R$. With</span>
+<span id="cb2-25"><a href="#cb2-25" aria-hidden="true" tabindex="-1"></a>$t_R = 10^6$ s, the value in the solver of @toppaladoddi2023, that is $k_1 = 7.2 \times 10^{-8}$</span>
+<span id="cb2-26"><a href="#cb2-26" aria-hidden="true" tabindex="-1"></a>m s⁻¹ (about 6 mm per day) and $k_2 = 5.6 \times 10^{-8}$ m² s⁻¹.</span>
+<span id="cb2-27"><a href="#cb2-27" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-28"><a href="#cb2-28" aria-hidden="true" tabindex="-1"></a><span class="fu">### The mechanics removes ice</span></span>
+<span id="cb2-29"><a href="#cb2-29" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-30"><a href="#cb2-30" aria-hidden="true" tabindex="-1"></a>Multiply the mechanical terms of @eq-tw by $h$ and integrate over the ice. Integrating by parts</span>
+<span id="cb2-31"><a href="#cb2-31" aria-hidden="true" tabindex="-1"></a>once, the $k_1$ term gives $-k_1 \int g\,\mathrm{d}h = -k_1 (1 - A)$, and the $k_2$ term gives</span>
+<span id="cb2-32"><a href="#cb2-32" aria-hidden="true" tabindex="-1"></a>$k_2\, g(0)$:</span>
+<span id="cb2-33"><a href="#cb2-33" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-34"><a href="#cb2-34" aria-hidden="true" tabindex="-1"></a>$$</span>
+<span id="cb2-35"><a href="#cb2-35" aria-hidden="true" tabindex="-1"></a>\frac{\mathrm{d}}{\mathrm{d}t} \int_0^\infty h\, g\, \mathrm{d}h \,\Big|_{\text{mechanics}}</span>
+<span id="cb2-36"><a href="#cb2-36" aria-hidden="true" tabindex="-1"></a>  = -k_1 (1 - A) + k_2\, g(0) .</span>
+<span id="cb2-37"><a href="#cb2-37" aria-hidden="true" tabindex="-1"></a>$$ {#eq-k1}</span>
+<span id="cb2-38"><a href="#cb2-38" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-39"><a href="#cb2-39" aria-hidden="true" tabindex="-1"></a>The left side is the ice volume per unit cell area. To put it another way, $k_1$ destroys about</span>
+<span id="cb2-40"><a href="#cb2-40" aria-hidden="true" tabindex="-1"></a>6 mm of ice per day wherever there is ice, by mechanics alone. Melting that ice would take</span>
+<span id="cb2-41"><a href="#cb2-41" aria-hidden="true" tabindex="-1"></a>$\rho_i L_f k_1 \approx 22$ W m⁻², and nothing pays for it. This is an identity, true for any</span>
+<span id="cb2-42"><a href="#cb2-42" aria-hidden="true" tabindex="-1"></a>$g$; in the winter steady state of @toppaladoddi2015 the mean growth rate equals $k_1$, so</span>
+<span id="cb2-43"><a href="#cb2-43" aria-hidden="true" tabindex="-1"></a>freezing makes ice exactly as fast as $k_1$ removes it. In a climate model the latent heat of</span>
+<span id="cb2-44"><a href="#cb2-44" aria-hidden="true" tabindex="-1"></a>that ice would be lost every step.</span>
+<span id="cb2-45"><a href="#cb2-45" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-46"><a href="#cb2-46" aria-hidden="true" tabindex="-1"></a>So this model sets $k_1 = 0$. The mechanics is the spreading $k_2$ alone, and with $g(0) = 0$</span>
+<span id="cb2-47"><a href="#cb2-47" aria-hidden="true" tabindex="-1"></a>the right side of @eq-k1 is zero: the mechanics conserves ice volume and only opens water. Our</span>
+<span id="cb2-48"><a href="#cb2-48" aria-hidden="true" tabindex="-1"></a>reading, a conjecture not shown here, is that $k_1$ was fitted with growth alone, so it stands in</span>
+<span id="cb2-49"><a href="#cb2-49" aria-hidden="true" tabindex="-1"></a>for every thinning process, summer melt and export among them. Here melt is explicit, and export</span>
+<span id="cb2-50"><a href="#cb2-50" aria-hidden="true" tabindex="-1"></a>comes with drift in stage 2. <span class="in">`mechanics="toppaladoddi2023"`</span> keeps a literal $k_1$ to reproduce</span>
+<span id="cb2-51"><a href="#cb2-51" aria-hidden="true" tabindex="-1"></a>@toppaladoddi2017 (see <span class="co">[</span><span class="ot">What stage 1 leaves out</span><span class="co">](#what-stage-1-leaves-out)</span>).</span>
+<span id="cb2-52"><a href="#cb2-52" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-53"><a href="#cb2-53" aria-hidden="true" tabindex="-1"></a><span class="fu">## Numerics in thickness space</span></span>
+<span id="cb2-54"><a href="#cb2-54" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-55"><a href="#cb2-55" aria-hidden="true" tabindex="-1"></a><span class="in">`ThicknessDistributionSeaIce`</span> follows the sea-ice thickness distribution $g(h)$ of</span>
+<span id="cb2-56"><a href="#cb2-56" aria-hidden="true" tabindex="-1"></a>@toppaladoddi2015 and @toppaladoddi2023: $g(h)\,\mathrm{d}h$ is the fraction of a cell covered by</span>
+<span id="cb2-57"><a href="#cb2-57" aria-hidden="true" tabindex="-1"></a>ice of thickness between $h$ and $h + \mathrm{d}h$, and the open-water fraction $A$ makes up the</span>
+<span id="cb2-58"><a href="#cb2-58" aria-hidden="true" tabindex="-1"></a>rest. In thickness space the distribution moves for two reasons. Growth and melt carry ice to</span>
+<span id="cb2-59"><a href="#cb2-59" aria-hidden="true" tabindex="-1"></a>thicker or thinner categories at the growth rate $r(h)$, and the mechanics spreads it, which in</span>
+<span id="cb2-60"><a href="#cb2-60" aria-hidden="true" tabindex="-1"></a>this model (approach B of the design, $k_1 = 0$) is diffusion in $h$ at the rate $k_2$:</span>
+<span id="cb2-61"><a href="#cb2-61" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-62"><a href="#cb2-62" aria-hidden="true" tabindex="-1"></a>$$</span>
+<span id="cb2-63"><a href="#cb2-63" aria-hidden="true" tabindex="-1"></a>\frac{\partial g}{\partial t} = -\frac{\partial}{\partial h}\left(r g\right)</span>
+<span id="cb2-64"><a href="#cb2-64" aria-hidden="true" tabindex="-1"></a><span class="ss">  + </span>k_2 \frac{\partial^2 g}{\partial h^2}</span>
+<span id="cb2-65"><a href="#cb2-65" aria-hidden="true" tabindex="-1"></a>  = -\frac{\partial J}{\partial h},</span>
+<span id="cb2-66"><a href="#cb2-66" aria-hidden="true" tabindex="-1"></a>\qquad J = r g - k_2 \frac{\partial g}{\partial h} .</span>
+<span id="cb2-67"><a href="#cb2-67" aria-hidden="true" tabindex="-1"></a>$$ {#eq-itd}</span>
+<span id="cb2-68"><a href="#cb2-68" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-69"><a href="#cb2-69" aria-hidden="true" tabindex="-1"></a>$J$ is the area of ice that crosses thickness $h$ per unit time, counted positive towards thicker</span>
+<span id="cb2-70"><a href="#cb2-70" aria-hidden="true" tabindex="-1"></a>ice. The mechanics only opens water: $g(0) = 0$, and whatever crosses $h = 0$ joins $A$ with no</span>
+<span id="cb2-71"><a href="#cb2-71" aria-hidden="true" tabindex="-1"></a>volume.</span>
+<span id="cb2-72"><a href="#cb2-72" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-73"><a href="#cb2-73" aria-hidden="true" tabindex="-1"></a>The model keeps $g$ as $N$ bins with edges $e_0 = 0 &lt; e_1 &lt; \dots &lt; e_N$, widths</span>
+<span id="cb2-74"><a href="#cb2-74" aria-hidden="true" tabindex="-1"></a>$w_j = e_{j+1} - e_j$ and centres $c_j$. Each bin carries an area $a_j$ and a volume $v_j$, so its</span>
+<span id="cb2-75"><a href="#cb2-75" aria-hidden="true" tabindex="-1"></a>mean thickness is $v_j/a_j$. The edges are $e_k = h_0 \sinh(k\,\Delta s)$, with $h_0 = 4$ cm and</span>
+<span id="cb2-76"><a href="#cb2-76" aria-hidden="true" tabindex="-1"></a>$\Delta s = 0.25$ (26 bins up to 13.3 m): about 1 cm wide near $h = 0$, widening exponentially for</span>
+<span id="cb2-77"><a href="#cb2-77" aria-hidden="true" tabindex="-1"></a>thick ice. One step applies, in order, the thermodynamic volume change, the transport along $h$</span>
+<span id="cb2-78"><a href="#cb2-78" aria-hidden="true" tabindex="-1"></a>with climt-fv's flux-form semi-Lagrangian sweep on the coordinate $s = \operatorname{asinh}(h/h_0)$</span>
+<span id="cb2-79"><a href="#cb2-79" aria-hidden="true" tabindex="-1"></a>(in which the bins are uniform), the mechanics, and a <span class="in">`rebin`</span> that moves any bin whose mean</span>
+<span id="cb2-80"><a href="#cb2-80" aria-hidden="true" tabindex="-1"></a>thickness has left its range into the bin that contains it.</span>
+<span id="cb2-81"><a href="#cb2-81" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-82"><a href="#cb2-82" aria-hidden="true" tabindex="-1"></a>Any discretisation has to keep four properties:</span>
+<span id="cb2-83"><a href="#cb2-83" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-84"><a href="#cb2-84" aria-hidden="true" tabindex="-1"></a><span class="ss">1. </span>the ice volume $\sum_j v_j$ changes only by the thermodynamic source, so that the latent heat</span>
+<span id="cb2-85"><a href="#cb2-85" aria-hidden="true" tabindex="-1"></a>   matches the surface energy balance exactly;</span>
+<span id="cb2-86"><a href="#cb2-86" aria-hidden="true" tabindex="-1"></a><span class="ss">2. </span>$A + \sum_j a_j = 1$;</span>
+<span id="cb2-87"><a href="#cb2-87" aria-hidden="true" tabindex="-1"></a><span class="ss">3. </span>$a_j \ge 0$ and $v_j \ge 0$;</span>
+<span id="cb2-88"><a href="#cb2-88" aria-hidden="true" tabindex="-1"></a><span class="ss">4. </span>each bin's mean thickness stays inside the bin, otherwise <span class="in">`rebin`</span> moves the ice back and the</span>
+<span id="cb2-89"><a href="#cb2-89" aria-hidden="true" tabindex="-1"></a>   step undoes itself.</span>
+<span id="cb2-90"><a href="#cb2-90" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-91"><a href="#cb2-91" aria-hidden="true" tabindex="-1"></a>The first three hold for any flux-form scheme with a positive solver. The fourth is where the</span>
+<span id="cb2-92"><a href="#cb2-92" aria-hidden="true" tabindex="-1"></a>choices below come from.</span>
+<span id="cb2-93"><a href="#cb2-93" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-94"><a href="#cb2-94" aria-hidden="true" tabindex="-1"></a><span class="fu">### Volume diffuses with its own flux</span></span>
+<span id="cb2-95"><a href="#cb2-95" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-96"><a href="#cb2-96" aria-hidden="true" tabindex="-1"></a>Diffusion moves area between bins through the edges, and the question is how much volume goes</span>
+<span id="cb2-97"><a href="#cb2-97" aria-hidden="true" tabindex="-1"></a>with each unit of area. The obvious answer, carrying the donor bin's mean thickness across the</span>
+<span id="cb2-98"><a href="#cb2-98" aria-hidden="true" tabindex="-1"></a>edge, breaks property 4. The donor's mean lies on the donor's side of the edge. When area spreads</span>
+<span id="cb2-99"><a href="#cb2-99" aria-hidden="true" tabindex="-1"></a>into a bin that held little ice, the receiving bin's mean is pulled below its own lower edge, and</span>
+<span id="cb2-100"><a href="#cb2-100" aria-hidden="true" tabindex="-1"></a><span class="in">`rebin`</span> sends the area straight back. Diffusion then does nothing at all.</span>
+<span id="cb2-101"><a href="#cb2-101" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-102"><a href="#cb2-102" aria-hidden="true" tabindex="-1"></a>The continuum says how much volume crosses. Multiplying @eq-itd's mechanical part by $h$ and</span>
+<span id="cb2-103"><a href="#cb2-103" aria-hidden="true" tabindex="-1"></a>writing $m = h g$ for the volume per unit thickness gives</span>
+<span id="cb2-104"><a href="#cb2-104" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-105"><a href="#cb2-105" aria-hidden="true" tabindex="-1"></a>$$</span>
+<span id="cb2-106"><a href="#cb2-106" aria-hidden="true" tabindex="-1"></a>\frac{\partial m}{\partial t} = k_2 h \frac{\partial^2 g}{\partial h^2}</span>
+<span id="cb2-107"><a href="#cb2-107" aria-hidden="true" tabindex="-1"></a> = \frac{\partial}{\partial h}\left<span class="co">[</span><span class="ot">k_2\left(h \frac{\partial g}{\partial h} - g\right)\right</span><span class="co">]</span></span>
+<span id="cb2-108"><a href="#cb2-108" aria-hidden="true" tabindex="-1"></a> = \frac{\partial}{\partial h}\left<span class="co">[</span><span class="ot">k_2 h^2 \frac{\partial}{\partial h}\!\left(\frac{m}{h^2}\right)\right</span><span class="co">]</span>.</span>
+<span id="cb2-109"><a href="#cb2-109" aria-hidden="true" tabindex="-1"></a>$$ {#eq-volume}</span>
+<span id="cb2-110"><a href="#cb2-110" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-111"><a href="#cb2-111" aria-hidden="true" tabindex="-1"></a>The middle step uses $h\,g'' = (h g' - g)'$. So the volume crossing $h$ per unit time is</span>
+<span id="cb2-112"><a href="#cb2-112" aria-hidden="true" tabindex="-1"></a>$J_v = -k_2(h\,\partial g/\partial h - g)$, against $J_a = -k_2\,\partial g/\partial h$ for the</span>
+<span id="cb2-113"><a href="#cb2-113" aria-hidden="true" tabindex="-1"></a>area. Their ratio, the thickness carried per unit area, is</span>
+<span id="cb2-114"><a href="#cb2-114" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-115"><a href="#cb2-115" aria-hidden="true" tabindex="-1"></a>$$</span>
+<span id="cb2-116"><a href="#cb2-116" aria-hidden="true" tabindex="-1"></a>\frac{J_v}{J_a} = h - \frac{g}{\partial g/\partial h} .</span>
+<span id="cb2-117"><a href="#cb2-117" aria-hidden="true" tabindex="-1"></a>$$</span>
+<span id="cb2-118"><a href="#cb2-118" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-119"><a href="#cb2-119" aria-hidden="true" tabindex="-1"></a>Where area moves towards thicker ice ($\partial g/\partial h &lt; 0$) this is larger than $h$; where it</span>
+<span id="cb2-120"><a href="#cb2-120" aria-hidden="true" tabindex="-1"></a>moves towards thinner ice it is smaller. To put it another way, the ice that crosses an edge</span>
+<span id="cb2-121"><a href="#cb2-121" aria-hidden="true" tabindex="-1"></a>arrives with a thickness on the receiving side of the edge, which is the opposite of what the</span>
+<span id="cb2-122"><a href="#cb2-122" aria-hidden="true" tabindex="-1"></a>donor-cell rule does. The volume flux also vanishes at $h = 0$ whatever $g$ does there, so no</span>
+<span id="cb2-123"><a href="#cb2-123" aria-hidden="true" tabindex="-1"></a>volume reaches open water.</span>
+<span id="cb2-124"><a href="#cb2-124" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-125"><a href="#cb2-125" aria-hidden="true" tabindex="-1"></a>The scheme discretises @eq-volume directly, in the variable $u_j = v_j/(w_j c_j^2)$ (the bin's</span>
+<span id="cb2-126"><a href="#cb2-126" aria-hidden="true" tabindex="-1"></a>$m/h^2$). Backward Euler gives, for each column,</span>
+<span id="cb2-127"><a href="#cb2-127" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-128"><a href="#cb2-128" aria-hidden="true" tabindex="-1"></a>$$</span>
+<span id="cb2-129"><a href="#cb2-129" aria-hidden="true" tabindex="-1"></a>w_j c_j^2\, u_j - \Delta t\, k_2\left[</span>
+<span id="cb2-130"><a href="#cb2-130" aria-hidden="true" tabindex="-1"></a>  \frac{e_{j+1}^2 (u_{j+1} - u_j)}{c_{j+1} - c_j}</span>
+<span id="cb2-131"><a href="#cb2-131" aria-hidden="true" tabindex="-1"></a><span class="ss"> - </span>\frac{e_j^2 (u_j - u_{j-1})}{c_j - c_{j-1}}\right] = v_j ,</span>
+<span id="cb2-132"><a href="#cb2-132" aria-hidden="true" tabindex="-1"></a>$$</span>
+<span id="cb2-133"><a href="#cb2-133" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-134"><a href="#cb2-134" aria-hidden="true" tabindex="-1"></a>with no volume flux through $e_0$ and $e_N$. The matrix is symmetric, its diagonal is positive,</span>
+<span id="cb2-135"><a href="#cb2-135" aria-hidden="true" tabindex="-1"></a>its off-diagonals are negative, and each row sums to $w_j c_j^2 &gt; 0$, so it is an M-matrix: its</span>
+<span id="cb2-136"><a href="#cb2-136" aria-hidden="true" tabindex="-1"></a>inverse has no negative entries, and $u \ge 0$ for any time step. The new volumes are then formed</span>
+<span id="cb2-137"><a href="#cb2-137" aria-hidden="true" tabindex="-1"></a>from the fluxes, $v_j^{\text{new}} = v_j + F_{j+1} - F_j$, where</span>
+<span id="cb2-138"><a href="#cb2-138" aria-hidden="true" tabindex="-1"></a>$F_j = \Delta t\, k_2\, e_j^2 (u_j - u_{j-1})/(c_j - c_{j-1})$ is the volume that moves through</span>
+<span id="cb2-139"><a href="#cb2-139" aria-hidden="true" tabindex="-1"></a>edge $e_j$ towards thinner ice over the step, so $\sum_j v_j$ is conserved to</span>
+<span id="cb2-140"><a href="#cb2-140" aria-hidden="true" tabindex="-1"></a>round-off by construction, not by the accuracy of the solve. The area obeys the same kind of</span>
+<span id="cb2-141"><a href="#cb2-141" aria-hidden="true" tabindex="-1"></a>system for $g_j = a_j/w_j$, with $g = 0$ at $h = 0$.</span>
+<span id="cb2-142"><a href="#cb2-142" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-143"><a href="#cb2-143" aria-hidden="true" tabindex="-1"></a>Area and volume are now two discretisations of one continuum solution, so the mean $v_j/a_j$ stays</span>
+<span id="cb2-144"><a href="#cb2-144" aria-hidden="true" tabindex="-1"></a>inside its bin up to truncation error, not by guarantee. In practice that is enough. Spreading the</span>
+<span id="cb2-145"><a href="#cb2-145" aria-hidden="true" tabindex="-1"></a>test distribution of @toppaladoddi2017 (no growth, $k_2 = 0.025$ in units of $H_{eq} = 1.5$ m and</span>
+<span id="cb2-146"><a href="#cb2-146" aria-hidden="true" tabindex="-1"></a>the collision time, one time unit in 264 steps) with <span class="in">`rebin`</span> after every step:</span>
+<span id="cb2-147"><a href="#cb2-147" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-148"><a href="#cb2-148" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> volume rule <span class="pp">|</span> error, 26 bins <span class="pp">|</span> error, 52 bins <span class="pp">|</span> area opened (exact 0.0643) <span class="pp">|</span> <span class="in">`rebin`</span> moves <span class="pp">|</span></span>
+<span id="cb2-149"><a href="#cb2-149" aria-hidden="true" tabindex="-1"></a><span class="pp">|---|---|---|---|---|</span></span>
+<span id="cb2-150"><a href="#cb2-150" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> donor-cell mean <span class="pp">|</span> 0.097 <span class="pp">|</span> 0.082 <span class="pp">|</span> 0.0026 <span class="pp">|</span> 1884 / 3645 <span class="pp">|</span></span>
+<span id="cb2-151"><a href="#cb2-151" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> own flux (@eq-volume) <span class="pp">|</span> 0.0016 <span class="pp">|</span> 0.0004 <span class="pp">|</span> 0.0640 <span class="pp">|</span> 0 / 0 <span class="pp">|</span></span>
+<span id="cb2-152"><a href="#cb2-152" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-153"><a href="#cb2-153" aria-hidden="true" tabindex="-1"></a>(error: $\sum_j |a_j - a_j^{\text{exact}}| / \sum_j a_j^{\text{exact}}$ against the analytic solution.)</span>
+<span id="cb2-154"><a href="#cb2-154" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-155"><a href="#cb2-155" aria-hidden="true" tabindex="-1"></a><span class="fu">### The edge at $h = 0$</span></span>
+<span id="cb2-156"><a href="#cb2-156" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-157"><a href="#cb2-157" aria-hidden="true" tabindex="-1"></a>The step is split: the transport handles $r g$, the mechanics handles $k_2\,\partial g/\partial h$.</span>
+<span id="cb2-158"><a href="#cb2-158" aria-hidden="true" tabindex="-1"></a>At $h = 0$ the split loses something. On the open-water side there is no ice, so the transport</span>
+<span id="cb2-159"><a href="#cb2-159" aria-hidden="true" tabindex="-1"></a>cannot bring area in through $h = 0$, and the mechanics, with $g = 0$ there, sends</span>
+<span id="cb2-160"><a href="#cb2-160" aria-hidden="true" tabindex="-1"></a>$k_2\, g_0/(c_0 - e_0)$ of area out per unit time whatever the growth is doing. In the continuum the</span>
+<span id="cb2-161"><a href="#cb2-161" aria-hidden="true" tabindex="-1"></a>two parts of $J$ at $h = 0$ act together: growth carries ice away from $h = 0$ as fast as the</span>
+<span id="cb2-162"><a href="#cb2-162" aria-hidden="true" tabindex="-1"></a>spreading brings it there.</span>
+<span id="cb2-163"><a href="#cb2-163" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-164"><a href="#cb2-164" aria-hidden="true" tabindex="-1"></a>The fix is to compute the edge-0 flux from both parts at once. Take the growth rate $r$ as</span>
+<span id="cb2-165"><a href="#cb2-165" aria-hidden="true" tabindex="-1"></a>constant over the half-bin $0 &lt; h &lt; c_0$ and ask for the steady flux $J$ between $g(0) = 0$ and</span>
+<span id="cb2-166"><a href="#cb2-166" aria-hidden="true" tabindex="-1"></a>$g(c_0) = g_0$. With $J$ constant, $r g - k_2\,\mathrm{d}g/\mathrm{d}h = J$ integrates to</span>
+<span id="cb2-167"><a href="#cb2-167" aria-hidden="true" tabindex="-1"></a>$g(h) = (J/r)(1 - e^{r h/k_2})$, so</span>
+<span id="cb2-168"><a href="#cb2-168" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-169"><a href="#cb2-169" aria-hidden="true" tabindex="-1"></a>$$</span>
+<span id="cb2-170"><a href="#cb2-170" aria-hidden="true" tabindex="-1"></a>J = -\frac{k_2}{c_0}\, B(P)\, g_0, \qquad</span>
+<span id="cb2-171"><a href="#cb2-171" aria-hidden="true" tabindex="-1"></a>P = \frac{r\, c_0}{k_2}, \qquad B(x) = \frac{x}{e^x - 1}.</span>
+<span id="cb2-172"><a href="#cb2-172" aria-hidden="true" tabindex="-1"></a>$$ {#eq-sg}</span>
+<span id="cb2-173"><a href="#cb2-173" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-174"><a href="#cb2-174" aria-hidden="true" tabindex="-1"></a>This is the exponentially fitted flux of @scharfetter1969, written for an absorbing end. $B(0) = 1$,</span>
+<span id="cb2-175"><a href="#cb2-175" aria-hidden="true" tabindex="-1"></a>which gives the absorbing edge of pure diffusion, and $B$ falls to zero as $P \to \infty$, which</span>
+<span id="cb2-176"><a href="#cb2-176" aria-hidden="true" tabindex="-1"></a>shuts the edge. The mechanics uses @eq-sg as its edge-0 coefficient with the positive part of</span>
+<span id="cb2-177"><a href="#cb2-177" aria-hidden="true" tabindex="-1"></a>the growth rate at $h = 0$, which the transport hands it. Melt ($r &lt; 0$) stays with the</span>
+<span id="cb2-178"><a href="#cb2-178" aria-hidden="true" tabindex="-1"></a>transport, which moves area out through $h = 0$ at the melt rate.</span>
+<span id="cb2-179"><a href="#cb2-179" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-180"><a href="#cb2-180" aria-hidden="true" tabindex="-1"></a>The test this has to pass is the steady state of @toppaladoddi2015. With the growth law</span>
+<span id="cb2-181"><a href="#cb2-181" aria-hidden="true" tabindex="-1"></a>$r = \varepsilon/h - k_1$ of their test problem, $J = 0$ everywhere gives</span>
+<span id="cb2-182"><a href="#cb2-182" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-183"><a href="#cb2-183" aria-hidden="true" tabindex="-1"></a>$$</span>
+<span id="cb2-184"><a href="#cb2-184" aria-hidden="true" tabindex="-1"></a>g \propto h^{q} e^{-h/H}, \qquad q = \frac{\varepsilon}{k_2}, \quad H = \frac{k_2}{k_1},</span>
+<span id="cb2-185"><a href="#cb2-185" aria-hidden="true" tabindex="-1"></a>$$</span>
+<span id="cb2-186"><a href="#cb2-186" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-187"><a href="#cb2-187" aria-hidden="true" tabindex="-1"></a>with $q = 1.849$ and $H = 0.783$ m fitted to ICESat thicknesses. Since $q &gt; 1$, both $g$ and its</span>
+<span id="cb2-188"><a href="#cb2-188" aria-hidden="true" tabindex="-1"></a>slope vanish at $h = 0$ and nothing crosses the edge. The absorbing edge instead takes $g$ to be</span>
+<span id="cb2-189"><a href="#cb2-189" aria-hidden="true" tabindex="-1"></a>linear over the first half-bin and sends $k_2 g_0/c_0$ out per unit time: in 40 time units it</span>
+<span id="cb2-190"><a href="#cb2-190" aria-hidden="true" tabindex="-1"></a>opens about 6 % of the area. With @eq-sg, $r \to \infty$ at $h = 0$ gives $B = 0$, so the edge is</span>
+<span id="cb2-191"><a href="#cb2-191" aria-hidden="true" tabindex="-1"></a>closed, as the steady state requires.</span>
+<span id="cb2-192"><a href="#cb2-192" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-193"><a href="#cb2-193" aria-hidden="true" tabindex="-1"></a>In the dimensional model the fitted flux changes little. The edge stays open unless</span>
+<span id="cb2-194"><a href="#cb2-194" aria-hidden="true" tabindex="-1"></a>$P \gtrsim 1$, that is, unless ice at $h = 0$ grows faster than $k_2/c_0$. With</span>
+<span id="cb2-195"><a href="#cb2-195" aria-hidden="true" tabindex="-1"></a>$k_2 = 5.6 \times 10^{-8}$ m² s⁻¹ and $c_0 = 5$ mm that is about 1 m per day. Thin ice losing</span>
+<span id="cb2-196"><a href="#cb2-196" aria-hidden="true" tabindex="-1"></a>300 W m⁻² grows at $300/(\rho_i L_f) \approx 8.5$ cm per day, so $P \approx 0.09$ and $B \approx 0.96$.</span>
+<span id="cb2-197"><a href="#cb2-197" aria-hidden="true" tabindex="-1"></a>The mechanics still opens water, as the design intends; the fitted flux removes a leak that</span>
+<span id="cb2-198"><a href="#cb2-198" aria-hidden="true" tabindex="-1"></a>matters where growth near $h = 0$ is strong compared with the spreading, as in the test problem.</span>
+<span id="cb2-199"><a href="#cb2-199" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-200"><a href="#cb2-200" aria-hidden="true" tabindex="-1"></a><span class="fu">### How it is checked</span></span>
+<span id="cb2-201"><a href="#cb2-201" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-202"><a href="#cb2-202" aria-hidden="true" tabindex="-1"></a><span class="in">`tests/test_sea_ice_itd_transport.py`</span> runs two problems in units of $H_{eq} = 1.5$ m and the</span>
+<span id="cb2-203"><a href="#cb2-203" aria-hidden="true" tabindex="-1"></a>collision time, at 26 and 52 bins. Each must have an error below 0.05 at 26 bins and an error at</span>
+<span id="cb2-204"><a href="#cb2-204" aria-hidden="true" tabindex="-1"></a>least 1.5 times smaller at 52.</span>
+<span id="cb2-205"><a href="#cb2-205" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-206"><a href="#cb2-206" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**V2** is the analytic solution of @toppaladoddi2017 for uniform growth ($r = 0.4$) and uniform</span>
+<span id="cb2-207"><a href="#cb2-207" aria-hidden="true" tabindex="-1"></a>  melt ($r = -0.5$) with spreading, from $g = 4 h e^{-2h}$ to $t = 1$. In the melt case the area</span>
+<span id="cb2-208"><a href="#cb2-208" aria-hidden="true" tabindex="-1"></a>  opened must be within 5 % of the analytic loss.</span>
+<span id="cb2-209"><a href="#cb2-209" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**V1** is the steady state above, with $k_1 = 0.048$, $k_2 = 0.025$, $\varepsilon = q k_2$, run from</span>
+<span id="cb2-210"><a href="#cb2-210" aria-hidden="true" tabindex="-1"></a>  the steady state itself to $t = 40$ with $\Delta t = 0.01$. It checks that the steady state of</span>
+<span id="cb2-211"><a href="#cb2-211" aria-hidden="true" tabindex="-1"></a>  @toppaladoddi2015 is the discrete step's equilibrium, up to an error that falls with resolution,</span>
+<span id="cb2-212"><a href="#cb2-212" aria-hidden="true" tabindex="-1"></a>  and that less than 1 % of the area opens.</span>
+<span id="cb2-213"><a href="#cb2-213" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-214"><a href="#cb2-214" aria-hidden="true" tabindex="-1"></a>V1 starts from the steady state because the approach to it is slow. A drift $-k_1$ against</span>
+<span id="cb2-215"><a href="#cb2-215" aria-hidden="true" tabindex="-1"></a>diffusion $k_2$ relaxes at about $k_1^2/(4 k_2) \approx 0.023$ per time unit, so from any other start</span>
+<span id="cb2-216"><a href="#cb2-216" aria-hidden="true" tabindex="-1"></a>the exact solution is still far from steady at $t = 40$: a converged continuum solver started from</span>
+<span id="cb2-217"><a href="#cb2-217" aria-hidden="true" tabindex="-1"></a>$g = 4h e^{-2h}$ is 0.108 from the steady state at $t = 40$, 0.038 at $t = 80$ and 0.015 at $t = 120$.</span>
+<span id="cb2-218"><a href="#cb2-218" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-219"><a href="#cb2-219" aria-hidden="true" tabindex="-1"></a>The gate as it stands (commands in the design plan's Decision log, 2026-12-18):</span>
+<span id="cb2-220"><a href="#cb2-220" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-221"><a href="#cb2-221" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> test <span class="pp">|</span> 26 bins <span class="pp">|</span> 52 bins <span class="pp">|</span> gate <span class="pp">|</span></span>
+<span id="cb2-222"><a href="#cb2-222" aria-hidden="true" tabindex="-1"></a><span class="pp">|---|---|---|---|</span></span>
+<span id="cb2-223"><a href="#cb2-223" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> V2 growth, error <span class="pp">|</span> 0.0053 <span class="pp">|</span> 0.0008 <span class="pp">|</span> pass <span class="pp">|</span></span>
+<span id="cb2-224"><a href="#cb2-224" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> V2 melt, error <span class="pp">|</span> 0.0055 <span class="pp">|</span> 0.0019 <span class="pp">|</span> pass <span class="pp">|</span></span>
+<span id="cb2-225"><a href="#cb2-225" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> V2 melt, area opened (exact 0.2996) <span class="pp">|</span> 0.2997 <span class="pp">|</span> 0.3005 <span class="pp">|</span> pass <span class="pp">|</span></span>
+<span id="cb2-226"><a href="#cb2-226" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> V1 from the steady state, error at $t = 40$ <span class="pp">|</span> 0.0128 <span class="pp">|</span> 0.0036 <span class="pp">|</span> pass <span class="pp">|</span></span>
+<span id="cb2-227"><a href="#cb2-227" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> V1, area opened <span class="pp">|</span> 0 <span class="pp">|</span> 0 <span class="pp">|</span> pass <span class="pp">|</span></span>
+<span id="cb2-228"><a href="#cb2-228" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> V1, area opened with the absorbing edge instead of @eq-sg <span class="pp">|</span> 0.068 <span class="pp">|</span> 0.062 <span class="pp">|</span> fail <span class="pp">|</span></span>
+<span id="cb2-229"><a href="#cb2-229" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-230"><a href="#cb2-230" aria-hidden="true" tabindex="-1"></a><span class="in">`rebin`</span> moves ice 0 times in the V2 growth run, 7 and 23 times in the melt run, and in V1 about</span>
+<span id="cb2-231"><a href="#cb2-231" aria-hidden="true" tabindex="-1"></a>3 and 9 bins per step (see the limits below).</span>
+<span id="cb2-232"><a href="#cb2-232" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-233"><a href="#cb2-233" aria-hidden="true" tabindex="-1"></a><span class="fu">### Limits</span></span>
+<span id="cb2-234"><a href="#cb2-234" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-235"><a href="#cb2-235" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>The split between transport and mechanics is first order in time. At $h = 0$ the fitted flux</span>
+<span id="cb2-236"><a href="#cb2-236" aria-hidden="true" tabindex="-1"></a>  removes the split's error only when the growth rate there is constant over the first half-bin;</span>
+<span id="cb2-237"><a href="#cb2-237" aria-hidden="true" tabindex="-1"></a>  with finite growth the leftover is of order $\Delta t$.</span>
+<span id="cb2-238"><a href="#cb2-238" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>Where growth over one step is larger than a bin's width, the step is a remap, not a small move.</span>
+<span id="cb2-239"><a href="#cb2-239" aria-hidden="true" tabindex="-1"></a>  In V1 the thinnest bins grow by $\varepsilon \Delta t / h \approx 0.02$–$0.05$ $H_{eq}$ per step,</span>
+<span id="cb2-240"><a href="#cb2-240" aria-hidden="true" tabindex="-1"></a>  several bin widths, so their means leave their ranges and <span class="in">`rebin`</span> moves them every step. The converged</span>
+<span id="cb2-241"><a href="#cb2-241" aria-hidden="true" tabindex="-1"></a>  errors above show that this does no harm there; it means the time step, not the transport,</span>
+<span id="cb2-242"><a href="#cb2-242" aria-hidden="true" tabindex="-1"></a>  sets the accuracy for the thinnest ice.</span>
+<span id="cb2-243"><a href="#cb2-243" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>@eq-sg uses the growth rate of bin 0's mean thickness as the rate at $h = 0$. For a growth law</span>
+<span id="cb2-244"><a href="#cb2-244" aria-hidden="true" tabindex="-1"></a>  that grows like $1/h$ this underestimates it, so the fitted flux closes the edge less than the</span>
+<span id="cb2-245"><a href="#cb2-245" aria-hidden="true" tabindex="-1"></a>  continuum would; that errs on the side of more open water.</span>
+<span id="cb2-246"><a href="#cb2-246" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>The mean thickness staying in its bin (property 4) holds only to truncation error. <span class="in">`rebin`</span> is</span>
+<span id="cb2-247"><a href="#cb2-247" aria-hidden="true" tabindex="-1"></a>  kept as the backstop, and the tests count how often it moves ice.</span>
+<span id="cb2-248"><a href="#cb2-248" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-249"><a href="#cb2-249" aria-hidden="true" tabindex="-1"></a><span class="fu">## The surface of each bin</span></span>
+<span id="cb2-250"><a href="#cb2-250" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-251"><a href="#cb2-251" aria-hidden="true" tabindex="-1"></a>Ice and snow have no heat capacity (Semtner's zero-layer model). The temperature in a bin is</span>
+<span id="cb2-252"><a href="#cb2-252" aria-hidden="true" tabindex="-1"></a>linear from the freezing point $T_f$ at the base to the surface temperature $T_n$, and adjusts at</span>
+<span id="cb2-253"><a href="#cb2-253" aria-hidden="true" tabindex="-1"></a>once. So all the energy the ice stores is latent heat:</span>
+<span id="cb2-254"><a href="#cb2-254" aria-hidden="true" tabindex="-1"></a>$E = -L_f (\rho_i \sum_n v_n + \rho_s V_s)$, with liquid water at 0 °C as the zero. Bin $n$ has</span>
+<span id="cb2-255"><a href="#cb2-255" aria-hidden="true" tabindex="-1"></a>thickness $h_n = v_n / a_n$ and the snow depth $h_s = V_s/(1 - A)$ that all bins of a cell share,</span>
+<span id="cb2-256"><a href="#cb2-256" aria-hidden="true" tabindex="-1"></a>so its conductance is $K_n = 1/(h_n/k_i + h_s/k_s)$.</span>
+<span id="cb2-257"><a href="#cb2-257" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-258"><a href="#cb2-258" aria-hidden="true" tabindex="-1"></a>The surface balance of bin $n$ is linear in $T_n$:</span>
+<span id="cb2-259"><a href="#cb2-259" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-260"><a href="#cb2-260" aria-hidden="true" tabindex="-1"></a>$$</span>
+<span id="cb2-261"><a href="#cb2-261" aria-hidden="true" tabindex="-1"></a>S_n + R + D\,(T_{ref} - T_n) + Q + K_n (T_f - T_n) = M_n ,</span>
+<span id="cb2-262"><a href="#cb2-262" aria-hidden="true" tabindex="-1"></a>$$ {#eq-skin}</span>
+<span id="cb2-263"><a href="#cb2-263" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-264"><a href="#cb2-264" aria-hidden="true" tabindex="-1"></a>with $S_n$ its absorbed shortwave, $R + D(T_{ref} - T_n)$ the rest of the atmosphere's flux</span>
+<span id="cb2-265"><a href="#cb2-265" aria-hidden="true" tabindex="-1"></a>(next section), $Q = \rho_{liq} L_f s$ the latent heat of liquid snowfall $s$ freezing on the ice,</span>
+<span id="cb2-266"><a href="#cb2-266" aria-hidden="true" tabindex="-1"></a>and $M_n$ the melt flux, zero below the melting point $T_m$ (273.15 K, climt's</span>
+<span id="cb2-267"><a href="#cb2-267" aria-hidden="true" tabindex="-1"></a><span class="in">`freezing_temperature_of_liquid_phase`</span>). Below $T_m$ this gives</span>
+<span id="cb2-268"><a href="#cb2-268" aria-hidden="true" tabindex="-1"></a>$T_n = (S_n + R + D T_{ref} + Q + K_n T_f)/(D + K_n)$. Where that is above $T_m$, $T_n = T_m$ and</span>
+<span id="cb2-269"><a href="#cb2-269" aria-hidden="true" tabindex="-1"></a>the surplus $M_n$ melts snow first, then ice from the top. At the base,</span>
+<span id="cb2-270"><a href="#cb2-270" aria-hidden="true" tabindex="-1"></a>$\rho_i L_f\, \mathrm{d}v_n/\mathrm{d}t = a_n <span class="co">[</span><span class="ot">K_n (T_f - T_n) - F_B</span><span class="co">]</span>$, with $F_B$ the heat the</span>
+<span id="cb2-271"><a href="#cb2-271" aria-hidden="true" tabindex="-1"></a>ocean gives the ice. Because the balance is solved for $T_n$ in one step, the lag of the fluxes</span>
+<span id="cb2-272"><a href="#cb2-272" aria-hidden="true" tabindex="-1"></a>behind the surface temperature sets no limit on the time step.</span>
+<span id="cb2-273"><a href="#cb2-273" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-274"><a href="#cb2-274" aria-hidden="true" tabindex="-1"></a>The cost of dropping the heat capacity: in 2 m of ice, about</span>
+<span id="cb2-275"><a href="#cb2-275" aria-hidden="true" tabindex="-1"></a>$917 \times 2100 \times 2 \times 15 \approx 6 \times 10^7$ J m⁻² of sensible heat comes and goes</span>
+<span id="cb2-276"><a href="#cb2-276" aria-hidden="true" tabindex="-1"></a>over a year, the heat that melts about 0.2 m of ice. Melt then starts one to two weeks early.</span>
+<span id="cb2-277"><a href="#cb2-277" aria-hidden="true" tabindex="-1"></a>The linear profile is also poor in thick ice, which adjusts on $h^2/\kappa \approx 6$ weeks at</span>
+<span id="cb2-278"><a href="#cb2-278" aria-hidden="true" tabindex="-1"></a>2 m.</span>
+<span id="cb2-279"><a href="#cb2-279" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-280"><a href="#cb2-280" aria-hidden="true" tabindex="-1"></a>Snow falls on the ice wherever the lowest-level air is below <span class="in">`snowfall_temperature`</span> ($T_m$),</span>
+<span id="cb2-281"><a href="#cb2-281" aria-hidden="true" tabindex="-1"></a>as the convective plus stratiform precipitation. It arrives as liquid at 0 °C, since climt's</span>
+<span id="cb2-282"><a href="#cb2-282" aria-hidden="true" tabindex="-1"></a>condensation and convection release only the latent heat of vaporisation, and its freezing</span>
+<span id="cb2-283"><a href="#cb2-283" aria-hidden="true" tabindex="-1"></a>releases $L_f$ into the bins' balance. <span class="in">`SundqvistCondensation`</span> has an ice phase and releases $L_f$</span>
+<span id="cb2-284"><a href="#cb2-284" aria-hidden="true" tabindex="-1"></a>in the air. With <span class="in">`frozen_snowfall=True`</span> the ice reads its <span class="in">`snowfall_amount`</span> and</span>
+<span id="cb2-285"><a href="#cb2-285" aria-hidden="true" tabindex="-1"></a><span class="in">`precipitation_amount`</span> and takes that fraction of the stratiform rate as snow that arrives</span>
+<span id="cb2-286"><a href="#cb2-286" aria-hidden="true" tabindex="-1"></a>frozen, with no $L_f$ at the surface. A state that holds <span class="in">`snowfall_amount`</span> while the flag is off</span>
+<span id="cb2-287"><a href="#cb2-287" aria-hidden="true" tabindex="-1"></a>raises <span class="in">`ValueError`</span>, so that $L_f$ is never counted twice. Snow on open water goes to the ocean.</span>
+<span id="cb2-288"><a href="#cb2-288" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-289"><a href="#cb2-289" aria-hidden="true" tabindex="-1"></a><span class="fu">## Splitting the cell's fluxes</span></span>
+<span id="cb2-290"><a href="#cb2-290" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-291"><a href="#cb2-291" aria-hidden="true" tabindex="-1"></a>The atmosphere sees one surface per cell: one <span class="in">`surface_temperature`</span> and one set of albedos. Each</span>
+<span id="cb2-292"><a href="#cb2-292" aria-hidden="true" tabindex="-1"></a>step the ice splits the cell's net downward flux</span>
+<span id="cb2-293"><a href="#cb2-293" aria-hidden="true" tabindex="-1"></a>$\bar F = SW_\downarrow - SW_\uparrow + LW_\downarrow - LW_\uparrow - SH - LH$ over open water</span>
+<span id="cb2-294"><a href="#cb2-294" aria-hidden="true" tabindex="-1"></a>($k = 0$, fraction $A$, the ocean's temperature $T_1$) and the bins ($k = n$, fraction $a_n$).</span>
+<span id="cb2-295"><a href="#cb2-295" aria-hidden="true" tabindex="-1"></a>The shortwave is shared by each surface's own albedo $\alpha_k$,</span>
+<span id="cb2-296"><a href="#cb2-296" aria-hidden="true" tabindex="-1"></a>$S_k = S (1 - \alpha_k)/(1 - \bar\alpha)$, with $S = SW_\downarrow - SW_\uparrow$ and</span>
+<span id="cb2-297"><a href="#cb2-297" aria-hidden="true" tabindex="-1"></a>$\bar\alpha = \sum_k f_k \alpha_k$, so dark open water and thin ice absorb more than snowy ice and</span>
+<span id="cb2-298"><a href="#cb2-298" aria-hidden="true" tabindex="-1"></a>$\sum_k f_k S_k = S$ exactly. The rest, $R = \bar F - S$, is linearised in surface temperature:</span>
+<span id="cb2-299"><a href="#cb2-299" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-300"><a href="#cb2-300" aria-hidden="true" tabindex="-1"></a>$$</span>
+<span id="cb2-301"><a href="#cb2-301" aria-hidden="true" tabindex="-1"></a>F_k = S_k + R + D\,(T_{ref} - T_k), \qquad</span>
+<span id="cb2-302"><a href="#cb2-302" aria-hidden="true" tabindex="-1"></a>D = 4\sigma T_{ref}^3 + \rho_a c_p C |U| + \rho_a L_v C |U| \frac{\partial q_{sat}}{\partial T} ,</span>
+<span id="cb2-303"><a href="#cb2-303" aria-hidden="true" tabindex="-1"></a>$$ {#eq-split}</span>
+<span id="cb2-304"><a href="#cb2-304" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-305"><a href="#cb2-305" aria-hidden="true" tabindex="-1"></a>where $T_{ref}$ is the cell's <span class="in">`surface_temperature`</span> that the atmosphere's fluxes came from. In</span>
+<span id="cb2-306"><a href="#cb2-306" aria-hidden="true" tabindex="-1"></a>words, a surface colder than $T_{ref}$ loses less longwave and turbulent heat than the cell mean,</span>
+<span id="cb2-307"><a href="#cb2-307" aria-hidden="true" tabindex="-1"></a>by $D$ per kelvin. Summing over the surfaces,</span>
+<span id="cb2-308"><a href="#cb2-308" aria-hidden="true" tabindex="-1"></a>$\sum_k f_k F_k = \bar F + D (T_{ref} - \bar T)$, with $\bar T = \sum_k f_k T_k$. The surfaces</span>
+<span id="cb2-309"><a href="#cb2-309" aria-hidden="true" tabindex="-1"></a>together take $D(T_{ref} - \bar T)$ more than the atmosphere gave. This closure term is taken</span>
+<span id="cb2-310"><a href="#cb2-310" aria-hidden="true" tabindex="-1"></a>from the heat passed to the ocean and reported as <span class="in">`sea_ice_closure_heat_flux`</span>.</span>
+<span id="cb2-311"><a href="#cb2-311" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-312"><a href="#cb2-312" aria-hidden="true" tabindex="-1"></a>The ice hands the area mean $\bar T$ back to the atmosphere as <span class="in">`surface_temperature`</span>. The next</span>
+<span id="cb2-313"><a href="#cb2-313" aria-hidden="true" tabindex="-1"></a>step's $T_{ref}$ is then $\bar T$, and the closure telescopes: over many steps with a constant</span>
+<span id="cb2-314"><a href="#cb2-314" aria-hidden="true" tabindex="-1"></a>$D$ its sum is $D$ times the first $T_{ref}$ less the last $\bar T$. The design first returned the</span>
+<span id="cb2-315"><a href="#cb2-315" aria-hidden="true" tabindex="-1"></a>radiative mean $(\sum_k f_k T_k^4)^{1/4}$, which is warmer than $\bar T$; since the turbulent</span>
+<span id="cb2-316"><a href="#cb2-316" aria-hidden="true" tabindex="-1"></a>fluxes use the same temperature, the closure would then carry a systematic part</span>
+<span id="cb2-317"><a href="#cb2-317" aria-hidden="true" tabindex="-1"></a>$D (T_{rad} - \bar T)$, about 20 W m⁻² in a half-covered cell with a 30 K contrast, put into the</span>
+<span id="cb2-318"><a href="#cb2-318" aria-hidden="true" tabindex="-1"></a>ocean every step. The area mean has its own cost: the atmosphere's upward longwave is too small</span>
+<span id="cb2-319"><a href="#cb2-319" aria-hidden="true" tabindex="-1"></a>by $\sigma (\sum_k f_k T_k^4 - \bar T^4) \approx 6 \sigma \bar T^2 \operatorname{Var}(T)$, about</span>
+<span id="cb2-320"><a href="#cb2-320" aria-hidden="true" tabindex="-1"></a>1 W m⁻² with 5 % leads and 5 W m⁻² in the half-covered extreme.</span>
+<span id="cb2-321"><a href="#cb2-321" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-322"><a href="#cb2-322" aria-hidden="true" tabindex="-1"></a>The albedos the ice writes are the area means of the visible and the near-infrared albedo of</span>
+<span id="cb2-323"><a href="#cb2-323" aria-hidden="true" tabindex="-1"></a>open water (0.07) and each bin, in RRTMG's shortwave and near-infrared pair. Bare ice has</span>
+<span id="cb2-324"><a href="#cb2-324" aria-hidden="true" tabindex="-1"></a>$\alpha = \alpha_{max} - (\alpha_{max} - 0.07)\, e^{-h/0.3\,\mathrm{m}}$, with $\alpha_{max} = 0.65$</span>
+<span id="cb2-325"><a href="#cb2-325" aria-hidden="true" tabindex="-1"></a>(visible) and 0.31 (near infrared), from Bhatnagar et al. (2026). Snow has 0.95 and 0.56, and</span>
+<span id="cb2-326"><a href="#cb2-326" aria-hidden="true" tabindex="-1"></a>covers a fraction $\min(1, h_s/0.05\,\mathrm{m})$ of the ice.</span>
+<span id="cb2-327"><a href="#cb2-327" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-328"><a href="#cb2-328" aria-hidden="true" tabindex="-1"></a>The energy closes every step in every sea cell:</span>
+<span id="cb2-329"><a href="#cb2-329" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-330"><a href="#cb2-330" aria-hidden="true" tabindex="-1"></a>$$</span>
+<span id="cb2-331"><a href="#cb2-331" aria-hidden="true" tabindex="-1"></a>\bar F + H_{precip} = \frac{E_{new} - E_{old}}{\Delta t} + H_{ocean} ,</span>
+<span id="cb2-332"><a href="#cb2-332" aria-hidden="true" tabindex="-1"></a>$$ {#eq-budget}</span>
+<span id="cb2-333"><a href="#cb2-333" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-334"><a href="#cb2-334" aria-hidden="true" tabindex="-1"></a>where $H_{precip} = -\rho_{liq} L_f s_{frozen}$ is the enthalpy of snow that arrives frozen and</span>
+<span id="cb2-335"><a href="#cb2-335" aria-hidden="true" tabindex="-1"></a>$H_{ocean}$ is <span class="in">`heat_flux_into_surface_below`</span>. The residual is <span class="in">`sea_ice_energy_residual`</span>; it is</span>
+<span id="cb2-336"><a href="#cb2-336" aria-hidden="true" tabindex="-1"></a>zero to round-off (below $10^{-6}$ W m⁻² in the tests).</span>
+<span id="cb2-337"><a href="#cb2-337" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-338"><a href="#cb2-338" aria-hidden="true" tabindex="-1"></a><span class="fu">## The ocean below: basal heat and frazil</span></span>
+<span id="cb2-339"><a href="#cb2-339" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-340"><a href="#cb2-340" aria-hidden="true" tabindex="-1"></a>The ice reads the ocean's first-layer temperature $T_1$ as <span class="in">`sea_surface_temperature`</span>. The ocean</span>
+<span id="cb2-341"><a href="#cb2-341" aria-hidden="true" tabindex="-1"></a>heats the ice from below at</span>
+<span id="cb2-342"><a href="#cb2-342" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-343"><a href="#cb2-343" aria-hidden="true" tabindex="-1"></a>$$</span>
+<span id="cb2-344"><a href="#cb2-344" aria-hidden="true" tabindex="-1"></a>F_B = \min\left(c\, \rho_w c_w\, u_* (T_1 - T_f)^+,\;</span>
+<span id="cb2-345"><a href="#cb2-345" aria-hidden="true" tabindex="-1"></a>               \frac{\rho_w c_w H_1 (T_1 - T_f)^+}{\Delta t_c}\right), \qquad</span>
+<span id="cb2-346"><a href="#cb2-346" aria-hidden="true" tabindex="-1"></a>u_* = \max\left(5 \times 10^{-4}\ \mathrm{m\,s^{-1}}, \sqrt{|\tau|/\rho_w}\right),</span>
+<span id="cb2-347"><a href="#cb2-347" aria-hidden="true" tabindex="-1"></a>$$ {#eq-basal}</span>
+<span id="cb2-348"><a href="#cb2-348" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-349"><a href="#cb2-349" aria-hidden="true" tabindex="-1"></a>with $c = 0.0057$, $H_1$ the mixed-layer depth and $\Delta t_c$ the ocean's coupling interval.</span>
+<span id="cb2-350"><a href="#cb2-350" aria-hidden="true" tabindex="-1"></a>Under a wind stress of 0.1 Pa ($u_* \approx 1$ cm s⁻¹), water 0.1 K above freezing gives the ice</span>
+<span id="cb2-351"><a href="#cb2-351" aria-hidden="true" tabindex="-1"></a>about 23 W m⁻². $T_1$ stays fixed over the ocean's window while the ice steps several times in</span>
+<span id="cb2-352"><a href="#cb2-352" aria-hidden="true" tabindex="-1"></a>it, so the cap keeps the ice from drawing more than the heat above freezing in one window.</span>
+<span id="cb2-353"><a href="#cb2-353" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-354"><a href="#cb2-354" aria-hidden="true" tabindex="-1"></a>The heat the ice passes to the ocean, <span class="in">`heat_flux_into_surface_below`</span>, is a mean over its step:</span>
+<span id="cb2-355"><a href="#cb2-355" aria-hidden="true" tabindex="-1"></a>the open water's share $A F_0$, less the basal flux $(1 - A) F_B$, plus any melt energy the ice</span>
+<span id="cb2-356"><a href="#cb2-356" aria-hidden="true" tabindex="-1"></a>had no ice left to spend on, less the closure term, less the latent heat that melts frozen snow</span>
+<span id="cb2-357"><a href="#cb2-357" aria-hidden="true" tabindex="-1"></a>falling into open water and any snow left with no ice under it.</span>
+<span id="cb2-358"><a href="#cb2-358" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-359"><a href="#cb2-359" aria-hidden="true" tabindex="-1"></a>New ice forms in <span class="in">`adjust_below`</span>, which <span class="in">`CoupledSurface`</span> calls right after each ocean step. A layer</span>
+<span id="cb2-360"><a href="#cb2-360" aria-hidden="true" tabindex="-1"></a>below the freezing point holds a deficit</span>
+<span id="cb2-361"><a href="#cb2-361" aria-hidden="true" tabindex="-1"></a>$E = \rho_w c_w <span class="co">[</span><span class="ot">H_1 (T_f - T_1)^+ + H_2 (T_f - T_2)^+</span><span class="co">]</span>$, which becomes a volume</span>
+<span id="cb2-362"><a href="#cb2-362" aria-hidden="true" tabindex="-1"></a>$\Delta V = E/(\rho_i L_f)$ of ice. It is placed as new area at thickness $h_{new} = 0.10$ m taken</span>
+<span id="cb2-363"><a href="#cb2-363" aria-hidden="true" tabindex="-1"></a>from open water, and what open water cannot hold thickens the thinnest ice. Both layers are set</span>
+<span id="cb2-364"><a href="#cb2-364" aria-hidden="true" tabindex="-1"></a>back to $T_f$. A 50 m layer 0.01 K below freezing makes 6.7 mm of ice. The exchange is exact:</span>
+<span id="cb2-365"><a href="#cb2-365" aria-hidden="true" tabindex="-1"></a><span class="in">`adjust_below`</span> raises if $\rho_w c_w (H_1 \Delta T_1 + H_2 \Delta T_2)$ and</span>
+<span id="cb2-366"><a href="#cb2-366" aria-hidden="true" tabindex="-1"></a>$\rho_i L_f \Delta V$ differ by more than $10^{-6}$ J m⁻² in any cell. There is no freezing floor</span>
+<span id="cb2-367"><a href="#cb2-367" aria-hidden="true" tabindex="-1"></a>in the ocean: frazil takes that heat. There is no frazil diagnostic either. Frazil happens once</span>
+<span id="cb2-368"><a href="#cb2-368" aria-hidden="true" tabindex="-1"></a>per ocean step while the ice reports every call, so a per-call flux would be wrong in any mean;</span>
+<span id="cb2-369"><a href="#cb2-369" aria-hidden="true" tabindex="-1"></a>the new ice shows in the ice fields.</span>
+<span id="cb2-370"><a href="#cb2-370" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-371"><a href="#cb2-371" aria-hidden="true" tabindex="-1"></a><span class="fu">## Using it over an ocean</span></span>
+<span id="cb2-372"><a href="#cb2-372" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-373"><a href="#cb2-373" aria-hidden="true" tabindex="-1"></a>The ice is the upper surface of a stack. It steps every call; the ocean under it steps at its own</span>
+<span id="cb2-374"><a href="#cb2-374" aria-hidden="true" tabindex="-1"></a>interval, a multiple of the ice's.</span>
+<span id="cb2-375"><a href="#cb2-375" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-376"><a href="#cb2-376" aria-hidden="true" tabindex="-1"></a><span class="in">``` python</span></span>
+<span id="cb2-377"><a href="#cb2-377" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> datetime <span class="im">import</span> timedelta</span>
+<span id="cb2-378"><a href="#cb2-378" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-379"><a href="#cb2-379" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> climt <span class="im">import</span> (CodronOcean, CoupledSurface, Surface, ThicknessDistributionSeaIce,</span>
+<span id="cb2-380"><a href="#cb2-380" aria-hidden="true" tabindex="-1"></a>                   initial_sea_ice_state)</span>
+<span id="cb2-381"><a href="#cb2-381" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-382"><a href="#cb2-382" aria-hidden="true" tabindex="-1"></a>ocean <span class="op">=</span> CodronOcean(minimum_temperature<span class="op">=</span><span class="va">None</span>)</span>
+<span id="cb2-383"><a href="#cb2-383" aria-hidden="true" tabindex="-1"></a>ice <span class="op">=</span> ThicknessDistributionSeaIce(coupling_interval<span class="op">=</span><span class="fl">3600.0</span>)</span>
+<span id="cb2-384"><a href="#cb2-384" aria-hidden="true" tabindex="-1"></a>surface <span class="op">=</span> CoupledSurface([</span>
+<span id="cb2-385"><a href="#cb2-385" aria-hidden="true" tabindex="-1"></a>    Surface(ocean, <span class="st">"sea"</span>, interval<span class="op">=</span>timedelta(hours<span class="op">=</span><span class="dv">1</span>), name<span class="op">=</span><span class="st">"ocean"</span>),</span>
+<span id="cb2-386"><a href="#cb2-386" aria-hidden="true" tabindex="-1"></a>    Surface(ice, <span class="st">"sea"</span>, over<span class="op">=</span><span class="st">"ocean"</span>),</span>
+<span id="cb2-387"><a href="#cb2-387" aria-hidden="true" tabindex="-1"></a>    land, land_ice])          <span class="co"># land and land_ice as on the Codron ocean page</span></span>
+<span id="cb2-388"><a href="#cb2-388" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-389"><a href="#cb2-389" aria-hidden="true" tabindex="-1"></a><span class="co"># A start from an ocean-only run: ice-free sea, the ocean's SST kept as sea_surface_temperature.</span></span>
+<span id="cb2-390"><a href="#cb2-390" aria-hidden="true" tabindex="-1"></a>state.update({name: field <span class="cf">for</span> name, field <span class="kw">in</span> initial_sea_ice_state(state).items()</span>
+<span id="cb2-391"><a href="#cb2-391" aria-hidden="true" tabindex="-1"></a>              <span class="cf">if</span> name <span class="kw">not</span> <span class="kw">in</span> state})</span>
+<span id="cb2-392"><a href="#cb2-392" aria-hidden="true" tabindex="-1"></a>state.update(surface.prime(state, recompute<span class="op">=</span><span class="va">True</span>))</span>
+<span id="cb2-393"><a href="#cb2-393" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb2-394"><a href="#cb2-394" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-395"><a href="#cb2-395" aria-hidden="true" tabindex="-1"></a>The stack keeps the ocean's own <span class="in">`surface_temperature`</span> in the state as <span class="in">`sea_surface_temperature`</span>,</span>
+<span id="cb2-396"><a href="#cb2-396" aria-hidden="true" tabindex="-1"></a>and the cell's <span class="in">`surface_temperature`</span> is the ice's $\bar T$. Since the ice passes no stress down,</span>
+<span id="cb2-397"><a href="#cb2-397" aria-hidden="true" tabindex="-1"></a>the ocean under it gets the atmosphere's stress. Nothing checks that the two agree, so keep them</span>
+<span id="cb2-398"><a href="#cb2-398" aria-hidden="true" tabindex="-1"></a>consistent:</span>
+<span id="cb2-399"><a href="#cb2-399" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-400"><a href="#cb2-400" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>the ice's <span class="in">`mixed_layer_depth`</span>, <span class="in">`deep_layer_depth`</span>, <span class="in">`sea_water_density`</span> and</span>
+<span id="cb2-401"><a href="#cb2-401" aria-hidden="true" tabindex="-1"></a>  <span class="in">`sea_water_heat_capacity`</span> must equal the ocean's (50 m, 150 m, and by default both read</span>
+<span id="cb2-402"><a href="#cb2-402" aria-hidden="true" tabindex="-1"></a>  climt's <span class="in">`density_of_sea_water`</span>, 1026 kg m⁻³, and <span class="in">`heat_capacity_of_sea_water`</span>,</span>
+<span id="cb2-403"><a href="#cb2-403" aria-hidden="true" tabindex="-1"></a>  3991.87 J kg⁻¹ K⁻¹). With other values frazil and the basal cap use the wrong</span>
+<span id="cb2-404"><a href="#cb2-404" aria-hidden="true" tabindex="-1"></a>  heat content. <span class="in">`sea_ice_energy_residual`</span> does not see this; only a budget of the whole column</span>
+<span id="cb2-405"><a href="#cb2-405" aria-hidden="true" tabindex="-1"></a>  does;</span>
+<span id="cb2-406"><a href="#cb2-406" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`coupling_interval`</span> must equal the ocean's <span class="in">`Surface`</span> interval, in seconds;</span>
+<span id="cb2-407"><a href="#cb2-407" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>the ocean needs <span class="in">`minimum_temperature=None`</span>;</span>
+<span id="cb2-408"><a href="#cb2-408" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`CodronOcean`</span> in a single column must be a slab:</span>
+<span id="cb2-409"><a href="#cb2-409" aria-hidden="true" tabindex="-1"></a>  <span class="in">`CodronOcean(ekman=False, gent_mcwilliams=False, diffusion=False, minimum_temperature=None)`</span>;</span>
+<span id="cb2-410"><a href="#cb2-410" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>with <span class="in">`SundqvistCondensation`</span> (<span class="in">`--clouds sundqvist`</span> or <span class="in">`grundner`</span>), use</span>
+<span id="cb2-411"><a href="#cb2-411" aria-hidden="true" tabindex="-1"></a>  <span class="in">`frozen_snowfall=True`</span>.</span>
+<span id="cb2-412"><a href="#cb2-412" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-413"><a href="#cb2-413" aria-hidden="true" tabindex="-1"></a>Any field of <span class="in">`SeaIceParameters`</span> can be set by name, for example</span>
+<span id="cb2-414"><a href="#cb2-414" aria-hidden="true" tabindex="-1"></a><span class="in">`ThicknessDistributionSeaIce(frazil_thickness=0.15)`</span>. The bins default to <span class="in">`sinh_bins()`</span>.</span>
+<span id="cb2-415"><a href="#cb2-415" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-416"><a href="#cb2-416" aria-hidden="true" tabindex="-1"></a><span class="fu">## Parameters</span></span>
+<span id="cb2-417"><a href="#cb2-417" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-418"><a href="#cb2-418" aria-hidden="true" tabindex="-1"></a>The physical constants are not set by the sea ice: each defaults to climt's constant registry</span>
+<span id="cb2-419"><a href="#cb2-419" aria-hidden="true" tabindex="-1"></a>(<span class="in">`climt.list_available_constants()`</span>), read when the parameters are created, so</span>
+<span id="cb2-420"><a href="#cb2-420" aria-hidden="true" tabindex="-1"></a><span class="in">`sympl.set_constant(name, value, units)`</span> before building the component changes it for every</span>
+<span id="cb2-421"><a href="#cb2-421" aria-hidden="true" tabindex="-1"></a>model that uses it. Scheme parameters have their own defaults.</span>
+<span id="cb2-422"><a href="#cb2-422" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-423"><a href="#cb2-423" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> parameter <span class="pp">|</span> default: registry constant, value <span class="pp">|</span> source of the value <span class="pp">|</span></span>
+<span id="cb2-424"><a href="#cb2-424" aria-hidden="true" tabindex="-1"></a><span class="pp">|---|---|---|</span></span>
+<span id="cb2-425"><a href="#cb2-425" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`freezing_temperature`</span> <span class="pp">|</span> <span class="in">`freezing_temperature_of_sea_water`</span>, 271.35 K <span class="pp">|</span> Bhatnagar et al. (2026) <span class="pp">|</span></span>
+<span id="cb2-426"><a href="#cb2-426" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`melting_temperature`</span> <span class="pp">|</span> <span class="in">`freezing_temperature_of_liquid_phase`</span>, 273.15 K <span class="pp">|</span> pure water <span class="pp">|</span></span>
+<span id="cb2-427"><a href="#cb2-427" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`ice_density`</span> <span class="pp">|</span> <span class="in">`density_of_solid_phase_as_ice`</span>, 916.7 kg m⁻³ <span class="pp">|</span> sympl's ice <span class="pp">|</span></span>
+<span id="cb2-428"><a href="#cb2-428" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`snow_density`</span> <span class="pp">|</span> <span class="in">`density_of_snow_on_sea_ice`</span>, 300 kg m⁻³ <span class="pp">|</span> Generic-PCM <span class="pp">|</span></span>
+<span id="cb2-429"><a href="#cb2-429" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`sea_water_density`</span> <span class="pp">|</span> <span class="in">`density_of_sea_water`</span>, 1026 kg m⁻³ <span class="pp">|</span> Generic-PCM, as <span class="in">`CodronOcean`</span> <span class="pp">|</span></span>
+<span id="cb2-430"><a href="#cb2-430" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`liquid_water_density`</span> <span class="pp">|</span> <span class="in">`density_of_liquid_water`</span>, 1000 kg m⁻³ <span class="pp">|</span> sympl <span class="pp">|</span></span>
+<span id="cb2-431"><a href="#cb2-431" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`sea_water_heat_capacity`</span> <span class="pp">|</span> <span class="in">`heat_capacity_of_sea_water`</span>, 3991.87 J kg⁻¹ K⁻¹ <span class="pp">|</span> TEOS-10's $c_{p0}$, as <span class="in">`CodronOcean`</span> <span class="pp">|</span></span>
+<span id="cb2-432"><a href="#cb2-432" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`ice_conductivity`</span> <span class="pp">|</span> <span class="in">`thermal_conductivity_of_solid_phase_as_ice`</span>, 2.22 W m⁻¹ K⁻¹ <span class="pp">|</span> sympl's ice <span class="pp">|</span></span>
+<span id="cb2-433"><a href="#cb2-433" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`snow_conductivity`</span> <span class="pp">|</span> <span class="in">`thermal_conductivity_of_snow_on_sea_ice`</span>, 0.31 W m⁻¹ K⁻¹ <span class="pp">|</span> Generic-PCM <span class="pp">|</span></span>
+<span id="cb2-434"><a href="#cb2-434" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`latent_heat_of_fusion`</span> <span class="pp">|</span> <span class="in">`latent_heat_of_fusion`</span>, 3.3355 × 10⁵ J kg⁻¹ <span class="pp">|</span> sympl <span class="pp">|</span></span>
+<span id="cb2-435"><a href="#cb2-435" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`snowfall_temperature`</span> <span class="pp">|</span> <span class="in">`melting_temperature`</span> <span class="pp">|</span> <span class="pp">|</span></span>
+<span id="cb2-436"><a href="#cb2-436" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-437"><a href="#cb2-437" aria-hidden="true" tabindex="-1"></a>Snow on sea ice is a wind-packed snowpack, so it has its own two constants</span>
+<span id="cb2-438"><a href="#cb2-438" aria-hidden="true" tabindex="-1"></a>(<span class="in">`density_of_snow_on_sea_ice`</span>, <span class="in">`thermal_conductivity_of_snow_on_sea_ice`</span>), distinct from the</span>
+<span id="cb2-439"><a href="#cb2-439" aria-hidden="true" tabindex="-1"></a>registry's fresh snow (<span class="in">`density_of_solid_phase_as_snow`</span>, 100 kg m⁻³, and</span>
+<span id="cb2-440"><a href="#cb2-440" aria-hidden="true" tabindex="-1"></a><span class="in">`thermal_conductivity_of_solid_phase_as_snow`</span>, 0.2 W m⁻¹ K⁻¹) that <span class="in">`LandIceSurface`</span> uses.</span>
+<span id="cb2-441"><a href="#cb2-441" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-442"><a href="#cb2-442" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> scheme parameter <span class="pp">|</span> default <span class="pp">|</span> source <span class="pp">|</span></span>
+<span id="cb2-443"><a href="#cb2-443" aria-hidden="true" tabindex="-1"></a><span class="pp">|---|---|---|</span></span>
+<span id="cb2-444"><a href="#cb2-444" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`bulk_coefficient`</span> <span class="pp">|</span> 0.0011 <span class="pp">|</span> the stack's bulk formula (for $D$, whose latent part uses climt's <span class="in">`latent_heat_of_condensation`</span>, as the fluxes the ice is given) <span class="pp">|</span></span>
+<span id="cb2-445"><a href="#cb2-445" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`thickness_diffusivity`</span> ($k_2$) <span class="pp">|</span> 5.625 × 10⁻⁸ m² s⁻¹ <span class="pp">|</span> @toppaladoddi2023, $t_R = 10^6$ s <span class="pp">|</span></span>
+<span id="cb2-446"><a href="#cb2-446" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`frazil_thickness`</span> ($h_{new}$) <span class="pp">|</span> 0.10 m <span class="pp">|</span> @toppaladoddi2023 ($H_c$) <span class="pp">|</span></span>
+<span id="cb2-447"><a href="#cb2-447" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`ice_ocean_heat_transfer`</span> ($c$) <span class="pp">|</span> 0.0057 <span class="pp">|</span> Generic-PCM <span class="pp">|</span></span>
+<span id="cb2-448"><a href="#cb2-448" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`minimum_friction_velocity`</span> <span class="pp">|</span> 5 × 10⁻⁴ m s⁻¹ <span class="pp">|</span> Generic-PCM <span class="pp">|</span></span>
+<span id="cb2-449"><a href="#cb2-449" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`mixed_layer_depth`</span>, <span class="in">`deep_layer_depth`</span> <span class="pp">|</span> 50 m, 150 m <span class="pp">|</span> as <span class="in">`CodronOcean`</span> <span class="pp">|</span></span>
+<span id="cb2-450"><a href="#cb2-450" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`open_water_albedo`</span> <span class="pp">|</span> 0.07 <span class="pp">|</span> Bhatnagar et al. (2026) <span class="pp">|</span></span>
+<span id="cb2-451"><a href="#cb2-451" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`bare_ice_albedo_visible`</span>, <span class="in">`bare_ice_albedo_near_infrared`</span> <span class="pp">|</span> 0.65, 0.31 <span class="pp">|</span> Bhatnagar et al. (2026) <span class="pp">|</span></span>
+<span id="cb2-452"><a href="#cb2-452" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`ice_albedo_thickness_scale`</span> <span class="pp">|</span> 0.3 m <span class="pp">|</span> Bhatnagar et al. (2026) <span class="pp">|</span></span>
+<span id="cb2-453"><a href="#cb2-453" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`snow_albedo_visible`</span>, <span class="in">`snow_albedo_near_infrared`</span> <span class="pp">|</span> 0.95, 0.56 <span class="pp">|</span> Generic-PCM's spectral rule, 5778 K Planck weights <span class="pp">|</span></span>
+<span id="cb2-454"><a href="#cb2-454" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`snow_cover_depth`</span> <span class="pp">|</span> 0.05 m <span class="pp">|</span> Generic-PCM <span class="pp">|</span></span>
+<span id="cb2-455"><a href="#cb2-455" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`visible_fraction`</span> <span class="pp">|</span> 0.49 <span class="pp">|</span> the same Planck weights <span class="pp">|</span></span>
+<span id="cb2-456"><a href="#cb2-456" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`minimum_thickness`</span>, <span class="in">`minimum_area`</span> <span class="pp">|</span> 1 mm, 10⁻¹² <span class="pp">|</span> numerical: a bin thinner than 1 mm, or smaller in area, melts out <span class="pp">|</span></span>
+<span id="cb2-457"><a href="#cb2-457" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`albedo_scheme`</span> <span class="pp">|</span> <span class="in">`"b26"`</span> <span class="pp">|</span> <span class="in">`"tmw23"`</span>: the tanh form of @toppaladoddi2023 <span class="pp">|</span></span>
+<span id="cb2-458"><a href="#cb2-458" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-459"><a href="#cb2-459" aria-hidden="true" tabindex="-1"></a><span class="fu">## What stage 1 leaves out</span></span>
+<span id="cb2-460"><a href="#cb2-460" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-461"><a href="#cb2-461" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**Drift.** Ice does not move between cells, and convergence does not ridge it. Stage 2 adds</span>
+<span id="cb2-462"><a href="#cb2-462" aria-hidden="true" tabindex="-1"></a>  both.</span>
+<span id="cb2-463"><a href="#cb2-463" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**Heat capacity** of ice and snow; the cost is above.</span>
+<span id="cb2-464"><a href="#cb2-464" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**More than one snow depth.** All bins of a cell share one.</span>
+<span id="cb2-465"><a href="#cb2-465" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**Snow-ice.** Snow never turns into ice, even when its weight pushes the ice below the</span>
+<span id="cb2-466"><a href="#cb2-466" aria-hidden="true" tabindex="-1"></a>  waterline.</span>
+<span id="cb2-467"><a href="#cb2-467" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**Light through the ice.** All the shortwave the ice absorbs heats its surface.</span>
+<span id="cb2-468"><a href="#cb2-468" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**Freshwater and stress.** The ice reports neither, so the ocean under it gets no freshwater</span>
+<span id="cb2-469"><a href="#cb2-469" aria-hidden="true" tabindex="-1"></a>  from melt or growth and the atmosphere's stress.</span>
+<span id="cb2-470"><a href="#cb2-470" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**The literal mechanics.** <span class="in">`mechanics="toppaladoddi2023"`</span> adds the thinning $k_1$ and an export</span>
+<span id="cb2-471"><a href="#cb2-471" aria-hidden="true" tabindex="-1"></a>  of 10 % of the ice per year to the growth rates, as in @toppaladoddi2017. It removes ice volume</span>
+<span id="cb2-472"><a href="#cb2-472" aria-hidden="true" tabindex="-1"></a>  without its latent heat, about 22 W m⁻² of ice-covered area from $k_1$ alone, so it does not</span>
+<span id="cb2-473"><a href="#cb2-473" aria-hidden="true" tabindex="-1"></a>  conserve energy. The heat it removes is reported as <span class="in">`sea_ice_mechanical_volume_loss_heat_flux`</span></span>
+<span id="cb2-474"><a href="#cb2-474" aria-hidden="true" tabindex="-1"></a>  and counted in <span class="in">`sea_ice_energy_residual`</span>, which still closes, but the ocean does not pay it. It</span>
+<span id="cb2-475"><a href="#cb2-475" aria-hidden="true" tabindex="-1"></a>  exists to reproduce @toppaladoddi2017 only.</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
+</div></div></div></div></div>
+</div> <!-- /content -->
+
+
+
+
+</body></html>

@@ -159,7 +159,7 @@ def precipitation_rate(state, timestep):
     """Total precipitation, mm day^-1: convective plus grid-scale.
 
     ``EmanuelConvectionPython`` reports ``convective_precipitation_rate``
-    already in mm day^-1. ``GridScaleCondensation`` reports
+    already in mm day^-1. ``HuangCondensation`` reports
     ``precipitation_amount`` in kg m^-2 accumulated over the step it was
     called with, so it needs the timestep to become a rate. Either may be
     absent; a page with neither gets 0.0.

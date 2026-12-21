@@ -80,7 +80,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="../site_libs/quarto-html/quarto-syntax-highlighting-40cd9bb16e81c53a65da4d2a95e5b683.css" rel="stylesheet" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-292375ed67d780c217b0233d165e2a8c.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-e2ed4cb165f6bbf640285a7122d6d658.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
 <script src="../site_libs/quarto-contrib/live-runtime/live-runtime.js" type="module"></script>
 <link href="../site_libs/quarto-contrib/live-runtime/live-runtime.css" rel="stylesheet">
 <script id="quarto-search-options" type="application/json">{
@@ -428,7 +428,7 @@ eyJhdHRyIjp7ImVkaXQiOnRydWUsImV2YWwiOnRydWV9LCJjb2RlIjoidGVuZGVuY2llcywgZGlhZ25v
 <p>The left panel is the classic satellite picture, and the gray Planck curves are what make it legible: they are what the OLR <em>would</em> be if the atmosphere radiated as a blackbody at 300, 280, … 200 K. The blue spectrum crosses them. It is not tracking any one of them.</p>
 <p>Two features carry the argument.</p>
 <p><strong>The CO₂ core, 630–700 cm⁻¹ (15 µm).</strong> The spectrum plunges to the 200 K curve. This band is so opaque that the photons escaping to space were emitted high in the stratosphere, and their brightness temperature is the temperature <em>there</em> — about 200 K, some 88 K colder than the ground.</p>
-<p><strong>The window, 800–1180 cm⁻¹ (8.5–12.5 µm).</strong> The spectrum rides just under the 285 K curve, averaging 284 K across the twelve bands that span it — within a few degrees of the surface. Here the atmosphere is nearly transparent: what leaves the top of the atmosphere was emitted by the ground and the lowest kilometre or so, and barely intercepted on the way out. Not quite the surface, though — the 4 K deficit is water vapour’s weak continuum absorption, and <a href="../modelling-tour/02-window-measured.html">page 2</a> measures it. Notice that the window is not flat: it peaks at 285.5 K around 990 cm⁻¹ and sags towards 281 K at its 800 cm⁻¹ edge. At 14 bands that structure was three flat steps.</p>
+<p><strong>The window, 800–1180 cm⁻¹ (8.5–12.5 µm).</strong> The spectrum rides just under the 285 K curve, averaging 284 K across the twelve bands that span it — within a few degrees of the surface. Here the atmosphere is nearly transparent: what leaves the top of the atmosphere was emitted by the ground and the lowest kilometre or so, and barely intercepted on the way out. Not quite the surface, though — the 4 K deficit is water vapour’s weak continuum absorption, and <a href="../modelling-tour/02-window-measured.html">page 2</a> measures it. Notice that the window is not flat: it peaks at 285.6 K around 990 cm⁻¹ and sags towards 282 K at its 800 cm⁻¹ edge. At 14 bands that structure was three flat steps.</p>
 <p>So the payoff. Your ε is a single number averaged over a curve whose brightness temperature swings roughly 85 K — 200 K in the CO₂ core, 284 K in the window. The shell model’s one radiating level is an average of levels that differ by more than 10 km in height. The average is not <em>wrong</em>; a well-chosen ε reproduces the OLR your surface actually emits, which is why the shell model works at all. But it is an average, and everything interesting about the climate response to CO₂ lives in the shape it averaged away — because doubling CO₂ moves one part of this curve and not the rest.</p>
 </section>
 <section id="one-band-comes-back-hotter-than-the-ground" class="level2">
@@ -459,8 +459,8 @@ eyJhdHRyIjp7ImVkaXQiOnRydWUsImV2YWwiOnRydWV9LCJjb2RlIjoidGVuZGVuY2llcywgZGlhZ25v
 eyJhdHRyIjp7ImVkaXQiOnRydWUsImV2YWwiOnRydWV9LCJjb2RlIjoiY29hcnNlID0gQ29ya0xvbmd3YXZlUmFkaWF0aW9uKG9wdGljcz1cImNvcnJlbGF0ZWRfa1wiLCB0YWJsZT1cImVhcnRoX2xvd19yZXNfbHdcIilcbiMgVGhlIGNvYXJzZSBjb21wb25lbnQgbmVlZHMgaXRzIG93biBzdGF0ZTogYGVtaXNzaXZpdHlgIGlzIHNoYXBlZCAobmJhbmQsIG5jb2wpLFxuIyBzbyBhIDE0LWJhbmQgY29tcG9uZW50IGNhbm5vdCBiZSBoYW5kZWQgYSBzdGF0ZSBidWlsdCBmb3IgYSA1Ni1iYW5kIG9uZS4gU2FtZVxuIyBncmlkLCBzYW1lIHByZXNjcmliZWQgc291bmRpbmcsIGRpZmZlcmVudCBzcGVjdHJhbCByZXNvbHV0aW9uIOKAlCBub3RoaW5nIGVsc2UuXG5zdGF0ZV9jID0gZ2V0X2RlZmF1bHRfc3RhdGUoW2NvYXJzZV0sIGdyaWRfc3RhdGU9Z2V0X2dyaWQobng9MSwgbnk9MSwgbno9NDApKVxuYXBwbHlfc291bmRpbmcoc3RhdGVfYywgVCwgcSwgVF9zdXJmPVRfU1VSRilcbl8sIGRfY29hcnNlID0gY29hcnNlKHN0YXRlX2MpXG5sX2NvYXJzZSA9IGJhbmRfbGltaXRzX29mKGNvYXJzZSlcbm9scl9jb2Fyc2UsIGZkX2NvYXJzZSA9IHNwZWN0cmFsX29scihkX2NvYXJzZSwgbF9jb2Fyc2UpXG50Yl9jb2Fyc2UgPSBicmlnaHRuZXNzX3RlbXBlcmF0dXJlKGZkX2NvYXJzZSwgYmFuZF9jZW50cmVzKGxfY29hcnNlKSlcblxuZm9yIG5hbWUsIGxpbV8sIG9scl8sIHRiXyBpbiBbKFwiMTQtYmFuZCAoc2hpcHBlZClcIiwgbF9jb2Fyc2UsIG9scl9jb2Fyc2UsIHRiX2NvYXJzZSksXG4gICAgICAgICAgICAgICAgICAgICAgICAgICAgICAoZlwie2xlbihsaW1pdHMpfS1iYW5kIChkb3dubG9hZGVkKVwiLCBsaW1pdHMsIG9scl9iYW5kLCB0YildOlxuICAgIHByaW50KGZcIlxcbntuYW1lfSwgYWJvdmUgMTgwMCBjbV4tMTpcIilcbiAgICBmb3IgYiBpbiBucC5mbGF0bm9uemVybyhsaW1fWzosIDBdID49IDE4MDApOlxuICAgICAgICBwcmludChmXCIgIHtsaW1fW2IsMF06Ny4wZn0te2xpbV9bYiwxXTo8Ny4wZn0gXCJcbiAgICAgICAgICAgICAgZlwid2lkdGgge2xpbV9bYiwxXS1saW1fW2IsMF06Ni4wZn0gICBcIlxuICAgICAgICAgICAgICBmXCJPTFIge29scl9bYl06Ni4yZn0gVy9tMiAgIFRfYiB7dGJfW2JdOjYuMWZ9IEtcIikifQ==
 </script>
 </div>
-<p>The one wide band reports 300 K. Split it in four and the pieces come back at 266, 280, 290 and 279 K — none of them 300, and only one of them still above the surface. The artifact shrinks as the bands narrow, exactly as it should, because it was never a fact about the atmosphere: it was a band-mean quantity pushed through a nonlinear inversion.</p>
-<p>Which is also why the left-hand panel matters here. Everything above 1800 cm⁻¹ carries 3.8 W m⁻² of the 246, because at terrestrial temperatures there is almost nothing to emit that far out. The diagnostic goes nonsensical exactly where the energy is negligible — so the OLR, the number the climate actually cares about, is unharmed. Read the two panels together and you get the working rule: a brightness temperature is a statement about <em>where</em> radiation came from, and it is only worth trusting in bands that carry enough radiation to be worth asking about.</p>
+<p>The one wide band reports 300 K. Split it in four and the pieces come back at 267, 280, 290 and 281 K — none of them 300, and only one of them still above the surface. The artifact shrinks as the bands narrow, exactly as it should, because it was never a fact about the atmosphere: it was a band-mean quantity pushed through a nonlinear inversion.</p>
+<p>Which is also why the left-hand panel matters here. Everything above 1800 cm⁻¹ carries 4.0 W m⁻² of the 251, because at terrestrial temperatures there is almost nothing to emit that far out. The diagnostic goes nonsensical exactly where the energy is negligible — so the OLR, the number the climate actually cares about, is unharmed. Read the two panels together and you get the working rule: a brightness temperature is a statement about <em>where</em> radiation came from, and it is only worth trusting in bands that carry enough radiation to be worth asking about.</p>
 </div>
 </div>
 </div>
@@ -497,8 +497,8 @@ eyJhdHRyIjp7ImVkaXQiOnRydWUsImV2YWwiOnRydWV9LCJjb2RlIjoiZm9yIG5hbWUsIHNwZWMgaW4g
 <h3 class="anchored" data-anchor-id="physics">Physics</h3>
 <ol type="1">
 <li><p><strong>Raise <code>T_SURF</code> by 10 K</strong> and re-run. Does the window brightness temperature rise by 10 K? Does the CO₂ core? Explain the difference — and say which of the two the shell model’s single ε is implicitly assuming.</p></li>
-<li><p><strong>Where does the greenhouse effect come from?</strong> The printed number is σT⁴ − OLR. Compute it band by band with <code>planck_flux(nu, T_SURF) * width - olr_band</code> and sort the result. Which bands supply most of the 144 W m⁻²? One band comes out slightly negative — which, and why? (The collapsed note above is the clue.)</p></li>
-<li><p><strong>Rerun the whole page at 14 bands.</strong> <code>spectrum_table(prefer_hires=False)</code> returns the shipped table, so changing one line in the first cell redraws every figure at the coarse resolution. The OLR moves by 0.2 W m⁻² and the window brightness temperature by 0.1 K. Which claims on this page survive that change untouched, and which were statements about the table rather than about the atmosphere?</p></li>
+<li><p><strong>Where does the greenhouse effect come from?</strong> The printed number is σT⁴ − OLR. Compute it band by band with <code>planck_flux(nu, T_SURF) * width - olr_band</code> and sort the result. Which bands supply most of the 139 W m⁻²? One band comes out slightly negative — which, and why? (The collapsed note above is the clue.)</p></li>
+<li><p><strong>Rerun the whole page at 14 bands.</strong> <code>spectrum_table(prefer_hires=False)</code> returns the shipped table, so changing one line in the first cell redraws every figure at the coarse resolution. The OLR moves by 0.2 W m⁻² and the window brightness temperature by 0.05 K. Which claims on this page survive that change untouched, and which were statements about the table rather than about the atmosphere?</p></li>
 <li><p><strong>Set <code>RH = 0.1</code></strong> — a very dry atmosphere. Which part of the spectrum changes most, and which barely moves? Predict before you run it, then check.</p></li>
 </ol>
 </section>
@@ -1217,7 +1217,7 @@ window._ojs.runtime.interpretFromScriptTags();
 <span id="cb1-220"><a href="#cb1-220" aria-hidden="true" tabindex="-1"></a>and barely intercepted on the way out. Not quite the surface, though — the 4 K</span>
 <span id="cb1-221"><a href="#cb1-221" aria-hidden="true" tabindex="-1"></a>deficit is water vapour's weak continuum absorption, and</span>
 <span id="cb1-222"><a href="#cb1-222" aria-hidden="true" tabindex="-1"></a><span class="co">[</span><span class="ot">page 2</span><span class="co">](02-window-measured.qmd)</span> measures it. Notice that the window is not flat:</span>
-<span id="cb1-223"><a href="#cb1-223" aria-hidden="true" tabindex="-1"></a>it peaks at 285.5 K around 990 cm⁻¹ and sags towards 281 K at its 800 cm⁻¹ edge.</span>
+<span id="cb1-223"><a href="#cb1-223" aria-hidden="true" tabindex="-1"></a>it peaks at 285.6 K around 990 cm⁻¹ and sags towards 282 K at its 800 cm⁻¹ edge.</span>
 <span id="cb1-224"><a href="#cb1-224" aria-hidden="true" tabindex="-1"></a>At 14 bands that structure was three flat steps.</span>
 <span id="cb1-225"><a href="#cb1-225" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb1-226"><a href="#cb1-226" aria-hidden="true" tabindex="-1"></a>So the payoff. Your ε is a single number averaged over a curve whose brightness</span>
@@ -1283,14 +1283,14 @@ window._ojs.runtime.interpretFromScriptTags();
 <span id="cb1-288"><a href="#cb1-288" aria-hidden="true" tabindex="-1"></a>              <span class="ss">f"OLR </span><span class="sc">{</span>olr_[b]<span class="sc">:6.2f}</span><span class="ss"> W/m2   T_b </span><span class="sc">{</span>tb_[b]<span class="sc">:6.1f}</span><span class="ss"> K"</span>)</span>
 <span id="cb1-289"><a href="#cb1-289" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
 <span id="cb1-290"><a href="#cb1-290" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-291"><a href="#cb1-291" aria-hidden="true" tabindex="-1"></a>The one wide band reports 300 K. Split it in four and the pieces come back at 266,</span>
-<span id="cb1-292"><a href="#cb1-292" aria-hidden="true" tabindex="-1"></a>280, 290 and 279 K — none of them 300, and only one of them still above the</span>
+<span id="cb1-291"><a href="#cb1-291" aria-hidden="true" tabindex="-1"></a>The one wide band reports 300 K. Split it in four and the pieces come back at 267,</span>
+<span id="cb1-292"><a href="#cb1-292" aria-hidden="true" tabindex="-1"></a>280, 290 and 281 K — none of them 300, and only one of them still above the</span>
 <span id="cb1-293"><a href="#cb1-293" aria-hidden="true" tabindex="-1"></a>surface. The artifact shrinks as the bands narrow, exactly as it should, because</span>
 <span id="cb1-294"><a href="#cb1-294" aria-hidden="true" tabindex="-1"></a>it was never a fact about the atmosphere: it was a band-mean quantity pushed</span>
 <span id="cb1-295"><a href="#cb1-295" aria-hidden="true" tabindex="-1"></a>through a nonlinear inversion.</span>
 <span id="cb1-296"><a href="#cb1-296" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb1-297"><a href="#cb1-297" aria-hidden="true" tabindex="-1"></a>Which is also why the left-hand panel matters here. Everything above 1800 cm⁻¹</span>
-<span id="cb1-298"><a href="#cb1-298" aria-hidden="true" tabindex="-1"></a>carries 3.8 W m⁻² of the 246, because at terrestrial temperatures there is almost</span>
+<span id="cb1-298"><a href="#cb1-298" aria-hidden="true" tabindex="-1"></a>carries 4.0 W m⁻² of the 251, because at terrestrial temperatures there is almost</span>
 <span id="cb1-299"><a href="#cb1-299" aria-hidden="true" tabindex="-1"></a>nothing to emit that far out. The diagnostic goes nonsensical exactly where the</span>
 <span id="cb1-300"><a href="#cb1-300" aria-hidden="true" tabindex="-1"></a>energy is negligible — so the OLR, the number the climate actually cares about, is</span>
 <span id="cb1-301"><a href="#cb1-301" aria-hidden="true" tabindex="-1"></a>unharmed. Read the two panels together and you get the working rule: a brightness</span>
@@ -1346,13 +1346,13 @@ window._ojs.runtime.interpretFromScriptTags();
 <span id="cb1-353"><a href="#cb1-353" aria-hidden="true" tabindex="-1"></a><span class="ss">2. </span>**Where does the greenhouse effect come from?** The printed number is</span>
 <span id="cb1-354"><a href="#cb1-354" aria-hidden="true" tabindex="-1"></a>   σT⁴ − OLR. Compute it band by band with</span>
 <span id="cb1-355"><a href="#cb1-355" aria-hidden="true" tabindex="-1"></a>   <span class="in">`planck_flux(nu, T_SURF) * width - olr_band`</span> and sort the result. Which bands</span>
-<span id="cb1-356"><a href="#cb1-356" aria-hidden="true" tabindex="-1"></a>   supply most of the 144 W m⁻²? One band comes out slightly negative — which, and</span>
+<span id="cb1-356"><a href="#cb1-356" aria-hidden="true" tabindex="-1"></a>   supply most of the 139 W m⁻²? One band comes out slightly negative — which, and</span>
 <span id="cb1-357"><a href="#cb1-357" aria-hidden="true" tabindex="-1"></a>   why? (The collapsed note above is the clue.)</span>
 <span id="cb1-358"><a href="#cb1-358" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb1-359"><a href="#cb1-359" aria-hidden="true" tabindex="-1"></a><span class="ss">3. </span>**Rerun the whole page at 14 bands.** <span class="in">`spectrum_table(prefer_hires=False)`</span></span>
 <span id="cb1-360"><a href="#cb1-360" aria-hidden="true" tabindex="-1"></a>   returns the shipped table, so changing one line in the first cell redraws</span>
 <span id="cb1-361"><a href="#cb1-361" aria-hidden="true" tabindex="-1"></a>   every figure at the coarse resolution. The OLR moves by 0.2 W m⁻² and the</span>
-<span id="cb1-362"><a href="#cb1-362" aria-hidden="true" tabindex="-1"></a>   window brightness temperature by 0.1 K. Which claims on this page survive that</span>
+<span id="cb1-362"><a href="#cb1-362" aria-hidden="true" tabindex="-1"></a>   window brightness temperature by 0.05 K. Which claims on this page survive that</span>
 <span id="cb1-363"><a href="#cb1-363" aria-hidden="true" tabindex="-1"></a>   change untouched, and which were statements about the table rather than about</span>
 <span id="cb1-364"><a href="#cb1-364" aria-hidden="true" tabindex="-1"></a>   the atmosphere?</span>
 <span id="cb1-365"><a href="#cb1-365" aria-hidden="true" tabindex="-1"></a></span>
