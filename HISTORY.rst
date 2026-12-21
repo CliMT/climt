@@ -5,6 +5,11 @@ History
 Unreleased
 ----------
 
+* **Changed** — ``CoupledSurface`` and ``Surface`` now accept any positive
+  ``datetime.timedelta`` coupling ``interval`` (dropping the requirement that it
+  divides one Earth day), and ``_boundary_at_or_after`` counts coupling
+  boundaries as multiples of ``interval`` from ``2000-01-01 00:00`` via
+  ``epoch_for`` so non-Earth ``planet_day()`` intervals work.
 * **Added** — ``KeplerInstellation`` diagnostic component
   (``climt._components.kepler_instellation``, exported from ``climt``) using
   ``climt._core.planet_time.star_position`` to compute ``solar_zenith_angle``,
