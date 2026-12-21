@@ -234,3 +234,59 @@ def test_components_make_no_registry_lookups_in_array_call(monkeypatch, componen
     monkeypatch.setattr("sympl.get_constant", fail)
 
     comp.array_call(raw_state, timedelta(minutes=10))
+
+
+_NEW_LIST_COMPONENTS = [
+    "SecondBEST", "SurfaceLayerDiagnostics", "SurfaceLayerDrag", "LouisDrag",
+    "FriersonDrag", "ReedJablonowskiDrag", "SoilProperties", "BareSoilAlbedo",
+]
+
+
+@pytest.mark.parametrize("component_name", _NEW_LIST_COMPONENTS)
+def test_list_components_make_no_registry_lookups_in_array_call(
+        monkeypatch, component_name):
+    """Every new drag, soil, albedo and surface component reads constants at build."""
+    import sys
+
+    import climt
+    from climt._components.simple_boundary_layer.drag import FriersonDrag
+    from climt._components.simple_physics.drag import ReedJablonowskiDrag
+    from climt._components.stable_boundary_layer.drag import LouisDrag
+    from climt._components.surface_layer_diagnostics import SurfaceLayerDrag
+
+    sympl.set_backend(DataArrayBackend())
+    classes = {
+        "FriersonDrag": FriersonDrag, "ReedJablonowskiDrag": ReedJablonowskiDrag,
+        "LouisDrag": LouisDrag, "SurfaceLayerDrag": SurfaceLayerDrag,
+    }
+    cls = classes.get(component_name) or getattr(climt, component_name)
+    comp = cls()
+    grid = get_grid(nx=2, ny=2, nz=10, n_soil_interface_levels=4)
+    # albedo_of_wet_soil has no registry default: SoilProperties writes it.
+    donor = comp if component_name != "BareSoilAlbedo" else climt.SecondBEST()
+    state = get_default_state([donor], grid_state=grid)
+    if component_name == "BareSoilAlbedo":
+        ref = state["surface_temperature"]
+        for name, value in (("albedo_of_wet_soil", 0.12), ("soil_porosity", 0.6)):
+            state[name] = ref.copy(deep=True)
+            state[name].values[:] = value
+            state[name].attrs["units"] = "dimensionless"
+    if "area_type" in state:
+        state["area_type"].values[:] = "land"
+    if "surface_roughness_length" in state:
+        state["surface_roughness_length"].values[:] = 3.21e-5
+
+    def fail(*args, **kwargs):
+        pytest.fail(f"registry lookup called during {component_name}.array_call")
+
+    for module in list(sys.modules.values()):
+        name = getattr(module, "__name__", "")
+        if name.startswith(("climt", "sympl")):
+            for attr in ("get_constant", "get_condensible_constants"):
+                if attr in getattr(module, "__dict__", {}):
+                    monkeypatch.setattr(module, attr, fail)
+
+    if hasattr(comp, "output_properties"):
+        comp(state, timedelta(minutes=10))
+    else:
+        comp(state)

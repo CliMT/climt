@@ -3,6 +3,7 @@ import pytest
 from sympl import DiagnosticComponent
 
 from climt._core.diagnostic_lists import (
+    LIST_SUPPLIED_QUANTITIES,
     merge_diagnostic_properties,
     run_diagnostics,
 )
@@ -230,3 +231,86 @@ def test_run_empty_list():
     out = run_diagnostics([], raw_state)
     assert out == {}
     assert set(raw_state.keys()) == {"x"}
+
+
+# ---- collisions between a list member and the parent ----------------------
+
+def _writer(name, written):
+    return _make_component(
+        name, {}, {written: {"dims": ["*"], "units": "K"}},
+    )
+
+
+def test_member_writing_a_parent_diagnostic_raises():
+    own_inputs = {"x": {"dims": ["*"], "units": "K"}}
+    own_outputs = {"flux": {"dims": ["*"], "units": "K"}}
+    with pytest.raises(ValueError) as err:
+        merge_diagnostic_properties(
+            own_inputs, [_writer("Intruder", "flux")],
+            parent_outputs=own_outputs, parent_name="MyParent",
+        )
+    assert "Intruder" in str(err.value) and "MyParent" in str(err.value)
+    assert "flux" in str(err.value)
+
+
+def test_member_writing_a_parent_input_it_does_not_supply_raises():
+    own_inputs = {"surface_temperature": {"dims": ["*"], "units": "K"}}
+    with pytest.raises(ValueError) as err:
+        merge_diagnostic_properties(
+            own_inputs, [_writer("Intruder", "surface_temperature")],
+            parent_name="MyParent", list_supplied=set(),
+        )
+    assert "Intruder" in str(err.value) and "MyParent" in str(err.value)
+
+
+def test_member_may_supply_drag_and_soil_inputs():
+    own_inputs = {
+        "surface_drag_coefficient_for_heat_in_air":
+            {"dims": ["*"], "units": "dimensionless"},
+    }
+    comp = _make_component(
+        "Drag", {},
+        {"surface_drag_coefficient_for_heat_in_air":
+            {"dims": ["*"], "units": "dimensionless"}},
+    )
+    inputs, exposed = merge_diagnostic_properties(
+        own_inputs, [comp], list_supplied=LIST_SUPPLIED_QUANTITIES)
+    assert inputs == {}
+    assert "surface_drag_coefficient_for_heat_in_air" in exposed
+
+
+def test_empty_list_is_never_a_collision():
+    own_inputs = {"surface_drag_coefficient_for_heat_in_air":
+                  {"dims": ["*"], "units": "dimensionless"}}
+    inputs, exposed = merge_diagnostic_properties(
+        own_inputs, [], parent_outputs={"flux": {"dims": ["*"], "units": "K"}})
+    assert set(inputs) == set(own_inputs) and exposed == {}
+
+
+def test_parents_reject_a_member_colliding_with_them():
+    import climt
+
+    sensible = _writer("Intruder", "surface_upward_sensible_heat_flux")
+    temperature = _writer("Intruder", "surface_temperature")
+    for parent in (climt.SecondBEST, climt.StableBoundaryLayer,
+                   climt.SimpleBoundaryLayer, climt.SimplePhysics):
+        with pytest.raises(ValueError, match="Intruder"):
+            parent(diagnostics=[sensible])
+        with pytest.raises(ValueError, match="Intruder"):
+            parent(diagnostics=[temperature])
+    wind = _writer("Intruder", "eastward_wind_at_10m")
+    with pytest.raises(ValueError, match="Intruder"):
+        climt.SurfaceLayerDiagnostics(diagnostics=[wind])
+    with pytest.raises(ValueError, match="Intruder"):
+        climt.SurfaceLayerDiagnostics(
+            diagnostics=[_writer("Intruder", "surface_temperature")])
+
+
+def test_default_lists_construct():
+    import climt
+
+    for parent in (climt.SecondBEST, climt.StableBoundaryLayer,
+                   climt.SimpleBoundaryLayer, climt.SimplePhysics,
+                   climt.SurfaceLayerDiagnostics):
+        parent()
+        parent(diagnostics=[])

@@ -51,12 +51,13 @@ class SurfaceLayerDrag(DiagnosticComponent):
                 Default 1.0.
         """
         self._min_wind = float(minimum_wind_speed)
+        self._kappa = get_constant("von_karman_constant", "dimensionless")
+        self._g = get_constant("gravitational_acceleration", "m/s^2")
+        self._rd = get_constant("gas_constant_of_dry_air", "J/kg/degK")
         super().__init__(**kwargs)
 
     def array_call(self, state):
-        kappa = get_constant("von_karman_constant", "dimensionless")
-        g = get_constant("gravitational_acceleration", "m/s^2")
-        rd = get_constant("gas_constant_of_dry_air", "J/kg/degK")
+        kappa, g, rd = self._kappa, self._g, self._rd
         # area_type is a NumPy string array on both paths.
         over_sea = np.isin(
             np.asarray(state["area_type"]).astype(str), ("sea", "sea_ice")

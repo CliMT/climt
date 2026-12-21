@@ -87,6 +87,43 @@ Unreleased
   ``0.0002`` -> ``3.21e-5``; ``surface_drag_coefficient_for_heat_in_air`` and
   ``surface_drag_coefficient_for_momentum_in_air`` default
   ``0.0012`` -> ``0.0011``.
+* **Changed** — In a coupled run with ``SecondBEST``, the boundary layers and
+  ``SurfaceLayerDiagnostics`` now use ``SecondBEST``'s roughness length over
+  land, ``surface_roughness_length = 0.01 m`` (``SoilProperties``, clay and
+  sand), where they used the registry value ``3.21e-5 m``. At a lowest-level
+  height of about 50 m this makes the neutral drag coefficient about 2.8
+  times larger in ``a**2``, so land fluxes and stress move.
+* **Changed** — ``SurfaceLayerDiagnostics`` now writes
+  ``surface_drag_coefficient_for_momentum_in_air`` and
+  ``surface_drag_coefficient_for_heat_in_air`` into the state by default (its
+  ``SurfaceLayerDrag`` outputs). Where another component also reports them, the
+  one that ran last leaves its value in the state; each component uses its own.
+* **Changed** — ``z0`` is no longer one of ``StableBoundaryLayer``'s JAX
+  parameters (``jax_parameters()``): roughness is read from the state.
+* **Changed** — ``SimplePhysics``' drag coefficients moved to
+  ``ReedJablonowskiDrag`` and are no longer per-column parameters, so they can
+  no longer be varied across ``Scenario`` columns. Vary another keyword, such
+  as ``top_of_boundary_layer``, instead.
+* **Changed** — ``SecondBEST`` discards its ``diagnostics`` list's results
+  off land. Off land, the list's quantities (roughness length, albedos, drag
+  coefficients, soil fields) are NaN, not 0, so a boundary layer that reads
+  them on a sea cell in a plain loop fails loudly (zero roughness had given
+  ``C_h = 10`` and 2.6 kW m^-2 there). The model's own fluxes and evaporation
+  rate stay 0 off land. A non-land cell's ``soil_type`` is never read (``"clay"`` stands in for it).
+  Land results are unchanged. ``CoupledSurface`` merges land cells only.
+* **Changed** — A ``diagnostics=`` member that writes a quantity its parent
+  writes itself, or a parent input the list does not supply (anything other
+  than the drag coefficients, roughness length and soil fields), raises
+  ``ValueError`` naming both at construction, in all five parents.
+* **Fixed** — ``SecondBEST``, ``SurfaceLayerDrag`` and
+  ``SurfaceLayerDiagnostics`` read their constants at construction, not in
+  ``array_call``; results are unchanged.
+* **Fixed** — The near-infrared land albedo of ``BareSoilAlbedo`` is
+  ``2 * visible`` (0.32 for wet clay at the default soil moisture) where the
+  surface kept the sea default of 0.06. That raises the near-infrared albedo
+  by 0.26. As an estimate, not an RRTMG run: with about 200 W m^-2 of
+  downward surface shortwave and half of it near-infrared, the land absorbs
+  about 26 W m^-2 less.
 * **Fixed** — ``BareSoilAlbedo`` now writes all four RRTMG albedos including
   ``surface_albedo_for_direct_near_infrared`` and
   ``surface_albedo_for_diffuse_near_infrared`` (``2 * visible``, previously

@@ -8,7 +8,11 @@ from sympl import (
 )
 
 from ..._core.backend import jit_compile, prange
-from ..._core.diagnostic_lists import merge_diagnostic_properties, run_diagnostics
+from ..._core.diagnostic_lists import (
+    LIST_SUPPLIED_QUANTITIES,
+    merge_diagnostic_properties,
+    run_diagnostics,
+)
 from ..._core.surface_fluxes import (
     LATENT_FLUX_CORRECTION,
     LATENT_FLUX_DERIVATIVE,
@@ -576,13 +580,16 @@ class SimpleBoundaryLayer(Stepper):
             self._diagnostics = list(diagnostics)
 
         merged_inputs, exposed_diags = merge_diagnostic_properties(
-            own_inputs, self._diagnostics
+            own_inputs, self._diagnostics,
+            parent_outputs={**own_diagnostics, **self.output_properties},
+            list_supplied=LIST_SUPPLIED_QUANTITIES,
+            parent_name="SimpleBoundaryLayer",
         )
         self.input_properties = merged_inputs
         self._exposed_diagnostics = exposed_diags
         self.diagnostic_properties = {
-            **own_diagnostics,
             **exposed_diags,
+            **own_diagnostics,
         }
 
         self._update_constants()

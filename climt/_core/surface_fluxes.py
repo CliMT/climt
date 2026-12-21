@@ -35,9 +35,17 @@ def lowest_level_wind_speed(northward_wind, eastward_wind):
     return np.sqrt(np.power(northward_wind, 2) + np.power(eastward_wind, 2))
 
 
-def lowest_level_air_density(air_pressure, air_temperature):
-    """Air density p / (Rd T) at the lowest model level, kg m^-3."""
-    rd = get_constant("gas_constant_of_dry_air", "J kg^-1 K^-1")
+def lowest_level_air_density(air_pressure, air_temperature, gas_constant=None):
+    """Air density p / (Rd T) at the lowest model level, kg m^-3.
+
+    ``gas_constant=None`` reads ``gas_constant_of_dry_air`` from the registry;
+    pass it to avoid a lookup at call time.
+    """
+    rd = (
+        get_constant("gas_constant_of_dry_air", "J kg^-1 K^-1")
+        if gas_constant is None
+        else gas_constant
+    )
     return air_pressure / (rd * air_temperature)
 
 

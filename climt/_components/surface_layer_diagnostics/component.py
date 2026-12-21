@@ -1,6 +1,7 @@
 from sympl import DiagnosticComponent, get_constant
 
 from climt._core.diagnostic_lists import (
+    LIST_SUPPLIED_QUANTITIES,
     merge_diagnostic_properties,
     run_diagnostics,
 )
@@ -98,20 +99,24 @@ class SurfaceLayerDiagnostics(DiagnosticComponent):
         else:
             self._diagnostics = list(diagnostics)
         merged_inputs, exposed_diags = merge_diagnostic_properties(
-            _OWN_INPUT_PROPERTIES, self._diagnostics
+            _OWN_INPUT_PROPERTIES, self._diagnostics,
+            parent_outputs=_OWN_DIAGNOSTIC_PROPERTIES,
+            list_supplied=LIST_SUPPLIED_QUANTITIES,
+            parent_name="SurfaceLayerDiagnostics",
         )
         self.input_properties = merged_inputs
         self._exposed_diagnostics = exposed_diags
         self.diagnostic_properties = {
-            **_OWN_DIAGNOSTIC_PROPERTIES,
             **exposed_diags,
+            **_OWN_DIAGNOSTIC_PROPERTIES,
         }
+        self._kappa = get_constant("von_karman_constant", "dimensionless")
+        self._g = get_constant("gravitational_acceleration", "m/s^2")
+        self._rd = get_constant("gas_constant_of_dry_air", "J/kg/degK")
         super().__init__(**kwargs)
 
     def array_call(self, state):
-        kappa = get_constant("von_karman_constant", "dimensionless")
-        g = get_constant("gravitational_acceleration", "m/s^2")
-        rd = get_constant("gas_constant_of_dry_air", "J/kg/degK")
+        kappa, g, rd = self._kappa, self._g, self._rd
         list_out = run_diagnostics(self._diagnostics, state)
         z0 = (list_out if _Z0_NAME in list_out else state)[_Z0_NAME]
         c_dm = (list_out if _CM_NAME in list_out else state)[_CM_NAME]

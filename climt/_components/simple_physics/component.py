@@ -3,7 +3,11 @@ from sympl import Stepper, get_constant
 
 from ..._core import ensure_contiguous_state
 from ..._core.condensibles import get_condensible_constants
-from ..._core.diagnostic_lists import merge_diagnostic_properties, run_diagnostics
+from ..._core.diagnostic_lists import (
+    LIST_SUPPLIED_QUANTITIES,
+    merge_diagnostic_properties,
+    run_diagnostics,
+)
 from ..._core.parameters import per_column
 from ..._core.surface_fluxes import bulk_fluxes
 from .drag import ReedJablonowskiDrag
@@ -208,13 +212,16 @@ class SimplePhysics(Stepper):
             self._diagnostics = list(diagnostics)
 
         merged_inputs, exposed_diags = merge_diagnostic_properties(
-            _OWN_INPUT_PROPERTIES, self._diagnostics
+            _OWN_INPUT_PROPERTIES, self._diagnostics,
+            parent_outputs={**_OWN_DIAGNOSTIC_PROPERTIES, **self.output_properties},
+            list_supplied=LIST_SUPPLIED_QUANTITIES,
+            parent_name="SimplePhysics",
         )
         self.input_properties = merged_inputs
         self._exposed_diagnostics = exposed_diags
         self.diagnostic_properties = {
-            **_OWN_DIAGNOSTIC_PROPERTIES,
             **exposed_diags,
+            **_OWN_DIAGNOSTIC_PROPERTIES,
         }
 
         cc = get_condensible_constants()
