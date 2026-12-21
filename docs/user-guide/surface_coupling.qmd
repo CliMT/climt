@@ -145,11 +145,17 @@ day 120). Three differences: the coupled layer uses the post-solve lowest-level 
 plus $g z / c_p$, `SecondBEST` the lowest-level temperature without the geopotential term;
 the layer's flux is evaluated inside its implicit solve, before the dry convective adjustment,
 `SecondBEST`'s after it; the air density is taken at interface 1 or at mid-level 0 (~1%).
-At 1000 days, when the top-of-atmosphere net flux is balanced, `bulk` has 277.775 K and
-8.200 W m$^{-2}$ and `coupled` 280.529 K and 17.446 W m$^{-2}$ (+2.75 K, +9.25 W m$^{-2}$).
-Diffusing temperature instead of dry static energy removes the first difference: it halves the
-temperature gap and leaves the flux gap. The second is conjectured to carry the rest, not
-isolated. At 200 days the column is not converged (top-of-atmosphere net about $-3$ W m$^{-2}$,
+At 1000 days (reproduced by the script, recipe in its docstring) `bulk` has 277.775 K and
+8.1999 W m$^{-2}$ and `coupled` 280.526 K and 17.4499 W m$^{-2}$ (+2.750 K, +9.250 W m$^{-2}$).
+Diffusing temperature instead of dry static energy removes the first difference. At 200 days
+(not converged; script option `--diffuse temperature`) it changes the coupled-minus-bulk gap from
++2.62 K and +10.14 W m$^{-2}$ to +1.27 K and +10.75 W m$^{-2}$: it halves the temperature gap
+and leaves the flux gap. The second is conjectured to carry the rest, not
+isolated. The following figures come from separate diagnostic runs, not reproduced by the script:
+the top-of-atmosphere net flux of about $-3$ W m$^{-2}$ at 200 days and a free troposphere
+cooling ~0.03 K per day (the column is not converged then), the ~0.3 K noise of a 50-day
+mean, the ~1% density difference, the correction of ~0.005 W m$^{-2}$ by day 120, and the
+restart from the coupled state. At 200 days the column is not converged (top-of-atmosphere net about $-3$ W m$^{-2}$,
 free troposphere cooling ~0.03 K per day), and a 50-day mean is noisy by ~0.3 K. A `bulk` run
 restarted from the `coupled` day-200 state did not fall back in 60 days (SH 17.5 W m$^{-2}$,
 $T_s$ 280.2 K and rising), so the equilibrium may depend on the starting state; this is

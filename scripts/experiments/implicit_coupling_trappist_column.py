@@ -39,12 +39,17 @@ coupled layer's flux has the extra term -g z_0 / cp (z_0 the height of the lowes
 layer's flux is evaluated inside its implicit solve, before the dry convective adjustment,
 while SecondBEST's follows it, and in the air density (interface 1 against mid-level 0, ~1%).
 
-Measured (1 h step, 5 m/s, 200 days; TOA net about -3 W m^-2, not converged; a 50-day mean is
-noisy by ~0.3 K): bulk and model_implicit agree to 1e-3 K (Ts 278.106 K, SH 7.338 W m^-2), so
-the implicit coupling has no measurable effect on this column. At 1000 days (TOA balanced):
-bulk 277.775 K / 8.200 W m^-2, coupled 280.529 K / 17.446 W m^-2. A bulk run restarted from
-the coupled day-200 state did not fall back in 60 days (SH 17.5, Ts 280.2 K): the equilibrium
-may depend on the starting state, unresolved.
+Headline numbers (1 h step, 5 m/s, 1000 days, last 50 days; recipe: run ``--mode bulk``,
+``--mode model_implicit`` and ``--mode coupled`` each with ``--days 1000 --out debug_data/long``,
+then ``--compare [--against model_implicit|coupled] --out debug_data/long``):
+bulk 277.775 K / 8.1999 W m^-2; model_implicit identical (difference 0.0000), so the implicit
+coupling has no measurable effect on this column; coupled 280.526 K / 17.4499 W m^-2
+(+2.750 K, +9.250 W m^-2). At 200 days the column is not converged (and the split between
+``--diffuse`` choices there is +2.62 K, +10.14 W m^-2 for dry static energy, +1.27 K,
++10.75 W m^-2 for temperature). Not reproduced by this script, from separate diagnostic runs:
+TOA net of about -3 W m^-2 at 200 days, ~0.3 K noise of a 50-day mean, the ~1% density
+difference, and a bulk run restarted from the coupled day-200 state that did not fall back in
+60 days (SH 17.5, Ts 280.2 K): the equilibrium may depend on the starting state, unresolved.
 
 Bulk-mode thin-skin stability (``--thin-skin``): 0.45 m sea ice, 10 levels (0.05 m), 1 h, 15 m/s,
 10 days: coupled 228.6-265.4 K, bulk 228.6-262.8 K: both bounded.
