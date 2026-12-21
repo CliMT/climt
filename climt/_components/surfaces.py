@@ -63,6 +63,7 @@ TEMPERATURE = "surface_temperature"
 TURBULENT_FLUXES = (SENSIBLE, LATENT)
 #: The fields step 2 gives each surface, with the units they are kept in.
 FLUX_UNITS = {SENSIBLE: "W m^-2", LATENT: "W m^-2", EVAPORATION: "m s^-1"}
+BULK_COEFFICIENT = 0.0011
 #: Fields the wrapper itself writes; model fields of these names are not merged.
 _WRAPPER_FIELDS = tuple(FLUX_UNITS) + (HUMIDITY,)
 FLUX_SOURCES = ("bulk", "model", "state")
@@ -983,7 +984,8 @@ class _MultiSurface(object):
                 # Cells off this surface may hold anything (NaN on land): masked below.
                 with np.errstate(invalid="ignore", over="ignore"):
                     bulk = bulk_fluxes(air["wind"], air["surface"], air["temperature"], humidity,
-                                       air["humidity"], air["density"])
+                                       air["humidity"], air["density"],
+                                       bulk_coefficient=BULK_COEFFICIENT)
                 values = {SENSIBLE: bulk["sensible_heat_flux"], LATENT: bulk["latent_heat_flux"],
                           EVAPORATION: bulk["evaporation_rate"]}
             elif entry.surface.fluxes == "state":

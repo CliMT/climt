@@ -6,6 +6,7 @@ Mirrors ``climt._components.stable_boundary_layer.stability`` and
 """
 import jax.numpy as jnp
 
+from ..._core.surface_fluxes import bulk_conductance, bulk_fluxes, bulk_stress
 from ..._core.tridiagonal_jax import solve_tridiagonal_jax
 
 
@@ -181,12 +182,12 @@ def stable_boundary_layer_jax(
 
     wind = jnp.sqrt(u[0] * u[0] + v[0] * v[0] + params.gust * params.gust)
     rho_1 = p[0] / (Rd * (1.0 + eps_v * q[0]) * T[0])
-    conductance_m = rho_1 * C_m * wind
-    conductance_h = rho_1 * C_h * wind
+    cond_m = bulk_conductance(rho_1, C_m, wind)
+    cond_h = bulk_conductance(rho_1, C_h, wind)
 
     dp0 = p_int[0] - p_int[1]
-    beta_m = g * conductance_m * dt / dp0
-    beta_h = g * conductance_h * dt / dp0
+    beta_m = g * cond_m * dt / dp0
+    beta_h = g * cond_h * dt / dp0
     zeros_col = jnp.zeros_like(Ts)
     if flux_mode == 1:
         exchange_h = beta_h
@@ -218,10 +219,20 @@ def stable_boundary_layer_jax(
         u, p, p_int, rho, K_m, dt, g, exchange_m, zeros_col
     )
 
-    applied_sensible = Cp * conductance_h * (Ts - new_T[0] - geopotential_T[0])
-    applied_latent = params.Lv * conductance_h * (qs - new_q[0])
-    north_stress = conductance_m * new_v[0]
-    east_stress = conductance_m * new_u[0]
+    fluxes = bulk_fluxes(
+        wind_speed=wind,
+        surface_temperature=Ts,
+        air_temperature=new_T[0] + geopotential_T[0],
+        surface_specific_humidity=qs,
+        air_specific_humidity=new_q[0],
+        air_density=rho_1,
+        bulk_coefficient=C_h,
+        latent_heat=params.Lv,
+        heat_capacity=Cp,
+    )
+    applied_sensible = fluxes["sensible_heat_flux"]
+    applied_latent = fluxes["latent_heat_flux"]
+    east_stress, north_stress = bulk_stress(wind, new_u[0], new_v[0], rho_1, C_m)
 
     return {
         "air_temperature": new_T,

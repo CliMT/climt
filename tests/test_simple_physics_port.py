@@ -23,6 +23,7 @@ from climt._components.simple_physics import kernel as sp_kernel
 from climt._components.simple_physics.kernel import (
     SimplePhysicsFlags, SimplePhysicsParams, simple_physics_kernel)
 from climt._core.parameters import PARALLEL_MIN_COLUMNS, per_column
+from climt._core.surface_fluxes import bulk_fluxes
 
 _DRAG_KWARGS = (
     "drag_coefficient_heat_fluxes",
@@ -152,15 +153,42 @@ def call_kernel(func, arrays, case, params, flags, c_h=None, c_m=None):
         c_h = default_ch if c_h is None else c_h
         c_m = default_cm if c_m is None else c_m
     before = [a.copy() for a in arrays]
-    out = func(*arrays, c_h, c_m, CASES[case]["timestep_seconds"],
-               per_column(params, ncol), flags)
+    pcol = per_column(params, ncol)
+    raw_out = func(*arrays, c_h, c_m, CASES[case]["timestep_seconds"],
+                   pcol, flags)
     for a, b in zip(arrays, before):
         np.testing.assert_array_equal(a, b)  # inputs unmodified
-    out = dict(zip(OUTPUT_NAMES, out))
-    # SimplePhysics clips negative latent heat flux after the kernel.
-    lhf = out["surface_upward_latent_heat_flux"].copy()
-    lhf[lhf < 0] = 0
-    out["surface_upward_latent_heat_flux"] = lhf
+    (t_out, u_out, v_out, q_out, precip, wind_sfc, tsurf_sfc, t_shf,
+     qsats_sfc, q_lhf, rho_shf, rho_lhf) = raw_out
+    if flags.surface_fluxes:
+        shf = bulk_fluxes(
+            wind_speed=wind_sfc,
+            surface_temperature=tsurf_sfc,
+            air_temperature=t_shf,
+            surface_specific_humidity=qsats_sfc,
+            air_specific_humidity=q_lhf,
+            air_density=rho_shf,
+            bulk_coefficient=c_h,
+            latent_heat=pcol.latent_heat_of_condensation,
+            heat_capacity=pcol.heat_capacity_of_dry_air_at_constant_pressure,
+        )["sensible_heat_flux"]
+        lhf = bulk_fluxes(
+            wind_speed=wind_sfc,
+            surface_temperature=tsurf_sfc,
+            air_temperature=t_shf,
+            surface_specific_humidity=qsats_sfc,
+            air_specific_humidity=q_lhf,
+            air_density=rho_lhf,
+            bulk_coefficient=c_h,
+            latent_heat=pcol.latent_heat_of_condensation,
+            heat_capacity=pcol.heat_capacity_of_dry_air_at_constant_pressure,
+        )["latent_heat_flux"]
+        lhf = lhf.copy()
+        lhf[lhf < 0] = 0
+    else:
+        shf = np.zeros(ncol)
+        lhf = np.zeros(ncol)
+    out = dict(zip(OUTPUT_NAMES, (t_out, u_out, v_out, q_out, precip, shf, lhf)))
     return out
 
 

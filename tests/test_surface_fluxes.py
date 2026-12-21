@@ -1,13 +1,20 @@
 from datetime import timedelta
+from pathlib import Path
+import re
 
 import numpy as np
+import pytest
 import sympl
 from sympl import get_constant
 from sympl._core.backend import DataArrayBackend
 
 from climt import BucketHydrology, get_default_state, get_grid
 from climt._core.surface_fluxes import (
-    bulk_fluxes, lowest_level_air_density, lowest_level_wind_speed)
+    bulk_flux_derivatives,
+    bulk_fluxes,
+    lowest_level_air_density,
+    lowest_level_wind_speed,
+)
 
 
 def _cp():
@@ -34,7 +41,7 @@ def test_bulk_sensible_heat_matches_reference():
 def test_sensible_heat_zero_when_no_gradient():
     out = bulk_fluxes(np.array([5.0]), np.array([300.0]), np.array([300.0]),
                       np.array([0.01]), np.array([0.01]),
-                      air_density=np.array([1.2]))
+                      air_density=np.array([1.2]), bulk_coefficient=0.0011)
     assert np.isclose(out["sensible_heat_flux"][0], 0.0)
     assert np.isclose(out["latent_heat_flux"][0], 0.0)
     assert np.isclose(out["evaporation_rate"][0], 0.0)
@@ -71,7 +78,7 @@ def test_bulk_fluxes_equal_bucket_on_sea_bit_for_bit():
     ts = np.asarray(state["surface_temperature"].values)
     qs = np.asarray(state["surface_specific_humidity"].values)
     out = bulk_fluxes(lowest_level_wind_speed(v0, u0), ts, t0, qs, q0,
-                      lowest_level_air_density(p0, t0))
+                      lowest_level_air_density(p0, t0), bulk_coefficient=0.0011)
 
     def b(name):
         return np.asarray(diags[name].transpose(*dims).values)
@@ -87,7 +94,8 @@ def test_latent_heat_and_evaporation_consistent():
     rho_w = get_constant("density_of_liquid_water", "kg m^-3")
     rng = np.random.default_rng(0)
     out = bulk_fluxes(rng.uniform(1, 10, 50), 300.0, 295.0,
-                      rng.uniform(0.01, 0.02, 50), 0.005, 1.2)
+                      rng.uniform(0.01, 0.02, 50), 0.005, 1.2,
+                      bulk_coefficient=0.0011)
     np.testing.assert_allclose(L * out["evaporation_rate"] * rho_w,
                                out["latent_heat_flux"], rtol=1e-15)
 
@@ -95,7 +103,78 @@ def test_latent_heat_and_evaporation_consistent():
 def test_default_constants_are_climt_constants():
     L = get_constant("latent_heat_of_condensation", "J kg^-1")
     out = bulk_fluxes(np.array([5.0]), np.array([300.0]), np.array([290.0]),
-                      np.array([0.02]), np.array([0.01]), np.array([1.2]))
+                      np.array([0.02]), np.array([0.01]), np.array([1.2]),
+                      bulk_coefficient=0.0011)
     mass = 1.2 * 0.0011 * 5.0 * (0.02 - 0.01)
     assert out["latent_heat_flux"][0] == L * mass
     assert out["sensible_heat_flux"][0] == 1.2 * _cp() * 0.0011 * 5.0 * 10.0
+
+
+def test_bulk_fluxes_requires_coefficient():
+    with pytest.raises(TypeError):
+        bulk_fluxes(
+            np.array([5.0]),
+            np.array([300.0]),
+            np.array([295.0]),
+            np.array([0.02]),
+            np.array([0.01]),
+            np.array([1.2]),
+        )
+    with pytest.raises(TypeError):
+        bulk_flux_derivatives(
+            np.array([5.0]),
+            np.array([1.2]),
+            np.array([1e-3]),
+        )
+
+
+def test_bulk_stress_values():
+    from climt._core.surface_fluxes import bulk_conductance, bulk_stress
+
+    wind = np.array([5.0, 10.0])
+    u = np.array([3.0, -6.0])
+    v = np.array([4.0, 8.0])
+    rho = np.array([1.2, 0.9])
+    c_m = np.array([0.0011, 0.0020])
+
+    cond = bulk_conductance(rho, c_m, wind)
+    np.testing.assert_array_equal(cond, rho * c_m * wind)
+
+    east, north = bulk_stress(wind, u, v, rho, c_m)
+    np.testing.assert_array_equal(east, rho * c_m * wind * u)
+    np.testing.assert_array_equal(north, rho * c_m * wind * v)
+
+
+def test_bulk_fluxes_accepts_array_coefficient_and_heat_capacity():
+    wind = np.array([5.0, 8.0])
+    ts = np.array([300.0, 290.0])
+    ta = np.array([295.0, 292.0])
+    qs = np.array([0.02, 0.01])
+    qa = np.array([0.01, 0.012])
+    rho = np.array([1.2, 1.0])
+    c_h = np.array([0.0011, 0.0025])
+    cp = 1050.0
+    lv = 2.4e6
+
+    out = bulk_fluxes(
+        wind, ts, ta, qs, qa, rho,
+        bulk_coefficient=c_h, latent_heat=lv, heat_capacity=cp,
+    )
+    np.testing.assert_array_equal(
+        out["sensible_heat_flux"], rho * cp * c_h * wind * (ts - ta)
+    )
+    np.testing.assert_array_equal(
+        out["latent_heat_flux"], lv * (rho * c_h * wind * (qs - qa))
+    )
+
+
+def test_no_duplicate_bulk_formula_in_components():
+    pattern = re.compile(r"rho.*\* *C.*\* *wind|conductance_h \*")
+    components_dir = Path(__file__).resolve().parents[1] / "climt" / "_components"
+    hits = []
+    for path in sorted(components_dir.rglob("*.py")):
+        for lineno, line in enumerate(path.read_text().splitlines(), start=1):
+            if pattern.search(line):
+                rel = path.relative_to(components_dir.parents[1])
+                hits.append(f"{rel}:{lineno}: {line.strip()}")
+    assert not hits, "Duplicate bulk formula found:\n" + "\n".join(hits)

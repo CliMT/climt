@@ -5,6 +5,7 @@ from ..._core import ensure_contiguous_state
 from ..._core.condensibles import get_condensible_constants
 from ..._core.diagnostic_lists import merge_diagnostic_properties, run_diagnostics
 from ..._core.parameters import per_column
+from ..._core.surface_fluxes import bulk_fluxes
 from .drag import ReedJablonowskiDrag
 from .kernel import SimplePhysicsFlags, SimplePhysicsParams, simple_physics_kernel
 
@@ -300,8 +301,13 @@ class SimplePhysics(Stepper):
             v_out,
             q_out,
             precip_out,
-            sensible_heat_flux,
-            latent_heat_flux,
+            wind_sfc,
+            tsurf_sfc,
+            t_shf,
+            qsats_sfc,
+            q_lhf,
+            rho_shf,
+            rho_lhf,
         ) = simple_physics_kernel(
             state["eastward_wind"],
             state["northward_wind"],
@@ -319,7 +325,35 @@ class SimplePhysics(Stepper):
             self._per_column_params(ncol),
             self._flags,
         )
-        latent_heat_flux[latent_heat_flux < 0] = 0
+        if self._flags.surface_fluxes:
+            shf_fluxes = bulk_fluxes(
+                wind_speed=wind_sfc,
+                surface_temperature=tsurf_sfc,
+                air_temperature=t_shf,
+                surface_specific_humidity=qsats_sfc,
+                air_specific_humidity=q_lhf,
+                air_density=rho_shf,
+                bulk_coefficient=c_h,
+                latent_heat=self._params.latent_heat_of_condensation,
+                heat_capacity=self._params.heat_capacity_of_dry_air_at_constant_pressure,
+            )
+            lhf_fluxes = bulk_fluxes(
+                wind_speed=wind_sfc,
+                surface_temperature=tsurf_sfc,
+                air_temperature=t_shf,
+                surface_specific_humidity=qsats_sfc,
+                air_specific_humidity=q_lhf,
+                air_density=rho_lhf,
+                bulk_coefficient=c_h,
+                latent_heat=self._params.latent_heat_of_condensation,
+                heat_capacity=self._params.heat_capacity_of_dry_air_at_constant_pressure,
+            )
+            sensible_heat_flux = shf_fluxes["sensible_heat_flux"]
+            latent_heat_flux = lhf_fluxes["latent_heat_flux"]
+            latent_heat_flux[latent_heat_flux < 0] = 0
+        else:
+            sensible_heat_flux = np.zeros(ncol)
+            latent_heat_flux = np.zeros(ncol)
         new_state = {
             "eastward_wind": u_out,
             "northward_wind": v_out,

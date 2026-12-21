@@ -16,6 +16,7 @@ TURBULENT_FLUXES = ('surface_upward_sensible_heat_flux', 'surface_upward_latent_
 AIR = ('air_temperature', 'specific_humidity', 'northward_wind', 'eastward_wind', 'air_pressure')
 AIR_UNITS = ('degK', 'kg/kg', 'm s^-1', 'm s^-1', 'Pa')
 DQSAT_STEP = 0.01   # K, half-width of the centred difference of the saturation humidity
+BULK_COEFFICIENT = 0.0011
 
 
 class LandIceSurface(Stepper):
@@ -123,8 +124,10 @@ class LandIceSurface(Stepper):
                   - huang_q_sat(skin - DQSAT_STEP, surface_pressure, self._saturation_params)
                   ) / (2.0 * DQSAT_STEP)
         bulk = bulk_fluxes(wind, skin, air['air_temperature'], q_sat, air['specific_humidity'],
-                           density, latent_heat=self._latent_heat)
+                           density, bulk_coefficient=BULK_COEFFICIENT,
+                           latent_heat=self._latent_heat)
         d_sensible, d_latent = bulk_flux_derivatives(wind, density, dq_sat,
+                                                     bulk_coefficient=BULK_COEFFICIENT,
                                                      latent_heat=self._latent_heat)
         return {TURBULENT_FLUXES[0]: bulk['sensible_heat_flux'],
                 TURBULENT_FLUXES[1]: bulk['latent_heat_flux'],

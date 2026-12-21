@@ -7,6 +7,7 @@ from ..._core.backend import jit_compile, prange
 from ..._core.condensibles import get_condensible_constants
 from ..._core.diagnostic_lists import merge_diagnostic_properties, run_diagnostics
 from ..._core.jax_support import is_jax_array, require_x64
+from ..._core.surface_fluxes import bulk_conductance, bulk_fluxes, bulk_stress
 from ..simple_boundary_layer.component import _FLUX_MODES, _diffuse_profile
 from .drag import LouisDrag
 from .stability import (
@@ -59,10 +60,9 @@ _OWN_DIAGNOSTIC_PROPERTIES = {
 def _stable_boundary_layer_kernel(
     air_temperature, surface_temperature, air_pressure, air_pressure_int,
     surface_pressure, specific_humidity, surface_humidity, northward_wind,
-    eastward_wind, sensible_heat_flux, latent_heat_flux, C_m_arr, C_h_arr,
+    eastward_wind, sensible_heat_flux, latent_heat_flux, cond_m_arr, cond_h_arr,
     new_air_temperature, new_specific_humidity, new_northward_wind,
-    new_eastward_wind, north_wind_stress, east_wind_stress,
-    applied_sensible_flux, applied_latent_flux,
+    new_eastward_wind, geo_0_arr,
     params, num_cols, timestep, flux_mode, diffuse_dse, long_tail,
 ):
     Rd = params.Rd
@@ -122,17 +122,13 @@ def _stable_boundary_layer_kernel(
             K_m[i] = length * length * shear * stability_function(Ri, c_m, params.b, long_tail)
             K_h[i] = length * length * shear * stability_function(Ri, c_h, params.b, long_tail)
 
-        # Surface layer conductance from the column drag coefficients.
-        wind = np.sqrt(u[0] * u[0] + v[0] * v[0] + params.gust * params.gust)
-        C_m = C_m_arr[col]
-        C_h = C_h_arr[col]
-        rho_1 = p[0] / (Rd * (1.0 + eps_v * q[0]) * T[0])
-        conductance_m = rho_1 * C_m * wind
-        conductance_h = rho_1 * C_h * wind
+        # Surface layer conductance computed by bulk_conductance in array_call.
+        cond_m = cond_m_arr[col]
+        cond_h = cond_h_arr[col]
 
         dp0 = p_int[0] - p_int[1]
-        beta_m = g * conductance_m * timestep / dp0
-        beta_h = g * conductance_h * timestep / dp0
+        beta_m = g * cond_m * timestep / dp0
+        beta_h = g * cond_h * timestep / dp0
         if flux_mode == 1:
             exchange_h = beta_h
             source_T = beta_h * Ts
@@ -157,12 +153,7 @@ def _stable_boundary_layer_kernel(
         new_eastward_wind[:, col] = _diffuse_profile(
             u, p, p_int, rho, K_m, timestep, g, exchange_m, 0.0)
 
-        applied_sensible_flux[col] = Cp * conductance_h * (
-            Ts - new_air_temperature[0, col] - geopotential_T[0])
-        applied_latent_flux[col] = params.Lv * conductance_h * (
-            qs - new_specific_humidity[0, col])
-        north_wind_stress[col] = conductance_m * new_northward_wind[0, col]
-        east_wind_stress[col] = conductance_m * new_eastward_wind[0, col]
+        geo_0_arr[col] = geopotential_T[0]
 
 
 class StableBoundaryLayer(Stepper):
@@ -422,30 +413,59 @@ class StableBoundaryLayer(Stepper):
             latent = state['surface_upward_latent_heat_flux']
         else:
             sensible = latent = zeros
-        if self._flux_mode == 1:
-            applied_sensible = diagnostics['surface_upward_sensible_heat_flux']
-            applied_latent = diagnostics['surface_upward_latent_heat_flux']
-        else:
-            applied_sensible = np.zeros(num_cols)
-            applied_latent = np.zeros(num_cols)
+
+        t0 = state['air_temperature'][0]
+        q0 = state['specific_humidity'][0]
+        u0 = state['eastward_wind'][0]
+        v0 = state['northward_wind'][0]
+        p0 = state['air_pressure'][0]
+        wind = np.sqrt(u0 * u0 + v0 * v0 + self._params.gust * self._params.gust)
+        rho_1 = p0 / (self._params.Rd * (1.0 + self._params.eps_v * q0) * t0)
+        cond_m = bulk_conductance(rho_1, c_m, wind)
+        cond_h = bulk_conductance(rho_1, c_h, wind)
+        geo_0 = np.zeros(num_cols)
 
         _stable_boundary_layer_kernel(
             state['air_temperature'], state['surface_temperature'],
             state['air_pressure'], state['air_pressure_on_interface_levels'],
             state['surface_air_pressure'], state['specific_humidity'],
             state['surface_specific_humidity'], state['northward_wind'],
-            state['eastward_wind'], sensible, latent, c_m, c_h,
+            state['eastward_wind'], sensible, latent, cond_m, cond_h,
             new_state['air_temperature'], new_state['specific_humidity'],
-            new_state['northward_wind'], new_state['eastward_wind'],
-            diagnostics['surface_downward_northward_stress'],
-            diagnostics['surface_downward_eastward_stress'],
-            applied_sensible, applied_latent,
+            new_state['northward_wind'], new_state['eastward_wind'], geo_0,
             self._params, num_cols,
             # A plain float: Pyodide has no numba, and a unyt quantity would
             # carry seconds into the solver's dimensionless diagonal.
             float(timestep.total_seconds()),
             self._flux_mode, self._diffuse_dse, self._long_tail,
         )
+        if self._flux_mode == 1:
+            fluxes = bulk_fluxes(
+                wind_speed=wind,
+                surface_temperature=state['surface_temperature'],
+                air_temperature=new_state['air_temperature'][0] + geo_0,
+                surface_specific_humidity=state['surface_specific_humidity'],
+                air_specific_humidity=new_state['specific_humidity'][0],
+                air_density=rho_1,
+                bulk_coefficient=c_h,
+                latent_heat=self._params.Lv,
+                heat_capacity=self._params.Cp,
+            )
+            diagnostics['surface_upward_sensible_heat_flux'][:] = (
+                fluxes['sensible_heat_flux']
+            )
+            diagnostics['surface_upward_latent_heat_flux'][:] = (
+                fluxes['latent_heat_flux']
+            )
+        east_stress, north_stress = bulk_stress(
+            wind,
+            new_state['eastward_wind'][0],
+            new_state['northward_wind'][0],
+            rho_1,
+            c_m,
+        )
+        diagnostics['surface_downward_eastward_stress'][:] = east_stress
+        diagnostics['surface_downward_northward_stress'][:] = north_stress
         return diagnostics, new_state
 
     def _array_call_jax(self, state, timestep):

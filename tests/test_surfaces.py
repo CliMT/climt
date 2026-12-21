@@ -113,7 +113,8 @@ def expected_bulk(state):
         qs,
         values(state["specific_humidity"])[0],
         lowest_level_air_density(values(state["air_pressure"])[0],
-                                 values(state["air_temperature"])[0]))
+                                 values(state["air_temperature"])[0]),
+        bulk_coefficient=0.0011)
     return {SH: fluxes["sensible_heat_flux"], LH: fluxes["latent_heat_flux"],
             EVAP: fluxes["evaporation_rate"], QS: qs}
 

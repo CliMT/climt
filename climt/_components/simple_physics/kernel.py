@@ -91,8 +91,13 @@ def _simple_physics_columns(u, v, t, q, p, p_int, ps, ts, qs, lat, c_h, c_m, dt,
     v_out = np.empty((nlev, ncol))
     q_out = np.empty((nlev, ncol))
     precip = np.zeros(ncol)
-    sensible_heat_flux = np.zeros(ncol)
-    latent_heat_flux = np.zeros(ncol)
+    wind_sfc = np.zeros(ncol)
+    tsurf_sfc = np.zeros(ncol)
+    t_shf = np.zeros(ncol)
+    qsats_sfc = np.zeros(ncol)
+    q_lhf = np.zeros(ncol)
+    rho_shf = np.zeros(ncol)
+    rho_lhf = np.zeros(ncol)
 
     for i in prange(ncol):
         gravit = params.gravitational_acceleration[i]
@@ -201,10 +206,12 @@ def _simple_physics_columns(u, v, t, q, p, p_int, ps, ts, qs, lat, c_h, c_m, dt,
             uc[kb] = uc[kb] / (1.0 + cd * wind * dt / za)
             vc[kb] = vc[kb] / (1.0 + cd * wind * dt / za)
 
-            rho = pmid[kb] / (rair * tc[kb])
+            rho_shf[i] = pmid[kb] / (rair * tc[kb])
+            wind_sfc[i] = wind
+            tsurf_sfc[i] = tsurf
+            t_shf[i] = tc[kb]
             temp_flux = c_flux * wind * (tsurf - tc[kb])
-            sensible_heat_flux[i] = rho * cpair * temp_flux
-            dtdt = temp_flux * (rho * gravit) / (pint[ks] - pint[kb])
+            dtdt = temp_flux * (rho_shf[i] * gravit) / (pint[ks] - pint[kb])
             tc[kb] = tc[kb] + dtdt * dt
 
             if flags.use_external_surface_specific_humidity:
@@ -221,10 +228,11 @@ def _simple_physics_columns(u, v, t, q, p, p_int, ps, ts, qs, lat, c_h, c_m, dt,
                     esats = (_I_A + _I_B * ps[i]) * _I_C * np.exp(
                         _I_D * (tsurf - 273.0) / (_I_E + (tsurf - 273.0)))
                 qsats = epsilo * esats / (ps[i] - _EPS_FACTOR * esats)
-            rho = pmid[kb] / (rair * tc[kb])
+            rho_lhf[i] = pmid[kb] / (rair * tc[kb])
+            qsats_sfc[i] = qsats
+            q_lhf[i] = qc[kb]
             temp_flux = c_flux * wind * (qsats - qc[kb])
-            latent_heat_flux[i] = latvap * rho * temp_flux
-            dqdt = temp_flux * (rho * gravit) / (pint[ks] - pint[kb])
+            dqdt = temp_flux * (rho_lhf[i] * gravit) / (pint[ks] - pint[kb])
             qc[kb] = qc[kb] + dqdt * dt
 
         # Boundary layer: implicit vertical diffusion of u, v, potential
@@ -263,8 +271,8 @@ def _simple_physics_columns(u, v, t, q, p, p_int, ps, ts, qs, lat, c_h, c_m, dt,
             u_out[r, i] = uc[k]
             v_out[r, i] = vc[k]
 
-    return (t_out, u_out, v_out, q_out, precip, sensible_heat_flux,
-            latent_heat_flux)
+    return (t_out, u_out, v_out, q_out, precip, wind_sfc, tsurf_sfc, t_shf,
+            qsats_sfc, q_lhf, rho_shf, rho_lhf)
 
 
 if HAS_NUMBA:
@@ -299,9 +307,12 @@ def simple_physics_kernel(u, v, t, q, p, p_int, ps, ts, qs, lat, c_h, c_m, dt,
     Level index 0 is nearest the surface (climt's order).
 
     Returns:
-        tuple: ``(t_out, u_out, v_out, q_out, precip, sensible_heat_flux,
-        latent_heat_flux)``, new arrays; the inputs are not modified.
-        ``latent_heat_flux`` is not clipped at zero (the component clips it).
+        tuple: ``(t_out, u_out, v_out, q_out, precip, wind_sfc, tsurf_sfc,
+        t_shf, qsats_sfc, q_lhf, rho_shf, rho_lhf)``, new arrays; the inputs
+        are not modified. The trailing surface arrays carry the pre-diffusion
+        lowest-level values (with ``rho_shf`` evaluated before the sensible-heat
+        update and ``rho_lhf`` after it) so ``SimplePhysics`` computes both
+        heat fluxes through :func:`climt._core.surface_fluxes.bulk_fluxes`.
     """
     if t.shape[1] >= PARALLEL_MIN_COLUMNS:
         return _simple_physics_parallel(u, v, t, q, p, p_int, ps, ts, qs, lat,

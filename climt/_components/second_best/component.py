@@ -4,6 +4,7 @@ from sympl import Stepper, get_constant, initialize_numpy_arrays_with_properties
 from ..._core.condensibles import require_liquid_condensible
 from ..._core.diagnostic_lists import merge_diagnostic_properties, run_diagnostics
 from ..._core.surface_fluxes import (
+    bulk_conductance,
     bulk_flux_derivatives,
     bulk_fluxes,
     lowest_level_air_density,
@@ -172,7 +173,7 @@ class SecondBEST(Stepper):
         W_Lu = soil_Xw[-1] / porosity
         W_Fu = soil_Xi[-1] / porosity
 
-        potential_evap = rho * C_Dh * wind * (q_sat - q_air)
+        potential_evap = bulk_conductance(rho, C_Dh, wind) * (q_sat - q_air)
         beta = evaporation_efficiency(
             W_Lu, W_Fu, potential_evap, porosity, retention_exp,
             K_H0, psi_0, dt, rho_w, Lv, Lf,

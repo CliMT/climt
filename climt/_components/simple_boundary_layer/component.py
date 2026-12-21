@@ -9,6 +9,7 @@ from sympl import (
 
 from ..._core.backend import jit_compile, prange
 from ..._core.diagnostic_lists import merge_diagnostic_properties, run_diagnostics
+from ..._core.surface_fluxes import bulk_conductance, bulk_fluxes, bulk_stress
 from ..._core.tridiagonal import solve_tridiagonal
 from ..._core.condensibles import get_condensible_constants
 
@@ -145,10 +146,9 @@ def _boundary_layer_kernel(
     air_temperature, surface_temperature, air_pressure, air_pressure_int,
     surface_pressure, specific_humidity, surface_humidity, northward_wind,
     eastward_wind, sensible_heat_flux, latent_heat_flux,
-    C_m_arr, C_h_arr, z0_arr,
+    C_m_arr, cond_m_arr, cond_h_arr, z0_arr,
     new_air_temperature, new_specific_humidity, new_northward_wind,
-    new_eastward_wind, north_wind_stress, east_wind_stress, boundary_height,
-    applied_sensible_flux, applied_latent_flux,
+    new_eastward_wind, boundary_height, geo_0_arr,
     params, num_cols, timestep, flux_mode, diffuse_dse,
 ):
     Rd = params.Rd
@@ -220,7 +220,6 @@ def _boundary_layer_kernel(
             Rd, Cp, g, P0,
         )
         C_m = C_m_arr[col]
-        C_h = C_h_arr[col]
         z0 = z0_arr[col]
 
         count = 0
@@ -239,10 +238,10 @@ def _boundary_layer_kernel(
         u_fric = wind_int[0]
 
         dp0 = col_p_int[0] - col_p_int[1]
-        bulk_conductance_m = col_rho[0] * C_m * wind_int[0]
-        bulk_conductance_h = col_rho[0] * C_h * wind_int[0]
-        beta_m = g * bulk_conductance_m * timestep / dp0
-        beta_h = g * bulk_conductance_h * timestep / dp0
+        cond_m = cond_m_arr[col]
+        cond_h = cond_h_arr[col]
+        beta_m = g * cond_m * timestep / dp0
+        beta_h = g * cond_h * timestep / dp0
 
         if flux_mode == 1:
             scalar_exchange = beta_h
@@ -292,19 +291,7 @@ def _boundary_layer_kernel(
             wind_exchange, 0.0,
         )
 
-        applied_sensible_flux[col] = Cp * bulk_conductance_h * (
-            col_Ts - new_air_temperature[0, col] - geopotential_T[0]
-        )
-        applied_latent_flux[col] = Lv * bulk_conductance_h * (
-            col_qs - new_specific_humidity[0, col]
-        )
-        # Post-solve layer-0 winds, so the stress equals the momentum the
-        # column actually lost. The surface value for momentum is no-slip
-        # (X_s == 0), hence no (0 - u) difference here -- just the drag.
-        north_wind_stress[col] = (
-            bulk_conductance_m * new_northward_wind[0, col]
-        )
-        east_wind_stress[col] = bulk_conductance_m * new_eastward_wind[0, col]
+        geo_0_arr[col] = geopotential_T[0]
 
 
 _FLUX_MODES = {None: 0, 'bulk': 1, 'external': 2}
@@ -545,12 +532,19 @@ class SimpleBoundaryLayer(Stepper):
             sensible_flux = zeros
             latent_flux = zeros
 
-        if self._flux_mode == 1:
-            applied_sensible = diagnostics['surface_upward_sensible_heat_flux']
-            applied_latent = diagnostics['surface_upward_latent_heat_flux']
-        else:
-            applied_sensible = np.zeros(num_cols)
-            applied_latent = np.zeros(num_cols)
+        t_int_0 = 0.5 * (state['air_temperature'][1] + state['air_temperature'][0])
+        q_int_0 = 0.5 * (state['specific_humidity'][1] + state['specific_humidity'][0])
+        u_int_0 = 0.5 * (state['eastward_wind'][1] + state['eastward_wind'][0])
+        v_int_0 = 0.5 * (state['northward_wind'][1] + state['northward_wind'][0])
+        rho_s = state['air_pressure_on_interface_levels'][1] / (
+            self._Rd * (1.0 + 0.608 * q_int_0) * t_int_0
+        )
+        wind_0 = np.maximum(
+            np.sqrt(v_int_0 * v_int_0 + u_int_0 * u_int_0), 1.0
+        )
+        cond_m = bulk_conductance(rho_s, c_m, wind_0)
+        cond_h = bulk_conductance(rho_s, c_h, wind_0)
+        geo_0 = np.zeros(num_cols)
 
         _boundary_layer_kernel(
             state['air_temperature'],
@@ -565,17 +559,15 @@ class SimpleBoundaryLayer(Stepper):
             sensible_flux,
             latent_flux,
             c_m,
-            c_h,
+            cond_m,
+            cond_h,
             z0,
             new_state['air_temperature'],
             new_state['specific_humidity'],
             new_state['northward_wind'],
             new_state['eastward_wind'],
-            diagnostics['surface_downward_northward_stress'],
-            diagnostics['surface_downward_eastward_stress'],
             diagnostics['boundary_layer_height'],
-            applied_sensible,
-            applied_latent,
+            geo_0,
             params,
             num_cols,
             # A plain float, not the unyt_quantity UnytTimeDelta.total_seconds()
@@ -587,5 +579,36 @@ class SimpleBoundaryLayer(Stepper):
             self._flux_mode,
             self._diffuse_dse,
         )
+
+        if self._flux_mode == 1:
+            fluxes = bulk_fluxes(
+                wind_speed=wind_0,
+                surface_temperature=state['surface_temperature'],
+                air_temperature=new_state['air_temperature'][0] + geo_0,
+                surface_specific_humidity=state['surface_specific_humidity'],
+                air_specific_humidity=new_state['specific_humidity'][0],
+                air_density=rho_s,
+                bulk_coefficient=c_h,
+                latent_heat=self._Lv,
+                heat_capacity=self._Cp,
+            )
+            diagnostics['surface_upward_sensible_heat_flux'][:] = (
+                fluxes['sensible_heat_flux']
+            )
+            diagnostics['surface_upward_latent_heat_flux'][:] = (
+                fluxes['latent_heat_flux']
+            )
+        # Post-solve layer-0 winds, so the stress equals the momentum the
+        # column actually lost. The surface value for momentum is no-slip
+        # (X_s == 0), hence no (0 - u) difference here -- just the drag.
+        east_stress, north_stress = bulk_stress(
+            wind_0,
+            new_state['eastward_wind'][0],
+            new_state['northward_wind'][0],
+            rho_s,
+            c_m,
+        )
+        diagnostics['surface_downward_eastward_stress'][:] = east_stress
+        diagnostics['surface_downward_northward_stress'][:] = north_stress
 
         return diagnostics, new_state
