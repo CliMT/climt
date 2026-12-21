@@ -16,7 +16,7 @@ _TWO_PI = 2.0 * math.pi
 
 
 def epoch_for(time):
-    """Return the J2000 calendar epoch (2000-01-01) in the same datetime type as ``time``."""
+    """Return the planet-time epoch (2000-01-01 00:00) in the same datetime type as ``time``."""
     return type(time)(2000, 1, 1)
 
 
@@ -45,6 +45,27 @@ class Orbit:
     subsolar_longitude_epoch: float
     rotation_rate: float
     synchronous: bool
+
+    def __post_init__(self) -> None:
+        if not math.isfinite(self.period) or self.period <= 0.0:
+            raise ValueError(
+                f"Orbit.period must be finite and > 0, got {self.period!r}"
+            )
+        if not math.isfinite(self.eccentricity) or not (0.0 <= self.eccentricity < 1.0):
+            raise ValueError(
+                "Orbit.eccentricity must be finite and satisfy 0 <= e < 1, "
+                f"got {self.eccentricity!r}"
+            )
+        for name in (
+            "obliquity",
+            "perihelion",
+            "solar_longitude_epoch",
+            "subsolar_longitude_epoch",
+            "rotation_rate",
+        ):
+            val = getattr(self, name)
+            if not math.isfinite(val):
+                raise ValueError(f"Orbit.{name} must be finite, got {val!r}")
 
     @classmethod
     def from_registry(cls) -> "Orbit":
@@ -80,6 +101,15 @@ def star_position(t, orbit: Orbit, xp=np):
     with angles in radians and ``distance_factor = (a / r)**2``. Uses only ``xp``
     array operations with a fixed 8-step Newton solve so the same implementation
     works with NumPy and JAX (including under ``jax.jit``).
+
+    Angle ranges and branch cuts: ``declination`` lies in ``[-pi/2, pi/2]``;
+    ``solar_longitude = nu + orbit.perihelion`` lies in
+    ``(-pi + L_p, pi + L_p]`` because mean anomaly ``M`` is reduced to
+    ``(-pi, pi]`` before solving for ``E`` and ``nu``; and
+    ``subsolar_longitude`` stays unwrapped along ``-orbit.rotation_rate * t``
+    except for ``2*pi`` jumps whenever right ascension
+    ``alpha = atan2(cos(obliquity) * sin(solar_longitude), cos(solar_longitude))``
+    crosses ``+-pi``.
     """
     e = orbit.eccentricity
     eps = orbit.obliquity

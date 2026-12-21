@@ -302,7 +302,6 @@ def test_numpy_and_jax_agree():
     jax.config.update("jax_platform_name", "cpu")
     import jax.numpy as jnp
 
-    s0 = sympl.get_constant("stellar_irradiance", "W/m^2")
     lats = np.array([-60.0, -20.0, 0.0, 20.0, 60.0])
     lons = np.array([0.0, 72.0, 144.0, 216.0, 288.0])
     lon_2d, lat_2d = np.meshgrid(lons, lats)
@@ -331,7 +330,7 @@ def test_numpy_and_jax_agree():
                     assert isinstance(jax_out[key], jax.Array)
                     # XLA can fuse subsolar_longitude_epoch - rotation_rate * t (1 ULP at
                     # ~1000 rad ~= 2.3e-13 rad), which scales by S0 near the terminator.
-                    atol = 1e-12 * s0 if key == "solar_insolation" else 1e-12
+                    atol = 1e-12 * comp._stellar_irradiance if key == "solar_insolation" else 1e-12
                     np.testing.assert_allclose(
                         np.asarray(jax_out[key]), np_out[key], rtol=1e-12, atol=atol
                     )

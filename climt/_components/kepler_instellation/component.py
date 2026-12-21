@@ -50,7 +50,7 @@ class KeplerInstellation(DiagnosticComponent):
     time and synchronous tidal locking when ``synchronous_rotation = true``.
 
     ``state["time"]`` may be a ``datetime``, a ``cftime`` datetime, or seconds
-    since the J2000 epoch (``2000-01-01``) as a float, NumPy array, or 0-d JAX
+    since the planet-time epoch (``2000-01-01 00:00``) as a float, NumPy array, or 0-d JAX
     array. Dispatches to ``jax.numpy`` (requiring 64-bit precision) when
     ``latitude``, ``longitude``, or ``state["time"]`` is a JAX array.
     """

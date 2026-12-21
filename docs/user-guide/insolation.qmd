@@ -90,7 +90,7 @@ has no `[orbit]` section, constructing `KeplerInstellation()` raises
 
 ### Geometry
 
-With $t$ the elapsed time in seconds since the J2000 epoch (`2000-01-01`),
+With $t$ the elapsed time in seconds since the planet-time epoch (`2000-01-01 00:00`),
 orbital period $P$, mean motion $n = 2\pi / P$, eccentricity $e$, obliquity
 $\varepsilon$, longitude of perihelion $L_p$, and epoch phases
 $(L_{s,0}, \lambda_{\mathrm{ss},0})$:
@@ -124,8 +124,9 @@ $(L_{s,0}, \lambda_{\mathrm{ss},0})$:
 | diag | `flux_adjustment_for_earth_sun_distance` | `[]` | `dimensionless` |
 | diag | `solar_insolation` | `[*]` | `W m^-2` |
 
-`state["time"]` may be a Python `datetime`, a `cftime` datetime, or a numeric
-time in seconds since `2000-01-01` (including a 0-d JAX array). When
+`state["time"]` may be a Python `datetime`, a `cftime` datetime (measured from
+`2000-01-01 00:00` in the same calendar), or a numeric time in seconds since
+`2000-01-01 00:00` (including a 0-d NumPy or 0-d JAX array). When
 `latitude`, `longitude`, or `state["time"]` is a JAX array, the component
 dispatches to `jax.numpy` and requires 64-bit precision. It takes no physical
 constants as constructor arguments.

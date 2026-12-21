@@ -634,3 +634,52 @@ def test_time_carry_two_runs_equal_one():
         np.testing.assert_allclose(combined, r2.arrays["solar_zenith_angle"], rtol=0.0, atol=0.0)
         assert float(m1._carry["time_seconds"]) == t0 + 48 * 3600
         assert float(m2._carry["time_seconds"]) == t0 + 48 * 3600
+
+
+@pytest.mark.jax
+def test_stepper_receives_start_of_step_time_and_run_physics_step_requires_time():
+    import inspect
+    from climt._core.column_model_jax import run_physics_step
+    from climt._core.planet_time import seconds_since_epoch
+
+    sig = inspect.signature(run_physics_step)
+    time_param = sig.parameters["time"]
+    assert time_param.kind is inspect.Parameter.KEYWORD_ONLY
+    assert time_param.default is inspect.Parameter.empty
+
+    class TimeRecordingStepper(sympl.Stepper):
+        input_properties = {
+            "air_temperature": {"dims": ["mid_levels", "lat", "lon"], "units": "degK"},
+        }
+        output_properties = {
+            "air_temperature": {"dims": ["mid_levels", "lat", "lon"], "units": "degK"},
+        }
+        diagnostic_properties = {
+            "stepper_time_seconds": {"dims": ["lat", "lon"], "units": "s"},
+        }
+
+        def array_call(self, s, timestep):
+            return (
+                {"stepper_time_seconds": s["time"] + 0.0 * s["air_temperature"][0]},
+                {"air_temperature": s["air_temperature"]},
+            )
+
+    backend = sympl.get_backend()
+    start = datetime(2000, 6, 15, 18, 0)
+    timestep = timedelta(hours=1)
+    state = {
+        "time": start,
+        "air_temperature": backend.create_quantity(
+            np.full((5, 1, 1), 280.0, dtype=np.float64),
+            name="air_temperature", units="degK", dims=("mid_levels", "lat", "lon"),
+        ),
+    }
+    model = climt.build_column_model(
+        state, timestep=timestep, steppers=[TimeRecordingStepper()], backend="jax"
+    )
+    res = model.run(4, outputs=["stepper_time_seconds"], output_every=1)
+    t0 = seconds_since_epoch(start)
+    expected = t0 + np.arange(4, dtype=np.float64) * 3600.0
+    np.testing.assert_allclose(
+        res.arrays["stepper_time_seconds"][:, 0, 0], expected, rtol=0.0, atol=0.0
+    )

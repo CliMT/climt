@@ -440,6 +440,23 @@ def test_planet_day_interval_accepted():
         climt.reset_atmospheric_properties()
 
 
+def test_coupled_surface_call_with_cftime_noleap():
+    stub = StubSurface()
+    state = atmosphere_state(component=stub)
+    state["time"] = cftime.DatetimeNoLeap(2001, 1, 1)
+    land, land_ice, sea = masks(state)
+    set_areas(state, land, land_ice)
+    ocean = CoupledSurface(stub, interval=HOUR)
+    for k in range(1, 7):
+        set_forcing(state, float(k))
+        advance(state, ocean)
+        assert len(stub.seen) == (1 if k == 6 else 0)
+    assert ocean.state_on_boundary()
+    assert state["time"] == cftime.DatetimeNoLeap(2001, 1, 1, 1, 0)
+    assert np.all(stub.seen[0][sea] == 3.5)
+    assert np.all(stub.seen[0][~sea] == 0.0)
+
+
 # --- prescribed fields ------------------------------------------------------------
 
 

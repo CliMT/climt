@@ -138,7 +138,7 @@ def _parse_orbit(raw, constants, path):
             f"{path}: [orbit] synchronous_rotation must be a boolean, "
             f"got {synchronous!r}"
         )
-    missing = [name for name in _ORBIT_CONSTANTS if name not in constants]
+    missing = [name for name in _ORBIT_CONSTANTS if name not in section]
     if missing:
         raise ValueError(
             f"{path}: [orbit] is missing required constant(s): {', '.join(missing)}"

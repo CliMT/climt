@@ -263,6 +263,41 @@ def test_public_exports():
         assert hasattr(climt, name)
 
 
+@pytest.mark.parametrize(
+    "field, bad_value",
+    [
+        ("period", 0.0),
+        ("period", -100.0),
+        ("period", math.nan),
+        ("period", math.inf),
+        ("eccentricity", -0.01),
+        ("eccentricity", 1.0),
+        ("eccentricity", 1.2),
+        ("eccentricity", math.nan),
+        ("eccentricity", math.inf),
+        ("obliquity", math.nan),
+        ("perihelion", math.inf),
+        ("solar_longitude_epoch", -math.inf),
+        ("subsolar_longitude_epoch", math.nan),
+        ("rotation_rate", math.inf),
+    ],
+)
+def test_orbit_domain_validation(field, bad_value):
+    kwargs = dict(
+        period=86400.0,
+        obliquity=0.0,
+        eccentricity=0.0,
+        perihelion=0.0,
+        solar_longitude_epoch=0.0,
+        subsolar_longitude_epoch=math.pi,
+        rotation_rate=7.0e-5,
+        synchronous=False,
+    )
+    kwargs[field] = bad_value
+    with pytest.raises(ValueError, match=field):
+        Orbit(**kwargs)
+
+
 @pytest.mark.jax
 def test_numpy_and_jax_agree():
     jax = pytest.importorskip("jax")

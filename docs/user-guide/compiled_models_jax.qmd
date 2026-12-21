@@ -377,8 +377,8 @@ as `JaxColumnModel`. Its carry additionally holds the spectral state
 
 Because Python `datetime` and `cftime` objects cannot be traced by JAX, the
 compiled JAX models (`JaxColumnModel` and `JaxGCM`) represent model time as a
-number: **seconds since the J2000 epoch (`2000-01-01`)**, stored as a `float64`
-scalar (`float64` resolves `1e-6 s` at `3e10 s`, about a thousand Earth years,
+number: **seconds since the planet-time epoch (`2000-01-01 00:00`)**, stored as a `float64`
+scalar (`float64` resolves `~3.8e-6 s` at `3e10 s`, about a thousand Earth years,
 and CliMT's JAX models already require `x64`).
 
 - `initial_carry()` of both `JaxColumnModel` and `JaxGCM` stores
@@ -386,13 +386,16 @@ and CliMT's JAX models already require `x64`).
   Because it is computed when `initial_carry()` is called, a fresh carry built
   after `run()` starts from the advanced `self.time`.
 - Each step passes `carry["time_seconds"]` (the time at the **start** of the
-  step, matching the numba `ColumnModel`) through `run_physics_step` and
-  `_run_scheduled_entry` to `call_scheduled`, and returns
+  step, matching the numba `ColumnModel`) to diagnostic, tendency, and stepper
+  entries — through `run_physics_step` for diagnostics and tendencies, and
+  directly in `JaxColumnModel._step` for steppers, both via
+  `_run_scheduled_entry` and `call_scheduled` — and returns
   `carry["time_seconds"] + dt` in the next carry. Components that ignore
   `state["time"]` see no change; periodic entries (`UpdateFrequencyWrapper`)
   receive the time of the step they actually run on.
 - **Contract for time-reading components:** a component whose kernel reads
-  `state["time"]` under JAX must accept seconds since the `2000-01-01` epoch as
+  `state["time"]` under JAX must accept seconds since the planet-time epoch
+  (`2000-01-01 00:00`) as
   a 0-d `float64` scalar. `KeplerInstellation.array_call` accepts both: a
   `datetime` or `cftime` datetime is converted on the host, and a numeric scalar
   is used directly.

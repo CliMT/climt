@@ -50,6 +50,8 @@ eccentricity = { value = 0.0934, units = "dimensionless" }
 longitude_of_perihelion = { value = 250.9993, units = "degrees" }
 # Evaluated at dt_J2000 = -0.49925713 d (PBS = 0): L_s = 274.0606 deg.
 solar_longitude_at_epoch = { value = 274.0606, units = "degrees" }
-# Evaluated from MSD = 44791.13354, MTC = 3.20493 h, EOT = -4.3608 deg:
+# Evaluated with Mars24's refined coefficients (1.0274912517, -0.0009626;
+# cf. Allison & McEwen 2000's 1.027491252, -0.00096):
+# MSD = 44791.13354, MTC = 3.20493 h, EOT = -4.3608 deg,
 # subsolar east longitude = (180 - 15 * MTC - EOT) mod 360 = 136.2868 deg.
 subsolar_longitude_at_epoch = { value = 136.2868, units = "degrees" }

@@ -36,6 +36,9 @@ def test_every_builtin_profile_has_a_complete_orbit(name):
     load_atmospheric_properties(name)
     try:
         assert active_orbit_defined() is True
+        assert active_rotation_is_synchronous() is (
+            name in {"trappist1e", "trappist1e_hab2", "hot_jupiter"}
+        )
         for const_name, units in ORBIT:
             value = get_constant(const_name, units)
             assert math.isfinite(value)
