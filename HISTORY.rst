@@ -5,6 +5,13 @@ History
 Unreleased
 ----------
 
+* **Added** — Planet-time helpers (``planet_day``, ``planet_year``,
+  ``planet_date``, ``PlanetDate``) exported from ``climt``, and shared
+  Keplerian star-position solver ``climt._core.planet_time`` (``Orbit``,
+  ``OrbitNotDefinedError``, ``epoch_for``, ``seconds_since_epoch``,
+  ``star_position``). ``star_position`` uses a single ``xp`` implementation
+  (NumPy or JAX, with no top-level ``jax`` import) and a fixed 8-step Newton
+  solve for Kepler's equation.
 * **Added** — ``[orbit]`` sections in all six built-in planet profiles
   (``earth``, ``mars``, ``titan``, ``trappist1e``, ``trappist1e_hab2``,
   ``hot_jupiter``) and Earth's six orbit constants in ``CLIMT_CONSTANTS``

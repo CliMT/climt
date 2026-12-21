@@ -58,6 +58,7 @@ from ._core import (
     build_column_model,
     with_parameters,
     ColumnModel,
+    PlanetDate,
     RunResult,
     Scenarios,
     fortran_status,
@@ -71,6 +72,9 @@ from ._core import (
     reset_atmospheric_properties,
     mass_to_volume_mixing_ratio,
     numpy_version_of,
+    planet_date,
+    planet_day,
+    planet_year,
     register_climt_constants,
     set_constants_from_dict,
     show_versions,
@@ -193,6 +197,10 @@ __all__ = (
     ColumnModel,
     RunResult,
     Scenarios,
+    PlanetDate,
+    planet_date,
+    planet_day,
+    planet_year,
 )
 
 
