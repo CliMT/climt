@@ -46,7 +46,8 @@ import sympl
 from sympl import DiagnosticComponent, ImplicitTendencyComponent, Stepper, TendencyComponent
 
 from .._core.column_model import build_column_model
-from .._core.surface_fluxes import (bulk_fluxes, lowest_level_air_density,
+from .._core.surface_fluxes import (LATENT_FLUX_CORRECTION, SENSIBLE_FLUX_CORRECTION,
+                                    bulk_fluxes, lowest_level_air_density,
                                     lowest_level_wind_speed)
 from .codron_ocean.coupling import SurfaceForcingAccumulator
 from .coupled_surface import (_Spec, _boundary_at_or_after, _canonical, _cell_areas,
@@ -65,6 +66,9 @@ TEMPERATURE = "surface_temperature"
 #: (fields not listed default to 0.0).
 _FIELD_DEFAULTS = {EVAPORATION_EFFICIENCY: 1.0}
 TURBULENT_FLUXES = (SENSIBLE, LATENT)
+#: Corrections a surface that couples its skin implicitly reports on its own cells.
+#: Cells whose owner reports none get 0, not the state's value from an earlier step.
+CORRECTIONS = (SENSIBLE_FLUX_CORRECTION, LATENT_FLUX_CORRECTION)
 #: The fields step 2 gives each surface, with the units they are kept in.
 FLUX_UNITS = {SENSIBLE: "W m^-2", LATENT: "W m^-2", EVAPORATION: "m s^-1"}
 BULK_COEFFICIENT = 0.0011
@@ -1393,7 +1397,8 @@ class _MultiSurface(object):
                 if name not in specs:
                     specs[name] = self._target(state, name, field.units, field.dims,
                                                field.array.shape)
-                    merged[name] = self._base(state, name, specs[name])
+                    merged[name] = (np.zeros(specs[name].shape) if name in CORRECTIONS
+                                    else self._base(state, name, specs[name]))
                 spec = specs[name]
                 new = _convert(name, field.array, field.dims, field.units, spec)
                 mask = _mask_for(entry.mask, self._area_dims, spec.dims)

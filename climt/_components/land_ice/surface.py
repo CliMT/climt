@@ -2,7 +2,8 @@
 import numpy as np
 from sympl import DataArray, Stepper, get_constant
 
-from ..._core.surface_fluxes import (LATENT_FLUX_DERIVATIVE, SENSIBLE_FLUX_DERIVATIVE,
+from ..._core.surface_fluxes import (LATENT_FLUX_CORRECTION, LATENT_FLUX_DERIVATIVE,
+                                     SENSIBLE_FLUX_CORRECTION, SENSIBLE_FLUX_DERIVATIVE,
                                      bulk_flux_derivatives, bulk_fluxes,
                                      lowest_level_air_density, lowest_level_wind_speed)
 from ..simcloud.component import SimCloud, huang_q_sat
@@ -45,6 +46,15 @@ class LandIceSurface(Stepper):
     fluxes="model")`` so the atmosphere gets exactly those (energy and water
     are conserved).
 
+    With ``implicit_fluxes="state"`` it takes the state's turbulent fluxes and their
+    derivatives (``surface_upward_sensible_heat_flux_derivative`` and
+    ``surface_upward_latent_heat_flux_derivative``, from a boundary layer in
+    ``surface_fluxes="coupled"``), couples the skin implicitly with them, and reports
+    ``surface_upward_sensible_heat_flux_correction`` and
+    ``surface_upward_latent_heat_flux_correction`` (applied minus given, W m^-2, upward
+    positive, ``derivative * (T_solve - T_old)``). The boundary layer adds them to the
+    air. Use it as ``Surface(..., fluxes="state")``.
+
     The albedo stays ``albedo`` while melting: no snowfall brightens a melted
     surface again.
 
@@ -74,9 +84,11 @@ class LandIceSurface(Stepper):
             area_types (tuple of str): the ``area_type`` values whose columns are land ice.
             albedo_names (tuple of str): albedo fields to set on the land-ice columns;
                 ``()`` for grey runs.
-            implicit_fluxes (bool): compute the turbulent fluxes here and couple the skin
-                implicitly (see the class docstring). False: take the state's turbulent
-                fluxes and apply them as given (explicit skin).
+            implicit_fluxes (bool or str): True: compute the turbulent fluxes here and couple
+                the skin implicitly (see the class docstring). ``"state"``: take the state's
+                fluxes and derivatives, couple implicitly and report the corrections.
+                False: take the state's turbulent fluxes and apply them as given
+                (explicit skin).
         """
         self._thickness = thickness
         self._levels = levels
@@ -84,9 +96,13 @@ class LandIceSurface(Stepper):
         self._area_types = tuple(area_types)
         self._albedo_names = tuple(albedo_names)
         self._mask = None
-        self._implicit = bool(implicit_fluxes)
+        if implicit_fluxes not in (True, False, "state"):
+            raise ValueError("LandIceSurface: implicit_fluxes must be True, False or "
+                             "'state', got {!r}".format(implicit_fluxes))
+        self._from_state = implicit_fluxes == "state"
+        self._implicit = implicit_fluxes is True
         self._ice = LandIce(maximum_snow_ice_height=10 * thickness, albedo_ice=albedo, albedo_melt=albedo,
-                            implicit_surface_flux=self._implicit)
+                            implicit_surface_flux=self._implicit or self._from_state)
         self._saturation_params = SimCloud().params
         self._conductivity = get_constant('thermal_conductivity_of_solid_phase_as_ice', 'W/m/degK')
         self.input_properties = {
@@ -94,6 +110,9 @@ class LandIceSurface(Stepper):
             **({name: {'dims': ['mid_levels', '*'], 'units': units}
                 for name, units in zip(AIR, AIR_UNITS)} if self._implicit else
                {name: {'dims': ['*'], 'units': 'W m^-2'} for name in TURBULENT_FLUXES}),
+            **({name: {'dims': ['*'], 'units': 'W m^-2 K^-1'}
+                for name in (SENSIBLE_FLUX_DERIVATIVE, LATENT_FLUX_DERIVATIVE)}
+               if self._from_state else {}),
             **({'surface_air_pressure': {'dims': ['*'], 'units': 'Pa'}} if self._implicit else {}),
             'area_type': {'dims': ['*'], 'units': 'dimensionless'},
             'surface_temperature': {'dims': ['*'], 'units': 'degK'},
@@ -110,6 +129,10 @@ class LandIceSurface(Stepper):
                 **{name: {'dims': ['*'], 'units': 'W m^-2'} for name in TURBULENT_FLUXES},
                 'evaporation_rate': {'dims': ['*'], 'units': 'm s^-1'},
             })
+        if self._from_state:
+            self.diagnostic_properties.update({
+                name: {'dims': ['*'], 'units': 'W m^-2'}
+                for name in (SENSIBLE_FLUX_CORRECTION, LATENT_FLUX_CORRECTION)})
         super().__init__(**kwargs)
 
     def _linearised_fluxes(self, state, m, skin):
@@ -183,6 +206,9 @@ class LandIceSurface(Stepper):
         else:
             for name in TURBULENT_FLUXES:
                 raw[name] = state[name][m]
+            if self._from_state:
+                raw[SENSIBLE_FLUX_DERIVATIVE] = state[SENSIBLE_FLUX_DERIVATIVE][m]
+                raw[LATENT_FLUX_DERIVATIVE] = state[LATENT_FLUX_DERIVATIVE][m]
         raw.update({
             'land_ice_thickness': np.array(state['land_ice_thickness'], copy=True),
             'surface_snow_thickness': np.zeros(n),
@@ -214,6 +240,11 @@ class LandIceSurface(Stepper):
                                     (sensible, latent, latent / (self._latent_heat * self._rho_water))):
                 full = np.zeros(surface_temperature.shape)
                 full[m] = values
+                diagnostics[name] = full
+        if self._from_state:
+            for name in (SENSIBLE_FLUX_CORRECTION, LATENT_FLUX_CORRECTION):
+                full = np.zeros(surface_temperature.shape)
+                full[m] = ice_diagnostics[name]
                 diagnostics[name] = full
         outputs = {
             'surface_temperature': surface_temperature,

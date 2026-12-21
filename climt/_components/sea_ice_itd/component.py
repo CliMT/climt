@@ -6,7 +6,9 @@ import numpy as np
 import sympl
 from sympl import Stepper, get_constant
 
-from ..._core.surface_fluxes import (bulk_flux_derivatives, lowest_level_air_density,
+from ..._core.surface_fluxes import (LATENT_FLUX_CORRECTION, LATENT_FLUX_DERIVATIVE,
+                                     SENSIBLE_FLUX_CORRECTION, SENSIBLE_FLUX_DERIVATIVE,
+                                     bulk_flux_derivatives, lowest_level_air_density,
                                      lowest_level_wind_speed)
 from ..simcloud.component import SimCloud, huang_q_sat
 from .bins import sinh_bins
@@ -175,7 +177,7 @@ class ThicknessDistributionSeaIce(Stepper):
     output_properties = {}
 
     def __init__(self, bins=None, coupling_interval=3600.0, mechanics="volume_conserving",
-                 frozen_snowfall=False, **kwargs):
+                 frozen_snowfall=False, implicit_surface_flux=False, **kwargs):
         """
         Args:
             bins (ThicknessBins or None): The thickness categories; None gives
@@ -199,6 +201,21 @@ class ThicknessDistributionSeaIce(Stepper):
                 ``snowfall_amount`` raises ``ValueError``, so the latent heat
                 of fusion the atmosphere already released is never added
                 twice.
+            implicit_surface_flux (bool): Take the turbulent flux derivatives
+                ``surface_upward_sensible_heat_flux_derivative`` and
+                ``surface_upward_latent_heat_flux_derivative`` from the state
+                (a boundary layer in ``surface_fluxes="coupled"``) instead of
+                computing them with ``bulk_coefficient``: D is then
+                4 σ T_ref³ plus the two. It reports the corrections
+                ``surface_upward_sensible_heat_flux_correction`` and
+                ``surface_upward_latent_heat_flux_correction`` (applied minus
+                given, W m-2, upward positive: ``d (T̄ - T_ref)``, d the
+                derivative and T̄ the area-weighted temperature the surfaces were
+                solved at, the melting bins at T_m), which the boundary layer adds
+                to the air. The atmosphere then gets the turbulent part of
+                D (T_ref - T̄) back, so only the longwave part
+                4 σ T_ref³ (T_ref - T̄) is charged to the ocean as
+                ``sea_ice_closure_heat_flux``; the energy residual still closes.
             **kwargs: Arguments named like the fields of ``SeaIceParameters``
                 (``frazil_thickness=0.15``, ``mixed_layer_depth=...``)
                 override the parameters; the rest go to ``sympl.Stepper``.
@@ -219,6 +236,8 @@ class ThicknessDistributionSeaIce(Stepper):
         self._coupling_interval = coupling_interval
         self._mechanics = mechanics
         self._frozen_snowfall = bool(frozen_snowfall)
+        self._implicit = bool(implicit_surface_flux)
+        self._sigma = get_constant("stefan_boltzmann_constant", "W m^-2 K^-4")
         self._last = None       # the fields of the last step, for adjust_below
 
         prognostic = {
@@ -248,6 +267,9 @@ class ThicknessDistributionSeaIce(Stepper):
         })
         if self._frozen_snowfall:
             inputs.update({name: _horizontal("kg m^-2") for name in FROZEN_SNOWFALL_INPUTS})
+        if self._implicit:
+            inputs.update({SENSIBLE_FLUX_DERIVATIVE: _horizontal("W m^-2 K^-1"),
+                           LATENT_FLUX_DERIVATIVE: _horizontal("W m^-2 K^-1")})
         diagnostics = {
             PASS_HEAT: _horizontal("W m^-2"),
             CONCENTRATION: _horizontal("dimensionless"),
@@ -261,6 +283,9 @@ class ThicknessDistributionSeaIce(Stepper):
             "sea_ice_closure_heat_flux": _horizontal("W m^-2"),
             "sea_ice_energy_residual": _horizontal("W m^-2"),
         }
+        if self._implicit:
+            diagnostics[SENSIBLE_FLUX_CORRECTION] = _horizontal("W m^-2")
+            diagnostics[LATENT_FLUX_CORRECTION] = _horizontal("W m^-2")
         if mechanics == "toppaladoddi2023":
             diagnostics[MECHANICAL_HEAT] = _horizontal("W m^-2")
         self.input_properties = inputs
@@ -314,6 +339,15 @@ class ThicknessDistributionSeaIce(Stepper):
         wind = lowest_level_wind_speed(lowest("northward_wind"), lowest("eastward_wind"))
         liquid, frozen = self._snowfall(columns, air_temperature)
         sw_down, sw_up, lw_down, lw_up = (lowest(name) for name in RADIATIVE)
+        if self._implicit:
+            d_sensible = columns(SENSIBLE_FLUX_DERIVATIVE)
+            d_latent = columns(LATENT_FLUX_DERIVATIVE)
+            longwave_derivative = 4.0 * self._sigma * t_ref ** 3
+            derivative = longwave_derivative + d_sensible + d_latent
+        else:
+            longwave_derivative = None
+            derivative = flux_derivative(t_ref, air_temperature, air_pressure,
+                                         surface_pressure, wind, p)
         forcing = ColumnForcing(
             sw_down=sw_down, sw_up=sw_up, lw_down=lw_down, lw_up=lw_up,
             sensible=columns(TURBULENT[0]), latent=columns(TURBULENT[1]),
@@ -323,8 +357,7 @@ class ThicknessDistributionSeaIce(Stepper):
             snowfall_liquid=liquid, snowfall_frozen=frozen,
             tau_x=columns("surface_downward_eastward_stress"),
             tau_y=columns("surface_downward_northward_stress"),
-            flux_derivative=flux_derivative(t_ref, air_temperature, air_pressure,
-                                            surface_pressure, wind, p))
+            flux_derivative=derivative, closure_derivative=longwave_derivative)
         rate = None
         if self._mechanics == "toppaladoddi2023":
             thickness = _safe_ratio(ice.volume, ice.area)
@@ -364,6 +397,10 @@ class ThicknessDistributionSeaIce(Stepper):
             "sea_ice_energy_residual": out.energy_residual,
             MECHANICAL_HEAT: out.mechanical_volume_loss_heat,
         }
+        if self._implicit:
+            change = out.surface_temperature - t_ref
+            values[SENSIBLE_FLUX_CORRECTION] = d_sensible * change
+            values[LATENT_FLUX_CORRECTION] = d_latent * change
         for name in diagnostic_names:
             put(diagnostics[name], values[name])
         return diagnostics, outputs
