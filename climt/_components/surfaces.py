@@ -59,7 +59,11 @@ SENSIBLE = "surface_upward_sensible_heat_flux"
 LATENT = "surface_upward_latent_heat_flux"
 EVAPORATION = "evaporation_rate"
 HUMIDITY = "surface_specific_humidity"
+EVAPORATION_EFFICIENCY = "surface_evaporation_efficiency"
 TEMPERATURE = "surface_temperature"
+#: Defaults used by ``_base`` when the state lacks a field a surface reports
+#: (fields not listed default to 0.0).
+_FIELD_DEFAULTS = {EVAPORATION_EFFICIENCY: 1.0}
 TURBULENT_FLUXES = (SENSIBLE, LATENT)
 #: The fields step 2 gives each surface, with the units they are kept in.
 FLUX_UNITS = {SENSIBLE: "W m^-2", LATENT: "W m^-2", EVAPORATION: "m s^-1"}
@@ -549,6 +553,11 @@ class _MultiSurface(object):
 
     1. ``surface_specific_humidity`` is computed from the state's
        ``surface_temperature`` (Huang saturation, ``SurfaceSpecificHumidity``).
+       When ``surface_evaporation_efficiency`` (β) is in the state, step 1
+       mixes it as ``β * q_sat + (1 - β) * q_1`` (exact ``q_sat`` where
+       ``β == 1``, exact ``q_1`` where ``β == 0``) for bulk/state surfaces and
+       the returned field; ``fluxes="model"`` surfaces receive raw ``q_sat`` so
+       a model computing its own β does not apply it twice.
     2. The turbulent fluxes of each surface on its cells: the bulk formula on
        the lowest model level (``fluxes="bulk"``), or the state's values
        (``"state"``).
@@ -579,7 +588,7 @@ class _MultiSurface(object):
        ``evaporation_rate``, and every model output and diagnostic (renamed
        by ``state_names``). Each field is written on its owner's cells; other
        cells keep the state's values, or 0 for a field the state does not
-       have. A field without the horizontal dims (``land_ice_column_
+       have (1.0 for ``surface_evaporation_efficiency``). A field without the horizontal dims (``land_ice_column_
        temperature``) is returned as its one model wrote it. Nothing returned
        aliases the state.
 
@@ -729,7 +738,10 @@ class _MultiSurface(object):
         produced = {}
         for entry in self._active():
             if entry.kind == "diagnostic":
-                view = self._view(state, entry, None, None)
+                humidity_view = (self._saturation_humidity(state)
+                                 if entry.surface.fluxes == "model" and HUMIDITY in entry.reads
+                                 else None)
+                view = self._view(state, entry, None, humidity_view)
                 model_view = self._model_view(view, entry, state["time"], None)
                 if entry.forcing_names:     # this instant's forcing; nothing is held
                     accumulator = SurfaceForcingAccumulator()   # (a top surface: _check_stack)
@@ -743,7 +755,8 @@ class _MultiSurface(object):
         fields = self._merge_fields(state, produced)
         working = dict(state)
         working.update(fields)
-        humidity = self._surface_humidity(working)
+        q_sat = self._saturation_humidity(working)
+        humidity = self._surface_humidity(working, q_sat=q_sat)
         fluxes = self._bulk_or_state_fluxes(working, humidity, required=False)
         for entry in self._active():
             if entry.surface.fluxes == "model":
@@ -783,7 +796,8 @@ class _MultiSurface(object):
         # Every boundary is checked before anything is added, so an error leaves no
         # surface with a partial sum.
         steps = {entry.name: self._window(entry, time, timestep) for entry in active}
-        humidity = self._surface_humidity(state)
+        q_sat = self._saturation_humidity(state)
+        humidity = self._surface_humidity(state, q_sat=q_sat)
         fluxes = self._bulk_or_state_fluxes(state, humidity, required=True)
         produced = {}
         stepped = []
@@ -801,7 +815,7 @@ class _MultiSurface(object):
                 produced[entry.name] = entry.last or {}
                 continue
             if entry.surface.fluxes == "model":
-                view = self._view(state, entry, None, humidity)
+                view = self._view(state, entry, None, q_sat)
             model_view = self._model_view(view, entry, start, length)
             if entry.forcing_names:
                 model_view.update(self._fed(entry, entry.forcing, self._area_dims))
@@ -941,10 +955,23 @@ class _MultiSurface(object):
 
     # --- steps 1 and 2: humidity and fluxes ----------------------------------------------
 
-    def _surface_humidity(self, state):
+    def _saturation_humidity(self, state):
         with np.errstate(invalid="ignore", over="ignore", divide="ignore"):
             quantity = self._humidity(state)[HUMIDITY]
         return _canonical({HUMIDITY: quantity}, HUMIDITY, self._spec("kg/kg"))
+
+    def _surface_humidity(self, state, q_sat=None):
+        if q_sat is None:
+            q_sat = self._saturation_humidity(state)
+        if EVAPORATION_EFFICIENCY not in state:
+            return q_sat
+        beta = _canonical(state, EVAPORATION_EFFICIENCY, self._spec("dimensionless"))
+        if np.all(beta == 1.0):
+            return q_sat
+        q_air = self._lowest(state, "specific_humidity", "kg/kg")
+        with np.errstate(invalid="ignore", over="ignore"):
+            mixed = beta * q_sat + (1.0 - beta) * q_air
+        return np.where(beta == 1.0, q_sat, np.where(beta == 0.0, q_air, mixed))
 
     def _lowest(self, state, name, units):
         """``name`` on the lowest model level, on the dims of ``area_type``."""
@@ -1349,7 +1376,9 @@ class _MultiSurface(object):
         return _Spec(dims, shape, units)
 
     def _base(self, state, name, spec):
-        return _canonical(state, name, spec) if name in state else np.zeros(spec.shape)
+        if name in state:
+            return _canonical(state, name, spec)
+        return np.full(spec.shape, _FIELD_DEFAULTS.get(name, 0.0))
 
     def _merge_fields(self, state, produced):
         """Every model field on its owner's cells; ``surface_temperature`` always."""

@@ -114,3 +114,15 @@ def test_turbulent_derivative_split():
     )
     assert result.stdout == "", f"Found removed name {old!r}:\n{result.stdout}"
     assert result.returncode == 1, f"grep exited {result.returncode}: {result.stderr}"
+
+
+def test_surface_evaporation_efficiency_registered():
+    name = "surface_evaporation_efficiency"
+    assert name in default_values
+    entry = default_values[name]
+    assert entry["units"] == "dimensionless"
+    assert entry["value"] == 1.0
+    assert entry["domain"] == "surface"
+    for comp in (climt.BucketHydrology(), climt.BucketHydrology(num_layers=2), climt.SecondBEST()):
+        assert name in comp.diagnostic_properties, type(comp).__name__
+        assert comp.diagnostic_properties[name]["units"] == "dimensionless"

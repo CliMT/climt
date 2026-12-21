@@ -117,6 +117,7 @@ def test_second_best_empty_list_reads_state():
         "surface_upward_sensible_heat_flux",
         "surface_upward_latent_heat_flux",
         "evaporation_rate",
+        "surface_evaporation_efficiency",
     }
     cp = get_constant("heat_capacity_of_dry_air_at_constant_pressure", "J/kg/degK")
     t1 = float(state["air_temperature"].to_units("degK").values[0, 0, 0])
@@ -587,3 +588,58 @@ def test_second_best_q_sat_is_huang_at_surface_pressure():
     q_sat = float(huang_q_sat(ts, ps, SimCloud().params))
     expected_lhf = Lv * rho * 0.003 * 5.0 * (q_sat - q1)
     np.testing.assert_allclose(lhf, expected_lhf, rtol=1e-12, atol=0.0)
+
+
+def test_second_best_reports_evaporation_efficiency():
+    """SecondBEST reports surface_evaporation_efficiency on land cells and 0 elsewhere."""
+    from climt._components.second_best.kernels import evaporation_efficiency
+    from climt._components.simcloud.component import SimCloud, huang_q_sat
+    from climt._core.surface_fluxes import bulk_conductance
+
+    comp = SecondBEST()
+    state = get_default_state([comp], grid_state=get_grid(
+        nx=3, ny=1, nz=10, n_soil_interface_levels=4))
+    state["area_type"].values[0, 0] = "land"
+    state["area_type"].values[0, 1] = "sea"
+    state["area_type"].values[0, 2] = "land_ice"
+    state["eastward_wind"].values[:] = 5.0
+    state["surface_temperature"].values[:] = 295.0
+    state["specific_humidity"].values[:] = 0.002
+    state["soil_liquid_water_content"].values[-1, 0, 0] = 0.40
+
+    dt = timedelta(seconds=600)
+    diag, _ = comp(state, dt)
+
+    eff = diag["surface_evaporation_efficiency"]
+    assert eff.attrs["units"] == "dimensionless"
+    assert eff.values[0, 1] == 0.0
+    assert eff.values[0, 2] == 0.0
+
+    clay = SOIL_TYPES["clay"]
+    g = float(get_constant("gravitational_acceleration", "m/s^2"))
+    Lv = float(get_constant("latent_heat_of_vaporization", "J/kg"))
+    Lf = float(get_constant("latent_heat_of_fusion", "J/kg"))
+    rho_w = float(get_constant("density_of_liquid_water", "kg/m^3"))
+    t_air = float(state["air_temperature"].to_units("degK").values[0, 0, 0])
+    p_air = float(state["air_pressure"].to_units("Pa").values[0, 0, 0])
+    p_surf = float(state["surface_air_pressure"].to_units("Pa").values[0, 0])
+    q_air = float(state["specific_humidity"].to_units("kg/kg").values[0, 0, 0])
+    rho = lowest_level_air_density(p_air, t_air)
+    c_dh = float(diag["surface_drag_coefficient_for_heat_in_air"].values[0, 0])
+    q_sat = huang_q_sat(295.0, p_surf, SimCloud().params)
+    pot_evap = bulk_conductance(rho, c_dh, 5.0) * (q_sat - q_air)
+    expected = evaporation_efficiency(
+        0.40 / clay["soil_porosity"],
+        0.0,
+        pot_evap,
+        clay["soil_porosity"],
+        clay["soil_water_retention_exponent"],
+        rho_w * clay["soil_hydraulic_conductivity_at_saturation"],
+        -clay["soil_suction_at_saturation"] / (rho_w * g),
+        dt.total_seconds(),
+        rho_w,
+        Lv,
+        Lf,
+    )
+    assert 0.0 < expected < 1.0
+    np.testing.assert_allclose(eff.values[0, 0], expected, rtol=1e-14, atol=0.0)

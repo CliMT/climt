@@ -196,3 +196,33 @@ def test_two_layer_mixed_area_type_evolves_land_only():
     assert new["lwe_thickness_of_soil_moisture_content"].values[0, 1] > 0.05625
     assert new["deep_soil_moisture_content"].values[0, 1] != 0.20
     assert diag["runoff_rate"].values[0, 1] > 0.0
+
+
+def test_bucket_reports_efficiency():
+    """surface_evaporation_efficiency equals BucketHydrology's internal beta_factor."""
+    for num_layers in (1, 2):
+        g = 0.75
+        smax = 0.15
+        comp = BucketHydrology(
+            num_layers=num_layers, soil_moisture_max=smax, beta_parameter=g
+        )
+        state = get_default_state([comp], grid_state=get_grid(nx=5, ny=1, nz=10))
+        state["area_type"].values[:] = np.array(
+            [["sea", "land", "land", "land", "land_ice"]], dtype="S100"
+        )
+        state["soil_layer_thickness"].values[:] = 1.0
+        state["lwe_thickness_of_soil_moisture_content"].values[0] = [
+            0.0, 0.0, 0.5 * g * smax, smax, 0.0
+        ]
+        state["northward_wind"].values[:] = 3.0
+        state["eastward_wind"].values[:] = 4.0
+        state["surface_temperature"].values[:] = 300.0
+        state["surface_specific_humidity"].values[:] = 0.02
+        state["specific_humidity"].values[:] = 0.005
+
+        diag, _ = comp(state, timedelta(seconds=60))
+        eff = diag["surface_evaporation_efficiency"]
+        assert eff.attrs["units"] == "dimensionless"
+        expected = np.array([[1.0, 0.0, 0.5, 1.0, 1.0]])
+        np.testing.assert_allclose(eff.values, expected, rtol=1e-14, atol=0.0)
+        assert comp.diagnostic_properties["surface_evaporation_efficiency"]["units"] == "dimensionless"

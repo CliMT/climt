@@ -109,6 +109,10 @@ class BucketHydrology(Stepper):
             "dims": ["*"],
             "units": "m s^-1",
         },
+        "surface_evaporation_efficiency": {
+            "dims": ["*"],
+            "units": "dimensionless",
+        },
     }
 
     output_properties = {
@@ -263,6 +267,7 @@ class BucketHydrology(Stepper):
         # sea and land_ice evaporate at the potential rate (beta = 1).
         mask = is_land & (soil_moisture <= self._g * self._smax)
         beta_factor[mask] = soil_moisture[mask] / (self._g * self._smax)
+        diagnostics["surface_evaporation_efficiency"] = beta_factor
 
         # Mass flux beta * rho * C * |v| * (qs - q), kg m^-2 s^-1, reported
         # and budgeted as a liquid-water-equivalent depth rate, m s^-1.

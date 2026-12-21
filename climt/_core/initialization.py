@@ -902,6 +902,11 @@ default_values = {
         "domain": "atmosphere_interface",
     },
     "surface_specific_humidity": {"value": 0.0, "units": "kg/kg", "domain": "surface"},
+    "surface_evaporation_efficiency": {
+        "value": 1.0,
+        "units": "dimensionless",
+        "domain": "surface",
+    },
     "surface_temperature": {"value": 300.0, "units": "degK", "domain": "surface"},
     "soil_surface_temperature": {"value": 300.0, "units": "degK", "domain": "surface"},
     "surface_geopotential": {"value": 0.0, "units": "m^2 s^-2", "domain": "surface"},

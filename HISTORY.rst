@@ -5,6 +5,15 @@ History
 Unreleased
 ----------
 
+* **Added** — ``surface_evaporation_efficiency`` (``dimensionless``, default
+  ``1.0`` on the surface domain). ``BucketHydrology`` reports its
+  ``beta_factor`` and ``SecondBEST`` reports its evaporation efficiency on land
+  cells (``0.0`` elsewhere, matching its other diagnostics).
+  ``CoupledSurface`` computes step-1 ``surface_specific_humidity`` as
+  ``β q_sat + (1 - β) q_1`` when present (exact ``q_sat`` for ``β == 1`` and
+  ``q_1`` for ``β == 0``) while passing raw ``q_sat`` into ``fluxes="model"``
+  surface views so ``BucketHydrology`` does not apply ``β`` twice, and keeps
+  ``1.0`` on non-reporting cells when the state lacks the field.
 * **Changed** — Split ``surface_upward_turbulent_heat_flux_derivative``
   (``TURBULENT_FLUX_DERIVATIVE``) into
   ``surface_upward_sensible_heat_flux_derivative``

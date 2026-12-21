@@ -51,6 +51,7 @@ _OWN_DIAGNOSTIC_PROPERTIES = {
     "surface_upward_sensible_heat_flux": {"dims": ["*"], "units": "W m^-2"},
     "surface_upward_latent_heat_flux": {"dims": ["*"], "units": "W m^-2"},
     "evaporation_rate": {"dims": ["*"], "units": "m s^-1"},
+    "surface_evaporation_efficiency": {"dims": ["*"], "units": "dimensionless"},
 }
 
 
@@ -236,4 +237,5 @@ class SecondBEST(Stepper):
         diagnostics["surface_upward_sensible_heat_flux"][land_mask] = shf
         diagnostics["surface_upward_latent_heat_flux"][land_mask] = lhf
         diagnostics["evaporation_rate"][land_mask] = evap
+        diagnostics["surface_evaporation_efficiency"][land_mask] = beta
         return diagnostics, outputs
