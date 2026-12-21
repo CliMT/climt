@@ -14,6 +14,7 @@ from .instellation import Instellation
 from .kepler_instellation import KeplerInstellation
 from .land_ice import LandIce, LandIceSurface
 from .land_mask import LandMask
+from .monthly_albedo import MonthlyAlbedo
 from .cork import CorkLongwaveRadiation, CorkShortwaveRadiation
 from .radiation import Frierson06LongwaveOpticalDepth, GrayLongwaveRadiation
 from .rrtmg import RRTMGLongwave, RRTMGShortwave
@@ -56,6 +57,7 @@ __all__ = (
     SlabSurface,
     SoilProperties,
     BareSoilAlbedo,
+    MonthlyAlbedo,
     CodronOcean,
     DcmipInitialConditions,
     IceSheet,
