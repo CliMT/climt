@@ -236,3 +236,32 @@ def test_simple_physics_empty_diagnostics_reads_state():
                 rtol=1e-14,
                 atol=0.0,
             )
+
+
+def test_simple_physics_passes_through_multilevel_diagnostic():
+    class ExtraMidLevelDiag(DiagnosticComponent):
+        input_properties = {
+            "air_temperature": {"dims": ["mid_levels", "*"], "units": "degK"},
+        }
+        diagnostic_properties = {
+            "extra_mid_level_field": {
+                "dims": ["mid_levels", "*"],
+                "units": "degK",
+            },
+        }
+
+        def array_call(self, state):
+            return {"extra_mid_level_field": state["air_temperature"] + 1.0}
+
+    sp = climt.SimplePhysics(
+        diagnostics=[climt.ReedJablonowskiDrag(), ExtraMidLevelDiag()]
+    )
+    assert "extra_mid_level_field" in sp.diagnostic_properties
+    state = _state(sp, nx=3, ny=2, nz=5, u=8.0, v=2.0)
+    diag, _ = sp(state, timestep=DT)
+    expected = np.asarray(state["air_temperature"]) + 1.0
+    got = diag["extra_mid_level_field"]
+    assert got.dims == state["air_temperature"].dims
+    assert got.shape == expected.shape
+    np.testing.assert_allclose(np.asarray(got), expected, rtol=1e-14, atol=0.0)
+

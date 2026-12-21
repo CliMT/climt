@@ -332,5 +332,5 @@ class SimplePhysics(Stepper):
             "surface_upward_latent_heat_flux": latent_heat_flux,
         }
         for name in self._exposed_diagnostics:
-            diagnostics[name] = np.asarray(list_out[name]).reshape(ncol)
+            diagnostics[name] = np.asarray(list_out[name])
         return diagnostics, new_state
