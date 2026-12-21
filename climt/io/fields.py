@@ -4,7 +4,16 @@ does not branch on array values, so it can be traced.  ``requires`` names the
 model fields a transform reads besides the field itself.
 
 A space reduction propagates NaN unless ``apply`` is given ``skip_nan=True``,
-which an analysis does when it also has ``levels=`` (see ``climt.io.analysis``)."""
+which an analysis does when it also has ``levels=`` (see ``climt.io.analysis``).
+
+The interface of a transform, for a user's own ``reduce=`` or ``levels=``:
+
+- ``label`` (str, enters the analysis's default name), ``requires`` (tuple of
+  model field names), and optionally ``signature()`` and ``cell_methods()``;
+- ``spec(spec, specs) -> ArraySpec``: the output spec of a field with ``spec``;
+- ``apply(array, spec, fields, specs, xp) -> (array, spec)``.  A reduce may
+  also take a ``skip_nan`` keyword; the analysis passes ``skip_nan=True`` only
+  when it has ``levels=``, so a five-argument ``apply`` works everywhere else."""
 import numpy as np
 
 from climt._core.compile import ArraySpec
@@ -17,6 +26,19 @@ def _drop(spec, dims):
     keep = [i for i, d in enumerate(spec.dims) if d not in dims]
     return ArraySpec(spec.units, tuple(spec.dims[i] for i in keep),
                      tuple(spec.shape[i] for i in keep))
+
+
+def _need_dims(who, spec, dims):
+    missing = [d for d in dims if d not in spec.dims]
+    if missing:
+        raise ValueError(f"{who} averages over {missing[0]!r}, which this field does not "
+                         f"have (dims {tuple(spec.dims)})")
+
+
+def _hpa(p):
+    """``850`` for 85000 Pa, ``850p4`` for 85040 Pa."""
+    v = p / 100.0
+    return str(int(v)) if v == int(v) else repr(v).replace(".", "p")
 
 
 def _masked_mean(xp, v, w, axes, skip_nan):
@@ -42,7 +64,7 @@ class PressureLevels:
 
     def __init__(self, pressures_pa):
         self.pressures_pa = tuple(float(p) for p in pressures_pa)
-        self.label = "plev" + "_".join(str(int(round(p / 100.0))) for p in self.pressures_pa)
+        self.label = "plev" + "_".join(_hpa(p) for p in self.pressures_pa)
         self._decreasing = None
 
     def signature(self):
@@ -81,10 +103,20 @@ class PressureLevels:
     def apply(self, array, spec, fields, specs, xp):
         if "mid_levels" not in spec.dims:
             return array, spec
+        if "air_pressure" not in specs:
+            raise KeyError("PressureLevels needs the spec of air_pressure in specs")
+        pdims = tuple(specs["air_pressure"].dims)
         if self._decreasing is None:
-            self.bind(fields["air_pressure"], specs.get("air_pressure", spec))
+            self.bind(fields["air_pressure"], specs["air_pressure"])
         axis = spec.dims.index("mid_levels")
-        pdims = specs["air_pressure"].dims if "air_pressure" in specs else spec.dims
+        # log p and the field are aligned by position once the level axis is
+        # first, so their other dims must come in the same order.
+        others = tuple(d for d in spec.dims if d != "mid_levels")
+        pothers = tuple(d for d in pdims if d != "mid_levels")
+        if others != pothers:
+            raise ValueError(
+                f"PressureLevels: the field's dims {tuple(spec.dims)} and air_pressure's "
+                f"{pdims} must have their non-level dims in the same order")
         v = xp.moveaxis(xp.asarray(array, dtype=xp.float64), axis, 0)
         lp = xp.moveaxis(xp.log(xp.asarray(fields["air_pressure"], dtype=xp.float64)),
                          pdims.index("mid_levels"), 0)
@@ -120,6 +152,7 @@ class GlobalMean:
         return "area: mean"
 
     def spec(self, spec, specs=None):
+        _need_dims("GlobalMean", spec, ("lat", "lon"))
         return _drop(spec, ("lat", "lon"))
 
     def apply(self, array, spec, fields, specs, xp, skip_nan=False):
@@ -129,6 +162,7 @@ class GlobalMean:
             lat = xp.deg2rad(lat)
         elif units not in _RADIANS:
             raise ValueError(f"latitude has units {units!r}; expected degrees or radians")
+        _need_dims("GlobalMean", spec, ("lat", "lon"))
         w = xp.cos(lat)
         ia, io = spec.dims.index("lat"), spec.dims.index("lon")
         shape = [1] * len(spec.dims)
@@ -154,8 +188,10 @@ class ZonalMean:
         return "longitude: mean"
 
     def spec(self, spec, specs=None):
+        _need_dims("ZonalMean", spec, ("lon",))
         return _drop(spec, ("lon",))
 
     def apply(self, array, spec, fields, specs, xp, skip_nan=False):
+        _need_dims("ZonalMean", spec, ("lon",))
         i = spec.dims.index("lon")
         return _masked_mean(xp, array, 1.0, (i,), skip_nan), self.spec(spec)

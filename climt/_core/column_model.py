@@ -517,7 +517,10 @@ class ColumnModel(object):
         ``outputs`` is a list of the quantities to store every
         ``output_every``-th step (default: all of ``state``), returned as a
         ``RunResult``; or a ``climt.io.OutputPlan``, which receives every step
-        and writes its own output, and then ``run`` returns None.
+        and writes its own output, and then ``run`` returns None.  A plan made
+        with ``resume=`` first restores the model from its checkpoint and then
+        runs ``n_steps`` more steps; to stop at a given time whether or not the
+        run resumes, use ``run_until``.
         """
         if (not isinstance(n_steps, (int, np.integer)) or isinstance(n_steps, bool)
                 or n_steps < 0):

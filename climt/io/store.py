@@ -7,6 +7,12 @@ commit is cut off by :func:`open_run` and removed by
 :meth:`RunStore.truncate_to_commit`.  A group with zero committed emits is
 omitted from :func:`open_run`.
 
+``run.json`` holds, per group, ``"emits"`` (the committed count, which
+:func:`open_run` and the truncation read) and ``"last"`` (the time of the last
+committed emit, in seconds since the epoch).  ``"last"`` is informational, for
+readers of the store that want the end of a group without opening it; climt
+does not read it.
+
 ``plan_signature`` is a nested tuple of strings and numbers; it is stored in
 ``run.json`` as ``repr(signature)`` and compared by the same conversion.
 """
@@ -25,6 +31,27 @@ _CHUNK_BYTES = 4 * 2**20
 _SCALAR_TIME_CHUNK = 4096
 _ZARR = "output.zarr"
 _RUN_JSON = "run.json"
+
+
+def _check_group(group):
+    seps = {"/", os.sep} | ({os.altsep} if os.altsep else set())
+    if not group or any(s in group for s in seps):
+        raise ValueError(f"store group names must be non-empty and contain no path "
+                         f"separator, got {group!r}")
+
+
+def _fsync_dir(path):
+    """Make a rename in ``path`` durable (no-op where directories cannot be opened)."""
+    try:
+        fd = os.open(str(path), os.O_RDONLY)
+    except OSError:
+        return
+    try:
+        os.fsync(fd)
+    except OSError:
+        pass
+    finally:
+        os.close(fd)
 
 
 def _seconds(value, epoch):
@@ -87,6 +114,7 @@ class RunStore:
         no spec are written with dims taken from their shape (a scalar gets
         only the time dimension) and ``units="1"``.  ``coords`` are written
         once, when the group is created."""
+        _check_group(group)
         tattrs = self._time_attrs()
         if bounds is None:
             data = {"time": xr.Variable(("time",), np.array([self._seconds(time)]),
@@ -141,6 +169,7 @@ class RunStore:
 
     # -- tables ----------------------------------------------------------
     def append_table(self, group, df, time=None):
+        _check_group(group)
         entry = self._pending.setdefault(group, {"emits": 0, "last": 0.0})
         d = self.root / group
         d.mkdir(parents=True, exist_ok=True)
@@ -160,8 +189,12 @@ class RunStore:
             "groups": self._pending,
         }
         tmp = self.root / (_RUN_JSON + ".tmp")
-        tmp.write_text(json.dumps(meta))
+        with open(tmp, "w") as f:
+            f.write(json.dumps(meta))
+            f.flush()
+            os.fsync(f.fileno())
         os.replace(tmp, self.root / _RUN_JSON)
+        _fsync_dir(self.root)
         self._committed = {g: dict(v) for g, v in self._pending.items()}
 
     def truncate_to_commit(self):

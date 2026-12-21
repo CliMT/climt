@@ -364,6 +364,10 @@ class JaxGCM(object):
         self._run_fn_cache = {}
         self._plan_kernels = {}
 
+    def clear_plan_cache(self):
+        """Drop the compiled ``OutputPlan`` kernels (and the plans they keep alive)."""
+        self._plan_kernels.clear()
+
     def initial_carry(self):
         """Return a fresh JAX carry pytree at step 0 with the initial spectral state."""
         return {
@@ -519,17 +523,20 @@ class JaxGCM(object):
 
         ``outputs`` is a list of state names, returned every ``output_every``
         steps as a ``RunResult``; or a ``climt.io.OutputPlan``, which writes its
-        own output, and then ``run`` returns None.
+        own output, and then ``run`` returns None.  A plan made with
+        ``resume=`` first restores the model from its checkpoint and then runs
+        ``n_steps`` more steps; to stop at a given time whether or not the run
+        resumes, use ``run_until``.
+
+        Each plan run compiles kernels cached on the model by plan; the cache
+        keeps those plans alive until ``clear_plan_cache()``.
         """
         if outputs is None:
             raise ValueError("outputs is required for JaxGCM.run")
         n_steps, output_every = _validate_run_counts(n_steps, output_every)
         if _is_plan(outputs):
-            _refuse_output_every(output_every)
-            use_params = self.params if params is None else params
-            validate_params(use_params, self._expected_params)
-            from climt.io._jax import run_plan
-            run_plan(self, outputs, n_steps, use_params)
+            from climt.io._jax import run_with_plan
+            run_with_plan(self, outputs, n_steps, params, output_every)
             return None
         out_names = validate_outputs(outputs, self.state)
         use_params = self.params if params is None else params

@@ -17,7 +17,7 @@ import jax.numpy as jnp
 import numpy as np
 from jax import lax
 
-__all__ = ("make_stretch_kernel", "run_plan", "plan_run_function")
+__all__ = ("make_stretch_kernel", "run_plan", "run_with_plan", "plan_run_function")
 
 
 def make_stretch_kernel(step_fn, plan, n_steps, host_samples, static_fields, emits=()):
@@ -98,7 +98,8 @@ def _kernel(model, plan, stretch, statics):
     gates (period and offset), which the kernel bakes in as constants, and the
     plan itself (the kernel closes over it: a resumed run's new plan compiles
     its own kernels once).  The cached kernel keeps the plan alive, so its id
-    is not reused while the entry exists."""
+    is not reused while the entry exists; ``model.clear_plan_cache()`` drops
+    every entry."""
     key = (id(plan), stretch.n_steps, tuple(sorted(stretch.host_samples.items())),
            stretch.emits, plan.signature(), tuple(sorted(plan.gates.items())))
     cache = model._plan_kernels
@@ -148,6 +149,17 @@ def run_plan(model, plan, n_steps, params):
             plan.at_cut(stretch, emitted, samples, model)
 
 
+def run_with_plan(model, plan, n_steps, params, output_every):
+    """The plan branch of ``JaxColumnModel.run`` and ``JaxGCM.run``: refuse
+    ``output_every``, validate the params (the model's own when None), run."""
+    from climt._core.column_model_jax import _refuse_output_every, validate_params
+
+    _refuse_output_every(output_every)
+    use_params = model.params if params is None else params
+    validate_params(use_params, model._expected_params)
+    run_plan(model, plan, n_steps, use_params)
+
+
 def plan_run_function(model, plan, n_steps):
     """``model.run_function(n_steps, plan)``: a pure ``f(state, params, carry=None)
     -> (state, carry, emitted)``.
@@ -159,8 +171,9 @@ def plan_run_function(model, plan, n_steps):
     current time and step index, which fix the stretches and the sample grid;
     the function does not advance the model or the plan, so give each
     ``run_function`` a plan of its own.  ``carry=None`` starts the model carry
-    at step 0, as the list form does: call it on a model that has not run, or
-    pass the model carry that goes with the model's step index.
+    at step 0, so it is refused (``ValueError``) on a model whose step index is
+    not 0: pass ``{"model": model carry, "analyses": plan.device_init(jnp)}``
+    with the model carry that goes with the model's step index.
     """
     from climt._core.column_model_jax import validate_params
     from climt._core.jax_support import require_x64
@@ -202,6 +215,12 @@ def plan_run_function(model, plan, n_steps):
     def run_fn(state, params, carry=None):
         validate_params(params, expected)
         if carry is None:
+            if step0 != 0:
+                raise ValueError(
+                    f"the model is at step {step0}, and carry=None starts the model carry "
+                    "at step 0, which would put scheduled components out of step; pass "
+                    "carry={'model': <the model carry at that step>, "
+                    "'analyses': plan.device_init(jax.numpy)}")
             carry = {"model": model.initial_carry(), "analyses": plan.device_init(jnp)}
         require_x64(*jax.tree_util.tree_leaves((state, params, carry)))
         return jitted(state, params, carry)

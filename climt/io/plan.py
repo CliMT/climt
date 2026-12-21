@@ -216,7 +216,8 @@ class OutputPlan:
         (``ValueError``) a checkpoint written by a plan with another signature,
         restores the model (if the builder passes it) and every carry, removes
         checkpoints newer than the one it resumes from, and truncates the store
-        to the checkpoint's commit point.
+        to the checkpoint's commit point.  A checkpoint is a pickle, and loading
+        a pickle can run arbitrary code: resume only from checkpoints you wrote.
     max_stretch : timedelta
         The longest run between two cuts (default one day); each cut commits
         the store.
@@ -315,6 +316,20 @@ class OutputPlan:
         from climt.io.monitor import PlanMonitor
         return PlanMonitor(self, timestep)
 
+    def attach_monitor(self, monitor):
+        """Make ``monitor`` the one ``close`` flushes (``PlanMonitor`` calls it)."""
+        self._monitor = monitor
+
+    @property
+    def attached_monitor(self):
+        """The newest monitor made for this plan, or None."""
+        return self._monitor
+
+    @property
+    def steps_since_cut(self):
+        """Steps counted by ``device_step`` since the last cut."""
+        return self._since_cut
+
     # -- builder protocol ------------------------------------------------------
     def bind(self, specs, start_time, timestep, step_index, xp, fields=None, model=None):
         if self._closed:
@@ -325,6 +340,11 @@ class OutputPlan:
             if n not in specs:
                 raise KeyError(f"{a.name}: {n} is not in the model")
         if self._bound:
+            for n in self.required_fields():
+                if specs[n] != self._specs[n]:
+                    raise ValueError(
+                        f"a run with this OutputPlan must use a model like the previous "
+                        f"run's: {n!r} was {self._specs[n]} and is now {specs[n]}")
             if start_time != self._time or timestep != self._timestep:
                 raise ValueError(
                     f"a run with this OutputPlan must continue the previous one, which "
@@ -352,11 +372,13 @@ class OutputPlan:
             self.epoch = start_time
         self._timestep = timestep
         self._check_schedules(start_time)
+        self._specs = dict(specs)
+        if ckpt is not None:
+            self._check_carry_layout(ckpt, xp)
         if ckpt is not None and restore_model:
             model.restore(ckpt["model"])
             step_index = model.step_index
         self._gates = self._sample_gates(start_time, step_index)
-        self._specs = dict(specs)
         if fields is not None:
             for a in self.device + self.host:
                 if a.levels is not None and hasattr(a.levels, "bind"):
@@ -428,7 +450,11 @@ class OutputPlan:
                 self._interrupted(model, None)
         finally:
             self._restore_handlers(installed)
-            self._interrupt = None
+            # A signal that arrived after the check above and before the
+            # handlers were restored goes to the previous handler.
+            pending, self._interrupt = self._interrupt, None
+            if pending is not None and installed:
+                signal.raise_signal(pending)
 
     @staticmethod
     def _restore_handlers(installed):
@@ -538,7 +564,10 @@ class OutputPlan:
 
         After a built model's ``run`` raised between cuts, the carries hold
         steps the plan's time does not (or the model is past it): ``close``
-        warns and writes neither the checkpoint nor the partial periods.  After
+        warns and writes neither the checkpoint nor the partial periods.  A
+        model past the plan's time with no steps in the carries (it ran
+        elsewhere, e.g. through ``run_function``) gives that warning only when
+        ``close`` has something to write (``emit_partial`` or a ``Checkpoint``).  After
         a host analysis raised in ``run``, ``close`` commits nothing more and
         does not raise the error again."""
         if self._closed:
@@ -552,7 +581,11 @@ class OutputPlan:
             if self._monitor is not None:
                 self._monitor.flush()
             model_time = None if self._model is None else self._model.time
-            if self._since_cut or (model_time is not None and model_time != self._time):
+            model_moved = model_time is not None and model_time != self._time
+            # A model that moved on with no steps in the carries (run_function,
+            # a list run) matters only for what close would write.
+            if self._since_cut or (model_moved and (emit_partial
+                                                    or self._checkpoint is not None)):
                 warnings.warn(
                     f"OutputPlan.close: the run stopped between cuts ({self._since_cut} "
                     f"steps after the cut at {self._time}"
@@ -614,6 +647,9 @@ class OutputPlan:
             f.flush()
             os.fsync(f.fileno())
         os.replace(tmp, d / _CKPT_FILE)
+        from climt.io.store import _fsync_dir
+        _fsync_dir(d)
+        _fsync_dir(d.parent)
         keep = self._checkpoint.keep if self._checkpoint is not None else 2
         for _, old in self._checkpoints()[:-keep]:
             shutil.rmtree(old)
@@ -641,7 +677,7 @@ class OutputPlan:
         Returns True when ``root`` holds an earlier attempt of this plan that
         committed nothing (its leftovers may be cleared), False when there is no
         store there.  Raises ``ValueError`` for committed output, for another
-        plan's store, and for a zarr store without ``run.json``.
+        plan's store, and for a zarr store or parquet parts without ``run.json``.
         """
         remedy = ("delete it, give the plan a new root, or resume from a checkpoint "
                   "(resume=\"latest\" finds none here)" if self.resume == "latest" else
@@ -651,6 +687,11 @@ class OutputPlan:
             if (self.root / "output.zarr").exists():
                 raise ValueError(f"{self.root} holds output.zarr but no run.json, so it is "
                                  f"not known to be this plan's; {remedy}")
+            parts = sorted(self.root.glob("*/part-*.parquet"))
+            if parts:
+                raise ValueError(f"{self.root} holds table parts ({parts[0].parent.name}/"
+                                 f"{parts[0].name} ...) but no run.json, so they are not "
+                                 f"known to be this plan's; {remedy}")
             return False
         meta = json.loads(run_json.read_text())
         if meta.get("plan_signature") != repr(self.signature()):
@@ -677,6 +718,22 @@ class OutputPlan:
         if ckpt["timestep"] != timestep:
             raise ValueError(f"the checkpoint {ckpt['path']} was written with dt = "
                              f"{_fmt_dt(ckpt['timestep'])}, this run has dt = {_fmt_dt(timestep)}")
+
+    def _check_carry_layout(self, ckpt, xp):
+        """Refuse a checkpoint whose analysis carries are laid out otherwise
+        than this climt lays out the plan's (keys and shapes), before anything
+        is restored: a JAX kernel would fail on them with a pytree error."""
+        def layout(carries):
+            return {name: {k: tuple(np.shape(v)) for k, v in c.items()}
+                    for name, c in carries.items()}
+
+        mine, theirs = layout(self.device_init(xp)), layout(ckpt["device"])
+        if mine != theirs:
+            raise ValueError(
+                f"the checkpoint {ckpt['path']} holds analysis carries with another carry "
+                f"layout than this climt makes for the same plan (it was written by "
+                f"another version); start a fresh run.\n  checkpoint: {theirs}\n  this "
+                f"plan:  {mine}")
 
     def _interrupted(self, model, written):
         signum, self._interrupt = self._interrupt, None

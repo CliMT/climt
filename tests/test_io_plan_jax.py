@@ -386,3 +386,13 @@ def test_gcm_daily_zonal_mean_is_finite(tmp_path):
     assert [t for t, _ in tracker.seen] == [datetime(2000, 1, 1, h) for h in (6, 12, 18)] + [
         datetime(2000, 1, 2)]
     assert all(a.shape == (1, 40, 79) for _, a in tracker.seen)
+
+
+@pytest.mark.jax
+def test_run_function_without_carry_on_an_advanced_model_is_refused():
+    model = jax_column()
+    model.run(6, outputs=["air_temperature"])
+    f = model.run_function(6, OutputPlan(None, [TimeMean(["air_temperature"],
+                                                         emit=Every(hours=1))]))
+    with pytest.raises(ValueError, match="carry"):
+        f(model.state, model.params, None)

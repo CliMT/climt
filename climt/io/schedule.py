@@ -13,6 +13,12 @@ def _check_time(*times):
             raise TypeError(
                 "output times must be datetime.datetime or datetime.timedelta, "
                 f"got {type(t).__name__} (cftime calendars are not supported)")
+    kinds = {isinstance(t, timedelta) for t in times}
+    if len(kinds) > 1:
+        raise TypeError(
+            "output times mixes datetime and timedelta: give every time as a "
+            "datetime.datetime (calendar run) or every time as a datetime.timedelta "
+            "(elapsed run), got " + ", ".join(type(t).__name__ for t in times))
 
 
 def _fmt_seconds(seconds):

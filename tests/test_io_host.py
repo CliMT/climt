@@ -52,18 +52,23 @@ def test_samples_and_emits_arrive_in_order():
 
 
 class Boom(HostAnalysis):
+    updates = 0
+
     def init(self, specs):
         return None
 
     def update(self, carry, fields, time):
+        type(self).updates += 1
         raise ValueError("boom")
 
 
 def test_worker_exception_raised_in_caller():
+    Boom.updates = 0
     w = HostWorker(None, {"b": Boom(["x"], emit=Every(hours=1), name="b")}, {}, maxsize=1)
     for i in range(5):   # must not deadlock after the exception
         w.submit("b", "samples", [(i, {"x": 0})])
     w.drain()
+    assert Boom.updates == 1   # the worker stops processing after the exception
     with pytest.raises(ValueError, match="boom"):
         w.raise_pending()
     w.close()

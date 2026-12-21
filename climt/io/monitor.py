@@ -43,7 +43,7 @@ class PlanMonitor(sympl.Monitor):
 
     def __init__(self, plan, timestep):
         self.plan = plan
-        plan._monitor = self
+        plan.attach_monitor(self)
         self.timestep = _plain(timestep)
         self._specs = None
         self._names = ()
@@ -114,7 +114,7 @@ class PlanMonitor(sympl.Monitor):
         n_steps = self._stretch.n_steps - self._left
         samples, self._samples = self._samples, {}
         self._left, self._stretch = 0, None
-        if self.plan._since_cut != n_steps:
+        if self.plan.steps_since_cut != n_steps:
             return
         stretch = Stretch(n_steps, self._time, (), False,
                           {name: len(v) for name, v in samples.items()})

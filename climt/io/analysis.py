@@ -78,7 +78,13 @@ def _fn_signature(fn):
 
 
 class Derived:
-    """A field computed from others: ``fn(xp, **arrays)``; usable wherever a field name is."""
+    """A field computed from others: ``fn(xp, **arrays)``; usable wherever a field name is.
+
+    ``fn`` enters the plan's signature by its bytecode, constants and names and
+    by the values of its defaults and closure cells.  Only simple values
+    (numbers, strings, bytes, None and tuples of them) enter by value; any other
+    closure or default value (an array, a dict, an object) enters by its type
+    name only, so changing its contents does not change the signature."""
 
     def __init__(self, name, units, dims, inputs, fn):
         self.name, self.units, self.dims = name, units, tuple(dims)
@@ -92,6 +98,11 @@ class Derived:
         for i in self.inputs:
             s = _get(specs, i, self.name)
             sizes.update(zip(s.dims, s.shape))
+        missing = [d for d in self.dims if d not in sizes]
+        if missing:
+            raise ValueError(
+                f"Derived {self.name!r}: its dims name {missing[0]!r}, which none of its "
+                f"inputs {self.inputs} has")
         return ArraySpec(self.units, self.dims, tuple(sizes[d] for d in self.dims))
 
     def signature(self):
@@ -113,10 +124,6 @@ def _sig(obj):
     if obj is None:
         return None
     return obj.signature() if hasattr(obj, "signature") else _label(obj)
-
-
-def _spec_of(value, name):
-    raise KeyError(f"{name!r}: output_specs must be called before values are transformed")
 
 
 class Analysis:
@@ -151,18 +158,25 @@ class DeviceAnalysis(Analysis):
 
     def _values(self, fields, xp):
         """Field values after ``levels`` then ``reduce``."""
+        transformed = self.levels is not None or self.reduce is not None
         specs = getattr(self, "_bound_specs", None)
-        raw = self._raw_specs(specs) if specs is not None else None
+        if transformed and specs is None:
+            raise RuntimeError(
+                f"{self.name}: init (or output_specs) must run before values are "
+                "transformed by levels= or reduce=")
+        raw = self._raw_specs(specs) if transformed else None
+        # A reduce whose apply takes no skip_nan (the five-argument form) is
+        # given it only when it is True, i.e. with levels=.
+        extra = {"skip_nan": True} if self.skip_nan else {}
         out = {}
         for n, f in zip(self.field_names, self.fields):
             v = f.compute(xp, fields) if isinstance(f, Derived) else _get(fields, f, self.name)
-            if self.levels is not None or self.reduce is not None:
-                spec = raw[n] if raw is not None else _spec_of(v, n)
+            if transformed:
+                spec = raw[n]
                 if self.levels is not None:
-                    v, spec = self.levels.apply(v, spec, fields, specs or {}, xp)
+                    v, spec = self.levels.apply(v, spec, fields, specs, xp)
                 if self.reduce is not None:
-                    v, spec = self.reduce.apply(v, spec, fields, specs or {}, xp,
-                                                skip_nan=self.skip_nan)
+                    v, spec = self.reduce.apply(v, spec, fields, specs, xp, **extra)
             out[n] = v
         return out
 
@@ -172,13 +186,37 @@ class DeviceAnalysis(Analysis):
         range) is ignored, and time aggregates count the valid samples."""
         return self.levels is not None
 
+    def _read_names(self):
+        names = [i for f in self.fields
+                 for i in (f.inputs if isinstance(f, Derived) else (f,))]
+        for t in (self.levels, self.reduce):
+            names += list(getattr(t, "requires", ()))
+        return tuple(dict.fromkeys(names))
+
     def _specs(self, specs):
+        """The output specs of the fields; binds the analysis to ``specs``.
+
+        An analysis keeps the specs it was first bound to: binding it again
+        (another plan, another model) is refused with ``ValueError`` when the
+        specs of any field it reads differ.  Give each such plan its own
+        analysis object."""
+        bound = getattr(self, "_bound_specs", None)
+        if bound is not None and bound is not specs:
+            for k in self._read_names():
+                if bound.get(k) != specs.get(k):
+                    raise ValueError(
+                        f"{self.name}: this analysis is already bound to a model where "
+                        f"{k!r} is {bound.get(k)}, and here it is {specs.get(k)}; give "
+                        "each plan its own analysis object")
         self._bound_specs = specs
         out = {}
         for n, s in self._raw_specs(specs).items():
             for t in (self.levels, self.reduce):
                 if t is not None:
-                    s = t.spec(s, specs)
+                    try:
+                        s = t.spec(s, specs)
+                    except ValueError as exc:
+                        raise ValueError(f"{self.name}: field {n!r}: {exc}") from None
             out[n] = s
         return out
 
@@ -214,9 +252,6 @@ class Snapshot(DeviceAnalysis):
 
 
 class _TimeAccumulator(DeviceAnalysis):
-    def __init__(self, fields, emit, sample=None, levels=None, reduce=None, name=None):
-        super().__init__(fields, emit, sample, levels, reduce, name)
-
     def output_specs(self, specs):
         out = dict(self._specs(specs))
         fields = dict(out)

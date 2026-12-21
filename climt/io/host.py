@@ -91,6 +91,9 @@ class HostWorker:
             raise ValueError(f"kind must be 'samples' or 'emit', not {kind!r}")
         if self._closed:
             raise RuntimeError("HostWorker is closed")
+        if name not in self.analyses:
+            raise KeyError(f"HostWorker has no analysis named {name!r}; it has "
+                           f"{sorted(self.analyses)}")
         self._queue.put((name, kind, payload))
 
     def drain(self):
@@ -126,6 +129,8 @@ class HostWorker:
                 if self._error is None:
                     try:
                         self._process(*item)
+                    # BaseException too (KeyboardInterrupt in a host analysis):
+                    # it is kept and re-raised in the caller by raise_pending.
                     except BaseException as exc:  # noqa: BLE001 - re-raised in caller
                         self._error = exc
             finally:
