@@ -11,8 +11,8 @@ LayerKappa``, the recipe's lines, cut-off and continuum) on the same column at
 ``dnu`` = 0.1 and at a fine ``dnu``, over a wavenumber range, and the heating
 rate of every climt layer:
 
-- LW: ``lbl_column.run`` (no scattering, D = 1.66), heating from the
-  band-integrated net flux as Phase 3's ``accuracy.lbl_heating``.
+- LW: ``lbl_column.run`` (no scattering, D = 1.66) on climt's own
+  interfaces, heating g/c_p dF_net/dp on climt's layers.
 - SW: the direct beam only (no scattering, no reflection: at 1 Pa the
   absorbed sunlight is the direct beam's), F(z) = Σ_ν S(ν) Δν μ0 exp(−τ(ν, z)/μ0)
   on climt's own interfaces, with S(ν) the recipe's stellar spectrum
@@ -40,7 +40,6 @@ REPO = HERE.parents[2]
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(REPO / "scripts" / "experiments" / "socrates_phase3"))
 import lbl_column as L  # noqa: E402
-from accuracy import lbl_heating  # noqa: E402
 from scripts.spectral.recipe import load  # noqa: E402
 
 MARS_ORBIT_AU = 1.523679
@@ -51,10 +50,15 @@ def lw(case, recipe, nu, dnus):
     p_int = c["p_int"]                                     # bottom-up, climt's
     out = {}
     for d in dnus:
-        path = L.run(case, recipe, nu_range=tuple(nu), dnu=d, tag=f"res{d:g}_{nu[0]:g}-{nu[1]:g}")
+        # On climt's own interfaces, so the top layer (1-1.24 Pa on Mars) has
+        # climt's mass: lbl_reference.py's interfaces start at p = 0, which
+        # would put the mass above 1 Pa into it.
+        path = L.run(case, recipe, nu_range=tuple(nu), dnu=d, interfaces="climt",
+                     tag=f"res{d:g}_{nu[0]:g}-{nu[1]:g}_climt")
         lbl = dict(np.load(path))
-        edges = np.array([nu[0], nu[1] + d])               # every point of the grid
-        out[d] = lbl_heating(lbl, edges, float(c["g"]), float(c["cp"]), p_int)
+        fnet = (lbl["lw_up"] - lbl["lw_dn"]).sum(axis=1) * d          # TOA first
+        q = float(c["g"]) / float(c["cp"]) * np.diff(fnet) / np.diff(lbl["p_int_lbl"]) * 86400.0
+        out[d] = q[::-1]                                              # bottom-up
     return out, c
 
 

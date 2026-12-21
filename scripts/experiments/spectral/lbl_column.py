@@ -25,7 +25,8 @@ Radiative transfer is lbl_reference.py's (linepyline's ``two_stream``),
 re-implemented in numpy: no scattering, isothermal layers at the layer-mid
 temperature, diffusivity D = 1.66 (CORK's), surface emissivity 1, Planck with
 linepyline's constants; interfaces [0, midpoints of p_mid, p_s] (TOA first),
-optical depth Δτ = κ Δp / g with g the planet's (``--g`` overrides it:
+(``--interfaces climt``: the column's own interfaces instead, so a thin top
+layer has climt's mass), optical depth Δτ = κ Δp / g with g the planet's (``--g`` overrides it:
 lbl_reference.py used linepyline's default 9.81 m s^-2 on every planet).
 
 Output ``<out>/lbl_<case>[_<tag>].npz`` in lbl_reference.py's layout, so
@@ -222,7 +223,7 @@ def apply_overrides(recipe, iso1=False, cutoffs=None, profiles=None):
 
 def run(case, recipe_stem, *, iso1=False, cutoffs=None, g=None, conversion="cork",
         cia=True, nu_range=(NU_MIN, NU_MAX), dnu=DNU, tag="", out=OUT, self_width="engine",
-        profiles=None):
+        profiles=None, interfaces="linepyline"):
     recipe = apply_overrides(load(str(RECIPES / f"{recipe_stem}.toml")), iso1, cutoffs,
                              profiles)
     c = load_column(case)
@@ -235,7 +236,10 @@ def run(case, recipe_stem, *, iso1=False, cutoffs=None, g=None, conversion="cork
     lk = LayerKappa(recipe, nu0, dnu, n, cia=cia, self_width=self_width)
     vmrs = layer_vmrs(recipe, c, conversion)
     p_mid, T_mid = c["p_mid"], c["T_mid"]
-    p_int = np.concatenate(([0.0], (p_mid[1:] + p_mid[:-1]) / 2, [float(c["ps"])]))
+    if interfaces == "climt":     # the column's own interfaces (top at climt's model top)
+        p_int = np.sort(np.asarray(c["p_int"], float))
+    else:                         # lbl_reference.py's: [0, midpoints of p_mid, p_s]
+        p_int = np.concatenate(([0.0], (p_mid[1:] + p_mid[:-1]) / 2, [float(c["ps"])]))
     dp = np.diff(p_int)
     tau = np.zeros((p_mid.size + 1, n))
     for i in range(p_mid.size):
@@ -245,6 +249,7 @@ def run(case, recipe_stem, *, iso1=False, cutoffs=None, g=None, conversion="cork
     sfc = float(dn[-1].sum() * dnu)
     settings = dict(case=case, recipe=recipe_stem, iso1=iso1, cutoffs=cutoffs or {}, g=g,
                     h2o_conversion=conversion, cia=cia, self_width=self_width,
+                    interfaces=interfaces,
                     nu_range=list(nu_range), dnu=dnu,
                     D=D_CORK, lines={k: dict(cutoff=s.cutoff_cm1, iso=str(s.isotopologues),
                                              chi=s.chi_factor, subtract=s.subtract_cutoff)
@@ -335,6 +340,8 @@ if __name__ == "__main__":
     ap.add_argument("--g", type=float, help="gravity (default: the column's planet)")
     ap.add_argument("--h2o-conversion", choices=("cork", "linepyline"), default="cork")
     ap.add_argument("--no-cia", action="store_true")
+    ap.add_argument("--interfaces", choices=("linepyline", "climt"), default="linepyline",
+                    help="climt: the column's own interfaces (for thin top layers)")
     ap.add_argument("--self-width", choices=("engine", "linepyline"), default="engine",
                     help="linepyline: self width not scaled with T (old tables' rule)")
     ap.add_argument("--nu", nargs=2, type=float, default=(NU_MIN, NU_MAX))
@@ -353,4 +360,5 @@ if __name__ == "__main__":
         run(a.case, a.recipe, iso1=a.iso1, cutoffs=_cutoffs(a.cutoff), g=a.g,
             conversion=a.h2o_conversion, cia=not a.no_cia, nu_range=tuple(a.nu), dnu=a.dnu,
             tag=a.tag, out=a.out, self_width=a.self_width,
-            profiles={k: v for k, v in (x.split("=") for x in a.profile or [])})
+            profiles={k: v for k, v in (x.split("=") for x in a.profile or [])},
+            interfaces=a.interfaces)
