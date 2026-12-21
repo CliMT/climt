@@ -47,6 +47,7 @@ Non-grey correlated-k (CORK) scheme.
 | --- | --- |
 | [BergerSolarInsolation](BergerSolarInsolation.qmd#climt.BergerSolarInsolation) | Determines solar insolation using spectral solutions for orbital |
 | [Instellation](Instellation.qmd#climt.Instellation) | Calculates the zenith angle and star-planet correction |
+| [KeplerInstellation](KeplerInstellation.qmd#climt.KeplerInstellation) | Solar geometry and insolation for any planet with an `[orbit]` profile. |
 | [HeldSuarez](HeldSuarez.qmd#climt.HeldSuarez) |  |
 
 ## Idealised & test physics

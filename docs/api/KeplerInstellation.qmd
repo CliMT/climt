@@ -1,0 +1,38 @@
+# KeplerInstellation { #climt.KeplerInstellation }
+
+```python
+KeplerInstellation(**kwargs)
+```
+
+Solar geometry and insolation for any planet with an `[orbit]` profile.
+
+Reads the active planet's orbital and rotational elements
+(`Orbit.from_registry()`) and `stellar_irradiance` when constructed, holding
+both fixed for the run. Computes the host star's declination, subsolar
+longitude, and inverse-square distance factor `(a / r)**2` via `star_position`,
+including the equation of time and synchronous tidal locking when
+`synchronous_rotation = true`.
+
+`state["time"]` may be a `datetime`, a `cftime` datetime, or seconds since the
+J2000 epoch (`2000-01-01`) as a float, NumPy array, or 0-d JAX array.
+Dispatches to `jax.numpy` (requiring 64-bit precision) when `latitude`,
+`longitude`, or `state["time"]` is a JAX array.
+
+## Methods
+
+| Name | Description |
+| --- | --- |
+| [array_call](#climt.KeplerInstellation.array_call) | Compute zenith angle, distance factor, and TOA solar insolation. |
+
+### array_call { #climt.KeplerInstellation.array_call }
+
+```python
+KeplerInstellation.array_call(state)
+```
+
+Compute zenith angle, distance factor, and TOA solar insolation.
+
+Args:
+
+    state (dict):
+        State dictionary containing `latitude`, `longitude`, and `time`.

@@ -5,6 +5,16 @@ History
 Unreleased
 ----------
 
+* **Added** — ``KeplerInstellation`` diagnostic component
+  (``climt._components.kepler_instellation``, exported from ``climt``) using
+  ``climt._core.planet_time.star_position`` to compute ``solar_zenith_angle``,
+  ``flux_adjustment_for_earth_sun_distance``, and ``solar_insolation`` for any
+  planet profile with an ``[orbit]`` section (NumPy and JAX,
+  ``has_jax_kernel = True``). Documented alongside "Time on other planets" in
+  ``docs/user-guide/insolation.qmd`` and ``docs/api/KeplerInstellation.qmd``.
+* **Fixed** — ``BergerSolarInsolation`` now declares ``eccentricity`` units as
+  ``dimensionless`` (was ``radians``), with unit metadata updated in
+  ``tests/cached_component_output/TestBergerSolarInsolation-{3d,column}-0.cache``.
 * **Added** — Planet-time helpers (``planet_day``, ``planet_year``,
   ``planet_date``, ``PlanetDate``) exported from ``climt``, and shared
   Keplerian star-position solver ``climt._core.planet_time`` (``Orbit``,

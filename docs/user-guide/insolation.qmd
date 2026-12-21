@@ -4,9 +4,12 @@ title: "Solar insolation and zenith angle"
 
 ## Introduction
 
-Two diagnostic components supply the solar geometry that drives shortwave
+Three diagnostic components supply the solar geometry that drives shortwave
 radiation:
 
+- **`KeplerInstellation`** — computes the solar zenith angle, inverse-square
+  distance factor, and top-of-atmosphere insolation for any planet whose active
+  profile defines an `[orbit]` section, holding the orbit fixed for the run.
 - **`BergerSolarInsolation`** — computes the top-of-atmosphere solar insolation,
   the solar zenith angle, and the Earth's orbital constants (obliquity,
   eccentricity, Earth–Sun distance) from the spectral orbital solution of
@@ -14,15 +17,19 @@ radiation:
 - **`Instellation`** — computes just the solar zenith angle for the present-day
   Earth–Sun system.
 
-Both are [`DiagnosticComponent`](component_types.qmd)s: they read the grid
+All three are [`DiagnosticComponent`](component_types.qmd)s: they read the grid
 geometry (and the model time) and return solar-geometry diagnostics that a
-shortwave scheme such as [RRTMG](rrtmg_clouds.qmd) or
-[Cork](../radiative-transfer/index.qmd) consumes to set the incoming solar flux.
+shortwave scheme such as [RRTMG](rrtmg_clouds.qmd),
+[SOCRATES](socrates.qmd), or [Cork](../radiative-transfer/index.qmd) consumes to
+set the incoming solar flux.
 
-Use `BergerSolarInsolation` when you want time-varying orbital forcing
-(seasonal cycle, and — because the orbital elements are computed from Berger's
-series — paleoclimate/Milankovitch configurations). Use `Instellation` when you
-only need the zenith angle for a present-day run.
+Choose the component that matches your run:
+
+| Component | When to use |
+|---|---|
+| `KeplerInstellation` | Any planet with an `[orbit]` profile (Earth, Mars, Titan, TRAPPIST-1e, hot Jupiters, custom planets), diurnal and seasonal cycles under a fixed orbit, or compiled JAX models (`has_jax_kernel = True`). |
+| `BergerSolarInsolation` | Earth runs needing time-varying orbital elements (paleoclimate / Milankovitch configurations). |
+| `Instellation` | Present-day Earth runs needing only `solar_zenith_angle` from a real-date ephemeris. |
 
 ## BergerSolarInsolation
 
@@ -53,7 +60,7 @@ Milankovitch orbital configuration.
 | diag | `solar_insolation` | `[*]` | `W m^-2` |
 | diag | `solar_zenith_angle` | `[*]` | `radians` |
 | diag | `obliquity` | `[]` | `radians` |
-| diag | `eccentricity` | `[]` | `radians` |
+| diag | `eccentricity` | `[]` | `dimensionless` |
 | diag | `normalized_earth_sun_distance` | `[]` | `dimensionless` |
 
 The component reads `state["time"]` to evaluate the orbital series and the
@@ -71,6 +78,82 @@ shortwave scheme needs only the zenith angle and you are not varying the orbit.
 | diag | `solar_zenith_angle` | `[*]` | `radians` |
 
 It takes no constructor arguments and reads `state["time"]`.
+
+## KeplerInstellation
+
+`KeplerInstellation` reads the active planet's `[orbit]` constants and
+`stellar_irradiance` ($S_0$) from sympl's registry when constructed, so loading
+a planet profile before instantiating it changes the orbit, rotation, and host
+star. The orbit is held fixed for the duration of the run; if the active profile
+has no `[orbit]` section, constructing `KeplerInstellation()` raises
+`OrbitNotDefinedError`.
+
+### Geometry
+
+With $t$ the elapsed time in seconds since the J2000 epoch (`2000-01-01`),
+orbital period $P$, mean motion $n = 2\pi / P$, eccentricity $e$, obliquity
+$\varepsilon$, longitude of perihelion $L_p$, and epoch phases
+$(L_{s,0}, \lambda_{\mathrm{ss},0})$:
+
+1. From the epoch true anomaly $\nu_0 = L_{s,0} - L_p$, compute the epoch
+   eccentric and mean anomalies $E_0$ and $M_0$.
+2. Advance the mean anomaly $M = M_0 + n t$ and solve Kepler's equation
+   $E - e \sin E = M$ with a fixed 8-step Newton iteration.
+3. Compute the true anomaly $\nu$ from $E$, solar longitude $L_s = \nu + L_p$,
+   and distance ratio $r / a = 1 - e \cos E$, giving the flux scaling
+   $(a / r)^2$.
+4. Compute solar declination $\sin\delta = \sin\varepsilon \sin L_s$ and right
+   ascension $\alpha = \operatorname{atan2}(\cos\varepsilon \sin L_s, \cos L_s)$.
+5. Update the subsolar longitude
+   $\lambda_{\mathrm{ss}} = \lambda_{\mathrm{ss},0} - \Omega t + (\alpha - \alpha_0)$,
+   where $\Omega$ is `planetary_rotation_rate` (negative for retrograde
+   planets, and equal to $n$ for synchronous rotators, holding the substellar
+   point fixed on a circular orbit).
+6. For latitude $\varphi$ and longitude $\lambda$, form the hour angle
+   $h = \lambda - \lambda_{\mathrm{ss}}$ and cosine zenith angle
+   $\cos z = \sin\varphi\sin\delta + \cos\varphi\cos\delta\cos h$. Night-side
+   values are clamped to $\cos z = 0$ ($z = \pi/2$), and insolation is
+   $S = S_0 (a / r)^2 \max(\cos z, 0)$.
+
+### State
+
+| Role | Quantity | Dims | Units |
+|------|----------|------|-------|
+| in | `latitude`, `longitude` | `[*]` | `degrees_north` / `degrees_east` |
+| diag | `solar_zenith_angle` | `[*]` | `radians` |
+| diag | `flux_adjustment_for_earth_sun_distance` | `[]` | `dimensionless` |
+| diag | `solar_insolation` | `[*]` | `W m^-2` |
+
+`state["time"]` may be a Python `datetime`, a `cftime` datetime, or a numeric
+time in seconds since `2000-01-01` (including a 0-d JAX array). When
+`latitude`, `longitude`, or `state["time"]` is a JAX array, the component
+dispatches to `jax.numpy` and requires 64-bit precision. It takes no physical
+constants as constructor arguments.
+
+### Time on other planets
+
+The simulation clock (`state["time"]`, `timedelta`) and the `day` unit
+(`degK day^-1`, `mm day^-1`, 86 400 s) stay SI on every planet so that unit
+conversions, `cftime`, `sympl`, and NetCDF output remain consistent across
+profiles. Use the planet-time helpers for planetary run lengths and labels:
+
+- `climt.planet_day()` — mean solar day (or rotation period for a synchronous
+  planet) as a `timedelta` rounded to whole seconds.
+- `climt.planet_year()` — orbital period as a `timedelta` rounded to whole
+  seconds.
+- `climt.planet_date(time)` — returns a `PlanetDate(year, day, solar_longitude)`
+  for plot titles and filenames (e.g., `"year 3, day 12.4, Ls 87°"`).
+
+Because `timedelta` holds whole microseconds, `planet_day() / 24` and
+`planet_day() / 48` round separately and the smaller need not divide the larger.
+Define the timestep first and express longer intervals and run lengths as
+multiples of it:
+
+``` python
+dt = climt.planet_day() / 48
+interval = 2 * dt
+n_steps = round(run_for / dt)
+```
 
 ## Example
 
@@ -96,6 +179,7 @@ print(diagnostics["solar_zenith_angle"].values)
 
 ## Source
 
+- `KeplerInstellation`: [`climt/_components/kepler_instellation/component.py`](https://github.com/CliMT/climt/blob/develop/climt/_components/kepler_instellation/component.py)
 - `BergerSolarInsolation`: [`climt/_components/berger_solar_insolation.py`](https://github.com/CliMT/climt/blob/develop/climt/_components/berger_solar_insolation.py)
 - `Instellation`: [`climt/_components/instellation/component.py`](https://github.com/CliMT/climt/blob/develop/climt/_components/instellation/component.py)
 
