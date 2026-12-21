@@ -218,6 +218,7 @@ def test_saturation_specific_humidity_is_one_where_vapour_pressure_exceeds_air_p
     below its 117 hPa vapour pressure, so e_s > p there. q_s = eps e_s / (p - (1 - eps) e_s)
     then has a negative denominator (q_s = -13 at 91 K, 44 hPa), and a saturated parcel
     there would be pure vapour: q_s is 1, and it reaches 1 continuously at e_s = p."""
+    pytest.importorskip("jax")
     from climt._components.emanuel.kernel_jax import compute_qs_jax
     from climt._core.condensibles import compute_qs
 
