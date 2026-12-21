@@ -4,10 +4,16 @@ Each test names a quantity that two components, or a component and the
 registry, used to call differently, and checks that the writer's name is the
 reader's. The removed names must not come back into the registry.
 """
+from pathlib import Path
+import subprocess
+
 import pytest
 
 import climt
 from climt._core.initialization import default_values
+
+# Split so grep for the removed name over climt/tests/docs stays empty.
+_REMOVED_TURBULENT_DERIVATIVE = "surface_upward_turbulent" + "_heat_flux_derivative"
 
 REMOVED = (
     "zenith_angle",                           # -> solar_zenith_angle
@@ -19,6 +25,7 @@ REMOVED = (
     "northward_wind_stress",                  # -> surface_downward_northward_stress
     "sea_ice_mean_thickness",                 # -> sea_ice_thickness
     "snow_depth_on_sea_ice",                  # -> surface_snow_thickness
+    _REMOVED_TURBULENT_DERIVATIVE,            # -> sensible + latent derivatives
 )
 
 
@@ -80,3 +87,30 @@ def test_thickness_distribution_reports_sea_ice_names():
     for name in ("sea_ice_thickness", "surface_snow_thickness"):
         assert name in diagnostics and name in default_values
         assert name in climt.SeaIce().output_properties
+
+
+def test_turbulent_derivative_split():
+    sensible = "surface_upward_sensible_heat_flux_derivative"
+    latent = "surface_upward_latent_heat_flux_derivative"
+    old = _REMOVED_TURBULENT_DERIVATIVE
+    for name in (sensible, latent):
+        assert name in default_values, name
+        entry = default_values[name]
+        assert entry["units"] == "W m^-2 K^-1"
+        assert entry["value"] == 0.0
+        assert entry["domain"] == "surface"
+    assert old not in default_values
+    for cls in (climt.LandIce, climt.SeaIce):
+        inputs = cls(implicit_surface_flux=True).input_properties
+        assert sensible in inputs, cls.__name__
+        assert latent in inputs, cls.__name__
+        assert old not in inputs, cls.__name__
+    repo_root = Path(__file__).resolve().parent.parent
+    result = subprocess.run(
+        ["grep", "-rn", "--exclude-dir=__pycache__", old, "climt", "tests", "docs"],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+    )
+    assert result.stdout == "", f"Found removed name {old!r}:\n{result.stdout}"
+    assert result.returncode == 1, f"grep exited {result.returncode}: {result.stderr}"

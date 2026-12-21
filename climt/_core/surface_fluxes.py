@@ -9,10 +9,15 @@ from sympl import get_constant
 
 from .condensibles import get_condensible_constants
 
-#: d(sensible + latent upward heat flux)/d(surface temperature), W m^-2 K^-1: the
-#: input of the snow/ice/soil columns that couple their skin implicitly
-#: (:class:`climt._core.snow_ice_column.Flux` ``coefficient``).
-TURBULENT_FLUX_DERIVATIVE = "surface_upward_turbulent_heat_flux_derivative"
+#: d(sensible upward heat flux)/d(surface temperature), W m^-2 K^-1: one half
+#: of the linearised surface coupling coefficient used by snow/ice/soil columns
+#: that couple their skin implicitly (:class:`climt._core.snow_ice_column.Flux`
+#: ``coefficient``).
+SENSIBLE_FLUX_DERIVATIVE = "surface_upward_sensible_heat_flux_derivative"
+#: d(latent upward heat flux)/d(surface temperature), W m^-2 K^-1: the other
+#: half of the linearised surface coupling coefficient (paired with
+#: ``SENSIBLE_FLUX_DERIVATIVE``).
+LATENT_FLUX_DERIVATIVE = "surface_upward_latent_heat_flux_derivative"
 
 
 def lowest_level_wind_speed(northward_wind, eastward_wind):

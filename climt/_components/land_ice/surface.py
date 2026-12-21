@@ -2,9 +2,9 @@
 import numpy as np
 from sympl import DataArray, Stepper, get_constant
 
-from ..._core.surface_fluxes import (TURBULENT_FLUX_DERIVATIVE, bulk_flux_derivatives,
-                                     bulk_fluxes, lowest_level_air_density,
-                                     lowest_level_wind_speed)
+from ..._core.surface_fluxes import (LATENT_FLUX_DERIVATIVE, SENSIBLE_FLUX_DERIVATIVE,
+                                     bulk_flux_derivatives, bulk_fluxes,
+                                     lowest_level_air_density, lowest_level_wind_speed)
 from ..simcloud.component import SimCloud, huang_q_sat
 from .component import LandIce
 
@@ -178,7 +178,8 @@ class LandIceSurface(Stepper):
             skin = np.array(temperature[-1], dtype=float)
             linear = self._linearised_fluxes(state, m, skin)
             raw.update({name: linear[name] for name in TURBULENT_FLUXES})
-            raw[TURBULENT_FLUX_DERIVATIVE] = linear['derivative_sensible'] + linear['derivative_latent']
+            raw[SENSIBLE_FLUX_DERIVATIVE] = linear['derivative_sensible']
+            raw[LATENT_FLUX_DERIVATIVE] = linear['derivative_latent']
         else:
             for name in TURBULENT_FLUXES:
                 raw[name] = state[name][m]

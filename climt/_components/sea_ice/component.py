@@ -10,7 +10,10 @@ from ..._core.snow_ice_column import (
     _BC_FLUX,
     _solve_column_kernel,
 )
-from ..._core.surface_fluxes import TURBULENT_FLUX_DERIVATIVE
+from ..._core.surface_fluxes import (
+    LATENT_FLUX_DERIVATIVE,
+    SENSIBLE_FLUX_DERIVATIVE,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -314,8 +317,9 @@ class SeaIce(Stepper):
             albedo_melt (float):
                 Surface albedo used when the surface is actively melting.
             implicit_surface_flux (bool):
-                Take the input ``surface_upward_turbulent_heat_flux_derivative``
-                (beta, W m^-2 K^-1) and couple the skin implicitly: the given
+                Take the inputs ``surface_upward_sensible_heat_flux_derivative``
+                and ``surface_upward_latent_heat_flux_derivative`` (their sum
+                beta, W m^-2 K^-1) and couple the skin implicitly: the given
                 turbulent fluxes are taken at the column's old top temperature
                 T0 and applied as ``flux - beta (T_top_new - T0)``, solved with
                 the column. The caller must give the atmosphere the same
@@ -332,7 +336,9 @@ class SeaIce(Stepper):
         self._implicit = bool(implicit_surface_flux)
         if self._implicit:
             self.input_properties = dict(type(self).input_properties)
-            self.input_properties[TURBULENT_FLUX_DERIVATIVE] = {
+            self.input_properties[SENSIBLE_FLUX_DERIVATIVE] = {
+                "dims": ["*"], "units": "W m^-2 K^-1"}
+            self.input_properties[LATENT_FLUX_DERIVATIVE] = {
                 "dims": ["*"], "units": "W m^-2 K^-1"}
         super(SeaIce, self).__init__(**kwargs)
 
@@ -433,7 +439,8 @@ class SeaIce(Stepper):
                 dtype=float,
             ),
             np.ascontiguousarray(net_heat_flux, dtype=float),
-            (np.ascontiguousarray(raw_state[TURBULENT_FLUX_DERIVATIVE], dtype=float)
+            (np.ascontiguousarray(raw_state[SENSIBLE_FLUX_DERIVATIVE], dtype=float)
+             + np.ascontiguousarray(raw_state[LATENT_FLUX_DERIVATIVE], dtype=float)
              if self._implicit else np.zeros(num_cols)),
             dt,
             self._rho_ice, self._rho_snow, self._C_ice, self._C_snow,

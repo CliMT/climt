@@ -5,6 +5,15 @@ History
 Unreleased
 ----------
 
+* **Changed** — Split ``surface_upward_turbulent_heat_flux_derivative``
+  (``TURBULENT_FLUX_DERIVATIVE``) into
+  ``surface_upward_sensible_heat_flux_derivative``
+  (``SENSIBLE_FLUX_DERIVATIVE``) and
+  ``surface_upward_latent_heat_flux_derivative`` (``LATENT_FLUX_DERIVATIVE``),
+  both ``W m^-2 K^-1`` with default ``0.0`` on the surface domain.
+  ``LandIce(implicit_surface_flux=True)`` and
+  ``SeaIce(implicit_surface_flux=True)`` take both and sum them;
+  ``LandIceSurface(implicit_fluxes=True)`` passes them separately.
 * **Added** — Seven standalone land-property, albedo, and surface-drag
   ``DiagnosticComponent`` classes (all exported from ``climt``):
   ``SoilProperties`` (maps CF ``soil_type`` ``"clay"``/``"sand"`` to eight SI

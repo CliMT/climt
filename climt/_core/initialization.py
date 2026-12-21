@@ -967,7 +967,12 @@ default_values = {
         "units": "W m^-2",
         "domain": "surface",
     },
-    "surface_upward_turbulent_heat_flux_derivative": {
+    "surface_upward_sensible_heat_flux_derivative": {
+        "value": 0.0,
+        "units": "W m^-2 K^-1",
+        "domain": "surface",
+    },
+    "surface_upward_latent_heat_flux_derivative": {
         "value": 0.0,
         "units": "W m^-2 K^-1",
         "domain": "surface",
