@@ -79,7 +79,9 @@ through a single `OutputPlan` (`make_plan` in `run.py`; see the
   (`air_temperature`, `specific_humidity`, `eastward_wind`,
   `cloud_area_fraction_in_atmosphere_layer`, and `air_pressure` for the level
   pressures), the surface fields (`surface_temperature`, the two precipitation
-  rates, `ocean_freezing_floor_heat_flux`) and
+  rates, which keep their components' units: `convective_precipitation_rate`
+  in mm day^-1 and `stratiform_precipitation_rate` in m s^-1;
+  `ocean_freezing_floor_heat_flux`) and
   `toa_net_downward_radiative_flux`;
 - `time_mean_1d_zonal_mean`: daily zonal means of the profiles, with
   `air_pressure` and `latitude`;

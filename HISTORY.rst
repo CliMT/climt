@@ -39,7 +39,9 @@ Unreleased
   ``plan.monitor()``, saving their own state beside each checkpoint). The
   run attributes moved to ``attributes.json``. The global-mean TOA flux is
   now named ``toa_net_downward_radiative_flux`` (was ``toa_net_flux``), and
-  values keep the state's units (convective precipitation in mm day^-1).
+  values keep the state's units: in the same group, convective precipitation
+  is in mm day^-1 (Emanuel's) and stratiform precipitation in m s^-1
+  (Huang's).
   ``examples/aquaplanet/figure.py`` reads the stores with
   ``climt.io.open_run``.
 * **Added** — ``climt.build_gcm`` and ``JaxGCM`` (``climt._core.gcm_jax``)

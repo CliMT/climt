@@ -269,7 +269,10 @@ runs/aqua01/
 
 The plan cuts the run at every emit time and at least once per model day
 (`max_stretch`). At each cut it appends to zarr and parquet, then replaces
-`run.json`. Nothing is part of the store until `run.json` says so.
+`run.json`. Nothing is part of the store until `run.json` says so. Per group,
+`run.json` holds `emits`, the committed count that `open_run` reads, and
+`last`, the time of the last committed emit in seconds since the epoch, which
+is there for readers and which climt does not read.
 `climt.io.open_run(path)` returns each group cut at the commit point: an
 `xarray.Dataset` for gridded groups and a `pandas.DataFrame` for tables. A plain
 `xarray.open_zarr` may show one emit past the commit point after a crash.
@@ -331,7 +334,13 @@ monthly mean continues. Repeating the same command therefore finishes the run;
 the built models repeat an uninterrupted run bit for bit.
 
 The plan refuses a checkpoint written by a plan with other analyses, or with
-another time step, and shows both. `climt.io.latest_checkpoint(root)` gives the
+another time step, and shows both. A checkpoint is a Python pickle, and loading
+a pickle can run arbitrary code: resume only from checkpoints you wrote.
+
+`run(n, outputs=plan)` with a plan made with `resume=` restores the checkpoint
+and then runs `n` more steps, so the end time depends on where the checkpoint
+was. To finish at a given time whether or not the run resumes, use
+`run_until(end, outputs=plan)`. `climt.io.latest_checkpoint(root)` gives the
 directory of the newest complete checkpoint (or None), the one
 `resume="latest"` restores; a script that saves its own state beside it finds
 it there.
