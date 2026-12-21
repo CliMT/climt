@@ -1,6 +1,7 @@
 from sympl import DiagnosticComponent, get_constant
 
 from climt._core.diagnostic_lists import (
+    LIST_SUPPLIED_QUANTITIES,
     merge_diagnostic_properties,
     run_diagnostics,
 )
@@ -95,13 +96,16 @@ class SurfaceLayerDiagnostics(DiagnosticComponent):
         else:
             self._diagnostics = list(diagnostics)
         merged_inputs, exposed_diags = merge_diagnostic_properties(
-            _OWN_INPUT_PROPERTIES, self._diagnostics
+            _OWN_INPUT_PROPERTIES, self._diagnostics,
+            parent_outputs=_OWN_DIAGNOSTIC_PROPERTIES,
+            list_supplied=LIST_SUPPLIED_QUANTITIES,
+            parent_name="SurfaceLayerDiagnostics",
         )
         self.input_properties = merged_inputs
         self._exposed_diagnostics = exposed_diags
         self.diagnostic_properties = {
-            **_OWN_DIAGNOSTIC_PROPERTIES,
             **exposed_diags,
+            **_OWN_DIAGNOSTIC_PROPERTIES,
         }
         super().__init__(**kwargs)
 

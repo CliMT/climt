@@ -2,7 +2,11 @@ import numpy as np
 from sympl import Stepper, get_constant, initialize_numpy_arrays_with_properties
 
 from ..._core.condensibles import require_liquid_condensible
-from ..._core.diagnostic_lists import merge_diagnostic_properties, run_diagnostics
+from ..._core.diagnostic_lists import (
+    LIST_SUPPLIED_QUANTITIES,
+    merge_diagnostic_properties,
+    run_diagnostics,
+)
 from ..._core.surface_fluxes import (
     bulk_conductance,
     bulk_flux_derivatives,
@@ -97,13 +101,16 @@ class SecondBEST(Stepper):
         else:
             self._diagnostics = list(diagnostics)
         merged_inputs, exposed_diags = merge_diagnostic_properties(
-            _OWN_INPUT_PROPERTIES, self._diagnostics
+            _OWN_INPUT_PROPERTIES, self._diagnostics,
+            parent_outputs={**_OWN_DIAGNOSTIC_PROPERTIES, **self.output_properties},
+            list_supplied=LIST_SUPPLIED_QUANTITIES,
+            parent_name="SecondBEST",
         )
         self.input_properties = merged_inputs
         self._exposed_diagnostics = exposed_diags
         self.diagnostic_properties = {
-            **_OWN_DIAGNOSTIC_PROPERTIES,
             **exposed_diags,
+            **_OWN_DIAGNOSTIC_PROPERTIES,
         }
         super(SecondBEST, self).__init__(**kwargs)
 

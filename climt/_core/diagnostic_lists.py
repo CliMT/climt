@@ -46,7 +46,29 @@ def _check_compatible(name, owner1, prop1, owner2, prop2):
         )
 
 
-def merge_diagnostic_properties(own_inputs: dict, diagnostics: list) -> tuple[dict, dict]:
+#: Quantities a list member may write although the parent also names them as
+#: inputs: they are what the lists exist to supply. A member writing any
+#: other parent input would remove it from the parent's inputs, so the parent
+#: would no longer read the model's value of it.
+LIST_SUPPLIED_QUANTITIES = frozenset({
+    "surface_drag_coefficient_for_momentum_in_air",
+    "surface_drag_coefficient_for_heat_in_air",
+    "surface_roughness_length",
+    "soil_porosity",
+    "albedo_of_wet_soil",
+    "soil_water_retention_exponent",
+    "soil_hydraulic_conductivity_at_saturation",
+    "soil_suction_at_saturation",
+    "thermal_conductivity_of_soil",
+    "density_of_soil",
+    "heat_capacity_of_soil",
+})
+
+
+def merge_diagnostic_properties(own_inputs: dict, diagnostics: list,
+                                parent_outputs: dict | None = None,
+                                parent_name: str = "parent",
+                                list_supplied=None) -> tuple[dict, dict]:
     """Merge ``own_inputs`` with the inputs and outputs of ``diagnostics``.
 
     Returns ``(inputs, exposed)`` where:
@@ -55,15 +77,34 @@ def merge_diagnostic_properties(own_inputs: dict, diagnostics: list) -> tuple[di
       in ``diagnostics``;
     - ``exposed`` is the union of all components' ``diagnostic_properties``.
 
-    Raises ``ValueError`` (naming both components, or ``"parent"`` when the
+    Raises ``ValueError`` (naming both components, or ``parent_name`` when the
     conflict is with ``own_inputs``) if two components write the same quantity,
     or if any producer/consumer or consumer/consumer pair disagrees on a
-    quantity's units or dimensions.
+    quantity's units or dimensions. It also raises, naming the member and
+    ``parent_name``, if a member writes a quantity the parent writes itself
+    (a name in ``parent_outputs``, the parent's diagnostics and outputs), or
+    one of the parent's inputs that is not in ``LIST_SUPPLIED_QUANTITIES``.
     """
     diagnostics = list(diagnostics)
+    parent_outputs = parent_outputs or {}
+    for comp in diagnostics:
+        comp_name = type(comp).__name__
+        for name in comp.diagnostic_properties:
+            if name in parent_outputs:
+                raise ValueError(
+                    f"{comp_name} writes {name!r}, which {parent_name} writes "
+                    "itself; two writers of one quantity"
+                )
+            if (list_supplied is not None and name in own_inputs
+                    and name not in list_supplied):
+                raise ValueError(
+                    f"{comp_name} writes {name!r}, which is an input of "
+                    f"{parent_name} that the list does not supply; it would "
+                    "replace the model's value"
+                )
     producers = {}
     exposed = {}
-    consumers = {name: [("parent", prop)] for name, prop in own_inputs.items()}
+    consumers = {name: [(parent_name, prop)] for name, prop in own_inputs.items()}
     diag_inputs = {}
     produced_so_far = set()
 

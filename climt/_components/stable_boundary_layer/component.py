@@ -5,7 +5,11 @@ from sympl import Stepper, get_constant, initialize_numpy_arrays_with_properties
 
 from ..._core.backend import jit_compile, prange
 from ..._core.condensibles import get_condensible_constants
-from ..._core.diagnostic_lists import merge_diagnostic_properties, run_diagnostics
+from ..._core.diagnostic_lists import (
+    LIST_SUPPLIED_QUANTITIES,
+    merge_diagnostic_properties,
+    run_diagnostics,
+)
 from ..._core.jax_support import is_jax_array, require_x64
 from ..._core.surface_fluxes import bulk_conductance, bulk_fluxes, bulk_stress
 from ..simple_boundary_layer.component import _FLUX_MODES, _diffuse_profile
@@ -311,13 +315,16 @@ class StableBoundaryLayer(Stepper):
             self._diagnostics = list(diagnostics)
 
         merged_inputs, exposed_diags = merge_diagnostic_properties(
-            own_inputs, self._diagnostics
+            own_inputs, self._diagnostics,
+            parent_outputs={**own_diagnostics, **self.output_properties},
+            list_supplied=LIST_SUPPLIED_QUANTITIES,
+            parent_name="StableBoundaryLayer",
         )
         self.input_properties = merged_inputs
         self._exposed_diagnostics = exposed_diags
         self.diagnostic_properties = {
-            **own_diagnostics,
             **exposed_diags,
+            **own_diagnostics,
         }
 
         rd = get_constant('gas_constant_of_dry_air', 'J kg^-1 K^-1')
