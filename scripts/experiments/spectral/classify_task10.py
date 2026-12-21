@@ -16,7 +16,8 @@ For LW it also splits NEW − OLD by the bookkeeping identity
 
 (correlated-k error of the new table, minus that of the old, plus the change
 of the line-by-line reference), and the reference change into its
-counterfactual parts from ``lbl_<case>_<variant>.npz``:
+counterfactual parts from ``lbl_<case>_<variant>.npz`` (fluxes; for heating,
+the max over p > 0.1 p_s of |Q_a - Q_b| for the same pairs, ``*_dQlow``):
     width   = LBL(iso1, cut 25, engine widths) − LBL_old (linepyline widths)
     cut-off = LBL_new − LBL(cut25)       (all isotopologues; CO2 100 vs 25 cm^-1)
     iso     = LBL_new − LBL(iso1)        (cut-offs of the new recipe)
@@ -46,6 +47,18 @@ def lbl_total(case, tag, edges):
     nu, dnu = z["nu"], float(z["dnu"])
     m = (nu >= edges[0] - 1e-6) & (nu < edges[1] - 1e-6)
     return np.array([z["lw_up"][0, m].sum() * dnu, z["lw_dn"][-1, m].sum() * dnu])
+
+
+def lbl_heat(case, tag, edges):
+    """LBL heating (K/day, bottom-up) on climt's layers, as d7_task10 / accuracy.lbl_heating."""
+    p = D / f"lbl_{case}{'_' + tag if tag else ''}.npz"
+    if not p.exists():
+        return None, None
+    sys.path.insert(0, str(REPO / "scripts" / "experiments" / "socrates_phase3"))
+    from accuracy import lbl_heating
+    c = np.load(D / f"columns_{case}.npz")
+    q = lbl_heating(dict(np.load(p)), np.asarray(edges), float(c["g"]), float(c["cp"]), c["p_int"])
+    return q, np.asarray(c["p_mid"]) > 0.1 * float(c["ps"])
 
 
 def main(files):
@@ -89,6 +102,18 @@ def main(files):
                     "cutoff": (L[""] - L["cut25"]) if L["cut25"] is not None else np.nan * ref,
                     "iso": (L[""] - L["iso1"]) if L["iso1"] is not None else np.nan * ref,
                 }
+                # The same split for heating: max |dQ| over layers with p > 0.1 p_s.
+                H = {t: lbl_heat(case, t, e) for t in ("", "old", "iso1", "cut25", "iso1_cut25")}
+                if H[""][0] is not None and H["old"][0] is not None:
+                    low = H[""][1]
+
+                    def mx(a, b):
+                        return float(np.max(np.abs(H[a][0] - H[b][0])[low])) \
+                            if H[a][0] is not None and H[b][0] is not None else np.nan
+                    r["lbl_change_dQlow"] = mx("", "old")
+                    r["width_dQlow"] = mx("iso1_cut25", "old")
+                    r["cutoff_dQlow"] = mx("", "cut25")
+                    r["iso_dQlow"] = mx("", "iso1")
                 for i, q in enumerate(("toa", "sfc")):
                     r[f"lbl_change_{q}"] = ref[i]
                     for k, v in parts.items():
@@ -105,6 +130,7 @@ def main(files):
     lw = res[res.kind == "lw"]
     extra = [c for c in lw.columns if c.startswith(("lbl_change", "width", "cutoff", "iso_",
                                                      "rest", "dkerr"))]
+    extra = [c for c in extra if not c.endswith("dQlow")] + [c for c in extra if c.endswith("dQlow")]
     if extra:
         print(lw[["table", "case"] + extra].round(2).to_string(index=False))
     return res
