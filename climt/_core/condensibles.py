@@ -321,6 +321,7 @@ def _parcel_too_cold(T, cond):
     """
     return bool(_sat_vap_pressure(T, cond) < MINIMUM_CONVECTIVE_VAPOUR_PRESSURE_HPA)
 
+
 @njit
 def _lv(T, cond):
     """Latent heat of vaporization/sublimation (J/kg) as a function of temperature."""
