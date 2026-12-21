@@ -77,10 +77,11 @@ Unreleased
   ``ThicknessDistributionSeaIce`` and ``CoupledSurface``'s bulk fluxes. Each takes
   ``diagnostics=`` (``CoupledSurface([...], diagnostics=)``): the default
   ``[ConstantDrag()]`` writes ``surface_drag_coefficient_for_heat_in_air`` = 0.0011, so
-  results do not move even next to a boundary layer that reports its own drag;
+  results do not move even next to a boundary layer that reports its own drag (they
+  do not report the drag they used, so the state keeps the layer's);
   ``diagnostics=[]`` reads the state's value instead. ``ConstantDrag`` is new, and
   ``flux_derivative`` in ``climt._components.sea_ice_itd`` takes the drag coefficient in
-  place of ``params``. ``BucketHydrology`` reports the coefficient as a new diagnostic.
+  place of ``params``.
 * **Changed** — Registry defaults in ``climt/_core/initialization.py``:
   ``surface_roughness_length`` units ``"dimensionless"`` -> ``"m"`` and default
   ``0.0002`` -> ``3.21e-5``; ``surface_drag_coefficient_for_heat_in_air`` and

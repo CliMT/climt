@@ -51,6 +51,8 @@ TW17_THINNING = 0.048 * 1.5 / 1e6
 #: TW17's export: 10 % of the ice per year (s-1).
 TW17_EXPORT = 0.1 / (365.0 * 86400.0)
 
+DRAG = "surface_drag_coefficient_for_heat_in_air"
+
 
 def flux_derivative(t_ref, air_temperature, air_pressure, surface_pressure, wind_speed,
                     drag_coefficient):
@@ -58,8 +60,8 @@ def flux_derivative(t_ref, air_temperature, air_pressure, surface_pressure, wind
 
     4 σ T_ref³ plus ``bulk_flux_derivatives`` of the bulk formula, with
     ``drag_coefficient`` (``surface_drag_coefficient_for_heat_in_air``) and climt's
-    ``latent_heat_of_condensation`` (the latent heat of the stack's bulk fluxes the ice is forced with),
-    the air density of the lowest level and dq_sat/dT the ±0.01 K centred
+    ``latent_heat_of_condensation`` (the latent heat of the stack's bulk fluxes the ice is
+    forced with), the air density of the lowest level and dq_sat/dT the ±0.01 K centred
     difference of the Huang saturation humidity at ``surface_pressure`` (as
     ``LandIceSurface``). ``air_temperature`` and ``air_pressure`` are the
     lowest level's.
@@ -222,8 +224,8 @@ class ThicknessDistributionSeaIce(Stepper):
             diagnostics (list or None): without ``implicit_surface_flux``, components that
                 make ``surface_drag_coefficient_for_heat_in_air``, run in order on the input
                 state; ``None`` gives ``[ConstantDrag()]`` (0.0011), ``[]`` reads it from the
-                state (a boundary layer's). Their outputs are reported, so the state ends
-                with this component's value.
+                state (a boundary layer's). Their outputs are used and not reported,
+                so the state keeps the boundary layer's drag coefficient.
             **kwargs: Arguments named like the fields of ``SeaIceParameters``
                 (``frazil_thickness=0.15``, ``mixed_layer_depth=...``)
                 override the parameters; the rest go to ``sympl.Stepper``.
@@ -276,10 +278,9 @@ class ThicknessDistributionSeaIce(Stepper):
         if self._frozen_snowfall:
             inputs.update({name: _horizontal("kg m^-2") for name in FROZEN_SNOWFALL_INPUTS})
         self._diagnostics = [ConstantDrag()] if diagnostics is None else list(diagnostics)
-        self._exposed = {}
         if not self._implicit:
             inputs["surface_drag_coefficient_for_heat_in_air"] = _horizontal("dimensionless")
-            inputs, self._exposed = merge_diagnostic_properties(inputs, self._diagnostics)
+            inputs, _ = merge_diagnostic_properties(inputs, self._diagnostics)
         if self._implicit:
             inputs.update({SENSIBLE_FLUX_DERIVATIVE: _horizontal("W m^-2 K^-1"),
                            LATENT_FLUX_DERIVATIVE: _horizontal("W m^-2 K^-1")})
@@ -303,7 +304,7 @@ class ThicknessDistributionSeaIce(Stepper):
             diagnostics[MECHANICAL_HEAT] = _horizontal("W m^-2")
         self.input_properties = inputs
         self.output_properties = prognostic
-        self.diagnostic_properties = {**diagnostics, **self._exposed}
+        self.diagnostic_properties = diagnostics
         super(ThicknessDistributionSeaIce, self).__init__(**kwargs)
 
     def __call__(self, state, timestep):
@@ -335,14 +336,10 @@ class ThicknessDistributionSeaIce(Stepper):
         def lowest(name):
             return columns(name)[0]
 
-        diagnostic_names = [name for name in self.diagnostic_properties if name not in self._exposed]
+        diagnostic_names = list(self.diagnostic_properties)
         outputs = {name: np.array(state[name], dtype=float, copy=True)
                    for name in self.output_properties}
         diagnostics = {name: np.zeros(sea.shape) for name in diagnostic_names}
-        if not self._implicit:
-            list_out = run_diagnostics(self._diagnostics, state)
-            for name in self._exposed:
-                diagnostics[name] = np.asarray(list_out[name], dtype=float)
         if idx.size == 0:
             return diagnostics, outputs
 
@@ -362,7 +359,9 @@ class ThicknessDistributionSeaIce(Stepper):
             longwave_derivative = 4.0 * self._sigma * t_ref ** 3
             derivative = longwave_derivative + d_sensible + d_latent
         else:
-            drag = (list_out["surface_drag_coefficient_for_heat_in_air"] if "surface_drag_coefficient_for_heat_in_air" in list_out else state["surface_drag_coefficient_for_heat_in_air"])
+            list_out = run_diagnostics(self._diagnostics, state)
+            source = list_out if DRAG in list_out else state
+            drag = source[DRAG]
             drag = np.take(np.asarray(drag, dtype=float), idx, axis=-1)
             longwave_derivative = None
             derivative = flux_derivative(t_ref, air_temperature, air_pressure,

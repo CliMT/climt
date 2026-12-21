@@ -40,7 +40,6 @@ class DataOcean(DiagnosticComponent):
                  compute_fluxes=False, diagnostics=None, **kwargs):
         self._compute_fluxes = compute_fluxes
         self._diagnostics = [ConstantDrag()] if diagnostics is None else list(diagnostics)
-        self._exposed = {}
         if compute_fluxes:
             self.input_properties = dict(self.input_properties)
             self.input_properties.update({
@@ -60,9 +59,8 @@ class DataOcean(DiagnosticComponent):
                 "surface_upward_latent_heat_flux": {
                     "dims": ["*"], "units": "W m^-2"},
             })
-            self.input_properties, self._exposed = merge_diagnostic_properties(
+            self.input_properties, _ = merge_diagnostic_properties(
                 self.input_properties, self._diagnostics)
-            self.diagnostic_properties.update(self._exposed)
 
         ds = sst_dataset if isinstance(sst_dataset, xr.Dataset) else \
             xr.open_dataset(sst_dataset, engine="scipy")
@@ -133,9 +131,8 @@ class DataOcean(DiagnosticComponent):
         }
         if self._compute_fluxes:
             list_out = run_diagnostics(self._diagnostics, state)
-            drag = list_out["surface_drag_coefficient_for_heat_in_air"] if "surface_drag_coefficient_for_heat_in_air" in list_out else state["surface_drag_coefficient_for_heat_in_air"]
-            for name in self._exposed:
-                diagnostics[name] = np.reshape(np.asarray(list_out[name]), shape)
+            source = list_out if "surface_drag_coefficient_for_heat_in_air" in list_out else state
+            drag = source["surface_drag_coefficient_for_heat_in_air"]
             fluxes = bulk_fluxes(
                 wind_speed=lowest_level_wind_speed(
                     np.asarray(state["northward_wind"]),

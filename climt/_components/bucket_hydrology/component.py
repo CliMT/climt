@@ -165,9 +165,8 @@ class BucketHydrology(Stepper):
             run in order on the input state. ``None`` gives
             ``[ConstantDrag()]`` (0.0011, the registry default). With ``[]``
             the drag coefficient is read from the state (for example a
-            boundary layer's). The list's outputs are reported as this
-            component's diagnostics, so the state ends with this component's
-            value of the drag coefficient, not the boundary layer's.
+            boundary layer's). The list's outputs are used and not
+            reported, so the state keeps the boundary layer's drag coefficient.
         """
         # The bucket holds the condensible as liquid.
         require_liquid_condensible("BucketHydrology")
@@ -185,10 +184,9 @@ class BucketHydrology(Stepper):
         self._tau_drain = deep_drainage_timescale
         self._warned_no_land = False
         self._diagnostics = [ConstantDrag()] if diagnostics is None else list(diagnostics)
-        merged_inputs, self._exposed = merge_diagnostic_properties(
+        merged_inputs, _ = merge_diagnostic_properties(
             dict(self.input_properties), self._diagnostics)
         self.input_properties = merged_inputs
-        self.diagnostic_properties = {**self.diagnostic_properties, **self._exposed}
 
         if num_layers == 2:
             # Instance-level overrides so a num_layers=1 instance retains an
@@ -252,9 +250,8 @@ class BucketHydrology(Stepper):
         )
 
         list_out = run_diagnostics(self._diagnostics, state)
-        drag = np.asarray(list_out["surface_drag_coefficient_for_heat_in_air"] if "surface_drag_coefficient_for_heat_in_air" in list_out else state["surface_drag_coefficient_for_heat_in_air"])
-        for name in self._exposed:
-            diagnostics[name] = np.asarray(list_out[name])
+        source = list_out if "surface_drag_coefficient_for_heat_in_air" in list_out else state
+        drag = np.asarray(source["surface_drag_coefficient_for_heat_in_air"])
 
         precipitation_rate = (
             state["convective_precipitation_rate"]

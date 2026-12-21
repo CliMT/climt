@@ -14,5 +14,5 @@ on every cell (default: the registry default, 0.0011). It is the default
 ``diagnostics=`` list of ``BucketHydrology``, ``DataOcean``, ``LandIceSurface``,
 ``ThicknessDistributionSeaIce`` and ``CoupledSurface``'s bulk fluxes, so a boundary
 layer's own drag does not enter their fluxes unless they are given
-``diagnostics=[]``. Each of them reports the value it used, so after it the state
-holds this component's value.
+``diagnostics=[]``. Each of them uses its value and does not report it, so the state keeps the
+boundary layer's drag coefficient.

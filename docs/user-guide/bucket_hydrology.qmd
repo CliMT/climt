@@ -48,10 +48,9 @@ coefficient $c_D$. $c_D$ comes from the `diagnostics=` list, which defaults to
 `[ConstantDrag()]` (0.0011, the registry default of
 `surface_drag_coefficient_for_heat_in_air`), so a boundary layer's own drag does not
 enter the bucket's fluxes. With `diagnostics=[]` the bucket reads the state's drag
-coefficient instead (for example `SimpleBoundaryLayer`'s). The list's output is
-reported as a diagnostic, so after the bucket the state holds the bucket's value
-(0.0011 by default), not the boundary layer's; each component uses its own.
-The air density at the lowest model level comes
+coefficient instead (for example `SimpleBoundaryLayer`'s). The bucket uses its own
+`ConstantDrag` value by default and does not report it, so the state keeps the
+boundary layer's drag coefficient. The air density at the lowest model level comes
 from the ideal gas law, $\rho_a = p_0 / (R_d\, T_{a,0})$.
 
 **Evaporation** is potential evaporation limited by a wetness factor $\beta$

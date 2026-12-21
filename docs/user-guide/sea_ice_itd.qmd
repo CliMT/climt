@@ -439,7 +439,7 @@ Snow on sea ice is a wind-packed snowpack, so it has its own two constants
 registry's fresh snow (`density_of_solid_phase_as_snow`, 100 kg m⁻³, and
 `thermal_conductivity_of_solid_phase_as_snow`, 0.2 W m⁻¹ K⁻¹) that `LandIceSurface` uses.
 
-The drag coefficient in $D$ is not a parameter: it comes from the `diagnostics=` list (default `[ConstantDrag()]`, 0.0011; `[]` reads the state's `surface_drag_coefficient_for_heat_in_air`, and the component reports the list's value, so the state ends with it). The latent part of $D$ uses climt's `latent_heat_of_condensation`, as the fluxes the ice is given.
+The drag coefficient in $D$ is not a parameter: it comes from the `diagnostics=` list (default `[ConstantDrag()]`, 0.0011; `[]` reads the state's `surface_drag_coefficient_for_heat_in_air`, and the component does not report the value it used, so the state keeps the boundary layer's). The latent part of $D$ uses climt's `latent_heat_of_condensation`, as the fluxes the ice is given.
 
 | scheme parameter | default | source |
 |---|---|---|

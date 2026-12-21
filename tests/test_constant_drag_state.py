@@ -146,13 +146,13 @@ def test_sea_ice_component_uses_the_drag():
     assert not np.allclose(cold[0.001][0][0], cold[0.002][0][0], rtol=0, atol=1e-9)
     default, out = run(None, None)
     np.testing.assert_allclose(default, run([ConstantDrag(DEFAULT)], None)[0], rtol=1e-14)
-    np.testing.assert_allclose(np.asarray(out[DRAG]), DEFAULT)
+    assert DRAG not in out
 
 
 def test_boundary_layer_drag_does_not_enter_bucket_unless_asked():
     """SimpleBoundaryLayer reports its own, stability-dependent drag. BucketHydrology after it
     uses 0.0011 by default (as before) and the boundary layer's with ``diagnostics=[]``; the
-    state then ends with the value of whichever ran last."""
+    state keeps the boundary layer's drag, as the bucket does not report it."""
     layer = climt.SimpleBoundaryLayer(surface_fluxes="external")
     layer_state = _column_state(layer)
     layer_diagnostics, _ = layer(layer_state, timestep=timedelta(seconds=600))
@@ -168,7 +168,7 @@ def test_boundary_layer_drag_does_not_enter_bucket_unless_asked():
     by_default, out = sensible(None)
     reference, _ = sensible([ConstantDrag(DEFAULT)])
     assert by_default == pytest.approx(reference, rel=1e-14)
-    assert _scalar(out[DRAG]) == pytest.approx(DEFAULT)         # the state ends with the bucket's
+    assert DRAG not in out          # not reported: the state keeps the boundary layer's drag
     asked, out = sensible([])
     assert asked == pytest.approx(by_default * boundary_layer_drag / DEFAULT, rel=1e-12)
     assert DRAG not in out
@@ -184,3 +184,11 @@ def test_no_bulk_coefficient_keyword_remains():
         BucketHydrology(bulk_coefficient=0.0011)
     with pytest.raises(TypeError):
         ThicknessDistributionSeaIce(bulk_coefficient=0.0011)
+
+
+def test_no_consumer_reports_the_drag():
+    """The boundary layer stays the only writer of the drag in the state."""
+    for component in (BucketHydrology(), BucketHydrology(num_layers=2),
+                      DataOcean(sst_dataset(), compute_fluxes=True),
+                      LandIceSurface(implicit_fluxes=True), ThicknessDistributionSeaIce()):
+        assert DRAG not in component.diagnostic_properties, type(component).__name__

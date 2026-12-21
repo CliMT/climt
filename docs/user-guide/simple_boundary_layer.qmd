@@ -152,8 +152,8 @@ them twice. Use `surface_fluxes=None` in that case.
 fluxes with its own drag coefficient — `BucketHydrology` uses
 `ConstantDrag()` (0.0011) by default, not this component's drag — which differs from
 this component's Monin–Obukhov $C$ (pass `diagnostics=[]` to the surface to use the
-state's). The state ends with the value of whichever reported last: the surface
-components report their drag list's value, so run after this layer they leave 0.0011. That inconsistency is inherent to the modular split and is not reconciled.
+state's). The surface components do not report the drag they used, so the state keeps
+this layer's value. That inconsistency is inherent to the modular split and is not reconciled.
 
 **A one-step lag inside a dynamical core.** `sympl`'s component composite calls
 every component with the *same* input state and merges diagnostics only into its

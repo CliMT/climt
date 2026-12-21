@@ -57,6 +57,9 @@ class SurfaceLayerDiagnostics(DiagnosticComponent):
     in ``state``. When ``diagnostics=[]``, ``surface_drag_coefficient_for_momentum_in_air``
     and ``surface_drag_coefficient_for_heat_in_air`` are read from ``state``
     (for instance, as diagnosed by a boundary-layer component).
+    The constant-drag surfaces (``BucketHydrology``, ``DataOcean``, ``LandIceSurface``,
+    ``ThicknessDistributionSeaIce``) use their own ``ConstantDrag`` by default and do not
+    report it, so this component's drag stays the one in the state.
     ``surface_roughness_length`` remains an input unless supplied by
     ``diagnostics``, because the profile interpolation still uses ``z0``.
 

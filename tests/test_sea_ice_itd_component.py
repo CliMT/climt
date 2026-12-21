@@ -85,6 +85,7 @@ def _levels(rows, dim, units):
     rows = np.asarray(rows, dtype=float)
     return _da(np.broadcast_to(rows[:, None, None], (rows.shape[0], 1, 4)), (dim,) + H, units)
 
+
 DRAG_DEFAULT = default_values["surface_drag_coefficient_for_heat_in_air"]["value"]
 
 
@@ -246,8 +247,6 @@ def test_non_sea_columns_untouched():
         np.testing.assert_array_equal(_row(quantity)[..., 2:], _row(state[name])[..., 2:],
                                       err_msg=name)
     for name, quantity in diagnostics.items():
-        if name == "surface_drag_coefficient_for_heat_in_air":
-            continue        # the drag list reports on every cell, as ConstantDrag does
         np.testing.assert_array_equal(_row(quantity)[..., 2:], 0.0, err_msg=name)
     for name in before:                      # inputs are not mutated
         if name != "time":

@@ -94,8 +94,8 @@ class LandIceSurface(Stepper):
             diagnostics (list or None): used with ``implicit_fluxes=True``. Components that
                 make ``surface_drag_coefficient_for_heat_in_air``, run in order on the input
                 state; ``None`` gives ``[ConstantDrag()]`` (0.0011), ``[]`` reads the drag
-                coefficient from the state (a boundary layer's). Their outputs are reported,
-                so the state ends with this component's value.
+                coefficient from the state (a boundary layer's). Their outputs are used and
+                not reported, so the state keeps the boundary layer's drag coefficient.
         """
         self._thickness = thickness
         self._levels = levels
@@ -142,11 +142,9 @@ class LandIceSurface(Stepper):
                 name: {'dims': ['*'], 'units': 'W m^-2'}
                 for name in (SENSIBLE_FLUX_CORRECTION, LATENT_FLUX_CORRECTION)})
         self._diagnostics = [ConstantDrag()] if diagnostics is None else list(diagnostics)
-        self._exposed = {}
         if self._implicit:
-            self.input_properties, self._exposed = merge_diagnostic_properties(
+            self.input_properties, _ = merge_diagnostic_properties(
                 self.input_properties, self._diagnostics)
-            self.diagnostic_properties.update(self._exposed)
         super().__init__(**kwargs)
 
     def _linearised_fluxes(self, state, m, skin, list_out=None):
@@ -258,9 +256,6 @@ class LandIceSurface(Stepper):
                 full = np.zeros(surface_temperature.shape)
                 full[m] = values
                 diagnostics[name] = full
-        if self._implicit:
-            for name in self._exposed:
-                diagnostics[name] = np.asarray(list_out[name])
         if self._from_state:
             for name in (SENSIBLE_FLUX_CORRECTION, LATENT_FLUX_CORRECTION):
                 full = np.zeros(surface_temperature.shape)

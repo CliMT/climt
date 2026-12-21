@@ -122,7 +122,7 @@ climt.DataOcean(sst_dataset, sst_variable="tos",
 | `sst_variable` | `"tos"` | Name of the SST variable in the dataset. |
 | `time_interpolation` | `"mid_month"` | `"mid_month"` for TWZ reconstruction; any other value interpolates the raw monthly means directly. |
 | `relaxation_timescale` | `None` | Reserved; stored but not currently applied. |
-| `diagnostics` | `None` | With `compute_fluxes=True`, components that make the drag coefficient; `None` is `[ConstantDrag()]` (0.0011), `[]` reads the state's. Its output is reported, so the state ends with this value. |
+| `diagnostics` | `None` | With `compute_fluxes=True`, components that make the drag coefficient; `None` is `[ConstantDrag()]` (0.0011), `[]` reads the state's. It is used and not reported, so the state keeps the boundary layer's drag. |
 | `compute_fluxes` | `False` | If `True`, also emit bulk sensible/latent heat fluxes and require the atmospheric inputs below. |
 
 ## State
