@@ -5,6 +5,15 @@ History
 Unreleased
 ----------
 
+* **Changed** — ``JaxColumnModel`` and ``JaxGCM`` now carry ``"time_seconds"``
+  (float64 scalar seconds since ``2000-01-01`` via
+  ``climt._core.planet_time.seconds_since_epoch``), advancing it by ``dt`` each
+  step and passing the start-of-step value through ``run_physics_step`` (new
+  required keyword-only ``time`` argument) and ``_run_scheduled_entry`` (new
+  ``time`` argument) to ``call_scheduled`` for every diagnostic, tendency, and
+  stepper entry (including periodic ``UpdateFrequencyWrapper`` entries).
+  Documented in ``CompiledComponent.__call__`` and
+  ``docs/user-guide/compiled_models_jax.qmd`` ("Time inside compiled models").
 * **Changed** — ``CoupledSurface`` and ``Surface`` now accept any positive
   ``datetime.timedelta`` coupling ``interval`` (dropping the requirement that it
   divides one Earth day), and ``_boundary_at_or_after`` counts coupling
