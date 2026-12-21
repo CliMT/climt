@@ -18,6 +18,7 @@ from climt import (
 from climt._core.planet_time import (
     Orbit,
     OrbitNotDefinedError,
+    _solar_day_seconds,
     epoch_for,
     seconds_since_epoch,
     star_position,
@@ -205,6 +206,56 @@ gravitational_acceleration = { value = 9.81, units = "m/s^2" }
             with pytest.raises(OrbitNotDefinedError, match=r"\[orbit\]") as exc_info:
                 fn()
             assert "no_orbit" in str(exc_info.value)
+
+
+def test_undefined_solar_day_raises_value_error(tmp_path):
+    period_s = 10.0 * 86400.0
+    mean_motion = 2.0 * math.pi / period_s
+    profile = tmp_path / "unsync_locked.toml"
+    profile.write_text(
+        f"""
+[planetary]
+planetary_rotation_rate = {{ value = {mean_motion!r}, units = "s^-1" }}
+
+[orbit]
+orbital_period = {{ value = {period_s!r}, units = "s" }}
+obliquity = {{ value = 0.0, units = "degrees" }}
+eccentricity = {{ value = 0.0, units = "dimensionless" }}
+longitude_of_perihelion = {{ value = 0.0, units = "degrees" }}
+solar_longitude_at_epoch = {{ value = 0.0, units = "degrees" }}
+subsolar_longitude_at_epoch = {{ value = 180.0, units = "degrees" }}
+""",
+        encoding="utf-8",
+    )
+    with _active_profile(str(profile)):
+        for fn in (planet_day, lambda: planet_date(EPOCH)):
+            with pytest.raises(ValueError, match="synchronous_rotation = true"):
+                fn()
+
+    sync_zero = Orbit(
+        period=period_s,
+        obliquity=0.0,
+        eccentricity=0.0,
+        perihelion=0.0,
+        solar_longitude_epoch=0.0,
+        subsolar_longitude_epoch=math.pi,
+        rotation_rate=0.0,
+        synchronous=True,
+    )
+    with pytest.raises(ValueError, match="planetary_rotation_rate == 0"):
+        _solar_day_seconds(sync_zero)
+
+    non_sync_zero = Orbit(
+        period=period_s,
+        obliquity=0.0,
+        eccentricity=0.0,
+        perihelion=0.0,
+        solar_longitude_epoch=0.0,
+        subsolar_longitude_epoch=math.pi,
+        rotation_rate=0.0,
+        synchronous=False,
+    )
+    assert _solar_day_seconds(non_sync_zero) == pytest.approx(period_s, rel=1e-12)
 
 
 def test_public_exports():

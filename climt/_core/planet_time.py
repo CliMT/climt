@@ -131,9 +131,22 @@ def star_position(t, orbit: Orbit, xp=np):
 def _solar_day_seconds(orbit: Orbit) -> float:
     """Return the exact unrounded mean solar day length in seconds."""
     if orbit.synchronous:
-        return _TWO_PI / abs(orbit.rotation_rate)
+        denom = abs(orbit.rotation_rate)
+        if denom == 0.0:
+            raise ValueError(
+                "Mean solar day is undefined for a synchronous orbit with "
+                "planetary_rotation_rate == 0."
+            )
+        return _TWO_PI / denom
     n = _TWO_PI / orbit.period
-    return _TWO_PI / abs(orbit.rotation_rate - n)
+    denom = abs(orbit.rotation_rate - n)
+    if denom == 0.0:
+        raise ValueError(
+            "Mean solar day is undefined when planetary_rotation_rate equals "
+            "the orbital mean motion (2*pi / orbital_period); set "
+            "synchronous_rotation = true in [orbit] for a tidally locked planet."
+        )
+    return _TWO_PI / denom
 
 
 def planet_day() -> timedelta:
