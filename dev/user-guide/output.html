@@ -1,0 +1,1719 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en"><head>
+
+<meta charset="utf-8">
+<meta name="generator" content="quarto-1.10.18">
+
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+
+
+<title>Output plans – climt</title>
+<style>
+/* Default styles provided by pandoc.
+** See https://pandoc.org/MANUAL.html#variables-for-html for config info.
+*/
+span.smallcaps{font-variant: small-caps;}
+div.columns{display: flex; gap: 1.5em;}
+div.column{flex: auto;}
+@media screen {
+div.columns{gap: min(4vw, 1.5em);}
+div.column{overflow-x: auto;}
+}
+div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+ul.task-list{list-style: none;}
+ul.task-list li input[type="checkbox"] {
+  width: 0.8em;
+  margin: 0 0.8em 0.2em -1em; /* quarto-specific, see https://github.com/quarto-dev/quarto-cli/issues/4556 */ 
+  vertical-align: middle;
+}
+/* CSS for syntax highlighting */
+html { -webkit-text-size-adjust: 100%; }
+pre > code.sourceCode { white-space: pre; position: relative; }
+pre > code.sourceCode > span { display: inline-block; line-height: 1.25; }
+pre > code.sourceCode > span:empty { height: 1.2em; }
+.sourceCode { overflow: visible; }
+code.sourceCode > span { color: inherit; text-decoration: inherit; }
+div.sourceCode { margin: 1em 0; }
+pre.sourceCode { margin: 0; }
+@media screen {
+div.sourceCode { overflow: auto; }
+}
+@media print {
+pre > code.sourceCode { white-space: pre-wrap; }
+pre > code.sourceCode > span { text-indent: -5em; padding-left: 5em; }
+}
+pre.numberSource code
+  { counter-reset: source-line 0; }
+pre.numberSource code > span
+  { position: relative; left: -4em; counter-increment: source-line; }
+pre.numberSource code > span > a:first-child::before
+  { content: counter(source-line);
+    position: relative; left: -1em; text-align: right; vertical-align: baseline;
+    border: none; display: inline-block;
+    -webkit-touch-callout: none; -webkit-user-select: none;
+    -khtml-user-select: none; -moz-user-select: none;
+    -ms-user-select: none; user-select: none;
+    padding: 0 4px; width: 4em;
+  }
+pre.numberSource { margin-left: 3em;  padding-left: 4px; }
+div.sourceCode
+  {   }
+@media screen {
+pre > code.sourceCode > span > a:first-child::before { text-decoration: underline; }
+}
+</style>
+
+
+<script src="../site_libs/quarto-nav/quarto-nav.js"></script>
+<script src="../site_libs/quarto-nav/headroom.min.js"></script>
+<script src="../site_libs/clipboard/clipboard.min.js"></script>
+<script src="../site_libs/quarto-search/autocomplete.umd.js"></script>
+<script src="../site_libs/quarto-search/fuse.min.js"></script>
+<script src="../site_libs/quarto-search/quarto-search.js"></script>
+<meta name="quarto:offset" content="../">
+<script src="../site_libs/quarto-html/quarto.js" type="module"></script>
+<script src="../site_libs/quarto-html/tabsets/tabsets.js" type="module"></script>
+<script src="../site_libs/quarto-html/popper.min.js"></script>
+<script src="../site_libs/quarto-html/tippy.umd.min.js"></script>
+<script src="../site_libs/quarto-html/anchor.min.js"></script>
+<link href="../site_libs/quarto-html/tippy.css" rel="stylesheet">
+<link href="../site_libs/quarto-html/quarto-syntax-highlighting-40cd9bb16e81c53a65da4d2a95e5b683.css" rel="stylesheet" id="quarto-text-highlighting-styles">
+<script src="../site_libs/bootstrap/bootstrap.min.js"></script>
+<link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
+<link href="../site_libs/bootstrap/bootstrap-e2ed4cb165f6bbf640285a7122d6d658.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
+<script id="quarto-search-options" type="application/json">{
+  "location": "navbar",
+  "copy-button": false,
+  "collapse-after": 3,
+  "panel-placement": "end",
+  "type": "overlay",
+  "limit": 50,
+  "keyboard-shortcut": [
+    "f",
+    "/",
+    "s"
+  ],
+  "show-item-context": false,
+  "language": {
+    "search-no-results-text": "No results",
+    "search-matching-documents-text": "matching documents",
+    "search-copy-link-title": "Copy link to search",
+    "search-hide-matches-text": "Hide additional matches",
+    "search-more-match-text": "more match in this document",
+    "search-more-matches-text": "more matches in this document",
+    "search-clear-button-title": "Clear",
+    "search-text-placeholder": "",
+    "search-detached-cancel-button-title": "Cancel",
+    "search-submit-button-title": "Submit",
+    "search-label": "Search"
+  }
+}</script>
+
+
+</head>
+
+<body class="nav-sidebar docked nav-fixed quarto-light">
+
+<div id="quarto-search-results"></div>
+  <header id="quarto-header" class="headroom fixed-top">
+    <nav class="navbar navbar-expand-lg " data-bs-theme="dark">
+      <div class="navbar-container container-fluid">
+      <div class="navbar-brand-container mx-auto">
+    <a href="../index.html" class="navbar-brand navbar-brand-logo">
+    <img src="../climt_logo.jpg" alt="climt logo" class="navbar-logo light-content">
+    <img src="../climt_logo.jpg" alt="climt logo" class="navbar-logo dark-content">
+    </a>
+    <a class="navbar-brand" href="../index.html">
+    <span class="navbar-title">climt</span>
+    </a>
+  </div>
+            <div id="quarto-search" class="" title="Search"></div>
+          <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarCollapse" aria-controls="navbarCollapse" role="menu" aria-expanded="false" aria-label="Toggle navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
+  <span class="navbar-toggler-icon"></span>
+</button>
+          <div class="collapse navbar-collapse" id="navbarCollapse">
+            <ul class="navbar-nav navbar-nav-scroll me-auto">
+  <li class="nav-item">
+    <a class="nav-link" href="../get-started/installation.html"> 
+<span class="menu-text">Get Started</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link active" href="../user-guide/introduction.html" aria-current="page"> 
+<span class="menu-text">User Guide</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../radiative-transfer/index.html"> 
+<span class="menu-text">Radiative Transfer</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../modelling-tour/index.html"> 
+<span class="menu-text">Modelling Tour</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../experiments/index.html"> 
+<span class="menu-text">Experiments</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../api/index.html"> 
+<span class="menu-text">API</span></a>
+  </li>  
+</ul>
+            <ul class="navbar-nav navbar-nav-scroll ms-auto">
+  <li class="nav-item compact">
+    <a class="nav-link" href="https://github.com/CliMT/climt"> <i class="bi bi-github" role="img">
+</i> 
+<span class="menu-text"></span></a>
+  </li>  
+</ul>
+          </div> <!-- /navcollapse -->
+            <div class="quarto-navbar-tools">
+</div>
+      </div> <!-- /container-fluid -->
+    </nav>
+  <nav class="quarto-secondary-nav">
+    <div class="container-fluid d-flex">
+      <button type="button" class="quarto-btn-toggle btn" data-bs-toggle="collapse" role="button" data-bs-target=".quarto-sidebar-collapse-item" aria-controls="quarto-sidebar" aria-expanded="false" aria-label="Toggle sidebar navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
+        <i class="bi bi-layout-text-sidebar-reverse"></i>
+      </button>
+        <nav class="quarto-page-breadcrumbs" aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="../user-guide/output.html">Output plans</a></li></ol></nav>
+        <a class="flex-grow-1" role="navigation" data-bs-toggle="collapse" data-bs-target=".quarto-sidebar-collapse-item" aria-controls="quarto-sidebar" aria-expanded="false" aria-label="Toggle sidebar navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">      
+        </a>
+    </div>
+  </nav>
+</header>
+<!-- content -->
+<div id="quarto-content" class="quarto-container page-columns page-rows-contents page-layout-article page-navbar">
+<!-- sidebar -->
+  <nav id="quarto-sidebar" class="sidebar collapse collapse-horizontal quarto-sidebar-collapse-item sidebar-navigation docked overflow-auto">
+    <div class="sidebar-menu-container"> 
+    <ul class="list-unstyled mt-1">
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/introduction.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Introduction</span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/interaction.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Interacting with climt</span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/realistic.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">A realistic model</span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/component_types.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Component types</span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/components.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Built-in components</span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/configuration.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Configuration</span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/initialisation.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Initialisation</span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/utilities.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Utilities</span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/naming.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Naming conventions</span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/memory_management.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Memory management</span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/column-ensembles.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Column ensembles</span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/compiled_models_jax.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Compiled column models (JAX)</span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/output.html" class="sidebar-item-text sidebar-link active">
+ <span class="menu-text">Output plans</span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/debugging_blowups.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Finding why a model blows up</span></a>
+  </div>
+</li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <a class="sidebar-item-text sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-1" role="navigation" aria-expanded="true">
+ <span class="menu-text">Components</span></a>
+          <a class="sidebar-item-toggle text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-1" role="navigation" aria-expanded="true" aria-label="Toggle section">
+            <i class="bi bi-chevron-right ms-2"></i>
+          </a> 
+      </div>
+      <ul id="quarto-sidebar-section-1" class="collapse list-unstyled sidebar-section depth1 show">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/rrtmg_clouds.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">RRTMG and clouds</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/socrates.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">SOCRATES radiation</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/gray_radiation.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Gray longwave radiation</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/emanuel_convection.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Emanuel convection</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/rain_earth_titan.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Falling precipitation on Earth and Titan</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/dry_convective_adjustment.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Dry convective adjustment</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/simple_boundary_layer.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Simple boundary layer</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/stable_boundary_layer.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Stable boundary layer</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/grid_scale_condensation.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Grid-scale condensation</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/insolation.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Solar insolation and zenith angle</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/held_suarez.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Held–Suarez forcing</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/simple_physics.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">SimplePhysics</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/dcmip.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">DCMIP initial conditions</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/land_mask.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">LandMask</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/topography.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Topography &amp; land-ice thickness (boundary data)</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/sea_land_ice.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Sea ice and land ice</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/sea_ice_itd.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Sea ice with a thickness distribution</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/slab_ocean.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Slab ocean and heat transport</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/codron_ocean.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Two-layer ocean (Codron)</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/data_ocean.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">DataOcean (prescribed SSTs)</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/bucket_hydrology.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">BucketHydrology</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/second_best.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">SecondBEST</span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <a class="sidebar-item-text sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-2" role="navigation" aria-expanded="true">
+ <span class="menu-text">Project</span></a>
+          <a class="sidebar-item-toggle text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-2" role="navigation" aria-expanded="true" aria-label="Toggle section">
+            <i class="bi bi-chevron-right ms-2"></i>
+          </a> 
+      </div>
+      <ul id="quarto-sidebar-section-2" class="collapse list-unstyled sidebar-section depth1 show">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/contributing.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Contributing</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/authors.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Authors</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/history.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Changelog</span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+    </ul>
+    </div>
+</nav>
+<div id="quarto-sidebar-glass" class="quarto-sidebar-collapse-item" data-bs-toggle="collapse" data-bs-target=".quarto-sidebar-collapse-item"></div>
+<!-- margin-sidebar -->
+    <div id="quarto-margin-sidebar" class="sidebar margin-sidebar">
+        <nav id="TOC" role="doc-toc" class="toc-active">
+    <h2 id="toc-title">On this page</h2>
+   
+  <ul>
+  <li><a href="#the-idea" id="toc-the-idea" class="nav-link active" data-scroll-target="#the-idea">The idea</a></li>
+  <li><a href="#a-first-plan" id="toc-a-first-plan" class="nav-link" data-scroll-target="#a-first-plan">A first plan</a></li>
+  <li><a href="#schedules" id="toc-schedules" class="nav-link" data-scroll-target="#schedules">Schedules</a></li>
+  <li><a href="#device-and-host-analyses" id="toc-device-and-host-analyses" class="nav-link" data-scroll-target="#device-and-host-analyses">Device and host analyses</a></li>
+  <li><a href="#pressure-levels" id="toc-pressure-levels" class="nav-link" data-scroll-target="#pressure-levels">Pressure levels</a></li>
+  <li><a href="#the-store" id="toc-the-store" class="nav-link" data-scroll-target="#the-store">The store</a></li>
+  <li><a href="#running-a-plan" id="toc-running-a-plan" class="nav-link" data-scroll-target="#running-a-plan">Running a plan</a></li>
+  <li><a href="#restarts" id="toc-restarts" class="nav-link" data-scroll-target="#restarts">Restarts</a></li>
+  <li><a href="#differentiating-through-a-plan" id="toc-differentiating-through-a-plan" class="nav-link" data-scroll-target="#differentiating-through-a-plan">Differentiating through a plan</a></li>
+  <li><a href="#a-host-analysis-tracking-wave-features-with-waper" id="toc-a-host-analysis-tracking-wave-features-with-waper" class="nav-link" data-scroll-target="#a-host-analysis-tracking-wave-features-with-waper">A host analysis: tracking wave features with waper</a></li>
+  <li><a href="#a-worked-example" id="toc-a-worked-example" class="nav-link" data-scroll-target="#a-worked-example">A worked example</a></li>
+  </ul>
+</nav>
+    </div>
+<!-- main -->
+<main class="content" id="quarto-document-content">
+
+<header id="title-block-header" class="quarto-title-block default">
+<div class="quarto-title">
+<div class="quarto-title-block"><div><h1 class="title">Output plans</h1><button type="button" class="btn code-tools-button" id="quarto-code-tools-source"><i class="bi"></i> Code</button></div></div>
+</div>
+
+
+
+<div class="quarto-title-meta">
+
+    
+  
+    
+  </div>
+  
+
+
+</header>
+
+
+<section id="the-idea" class="level2">
+<h2 class="anchored" data-anchor-id="the-idea">The idea</h2>
+<p>Everything a run writes is an <em>analysis</em>, and the store only receives what analyses emit.</p>
+<p>In outline, an analysis is three functions:</p>
+<pre><code>init(specs)                 -&gt; carry
+update(carry, fields, time) -&gt; carry              # on its sample schedule
+emit(carry, time)           -&gt; (outputs, carry)   # on its emit schedule</code></pre>
+<p>This is the shape, not the exact signatures: device and host analyses each have their own (see <a href="#device-and-host-analyses">Device and host analyses</a>).</p>
+<p>A snapshot does nothing in <code>update</code>; its <code>emit</code> copies the fields. A time mean sums in <code>update</code>, then divides and resets in <code>emit</code>. A global or zonal mean is the same with a reduction before the sum. A storm tracker keeps its open tracks in the carry and emits the closed ones as a table. Each analysis has its own schedules, so one variable can be written every 6 hours and another once a month. A field that no analysis emits never leaves the model.</p>
+<p><code>climt.io.OutputPlan</code> holds the analyses and the store. The same plan runs unchanged with the numba <code>ColumnModel</code>, the JAX <code>JaxColumnModel</code> and <code>JaxGCM</code>, and a plain sympl loop.</p>
+<p><code>climt.io</code> needs the <code>io</code> extra (zarr, pyarrow, xarray):</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="ex">pip</span> install <span class="st">"climt[io]"</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p><code>import climt</code> does not import <code>climt.io</code>, so climt still runs without zarr or pyarrow (in Pyodide, for example).</p>
+</section>
+<section id="a-first-plan" class="level2">
+<h2 class="anchored" data-anchor-id="a-first-plan">A first plan</h2>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> datetime <span class="im">import</span> timedelta</span>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> climt.io <span class="im">import</span> (OutputPlan, Snapshot, TimeMean, GlobalMean, ZonalMean,</span>
+<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a>                      Checkpoint, Every, Monthly, open_run)</span>
+<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a>plan <span class="op">=</span> OutputPlan(<span class="st">"runs/aqua01"</span>, [</span>
+<span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a>    TimeMean([<span class="st">"air_temperature"</span>, <span class="st">"eastward_wind"</span>], emit<span class="op">=</span>Monthly(), <span class="bu">reduce</span><span class="op">=</span>ZonalMean()),</span>
+<span id="cb3-7"><a href="#cb3-7" aria-hidden="true" tabindex="-1"></a>    TimeMean([<span class="st">"surface_temperature"</span>], emit<span class="op">=</span>Every(days<span class="op">=</span><span class="dv">1</span>), <span class="bu">reduce</span><span class="op">=</span>GlobalMean()),</span>
+<span id="cb3-8"><a href="#cb3-8" aria-hidden="true" tabindex="-1"></a>    Snapshot([<span class="st">"air_temperature"</span>], emit<span class="op">=</span>Every(hours<span class="op">=</span><span class="dv">6</span>)),</span>
+<span id="cb3-9"><a href="#cb3-9" aria-hidden="true" tabindex="-1"></a>    Checkpoint(Every(days<span class="op">=</span><span class="dv">360</span>)),</span>
+<span id="cb3-10"><a href="#cb3-10" aria-hidden="true" tabindex="-1"></a>])</span>
+<span id="cb3-11"><a href="#cb3-11" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-12"><a href="#cb3-12" aria-hidden="true" tabindex="-1"></a>model.run(n_steps, outputs<span class="op">=</span>plan)     <span class="co"># ColumnModel, JaxColumnModel or JaxGCM</span></span>
+<span id="cb3-13"><a href="#cb3-13" aria-hidden="true" tabindex="-1"></a>plan.close()</span>
+<span id="cb3-14"><a href="#cb3-14" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-15"><a href="#cb3-15" aria-hidden="true" tabindex="-1"></a>groups <span class="op">=</span> open_run(<span class="st">"runs/aqua01"</span>)</span>
+<span id="cb3-16"><a href="#cb3-16" aria-hidden="true" tabindex="-1"></a>groups[<span class="st">"time_mean_monthly_zonal_mean"</span>][<span class="st">"eastward_wind"</span>]</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Each analysis writes one group. Its default name is its kind, its emit period and its transforms: <code>time_mean_monthly_zonal_mean</code>, <code>time_mean_1d_global_mean</code>, <code>snapshot_6h</code>. Pass <code>name=</code> to choose another. Two analyses with the same name are refused when the plan is made.</p>
+<p>Output variables keep the state’s names and units. A time mean of <code>air_temperature</code> is still <code>air_temperature</code>; its <code>cell_methods</code> attribute says what was done to it (<code>"time: mean longitude: mean"</code>).</p>
+<p>One plan spans any number of <code>run</code> calls. The carries live in the plan, so a monthly mean continues from one call to the next until <code>plan.close()</code>.</p>
+</section>
+<section id="schedules" class="level2">
+<h2 class="anchored" data-anchor-id="schedules">Schedules</h2>
+<p><code>Every(days=…, hours=…, minutes=…, seconds=…)</code> is a fixed period. <code>Monthly()</code> is the calendar month; it needs <code>datetime</code> model times. Times are standard-library <code>datetime</code> or elapsed <code>timedelta</code>; cftime dates raise <code>TypeError</code>.</p>
+<p>Every schedule must be a whole number of model time steps. Otherwise the plan raises <code>ValueError</code> at the start of the run, naming the schedule and the time step.</p>
+<p>Schedules follow the calendar, not the start of the run. <code>Every(days=1)</code> emits at 00:00 each day, and <code>Monthly()</code> at 00:00 on the 1st. A run that starts at 03:00, or in the middle of a month, has a short first period. That period is written with its true bounds: time-mean groups carry <code>time_bnds</code>, the period each value covers, and <code>n_samples</code>, the number of steps in it. A short period shows up in the data itself.</p>
+<p>Each time analysis (<code>TimeMean</code>, <code>TimeMin</code>, <code>TimeMax</code>) and each host analysis also takes <code>sample=</code>, when its <code>update</code> runs. The default is every step. <code>TimeMean(["convective_precipitation_rate"], sample=Every(hours=1), emit=Monthly())</code> averages hourly values.</p>
+<p>The period still open when <code>plan.close()</code> is called is not written. It goes into the final checkpoint, if the plan has a <code>Checkpoint</code>. <code>plan.close(emit_partial=True)</code> writes it instead. A sympl loop may stop between two cuts: <code>close()</code> first hands the plan the steps since the last cut, so the checkpoint and the partial period end at the loop’s last step. If a built model’s <code>run</code> raised between cuts, <code>close()</code> warns and writes neither, since the carries hold steps that the store does not.</p>
+</section>
+<section id="device-and-host-analyses" class="level2">
+<h2 class="anchored" data-anchor-id="device-and-host-analyses">Device and host analyses</h2>
+<p>A <em>device</em> analysis runs where the model runs: as numpy in the numba loop, and as <code>jax.numpy</code> inside the JAX scan. Its carry rides in the scan carry, so a monthly mean crosses from the GPU once a month, not every step. The built-in ones are:</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Analysis</th>
+<th>Emits</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>Snapshot(fields, emit=…)</code></td>
+<td>the fields at the emit time; no <code>time_bnds</code></td>
+</tr>
+<tr class="even">
+<td><code>TimeMean(fields, emit=…)</code></td>
+<td>the mean over the period, with <code>time_bnds</code> and <code>n_samples</code></td>
+</tr>
+<tr class="odd">
+<td><code>TimeMin</code>, <code>TimeMax</code></td>
+<td>the minimum or maximum over the period</td>
+</tr>
+</tbody>
+</table>
+<p>Each takes <code>reduce=GlobalMean()</code> (area-weighted with cos latitude) or <code>reduce=ZonalMean()</code> (mean along longitude). The reduction comes before the time mean, so a zonal-mean carry is latitude × level, not the full grid.</p>
+<p>A NaN propagates: one NaN column makes the global mean NaN, and one NaN sample makes the period’s mean, minimum or maximum NaN, so a run that blows up shows it in every output that reads the bad values. Only analyses on pressure levels ignore NaN (see <a href="#pressure-levels">Pressure levels</a>).</p>
+<p>A field the state does not hold is a <code>Derived</code>. Its function is written with <code>xp</code>, so it runs in both backends:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> climt.io <span class="im">import</span> Derived</span>
+<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> top_net_flux(xp, downwelling_shortwave_flux_in_air,</span>
+<span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a>                 upwelling_shortwave_flux_in_air,</span>
+<span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a>                 downwelling_longwave_flux_in_air,</span>
+<span id="cb4-6"><a href="#cb4-6" aria-hidden="true" tabindex="-1"></a>                 upwelling_longwave_flux_in_air):</span>
+<span id="cb4-7"><a href="#cb4-7" aria-hidden="true" tabindex="-1"></a>    <span class="co"># interface_levels is the first axis; its last index is the model top.</span></span>
+<span id="cb4-8"><a href="#cb4-8" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> ((downwelling_shortwave_flux_in_air[<span class="op">-</span><span class="dv">1</span>] <span class="op">-</span> upwelling_shortwave_flux_in_air[<span class="op">-</span><span class="dv">1</span>])</span>
+<span id="cb4-9"><a href="#cb4-9" aria-hidden="true" tabindex="-1"></a>            <span class="op">+</span> (downwelling_longwave_flux_in_air[<span class="op">-</span><span class="dv">1</span>] <span class="op">-</span> upwelling_longwave_flux_in_air[<span class="op">-</span><span class="dv">1</span>]))</span>
+<span id="cb4-10"><a href="#cb4-10" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-11"><a href="#cb4-11" aria-hidden="true" tabindex="-1"></a>toa <span class="op">=</span> Derived(<span class="st">"toa_net_downward_radiative_flux"</span>, <span class="st">"W m^-2"</span>, (<span class="st">"lat"</span>, <span class="st">"lon"</span>),</span>
+<span id="cb4-12"><a href="#cb4-12" aria-hidden="true" tabindex="-1"></a>              [<span class="st">"downwelling_shortwave_flux_in_air"</span>, <span class="st">"upwelling_shortwave_flux_in_air"</span>,</span>
+<span id="cb4-13"><a href="#cb4-13" aria-hidden="true" tabindex="-1"></a>               <span class="st">"downwelling_longwave_flux_in_air"</span>, <span class="st">"upwelling_longwave_flux_in_air"</span>],</span>
+<span id="cb4-14"><a href="#cb4-14" aria-hidden="true" tabindex="-1"></a>              top_net_flux)</span>
+<span id="cb4-15"><a href="#cb4-15" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-16"><a href="#cb4-16" aria-hidden="true" tabindex="-1"></a>TimeMean([<span class="st">"surface_temperature"</span>, toa], emit<span class="op">=</span>Every(days<span class="op">=</span><span class="dv">1</span>), <span class="bu">reduce</span><span class="op">=</span>GlobalMean())</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Use the CF standard name for a derived field where one exists, and never a second name for a quantity that already has one.</p>
+<p>To write your own device analysis, subclass <code>climt.io.DeviceAnalysis</code>. Its methods take <code>xp</code> (numpy or <code>jax.numpy</code>) and differ from a host analysis’s:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb5"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> climt.io <span class="im">import</span> ArraySpec, DeviceAnalysis</span>
+<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-4"><a href="#cb5-4" aria-hidden="true" tabindex="-1"></a><span class="kw">class</span> TimeVariance(DeviceAnalysis):</span>
+<span id="cb5-5"><a href="#cb5-5" aria-hidden="true" tabindex="-1"></a>    <span class="co">"""Variance of the fields over each period."""</span></span>
+<span id="cb5-6"><a href="#cb5-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-7"><a href="#cb5-7" aria-hidden="true" tabindex="-1"></a>    kind <span class="op">=</span> <span class="st">"time_variance"</span>      <span class="co"># default name: time_variance_&lt;period&gt;[_&lt;transforms&gt;]</span></span>
+<span id="cb5-8"><a href="#cb5-8" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-9"><a href="#cb5-9" aria-hidden="true" tabindex="-1"></a>    <span class="kw">def</span> output_specs(<span class="va">self</span>, specs):</span>
+<span id="cb5-10"><a href="#cb5-10" aria-hidden="true" tabindex="-1"></a>        <span class="co"># Units, dims and shape of what emit returns, by output name.</span></span>
+<span id="cb5-11"><a href="#cb5-11" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> {n: ArraySpec(s.units <span class="op">+</span> <span class="st">"^2"</span>, s.dims, s.shape)</span>
+<span id="cb5-12"><a href="#cb5-12" aria-hidden="true" tabindex="-1"></a>                <span class="cf">for</span> n, s <span class="kw">in</span> <span class="va">self</span>._specs(specs).items()}</span>
+<span id="cb5-13"><a href="#cb5-13" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-14"><a href="#cb5-14" aria-hidden="true" tabindex="-1"></a>    <span class="kw">def</span> init(<span class="va">self</span>, specs, xp):</span>
+<span id="cb5-15"><a href="#cb5-15" aria-hidden="true" tabindex="-1"></a>        carry <span class="op">=</span> {<span class="st">"n"</span>: xp.zeros((), dtype<span class="op">=</span>xp.float64)}</span>
+<span id="cb5-16"><a href="#cb5-16" aria-hidden="true" tabindex="-1"></a>        <span class="cf">for</span> n, s <span class="kw">in</span> <span class="va">self</span>._specs(specs).items():</span>
+<span id="cb5-17"><a href="#cb5-17" aria-hidden="true" tabindex="-1"></a>            carry[<span class="st">"sum:"</span> <span class="op">+</span> n] <span class="op">=</span> xp.zeros(s.shape, dtype<span class="op">=</span>xp.float64)</span>
+<span id="cb5-18"><a href="#cb5-18" aria-hidden="true" tabindex="-1"></a>            carry[<span class="st">"sq:"</span> <span class="op">+</span> n] <span class="op">=</span> xp.zeros(s.shape, dtype<span class="op">=</span>xp.float64)</span>
+<span id="cb5-19"><a href="#cb5-19" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> carry</span>
+<span id="cb5-20"><a href="#cb5-20" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-21"><a href="#cb5-21" aria-hidden="true" tabindex="-1"></a>    <span class="kw">def</span> update(<span class="va">self</span>, carry, fields, xp):</span>
+<span id="cb5-22"><a href="#cb5-22" aria-hidden="true" tabindex="-1"></a>        new <span class="op">=</span> {<span class="st">"n"</span>: carry[<span class="st">"n"</span>] <span class="op">+</span> <span class="dv">1</span>}</span>
+<span id="cb5-23"><a href="#cb5-23" aria-hidden="true" tabindex="-1"></a>        <span class="cf">for</span> n, v <span class="kw">in</span> <span class="va">self</span>._values(fields, xp).items():</span>
+<span id="cb5-24"><a href="#cb5-24" aria-hidden="true" tabindex="-1"></a>            new[<span class="st">"sum:"</span> <span class="op">+</span> n] <span class="op">=</span> carry[<span class="st">"sum:"</span> <span class="op">+</span> n] <span class="op">+</span> v</span>
+<span id="cb5-25"><a href="#cb5-25" aria-hidden="true" tabindex="-1"></a>            new[<span class="st">"sq:"</span> <span class="op">+</span> n] <span class="op">=</span> carry[<span class="st">"sq:"</span> <span class="op">+</span> n] <span class="op">+</span> v <span class="op">*</span> v</span>
+<span id="cb5-26"><a href="#cb5-26" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> new</span>
+<span id="cb5-27"><a href="#cb5-27" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-28"><a href="#cb5-28" aria-hidden="true" tabindex="-1"></a>    <span class="kw">def</span> emit(<span class="va">self</span>, carry, fields, xp):</span>
+<span id="cb5-29"><a href="#cb5-29" aria-hidden="true" tabindex="-1"></a>        n <span class="op">=</span> xp.maximum(carry[<span class="st">"n"</span>], <span class="dv">1</span>)</span>
+<span id="cb5-30"><a href="#cb5-30" aria-hidden="true" tabindex="-1"></a>        out <span class="op">=</span> {k[<span class="dv">4</span>:]: carry[<span class="st">"sq:"</span> <span class="op">+</span> k[<span class="dv">4</span>:]] <span class="op">/</span> n <span class="op">-</span> (carry[k] <span class="op">/</span> n) <span class="op">**</span> <span class="dv">2</span></span>
+<span id="cb5-31"><a href="#cb5-31" aria-hidden="true" tabindex="-1"></a>               <span class="cf">for</span> k <span class="kw">in</span> carry <span class="cf">if</span> k.startswith(<span class="st">"sum:"</span>)}</span>
+<span id="cb5-32"><a href="#cb5-32" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> out, {k: xp.zeros_like(v) <span class="cf">for</span> k, v <span class="kw">in</span> carry.items()}</span>
+<span id="cb5-33"><a href="#cb5-33" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-34"><a href="#cb5-34" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-35"><a href="#cb5-35" aria-hidden="true" tabindex="-1"></a>TimeVariance([<span class="st">"surface_temperature"</span>], emit<span class="op">=</span>Every(days<span class="op">=</span><span class="dv">1</span>), <span class="bu">reduce</span><span class="op">=</span>GlobalMean())</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p><code>init(specs, xp)</code> returns the carry, a dict of arrays. <code>update(carry, fields, xp)</code> returns the new carry. <code>emit(carry, fields, xp)</code> returns the outputs and the reset carry. <code>output_specs(specs)</code> gives the units, dimensions and shape of each output. The base class’s <code>self._specs(specs)</code> and <code>self._values(fields, xp)</code> give the specs and values of the analysis’s fields after <code>levels</code> and <code>reduce</code>, so a subclass that uses them takes those keywords for free. Set the class attribute <code>kind</code>, or pass <code>name=</code>; otherwise the default name starts with <code>analysis</code>. Do not branch in Python on array values: the JAX path traces them.</p>
+<p>A <em>host</em> analysis is Python code that cannot run inside a JAX scan: a tracker, a call to an external program. Subclass <code>climt.io.HostAnalysis</code>. It runs on a worker thread, on numpy copies of only the fields it asks for, on its sample schedule. The queue to the worker is bounded. If the worker falls behind, the model waits; no sample is dropped. An exception in the worker is raised in the model at the next cut. <code>emit</code> returns a dict of arrays (written to zarr), a <code>pandas.DataFrame</code> (written to parquet), or None. An example with waper is at the end of this page.</p>
+<p>Each array in a dict needs dimensions and units. An array named as one of the analysis’s inputs, with that input’s shape (after <code>levels</code>), takes the input’s. Any other array needs an <code>ArraySpec</code> from <code>output_specs(specs)</code>, where <code>specs</code> are the input specs after <code>levels</code>; without one, the cut raises <code>ValueError</code>:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb6"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> numpy <span class="im">as</span> np</span>
+<span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> climt.io <span class="im">import</span> ArraySpec, HostAnalysis</span>
+<span id="cb6-3"><a href="#cb6-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-4"><a href="#cb6-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-5"><a href="#cb6-5" aria-hidden="true" tabindex="-1"></a><span class="kw">class</span> TemperatureHistogram(HostAnalysis):</span>
+<span id="cb6-6"><a href="#cb6-6" aria-hidden="true" tabindex="-1"></a>    <span class="co">"""Counts of surface temperature in 5 K bins, one histogram per period."""</span></span>
+<span id="cb6-7"><a href="#cb6-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-8"><a href="#cb6-8" aria-hidden="true" tabindex="-1"></a>    edges <span class="op">=</span> <span class="bu">list</span>(<span class="bu">range</span>(<span class="dv">200</span>, <span class="dv">335</span>, <span class="dv">5</span>))</span>
+<span id="cb6-9"><a href="#cb6-9" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-10"><a href="#cb6-10" aria-hidden="true" tabindex="-1"></a>    <span class="kw">def</span> output_specs(<span class="va">self</span>, specs):</span>
+<span id="cb6-11"><a href="#cb6-11" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> {<span class="st">"counts"</span>: ArraySpec(<span class="st">"1"</span>, (<span class="st">"bin"</span>,), (<span class="bu">len</span>(<span class="va">self</span>.edges) <span class="op">-</span> <span class="dv">1</span>,))}</span>
+<span id="cb6-12"><a href="#cb6-12" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-13"><a href="#cb6-13" aria-hidden="true" tabindex="-1"></a>    <span class="kw">def</span> init(<span class="va">self</span>, specs):</span>
+<span id="cb6-14"><a href="#cb6-14" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> np.zeros(<span class="bu">len</span>(<span class="va">self</span>.edges) <span class="op">-</span> <span class="dv">1</span>)</span>
+<span id="cb6-15"><a href="#cb6-15" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-16"><a href="#cb6-16" aria-hidden="true" tabindex="-1"></a>    <span class="kw">def</span> update(<span class="va">self</span>, carry, fields, time):</span>
+<span id="cb6-17"><a href="#cb6-17" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> carry <span class="op">+</span> np.histogram(fields[<span class="st">"surface_temperature"</span>], <span class="va">self</span>.edges)[<span class="dv">0</span>]</span>
+<span id="cb6-18"><a href="#cb6-18" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-19"><a href="#cb6-19" aria-hidden="true" tabindex="-1"></a>    <span class="kw">def</span> emit(<span class="va">self</span>, carry, time):</span>
+<span id="cb6-20"><a href="#cb6-20" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> {<span class="st">"counts"</span>: carry}, np.zeros_like(carry)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</section>
+<section id="pressure-levels" class="level2">
+<h2 class="anchored" data-anchor-id="pressure-levels">Pressure levels</h2>
+<p><code>PressureLevels([85000, 30000])</code> interpolates a field on <code>mid_levels</code> to fixed pressures (Pa), linear in log pressure, before the analysis sees it. It runs on the device, so only the interpolated slices cross to the host.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb7"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> climt.io <span class="im">import</span> PressureLevels</span>
+<span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-3"><a href="#cb7-3" aria-hidden="true" tabindex="-1"></a>Snapshot([<span class="st">"northward_wind"</span>], emit<span class="op">=</span>Every(hours<span class="op">=</span><span class="dv">6</span>), levels<span class="op">=</span>PressureLevels([<span class="dv">30000</span>]))</span>
+<span id="cb7-4"><a href="#cb7-4" aria-hidden="true" tabindex="-1"></a>TimeMean([<span class="st">"air_temperature"</span>], emit<span class="op">=</span>Monthly(), levels<span class="op">=</span>PressureLevels([<span class="dv">85000</span>, <span class="dv">50000</span>]),</span>
+<span id="cb7-5"><a href="#cb7-5" aria-hidden="true" tabindex="-1"></a>         <span class="bu">reduce</span><span class="op">=</span>ZonalMean())</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>A target outside a column’s pressure range (below the surface, above the model top) gives NaN. An analysis with <code>levels=</code> therefore ignores NaN, in its reduction and in time, and a time mean, minimum or maximum stores, for each field, <code>n_valid_&lt;field&gt;</code> (<code>n_valid_air_temperature</code>): the number of valid samples at each point of the period, with that field’s dimensions. Output on pressure levels has a <code>plev</code> coordinate in Pa.</p>
+</section>
+<section id="the-store" class="level2">
+<h2 class="anchored" data-anchor-id="the-store">The store</h2>
+<pre><code>runs/aqua01/
+  run.json                  commit point: emits per group, epoch, plan signature
+  output.zarr/&lt;group&gt;/      gridded output, one group per analysis
+  &lt;group&gt;/part-NNNN.parquet tables, one part per emit
+  checkpoints/ckpt-&lt;time&gt;/  checkpoints</code></pre>
+<p>The plan cuts the run at every emit time and at least once per model day (<code>max_stretch</code>). At each cut it appends to zarr and parquet, then replaces <code>run.json</code>. Nothing is part of the store until <code>run.json</code> says so. Per group, <code>run.json</code> holds <code>emits</code>, the committed count that <code>open_run</code> reads, and <code>last</code>, the time of the last committed emit in seconds since the epoch, which is there for readers and which climt does not read. <code>climt.io.open_run(path)</code> returns each group cut at the commit point: an <code>xarray.Dataset</code> for gridded groups and a <code>pandas.DataFrame</code> for tables. A plain <code>xarray.open_zarr</code> may show one emit past the commit point after a crash.</p>
+<p>A plan never deletes or overwrites committed output it did not resume from. A fresh run over a directory that holds committed output raises <code>ValueError</code>: delete the directory, choose another, or resume from a checkpoint.</p>
+<p><code>OutputPlan(None, analyses)</code> keeps the output in memory, in <code>plan.results</code>.</p>
+</section>
+<section id="running-a-plan" class="level2">
+<h2 class="anchored" data-anchor-id="running-a-plan">Running a plan</h2>
+<p>Built models take the plan in <code>run</code>, and in <code>run_until</code>, which steps to a given time:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb9"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a>model.run(n_steps, outputs<span class="op">=</span>plan)</span>
+<span id="cb9-2"><a href="#cb9-2" aria-hidden="true" tabindex="-1"></a>model.run_until(datetime(<span class="dv">2001</span>, <span class="dv">1</span>, <span class="dv">1</span>), outputs<span class="op">=</span>plan)</span>
+<span id="cb9-3"><a href="#cb9-3" aria-hidden="true" tabindex="-1"></a>plan.close()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>A plain sympl loop hands each state to a monitor after each step:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb10"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb10-1"><a href="#cb10-1" aria-hidden="true" tabindex="-1"></a>monitor <span class="op">=</span> plan.monitor(timestep)</span>
+<span id="cb10-2"><a href="#cb10-2" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> _ <span class="kw">in</span> <span class="bu">range</span>(n_steps):</span>
+<span id="cb10-3"><a href="#cb10-3" aria-hidden="true" tabindex="-1"></a>    diagnostics, state_after <span class="op">=</span> stepper(state, timestep)</span>
+<span id="cb10-4"><a href="#cb10-4" aria-hidden="true" tabindex="-1"></a>    state.update(state_after)</span>
+<span id="cb10-5"><a href="#cb10-5" aria-hidden="true" tabindex="-1"></a>    state.update(diagnostics)</span>
+<span id="cb10-6"><a href="#cb10-6" aria-hidden="true" tabindex="-1"></a>    state[<span class="st">"time"</span>] <span class="op">+=</span> timestep</span>
+<span id="cb10-7"><a href="#cb10-7" aria-hidden="true" tabindex="-1"></a>    monitor.store(state)          <span class="co"># the state after the step</span></span>
+<span id="cb10-8"><a href="#cb10-8" aria-hidden="true" tabindex="-1"></a>plan.close()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>The monitor reads the units and dimension order of the first state, and cuts where a built model would. A loop and a built model with the same plan write the same store.</p>
+</section>
+<section id="restarts" class="level2">
+<h2 class="anchored" data-anchor-id="restarts">Restarts</h2>
+<p>Put a <code>Checkpoint</code> in the plan and make it with <code>resume="latest"</code>:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb11"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb11-1"><a href="#cb11-1" aria-hidden="true" tabindex="-1"></a>plan <span class="op">=</span> OutputPlan(<span class="st">"runs/aqua01"</span>, [</span>
+<span id="cb11-2"><a href="#cb11-2" aria-hidden="true" tabindex="-1"></a>    TimeMean([<span class="st">"air_temperature"</span>], emit<span class="op">=</span>Monthly(), <span class="bu">reduce</span><span class="op">=</span>ZonalMean()),</span>
+<span id="cb11-3"><a href="#cb11-3" aria-hidden="true" tabindex="-1"></a>    Checkpoint(Every(days<span class="op">=</span><span class="dv">30</span>), keep<span class="op">=</span><span class="dv">2</span>),</span>
+<span id="cb11-4"><a href="#cb11-4" aria-hidden="true" tabindex="-1"></a>], resume<span class="op">=</span><span class="st">"latest"</span>)</span>
+<span id="cb11-5"><a href="#cb11-5" aria-hidden="true" tabindex="-1"></a>model.run_until(datetime(<span class="dv">2010</span>, <span class="dv">1</span>, <span class="dv">1</span>), outputs<span class="op">=</span>plan)</span>
+<span id="cb11-6"><a href="#cb11-6" aria-hidden="true" tabindex="-1"></a>plan.close()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>A checkpoint is written after the cut’s commit. It holds the model (state, Adams-Bashforth history, cached outputs of scheduled components, surface carry), every analysis carry and the store’s commit point. In a plan with a <code>Checkpoint</code>, <code>close()</code> writes one too. With <code>resume="latest"</code> the plan restores the newest checkpoint before the first step and cuts the store back to its commit point. A half-done monthly mean continues. Repeating the same command therefore finishes the run; the built models repeat an uninterrupted run bit for bit.</p>
+<p>The plan refuses a checkpoint written by a plan with other analyses, or with another time step, and shows both. A checkpoint is a Python pickle, and loading a pickle can run arbitrary code: resume only from checkpoints you wrote.</p>
+<p><code>run(n, outputs=plan)</code> with a plan made with <code>resume=</code> restores the checkpoint and then runs <code>n</code> more steps, so the end time depends on where the checkpoint was. To finish at a given time whether or not the run resumes, use <code>run_until(end, outputs=plan)</code>. <code>climt.io.latest_checkpoint(root)</code> gives the directory of the newest complete checkpoint (or None), the one <code>resume="latest"</code> restores; a script that saves its own state beside it finds it there.</p>
+<p>During <code>run</code>, SIGTERM and SIGINT only set a flag. At the next cut the plan writes a checkpoint and <code>run</code> raises <code>climt.io.RunInterrupted</code>. Resubmit the same command to continue.</p>
+<p>Through <code>plan.monitor()</code>, a checkpoint holds the plan’s own carries and commit point, not the loop’s components. Restoring the loop’s state is the script’s job; the plan checks that the loop restarts at the checkpoint’s time. The aquaplanet example below does this. A loop restarted from its saved state continues the run but does not repeat it bit for bit: fresh components hold no history, so sympl’s Adams-Bashforth restarts at first order.</p>
+</section>
+<section id="differentiating-through-a-plan" class="level2">
+<h2 class="anchored" data-anchor-id="differentiating-through-a-plan">Differentiating through a plan</h2>
+<p><code>run</code> writes to the store and advances the model, so <code>jax.grad</code> cannot see through it. <code>run_function</code> returns a pure function instead. It takes an in-memory plan with device analyses only:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb12"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb12-1"><a href="#cb12-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> jax</span>
+<span id="cb12-2"><a href="#cb12-2" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> jax.numpy <span class="im">as</span> jnp</span>
+<span id="cb12-3"><a href="#cb12-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-4"><a href="#cb12-4" aria-hidden="true" tabindex="-1"></a>plan <span class="op">=</span> OutputPlan(<span class="va">None</span>, [TimeMean([<span class="st">"surface_temperature"</span>], emit<span class="op">=</span>Every(days<span class="op">=</span><span class="dv">2</span>))])</span>
+<span id="cb12-5"><a href="#cb12-5" aria-hidden="true" tabindex="-1"></a>f <span class="op">=</span> model.run_function(<span class="dv">288</span>, plan)      <span class="co"># (state, params, carry) -&gt; (state, carry, emitted)</span></span>
+<span id="cb12-6"><a href="#cb12-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-7"><a href="#cb12-7" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> loss(depth):</span>
+<span id="cb12-8"><a href="#cb12-8" aria-hidden="true" tabindex="-1"></a>    params <span class="op">=</span> {label: <span class="bu">dict</span>(v) <span class="cf">for</span> label, v <span class="kw">in</span> model.params.items()}</span>
+<span id="cb12-9"><a href="#cb12-9" aria-hidden="true" tabindex="-1"></a>    params[<span class="st">"CodronOcean"</span>][<span class="st">"mixed_layer_depth"</span>] <span class="op">=</span> depth</span>
+<span id="cb12-10"><a href="#cb12-10" aria-hidden="true" tabindex="-1"></a>    _, _, emitted <span class="op">=</span> f(model.state, params, <span class="va">None</span>)</span>
+<span id="cb12-11"><a href="#cb12-11" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> jnp.mean(emitted[<span class="st">"time_mean_2d"</span>][<span class="st">"surface_temperature"</span>])</span>
+<span id="cb12-12"><a href="#cb12-12" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-13"><a href="#cb12-13" aria-hidden="true" tabindex="-1"></a>jax.grad(loss)(model.params[<span class="st">"CodronOcean"</span>][<span class="st">"mixed_layer_depth"</span>])</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p><code>emitted[name][var]</code> stacks every emit in the run along a new first axis; <code>f.emit_times</code> gives their times. A plan with a store, a host analysis or a <code>Checkpoint</code> is refused.</p>
+</section>
+<section id="a-host-analysis-tracking-wave-features-with-waper" class="level2">
+<h2 class="anchored" data-anchor-id="a-host-analysis-tracking-wave-features-with-waper">A host analysis: tracking wave features with waper</h2>
+<p>waper identifies Rossby wave packets in the meridional wind, one time step at a time, and links crests and troughs between steps with a forward linker, <code>track_features</code>. waper is pure Python, so it runs as a host analysis. This one samples v at 300 hPa every 6 hours, identifies the features of each sample in <code>update</code>, and in <code>emit</code> links the month’s features into tracks and returns them as a table.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb13"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb13-1"><a href="#cb13-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> xarray <span class="im">as</span> xr</span>
+<span id="cb13-2"><a href="#cb13-2" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> waper.interface.api <span class="im">import</span> WaperConfig, _identify_rwps</span>
+<span id="cb13-3"><a href="#cb13-3" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> waper.tracking.feature_tracks <span class="im">import</span> (extract_features,</span>
+<span id="cb13-4"><a href="#cb13-4" aria-hidden="true" tabindex="-1"></a>                                           feature_tracks_to_dataframe,</span>
+<span id="cb13-5"><a href="#cb13-5" aria-hidden="true" tabindex="-1"></a>                                           track_features)</span>
+<span id="cb13-6"><a href="#cb13-6" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> climt.io <span class="im">import</span> (Every, HostAnalysis, Monthly, OutputPlan, PressureLevels,</span>
+<span id="cb13-7"><a href="#cb13-7" aria-hidden="true" tabindex="-1"></a>                      open_run)</span>
+<span id="cb13-8"><a href="#cb13-8" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb13-9"><a href="#cb13-9" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb13-10"><a href="#cb13-10" aria-hidden="true" tabindex="-1"></a><span class="kw">class</span> WaveFeatureTracks(HostAnalysis):</span>
+<span id="cb13-11"><a href="#cb13-11" aria-hidden="true" tabindex="-1"></a>    <span class="co">"""Crest and trough tracks of v at 300 hPa; one table a month."""</span></span>
+<span id="cb13-12"><a href="#cb13-12" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb13-13"><a href="#cb13-13" aria-hidden="true" tabindex="-1"></a>    <span class="kw">def</span> <span class="fu">__init__</span>(<span class="va">self</span>, config, amplitude_threshold, <span class="op">**</span>kwargs):</span>
+<span id="cb13-14"><a href="#cb13-14" aria-hidden="true" tabindex="-1"></a>        <span class="bu">super</span>().<span class="fu">__init__</span>([<span class="st">"northward_wind"</span>, <span class="st">"latitude"</span>, <span class="st">"longitude"</span>],</span>
+<span id="cb13-15"><a href="#cb13-15" aria-hidden="true" tabindex="-1"></a>                         levels<span class="op">=</span>PressureLevels([<span class="dv">30000</span>]), <span class="op">**</span>kwargs)</span>
+<span id="cb13-16"><a href="#cb13-16" aria-hidden="true" tabindex="-1"></a>        <span class="va">self</span>.config <span class="op">=</span> config</span>
+<span id="cb13-17"><a href="#cb13-17" aria-hidden="true" tabindex="-1"></a>        <span class="va">self</span>.amplitude_threshold <span class="op">=</span> amplitude_threshold</span>
+<span id="cb13-18"><a href="#cb13-18" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb13-19"><a href="#cb13-19" aria-hidden="true" tabindex="-1"></a>    <span class="kw">def</span> init(<span class="va">self</span>, specs):</span>
+<span id="cb13-20"><a href="#cb13-20" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> {<span class="st">"features"</span>: [], <span class="st">"times"</span>: []}</span>
+<span id="cb13-21"><a href="#cb13-21" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb13-22"><a href="#cb13-22" aria-hidden="true" tabindex="-1"></a>    <span class="kw">def</span> update(<span class="va">self</span>, carry, fields, time):</span>
+<span id="cb13-23"><a href="#cb13-23" aria-hidden="true" tabindex="-1"></a>        v <span class="op">=</span> fields[<span class="st">"northward_wind"</span>][<span class="dv">0</span>]            <span class="co"># (plev, lat, lon) -&gt; (lat, lon)</span></span>
+<span id="cb13-24"><a href="#cb13-24" aria-hidden="true" tabindex="-1"></a>        v <span class="op">=</span> xr.DataArray(v, dims<span class="op">=</span>(<span class="st">"latitude"</span>, <span class="st">"longitude"</span>), name<span class="op">=</span><span class="st">"v"</span>, coords<span class="op">=</span>{</span>
+<span id="cb13-25"><a href="#cb13-25" aria-hidden="true" tabindex="-1"></a>            <span class="st">"latitude"</span>: fields[<span class="st">"latitude"</span>][:, <span class="dv">0</span>],</span>
+<span id="cb13-26"><a href="#cb13-26" aria-hidden="true" tabindex="-1"></a>            <span class="st">"longitude"</span>: fields[<span class="st">"longitude"</span>][<span class="dv">0</span>, :]})</span>
+<span id="cb13-27"><a href="#cb13-27" aria-hidden="true" tabindex="-1"></a>        step <span class="op">=</span> _identify_rwps(v, <span class="va">self</span>.config)</span>
+<span id="cb13-28"><a href="#cb13-28" aria-hidden="true" tabindex="-1"></a>        index <span class="op">=</span> <span class="bu">len</span>(carry[<span class="st">"times"</span>])</span>
+<span id="cb13-29"><a href="#cb13-29" aria-hidden="true" tabindex="-1"></a>        carry[<span class="st">"features"</span>].append(extract_features(</span>
+<span id="cb13-30"><a href="#cb13-30" aria-hidden="true" tabindex="-1"></a>            step, index, <span class="st">"v"</span>, <span class="va">self</span>.config.clip_value, <span class="va">self</span>.amplitude_threshold))</span>
+<span id="cb13-31"><a href="#cb13-31" aria-hidden="true" tabindex="-1"></a>        carry[<span class="st">"times"</span>].append(time)</span>
+<span id="cb13-32"><a href="#cb13-32" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> carry</span>
+<span id="cb13-33"><a href="#cb13-33" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb13-34"><a href="#cb13-34" aria-hidden="true" tabindex="-1"></a>    <span class="kw">def</span> emit(<span class="va">self</span>, carry, time):</span>
+<span id="cb13-35"><a href="#cb13-35" aria-hidden="true" tabindex="-1"></a>        tracks <span class="op">=</span> track_features(carry[<span class="st">"features"</span>], lat_bounds<span class="op">=</span>(<span class="fl">20.0</span>, <span class="fl">80.0</span>))</span>
+<span id="cb13-36"><a href="#cb13-36" aria-hidden="true" tabindex="-1"></a>        table <span class="op">=</span> feature_tracks_to_dataframe(tracks)</span>
+<span id="cb13-37"><a href="#cb13-37" aria-hidden="true" tabindex="-1"></a>        table[<span class="st">"time"</span>] <span class="op">=</span> [carry[<span class="st">"times"</span>][i] <span class="cf">for</span> i <span class="kw">in</span> table[<span class="st">"time"</span>]]</span>
+<span id="cb13-38"><a href="#cb13-38" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> table, <span class="va">self</span>.init(<span class="va">None</span>)</span>
+<span id="cb13-39"><a href="#cb13-39" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb13-40"><a href="#cb13-40" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb13-41"><a href="#cb13-41" aria-hidden="true" tabindex="-1"></a>config <span class="op">=</span> WaperConfig(debug<span class="op">=</span><span class="va">False</span>, scalar_name<span class="op">=</span><span class="st">"v"</span>, latitude_label<span class="op">=</span><span class="st">"latitude"</span>,</span>
+<span id="cb13-42"><a href="#cb13-42" aria-hidden="true" tabindex="-1"></a>                     longitude_label<span class="op">=</span><span class="st">"longitude"</span>, time_label<span class="op">=</span><span class="st">"time"</span>, clip_value<span class="op">=</span><span class="dv">2</span>,</span>
+<span id="cb13-43"><a href="#cb13-43" aria-hidden="true" tabindex="-1"></a>                     extrema_threshold<span class="op">=</span><span class="dv">10</span>, max_latitude<span class="op">=</span><span class="dv">80</span>, min_latitude<span class="op">=</span><span class="dv">20</span>,</span>
+<span id="cb13-44"><a href="#cb13-44" aria-hidden="true" tabindex="-1"></a>                     node_pruning_threshold<span class="op">=</span><span class="dv">20</span>, edge_pruning_threshold<span class="op">=</span><span class="fl">0.02</span>,</span>
+<span id="cb13-45"><a href="#cb13-45" aria-hidden="true" tabindex="-1"></a>                     max_edge_weight<span class="op">=</span><span class="dv">1</span>)</span>
+<span id="cb13-46"><a href="#cb13-46" aria-hidden="true" tabindex="-1"></a>plan <span class="op">=</span> OutputPlan(<span class="st">"runs/aqua01"</span>, [</span>
+<span id="cb13-47"><a href="#cb13-47" aria-hidden="true" tabindex="-1"></a>    WaveFeatureTracks(config, amplitude_threshold<span class="op">=</span><span class="fl">10.0</span>,</span>
+<span id="cb13-48"><a href="#cb13-48" aria-hidden="true" tabindex="-1"></a>                      sample<span class="op">=</span>Every(hours<span class="op">=</span><span class="dv">6</span>), emit<span class="op">=</span>Monthly()),</span>
+<span id="cb13-49"><a href="#cb13-49" aria-hidden="true" tabindex="-1"></a>])</span>
+<span id="cb13-50"><a href="#cb13-50" aria-hidden="true" tabindex="-1"></a>model.run(n_steps, outputs<span class="op">=</span>plan)</span>
+<span id="cb13-51"><a href="#cb13-51" aria-hidden="true" tabindex="-1"></a>plan.close()</span>
+<span id="cb13-52"><a href="#cb13-52" aria-hidden="true" tabindex="-1"></a>open_run(<span class="st">"runs/aqua01"</span>)[<span class="st">"wave_feature_tracks_monthly_plev300"</span>]   <span class="co"># a DataFrame</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Only the 300 hPa slice of v and the two coordinate fields cross to the worker. The raw winds are never stored. Tracks that cross a month boundary are split there, because each month’s features are linked on their own. To keep them whole, keep the open tracks in the carry and link the next month’s features onto them.</p>
+</section>
+<section id="a-worked-example" class="level2">
+<h2 class="anchored" data-anchor-id="a-worked-example">A worked example</h2>
+<p><code>examples/aquaplanet/run.py</code> runs Earth, Titan and TRAPPIST-1e as a column or a T24 GCM, on numba or JAX, with one plan:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb14"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb14-1"><a href="#cb14-1" aria-hidden="true" tabindex="-1"></a>TimeMean(PROFILE_FIELDS <span class="op">+</span> (<span class="st">"air_pressure"</span>,) <span class="op">+</span> SCALAR_FIELDS <span class="op">+</span> (TOA_NET_FLUX,),</span>
+<span id="cb14-2"><a href="#cb14-2" aria-hidden="true" tabindex="-1"></a>         emit<span class="op">=</span>Every(days<span class="op">=</span><span class="dv">1</span>), <span class="bu">reduce</span><span class="op">=</span>GlobalMean()),</span>
+<span id="cb14-3"><a href="#cb14-3" aria-hidden="true" tabindex="-1"></a>TimeMean(PROFILE_FIELDS <span class="op">+</span> (<span class="st">"air_pressure"</span>, <span class="st">"latitude"</span>), emit<span class="op">=</span>Every(days<span class="op">=</span><span class="dv">1</span>),</span>
+<span id="cb14-4"><a href="#cb14-4" aria-hidden="true" tabindex="-1"></a>         <span class="bu">reduce</span><span class="op">=</span>ZonalMean()),</span>
+<span id="cb14-5"><a href="#cb14-5" aria-hidden="true" tabindex="-1"></a>Checkpoint(Every(days<span class="op">=</span><span class="dv">30</span>)),</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>with <code>resume="latest"</code>. The JAX models go through <code>run_until</code>; the numba column and GCM are sympl loops that go through <code>plan.monitor()</code>. The loop saves its own state beside each of the plan’s checkpoints, so repeating a command, or giving it a larger <code>--days</code>, continues the run in both backends. <code>examples/aquaplanet/figure.py</code> reads the six stores with <code>open_run</code> and plots the profiles on a log-pressure axis.</p>
+
+
+<!-- -->
+
+</section>
+
+</main> <!-- /main -->
+<script id="quarto-html-after-body" type="application/javascript">
+  window.document.addEventListener("DOMContentLoaded", function (event) {
+    const icon = "";
+    const anchorJS = new window.AnchorJS();
+    anchorJS.options = {
+      placement: 'right',
+      icon: icon
+    };
+    anchorJS.add('.anchored');
+    const isCodeAnnotation = (el) => {
+      for (const clz of el.classList) {
+        if (clz.startsWith('code-annotation-')) {                     
+          return true;
+        }
+      }
+      return false;
+    }
+    const onCopySuccess = function(e) {
+      // button target
+      const button = e.trigger;
+      // don't keep focus
+      button.blur();
+      // flash "checked"
+      button.classList.add('code-copy-button-checked');
+      var currentTitle = button.getAttribute("title");
+      button.setAttribute("title", "Copied!");
+      let tooltip;
+      if (window.bootstrap) {
+        button.setAttribute("data-bs-toggle", "tooltip");
+        button.setAttribute("data-bs-placement", "left");
+        button.setAttribute("data-bs-title", "Copied!");
+        tooltip = new bootstrap.Tooltip(button, 
+          { trigger: "manual", 
+            customClass: "code-copy-button-tooltip",
+            offset: [0, -8]});
+        tooltip.show();    
+      }
+      setTimeout(function() {
+        if (tooltip) {
+          tooltip.hide();
+          button.removeAttribute("data-bs-title");
+          button.removeAttribute("data-bs-toggle");
+          button.removeAttribute("data-bs-placement");
+        }
+        button.setAttribute("title", currentTitle);
+        button.classList.remove('code-copy-button-checked');
+      }, 1000);
+      // clear code selection
+      e.clearSelection();
+    }
+    const getTextToCopy = function(trigger) {
+      const outerScaffold = trigger.parentElement.cloneNode(true);
+      const codeEl = outerScaffold.querySelector('code');
+      for (const childEl of codeEl.children) {
+        if (isCodeAnnotation(childEl)) {
+          childEl.remove();
+        }
+      }
+      return codeEl.innerText;
+    }
+    const clipboard = new window.ClipboardJS('.code-copy-button:not([data-in-quarto-modal])', {
+      text: getTextToCopy
+    });
+    clipboard.on('success', onCopySuccess);
+    if (window.document.getElementById('quarto-embedded-source-code-modal')) {
+      const clipboardModal = new window.ClipboardJS('.code-copy-button[data-in-quarto-modal]', {
+        text: getTextToCopy,
+        container: window.document.getElementById('quarto-embedded-source-code-modal')
+      });
+      clipboardModal.on('success', onCopySuccess);
+    }
+    const viewSource = window.document.getElementById('quarto-view-source') ||
+                       window.document.getElementById('quarto-code-tools-source');
+    if (viewSource) {
+      const sourceUrl = viewSource.getAttribute("data-quarto-source-url");
+      viewSource.addEventListener("click", function(e) {
+        if (sourceUrl) {
+          // rstudio viewer pane
+          if (/\bcapabilities=\b/.test(window.location)) {
+            window.open(sourceUrl);
+          } else {
+            window.location.href = sourceUrl;
+          }
+        } else {
+          const modal = new bootstrap.Modal(document.getElementById('quarto-embedded-source-code-modal'));
+          modal.show();
+        }
+        return false;
+      });
+    }
+    function toggleCodeHandler(show) {
+      return function(e) {
+        const cellDetails = window.document.querySelectorAll(".cell details.code-fold");
+        for (let i=0; i<cellDetails.length; i++) {
+          const details = cellDetails[i];
+          if (show) {
+            details.open = true;
+          } else {
+            details.removeAttribute("open");
+          }
+        }
+        const cellCodeDivs = window.document.querySelectorAll(".cell div.sourceCode.cell-code");
+        const fromCls = show ? "hidden" : "unhidden";
+        const toCls = show ? "unhidden" : "hidden";
+        for (let i=0; i<cellCodeDivs.length; i++) {
+          const codeDiv = cellCodeDivs[i];
+          if (codeDiv.classList.contains(fromCls)) {
+            codeDiv.classList.remove(fromCls);
+            codeDiv.classList.add(toCls);
+          } 
+        }
+        return false;
+      }
+    }
+    const hideAllCode = window.document.getElementById("quarto-hide-all-code");
+    if (hideAllCode) {
+      hideAllCode.addEventListener("click", toggleCodeHandler(false));
+    }
+    const showAllCode = window.document.getElementById("quarto-show-all-code");
+    if (showAllCode) {
+      showAllCode.addEventListener("click", toggleCodeHandler(true));
+    }
+      var localhostRegex = new RegExp(/^(?:http|https):\/\/localhost\:?[0-9]*\//);
+      var mailtoRegex = new RegExp(/^mailto:/);
+        var filterRegex = new RegExp('/' + window.location.host + '/');
+      var isInternal = (href) => {
+          return filterRegex.test(href) || localhostRegex.test(href) || mailtoRegex.test(href);
+      }
+      // Inspect non-navigation links and adorn them if external
+     var links = window.document.querySelectorAll('a[href]:not(.nav-link):not(.navbar-brand):not(.toc-action):not(.sidebar-link):not(.sidebar-item-toggle):not(.pagination-link):not(.no-external):not([aria-hidden]):not(.dropdown-item):not(.quarto-navigation-tool):not(.about-link)');
+      for (var i=0; i<links.length; i++) {
+        const link = links[i];
+        if (!isInternal(link.href)) {
+          // undo the damage that might have been done by quarto-nav.js in the case of
+          // links that we want to consider external
+          if (link.dataset.originalHref !== undefined) {
+            link.href = link.dataset.originalHref;
+          }
+        }
+      }
+    function tippyHover(el, contentFn, onTriggerFn, onUntriggerFn) {
+      const config = {
+        allowHTML: true,
+        maxWidth: 500,
+        delay: 100,
+        arrow: false,
+        appendTo: function(el) {
+            return el.parentElement;
+        },
+        interactive: true,
+        interactiveBorder: 10,
+        theme: 'quarto',
+        placement: 'bottom-start',
+      };
+      if (contentFn) {
+        config.content = contentFn;
+      }
+      if (onTriggerFn) {
+        config.onTrigger = onTriggerFn;
+      }
+      if (onUntriggerFn) {
+        config.onUntrigger = onUntriggerFn;
+      }
+      window.tippy(el, config); 
+    }
+    const noterefs = window.document.querySelectorAll('a[role="doc-noteref"]');
+    for (var i=0; i<noterefs.length; i++) {
+      const ref = noterefs[i];
+      tippyHover(ref, function() {
+        // use id or data attribute instead here
+        let href = ref.getAttribute('data-footnote-href') || ref.getAttribute('href');
+        try { href = new URL(href).hash; } catch {}
+        const id = href.replace(/^#\/?/, "");
+        const note = window.document.getElementById(id);
+        if (note) {
+          return note.innerHTML;
+        } else {
+          return "";
+        }
+      });
+    }
+    const xrefs = window.document.querySelectorAll('a.quarto-xref');
+    const processXRef = (id, note) => {
+      // Strip column container classes
+      const stripColumnClz = (el) => {
+        el.classList.remove("page-full", "page-columns");
+        if (el.children) {
+          for (const child of el.children) {
+            stripColumnClz(child);
+          }
+        }
+      }
+      stripColumnClz(note)
+      if (id === null || id.startsWith('sec-')) {
+        // Special case sections, only their first couple elements
+        const container = document.createElement("div");
+        if (note.children && note.children.length > 2) {
+          container.appendChild(note.children[0].cloneNode(true));
+          for (let i = 1; i < note.children.length; i++) {
+            const child = note.children[i];
+            if (child.tagName === "P" && child.innerText === "") {
+              continue;
+            } else {
+              container.appendChild(child.cloneNode(true));
+              break;
+            }
+          }
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(container);
+          }
+          return container.innerHTML
+        } else {
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(note);
+          }
+          return note.innerHTML;
+        }
+      } else {
+        // Remove any anchor links if they are present
+        const anchorLink = note.querySelector('a.anchorjs-link');
+        if (anchorLink) {
+          anchorLink.remove();
+        }
+        if (window.Quarto?.typesetMath) {
+          window.Quarto.typesetMath(note);
+        }
+        if (note.classList.contains("callout")) {
+          return note.outerHTML;
+        } else {
+          return note.innerHTML;
+        }
+      }
+    }
+    for (var i=0; i<xrefs.length; i++) {
+      const xref = xrefs[i];
+      tippyHover(xref, undefined, function(instance) {
+        instance.disable();
+        let url = xref.getAttribute('href');
+        let hash = undefined; 
+        if (url.startsWith('#')) {
+          hash = url;
+        } else {
+          try { hash = new URL(url).hash; } catch {}
+        }
+        if (hash) {
+          const id = hash.replace(/^#\/?/, "");
+          const note = window.document.getElementById(id);
+          if (note !== null) {
+            try {
+              const html = processXRef(id, note.cloneNode(true));
+              instance.setContent(html);
+            } finally {
+              instance.enable();
+              instance.show();
+            }
+          } else {
+            // See if we can fetch this
+            fetch(url.split('#')[0])
+            .then(res => res.text())
+            .then(html => {
+              const parser = new DOMParser();
+              const htmlDoc = parser.parseFromString(html, "text/html");
+              const note = htmlDoc.getElementById(id);
+              if (note !== null) {
+                const html = processXRef(id, note);
+                instance.setContent(html);
+              } 
+            }).finally(() => {
+              instance.enable();
+              instance.show();
+            });
+          }
+        } else {
+          // See if we can fetch a full url (with no hash to target)
+          // This is a special case and we should probably do some content thinning / targeting
+          fetch(url)
+          .then(res => res.text())
+          .then(html => {
+            const parser = new DOMParser();
+            const htmlDoc = parser.parseFromString(html, "text/html");
+            const note = htmlDoc.querySelector('main.content');
+            if (note !== null) {
+              // This should only happen for chapter cross references
+              // (since there is no id in the URL)
+              // remove the first header
+              if (note.children.length > 0 && note.children[0].tagName === "HEADER") {
+                note.children[0].remove();
+              }
+              const html = processXRef(null, note);
+              instance.setContent(html);
+            } 
+          }).finally(() => {
+            instance.enable();
+            instance.show();
+          });
+        }
+      }, function(instance) {
+      });
+    }
+        let selectedAnnoteEl;
+        const selectorForAnnotation = ( cell, annotation) => {
+          let cellAttr = 'data-code-cell="' + cell + '"';
+          let lineAttr = 'data-code-annotation="' +  annotation + '"';
+          const selector = 'span[' + cellAttr + '][' + lineAttr + ']';
+          return selector;
+        }
+        const selectCodeLines = (annoteEl) => {
+          const doc = window.document;
+          const targetCell = annoteEl.getAttribute("data-target-cell");
+          const targetAnnotation = annoteEl.getAttribute("data-target-annotation");
+          const annoteSpan = window.document.querySelector(selectorForAnnotation(targetCell, targetAnnotation));
+          const lines = annoteSpan.getAttribute("data-code-lines").split(",");
+          const lineIds = lines.map((line) => {
+            return targetCell + "-" + line;
+          })
+          let top = null;
+          let height = null;
+          let parent = null;
+          if (lineIds.length > 0) {
+              //compute the position of the single el (top and bottom and make a div)
+              const el = window.document.getElementById(lineIds[0]);
+              top = el.offsetTop;
+              height = el.offsetHeight;
+              parent = el.parentElement.parentElement;
+            if (lineIds.length > 1) {
+              const lastEl = window.document.getElementById(lineIds[lineIds.length - 1]);
+              const bottom = lastEl.offsetTop + lastEl.offsetHeight;
+              height = bottom - top;
+            }
+            if (top !== null && height !== null && parent !== null) {
+              // cook up a div (if necessary) and position it 
+              let div = window.document.getElementById("code-annotation-line-highlight");
+              if (div === null) {
+                div = window.document.createElement("div");
+                div.setAttribute("id", "code-annotation-line-highlight");
+                div.style.position = 'absolute';
+                parent.appendChild(div);
+              }
+              div.style.top = top - 2 + "px";
+              div.style.height = height + 4 + "px";
+              div.style.left = 0;
+              let gutterDiv = window.document.getElementById("code-annotation-line-highlight-gutter");
+              if (gutterDiv === null) {
+                gutterDiv = window.document.createElement("div");
+                gutterDiv.setAttribute("id", "code-annotation-line-highlight-gutter");
+                gutterDiv.style.position = 'absolute';
+                const codeCell = window.document.getElementById(targetCell);
+                const gutter = codeCell.querySelector('.code-annotation-gutter');
+                gutter.appendChild(gutterDiv);
+              }
+              gutterDiv.style.top = top - 2 + "px";
+              gutterDiv.style.height = height + 4 + "px";
+            }
+            selectedAnnoteEl = annoteEl;
+          }
+        };
+        const unselectCodeLines = () => {
+          const elementsIds = ["code-annotation-line-highlight", "code-annotation-line-highlight-gutter"];
+          elementsIds.forEach((elId) => {
+            const div = window.document.getElementById(elId);
+            if (div) {
+              div.remove();
+            }
+          });
+          selectedAnnoteEl = undefined;
+        };
+          // Handle positioning of the toggle
+      window.addEventListener(
+        "resize",
+        throttle(() => {
+          elRect = undefined;
+          if (selectedAnnoteEl) {
+            selectCodeLines(selectedAnnoteEl);
+          }
+        }, 10)
+      );
+      function throttle(fn, ms) {
+      let throttle = false;
+      let timer;
+        return (...args) => {
+          if(!throttle) { // first call gets through
+              fn.apply(this, args);
+              throttle = true;
+          } else { // all the others get throttled
+              if(timer) clearTimeout(timer); // cancel #2
+              timer = setTimeout(() => {
+                fn.apply(this, args);
+                timer = throttle = false;
+              }, ms);
+          }
+        };
+      }
+        // Attach click handler to the DT
+        const annoteDls = window.document.querySelectorAll('dt[data-target-cell]');
+        for (const annoteDlNode of annoteDls) {
+          annoteDlNode.addEventListener('click', (event) => {
+            const clickedEl = event.target;
+            if (clickedEl !== selectedAnnoteEl) {
+              unselectCodeLines();
+              const activeEl = window.document.querySelector('dt[data-target-cell].code-annotation-active');
+              if (activeEl) {
+                activeEl.classList.remove('code-annotation-active');
+              }
+              selectCodeLines(clickedEl);
+              clickedEl.classList.add('code-annotation-active');
+            } else {
+              // Unselect the line
+              unselectCodeLines();
+              clickedEl.classList.remove('code-annotation-active');
+            }
+          });
+        }
+    const findCites = (el) => {
+      const parentEl = el.parentElement;
+      if (parentEl) {
+        const cites = parentEl.dataset.cites;
+        if (cites) {
+          return {
+            el,
+            cites: cites.split(' ')
+          };
+        } else {
+          return findCites(el.parentElement)
+        }
+      } else {
+        return undefined;
+      }
+    };
+    var bibliorefs = window.document.querySelectorAll('a[role="doc-biblioref"]');
+    for (var i=0; i<bibliorefs.length; i++) {
+      const ref = bibliorefs[i];
+      const citeInfo = findCites(ref);
+      if (citeInfo) {
+        tippyHover(citeInfo.el, function() {
+          var popup = window.document.createElement('div');
+          citeInfo.cites.forEach(function(cite) {
+            var citeDiv = window.document.createElement('div');
+            citeDiv.classList.add('hanging-indent');
+            citeDiv.classList.add('csl-entry');
+            var biblioDiv = window.document.getElementById('ref-' + cite);
+            if (biblioDiv) {
+              citeDiv.innerHTML = biblioDiv.innerHTML;
+            }
+            popup.appendChild(citeDiv);
+          });
+          return popup.innerHTML;
+        });
+      }
+    }
+  });
+  </script><div class="modal fade" id="quarto-embedded-source-code-modal" tabindex="-1" aria-labelledby="quarto-embedded-source-code-modal-label" aria-hidden="true"><div class="modal-dialog modal-dialog-scrollable"><div class="modal-content"><div class="modal-header"><h5 class="modal-title" id="quarto-embedded-source-code-modal-label">Source Code</h5><button class="btn-close" data-bs-dismiss="modal"></button></div><div class="modal-body"><div class="">
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb15" data-shortcodes="false"><pre class="sourceCode markdown code-with-copy"><code class="sourceCode markdown"><span id="cb15-1"><a href="#cb15-1" aria-hidden="true" tabindex="-1"></a><span class="co">---</span></span>
+<span id="cb15-2"><a href="#cb15-2" aria-hidden="true" tabindex="-1"></a><span class="an">title:</span><span class="co"> "Output plans"</span></span>
+<span id="cb15-3"><a href="#cb15-3" aria-hidden="true" tabindex="-1"></a><span class="co">---</span></span>
+<span id="cb15-4"><a href="#cb15-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-5"><a href="#cb15-5" aria-hidden="true" tabindex="-1"></a><span class="fu">## The idea</span></span>
+<span id="cb15-6"><a href="#cb15-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-7"><a href="#cb15-7" aria-hidden="true" tabindex="-1"></a>Everything a run writes is an *analysis*, and the store only receives what</span>
+<span id="cb15-8"><a href="#cb15-8" aria-hidden="true" tabindex="-1"></a>analyses emit.</span>
+<span id="cb15-9"><a href="#cb15-9" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-10"><a href="#cb15-10" aria-hidden="true" tabindex="-1"></a>In outline, an analysis is three functions:</span>
+<span id="cb15-11"><a href="#cb15-11" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-12"><a href="#cb15-12" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb15-13"><a href="#cb15-13" aria-hidden="true" tabindex="-1"></a><span class="in">init(specs)                 -&gt; carry</span></span>
+<span id="cb15-14"><a href="#cb15-14" aria-hidden="true" tabindex="-1"></a><span class="in">update(carry, fields, time) -&gt; carry              # on its sample schedule</span></span>
+<span id="cb15-15"><a href="#cb15-15" aria-hidden="true" tabindex="-1"></a><span class="in">emit(carry, time)           -&gt; (outputs, carry)   # on its emit schedule</span></span>
+<span id="cb15-16"><a href="#cb15-16" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb15-17"><a href="#cb15-17" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-18"><a href="#cb15-18" aria-hidden="true" tabindex="-1"></a>This is the shape, not the exact signatures: device and host analyses each</span>
+<span id="cb15-19"><a href="#cb15-19" aria-hidden="true" tabindex="-1"></a>have their own (see <span class="co">[</span><span class="ot">Device and host analyses</span><span class="co">](#device-and-host-analyses)</span>).</span>
+<span id="cb15-20"><a href="#cb15-20" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-21"><a href="#cb15-21" aria-hidden="true" tabindex="-1"></a>A snapshot does nothing in <span class="in">`update`</span>; its <span class="in">`emit`</span> copies the fields. A time mean</span>
+<span id="cb15-22"><a href="#cb15-22" aria-hidden="true" tabindex="-1"></a>sums in <span class="in">`update`</span>, then divides and resets in <span class="in">`emit`</span>. A global or zonal mean is</span>
+<span id="cb15-23"><a href="#cb15-23" aria-hidden="true" tabindex="-1"></a>the same with a reduction before the sum. A storm tracker keeps its open tracks</span>
+<span id="cb15-24"><a href="#cb15-24" aria-hidden="true" tabindex="-1"></a>in the carry and emits the closed ones as a table. Each analysis has its own</span>
+<span id="cb15-25"><a href="#cb15-25" aria-hidden="true" tabindex="-1"></a>schedules, so one variable can be written every 6 hours and another once a</span>
+<span id="cb15-26"><a href="#cb15-26" aria-hidden="true" tabindex="-1"></a>month. A field that no analysis emits never leaves the model.</span>
+<span id="cb15-27"><a href="#cb15-27" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-28"><a href="#cb15-28" aria-hidden="true" tabindex="-1"></a><span class="in">`climt.io.OutputPlan`</span> holds the analyses and the store. The same plan runs</span>
+<span id="cb15-29"><a href="#cb15-29" aria-hidden="true" tabindex="-1"></a>unchanged with the numba <span class="in">`ColumnModel`</span>, the JAX <span class="in">`JaxColumnModel`</span> and <span class="in">`JaxGCM`</span>,</span>
+<span id="cb15-30"><a href="#cb15-30" aria-hidden="true" tabindex="-1"></a>and a plain sympl loop.</span>
+<span id="cb15-31"><a href="#cb15-31" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-32"><a href="#cb15-32" aria-hidden="true" tabindex="-1"></a><span class="in">`climt.io`</span> needs the <span class="in">`io`</span> extra (zarr, pyarrow, xarray):</span>
+<span id="cb15-33"><a href="#cb15-33" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-34"><a href="#cb15-34" aria-hidden="true" tabindex="-1"></a><span class="in">```bash</span></span>
+<span id="cb15-35"><a href="#cb15-35" aria-hidden="true" tabindex="-1"></a><span class="ex">pip</span> install <span class="st">"climt[io]"</span></span>
+<span id="cb15-36"><a href="#cb15-36" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb15-37"><a href="#cb15-37" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-38"><a href="#cb15-38" aria-hidden="true" tabindex="-1"></a><span class="in">`import climt`</span> does not import <span class="in">`climt.io`</span>, so climt still runs without zarr or</span>
+<span id="cb15-39"><a href="#cb15-39" aria-hidden="true" tabindex="-1"></a>pyarrow (in Pyodide, for example).</span>
+<span id="cb15-40"><a href="#cb15-40" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-41"><a href="#cb15-41" aria-hidden="true" tabindex="-1"></a><span class="fu">## A first plan</span></span>
+<span id="cb15-42"><a href="#cb15-42" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-43"><a href="#cb15-43" aria-hidden="true" tabindex="-1"></a><span class="in">```python</span></span>
+<span id="cb15-44"><a href="#cb15-44" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> datetime <span class="im">import</span> timedelta</span>
+<span id="cb15-45"><a href="#cb15-45" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> climt.io <span class="im">import</span> (OutputPlan, Snapshot, TimeMean, GlobalMean, ZonalMean,</span>
+<span id="cb15-46"><a href="#cb15-46" aria-hidden="true" tabindex="-1"></a>                      Checkpoint, Every, Monthly, open_run)</span>
+<span id="cb15-47"><a href="#cb15-47" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-48"><a href="#cb15-48" aria-hidden="true" tabindex="-1"></a>plan <span class="op">=</span> OutputPlan(<span class="st">"runs/aqua01"</span>, [</span>
+<span id="cb15-49"><a href="#cb15-49" aria-hidden="true" tabindex="-1"></a>    TimeMean([<span class="st">"air_temperature"</span>, <span class="st">"eastward_wind"</span>], emit<span class="op">=</span>Monthly(), <span class="bu">reduce</span><span class="op">=</span>ZonalMean()),</span>
+<span id="cb15-50"><a href="#cb15-50" aria-hidden="true" tabindex="-1"></a>    TimeMean([<span class="st">"surface_temperature"</span>], emit<span class="op">=</span>Every(days<span class="op">=</span><span class="dv">1</span>), <span class="bu">reduce</span><span class="op">=</span>GlobalMean()),</span>
+<span id="cb15-51"><a href="#cb15-51" aria-hidden="true" tabindex="-1"></a>    Snapshot([<span class="st">"air_temperature"</span>], emit<span class="op">=</span>Every(hours<span class="op">=</span><span class="dv">6</span>)),</span>
+<span id="cb15-52"><a href="#cb15-52" aria-hidden="true" tabindex="-1"></a>    Checkpoint(Every(days<span class="op">=</span><span class="dv">360</span>)),</span>
+<span id="cb15-53"><a href="#cb15-53" aria-hidden="true" tabindex="-1"></a>])</span>
+<span id="cb15-54"><a href="#cb15-54" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-55"><a href="#cb15-55" aria-hidden="true" tabindex="-1"></a>model.run(n_steps, outputs<span class="op">=</span>plan)     <span class="co"># ColumnModel, JaxColumnModel or JaxGCM</span></span>
+<span id="cb15-56"><a href="#cb15-56" aria-hidden="true" tabindex="-1"></a>plan.close()</span>
+<span id="cb15-57"><a href="#cb15-57" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-58"><a href="#cb15-58" aria-hidden="true" tabindex="-1"></a>groups <span class="op">=</span> open_run(<span class="st">"runs/aqua01"</span>)</span>
+<span id="cb15-59"><a href="#cb15-59" aria-hidden="true" tabindex="-1"></a>groups[<span class="st">"time_mean_monthly_zonal_mean"</span>][<span class="st">"eastward_wind"</span>]</span>
+<span id="cb15-60"><a href="#cb15-60" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb15-61"><a href="#cb15-61" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-62"><a href="#cb15-62" aria-hidden="true" tabindex="-1"></a>Each analysis writes one group. Its default name is its kind, its emit period</span>
+<span id="cb15-63"><a href="#cb15-63" aria-hidden="true" tabindex="-1"></a>and its transforms: <span class="in">`time_mean_monthly_zonal_mean`</span>, <span class="in">`time_mean_1d_global_mean`</span>,</span>
+<span id="cb15-64"><a href="#cb15-64" aria-hidden="true" tabindex="-1"></a><span class="in">`snapshot_6h`</span>. Pass <span class="in">`name=`</span> to choose another. Two analyses with the same name</span>
+<span id="cb15-65"><a href="#cb15-65" aria-hidden="true" tabindex="-1"></a>are refused when the plan is made.</span>
+<span id="cb15-66"><a href="#cb15-66" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-67"><a href="#cb15-67" aria-hidden="true" tabindex="-1"></a>Output variables keep the state's names and units. A time mean of</span>
+<span id="cb15-68"><a href="#cb15-68" aria-hidden="true" tabindex="-1"></a><span class="in">`air_temperature`</span> is still <span class="in">`air_temperature`</span>; its <span class="in">`cell_methods`</span> attribute says</span>
+<span id="cb15-69"><a href="#cb15-69" aria-hidden="true" tabindex="-1"></a>what was done to it (<span class="in">`"time: mean longitude: mean"`</span>).</span>
+<span id="cb15-70"><a href="#cb15-70" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-71"><a href="#cb15-71" aria-hidden="true" tabindex="-1"></a>One plan spans any number of <span class="in">`run`</span> calls. The carries live in the plan, so a</span>
+<span id="cb15-72"><a href="#cb15-72" aria-hidden="true" tabindex="-1"></a>monthly mean continues from one call to the next until <span class="in">`plan.close()`</span>.</span>
+<span id="cb15-73"><a href="#cb15-73" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-74"><a href="#cb15-74" aria-hidden="true" tabindex="-1"></a><span class="fu">## Schedules</span></span>
+<span id="cb15-75"><a href="#cb15-75" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-76"><a href="#cb15-76" aria-hidden="true" tabindex="-1"></a><span class="in">`Every(days=…, hours=…, minutes=…, seconds=…)`</span> is a fixed period. <span class="in">`Monthly()`</span></span>
+<span id="cb15-77"><a href="#cb15-77" aria-hidden="true" tabindex="-1"></a>is the calendar month; it needs <span class="in">`datetime`</span> model times. Times are</span>
+<span id="cb15-78"><a href="#cb15-78" aria-hidden="true" tabindex="-1"></a>standard-library <span class="in">`datetime`</span> or elapsed <span class="in">`timedelta`</span>; cftime dates raise</span>
+<span id="cb15-79"><a href="#cb15-79" aria-hidden="true" tabindex="-1"></a><span class="in">`TypeError`</span>.</span>
+<span id="cb15-80"><a href="#cb15-80" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-81"><a href="#cb15-81" aria-hidden="true" tabindex="-1"></a>Every schedule must be a whole number of model time steps. Otherwise the plan</span>
+<span id="cb15-82"><a href="#cb15-82" aria-hidden="true" tabindex="-1"></a>raises <span class="in">`ValueError`</span> at the start of the run, naming the schedule and the time</span>
+<span id="cb15-83"><a href="#cb15-83" aria-hidden="true" tabindex="-1"></a>step.</span>
+<span id="cb15-84"><a href="#cb15-84" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-85"><a href="#cb15-85" aria-hidden="true" tabindex="-1"></a>Schedules follow the calendar, not the start of the run. <span class="in">`Every(days=1)`</span> emits</span>
+<span id="cb15-86"><a href="#cb15-86" aria-hidden="true" tabindex="-1"></a>at 00:00 each day, and <span class="in">`Monthly()`</span> at 00:00 on the 1st. A run that starts at</span>
+<span id="cb15-87"><a href="#cb15-87" aria-hidden="true" tabindex="-1"></a>03:00, or in the middle of a month, has a short first period. That period is</span>
+<span id="cb15-88"><a href="#cb15-88" aria-hidden="true" tabindex="-1"></a>written with its true bounds: time-mean groups carry <span class="in">`time_bnds`</span>, the period</span>
+<span id="cb15-89"><a href="#cb15-89" aria-hidden="true" tabindex="-1"></a>each value covers, and <span class="in">`n_samples`</span>, the number of steps in it. A short period</span>
+<span id="cb15-90"><a href="#cb15-90" aria-hidden="true" tabindex="-1"></a>shows up in the data itself.</span>
+<span id="cb15-91"><a href="#cb15-91" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-92"><a href="#cb15-92" aria-hidden="true" tabindex="-1"></a>Each time analysis (<span class="in">`TimeMean`</span>, <span class="in">`TimeMin`</span>, <span class="in">`TimeMax`</span>) and each host analysis</span>
+<span id="cb15-93"><a href="#cb15-93" aria-hidden="true" tabindex="-1"></a>also takes <span class="in">`sample=`</span>, when its <span class="in">`update`</span> runs. The default is every step.</span>
+<span id="cb15-94"><a href="#cb15-94" aria-hidden="true" tabindex="-1"></a>`TimeMean(<span class="co">[</span><span class="ot">"convective_precipitation_rate"</span><span class="co">]</span>, sample=Every(hours=1),</span>
+<span id="cb15-95"><a href="#cb15-95" aria-hidden="true" tabindex="-1"></a>emit=Monthly())` averages hourly values.</span>
+<span id="cb15-96"><a href="#cb15-96" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-97"><a href="#cb15-97" aria-hidden="true" tabindex="-1"></a>The period still open when <span class="in">`plan.close()`</span> is called is not written. It goes</span>
+<span id="cb15-98"><a href="#cb15-98" aria-hidden="true" tabindex="-1"></a>into the final checkpoint, if the plan has a <span class="in">`Checkpoint`</span>.</span>
+<span id="cb15-99"><a href="#cb15-99" aria-hidden="true" tabindex="-1"></a><span class="in">`plan.close(emit_partial=True)`</span> writes it instead. A sympl loop may stop</span>
+<span id="cb15-100"><a href="#cb15-100" aria-hidden="true" tabindex="-1"></a>between two cuts: <span class="in">`close()`</span> first hands the plan the steps since the last cut,</span>
+<span id="cb15-101"><a href="#cb15-101" aria-hidden="true" tabindex="-1"></a>so the checkpoint and the partial period end at the loop's last step. If a</span>
+<span id="cb15-102"><a href="#cb15-102" aria-hidden="true" tabindex="-1"></a>built model's <span class="in">`run`</span> raised between cuts, <span class="in">`close()`</span> warns and writes neither,</span>
+<span id="cb15-103"><a href="#cb15-103" aria-hidden="true" tabindex="-1"></a>since the carries hold steps that the store does not.</span>
+<span id="cb15-104"><a href="#cb15-104" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-105"><a href="#cb15-105" aria-hidden="true" tabindex="-1"></a><span class="fu">## Device and host analyses</span></span>
+<span id="cb15-106"><a href="#cb15-106" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-107"><a href="#cb15-107" aria-hidden="true" tabindex="-1"></a>A *device* analysis runs where the model runs: as numpy in the numba loop, and</span>
+<span id="cb15-108"><a href="#cb15-108" aria-hidden="true" tabindex="-1"></a>as <span class="in">`jax.numpy`</span> inside the JAX scan. Its carry rides in the scan carry, so a</span>
+<span id="cb15-109"><a href="#cb15-109" aria-hidden="true" tabindex="-1"></a>monthly mean crosses from the GPU once a month, not every step. The built-in</span>
+<span id="cb15-110"><a href="#cb15-110" aria-hidden="true" tabindex="-1"></a>ones are:</span>
+<span id="cb15-111"><a href="#cb15-111" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-112"><a href="#cb15-112" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Analysis <span class="pp">|</span> Emits <span class="pp">|</span></span>
+<span id="cb15-113"><a href="#cb15-113" aria-hidden="true" tabindex="-1"></a><span class="pp">|---|---|</span></span>
+<span id="cb15-114"><a href="#cb15-114" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`Snapshot(fields, emit=…)`</span> <span class="pp">|</span> the fields at the emit time; no <span class="in">`time_bnds`</span> <span class="pp">|</span></span>
+<span id="cb15-115"><a href="#cb15-115" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`TimeMean(fields, emit=…)`</span> <span class="pp">|</span> the mean over the period, with <span class="in">`time_bnds`</span> and <span class="in">`n_samples`</span> <span class="pp">|</span></span>
+<span id="cb15-116"><a href="#cb15-116" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`TimeMin`</span>, <span class="in">`TimeMax`</span> <span class="pp">|</span> the minimum or maximum over the period <span class="pp">|</span></span>
+<span id="cb15-117"><a href="#cb15-117" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-118"><a href="#cb15-118" aria-hidden="true" tabindex="-1"></a>Each takes <span class="in">`reduce=GlobalMean()`</span> (area-weighted with cos latitude) or</span>
+<span id="cb15-119"><a href="#cb15-119" aria-hidden="true" tabindex="-1"></a><span class="in">`reduce=ZonalMean()`</span> (mean along longitude). The reduction comes before the</span>
+<span id="cb15-120"><a href="#cb15-120" aria-hidden="true" tabindex="-1"></a>time mean, so a zonal-mean carry is latitude × level, not the full grid.</span>
+<span id="cb15-121"><a href="#cb15-121" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-122"><a href="#cb15-122" aria-hidden="true" tabindex="-1"></a>A NaN propagates: one NaN column makes the global mean NaN, and one NaN</span>
+<span id="cb15-123"><a href="#cb15-123" aria-hidden="true" tabindex="-1"></a>sample makes the period's mean, minimum or maximum NaN, so a run that blows up</span>
+<span id="cb15-124"><a href="#cb15-124" aria-hidden="true" tabindex="-1"></a>shows it in every output that reads the bad values. Only analyses on pressure</span>
+<span id="cb15-125"><a href="#cb15-125" aria-hidden="true" tabindex="-1"></a>levels ignore NaN (see <span class="co">[</span><span class="ot">Pressure levels</span><span class="co">](#pressure-levels)</span>).</span>
+<span id="cb15-126"><a href="#cb15-126" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-127"><a href="#cb15-127" aria-hidden="true" tabindex="-1"></a>A field the state does not hold is a <span class="in">`Derived`</span>. Its function is written with</span>
+<span id="cb15-128"><a href="#cb15-128" aria-hidden="true" tabindex="-1"></a><span class="in">`xp`</span>, so it runs in both backends:</span>
+<span id="cb15-129"><a href="#cb15-129" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-130"><a href="#cb15-130" aria-hidden="true" tabindex="-1"></a><span class="in">```python</span></span>
+<span id="cb15-131"><a href="#cb15-131" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> climt.io <span class="im">import</span> Derived</span>
+<span id="cb15-132"><a href="#cb15-132" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-133"><a href="#cb15-133" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> top_net_flux(xp, downwelling_shortwave_flux_in_air,</span>
+<span id="cb15-134"><a href="#cb15-134" aria-hidden="true" tabindex="-1"></a>                 upwelling_shortwave_flux_in_air,</span>
+<span id="cb15-135"><a href="#cb15-135" aria-hidden="true" tabindex="-1"></a>                 downwelling_longwave_flux_in_air,</span>
+<span id="cb15-136"><a href="#cb15-136" aria-hidden="true" tabindex="-1"></a>                 upwelling_longwave_flux_in_air):</span>
+<span id="cb15-137"><a href="#cb15-137" aria-hidden="true" tabindex="-1"></a>    <span class="co"># interface_levels is the first axis; its last index is the model top.</span></span>
+<span id="cb15-138"><a href="#cb15-138" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> ((downwelling_shortwave_flux_in_air[<span class="op">-</span><span class="dv">1</span>] <span class="op">-</span> upwelling_shortwave_flux_in_air[<span class="op">-</span><span class="dv">1</span>])</span>
+<span id="cb15-139"><a href="#cb15-139" aria-hidden="true" tabindex="-1"></a>            <span class="op">+</span> (downwelling_longwave_flux_in_air[<span class="op">-</span><span class="dv">1</span>] <span class="op">-</span> upwelling_longwave_flux_in_air[<span class="op">-</span><span class="dv">1</span>]))</span>
+<span id="cb15-140"><a href="#cb15-140" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-141"><a href="#cb15-141" aria-hidden="true" tabindex="-1"></a>toa <span class="op">=</span> Derived(<span class="st">"toa_net_downward_radiative_flux"</span>, <span class="st">"W m^-2"</span>, (<span class="st">"lat"</span>, <span class="st">"lon"</span>),</span>
+<span id="cb15-142"><a href="#cb15-142" aria-hidden="true" tabindex="-1"></a>              [<span class="st">"downwelling_shortwave_flux_in_air"</span>, <span class="st">"upwelling_shortwave_flux_in_air"</span>,</span>
+<span id="cb15-143"><a href="#cb15-143" aria-hidden="true" tabindex="-1"></a>               <span class="st">"downwelling_longwave_flux_in_air"</span>, <span class="st">"upwelling_longwave_flux_in_air"</span>],</span>
+<span id="cb15-144"><a href="#cb15-144" aria-hidden="true" tabindex="-1"></a>              top_net_flux)</span>
+<span id="cb15-145"><a href="#cb15-145" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-146"><a href="#cb15-146" aria-hidden="true" tabindex="-1"></a>TimeMean([<span class="st">"surface_temperature"</span>, toa], emit<span class="op">=</span>Every(days<span class="op">=</span><span class="dv">1</span>), <span class="bu">reduce</span><span class="op">=</span>GlobalMean())</span>
+<span id="cb15-147"><a href="#cb15-147" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb15-148"><a href="#cb15-148" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-149"><a href="#cb15-149" aria-hidden="true" tabindex="-1"></a>Use the CF standard name for a derived field where one exists, and never a</span>
+<span id="cb15-150"><a href="#cb15-150" aria-hidden="true" tabindex="-1"></a>second name for a quantity that already has one.</span>
+<span id="cb15-151"><a href="#cb15-151" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-152"><a href="#cb15-152" aria-hidden="true" tabindex="-1"></a>To write your own device analysis, subclass <span class="in">`climt.io.DeviceAnalysis`</span>. Its</span>
+<span id="cb15-153"><a href="#cb15-153" aria-hidden="true" tabindex="-1"></a>methods take <span class="in">`xp`</span> (numpy or <span class="in">`jax.numpy`</span>) and differ from a host analysis's:</span>
+<span id="cb15-154"><a href="#cb15-154" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-155"><a href="#cb15-155" aria-hidden="true" tabindex="-1"></a><span class="in">```python</span></span>
+<span id="cb15-156"><a href="#cb15-156" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> climt.io <span class="im">import</span> ArraySpec, DeviceAnalysis</span>
+<span id="cb15-157"><a href="#cb15-157" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-158"><a href="#cb15-158" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-159"><a href="#cb15-159" aria-hidden="true" tabindex="-1"></a><span class="kw">class</span> TimeVariance(DeviceAnalysis):</span>
+<span id="cb15-160"><a href="#cb15-160" aria-hidden="true" tabindex="-1"></a>    <span class="co">"""Variance of the fields over each period."""</span></span>
+<span id="cb15-161"><a href="#cb15-161" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-162"><a href="#cb15-162" aria-hidden="true" tabindex="-1"></a>    kind <span class="op">=</span> <span class="st">"time_variance"</span>      <span class="co"># default name: time_variance_&lt;period&gt;[_&lt;transforms&gt;]</span></span>
+<span id="cb15-163"><a href="#cb15-163" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-164"><a href="#cb15-164" aria-hidden="true" tabindex="-1"></a>    <span class="kw">def</span> output_specs(<span class="va">self</span>, specs):</span>
+<span id="cb15-165"><a href="#cb15-165" aria-hidden="true" tabindex="-1"></a>        <span class="co"># Units, dims and shape of what emit returns, by output name.</span></span>
+<span id="cb15-166"><a href="#cb15-166" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> {n: ArraySpec(s.units <span class="op">+</span> <span class="st">"^2"</span>, s.dims, s.shape)</span>
+<span id="cb15-167"><a href="#cb15-167" aria-hidden="true" tabindex="-1"></a>                <span class="cf">for</span> n, s <span class="kw">in</span> <span class="va">self</span>._specs(specs).items()}</span>
+<span id="cb15-168"><a href="#cb15-168" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-169"><a href="#cb15-169" aria-hidden="true" tabindex="-1"></a>    <span class="kw">def</span> init(<span class="va">self</span>, specs, xp):</span>
+<span id="cb15-170"><a href="#cb15-170" aria-hidden="true" tabindex="-1"></a>        carry <span class="op">=</span> {<span class="st">"n"</span>: xp.zeros((), dtype<span class="op">=</span>xp.float64)}</span>
+<span id="cb15-171"><a href="#cb15-171" aria-hidden="true" tabindex="-1"></a>        <span class="cf">for</span> n, s <span class="kw">in</span> <span class="va">self</span>._specs(specs).items():</span>
+<span id="cb15-172"><a href="#cb15-172" aria-hidden="true" tabindex="-1"></a>            carry[<span class="st">"sum:"</span> <span class="op">+</span> n] <span class="op">=</span> xp.zeros(s.shape, dtype<span class="op">=</span>xp.float64)</span>
+<span id="cb15-173"><a href="#cb15-173" aria-hidden="true" tabindex="-1"></a>            carry[<span class="st">"sq:"</span> <span class="op">+</span> n] <span class="op">=</span> xp.zeros(s.shape, dtype<span class="op">=</span>xp.float64)</span>
+<span id="cb15-174"><a href="#cb15-174" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> carry</span>
+<span id="cb15-175"><a href="#cb15-175" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-176"><a href="#cb15-176" aria-hidden="true" tabindex="-1"></a>    <span class="kw">def</span> update(<span class="va">self</span>, carry, fields, xp):</span>
+<span id="cb15-177"><a href="#cb15-177" aria-hidden="true" tabindex="-1"></a>        new <span class="op">=</span> {<span class="st">"n"</span>: carry[<span class="st">"n"</span>] <span class="op">+</span> <span class="dv">1</span>}</span>
+<span id="cb15-178"><a href="#cb15-178" aria-hidden="true" tabindex="-1"></a>        <span class="cf">for</span> n, v <span class="kw">in</span> <span class="va">self</span>._values(fields, xp).items():</span>
+<span id="cb15-179"><a href="#cb15-179" aria-hidden="true" tabindex="-1"></a>            new[<span class="st">"sum:"</span> <span class="op">+</span> n] <span class="op">=</span> carry[<span class="st">"sum:"</span> <span class="op">+</span> n] <span class="op">+</span> v</span>
+<span id="cb15-180"><a href="#cb15-180" aria-hidden="true" tabindex="-1"></a>            new[<span class="st">"sq:"</span> <span class="op">+</span> n] <span class="op">=</span> carry[<span class="st">"sq:"</span> <span class="op">+</span> n] <span class="op">+</span> v <span class="op">*</span> v</span>
+<span id="cb15-181"><a href="#cb15-181" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> new</span>
+<span id="cb15-182"><a href="#cb15-182" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-183"><a href="#cb15-183" aria-hidden="true" tabindex="-1"></a>    <span class="kw">def</span> emit(<span class="va">self</span>, carry, fields, xp):</span>
+<span id="cb15-184"><a href="#cb15-184" aria-hidden="true" tabindex="-1"></a>        n <span class="op">=</span> xp.maximum(carry[<span class="st">"n"</span>], <span class="dv">1</span>)</span>
+<span id="cb15-185"><a href="#cb15-185" aria-hidden="true" tabindex="-1"></a>        out <span class="op">=</span> {k[<span class="dv">4</span>:]: carry[<span class="st">"sq:"</span> <span class="op">+</span> k[<span class="dv">4</span>:]] <span class="op">/</span> n <span class="op">-</span> (carry[k] <span class="op">/</span> n) <span class="op">**</span> <span class="dv">2</span></span>
+<span id="cb15-186"><a href="#cb15-186" aria-hidden="true" tabindex="-1"></a>               <span class="cf">for</span> k <span class="kw">in</span> carry <span class="cf">if</span> k.startswith(<span class="st">"sum:"</span>)}</span>
+<span id="cb15-187"><a href="#cb15-187" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> out, {k: xp.zeros_like(v) <span class="cf">for</span> k, v <span class="kw">in</span> carry.items()}</span>
+<span id="cb15-188"><a href="#cb15-188" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-189"><a href="#cb15-189" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-190"><a href="#cb15-190" aria-hidden="true" tabindex="-1"></a>TimeVariance([<span class="st">"surface_temperature"</span>], emit<span class="op">=</span>Every(days<span class="op">=</span><span class="dv">1</span>), <span class="bu">reduce</span><span class="op">=</span>GlobalMean())</span>
+<span id="cb15-191"><a href="#cb15-191" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb15-192"><a href="#cb15-192" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-193"><a href="#cb15-193" aria-hidden="true" tabindex="-1"></a><span class="in">`init(specs, xp)`</span> returns the carry, a dict of arrays. `update(carry, fields,</span>
+<span id="cb15-194"><a href="#cb15-194" aria-hidden="true" tabindex="-1"></a>xp)<span class="in">` returns the new carry. `</span>emit(carry, fields, xp)` returns the outputs and</span>
+<span id="cb15-195"><a href="#cb15-195" aria-hidden="true" tabindex="-1"></a>the reset carry. <span class="in">`output_specs(specs)`</span> gives the units, dimensions and shape of</span>
+<span id="cb15-196"><a href="#cb15-196" aria-hidden="true" tabindex="-1"></a>each output. The base class's <span class="in">`self._specs(specs)`</span> and `self._values(fields,</span>
+<span id="cb15-197"><a href="#cb15-197" aria-hidden="true" tabindex="-1"></a>xp)<span class="in">` give the specs and values of the analysis's fields after `</span>levels` and</span>
+<span id="cb15-198"><a href="#cb15-198" aria-hidden="true" tabindex="-1"></a><span class="in">`reduce`</span>, so a subclass that uses them takes those keywords for free. Set the</span>
+<span id="cb15-199"><a href="#cb15-199" aria-hidden="true" tabindex="-1"></a>class attribute <span class="in">`kind`</span>, or pass <span class="in">`name=`</span>; otherwise the default name starts with</span>
+<span id="cb15-200"><a href="#cb15-200" aria-hidden="true" tabindex="-1"></a><span class="in">`analysis`</span>. Do not branch in Python on array values: the JAX path traces them.</span>
+<span id="cb15-201"><a href="#cb15-201" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-202"><a href="#cb15-202" aria-hidden="true" tabindex="-1"></a>A *host* analysis is Python code that cannot run inside a JAX scan: a tracker,</span>
+<span id="cb15-203"><a href="#cb15-203" aria-hidden="true" tabindex="-1"></a>a call to an external program. Subclass <span class="in">`climt.io.HostAnalysis`</span>. It runs on a</span>
+<span id="cb15-204"><a href="#cb15-204" aria-hidden="true" tabindex="-1"></a>worker thread, on numpy copies of only the fields it asks for, on its sample</span>
+<span id="cb15-205"><a href="#cb15-205" aria-hidden="true" tabindex="-1"></a>schedule. The queue to the worker is bounded. If the worker falls behind, the</span>
+<span id="cb15-206"><a href="#cb15-206" aria-hidden="true" tabindex="-1"></a>model waits; no sample is dropped. An exception in the worker is raised in the</span>
+<span id="cb15-207"><a href="#cb15-207" aria-hidden="true" tabindex="-1"></a>model at the next cut. <span class="in">`emit`</span> returns a dict of arrays (written to zarr), a</span>
+<span id="cb15-208"><a href="#cb15-208" aria-hidden="true" tabindex="-1"></a><span class="in">`pandas.DataFrame`</span> (written to parquet), or None. An example with waper is at</span>
+<span id="cb15-209"><a href="#cb15-209" aria-hidden="true" tabindex="-1"></a>the end of this page.</span>
+<span id="cb15-210"><a href="#cb15-210" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-211"><a href="#cb15-211" aria-hidden="true" tabindex="-1"></a>Each array in a dict needs dimensions and units. An array named as one of the</span>
+<span id="cb15-212"><a href="#cb15-212" aria-hidden="true" tabindex="-1"></a>analysis's inputs, with that input's shape (after <span class="in">`levels`</span>), takes the input's.</span>
+<span id="cb15-213"><a href="#cb15-213" aria-hidden="true" tabindex="-1"></a>Any other array needs an <span class="in">`ArraySpec`</span> from <span class="in">`output_specs(specs)`</span>, where <span class="in">`specs`</span></span>
+<span id="cb15-214"><a href="#cb15-214" aria-hidden="true" tabindex="-1"></a>are the input specs after <span class="in">`levels`</span>; without one, the cut raises <span class="in">`ValueError`</span>:</span>
+<span id="cb15-215"><a href="#cb15-215" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-216"><a href="#cb15-216" aria-hidden="true" tabindex="-1"></a><span class="in">```python</span></span>
+<span id="cb15-217"><a href="#cb15-217" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> numpy <span class="im">as</span> np</span>
+<span id="cb15-218"><a href="#cb15-218" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> climt.io <span class="im">import</span> ArraySpec, HostAnalysis</span>
+<span id="cb15-219"><a href="#cb15-219" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-220"><a href="#cb15-220" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-221"><a href="#cb15-221" aria-hidden="true" tabindex="-1"></a><span class="kw">class</span> TemperatureHistogram(HostAnalysis):</span>
+<span id="cb15-222"><a href="#cb15-222" aria-hidden="true" tabindex="-1"></a>    <span class="co">"""Counts of surface temperature in 5 K bins, one histogram per period."""</span></span>
+<span id="cb15-223"><a href="#cb15-223" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-224"><a href="#cb15-224" aria-hidden="true" tabindex="-1"></a>    edges <span class="op">=</span> <span class="bu">list</span>(<span class="bu">range</span>(<span class="dv">200</span>, <span class="dv">335</span>, <span class="dv">5</span>))</span>
+<span id="cb15-225"><a href="#cb15-225" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-226"><a href="#cb15-226" aria-hidden="true" tabindex="-1"></a>    <span class="kw">def</span> output_specs(<span class="va">self</span>, specs):</span>
+<span id="cb15-227"><a href="#cb15-227" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> {<span class="st">"counts"</span>: ArraySpec(<span class="st">"1"</span>, (<span class="st">"bin"</span>,), (<span class="bu">len</span>(<span class="va">self</span>.edges) <span class="op">-</span> <span class="dv">1</span>,))}</span>
+<span id="cb15-228"><a href="#cb15-228" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-229"><a href="#cb15-229" aria-hidden="true" tabindex="-1"></a>    <span class="kw">def</span> init(<span class="va">self</span>, specs):</span>
+<span id="cb15-230"><a href="#cb15-230" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> np.zeros(<span class="bu">len</span>(<span class="va">self</span>.edges) <span class="op">-</span> <span class="dv">1</span>)</span>
+<span id="cb15-231"><a href="#cb15-231" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-232"><a href="#cb15-232" aria-hidden="true" tabindex="-1"></a>    <span class="kw">def</span> update(<span class="va">self</span>, carry, fields, time):</span>
+<span id="cb15-233"><a href="#cb15-233" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> carry <span class="op">+</span> np.histogram(fields[<span class="st">"surface_temperature"</span>], <span class="va">self</span>.edges)[<span class="dv">0</span>]</span>
+<span id="cb15-234"><a href="#cb15-234" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-235"><a href="#cb15-235" aria-hidden="true" tabindex="-1"></a>    <span class="kw">def</span> emit(<span class="va">self</span>, carry, time):</span>
+<span id="cb15-236"><a href="#cb15-236" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> {<span class="st">"counts"</span>: carry}, np.zeros_like(carry)</span>
+<span id="cb15-237"><a href="#cb15-237" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb15-238"><a href="#cb15-238" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-239"><a href="#cb15-239" aria-hidden="true" tabindex="-1"></a><span class="fu">## Pressure levels</span></span>
+<span id="cb15-240"><a href="#cb15-240" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-241"><a href="#cb15-241" aria-hidden="true" tabindex="-1"></a><span class="in">`PressureLevels([85000, 30000])`</span> interpolates a field on <span class="in">`mid_levels`</span> to fixed</span>
+<span id="cb15-242"><a href="#cb15-242" aria-hidden="true" tabindex="-1"></a>pressures (Pa), linear in log pressure, before the analysis sees it. It runs on</span>
+<span id="cb15-243"><a href="#cb15-243" aria-hidden="true" tabindex="-1"></a>the device, so only the interpolated slices cross to the host.</span>
+<span id="cb15-244"><a href="#cb15-244" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-245"><a href="#cb15-245" aria-hidden="true" tabindex="-1"></a><span class="in">```python</span></span>
+<span id="cb15-246"><a href="#cb15-246" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> climt.io <span class="im">import</span> PressureLevels</span>
+<span id="cb15-247"><a href="#cb15-247" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-248"><a href="#cb15-248" aria-hidden="true" tabindex="-1"></a>Snapshot([<span class="st">"northward_wind"</span>], emit<span class="op">=</span>Every(hours<span class="op">=</span><span class="dv">6</span>), levels<span class="op">=</span>PressureLevels([<span class="dv">30000</span>]))</span>
+<span id="cb15-249"><a href="#cb15-249" aria-hidden="true" tabindex="-1"></a>TimeMean([<span class="st">"air_temperature"</span>], emit<span class="op">=</span>Monthly(), levels<span class="op">=</span>PressureLevels([<span class="dv">85000</span>, <span class="dv">50000</span>]),</span>
+<span id="cb15-250"><a href="#cb15-250" aria-hidden="true" tabindex="-1"></a>         <span class="bu">reduce</span><span class="op">=</span>ZonalMean())</span>
+<span id="cb15-251"><a href="#cb15-251" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb15-252"><a href="#cb15-252" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-253"><a href="#cb15-253" aria-hidden="true" tabindex="-1"></a>A target outside a column's pressure range (below the surface, above the model</span>
+<span id="cb15-254"><a href="#cb15-254" aria-hidden="true" tabindex="-1"></a>top) gives NaN. An analysis with <span class="in">`levels=`</span> therefore ignores NaN, in its</span>
+<span id="cb15-255"><a href="#cb15-255" aria-hidden="true" tabindex="-1"></a>reduction and in time, and a time mean, minimum or maximum stores, for each</span>
+<span id="cb15-256"><a href="#cb15-256" aria-hidden="true" tabindex="-1"></a>field, <span class="in">`n_valid_&lt;field&gt;`</span> (<span class="in">`n_valid_air_temperature`</span>): the number of valid</span>
+<span id="cb15-257"><a href="#cb15-257" aria-hidden="true" tabindex="-1"></a>samples at each point of the period, with that field's dimensions. Output on</span>
+<span id="cb15-258"><a href="#cb15-258" aria-hidden="true" tabindex="-1"></a>pressure levels has a <span class="in">`plev`</span> coordinate in Pa.</span>
+<span id="cb15-259"><a href="#cb15-259" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-260"><a href="#cb15-260" aria-hidden="true" tabindex="-1"></a><span class="fu">## The store</span></span>
+<span id="cb15-261"><a href="#cb15-261" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-262"><a href="#cb15-262" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb15-263"><a href="#cb15-263" aria-hidden="true" tabindex="-1"></a><span class="in">runs/aqua01/</span></span>
+<span id="cb15-264"><a href="#cb15-264" aria-hidden="true" tabindex="-1"></a><span class="in">  run.json                  commit point: emits per group, epoch, plan signature</span></span>
+<span id="cb15-265"><a href="#cb15-265" aria-hidden="true" tabindex="-1"></a><span class="in">  output.zarr/&lt;group&gt;/      gridded output, one group per analysis</span></span>
+<span id="cb15-266"><a href="#cb15-266" aria-hidden="true" tabindex="-1"></a><span class="in">  &lt;group&gt;/part-NNNN.parquet tables, one part per emit</span></span>
+<span id="cb15-267"><a href="#cb15-267" aria-hidden="true" tabindex="-1"></a><span class="in">  checkpoints/ckpt-&lt;time&gt;/  checkpoints</span></span>
+<span id="cb15-268"><a href="#cb15-268" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb15-269"><a href="#cb15-269" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-270"><a href="#cb15-270" aria-hidden="true" tabindex="-1"></a>The plan cuts the run at every emit time and at least once per model day</span>
+<span id="cb15-271"><a href="#cb15-271" aria-hidden="true" tabindex="-1"></a>(<span class="in">`max_stretch`</span>). At each cut it appends to zarr and parquet, then replaces</span>
+<span id="cb15-272"><a href="#cb15-272" aria-hidden="true" tabindex="-1"></a><span class="in">`run.json`</span>. Nothing is part of the store until <span class="in">`run.json`</span> says so. Per group,</span>
+<span id="cb15-273"><a href="#cb15-273" aria-hidden="true" tabindex="-1"></a><span class="in">`run.json`</span> holds <span class="in">`emits`</span>, the committed count that <span class="in">`open_run`</span> reads, and</span>
+<span id="cb15-274"><a href="#cb15-274" aria-hidden="true" tabindex="-1"></a><span class="in">`last`</span>, the time of the last committed emit in seconds since the epoch, which</span>
+<span id="cb15-275"><a href="#cb15-275" aria-hidden="true" tabindex="-1"></a>is there for readers and which climt does not read.</span>
+<span id="cb15-276"><a href="#cb15-276" aria-hidden="true" tabindex="-1"></a><span class="in">`climt.io.open_run(path)`</span> returns each group cut at the commit point: an</span>
+<span id="cb15-277"><a href="#cb15-277" aria-hidden="true" tabindex="-1"></a><span class="in">`xarray.Dataset`</span> for gridded groups and a <span class="in">`pandas.DataFrame`</span> for tables. A plain</span>
+<span id="cb15-278"><a href="#cb15-278" aria-hidden="true" tabindex="-1"></a><span class="in">`xarray.open_zarr`</span> may show one emit past the commit point after a crash.</span>
+<span id="cb15-279"><a href="#cb15-279" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-280"><a href="#cb15-280" aria-hidden="true" tabindex="-1"></a>A plan never deletes or overwrites committed output it did not resume from. A</span>
+<span id="cb15-281"><a href="#cb15-281" aria-hidden="true" tabindex="-1"></a>fresh run over a directory that holds committed output raises <span class="in">`ValueError`</span>:</span>
+<span id="cb15-282"><a href="#cb15-282" aria-hidden="true" tabindex="-1"></a>delete the directory, choose another, or resume from a checkpoint.</span>
+<span id="cb15-283"><a href="#cb15-283" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-284"><a href="#cb15-284" aria-hidden="true" tabindex="-1"></a><span class="in">`OutputPlan(None, analyses)`</span> keeps the output in memory, in <span class="in">`plan.results`</span>.</span>
+<span id="cb15-285"><a href="#cb15-285" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-286"><a href="#cb15-286" aria-hidden="true" tabindex="-1"></a><span class="fu">## Running a plan</span></span>
+<span id="cb15-287"><a href="#cb15-287" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-288"><a href="#cb15-288" aria-hidden="true" tabindex="-1"></a>Built models take the plan in <span class="in">`run`</span>, and in <span class="in">`run_until`</span>, which steps to a given</span>
+<span id="cb15-289"><a href="#cb15-289" aria-hidden="true" tabindex="-1"></a>time:</span>
+<span id="cb15-290"><a href="#cb15-290" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-291"><a href="#cb15-291" aria-hidden="true" tabindex="-1"></a><span class="in">```python</span></span>
+<span id="cb15-292"><a href="#cb15-292" aria-hidden="true" tabindex="-1"></a>model.run(n_steps, outputs<span class="op">=</span>plan)</span>
+<span id="cb15-293"><a href="#cb15-293" aria-hidden="true" tabindex="-1"></a>model.run_until(datetime(<span class="dv">2001</span>, <span class="dv">1</span>, <span class="dv">1</span>), outputs<span class="op">=</span>plan)</span>
+<span id="cb15-294"><a href="#cb15-294" aria-hidden="true" tabindex="-1"></a>plan.close()</span>
+<span id="cb15-295"><a href="#cb15-295" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb15-296"><a href="#cb15-296" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-297"><a href="#cb15-297" aria-hidden="true" tabindex="-1"></a>A plain sympl loop hands each state to a monitor after each step:</span>
+<span id="cb15-298"><a href="#cb15-298" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-299"><a href="#cb15-299" aria-hidden="true" tabindex="-1"></a><span class="in">```python</span></span>
+<span id="cb15-300"><a href="#cb15-300" aria-hidden="true" tabindex="-1"></a>monitor <span class="op">=</span> plan.monitor(timestep)</span>
+<span id="cb15-301"><a href="#cb15-301" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> _ <span class="kw">in</span> <span class="bu">range</span>(n_steps):</span>
+<span id="cb15-302"><a href="#cb15-302" aria-hidden="true" tabindex="-1"></a>    diagnostics, state_after <span class="op">=</span> stepper(state, timestep)</span>
+<span id="cb15-303"><a href="#cb15-303" aria-hidden="true" tabindex="-1"></a>    state.update(state_after)</span>
+<span id="cb15-304"><a href="#cb15-304" aria-hidden="true" tabindex="-1"></a>    state.update(diagnostics)</span>
+<span id="cb15-305"><a href="#cb15-305" aria-hidden="true" tabindex="-1"></a>    state[<span class="st">"time"</span>] <span class="op">+=</span> timestep</span>
+<span id="cb15-306"><a href="#cb15-306" aria-hidden="true" tabindex="-1"></a>    monitor.store(state)          <span class="co"># the state after the step</span></span>
+<span id="cb15-307"><a href="#cb15-307" aria-hidden="true" tabindex="-1"></a>plan.close()</span>
+<span id="cb15-308"><a href="#cb15-308" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb15-309"><a href="#cb15-309" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-310"><a href="#cb15-310" aria-hidden="true" tabindex="-1"></a>The monitor reads the units and dimension order of the first state, and cuts</span>
+<span id="cb15-311"><a href="#cb15-311" aria-hidden="true" tabindex="-1"></a>where a built model would. A loop and a built model with the same plan write</span>
+<span id="cb15-312"><a href="#cb15-312" aria-hidden="true" tabindex="-1"></a>the same store.</span>
+<span id="cb15-313"><a href="#cb15-313" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-314"><a href="#cb15-314" aria-hidden="true" tabindex="-1"></a><span class="fu">## Restarts</span></span>
+<span id="cb15-315"><a href="#cb15-315" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-316"><a href="#cb15-316" aria-hidden="true" tabindex="-1"></a>Put a <span class="in">`Checkpoint`</span> in the plan and make it with <span class="in">`resume="latest"`</span>:</span>
+<span id="cb15-317"><a href="#cb15-317" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-318"><a href="#cb15-318" aria-hidden="true" tabindex="-1"></a><span class="in">```python</span></span>
+<span id="cb15-319"><a href="#cb15-319" aria-hidden="true" tabindex="-1"></a>plan <span class="op">=</span> OutputPlan(<span class="st">"runs/aqua01"</span>, [</span>
+<span id="cb15-320"><a href="#cb15-320" aria-hidden="true" tabindex="-1"></a>    TimeMean([<span class="st">"air_temperature"</span>], emit<span class="op">=</span>Monthly(), <span class="bu">reduce</span><span class="op">=</span>ZonalMean()),</span>
+<span id="cb15-321"><a href="#cb15-321" aria-hidden="true" tabindex="-1"></a>    Checkpoint(Every(days<span class="op">=</span><span class="dv">30</span>), keep<span class="op">=</span><span class="dv">2</span>),</span>
+<span id="cb15-322"><a href="#cb15-322" aria-hidden="true" tabindex="-1"></a>], resume<span class="op">=</span><span class="st">"latest"</span>)</span>
+<span id="cb15-323"><a href="#cb15-323" aria-hidden="true" tabindex="-1"></a>model.run_until(datetime(<span class="dv">2010</span>, <span class="dv">1</span>, <span class="dv">1</span>), outputs<span class="op">=</span>plan)</span>
+<span id="cb15-324"><a href="#cb15-324" aria-hidden="true" tabindex="-1"></a>plan.close()</span>
+<span id="cb15-325"><a href="#cb15-325" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb15-326"><a href="#cb15-326" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-327"><a href="#cb15-327" aria-hidden="true" tabindex="-1"></a>A checkpoint is written after the cut's commit. It holds the model (state,</span>
+<span id="cb15-328"><a href="#cb15-328" aria-hidden="true" tabindex="-1"></a>Adams-Bashforth history, cached outputs of scheduled components, surface</span>
+<span id="cb15-329"><a href="#cb15-329" aria-hidden="true" tabindex="-1"></a>carry), every analysis carry and the store's commit point. In a plan with a</span>
+<span id="cb15-330"><a href="#cb15-330" aria-hidden="true" tabindex="-1"></a><span class="in">`Checkpoint`</span>, <span class="in">`close()`</span> writes one too. With <span class="in">`resume="latest"`</span> the plan</span>
+<span id="cb15-331"><a href="#cb15-331" aria-hidden="true" tabindex="-1"></a>restores the newest checkpoint before</span>
+<span id="cb15-332"><a href="#cb15-332" aria-hidden="true" tabindex="-1"></a>the first step and cuts the store back to its commit point. A half-done</span>
+<span id="cb15-333"><a href="#cb15-333" aria-hidden="true" tabindex="-1"></a>monthly mean continues. Repeating the same command therefore finishes the run;</span>
+<span id="cb15-334"><a href="#cb15-334" aria-hidden="true" tabindex="-1"></a>the built models repeat an uninterrupted run bit for bit.</span>
+<span id="cb15-335"><a href="#cb15-335" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-336"><a href="#cb15-336" aria-hidden="true" tabindex="-1"></a>The plan refuses a checkpoint written by a plan with other analyses, or with</span>
+<span id="cb15-337"><a href="#cb15-337" aria-hidden="true" tabindex="-1"></a>another time step, and shows both. A checkpoint is a Python pickle, and loading</span>
+<span id="cb15-338"><a href="#cb15-338" aria-hidden="true" tabindex="-1"></a>a pickle can run arbitrary code: resume only from checkpoints you wrote.</span>
+<span id="cb15-339"><a href="#cb15-339" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-340"><a href="#cb15-340" aria-hidden="true" tabindex="-1"></a><span class="in">`run(n, outputs=plan)`</span> with a plan made with <span class="in">`resume=`</span> restores the checkpoint</span>
+<span id="cb15-341"><a href="#cb15-341" aria-hidden="true" tabindex="-1"></a>and then runs <span class="in">`n`</span> more steps, so the end time depends on where the checkpoint</span>
+<span id="cb15-342"><a href="#cb15-342" aria-hidden="true" tabindex="-1"></a>was. To finish at a given time whether or not the run resumes, use</span>
+<span id="cb15-343"><a href="#cb15-343" aria-hidden="true" tabindex="-1"></a><span class="in">`run_until(end, outputs=plan)`</span>. <span class="in">`climt.io.latest_checkpoint(root)`</span> gives the</span>
+<span id="cb15-344"><a href="#cb15-344" aria-hidden="true" tabindex="-1"></a>directory of the newest complete checkpoint (or None), the one</span>
+<span id="cb15-345"><a href="#cb15-345" aria-hidden="true" tabindex="-1"></a><span class="in">`resume="latest"`</span> restores; a script that saves its own state beside it finds</span>
+<span id="cb15-346"><a href="#cb15-346" aria-hidden="true" tabindex="-1"></a>it there.</span>
+<span id="cb15-347"><a href="#cb15-347" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-348"><a href="#cb15-348" aria-hidden="true" tabindex="-1"></a>During <span class="in">`run`</span>, SIGTERM and SIGINT only set a flag. At the next cut the plan</span>
+<span id="cb15-349"><a href="#cb15-349" aria-hidden="true" tabindex="-1"></a>writes a checkpoint and <span class="in">`run`</span> raises <span class="in">`climt.io.RunInterrupted`</span>. Resubmit the</span>
+<span id="cb15-350"><a href="#cb15-350" aria-hidden="true" tabindex="-1"></a>same command to continue.</span>
+<span id="cb15-351"><a href="#cb15-351" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-352"><a href="#cb15-352" aria-hidden="true" tabindex="-1"></a>Through <span class="in">`plan.monitor()`</span>, a checkpoint holds the plan's own carries and commit</span>
+<span id="cb15-353"><a href="#cb15-353" aria-hidden="true" tabindex="-1"></a>point, not the loop's components. Restoring the loop's state is the script's</span>
+<span id="cb15-354"><a href="#cb15-354" aria-hidden="true" tabindex="-1"></a>job; the plan checks that the loop restarts at the checkpoint's time. The</span>
+<span id="cb15-355"><a href="#cb15-355" aria-hidden="true" tabindex="-1"></a>aquaplanet example below does this. A loop restarted from its saved state</span>
+<span id="cb15-356"><a href="#cb15-356" aria-hidden="true" tabindex="-1"></a>continues the run but does not repeat it bit for bit: fresh components hold no</span>
+<span id="cb15-357"><a href="#cb15-357" aria-hidden="true" tabindex="-1"></a>history, so sympl's Adams-Bashforth restarts at first order.</span>
+<span id="cb15-358"><a href="#cb15-358" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-359"><a href="#cb15-359" aria-hidden="true" tabindex="-1"></a><span class="fu">## Differentiating through a plan</span></span>
+<span id="cb15-360"><a href="#cb15-360" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-361"><a href="#cb15-361" aria-hidden="true" tabindex="-1"></a><span class="in">`run`</span> writes to the store and advances the model, so <span class="in">`jax.grad`</span> cannot see</span>
+<span id="cb15-362"><a href="#cb15-362" aria-hidden="true" tabindex="-1"></a>through it. <span class="in">`run_function`</span> returns a pure function instead. It takes an</span>
+<span id="cb15-363"><a href="#cb15-363" aria-hidden="true" tabindex="-1"></a>in-memory plan with device analyses only:</span>
+<span id="cb15-364"><a href="#cb15-364" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-365"><a href="#cb15-365" aria-hidden="true" tabindex="-1"></a><span class="in">```python</span></span>
+<span id="cb15-366"><a href="#cb15-366" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> jax</span>
+<span id="cb15-367"><a href="#cb15-367" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> jax.numpy <span class="im">as</span> jnp</span>
+<span id="cb15-368"><a href="#cb15-368" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-369"><a href="#cb15-369" aria-hidden="true" tabindex="-1"></a>plan <span class="op">=</span> OutputPlan(<span class="va">None</span>, [TimeMean([<span class="st">"surface_temperature"</span>], emit<span class="op">=</span>Every(days<span class="op">=</span><span class="dv">2</span>))])</span>
+<span id="cb15-370"><a href="#cb15-370" aria-hidden="true" tabindex="-1"></a>f <span class="op">=</span> model.run_function(<span class="dv">288</span>, plan)      <span class="co"># (state, params, carry) -&gt; (state, carry, emitted)</span></span>
+<span id="cb15-371"><a href="#cb15-371" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-372"><a href="#cb15-372" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> loss(depth):</span>
+<span id="cb15-373"><a href="#cb15-373" aria-hidden="true" tabindex="-1"></a>    params <span class="op">=</span> {label: <span class="bu">dict</span>(v) <span class="cf">for</span> label, v <span class="kw">in</span> model.params.items()}</span>
+<span id="cb15-374"><a href="#cb15-374" aria-hidden="true" tabindex="-1"></a>    params[<span class="st">"CodronOcean"</span>][<span class="st">"mixed_layer_depth"</span>] <span class="op">=</span> depth</span>
+<span id="cb15-375"><a href="#cb15-375" aria-hidden="true" tabindex="-1"></a>    _, _, emitted <span class="op">=</span> f(model.state, params, <span class="va">None</span>)</span>
+<span id="cb15-376"><a href="#cb15-376" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> jnp.mean(emitted[<span class="st">"time_mean_2d"</span>][<span class="st">"surface_temperature"</span>])</span>
+<span id="cb15-377"><a href="#cb15-377" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-378"><a href="#cb15-378" aria-hidden="true" tabindex="-1"></a>jax.grad(loss)(model.params[<span class="st">"CodronOcean"</span>][<span class="st">"mixed_layer_depth"</span>])</span>
+<span id="cb15-379"><a href="#cb15-379" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb15-380"><a href="#cb15-380" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-381"><a href="#cb15-381" aria-hidden="true" tabindex="-1"></a><span class="in">`emitted[name][var]`</span> stacks every emit in the run along a new first axis;</span>
+<span id="cb15-382"><a href="#cb15-382" aria-hidden="true" tabindex="-1"></a><span class="in">`f.emit_times`</span> gives their times. A plan with a store, a host analysis or a</span>
+<span id="cb15-383"><a href="#cb15-383" aria-hidden="true" tabindex="-1"></a><span class="in">`Checkpoint`</span> is refused.</span>
+<span id="cb15-384"><a href="#cb15-384" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-385"><a href="#cb15-385" aria-hidden="true" tabindex="-1"></a><span class="fu">## A host analysis: tracking wave features with waper</span></span>
+<span id="cb15-386"><a href="#cb15-386" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-387"><a href="#cb15-387" aria-hidden="true" tabindex="-1"></a>waper identifies Rossby wave packets in</span>
+<span id="cb15-388"><a href="#cb15-388" aria-hidden="true" tabindex="-1"></a>the meridional wind, one time step at a time, and links crests and troughs</span>
+<span id="cb15-389"><a href="#cb15-389" aria-hidden="true" tabindex="-1"></a>between steps with a forward linker, <span class="in">`track_features`</span>. waper is pure Python, so</span>
+<span id="cb15-390"><a href="#cb15-390" aria-hidden="true" tabindex="-1"></a>it runs as a host analysis. This one samples v at 300 hPa every 6 hours,</span>
+<span id="cb15-391"><a href="#cb15-391" aria-hidden="true" tabindex="-1"></a>identifies the features of each sample in <span class="in">`update`</span>, and in <span class="in">`emit`</span> links the</span>
+<span id="cb15-392"><a href="#cb15-392" aria-hidden="true" tabindex="-1"></a>month's features into tracks and returns them as a table.</span>
+<span id="cb15-393"><a href="#cb15-393" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-394"><a href="#cb15-394" aria-hidden="true" tabindex="-1"></a><span class="in">```python</span></span>
+<span id="cb15-395"><a href="#cb15-395" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> xarray <span class="im">as</span> xr</span>
+<span id="cb15-396"><a href="#cb15-396" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> waper.interface.api <span class="im">import</span> WaperConfig, _identify_rwps</span>
+<span id="cb15-397"><a href="#cb15-397" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> waper.tracking.feature_tracks <span class="im">import</span> (extract_features,</span>
+<span id="cb15-398"><a href="#cb15-398" aria-hidden="true" tabindex="-1"></a>                                           feature_tracks_to_dataframe,</span>
+<span id="cb15-399"><a href="#cb15-399" aria-hidden="true" tabindex="-1"></a>                                           track_features)</span>
+<span id="cb15-400"><a href="#cb15-400" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> climt.io <span class="im">import</span> (Every, HostAnalysis, Monthly, OutputPlan, PressureLevels,</span>
+<span id="cb15-401"><a href="#cb15-401" aria-hidden="true" tabindex="-1"></a>                      open_run)</span>
+<span id="cb15-402"><a href="#cb15-402" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-403"><a href="#cb15-403" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-404"><a href="#cb15-404" aria-hidden="true" tabindex="-1"></a><span class="kw">class</span> WaveFeatureTracks(HostAnalysis):</span>
+<span id="cb15-405"><a href="#cb15-405" aria-hidden="true" tabindex="-1"></a>    <span class="co">"""Crest and trough tracks of v at 300 hPa; one table a month."""</span></span>
+<span id="cb15-406"><a href="#cb15-406" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-407"><a href="#cb15-407" aria-hidden="true" tabindex="-1"></a>    <span class="kw">def</span> <span class="fu">__init__</span>(<span class="va">self</span>, config, amplitude_threshold, <span class="op">**</span>kwargs):</span>
+<span id="cb15-408"><a href="#cb15-408" aria-hidden="true" tabindex="-1"></a>        <span class="bu">super</span>().<span class="fu">__init__</span>([<span class="st">"northward_wind"</span>, <span class="st">"latitude"</span>, <span class="st">"longitude"</span>],</span>
+<span id="cb15-409"><a href="#cb15-409" aria-hidden="true" tabindex="-1"></a>                         levels<span class="op">=</span>PressureLevels([<span class="dv">30000</span>]), <span class="op">**</span>kwargs)</span>
+<span id="cb15-410"><a href="#cb15-410" aria-hidden="true" tabindex="-1"></a>        <span class="va">self</span>.config <span class="op">=</span> config</span>
+<span id="cb15-411"><a href="#cb15-411" aria-hidden="true" tabindex="-1"></a>        <span class="va">self</span>.amplitude_threshold <span class="op">=</span> amplitude_threshold</span>
+<span id="cb15-412"><a href="#cb15-412" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-413"><a href="#cb15-413" aria-hidden="true" tabindex="-1"></a>    <span class="kw">def</span> init(<span class="va">self</span>, specs):</span>
+<span id="cb15-414"><a href="#cb15-414" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> {<span class="st">"features"</span>: [], <span class="st">"times"</span>: []}</span>
+<span id="cb15-415"><a href="#cb15-415" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-416"><a href="#cb15-416" aria-hidden="true" tabindex="-1"></a>    <span class="kw">def</span> update(<span class="va">self</span>, carry, fields, time):</span>
+<span id="cb15-417"><a href="#cb15-417" aria-hidden="true" tabindex="-1"></a>        v <span class="op">=</span> fields[<span class="st">"northward_wind"</span>][<span class="dv">0</span>]            <span class="co"># (plev, lat, lon) -&gt; (lat, lon)</span></span>
+<span id="cb15-418"><a href="#cb15-418" aria-hidden="true" tabindex="-1"></a>        v <span class="op">=</span> xr.DataArray(v, dims<span class="op">=</span>(<span class="st">"latitude"</span>, <span class="st">"longitude"</span>), name<span class="op">=</span><span class="st">"v"</span>, coords<span class="op">=</span>{</span>
+<span id="cb15-419"><a href="#cb15-419" aria-hidden="true" tabindex="-1"></a>            <span class="st">"latitude"</span>: fields[<span class="st">"latitude"</span>][:, <span class="dv">0</span>],</span>
+<span id="cb15-420"><a href="#cb15-420" aria-hidden="true" tabindex="-1"></a>            <span class="st">"longitude"</span>: fields[<span class="st">"longitude"</span>][<span class="dv">0</span>, :]})</span>
+<span id="cb15-421"><a href="#cb15-421" aria-hidden="true" tabindex="-1"></a>        step <span class="op">=</span> _identify_rwps(v, <span class="va">self</span>.config)</span>
+<span id="cb15-422"><a href="#cb15-422" aria-hidden="true" tabindex="-1"></a>        index <span class="op">=</span> <span class="bu">len</span>(carry[<span class="st">"times"</span>])</span>
+<span id="cb15-423"><a href="#cb15-423" aria-hidden="true" tabindex="-1"></a>        carry[<span class="st">"features"</span>].append(extract_features(</span>
+<span id="cb15-424"><a href="#cb15-424" aria-hidden="true" tabindex="-1"></a>            step, index, <span class="st">"v"</span>, <span class="va">self</span>.config.clip_value, <span class="va">self</span>.amplitude_threshold))</span>
+<span id="cb15-425"><a href="#cb15-425" aria-hidden="true" tabindex="-1"></a>        carry[<span class="st">"times"</span>].append(time)</span>
+<span id="cb15-426"><a href="#cb15-426" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> carry</span>
+<span id="cb15-427"><a href="#cb15-427" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-428"><a href="#cb15-428" aria-hidden="true" tabindex="-1"></a>    <span class="kw">def</span> emit(<span class="va">self</span>, carry, time):</span>
+<span id="cb15-429"><a href="#cb15-429" aria-hidden="true" tabindex="-1"></a>        tracks <span class="op">=</span> track_features(carry[<span class="st">"features"</span>], lat_bounds<span class="op">=</span>(<span class="fl">20.0</span>, <span class="fl">80.0</span>))</span>
+<span id="cb15-430"><a href="#cb15-430" aria-hidden="true" tabindex="-1"></a>        table <span class="op">=</span> feature_tracks_to_dataframe(tracks)</span>
+<span id="cb15-431"><a href="#cb15-431" aria-hidden="true" tabindex="-1"></a>        table[<span class="st">"time"</span>] <span class="op">=</span> [carry[<span class="st">"times"</span>][i] <span class="cf">for</span> i <span class="kw">in</span> table[<span class="st">"time"</span>]]</span>
+<span id="cb15-432"><a href="#cb15-432" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> table, <span class="va">self</span>.init(<span class="va">None</span>)</span>
+<span id="cb15-433"><a href="#cb15-433" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-434"><a href="#cb15-434" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-435"><a href="#cb15-435" aria-hidden="true" tabindex="-1"></a>config <span class="op">=</span> WaperConfig(debug<span class="op">=</span><span class="va">False</span>, scalar_name<span class="op">=</span><span class="st">"v"</span>, latitude_label<span class="op">=</span><span class="st">"latitude"</span>,</span>
+<span id="cb15-436"><a href="#cb15-436" aria-hidden="true" tabindex="-1"></a>                     longitude_label<span class="op">=</span><span class="st">"longitude"</span>, time_label<span class="op">=</span><span class="st">"time"</span>, clip_value<span class="op">=</span><span class="dv">2</span>,</span>
+<span id="cb15-437"><a href="#cb15-437" aria-hidden="true" tabindex="-1"></a>                     extrema_threshold<span class="op">=</span><span class="dv">10</span>, max_latitude<span class="op">=</span><span class="dv">80</span>, min_latitude<span class="op">=</span><span class="dv">20</span>,</span>
+<span id="cb15-438"><a href="#cb15-438" aria-hidden="true" tabindex="-1"></a>                     node_pruning_threshold<span class="op">=</span><span class="dv">20</span>, edge_pruning_threshold<span class="op">=</span><span class="fl">0.02</span>,</span>
+<span id="cb15-439"><a href="#cb15-439" aria-hidden="true" tabindex="-1"></a>                     max_edge_weight<span class="op">=</span><span class="dv">1</span>)</span>
+<span id="cb15-440"><a href="#cb15-440" aria-hidden="true" tabindex="-1"></a>plan <span class="op">=</span> OutputPlan(<span class="st">"runs/aqua01"</span>, [</span>
+<span id="cb15-441"><a href="#cb15-441" aria-hidden="true" tabindex="-1"></a>    WaveFeatureTracks(config, amplitude_threshold<span class="op">=</span><span class="fl">10.0</span>,</span>
+<span id="cb15-442"><a href="#cb15-442" aria-hidden="true" tabindex="-1"></a>                      sample<span class="op">=</span>Every(hours<span class="op">=</span><span class="dv">6</span>), emit<span class="op">=</span>Monthly()),</span>
+<span id="cb15-443"><a href="#cb15-443" aria-hidden="true" tabindex="-1"></a>])</span>
+<span id="cb15-444"><a href="#cb15-444" aria-hidden="true" tabindex="-1"></a>model.run(n_steps, outputs<span class="op">=</span>plan)</span>
+<span id="cb15-445"><a href="#cb15-445" aria-hidden="true" tabindex="-1"></a>plan.close()</span>
+<span id="cb15-446"><a href="#cb15-446" aria-hidden="true" tabindex="-1"></a>open_run(<span class="st">"runs/aqua01"</span>)[<span class="st">"wave_feature_tracks_monthly_plev300"</span>]   <span class="co"># a DataFrame</span></span>
+<span id="cb15-447"><a href="#cb15-447" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb15-448"><a href="#cb15-448" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-449"><a href="#cb15-449" aria-hidden="true" tabindex="-1"></a>Only the 300 hPa slice of v and the two coordinate fields cross to the worker.</span>
+<span id="cb15-450"><a href="#cb15-450" aria-hidden="true" tabindex="-1"></a>The raw winds are never stored. Tracks that cross a month boundary are split</span>
+<span id="cb15-451"><a href="#cb15-451" aria-hidden="true" tabindex="-1"></a>there, because each month's features are linked on their own. To keep them</span>
+<span id="cb15-452"><a href="#cb15-452" aria-hidden="true" tabindex="-1"></a>whole, keep the open tracks in the carry and link the next month's features</span>
+<span id="cb15-453"><a href="#cb15-453" aria-hidden="true" tabindex="-1"></a>onto them.</span>
+<span id="cb15-454"><a href="#cb15-454" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-455"><a href="#cb15-455" aria-hidden="true" tabindex="-1"></a><span class="fu">## A worked example</span></span>
+<span id="cb15-456"><a href="#cb15-456" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-457"><a href="#cb15-457" aria-hidden="true" tabindex="-1"></a><span class="in">`examples/aquaplanet/run.py`</span> runs Earth, Titan and TRAPPIST-1e as a column or a</span>
+<span id="cb15-458"><a href="#cb15-458" aria-hidden="true" tabindex="-1"></a>T24 GCM, on numba or JAX, with one plan:</span>
+<span id="cb15-459"><a href="#cb15-459" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-460"><a href="#cb15-460" aria-hidden="true" tabindex="-1"></a><span class="in">```python</span></span>
+<span id="cb15-461"><a href="#cb15-461" aria-hidden="true" tabindex="-1"></a>TimeMean(PROFILE_FIELDS <span class="op">+</span> (<span class="st">"air_pressure"</span>,) <span class="op">+</span> SCALAR_FIELDS <span class="op">+</span> (TOA_NET_FLUX,),</span>
+<span id="cb15-462"><a href="#cb15-462" aria-hidden="true" tabindex="-1"></a>         emit<span class="op">=</span>Every(days<span class="op">=</span><span class="dv">1</span>), <span class="bu">reduce</span><span class="op">=</span>GlobalMean()),</span>
+<span id="cb15-463"><a href="#cb15-463" aria-hidden="true" tabindex="-1"></a>TimeMean(PROFILE_FIELDS <span class="op">+</span> (<span class="st">"air_pressure"</span>, <span class="st">"latitude"</span>), emit<span class="op">=</span>Every(days<span class="op">=</span><span class="dv">1</span>),</span>
+<span id="cb15-464"><a href="#cb15-464" aria-hidden="true" tabindex="-1"></a>         <span class="bu">reduce</span><span class="op">=</span>ZonalMean()),</span>
+<span id="cb15-465"><a href="#cb15-465" aria-hidden="true" tabindex="-1"></a>Checkpoint(Every(days<span class="op">=</span><span class="dv">30</span>)),</span>
+<span id="cb15-466"><a href="#cb15-466" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb15-467"><a href="#cb15-467" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-468"><a href="#cb15-468" aria-hidden="true" tabindex="-1"></a>with <span class="in">`resume="latest"`</span>. The JAX models go through <span class="in">`run_until`</span>; the numba</span>
+<span id="cb15-469"><a href="#cb15-469" aria-hidden="true" tabindex="-1"></a>column and GCM are sympl loops that go through <span class="in">`plan.monitor()`</span>. The loop saves</span>
+<span id="cb15-470"><a href="#cb15-470" aria-hidden="true" tabindex="-1"></a>its own state beside each of the plan's checkpoints, so repeating a command,</span>
+<span id="cb15-471"><a href="#cb15-471" aria-hidden="true" tabindex="-1"></a>or giving it a larger <span class="in">`--days`</span>, continues the run in both backends.</span>
+<span id="cb15-472"><a href="#cb15-472" aria-hidden="true" tabindex="-1"></a><span class="in">`examples/aquaplanet/figure.py`</span> reads the six stores with <span class="in">`open_run`</span> and plots</span>
+<span id="cb15-473"><a href="#cb15-473" aria-hidden="true" tabindex="-1"></a>the profiles on a log-pressure axis.</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
+</div></div></div></div></div>
+</div> <!-- /content -->
+
+
+
+
+</body></html>
