@@ -18,6 +18,16 @@ SENSIBLE_FLUX_DERIVATIVE = "surface_upward_sensible_heat_flux_derivative"
 #: half of the linearised surface coupling coefficient (paired with
 #: ``SENSIBLE_FLUX_DERIVATIVE``).
 LATENT_FLUX_DERIVATIVE = "surface_upward_latent_heat_flux_derivative"
+#: Correction to the upward sensible heat flux applied by the surface,
+#: ``F_up_applied - F_up_given``, W m^-2 (upward positive). Added to the
+#: lowest model level's heat budget so the air receives the flux the surface
+#: actually applied.
+SENSIBLE_FLUX_CORRECTION = "surface_upward_sensible_heat_flux_correction"
+#: Correction to the upward latent heat flux applied by the surface,
+#: ``F_up_applied - F_up_given``, W m^-2 (upward positive). Added to the
+#: lowest model level's moisture budget so the air receives the flux the
+#: surface actually applied.
+LATENT_FLUX_CORRECTION = "surface_upward_latent_heat_flux_correction"
 
 
 def lowest_level_wind_speed(northward_wind, eastward_wind):

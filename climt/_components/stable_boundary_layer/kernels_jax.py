@@ -6,7 +6,14 @@ Mirrors ``climt._components.stable_boundary_layer.stability`` and
 """
 import jax.numpy as jnp
 
-from ..._core.surface_fluxes import bulk_conductance, bulk_fluxes, bulk_stress
+from ..._core.surface_fluxes import (
+    LATENT_FLUX_DERIVATIVE,
+    SENSIBLE_FLUX_DERIVATIVE,
+    bulk_conductance,
+    bulk_flux_derivatives,
+    bulk_fluxes,
+    bulk_stress,
+)
 from ..._core.tridiagonal_jax import solve_tridiagonal_jax
 
 
@@ -185,6 +192,11 @@ def stable_boundary_layer_jax(
     diffuse_dse,
     long_tail,
     liquid_density=None,
+    evap_efficiency=None,
+    sens_corr=None,
+    lat_corr=None,
+    sat_params=None,
+    dqsat_step=0.01,
 ):
     """Vectorised Louis (1979) boundary-layer step on JAX over ``(nlev, ncol)``."""
     Rd = params.Rd
@@ -234,27 +246,57 @@ def stable_boundary_layer_jax(
     zeros_col = jnp.zeros_like(Ts)
     if flux_mode == 1:
         exchange_h = beta_h
+        exchange_q = beta_h
         source_T = beta_h * Ts
         source_q = beta_h * qs
     elif flux_mode == 2:
         exchange_h = zeros_col
+        exchange_q = zeros_col
         source_T = g * dt * sensible / (Cp * dp0)
         source_q = g * dt * latent / (params.Lv * dp0)
+    elif flux_mode == 3:
+        from ..simcloud.condensation_jax import huang_q_sat_and_slope_jax
+
+        q_sat_s, _ = huang_q_sat_and_slope_jax(Ts, ps, sat_params)
+        q_sat_hi, _ = huang_q_sat_and_slope_jax(Ts + dqsat_step, ps, sat_params)
+        q_sat_lo, _ = huang_q_sat_and_slope_jax(Ts - dqsat_step, ps, sat_params)
+        dq_sat = (q_sat_hi - q_sat_lo) / (2.0 * dqsat_step)
+        beta_q = jnp.ones_like(Ts) if evap_efficiency is None else evap_efficiency
+        sh_corr = zeros_col if sens_corr is None else sens_corr
+        lh_corr = zeros_col if lat_corr is None else lat_corr
+        exchange_h = beta_h
+        exchange_q = beta_q * beta_h
+        source_T = beta_h * Ts + g * dt * sh_corr / (Cp * dp0)
+        source_q = exchange_q * q_sat_s + g * dt * lh_corr / (params.Lv * dp0)
     else:
         exchange_h = zeros_col
+        exchange_q = zeros_col
         source_T = zeros_col
         source_q = zeros_col
     exchange_m = zeros_col if flux_mode == 0 else beta_m
 
-    new_T = (
-        diffuse_profile_jax(
+    if flux_mode == 3:
+        new_s, r_T = diffuse_profile_with_response_jax(
             T + geopotential_T, p, p_int, rho, K_h, dt, g, exchange_h, source_T
         )
-        - geopotential_T
-    )
-    new_q = diffuse_profile_jax(
-        q, p, p_int, rho, K_h, dt, g, exchange_h, source_q
-    )
+        new_T = new_s - geopotential_T
+        new_q, r_q = diffuse_profile_with_response_jax(
+            q, p, p_int, rho, K_h, dt, g, exchange_q, source_q
+        )
+        qs_flux = q_sat_s
+        beta_flux = beta_q
+    else:
+        new_T = (
+            diffuse_profile_jax(
+                T + geopotential_T, p, p_int, rho, K_h, dt, g, exchange_h, source_T
+            )
+            - geopotential_T
+        )
+        new_q = diffuse_profile_jax(
+            q, p, p_int, rho, K_h, dt, g, exchange_q, source_q
+        )
+        qs_flux = qs
+        beta_flux = 1.0
     new_v = diffuse_profile_jax(
         v, p, p_int, rho, K_m, dt, g, exchange_m, zeros_col
     )
@@ -266,11 +308,12 @@ def stable_boundary_layer_jax(
         wind_speed=wind,
         surface_temperature=Ts,
         air_temperature=new_T[0] + geopotential_T[0],
-        surface_specific_humidity=qs,
+        surface_specific_humidity=qs_flux,
         air_specific_humidity=new_q[0],
         air_density=rho_1,
         bulk_coefficient=C_h,
         latent_heat=params.Lv,
+        beta=beta_flux,
         heat_capacity=Cp,
         liquid_density=liquid_density,
     )
@@ -278,7 +321,7 @@ def stable_boundary_layer_jax(
     applied_latent = fluxes["latent_heat_flux"]
     east_stress, north_stress = bulk_stress(wind, new_u[0], new_v[0], rho_1, C_m)
 
-    return {
+    out = {
         "air_temperature": new_T,
         "specific_humidity": new_q,
         "northward_wind": new_v,
@@ -288,3 +331,16 @@ def stable_boundary_layer_jax(
         "surface_upward_sensible_heat_flux": applied_sensible,
         "surface_upward_latent_heat_flux": applied_latent,
     }
+    if flux_mode == 3:
+        d_sh_bare, d_lh_bare = bulk_flux_derivatives(
+            wind_speed=wind,
+            air_density=rho_1,
+            saturation_humidity_derivative=dq_sat,
+            bulk_coefficient=C_h,
+            latent_heat=params.Lv,
+            beta=beta_q,
+            heat_capacity=Cp,
+        )
+        out[SENSIBLE_FLUX_DERIVATIVE] = d_sh_bare * (1.0 - r_T)
+        out[LATENT_FLUX_DERIVATIVE] = d_lh_bare * (1.0 - r_q)
+    return out
