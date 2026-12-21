@@ -264,3 +264,56 @@ def test_simple_boundary_layer_empty_diagnostics_reads_state():
 def test_simple_boundary_layer_roughness_length_keyword_removed():
     with pytest.raises(TypeError):
         climt.SimpleBoundaryLayer(roughness_length=1e-3)
+
+
+def test_richardson_diffusivity_vanishes_at_and_above_ric():
+    from climt._components.simple_boundary_layer.component import (
+        _richardson_diffusivity,
+    )
+
+    params = BoundaryLayerParams(
+        Rd=287.0, Cp=1004.64, g=9.80665, k=0.4, P0=101320.0, Lv=2.5e6
+    )
+    assert _richardson_diffusivity(params.Ric, 5.0, 2e-3, 100.0, 3.21e-5, params) == 0.0
+    assert _richardson_diffusivity(2.0 * params.Ric, 5.0, 2e-3, 100.0, 3.21e-5, params) == 0.0
+
+    class PositiveDrag(DiagnosticComponent):
+        input_properties = {}
+        diagnostic_properties = {
+            _CM: {"dims": ["*"], "units": "dimensionless"},
+            _CH: {"dims": ["*"], "units": "dimensionless"},
+        }
+
+        def array_call(self, state):
+            shape = np.asarray(state["surface_temperature"]).shape
+            return {_CM: np.full(shape, 2e-3), _CH: np.full(shape, 2e-3)}
+
+    # Supercritical surface layer (Ri_a > Ric) with a stably stratified layer
+    # immediately above (count >= 2) so the diffusivity loop executes.
+    bl_none = climt.SimpleBoundaryLayer(
+        surface_fluxes=None, diagnostics=[PositiveDrag()]
+    )
+    state = _state(bl_none, air_T=290.0, q=0.0, u=5.0, v=0.0, Ts=250.0, qs=0.0)
+    T_profile = np.asarray(state["air_temperature"]).copy()
+    T_profile[2:] = 310.0
+    np.asarray(state["air_temperature"])[:] = T_profile
+    diag, new_state = bl_none(state, timestep=DT)
+    assert _scalar(diag["boundary_layer_height"]) > 0.0
+    for key in new_state:
+        arr = np.asarray(new_state[key])
+        assert np.all(np.isfinite(arr)), key
+    # With no surface fluxes and K == 0 everywhere for Ri_a >= Ric, the profile
+    # must stay untouched (negative K would anti-diffuse layer 0 vs layer 1).
+    np.testing.assert_allclose(
+        np.asarray(new_state["air_temperature"]), T_profile, rtol=1e-14, atol=0.0
+    )
+
+    # Bulk mode stays finite and only exchanges with layer 0 (layers 1+ untouched).
+    bl_bulk = climt.SimpleBoundaryLayer(
+        surface_fluxes="bulk", diagnostics=[PositiveDrag()]
+    )
+    diag_bulk, new_bulk = bl_bulk(state, timestep=DT)
+    new_T_bulk = np.asarray(new_bulk["air_temperature"])
+    assert np.all(np.isfinite(new_T_bulk))
+    assert _scalar(new_T_bulk[0]) < _scalar(T_profile[0])
+    np.testing.assert_allclose(new_T_bulk[1:], T_profile[1:], rtol=1e-14, atol=0.0)

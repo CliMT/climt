@@ -87,6 +87,8 @@ def _richardson_diffusivity(Ri_a, u_fric, C, z, z0, params):
     base = params.k * u_fric * np.sqrt(C) * z
     if Ri_a <= 0:
         return base
+    if Ri_a >= params.Ric:
+        return 0.0
     return base / (
         1.0
         + Ri_a / params.Ric * np.log(z / z0) / (1.0 - Ri_a / params.Ric)
