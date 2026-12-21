@@ -23,6 +23,7 @@ from .simple_boundary_layer import SimpleBoundaryLayer
 from .stable_boundary_layer import StableBoundaryLayer
 from .simple_physics import SimplePhysics
 from .slab_surface import SlabSurface
+from .soil_properties import SoilProperties
 from .codron_ocean import CodronOcean
 # Coupling helpers, not components: kept out of __all__, which list_components reads.
 from .coupled_surface import CoupledSurface, MonthlyClimatology  # noqa: F401
@@ -52,6 +53,7 @@ __all__ = (
     EmanuelConvection,
     EmanuelConvectionPython,
     SlabSurface,
+    SoilProperties,
     CodronOcean,
     DcmipInitialConditions,
     IceSheet,

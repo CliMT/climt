@@ -937,17 +937,17 @@ default_values = {
         "domain": "surface",
     },
     "surface_roughness_length": {
-        "value": 0.0002,
-        "units": "dimensionless",
+        "value": 3.21e-5,
+        "units": "m",
         "domain": "surface",
     },
     "surface_drag_coefficient_for_heat_in_air": {
-        "value": 0.0012,
+        "value": 0.0011,
         "units": "dimensionless",
         "domain": "surface",
     },
     "surface_drag_coefficient_for_momentum_in_air": {
-        "value": 0.0012,
+        "value": 0.0011,
         "units": "dimensionless",
         "domain": "surface",
     },
