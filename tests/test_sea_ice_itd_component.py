@@ -17,6 +17,7 @@ from climt._components.sea_ice_itd.bins import sinh_bins  # noqa: E402
 from climt._components.sea_ice_itd.component import flux_derivative  # noqa: E402
 from climt._components.sea_ice_itd.params import SeaIceParameters  # noqa: E402
 from climt._components.simcloud.component import SimCloud, huang_q_sat  # noqa: E402
+from climt._core.initialization import default_values  # noqa: E402
 from climt._core.surface_fluxes import bulk_fluxes, lowest_level_air_density  # noqa: E402
 from climt._core.unyt_backend import UnytBackend, UnytTimeDelta  # noqa: E402
 
@@ -84,6 +85,8 @@ def _levels(rows, dim, units):
     rows = np.asarray(rows, dtype=float)
     return _da(np.broadcast_to(rows[:, None, None], (rows.shape[0], 1, 4)), (dim,) + H, units)
 
+DRAG_DEFAULT = default_values["surface_drag_coefficient_for_heat_in_air"]["value"]
+
 
 def _state():
     """Four columns on a 1 x 4 grid at 75 N, two model levels, a winter day with a
@@ -112,7 +115,7 @@ def _state():
         "stratiform_precipitation_rate": _h([1e-8] * 4, "m s^-1"),
         "surface_downward_eastward_stress": _h([0.1] * 4, "N m^-2"),
         "surface_downward_northward_stress": _h([0.02] * 4, "N m^-2"),
-        "surface_drag_coefficient_for_heat_in_air": _h([0.0011] * 4, "dimensionless"),
+        "surface_drag_coefficient_for_heat_in_air": _h([DRAG_DEFAULT] * 4, "dimensionless"),
     }
     surface = {RAD[0]: np.full(4, sw_down), RAD[1]: sw_down * albedo,
                RAD[2]: np.full(4, 180.0), RAD[3]: SIGMA * t_sfc ** 4}
@@ -191,11 +194,11 @@ def test_flux_derivative_matches_finite_difference():
 
     def upward(ts):
         bulk = bulk_fluxes(wind, ts, air_t, huang_q_sat(ts, p_s, sat), q_air, density,
-                           bulk_coefficient=0.0011)   # the stack's latent heat
+                           bulk_coefficient=DRAG_DEFAULT)   # the stack's latent heat
         return SIGMA * ts ** 4 + bulk["sensible_heat_flux"] + bulk["latent_heat_flux"]
 
     centred = (upward(t + 0.01) - upward(t - 0.01)) / 0.02
-    d = flux_derivative(t, air_t, air_p, p_s, wind, 0.0011)
+    d = flux_derivative(t, air_t, air_p, p_s, wind, DRAG_DEFAULT)
     np.testing.assert_allclose(d, centred, rtol=0.05)
     assert np.all(d > 4 * SIGMA * t ** 3)
 
@@ -243,6 +246,8 @@ def test_non_sea_columns_untouched():
         np.testing.assert_array_equal(_row(quantity)[..., 2:], _row(state[name])[..., 2:],
                                       err_msg=name)
     for name, quantity in diagnostics.items():
+        if name == "surface_drag_coefficient_for_heat_in_air":
+            continue        # the drag list reports on every cell, as ConstantDrag does
         np.testing.assert_array_equal(_row(quantity)[..., 2:], 0.0, err_msg=name)
     for name in before:                      # inputs are not mutated
         if name != "time":

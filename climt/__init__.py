@@ -49,6 +49,7 @@ from ._components import (
     Surface,
     SurfaceLayerDiagnostics,
     SurfaceLayerDrag,
+    ConstantDrag,
     SocratesLongwave,
     SocratesShortwave,
 )
@@ -221,6 +222,7 @@ __all__ = (
     StableBoundaryLayer,
     SurfaceLayerDiagnostics,
     SurfaceLayerDrag,
+    ConstantDrag,
     SimCloud,
     HuangCondensation,
     LagrangianPressureTendency,

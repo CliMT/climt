@@ -6,6 +6,8 @@ import numpy as np
 import sympl
 from sympl import Stepper, get_constant
 
+from ..._core.diagnostic_lists import merge_diagnostic_properties, run_diagnostics
+from ..surface_layer_diagnostics.drag import ConstantDrag
 from ..._core.surface_fluxes import (LATENT_FLUX_CORRECTION, LATENT_FLUX_DERIVATIVE,
                                      SENSIBLE_FLUX_CORRECTION, SENSIBLE_FLUX_DERIVATIVE,
                                      bulk_flux_derivatives, lowest_level_air_density,
@@ -55,8 +57,8 @@ def flux_derivative(t_ref, air_temperature, air_pressure, surface_pressure, wind
     """D = d(LW↑ + SH + LH)/dT at ``t_ref`` (W m-2 K-1).
 
     4 σ T_ref³ plus ``bulk_flux_derivatives`` of the bulk formula, with
-    ``drag_coefficient`` (the state's ``surface_drag_coefficient_for_heat_in_air``) and climt's ``latent_heat_of_condensation``
-    (the latent heat of the stack's bulk fluxes the ice is forced with),
+    ``drag_coefficient`` (``surface_drag_coefficient_for_heat_in_air``) and climt's
+    ``latent_heat_of_condensation`` (the latent heat of the stack's bulk fluxes the ice is forced with),
     the air density of the lowest level and dq_sat/dT the ±0.01 K centred
     difference of the Huang saturation humidity at ``surface_pressure`` (as
     ``LandIceSurface``). ``air_temperature`` and ``air_pressure`` are the
@@ -177,7 +179,8 @@ class ThicknessDistributionSeaIce(Stepper):
     output_properties = {}
 
     def __init__(self, bins=None, coupling_interval=3600.0, mechanics="volume_conserving",
-                 frozen_snowfall=False, implicit_surface_flux=False, **kwargs):
+                 frozen_snowfall=False, implicit_surface_flux=False, diagnostics=None,
+                 **kwargs):
         """
         Args:
             bins (ThicknessBins or None): The thickness categories; None gives
@@ -216,6 +219,11 @@ class ThicknessDistributionSeaIce(Stepper):
                 D (T_ref - T̄) back, so only the longwave part
                 4 σ T_ref³ (T_ref - T̄) is charged to the ocean as
                 ``sea_ice_closure_heat_flux``; the energy residual still closes.
+            diagnostics (list or None): without ``implicit_surface_flux``, components that
+                make ``surface_drag_coefficient_for_heat_in_air``, run in order on the input
+                state; ``None`` gives ``[ConstantDrag()]`` (0.0011), ``[]`` reads it from the
+                state (a boundary layer's). Their outputs are reported, so the state ends
+                with this component's value.
             **kwargs: Arguments named like the fields of ``SeaIceParameters``
                 (``frazil_thickness=0.15``, ``mixed_layer_depth=...``)
                 override the parameters; the rest go to ``sympl.Stepper``.
@@ -267,8 +275,11 @@ class ThicknessDistributionSeaIce(Stepper):
         })
         if self._frozen_snowfall:
             inputs.update({name: _horizontal("kg m^-2") for name in FROZEN_SNOWFALL_INPUTS})
+        self._diagnostics = [ConstantDrag()] if diagnostics is None else list(diagnostics)
+        self._exposed = {}
         if not self._implicit:
             inputs["surface_drag_coefficient_for_heat_in_air"] = _horizontal("dimensionless")
+            inputs, self._exposed = merge_diagnostic_properties(inputs, self._diagnostics)
         if self._implicit:
             inputs.update({SENSIBLE_FLUX_DERIVATIVE: _horizontal("W m^-2 K^-1"),
                            LATENT_FLUX_DERIVATIVE: _horizontal("W m^-2 K^-1")})
@@ -292,7 +303,7 @@ class ThicknessDistributionSeaIce(Stepper):
             diagnostics[MECHANICAL_HEAT] = _horizontal("W m^-2")
         self.input_properties = inputs
         self.output_properties = prognostic
-        self.diagnostic_properties = diagnostics
+        self.diagnostic_properties = {**diagnostics, **self._exposed}
         super(ThicknessDistributionSeaIce, self).__init__(**kwargs)
 
     def __call__(self, state, timestep):
@@ -324,10 +335,14 @@ class ThicknessDistributionSeaIce(Stepper):
         def lowest(name):
             return columns(name)[0]
 
-        diagnostic_names = list(self.diagnostic_properties)
+        diagnostic_names = [name for name in self.diagnostic_properties if name not in self._exposed]
         outputs = {name: np.array(state[name], dtype=float, copy=True)
                    for name in self.output_properties}
         diagnostics = {name: np.zeros(sea.shape) for name in diagnostic_names}
+        if not self._implicit:
+            list_out = run_diagnostics(self._diagnostics, state)
+            for name in self._exposed:
+                diagnostics[name] = np.asarray(list_out[name], dtype=float)
         if idx.size == 0:
             return diagnostics, outputs
 
@@ -347,10 +362,12 @@ class ThicknessDistributionSeaIce(Stepper):
             longwave_derivative = 4.0 * self._sigma * t_ref ** 3
             derivative = longwave_derivative + d_sensible + d_latent
         else:
+            drag = (list_out["surface_drag_coefficient_for_heat_in_air"] if "surface_drag_coefficient_for_heat_in_air" in list_out else state["surface_drag_coefficient_for_heat_in_air"])
+            drag = np.take(np.asarray(drag, dtype=float), idx, axis=-1)
             longwave_derivative = None
             derivative = flux_derivative(t_ref, air_temperature, air_pressure,
                                          surface_pressure, wind,
-                                         columns("surface_drag_coefficient_for_heat_in_air"))
+                                         drag)
         forcing = ColumnForcing(
             sw_down=sw_down, sw_up=sw_up, lw_down=lw_down, lw_up=lw_up,
             sensible=columns(TURBULENT[0]), latent=columns(TURBULENT[1]),

@@ -31,7 +31,8 @@ from .codron_ocean import CodronOcean
 from .coupled_surface import CoupledSurface, MonthlyClimatology  # noqa: F401
 from .surfaces import Surface  # noqa: F401
 from .surface_ice import IceSheet
-from .surface_layer_diagnostics import SurfaceLayerDiagnostics, SurfaceLayerDrag
+from .surface_layer_diagnostics import (
+    ConstantDrag, SurfaceLayerDiagnostics, SurfaceLayerDrag)
 from .socrates import SocratesLongwave, SocratesShortwave
 from .simcloud import SimCloud, HuangCondensation
 from .lagrangian_pressure_tendency import LagrangianPressureTendency
@@ -81,6 +82,7 @@ __all__ = (
     StableBoundaryLayer,
     SurfaceLayerDiagnostics,
     SurfaceLayerDrag,
+    ConstantDrag,
     SimCloud,
     HuangCondensation,
     LagrangianPressureTendency,

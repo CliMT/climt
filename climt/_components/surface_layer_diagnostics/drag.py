@@ -86,3 +86,42 @@ class SurfaceLayerDrag(DiagnosticComponent):
             "surface_drag_coefficient_for_momentum_in_air": c_dm,
             "surface_drag_coefficient_for_heat_in_air": c_dh,
         }
+
+
+class ConstantDrag(DiagnosticComponent):
+    """A drag coefficient for heat that is the same everywhere.
+
+    Writes ``surface_drag_coefficient_for_heat_in_air`` equal to ``drag_coefficient``
+    on every cell. It is the default ``diagnostics=`` list of the surfaces that used
+    a fixed bulk coefficient (``BucketHydrology``, ``DataOcean``, ``LandIceSurface``,
+    ``ThicknessDistributionSeaIce`` and ``CoupledSurface``'s bulk fluxes), so a
+    boundary layer's own drag does not enter their fluxes unless they are given
+    ``diagnostics=[]``.
+    """
+
+    input_properties = {"area_type": {"dims": ["*"], "units": "dimensionless"}}
+    diagnostic_properties = {
+        "surface_drag_coefficient_for_heat_in_air": {
+            "dims": ["*"],
+            "units": "dimensionless",
+        },
+    }
+
+    def __init__(self, drag_coefficient=None, **kwargs):
+        """
+        Args:
+            drag_coefficient (float, optional): The coefficient. Default: the
+                registry default of ``surface_drag_coefficient_for_heat_in_air``.
+        """
+        if drag_coefficient is None:
+            from climt._core.initialization import default_values
+
+            drag_coefficient = default_values[
+                "surface_drag_coefficient_for_heat_in_air"]["value"]
+        self._drag_coefficient = float(drag_coefficient)
+        super().__init__(**kwargs)
+
+    def array_call(self, state):
+        shape = np.shape(state["area_type"])
+        return {"surface_drag_coefficient_for_heat_in_air":
+                np.full(shape, self._drag_coefficient)}

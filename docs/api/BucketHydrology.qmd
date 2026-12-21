@@ -9,6 +9,7 @@ BucketHydrology(
     moisture_diffusion_timescale=None,
     deep_layer_thickness_ratio=10.0,
     deep_drainage_timescale=None,
+    diagnostics=None,
     **kwargs,
 )
 ```

@@ -52,6 +52,7 @@ from .._core.surface_fluxes import (LATENT_FLUX_CORRECTION, SENSIBLE_FLUX_CORREC
 from .codron_ocean.coupling import SurfaceForcingAccumulator
 from .coupled_surface import (_Spec, _boundary_at_or_after, _canonical, _cell_areas,
                               _convert, _layer_closure, _mask_for)
+from .surface_layer_diagnostics.drag import ConstantDrag
 from .surface_specific_humidity import SurfaceSpecificHumidity
 
 __all__ = ("Surface",)
@@ -646,7 +647,7 @@ class _MultiSurface(object):
             surface that owns a cell has stepped.
     """
 
-    def __init__(self, surfaces):
+    def __init__(self, surfaces, diagnostics=None):
         surfaces = list(surfaces)
         if not surfaces:
             raise ValueError("CoupledSurface: give at least one Surface")
@@ -674,6 +675,11 @@ class _MultiSurface(object):
         #: before the one under it, so its pass-down of this call is there.
         self._order = ([entry for entry in self._entries if entry.upper is None]
                        + [entry for entry in self._entries if entry.upper is not None])
+        #: Components that make the drag coefficient of the bulk fluxes (``None``:
+        #: ``ConstantDrag()``; ``[]``: the state's own). Called on the state; their
+        #: outputs are used and not returned, as the state may carry another component's.
+        self._drag_diagnostics = ([ConstantDrag()] if diagnostics is None
+                                  else list(diagnostics))
         self._humidity = SurfaceSpecificHumidity()
         self._area_dims = None
         self._area_shape = None
@@ -1012,12 +1018,15 @@ class _MultiSurface(object):
                         density=lowest_level_air_density(
                             self._lowest(state, "air_pressure", "Pa"), temperature),
                         surface=_canonical(state, TEMPERATURE, self._spec("degK")))
+                drag = dict(state)
+                for component in self._drag_diagnostics:
+                    drag.update(component(drag))
                 # Cells off this surface may hold anything (NaN on land): masked below.
                 with np.errstate(invalid="ignore", over="ignore"):
                     bulk = bulk_fluxes(air["wind"], air["surface"], air["temperature"], humidity,
                                        air["humidity"], air["density"],
                                        bulk_coefficient=_canonical(
-                                           state, DRAG_COEFFICIENT, self._spec("dimensionless")))
+                                           drag, DRAG_COEFFICIENT, self._spec("dimensionless")))
                 values = {SENSIBLE: bulk["sensible_heat_flux"], LATENT: bulk["latent_heat_flux"],
                           EVAPORATION: bulk["evaporation_rate"]}
             elif entry.surface.fluxes == "state":

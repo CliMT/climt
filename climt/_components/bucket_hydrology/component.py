@@ -3,6 +3,8 @@ import warnings
 import numpy as np
 from sympl import Stepper, get_constant, initialize_numpy_arrays_with_properties
 from ..._core.condensibles import require_liquid_condensible
+from ..._core.diagnostic_lists import merge_diagnostic_properties, run_diagnostics
+from ..surface_layer_diagnostics.drag import ConstantDrag
 from ..._core.surface_fluxes import (
     bulk_fluxes,
     lowest_level_air_density,
@@ -133,6 +135,7 @@ class BucketHydrology(Stepper):
         moisture_diffusion_timescale=None,
         deep_layer_thickness_ratio=10.0,
         deep_drainage_timescale=None,
+        diagnostics=None,
         **kwargs,
     ):
         """
@@ -157,6 +160,14 @@ class BucketHydrology(Stepper):
         deep_drainage_timescale:
             Timescale governing drainage out of the deep soil layer (used
             only when ``num_layers=2``).
+        diagnostics:
+            Components that make ``surface_drag_coefficient_for_heat_in_air``,
+            run in order on the input state. ``None`` gives
+            ``[ConstantDrag()]`` (0.0011, the registry default). With ``[]``
+            the drag coefficient is read from the state (for example a
+            boundary layer's). The list's outputs are reported as this
+            component's diagnostics, so the state ends with this component's
+            value of the drag coefficient, not the boundary layer's.
         """
         # The bucket holds the condensible as liquid.
         require_liquid_condensible("BucketHydrology")
@@ -173,6 +184,11 @@ class BucketHydrology(Stepper):
         self._deep_ratio = deep_layer_thickness_ratio
         self._tau_drain = deep_drainage_timescale
         self._warned_no_land = False
+        self._diagnostics = [ConstantDrag()] if diagnostics is None else list(diagnostics)
+        merged_inputs, self._exposed = merge_diagnostic_properties(
+            dict(self.input_properties), self._diagnostics)
+        self.input_properties = merged_inputs
+        self.diagnostic_properties = {**self.diagnostic_properties, **self._exposed}
 
         if num_layers == 2:
             # Instance-level overrides so a num_layers=1 instance retains an
@@ -235,6 +251,11 @@ class BucketHydrology(Stepper):
             state["air_pressure"][0], state["air_temperature"][0]
         )
 
+        list_out = run_diagnostics(self._diagnostics, state)
+        drag = np.asarray(list_out["surface_drag_coefficient_for_heat_in_air"] if "surface_drag_coefficient_for_heat_in_air" in list_out else state["surface_drag_coefficient_for_heat_in_air"])
+        for name in self._exposed:
+            diagnostics[name] = np.asarray(list_out[name])
+
         precipitation_rate = (
             state["convective_precipitation_rate"]
             + state["stratiform_precipitation_rate"]
@@ -274,7 +295,7 @@ class BucketHydrology(Stepper):
             state["surface_specific_humidity"],
             state["specific_humidity"][0],
             air_density,
-            bulk_coefficient=state["surface_drag_coefficient_for_heat_in_air"],
+            bulk_coefficient=drag,
             latent_heat=self._l,
             beta=beta_factor,
         )

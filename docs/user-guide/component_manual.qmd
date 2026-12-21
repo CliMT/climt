@@ -47,6 +47,7 @@ Every bulk surface flux, conductance, derivative, and stress routes through
 | [`SurfaceLayerDrag`](../api/SurfaceLayerDrag.qmd) | [`SecondBEST`](second_best.qmd), [`SurfaceLayerDiagnostics`](../api/SurfaceLayerDiagnostics.qmd) | BEST stability-dependent drag using `state["surface_roughness_length"]` |
 | [`LouisDrag`](../api/LouisDrag.qmd) | [`StableBoundaryLayer`](stable_boundary_layer.qmd) | Louis (1979) bulk drag using `state["surface_roughness_length"]` (NumPy & JAX) |
 | [`FriersonDrag`](../api/FriersonDrag.qmd) | [`SimpleBoundaryLayer`](simple_boundary_layer.qmd) | Frierson et al. (2006) drag ($C_m = C_h$) using `state["surface_roughness_length"]` |
+| [`ConstantDrag`](../api/ConstantDrag.qmd) | [`BucketHydrology`](bucket_hydrology.qmd), `DataOcean`, `LandIceSurface`, `ThicknessDistributionSeaIce`, `CoupledSurface` bulk fluxes | Writes `surface_drag_coefficient_for_heat_in_air` = 0.0011 (the registry default) everywhere; each owner reports it, so after it the state holds 0.0011 |
 | [`ReedJablonowskiDrag`](../api/ReedJablonowskiDrag.qmd) | [`SimplePhysics`](simple_physics.qmd) | Holds the four Reed & Jablonowski (2012) drag keywords |
 
 Pass `diagnostics=[]` to any of these consumers to read drag coefficients from

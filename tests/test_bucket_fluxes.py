@@ -22,9 +22,9 @@ BULK_COEFFICIENT = 0.0011
 LATENT_HEAT = get_constant("latent_heat_of_vaporization", "J kg^-1")
 
 
-def _flux_state(soil_moisture=0.12, surface_humidity=0.02):
+def _flux_state(soil_moisture=0.12, surface_humidity=0.02, **kwargs):
     """A windy, warm-surfaced column with a wet enough bucket that beta == 1."""
-    comp = BucketHydrology()
+    comp = BucketHydrology(**kwargs)
     state = get_default_state([comp], grid_state=get_grid(nx=1, ny=1, nz=10))
     state["area_type"].values[:] = "land"
     state["soil_layer_thickness"].values[:] = 1.0

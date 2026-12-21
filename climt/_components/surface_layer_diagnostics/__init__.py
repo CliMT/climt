@@ -1,4 +1,4 @@
 from .component import SurfaceLayerDiagnostics
-from .drag import SurfaceLayerDrag
+from .drag import ConstantDrag, SurfaceLayerDrag
 
-__all__ = ["SurfaceLayerDiagnostics", "SurfaceLayerDrag"]
+__all__ = ["ConstantDrag", "SurfaceLayerDiagnostics", "SurfaceLayerDrag"]

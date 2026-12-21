@@ -6,7 +6,9 @@ from ..._core.surface_fluxes import (LATENT_FLUX_CORRECTION, LATENT_FLUX_DERIVAT
                                      SENSIBLE_FLUX_CORRECTION, SENSIBLE_FLUX_DERIVATIVE,
                                      bulk_flux_derivatives, bulk_fluxes,
                                      lowest_level_air_density, lowest_level_wind_speed)
+from ..._core.diagnostic_lists import merge_diagnostic_properties, run_diagnostics
 from ..simcloud.component import SimCloud, huang_q_sat
+from ..surface_layer_diagnostics.drag import ConstantDrag
 from .component import LandIce
 
 RRTMG_ALBEDOS = ('surface_albedo_for_direct_shortwave', 'surface_albedo_for_diffuse_shortwave',
@@ -74,7 +76,7 @@ class LandIceSurface(Stepper):
 
     def __init__(self, thickness=100.0, levels=2000, albedo=0.6, base_temperature=250.0,
                  area_types=('land_ice',), albedo_names=RRTMG_ALBEDOS, implicit_fluxes=False,
-                 **kwargs):
+                 diagnostics=None, **kwargs):
         """
         Args:
             thickness (float): ice thickness in m.
@@ -89,6 +91,11 @@ class LandIceSurface(Stepper):
                 fluxes and derivatives, couple implicitly and report the corrections.
                 False: take the state's turbulent fluxes and apply them as given
                 (explicit skin).
+            diagnostics (list or None): used with ``implicit_fluxes=True``. Components that
+                make ``surface_drag_coefficient_for_heat_in_air``, run in order on the input
+                state; ``None`` gives ``[ConstantDrag()]`` (0.0011), ``[]`` reads the drag
+                coefficient from the state (a boundary layer's). Their outputs are reported,
+                so the state ends with this component's value.
         """
         self._thickness = thickness
         self._levels = levels
@@ -134,14 +141,21 @@ class LandIceSurface(Stepper):
             self.diagnostic_properties.update({
                 name: {'dims': ['*'], 'units': 'W m^-2'}
                 for name in (SENSIBLE_FLUX_CORRECTION, LATENT_FLUX_CORRECTION)})
+        self._diagnostics = [ConstantDrag()] if diagnostics is None else list(diagnostics)
+        self._exposed = {}
+        if self._implicit:
+            self.input_properties, self._exposed = merge_diagnostic_properties(
+                self.input_properties, self._diagnostics)
+            self.diagnostic_properties.update(self._exposed)
         super().__init__(**kwargs)
 
-    def _linearised_fluxes(self, state, m, skin):
+    def _linearised_fluxes(self, state, m, skin, list_out=None):
         """Bulk sensible and latent fluxes at ``skin`` (the old top temperature) on the
         owned columns, and their derivatives with respect to it."""
         air = {name: np.asarray(state[name][0], dtype=float)[m] for name in AIR}
         surface_pressure = np.asarray(state['surface_air_pressure'], dtype=float)[m]
-        drag = np.asarray(state[DRAG_COEFFICIENT], dtype=float)[m]
+        source = list_out if list_out and DRAG_COEFFICIENT in list_out else state
+        drag = np.asarray(source[DRAG_COEFFICIENT], dtype=float)[m]
         wind = lowest_level_wind_speed(air['northward_wind'], air['eastward_wind'])
         density = lowest_level_air_density(air['air_pressure'], air['air_temperature'])
         q_sat = huang_q_sat(skin, surface_pressure, self._saturation_params)
@@ -201,7 +215,8 @@ class LandIceSurface(Stepper):
         raw = {name: state[name][:, m].T for name in FLUXES}
         if self._implicit:
             skin = np.array(temperature[-1], dtype=float)
-            linear = self._linearised_fluxes(state, m, skin)
+            list_out = run_diagnostics(self._diagnostics, state)
+            linear = self._linearised_fluxes(state, m, skin, list_out)
             raw.update({name: linear[name] for name in TURBULENT_FLUXES})
             raw[SENSIBLE_FLUX_DERIVATIVE] = linear['derivative_sensible']
             raw[LATENT_FLUX_DERIVATIVE] = linear['derivative_latent']
@@ -243,6 +258,9 @@ class LandIceSurface(Stepper):
                 full = np.zeros(surface_temperature.shape)
                 full[m] = values
                 diagnostics[name] = full
+        if self._implicit:
+            for name in self._exposed:
+                diagnostics[name] = np.asarray(list_out[name])
         if self._from_state:
             for name in (SENSIBLE_FLUX_CORRECTION, LATENT_FLUX_CORRECTION):
                 full = np.zeros(surface_temperature.shape)
