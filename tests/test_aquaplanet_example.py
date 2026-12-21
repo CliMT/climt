@@ -630,6 +630,8 @@ def test_jax_column_day_matches_numba_cork(planet, tmp_path):
 @pytest.mark.parametrize("planet", ["earth", "titan", "trappist1e"])
 def test_jax_gcm_day_writes_a_finite_store(planet, tmp_path):
     pytest.importorskip("jax")
+    # build_gcm compiles gfs_dynamical_core's pure step (0.3.6 and later).
+    pytest.importorskip("gfs_dynamical_core.jax.pure_step")
     import json
     from climt.io import open_run
     from examples.aquaplanet.run import GLOBAL_MEANS, ZONAL_MEANS, run

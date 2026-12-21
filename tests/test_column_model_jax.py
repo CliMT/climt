@@ -90,6 +90,10 @@ def _make_surface(planet, interval=timedelta(hours=1)):
 # Float64 cancellation in rho_c * H * T / dt (~1.7e7 W m^-2) limits closure
 # diagnostics to ~1e-9 W m^-2 (see tests/test_surface_coupling_raw.py:511).
 _CLOSURE_FIELDS = ("surface_energy_closure_sea", "ocean_mixed_layer_heat_convergence")
+# Both closure fields are zero in a column with transports off, so only
+# round-off is compared. One ulp of a 290 K mixed layer, as a heat flux over
+# the 1 h step, is rho*c*h*ulp(T)/dt = 1025*3990*50*5.7e-14/3600 = 3.2e-9 W m^-2.
+_ROUND_OFF_HEAT_FLUX_ATOL = 1e-8
 # CORK SW uses atol=1e-9 for per-band heating rates (see tests/test_cork_sw_jax.py:115).
 _CORK_SW_PER_BAND = ("air_temperature_tendency_from_shortwave_per_band",)
 
@@ -192,7 +196,8 @@ def test_jax_column_matches_numba_with_cork(planet):
             backend="jax", **jax_components,
         )
 
-        field_atols = {name: 1e-9 for name in _CLOSURE_FIELDS + _CORK_SW_PER_BAND}
+        field_atols = {name: 1e-9 for name in _CORK_SW_PER_BAND}
+        field_atols.update({name: _ROUND_OFF_HEAT_FLUX_ATOL for name in _CLOSURE_FIELDS})
         drifts = {}
         for step in (100, 200, 300):
             numba_model.run(100)

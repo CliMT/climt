@@ -221,7 +221,7 @@ def plan_run_function(model, plan, n_steps):
                     "at step 0, which would put scheduled components out of step; pass "
                     "carry={'model': <the model carry at that step>, "
                     "'analyses': plan.device_init(jax.numpy)}")
-            carry = {"model": model.initial_carry(), "analyses": plan.device_init(jnp)}
+            carry = {"model": model.initial_carry(state), "analyses": plan.device_init(jnp)}
         require_x64(*jax.tree_util.tree_leaves((state, params, carry)))
         return jitted(state, params, carry)
 

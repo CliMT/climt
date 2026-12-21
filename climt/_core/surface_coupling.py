@@ -636,9 +636,10 @@ class RawSurface(object):
         closure_supplied_plans = []
         if has_closure:
             ts_spec = model_produced_specs[_TEMPERATURE]
-            if hasattr(entry.model, "_ocean_grid"):
+            host_inputs = tuple(getattr(entry.model, "host_inputs", ()))
+            if host_inputs:
                 ocean_grid_state = {}
-                for k in ("latitude", "longitude", "area_type"):
+                for k in host_inputs:
                     if k in model_example:
                         props_k = entry.model.input_properties[k]
                         dims_k = list(props_k["dims"])
@@ -659,7 +660,7 @@ class RawSurface(object):
                             ),
                             order="C",
                         )
-                entry.model._ocean_grid(ocean_grid_state)
+                entry.model.prepare_grid(ocean_grid_state)
             closure_weights = np.array(
                 _cell_areas(entry.model, primed_state, ts_spec.dims, ts_spec.shape),
                 dtype=np.float64,
@@ -740,7 +741,7 @@ class RawSurface(object):
         return self._hum_to_area_plan.apply(arr, xp=xp)
 
     def initial_carry(self, xp=np):
-        """Return initial carry (forcing sums, count, cached outputs, step offset)."""
+        """Return initial carry (forcing sums, count, cached outputs)."""
         return {
             "flux_sum": xp.zeros(self._area_shape, dtype=np.float64),
             "taux_sum": xp.zeros(self._area_shape, dtype=np.float64),
@@ -757,7 +758,6 @@ class RawSurface(object):
             },
             "interface_residual": _scalar(np.nan, xp),
             "closure": _scalar(np.nan, xp),
-            "step_offset": _int_scalar(self.first_boundary_step, xp),
         }
 
     def boundary(self, step_index):
@@ -820,7 +820,6 @@ class RawSurface(object):
             "last": carry["last"],
             "interface_residual": carry["interface_residual"],
             "closure": carry["closure"],
-            "step_offset": carry["step_offset"],
         }
         return humidity, fluxes, new_carry
 
@@ -840,7 +839,7 @@ class RawSurface(object):
         return writes
 
     def keep(self, raw, carry, xp=np, _humidity=None, _fluxes=None):
-        """Non-boundary branch: keep cached outputs and advance ``step_offset``."""
+        """Non-boundary branch: keep the cached outputs."""
         if _humidity is None or _fluxes is None:
             humidity, fluxes = self._humidity_and_fluxes(raw, xp=xp)
         else:
@@ -855,7 +854,6 @@ class RawSurface(object):
             "last": carry["last"],
             "interface_residual": carry["interface_residual"],
             "closure": carry["closure"],
-            "step_offset": carry["step_offset"] - 1,
         }
         writes = self._writes(
             raw, humidity, fluxes, new_carry["last"],
@@ -1002,7 +1000,6 @@ class RawSurface(object):
             "last": last,
             "interface_residual": interface_residual,
             "closure": closure,
-            "step_offset": _int_scalar(self.interval_steps - 1, xp),
         }
         writes = self._writes(
             raw, humidity, fluxes, last, interface_residual, closure, xp=xp

@@ -195,16 +195,53 @@ def test_jax_parameters_match_kernel_field_splits():
     from climt._components.codron_ocean.kernels_jax import OceanNumbers
     from climt._components.simcloud.kernels_jax import SimCloudNumbers
 
-    assert tuple(EmanuelConvectionPython().jax_parameters()) == tuple(
-        n for n in EmanuelParams._fields if n not in ("IPBL", "MINORIG")
+    def tunable(fields, component):
+        return tuple(n for n in fields if n not in component.jax_constant_fields)
+
+    emanuel = EmanuelConvectionPython()
+    assert tuple(emanuel.jax_parameters()) == tunable(
+        (n for n in EmanuelParams._fields if n not in ("IPBL", "MINORIG")), emanuel
     )
-    assert tuple(HuangCondensation().jax_parameters()) == tuple(
-        n for n in CondensationParams._fields if n != "is_water"
+    huang = HuangCondensation()
+    assert tuple(huang.jax_parameters()) == tunable(
+        (n for n in CondensationParams._fields if n != "is_water"), huang
     )
     assert tuple(SimCloud().jax_parameters()) == SimCloudNumbers._fields
-    assert tuple(CodronOcean().jax_parameters()) == OceanNumbers._fields
-    assert tuple(StableBoundaryLayer().jax_parameters()) == StableBoundaryLayerParams._fields
+    ocean = CodronOcean()
+    assert tuple(ocean.jax_parameters()) == tunable(OceanNumbers._fields, ocean)
+    sbl = StableBoundaryLayer()
+    assert tuple(sbl.jax_parameters()) == tunable(StableBoundaryLayerParams._fields, sbl)
     assert set(OceanParameters._fields) >= set(OceanNumbers._fields)
+
+
+#: Physical constants each component reads from the registry when it is built.
+#: They stay out of jax_parameters(), so a model's params hold only tunable
+#: numbers: a gradient with respect to one component's private copy of R_d or
+#: c_p would break "one value per constant". with_jax_parameters still
+#: accepts them, since the kernels trace them.
+_CONSTANT_FIELDS = {
+    EmanuelConvectionPython: {"CPD", "RD", "G"},
+    HuangCondensation: {"Cpd", "Lv", "Lf", "g", "epsilon", "sat_T_ref", "sat_p_ref",
+                        "sat_a", "sat_b", "T_freeze"},
+    StableBoundaryLayer: {"Rd", "Cp", "g", "k", "Lv", "eps_v", "P0"},
+    CodronOcean: {"sea_water_density", "sea_water_heat_capacity"},
+    SimCloud: set(),
+}
+
+
+@pytest.mark.parametrize("cls", ALL_COMPONENTS)
+def test_physical_constants_are_not_jax_parameters(cls):
+    component = cls()
+    assert set(component.jax_constant_fields) == _CONSTANT_FIELDS[cls]
+    assert not set(component.jax_parameters()) & _CONSTANT_FIELDS[cls]
+
+
+@pytest.mark.parametrize("cls", ALL_COMPONENTS)
+def test_with_jax_parameters_still_accepts_constants(cls):
+    component = cls()
+    for name in component.jax_constant_fields:
+        value = float(getattr(getattr(component, "_params", None) or component.params, name))
+        component.with_jax_parameters({name: value})
 
 
 @pytest.mark.jax
@@ -261,7 +298,7 @@ def test_huang_condensation_non_water_sat_parameters_are_differentiable():
         dt = timedelta(minutes=15)
         params = comp.jax_parameters()
         for name in ("sat_T_ref", "sat_p_ref", "sat_a", "sat_b"):
-            value = params[name]
+            value = float(getattr(comp._params, name))
 
             def objective(p, _name=name):
                 bound = comp.with_jax_parameters({_name: p})

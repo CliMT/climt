@@ -6,14 +6,20 @@ import numpy as np
 import pytest
 import sympl
 
-import climt
-from climt import CompileError, CoupledSurface, Surface
-from gfs_dynamical_core.component_jax import GFSDynamicsJAX
-from tests.column_demo_cases import _SURFACE_PRESSURES, _SURFACE_TEMPERATURES, _unwrap_component, demo_components
-from tests.jax_cases import _PLANET_PROFILES, PLANETS, planet as planet_context
-
 jax = pytest.importorskip("jax")
+pytest.importorskip("gfs_dynamical_core.jax.pure_step")
 jax.config.update("jax_enable_x64", True)
+
+import climt  # noqa: E402
+from climt import CompileError, CoupledSurface, Surface  # noqa: E402
+from gfs_dynamical_core.component_jax import GFSDynamicsJAX  # noqa: E402
+from tests.column_demo_cases import (  # noqa: E402
+    _SURFACE_PRESSURES,
+    _SURFACE_TEMPERATURES,
+    _unwrap_component,
+    demo_components,
+)
+from tests.jax_cases import _PLANET_PROFILES, PLANETS, planet as planet_context  # noqa: E402
 
 _FLOOR = {
     "earth": 271.2,
@@ -98,8 +104,8 @@ def _gcm_state(planet, components, nx=79, ny=40, nz=25, with_ocean=False,
 def test_one_gcm_step_matches_one_sympl_step():
     timestep = timedelta(minutes=30)
     with planet_context("earth"):
-        gcm_components = demo_components("earth", cork=True)
-        sympl_components = demo_components("earth", cork=True)
+        gcm_components = demo_components("earth", cork=True, wrap_steppers=True)
+        sympl_components = demo_components("earth", cork=True, wrap_steppers=True)
         gcm_state = _gcm_state("earth", gcm_components, nx=79, ny=40, nz=25)
         sympl_state = _gcm_state("earth", sympl_components, nx=79, ny=40, nz=25)
 
@@ -151,7 +157,7 @@ def test_one_gcm_step_matches_one_sympl_step():
 def test_one_day_with_the_slab_is_finite(planet):
     timestep = timedelta(minutes=30)
     with planet_context(planet):
-        components = demo_components(planet, cork=True)
+        components = demo_components(planet, cork=True, wrap_steppers=True)
         state = _gcm_state(planet, components, nx=79, ny=40, nz=25, with_ocean=True)
         gcm = climt.build_gcm(
             state,
@@ -179,11 +185,46 @@ def test_one_day_with_the_slab_is_finite(planet):
 
 
 @pytest.mark.jax
+def test_run_function_starts_dynamics_from_the_given_state():
+    """Without a carry, the dynamics start from the state passed in, not from the
+    state the model was built with."""
+    timestep = timedelta(minutes=30)
+    with planet_context("earth"):
+        components = demo_components("earth", cork=False, wrap_steppers=True)
+        state = _gcm_state("earth", components, nx=31, ny=16)
+        gcm = climt.build_gcm(
+            state, timestep=timestep,
+            tendency_components=components["tendency_components"], backend="jax",
+        )
+        gcm.run(2, outputs=["air_temperature"])
+        # initial_carry() with no argument is the carry of the current state,
+        # so f(gcm.state, p, gcm.initial_carry()) does not pair today's physics
+        # with the dynamics of the day the model was built.
+        for rebuilt in (gcm.initial_carry(gcm.state)["spec_state"],
+                        gcm.initial_carry()["spec_state"]):
+            for field in ("vorticity", "divergence", "temperature",
+                          "log_surface_pressure", "tracers"):
+                expected = np.asarray(getattr(gcm.carry["spec_state"], field))
+                scale = max(float(np.max(np.abs(expected))), 1e-30)
+                np.testing.assert_allclose(
+                    np.asarray(getattr(rebuilt, field)), expected, rtol=0,
+                    atol=1e-10 * scale, err_msg=field,
+                )
+        f = gcm.run_function(1, outputs=["eastward_wind", "air_temperature"])
+        _, _, with_carry = f(gcm.state, gcm.params, gcm.carry)
+        _, _, without = f(gcm.state, gcm.params)
+        for name in ("eastward_wind", "air_temperature"):
+            np.testing.assert_allclose(
+                np.asarray(without[name]), np.asarray(with_carry[name]), rtol=1e-9, atol=1e-9
+            )
+
+
+@pytest.mark.jax
 def test_two_runs_equal_one():
     timestep = timedelta(minutes=30)
     with planet_context("earth"):
-        c1 = demo_components("earth", cork=True)
-        c2 = demo_components("earth", cork=True)
+        c1 = demo_components("earth", cork=True, wrap_steppers=True)
+        c2 = demo_components("earth", cork=True, wrap_steppers=True)
         s1 = _gcm_state("earth", c1, nx=31, ny=16, nz=10, with_ocean=True)
         s2 = _gcm_state("earth", c2, nx=31, ny=16, nz=10, with_ocean=True)
 
@@ -380,3 +421,11 @@ def test_gfs_tendency_plans_use_tendency_units():
     sample = np.full((n_lev, n_lat, n_lon), 2.0)
     np.testing.assert_allclose(tend_plans["passive_tracer"].apply(sample), sample)
     np.testing.assert_allclose(tend_plans["eastward_wind"].apply(sample), sample)
+
+
+def test_old_gfs_dynamical_core_is_refused_by_name(monkeypatch):
+    import gfs_dynamical_core
+
+    monkeypatch.setattr(gfs_dynamical_core, "__version__", "0.3.5")
+    with pytest.raises(ImportError, match=r"gfs_dynamical_core >= 0\.3\.6.*0\.3\.5"):
+        climt.build_gcm({}, timestep=timedelta(minutes=30), backend="jax")

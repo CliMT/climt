@@ -118,21 +118,19 @@ def test_update_frequency_runs_every_k_steps():
     assert float(model.state["count_diag"].item()) == 3.0
 
 
-def test_update_frequency_in_steppers_and_diagnostics():
+def test_update_frequency_in_diagnostics():
+    # A bare Stepper under UpdateFrequencyWrapper is refused
+    # (test_update_frequency_around_a_bare_stepper_is_refused).
     d = CountingDiagnostic()
-    s = CountingStepper()
     state = _simple_state(d)
     model = climt.build_column_model(
         state,
         timestep=timedelta(minutes=10),
         diagnostic_components=[sympl.UpdateFrequencyWrapper(d, timedelta(minutes=30))],
-        steppers=[sympl.UpdateFrequencyWrapper(s, timedelta(minutes=20))],
     )
     model.run(7)
-    # 7 steps: 0..6 -> diag on 0, 3, 6 (3 calls); stepper on 0, 2, 4, 6 (4 calls)
+    # 7 steps: 0..6 -> diag on 0, 3, 6 (3 calls)
     assert d.calls == 3
-    assert s.calls == 4
-    assert float(model.state["step_count"].item()) == 4.0
 
 
 def test_time_differencing_enters_the_adams_bashforth_history():
@@ -304,3 +302,16 @@ def test_time_differenced_output_not_in_inputs_uses_state_value():
     model.run(2)
     expected = sympl_loop(state, kwargs, timestep, 2)
     _assert_state_matches(model, expected, rtol=1e-12, atol=0)
+
+
+def test_update_frequency_around_a_bare_stepper_is_refused():
+    # On the steps it skips, the wrapper would write the cached outputs back and
+    # reset the state to its value at the last update (sympl does the same).
+    stp = CountingStepper()
+    state = _simple_state(CountingTendency())
+    with pytest.raises(CompileError, match="UpdateFrequencyWrapper around CountingStepper"):
+        climt.build_column_model(
+            state,
+            timestep=timedelta(minutes=10),
+            steppers=[sympl.UpdateFrequencyWrapper(stp, timedelta(hours=1))],
+        )

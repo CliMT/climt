@@ -96,7 +96,25 @@ def _check_duplicate_diagnostics(all_entries):
             producer[name] = entry
 
 
-def _collect_initial_raw(all_entries, state):
+def _state_field_raw(state, name, backend):
+    """``state[name]`` as a C-ordered array in its own units and dims, with its spec."""
+    value = state[name]
+    dims = tuple(backend.get_dims(value))
+    shape = tuple(backend.get_shape(value))
+    units = getattr(value, "attrs", {}).get("units", "")
+    array = np.array(
+        backend.get_array(value, name, units, list(dims), dict(zip(dims, shape))),
+        order="C",
+    )
+    return array, ArraySpec(units=units, dims=dims, shape=shape)
+
+
+def _collect_initial_raw(all_entries, state, extra_names=()):
+    """Raw arrays and specs of every field the components read or write.
+
+    ``extra_names`` are state fields no component reads but the caller needs
+    (``build_gcm``'s dynamical-core fields), taken in the state's own units.
+    """
     specs = {}
     raw = {}
     backend = sympl.get_backend()
@@ -106,6 +124,9 @@ def _collect_initial_raw(all_entries, state):
             if name not in raw:
                 raw[name] = array
                 specs[name] = c.inputs[name]
+    for name in extra_names:
+        if name not in raw:
+            raw[name], specs[name] = _state_field_raw(state, name, backend)
     for entry in all_entries:
         c = entry.compiled
         if entry.time_differenced:
@@ -226,8 +247,10 @@ def build_column_model(state, *, timestep, tendency_components=(), diagnostic_co
         ``PARALLEL_MIN_COLUMNS`` columns, else ``numba.config.NUMBA_NUM_THREADS``.
         Ignored without numba or under JAX.
     surface : CoupledSurface, optional
-        List-form ``CoupledSurface([Surface(...)])`` called after steppers and
-        the prescribed reset, before time advances.
+        List-form ``CoupledSurface([Surface(...)])``, run after the steppers and
+        the prescribed reset. The sympl loop calls the surface after advancing
+        the time; the builders call it before, but count its coupling
+        boundaries from the end of the step, so both step it on the same calls.
     backend : {"numba", "jax"}, optional
         Default ``"numba"``. Passing ``"jax"`` lazily imports
         ``climt._core.column_model_jax`` and returns a ``JaxColumnModel``.

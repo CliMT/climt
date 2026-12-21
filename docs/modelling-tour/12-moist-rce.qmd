@@ -261,6 +261,7 @@ q_sat = soundings.saturation_specific_humidity(T, p)
 lapse, lapse_dry = lapse_rate(state), lapse_rate(dry)
 moist_rate = soundings.moist_adiabatic_lapse_rate(T, p)   # at each level's T
 p_between = np.sqrt(p_hPa[:-1] * p_hPa[1:])   # where each lapse rate lives
+P_TICKS = [1000, 500, 300, 200, 100, 50, 20, 10, 5, 2]   # hPa, on a log axis
 bottom, top = adjusted_layer(state)
 theta_mixed = theta(state)[bottom:top + 1].mean()
 # A saturated parcel from the surface, at the surface's temperature: where
@@ -287,8 +288,10 @@ ax_T.plot(T, p_hPa, "o-", color="#1864ab", lw=2, ms=4,
           label="this page: moist")
 ax_T.plot([T_surface], [ps_hPa], "o", color="#1864ab")
 ax_T.set(xlabel="temperature (K)", ylabel="pressure (hPa)",
-         ylim=(ps_hPa + 15, 0), xlim=(95, 295),
+         yscale="log", ylim=(ps_hPa + 15, 2), xlim=(95, 295),
          title="Temperature (dots at the ground: the surface)")
+ax_T.set_yticks(P_TICKS, [f"{p:g}" for p in P_TICKS])   # all three panels share it
+ax_T.minorticks_off()
 ax_T.legend(loc="upper right", fontsize=8)
 
 ax_G.plot(lapse_dry, p_between, "--", color="0.55", lw=1.5,
@@ -303,7 +306,7 @@ ax_G.axvline(TRANCHE_1, color="0.3", ls="--", lw=1,
              label="pages 1–6, 6.5 K/km")
 ax_G.set(xlabel="lapse rate −dT/dz (K/km)", xlim=(0, 12),
          title="Lapse rate")
-ax_G.legend(loc="center left", fontsize=7)
+ax_G.legend(loc="lower left", fontsize=7)
 
 ax_q.plot(1e3 * q, p_hPa, "o-", color="#1864ab", lw=2, ms=4,
           label="specific humidity")
@@ -701,7 +704,10 @@ ax_dT.plot(T_2x - T, p_hPa, "o-", color="#c92a2a", ms=4)
 ax_dT.plot([warming], [ps_hPa], "o", color="#c92a2a", mfc="white")
 ax_dT.axvline(0, color="0.5", lw=0.8)
 ax_dT.set(xlabel="warming (K)", ylabel="pressure (hPa)",
-          ylim=(ps_hPa + 15, 0), title="2×CO₂ minus base: temperature")
+          yscale="log", ylim=(ps_hPa + 15, 2),
+          title="2×CO₂ minus base: temperature")
+ax_dT.set_yticks(P_TICKS, [f"{p:g}" for p in P_TICKS])
+ax_dT.minorticks_off()
 ax_dq.plot(100 * (q_2x[wet] / q[wet] - 1), p_hPa[wet], "o-", color="#1864ab",
            ms=4)
 ax_dq.set(xlabel="change in specific humidity (%)",

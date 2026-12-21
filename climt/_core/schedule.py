@@ -225,6 +225,13 @@ def translate(components, kind_group, state, timestep_seconds, seen_counts=None)
                     inner_name, compiled.kind
                 )
             )
+        if every > 1 and compiled.kind == "stepper" and not time_differenced:
+            raise CompileError(
+                "UpdateFrequencyWrapper around {} (a Stepper) is not supported: on the "
+                "steps it skips it would write the cached outputs back and reset the "
+                "state to its value at the last update; wrap the Stepper in "
+                "TimeDifferencingWrapper first".format(inner_name)
+            )
         if time_differenced or as_tendency or compiled.kind == "implicit":
             kind = "tendency"
         else:
