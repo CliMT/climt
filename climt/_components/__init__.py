@@ -23,7 +23,7 @@ from .sea_ice_itd import ThicknessDistributionSeaIce, initial_sea_ice_state  # n
 from .second_best import SecondBEST
 from .simple_boundary_layer import FriersonDrag, SimpleBoundaryLayer
 from .stable_boundary_layer import LouisDrag, StableBoundaryLayer
-from .simple_physics import SimplePhysics
+from .simple_physics import ReedJablonowskiDrag, SimplePhysics
 from .slab_surface import SlabSurface
 from .soil_properties import SoilProperties
 from .codron_ocean import CodronOcean
@@ -47,6 +47,7 @@ __all__ = (
     HeldSuarez,
     GridScaleCondensation,
     BergerSolarInsolation,
+    ReedJablonowskiDrag,
     SimplePhysics,
     RRTMGLongwave,
     RRTMGShortwave,

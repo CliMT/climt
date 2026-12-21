@@ -31,10 +31,6 @@ class SimplePhysicsParams(NamedTuple):
     density_of_liquid_water: float                 # kg m-3
     top_of_boundary_layer: float                   # Pa
     boundary_layer_influence_height: float         # Pa
-    drag_coefficient_heat_fluxes: float
-    base_momentum_drag_coefficient: float
-    wind_dependent_momentum_drag_coefficient: float
-    maximum_momentum_drag_coefficient: float
     # Reference point of the saturation curve e_s = e0 exp[-(L/R_v)(1/T - 1/T0)]
     # (the Fortran's T0 and E0, for water); the condensible's otherwise.
     saturation_reference_temperature: float = 273.16   # K
@@ -62,7 +58,7 @@ _SST_TC = 302.15       # SST for the tropical cyclone test (K)
 # Latitude arrives in degrees; the conversion is not in the Fortran, so it
 # uses the exact float64 pi (as numpy.deg2rad does).
 _DEG_TO_RAD = np.pi / 180.0
-_V20 = 20.0            # wind speed above which Cd = Cm (m s-1)
+_V20 = 20.0            # wind speed above which Cd = Cm (m s-1), shared with drag.py
 _P0 = 100000.0         # reference pressure for potential temperature (Pa)
 _T00 = 288.0           # moist baroclinic wave: mean surface T (K)
 _U0 = 35.0             # moist baroclinic wave: zonal wind constant (m s-1)
@@ -85,7 +81,7 @@ _EPS_FACTOR = float(_f32(0.378))
 _NWORK = 14
 
 
-def _simple_physics_columns(u, v, t, q, p, p_int, ps, ts, qs, lat, dt,
+def _simple_physics_columns(u, v, t, q, p, p_int, ps, ts, qs, lat, c_h, c_m, dt,
                             params, flags):
     nlev, ncol = t.shape
     kb = nlev - 1   # lowest full level, Fortran pver
@@ -109,10 +105,8 @@ def _simple_physics_columns(u, v, t, q, p, p_int, ps, ts, qs, lat, dt,
         rhow = params.density_of_liquid_water[i]
         pbltop = params.top_of_boundary_layer[i]
         pblconst = params.boundary_layer_influence_height[i]
-        c_flux = params.drag_coefficient_heat_fluxes[i]
-        cd0 = params.base_momentum_drag_coefficient[i]
-        cd1 = params.wind_dependent_momentum_drag_coefficient[i]
-        cm = params.maximum_momentum_drag_coefficient[i]
+        c_flux = c_h[i]
+        cd = c_m[i]
         epsilo = rair / rh2o
         zvir = (rh2o / rair) - 1.0
         t0_sat = params.saturation_reference_temperature[i]
@@ -194,12 +188,7 @@ def _simple_physics_columns(u, v, t, q, p, p_int, ps, ts, qs, lat, dt,
         if flags.surface_fluxes:
             wind = np.sqrt(uc[kb] ** 2 + vc[kb] ** 2)
             ke[ks] = c_flux * wind * za
-            if wind < _V20:
-                cd = cd0 + cd1 * wind
-                km[ks] = cd * wind * za
-            else:
-                cd = cm
-                km[ks] = cm * wind * za
+            km[ks] = cd * wind * za
             for k in range(nlev):
                 if pint[k] >= pbltop:
                     km[k] = km[ks]
@@ -288,8 +277,8 @@ else:
     _simple_physics_parallel = _simple_physics_columns
 
 
-def simple_physics_kernel(u, v, t, q, p, p_int, ps, ts, qs, lat, dt, params,
-                          flags):
+def simple_physics_kernel(u, v, t, q, p, p_int, ps, ts, qs, lat, c_h, c_m, dt,
+                          params, flags):
     """Advance one timestep of the simple physics.
 
     Args:
@@ -300,6 +289,8 @@ def simple_physics_kernel(u, v, t, q, p, p_int, ps, ts, qs, lat, dt, params,
         ps, ts, qs, lat: Arrays of shape (ncol,): surface air pressure (Pa),
             surface temperature (K), surface specific humidity (kg kg-1) and
             latitude (degrees_north).
+        c_h, c_m: Arrays of shape (ncol,): surface drag coefficients for heat
+            and momentum (dimensionless).
         dt (float): Timestep (s).
         params (SimplePhysicsParams): Fields are arrays of shape (ncol,);
             see :func:`climt._core.parameters.per_column`.
@@ -314,6 +305,6 @@ def simple_physics_kernel(u, v, t, q, p, p_int, ps, ts, qs, lat, dt, params,
     """
     if t.shape[1] >= PARALLEL_MIN_COLUMNS:
         return _simple_physics_parallel(u, v, t, q, p, p_int, ps, ts, qs, lat,
-                                        float(dt), params, flags)
+                                        c_h, c_m, float(dt), params, flags)
     return _simple_physics_serial(u, v, t, q, p, p_int, ps, ts, qs, lat,
-                                  float(dt), params, flags)
+                                  c_h, c_m, float(dt), params, flags)

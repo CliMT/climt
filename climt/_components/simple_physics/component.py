@@ -1,9 +1,81 @@
-from ..._core import ensure_contiguous_state
+import numpy as np
 from sympl import Stepper, get_constant
 
+from ..._core import ensure_contiguous_state
 from ..._core.condensibles import get_condensible_constants
+from ..._core.diagnostic_lists import merge_diagnostic_properties, run_diagnostics
 from ..._core.parameters import per_column
+from .drag import ReedJablonowskiDrag
 from .kernel import SimplePhysicsFlags, SimplePhysicsParams, simple_physics_kernel
+
+_CH_NAME = "surface_drag_coefficient_for_heat_in_air"
+_CM_NAME = "surface_drag_coefficient_for_momentum_in_air"
+
+_OWN_INPUT_PROPERTIES = {
+    "air_temperature": {
+        "dims": ["mid_levels", "*"],
+        "units": "degK",
+    },
+    "air_pressure": {
+        "dims": ["mid_levels", "*"],
+        "units": "Pa",
+    },
+    "air_pressure_on_interface_levels": {
+        "dims": ["interface_levels", "*"],
+        "units": "Pa",
+    },
+    "surface_air_pressure": {
+        "dims": ["*"],
+        "units": "Pa",
+    },
+    "surface_temperature": {
+        "dims": ["*"],
+        "units": "degK",
+    },
+    "specific_humidity": {
+        "dims": ["mid_levels", "*"],
+        "units": "kg/kg",
+    },
+    "northward_wind": {
+        "dims": ["mid_levels", "*"],
+        "units": "m s^-1",
+    },
+    "eastward_wind": {
+        "dims": ["mid_levels", "*"],
+        "units": "m s^-1",
+    },
+    "surface_specific_humidity": {
+        "dims": ["*"],
+        "units": "kg/kg",
+    },
+    "latitude": {
+        "dims": ["*"],
+        "units": "degrees_north",
+    },
+    _CH_NAME: {
+        "dims": ["*"],
+        "units": "dimensionless",
+    },
+    _CM_NAME: {
+        "dims": ["*"],
+        "units": "dimensionless",
+    },
+}
+
+_OWN_DIAGNOSTIC_PROPERTIES = {
+    "stratiform_precipitation_rate": {
+        "dims": ["*"],
+        "units": "m s^-1",
+    },
+    "surface_upward_latent_heat_flux": {
+        "dims": ["*"],
+        "units": "W m^-2",
+    },
+    "surface_upward_sensible_heat_flux": {
+        "dims": ["*"],
+        "units": "W m^-2",
+    },
+}
 
 # Physical constants read once in __init__: params field -> units. For a
 # condensible other than water, the vapour gas constant, latent heat and
@@ -35,6 +107,14 @@ class SimplePhysics(Stepper):
     saturation reference point with the latent heat L there, at the surface
     as well as aloft (the Buck water and ice fits are water-only).
 
+    Surface drag coefficients come from ``diagnostics`` (default
+    ``[ReedJablonowskiDrag()]``). When a component in ``diagnostics`` produces
+    a drag coefficient, its output is exposed in ``diagnostic_properties``,
+    removed from ``input_properties``, and used in place of any value already
+    in ``state``. When ``diagnostics=[]``, both drag coefficients are read
+    from ``state``. The diagnostics list runs unconditionally (even when
+    ``surface_fluxes=False``) so every declared diagnostic is returned.
+
     Physical constants are read once, at construction: after changing a
     constant (``climt.set_constants_from_dict``, ``sympl.set_constant``),
     construct a new ``SimplePhysics`` for the change to take effect.
@@ -43,63 +123,8 @@ class SimplePhysics(Stepper):
 
     per_column_parameters = SimplePhysicsParams._fields
 
-    input_properties = {
-        "air_temperature": {
-            "dims": ["mid_levels", "*"],
-            "units": "degK",
-        },
-        "air_pressure": {
-            "dims": ["mid_levels", "*"],
-            "units": "Pa",
-        },
-        "air_pressure_on_interface_levels": {
-            "dims": ["interface_levels", "*"],
-            "units": "Pa",
-        },
-        "surface_air_pressure": {
-            "dims": ["*"],
-            "units": "Pa",
-        },
-        "surface_temperature": {
-            "dims": ["*"],
-            "units": "degK",
-        },
-        "specific_humidity": {
-            "dims": ["mid_levels", "*"],
-            "units": "kg/kg",
-        },
-        "northward_wind": {
-            "dims": ["mid_levels", "*"],
-            "units": "m s^-1",
-        },
-        "eastward_wind": {
-            "dims": ["mid_levels", "*"],
-            "units": "m s^-1",
-        },
-        "surface_specific_humidity": {
-            "dims": ["*"],
-            "units": "kg/kg",
-        },
-        "latitude": {
-            "dims": ["*"],
-            "units": "degrees_north",
-        },
-    }
-
-    diagnostic_properties = {
-        "stratiform_precipitation_rate": {
-            "dims": ["*"],
-            "units": "m s^-1",
-        },
-        "surface_upward_latent_heat_flux": {
-            "dims": ["*"],
-            "units": "W m^-2",
-        },
-        "surface_upward_sensible_heat_flux": {
-            "dims": ["*"],
-            "units": "W m^-2",
-        },
-    }
+    input_properties = {}       # set per instance from diagnostics
+    diagnostic_properties = {}  # set per instance from diagnostics
 
     output_properties = {
         "air_temperature": {"units": "degK"},
@@ -118,10 +143,7 @@ class SimplePhysics(Stepper):
         use_external_surface_specific_humidity=False,
         top_of_boundary_layer=85000.0,
         boundary_layer_influence_height=20000.0,
-        drag_coefficient_heat_fluxes=0.0011,
-        base_momentum_drag_coefficient=0.0007,
-        wind_dependent_momentum_drag_coefficient=0.000065,
-        maximum_momentum_drag_coefficient=0.002,
+        diagnostics=None,
         **kwargs
     ):
         """
@@ -168,22 +190,32 @@ class SimplePhysics(Stepper):
                 reduces to :math:`1/e` times the boundary layer value at
                 a pressure given by :code:`top_of_boundary_layer+boundary_layer_influence_height`.
 
-            drag_coefficient_heat_fluxes (float):
-                The wind speed independent drag coefficient for latent and sensible
-                heat fluxes.
-
-            base_momentum_drag_coefficient (float):
-                The minimum drag coefficient for winds.
-
-            wind_dependent_momentum_drag_coefficient (float):
-                The part of the momentum drag coefficient that depends on the surface wind
-                speed. The total drag coefficient is given by
-                :code:`base_momentum_drag_coefficient + wind_dependent_momentum_drag_coefficient*u_base`,
-                where :code:`u_base` is the surface wind speed.
-
-            maximum_momentum_drag_coefficient (float):
-                This drag coefficient is used for surface wind speeds exceeding :math:`20 m/s`.
+            diagnostics:
+                Optional list of ``DiagnosticComponent`` instances producing
+                surface drag coefficients (and any extra diagnostics).
+                ``None`` defaults to ``[ReedJablonowskiDrag()]``. ``[]`` reads
+                ``surface_drag_coefficient_for_heat_in_air`` and
+                ``surface_drag_coefficient_for_momentum_in_air`` from the model
+                state. Outputs from ``diagnostics`` take precedence over values
+                already in ``state``. To customize the Reed & Jablonowski drag
+                coefficients, pass a configured ``ReedJablonowskiDrag`` in
+                ``diagnostics``.
         """
+        if diagnostics is None:
+            self._diagnostics = [ReedJablonowskiDrag()]
+        else:
+            self._diagnostics = list(diagnostics)
+
+        merged_inputs, exposed_diags = merge_diagnostic_properties(
+            _OWN_INPUT_PROPERTIES, self._diagnostics
+        )
+        self.input_properties = merged_inputs
+        self._exposed_diagnostics = exposed_diags
+        self.diagnostic_properties = {
+            **_OWN_DIAGNOSTIC_PROPERTIES,
+            **exposed_diags,
+        }
+
         cc = get_condensible_constants()
         self._flags = SimplePhysicsFlags(
             water_surface_saturation=cc.is_water,
@@ -199,10 +231,6 @@ class SimplePhysics(Stepper):
         self._params = SimplePhysicsParams(
             top_of_boundary_layer=top_of_boundary_layer,
             boundary_layer_influence_height=boundary_layer_influence_height,
-            drag_coefficient_heat_fluxes=drag_coefficient_heat_fluxes,
-            base_momentum_drag_coefficient=base_momentum_drag_coefficient,
-            wind_dependent_momentum_drag_coefficient=wind_dependent_momentum_drag_coefficient,
-            maximum_momentum_drag_coefficient=maximum_momentum_drag_coefficient,
             **self._physical_constants(cc)
         )
         # (params, ncol, per_column(params, ncol)) from the last call.
@@ -257,6 +285,15 @@ class SimplePhysics(Stepper):
             * diagnostics for Simple Physics
         """
         ncol = state["air_temperature"].shape[1]
+        list_out = run_diagnostics(self._diagnostics, state)
+        c_h = np.ascontiguousarray(
+            (list_out if _CH_NAME in list_out else state)[_CH_NAME],
+            dtype=np.float64,
+        ).reshape(ncol)
+        c_m = np.ascontiguousarray(
+            (list_out if _CM_NAME in list_out else state)[_CM_NAME],
+            dtype=np.float64,
+        ).reshape(ncol)
         (
             t_out,
             u_out,
@@ -276,6 +313,8 @@ class SimplePhysics(Stepper):
             state["surface_temperature"],
             state["surface_specific_humidity"],
             state["latitude"],
+            c_h,
+            c_m,
             timestep.total_seconds(),
             self._per_column_params(ncol),
             self._flags,
@@ -292,4 +331,6 @@ class SimplePhysics(Stepper):
             "surface_upward_sensible_heat_flux": sensible_heat_flux,
             "surface_upward_latent_heat_flux": latent_heat_flux,
         }
+        for name in self._exposed_diagnostics:
+            diagnostics[name] = np.asarray(list_out[name]).reshape(ncol)
         return diagnostics, new_state
