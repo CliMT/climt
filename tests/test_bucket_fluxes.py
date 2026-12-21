@@ -24,7 +24,7 @@ LATENT_HEAT = get_constant("latent_heat_of_vaporization", "J kg^-1")
 
 def _flux_state(soil_moisture=0.12, surface_humidity=0.02):
     """A windy, warm-surfaced column with a wet enough bucket that beta == 1."""
-    comp = BucketHydrology(bulk_coefficient=BULK_COEFFICIENT)
+    comp = BucketHydrology()
     state = get_default_state([comp], grid_state=get_grid(nx=1, ny=1, nz=10))
     state["area_type"].values[:] = "land"
     state["soil_layer_thickness"].values[:] = 1.0
@@ -159,9 +159,7 @@ def test_sea_and_land_ice_have_beta_one_and_static_state(area_type):
 def test_mixed_area_type_grid_evolves_land_only_and_handles_bytes_and_str():
     """On a 3-cell grid [sea, land, land_ice] (tested as S100 bytes and U10 str),
     only the land cell changes temperature/soil moisture and applies beta < 1."""
-    comp = BucketHydrology(
-        bulk_coefficient=BULK_COEFFICIENT,
-    )
+    comp = BucketHydrology()
     state = get_default_state([comp], grid_state=get_grid(nx=3, ny=1, nz=10))
     state["soil_layer_thickness"].values[:] = 1.0
     state["northward_wind"].values[:] = 3.0

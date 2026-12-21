@@ -17,7 +17,7 @@ TURBULENT_FLUXES = ('surface_upward_sensible_heat_flux', 'surface_upward_latent_
 AIR = ('air_temperature', 'specific_humidity', 'northward_wind', 'eastward_wind', 'air_pressure')
 AIR_UNITS = ('degK', 'kg/kg', 'm s^-1', 'm s^-1', 'Pa')
 DQSAT_STEP = 0.01   # K, half-width of the centred difference of the saturation humidity
-BULK_COEFFICIENT = 0.0011
+DRAG_COEFFICIENT = 'surface_drag_coefficient_for_heat_in_air'
 
 
 class LandIceSurface(Stepper):
@@ -113,7 +113,8 @@ class LandIceSurface(Stepper):
             **({name: {'dims': ['*'], 'units': 'W m^-2 K^-1'}
                 for name in (SENSIBLE_FLUX_DERIVATIVE, LATENT_FLUX_DERIVATIVE)}
                if self._from_state else {}),
-            **({'surface_air_pressure': {'dims': ['*'], 'units': 'Pa'}} if self._implicit else {}),
+            **({'surface_air_pressure': {'dims': ['*'], 'units': 'Pa'},
+                DRAG_COEFFICIENT: {'dims': ['*'], 'units': 'dimensionless'}} if self._implicit else {}),
             'area_type': {'dims': ['*'], 'units': 'dimensionless'},
             'surface_temperature': {'dims': ['*'], 'units': 'degK'},
             'land_ice_column_temperature': {'dims': ['land_ice_levels', 'land_ice_columns'], 'units': 'degK'},
@@ -140,6 +141,7 @@ class LandIceSurface(Stepper):
         owned columns, and their derivatives with respect to it."""
         air = {name: np.asarray(state[name][0], dtype=float)[m] for name in AIR}
         surface_pressure = np.asarray(state['surface_air_pressure'], dtype=float)[m]
+        drag = np.asarray(state[DRAG_COEFFICIENT], dtype=float)[m]
         wind = lowest_level_wind_speed(air['northward_wind'], air['eastward_wind'])
         density = lowest_level_air_density(air['air_pressure'], air['air_temperature'])
         q_sat = huang_q_sat(skin, surface_pressure, self._saturation_params)
@@ -147,10 +149,10 @@ class LandIceSurface(Stepper):
                   - huang_q_sat(skin - DQSAT_STEP, surface_pressure, self._saturation_params)
                   ) / (2.0 * DQSAT_STEP)
         bulk = bulk_fluxes(wind, skin, air['air_temperature'], q_sat, air['specific_humidity'],
-                           density, bulk_coefficient=BULK_COEFFICIENT,
+                           density, bulk_coefficient=drag,
                            latent_heat=self._latent_heat)
         d_sensible, d_latent = bulk_flux_derivatives(wind, density, dq_sat,
-                                                     bulk_coefficient=BULK_COEFFICIENT,
+                                                     bulk_coefficient=drag,
                                                      latent_heat=self._latent_heat)
         return {TURBULENT_FLUXES[0]: bulk['sensible_heat_flux'],
                 TURBULENT_FLUXES[1]: bulk['latent_heat_flux'],

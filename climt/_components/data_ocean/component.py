@@ -7,8 +7,6 @@ from sympl import DiagnosticComponent
 from ._sst_interpolation import mid_month_values, interp_time
 from ..._core.surface_fluxes import bulk_fluxes, lowest_level_wind_speed
 
-_BULK_COEFFICIENT = 0.0011
-
 
 class DataOcean(DiagnosticComponent):
     """Prescribe observed SSTs on ``area_type == 'sea'`` cells (AMIP-style).
@@ -48,6 +46,8 @@ class DataOcean(DiagnosticComponent):
                 "specific_humidity": {"dims": ["*"], "units": "kg/kg"},
                 "surface_specific_humidity": {"dims": ["*"], "units": "kg/kg"},
                 "air_density": {"dims": ["*"], "units": "kg/m^3"},
+                "surface_drag_coefficient_for_heat_in_air": {
+                    "dims": ["*"], "units": "dimensionless"},
             })
             self.diagnostic_properties = dict(self.diagnostic_properties)
             self.diagnostic_properties.update({
@@ -135,7 +135,7 @@ class DataOcean(DiagnosticComponent):
                 surface_specific_humidity=np.asarray(state["surface_specific_humidity"]),
                 air_specific_humidity=np.asarray(state["specific_humidity"]),
                 air_density=np.asarray(state["air_density"]),
-                bulk_coefficient=_BULK_COEFFICIENT,
+                bulk_coefficient=np.asarray(state["surface_drag_coefficient_for_heat_in_air"]),
             )
             diagnostics["surface_upward_sensible_heat_flux"] = fluxes["sensible_heat_flux"]
             diagnostics["surface_upward_latent_heat_flux"] = fluxes["latent_heat_flux"]

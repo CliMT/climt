@@ -71,7 +71,7 @@ TURBULENT_FLUXES = (SENSIBLE, LATENT)
 CORRECTIONS = (SENSIBLE_FLUX_CORRECTION, LATENT_FLUX_CORRECTION)
 #: The fields step 2 gives each surface, with the units they are kept in.
 FLUX_UNITS = {SENSIBLE: "W m^-2", LATENT: "W m^-2", EVAPORATION: "m s^-1"}
-BULK_COEFFICIENT = 0.0011
+DRAG_COEFFICIENT = "surface_drag_coefficient_for_heat_in_air"
 #: Fields the wrapper itself writes; model fields of these names are not merged.
 _WRAPPER_FIELDS = tuple(FLUX_UNITS) + (HUMIDITY,)
 FLUX_SOURCES = ("bulk", "model", "state")
@@ -1016,7 +1016,8 @@ class _MultiSurface(object):
                 with np.errstate(invalid="ignore", over="ignore"):
                     bulk = bulk_fluxes(air["wind"], air["surface"], air["temperature"], humidity,
                                        air["humidity"], air["density"],
-                                       bulk_coefficient=BULK_COEFFICIENT)
+                                       bulk_coefficient=_canonical(
+                                           state, DRAG_COEFFICIENT, self._spec("dimensionless")))
                 values = {SENSIBLE: bulk["sensible_heat_flux"], LATENT: bulk["latent_heat_flux"],
                           EVAPORATION: bulk["evaporation_rate"]}
             elif entry.surface.fluxes == "state":

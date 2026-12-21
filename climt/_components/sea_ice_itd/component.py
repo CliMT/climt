@@ -51,11 +51,11 @@ TW17_EXPORT = 0.1 / (365.0 * 86400.0)
 
 
 def flux_derivative(t_ref, air_temperature, air_pressure, surface_pressure, wind_speed,
-                    params):
+                    drag_coefficient):
     """D = d(LW↑ + SH + LH)/dT at ``t_ref`` (W m-2 K-1).
 
     4 σ T_ref³ plus ``bulk_flux_derivatives`` of the bulk formula, with
-    ``params.bulk_coefficient`` and climt's ``latent_heat_of_condensation``
+    ``drag_coefficient`` (the state's ``surface_drag_coefficient_for_heat_in_air``) and climt's ``latent_heat_of_condensation``
     (the latent heat of the stack's bulk fluxes the ice is forced with),
     the air density of the lowest level and dq_sat/dT the ±0.01 K centred
     difference of the Huang saturation humidity at ``surface_pressure`` (as
@@ -70,7 +70,7 @@ def flux_derivative(t_ref, air_temperature, air_pressure, surface_pressure, wind
               ) / (2.0 * DQSAT_STEP)
     density = lowest_level_air_density(air_pressure, air_temperature)
     d_sensible, d_latent = bulk_flux_derivatives(
-        wind_speed, density, dq_sat, bulk_coefficient=params.bulk_coefficient,
+        wind_speed, density, dq_sat, bulk_coefficient=drag_coefficient,
         latent_heat=None)
     return 4.0 * sigma * t_ref ** 3 + d_sensible + d_latent
 
@@ -205,7 +205,7 @@ class ThicknessDistributionSeaIce(Stepper):
                 ``surface_upward_sensible_heat_flux_derivative`` and
                 ``surface_upward_latent_heat_flux_derivative`` from the state
                 (a boundary layer in ``surface_fluxes="coupled"``) instead of
-                computing them with ``bulk_coefficient``: D is then
+                computing them from ``surface_drag_coefficient_for_heat_in_air``: D is then
                 4 σ T_ref³ plus the two. It reports the corrections
                 ``surface_upward_sensible_heat_flux_correction`` and
                 ``surface_upward_latent_heat_flux_correction`` (applied minus
@@ -267,6 +267,8 @@ class ThicknessDistributionSeaIce(Stepper):
         })
         if self._frozen_snowfall:
             inputs.update({name: _horizontal("kg m^-2") for name in FROZEN_SNOWFALL_INPUTS})
+        if not self._implicit:
+            inputs["surface_drag_coefficient_for_heat_in_air"] = _horizontal("dimensionless")
         if self._implicit:
             inputs.update({SENSIBLE_FLUX_DERIVATIVE: _horizontal("W m^-2 K^-1"),
                            LATENT_FLUX_DERIVATIVE: _horizontal("W m^-2 K^-1")})
@@ -347,7 +349,8 @@ class ThicknessDistributionSeaIce(Stepper):
         else:
             longwave_derivative = None
             derivative = flux_derivative(t_ref, air_temperature, air_pressure,
-                                         surface_pressure, wind, p)
+                                         surface_pressure, wind,
+                                         columns("surface_drag_coefficient_for_heat_in_air"))
         forcing = ColumnForcing(
             sw_down=sw_down, sw_up=sw_up, lw_down=lw_down, lw_up=lw_up,
             sensible=columns(TURBULENT[0]), latent=columns(TURBULENT[1]),

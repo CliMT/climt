@@ -18,6 +18,7 @@ class BucketHydrology(Stepper):
     """
 
     input_properties = {
+        "surface_drag_coefficient_for_heat_in_air": {"dims": ["*"], "units": "dimensionless"},
         "downwelling_longwave_flux_in_air": {
             "dims": ["*", "interface_levels"],
             "units": "W m^-2",
@@ -128,7 +129,6 @@ class BucketHydrology(Stepper):
         num_layers=1,
         soil_moisture_max=0.15,
         beta_parameter=0.75,
-        bulk_coefficient=0.0011,
         deep_soil_moisture_max=0.50,
         moisture_diffusion_timescale=None,
         deep_layer_thickness_ratio=10.0,
@@ -145,9 +145,6 @@ class BucketHydrology(Stepper):
             The maximum moisture that can be held by the surface_temperature
         beta_parameter:
             A constant value that is used in the beta_factor calculation.
-        bulk_coefficient:
-            The bulk transfer coefficient that is used to calculate
-            maximum evaporation rate and sensible heat flux
         deep_soil_moisture_max:
             The maximum moisture that can be held by the deep soil layer
             (used only when ``num_layers=2``).
@@ -168,7 +165,6 @@ class BucketHydrology(Stepper):
         self._num_layers = num_layers
         self._smax = soil_moisture_max
         self._g = beta_parameter
-        self._c = bulk_coefficient
         # The condensible's latent heat, the one the atmosphere's moisture
         # budget uses, so the water leaving the soil is the water it receives.
         self._l = get_constant("latent_heat_of_vaporization", "J kg^-1")
@@ -278,7 +274,7 @@ class BucketHydrology(Stepper):
             state["surface_specific_humidity"],
             state["specific_humidity"][0],
             air_density,
-            bulk_coefficient=self._c,
+            bulk_coefficient=state["surface_drag_coefficient_for_heat_in_air"],
             latent_heat=self._l,
             beta=beta_factor,
         )

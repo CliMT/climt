@@ -71,6 +71,13 @@ Unreleased
   ``SecondBEST``, and constant-drag surfaces: ``bulk_coefficient`` no longer
   has a default in ``bulk_fluxes`` / ``bulk_flux_derivatives``, and
   ``bulk_stress`` and ``bulk_conductance`` were added.
+* **Removed** — ``bulk_coefficient`` keyword of ``BucketHydrology``, the
+  ``bulk_coefficient`` field of ``SeaIceParameters``, and the fixed 0.0011 of
+  ``DataOcean(compute_fluxes=True)``, ``LandIceSurface(implicit_fluxes=True)`` and
+  ``CoupledSurface``'s bulk fluxes. They now read
+  ``surface_drag_coefficient_for_heat_in_air`` from the state (registry default
+  0.0011, so no result moves); it is a new input of each. ``flux_derivative`` in
+  ``climt._components.sea_ice_itd`` takes the drag coefficient in place of ``params``.
 * **Changed** — Registry defaults in ``climt/_core/initialization.py``:
   ``surface_roughness_length`` units ``"dimensionless"`` -> ``"m"`` and default
   ``0.0002`` -> ``3.21e-5``; ``surface_drag_coefficient_for_heat_in_air`` and

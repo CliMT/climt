@@ -150,7 +150,7 @@ them twice. Use `surface_fluxes=None` in that case.
 ## Two caveats in `'external'` mode
 **Inconsistent exchange coefficients.** The surface component computed its
 fluxes with its own drag coefficient — `BucketHydrology` uses
-`bulk_coefficient=0.0011` — which differs from this component's Monin–Obukhov
+the state's `surface_drag_coefficient_for_heat_in_air` (default 0.0011) — which differs from this component's Monin–Obukhov
 $C$. That inconsistency is inherent to the modular split and is not reconciled.
 
 **A one-step lag inside a dynamical core.** `sympl`'s component composite calls

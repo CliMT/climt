@@ -112,6 +112,7 @@ def _state():
         "stratiform_precipitation_rate": _h([1e-8] * 4, "m s^-1"),
         "surface_downward_eastward_stress": _h([0.1] * 4, "N m^-2"),
         "surface_downward_northward_stress": _h([0.02] * 4, "N m^-2"),
+        "surface_drag_coefficient_for_heat_in_air": _h([0.0011] * 4, "dimensionless"),
     }
     surface = {RAD[0]: np.full(4, sw_down), RAD[1]: sw_down * albedo,
                RAD[2]: np.full(4, 180.0), RAD[3]: SIGMA * t_sfc ** 4}
@@ -190,11 +191,11 @@ def test_flux_derivative_matches_finite_difference():
 
     def upward(ts):
         bulk = bulk_fluxes(wind, ts, air_t, huang_q_sat(ts, p_s, sat), q_air, density,
-                           bulk_coefficient=P.bulk_coefficient)   # the stack's latent heat
+                           bulk_coefficient=0.0011)   # the stack's latent heat
         return SIGMA * ts ** 4 + bulk["sensible_heat_flux"] + bulk["latent_heat_flux"]
 
     centred = (upward(t + 0.01) - upward(t - 0.01)) / 0.02
-    d = flux_derivative(t, air_t, air_p, p_s, wind, P)
+    d = flux_derivative(t, air_t, air_p, p_s, wind, 0.0011)
     np.testing.assert_allclose(d, centred, rtol=0.05)
     assert np.all(d > 4 * SIGMA * t ** 3)
 

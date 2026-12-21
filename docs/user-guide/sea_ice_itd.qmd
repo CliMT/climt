@@ -439,9 +439,10 @@ Snow on sea ice is a wind-packed snowpack, so it has its own two constants
 registry's fresh snow (`density_of_solid_phase_as_snow`, 100 kg m⁻³, and
 `thermal_conductivity_of_solid_phase_as_snow`, 0.2 W m⁻¹ K⁻¹) that `LandIceSurface` uses.
 
+The drag coefficient in $D$ is not a parameter: it is read from the state's `surface_drag_coefficient_for_heat_in_air` (the latent part of $D$ uses climt's `latent_heat_of_condensation`, as the fluxes the ice is given).
+
 | scheme parameter | default | source |
 |---|---|---|
-| `bulk_coefficient` | 0.0011 | the stack's bulk formula (for $D$, whose latent part uses climt's `latent_heat_of_condensation`, as the fluxes the ice is given) |
 | `thickness_diffusivity` ($k_2$) | 5.625 × 10⁻⁸ m² s⁻¹ | @toppaladoddi2023, $t_R = 10^6$ s |
 | `frazil_thickness` ($h_{new}$) | 0.10 m | @toppaladoddi2023 ($H_c$) |
 | `ice_ocean_heat_transfer` ($c$) | 0.0057 | Generic-PCM |

@@ -142,6 +142,7 @@ climt.DataOcean(sst_dataset, sst_variable="tos",
 | `air_temperature` | `[*]` | `degK` |
 | `specific_humidity`, `surface_specific_humidity` | `[*]` | `kg/kg` |
 | `air_density` | `[*]` | `kg/m^3` |
+| `surface_drag_coefficient_for_heat_in_air` | `[*]` | `dimensionless` |
 
 ### Diagnostics
 

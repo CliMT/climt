@@ -32,7 +32,6 @@ class SeaIceParameters:
                                          "W m^-1 K^-1")
     latent_heat_of_fusion: float = _registry("latent_heat_of_fusion", "J kg^-1")
     # Scheme parameters.
-    bulk_coefficient: float = 0.0011
     thickness_diffusivity: float = 5.625e-8       # m2 s-1
     frazil_thickness: float = 0.10                # m
     ice_ocean_heat_transfer: float = 0.0057
