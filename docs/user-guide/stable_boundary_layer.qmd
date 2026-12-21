@@ -258,10 +258,13 @@ there is not established by this test.
 | `louis_c_star_momentum`, `louis_c_star_heat` | 7.4, 5.3 | Louis eq. 20 |
 | `neutral_drag_ratio` ($R$) | 0.74 | Louis |
 | `asymptotic_mixing_length` ($\lambda$) | 100 m | Blackadar; Louis |
-| `roughness_length` ($z_0$) | 3.21 × 10⁻⁵ m | as `SimpleBoundaryLayer` |
 | `gustiness` ($w_g$) | 1 m s⁻¹ | keeps calm-air exchange finite; added in quadrature |
 | `minimum_shear` ($s_{\min}$) | 10⁻³ s⁻¹ | gives $K \approx 0.1$ m² s⁻¹ in Earth's free troposphere ($N = 0.01$ s⁻¹); $3\times10^{-3}$ gives about 1 m² s⁻¹ and a 4 K warmer night-side surface in the test |
 | `diffuse` | `'dry_static_energy'` | as `SimpleBoundaryLayer` |
+| `diagnostics` | `None` | defaults to `[LouisDrag(...)]` built with this component's Louis constants and `gustiness`; pass `diagnostics=[]` to read drag coefficients from `state` |
+
+The roughness length $z_0$ is no longer a constructor keyword: it is read from
+`state["surface_roughness_length"]` (registry default `3.21e-5` m).
 
 The smaller shear floor is the default because background mixing erodes
 inversions that the resolved flow builds. Raise it where a night-side surface is
@@ -269,6 +272,28 @@ too cold compared with a reference. Gravity, $R_d$, $c_p$, von Kármán's consta
 the reference pressure and the condensible's latent heat and gas constant come
 from the constants registry, so the scheme runs on any planet profile (the tests
 include Titan).
+
+### Surface drag (`diagnostics=`)
+
+Surface drag coefficients (`surface_drag_coefficient_for_momentum_in_air`,
+`surface_drag_coefficient_for_heat_in_air`) come from the `diagnostics` list,
+which defaults to `[LouisDrag(...)]` constructed with this component's
+constants. Any drag coefficient produced by `diagnostics` is exposed in
+`diagnostic_properties`, removed from `input_properties`, and used in place of
+any value already in `state`. When `diagnostics=[]`, both drag coefficients are
+read from `state`. When passing a custom `diagnostics` list, pass any
+non-default `gustiness` or Louis constants to both `StableBoundaryLayer` and
+[`LouisDrag`](../api/LouisDrag.qmd).
+
+::: {.callout-warning}
+## Two writers of drag coefficients
+When two components in one run report
+`surface_drag_coefficient_for_momentum_in_air` and
+`surface_drag_coefficient_for_heat_in_air` (for example, `StableBoundaryLayer`
+with `LouisDrag` and `SecondBEST` with `SurfaceLayerDrag`), `state.update` keeps
+whichever ran last, while each component always uses its own `diagnostics=`
+list's drag. See [Drag laws](component_manual.qmd#drag-laws).
+:::
 
 ### Changes from Shijil's original code
 

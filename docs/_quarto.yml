@@ -191,6 +191,13 @@ quartodoc:
         - LandIceSurface
         - MonthlyClimatology
         - SurfaceLayerDiagnostics
+        - SoilProperties
+        - BareSoilAlbedo
+        - MonthlyAlbedo
+        - SurfaceLayerDrag
+        - LouisDrag
+        - FriersonDrag
+        - ReedJablonowskiDrag
         - IceSheet
         - BucketHydrology
     - title: "Solar & insolation"

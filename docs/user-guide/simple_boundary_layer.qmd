@@ -208,10 +208,10 @@ round-off.
 
 | Kind | Quantities |
 |------|------------|
-| Inputs | `air_temperature`, `specific_humidity`, `air_pressure`, `air_pressure_on_interface_levels`, `northward_wind`, `eastward_wind`, `surface_air_pressure`, `surface_temperature`, `surface_specific_humidity` |
+| Inputs | `air_temperature`, `specific_humidity`, `air_pressure`, `air_pressure_on_interface_levels`, `northward_wind`, `eastward_wind`, `surface_air_pressure`, `surface_temperature`, `surface_specific_humidity`, `surface_roughness_length` |
 | Inputs (`'external'` only) | `surface_upward_sensible_heat_flux`, `surface_upward_latent_heat_flux` |
 | Outputs | `air_temperature`, `specific_humidity`, `northward_wind`, `eastward_wind` |
-| Diagnostics | `surface_downward_northward_stress`, `surface_downward_eastward_stress`, `boundary_layer_height` |
+| Diagnostics | `surface_downward_northward_stress`, `surface_downward_eastward_stress`, `boundary_layer_height`, `surface_drag_coefficient_for_momentum_in_air`, `surface_drag_coefficient_for_heat_in_air` (default `diagnostics`) |
 | Diagnostics (`'bulk'` only) | `surface_upward_sensible_heat_flux`, `surface_upward_latent_heat_flux` |
 
 ## Parameters
@@ -219,13 +219,39 @@ round-off.
 | Parameter | Default | Meaning |
 |-----------|---------|---------|
 | `surface_fluxes` | `'bulk'` | `'bulk'`, `'external'` or `None` — see [Surface fluxes](#surface-fluxes) |
-| `roughness_length` | `3.21e-5` m | surface roughness length $z_0$ |
 | `specific_fraction` | `0.1` | surface-layer fraction $f_b$ of the boundary-layer depth |
 | `reference_pressure` | `100000` Pa | reference pressure $P_0$ for potential temperature |
 | `critical_richardson_number` | `1` | critical Richardson number $Ri_c$ |
 | `diffuse` | `'dry_static_energy'` | the heat variable diffused: `'dry_static_energy'` or `'temperature'` — see [What is diffused](#what-is-diffused) |
+| `diagnostics` | `None` | list of `DiagnosticComponent` instances; `None` defaults to `[FriersonDrag(critical_richardson_number=...)]` |
 
-The von Kármán constant $k$ is the registered constant `von_karman_constant` (0.4), not a parameter.
+The roughness length $z_0$ is no longer a constructor keyword: it is read from
+`state["surface_roughness_length"]` (registry default `3.21e-5` m). The von
+Kármán constant $k$ is the registered constant `von_karman_constant` (0.4), not
+a parameter.
+
+### Surface drag (`diagnostics=`)
+
+Surface drag coefficients come from the `diagnostics` list, which defaults to
+[`[FriersonDrag(critical_richardson_number=...)]`](../api/FriersonDrag.qmd). Any
+drag coefficient (or `surface_roughness_length`) produced by `diagnostics` is
+exposed in `diagnostic_properties`, removed from `input_properties`, and used in
+place of any value already in `state`. When `diagnostics=[]`, both drag
+coefficients are read from `state`. `surface_roughness_length` remains an input
+of `SimpleBoundaryLayer` unless supplied by `diagnostics`, because the
+surface-layer diffusivity still uses $\ln(z/z_0)$. When passing a custom
+`diagnostics` list, pass any non-default `critical_richardson_number` to both
+`SimpleBoundaryLayer` and `FriersonDrag`.
+
+::: {.callout-warning}
+## Two writers of drag coefficients
+When two components in one run report
+`surface_drag_coefficient_for_momentum_in_air` and
+`surface_drag_coefficient_for_heat_in_air` (for example, a boundary layer with
+`LouisDrag` or `FriersonDrag` and `SecondBEST` with `SurfaceLayerDrag`),
+`state.update` keeps whichever ran last, while each component always uses its
+own `diagnostics=` list's drag. See [Drag laws](component_manual.qmd#drag-laws).
+:::
 
 ## Usage
 

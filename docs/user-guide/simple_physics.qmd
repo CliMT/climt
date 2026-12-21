@@ -44,10 +44,7 @@ climt.SimplePhysics(simulate_cyclone=False,
                     use_external_surface_specific_humidity=False,
                     top_of_boundary_layer=85000.0,
                     boundary_layer_influence_height=20000.0,
-                    drag_coefficient_heat_fluxes=0.0011,
-                    base_momentum_drag_coefficient=0.0007,
-                    wind_dependent_momentum_drag_coefficient=0.000065,
-                    maximum_momentum_drag_coefficient=0.002)
+                    diagnostics=None)
 ```
 
 | Argument | Default | Description |
@@ -60,10 +57,26 @@ climt.SimplePhysics(simulate_cyclone=False,
 | `use_external_surface_specific_humidity` | `False` | Use `surface_specific_humidity` from the state rather than assuming saturation. |
 | `top_of_boundary_layer` | `85000.0` | Pressure (Pa) of the boundary-layer top. |
 | `boundary_layer_influence_height` | `20000.0` | Depth scale (Pa) over which boundary-layer mixing tapers. |
-| `drag_coefficient_heat_fluxes` | `0.0011` | Bulk transfer coefficient for the heat/moisture fluxes. |
-| `base_momentum_drag_coefficient` | `0.0007` | Constant term of the momentum drag coefficient. |
-| `wind_dependent_momentum_drag_coefficient` | `0.000065` | Wind-speed-dependent term of the momentum drag. |
-| `maximum_momentum_drag_coefficient` | `0.002` | Cap on the momentum drag coefficient. |
+| `diagnostics` | `None` | List of `DiagnosticComponent` instances providing surface drag coefficients; `None` defaults to `[ReedJablonowskiDrag()]`. |
+
+### Surface drag (`diagnostics=`)
+
+Surface drag coefficients come from `diagnostics`, defaulting to
+[`ReedJablonowskiDrag`](../api/ReedJablonowskiDrag.qmd), which now holds the
+four former `SimplePhysics` drag keywords:
+`drag_coefficient_heat_fluxes=0.0011`,
+`base_momentum_drag_coefficient=0.0007`,
+`wind_dependent_momentum_drag_coefficient=6.5e-05`, and
+`maximum_momentum_drag_coefficient=0.002`. Any drag coefficient produced by
+`diagnostics` is exposed in `diagnostic_properties`, removed from
+`input_properties`, and used in place of any value already in `state`. When
+`diagnostics=[]`, both drag coefficients are read from `state`. The
+`diagnostics` list runs unconditionally (even when `surface_fluxes=False`) so
+every declared diagnostic is returned.
+
+When two components in one run report the drag coefficients, `state.update`
+keeps whichever ran last, while each component always uses its own
+`diagnostics=` list's drag; see [Drag laws](component_manual.qmd#drag-laws).
 
 ## State
 
@@ -79,6 +92,7 @@ climt.SimplePhysics(simulate_cyclone=False,
 | out | `air_temperature`, `specific_humidity`, `northward_wind`, `eastward_wind` | `[mid_levels, *]` | as above |
 | diag | `stratiform_precipitation_rate` | `[*]` | `m s^-1` |
 | diag | `surface_upward_latent_heat_flux`, `surface_upward_sensible_heat_flux` | `[*]` | `W m^-2` |
+| diag | `surface_drag_coefficient_for_heat_in_air`, `surface_drag_coefficient_for_momentum_in_air` | `[*]` | `dimensionless` (default `diagnostics`) |
 
 ## Example
 

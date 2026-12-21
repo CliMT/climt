@@ -5,6 +5,74 @@ History
 Unreleased
 ----------
 
+* **Added** — Seven standalone land-property, albedo, and surface-drag
+  ``DiagnosticComponent`` classes (all exported from ``climt``):
+  ``SoilProperties`` (maps CF ``soil_type`` ``"clay"``/``"sand"`` to eight SI
+  bare-soil fields including ``surface_roughness_length``),
+  ``BareSoilAlbedo`` (BEST visible and near-infrared direct/diffuse albedos),
+  ``MonthlyAlbedo`` (prescribes the four direct/diffuse visible and
+  near-infrared albedos from a monthly climatology via ``MonthlyClimatology``),
+  ``SurfaceLayerDrag`` (BEST drag), ``LouisDrag`` (Louis 1979 drag, NumPy and
+  JAX), ``FriersonDrag`` (Frierson et al. 2006 drag), and
+  ``ReedJablonowskiDrag`` (Reed and Jablonowski 2012 drag). Documented in
+  ``docs/api/`` and under "Drag laws" in ``docs/user-guide/component_manual.qmd``.
+* **Changed** — ``SecondBEST``, ``StableBoundaryLayer``,
+  ``SimpleBoundaryLayer``, ``SimplePhysics``, and ``SurfaceLayerDiagnostics``
+  now accept a ``diagnostics=`` list of ``DiagnosticComponent`` instances
+  (via ``climt._core.diagnostic_lists``). Defaults:
+  ``SecondBEST`` runs ``[SoilProperties(), SurfaceLayerDrag(minimum_wind_speed=...), BareSoilAlbedo()]``;
+  ``StableBoundaryLayer`` runs ``[LouisDrag(...)]``;
+  ``SimpleBoundaryLayer`` runs ``[FriersonDrag(...)]``;
+  ``SimplePhysics`` runs ``[ReedJablonowskiDrag()]`` (unconditionally, even
+  when ``surface_fluxes=False``);
+  ``SurfaceLayerDiagnostics`` runs ``[SurfaceLayerDrag(minimum_wind_speed=...)]``.
+  Any entry produced by ``diagnostics`` is exposed in
+  ``diagnostic_properties``, removed from ``input_properties``, and used in
+  place of ``state``; passing ``diagnostics=[]`` reads drag (or soil) fields
+  from ``state``. When two components both report drag coefficients,
+  ``state.update`` keeps whichever ran last while each component uses its own
+  ``diagnostics`` list.
+* **Changed** — Moved keywords: ``roughness_length`` was removed from
+  ``StableBoundaryLayer``, ``SimpleBoundaryLayer``, and
+  ``SurfaceLayerDiagnostics`` (all now read ``state["surface_roughness_length"]``);
+  ``drag_coefficient_heat_fluxes``, ``base_momentum_drag_coefficient``,
+  ``wind_dependent_momentum_drag_coefficient``, and
+  ``maximum_momentum_drag_coefficient`` moved from ``SimplePhysics`` to
+  ``ReedJablonowskiDrag``.
+* **Removed** — ``SecondBEST`` removed its ``soil_type``, ``num_soil_layers``,
+  ``soil_properties``, ``albedo``, ``surface_layer``, ``fluxes``, and
+  ``subsurface`` keywords and the ``climt._components.second_best.processes``
+  subpackage. Its four screen-level diagnostics (``air_temperature_at_2m``,
+  ``specific_humidity_at_2m``, ``eastward_wind_at_10m``,
+  ``northward_wind_at_10m``) were dropped and are now owned by
+  ``SurfaceLayerDiagnostics`` (where ``specific_humidity_at_2m`` interpolates
+  from ``surface_specific_humidity`` without the evaporative ``beta``
+  correction over dry soil).
+* **Changed** — ``climt._core.surface_fluxes`` is now the single bulk
+  surface-flux and stress formula across boundary layers, ``SimplePhysics``,
+  ``SecondBEST``, and constant-drag surfaces: ``bulk_coefficient`` no longer
+  has a default in ``bulk_fluxes`` / ``bulk_flux_derivatives``, and
+  ``bulk_stress`` and ``bulk_conductance`` were added.
+* **Changed** — Registry defaults in ``climt/_core/initialization.py``:
+  ``surface_roughness_length`` units ``"dimensionless"`` -> ``"m"`` and default
+  ``0.0002`` -> ``3.21e-5``; ``surface_drag_coefficient_for_heat_in_air`` and
+  ``surface_drag_coefficient_for_momentum_in_air`` default
+  ``0.0012`` -> ``0.0011``.
+* **Fixed** — ``BareSoilAlbedo`` now writes all four RRTMG albedos including
+  ``surface_albedo_for_direct_near_infrared`` and
+  ``surface_albedo_for_diffuse_near_infrared`` (``2 * visible``, previously
+  left at the sea default ``0.06``). ``SecondBEST`` now owns
+  ``area_type == "land"`` only (``land_ice`` belongs to
+  ``LandIce``/``LandIceSurface``) and calls
+  ``require_liquid_condensible("SecondBEST")``.
+* **Fixed** — ``SecondBEST`` now evaluates saturation specific humidity with
+  ``huang_q_sat`` at ``surface_air_pressure`` instead of the local Bolton fit
+  at lowest-level ``air_pressure`` (matching ``LandIceSurface``). On the
+  ``TestSecondBEST`` column cache (one 10 s step):
+  ``surface_upward_latent_heat_flux`` ``14.8436 -> 15.0289 W m^-2``
+  (``+0.185 W m^-2``), evaporation ``0.5130 -> 0.5194 mm day^-1``
+  (``+0.0064 mm day^-1``), and ``surface_temperature``
+  ``285.0007135 -> 285.0007121 K`` (``-1.39e-6 K``).
 * **Added** — ``climt.io``, output plans: one declaration of what a run
   writes, used unchanged by the numba ``ColumnModel``, ``JaxColumnModel``,
   ``JaxGCM`` and plain sympl loops. Everything is an analysis, and the store

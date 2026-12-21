@@ -26,8 +26,40 @@ Detailed documentation for specific climt components.
 - [Slab ocean and heat transport](slab_ocean.qmd) — `SlabSurface` energy balance, prescribed q-flux, and Ekman transport
 - [DataOcean](data_ocean.qmd) — Prescribed (AMIP-style) sea-surface temperatures
 - [BucketHydrology](bucket_hydrology.qmd) — One- and two-layer bucket land hydrology
-- [SecondBEST](second_best.qmd) — Modular intermediate-complexity BEST land surface model
+- [SecondBEST](second_best.qmd) — Intermediate-complexity BEST bare-soil land surface model
 
-**Idealised / intermediate physics**
+**Boundary layers & idealised physics**
 
+- [SimpleBoundaryLayer](simple_boundary_layer.qmd) — Frierson et al. (2006) boundary layer and bulk surface fluxes
+- [StableBoundaryLayer](stable_boundary_layer.qmd) — Louis (1979) boundary layer with long-tailed stability function
 - [SimplePhysics](simple_physics.qmd) — Reed & Jablonowski (2012) simple-physics package
+
+## Drag laws {#drag-laws}
+
+Surface drag coefficients (`surface_drag_coefficient_for_momentum_in_air` and
+`surface_drag_coefficient_for_heat_in_air`) are standalone
+`DiagnosticComponent` classes passed via each consumer's `diagnostics=` keyword.
+Every bulk surface flux, conductance, derivative, and stress routes through
+`climt._core.surface_fluxes`, where `bulk_coefficient` has no default.
+
+| Drag law component | Default owner(s) | Notes |
+|---|---|---|
+| [`SurfaceLayerDrag`](../api/SurfaceLayerDrag.qmd) | [`SecondBEST`](second_best.qmd), [`SurfaceLayerDiagnostics`](../api/SurfaceLayerDiagnostics.qmd) | BEST stability-dependent drag using `state["surface_roughness_length"]` |
+| [`LouisDrag`](../api/LouisDrag.qmd) | [`StableBoundaryLayer`](stable_boundary_layer.qmd) | Louis (1979) bulk drag using `state["surface_roughness_length"]` (NumPy & JAX) |
+| [`FriersonDrag`](../api/FriersonDrag.qmd) | [`SimpleBoundaryLayer`](simple_boundary_layer.qmd) | Frierson et al. (2006) drag ($C_m = C_h$) using `state["surface_roughness_length"]` |
+| [`ReedJablonowskiDrag`](../api/ReedJablonowskiDrag.qmd) | [`SimplePhysics`](simple_physics.qmd) | Holds the four Reed & Jablonowski (2012) drag keywords |
+
+Pass `diagnostics=[]` to any of these consumers to read drag coefficients from
+`state` instead of recomputing them. Companion bare-soil and albedo diagnostics
+live in [`SoilProperties`](../api/SoilProperties.qmd),
+[`BareSoilAlbedo`](../api/BareSoilAlbedo.qmd), and
+[`MonthlyAlbedo`](../api/MonthlyAlbedo.qmd).
+
+::: {.callout-warning}
+## Two writers of drag coefficients
+When two components report the drag coefficients in one run (for example, a
+boundary layer with `LouisDrag` and `SecondBEST` with `SurfaceLayerDrag`),
+`state.update` keeps whichever ran last, while each component always uses its
+own `diagnostics=` list's drag. To have a single component own the drag
+diagnostics in `state`, pass `diagnostics=[]` to the other consumer(s).
+:::

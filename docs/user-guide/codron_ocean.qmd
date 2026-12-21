@@ -311,8 +311,11 @@ state["area_type"].values[:] = "sea"
 diagnostics = surface_layer(state)
 ```
 
-`SecondBEST` produces the same diagnostic names, so do not use both in one
-model.
+`SecondBEST` no longer produces these 2 m / 10 m diagnostics;
+`SurfaceLayerDiagnostics` owns them. It reads `surface_roughness_length` from
+`state` and gets drag coefficients from `diagnostics=` (default
+`[SurfaceLayerDrag(minimum_wind_speed=...)]`; pass `diagnostics=[]` to read
+drag coefficients from `state`).
 
 ### JAX
 
