@@ -262,7 +262,16 @@ class StableBoundaryLayer(Stepper):
       ``huang_q_sat`` and ``dq_sat/dT_s`` from a centred difference of
       half-width ``DQSAT_STEP = 0.01`` K. When ``beta = 1``, corrections are
       zero, and ``surface_specific_humidity == q_sat(T_s, p_s)``, the air
-      update matches ``'bulk'`` bit for bit.
+      update matches ``'bulk'`` bit for bit. In ``'coupled'`` the layer computes
+      ``q_sat`` itself and does not use ``surface_specific_humidity`` for the
+      flux (the field is still declared as an input, and ``'bulk'`` reads it).
+    * The correction is added at every call until the surface steps again.
+      That conserves energy for a surface stepped once per call or per
+      interval, and counts it twice if the layer substeps, is wrapped in
+      ``UpdateFrequencyWrapper`` or is called more than once per surface step.
+      Under ``'coupled'`` every surface should take ``fluxes="state"``: a
+      ``"bulk"`` or ``"model"`` surface applies its own flux while the air gets
+      this layer's, a leak at the interface.
     * Diagnostics include the post-solve implicit fluxes evaluated at the old
       ``surface_temperature`` and their derivatives holding drag
       coefficients and diffusivities fixed:

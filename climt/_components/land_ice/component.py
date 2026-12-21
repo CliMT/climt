@@ -328,7 +328,8 @@ class LandIce(Stepper):
                 corrected fluxes (``LandIceSurface(implicit_fluxes=True)``
                 does). False: the fluxes are applied as given, which is
                 unstable once ``beta dz / k > 1``.
-                In state mode the state's ``evaporation_rate`` is the given value; these
+                On coupled cells nothing writes ``evaporation_rate``: take P - E from the
+                boundary layer's latent flux. These
                 components have no sublimation mass term, so neither the given latent
                 flux nor its correction is taken from the ice or snow mass; the
                 correction's water reaches the air through the boundary layer.

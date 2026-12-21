@@ -6,7 +6,11 @@ import numpy as np
 import sympl
 from sympl import Stepper, get_constant
 
-from ..._core.diagnostic_lists import merge_diagnostic_properties, run_diagnostics
+from ..._core.diagnostic_lists import (
+    LIST_SUPPLIED_QUANTITIES,
+    merge_diagnostic_properties,
+    run_diagnostics,
+)
 from ..surface_layer_diagnostics.drag import ConstantDrag
 from ..._core.surface_fluxes import (LATENT_FLUX_CORRECTION, LATENT_FLUX_DERIVATIVE,
                                      SENSIBLE_FLUX_CORRECTION, SENSIBLE_FLUX_DERIVATIVE,
@@ -221,7 +225,8 @@ class ThicknessDistributionSeaIce(Stepper):
                 D (T_ref - T̄) back, so only the longwave part
                 4 σ T_ref³ (T_ref - T̄) is charged to the ocean as
                 ``sea_ice_closure_heat_flux``; the energy residual still closes.
-                In this mode the state's ``evaporation_rate`` is the given value; the model has no
+                In this mode nothing writes ``evaporation_rate`` on coupled cells (take P - E from
+                the boundary layer's latent flux); the model has no
                 sublimation mass term, so neither the given latent flux nor its correction is taken
                 from the ice or snow mass; the correction's water reaches the air through the
                 boundary layer.
@@ -282,9 +287,13 @@ class ThicknessDistributionSeaIce(Stepper):
         if self._frozen_snowfall:
             inputs.update({name: _horizontal("kg m^-2") for name in FROZEN_SNOWFALL_INPUTS})
         self._diagnostics = [ConstantDrag()] if diagnostics is None else list(diagnostics)
+        if self._implicit and diagnostics is not None:
+            raise ValueError(
+                "ThicknessDistributionSeaIce: diagnostics= makes the drag coefficient the bulk "
+                "fluxes use; with implicit_surface_flux=True the fluxes and the drag are the "
+                "state's, so the list would be ignored")
         if not self._implicit:
             inputs["surface_drag_coefficient_for_heat_in_air"] = _horizontal("dimensionless")
-            inputs, _ = merge_diagnostic_properties(inputs, self._diagnostics)
         if self._implicit:
             inputs.update({SENSIBLE_FLUX_DERIVATIVE: _horizontal("W m^-2 K^-1"),
                            LATENT_FLUX_DERIVATIVE: _horizontal("W m^-2 K^-1")})
@@ -306,6 +315,10 @@ class ThicknessDistributionSeaIce(Stepper):
             diagnostics[LATENT_FLUX_CORRECTION] = _horizontal("W m^-2")
         if mechanics == "toppaladoddi2023":
             diagnostics[MECHANICAL_HEAT] = _horizontal("W m^-2")
+        if not self._implicit:
+            inputs, _ = merge_diagnostic_properties(
+                inputs, self._diagnostics, parent_outputs={**diagnostics, **prognostic},
+                list_supplied=LIST_SUPPLIED_QUANTITIES, parent_name="ThicknessDistributionSeaIce")
         self.input_properties = inputs
         self.output_properties = prognostic
         self.diagnostic_properties = diagnostics

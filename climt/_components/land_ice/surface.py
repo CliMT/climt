@@ -6,7 +6,11 @@ from ..._core.surface_fluxes import (LATENT_FLUX_CORRECTION, LATENT_FLUX_DERIVAT
                                      SENSIBLE_FLUX_CORRECTION, SENSIBLE_FLUX_DERIVATIVE,
                                      bulk_flux_derivatives, bulk_fluxes,
                                      lowest_level_air_density, lowest_level_wind_speed)
-from ..._core.diagnostic_lists import merge_diagnostic_properties, run_diagnostics
+from ..._core.diagnostic_lists import (
+    LIST_SUPPLIED_QUANTITIES,
+    merge_diagnostic_properties,
+    run_diagnostics,
+)
 from ..simcloud.component import SimCloud, huang_q_sat
 from ..surface_layer_diagnostics.drag import ConstantDrag
 from .component import LandIce
@@ -56,7 +60,8 @@ class LandIceSurface(Stepper):
     ``surface_upward_latent_heat_flux_correction`` (applied minus given, W m^-2, upward
     positive, ``derivative * (T_solve - T_old)``). The boundary layer adds them to the
     air. Use it as ``Surface(..., fluxes="state")``.
-    In state mode the state's ``evaporation_rate`` is the given value; these components
+    On coupled cells nothing writes ``evaporation_rate``: take P - E from the boundary
+    layer's latent flux. These components
     have no sublimation mass term, so neither the given latent flux nor its correction
     is taken from the ice or snow mass; the correction's water reaches the air through
     the boundary layer.
@@ -148,7 +153,14 @@ class LandIceSurface(Stepper):
         self._diagnostics = [ConstantDrag()] if diagnostics is None else list(diagnostics)
         if self._implicit:
             self.input_properties, _ = merge_diagnostic_properties(
-                self.input_properties, self._diagnostics)
+                self.input_properties, self._diagnostics,
+                parent_outputs=self.diagnostic_properties,
+                list_supplied=LIST_SUPPLIED_QUANTITIES, parent_name="LandIceSurface")
+        elif diagnostics is not None:
+            raise ValueError(
+                "LandIceSurface: diagnostics= makes the drag coefficient of the fluxes it "
+                "computes (implicit_fluxes=True); with implicit_fluxes={!r} the fluxes are the "
+                "state's and the list would be ignored".format(implicit_fluxes))
         super().__init__(**kwargs)
 
     def _linearised_fluxes(self, state, m, skin, list_out=None):

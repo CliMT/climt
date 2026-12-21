@@ -128,6 +128,15 @@ class SecondBEST(Stepper):
     ``SurfaceLayerDrag``: the drag coefficients are the state's. SecondBEST has
     no water store the evaporation draws on (``BucketHydrology`` does).
 
+    Standalone, outside ``CoupledSurface``, SecondBEST writes ``surface_evaporation_efficiency``
+    as 0 off land (like its other diagnostics), so next to a coupled boundary layer it
+    switches off the layer's evaporation over the sea; inside ``CoupledSurface`` the
+    wrapper keeps the state's value (1.0 by default) on cells SecondBEST does not own.
+    ``surface_evaporation_efficiency(state, timestep=None)`` gives beta without stepping;
+    ``CoupledSurface.prime`` uses it (``timestep`` is the length of the step the soil will
+    take, since beta depends on it; without it the diffusion-limited supply is dropped,
+    a lower bound).
+
     ``minimum_wind_speed`` floors the wind in SecondBEST's own flux and
     evaporation calculation, and in the default ``SurfaceLayerDrag``. It does
     not reach a ``SurfaceLayerDrag`` you pass in ``diagnostics=``: give that

@@ -9,7 +9,11 @@ from sympl import (
     restore_data_arrays_with_properties,
 )
 from ..._core.condensibles import require_liquid_condensible
-from ..._core.diagnostic_lists import merge_diagnostic_properties, run_diagnostics
+from ..._core.diagnostic_lists import (
+    LIST_SUPPLIED_QUANTITIES,
+    merge_diagnostic_properties,
+    run_diagnostics,
+)
 from ..surface_layer_diagnostics.drag import ConstantDrag
 from ..._core.surface_fluxes import (
     bulk_fluxes,
@@ -23,6 +27,11 @@ class BucketHydrology(Stepper):
     Manages surface energy and moisture balance
     This component assumes that the surface is a slab with some heat capacity and moisture holding capacity.
     Calculates the sensible and latent heat flux, takes precipitation values as input.
+
+    ``surface_evaporation_efficiency(state, timestep=None)`` gives the evaporation
+    efficiency beta (a function of the soil moisture alone) without stepping, by the
+    function the step uses; ``CoupledSurface.prime`` calls it so that a coupled boundary
+    layer's first call sees beta.
     """
 
     input_properties = {
@@ -191,7 +200,9 @@ class BucketHydrology(Stepper):
         self._warned_no_land = False
         self._diagnostics = [ConstantDrag()] if diagnostics is None else list(diagnostics)
         merged_inputs, _ = merge_diagnostic_properties(
-            dict(self.input_properties), self._diagnostics)
+            dict(self.input_properties), self._diagnostics,
+            parent_outputs={**self.diagnostic_properties, **self.output_properties},
+            list_supplied=LIST_SUPPLIED_QUANTITIES, parent_name="BucketHydrology")
         self.input_properties = merged_inputs
 
         if num_layers == 2:

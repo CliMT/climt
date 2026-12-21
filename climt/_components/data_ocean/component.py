@@ -5,7 +5,11 @@ from sympl import DiagnosticComponent
 # ``import climt`` stays scipy-free for the Pyodide/pure-wheel target
 # (see tests/test_no_scipy_import.py).
 from ._sst_interpolation import mid_month_values, interp_time
-from ..._core.diagnostic_lists import merge_diagnostic_properties, run_diagnostics
+from ..._core.diagnostic_lists import (
+    LIST_SUPPLIED_QUANTITIES,
+    merge_diagnostic_properties,
+    run_diagnostics,
+)
 from ..surface_layer_diagnostics.drag import ConstantDrag
 from ..._core.surface_fluxes import bulk_fluxes, lowest_level_wind_speed
 
@@ -60,7 +64,13 @@ class DataOcean(DiagnosticComponent):
                     "dims": ["*"], "units": "W m^-2"},
             })
             self.input_properties, _ = merge_diagnostic_properties(
-                self.input_properties, self._diagnostics)
+                self.input_properties, self._diagnostics,
+                parent_outputs=self.diagnostic_properties,
+                list_supplied=LIST_SUPPLIED_QUANTITIES, parent_name="DataOcean")
+        elif diagnostics is not None:
+            raise ValueError(
+                "DataOcean: diagnostics= makes the drag coefficient of the fluxes it computes "
+                "(compute_fluxes=True); the list would be ignored")
 
         ds = sst_dataset if isinstance(sst_dataset, xr.Dataset) else \
             xr.open_dataset(sst_dataset, engine="scipy")

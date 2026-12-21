@@ -46,6 +46,7 @@ import sympl
 from sympl import DiagnosticComponent, ImplicitTendencyComponent, Stepper, TendencyComponent
 
 from .._core.column_model import build_column_model
+from .._core.diagnostic_lists import LIST_SUPPLIED_QUANTITIES, merge_diagnostic_properties
 from .._core.surface_fluxes import (LATENT_FLUX_CORRECTION, SENSIBLE_FLUX_CORRECTION,
                                     bulk_fluxes, lowest_level_air_density,
                                     lowest_level_wind_speed)
@@ -689,6 +690,15 @@ class _MultiSurface(object):
         #: outputs are used and not returned, as the state may carry another component's.
         self._drag_diagnostics = ([ConstantDrag()] if diagnostics is None
                                   else list(diagnostics))
+        # The same property check the list parents make: units and dims agree, no member
+        # writes a field the wrapper returns itself or an input other than the drag.
+        merge_diagnostic_properties(
+            {DRAG_COEFFICIENT: {"dims": ["*"], "units": "dimensionless"}},
+            self._drag_diagnostics,
+            parent_outputs={name: {} for name in (
+                TEMPERATURE, HUMIDITY, SENSIBLE, LATENT, EVAPORATION, EVAPORATION_EFFICIENCY)
+                + CORRECTIONS},
+            list_supplied=LIST_SUPPLIED_QUANTITIES, parent_name="CoupledSurface")
         self._humidity = SurfaceSpecificHumidity()
         self._area_dims = None
         self._area_shape = None
@@ -1065,6 +1075,11 @@ class _MultiSurface(object):
                 drag = dict(state)
                 for component in self._drag_diagnostics:
                     drag.update(component(drag))
+                if DRAG_COEFFICIENT not in drag:
+                    raise ValueError(
+                        "CoupledSurface: surface {!r} takes the bulk fluxes, which need {}; the "
+                        "state has none and diagnostics=[] makes none".format(
+                            entry.name, DRAG_COEFFICIENT))
                 # Cells off this surface may hold anything (NaN on land): masked below.
                 with np.errstate(invalid="ignore", over="ignore"):
                     bulk = bulk_fluxes(air["wind"], air["surface"], air["temperature"], humidity,
