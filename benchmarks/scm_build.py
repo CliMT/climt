@@ -72,7 +72,7 @@ def make_column(convection, ncol=None):
     values = {
         "air_temperature": 270., "surface_albedo_for_direct_shortwave": 0.5,
         "surface_albedo_for_direct_near_infrared": 0.5,
-        "surface_albedo_for_diffuse_shortwave": 0.5, "zenith_angle": np.pi / 2.5,
+        "surface_albedo_for_diffuse_shortwave": 0.5, "solar_zenith_angle": np.pi / 2.5,
         "surface_temperature": 300., "ocean_mixed_layer_thickness": 5., "area_type": "sea",
         "eastward_wind": 3.,
     }
@@ -142,7 +142,8 @@ def bench_compiled(convection, ncol, threads, warmup, steps):
         kwargs["scenarios"] = climt.Scenarios(ncol)
     model = climt.build_column_model(state, **kwargs)
     timers = []
-    for c in model._tendency_components + model._steppers:
+    for entry in model._tendency_components + model._steppers:
+        c = entry.compiled
         c._array_call = Timer(c._array_call)
         timers.append(c._array_call)
     model.run(warmup, outputs=[])
