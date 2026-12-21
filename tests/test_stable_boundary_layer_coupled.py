@@ -95,7 +95,7 @@ def test_correction_quantities_registered():
         assert entry["domain"] == "surface"
 
 
-def test_coupled_mode_properties_and_simple_bl_rejects_coupled():
+def test_coupled_mode_properties():
     comp = climt.StableBoundaryLayer(surface_fluxes="coupled")
     for name in (
         "surface_evaporation_efficiency",
@@ -111,8 +111,6 @@ def test_coupled_mode_properties_and_simple_bl_rejects_coupled():
         LATENT_FLUX_DERIVATIVE,
     ):
         assert name in comp.diagnostic_properties
-    with pytest.raises(ValueError):
-        climt.SimpleBoundaryLayer(surface_fluxes="coupled")
 
 
 @pytest.mark.parametrize(

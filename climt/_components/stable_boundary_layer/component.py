@@ -19,7 +19,9 @@ from ..._core.surface_fluxes import (
 )
 from ..simcloud.condensation import huang_condensation_params, huang_q_sat
 from ..simple_boundary_layer.component import (
+    _EVAP_EFF_NAME,
     _FLUX_MODES,
+    DQSAT_STEP,
     _diffuse_profile,
     _diffuse_profile_with_response,
 )
@@ -35,9 +37,6 @@ from .stability import (
 _DEFAULTS = StableBoundaryLayerParams._field_defaults
 _CM_NAME = 'surface_drag_coefficient_for_momentum_in_air'
 _CH_NAME = 'surface_drag_coefficient_for_heat_in_air'
-_EVAP_EFF_NAME = 'surface_evaporation_efficiency'
-_STABLE_FLUX_MODES = {**_FLUX_MODES, 'coupled': 3}
-DQSAT_STEP = 0.01   # K, half-width of the centred difference of the saturation humidity
 _DRAG_PARAM_ATTRS = {
     'Rd': '_Rd',
     'Cp': '_Cp',
@@ -333,7 +332,7 @@ class StableBoundaryLayer(Stepper):
                 with this component's constants. ``[]`` reads both drag
                 coefficients from the model state.
         """
-        if surface_fluxes not in _STABLE_FLUX_MODES:
+        if surface_fluxes not in _FLUX_MODES:
             raise ValueError(
                 "surface_fluxes must be 'bulk', 'external', 'coupled' or None, got %r"
                 % (surface_fluxes,))
@@ -350,7 +349,7 @@ class StableBoundaryLayer(Stepper):
                 "diffuse must be 'temperature' or 'dry_static_energy', got %r"
                 % (diffuse,))
         self._surface_fluxes = surface_fluxes
-        self._flux_mode = _STABLE_FLUX_MODES[surface_fluxes]
+        self._flux_mode = _FLUX_MODES[surface_fluxes]
         self._long_tail = stable_function == 'long_tail'
         self._diffuse_dse = diffuse == 'dry_static_energy'
         self._b = stability_constant
