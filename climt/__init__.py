@@ -87,6 +87,31 @@ from ._core import (
 register_climt_constants()
 
 
+#: The first gfs_dynamical_core with the pure, jittable step build_gcm compiles
+#: (gfs_dynamical_core.jax.pure_step).
+_MIN_GFS_DYNAMICAL_CORE = (0, 3, 6)
+
+
+def _require_gfs_dynamical_core():
+    """Raise ImportError naming the version if gfs_dynamical_core is missing or too old."""
+    wanted = ".".join(str(part) for part in _MIN_GFS_DYNAMICAL_CORE)
+    try:
+        import gfs_dynamical_core
+    except ImportError as err:
+        raise ImportError(
+            "build_gcm needs gfs_dynamical_core >= {}, which is not installed".format(wanted)
+        ) from err
+    found = getattr(gfs_dynamical_core, "__version__", "0")
+    parts = []
+    for piece in found.split(".")[:3]:
+        digits = "".join(ch for ch in piece if ch.isdigit())
+        parts.append(int(digits) if digits else 0)
+    if tuple(parts) < _MIN_GFS_DYNAMICAL_CORE:
+        raise ImportError(
+            "build_gcm needs gfs_dynamical_core >= {}, found {}".format(wanted, found)
+        )
+
+
 def build_gcm(
     state,
     *,
@@ -112,6 +137,7 @@ def build_gcm(
             "build_gcm does not accept steppers; wrap them in "
             "sympl.TimeDifferencingWrapper and pass them in tendency_components"
         )
+    _require_gfs_dynamical_core()
     from ._core.gcm_jax import build_jax_gcm
 
     return build_jax_gcm(

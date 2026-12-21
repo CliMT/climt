@@ -751,6 +751,9 @@ class SimCloud(DiagnosticComponent):
 
         super(SimCloud, self).__init__(**kwargs)
 
+    #: SimCloud keeps its physical constants static (``SimCloudConstants``); none are traced.
+    jax_constant_fields = ()
+
     def jax_parameters(self):
         """Return the SimCloudParams fields traced by the JAX kernel."""
         return {name: float(getattr(self.params, name)) for name in _NUMBER_FIELDS}

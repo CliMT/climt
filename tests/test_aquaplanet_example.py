@@ -587,6 +587,8 @@ def test_jax_column_day_matches_numba_cork(planet, tmp_path):
 @pytest.mark.parametrize("planet", ["earth", "titan", "trappist1e"])
 def test_jax_gcm_day_writes_finite_netcdf(planet, tmp_path):
     pytest.importorskip("jax")
+    # build_gcm compiles gfs_dynamical_core's pure step (0.3.6 and later).
+    pytest.importorskip("gfs_dynamical_core.jax.pure_step")
     from examples.aquaplanet.run import run
 
     jax_path = run(

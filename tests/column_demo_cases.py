@@ -36,8 +36,16 @@ def _unwrap_component(component):
             return inner
 
 
-def demo_components(planet, cork=True):
-    """Keyword arguments for ``build_column_model`` for the wrapped three-planet demo.
+def demo_components(planet, cork=True, wrap_steppers=False):
+    """Keyword arguments for ``build_column_model`` for the three-planet demo.
+
+    ``HuangCondensation`` and ``StableBoundaryLayer`` are Steppers. In a column
+    they step themselves after the Adams-Bashforth step (``steppers``), as
+    ``examples/aquaplanet/run.py`` does: inside Adams-Bashforth their
+    tendencies grow a 2-dt mode (TRAPPIST-1e reached q = -2 g/kg on day 32 at
+    dt = 15 min). ``wrap_steppers=True`` wraps them in
+    ``TimeDifferencingWrapper`` among the tendency components instead, as
+    ``build_gcm`` requires, since GFS takes only tendencies.
 
     Call inside :func:`tests.jax_cases.planet(planet)`.
     """
@@ -54,13 +62,22 @@ def demo_components(planet, cork=True):
                 timedelta(hours=1),
             ),
         ])
+    if wrap_steppers:
+        tendency_components.extend([
+            sympl.TimeDifferencingWrapper(climt.HuangCondensation()),
+            climt.EmanuelConvectionPython(),
+            climt.DiagnosticAsTendency(climt.SimCloud(use_omega=False)),
+            sympl.TimeDifferencingWrapper(climt.StableBoundaryLayer()),
+        ])
+        return {"tendency_components": tendency_components}
     tendency_components.extend([
-        sympl.TimeDifferencingWrapper(climt.HuangCondensation()),
         climt.EmanuelConvectionPython(),
         climt.DiagnosticAsTendency(climt.SimCloud(use_omega=False)),
-        sympl.TimeDifferencingWrapper(climt.StableBoundaryLayer()),
     ])
-    return {"tendency_components": tendency_components}
+    return {
+        "tendency_components": tendency_components,
+        "steppers": [climt.HuangCondensation(), climt.StableBoundaryLayer()],
+    }
 
 
 def demo_state(planet, components, nz=25):
