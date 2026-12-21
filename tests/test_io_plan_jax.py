@@ -396,3 +396,24 @@ def test_run_function_without_carry_on_an_advanced_model_is_refused():
                                                          emit=Every(hours=1))]))
     with pytest.raises(ValueError, match="carry"):
         f(model.state, model.params, None)
+
+
+@pytest.mark.jax
+def test_clear_plan_cache_recompiles_with_the_same_result():
+    def run_once(model):
+        plan = OutputPlan(None, [TimeMean(["air_temperature"], emit=Every(hours=1))])
+        model.run(6, outputs=plan)
+        plan.close()
+        return plan.results["time_mean_1h"][0][2]["air_temperature"]
+
+    a, b = jax_column(), jax_column()
+    first = run_once(a)
+    run_once(b)
+    assert b._plan_kernels
+    b.clear_plan_cache()
+    assert b._plan_kernels == {}
+    # b is now one hour ahead of a; compare with a run from the same point.
+    again_b = run_once(b)
+    assert len(b._plan_kernels) == 1
+    np.testing.assert_array_equal(again_b, run_once(a))
+    assert first.shape == again_b.shape

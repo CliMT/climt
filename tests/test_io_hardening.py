@@ -210,3 +210,15 @@ def test_monitor_attaches_through_the_public_hook():
     monitor = plan.monitor(DT)
     assert plan.attached_monitor is monitor
     assert plan.steps_since_cut == 0
+
+
+def test_signal_does_not_mask_an_error_in_the_body():
+    if threading.current_thread() is not threading.main_thread():
+        pytest.skip("signals need the main thread")
+    plan = _bound_plan(None, [TimeMean(["x"], emit=Every(hours=1))])
+    previous = signal.getsignal(signal.SIGINT)
+    with pytest.raises(RuntimeError, match="blow-up"):
+        with plan.running(None):
+            os.kill(os.getpid(), signal.SIGINT)   # sets the flag mid-stretch
+            raise RuntimeError("blow-up")
+    assert signal.getsignal(signal.SIGINT) is previous

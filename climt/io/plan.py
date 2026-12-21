@@ -69,6 +69,7 @@ import os
 import pickle
 import shutil
 import signal
+import sys
 import threading
 import warnings
 from datetime import datetime, timedelta
@@ -453,7 +454,8 @@ class OutputPlan:
             # A signal that arrived after the check above and before the
             # handlers were restored goes to the previous handler.
             pending, self._interrupt = self._interrupt, None
-            if pending is not None and installed:
+            # Not while another exception is propagating: it would be masked.
+            if pending is not None and installed and sys.exc_info()[0] is None:
                 signal.raise_signal(pending)
 
     @staticmethod
@@ -640,6 +642,7 @@ class OutputPlan:
             "signature": self.signature(),
         }
         d = self.root / _CKPT_DIR / _ckpt_name(t)
+        new_dir = not (self.root / _CKPT_DIR).exists()
         d.mkdir(parents=True, exist_ok=True)
         tmp = d / (_CKPT_FILE + ".tmp")
         with open(tmp, "wb") as f:
@@ -650,6 +653,8 @@ class OutputPlan:
         from climt.io.store import _fsync_dir
         _fsync_dir(d)
         _fsync_dir(d.parent)
+        if new_dir:
+            _fsync_dir(self.root)
         keep = self._checkpoint.keep if self._checkpoint is not None else 2
         for _, old in self._checkpoints()[:-keep]:
             shutil.rmtree(old)
