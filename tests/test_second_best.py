@@ -239,13 +239,17 @@ def test_second_best_nan_off_land():
 
 
 def test_second_best_soil_units():
-    """Suction passed in kPa produces identical outputs to Pa."""
+    """Suction passed in kPa produces identical outputs to Pa (non-vacuously)."""
     comp = SecondBEST(diagnostics=[])
     grid = get_grid(nx=1, ny=1, nz=10, n_soil_interface_levels=4)
     state_pa = get_default_state([SecondBEST()], grid_state=grid)
     state_pa["area_type"].values[:] = "land"
     state_pa["eastward_wind"].values[:] = 5.0
     state_pa["surface_temperature"].values[:] = 295.0
+    state_pa["specific_humidity"].values[:] = 0.002
+    # Clay porosity is 0.6; 0.40 liquid puts beta strictly inside (0, 1) (~0.51)
+    # so the latent heat flux is sensitive to soil_suction_at_saturation.
+    state_pa["soil_liquid_water_content"].values[-1] = 0.40
     _add_soil_fields(state_pa, soil_type="clay", suction_units="Pa", suction_scale=1.0)
     _add_drag_fields(state_pa, 0.003)
 
@@ -253,8 +257,20 @@ def test_second_best_soil_units():
                  for k, v in state_pa.items()}
     _add_soil_fields(state_kpa, soil_type="clay", suction_units="kPa", suction_scale=1e-3)
 
+    state_bad_pa = {k: (v.copy(deep=True) if hasattr(v, "copy") else v)
+                    for k, v in state_pa.items()}
+    _add_soil_fields(state_bad_pa, soil_type="clay", suction_units="Pa", suction_scale=1e-3)
+
     diag_pa, out_pa = comp(state_pa, timedelta(seconds=600))
     diag_kpa, out_kpa = comp(state_kpa, timedelta(seconds=600))
+    diag_bad_pa, _ = comp(state_bad_pa, timedelta(seconds=600))
+
+    # Guard against vacuous passing if beta clipped at 0 or 1: the 1000x smaller
+    # numeric value still labelled "Pa" must give a genuinely different latent flux.
+    lhf_pa = float(diag_pa["surface_upward_latent_heat_flux"].values.item(0))
+    lhf_bad_pa = float(diag_bad_pa["surface_upward_latent_heat_flux"].values.item(0))
+    assert lhf_pa > 0.0
+    assert abs(lhf_bad_pa - lhf_pa) > 0.5 * lhf_pa
 
     for name in diag_pa:
         np.testing.assert_allclose(
