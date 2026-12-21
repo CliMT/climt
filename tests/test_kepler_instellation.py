@@ -236,6 +236,43 @@ def test_missing_or_none_time_raises():
         comp.array_call({"latitude": lats, "longitude": lons})
 
 
+@pytest.mark.parametrize(
+    "bad_time",
+    [
+        True,
+        False,
+        np.bool_(True),
+        np.array(True),
+        np.array([0.0, 1.0]),
+        np.complex128(1 + 2j),
+        1 + 2j,
+        np.array("2000-01-01"),
+        np.array(object(), dtype=object),
+    ],
+)
+def test_invalid_time_values_refused(bad_time):
+    comp = KeplerInstellation()
+    with pytest.raises(ValueError, match="time"):
+        comp.array_call(
+            {"latitude": np.array([0.0]), "longitude": np.array([0.0]), "time": bad_time}
+        )
+
+
+@pytest.mark.jax
+def test_invalid_jax_time_values_refused():
+    jax = pytest.importorskip("jax")
+    jax.config.update("jax_enable_x64", True)
+    jax.config.update("jax_platform_name", "cpu")
+    import jax.numpy as jnp
+
+    comp = KeplerInstellation()
+    lats = jnp.array([0.0])
+    lons = jnp.array([0.0])
+    for bad_time in (jnp.array(True), jnp.array([0.0, 1.0]), jnp.array(1 + 2j)):
+        with pytest.raises(ValueError, match="time"):
+            comp.array_call({"latitude": lats, "longitude": lons, "time": bad_time})
+
+
 def test_sympl_call_and_scalar_diagnostic_on_both_backends():
     comp = KeplerInstellation()
     prev_backend = sympl.get_backend()

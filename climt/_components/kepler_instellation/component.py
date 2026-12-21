@@ -6,6 +6,38 @@ from ..._core.jax_support import is_jax_array, require_x64
 from ..._core.planet_time import Orbit, seconds_since_epoch, star_position
 
 
+def _extract_time_seconds(time):
+    """Validate ``state['time']`` and return elapsed seconds (or JAX/NumPy scalar)."""
+    if time is None:
+        raise ValueError(
+            "KeplerInstellation requires state['time'] as a datetime, "
+            "cftime datetime, or scalar real seconds since epoch (2000-01-01)."
+        )
+    if isinstance(time, np.ndarray) or is_jax_array(time):
+        if time.ndim != 0:
+            raise ValueError(
+                "KeplerInstellation requires scalar state['time'] (ndim == 0), "
+                f"got shape {time.shape}."
+            )
+        if not (
+            np.issubdtype(time.dtype, np.integer)
+            or np.issubdtype(time.dtype, np.floating)
+        ):
+            raise ValueError(
+                "KeplerInstellation requires real numeric state['time'], "
+                f"got dtype {time.dtype}."
+            )
+        return time
+    if isinstance(time, (bool, complex, np.bool_, np.complexfloating)):
+        raise ValueError(
+            "KeplerInstellation requires real numeric state['time'], "
+            f"got {type(time).__name__}."
+        )
+    if isinstance(time, (int, float, np.integer, np.floating)):
+        return time
+    return seconds_since_epoch(time)
+
+
 class KeplerInstellation(DiagnosticComponent):
     """Solar geometry and insolation for any planet with an ``[orbit]`` profile.
 
@@ -66,11 +98,7 @@ class KeplerInstellation(DiagnosticComponent):
         latitude = state["latitude"]
         longitude = state["longitude"]
         time = state.get("time")
-        if time is None:
-            raise ValueError(
-                "KeplerInstellation requires state['time'] as a datetime, "
-                "cftime datetime, or seconds since epoch (2000-01-01)."
-            )
+        t = _extract_time_seconds(time)
 
         if is_jax_array(latitude) or is_jax_array(longitude) or is_jax_array(time):
             require_x64(latitude, longitude, time)
@@ -79,14 +107,6 @@ class KeplerInstellation(DiagnosticComponent):
             xp = jnp
         else:
             xp = np
-
-        if (
-            (isinstance(time, (int, float, np.number, np.ndarray)) and not isinstance(time, bool))
-            or is_jax_array(time)
-        ):
-            t = time
-        else:
-            t = seconds_since_epoch(time)
 
         declination, subsolar_longitude, _, distance_factor = star_position(
             t, self._orbit, xp=xp
