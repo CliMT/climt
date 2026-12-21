@@ -36,8 +36,9 @@ pass their prognostics through unchanged. Its own diagnostics (the two heat
 fluxes and the evaporation rate) are zero there. The quantities of the
 `diagnostics` list (roughness length, albedos, drag coefficients, soil
 properties) are NaN there, so a component that reads them off land fails
-loudly instead of using zero. The list runs on land cells only, so another
-cell's `soil_type` is never read. `SecondBEST` composes cleanly with ocean and ice components by area type. At
+loudly instead of using zero. The list runs on the whole grid (a grid-aware member such as
+`MonthlyAlbedo` needs every cell), with a known `soil_type` in place of the
+type on cells `SecondBEST` does not own, so that type is never read. `SecondBEST` composes cleanly with ocean and ice components by area type. At
 construction it calls `require_liquid_condensible("SecondBEST")`, refusing
 atmospheric profiles whose condensible cannot exist as a liquid.
 

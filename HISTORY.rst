@@ -75,12 +75,12 @@ Unreleased
   ``ReedJablonowskiDrag`` and are no longer per-column parameters, so they can
   no longer be varied across ``Scenario`` columns. Vary another keyword, such
   as ``top_of_boundary_layer``, instead.
-* **Changed** — ``SecondBEST`` runs its ``diagnostics`` list on land cells
-  only. Off land, the list's quantities (roughness length, albedos, drag
+* **Changed** — ``SecondBEST`` discards its ``diagnostics`` list's results
+  off land. Off land, the list's quantities (roughness length, albedos, drag
   coefficients, soil fields) are NaN, not 0, so a boundary layer that reads
   them on a sea cell in a plain loop fails loudly (zero roughness had given
   ``C_h = 10`` and 2.6 kW m^-2 there). The model's own fluxes and evaporation
-  rate stay 0 off land. A cell's ``soil_type`` is read on land cells only.
+  rate stay 0 off land. A non-land cell's ``soil_type`` is never read (``"clay"`` stands in for it).
   Land results are unchanged. ``CoupledSurface`` merges land cells only.
 * **Changed** — A ``diagnostics=`` member that writes a quantity its parent
   writes itself, or a parent input the list does not supply (anything other

@@ -20,6 +20,7 @@ from ..soil_properties import SoilProperties, _to_str_array
 from ..surface_layer_diagnostics import SurfaceLayerDrag
 from .kernels import _best_subsurface_step, evaporation_efficiency
 
+_KNOWN_SOIL_TYPE = "clay"   # stands in for the soil_type of cells SecondBEST does not own
 DQSAT_STEP = 0.01   # K, half-width of the centred difference of the saturation humidity
 
 _OWN_INPUT_PROPERTIES = {
@@ -62,7 +63,8 @@ class SecondBEST(Stepper):
     """Intermediate-complexity BEST bare-soil land surface model.
 
     Owns grid cells with ``area_type == "land"`` only; all other cells pass
-    their prognostics through unchanged. Its own diagnostics (the fluxes and the
+    their prognostics through unchanged (the list also runs there, with a known
+    ``soil_type`` in place of theirs, and its results are discarded). Its own diagnostics (the fluxes and the
     evaporation rate) are zero there; the quantities of the ``diagnostics``
     list (roughness, albedos, drag, soil properties) are NaN there, so a
     component that reads them off land fails loudly instead of using zero.
@@ -146,32 +148,32 @@ class SecondBEST(Stepper):
         for name in self.output_properties:
             outputs[name][:] = state[name]
 
-        # 1. Run the diagnostic list on land cells only, so a type (or any value)
-        # on another cell is never read; its outputs are NaN elsewhere, so a
-        # component that reads them off land fails loudly instead of using zero.
+        # 1. Run the diagnostic list. Members that depend on the grid (MonthlyAlbedo
+        # checks latitude and longitude against its file) need every cell, so the
+        # list runs on the whole grid; a type on a cell SecondBEST does not own
+        # is replaced by a known one first, so it is never read. The list's
+        # quantities are NaN off land, so a component that reads them there
+        # fails loudly instead of using zero.
         land_mask = _to_str_array(state["area_type"]) == "land"
         for name in self._exposed_diagnostics:
             diagnostics[name][...] = np.nan
         if not np.any(land_mask):
             return diagnostics, outputs
-        land_state = {
-            name: np.compress(
-                land_mask, np.asarray(state[name]),
-                axis=prop["dims"].index("*"),
-            )
-            for name, prop in self.input_properties.items()
-        }
+        list_state = state
+        if "soil_type" in state:
+            soil_type = _to_str_array(state["soil_type"]).astype(object)
+            soil_type[~land_mask] = _KNOWN_SOIL_TYPE
+            list_state = {**state, "soil_type": soil_type.astype(str)}
         list_out = {
             name: np.asarray(value)
-            for name, value in run_diagnostics(self._diagnostics, land_state).items()
+            for name, value in run_diagnostics(self._diagnostics, list_state).items()
         }
         for name in self._exposed_diagnostics:
-            diagnostics[name][land_mask] = list_out[name]
+            diagnostics[name][land_mask] = list_out[name][land_mask]
 
         def _field(name):
-            if name in list_out:
-                return np.asarray(list_out[name], dtype=np.float64)
-            return np.asarray(state[name], dtype=np.float64)[land_mask]
+            source = list_out if name in list_out else state
+            return np.asarray(source[name], dtype=np.float64)[land_mask]
 
         g, Lv, Lf, Tf, rho_w = self._g, self._Lv, self._Lf, self._Tf, self._rho_w
         # timestep.total_seconds() is a unyt_quantity under UnytBackend; coerce to float.
