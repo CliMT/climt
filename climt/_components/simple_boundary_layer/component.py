@@ -8,6 +8,7 @@ from sympl import (
 )
 
 from ..._core.backend import jit_compile, prange
+from ..._core.diagnostic_lists import merge_diagnostic_properties, run_diagnostics
 from ..._core.tridiagonal import solve_tridiagonal
 from ..._core.condensibles import get_condensible_constants
 
@@ -17,15 +18,66 @@ class BoundaryLayerParams(NamedTuple):
     Cp: float
     g: float
     k: float
-    z0: float
-    fb: float
     P0: float
-    Ric: float
     Lv: float
+    fb: float = 0.1
+    Ric: float = 1.0
+
+
+_DEFAULTS = BoundaryLayerParams._field_defaults
+_CM_NAME = 'surface_drag_coefficient_for_momentum_in_air'
+_CH_NAME = 'surface_drag_coefficient_for_heat_in_air'
+_Z0_NAME = 'surface_roughness_length'
+
+_OWN_INPUT_PROPERTIES = {
+    'air_temperature': {'dims': ['mid_levels', '*'], 'units': 'degK'},
+    'specific_humidity': {'dims': ['mid_levels', '*'], 'units': 'kg/kg'},
+    'air_pressure': {'dims': ['mid_levels', '*'], 'units': 'Pa'},
+    'air_pressure_on_interface_levels': {
+        'dims': ['interface_levels', '*'], 'units': 'Pa',
+    },
+    'northward_wind': {'dims': ['mid_levels', '*'], 'units': 'm s^-1'},
+    'eastward_wind': {'dims': ['mid_levels', '*'], 'units': 'm s^-1'},
+    'surface_air_pressure': {'dims': ['*'], 'units': 'Pa'},
+    'surface_temperature': {'dims': ['*'], 'units': 'degK'},
+    'surface_specific_humidity': {'dims': ['*'], 'units': 'kg/kg'},
+    _Z0_NAME: {'dims': ['*'], 'units': 'm'},
+    _CM_NAME: {'dims': ['*'], 'units': 'dimensionless'},
+    _CH_NAME: {'dims': ['*'], 'units': 'dimensionless'},
+}
+
+_OWN_DIAGNOSTIC_PROPERTIES = {
+    'surface_downward_northward_stress': {'dims': ['*'], 'units': 'Pa'},
+    'surface_downward_eastward_stress': {'dims': ['*'], 'units': 'Pa'},
+    'boundary_layer_height': {'dims': ['*'], 'units': 'm'},
+}
 
 
 @jit_compile
-def _richardson_diffusivity(Ri_a, u_fric, C, z, params):
+def surface_richardson_number(
+    T_int0, q_int0, p_int1, Ts, qs, ps, z0_height, wind_speed, Rd, Cp, g, P0
+):
+    """Surface-layer bulk Richardson number Ri_a (Frierson et al. 2006).
+
+    ``T_int0``, ``q_int0``, and ``p_int1`` are evaluated at the lowest interior
+    interface (index 1 of interface levels, between mid levels 0 and 1);
+    ``z0_height`` is its hypsometric height above the surface, and
+    ``wind_speed`` is the interface wind speed floored at 1 m s^-1.
+    """
+    pot_virt_temp0 = (
+        T_int0 * np.power(P0 / p_int1, Rd / Cp) * (1.0 + 0.608 * q_int0)
+    )
+    pot_virt_temp_surf = (
+        Ts * np.power(P0 / ps, Rd / Cp) * (1.0 + 0.608 * qs)
+    )
+    return (
+        g * z0_height * (pot_virt_temp0 - pot_virt_temp_surf)
+        / (pot_virt_temp_surf * wind_speed * wind_speed)
+    )
+
+
+@jit_compile
+def _richardson_diffusivity(Ri_a, u_fric, C, z, z0, params):
     """Surface-layer diffusion coefficient K_b (thesis Eqn 2.8).
 
     Uses the *surface-layer* Richardson number ``Ri_a`` in the multiplier
@@ -37,7 +89,7 @@ def _richardson_diffusivity(Ri_a, u_fric, C, z, params):
         return base
     return base / (
         1.0
-        + Ri_a / params.Ric * np.log(z / params.z0) / (1.0 - Ri_a / params.Ric)
+        + Ri_a / params.Ric * np.log(z / z0) / (1.0 - Ri_a / params.Ric)
     )
 
 
@@ -91,6 +143,7 @@ def _boundary_layer_kernel(
     air_temperature, surface_temperature, air_pressure, air_pressure_int,
     surface_pressure, specific_humidity, surface_humidity, northward_wind,
     eastward_wind, sensible_heat_flux, latent_heat_flux,
+    C_m_arr, C_h_arr, z0_arr,
     new_air_temperature, new_specific_humidity, new_northward_wind,
     new_eastward_wind, north_wind_stress, east_wind_stress, boundary_height,
     applied_sensible_flux, applied_latent_flux,
@@ -99,8 +152,6 @@ def _boundary_layer_kernel(
     Rd = params.Rd
     Cp = params.Cp
     g = params.g
-    k = params.k
-    z0 = params.z0
     fb = params.fb
     P0 = params.P0
     Ri_c = params.Ric
@@ -132,9 +183,6 @@ def _boundary_layer_kernel(
             * np.power(P0 / col_p_int[1:-1], Rd / Cp)
             * (1.0 + 0.608 * col_q_int)
         )
-        pot_virt_temp_surf = (
-            col_Ts * np.power(P0 / col_ps, Rd / Cp) * (1.0 + 0.608 * col_qs)
-        )
 
         z = np.zeros(n)
         z[0] = (
@@ -164,18 +212,14 @@ def _boundary_layer_kernel(
             if wind_int[i] < 1.0:
                 wind_int[i] = 1.0
 
-        Ri_a = (
-            g * z[0] * (pot_virt_temp[0] - pot_virt_temp_surf)
-            / (pot_virt_temp_surf * wind_int[0] * wind_int[0])
+        Ri_a = surface_richardson_number(
+            col_T_int[0], col_q_int[0], col_p_int[1],
+            col_Ts, col_qs, col_ps, z[0], wind_int[0],
+            Rd, Cp, g, P0,
         )
-        if Ri_a < 0:
-            C = k * k * np.power(np.log(z[0] / z0), -2)
-        elif Ri_a < Ri_c:
-            C = k * k * np.power(np.log(z[0] / z0), -2) * np.power(
-                1.0 - Ri_a / Ri_c, 2
-            )
-        else:
-            C = 0.0
+        C_m = C_m_arr[col]
+        C_h = C_h_arr[col]
+        z0 = z0_arr[col]
 
         count = 0
         Rich = np.zeros(n)
@@ -193,13 +237,15 @@ def _boundary_layer_kernel(
         u_fric = wind_int[0]
 
         dp0 = col_p_int[0] - col_p_int[1]
-        bulk_conductance = col_rho[0] * C * wind_int[0]
-        beta = g * bulk_conductance * timestep / dp0
+        bulk_conductance_m = col_rho[0] * C_m * wind_int[0]
+        bulk_conductance_h = col_rho[0] * C_h * wind_int[0]
+        beta_m = g * bulk_conductance_m * timestep / dp0
+        beta_h = g * bulk_conductance_h * timestep / dp0
 
         if flux_mode == 1:
-            scalar_exchange = beta
-            source_T = beta * col_Ts
-            source_q = beta * col_qs
+            scalar_exchange = beta_h
+            source_T = beta_h * col_Ts
+            source_q = beta_h * col_qs
         elif flux_mode == 2:
             scalar_exchange = 0.0
             source_T = g * timestep * sensible_heat_flux[col] / (Cp * dp0)
@@ -212,15 +258,17 @@ def _boundary_layer_kernel(
         if flux_mode == 0:
             wind_exchange = 0.0
         else:
-            wind_exchange = beta
+            wind_exchange = beta_m
 
         diff = np.zeros(n)
         for i in range(count):
             if z[i] < fb * h:
-                diff[i] = _richardson_diffusivity(Ri_a, u_fric, C, z[i], params)
+                diff[i] = _richardson_diffusivity(
+                    Ri_a, u_fric, C_m, z[i], z0, params
+                )
             else:
                 diff[i] = (
-                    _richardson_diffusivity(Ri_a, u_fric, C, fb * h, params)
+                    _richardson_diffusivity(Ri_a, u_fric, C_m, fb * h, z0, params)
                     * z[i] / (h * fb)
                     * np.power(1.0 - (z[i] - fb * h) / ((1.0 - fb) * h), 2)
                 )
@@ -242,19 +290,19 @@ def _boundary_layer_kernel(
             wind_exchange, 0.0,
         )
 
-        applied_sensible_flux[col] = Cp * bulk_conductance * (
+        applied_sensible_flux[col] = Cp * bulk_conductance_h * (
             col_Ts - new_air_temperature[0, col] - geopotential_T[0]
         )
-        applied_latent_flux[col] = Lv * bulk_conductance * (
+        applied_latent_flux[col] = Lv * bulk_conductance_h * (
             col_qs - new_specific_humidity[0, col]
         )
         # Post-solve layer-0 winds, so the stress equals the momentum the
         # column actually lost. The surface value for momentum is no-slip
         # (X_s == 0), hence no (0 - u) difference here -- just the drag.
         north_wind_stress[col] = (
-            bulk_conductance * new_northward_wind[0, col]
+            bulk_conductance_m * new_northward_wind[0, col]
         )
-        east_wind_stress[col] = bulk_conductance * new_eastward_wind[0, col]
+        east_wind_stress[col] = bulk_conductance_m * new_eastward_wind[0, col]
 
 
 _FLUX_MODES = {None: 0, 'bulk': 1, 'external': 2}
@@ -299,23 +347,25 @@ class SimpleBoundaryLayer(Stepper):
     so the column budgets close to round-off. In ``None`` mode the stresses are
     advisory: they are diagnosed but nothing applies them.
 
+    Surface drag coefficients come from ``diagnostics`` (default
+    ``[FriersonDrag(critical_richardson_number=...)]``). When a component in
+    ``diagnostics`` produces a drag coefficient (or
+    ``surface_roughness_length``), its output is exposed in
+    ``diagnostic_properties``, removed from ``input_properties``, and used in
+    place of any value already in ``state``. When ``diagnostics=[]``, both drag
+    coefficients are read from ``state``. ``surface_roughness_length`` remains
+    an input of ``SimpleBoundaryLayer`` unless supplied by ``diagnostics``,
+    because the surface-layer diffusivity still uses ``ln(z / z0)``. When
+    passing a custom ``diagnostics`` list, pass a non-default
+    ``critical_richardson_number`` to both ``SimpleBoundaryLayer`` and
+    ``FriersonDrag``.
+
     Do not pair ``'bulk'`` with another component that also applies surface
     fluxes -- they will be applied twice.
     """
 
-    input_properties = {
-        'air_temperature': {'dims': ['mid_levels', '*'], 'units': 'degK'},
-        'specific_humidity': {'dims': ['mid_levels', '*'], 'units': 'kg/kg'},
-        'air_pressure': {'dims': ['mid_levels', '*'], 'units': 'Pa'},
-        'air_pressure_on_interface_levels': {
-            'dims': ['interface_levels', '*'], 'units': 'Pa',
-        },
-        'northward_wind': {'dims': ['mid_levels', '*'], 'units': 'm s^-1'},
-        'eastward_wind': {'dims': ['mid_levels', '*'], 'units': 'm s^-1'},
-        'surface_air_pressure': {'dims': ['*'], 'units': 'Pa'},
-        'surface_temperature': {'dims': ['*'], 'units': 'degK'},
-        'surface_specific_humidity': {'dims': ['*'], 'units': 'kg/kg'},
-    }
+    input_properties = {}       # set per instance from diagnostics
+    diagnostic_properties = {}  # set per instance from diagnostics
 
     output_properties = {
         'air_temperature': {'dims': ['mid_levels', '*'], 'units': 'degK'},
@@ -324,28 +374,24 @@ class SimpleBoundaryLayer(Stepper):
         'eastward_wind': {'dims': ['mid_levels', '*'], 'units': 'm s^-1'},
     }
 
-    diagnostic_properties = {
-        'surface_downward_northward_stress': {'dims': ['*'], 'units': 'Pa'},
-        'surface_downward_eastward_stress': {'dims': ['*'], 'units': 'Pa'},
-        'boundary_layer_height': {'dims': ['*'], 'units': 'm'},
-    }
-
     def __init__(self, surface_fluxes='bulk',
-                 roughness_length=0.0000321, specific_fraction=0.1,
-                 reference_pressure=100000, critical_richardson_number=1,
-                 diffuse='dry_static_energy', **kwargs):
+                 specific_fraction=_DEFAULTS['fb'],
+                 reference_pressure=100000,
+                 critical_richardson_number=_DEFAULTS['Ric'],
+                 diffuse='dry_static_energy',
+                 diagnostics=None, **kwargs):
         """
         Args:
             surface_fluxes: how surface fluxes enter the lowest model level.
 
                 * ``'bulk'`` (default): the component computes Frierson (2006)
-                  bulk fluxes of heat, moisture and momentum from its own
-                  exchange coefficient and applies them implicitly. It then
+                  bulk fluxes of heat, moisture and momentum from the surface
+                  exchange coefficients and applies them implicitly. It then
                   reports the applied heat and moisture fluxes as diagnostics.
                 * ``'external'``: ``surface_upward_sensible_heat_flux`` and
                   ``surface_upward_latent_heat_flux`` become required inputs and
                   are applied as prescribed fluxes. Momentum still uses the
-                  internal bulk drag.
+                  bulk drag coefficients.
                 * ``None``: no surface exchange at all. The diffusion has
                   no-flux boundaries and conserves every column integral. A
                   separate surface-flux component must supply the fluxes.
@@ -353,13 +399,14 @@ class SimpleBoundaryLayer(Stepper):
                 Pairing ``'bulk'`` with a component that already applies
                 surface fluxes -- ``SimplePhysics(surface_fluxes=True)``, which
                 is its default -- applies them twice.
-            roughness_length: surface roughness length z0 (m).
             specific_fraction: surface-layer fraction fb of the boundary
                 layer depth.
             reference_pressure: reference pressure P0 (Pa) for potential
                 temperature.
             critical_richardson_number: critical Richardson number Ric that
-                caps the diffusion and sets the boundary-layer top.
+                caps the diffusion and sets the boundary-layer top. When
+                passing a custom ``diagnostics`` list, pass a non-default
+                value to both ``SimpleBoundaryLayer`` and ``FriersonDrag``.
             diffuse: the heat variable diffused.
 
                 * ``'dry_static_energy'`` (default): ``Cp T + g z``, with
@@ -368,6 +415,13 @@ class SimpleBoundaryLayer(Stepper):
                   sensible flux is ``Cp rho C |v| (T_s - T_0 - g z_0 / Cp)``.
                 * ``'temperature'``: ``T`` itself, the scheme's behaviour
                   before 2026-09. Kept for reproducing old results.
+            diagnostics: Optional list of ``DiagnosticComponent`` instances
+                producing surface drag coefficients (and any extra
+                diagnostics). ``None`` defaults to
+                ``[FriersonDrag(critical_richardson_number=...)]``. ``[]``
+                reads both drag coefficients from the model state. Outputs
+                from ``diagnostics`` take precedence over values already in
+                ``state``.
         """
         if diffuse not in ('temperature', 'dry_static_energy'):
             raise ValueError(
@@ -384,20 +438,20 @@ class SimpleBoundaryLayer(Stepper):
         self._flux_mode = _FLUX_MODES[surface_fluxes]
         # A physical constant: the registry's, as SecondBEST reads it.
         self._k = get_constant("von_karman_constant", "dimensionless")
-        self._z0 = roughness_length
         self._fb = specific_fraction
         self._P0 = reference_pressure
         self._Ric = critical_richardson_number
 
+        own_inputs = dict(_OWN_INPUT_PROPERTIES)
+        own_diagnostics = dict(_OWN_DIAGNOSTIC_PROPERTIES)
         if surface_fluxes == 'bulk':
             # Instance-level override: only bulk mode reports the fluxes it
             # applied. In 'external' mode these names are inputs, so they must
             # not also be diagnostics.
-            self.diagnostic_properties = dict(self.diagnostic_properties)
-            self.diagnostic_properties['surface_upward_sensible_heat_flux'] = {
+            own_diagnostics['surface_upward_sensible_heat_flux'] = {
                 'dims': ['*'], 'units': 'W m^-2',
             }
-            self.diagnostic_properties['surface_upward_latent_heat_flux'] = {
+            own_diagnostics['surface_upward_latent_heat_flux'] = {
                 'dims': ['*'], 'units': 'W m^-2',
             }
         elif surface_fluxes == 'external':
@@ -407,13 +461,33 @@ class SimpleBoundaryLayer(Stepper):
             # BucketHydrology's bulk_coefficient=0.0011), which differs from
             # this component's Monin-Obukhov C. That inconsistency is inherent
             # to the modular split and is not reconciled here.
-            self.input_properties = dict(self.input_properties)
-            self.input_properties['surface_upward_sensible_heat_flux'] = {
+            own_inputs['surface_upward_sensible_heat_flux'] = {
                 'dims': ['*'], 'units': 'W m^-2',
             }
-            self.input_properties['surface_upward_latent_heat_flux'] = {
+            own_inputs['surface_upward_latent_heat_flux'] = {
                 'dims': ['*'], 'units': 'W m^-2',
             }
+
+        if diagnostics is None:
+            from .drag import FriersonDrag
+
+            self._diagnostics = [
+                FriersonDrag(
+                    critical_richardson_number=critical_richardson_number,
+                )
+            ]
+        else:
+            self._diagnostics = list(diagnostics)
+
+        merged_inputs, exposed_diags = merge_diagnostic_properties(
+            own_inputs, self._diagnostics
+        )
+        self.input_properties = merged_inputs
+        self._exposed_diagnostics = exposed_diags
+        self.diagnostic_properties = {
+            **own_diagnostics,
+            **exposed_diags,
+        }
 
         self._update_constants()
         super(SimpleBoundaryLayer, self).__init__(**kwargs)
@@ -430,6 +504,7 @@ class SimpleBoundaryLayer(Stepper):
 
     def array_call(self, state, timestep):
         """Diffuse temperature, humidity and wind profiles for each column."""
+        list_out = run_diagnostics(self._diagnostics, state)
         num_cols = state['air_temperature'].shape[1]
 
         new_state = initialize_numpy_arrays_with_properties(
@@ -438,10 +513,25 @@ class SimpleBoundaryLayer(Stepper):
         diagnostics = initialize_numpy_arrays_with_properties(
             self.diagnostic_properties, state, self.input_properties
         )
+        for name in self._exposed_diagnostics:
+            diagnostics[name][:] = np.asarray(list_out[name])
+
+        c_m = np.asarray(
+            (list_out if _CM_NAME in list_out else state)[_CM_NAME],
+            dtype=np.float64,
+        ).reshape(num_cols)
+        c_h = np.asarray(
+            (list_out if _CH_NAME in list_out else state)[_CH_NAME],
+            dtype=np.float64,
+        ).reshape(num_cols)
+        z0 = np.asarray(
+            (list_out if _Z0_NAME in list_out else state)[_Z0_NAME],
+            dtype=np.float64,
+        ).reshape(num_cols)
 
         params = BoundaryLayerParams(
-            Rd=self._Rd, Cp=self._Cp, g=self._g, k=self._k, z0=self._z0,
-            fb=self._fb, P0=self._P0, Ric=self._Ric, Lv=self._Lv,
+            Rd=self._Rd, Cp=self._Cp, g=self._g, k=self._k,
+            P0=self._P0, Lv=self._Lv, fb=self._fb, Ric=self._Ric,
         )
 
         # numba needs real arrays for every branch, so unused slots are zeros.
@@ -472,6 +562,9 @@ class SimpleBoundaryLayer(Stepper):
             state['eastward_wind'],
             sensible_flux,
             latent_flux,
+            c_m,
+            c_h,
+            z0,
             new_state['air_temperature'],
             new_state['specific_humidity'],
             new_state['northward_wind'],
