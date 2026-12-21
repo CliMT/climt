@@ -322,3 +322,51 @@ def test_stacked_only_top_reports():
     got = values(out[SENSIBLE_FLUX_CORRECTION]).reshape(4)
     np.testing.assert_allclose(got[sea], 14.0 * (t_new - old)[sea], rtol=1e-9)
     assert np.all(got[~sea] == 0.0)
+
+
+def test_second_best_state_mode_with_explicit_flux_refused():
+    with pytest.raises(ValueError, match="implicit_surface_flux"):
+        SecondBEST(surface_fluxes="state", implicit_surface_flux=False)
+
+
+def test_second_best_correction_is_before_freeze_adjustment():
+    """Cold wet soil freezes after the diffusion solve (latent heat pulls the top node to
+    Tf). The correction is d (T_diff - T0), with T_diff the solve's top temperature, found
+    here by the same kernel on a soil that cannot freeze; it differs from d (T_new - T0)."""
+    from climt._components.second_best.kernels import _best_subsurface_step
+    component = SecondBEST(surface_fluxes="state")
+    state = _second_best_state(component)
+    tf = sympl.get_constant("freezing_temperature_of_liquid_phase", "degK")
+    state["surface_temperature"].values[...] = 270.0
+    state["soil_temperature"].values[...] = 270.0
+    state["soil_liquid_water_content"].values[...] = 0.2
+    state["soil_ice_content"].values[...] = 0.0
+    dt = 1800.0
+    diagnostics, new = component(state, timedelta(seconds=dt))
+    sensible = diagnostics[SENSIBLE_FLUX_CORRECTION].values[0, 0]
+    latent = diagnostics[LATENT_FLUX_CORRECTION].values[0, 0]
+    t_new = new["surface_temperature"].values[0, 0]
+    assert t_new == pytest.approx(tf)             # the freeze adjustment held it at Tf
+
+    def column(name):
+        return np.asarray(state[name].values, dtype=float).reshape(
+            state[name].shape[0], -1)[:, 0]
+    kappa = diagnostics["thermal_conductivity_of_soil"].values[0, 0]
+    cv = (diagnostics["density_of_soil"].values[0, 0]
+          * state["heat_capacity_of_soil"].values.reshape(-1)[0])
+    z = column("height_on_soil_interface_levels")
+    dz = abs(z[1] - z[0])
+    net = (300.0 + 350.0 - 400.0 - 20.0 - 40.0)
+    lf = sympl.get_constant("latent_heat_of_fusion", "J kg^-1")
+    rho_w = sympl.get_constant("density_of_liquid_water", "kg m^-3")
+    zeros = np.zeros_like(column("soil_temperature"))
+    t_diff, _, _, applied = _best_subsurface_step(
+        column("soil_temperature"), zeros, zeros, net, dt, dz, kappa, cv, tf, lf, rho_w,
+        D_SH + D_LH, 270.0)
+    t_diff_top = t_diff[-1]
+    assert abs(t_diff_top - tf) > 1e-2
+    np.testing.assert_allclose(sensible, D_SH * (t_diff_top - 270.0), rtol=1e-9)
+    np.testing.assert_allclose(latent, D_LH * (t_diff_top - 270.0), rtol=1e-9)
+    assert abs(sensible - D_SH * (t_new - 270.0)) > 1e-3
+    # top-node energy: applied - conducted = cv dz dT / dt, with the applied flux net - corrections
+    np.testing.assert_allclose(applied, net - sensible - latent, rtol=1e-9)

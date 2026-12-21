@@ -119,6 +119,10 @@ class SecondBEST(Stepper):
             raise ValueError("SecondBEST: surface_fluxes must be one of {}, got {!r}".format(
                 SURFACE_FLUXES, surface_fluxes))
         self._from_state = surface_fluxes == "state"
+        if self._from_state and not implicit_surface_flux:
+            raise ValueError(
+                "SecondBEST: surface_fluxes='state' couples the skin implicitly with the "
+                "state's derivatives, so implicit_surface_flux=False is not allowed")
         self._saturation_params = SimCloud().params
         self._min_wind = float(minimum_wind_speed)
         # Couple the top soil node to the turbulent fluxes implicitly (linearised about
