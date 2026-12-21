@@ -107,12 +107,13 @@ class SurfaceLayerDiagnostics(DiagnosticComponent):
             **exposed_diags,
             **_OWN_DIAGNOSTIC_PROPERTIES,
         }
+        self._kappa = get_constant("von_karman_constant", "dimensionless")
+        self._g = get_constant("gravitational_acceleration", "m/s^2")
+        self._rd = get_constant("gas_constant_of_dry_air", "J/kg/degK")
         super().__init__(**kwargs)
 
     def array_call(self, state):
-        kappa = get_constant("von_karman_constant", "dimensionless")
-        g = get_constant("gravitational_acceleration", "m/s^2")
-        rd = get_constant("gas_constant_of_dry_air", "J/kg/degK")
+        kappa, g, rd = self._kappa, self._g, self._rd
         list_out = run_diagnostics(self._diagnostics, state)
         z0 = (list_out if _Z0_NAME in list_out else state)[_Z0_NAME]
         c_dm = (list_out if _CM_NAME in list_out else state)[_CM_NAME]

@@ -1,7 +1,7 @@
 import numpy as np
 from sympl import Stepper, get_constant, initialize_numpy_arrays_with_properties
 
-from ..._core.condensibles import require_liquid_condensible
+from ..._core.condensibles import get_condensible_constants, require_liquid_condensible
 from ..._core.diagnostic_lists import (
     LIST_SUPPLIED_QUANTITIES,
     merge_diagnostic_properties,
@@ -112,6 +112,18 @@ class SecondBEST(Stepper):
             **exposed_diags,
             **_OWN_DIAGNOSTIC_PROPERTIES,
         }
+        # Constants are read once, here, and passed to the kernels.
+        self._g = float(get_constant("gravitational_acceleration", "m/s^2"))
+        self._Lv = float(get_constant("latent_heat_of_vaporization", "J/kg"))
+        self._Lf = float(get_constant("latent_heat_of_fusion", "J/kg"))
+        self._Tf = float(get_constant("freezing_temperature_of_liquid_phase", "degK"))
+        self._rho_w = float(get_constant("density_of_liquid_water", "kg/m^3"))
+        self._cp = float(get_constant(
+            "heat_capacity_of_dry_air_at_constant_pressure", "J kg^-1 K^-1"))
+        self._rd = float(get_constant("gas_constant_of_dry_air", "J kg^-1 K^-1"))
+        cc = get_condensible_constants()
+        # bulk_fluxes' evaporation rate uses the active condensible's liquid density.
+        self._rho_liquid = self._rho_w if cc.is_water else float(cc.rho_l)
         super(SecondBEST, self).__init__(**kwargs)
 
     def array_call(self, state, timestep):
@@ -139,11 +151,7 @@ class SecondBEST(Stepper):
             source = list_out if name in list_out else state
             return np.asarray(source[name], dtype=np.float64)[land_mask]
 
-        g = float(get_constant("gravitational_acceleration", "m/s^2"))
-        Lv = float(get_constant("latent_heat_of_vaporization", "J/kg"))
-        Lf = float(get_constant("latent_heat_of_fusion", "J/kg"))
-        Tf = float(get_constant("freezing_temperature_of_liquid_phase", "degK"))
-        rho_w = float(get_constant("density_of_liquid_water", "kg/m^3"))
+        g, Lv, Lf, Tf, rho_w = self._g, self._Lv, self._Lf, self._Tf, self._rho_w
         # timestep.total_seconds() is a unyt_quantity under UnytBackend; coerce to float.
         dt = float(timestep.total_seconds())
 
@@ -155,7 +163,7 @@ class SecondBEST(Stepper):
         q_air = np.asarray(state["specific_humidity"][0], dtype=np.float64)[land_mask]
         p = np.asarray(state["air_pressure"][0], dtype=np.float64)[land_mask]
         p_surf = np.asarray(state["surface_air_pressure"], dtype=np.float64)[land_mask]
-        rho = lowest_level_air_density(p, T_air)
+        rho = lowest_level_air_density(p, T_air, gas_constant=self._rd)
         T_surf = np.asarray(state["surface_temperature"], dtype=np.float64)[land_mask]
         q_sat = huang_q_sat(T_surf, p_surf, self._saturation_params)
         dq_sat = (
@@ -188,6 +196,7 @@ class SecondBEST(Stepper):
         bulk = bulk_fluxes(
             wind, T_surf, T_air, q_sat, q_air, rho,
             bulk_coefficient=C_Dh, latent_heat=Lv, beta=beta,
+            heat_capacity=self._cp, liquid_density=self._rho_liquid,
         )
         shf = np.asarray(bulk["sensible_heat_flux"], dtype=np.float64)
         lhf = np.asarray(bulk["latent_heat_flux"], dtype=np.float64)
@@ -196,6 +205,7 @@ class SecondBEST(Stepper):
             d_sensible, d_latent = bulk_flux_derivatives(
                 wind, rho, dq_sat,
                 bulk_coefficient=C_Dh, latent_heat=Lv, beta=beta,
+                heat_capacity=self._cp,
             )
             d_total = d_sensible + d_latent
         else:
