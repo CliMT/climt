@@ -59,3 +59,7 @@ def reset_sympl_backend():
     _ap._active_profile["path"] = None
     _ap._condensible_stack.clear()
     _ap._active_condensible.update(species="water", svp_formula=0)
+    _ap._composition_stack.clear()
+    _ap._active_composition.clear()
+    _ap._orbit_stack.clear()
+    _ap._active_orbit.update(defined=True, synchronous=False)
