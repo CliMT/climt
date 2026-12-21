@@ -64,8 +64,8 @@ def make_stretch_kernel(step_fn, plan, n_steps, host_samples, static_fields, emi
 
                 bc = (buffers[a.name], counts[a.name])
                 sample = plan.is_sample_step(a, step_index)
-                bc = write(bc) if a.sample is None else lax.cond(sample, write,
-                                                                lambda x: x, bc)
+                bc = write(bc) if a.sample is None else lax.cond(
+                    sample, write, lambda x: x, bc)
                 buffers[a.name], counts[a.name] = bc
             return (state, model_carry, carries, buffers, counts), None
 

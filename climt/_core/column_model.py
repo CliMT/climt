@@ -64,6 +64,7 @@ def check_checkpoint_state(saved, state):
             raise ValueError("the checkpoint's state has {} with shape {}, this model's "
                              "has shape {}".format(name, np.shape(value), np.shape(state[name])))
 
+
 _TIME_STEPPING = ("euler", "adams_bashforth")
 _BACKENDS = ("numba", "jax")
 
