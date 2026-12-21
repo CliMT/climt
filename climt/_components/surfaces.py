@@ -66,6 +66,8 @@ TEMPERATURE = "surface_temperature"
 #: Defaults used by ``_base`` when the state lacks a field a surface reports
 #: (fields not listed default to 0.0).
 _FIELD_DEFAULTS = {EVAPORATION_EFFICIENCY: 1.0}
+#: The values of ``CoupledSurface(..., surface_humidity=)``.
+SURFACE_HUMIDITIES = ("saturation", "evaporation_efficiency")
 TURBULENT_FLUXES = (SENSIBLE, LATENT)
 #: Corrections a surface that couples its skin implicitly reports on its own cells.
 #: Cells whose owner reports none get 0, not the state's value from an earlier step.
@@ -558,11 +560,14 @@ class _MultiSurface(object):
 
     1. ``surface_specific_humidity`` is computed from the state's
        ``surface_temperature`` (Huang saturation, ``SurfaceSpecificHumidity``).
-       When ``surface_evaporation_efficiency`` (β) is in the state, step 1
-       mixes it as ``β * q_sat + (1 - β) * q_1`` (exact ``q_sat`` where
-       ``β == 1``, exact ``q_1`` where ``β == 0``) for bulk/state surfaces and
-       the returned field; ``fluxes="model"`` surfaces receive raw ``q_sat`` so
-       a model computing its own β does not apply it twice.
+       With ``surface_humidity="saturation"`` (default) that is the returned
+       field and the one bulk/state surfaces see. With
+       ``surface_humidity="evaporation_efficiency"`` and
+       ``surface_evaporation_efficiency`` (β) in the state, step 1 mixes it as
+       ``β * q_sat + (1 - β) * q_1`` (exact ``q_sat`` where ``β == 1``, exact
+       ``q_1`` where ``β == 0``) for them and the returned field.
+       ``fluxes="model"`` surfaces receive raw ``q_sat`` either way, so a model
+       computing its own β does not apply it twice.
     2. The turbulent fluxes of each surface on its cells: the bulk formula on
        the lowest model level (``fluxes="bulk"``), or the state's values
        (``"state"``).
@@ -647,7 +652,11 @@ class _MultiSurface(object):
             surface that owns a cell has stepped.
     """
 
-    def __init__(self, surfaces, diagnostics=None):
+    def __init__(self, surfaces, diagnostics=None, surface_humidity="saturation"):
+        if surface_humidity not in SURFACE_HUMIDITIES:
+            raise ValueError("CoupledSurface: surface_humidity must be one of {}, got {!r}".format(
+                SURFACE_HUMIDITIES, surface_humidity))
+        self._mixed_humidity = surface_humidity == "evaporation_efficiency"
         surfaces = list(surfaces)
         if not surfaces:
             raise ValueError("CoupledSurface: give at least one Surface")
@@ -1008,7 +1017,7 @@ class _MultiSurface(object):
     def _surface_humidity(self, state, q_sat=None):
         if q_sat is None:
             q_sat = self._saturation_humidity(state)
-        if EVAPORATION_EFFICIENCY not in state:
+        if not self._mixed_humidity or EVAPORATION_EFFICIENCY not in state:
             return q_sat
         beta = _canonical(state, EVAPORATION_EFFICIENCY, self._spec("dimensionless"))
         if np.all(beta == 1.0):

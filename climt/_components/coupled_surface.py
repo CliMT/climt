@@ -130,7 +130,13 @@ class CoupledSurface(object):
     boundary layer to apply over the next step. Call ``prime(state)`` once before the
     loop; ``interface_residual`` and ``last_closure`` (one value per surface) check
     the budgets. See ``Surface`` and the user guide's "Coupling every surface". The
-    rest of this docstring is about the one-surface form.
+    list form also takes ``diagnostics=`` (the components that make the drag of the
+    bulk fluxes) and ``surface_humidity``: ``"saturation"`` (default) returns
+    ``surface_specific_humidity`` as ``q_sat``; ``"evaporation_efficiency"`` returns
+    ``β q_sat + (1 - β) q_1``, with β ``surface_evaporation_efficiency`` from the state.
+    ``prime(state, recompute, timestep=None)`` also sets β from the models that offer
+    ``surface_evaporation_efficiency(state, timestep)`` (``BucketHydrology``,
+    ``SecondBEST``). The rest of this docstring is about the one-surface form.
 
     ``state.update(ocean(state))``, called once per atmosphere step after
     ``state["time"]`` has advanced, is all a driver does.

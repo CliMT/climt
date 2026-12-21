@@ -123,7 +123,8 @@ class SecondBEST(Stepper):
     upward positive: ``derivative * (T_solve - T0)``, with ``T_solve`` the top
     temperature of the diffusion solve, before the freeze/melt adjustment) and
     ``surface_evaporation_efficiency``. It does not report the fluxes or
-    ``evaporation_rate``, which are the state's. Its default list then omits
+    ``evaporation_rate``, which are the state's (on coupled cells nothing writes
+    ``evaporation_rate``: take P - E from the boundary layer's latent flux). Its default list then omits
     ``SurfaceLayerDrag``: the drag coefficients are the state's. SecondBEST has
     no water store the evaporation draws on (``BucketHydrology`` does).
 
@@ -264,7 +265,7 @@ class SecondBEST(Stepper):
             K_H0, psi_0, dt, rho_w, Lv, Lf,
         )
         return dict(wind=wind, rho=rho, T_air=T_air, q_air=q_air, T_surf=T_surf, q_sat=q_sat,
-                    dq_sat=dq_sat, C_Dh=C_Dh, beta=beta, porosity=porosity)
+                    dq_sat=dq_sat, C_Dh=C_Dh, beta=beta)
 
     def surface_evaporation_efficiency(self, state, timestep=None):
         """``surface_evaporation_efficiency`` (beta) of ``state`` on the land cells, 1.0 elsewhere,
@@ -316,7 +317,7 @@ class SecondBEST(Stepper):
         for name in self._exposed_diagnostics:
             diagnostics[name][land_mask] = list_out[name][land_mask]
 
-        g, Lv, Lf, Tf, rho_w = self._g, self._Lv, self._Lf, self._Tf, self._rho_w
+        Lv, Lf, Tf, rho_w = self._Lv, self._Lf, self._Tf, self._rho_w
         # timestep.total_seconds() is a unyt_quantity under UnytBackend; coerce to float.
         dt = float(timestep.total_seconds())
 
@@ -324,7 +325,7 @@ class SecondBEST(Stepper):
         stage = self._evaporation_stage(state, land_mask, list_out, dt)
         wind, rho, T_air, q_air = stage["wind"], stage["rho"], stage["T_air"], stage["q_air"]
         T_surf, q_sat, dq_sat = stage["T_surf"], stage["q_sat"], stage["dq_sat"]
-        C_Dh, beta, porosity = stage["C_Dh"], stage["beta"], stage["porosity"]
+        C_Dh, beta = stage["C_Dh"], stage["beta"]
         kappa = self._land_field(state, list_out, land_mask, "thermal_conductivity_of_soil")
         cv = (self._land_field(state, list_out, land_mask, "density_of_soil")
               * self._land_field(state, list_out, land_mask, "heat_capacity_of_soil"))
