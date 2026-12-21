@@ -103,7 +103,7 @@ def _land_column(boundary_layer, surface_fluxes="state", soil_liquid=0.2, soil_t
          air_temperature=air_temperature, specific_humidity=humidity, eastward_wind=8.0)
     state["time"] = START
     _fixed_shortwave(state, 500.0, 80.0)
-    state.update(surface.prime(state, recompute=True))
+    state.update(surface.prime(state, recompute=True, timestep=HALF_HOUR))
     return state, radiation, surface
 
 
@@ -207,7 +207,7 @@ def test_column_energy_and_water_close_over_land():
     """
     _, _, Lv = _constants()
     boundary_layer = StableBoundaryLayer(surface_fluxes="coupled", diffuse="temperature")
-    state, radiation, surface = _land_column(boundary_layer)
+    state, radiation, surface = _land_column(boundary_layer, soil_liquid=0.3)   # wet enough to evaporate strongly
     seconds = HALF_HOUR.total_seconds()
     energy, water, latent = [], [], []
     for _ in range(48):

@@ -701,7 +701,7 @@ class _MultiSurface(object):
 
     # --- the two calls --------------------------------------------------------------------
 
-    def prime(self, state, recompute=False):
+    def prime(self, state, recompute=False, timestep=None):
         """The fields the atmosphere needs before its first step. Steps no ``Stepper``
         and empties every running sum, so ``state_on_boundary()`` is true after it, also
         when an earlier run of this wrapper stopped between boundaries.
@@ -723,6 +723,16 @@ class _MultiSurface(object):
 
         The caller says which case it is: a fresh state from
         ``get_default_state`` already holds the flux fields, as zeros.
+
+        On a fresh start it also sets ``surface_evaporation_efficiency`` (β) on the cells
+        of every surface whose model has a ``surface_evaporation_efficiency(state,
+        timestep)`` method (``BucketHydrology``, ``SecondBEST``), from the model's own
+        function and without stepping it, so that a coupled boundary layer's first call
+        does not evaporate at the potential rate from dry soil. ``timestep`` is the
+        length of the step the models will take, for those whose β depends on it
+        (``SecondBEST``); a surface with an ``interval`` uses that instead. Without
+        either, ``SecondBEST``'s β is the lower bound that drops the diffusion-limited
+        supply.
         """
         self._resolve(state)
         for entry in self._entries:
@@ -765,6 +775,9 @@ class _MultiSurface(object):
         fields = self._merge_fields(state, produced)
         working = dict(state)
         working.update(fields)
+        efficiency = self._initial_efficiency(working, timestep)
+        if efficiency is not None:
+            fields[EVAPORATION_EFFICIENCY] = working[EVAPORATION_EFFICIENCY] = efficiency
         q_sat = self._saturation_humidity(working)
         humidity = self._surface_humidity(working, q_sat=q_sat)
         fluxes = self._bulk_or_state_fluxes(working, humidity, required=False)
@@ -774,6 +787,28 @@ class _MultiSurface(object):
         self._last_time = state["time"]
         fields.update(self._merge_fluxes(state, humidity, fluxes))
         return dict(filled, **fields)
+
+    def _initial_efficiency(self, state, timestep):
+        """β on the cells of the top surfaces whose model offers
+        ``surface_evaporation_efficiency(state, timestep)``, else the state's (1.0 if
+        it has none); None if no surface offers it."""
+        owners = [entry for entry in self._active()
+                  if entry.upper is None and hasattr(entry.model, EVAPORATION_EFFICIENCY)]
+        if not owners:
+            return None
+        spec = self._target(state, EVAPORATION_EFFICIENCY, "dimensionless",
+                            self._area_dims, self._area_shape)
+        value = self._base(state, EVAPORATION_EFFICIENCY, spec)
+        for entry in owners:
+            view = self._model_view(self._view(state, entry, None, None), entry,
+                                    state["time"], None)
+            length = entry.interval if entry.interval is not None else timestep
+            beta = entry.model.surface_evaporation_efficiency(view, length)
+            new = _canonical({EVAPORATION_EFFICIENCY: beta}, EVAPORATION_EFFICIENCY, spec)
+            value = np.where(_mask_for(entry.mask, self._area_dims, spec.dims), new, value)
+        return sympl.get_backend().create_quantity(
+            np.array(value), name=EVAPORATION_EFFICIENCY, units=spec.units,
+            dims=list(spec.dims))
 
     def _missing_initial_fields(self, state):
         """The model inputs ``state`` lacks, from the ``initial_fields`` of the models
