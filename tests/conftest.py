@@ -37,9 +37,10 @@ def reset_sympl_backend():
     - sympl backend state (e.g. UnytBackend set in one test
       breaking sympl.set_constant in a later test that runs with a
       backend whose get_container_type() returns None).
-    - climt's atmospheric-profile snapshot stack and configurable
-      radiation band counts (set by Cork* schemes at init,
-      which otherwise cause shape mismatches in later RRTMG tests).
+    - climt's atmospheric-profile snapshot stack, condensible,
+      composition, and orbit state, and configurable radiation band
+      counts (set by Cork* schemes at init, which otherwise cause
+      shape mismatches in later RRTMG tests).
     """
     saved_backend = sympl.get_backend()
     yield
@@ -59,3 +60,7 @@ def reset_sympl_backend():
     _ap._active_profile["path"] = None
     _ap._condensible_stack.clear()
     _ap._active_condensible.update(species="water", svp_formula=0)
+    _ap._composition_stack.clear()
+    _ap._active_composition.clear()
+    _ap._orbit_stack.clear()
+    _ap._active_orbit.update(defined=True, synchronous=False)

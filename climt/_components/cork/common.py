@@ -26,6 +26,7 @@ def molar_mass_ratio(gas):
     return (get_constant(MOLAR_MASS_NAMES[gas], "g/mol")
             / get_constant("molar_mass_of_dry_air", "g/mol"))
 
+
 try:
     from numba import njit
 

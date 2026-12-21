@@ -369,8 +369,9 @@ for step in range(n_steps):
 On each call the wrapper adds the atmosphere's surface forcing to a running
 sum: $F_{\text{net}}$ as `SurfaceForcingAccumulator` forms it, and the wind
 stress. Coupling boundaries are the multiples of `interval` (default one hour)
-after midnight, so `interval` must divide one day and the atmosphere's
-timestep must divide `interval`. On a boundary the component takes one step of
+after `2000-01-01 00:00`: any positive `timedelta` is accepted, and the
+atmosphere's timestep must still divide `interval`. On a boundary the
+component takes one step of
 length `interval`, on a `build_column_model` the wrapper builds on its first
 call. It is forced by the interval means, takes any `prescribed` field at the
 middle of the interval, and takes every other input (`surface_temperature`,

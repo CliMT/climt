@@ -111,6 +111,12 @@ def _land_ice_state(reference=None):
     return surface, state
 
 
+def _assert_matches_reference(actual, expected, where=None):
+    # The reference was written on one machine; another platform's libm and
+    # compiler can move the last bits, so compare to round-off, not bit for bit.
+    np.testing.assert_allclose(actual, expected, rtol=1e-12, atol=0.0, err_msg=str(where))
+
+
 def test_matches_land_ice_columns_reference():
     from datetime import timedelta
     # The reference was made when the registry's melting point was sympl's 273.0 K;
@@ -119,16 +125,16 @@ def test_matches_land_ice_columns_reference():
     reference = np.load(REFERENCE)
     surface, state = _land_ice_state()
     for name in ('surface_temperature', 'land_ice_column_temperature'):
-        assert np.array_equal(state[name].values, reference['initial_' + name])
+        _assert_matches_reference(state[name].values, reference['initial_' + name])
     for step in range(NSTEPS):
         for name in FLUXES + TURBULENT:
             state[name] = DataArray(reference['step%d_in_%s' % (step, name)], dims=state[name].dims,
                                     attrs={'units': 'W m^-2'})
         diagnostics, new_state = surface(state, timedelta(seconds=TIMESTEP_SECONDS))
         for name in ('surface_temperature', 'land_ice_column_temperature', 'land_ice_thickness'):
-            assert np.array_equal(new_state[name].values, reference['step%d_out_%s' % (step, name)]), (step, name)
+            _assert_matches_reference(new_state[name].values, reference['step%d_out_%s' % (step, name)], (step, name))
         for name in ('land_ice_ground_heat_flux',) + ALBEDOS:
-            assert np.array_equal(diagnostics[name].values, reference['step%d_out_%s' % (step, name)]), (step, name)
+            _assert_matches_reference(diagnostics[name].values, reference['step%d_out_%s' % (step, name)], (step, name))
         state.update(new_state)
         state.update({name: diagnostics[name] for name in ALBEDOS})
 

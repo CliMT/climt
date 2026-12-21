@@ -2,14 +2,16 @@
 import copy
 from datetime import datetime, timedelta
 
+import cftime
 import numpy as np
 import pytest
 import sympl
 import xarray as xr
 
 import climt
-from climt import CodronOcean, CoupledSurface, MonthlyClimatology
+from climt import CodronOcean, CoupledSurface, MonthlyClimatology, planet_day
 from climt._components.codron_ocean.geometry import build_ocean_grid, to_model_order
+from climt._components.coupled_surface import _boundary_at_or_after
 from climt._components.data_ocean._sst_interpolation import _DAYS, mid_month_values
 from climt._core.unyt_backend import UnytBackend, UnytStateContainer
 
@@ -378,10 +380,81 @@ def test_skipped_boundary_raises():
 
 
 def test_constructor_checks():
-    with pytest.raises(ValueError, match="divide"):
-        CoupledSurface(StubSurface(), interval=timedelta(hours=5))
+    assert CoupledSurface(StubSurface(), interval=timedelta(hours=7)).interval == timedelta(hours=7)
+    for bad in (timedelta(0), timedelta(hours=-1), 3600, "1h"):
+        with pytest.raises(ValueError, match="positive timedelta"):
+            CoupledSurface(StubSurface(), interval=bad)
     with pytest.raises(ValueError, match="not an input"):
         CoupledSurface(StubSurface(), prescribed={"no_such_input": object()})
+
+
+@pytest.mark.parametrize("interval", [timedelta(minutes=30), timedelta(hours=1),
+                                      timedelta(hours=3), timedelta(days=1)])
+def test_day_divisor_boundaries_unchanged(interval):
+    rng = np.random.default_rng(0)
+    # 200 random times in 1990-2030 (including pre-epoch and exact boundaries)
+    day_offsets = rng.integers(0, 40 * 365, size=200)
+    sec_offsets = rng.integers(0, 86400, size=200)
+    usec_offsets = np.where(rng.random(200) < 0.25, 0, rng.integers(0, 1_000_000, size=200))
+    for cls in (datetime, cftime.DatetimeNoLeap):
+        start = cls(1990, 1, 1)
+        for d, s, us in zip(day_offsets, sec_offsets, usec_offsets):
+            time = start + timedelta(days=int(d), seconds=int(s), microseconds=int(us))
+            midnight = time.replace(hour=0, minute=0, second=0, microsecond=0)
+            since = time - midnight
+            n = since // interval
+            if since % interval:
+                n += 1
+            expected = midnight + n * interval
+            assert _boundary_at_or_after(time, interval) == expected
+
+
+def test_boundary_at_or_after_arbitrary_interval_and_pre_epoch():
+    interval = timedelta(hours=7)
+    for cls in (datetime, cftime.DatetimeNoLeap):
+        epoch = cls(2000, 1, 1)
+        assert _boundary_at_or_after(epoch, interval) == epoch
+        assert _boundary_at_or_after(epoch + timedelta(hours=7), interval) == epoch + timedelta(hours=7)
+        assert _boundary_at_or_after(epoch + timedelta(hours=1), interval) == epoch + timedelta(hours=7)
+        assert _boundary_at_or_after(epoch - timedelta(hours=7), interval) == epoch - timedelta(hours=7)
+        assert _boundary_at_or_after(epoch - timedelta(hours=8), interval) == epoch - timedelta(hours=7)
+        assert _boundary_at_or_after(epoch - timedelta(hours=1), interval) == epoch
+
+
+def test_planet_day_interval_accepted():
+    climt.load_atmospheric_properties("titan")
+    try:
+        interval = planet_day() / 24
+        assert timedelta(days=1) % interval != timedelta(0)
+        stub = StubSurface()
+        state = atmosphere_state(component=stub)
+        ocean = CoupledSurface(stub, interval=interval)
+        dt = interval / 8
+        for k in range(1, 9):
+            set_forcing(state, 10.0)
+            state["time"] = state["time"] + dt
+            state.update(ocean(state))
+            assert len(stub.seen) == (1 if k == 8 else 0)
+        assert ocean.state_on_boundary()
+    finally:
+        climt.reset_atmospheric_properties()
+
+
+def test_coupled_surface_call_with_cftime_noleap():
+    stub = StubSurface()
+    state = atmosphere_state(component=stub)
+    state["time"] = cftime.DatetimeNoLeap(2001, 1, 1)
+    land, land_ice, sea = masks(state)
+    set_areas(state, land, land_ice)
+    ocean = CoupledSurface(stub, interval=HOUR)
+    for k in range(1, 7):
+        set_forcing(state, float(k))
+        advance(state, ocean)
+        assert len(stub.seen) == (1 if k == 6 else 0)
+    assert ocean.state_on_boundary()
+    assert state["time"] == cftime.DatetimeNoLeap(2001, 1, 1, 1, 0)
+    assert np.all(stub.seen[0][sea] == 3.5)
+    assert np.all(stub.seen[0][~sea] == 0.0)
 
 
 # --- prescribed fields ------------------------------------------------------------

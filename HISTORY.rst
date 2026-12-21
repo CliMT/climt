@@ -5,6 +5,56 @@ History
 Unreleased
 ----------
 
+* **Changed** — ``JaxColumnModel`` and ``JaxGCM`` now carry ``"time_seconds"``
+  (float64 scalar seconds since ``2000-01-01`` via
+  ``climt._core.planet_time.seconds_since_epoch``), advancing it by ``dt`` each
+  step and passing the start-of-step value through ``run_physics_step`` (new
+  required keyword-only ``time`` argument) and ``_run_scheduled_entry`` (new
+  ``time`` argument) to ``call_scheduled`` for every diagnostic, tendency, and
+  stepper entry (including periodic ``UpdateFrequencyWrapper`` entries).
+  Documented in ``CompiledComponent.__call__`` and
+  ``docs/user-guide/compiled_models_jax.qmd`` ("Time inside compiled models").
+* **Changed** — ``CoupledSurface`` and ``Surface`` now accept any positive
+  ``datetime.timedelta`` coupling ``interval`` (dropping the requirement that it
+  divides one Earth day), and ``_boundary_at_or_after`` counts coupling
+  boundaries as multiples of ``interval`` from ``2000-01-01 00:00`` via
+  ``epoch_for`` so non-Earth ``planet_day()`` intervals work.
+* **Added** — ``KeplerInstellation`` diagnostic component
+  (``climt._components.kepler_instellation``, exported from ``climt``) using
+  ``climt._core.planet_time.star_position`` to compute ``solar_zenith_angle``,
+  ``flux_adjustment_for_earth_sun_distance``, and ``solar_insolation`` for any
+  planet profile with an ``[orbit]`` section (NumPy and JAX,
+  ``has_jax_kernel = True``). Documented alongside "Time on other planets" in
+  ``docs/user-guide/insolation.qmd`` and ``docs/api/KeplerInstellation.qmd``.
+* **Fixed** — ``BergerSolarInsolation`` now declares ``eccentricity`` units as
+  ``dimensionless`` (was ``radians``), with unit metadata updated in
+  ``tests/cached_component_output/TestBergerSolarInsolation-{3d,column}-0.cache``.
+* **Added** — Planet-time helpers (``planet_day``, ``planet_year``,
+  ``planet_date``, ``PlanetDate``) exported from ``climt``, and shared
+  Keplerian star-position solver ``climt._core.planet_time`` (``Orbit``,
+  ``OrbitNotDefinedError``, ``epoch_for``, ``seconds_since_epoch``,
+  ``star_position``). ``star_position`` uses a single ``xp`` implementation
+  (NumPy or JAX, with no top-level ``jax`` import) and a fixed 8-step Newton
+  solve for Kepler's equation.
+* **Added** — ``[orbit]`` sections in all six built-in planet profiles
+  (``earth``, ``mars``, ``titan``, ``trappist1e``, ``trappist1e_hab2``,
+  ``hot_jupiter``) and Earth's six orbit constants in ``CLIMT_CONSTANTS``
+  (``orbital_period``, ``obliquity``, ``eccentricity``,
+  ``longitude_of_perihelion``, ``solar_longitude_at_epoch``,
+  ``subsolar_longitude_at_epoch``; all angles in ``degrees``).
+  ``load_atmospheric_properties`` / ``reset_atmospheric_properties`` now track
+  and stack active orbit state via ``active_orbit_defined()`` and
+  ``active_rotation_is_synchronous()``, reject partial ``[orbit]`` sections,
+  refuse ``seconds_per_day`` in any profile section (it is a unit conversion
+  of 86400 s, not a planet's day), and derive ``planetary_rotation_rate = 2π /
+  orbital_period`` when ``synchronous_rotation = true`` (refusing profiles that
+  also state ``planetary_rotation_rate``).
+* **Changed** — ``trappist1e.toml`` and ``trappist1e_hab2.toml`` now use
+  ``synchronous_rotation = true`` with THAI Table 1's 6.1-day orbital period
+  (Fauchez et al. 2020), deriving ``planetary_rotation_rate = 1.19216e-5 s^-1``
+  (+0.18 % vs the previous rounded ``1.19e-5 s^-1``); ``hot_jupiter.toml`` sets
+  ``orbital_period = 305008.9954941547 s`` and derives
+  ``planetary_rotation_rate`` within ``< 1e-7`` relative of ``2.06e-5 s^-1``.
 * **Added** — ``climt.build_gcm`` and ``JaxGCM`` (``climt._core.gcm_jax``)
   pairing ``climt``'s JAX physics, wrapper, parameter, and surface-coupling
   machinery with ``gfs_dynamical_core.jax.pure_step`` (``gfs_setup`` /

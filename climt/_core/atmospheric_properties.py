@@ -5,9 +5,10 @@ for gravitational acceleration, molar masses, heat capacities, etc.
 Supports snapshot/restore so users can switch between planets in a
 single session.
 """
+import math
 import os
 
-from sympl import get_constant, set_condensible_name, set_constant
+from sympl import DataArray, get_constant, set_condensible_name, set_constant
 
 from .exceptions import ConstantNotFoundError
 
@@ -28,10 +29,21 @@ _BUILTIN_DIR = os.path.join(
 _snapshot_stack = []
 _condensible_stack = []  # parallel to _snapshot_stack; tracks species before each load
 _composition_stack = []  # parallel to _snapshot_stack; tracks [composition] before each load
+_orbit_stack = []  # parallel to _snapshot_stack; tracks [orbit] state before each load
 
 _active_profile = {"name": None, "path": None}
 _active_condensible = {"species": "water", "svp_formula": 0}
 _active_composition = {}
+_active_orbit = {"defined": True, "synchronous": False}
+
+_ORBIT_CONSTANTS = (
+    "orbital_period",
+    "obliquity",
+    "eccentricity",
+    "longitude_of_perihelion",
+    "solar_longitude_at_epoch",
+    "subsolar_longitude_at_epoch",
+)
 
 
 def _resolve_profile_path(name_or_path):
@@ -101,6 +113,71 @@ def _parse_composition(raw, path):
     return composition
 
 
+def _check_seconds_per_day(raw):
+    """Refuse seconds_per_day in any section of a profile."""
+    for key, val in raw.items():
+        if key == "seconds_per_day" or (
+            isinstance(val, dict) and "seconds_per_day" in val
+        ):
+            raise ValueError(
+                "seconds_per_day is a unit conversion (86400 s), "
+                "not a planet's day; use climt.planet_day()"
+            )
+
+
+def _parse_orbit(raw, constants, path):
+    """Validate [orbit] and return (defined, synchronous, sync_omega)."""
+    if "orbit" not in raw:
+        return False, False, None
+    section = raw["orbit"]
+    if not isinstance(section, dict):
+        raise ValueError(f"{path}: [orbit] must be a table of orbital constants")
+    synchronous = section.get("synchronous_rotation", False)
+    if not isinstance(synchronous, bool):
+        raise ValueError(
+            f"{path}: [orbit] synchronous_rotation must be a boolean, "
+            f"got {synchronous!r}"
+        )
+    missing = [name for name in _ORBIT_CONSTANTS if name not in section]
+    if missing:
+        raise ValueError(
+            f"{path}: [orbit] is missing required constant(s): {', '.join(missing)}"
+        )
+    if synchronous and "planetary_rotation_rate" in constants:
+        raise ValueError(
+            f"{path}: synchronous_rotation = true derives "
+            "planetary_rotation_rate from orbital_period; "
+            "do not also state planetary_rotation_rate"
+        )
+    period, period_units = constants["orbital_period"]
+    if (
+        isinstance(period, bool)
+        or not isinstance(period, (int, float))
+        or not math.isfinite(period)
+        or period <= 0.0
+    ):
+        raise ValueError(
+            f"{path}: [orbit] orbital_period must be a finite positive number, "
+            f"got {period!r}"
+        )
+    try:
+        period_s = float(
+            DataArray(period, attrs={"units": period_units}).to_units("s").values.item()
+        )
+    except Exception as exc:
+        raise ValueError(
+            f"{path}: [orbit] orbital_period units {period_units!r} cannot be "
+            f"converted to 's': {exc}"
+        ) from exc
+    if not math.isfinite(period_s) or period_s <= 0.0:
+        raise ValueError(
+            f"{path}: [orbit] orbital_period must convert to a finite positive "
+            f"number of seconds, got {period_s!r}"
+        )
+    sync_omega = 2.0 * math.pi / period_s if synchronous else None
+    return True, synchronous, sync_omega
+
+
 def _parse_toml(path):
     """Parse a TOML profile and return a flat dict of {name: (value, units)}."""
     with open(path, "rb") as f:
@@ -136,8 +213,10 @@ def load_atmospheric_properties(name_or_path):
     from .condensibles import check_legacy_names, derive_condensible_constants
 
     check_legacy_names(raw, path)
+    _check_seconds_per_day(raw)
     composition = _parse_composition(raw, path)
     constants = _parse_toml_from_dict(raw)
+    orbit_defined, synchronous, sync_omega = _parse_orbit(raw, constants, path)
     # Named as sympl names it; a profile that names none has water.
     species = raw.get("condensible", {}).get("species", "water")
 
@@ -146,10 +225,14 @@ def load_atmospheric_properties(name_or_path):
     derived, svp_formula = derive_condensible_constants(raw, constants, species)
     constants.update(derived)
 
-    # Snapshot current state before overwriting
-    _snapshot_stack.append(_snapshot_constants(constants))
+    # Snapshot current state before overwriting (include Ω when derived from orbit).
+    snap_keys = dict(constants)
+    if synchronous:
+        snap_keys["planetary_rotation_rate"] = (None, "s^-1")
+    _snapshot_stack.append(_snapshot_constants(snap_keys))
     _condensible_stack.append(dict(_active_condensible))
     _composition_stack.append(dict(_active_composition))
+    _orbit_stack.append(dict(_active_orbit))
 
     _active_profile["name"] = os.path.splitext(os.path.basename(path))[0]
     _active_profile["path"] = path
@@ -157,10 +240,14 @@ def load_atmospheric_properties(name_or_path):
     _active_condensible["svp_formula"] = svp_formula
     _active_composition.clear()
     _active_composition.update(composition)
+    _active_orbit["defined"] = orbit_defined
+    _active_orbit["synchronous"] = synchronous
 
-    # Apply new constants, then point sympl's *_phase aliases at the species.
+    # Apply new constants, derive synchronous Ω, then point sympl's *_phase aliases at the species.
     for key, (value, units) in constants.items():
         set_constant(key, value, units)
+    if sync_omega is not None:
+        set_constant("planetary_rotation_rate", sync_omega, "s^-1")
     set_condensible_name(species)
 
 
@@ -185,7 +272,18 @@ def reset_atmospheric_properties():
     _active_condensible.update(_condensible_stack.pop())
     _active_composition.clear()
     _active_composition.update(_composition_stack.pop())
+    _active_orbit.update(_orbit_stack.pop())
     set_condensible_name(_active_condensible["species"])
+
+
+def active_orbit_defined() -> bool:
+    """Return True when an orbit is defined (Earth default or active [orbit])."""
+    return _active_orbit["defined"]
+
+
+def active_rotation_is_synchronous() -> bool:
+    """Return True when the active profile sets synchronous_rotation = true."""
+    return _active_orbit["synchronous"]
 
 
 def active_composition() -> dict[str, float]:

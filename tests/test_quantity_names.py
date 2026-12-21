@@ -27,9 +27,13 @@ def test_removed_names_are_not_registered(name):
     assert name not in default_values
 
 
-def test_both_insolation_components_feed_shortwave_radiation():
+def test_insolation_components_feed_shortwave_radiation():
     readers = [climt.RRTMGShortwave(), climt.CorkShortwaveRadiation()]
-    for writer in (climt.BergerSolarInsolation(), climt.Instellation()):
+    for writer in (
+        climt.BergerSolarInsolation(),
+        climt.Instellation(),
+        climt.KeplerInstellation(),
+    ):
         assert "solar_zenith_angle" in writer.diagnostic_properties
         for reader in readers:
             assert "solar_zenith_angle" in reader.input_properties, type(reader).__name__

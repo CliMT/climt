@@ -44,6 +44,22 @@ CLIMT_CONSTANTS = {
     "molar_mass_of_methane": (16.043, "g/mol"),
     "molar_mass_of_nitrous_oxide": (44.013, "g/mol"),
     "molar_mass_of_oxygen": (31.998, "g/mol"),
+    # Earth's orbit (mirrors climt/_data/atmospheric_properties/earth.toml so
+    # Earth's orbit is available before any profile is loaded).
+    # Epoch: 2000-01-01 00:00 UTC (julian_centuries = -0.5 / 36525.0).
+    # Source: mean tropical year at J2000 (Meeus 1998, Astronomical Algorithms).
+    "orbital_period": (365.24219, "day"),
+    # Source: Instellation._obliquity_star_jit(-0.5 / 36525.0) = 23.4392796 deg (IAU 2000).
+    "obliquity": (23.43928, "degrees"),
+    # Source: J2000 mean orbital eccentricity (Simon et al. 1994; Meeus 1998).
+    "eccentricity": (0.0167086, "dimensionless"),
+    # Source: solar longitude of perihelion L_s = 180 + varpi (J2000;
+    # Astronomical Almanac; matches Instellation mean longitude - mean anomaly).
+    "longitude_of_perihelion": (282.93735, "degrees"),
+    # Source: Instellation._sun_ecliptic_longitude_jit(-0.5 / 36525.0) mod 360.
+    "solar_longitude_at_epoch": (279.8725257879992, "degrees"),
+    # Source: (right_ascension - Instellation._gmst_jit(-0.5 / 36525.0)) mod 360.
+    "subsolar_longitude_at_epoch": (180.7728279285288, "degrees"),
 }
 
 

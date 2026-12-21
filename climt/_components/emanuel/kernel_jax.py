@@ -43,6 +43,7 @@ def _parcel_too_cold_jax(T, cond):
 
     return _sat_vap_pressure_jax(T, cond) < MINIMUM_CONVECTIVE_VAPOUR_PRESSURE_HPA
 
+
 def compute_qs_jax(T, P, cond, RD):
     """JAX mirror of condensibles.compute_qs (P in hPa). Vectorized over the array T."""
     EPS = RD / cond.RV

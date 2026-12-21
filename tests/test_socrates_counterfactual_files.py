@@ -47,6 +47,10 @@ def _copy_params():
 @pytest.mark.parametrize("planet,cf_name,kind", _copy_params())
 def test_counterfactual_files_parse_in_subprocess(copies, planet, cf_name, kind):
     """Review Focus 4: a bad file must not abort this process, so run it in a child."""
+    from climt._core.fortran import load_extension
+    # conftest turns FortranUnavailableError into a skip only in this process.
+    if load_extension("_socrates") is None:
+        pytest.skip("the SOCRATES Fortran extension is not built")
     _available(planet)
     path = copies[planet][cf_name][kind]
     env = {**os.environ, "PYTHONPATH": os.path.join(HERE, "..")}

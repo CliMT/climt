@@ -18,6 +18,25 @@ from climt import SocratesShortwave, get_default_state, get_grid, reset_atmosphe
 from climt._core.atmospheric_properties import _snapshot_stack, active_composition
 
 
+def _titan_socrates_files_present():
+    """Titan's SOCRATES DSA files are not in climt's download manifest; they are
+    read from $TITAN_SOCRATES_DIR, which exists only on machines that have them."""
+    from examples.aquaplanet.planets import PLANETS, _resolve_spectral_files
+
+    try:
+        _resolve_spectral_files(PLANETS["titan"])
+    except FileNotFoundError:
+        return False
+    return True
+
+
+needs_titan_files = pytest.mark.skipif(
+    not _titan_socrates_files_present(),
+    reason="Titan SOCRATES spectral files not found (set TITAN_SOCRATES_DIR)",
+)
+SOCRATES_PLANETS = ["earth", pytest.param("titan", marks=needs_titan_files), "trappist1e"]
+
+
 @pytest.fixture(autouse=True)
 def _restore_atmospheric_properties():
     depth = len(_snapshot_stack)
@@ -39,6 +58,7 @@ def _unwrap_name(comp):
     return f"{type(comp).__name__}/{type(inner).__name__}"
 
 
+@needs_titan_files
 def test_every_planet_has_the_same_components():
     from examples.aquaplanet.planets import PLANETS, activate, make_physics
 
@@ -46,7 +66,7 @@ def test_every_planet_has_the_same_components():
     assert names["earth"] == names["titan"] == names["trappist1e"]
 
 
-@pytest.mark.parametrize("planet", ["earth", "titan", "trappist1e"])
+@pytest.mark.parametrize("planet", SOCRATES_PLANETS)
 @pytest.mark.parametrize("mode", ["column", "gcm"])
 def test_global_mean_instellation_is_a_quarter_of_s(planet, mode):
     from examples.aquaplanet.planets import (
@@ -120,8 +140,8 @@ def test_missing_titan_files_name_the_variable(monkeypatch, tmp_path):
 @pytest.mark.parametrize(
     "planet,name,value",
     [
-        ("titan", "mole_fraction_of_hydrogen_in_air", 1e-3),
-        ("titan", "mole_fraction_of_nitrogen_in_air", 0.999),
+        pytest.param("titan", "mole_fraction_of_hydrogen_in_air", 1e-3, marks=needs_titan_files),
+        pytest.param("titan", "mole_fraction_of_nitrogen_in_air", 0.999, marks=needs_titan_files),
         ("trappist1e", "mole_fraction_of_carbon_dioxide_in_air", 400e-6),
         ("trappist1e", "mole_fraction_of_nitrogen_in_air", 0.9996),
         ("trappist1e", "mole_fraction_of_oxygen_in_air", 0.0),
@@ -175,6 +195,7 @@ def test_no_example_code_sets_a_gas():
                 )
 
 
+@needs_titan_files
 def test_planet_constants_do_not_leak():
     from examples.aquaplanet.planets import activate
 
@@ -184,7 +205,7 @@ def test_planet_constants_do_not_leak():
     assert get_constant("gas_constant_of_dry_air", "J/kg/K") == pytest.approx(287.0, rel=1e-3)
 
 
-@pytest.mark.parametrize("planet", ["earth", "titan", "trappist1e"])
+@pytest.mark.parametrize("planet", SOCRATES_PLANETS)
 def test_one_column_step_is_finite(planet):
     from examples.aquaplanet.planets import (
         activate,
@@ -225,7 +246,7 @@ def test_time_step_must_divide_the_hour(tmp_path):
         run("earth", "column", days=1, dt_minutes=7, out=str(tmp_path))
 
 
-@pytest.mark.parametrize("planet", ["earth", "titan", "trappist1e"])
+@pytest.mark.parametrize("planet", SOCRATES_PLANETS)
 def test_column_day_writes_the_floor_heat_and_profiles(planet, tmp_path):
     from examples.aquaplanet.run import run
 
@@ -263,6 +284,7 @@ def test_column_steppers_step_themselves():
         assert len(inside) + len(steppers) == len(physics)
 
 
+@needs_titan_files
 def test_checkpoints_keep_completed_days(tmp_path):
     from examples.aquaplanet.run import run
 
@@ -274,6 +296,7 @@ def test_checkpoints_keep_completed_days(tmp_path):
     assert not Path(path + ".tmp").exists()
 
 
+@needs_titan_files
 def test_a_blow_up_keeps_the_days_before_it(tmp_path, monkeypatch):
     import examples.aquaplanet.run as run_module
 
@@ -377,7 +400,7 @@ def test_figure_from_minimal_files(tmp_path):
     assert out_png.stat().st_size > 0
 
 
-@pytest.mark.parametrize("planet", ["earth", "titan", "trappist1e"])
+@pytest.mark.parametrize("planet", SOCRATES_PLANETS)
 def test_cork_swaps_only_the_radiation(planet):
     from examples.aquaplanet.planets import activate, make_physics
 
@@ -501,6 +524,7 @@ def test_cork_column_day(planet, tmp_path):
         assert np.isfinite(ds["air_temperature"]).all()
 
 
+@needs_titan_files
 def test_activate_restores_stellar_irradiance_and_preserves_outer_profile():
     from climt import load_atmospheric_properties
     from examples.aquaplanet.planets import activate, deactivate
@@ -526,6 +550,7 @@ def test_activate_restores_stellar_irradiance_and_preserves_outer_profile():
     assert get_constant("reference_air_pressure", "Pa") == pytest.approx(p0)
 
 
+@needs_titan_files
 def test_planet_has_no_duplicate_slab_constants():
     from dataclasses import fields
     from examples.aquaplanet.planets import Planet, activate, make_surface

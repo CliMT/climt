@@ -473,7 +473,9 @@ def _tlift_functional_np(P, T, Q, QS, GZ, ICB, NK, ND, NL, KK, TVP, TPK, CLW, pa
                 + ALV * QG
                 + GZ[i]
             )
-            TG = max(TG + S * (AH0 - AHG), 35.0)  # 35 K is below every species' convective cut-off (CH4 ~61.5 K), so it never binds for a parcel allowed to convect
+            # 35 K is below every species' convective cut-off (CH4 ~61.5 K), so it
+            # never binds for a parcel allowed to convect.
+            TG = max(TG + S * (AH0 - AHG), 35.0)
             ES = _sat_vap_pressure(TG, cond)
             QG = EPS * ES / (P[i] - ES * (1.0 - EPS))
         TPK[i] = (

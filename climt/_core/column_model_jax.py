@@ -22,6 +22,7 @@ from .column_model import (
 )
 from .compile import CompileError
 from .jax_support import JaxPrecisionError, require_x64
+from .planet_time import seconds_since_epoch
 from .schedule import _assign_label, call_scheduled, translate
 from .surface_coupling import RawSurface
 
@@ -295,7 +296,7 @@ def _wrap_jax_trace_error(label, func):
         raise
 
 
-def _run_scheduled_entry(entry, raw, dt, step_index, params, cached, static_inputs):
+def _run_scheduled_entry(entry, raw, dt, step_index, params, cached, static_inputs, time):
     param_values = params.get(entry.label)
     bound_compiled = bind_compiled_parameters(
         entry.compiled,
@@ -309,7 +310,7 @@ def _run_scheduled_entry(entry, raw, dt, step_index, params, cached, static_inpu
     def do_call(_):
         return _wrap_jax_trace_error(
             entry.label,
-            lambda: call_scheduled(bound_entry, raw, dt, xp=jnp),
+            lambda: call_scheduled(bound_entry, raw, dt, xp=jnp, time=time),
         )
 
     if entry.every == 1:
@@ -344,6 +345,7 @@ def run_physics_step(
     tendency_cs,
     dt,
     static_inputs,
+    time,
 ):
     """Run diagnostic and tendency components on ``state`` with periodic ``lax.cond``.
 
@@ -357,7 +359,7 @@ def run_physics_step(
 
     for entry in diagnostic_cs:
         _, diagnostics = _run_scheduled_entry(
-            entry, full_raw, dt, step_index, params, cached, static_inputs
+            entry, full_raw, dt, step_index, params, cached, static_inputs, time
         )
         if entry.every > 1:
             new_cached[entry.label] = ({}, diagnostics)
@@ -367,7 +369,7 @@ def run_physics_step(
     tendency_diagnostics = {}
     for entry in tendency_cs:
         tnd, diagnostics = _run_scheduled_entry(
-            entry, full_raw, dt, step_index, params, cached, static_inputs
+            entry, full_raw, dt, step_index, params, cached, static_inputs, time
         )
         if entry.every > 1:
             new_cached[entry.label] = (tnd, diagnostics)
@@ -568,8 +570,8 @@ class _JaxScanModel(object):
 
         With ``carry=None`` the run starts afresh from ``state``: Adams-Bashforth
         at order 1, every periodic component run on the first step, the
-        surface's running sums empty and its coupling boundaries counted from
-        the time the model was built (``state`` holds no time). Pass
+        surface's running sums empty, and the clock starting at the model's
+        current ``time`` (``state`` holds no time). Pass
         ``model.carry`` to continue a run exactly instead.
         """
         n_steps, output_every = _validate_run_counts(n_steps, output_every)
@@ -704,7 +706,7 @@ class JaxColumnModel(_JaxScanModel):
         self._carry = self.initial_carry()
 
     def initial_carry(self, state=None):
-        """A fresh carry at step 0: empty history, sums and caches.
+        """A fresh carry at step 0, at ``self.time``: empty history, sums and caches.
 
         ``state`` is accepted for the common interface and not read: nothing
         in a column's carry is derived from the state.
@@ -713,6 +715,7 @@ class JaxColumnModel(_JaxScanModel):
         ab_history, ab_len = initial_ab_carry(self._tendency_keys, self.specs, self._order)
         return {
             "step_index": jnp.asarray(0, dtype=jnp.int32),
+            "time_seconds": jnp.asarray(seconds_since_epoch(self.time), dtype=jnp.float64),
             "ab_history": ab_history,
             "ab_len": ab_len,
             "cached": initial_entry_cache(self._all_entries, self.specs, dtypes=self._dtypes),
@@ -721,6 +724,7 @@ class JaxColumnModel(_JaxScanModel):
 
     def _step(self, state, params, carry):
         step_index = carry["step_index"]
+        time_seconds = carry["time_seconds"]
         next_state, full_raw, tendencies, tendency_diagnostics, new_cached = run_physics_step(
             state,
             self._static_raw,
@@ -731,6 +735,7 @@ class JaxColumnModel(_JaxScanModel):
             tendency_cs=self._tendency_components,
             dt=self._dt,
             static_inputs=self._entry_static_inputs,
+            time=time_seconds,
         )
 
         ab_history = carry["ab_history"]
@@ -745,7 +750,7 @@ class JaxColumnModel(_JaxScanModel):
         for entry in self._steppers:
             diagnostics, outputs = _run_scheduled_entry(
                 entry, full_raw, self._dt, step_index, params, carry["cached"],
-                self._entry_static_inputs,
+                self._entry_static_inputs, time_seconds,
             )
             if entry.every > 1:
                 new_cached[entry.label] = (diagnostics, outputs)
@@ -770,6 +775,7 @@ class JaxColumnModel(_JaxScanModel):
 
         next_carry = {
             "step_index": step_index + jnp.asarray(1, dtype=jnp.int32),
+            "time_seconds": time_seconds + jnp.asarray(self._dt, dtype=jnp.float64),
             "ab_history": ab_history,
             "ab_len": ab_len,
             "cached": new_cached,

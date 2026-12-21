@@ -423,6 +423,84 @@ def test_gfs_tendency_plans_use_tendency_units():
     np.testing.assert_allclose(tend_plans["eastward_wind"].apply(sample), sample)
 
 
+@pytest.mark.jax
+@pytest.mark.parametrize("planet", ("trappist1e", "mars"))
+def test_gcm_kepler_instellation_follows_time(planet):
+    from climt._core.planet_time import seconds_since_epoch
+
+    timestep = timedelta(minutes=30)
+    start = datetime(2000, 6, 15, 3, 0)
+    with planet_context(planet):
+        kepler_gcm = climt.KeplerInstellation()
+        kepler_ref = climt.KeplerInstellation()
+        if planet == "mars":
+            grid = climt.get_grid(nx=31, ny=16, nz=10, p_surf_in_Pa=610.0)
+            state = climt.get_default_state([GFSDynamicsJAX], grid_state=grid)
+            phys_state = climt.get_default_state([kepler_gcm], grid_state=grid)
+            for key, value in phys_state.items():
+                if key not in state:
+                    state[key] = value
+            state["time"] = start
+            state["air_temperature"].values[...] = 210.0
+            state["specific_humidity"].values[...] = 1e-4
+        else:
+            state = _gcm_state(
+                planet,
+                {"diagnostic_components": [kepler_gcm]},
+                nx=31,
+                ny=16,
+                nz=10,
+                start_time=start,
+            )
+
+        gcm = climt.build_gcm(
+            state,
+            timestep=timestep,
+            diagnostic_components=[kepler_gcm],
+            backend="jax",
+        )
+        res = gcm.run(3, outputs=["solar_zenith_angle"], output_every=1)
+
+        sza_spec = gcm.specs["solar_zenith_angle"]
+        lat_ref = np.asarray(
+            state["latitude"].to_units("degrees_north").transpose(*sza_spec.dims).values,
+            dtype=np.float64,
+        )
+        lon_ref = np.asarray(
+            state["longitude"].to_units("degrees_east").transpose(*sza_spec.dims).values,
+            dtype=np.float64,
+        )
+        for k in range(3):
+            ref = kepler_ref.array_call({
+                "latitude": lat_ref,
+                "longitude": lon_ref,
+                "time": start + k * timestep,
+            })
+            np.testing.assert_allclose(
+                res.arrays["solar_zenith_angle"][k],
+                ref["solar_zenith_angle"],
+                rtol=1e-10,
+                atol=1e-10,
+                err_msg=f"{planet} step {k}",
+            )
+        if planet == "mars":
+            assert not np.allclose(
+                res.arrays["solar_zenith_angle"][0],
+                res.arrays["solar_zenith_angle"][1],
+            )
+        else:
+            # trappist1e is tidally locked with zero obliquity and eccentricity.
+            np.testing.assert_allclose(
+                res.arrays["solar_zenith_angle"][0],
+                res.arrays["solar_zenith_angle"][1],
+                rtol=0.0,
+                atol=1e-12,
+            )
+        assert float(gcm._carry["time_seconds"]) == (
+            seconds_since_epoch(start) + 3 * timestep.total_seconds()
+        )
+
+
 def test_old_gfs_dynamical_core_is_refused_by_name(monkeypatch):
     import gfs_dynamical_core
 

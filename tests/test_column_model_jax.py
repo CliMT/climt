@@ -266,6 +266,8 @@ def test_two_runs_equal_one():
 def test_start_between_surface_boundaries():
     timestep = timedelta(minutes=10)
     start = datetime(2000, 1, 1, 0, 20)
+    # The closure fields are zero up to round-off here (see _CLOSURE_FIELDS).
+    closure_atols = {name: _ROUND_OFF_HEAT_FLUX_ATOL for name in _CLOSURE_FIELDS}
     with planet_context("earth"):
         numba_components = demo_components("earth", cork=False)
         jax_components = demo_components("earth", cork=False)
@@ -287,19 +289,25 @@ def test_start_between_surface_boundaries():
         assert jax_model.time == datetime(2000, 1, 1, 0, 50)
         np.testing.assert_array_equal(np.asarray(jax_model.state["surface_temperature"]), initial_ts)
         assert np.all(np.isnan(r_pre.arrays["interface_residual"]))
-        _assert_models_match(jax_model, numba_model, rtol=1e-10, atol=1e-12)
+        _assert_models_match(
+            jax_model, numba_model, rtol=1e-10, atol=1e-12, field_atols=closure_atols
+        )
 
         numba_model.run(1)
         r_hit = jax_model.run(1, outputs=["surface_temperature", "interface_residual"])
         assert jax_model.time == datetime(2000, 1, 1, 1, 0)
         assert not np.array_equal(np.asarray(jax_model.state["surface_temperature"]), initial_ts)
         assert np.all(np.isfinite(r_hit.arrays["interface_residual"]))
-        _assert_models_match(jax_model, numba_model, rtol=1e-10, atol=1e-12)
+        _assert_models_match(
+            jax_model, numba_model, rtol=1e-10, atol=1e-12, field_atols=closure_atols
+        )
 
         numba_model.run(6)
         jax_model.run(6, outputs=["surface_temperature", "interface_residual"])
         assert jax_model.time == datetime(2000, 1, 1, 2, 0)
-        _assert_models_match(jax_model, numba_model, rtol=1e-10, atol=1e-12)
+        _assert_models_match(
+            jax_model, numba_model, rtol=1e-10, atol=1e-12, field_atols=closure_atols
+        )
 
 
 @pytest.mark.jax
@@ -513,3 +521,178 @@ def test_non_float64_prescribed_and_empty_record_preserve_dtype():
         assert res_empty.arrays["convective_state"].dtype == np.int32
         assert res_empty.arrays["surface_temperature"].shape == (0, 1, 1)
         assert res_empty.arrays["surface_temperature"].dtype == np.float64
+
+
+def _kepler_column_state(lat=20.0, lon=0.0, start_time=datetime(2000, 6, 15, 3, 0)):
+    backend = sympl.get_backend()
+    return {
+        "time": start_time,
+        "latitude": backend.create_quantity(
+            np.array([[lat]], dtype=np.float64),
+            name="latitude", units="degrees_north", dims=("lat", "lon"),
+        ),
+        "longitude": backend.create_quantity(
+            np.array([[lon]], dtype=np.float64),
+            name="longitude", units="degrees_east", dims=("lat", "lon"),
+        ),
+    }
+
+
+@pytest.mark.jax
+def test_kepler_instellation_matches_numba_column():
+    timestep = timedelta(hours=1)
+    start = datetime(2000, 6, 15, 18, 0)
+    outs = ["solar_zenith_angle", "flux_adjustment_for_earth_sun_distance"]
+    with planet_context("mars"):
+        numba_model = climt.build_column_model(
+            _kepler_column_state(lat=20.0, lon=0.0, start_time=start),
+            timestep=timestep,
+            diagnostic_components=[climt.KeplerInstellation()],
+            backend="numba",
+        )
+        jax_model = climt.build_column_model(
+            _kepler_column_state(lat=20.0, lon=0.0, start_time=start),
+            timestep=timestep,
+            diagnostic_components=[climt.KeplerInstellation()],
+            backend="jax",
+        )
+
+        numba_res = numba_model.run(48, outputs=outs, output_every=1)
+        jax_res = jax_model.run(48, outputs=outs, output_every=1)
+
+        assert jax_model.time == numba_model.time
+        for name in outs:
+            np.testing.assert_allclose(
+                jax_res.arrays[name],
+                numba_res.arrays[name],
+                rtol=1e-10,
+                atol=1e-10,
+                err_msg=name,
+            )
+        assert not np.allclose(
+            jax_res.arrays["solar_zenith_angle"][0],
+            jax_res.arrays["solar_zenith_angle"][6],
+        )
+
+
+@pytest.mark.jax
+def test_periodic_kepler_instellation_sees_its_step_time():
+    timestep = timedelta(hours=1)
+    start = datetime(2000, 6, 15, 18, 0)
+    outs = ["solar_zenith_angle", "flux_adjustment_for_earth_sun_distance"]
+    with planet_context("mars"):
+        numba_model = climt.build_column_model(
+            _kepler_column_state(lat=20.0, lon=0.0, start_time=start),
+            timestep=timestep,
+            diagnostic_components=[
+                sympl.UpdateFrequencyWrapper(climt.KeplerInstellation(), timedelta(hours=3)),
+            ],
+            backend="numba",
+        )
+        jax_model = climt.build_column_model(
+            _kepler_column_state(lat=20.0, lon=0.0, start_time=start),
+            timestep=timestep,
+            diagnostic_components=[
+                sympl.UpdateFrequencyWrapper(climt.KeplerInstellation(), timedelta(hours=3)),
+            ],
+            backend="jax",
+        )
+
+        numba_res = numba_model.run(12, outputs=outs, output_every=1)
+        jax_res = jax_model.run(12, outputs=outs, output_every=1)
+
+        for name in outs:
+            np.testing.assert_allclose(
+                jax_res.arrays[name],
+                numba_res.arrays[name],
+                rtol=1e-10,
+                atol=1e-10,
+                err_msg=name,
+            )
+        sza = jax_res.arrays["solar_zenith_angle"]
+        for window_start in range(0, 12, 3):
+            np.testing.assert_array_equal(sza[window_start + 1], sza[window_start])
+            np.testing.assert_array_equal(sza[window_start + 2], sza[window_start])
+        assert not np.allclose(sza[0], sza[3])
+
+
+@pytest.mark.jax
+def test_time_carry_two_runs_equal_one():
+    from climt._core.planet_time import seconds_since_epoch
+
+    timestep = timedelta(hours=1)
+    start = datetime(2000, 6, 15, 18, 0)
+    t0 = seconds_since_epoch(start)
+    with planet_context("mars"):
+        m1 = climt.build_column_model(
+            _kepler_column_state(lat=20.0, lon=0.0, start_time=start),
+            timestep=timestep,
+            diagnostic_components=[climt.KeplerInstellation()],
+            backend="jax",
+        )
+        m2 = climt.build_column_model(
+            _kepler_column_state(lat=20.0, lon=0.0, start_time=start),
+            timestep=timestep,
+            diagnostic_components=[climt.KeplerInstellation()],
+            backend="jax",
+        )
+
+        r1a = m1.run(24, outputs=["solar_zenith_angle"], output_every=1)
+        assert float(m1._carry["time_seconds"]) == t0 + 24 * 3600
+        assert float(m1.initial_carry()["time_seconds"]) == seconds_since_epoch(m1.time)
+        r1b = m1.run(24, outputs=["solar_zenith_angle"], output_every=1)
+        r2 = m2.run(48, outputs=["solar_zenith_angle"], output_every=1)
+
+        combined = np.concatenate([r1a.arrays["solar_zenith_angle"], r1b.arrays["solar_zenith_angle"]], axis=0)
+        np.testing.assert_allclose(combined, r2.arrays["solar_zenith_angle"], rtol=0.0, atol=0.0)
+        assert float(m1._carry["time_seconds"]) == t0 + 48 * 3600
+        assert float(m2._carry["time_seconds"]) == t0 + 48 * 3600
+
+
+@pytest.mark.jax
+def test_stepper_receives_start_of_step_time_and_run_physics_step_requires_time():
+    import inspect
+    from climt._core.column_model_jax import run_physics_step
+    from climt._core.planet_time import seconds_since_epoch
+
+    sig = inspect.signature(run_physics_step)
+    time_param = sig.parameters["time"]
+    assert time_param.kind is inspect.Parameter.KEYWORD_ONLY
+    assert time_param.default is inspect.Parameter.empty
+
+    class TimeRecordingStepper(sympl.Stepper):
+        input_properties = {
+            "air_temperature": {"dims": ["mid_levels", "lat", "lon"], "units": "degK"},
+        }
+        output_properties = {
+            "air_temperature": {"dims": ["mid_levels", "lat", "lon"], "units": "degK"},
+        }
+        diagnostic_properties = {
+            "stepper_time_seconds": {"dims": ["lat", "lon"], "units": "s"},
+        }
+
+        def array_call(self, s, timestep):
+            return (
+                {"stepper_time_seconds": s["time"] + 0.0 * s["air_temperature"][0]},
+                {"air_temperature": s["air_temperature"]},
+            )
+
+    backend = sympl.get_backend()
+    start = datetime(2000, 6, 15, 18, 0)
+    timestep = timedelta(hours=1)
+    state = {
+        "time": start,
+        "air_temperature": backend.create_quantity(
+            np.full((5, 1, 1), 280.0, dtype=np.float64),
+            name="air_temperature", units="degK", dims=("mid_levels", "lat", "lon"),
+        ),
+    }
+    model = climt.build_column_model(
+        state, timestep=timestep, steppers=[TimeRecordingStepper()], backend="jax"
+    )
+    res = model.run(4, outputs=["stepper_time_seconds"], output_every=1)
+    t0 = seconds_since_epoch(start)
+    expected = t0 + np.arange(4, dtype=np.float64) * 3600.0
+    np.testing.assert_allclose(
+        res.arrays["stepper_time_seconds"][:, 0, 0], expected, rtol=0.0, atol=0.0
+    )
