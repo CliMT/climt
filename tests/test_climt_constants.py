@@ -106,7 +106,7 @@ def test_no_profile_restates_a_gas_molar_mass():
     # A gas's molar mass is the same on every planet: CLIMT_CONSTANTS holds it
     # and no profile repeats it. A profile states only its dry air's.
     import pathlib
-    import tomllib
+    from climt._core.atmospheric_properties import tomllib  # tomli on Python 3.10
     gases = [n for n in CLIMT_CONSTANTS
              if n.startswith("molar_mass_of_") and n != "molar_mass_of_dry_air"]
     folder = pathlib.Path(climt.__file__).parent / "_data" / "atmospheric_properties"
