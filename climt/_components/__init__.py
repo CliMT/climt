@@ -10,6 +10,7 @@ from .emanuel import (
 from .grid_scale_condensation import GridScaleCondensation
 from .held_suarez import HeldSuarez
 from .instellation import Instellation
+from .kepler_instellation import KeplerInstellation
 from .land_ice import LandIce, LandIceSurface
 from .land_mask import LandMask
 from .cork import CorkLongwaveRadiation, CorkShortwaveRadiation
@@ -55,6 +56,7 @@ __all__ = (
     DcmipInitialConditions,
     IceSheet,
     Instellation,
+    KeplerInstellation,
     LandMask,
     DryConvectiveAdjustment,
     BucketHydrology,

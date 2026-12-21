@@ -34,6 +34,7 @@ from .column_model_jax import (
 )
 from .compile import ArraySpec, CompileError, build_array_plan, tendency_units
 from .jax_support import require_x64
+from .planet_time import seconds_since_epoch
 from .schedule import _assign_label, translate
 from .surface_coupling import RawSurface
 
@@ -293,7 +294,7 @@ class JaxGCM(_JaxScanModel):
         return spectral_state_from_grid(grid, self._gfs_setup)
 
     def initial_carry(self, state=None):
-        """A fresh carry at step 0 for ``state`` (default: the current ``self.state``).
+        """A fresh carry at step 0, at ``self.time``, for ``state`` (default: the current ``self.state``).
 
         Its spectral state is built from ``state``'s grid fields, so the
         dynamics start from the same state as the physics. (The default is not
@@ -305,6 +306,7 @@ class JaxGCM(_JaxScanModel):
     def _fresh_carry(self, spec_state):
         return {
             "step_index": jnp.asarray(0, dtype=jnp.int32),
+            "time_seconds": jnp.asarray(seconds_since_epoch(self.time), dtype=jnp.float64),
             "spec_state": spec_state,
             "cached": initial_entry_cache(self._all_entries, self.specs, dtypes=self._dtypes),
             "surface": self._surface.initial_carry(xp=jnp) if self._surface is not None else None,
@@ -312,6 +314,7 @@ class JaxGCM(_JaxScanModel):
 
     def _step(self, state, params, carry):
         step_index = carry["step_index"]
+        time_seconds = carry["time_seconds"]
         next_state, full_raw, tendencies, tendency_diagnostics, new_cached = run_physics_step(
             state,
             self._static_raw,
@@ -322,6 +325,7 @@ class JaxGCM(_JaxScanModel):
             tendency_cs=self._tendency_components,
             dt=self._dt,
             static_inputs=self._entry_static_inputs,
+            time=time_seconds,
         )
 
         gfs_grid = {
@@ -383,6 +387,7 @@ class JaxGCM(_JaxScanModel):
 
         next_carry = {
             "step_index": step_index + jnp.asarray(1, dtype=jnp.int32),
+            "time_seconds": time_seconds + jnp.asarray(self._dt, dtype=jnp.float64),
             "spec_state": next_spec,
             "cached": new_cached,
             "surface": surface_carry,

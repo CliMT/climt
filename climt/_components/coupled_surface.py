@@ -13,12 +13,11 @@ import sympl
 import xarray as xr
 
 from .._core.column_model import build_column_model
+from .._core.planet_time import epoch_for
 from .codron_ocean.coupling import SurfaceForcingAccumulator
 from .data_ocean._sst_interpolation import _DAYS, interp_time, mid_month_values
 
 __all__ = ("CoupledSurface", "MonthlyClimatology")
-
-_DAY = timedelta(days=1)
 
 
 class MonthlyClimatology(object):
@@ -139,8 +138,9 @@ class CoupledSurface(object):
     - Each call adds the state's surface forcing to a running sum
       (``SurfaceForcingAccumulator``: the net downward heat flux from the
       surface radiative and turbulent fluxes, and the wind stress).
-    - When ``state["time"]`` reaches a coupling boundary (a multiple of
-      ``interval`` after midnight), the wrapped component takes one step of
+    - When ``state["time"]`` reaches a coupling boundary (boundaries fall on
+      multiples of ``interval`` after 2000-01-01 00:00), the wrapped component
+      takes one step of
       length ``interval`` on a ``build_column_model`` built on first use. Its
       inputs are the mean forcing of the interval, each ``prescribed`` field
       at the middle of the interval, and every other input as it is in the
@@ -173,7 +173,8 @@ class CoupledSurface(object):
 
     Args:
         component (sympl.Stepper): The surface model, e.g. ``CodronOcean()``.
-        interval (datetime.timedelta): Coupling interval; must divide one day.
+        interval (datetime.timedelta): Coupling interval; boundaries fall on
+            multiples of ``interval`` after 2000-01-01 00:00.
         area_type (str): The cells the component owns.
         prescribed (dict): ``{input name: MonthlyClimatology}`` for inputs of
             the component taken from a file rather than from the state.
@@ -190,10 +191,9 @@ class CoupledSurface(object):
 
     def __init__(self, component, interval=timedelta(hours=1), area_type="sea",
                  prescribed=None):
-        if not isinstance(interval, timedelta) or interval <= timedelta(0) \
-                or _DAY % interval != timedelta(0):
+        if not isinstance(interval, timedelta) or interval <= timedelta(0):
             raise ValueError(
-                "CoupledSurface: interval must be a timedelta that divides one day, "
+                "CoupledSurface: interval must be a positive timedelta, "
                 "got {!r}".format(interval))
         inputs = component.input_properties
         prescribed = dict(prescribed or {})
@@ -390,14 +390,12 @@ class CoupledSurface(object):
 
 
 def _boundary_at_or_after(time, interval):
-    """The first coupling boundary (a multiple of ``interval`` after midnight) at or
-    after ``time``."""
-    midnight = time.replace(hour=0, minute=0, second=0, microsecond=0)
-    since = time - midnight
-    n = since // interval
-    if since % interval:
-        n += 1
-    return midnight + n * interval
+    """The first coupling boundary at or after ``time``; boundaries fall on
+    multiples of ``interval`` after 2000-01-01 00:00."""
+    epoch = epoch_for(time)
+    delta = time - epoch
+    k = -((-delta) // interval)
+    return epoch + k * interval
 
 
 def _layer_closure(params, before, after, mask, weights, dt):

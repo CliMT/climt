@@ -613,8 +613,10 @@ def test_surface_argument_checks():
         Surface(Recorder(fields=()), "land", fluxes="model")      # reports no fluxes
     with pytest.raises(ValueError, match="input"):
         Surface(FluxReporter(), "land", fluxes="model")       # takes them as inputs
-    with pytest.raises(ValueError, match="divide"):
-        Surface(Recorder(), "sea", interval=timedelta(hours=5))
+    assert Surface(Recorder(), "sea", interval=timedelta(hours=5)).interval == timedelta(hours=5)
+    for bad in (timedelta(0), timedelta(hours=-1), 3600):
+        with pytest.raises(ValueError, match="positive timedelta"):
+            Surface(Recorder(), "sea", interval=bad)
     with pytest.raises(ValueError, match="not an input"):
         Surface(Recorder(), "sea", prescribed={"no_such_input": object()})
     with pytest.raises(TypeError, match="Surface"):

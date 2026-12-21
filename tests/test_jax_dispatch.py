@@ -110,7 +110,7 @@ def test_has_jax_kernel_flags():
     flagged = {cls.__name__ for cls in climt._components.__all__ if getattr(cls, "has_jax_kernel", False)}
     assert flagged == {"EmanuelConvectionPython", "CorkLongwaveRadiation", "CorkShortwaveRadiation",
                        "HuangCondensation", "StableBoundaryLayer", "SurfaceLayerDiagnostics",
-                       "CodronOcean", "SimCloud"}
+                       "CodronOcean", "SimCloud", "KeplerInstellation"}
 
 
 def test_dispatch_triggers_on_non_temperature_jax_input():

@@ -51,3 +51,22 @@ surface_tension_of_liquid_methane = { value = 0.0187, units = "N/m" }
 # the condensate is nearly pure solid CH4 (Wang, Atreya & Signorell 2010).
 freezing_temperature_of_liquid_methane = { value = 80.0,   units = "degK" }
 homogeneous_freezing_temperature_of_methane = { value = 78.0, units = "degK" }
+
+[orbit]
+# Titan follows Saturn's orbit around the Sun; Titan is synchronous with Saturn,
+# not with the Sun, so planetary_rotation_rate (4.56e-6 s^-1) is kept above.
+# Source: Saturn's classical sidereal orbital period (10759.22 d; note revised
+# NASA NSSDCA Saturn Fact Sheet lists 10755.70 d).
+orbital_period = { value = 10759.22, units = "day" }
+# Source: NASA NSSDCA Saturn Fact Sheet (obliquity to orbit).
+obliquity = { value = 26.73, units = "degrees" }
+# Source: Saturn's mean orbital eccentricity (classical value; NASA NSSDCA
+# J2000 osculating value is 0.05415060).
+eccentricity = { value = 0.0565, units = "dimensionless" }
+# Source: Saturn perihelion occurs near L_s ~ 279 deg, just past northern winter
+# solstice (L_s = 270 deg), as used in TitanWRF seasonal modeling.
+longitude_of_perihelion = { value = 279.0, units = "degrees" }
+# No verified published Saturn/Titan ephemeris for 2000-01-01 00:00 UTC;
+# default epoch phases (equinox, substellar point at 180 deg).
+solar_longitude_at_epoch = { value = 0.0, units = "degrees" }
+subsolar_longitude_at_epoch = { value = 180.0, units = "degrees" }

@@ -49,7 +49,7 @@ from .._core.column_model import build_column_model
 from .._core.surface_fluxes import (bulk_fluxes, lowest_level_air_density,
                                     lowest_level_wind_speed)
 from .codron_ocean.coupling import SurfaceForcingAccumulator
-from .coupled_surface import (_DAY, _Spec, _boundary_at_or_after, _canonical, _cell_areas,
+from .coupled_surface import (_Spec, _boundary_at_or_after, _canonical, _cell_areas,
                               _convert, _layer_closure, _mask_for)
 from .surface_specific_humidity import SurfaceSpecificHumidity
 
@@ -117,10 +117,11 @@ class Surface(object):
             callable ``state -> boolean array``, evaluated once, on the first
             call (``prime`` or ``__call__``), and kept.
         interval (datetime.timedelta or None): ``None`` steps the model every
-            call, over the time since the last call. Otherwise a timedelta
-            that divides one day: the model steps over ``interval`` when a
-            call lands on a multiple of it after midnight, and returns its
-            last values in between (see ``CoupledSurface``). A
+            call, over the time since the last call. Otherwise a positive
+            timedelta: boundaries fall on multiples of ``interval`` after
+            2000-01-01 00:00, and the model steps over ``interval`` when a
+            call lands on one, returning its last values in between (see
+            ``CoupledSurface``). A
             ``fluxes="model"`` surface cannot have an interval longer than one
             call (``ValueError`` on the first call).
         fluxes (str): Where its turbulent fluxes come from (spec §5.3):
@@ -192,10 +193,9 @@ class Surface(object):
                 "Surface: where must be an area_type, a tuple of them, a boolean array or "
                 "a callable, got {}".format(type(where).__name__))
         if interval is not None and (not isinstance(interval, timedelta)
-                                     or interval <= timedelta(0)
-                                     or _DAY % interval != timedelta(0)):
+                                     or interval <= timedelta(0)):
             raise ValueError(
-                "Surface: interval must be None or a timedelta that divides one day, "
+                "Surface: interval must be None or a positive timedelta, "
                 "got {!r}".format(interval))
         if fluxes not in FLUX_SOURCES:
             raise ValueError("Surface: fluxes must be one of {}, got {!r}".format(
@@ -515,7 +515,7 @@ class _PassedDown(object):
     whole window it stepped over. So each field is added with a weight, the
     number of calls that window covers (1 for a surface stepped every call).
     The lower interval is a multiple of the upper one (``_check_stack``) and
-    both count from midnight, so at the lower surface's boundary the weights
+    both count from 2000-01-01 00:00, so at the lower surface's boundary the weights
     of each field add up to ``count``. The mean is then the sum over its calls
     divided by their number, as for the atmosphere's forcing, with no lag of
     one upper window.
@@ -555,7 +555,7 @@ class _MultiSurface(object):
        call is on its boundary. A surface with ``interval=None`` steps every
        call, over the time since the last call or ``prime``. A surface with an
        interval steps when the call lands on a multiple of it after
-       midnight, over ``interval``, from the boundary before; a call that
+       2000-01-01 00:00, over ``interval``, from the boundary before; a call that
        passes its boundary without landing on it, or jumps over one to land
        on a later one, raises ``ValueError`` naming it. A ``Stepper`` sees the
        time its step starts from, a ``DiagnosticComponent`` the time it ends,
@@ -824,7 +824,7 @@ class _MultiSurface(object):
 
         A surface stepped every call steps over the time since the last call
         or ``prime``. A surface with an interval steps when the call lands on
-        its boundary (a multiple of the interval after midnight), over the
+        its boundary (a multiple of the interval after 2000-01-01 00:00), over the
         interval, from the boundary before (Ruling B); a run that starts
         between boundaries steps its first, partial window the same way, with
         the mean of the calls it has.

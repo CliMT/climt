@@ -324,6 +324,9 @@ class CompiledComponent(object):
         Returns ``(tendencies, diagnostics)`` as dicts of raw canonical arrays;
         for a stepper ``(diagnostics, outputs)``, as sympl's Stepper does.
         ``timestep`` is in seconds and is required iff ``takes_timestep``.
+        When ``time`` is not ``None``, it is placed in ``state["time"]``: a
+        datetime in numba models and seconds since the epoch (``2000-01-01``),
+        as a float64 scalar, in JAX models.
         """
         if self.takes_timestep and timestep is None:
             raise TypeError(
