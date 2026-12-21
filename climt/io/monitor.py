@@ -9,13 +9,16 @@ store in the state's own units.  Only the fields the plan reads are converted.
 
 The monitor cuts where a built model would: at every emit time and at least
 once per ``max_stretch``, so a loop and a built model with the same plan write
-the same store.
+the same store.  A loop that stops between cuts leaves steps in the carries
+and host samples in the monitor; ``plan.close()`` hands them to the plan with
+:meth:`PlanMonitor.flush`, so its checkpoint and partial periods are at the
+loop's last time.
 """
 import numpy as np
 import sympl
 
 from climt._core.compile import ArraySpec
-from climt.io.plan import _plain
+from climt.io.plan import Stretch, _plain
 
 
 def _units(value):
@@ -33,10 +36,14 @@ def _specs_of(state, backend):
 
 
 class PlanMonitor(sympl.Monitor):
-    """A ``sympl.Monitor`` for ``plan``; call ``store(state)`` after every step."""
+    """A ``sympl.Monitor`` for ``plan``; call ``store(state)`` after every step.
+
+    Made by ``plan.monitor(timestep)``; the plan keeps the newest monitor made
+    for it and flushes it at ``close``."""
 
     def __init__(self, plan, timestep):
         self.plan = plan
+        plan._monitor = self
         self.timestep = _plain(timestep)
         self._specs = None
         self._names = ()
@@ -85,10 +92,30 @@ class PlanMonitor(sympl.Monitor):
         self._time = time
         self._step_index += 1
         self._left -= 1
-        plan.carries = plan.device_step(plan.carries, fields, self._step_index, np)
+        # Host samples first: if device_step raises, the plan's step count
+        # (device_step counts) falls behind the monitor's and flush drops them.
         plan.host_step(self._samples, fields, self._step_index, time, np)
+        plan.carries = plan.device_step(plan.carries, fields, self._step_index, np)
         if self._left == 0:
             emitted, plan.carries = plan.device_emit(plan.carries, fields,
                                                      self._stretch.emits, np)
             samples, self._samples = self._samples, {}
             plan.at_cut(self._stretch, emitted, samples, None)
+
+    def flush(self):
+        """Hand the plan the steps since its last cut, as a cut at the current
+        time that emits nothing: the plan's time becomes the loop's, and the
+        host samples held here go to the worker.  Nothing happens at a cut, or
+        after a ``store`` call that raised before the plan counted its step (the
+        carries are not at the loop's time; ``close`` then sees that).
+        ``plan.close()`` calls it."""
+        if self._left == 0:
+            return
+        n_steps = self._stretch.n_steps - self._left
+        samples, self._samples = self._samples, {}
+        self._left, self._stretch = 0, None
+        if self.plan._since_cut != n_steps:
+            return
+        stretch = Stretch(n_steps, self._time, (), False,
+                          {name: len(v) for name, v in samples.items()})
+        self.plan.at_cut(stretch, {}, samples, None)

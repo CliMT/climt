@@ -52,6 +52,7 @@ from climt.io import (  # noqa: E402
     OutputPlan,
     TimeMean,
     ZonalMean,
+    latest_checkpoint,
     open_run,
 )
 from examples.aquaplanet.planets import (  # noqa: E402
@@ -244,36 +245,30 @@ def make_plan(run_dir, checkpoint_every: int) -> OutputPlan:
     return OutputPlan(run_dir, analyses, resume="latest")
 
 
-def _checkpoints(run_dir: Path) -> list[Path]:
-    """The plan's complete checkpoint directories, oldest first
-    (``checkpoints/ckpt-<ISO time>/checkpoint.pkl``, as ``climt.io`` writes them)."""
-    found = [
-        d for d in (run_dir / "checkpoints").glob("ckpt-*") if (d / "checkpoint.pkl").is_file()
-    ]
-    return sorted(found, key=lambda d: d.name[len("ckpt-"):])
-
-
 def _save_loop_state(run_dir: Path, state: dict) -> None:
-    """Put the sympl loop's state beside the plan's checkpoint at ``state["time"]``,
-    if the plan has just written one there."""
-    d = run_dir / "checkpoints" / f"ckpt-{state['time'].isoformat()}"
-    if not (d / "checkpoint.pkl").is_file() or (d / LOOP_STATE).is_file():
+    """Put the sympl loop's state beside the plan's newest checkpoint, if the
+    plan has just written one at ``state["time"]``."""
+    newest = latest_checkpoint(run_dir)
+    if newest is None or (newest / LOOP_STATE).is_file():
         return
-    tmp = d / (LOOP_STATE + ".tmp")
+    with open(newest / "checkpoint.pkl", "rb") as f:
+        if pickle.load(f)["time"] != state["time"]:
+            return
+    tmp = newest / (LOOP_STATE + ".tmp")
     with open(tmp, "wb") as f:
         pickle.dump(dict(state), f, protocol=pickle.HIGHEST_PROTOCOL)
-    os.replace(tmp, d / LOOP_STATE)
+    os.replace(tmp, newest / LOOP_STATE)
 
 
 def _loop_state_to_resume(run_dir: Path) -> dict | None:
     """The loop state saved with the checkpoint the plan will resume from, or None."""
-    found = _checkpoints(run_dir)
-    if not found:
+    newest = latest_checkpoint(run_dir)
+    if newest is None:
         return None
-    path = found[-1] / LOOP_STATE
+    path = newest / LOOP_STATE
     if not path.is_file():
         raise RuntimeError(
-            f"{found[-1]} holds the plan's checkpoint but not {LOOP_STATE}, the sympl "
+            f"{newest} holds the plan's checkpoint but not {LOOP_STATE}, the sympl "
             f"loop's state; delete that directory to continue from the checkpoint before it"
         )
     with open(path, "rb") as f:
@@ -393,7 +388,8 @@ def _run_jax(plan, run_dir, label, mode, p, grid, physics, surface, dt, dt_minut
         target = min(model.time - (model.time - start) % DAY + DAY, end)
         model.run_until(target, outputs=plan)
         day = (model.time - start) // DAY
-        # A blow-up is seen at the end of the day, after its means are stored.
+        # A blow-up is seen at the end of the day, after that day's means are
+        # committed: the means propagate NaN, so the bad day shows NaN.
         _check_finite(model.state, label, f"on day {day}", dt_minutes)
         if day % report_every == 0 or day == 1 or day == days:
             _report(run_dir, label, day, days, t0)
@@ -418,7 +414,11 @@ def run(
 
     The store is ``<out>/<planet>_<mode>[_cork][_jax]`` (see :func:`make_plan`).
     Every day's means are committed when the day ends, so a crash or a kill
-    keeps the days before it. A checkpoint is written every
+    keeps the days before it. A blow-up stops the run with
+    ``FloatingPointError``: the numba loop checks every step, so the day it
+    blows up is not committed; the JAX models are checked at the end of each
+    day, after that day is committed, and its means show NaN (the means
+    propagate NaN). A checkpoint is written every
     ``checkpoint_every`` days (0: none) and at the end; calling ``run`` again
     with the same arguments continues from the newest one, and does nothing
     if the run has reached ``days``. Without a checkpoint, a store that holds

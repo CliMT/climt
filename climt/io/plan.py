@@ -15,11 +15,21 @@ through the builder protocol only:
     The run cut at every emit time and at least once per ``max_stretch``.
 ``device_step(carries, fields, step_index, xp) -> carries``
     After every step, with the post-step ``step_index``; each analysis updates
-    on its own sample schedule (:meth:`OutputPlan._gated_update`).
+    on its own sample schedule (:meth:`OutputPlan._gated_update`).  Called with
+    a concrete ``step_index`` (numpy builders, the monitor), it also counts the
+    steps since the last cut, so ``close`` knows when the carries are ahead of
+    the plan's time.
 ``device_emit(carries, fields, names, xp) -> (emitted, carries)``
     At the end of a stretch, for the analyses named in ``Stretch.emits``.
-``host_fields(fields, xp)``
-    The transformed copies each host analysis receives.
+``is_sample_step(analysis, step_index)``
+    Whether a host analysis samples after that step (a traced bool for a traced
+    ``step_index``); ``gates`` holds the ``(period, offset)`` of every sample
+    schedule, the constants it bakes in.
+``host_values(analysis, fields, xp)``
+    The transformed copies a host analysis receives at a sample.
+``host_step(samples, fields, step_index, time, xp)``
+    For builders that step in Python: ``host_values`` of every host analysis
+    that samples at ``step_index``, appended to ``samples``.
 ``at_cut(stretch, emitted, host_samples, model)``
     Emits to the store, host samples and emits to the worker, then drain,
     re-raise a worker error, commit; then a checkpoint if the stretch ends on
@@ -45,7 +55,8 @@ multiple of its period, counted from 00:00 of the epoch's date (from
 analysis starts at the first run's start time, so a run that starts mid-period
 emits a partial first period with its true ``time_bnds`` and ``n_samples``.
 
-Restarts: a checkpoint is ``<root>/checkpoints/ckpt-<ISO time>/checkpoint.pkl``,
+Restarts: a checkpoint is ``<root>/checkpoints/ckpt-<ISO time>/checkpoint.pkl``
+(:func:`latest_checkpoint` finds the newest),
 a pickle of ``{"model": model.checkpoint(), "device": analysis carries (numpy),
 "host": host carries, "period_start", "time", "epoch", "timestep", "commit":
 run.json contents, "signature": plan.signature()}``.  It is written after the
@@ -59,6 +70,7 @@ import pickle
 import shutil
 import signal
 import threading
+import warnings
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import NamedTuple
@@ -132,6 +144,25 @@ def _ckpt_key(name):
         return datetime.fromisoformat(text)
     except ValueError:
         return timedelta(seconds=float(text.rstrip("s")))
+
+
+def _list_checkpoints(root):
+    """``[(time, directory)]`` of the complete checkpoints under ``root``, oldest
+    first; a directory without its ``checkpoint.pkl`` (being written) is skipped."""
+    d = Path(root) / _CKPT_DIR
+    if not d.is_dir():
+        return []
+    found = [(_ckpt_key(p.name), p) for p in d.iterdir()
+             if p.name.startswith("ckpt-") and (p / _CKPT_FILE).is_file()]
+    return sorted(found, key=lambda x: x[0])
+
+
+def latest_checkpoint(root):
+    """The newest complete checkpoint directory of the run store at ``root``
+    (a ``Path``), or None if there is none: the checkpoint
+    ``OutputPlan(root, ..., resume="latest")`` resumes from."""
+    found = _list_checkpoints(root)
+    return found[-1][1] if found else None
 
 
 def _map(fn, tree):
@@ -245,6 +276,9 @@ class OutputPlan:
         self._interrupt = None
         self._bound = False
         self._closed = False
+        self._since_cut = 0          # steps in the carries after the plan's time
+        self._monitor = None         # the PlanMonitor driving this plan, if any
+        self._worker_failed = False  # a host analysis raised (and run raised it)
 
     @property
     def resume_pending(self):
@@ -401,6 +435,33 @@ class OutputPlan:
         for s, previous in installed.items():
             signal.signal(s, previous if previous is not None else signal.SIG_DFL)
 
+    @property
+    def gates(self):
+        """``{analysis name: (period in steps, offset)}`` of the sample schedules:
+        an analysis samples after the steps with ``(step_index - offset) % period
+        == 0``.  Read-only; fixed by each ``bind``."""
+        return dict(self._gates)
+
+    def is_sample_step(self, analysis, step_index):
+        """Whether ``analysis`` samples after the step that ends at ``step_index``
+        (a traced bool when ``step_index`` is traced)."""
+        if analysis.sample is None:
+            return True
+        k, offset = self._gates[analysis.name]
+        return (step_index - offset) % k == 0
+
+    def host_values(self, analysis, fields, xp):
+        """``{field name: array}``: copies of the fields a host analysis reads,
+        after its ``levels``."""
+        out = {}
+        for n, f in zip(analysis.field_names, analysis.fields):
+            v = f.compute(xp, fields) if isinstance(f, Derived) else fields[f]
+            if analysis.levels is not None:
+                spec = f.spec(self._specs) if isinstance(f, Derived) else self._specs[f]
+                v, _ = analysis.levels.apply(v, spec, fields, self._specs, xp)
+            out[n] = xp.array(v)
+        return out
+
     def stretches(self, time, step_index, n_steps):
         cuts = plan_cuts(self.epoch, time, n_steps, self._timestep,
                          {a.name: a.emit_schedule for a in self.device + self.host},
@@ -409,7 +470,7 @@ class OutputPlan:
         out, s = [], step_index
         for n, end, emits, checkpoint in cuts:
             counts = {a.name: sum(1 for i in range(s + 1, s + n + 1)
-                                  if self._is_sample_step(a, i))
+                                  if self.is_sample_step(a, i))
                       for a in self.host}
             out.append(Stretch(n, end, emits, checkpoint, counts))
             s += n
@@ -419,8 +480,13 @@ class OutputPlan:
         return {a.name: a.init(self._specs, xp) for a in self.device}
 
     def device_step(self, carries, fields, step_index, xp):
-        return {a.name: self._gated_update(a, carries[a.name], fields, step_index, xp)
-                for a in self.device}
+        out = {a.name: self._gated_update(a, carries[a.name], fields, step_index, xp)
+               for a in self.device}
+        if isinstance(step_index, (int, np.integer)):
+            # A traced step (the JAX kernel) is counted by no one: its carries
+            # reach the plan only with the cut that follows them.
+            self._since_cut += 1
+        return out
 
     def device_emit(self, carries, fields, names, xp):
         carries = dict(carries)
@@ -430,15 +496,12 @@ class OutputPlan:
                 emitted[a.name], carries[a.name] = a.emit(carries[a.name], fields, xp)
         return emitted, carries
 
-    def host_fields(self, fields, xp):
-        return {a.name: self._host_values(a, fields, xp) for a in self.host}
-
     def host_step(self, samples, fields, step_index, time, xp):
         """For builders that step in Python: append ``(time, host fields)`` to
         ``samples[name]`` for each host analysis that samples at ``step_index``."""
         for a in self.host:
-            if self._is_sample_step(a, step_index):
-                samples.setdefault(a.name, []).append((time, self._host_values(a, fields, xp)))
+            if self.is_sample_step(a, step_index):
+                samples.setdefault(a.name, []).append((time, self.host_values(a, fields, xp)))
 
     def at_cut(self, stretch, emitted, host_samples, model):
         t = stretch.end_time
@@ -454,6 +517,7 @@ class OutputPlan:
         for name in stretch.emits:
             self._period_start[name] = t
         self._time = t
+        self._since_cut = 0
         self._finish_cut()
         written = None
         if stretch.checkpoint and self.root is not None:
@@ -464,16 +528,39 @@ class OutputPlan:
     def close(self, emit_partial=False):
         """Wait for the host analyses and close the worker.
 
-        The open period of each analysis is not emitted; with a ``Checkpoint``
-        in the plan, ``close`` writes a checkpoint at the current time, so a
-        resumed run continues it.  With ``emit_partial=True``, every open period
-        is first emitted, with bounds (period start, current time)."""
+        A sympl loop may stop between cuts: ``close`` first hands the plan the
+        steps its monitor has seen since the last cut (``PlanMonitor.flush``),
+        so the current time is the loop's.  The open period of each analysis is
+        not emitted; with a ``Checkpoint`` in the plan, ``close`` writes a
+        checkpoint at the current time, so a resumed run continues it.  With
+        ``emit_partial=True``, every open period is first emitted, with bounds
+        (period start, current time).
+
+        After a built model's ``run`` raised between cuts, the carries hold
+        steps the plan's time does not (or the model is past it): ``close``
+        warns and writes neither the checkpoint nor the partial periods.  After
+        a host analysis raised in ``run``, ``close`` commits nothing more and
+        does not raise the error again."""
         if self._closed:
             return
         self._closed = True
         if not self._bound:
             return
         try:
+            if self._worker_failed:
+                return
+            if self._monitor is not None:
+                self._monitor.flush()
+            model_time = None if self._model is None else self._model.time
+            if self._since_cut or (model_time is not None and model_time != self._time):
+                warnings.warn(
+                    f"OutputPlan.close: the run stopped between cuts ({self._since_cut} "
+                    f"steps after the cut at {self._time}"
+                    + ("" if model_time is None else f", model at {model_time}")
+                    + "), so the analyses' carries are not at the plan's time; close "
+                    "writes no checkpoint and no partial period", UserWarning, stacklevel=2)
+                self._finish_cut()
+                return
             if emit_partial:
                 t = self._time
                 for a in self.device:
@@ -497,12 +584,7 @@ class OutputPlan:
     # -- checkpoints -------------------------------------------------------------
     def _checkpoints(self):
         """``[(time, directory)]`` of the complete checkpoints, oldest first."""
-        d = self.root / _CKPT_DIR
-        if not d.is_dir():
-            return []
-        found = [(_ckpt_key(p.name), p) for p in d.iterdir()
-                 if p.name.startswith("ckpt-") and (p / _CKPT_FILE).is_file()]
-        return sorted(found, key=lambda x: x[0])
+        return _list_checkpoints(self.root)
 
     def _write_checkpoint(self, model):
         """Write a checkpoint at the plan's time, after the cut's commit; returns
@@ -632,12 +714,6 @@ class OutputPlan:
                 gates[a.name] = (k, (step_index - since_anchor) % k)
         return gates
 
-    def _is_sample_step(self, a, step_index):
-        if a.sample is None:
-            return True
-        k, offset = self._gates[a.name]
-        return (step_index - offset) % k == 0
-
     def _gated_update(self, a, carry, fields, step_index, xp):
         """The one place a sample schedule is applied to a device analysis.
 
@@ -645,7 +721,7 @@ class OutputPlan:
         ``lax.cond``; otherwise it is a Python ``if``."""
         if a.sample is None:
             return a.update(carry, fields, xp)
-        sample = self._is_sample_step(a, step_index)
+        sample = self.is_sample_step(a, step_index)
         if isinstance(sample, (bool, np.bool_)):
             return a.update(carry, fields, xp) if sample else carry
         from jax import lax
@@ -658,16 +734,6 @@ class OutputPlan:
             if a.levels is not None:
                 s = a.levels.spec(s, self._specs)
             out[n] = s
-        return out
-
-    def _host_values(self, a, fields, xp):
-        out = {}
-        for n, f in zip(a.field_names, a.fields):
-            v = f.compute(xp, fields) if isinstance(f, Derived) else fields[f]
-            if a.levels is not None:
-                spec = f.spec(self._specs) if isinstance(f, Derived) else self._specs[f]
-                v, _ = a.levels.apply(v, spec, fields, self._specs, xp)
-            out[n] = xp.array(v)
         return out
 
     def _bounds(self, a, t):
@@ -693,6 +759,10 @@ class OutputPlan:
                 for name, t, bounds, out in self._worker.results:
                     self.results[name].append((t, bounds, out))
                 self._worker.results.clear()
-            self._worker.raise_pending()
+            try:
+                self._worker.raise_pending()
+            except BaseException:
+                self._worker_failed = True
+                raise
         if self.store is not None:
             self.store.commit()

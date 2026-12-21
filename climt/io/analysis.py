@@ -7,6 +7,14 @@ carry.  Nothing here branches on an array value.
 The emit schedule is stored as ``emit_schedule``, because ``emit`` is the method
 that closes a period.  ``levels`` and ``reduce`` are stored and enter the name and
 the signature; they are applied in ``_values`` (levels, then reduce).
+
+NaN: a NaN in a field propagates, through the space reductions and through the
+time mean, minimum and maximum, so a column that blows up shows NaN in every
+output that reads it.  The exception is an analysis with ``levels=``: a
+requested pressure outside a column's range is NaN by design, so such an
+analysis ignores NaN (in ``reduce`` and in time) and a time aggregate stores,
+for each field, ``n_valid_<field>``: the number of valid samples in each cell
+of the period (dims of the field's output).
 """
 import hashlib
 import types
@@ -150,11 +158,19 @@ class DeviceAnalysis(Analysis):
             v = f.compute(xp, fields) if isinstance(f, Derived) else _get(fields, f, self.name)
             if self.levels is not None or self.reduce is not None:
                 spec = raw[n] if raw is not None else _spec_of(v, n)
-                for t in (self.levels, self.reduce):
-                    if t is not None:
-                        v, spec = t.apply(v, spec, fields, specs or {}, xp)
+                if self.levels is not None:
+                    v, spec = self.levels.apply(v, spec, fields, specs or {}, xp)
+                if self.reduce is not None:
+                    v, spec = self.reduce.apply(v, spec, fields, specs or {}, xp,
+                                                skip_nan=self.skip_nan)
             out[n] = v
         return out
+
+    @property
+    def skip_nan(self):
+        """True for an analysis on pressure levels: NaN (outside a column's
+        range) is ignored, and time aggregates count the valid samples."""
+        return self.levels is not None
 
     def _specs(self, specs):
         self._bound_specs = specs
@@ -203,11 +219,24 @@ class _TimeAccumulator(DeviceAnalysis):
 
     def output_specs(self, specs):
         out = dict(self._specs(specs))
+        fields = dict(out)
         out["n_samples"] = ArraySpec("1", (), ())
-        if self.levels is not None:
-            first = out[self.field_names[0]]
-            out["n_valid"] = ArraySpec("1", first.dims, first.shape)
+        if self.skip_nan:
+            for n, s in fields.items():
+                out["n_valid_" + n] = ArraySpec("1", s.dims, s.shape)
         return out
+
+    def _counts(self, specs, xp):
+        """``count:<field>`` carries (valid samples per cell), with ``levels=`` only."""
+        if not self.skip_nan:
+            return {}
+        return {"count:" + n: xp.zeros(s.shape, dtype=xp.float64)
+                for n, s in self._specs(specs).items()}
+
+    def _count_outputs(self, carry):
+        if not self.skip_nan:
+            return {}
+        return {"n_valid_" + n: carry["count:" + n] for n in self.field_names}
 
     def _fresh(self, carry, xp):
         return {k: xp.zeros_like(v) for k, v in carry.items()}
@@ -231,58 +260,73 @@ class TimeMean(_TimeAccumulator):
         carry = {"n_samples": xp.zeros((), dtype=xp.int64)}
         for n, s in self._specs(specs).items():
             carry["sum:" + n] = xp.zeros(s.shape, dtype=xp.float64)
-            carry["count:" + n] = xp.zeros(s.shape, dtype=xp.float64)
+        carry.update(self._counts(specs, xp))
         return carry
 
     def update(self, carry, fields, xp):
         new = {"n_samples": carry["n_samples"] + 1}
         for n, v in self._values(fields, xp).items():
             v = xp.asarray(v, dtype=xp.float64)
-            ok = ~xp.isnan(v)
-            new["sum:" + n] = carry["sum:" + n] + xp.where(ok, v, 0.0)
-            new["count:" + n] = carry["count:" + n] + ok
+            if self.skip_nan:
+                ok = ~xp.isnan(v)
+                new["sum:" + n] = carry["sum:" + n] + xp.where(ok, v, 0.0)
+                new["count:" + n] = carry["count:" + n] + ok
+            else:
+                new["sum:" + n] = carry["sum:" + n] + v
         return new
 
     def _outputs(self, carry, xp):
         out = {}
         for n in self.field_names:
-            c = carry["count:" + n]
-            out[n] = xp.where(c > 0, carry["sum:" + n] / xp.where(c > 0, c, 1.0), xp.nan)
-        if self.levels is not None:
-            out["n_valid"] = carry["count:" + self.field_names[0]]
+            c = carry["count:" + n] if self.skip_nan else carry["n_samples"]
+            out[n] = xp.where(c > 0, carry["sum:" + n] / xp.where(c > 0, c, 1), xp.nan)
+        out.update(self._count_outputs(carry))
         return out
 
 
 class _Extreme(_TimeAccumulator):
+    """``_combine`` propagates NaN (``minimum``/``maximum``); ``_skip`` ignores it
+    (``fmin``/``fmax``) and is used with ``levels=``."""
+
     _combine = None
+    _skip = None
 
     def init(self, specs, xp):
         carry = {"n_samples": xp.zeros((), dtype=xp.int64)}
         for n, s in self._specs(specs).items():
             carry["ext:" + n] = xp.full(s.shape, xp.nan, dtype=xp.float64)
+        carry.update(self._counts(specs, xp))
         return carry
 
     def update(self, carry, fields, xp):
-        f = getattr(xp, self._combine)
         new = {"n_samples": carry["n_samples"] + 1}
+        first = carry["n_samples"] == 0
         for n, v in self._values(fields, xp).items():
-            new["ext:" + n] = f(carry["ext:" + n], xp.asarray(v, dtype=xp.float64))
+            v = xp.asarray(v, dtype=xp.float64)
+            if self.skip_nan:
+                new["ext:" + n] = getattr(xp, self._skip)(carry["ext:" + n], v)
+                new["count:" + n] = carry["count:" + n] + ~xp.isnan(v)
+            else:
+                # The empty carry is NaN, which the NaN-propagating combine would
+                # keep: the first sample replaces it.
+                new["ext:" + n] = xp.where(first, v,
+                                           getattr(xp, self._combine)(carry["ext:" + n], v))
         return new
 
     def _fresh(self, carry, xp):
-        return {k: (xp.zeros_like(v) if k == "n_samples" else xp.full_like(v, xp.nan))
+        return {k: (xp.full_like(v, xp.nan) if k.startswith("ext:") else xp.zeros_like(v))
                 for k, v in carry.items()}
 
     def _outputs(self, carry, xp):
         out = {n: carry["ext:" + n] for n in self.field_names}
-        if self.levels is not None:
-            out["n_valid"] = (~xp.isnan(out[self.field_names[0]])).astype(xp.float64)
+        out.update(self._count_outputs(carry))
         return out
 
 
 class TimeMin(_Extreme):
     kind = "time_min"
-    _combine = "fmin"
+    _combine = "minimum"
+    _skip = "fmin"
 
     def cell_methods(self):
         return self._cell_methods("time: minimum")
@@ -290,7 +334,8 @@ class TimeMin(_Extreme):
 
 class TimeMax(_Extreme):
     kind = "time_max"
-    _combine = "fmax"
+    _combine = "maximum"
+    _skip = "fmax"
 
     def cell_methods(self):
         return self._cell_methods("time: maximum")

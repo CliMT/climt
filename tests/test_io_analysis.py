@@ -32,15 +32,43 @@ def test_time_mean_is_the_mean_of_its_samples(xp):
     assert int(out2["n_samples"]) == 0
 
 
-def test_nan_aware_mean():
+@pytest.mark.parametrize("xp", [np, pytest.param("jnp", marks=pytest.mark.jax)])
+@pytest.mark.parametrize("cls", [TimeMean, TimeMin, TimeMax])
+def test_nan_propagates_through_time_aggregates(xp, cls):
+    """Without levels= a NaN sample makes the period NaN: a blow-up stays visible."""
+    xp = _resolve(xp)
     specs = {"x": ArraySpec("K", ("lat",), (2,))}
+    a = cls(["x"], emit=Every(days=1))
+    c = a.init(specs, xp)
+    for v in ([280.0, 280.0], [np.nan, 281.0], [282.0, 282.0]):
+        c = a.update(c, {"x": xp.asarray(v)}, xp)
+    out, c = a.emit(c, {}, xp)
+    assert np.isnan(out["x"][0]) and np.isfinite(out["x"][1])
+    assert int(out["n_samples"]) == 3
+    assert not any(k.startswith("n_valid") for k in out)
+    # The next period starts clean.
+    c = a.update(c, {"x": xp.asarray([279.0, 279.0])}, xp)
+    out, _ = a.emit(c, {}, xp)
+    np.testing.assert_array_equal(np.asarray(out["x"]), [279.0, 279.0])
+
+
+def test_time_mean_of_280_and_nan_is_nan():
     a = TimeMean(["x"], emit=Every(days=1))
-    c = a.init(specs, np)
-    for v in ([1.0, np.nan], [3.0, np.nan]):
-        c = a.update(c, {"x": np.array(v)}, np)
+    c = a.init({"x": ArraySpec("K", (), ())}, np)
+    for v in (280.0, np.nan):
+        c = a.update(c, {"x": np.asarray(v)}, np)
     out, _ = a.emit(c, {}, np)
-    assert out["x"][0] == 2.0 and np.isnan(out["x"][1])
-    assert int(out["n_samples"]) == 2
+    assert np.isnan(out["x"]) and int(out["n_samples"]) == 2
+
+
+def test_empty_period_is_nan_without_warnings():
+    import warnings
+    a = TimeMean(["x"], emit=Every(days=1))
+    c = a.init({"x": ArraySpec("K", ("lat",), (2,))}, np)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        out, _ = a.emit(c, {}, np)
+    assert np.isnan(out["x"]).all() and int(out["n_samples"]) == 0
 
 
 def test_time_min_max_and_snapshot():

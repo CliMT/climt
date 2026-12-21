@@ -1,7 +1,10 @@
 """Transforms applied to a field before it is accumulated: pressure levels and
 space reductions.  Each is written against ``xp`` (numpy or ``jax.numpy``) and
 does not branch on array values, so it can be traced.  ``requires`` names the
-model fields a transform reads besides the field itself."""
+model fields a transform reads besides the field itself.
+
+A space reduction propagates NaN unless ``apply`` is given ``skip_nan=True``,
+which an analysis does when it also has ``levels=`` (see ``climt.io.analysis``)."""
 import numpy as np
 
 from climt._core.compile import ArraySpec
@@ -16,11 +19,14 @@ def _drop(spec, dims):
                      tuple(spec.shape[i] for i in keep))
 
 
-def _masked_mean(xp, v, w, axes):
-    """Mean of ``v`` over ``axes`` with weights ``w``, ignoring NaN; NaN if none valid."""
+def _masked_mean(xp, v, w, axes, skip_nan):
+    """Mean of ``v`` over ``axes`` with weights ``w``.  With ``skip_nan`` NaN is
+    ignored (NaN where none is valid); otherwise any NaN makes the mean NaN."""
     v = xp.asarray(v, dtype=xp.float64)
-    ok = ~xp.isnan(v)
     w = xp.broadcast_to(xp.asarray(w, dtype=xp.float64), v.shape)
+    if not skip_nan:
+        return xp.sum(v * w, axis=axes) / xp.sum(w, axis=axes)
+    ok = ~xp.isnan(v)
     num = xp.sum(xp.where(ok, v * w, 0.0), axis=axes)
     den = xp.sum(xp.where(ok, w, 0.0), axis=axes)
     return xp.where(den > 0, num / xp.where(den > 0, den, 1.0), xp.nan)
@@ -100,7 +106,9 @@ class PressureLevels:
 
 
 class GlobalMean:
-    """Area-weighted mean over ``lat`` and ``lon``, weights cos(latitude), NaN-ignoring."""
+    """Area-weighted mean over ``lat`` and ``lon``, weights cos(latitude).
+
+    NaN propagates, unless ``apply(..., skip_nan=True)``."""
 
     label = "global_mean"
     requires = ("latitude",)
@@ -114,7 +122,7 @@ class GlobalMean:
     def spec(self, spec, specs=None):
         return _drop(spec, ("lat", "lon"))
 
-    def apply(self, array, spec, fields, specs, xp):
+    def apply(self, array, spec, fields, specs, xp, skip_nan=False):
         lat = xp.asarray(fields["latitude"], dtype=xp.float64)
         units = specs["latitude"].units if "latitude" in specs else "degrees_north"
         if units in _DEGREES:
@@ -130,11 +138,11 @@ class GlobalMean:
             if ia > io:
                 w = w.T
         w = w.reshape(shape)
-        return _masked_mean(xp, array, w, (ia, io)), self.spec(spec)
+        return _masked_mean(xp, array, w, (ia, io), skip_nan), self.spec(spec)
 
 
 class ZonalMean:
-    """Unweighted mean over ``lon``, NaN-ignoring."""
+    """Unweighted mean over ``lon``.  NaN propagates, unless ``apply(..., skip_nan=True)``."""
 
     label = "zonal_mean"
     requires = ()
@@ -148,6 +156,6 @@ class ZonalMean:
     def spec(self, spec, specs=None):
         return _drop(spec, ("lon",))
 
-    def apply(self, array, spec, fields, specs, xp):
+    def apply(self, array, spec, fields, specs, xp, skip_nan=False):
         i = spec.dims.index("lon")
-        return _masked_mean(xp, array, 1.0, (i,)), self.spec(spec)
+        return _masked_mean(xp, array, 1.0, (i,), skip_nan), self.spec(spec)

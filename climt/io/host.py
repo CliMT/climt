@@ -21,7 +21,18 @@ def _snake(name):
 
 class HostAnalysis(Analysis):
     """``init(specs) -> carry``; ``update(carry, fields, time) -> carry``;
-    ``emit(carry, time) -> (dict of arrays | DataFrame | None, carry)``."""
+    ``emit(carry, time) -> (dict of arrays | DataFrame | None, carry)``.
+
+    A DataFrame becomes a parquet part.  A dict of arrays becomes one emit of
+    a zarr group, and every array needs its dimensions and units:
+
+    - an array named as one of the analysis's inputs, with that input's shape
+      (after ``levels``), takes that input's spec;
+    - any other array must have an ``ArraySpec`` in ``output_specs(specs)``
+      (``specs``: the input specs after ``levels``, as ``init`` gets them).
+
+    An array with neither raises ``ValueError`` at the cut.
+    """
 
     on = "host"
 
@@ -37,6 +48,7 @@ class HostAnalysis(Analysis):
         return (type(self).__qualname__,) + super().signature()[1:]
 
     def output_specs(self, specs):
+        """``{array name: ArraySpec}`` for emitted arrays not named as an input."""
         return {}
 
     def init(self, specs):
@@ -61,6 +73,10 @@ class HostWorker:
         self.results = []
         own = analysis_specs or {}
         self._specs = {n: a.output_specs(own.get(n, specs)) for n, a in self.analyses.items()}
+        # Specs an emitted array takes when it is named as an input.
+        self._input_specs = {n: {f: own.get(n, specs)[f] for f in a.field_names
+                                 if f in own.get(n, specs)}
+                             for n, a in self.analyses.items()}
         self._carries = {n: a.init(own.get(n, specs)) for n, a in self.analyses.items()}
         self._error = None
         self._closed = False
@@ -127,9 +143,34 @@ class HostWorker:
         out, self._carries[name] = a.emit(self._carries[name], time)
         if out is None:
             return
+        specs = self._grid_specs(name, out) if isinstance(out, dict) else None
         if self.store is None:
             self.results.append((name, time, bounds, out))
-        elif isinstance(out, dict):
-            self.store.append_grids(name, time, bounds, out, self._specs[name], {})
+        elif specs is not None:
+            levels = getattr(a.levels, "coords", None)
+            coords = levels() if levels is not None else {}
+            used = {d for s in specs.values() for d in s.dims}
+            self.store.append_grids(name, time, bounds, out, specs, {},
+                                    coords={k: v for k, v in coords.items() if k in used})
         else:
             self.store.append_table(name, out, time=time)
+
+    def _grid_specs(self, name, out):
+        """The spec of every array in a dict emit: ``output_specs``, else the
+        input of that name and shape; ``ValueError`` for an array with neither."""
+        own, inputs = self._specs[name], self._input_specs[name]
+        specs = {}
+        for key, value in out.items():
+            spec = own.get(key)
+            if spec is None and key in inputs:
+                shape = tuple(getattr(value, "shape", ()))
+                if shape == tuple(inputs[key].shape):
+                    spec = inputs[key]
+            if spec is None:
+                raise ValueError(
+                    f"{name}: the emitted array {key!r} (shape "
+                    f"{tuple(getattr(value, 'shape', ()))}) is not one of the analysis's "
+                    f"inputs with that input's shape, so it needs an ArraySpec (dims and "
+                    f"units) from the analysis's output_specs()")
+            specs[key] = spec
+        return specs

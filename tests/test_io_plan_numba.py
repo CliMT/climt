@@ -223,7 +223,7 @@ def test_pressure_levels_write_plev_and_n_valid(tmp_path):
     tm = open_run(tmp_path)["time_mean_1h_plev850_500"]
     np.testing.assert_array_equal(tm["plev"].values, [85000., 50000.])
     assert tm["air_temperature"].dims == ("time", "plev", "lat", "lon")
-    np.testing.assert_array_equal(tm["n_valid"].values, 6.)
+    np.testing.assert_array_equal(tm["n_valid_air_temperature"].values, 6.)
     assert np.all(np.isfinite(tm["air_temperature"].values))
 
 
@@ -283,6 +283,56 @@ def test_host_analysis_error_raises_in_run_at_next_cut(tmp_path):
     out = open_run(tmp_path)
     assert list(out["fails_after_an_hour_1h"]["n"]) == [6]
     assert out["snapshot_1h"].sizes["time"] == 1
+
+
+def test_close_does_not_raise_the_worker_error_again(tmp_path):
+    model = dry_model()
+    plan = OutputPlan(tmp_path, [FailsAfterAnHour(model.time),
+                                 Snapshot(["air_temperature"], emit=Every(hours=1))])
+    with pytest.raises(RuntimeError, match="tracker failed"):
+        model.run(12, outputs=plan)
+    before = (tmp_path / "run.json").read_text()
+    plan.close()
+    # Nothing of the failed cut is committed by close.
+    assert (tmp_path / "run.json").read_text() == before
+
+
+class HourlyMeanOnHost(HostAnalysis):
+    """Emits the mean of its samples under its input's name, with no output_specs."""
+
+    def init(self, specs):
+        return []
+
+    def update(self, carry, fields, time):
+        return carry + [fields["air_temperature"]]
+
+    def emit(self, carry, time):
+        return {"air_temperature": np.mean(carry, axis=0)}, []
+
+
+def test_host_grid_output_named_as_an_input_takes_its_spec(tmp_path):
+    model = dry_model()
+    host = HourlyMeanOnHost(["air_temperature"], emit=Every(hours=1),
+                            levels=PressureLevels([50000]))
+    plan = OutputPlan(tmp_path, [host])
+    model.run(6, outputs=plan)
+    plan.close()
+    g = open_run(tmp_path)[host.name]
+    assert g["air_temperature"].dims == ("time", "plev", "lat", "lon")
+    assert g["air_temperature"].attrs["units"] == "degK"
+    np.testing.assert_array_equal(g["plev"].values, [50000.])
+
+
+class EmitsAHistogram(HourlyMeanOnHost):
+    def emit(self, carry, time):
+        return {"histogram": np.zeros(5)}, []
+
+
+def test_host_grid_output_without_a_spec_raises(tmp_path):
+    model = dry_model()
+    plan = OutputPlan(tmp_path, [EmitsAHistogram(["air_temperature"], emit=Every(hours=1))])
+    with pytest.raises(ValueError, match="emits_a_histogram_1h.*histogram.*output_specs"):
+        model.run(6, outputs=plan)
 
 
 def test_monitor_matches_built_model(tmp_path):

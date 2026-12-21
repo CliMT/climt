@@ -90,3 +90,19 @@ def test_import_climt_does_not_import_io():
             "assert 'climt.io' not in sys.modules and 'zarr' not in sys.modules; "
             "assert ('pyarrow' in sys.modules) == had")
     subprocess.run([sys.executable, "-c", code], check=True)
+
+
+def test_climt_io_exports_only_user_facing_names():
+    import climt.io
+    public = {"Every", "Monthly", "Analysis", "DeviceAnalysis", "Snapshot", "TimeMean",
+              "TimeMin", "TimeMax", "Derived", "PressureLevels", "GlobalMean", "ZonalMean",
+              "HostAnalysis", "OutputPlan", "Checkpoint", "RunInterrupted", "PlanMonitor",
+              "RunStore", "open_run", "ArraySpec", "latest_checkpoint"}
+    assert set(climt.io.__all__) == public
+    assert set(dir(climt.io)) == public
+    from climt._core.compile import ArraySpec
+    assert climt.io.ArraySpec is ArraySpec
+    for name in ("HostWorker", "check_unique_names", "plan_cuts", "Stretch", "emit_times",
+                 "period_bounds"):
+        with pytest.raises(AttributeError):
+            getattr(climt.io, name)

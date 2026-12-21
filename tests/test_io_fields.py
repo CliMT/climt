@@ -87,15 +87,18 @@ def test_global_mean_with_level_axis():
     assert ospec.dims == ("mid_levels",) and ospec.shape == (10,)
 
 
-def test_zonal_mean_ignores_nan():
+def test_zonal_mean_ignores_nan_only_when_asked():
     field = np.arange(12.0).reshape(3, 4)
     field[1, 2] = np.nan
     spec = ArraySpec("K", ("lat", "lon"), (3, 4))
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        out, ospec = ZonalMean().apply(field, spec, {}, {}, np)
-        allnan, _ = ZonalMean().apply(np.full((3, 4), np.nan), spec, {}, {}, np)
+        out, ospec = ZonalMean().apply(field, spec, {}, {}, np, skip_nan=True)
+        allnan, _ = ZonalMean().apply(np.full((3, 4), np.nan), spec, {}, {}, np,
+                                      skip_nan=True)
+        plain, _ = ZonalMean().apply(field, spec, {}, {}, np)
     np.testing.assert_allclose(out, [1.5, (4 + 5 + 7) / 3, 9.5])
+    np.testing.assert_allclose(plain, [1.5, np.nan, 9.5])
     assert np.isnan(allnan).all()
     assert ospec.dims == ("lat",) and ZonalMean().cell_methods() == "longitude: mean"
 
@@ -138,7 +141,9 @@ def test_time_mean_composes_levels_reduce_accumulate():
                  levels=PressureLevels([85000.0, 30000.0]), reduce=ZonalMean())
     os_ = a.output_specs(specs)
     assert os_["air_temperature"].dims == ("plev", "lat")
-    assert os_["n_valid"].dims == ("plev", "lat") and os_["n_valid"].shape == (2, 3)
+    n_valid = os_["n_valid_air_temperature"]
+    assert n_valid.dims == ("plev", "lat") and n_valid.shape == (2, 3)
+    assert "n_valid" not in os_
     c = a.init(specs, np)
     for k in range(3):
         fields = {"air_temperature": 3.0 * np.log(p) + k, "air_pressure": p}
@@ -176,3 +181,78 @@ def test_pressure_levels_level_axis_anywhere(pos):
     assert out.shape == ospec.shape
     ref = 3.0 * np.log([85000.0, 30000.0]).reshape(2, 1, 1) + 1.0 + 0 * field[:2]
     np.testing.assert_allclose(out, np.moveaxis(ref, 0, pos), rtol=1e-12)
+
+
+def _one_nan_column(value=280.0):
+    p = GRID["air_pressure"].values
+    t = np.full(p.shape, value)
+    t[:, 1, 2] = np.nan
+    return t
+
+
+def test_global_mean_with_one_nan_column_is_nan():
+    """Without levels= a NaN column makes the global mean NaN, every time."""
+    specs = {"air_temperature": SPEC, **SPECS}
+    lat = GRID["latitude"].values
+    a = TimeMean(["air_temperature"], emit=Every(hours=1), reduce=GlobalMean())
+    c = a.init(specs, np)
+    c = a.update(c, {"air_temperature": _one_nan_column(), "latitude": lat}, np)
+    out, c = a.emit(c, {}, np)
+    assert np.isnan(out["air_temperature"]).all()
+    snap, _ = GlobalMean().apply(_one_nan_column(), SPEC, {"latitude": lat}, SPECS, np)
+    assert np.isnan(snap).all()
+
+
+def test_levels_ignore_nan_and_count_valid_per_field():
+    """With levels= NaN (outside a column, or anywhere) is ignored, and each
+    field gets its own count of valid samples."""
+    p = GRID["air_pressure"].values
+    lat = GRID["latitude"].values
+    surface = ArraySpec("K", ("lat", "lon"), (3, 4))
+    specs = {"air_temperature": SPEC, "surface_temperature": surface, **SPECS}
+    # 1 Pa lies above the model top: NaN in every column.
+    a = TimeMean(["air_temperature", "surface_temperature"], emit=Every(hours=1),
+                 levels=PressureLevels([85000.0, 1.0]))
+    os_ = a.output_specs(specs)
+    assert os_["n_valid_air_temperature"].dims == ("plev", "lat", "lon")
+    assert os_["n_valid_surface_temperature"].dims == ("lat", "lon")
+    c = a.init(specs, np)
+    ts = np.full((3, 4), 290.0)
+    for k in range(3):
+        t = 3.0 * np.log(p) + k
+        if k == 1:
+            t[:, 1, 2] = np.nan
+        s = ts.copy()
+        if k == 2:
+            s[0, 0] = np.nan
+        c = a.update(c, {"air_temperature": t, "surface_temperature": s,
+                         "air_pressure": p}, np)
+    out, _ = a.emit(c, {}, np)
+    n_t = out["n_valid_air_temperature"]
+    assert n_t[0, 1, 2] == 2 and n_t[0, 0, 0] == 3 and (n_t[1] == 0).all()
+    np.testing.assert_allclose(out["air_temperature"][0, 1, 2],
+                               3.0 * np.log(85000.0) + 1.0, rtol=1e-12)
+    assert np.isnan(out["air_temperature"][1]).all()
+    n_s = out["n_valid_surface_temperature"]
+    assert n_s[0, 0] == 2 and n_s[1, 1] == 3
+    assert out["surface_temperature"][0, 0] == 290.0
+
+
+@pytest.mark.parametrize("cls", ["TimeMin", "TimeMax"])
+def test_extremes_on_levels_count_valid_samples(cls):
+    from climt.io import analysis
+    p = GRID["air_pressure"].values
+    specs = {"air_temperature": SPEC, **SPECS}
+    a = getattr(analysis, cls)(["air_temperature"], emit=Every(hours=1),
+                               levels=PressureLevels([85000.0]))
+    c = a.init(specs, np)
+    for k in range(3):
+        t = 3.0 * np.log(p) + k
+        if k == 2:
+            t[:, 1, 2] = np.nan
+        c = a.update(c, {"air_temperature": t, "air_pressure": p}, np)
+    out, _ = a.emit(c, {}, np)
+    n = out["n_valid_air_temperature"]
+    assert n[0, 1, 2] == 2 and n[0, 0, 0] == 3
+    expected = 3.0 * np.log(85000.0) + (0 if cls == "TimeMin" else 1)
+    np.testing.assert_allclose(out["air_temperature"][0, 1, 2], expected, rtol=1e-12)

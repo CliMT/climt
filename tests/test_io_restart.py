@@ -579,3 +579,142 @@ def test_fresh_start_over_an_empty_commit_clears_leftovers(tmp_path, resume):
     got = open_run(tmp_path / "run")["time_mean_6h"]
     assert got.sizes["time"] == 2 and np.all(got["air_temperature"].values > 0)
     assert_stores_equal(tmp_path / "run", tmp_path / "ref")
+
+
+# -- a run that stops between cuts ------------------------------------------------
+class Counts(HostAnalysis):
+    """Counts its samples; emits the count as a table."""
+
+    def init(self, specs):
+        return 0
+
+    def update(self, carry, fields, time):
+        return carry + 1
+
+    def emit(self, carry, time):
+        return pd.DataFrame({"n": [carry]}), 0
+
+
+def _daily(root, resume=None):
+    return OutputPlan(root, [TimeMean(["air_temperature"], emit=Every(days=1)),
+                             Counts(["air_temperature"], emit=Every(days=1)),
+                             Checkpoint(Every(days=1))], resume=resume)
+
+
+def test_monitor_stopped_mid_stretch_checkpoints_where_it_stopped(tmp_path):
+    """A sympl loop that stops at hour 30 (daily cuts): ``close`` flushes the
+    steps since the cut, so the checkpoint is at hour 30 with 6 samples and a
+    loop resumed from its own hour-30 state repeats the uninterrupted run."""
+    from tests.test_io_plan_numba import dry_column, sympl_loop
+
+    dt = timedelta(hours=1)
+    state, kwargs = dry_column(start=START, timestep=dt)
+    reference = _daily(tmp_path / "ref")
+    sympl_loop(state, kwargs, 48, reference.monitor(dt))
+    reference.close()
+
+    first = _daily(tmp_path / "run")
+    stopped = sympl_loop(state, kwargs, 30, first.monitor(dt))
+    first.close()
+    assert checkpoint_names(tmp_path / "run") == ["ckpt-2000-01-02T00:00:00",
+                                                  "ckpt-2000-01-02T06:00:00"]
+    ckpt = load_checkpoint(tmp_path / "run", "ckpt-2000-01-02T06:00:00")
+    assert ckpt["time"] == stopped["time"] == START + timedelta(hours=30)
+    assert int(ckpt["device"]["time_mean_1d"]["n_samples"]) == 6
+    assert ckpt["host"]["counts_1d"] == 6
+
+    resumed = _daily(tmp_path / "run", resume="latest")
+    sympl_loop(stopped, kwargs, 18, resumed.monitor(dt))
+    resumed.close()
+    assert list(open_run(tmp_path / "run")["counts_1d"]["n"]) == [24, 24]
+    assert_stores_equal(tmp_path / "run", tmp_path / "ref")
+
+
+def test_monitor_stopped_mid_stretch_emits_its_partial_period(tmp_path):
+    from tests.test_io_plan_numba import dry_column, sympl_loop
+
+    dt = timedelta(hours=1)
+    state, kwargs = dry_column(start=START, timestep=dt)
+    plan = _daily(tmp_path)
+    sympl_loop(state, kwargs, 30, plan.monitor(dt))
+    plan.close(emit_partial=True)
+    out = open_run(tmp_path)
+    tm = out["time_mean_1d"]
+    np.testing.assert_array_equal(tm["n_samples"].values, [24, 6])
+    assert pd.Timestamp(tm["time_bnds"].values[1, 0]) == START + timedelta(days=1)
+    assert pd.Timestamp(tm["time_bnds"].values[1, 1]) == START + timedelta(hours=30)
+    assert list(out["counts_1d"]["n"]) == [24, 6]
+    assert checkpoint_names(tmp_path)[-1] == "ckpt-2000-01-02T06:00:00"
+
+
+class _StepFails(Exception):
+    pass
+
+
+@pytest.mark.parametrize("emit_partial", [False, True])
+def test_close_after_a_run_that_raised_mid_stretch(tmp_path, emit_partial):
+    """A built model whose run raised between cuts: its carries hold steps the
+    plan's time does not, so ``close`` warns and writes neither a checkpoint nor
+    a partial period, instead of raising or mislabelling them."""
+    from tests.test_io_plan_numba import dry_model
+
+    model = dry_model()
+    real_step, calls = model.step, {"n": 0}
+
+    def step():
+        calls["n"] += 1
+        if calls["n"] == 9:          # hour 1 is cut after step 6
+            raise _StepFails("step 9")
+        real_step()
+
+    model.step = step
+    plan = OutputPlan(tmp_path, [TimeMean(["air_temperature"], emit=Every(hours=1)),
+                                 Checkpoint(Every(hours=1))])
+    with pytest.raises(_StepFails):
+        model.run(12, outputs=plan)
+    with pytest.warns(UserWarning, match="between cuts"):
+        plan.close(emit_partial=emit_partial)
+    assert checkpoint_names(tmp_path) == ["ckpt-2000-01-01T01:00:00"]
+    tm = open_run(tmp_path)["time_mean_1h"]
+    np.testing.assert_array_equal(tm["n_samples"].values, [6])
+
+
+# -- latest_checkpoint ------------------------------------------------------------
+def test_latest_checkpoint(tmp_path):
+    from climt.io import latest_checkpoint
+    from tests.test_io_plan_numba import dry_model
+
+    assert latest_checkpoint(tmp_path / "nothing") is None
+    plan = OutputPlan(tmp_path, [Snapshot(["air_temperature"], emit=Every(hours=1)),
+                                 Checkpoint(Every(hours=1))])
+    assert latest_checkpoint(tmp_path) is None
+    dry_model().run(18, outputs=plan)
+    plan.close()
+    newest = tmp_path / "checkpoints" / "ckpt-2000-01-01T03:00:00"
+    assert latest_checkpoint(tmp_path) == newest
+    # An incomplete directory (no checkpoint.pkl yet) is not a checkpoint.
+    (tmp_path / "checkpoints" / "ckpt-2000-01-01T05:00:00").mkdir()
+    assert latest_checkpoint(str(tmp_path)) == newest
+
+
+def test_monitor_store_that_raised_is_not_flushed(tmp_path):
+    """A ``store`` whose device update raised: the carries stop at the step
+    before, so ``close`` does not label them with the failed step's time."""
+    from tests.test_io_plan_numba import dry_column, sympl_loop
+
+    class FailsAtHour27(TimeMean):
+        def update(self, carry, fields, xp):
+            self.calls = getattr(self, "calls", 0) + 1
+            if self.calls == 27:
+                raise _StepFails("update 27")
+            return super().update(carry, fields, xp)
+
+    dt = timedelta(hours=1)
+    state, kwargs = dry_column(start=START, timestep=dt)
+    plan = OutputPlan(tmp_path, [FailsAtHour27(["air_temperature"], emit=Every(days=1)),
+                                 Checkpoint(Every(days=1))])
+    with pytest.raises(_StepFails):
+        sympl_loop(state, kwargs, 30, plan.monitor(dt))
+    with pytest.warns(UserWarning, match="between cuts"):
+        plan.close()
+    assert checkpoint_names(tmp_path) == ["ckpt-2000-01-02T00:00:00"]

@@ -96,7 +96,11 @@ emit=Monthly())` averages hourly values.
 
 The period still open when `plan.close()` is called is not written. It goes
 into the final checkpoint, if the plan has a `Checkpoint`.
-`plan.close(emit_partial=True)` writes it instead.
+`plan.close(emit_partial=True)` writes it instead. A sympl loop may stop
+between two cuts: `close()` first hands the plan the steps since the last cut,
+so the checkpoint and the partial period end at the loop's last step. If a
+built model's `run` raised between cuts, `close()` warns and writes neither,
+since the carries hold steps that the store does not.
 
 ## Device and host analyses
 
@@ -114,6 +118,11 @@ ones are:
 Each takes `reduce=GlobalMean()` (area-weighted with cos latitude) or
 `reduce=ZonalMean()` (mean along longitude). The reduction comes before the
 time mean, so a zonal-mean carry is latitude × level, not the full grid.
+
+A NaN propagates: one NaN column makes the global mean NaN, and one NaN
+sample makes the period's mean, minimum or maximum NaN, so a run that blows up
+shows it in every output that reads the bad values. Only analyses on pressure
+levels ignore NaN (see [Pressure levels](#pressure-levels)).
 
 A field the state does not hold is a `Derived`. Its function is written with
 `xp`, so it runs in both backends:
@@ -144,8 +153,7 @@ To write your own device analysis, subclass `climt.io.DeviceAnalysis`. Its
 methods take `xp` (numpy or `jax.numpy`) and differ from a host analysis's:
 
 ```python
-from climt._core.compile import ArraySpec
-from climt.io import DeviceAnalysis
+from climt.io import ArraySpec, DeviceAnalysis
 
 
 class TimeVariance(DeviceAnalysis):
@@ -200,6 +208,34 @@ model at the next cut. `emit` returns a dict of arrays (written to zarr), a
 `pandas.DataFrame` (written to parquet), or None. An example with waper is at
 the end of this page.
 
+Each array in a dict needs dimensions and units. An array named as one of the
+analysis's inputs, with that input's shape (after `levels`), takes the input's.
+Any other array needs an `ArraySpec` from `output_specs(specs)`, where `specs`
+are the input specs after `levels`; without one, the cut raises `ValueError`:
+
+```python
+import numpy as np
+from climt.io import ArraySpec, HostAnalysis
+
+
+class TemperatureHistogram(HostAnalysis):
+    """Counts of surface temperature in 5 K bins, one histogram per period."""
+
+    edges = list(range(200, 335, 5))
+
+    def output_specs(self, specs):
+        return {"counts": ArraySpec("1", ("bin",), (len(self.edges) - 1,))}
+
+    def init(self, specs):
+        return np.zeros(len(self.edges) - 1)
+
+    def update(self, carry, fields, time):
+        return carry + np.histogram(fields["surface_temperature"], self.edges)[0]
+
+    def emit(self, carry, time):
+        return {"counts": carry}, np.zeros_like(carry)
+```
+
 ## Pressure levels
 
 `PressureLevels([85000, 30000])` interpolates a field on `mid_levels` to fixed
@@ -215,8 +251,11 @@ TimeMean(["air_temperature"], emit=Monthly(), levels=PressureLevels([85000, 5000
 ```
 
 A target outside a column's pressure range (below the surface, above the model
-top) gives NaN. Means ignore the NaN and store `n_valid`, the number of valid
-samples at each point. Output on pressure levels has a `plev` coordinate in Pa.
+top) gives NaN. An analysis with `levels=` therefore ignores NaN, in its
+reduction and in time, and a time mean, minimum or maximum stores, for each
+field, `n_valid_<field>` (`n_valid_air_temperature`): the number of valid
+samples at each point of the period, with that field's dimensions. Output on
+pressure levels has a `plev` coordinate in Pa.
 
 ## The store
 
@@ -284,14 +323,18 @@ plan.close()
 
 A checkpoint is written after the cut's commit. It holds the model (state,
 Adams-Bashforth history, cached outputs of scheduled components, surface
-carry), every analysis carry and the store's commit point. `close()` writes
-one too. With `resume="latest"` the plan restores the newest checkpoint before
+carry), every analysis carry and the store's commit point. In a plan with a
+`Checkpoint`, `close()` writes one too. With `resume="latest"` the plan
+restores the newest checkpoint before
 the first step and cuts the store back to its commit point. A half-done
 monthly mean continues. Repeating the same command therefore finishes the run;
 the built models repeat an uninterrupted run bit for bit.
 
 The plan refuses a checkpoint written by a plan with other analyses, or with
-another time step, and shows both.
+another time step, and shows both. `climt.io.latest_checkpoint(root)` gives the
+directory of the newest complete checkpoint (or None), the one
+`resume="latest"` restores; a script that saves its own state beside it finds
+it there.
 
 During `run`, SIGTERM and SIGINT only set a flag. At the next cut the plan
 writes a checkpoint and `run` raises `climt.io.RunInterrupted`. Resubmit the

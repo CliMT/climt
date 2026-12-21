@@ -96,7 +96,10 @@ ds = open_run("debug_data/aquaplanet/earth_column")["time_mean_1d_global_mean"]
 ```
 
 Each day's means are committed when the day ends, so a crash keeps the days
-before it. Repeating a command continues the run from its newest checkpoint, so
+before it. A blow-up stops the run with a `FloatingPointError`: the numba loop
+checks every step, so the day it blows up is not committed; the JAX models are
+checked at the end of each day, after that day is committed, and its means show
+NaN (means propagate NaN, so a blown-up column is never averaged away). Repeating a command continues the run from its newest checkpoint, so
 a run that was killed, or one given a larger `--days`, picks up where it
 stopped; a finished run does nothing. Without a checkpoint, a directory that
 already holds output is refused: delete it to start again. The JAX models

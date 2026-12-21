@@ -43,7 +43,7 @@ def make_stretch_kernel(step_fn, plan, n_steps, host_samples, static_fields, emi
         fields0 = fields_of(state)
         buffers = {}
         for a in hosts:
-            shapes = jax.eval_shape(lambda a=a: plan._host_values(a, fields0, jnp))
+            shapes = jax.eval_shape(lambda a=a: plan.host_values(a, fields0, jnp))
             buffers[a.name] = {n: jnp.zeros((host_samples[a.name],) + s.shape, s.dtype)
                                for n, s in shapes.items()}
         counts = {a.name: jnp.zeros((), jnp.int32) for a in hosts}
@@ -58,12 +58,12 @@ def make_stretch_kernel(step_fn, plan, n_steps, host_samples, static_fields, emi
             for a in hosts:
                 def write(bc, a=a):
                     buf, k = bc
-                    values = plan._host_values(a, fields, jnp)
+                    values = plan.host_values(a, fields, jnp)
                     return ({n: lax.dynamic_update_index_in_dim(buf[n], values[n], k, 0)
                              for n in buf}, k + 1)
 
                 bc = (buffers[a.name], counts[a.name])
-                sample = plan._is_sample_step(a, step_index)
+                sample = plan.is_sample_step(a, step_index)
                 bc = write(bc) if a.sample is None else lax.cond(sample, write,
                                                                 lambda x: x, bc)
                 buffers[a.name], counts[a.name] = bc
@@ -100,7 +100,7 @@ def _kernel(model, plan, stretch, statics):
     its own kernels once).  The cached kernel keeps the plan alive, so its id
     is not reused while the entry exists."""
     key = (id(plan), stretch.n_steps, tuple(sorted(stretch.host_samples.items())),
-           stretch.emits, plan.signature(), tuple(sorted(plan._gates.items())))
+           stretch.emits, plan.signature(), tuple(sorted(plan.gates.items())))
     cache = model._plan_kernels
     if key not in cache:
         cache[key] = make_stretch_kernel(model._step, plan, stretch.n_steps,
@@ -117,7 +117,7 @@ def _host_samples(plan, buffers, start_time, step_index, n_steps, timestep):
             continue
         arrays = {n: np.array(v) for n, v in buffers[a.name].items()}
         steps = [i for i in range(step_index + 1, step_index + n_steps + 1)
-                 if plan._is_sample_step(a, i)]
+                 if plan.is_sample_step(a, i)]
         rows = {len(v) for v in arrays.values()}
         assert rows <= {len(steps)}, (a.name, rows, len(steps))
         out[a.name] = [(start_time + (i - step_index) * timestep,

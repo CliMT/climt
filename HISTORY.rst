@@ -9,12 +9,15 @@ Unreleased
   writes, used unchanged by the numba ``ColumnModel``, ``JaxColumnModel``,
   ``JaxGCM`` and plain sympl loops. Everything is an analysis, and the store
   only receives what analyses emit. Public names: ``OutputPlan``,
-  ``Checkpoint``, ``RunInterrupted``, ``Stretch``, ``PlanMonitor``;
-  schedules ``Every``, ``Monthly``, ``emit_times``, ``plan_cuts``,
-  ``period_bounds``; analyses ``Analysis``, ``DeviceAnalysis``, ``Snapshot``,
-  ``TimeMean``, ``TimeMin``, ``TimeMax``, ``Derived``, ``HostAnalysis``,
-  ``HostWorker``, ``check_unique_names``; transforms ``PressureLevels``,
-  ``GlobalMean``, ``ZonalMean``; store ``RunStore``, ``open_run``. Built
+  ``Checkpoint``, ``RunInterrupted``, ``latest_checkpoint``, ``PlanMonitor``;
+  schedules ``Every``, ``Monthly``; analyses ``Analysis``,
+  ``DeviceAnalysis``, ``Snapshot``, ``TimeMean``, ``TimeMin``, ``TimeMax``,
+  ``Derived``, ``HostAnalysis``; transforms ``PressureLevels``,
+  ``GlobalMean``, ``ZonalMean``; store ``RunStore``, ``open_run``; and
+  ``ArraySpec`` (``climt._core.compile.ArraySpec``) for custom analyses'
+  output specs. Means, minima, maxima and space reductions propagate NaN, so
+  a blow-up stays visible; only analyses on pressure levels ignore NaN, and
+  their time aggregates store ``n_valid_<field>`` per field. Built
   models take a plan in ``run(n_steps, outputs=plan)`` and the new
   ``run_until(end_time, outputs=plan)``; ``plan.monitor(timestep)`` drives
   it from a sympl loop; ``run_function(n_steps, plan)`` stays pure for
