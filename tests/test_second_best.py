@@ -151,14 +151,19 @@ def test_second_best_passes_through_non_land_columns_unchanged():
 
     diag, new = comp(state, timedelta(seconds=100))
 
-    # Sea and land_ice: prognostics pass through unchanged, diagnostics stay 0.
+    # Sea and land_ice: prognostics pass through unchanged, own diagnostics stay 0, the list's are NaN.
     assert np.isclose(new["surface_temperature"].values[0, 1], 290.0)
     assert np.allclose(new["soil_temperature"].values[:, 0, 1], 295.0)
     assert np.isclose(new["surface_temperature"].values[0, 2], 260.0)
     assert np.allclose(new["soil_temperature"].values[:, 0, 2], 255.0)
+    own = ("surface_upward_sensible_heat_flux", "surface_upward_latent_heat_flux",
+           "evaporation_rate")
     for name, arr in diag.items():
-        assert arr.values[0, 1] == 0.0, name
-        assert arr.values[0, 2] == 0.0, name
+        for col in (1, 2):
+            if name in own:
+                assert arr.values[0, col] == 0.0, name
+            else:
+                assert np.isnan(arr.values[0, col]), name
 
     # Land column: stepped and diagnostics populated.
     assert not np.isclose(new["surface_temperature"].values[0, 0], land_T_before)
@@ -200,8 +205,14 @@ def test_second_best_nan_off_land():
 
     for name, arr in diag.items():
         vals = arr.values
-        assert np.all(np.isfinite(vals)), name
-        assert np.all(vals[0, 1:] == 0.0), name
+        if name in ("surface_upward_sensible_heat_flux",
+                    "surface_upward_latent_heat_flux", "evaporation_rate"):
+            assert np.all(np.isfinite(vals)), name
+            assert np.all(vals[0, 1:] == 0.0), name
+        else:
+            # The list's quantities are NaN off land (not 0), finite on land.
+            assert np.isfinite(vals[0, 0]), name
+            assert np.all(np.isnan(vals[0, 1:])), name
         np.testing.assert_allclose(
             vals[0, 0], ref_diag[name].values[0, 0], rtol=1e-14, atol=0.0
         )
@@ -587,3 +598,66 @@ def test_second_best_q_sat_is_huang_at_surface_pressure():
     q_sat = float(huang_q_sat(ts, ps, SimCloud().params))
     expected_lhf = Lv * rho * 0.003 * 5.0 * (q_sat - q1)
     np.testing.assert_allclose(lhf, expected_lhf, rtol=1e-12, atol=0.0)
+
+
+def _mixed_state(comp, soil_type_sea="clay", extra=()):
+    grid = get_grid(nx=2, ny=1, nz=10, n_soil_interface_levels=4)
+    state = get_default_state([comp, *extra], grid_state=grid)
+    state["area_type"].values[0, 0] = "land"
+    state["area_type"].values[0, 1] = "sea"
+    state["eastward_wind"].values[:] = 5.0
+    state["surface_temperature"].values[0, 0] = 292.0
+    state["soil_type"].values[0, 1] = soil_type_sea
+    return state
+
+
+def test_second_best_list_outputs_are_nan_off_land():
+    """Roughness, albedo, drag and soil fields are not invented for sea cells."""
+    comp = SecondBEST()
+    diag, _ = comp(_mixed_state(comp), timedelta(seconds=600))
+    land_only = [
+        name for name in comp.diagnostic_properties
+        if name not in ("surface_upward_sensible_heat_flux",
+                        "surface_upward_latent_heat_flux", "evaporation_rate")
+    ]
+    assert "surface_roughness_length" in land_only
+    for name in land_only:
+        assert np.isfinite(diag[name].values[0, 0]), name
+        assert np.isnan(diag[name].values[0, 1]), name
+    # The model's own fluxes keep their documented zero off land.
+    for name in ("surface_upward_sensible_heat_flux",
+                 "surface_upward_latent_heat_flux", "evaporation_rate"):
+        assert diag[name].values[0, 1] == 0.0
+
+
+def test_sea_is_not_given_zero_roughness_in_a_plain_loop():
+    """A boundary layer after SecondBEST on land+sea must not see z0 = 0 over sea."""
+    from climt import StableBoundaryLayer
+
+    second = SecondBEST()
+    sbl = StableBoundaryLayer()
+    state = _mixed_state(second, extra=[sbl])
+    diag, new_state = second(state, timedelta(seconds=600))
+    state.update(new_state)
+    state.update(diag)
+    z0 = state["surface_roughness_length"].values
+    assert not np.any(z0[np.isfinite(z0)] == 0.0)
+    assert np.isnan(z0[0, 1])
+    # Misuse fails loudly: the sea cell's drag is NaN, not C_h = 10 and 2.6 kW m^-2.
+    sbl_diag, _ = sbl(state, timedelta(seconds=600))
+    assert np.isfinite(sbl_diag["surface_upward_sensible_heat_flux"].values[0, 0])
+    assert np.isnan(sbl_diag["surface_upward_sensible_heat_flux"].values[0, 1])
+
+
+def test_second_best_unknown_soil_type_off_land_is_ignored():
+    comp = SecondBEST()
+    ref_state = _mixed_state(comp)
+    ref_diag, ref_out = comp(ref_state, timedelta(seconds=600))
+    state = _mixed_state(comp, soil_type_sea="")
+    diag, out = comp(state, timedelta(seconds=600))
+    for name, arr in diag.items():
+        np.testing.assert_array_equal(arr.values[0, 0], ref_diag[name].values[0, 0])
+        assert np.isfinite(arr.values[0, 0]), name
+    np.testing.assert_array_equal(
+        out["surface_temperature"].values[0, 0],
+        ref_out["surface_temperature"].values[0, 0])

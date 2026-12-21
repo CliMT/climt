@@ -32,8 +32,12 @@ through `diagnostics=` live in the companion notebook
 
 `SecondBEST` owns grid cells with `area_type == "land"` only. Land ice belongs
 to [`LandIce`](sea_land_ice.qmd) / `LandIceSurface`, and all non-land cells
-pass their prognostics through unchanged and receive zero in every diagnostic,
-so `SecondBEST` composes cleanly with ocean and ice components by area type. At
+pass their prognostics through unchanged. Its own diagnostics (the two heat
+fluxes and the evaporation rate) are zero there. The quantities of the
+`diagnostics` list (roughness length, albedos, drag coefficients, soil
+properties) are NaN there, so a component that reads them off land fails
+loudly instead of using zero. The list runs on land cells only, so another
+cell's `soil_type` is never read. `SecondBEST` composes cleanly with ocean and ice components by area type. At
 construction it calls `require_liquid_condensible("SecondBEST")`, refusing
 atmospheric profiles whose condensible cannot exist as a liquid.
 

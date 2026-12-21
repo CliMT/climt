@@ -62,7 +62,10 @@ class SecondBEST(Stepper):
     """Intermediate-complexity BEST bare-soil land surface model.
 
     Owns grid cells with ``area_type == "land"`` only; all other cells pass
-    their prognostics through unchanged and receive zero in every diagnostic.
+    their prognostics through unchanged. Its own diagnostics (the fluxes and the
+    evaporation rate) are zero there; the quantities of the ``diagnostics``
+    list (roughness, albedos, drag, soil properties) are NaN there, so a
+    component that reads them off land fails loudly instead of using zero.
 
     Runs a user-supplied list of ``DiagnosticComponent`` instances
     (``diagnostics``; default ``[SoilProperties(), SurfaceLayerDrag(),
@@ -137,19 +140,32 @@ class SecondBEST(Stepper):
         for name in self.output_properties:
             outputs[name][:] = state[name]
 
-        # 1. Run the diagnostic list.
-        list_out = run_diagnostics(self._diagnostics, state)
-
-        # 2. Mask land cells only (non-land diagnostics stay zero).
+        # 1. Run the diagnostic list on land cells only, so a type (or any value)
+        # on another cell is never read; its outputs are NaN elsewhere, so a
+        # component that reads them off land fails loudly instead of using zero.
         land_mask = _to_str_array(state["area_type"]) == "land"
+        for name in self._exposed_diagnostics:
+            diagnostics[name][...] = np.nan
         if not np.any(land_mask):
             return diagnostics, outputs
+        land_state = {
+            name: np.compress(
+                land_mask, np.asarray(state[name]),
+                axis=prop["dims"].index("*"),
+            )
+            for name, prop in self.input_properties.items()
+        }
+        list_out = {
+            name: np.asarray(value)
+            for name, value in run_diagnostics(self._diagnostics, land_state).items()
+        }
         for name in self._exposed_diagnostics:
-            diagnostics[name][land_mask] = np.asarray(list_out[name])[land_mask]
+            diagnostics[name][land_mask] = list_out[name]
 
         def _field(name):
-            source = list_out if name in list_out else state
-            return np.asarray(source[name], dtype=np.float64)[land_mask]
+            if name in list_out:
+                return np.asarray(list_out[name], dtype=np.float64)
+            return np.asarray(state[name], dtype=np.float64)[land_mask]
 
         g, Lv, Lf, Tf, rho_w = self._g, self._Lv, self._Lf, self._Tf, self._rho_w
         # timestep.total_seconds() is a unyt_quantity under UnytBackend; coerce to float.
