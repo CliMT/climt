@@ -266,6 +266,8 @@ def test_two_runs_equal_one():
 def test_start_between_surface_boundaries():
     timestep = timedelta(minutes=10)
     start = datetime(2000, 1, 1, 0, 20)
+    # The closure fields are zero up to round-off here (see _CLOSURE_FIELDS).
+    closure_atols = {name: _ROUND_OFF_HEAT_FLUX_ATOL for name in _CLOSURE_FIELDS}
     with planet_context("earth"):
         numba_components = demo_components("earth", cork=False)
         jax_components = demo_components("earth", cork=False)
@@ -287,19 +289,25 @@ def test_start_between_surface_boundaries():
         assert jax_model.time == datetime(2000, 1, 1, 0, 50)
         np.testing.assert_array_equal(np.asarray(jax_model.state["surface_temperature"]), initial_ts)
         assert np.all(np.isnan(r_pre.arrays["interface_residual"]))
-        _assert_models_match(jax_model, numba_model, rtol=1e-10, atol=1e-12)
+        _assert_models_match(
+            jax_model, numba_model, rtol=1e-10, atol=1e-12, field_atols=closure_atols
+        )
 
         numba_model.run(1)
         r_hit = jax_model.run(1, outputs=["surface_temperature", "interface_residual"])
         assert jax_model.time == datetime(2000, 1, 1, 1, 0)
         assert not np.array_equal(np.asarray(jax_model.state["surface_temperature"]), initial_ts)
         assert np.all(np.isfinite(r_hit.arrays["interface_residual"]))
-        _assert_models_match(jax_model, numba_model, rtol=1e-10, atol=1e-12)
+        _assert_models_match(
+            jax_model, numba_model, rtol=1e-10, atol=1e-12, field_atols=closure_atols
+        )
 
         numba_model.run(6)
         jax_model.run(6, outputs=["surface_temperature", "interface_residual"])
         assert jax_model.time == datetime(2000, 1, 1, 2, 0)
-        _assert_models_match(jax_model, numba_model, rtol=1e-10, atol=1e-12)
+        _assert_models_match(
+            jax_model, numba_model, rtol=1e-10, atol=1e-12, field_atols=closure_atols
+        )
 
 
 @pytest.mark.jax

@@ -7,7 +7,6 @@ This module is imported lazily by ``climt.build_gcm`` only when
 
 from collections.abc import Mapping
 
-import jax
 import jax.numpy as jnp
 import numpy as np
 import sympl
