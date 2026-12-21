@@ -74,6 +74,12 @@ class SecondBEST(Stepper):
     and stepping the subsurface column implicitly (with explicit freeze/melt).
     Any required drag or soil field not produced by ``diagnostics`` is read
     from the model state.
+
+    ``minimum_wind_speed`` floors the wind in SecondBEST's own flux and
+    evaporation calculation, and in the default ``SurfaceLayerDrag``. It does
+    not reach a ``SurfaceLayerDrag`` you pass in ``diagnostics=``: give that
+    one the same ``minimum_wind_speed``, or the drag coefficients and the
+    fluxes use different floors.
     """
 
     input_properties = {}       # set per instance from diagnostics
