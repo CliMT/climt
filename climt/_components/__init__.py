@@ -1,3 +1,4 @@
+from .bare_soil_albedo import BareSoilAlbedo
 from .berger_solar_insolation import BergerSolarInsolation
 from .bucket_hydrology import BucketHydrology
 from .data_ocean import DataOcean
@@ -29,7 +30,7 @@ from .codron_ocean import CodronOcean
 from .coupled_surface import CoupledSurface, MonthlyClimatology  # noqa: F401
 from .surfaces import Surface  # noqa: F401
 from .surface_ice import IceSheet
-from .surface_layer_diagnostics import SurfaceLayerDiagnostics
+from .surface_layer_diagnostics import SurfaceLayerDiagnostics, SurfaceLayerDrag
 from .socrates import SocratesLongwave, SocratesShortwave
 from .simcloud import SimCloud, HuangCondensation
 from .lagrangian_pressure_tendency import LagrangianPressureTendency
@@ -54,6 +55,7 @@ __all__ = (
     EmanuelConvectionPython,
     SlabSurface,
     SoilProperties,
+    BareSoilAlbedo,
     CodronOcean,
     DcmipInitialConditions,
     IceSheet,
@@ -73,6 +75,7 @@ __all__ = (
     SimpleBoundaryLayer,
     StableBoundaryLayer,
     SurfaceLayerDiagnostics,
+    SurfaceLayerDrag,
     SimCloud,
     HuangCondensation,
     LagrangianPressureTendency,

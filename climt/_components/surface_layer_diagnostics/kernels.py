@@ -71,15 +71,24 @@ def interpolate_scalar(c_dm, c_dh, z0, z1, z_target, surface_value,
                                surface_value, level_value, kappa)
 
 
-def _surface_layer_fields(xp, t1, q1, u1, v1, p1, ps, ts, qs, over_sea,
-                          z0, min_wind, kappa, g, rd):
-    z1 = xp.maximum((rd * t1 / g) * xp.log(ps / p1), 2.0)
+def lowest_level_height(xp, t1, p1, ps, rd, g):
+    """Geometric height of the lowest model level above the surface, floored at 2 m."""
+    return xp.maximum((rd * t1 / g) * xp.log(ps / p1), 2.0)
+
+
+def _floored_wind_speed(xp, u1, v1, min_wind):
     # Double where: same values as sqrt(u1^2 + v1^2), but a finite JAX
     # gradient at u1 = v1 = 0.
     sq = u1 * u1 + v1 * v1
     safe = xp.where(sq > 0, sq, 1.0)
     speed = xp.where(sq > 0, xp.sqrt(safe), 0.0)
-    wind = xp.maximum(speed, min_wind)
+    return xp.maximum(speed, min_wind)
+
+
+def _surface_layer_fields(xp, t1, q1, u1, v1, p1, ps, ts, qs, over_sea,
+                          z0, min_wind, kappa, g, rd):
+    z1 = lowest_level_height(xp, t1, p1, ps, rd, g)
+    wind = _floored_wind_speed(xp, u1, v1, min_wind)
     c_dm, c_dh, _ = _best_drag(xp, z1, z0, wind, ts, t1, over_sea, kappa, g)
     t2m = _interpolate_scalar(xp, c_dm, c_dh, z0, z1, 2.0, ts, t1, kappa)
     q2m = _interpolate_scalar(xp, c_dm, c_dh, z0, z1, 2.0, qs, q1, kappa)
@@ -92,3 +101,18 @@ def surface_layer_fields(t1, q1, u1, v1, p1, ps, ts, qs, over_sea,
     """(T2m, q2m, U10, V10) per column from lowest-level and surface fields."""
     return _surface_layer_fields(np, t1, q1, u1, v1, p1, ps, ts, qs, over_sea,
                                  z0, min_wind, kappa, g, rd)
+
+
+def _surface_layer_drag(xp, t1, u1, v1, p1, ps, ts, z0, over_sea, min_wind,
+                        kappa, g, rd):
+    z1 = lowest_level_height(xp, t1, p1, ps, rd, g)
+    wind = _floored_wind_speed(xp, u1, v1, min_wind)
+    c_dm, c_dh, _ = _best_drag(xp, z1, z0, wind, ts, t1, over_sea, kappa, g)
+    return c_dm, c_dh
+
+
+def surface_layer_drag(t1, u1, v1, p1, ps, ts, z0, over_sea, min_wind,
+                       kappa, g, rd):
+    """(C_Dm, C_Dh) per column from lowest-level and surface fields."""
+    return _surface_layer_drag(np, t1, u1, v1, p1, ps, ts, z0, over_sea,
+                               min_wind, kappa, g, rd)
