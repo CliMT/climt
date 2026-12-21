@@ -103,8 +103,16 @@ surface runs.
 
 Use it when the surface has thin layers or the wind is strong, so that the explicit skin
 oscillates (check the skin over a few days at your time step), or when energy closure at the
-interface matters. With a well-behaved ocean slab or prescribed SST the bulk mode and the
-coupled mode agree at equilibrium and differ only in the transient.
+interface matters. In the dry column below the implicit skin coupling had no measurable
+effect on the equilibrium or on stability, so the gain is the closure, not a change of climate.
+
+::: {.callout-note}
+`SeaIce` in a `CoupledSurface` currently needs `height_on_ice_interface_levels` on the
+horizontal dims, while the default state makes it a bare vertical coordinate (a known
+issue). Until it is fixed, give the state a copy on `("ice_interface_levels", "lat", "lon")`,
+as `tests/test_implicit_coupling_column.py` does with `create_quantity(np.zeros((levels, 1, 1)),
+"height_on_ice_interface_levels", "m", ("ice_interface_levels", "lat", "lon"))`.
+:::
 
 ## What it does and does not conserve
 
@@ -120,18 +128,33 @@ coupled mode agree at equilibrium and differ only in the transient.
 ## Measured effect: a dry TRAPPIST-1e column
 
 `scripts/experiments/implicit_coupling_trappist_column.py` runs the dry THAI Ben1 column
-(SOCRATES radiation, dry `SecondBEST` soil, 5 m s$^{-1}$ wind, 1 h step) for 200 days in each
-mode, with the boundary layer diffusing dry static energy (the default) or temperature. The
-means over the last 50 days (coupled minus bulk) are:
+(SOCRATES radiation, dry `SecondBEST` soil, 5 m s$^{-1}$ wind, 1 h step; built from the THAI
+description, not from `examples/trappist1e_column_dry.py`). Three runs:
 
-| diffused variable | surface temperature (K) | sensible flux (W m$^{-2}$) |
-|---|---|---|
-| dry static energy | +2.62 (280.73 against 278.11) | +10.14 (17.47 against 7.34) |
-| temperature | +1.27 (279.26 against 277.99) | +10.75 (19.57 against 8.82) |
+* `bulk`: `SimpleBoundaryLayer("external")` with `SecondBEST("model", implicit_surface_flux=False)`.
+* `model_implicit`: the same with `implicit_surface_flux=True`.
+* `coupled`: `SimpleBoundaryLayer("coupled")` with `SecondBEST("state")`.
 
-The correction goes to zero as the column settles (0.005 W m$^{-2}$ at day 120), so the
-coupling alone cannot move the equilibrium: these differences are not yet explained.
-Diffusing dry static energy adds $-g z_0 / c_p$ to the coupled layer's flux, which accounts
-for part of the gap and not for the rest. Neither run has fully converged (both still warm
-by about 0.01 K per day). Treat the table as a measurement, not as the size of the
-coupling's effect. Figures are in `debug_data/`.
+**The implicit coupling itself:** `bulk` against `model_implicit` (the same boundary layer and
+flux path) agree to $10^{-3}$ K (surface temperature 278.106 K, sensible flux 7.338 W m$^{-2}$,
+mean of the last 50 of 200 days). It has no measurable effect on this column.
+
+**Changing the flux path:** `coupled` against `bulk` differs, because the layer's flux is a
+different calculation, not because of the correction (which is $\sim 0.005$ W m$^{-2}$ by
+day 120). Three differences: the coupled layer uses the post-solve lowest-level temperature
+plus $g z / c_p$, `SecondBEST` the lowest-level temperature without the geopotential term;
+the layer's flux is evaluated inside its implicit solve, before the dry convective adjustment,
+`SecondBEST`'s after it; the air density is taken at interface 1 or at mid-level 0 (~1%).
+At 1000 days, when the top-of-atmosphere net flux is balanced, `bulk` has 277.775 K and
+8.200 W m$^{-2}$ and `coupled` 280.529 K and 17.446 W m$^{-2}$ (+2.75 K, +9.25 W m$^{-2}$).
+Diffusing temperature instead of dry static energy removes the first difference: it halves the
+temperature gap and leaves the flux gap. The second is conjectured to carry the rest, not
+isolated. At 200 days the column is not converged (top-of-atmosphere net about $-3$ W m$^{-2}$,
+free troposphere cooling ~0.03 K per day), and a 50-day mean is noisy by ~0.3 K. A `bulk` run
+restarted from the `coupled` day-200 state did not fall back in 60 days (SH 17.5 W m$^{-2}$,
+$T_s$ 280.2 K and rising), so the equilibrium may depend on the starting state; this is
+unresolved.
+
+**Stability:** 0.45 m sea ice in ten levels (0.05 m), 1 h step, 15 m s$^{-1}$, 10 days:
+coupled stays within 228.6--265.4 K and bulk with an explicit surface within 228.6--262.8 K,
+so the explicit-skin instability is not reproduced there (`--thin-skin`).

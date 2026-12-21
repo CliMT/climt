@@ -248,8 +248,8 @@ def test_column_stable_thin_skin():
     """0.05 m ice layers at a 1 h step in 15 m s^-1 wind, 10 days.
 
     Coupled: the skin stays between 150 and 320 K. The same column in bulk mode with an
-    explicit surface (``SeaIce()`` given the layer's flux and no derivative) is run and its
-    range printed (``-s``), not asserted. An explicit skin multiplies its error by
+    explicit surface is run by ``scripts/experiments/implicit_coupling_trappist_column.py
+    --thin-skin``, not here. An explicit skin multiplies its error by
     -(dF/dT) dz / k each step and fails once that exceeds 1 in size; here dF/dT dz / k is about
     0.7, so on 21 Dec 2026 the bulk column stayed bounded too (228.6-262.8 K, against
     228.6-265.4 K coupled): SeaIce's ice column is implicit inside, and the explicit
@@ -258,11 +258,6 @@ def test_column_stable_thin_skin():
     coupled = StableBoundaryLayer(surface_fluxes="coupled", diffuse="temperature")
     low, high = _skin_range(coupled, implicit=True)
     assert 150.0 < low and high < 320.0
-    bulk = StableBoundaryLayer(surface_fluxes="bulk", diffuse="temperature")
-    try:
-        print("bulk mode, explicit surface: skin range (K)", _skin_range(bulk, implicit=False))
-    except Exception as error:      # recorded, not asserted
-        print("bulk mode, explicit surface failed:", repr(error))
 
 
 def _land_model(interval=HALF_HOUR):

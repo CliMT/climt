@@ -4,7 +4,7 @@ The configuration is the dry single column of THAI Ben1 (Fauchez et al. 2020, GM
 N2 with 400 ppm CO2 and no water over dry land, one cell of a 1 x 1 grid, SOCRATES clear-sky
 radiation (THAI 17/42-band TRAPPIST-1e files), dry convective adjustment, the near-surface wind
 held at ``--wind`` m/s. The surface is ``SecondBEST`` over dry soil (no liquid water, so beta = 0
-and no latent flux), stepped by ``CoupledSurface``. The two modes differ only in the coupling:
+and no latent flux), stepped by ``CoupledSurface``. The modes:
 
     bulk     SimpleBoundaryLayer(surface_fluxes="external", diffuse=diffuse) with
              SecondBEST(surface_fluxes="model", implicit_surface_flux=False): the surface
@@ -15,7 +15,11 @@ and no latent flux), stepped by ``CoupledSurface``. The two modes differ only in
              and reports flux and derivative; the surface solves its skin with them and returns
              the correction, which the air adds at its next call.
 
-Both use ``FriersonDrag`` for the drag coefficient. Run (``climt-dev`` has the SOCRATES extension):
+    model_implicit  as bulk, but SecondBEST(implicit_surface_flux=True).
+
+Both use ``FriersonDrag`` for the drag coefficient. ``bulk`` against ``model_implicit`` isolates
+the implicit skin coupling under one boundary layer; ``bulk`` against ``coupled`` changes the
+whole flux path (below), not only the coupling. Run (``climt-dev`` has the SOCRATES extension):
 
     conda run -n climt-dev python scripts/experiments/implicit_coupling_trappist_column.py \\
         --mode bulk --days 200 --out debug_data
@@ -31,8 +35,19 @@ and writes ``implicit_coupling_trappist_column_<diffuse>.png``.
 ``--diffuse temperature`` diffuses T instead of dry static energy cp T + g z. The two modes
 then use the same sensible-flux formula, cp rho C |v| (T_s - T_0). With dry static energy the
 coupled layer's flux has the extra term -g z_0 / cp (z_0 the height of the lowest level, about
-0.6 K here) that SecondBEST's own bulk flux lacks, so the two equilibria differ by more than
-the coupling.
+0.6 K here) that SecondBEST's own bulk flux lacks. The flux paths also differ in that the
+layer's flux is evaluated inside its implicit solve, before the dry convective adjustment,
+while SecondBEST's follows it, and in the air density (interface 1 against mid-level 0, ~1%).
+
+Measured (1 h step, 5 m/s, 200 days; TOA net about -3 W m^-2, not converged; a 50-day mean is
+noisy by ~0.3 K): bulk and model_implicit agree to 1e-3 K (Ts 278.106 K, SH 7.338 W m^-2), so
+the implicit coupling has no measurable effect on this column. At 1000 days (TOA balanced):
+bulk 277.775 K / 8.200 W m^-2, coupled 280.529 K / 17.446 W m^-2. A bulk run restarted from
+the coupled day-200 state did not fall back in 60 days (SH 17.5, Ts 280.2 K): the equilibrium
+may depend on the starting state, unresolved.
+
+Bulk-mode thin-skin stability (``--thin-skin``): 0.45 m sea ice, 10 levels (0.05 m), 1 h, 15 m/s,
+10 days: coupled 228.6-265.4 K, bulk 228.6-262.8 K: both bounded.
 """
 import argparse
 import os
@@ -70,7 +85,7 @@ def build(mode, diffuse="dry_static_energy"):
         soil = SecondBEST(surface_fluxes="state")
     else:
         boundary_layer = SimpleBoundaryLayer(surface_fluxes="external", diffuse=diffuse)
-        soil = SecondBEST(surface_fluxes="model", implicit_surface_flux=False,
+        soil = SecondBEST(surface_fluxes="model", implicit_surface_flux=(mode == "model_implicit"),
                           diagnostics=[SoilProperties(), FriersonDrag(), BareSoilAlbedo()])
     surface = CoupledSurface([Surface(soil, where="land", fluxes="state" if mode == "coupled"
                                       else "model")])
@@ -132,20 +147,20 @@ def _tag(mode, diffuse):
     return mode if diffuse == "dry_static_energy" else "{}_{}".format(mode, diffuse)
 
 
-def compare(out, diffuse, last=50):
+def compare(out, diffuse, other="coupled", last=50):
     import matplotlib.pyplot as plt
 
     data = {mode: np.load(os.path.join(
         out, "implicit_coupling_trappist_{}.npz".format(_tag(mode, diffuse))))
-            for mode in ("bulk", "coupled")}
+            for mode in ("bulk", other)}
     means = {mode: {name: float(np.mean(d[name][-last:])) for name in RECORDED}
              for mode, d in data.items()}
     for mode, values in means.items():
         print("{:8s} last {} d: Ts {:.3f} K, SH {:.4f} W m^-2".format(
             mode, last, values[RECORDED[0]], values[RECORDED[1]]))
-    print("coupled - bulk: dTs {:+.4f} K, dSH {:+.4f} W m^-2".format(
-        means["coupled"][RECORDED[0]] - means["bulk"][RECORDED[0]],
-        means["coupled"][RECORDED[1]] - means["bulk"][RECORDED[1]]))
+    print(other + " - bulk: dTs {:+.4f} K, dSH {:+.4f} W m^-2".format(
+        means[other][RECORDED[0]] - means["bulk"][RECORDED[0]],
+        means[other][RECORDED[1]] - means["bulk"][RECORDED[1]]))
     fig, axes = plt.subplots(2, 1, figsize=(8, 6), sharex=True)
     for mode, d in data.items():
         axes[0].plot(d[RECORDED[0]], label=mode)
@@ -162,17 +177,29 @@ def compare(out, diffuse, last=50):
     print("wrote", path)
 
 
+def thin_skin():
+    """Skin range of the thin-ice column in coupled and bulk mode (printed, not asserted)."""
+    from tests.test_implicit_coupling_column import _skin_range
+    for mode, implicit in (("coupled", True), ("bulk", False)):
+        layer = climt.StableBoundaryLayer(surface_fluxes=mode, diffuse="temperature")
+        print(mode, "skin range (K):", _skin_range(layer, implicit))
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--mode", choices=("bulk", "coupled"))
+    parser.add_argument("--mode", choices=("bulk", "model_implicit", "coupled"))
     parser.add_argument("--days", type=int, default=200)
     parser.add_argument("--wind", type=float, default=5.0)
     parser.add_argument("--out", default="debug_data")
     parser.add_argument("--diffuse", choices=("dry_static_energy", "temperature"),
                         default="dry_static_energy", help="the boundary layer's diffused variable")
     parser.add_argument("--compare", action="store_true")
+    parser.add_argument("--against", default="coupled", choices=("coupled", "model_implicit"))
+    parser.add_argument("--thin-skin", action="store_true")
     args = parser.parse_args()
-    if args.compare:
-        compare(args.out, args.diffuse)
+    if args.thin_skin:
+        thin_skin()
+    elif args.compare:
+        compare(args.out, args.diffuse, args.against)
     else:
         run(args.mode, args.days, args.wind, args.out, args.diffuse)
