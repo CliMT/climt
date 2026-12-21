@@ -10,6 +10,7 @@ from ..._core.surface_fluxes import (
     lowest_level_wind_speed,
 )
 from ..bare_soil_albedo import BareSoilAlbedo
+from ..simcloud.component import SimCloud, huang_q_sat
 from ..soil_properties import SoilProperties, _to_str_array
 from ..surface_layer_diagnostics import SurfaceLayerDrag
 from .kernels import _best_subsurface_step, evaporation_efficiency
@@ -80,6 +81,7 @@ class SecondBEST(Stepper):
     def __init__(self, diagnostics=None, minimum_wind_speed=1.0,
                  implicit_surface_flux=True, **kwargs):
         require_liquid_condensible("SecondBEST")
+        self._saturation_params = SimCloud().params
         self._min_wind = float(minimum_wind_speed)
         # Couple the top soil node to the turbulent fluxes implicitly (linearised about
         # the old surface temperature, drag and wetness held for the step); the fluxes
@@ -137,19 +139,20 @@ class SecondBEST(Stepper):
         # timestep.total_seconds() is a unyt_quantity under UnytBackend; coerce to float.
         dt = float(timestep.total_seconds())
 
-        # 3. Floored wind, air density, q_sat and centred dq_sat (Bolton at lowest-level p).
+        # 3. Floored wind, air density, q_sat and centred dq_sat (Huang at surface pressure).
         u = np.asarray(state["eastward_wind"][0], dtype=np.float64)[land_mask]
         v = np.asarray(state["northward_wind"][0], dtype=np.float64)[land_mask]
         wind = np.maximum(lowest_level_wind_speed(v, u), self._min_wind)
         T_air = np.asarray(state["air_temperature"][0], dtype=np.float64)[land_mask]
         q_air = np.asarray(state["specific_humidity"][0], dtype=np.float64)[land_mask]
         p = np.asarray(state["air_pressure"][0], dtype=np.float64)[land_mask]
+        p_surf = np.asarray(state["surface_air_pressure"], dtype=np.float64)[land_mask]
         rho = lowest_level_air_density(p, T_air)
         T_surf = np.asarray(state["surface_temperature"], dtype=np.float64)[land_mask]
-        q_sat = _saturation_specific_humidity(T_surf, p)
+        q_sat = huang_q_sat(T_surf, p_surf, self._saturation_params)
         dq_sat = (
-            _saturation_specific_humidity(T_surf + DQSAT_STEP, p)
-            - _saturation_specific_humidity(T_surf - DQSAT_STEP, p)
+            huang_q_sat(T_surf + DQSAT_STEP, p_surf, self._saturation_params)
+            - huang_q_sat(T_surf - DQSAT_STEP, p_surf, self._saturation_params)
         ) / (2.0 * DQSAT_STEP)
 
         # 4. Potential evaporation, beta, bulk fluxes and derivatives.
@@ -233,9 +236,3 @@ class SecondBEST(Stepper):
         diagnostics["surface_upward_latent_heat_flux"][land_mask] = lhf
         diagnostics["evaporation_rate"][land_mask] = evap
         return diagnostics, outputs
-
-
-def _saturation_specific_humidity(T, p):
-    # Bolton (1980) saturation vapour pressure over water, then specific humidity
-    es = 611.2 * np.exp(17.67 * (T - 273.15) / (T - 29.65))
-    return 0.622 * es / (p - 0.378 * es)

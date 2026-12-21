@@ -536,7 +536,7 @@ def test_evaporation_is_a_liquid_water_rate():
 
 
 def test_latent_flux_zero_when_no_humidity_gradient():
-    from climt._components.second_best.component import _saturation_specific_humidity
+    from climt._components.simcloud.component import SimCloud, huang_q_sat
 
     comp = SecondBEST(diagnostics=[], implicit_surface_flux=False)
     state = get_default_state([SecondBEST()], grid_state=get_grid(
@@ -545,8 +545,45 @@ def test_latent_flux_zero_when_no_humidity_gradient():
     _add_soil_fields(state, soil_type="clay")
     _add_drag_fields(state, 0.003)
     ts = float(state["surface_temperature"].values.item(0))
-    p = float(state["air_pressure"].to_units("Pa").values[0, 0, 0])
-    state["specific_humidity"].values[:] = _saturation_specific_humidity(ts, p)
+    ps = float(state["surface_air_pressure"].to_units("Pa").values[0, 0])
+    state["specific_humidity"].values[:] = huang_q_sat(ts, ps, SimCloud().params)
 
     diag, _ = comp(state, timedelta(seconds=100))
     assert np.isclose(diag["surface_upward_latent_heat_flux"].values.item(0), 0.0)
+
+
+def test_second_best_q_sat_is_huang_at_surface_pressure():
+    """Latent flux uses huang_q_sat at surface_air_pressure, not Bolton at p[0]."""
+    from climt._components.simcloud.component import SimCloud, huang_q_sat
+
+    comp = SecondBEST(diagnostics=[], implicit_surface_flux=False)
+    state = get_default_state([SecondBEST()], grid_state=get_grid(
+        nx=1, ny=1, nz=10, n_soil_interface_levels=4))
+    state["area_type"].values[:] = "land"
+    state["eastward_wind"].values[:] = 5.0
+    state["northward_wind"].values[:] = 0.0
+    state["surface_temperature"].values[:] = 295.0
+    state["air_temperature"].values[0] = 285.0
+    state["air_pressure"].values[0] = 95000.0
+    state["surface_air_pressure"].values[:] = 101325.0
+    state["specific_humidity"].values[:] = 0.002
+    _add_soil_fields(state, soil_type="sand")
+    _add_drag_fields(state, 0.003)
+    # Saturated sand over a 10 s step gives evaporation efficiency beta == 1.
+    state["soil_liquid_water_content"].values[-1] = SOIL_TYPES["sand"]["soil_porosity"]
+    state["soil_ice_content"].values[:] = 0.0
+
+    diag, _ = comp(state, timedelta(seconds=10))
+    lhf = float(diag["surface_upward_latent_heat_flux"].values.item(0))
+
+    Rd = get_constant("gas_constant_of_dry_air", "J kg^-1 K^-1")
+    Lv = get_constant("latent_heat_of_vaporization", "J/kg")
+    t1 = float(state["air_temperature"].to_units("degK").values[0, 0, 0])
+    p1 = float(state["air_pressure"].to_units("Pa").values[0, 0, 0])
+    ps = float(state["surface_air_pressure"].to_units("Pa").values[0, 0])
+    ts = float(state["surface_temperature"].to_units("degK").values[0, 0])
+    q1 = float(state["specific_humidity"].to_units("kg/kg").values[0, 0, 0])
+    rho = p1 / (Rd * t1)
+    q_sat = float(huang_q_sat(ts, ps, SimCloud().params))
+    expected_lhf = Lv * rho * 0.003 * 5.0 * (q_sat - q1)
+    np.testing.assert_allclose(lhf, expected_lhf, rtol=1e-12, atol=0.0)
