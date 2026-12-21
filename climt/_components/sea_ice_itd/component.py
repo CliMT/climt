@@ -221,6 +221,8 @@ class ThicknessDistributionSeaIce(Stepper):
                 D (T_ref - T̄) back, so only the longwave part
                 4 σ T_ref³ (T_ref - T̄) is charged to the ocean as
                 ``sea_ice_closure_heat_flux``; the energy residual still closes.
+                In this mode the state's ``evaporation_rate`` is the given value; the
+                water of the latent correction reaches the air through the boundary layer.
             diagnostics (list or None): without ``implicit_surface_flux``, components that
                 make ``surface_drag_coefficient_for_heat_in_air``, run in order on the input
                 state; ``None`` gives ``[ConstantDrag()]`` (0.0011), ``[]`` reads it from the

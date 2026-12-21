@@ -97,6 +97,7 @@ website:
             - user-guide/data_ocean.qmd
             - user-guide/bucket_hydrology.qmd
             - user-guide/second_best.qmd
+            - user-guide/surface_coupling.qmd
         - section: "Project"
           contents:
             - user-guide/contributing.qmd

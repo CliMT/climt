@@ -1,0 +1,137 @@
+---
+title: "Implicit surface-atmosphere coupling"
+---
+
+## The problem and the idea
+
+A surface and the air above it exchange heat through a flux that depends on both of
+their temperatures. If each model is stepped with the other's old temperature, the
+exchange is explicit in the surface: a thin or strongly coupled skin overshoots, and the
+error is multiplied by $-(\partial F/\partial T_s)\,\Delta z / k$ at every step, so it grows
+once that factor exceeds 1 in size (a 1 m ice sheet in strong wind has reached $-1.27$
+per step). Solving the surface implicitly against the air fixes this, but the air must then
+receive the heat the surface actually took, or energy leaks at the interface.
+
+The coupled mode splits that into three steps, one per component. In words:
+
+1. The boundary layer solves its column with the *old* surface temperature. It reports
+   the flux this gave, and how much the flux would change per kelvin of surface
+   temperature, with the air's own response to that change included (the derivative).
+2. The surface takes the flux and the derivative from the state, treats the flux as
+   $F + (\partial F/\partial T_s)\,(T_s^{\mathrm{new}} - T_s^{\mathrm{old}})$ in its own implicit solve, and
+   reports the difference between what it applied and what it was given: the correction.
+3. At its next call the boundary layer adds the correction to its lowest level. Until
+   then the correction is energy the surface has already taken and the air does not yet have.
+   It lives in the state, so a restart carries it and is bit for bit.
+
+This is the coupling of Polcher et al. (1998, *Global and Planetary Change* 19, 261–276)
+and Best et al. (2004, *J. Hydrometeorol.* 5, 1271–1278): the surface scheme is solved
+with the linearised flux and the residual is handed back to the atmosphere.
+
+## Equations
+
+With air density $\rho$, heat capacity $c_p$, drag coefficient $C$, wind speed $|v|$, the
+evaporation efficiency $\beta$ (`surface_evaporation_efficiency`; 1 for a wet surface)
+and the latent heat $L_v$:
+
+$$
+\mathrm{SH} = \rho c_p C |v|\,(T_s - T_a), \qquad
+\mathrm{LH} = \rho L_v C |v|\,\beta\,\bigl(q_\mathrm{sat}(T_s) - q_a\bigr)
+$$
+
+are the flux, upward positive, at the old surface temperature $T_s$
+(`surface_upward_sensible_heat_flux`, `surface_upward_latent_heat_flux`). The derivatives
+
+$$
+d_\mathrm{SH} = \frac{\partial\,\mathrm{SH}}{\partial T_s}, \qquad
+d_\mathrm{LH} = \frac{\partial\,\mathrm{LH}}{\partial T_s}
+$$
+
+(`surface_upward_sensible_heat_flux_derivative`,
+`surface_upward_latent_heat_flux_derivative`) hold the drag coefficients and diffusivities
+fixed, and include the air's implicit response, so they are smaller than the bare bulk
+derivatives. The surface solves its skin at $T_\mathrm{solve}$ with the flux
+$F + d\,(T_\mathrm{solve} - T_\mathrm{old})$ and reports, separately for the sensible and
+latent flux,
+
+$$
+C_\mathrm{SH} = d_\mathrm{SH}\,(T_\mathrm{solve} - T_\mathrm{old}), \qquad
+C_\mathrm{LH} = d_\mathrm{LH}\,(T_\mathrm{solve} - T_\mathrm{old})
+$$
+
+(`surface_upward_sensible_heat_flux_correction`,
+`surface_upward_latent_heat_flux_correction`: applied minus given, upward positive).
+$T_\mathrm{solve}$ is the skin of the diffusion solve, before any phase adjustment such as
+a skin clamped at freezing. The boundary layer adds, at its next call,
+
+$$
+\Delta T_1 = \frac{g\,\Delta t\,C_\mathrm{SH}}{c_p\,\Delta p_0}, \qquad
+\Delta q_1 = \frac{g\,\Delta t\,C_\mathrm{LH}}{L_v\,\Delta p_0}
+$$
+
+to the lowest level of thickness $\Delta p_0$. Both equations then close the energy at the
+interface: over a step the air gains $\mathrm{SH}+\mathrm{LH}+C_\mathrm{old}$ and the
+surface applied $\mathrm{SH}+\mathrm{LH}+C_\mathrm{new}$, so the two differ by the pending
+change in $C$ and nothing else (`tests/test_implicit_coupling_column.py`).
+
+## Using it
+
+The boundary layer and the surface are both opted in; the default of every component is
+unchanged, and **the coupled mode is not the default**:
+
+```python
+from climt import (CoupledSurface, SeaIce, SecondBEST, SimpleBoundaryLayer,
+                   StableBoundaryLayer, Surface)
+
+boundary_layer = StableBoundaryLayer(surface_fluxes="coupled")     # or SimpleBoundaryLayer
+surface = CoupledSurface([
+    Surface(SeaIce(implicit_surface_flux=True), "sea_ice", fluxes="state"),
+    Surface(SecondBEST(surface_fluxes="state"), "land", fluxes="state"),
+])
+```
+
+`fluxes="state"` makes `CoupledSurface` give the model the flux and the derivatives the
+boundary layer left in the state, which is what an implicit surface needs; a model that
+computes its own fluxes uses `fluxes="model"`. The models that report corrections are
+`SeaIce` and `LandIce` (`implicit_surface_flux=True`), `LandIceSurface`
+(`implicit_fluxes="state"`), `ThicknessDistributionSeaIce`
+(`implicit_surface_flux=True`) and `SecondBEST` (`surface_fluxes="state"`). On a cell
+whose surface does not report corrections, `CoupledSurface` sets both to zero, so a stale
+value is never applied. In a column the boundary layer, as a `Stepper`, steps itself after
+the `AdamsBashforth` step (never inside it through a `TimeDifferencingWrapper`), then the
+surface runs.
+
+Use it when the surface has thin layers or the wind is strong, so that the explicit skin
+oscillates (check the skin over a few days at your time step), or when energy closure at the
+interface matters. With a well-behaved ocean slab or prescribed SST the bulk mode and the
+coupled mode agree at equilibrium and differ only in the transient.
+
+## What it does and does not conserve
+
+* The air's column enthalpy and the surface's skin balance close to round-off, with the
+  pending correction counted. The ice column's interior enthalpy does not close under real
+  forcing, with or without this coupling (see `SeaIce`'s docstring).
+* In state mode the state's `evaporation_rate` is the given value. `SecondBEST` has no
+  water store that evaporation draws on, so the water of its latent correction reaches the
+  air through the boundary layer, as $C_\mathrm{LH}/L_v$.
+* Momentum stays explicit in the surface and implicit in the air; no surface model has a
+  momentum budget that would need a correction.
+
+## Measured effect: a dry TRAPPIST-1e column
+
+`scripts/experiments/implicit_coupling_trappist_column.py` runs the dry THAI Ben1 column
+(SOCRATES radiation, dry `SecondBEST` soil, 5 m s$^{-1}$ wind, 1 h step) for 200 days in each
+mode, with the boundary layer diffusing dry static energy (the default) or temperature. The
+means over the last 50 days (coupled minus bulk) are:
+
+| diffused variable | surface temperature (K) | sensible flux (W m$^{-2}$) |
+|---|---|---|
+| dry static energy | +2.62 (280.73 against 278.11) | +10.14 (17.47 against 7.34) |
+| temperature | +1.27 (279.26 against 277.99) | +10.75 (19.57 against 8.82) |
+
+The correction goes to zero as the column settles (0.005 W m$^{-2}$ at day 120), so the
+coupling alone cannot move the equilibrium: these differences are not yet explained.
+Diffusing dry static energy adds $-g z_0 / c_p$ to the coupled layer's flux, which accounts
+for part of the gap and not for the rest. Neither run has fully converged (both still warm
+by about 0.01 K per day). Treat the table as a measurement, not as the size of the
+coupling's effect. Figures are in `debug_data/`.

@@ -327,7 +327,9 @@ class LandIce(Stepper):
                 any melt adjustment; 0 on cells it does not step). The caller must give the atmosphere the same
                 corrected fluxes (``LandIceSurface(implicit_fluxes=True)``
                 does). False: the fluxes are applied as given, which is
-                unstable once ``beta dz / k > 1``.
+                unstable once ``beta dz / k > 1``. In state mode the state's
+                ``evaporation_rate`` is the given value; the water of the latent
+                correction reaches the air through the boundary layer.
         """
         # Melting to liquid at a fixed freezing point needs a liquid phase.
         require_liquid_condensible("LandIce")

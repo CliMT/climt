@@ -5,6 +5,27 @@ History
 Unreleased
 ----------
 
+* **Added** — Implicit surface-atmosphere coupling (opt-in; the defaults do not
+  change; see ``docs/user-guide/surface_coupling.qmd``).
+  ``StableBoundaryLayer(surface_fluxes="coupled")`` and
+  ``SimpleBoundaryLayer(surface_fluxes="coupled")`` solve the column at the old
+  surface temperature, report ``surface_upward_sensible_heat_flux`` and
+  ``surface_upward_latent_heat_flux`` with their derivatives
+  (``surface_upward_sensible_heat_flux_derivative``,
+  ``surface_upward_latent_heat_flux_derivative``, the air's response included),
+  and at their next call add the pending ``surface_upward_sensible_heat_flux_correction``
+  and ``surface_upward_latent_heat_flux_correction`` (``W m^-2``, applied minus given,
+  upward positive) to the lowest level. The surfaces report them:
+  ``SeaIce`` and ``LandIce`` with ``implicit_surface_flux=True``,
+  ``LandIceSurface(implicit_fluxes="state")``,
+  ``ThicknessDistributionSeaIce(implicit_surface_flux=True)`` and
+  ``SecondBEST(surface_fluxes="state")``; use them as
+  ``Surface(model, where, fluxes="state")``. ``CoupledSurface`` sets both corrections to
+  zero on cells whose owner reports none. A restart carries the pending correction in
+  the state. ``tests/test_implicit_coupling_column.py`` closes the air's energy and the
+  skin balance (sea ice), and energy and water (land), to round-off in a column.
+  In state mode the state's ``evaporation_rate`` is the given value, and the water of
+  the latent correction reaches the air through the boundary layer.
 * **Added** — ``surface_evaporation_efficiency`` (``dimensionless``, default
   ``1.0`` on the surface domain). ``BucketHydrology`` reports its
   ``beta_factor`` and ``SecondBEST`` reports its evaporation efficiency on land

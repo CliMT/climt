@@ -55,7 +55,9 @@ class LandIceSurface(Stepper):
     ``surface_upward_sensible_heat_flux_correction`` and
     ``surface_upward_latent_heat_flux_correction`` (applied minus given, W m^-2, upward
     positive, ``derivative * (T_solve - T_old)``). The boundary layer adds them to the
-    air. Use it as ``Surface(..., fluxes="state")``.
+    air. Use it as ``Surface(..., fluxes="state")``. In state mode the state's
+    ``evaporation_rate`` is the given value; the water of the latent correction reaches
+    the air through the boundary layer.
 
     The albedo stays ``albedo`` while melting: no snowfall brightens a melted
     surface again.
