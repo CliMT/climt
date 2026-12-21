@@ -1,10 +1,9 @@
 """Vectorised surface-layer drag and height interpolation (NumPy).
 
-Column-wise versions of ``BestSurfaceLayer.__call__`` and
-``SurfaceLayer.interpolate_to_height`` from
-``climt._components.second_best.processes.surface_layer``, with the same
-formulas and clamps. The private ``_*`` functions take an array namespace
-``xp`` so that ``kernels_jax`` can reuse them with ``jax.numpy``.
+Column-wise BEST stability-dependent bulk drag and Monin-Obukhov-style
+profile interpolation between the surface (at ``z0``) and the lowest model
+level (``z1``). The private ``_*`` functions take an array namespace ``xp``
+so that ``kernels_jax`` can reuse them with ``jax.numpy``.
 """
 import numpy as np
 
@@ -85,22 +84,20 @@ def _floored_wind_speed(xp, u1, v1, min_wind):
     return xp.maximum(speed, min_wind)
 
 
-def _surface_layer_fields(xp, t1, q1, u1, v1, p1, ps, ts, qs, over_sea,
-                          z0, min_wind, kappa, g, rd):
+def _surface_layer_fields(xp, t1, q1, u1, v1, p1, ps, ts, qs,
+                          z0, c_dm, c_dh, kappa, g, rd):
     z1 = lowest_level_height(xp, t1, p1, ps, rd, g)
-    wind = _floored_wind_speed(xp, u1, v1, min_wind)
-    c_dm, c_dh, _ = _best_drag(xp, z1, z0, wind, ts, t1, over_sea, kappa, g)
     t2m = _interpolate_scalar(xp, c_dm, c_dh, z0, z1, 2.0, ts, t1, kappa)
     q2m = _interpolate_scalar(xp, c_dm, c_dh, z0, z1, 2.0, qs, q1, kappa)
     weight = _interpolate_wind(xp, c_dm, z0, z1, 10.0, 1.0, kappa)
     return t2m, q2m, weight * u1, weight * v1
 
 
-def surface_layer_fields(t1, q1, u1, v1, p1, ps, ts, qs, over_sea,
-                         z0, min_wind, kappa, g, rd):
-    """(T2m, q2m, U10, V10) per column from lowest-level and surface fields."""
-    return _surface_layer_fields(np, t1, q1, u1, v1, p1, ps, ts, qs, over_sea,
-                                 z0, min_wind, kappa, g, rd)
+def surface_layer_fields(t1, q1, u1, v1, p1, ps, ts, qs,
+                         z0, c_dm, c_dh, kappa, g, rd):
+    """(T2m, q2m, U10, V10) per column from lowest-level, surface, and drag fields."""
+    return _surface_layer_fields(np, t1, q1, u1, v1, p1, ps, ts, qs,
+                                 z0, c_dm, c_dh, kappa, g, rd)
 
 
 def _surface_layer_drag(xp, t1, u1, v1, p1, ps, ts, z0, over_sea, min_wind,
