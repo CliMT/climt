@@ -13,8 +13,10 @@ of ``examples/gmd_radiative_convective_unyt.py`` using only NumPy:
 4. each stepper in order: its diagnostics, then its outputs, written;
 5. prescribed quantities reset to their build-time values; time advanced.
 """
+import contextlib
 import copy
 import warnings
+from datetime import timedelta
 
 import numpy as np
 import sympl
@@ -26,6 +28,42 @@ from .schedule import GROUP_KINDS, ScheduledComponent, call_scheduled, translate
 from .surface_coupling import RawSurface
 
 __all__ = ("ColumnModel", "RunResult", "Scenarios", "build_column_model")
+
+
+def _is_output_plan(outputs):
+    """A ``climt.io.OutputPlan``, detected by duck typing so ``climt._core``
+    never imports ``climt.io``."""
+    return callable(getattr(outputs, "stretches", None))
+
+
+def steps_until(time, end_time, timestep):
+    """The number of steps of ``timestep`` from ``time`` to ``end_time``.
+
+    Raises ``ValueError`` unless ``end_time - time`` is a whole number of steps;
+    the result is negative or zero when ``end_time`` is not after ``time``."""
+    plain = timedelta(days=timestep.days, seconds=timestep.seconds,
+                      microseconds=timestep.microseconds)
+    n, rem = divmod(end_time - time, plain)
+    if rem != timedelta(0):
+        raise ValueError(
+            "run_until({}): the model is at {}, and {} is not a whole number of time "
+            "steps of {}".format(end_time, time, end_time - time, plain))
+    return int(n)
+
+
+def check_checkpoint_state(saved, state):
+    """Refuse a checkpoint whose state does not have this model's names and shapes."""
+    missing = sorted(set(state) - set(saved))
+    extra = sorted(set(saved) - set(state))
+    if missing or extra:
+        raise ValueError(
+            "the checkpoint's state does not match this model's state: missing {}, "
+            "not in the model {}".format(missing, extra))
+    for name, value in saved.items():
+        if np.shape(value) != np.shape(state[name]):
+            raise ValueError("the checkpoint's state has {} with shape {}, this model's "
+                             "has shape {}".format(name, np.shape(value), np.shape(state[name])))
+
 
 _TIME_STEPPING = ("euler", "adams_bashforth")
 _BACKENDS = ("numba", "jax")
@@ -113,6 +151,37 @@ def _collect_initial_raw(all_entries, state, extra_names=()):
                 raise CompileError("{}: tendency of {}, which is not in the state".format(
                     type(entry.component).__name__, name))
     return raw, specs
+
+
+def _static_units(value):
+    attrs = getattr(value, "attrs", None)
+    if isinstance(attrs, dict) and "units" in attrs:
+        return attrs["units"]
+    units = getattr(getattr(value, "data", None), "units", None)
+    return None if units is None else str(units)
+
+
+def _collect_static_fields(state, raw, backend):
+    """Numeric quantities of ``state`` on the horizontal grid only (``latitude``,
+    ``longitude`` ...) that no component reads or writes, as canonical arrays and
+    their specs.  The model never changes them; output plans read them."""
+    horizontal = set(_horizontal_dims(state))
+    fields, specs = {}, {}
+    for name, value in state.items():
+        if name == "time" or name in raw:
+            continue
+        dims = tuple(backend.get_dims(value))
+        units = _static_units(value)
+        if not dims or not set(dims) <= horizontal or units is None:
+            continue
+        shape = tuple(backend.get_shape(value))
+        array = np.array(backend.get_array(value, name, units, list(dims),
+                                           dict(zip(dims, shape))))
+        if not np.issubdtype(array.dtype, np.number):
+            continue
+        fields[name] = array
+        specs[name] = ArraySpec(units, dims, shape)
+    return fields, specs
 
 
 def _attach_surface_raw(raw, specs, raw_surface, backend):
@@ -286,8 +355,10 @@ def build_column_model(state, *, timestep, tendency_components=(), diagnostic_co
 
     prescribed_values = _collect_prescribed(raw, state, prescribed)
 
+    static_fields, static_specs = _collect_static_fields(state, raw, sympl_backend)
     model = ColumnModel(raw, specs, state["time"], timestep, diagnostic_cs, tendency_cs,
-                        stepper_cs, order, prescribed_values, columns, surface=raw_surface)
+                        stepper_cs, order, prescribed_values, columns, surface=raw_surface,
+                        static_fields=static_fields, static_specs=static_specs)
     model.threads = _choose_threads(state, threads)
     return model
 
@@ -359,6 +430,10 @@ class ColumnModel(object):
         Raw arrays in canonical form of every quantity any component reads or writes.
     specs : dict
         ``{name: ArraySpec}`` of ``state``.
+    static_fields, static_specs : dict
+        Quantities of the build state on the horizontal grid only (``latitude``,
+        ``longitude``) that no component reads or writes, and their specs; never
+        stepped, read by output plans.
     time : datetime.datetime
     threads : int or None
         numba's thread count during ``run`` (restored afterwards); None without numba.
@@ -366,9 +441,11 @@ class ColumnModel(object):
 
     def __init__(self, state, specs, time, timestep, diagnostic_components,
                  tendency_components, steppers, order, prescribed, columns=None,
-                 surface=None):
+                 surface=None, static_fields=None, static_specs=None):
         self.state = state
         self.specs = specs
+        self.static_fields = dict(static_fields or {})
+        self.static_specs = dict(static_specs or {})
         self.time = time
         self._timestep = timestep
         # UnytTimeDelta.total_seconds() is a unyt quantity in s: keep a float.
@@ -459,9 +536,15 @@ class ColumnModel(object):
         return new
 
     def run(self, n_steps, output_every=1, outputs=None):
-        """Step ``n_steps`` times, storing every ``output_every``-th step.
+        """Step ``n_steps`` times.
 
-        ``outputs`` names the quantities to store (default: all of ``state``).
+        ``outputs`` is a list of the quantities to store every
+        ``output_every``-th step (default: all of ``state``), returned as a
+        ``RunResult``; or a ``climt.io.OutputPlan``, which receives every step
+        and writes its own output, and then ``run`` returns None.  A plan made
+        with ``resume=`` first restores the model from its checkpoint and then
+        runs ``n_steps`` more steps; to stop at a given time whether or not the
+        run resumes, use ``run_until``.
         """
         if (not isinstance(n_steps, (int, np.integer)) or isinstance(n_steps, bool)
                 or n_steps < 0):
@@ -470,12 +553,102 @@ class ColumnModel(object):
                 or output_every < 1):
             raise ValueError("output_every must be a positive integer, got {!r}"
                              .format(output_every))
+        if _is_output_plan(outputs):
+            if output_every != 1:
+                raise ValueError("output_every does not apply to an OutputPlan; give each "
+                                 "analysis its own schedule")
+            self._bind_plan(outputs)
+            with self._run_threads(), outputs.running(self):
+                self._run_plan(outputs, n_steps)
+            return None
         names = list(self.state) if outputs is None else list(outputs)
         for name in names:
             if name not in self.state:
                 raise KeyError("{} is not in the model state".format(name))
         times = []
         stored = {name: [] for name in names}
+        with self._run_threads():
+            for i in range(n_steps):
+                self.step()
+                if (i + 1) % output_every == 0:
+                    times.append(self.time)
+                    for name in names:
+                        stored[name].append(np.array(self.state[name]))
+        arrays = {
+            name: (np.stack(values) if values
+                   else np.empty((0,) + self.specs[name].shape))
+            for name, values in stored.items()
+        }
+        return RunResult(times, arrays, {name: self.specs[name] for name in names})
+
+    def run_until(self, end_time, output_every=1, outputs=None):
+        """Step until ``self.time == end_time``; as ``run`` otherwise.
+
+        ``end_time - self.time`` must be a whole number of steps
+        (``ValueError`` otherwise); if it is not positive, nothing happens and
+        the result is None.  With an ``OutputPlan`` made with ``resume=``, the
+        model is first restored from the plan's checkpoint, so the same call
+        finishes an interrupted run when it is repeated.
+        """
+        if _is_output_plan(outputs) and outputs.resume_pending:
+            self._bind_plan(outputs)
+        n_steps = steps_until(self.time, end_time, self._timestep)
+        if n_steps <= 0:
+            return None
+        return self.run(n_steps, output_every=output_every, outputs=outputs)
+
+    def checkpoint(self):
+        """Everything a continued run needs to repeat an uninterrupted one bit for
+        bit: the state, time, step index, Adams-Bashforth history, the cached
+        outputs of scheduled components and the surface carry.
+
+        A deep copy (numpy arrays and Python values, picklable) that shares no
+        array with the live model; arrays shared inside the model (a cached
+        output that is also in the state) stay shared inside the copy.
+        """
+        return copy.deepcopy({
+            "state": self.state,
+            "time": self.time,
+            "step_index": self.step_index,
+            "history": self._history,
+            "cached": self._cached,
+            "surface_carry": self._surface_carry,
+        })
+
+    def restore(self, checkpoint):
+        """Continue from ``checkpoint`` (from ``checkpoint()`` on a model built the
+        same way); ``checkpoint`` is copied, not kept."""
+        check_checkpoint_state(checkpoint["state"], self.state)
+        saved = copy.deepcopy(checkpoint)
+        self.state.clear()
+        self.state.update(saved["state"])
+        self.time = saved["time"]
+        self.step_index = int(saved["step_index"])
+        self._history = list(saved["history"])
+        self._cached = dict(saved["cached"])
+        self._surface_carry = saved["surface_carry"]
+
+    def _bind_plan(self, plan):
+        plan.bind({**self.static_specs, **self.specs}, self.time, self._timestep,
+                  self.step_index, np, fields={**self.static_fields, **self.state},
+                  model=self)
+
+    def _run_plan(self, plan, n_steps):
+        """Step in Python; device analyses run as numpy after every step."""
+        for stretch in plan.stretches(self.time, self.step_index, n_steps):
+            samples = {}
+            for _ in range(stretch.n_steps):
+                self.step()
+                fields = {**self.static_fields, **self.state}
+                plan.carries = plan.device_step(plan.carries, fields, self.step_index, np)
+                plan.host_step(samples, fields, self.step_index, self.time, np)
+            emitted, plan.carries = plan.device_emit(plan.carries, fields,
+                                                     stretch.emits, np)
+            plan.at_cut(stretch, emitted, samples, self)
+
+    @contextlib.contextmanager
+    def _run_threads(self):
+        """numba and OpenMP threads set to ``self.threads``, restored on exit."""
         numba = _numba() if self.threads is not None else None
         if numba is not None:
             previous = numba.get_num_threads()
@@ -485,23 +658,12 @@ class ColumnModel(object):
         for mod in omp_modules:
             mod.set_num_threads(self.threads)
         try:
-            for i in range(n_steps):
-                self.step()
-                if (i + 1) % output_every == 0:
-                    times.append(self.time)
-                    for name in names:
-                        stored[name].append(np.array(self.state[name]))
+            yield
         finally:
             for mod, prev in reversed(previous_omp):
                 mod.set_num_threads(prev)
             if numba is not None:
                 numba.set_num_threads(previous)
-        arrays = {
-            name: (np.stack(values) if values
-                   else np.empty((0,) + self.specs[name].shape))
-            for name, values in stored.items()
-        }
-        return RunResult(times, arrays, {name: self.specs[name] for name in names})
 
     def to_state(self, scenario=None):
         """The current state as quantities of the active sympl backend.

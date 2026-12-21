@@ -69,7 +69,51 @@ PYTHONPATH=$PWD conda run -n climt-dev python examples/aquaplanet/run.py \
 
 Or run the full batch via `examples/aquaplanet/run_all.sh`.
 
-Draw the 3 × 3 column-vs-GCM comparison figure once the six netCDF files exist:
+## Output and restarts
+
+Each run writes one `climt.io` store, `{out}/{planet}_{mode}[_cork][_jax]/`,
+through a single `OutputPlan` (`make_plan` in `run.py`; see the
+[output plans guide](../../docs/user-guide/output.qmd)):
+
+- `time_mean_1d_global_mean`: daily area-weighted means of the profiles
+  (`air_temperature`, `specific_humidity`, `eastward_wind`,
+  `cloud_area_fraction_in_atmosphere_layer`, and `air_pressure` for the level
+  pressures), the surface fields (`surface_temperature`, the two precipitation
+  rates, which keep their components' units: `convective_precipitation_rate`
+  in mm day^-1 and `stratiform_precipitation_rate` in m s^-1;
+  `ocean_freezing_floor_heat_flux`) and
+  `toa_net_downward_radiative_flux`;
+- `time_mean_1d_zonal_mean`: daily zonal means of the profiles, with
+  `air_pressure` and `latitude`;
+- `checkpoints/`: a checkpoint every `--checkpoint-every` days (default 30;
+  0 turns them off) and at the end of the run;
+- `attributes.json`: planet, radiation scheme, spectral files or CORK tables,
+  and `radiation_note`.
+
+Read it with `climt.io.open_run`:
+
+```python
+from climt.io import open_run
+ds = open_run("debug_data/aquaplanet/earth_column")["time_mean_1d_global_mean"]
+```
+
+Each day's means are committed when the day ends, so a crash keeps the days
+before it. A blow-up stops the run with a `FloatingPointError`: the numba loop
+checks every step, so the day it blows up is not committed; the JAX models are
+checked at the end of each day, after that day is committed, and its means show
+NaN (means propagate NaN, so a blown-up column is never averaged away). Repeating a command continues the run from its newest checkpoint, so
+a run that was killed, or one given a larger `--days`, picks up where it
+stopped; a finished run does nothing. Without a checkpoint, a directory that
+already holds output is refused: delete it to start again. The JAX models
+restore themselves bit for bit. The numba column and GCM are sympl loops: the
+script saves the loop's state (`loop_state.pkl`) beside each of the plan's
+checkpoints, and the resumed loop restarts Adams-Bashforth at first order (and
+GFS rebuilds its spectral arrays from the grid), so it continues the run
+without repeating it bit for bit. In a 2-day Earth CORK test (dt = 30 min,
+restart after day 1) the column's day-2 mean air temperature moved by up to
+2e-3 K; the GCM's (32 x 16) by up to 7e-13 K (round-off).
+
+Draw the 3 × 3 column-vs-GCM comparison figure once the six stores exist:
 
 ```bash
 PYTHONPATH=$PWD conda run -n climt-dev python examples/aquaplanet/figure.py \
@@ -124,8 +168,8 @@ PYTHONPATH=$PWD conda run -n climt-dev python examples/aquaplanet/run.py \
 With `--radiation cork`, the two SOCRATES components are replaced by
 `CorkShortwaveRadiation` and `CorkLongwaveRadiation` (still updated every
 1 h); every other component, setting, and time step stays unchanged. Output is
-written to `{out}/{planet}_{mode}_cork.nc` with `radiation="cork"`, the two
-table names, and `radiation_note` in its netCDF attributes.
+written to `{out}/{planet}_{mode}_cork/`, whose `attributes.json` holds
+`radiation="cork"`, the two table names, and `radiation_note`.
 
 | Planet | CORK SW table | CORK LW table |
 |---|---|---|
@@ -161,8 +205,8 @@ PYTHONPATH=$GFS_PURE_STEP:$PWD conda run -n climt-dev python examples/aquaplanet
     --planet trappist1e --mode gcm --days 1 --dt 30 --radiation cork --backend jax
 ```
 
-Outputs are written to `{out}/{planet}_{mode}_cork_jax.nc` with `backend="jax"`
-and `radiation="cork"` in the netCDF attributes.
+Outputs are written to `{out}/{planet}_{mode}_cork_jax/` with `backend="jax"`
+and `radiation="cork"` in its `attributes.json`.
 
 Requirements and differences from `--backend numba`:
 

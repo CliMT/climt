@@ -5,18 +5,34 @@ Usage::
     PYTHONPATH=$PWD conda run -n climt-dev python examples/aquaplanet/run.py \\
         --planet {earth,titan,trappist1e} --mode {column,gcm} \\
         --days 30 --dt 30 --out debug_data/aquaplanet
+
+Each run writes one ``climt.io`` store, ``<out>/<planet>_<mode>[_cork][_jax]/``,
+through one ``OutputPlan`` (:func:`make_plan`): daily global and zonal means of
+the profiles, daily global means of the surface fields and of the net downward
+radiative flux at the top of the atmosphere, and a checkpoint every
+``--checkpoint-every`` days and at the end. Read it with
+``climt.io.open_run(path)``.
+
+Repeating a command continues the run from its newest checkpoint, so a run that
+was killed, or one given a larger ``--days``, picks up where it stopped. The JAX
+models restore themselves from the plan's checkpoint (bit for bit). The numba
+paths are plain sympl loops: the plan's checkpoint holds its own means and the
+store's commit point, and this script saves the loop's state beside it
+(``loop_state.pkl``); a resumed loop restarts Adams-Bashforth at first order,
+so it continues the run but does not repeat it bit for bit.
 """
 from __future__ import annotations
 
 import argparse
 from datetime import timedelta
+import json
 import os
 from pathlib import Path
+import pickle
 import sys
 import time
 
 import numpy as np
-import xarray as xr
 from sympl import AdamsBashforth, TimeDifferencingWrapper
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
@@ -28,6 +44,17 @@ MAIN_REPO_ROOT = (
 DEFAULT_OUT = str(MAIN_REPO_ROOT / "debug_data" / "aquaplanet")
 
 from climt import get_grid  # noqa: E402
+from climt.io import (  # noqa: E402
+    Checkpoint,
+    Derived,
+    Every,
+    GlobalMean,
+    OutputPlan,
+    TimeMean,
+    ZonalMean,
+    latest_checkpoint,
+    open_run,
+)
 from examples.aquaplanet.planets import (  # noqa: E402
     CORK_RADIATION_NOTE,
     OCEAN_INTERVAL,
@@ -123,52 +150,6 @@ def make_column_stepper(physics: list) -> tuple[AdamsBashforth, list]:
     return AdamsBashforth(*tendencies), steppers
 
 
-def _toa_net_flux(state: dict) -> np.ndarray:
-    """Net downward radiative flux at TOA (top interface), W m^-2."""
-    sw_down = np.asarray(state["downwelling_shortwave_flux_in_air"].values)[-1]
-    sw_up = np.asarray(state["upwelling_shortwave_flux_in_air"].values)[-1]
-    lw_down = np.asarray(state["downwelling_longwave_flux_in_air"].values)[-1]
-    lw_up = np.asarray(state["upwelling_longwave_flux_in_air"].values)[-1]
-    return (sw_down - sw_up) + (lw_down - lw_up)
-
-
-def _field_in_units(state: dict, name: str, units: str | None = None) -> np.ndarray:
-    field = state[name]
-    if units is not None and hasattr(field, "to_units"):
-        return np.asarray(field.to_units(units).values, dtype=float)
-    return np.asarray(field.values, dtype=float)
-
-
-def _zonal_and_global(arr: np.ndarray, weights: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """Return (zonal_mean, area_weighted_global_mean) over horizontal axes (lat, lon)."""
-    if arr.ndim == 3:
-        zonal = arr.mean(axis=2)  # (nz, ny)
-        global_mean = zonal @ weights  # (nz,)
-        return zonal, global_mean
-    zonal = arr.mean(axis=1)  # (ny,)
-    global_mean = np.asarray(float(zonal @ weights))
-    return zonal, global_mean
-
-
-def _array_in_units(
-    arr: np.ndarray,
-    spec,
-    target_dims: tuple[str, ...],
-    units: str | None = None,
-) -> np.ndarray:
-    arr = np.asarray(arr, dtype=float)
-    if spec.dims != target_dims:
-        arr = np.transpose(arr, tuple(spec.dims.index(d) for d in target_dims))
-    if units is not None and spec.units and spec.units != units:
-        from sympl import DataArray
-
-        arr = np.asarray(
-            DataArray(arr, attrs={"units": spec.units}).to_units(units).values,
-            dtype=float,
-        )
-    return arr
-
-
 def _make_jax_model(
     mode: str,
     p,
@@ -213,6 +194,208 @@ def _make_jax_model(
     return state, model
 
 
+def _toa_net_downward_flux(
+    xp,
+    downwelling_shortwave_flux_in_air,
+    upwelling_shortwave_flux_in_air,
+    downwelling_longwave_flux_in_air,
+    upwelling_longwave_flux_in_air,
+):
+    """Net downward radiative flux at the model top, W m^-2.
+
+    The fluxes are on ``(interface_levels, lat, lon)``, the state's order in both
+    backends, and the last interface is the model top.
+    """
+    return (
+        downwelling_shortwave_flux_in_air[-1] - upwelling_shortwave_flux_in_air[-1]
+    ) + (downwelling_longwave_flux_in_air[-1] - upwelling_longwave_flux_in_air[-1])
+
+
+TOA_NET_FLUX = Derived(
+    "toa_net_downward_radiative_flux",
+    "W m^-2",
+    ("lat", "lon"),
+    _TOA_FIELDS,
+    _toa_net_downward_flux,
+)
+GLOBAL_MEANS = "time_mean_1d_global_mean"
+ZONAL_MEANS = "time_mean_1d_zonal_mean"
+LOOP_STATE = "loop_state.pkl"
+
+
+def make_plan(run_dir, checkpoint_every: int) -> OutputPlan:
+    """The run's output: one plan, the same for both backends and both modes.
+
+    The global means also average ``air_pressure``, the pressure of each model
+    level for the figure, and the zonal means average ``latitude``, the
+    latitude of each row. ``checkpoint_every`` is in days; 0 writes no
+    checkpoint, so the run cannot be continued.
+    """
+    daily = Every(days=1)
+    analyses = [
+        TimeMean(
+            PROFILE_FIELDS + ("air_pressure",) + SCALAR_FIELDS + (TOA_NET_FLUX,),
+            emit=daily,
+            reduce=GlobalMean(),
+        ),
+        TimeMean(PROFILE_FIELDS + ("air_pressure", "latitude"), emit=daily, reduce=ZonalMean()),
+    ]
+    if checkpoint_every:
+        analyses.append(Checkpoint(Every(days=checkpoint_every)))
+    return OutputPlan(run_dir, analyses, resume="latest")
+
+
+def _save_loop_state(run_dir: Path, state: dict) -> None:
+    """Put the sympl loop's state beside the plan's newest checkpoint, if the
+    plan has just written one at ``state["time"]``."""
+    newest = latest_checkpoint(run_dir)
+    if newest is None or (newest / LOOP_STATE).is_file():
+        return
+    with open(newest / "checkpoint.pkl", "rb") as f:
+        if pickle.load(f)["time"] != state["time"]:
+            return
+    tmp = newest / (LOOP_STATE + ".tmp")
+    with open(tmp, "wb") as f:
+        pickle.dump(dict(state), f, protocol=pickle.HIGHEST_PROTOCOL)
+    os.replace(tmp, newest / LOOP_STATE)
+
+
+def _loop_state_to_resume(run_dir: Path) -> dict | None:
+    """The loop state saved with the checkpoint the plan will resume from, or None."""
+    newest = latest_checkpoint(run_dir)
+    if newest is None:
+        return None
+    path = newest / LOOP_STATE
+    if not path.is_file():
+        raise RuntimeError(
+            f"{newest} holds the plan's checkpoint but not {LOOP_STATE}, the sympl "
+            f"loop's state; delete that directory to continue from the checkpoint before it"
+        )
+    with open(path, "rb") as f:
+        return pickle.load(f)
+
+
+def _write_attributes(run_dir: Path, attrs: dict) -> None:
+    """What the store does not record (planet, radiation, tables), in
+    ``attributes.json``; written once, by the run that creates the store."""
+    run_dir.mkdir(parents=True, exist_ok=True)
+    path = run_dir / "attributes.json"
+    if path.exists():
+        return
+    tmp = run_dir / "attributes.json.tmp"
+    tmp.write_text(json.dumps(attrs, indent=1))
+    os.replace(tmp, path)
+
+
+_GUARDS = ("air_temperature", "surface_temperature", "eastward_wind")
+
+
+def _check_finite(fields: dict, label: str, when: str, dt_minutes: float) -> None:
+    for name in _GUARDS:
+        if not np.all(np.isfinite(np.asarray(fields[name]))):
+            raise FloatingPointError(
+                f"{label} went non-finite {when} (dt={dt_minutes} min, field={name})"
+            )
+
+
+def _report(run_dir: Path, label: str, day: int, days: int, t0: float) -> None:
+    """Print the newest daily global means from the store."""
+    ds = open_run(run_dir)[GLOBAL_MEANS].isel(time=-1)
+    print(
+        f"[{label}] day {day:4d}/{days} "
+        f"Ts={float(ds['surface_temperature']):6.2f} K "
+        f"TOA={float(ds['toa_net_downward_radiative_flux']):+7.2f} W/m2 "
+        f"floor={float(ds['ocean_freezing_floor_heat_flux']):6.2f} W/m2 "
+        f"[{time.time() - t0:.1f} s]",
+        flush=True,
+    )
+
+
+def _run_numba(plan, run_dir, label, mode, p, grid, physics, surface, dt, dt_minutes,
+               days, report_every) -> None:
+    """Step a sympl loop and hand every post-step state to ``plan.monitor``."""
+    # The only difference between column and GCM is the grid and the stepper.
+    # GFS takes the whole list; in the column the wrapped Steppers step themselves.
+    if mode == "gcm":
+        from gfs_dynamical_core import GFSDynamicalCore
+
+        stepper, steppers = GFSDynamicalCore(physics, number_of_damped_levels=3), []
+    else:
+        stepper, steppers = make_column_stepper(physics)
+
+    state = make_state(p, grid, physics, surface, dycore=stepper if mode == "gcm" else None)
+    state.update(surface.prime(state, recompute=True))
+    if "ocean_freezing_floor_heat_flux" not in state:
+        # The ocean reports its floor heat when it first steps, at the end of
+        # its first coupling interval; until then it has added none. The plan
+        # binds to the fields of the first state it is given.
+        floor = state["surface_temperature"].copy(deep=True)
+        floor.values[...] = 0.0
+        floor.attrs["units"] = "W m^-2"
+        state["ocean_freezing_floor_heat_flux"] = floor
+    start = state["time"]
+    end = start + days * DAY
+    saved = _loop_state_to_resume(run_dir)
+    if saved is not None:
+        # The plan resumes from the same checkpoint at its first store. Fresh
+        # components on the saved state: the surface keeps the saved fluxes
+        # (checkpoints fall on its coupling boundaries) and Adams-Bashforth
+        # restarts at first order.
+        state = saved
+        state.update(surface.prime(state))
+        print(f"[{label}] continuing from {state['time']}", flush=True)
+
+    monitor = plan.monitor(dt)
+    t0 = time.time()
+    for _ in range((end - state["time"]) // dt):
+        radiative_methane(state)
+        diagnostics, new_state = stepper(state, dt)
+        state.update(new_state)
+        state.update(diagnostics)
+        for component in steppers:
+            diagnostics, new_state = component(state, dt)
+            state.update(new_state)
+            state.update(diagnostics)
+        state["time"] += dt
+        state.update(surface(state))
+        elapsed = state["time"] - start
+        _check_finite(
+            {name: state[name].values for name in _GUARDS},
+            label, f"on day {elapsed // DAY + 1} at {state['time']}", dt_minutes,
+        )
+        monitor.store(state)
+        if elapsed % DAY == timedelta(0):
+            _save_loop_state(run_dir, state)
+            day = elapsed // DAY
+            if day % report_every == 0 or day == 1 or day == days:
+                _report(run_dir, label, day, days, t0)
+    plan.close()
+    _save_loop_state(run_dir, state)
+
+
+def _run_jax(plan, run_dir, label, mode, p, grid, physics, surface, dt, dt_minutes,
+             days, report_every) -> None:
+    """Run the built JAX model day by day with ``run_until``."""
+    _, model = _make_jax_model(mode, p, grid, physics, surface, dt)
+    start = model.time
+    end = start + days * DAY
+    # No steps: with a checkpoint in the store this restores the model from it.
+    model.run_until(start, outputs=plan)
+    if model.time != start:
+        print(f"[{label}] continuing from {model.time}", flush=True)
+    t0 = time.time()
+    while model.time < end:
+        target = min(model.time - (model.time - start) % DAY + DAY, end)
+        model.run_until(target, outputs=plan)
+        day = (model.time - start) // DAY
+        # A blow-up is seen at the end of the day, after that day's means are
+        # committed: the means propagate NaN, so the bad day shows NaN.
+        _check_finite(model.state, label, f"on day {day}", dt_minutes)
+        if day % report_every == 0 or day == 1 or day == days:
+            _report(run_dir, label, day, days, t0)
+    plan.close()
+
+
 def run(
     planet: str,
     mode: str,
@@ -227,11 +410,19 @@ def run(
     checkpoint_every: int = 30,
     backend: str = "numba",
 ) -> str:
-    """Run one planet in column or GCM mode and write daily means to netCDF.
+    """Run one planet in column or GCM mode until day ``days``; return the store's path.
 
-    The file is rewritten every ``checkpoint_every`` days (0 turns this off) and
-    when the run goes non-finite, with the days completed so far
-    (attribute ``days_completed``), so a crash or a kill keeps them.
+    The store is ``<out>/<planet>_<mode>[_cork][_jax]`` (see :func:`make_plan`).
+    Every day's means are committed when the day ends, so a crash or a kill
+    keeps the days before it. A blow-up stops the run with
+    ``FloatingPointError``: the numba loop checks every step, so the day it
+    blows up is not committed; the JAX models are checked at the end of each
+    day, after that day is committed, and its means show NaN (the means
+    propagate NaN). A checkpoint is written every
+    ``checkpoint_every`` days (0: none) and at the end; calling ``run`` again
+    with the same arguments continues from the newest one, and does nothing
+    if the run has reached ``days``. Without a checkpoint, a store that holds
+    output is refused (delete it to start again).
     """
     if planet in PLANETS:
         if days is None:
@@ -239,271 +430,54 @@ def run(
         if dt_minutes is None:
             dt_minutes = PLANETS[planet].timestep_minutes
     dt = _validate_inputs(planet, mode, days, dt_minutes, radiation, backend)
-    steps_per_day = int(DAY // dt)
-    steps_per_chunk = int(OCEAN_INTERVAL // dt)
-    chunks_per_day = steps_per_day // steps_per_chunk
-    assert steps_per_chunk * chunks_per_day == steps_per_day
+    if checkpoint_every < 0:
+        raise ValueError(f"checkpoint_every must be >= 0, got {checkpoint_every}")
     if nx is None:
         nx = 2 * ny - 1 if backend == "jax" else 80
 
     p = activate(planet, radiation=radiation)
     physics = make_physics(p, radiation=radiation)
     surface = make_surface(p)
-
     grid = (
         get_grid(nx=nx, ny=ny, nz=nz, p_surf_in_Pa=p.surface_pressure)
         if mode == "gcm"
         else get_grid(nx=1, ny=1, nz=nz, p_surf_in_Pa=p.surface_pressure)
     )
 
-    jax_model = None
-    stepper = None
-    steppers: list = []
-    if backend == "jax":
-        state, jax_model = _make_jax_model(mode, p, grid, physics, surface, dt)
-    else:
-        # The only difference between column and GCM is the grid and the stepper.
-        # GFS takes the whole list; in the column the wrapped Steppers step themselves.
-        if mode == "gcm":
-            from gfs_dynamical_core import GFSDynamicalCore
-
-            stepper, steppers = GFSDynamicalCore(physics, number_of_damped_levels=3), []
-        else:
-            stepper, steppers = make_column_stepper(physics)
-
-        state = make_state(
-            p, grid, physics, surface, dycore=stepper if mode == "gcm" else None
-        )
-        state.update(surface.prime(state, recompute=True))
-
-    lat = np.asarray(state["latitude"].values[:, 0], dtype=float)
-    p_hpa = np.asarray(state["air_pressure"].values, dtype=float).mean(axis=(1, 2)) / 100.0
-    weights = np.cos(np.radians(lat))
-    weights = weights / weights.sum()
-
-    global_profiles = {name: np.zeros((days, nz), dtype=float) for name in PROFILE_FIELDS}
-    zonal_profiles = (
-        {name: np.zeros((days, nz, len(lat)), dtype=float) for name in PROFILE_FIELDS}
-        if mode == "gcm"
-        else {}
-    )
-    scalars = {
-        name: np.zeros((days,), dtype=float)
-        for name in SCALAR_FIELDS + ("toa_net_flux",)
-    }
-
-    os.makedirs(out, exist_ok=True)
     suffix = "_cork" if radiation == "cork" else ""
     backend_suffix = "_jax" if backend == "jax" else ""
-    out_path = os.path.join(out, f"{planet}_{mode}{suffix}{backend_suffix}.nc")
-
-    def _write(n_done: int) -> None:
-        """Write the daily means of the first ``n_done`` days to ``out_path``."""
-        coords = {
-            "day": np.arange(1, n_done + 1, dtype=int),
-            "pressure": ("pressure", p_hpa, {"units": "hPa"}),
-        }
-        if mode == "gcm":
-            coords["lat"] = ("lat", lat, {"units": "degrees_north"})
-
-        data_vars = {}
-        profile_units = {
-            "air_temperature": "K",
-            "specific_humidity": "kg/kg",
-            "eastward_wind": "m s^-1",
-            "cloud_area_fraction_in_atmosphere_layer": "1",
-        }
-        scalar_units = {
-            "surface_temperature": "K",
-            "toa_net_flux": "W m^-2",
-            "convective_precipitation_rate": "m s^-1",
-            "stratiform_precipitation_rate": "m s^-1",
-            "ocean_freezing_floor_heat_flux": "W m^-2",
-        }
-        for name in PROFILE_FIELDS:
-            data_vars[name] = (("day", "pressure"), global_profiles[name][:n_done], {"units": profile_units[name]})
-            if mode == "gcm":
-                data_vars[f"{name}_zonal_mean"] = (
-                    ("day", "pressure", "lat"),
-                    zonal_profiles[name][:n_done],
-                    {"units": profile_units[name]},
-                )
-        for name, arr in scalars.items():
-            data_vars[name] = (("day",), arr[:n_done], {"units": scalar_units[name]})
-
-        ds = xr.Dataset(data_vars, coords=coords)
-        attrs = dict(
-            planet=planet,
-            mode=mode,
-            radiation=radiation,
-            backend=backend,
-            dt_minutes=float(dt_minutes),
-            days=int(days),
-            days_completed=int(n_done),
-            stellar_irradiance=float(p.stellar_irradiance),
-            surface_pressure=float(p.surface_pressure),
-            floor_temperature=float(p.floor),
-        )
-        if radiation == "cork":
-            attrs["cork_sw_table"] = p.cork_sw_table
-            attrs["cork_lw_table"] = p.cork_lw_table
-            attrs["radiation_note"] = CORK_RADIATION_NOTE
-        else:
-            attrs["sw_file"] = p.sw_file
-            attrs["lw_file"] = p.lw_file
-        ds.attrs.update(attrs)
-
-        # Write to a temporary file and rename, so a crash mid-write never leaves a
-        # truncated file in place of the last good checkpoint.
-        tmp_path = out_path + ".tmp"
-        ds.to_netcdf(tmp_path)
-        os.replace(tmp_path, out_path)
-
-    t0 = time.time()
-    days_done = 0
-    jax_outputs = (
-        [
-            name
-            for name in PROFILE_FIELDS + SCALAR_FIELDS + _TOA_FIELDS
-            if name in jax_model.state
-        ]
-        if jax_model is not None
-        else []
+    label = f"{planet}_{mode}{suffix}{backend_suffix}"
+    run_dir = Path(out) / label
+    attrs = dict(
+        planet=planet,
+        mode=mode,
+        radiation=radiation,
+        backend=backend,
+        dt_minutes=float(dt_minutes),
+        stellar_irradiance=float(p.stellar_irradiance),
+        surface_pressure=float(p.surface_pressure),
+        floor_temperature=float(p.floor),
     )
-    try:
-        for day in range(days):
-            prof_g_sum = {name: np.zeros(nz, dtype=float) for name in PROFILE_FIELDS}
-            prof_z_sum = (
-                {name: np.zeros((nz, len(lat)), dtype=float) for name in PROFILE_FIELDS}
-                if mode == "gcm"
-                else {}
-            )
-            scal_sum = {name: 0.0 for name in scalars}
+    if radiation == "cork":
+        attrs.update(
+            cork_sw_table=p.cork_sw_table,
+            cork_lw_table=p.cork_lw_table,
+            radiation_note=CORK_RADIATION_NOTE,
+        )
+    else:
+        attrs.update(sw_file=p.sw_file, lw_file=p.lw_file)
+    _write_attributes(run_dir, attrs)
 
-            if jax_model is not None:
-                # Chunk each day into hourly windows (OCEAN_INTERVAL) so peak output
-                # buffer memory stays bounded while keeping exact step-by-step daily
-                # means and per-step finiteness checks across the entire day.
-                for _ in range(chunks_per_day):
-                    res = jax_model.run(steps_per_chunk, outputs=jax_outputs, output_every=1)
-                    for guard in ("air_temperature", "surface_temperature", "eastward_wind"):
-                        if guard in res.arrays and not np.all(np.isfinite(res.arrays[guard])):
-                            raise FloatingPointError(
-                                f"{planet} ({mode}) went non-finite on day {day + 1} "
-                                f"(dt={dt_minutes} min, field={guard})"
-                            )
-                    for name in PROFILE_FIELDS:
-                        chunk_sum = np.sum(np.asarray(res.arrays[name], dtype=float), axis=0)
-                        arr = _array_in_units(
-                            chunk_sum, jax_model.specs[name], ("mid_levels", "lat", "lon")
-                        )
-                        zonal, gmean = _zonal_and_global(arr, weights)
-                        prof_g_sum[name] += gmean
-                        if mode == "gcm":
-                            prof_z_sum[name] += zonal
-                    for name in SCALAR_FIELDS:
-                        if name in res.arrays:
-                            units = "m s^-1" if "precipitation_rate" in name else None
-                            chunk_sum = np.sum(np.asarray(res.arrays[name], dtype=float), axis=0)
-                            arr = _array_in_units(
-                                chunk_sum, jax_model.specs[name], ("lat", "lon"), units=units
-                            )
-                            _, gmean = _zonal_and_global(arr, weights)
-                            scal_sum[name] += float(gmean)
-                    toa_terms = {}
-                    for name in _TOA_FIELDS:
-                        chunk_sum = np.sum(np.asarray(res.arrays[name], dtype=float), axis=0)
-                        toa_terms[name] = _array_in_units(
-                            chunk_sum, jax_model.specs[name], ("interface_levels", "lat", "lon")
-                        )[-1]
-                    toa = (
-                        toa_terms["downwelling_shortwave_flux_in_air"]
-                        - toa_terms["upwelling_shortwave_flux_in_air"]
-                    ) + (
-                        toa_terms["downwelling_longwave_flux_in_air"]
-                        - toa_terms["upwelling_longwave_flux_in_air"]
-                    )
-                    _, toa_gmean = _zonal_and_global(toa, weights)
-                    scal_sum["toa_net_flux"] += float(toa_gmean)
-                for name in PROFILE_FIELDS:
-                    prof_g_sum[name] /= steps_per_day
-                    if mode == "gcm":
-                        prof_z_sum[name] /= steps_per_day
-                for name in scalars:
-                    scal_sum[name] /= steps_per_day
-            else:
-                for step in range(steps_per_day):
-                    radiative_methane(state)
-                    diagnostics, new_state = stepper(state, dt)
-                    state.update(new_state)
-                    state.update(diagnostics)
-                    for component in steppers:
-                        diagnostics, new_state = component(state, dt)
-                        state.update(new_state)
-                        state.update(diagnostics)
-                    state["time"] += dt
-                    state.update(surface(state))
-
-                    if not (
-                        np.all(np.isfinite(state["air_temperature"].values))
-                        and np.all(np.isfinite(state["surface_temperature"].values))
-                        and np.all(np.isfinite(state["eastward_wind"].values))
-                    ):
-                        raise FloatingPointError(
-                            f"{planet} ({mode}) went non-finite on day {day + 1}, step {step + 1} "
-                            f"(dt={dt_minutes} min)"
-                        )
-
-                    for name in PROFILE_FIELDS:
-                        arr = _field_in_units(state, name)
-                        zonal, gmean = _zonal_and_global(arr, weights)
-                        prof_g_sum[name] += gmean / steps_per_day
-                        if mode == "gcm":
-                            prof_z_sum[name] += zonal / steps_per_day
-
-                    for name in SCALAR_FIELDS:
-                        if name in state:
-                            units = "m s^-1" if "precipitation_rate" in name else None
-                            arr = _field_in_units(state, name, units=units)
-                            _, gmean = _zonal_and_global(arr, weights)
-                            scal_sum[name] += float(gmean) / steps_per_day
-                    _, toa_gmean = _zonal_and_global(_toa_net_flux(state), weights)
-                    scal_sum["toa_net_flux"] += float(toa_gmean) / steps_per_day
-
-            for name in PROFILE_FIELDS:
-                global_profiles[name][day] = prof_g_sum[name]
-                if mode == "gcm":
-                    zonal_profiles[name][day] = prof_z_sum[name]
-            for name in scalars:
-                scalars[name][day] = scal_sum[name]
-            days_done = day + 1
-
-            if checkpoint_every and (day + 1) % checkpoint_every == 0 and day < days - 1:
-                _write(day + 1)
-
-            if (day + 1) % report_every == 0 or day == 0 or day == days - 1:
-                elapsed = time.time() - t0
-                print(
-                    f"[{planet} {mode}] day {day + 1:4d}/{days} "
-                    f"Ts={scalars['surface_temperature'][day]:6.2f} K "
-                    f"TOA={scalars['toa_net_flux'][day]:+7.2f} W/m2 "
-                    f"floor={scalars['ocean_freezing_floor_heat_flux'][day]:6.2f} W/m2 "
-                    f"[{elapsed:.1f} s]",
-                    flush=True,
-                )
-    except BaseException:
-        # A blow-up shows up as FloatingPointError here, or first as an error from
-        # a component (CoupledSurface refuses non-finite fluxes): keep the days done.
-        if days_done:
-            _write(days_done)
-        raise
-
-    _write(days)
-    print(f"wrote {out_path}", flush=True)
-    return out_path
+    plan = make_plan(run_dir, checkpoint_every)
+    drive = _run_jax if backend == "jax" else _run_numba
+    drive(plan, run_dir, label, mode, p, grid, physics, surface, dt, dt_minutes,
+          days, report_every)
+    print(f"wrote {run_dir}", flush=True)
+    return str(run_dir)
 
 
-def main(argv: list[str] | None = None) -> None:
+def main(argv: list[str] | None = None) -> str:
+    """The command line; returns the run's store path."""
     parser = argparse.ArgumentParser(
         description="Run Earth, Titan, or TRAPPIST-1e aquaplanet in column or GCM mode."
     )
@@ -520,7 +494,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--report-every", type=int, default=10)
     parser.add_argument("--checkpoint-every", type=int, default=30)
     args = parser.parse_args(argv)
-    run(
+    return run(
         planet=args.planet,
         mode=args.mode,
         days=args.days,

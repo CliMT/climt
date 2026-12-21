@@ -15,6 +15,7 @@ from gfs_dynamical_core.jax.pure_step import gfs_setup, gfs_step, spectral_state
 from .column_model import (
     _attach_surface_raw,
     _check_duplicate_diagnostics,
+    _collect_static_fields,
     _collect_initial_raw,
 )
 from .column_model_jax import (
@@ -256,8 +257,12 @@ class JaxGCM(_JaxScanModel):
         params=None,
         entry_static_inputs=None,
         surface_static_inputs=None,
+        static_fields=None,
+        static_specs=None,
     ):
         self._init_run_state(state, static_raw, specs, time, timestep, params)
+        self.static_fields = dict(static_fields or {})
+        self.static_specs = dict(static_specs or {})
         self._diagnostic_components = list(diagnostic_components)
         self._tendency_components = list(tendency_components)
         self._all_entries = self._diagnostic_components + self._tendency_components
@@ -478,6 +483,7 @@ def build_jax_gcm(
     )
     entry_static_inputs = _build_entry_static_inputs(all_entries, raw_np)
     surface_static_inputs = _build_surface_static_inputs(raw_surface, raw_np)
+    static_fields, static_specs = _collect_static_fields(state, raw_np, backend)
     traced_state, static_raw = split_static_and_traced(raw_np)
 
     return JaxGCM(
@@ -499,4 +505,6 @@ def build_jax_gcm(
         params=params,
         entry_static_inputs=entry_static_inputs,
         surface_static_inputs=surface_static_inputs,
+        static_fields=static_fields,
+        static_specs=static_specs,
     )

@@ -18,7 +18,10 @@ from .column_model import (
     _check_duplicate_diagnostics,
     _collect_initial_raw,
     _collect_prescribed,
+    _collect_static_fields,
     _validate_time_stepping,
+    check_checkpoint_state,
+    steps_until,
 )
 from .compile import CompileError
 from .jax_support import JaxPrecisionError, require_x64
@@ -485,6 +488,83 @@ def validate_outputs(outputs, state_keys):
     return out_names
 
 
+def _is_plan(outputs):
+    """A ``climt.io.OutputPlan``, by duck typing (``climt._core`` never imports ``climt.io``)."""
+    return callable(getattr(outputs, "stretches", None))
+
+
+def _refuse_output_every(output_every):
+    if output_every != 1:
+        raise ValueError("output_every does not apply to an OutputPlan; give each "
+                         "analysis its own schedule")
+
+
+def _to_host(leaf):
+    """A host copy of one carry leaf.  A weakly typed 0-d array (one that came
+    from a Python scalar) goes back to a Python scalar, which a jitted function
+    sees as weakly typed again; other arrays become numpy copies."""
+    if isinstance(leaf, jax.Array):
+        if leaf.weak_type and leaf.ndim == 0:
+            return jax.device_get(leaf).item()
+        return np.array(jax.device_get(leaf))
+    if isinstance(leaf, np.ndarray):
+        return leaf.copy()
+    return leaf
+
+
+def _to_device(leaf):
+    if isinstance(leaf, (np.ndarray, np.generic)):
+        return jnp.array(leaf, dtype=leaf.dtype)
+    return leaf
+
+
+def checkpoint_jax_model(model):
+    """``model.checkpoint()`` for ``JaxColumnModel`` and ``JaxGCM``: numpy copies
+    of the state and of the carry's leaves (Adams-Bashforth history, cached
+    outputs, surface carry, the GCM's spectral state), the time and step index.
+
+    The carry is stored as its flattened leaves, so a checkpoint holds only
+    numpy and Python values; ``restore`` rebuilds it with the live model's
+    tree structure.
+    """
+    return {
+        "state": {name: _to_host(value) for name, value in model.state.items()},
+        "carry": [_to_host(leaf) for leaf in jax.tree_util.tree_leaves(model._carry)],
+        "time": copy.deepcopy(model.time),
+        "step_index": int(model.step_index),
+    }
+
+
+def restore_jax_model(model, checkpoint):
+    """``model.restore(checkpoint)``: device copies with the saved dtypes."""
+    check_checkpoint_state(checkpoint["state"], model.state)
+    live, treedef = jax.tree_util.tree_flatten(model._carry)
+    saved = checkpoint["carry"]
+    if len(saved) != len(live):
+        raise ValueError("the checkpoint's carry has {} arrays, this model's has {}: it was "
+                         "written by a model built differently".format(len(saved), len(live)))
+    for i, (a, b) in enumerate(zip(saved, live)):
+        if np.shape(a) != np.shape(b):
+            raise ValueError("the checkpoint's carry array {} has shape {}, this model's has "
+                             "shape {}".format(i, np.shape(a), np.shape(b)))
+    model.state = {name: _to_device(value) for name, value in checkpoint["state"].items()}
+    model._carry = jax.tree_util.tree_unflatten(treedef, [_to_device(x) for x in saved])
+    model.time = copy.deepcopy(checkpoint["time"])
+    model.step_index = int(checkpoint["step_index"])
+
+
+def run_until_jax_model(model, end_time, params, outputs, output_every):
+    """``model.run_until``: restore first if ``outputs`` is a plan that resumes,
+    then ``model.run`` for the whole number of steps left (none if not positive)."""
+    if _is_plan(outputs) and outputs.resume_pending:
+        from climt.io._jax import bind_plan
+        bind_plan(model, outputs)
+    n_steps = steps_until(model.time, end_time, model._timestep)
+    if n_steps <= 0:
+        return None
+    return model.run(n_steps, params=params, outputs=outputs, output_every=output_every)
+
+
 def _validate_run_counts(n_steps, output_every):
     if (not isinstance(n_steps, (int, np.integer)) or isinstance(n_steps, bool)
             or n_steps < 0):
@@ -559,6 +639,11 @@ class _JaxScanModel(object):
         }
         self.step_index = 0
         self._run_fn_cache = {}
+        self._plan_kernels = {}
+
+    def clear_plan_cache(self):
+        """Drop the compiled ``OutputPlan`` kernels (and the plans they keep alive)."""
+        self._plan_kernels.clear()
 
     @property
     def carry(self):
@@ -573,8 +658,16 @@ class _JaxScanModel(object):
         surface's running sums empty, and the clock starting at the model's
         current ``time`` (``state`` holds no time). Pass
         ``model.carry`` to continue a run exactly instead.
+
+        With ``outputs`` a ``climt.io.OutputPlan`` (in memory, device analyses
+        only), ``f`` returns ``(state, carry, emitted)`` instead; see
+        ``climt.io._jax.plan_run_function``.
         """
         n_steps, output_every = _validate_run_counts(n_steps, output_every)
+        if _is_plan(outputs):
+            _refuse_output_every(output_every)
+            from climt.io._jax import plan_run_function
+            return plan_run_function(self, outputs, n_steps)
         out_names = validate_outputs(outputs, self.state)
         n_samples = n_steps // output_every
         remainder = n_steps % output_every
@@ -627,10 +720,25 @@ class _JaxScanModel(object):
         return run_fn
 
     def run(self, n_steps, params=None, outputs=None, output_every=1):
-        """Step ``n_steps`` times, advancing state, time, step_index and carry."""
+        """Step ``n_steps`` times, advancing state, time, step_index and carry.
+
+        ``outputs`` is a list of state names, returned every ``output_every``
+        steps as a ``RunResult``; or a ``climt.io.OutputPlan``, which writes its
+        own output, and then ``run`` returns None.  A plan made with
+        ``resume=`` first restores the model from its checkpoint and then runs
+        ``n_steps`` more steps; to stop at a given time whether or not the run
+        resumes, use ``run_until``.
+
+        Each plan run compiles kernels cached on the model by plan; the cache
+        keeps those plans alive until ``clear_plan_cache()``.
+        """
         if outputs is None:
             raise ValueError("outputs is required for {}.run".format(type(self).__name__))
         n_steps, output_every = _validate_run_counts(n_steps, output_every)
+        if _is_plan(outputs):
+            from climt.io._jax import run_with_plan
+            run_with_plan(self, outputs, n_steps, params, output_every)
+            return None
         out_names = validate_outputs(outputs, self.state)
         use_params = self.params if params is None else params
         validate_params(use_params, self._expected_params)
@@ -650,6 +758,27 @@ class _JaxScanModel(object):
         return build_run_result(
             record, out_names, self.specs, start_time, self._timestep, n_steps, output_every
         )
+
+    def run_until(self, end_time, params=None, outputs=None, output_every=1):
+        """Step until ``self.time == end_time``; as ``run`` otherwise.
+
+        ``end_time - self.time`` must be a whole number of steps
+        (``ValueError`` otherwise); if it is not positive, nothing happens and
+        the result is None.  With an ``OutputPlan`` made with ``resume=``, the
+        model is first restored from the plan's checkpoint.
+        """
+        return run_until_jax_model(self, end_time, params, outputs, output_every)
+
+    def checkpoint(self):
+        """The state, carry (Adams-Bashforth history or the dynamics' spectral
+        state, cached outputs, surface carry), time and step index as numpy and
+        Python values, picklable; see ``checkpoint_jax_model``."""
+        return checkpoint_jax_model(self)
+
+    def restore(self, checkpoint):
+        """Continue from ``checkpoint`` (from ``checkpoint()`` on a model built the
+        same way), bit for bit."""
+        restore_jax_model(self, checkpoint)
 
     def to_state(self):
         """The current state (including static fields) as active sympl backend quantities."""
@@ -679,8 +808,12 @@ class JaxColumnModel(_JaxScanModel):
         params=None,
         entry_static_inputs=None,
         surface_static_inputs=None,
+        static_fields=None,
+        static_specs=None,
     ):
         self._init_run_state(state, static_raw, specs, time, timestep, params)
+        self.static_fields = dict(static_fields or {})
+        self.static_specs = dict(static_specs or {})
         self._diagnostic_components = list(diagnostic_components)
         self._tendency_components = list(tendency_components)
         self._steppers = list(steppers)
@@ -838,6 +971,7 @@ def build_jax_column_model(
     )
     entry_static_inputs = _build_entry_static_inputs(all_entries, raw_np)
     surface_static_inputs = _build_surface_static_inputs(raw_surface, raw_np)
+    static_fields, static_specs = _collect_static_fields(state, raw_np, backend)
     traced_state, static_raw = split_static_and_traced(raw_np)
 
     return JaxColumnModel(
@@ -856,4 +990,6 @@ def build_jax_column_model(
         params=params,
         entry_static_inputs=entry_static_inputs,
         surface_static_inputs=surface_static_inputs,
+        static_fields=static_fields,
+        static_specs=static_specs,
     )

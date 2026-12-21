@@ -6,7 +6,6 @@ import sys
 
 import numpy as np
 import pytest
-import xarray as xr
 from sympl import AdamsBashforth, get_constant
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -248,19 +247,50 @@ def test_time_step_must_divide_the_hour(tmp_path):
 
 @pytest.mark.parametrize("planet", SOCRATES_PLANETS)
 def test_column_day_writes_the_floor_heat_and_profiles(planet, tmp_path):
-    from examples.aquaplanet.run import run
+    from climt.io import open_run
+    from examples.aquaplanet.run import GLOBAL_MEANS, run
 
     path = run(planet, "column", days=2, dt_minutes=30, out=str(tmp_path))
-    assert path.endswith(f"{planet}_column.nc")
-    with xr.open_dataset(path) as ds:
-        assert "ocean_freezing_floor_heat_flux" in ds
-        assert ds["air_temperature"].dims == ("day", "pressure")
-        assert np.isfinite(ds["air_temperature"]).all()
-        assert np.isfinite(ds["ocean_freezing_floor_heat_flux"]).all()
-        # Diagnostics must not be clobbered by copy_untouched_quantities in new_state.
-        assert float(ds["toa_net_flux"][0]) != float(ds["toa_net_flux"][1])
-        if planet == "titan":
-            assert float(ds["ocean_freezing_floor_heat_flux"].max()) == 0.0
+    assert path.endswith(f"{planet}_column")
+    ds = open_run(path)[GLOBAL_MEANS]
+    assert "ocean_freezing_floor_heat_flux" in ds
+    assert ds["air_temperature"].dims == ("time", "mid_levels")
+    assert np.isfinite(ds["air_temperature"]).all()
+    assert np.isfinite(ds["ocean_freezing_floor_heat_flux"]).all()
+    # Diagnostics must not be clobbered by copy_untouched_quantities in new_state.
+    toa = ds["toa_net_downward_radiative_flux"]
+    assert float(toa[0]) != float(toa[1])
+    if planet == "titan":
+        assert float(ds["ocean_freezing_floor_heat_flux"].max()) == 0.0
+
+
+@pytest.mark.parametrize("backend", ["numba", "jax"])
+def test_output_plan_store(backend, tmp_path):
+    # The example writes one OutputPlan store per run: daily global and zonal
+    # means of the profiles, and a checkpoint at the end. CORK, because the
+    # JAX backend has no SOCRATES (and SOCRATES needs the Fortran extension).
+    if backend == "jax":
+        jax = pytest.importorskip("jax")
+        jax.config.update("jax_enable_x64", True)
+    from climt.io import open_run
+    from examples.aquaplanet.run import PROFILE_FIELDS, main
+
+    run_dir = main(["--planet", "earth", "--mode", "column", "--days", "2", "--dt", "30",
+                    "--radiation", "cork", "--backend", backend, "--out", str(tmp_path)])
+    suffix = "_cork_jax" if backend == "jax" else "_cork"
+    assert Path(run_dir) == tmp_path / f"earth_column{suffix}"
+    groups = open_run(run_dir)
+    for name in ("time_mean_1d_global_mean", "time_mean_1d_zonal_mean"):
+        ds = groups[name]
+        assert ds.sizes["time"] == 2
+        for field in PROFILE_FIELDS:
+            assert "mid_levels" in ds[field].dims
+            assert np.isfinite(ds[field]).all()
+        assert ds["n_samples"].values.tolist() == [48, 48]
+    assert "lat" in groups["time_mean_1d_zonal_mean"]["air_temperature"].dims
+    assert "toa_net_downward_radiative_flux" in groups["time_mean_1d_global_mean"]
+    checkpoints = sorted(p.name for p in (Path(run_dir) / "checkpoints").iterdir())
+    assert checkpoints == ["ckpt-2000-01-03T00:00:00"]
 
 
 def test_column_steppers_step_themselves():
@@ -286,18 +316,23 @@ def test_column_steppers_step_themselves():
 
 @needs_titan_files
 def test_checkpoints_keep_completed_days(tmp_path):
-    from examples.aquaplanet.run import run
+    from climt.io import open_run
+    from examples.aquaplanet.run import GLOBAL_MEANS, LOOP_STATE, run
 
-    path = run("titan", "column", days=3, dt_minutes=60, out=str(tmp_path),
-               checkpoint_every=1)
-    with xr.open_dataset(path) as ds:
-        assert ds.attrs["days_completed"] == 3
-        assert ds.sizes["day"] == 3
-    assert not Path(path + ".tmp").exists()
+    path = Path(run("titan", "column", days=3, dt_minutes=60, out=str(tmp_path),
+                    checkpoint_every=1))
+    assert open_run(path)[GLOBAL_MEANS].sizes["time"] == 3
+    # Checkpoints on days 1, 2 and 3; the plan keeps the newest two, each with
+    # the sympl loop's state beside it, and leaves no temporary file.
+    checkpoints = sorted((path / "checkpoints").iterdir())
+    assert [d.name for d in checkpoints] == ["ckpt-2000-01-03T00:00:00", "ckpt-2000-01-04T00:00:00"]
+    for d in checkpoints:
+        assert sorted(f.name for f in d.iterdir()) == ["checkpoint.pkl", LOOP_STATE]
 
 
 @needs_titan_files
 def test_a_blow_up_keeps_the_days_before_it(tmp_path, monkeypatch):
+    from climt.io import open_run
     import examples.aquaplanet.run as run_module
 
     calls = {"n": 0}
@@ -315,84 +350,85 @@ def test_a_blow_up_keeps_the_days_before_it(tmp_path, monkeypatch):
     with pytest.raises((FloatingPointError, ValueError), match="finite"):
         run_module.run("titan", "column", days=3, dt_minutes=60, out=str(tmp_path),
                        checkpoint_every=0)
-    with xr.open_dataset(tmp_path / "titan_column.nc") as ds:
-        assert ds.attrs["days_completed"] == 1
-        assert ds.sizes["day"] == 1
-        assert np.isfinite(ds["air_temperature"]).all()
+    groups = open_run(tmp_path / "titan_column")
+    for name in (run_module.GLOBAL_MEANS, run_module.ZONAL_MEANS):
+        assert groups[name].sizes["time"] == 1
+        assert np.isfinite(groups[name]["air_temperature"]).all()
+
+
+@pytest.mark.parametrize("backend", ["numba", "jax"])
+def test_repeating_a_run_continues_it(backend, tmp_path):
+    # A run given more days continues from its last checkpoint; repeating a
+    # finished run changes nothing.
+    if backend == "jax":
+        jax = pytest.importorskip("jax")
+        jax.config.update("jax_enable_x64", True)
+    from climt.io import open_run
+    from examples.aquaplanet.run import GLOBAL_MEANS, main
+
+    args = ["--planet", "earth", "--mode", "column", "--dt", "30", "--radiation", "cork",
+            "--backend", backend, "--days"]
+    whole = main(args + ["2", "--out", str(tmp_path / "whole")])
+    main(args + ["1", "--out", str(tmp_path / "split")])
+    split = main(args + ["2", "--out", str(tmp_path / "split")])
+    main(args + ["2", "--out", str(tmp_path / "split")])
+    a, b = open_run(whole)[GLOBAL_MEANS], open_run(split)[GLOBAL_MEANS]
+    np.testing.assert_array_equal(b["time_bnds"].values, a["time_bnds"].values)
+    assert b["n_samples"].values.tolist() == [48, 48]
+    for name in ("air_temperature", "surface_temperature", "toa_net_downward_radiative_flux"):
+        if backend == "jax":
+            # The JAX model restores itself from the plan's checkpoint, bit for bit.
+            np.testing.assert_array_equal(b[name].values, a[name].values)
+        else:
+            # The sympl loop restarts Adams-Bashforth at first order: close, not equal.
+            np.testing.assert_allclose(b[name].values, a[name].values, rtol=1e-4)
 
 
 def test_figure_from_minimal_files(tmp_path):
+    from datetime import datetime
+    from climt._core.compile import ArraySpec
+    from climt.io import RunStore
     from examples.aquaplanet.figure import figure
+    from examples.aquaplanet.run import GLOBAL_MEANS, ZONAL_MEANS
 
-    days = np.array([1, 2], dtype=int)
-    pressure = np.array([1000.0, 500.0, 100.0], dtype=float)
-    lat = np.array([-60.0, -20.0, 20.0, 60.0], dtype=float)
+    pressure = np.array([100000.0, 50000.0, 10000.0])
+    lat = np.array([-60.0, -20.0, 20.0, 60.0])
+    profiles = {
+        "air_temperature": (np.array([280.0, 250.0, 210.0]), "degK"),
+        "specific_humidity": (np.array([1e-2, 2e-3, 1e-5]), "kg/kg"),
+        "eastward_wind": (np.zeros(3), "m/s"),
+        "cloud_area_fraction_in_atmosphere_layer": (np.full(3, 0.2), "dimensionless"),
+        "air_pressure": (pressure, "Pa"),
+    }
+    epoch = datetime(2000, 1, 1)
+    days = [datetime(2000, 1, 2), datetime(2000, 1, 3)]
 
     for planet in ("earth", "titan", "trappist1e"):
         for mode in ("column", "gcm"):
-            t_prof = np.broadcast_to(np.array([280.0, 250.0, 210.0]), (2, 3)).copy()
-            q_prof = np.broadcast_to(np.array([1e-2, 2e-3, 1e-5]), (2, 3)).copy()
-            u_prof = np.zeros((2, 3), dtype=float)
-            c_prof = np.full((2, 3), 0.2, dtype=float)
-            coords = {
-                "day": days,
-                "pressure": ("pressure", pressure, {"units": "hPa"}),
-            }
-            data_vars = {
-                "air_temperature": (("day", "pressure"), t_prof, {"units": "K"}),
-                "specific_humidity": (("day", "pressure"), q_prof, {"units": "kg/kg"}),
-                "eastward_wind": (("day", "pressure"), u_prof, {"units": "m s^-1"}),
-                "cloud_area_fraction_in_atmosphere_layer": (
-                    ("day", "pressure"),
-                    c_prof,
-                    {"units": "1"},
-                ),
-                "surface_temperature": (("day",), np.array([285.0, 285.0]), {"units": "K"}),
-                "toa_net_flux": (("day",), np.array([0.0, 0.0]), {"units": "W m^-2"}),
-                "convective_precipitation_rate": (
-                    ("day",),
-                    np.array([1e-8, 1e-8]),
-                    {"units": "m s^-1"},
-                ),
-                "stratiform_precipitation_rate": (
-                    ("day",),
-                    np.array([1e-8, 1e-8]),
-                    {"units": "m s^-1"},
-                ),
-                "ocean_freezing_floor_heat_flux": (
-                    ("day",),
-                    np.array([0.0, 0.0] if planet == "titan" else [5.0, 5.0]),
-                    {"units": "W m^-2"},
-                ),
-            }
-            if mode == "gcm":
-                coords["lat"] = ("lat", lat, {"units": "degrees_north"})
-                zonal_u = np.broadcast_to(
-                    np.array([[-5.0, 10.0, 10.0, -5.0]] * 3), (2, 3, 4)
-                ).copy()
-                data_vars["eastward_wind_zonal_mean"] = (
-                    ("day", "pressure", "lat"),
-                    zonal_u,
-                    {"units": "m s^-1"},
-                )
-                data_vars["air_temperature_zonal_mean"] = (
-                    ("day", "pressure", "lat"),
-                    np.broadcast_to(t_prof[:, :, None], (2, 3, 4)).copy(),
-                    {"units": "K"},
-                )
-                data_vars["specific_humidity_zonal_mean"] = (
-                    ("day", "pressure", "lat"),
-                    np.broadcast_to(q_prof[:, :, None], (2, 3, 4)).copy(),
-                    {"units": "kg/kg"},
-                )
-                data_vars["cloud_area_fraction_in_atmosphere_layer_zonal_mean"] = (
-                    ("day", "pressure", "lat"),
-                    np.broadcast_to(c_prof[:, :, None], (2, 3, 4)).copy(),
-                    {"units": "1"},
-                )
-            ds = xr.Dataset(data_vars, coords=coords)
-            ds.attrs.update(planet=planet, mode=mode, days=2, dt_minutes=30.0)
-            ds.to_netcdf(tmp_path / f"{planet}_{mode}.nc")
+            store = RunStore(tmp_path / f"{planet}_{mode}", ("minimal",), epoch, "datetime")
+            floor = 0.0 if planet == "titan" else 5.0
+            for start, end in zip([epoch] + days[:-1], days):
+                arrays = {name: v for name, (v, _) in profiles.items()}
+                specs = {name: ArraySpec(u, ("mid_levels",), (3,))
+                         for name, (_, u) in profiles.items()}
+                for name, value, units in (
+                    ("surface_temperature", 285.0, "degK"),
+                    ("ocean_freezing_floor_heat_flux", floor, "W m^-2"),
+                    ("toa_net_downward_radiative_flux", 0.0, "W m^-2"),
+                ):
+                    arrays[name] = np.array(value)
+                    specs[name] = ArraySpec(units, (), ())
+                store.append_grids(GLOBAL_MEANS, end, (start, end), arrays, specs, {})
+                zonal = {name: np.broadcast_to(v[:, None], (3, 4)).copy()
+                         for name, (v, _) in profiles.items()}
+                zonal["eastward_wind"] = np.broadcast_to(
+                    np.array([-5.0, 10.0, 10.0, -5.0]), (3, 4)).copy()
+                zonal["latitude"] = lat
+                zspecs = {name: ArraySpec(u, ("mid_levels", "lat"), (3, 4))
+                          for name, (_, u) in profiles.items()}
+                zspecs["latitude"] = ArraySpec("degrees_north", ("lat",), (4,))
+                store.append_grids(ZONAL_MEANS, end, (start, end), zonal, zspecs, {})
+            store.commit()
 
     out_png = tmp_path / "f.png"
     figure(str(tmp_path), str(out_png))
@@ -514,14 +550,16 @@ def test_cork_trappist_night_side_gets_no_shortwave_heating():
 
 @pytest.mark.parametrize("planet", ["earth", "titan", "trappist1e"])
 def test_cork_column_day(planet, tmp_path):
-    from examples.aquaplanet.run import run
+    import json
+    from climt.io import open_run
+    from examples.aquaplanet.run import GLOBAL_MEANS, run
 
     path = run(planet, "column", days=1, dt_minutes=30, out=str(tmp_path), radiation="cork")
-    assert path.endswith(f"{planet}_column_cork.nc")
-    with xr.open_dataset(path) as ds:
-        assert ds.attrs["radiation"] == "cork"
-        assert "radiation_note" in ds.attrs
-        assert np.isfinite(ds["air_temperature"]).all()
+    assert path.endswith(f"{planet}_column_cork")
+    attrs = json.loads((Path(path) / "attributes.json").read_text())
+    assert attrs["radiation"] == "cork"
+    assert "radiation_note" in attrs
+    assert np.isfinite(open_run(path)[GLOBAL_MEANS]["air_temperature"]).all()
 
 
 @needs_titan_files
@@ -584,7 +622,9 @@ def test_jax_backend_requires_cork(tmp_path):
 @pytest.mark.parametrize("planet", ["earth", "titan", "trappist1e"])
 def test_jax_column_day_matches_numba_cork(planet, tmp_path):
     pytest.importorskip("jax")
-    from examples.aquaplanet.run import run
+    import json
+    from climt.io import open_run
+    from examples.aquaplanet.run import GLOBAL_MEANS, run
 
     numba_path = run(
         planet, "column", days=1, dt_minutes=30, out=str(tmp_path),
@@ -594,38 +634,46 @@ def test_jax_column_day_matches_numba_cork(planet, tmp_path):
         planet, "column", days=1, dt_minutes=30, out=str(tmp_path),
         radiation="cork", backend="jax",
     )
-    assert numba_path.endswith(f"{planet}_column_cork.nc")
-    assert jax_path.endswith(f"{planet}_column_cork_jax.nc")
+    assert numba_path.endswith(f"{planet}_column_cork")
+    assert jax_path.endswith(f"{planet}_column_cork_jax")
 
-    with xr.open_dataset(numba_path) as ds_numba, xr.open_dataset(jax_path) as ds_jax:
-        assert ds_jax.attrs["backend"] == "jax"
-        assert ds_jax.attrs["radiation"] == "cork"
-        assert ds_jax.attrs["days_completed"] == 1
-        for name, var in ds_jax.data_vars.items():
+    attrs = json.loads((Path(jax_path) / "attributes.json").read_text())
+    assert attrs["backend"] == "jax"
+    assert attrs["radiation"] == "cork"
+    ds_numba = open_run(numba_path)[GLOBAL_MEANS]
+    ds_jax = open_run(jax_path)[GLOBAL_MEANS]
+    assert ds_jax.sizes["time"] == 1
+    for name, var in ds_jax.data_vars.items():
+        if name != "time_bnds":
             assert np.all(np.isfinite(var.values)), f"{planet} JAX column non-finite: {name}"
-        ts_numba = float(ds_numba["surface_temperature"].isel(day=-1))
-        ts_jax = float(ds_jax["surface_temperature"].isel(day=-1))
-        assert ts_jax == pytest.approx(ts_numba, rel=1e-5)
+    ts_numba = float(ds_numba["surface_temperature"].isel(time=-1))
+    ts_jax = float(ds_jax["surface_temperature"].isel(time=-1))
+    assert ts_jax == pytest.approx(ts_numba, rel=1e-5)
 
 
 @pytest.mark.jax
 @pytest.mark.parametrize("planet", ["earth", "titan", "trappist1e"])
-def test_jax_gcm_day_writes_finite_netcdf(planet, tmp_path):
+def test_jax_gcm_day_writes_a_finite_store(planet, tmp_path):
     pytest.importorskip("jax")
     # build_gcm compiles gfs_dynamical_core's pure step (0.3.6 and later).
     pytest.importorskip("gfs_dynamical_core.jax.pure_step")
-    from examples.aquaplanet.run import run
+    import json
+    from climt.io import open_run
+    from examples.aquaplanet.run import GLOBAL_MEANS, ZONAL_MEANS, run
 
     jax_path = run(
         planet, "gcm", days=1, dt_minutes=30, out=str(tmp_path),
         radiation="cork", backend="jax",
     )
-    assert jax_path.endswith(f"{planet}_gcm_cork_jax.nc")
-    with xr.open_dataset(jax_path) as ds_jax:
-        assert ds_jax.attrs["backend"] == "jax"
-        assert ds_jax.attrs["radiation"] == "cork"
-        assert ds_jax.attrs["days_completed"] == 1
-        assert "lat" in ds_jax.coords
-        assert ds_jax.sizes["lat"] == 40
-        for name, var in ds_jax.data_vars.items():
-            assert np.all(np.isfinite(var.values)), f"{planet} JAX GCM non-finite: {name}"
+    assert jax_path.endswith(f"{planet}_gcm_cork_jax")
+    attrs = json.loads((Path(jax_path) / "attributes.json").read_text())
+    assert attrs["backend"] == "jax"
+    assert attrs["radiation"] == "cork"
+    groups = open_run(jax_path)
+    assert groups[ZONAL_MEANS].sizes["lat"] == 40
+    for group in (GLOBAL_MEANS, ZONAL_MEANS):
+        ds = groups[group]
+        assert ds.sizes["time"] == 1
+        for name, var in ds.data_vars.items():
+            if name != "time_bnds":
+                assert np.all(np.isfinite(var.values)), f"{planet} JAX GCM non-finite: {name}"

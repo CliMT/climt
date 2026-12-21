@@ -71,6 +71,7 @@ website:
         - user-guide/memory_management.qmd
         - user-guide/column-ensembles.qmd
         - user-guide/compiled_models_jax.qmd
+        - user-guide/output.qmd
         - user-guide/debugging_blowups.qmd
         - section: "Components"
           contents:
