@@ -141,6 +141,49 @@ def _diffuse_profile(
     return solve_tridiagonal(-diag_m[1:], diag, -diag_p[:-1], rhs)
 
 
+@jit_compile
+def _diffuse_profile_with_response(
+    profile, p, p_int, rho, diff, dt, g, surface_exchange, surface_source
+):
+    """Implicit vertical diffusion returning the lowest level's surface response.
+
+    Assembles the same tridiagonal system as :func:`_diffuse_profile` and
+    solves it for two right-hand sides via ``solve_tridiagonal``: the state
+    ``rhs`` (giving ``new_profile``) and ``surface_exchange * e_0`` (whose
+    first entry is ``response = d(new_profile[0]) / d(X_s)``, the implicit
+    sensitivity of level 0 to the surface value ``X_s`` when
+    ``surface_source = surface_exchange * X_s``).
+    """
+    num_layers = profile.shape[0]
+    diag_m = np.zeros(num_layers)
+    diag_p = np.zeros(num_layers)
+    diag = np.zeros(num_layers)
+    for i in range(num_layers):
+        if i != 0:
+            diag_m[i] = (
+                g * g * rho[i - 1] * rho[i - 1] * diff[i - 1] * dt
+                / (p[i - 1] - p[i])
+                / (p_int[i] - p_int[i + 1])
+            )
+        if i != num_layers - 1:
+            diag_p[i] = (
+                g * g * rho[i] * rho[i] * diff[i] * dt
+                / (p[i] - p[i + 1])
+                / (p_int[i] - p_int[i + 1])
+            )
+        diag[i] = 1.0 + diag_m[i] + diag_p[i]
+    diag[0] = diag[0] + surface_exchange
+    rhs = profile.copy()
+    rhs[0] = rhs[0] + surface_source
+    new_profile = solve_tridiagonal(-diag_m[1:], diag, -diag_p[:-1], rhs)
+    unit_rhs = np.zeros(num_layers)
+    unit_rhs[0] = surface_exchange
+    response_profile = solve_tridiagonal(
+        -diag_m[1:], diag, -diag_p[:-1], unit_rhs
+    )
+    return new_profile, response_profile[0]
+
+
 @jit_compile(parallel=True)
 def _boundary_layer_kernel(
     air_temperature, surface_temperature, air_pressure, air_pressure_int,

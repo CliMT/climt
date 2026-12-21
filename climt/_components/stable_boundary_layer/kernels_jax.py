@@ -78,6 +78,48 @@ def diffuse_profile_jax(
     return sol_T.T
 
 
+def diffuse_profile_with_response_jax(
+    profile, p, p_int, rho, diff, dt, g, surface_exchange, surface_source
+):
+    """Batched implicit vertical diffusion with level-0 surface response.
+
+    Matches ``_diffuse_profile_with_response`` in
+    ``climt._components.simple_boundary_layer.component``: solves the same
+    tridiagonal system as :func:`diffuse_profile_jax` for both ``rhs`` and
+    ``surface_exchange * e_0``.
+
+    Args:
+        profile, p: ``(nlev, ncol)``
+        p_int: ``(nlev + 1, ncol)``
+        rho, diff: ``(nlev - 1, ncol)``
+        surface_exchange, surface_source: ``(ncol,)``
+
+    Returns:
+        ``(new_profile, response)`` with shapes ``(nlev, ncol)`` and
+        ``(ncol,)``, where ``response = d(new_profile[0]) / d(X_s)`` for
+        ``surface_source = surface_exchange * X_s``.
+    """
+    dp_layer = p_int[:-1] - p_int[1:]
+    coeff = g * g * rho * rho * diff * dt / (p[:-1] - p[1:])
+    diag_m_inner = coeff / dp_layer[1:]
+    diag_p_inner = coeff / dp_layer[:-1]
+
+    zeros_row = jnp.zeros((1, profile.shape[1]), dtype=profile.dtype)
+    diag_m = jnp.concatenate([zeros_row, diag_m_inner], axis=0)
+    diag_p = jnp.concatenate([diag_p_inner, zeros_row], axis=0)
+    diag = (1.0 + diag_m + diag_p).at[0].add(surface_exchange)
+    rhs = profile.at[0].add(surface_source)
+
+    lower_T = -diag_m_inner.T
+    diag_T = diag.T
+    upper_T = -diag_p_inner.T
+    sol_T = solve_tridiagonal_jax(lower_T, diag_T, upper_T, rhs.T)
+
+    unit_rhs = jnp.zeros_like(profile).at[0].set(surface_exchange)
+    resp_T = solve_tridiagonal_jax(lower_T, diag_T, upper_T, unit_rhs.T)
+    return sol_T.T, resp_T[:, 0]
+
+
 def louis_drag_jax(
     T0,
     q0,
