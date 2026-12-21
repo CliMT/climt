@@ -171,6 +171,7 @@ def call_kernel(func, arrays, case, params, flags, c_h=None, c_m=None):
             bulk_coefficient=c_h,
             latent_heat=pcol.latent_heat_of_condensation,
             heat_capacity=pcol.heat_capacity_of_dry_air_at_constant_pressure,
+            liquid_density=pcol.density_of_liquid_water,
         )["sensible_heat_flux"]
         lhf = bulk_fluxes(
             wind_speed=wind_sfc,
@@ -182,6 +183,7 @@ def call_kernel(func, arrays, case, params, flags, c_h=None, c_m=None):
             bulk_coefficient=c_h,
             latent_heat=pcol.latent_heat_of_condensation,
             heat_capacity=pcol.heat_capacity_of_dry_air_at_constant_pressure,
+            liquid_density=pcol.density_of_liquid_water,
         )["latent_heat_flux"]
         lhf = lhf.copy()
         lhf[lhf < 0] = 0

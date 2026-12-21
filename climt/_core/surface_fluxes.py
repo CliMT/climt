@@ -45,7 +45,7 @@ def bulk_stress(wind_speed, eastward_wind, northward_wind,
 def bulk_fluxes(wind_speed, surface_temperature, air_temperature,
                 surface_specific_humidity, air_specific_humidity,
                 air_density, bulk_coefficient, latent_heat=None,
-                beta=1.0, heat_capacity=None):
+                beta=1.0, heat_capacity=None, liquid_density=None):
     """Bulk sensible/latent heat fluxes and evaporation.
 
     Returns a dict with ``sensible_heat_flux`` and ``latent_heat_flux``
@@ -55,8 +55,13 @@ def bulk_fluxes(wind_speed, surface_temperature, air_temperature,
     ``latent_heat=None`` uses climt's ``latent_heat_of_condensation`` for
     water and the active condensible's latent heat otherwise.
     ``heat_capacity=None`` uses ``heat_capacity_of_dry_air_at_constant_pressure``.
+    ``liquid_density=None`` uses ``density_of_liquid_water`` for water and
+    the active condensible's liquid density otherwise. Passing all three
+    avoids any registry lookup at call time.
     """
-    cc = get_condensible_constants()
+    cc = None
+    if latent_heat is None or liquid_density is None:
+        cc = get_condensible_constants()
     if latent_heat is None:
         latent_heat = (
             get_constant("latent_heat_of_condensation", "J kg^-1")
@@ -69,17 +74,18 @@ def bulk_fluxes(wind_speed, surface_temperature, air_temperature,
         if heat_capacity is None
         else heat_capacity
     )
-    rho_liquid = (
-        get_constant("density_of_liquid_water", "kg m^-3")
-        if cc.is_water
-        else cc.rho_l
-    )
+    if liquid_density is None:
+        liquid_density = (
+            get_constant("density_of_liquid_water", "kg m^-3")
+            if cc.is_water
+            else cc.rho_l
+        )
     potential_evaporation = (
         bulk_conductance(air_density, bulk_coefficient, wind_speed)
         * (surface_specific_humidity - air_specific_humidity)
     )
     evaporative_mass_flux = beta * potential_evaporation
-    evaporation_rate = evaporative_mass_flux / rho_liquid
+    evaporation_rate = evaporative_mass_flux / liquid_density
     latent = latent_heat * evaporative_mass_flux
     sensible = (
         air_density

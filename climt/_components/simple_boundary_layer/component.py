@@ -487,9 +487,15 @@ class SimpleBoundaryLayer(Stepper):
             'heat_capacity_of_dry_air_at_constant_pressure', 'J kg^-1 K^-1'
         )
         self._g = get_constant('gravitational_acceleration', 'm s^-2')
-        # Latent heat of the active condensible: sympl's for water, the
-        # profile's for any other (see climt._core.condensibles).
-        self._Lv = get_condensible_constants().Lv
+        # Latent heat and liquid density of the active condensible: sympl's for
+        # water, the profile's for any other (see climt._core.condensibles).
+        condensible = get_condensible_constants()
+        self._Lv = condensible.Lv
+        self._rho_l = (
+            get_constant('density_of_liquid_water', 'kg m^-3')
+            if condensible.is_water
+            else condensible.rho_l
+        )
 
     def array_call(self, state, timestep):
         """Diffuse temperature, humidity and wind profiles for each column."""
@@ -591,6 +597,7 @@ class SimpleBoundaryLayer(Stepper):
                 bulk_coefficient=c_h,
                 latent_heat=self._Lv,
                 heat_capacity=self._Cp,
+                liquid_density=self._rho_l,
             )
             diagnostics['surface_upward_sensible_heat_flux'][:] = (
                 fluxes['sensible_heat_flux']

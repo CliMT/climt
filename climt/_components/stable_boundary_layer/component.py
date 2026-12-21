@@ -322,6 +322,11 @@ class StableBoundaryLayer(Stepper):
 
         rd = get_constant('gas_constant_of_dry_air', 'J kg^-1 K^-1')
         condensible = get_condensible_constants()
+        self._rho_l = (
+            get_constant('density_of_liquid_water', 'kg m^-3')
+            if condensible.is_water
+            else condensible.rho_l
+        )
         self._params = StableBoundaryLayerParams(
             Rd=rd,
             Cp=get_constant('heat_capacity_of_dry_air_at_constant_pressure', 'J kg^-1 K^-1'),
@@ -450,6 +455,7 @@ class StableBoundaryLayer(Stepper):
                 bulk_coefficient=c_h,
                 latent_heat=self._params.Lv,
                 heat_capacity=self._params.Cp,
+                liquid_density=self._rho_l,
             )
             diagnostics['surface_upward_sensible_heat_flux'][:] = (
                 fluxes['sensible_heat_flux']
@@ -514,6 +520,7 @@ class StableBoundaryLayer(Stepper):
             self._flux_mode,
             self._diffuse_dse,
             self._long_tail,
+            liquid_density=self._rho_l,
         )
 
         new_state = {

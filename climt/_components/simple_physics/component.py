@@ -336,6 +336,7 @@ class SimplePhysics(Stepper):
                 bulk_coefficient=c_h,
                 latent_heat=self._params.latent_heat_of_condensation,
                 heat_capacity=self._params.heat_capacity_of_dry_air_at_constant_pressure,
+                liquid_density=self._params.density_of_liquid_water,
             )
             lhf_fluxes = bulk_fluxes(
                 wind_speed=wind_sfc,
@@ -347,6 +348,7 @@ class SimplePhysics(Stepper):
                 bulk_coefficient=c_h,
                 latent_heat=self._params.latent_heat_of_condensation,
                 heat_capacity=self._params.heat_capacity_of_dry_air_at_constant_pressure,
+                liquid_density=self._params.density_of_liquid_water,
             )
             sensible_heat_flux = shf_fluxes["sensible_heat_flux"]
             latent_heat_flux = lhf_fluxes["latent_heat_flux"]

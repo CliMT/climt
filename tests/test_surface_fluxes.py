@@ -178,3 +178,59 @@ def test_no_duplicate_bulk_formula_in_components():
                 rel = path.relative_to(components_dir.parents[1])
                 hits.append(f"{rel}:{lineno}: {line.strip()}")
     assert not hits, "Duplicate bulk formula found:\n" + "\n".join(hits)
+
+
+def test_bulk_fluxes_with_explicit_constants_skips_registry(monkeypatch):
+    def fail(*args, **kwargs):
+        pytest.fail("registry lookup called with explicit constants")
+
+    monkeypatch.setattr("climt._core.surface_fluxes.get_constant", fail)
+    monkeypatch.setattr("climt._core.surface_fluxes.get_condensible_constants", fail)
+    monkeypatch.setattr("sympl.get_constant", fail)
+
+    out = bulk_fluxes(
+        np.array([5.0]),
+        np.array([300.0]),
+        np.array([295.0]),
+        np.array([0.02]),
+        np.array([0.01]),
+        np.array([1.2]),
+        bulk_coefficient=0.0011,
+        latent_heat=2.5e6,
+        heat_capacity=1004.0,
+        liquid_density=1000.0,
+    )
+    expected_mass = 1.2 * 0.0011 * 5.0 * (0.02 - 0.01)
+    assert out["sensible_heat_flux"][0] == 1.2 * 1004.0 * 0.0011 * 5.0 * 5.0
+    assert out["latent_heat_flux"][0] == 2.5e6 * expected_mass
+    assert out["evaporation_rate"][0] == expected_mass / 1000.0
+
+
+@pytest.mark.parametrize(
+    "component_name",
+    ["SimplePhysics", "StableBoundaryLayer", "SimpleBoundaryLayer"],
+)
+def test_components_make_no_registry_lookups_in_array_call(monkeypatch, component_name):
+    import climt
+
+    sympl.set_backend(DataArrayBackend())
+    comp = getattr(climt, component_name)()
+    state = get_default_state([comp], grid_state=get_grid(nx=2, ny=2, nz=10))
+    if component_name == "SimpleBoundaryLayer":
+        state["surface_roughness_length"].values[:] = 3.21e-5
+    raw_state = {
+        k: np.asarray(v.values) for k, v in state.items() if k != "time"
+    }
+    raw_state = {
+        k: (v.reshape(v.shape[0], -1) if v.ndim == 3 else v.reshape(-1))
+        for k, v in raw_state.items()
+    }
+
+    def fail(*args, **kwargs):
+        pytest.fail(f"registry lookup called during {component_name}.array_call")
+
+    monkeypatch.setattr("climt._core.surface_fluxes.get_constant", fail)
+    monkeypatch.setattr("climt._core.surface_fluxes.get_condensible_constants", fail)
+    monkeypatch.setattr("sympl.get_constant", fail)
+
+    comp.array_call(raw_state, timedelta(minutes=10))

@@ -142,6 +142,7 @@ def stable_boundary_layer_jax(
     flux_mode,
     diffuse_dse,
     long_tail,
+    liquid_density=None,
 ):
     """Vectorised Louis (1979) boundary-layer step on JAX over ``(nlev, ncol)``."""
     Rd = params.Rd
@@ -229,6 +230,7 @@ def stable_boundary_layer_jax(
         bulk_coefficient=C_h,
         latent_heat=params.Lv,
         heat_capacity=Cp,
+        liquid_density=liquid_density,
     )
     applied_sensible = fluxes["sensible_heat_flux"]
     applied_latent = fluxes["latent_heat_flux"]
