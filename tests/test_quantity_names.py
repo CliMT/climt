@@ -50,9 +50,19 @@ def test_slab_and_codron_read_one_prescribed_q_flux():
 
 
 def test_second_best_drag_diagnostics_are_registered_names():
-    for name in climt.SecondBEST().diagnostic_properties:
-        if name.startswith("surface_drag_coefficient"):
-            assert name in default_values, name
+    diagnostics = climt.SecondBEST().diagnostic_properties
+    expected = (
+        "surface_drag_coefficient_for_heat_in_air",
+        "surface_drag_coefficient_for_momentum_in_air",
+        "surface_albedo_for_direct_shortwave",
+        "surface_albedo_for_diffuse_shortwave",
+        "surface_albedo_for_direct_near_infrared",
+        "surface_albedo_for_diffuse_near_infrared",
+        "surface_roughness_length",
+    )
+    for name in expected:
+        assert name in diagnostics, name
+        assert name in default_values, name
 
 
 def test_boundary_layer_stress_is_what_the_surfaces_read():

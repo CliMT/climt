@@ -2,11 +2,7 @@ import numpy as np
 import pytest
 from sympl import get_constant
 
-from climt._components.second_best.processes.surface_layer import BestSurfaceLayer
 from climt._components.surface_layer_diagnostics import SurfaceLayerDiagnostics
-from climt._components.surface_layer_diagnostics.kernels import (
-    best_drag, interpolate_scalar, interpolate_wind,
-)
 
 Z0 = 3.21e-5
 
@@ -41,51 +37,6 @@ def _random_state(n=200, seed=0, nlev=3):
         "surface_temperature": ts, "surface_specific_humidity": qs,
         "area_type": area,
     }
-
-
-def test_matches_secondbest_scalar_code():
-    kappa, g, rd = _constants()
-    s = _random_state()
-    t1, q1 = s["air_temperature"][0], s["specific_humidity"][0]
-    u1, v1, p1 = s["eastward_wind"][0], s["northward_wind"][0], s["air_pressure"][0]
-    ps, ts, qs = s["surface_air_pressure"], s["surface_temperature"], s["surface_specific_humidity"]
-    area = s["area_type"]
-    n = len(area)
-
-    z1 = np.maximum((rd * t1 / g) * np.log(ps / p1), 2.0)
-    speed = np.sqrt(u1 ** 2 + v1 ** 2)
-    wind = np.maximum(speed, 1.0)
-    over_sea = np.isin(area, ("sea", "sea_ice"))
-    c_dm, c_dh, c_dn = best_drag(z1, Z0, wind, ts, t1, over_sea, kappa, g)
-    t2m = interpolate_scalar(c_dm, c_dh, Z0, z1, 2.0, ts, t1, kappa)
-    q2m = interpolate_scalar(c_dm, c_dh, Z0, z1, 2.0, qs, q1, kappa)
-    spd10 = interpolate_wind(c_dm, Z0, z1, 10.0, wind, kappa)
-
-    layer = BestSurfaceLayer()
-    ref = {k: np.zeros(n) for k in ("c_dm", "c_dh", "c_dn", "t2m", "q2m", "spd10")}
-    for i in range(n):
-        zm = max(float((rd * t1[i] / g) * np.log(ps[i] / p1[i])), 2.0)
-        w = max(np.sqrt(u1[i] ** 2 + v1[i] ** 2), 1.0)
-        d = layer(zm, Z0, w, ts[i], t1[i], str(area[i]))
-        ref["c_dm"][i], ref["c_dh"][i], ref["c_dn"][i] = d["C_Dm"], d["C_Dh"], d["C_DN"]
-        ref["t2m"][i] = layer.interpolate_to_height(d, Z0, zm, 2.0, ts[i], t1[i], "scalar")
-        ref["q2m"][i] = layer.interpolate_to_height(d, Z0, zm, 2.0, qs[i], q1[i], "scalar")
-        ref["spd10"][i] = layer.interpolate_to_height(d, Z0, zm, 10.0, 0.0, w, "wind")
-
-    for name, got in (("c_dm", c_dm), ("c_dh", c_dh), ("c_dn", c_dn), ("t2m", t2m),
-                      ("q2m", q2m), ("spd10", spd10)):
-        np.testing.assert_allclose(got, ref[name], rtol=1e-12, err_msg=name)
-
-    # Component: identical T2m/q2m; 10 m wind equals SecondBEST where |U1| >= floor.
-    out = SurfaceLayerDiagnostics().array_call(s)
-    np.testing.assert_allclose(out["air_temperature_at_2m"], ref["t2m"], rtol=1e-12)
-    np.testing.assert_allclose(out["specific_humidity_at_2m"], ref["q2m"], rtol=1e-12)
-    fast = speed >= 1.0
-    assert fast.sum() > 100 and (~fast).sum() > 0
-    np.testing.assert_allclose(out["eastward_wind_at_10m"][fast],
-                               (ref["spd10"] * u1 / speed)[fast], rtol=1e-12)
-    np.testing.assert_allclose(out["northward_wind_at_10m"][fast],
-                               (ref["spd10"] * v1 / speed)[fast], rtol=1e-12)
 
 
 def test_neutral_profile_is_log_law():

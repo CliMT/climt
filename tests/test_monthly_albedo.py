@@ -122,7 +122,6 @@ def test_monthly_albedo_exported():
     assert MonthlyAlbedo in climt._components.__all__
 
 
-@pytest.mark.xfail(strict=True, reason="SecondBEST gains diagnostics= in Task 5")
 def test_monthly_albedo_swaps_into_second_best(tmp_path):
     grid = get_grid(nx=3, ny=2, nz=10, n_soil_interface_levels=4)
     nc_path = tmp_path / "albedo.nc"

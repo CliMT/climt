@@ -1,6 +1,61 @@
-import numpy as np
 from datetime import timedelta
-from climt import SecondBEST, get_default_state, get_grid
+import warnings
+
+import numpy as np
+import pytest
+from sympl import DataArray, DiagnosticComponent, get_constant
+
+from climt import (
+    BareSoilAlbedo,
+    SecondBEST,
+    SoilProperties,
+    get_default_state,
+    get_grid,
+)
+from climt._components.soil_properties import SOIL_TYPES
+from climt._core.atmospheric_properties import load_atmospheric_properties
+from climt._core.surface_fluxes import (
+    lowest_level_air_density,
+    lowest_level_wind_speed,
+)
+
+_SOIL_FIELD_UNITS = {
+    "soil_porosity": "dimensionless",
+    "soil_water_retention_exponent": "dimensionless",
+    "soil_hydraulic_conductivity_at_saturation": "m s^-1",
+    "soil_suction_at_saturation": "Pa",
+    "thermal_conductivity_of_soil": "W m^-1 K^-1",
+    "density_of_soil": "kg m^-3",
+}
+
+
+def _add_soil_fields(state, soil_type="clay", suction_units="Pa", suction_scale=1.0):
+    ref = state["surface_temperature"]
+    for name, units in _SOIL_FIELD_UNITS.items():
+        value = SOIL_TYPES[soil_type][name]
+        if name == "soil_suction_at_saturation":
+            value = value * suction_scale
+            units = suction_units
+        state[name] = DataArray(
+            np.full(ref.shape, value, dtype=np.float64),
+            dims=ref.dims,
+            coords=ref.coords,
+            attrs={"units": units},
+        )
+
+
+def _add_drag_fields(state, value):
+    ref = state["surface_temperature"]
+    for name in (
+        "surface_drag_coefficient_for_heat_in_air",
+        "surface_drag_coefficient_for_momentum_in_air",
+    ):
+        state[name] = DataArray(
+            np.full(ref.shape, value, dtype=np.float64),
+            dims=ref.dims,
+            coords=ref.coords,
+            attrs={"units": "dimensionless"},
+        )
 
 
 def test_soil_grid_present():
@@ -9,47 +64,304 @@ def test_soil_grid_present():
     assert grid["height_on_soil_interface_levels"].shape[0] == 4
 
 
-class _StubFluxes:
-    called = False
-    def __call__(self, drag, atmos, soil, soil_props, timestep):
-        _StubFluxes.called = True
-        return {"sensible_heat_flux": 12.0, "latent_heat_flux": 34.0,
-                "momentum_flux": np.array([0.0, 0.0]), "evaporation": 0.0}
+def test_second_best_uses_its_list_drag():
+    """Review Focus 1: state drag fields are ignored when the list supplies drag."""
+    comp = SecondBEST()
+    grid = get_grid(nx=2, ny=1, nz=10, n_soil_interface_levels=4)
+    state_clean = get_default_state([comp], grid_state=grid)
+    state_clean["area_type"].values[:] = "land"
+    state_clean["eastward_wind"].values[:] = 5.0
+    state_clean["surface_temperature"].values[:] = 295.0
+
+    diag_ref, out_ref = comp(state_clean, timedelta(seconds=600))
+
+    state_dirty = {k: (v.copy(deep=True) if hasattr(v, "copy") else v)
+                   for k, v in state_clean.items()}
+    _add_drag_fields(state_dirty, 0.5)
+    diag_dirty, out_dirty = comp(state_dirty, timedelta(seconds=600))
+
+    assert diag_dirty["surface_drag_coefficient_for_heat_in_air"].values.max() < 0.1
+    for name in (
+        "surface_drag_coefficient_for_heat_in_air",
+        "surface_drag_coefficient_for_momentum_in_air",
+        "surface_upward_sensible_heat_flux",
+        "surface_upward_latent_heat_flux",
+        "evaporation_rate",
+    ):
+        np.testing.assert_allclose(
+            diag_dirty[name].values, diag_ref[name].values, rtol=1e-14, atol=0.0
+        )
+    np.testing.assert_allclose(
+        out_dirty["surface_temperature"].values,
+        out_ref["surface_temperature"].values,
+        rtol=1e-14,
+        atol=0.0,
+    )
 
 
-def test_second_best_uses_injected_process():
-    comp = SecondBEST(fluxes=_StubFluxes())
-    state = get_default_state([comp], grid_state=get_grid(
-        nx=1, ny=1, nz=10, n_soil_interface_levels=4))
+def test_second_best_empty_list_reads_state():
+    """Review Focus 3: diagnostics=[] reads drag and soil fields from state."""
+    comp = SecondBEST(diagnostics=[], implicit_surface_flux=False)
+    grid = get_grid(nx=1, ny=1, nz=10, n_soil_interface_levels=4)
+    state = get_default_state([SecondBEST()], grid_state=grid)
     state["area_type"].values[:] = "land"
-    diag, new = comp(state, timedelta(seconds=100))
-    assert _StubFluxes.called
-    assert np.isclose(diag["surface_upward_sensible_heat_flux"].values[0], 12.0)
+    state["eastward_wind"].values[:] = 4.0
+    state["northward_wind"].values[:] = 3.0
+    state["surface_temperature"].values[:] = 295.0
+    _add_soil_fields(state, soil_type="clay")
+    _add_drag_fields(state, 0.002)
+
+    diag, _ = comp(state, timedelta(seconds=600))
+
+    assert set(diag.keys()) == {
+        "surface_upward_sensible_heat_flux",
+        "surface_upward_latent_heat_flux",
+        "evaporation_rate",
+    }
+    cp = get_constant("heat_capacity_of_dry_air_at_constant_pressure", "J/kg/degK")
+    t1 = float(state["air_temperature"].to_units("degK").values[0, 0, 0])
+    p1 = float(state["air_pressure"].to_units("Pa").values[0, 0, 0])
+    u1 = float(state["eastward_wind"].to_units("m s^-1").values[0, 0, 0])
+    v1 = float(state["northward_wind"].to_units("m s^-1").values[0, 0, 0])
+    ts = float(state["surface_temperature"].to_units("degK").values[0, 0])
+    rho = lowest_level_air_density(p1, t1)
+    wind = lowest_level_wind_speed(v1, u1)
+    expected_shf = rho * cp * wind * 0.002 * (ts - t1)
+    np.testing.assert_allclose(
+        diag["surface_upward_sensible_heat_flux"].values.item(0),
+        expected_shf,
+        rtol=1e-12,
+    )
 
 
 def test_second_best_passes_through_non_land_columns_unchanged():
+    """Decision 1: SecondBEST owns area_type == 'land' only, not 'sea' or 'land_ice'."""
     comp = SecondBEST()
     state = get_default_state([comp], grid_state=get_grid(
-        nx=2, ny=1, nz=10, n_soil_interface_levels=4))
-    state["area_type"].values[:] = "land"
+        nx=3, ny=1, nz=10, n_soil_interface_levels=4))
+    state["area_type"].values[0, 0] = "land"
     state["area_type"].values[0, 1] = "sea"
+    state["area_type"].values[0, 2] = "land_ice"
 
-    # Give the sea column distinct, non-zero values that must survive a
-    # step untouched since SecondBEST only computes land/land_ice physics.
     state["surface_temperature"].values[0, 1] = 290.0
     state["soil_temperature"].values[:, 0, 1] = 295.0
-
+    state["surface_temperature"].values[0, 2] = 260.0
+    state["soil_temperature"].values[:, 0, 2] = 255.0
     land_T_before = float(state["surface_temperature"].values[0, 0])
 
     diag, new = comp(state, timedelta(seconds=100))
 
-    # Sea column: pass-through, unchanged.
+    # Sea and land_ice: prognostics pass through unchanged, diagnostics stay 0.
     assert np.isclose(new["surface_temperature"].values[0, 1], 290.0)
     assert np.allclose(new["soil_temperature"].values[:, 0, 1], 295.0)
+    assert np.isclose(new["surface_temperature"].values[0, 2], 260.0)
+    assert np.allclose(new["soil_temperature"].values[:, 0, 2], 255.0)
+    for name, arr in diag.items():
+        assert arr.values[0, 1] == 0.0, name
+        assert arr.values[0, 2] == 0.0, name
 
-    # Land column: actually stepped (should differ from its initial value
-    # given nonzero fluxes/temperature gradients in the default state).
+    # Land column: stepped and diagnostics populated.
     assert not np.isclose(new["surface_temperature"].values[0, 0], land_T_before)
+    assert diag["soil_porosity"].values[0, 0] == 0.6
+
+
+def test_second_best_nan_off_land():
+    """Review Focus 2: NaN in soil fields on sea/land_ice cells never leaks or warns."""
+    comp = SecondBEST()
+    grid = get_grid(nx=3, ny=1, nz=10, n_soil_interface_levels=4)
+    state = get_default_state([comp], grid_state=grid)
+    state["area_type"].values[0, 0] = "land"
+    state["area_type"].values[0, 1] = "sea"
+    state["area_type"].values[0, 2] = "land_ice"
+    state["eastward_wind"].values[:] = 5.0
+    state["surface_temperature"].values[0, 0] = 292.0
+
+    # Pure-land reference for column 0.
+    pure_land = get_default_state([comp], grid_state=get_grid(
+        nx=1, ny=1, nz=10, n_soil_interface_levels=4))
+    pure_land["area_type"].values[:] = "land"
+    pure_land["eastward_wind"].values[:] = 5.0
+    pure_land["surface_temperature"].values[:] = 292.0
+    ref_diag, ref_out = comp(pure_land, timedelta(seconds=600))
+
+    # Inject NaNs on non-land columns in soil and surface fields.
+    for name in (
+        "soil_temperature",
+        "soil_liquid_water_content",
+        "soil_ice_content",
+    ):
+        state[name].values[:, 0, 1:] = np.nan
+    state["heat_capacity_of_soil"].values[0, 1:] = np.nan
+    state["surface_temperature"].values[0, 1:] = np.nan
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", RuntimeWarning)
+        diag, out = comp(state, timedelta(seconds=600))
+
+    for name, arr in diag.items():
+        vals = arr.values
+        assert np.all(np.isfinite(vals)), name
+        assert np.all(vals[0, 1:] == 0.0), name
+        np.testing.assert_allclose(
+            vals[0, 0], ref_diag[name].values[0, 0], rtol=1e-14, atol=0.0
+        )
+    np.testing.assert_allclose(
+        out["surface_temperature"].values[0, 0],
+        ref_out["surface_temperature"].values[0, 0],
+        rtol=1e-14,
+        atol=0.0,
+    )
+
+    # Also check with diagnostics=[] where soil and drag fields come from state.
+    comp_empty = SecondBEST(diagnostics=[])
+    state_empty = get_default_state([SecondBEST()], grid_state=grid)
+    state_empty["area_type"].values[0, 0] = "land"
+    state_empty["area_type"].values[0, 1] = "sea"
+    state_empty["area_type"].values[0, 2] = "land_ice"
+    _add_soil_fields(state_empty, soil_type="clay")
+    _add_drag_fields(state_empty, 0.002)
+    for name in list(_SOIL_FIELD_UNITS) + [
+        "surface_drag_coefficient_for_heat_in_air",
+        "surface_drag_coefficient_for_momentum_in_air",
+        "heat_capacity_of_soil",
+    ]:
+        state_empty[name].values[0, 1:] = np.nan
+    for name in ("soil_temperature", "soil_liquid_water_content", "soil_ice_content"):
+        state_empty[name].values[:, 0, 1:] = np.nan
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", RuntimeWarning)
+        diag_empty, _ = comp_empty(state_empty, timedelta(seconds=600))
+
+    for name, arr in diag_empty.items():
+        assert np.all(np.isfinite(arr.values)), name
+        assert np.all(arr.values[0, 1:] == 0.0), name
+
+
+def test_second_best_soil_units():
+    """Suction passed in kPa produces identical outputs to Pa."""
+    comp = SecondBEST(diagnostics=[])
+    grid = get_grid(nx=1, ny=1, nz=10, n_soil_interface_levels=4)
+    state_pa = get_default_state([SecondBEST()], grid_state=grid)
+    state_pa["area_type"].values[:] = "land"
+    state_pa["eastward_wind"].values[:] = 5.0
+    state_pa["surface_temperature"].values[:] = 295.0
+    _add_soil_fields(state_pa, soil_type="clay", suction_units="Pa", suction_scale=1.0)
+    _add_drag_fields(state_pa, 0.003)
+
+    state_kpa = {k: (v.copy(deep=True) if hasattr(v, "copy") else v)
+                 for k, v in state_pa.items()}
+    _add_soil_fields(state_kpa, soil_type="clay", suction_units="kPa", suction_scale=1e-3)
+
+    diag_pa, out_pa = comp(state_pa, timedelta(seconds=600))
+    diag_kpa, out_kpa = comp(state_kpa, timedelta(seconds=600))
+
+    for name in diag_pa:
+        np.testing.assert_allclose(
+            diag_kpa[name].values, diag_pa[name].values, rtol=1e-12, atol=0.0
+        )
+    for name in out_pa:
+        np.testing.assert_allclose(
+            out_kpa[name].values, out_pa[name].values, rtol=1e-12, atol=0.0
+        )
+
+
+def test_second_best_dry_and_frozen_top():
+    """Dry and frozen top layers yield beta in [0, 1] and finite fluxes."""
+    from climt._components.second_best.kernels import evaporation_efficiency
+
+    rho_w = get_constant("density_of_liquid_water", "kg/m^3")
+    Lv = get_constant("latent_heat_of_vaporization", "J/kg")
+    Lf = get_constant("latent_heat_of_fusion", "J/kg")
+    g = get_constant("gravitational_acceleration", "m/s^2")
+    clay = SOIL_TYPES["clay"]
+    K_H0 = rho_w * clay["soil_hydraulic_conductivity_at_saturation"]
+    psi_0 = -clay["soil_suction_at_saturation"] / (rho_w * g)
+
+    for w_lu, w_fu, e_p in (
+        (0.0, 0.0, 1e-4),
+        (0.0, 1.0, 1e-4),
+        (0.0, 1.0, -1e-4),
+        (0.3, 0.5, 0.0),
+        (0.3, 0.5, 1e-5),
+    ):
+        beta = evaporation_efficiency(
+            w_lu, w_fu, e_p,
+            clay["soil_porosity"],
+            clay["soil_water_retention_exponent"],
+            K_H0, psi_0, 600.0, rho_w, Lv, Lf,
+        )
+        assert np.isfinite(beta) and 0.0 <= beta <= 1.0
+
+    comp = SecondBEST()
+    for w_liq, w_ice, ts in ((0.0, 0.0, 295.0), (0.0, clay["soil_porosity"], 260.0)):
+        state = get_default_state([comp], grid_state=get_grid(
+            nx=1, ny=1, nz=10, n_soil_interface_levels=4))
+        state["area_type"].values[:] = "land"
+        state["eastward_wind"].values[:] = 5.0
+        state["surface_temperature"].values[:] = ts
+        state["soil_temperature"].values[:] = ts
+        state["soil_liquid_water_content"].values[-1] = w_liq
+        state["soil_ice_content"].values[-1] = w_ice
+        diag, out = comp(state, timedelta(seconds=600))
+        for name in diag:
+            assert np.all(np.isfinite(diag[name].values)), name
+        for name in out:
+            assert np.all(np.isfinite(out[name].values)), name
+
+
+def test_second_best_calm_air():
+    """Zero wind uses minimum_wind_speed and produces finite fluxes."""
+    comp = SecondBEST(minimum_wind_speed=1.0)
+    grid = get_grid(nx=1, ny=1, nz=10, n_soil_interface_levels=4)
+    state_calm = get_default_state([comp], grid_state=grid)
+    state_calm["area_type"].values[:] = "land"
+    state_calm["eastward_wind"].values[:] = 0.0
+    state_calm["northward_wind"].values[:] = 0.0
+    state_calm["surface_temperature"].values[:] = 295.0
+
+    state_floor = {k: (v.copy(deep=True) if hasattr(v, "copy") else v)
+                   for k, v in state_calm.items()}
+    state_floor["eastward_wind"].values[:] = 1.0
+
+    diag_calm, out_calm = comp(state_calm, timedelta(seconds=600))
+    diag_floor, out_floor = comp(state_floor, timedelta(seconds=600))
+
+    for name in diag_calm:
+        assert np.all(np.isfinite(diag_calm[name].values)), name
+        np.testing.assert_allclose(
+            diag_calm[name].values, diag_floor[name].values, rtol=1e-14, atol=0.0
+        )
+    for name in out_calm:
+        assert np.all(np.isfinite(out_calm[name].values)), name
+        np.testing.assert_allclose(
+            out_calm[name].values, out_floor[name].values, rtol=1e-14, atol=0.0
+        )
+
+
+def test_second_best_sand():
+    """soil_type = 'sand' changes the fluxes and exposes soil_porosity == 0.33."""
+    comp = SecondBEST()
+    grid = get_grid(nx=1, ny=1, nz=10, n_soil_interface_levels=4)
+    state_clay = get_default_state([comp], grid_state=grid)
+    state_clay["area_type"].values[:] = "land"
+    state_clay["soil_type"].values[:] = "clay"
+    state_clay["eastward_wind"].values[:] = 5.0
+    state_clay["surface_temperature"].values[:] = 295.0
+
+    state_sand = {k: (v.copy(deep=True) if hasattr(v, "copy") else v)
+                  for k, v in state_clay.items()}
+    state_sand["soil_type"].values[:] = "sand"
+
+    diag_clay, _ = comp(state_clay, timedelta(seconds=600))
+    diag_sand, _ = comp(state_sand, timedelta(seconds=600))
+
+    assert np.isclose(diag_clay["soil_porosity"].values.item(0), 0.6)
+    assert np.isclose(diag_sand["soil_porosity"].values.item(0), 0.33)
+    assert not np.isclose(
+        diag_sand["surface_upward_latent_heat_flux"].values.item(0),
+        diag_clay["surface_upward_latent_heat_flux"].values.item(0),
+    )
 
 
 def test_second_best_reaches_reasonable_state():
@@ -63,21 +375,32 @@ def test_second_best_reaches_reasonable_state():
     state["upwelling_longwave_flux_in_air"].values[:] = 350.0
     for _ in range(50):
         diag, new = comp(state, timedelta(seconds=600))
-        state.update(new); state.update(diag)
+        state.update(new)
+        state.update(diag)
     T = state["surface_temperature"].values
     assert np.all(np.isfinite(T))
     assert np.all((T > 200.0) & (T < 350.0))
 
 
 def test_extending_second_best_swap_example():
-    """Documents how to swap a process — a constant-drag SurfaceLayer."""
-    from climt._components.second_best.processes import SurfaceLayer
+    """Swap a DiagnosticComponent in diagnostics= — a constant-drag component."""
+    class ConstantDrag(DiagnosticComponent):
+        input_properties = {"area_type": {"dims": ["*"], "units": "dimensionless"}}
+        diagnostic_properties = {
+            "surface_drag_coefficient_for_momentum_in_air": {
+                "dims": ["*"], "units": "dimensionless"},
+            "surface_drag_coefficient_for_heat_in_air": {
+                "dims": ["*"], "units": "dimensionless"},
+        }
 
-    class ConstantDrag(SurfaceLayer):
-        def __call__(self, z_mid, z0, wind_speed, T_surf, T_air, area_type):
-            return {"C_Dm": 0.002, "C_Dh": 0.002, "C_DN": 0.002, "Ri": 0.0}
+        def array_call(self, state):
+            shape = state["area_type"].shape
+            return {
+                "surface_drag_coefficient_for_momentum_in_air": np.full(shape, 0.002),
+                "surface_drag_coefficient_for_heat_in_air": np.full(shape, 0.002),
+            }
 
-    comp = SecondBEST(surface_layer=ConstantDrag())
+    comp = SecondBEST(diagnostics=[SoilProperties(), ConstantDrag(), BareSoilAlbedo()])
     state = get_default_state([comp], grid_state=get_grid(
         nx=1, ny=1, nz=10, n_soil_interface_levels=4))
     state["area_type"].values[:] = "land"
@@ -85,118 +408,129 @@ def test_extending_second_best_swap_example():
     assert np.isclose(diag["surface_drag_coefficient_for_heat_in_air"].values[0], 0.002)
 
 
-def _land_state_for_drag():
-    comp = SecondBEST()
-    state = get_default_state([comp], grid_state=get_grid(
-        nx=1, ny=1, nz=10, n_soil_interface_levels=4))
-    state["area_type"].values[:] = "land"
-    # unstable-neutral-ish, nonzero wind so drag is well defined
-    state["eastward_wind"].values[:] = 5.0
-    state["surface_temperature"].values[:] = 290.0
-    return comp, state
-
-
 def test_surface_layer_reference_height_uses_lowest_model_level():
-    # The drag reference height is the hypsometric height of the lowest model
-    # level above the surface, derived from surface_air_pressure vs the lowest
-    # mid-level pressure. The old code used a fixed scale height (Rd*T/g,
-    # ~8-9 km) independent of the pressure gap, so changing surface_air_pressure
-    # would NOT move the drag. Here we make the lowest layer thicker (larger
-    # p_surface/p_lowest gap) and require the neutral drag coefficient to drop,
-    # which can only happen if the reference height tracks the pressure gap.
+    def _land_state_for_drag():
+        comp = SecondBEST()
+        state = get_default_state([comp], grid_state=get_grid(
+            nx=1, ny=1, nz=10, n_soil_interface_levels=4))
+        state["area_type"].values[:] = "land"
+        state["eastward_wind"].values[:] = 5.0
+        state["surface_temperature"].values[:] = 290.0
+        return comp, state
+
     comp, state = _land_state_for_drag()
     p_lowest = float(state["air_pressure"].values[0, 0, 0])
 
-    # thin lowest layer: surface pressure just above lowest mid-level
     state["surface_air_pressure"].values[:] = p_lowest + 200.0
     d_thin, _ = comp(state, timedelta(seconds=1))
     cdn_thin = d_thin["surface_drag_coefficient_for_momentum_in_air"].values.item(0)
 
-    # thick lowest layer: much larger gap -> larger reference height
     comp2, state2 = _land_state_for_drag()
     state2["surface_air_pressure"].values[:] = p_lowest + 3000.0
     d_thick, _ = comp2(state2, timedelta(seconds=1))
     cdn_thick = d_thick["surface_drag_coefficient_for_momentum_in_air"].values.item(0)
 
-    # taller reference height -> smaller neutral drag coefficient
     assert cdn_thick < cdn_thin
-    # and both are physically plausible surface drag coefficients (~1e-3),
-    # not the ~9e-4 the km-scale reference height produced
     assert 1e-3 < cdn_thin < 6e-3
 
 
-def test_screen_level_diagnostics_are_physical():
+def test_second_best_no_screen_level_diagnostics():
+    """Decision 6: SecondBEST stops writing 2 m and 10 m diagnostics."""
+    diags = SecondBEST().diagnostic_properties
+    for name in (
+        "air_temperature_at_2m",
+        "specific_humidity_at_2m",
+        "eastward_wind_at_10m",
+        "northward_wind_at_10m",
+    ):
+        assert name not in diags
+
+
+def test_second_best_refuses_non_liquid_condensible():
+    """SecondBEST melts ice to liquid and must refuse a condensible with no liquid phase."""
+    load_atmospheric_properties("mars")
+    try:
+        with pytest.raises(ValueError, match="no liquid"):
+            SecondBEST()
+    finally:
+        load_atmospheric_properties("earth")
+
+
+# --- ported from test_best_processes.py ---
+
+
+def test_subsurface_freezing_creates_ice_and_warms_toward_freezing():
+    from climt._components.second_best.kernels import _best_subsurface_step
+
+    n = 6
+    T = np.full(n, 270.0)
+    X_w = np.full(n, 0.2)
+    X_i = np.zeros(n)
+    freezing = get_constant("freezing_temperature_of_liquid_phase", "degK")
+    Lf = get_constant("latent_heat_of_fusion", "J/kg")
+    rho_w = get_constant("density_of_liquid_water", "kg/m^3")
+
+    T_new, X_w_new, X_i_new, _ = _best_subsurface_step(
+        T, X_w, X_i, -20.0, 600.0, 0.1, 2.0, 2.0e6, freezing, Lf, rho_w, 0.0, T[-1]
+    )
+    assert np.all(X_i_new >= 0.0)
+    assert X_i_new.sum() > 0.0
+    assert X_w_new.sum() < X_w.sum()
+    assert np.all(T_new <= freezing + 1e-6)
+    assert not np.any(np.isnan(T_new))
+
+
+def test_subsurface_conserves_total_water_mass():
+    from climt._components.second_best.kernels import _best_subsurface_step
+
+    n = 8
+    T = np.full(n, 268.0)
+    X_w = np.full(n, 0.15)
+    X_i = np.full(n, 0.05)
+    freezing = get_constant("freezing_temperature_of_liquid_phase", "degK")
+    Lf = get_constant("latent_heat_of_fusion", "J/kg")
+    rho_w = get_constant("density_of_liquid_water", "kg/m^3")
+
+    total0 = X_w.sum() + X_i.sum()
+    _, X_w_new, X_i_new, _ = _best_subsurface_step(
+        T, X_w, X_i, -10.0, 300.0, 0.1, 2.0, 2.0e6, freezing, Lf, rho_w, 0.0, T[-1]
+    )
+    total1 = X_w_new.sum() + X_i_new.sum()
+    assert np.isclose(total0, total1, atol=1e-9)
+
+
+def test_evaporation_is_a_liquid_water_rate():
+    """m s^-1 of liquid water: latent heat flux / (Lv rho_w)."""
     comp = SecondBEST()
     state = get_default_state([comp], grid_state=get_grid(
         nx=1, ny=1, nz=10, n_soil_interface_levels=4))
     state["area_type"].values[:] = "land"
-    state["eastward_wind"].values[:] = 6.0
-    state["northward_wind"].values[:] = -2.0
-    state["surface_temperature"].values[:] = 298.0
-    diag, _ = comp(state, timedelta(seconds=100))
+    state["eastward_wind"].values[:] = 5.0
+    state["surface_temperature"].values[:] = 300.0
+    state["soil_temperature"].values[:] = 300.0
+    state["specific_humidity"].values[:] = 0.005
 
-    T_surf = 298.0
-    T_air = float(state["air_temperature"].values[0, 0, 0])
-    t2m = diag["air_temperature_at_2m"].values.item(0)
-    # 2m temperature lies between the surface and the lowest-level air value
-    assert min(T_surf, T_air) - 1e-9 <= t2m <= max(T_surf, T_air) + 1e-9
-
-    q2m = diag["specific_humidity_at_2m"].values.item(0)
-    assert np.isfinite(q2m) and q2m >= 0.0
-
-    u10 = diag["eastward_wind_at_10m"].values.item(0)
-    v10 = diag["northward_wind_at_10m"].values.item(0)
-    spd_lo = np.sqrt(6.0 ** 2 + 2.0 ** 2)
-    spd10 = np.sqrt(u10 ** 2 + v10 ** 2)
-    # 10 m is below the lowest model level, so the 10 m speed is reduced
-    assert 0.0 < spd10 < spd_lo
-    # direction is preserved (eastward positive, northward negative)
-    assert u10 > 0.0 and v10 < 0.0
-    assert np.isclose(u10 / v10, 6.0 / -2.0)
+    diag, _ = comp(state, timedelta(seconds=600))
+    Lv = get_constant("latent_heat_of_vaporization", "J/kg")
+    rho_w = get_constant("density_of_liquid_water", "kg/m^3")
+    lhf = diag["surface_upward_latent_heat_flux"].values.item(0)
+    evap = diag["evaporation_rate"].values.item(0)
+    assert lhf > 0.0
+    np.testing.assert_allclose(evap, lhf / (Lv * rho_w), rtol=1e-14)
 
 
-def test_screen_level_diagnostics_zero_on_non_land():
-    comp = SecondBEST()
-    state = get_default_state([comp], grid_state=get_grid(
-        nx=2, ny=1, nz=10, n_soil_interface_levels=4))
-    state["area_type"].values[:] = "land"
-    state["area_type"].values[0, 1] = "sea"
-    diag, _ = comp(state, timedelta(seconds=100))
-    # SecondBEST does not own "sea": its screen diagnostics stay at the default
-    assert diag["air_temperature_at_2m"].values[0, 1] == 0.0
-    assert diag["eastward_wind_at_10m"].values[0, 1] == 0.0
-    # the land column was populated
-    assert diag["air_temperature_at_2m"].values[0, 0] > 0.0
+def test_latent_flux_zero_when_no_humidity_gradient():
+    from climt._components.second_best.component import _saturation_specific_humidity
 
-
-def test_screen_wind_bounded_under_light_unstable_wind():
-    comp = SecondBEST()
-    state = get_default_state([comp], grid_state=get_grid(
+    comp = SecondBEST(diagnostics=[], implicit_surface_flux=False)
+    state = get_default_state([SecondBEST()], grid_state=get_grid(
         nx=1, ny=1, nz=10, n_soil_interface_levels=4))
     state["area_type"].values[:] = "land"
-    state["eastward_wind"].values[:] = 1.0
-    state["northward_wind"].values[:] = 0.0
-    state["surface_temperature"].values[:] = 295.0   # warmer than air -> unstable
+    _add_soil_fields(state, soil_type="clay")
+    _add_drag_fields(state, 0.003)
+    ts = float(state["surface_temperature"].values.item(0))
+    p = float(state["air_pressure"].to_units("Pa").values[0, 0, 0])
+    state["specific_humidity"].values[:] = _saturation_specific_humidity(ts, p)
+
     diag, _ = comp(state, timedelta(seconds=100))
-    u10 = diag["eastward_wind_at_10m"].values.item(0)
-    v10 = diag["northward_wind_at_10m"].values.item(0)
-    spd10 = np.sqrt(u10 ** 2 + v10 ** 2)
-    # min_wind default is 1.0, so the lowest-level speed used is 1.0
-    assert 0.0 < spd10 <= 1.0 + 1e-9
-
-
-class _FluxesNoBeta:
-    def __call__(self, drag, atmos, soil, soil_props, timestep):
-        return {"sensible_heat_flux": 10.0, "latent_heat_flux": 5.0,
-                "momentum_flux": np.array([0.0, 0.0]), "evaporation": 0.0}
-
-
-def test_q2m_finite_when_flux_process_omits_beta():
-    # a SurfaceFluxes that predates the beta return must not break q2m
-    comp = SecondBEST(fluxes=_FluxesNoBeta())
-    state = get_default_state([comp], grid_state=get_grid(
-        nx=1, ny=1, nz=10, n_soil_interface_levels=4))
-    state["area_type"].values[:] = "land"
-    diag, _ = comp(state, timedelta(seconds=100))
-    q2m = diag["specific_humidity_at_2m"].values.item(0)
-    assert np.isfinite(q2m) and q2m >= 0.0
+    assert np.isclose(diag["surface_upward_latent_heat_flux"].values.item(0), 0.0)
