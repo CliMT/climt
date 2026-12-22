@@ -116,7 +116,7 @@ The following components implement JAX `array_call` paths:
 - `SimCloud`;
 - `StableBoundaryLayer`;
 - `CodronOcean` (used as the `surface` model);
-- `SurfaceSpecificHumidity` (called internally by `RawSurface`, and also
+- `SurfaceSpecificHumidity` (called internally by `SurfaceCoupler`, and also
   usable directly);
 - `SurfaceLayerDiagnostics`;
 - `LagrangianPressureTendency` (the vertical velocity omega `SimCloud` reads).
@@ -151,14 +151,26 @@ at the last update.
 
 ### Surface coupling
 
-`surface` is compiled through `RawSurface` and stepped inside `jax.lax.cond`
-on coupling boundaries. The supported subset is:
+`surface` is compiled through `SurfaceCoupler`
+(`climt._core.surface_coupling`), with `backend="numba"` and `backend="jax"`
+alike. Under JAX each surface with an interval is stepped inside `jax.lax.cond`
+on its coupling boundaries. The supported subset of `CoupledSurface` is:
 
-- list-form `CoupledSurface([Surface(...)])` with **exactly one** `Surface`;
+- list-form `CoupledSurface([Surface(...), ...])` with any number of surfaces,
+  each on its own cells (`where=`; every cell needs exactly one);
 - `fluxes="state"`;
-- an explicit `interval` that is a positive whole multiple of `timestep`;
-- a mask covering every cell (no `over=`);
-- `prescribed` surface fields given as constants or arrays.
+- `interval=None` (stepped every call) or a positive whole multiple of
+  `timestep`, per surface;
+- `prescribed` surface fields given as constants or arrays (callables of time
+  with `backend="numba"` only).
+
+As in `CoupledSurface`, each model runs on the whole grid with `area_type`
+set to `"none"` off its cells, what it writes is kept on its own cells, and
+`interface_residual` is the area-weighted sum over the surfaces. The area
+types and masks are fixed when the model is built. Off a surface's cells its
+inputs may be NaN. Each surface's running sums are in the carry under
+`carry["surface"]["surfaces"][name]`, and `surface_energy_closure_<name>` is
+reported per surface (NaN for a surface that owns no cell, which is never run).
 
 ### What is refused
 
@@ -178,9 +190,9 @@ noted):
 - `time_stepping` other than `"euler"` or `"adams_bashforth"` (orders 1 to 4),
   duplicate diagnostic producers, missing inputs, non-affine unit conversions,
   or tendency quantities stored in offset units;
-- dict-form or multi-surface `CoupledSurface`, `over=`, `fluxes != "state"`,
-  `interval=None`, partial masks, or callable prescribed surface fields under
-  JAX;
+- dict-form `CoupledSurface`, `over=`, `fluxes` other than `"state"`,
+  `CoupledSurface(air_response=True)`, a cell with no surface or two, or
+  callable prescribed surface fields under JAX;
 - components that fail JAX tracing (for example `TracerArrayConversionError`
   or `ConcretizationTypeError`) or define `jax_parameters()` without
   `with_jax_parameters()`;

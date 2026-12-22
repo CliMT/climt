@@ -5,6 +5,11 @@ History
 Unreleased
 ----------
 
+* **Changed** — The surface coupler of ``build_column_model`` and ``build_gcm`` takes several
+  surfaces in ``CoupledSurface([...])``, each on its own cells, and ``interval=None``
+  (``climt._core.surface_coupling.SurfaceCoupler``, which replaces ``RawSurface``; the carry
+  holds each surface's sums under ``carry["surfaces"][name]``). One-surface results are
+  unchanged.
 * **Added** — ``CorkCloudOptics``: cloud optical properties for the CORK radiation from
   ``SimCloud``'s fields, band averages of SOCRATES 25.11's single-scattering data (BSD
   licence, shipped with the table), with a JAX path. Built by
