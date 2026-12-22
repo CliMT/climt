@@ -114,7 +114,7 @@ sympl.set_backend(climt.UnytBackend())
 longwave = CorkLongwaveRadiation(optics="correlated_k", table="earth_low_res_lw")
 slab = SlabSurface()
 convection = EmanuelConvectionPython()
-boundary_layer = SimpleBoundaryLayer(surface_fluxes="bulk", roughness_length=1e-3)
+boundary_layer = SimpleBoundaryLayer(surface_fluxes="bulk")
 adjustment = DryConvectiveAdjustment()
 condensation = HuangCondensation()
 

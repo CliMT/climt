@@ -5,6 +5,187 @@ History
 Unreleased
 ----------
 
+* **Removed** — Python 3.10. climt and climt-fortran need Python 3.11 or newer, as the
+  JAX path (``jax>=0.10.1``) already did.
+* **Changed** — The CORK TRAPPIST-1e (Hab1, Hab2), Mars and Titan tables are rebuilt from
+  HITRAN lines with every isotopologue and CO2 lines cut at 100 cm^-1. Results move most
+  for 1 bar of CO2 (Hab2: OLR -22 W m^-2, surface downward LW +24 W m^-2). The Earth LW
+  table is unchanged. See ``debug_data/spectral/cork_revalidation.md``.
+* **Added** — ``python -m scripts.spectral build RECIPE.toml`` builds both CORK tables and
+  SOCRATES spectral files (``docs/radiative-transfer/table-generation.qmd``).
+* **Added** — Implicit surface-atmosphere coupling in which the surface owns the turbulent
+  flux (``docs/user-guide/surface_coupling.qmd``). ``SimpleBoundaryLayer`` and
+  ``StableBoundaryLayer`` take ``report_air_response=False``; with ``True`` (valid only with
+  ``surface_fluxes="external"``) they report ``air_response_resistance_to_surface_flux``
+  (``m^2 s kg^-1``, default ``0.0`` on the surface domain), R = γ g Δt/Δp₀, where γ is the
+  lowest diagonal element of the inverse of the diffusion matrix. ``bulk_fluxes`` and
+  ``bulk_flux_derivatives`` take ``air_response=0.0`` (R in series, H = c_p g ΔT/(1 + gR),
+  E = β g Δq/(1 + β g R)); R = 0 reproduces the old values bit for bit.
+  ``SecondBEST(air_response=True)`` (needs ``implicit_surface_flux=True``),
+  ``LandIceSurface(air_response=True)`` (needs ``implicit_fluxes=True``) and
+  ``CoupledSurface(..., air_response=True)`` read R from the state, and use the no-flux
+  air values T₁* = T₁ − δT₁, q₁* = q₁ − δq₁ as the air values of the formulas, since the
+  state's T₁ already holds the response to the flux the layer last applied. Everything else
+  takes the state's values, as with R = 0: ``SecondBEST`` computes β against the state's q₁,
+  and ``CoupledSurface`` with ``surface_humidity="evaporation_efficiency"`` returns the mix
+  with the state's q₁ and, with R, takes β in series, E = β g (q_sat − q₁*)/(1 + β g R).
+  The boundary layers report the increments: ``air_temperature_response_to_surface_flux``
+  (``K``, R H/c_p) and ``specific_humidity_response_to_surface_flux`` (``kg kg^-1``, R E),
+  both default ``0.0`` on the surface domain. The fixed point does not depend on R. A new
+  ``Surface(model, area_type, fluxes="implicit")`` mode serves ``SeaIce``, ``LandIce`` and
+  ``ThicknessDistributionSeaIce`` built with ``implicit_surface_flux=True``: it returns the
+  given flux plus the surface's correction, refuses ``interval``, and with
+  ``surface_humidity="evaporation_efficiency"`` its latent slope carries β (in series with R,
+  L β g q_sat′/(1 + β g R)). These surfaces
+  report ``surface_upward_sensible_heat_flux_correction`` and
+  ``surface_upward_latent_heat_flux_correction`` (``W m^-2``, applied minus given, default
+  ``0.0``), read only by ``CoupledSurface``, and are accepted in no other mode.
+  ``CoupledSurface(air_response=True)`` refuses a ``fluxes="model"`` surface that does not
+  take R (``BucketHydrology``). On the dry TRAPPIST-1e column (1 h step, 5 m/s, 1000 days)
+  the skin and sensible flux with R and with R = 0 agree to 2e-9 K and 1e-8 W m^-2
+  (277.7752 K, 8.1999 W m^-2); a thin ice skin (1 cm, 20 m lowest layer, 20 m/s, 10 days)
+  stays bounded with R (224.5-257.2 K) and with R = 0 (224.5-269.8 K), where the explicit
+  skin does not; the two runs differ by up to 12.6 K in the first 6 hours and by 0.2 K after
+  day 2. Stationary columns (sea ice at saturation, sea ice with β = 0.4, and land whose soil
+  limits evaporation) reach the same fixed point with R and with R = 0, within the 1e-4 K and
+  1e-3 W m^-2 the tests allow (their last values agree to 1e-7 K and 1e-6 W m^-2). These
+  modes are not hosted by ``build_column_model`` yet, so ``climt.io`` restarts of them are
+  not supported.
+* **Added** — ``surface_evaporation_efficiency`` (``dimensionless``, default
+  ``1.0`` on the surface domain). ``BucketHydrology`` reports its
+  ``beta_factor`` and ``SecondBEST`` reports its evaporation efficiency on land
+  cells (``0.0`` elsewhere, matching its other diagnostics).
+  ``CoupledSurface(..., surface_humidity="saturation")`` (default) returns
+  ``surface_specific_humidity`` as ``q_sat``, as before; ``"evaporation_efficiency"``
+  (opt-in) returns ``β q_sat + (1 - β) q_1`` (exact ``q_sat`` for ``β == 1`` and
+  ``q_1`` for ``β == 0``). Either way ``fluxes="model"`` surface views get raw ``q_sat``
+  so ``BucketHydrology`` does not apply ``β`` twice, and ``1.0`` is kept on
+  non-reporting cells when the state lacks the field.
+* **Changed** — Split ``surface_upward_turbulent_heat_flux_derivative``
+  (``TURBULENT_FLUX_DERIVATIVE``) into
+  ``surface_upward_sensible_heat_flux_derivative``
+  (``SENSIBLE_FLUX_DERIVATIVE``) and
+  ``surface_upward_latent_heat_flux_derivative`` (``LATENT_FLUX_DERIVATIVE``),
+  both ``W m^-2 K^-1`` with default ``0.0`` on the surface domain.
+  ``LandIce(implicit_surface_flux=True)`` and
+  ``SeaIce(implicit_surface_flux=True)`` take both and sum them;
+  ``LandIceSurface(implicit_fluxes=True)`` passes them separately.
+* **Added** — Seven standalone land-property, albedo, and surface-drag
+  ``DiagnosticComponent`` classes (all exported from ``climt``):
+  ``SoilProperties`` (maps CF ``soil_type`` ``"clay"``/``"sand"`` to eight SI
+  bare-soil fields including ``surface_roughness_length``),
+  ``BareSoilAlbedo`` (BEST visible and near-infrared direct/diffuse albedos),
+  ``MonthlyAlbedo`` (prescribes the four direct/diffuse visible and
+  near-infrared albedos from a monthly climatology via ``MonthlyClimatology``),
+  ``SurfaceLayerDrag`` (BEST drag), ``LouisDrag`` (Louis 1979 drag, NumPy and
+  JAX), ``FriersonDrag`` (Frierson et al. 2006 drag), and
+  ``ReedJablonowskiDrag`` (Reed and Jablonowski 2012 drag). Documented in
+  ``docs/api/`` and under "Drag laws" in ``docs/user-guide/component_manual.qmd``.
+* **Changed** — ``SecondBEST``, ``StableBoundaryLayer``,
+  ``SimpleBoundaryLayer``, ``SimplePhysics``, and ``SurfaceLayerDiagnostics``
+  now accept a ``diagnostics=`` list of ``DiagnosticComponent`` instances
+  (via ``climt._core.diagnostic_lists``). Defaults:
+  ``SecondBEST`` runs ``[SoilProperties(), SurfaceLayerDrag(minimum_wind_speed=...), BareSoilAlbedo()]``;
+  ``StableBoundaryLayer`` runs ``[LouisDrag(...)]``;
+  ``SimpleBoundaryLayer`` runs ``[FriersonDrag(...)]``;
+  ``SimplePhysics`` runs ``[ReedJablonowskiDrag()]`` (unconditionally, even
+  when ``surface_fluxes=False``);
+  ``SurfaceLayerDiagnostics`` runs ``[SurfaceLayerDrag(minimum_wind_speed=...)]``.
+  Any entry produced by ``diagnostics`` is exposed in
+  ``diagnostic_properties``, removed from ``input_properties``, and used in
+  place of ``state``; passing ``diagnostics=[]`` reads drag (or soil) fields
+  from ``state``. When two components both report drag coefficients,
+  ``state.update`` keeps whichever ran last while each component uses its own
+  ``diagnostics`` list.
+* **Changed** — Moved keywords: ``roughness_length`` was removed from
+  ``StableBoundaryLayer``, ``SimpleBoundaryLayer``, and
+  ``SurfaceLayerDiagnostics`` (all now read ``state["surface_roughness_length"]``);
+  ``drag_coefficient_heat_fluxes``, ``base_momentum_drag_coefficient``,
+  ``wind_dependent_momentum_drag_coefficient``, and
+  ``maximum_momentum_drag_coefficient`` moved from ``SimplePhysics`` to
+  ``ReedJablonowskiDrag``.
+* **Removed** — ``SecondBEST`` removed its ``soil_type``, ``num_soil_layers``,
+  ``soil_properties``, ``albedo``, ``surface_layer``, ``fluxes``, and
+  ``subsurface`` keywords and the ``climt._components.second_best.processes``
+  subpackage. Its four screen-level diagnostics (``air_temperature_at_2m``,
+  ``specific_humidity_at_2m``, ``eastward_wind_at_10m``,
+  ``northward_wind_at_10m``) were dropped and are now owned by
+  ``SurfaceLayerDiagnostics`` (where ``specific_humidity_at_2m`` interpolates
+  from ``surface_specific_humidity`` without the evaporative ``beta``
+  correction over dry soil).
+* **Changed** — ``climt._core.surface_fluxes`` is now the single bulk
+  surface-flux and stress formula across boundary layers, ``SimplePhysics``,
+  ``SecondBEST``, and constant-drag surfaces: ``bulk_coefficient`` no longer
+  has a default in ``bulk_fluxes`` / ``bulk_flux_derivatives``, and
+  ``bulk_stress`` and ``bulk_conductance`` were added.
+* **Removed** — ``bulk_coefficient`` keyword of ``BucketHydrology``, the
+  ``bulk_coefficient`` field of ``SeaIceParameters``, and the fixed 0.0011 of
+  ``DataOcean(compute_fluxes=True)``, ``LandIceSurface(implicit_fluxes=True)``,
+  ``ThicknessDistributionSeaIce`` and ``CoupledSurface``'s bulk fluxes. Each takes
+  ``diagnostics=`` (``CoupledSurface([...], diagnostics=)``): the default
+  ``[ConstantDrag()]`` writes ``surface_drag_coefficient_for_heat_in_air`` = 0.0011, so
+  results do not move even next to a boundary layer that reports its own drag (they
+  do not report the drag they used, so the state keeps the layer's);
+  ``diagnostics=[]`` reads the state's value instead. ``ConstantDrag`` is new, and
+  ``flux_derivative`` in ``climt._components.sea_ice_itd`` takes the drag coefficient in
+  place of ``params``.
+* **Changed** — Registry defaults in ``climt/_core/initialization.py``:
+  ``surface_roughness_length`` units ``"dimensionless"`` -> ``"m"`` and default
+  ``0.0002`` -> ``3.21e-5``; ``surface_drag_coefficient_for_heat_in_air`` and
+  ``surface_drag_coefficient_for_momentum_in_air`` default
+  ``0.0012`` -> ``0.0011``.
+* **Changed** — In a coupled run with ``SecondBEST``, the boundary layers and
+  ``SurfaceLayerDiagnostics`` now use ``SecondBEST``'s roughness length over
+  land, ``surface_roughness_length = 0.01 m`` (``SoilProperties``, clay and
+  sand), where they used the registry value ``3.21e-5 m``. At a lowest-level
+  height of about 50 m this makes the neutral drag coefficient about 2.8
+  times larger in ``a**2``, so land fluxes and stress move.
+* **Changed** — ``SurfaceLayerDiagnostics`` now writes
+  ``surface_drag_coefficient_for_momentum_in_air`` and
+  ``surface_drag_coefficient_for_heat_in_air`` into the state by default (its
+  ``SurfaceLayerDrag`` outputs). Where another component also reports them, the
+  one that ran last leaves its value in the state; each component uses its own.
+* **Changed** — ``z0`` is no longer one of ``StableBoundaryLayer``'s JAX
+  parameters (``jax_parameters()``): roughness is read from the state.
+* **Changed** — ``SimplePhysics``' drag coefficients moved to
+  ``ReedJablonowskiDrag`` and are no longer per-column parameters, so they can
+  no longer be varied across ``Scenario`` columns. Vary another keyword, such
+  as ``top_of_boundary_layer``, instead.
+* **Changed** — ``SecondBEST`` discards its ``diagnostics`` list's results
+  off land. Off land, the list's quantities (roughness length, albedos, drag
+  coefficients, soil fields) are NaN, not 0, so a boundary layer that reads
+  them on a sea cell in a plain loop fails loudly (zero roughness had given
+  ``C_h = 10`` and 2.6 kW m^-2 there). The model's own fluxes and evaporation
+  rate stay 0 off land. A non-land cell's ``soil_type`` is never read (``"clay"`` stands in for it).
+  Land results are unchanged. ``CoupledSurface`` merges land cells only.
+* **Changed** — A ``diagnostics=`` member that writes a quantity its parent
+  writes itself, or a parent input the list does not supply (anything other
+  than the drag coefficients, roughness length and soil fields), raises
+  ``ValueError`` naming both at construction, in all five parents.
+* **Fixed** — ``SecondBEST``, ``SurfaceLayerDrag`` and
+  ``SurfaceLayerDiagnostics`` read their constants at construction, not in
+  ``array_call``; results are unchanged.
+* **Fixed** — The near-infrared land albedo of ``BareSoilAlbedo`` is
+  ``2 * visible`` (0.32 for wet clay at the default soil moisture) where the
+  surface kept the sea default of 0.06. That raises the near-infrared albedo
+  by 0.26. As an estimate, not an RRTMG run: with about 200 W m^-2 of
+  downward surface shortwave and half of it near-infrared, the land absorbs
+  about 26 W m^-2 less.
+* **Fixed** — ``BareSoilAlbedo`` now writes all four RRTMG albedos including
+  ``surface_albedo_for_direct_near_infrared`` and
+  ``surface_albedo_for_diffuse_near_infrared`` (``2 * visible``, previously
+  left at the sea default ``0.06``). ``SecondBEST`` now owns
+  ``area_type == "land"`` only (``land_ice`` belongs to
+  ``LandIce``/``LandIceSurface``) and calls
+  ``require_liquid_condensible("SecondBEST")``.
+* **Fixed** — ``SecondBEST`` now evaluates saturation specific humidity with
+  ``huang_q_sat`` at ``surface_air_pressure`` instead of the local Bolton fit
+  at lowest-level ``air_pressure`` (matching ``LandIceSurface``). On the
+  ``TestSecondBEST`` column cache (one 10 s step):
+  ``surface_upward_latent_heat_flux`` ``14.8436 -> 15.0289 W m^-2``
+  (``+0.185 W m^-2``), evaporation ``0.5130 -> 0.5194 mm day^-1``
+  (``+0.0064 mm day^-1``), and ``surface_temperature``
+  ``285.0007135 -> 285.0007121 K`` (``-1.39e-6 K``).
 * **Added** — ``climt.io``, output plans: one declaration of what a run
   writes, used unchanged by the numba ``ColumnModel``, ``JaxColumnModel``,
   ``JaxGCM`` and plain sympl loops. Everything is an analysis, and the store

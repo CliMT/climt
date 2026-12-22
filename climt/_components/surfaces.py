@@ -46,11 +46,17 @@ import sympl
 from sympl import DiagnosticComponent, ImplicitTendencyComponent, Stepper, TendencyComponent
 
 from .._core.column_model import build_column_model
-from .._core.surface_fluxes import (bulk_fluxes, lowest_level_air_density,
-                                    lowest_level_wind_speed)
+from .._core.diagnostic_lists import LIST_SUPPLIED_QUANTITIES, merge_diagnostic_properties
+from .._core.surface_fluxes import (AIR_HUMIDITY_RESPONSE, AIR_TEMPERATURE_RESPONSE,
+                                    LATENT_FLUX_CORRECTION, LATENT_FLUX_DERIVATIVE,
+                                    SENSIBLE_FLUX_CORRECTION, SENSIBLE_FLUX_DERIVATIVE,
+                                    bulk_flux_derivatives, bulk_fluxes,
+                                    condensate_latent_heat_and_density,
+                                    lowest_level_air_density, lowest_level_wind_speed)
 from .codron_ocean.coupling import SurfaceForcingAccumulator
 from .coupled_surface import (_Spec, _boundary_at_or_after, _canonical, _cell_areas,
                               _convert, _layer_closure, _mask_for)
+from .surface_layer_diagnostics.drag import ConstantDrag
 from .surface_specific_humidity import SurfaceSpecificHumidity
 
 __all__ = ("Surface",)
@@ -59,13 +65,32 @@ SENSIBLE = "surface_upward_sensible_heat_flux"
 LATENT = "surface_upward_latent_heat_flux"
 EVAPORATION = "evaporation_rate"
 HUMIDITY = "surface_specific_humidity"
+EVAPORATION_EFFICIENCY = "surface_evaporation_efficiency"
 TEMPERATURE = "surface_temperature"
+#: Defaults used by ``_base`` when the state lacks a field a surface reports
+#: (fields not listed default to 0.0).
+_FIELD_DEFAULTS = {EVAPORATION_EFFICIENCY: 1.0}
+#: The values of ``CoupledSurface(..., surface_humidity=)``.
+SURFACE_HUMIDITIES = ("saturation", "evaporation_efficiency")
 TURBULENT_FLUXES = (SENSIBLE, LATENT)
+#: Corrections a surface that couples its skin implicitly reports on its own cells.
+#: Cells whose owner reports none get 0, not the state's value from an earlier step.
+CORRECTIONS = (SENSIBLE_FLUX_CORRECTION, LATENT_FLUX_CORRECTION)
 #: The fields step 2 gives each surface, with the units they are kept in.
 FLUX_UNITS = {SENSIBLE: "W m^-2", LATENT: "W m^-2", EVAPORATION: "m s^-1"}
+DRAG_COEFFICIENT = "surface_drag_coefficient_for_heat_in_air"
 #: Fields the wrapper itself writes; model fields of these names are not merged.
 _WRAPPER_FIELDS = tuple(FLUX_UNITS) + (HUMIDITY,)
-FLUX_SOURCES = ("bulk", "model", "state")
+FLUX_SOURCES = ("bulk", "model", "state", "implicit")
+#: The air's implicit response to a surface flux (m^2 s kg^-1), reported by a boundary layer.
+AIR_RESPONSE = "air_response_resistance_to_surface_flux"
+#: Slopes of the turbulent fluxes in the surface temperature that a ``fluxes="implicit"``
+#: surface is given with the fluxes, and the corrections it reports.
+DERIVATIVES = (SENSIBLE_FLUX_DERIVATIVE, LATENT_FLUX_DERIVATIVE)
+DERIVATIVE_UNITS = "W m^-2 K^-1"
+#: Half-width of the centred difference of the saturation humidity, K (as in the surfaces
+#: that linearise their own fluxes).
+DQSAT_STEP = 0.01
 #: The ``area_type`` a model sees on the cells it does not own (spec §5.4).
 NOT_OWNED = "none"
 NET = "surface_net_downward_heat_flux"
@@ -128,7 +153,17 @@ class Surface(object):
             ``"bulk"`` (the shared bulk formula, beta = 1), ``"model"`` (the
             model's own diagnostics ``surface_upward_sensible_heat_flux``,
             ``surface_upward_latent_heat_flux`` and, if reported,
-            ``evaporation_rate``), or ``"state"`` (the state's values).
+            ``evaporation_rate``), ``"state"`` (the state's values), or
+            ``"implicit"`` (for a surface that solves its skin with a given flux:
+            ``SeaIce``, ``LandIce`` or ``ThicknessDistributionSeaIce`` built with
+            ``implicit_surface_flux=True``, else ``ValueError``). ``"implicit"`` gives
+            the model the bulk fluxes at the old surface temperature and their slopes
+            in it (with the response R if the ``CoupledSurface`` has
+            ``air_response=True``, and its drag list), and returns the flux the
+            surface applied, the given flux plus the correction it reports. It needs
+            ``interval=None``. A surface that reports the two corrections is accepted
+            in no other mode (``ValueError``): nothing else would add them to the flux
+            the air gets.
         prescribed (dict): ``{model input name: MonthlyClimatology}``; the
             field at the middle of the step replaces the state's. Not for the
             forcing the wrapper computes (``surface_net_downward_heat_flux``,
@@ -216,6 +251,14 @@ class Surface(object):
         state_names = dict(state_names or {})
         if not all(isinstance(k, str) and isinstance(v, str) for k, v in state_names.items()):
             raise TypeError("Surface: state_names must map str to str")
+        if fluxes == "implicit":
+            _check_implicit_fluxes(model)
+            if interval is not None:
+                raise ValueError(
+                    "Surface: fluxes='implicit' needs interval=None: the correction is the "
+                    "slope times the skin change of one step, so the surface steps every call")
+        if fluxes != "implicit":
+            _check_no_corrections(model, fluxes)
         if fluxes == "model":
             _check_model_fluxes(model)
         else:
@@ -259,6 +302,33 @@ def _check_model_fluxes(model):
         raise ValueError(
             "Surface: a fluxes='model' surface is stepped on the atmosphere itself, but {} "
             "takes {} as input".format(type(model).__name__, ", ".join(taken)))
+
+
+def _check_implicit_fluxes(model):
+    """A ``fluxes="implicit"`` surface takes the turbulent fluxes and their slopes as inputs
+    and reports the two corrections (applied minus given)."""
+    missing = [name for name in TURBULENT_FLUXES + DERIVATIVES
+               if name not in model.input_properties]
+    missing += [name for name in CORRECTIONS if name not in model.diagnostic_properties]
+    if missing:
+        raise ValueError(
+            "Surface: fluxes='implicit' needs a surface that solves with a given flux, built "
+            "with implicit_surface_flux=True (it takes {} and reports {}); {} lacks {}".format(
+                ", ".join(TURBULENT_FLUXES + DERIVATIVES), ", ".join(CORRECTIONS),
+                type(model).__name__, ", ".join(missing)))
+
+
+def _check_no_corrections(model, fluxes):
+    """A surface that reports the flux corrections solves with a given flux and applies a
+    different one. Only ``fluxes="implicit"`` adds them to the flux the air is given; in the
+    other modes nothing reads them, and the ice would apply more or less than the air gets."""
+    reported = [name for name in CORRECTIONS if name in model.diagnostic_properties]
+    if reported:
+        raise ValueError(
+            "Surface: {} reports {}, the difference between the flux it applied and the one it "
+            "was given; only fluxes='implicit' returns the applied flux to the air (got "
+            "fluxes={!r}). Use fluxes='implicit'".format(
+                type(model).__name__, " and ".join(reported), fluxes))
 
 
 def _check_not_own_fluxes(model, fluxes):
@@ -548,6 +618,14 @@ class _MultiSurface(object):
 
     1. ``surface_specific_humidity`` is computed from the state's
        ``surface_temperature`` (Huang saturation, ``SurfaceSpecificHumidity``).
+       With ``surface_humidity="saturation"`` (default) that is the returned
+       field and the one bulk/state surfaces see. With
+       ``surface_humidity="evaporation_efficiency"`` and
+       ``surface_evaporation_efficiency`` (β) in the state, step 1 mixes it as
+       ``β * q_sat + (1 - β) * q_1`` (exact ``q_sat`` where ``β == 1``, exact
+       ``q_1`` where ``β == 0``) for them and the returned field.
+       ``fluxes="model"`` surfaces receive raw ``q_sat`` either way, so a model
+       computing its own β does not apply it twice.
     2. The turbulent fluxes of each surface on its cells: the bulk formula on
        the lowest model level (``fluxes="bulk"``), or the state's values
        (``"state"``).
@@ -578,7 +656,7 @@ class _MultiSurface(object):
        ``evaporation_rate``, and every model output and diagnostic (renamed
        by ``state_names``). Each field is written on its owner's cells; other
        cells keep the state's values, or 0 for a field the state does not
-       have. A field without the horizontal dims (``land_ice_column_
+       have (1.0 for ``surface_evaporation_efficiency``). A field without the horizontal dims (``land_ice_column_
        temperature``) is returned as its one model wrote it. Nothing returned
        aliases the state.
 
@@ -632,7 +710,13 @@ class _MultiSurface(object):
             surface that owns a cell has stepped.
     """
 
-    def __init__(self, surfaces):
+    def __init__(self, surfaces, diagnostics=None, surface_humidity="saturation",
+                 air_response=False):
+        self._air_response = bool(air_response)
+        if surface_humidity not in SURFACE_HUMIDITIES:
+            raise ValueError("CoupledSurface: surface_humidity must be one of {}, got {!r}".format(
+                SURFACE_HUMIDITIES, surface_humidity))
+        self._mixed_humidity = surface_humidity == "evaporation_efficiency"
         surfaces = list(surfaces)
         if not surfaces:
             raise ValueError("CoupledSurface: give at least one Surface")
@@ -647,6 +731,19 @@ class _MultiSurface(object):
             raise ValueError(
                 "CoupledSurface: surface names must be unique; {} is used more than once "
                 "(give name=)".format(", ".join(repr(name) for name in duplicates)))
+        if self._air_response:
+            # A "model" surface computes its own fluxes: only one that takes R (and the two
+            # increments) as inputs uses the air's response, else air_response does nothing
+            # for it and its flux is the response-free one.
+            deaf = [name for surface, name in zip(surfaces, names)
+                    if surface.fluxes == "model" and AIR_RESPONSE not in surface.model.input_properties]
+            if deaf:
+                raise ValueError(
+                    "CoupledSurface: air_response=True has no effect on {}: a fluxes='model' "
+                    "surface computes its own flux and takes R only if built with "
+                    "air_response=True (SecondBEST, LandIceSurface). Build it so, or leave "
+                    "CoupledSurface's air_response off".format(
+                        ", ".join(repr(name) for name in deaf)))
         lowers = _check_over(surfaces, names)
         self._entries = [_Entry(surface, name, below=name in lowers)
                          for surface, name in zip(surfaces, names)]
@@ -660,6 +757,20 @@ class _MultiSurface(object):
         #: before the one under it, so its pass-down of this call is there.
         self._order = ([entry for entry in self._entries if entry.upper is None]
                        + [entry for entry in self._entries if entry.upper is not None])
+        #: Components that make the drag coefficient of the bulk fluxes (``None``:
+        #: ``ConstantDrag()``; ``[]``: the state's own). Called on the state; their
+        #: outputs are used and not returned, as the state may carry another component's.
+        self._drag_diagnostics = ([ConstantDrag()] if diagnostics is None
+                                  else list(diagnostics))
+        # The same property check the list parents make: units and dims agree, no member
+        # writes a field the wrapper returns itself or an input other than the drag.
+        merge_diagnostic_properties(
+            {DRAG_COEFFICIENT: {"dims": ["*"], "units": "dimensionless"}},
+            self._drag_diagnostics,
+            parent_outputs={name: {} for name in (
+                TEMPERATURE, HUMIDITY, SENSIBLE, LATENT, EVAPORATION, EVAPORATION_EFFICIENCY)
+                + CORRECTIONS},
+            list_supplied=LIST_SUPPLIED_QUANTITIES, parent_name="CoupledSurface")
         self._humidity = SurfaceSpecificHumidity()
         self._area_dims = None
         self._area_shape = None
@@ -728,7 +839,10 @@ class _MultiSurface(object):
         produced = {}
         for entry in self._active():
             if entry.kind == "diagnostic":
-                view = self._view(state, entry, None, None)
+                humidity_view = (self._saturation_humidity(state)
+                                 if entry.surface.fluxes == "model" and HUMIDITY in entry.reads
+                                 else None)
+                view = self._view(state, entry, None, humidity_view)
                 model_view = self._model_view(view, entry, state["time"], None)
                 if entry.forcing_names:     # this instant's forcing; nothing is held
                     accumulator = SurfaceForcingAccumulator()   # (a top surface: _check_stack)
@@ -742,8 +856,9 @@ class _MultiSurface(object):
         fields = self._merge_fields(state, produced)
         working = dict(state)
         working.update(fields)
-        humidity = self._surface_humidity(working)
-        fluxes = self._bulk_or_state_fluxes(working, humidity, required=False)
+        q_sat = self._saturation_humidity(working)
+        humidity = self._surface_humidity(working, q_sat=q_sat)
+        fluxes = self._bulk_or_state_fluxes(working, humidity, q_sat, required=False)
         for entry in self._active():
             if entry.surface.fluxes == "model":
                 fluxes[entry.name] = self._model_fluxes(working, entry, produced.get(entry.name))
@@ -782,8 +897,9 @@ class _MultiSurface(object):
         # Every boundary is checked before anything is added, so an error leaves no
         # surface with a partial sum.
         steps = {entry.name: self._window(entry, time, timestep) for entry in active}
-        humidity = self._surface_humidity(state)
-        fluxes = self._bulk_or_state_fluxes(state, humidity, required=True)
+        q_sat = self._saturation_humidity(state)
+        humidity = self._surface_humidity(state, q_sat=q_sat)
+        fluxes = self._bulk_or_state_fluxes(state, humidity, q_sat, required=True)
         produced = {}
         stepped = []
         calls = {}         # {name: calls of the window it stepped over}, for this call's steps
@@ -800,13 +916,20 @@ class _MultiSurface(object):
                 produced[entry.name] = entry.last or {}
                 continue
             if entry.surface.fluxes == "model":
-                view = self._view(state, entry, None, humidity)
+                view = self._view(state, entry, None, q_sat)
             model_view = self._model_view(view, entry, start, length)
             if entry.forcing_names:
                 model_view.update(self._fed(entry, entry.forcing, self._area_dims))
             produced[entry.name] = entry.last = self._step(state, entry, model_view, length)
             if entry.surface.fluxes == "model":
                 fluxes[entry.name] = self._model_fluxes(state, entry, produced[entry.name])
+                self._accumulate(self._view(state, entry, fluxes[entry.name], humidity), entry)
+            if entry.surface.fluxes == "implicit":
+                # The surface applied the given flux plus its correction: that is what the
+                # atmosphere gets, and what the forcing sum of this call holds.
+                fluxes[entry.name] = self._applied_fluxes(entry, fluxes[entry.name],
+                                                          produced[entry.name])
+                entry.forcing.reset()
                 self._accumulate(self._view(state, entry, fluxes[entry.name], humidity), entry)
             calls[entry.name] = entry.forcing.count
             if entry.upper is not None:
@@ -940,10 +1063,25 @@ class _MultiSurface(object):
 
     # --- steps 1 and 2: humidity and fluxes ----------------------------------------------
 
-    def _surface_humidity(self, state):
+    def _saturation_humidity(self, state):
         with np.errstate(invalid="ignore", over="ignore", divide="ignore"):
             quantity = self._humidity(state)[HUMIDITY]
         return _canonical({HUMIDITY: quantity}, HUMIDITY, self._spec("kg/kg"))
+
+    def _surface_humidity(self, state, q_sat=None):
+        if q_sat is None:
+            q_sat = self._saturation_humidity(state)
+        if not self._mixed_humidity or EVAPORATION_EFFICIENCY not in state:
+            return q_sat
+        beta = _canonical(state, EVAPORATION_EFFICIENCY, self._spec("dimensionless"))
+        if np.all(beta == 1.0):
+            return q_sat
+        # The state's q1 also with air_response=True: the field returned and the views are the
+        # R = 0 scheme's, and the bulk fluxes with R do not use the mix (_bulk_or_state_fluxes).
+        q_air = self._lowest(state, "specific_humidity", "kg/kg")
+        with np.errstate(invalid="ignore", over="ignore"):
+            mixed = beta * q_sat + (1.0 - beta) * q_air
+        return np.where(beta == 1.0, q_sat, np.where(beta == 0.0, q_air, mixed))
 
     def _lowest(self, state, name, units):
         """``name`` on the lowest model level, on the dims of ``area_type``."""
@@ -959,16 +1097,26 @@ class _MultiSurface(object):
                      (lengths[vertical[0]],) + self._area_shape, units)
         return _canonical(state, name, spec)[0]
 
-    def _bulk_or_state_fluxes(self, state, humidity, required):
+    def _bulk_or_state_fluxes(self, state, humidity, q_sat, required):
         """Step 2 for every top ``"bulk"`` and ``"state"`` surface, 0 off its cells. A
         surface under another exchanges nothing with the atmosphere. The bulk formula
-        uses the state's ``surface_temperature``, which is the top owner's."""
+        uses the state's ``surface_temperature``, which is the top owner's.
+
+        ``humidity`` is step 1's surface humidity and ``q_sat`` the saturation humidity it was
+        made from. With ``surface_humidity="evaporation_efficiency"``, beta in the state and the
+        air's response R in use, the evaporation is the series form with beta,
+        ``beta g (q_sat - q1*) / (1 + beta g R)`` (``bulk_fluxes(..., beta=beta)``), and its slope
+        ``L beta g q_sat' / (1 + beta g R)``: the mix beta q_sat + (1 - beta) q1 taken at the
+        air humidity the step ends with, q1 = q1* + R E. At a fixed point it reduces to the R = 0
+        flux beta g (q_sat - q1). Otherwise (R = 0) it is the mix of step 1 with beta = 1, the
+        same flux at R = 0, bit for bit as before R existed."""
         fluxes = {}
         air = None
+        series_beta = self._series_beta(state)
         for entry in self._active():
             if entry.upper is not None:
                 continue
-            if entry.surface.fluxes == "bulk":
+            if entry.surface.fluxes in ("bulk", "implicit"):
                 if air is None:
                     temperature = self._lowest(state, "air_temperature", "degK")
                     air = dict(
@@ -980,12 +1128,46 @@ class _MultiSurface(object):
                         density=lowest_level_air_density(
                             self._lowest(state, "air_pressure", "Pa"), temperature),
                         surface=_canonical(state, TEMPERATURE, self._spec("degK")))
+                    # With air_response, the no-flux T1* and q1*: the lowest layer's values less
+                    # what the flux it last applied added (the density stays the state's).
+                    d_temperature, d_humidity = self._air_increments(state, required)
+                    air["temperature"] = air["temperature"] - d_temperature
+                    air["humidity"] = air["humidity"] - d_humidity
+                drag = dict(state)
+                for component in self._drag_diagnostics:
+                    drag.update(component(drag))
+                if DRAG_COEFFICIENT not in drag:
+                    raise ValueError(
+                        "CoupledSurface: surface {!r} takes the bulk fluxes, which need {}; the "
+                        "state has none and diagnostics=[] makes none".format(
+                            entry.name, DRAG_COEFFICIENT))
                 # Cells off this surface may hold anything (NaN on land): masked below.
+                coefficient = _canonical(drag, DRAG_COEFFICIENT, self._spec("dimensionless"))
+                response = self._response(state, required)
+                if series_beta is None:     # step 1's surface humidity, beta = 1
+                    surface_humidity, beta = humidity, 1.0
+                else:                       # q_sat, beta in series with R
+                    surface_humidity, beta = q_sat, series_beta
                 with np.errstate(invalid="ignore", over="ignore"):
-                    bulk = bulk_fluxes(air["wind"], air["surface"], air["temperature"], humidity,
-                                       air["humidity"], air["density"])
+                    bulk = bulk_fluxes(air["wind"], air["surface"], air["temperature"],
+                                       surface_humidity, air["humidity"], air["density"],
+                                       bulk_coefficient=coefficient, beta=beta,
+                                       air_response=response)
                 values = {SENSIBLE: bulk["sensible_heat_flux"], LATENT: bulk["latent_heat_flux"],
                           EVAPORATION: bulk["evaporation_rate"]}
+                if entry.surface.fluxes == "implicit":
+                    slope = self._saturation_slope(state)
+                    if (series_beta is None and self._mixed_humidity
+                            and EVAPORATION_EFFICIENCY in state):
+                        # R = 0: the given latent flux is g (beta q_sat + (1 - beta) q1 - q1), so
+                        # its slope in T_s carries beta too.
+                        slope = slope * _canonical(state, EVAPORATION_EFFICIENCY,
+                                                   self._spec("dimensionless"))
+                    with np.errstate(invalid="ignore", over="ignore"):
+                        values.update(zip(DERIVATIVES, bulk_flux_derivatives(
+                            air["wind"], air["density"], slope,
+                            bulk_coefficient=coefficient, beta=beta,
+                            air_response=response)))
             elif entry.surface.fluxes == "state":
                 if required:
                     missing = [name for name in TURBULENT_FLUXES if name not in state]
@@ -998,6 +1180,73 @@ class _MultiSurface(object):
                 continue
             fluxes[entry.name] = self._owned_fluxes(entry, values)
         return fluxes
+
+    def _series_beta(self, state):
+        """beta on area_type's dims when the bulk fluxes take it in series with the air's
+        response (``surface_humidity="evaporation_efficiency"``, beta in the state, and R in use:
+        ``air_response=True`` and R in the state), else None."""
+        if not (self._mixed_humidity and EVAPORATION_EFFICIENCY in state
+                and self._air_response and AIR_RESPONSE in state):
+            return None
+        return _canonical(state, EVAPORATION_EFFICIENCY, self._spec("dimensionless"))
+
+    def _response(self, state, required):
+        """R on area_type's dims: the state's ``air_response_resistance_to_surface_flux`` with
+        ``air_response=True`` (0 in ``prime``, which runs before any boundary layer has
+        reported it), else 0.0, the bulk formula with the air held fixed."""
+        if not self._air_response:
+            return 0.0
+        if AIR_RESPONSE not in state:
+            if required:
+                raise ValueError(
+                    "CoupledSurface: air_response=True needs the state's {}, which a boundary "
+                    "layer built with report_air_response=True reports".format(AIR_RESPONSE))
+            return 0.0
+        return _canonical(state, AIR_RESPONSE, self._spec("m^2 s kg^-1"))
+
+    def _air_increments(self, state, required):
+        """``(dT1, dq1)`` on area_type's dims: the boundary layer's
+        ``air_temperature_response_to_surface_flux`` (K) and
+        ``specific_humidity_response_to_surface_flux`` (kg kg^-1), what the flux it last
+        applied added to the lowest layer. 0.0 each without ``air_response=True``, and 0.0
+        when R itself is absent (``prime``, before any boundary layer has run). A state that
+        has R but lacks an increment is refused."""
+        if not self._air_response or AIR_RESPONSE not in state:
+            return 0.0, 0.0
+        missing = [name for name in (AIR_TEMPERATURE_RESPONSE, AIR_HUMIDITY_RESPONSE)
+                   if name not in state]
+        if missing:
+            raise ValueError(
+                "CoupledSurface: air_response=True found {} in the state but not {}; a boundary "
+                "layer built with report_air_response=True reports all three".format(
+                    AIR_RESPONSE, " or ".join(missing)))
+        return (_canonical(state, AIR_TEMPERATURE_RESPONSE, self._spec("degK")),
+                _canonical(state, AIR_HUMIDITY_RESPONSE, self._spec("kg/kg")))
+
+    def _saturation_slope(self, state):
+        """d q_sat / dT at the state's surface temperature, kg kg^-1 K^-1: the centred
+        difference of ``SurfaceSpecificHumidity``."""
+        temperature = _canonical(state, TEMPERATURE, self._spec("degK"))
+        shifted = []
+        for delta in (DQSAT_STEP, -DQSAT_STEP):
+            moved = dict(state)
+            moved[TEMPERATURE] = self._quantity(temperature + delta, TEMPERATURE, "degK")
+            shifted.append(self._saturation_humidity(moved))
+        return (shifted[0] - shifted[1]) / (2.0 * DQSAT_STEP)
+
+    def _applied_fluxes(self, entry, given, fields):
+        """What a ``fluxes="implicit"`` surface applied: its given fluxes plus the corrections
+        it reported (applied minus given, upward positive), with the evaporation of the
+        applied latent flux."""
+        applied = dict(given)
+        for name, correction in zip(TURBULENT_FLUXES, CORRECTIONS):
+            field = fields[correction]
+            applied[name] = given[name] + np.where(entry.mask, _convert(
+                correction, field.array, field.dims, field.units, self._spec("W m^-2")), 0.0)
+        latent_heat, liquid_density = condensate_latent_heat_and_density()
+        applied[EVAPORATION] = given[EVAPORATION] + (
+            applied[LATENT] - given[LATENT]) / (latent_heat * liquid_density)
+        return applied
 
     def _state_fluxes(self, state):
         return {name: (_canonical(state, name, self._spec(units)) if name in state
@@ -1042,6 +1291,9 @@ class _MultiSurface(object):
         if fluxes is not None:
             for name, units in FLUX_UNITS.items():
                 view[name] = self._quantity(fluxes[name], name, units)
+            for name in DERIVATIVES:        # only a fluxes="implicit" surface is given them
+                if name in fluxes:
+                    view[name] = self._quantity(fluxes[name], name, DERIVATIVE_UNITS)
         return view
 
     def _model_view(self, view, entry, start, timestep):
@@ -1347,7 +1599,9 @@ class _MultiSurface(object):
         return _Spec(dims, shape, units)
 
     def _base(self, state, name, spec):
-        return _canonical(state, name, spec) if name in state else np.zeros(spec.shape)
+        if name in state:
+            return _canonical(state, name, spec)
+        return np.full(spec.shape, _FIELD_DEFAULTS.get(name, 0.0))
 
     def _merge_fields(self, state, produced):
         """Every model field on its owner's cells; ``surface_temperature`` always."""
@@ -1362,7 +1616,8 @@ class _MultiSurface(object):
                 if name not in specs:
                     specs[name] = self._target(state, name, field.units, field.dims,
                                                field.array.shape)
-                    merged[name] = self._base(state, name, specs[name])
+                    merged[name] = (np.zeros(specs[name].shape) if name in CORRECTIONS
+                                    else self._base(state, name, specs[name]))
                 spec = specs[name]
                 new = _convert(name, field.array, field.dims, field.units, spec)
                 mask = _mask_for(entry.mask, self._area_dims, spec.dims)

@@ -54,8 +54,7 @@ def column(relative_humidity=1.0, condensation=True, condense_first=False,
     longwave = climt.CorkLongwaveRadiation(optics="correlated_k",
                                            table="earth_low_res_lw")
     surface = climt.SlabSurface()
-    boundary_layer = climt.SimpleBoundaryLayer(surface_fluxes="bulk",
-                                               roughness_length=1e-3)
+    boundary_layer = climt.SimpleBoundaryLayer(surface_fluxes="bulk")
     moist = [boundary_layer]
     if condensation:
         if condense_first:
@@ -66,6 +65,7 @@ def column(relative_humidity=1.0, condensation=True, condense_first=False,
     state = climt.get_default_state(
         [longwave, surface] + steppers,
         grid_state=climt.get_grid(nx=1, ny=1, nz=28))
+    state["surface_roughness_length"].values[:] = 1e-3
     state["ocean_mixed_layer_thickness"].values[:] = slab_depth
     state["downwelling_shortwave_flux_in_air"].values[:] = 0.0
     state["downwelling_shortwave_flux_in_air"].values[0, ...] = SOLAR

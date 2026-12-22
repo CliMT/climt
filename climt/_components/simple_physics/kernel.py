@@ -31,10 +31,6 @@ class SimplePhysicsParams(NamedTuple):
     density_of_liquid_water: float                 # kg m-3
     top_of_boundary_layer: float                   # Pa
     boundary_layer_influence_height: float         # Pa
-    drag_coefficient_heat_fluxes: float
-    base_momentum_drag_coefficient: float
-    wind_dependent_momentum_drag_coefficient: float
-    maximum_momentum_drag_coefficient: float
     # Reference point of the saturation curve e_s = e0 exp[-(L/R_v)(1/T - 1/T0)]
     # (the Fortran's T0 and E0, for water); the condensible's otherwise.
     saturation_reference_temperature: float = 273.16   # K
@@ -62,7 +58,7 @@ _SST_TC = 302.15       # SST for the tropical cyclone test (K)
 # Latitude arrives in degrees; the conversion is not in the Fortran, so it
 # uses the exact float64 pi (as numpy.deg2rad does).
 _DEG_TO_RAD = np.pi / 180.0
-_V20 = 20.0            # wind speed above which Cd = Cm (m s-1)
+_V20 = 20.0            # wind speed above which Cd = Cm (m s-1), shared with drag.py
 _P0 = 100000.0         # reference pressure for potential temperature (Pa)
 _T00 = 288.0           # moist baroclinic wave: mean surface T (K)
 _U0 = 35.0             # moist baroclinic wave: zonal wind constant (m s-1)
@@ -85,7 +81,7 @@ _EPS_FACTOR = float(_f32(0.378))
 _NWORK = 14
 
 
-def _simple_physics_columns(u, v, t, q, p, p_int, ps, ts, qs, lat, dt,
+def _simple_physics_columns(u, v, t, q, p, p_int, ps, ts, qs, lat, c_h, c_m, dt,
                             params, flags):
     nlev, ncol = t.shape
     kb = nlev - 1   # lowest full level, Fortran pver
@@ -95,8 +91,13 @@ def _simple_physics_columns(u, v, t, q, p, p_int, ps, ts, qs, lat, dt,
     v_out = np.empty((nlev, ncol))
     q_out = np.empty((nlev, ncol))
     precip = np.zeros(ncol)
-    sensible_heat_flux = np.zeros(ncol)
-    latent_heat_flux = np.zeros(ncol)
+    wind_sfc = np.zeros(ncol)
+    tsurf_sfc = np.zeros(ncol)
+    t_shf = np.zeros(ncol)
+    qsats_sfc = np.zeros(ncol)
+    q_lhf = np.zeros(ncol)
+    rho_shf = np.zeros(ncol)
+    rho_lhf = np.zeros(ncol)
 
     for i in prange(ncol):
         gravit = params.gravitational_acceleration[i]
@@ -109,10 +110,8 @@ def _simple_physics_columns(u, v, t, q, p, p_int, ps, ts, qs, lat, dt,
         rhow = params.density_of_liquid_water[i]
         pbltop = params.top_of_boundary_layer[i]
         pblconst = params.boundary_layer_influence_height[i]
-        c_flux = params.drag_coefficient_heat_fluxes[i]
-        cd0 = params.base_momentum_drag_coefficient[i]
-        cd1 = params.wind_dependent_momentum_drag_coefficient[i]
-        cm = params.maximum_momentum_drag_coefficient[i]
+        c_flux = c_h[i]
+        cd = c_m[i]
         epsilo = rair / rh2o
         zvir = (rh2o / rair) - 1.0
         t0_sat = params.saturation_reference_temperature[i]
@@ -194,12 +193,7 @@ def _simple_physics_columns(u, v, t, q, p, p_int, ps, ts, qs, lat, dt,
         if flags.surface_fluxes:
             wind = np.sqrt(uc[kb] ** 2 + vc[kb] ** 2)
             ke[ks] = c_flux * wind * za
-            if wind < _V20:
-                cd = cd0 + cd1 * wind
-                km[ks] = cd * wind * za
-            else:
-                cd = cm
-                km[ks] = cm * wind * za
+            km[ks] = cd * wind * za
             for k in range(nlev):
                 if pint[k] >= pbltop:
                     km[k] = km[ks]
@@ -212,10 +206,12 @@ def _simple_physics_columns(u, v, t, q, p, p_int, ps, ts, qs, lat, dt,
             uc[kb] = uc[kb] / (1.0 + cd * wind * dt / za)
             vc[kb] = vc[kb] / (1.0 + cd * wind * dt / za)
 
-            rho = pmid[kb] / (rair * tc[kb])
+            rho_shf[i] = pmid[kb] / (rair * tc[kb])
+            wind_sfc[i] = wind
+            tsurf_sfc[i] = tsurf
+            t_shf[i] = tc[kb]
             temp_flux = c_flux * wind * (tsurf - tc[kb])
-            sensible_heat_flux[i] = rho * cpair * temp_flux
-            dtdt = temp_flux * (rho * gravit) / (pint[ks] - pint[kb])
+            dtdt = temp_flux * (rho_shf[i] * gravit) / (pint[ks] - pint[kb])
             tc[kb] = tc[kb] + dtdt * dt
 
             if flags.use_external_surface_specific_humidity:
@@ -232,10 +228,11 @@ def _simple_physics_columns(u, v, t, q, p, p_int, ps, ts, qs, lat, dt,
                     esats = (_I_A + _I_B * ps[i]) * _I_C * np.exp(
                         _I_D * (tsurf - 273.0) / (_I_E + (tsurf - 273.0)))
                 qsats = epsilo * esats / (ps[i] - _EPS_FACTOR * esats)
-            rho = pmid[kb] / (rair * tc[kb])
+            rho_lhf[i] = pmid[kb] / (rair * tc[kb])
+            qsats_sfc[i] = qsats
+            q_lhf[i] = qc[kb]
             temp_flux = c_flux * wind * (qsats - qc[kb])
-            latent_heat_flux[i] = latvap * rho * temp_flux
-            dqdt = temp_flux * (rho * gravit) / (pint[ks] - pint[kb])
+            dqdt = temp_flux * (rho_lhf[i] * gravit) / (pint[ks] - pint[kb])
             qc[kb] = qc[kb] + dqdt * dt
 
         # Boundary layer: implicit vertical diffusion of u, v, potential
@@ -274,8 +271,8 @@ def _simple_physics_columns(u, v, t, q, p, p_int, ps, ts, qs, lat, dt,
             u_out[r, i] = uc[k]
             v_out[r, i] = vc[k]
 
-    return (t_out, u_out, v_out, q_out, precip, sensible_heat_flux,
-            latent_heat_flux)
+    return (t_out, u_out, v_out, q_out, precip, wind_sfc, tsurf_sfc, t_shf,
+            qsats_sfc, q_lhf, rho_shf, rho_lhf)
 
 
 if HAS_NUMBA:
@@ -288,8 +285,8 @@ else:
     _simple_physics_parallel = _simple_physics_columns
 
 
-def simple_physics_kernel(u, v, t, q, p, p_int, ps, ts, qs, lat, dt, params,
-                          flags):
+def simple_physics_kernel(u, v, t, q, p, p_int, ps, ts, qs, lat, c_h, c_m, dt,
+                          params, flags):
     """Advance one timestep of the simple physics.
 
     Args:
@@ -300,6 +297,8 @@ def simple_physics_kernel(u, v, t, q, p, p_int, ps, ts, qs, lat, dt, params,
         ps, ts, qs, lat: Arrays of shape (ncol,): surface air pressure (Pa),
             surface temperature (K), surface specific humidity (kg kg-1) and
             latitude (degrees_north).
+        c_h, c_m: Arrays of shape (ncol,): surface drag coefficients for heat
+            and momentum (dimensionless).
         dt (float): Timestep (s).
         params (SimplePhysicsParams): Fields are arrays of shape (ncol,);
             see :func:`climt._core.parameters.per_column`.
@@ -308,12 +307,15 @@ def simple_physics_kernel(u, v, t, q, p, p_int, ps, ts, qs, lat, dt, params,
     Level index 0 is nearest the surface (climt's order).
 
     Returns:
-        tuple: ``(t_out, u_out, v_out, q_out, precip, sensible_heat_flux,
-        latent_heat_flux)``, new arrays; the inputs are not modified.
-        ``latent_heat_flux`` is not clipped at zero (the component clips it).
+        tuple: ``(t_out, u_out, v_out, q_out, precip, wind_sfc, tsurf_sfc,
+        t_shf, qsats_sfc, q_lhf, rho_shf, rho_lhf)``, new arrays; the inputs
+        are not modified. The trailing surface arrays carry the pre-diffusion
+        lowest-level values (with ``rho_shf`` evaluated before the sensible-heat
+        update and ``rho_lhf`` after it) so ``SimplePhysics`` computes both
+        heat fluxes through :func:`climt._core.surface_fluxes.bulk_fluxes`.
     """
     if t.shape[1] >= PARALLEL_MIN_COLUMNS:
         return _simple_physics_parallel(u, v, t, q, p, p_int, ps, ts, qs, lat,
-                                        float(dt), params, flags)
+                                        c_h, c_m, float(dt), params, flags)
     return _simple_physics_serial(u, v, t, q, p, p_int, ps, ts, qs, lat,
-                                  float(dt), params, flags)
+                                  c_h, c_m, float(dt), params, flags)

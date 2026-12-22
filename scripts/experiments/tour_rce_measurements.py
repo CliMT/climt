@@ -67,8 +67,7 @@ def column(table, with_boundary_layer=False, with_dry_adjustment=False,
     tendencies = [longwave, surface]
     steppers = []
     if with_boundary_layer:
-        steppers.append(climt.SimpleBoundaryLayer(
-            surface_fluxes="bulk", roughness_length=roughness_length))
+        steppers.append(climt.SimpleBoundaryLayer(surface_fluxes="bulk"))
     if with_dry_adjustment:
         steppers.append(climt.DryConvectiveAdjustment())
     if with_emanuel:
@@ -80,6 +79,8 @@ def column(table, with_boundary_layer=False, with_dry_adjustment=False,
 
     grid = climt.get_grid(nx=1, ny=1, nz=nz)
     state = climt.get_default_state(tendencies + steppers, grid_state=grid)
+    if with_boundary_layer:
+        state["surface_roughness_length"].values[:] = roughness_length
     state["ocean_mixed_layer_thickness"].values[:] = slab_depth
     state["downwelling_shortwave_flux_in_air"].values[:] = 0.0
     state["downwelling_shortwave_flux_in_air"].values[0, ...] = SOLAR

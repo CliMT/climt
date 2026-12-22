@@ -231,6 +231,7 @@ def test_bulk_latent_heat_flux_is_methanes_under_titan(titan):
         surface_specific_humidity=np.array([q_s]),
         air_specific_humidity=np.array([0.5 * q_s]),
         air_density=np.array([rho_a]),
+        bulk_coefficient=0.0011,
         latent_heat=None,
     )
     L_eff = float(out["latent_heat_flux"][0]) / (float(out["evaporation_rate"][0]) * 451.0)

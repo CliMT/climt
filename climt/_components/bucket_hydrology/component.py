@@ -3,6 +3,12 @@ import warnings
 import numpy as np
 from sympl import Stepper, get_constant, initialize_numpy_arrays_with_properties
 from ..._core.condensibles import require_liquid_condensible
+from ..._core.diagnostic_lists import (
+    LIST_SUPPLIED_QUANTITIES,
+    merge_diagnostic_properties,
+    run_diagnostics,
+)
+from ..surface_layer_diagnostics.drag import ConstantDrag
 from ..._core.surface_fluxes import (
     bulk_fluxes,
     lowest_level_air_density,
@@ -18,6 +24,7 @@ class BucketHydrology(Stepper):
     """
 
     input_properties = {
+        "surface_drag_coefficient_for_heat_in_air": {"dims": ["*"], "units": "dimensionless"},
         "downwelling_longwave_flux_in_air": {
             "dims": ["*", "interface_levels"],
             "units": "W m^-2",
@@ -109,6 +116,10 @@ class BucketHydrology(Stepper):
             "dims": ["*"],
             "units": "m s^-1",
         },
+        "surface_evaporation_efficiency": {
+            "dims": ["*"],
+            "units": "dimensionless",
+        },
     }
 
     output_properties = {
@@ -124,11 +135,11 @@ class BucketHydrology(Stepper):
         num_layers=1,
         soil_moisture_max=0.15,
         beta_parameter=0.75,
-        bulk_coefficient=0.0011,
         deep_soil_moisture_max=0.50,
         moisture_diffusion_timescale=None,
         deep_layer_thickness_ratio=10.0,
         deep_drainage_timescale=None,
+        diagnostics=None,
         **kwargs,
     ):
         """
@@ -141,9 +152,6 @@ class BucketHydrology(Stepper):
             The maximum moisture that can be held by the surface_temperature
         beta_parameter:
             A constant value that is used in the beta_factor calculation.
-        bulk_coefficient:
-            The bulk transfer coefficient that is used to calculate
-            maximum evaporation rate and sensible heat flux
         deep_soil_moisture_max:
             The maximum moisture that can be held by the deep soil layer
             (used only when ``num_layers=2``).
@@ -156,6 +164,13 @@ class BucketHydrology(Stepper):
         deep_drainage_timescale:
             Timescale governing drainage out of the deep soil layer (used
             only when ``num_layers=2``).
+        diagnostics:
+            Components that make ``surface_drag_coefficient_for_heat_in_air``,
+            run in order on the input state. ``None`` gives
+            ``[ConstantDrag()]`` (0.0011, the registry default). With ``[]``
+            the drag coefficient is read from the state (for example a
+            boundary layer's). The list's outputs are used and not
+            reported, so the state keeps the boundary layer's drag coefficient.
         """
         # The bucket holds the condensible as liquid.
         require_liquid_condensible("BucketHydrology")
@@ -164,7 +179,6 @@ class BucketHydrology(Stepper):
         self._num_layers = num_layers
         self._smax = soil_moisture_max
         self._g = beta_parameter
-        self._c = bulk_coefficient
         # The condensible's latent heat, the one the atmosphere's moisture
         # budget uses, so the water leaving the soil is the water it receives.
         self._l = get_constant("latent_heat_of_vaporization", "J kg^-1")
@@ -173,6 +187,12 @@ class BucketHydrology(Stepper):
         self._deep_ratio = deep_layer_thickness_ratio
         self._tau_drain = deep_drainage_timescale
         self._warned_no_land = False
+        self._diagnostics = [ConstantDrag()] if diagnostics is None else list(diagnostics)
+        merged_inputs, _ = merge_diagnostic_properties(
+            dict(self.input_properties), self._diagnostics,
+            parent_outputs={**self.diagnostic_properties, **self.output_properties},
+            list_supplied=LIST_SUPPLIED_QUANTITIES, parent_name="BucketHydrology")
+        self.input_properties = merged_inputs
 
         if num_layers == 2:
             # Instance-level overrides so a num_layers=1 instance retains an
@@ -235,6 +255,10 @@ class BucketHydrology(Stepper):
             state["air_pressure"][0], state["air_temperature"][0]
         )
 
+        list_out = run_diagnostics(self._diagnostics, state)
+        source = list_out if "surface_drag_coefficient_for_heat_in_air" in list_out else state
+        drag = np.asarray(source["surface_drag_coefficient_for_heat_in_air"])
+
         precipitation_rate = (
             state["convective_precipitation_rate"]
             + state["stratiform_precipitation_rate"]
@@ -263,6 +287,7 @@ class BucketHydrology(Stepper):
         # sea and land_ice evaporate at the potential rate (beta = 1).
         mask = is_land & (soil_moisture <= self._g * self._smax)
         beta_factor[mask] = soil_moisture[mask] / (self._g * self._smax)
+        diagnostics["surface_evaporation_efficiency"] = beta_factor
 
         # Mass flux beta * rho * C * |v| * (qs - q), kg m^-2 s^-1, reported
         # and budgeted as a liquid-water-equivalent depth rate, m s^-1.
@@ -273,7 +298,7 @@ class BucketHydrology(Stepper):
             state["surface_specific_humidity"],
             state["specific_humidity"][0],
             air_density,
-            bulk_coefficient=self._c,
+            bulk_coefficient=drag,
             latent_heat=self._l,
             beta=beta_factor,
         )

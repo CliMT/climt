@@ -1,4 +1,9 @@
-"""Is the shipped default earth_low_res_lw (linepyline:earth_hifi) race-contaminated?
+"""Historical: this script samples kappa with scripts/spectral/cork/kappa_sampling.py
+(linepyline), deleted in plan Task 8 of the unified spectral builder, when CORK moved
+to the shared line-by-line engine. Check out 62715d76 (the last commit with it) in
+the linepyline env to rerun it.
+
+Is the shipped default earth_low_res_lw (linepyline:earth_hifi) race-contaminated?
 
 The table was built 2026-06-04 with
     generate_cork_tables_linepyline.py --scenario earth_hifi --kind lw
@@ -30,9 +35,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
 sys.path.insert(0, os.path.join(REPO, "scripts"))
 sys.path.insert(0, REPO)
-from cork_table_builder.kappa_sampling import sample_kappa_grid  # noqa: E402
-from cork_table_builder.k_distribution import kappa_to_k_coeffs  # noqa: E402
-from generate_cork_tables_linepyline import SCENARIOS  # noqa: E402
+from spectral.cork.kappa_sampling import sample_kappa_grid  # noqa: E402
+from spectral.cork.k_distribution import kappa_to_k_coeffs  # noqa: E402
+from scripts.spectral.recipe import load  # noqa: E402
 
 SHIPPED = os.path.join(REPO, "climt", "_data", "cork", "correlated_k",
                        "earth_low_res_lw.nc")
@@ -62,7 +67,9 @@ def stats(name, k, ref):
 
 
 def main():
-    cfg = SCENARIOS["earth_hifi"]
+    # The old driver's SCENARIOS["earth_hifi"], now earth_low_res_lw's recipe.
+    cfg = load(os.path.join(REPO, "scripts", "spectral", "recipes", "cork",
+                            "earth_hifi_lw.toml")).scenario()
     with netCDF4.Dataset(SHIPPED) as d:
         ship = np.array(d["k_coefficients"][:])[0]   # (band, gpt, T, P, X, C)
         co2_grid = np.array(d["co2_vmr_grid"][:])

@@ -294,3 +294,218 @@ def test_runs_under_titan(titan):
     diagnostics, new = component(state, timestep=DT)
     for field in list(new.values()) + list(diagnostics.values()):
         assert np.all(np.isfinite(np.asarray(field)))
+
+
+# Base-commit outputs captured before extracting LouisDrag (rtol=1e-12 check).
+_BASE_OUTPUTS = [
+    (
+        "unstable",
+        dict(air_T=250.0, q=0.0, u=10.0, v=0.0, Ts=320.0, qs=0.02),
+        "long_tail",
+        dict(
+            T0=272.1583864771491,
+            T1=250.00917923130967,
+            q0=0.0063473156592307066,
+            u0=7.516045394575275,
+            v0=0.0,
+            sh=971.7473040615002,
+            lh=692.6966671936955,
+            tau_e=0.10843179504620251,
+            tau_n=0.0,
+        ),
+    ),
+    (
+        "unstable",
+        dict(air_T=250.0, q=0.0, u=10.0, v=0.0, Ts=320.0, qs=0.02),
+        "louis1979",
+        dict(
+            T0=272.16971816333717,
+            T1=250.0000005238133,
+            q0=0.006350643958816288,
+            u0=7.514611225614146,
+            v0=0.0,
+            sh=971.5162625351911,
+            lh=692.5277991547949,
+            tau_e=0.1084111047088388,
+            tau_n=0.0,
+        ),
+    ),
+    (
+        "stable",
+        dict(air_T=260.0, q=0.0, u=5.0, v=0.0, Ts=240.0, qs=0.0),
+        "long_tail",
+        dict(
+            T0=259.3195122307735,
+            T1=260.00044950598993,
+            q0=0.0,
+            u0=4.874102792850935,
+            v0=0.0,
+            sh=-29.862576884335557,
+            lh=0.0,
+            tau_e=0.00549580657665518,
+            tau_n=0.0,
+        ),
+    ),
+    (
+        "stable",
+        dict(air_T=260.0, q=0.0, u=5.0, v=0.0, Ts=240.0, qs=0.0),
+        "louis1979",
+        dict(
+            T0=259.74388476127166,
+            T1=260.0000000370566,
+            q0=0.0,
+            u0=4.952905608784685,
+            v0=0.0,
+            sh=-11.223423975820845,
+            lh=0.0,
+            tau_e=0.002054227911979579,
+            tau_n=0.0,
+        ),
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    "backend",
+    ["numpy", pytest.param("jax", marks=pytest.mark.jax)],
+)
+@pytest.mark.parametrize("label, state_kw, stable_function, expected", _BASE_OUTPUTS)
+def test_stable_boundary_layer_cache_unchanged(
+    backend, label, state_kw, stable_function, expected
+):
+    component = climt.StableBoundaryLayer(stable_function=stable_function)
+    state = _set(_state(component), **state_kw)
+    if backend == "jax":
+        jax = pytest.importorskip("jax")
+        jax.config.update("jax_enable_x64", True)
+        import jax.numpy as jnp
+
+        raw = {
+            name: jnp.asarray(np.asarray(state[name]))
+            for name in component.input_properties
+        }
+        diagnostics, new = component.array_call(raw, DT)
+    else:
+        diagnostics, new = component(state, timestep=DT)
+
+    got = {
+        "T0": float(np.asarray(new["air_temperature"]).ravel()[0]),
+        "T1": float(np.asarray(new["air_temperature"]).ravel()[1]),
+        "q0": float(np.asarray(new["specific_humidity"]).ravel()[0]),
+        "u0": float(np.asarray(new["eastward_wind"]).ravel()[0]),
+        "v0": float(np.asarray(new["northward_wind"]).ravel()[0]),
+        "sh": float(np.asarray(diagnostics["surface_upward_sensible_heat_flux"]).ravel()[0]),
+        "lh": float(np.asarray(diagnostics["surface_upward_latent_heat_flux"]).ravel()[0]),
+        "tau_e": float(np.asarray(diagnostics["surface_downward_eastward_stress"]).ravel()[0]),
+        "tau_n": float(np.asarray(diagnostics["surface_downward_northward_stress"]).ravel()[0]),
+    }
+    for key, ref in expected.items():
+        atol = 1e-15 if ref == 0.0 else 0.0
+        assert got[key] == pytest.approx(ref, rel=1e-12, abs=atol), (
+            f"{backend}/{label}/{stable_function}/{key}"
+        )
+
+
+def test_stable_boundary_layer_uses_its_list_drag():
+    from sympl import DiagnosticComponent
+
+    class FixedDrag(DiagnosticComponent):
+        input_properties = {}
+        diagnostic_properties = {
+            "surface_drag_coefficient_for_momentum_in_air": {
+                "dims": ["*"], "units": "dimensionless"},
+            "surface_drag_coefficient_for_heat_in_air": {
+                "dims": ["*"], "units": "dimensionless"},
+        }
+
+        def array_call(self, state):
+            shape = np.asarray(state["surface_temperature"]).shape
+            return {
+                "surface_drag_coefficient_for_momentum_in_air": np.full(shape, 2e-3),
+                "surface_drag_coefficient_for_heat_in_air": np.full(shape, 3e-3),
+            }
+
+    # 1. Default [LouisDrag()] ignores stale drag values already in state.
+    default_bl = climt.StableBoundaryLayer()
+    clean = _set(_state(default_bl))
+    diag_clean, new_clean = default_bl(clean, timestep=DT)
+
+    stale = climt.get_default_state(
+        [climt.StableBoundaryLayer(diagnostics=[])],
+        grid_state=climt.get_grid(nz=30),
+    )
+    _set(stale)
+    stale["surface_roughness_length"] = clean["surface_roughness_length"].copy()
+    stale["surface_drag_coefficient_for_momentum_in_air"].values[...] = 0.99
+    stale["surface_drag_coefficient_for_heat_in_air"].values[...] = 0.99
+    diag_stale, new_stale = default_bl(stale, timestep=DT)
+    for key in new_clean:
+        np.testing.assert_allclose(
+            np.asarray(new_stale[key]), np.asarray(new_clean[key]), rtol=1e-14, atol=0.0
+        )
+    for key in diag_clean:
+        np.testing.assert_allclose(
+            np.asarray(diag_stale[key]), np.asarray(diag_clean[key]), rtol=1e-14, atol=0.0
+        )
+
+    # 2. Custom diagnostics list overrides stale drag values in state.
+    custom_bl = climt.StableBoundaryLayer(diagnostics=[FixedDrag()])
+    assert "surface_drag_coefficient_for_momentum_in_air" not in custom_bl.input_properties
+    assert "surface_drag_coefficient_for_heat_in_air" not in custom_bl.input_properties
+    assert "surface_drag_coefficient_for_momentum_in_air" in custom_bl.diagnostic_properties
+    assert "surface_drag_coefficient_for_heat_in_air" in custom_bl.diagnostic_properties
+    diag_custom, new_custom = custom_bl(stale, timestep=DT)
+    assert _scalar(diag_custom["surface_drag_coefficient_for_momentum_in_air"]) == 2e-3
+    assert _scalar(diag_custom["surface_drag_coefficient_for_heat_in_air"]) == 3e-3
+    assert not np.allclose(np.asarray(new_custom["air_temperature"]), np.asarray(new_clean["air_temperature"]))
+
+
+def test_stable_boundary_layer_empty_diagnostics_reads_state():
+    empty_bl = climt.StableBoundaryLayer(diagnostics=[])
+    assert "surface_drag_coefficient_for_momentum_in_air" in empty_bl.input_properties
+    assert "surface_drag_coefficient_for_heat_in_air" in empty_bl.input_properties
+    assert "surface_roughness_length" not in empty_bl.input_properties
+    assert "surface_drag_coefficient_for_momentum_in_air" not in empty_bl.diagnostic_properties
+    assert "surface_drag_coefficient_for_heat_in_air" not in empty_bl.diagnostic_properties
+
+    default_bl = climt.StableBoundaryLayer()
+    state = _set(_state(default_bl))
+    drag_out = climt.LouisDrag()(state)
+    diag_ref, new_ref = default_bl(state, timestep=DT)
+
+    state_with_drag = _set(_state(empty_bl))
+    state_with_drag["surface_drag_coefficient_for_momentum_in_air"] = (
+        drag_out["surface_drag_coefficient_for_momentum_in_air"]
+    )
+    state_with_drag["surface_drag_coefficient_for_heat_in_air"] = (
+        drag_out["surface_drag_coefficient_for_heat_in_air"]
+    )
+    diag_empty, new_empty = empty_bl(state_with_drag, timestep=DT)
+    for key in new_ref:
+        np.testing.assert_allclose(
+            np.asarray(new_empty[key]), np.asarray(new_ref[key]), rtol=1e-14, atol=0.0
+        )
+    for key in diag_empty:
+        np.testing.assert_allclose(
+            np.asarray(diag_empty[key]), np.asarray(diag_ref[key]), rtol=1e-14, atol=0.0
+        )
+
+
+def test_roughness_length_keyword_removed():
+    with pytest.raises(TypeError):
+        climt.StableBoundaryLayer(roughness_length=1e-3)
+
+
+def test_stable_boundary_layer_params_defaults():
+    from climt._components.stable_boundary_layer.component import StableBoundaryLayerParams
+
+    assert "z0" not in StableBoundaryLayerParams._fields
+    assert StableBoundaryLayerParams._field_defaults == {
+        "b": 9.4,
+        "c_star_m": 7.4,
+        "c_star_h": 5.3,
+        "R": 0.74,
+        "lam": 100.0,
+        "gust": 1.0,
+        "s_min": 1e-3,
+    }

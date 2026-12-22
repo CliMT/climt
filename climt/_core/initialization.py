@@ -902,6 +902,11 @@ default_values = {
         "domain": "atmosphere_interface",
     },
     "surface_specific_humidity": {"value": 0.0, "units": "kg/kg", "domain": "surface"},
+    "surface_evaporation_efficiency": {
+        "value": 1.0,
+        "units": "dimensionless",
+        "domain": "surface",
+    },
     "surface_temperature": {"value": 300.0, "units": "degK", "domain": "surface"},
     "soil_surface_temperature": {"value": 300.0, "units": "degK", "domain": "surface"},
     "surface_geopotential": {"value": 0.0, "units": "m^2 s^-2", "domain": "surface"},
@@ -937,17 +942,17 @@ default_values = {
         "domain": "surface",
     },
     "surface_roughness_length": {
-        "value": 0.0002,
-        "units": "dimensionless",
+        "value": 3.21e-5,
+        "units": "m",
         "domain": "surface",
     },
     "surface_drag_coefficient_for_heat_in_air": {
-        "value": 0.0012,
+        "value": 0.0011,
         "units": "dimensionless",
         "domain": "surface",
     },
     "surface_drag_coefficient_for_momentum_in_air": {
-        "value": 0.0012,
+        "value": 0.0011,
         "units": "dimensionless",
         "domain": "surface",
     },
@@ -967,9 +972,39 @@ default_values = {
         "units": "W m^-2",
         "domain": "surface",
     },
-    "surface_upward_turbulent_heat_flux_derivative": {
+    "surface_upward_sensible_heat_flux_derivative": {
         "value": 0.0,
         "units": "W m^-2 K^-1",
+        "domain": "surface",
+    },
+    "surface_upward_latent_heat_flux_derivative": {
+        "value": 0.0,
+        "units": "W m^-2 K^-1",
+        "domain": "surface",
+    },
+    "surface_upward_sensible_heat_flux_correction": {
+        "value": 0.0,
+        "units": "W m^-2",
+        "domain": "surface",
+    },
+    "surface_upward_latent_heat_flux_correction": {
+        "value": 0.0,
+        "units": "W m^-2",
+        "domain": "surface",
+    },
+    "air_response_resistance_to_surface_flux": {
+        "value": 0.0,
+        "units": "m^2 s kg^-1",
+        "domain": "surface",
+    },
+    "air_temperature_response_to_surface_flux": {
+        "value": 0.0,
+        "units": "K",
+        "domain": "surface",
+    },
+    "specific_humidity_response_to_surface_flux": {
+        "value": 0.0,
+        "units": "kg kg^-1",
         "domain": "surface",
     },
     "surface_downward_eastward_stress": {

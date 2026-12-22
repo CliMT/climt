@@ -40,6 +40,7 @@ def _make_state(planet_name, surface_fluxes, as_jax):
         "surface_air_pressure": xp.asarray(col["surface_air_pressure"]),
         "surface_temperature": xp.asarray(col["surface_temperature"]),
         "surface_specific_humidity": xp.asarray(col["surface_specific_humidity"]),
+        "surface_roughness_length": xp.full((ncol,), 3.21e-5, dtype=np.float64),
     }
     if surface_fluxes == "external":
         state["surface_upward_sensible_heat_flux"] = xp.full(
@@ -116,6 +117,7 @@ def test_neutral_calm_column_has_finite_gradient(stable_function):
             "surface_air_pressure": jnp.asarray(ps),
             "surface_temperature": jnp.asarray(Ts),
             "surface_specific_humidity": jnp.zeros_like(Ts),
+            "surface_roughness_length": jnp.full((2,), 3.21e-5, dtype=jnp.float64),
         }
 
         def loss_for(key):

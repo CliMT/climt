@@ -925,10 +925,10 @@ def test_wind_relaxation_holds_the_wind_up(stepping):
                                            table=PAGE7_GRAY_TABLE,
                                            diffusivity_factor=PAGE7_DIFFUSIVITY)
     surface = climt.SlabSurface()
-    boundary_layer = climt.SimpleBoundaryLayer(surface_fluxes="bulk",
-                                               roughness_length=1e-3)
+    boundary_layer = climt.SimpleBoundaryLayer(surface_fluxes="bulk")
     state = climt.get_default_state([longwave, surface, boundary_layer],
                                     grid_state=get_grid(nx=1, ny=1, nz=28))
+    state["surface_roughness_length"].values[:] = 1e-3
     state["ocean_mixed_layer_thickness"].values[:] = 2.0
     state["downwelling_shortwave_flux_in_air"].values[:] = 0.0
     state["downwelling_shortwave_flux_in_air"].values[0, ...] = SOLAR
@@ -1332,11 +1332,12 @@ def _page8_column(z0=PAGE8_Z0, wind=PAGE8_WIND, slab_depth=2.0, nz=28,
         optics="correlated_k", table=PAGE7_GRAY_TABLE,
         diffusivity_factor=PAGE7_DIFFUSIVITY)
     surface = climt.SlabSurface()
-    steppers = ([climt.SimpleBoundaryLayer(surface_fluxes="bulk",
-                                           roughness_length=z0)]
+    steppers = ([climt.SimpleBoundaryLayer(surface_fluxes="bulk")]
                 if boundary_layer else [])
     state = climt.get_default_state([longwave, surface] + steppers,
                                     grid_state=get_grid(nx=1, ny=1, nz=nz))
+    if boundary_layer:
+        state["surface_roughness_length"].values[:] = z0
     state["ocean_mixed_layer_thickness"].values[:] = slab_depth
     state["downwelling_shortwave_flux_in_air"].values[:] = 0.0
     state["downwelling_shortwave_flux_in_air"].values[0, ...] = SOLAR
@@ -1388,8 +1389,7 @@ def _page8_restart(page8_equilibrium, wind=PAGE8_WIND, z0=PAGE8_Z0,
     state = copy.deepcopy(base)
     longwave, surface = tendencies[:2]
     if z0 != PAGE8_Z0:
-        steppers = [climt.SimpleBoundaryLayer(surface_fluxes="bulk",
-                                              roughness_length=z0)]
+        state["surface_roughness_length"].values[:] = z0
     record = _page8_recorder(stepping_module, _load("budgets"))
     if reset is None:
         here = [longwave, surface,
@@ -1689,12 +1689,12 @@ def _page9_column(surface_relative_humidity=1.0, nz=28, slab_depth=2.0,
                                            table="earth_low_res_lw")
     surface = climt.SlabSurface()
     steppers = [stepping_module.SurfaceHumidity(surface_relative_humidity),
-                climt.SimpleBoundaryLayer(surface_fluxes="bulk",
-                                          roughness_length=PAGE8_Z0)]
+                climt.SimpleBoundaryLayer(surface_fluxes="bulk")]
     if condensation:
         steppers.append(climt.HuangCondensation())
     state = climt.get_default_state([longwave, surface] + steppers,
                                     grid_state=get_grid(nx=1, ny=1, nz=nz))
+    state["surface_roughness_length"].values[:] = PAGE8_Z0
     state["ocean_mixed_layer_thickness"].values[:] = slab_depth
     state["downwelling_shortwave_flux_in_air"].values[:] = 0.0
     state["downwelling_shortwave_flux_in_air"].values[0, ...] = SOLAR
