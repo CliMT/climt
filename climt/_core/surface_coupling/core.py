@@ -92,6 +92,17 @@ def _check_finite_np(name, surface_name, mask, value):
         )
 
 
+def _safe(value, owned, xp):
+    """``value`` with 1.0 where it is not finite and not ``owned``.
+
+    What a surface computes off its cells is discarded, but under JAX the backward pass
+    still goes through it, and 0 times a NaN derivative is NaN. On owned cells a NaN
+    stays. ``owned`` is None for a field without horizontal dims."""
+    if owned is None or value.dtype.kind != "f":
+        return value
+    return xp.where(owned | xp.isfinite(value), value, 1.0)
+
+
 def _copy(value, xp):
     return value.copy() if xp is np else xp.asarray(value)
 
@@ -303,15 +314,22 @@ class SurfaceCoupler(object):
         run on the state, then ``bulk_fluxes`` from the lowest level and the state's
         ``surface_temperature``."""
         bulk = self._bulk
-        air = {name: plan.apply(raw[name], xp=xp) for name, plan in bulk.air_plans.items()}
+        owned = bulk.owned
+        air = {name: _safe(plan.apply(raw[name], xp=xp), owned, xp)
+               for name, plan in bulk.air_plans.items()}
+        humidity = _safe(humidity, owned, xp)
         made = {}
-        for cm, plans, static in bulk.chain:
+        for cm, plans, owned_on, static in bulk.chain:
             inputs = dict(static)
             for name, plan in plans.items():
-                inputs[name] = plan.apply(made[name] if name in made else raw[name], xp=xp)
+                inputs[name] = _safe(
+                    plan.apply(made[name] if name in made else raw[name], xp=xp),
+                    owned_on[name], xp)
             _, diagnostics = cm(inputs, xp=xp)
             made.update(diagnostics)
-        coefficient = bulk.drag_plan.apply(made[_DRAG] if _DRAG in made else raw[_DRAG], xp=xp)
+        coefficient = _safe(
+            bulk.drag_plan.apply(made[_DRAG] if _DRAG in made else raw[_DRAG], xp=xp),
+            owned, xp)
         temperature = air["air_temperature"]
         values = bulk_fluxes(
             lowest_level_wind_speed(air["northward_wind"], air["eastward_wind"], xp=xp),
@@ -410,6 +428,8 @@ class SurfaceCoupler(object):
                 model_raw[model_name] = s.model_input_plans[model_name].apply(
                     raw[state_name], xp=xp)
 
+        model_raw = {name: _safe(value, s.input_masks[name], xp)
+                     for name, value in model_raw.items()}
         if cm.takes_timestep:
             diagnostics, outputs = cm(
                 model_raw, timestep=s.interval_seconds, time=model_time, xp=xp)

@@ -87,10 +87,14 @@ def _check_drag_has_jax_kernel(components):
                     type(component).__name__))
 
 
-def _build_bulk(surface, name, primed_state, lookup_spec, area_dims, area_shape, backend, xp):
+def _build_bulk(surface, name, owned, primed_state, lookup_spec, area_dims, area_shape,
+                backend, xp):
     """The plans of the bulk fluxes: the lowest level, the drag list of
     ``CoupledSurface(diagnostics=)`` and the constants, read here. Returns the
-    ``_Bulk`` and the state fields it reads."""
+    ``_Bulk`` and the state fields it reads. ``owned`` is the union of the bulk
+    surfaces' masks."""
+    from ..._components.coupled_surface import _mask_for
+
     reads = set()
 
     def spec_or_raise(field_name):
@@ -137,6 +141,7 @@ def _build_bulk(surface, name, primed_state, lookup_spec, area_dims, area_shape,
                 dims=list(spec.dims))
         compiled = compile_component(component, example)
         plans = {}
+        owned_on = {}
         static = {}
         for field_name, target in compiled.inputs.items():
             if field_name == _AREA_TYPE:    # strings: fixed at build, the whole grid
@@ -150,7 +155,8 @@ def _build_bulk(surface, name, primed_state, lookup_spec, area_dims, area_shape,
             else:
                 spec = spec_or_raise(field_name)
             plans[field_name] = _plan(field_name, spec, target, backend)
-        chain.append((compiled, plans, static))
+            owned_on[field_name] = _mask_for(owned, area_dims, target.dims)
+        chain.append((compiled, plans, owned_on, static))
         made.update(compiled.diagnostics)
 
     drag_spec = made.get(_DRAG)
@@ -162,6 +168,7 @@ def _build_bulk(surface, name, primed_state, lookup_spec, area_dims, area_shape,
         drag_spec = spec_or_raise(_DRAG)
     latent_heat, liquid_density = condensate_latent_heat_and_density()
     bulk = _Bulk(
+        owned=owned,
         air_plans=air_plans,
         chain=tuple(chain),
         drag_plan=_plan(_DRAG, drag_spec, ArraySpec("dimensionless", area_dims, area_shape),
@@ -301,8 +308,10 @@ def build_coupler(cls, surface, state, timestep_seconds, xp=np, extra_specs=None
                   if e.name in windows and e.surface.fluxes == "bulk"]
     bulk, bulk_reads = None, set()
     if bulk_names:
+        owned = np.any([np.array(e.mask, dtype=bool) for e in surface._entries
+                        if e.name in bulk_names], axis=0)
         bulk, bulk_reads = _build_bulk(
-            surface, bulk_names[0], primed_state, lookup_spec, area_dims, area_shape,
+            surface, bulk_names[0], owned, primed_state, lookup_spec, area_dims, area_shape,
             backend, xp)
 
     # Flux specs: SENSIBLE and LATENT are required at step time for fluxes="state".
@@ -461,13 +470,16 @@ def build_coupler(cls, surface, state, timestep_seconds, xp=np, extra_specs=None
         area_input = None
         for model_name, target_spec in compiled_model.inputs.items():
             state_name = reads_inv[model_name]
+            # None for what the model needs as concrete NumPy (grid coordinates).
+            input_masks[model_name] = (
+                None if state_name in getattr(model, "host_inputs", ())
+                else mask_on(target_spec.dims))
             if model_name in forcing_names:
                 forcing_plans[model_name] = _plan(
                     model_name, ArraySpec(FORCING_UNITS[model_name], area_dims, area_shape),
                     target_spec, backend)
             elif model_name in prescribed:
                 kind, source, units = prescribed[model_name]
-                input_masks[model_name] = mask_on(target_spec.dims)
                 if kind == "array":
                     plan = _plan(model_name, ArraySpec(units, area_dims, area_shape),
                                  target_spec, backend)

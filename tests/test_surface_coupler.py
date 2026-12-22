@@ -1060,7 +1060,8 @@ def test_three_amip_surfaces_match_multisurface(sea, backend):
         xp, rtol = jax.numpy, 1e-10
     with planet_context("earth"):
         _, raw, residuals = _compare_with_multisurface(
-            lambda: _three_surfaces(sea), _three_state, n_steps=26, rtol=rtol, xp=xp)
+            lambda: _three_surfaces(sea), _three_state, n_steps=144 if xp is np else 26,
+            rtol=rtol, xp=xp)
         _assert_three_surfaces_did_something(raw)
         assert abs(residuals[-1]) < 1e-9
 
@@ -1095,8 +1096,9 @@ def test_three_amip_surfaces_jax_column_matches_numba():
 
 
 def test_reported_fluxes_are_the_applied_fluxes():
-    """The heat each surface was forced with over its windows is the heat of the fluxes
-    the coupler returned, and the returned flux on a model surface's cells is its own."""
+    """The returned flux on a model surface's cells is what that model applies when it is
+    called alone, and the sea's heat gain over a window is the radiation less the returned
+    fluxes."""
     from climt._core.surface_coupling import SurfaceCoupler
 
     with planet_context("earth"):
@@ -1104,14 +1106,20 @@ def test_reported_fluxes_are_the_applied_fluxes():
         raw, specs = _extract_raw(_three_state())
         raw.update({k: v.copy() for k, v in coupler.primed.items()})
         carry = coupler.initial_carry()
-        reference = _bucket()
-        finite = 0
+        alone = ((_bucket(), _LAND), (_ice(), _ICE))
+        params = coupler.surfaces[0].model._params
+        heat_capacity = params.sea_water_density * params.sea_water_heat_capacity
+        layers = (("surface_temperature", params.mixed_layer_depth),
+                  ("deep_ocean_temperature", params.deep_layer_depth))
+        start = {name: raw[name].copy() for name, _ in layers}
+        heat, calls, windows = 0.0, 0, 0
         for step in range(18):
             _apply_perturbation_raw(raw, specs, _varying(step))
             before = dict(raw)
             writes, carry = coupler.update(raw, carry, coupler.boundaries(step),
                                            step_index=step)
             raw.update(writes)
+
             state = _three_state()
             for name, value in before.items():
                 if name in state:
@@ -1119,16 +1127,30 @@ def test_reported_fluxes_are_the_applied_fluxes():
             state["surface_specific_humidity"] = sympl.get_backend().create_quantity(
                 writes["surface_specific_humidity"].copy(),
                 name="surface_specific_humidity", units="kg/kg", dims=["lat", "lon"])
-            diagnostics, _ = reference(state, _DT)
-            for name in ("surface_upward_sensible_heat_flux",
-                         "surface_upward_latent_heat_flux", "evaporation_rate"):
+            for model, cells in alone:
+                diagnostics, _ = model(state, _DT)
+                for name in ("surface_upward_sensible_heat_flux",
+                             "surface_upward_latent_heat_flux", "evaporation_rate"):
+                    np.testing.assert_allclose(
+                        writes[name][cells], np.asarray(diagnostics[name].values)[cells],
+                        rtol=1e-12, err_msg="{} at step {}".format(name, step))
+
+            heat = heat + (before["downwelling_shortwave_flux_in_air"][0]
+                           - before["upwelling_shortwave_flux_in_air"][0]
+                           + before["downwelling_longwave_flux_in_air"][0]
+                           - before["upwelling_longwave_flux_in_air"][0]
+                           - writes["surface_upward_sensible_heat_flux"]
+                           - writes["surface_upward_latent_heat_flux"])
+            calls += 1
+            if coupler.boundaries(step)[0]:
+                gain = sum(depth * (raw[name] - start[name]) for name, depth in layers)
                 np.testing.assert_allclose(
-                    writes[name][_LAND], np.asarray(diagnostics[name].values)[_LAND],
-                    rtol=1e-12, err_msg=name)
-            if np.isfinite(writes["interface_residual"]):
-                finite += 1
-                assert abs(writes["interface_residual"]) < 1e-9
-        assert finite > 0
+                    heat_capacity * gain[_SEA] / (calls * _DT.total_seconds()),
+                    heat[_SEA] / calls, rtol=0, atol=1e-7)
+                assert np.all(np.abs(heat[_SEA] / calls) > 1.0)
+                start = {name: raw[name].copy() for name, _ in layers}
+                heat, calls, windows = 0.0, 0, windows + 1
+        assert windows == 3
 
 
 def test_model_fluxes_with_a_longer_interval_raise():
@@ -1253,3 +1275,182 @@ def test_bulk_surface_layer_drag_jax_column_matches_numba():
                 np.asarray(value), numba_model.state[name], rtol=1e-10, atol=1e-8,
                 err_msg=name)
         assert np.all(numba_model.state["surface_upward_latent_heat_flux"] != 0.0)
+
+
+# --- NaN off a surface's cells under JAX gradients -------------------------------------
+
+def _nan_surfaces(diagnostics, sea_fluxes="bulk", land="state"):
+    other = (Surface(_FixedSkin(), where="land", fluxes="state", name="land")
+             if land == "state" else
+             Surface(_bucket(), where="land", fluxes="model", name="land"))
+    return CoupledSurface([
+        Surface(_slab_ocean("earth"), where="sea", fluxes=sea_fluxes, interval=_DT,
+                name="sea"),
+        other,
+    ], diagnostics=diagnostics)
+
+
+def _sea_temperature_and_gradient(surfaces, state, key):
+    """``loss(scale)``: the sum of the sea's ``surface_temperature`` after one step with
+    ``key`` multiplied by ``scale``. Returns the loss, its gradient and the finite
+    difference at 1, and the step's writes."""
+    import jax
+    import jax.numpy as jnp
+    from climt._core.surface_coupling import SurfaceCoupler
+
+    coupler = SurfaceCoupler.build(surfaces, state, _DT.total_seconds(), xp=jnp)
+    raw, _ = _extract_raw(state)
+    raw.update(coupler.primed)
+    inputs = {name: value if value.dtype.kind in "US" else jnp.asarray(value)
+              for name, value in raw.items()}
+
+    def step(scale):
+        scaled = dict(inputs)
+        # Not inputs[key] * scale: its own derivative is NaN where the field is.
+        scaled[key] = inputs[key] + (scale - 1.0) * jnp.nan_to_num(inputs[key])
+        writes, _ = coupler.update(scaled, coupler.initial_carry(xp=jnp),
+                                   coupler.boundaries(0), xp=jnp)
+        return writes
+
+    def loss(scale):
+        return jnp.sum(jnp.where(_WEST, step(scale)["surface_temperature"], 0.0))
+
+    e = 1e-5
+    return (loss(1.0), jax.grad(loss)(1.0), (loss(1.0 + e) - loss(1.0 - e)) / (2.0 * e),
+            step(1.0))
+
+
+def _nan_state(fields, cells):
+    state = _add_land(_bulk_state())
+    _field(state, "surface_drag_coefficient_for_heat_in_air", np.full((_NY, _NX), 0.003),
+           "dimensionless", ("lat", "lon"))
+    for name in fields:
+        state[name].values[..., cells] = np.nan
+    return state
+
+
+_NAN_CASES = {
+    "roughness": (lambda: [climt.SurfaceLayerDrag()], "bulk", "state",
+                  ["surface_roughness_length"], "air_temperature"),
+    "drag": (lambda: [], "bulk", "state",
+             ["surface_drag_coefficient_for_heat_in_air"], "air_temperature"),
+    "temperature": (lambda: None, "bulk", "state",
+                    ["surface_temperature"], "air_temperature"),
+    "model drag": (lambda: [], "bulk", "model",
+                   ["surface_drag_coefficient_for_heat_in_air"], "air_temperature"),
+    "state fluxes, temperature": (
+        lambda: None, "state", "state",
+        ["surface_temperature", "deep_ocean_temperature"], "surface_temperature"),
+    "state fluxes, radiation": (
+        lambda: None, "state", "state",
+        ["surface_temperature", "deep_ocean_temperature"],
+        "downwelling_shortwave_flux_in_air"),
+    "surface pressure": (
+        lambda: None, "bulk", "state",
+        ["surface_temperature"], "surface_air_pressure"),
+}
+
+
+@pytest.mark.jax
+@pytest.mark.parametrize("case", list(_NAN_CASES))
+def test_gradient_with_nan_off_cells(case):
+    jax = pytest.importorskip("jax")
+    jax.config.update("jax_enable_x64", True)
+    diagnostics, sea, land, fields, key = _NAN_CASES[case]
+
+    with planet_context("earth"):
+        value, gradient, difference, _ = _sea_temperature_and_gradient(
+            _nan_surfaces(diagnostics(), sea, land), _nan_state(fields, ~_WEST), key)
+        assert np.isfinite(value)
+        assert abs(difference) > 1e-3
+        np.testing.assert_allclose(gradient, difference, rtol=1e-5)
+
+
+@pytest.mark.parametrize("field", ["surface_drag_coefficient_for_heat_in_air",
+                                   "surface_temperature"])
+def test_nan_on_an_owned_cell_raises(field):
+    with planet_context("earth"):
+        with pytest.raises(ValueError, match="not finite on"):
+            _one_step(_nan_surfaces([]), _nan_state([field], _WEST))
+
+
+@pytest.mark.jax
+@pytest.mark.parametrize("field", ["surface_drag_coefficient_for_heat_in_air",
+                                   "surface_temperature"])
+def test_nan_on_an_owned_cell_reaches_the_output_under_jax(field):
+    jax = pytest.importorskip("jax")
+    jax.config.update("jax_enable_x64", True)
+
+    with planet_context("earth"):
+        *_, writes = _sea_temperature_and_gradient(
+            _nan_surfaces([]), _nan_state([field], _WEST), "air_temperature")
+        for name in ("surface_upward_sensible_heat_flux", "surface_temperature"):
+            assert np.all(np.isnan(np.asarray(writes[name])[_WEST])), name
+
+
+def _one_step(surfaces, state):
+    from climt._core.surface_coupling import SurfaceCoupler
+
+    coupler = SurfaceCoupler.build(surfaces, _nan_state([], _WEST), _DT.total_seconds())
+    raw, _ = _extract_raw(state)
+    for name, value in coupler.primed.items():
+        raw.setdefault(name, value.copy())
+    coupler.update(raw, coupler.initial_carry(), coupler.boundaries(0), step_index=0)
+
+
+@pytest.mark.jax
+def test_parameter_gradient_with_nan_off_cells():
+    """A surface model's parameter is shared by all cells, so one NaN off its cells would
+    make its gradient NaN."""
+    jax = pytest.importorskip("jax")
+    jax.config.update("jax_enable_x64", True)
+    import jax.numpy as jnp
+
+    with planet_context("earth"):
+        model = climt.build_column_model(
+            _nan_state(["surface_temperature", "deep_ocean_temperature"], ~_WEST),
+            timestep=_DT, surface=_nan_surfaces(None, "state"), backend="jax")
+        run = model.run_function(2, outputs=["surface_temperature"])
+
+        def loss(depth):
+            params = dict(model.params)
+            params["CodronOcean"] = dict(params["CodronOcean"], mixed_layer_depth=depth)
+            final = run(model.state, params)[0]
+            return jnp.sum(jnp.where(_WEST, final["surface_temperature"], 0.0))
+
+        depth = model.params["CodronOcean"]["mixed_layer_depth"]
+        e = 1e-3
+        difference = (loss(depth + e) - loss(depth - e)) / (2.0 * e)
+        assert abs(difference) > 1e-9
+        np.testing.assert_allclose(jax.grad(loss)(depth), difference, rtol=1e-4)
+
+
+@pytest.mark.jax
+@pytest.mark.parametrize("field", ["surface_temperature", "soil_layer_thickness"])
+def test_model_surface_gradient_with_nan_off_its_cells(field):
+    """A model surface's inputs are NaN on the sea; the gradient of the land's temperature
+    with respect to a scale of the air temperature, shared by all cells, stays finite."""
+    jax = pytest.importorskip("jax")
+    jax.config.update("jax_enable_x64", True)
+    import jax.numpy as jnp
+    from climt._core.surface_coupling import SurfaceCoupler
+
+    with planet_context("earth"):
+        state = _nan_state([field], _WEST)
+        coupler = SurfaceCoupler.build(_nan_surfaces(None, "state", "model"), state,
+                                       _DT.total_seconds(), xp=jnp)
+        raw, _ = _extract_raw(state)
+        raw.update(coupler.primed)
+        inputs = {name: value if value.dtype.kind in "US" else jnp.asarray(value)
+                  for name, value in raw.items()}
+
+        def loss(scale):
+            scaled = dict(inputs, air_temperature=inputs["air_temperature"] * scale)
+            writes, _ = coupler.update(scaled, coupler.initial_carry(xp=jnp),
+                                       coupler.boundaries(0), xp=jnp)
+            return jnp.sum(jnp.where(~_WEST, writes["surface_temperature"], 0.0))
+
+        e = 1e-5
+        difference = (loss(1.0 + e) - loss(1.0 - e)) / (2.0 * e)
+        assert abs(difference) > 1e-3
+        np.testing.assert_allclose(jax.grad(loss)(1.0), difference, rtol=1e-5)

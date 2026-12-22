@@ -168,7 +168,10 @@ As in `CoupledSurface`, each model runs on the whole grid with `area_type`
 set to `"none"` off its cells, what it writes is kept on its own cells, and
 `interface_residual` is the area-weighted sum over the surfaces. The area
 types and masks are fixed when the model is built. Off a surface's cells its
-inputs may be NaN. Each surface's running sums are in the carry under
+inputs may be NaN. Under JAX the coupler puts a finite value in place of them
+before the formulae and models see them, so that they do not turn gradients into
+NaN; a NaN on a surface's own cells stays. (A NaN you multiply yourself, as in
+a `scale * field` over the whole grid, still has a NaN derivative.) Each surface's running sums are in the carry under
 `carry["surface"]["surfaces"][name]`, and `surface_energy_closure_<name>` is
 reported per surface (NaN for a surface that owns no cell, which is never run).
 
