@@ -143,6 +143,7 @@ def stable_boundary_layer_jax(
     diffuse_dse,
     long_tail,
     liquid_density=None,
+    report_response=False,
 ):
     """Vectorised Louis (1979) boundary-layer step on JAX over ``(nlev, ncol)``."""
     Rd = params.Rd
@@ -236,7 +237,16 @@ def stable_boundary_layer_jax(
     applied_latent = fluxes["latent_heat_flux"]
     east_stress, north_stress = bulk_stress(wind, new_u[0], new_v[0], rho_1, C_m)
 
+    out_response = {}
+    if report_response:
+        gamma = diffuse_profile_jax(
+            jnp.zeros_like(T), p, p_int, rho, K_h, dt, g, zeros_col,
+            jnp.ones_like(Ts),
+        )[0]
+        out_response["air_response"] = gamma * g * dt / dp0
+
     return {
+        **out_response,
         "air_temperature": new_T,
         "specific_humidity": new_q,
         "northward_wind": new_v,

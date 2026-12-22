@@ -992,6 +992,11 @@ default_values = {
         "units": "W m^-2",
         "domain": "surface",
     },
+    "air_response_resistance_to_surface_flux": {
+        "value": 0.0,
+        "units": "m^2 s kg^-1",
+        "domain": "surface",
+    },
     "surface_downward_eastward_stress": {
         "value": 0.0,
         "units": "N m^-2",

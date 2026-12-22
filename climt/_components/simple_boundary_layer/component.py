@@ -152,8 +152,8 @@ def _boundary_layer_kernel(
     eastward_wind, sensible_heat_flux, latent_heat_flux,
     C_m_arr, cond_m_arr, cond_h_arr, z0_arr,
     new_air_temperature, new_specific_humidity, new_northward_wind,
-    new_eastward_wind, boundary_height, geo_0_arr,
-    params, num_cols, timestep, flux_mode, diffuse_dse,
+    new_eastward_wind, boundary_height, geo_0_arr, response_arr,
+    params, num_cols, timestep, flux_mode, diffuse_dse, report_response,
 ):
     Rd = params.Rd
     Cp = params.Cp
@@ -297,7 +297,17 @@ def _boundary_layer_kernel(
 
         geo_0_arr[col] = geopotential_T[0]
 
+        if report_response:
+            # gamma = (M^-1)_00 of the matrix that applied the flux: the lowest
+            # layer's response to a unit source in the lowest row.
+            gamma = _diffuse_profile(
+                np.zeros(n + 1), col_p, col_p_int, col_rho, diff,
+                timestep, g, 0.0, 1.0,
+            )[0]
+            response_arr[col] = gamma * g * timestep / dp0
 
+
+_RESPONSE_NAME = 'air_response_resistance_to_surface_flux'
 _FLUX_MODES = {None: 0, 'bulk': 1, 'external': 2}
 
 
@@ -372,7 +382,7 @@ class SimpleBoundaryLayer(Stepper):
                  reference_pressure=100000,
                  critical_richardson_number=_DEFAULTS['Ric'],
                  diffuse='dry_static_energy',
-                 diagnostics=None, **kwargs):
+                 diagnostics=None, report_air_response=False, **kwargs):
         """
         Args:
             surface_fluxes: how surface fluxes enter the lowest model level.
@@ -415,7 +425,19 @@ class SimpleBoundaryLayer(Stepper):
                 reads both drag coefficients from the model state. Outputs
                 from ``diagnostics`` take precedence over values already in
                 ``state``.
+            report_air_response: report
+                ``air_response_resistance_to_surface_flux`` R (m^2 s kg^-1),
+                the lowest layer's implicit response to a surface flux:
+                a flux change dH (dE) moves the lowest-layer temperature
+                (humidity) by R dH / Cp (R dE). Needs
+                ``surface_fluxes='external'``. Default False.
         """
+        if report_air_response and surface_fluxes != 'external':
+            raise ValueError(
+                "report_air_response=True needs surface_fluxes='external', "
+                "got %r" % (surface_fluxes,)
+            )
+        self._report_air_response = bool(report_air_response)
         if diffuse not in ('temperature', 'dry_static_energy'):
             raise ValueError(
                 "diffuse must be 'temperature' or 'dry_static_energy', got %r"
@@ -459,6 +481,11 @@ class SimpleBoundaryLayer(Stepper):
             }
             own_inputs['surface_upward_latent_heat_flux'] = {
                 'dims': ['*'], 'units': 'W m^-2',
+            }
+
+        if self._report_air_response:
+            own_diagnostics[_RESPONSE_NAME] = {
+                'dims': ['*'], 'units': 'm^2 s kg^-1',
             }
 
         if diagnostics is None:
@@ -558,6 +585,7 @@ class SimpleBoundaryLayer(Stepper):
         cond_m = bulk_conductance(rho_s, c_m, wind_0)
         cond_h = bulk_conductance(rho_s, c_h, wind_0)
         geo_0 = np.zeros(num_cols)
+        response = np.zeros(num_cols)
 
         _boundary_layer_kernel(
             state['air_temperature'],
@@ -581,6 +609,7 @@ class SimpleBoundaryLayer(Stepper):
             new_state['eastward_wind'],
             diagnostics['boundary_layer_height'],
             geo_0,
+            response,
             params,
             num_cols,
             # A plain float, not the unyt_quantity UnytTimeDelta.total_seconds()
@@ -591,7 +620,10 @@ class SimpleBoundaryLayer(Stepper):
             float(timestep.total_seconds()),
             self._flux_mode,
             self._diffuse_dse,
+            self._report_air_response,
         )
+        if self._report_air_response:
+            diagnostics[_RESPONSE_NAME][:] = response
 
         if self._flux_mode == 1:
             fluxes = bulk_fluxes(

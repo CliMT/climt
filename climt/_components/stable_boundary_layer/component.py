@@ -12,7 +12,11 @@ from ..._core.diagnostic_lists import (
 )
 from ..._core.jax_support import is_jax_array, require_x64
 from ..._core.surface_fluxes import bulk_conductance, bulk_fluxes, bulk_stress
-from ..simple_boundary_layer.component import _FLUX_MODES, _diffuse_profile
+from ..simple_boundary_layer.component import (
+    _FLUX_MODES,
+    _RESPONSE_NAME,
+    _diffuse_profile,
+)
 from .drag import LouisDrag
 from .stability import (
     _STABLE_FUNCTIONS,
@@ -66,8 +70,9 @@ def _stable_boundary_layer_kernel(
     surface_pressure, specific_humidity, surface_humidity, northward_wind,
     eastward_wind, sensible_heat_flux, latent_heat_flux, cond_m_arr, cond_h_arr,
     new_air_temperature, new_specific_humidity, new_northward_wind,
-    new_eastward_wind, geo_0_arr,
+    new_eastward_wind, geo_0_arr, response_arr,
     params, num_cols, timestep, flux_mode, diffuse_dse, long_tail,
+    report_response,
 ):
     Rd = params.Rd
     Cp = params.Cp
@@ -159,6 +164,12 @@ def _stable_boundary_layer_kernel(
 
         geo_0_arr[col] = geopotential_T[0]
 
+        if report_response:
+            gamma = _diffuse_profile(
+                np.zeros(nlev), p, p_int, rho, K_h, timestep, g, 0.0, 1.0,
+            )[0]
+            response_arr[col] = gamma * g * timestep / dp0
+
 
 class StableBoundaryLayer(Stepper):
     """A boundary layer that stays coupled to the surface under strong stability.
@@ -231,6 +242,7 @@ class StableBoundaryLayer(Stepper):
         stable_function='long_tail',
         diffuse='dry_static_energy',
         diagnostics=None,
+        report_air_response=False,
         **kwargs,
     ):
         """
@@ -259,6 +271,10 @@ class StableBoundaryLayer(Stepper):
                 diagnostics). ``None`` defaults to ``[LouisDrag(...)]`` built
                 with this component's constants. ``[]`` reads both drag
                 coefficients from the model state.
+            report_air_response: report
+                ``air_response_resistance_to_surface_flux`` R (m^2 s kg^-1),
+                as in ``SimpleBoundaryLayer``. Needs
+                ``surface_fluxes='external'``. Default False.
         """
         if surface_fluxes not in _FLUX_MODES:
             raise ValueError(
@@ -276,6 +292,11 @@ class StableBoundaryLayer(Stepper):
             raise ValueError(
                 "diffuse must be 'temperature' or 'dry_static_energy', got %r"
                 % (diffuse,))
+        if report_air_response and surface_fluxes != 'external':
+            raise ValueError(
+                "report_air_response=True needs surface_fluxes='external', "
+                "got %r" % (surface_fluxes,))
+        self._report_air_response = bool(report_air_response)
         self._surface_fluxes = surface_fluxes
         self._flux_mode = _FLUX_MODES[surface_fluxes]
         self._long_tail = stable_function == 'long_tail'
@@ -298,6 +319,10 @@ class StableBoundaryLayer(Stepper):
             for name in ('surface_upward_sensible_heat_flux',
                          'surface_upward_latent_heat_flux'):
                 own_inputs[name] = {'dims': ['*'], 'units': 'W m^-2'}
+
+        if self._report_air_response:
+            own_diagnostics[_RESPONSE_NAME] = {
+                'dims': ['*'], 'units': 'm^2 s kg^-1'}
 
         self._has_default_drag = diagnostics is None
         if diagnostics is None:
@@ -436,6 +461,7 @@ class StableBoundaryLayer(Stepper):
         cond_m = bulk_conductance(rho_1, c_m, wind)
         cond_h = bulk_conductance(rho_1, c_h, wind)
         geo_0 = np.zeros(num_cols)
+        response = np.zeros(num_cols)
 
         _stable_boundary_layer_kernel(
             state['air_temperature'], state['surface_temperature'],
@@ -445,12 +471,15 @@ class StableBoundaryLayer(Stepper):
             state['eastward_wind'], sensible, latent, cond_m, cond_h,
             new_state['air_temperature'], new_state['specific_humidity'],
             new_state['northward_wind'], new_state['eastward_wind'], geo_0,
-            self._params, num_cols,
+            response, self._params, num_cols,
             # A plain float: Pyodide has no numba, and a unyt quantity would
             # carry seconds into the solver's dimensionless diagonal.
             float(timestep.total_seconds()),
             self._flux_mode, self._diffuse_dse, self._long_tail,
+            self._report_air_response,
         )
+        if self._report_air_response:
+            diagnostics[_RESPONSE_NAME][:] = response
         if self._flux_mode == 1:
             fluxes = bulk_fluxes(
                 wind_speed=wind,
@@ -528,6 +557,7 @@ class StableBoundaryLayer(Stepper):
             self._diffuse_dse,
             self._long_tail,
             liquid_density=self._rho_l,
+            report_response=self._report_air_response,
         )
 
         new_state = {
@@ -549,6 +579,8 @@ class StableBoundaryLayer(Stepper):
             diagnostics['surface_upward_latent_heat_flux'] = (
                 res['surface_upward_latent_heat_flux'].reshape(col_shape)
             )
+        if self._report_air_response:
+            diagnostics[_RESPONSE_NAME] = res['air_response'].reshape(col_shape)
         for name in self._exposed_diagnostics:
             diagnostics[name] = jnp.asarray(list_out[name]).reshape(col_shape)
         return diagnostics, new_state
