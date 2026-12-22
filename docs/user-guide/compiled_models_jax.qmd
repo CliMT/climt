@@ -118,7 +118,8 @@ The following components implement JAX `array_call` paths:
 - `CodronOcean` (used as the `surface` model);
 - `SurfaceSpecificHumidity` (called internally by `RawSurface`, and also
   usable directly);
-- `SurfaceLayerDiagnostics`.
+- `SurfaceLayerDiagnostics`;
+- `LagrangianPressureTendency` (the vertical velocity omega `SimCloud` reads).
 
 Custom components whose `array_call` traces cleanly under JAX can also be
 passed.

@@ -191,9 +191,13 @@ class EmanuelConvectionPython(ImplicitTendencyComponent):
         "northward_wind": {"units": "m s^-2"},
     }
 
-    def __init__(self, detrain_condensate=False, condensate_heat_capacity=None, **kwargs):
+    def __init__(self, detrain_condensate=False, condensate_heat_capacity=None,
+                 minimum_convecting_layer=1, **kwargs):
         """
         Args:
+            minimum_convecting_layer (int): the lowest layer (counted from 1 at
+                the bottom) from which a convecting parcel may originate, as in
+                ``EmanuelConvection``.
             condensate_heat_capacity (float or None): the heat capacity (J/kg/K)
                 Emanuel's energetics give the condensate. None: Emanuel's 2500
                 for water (between liquid water's 4186 and ice's 2108, for
@@ -201,7 +205,7 @@ class EmanuelConvectionPython(ImplicitTendencyComponent):
                 capacity for any other condensible.
         """
         self.IPBL = 0
-        self.MINORIG = 1
+        self.MINORIG = minimum_convecting_layer
         self.ELCRIT = 0.0011
         self.TLCRIT = -55.0
         self.ENTP = 1.5

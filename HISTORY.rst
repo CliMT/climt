@@ -5,6 +5,9 @@ History
 Unreleased
 ----------
 
+* **Added** — ``EmanuelConvectionPython(minimum_convecting_layer=1)``, as
+  ``EmanuelConvection`` has it. ``LagrangianPressureTendency`` has a JAX path
+  (``has_jax_kernel``), so it can go into a compiled model.
 * **Removed** — Python 3.10. climt and climt-fortran need Python 3.11 or newer, as the
   JAX path (``jax>=0.10.1``) already did.
 * **Changed** — The CORK TRAPPIST-1e (Hab1, Hab2), Mars and Titan tables are rebuilt from
