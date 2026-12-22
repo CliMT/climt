@@ -307,8 +307,14 @@ GA9_THICK_BANDS = {("liquid", "shortwave"): (4, 5),
 # Largest differences found: relative for k (mass extinction; absorption in
 # the longwave), absolute for ssa and g. Droplets 3-30 um, ice DE 10-170 um.
 # The GA9 ice fits lie up to 11 % below the monochromatic data they stand for
-# at DE near 70 um, whatever the average, and in the 1-400 cm-1 band (where the
-# ice data peak sharply near 45 um) at half of it for small crystals.
+# at DE near 70 um, whatever the average. In the 1-400 cm-1 band GA9's ice
+# absorption is half the data's for small crystals. Anomalous diffraction with
+# SOCRATES's refract_ice (Warren) gives 46, 37, 24, 19 m2 kg-1 at DE 13, 22,
+# 48, 71 um; the data give 59, 45, 24, 17 and the GA9 fit 29, 24, 16, 13.
+# Extinction agrees (1.03x at 13 um), so GA9's absorption share is low. Thin or
+# thick averaging (thick: still 1.76x), density and size bins do not explain
+# it; why is not established. At DE 32 um and 5 g m-2 the band emissivity is
+# 0.25 with the data and 0.15 with GA9.
 GA9_BOUNDS = {
     ("liquid", "shortwave"): {"k": 0.035, "ssa": 0.03, "g": 0.021},
     ("liquid", "longwave"): {"k": 0.11},
