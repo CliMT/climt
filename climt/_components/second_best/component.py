@@ -21,6 +21,7 @@ from ..surface_layer_diagnostics import SurfaceLayerDrag
 from .kernels import _best_subsurface_step, evaporation_efficiency
 
 _KNOWN_SOIL_TYPE = "clay"   # stands in for the soil_type of cells SecondBEST does not own
+AIR_RESPONSE = "air_response_resistance_to_surface_flux"
 DQSAT_STEP = 0.01   # K, half-width of the centred difference of the saturation humidity
 
 _OWN_INPUT_PROPERTIES = {
@@ -78,6 +79,14 @@ class SecondBEST(Stepper):
     Any required drag or soil field not produced by ``diagnostics`` is read
     from the model state.
 
+    With ``air_response=True`` (needs ``implicit_surface_flux=True``) the state's
+    ``air_response_resistance_to_surface_flux`` R, reported by a boundary layer built with
+    ``report_air_response=True``, enters the fluxes and their derivatives of the skin solve
+    as a resistance in series (``bulk_fluxes(..., air_response=R)``): the skin is implicit
+    in the air's response too. beta is computed as before (from the potential evaporation
+    without R), so no water comes from a dry soil whatever R. False (the default): R is not
+    an input.
+
     Inside ``CoupledSurface`` the wrapper keeps the state's ``surface_evaporation_efficiency``
     (1.0 by default) on cells SecondBEST does not own.
 
@@ -99,7 +108,7 @@ class SecondBEST(Stepper):
     }
 
     def __init__(self, diagnostics=None, minimum_wind_speed=1.0,
-                 implicit_surface_flux=True, **kwargs):
+                 implicit_surface_flux=True, air_response=False, **kwargs):
         require_liquid_condensible("SecondBEST")
         self._saturation_params = SimCloud().params
         self._min_wind = float(minimum_wind_speed)
@@ -107,6 +116,13 @@ class SecondBEST(Stepper):
         # the old surface temperature, drag and wetness held for the step); the fluxes
         # reported are the ones applied, so the atmosphere gets exactly what the soil got.
         self._implicit = bool(implicit_surface_flux)
+        # The air's implicit response R (air_response_resistance_to_surface_flux), read from
+        # the state: a resistance in series in the fluxes and their derivatives.
+        self._air_response = bool(air_response)
+        if self._air_response and not self._implicit:
+            raise ValueError(
+                "SecondBEST: air_response=True needs implicit_surface_flux=True; the response "
+                "enters the flux the implicit skin solve applies")
         if diagnostics is None:
             self._diagnostics = [
                 SoilProperties(),
@@ -121,6 +137,9 @@ class SecondBEST(Stepper):
             list_supplied=LIST_SUPPLIED_QUANTITIES,
             parent_name="SecondBEST",
         )
+        if self._air_response:
+            merged_inputs = {**merged_inputs, AIR_RESPONSE: {
+                "dims": ["*"], "units": "m^2 s kg^-1"}}
         self.input_properties = merged_inputs
         self._exposed_diagnostics = exposed_diags
         self.diagnostic_properties = {
@@ -246,10 +265,13 @@ class SecondBEST(Stepper):
         soil_T = np.asarray(state["soil_temperature"], dtype=np.float64)[:, land_mask]
         soil_Xw = np.asarray(state["soil_liquid_water_content"], dtype=np.float64)[:, land_mask]
         soil_Xi = np.asarray(state["soil_ice_content"], dtype=np.float64)[:, land_mask]
+        response = (np.asarray(state[AIR_RESPONSE], dtype=np.float64)[land_mask]
+                    if self._air_response else 0.0)
         bulk = bulk_fluxes(
             wind, T_surf, T_air, q_sat, q_air, rho,
             bulk_coefficient=C_Dh, latent_heat=Lv, beta=beta,
             heat_capacity=self._cp, liquid_density=self._rho_liquid,
+            air_response=response,
         )
         shf = np.asarray(bulk["sensible_heat_flux"], dtype=np.float64)
         lhf = np.asarray(bulk["latent_heat_flux"], dtype=np.float64)
@@ -258,7 +280,7 @@ class SecondBEST(Stepper):
             d_sensible, d_latent = bulk_flux_derivatives(
                 wind, rho, dq_sat,
                 bulk_coefficient=C_Dh, latent_heat=Lv, beta=beta,
-                heat_capacity=self._cp,
+                heat_capacity=self._cp, air_response=response,
             )
             d_total = d_sensible + d_latent
         else:

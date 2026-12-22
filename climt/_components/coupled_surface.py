@@ -134,6 +134,13 @@ class CoupledSurface(object):
     bulk fluxes) and ``surface_humidity``: ``"saturation"`` (default) returns
     ``surface_specific_humidity`` as ``q_sat``; ``"evaporation_efficiency"`` returns
     ``β q_sat + (1 - β) q_1``, with β ``surface_evaporation_efficiency`` from the state.
+    ``air_response=True`` makes the bulk fluxes (``fluxes="bulk"`` and ``"implicit"``)
+    use the state's ``air_response_resistance_to_surface_flux`` R, reported by a boundary
+    layer built with ``report_air_response=True``, as a resistance in series; the default
+    holds the air fixed. ``Surface(..., fluxes="implicit")`` gives a surface that solves
+    with a given flux (``SeaIce``, ``LandIce``, ``ThicknessDistributionSeaIce`` with
+    ``implicit_surface_flux=True``) the flux and its slopes in the surface temperature,
+    and returns the flux it applied.
     The rest of this docstring is about the one-surface form.
 
     ``state.update(ocean(state))``, called once per atmosphere step after
