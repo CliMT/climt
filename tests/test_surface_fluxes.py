@@ -290,3 +290,93 @@ def test_list_components_make_no_registry_lookups_in_array_call(
         comp(state, timedelta(minutes=10))
     else:
         comp(state)
+
+
+# --- the air's implicit response R, a resistance in series -----------------------------------
+
+_AIR = dict(
+    wind_speed=np.array([2.0, 5.0, 9.0]),
+    surface_temperature=np.array([300.0, 290.0, 285.0]),
+    air_temperature=np.array([295.0, 291.0, 280.0]),
+    surface_specific_humidity=np.array([0.02, 0.012, 0.008]),
+    air_specific_humidity=np.array([0.01, 0.013, 0.002]),
+    air_density=np.array([1.2, 1.25, 1.3]),
+    bulk_coefficient=np.array([0.0011, 0.0015, 0.002]),
+)
+
+
+def test_air_response_zero_is_bit_for_bit():
+    """``air_response=0`` (the default, as a float, an int or an array) is today's result."""
+    base = bulk_fluxes(**_AIR, beta=0.6)
+    d_base = bulk_flux_derivatives(
+        _AIR["wind_speed"], _AIR["air_density"], np.array([6e-4, 5e-4, 4e-4]),
+        _AIR["bulk_coefficient"], beta=0.6)
+    for zero in (0.0, 0, np.zeros(3)):
+        got = bulk_fluxes(**_AIR, beta=0.6, air_response=zero)
+        for name in base:
+            np.testing.assert_array_equal(got[name], base[name])
+        d_got = bulk_flux_derivatives(
+            _AIR["wind_speed"], _AIR["air_density"], np.array([6e-4, 5e-4, 4e-4]),
+            _AIR["bulk_coefficient"], beta=0.6, air_response=zero)
+        for a, b in zip(d_got, d_base):
+            np.testing.assert_array_equal(a, b)
+
+
+@pytest.mark.parametrize("beta", [1.0, 0.4])
+def test_series_resistance(beta):
+    """H = cp g (Ts - T1)/(1 + gR), E = beta g (q_sat - q1)/(1 + beta g R), g = rho C U; the
+    same as solving the bulk formula together with T1' = T1 + R H / cp, q1' = q1 + R E."""
+    cp = _cp()
+    rng = np.random.default_rng(3)
+    resistance = rng.uniform(0.0, 0.02, 3)       # m^2 s kg^-1
+    out = bulk_fluxes(**_AIR, beta=beta, air_response=resistance)
+    g = _AIR["air_density"] * _AIR["bulk_coefficient"] * _AIR["wind_speed"]
+    ts, t1 = _AIR["surface_temperature"], _AIR["air_temperature"]
+    qs, q1 = _AIR["surface_specific_humidity"], _AIR["air_specific_humidity"]
+    np.testing.assert_allclose(out["sensible_heat_flux"],
+                               cp * g * (ts - t1) / (1 + g * resistance), rtol=1e-12)
+    np.testing.assert_allclose(out["evaporative_mass_flux"],
+                               beta * g * (qs - q1) / (1 + beta * g * resistance), rtol=1e-12)
+    for i in range(3):
+        # unknowns (H/cp, E): H/cp = g (Ts - T1 - R H/cp), E = beta g (qs - q1 - R E)
+        h_over_cp = np.linalg.solve(np.array([[1 + g[i] * resistance[i]]]),
+                                    np.array([g[i] * (ts[i] - t1[i])]))[0]
+        evap = np.linalg.solve(np.array([[1 + beta * g[i] * resistance[i]]]),
+                               np.array([beta * g[i] * (qs[i] - q1[i])]))[0]
+        np.testing.assert_allclose(out["sensible_heat_flux"][i], cp * h_over_cp, rtol=1e-12)
+        np.testing.assert_allclose(out["evaporative_mass_flux"][i], evap, rtol=1e-12)
+    latent_heat = get_constant("latent_heat_of_condensation", "J kg^-1")
+    np.testing.assert_allclose(out["latent_heat_flux"], latent_heat * out["evaporative_mass_flux"],
+                               rtol=1e-12)
+
+
+def test_dry_surface_evaporates_nothing_whatever_the_response():
+    """beta -> 0 gives E -> 0 for any R (no water from a dry surface)."""
+    resistance = np.array([0.0, 0.01, 1.0])
+    out = bulk_fluxes(**_AIR, beta=0.0, air_response=resistance)
+    np.testing.assert_array_equal(out["evaporative_mass_flux"], 0.0)
+    np.testing.assert_array_equal(out["latent_heat_flux"], 0.0)
+
+
+def test_derivatives_with_response_match_finite_difference():
+    resistance = np.array([0.004, 0.01, 0.02])
+    slope = np.array([6e-4, 5e-4, 4e-4])            # d q_sat / dT, kg kg^-1 K^-1
+    beta = 0.7
+    d_sensible, d_latent = bulk_flux_derivatives(
+        _AIR["wind_speed"], _AIR["air_density"], slope, _AIR["bulk_coefficient"],
+        beta=beta, air_response=resistance)
+
+    def fluxes(delta):
+        args = dict(_AIR)
+        args["surface_temperature"] = _AIR["surface_temperature"] + delta
+        args["surface_specific_humidity"] = _AIR["surface_specific_humidity"] + slope * delta
+        return bulk_fluxes(**args, beta=beta, air_response=resistance)
+
+    step = 1e-3
+    up, down = fluxes(step), fluxes(-step)
+    for derivative, name in ((d_sensible, "sensible_heat_flux"), (d_latent, "latent_heat_flux")):
+        np.testing.assert_allclose(derivative, (up[name] - down[name]) / (2 * step), rtol=1e-6)
+    # R > 0 weakens the response to the surface temperature
+    plain = bulk_flux_derivatives(_AIR["wind_speed"], _AIR["air_density"], slope,
+                                  _AIR["bulk_coefficient"], beta=beta)
+    assert np.all(d_sensible < plain[0]) and np.all(d_latent < plain[1])

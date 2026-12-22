@@ -65,10 +65,17 @@ def bulk_stress(wind_speed, eastward_wind, northward_wind,
     return conductance * eastward_wind, conductance * northward_wind
 
 
+def _is_zero(air_response):
+    """True for the default R, a Python or NumPy scalar 0: nothing is divided then. An
+    array (or a traced JAX value) is always used, and R = 0 in it divides by exactly 1."""
+    return isinstance(air_response, (int, float, np.integer, np.floating)) and air_response == 0
+
+
 def bulk_fluxes(wind_speed, surface_temperature, air_temperature,
                 surface_specific_humidity, air_specific_humidity,
                 air_density, bulk_coefficient, latent_heat=None,
-                beta=1.0, heat_capacity=None, liquid_density=None):
+                beta=1.0, heat_capacity=None, liquid_density=None,
+                air_response=0.0):
     """Bulk sensible/latent heat fluxes and evaporation.
 
     Returns a dict with ``sensible_heat_flux`` and ``latent_heat_flux``
@@ -81,6 +88,15 @@ def bulk_fluxes(wind_speed, surface_temperature, air_temperature,
     ``liquid_density=None`` uses ``density_of_liquid_water`` for water and
     the active condensible's liquid density otherwise. Passing all three
     avoids any registry lookup at call time.
+
+    ``air_response`` is R, the lowest model level's implicit response to a
+    surface flux (m^2 s kg^-1, scalar or array, NumPy or JAX;
+    ``air_response_resistance_to_surface_flux``). It is a resistance in series
+    with the aerodynamic one: with g = rho C U, the sensible flux becomes
+    ``cp g (Ts - T1) / (1 + g R)`` and the evaporation
+    ``beta g (q_s - q1) / (1 + beta g R)``. The default 0.0 is the bulk formula
+    with the air held fixed, and takes exactly the same floating-point steps as
+    before R existed.
     """
     cc = None
     if latent_heat is None or liquid_density is None:
@@ -108,6 +124,10 @@ def bulk_fluxes(wind_speed, surface_temperature, air_temperature,
         * (surface_specific_humidity - air_specific_humidity)
     )
     evaporative_mass_flux = beta * potential_evaporation
+    if not _is_zero(air_response):
+        evaporative_mass_flux = evaporative_mass_flux / (
+            1.0 + beta * bulk_conductance(air_density, bulk_coefficient, wind_speed)
+            * air_response)
     evaporation_rate = evaporative_mass_flux / liquid_density
     latent = latent_heat * evaporative_mass_flux
     sensible = (
@@ -117,6 +137,9 @@ def bulk_fluxes(wind_speed, surface_temperature, air_temperature,
         * wind_speed
         * (surface_temperature - air_temperature)
     )
+    if not _is_zero(air_response):
+        sensible = sensible / (
+            1.0 + bulk_conductance(air_density, bulk_coefficient, wind_speed) * air_response)
     return {
         "sensible_heat_flux": sensible,
         "latent_heat_flux": latent,
@@ -127,7 +150,7 @@ def bulk_fluxes(wind_speed, surface_temperature, air_temperature,
 
 def bulk_flux_derivatives(wind_speed, air_density, saturation_humidity_derivative,
                           bulk_coefficient, latent_heat=None, beta=1.0,
-                          heat_capacity=None):
+                          heat_capacity=None, air_response=0.0):
     """d/d(surface temperature) of ``bulk_fluxes``' sensible and latent heat fluxes.
 
     Same arguments and defaults as ``bulk_fluxes``, with
@@ -136,7 +159,8 @@ def bulk_flux_derivatives(wind_speed, air_density, saturation_humidity_derivativ
     temperature). Returns ``(d sensible/dT, d latent/dT)`` in W m^-2 K^-1: the
     bulk formula is linear in the surface temperature and in the surface
     humidity, so these are exact for the sensible flux and first order for the
-    latent one.
+    latent one. ``air_response`` is R as in ``bulk_fluxes``: with g = rho C U the
+    derivatives are ``cp g / (1 + g R)`` and ``L beta g (dq_s/dT) / (1 + beta g R)``.
     """
     if latent_heat is None:
         cc = get_condensible_constants()
@@ -152,4 +176,9 @@ def bulk_flux_derivatives(wind_speed, air_density, saturation_humidity_derivativ
         else heat_capacity
     )
     exchange = bulk_conductance(air_density, bulk_coefficient, wind_speed)
-    return exchange * cp, latent_heat * beta * exchange * saturation_humidity_derivative
+    sensible = exchange * cp
+    latent = latent_heat * beta * exchange * saturation_humidity_derivative
+    if not _is_zero(air_response):
+        sensible = sensible / (1.0 + exchange * air_response)
+        latent = latent / (1.0 + beta * exchange * air_response)
+    return sensible, latent
