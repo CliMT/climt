@@ -41,8 +41,10 @@ SOIL_MOISTURE_MAX = 0.15     # m, BucketHydrology's default bucket size
 SOIL_LAYER_THICKNESS = 1.0   # m; climt's default of 50 m stores dry-season heat for weeks (notes, finding 6)
 ALBEDO_VALUES = {'sea': 0.07, 'land': 0.20, 'land_ice': 0.60}
 
-# The dycore rescales surface pressure so its global mean stays at climt's
-# reference_air_pressure, so this sets the atmosphere's mass (Earth: ~985 hPa).
+# The atmosphere's mass (Earth: ~985 hPa). amip_runs.py sets it as climt's
+# reference_air_pressure, to which the Fortran dycore rescales surface pressure.
+# The JAX dynamics do not: they keep the initial state's dry mass, so run.py
+# scales the initial surface pressure to this global mean (water vapour included).
 REFERENCE_SURFACE_PRESSURE = 98500.0   # Pa
 INITIAL_SURFACE_TEMPERATURE = 288.0    # K
 INITIAL_SPECIFIC_HUMIDITY = 0.001      # kg/kg

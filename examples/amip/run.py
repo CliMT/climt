@@ -172,7 +172,9 @@ def make_setup(nx=95, ny=48, nz=28, qcl_val=settings.CORK_QCL_VAL, start=datetim
     state.update(land_mask(state))
 
     phi = state["surface_geopotential"].values
-    phi[:] = hoskins_filter(phi.reshape(ny, nx), truncation=ny - 1,
+    # the JAX dynamics' truncation (the Fortran core's too), where the filter must reach
+    # its factor: the dynamics drop every wavenumber above it
+    phi[:] = hoskins_filter(phi.reshape(ny, nx), truncation=int(nx / 3 - 2),
                             factor_at_truncation=settings.HOSKINS_FACTOR_AT_TRUNCATION
                             ).reshape(phi.shape)
     # The JAX dynamics hold the dry mass of the initial state (they do not rescale
@@ -229,6 +231,10 @@ def _absorbed_shortwave(xp, downwelling_shortwave_flux_in_air, upwelling_shortwa
     return downwelling_shortwave_flux_in_air[-1] - upwelling_shortwave_flux_in_air[-1]
 
 
+def _reflected_shortwave(xp, upwelling_shortwave_flux_in_air):
+    return upwelling_shortwave_flux_in_air[-1]
+
+
 def _total_cloud(xp, cloud_area_fraction_in_atmosphere_layer):
     return 1.0 - xp.prod(1.0 - cloud_area_fraction_in_atmosphere_layer, axis=0)
 
@@ -239,6 +245,8 @@ DERIVED = (
     Derived("toa_absorbed_shortwave_flux", "W m^-2", ("lat", "lon"),
             ("downwelling_shortwave_flux_in_air", "upwelling_shortwave_flux_in_air"),
             _absorbed_shortwave),
+    Derived("toa_reflected_shortwave_flux", "W m^-2", ("lat", "lon"),
+            ("upwelling_shortwave_flux_in_air",), _reflected_shortwave),
     Derived("random_overlap_total_cloud_fraction", "dimensionless", ("lat", "lon"),
             ("cloud_area_fraction_in_atmosphere_layer",), _total_cloud),
 )

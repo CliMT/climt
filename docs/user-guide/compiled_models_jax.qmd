@@ -462,7 +462,8 @@ own filter is off. It loads climt's Earth profile, whose rotation rate
 (7.292115e-5 s⁻¹) is not rounded. The JAX dynamics keep the dry mass of the
 initial state (they do not rescale to `reference_air_pressure`, as the Fortran
 core does), so the driver scales the initial surface pressure to a global mean
-of 985 hPa.
+of 985 hPa. That sets the total pressure, water vapour included, so its dry mass
+is about 1 hPa below that of the Fortran run (`amip_runs.py`).
 
 The CO2 of CORK's longwave is the run's value (380.9 ppm). CORK's Earth tables
 have no O3, CH4 or N2O, and the shortwave's CO2 is fixed at 376 ppm.
@@ -471,6 +472,10 @@ The output is one `climt.io` store (daily global and zonal means, monthly maps,
 a checkpoint every 30 days); `--resume` continues it bit for bit. There is no
 numba backend (`build_gcm` has none); `examples/simcloud_test/amip_runs.py` is
 the numba AMIP with RRTMG.
+
+At 28 levels a step takes about 224 ms (7.3 simulated years per day), and at 20
+levels about 151 ms (10.9), on an 11-core Apple laptop that was also running
+other work.
 
 The land ice must keep thin layers (the default `--land-ice-levels 2000`, 5 cm):
 with 2 m layers the first step puts the skin above 500 K and the run goes

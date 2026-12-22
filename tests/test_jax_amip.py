@@ -103,8 +103,13 @@ def test_one_step_matches_the_sympl_path(monkeypatch):
     assert model.time == state["time"]
     only_compiled = sorted(set(model.state) - set(state))
     only_sympl = sorted(set(state) - set(model.state) - {"time"})
-    print("only in the compiled model:", only_compiled)
-    print("only in the sympl state:", only_sympl)
+    # unused defaults of get_default_state, and the string area_type, which is static
+    assert only_sympl == [
+        "aerosol_asymmetry_parameter", "aerosol_optical_depth_at_55_micron", "area_type",
+        "cloud_forward_scattering_fraction", "height_on_ice_interface_levels",
+        "height_on_soil_interface_levels", "longwave_optical_thickness_due_to_aerosol",
+        "shortwave_optical_thickness_due_to_aerosol",
+        "single_scattering_albedo_due_to_aerosol"]
     # a field the compiled model has and the sympl state lacks would go unchecked
     # the coupler's checks, which the sympl CoupledSurface holds as attributes, not fields
     surfaces = ("land", "land_ice", "sea")
@@ -117,8 +122,9 @@ def test_one_step_matches_the_sympl_path(monkeypatch):
     for name in sorted(set(model.state) & set(state)):
         spec = model.specs[name]
         ref = np.asarray(state[name].to_units(spec.units).transpose(*spec.dims).values)
+        # atol from the field's own size, for its near-zero points
         np.testing.assert_allclose(np.asarray(model.state[name]), ref, rtol=1e-8,
-                                   atol=1e-12, err_msg=name)
+                                   atol=1e-10 * np.abs(ref).max(), err_msg=name)
         compared += 1
     assert compared > 60
     # the step did something: it rained, the clouds are there and the sun shone
@@ -204,17 +210,31 @@ def test_restart_is_bit_for_bit(tmp_path):
 
 
 def test_topography_is_filtered_once():
+    """The gradient the dynamics use is that of the field filtered once, at their truncation."""
+    import jax.numpy as jnp
+    from gfs_dynamical_core.jax.transforms import s2_forward, s2_inverse
     from gfs_dynamical_core.topography import hoskins_filter
 
     raw = _land_mask()(climt.get_default_state([climt.KeplerInstellation()],
                                                grid_state=climt.get_grid(nx=NX, ny=NY)))
     raw = raw["surface_geopotential"].values.reshape(NY, NX)
     model, state = _build()
-    once = hoskins_filter(raw, NY - 1, 0.1)
+    config = model._gfs_setup.trans_config
+    once = hoskins_filter(raw, config.truncation, 0.1)
+    assert np.abs(once - raw).max() > 100.0          # the filter does something here
     np.testing.assert_allclose(state["surface_geopotential"].values.reshape(NY, NX), once,
                                rtol=1e-12, atol=1e-9)
-    assert np.abs(once - raw).max() > 100.0          # the filter does something here
-    assert amip.DYCORE_OPTIONS["topography_filter_factor"] is None
+
+    lm = s2_forward(jnp.asarray(once), config.L, config.sampling)
+    degree = jnp.arange(config.L)
+    spin1 = s2_inverse(-jnp.sqrt(degree * (degree + 1))[:, None] * lm, config.L,
+                       config.sampling, spin=1)
+    radius = model._gfs_setup.dyn_config.radius
+    for got, expected in zip(model._gfs_setup.phis_grads,
+                             (spin1.imag / radius, -spin1.real / radius)):
+        scale = float(jnp.abs(expected).max())
+        np.testing.assert_allclose(np.asarray(got), np.asarray(expected), rtol=0,
+                                   atol=1e-10 * scale)
 
 
 def test_land_ice_height_is_checked():
