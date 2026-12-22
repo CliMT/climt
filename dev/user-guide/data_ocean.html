@@ -80,7 +80,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="../site_libs/quarto-html/quarto-syntax-highlighting-40cd9bb16e81c53a65da4d2a95e5b683.css" rel="stylesheet" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-e2ed4cb165f6bbf640285a7122d6d658.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-e12e321c108e25ca1167acb2da333c4d.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -441,6 +441,12 @@ window.Quarto = {
  <span class="menu-text">SecondBEST</span></a>
   </div>
 </li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/surface_coupling.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Implicit surface-atmosphere coupling</span></a>
+  </div>
+</li>
       </ul>
   </li>
         <li class="sidebar-item sidebar-item-section">
@@ -613,6 +619,11 @@ H_l = L\, \rho\, E .
 <td>Reserved; stored but not currently applied.</td>
 </tr>
 <tr class="odd">
+<td><code>diagnostics</code></td>
+<td><code>None</code></td>
+<td>With <code>compute_fluxes=True</code>, components that make the drag coefficient; <code>None</code> is <code>[ConstantDrag()]</code> (0.0011), <code>[]</code> reads the state’s. It is used and not reported, so the state keeps the boundary layer’s drag.</td>
+</tr>
+<tr class="even">
 <td><code>compute_fluxes</code></td>
 <td><code>False</code></td>
 <td>If <code>True</code>, also emit bulk sensible/latent heat fluxes and require the atmospheric inputs below.</td>
@@ -654,6 +665,11 @@ H_l = L\, \rho\, E .
 <section id="additional-inputs-when-compute_fluxestrue" class="level3">
 <h3 class="anchored" data-anchor-id="additional-inputs-when-compute_fluxestrue">Additional inputs when <code>compute_fluxes=True</code></h3>
 <table class="caption-top table">
+<colgroup>
+<col style="width: 43%">
+<col style="width: 26%">
+<col style="width: 30%">
+</colgroup>
 <thead>
 <tr class="header">
 <th>Quantity</th>
@@ -681,6 +697,11 @@ H_l = L\, \rho\, E .
 <td><code>air_density</code></td>
 <td><code>[*]</code></td>
 <td><code>kg/m^3</code></td>
+</tr>
+<tr class="odd">
+<td><code>surface_drag_coefficient_for_heat_in_air</code></td>
+<td><code>[*]</code></td>
+<td><code>dimensionless</code> (only with <code>diagnostics=[]</code>)</td>
 </tr>
 </tbody>
 </table>
@@ -1382,101 +1403,103 @@ H_l = L\, \rho\, E .
 <span id="cb4-122"><a href="#cb4-122" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`sst_variable`</span> <span class="pp">|</span> <span class="in">`"tos"`</span> <span class="pp">|</span> Name of the SST variable in the dataset. <span class="pp">|</span></span>
 <span id="cb4-123"><a href="#cb4-123" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`time_interpolation`</span> <span class="pp">|</span> <span class="in">`"mid_month"`</span> <span class="pp">|</span> <span class="in">`"mid_month"`</span> for TWZ reconstruction; any other value interpolates the raw monthly means directly. <span class="pp">|</span></span>
 <span id="cb4-124"><a href="#cb4-124" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`relaxation_timescale`</span> <span class="pp">|</span> <span class="in">`None`</span> <span class="pp">|</span> Reserved; stored but not currently applied. <span class="pp">|</span></span>
-<span id="cb4-125"><a href="#cb4-125" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`compute_fluxes`</span> <span class="pp">|</span> <span class="in">`False`</span> <span class="pp">|</span> If <span class="in">`True`</span>, also emit bulk sensible/latent heat fluxes and require the atmospheric inputs below. <span class="pp">|</span></span>
-<span id="cb4-126"><a href="#cb4-126" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-127"><a href="#cb4-127" aria-hidden="true" tabindex="-1"></a><span class="fu">## State</span></span>
-<span id="cb4-128"><a href="#cb4-128" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-129"><a href="#cb4-129" aria-hidden="true" tabindex="-1"></a><span class="fu">### Inputs (always)</span></span>
-<span id="cb4-130"><a href="#cb4-130" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-131"><a href="#cb4-131" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Quantity <span class="pp">|</span> Dims <span class="pp">|</span> Units <span class="pp">|</span></span>
-<span id="cb4-132"><a href="#cb4-132" aria-hidden="true" tabindex="-1"></a><span class="pp">|----------|------|-------|</span></span>
-<span id="cb4-133"><a href="#cb4-133" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`latitude`</span>, <span class="in">`longitude`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`degrees_north`</span> / <span class="in">`degrees_east`</span> <span class="pp">|</span></span>
-<span id="cb4-134"><a href="#cb4-134" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`area_type`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`dimensionless`</span> <span class="pp">|</span></span>
-<span id="cb4-135"><a href="#cb4-135" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`surface_temperature`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`degK`</span> <span class="pp">|</span></span>
-<span id="cb4-136"><a href="#cb4-136" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-137"><a href="#cb4-137" aria-hidden="true" tabindex="-1"></a><span class="fu">### Additional inputs when `compute_fluxes=True`</span></span>
-<span id="cb4-138"><a href="#cb4-138" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-139"><a href="#cb4-139" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Quantity <span class="pp">|</span> Dims <span class="pp">|</span> Units <span class="pp">|</span></span>
-<span id="cb4-140"><a href="#cb4-140" aria-hidden="true" tabindex="-1"></a><span class="pp">|----------|------|-------|</span></span>
-<span id="cb4-141"><a href="#cb4-141" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`eastward_wind`</span>, <span class="in">`northward_wind`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`m/s`</span> <span class="pp">|</span></span>
-<span id="cb4-142"><a href="#cb4-142" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`air_temperature`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`degK`</span> <span class="pp">|</span></span>
-<span id="cb4-143"><a href="#cb4-143" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`specific_humidity`</span>, <span class="in">`surface_specific_humidity`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`kg/kg`</span> <span class="pp">|</span></span>
-<span id="cb4-144"><a href="#cb4-144" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`air_density`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`kg/m^3`</span> <span class="pp">|</span></span>
-<span id="cb4-145"><a href="#cb4-145" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-146"><a href="#cb4-146" aria-hidden="true" tabindex="-1"></a><span class="fu">### Diagnostics</span></span>
+<span id="cb4-125"><a href="#cb4-125" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`diagnostics`</span> <span class="pp">|</span> <span class="in">`None`</span> <span class="pp">|</span> With <span class="in">`compute_fluxes=True`</span>, components that make the drag coefficient; <span class="in">`None`</span> is <span class="in">`[ConstantDrag()]`</span> (0.0011), <span class="in">`[]`</span> reads the state's. It is used and not reported, so the state keeps the boundary layer's drag. <span class="pp">|</span></span>
+<span id="cb4-126"><a href="#cb4-126" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`compute_fluxes`</span> <span class="pp">|</span> <span class="in">`False`</span> <span class="pp">|</span> If <span class="in">`True`</span>, also emit bulk sensible/latent heat fluxes and require the atmospheric inputs below. <span class="pp">|</span></span>
+<span id="cb4-127"><a href="#cb4-127" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-128"><a href="#cb4-128" aria-hidden="true" tabindex="-1"></a><span class="fu">## State</span></span>
+<span id="cb4-129"><a href="#cb4-129" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-130"><a href="#cb4-130" aria-hidden="true" tabindex="-1"></a><span class="fu">### Inputs (always)</span></span>
+<span id="cb4-131"><a href="#cb4-131" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-132"><a href="#cb4-132" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Quantity <span class="pp">|</span> Dims <span class="pp">|</span> Units <span class="pp">|</span></span>
+<span id="cb4-133"><a href="#cb4-133" aria-hidden="true" tabindex="-1"></a><span class="pp">|----------|------|-------|</span></span>
+<span id="cb4-134"><a href="#cb4-134" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`latitude`</span>, <span class="in">`longitude`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`degrees_north`</span> / <span class="in">`degrees_east`</span> <span class="pp">|</span></span>
+<span id="cb4-135"><a href="#cb4-135" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`area_type`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`dimensionless`</span> <span class="pp">|</span></span>
+<span id="cb4-136"><a href="#cb4-136" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`surface_temperature`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`degK`</span> <span class="pp">|</span></span>
+<span id="cb4-137"><a href="#cb4-137" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-138"><a href="#cb4-138" aria-hidden="true" tabindex="-1"></a><span class="fu">### Additional inputs when `compute_fluxes=True`</span></span>
+<span id="cb4-139"><a href="#cb4-139" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-140"><a href="#cb4-140" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Quantity <span class="pp">|</span> Dims <span class="pp">|</span> Units <span class="pp">|</span></span>
+<span id="cb4-141"><a href="#cb4-141" aria-hidden="true" tabindex="-1"></a><span class="pp">|----------|------|-------|</span></span>
+<span id="cb4-142"><a href="#cb4-142" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`eastward_wind`</span>, <span class="in">`northward_wind`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`m/s`</span> <span class="pp">|</span></span>
+<span id="cb4-143"><a href="#cb4-143" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`air_temperature`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`degK`</span> <span class="pp">|</span></span>
+<span id="cb4-144"><a href="#cb4-144" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`specific_humidity`</span>, <span class="in">`surface_specific_humidity`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`kg/kg`</span> <span class="pp">|</span></span>
+<span id="cb4-145"><a href="#cb4-145" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`air_density`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`kg/m^3`</span> <span class="pp">|</span></span>
+<span id="cb4-146"><a href="#cb4-146" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`surface_drag_coefficient_for_heat_in_air`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`dimensionless`</span> (only with <span class="in">`diagnostics=[]`</span>) <span class="pp">|</span></span>
 <span id="cb4-147"><a href="#cb4-147" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-148"><a href="#cb4-148" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Quantity <span class="pp">|</span> Dims <span class="pp">|</span> Units <span class="pp">|</span> Notes <span class="pp">|</span></span>
-<span id="cb4-149"><a href="#cb4-149" aria-hidden="true" tabindex="-1"></a><span class="pp">|----------|------|-------|-------|</span></span>
-<span id="cb4-150"><a href="#cb4-150" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`sea_surface_temperature`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`degK`</span> <span class="pp">|</span> set everywhere <span class="pp">|</span></span>
-<span id="cb4-151"><a href="#cb4-151" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`surface_temperature`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`degK`</span> <span class="pp">|</span> overwritten on <span class="in">`sea`</span> cells only <span class="pp">|</span></span>
-<span id="cb4-152"><a href="#cb4-152" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`surface_upward_sensible_heat_flux`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`W m^-2`</span> <span class="pp">|</span> <span class="in">`compute_fluxes=True`</span> only <span class="pp">|</span></span>
-<span id="cb4-153"><a href="#cb4-153" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`surface_upward_latent_heat_flux`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`W m^-2`</span> <span class="pp">|</span> <span class="in">`compute_fluxes=True`</span> only <span class="pp">|</span></span>
-<span id="cb4-154"><a href="#cb4-154" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-155"><a href="#cb4-155" aria-hidden="true" tabindex="-1"></a><span class="in">`DataOcean`</span> reads <span class="in">`state["time"]`</span> for the time interpolation, so the state must</span>
-<span id="cb4-156"><a href="#cb4-156" aria-hidden="true" tabindex="-1"></a>carry a model time (as it does by default).</span>
-<span id="cb4-157"><a href="#cb4-157" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-158"><a href="#cb4-158" aria-hidden="true" tabindex="-1"></a><span class="fu">## Example</span></span>
+<span id="cb4-148"><a href="#cb4-148" aria-hidden="true" tabindex="-1"></a><span class="fu">### Diagnostics</span></span>
+<span id="cb4-149"><a href="#cb4-149" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-150"><a href="#cb4-150" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Quantity <span class="pp">|</span> Dims <span class="pp">|</span> Units <span class="pp">|</span> Notes <span class="pp">|</span></span>
+<span id="cb4-151"><a href="#cb4-151" aria-hidden="true" tabindex="-1"></a><span class="pp">|----------|------|-------|-------|</span></span>
+<span id="cb4-152"><a href="#cb4-152" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`sea_surface_temperature`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`degK`</span> <span class="pp">|</span> set everywhere <span class="pp">|</span></span>
+<span id="cb4-153"><a href="#cb4-153" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`surface_temperature`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`degK`</span> <span class="pp">|</span> overwritten on <span class="in">`sea`</span> cells only <span class="pp">|</span></span>
+<span id="cb4-154"><a href="#cb4-154" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`surface_upward_sensible_heat_flux`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`W m^-2`</span> <span class="pp">|</span> <span class="in">`compute_fluxes=True`</span> only <span class="pp">|</span></span>
+<span id="cb4-155"><a href="#cb4-155" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`surface_upward_latent_heat_flux`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`W m^-2`</span> <span class="pp">|</span> <span class="in">`compute_fluxes=True`</span> only <span class="pp">|</span></span>
+<span id="cb4-156"><a href="#cb4-156" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-157"><a href="#cb4-157" aria-hidden="true" tabindex="-1"></a><span class="in">`DataOcean`</span> reads <span class="in">`state["time"]`</span> for the time interpolation, so the state must</span>
+<span id="cb4-158"><a href="#cb4-158" aria-hidden="true" tabindex="-1"></a>carry a model time (as it does by default).</span>
 <span id="cb4-159"><a href="#cb4-159" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-160"><a href="#cb4-160" aria-hidden="true" tabindex="-1"></a><span class="in">``` python</span></span>
-<span id="cb4-161"><a href="#cb4-161" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> climt</span>
-<span id="cb4-162"><a href="#cb4-162" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> climt <span class="im">import</span> get_grid, get_default_state</span>
-<span id="cb4-163"><a href="#cb4-163" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-164"><a href="#cb4-164" aria-hidden="true" tabindex="-1"></a>ocean <span class="op">=</span> climt.DataOcean(<span class="st">"amip_sst.nc"</span>, sst_variable<span class="op">=</span><span class="st">"tos"</span>)</span>
-<span id="cb4-165"><a href="#cb4-165" aria-hidden="true" tabindex="-1"></a>mask <span class="op">=</span> climt.LandMask()</span>
-<span id="cb4-166"><a href="#cb4-166" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-167"><a href="#cb4-167" aria-hidden="true" tabindex="-1"></a>state <span class="op">=</span> get_default_state([ocean, mask], grid_state<span class="op">=</span>get_grid(nx<span class="op">=</span><span class="dv">128</span>, ny<span class="op">=</span><span class="dv">62</span>, nz<span class="op">=</span><span class="dv">30</span>))</span>
-<span id="cb4-168"><a href="#cb4-168" aria-hidden="true" tabindex="-1"></a>state.update(mask(state))          <span class="co"># set the land/sea geography first</span></span>
-<span id="cb4-169"><a href="#cb4-169" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-170"><a href="#cb4-170" aria-hidden="true" tabindex="-1"></a>diagnostics <span class="op">=</span> ocean(state)</span>
-<span id="cb4-171"><a href="#cb4-171" aria-hidden="true" tabindex="-1"></a>state.update(diagnostics)          <span class="co"># sea cells now carry the observed SST</span></span>
-<span id="cb4-172"><a href="#cb4-172" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
-<span id="cb4-173"><a href="#cb4-173" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-174"><a href="#cb4-174" aria-hidden="true" tabindex="-1"></a><span class="fu">## Bundled data source</span></span>
+<span id="cb4-160"><a href="#cb4-160" aria-hidden="true" tabindex="-1"></a><span class="fu">## Example</span></span>
+<span id="cb4-161"><a href="#cb4-161" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-162"><a href="#cb4-162" aria-hidden="true" tabindex="-1"></a><span class="in">``` python</span></span>
+<span id="cb4-163"><a href="#cb4-163" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> climt</span>
+<span id="cb4-164"><a href="#cb4-164" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> climt <span class="im">import</span> get_grid, get_default_state</span>
+<span id="cb4-165"><a href="#cb4-165" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-166"><a href="#cb4-166" aria-hidden="true" tabindex="-1"></a>ocean <span class="op">=</span> climt.DataOcean(<span class="st">"amip_sst.nc"</span>, sst_variable<span class="op">=</span><span class="st">"tos"</span>)</span>
+<span id="cb4-167"><a href="#cb4-167" aria-hidden="true" tabindex="-1"></a>mask <span class="op">=</span> climt.LandMask()</span>
+<span id="cb4-168"><a href="#cb4-168" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-169"><a href="#cb4-169" aria-hidden="true" tabindex="-1"></a>state <span class="op">=</span> get_default_state([ocean, mask], grid_state<span class="op">=</span>get_grid(nx<span class="op">=</span><span class="dv">128</span>, ny<span class="op">=</span><span class="dv">62</span>, nz<span class="op">=</span><span class="dv">30</span>))</span>
+<span id="cb4-170"><a href="#cb4-170" aria-hidden="true" tabindex="-1"></a>state.update(mask(state))          <span class="co"># set the land/sea geography first</span></span>
+<span id="cb4-171"><a href="#cb4-171" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-172"><a href="#cb4-172" aria-hidden="true" tabindex="-1"></a>diagnostics <span class="op">=</span> ocean(state)</span>
+<span id="cb4-173"><a href="#cb4-173" aria-hidden="true" tabindex="-1"></a>state.update(diagnostics)          <span class="co"># sea cells now carry the observed SST</span></span>
+<span id="cb4-174"><a href="#cb4-174" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
 <span id="cb4-175"><a href="#cb4-175" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-176"><a href="#cb4-176" aria-hidden="true" tabindex="-1"></a><span class="in">`climt`</span> ships a ready-to-use 12-month climatological SST at</span>
-<span id="cb4-177"><a href="#cb4-177" aria-hidden="true" tabindex="-1"></a><span class="in">`climt/_data/data_ocean/earth_sst_climatology_1deg.nc`</span> so you can drive a</span>
-<span id="cb4-178"><a href="#cb4-178" aria-hidden="true" tabindex="-1"></a>prescribed-SST run out of the box:</span>
-<span id="cb4-179"><a href="#cb4-179" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-180"><a href="#cb4-180" aria-hidden="true" tabindex="-1"></a><span class="in">``` python</span></span>
-<span id="cb4-181"><a href="#cb4-181" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> os, climt</span>
-<span id="cb4-182"><a href="#cb4-182" aria-hidden="true" tabindex="-1"></a>sst <span class="op">=</span> os.path.join(os.path.dirname(climt.<span class="va">__file__</span>),</span>
-<span id="cb4-183"><a href="#cb4-183" aria-hidden="true" tabindex="-1"></a>                   <span class="st">"_data"</span>, <span class="st">"data_ocean"</span>, <span class="st">"earth_sst_climatology_1deg.nc"</span>)</span>
-<span id="cb4-184"><a href="#cb4-184" aria-hidden="true" tabindex="-1"></a>ocean <span class="op">=</span> climt.DataOcean(sst)   <span class="co"># variable "tos", degC auto-detected</span></span>
-<span id="cb4-185"><a href="#cb4-185" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
-<span id="cb4-186"><a href="#cb4-186" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-187"><a href="#cb4-187" aria-hidden="true" tabindex="-1"></a>Because <span class="in">`DataOcean`</span> interpolates purely by **day-of-year** (with a cyclic</span>
-<span id="cb4-188"><a href="#cb4-188" aria-hidden="true" tabindex="-1"></a>Dec→Jan wrap), a single 12-month file loops indefinitely across any model year —</span>
-<span id="cb4-189"><a href="#cb4-189" aria-hidden="true" tabindex="-1"></a>the model spins up a long-term climate from one climatological annual cycle.</span>
-<span id="cb4-190"><a href="#cb4-190" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-191"><a href="#cb4-191" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="pp">|</span> <span class="pp">|</span></span>
-<span id="cb4-192"><a href="#cb4-192" aria-hidden="true" tabindex="-1"></a><span class="pp">|---|---|</span></span>
-<span id="cb4-193"><a href="#cb4-193" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> **Dataset** <span class="pp">|</span> NOAA OI SST V2, monthly long-term mean (climatology) <span class="pp">|</span></span>
-<span id="cb4-194"><a href="#cb4-194" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> **Base period** <span class="pp">|</span> 1991–2020 <span class="pp">|</span></span>
-<span id="cb4-195"><a href="#cb4-195" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> **Provider** <span class="pp">|</span> NOAA Physical Sciences Laboratory (PSL), Boulder, Colorado, USA <span class="pp">|</span></span>
-<span id="cb4-196"><a href="#cb4-196" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> **Download** <span class="pp">|</span> <span class="ot">&lt;https://downloads.psl.noaa.gov/Datasets/noaa.oisst.v2/sst.ltm.1991-2020.nc&gt;</span> (<span class="co">[</span><span class="ot">product page</span><span class="co">](https://psl.noaa.gov/data/gridded/data.noaa.oisst.v2.html)</span>) <span class="pp">|</span></span>
-<span id="cb4-197"><a href="#cb4-197" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> **Native grid** <span class="pp">|</span> 1°×1° global, 12 monthly means, variable <span class="in">`sst`</span> in °C <span class="pp">|</span></span>
-<span id="cb4-198"><a href="#cb4-198" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> **Bundled form** <span class="pp">|</span> variable renamed <span class="in">`sst`</span>→<span class="in">`tos`</span>; written as netCDF-3 classic (the <span class="in">`scipy`</span> engine used here reads classic netCDF only — the PSL source is netCDF-4/HDF5) <span class="pp">|</span></span>
-<span id="cb4-199"><a href="#cb4-199" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> **Generator** <span class="pp">|</span> <span class="co">[</span><span class="ot">`scripts/build_sst_climatology.py`</span><span class="co">](https://github.com/CliMT/climt/blob/develop/scripts/build_sst_climatology.py)</span> (re-downloads and rebuilds the file) <span class="pp">|</span></span>
-<span id="cb4-200"><a href="#cb4-200" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-201"><a href="#cb4-201" aria-hidden="true" tabindex="-1"></a>Alternative products you can substitute (pass your own path to <span class="in">`sst_dataset`</span>):</span>
-<span id="cb4-202"><a href="#cb4-202" aria-hidden="true" tabindex="-1"></a>**HadISST** (Met Office, for a longer base period) and the **PCMDI AMIP-II**</span>
-<span id="cb4-203"><a href="#cb4-203" aria-hidden="true" tabindex="-1"></a>boundary dataset (the exact SST/sea-ice forcing used by PLASIM; transient</span>
-<span id="cb4-204"><a href="#cb4-204" aria-hidden="true" tabindex="-1"></a>monthly rather than a single climatology).</span>
-<span id="cb4-205"><a href="#cb4-205" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-206"><a href="#cb4-206" aria-hidden="true" tabindex="-1"></a>*Acknowledgement:* data provided by the NOAA PSL, Boulder, Colorado, USA, from</span>
-<span id="cb4-207"><a href="#cb4-207" aria-hidden="true" tabindex="-1"></a><span class="ot">&lt;https://psl.noaa.gov&gt;</span>.</span>
-<span id="cb4-208"><a href="#cb4-208" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-209"><a href="#cb4-209" aria-hidden="true" tabindex="-1"></a><span class="fu">## Source</span></span>
+<span id="cb4-176"><a href="#cb4-176" aria-hidden="true" tabindex="-1"></a><span class="fu">## Bundled data source</span></span>
+<span id="cb4-177"><a href="#cb4-177" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-178"><a href="#cb4-178" aria-hidden="true" tabindex="-1"></a><span class="in">`climt`</span> ships a ready-to-use 12-month climatological SST at</span>
+<span id="cb4-179"><a href="#cb4-179" aria-hidden="true" tabindex="-1"></a><span class="in">`climt/_data/data_ocean/earth_sst_climatology_1deg.nc`</span> so you can drive a</span>
+<span id="cb4-180"><a href="#cb4-180" aria-hidden="true" tabindex="-1"></a>prescribed-SST run out of the box:</span>
+<span id="cb4-181"><a href="#cb4-181" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-182"><a href="#cb4-182" aria-hidden="true" tabindex="-1"></a><span class="in">``` python</span></span>
+<span id="cb4-183"><a href="#cb4-183" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> os, climt</span>
+<span id="cb4-184"><a href="#cb4-184" aria-hidden="true" tabindex="-1"></a>sst <span class="op">=</span> os.path.join(os.path.dirname(climt.<span class="va">__file__</span>),</span>
+<span id="cb4-185"><a href="#cb4-185" aria-hidden="true" tabindex="-1"></a>                   <span class="st">"_data"</span>, <span class="st">"data_ocean"</span>, <span class="st">"earth_sst_climatology_1deg.nc"</span>)</span>
+<span id="cb4-186"><a href="#cb4-186" aria-hidden="true" tabindex="-1"></a>ocean <span class="op">=</span> climt.DataOcean(sst)   <span class="co"># variable "tos", degC auto-detected</span></span>
+<span id="cb4-187"><a href="#cb4-187" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb4-188"><a href="#cb4-188" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-189"><a href="#cb4-189" aria-hidden="true" tabindex="-1"></a>Because <span class="in">`DataOcean`</span> interpolates purely by **day-of-year** (with a cyclic</span>
+<span id="cb4-190"><a href="#cb4-190" aria-hidden="true" tabindex="-1"></a>Dec→Jan wrap), a single 12-month file loops indefinitely across any model year —</span>
+<span id="cb4-191"><a href="#cb4-191" aria-hidden="true" tabindex="-1"></a>the model spins up a long-term climate from one climatological annual cycle.</span>
+<span id="cb4-192"><a href="#cb4-192" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-193"><a href="#cb4-193" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="pp">|</span> <span class="pp">|</span></span>
+<span id="cb4-194"><a href="#cb4-194" aria-hidden="true" tabindex="-1"></a><span class="pp">|---|---|</span></span>
+<span id="cb4-195"><a href="#cb4-195" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> **Dataset** <span class="pp">|</span> NOAA OI SST V2, monthly long-term mean (climatology) <span class="pp">|</span></span>
+<span id="cb4-196"><a href="#cb4-196" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> **Base period** <span class="pp">|</span> 1991–2020 <span class="pp">|</span></span>
+<span id="cb4-197"><a href="#cb4-197" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> **Provider** <span class="pp">|</span> NOAA Physical Sciences Laboratory (PSL), Boulder, Colorado, USA <span class="pp">|</span></span>
+<span id="cb4-198"><a href="#cb4-198" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> **Download** <span class="pp">|</span> <span class="ot">&lt;https://downloads.psl.noaa.gov/Datasets/noaa.oisst.v2/sst.ltm.1991-2020.nc&gt;</span> (<span class="co">[</span><span class="ot">product page</span><span class="co">](https://psl.noaa.gov/data/gridded/data.noaa.oisst.v2.html)</span>) <span class="pp">|</span></span>
+<span id="cb4-199"><a href="#cb4-199" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> **Native grid** <span class="pp">|</span> 1°×1° global, 12 monthly means, variable <span class="in">`sst`</span> in °C <span class="pp">|</span></span>
+<span id="cb4-200"><a href="#cb4-200" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> **Bundled form** <span class="pp">|</span> variable renamed <span class="in">`sst`</span>→<span class="in">`tos`</span>; written as netCDF-3 classic (the <span class="in">`scipy`</span> engine used here reads classic netCDF only — the PSL source is netCDF-4/HDF5) <span class="pp">|</span></span>
+<span id="cb4-201"><a href="#cb4-201" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> **Generator** <span class="pp">|</span> <span class="co">[</span><span class="ot">`scripts/build_sst_climatology.py`</span><span class="co">](https://github.com/CliMT/climt/blob/develop/scripts/build_sst_climatology.py)</span> (re-downloads and rebuilds the file) <span class="pp">|</span></span>
+<span id="cb4-202"><a href="#cb4-202" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-203"><a href="#cb4-203" aria-hidden="true" tabindex="-1"></a>Alternative products you can substitute (pass your own path to <span class="in">`sst_dataset`</span>):</span>
+<span id="cb4-204"><a href="#cb4-204" aria-hidden="true" tabindex="-1"></a>**HadISST** (Met Office, for a longer base period) and the **PCMDI AMIP-II**</span>
+<span id="cb4-205"><a href="#cb4-205" aria-hidden="true" tabindex="-1"></a>boundary dataset (the exact SST/sea-ice forcing used by PLASIM; transient</span>
+<span id="cb4-206"><a href="#cb4-206" aria-hidden="true" tabindex="-1"></a>monthly rather than a single climatology).</span>
+<span id="cb4-207"><a href="#cb4-207" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-208"><a href="#cb4-208" aria-hidden="true" tabindex="-1"></a>*Acknowledgement:* data provided by the NOAA PSL, Boulder, Colorado, USA, from</span>
+<span id="cb4-209"><a href="#cb4-209" aria-hidden="true" tabindex="-1"></a><span class="ot">&lt;https://psl.noaa.gov&gt;</span>.</span>
 <span id="cb4-210"><a href="#cb4-210" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-211"><a href="#cb4-211" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>Component: <span class="co">[</span><span class="ot">`climt/_components/data_ocean/component.py`</span><span class="co">](https://github.com/CliMT/climt/blob/develop/climt/_components/data_ocean/component.py)</span></span>
-<span id="cb4-212"><a href="#cb4-212" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>Mid-month interpolation: <span class="co">[</span><span class="ot">`climt/_components/data_ocean/_sst_interpolation.py`</span><span class="co">](https://github.com/CliMT/climt/blob/develop/climt/_components/data_ocean/_sst_interpolation.py)</span></span>
-<span id="cb4-213"><a href="#cb4-213" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>Shared bulk fluxes: <span class="co">[</span><span class="ot">`climt/_core/surface_fluxes.py`</span><span class="co">](https://github.com/CliMT/climt/blob/develop/climt/_core/surface_fluxes.py)</span></span>
-<span id="cb4-214"><a href="#cb4-214" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-215"><a href="#cb4-215" aria-hidden="true" tabindex="-1"></a><span class="fu">### Reference</span></span>
+<span id="cb4-211"><a href="#cb4-211" aria-hidden="true" tabindex="-1"></a><span class="fu">## Source</span></span>
+<span id="cb4-212"><a href="#cb4-212" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-213"><a href="#cb4-213" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>Component: <span class="co">[</span><span class="ot">`climt/_components/data_ocean/component.py`</span><span class="co">](https://github.com/CliMT/climt/blob/develop/climt/_components/data_ocean/component.py)</span></span>
+<span id="cb4-214"><a href="#cb4-214" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>Mid-month interpolation: <span class="co">[</span><span class="ot">`climt/_components/data_ocean/_sst_interpolation.py`</span><span class="co">](https://github.com/CliMT/climt/blob/develop/climt/_components/data_ocean/_sst_interpolation.py)</span></span>
+<span id="cb4-215"><a href="#cb4-215" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>Shared bulk fluxes: <span class="co">[</span><span class="ot">`climt/_core/surface_fluxes.py`</span><span class="co">](https://github.com/CliMT/climt/blob/develop/climt/_core/surface_fluxes.py)</span></span>
 <span id="cb4-216"><a href="#cb4-216" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-217"><a href="#cb4-217" aria-hidden="true" tabindex="-1"></a>Taylor, K. E., Williamson, D. &amp; Zwiers, F. (2000). *The sea surface temperature</span>
-<span id="cb4-218"><a href="#cb4-218" aria-hidden="true" tabindex="-1"></a>and sea-ice concentration boundary conditions for AMIP II simulations.* PCMDI</span>
-<span id="cb4-219"><a href="#cb4-219" aria-hidden="true" tabindex="-1"></a>Report 60.</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
+<span id="cb4-217"><a href="#cb4-217" aria-hidden="true" tabindex="-1"></a><span class="fu">### Reference</span></span>
+<span id="cb4-218"><a href="#cb4-218" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-219"><a href="#cb4-219" aria-hidden="true" tabindex="-1"></a>Taylor, K. E., Williamson, D. &amp; Zwiers, F. (2000). *The sea surface temperature</span>
+<span id="cb4-220"><a href="#cb4-220" aria-hidden="true" tabindex="-1"></a>and sea-ice concentration boundary conditions for AMIP II simulations.* PCMDI</span>
+<span id="cb4-221"><a href="#cb4-221" aria-hidden="true" tabindex="-1"></a>Report 60.</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
 </div></div></div></div></div>
 </div> <!-- /content -->
 

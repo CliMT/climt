@@ -80,7 +80,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="../site_libs/quarto-html/quarto-syntax-highlighting-40cd9bb16e81c53a65da4d2a95e5b683.css" rel="stylesheet" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-e2ed4cb165f6bbf640285a7122d6d658.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-e12e321c108e25ca1167acb2da333c4d.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -441,6 +441,12 @@ window.Quarto = {
  <span class="menu-text">SecondBEST</span></a>
   </div>
 </li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/surface_coupling.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Implicit surface-atmosphere coupling</span></a>
+  </div>
+</li>
       </ul>
   </li>
         <li class="sidebar-item sidebar-item-section">
@@ -483,19 +489,17 @@ window.Quarto = {
    
   <ul>
   <li><a href="#introduction" id="toc-introduction" class="nav-link active" data-scroll-target="#introduction">Introduction</a></li>
-  <li><a href="#the-pluggable-process-architecture" id="toc-the-pluggable-process-architecture" class="nav-link" data-scroll-target="#the-pluggable-process-architecture">The pluggable process architecture</a>
+  <li><a href="#the-diagnostics-list" id="toc-the-diagnostics-list" class="nav-link" data-scroll-target="#the-diagnostics-list">The <code>diagnostics</code> list</a>
   <ul class="collapse">
-  <li><a href="#soil-properties-bestsoilproperties" id="toc-soil-properties-bestsoilproperties" class="nav-link" data-scroll-target="#soil-properties-bestsoilproperties">1. Soil properties (<code>BestSoilProperties</code>)</a></li>
-  <li><a href="#surface-layer-bestsurfacelayer" id="toc-surface-layer-bestsurfacelayer" class="nav-link" data-scroll-target="#surface-layer-bestsurfacelayer">2. Surface layer (<code>BestSurfaceLayer</code>)</a></li>
-  <li><a href="#albedo-bestsurfacealbedo" id="toc-albedo-bestsurfacealbedo" class="nav-link" data-scroll-target="#albedo-bestsurfacealbedo">3. Albedo (<code>BestSurfaceAlbedo</code>)</a></li>
-  <li><a href="#surface-fluxes-bestsurfacefluxes" id="toc-surface-fluxes-bestsurfacefluxes" class="nav-link" data-scroll-target="#surface-fluxes-bestsurfacefluxes">4. Surface fluxes (<code>BestSurfaceFluxes</code>)</a></li>
-  <li><a href="#subsurface-transport-bestsubsurfacetransport" id="toc-subsurface-transport-bestsubsurfacetransport" class="nav-link" data-scroll-target="#subsurface-transport-bestsubsurfacetransport">5. Subsurface transport (<code>BestSubsurfaceTransport</code>)</a></li>
-  <li><a href="#extending" id="toc-extending" class="nav-link" data-scroll-target="#extending">Extending</a></li>
+  <li><a href="#soil-properties-soilproperties" id="toc-soil-properties-soilproperties" class="nav-link" data-scroll-target="#soil-properties-soilproperties">1. Soil properties (<code>SoilProperties</code>)</a></li>
+  <li><a href="#surface-drag-surfacelayerdrag" id="toc-surface-drag-surfacelayerdrag" class="nav-link" data-scroll-target="#surface-drag-surfacelayerdrag">2. Surface drag (<code>SurfaceLayerDrag</code>)</a></li>
+  <li><a href="#surface-albedo-baresoilalbedo" id="toc-surface-albedo-baresoilalbedo" class="nav-link" data-scroll-target="#surface-albedo-baresoilalbedo">3. Surface albedo (<code>BareSoilAlbedo</code>)</a></li>
+  <li><a href="#swapping-components-through-diagnostics" id="toc-swapping-components-through-diagnostics" class="nav-link" data-scroll-target="#swapping-components-through-diagnostics">Swapping components through <code>diagnostics=</code></a></li>
   </ul></li>
-  <li><a href="#screen-level-diagnostics" id="toc-screen-level-diagnostics" class="nav-link" data-scroll-target="#screen-level-diagnostics">Screen-level diagnostics</a></li>
+  <li><a href="#surface-fluxes-and-subsurface-solver" id="toc-surface-fluxes-and-subsurface-solver" class="nav-link" data-scroll-target="#surface-fluxes-and-subsurface-solver">Surface fluxes and subsurface solver</a></li>
   <li><a href="#soil-grid" id="toc-soil-grid" class="nav-link" data-scroll-target="#soil-grid">Soil grid</a></li>
   <li><a href="#constructor" id="toc-constructor" class="nav-link" data-scroll-target="#constructor">Constructor</a></li>
-  <li><a href="#state" id="toc-state" class="nav-link" data-scroll-target="#state">State</a>
+  <li><a href="#state-default-diagnosticsnone" id="toc-state-default-diagnosticsnone" class="nav-link" data-scroll-target="#state-default-diagnosticsnone">State (default <code>diagnostics=None</code>)</a>
   <ul class="collapse">
   <li><a href="#inputs" id="toc-inputs" class="nav-link" data-scroll-target="#inputs">Inputs</a></li>
   <li><a href="#outputs" id="toc-outputs" class="nav-link" data-scroll-target="#outputs">Outputs</a></li>
@@ -533,8 +537,8 @@ window.Quarto = {
 
 <section id="introduction" class="level2">
 <h2 class="anchored" data-anchor-id="introduction">Introduction</h2>
-<p><code>SecondBEST</code> is a modular, intermediate-complexity land surface model — a simplified implementation of the <strong>Bare Essentials for Surface Transfer (BEST)</strong> scheme of <a href="http://www.geo.utexas.edu/climate/Research/Reprints/Pitman.BMRC.1991.pdf">Pitman et al. (1991)</a>. It sits between the single-bucket <a href="../user-guide/bucket_hydrology.html"><code>BucketHydrology</code></a> and a full tiled land model: it resolves a soil column with coupled heat, liquid water and ice, a stability-dependent surface layer, and physically based albedo and evaporation — but omits vegetation and sub-grid land-type tiling (each cell is treated as bare soil or snow/ice).</p>
-<p>The distinguishing feature of <code>SecondBEST</code> is its <strong>architecture</strong>. The component itself is a thin <a href="../user-guide/component_types.html"><code>Stepper</code></a> orchestrator; every physical calculation is delegated to a swappable <strong>process object</strong>. This makes each piece of physics independently testable and replaceable — you can swap the drag law or the subsurface solver without touching the rest.</p>
+<p><code>SecondBEST</code> is an intermediate-complexity bare-soil land surface model — a simplified implementation of the <strong>Bare Essentials for Surface Transfer (BEST)</strong> scheme of <a href="http://www.geo.utexas.edu/climate/Research/Reprints/Pitman.BMRC.1991.pdf">Pitman et al. (1991)</a>. It sits between the single-bucket <a href="../user-guide/bucket_hydrology.html"><code>BucketHydrology</code></a> and a full tiled land model: it resolves a soil column with coupled heat, liquid water and ice, a stability-dependent surface layer, and physically based albedo and evaporation — without vegetation or sub-grid land-type tiling.</p>
+<p><code>SecondBEST</code> is a <a href="../user-guide/component_types.html"><code>Stepper</code></a> that runs a configurable <code>diagnostics=</code> list of <code>DiagnosticComponent</code> instances before computing bulk surface fluxes through <code>climt._core.surface_fluxes</code> and stepping the subsurface soil column. Its default <code>diagnostics</code> list wires together three standalone components — <a href="../api/SoilProperties.html"><code>SoilProperties</code></a>, <a href="../api/SurfaceLayerDrag.html"><code>SurfaceLayerDrag</code></a>, and <a href="../api/BareSoilAlbedo.html"><code>BareSoilAlbedo</code></a> — each of which can be replaced independently without modifying <code>SecondBEST</code>.</p>
 <div class="callout callout-style-default callout-tip callout-titled">
 <div class="callout-header d-flex align-content-center">
 <div class="callout-icon-container">
@@ -545,150 +549,176 @@ Tip
 </div>
 </div>
 <div class="callout-body-container callout-body">
-<p>This page is the component manual: what <code>SecondBEST</code> computes, how to configure it, and its state. The full <strong>equation reference</strong> — every BEST equation with its Pitman et al.&nbsp;section number — lives in the companion notebook <a href="../Description_of_SecondBEST.ipynb"><code>Description_of_SecondBEST.ipynb</code></a>, which also documents how to extend the model with a brand-new process.</p>
+<p>This page is the component manual: what <code>SecondBEST</code> computes, how to configure it, and its state. The full <strong>equation reference</strong> — every BEST equation with its Pitman et al.&nbsp;section number — and worked examples of swapping components through <code>diagnostics=</code> live in the companion notebook <a href="../Description_of_SecondBEST.ipynb"><code>Description_of_SecondBEST.ipynb</code></a>.</p>
 </div>
 </div>
-<p><code>SecondBEST</code> owns columns with <code>area_type in ("land", "land_ice")</code>; all other columns (e.g.&nbsp;<code>sea</code>) pass through unchanged, so it composes with the ocean and ice components by area type.</p>
+<p><code>SecondBEST</code> owns grid cells with <code>area_type == "land"</code> only. Land ice belongs to <a href="../user-guide/sea_land_ice.html"><code>LandIce</code></a> / <code>LandIceSurface</code>, and all non-land cells pass their prognostics through unchanged. Its own diagnostics (the two heat fluxes and the evaporation rate) are zero there. The quantities of the <code>diagnostics</code> list (roughness length, albedos, drag coefficients, soil properties) are NaN there, so a component that reads them off land fails loudly instead of using zero. The list runs on the whole grid (a grid-aware member such as <code>MonthlyAlbedo</code> needs every cell), with a known <code>soil_type</code> in place of the type on cells <code>SecondBEST</code> does not own, so that type is never read. <code>SecondBEST</code> composes cleanly with ocean and ice components by area type. At construction it calls <code>require_liquid_condensible("SecondBEST")</code>, refusing atmospheric profiles whose condensible cannot exist as a liquid.</p>
 </section>
-<section id="the-pluggable-process-architecture" class="level2">
-<h2 class="anchored" data-anchor-id="the-pluggable-process-architecture">The pluggable process architecture</h2>
-<p><code>SecondBEST.array_call</code> loops over land columns and, for each, calls five process objects in sequence. Each process is a plain class with a documented <code>__call__</code>; the <code>Best*</code> classes are the default BEST implementations. Pass an instance to the constructor to override one; <code>None</code> (the default) selects the <code>Best*</code> default.</p>
+<section id="the-diagnostics-list" class="level2">
+<h2 class="anchored" data-anchor-id="the-diagnostics-list">The <code>diagnostics</code> list</h2>
+<p><code>SecondBEST</code> accepts <code>diagnostics=None</code>, defaulting to:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a>[</span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a>    SoilProperties(),</span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>    SurfaceLayerDrag(minimum_wind_speed<span class="op">=</span>minimum_wind_speed),</span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a>    BareSoilAlbedo(),</span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a>]</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>The entries run in order before the flux and subsurface steps. Any field produced by a component in <code>diagnostics</code> is exposed in <code>SecondBEST.diagnostic_properties</code>, removed from <code>SecondBEST.input_properties</code>, and used in place of any value already in <code>state</code>. Any required soil or drag field not produced by <code>diagnostics</code> (for example when <code>diagnostics=[]</code> or a component is omitted) is read from <code>state</code>.</p>
+<div class="callout callout-style-default callout-warning callout-titled">
+<div class="callout-header d-flex align-content-center">
+<div class="callout-icon-container">
+<i class="callout-icon"></i>
+</div>
+<div class="callout-title-container flex-fill">
+<span class="screen-reader-only">Warning</span>Two writers of drag coefficients
+</div>
+</div>
+<div class="callout-body-container callout-body">
+<p>When two components in one run report <code>surface_drag_coefficient_for_momentum_in_air</code> and <code>surface_drag_coefficient_for_heat_in_air</code> (for example, a boundary layer with <code>LouisDrag</code> and <code>SecondBEST</code> with <code>SurfaceLayerDrag</code>), <code>state.update</code> keeps whichever ran last, while each component always uses its own <code>diagnostics=</code> list’s drag. See <a href="../user-guide/component_manual.html#drag-laws">Drag laws</a> for the full table and how to make a single component own the drag diagnostics with <code>diagnostics=[]</code>.</p>
+</div>
+</div>
+<section id="soil-properties-soilproperties" class="level3">
+<h3 class="anchored" data-anchor-id="soil-properties-soilproperties">1. Soil properties (<code>SoilProperties</code>)</h3>
+<p><a href="../api/SoilProperties.html"><code>SoilProperties</code></a> maps each grid cell’s CF <code>soil_type</code> state field (<code>"clay"</code> or <code>"sand"</code>) to eight bare-soil properties (<code>dims: ["*"]</code>), raising <code>ValueError</code> for any unknown soil type:</p>
 <table class="caption-top table">
 <colgroup>
-<col style="width: 13%">
-<col style="width: 32%">
-<col style="width: 42%">
-<col style="width: 11%">
+<col style="width: 20%">
+<col style="width: 24%">
+<col style="width: 27%">
+<col style="width: 27%">
 </colgroup>
 <thead>
 <tr class="header">
-<th>Order</th>
-<th>Process (kwarg)</th>
-<th>Base class / default</th>
-<th>Role</th>
+<th>Name</th>
+<th>Units</th>
+<th><code>clay</code></th>
+<th><code>sand</code></th>
 </tr>
 </thead>
 <tbody>
 <tr class="odd">
-<td>1</td>
-<td><code>soil_properties</code></td>
-<td><code>SoilProperties</code> / <code>BestSoilProperties</code></td>
-<td>Soil parameters (porosity, field capacity, wilting point, texture, colour, hydraulic constants) from soil + area type.</td>
+<td><code>soil_porosity</code></td>
+<td><code>dimensionless</code></td>
+<td><code>0.6</code></td>
+<td><code>0.33</code></td>
 </tr>
 <tr class="even">
-<td>2</td>
-<td><code>surface_layer</code></td>
-<td><code>SurfaceLayer</code> / <code>BestSurfaceLayer</code></td>
-<td>Stability-dependent drag coefficients from a Richardson number.</td>
+<td><code>albedo_of_wet_soil</code></td>
+<td><code>dimensionless</code></td>
+<td><code>0.12</code></td>
+<td><code>0.20</code></td>
 </tr>
 <tr class="odd">
-<td>3</td>
-<td><code>albedo</code></td>
-<td><code>SurfaceAlbedo</code> / <code>BestSurfaceAlbedo</code></td>
-<td>Shortwave/longwave albedo from soil colour and wetness.</td>
+<td><code>soil_water_retention_exponent</code></td>
+<td><code>dimensionless</code></td>
+<td><code>10.0</code></td>
+<td><code>4.0</code></td>
 </tr>
 <tr class="even">
-<td>4</td>
-<td><code>fluxes</code></td>
-<td><code>SurfaceFluxes</code> / <code>BestSurfaceFluxes</code></td>
-<td>Bulk sensible/latent/momentum fluxes with an exfiltration-limited wetness factor.</td>
+<td><code>soil_hydraulic_conductivity_at_saturation</code></td>
+<td><code>m s^-1</code></td>
+<td><code>1.0e-6</code></td>
+<td><code>1.0e-4</code></td>
 </tr>
 <tr class="odd">
-<td>5</td>
-<td><code>subsurface</code></td>
-<td><code>SubsurfaceTransport</code> / <code>BestSubsurfaceTransport</code></td>
-<td>Coupled soil heat + liquid + ice transport with freeze/melt.</td>
+<td><code>soil_suction_at_saturation</code></td>
+<td><code>Pa</code></td>
+<td><code>1961.33</code></td>
+<td><code>1961.33</code></td>
+</tr>
+<tr class="even">
+<td><code>thermal_conductivity_of_soil</code></td>
+<td><code>W m^-1 K^-1</code></td>
+<td><code>2.0</code></td>
+<td><code>2.0</code></td>
+</tr>
+<tr class="odd">
+<td><code>density_of_soil</code></td>
+<td><code>kg m^-3</code></td>
+<td><code>1000.0</code></td>
+<td><code>1000.0</code></td>
+</tr>
+<tr class="even">
+<td><code>surface_roughness_length</code></td>
+<td><code>m</code></td>
+<td><code>0.01</code></td>
+<td><code>0.01</code></td>
 </tr>
 </tbody>
 </table>
-<p>They are all importable from <code>climt._components.second_best.processes</code>.</p>
-<section id="soil-properties-bestsoilproperties" class="level3">
-<h3 class="anchored" data-anchor-id="soil-properties-bestsoilproperties">1. Soil properties (<code>BestSoilProperties</code>)</h3>
-<p>Given a soil type (<code>"clay"</code> or <code>"sand"</code>) and <code>area_type</code>, returns a dictionary of soil parameters (BEST Eqs 4.10–4.12): <code>colour</code>, <code>texture</code>, <code>porosity</code>, <code>field_capacity</code>, <code>wilting_point</code>, the retention exponent <code>B</code>, saturated hydraulic conductivity <code>K_H0</code>, and saturation suction <code>psi_0</code>. Clay and sand sit at opposite ends (texture 0 vs 9); <code>land_ice</code> overrides texture to 0.07 and the wilting point to 0.01.</p>
+<p><code>SecondBEST</code> also reads <code>heat_capacity_of_soil</code> (<code>J kg^-1 degK^-1</code>) from the state and computes volumetric heat capacity as <code>density_of_soil * heat_capacity_of_soil</code>. It converts the SI hydraulic fields to BEST’s internal forms <code>K_H0 = rho_w * soil_hydraulic_conductivity_at_saturation</code> and <code>psi_0 = -soil_suction_at_saturation / (rho_w * g)</code>.</p>
 </section>
-<section id="surface-layer-bestsurfacelayer" class="level3">
-<h3 class="anchored" data-anchor-id="surface-layer-bestsurfacelayer">2. Surface layer (<code>BestSurfaceLayer</code>)</h3>
-<p>Computes drag coefficients for momentum (<code>C_Dm</code>) and heat/scalars (<code>C_Dh</code>) from a bulk Richardson number (BEST Section 6):</p>
+<section id="surface-drag-surfacelayerdrag" class="level3">
+<h3 class="anchored" data-anchor-id="surface-drag-surfacelayerdrag">2. Surface drag (<code>SurfaceLayerDrag</code>)</h3>
+<p><a href="../api/SurfaceLayerDrag.html"><code>SurfaceLayerDrag</code></a> computes stability-dependent momentum and heat drag coefficients (<code>C_Dm</code>, <code>C_Dh</code>) from a bulk Richardson number (BEST Section 6):</p>
 <p><span class="math display">\[
-C_{DN} = \left(\frac{\kappa}{\ln z_m - \ln z_0}ight)^2, \qquad
-Ri = -\frac{g\, z_m}{T_s\, U_m^2}\,(T_s - T_a).
+C_{DN} = \left(\frac{\kappa}{\ln z_1 - \ln z_0}\right)^2, \qquad
+Ri = -\frac{g\, z_1}{T_s\, U_1^2}\,(T_s - T_1),
 \]</span></p>
-<p><span class="math inline">\(Ri &lt; 0\)</span> is unstable (enhanced exchange), <span class="math inline">\(Ri \ge 0\)</span> is stable (suppressed). Distinct unstable/stable branches for <span class="math inline">\(C_{Dm}\)</span> and <span class="math inline">\(C_{Dh}\)</span> follow Pitman et al., with <span class="math inline">\(\epsilon = 0.01\)</span> over land and <span class="math inline">\(1.0\)</span> over sea/sea-ice. Reduces to the neutral <span class="math inline">\(C_{DN}\)</span> at <span class="math inline">\(Ri = 0\)</span>.</p>
-<p>The reference height <span class="math inline">\(z_m\)</span> is the <strong>geometric height of the lowest model level</strong> above the surface, from the hypsometric equation <span class="math inline">\(z_m = (R_d T / g)\,\ln(p_{\text{surf}} / p_{\text{lowest}})\)</span> (tens of metres for a typical column), floored at 2 m. This is a deliberate fix: an earlier version used the atmospheric scale height (<span class="math inline">\(R_d T / g\)</span>, ~8–9 km), which produced implausibly small drag coefficients.</p>
-<p><code>SurfaceLayer</code> also provides <code>interpolate_to_height</code>, used for the <a href="#screen-level-diagnostics">screen-level diagnostics</a>.</p>
+<p>using per-cell <code>surface_roughness_length</code> (<span class="math inline">\(z_0\)</span>), lowest-level wind speed floored at <code>minimum_wind_speed</code>, and stability factor <span class="math inline">\(\epsilon = 1.0\)</span> over <code>"sea"</code> and <code>"sea_ice"</code> else <code>0.01</code>. The lowest-level height is <span class="math inline">\(z_1 = \max((R_d T_1 / g)\,\ln(p_s / p_1),\,2\text{ m})\)</span>.</p>
 </section>
-<section id="albedo-bestsurfacealbedo" class="level3">
-<h3 class="anchored" data-anchor-id="albedo-bestsurfacealbedo">3. Albedo (<code>BestSurfaceAlbedo</code>)</h3>
-<p>Separate shortwave and longwave albedos (BEST Eqs 5.5–5.8), darkening with soil colour and wetness:</p>
+<section id="surface-albedo-baresoilalbedo" class="level3">
+<h3 class="anchored" data-anchor-id="surface-albedo-baresoilalbedo">3. Surface albedo (<code>BareSoilAlbedo</code>)</h3>
+<p><a href="../api/BareSoilAlbedo.html"><code>BareSoilAlbedo</code></a> computes surface wetness <span class="math inline">\(W = X_{w,\text{top}} / X_v\)</span> from the top soil node (last index along <code>soil_interface_levels</code>) and evaluates the BEST bare-soil relations (Eqs 5.5–5.8):</p>
 <p><span class="math display">\[
-\alpha_{SW} = 0.10 + 0.1\,\mathrm{clr} + 0.06\,(1 - W_{L,u}), \qquad
-\alpha_{LW} = 2\,\alpha_{SW} \quad(\text{bare soil}),
+\alpha_{\text{vis}} = \alpha_{\text{wet}} + 0.06\,(1 - W), \qquad
+\alpha_{\text{nir}} = 2\,\alpha_{\text{vis}},
 \]</span></p>
-<p>with a brighter land-ice branch (<span class="math inline">\(\alpha_{SW} = 0.60 + 0.06(1 - W_{L,u})\)</span>, <span class="math inline">\(\alpha_{LW} = \alpha_{SW}/3\)</span>). <span class="math inline">\(W_{L,u}\)</span> is the upper-soil wetness (liquid content ÷ porosity). The same value serves the direct and diffuse shortwave diagnostics.</p>
+<p>writing all four RRTMG albedo diagnostics: <code>surface_albedo_for_direct_shortwave</code> and <code>surface_albedo_for_diffuse_shortwave</code> (<code>visible</code>), and <code>surface_albedo_for_direct_near_infrared</code> and <code>surface_albedo_for_diffuse_near_infrared</code> (<code>near_infrared</code>). Previously only the two shortwave albedos were written, leaving land near-infrared albedos at the sea default (<code>0.06</code>).</p>
 </section>
-<section id="surface-fluxes-bestsurfacefluxes" class="level3">
-<h3 class="anchored" data-anchor-id="surface-fluxes-bestsurfacefluxes">4. Surface fluxes (<code>BestSurfaceFluxes</code>)</h3>
-<p>Bulk aerodynamic sensible and latent heat fluxes (BEST Section 8):</p>
+<section id="swapping-components-through-diagnostics" class="level3">
+<h3 class="anchored" data-anchor-id="swapping-components-through-diagnostics">Swapping components through <code>diagnostics=</code></h3>
+<p>To replace the bare-soil albedo with a monthly climatology (for example MODIS black-sky and white-sky visible and near-infrared albedos), substitute <a href="../api/MonthlyAlbedo.html"><code>MonthlyAlbedo</code></a> in the <code>diagnostics</code> list:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> climt</span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a>albedo <span class="op">=</span> climt.MonthlyAlbedo(</span>
+<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a>    <span class="st">"modis_albedo.nc"</span>,</span>
+<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a>    variables<span class="op">=</span>{</span>
+<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a>        <span class="st">"surface_albedo_for_direct_shortwave"</span>: <span class="st">"bsa_vis"</span>,</span>
+<span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a>        <span class="st">"surface_albedo_for_diffuse_shortwave"</span>: <span class="st">"wsa_vis"</span>,</span>
+<span id="cb2-8"><a href="#cb2-8" aria-hidden="true" tabindex="-1"></a>        <span class="st">"surface_albedo_for_direct_near_infrared"</span>: <span class="st">"bsa_nir"</span>,</span>
+<span id="cb2-9"><a href="#cb2-9" aria-hidden="true" tabindex="-1"></a>        <span class="st">"surface_albedo_for_diffuse_near_infrared"</span>: <span class="st">"wsa_nir"</span>,</span>
+<span id="cb2-10"><a href="#cb2-10" aria-hidden="true" tabindex="-1"></a>    },</span>
+<span id="cb2-11"><a href="#cb2-11" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb2-12"><a href="#cb2-12" aria-hidden="true" tabindex="-1"></a>land <span class="op">=</span> climt.SecondBEST(</span>
+<span id="cb2-13"><a href="#cb2-13" aria-hidden="true" tabindex="-1"></a>    diagnostics<span class="op">=</span>[climt.SoilProperties(), climt.SurfaceLayerDrag(), albedo]</span>
+<span id="cb2-14"><a href="#cb2-14" aria-hidden="true" tabindex="-1"></a>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>A canopy albedo or vegetation scheme can be introduced the same way later as another <code>DiagnosticComponent</code> emitting the four albedo fields (or additional fields read by downstream components). Likewise, pass a custom drag <code>DiagnosticComponent</code> in place of <code>SurfaceLayerDrag</code>, or omit it so drag coefficients come from <code>state</code> (for instance from a boundary layer).</p>
+</section>
+</section>
+<section id="surface-fluxes-and-subsurface-solver" class="level2">
+<h2 class="anchored" data-anchor-id="surface-fluxes-and-subsurface-solver">Surface fluxes and subsurface solver</h2>
+<p>Bulk sensible heat, latent heat, and evaporation are computed via <code>climt._core.surface_fluxes</code> (<code>bulk_conductance</code>, <code>bulk_fluxes</code>, and, when <code>implicit_surface_flux=True</code>, <code>bulk_flux_derivatives</code>), using <code>surface_drag_coefficient_for_heat_in_air</code> and the BEST Section 8 evaporation efficiency <span class="math inline">\(\beta_u \in [0, 1]\)</span>:</p>
 <p><span class="math display">\[
-H_s = \rho\, C_{pd}\, U_m\, C_{Dh}\,(T_s - T_a), \qquad
-H_l = L_v\, \rho\, \beta_u\, c_u\, (q^*_s - q_a),
+H_s = \rho\, C_{pd}\, U_1\, C_{Dh}\,(T_s - T_1), \qquad
+H_l = L_v\, \rho\, \beta_u\, C_{Dh}\, U_1\,(q^*_s - q_1).
 \]</span></p>
-<p>where <span class="math inline">\(c_u = C_{Dh} U_m\)</span> is the soil conductance and <span class="math inline">\(\beta_u \in [0,1]\)</span> is a wetness factor. For soil, <span class="math inline">\(\beta_u\)</span> combines a frozen-sublimation term with the ratio of the <strong>exfiltration limit</strong> <span class="math inline">\(E_{\text{us,max}}\)</span> to the potential evaporation — so evaporation is throttled by how fast water can be drawn up through the soil, not just by how wet the surface is. The process also returns <code>beta</code> itself (used for the humidity screen diagnostic) and the momentum flux.</p>
-</section>
-<section id="subsurface-transport-bestsubsurfacetransport" class="level3">
-<h3 class="anchored" data-anchor-id="subsurface-transport-bestsubsurfacetransport">5. Subsurface transport (<code>BestSubsurfaceTransport</code>)</h3>
-<p>Steps the coupled soil profiles forward: temperature <code>T</code>, liquid water fraction <code>X_w</code>, and ice fraction <code>X_i</code>. Heat diffusion is solved <strong>implicitly</strong> (tridiagonal, unconditionally stable); the freeze/melt phase change is applied as an explicit Euler source <span class="math inline">\(\Gamma\)</span> that drives the temperature toward freezing while converting between liquid and ice:</p>
-<p><span class="math display">\[
-\Gamma = \frac{c_v}{L_f}\,\frac{T_f - T}{\Delta t},
-\]</span></p>
-<p>limited by the available water (freezing) or ice (melting). Phase change conserves total water mass (<span class="math inline">\(X_w + X_i\)</span>) while releasing or absorbing latent heat. The bottom boundary is Neumann (a heat/moisture sink into the deep soil); the surface boundary is the net surface heat flux from step 4. This solver is deliberately <strong>self-contained</strong> (its own sparse tridiagonal), so <code>SecondBEST</code> does not depend on the sea-ice column solver.</p>
-</section>
-<section id="extending" class="level3">
-<h3 class="anchored" data-anchor-id="extending">Extending</h3>
-<p>To swap a process, subclass its base class with the same <code>__call__</code> signature and pass it under the matching keyword. To add an entirely new process (e.g. vegetation/transpiration), follow the three-step recipe in the <a href="../Description_of_SecondBEST.ipynb">notebook</a> — define the contract + <code>Best*</code> default, wire it into <code>__init__</code> and the <code>array_call</code> loop, and instantiate.</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> climt._components.second_best.processes <span class="im">import</span> SurfaceLayer</span>
-<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="kw">class</span> ConstantDrag(SurfaceLayer):</span>
-<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a>    <span class="kw">def</span> <span class="fu">__call__</span>(<span class="va">self</span>, z_mid, z0, wind_speed, T_surf, T_air, area_type):</span>
-<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> {<span class="st">"C_Dm"</span>: <span class="fl">0.002</span>, <span class="st">"C_Dh"</span>: <span class="fl">0.002</span>, <span class="st">"C_DN"</span>: <span class="fl">0.002</span>, <span class="st">"Ri"</span>: <span class="fl">0.0</span>}</span>
-<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a>comp <span class="op">=</span> climt.SecondBEST(surface_layer<span class="op">=</span>ConstantDrag())</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-</section>
-</section>
-<section id="screen-level-diagnostics" class="level2">
-<h2 class="anchored" data-anchor-id="screen-level-diagnostics">Screen-level diagnostics</h2>
-<p><code>SecondBEST</code> emits stability-consistent <strong>2 m temperature / humidity</strong> and <strong>10 m wind</strong> diagnostics. Rather than assuming a neutral log-law, it recovers the Monin–Obukhov stability functions (<span class="math inline">\(\psi_m\)</span>, <span class="math inline">\(\psi_h\)</span>) from the surface layer’s <em>own</em> bulk drag coefficients and scales them across the surface layer, so the diagnosed profile is consistent with the computed fluxes. The 2 m humidity uses the <em>effective</em> surface humidity implied by the evaporative <span class="math inline">\(\beta\)</span> (dry soil is not saturated). The 10 m wind is clamped to the lowest-level speed to prevent a light-wind instability overshoot.</p>
+<p>Saturation specific humidity <span class="math inline">\(q^*_s\)</span> is evaluated with <code>huang_q_sat</code> at <code>surface_air_pressure</code> (matching <code>LandIceSurface</code>, with centred derivative half-width <code>0.01 K</code>). This replaced the former local Bolton fit at lowest-level <code>air_pressure</code>.</p>
+<p>Subsurface temperature <code>soil_temperature</code>, liquid water content <code>soil_liquid_water_content</code>, and ice content <code>soil_ice_content</code> are stepped in <code>climt._components.second_best.kernels._best_subsurface_step</code>: implicit tridiagonal heat diffusion (with optional implicit top-node coupling to the linearised turbulent heat fluxes when <code>implicit_surface_flux=True</code>, reporting the applied fluxes back so atmosphere and soil agree) followed by explicit Euler freeze/melt. The bottom boundary is Neumann.</p>
 <div class="callout callout-style-default callout-note callout-titled">
 <div class="callout-header d-flex align-content-center">
 <div class="callout-icon-container">
 <i class="callout-icon"></i>
 </div>
 <div class="callout-title-container flex-fill">
-Note
+<span class="screen-reader-only">Note</span>Screen-level (2 m / 10 m) diagnostics
 </div>
 </div>
 <div class="callout-body-container callout-body">
-<p>The linear-<span class="math inline">\(\psi\)</span> scaling is a first-order MO assumption. It reduces exactly to the neutral log-law when <span class="math inline">\(C_{Dm} = C_{Dh} = C_{DN}\)</span>; a full Obukhov-length treatment is a possible future refinement.</p>
+<p><code>SecondBEST</code> no longer emits <code>air_temperature_at_2m</code>, <code>specific_humidity_at_2m</code>, <code>eastward_wind_at_10m</code>, or <code>northward_wind_at_10m</code>. Those diagnostics are owned by <a href="../api/SurfaceLayerDiagnostics.html"><code>SurfaceLayerDiagnostics</code></a>, which uses the same BEST surface-layer profile with <code>surface_specific_humidity</code> (no evaporative <span class="math inline">\(\beta\)</span> correction over dry soil).</p>
 </div>
 </div>
 </section>
 <section id="soil-grid" class="level2">
 <h2 class="anchored" data-anchor-id="soil-grid">Soil grid</h2>
 <p><code>SecondBEST</code>’s soil profiles live on a dedicated <code>soil</code> vertical grid, mirroring the ice grid. Request it from <code>get_grid</code> (or <code>get_default_state</code>) with <code>n_soil_interface_levels</code>:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a>grid <span class="op">=</span> get_grid(nx<span class="op">=</span><span class="dv">4</span>, ny<span class="op">=</span><span class="dv">2</span>, nz<span class="op">=</span><span class="dv">10</span>, n_soil_interface_levels<span class="op">=</span><span class="dv">4</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<p>This adds <code>height_on_soil_interface_levels</code> to the grid, and the soil-profile quantities (<code>soil_temperature</code>, <code>soil_liquid_water_content</code>, <code>soil_ice_content</code>) are defined on the <code>soil_interface</code> domain.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a>grid <span class="op">=</span> get_grid(nx<span class="op">=</span><span class="dv">4</span>, ny<span class="op">=</span><span class="dv">2</span>, nz<span class="op">=</span><span class="dv">10</span>, n_soil_interface_levels<span class="op">=</span><span class="dv">4</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>This adds <code>height_on_soil_interface_levels</code> to the grid, and the soil-profile quantities (<code>soil_temperature</code>, <code>soil_liquid_water_content</code>, <code>soil_ice_content</code>) are defined on <code>soil_interface_levels</code>.</p>
 </section>
 <section id="constructor" class="level2">
 <h2 class="anchored" data-anchor-id="constructor">Constructor</h2>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a>climt.SecondBEST(soil_type<span class="op">=</span><span class="st">"clay"</span>, num_soil_layers<span class="op">=</span><span class="dv">3</span>, minimum_wind_speed<span class="op">=</span><span class="fl">1.0</span>,</span>
-<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a>                 soil_properties<span class="op">=</span><span class="va">None</span>, albedo<span class="op">=</span><span class="va">None</span>, surface_layer<span class="op">=</span><span class="va">None</span>,</span>
-<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a>                 fluxes<span class="op">=</span><span class="va">None</span>, subsurface<span class="op">=</span><span class="va">None</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a>climt.SecondBEST(diagnostics<span class="op">=</span><span class="va">None</span>, minimum_wind_speed<span class="op">=</span><span class="fl">1.0</span>,</span>
+<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a>                 implicit_surface_flux<span class="op">=</span><span class="va">True</span>, air_response<span class="op">=</span><span class="va">False</span>, <span class="op">**</span>kwargs)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <table class="caption-top table">
-<colgroup>
-<col style="width: 31%">
-<col style="width: 28%">
-<col style="width: 40%">
-</colgroup>
 <thead>
 <tr class="header">
 <th>Argument</th>
@@ -698,51 +728,32 @@ Note
 </thead>
 <tbody>
 <tr class="odd">
-<td><code>soil_type</code></td>
-<td><code>"clay"</code></td>
-<td><code>"clay"</code> or <code>"sand"</code>; selects the soil-property set.</td>
+<td><code>diagnostics</code></td>
+<td><code>None</code></td>
+<td>List of <code>DiagnosticComponent</code> instances run before the flux and subsurface steps. <code>None</code> selects <code>[SoilProperties(), SurfaceLayerDrag(minimum_wind_speed=minimum_wind_speed), BareSoilAlbedo()]</code>.</td>
 </tr>
 <tr class="even">
-<td><code>num_soil_layers</code></td>
-<td><code>3</code></td>
-<td>Number of soil layers.</td>
-</tr>
-<tr class="odd">
 <td><code>minimum_wind_speed</code></td>
 <td><code>1.0</code></td>
-<td>Floor on the surface-layer wind speed (m s⁻¹), preventing zero drag in calm conditions.</td>
-</tr>
-<tr class="even">
-<td><code>soil_properties</code></td>
-<td><code>None</code></td>
-<td>Override <code>SoilProperties</code> process; <code>None</code> → <code>BestSoilProperties</code>.</td>
+<td>Floor on the lowest-level wind speed (m s⁻¹) used by <code>SecondBEST</code>’s bulk fluxes and the default <code>SurfaceLayerDrag</code>.</td>
 </tr>
 <tr class="odd">
-<td><code>albedo</code></td>
-<td><code>None</code></td>
-<td>Override <code>SurfaceAlbedo</code>; <code>None</code> → <code>BestSurfaceAlbedo</code>.</td>
+<td><code>implicit_surface_flux</code></td>
+<td><code>True</code></td>
+<td>Linearise the turbulent surface heat fluxes about the old surface temperature and couple them implicitly to the top soil node, correcting the reported fluxes to match the flux the subsurface applied.</td>
 </tr>
 <tr class="even">
-<td><code>surface_layer</code></td>
-<td><code>None</code></td>
-<td>Override <code>SurfaceLayer</code>; <code>None</code> → <code>BestSurfaceLayer</code>.</td>
-</tr>
-<tr class="odd">
-<td><code>fluxes</code></td>
-<td><code>None</code></td>
-<td>Override <code>SurfaceFluxes</code>; <code>None</code> → <code>BestSurfaceFluxes</code>.</td>
-</tr>
-<tr class="even">
-<td><code>subsurface</code></td>
-<td><code>None</code></td>
-<td>Override <code>SubsurfaceTransport</code>; <code>None</code> → <code>BestSubsurfaceTransport</code>.</td>
+<td><code>air_response</code></td>
+<td><code>False</code></td>
+<td>Read <code>air_response_resistance_to_surface_flux</code> <span class="math inline">\(R\)</span> and the increments <code>air_temperature_response_to_surface_flux</code> and <code>specific_humidity_response_to_surface_flux</code> from the state (a boundary layer built with <code>surface_fluxes="external"</code>, <code>report_air_response=True</code>) and use <span class="math inline">\(R\)</span> as a resistance in series in the fluxes and their derivatives, so the skin is implicit in the air’s response too: <span class="math inline">\(H = c_p g (T_s - T_1^{*})/(1+gR)\)</span>, <span class="math inline">\(E = \beta g (q_\mathrm{sat} - q_1^{*})/(1+\beta g R)\)</span>, with <span class="math inline">\(T_1^{*}\)</span>, <span class="math inline">\(q_1^{*}\)</span> the lowest layer’s values less the increments. Needs <code>implicit_surface_flux=True</code>; otherwise <code>ValueError</code>. <span class="math inline">\(\beta\)</span> is computed from the potential evaporation against the state’s <span class="math inline">\(q_1\)</span>, without <span class="math inline">\(R\)</span>, as with <span class="math inline">\(R = 0\)</span>: where the soil limits evaporation, <span class="math inline">\(\beta = E_\mathrm{max}/\mathrm{PE}\)</span>, and a potential evaporation against <span class="math inline">\(q_1^{*}\)</span> would lower <span class="math inline">\(\beta\)</span> and move the fixed point to <span class="math inline">\(E_\mathrm{max}/(1 + \beta g R)\)</span>. See <a href="../user-guide/surface_coupling.html">Implicit surface-atmosphere coupling</a>.</td>
 </tr>
 </tbody>
 </table>
-<p><code>SecondBEST</code> uses the registered constant <code>von_karman_constant</code> (0.4).</p>
+<p><code>SecondBEST</code> computes its own fluxes and owns <span class="math inline">\(\beta\)</span>. A bone-dry soil still evaporates about 10⁻²² kg kg⁻¹, because of the wetness clamp at 10⁻³.</p>
+<p>Removed keywords: <code>soil_type</code>, <code>num_soil_layers</code>, <code>soil_properties</code>, <code>albedo</code>, <code>surface_layer</code>, <code>fluxes</code>, and <code>subsurface</code> (along with the <code>climt._components.second_best.processes</code> subpackage). Set <code>state["soil_type"]</code> per grid cell instead, and override processes through <code>diagnostics=</code>.</p>
 </section>
-<section id="state" class="level2">
-<h2 class="anchored" data-anchor-id="state">State</h2>
+<section id="state-default-diagnosticsnone" class="level2">
+<h2 class="anchored" data-anchor-id="state-default-diagnosticsnone">State (default <code>diagnostics=None</code>)</h2>
 <section id="inputs" class="level3">
 <h3 class="anchored" data-anchor-id="inputs">Inputs</h3>
 <table class="caption-top table">
@@ -770,7 +781,7 @@ Note
 <td><code>W m^-2</code></td>
 </tr>
 <tr class="odd">
-<td><code>area_type</code></td>
+<td><code>area_type</code>, <code>soil_type</code></td>
 <td><code>[*]</code></td>
 <td><code>dimensionless</code></td>
 </tr>
@@ -785,17 +796,23 @@ Note
 <td><code>degK</code>, <code>m^3/m^3</code></td>
 </tr>
 <tr class="even">
-<td><code>surface_snow_thickness</code></td>
-<td><code>[*]</code></td>
-<td><code>m</code></td>
-</tr>
-<tr class="odd">
 <td><code>height_on_soil_interface_levels</code></td>
 <td><code>[soil_interface_levels, *]</code></td>
 <td><code>m</code></td>
 </tr>
+<tr class="odd">
+<td><code>surface_snow_thickness</code></td>
+<td><code>[*]</code></td>
+<td><code>m</code></td>
+</tr>
+<tr class="even">
+<td><code>heat_capacity_of_soil</code></td>
+<td><code>[*]</code></td>
+<td><code>J kg^-1 degK^-1</code></td>
+</tr>
 </tbody>
 </table>
+<p>When components are omitted from <code>diagnostics</code> (for example <code>diagnostics=[]</code>), their outputs (<code>surface_drag_coefficient_for_heat_in_air</code>, <code>surface_drag_coefficient_for_momentum_in_air</code>, <code>soil_porosity</code>, <code>soil_water_retention_exponent</code>, <code>soil_hydraulic_conductivity_at_saturation</code>, <code>soil_suction_at_saturation</code>, <code>thermal_conductivity_of_soil</code>, <code>density_of_soil</code>) become inputs read from <code>state</code>.</p>
 </section>
 <section id="outputs" class="level3">
 <h3 class="anchored" data-anchor-id="outputs">Outputs</h3>
@@ -858,29 +875,49 @@ Note
 <td><code>m s^-1</code></td>
 </tr>
 <tr class="odd">
-<td><code>surface_albedo_for_direct_shortwave</code>, <code>surface_albedo_for_diffuse_shortwave</code></td>
+<td><code>soil_porosity</code>, <code>albedo_of_wet_soil</code>, <code>soil_water_retention_exponent</code></td>
 <td><code>[*]</code></td>
 <td><code>dimensionless</code></td>
 </tr>
 <tr class="even">
+<td><code>soil_hydraulic_conductivity_at_saturation</code></td>
+<td><code>[*]</code></td>
+<td><code>m s^-1</code></td>
+</tr>
+<tr class="odd">
+<td><code>soil_suction_at_saturation</code></td>
+<td><code>[*]</code></td>
+<td><code>Pa</code></td>
+</tr>
+<tr class="even">
+<td><code>thermal_conductivity_of_soil</code></td>
+<td><code>[*]</code></td>
+<td><code>W m^-1 K^-1</code></td>
+</tr>
+<tr class="odd">
+<td><code>density_of_soil</code></td>
+<td><code>[*]</code></td>
+<td><code>kg m^-3</code></td>
+</tr>
+<tr class="even">
+<td><code>surface_roughness_length</code></td>
+<td><code>[*]</code></td>
+<td><code>m</code></td>
+</tr>
+<tr class="odd">
 <td><code>surface_drag_coefficient_for_heat_in_air</code>, <code>surface_drag_coefficient_for_momentum_in_air</code></td>
 <td><code>[*]</code></td>
 <td><code>dimensionless</code></td>
 </tr>
-<tr class="odd">
-<td><code>air_temperature_at_2m</code></td>
-<td><code>[*]</code></td>
-<td><code>degK</code></td>
-</tr>
 <tr class="even">
-<td><code>specific_humidity_at_2m</code></td>
+<td><code>surface_albedo_for_direct_shortwave</code>, <code>surface_albedo_for_diffuse_shortwave</code></td>
 <td><code>[*]</code></td>
-<td><code>kg/kg</code></td>
+<td><code>dimensionless</code></td>
 </tr>
 <tr class="odd">
-<td><code>eastward_wind_at_10m</code>, <code>northward_wind_at_10m</code></td>
+<td><code>surface_albedo_for_direct_near_infrared</code>, <code>surface_albedo_for_diffuse_near_infrared</code></td>
 <td><code>[*]</code></td>
-<td><code>m s^-1</code></td>
+<td><code>dimensionless</code></td>
 </tr>
 </tbody>
 </table>
@@ -888,25 +925,33 @@ Note
 </section>
 <section id="example" class="level2">
 <h2 class="anchored" data-anchor-id="example">Example</h2>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> datetime <span class="im">import</span> timedelta</span>
-<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> climt</span>
-<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> climt <span class="im">import</span> get_default_state, get_grid</span>
-<span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a>land <span class="op">=</span> climt.SecondBEST(soil_type<span class="op">=</span><span class="st">"clay"</span>)</span>
-<span id="cb4-6"><a href="#cb4-6" aria-hidden="true" tabindex="-1"></a>state <span class="op">=</span> get_default_state(</span>
-<span id="cb4-7"><a href="#cb4-7" aria-hidden="true" tabindex="-1"></a>    [land], grid_state<span class="op">=</span>get_grid(nx<span class="op">=</span><span class="dv">1</span>, ny<span class="op">=</span><span class="dv">1</span>, nz<span class="op">=</span><span class="dv">10</span>, n_soil_interface_levels<span class="op">=</span><span class="dv">4</span>))</span>
-<span id="cb4-8"><a href="#cb4-8" aria-hidden="true" tabindex="-1"></a>state[<span class="st">"area_type"</span>].values[:] <span class="op">=</span> <span class="st">"land"</span></span>
-<span id="cb4-9"><a href="#cb4-9" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-10"><a href="#cb4-10" aria-hidden="true" tabindex="-1"></a>diagnostics, new_state <span class="op">=</span> land(state, timedelta(seconds<span class="op">=</span><span class="dv">600</span>))</span>
-<span id="cb4-11"><a href="#cb4-11" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(diagnostics[<span class="st">"surface_upward_sensible_heat_flux"</span>].values)</span>
-<span id="cb4-12"><a href="#cb4-12" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(diagnostics[<span class="st">"air_temperature_at_2m"</span>].values)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb5"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> datetime <span class="im">import</span> timedelta</span>
+<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> climt</span>
+<span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> climt <span class="im">import</span> get_default_state, get_grid</span>
+<span id="cb5-4"><a href="#cb5-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-5"><a href="#cb5-5" aria-hidden="true" tabindex="-1"></a>land <span class="op">=</span> climt.SecondBEST()</span>
+<span id="cb5-6"><a href="#cb5-6" aria-hidden="true" tabindex="-1"></a>state <span class="op">=</span> get_default_state(</span>
+<span id="cb5-7"><a href="#cb5-7" aria-hidden="true" tabindex="-1"></a>    [land], grid_state<span class="op">=</span>get_grid(nx<span class="op">=</span><span class="dv">1</span>, ny<span class="op">=</span><span class="dv">1</span>, nz<span class="op">=</span><span class="dv">10</span>, n_soil_interface_levels<span class="op">=</span><span class="dv">4</span>))</span>
+<span id="cb5-8"><a href="#cb5-8" aria-hidden="true" tabindex="-1"></a>state[<span class="st">"area_type"</span>].values[:] <span class="op">=</span> <span class="st">"land"</span></span>
+<span id="cb5-9"><a href="#cb5-9" aria-hidden="true" tabindex="-1"></a>state[<span class="st">"soil_type"</span>].values[:] <span class="op">=</span> <span class="st">"clay"</span></span>
+<span id="cb5-10"><a href="#cb5-10" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-11"><a href="#cb5-11" aria-hidden="true" tabindex="-1"></a>diagnostics, new_state <span class="op">=</span> land(state, timedelta(seconds<span class="op">=</span><span class="dv">600</span>))</span>
+<span id="cb5-12"><a href="#cb5-12" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(diagnostics[<span class="st">"surface_upward_sensible_heat_flux"</span>].values)</span>
+<span id="cb5-13"><a href="#cb5-13" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(diagnostics[<span class="st">"surface_albedo_for_direct_near_infrared"</span>].values)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </section>
 <section id="source" class="level2">
 <h2 class="anchored" data-anchor-id="source">Source</h2>
 <ul>
-<li>Orchestrator: <a href="https://github.com/CliMT/climt/blob/develop/climt/_components/second_best/component.py"><code>climt/_components/second_best/component.py</code></a></li>
-<li>Process objects: <a href="https://github.com/CliMT/climt/tree/develop/climt/_components/second_best/processes"><code>climt/_components/second_best/processes/</code></a></li>
-<li>Equation reference &amp; extension guide: <a href="../Description_of_SecondBEST.ipynb"><code>docs/Description_of_SecondBEST.ipynb</code></a></li>
+<li>Component: <a href="https://github.com/CliMT/climt/blob/develop/climt/_components/second_best/component.py"><code>climt/_components/second_best/component.py</code></a></li>
+<li>Subsurface &amp; evaporation kernels: <a href="https://github.com/CliMT/climt/blob/develop/climt/_components/second_best/kernels.py"><code>climt/_components/second_best/kernels.py</code></a></li>
+<li>Default diagnostic components:
+<ul>
+<li><a href="https://github.com/CliMT/climt/blob/develop/climt/_components/soil_properties.py"><code>climt/_components/soil_properties.py</code></a></li>
+<li><a href="https://github.com/CliMT/climt/blob/develop/climt/_components/surface_layer_diagnostics/drag.py"><code>climt/_components/surface_layer_diagnostics/drag.py</code></a></li>
+<li><a href="https://github.com/CliMT/climt/blob/develop/climt/_components/bare_soil_albedo.py"><code>climt/_components/bare_soil_albedo.py</code></a></li>
+</ul></li>
+<li>Swappable monthly albedo: <a href="https://github.com/CliMT/climt/blob/develop/climt/_components/monthly_albedo.py"><code>climt/_components/monthly_albedo.py</code></a></li>
+<li>Equation reference &amp; swap examples: <a href="../Description_of_SecondBEST.ipynb"><code>docs/Description_of_SecondBEST.ipynb</code></a></li>
 </ul>
 <section id="reference" class="level3">
 <h3 class="anchored" data-anchor-id="reference">Reference</h3>
@@ -1370,272 +1415,319 @@ Note
     }
   });
   </script><div class="modal fade" id="quarto-embedded-source-code-modal" tabindex="-1" aria-labelledby="quarto-embedded-source-code-modal-label" aria-hidden="true"><div class="modal-dialog modal-dialog-scrollable"><div class="modal-content"><div class="modal-header"><h5 class="modal-title" id="quarto-embedded-source-code-modal-label">Source Code</h5><button class="btn-close" data-bs-dismiss="modal"></button></div><div class="modal-body"><div class="">
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb5" data-shortcodes="false"><pre class="sourceCode markdown code-with-copy"><code class="sourceCode markdown"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="co">---</span></span>
-<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a><span class="an">title:</span><span class="co"> "SecondBEST"</span></span>
-<span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a><span class="co">---</span></span>
-<span id="cb5-4"><a href="#cb5-4" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-5"><a href="#cb5-5" aria-hidden="true" tabindex="-1"></a><span class="fu">## Introduction</span></span>
-<span id="cb5-6"><a href="#cb5-6" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-7"><a href="#cb5-7" aria-hidden="true" tabindex="-1"></a><span class="in">`SecondBEST`</span> is a modular, intermediate-complexity land surface model — a</span>
-<span id="cb5-8"><a href="#cb5-8" aria-hidden="true" tabindex="-1"></a>simplified implementation of the **Bare Essentials for Surface Transfer (BEST)**</span>
-<span id="cb5-9"><a href="#cb5-9" aria-hidden="true" tabindex="-1"></a>scheme of [Pitman et al.</span>
-<span id="cb5-10"><a href="#cb5-10" aria-hidden="true" tabindex="-1"></a>(1991)](http://www.geo.utexas.edu/climate/Research/Reprints/Pitman.BMRC.1991.pdf).</span>
-<span id="cb5-11"><a href="#cb5-11" aria-hidden="true" tabindex="-1"></a>It sits between the single-bucket <span class="co">[</span><span class="ot">`BucketHydrology`</span><span class="co">](bucket_hydrology.qmd)</span> and a</span>
-<span id="cb5-12"><a href="#cb5-12" aria-hidden="true" tabindex="-1"></a>full tiled land model: it resolves a soil column with coupled heat, liquid water</span>
-<span id="cb5-13"><a href="#cb5-13" aria-hidden="true" tabindex="-1"></a>and ice, a stability-dependent surface layer, and physically based albedo and</span>
-<span id="cb5-14"><a href="#cb5-14" aria-hidden="true" tabindex="-1"></a>evaporation — but omits vegetation and sub-grid land-type tiling (each cell is</span>
-<span id="cb5-15"><a href="#cb5-15" aria-hidden="true" tabindex="-1"></a>treated as bare soil or snow/ice).</span>
-<span id="cb5-16"><a href="#cb5-16" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-17"><a href="#cb5-17" aria-hidden="true" tabindex="-1"></a>The distinguishing feature of <span class="in">`SecondBEST`</span> is its **architecture**. The</span>
-<span id="cb5-18"><a href="#cb5-18" aria-hidden="true" tabindex="-1"></a>component itself is a thin <span class="co">[</span><span class="ot">`Stepper`</span><span class="co">](component_types.qmd)</span> orchestrator; every</span>
-<span id="cb5-19"><a href="#cb5-19" aria-hidden="true" tabindex="-1"></a>physical calculation is delegated to a swappable **process object**. This makes</span>
-<span id="cb5-20"><a href="#cb5-20" aria-hidden="true" tabindex="-1"></a>each piece of physics independently testable and replaceable — you can swap the</span>
-<span id="cb5-21"><a href="#cb5-21" aria-hidden="true" tabindex="-1"></a>drag law or the subsurface solver without touching the rest.</span>
-<span id="cb5-22"><a href="#cb5-22" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-23"><a href="#cb5-23" aria-hidden="true" tabindex="-1"></a>::: {.callout-tip}</span>
-<span id="cb5-24"><a href="#cb5-24" aria-hidden="true" tabindex="-1"></a>This page is the component manual: what <span class="in">`SecondBEST`</span> computes, how to configure</span>
-<span id="cb5-25"><a href="#cb5-25" aria-hidden="true" tabindex="-1"></a>it, and its state. The full **equation reference** — every BEST equation with</span>
-<span id="cb5-26"><a href="#cb5-26" aria-hidden="true" tabindex="-1"></a>its Pitman et al. section number — lives in the companion notebook</span>
-<span id="cb5-27"><a href="#cb5-27" aria-hidden="true" tabindex="-1"></a><span class="co">[</span><span class="ot">`Description_of_SecondBEST.ipynb`</span><span class="co">](../Description_of_SecondBEST.ipynb)</span>, which</span>
-<span id="cb5-28"><a href="#cb5-28" aria-hidden="true" tabindex="-1"></a>also documents how to extend the model with a brand-new process.</span>
-<span id="cb5-29"><a href="#cb5-29" aria-hidden="true" tabindex="-1"></a>:::</span>
-<span id="cb5-30"><a href="#cb5-30" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-31"><a href="#cb5-31" aria-hidden="true" tabindex="-1"></a><span class="in">`SecondBEST`</span> owns columns with <span class="in">`area_type in ("land", "land_ice")`</span>; all other</span>
-<span id="cb5-32"><a href="#cb5-32" aria-hidden="true" tabindex="-1"></a>columns (e.g. <span class="in">`sea`</span>) pass through unchanged, so it composes with the ocean and</span>
-<span id="cb5-33"><a href="#cb5-33" aria-hidden="true" tabindex="-1"></a>ice components by area type.</span>
-<span id="cb5-34"><a href="#cb5-34" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-35"><a href="#cb5-35" aria-hidden="true" tabindex="-1"></a><span class="fu">## The pluggable process architecture</span></span>
-<span id="cb5-36"><a href="#cb5-36" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-37"><a href="#cb5-37" aria-hidden="true" tabindex="-1"></a><span class="in">`SecondBEST.array_call`</span> loops over land columns and, for each, calls five</span>
-<span id="cb5-38"><a href="#cb5-38" aria-hidden="true" tabindex="-1"></a>process objects in sequence. Each process is a plain class with a documented</span>
-<span id="cb5-39"><a href="#cb5-39" aria-hidden="true" tabindex="-1"></a><span class="in">`__call__`</span>; the <span class="in">`Best*`</span> classes are the default BEST implementations. Pass an</span>
-<span id="cb5-40"><a href="#cb5-40" aria-hidden="true" tabindex="-1"></a>instance to the constructor to override one; <span class="in">`None`</span> (the default) selects the</span>
-<span id="cb5-41"><a href="#cb5-41" aria-hidden="true" tabindex="-1"></a><span class="in">`Best*`</span> default.</span>
-<span id="cb5-42"><a href="#cb5-42" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-43"><a href="#cb5-43" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Order <span class="pp">|</span> Process (kwarg) <span class="pp">|</span> Base class / default <span class="pp">|</span> Role <span class="pp">|</span></span>
-<span id="cb5-44"><a href="#cb5-44" aria-hidden="true" tabindex="-1"></a><span class="pp">|-------|-----------------|----------------------|------|</span></span>
-<span id="cb5-45"><a href="#cb5-45" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> 1 <span class="pp">|</span> <span class="in">`soil_properties`</span> <span class="pp">|</span> <span class="in">`SoilProperties`</span> / <span class="in">`BestSoilProperties`</span> <span class="pp">|</span> Soil parameters (porosity, field capacity, wilting point, texture, colour, hydraulic constants) from soil + area type. <span class="pp">|</span></span>
-<span id="cb5-46"><a href="#cb5-46" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> 2 <span class="pp">|</span> <span class="in">`surface_layer`</span> <span class="pp">|</span> <span class="in">`SurfaceLayer`</span> / <span class="in">`BestSurfaceLayer`</span> <span class="pp">|</span> Stability-dependent drag coefficients from a Richardson number. <span class="pp">|</span></span>
-<span id="cb5-47"><a href="#cb5-47" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> 3 <span class="pp">|</span> <span class="in">`albedo`</span> <span class="pp">|</span> <span class="in">`SurfaceAlbedo`</span> / <span class="in">`BestSurfaceAlbedo`</span> <span class="pp">|</span> Shortwave/longwave albedo from soil colour and wetness. <span class="pp">|</span></span>
-<span id="cb5-48"><a href="#cb5-48" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> 4 <span class="pp">|</span> <span class="in">`fluxes`</span> <span class="pp">|</span> <span class="in">`SurfaceFluxes`</span> / <span class="in">`BestSurfaceFluxes`</span> <span class="pp">|</span> Bulk sensible/latent/momentum fluxes with an exfiltration-limited wetness factor. <span class="pp">|</span></span>
-<span id="cb5-49"><a href="#cb5-49" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> 5 <span class="pp">|</span> <span class="in">`subsurface`</span> <span class="pp">|</span> <span class="in">`SubsurfaceTransport`</span> / <span class="in">`BestSubsurfaceTransport`</span> <span class="pp">|</span> Coupled soil heat + liquid + ice transport with freeze/melt. <span class="pp">|</span></span>
-<span id="cb5-50"><a href="#cb5-50" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-51"><a href="#cb5-51" aria-hidden="true" tabindex="-1"></a>They are all importable from <span class="in">`climt._components.second_best.processes`</span>.</span>
-<span id="cb5-52"><a href="#cb5-52" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-53"><a href="#cb5-53" aria-hidden="true" tabindex="-1"></a><span class="fu">### 1. Soil properties (`BestSoilProperties`)</span></span>
-<span id="cb5-54"><a href="#cb5-54" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-55"><a href="#cb5-55" aria-hidden="true" tabindex="-1"></a>Given a soil type (<span class="in">`"clay"`</span> or <span class="in">`"sand"`</span>) and <span class="in">`area_type`</span>, returns a dictionary</span>
-<span id="cb5-56"><a href="#cb5-56" aria-hidden="true" tabindex="-1"></a>of soil parameters (BEST Eqs 4.10–4.12): <span class="in">`colour`</span>, <span class="in">`texture`</span>, <span class="in">`porosity`</span>,</span>
-<span id="cb5-57"><a href="#cb5-57" aria-hidden="true" tabindex="-1"></a><span class="in">`field_capacity`</span>, <span class="in">`wilting_point`</span>, the retention exponent <span class="in">`B`</span>, saturated</span>
-<span id="cb5-58"><a href="#cb5-58" aria-hidden="true" tabindex="-1"></a>hydraulic conductivity <span class="in">`K_H0`</span>, and saturation suction <span class="in">`psi_0`</span>. Clay and sand sit</span>
-<span id="cb5-59"><a href="#cb5-59" aria-hidden="true" tabindex="-1"></a>at opposite ends (texture 0 vs 9); <span class="in">`land_ice`</span> overrides texture to 0.07 and the</span>
-<span id="cb5-60"><a href="#cb5-60" aria-hidden="true" tabindex="-1"></a>wilting point to 0.01.</span>
-<span id="cb5-61"><a href="#cb5-61" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-62"><a href="#cb5-62" aria-hidden="true" tabindex="-1"></a><span class="fu">### 2. Surface layer (`BestSurfaceLayer`)</span></span>
-<span id="cb5-63"><a href="#cb5-63" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-64"><a href="#cb5-64" aria-hidden="true" tabindex="-1"></a>Computes drag coefficients for momentum (<span class="in">`C_Dm`</span>) and heat/scalars (<span class="in">`C_Dh`</span>) from</span>
-<span id="cb5-65"><a href="#cb5-65" aria-hidden="true" tabindex="-1"></a>a bulk Richardson number (BEST Section 6):</span>
-<span id="cb5-66"><a href="#cb5-66" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-67"><a href="#cb5-67" aria-hidden="true" tabindex="-1"></a>$$</span>
-<span id="cb5-68"><a href="#cb5-68" aria-hidden="true" tabindex="-1"></a>C_{DN} = \left(\frac{\kappa}{\ln z_m - \ln z_0}ight)^2, \qquad</span>
-<span id="cb5-69"><a href="#cb5-69" aria-hidden="true" tabindex="-1"></a>Ri = -\frac{g\, z_m}{T_s\, U_m^2}\,(T_s - T_a).</span>
-<span id="cb5-70"><a href="#cb5-70" aria-hidden="true" tabindex="-1"></a>$$</span>
-<span id="cb5-71"><a href="#cb5-71" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-72"><a href="#cb5-72" aria-hidden="true" tabindex="-1"></a>$Ri &lt; 0$ is unstable (enhanced exchange), $Ri \ge 0$ is stable (suppressed).</span>
-<span id="cb5-73"><a href="#cb5-73" aria-hidden="true" tabindex="-1"></a>Distinct unstable/stable branches for $C_{Dm}$ and $C_{Dh}$ follow Pitman et</span>
-<span id="cb5-74"><a href="#cb5-74" aria-hidden="true" tabindex="-1"></a>al., with $\epsilon = 0.01$ over land and $1.0$ over sea/sea-ice. Reduces to the</span>
-<span id="cb5-75"><a href="#cb5-75" aria-hidden="true" tabindex="-1"></a>neutral $C_{DN}$ at $Ri = 0$.</span>
-<span id="cb5-76"><a href="#cb5-76" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-77"><a href="#cb5-77" aria-hidden="true" tabindex="-1"></a>The reference height $z_m$ is the **geometric height of the lowest model level**</span>
-<span id="cb5-78"><a href="#cb5-78" aria-hidden="true" tabindex="-1"></a>above the surface, from the hypsometric equation</span>
-<span id="cb5-79"><a href="#cb5-79" aria-hidden="true" tabindex="-1"></a>$z_m = (R_d T / g)\,\ln(p_{\text{surf}} / p_{\text{lowest}})$ (tens of metres for</span>
-<span id="cb5-80"><a href="#cb5-80" aria-hidden="true" tabindex="-1"></a>a typical column), floored at 2 m. This is a deliberate fix: an earlier version</span>
-<span id="cb5-81"><a href="#cb5-81" aria-hidden="true" tabindex="-1"></a>used the atmospheric scale height ($R_d T / g$, ~8–9 km), which produced</span>
-<span id="cb5-82"><a href="#cb5-82" aria-hidden="true" tabindex="-1"></a>implausibly small drag coefficients.</span>
-<span id="cb5-83"><a href="#cb5-83" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-84"><a href="#cb5-84" aria-hidden="true" tabindex="-1"></a><span class="in">`SurfaceLayer`</span> also provides <span class="in">`interpolate_to_height`</span>, used for the</span>
-<span id="cb5-85"><a href="#cb5-85" aria-hidden="true" tabindex="-1"></a><span class="co">[</span><span class="ot">screen-level diagnostics</span><span class="co">](#screen-level-diagnostics)</span>.</span>
-<span id="cb5-86"><a href="#cb5-86" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-87"><a href="#cb5-87" aria-hidden="true" tabindex="-1"></a><span class="fu">### 3. Albedo (`BestSurfaceAlbedo`)</span></span>
-<span id="cb5-88"><a href="#cb5-88" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-89"><a href="#cb5-89" aria-hidden="true" tabindex="-1"></a>Separate shortwave and longwave albedos (BEST Eqs 5.5–5.8), darkening with soil</span>
-<span id="cb5-90"><a href="#cb5-90" aria-hidden="true" tabindex="-1"></a>colour and wetness:</span>
-<span id="cb5-91"><a href="#cb5-91" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-92"><a href="#cb5-92" aria-hidden="true" tabindex="-1"></a>$$</span>
-<span id="cb5-93"><a href="#cb5-93" aria-hidden="true" tabindex="-1"></a>\alpha_{SW} = 0.10 + 0.1\,\mathrm{clr} + 0.06\,(1 - W_{L,u}), \qquad</span>
-<span id="cb5-94"><a href="#cb5-94" aria-hidden="true" tabindex="-1"></a>\alpha_{LW} = 2\,\alpha_{SW} \quad(\text{bare soil}),</span>
-<span id="cb5-95"><a href="#cb5-95" aria-hidden="true" tabindex="-1"></a>$$</span>
-<span id="cb5-96"><a href="#cb5-96" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-97"><a href="#cb5-97" aria-hidden="true" tabindex="-1"></a>with a brighter land-ice branch ($\alpha_{SW} = 0.60 + 0.06(1 - W_{L,u})$,</span>
-<span id="cb5-98"><a href="#cb5-98" aria-hidden="true" tabindex="-1"></a>$\alpha_{LW} = \alpha_{SW}/3$). $W_{L,u}$ is the upper-soil wetness (liquid</span>
-<span id="cb5-99"><a href="#cb5-99" aria-hidden="true" tabindex="-1"></a>content ÷ porosity). The same value serves the direct and diffuse shortwave</span>
-<span id="cb5-100"><a href="#cb5-100" aria-hidden="true" tabindex="-1"></a>diagnostics.</span>
-<span id="cb5-101"><a href="#cb5-101" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-102"><a href="#cb5-102" aria-hidden="true" tabindex="-1"></a><span class="fu">### 4. Surface fluxes (`BestSurfaceFluxes`)</span></span>
-<span id="cb5-103"><a href="#cb5-103" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-104"><a href="#cb5-104" aria-hidden="true" tabindex="-1"></a>Bulk aerodynamic sensible and latent heat fluxes (BEST Section 8):</span>
-<span id="cb5-105"><a href="#cb5-105" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-106"><a href="#cb5-106" aria-hidden="true" tabindex="-1"></a>$$</span>
-<span id="cb5-107"><a href="#cb5-107" aria-hidden="true" tabindex="-1"></a>H_s = \rho\, C_{pd}\, U_m\, C_{Dh}\,(T_s - T_a), \qquad</span>
-<span id="cb5-108"><a href="#cb5-108" aria-hidden="true" tabindex="-1"></a>H_l = L_v\, \rho\, \beta_u\, c_u\, (q^*_s - q_a),</span>
-<span id="cb5-109"><a href="#cb5-109" aria-hidden="true" tabindex="-1"></a>$$</span>
-<span id="cb5-110"><a href="#cb5-110" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-111"><a href="#cb5-111" aria-hidden="true" tabindex="-1"></a>where $c_u = C_{Dh} U_m$ is the soil conductance and $\beta_u \in <span class="co">[</span><span class="ot">0,1</span><span class="co">]</span>$ is a</span>
-<span id="cb5-112"><a href="#cb5-112" aria-hidden="true" tabindex="-1"></a>wetness factor. For soil, $\beta_u$ combines a frozen-sublimation term with the</span>
-<span id="cb5-113"><a href="#cb5-113" aria-hidden="true" tabindex="-1"></a>ratio of the **exfiltration limit** $E_{\text{us,max}}$ to the potential</span>
-<span id="cb5-114"><a href="#cb5-114" aria-hidden="true" tabindex="-1"></a>evaporation — so evaporation is throttled by how fast water can be drawn up</span>
-<span id="cb5-115"><a href="#cb5-115" aria-hidden="true" tabindex="-1"></a>through the soil, not just by how wet the surface is. The process also returns</span>
-<span id="cb5-116"><a href="#cb5-116" aria-hidden="true" tabindex="-1"></a><span class="in">`beta`</span> itself (used for the humidity screen diagnostic) and the momentum flux.</span>
-<span id="cb5-117"><a href="#cb5-117" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-118"><a href="#cb5-118" aria-hidden="true" tabindex="-1"></a><span class="fu">### 5. Subsurface transport (`BestSubsurfaceTransport`)</span></span>
-<span id="cb5-119"><a href="#cb5-119" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-120"><a href="#cb5-120" aria-hidden="true" tabindex="-1"></a>Steps the coupled soil profiles forward: temperature <span class="in">`T`</span>, liquid water fraction</span>
-<span id="cb5-121"><a href="#cb5-121" aria-hidden="true" tabindex="-1"></a><span class="in">`X_w`</span>, and ice fraction <span class="in">`X_i`</span>. Heat diffusion is solved **implicitly**</span>
-<span id="cb5-122"><a href="#cb5-122" aria-hidden="true" tabindex="-1"></a>(tridiagonal, unconditionally stable); the freeze/melt phase change is applied</span>
-<span id="cb5-123"><a href="#cb5-123" aria-hidden="true" tabindex="-1"></a>as an explicit Euler source $\Gamma$ that drives the temperature toward freezing</span>
-<span id="cb5-124"><a href="#cb5-124" aria-hidden="true" tabindex="-1"></a>while converting between liquid and ice:</span>
-<span id="cb5-125"><a href="#cb5-125" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-126"><a href="#cb5-126" aria-hidden="true" tabindex="-1"></a>$$</span>
-<span id="cb5-127"><a href="#cb5-127" aria-hidden="true" tabindex="-1"></a>\Gamma = \frac{c_v}{L_f}\,\frac{T_f - T}{\Delta t},</span>
-<span id="cb5-128"><a href="#cb5-128" aria-hidden="true" tabindex="-1"></a>$$</span>
-<span id="cb5-129"><a href="#cb5-129" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-130"><a href="#cb5-130" aria-hidden="true" tabindex="-1"></a>limited by the available water (freezing) or ice (melting). Phase change</span>
-<span id="cb5-131"><a href="#cb5-131" aria-hidden="true" tabindex="-1"></a>conserves total water mass ($X_w + X_i$) while releasing or absorbing latent</span>
-<span id="cb5-132"><a href="#cb5-132" aria-hidden="true" tabindex="-1"></a>heat. The bottom boundary is Neumann (a heat/moisture sink into the deep soil);</span>
-<span id="cb5-133"><a href="#cb5-133" aria-hidden="true" tabindex="-1"></a>the surface boundary is the net surface heat flux from step 4. This solver is</span>
-<span id="cb5-134"><a href="#cb5-134" aria-hidden="true" tabindex="-1"></a>deliberately **self-contained** (its own sparse tridiagonal), so <span class="in">`SecondBEST`</span></span>
-<span id="cb5-135"><a href="#cb5-135" aria-hidden="true" tabindex="-1"></a>does not depend on the sea-ice column solver.</span>
-<span id="cb5-136"><a href="#cb5-136" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-137"><a href="#cb5-137" aria-hidden="true" tabindex="-1"></a><span class="fu">### Extending</span></span>
-<span id="cb5-138"><a href="#cb5-138" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-139"><a href="#cb5-139" aria-hidden="true" tabindex="-1"></a>To swap a process, subclass its base class with the same <span class="in">`__call__`</span> signature</span>
-<span id="cb5-140"><a href="#cb5-140" aria-hidden="true" tabindex="-1"></a>and pass it under the matching keyword. To add an entirely new process (e.g.</span>
-<span id="cb5-141"><a href="#cb5-141" aria-hidden="true" tabindex="-1"></a>vegetation/transpiration), follow the three-step recipe in the</span>
-<span id="cb5-142"><a href="#cb5-142" aria-hidden="true" tabindex="-1"></a><span class="co">[</span><span class="ot">notebook</span><span class="co">](../Description_of_SecondBEST.ipynb)</span> — define the contract + <span class="in">`Best*`</span></span>
-<span id="cb5-143"><a href="#cb5-143" aria-hidden="true" tabindex="-1"></a>default, wire it into <span class="in">`__init__`</span> and the <span class="in">`array_call`</span> loop, and instantiate.</span>
-<span id="cb5-144"><a href="#cb5-144" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-145"><a href="#cb5-145" aria-hidden="true" tabindex="-1"></a><span class="in">``` python</span></span>
-<span id="cb5-146"><a href="#cb5-146" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> climt._components.second_best.processes <span class="im">import</span> SurfaceLayer</span>
-<span id="cb5-147"><a href="#cb5-147" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-148"><a href="#cb5-148" aria-hidden="true" tabindex="-1"></a><span class="kw">class</span> ConstantDrag(SurfaceLayer):</span>
-<span id="cb5-149"><a href="#cb5-149" aria-hidden="true" tabindex="-1"></a>    <span class="kw">def</span> <span class="fu">__call__</span>(<span class="va">self</span>, z_mid, z0, wind_speed, T_surf, T_air, area_type):</span>
-<span id="cb5-150"><a href="#cb5-150" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> {<span class="st">"C_Dm"</span>: <span class="fl">0.002</span>, <span class="st">"C_Dh"</span>: <span class="fl">0.002</span>, <span class="st">"C_DN"</span>: <span class="fl">0.002</span>, <span class="st">"Ri"</span>: <span class="fl">0.0</span>}</span>
-<span id="cb5-151"><a href="#cb5-151" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-152"><a href="#cb5-152" aria-hidden="true" tabindex="-1"></a>comp <span class="op">=</span> climt.SecondBEST(surface_layer<span class="op">=</span>ConstantDrag())</span>
-<span id="cb5-153"><a href="#cb5-153" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
-<span id="cb5-154"><a href="#cb5-154" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-155"><a href="#cb5-155" aria-hidden="true" tabindex="-1"></a><span class="fu">## Screen-level diagnostics</span></span>
-<span id="cb5-156"><a href="#cb5-156" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-157"><a href="#cb5-157" aria-hidden="true" tabindex="-1"></a><span class="in">`SecondBEST`</span> emits stability-consistent **2 m temperature / humidity** and</span>
-<span id="cb5-158"><a href="#cb5-158" aria-hidden="true" tabindex="-1"></a>**10 m wind** diagnostics. Rather than assuming a neutral log-law, it recovers</span>
-<span id="cb5-159"><a href="#cb5-159" aria-hidden="true" tabindex="-1"></a>the Monin–Obukhov stability functions ($\psi_m$, $\psi_h$) from the surface</span>
-<span id="cb5-160"><a href="#cb5-160" aria-hidden="true" tabindex="-1"></a>layer's *own* bulk drag coefficients and scales them across the surface layer,</span>
-<span id="cb5-161"><a href="#cb5-161" aria-hidden="true" tabindex="-1"></a>so the diagnosed profile is consistent with the computed fluxes. The 2 m</span>
-<span id="cb5-162"><a href="#cb5-162" aria-hidden="true" tabindex="-1"></a>humidity uses the *effective* surface humidity implied by the evaporative</span>
-<span id="cb5-163"><a href="#cb5-163" aria-hidden="true" tabindex="-1"></a>$\beta$ (dry soil is not saturated). The 10 m wind is clamped to the</span>
-<span id="cb5-164"><a href="#cb5-164" aria-hidden="true" tabindex="-1"></a>lowest-level speed to prevent a light-wind instability overshoot.</span>
-<span id="cb5-165"><a href="#cb5-165" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-166"><a href="#cb5-166" aria-hidden="true" tabindex="-1"></a>::: {.callout-note}</span>
-<span id="cb5-167"><a href="#cb5-167" aria-hidden="true" tabindex="-1"></a>The linear-$\psi$ scaling is a first-order MO assumption. It reduces exactly to</span>
-<span id="cb5-168"><a href="#cb5-168" aria-hidden="true" tabindex="-1"></a>the neutral log-law when $C_{Dm} = C_{Dh} = C_{DN}$; a full Obukhov-length</span>
-<span id="cb5-169"><a href="#cb5-169" aria-hidden="true" tabindex="-1"></a>treatment is a possible future refinement.</span>
-<span id="cb5-170"><a href="#cb5-170" aria-hidden="true" tabindex="-1"></a>:::</span>
-<span id="cb5-171"><a href="#cb5-171" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-172"><a href="#cb5-172" aria-hidden="true" tabindex="-1"></a><span class="fu">## Soil grid</span></span>
-<span id="cb5-173"><a href="#cb5-173" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-174"><a href="#cb5-174" aria-hidden="true" tabindex="-1"></a><span class="in">`SecondBEST`</span>'s soil profiles live on a dedicated <span class="in">`soil`</span> vertical grid, mirroring</span>
-<span id="cb5-175"><a href="#cb5-175" aria-hidden="true" tabindex="-1"></a>the ice grid. Request it from <span class="in">`get_grid`</span> (or <span class="in">`get_default_state`</span>) with</span>
-<span id="cb5-176"><a href="#cb5-176" aria-hidden="true" tabindex="-1"></a><span class="in">`n_soil_interface_levels`</span>:</span>
-<span id="cb5-177"><a href="#cb5-177" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-178"><a href="#cb5-178" aria-hidden="true" tabindex="-1"></a><span class="in">``` python</span></span>
-<span id="cb5-179"><a href="#cb5-179" aria-hidden="true" tabindex="-1"></a>grid <span class="op">=</span> get_grid(nx<span class="op">=</span><span class="dv">4</span>, ny<span class="op">=</span><span class="dv">2</span>, nz<span class="op">=</span><span class="dv">10</span>, n_soil_interface_levels<span class="op">=</span><span class="dv">4</span>)</span>
-<span id="cb5-180"><a href="#cb5-180" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
-<span id="cb5-181"><a href="#cb5-181" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-182"><a href="#cb5-182" aria-hidden="true" tabindex="-1"></a>This adds <span class="in">`height_on_soil_interface_levels`</span> to the grid, and the soil-profile</span>
-<span id="cb5-183"><a href="#cb5-183" aria-hidden="true" tabindex="-1"></a>quantities (<span class="in">`soil_temperature`</span>, <span class="in">`soil_liquid_water_content`</span>, <span class="in">`soil_ice_content`</span>)</span>
-<span id="cb5-184"><a href="#cb5-184" aria-hidden="true" tabindex="-1"></a>are defined on the <span class="in">`soil_interface`</span> domain.</span>
-<span id="cb5-185"><a href="#cb5-185" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-186"><a href="#cb5-186" aria-hidden="true" tabindex="-1"></a><span class="fu">## Constructor</span></span>
-<span id="cb5-187"><a href="#cb5-187" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-188"><a href="#cb5-188" aria-hidden="true" tabindex="-1"></a><span class="in">``` python</span></span>
-<span id="cb5-189"><a href="#cb5-189" aria-hidden="true" tabindex="-1"></a>climt.SecondBEST(soil_type<span class="op">=</span><span class="st">"clay"</span>, num_soil_layers<span class="op">=</span><span class="dv">3</span>, minimum_wind_speed<span class="op">=</span><span class="fl">1.0</span>,</span>
-<span id="cb5-190"><a href="#cb5-190" aria-hidden="true" tabindex="-1"></a>                 soil_properties<span class="op">=</span><span class="va">None</span>, albedo<span class="op">=</span><span class="va">None</span>, surface_layer<span class="op">=</span><span class="va">None</span>,</span>
-<span id="cb5-191"><a href="#cb5-191" aria-hidden="true" tabindex="-1"></a>                 fluxes<span class="op">=</span><span class="va">None</span>, subsurface<span class="op">=</span><span class="va">None</span>)</span>
-<span id="cb5-192"><a href="#cb5-192" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
-<span id="cb5-193"><a href="#cb5-193" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-194"><a href="#cb5-194" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Argument <span class="pp">|</span> Default <span class="pp">|</span> Description <span class="pp">|</span></span>
-<span id="cb5-195"><a href="#cb5-195" aria-hidden="true" tabindex="-1"></a><span class="pp">|----------|---------|-------------|</span></span>
-<span id="cb5-196"><a href="#cb5-196" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`soil_type`</span> <span class="pp">|</span> <span class="in">`"clay"`</span> <span class="pp">|</span> <span class="in">`"clay"`</span> or <span class="in">`"sand"`</span>; selects the soil-property set. <span class="pp">|</span></span>
-<span id="cb5-197"><a href="#cb5-197" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`num_soil_layers`</span> <span class="pp">|</span> <span class="in">`3`</span> <span class="pp">|</span> Number of soil layers. <span class="pp">|</span></span>
-<span id="cb5-198"><a href="#cb5-198" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`minimum_wind_speed`</span> <span class="pp">|</span> <span class="in">`1.0`</span> <span class="pp">|</span> Floor on the surface-layer wind speed (m s⁻¹), preventing zero drag in calm conditions. <span class="pp">|</span></span>
-<span id="cb5-199"><a href="#cb5-199" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`soil_properties`</span> <span class="pp">|</span> <span class="in">`None`</span> <span class="pp">|</span> Override <span class="in">`SoilProperties`</span> process; <span class="in">`None`</span> → <span class="in">`BestSoilProperties`</span>. <span class="pp">|</span></span>
-<span id="cb5-200"><a href="#cb5-200" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`albedo`</span> <span class="pp">|</span> <span class="in">`None`</span> <span class="pp">|</span> Override <span class="in">`SurfaceAlbedo`</span>; <span class="in">`None`</span> → <span class="in">`BestSurfaceAlbedo`</span>. <span class="pp">|</span></span>
-<span id="cb5-201"><a href="#cb5-201" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`surface_layer`</span> <span class="pp">|</span> <span class="in">`None`</span> <span class="pp">|</span> Override <span class="in">`SurfaceLayer`</span>; <span class="in">`None`</span> → <span class="in">`BestSurfaceLayer`</span>. <span class="pp">|</span></span>
-<span id="cb5-202"><a href="#cb5-202" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`fluxes`</span> <span class="pp">|</span> <span class="in">`None`</span> <span class="pp">|</span> Override <span class="in">`SurfaceFluxes`</span>; <span class="in">`None`</span> → <span class="in">`BestSurfaceFluxes`</span>. <span class="pp">|</span></span>
-<span id="cb5-203"><a href="#cb5-203" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`subsurface`</span> <span class="pp">|</span> <span class="in">`None`</span> <span class="pp">|</span> Override <span class="in">`SubsurfaceTransport`</span>; <span class="in">`None`</span> → <span class="in">`BestSubsurfaceTransport`</span>. <span class="pp">|</span></span>
-<span id="cb5-204"><a href="#cb5-204" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-205"><a href="#cb5-205" aria-hidden="true" tabindex="-1"></a><span class="in">`SecondBEST`</span> uses the registered constant <span class="in">`von_karman_constant`</span> (0.4).</span>
-<span id="cb5-206"><a href="#cb5-206" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-207"><a href="#cb5-207" aria-hidden="true" tabindex="-1"></a><span class="fu">## State</span></span>
-<span id="cb5-208"><a href="#cb5-208" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-209"><a href="#cb5-209" aria-hidden="true" tabindex="-1"></a><span class="fu">### Inputs</span></span>
-<span id="cb5-210"><a href="#cb5-210" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-211"><a href="#cb5-211" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Quantity <span class="pp">|</span> Dims <span class="pp">|</span> Units <span class="pp">|</span></span>
-<span id="cb5-212"><a href="#cb5-212" aria-hidden="true" tabindex="-1"></a><span class="pp">|----------|------|-------|</span></span>
-<span id="cb5-213"><a href="#cb5-213" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`air_temperature`</span>, <span class="in">`specific_humidity`</span>, <span class="in">`northward_wind`</span>, <span class="in">`eastward_wind`</span>, <span class="in">`air_pressure`</span> <span class="pp">|</span> <span class="in">`[mid_levels, *]`</span> <span class="pp">|</span> <span class="in">`degK`</span>, <span class="in">`kg/kg`</span>, <span class="in">`m s^-1`</span>, <span class="in">`Pa`</span> <span class="pp">|</span></span>
-<span id="cb5-214"><a href="#cb5-214" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`downwelling_/upwelling_ shortwave_/longwave_flux_in_air`</span> <span class="pp">|</span> <span class="in">`[*, interface_levels]`</span> <span class="pp">|</span> <span class="in">`W m^-2`</span> <span class="pp">|</span></span>
-<span id="cb5-215"><a href="#cb5-215" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`area_type`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`dimensionless`</span> <span class="pp">|</span></span>
-<span id="cb5-216"><a href="#cb5-216" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`surface_temperature`</span>, <span class="in">`surface_air_pressure`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`degK`</span>, <span class="in">`Pa`</span> <span class="pp">|</span></span>
-<span id="cb5-217"><a href="#cb5-217" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`soil_temperature`</span>, <span class="in">`soil_liquid_water_content`</span>, <span class="in">`soil_ice_content`</span> <span class="pp">|</span> <span class="in">`[soil_interface_levels, *]`</span> <span class="pp">|</span> <span class="in">`degK`</span>, <span class="in">`m^3/m^3`</span> <span class="pp">|</span></span>
-<span id="cb5-218"><a href="#cb5-218" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`surface_snow_thickness`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`m`</span> <span class="pp">|</span></span>
-<span id="cb5-219"><a href="#cb5-219" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`height_on_soil_interface_levels`</span> <span class="pp">|</span> <span class="in">`[soil_interface_levels, *]`</span> <span class="pp">|</span> <span class="in">`m`</span> <span class="pp">|</span></span>
-<span id="cb5-220"><a href="#cb5-220" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-221"><a href="#cb5-221" aria-hidden="true" tabindex="-1"></a><span class="fu">### Outputs</span></span>
-<span id="cb5-222"><a href="#cb5-222" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-223"><a href="#cb5-223" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Quantity <span class="pp">|</span> Dims <span class="pp">|</span> Units <span class="pp">|</span></span>
-<span id="cb5-224"><a href="#cb5-224" aria-hidden="true" tabindex="-1"></a><span class="pp">|----------|------|-------|</span></span>
-<span id="cb5-225"><a href="#cb5-225" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`surface_temperature`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`degK`</span> <span class="pp">|</span></span>
-<span id="cb5-226"><a href="#cb5-226" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`soil_temperature`</span>, <span class="in">`soil_liquid_water_content`</span>, <span class="in">`soil_ice_content`</span> <span class="pp">|</span> <span class="in">`[soil_interface_levels, *]`</span> <span class="pp">|</span> <span class="in">`degK`</span>, <span class="in">`m^3/m^3`</span> <span class="pp">|</span></span>
-<span id="cb5-227"><a href="#cb5-227" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`surface_snow_thickness`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`m`</span> <span class="pp">|</span></span>
-<span id="cb5-228"><a href="#cb5-228" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-229"><a href="#cb5-229" aria-hidden="true" tabindex="-1"></a><span class="fu">### Diagnostics</span></span>
-<span id="cb5-230"><a href="#cb5-230" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-231"><a href="#cb5-231" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Quantity <span class="pp">|</span> Dims <span class="pp">|</span> Units <span class="pp">|</span></span>
-<span id="cb5-232"><a href="#cb5-232" aria-hidden="true" tabindex="-1"></a><span class="pp">|----------|------|-------|</span></span>
-<span id="cb5-233"><a href="#cb5-233" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`surface_upward_sensible_heat_flux`</span>, <span class="in">`surface_upward_latent_heat_flux`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`W m^-2`</span> <span class="pp">|</span></span>
-<span id="cb5-234"><a href="#cb5-234" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`evaporation_rate`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`m s^-1`</span> <span class="pp">|</span></span>
-<span id="cb5-235"><a href="#cb5-235" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`surface_albedo_for_direct_shortwave`</span>, <span class="in">`surface_albedo_for_diffuse_shortwave`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`dimensionless`</span> <span class="pp">|</span></span>
-<span id="cb5-236"><a href="#cb5-236" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`surface_drag_coefficient_for_heat_in_air`</span>, <span class="in">`surface_drag_coefficient_for_momentum_in_air`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`dimensionless`</span> <span class="pp">|</span></span>
-<span id="cb5-237"><a href="#cb5-237" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`air_temperature_at_2m`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`degK`</span> <span class="pp">|</span></span>
-<span id="cb5-238"><a href="#cb5-238" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`specific_humidity_at_2m`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`kg/kg`</span> <span class="pp">|</span></span>
-<span id="cb5-239"><a href="#cb5-239" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`eastward_wind_at_10m`</span>, <span class="in">`northward_wind_at_10m`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`m s^-1`</span> <span class="pp">|</span></span>
-<span id="cb5-240"><a href="#cb5-240" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-241"><a href="#cb5-241" aria-hidden="true" tabindex="-1"></a><span class="fu">## Example</span></span>
-<span id="cb5-242"><a href="#cb5-242" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-243"><a href="#cb5-243" aria-hidden="true" tabindex="-1"></a><span class="in">``` python</span></span>
-<span id="cb5-244"><a href="#cb5-244" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> datetime <span class="im">import</span> timedelta</span>
-<span id="cb5-245"><a href="#cb5-245" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> climt</span>
-<span id="cb5-246"><a href="#cb5-246" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> climt <span class="im">import</span> get_default_state, get_grid</span>
-<span id="cb5-247"><a href="#cb5-247" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-248"><a href="#cb5-248" aria-hidden="true" tabindex="-1"></a>land <span class="op">=</span> climt.SecondBEST(soil_type<span class="op">=</span><span class="st">"clay"</span>)</span>
-<span id="cb5-249"><a href="#cb5-249" aria-hidden="true" tabindex="-1"></a>state <span class="op">=</span> get_default_state(</span>
-<span id="cb5-250"><a href="#cb5-250" aria-hidden="true" tabindex="-1"></a>    [land], grid_state<span class="op">=</span>get_grid(nx<span class="op">=</span><span class="dv">1</span>, ny<span class="op">=</span><span class="dv">1</span>, nz<span class="op">=</span><span class="dv">10</span>, n_soil_interface_levels<span class="op">=</span><span class="dv">4</span>))</span>
-<span id="cb5-251"><a href="#cb5-251" aria-hidden="true" tabindex="-1"></a>state[<span class="st">"area_type"</span>].values[:] <span class="op">=</span> <span class="st">"land"</span></span>
-<span id="cb5-252"><a href="#cb5-252" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-253"><a href="#cb5-253" aria-hidden="true" tabindex="-1"></a>diagnostics, new_state <span class="op">=</span> land(state, timedelta(seconds<span class="op">=</span><span class="dv">600</span>))</span>
-<span id="cb5-254"><a href="#cb5-254" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(diagnostics[<span class="st">"surface_upward_sensible_heat_flux"</span>].values)</span>
-<span id="cb5-255"><a href="#cb5-255" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(diagnostics[<span class="st">"air_temperature_at_2m"</span>].values)</span>
-<span id="cb5-256"><a href="#cb5-256" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
-<span id="cb5-257"><a href="#cb5-257" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-258"><a href="#cb5-258" aria-hidden="true" tabindex="-1"></a><span class="fu">## Source</span></span>
-<span id="cb5-259"><a href="#cb5-259" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-260"><a href="#cb5-260" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>Orchestrator: <span class="co">[</span><span class="ot">`climt/_components/second_best/component.py`</span><span class="co">](https://github.com/CliMT/climt/blob/develop/climt/_components/second_best/component.py)</span></span>
-<span id="cb5-261"><a href="#cb5-261" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>Process objects: <span class="co">[</span><span class="ot">`climt/_components/second_best/processes/`</span><span class="co">](https://github.com/CliMT/climt/tree/develop/climt/_components/second_best/processes)</span></span>
-<span id="cb5-262"><a href="#cb5-262" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>Equation reference &amp; extension guide: <span class="co">[</span><span class="ot">`docs/Description_of_SecondBEST.ipynb`</span><span class="co">](../Description_of_SecondBEST.ipynb)</span></span>
-<span id="cb5-263"><a href="#cb5-263" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-264"><a href="#cb5-264" aria-hidden="true" tabindex="-1"></a><span class="fu">### Reference</span></span>
-<span id="cb5-265"><a href="#cb5-265" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-266"><a href="#cb5-266" aria-hidden="true" tabindex="-1"></a>Pitman, A. J. et al. (1991). *BEST: Bare Essentials of Surface Transfer.* BMRC.</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb6" data-shortcodes="false"><pre class="sourceCode markdown code-with-copy"><code class="sourceCode markdown"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="co">---</span></span>
+<span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a><span class="an">title:</span><span class="co"> "SecondBEST"</span></span>
+<span id="cb6-3"><a href="#cb6-3" aria-hidden="true" tabindex="-1"></a><span class="co">---</span></span>
+<span id="cb6-4"><a href="#cb6-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-5"><a href="#cb6-5" aria-hidden="true" tabindex="-1"></a><span class="fu">## Introduction</span></span>
+<span id="cb6-6"><a href="#cb6-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-7"><a href="#cb6-7" aria-hidden="true" tabindex="-1"></a><span class="in">`SecondBEST`</span> is an intermediate-complexity bare-soil land surface model — a</span>
+<span id="cb6-8"><a href="#cb6-8" aria-hidden="true" tabindex="-1"></a>simplified implementation of the **Bare Essentials for Surface Transfer (BEST)**</span>
+<span id="cb6-9"><a href="#cb6-9" aria-hidden="true" tabindex="-1"></a>scheme of [Pitman et al.</span>
+<span id="cb6-10"><a href="#cb6-10" aria-hidden="true" tabindex="-1"></a>(1991)](http://www.geo.utexas.edu/climate/Research/Reprints/Pitman.BMRC.1991.pdf).</span>
+<span id="cb6-11"><a href="#cb6-11" aria-hidden="true" tabindex="-1"></a>It sits between the single-bucket <span class="co">[</span><span class="ot">`BucketHydrology`</span><span class="co">](bucket_hydrology.qmd)</span> and a</span>
+<span id="cb6-12"><a href="#cb6-12" aria-hidden="true" tabindex="-1"></a>full tiled land model: it resolves a soil column with coupled heat, liquid water</span>
+<span id="cb6-13"><a href="#cb6-13" aria-hidden="true" tabindex="-1"></a>and ice, a stability-dependent surface layer, and physically based albedo and</span>
+<span id="cb6-14"><a href="#cb6-14" aria-hidden="true" tabindex="-1"></a>evaporation — without vegetation or sub-grid land-type tiling.</span>
+<span id="cb6-15"><a href="#cb6-15" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-16"><a href="#cb6-16" aria-hidden="true" tabindex="-1"></a><span class="in">`SecondBEST`</span> is a <span class="co">[</span><span class="ot">`Stepper`</span><span class="co">](component_types.qmd)</span> that runs a configurable</span>
+<span id="cb6-17"><a href="#cb6-17" aria-hidden="true" tabindex="-1"></a><span class="in">`diagnostics=`</span> list of <span class="in">`DiagnosticComponent`</span> instances before computing bulk</span>
+<span id="cb6-18"><a href="#cb6-18" aria-hidden="true" tabindex="-1"></a>surface fluxes through <span class="in">`climt._core.surface_fluxes`</span> and stepping the subsurface</span>
+<span id="cb6-19"><a href="#cb6-19" aria-hidden="true" tabindex="-1"></a>soil column. Its default <span class="in">`diagnostics`</span> list wires together three standalone</span>
+<span id="cb6-20"><a href="#cb6-20" aria-hidden="true" tabindex="-1"></a>components — <span class="co">[</span><span class="ot">`SoilProperties`</span><span class="co">](../api/SoilProperties.qmd)</span>,</span>
+<span id="cb6-21"><a href="#cb6-21" aria-hidden="true" tabindex="-1"></a><span class="co">[</span><span class="ot">`SurfaceLayerDrag`</span><span class="co">](../api/SurfaceLayerDrag.qmd)</span>, and</span>
+<span id="cb6-22"><a href="#cb6-22" aria-hidden="true" tabindex="-1"></a><span class="co">[</span><span class="ot">`BareSoilAlbedo`</span><span class="co">](../api/BareSoilAlbedo.qmd)</span> — each of which can be replaced</span>
+<span id="cb6-23"><a href="#cb6-23" aria-hidden="true" tabindex="-1"></a>independently without modifying <span class="in">`SecondBEST`</span>.</span>
+<span id="cb6-24"><a href="#cb6-24" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-25"><a href="#cb6-25" aria-hidden="true" tabindex="-1"></a>::: {.callout-tip}</span>
+<span id="cb6-26"><a href="#cb6-26" aria-hidden="true" tabindex="-1"></a>This page is the component manual: what <span class="in">`SecondBEST`</span> computes, how to configure</span>
+<span id="cb6-27"><a href="#cb6-27" aria-hidden="true" tabindex="-1"></a>it, and its state. The full **equation reference** — every BEST equation with</span>
+<span id="cb6-28"><a href="#cb6-28" aria-hidden="true" tabindex="-1"></a>its Pitman et al. section number — and worked examples of swapping components</span>
+<span id="cb6-29"><a href="#cb6-29" aria-hidden="true" tabindex="-1"></a>through <span class="in">`diagnostics=`</span> live in the companion notebook</span>
+<span id="cb6-30"><a href="#cb6-30" aria-hidden="true" tabindex="-1"></a><span class="co">[</span><span class="ot">`Description_of_SecondBEST.ipynb`</span><span class="co">](../Description_of_SecondBEST.ipynb)</span>.</span>
+<span id="cb6-31"><a href="#cb6-31" aria-hidden="true" tabindex="-1"></a>:::</span>
+<span id="cb6-32"><a href="#cb6-32" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-33"><a href="#cb6-33" aria-hidden="true" tabindex="-1"></a><span class="in">`SecondBEST`</span> owns grid cells with <span class="in">`area_type == "land"`</span> only. Land ice belongs</span>
+<span id="cb6-34"><a href="#cb6-34" aria-hidden="true" tabindex="-1"></a>to <span class="co">[</span><span class="ot">`LandIce`</span><span class="co">](sea_land_ice.qmd)</span> / <span class="in">`LandIceSurface`</span>, and all non-land cells</span>
+<span id="cb6-35"><a href="#cb6-35" aria-hidden="true" tabindex="-1"></a>pass their prognostics through unchanged. Its own diagnostics (the two heat</span>
+<span id="cb6-36"><a href="#cb6-36" aria-hidden="true" tabindex="-1"></a>fluxes and the evaporation rate) are zero there. The quantities of the</span>
+<span id="cb6-37"><a href="#cb6-37" aria-hidden="true" tabindex="-1"></a><span class="in">`diagnostics`</span> list (roughness length, albedos, drag coefficients, soil</span>
+<span id="cb6-38"><a href="#cb6-38" aria-hidden="true" tabindex="-1"></a>properties) are NaN there, so a component that reads them off land fails</span>
+<span id="cb6-39"><a href="#cb6-39" aria-hidden="true" tabindex="-1"></a>loudly instead of using zero. The list runs on the whole grid (a grid-aware member such as</span>
+<span id="cb6-40"><a href="#cb6-40" aria-hidden="true" tabindex="-1"></a><span class="in">`MonthlyAlbedo`</span> needs every cell), with a known <span class="in">`soil_type`</span> in place of the</span>
+<span id="cb6-41"><a href="#cb6-41" aria-hidden="true" tabindex="-1"></a>type on cells <span class="in">`SecondBEST`</span> does not own, so that type is never read. <span class="in">`SecondBEST`</span> composes cleanly with ocean and ice components by area type. At</span>
+<span id="cb6-42"><a href="#cb6-42" aria-hidden="true" tabindex="-1"></a>construction it calls <span class="in">`require_liquid_condensible("SecondBEST")`</span>, refusing</span>
+<span id="cb6-43"><a href="#cb6-43" aria-hidden="true" tabindex="-1"></a>atmospheric profiles whose condensible cannot exist as a liquid.</span>
+<span id="cb6-44"><a href="#cb6-44" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-45"><a href="#cb6-45" aria-hidden="true" tabindex="-1"></a><span class="fu">## The `diagnostics` list</span></span>
+<span id="cb6-46"><a href="#cb6-46" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-47"><a href="#cb6-47" aria-hidden="true" tabindex="-1"></a><span class="in">`SecondBEST`</span> accepts <span class="in">`diagnostics=None`</span>, defaulting to:</span>
+<span id="cb6-48"><a href="#cb6-48" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-49"><a href="#cb6-49" aria-hidden="true" tabindex="-1"></a><span class="in">```python</span></span>
+<span id="cb6-50"><a href="#cb6-50" aria-hidden="true" tabindex="-1"></a>[</span>
+<span id="cb6-51"><a href="#cb6-51" aria-hidden="true" tabindex="-1"></a>    SoilProperties(),</span>
+<span id="cb6-52"><a href="#cb6-52" aria-hidden="true" tabindex="-1"></a>    SurfaceLayerDrag(minimum_wind_speed<span class="op">=</span>minimum_wind_speed),</span>
+<span id="cb6-53"><a href="#cb6-53" aria-hidden="true" tabindex="-1"></a>    BareSoilAlbedo(),</span>
+<span id="cb6-54"><a href="#cb6-54" aria-hidden="true" tabindex="-1"></a>]</span>
+<span id="cb6-55"><a href="#cb6-55" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb6-56"><a href="#cb6-56" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-57"><a href="#cb6-57" aria-hidden="true" tabindex="-1"></a>The entries run in order before the flux and subsurface steps. Any field</span>
+<span id="cb6-58"><a href="#cb6-58" aria-hidden="true" tabindex="-1"></a>produced by a component in <span class="in">`diagnostics`</span> is exposed in</span>
+<span id="cb6-59"><a href="#cb6-59" aria-hidden="true" tabindex="-1"></a><span class="in">`SecondBEST.diagnostic_properties`</span>, removed from <span class="in">`SecondBEST.input_properties`</span>,</span>
+<span id="cb6-60"><a href="#cb6-60" aria-hidden="true" tabindex="-1"></a>and used in place of any value already in <span class="in">`state`</span>. Any required soil or drag</span>
+<span id="cb6-61"><a href="#cb6-61" aria-hidden="true" tabindex="-1"></a>field not produced by <span class="in">`diagnostics`</span> (for example when <span class="in">`diagnostics=[]`</span> or a</span>
+<span id="cb6-62"><a href="#cb6-62" aria-hidden="true" tabindex="-1"></a>component is omitted) is read from <span class="in">`state`</span>.</span>
+<span id="cb6-63"><a href="#cb6-63" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-64"><a href="#cb6-64" aria-hidden="true" tabindex="-1"></a>::: {.callout-warning}</span>
+<span id="cb6-65"><a href="#cb6-65" aria-hidden="true" tabindex="-1"></a><span class="fu">## Two writers of drag coefficients</span></span>
+<span id="cb6-66"><a href="#cb6-66" aria-hidden="true" tabindex="-1"></a>When two components in one run report</span>
+<span id="cb6-67"><a href="#cb6-67" aria-hidden="true" tabindex="-1"></a><span class="in">`surface_drag_coefficient_for_momentum_in_air`</span> and</span>
+<span id="cb6-68"><a href="#cb6-68" aria-hidden="true" tabindex="-1"></a><span class="in">`surface_drag_coefficient_for_heat_in_air`</span> (for example, a boundary layer with</span>
+<span id="cb6-69"><a href="#cb6-69" aria-hidden="true" tabindex="-1"></a><span class="in">`LouisDrag`</span> and <span class="in">`SecondBEST`</span> with <span class="in">`SurfaceLayerDrag`</span>), <span class="in">`state.update`</span> keeps</span>
+<span id="cb6-70"><a href="#cb6-70" aria-hidden="true" tabindex="-1"></a>whichever ran last, while each component always uses its own <span class="in">`diagnostics=`</span></span>
+<span id="cb6-71"><a href="#cb6-71" aria-hidden="true" tabindex="-1"></a>list's drag. See <span class="co">[</span><span class="ot">Drag laws</span><span class="co">](component_manual.qmd#drag-laws)</span> for the full</span>
+<span id="cb6-72"><a href="#cb6-72" aria-hidden="true" tabindex="-1"></a>table and how to make a single component own the drag diagnostics with</span>
+<span id="cb6-73"><a href="#cb6-73" aria-hidden="true" tabindex="-1"></a><span class="in">`diagnostics=[]`</span>.</span>
+<span id="cb6-74"><a href="#cb6-74" aria-hidden="true" tabindex="-1"></a>:::</span>
+<span id="cb6-75"><a href="#cb6-75" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-76"><a href="#cb6-76" aria-hidden="true" tabindex="-1"></a><span class="fu">### 1. Soil properties (`SoilProperties`)</span></span>
+<span id="cb6-77"><a href="#cb6-77" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-78"><a href="#cb6-78" aria-hidden="true" tabindex="-1"></a><span class="co">[</span><span class="ot">`SoilProperties`</span><span class="co">](../api/SoilProperties.qmd)</span> maps each grid cell's CF</span>
+<span id="cb6-79"><a href="#cb6-79" aria-hidden="true" tabindex="-1"></a><span class="in">`soil_type`</span> state field (<span class="in">`"clay"`</span> or <span class="in">`"sand"`</span>) to eight bare-soil properties</span>
+<span id="cb6-80"><a href="#cb6-80" aria-hidden="true" tabindex="-1"></a>(<span class="in">`dims: ["*"]`</span>), raising <span class="in">`ValueError`</span> for any unknown soil type:</span>
+<span id="cb6-81"><a href="#cb6-81" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-82"><a href="#cb6-82" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Name <span class="pp">|</span> Units <span class="pp">|</span> <span class="in">`clay`</span> <span class="pp">|</span> <span class="in">`sand`</span> <span class="pp">|</span></span>
+<span id="cb6-83"><a href="#cb6-83" aria-hidden="true" tabindex="-1"></a><span class="pp">|------|-------|--------|--------|</span></span>
+<span id="cb6-84"><a href="#cb6-84" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`soil_porosity`</span> <span class="pp">|</span> <span class="in">`dimensionless`</span> <span class="pp">|</span> <span class="in">`0.6`</span> <span class="pp">|</span> <span class="in">`0.33`</span> <span class="pp">|</span></span>
+<span id="cb6-85"><a href="#cb6-85" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`albedo_of_wet_soil`</span> <span class="pp">|</span> <span class="in">`dimensionless`</span> <span class="pp">|</span> <span class="in">`0.12`</span> <span class="pp">|</span> <span class="in">`0.20`</span> <span class="pp">|</span></span>
+<span id="cb6-86"><a href="#cb6-86" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`soil_water_retention_exponent`</span> <span class="pp">|</span> <span class="in">`dimensionless`</span> <span class="pp">|</span> <span class="in">`10.0`</span> <span class="pp">|</span> <span class="in">`4.0`</span> <span class="pp">|</span></span>
+<span id="cb6-87"><a href="#cb6-87" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`soil_hydraulic_conductivity_at_saturation`</span> <span class="pp">|</span> <span class="in">`m s^-1`</span> <span class="pp">|</span> <span class="in">`1.0e-6`</span> <span class="pp">|</span> <span class="in">`1.0e-4`</span> <span class="pp">|</span></span>
+<span id="cb6-88"><a href="#cb6-88" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`soil_suction_at_saturation`</span> <span class="pp">|</span> <span class="in">`Pa`</span> <span class="pp">|</span> <span class="in">`1961.33`</span> <span class="pp">|</span> <span class="in">`1961.33`</span> <span class="pp">|</span></span>
+<span id="cb6-89"><a href="#cb6-89" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`thermal_conductivity_of_soil`</span> <span class="pp">|</span> <span class="in">`W m^-1 K^-1`</span> <span class="pp">|</span> <span class="in">`2.0`</span> <span class="pp">|</span> <span class="in">`2.0`</span> <span class="pp">|</span></span>
+<span id="cb6-90"><a href="#cb6-90" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`density_of_soil`</span> <span class="pp">|</span> <span class="in">`kg m^-3`</span> <span class="pp">|</span> <span class="in">`1000.0`</span> <span class="pp">|</span> <span class="in">`1000.0`</span> <span class="pp">|</span></span>
+<span id="cb6-91"><a href="#cb6-91" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`surface_roughness_length`</span> <span class="pp">|</span> <span class="in">`m`</span> <span class="pp">|</span> <span class="in">`0.01`</span> <span class="pp">|</span> <span class="in">`0.01`</span> <span class="pp">|</span></span>
+<span id="cb6-92"><a href="#cb6-92" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-93"><a href="#cb6-93" aria-hidden="true" tabindex="-1"></a><span class="in">`SecondBEST`</span> also reads <span class="in">`heat_capacity_of_soil`</span> (<span class="in">`J kg^-1 degK^-1`</span>) from the</span>
+<span id="cb6-94"><a href="#cb6-94" aria-hidden="true" tabindex="-1"></a>state and computes volumetric heat capacity as</span>
+<span id="cb6-95"><a href="#cb6-95" aria-hidden="true" tabindex="-1"></a><span class="in">`density_of_soil * heat_capacity_of_soil`</span>. It converts the SI hydraulic fields</span>
+<span id="cb6-96"><a href="#cb6-96" aria-hidden="true" tabindex="-1"></a>to BEST's internal forms <span class="in">`K_H0 = rho_w * soil_hydraulic_conductivity_at_saturation`</span></span>
+<span id="cb6-97"><a href="#cb6-97" aria-hidden="true" tabindex="-1"></a>and <span class="in">`psi_0 = -soil_suction_at_saturation / (rho_w * g)`</span>.</span>
+<span id="cb6-98"><a href="#cb6-98" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-99"><a href="#cb6-99" aria-hidden="true" tabindex="-1"></a><span class="fu">### 2. Surface drag (`SurfaceLayerDrag`)</span></span>
+<span id="cb6-100"><a href="#cb6-100" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-101"><a href="#cb6-101" aria-hidden="true" tabindex="-1"></a><span class="co">[</span><span class="ot">`SurfaceLayerDrag`</span><span class="co">](../api/SurfaceLayerDrag.qmd)</span> computes stability-dependent</span>
+<span id="cb6-102"><a href="#cb6-102" aria-hidden="true" tabindex="-1"></a>momentum and heat drag coefficients (<span class="in">`C_Dm`</span>, <span class="in">`C_Dh`</span>) from a bulk Richardson</span>
+<span id="cb6-103"><a href="#cb6-103" aria-hidden="true" tabindex="-1"></a>number (BEST Section 6):</span>
+<span id="cb6-104"><a href="#cb6-104" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-105"><a href="#cb6-105" aria-hidden="true" tabindex="-1"></a>$$</span>
+<span id="cb6-106"><a href="#cb6-106" aria-hidden="true" tabindex="-1"></a>C_{DN} = \left(\frac{\kappa}{\ln z_1 - \ln z_0}\right)^2, \qquad</span>
+<span id="cb6-107"><a href="#cb6-107" aria-hidden="true" tabindex="-1"></a>Ri = -\frac{g\, z_1}{T_s\, U_1^2}\,(T_s - T_1),</span>
+<span id="cb6-108"><a href="#cb6-108" aria-hidden="true" tabindex="-1"></a>$$</span>
+<span id="cb6-109"><a href="#cb6-109" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-110"><a href="#cb6-110" aria-hidden="true" tabindex="-1"></a>using per-cell <span class="in">`surface_roughness_length`</span> ($z_0$), lowest-level wind speed</span>
+<span id="cb6-111"><a href="#cb6-111" aria-hidden="true" tabindex="-1"></a>floored at <span class="in">`minimum_wind_speed`</span>, and stability factor $\epsilon = 1.0$ over</span>
+<span id="cb6-112"><a href="#cb6-112" aria-hidden="true" tabindex="-1"></a><span class="in">`"sea"`</span> and <span class="in">`"sea_ice"`</span> else <span class="in">`0.01`</span>. The lowest-level height is</span>
+<span id="cb6-113"><a href="#cb6-113" aria-hidden="true" tabindex="-1"></a>$z_1 = \max((R_d T_1 / g)\,\ln(p_s / p_1),\,2\text{ m})$.</span>
+<span id="cb6-114"><a href="#cb6-114" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-115"><a href="#cb6-115" aria-hidden="true" tabindex="-1"></a><span class="fu">### 3. Surface albedo (`BareSoilAlbedo`)</span></span>
+<span id="cb6-116"><a href="#cb6-116" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-117"><a href="#cb6-117" aria-hidden="true" tabindex="-1"></a><span class="co">[</span><span class="ot">`BareSoilAlbedo`</span><span class="co">](../api/BareSoilAlbedo.qmd)</span> computes surface wetness</span>
+<span id="cb6-118"><a href="#cb6-118" aria-hidden="true" tabindex="-1"></a>$W = X_{w,\text{top}} / X_v$ from the top soil node (last index along</span>
+<span id="cb6-119"><a href="#cb6-119" aria-hidden="true" tabindex="-1"></a><span class="in">`soil_interface_levels`</span>) and evaluates the BEST bare-soil relations</span>
+<span id="cb6-120"><a href="#cb6-120" aria-hidden="true" tabindex="-1"></a>(Eqs 5.5–5.8):</span>
+<span id="cb6-121"><a href="#cb6-121" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-122"><a href="#cb6-122" aria-hidden="true" tabindex="-1"></a>$$</span>
+<span id="cb6-123"><a href="#cb6-123" aria-hidden="true" tabindex="-1"></a>\alpha_{\text{vis}} = \alpha_{\text{wet}} + 0.06\,(1 - W), \qquad</span>
+<span id="cb6-124"><a href="#cb6-124" aria-hidden="true" tabindex="-1"></a>\alpha_{\text{nir}} = 2\,\alpha_{\text{vis}},</span>
+<span id="cb6-125"><a href="#cb6-125" aria-hidden="true" tabindex="-1"></a>$$</span>
+<span id="cb6-126"><a href="#cb6-126" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-127"><a href="#cb6-127" aria-hidden="true" tabindex="-1"></a>writing all four RRTMG albedo diagnostics:</span>
+<span id="cb6-128"><a href="#cb6-128" aria-hidden="true" tabindex="-1"></a><span class="in">`surface_albedo_for_direct_shortwave`</span> and</span>
+<span id="cb6-129"><a href="#cb6-129" aria-hidden="true" tabindex="-1"></a><span class="in">`surface_albedo_for_diffuse_shortwave`</span> (<span class="in">`visible`</span>), and</span>
+<span id="cb6-130"><a href="#cb6-130" aria-hidden="true" tabindex="-1"></a><span class="in">`surface_albedo_for_direct_near_infrared`</span> and</span>
+<span id="cb6-131"><a href="#cb6-131" aria-hidden="true" tabindex="-1"></a><span class="in">`surface_albedo_for_diffuse_near_infrared`</span> (<span class="in">`near_infrared`</span>). Previously only</span>
+<span id="cb6-132"><a href="#cb6-132" aria-hidden="true" tabindex="-1"></a>the two shortwave albedos were written, leaving land near-infrared albedos at</span>
+<span id="cb6-133"><a href="#cb6-133" aria-hidden="true" tabindex="-1"></a>the sea default (<span class="in">`0.06`</span>).</span>
+<span id="cb6-134"><a href="#cb6-134" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-135"><a href="#cb6-135" aria-hidden="true" tabindex="-1"></a><span class="fu">### Swapping components through `diagnostics=`</span></span>
+<span id="cb6-136"><a href="#cb6-136" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-137"><a href="#cb6-137" aria-hidden="true" tabindex="-1"></a>To replace the bare-soil albedo with a monthly climatology (for example MODIS</span>
+<span id="cb6-138"><a href="#cb6-138" aria-hidden="true" tabindex="-1"></a>black-sky and white-sky visible and near-infrared albedos), substitute</span>
+<span id="cb6-139"><a href="#cb6-139" aria-hidden="true" tabindex="-1"></a><span class="co">[</span><span class="ot">`MonthlyAlbedo`</span><span class="co">](../api/MonthlyAlbedo.qmd)</span> in the <span class="in">`diagnostics`</span> list:</span>
+<span id="cb6-140"><a href="#cb6-140" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-141"><a href="#cb6-141" aria-hidden="true" tabindex="-1"></a><span class="in">```python</span></span>
+<span id="cb6-142"><a href="#cb6-142" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> climt</span>
+<span id="cb6-143"><a href="#cb6-143" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-144"><a href="#cb6-144" aria-hidden="true" tabindex="-1"></a>albedo <span class="op">=</span> climt.MonthlyAlbedo(</span>
+<span id="cb6-145"><a href="#cb6-145" aria-hidden="true" tabindex="-1"></a>    <span class="st">"modis_albedo.nc"</span>,</span>
+<span id="cb6-146"><a href="#cb6-146" aria-hidden="true" tabindex="-1"></a>    variables<span class="op">=</span>{</span>
+<span id="cb6-147"><a href="#cb6-147" aria-hidden="true" tabindex="-1"></a>        <span class="st">"surface_albedo_for_direct_shortwave"</span>: <span class="st">"bsa_vis"</span>,</span>
+<span id="cb6-148"><a href="#cb6-148" aria-hidden="true" tabindex="-1"></a>        <span class="st">"surface_albedo_for_diffuse_shortwave"</span>: <span class="st">"wsa_vis"</span>,</span>
+<span id="cb6-149"><a href="#cb6-149" aria-hidden="true" tabindex="-1"></a>        <span class="st">"surface_albedo_for_direct_near_infrared"</span>: <span class="st">"bsa_nir"</span>,</span>
+<span id="cb6-150"><a href="#cb6-150" aria-hidden="true" tabindex="-1"></a>        <span class="st">"surface_albedo_for_diffuse_near_infrared"</span>: <span class="st">"wsa_nir"</span>,</span>
+<span id="cb6-151"><a href="#cb6-151" aria-hidden="true" tabindex="-1"></a>    },</span>
+<span id="cb6-152"><a href="#cb6-152" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb6-153"><a href="#cb6-153" aria-hidden="true" tabindex="-1"></a>land <span class="op">=</span> climt.SecondBEST(</span>
+<span id="cb6-154"><a href="#cb6-154" aria-hidden="true" tabindex="-1"></a>    diagnostics<span class="op">=</span>[climt.SoilProperties(), climt.SurfaceLayerDrag(), albedo]</span>
+<span id="cb6-155"><a href="#cb6-155" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb6-156"><a href="#cb6-156" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb6-157"><a href="#cb6-157" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-158"><a href="#cb6-158" aria-hidden="true" tabindex="-1"></a>A canopy albedo or vegetation scheme can be introduced the same way later as</span>
+<span id="cb6-159"><a href="#cb6-159" aria-hidden="true" tabindex="-1"></a>another <span class="in">`DiagnosticComponent`</span> emitting the four albedo fields (or additional</span>
+<span id="cb6-160"><a href="#cb6-160" aria-hidden="true" tabindex="-1"></a>fields read by downstream components). Likewise, pass a custom drag</span>
+<span id="cb6-161"><a href="#cb6-161" aria-hidden="true" tabindex="-1"></a><span class="in">`DiagnosticComponent`</span> in place of <span class="in">`SurfaceLayerDrag`</span>, or omit it so drag</span>
+<span id="cb6-162"><a href="#cb6-162" aria-hidden="true" tabindex="-1"></a>coefficients come from <span class="in">`state`</span> (for instance from a boundary layer).</span>
+<span id="cb6-163"><a href="#cb6-163" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-164"><a href="#cb6-164" aria-hidden="true" tabindex="-1"></a><span class="fu">## Surface fluxes and subsurface solver</span></span>
+<span id="cb6-165"><a href="#cb6-165" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-166"><a href="#cb6-166" aria-hidden="true" tabindex="-1"></a>Bulk sensible heat, latent heat, and evaporation are computed via</span>
+<span id="cb6-167"><a href="#cb6-167" aria-hidden="true" tabindex="-1"></a><span class="in">`climt._core.surface_fluxes`</span> (<span class="in">`bulk_conductance`</span>, <span class="in">`bulk_fluxes`</span>, and, when</span>
+<span id="cb6-168"><a href="#cb6-168" aria-hidden="true" tabindex="-1"></a><span class="in">`implicit_surface_flux=True`</span>, <span class="in">`bulk_flux_derivatives`</span>), using</span>
+<span id="cb6-169"><a href="#cb6-169" aria-hidden="true" tabindex="-1"></a><span class="in">`surface_drag_coefficient_for_heat_in_air`</span> and the BEST Section 8 evaporation</span>
+<span id="cb6-170"><a href="#cb6-170" aria-hidden="true" tabindex="-1"></a>efficiency $\beta_u \in <span class="co">[</span><span class="ot">0, 1</span><span class="co">]</span>$:</span>
+<span id="cb6-171"><a href="#cb6-171" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-172"><a href="#cb6-172" aria-hidden="true" tabindex="-1"></a>$$</span>
+<span id="cb6-173"><a href="#cb6-173" aria-hidden="true" tabindex="-1"></a>H_s = \rho\, C_{pd}\, U_1\, C_{Dh}\,(T_s - T_1), \qquad</span>
+<span id="cb6-174"><a href="#cb6-174" aria-hidden="true" tabindex="-1"></a>H_l = L_v\, \rho\, \beta_u\, C_{Dh}\, U_1\,(q^*_s - q_1).</span>
+<span id="cb6-175"><a href="#cb6-175" aria-hidden="true" tabindex="-1"></a>$$</span>
+<span id="cb6-176"><a href="#cb6-176" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-177"><a href="#cb6-177" aria-hidden="true" tabindex="-1"></a>Saturation specific humidity $q^*_s$ is evaluated with <span class="in">`huang_q_sat`</span> at</span>
+<span id="cb6-178"><a href="#cb6-178" aria-hidden="true" tabindex="-1"></a><span class="in">`surface_air_pressure`</span> (matching <span class="in">`LandIceSurface`</span>, with centred derivative</span>
+<span id="cb6-179"><a href="#cb6-179" aria-hidden="true" tabindex="-1"></a>half-width <span class="in">`0.01 K`</span>). This replaced the former local Bolton fit at</span>
+<span id="cb6-180"><a href="#cb6-180" aria-hidden="true" tabindex="-1"></a>lowest-level <span class="in">`air_pressure`</span>.</span>
+<span id="cb6-181"><a href="#cb6-181" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-182"><a href="#cb6-182" aria-hidden="true" tabindex="-1"></a>Subsurface temperature <span class="in">`soil_temperature`</span>, liquid water content</span>
+<span id="cb6-183"><a href="#cb6-183" aria-hidden="true" tabindex="-1"></a><span class="in">`soil_liquid_water_content`</span>, and ice content <span class="in">`soil_ice_content`</span> are stepped in</span>
+<span id="cb6-184"><a href="#cb6-184" aria-hidden="true" tabindex="-1"></a><span class="in">`climt._components.second_best.kernels._best_subsurface_step`</span>: implicit</span>
+<span id="cb6-185"><a href="#cb6-185" aria-hidden="true" tabindex="-1"></a>tridiagonal heat diffusion (with optional implicit top-node coupling to the</span>
+<span id="cb6-186"><a href="#cb6-186" aria-hidden="true" tabindex="-1"></a>linearised turbulent heat fluxes when <span class="in">`implicit_surface_flux=True`</span>, reporting</span>
+<span id="cb6-187"><a href="#cb6-187" aria-hidden="true" tabindex="-1"></a>the applied fluxes back so atmosphere and soil agree) followed by explicit</span>
+<span id="cb6-188"><a href="#cb6-188" aria-hidden="true" tabindex="-1"></a>Euler freeze/melt. The bottom boundary is Neumann.</span>
+<span id="cb6-189"><a href="#cb6-189" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-190"><a href="#cb6-190" aria-hidden="true" tabindex="-1"></a>::: {.callout-note}</span>
+<span id="cb6-191"><a href="#cb6-191" aria-hidden="true" tabindex="-1"></a><span class="fu">## Screen-level (2 m / 10 m) diagnostics</span></span>
+<span id="cb6-192"><a href="#cb6-192" aria-hidden="true" tabindex="-1"></a><span class="in">`SecondBEST`</span> no longer emits <span class="in">`air_temperature_at_2m`</span>,</span>
+<span id="cb6-193"><a href="#cb6-193" aria-hidden="true" tabindex="-1"></a><span class="in">`specific_humidity_at_2m`</span>, <span class="in">`eastward_wind_at_10m`</span>, or <span class="in">`northward_wind_at_10m`</span>.</span>
+<span id="cb6-194"><a href="#cb6-194" aria-hidden="true" tabindex="-1"></a>Those diagnostics are owned by</span>
+<span id="cb6-195"><a href="#cb6-195" aria-hidden="true" tabindex="-1"></a><span class="co">[</span><span class="ot">`SurfaceLayerDiagnostics`</span><span class="co">](../api/SurfaceLayerDiagnostics.qmd)</span>, which uses</span>
+<span id="cb6-196"><a href="#cb6-196" aria-hidden="true" tabindex="-1"></a>the same BEST surface-layer profile with <span class="in">`surface_specific_humidity`</span> (no</span>
+<span id="cb6-197"><a href="#cb6-197" aria-hidden="true" tabindex="-1"></a>evaporative $\beta$ correction over dry soil).</span>
+<span id="cb6-198"><a href="#cb6-198" aria-hidden="true" tabindex="-1"></a>:::</span>
+<span id="cb6-199"><a href="#cb6-199" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-200"><a href="#cb6-200" aria-hidden="true" tabindex="-1"></a><span class="fu">## Soil grid</span></span>
+<span id="cb6-201"><a href="#cb6-201" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-202"><a href="#cb6-202" aria-hidden="true" tabindex="-1"></a><span class="in">`SecondBEST`</span>'s soil profiles live on a dedicated <span class="in">`soil`</span> vertical grid, mirroring</span>
+<span id="cb6-203"><a href="#cb6-203" aria-hidden="true" tabindex="-1"></a>the ice grid. Request it from <span class="in">`get_grid`</span> (or <span class="in">`get_default_state`</span>) with</span>
+<span id="cb6-204"><a href="#cb6-204" aria-hidden="true" tabindex="-1"></a><span class="in">`n_soil_interface_levels`</span>:</span>
+<span id="cb6-205"><a href="#cb6-205" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-206"><a href="#cb6-206" aria-hidden="true" tabindex="-1"></a><span class="in">```python</span></span>
+<span id="cb6-207"><a href="#cb6-207" aria-hidden="true" tabindex="-1"></a>grid <span class="op">=</span> get_grid(nx<span class="op">=</span><span class="dv">4</span>, ny<span class="op">=</span><span class="dv">2</span>, nz<span class="op">=</span><span class="dv">10</span>, n_soil_interface_levels<span class="op">=</span><span class="dv">4</span>)</span>
+<span id="cb6-208"><a href="#cb6-208" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb6-209"><a href="#cb6-209" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-210"><a href="#cb6-210" aria-hidden="true" tabindex="-1"></a>This adds <span class="in">`height_on_soil_interface_levels`</span> to the grid, and the soil-profile</span>
+<span id="cb6-211"><a href="#cb6-211" aria-hidden="true" tabindex="-1"></a>quantities (<span class="in">`soil_temperature`</span>, <span class="in">`soil_liquid_water_content`</span>, <span class="in">`soil_ice_content`</span>)</span>
+<span id="cb6-212"><a href="#cb6-212" aria-hidden="true" tabindex="-1"></a>are defined on <span class="in">`soil_interface_levels`</span>.</span>
+<span id="cb6-213"><a href="#cb6-213" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-214"><a href="#cb6-214" aria-hidden="true" tabindex="-1"></a><span class="fu">## Constructor</span></span>
+<span id="cb6-215"><a href="#cb6-215" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-216"><a href="#cb6-216" aria-hidden="true" tabindex="-1"></a><span class="in">```python</span></span>
+<span id="cb6-217"><a href="#cb6-217" aria-hidden="true" tabindex="-1"></a>climt.SecondBEST(diagnostics<span class="op">=</span><span class="va">None</span>, minimum_wind_speed<span class="op">=</span><span class="fl">1.0</span>,</span>
+<span id="cb6-218"><a href="#cb6-218" aria-hidden="true" tabindex="-1"></a>                 implicit_surface_flux<span class="op">=</span><span class="va">True</span>, air_response<span class="op">=</span><span class="va">False</span>, <span class="op">**</span>kwargs)</span>
+<span id="cb6-219"><a href="#cb6-219" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb6-220"><a href="#cb6-220" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-221"><a href="#cb6-221" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Argument <span class="pp">|</span> Default <span class="pp">|</span> Description <span class="pp">|</span></span>
+<span id="cb6-222"><a href="#cb6-222" aria-hidden="true" tabindex="-1"></a><span class="pp">|----------|---------|-------------|</span></span>
+<span id="cb6-223"><a href="#cb6-223" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`diagnostics`</span> <span class="pp">|</span> <span class="in">`None`</span> <span class="pp">|</span> List of <span class="in">`DiagnosticComponent`</span> instances run before the flux and subsurface steps. <span class="in">`None`</span> selects <span class="in">`[SoilProperties(), SurfaceLayerDrag(minimum_wind_speed=minimum_wind_speed), BareSoilAlbedo()]`</span>. <span class="pp">|</span></span>
+<span id="cb6-224"><a href="#cb6-224" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`minimum_wind_speed`</span> <span class="pp">|</span> <span class="in">`1.0`</span> <span class="pp">|</span> Floor on the lowest-level wind speed (m s⁻¹) used by <span class="in">`SecondBEST`</span>'s bulk fluxes and the default <span class="in">`SurfaceLayerDrag`</span>. <span class="pp">|</span></span>
+<span id="cb6-225"><a href="#cb6-225" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`implicit_surface_flux`</span> <span class="pp">|</span> <span class="in">`True`</span> <span class="pp">|</span> Linearise the turbulent surface heat fluxes about the old surface temperature and couple them implicitly to the top soil node, correcting the reported fluxes to match the flux the subsurface applied. <span class="pp">|</span></span>
+<span id="cb6-226"><a href="#cb6-226" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`air_response`</span> <span class="pp">|</span> <span class="in">`False`</span> <span class="pp">|</span> Read <span class="in">`air_response_resistance_to_surface_flux`</span> $R$ and the increments <span class="in">`air_temperature_response_to_surface_flux`</span> and <span class="in">`specific_humidity_response_to_surface_flux`</span> from the state (a boundary layer built with <span class="in">`surface_fluxes="external"`</span>, <span class="in">`report_air_response=True`</span>) and use $R$ as a resistance in series in the fluxes and their derivatives, so the skin is implicit in the air's response too: $H = c_p g (T_s - T_1^{*})/(1+gR)$, $E = \beta g (q_\mathrm{sat} - q_1^{*})/(1+\beta g R)$, with $T_1^{*}$, $q_1^{*}$ the lowest layer's values less the increments. Needs `implicit_surface_flux=True`; otherwise `ValueError`. $\beta$ is computed from the potential evaporation against the state's $q_1$, without $R$, as with $R = 0$: where the soil limits evaporation, $\beta = E_\mathrm{max}/\mathrm{PE}$, and a potential evaporation against $q_1^{*}$ would lower $\beta$ and move the fixed point to $E_\mathrm{max}/(1 + \beta g R)$. See <span class="co">[</span><span class="ot">Implicit surface-atmosphere coupling</span><span class="co">](surface_coupling.qmd)</span>. <span class="pp">|</span></span>
+<span id="cb6-227"><a href="#cb6-227" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-228"><a href="#cb6-228" aria-hidden="true" tabindex="-1"></a><span class="in">`SecondBEST`</span> computes its own fluxes and owns $\beta$. A bone-dry soil still evaporates</span>
+<span id="cb6-229"><a href="#cb6-229" aria-hidden="true" tabindex="-1"></a>about 10⁻²² kg kg⁻¹, because of the wetness clamp at 10⁻³.</span>
+<span id="cb6-230"><a href="#cb6-230" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-231"><a href="#cb6-231" aria-hidden="true" tabindex="-1"></a>Removed keywords: <span class="in">`soil_type`</span>, <span class="in">`num_soil_layers`</span>, <span class="in">`soil_properties`</span>, <span class="in">`albedo`</span>,</span>
+<span id="cb6-232"><a href="#cb6-232" aria-hidden="true" tabindex="-1"></a><span class="in">`surface_layer`</span>, <span class="in">`fluxes`</span>, and <span class="in">`subsurface`</span> (along with the</span>
+<span id="cb6-233"><a href="#cb6-233" aria-hidden="true" tabindex="-1"></a><span class="in">`climt._components.second_best.processes`</span> subpackage). Set <span class="in">`state["soil_type"]`</span></span>
+<span id="cb6-234"><a href="#cb6-234" aria-hidden="true" tabindex="-1"></a>per grid cell instead, and override processes through <span class="in">`diagnostics=`</span>.</span>
+<span id="cb6-235"><a href="#cb6-235" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-236"><a href="#cb6-236" aria-hidden="true" tabindex="-1"></a><span class="fu">## State (default `diagnostics=None`)</span></span>
+<span id="cb6-237"><a href="#cb6-237" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-238"><a href="#cb6-238" aria-hidden="true" tabindex="-1"></a><span class="fu">### Inputs</span></span>
+<span id="cb6-239"><a href="#cb6-239" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-240"><a href="#cb6-240" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Quantity <span class="pp">|</span> Dims <span class="pp">|</span> Units <span class="pp">|</span></span>
+<span id="cb6-241"><a href="#cb6-241" aria-hidden="true" tabindex="-1"></a><span class="pp">|----------|------|-------|</span></span>
+<span id="cb6-242"><a href="#cb6-242" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`air_temperature`</span>, <span class="in">`specific_humidity`</span>, <span class="in">`northward_wind`</span>, <span class="in">`eastward_wind`</span>, <span class="in">`air_pressure`</span> <span class="pp">|</span> <span class="in">`[mid_levels, *]`</span> <span class="pp">|</span> <span class="in">`degK`</span>, <span class="in">`kg/kg`</span>, <span class="in">`m s^-1`</span>, <span class="in">`Pa`</span> <span class="pp">|</span></span>
+<span id="cb6-243"><a href="#cb6-243" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`downwelling_/upwelling_ shortwave_/longwave_flux_in_air`</span> <span class="pp">|</span> <span class="in">`[*, interface_levels]`</span> <span class="pp">|</span> <span class="in">`W m^-2`</span> <span class="pp">|</span></span>
+<span id="cb6-244"><a href="#cb6-244" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`area_type`</span>, <span class="in">`soil_type`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`dimensionless`</span> <span class="pp">|</span></span>
+<span id="cb6-245"><a href="#cb6-245" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`surface_temperature`</span>, <span class="in">`surface_air_pressure`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`degK`</span>, <span class="in">`Pa`</span> <span class="pp">|</span></span>
+<span id="cb6-246"><a href="#cb6-246" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`soil_temperature`</span>, <span class="in">`soil_liquid_water_content`</span>, <span class="in">`soil_ice_content`</span> <span class="pp">|</span> <span class="in">`[soil_interface_levels, *]`</span> <span class="pp">|</span> <span class="in">`degK`</span>, <span class="in">`m^3/m^3`</span> <span class="pp">|</span></span>
+<span id="cb6-247"><a href="#cb6-247" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`height_on_soil_interface_levels`</span> <span class="pp">|</span> <span class="in">`[soil_interface_levels, *]`</span> <span class="pp">|</span> <span class="in">`m`</span> <span class="pp">|</span></span>
+<span id="cb6-248"><a href="#cb6-248" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`surface_snow_thickness`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`m`</span> <span class="pp">|</span></span>
+<span id="cb6-249"><a href="#cb6-249" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`heat_capacity_of_soil`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`J kg^-1 degK^-1`</span> <span class="pp">|</span></span>
+<span id="cb6-250"><a href="#cb6-250" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-251"><a href="#cb6-251" aria-hidden="true" tabindex="-1"></a>When components are omitted from <span class="in">`diagnostics`</span> (for example <span class="in">`diagnostics=[]`</span>),</span>
+<span id="cb6-252"><a href="#cb6-252" aria-hidden="true" tabindex="-1"></a>their outputs (<span class="in">`surface_drag_coefficient_for_heat_in_air`</span>,</span>
+<span id="cb6-253"><a href="#cb6-253" aria-hidden="true" tabindex="-1"></a><span class="in">`surface_drag_coefficient_for_momentum_in_air`</span>, <span class="in">`soil_porosity`</span>,</span>
+<span id="cb6-254"><a href="#cb6-254" aria-hidden="true" tabindex="-1"></a><span class="in">`soil_water_retention_exponent`</span>, <span class="in">`soil_hydraulic_conductivity_at_saturation`</span>,</span>
+<span id="cb6-255"><a href="#cb6-255" aria-hidden="true" tabindex="-1"></a><span class="in">`soil_suction_at_saturation`</span>, <span class="in">`thermal_conductivity_of_soil`</span>,</span>
+<span id="cb6-256"><a href="#cb6-256" aria-hidden="true" tabindex="-1"></a><span class="in">`density_of_soil`</span>) become inputs read from <span class="in">`state`</span>.</span>
+<span id="cb6-257"><a href="#cb6-257" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-258"><a href="#cb6-258" aria-hidden="true" tabindex="-1"></a><span class="fu">### Outputs</span></span>
+<span id="cb6-259"><a href="#cb6-259" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-260"><a href="#cb6-260" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Quantity <span class="pp">|</span> Dims <span class="pp">|</span> Units <span class="pp">|</span></span>
+<span id="cb6-261"><a href="#cb6-261" aria-hidden="true" tabindex="-1"></a><span class="pp">|----------|------|-------|</span></span>
+<span id="cb6-262"><a href="#cb6-262" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`surface_temperature`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`degK`</span> <span class="pp">|</span></span>
+<span id="cb6-263"><a href="#cb6-263" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`soil_temperature`</span>, <span class="in">`soil_liquid_water_content`</span>, <span class="in">`soil_ice_content`</span> <span class="pp">|</span> <span class="in">`[soil_interface_levels, *]`</span> <span class="pp">|</span> <span class="in">`degK`</span>, <span class="in">`m^3/m^3`</span> <span class="pp">|</span></span>
+<span id="cb6-264"><a href="#cb6-264" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`surface_snow_thickness`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`m`</span> <span class="pp">|</span></span>
+<span id="cb6-265"><a href="#cb6-265" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-266"><a href="#cb6-266" aria-hidden="true" tabindex="-1"></a><span class="fu">### Diagnostics</span></span>
+<span id="cb6-267"><a href="#cb6-267" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-268"><a href="#cb6-268" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Quantity <span class="pp">|</span> Dims <span class="pp">|</span> Units <span class="pp">|</span></span>
+<span id="cb6-269"><a href="#cb6-269" aria-hidden="true" tabindex="-1"></a><span class="pp">|----------|------|-------|</span></span>
+<span id="cb6-270"><a href="#cb6-270" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`surface_upward_sensible_heat_flux`</span>, <span class="in">`surface_upward_latent_heat_flux`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`W m^-2`</span> <span class="pp">|</span></span>
+<span id="cb6-271"><a href="#cb6-271" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`evaporation_rate`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`m s^-1`</span> <span class="pp">|</span></span>
+<span id="cb6-272"><a href="#cb6-272" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`soil_porosity`</span>, <span class="in">`albedo_of_wet_soil`</span>, <span class="in">`soil_water_retention_exponent`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`dimensionless`</span> <span class="pp">|</span></span>
+<span id="cb6-273"><a href="#cb6-273" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`soil_hydraulic_conductivity_at_saturation`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`m s^-1`</span> <span class="pp">|</span></span>
+<span id="cb6-274"><a href="#cb6-274" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`soil_suction_at_saturation`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`Pa`</span> <span class="pp">|</span></span>
+<span id="cb6-275"><a href="#cb6-275" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`thermal_conductivity_of_soil`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`W m^-1 K^-1`</span> <span class="pp">|</span></span>
+<span id="cb6-276"><a href="#cb6-276" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`density_of_soil`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`kg m^-3`</span> <span class="pp">|</span></span>
+<span id="cb6-277"><a href="#cb6-277" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`surface_roughness_length`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`m`</span> <span class="pp">|</span></span>
+<span id="cb6-278"><a href="#cb6-278" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`surface_drag_coefficient_for_heat_in_air`</span>, <span class="in">`surface_drag_coefficient_for_momentum_in_air`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`dimensionless`</span> <span class="pp">|</span></span>
+<span id="cb6-279"><a href="#cb6-279" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`surface_albedo_for_direct_shortwave`</span>, <span class="in">`surface_albedo_for_diffuse_shortwave`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`dimensionless`</span> <span class="pp">|</span></span>
+<span id="cb6-280"><a href="#cb6-280" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`surface_albedo_for_direct_near_infrared`</span>, <span class="in">`surface_albedo_for_diffuse_near_infrared`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`dimensionless`</span> <span class="pp">|</span></span>
+<span id="cb6-281"><a href="#cb6-281" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-282"><a href="#cb6-282" aria-hidden="true" tabindex="-1"></a><span class="fu">## Example</span></span>
+<span id="cb6-283"><a href="#cb6-283" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-284"><a href="#cb6-284" aria-hidden="true" tabindex="-1"></a><span class="in">```python</span></span>
+<span id="cb6-285"><a href="#cb6-285" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> datetime <span class="im">import</span> timedelta</span>
+<span id="cb6-286"><a href="#cb6-286" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> climt</span>
+<span id="cb6-287"><a href="#cb6-287" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> climt <span class="im">import</span> get_default_state, get_grid</span>
+<span id="cb6-288"><a href="#cb6-288" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-289"><a href="#cb6-289" aria-hidden="true" tabindex="-1"></a>land <span class="op">=</span> climt.SecondBEST()</span>
+<span id="cb6-290"><a href="#cb6-290" aria-hidden="true" tabindex="-1"></a>state <span class="op">=</span> get_default_state(</span>
+<span id="cb6-291"><a href="#cb6-291" aria-hidden="true" tabindex="-1"></a>    [land], grid_state<span class="op">=</span>get_grid(nx<span class="op">=</span><span class="dv">1</span>, ny<span class="op">=</span><span class="dv">1</span>, nz<span class="op">=</span><span class="dv">10</span>, n_soil_interface_levels<span class="op">=</span><span class="dv">4</span>))</span>
+<span id="cb6-292"><a href="#cb6-292" aria-hidden="true" tabindex="-1"></a>state[<span class="st">"area_type"</span>].values[:] <span class="op">=</span> <span class="st">"land"</span></span>
+<span id="cb6-293"><a href="#cb6-293" aria-hidden="true" tabindex="-1"></a>state[<span class="st">"soil_type"</span>].values[:] <span class="op">=</span> <span class="st">"clay"</span></span>
+<span id="cb6-294"><a href="#cb6-294" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-295"><a href="#cb6-295" aria-hidden="true" tabindex="-1"></a>diagnostics, new_state <span class="op">=</span> land(state, timedelta(seconds<span class="op">=</span><span class="dv">600</span>))</span>
+<span id="cb6-296"><a href="#cb6-296" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(diagnostics[<span class="st">"surface_upward_sensible_heat_flux"</span>].values)</span>
+<span id="cb6-297"><a href="#cb6-297" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(diagnostics[<span class="st">"surface_albedo_for_direct_near_infrared"</span>].values)</span>
+<span id="cb6-298"><a href="#cb6-298" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb6-299"><a href="#cb6-299" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-300"><a href="#cb6-300" aria-hidden="true" tabindex="-1"></a><span class="fu">## Source</span></span>
+<span id="cb6-301"><a href="#cb6-301" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-302"><a href="#cb6-302" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>Component: <span class="co">[</span><span class="ot">`climt/_components/second_best/component.py`</span><span class="co">](https://github.com/CliMT/climt/blob/develop/climt/_components/second_best/component.py)</span></span>
+<span id="cb6-303"><a href="#cb6-303" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>Subsurface &amp; evaporation kernels: <span class="co">[</span><span class="ot">`climt/_components/second_best/kernels.py`</span><span class="co">](https://github.com/CliMT/climt/blob/develop/climt/_components/second_best/kernels.py)</span></span>
+<span id="cb6-304"><a href="#cb6-304" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>Default diagnostic components:</span>
+<span id="cb6-305"><a href="#cb6-305" aria-hidden="true" tabindex="-1"></a><span class="ss">  - </span><span class="co">[</span><span class="ot">`climt/_components/soil_properties.py`</span><span class="co">](https://github.com/CliMT/climt/blob/develop/climt/_components/soil_properties.py)</span></span>
+<span id="cb6-306"><a href="#cb6-306" aria-hidden="true" tabindex="-1"></a><span class="ss">  - </span><span class="co">[</span><span class="ot">`climt/_components/surface_layer_diagnostics/drag.py`</span><span class="co">](https://github.com/CliMT/climt/blob/develop/climt/_components/surface_layer_diagnostics/drag.py)</span></span>
+<span id="cb6-307"><a href="#cb6-307" aria-hidden="true" tabindex="-1"></a><span class="ss">  - </span><span class="co">[</span><span class="ot">`climt/_components/bare_soil_albedo.py`</span><span class="co">](https://github.com/CliMT/climt/blob/develop/climt/_components/bare_soil_albedo.py)</span></span>
+<span id="cb6-308"><a href="#cb6-308" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>Swappable monthly albedo: <span class="co">[</span><span class="ot">`climt/_components/monthly_albedo.py`</span><span class="co">](https://github.com/CliMT/climt/blob/develop/climt/_components/monthly_albedo.py)</span></span>
+<span id="cb6-309"><a href="#cb6-309" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>Equation reference &amp; swap examples: <span class="co">[</span><span class="ot">`docs/Description_of_SecondBEST.ipynb`</span><span class="co">](../Description_of_SecondBEST.ipynb)</span></span>
+<span id="cb6-310"><a href="#cb6-310" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-311"><a href="#cb6-311" aria-hidden="true" tabindex="-1"></a><span class="fu">### Reference</span></span>
+<span id="cb6-312"><a href="#cb6-312" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-313"><a href="#cb6-313" aria-hidden="true" tabindex="-1"></a>Pitman, A. J. et al. (1991). *BEST: Bare Essentials of Surface Transfer.* BMRC.</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
 </div></div></div></div></div>
 </div> <!-- /content -->
 

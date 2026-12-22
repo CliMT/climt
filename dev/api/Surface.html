@@ -80,7 +80,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="../site_libs/quarto-html/quarto-syntax-highlighting-40cd9bb16e81c53a65da4d2a95e5b683.css" rel="stylesheet" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-e2ed4cb165f6bbf640285a7122d6d658.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-e12e321c108e25ca1167acb2da333c4d.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -203,7 +203,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a>    state_names<span class="op">=</span><span class="va">None</span>,</span>
 <span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>One surface model of a <code>CoupledSurface</code> list, and the cells it owns.</p>
-<p>Args: model (sympl.Stepper or sympl.DiagnosticComponent): The surface model. A <code>DiagnosticComponent</code> (<code>DataOcean</code>) has its diagnostics replace the state’s values on its cells. <code>TendencyComponent</code>s (<code>SlabSurface</code>) are refused with <code>TypeError</code>: no configuration needs one, and forward Euler over a coupling interval is better written as a <code>Stepper</code>. where: The cells it owns. An <code>area_type</code> value; a tuple of them; a boolean array on the dims of the state’s <code>area_type</code>; or a callable <code>state -&gt; boolean array</code>, evaluated once, on the first call (<code>prime</code> or <code>__call__</code>), and kept. interval (datetime.timedelta or None): <code>None</code> steps the model every call, over the time since the last call. Otherwise a positive timedelta: boundaries fall on multiples of <code>interval</code> after 2000-01-01 00:00, and the model steps over <code>interval</code> when a call lands on one, returning its last values in between (see <code>CoupledSurface</code>). A <code>fluxes="model"</code> surface cannot have an interval longer than one call (<code>ValueError</code> on the first call). fluxes (str): Where its turbulent fluxes come from (spec §5.3): <code>"bulk"</code> (the shared bulk formula, beta = 1), <code>"model"</code> (the model’s own diagnostics <code>surface_upward_sensible_heat_flux</code>, <code>surface_upward_latent_heat_flux</code> and, if reported, <code>evaporation_rate</code>), or <code>"state"</code> (the state’s values). prescribed (dict): <code>{model input name: MonthlyClimatology}</code>; the field at the middle of the step replaces the state’s. Not for the forcing the wrapper computes (<code>surface_net_downward_heat_flux</code>, the <code>surface_downward_*_stress</code>) or a surface above passes down (<code>freshwater_flux_into_surface_below</code>): <code>ValueError</code>. over (str or None): The <code>name</code> of a surface this one lies on top of (sea ice over the ocean, spec §5.6). It must cover exactly that surface’s cells, and the order in the list does not matter. This surface is their top owner (surface temperature, albedos, fluxes), and its model must report <code>heat_flux_into_surface_below</code> (W m^-2, downward); it may also report <code>eastward_stress_on_surface_below</code> and <code>northward_stress_on_surface_below</code> (N m^-2, both or neither; without them the atmosphere’s stress is passed down) and <code>freshwater_flux_into_surface_below</code> (m s^-1). These force the surface under it, as <code>surface_net_downward_heat_flux</code>, the two <code>surface_downward_*_stress</code> and <code>freshwater_flux_into_surface_below</code>. They must be means over the step the model reports them for.</p>
+<p>Args: model (sympl.Stepper or sympl.DiagnosticComponent): The surface model. A <code>DiagnosticComponent</code> (<code>DataOcean</code>) has its diagnostics replace the state’s values on its cells. <code>TendencyComponent</code>s (<code>SlabSurface</code>) are refused with <code>TypeError</code>: no configuration needs one, and forward Euler over a coupling interval is better written as a <code>Stepper</code>. where: The cells it owns. An <code>area_type</code> value; a tuple of them; a boolean array on the dims of the state’s <code>area_type</code>; or a callable <code>state -&gt; boolean array</code>, evaluated once, on the first call (<code>prime</code> or <code>__call__</code>), and kept. interval (datetime.timedelta or None): <code>None</code> steps the model every call, over the time since the last call. Otherwise a positive timedelta: boundaries fall on multiples of <code>interval</code> after 2000-01-01 00:00, and the model steps over <code>interval</code> when a call lands on one, returning its last values in between (see <code>CoupledSurface</code>). A <code>fluxes="model"</code> surface cannot have an interval longer than one call (<code>ValueError</code> on the first call). fluxes (str): Where its turbulent fluxes come from (spec §5.3): <code>"bulk"</code> (the shared bulk formula, beta = 1), <code>"model"</code> (the model’s own diagnostics <code>surface_upward_sensible_heat_flux</code>, <code>surface_upward_latent_heat_flux</code> and, if reported, <code>evaporation_rate</code>), <code>"state"</code> (the state’s values), or <code>"implicit"</code> (for a surface that solves its skin with a given flux: <code>SeaIce</code>, <code>LandIce</code> or <code>ThicknessDistributionSeaIce</code> built with <code>implicit_surface_flux=True</code>, else <code>ValueError</code>). <code>"implicit"</code> gives the model the bulk fluxes at the old surface temperature and their slopes in it (with the response R if the <code>CoupledSurface</code> has <code>air_response=True</code>, and its drag list), and returns the flux the surface applied, the given flux plus the correction it reports. It needs <code>interval=None</code>. A surface that reports the two corrections is accepted in no other mode (<code>ValueError</code>): nothing else would add them to the flux the air gets. prescribed (dict): <code>{model input name: MonthlyClimatology}</code>; the field at the middle of the step replaces the state’s. Not for the forcing the wrapper computes (<code>surface_net_downward_heat_flux</code>, the <code>surface_downward_*_stress</code>) or a surface above passes down (<code>freshwater_flux_into_surface_below</code>): <code>ValueError</code>. over (str or None): The <code>name</code> of a surface this one lies on top of (sea ice over the ocean, spec §5.6). It must cover exactly that surface’s cells, and the order in the list does not matter. This surface is their top owner (surface temperature, albedos, fluxes), and its model must report <code>heat_flux_into_surface_below</code> (W m^-2, downward); it may also report <code>eastward_stress_on_surface_below</code> and <code>northward_stress_on_surface_below</code> (N m^-2, both or neither; without them the atmosphere’s stress is passed down) and <code>freshwater_flux_into_surface_below</code> (m s^-1). These force the surface under it, as <code>surface_net_downward_heat_flux</code>, the two <code>surface_downward_*_stress</code> and <code>freshwater_flux_into_surface_below</code>. They must be means over the step the model reports them for.</p>
 <pre><code>    If its model has ``adjust_below(lower_outputs) -&gt;
     (lower_corrections, own_updates)``, it is called once, right after
     each step of the surface under it (and so after this model's own
@@ -723,48 +723,58 @@ state_names (dict or None): ``{model field name: state field name}``.
 <span id="cb3-38"><a href="#cb3-38" aria-hidden="true" tabindex="-1"></a>        ``"bulk"`` (the shared bulk formula, beta = 1), ``"model"`` (the</span>
 <span id="cb3-39"><a href="#cb3-39" aria-hidden="true" tabindex="-1"></a>        model's own diagnostics ``surface_upward_sensible_heat_flux``,</span>
 <span id="cb3-40"><a href="#cb3-40" aria-hidden="true" tabindex="-1"></a>        ``surface_upward_latent_heat_flux`` and, if reported,</span>
-<span id="cb3-41"><a href="#cb3-41" aria-hidden="true" tabindex="-1"></a>        ``evaporation_rate``), or ``"state"`` (the state's values).</span>
-<span id="cb3-42"><a href="#cb3-42" aria-hidden="true" tabindex="-1"></a>    prescribed (dict): ``{model input name: MonthlyClimatology}``; the</span>
-<span id="cb3-43"><a href="#cb3-43" aria-hidden="true" tabindex="-1"></a>        field at the middle of the step replaces the state's. Not for the</span>
-<span id="cb3-44"><a href="#cb3-44" aria-hidden="true" tabindex="-1"></a>        forcing the wrapper computes (``surface_net_downward_heat_flux``,</span>
-<span id="cb3-45"><a href="#cb3-45" aria-hidden="true" tabindex="-1"></a>        the ``surface_downward_*_stress``) or a surface above passes down</span>
-<span id="cb3-46"><a href="#cb3-46" aria-hidden="true" tabindex="-1"></a>        (``freshwater_flux_into_surface_below``): ``ValueError``.</span>
-<span id="cb3-47"><a href="#cb3-47" aria-hidden="true" tabindex="-1"></a>    over (str or None): The ``name`` of a surface this one lies on top of</span>
-<span id="cb3-48"><a href="#cb3-48" aria-hidden="true" tabindex="-1"></a>        (sea ice over the ocean, spec §5.6). It must cover exactly that</span>
-<span id="cb3-49"><a href="#cb3-49" aria-hidden="true" tabindex="-1"></a>        surface's cells, and the order in the list does not matter. This</span>
-<span id="cb3-50"><a href="#cb3-50" aria-hidden="true" tabindex="-1"></a>        surface is their top owner (surface temperature, albedos,</span>
-<span id="cb3-51"><a href="#cb3-51" aria-hidden="true" tabindex="-1"></a>        fluxes), and its model must report</span>
-<span id="cb3-52"><a href="#cb3-52" aria-hidden="true" tabindex="-1"></a>        ``heat_flux_into_surface_below`` (W m^-2, downward); it may also</span>
-<span id="cb3-53"><a href="#cb3-53" aria-hidden="true" tabindex="-1"></a>        report ``eastward_stress_on_surface_below`` and</span>
-<span id="cb3-54"><a href="#cb3-54" aria-hidden="true" tabindex="-1"></a>        ``northward_stress_on_surface_below`` (N m^-2, both or neither;</span>
-<span id="cb3-55"><a href="#cb3-55" aria-hidden="true" tabindex="-1"></a>        without them the atmosphere's stress is passed down) and</span>
-<span id="cb3-56"><a href="#cb3-56" aria-hidden="true" tabindex="-1"></a>        ``freshwater_flux_into_surface_below`` (m s^-1). These force the</span>
-<span id="cb3-57"><a href="#cb3-57" aria-hidden="true" tabindex="-1"></a>        surface under it, as ``surface_net_downward_heat_flux``, the two</span>
-<span id="cb3-58"><a href="#cb3-58" aria-hidden="true" tabindex="-1"></a>        ``surface_downward_*_stress`` and</span>
-<span id="cb3-59"><a href="#cb3-59" aria-hidden="true" tabindex="-1"></a>        ``freshwater_flux_into_surface_below``. They must be means over</span>
-<span id="cb3-60"><a href="#cb3-60" aria-hidden="true" tabindex="-1"></a>        the step the model reports them for.</span>
-<span id="cb3-61"><a href="#cb3-61" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-62"><a href="#cb3-62" aria-hidden="true" tabindex="-1"></a><span class="in">        If its model has ``adjust_below(lower_outputs) -&gt;</span></span>
-<span id="cb3-63"><a href="#cb3-63" aria-hidden="true" tabindex="-1"></a><span class="in">        (lower_corrections, own_updates)``, it is called once, right after</span></span>
-<span id="cb3-64"><a href="#cb3-64" aria-hidden="true" tabindex="-1"></a><span class="in">        each step of the surface under it (and so after this model's own</span></span>
-<span id="cb3-65"><a href="#cb3-65" aria-hidden="true" tabindex="-1"></a><span class="in">        step of the same call). ``lower_outputs`` is ``{state name:</span></span>
-<span id="cb3-66"><a href="#cb3-66" aria-hidden="true" tabindex="-1"></a><span class="in">        quantity}`` of that step, on the full grid. Both results are</span></span>
-<span id="cb3-67"><a href="#cb3-67" aria-hidden="true" tabindex="-1"></a><span class="in">        ``{state name: increment}``, arrays shaped like the field and in</span></span>
-<span id="cb3-68"><a href="#cb3-68" aria-hidden="true" tabindex="-1"></a><span class="in">        its units, and are added before the merge: the first to the lower</span></span>
-<span id="cb3-69"><a href="#cb3-69" aria-hidden="true" tabindex="-1"></a><span class="in">        surface's fields, the second to this surface's. One level of</span></span>
-<span id="cb3-70"><a href="#cb3-70" aria-hidden="true" tabindex="-1"></a><span class="in">        stacking is supported.</span></span>
-<span id="cb3-71"><a href="#cb3-71" aria-hidden="true" tabindex="-1"></a><span class="in">    name (str or None): Used in messages and ``last_closure``. Defaults to</span></span>
-<span id="cb3-72"><a href="#cb3-72" aria-hidden="true" tabindex="-1"></a><span class="in">        ``where`` for a string, ``"+".join(where)`` for a tuple, and</span></span>
-<span id="cb3-73"><a href="#cb3-73" aria-hidden="true" tabindex="-1"></a><span class="in">        ``"surface_&lt;i&gt;"`` (its place in the list) otherwise. Names must be</span></span>
-<span id="cb3-74"><a href="#cb3-74" aria-hidden="true" tabindex="-1"></a><span class="in">        unique within a ``CoupledSurface``, so of two surfaces on the same</span></span>
-<span id="cb3-75"><a href="#cb3-75" aria-hidden="true" tabindex="-1"></a><span class="in">        ``where`` (a stack) one needs a ``name``.</span></span>
-<span id="cb3-76"><a href="#cb3-76" aria-hidden="true" tabindex="-1"></a><span class="in">    state_names (dict or None): ``{model field name: state field name}``.</span></span>
-<span id="cb3-77"><a href="#cb3-77" aria-hidden="true" tabindex="-1"></a><span class="in">        The model reads and writes the state field under its own name; a</span></span>
-<span id="cb3-78"><a href="#cb3-78" aria-hidden="true" tabindex="-1"></a><span class="in">        renamed input the state lacks raises ``ValueError``. For a surface</span></span>
-<span id="cb3-79"><a href="#cb3-79" aria-hidden="true" tabindex="-1"></a><span class="in">        that another lies over, ``{"surface_temperature":</span></span>
-<span id="cb3-80"><a href="#cb3-80" aria-hidden="true" tabindex="-1"></a><span class="in">        "sea_surface_temperature"}`` is added unless given, and any other</span></span>
-<span id="cb3-81"><a href="#cb3-81" aria-hidden="true" tabindex="-1"></a><span class="in">        field it writes that the surface over it also writes must be</span></span>
-<span id="cb3-82"><a href="#cb3-82" aria-hidden="true" tabindex="-1"></a><span class="in">        renamed here (else ``ValueError``).</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
+<span id="cb3-41"><a href="#cb3-41" aria-hidden="true" tabindex="-1"></a>        ``evaporation_rate``), ``"state"`` (the state's values), or</span>
+<span id="cb3-42"><a href="#cb3-42" aria-hidden="true" tabindex="-1"></a>        ``"implicit"`` (for a surface that solves its skin with a given flux:</span>
+<span id="cb3-43"><a href="#cb3-43" aria-hidden="true" tabindex="-1"></a>        ``SeaIce<span class="in">``, ``</span>LandIce`` or ``ThicknessDistributionSeaIce`` built with</span>
+<span id="cb3-44"><a href="#cb3-44" aria-hidden="true" tabindex="-1"></a>        ``implicit_surface_flux=True``, else ``ValueError``). ``"implicit"`` gives</span>
+<span id="cb3-45"><a href="#cb3-45" aria-hidden="true" tabindex="-1"></a>        the model the bulk fluxes at the old surface temperature and their slopes</span>
+<span id="cb3-46"><a href="#cb3-46" aria-hidden="true" tabindex="-1"></a>        in it (with the response R if the ``CoupledSurface`` has</span>
+<span id="cb3-47"><a href="#cb3-47" aria-hidden="true" tabindex="-1"></a>        ``air_response=True``, and its drag list), and returns the flux the</span>
+<span id="cb3-48"><a href="#cb3-48" aria-hidden="true" tabindex="-1"></a>        surface applied, the given flux plus the correction it reports. It needs</span>
+<span id="cb3-49"><a href="#cb3-49" aria-hidden="true" tabindex="-1"></a>        ``interval=None``. A surface that reports the two corrections is accepted</span>
+<span id="cb3-50"><a href="#cb3-50" aria-hidden="true" tabindex="-1"></a>        in no other mode (``ValueError``): nothing else would add them to the flux</span>
+<span id="cb3-51"><a href="#cb3-51" aria-hidden="true" tabindex="-1"></a>        the air gets.</span>
+<span id="cb3-52"><a href="#cb3-52" aria-hidden="true" tabindex="-1"></a>    prescribed (dict): ``{model input name: MonthlyClimatology}``; the</span>
+<span id="cb3-53"><a href="#cb3-53" aria-hidden="true" tabindex="-1"></a>        field at the middle of the step replaces the state's. Not for the</span>
+<span id="cb3-54"><a href="#cb3-54" aria-hidden="true" tabindex="-1"></a>        forcing the wrapper computes (``surface_net_downward_heat_flux``,</span>
+<span id="cb3-55"><a href="#cb3-55" aria-hidden="true" tabindex="-1"></a>        the ``surface_downward_*_stress``) or a surface above passes down</span>
+<span id="cb3-56"><a href="#cb3-56" aria-hidden="true" tabindex="-1"></a>        (``freshwater_flux_into_surface_below``): ``ValueError``.</span>
+<span id="cb3-57"><a href="#cb3-57" aria-hidden="true" tabindex="-1"></a>    over (str or None): The ``name`` of a surface this one lies on top of</span>
+<span id="cb3-58"><a href="#cb3-58" aria-hidden="true" tabindex="-1"></a>        (sea ice over the ocean, spec §5.6). It must cover exactly that</span>
+<span id="cb3-59"><a href="#cb3-59" aria-hidden="true" tabindex="-1"></a>        surface's cells, and the order in the list does not matter. This</span>
+<span id="cb3-60"><a href="#cb3-60" aria-hidden="true" tabindex="-1"></a>        surface is their top owner (surface temperature, albedos,</span>
+<span id="cb3-61"><a href="#cb3-61" aria-hidden="true" tabindex="-1"></a>        fluxes), and its model must report</span>
+<span id="cb3-62"><a href="#cb3-62" aria-hidden="true" tabindex="-1"></a>        ``heat_flux_into_surface_below`` (W m^-2, downward); it may also</span>
+<span id="cb3-63"><a href="#cb3-63" aria-hidden="true" tabindex="-1"></a>        report ``eastward_stress_on_surface_below`` and</span>
+<span id="cb3-64"><a href="#cb3-64" aria-hidden="true" tabindex="-1"></a>        ``northward_stress_on_surface_below`` (N m^-2, both or neither;</span>
+<span id="cb3-65"><a href="#cb3-65" aria-hidden="true" tabindex="-1"></a>        without them the atmosphere's stress is passed down) and</span>
+<span id="cb3-66"><a href="#cb3-66" aria-hidden="true" tabindex="-1"></a>        ``freshwater_flux_into_surface_below`` (m s^-1). These force the</span>
+<span id="cb3-67"><a href="#cb3-67" aria-hidden="true" tabindex="-1"></a>        surface under it, as ``surface_net_downward_heat_flux``, the two</span>
+<span id="cb3-68"><a href="#cb3-68" aria-hidden="true" tabindex="-1"></a>        ``surface_downward_*_stress`` and</span>
+<span id="cb3-69"><a href="#cb3-69" aria-hidden="true" tabindex="-1"></a>        ``freshwater_flux_into_surface_below``. They must be means over</span>
+<span id="cb3-70"><a href="#cb3-70" aria-hidden="true" tabindex="-1"></a>        the step the model reports them for.</span>
+<span id="cb3-71"><a href="#cb3-71" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-72"><a href="#cb3-72" aria-hidden="true" tabindex="-1"></a><span class="in">        If its model has ``adjust_below(lower_outputs) -&gt;</span></span>
+<span id="cb3-73"><a href="#cb3-73" aria-hidden="true" tabindex="-1"></a><span class="in">        (lower_corrections, own_updates)``, it is called once, right after</span></span>
+<span id="cb3-74"><a href="#cb3-74" aria-hidden="true" tabindex="-1"></a><span class="in">        each step of the surface under it (and so after this model's own</span></span>
+<span id="cb3-75"><a href="#cb3-75" aria-hidden="true" tabindex="-1"></a><span class="in">        step of the same call). ``lower_outputs`` is ``{state name:</span></span>
+<span id="cb3-76"><a href="#cb3-76" aria-hidden="true" tabindex="-1"></a><span class="in">        quantity}`` of that step, on the full grid. Both results are</span></span>
+<span id="cb3-77"><a href="#cb3-77" aria-hidden="true" tabindex="-1"></a><span class="in">        ``{state name: increment}``, arrays shaped like the field and in</span></span>
+<span id="cb3-78"><a href="#cb3-78" aria-hidden="true" tabindex="-1"></a><span class="in">        its units, and are added before the merge: the first to the lower</span></span>
+<span id="cb3-79"><a href="#cb3-79" aria-hidden="true" tabindex="-1"></a><span class="in">        surface's fields, the second to this surface's. One level of</span></span>
+<span id="cb3-80"><a href="#cb3-80" aria-hidden="true" tabindex="-1"></a><span class="in">        stacking is supported.</span></span>
+<span id="cb3-81"><a href="#cb3-81" aria-hidden="true" tabindex="-1"></a><span class="in">    name (str or None): Used in messages and ``last_closure``. Defaults to</span></span>
+<span id="cb3-82"><a href="#cb3-82" aria-hidden="true" tabindex="-1"></a><span class="in">        ``where`` for a string, ``"+".join(where)`` for a tuple, and</span></span>
+<span id="cb3-83"><a href="#cb3-83" aria-hidden="true" tabindex="-1"></a><span class="in">        ``"surface_&lt;i&gt;"`` (its place in the list) otherwise. Names must be</span></span>
+<span id="cb3-84"><a href="#cb3-84" aria-hidden="true" tabindex="-1"></a><span class="in">        unique within a ``CoupledSurface``, so of two surfaces on the same</span></span>
+<span id="cb3-85"><a href="#cb3-85" aria-hidden="true" tabindex="-1"></a><span class="in">        ``where`` (a stack) one needs a ``name``.</span></span>
+<span id="cb3-86"><a href="#cb3-86" aria-hidden="true" tabindex="-1"></a><span class="in">    state_names (dict or None): ``{model field name: state field name}``.</span></span>
+<span id="cb3-87"><a href="#cb3-87" aria-hidden="true" tabindex="-1"></a><span class="in">        The model reads and writes the state field under its own name; a</span></span>
+<span id="cb3-88"><a href="#cb3-88" aria-hidden="true" tabindex="-1"></a><span class="in">        renamed input the state lacks raises ``ValueError``. For a surface</span></span>
+<span id="cb3-89"><a href="#cb3-89" aria-hidden="true" tabindex="-1"></a><span class="in">        that another lies over, ``{"surface_temperature":</span></span>
+<span id="cb3-90"><a href="#cb3-90" aria-hidden="true" tabindex="-1"></a><span class="in">        "sea_surface_temperature"}`` is added unless given, and any other</span></span>
+<span id="cb3-91"><a href="#cb3-91" aria-hidden="true" tabindex="-1"></a><span class="in">        field it writes that the surface over it also writes must be</span></span>
+<span id="cb3-92"><a href="#cb3-92" aria-hidden="true" tabindex="-1"></a><span class="in">        renamed here (else ``ValueError``).</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
 </div></div></div></div></div>
 </div> <!-- /content -->
 

@@ -80,7 +80,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="../site_libs/quarto-html/quarto-syntax-highlighting-40cd9bb16e81c53a65da4d2a95e5b683.css" rel="stylesheet" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-e2ed4cb165f6bbf640285a7122d6d658.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-e12e321c108e25ca1167acb2da333c4d.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -412,6 +412,12 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
  <span class="menu-text">SecondBEST</span></a>
   </div>
 </li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/surface_coupling.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Implicit surface-atmosphere coupling</span></a>
+  </div>
+</li>
       </ul>
   </li>
         <li class="sidebar-item sidebar-item-section">
@@ -455,7 +461,10 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   <ul>
   <li><a href="#introduction" id="toc-introduction" class="nav-link active" data-scroll-target="#introduction">Introduction</a></li>
   <li><a href="#configuration" id="toc-configuration" class="nav-link" data-scroll-target="#configuration">Configuration</a></li>
-  <li><a href="#constructor" id="toc-constructor" class="nav-link" data-scroll-target="#constructor">Constructor</a></li>
+  <li><a href="#constructor" id="toc-constructor" class="nav-link" data-scroll-target="#constructor">Constructor</a>
+  <ul class="collapse">
+  <li><a href="#surface-drag-diagnostics" id="toc-surface-drag-diagnostics" class="nav-link" data-scroll-target="#surface-drag-diagnostics">Surface drag (<code>diagnostics=</code>)</a></li>
+  </ul></li>
   <li><a href="#state" id="toc-state" class="nav-link" data-scroll-target="#state">State</a></li>
   <li><a href="#example" id="toc-example" class="nav-link" data-scroll-target="#example">Example</a></li>
   <li><a href="#source" id="toc-source" class="nav-link" data-scroll-target="#source">Source</a>
@@ -512,10 +521,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a>                    use_external_surface_specific_humidity<span class="op">=</span><span class="va">False</span>,</span>
 <span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a>                    top_of_boundary_layer<span class="op">=</span><span class="fl">85000.0</span>,</span>
 <span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a>                    boundary_layer_influence_height<span class="op">=</span><span class="fl">20000.0</span>,</span>
-<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a>                    drag_coefficient_heat_fluxes<span class="op">=</span><span class="fl">0.0011</span>,</span>
-<span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a>                    base_momentum_drag_coefficient<span class="op">=</span><span class="fl">0.0007</span>,</span>
-<span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a>                    wind_dependent_momentum_drag_coefficient<span class="op">=</span><span class="fl">0.000065</span>,</span>
-<span id="cb1-12"><a href="#cb1-12" aria-hidden="true" tabindex="-1"></a>                    maximum_momentum_drag_coefficient<span class="op">=</span><span class="fl">0.002</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a>                    diagnostics<span class="op">=</span><span class="va">None</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <table class="caption-top table">
 <colgroup>
 <col style="width: 31%">
@@ -571,27 +577,17 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <td>Depth scale (Pa) over which boundary-layer mixing tapers.</td>
 </tr>
 <tr class="odd">
-<td><code>drag_coefficient_heat_fluxes</code></td>
-<td><code>0.0011</code></td>
-<td>Bulk transfer coefficient for the heat/moisture fluxes.</td>
-</tr>
-<tr class="even">
-<td><code>base_momentum_drag_coefficient</code></td>
-<td><code>0.0007</code></td>
-<td>Constant term of the momentum drag coefficient.</td>
-</tr>
-<tr class="odd">
-<td><code>wind_dependent_momentum_drag_coefficient</code></td>
-<td><code>0.000065</code></td>
-<td>Wind-speed-dependent term of the momentum drag.</td>
-</tr>
-<tr class="even">
-<td><code>maximum_momentum_drag_coefficient</code></td>
-<td><code>0.002</code></td>
-<td>Cap on the momentum drag coefficient.</td>
+<td><code>diagnostics</code></td>
+<td><code>None</code></td>
+<td>List of <code>DiagnosticComponent</code> instances providing surface drag coefficients; <code>None</code> defaults to <code>[ReedJablonowskiDrag()]</code>.</td>
 </tr>
 </tbody>
 </table>
+<section id="surface-drag-diagnostics" class="level3">
+<h3 class="anchored" data-anchor-id="surface-drag-diagnostics">Surface drag (<code>diagnostics=</code>)</h3>
+<p>Surface drag coefficients come from <code>diagnostics</code>, defaulting to <a href="../api/ReedJablonowskiDrag.html"><code>ReedJablonowskiDrag</code></a>, which now holds the four former <code>SimplePhysics</code> drag keywords: <code>drag_coefficient_heat_fluxes=0.0011</code>, <code>base_momentum_drag_coefficient=0.0007</code>, <code>wind_dependent_momentum_drag_coefficient=6.5e-05</code>, and <code>maximum_momentum_drag_coefficient=0.002</code>. Any drag coefficient produced by <code>diagnostics</code> is exposed in <code>diagnostic_properties</code>, removed from <code>input_properties</code>, and used in place of any value already in <code>state</code>. When <code>diagnostics=[]</code>, both drag coefficients are read from <code>state</code>. The <code>diagnostics</code> list runs unconditionally (even when <code>surface_fluxes=False</code>) so every declared diagnostic is returned.</p>
+<p>When two components in one run report the drag coefficients, <code>state.update</code> keeps whichever ran last, while each component always uses its own <code>diagnostics=</code> list’s drag; see <a href="../user-guide/component_manual.html#drag-laws">Drag laws</a>.</p>
+</section>
 </section>
 <section id="state" class="level2">
 <h2 class="anchored" data-anchor-id="state">State</h2>
@@ -670,6 +666,12 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <td><code>surface_upward_latent_heat_flux</code>, <code>surface_upward_sensible_heat_flux</code></td>
 <td><code>[*]</code></td>
 <td><code>W m^-2</code></td>
+</tr>
+<tr class="odd">
+<td>diag</td>
+<td><code>surface_drag_coefficient_for_heat_in_air</code>, <code>surface_drag_coefficient_for_momentum_in_air</code></td>
+<td><code>[*]</code></td>
+<td><code>dimensionless</code> (default <code>diagnostics</code>)</td>
 </tr>
 </tbody>
 </table>
@@ -1201,72 +1203,86 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb4-44"><a href="#cb4-44" aria-hidden="true" tabindex="-1"></a>                    use_external_surface_specific_humidity<span class="op">=</span><span class="va">False</span>,</span>
 <span id="cb4-45"><a href="#cb4-45" aria-hidden="true" tabindex="-1"></a>                    top_of_boundary_layer<span class="op">=</span><span class="fl">85000.0</span>,</span>
 <span id="cb4-46"><a href="#cb4-46" aria-hidden="true" tabindex="-1"></a>                    boundary_layer_influence_height<span class="op">=</span><span class="fl">20000.0</span>,</span>
-<span id="cb4-47"><a href="#cb4-47" aria-hidden="true" tabindex="-1"></a>                    drag_coefficient_heat_fluxes<span class="op">=</span><span class="fl">0.0011</span>,</span>
-<span id="cb4-48"><a href="#cb4-48" aria-hidden="true" tabindex="-1"></a>                    base_momentum_drag_coefficient<span class="op">=</span><span class="fl">0.0007</span>,</span>
-<span id="cb4-49"><a href="#cb4-49" aria-hidden="true" tabindex="-1"></a>                    wind_dependent_momentum_drag_coefficient<span class="op">=</span><span class="fl">0.000065</span>,</span>
-<span id="cb4-50"><a href="#cb4-50" aria-hidden="true" tabindex="-1"></a>                    maximum_momentum_drag_coefficient<span class="op">=</span><span class="fl">0.002</span>)</span>
-<span id="cb4-51"><a href="#cb4-51" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
-<span id="cb4-52"><a href="#cb4-52" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-53"><a href="#cb4-53" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Argument <span class="pp">|</span> Default <span class="pp">|</span> Description <span class="pp">|</span></span>
-<span id="cb4-54"><a href="#cb4-54" aria-hidden="true" tabindex="-1"></a><span class="pp">|----------|---------|-------------|</span></span>
-<span id="cb4-55"><a href="#cb4-55" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`simulate_cyclone`</span> <span class="pp">|</span> <span class="in">`False`</span> <span class="pp">|</span> Configure for the original tropical-cyclone test case. With an internal SST, <span class="in">`True`</span> gives a constant 302.15 K and <span class="in">`False`</span> the latitude-dependent SST of the moist baroclinic wave test. <span class="pp">|</span></span>
-<span id="cb4-56"><a href="#cb4-56" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`large_scale_condensation`</span> <span class="pp">|</span> <span class="in">`True`</span> <span class="pp">|</span> Add moistening/heating tendencies from large-scale condensation. <span class="pp">|</span></span>
-<span id="cb4-57"><a href="#cb4-57" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`boundary_layer`</span> <span class="pp">|</span> <span class="in">`True`</span> <span class="pp">|</span> Apply the simple boundary-layer diffusion. Keep <span class="in">`True`</span> unless another boundary-layer component is used. <span class="pp">|</span></span>
-<span id="cb4-58"><a href="#cb4-58" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`surface_fluxes`</span> <span class="pp">|</span> <span class="in">`True`</span> <span class="pp">|</span> Compute surface fluxes. Keep <span class="in">`True`</span> unless the fluxes come from another component. <span class="pp">|</span></span>
-<span id="cb4-59"><a href="#cb4-59" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`use_external_surface_temperature`</span> <span class="pp">|</span> <span class="in">`True`</span> <span class="pp">|</span> Use <span class="in">`surface_temperature`</span> from the state; if <span class="in">`False`</span>, an internal SST is generated. <span class="pp">|</span></span>
-<span id="cb4-60"><a href="#cb4-60" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`use_external_surface_specific_humidity`</span> <span class="pp">|</span> <span class="in">`False`</span> <span class="pp">|</span> Use <span class="in">`surface_specific_humidity`</span> from the state rather than assuming saturation. <span class="pp">|</span></span>
-<span id="cb4-61"><a href="#cb4-61" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`top_of_boundary_layer`</span> <span class="pp">|</span> <span class="in">`85000.0`</span> <span class="pp">|</span> Pressure (Pa) of the boundary-layer top. <span class="pp">|</span></span>
-<span id="cb4-62"><a href="#cb4-62" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`boundary_layer_influence_height`</span> <span class="pp">|</span> <span class="in">`20000.0`</span> <span class="pp">|</span> Depth scale (Pa) over which boundary-layer mixing tapers. <span class="pp">|</span></span>
-<span id="cb4-63"><a href="#cb4-63" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`drag_coefficient_heat_fluxes`</span> <span class="pp">|</span> <span class="in">`0.0011`</span> <span class="pp">|</span> Bulk transfer coefficient for the heat/moisture fluxes. <span class="pp">|</span></span>
-<span id="cb4-64"><a href="#cb4-64" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`base_momentum_drag_coefficient`</span> <span class="pp">|</span> <span class="in">`0.0007`</span> <span class="pp">|</span> Constant term of the momentum drag coefficient. <span class="pp">|</span></span>
-<span id="cb4-65"><a href="#cb4-65" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`wind_dependent_momentum_drag_coefficient`</span> <span class="pp">|</span> <span class="in">`0.000065`</span> <span class="pp">|</span> Wind-speed-dependent term of the momentum drag. <span class="pp">|</span></span>
-<span id="cb4-66"><a href="#cb4-66" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`maximum_momentum_drag_coefficient`</span> <span class="pp">|</span> <span class="in">`0.002`</span> <span class="pp">|</span> Cap on the momentum drag coefficient. <span class="pp">|</span></span>
-<span id="cb4-67"><a href="#cb4-67" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-68"><a href="#cb4-68" aria-hidden="true" tabindex="-1"></a><span class="fu">## State</span></span>
-<span id="cb4-69"><a href="#cb4-69" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-70"><a href="#cb4-70" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Role <span class="pp">|</span> Quantity <span class="pp">|</span> Dims <span class="pp">|</span> Units <span class="pp">|</span></span>
-<span id="cb4-71"><a href="#cb4-71" aria-hidden="true" tabindex="-1"></a><span class="pp">|------|----------|------|-------|</span></span>
-<span id="cb4-72"><a href="#cb4-72" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> in <span class="pp">|</span> <span class="in">`air_temperature`</span> <span class="pp">|</span> <span class="in">`[mid_levels, *]`</span> <span class="pp">|</span> <span class="in">`degK`</span> <span class="pp">|</span></span>
-<span id="cb4-73"><a href="#cb4-73" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> in <span class="pp">|</span> <span class="in">`air_pressure`</span>, <span class="in">`air_pressure_on_interface_levels`</span> <span class="pp">|</span> <span class="in">`[mid_levels/interface_levels, *]`</span> <span class="pp">|</span> <span class="in">`Pa`</span> <span class="pp">|</span></span>
-<span id="cb4-74"><a href="#cb4-74" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> in <span class="pp">|</span> <span class="in">`surface_air_pressure`</span>, <span class="in">`surface_temperature`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`Pa`</span>, <span class="in">`degK`</span> <span class="pp">|</span></span>
-<span id="cb4-75"><a href="#cb4-75" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> in <span class="pp">|</span> <span class="in">`specific_humidity`</span> <span class="pp">|</span> <span class="in">`[mid_levels, *]`</span> <span class="pp">|</span> <span class="in">`kg/kg`</span> <span class="pp">|</span></span>
-<span id="cb4-76"><a href="#cb4-76" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> in <span class="pp">|</span> <span class="in">`northward_wind`</span>, <span class="in">`eastward_wind`</span> <span class="pp">|</span> <span class="in">`[mid_levels, *]`</span> <span class="pp">|</span> <span class="in">`m s^-1`</span> <span class="pp">|</span></span>
-<span id="cb4-77"><a href="#cb4-77" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> in <span class="pp">|</span> <span class="in">`surface_specific_humidity`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`kg/kg`</span> <span class="pp">|</span></span>
-<span id="cb4-78"><a href="#cb4-78" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> in <span class="pp">|</span> <span class="in">`latitude`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`degrees_north`</span> <span class="pp">|</span></span>
-<span id="cb4-79"><a href="#cb4-79" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> out <span class="pp">|</span> <span class="in">`air_temperature`</span>, <span class="in">`specific_humidity`</span>, <span class="in">`northward_wind`</span>, <span class="in">`eastward_wind`</span> <span class="pp">|</span> <span class="in">`[mid_levels, *]`</span> <span class="pp">|</span> as above <span class="pp">|</span></span>
-<span id="cb4-80"><a href="#cb4-80" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> diag <span class="pp">|</span> <span class="in">`stratiform_precipitation_rate`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`m s^-1`</span> <span class="pp">|</span></span>
-<span id="cb4-81"><a href="#cb4-81" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> diag <span class="pp">|</span> <span class="in">`surface_upward_latent_heat_flux`</span>, <span class="in">`surface_upward_sensible_heat_flux`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`W m^-2`</span> <span class="pp">|</span></span>
+<span id="cb4-47"><a href="#cb4-47" aria-hidden="true" tabindex="-1"></a>                    diagnostics<span class="op">=</span><span class="va">None</span>)</span>
+<span id="cb4-48"><a href="#cb4-48" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb4-49"><a href="#cb4-49" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-50"><a href="#cb4-50" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Argument <span class="pp">|</span> Default <span class="pp">|</span> Description <span class="pp">|</span></span>
+<span id="cb4-51"><a href="#cb4-51" aria-hidden="true" tabindex="-1"></a><span class="pp">|----------|---------|-------------|</span></span>
+<span id="cb4-52"><a href="#cb4-52" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`simulate_cyclone`</span> <span class="pp">|</span> <span class="in">`False`</span> <span class="pp">|</span> Configure for the original tropical-cyclone test case. With an internal SST, <span class="in">`True`</span> gives a constant 302.15 K and <span class="in">`False`</span> the latitude-dependent SST of the moist baroclinic wave test. <span class="pp">|</span></span>
+<span id="cb4-53"><a href="#cb4-53" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`large_scale_condensation`</span> <span class="pp">|</span> <span class="in">`True`</span> <span class="pp">|</span> Add moistening/heating tendencies from large-scale condensation. <span class="pp">|</span></span>
+<span id="cb4-54"><a href="#cb4-54" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`boundary_layer`</span> <span class="pp">|</span> <span class="in">`True`</span> <span class="pp">|</span> Apply the simple boundary-layer diffusion. Keep <span class="in">`True`</span> unless another boundary-layer component is used. <span class="pp">|</span></span>
+<span id="cb4-55"><a href="#cb4-55" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`surface_fluxes`</span> <span class="pp">|</span> <span class="in">`True`</span> <span class="pp">|</span> Compute surface fluxes. Keep <span class="in">`True`</span> unless the fluxes come from another component. <span class="pp">|</span></span>
+<span id="cb4-56"><a href="#cb4-56" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`use_external_surface_temperature`</span> <span class="pp">|</span> <span class="in">`True`</span> <span class="pp">|</span> Use <span class="in">`surface_temperature`</span> from the state; if <span class="in">`False`</span>, an internal SST is generated. <span class="pp">|</span></span>
+<span id="cb4-57"><a href="#cb4-57" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`use_external_surface_specific_humidity`</span> <span class="pp">|</span> <span class="in">`False`</span> <span class="pp">|</span> Use <span class="in">`surface_specific_humidity`</span> from the state rather than assuming saturation. <span class="pp">|</span></span>
+<span id="cb4-58"><a href="#cb4-58" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`top_of_boundary_layer`</span> <span class="pp">|</span> <span class="in">`85000.0`</span> <span class="pp">|</span> Pressure (Pa) of the boundary-layer top. <span class="pp">|</span></span>
+<span id="cb4-59"><a href="#cb4-59" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`boundary_layer_influence_height`</span> <span class="pp">|</span> <span class="in">`20000.0`</span> <span class="pp">|</span> Depth scale (Pa) over which boundary-layer mixing tapers. <span class="pp">|</span></span>
+<span id="cb4-60"><a href="#cb4-60" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`diagnostics`</span> <span class="pp">|</span> <span class="in">`None`</span> <span class="pp">|</span> List of <span class="in">`DiagnosticComponent`</span> instances providing surface drag coefficients; <span class="in">`None`</span> defaults to <span class="in">`[ReedJablonowskiDrag()]`</span>. <span class="pp">|</span></span>
+<span id="cb4-61"><a href="#cb4-61" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-62"><a href="#cb4-62" aria-hidden="true" tabindex="-1"></a><span class="fu">### Surface drag (`diagnostics=`)</span></span>
+<span id="cb4-63"><a href="#cb4-63" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-64"><a href="#cb4-64" aria-hidden="true" tabindex="-1"></a>Surface drag coefficients come from <span class="in">`diagnostics`</span>, defaulting to</span>
+<span id="cb4-65"><a href="#cb4-65" aria-hidden="true" tabindex="-1"></a><span class="co">[</span><span class="ot">`ReedJablonowskiDrag`</span><span class="co">](../api/ReedJablonowskiDrag.qmd)</span>, which now holds the</span>
+<span id="cb4-66"><a href="#cb4-66" aria-hidden="true" tabindex="-1"></a>four former <span class="in">`SimplePhysics`</span> drag keywords:</span>
+<span id="cb4-67"><a href="#cb4-67" aria-hidden="true" tabindex="-1"></a><span class="in">`drag_coefficient_heat_fluxes=0.0011`</span>,</span>
+<span id="cb4-68"><a href="#cb4-68" aria-hidden="true" tabindex="-1"></a><span class="in">`base_momentum_drag_coefficient=0.0007`</span>,</span>
+<span id="cb4-69"><a href="#cb4-69" aria-hidden="true" tabindex="-1"></a><span class="in">`wind_dependent_momentum_drag_coefficient=6.5e-05`</span>, and</span>
+<span id="cb4-70"><a href="#cb4-70" aria-hidden="true" tabindex="-1"></a><span class="in">`maximum_momentum_drag_coefficient=0.002`</span>. Any drag coefficient produced by</span>
+<span id="cb4-71"><a href="#cb4-71" aria-hidden="true" tabindex="-1"></a><span class="in">`diagnostics`</span> is exposed in <span class="in">`diagnostic_properties`</span>, removed from</span>
+<span id="cb4-72"><a href="#cb4-72" aria-hidden="true" tabindex="-1"></a><span class="in">`input_properties`</span>, and used in place of any value already in <span class="in">`state`</span>. When</span>
+<span id="cb4-73"><a href="#cb4-73" aria-hidden="true" tabindex="-1"></a><span class="in">`diagnostics=[]`</span>, both drag coefficients are read from <span class="in">`state`</span>. The</span>
+<span id="cb4-74"><a href="#cb4-74" aria-hidden="true" tabindex="-1"></a><span class="in">`diagnostics`</span> list runs unconditionally (even when <span class="in">`surface_fluxes=False`</span>) so</span>
+<span id="cb4-75"><a href="#cb4-75" aria-hidden="true" tabindex="-1"></a>every declared diagnostic is returned.</span>
+<span id="cb4-76"><a href="#cb4-76" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-77"><a href="#cb4-77" aria-hidden="true" tabindex="-1"></a>When two components in one run report the drag coefficients, <span class="in">`state.update`</span></span>
+<span id="cb4-78"><a href="#cb4-78" aria-hidden="true" tabindex="-1"></a>keeps whichever ran last, while each component always uses its own</span>
+<span id="cb4-79"><a href="#cb4-79" aria-hidden="true" tabindex="-1"></a><span class="in">`diagnostics=`</span> list's drag; see <span class="co">[</span><span class="ot">Drag laws</span><span class="co">](component_manual.qmd#drag-laws)</span>.</span>
+<span id="cb4-80"><a href="#cb4-80" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-81"><a href="#cb4-81" aria-hidden="true" tabindex="-1"></a><span class="fu">## State</span></span>
 <span id="cb4-82"><a href="#cb4-82" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-83"><a href="#cb4-83" aria-hidden="true" tabindex="-1"></a><span class="fu">## Example</span></span>
-<span id="cb4-84"><a href="#cb4-84" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-85"><a href="#cb4-85" aria-hidden="true" tabindex="-1"></a><span class="in">``` python</span></span>
-<span id="cb4-86"><a href="#cb4-86" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> datetime <span class="im">import</span> timedelta</span>
-<span id="cb4-87"><a href="#cb4-87" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> climt</span>
-<span id="cb4-88"><a href="#cb4-88" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> climt <span class="im">import</span> get_default_state, get_grid</span>
-<span id="cb4-89"><a href="#cb4-89" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-90"><a href="#cb4-90" aria-hidden="true" tabindex="-1"></a>physics <span class="op">=</span> climt.SimplePhysics()</span>
-<span id="cb4-91"><a href="#cb4-91" aria-hidden="true" tabindex="-1"></a>state <span class="op">=</span> get_default_state([physics], grid_state<span class="op">=</span>get_grid(nx<span class="op">=</span><span class="dv">16</span>, ny<span class="op">=</span><span class="dv">8</span>, nz<span class="op">=</span><span class="dv">30</span>))</span>
-<span id="cb4-92"><a href="#cb4-92" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-93"><a href="#cb4-93" aria-hidden="true" tabindex="-1"></a>diagnostics, new_state <span class="op">=</span> physics(state, timedelta(seconds<span class="op">=</span><span class="dv">1800</span>))</span>
-<span id="cb4-94"><a href="#cb4-94" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(diagnostics[<span class="st">"stratiform_precipitation_rate"</span>].values)</span>
-<span id="cb4-95"><a href="#cb4-95" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb4-83"><a href="#cb4-83" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Role <span class="pp">|</span> Quantity <span class="pp">|</span> Dims <span class="pp">|</span> Units <span class="pp">|</span></span>
+<span id="cb4-84"><a href="#cb4-84" aria-hidden="true" tabindex="-1"></a><span class="pp">|------|----------|------|-------|</span></span>
+<span id="cb4-85"><a href="#cb4-85" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> in <span class="pp">|</span> <span class="in">`air_temperature`</span> <span class="pp">|</span> <span class="in">`[mid_levels, *]`</span> <span class="pp">|</span> <span class="in">`degK`</span> <span class="pp">|</span></span>
+<span id="cb4-86"><a href="#cb4-86" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> in <span class="pp">|</span> <span class="in">`air_pressure`</span>, <span class="in">`air_pressure_on_interface_levels`</span> <span class="pp">|</span> <span class="in">`[mid_levels/interface_levels, *]`</span> <span class="pp">|</span> <span class="in">`Pa`</span> <span class="pp">|</span></span>
+<span id="cb4-87"><a href="#cb4-87" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> in <span class="pp">|</span> <span class="in">`surface_air_pressure`</span>, <span class="in">`surface_temperature`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`Pa`</span>, <span class="in">`degK`</span> <span class="pp">|</span></span>
+<span id="cb4-88"><a href="#cb4-88" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> in <span class="pp">|</span> <span class="in">`specific_humidity`</span> <span class="pp">|</span> <span class="in">`[mid_levels, *]`</span> <span class="pp">|</span> <span class="in">`kg/kg`</span> <span class="pp">|</span></span>
+<span id="cb4-89"><a href="#cb4-89" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> in <span class="pp">|</span> <span class="in">`northward_wind`</span>, <span class="in">`eastward_wind`</span> <span class="pp">|</span> <span class="in">`[mid_levels, *]`</span> <span class="pp">|</span> <span class="in">`m s^-1`</span> <span class="pp">|</span></span>
+<span id="cb4-90"><a href="#cb4-90" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> in <span class="pp">|</span> <span class="in">`surface_specific_humidity`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`kg/kg`</span> <span class="pp">|</span></span>
+<span id="cb4-91"><a href="#cb4-91" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> in <span class="pp">|</span> <span class="in">`latitude`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`degrees_north`</span> <span class="pp">|</span></span>
+<span id="cb4-92"><a href="#cb4-92" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> out <span class="pp">|</span> <span class="in">`air_temperature`</span>, <span class="in">`specific_humidity`</span>, <span class="in">`northward_wind`</span>, <span class="in">`eastward_wind`</span> <span class="pp">|</span> <span class="in">`[mid_levels, *]`</span> <span class="pp">|</span> as above <span class="pp">|</span></span>
+<span id="cb4-93"><a href="#cb4-93" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> diag <span class="pp">|</span> <span class="in">`stratiform_precipitation_rate`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`m s^-1`</span> <span class="pp">|</span></span>
+<span id="cb4-94"><a href="#cb4-94" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> diag <span class="pp">|</span> <span class="in">`surface_upward_latent_heat_flux`</span>, <span class="in">`surface_upward_sensible_heat_flux`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`W m^-2`</span> <span class="pp">|</span></span>
+<span id="cb4-95"><a href="#cb4-95" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> diag <span class="pp">|</span> <span class="in">`surface_drag_coefficient_for_heat_in_air`</span>, <span class="in">`surface_drag_coefficient_for_momentum_in_air`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`dimensionless`</span> (default <span class="in">`diagnostics`</span>) <span class="pp">|</span></span>
 <span id="cb4-96"><a href="#cb4-96" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-97"><a href="#cb4-97" aria-hidden="true" tabindex="-1"></a>To use <span class="in">`SimplePhysics`</span> only for its boundary layer (fluxes and condensation</span>
-<span id="cb4-98"><a href="#cb4-98" aria-hidden="true" tabindex="-1"></a>handled elsewhere):</span>
-<span id="cb4-99"><a href="#cb4-99" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-100"><a href="#cb4-100" aria-hidden="true" tabindex="-1"></a><span class="in">``` python</span></span>
-<span id="cb4-101"><a href="#cb4-101" aria-hidden="true" tabindex="-1"></a>physics <span class="op">=</span> climt.SimplePhysics(surface_fluxes<span class="op">=</span><span class="va">False</span>, large_scale_condensation<span class="op">=</span><span class="va">False</span>)</span>
-<span id="cb4-102"><a href="#cb4-102" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb4-97"><a href="#cb4-97" aria-hidden="true" tabindex="-1"></a><span class="fu">## Example</span></span>
+<span id="cb4-98"><a href="#cb4-98" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-99"><a href="#cb4-99" aria-hidden="true" tabindex="-1"></a><span class="in">``` python</span></span>
+<span id="cb4-100"><a href="#cb4-100" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> datetime <span class="im">import</span> timedelta</span>
+<span id="cb4-101"><a href="#cb4-101" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> climt</span>
+<span id="cb4-102"><a href="#cb4-102" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> climt <span class="im">import</span> get_default_state, get_grid</span>
 <span id="cb4-103"><a href="#cb4-103" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-104"><a href="#cb4-104" aria-hidden="true" tabindex="-1"></a><span class="fu">## Source</span></span>
-<span id="cb4-105"><a href="#cb4-105" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-106"><a href="#cb4-106" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>Component wrapper: <span class="co">[</span><span class="ot">`climt/_components/simple_physics/component.py`</span><span class="co">](https://github.com/CliMT/climt/tree/develop/climt/_components/simple_physics)</span></span>
-<span id="cb4-107"><a href="#cb4-107" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-108"><a href="#cb4-108" aria-hidden="true" tabindex="-1"></a><span class="fu">### Reference</span></span>
-<span id="cb4-109"><a href="#cb4-109" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-110"><a href="#cb4-110" aria-hidden="true" tabindex="-1"></a>Reed, K. A. &amp; Jablonowski, C. (2012). *Idealized tropical cyclone simulations of</span>
-<span id="cb4-111"><a href="#cb4-111" aria-hidden="true" tabindex="-1"></a>intermediate complexity: a test case for AGCMs.* J. Adv. Model. Earth Syst.</span>
-<span id="cb4-112"><a href="#cb4-112" aria-hidden="true" tabindex="-1"></a>**4**, M04001.</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
+<span id="cb4-104"><a href="#cb4-104" aria-hidden="true" tabindex="-1"></a>physics <span class="op">=</span> climt.SimplePhysics()</span>
+<span id="cb4-105"><a href="#cb4-105" aria-hidden="true" tabindex="-1"></a>state <span class="op">=</span> get_default_state([physics], grid_state<span class="op">=</span>get_grid(nx<span class="op">=</span><span class="dv">16</span>, ny<span class="op">=</span><span class="dv">8</span>, nz<span class="op">=</span><span class="dv">30</span>))</span>
+<span id="cb4-106"><a href="#cb4-106" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-107"><a href="#cb4-107" aria-hidden="true" tabindex="-1"></a>diagnostics, new_state <span class="op">=</span> physics(state, timedelta(seconds<span class="op">=</span><span class="dv">1800</span>))</span>
+<span id="cb4-108"><a href="#cb4-108" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(diagnostics[<span class="st">"stratiform_precipitation_rate"</span>].values)</span>
+<span id="cb4-109"><a href="#cb4-109" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb4-110"><a href="#cb4-110" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-111"><a href="#cb4-111" aria-hidden="true" tabindex="-1"></a>To use <span class="in">`SimplePhysics`</span> only for its boundary layer (fluxes and condensation</span>
+<span id="cb4-112"><a href="#cb4-112" aria-hidden="true" tabindex="-1"></a>handled elsewhere):</span>
+<span id="cb4-113"><a href="#cb4-113" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-114"><a href="#cb4-114" aria-hidden="true" tabindex="-1"></a><span class="in">``` python</span></span>
+<span id="cb4-115"><a href="#cb4-115" aria-hidden="true" tabindex="-1"></a>physics <span class="op">=</span> climt.SimplePhysics(surface_fluxes<span class="op">=</span><span class="va">False</span>, large_scale_condensation<span class="op">=</span><span class="va">False</span>)</span>
+<span id="cb4-116"><a href="#cb4-116" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb4-117"><a href="#cb4-117" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-118"><a href="#cb4-118" aria-hidden="true" tabindex="-1"></a><span class="fu">## Source</span></span>
+<span id="cb4-119"><a href="#cb4-119" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-120"><a href="#cb4-120" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>Component wrapper: <span class="co">[</span><span class="ot">`climt/_components/simple_physics/component.py`</span><span class="co">](https://github.com/CliMT/climt/tree/develop/climt/_components/simple_physics)</span></span>
+<span id="cb4-121"><a href="#cb4-121" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-122"><a href="#cb4-122" aria-hidden="true" tabindex="-1"></a><span class="fu">### Reference</span></span>
+<span id="cb4-123"><a href="#cb4-123" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-124"><a href="#cb4-124" aria-hidden="true" tabindex="-1"></a>Reed, K. A. &amp; Jablonowski, C. (2012). *Idealized tropical cyclone simulations of</span>
+<span id="cb4-125"><a href="#cb4-125" aria-hidden="true" tabindex="-1"></a>intermediate complexity: a test case for AGCMs.* J. Adv. Model. Earth Syst.</span>
+<span id="cb4-126"><a href="#cb4-126" aria-hidden="true" tabindex="-1"></a>**4**, M04001.</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
 </div></div></div></div></div>
 </div> <!-- /content -->
 

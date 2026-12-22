@@ -99,7 +99,7 @@ div.csl-indent {
 <link href="../site_libs/quarto-html/quarto-syntax-highlighting-40cd9bb16e81c53a65da4d2a95e5b683.css" rel="stylesheet" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-e2ed4cb165f6bbf640285a7122d6d658.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-e12e321c108e25ca1167acb2da333c4d.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -460,6 +460,12 @@ window.Quarto = {
  <span class="menu-text">SecondBEST</span></a>
   </div>
 </li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/surface_coupling.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Implicit surface-atmosphere coupling</span></a>
+  </div>
+</li>
       </ul>
   </li>
         <li class="sidebar-item sidebar-item-section">
@@ -512,6 +518,7 @@ window.Quarto = {
   <li><a href="#test" id="toc-test" class="nav-link" data-scroll-target="#test">The test: a TRAPPIST-1e night-side column</a></li>
   <li><a href="#choices" id="toc-choices" class="nav-link" data-scroll-target="#choices">Choices</a>
   <ul class="collapse">
+  <li><a href="#surface-drag-diagnostics" id="toc-surface-drag-diagnostics" class="nav-link" data-scroll-target="#surface-drag-diagnostics">Surface drag (<code>diagnostics=</code>)</a></li>
   <li><a href="#changes-from-shijils-original-code" id="toc-changes-from-shijils-original-code" class="nav-link" data-scroll-target="#changes-from-shijils-original-code">Changes from Shijil’s original code</a></li>
   </ul></li>
   <li><a href="#jax" id="toc-jax" class="nav-link" data-scroll-target="#jax">JAX</a></li>
@@ -544,7 +551,7 @@ window.Quarto = {
 <section id="introduction" class="level2">
 <h2 class="anchored" data-anchor-id="introduction">Introduction</h2>
 <p><code>StableBoundaryLayer</code> is a <a href="../user-guide/component_types.html"><code>Stepper</code></a> that mixes heat, moisture and momentum between the surface and the air above. It implements the scheme of <span class="citation" data-cites="louis1979parametric">Louis (<a href="#ref-louis1979parametric" role="doc-biblioref">1979</a>)</span>. It is meant for cold, stable surfaces such as the night side of a tidally locked planet, a polar winter or a snowfield on a clear night, where <a href="../user-guide/simple_boundary_layer.html"><code>SimpleBoundaryLayer</code></a> can disconnect the surface from the atmosphere.</p>
-<p>Shijil Amin wrote the scheme for climt in an MS thesis at IISER Pune (2025), for TRAPPIST-1e simulations. This component is Shijil’s scheme with the changes listed under <a href="#choices">Choices</a>. Its inputs, outputs and <code>surface_fluxes</code> modes are the same as <code>SimpleBoundaryLayer</code>’s, so one can replace the other.</p>
+<p>Shijil Amin wrote the scheme for climt in an MS thesis at IISER Pune (2025), for TRAPPIST-1e simulations. This component is Shijil’s scheme with the changes listed under <a href="#choices">Choices</a>. Its inputs, outputs and <code>surface_fluxes</code> modes are the same as <code>SimpleBoundaryLayer</code>’s, so one can replace the other. With <code>surface_fluxes="external"</code> and <code>report_air_response=True</code> it also reports <code>air_response_resistance_to_surface_flux</code> (R, m² s kg⁻¹, valid only with <code>"external"</code>) and what the flux it applied added to its lowest layer, <code>air_temperature_response_to_surface_flux</code> (R H / c_p, K) and <code>specific_humidity_response_to_surface_flux</code> (R E, kg kg⁻¹). A surface that owns its flux uses them to be implicit in the air’s response. See <a href="../user-guide/surface_coupling.html">Implicit surface-atmosphere coupling</a>.</p>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> climt</span>
 <span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a>boundary_layer <span class="op">=</span> climt.StableBoundaryLayer()                    <span class="co"># bulk surface fluxes</span></span>
 <span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>boundary_layer <span class="op">=</span> climt.StableBoundaryLayer(surface_fluxes<span class="op">=</span><span class="va">None</span>)  <span class="co"># interior mixing only</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
@@ -727,11 +734,6 @@ K \approx \frac{l^2\,s^2}{2\,b'\,N},
 <section id="choices" class="level2">
 <h2 class="anchored" data-anchor-id="choices">Choices</h2>
 <table class="caption-top table">
-<colgroup>
-<col style="width: 33%">
-<col style="width: 33%">
-<col style="width: 33%">
-</colgroup>
 <thead>
 <tr class="header">
 <th>parameter</th>
@@ -766,28 +768,51 @@ K \approx \frac{l^2\,s^2}{2\,b'\,N},
 <td>Blackadar; Louis</td>
 </tr>
 <tr class="even">
-<td><code>roughness_length</code> (<span class="math inline">\(z_0\)</span>)</td>
-<td>3.21 × 10⁻⁵ m</td>
-<td>as <code>SimpleBoundaryLayer</code></td>
-</tr>
-<tr class="odd">
 <td><code>gustiness</code> (<span class="math inline">\(w_g\)</span>)</td>
 <td>1 m s⁻¹</td>
 <td>keeps calm-air exchange finite; added in quadrature</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td><code>minimum_shear</code> (<span class="math inline">\(s_{\min}\)</span>)</td>
 <td>10⁻³ s⁻¹</td>
 <td>gives <span class="math inline">\(K \approx 0.1\)</span> m² s⁻¹ in Earth’s free troposphere (<span class="math inline">\(N = 0.01\)</span> s⁻¹); <span class="math inline">\(3\times10^{-3}\)</span> gives about 1 m² s⁻¹ and a 4 K warmer night-side surface in the test</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td><code>diffuse</code></td>
 <td><code>'dry_static_energy'</code></td>
 <td>as <code>SimpleBoundaryLayer</code></td>
 </tr>
+<tr class="odd">
+<td><code>report_air_response</code></td>
+<td><code>False</code></td>
+<td>with <code>surface_fluxes="external"</code>, also report <span class="math inline">\(R\)</span> (see <a href="../user-guide/surface_coupling.html">coupling</a>)</td>
+</tr>
+<tr class="even">
+<td><code>diagnostics</code></td>
+<td><code>None</code></td>
+<td>defaults to <code>[LouisDrag(...)]</code> built with this component’s Louis constants and <code>gustiness</code>; pass <code>diagnostics=[]</code> to read drag coefficients from <code>state</code></td>
+</tr>
 </tbody>
 </table>
+<p>The roughness length <span class="math inline">\(z_0\)</span> is no longer a constructor keyword: it is read from <code>state["surface_roughness_length"]</code> (registry default <code>3.21e-5</code> m).</p>
 <p>The smaller shear floor is the default because background mixing erodes inversions that the resolved flow builds. Raise it where a night-side surface is too cold compared with a reference. Gravity, <span class="math inline">\(R_d\)</span>, <span class="math inline">\(c_p\)</span>, von Kármán’s constant, the reference pressure and the condensible’s latent heat and gas constant come from the constants registry, so the scheme runs on any planet profile (the tests include Titan).</p>
+<section id="surface-drag-diagnostics" class="level3">
+<h3 class="anchored" data-anchor-id="surface-drag-diagnostics">Surface drag (<code>diagnostics=</code>)</h3>
+<p>Surface drag coefficients (<code>surface_drag_coefficient_for_momentum_in_air</code>, <code>surface_drag_coefficient_for_heat_in_air</code>) come from the <code>diagnostics</code> list, which defaults to <code>[LouisDrag(...)]</code> constructed with this component’s constants. Any drag coefficient produced by <code>diagnostics</code> is exposed in <code>diagnostic_properties</code>, removed from <code>input_properties</code>, and used in place of any value already in <code>state</code>. When <code>diagnostics=[]</code>, both drag coefficients are read from <code>state</code>. When passing a custom <code>diagnostics</code> list, pass any non-default <code>gustiness</code> or Louis constants to both <code>StableBoundaryLayer</code> and <a href="../api/LouisDrag.html"><code>LouisDrag</code></a>.</p>
+<div class="callout callout-style-default callout-warning callout-titled">
+<div class="callout-header d-flex align-content-center">
+<div class="callout-icon-container">
+<i class="callout-icon"></i>
+</div>
+<div class="callout-title-container flex-fill">
+<span class="screen-reader-only">Warning</span>Two writers of drag coefficients
+</div>
+</div>
+<div class="callout-body-container callout-body">
+<p>When two components in one run report <code>surface_drag_coefficient_for_momentum_in_air</code> and <code>surface_drag_coefficient_for_heat_in_air</code> (for example, <code>StableBoundaryLayer</code> with <code>LouisDrag</code> and <code>SecondBEST</code> with <code>SurfaceLayerDrag</code>), <code>state.update</code> keeps whichever ran last, while each component always uses its own <code>diagnostics=</code> list’s drag. See <a href="../user-guide/component_manual.html#drag-laws">Drag laws</a>.</p>
+</div>
+</div>
+</section>
 <section id="changes-from-shijils-original-code" class="level3">
 <h3 class="anchored" data-anchor-id="changes-from-shijils-original-code">Changes from Shijil’s original code</h3>
 <ul>
@@ -1300,291 +1325,323 @@ Viterbo, Pedro, Anton C. M. Beljaars, Jean-François Mahfouf, and João Teixeira
 <span id="cb2-15"><a href="#cb2-15" aria-hidden="true" tabindex="-1"></a>for TRAPPIST-1e simulations. This component is Shijil's scheme with the changes</span>
 <span id="cb2-16"><a href="#cb2-16" aria-hidden="true" tabindex="-1"></a>listed under <span class="co">[</span><span class="ot">Choices</span><span class="co">](#choices)</span>. Its inputs, outputs and <span class="in">`surface_fluxes`</span></span>
 <span id="cb2-17"><a href="#cb2-17" aria-hidden="true" tabindex="-1"></a>modes are the same as <span class="in">`SimpleBoundaryLayer`</span>'s, so one can replace the other.</span>
-<span id="cb2-18"><a href="#cb2-18" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-19"><a href="#cb2-19" aria-hidden="true" tabindex="-1"></a><span class="in">```python</span></span>
-<span id="cb2-20"><a href="#cb2-20" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> climt</span>
-<span id="cb2-21"><a href="#cb2-21" aria-hidden="true" tabindex="-1"></a>boundary_layer <span class="op">=</span> climt.StableBoundaryLayer()                    <span class="co"># bulk surface fluxes</span></span>
-<span id="cb2-22"><a href="#cb2-22" aria-hidden="true" tabindex="-1"></a>boundary_layer <span class="op">=</span> climt.StableBoundaryLayer(surface_fluxes<span class="op">=</span><span class="va">None</span>)  <span class="co"># interior mixing only</span></span>
-<span id="cb2-23"><a href="#cb2-23" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb2-18"><a href="#cb2-18" aria-hidden="true" tabindex="-1"></a>With <span class="in">`surface_fluxes="external"`</span> and <span class="in">`report_air_response=True`</span> it also reports</span>
+<span id="cb2-19"><a href="#cb2-19" aria-hidden="true" tabindex="-1"></a><span class="in">`air_response_resistance_to_surface_flux`</span> (R, m² s kg⁻¹, valid only with <span class="in">`"external"`</span>) and what</span>
+<span id="cb2-20"><a href="#cb2-20" aria-hidden="true" tabindex="-1"></a>the flux it applied added to its lowest layer, <span class="in">`air_temperature_response_to_surface_flux`</span></span>
+<span id="cb2-21"><a href="#cb2-21" aria-hidden="true" tabindex="-1"></a>(R H / c_p, K) and <span class="in">`specific_humidity_response_to_surface_flux`</span> (R E, kg kg⁻¹). A surface that</span>
+<span id="cb2-22"><a href="#cb2-22" aria-hidden="true" tabindex="-1"></a>owns its flux uses them to be implicit in the air's response. See</span>
+<span id="cb2-23"><a href="#cb2-23" aria-hidden="true" tabindex="-1"></a><span class="co">[</span><span class="ot">Implicit surface-atmosphere coupling</span><span class="co">](surface_coupling.qmd)</span>.</span>
 <span id="cb2-24"><a href="#cb2-24" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-25"><a href="#cb2-25" aria-hidden="true" tabindex="-1"></a><span class="fu">## Why it exists</span></span>
-<span id="cb2-26"><a href="#cb2-26" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-27"><a href="#cb2-27" aria-hidden="true" tabindex="-1"></a>Over a surface that cools by radiation, the air near the ground becomes</span>
-<span id="cb2-28"><a href="#cb2-28" aria-hidden="true" tabindex="-1"></a>stable. The bulk Richardson number between the lowest level and the surface,</span>
-<span id="cb2-29"><a href="#cb2-29" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-30"><a href="#cb2-30" aria-hidden="true" tabindex="-1"></a>$$</span>
-<span id="cb2-31"><a href="#cb2-31" aria-hidden="true" tabindex="-1"></a>Ri_B = \frac{g\,z_1\,(\theta_{v1} - \theta_{vs})}{\bar\theta_v\,|\mathbf{v}_1|^2},</span>
-<span id="cb2-32"><a href="#cb2-32" aria-hidden="true" tabindex="-1"></a>$$</span>
-<span id="cb2-33"><a href="#cb2-33" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-34"><a href="#cb2-34" aria-hidden="true" tabindex="-1"></a>grows as the surface cools. <span class="in">`SimpleBoundaryLayer`</span> follows</span>
-<span id="cb2-35"><a href="#cb2-35" aria-hidden="true" tabindex="-1"></a>@frierson2006gray and switches off all exchange once $Ri_B$ passes a critical</span>
-<span id="cb2-36"><a href="#cb2-36" aria-hidden="true" tabindex="-1"></a>value. The surface then neither gains heat from the air nor exerts drag on it,</span>
-<span id="cb2-37"><a href="#cb2-37" aria-hidden="true" tabindex="-1"></a>so it keeps cooling and $Ri_B$ keeps growing. Nothing brings it back. On a</span>
-<span id="cb2-38"><a href="#cb2-38" aria-hidden="true" tabindex="-1"></a>night side the surface stays disconnected for as long as the winds are weak.</span>
+<span id="cb2-25"><a href="#cb2-25" aria-hidden="true" tabindex="-1"></a><span class="in">```python</span></span>
+<span id="cb2-26"><a href="#cb2-26" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> climt</span>
+<span id="cb2-27"><a href="#cb2-27" aria-hidden="true" tabindex="-1"></a>boundary_layer <span class="op">=</span> climt.StableBoundaryLayer()                    <span class="co"># bulk surface fluxes</span></span>
+<span id="cb2-28"><a href="#cb2-28" aria-hidden="true" tabindex="-1"></a>boundary_layer <span class="op">=</span> climt.StableBoundaryLayer(surface_fluxes<span class="op">=</span><span class="va">None</span>)  <span class="co"># interior mixing only</span></span>
+<span id="cb2-29"><a href="#cb2-29" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb2-30"><a href="#cb2-30" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-31"><a href="#cb2-31" aria-hidden="true" tabindex="-1"></a><span class="fu">## Why it exists</span></span>
+<span id="cb2-32"><a href="#cb2-32" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-33"><a href="#cb2-33" aria-hidden="true" tabindex="-1"></a>Over a surface that cools by radiation, the air near the ground becomes</span>
+<span id="cb2-34"><a href="#cb2-34" aria-hidden="true" tabindex="-1"></a>stable. The bulk Richardson number between the lowest level and the surface,</span>
+<span id="cb2-35"><a href="#cb2-35" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-36"><a href="#cb2-36" aria-hidden="true" tabindex="-1"></a>$$</span>
+<span id="cb2-37"><a href="#cb2-37" aria-hidden="true" tabindex="-1"></a>Ri_B = \frac{g\,z_1\,(\theta_{v1} - \theta_{vs})}{\bar\theta_v\,|\mathbf{v}_1|^2},</span>
+<span id="cb2-38"><a href="#cb2-38" aria-hidden="true" tabindex="-1"></a>$$</span>
 <span id="cb2-39"><a href="#cb2-39" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-40"><a href="#cb2-40" aria-hidden="true" tabindex="-1"></a>Louis's stability functions never reach zero. Exchange weakens as the air</span>
-<span id="cb2-41"><a href="#cb2-41" aria-hidden="true" tabindex="-1"></a>becomes more stable, but it does not stop, so the surface stays tied to the</span>
-<span id="cb2-42"><a href="#cb2-42" aria-hidden="true" tabindex="-1"></a>air above it. The <span class="co">[</span><span class="ot">test below</span><span class="co">](#test)</span> shows both behaviours in the same column.</span>
-<span id="cb2-43"><a href="#cb2-43" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-44"><a href="#cb2-44" aria-hidden="true" tabindex="-1"></a><span class="fu">## The scheme</span></span>
+<span id="cb2-40"><a href="#cb2-40" aria-hidden="true" tabindex="-1"></a>grows as the surface cools. <span class="in">`SimpleBoundaryLayer`</span> follows</span>
+<span id="cb2-41"><a href="#cb2-41" aria-hidden="true" tabindex="-1"></a>@frierson2006gray and switches off all exchange once $Ri_B$ passes a critical</span>
+<span id="cb2-42"><a href="#cb2-42" aria-hidden="true" tabindex="-1"></a>value. The surface then neither gains heat from the air nor exerts drag on it,</span>
+<span id="cb2-43"><a href="#cb2-43" aria-hidden="true" tabindex="-1"></a>so it keeps cooling and $Ri_B$ keeps growing. Nothing brings it back. On a</span>
+<span id="cb2-44"><a href="#cb2-44" aria-hidden="true" tabindex="-1"></a>night side the surface stays disconnected for as long as the winds are weak.</span>
 <span id="cb2-45"><a href="#cb2-45" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-46"><a href="#cb2-46" aria-hidden="true" tabindex="-1"></a>All of the following is in @louis1979parametric; equation numbers are the paper's.</span>
-<span id="cb2-47"><a href="#cb2-47" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-48"><a href="#cb2-48" aria-hidden="true" tabindex="-1"></a>**Surface.** The surface fluxes of momentum and heat are bulk formulas,</span>
-<span id="cb2-49"><a href="#cb2-49" aria-hidden="true" tabindex="-1"></a>$\tau = \rho\,C_m\,|\mathbf{v}_1|\,\mathbf{v}_1$ and</span>
-<span id="cb2-50"><a href="#cb2-50" aria-hidden="true" tabindex="-1"></a>$H = \rho\,c_p\,C_h\,|\mathbf{v}_1|\,(\theta_s - \theta_1)$, with coefficients</span>
+<span id="cb2-46"><a href="#cb2-46" aria-hidden="true" tabindex="-1"></a>Louis's stability functions never reach zero. Exchange weakens as the air</span>
+<span id="cb2-47"><a href="#cb2-47" aria-hidden="true" tabindex="-1"></a>becomes more stable, but it does not stop, so the surface stays tied to the</span>
+<span id="cb2-48"><a href="#cb2-48" aria-hidden="true" tabindex="-1"></a>air above it. The <span class="co">[</span><span class="ot">test below</span><span class="co">](#test)</span> shows both behaviours in the same column.</span>
+<span id="cb2-49"><a href="#cb2-49" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-50"><a href="#cb2-50" aria-hidden="true" tabindex="-1"></a><span class="fu">## The scheme</span></span>
 <span id="cb2-51"><a href="#cb2-51" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-52"><a href="#cb2-52" aria-hidden="true" tabindex="-1"></a>$$</span>
-<span id="cb2-53"><a href="#cb2-53" aria-hidden="true" tabindex="-1"></a>C_m = a^2\,F_m(Ri_B, z_1/z_0), \qquad C_h = \frac{a^2}{R}\,F_h(Ri_B, z_1/z_0),</span>
-<span id="cb2-54"><a href="#cb2-54" aria-hidden="true" tabindex="-1"></a>\qquad a^2 = \frac{k^2}{\ln^2(z_1/z_0)}</span>
-<span id="cb2-55"><a href="#cb2-55" aria-hidden="true" tabindex="-1"></a>$$</span>
-<span id="cb2-56"><a href="#cb2-56" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-57"><a href="#cb2-57" aria-hidden="true" tabindex="-1"></a>(eq. 12). Here $k$ is von Kármán's constant, $z_1$ the height of the lowest</span>
-<span id="cb2-58"><a href="#cb2-58" aria-hidden="true" tabindex="-1"></a>level, $z_0$ the roughness length, and $R = 0.74$ the neutral ratio of the drag</span>
-<span id="cb2-59"><a href="#cb2-59" aria-hidden="true" tabindex="-1"></a>coefficient to the heat transfer coefficient. Moisture uses the heat</span>
-<span id="cb2-60"><a href="#cb2-60" aria-hidden="true" tabindex="-1"></a>coefficient.</span>
-<span id="cb2-61"><a href="#cb2-61" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-62"><a href="#cb2-62" aria-hidden="true" tabindex="-1"></a>**Interior.** At each interface between layers the diffusivity is</span>
-<span id="cb2-63"><a href="#cb2-63" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-64"><a href="#cb2-64" aria-hidden="true" tabindex="-1"></a>$$</span>
-<span id="cb2-65"><a href="#cb2-65" aria-hidden="true" tabindex="-1"></a>K = l^2\,\left|\frac{\Delta\mathbf{v}}{\Delta z}\right|\,F(Ri),</span>
-<span id="cb2-66"><a href="#cb2-66" aria-hidden="true" tabindex="-1"></a>\qquad l = \frac{k\,z}{1 + k\,z/\lambda}</span>
-<span id="cb2-67"><a href="#cb2-67" aria-hidden="true" tabindex="-1"></a>$$</span>
-<span id="cb2-68"><a href="#cb2-68" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-69"><a href="#cb2-69" aria-hidden="true" tabindex="-1"></a>(eqs. 21, 22). $l$ is @blackadar1962vertical's mixing length, which is $kz$ near</span>
-<span id="cb2-70"><a href="#cb2-70" aria-hidden="true" tabindex="-1"></a>the ground and tends to $\lambda = 100$ m aloft. $Ri$ is the gradient Richardson</span>
-<span id="cb2-71"><a href="#cb2-71" aria-hidden="true" tabindex="-1"></a>number between the two layers (eq. 23).</span>
-<span id="cb2-72"><a href="#cb2-72" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-73"><a href="#cb2-73" aria-hidden="true" tabindex="-1"></a>**Stability functions.** For unstable air ($Ri &lt; 0$)</span>
+<span id="cb2-52"><a href="#cb2-52" aria-hidden="true" tabindex="-1"></a>All of the following is in @louis1979parametric; equation numbers are the paper's.</span>
+<span id="cb2-53"><a href="#cb2-53" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-54"><a href="#cb2-54" aria-hidden="true" tabindex="-1"></a>**Surface.** The surface fluxes of momentum and heat are bulk formulas,</span>
+<span id="cb2-55"><a href="#cb2-55" aria-hidden="true" tabindex="-1"></a>$\tau = \rho\,C_m\,|\mathbf{v}_1|\,\mathbf{v}_1$ and</span>
+<span id="cb2-56"><a href="#cb2-56" aria-hidden="true" tabindex="-1"></a>$H = \rho\,c_p\,C_h\,|\mathbf{v}_1|\,(\theta_s - \theta_1)$, with coefficients</span>
+<span id="cb2-57"><a href="#cb2-57" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-58"><a href="#cb2-58" aria-hidden="true" tabindex="-1"></a>$$</span>
+<span id="cb2-59"><a href="#cb2-59" aria-hidden="true" tabindex="-1"></a>C_m = a^2\,F_m(Ri_B, z_1/z_0), \qquad C_h = \frac{a^2}{R}\,F_h(Ri_B, z_1/z_0),</span>
+<span id="cb2-60"><a href="#cb2-60" aria-hidden="true" tabindex="-1"></a>\qquad a^2 = \frac{k^2}{\ln^2(z_1/z_0)}</span>
+<span id="cb2-61"><a href="#cb2-61" aria-hidden="true" tabindex="-1"></a>$$</span>
+<span id="cb2-62"><a href="#cb2-62" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-63"><a href="#cb2-63" aria-hidden="true" tabindex="-1"></a>(eq. 12). Here $k$ is von Kármán's constant, $z_1$ the height of the lowest</span>
+<span id="cb2-64"><a href="#cb2-64" aria-hidden="true" tabindex="-1"></a>level, $z_0$ the roughness length, and $R = 0.74$ the neutral ratio of the drag</span>
+<span id="cb2-65"><a href="#cb2-65" aria-hidden="true" tabindex="-1"></a>coefficient to the heat transfer coefficient. Moisture uses the heat</span>
+<span id="cb2-66"><a href="#cb2-66" aria-hidden="true" tabindex="-1"></a>coefficient.</span>
+<span id="cb2-67"><a href="#cb2-67" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-68"><a href="#cb2-68" aria-hidden="true" tabindex="-1"></a>**Interior.** At each interface between layers the diffusivity is</span>
+<span id="cb2-69"><a href="#cb2-69" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-70"><a href="#cb2-70" aria-hidden="true" tabindex="-1"></a>$$</span>
+<span id="cb2-71"><a href="#cb2-71" aria-hidden="true" tabindex="-1"></a>K = l^2\,\left|\frac{\Delta\mathbf{v}}{\Delta z}\right|\,F(Ri),</span>
+<span id="cb2-72"><a href="#cb2-72" aria-hidden="true" tabindex="-1"></a>\qquad l = \frac{k\,z}{1 + k\,z/\lambda}</span>
+<span id="cb2-73"><a href="#cb2-73" aria-hidden="true" tabindex="-1"></a>$$</span>
 <span id="cb2-74"><a href="#cb2-74" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-75"><a href="#cb2-75" aria-hidden="true" tabindex="-1"></a>$$</span>
-<span id="cb2-76"><a href="#cb2-76" aria-hidden="true" tabindex="-1"></a>F = 1 - \frac{b\,Ri}{1 + c\,\sqrt{|Ri|}}</span>
-<span id="cb2-77"><a href="#cb2-77" aria-hidden="true" tabindex="-1"></a>$$</span>
+<span id="cb2-75"><a href="#cb2-75" aria-hidden="true" tabindex="-1"></a>(eqs. 21, 22). $l$ is @blackadar1962vertical's mixing length, which is $kz$ near</span>
+<span id="cb2-76"><a href="#cb2-76" aria-hidden="true" tabindex="-1"></a>the ground and tends to $\lambda = 100$ m aloft. $Ri$ is the gradient Richardson</span>
+<span id="cb2-77"><a href="#cb2-77" aria-hidden="true" tabindex="-1"></a>number between the two layers (eq. 23).</span>
 <span id="cb2-78"><a href="#cb2-78" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-79"><a href="#cb2-79" aria-hidden="true" tabindex="-1"></a>(eq. 14), with $b = 9.4$. At the surface $c = C^\ast a^2 b\,\sqrt{z_1/z_0}$</span>
-<span id="cb2-80"><a href="#cb2-80" aria-hidden="true" tabindex="-1"></a>(eq. 20). In the interior</span>
-<span id="cb2-81"><a href="#cb2-81" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-82"><a href="#cb2-82" aria-hidden="true" tabindex="-1"></a>$$</span>
-<span id="cb2-83"><a href="#cb2-83" aria-hidden="true" tabindex="-1"></a>c = C^\ast\,l^2\,b\,\frac{\left<span class="co">[</span><span class="ot">\left(\frac{z + \Delta z}{z}\right)^{1/3} - 1\right</span><span class="co">]</span>^{3/2}}{z^{1/2}\,\Delta z^{3/2}}</span>
-<span id="cb2-84"><a href="#cb2-84" aria-hidden="true" tabindex="-1"></a>$$</span>
-<span id="cb2-85"><a href="#cb2-85" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-86"><a href="#cb2-86" aria-hidden="true" tabindex="-1"></a>(eq. 24). $C^\ast = 7.4$ for momentum and $5.3$ for heat. For stable air the</span>
-<span id="cb2-87"><a href="#cb2-87" aria-hidden="true" tabindex="-1"></a>choice is discussed <span class="co">[</span><span class="ot">below</span><span class="co">](#the-stable-function)</span>.</span>
-<span id="cb2-88"><a href="#cb2-88" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-89"><a href="#cb2-89" aria-hidden="true" tabindex="-1"></a>**Time stepping.** Heat (as dry static energy), humidity and both wind</span>
-<span id="cb2-90"><a href="#cb2-90" aria-hidden="true" tabindex="-1"></a>components are diffused with the implicit tridiagonal solver that</span>
-<span id="cb2-91"><a href="#cb2-91" aria-hidden="true" tabindex="-1"></a><span class="in">`SimpleBoundaryLayer`</span> uses. In <span class="in">`'bulk'`</span> mode the surface flux depends on the</span>
-<span id="cb2-92"><a href="#cb2-92" aria-hidden="true" tabindex="-1"></a>unknown lowest-level value, so it goes into the first row of the matrix and is</span>
-<span id="cb2-93"><a href="#cb2-93" aria-hidden="true" tabindex="-1"></a>implicit as well. The surface-flux diagnostics are computed from the values</span>
-<span id="cb2-94"><a href="#cb2-94" aria-hidden="true" tabindex="-1"></a>after the solve. As a result, in <span class="in">`'bulk'`</span> and <span class="in">`'external'`</span> modes every column</span>
-<span id="cb2-95"><a href="#cb2-95" aria-hidden="true" tabindex="-1"></a>budget of enthalpy, water and momentum closes to round-off, and the tests check</span>
-<span id="cb2-96"><a href="#cb2-96" aria-hidden="true" tabindex="-1"></a>this. With <span class="in">`surface_fluxes=None`</span> no drag is applied, and the stress diagnostics</span>
-<span id="cb2-97"><a href="#cb2-97" aria-hidden="true" tabindex="-1"></a>are advisory only: the bulk stress a separate surface component could apply.</span>
-<span id="cb2-98"><a href="#cb2-98" aria-hidden="true" tabindex="-1"></a>As in <span class="in">`SimpleBoundaryLayer`</span>, the kinetic energy that drag and momentum</span>
-<span id="cb2-99"><a href="#cb2-99" aria-hidden="true" tabindex="-1"></a>diffusion remove (about $\rho C_m U^3$, of order 1 W m⁻² at 10 m s⁻¹) is not</span>
-<span id="cb2-100"><a href="#cb2-100" aria-hidden="true" tabindex="-1"></a>returned as heat.</span>
-<span id="cb2-101"><a href="#cb2-101" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-102"><a href="#cb2-102" aria-hidden="true" tabindex="-1"></a><span class="fu">### A misprint in eq. 24</span></span>
-<span id="cb2-103"><a href="#cb2-103" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-104"><a href="#cb2-104" aria-hidden="true" tabindex="-1"></a>As printed, eq. 24 reads $(z + \Delta z/z)^{1/3}$. That adds a length to a</span>
-<span id="cb2-105"><a href="#cb2-105" aria-hidden="true" tabindex="-1"></a>number, so it cannot be right. The bracket has to be</span>
-<span id="cb2-106"><a href="#cb2-106" aria-hidden="true" tabindex="-1"></a>$\left((z + \Delta z)/z\right)^{1/3}$, which is a pure number, and with it $c$</span>
-<span id="cb2-107"><a href="#cb2-107" aria-hidden="true" tabindex="-1"></a>has the units eq. 14 needs. Shijil's thesis (its eq. 2.20) and first code</span>
-<span id="cb2-108"><a href="#cb2-108" aria-hidden="true" tabindex="-1"></a>copied the misprint. Joy Monteiro's revision of May 2026 corrected it, and this</span>
-<span id="cb2-109"><a href="#cb2-109" aria-hidden="true" tabindex="-1"></a>component uses the corrected form. The term affects only unstable air, so</span>
-<span id="cb2-110"><a href="#cb2-110" aria-hidden="true" tabindex="-1"></a>night-side results do not depend on it.</span>
-<span id="cb2-111"><a href="#cb2-111" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-112"><a href="#cb2-112" aria-hidden="true" tabindex="-1"></a><span class="fu">### The stable function</span></span>
-<span id="cb2-113"><a href="#cb2-113" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-114"><a href="#cb2-114" aria-hidden="true" tabindex="-1"></a>Louis's stable function is $F = 1/(1 + b'\,Ri)^2$ (eq. 15), with $b' = b/2$.</span>
-<span id="cb2-115"><a href="#cb2-115" aria-hidden="true" tabindex="-1"></a>That choice makes $F$ and its slope continuous at $Ri = 0$. It sets a ceiling</span>
-<span id="cb2-116"><a href="#cb2-116" aria-hidden="true" tabindex="-1"></a>on how much heat the air can give the surface. Write the surface heat flux in</span>
-<span id="cb2-117"><a href="#cb2-117" aria-hidden="true" tabindex="-1"></a>terms of $Ri_B$, using $\theta_1 - \theta_s = Ri_B\,\bar\theta\,U^2/(g z_1)$:</span>
-<span id="cb2-118"><a href="#cb2-118" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-119"><a href="#cb2-119" aria-hidden="true" tabindex="-1"></a>$$</span>
-<span id="cb2-120"><a href="#cb2-120" aria-hidden="true" tabindex="-1"></a>H = \rho\,c_p\,\frac{a^2}{R}\,U\,\frac{\bar\theta\,U^2}{g\,z_1}\;\frac{Ri_B}{(1 + b'\,Ri_B)^2}.</span>
-<span id="cb2-121"><a href="#cb2-121" aria-hidden="true" tabindex="-1"></a>$$</span>
-<span id="cb2-122"><a href="#cb2-122" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-123"><a href="#cb2-123" aria-hidden="true" tabindex="-1"></a>The last factor rises with $Ri_B$, peaks at $b'\,Ri_B = 1$ with value $1/(4b')$,</span>
-<span id="cb2-124"><a href="#cb2-124" aria-hidden="true" tabindex="-1"></a>and then falls. So however cold the surface gets, the downward flux cannot</span>
-<span id="cb2-125"><a href="#cb2-125" aria-hidden="true" tabindex="-1"></a>exceed</span>
-<span id="cb2-126"><a href="#cb2-126" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-79"><a href="#cb2-79" aria-hidden="true" tabindex="-1"></a>**Stability functions.** For unstable air ($Ri &lt; 0$)</span>
+<span id="cb2-80"><a href="#cb2-80" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-81"><a href="#cb2-81" aria-hidden="true" tabindex="-1"></a>$$</span>
+<span id="cb2-82"><a href="#cb2-82" aria-hidden="true" tabindex="-1"></a>F = 1 - \frac{b\,Ri}{1 + c\,\sqrt{|Ri|}}</span>
+<span id="cb2-83"><a href="#cb2-83" aria-hidden="true" tabindex="-1"></a>$$</span>
+<span id="cb2-84"><a href="#cb2-84" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-85"><a href="#cb2-85" aria-hidden="true" tabindex="-1"></a>(eq. 14), with $b = 9.4$. At the surface $c = C^\ast a^2 b\,\sqrt{z_1/z_0}$</span>
+<span id="cb2-86"><a href="#cb2-86" aria-hidden="true" tabindex="-1"></a>(eq. 20). In the interior</span>
+<span id="cb2-87"><a href="#cb2-87" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-88"><a href="#cb2-88" aria-hidden="true" tabindex="-1"></a>$$</span>
+<span id="cb2-89"><a href="#cb2-89" aria-hidden="true" tabindex="-1"></a>c = C^\ast\,l^2\,b\,\frac{\left<span class="co">[</span><span class="ot">\left(\frac{z + \Delta z}{z}\right)^{1/3} - 1\right</span><span class="co">]</span>^{3/2}}{z^{1/2}\,\Delta z^{3/2}}</span>
+<span id="cb2-90"><a href="#cb2-90" aria-hidden="true" tabindex="-1"></a>$$</span>
+<span id="cb2-91"><a href="#cb2-91" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-92"><a href="#cb2-92" aria-hidden="true" tabindex="-1"></a>(eq. 24). $C^\ast = 7.4$ for momentum and $5.3$ for heat. For stable air the</span>
+<span id="cb2-93"><a href="#cb2-93" aria-hidden="true" tabindex="-1"></a>choice is discussed <span class="co">[</span><span class="ot">below</span><span class="co">](#the-stable-function)</span>.</span>
+<span id="cb2-94"><a href="#cb2-94" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-95"><a href="#cb2-95" aria-hidden="true" tabindex="-1"></a>**Time stepping.** Heat (as dry static energy), humidity and both wind</span>
+<span id="cb2-96"><a href="#cb2-96" aria-hidden="true" tabindex="-1"></a>components are diffused with the implicit tridiagonal solver that</span>
+<span id="cb2-97"><a href="#cb2-97" aria-hidden="true" tabindex="-1"></a><span class="in">`SimpleBoundaryLayer`</span> uses. In <span class="in">`'bulk'`</span> mode the surface flux depends on the</span>
+<span id="cb2-98"><a href="#cb2-98" aria-hidden="true" tabindex="-1"></a>unknown lowest-level value, so it goes into the first row of the matrix and is</span>
+<span id="cb2-99"><a href="#cb2-99" aria-hidden="true" tabindex="-1"></a>implicit as well. The surface-flux diagnostics are computed from the values</span>
+<span id="cb2-100"><a href="#cb2-100" aria-hidden="true" tabindex="-1"></a>after the solve. As a result, in <span class="in">`'bulk'`</span> and <span class="in">`'external'`</span> modes every column</span>
+<span id="cb2-101"><a href="#cb2-101" aria-hidden="true" tabindex="-1"></a>budget of enthalpy, water and momentum closes to round-off, and the tests check</span>
+<span id="cb2-102"><a href="#cb2-102" aria-hidden="true" tabindex="-1"></a>this. With <span class="in">`surface_fluxes=None`</span> no drag is applied, and the stress diagnostics</span>
+<span id="cb2-103"><a href="#cb2-103" aria-hidden="true" tabindex="-1"></a>are advisory only: the bulk stress a separate surface component could apply.</span>
+<span id="cb2-104"><a href="#cb2-104" aria-hidden="true" tabindex="-1"></a>As in <span class="in">`SimpleBoundaryLayer`</span>, the kinetic energy that drag and momentum</span>
+<span id="cb2-105"><a href="#cb2-105" aria-hidden="true" tabindex="-1"></a>diffusion remove (about $\rho C_m U^3$, of order 1 W m⁻² at 10 m s⁻¹) is not</span>
+<span id="cb2-106"><a href="#cb2-106" aria-hidden="true" tabindex="-1"></a>returned as heat.</span>
+<span id="cb2-107"><a href="#cb2-107" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-108"><a href="#cb2-108" aria-hidden="true" tabindex="-1"></a><span class="fu">### A misprint in eq. 24</span></span>
+<span id="cb2-109"><a href="#cb2-109" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-110"><a href="#cb2-110" aria-hidden="true" tabindex="-1"></a>As printed, eq. 24 reads $(z + \Delta z/z)^{1/3}$. That adds a length to a</span>
+<span id="cb2-111"><a href="#cb2-111" aria-hidden="true" tabindex="-1"></a>number, so it cannot be right. The bracket has to be</span>
+<span id="cb2-112"><a href="#cb2-112" aria-hidden="true" tabindex="-1"></a>$\left((z + \Delta z)/z\right)^{1/3}$, which is a pure number, and with it $c$</span>
+<span id="cb2-113"><a href="#cb2-113" aria-hidden="true" tabindex="-1"></a>has the units eq. 14 needs. Shijil's thesis (its eq. 2.20) and first code</span>
+<span id="cb2-114"><a href="#cb2-114" aria-hidden="true" tabindex="-1"></a>copied the misprint. Joy Monteiro's revision of May 2026 corrected it, and this</span>
+<span id="cb2-115"><a href="#cb2-115" aria-hidden="true" tabindex="-1"></a>component uses the corrected form. The term affects only unstable air, so</span>
+<span id="cb2-116"><a href="#cb2-116" aria-hidden="true" tabindex="-1"></a>night-side results do not depend on it.</span>
+<span id="cb2-117"><a href="#cb2-117" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-118"><a href="#cb2-118" aria-hidden="true" tabindex="-1"></a><span class="fu">### The stable function</span></span>
+<span id="cb2-119"><a href="#cb2-119" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-120"><a href="#cb2-120" aria-hidden="true" tabindex="-1"></a>Louis's stable function is $F = 1/(1 + b'\,Ri)^2$ (eq. 15), with $b' = b/2$.</span>
+<span id="cb2-121"><a href="#cb2-121" aria-hidden="true" tabindex="-1"></a>That choice makes $F$ and its slope continuous at $Ri = 0$. It sets a ceiling</span>
+<span id="cb2-122"><a href="#cb2-122" aria-hidden="true" tabindex="-1"></a>on how much heat the air can give the surface. Write the surface heat flux in</span>
+<span id="cb2-123"><a href="#cb2-123" aria-hidden="true" tabindex="-1"></a>terms of $Ri_B$, using $\theta_1 - \theta_s = Ri_B\,\bar\theta\,U^2/(g z_1)$:</span>
+<span id="cb2-124"><a href="#cb2-124" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-125"><a href="#cb2-125" aria-hidden="true" tabindex="-1"></a>$$</span>
+<span id="cb2-126"><a href="#cb2-126" aria-hidden="true" tabindex="-1"></a>H = \rho\,c_p\,\frac{a^2}{R}\,U\,\frac{\bar\theta\,U^2}{g\,z_1}\;\frac{Ri_B}{(1 + b'\,Ri_B)^2}.</span>
 <span id="cb2-127"><a href="#cb2-127" aria-hidden="true" tabindex="-1"></a>$$</span>
-<span id="cb2-128"><a href="#cb2-128" aria-hidden="true" tabindex="-1"></a>H_{\max} = \rho\,c_p\,\frac{a^2}{R}\,\frac{U^3\,\bar\theta}{4\,g\,z_1\,b'}.</span>
-<span id="cb2-129"><a href="#cb2-129" aria-hidden="true" tabindex="-1"></a>$$</span>
-<span id="cb2-130"><a href="#cb2-130" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-131"><a href="#cb2-131" aria-hidden="true" tabindex="-1"></a>Colder surfaces beyond that point get less heat, not more. With a 1 m s⁻¹ wind</span>
-<span id="cb2-132"><a href="#cb2-132" aria-hidden="true" tabindex="-1"></a>at the lowest level plus the 1 m s⁻¹ gustiness, as in the test, this ceiling is 0.5 W m⁻². Shijil raised it</span>
-<span id="cb2-133"><a href="#cb2-133" aria-hidden="true" tabindex="-1"></a>by using $b = 1$ ($b' = 0.5$) for the surface, which multiplies the ceiling by</span>
-<span id="cb2-134"><a href="#cb2-134" aria-hidden="true" tabindex="-1"></a>9.4. That also changes the exchange in nearly neutral air, where Louis</span>
-<span id="cb2-135"><a href="#cb2-135" aria-hidden="true" tabindex="-1"></a>chose $b = 9.4$.</span>
+<span id="cb2-128"><a href="#cb2-128" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-129"><a href="#cb2-129" aria-hidden="true" tabindex="-1"></a>The last factor rises with $Ri_B$, peaks at $b'\,Ri_B = 1$ with value $1/(4b')$,</span>
+<span id="cb2-130"><a href="#cb2-130" aria-hidden="true" tabindex="-1"></a>and then falls. So however cold the surface gets, the downward flux cannot</span>
+<span id="cb2-131"><a href="#cb2-131" aria-hidden="true" tabindex="-1"></a>exceed</span>
+<span id="cb2-132"><a href="#cb2-132" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-133"><a href="#cb2-133" aria-hidden="true" tabindex="-1"></a>$$</span>
+<span id="cb2-134"><a href="#cb2-134" aria-hidden="true" tabindex="-1"></a>H_{\max} = \rho\,c_p\,\frac{a^2}{R}\,\frac{U^3\,\bar\theta}{4\,g\,z_1\,b'}.</span>
+<span id="cb2-135"><a href="#cb2-135" aria-hidden="true" tabindex="-1"></a>$$</span>
 <span id="cb2-136"><a href="#cb2-136" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-137"><a href="#cb2-137" aria-hidden="true" tabindex="-1"></a>The default here is a long-tailed function instead:</span>
-<span id="cb2-138"><a href="#cb2-138" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-139"><a href="#cb2-139" aria-hidden="true" tabindex="-1"></a>$$</span>
-<span id="cb2-140"><a href="#cb2-140" aria-hidden="true" tabindex="-1"></a>F = \frac{1}{1 + 2\,b'\,Ri/\sqrt{1 + Ri}}.</span>
-<span id="cb2-141"><a href="#cb2-141" aria-hidden="true" tabindex="-1"></a>$$</span>
+<span id="cb2-137"><a href="#cb2-137" aria-hidden="true" tabindex="-1"></a>Colder surfaces beyond that point get less heat, not more. With a 1 m s⁻¹ wind</span>
+<span id="cb2-138"><a href="#cb2-138" aria-hidden="true" tabindex="-1"></a>at the lowest level plus the 1 m s⁻¹ gustiness, as in the test, this ceiling is 0.5 W m⁻². Shijil raised it</span>
+<span id="cb2-139"><a href="#cb2-139" aria-hidden="true" tabindex="-1"></a>by using $b = 1$ ($b' = 0.5$) for the surface, which multiplies the ceiling by</span>
+<span id="cb2-140"><a href="#cb2-140" aria-hidden="true" tabindex="-1"></a>9.4. That also changes the exchange in nearly neutral air, where Louis</span>
+<span id="cb2-141"><a href="#cb2-141" aria-hidden="true" tabindex="-1"></a>chose $b = 9.4$.</span>
 <span id="cb2-142"><a href="#cb2-142" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-143"><a href="#cb2-143" aria-hidden="true" tabindex="-1"></a>Near $Ri = 0$ it equals Louis's to first order: both are $1 - 2b'Ri$. At large</span>
-<span id="cb2-144"><a href="#cb2-144" aria-hidden="true" tabindex="-1"></a>$Ri$ it falls as $1/(2b'\sqrt{Ri})$ rather than as $1/(b'Ri)^2$. The factor in</span>
-<span id="cb2-145"><a href="#cb2-145" aria-hidden="true" tabindex="-1"></a>$H$ then grows like $\sqrt{Ri_B}$, so there is no ceiling, and a colder surface</span>
-<span id="cb2-146"><a href="#cb2-146" aria-hidden="true" tabindex="-1"></a>always draws more heat from the air. Long-tailed functions of this kind were</span>
-<span id="cb2-147"><a href="#cb2-147" aria-hidden="true" tabindex="-1"></a>used at ECMWF; @viterbo1999representation describe that history. The exact</span>
-<span id="cb2-148"><a href="#cb2-148" aria-hidden="true" tabindex="-1"></a>form above has not been checked against the original ECMWF report.</span>
-<span id="cb2-149"><a href="#cb2-149" aria-hidden="true" tabindex="-1"></a><span class="in">`stable_function='louis1979'`</span> selects eq. 15.</span>
-<span id="cb2-150"><a href="#cb2-150" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-151"><a href="#cb2-151" aria-hidden="true" tabindex="-1"></a>The same function is used at the surface and in the interior. With a long tail</span>
-<span id="cb2-152"><a href="#cb2-152" aria-hidden="true" tabindex="-1"></a>and large $Ri$, the interior diffusivity is</span>
-<span id="cb2-153"><a href="#cb2-153" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-154"><a href="#cb2-154" aria-hidden="true" tabindex="-1"></a>$$</span>
-<span id="cb2-155"><a href="#cb2-155" aria-hidden="true" tabindex="-1"></a>K \approx \frac{l^2\,s^2}{2\,b'\,N},</span>
-<span id="cb2-156"><a href="#cb2-156" aria-hidden="true" tabindex="-1"></a>$$</span>
-<span id="cb2-157"><a href="#cb2-157" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-158"><a href="#cb2-158" aria-hidden="true" tabindex="-1"></a>where $s$ is the shear and $N$ the buoyancy frequency. In stable air the</span>
-<span id="cb2-159"><a href="#cb2-159" aria-hidden="true" tabindex="-1"></a>mixing therefore grows as the square of the shear. That makes the shear floor,</span>
-<span id="cb2-160"><a href="#cb2-160" aria-hidden="true" tabindex="-1"></a>below, the parameter that matters most for how much heat reaches a cold surface</span>
-<span id="cb2-161"><a href="#cb2-161" aria-hidden="true" tabindex="-1"></a>through a deep inversion.</span>
-<span id="cb2-162"><a href="#cb2-162" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-163"><a href="#cb2-163" aria-hidden="true" tabindex="-1"></a><span class="fu">### Gustiness and the shear floor</span></span>
-<span id="cb2-164"><a href="#cb2-164" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-165"><a href="#cb2-165" aria-hidden="true" tabindex="-1"></a>The surface wind is $\sqrt{|\mathbf{v}_1|^2 + w_g^2}$ with gustiness</span>
-<span id="cb2-166"><a href="#cb2-166" aria-hidden="true" tabindex="-1"></a>$w_g = 1$ m s⁻¹, so the surface exchange does not vanish in calm air. The shear</span>
-<span id="cb2-167"><a href="#cb2-167" aria-hidden="true" tabindex="-1"></a>at each interface is $\sqrt{|\Delta\mathbf{v}/\Delta z|^2 + s_{\min}^2}$ with</span>
-<span id="cb2-168"><a href="#cb2-168" aria-hidden="true" tabindex="-1"></a>$s_{\min} = 10^{-3}$ s⁻¹. That floor stands for shear the model does not</span>
-<span id="cb2-169"><a href="#cb2-169" aria-hidden="true" tabindex="-1"></a>resolve, such as gravity waves and inertial oscillations. Both are added in</span>
-<span id="cb2-170"><a href="#cb2-170" aria-hidden="true" tabindex="-1"></a>quadrature, so they only matter when the resolved value is small. The floor is</span>
-<span id="cb2-171"><a href="#cb2-171" aria-hidden="true" tabindex="-1"></a>a shear in s⁻¹, not a wind difference, so the background mixing does not change</span>
-<span id="cb2-172"><a href="#cb2-172" aria-hidden="true" tabindex="-1"></a>when the layers are made thinner.</span>
-<span id="cb2-173"><a href="#cb2-173" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-174"><a href="#cb2-174" aria-hidden="true" tabindex="-1"></a><span class="fu">## The test: a TRAPPIST-1e night-side column {#test}</span></span>
-<span id="cb2-175"><a href="#cb2-175" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-176"><a href="#cb2-176" aria-hidden="true" tabindex="-1"></a><span class="in">`scripts/experiments/stable_boundary_layer/night_side_column.py`</span> builds one</span>
-<span id="cb2-177"><a href="#cb2-177" aria-hidden="true" tabindex="-1"></a>column, on a 1 × 1 grid, of a 1 bar N₂ atmosphere with 400 ppm CO₂ on</span>
-<span id="cb2-178"><a href="#cb2-178" aria-hidden="true" tabindex="-1"></a>TRAPPIST-1e. It uses:</span>
+<span id="cb2-143"><a href="#cb2-143" aria-hidden="true" tabindex="-1"></a>The default here is a long-tailed function instead:</span>
+<span id="cb2-144"><a href="#cb2-144" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-145"><a href="#cb2-145" aria-hidden="true" tabindex="-1"></a>$$</span>
+<span id="cb2-146"><a href="#cb2-146" aria-hidden="true" tabindex="-1"></a>F = \frac{1}{1 + 2\,b'\,Ri/\sqrt{1 + Ri}}.</span>
+<span id="cb2-147"><a href="#cb2-147" aria-hidden="true" tabindex="-1"></a>$$</span>
+<span id="cb2-148"><a href="#cb2-148" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-149"><a href="#cb2-149" aria-hidden="true" tabindex="-1"></a>Near $Ri = 0$ it equals Louis's to first order: both are $1 - 2b'Ri$. At large</span>
+<span id="cb2-150"><a href="#cb2-150" aria-hidden="true" tabindex="-1"></a>$Ri$ it falls as $1/(2b'\sqrt{Ri})$ rather than as $1/(b'Ri)^2$. The factor in</span>
+<span id="cb2-151"><a href="#cb2-151" aria-hidden="true" tabindex="-1"></a>$H$ then grows like $\sqrt{Ri_B}$, so there is no ceiling, and a colder surface</span>
+<span id="cb2-152"><a href="#cb2-152" aria-hidden="true" tabindex="-1"></a>always draws more heat from the air. Long-tailed functions of this kind were</span>
+<span id="cb2-153"><a href="#cb2-153" aria-hidden="true" tabindex="-1"></a>used at ECMWF; @viterbo1999representation describe that history. The exact</span>
+<span id="cb2-154"><a href="#cb2-154" aria-hidden="true" tabindex="-1"></a>form above has not been checked against the original ECMWF report.</span>
+<span id="cb2-155"><a href="#cb2-155" aria-hidden="true" tabindex="-1"></a><span class="in">`stable_function='louis1979'`</span> selects eq. 15.</span>
+<span id="cb2-156"><a href="#cb2-156" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-157"><a href="#cb2-157" aria-hidden="true" tabindex="-1"></a>The same function is used at the surface and in the interior. With a long tail</span>
+<span id="cb2-158"><a href="#cb2-158" aria-hidden="true" tabindex="-1"></a>and large $Ri$, the interior diffusivity is</span>
+<span id="cb2-159"><a href="#cb2-159" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-160"><a href="#cb2-160" aria-hidden="true" tabindex="-1"></a>$$</span>
+<span id="cb2-161"><a href="#cb2-161" aria-hidden="true" tabindex="-1"></a>K \approx \frac{l^2\,s^2}{2\,b'\,N},</span>
+<span id="cb2-162"><a href="#cb2-162" aria-hidden="true" tabindex="-1"></a>$$</span>
+<span id="cb2-163"><a href="#cb2-163" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-164"><a href="#cb2-164" aria-hidden="true" tabindex="-1"></a>where $s$ is the shear and $N$ the buoyancy frequency. In stable air the</span>
+<span id="cb2-165"><a href="#cb2-165" aria-hidden="true" tabindex="-1"></a>mixing therefore grows as the square of the shear. That makes the shear floor,</span>
+<span id="cb2-166"><a href="#cb2-166" aria-hidden="true" tabindex="-1"></a>below, the parameter that matters most for how much heat reaches a cold surface</span>
+<span id="cb2-167"><a href="#cb2-167" aria-hidden="true" tabindex="-1"></a>through a deep inversion.</span>
+<span id="cb2-168"><a href="#cb2-168" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-169"><a href="#cb2-169" aria-hidden="true" tabindex="-1"></a><span class="fu">### Gustiness and the shear floor</span></span>
+<span id="cb2-170"><a href="#cb2-170" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-171"><a href="#cb2-171" aria-hidden="true" tabindex="-1"></a>The surface wind is $\sqrt{|\mathbf{v}_1|^2 + w_g^2}$ with gustiness</span>
+<span id="cb2-172"><a href="#cb2-172" aria-hidden="true" tabindex="-1"></a>$w_g = 1$ m s⁻¹, so the surface exchange does not vanish in calm air. The shear</span>
+<span id="cb2-173"><a href="#cb2-173" aria-hidden="true" tabindex="-1"></a>at each interface is $\sqrt{|\Delta\mathbf{v}/\Delta z|^2 + s_{\min}^2}$ with</span>
+<span id="cb2-174"><a href="#cb2-174" aria-hidden="true" tabindex="-1"></a>$s_{\min} = 10^{-3}$ s⁻¹. That floor stands for shear the model does not</span>
+<span id="cb2-175"><a href="#cb2-175" aria-hidden="true" tabindex="-1"></a>resolve, such as gravity waves and inertial oscillations. Both are added in</span>
+<span id="cb2-176"><a href="#cb2-176" aria-hidden="true" tabindex="-1"></a>quadrature, so they only matter when the resolved value is small. The floor is</span>
+<span id="cb2-177"><a href="#cb2-177" aria-hidden="true" tabindex="-1"></a>a shear in s⁻¹, not a wind difference, so the background mixing does not change</span>
+<span id="cb2-178"><a href="#cb2-178" aria-hidden="true" tabindex="-1"></a>when the layers are made thinner.</span>
 <span id="cb2-179"><a href="#cb2-179" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-180"><a href="#cb2-180" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`SocratesLongwave`</span> with the THAI 17-band file, and no sunlight;</span>
-<span id="cb2-181"><a href="#cb2-181" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`HuangCondensation`</span>;</span>
-<span id="cb2-182"><a href="#cb2-182" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>the boundary layer under test, in <span class="in">`'bulk'`</span> mode;</span>
-<span id="cb2-183"><a href="#cb2-183" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>a 1 m slab ocean (<span class="in">`CodronOcean`</span>, transports off, floor at 150 K), stepped by</span>
-<span id="cb2-184"><a href="#cb2-184" aria-hidden="true" tabindex="-1"></a>  <span class="in">`CoupledSurface`</span> with the fluxes the boundary layer applied.</span>
+<span id="cb2-180"><a href="#cb2-180" aria-hidden="true" tabindex="-1"></a><span class="fu">## The test: a TRAPPIST-1e night-side column {#test}</span></span>
+<span id="cb2-181"><a href="#cb2-181" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-182"><a href="#cb2-182" aria-hidden="true" tabindex="-1"></a><span class="in">`scripts/experiments/stable_boundary_layer/night_side_column.py`</span> builds one</span>
+<span id="cb2-183"><a href="#cb2-183" aria-hidden="true" tabindex="-1"></a>column, on a 1 × 1 grid, of a 1 bar N₂ atmosphere with 400 ppm CO₂ on</span>
+<span id="cb2-184"><a href="#cb2-184" aria-hidden="true" tabindex="-1"></a>TRAPPIST-1e. It uses:</span>
 <span id="cb2-185"><a href="#cb2-185" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-186"><a href="#cb2-186" aria-hidden="true" tabindex="-1"></a>Heat arrives only from above: the temperature above 700 hPa is relaxed toward</span>
-<span id="cb2-187"><a href="#cb2-187" aria-hidden="true" tabindex="-1"></a>250 K over 5 days, standing for heat the circulation carries over from the day</span>
-<span id="cb2-188"><a href="#cb2-188" aria-hidden="true" tabindex="-1"></a>side. The wind is relaxed toward 2 or 5 m s⁻¹ over 1 day, so surface drag can</span>
-<span id="cb2-189"><a href="#cb2-189" aria-hidden="true" tabindex="-1"></a>slow the air near the ground. Each run lasts 400 days with a 30-minute step.</span>
-<span id="cb2-190"><a href="#cb2-190" aria-hidden="true" tabindex="-1"></a>All runs reach equilibrium, with less than 0.2 K drift over the last 30 days.</span>
+<span id="cb2-186"><a href="#cb2-186" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`SocratesLongwave`</span> with the THAI 17-band file, and no sunlight;</span>
+<span id="cb2-187"><a href="#cb2-187" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`HuangCondensation`</span>;</span>
+<span id="cb2-188"><a href="#cb2-188" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>the boundary layer under test, in <span class="in">`'bulk'`</span> mode;</span>
+<span id="cb2-189"><a href="#cb2-189" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>a 1 m slab ocean (<span class="in">`CodronOcean`</span>, transports off, floor at 150 K), stepped by</span>
+<span id="cb2-190"><a href="#cb2-190" aria-hidden="true" tabindex="-1"></a>  <span class="in">`CoupledSurface`</span> with the fluxes the boundary layer applied.</span>
 <span id="cb2-191"><a href="#cb2-191" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-192"><a href="#cb2-192" aria-hidden="true" tabindex="-1"></a>![*Mean of the last 30 days. Left: temperature, with the surface as a dot.</span>
-<span id="cb2-193"><a href="#cb2-193" aria-hidden="true" tabindex="-1"></a>Right: wind. With SimpleBoundaryLayer at 2 m/s the wind does not slow near the</span>
-<span id="cb2-194"><a href="#cb2-194" aria-hidden="true" tabindex="-1"></a>ground and the surface is 6 K colder than the air above it. With Louis's</span>
-<span id="cb2-195"><a href="#cb2-195" aria-hidden="true" tabindex="-1"></a>functions the surface drags the wind and stays within about 1 K of the lowest</span>
-<span id="cb2-196"><a href="#cb2-196" aria-hidden="true" tabindex="-1"></a>level.*](stable_boundary_layer_night_side.png)</span>
+<span id="cb2-192"><a href="#cb2-192" aria-hidden="true" tabindex="-1"></a>Heat arrives only from above: the temperature above 700 hPa is relaxed toward</span>
+<span id="cb2-193"><a href="#cb2-193" aria-hidden="true" tabindex="-1"></a>250 K over 5 days, standing for heat the circulation carries over from the day</span>
+<span id="cb2-194"><a href="#cb2-194" aria-hidden="true" tabindex="-1"></a>side. The wind is relaxed toward 2 or 5 m s⁻¹ over 1 day, so surface drag can</span>
+<span id="cb2-195"><a href="#cb2-195" aria-hidden="true" tabindex="-1"></a>slow the air near the ground. Each run lasts 400 days with a 30-minute step.</span>
+<span id="cb2-196"><a href="#cb2-196" aria-hidden="true" tabindex="-1"></a>All runs reach equilibrium, with less than 0.2 K drift over the last 30 days.</span>
 <span id="cb2-197"><a href="#cb2-197" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-198"><a href="#cb2-198" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> scheme, wind <span class="pp">|</span> surface (K) <span class="pp">|</span> lowest level − surface (K) <span class="pp">|</span> downward heat flux (W m⁻²) <span class="pp">|</span> Louis ceiling (W m⁻²) <span class="pp">|</span></span>
-<span id="cb2-199"><a href="#cb2-199" aria-hidden="true" tabindex="-1"></a><span class="pp">|---|---|---|---|---|</span></span>
-<span id="cb2-200"><a href="#cb2-200" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> SimpleBoundaryLayer, 2 m/s <span class="pp">|</span> 173.5 <span class="pp">|</span> 5.9 <span class="pp">|</span> 0.0 <span class="pp">|</span> 2.0 <span class="pp">|</span></span>
-<span id="cb2-201"><a href="#cb2-201" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Louis eq. 15, 2 m/s <span class="pp">|</span> 173.7 <span class="pp">|</span> 0.5 <span class="pp">|</span> 0.5 <span class="pp">|</span> 0.5 <span class="pp">|</span></span>
-<span id="cb2-202"><a href="#cb2-202" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> long tail (default), 2 m/s <span class="pp">|</span> 174.5 <span class="pp">|</span> 1.5 <span class="pp">|</span> 1.5 <span class="pp">|</span> 0.8 <span class="pp">|</span></span>
-<span id="cb2-203"><a href="#cb2-203" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> SimpleBoundaryLayer, 5 m/s <span class="pp">|</span> 173.9 <span class="pp">|</span> 0.3 <span class="pp">|</span> 1.1 <span class="pp">|</span> 2.8 <span class="pp">|</span></span>
-<span id="cb2-204"><a href="#cb2-204" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Louis eq. 15, 5 m/s <span class="pp">|</span> 174.0 <span class="pp">|</span> 0.3 <span class="pp">|</span> 1.2 <span class="pp">|</span> 2.4 <span class="pp">|</span></span>
-<span id="cb2-205"><a href="#cb2-205" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Louis eq. 15 with b = 1, 5 m/s <span class="pp">|</span> 174.8 <span class="pp">|</span> 0.3 <span class="pp">|</span> 2.4 <span class="pp">|</span> 3.9 <span class="pp">|</span></span>
-<span id="cb2-206"><a href="#cb2-206" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> long tail (default), 5 m/s <span class="pp">|</span> 175.8 <span class="pp">|</span> 0.8 <span class="pp">|</span> 3.4 <span class="pp">|</span> 4.0 <span class="pp">|</span></span>
-<span id="cb2-207"><a href="#cb2-207" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> long tail, $s_{\min} = 10^{-4}$ s⁻¹, 5 m/s <span class="pp">|</span> 175.1 <span class="pp">|</span> 0.6 <span class="pp">|</span> 2.7 <span class="pp">|</span> 3.9 <span class="pp">|</span></span>
-<span id="cb2-208"><a href="#cb2-208" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> long tail, $s_{\min} = 3\times10^{-3}$ s⁻¹, 5 m/s <span class="pp">|</span> 179.6 <span class="pp">|</span> 2.8 <span class="pp">|</span> 7.5 <span class="pp">|</span> 5.0 <span class="pp">|</span></span>
-<span id="cb2-209"><a href="#cb2-209" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-210"><a href="#cb2-210" aria-hidden="true" tabindex="-1"></a>The ceiling column is $H_{\max}$ above, computed from the lowest-level wind of</span>
-<span id="cb2-211"><a href="#cb2-211" aria-hidden="true" tabindex="-1"></a>each run (with gustiness) and Louis's $b' = 4.7$. The temperature difference</span>
-<span id="cb2-212"><a href="#cb2-212" aria-hidden="true" tabindex="-1"></a>is in potential temperature.</span>
-<span id="cb2-213"><a href="#cb2-213" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-214"><a href="#cb2-214" aria-hidden="true" tabindex="-1"></a>The runs show four things:</span>
+<span id="cb2-198"><a href="#cb2-198" aria-hidden="true" tabindex="-1"></a>![*Mean of the last 30 days. Left: temperature, with the surface as a dot.</span>
+<span id="cb2-199"><a href="#cb2-199" aria-hidden="true" tabindex="-1"></a>Right: wind. With SimpleBoundaryLayer at 2 m/s the wind does not slow near the</span>
+<span id="cb2-200"><a href="#cb2-200" aria-hidden="true" tabindex="-1"></a>ground and the surface is 6 K colder than the air above it. With Louis's</span>
+<span id="cb2-201"><a href="#cb2-201" aria-hidden="true" tabindex="-1"></a>functions the surface drags the wind and stays within about 1 K of the lowest</span>
+<span id="cb2-202"><a href="#cb2-202" aria-hidden="true" tabindex="-1"></a>level.*](stable_boundary_layer_night_side.png)</span>
+<span id="cb2-203"><a href="#cb2-203" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-204"><a href="#cb2-204" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> scheme, wind <span class="pp">|</span> surface (K) <span class="pp">|</span> lowest level − surface (K) <span class="pp">|</span> downward heat flux (W m⁻²) <span class="pp">|</span> Louis ceiling (W m⁻²) <span class="pp">|</span></span>
+<span id="cb2-205"><a href="#cb2-205" aria-hidden="true" tabindex="-1"></a><span class="pp">|---|---|---|---|---|</span></span>
+<span id="cb2-206"><a href="#cb2-206" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> SimpleBoundaryLayer, 2 m/s <span class="pp">|</span> 173.5 <span class="pp">|</span> 5.9 <span class="pp">|</span> 0.0 <span class="pp">|</span> 2.0 <span class="pp">|</span></span>
+<span id="cb2-207"><a href="#cb2-207" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Louis eq. 15, 2 m/s <span class="pp">|</span> 173.7 <span class="pp">|</span> 0.5 <span class="pp">|</span> 0.5 <span class="pp">|</span> 0.5 <span class="pp">|</span></span>
+<span id="cb2-208"><a href="#cb2-208" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> long tail (default), 2 m/s <span class="pp">|</span> 174.5 <span class="pp">|</span> 1.5 <span class="pp">|</span> 1.5 <span class="pp">|</span> 0.8 <span class="pp">|</span></span>
+<span id="cb2-209"><a href="#cb2-209" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> SimpleBoundaryLayer, 5 m/s <span class="pp">|</span> 173.9 <span class="pp">|</span> 0.3 <span class="pp">|</span> 1.1 <span class="pp">|</span> 2.8 <span class="pp">|</span></span>
+<span id="cb2-210"><a href="#cb2-210" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Louis eq. 15, 5 m/s <span class="pp">|</span> 174.0 <span class="pp">|</span> 0.3 <span class="pp">|</span> 1.2 <span class="pp">|</span> 2.4 <span class="pp">|</span></span>
+<span id="cb2-211"><a href="#cb2-211" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Louis eq. 15 with b = 1, 5 m/s <span class="pp">|</span> 174.8 <span class="pp">|</span> 0.3 <span class="pp">|</span> 2.4 <span class="pp">|</span> 3.9 <span class="pp">|</span></span>
+<span id="cb2-212"><a href="#cb2-212" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> long tail (default), 5 m/s <span class="pp">|</span> 175.8 <span class="pp">|</span> 0.8 <span class="pp">|</span> 3.4 <span class="pp">|</span> 4.0 <span class="pp">|</span></span>
+<span id="cb2-213"><a href="#cb2-213" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> long tail, $s_{\min} = 10^{-4}$ s⁻¹, 5 m/s <span class="pp">|</span> 175.1 <span class="pp">|</span> 0.6 <span class="pp">|</span> 2.7 <span class="pp">|</span> 3.9 <span class="pp">|</span></span>
+<span id="cb2-214"><a href="#cb2-214" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> long tail, $s_{\min} = 3\times10^{-3}$ s⁻¹, 5 m/s <span class="pp">|</span> 179.6 <span class="pp">|</span> 2.8 <span class="pp">|</span> 7.5 <span class="pp">|</span> 5.0 <span class="pp">|</span></span>
 <span id="cb2-215"><a href="#cb2-215" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-216"><a href="#cb2-216" aria-hidden="true" tabindex="-1"></a><span class="ss">1. </span>**`SimpleBoundaryLayer` disconnects the surface at 2 m/s.** The surface heat</span>
-<span id="cb2-217"><a href="#cb2-217" aria-hidden="true" tabindex="-1"></a>   flux is zero, and the wind at the lowest level is the full 2 m/s, so the</span>
-<span id="cb2-218"><a href="#cb2-218" aria-hidden="true" tabindex="-1"></a>   surface exerts no drag either. Every run with Louis's functions keeps the</span>
-<span id="cb2-219"><a href="#cb2-219" aria-hidden="true" tabindex="-1"></a>   surface connected: it drags on the wind and draws heat from the air. At</span>
-<span id="cb2-220"><a href="#cb2-220" aria-hidden="true" tabindex="-1"></a>   5 m/s, <span class="in">`SimpleBoundaryLayer`</span> stays connected too.</span>
-<span id="cb2-221"><a href="#cb2-221" aria-hidden="true" tabindex="-1"></a><span class="ss">2. </span>**Louis's eq. 15 sits on its ceiling at 2 m/s.** It delivers 0.5 W m⁻², which</span>
-<span id="cb2-222"><a href="#cb2-222" aria-hidden="true" tabindex="-1"></a>   is exactly $H_{\max}$ for its lowest-level wind of 1.0 m/s. The long tail</span>
-<span id="cb2-223"><a href="#cb2-223" aria-hidden="true" tabindex="-1"></a>   delivers 1.5 W m⁻², about twice what Louis's function could give at its own</span>
-<span id="cb2-224"><a href="#cb2-224" aria-hidden="true" tabindex="-1"></a>   lowest-level wind (1.3 m/s, ceiling 0.8 W m⁻²), without changing $b$. The</span>
-<span id="cb2-225"><a href="#cb2-225" aria-hidden="true" tabindex="-1"></a>   ceiling column constrains only this row: at 5 m/s no run is near its surface</span>
-<span id="cb2-226"><a href="#cb2-226" aria-hidden="true" tabindex="-1"></a>   ceiling, and the surface Richardson number is below about 0.5 in every run</span>
-<span id="cb2-227"><a href="#cb2-227" aria-hidden="true" tabindex="-1"></a>   with Louis's functions.</span>
-<span id="cb2-228"><a href="#cb2-228" aria-hidden="true" tabindex="-1"></a><span class="ss">3. </span>**At 5 m/s the inversion aloft, not the surface, limits the flux.** The</span>
-<span id="cb2-229"><a href="#cb2-229" aria-hidden="true" tabindex="-1"></a>   ordering long tail (3.4 W m⁻²) &gt; Louis's form with $b = 1$ (2.4) &gt; Louis's</span>
-<span id="cb2-230"><a href="#cb2-230" aria-hidden="true" tabindex="-1"></a>   form with $b = 9.4$ (1.2) is the ordering of the three functions at large</span>
-<span id="cb2-231"><a href="#cb2-231" aria-hidden="true" tabindex="-1"></a>   $Ri$. Between 950 and 700 hPa, with the shear at its floor, $Ri$ is of order</span>
-<span id="cb2-232"><a href="#cb2-232" aria-hidden="true" tabindex="-1"></a>   several hundred. There the long tail, $1/(2b'\sqrt{Ri})$, is far larger than</span>
-<span id="cb2-233"><a href="#cb2-233" aria-hidden="true" tabindex="-1"></a>   Louis's $1/(b'Ri)^2$ even with $b' = 0.5$; the two full functions cross at</span>
-<span id="cb2-234"><a href="#cb2-234" aria-hidden="true" tabindex="-1"></a>   $Ri \approx 8.3$.</span>
-<span id="cb2-235"><a href="#cb2-235" aria-hidden="true" tabindex="-1"></a><span class="ss">4. </span>**The surface temperature barely moves, and the shear floor matters more</span>
-<span id="cb2-236"><a href="#cb2-236" aria-hidden="true" tabindex="-1"></a>   than the stable function.** The surface balances its own emission against</span>
-<span id="cb2-237"><a href="#cb2-237" aria-hidden="true" tabindex="-1"></a>   the longwave from the air (51 W m⁻²) plus the sensible heat. Each extra</span>
-<span id="cb2-238"><a href="#cb2-238" aria-hidden="true" tabindex="-1"></a>   W m⁻² of sensible heat therefore warms it by only $1/(4\sigma T_s^3)$, about</span>
-<span id="cb2-239"><a href="#cb2-239" aria-hidden="true" tabindex="-1"></a>   0.85 K at 175 K. Between 950 and 700 hPa the column holds a 45 K inversion,</span>
-<span id="cb2-240"><a href="#cb2-240" aria-hidden="true" tabindex="-1"></a>   and the heat must cross it by diffusion, with $K \propto s_{\min}^2$. Tripling</span>
-<span id="cb2-241"><a href="#cb2-241" aria-hidden="true" tabindex="-1"></a>   $s_{\min}$ to $3\times10^{-3}$ s⁻¹ multiplies $K$ there by about nine. The</span>
-<span id="cb2-242"><a href="#cb2-242" aria-hidden="true" tabindex="-1"></a>   flux reaching the surface then doubles to 7.5 W m⁻², the surface warms by</span>
-<span id="cb2-243"><a href="#cb2-243" aria-hidden="true" tabindex="-1"></a>   4 K and the air between 950 and 700 hPa by 6 to 17 K.</span>
-<span id="cb2-244"><a href="#cb2-244" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-245"><a href="#cb2-245" aria-hidden="true" tabindex="-1"></a>The lowest-level temperature shows no step-to-step oscillation in any run, so</span>
-<span id="cb2-246"><a href="#cb2-246" aria-hidden="true" tabindex="-1"></a>the scheme needs no over-implicit weighting <span class="co">[</span><span class="ot">@kalnay1988time</span><span class="co">]</span>.</span>
-<span id="cb2-247"><a href="#cb2-247" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-248"><a href="#cb2-248" aria-hidden="true" tabindex="-1"></a>This column has no subsidence and no horizontal heat transport below 700 hPa.</span>
-<span id="cb2-249"><a href="#cb2-249" aria-hidden="true" tabindex="-1"></a>In a GCM those carry heat down as well, so the size of the shear floor's effect</span>
-<span id="cb2-250"><a href="#cb2-250" aria-hidden="true" tabindex="-1"></a>there is not established by this test.</span>
-<span id="cb2-251"><a href="#cb2-251" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-252"><a href="#cb2-252" aria-hidden="true" tabindex="-1"></a><span class="fu">## Choices {#choices}</span></span>
+<span id="cb2-216"><a href="#cb2-216" aria-hidden="true" tabindex="-1"></a>The ceiling column is $H_{\max}$ above, computed from the lowest-level wind of</span>
+<span id="cb2-217"><a href="#cb2-217" aria-hidden="true" tabindex="-1"></a>each run (with gustiness) and Louis's $b' = 4.7$. The temperature difference</span>
+<span id="cb2-218"><a href="#cb2-218" aria-hidden="true" tabindex="-1"></a>is in potential temperature.</span>
+<span id="cb2-219"><a href="#cb2-219" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-220"><a href="#cb2-220" aria-hidden="true" tabindex="-1"></a>The runs show four things:</span>
+<span id="cb2-221"><a href="#cb2-221" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-222"><a href="#cb2-222" aria-hidden="true" tabindex="-1"></a><span class="ss">1. </span>**`SimpleBoundaryLayer` disconnects the surface at 2 m/s.** The surface heat</span>
+<span id="cb2-223"><a href="#cb2-223" aria-hidden="true" tabindex="-1"></a>   flux is zero, and the wind at the lowest level is the full 2 m/s, so the</span>
+<span id="cb2-224"><a href="#cb2-224" aria-hidden="true" tabindex="-1"></a>   surface exerts no drag either. Every run with Louis's functions keeps the</span>
+<span id="cb2-225"><a href="#cb2-225" aria-hidden="true" tabindex="-1"></a>   surface connected: it drags on the wind and draws heat from the air. At</span>
+<span id="cb2-226"><a href="#cb2-226" aria-hidden="true" tabindex="-1"></a>   5 m/s, <span class="in">`SimpleBoundaryLayer`</span> stays connected too.</span>
+<span id="cb2-227"><a href="#cb2-227" aria-hidden="true" tabindex="-1"></a><span class="ss">2. </span>**Louis's eq. 15 sits on its ceiling at 2 m/s.** It delivers 0.5 W m⁻², which</span>
+<span id="cb2-228"><a href="#cb2-228" aria-hidden="true" tabindex="-1"></a>   is exactly $H_{\max}$ for its lowest-level wind of 1.0 m/s. The long tail</span>
+<span id="cb2-229"><a href="#cb2-229" aria-hidden="true" tabindex="-1"></a>   delivers 1.5 W m⁻², about twice what Louis's function could give at its own</span>
+<span id="cb2-230"><a href="#cb2-230" aria-hidden="true" tabindex="-1"></a>   lowest-level wind (1.3 m/s, ceiling 0.8 W m⁻²), without changing $b$. The</span>
+<span id="cb2-231"><a href="#cb2-231" aria-hidden="true" tabindex="-1"></a>   ceiling column constrains only this row: at 5 m/s no run is near its surface</span>
+<span id="cb2-232"><a href="#cb2-232" aria-hidden="true" tabindex="-1"></a>   ceiling, and the surface Richardson number is below about 0.5 in every run</span>
+<span id="cb2-233"><a href="#cb2-233" aria-hidden="true" tabindex="-1"></a>   with Louis's functions.</span>
+<span id="cb2-234"><a href="#cb2-234" aria-hidden="true" tabindex="-1"></a><span class="ss">3. </span>**At 5 m/s the inversion aloft, not the surface, limits the flux.** The</span>
+<span id="cb2-235"><a href="#cb2-235" aria-hidden="true" tabindex="-1"></a>   ordering long tail (3.4 W m⁻²) &gt; Louis's form with $b = 1$ (2.4) &gt; Louis's</span>
+<span id="cb2-236"><a href="#cb2-236" aria-hidden="true" tabindex="-1"></a>   form with $b = 9.4$ (1.2) is the ordering of the three functions at large</span>
+<span id="cb2-237"><a href="#cb2-237" aria-hidden="true" tabindex="-1"></a>   $Ri$. Between 950 and 700 hPa, with the shear at its floor, $Ri$ is of order</span>
+<span id="cb2-238"><a href="#cb2-238" aria-hidden="true" tabindex="-1"></a>   several hundred. There the long tail, $1/(2b'\sqrt{Ri})$, is far larger than</span>
+<span id="cb2-239"><a href="#cb2-239" aria-hidden="true" tabindex="-1"></a>   Louis's $1/(b'Ri)^2$ even with $b' = 0.5$; the two full functions cross at</span>
+<span id="cb2-240"><a href="#cb2-240" aria-hidden="true" tabindex="-1"></a>   $Ri \approx 8.3$.</span>
+<span id="cb2-241"><a href="#cb2-241" aria-hidden="true" tabindex="-1"></a><span class="ss">4. </span>**The surface temperature barely moves, and the shear floor matters more</span>
+<span id="cb2-242"><a href="#cb2-242" aria-hidden="true" tabindex="-1"></a>   than the stable function.** The surface balances its own emission against</span>
+<span id="cb2-243"><a href="#cb2-243" aria-hidden="true" tabindex="-1"></a>   the longwave from the air (51 W m⁻²) plus the sensible heat. Each extra</span>
+<span id="cb2-244"><a href="#cb2-244" aria-hidden="true" tabindex="-1"></a>   W m⁻² of sensible heat therefore warms it by only $1/(4\sigma T_s^3)$, about</span>
+<span id="cb2-245"><a href="#cb2-245" aria-hidden="true" tabindex="-1"></a>   0.85 K at 175 K. Between 950 and 700 hPa the column holds a 45 K inversion,</span>
+<span id="cb2-246"><a href="#cb2-246" aria-hidden="true" tabindex="-1"></a>   and the heat must cross it by diffusion, with $K \propto s_{\min}^2$. Tripling</span>
+<span id="cb2-247"><a href="#cb2-247" aria-hidden="true" tabindex="-1"></a>   $s_{\min}$ to $3\times10^{-3}$ s⁻¹ multiplies $K$ there by about nine. The</span>
+<span id="cb2-248"><a href="#cb2-248" aria-hidden="true" tabindex="-1"></a>   flux reaching the surface then doubles to 7.5 W m⁻², the surface warms by</span>
+<span id="cb2-249"><a href="#cb2-249" aria-hidden="true" tabindex="-1"></a>   4 K and the air between 950 and 700 hPa by 6 to 17 K.</span>
+<span id="cb2-250"><a href="#cb2-250" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-251"><a href="#cb2-251" aria-hidden="true" tabindex="-1"></a>The lowest-level temperature shows no step-to-step oscillation in any run, so</span>
+<span id="cb2-252"><a href="#cb2-252" aria-hidden="true" tabindex="-1"></a>the scheme needs no over-implicit weighting <span class="co">[</span><span class="ot">@kalnay1988time</span><span class="co">]</span>.</span>
 <span id="cb2-253"><a href="#cb2-253" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-254"><a href="#cb2-254" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> parameter <span class="pp">|</span> default <span class="pp">|</span> where it comes from <span class="pp">|</span></span>
-<span id="cb2-255"><a href="#cb2-255" aria-hidden="true" tabindex="-1"></a><span class="pp">|---|---|---|</span></span>
-<span id="cb2-256"><a href="#cb2-256" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`stable_function`</span> <span class="pp">|</span> <span class="in">`'long_tail'`</span> <span class="pp">|</span> Louis's eq. 15 caps the heat flux to a cold surface (test, point 2); the long tail matches it near neutral and has no cap <span class="pp">|</span></span>
-<span id="cb2-257"><a href="#cb2-257" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`stability_constant`</span> ($b$) <span class="pp">|</span> 9.4 <span class="pp">|</span> Louis; $b' = b/2$ <span class="pp">|</span></span>
-<span id="cb2-258"><a href="#cb2-258" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`louis_c_star_momentum`</span>, <span class="in">`louis_c_star_heat`</span> <span class="pp">|</span> 7.4, 5.3 <span class="pp">|</span> Louis eq. 20 <span class="pp">|</span></span>
-<span id="cb2-259"><a href="#cb2-259" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`neutral_drag_ratio`</span> ($R$) <span class="pp">|</span> 0.74 <span class="pp">|</span> Louis <span class="pp">|</span></span>
-<span id="cb2-260"><a href="#cb2-260" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`asymptotic_mixing_length`</span> ($\lambda$) <span class="pp">|</span> 100 m <span class="pp">|</span> Blackadar; Louis <span class="pp">|</span></span>
-<span id="cb2-261"><a href="#cb2-261" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`roughness_length`</span> ($z_0$) <span class="pp">|</span> 3.21 × 10⁻⁵ m <span class="pp">|</span> as <span class="in">`SimpleBoundaryLayer`</span> <span class="pp">|</span></span>
-<span id="cb2-262"><a href="#cb2-262" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`gustiness`</span> ($w_g$) <span class="pp">|</span> 1 m s⁻¹ <span class="pp">|</span> keeps calm-air exchange finite; added in quadrature <span class="pp">|</span></span>
-<span id="cb2-263"><a href="#cb2-263" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`minimum_shear`</span> ($s_{\min}$) <span class="pp">|</span> 10⁻³ s⁻¹ <span class="pp">|</span> gives $K \approx 0.1$ m² s⁻¹ in Earth's free troposphere ($N = 0.01$ s⁻¹); $3\times10^{-3}$ gives about 1 m² s⁻¹ and a 4 K warmer night-side surface in the test <span class="pp">|</span></span>
-<span id="cb2-264"><a href="#cb2-264" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`diffuse`</span> <span class="pp">|</span> <span class="in">`'dry_static_energy'`</span> <span class="pp">|</span> as <span class="in">`SimpleBoundaryLayer`</span> <span class="pp">|</span></span>
-<span id="cb2-265"><a href="#cb2-265" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-266"><a href="#cb2-266" aria-hidden="true" tabindex="-1"></a>The smaller shear floor is the default because background mixing erodes</span>
-<span id="cb2-267"><a href="#cb2-267" aria-hidden="true" tabindex="-1"></a>inversions that the resolved flow builds. Raise it where a night-side surface is</span>
-<span id="cb2-268"><a href="#cb2-268" aria-hidden="true" tabindex="-1"></a>too cold compared with a reference. Gravity, $R_d$, $c_p$, von Kármán's constant,</span>
-<span id="cb2-269"><a href="#cb2-269" aria-hidden="true" tabindex="-1"></a>the reference pressure and the condensible's latent heat and gas constant come</span>
-<span id="cb2-270"><a href="#cb2-270" aria-hidden="true" tabindex="-1"></a>from the constants registry, so the scheme runs on any planet profile (the tests</span>
-<span id="cb2-271"><a href="#cb2-271" aria-hidden="true" tabindex="-1"></a>include Titan).</span>
+<span id="cb2-254"><a href="#cb2-254" aria-hidden="true" tabindex="-1"></a>This column has no subsidence and no horizontal heat transport below 700 hPa.</span>
+<span id="cb2-255"><a href="#cb2-255" aria-hidden="true" tabindex="-1"></a>In a GCM those carry heat down as well, so the size of the shear floor's effect</span>
+<span id="cb2-256"><a href="#cb2-256" aria-hidden="true" tabindex="-1"></a>there is not established by this test.</span>
+<span id="cb2-257"><a href="#cb2-257" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-258"><a href="#cb2-258" aria-hidden="true" tabindex="-1"></a><span class="fu">## Choices {#choices}</span></span>
+<span id="cb2-259"><a href="#cb2-259" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-260"><a href="#cb2-260" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> parameter <span class="pp">|</span> default <span class="pp">|</span> where it comes from <span class="pp">|</span></span>
+<span id="cb2-261"><a href="#cb2-261" aria-hidden="true" tabindex="-1"></a><span class="pp">|---|---|---|</span></span>
+<span id="cb2-262"><a href="#cb2-262" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`stable_function`</span> <span class="pp">|</span> <span class="in">`'long_tail'`</span> <span class="pp">|</span> Louis's eq. 15 caps the heat flux to a cold surface (test, point 2); the long tail matches it near neutral and has no cap <span class="pp">|</span></span>
+<span id="cb2-263"><a href="#cb2-263" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`stability_constant`</span> ($b$) <span class="pp">|</span> 9.4 <span class="pp">|</span> Louis; $b' = b/2$ <span class="pp">|</span></span>
+<span id="cb2-264"><a href="#cb2-264" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`louis_c_star_momentum`</span>, <span class="in">`louis_c_star_heat`</span> <span class="pp">|</span> 7.4, 5.3 <span class="pp">|</span> Louis eq. 20 <span class="pp">|</span></span>
+<span id="cb2-265"><a href="#cb2-265" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`neutral_drag_ratio`</span> ($R$) <span class="pp">|</span> 0.74 <span class="pp">|</span> Louis <span class="pp">|</span></span>
+<span id="cb2-266"><a href="#cb2-266" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`asymptotic_mixing_length`</span> ($\lambda$) <span class="pp">|</span> 100 m <span class="pp">|</span> Blackadar; Louis <span class="pp">|</span></span>
+<span id="cb2-267"><a href="#cb2-267" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`gustiness`</span> ($w_g$) <span class="pp">|</span> 1 m s⁻¹ <span class="pp">|</span> keeps calm-air exchange finite; added in quadrature <span class="pp">|</span></span>
+<span id="cb2-268"><a href="#cb2-268" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`minimum_shear`</span> ($s_{\min}$) <span class="pp">|</span> 10⁻³ s⁻¹ <span class="pp">|</span> gives $K \approx 0.1$ m² s⁻¹ in Earth's free troposphere ($N = 0.01$ s⁻¹); $3\times10^{-3}$ gives about 1 m² s⁻¹ and a 4 K warmer night-side surface in the test <span class="pp">|</span></span>
+<span id="cb2-269"><a href="#cb2-269" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`diffuse`</span> <span class="pp">|</span> <span class="in">`'dry_static_energy'`</span> <span class="pp">|</span> as <span class="in">`SimpleBoundaryLayer`</span> <span class="pp">|</span></span>
+<span id="cb2-270"><a href="#cb2-270" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`report_air_response`</span> <span class="pp">|</span> <span class="in">`False`</span> <span class="pp">|</span> with <span class="in">`surface_fluxes="external"`</span>, also report $R$ (see <span class="co">[</span><span class="ot">coupling</span><span class="co">](surface_coupling.qmd)</span>) <span class="pp">|</span></span>
+<span id="cb2-271"><a href="#cb2-271" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`diagnostics`</span> <span class="pp">|</span> <span class="in">`None`</span> <span class="pp">|</span> defaults to <span class="in">`[LouisDrag(...)]`</span> built with this component's Louis constants and <span class="in">`gustiness`</span>; pass <span class="in">`diagnostics=[]`</span> to read drag coefficients from <span class="in">`state`</span> <span class="pp">|</span></span>
 <span id="cb2-272"><a href="#cb2-272" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-273"><a href="#cb2-273" aria-hidden="true" tabindex="-1"></a><span class="fu">### Changes from Shijil's original code</span></span>
-<span id="cb2-274"><a href="#cb2-274" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-275"><a href="#cb2-275" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>The eq. 24 misprint is corrected.</span>
-<span id="cb2-276"><a href="#cb2-276" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>One stable function is used everywhere, with Louis's $b = 9.4$ at the surface</span>
-<span id="cb2-277"><a href="#cb2-277" aria-hidden="true" tabindex="-1"></a>  as well as in the interior. Shijil used $b = 1$ at the surface. Instead, the</span>
-<span id="cb2-278"><a href="#cb2-278" aria-hidden="true" tabindex="-1"></a>  long tail removes the ceiling.</span>
-<span id="cb2-279"><a href="#cb2-279" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>Shijil's 5 m s⁻¹ floors on the wind and on the wind difference are replaced by a</span>
-<span id="cb2-280"><a href="#cb2-280" aria-hidden="true" tabindex="-1"></a>  1 m s⁻¹ gustiness and a shear floor in s⁻¹, both added in quadrature. A floor</span>
-<span id="cb2-281"><a href="#cb2-281" aria-hidden="true" tabindex="-1"></a>  on the wind difference made the background mixing depend on layer thickness,</span>
-<span id="cb2-282"><a href="#cb2-282" aria-hidden="true" tabindex="-1"></a>  and a 5 m s⁻¹ wind floor overstated calm-air exchange.</span>
-<span id="cb2-283"><a href="#cb2-283" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>The surface fluxes are implicit. Shijil's were explicit, with a 200 W m⁻² cap.</span>
-<span id="cb2-284"><a href="#cb2-284" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>Heat and moisture use $C^\ast = 5.3$ and the $1/R$ factor.</span>
-<span id="cb2-285"><a href="#cb2-285" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>Diffusivities below 10⁻³ m² s⁻¹ are kept rather than set to zero.</span>
-<span id="cb2-286"><a href="#cb2-286" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>$\lambda$ is a parameter.</span>
-<span id="cb2-287"><a href="#cb2-287" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-288"><a href="#cb2-288" aria-hidden="true" tabindex="-1"></a>Shijil's original files, thesis notes and the history of these choices are in</span>
-<span id="cb2-289"><a href="#cb2-289" aria-hidden="true" tabindex="-1"></a><span class="in">`scripts/experiments/stable_boundary_layer/`</span>.</span>
-<span id="cb2-290"><a href="#cb2-290" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-291"><a href="#cb2-291" aria-hidden="true" tabindex="-1"></a><span class="fu">## JAX</span></span>
-<span id="cb2-292"><a href="#cb2-292" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-293"><a href="#cb2-293" aria-hidden="true" tabindex="-1"></a><span class="in">`StableBoundaryLayer.array_call`</span> dispatches automatically to its JAX kernel</span>
-<span id="cb2-294"><a href="#cb2-294" aria-hidden="true" tabindex="-1"></a>(<span class="in">`climt._components.stable_boundary_layer.kernels_jax`</span>) whenever any value in</span>
-<span id="cb2-295"><a href="#cb2-295" aria-hidden="true" tabindex="-1"></a>the input state is a JAX array. Every option is supported on JAX: all three</span>
-<span id="cb2-296"><a href="#cb2-296" aria-hidden="true" tabindex="-1"></a><span class="in">`surface_fluxes`</span> modes (<span class="in">`'bulk'`</span>, <span class="in">`'external'`</span>, <span class="in">`None`</span>), both <span class="in">`diffuse`</span></span>
-<span id="cb2-297"><a href="#cb2-297" aria-hidden="true" tabindex="-1"></a>settings (<span class="in">`'dry_static_energy'`</span>, <span class="in">`'temperature'`</span>) and both <span class="in">`stable_function`</span></span>
-<span id="cb2-298"><a href="#cb2-298" aria-hidden="true" tabindex="-1"></a>forms (<span class="in">`'long_tail'`</span>, <span class="in">`'louis1979'`</span>). The JAX path is 64-bit only</span>
-<span id="cb2-299"><a href="#cb2-299" aria-hidden="true" tabindex="-1"></a>(<span class="in">`jax.config.update("jax_enable_x64", True)`</span>) and works under <span class="in">`jax.jit`</span> and</span>
-<span id="cb2-300"><a href="#cb2-300" aria-hidden="true" tabindex="-1"></a><span class="in">`jax.grad`</span>.</span>
-<span id="cb2-301"><a href="#cb2-301" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-302"><a href="#cb2-302" aria-hidden="true" tabindex="-1"></a><span class="fu">## References</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
+<span id="cb2-273"><a href="#cb2-273" aria-hidden="true" tabindex="-1"></a>The roughness length $z_0$ is no longer a constructor keyword: it is read from</span>
+<span id="cb2-274"><a href="#cb2-274" aria-hidden="true" tabindex="-1"></a><span class="in">`state["surface_roughness_length"]`</span> (registry default <span class="in">`3.21e-5`</span> m).</span>
+<span id="cb2-275"><a href="#cb2-275" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-276"><a href="#cb2-276" aria-hidden="true" tabindex="-1"></a>The smaller shear floor is the default because background mixing erodes</span>
+<span id="cb2-277"><a href="#cb2-277" aria-hidden="true" tabindex="-1"></a>inversions that the resolved flow builds. Raise it where a night-side surface is</span>
+<span id="cb2-278"><a href="#cb2-278" aria-hidden="true" tabindex="-1"></a>too cold compared with a reference. Gravity, $R_d$, $c_p$, von Kármán's constant,</span>
+<span id="cb2-279"><a href="#cb2-279" aria-hidden="true" tabindex="-1"></a>the reference pressure and the condensible's latent heat and gas constant come</span>
+<span id="cb2-280"><a href="#cb2-280" aria-hidden="true" tabindex="-1"></a>from the constants registry, so the scheme runs on any planet profile (the tests</span>
+<span id="cb2-281"><a href="#cb2-281" aria-hidden="true" tabindex="-1"></a>include Titan).</span>
+<span id="cb2-282"><a href="#cb2-282" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-283"><a href="#cb2-283" aria-hidden="true" tabindex="-1"></a><span class="fu">### Surface drag (`diagnostics=`)</span></span>
+<span id="cb2-284"><a href="#cb2-284" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-285"><a href="#cb2-285" aria-hidden="true" tabindex="-1"></a>Surface drag coefficients (<span class="in">`surface_drag_coefficient_for_momentum_in_air`</span>,</span>
+<span id="cb2-286"><a href="#cb2-286" aria-hidden="true" tabindex="-1"></a><span class="in">`surface_drag_coefficient_for_heat_in_air`</span>) come from the <span class="in">`diagnostics`</span> list,</span>
+<span id="cb2-287"><a href="#cb2-287" aria-hidden="true" tabindex="-1"></a>which defaults to <span class="in">`[LouisDrag(...)]`</span> constructed with this component's</span>
+<span id="cb2-288"><a href="#cb2-288" aria-hidden="true" tabindex="-1"></a>constants. Any drag coefficient produced by <span class="in">`diagnostics`</span> is exposed in</span>
+<span id="cb2-289"><a href="#cb2-289" aria-hidden="true" tabindex="-1"></a><span class="in">`diagnostic_properties`</span>, removed from <span class="in">`input_properties`</span>, and used in place of</span>
+<span id="cb2-290"><a href="#cb2-290" aria-hidden="true" tabindex="-1"></a>any value already in <span class="in">`state`</span>. When <span class="in">`diagnostics=[]`</span>, both drag coefficients are</span>
+<span id="cb2-291"><a href="#cb2-291" aria-hidden="true" tabindex="-1"></a>read from <span class="in">`state`</span>. When passing a custom <span class="in">`diagnostics`</span> list, pass any</span>
+<span id="cb2-292"><a href="#cb2-292" aria-hidden="true" tabindex="-1"></a>non-default <span class="in">`gustiness`</span> or Louis constants to both <span class="in">`StableBoundaryLayer`</span> and</span>
+<span id="cb2-293"><a href="#cb2-293" aria-hidden="true" tabindex="-1"></a><span class="co">[</span><span class="ot">`LouisDrag`</span><span class="co">](../api/LouisDrag.qmd)</span>.</span>
+<span id="cb2-294"><a href="#cb2-294" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-295"><a href="#cb2-295" aria-hidden="true" tabindex="-1"></a>::: {.callout-warning}</span>
+<span id="cb2-296"><a href="#cb2-296" aria-hidden="true" tabindex="-1"></a><span class="fu">## Two writers of drag coefficients</span></span>
+<span id="cb2-297"><a href="#cb2-297" aria-hidden="true" tabindex="-1"></a>When two components in one run report</span>
+<span id="cb2-298"><a href="#cb2-298" aria-hidden="true" tabindex="-1"></a><span class="in">`surface_drag_coefficient_for_momentum_in_air`</span> and</span>
+<span id="cb2-299"><a href="#cb2-299" aria-hidden="true" tabindex="-1"></a><span class="in">`surface_drag_coefficient_for_heat_in_air`</span> (for example, <span class="in">`StableBoundaryLayer`</span></span>
+<span id="cb2-300"><a href="#cb2-300" aria-hidden="true" tabindex="-1"></a>with <span class="in">`LouisDrag`</span> and <span class="in">`SecondBEST`</span> with <span class="in">`SurfaceLayerDrag`</span>), <span class="in">`state.update`</span> keeps</span>
+<span id="cb2-301"><a href="#cb2-301" aria-hidden="true" tabindex="-1"></a>whichever ran last, while each component always uses its own <span class="in">`diagnostics=`</span></span>
+<span id="cb2-302"><a href="#cb2-302" aria-hidden="true" tabindex="-1"></a>list's drag. See <span class="co">[</span><span class="ot">Drag laws</span><span class="co">](component_manual.qmd#drag-laws)</span>.</span>
+<span id="cb2-303"><a href="#cb2-303" aria-hidden="true" tabindex="-1"></a>:::</span>
+<span id="cb2-304"><a href="#cb2-304" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-305"><a href="#cb2-305" aria-hidden="true" tabindex="-1"></a><span class="fu">### Changes from Shijil's original code</span></span>
+<span id="cb2-306"><a href="#cb2-306" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-307"><a href="#cb2-307" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>The eq. 24 misprint is corrected.</span>
+<span id="cb2-308"><a href="#cb2-308" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>One stable function is used everywhere, with Louis's $b = 9.4$ at the surface</span>
+<span id="cb2-309"><a href="#cb2-309" aria-hidden="true" tabindex="-1"></a>  as well as in the interior. Shijil used $b = 1$ at the surface. Instead, the</span>
+<span id="cb2-310"><a href="#cb2-310" aria-hidden="true" tabindex="-1"></a>  long tail removes the ceiling.</span>
+<span id="cb2-311"><a href="#cb2-311" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>Shijil's 5 m s⁻¹ floors on the wind and on the wind difference are replaced by a</span>
+<span id="cb2-312"><a href="#cb2-312" aria-hidden="true" tabindex="-1"></a>  1 m s⁻¹ gustiness and a shear floor in s⁻¹, both added in quadrature. A floor</span>
+<span id="cb2-313"><a href="#cb2-313" aria-hidden="true" tabindex="-1"></a>  on the wind difference made the background mixing depend on layer thickness,</span>
+<span id="cb2-314"><a href="#cb2-314" aria-hidden="true" tabindex="-1"></a>  and a 5 m s⁻¹ wind floor overstated calm-air exchange.</span>
+<span id="cb2-315"><a href="#cb2-315" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>The surface fluxes are implicit. Shijil's were explicit, with a 200 W m⁻² cap.</span>
+<span id="cb2-316"><a href="#cb2-316" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>Heat and moisture use $C^\ast = 5.3$ and the $1/R$ factor.</span>
+<span id="cb2-317"><a href="#cb2-317" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>Diffusivities below 10⁻³ m² s⁻¹ are kept rather than set to zero.</span>
+<span id="cb2-318"><a href="#cb2-318" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>$\lambda$ is a parameter.</span>
+<span id="cb2-319"><a href="#cb2-319" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-320"><a href="#cb2-320" aria-hidden="true" tabindex="-1"></a>Shijil's original files, thesis notes and the history of these choices are in</span>
+<span id="cb2-321"><a href="#cb2-321" aria-hidden="true" tabindex="-1"></a><span class="in">`scripts/experiments/stable_boundary_layer/`</span>.</span>
+<span id="cb2-322"><a href="#cb2-322" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-323"><a href="#cb2-323" aria-hidden="true" tabindex="-1"></a><span class="fu">## JAX</span></span>
+<span id="cb2-324"><a href="#cb2-324" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-325"><a href="#cb2-325" aria-hidden="true" tabindex="-1"></a><span class="in">`StableBoundaryLayer.array_call`</span> dispatches automatically to its JAX kernel</span>
+<span id="cb2-326"><a href="#cb2-326" aria-hidden="true" tabindex="-1"></a>(<span class="in">`climt._components.stable_boundary_layer.kernels_jax`</span>) whenever any value in</span>
+<span id="cb2-327"><a href="#cb2-327" aria-hidden="true" tabindex="-1"></a>the input state is a JAX array. Every option is supported on JAX: all three</span>
+<span id="cb2-328"><a href="#cb2-328" aria-hidden="true" tabindex="-1"></a><span class="in">`surface_fluxes`</span> modes (<span class="in">`'bulk'`</span>, <span class="in">`'external'`</span>, <span class="in">`None`</span>), both <span class="in">`diffuse`</span></span>
+<span id="cb2-329"><a href="#cb2-329" aria-hidden="true" tabindex="-1"></a>settings (<span class="in">`'dry_static_energy'`</span>, <span class="in">`'temperature'`</span>) and both <span class="in">`stable_function`</span></span>
+<span id="cb2-330"><a href="#cb2-330" aria-hidden="true" tabindex="-1"></a>forms (<span class="in">`'long_tail'`</span>, <span class="in">`'louis1979'`</span>). The JAX path is 64-bit only</span>
+<span id="cb2-331"><a href="#cb2-331" aria-hidden="true" tabindex="-1"></a>(<span class="in">`jax.config.update("jax_enable_x64", True)`</span>) and works under <span class="in">`jax.jit`</span> and</span>
+<span id="cb2-332"><a href="#cb2-332" aria-hidden="true" tabindex="-1"></a><span class="in">`jax.grad`</span>.</span>
+<span id="cb2-333"><a href="#cb2-333" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-334"><a href="#cb2-334" aria-hidden="true" tabindex="-1"></a><span class="fu">## References</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
 </div></div></div></div></div>
 </div> <!-- /content -->
 

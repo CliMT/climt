@@ -80,7 +80,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="../site_libs/quarto-html/quarto-syntax-highlighting-40cd9bb16e81c53a65da4d2a95e5b683.css" rel="stylesheet" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-e2ed4cb165f6bbf640285a7122d6d658.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-e12e321c108e25ca1167acb2da333c4d.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -441,6 +441,12 @@ window.Quarto = {
  <span class="menu-text">SecondBEST</span></a>
   </div>
 </li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/surface_coupling.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Implicit surface-atmosphere coupling</span></a>
+  </div>
+</li>
       </ul>
   </li>
         <li class="sidebar-item sidebar-item-section">
@@ -488,6 +494,7 @@ window.Quarto = {
   <ul class="collapse">
   <li><a href="#packaged-defaults" id="toc-packaged-defaults" class="nav-link" data-scroll-target="#packaged-defaults">Packaged defaults</a></li>
   <li><a href="#downloadable-planet-spectral-file-sets" id="toc-downloadable-planet-spectral-file-sets" class="nav-link" data-scroll-target="#downloadable-planet-spectral-file-sets">Downloadable planet spectral-file sets</a></li>
+  <li><a href="#spectral-files-you-build-yourself" id="toc-spectral-files-you-build-yourself" class="nav-link" data-scroll-target="#spectral-files-you-build-yourself">Spectral files you build yourself</a></li>
   </ul></li>
   <li><a href="#gas-policy-and-units" id="toc-gas-policy-and-units" class="nav-link" data-scroll-target="#gas-policy-and-units">Gas Policy and Units</a>
   <ul class="collapse">
@@ -677,6 +684,12 @@ window.Quarto = {
 <li><code>~/.cache/climt/socrates</code></li>
 </ol>
 <p>Explicit paths passed to <code>spectral_file</code> or <code>mcica_file</code> (absolute paths or paths containing a directory separator) bypass the packaged data and release manifest. All resolved file paths must fit within SOCRATES’s 254-byte UTF-8 path limit (<code>MAX_PATH_BYTES = 254</code>).</p>
+</section>
+<section id="spectral-files-you-build-yourself" class="level3">
+<h3 class="anchored" data-anchor-id="spectral-files-you-build-yourself">Spectral files you build yourself</h3>
+<p>To build your own spectral file from a recipe, see <a href="../radiative-transfer/table-generation.html">Building CORK tables and SOCRATES spectral files</a>. The builder writes to <code>./spectral_build/&lt;recipe stem&gt;/</code>. Pass the path:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a>lw <span class="op">=</span> climt.SocratesLongwave(spectral_file<span class="op">=</span><span class="st">"./spectral_build/&lt;stem&gt;/&lt;name&gt;"</span>)</span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a>sw <span class="op">=</span> climt.SocratesShortwave(spectral_file<span class="op">=</span><span class="st">"./spectral_build/&lt;stem&gt;/&lt;name&gt;"</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </section>
 </section>
 <section id="gas-policy-and-units" class="level2">
@@ -996,32 +1009,32 @@ w_i = x_i \, \frac{M_i}{M_{\text{dry}}} \, (1 - q)
 </section>
 <section id="example" class="level2">
 <h2 class="anchored" data-anchor-id="example">Example</h2>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> climt</span>
-<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a><span class="co"># Default Earth ga9 spectral files (9 LW bands, 6 SW bands)</span></span>
-<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a>rad_lw <span class="op">=</span> climt.SocratesLongwave(cloud_overlap_method<span class="op">=</span><span class="st">"maximum_random"</span>, mcica<span class="op">=</span><span class="va">False</span>)</span>
-<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a>rad_sw <span class="op">=</span> climt.SocratesShortwave(cloud_overlap_method<span class="op">=</span><span class="st">"maximum_random"</span>, mcica<span class="op">=</span><span class="va">False</span>)</span>
-<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a>grid <span class="op">=</span> climt.get_grid(nx<span class="op">=</span><span class="dv">1</span>, ny<span class="op">=</span><span class="dv">1</span>, nz<span class="op">=</span><span class="dv">30</span>)</span>
-<span id="cb2-8"><a href="#cb2-8" aria-hidden="true" tabindex="-1"></a>state <span class="op">=</span> climt.get_default_state([rad_lw, rad_sw], grid_state<span class="op">=</span>grid)</span>
-<span id="cb2-9"><a href="#cb2-9" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-10"><a href="#cb2-10" aria-hidden="true" tabindex="-1"></a>lw_tend, lw_diag <span class="op">=</span> rad_lw(state)</span>
-<span id="cb2-11"><a href="#cb2-11" aria-hidden="true" tabindex="-1"></a>sw_tend, sw_diag <span class="op">=</span> rad_sw(state)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> climt</span>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a><span class="co"># Default Earth ga9 spectral files (9 LW bands, 6 SW bands)</span></span>
+<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a>rad_lw <span class="op">=</span> climt.SocratesLongwave(cloud_overlap_method<span class="op">=</span><span class="st">"maximum_random"</span>, mcica<span class="op">=</span><span class="va">False</span>)</span>
+<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a>rad_sw <span class="op">=</span> climt.SocratesShortwave(cloud_overlap_method<span class="op">=</span><span class="st">"maximum_random"</span>, mcica<span class="op">=</span><span class="va">False</span>)</span>
+<span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-7"><a href="#cb3-7" aria-hidden="true" tabindex="-1"></a>grid <span class="op">=</span> climt.get_grid(nx<span class="op">=</span><span class="dv">1</span>, ny<span class="op">=</span><span class="dv">1</span>, nz<span class="op">=</span><span class="dv">30</span>)</span>
+<span id="cb3-8"><a href="#cb3-8" aria-hidden="true" tabindex="-1"></a>state <span class="op">=</span> climt.get_default_state([rad_lw, rad_sw], grid_state<span class="op">=</span>grid)</span>
+<span id="cb3-9"><a href="#cb3-9" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-10"><a href="#cb3-10" aria-hidden="true" tabindex="-1"></a>lw_tend, lw_diag <span class="op">=</span> rad_lw(state)</span>
+<span id="cb3-11"><a href="#cb3-11" aria-hidden="true" tabindex="-1"></a>sw_tend, sw_diag <span class="op">=</span> rad_sw(state)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>For a planetary atmosphere with an optional trace absorber:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a>climt.load_atmospheric_properties(<span class="st">"mars"</span>)</span>
-<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a><span class="cf">try</span>:</span>
-<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a>    mars_lw <span class="op">=</span> climt.SocratesLongwave(</span>
-<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a>        spectral_file<span class="op">=</span><span class="st">"sp_lw_17_dsa_mars_so2"</span>,</span>
-<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a>        trace_gases<span class="op">=</span>(<span class="st">"so2"</span>,),</span>
-<span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a>        cloud_overlap_method<span class="op">=</span><span class="st">"clear_only"</span>,</span>
-<span id="cb3-7"><a href="#cb3-7" aria-hidden="true" tabindex="-1"></a>    )</span>
-<span id="cb3-8"><a href="#cb3-8" aria-hidden="true" tabindex="-1"></a>    mars_sw <span class="op">=</span> climt.SocratesShortwave(</span>
-<span id="cb3-9"><a href="#cb3-9" aria-hidden="true" tabindex="-1"></a>        spectral_file<span class="op">=</span><span class="st">"sp_sw_42_dsa_mars_sun_so2"</span>,</span>
-<span id="cb3-10"><a href="#cb3-10" aria-hidden="true" tabindex="-1"></a>        trace_gases<span class="op">=</span>(<span class="st">"so2"</span>,),</span>
-<span id="cb3-11"><a href="#cb3-11" aria-hidden="true" tabindex="-1"></a>        cloud_overlap_method<span class="op">=</span><span class="st">"clear_only"</span>,</span>
-<span id="cb3-12"><a href="#cb3-12" aria-hidden="true" tabindex="-1"></a>    )</span>
-<span id="cb3-13"><a href="#cb3-13" aria-hidden="true" tabindex="-1"></a><span class="cf">finally</span>:</span>
-<span id="cb3-14"><a href="#cb3-14" aria-hidden="true" tabindex="-1"></a>    climt.reset_atmospheric_properties()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a>climt.load_atmospheric_properties(<span class="st">"mars"</span>)</span>
+<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a><span class="cf">try</span>:</span>
+<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a>    mars_lw <span class="op">=</span> climt.SocratesLongwave(</span>
+<span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a>        spectral_file<span class="op">=</span><span class="st">"sp_lw_17_dsa_mars_so2"</span>,</span>
+<span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a>        trace_gases<span class="op">=</span>(<span class="st">"so2"</span>,),</span>
+<span id="cb4-6"><a href="#cb4-6" aria-hidden="true" tabindex="-1"></a>        cloud_overlap_method<span class="op">=</span><span class="st">"clear_only"</span>,</span>
+<span id="cb4-7"><a href="#cb4-7" aria-hidden="true" tabindex="-1"></a>    )</span>
+<span id="cb4-8"><a href="#cb4-8" aria-hidden="true" tabindex="-1"></a>    mars_sw <span class="op">=</span> climt.SocratesShortwave(</span>
+<span id="cb4-9"><a href="#cb4-9" aria-hidden="true" tabindex="-1"></a>        spectral_file<span class="op">=</span><span class="st">"sp_sw_42_dsa_mars_sun_so2"</span>,</span>
+<span id="cb4-10"><a href="#cb4-10" aria-hidden="true" tabindex="-1"></a>        trace_gases<span class="op">=</span>(<span class="st">"so2"</span>,),</span>
+<span id="cb4-11"><a href="#cb4-11" aria-hidden="true" tabindex="-1"></a>        cloud_overlap_method<span class="op">=</span><span class="st">"clear_only"</span>,</span>
+<span id="cb4-12"><a href="#cb4-12" aria-hidden="true" tabindex="-1"></a>    )</span>
+<span id="cb4-13"><a href="#cb4-13" aria-hidden="true" tabindex="-1"></a><span class="cf">finally</span>:</span>
+<span id="cb4-14"><a href="#cb4-14" aria-hidden="true" tabindex="-1"></a>    climt.reset_atmospheric_properties()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </section>
 <section id="source-and-credits" class="level2">
 <h2 class="anchored" data-anchor-id="source-and-credits">Source and Credits</h2>
@@ -1488,288 +1501,299 @@ w_i = x_i \, \frac{M_i}{M_{\text{dry}}} \, (1 - q)
     }
   });
   </script><div class="modal fade" id="quarto-embedded-source-code-modal" tabindex="-1" aria-labelledby="quarto-embedded-source-code-modal-label" aria-hidden="true"><div class="modal-dialog modal-dialog-scrollable"><div class="modal-content"><div class="modal-header"><h5 class="modal-title" id="quarto-embedded-source-code-modal-label">Source Code</h5><button class="btn-close" data-bs-dismiss="modal"></button></div><div class="modal-body"><div class="">
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4" data-shortcodes="false"><pre class="sourceCode markdown code-with-copy"><code class="sourceCode markdown"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="co">---</span></span>
-<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a><span class="an">title:</span><span class="co"> "SOCRATES radiation"</span></span>
-<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a><span class="co">---</span></span>
-<span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a><span class="fu">## Introduction</span></span>
-<span id="cb4-6"><a href="#cb4-6" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-7"><a href="#cb4-7" aria-hidden="true" tabindex="-1"></a><span class="in">`SocratesLongwave`</span> and <span class="in">`SocratesShortwave`</span> (in <span class="in">`climt._components.socrates`</span>,</span>
-<span id="cb4-8"><a href="#cb4-8" aria-hidden="true" tabindex="-1"></a>re-exported as <span class="in">`climt.SocratesLongwave`</span> and <span class="in">`climt.SocratesShortwave`</span>) wrap</span>
-<span id="cb4-9"><a href="#cb4-9" aria-hidden="true" tabindex="-1"></a>the Met Office **SOCRATES 25.11** two-stream correlated-$k$ radiative transfer</span>
-<span id="cb4-10"><a href="#cb4-10" aria-hidden="true" tabindex="-1"></a>code (via the RUNES interface in <span class="in">`climt-fortran`</span>'s <span class="in">`_socrates`</span> CFFI extension).</span>
-<span id="cb4-11"><a href="#cb4-11" aria-hidden="true" tabindex="-1"></a>Unlike RRTMG's fixed Earth-tuned band tables, SOCRATES reads external spectral</span>
-<span id="cb4-12"><a href="#cb4-12" aria-hidden="true" tabindex="-1"></a>files at construction time, allowing the same components to model Earth (<span class="in">`ga9`</span>),</span>
-<span id="cb4-13"><a href="#cb4-13" aria-hidden="true" tabindex="-1"></a>Earth-like exoplanets, and Mars-like CO₂ atmospheres with optional trace gases</span>
-<span id="cb4-14"><a href="#cb4-14" aria-hidden="true" tabindex="-1"></a>such as SO₂.</span>
-<span id="cb4-15"><a href="#cb4-15" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-16"><a href="#cb4-16" aria-hidden="true" tabindex="-1"></a>Both components are <span class="in">`TendencyComponent`</span> subclasses compatible with <span class="in">`sympl`</span></span>
-<span id="cb4-17"><a href="#cb4-17" aria-hidden="true" tabindex="-1"></a>steppers, <span class="in">`climt.build_column_model`</span>, and <span class="in">`climt.Scenarios`</span> (including</span>
-<span id="cb4-18"><a href="#cb4-18" aria-hidden="true" tabindex="-1"></a><span class="in">`SocratesShortwave.grouped_parameters = {"stellar_irradiance": "_solar_const"}`</span>).</span>
-<span id="cb4-19"><a href="#cb4-19" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-20"><a href="#cb4-20" aria-hidden="true" tabindex="-1"></a><span class="fu">## Constructors</span></span>
-<span id="cb4-21"><a href="#cb4-21" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-22"><a href="#cb4-22" aria-hidden="true" tabindex="-1"></a><span class="in">```python</span></span>
-<span id="cb4-23"><a href="#cb4-23" aria-hidden="true" tabindex="-1"></a>climt.SocratesLongwave(</span>
-<span id="cb4-24"><a href="#cb4-24" aria-hidden="true" tabindex="-1"></a>    spectral_file<span class="op">=</span><span class="st">"sp_lw_ga9"</span>,</span>
-<span id="cb4-25"><a href="#cb4-25" aria-hidden="true" tabindex="-1"></a>    mcica_file<span class="op">=</span><span class="va">None</span>,</span>
-<span id="cb4-26"><a href="#cb4-26" aria-hidden="true" tabindex="-1"></a>    cloud_overlap_method<span class="op">=</span><span class="st">"maximum_random"</span>,</span>
-<span id="cb4-27"><a href="#cb4-27" aria-hidden="true" tabindex="-1"></a>    mcica<span class="op">=</span><span class="va">False</span>,</span>
-<span id="cb4-28"><a href="#cb4-28" aria-hidden="true" tabindex="-1"></a>    seed<span class="op">=</span><span class="va">None</span>,</span>
-<span id="cb4-29"><a href="#cb4-29" aria-hidden="true" tabindex="-1"></a>    trace_gases<span class="op">=</span>(),</span>
-<span id="cb4-30"><a href="#cb4-30" aria-hidden="true" tabindex="-1"></a>    band_fluxes<span class="op">=</span><span class="va">False</span>,</span>
-<span id="cb4-31"><a href="#cb4-31" aria-hidden="true" tabindex="-1"></a>    cloud_vertical_decorr<span class="op">=</span><span class="fl">20000.0</span>,</span>
-<span id="cb4-32"><a href="#cb4-32" aria-hidden="true" tabindex="-1"></a>    <span class="op">**</span>kwargs,</span>
-<span id="cb4-33"><a href="#cb4-33" aria-hidden="true" tabindex="-1"></a>)</span>
-<span id="cb4-34"><a href="#cb4-34" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-35"><a href="#cb4-35" aria-hidden="true" tabindex="-1"></a>climt.SocratesShortwave(</span>
-<span id="cb4-36"><a href="#cb4-36" aria-hidden="true" tabindex="-1"></a>    spectral_file<span class="op">=</span><span class="st">"sp_sw_ga9"</span>,</span>
-<span id="cb4-37"><a href="#cb4-37" aria-hidden="true" tabindex="-1"></a>    mcica_file<span class="op">=</span><span class="va">None</span>,</span>
-<span id="cb4-38"><a href="#cb4-38" aria-hidden="true" tabindex="-1"></a>    cloud_overlap_method<span class="op">=</span><span class="st">"maximum_random"</span>,</span>
-<span id="cb4-39"><a href="#cb4-39" aria-hidden="true" tabindex="-1"></a>    mcica<span class="op">=</span><span class="va">False</span>,</span>
-<span id="cb4-40"><a href="#cb4-40" aria-hidden="true" tabindex="-1"></a>    seed<span class="op">=</span><span class="va">None</span>,</span>
-<span id="cb4-41"><a href="#cb4-41" aria-hidden="true" tabindex="-1"></a>    trace_gases<span class="op">=</span>(),</span>
-<span id="cb4-42"><a href="#cb4-42" aria-hidden="true" tabindex="-1"></a>    band_fluxes<span class="op">=</span><span class="va">False</span>,</span>
-<span id="cb4-43"><a href="#cb4-43" aria-hidden="true" tabindex="-1"></a>    cloud_vertical_decorr<span class="op">=</span><span class="fl">20000.0</span>,</span>
-<span id="cb4-44"><a href="#cb4-44" aria-hidden="true" tabindex="-1"></a>    <span class="op">**</span>kwargs,</span>
-<span id="cb4-45"><a href="#cb4-45" aria-hidden="true" tabindex="-1"></a>)</span>
-<span id="cb4-46"><a href="#cb4-46" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
-<span id="cb4-47"><a href="#cb4-47" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-48"><a href="#cb4-48" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Parameter <span class="pp">|</span> Default (LW / SW) <span class="pp">|</span> Description <span class="pp">|</span></span>
-<span id="cb4-49"><a href="#cb4-49" aria-hidden="true" tabindex="-1"></a><span class="pp">|---|---|---|</span></span>
-<span id="cb4-50"><a href="#cb4-50" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`spectral_file`</span> <span class="pp">|</span> <span class="in">`"sp_lw_ga9"`</span> / <span class="in">`"sp_sw_ga9"`</span> <span class="pp">|</span> Packaged spectral-file name, downloadable planet set name, or filesystem path (companion <span class="in">`&lt;name&gt;_k`</span> file must sit alongside it). <span class="pp">|</span></span>
-<span id="cb4-51"><a href="#cb4-51" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`mcica_file`</span> <span class="pp">|</span> <span class="in">`None`</span> <span class="pp">|</span> McICA data file name or path. When <span class="in">`None`</span>, resolved automatically from <span class="in">`spectral_file`</span> where a default exists (<span class="in">`sp_lw_ga9`</span>, <span class="in">`sp_sw_ga9`</span>, <span class="in">`sp_lw_17_dsa_mars_so2`</span>, <span class="in">`sp_sw_42_dsa_mars_sun_so2`</span>). Required when <span class="in">`mcica=True`</span> for spectral files without a default. <span class="pp">|</span></span>
-<span id="cb4-52"><a href="#cb4-52" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`cloud_overlap_method`</span> <span class="pp">|</span> <span class="in">`"maximum_random"`</span> <span class="pp">|</span> One of <span class="in">`"clear_only"`</span>, <span class="in">`"random"`</span>, <span class="in">`"maximum_random"`</span>, <span class="in">`"exponential_random"`</span>. <span class="in">`"clear_only"`</span> disables clouds (<span class="in">`CLOUD_OFF`</span>) and omits cloud inputs from <span class="in">`input_properties`</span>. <span class="pp">|</span></span>
-<span id="cb4-53"><a href="#cb4-53" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`mcica`</span> <span class="pp">|</span> <span class="in">`False`</span> <span class="pp">|</span> Use McICA sub-column cloud sampling (<span class="in">`INHOM_MCICA`</span>) instead of homogeneous layer cloud overlap (<span class="in">`INHOM_HOMOGENEOUS`</span>). <span class="pp">|</span></span>
-<span id="cb4-54"><a href="#cb4-54" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`seed`</span> <span class="pp">|</span> <span class="in">`None`</span> <span class="pp">|</span> Integer seed with <span class="in">`-2**31 &lt; seed &lt; 2**31`</span> for deterministic McICA sampling, or <span class="in">`None`</span> to draw a fresh random <span class="in">`int32`</span> seed per column on each call. <span class="pp">|</span></span>
-<span id="cb4-55"><a href="#cb4-55" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`trace_gases`</span> <span class="pp">|</span> <span class="in">`()`</span> <span class="pp">|</span> Iterable of RUNES gas names (e.g. <span class="in">`("so2",)`</span>) for optional non-state absorbers present in the spectral file. <span class="pp">|</span></span>
-<span id="cb4-56"><a href="#cb4-56" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`band_fluxes`</span> <span class="pp">|</span> <span class="in">`False`</span> <span class="pp">|</span> When <span class="in">`True`</span>, emit per-band upwelling and downwelling flux diagnostics. <span class="pp">|</span></span>
-<span id="cb4-57"><a href="#cb4-57" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`cloud_vertical_decorr`</span> <span class="pp">|</span> <span class="in">`20000.0`</span> <span class="pp">|</span> Vertical decorrelation pressure scale (Pa) used when <span class="in">`cloud_overlap_method="exponential_random"`</span> (must be <span class="in">`&gt; 0`</span>). <span class="pp">|</span></span>
-<span id="cb4-58"><a href="#cb4-58" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-59"><a href="#cb4-59" aria-hidden="true" tabindex="-1"></a>Both components expose <span class="in">`num_longwave_bands`</span> / <span class="in">`num_shortwave_bands`</span> (<span class="in">`int`</span></span>
-<span id="cb4-60"><a href="#cb4-60" aria-hidden="true" tabindex="-1"></a>properties) and update <span class="in">`climt`</span>'s global band-count metadata on construction.</span>
-<span id="cb4-61"><a href="#cb4-61" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-62"><a href="#cb4-62" aria-hidden="true" tabindex="-1"></a><span class="fu">## Spectral Files and Release-Asset Cache</span></span>
-<span id="cb4-63"><a href="#cb4-63" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-64"><a href="#cb4-64" aria-hidden="true" tabindex="-1"></a><span class="fu">### Packaged defaults</span></span>
-<span id="cb4-65"><a href="#cb4-65" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-66"><a href="#cb4-66" aria-hidden="true" tabindex="-1"></a>Default Earth spectral files are packaged directly under <span class="in">`climt/_data/socrates/`</span>:</span>
-<span id="cb4-67"><a href="#cb4-67" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-68"><a href="#cb4-68" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**Longwave:** <span class="in">`sp_lw_ga9`</span> (9 bands) and <span class="in">`sp_lw_ga9_k`</span></span>
-<span id="cb4-69"><a href="#cb4-69" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**Shortwave:** <span class="in">`sp_sw_ga9`</span> (6 bands) and <span class="in">`sp_sw_ga9_k`</span></span>
-<span id="cb4-70"><a href="#cb4-70" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**McICA:** <span class="in">`mcica_data`</span></span>
-<span id="cb4-71"><a href="#cb4-71" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-72"><a href="#cb4-72" aria-hidden="true" tabindex="-1"></a><span class="fu">### Downloadable planet spectral-file sets</span></span>
-<span id="cb4-73"><a href="#cb4-73" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-74"><a href="#cb4-74" aria-hidden="true" tabindex="-1"></a>Larger planetary spectral-file sets are hosted as <span class="in">`.xz`</span>-compressed assets on the</span>
-<span id="cb4-75"><a href="#cb4-75" aria-hidden="true" tabindex="-1"></a><span class="in">`socrates-spectra-v1`</span> GitHub release of <span class="in">`CliMT/climt`</span> and fetched on demand on</span>
-<span id="cb4-76"><a href="#cb4-76" aria-hidden="true" tabindex="-1"></a>first use:</span>
-<span id="cb4-77"><a href="#cb4-77" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-78"><a href="#cb4-78" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Planet / Regime <span class="pp">|</span> Longwave set <span class="pp">|</span> Shortwave set <span class="pp">|</span> Companion McICA <span class="pp">|</span></span>
-<span id="cb4-79"><a href="#cb4-79" aria-hidden="true" tabindex="-1"></a><span class="pp">|---|---|---|---|</span></span>
-<span id="cb4-80"><a href="#cb4-80" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> TRAPPIST-1e Hab1 <span class="pp">|</span> <span class="in">`sp_lw_17_trappist1e`</span> <span class="pp">|</span> <span class="in">`sp_sw_42_trappist1e`</span> <span class="pp">|</span> — <span class="pp">|</span></span>
-<span id="cb4-81"><a href="#cb4-81" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> TRAPPIST-1e Hab2 <span class="pp">|</span> <span class="in">`sp_lw_17_dsa_mars`</span> <span class="pp">|</span> <span class="in">`sp_sw_42_dsa_mars_trappist1`</span> <span class="pp">|</span> — <span class="pp">|</span></span>
-<span id="cb4-82"><a href="#cb4-82" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Sun-lit Mars (with SO₂) <span class="pp">|</span> <span class="in">`sp_lw_17_dsa_mars_so2`</span> <span class="pp">|</span> <span class="in">`sp_sw_42_dsa_mars_sun_so2`</span> <span class="pp">|</span> <span class="in">`mcica_data_mars_dsa`</span> <span class="pp">|</span></span>
-<span id="cb4-83"><a href="#cb4-83" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-84"><a href="#cb4-84" aria-hidden="true" tabindex="-1"></a>Each set downloads both the base spectral file and its <span class="in">`_k`</span> k-distribution</span>
-<span id="cb4-85"><a href="#cb4-85" aria-hidden="true" tabindex="-1"></a>companion (plus <span class="in">`mcica_data_mars_dsa`</span> for the sun-lit Mars sets), verifies the</span>
-<span id="cb4-86"><a href="#cb4-86" aria-hidden="true" tabindex="-1"></a>decompressed bytes against a pinned SHA-256 checksum, and caches them locally in</span>
-<span id="cb4-87"><a href="#cb4-87" aria-hidden="true" tabindex="-1"></a>the first defined location:</span>
-<span id="cb4-88"><a href="#cb4-88" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-89"><a href="#cb4-89" aria-hidden="true" tabindex="-1"></a><span class="ss">1. </span><span class="in">`$CLIMT_SOCRATES_DATA_DIR`</span></span>
-<span id="cb4-90"><a href="#cb4-90" aria-hidden="true" tabindex="-1"></a><span class="ss">2. </span><span class="in">`$XDG_CACHE_HOME/climt/socrates`</span></span>
-<span id="cb4-91"><a href="#cb4-91" aria-hidden="true" tabindex="-1"></a><span class="ss">3. </span><span class="in">`~/.cache/climt/socrates`</span></span>
-<span id="cb4-92"><a href="#cb4-92" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-93"><a href="#cb4-93" aria-hidden="true" tabindex="-1"></a>Explicit paths passed to <span class="in">`spectral_file`</span> or <span class="in">`mcica_file`</span> (absolute paths or</span>
-<span id="cb4-94"><a href="#cb4-94" aria-hidden="true" tabindex="-1"></a>paths containing a directory separator) bypass the packaged data and release</span>
-<span id="cb4-95"><a href="#cb4-95" aria-hidden="true" tabindex="-1"></a>manifest. All resolved file paths must fit within SOCRATES's 254-byte UTF-8</span>
-<span id="cb4-96"><a href="#cb4-96" aria-hidden="true" tabindex="-1"></a>path limit (<span class="in">`MAX_PATH_BYTES = 254`</span>).</span>
-<span id="cb4-97"><a href="#cb4-97" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-98"><a href="#cb4-98" aria-hidden="true" tabindex="-1"></a><span class="fu">## Gas Policy and Units</span></span>
-<span id="cb4-99"><a href="#cb4-99" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-100"><a href="#cb4-100" aria-hidden="true" tabindex="-1"></a><span class="fu">### Gas selection (`trace_gases`)</span></span>
-<span id="cb4-101"><a href="#cb4-101" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-102"><a href="#cb4-102" aria-hidden="true" tabindex="-1"></a>SOCRATES RUNES indexes 66 gaseous absorbers (IDs 1–67 excluding <span class="in">`ip_air = 38`</span>).</span>
-<span id="cb4-103"><a href="#cb4-103" aria-hidden="true" tabindex="-1"></a><span class="in">`climt`</span> splits them into two groups:</span>
-<span id="cb4-104"><a href="#cb4-104" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-105"><a href="#cb4-105" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**11 state gases** — automatically required in <span class="in">`input_properties`</span> whenever</span>
-<span id="cb4-106"><a href="#cb4-106" aria-hidden="true" tabindex="-1"></a>  listed in the active spectral file: H₂O (<span class="in">`specific_humidity`</span>), CO₂, O₃, N₂O,</span>
-<span id="cb4-107"><a href="#cb4-107" aria-hidden="true" tabindex="-1"></a>  CH₄, O₂, N₂, CFC-11, CFC-12, CFC-22 (<span class="in">`hcfc22`</span> in RUNES,</span>
-<span id="cb4-108"><a href="#cb4-108" aria-hidden="true" tabindex="-1"></a>  <span class="in">`mole_fraction_of_cfc22_in_air`</span> in state), and Ar.</span>
-<span id="cb4-109"><a href="#cb4-109" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**All other absorbers** (e.g. <span class="in">`so2`</span>, <span class="in">`ocs`</span>, <span class="in">`cfc113`</span>, <span class="in">`hfc134a`</span>) — left at</span>
-<span id="cb4-110"><a href="#cb4-110" aria-hidden="true" tabindex="-1"></a>  zero unless requested via <span class="in">`trace_gases=("so2", ...)`</span>, which adds</span>
-<span id="cb4-111"><a href="#cb4-111" aria-hidden="true" tabindex="-1"></a>  <span class="in">`mole_fraction_of_&lt;name&gt;_in_air`</span> (<span class="in">`dimensionless`</span>, dims <span class="in">`["mid_levels", "*"]`</span>)</span>
-<span id="cb4-112"><a href="#cb4-112" aria-hidden="true" tabindex="-1"></a>  to <span class="in">`input_properties`</span> if the gas is present in the spectral file (a warning is</span>
-<span id="cb4-113"><a href="#cb4-113" aria-hidden="true" tabindex="-1"></a>  logged if a requested trace gas is absent from the spectral file). A gas that</span>
-<span id="cb4-114"><a href="#cb4-114" aria-hidden="true" tabindex="-1"></a>  climt's default state already holds keeps climt's name: <span class="in">`trace_gases=("h2",)`</span></span>
-<span id="cb4-115"><a href="#cb4-115" aria-hidden="true" tabindex="-1"></a>  reads <span class="in">`mole_fraction_of_hydrogen_in_air`</span>.</span>
-<span id="cb4-116"><a href="#cb4-116" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-117"><a href="#cb4-117" aria-hidden="true" tabindex="-1"></a><span class="fu">### Dry-air mole fraction to moist-air mass fraction</span></span>
-<span id="cb4-118"><a href="#cb4-118" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-119"><a href="#cb4-119" aria-hidden="true" tabindex="-1"></a>Following <span class="in">`climt`</span> and RRTMG conventions, gaseous state inputs (other than</span>
-<span id="cb4-120"><a href="#cb4-120" aria-hidden="true" tabindex="-1"></a><span class="in">`specific_humidity`</span>) are **dry-air mole fractions** (<span class="in">`dimensionless`</span>). Before</span>
-<span id="cb4-121"><a href="#cb4-121" aria-hidden="true" tabindex="-1"></a>calling SOCRATES (<span class="in">`l_mixing_ratio = .false.`</span>), <span class="in">`climt`</span> converts each gas $i$ to</span>
-<span id="cb4-122"><a href="#cb4-122" aria-hidden="true" tabindex="-1"></a>a **moist-air mass fraction** (kg gas / kg moist air):</span>
-<span id="cb4-123"><a href="#cb4-123" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-124"><a href="#cb4-124" aria-hidden="true" tabindex="-1"></a>$$</span>
-<span id="cb4-125"><a href="#cb4-125" aria-hidden="true" tabindex="-1"></a>w_i = x_i \, \frac{M_i}{M_{\text{dry}}} \, (1 - q)</span>
-<span id="cb4-126"><a href="#cb4-126" aria-hidden="true" tabindex="-1"></a>$$</span>
-<span id="cb4-127"><a href="#cb4-127" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-128"><a href="#cb4-128" aria-hidden="true" tabindex="-1"></a>where $q$ is <span class="in">`specific_humidity`</span> (kg H₂O / kg moist air), $M_i$ is the species</span>
-<span id="cb4-129"><a href="#cb4-129" aria-hidden="true" tabindex="-1"></a>molar mass from SOCRATES's <span class="in">`gas_list_pcf.F90`</span>, and $M_{\text{dry}}$ is</span>
-<span id="cb4-130"><a href="#cb4-130" aria-hidden="true" tabindex="-1"></a><span class="in">`molar_mass_of_dry_air`</span> (g mol⁻¹) from the registry (Earth's 28.970 g mol⁻¹</span>
-<span id="cb4-131"><a href="#cb4-131" aria-hidden="true" tabindex="-1"></a>unless a profile sets another). If any converted mass</span>
-<span id="cb4-132"><a href="#cb4-132" aria-hidden="true" tabindex="-1"></a>fraction exceeds <span class="in">`1.0`</span> — for instance, running a pure-CO₂ atmosphere while</span>
-<span id="cb4-133"><a href="#cb4-133" aria-hidden="true" tabindex="-1"></a>Earth's <span class="in">`molar_mass_of_dry_air`</span> is still active — <span class="in">`climt`</span> raises a <span class="in">`ValueError`</span></span>
-<span id="cb4-134"><a href="#cb4-134" aria-hidden="true" tabindex="-1"></a>instructing you to call <span class="in">`load_atmospheric_properties()`</span>.</span>
-<span id="cb4-135"><a href="#cb4-135" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-136"><a href="#cb4-136" aria-hidden="true" tabindex="-1"></a>::: {.callout-note}</span>
-<span id="cb4-137"><a href="#cb4-137" aria-hidden="true" tabindex="-1"></a><span class="fu">## Known SOCRATES limitation: fixed dry-air molar mass in continuum/broadening</span></span>
-<span id="cb4-138"><a href="#cb4-138" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-139"><a href="#cb4-139" aria-hidden="true" tabindex="-1"></a>While <span class="in">`climt`</span> converts gas inputs using the active profile's</span>
-<span id="cb4-140"><a href="#cb4-140" aria-hidden="true" tabindex="-1"></a><span class="in">`molar_mass_of_dry_air`</span>, SOCRATES itself internally hard-codes dry-air molar</span>
-<span id="cb4-141"><a href="#cb4-141" aria-hidden="true" tabindex="-1"></a>mass (<span class="in">`0.028966 kg mol^-1`</span> in <span class="in">`rad_ccf.F90`</span>) inside its self-broadening gas</span>
-<span id="cb4-142"><a href="#cb4-142" aria-hidden="true" tabindex="-1"></a>fraction and H₂O foreign-continuum routines.</span>
-<span id="cb4-143"><a href="#cb4-143" aria-hidden="true" tabindex="-1"></a>:::</span>
-<span id="cb4-144"><a href="#cb4-144" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-145"><a href="#cb4-145" aria-hidden="true" tabindex="-1"></a><span class="fu">## Cloud Conventions and Overlap</span></span>
-<span id="cb4-146"><a href="#cb4-146" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-147"><a href="#cb4-147" aria-hidden="true" tabindex="-1"></a>When <span class="in">`cloud_overlap_method != "clear_only"`</span>, <span class="in">`SocratesLongwave`</span> and</span>
-<span id="cb4-148"><a href="#cb4-148" aria-hidden="true" tabindex="-1"></a><span class="in">`SocratesShortwave`</span> accept the same **in-cloud** water path and micrometre</span>
-<span id="cb4-149"><a href="#cb4-149" aria-hidden="true" tabindex="-1"></a>particle-size inputs as <span class="in">`RRTMGLongwave`</span> and <span class="in">`RRTMGShortwave`</span>, and convert them</span>
-<span id="cb4-150"><a href="#cb4-150" aria-hidden="true" tabindex="-1"></a>internally to SOCRATES RUNES conventions (<span class="in">`ip_cloud_combine_ice_water`</span>, water</span>
-<span id="cb4-151"><a href="#cb4-151" aria-hidden="true" tabindex="-1"></a>type <span class="in">`5`</span>, ice type <span class="in">`8`</span> / scheme <span class="in">`12`</span>):</span>
-<span id="cb4-152"><a href="#cb4-152" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-153"><a href="#cb4-153" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**Water mixing ratios:** <span class="in">`climt`</span> in-cloud liquid and ice water paths</span>
-<span id="cb4-154"><a href="#cb4-154" aria-hidden="true" tabindex="-1"></a>  (<span class="in">`kg m^-2`</span>) are converted to **gridbox-mean** mass mixing ratios (<span class="in">`kg kg^-1`</span>)</span>
-<span id="cb4-155"><a href="#cb4-155" aria-hidden="true" tabindex="-1"></a>  via $\text{mmr} = c_f \cdot \text{WP} / m_{\text{layer}}$, where</span>
-<span id="cb4-156"><a href="#cb4-156" aria-hidden="true" tabindex="-1"></a>  $m_{\text{layer}} = |\Delta p| / g$.</span>
-<span id="cb4-157"><a href="#cb4-157" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**Phase-split cloud fractions:** SOCRATES treats mixed-phase layers as</span>
-<span id="cb4-158"><a href="#cb4-158" aria-hidden="true" tabindex="-1"></a>  separate liquid and ice sub-parts (<span class="in">`liq_frac`</span>, <span class="in">`ice_frac`</span>), splitting</span>
-<span id="cb4-159"><a href="#cb4-159" aria-hidden="true" tabindex="-1"></a>  <span class="in">`cloud_area_fraction_in_atmosphere_layer`</span> in proportion to liquid vs ice water</span>
-<span id="cb4-160"><a href="#cb4-160" aria-hidden="true" tabindex="-1"></a>  path (zero where both water paths vanish).</span>
-<span id="cb4-161"><a href="#cb4-161" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**Particle sizes (metres):**</span>
-<span id="cb4-162"><a href="#cb4-162" aria-hidden="true" tabindex="-1"></a><span class="ss">  - </span><span class="in">`cloud_water_droplet_radius`</span> ($\mu\text{m}$) $\rightarrow$ liquid droplet</span>
-<span id="cb4-163"><a href="#cb4-163" aria-hidden="true" tabindex="-1"></a>    effective radius in metres (<span class="in">`r_liq * 1e-6`</span>).</span>
-<span id="cb4-164"><a href="#cb4-164" aria-hidden="true" tabindex="-1"></a><span class="ss">  - </span><span class="in">`cloud_ice_particle_size`</span> follows RRTMG's default <span class="in">`ebert_curry_two`</span></span>
-<span id="cb4-165"><a href="#cb4-165" aria-hidden="true" tabindex="-1"></a>    effective radius $r_{\text{ec}}$ ($\mu\text{m}$), converted internally to</span>
-<span id="cb4-166"><a href="#cb4-166" aria-hidden="true" tabindex="-1"></a>    Fu (1996) generalised effective size $D_{\text{ge}} = 1.0315\,r_{\text{ec}}$</span>
-<span id="cb4-167"><a href="#cb4-167" aria-hidden="true" tabindex="-1"></a>    and then to SOCRATES type-8 / scheme-12 (<span class="in">`ip_ice_agg_de`</span> / <span class="in">`ip_ice_fu_phf`</span>)</span>
-<span id="cb4-168"><a href="#cb4-168" aria-hidden="true" tabindex="-1"></a>    effective dimension $D_e = \frac{9}{4\sqrt{3}}\,D_{\text{ge}} \approx</span>
-<span id="cb4-169"><a href="#cb4-169" aria-hidden="true" tabindex="-1"></a>    1.3399578\,r_{\text{ec}}$ in metres.</span>
-<span id="cb4-170"><a href="#cb4-170" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-171"><a href="#cb4-171" aria-hidden="true" tabindex="-1"></a><span class="fu">### Overlap methods</span></span>
-<span id="cb4-172"><a href="#cb4-172" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-173"><a href="#cb4-173" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`cloud_overlap_method`</span> <span class="pp">|</span> Behaviour <span class="pp">|</span></span>
-<span id="cb4-174"><a href="#cb4-174" aria-hidden="true" tabindex="-1"></a><span class="pp">|---|---|</span></span>
-<span id="cb4-175"><a href="#cb4-175" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`"clear_only"`</span> <span class="pp">|</span> Disables clouds (<span class="in">`CLOUD_OFF`</span>); omits cloud fields from <span class="in">`input_properties`</span>. <span class="pp">|</span></span>
-<span id="cb4-176"><a href="#cb4-176" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`"random"`</span> <span class="pp">|</span> Random vertical cloud overlap (<span class="in">`OVERLAP_RANDOM`</span>). <span class="pp">|</span></span>
-<span id="cb4-177"><a href="#cb4-177" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`"maximum_random"`</span> <span class="pp">|</span> Maximum-random vertical cloud overlap (<span class="in">`OVERLAP_MAX_RANDOM`</span>, default). <span class="pp">|</span></span>
-<span id="cb4-178"><a href="#cb4-178" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`"exponential_random"`</span> <span class="pp">|</span> Exponential-random vertical cloud overlap (<span class="in">`OVERLAP_EXPONENTIAL_RANDOM`</span>) using <span class="in">`cloud_vertical_decorr`</span> (Pa). <span class="pp">|</span></span>
-<span id="cb4-179"><a href="#cb4-179" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-180"><a href="#cb4-180" aria-hidden="true" tabindex="-1"></a><span class="fu">## Surface Boundary Conditions</span></span>
-<span id="cb4-181"><a href="#cb4-181" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-182"><a href="#cb4-182" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**Longwave (`SocratesLongwave`):** Accepts <span class="in">`surface_longwave_emissivity`</span></span>
-<span id="cb4-183"><a href="#cb4-183" aria-hidden="true" tabindex="-1"></a>  with shape <span class="in">`(num_longwave_bands, *)`</span> and passes <span class="in">`surface_albedo = 1 - emissivity`</span></span>
-<span id="cb4-184"><a href="#cb4-184" aria-hidden="true" tabindex="-1"></a>  to SOCRATES.</span>
-<span id="cb4-185"><a href="#cb4-185" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**Shortwave (`SocratesShortwave`):** Maps <span class="in">`climt`</span>'s visible and near-IR</span>
-<span id="cb4-186"><a href="#cb4-186" aria-hidden="true" tabindex="-1"></a>  direct/diffuse albedos onto each spectral band by comparing the band centre</span>
-<span id="cb4-187"><a href="#cb4-187" aria-hidden="true" tabindex="-1"></a>  $\frac{1}{2}(\lambda_{\text{short}} + \lambda_{\text{long}})$ against</span>
-<span id="cb4-188"><a href="#cb4-188" aria-hidden="true" tabindex="-1"></a>  $0.7\,\mu\text{m}$ (<span class="in">`&lt; 0.7 µm`</span> uses the visible shortwave albedo;</span>
-<span id="cb4-189"><a href="#cb4-189" aria-hidden="true" tabindex="-1"></a>  <span class="in">`&gt;= 0.7 µm`</span> uses the near-infrared albedo). Top-of-atmosphere solar flux is</span>
-<span id="cb4-190"><a href="#cb4-190" aria-hidden="true" tabindex="-1"></a>  <span class="in">`get_constant("stellar_irradiance", "W/m^2") * flux_adjustment_for_earth_sun_distance`</span>,</span>
-<span id="cb4-191"><a href="#cb4-191" aria-hidden="true" tabindex="-1"></a>  with $\cos(\text{zenith<span class="sc">\_</span>angle})$ clamped to <span class="in">`0.0`</span> when $\le 10^{-12}$.</span>
-<span id="cb4-192"><a href="#cb4-192" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-193"><a href="#cb4-193" aria-hidden="true" tabindex="-1"></a><span class="fu">## State</span></span>
-<span id="cb4-194"><a href="#cb4-194" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-195"><a href="#cb4-195" aria-hidden="true" tabindex="-1"></a><span class="fu">### Common inputs</span></span>
-<span id="cb4-196"><a href="#cb4-196" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-197"><a href="#cb4-197" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Quantity <span class="pp">|</span> Dims <span class="pp">|</span> Units <span class="pp">|</span> Notes <span class="pp">|</span></span>
-<span id="cb4-198"><a href="#cb4-198" aria-hidden="true" tabindex="-1"></a><span class="pp">|---|---|---|---|</span></span>
-<span id="cb4-199"><a href="#cb4-199" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`air_pressure`</span> <span class="pp">|</span> <span class="in">`["mid_levels", "*"]`</span> <span class="pp">|</span> <span class="in">`Pa`</span> <span class="pp">|</span> <span class="pp">|</span></span>
-<span id="cb4-200"><a href="#cb4-200" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`air_pressure_on_interface_levels`</span> <span class="pp">|</span> <span class="in">`["interface_levels", "*"]`</span> <span class="pp">|</span> <span class="in">`Pa`</span> <span class="pp">|</span> <span class="pp">|</span></span>
-<span id="cb4-201"><a href="#cb4-201" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`air_temperature`</span> <span class="pp">|</span> <span class="in">`["mid_levels", "*"]`</span> <span class="pp">|</span> <span class="in">`degK`</span> <span class="pp">|</span> <span class="pp">|</span></span>
-<span id="cb4-202"><a href="#cb4-202" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`surface_temperature`</span> <span class="pp">|</span> <span class="in">`["*"]`</span> <span class="pp">|</span> <span class="in">`degK`</span> <span class="pp">|</span> <span class="pp">|</span></span>
-<span id="cb4-203"><a href="#cb4-203" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`specific_humidity`</span> <span class="pp">|</span> <span class="in">`["mid_levels", "*"]`</span> <span class="pp">|</span> <span class="in">`kg/kg`</span> <span class="pp">|</span> Always required (also sets moist density). <span class="pp">|</span></span>
-<span id="cb4-204"><a href="#cb4-204" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Active state gases <span class="pp">|</span> <span class="in">`["mid_levels", "*"]`</span> <span class="pp">|</span> <span class="in">`dimensionless`</span> <span class="pp">|</span> Dry-air mole fraction; subset required depends on spectral file. <span class="pp">|</span></span>
-<span id="cb4-205"><a href="#cb4-205" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Requested <span class="in">`trace_gases`</span> <span class="pp">|</span> <span class="in">`["mid_levels", "*"]`</span> <span class="pp">|</span> <span class="in">`dimensionless`</span> <span class="pp">|</span> Added as <span class="in">`mole_fraction_of_&lt;name&gt;_in_air`</span> (<span class="in">`h2`</span>: <span class="in">`mole_fraction_of_hydrogen_in_air`</span>). <span class="pp">|</span></span>
-<span id="cb4-206"><a href="#cb4-206" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`cloud_area_fraction_in_atmosphere_layer`</span> <span class="pp">|</span> <span class="in">`["mid_levels", "*"]`</span> <span class="pp">|</span> <span class="in">`dimensionless`</span> <span class="pp">|</span> Omitted when <span class="in">`cloud_overlap_method="clear_only"`</span>. <span class="pp">|</span></span>
-<span id="cb4-207"><a href="#cb4-207" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`mass_content_of_cloud_liquid_water_in_atmosphere_layer`</span> <span class="pp">|</span> <span class="in">`["mid_levels", "*"]`</span> <span class="pp">|</span> <span class="in">`kg m^-2`</span> <span class="pp">|</span> In-cloud LWP; omitted for <span class="in">`"clear_only"`</span>. <span class="pp">|</span></span>
-<span id="cb4-208"><a href="#cb4-208" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`mass_content_of_cloud_ice_in_atmosphere_layer`</span> <span class="pp">|</span> <span class="in">`["mid_levels", "*"]`</span> <span class="pp">|</span> <span class="in">`kg m^-2`</span> <span class="pp">|</span> In-cloud IWP; omitted for <span class="in">`"clear_only"`</span>. <span class="pp">|</span></span>
-<span id="cb4-209"><a href="#cb4-209" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`cloud_water_droplet_radius`</span> <span class="pp">|</span> <span class="in">`["mid_levels", "*"]`</span> <span class="pp">|</span> <span class="in">`micrometer`</span> <span class="pp">|</span> Omitted for <span class="in">`"clear_only"`</span>. <span class="pp">|</span></span>
-<span id="cb4-210"><a href="#cb4-210" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`cloud_ice_particle_size`</span> <span class="pp">|</span> <span class="in">`["mid_levels", "*"]`</span> <span class="pp">|</span> <span class="in">`micrometer`</span> <span class="pp">|</span> Ebert–Curry radius; omitted for <span class="in">`"clear_only"`</span>. <span class="pp">|</span></span>
-<span id="cb4-211"><a href="#cb4-211" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-212"><a href="#cb4-212" aria-hidden="true" tabindex="-1"></a><span class="fu">### Component-specific inputs</span></span>
-<span id="cb4-213"><a href="#cb4-213" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-214"><a href="#cb4-214" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Component <span class="pp">|</span> Quantity <span class="pp">|</span> Dims <span class="pp">|</span> Units <span class="pp">|</span></span>
-<span id="cb4-215"><a href="#cb4-215" aria-hidden="true" tabindex="-1"></a><span class="pp">|---|---|---|---|</span></span>
-<span id="cb4-216"><a href="#cb4-216" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`SocratesLongwave`</span> <span class="pp">|</span> <span class="in">`surface_longwave_emissivity`</span> <span class="pp">|</span> <span class="in">`["num_longwave_bands", "*"]`</span> <span class="pp">|</span> <span class="in">`dimensionless`</span> <span class="pp">|</span></span>
-<span id="cb4-217"><a href="#cb4-217" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`SocratesShortwave`</span> <span class="pp">|</span> <span class="in">`solar_zenith_angle`</span> <span class="pp">|</span> <span class="in">`["*"]`</span> <span class="pp">|</span> <span class="in">`radians`</span> <span class="pp">|</span></span>
-<span id="cb4-218"><a href="#cb4-218" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`SocratesShortwave`</span> <span class="pp">|</span> <span class="in">`surface_albedo_for_direct_shortwave`</span> <span class="pp">|</span> <span class="in">`["*"]`</span> <span class="pp">|</span> <span class="in">`dimensionless`</span> <span class="pp">|</span></span>
-<span id="cb4-219"><a href="#cb4-219" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`SocratesShortwave`</span> <span class="pp">|</span> <span class="in">`surface_albedo_for_direct_near_infrared`</span> <span class="pp">|</span> <span class="in">`["*"]`</span> <span class="pp">|</span> <span class="in">`dimensionless`</span> <span class="pp">|</span></span>
-<span id="cb4-220"><a href="#cb4-220" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`SocratesShortwave`</span> <span class="pp">|</span> <span class="in">`surface_albedo_for_diffuse_near_infrared`</span> <span class="pp">|</span> <span class="in">`["*"]`</span> <span class="pp">|</span> <span class="in">`dimensionless`</span> <span class="pp">|</span></span>
-<span id="cb4-221"><a href="#cb4-221" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`SocratesShortwave`</span> <span class="pp">|</span> <span class="in">`surface_albedo_for_diffuse_shortwave`</span> <span class="pp">|</span> <span class="in">`["*"]`</span> <span class="pp">|</span> <span class="in">`dimensionless`</span> <span class="pp">|</span></span>
-<span id="cb4-222"><a href="#cb4-222" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`SocratesShortwave`</span> <span class="pp">|</span> <span class="in">`flux_adjustment_for_earth_sun_distance`</span> <span class="pp">|</span> <span class="in">`[]`</span> <span class="pp">|</span> <span class="in">`dimensionless`</span> <span class="pp">|</span></span>
-<span id="cb4-223"><a href="#cb4-223" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-224"><a href="#cb4-224" aria-hidden="true" tabindex="-1"></a><span class="fu">### Tendencies and diagnostics</span></span>
-<span id="cb4-225"><a href="#cb4-225" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-226"><a href="#cb4-226" aria-hidden="true" tabindex="-1"></a>Both components output the tendency <span class="in">`air_temperature`</span> (<span class="in">`["mid_levels", "*"]`</span>,</span>
-<span id="cb4-227"><a href="#cb4-227" aria-hidden="true" tabindex="-1"></a><span class="in">`degK s^-1`</span>) and the following diagnostics (replace <span class="in">`&lt;stream&gt;`</span> with <span class="in">`longwave`</span></span>
-<span id="cb4-228"><a href="#cb4-228" aria-hidden="true" tabindex="-1"></a>or <span class="in">`shortwave`</span>):</span>
-<span id="cb4-229"><a href="#cb4-229" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-230"><a href="#cb4-230" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Diagnostic <span class="pp">|</span> Dims <span class="pp">|</span> Units <span class="pp">|</span> Condition <span class="pp">|</span></span>
-<span id="cb4-231"><a href="#cb4-231" aria-hidden="true" tabindex="-1"></a><span class="pp">|---|---|---|---|</span></span>
-<span id="cb4-232"><a href="#cb4-232" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`upwelling_&lt;stream&gt;_flux_in_air`</span> <span class="pp">|</span> <span class="in">`["interface_levels", "*"]`</span> <span class="pp">|</span> <span class="in">`W m^-2`</span> <span class="pp">|</span> Always <span class="pp">|</span></span>
-<span id="cb4-233"><a href="#cb4-233" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`downwelling_&lt;stream&gt;_flux_in_air`</span> <span class="pp">|</span> <span class="in">`["interface_levels", "*"]`</span> <span class="pp">|</span> <span class="in">`W m^-2`</span> <span class="pp">|</span> Always <span class="pp">|</span></span>
-<span id="cb4-234"><a href="#cb4-234" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`upwelling_&lt;stream&gt;_flux_in_air_assuming_clear_sky`</span> <span class="pp">|</span> <span class="in">`["interface_levels", "*"]`</span> <span class="pp">|</span> <span class="in">`W m^-2`</span> <span class="pp">|</span> Always <span class="pp">|</span></span>
-<span id="cb4-235"><a href="#cb4-235" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`downwelling_&lt;stream&gt;_flux_in_air_assuming_clear_sky`</span> <span class="pp">|</span> <span class="in">`["interface_levels", "*"]`</span> <span class="pp">|</span> <span class="in">`W m^-2`</span> <span class="pp">|</span> Always <span class="pp">|</span></span>
-<span id="cb4-236"><a href="#cb4-236" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`air_temperature_tendency_from_&lt;stream&gt;`</span> <span class="pp">|</span> <span class="in">`["mid_levels", "*"]`</span> <span class="pp">|</span> <span class="in">`degK day^-1`</span> <span class="pp">|</span> Always <span class="pp">|</span></span>
-<span id="cb4-237"><a href="#cb4-237" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`air_temperature_tendency_from_&lt;stream&gt;_assuming_clear_sky`</span> <span class="pp">|</span> <span class="in">`["mid_levels", "*"]`</span> <span class="pp">|</span> <span class="in">`degK day^-1`</span> <span class="pp">|</span> Always <span class="pp">|</span></span>
-<span id="cb4-238"><a href="#cb4-238" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`upwelling_&lt;stream&gt;_flux_in_air_per_band`</span> <span class="pp">|</span> <span class="in">`["interface_levels", "*", "num_&lt;stream&gt;_bands"]`</span> <span class="pp">|</span> <span class="in">`W m^-2`</span> <span class="pp">|</span> <span class="in">`band_fluxes=True`</span> <span class="pp">|</span></span>
-<span id="cb4-239"><a href="#cb4-239" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`downwelling_&lt;stream&gt;_flux_in_air_per_band`</span> <span class="pp">|</span> <span class="in">`["interface_levels", "*", "num_&lt;stream&gt;_bands"]`</span> <span class="pp">|</span> <span class="in">`W m^-2`</span> <span class="pp">|</span> <span class="in">`band_fluxes=True`</span> <span class="pp">|</span></span>
-<span id="cb4-240"><a href="#cb4-240" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-241"><a href="#cb4-241" aria-hidden="true" tabindex="-1"></a><span class="fu">## Example</span></span>
-<span id="cb4-242"><a href="#cb4-242" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-243"><a href="#cb4-243" aria-hidden="true" tabindex="-1"></a><span class="in">```python</span></span>
-<span id="cb4-244"><a href="#cb4-244" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> climt</span>
-<span id="cb4-245"><a href="#cb4-245" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-246"><a href="#cb4-246" aria-hidden="true" tabindex="-1"></a><span class="co"># Default Earth ga9 spectral files (9 LW bands, 6 SW bands)</span></span>
-<span id="cb4-247"><a href="#cb4-247" aria-hidden="true" tabindex="-1"></a>rad_lw <span class="op">=</span> climt.SocratesLongwave(cloud_overlap_method<span class="op">=</span><span class="st">"maximum_random"</span>, mcica<span class="op">=</span><span class="va">False</span>)</span>
-<span id="cb4-248"><a href="#cb4-248" aria-hidden="true" tabindex="-1"></a>rad_sw <span class="op">=</span> climt.SocratesShortwave(cloud_overlap_method<span class="op">=</span><span class="st">"maximum_random"</span>, mcica<span class="op">=</span><span class="va">False</span>)</span>
-<span id="cb4-249"><a href="#cb4-249" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-250"><a href="#cb4-250" aria-hidden="true" tabindex="-1"></a>grid <span class="op">=</span> climt.get_grid(nx<span class="op">=</span><span class="dv">1</span>, ny<span class="op">=</span><span class="dv">1</span>, nz<span class="op">=</span><span class="dv">30</span>)</span>
-<span id="cb4-251"><a href="#cb4-251" aria-hidden="true" tabindex="-1"></a>state <span class="op">=</span> climt.get_default_state([rad_lw, rad_sw], grid_state<span class="op">=</span>grid)</span>
-<span id="cb4-252"><a href="#cb4-252" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-253"><a href="#cb4-253" aria-hidden="true" tabindex="-1"></a>lw_tend, lw_diag <span class="op">=</span> rad_lw(state)</span>
-<span id="cb4-254"><a href="#cb4-254" aria-hidden="true" tabindex="-1"></a>sw_tend, sw_diag <span class="op">=</span> rad_sw(state)</span>
-<span id="cb4-255"><a href="#cb4-255" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
-<span id="cb4-256"><a href="#cb4-256" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-257"><a href="#cb4-257" aria-hidden="true" tabindex="-1"></a>For a planetary atmosphere with an optional trace absorber:</span>
-<span id="cb4-258"><a href="#cb4-258" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-259"><a href="#cb4-259" aria-hidden="true" tabindex="-1"></a><span class="in">```python</span></span>
-<span id="cb4-260"><a href="#cb4-260" aria-hidden="true" tabindex="-1"></a>climt.load_atmospheric_properties(<span class="st">"mars"</span>)</span>
-<span id="cb4-261"><a href="#cb4-261" aria-hidden="true" tabindex="-1"></a><span class="cf">try</span>:</span>
-<span id="cb4-262"><a href="#cb4-262" aria-hidden="true" tabindex="-1"></a>    mars_lw <span class="op">=</span> climt.SocratesLongwave(</span>
-<span id="cb4-263"><a href="#cb4-263" aria-hidden="true" tabindex="-1"></a>        spectral_file<span class="op">=</span><span class="st">"sp_lw_17_dsa_mars_so2"</span>,</span>
-<span id="cb4-264"><a href="#cb4-264" aria-hidden="true" tabindex="-1"></a>        trace_gases<span class="op">=</span>(<span class="st">"so2"</span>,),</span>
-<span id="cb4-265"><a href="#cb4-265" aria-hidden="true" tabindex="-1"></a>        cloud_overlap_method<span class="op">=</span><span class="st">"clear_only"</span>,</span>
-<span id="cb4-266"><a href="#cb4-266" aria-hidden="true" tabindex="-1"></a>    )</span>
-<span id="cb4-267"><a href="#cb4-267" aria-hidden="true" tabindex="-1"></a>    mars_sw <span class="op">=</span> climt.SocratesShortwave(</span>
-<span id="cb4-268"><a href="#cb4-268" aria-hidden="true" tabindex="-1"></a>        spectral_file<span class="op">=</span><span class="st">"sp_sw_42_dsa_mars_sun_so2"</span>,</span>
-<span id="cb4-269"><a href="#cb4-269" aria-hidden="true" tabindex="-1"></a>        trace_gases<span class="op">=</span>(<span class="st">"so2"</span>,),</span>
-<span id="cb4-270"><a href="#cb4-270" aria-hidden="true" tabindex="-1"></a>        cloud_overlap_method<span class="op">=</span><span class="st">"clear_only"</span>,</span>
-<span id="cb4-271"><a href="#cb4-271" aria-hidden="true" tabindex="-1"></a>    )</span>
-<span id="cb4-272"><a href="#cb4-272" aria-hidden="true" tabindex="-1"></a><span class="cf">finally</span>:</span>
-<span id="cb4-273"><a href="#cb4-273" aria-hidden="true" tabindex="-1"></a>    climt.reset_atmospheric_properties()</span>
-<span id="cb4-274"><a href="#cb4-274" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
-<span id="cb4-275"><a href="#cb4-275" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-276"><a href="#cb4-276" aria-hidden="true" tabindex="-1"></a><span class="fu">## Source and Credits</span></span>
-<span id="cb4-277"><a href="#cb4-277" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-278"><a href="#cb4-278" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>Python components: <span class="co">[</span><span class="ot">`climt/_components/socrates/`</span><span class="co">](https://github.com/CliMT/climt/tree/develop/climt/_components/socrates)</span></span>
-<span id="cb4-279"><a href="#cb4-279" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>Fortran RUNES subset and CFFI extension: <span class="co">[</span><span class="ot">`fortran/_lib/socrates/`</span><span class="co">](https://github.com/CliMT/climt/tree/develop/fortran/_lib/socrates)</span></span>
-<span id="cb4-280"><a href="#cb4-280" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>Credits: The <span class="in">`climt`</span> SOCRATES 25.11 CFFI port builds on Giridharan Sankar's</span>
-<span id="cb4-281"><a href="#cb4-281" aria-hidden="true" tabindex="-1"></a>  original SOCRATES wrapper for <span class="in">`climt`</span> (commits <span class="in">`1a26803f`</span>, <span class="in">`f4675149`</span>, and</span>
-<span id="cb4-282"><a href="#cb4-282" aria-hidden="true" tabindex="-1"></a>  <span class="in">`c7ab54d6`</span>).</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb5" data-shortcodes="false"><pre class="sourceCode markdown code-with-copy"><code class="sourceCode markdown"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="co">---</span></span>
+<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a><span class="an">title:</span><span class="co"> "SOCRATES radiation"</span></span>
+<span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a><span class="co">---</span></span>
+<span id="cb5-4"><a href="#cb5-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-5"><a href="#cb5-5" aria-hidden="true" tabindex="-1"></a><span class="fu">## Introduction</span></span>
+<span id="cb5-6"><a href="#cb5-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-7"><a href="#cb5-7" aria-hidden="true" tabindex="-1"></a><span class="in">`SocratesLongwave`</span> and <span class="in">`SocratesShortwave`</span> (in <span class="in">`climt._components.socrates`</span>,</span>
+<span id="cb5-8"><a href="#cb5-8" aria-hidden="true" tabindex="-1"></a>re-exported as <span class="in">`climt.SocratesLongwave`</span> and <span class="in">`climt.SocratesShortwave`</span>) wrap</span>
+<span id="cb5-9"><a href="#cb5-9" aria-hidden="true" tabindex="-1"></a>the Met Office **SOCRATES 25.11** two-stream correlated-$k$ radiative transfer</span>
+<span id="cb5-10"><a href="#cb5-10" aria-hidden="true" tabindex="-1"></a>code (via the RUNES interface in <span class="in">`climt-fortran`</span>'s <span class="in">`_socrates`</span> CFFI extension).</span>
+<span id="cb5-11"><a href="#cb5-11" aria-hidden="true" tabindex="-1"></a>Unlike RRTMG's fixed Earth-tuned band tables, SOCRATES reads external spectral</span>
+<span id="cb5-12"><a href="#cb5-12" aria-hidden="true" tabindex="-1"></a>files at construction time, allowing the same components to model Earth (<span class="in">`ga9`</span>),</span>
+<span id="cb5-13"><a href="#cb5-13" aria-hidden="true" tabindex="-1"></a>Earth-like exoplanets, and Mars-like CO₂ atmospheres with optional trace gases</span>
+<span id="cb5-14"><a href="#cb5-14" aria-hidden="true" tabindex="-1"></a>such as SO₂.</span>
+<span id="cb5-15"><a href="#cb5-15" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-16"><a href="#cb5-16" aria-hidden="true" tabindex="-1"></a>Both components are <span class="in">`TendencyComponent`</span> subclasses compatible with <span class="in">`sympl`</span></span>
+<span id="cb5-17"><a href="#cb5-17" aria-hidden="true" tabindex="-1"></a>steppers, <span class="in">`climt.build_column_model`</span>, and <span class="in">`climt.Scenarios`</span> (including</span>
+<span id="cb5-18"><a href="#cb5-18" aria-hidden="true" tabindex="-1"></a><span class="in">`SocratesShortwave.grouped_parameters = {"stellar_irradiance": "_solar_const"}`</span>).</span>
+<span id="cb5-19"><a href="#cb5-19" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-20"><a href="#cb5-20" aria-hidden="true" tabindex="-1"></a><span class="fu">## Constructors</span></span>
+<span id="cb5-21"><a href="#cb5-21" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-22"><a href="#cb5-22" aria-hidden="true" tabindex="-1"></a><span class="in">```python</span></span>
+<span id="cb5-23"><a href="#cb5-23" aria-hidden="true" tabindex="-1"></a>climt.SocratesLongwave(</span>
+<span id="cb5-24"><a href="#cb5-24" aria-hidden="true" tabindex="-1"></a>    spectral_file<span class="op">=</span><span class="st">"sp_lw_ga9"</span>,</span>
+<span id="cb5-25"><a href="#cb5-25" aria-hidden="true" tabindex="-1"></a>    mcica_file<span class="op">=</span><span class="va">None</span>,</span>
+<span id="cb5-26"><a href="#cb5-26" aria-hidden="true" tabindex="-1"></a>    cloud_overlap_method<span class="op">=</span><span class="st">"maximum_random"</span>,</span>
+<span id="cb5-27"><a href="#cb5-27" aria-hidden="true" tabindex="-1"></a>    mcica<span class="op">=</span><span class="va">False</span>,</span>
+<span id="cb5-28"><a href="#cb5-28" aria-hidden="true" tabindex="-1"></a>    seed<span class="op">=</span><span class="va">None</span>,</span>
+<span id="cb5-29"><a href="#cb5-29" aria-hidden="true" tabindex="-1"></a>    trace_gases<span class="op">=</span>(),</span>
+<span id="cb5-30"><a href="#cb5-30" aria-hidden="true" tabindex="-1"></a>    band_fluxes<span class="op">=</span><span class="va">False</span>,</span>
+<span id="cb5-31"><a href="#cb5-31" aria-hidden="true" tabindex="-1"></a>    cloud_vertical_decorr<span class="op">=</span><span class="fl">20000.0</span>,</span>
+<span id="cb5-32"><a href="#cb5-32" aria-hidden="true" tabindex="-1"></a>    <span class="op">**</span>kwargs,</span>
+<span id="cb5-33"><a href="#cb5-33" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb5-34"><a href="#cb5-34" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-35"><a href="#cb5-35" aria-hidden="true" tabindex="-1"></a>climt.SocratesShortwave(</span>
+<span id="cb5-36"><a href="#cb5-36" aria-hidden="true" tabindex="-1"></a>    spectral_file<span class="op">=</span><span class="st">"sp_sw_ga9"</span>,</span>
+<span id="cb5-37"><a href="#cb5-37" aria-hidden="true" tabindex="-1"></a>    mcica_file<span class="op">=</span><span class="va">None</span>,</span>
+<span id="cb5-38"><a href="#cb5-38" aria-hidden="true" tabindex="-1"></a>    cloud_overlap_method<span class="op">=</span><span class="st">"maximum_random"</span>,</span>
+<span id="cb5-39"><a href="#cb5-39" aria-hidden="true" tabindex="-1"></a>    mcica<span class="op">=</span><span class="va">False</span>,</span>
+<span id="cb5-40"><a href="#cb5-40" aria-hidden="true" tabindex="-1"></a>    seed<span class="op">=</span><span class="va">None</span>,</span>
+<span id="cb5-41"><a href="#cb5-41" aria-hidden="true" tabindex="-1"></a>    trace_gases<span class="op">=</span>(),</span>
+<span id="cb5-42"><a href="#cb5-42" aria-hidden="true" tabindex="-1"></a>    band_fluxes<span class="op">=</span><span class="va">False</span>,</span>
+<span id="cb5-43"><a href="#cb5-43" aria-hidden="true" tabindex="-1"></a>    cloud_vertical_decorr<span class="op">=</span><span class="fl">20000.0</span>,</span>
+<span id="cb5-44"><a href="#cb5-44" aria-hidden="true" tabindex="-1"></a>    <span class="op">**</span>kwargs,</span>
+<span id="cb5-45"><a href="#cb5-45" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb5-46"><a href="#cb5-46" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb5-47"><a href="#cb5-47" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-48"><a href="#cb5-48" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Parameter <span class="pp">|</span> Default (LW / SW) <span class="pp">|</span> Description <span class="pp">|</span></span>
+<span id="cb5-49"><a href="#cb5-49" aria-hidden="true" tabindex="-1"></a><span class="pp">|---|---|---|</span></span>
+<span id="cb5-50"><a href="#cb5-50" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`spectral_file`</span> <span class="pp">|</span> <span class="in">`"sp_lw_ga9"`</span> / <span class="in">`"sp_sw_ga9"`</span> <span class="pp">|</span> Packaged spectral-file name, downloadable planet set name, or filesystem path (companion <span class="in">`&lt;name&gt;_k`</span> file must sit alongside it). <span class="pp">|</span></span>
+<span id="cb5-51"><a href="#cb5-51" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`mcica_file`</span> <span class="pp">|</span> <span class="in">`None`</span> <span class="pp">|</span> McICA data file name or path. When <span class="in">`None`</span>, resolved automatically from <span class="in">`spectral_file`</span> where a default exists (<span class="in">`sp_lw_ga9`</span>, <span class="in">`sp_sw_ga9`</span>, <span class="in">`sp_lw_17_dsa_mars_so2`</span>, <span class="in">`sp_sw_42_dsa_mars_sun_so2`</span>). Required when <span class="in">`mcica=True`</span> for spectral files without a default. <span class="pp">|</span></span>
+<span id="cb5-52"><a href="#cb5-52" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`cloud_overlap_method`</span> <span class="pp">|</span> <span class="in">`"maximum_random"`</span> <span class="pp">|</span> One of <span class="in">`"clear_only"`</span>, <span class="in">`"random"`</span>, <span class="in">`"maximum_random"`</span>, <span class="in">`"exponential_random"`</span>. <span class="in">`"clear_only"`</span> disables clouds (<span class="in">`CLOUD_OFF`</span>) and omits cloud inputs from <span class="in">`input_properties`</span>. <span class="pp">|</span></span>
+<span id="cb5-53"><a href="#cb5-53" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`mcica`</span> <span class="pp">|</span> <span class="in">`False`</span> <span class="pp">|</span> Use McICA sub-column cloud sampling (<span class="in">`INHOM_MCICA`</span>) instead of homogeneous layer cloud overlap (<span class="in">`INHOM_HOMOGENEOUS`</span>). <span class="pp">|</span></span>
+<span id="cb5-54"><a href="#cb5-54" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`seed`</span> <span class="pp">|</span> <span class="in">`None`</span> <span class="pp">|</span> Integer seed with <span class="in">`-2**31 &lt; seed &lt; 2**31`</span> for deterministic McICA sampling, or <span class="in">`None`</span> to draw a fresh random <span class="in">`int32`</span> seed per column on each call. <span class="pp">|</span></span>
+<span id="cb5-55"><a href="#cb5-55" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`trace_gases`</span> <span class="pp">|</span> <span class="in">`()`</span> <span class="pp">|</span> Iterable of RUNES gas names (e.g. <span class="in">`("so2",)`</span>) for optional non-state absorbers present in the spectral file. <span class="pp">|</span></span>
+<span id="cb5-56"><a href="#cb5-56" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`band_fluxes`</span> <span class="pp">|</span> <span class="in">`False`</span> <span class="pp">|</span> When <span class="in">`True`</span>, emit per-band upwelling and downwelling flux diagnostics. <span class="pp">|</span></span>
+<span id="cb5-57"><a href="#cb5-57" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`cloud_vertical_decorr`</span> <span class="pp">|</span> <span class="in">`20000.0`</span> <span class="pp">|</span> Vertical decorrelation pressure scale (Pa) used when <span class="in">`cloud_overlap_method="exponential_random"`</span> (must be <span class="in">`&gt; 0`</span>). <span class="pp">|</span></span>
+<span id="cb5-58"><a href="#cb5-58" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-59"><a href="#cb5-59" aria-hidden="true" tabindex="-1"></a>Both components expose <span class="in">`num_longwave_bands`</span> / <span class="in">`num_shortwave_bands`</span> (<span class="in">`int`</span></span>
+<span id="cb5-60"><a href="#cb5-60" aria-hidden="true" tabindex="-1"></a>properties) and update <span class="in">`climt`</span>'s global band-count metadata on construction.</span>
+<span id="cb5-61"><a href="#cb5-61" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-62"><a href="#cb5-62" aria-hidden="true" tabindex="-1"></a><span class="fu">## Spectral Files and Release-Asset Cache</span></span>
+<span id="cb5-63"><a href="#cb5-63" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-64"><a href="#cb5-64" aria-hidden="true" tabindex="-1"></a><span class="fu">### Packaged defaults</span></span>
+<span id="cb5-65"><a href="#cb5-65" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-66"><a href="#cb5-66" aria-hidden="true" tabindex="-1"></a>Default Earth spectral files are packaged directly under <span class="in">`climt/_data/socrates/`</span>:</span>
+<span id="cb5-67"><a href="#cb5-67" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-68"><a href="#cb5-68" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**Longwave:** <span class="in">`sp_lw_ga9`</span> (9 bands) and <span class="in">`sp_lw_ga9_k`</span></span>
+<span id="cb5-69"><a href="#cb5-69" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**Shortwave:** <span class="in">`sp_sw_ga9`</span> (6 bands) and <span class="in">`sp_sw_ga9_k`</span></span>
+<span id="cb5-70"><a href="#cb5-70" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**McICA:** <span class="in">`mcica_data`</span></span>
+<span id="cb5-71"><a href="#cb5-71" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-72"><a href="#cb5-72" aria-hidden="true" tabindex="-1"></a><span class="fu">### Downloadable planet spectral-file sets</span></span>
+<span id="cb5-73"><a href="#cb5-73" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-74"><a href="#cb5-74" aria-hidden="true" tabindex="-1"></a>Larger planetary spectral-file sets are hosted as <span class="in">`.xz`</span>-compressed assets on the</span>
+<span id="cb5-75"><a href="#cb5-75" aria-hidden="true" tabindex="-1"></a><span class="in">`socrates-spectra-v1`</span> GitHub release of <span class="in">`CliMT/climt`</span> and fetched on demand on</span>
+<span id="cb5-76"><a href="#cb5-76" aria-hidden="true" tabindex="-1"></a>first use:</span>
+<span id="cb5-77"><a href="#cb5-77" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-78"><a href="#cb5-78" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Planet / Regime <span class="pp">|</span> Longwave set <span class="pp">|</span> Shortwave set <span class="pp">|</span> Companion McICA <span class="pp">|</span></span>
+<span id="cb5-79"><a href="#cb5-79" aria-hidden="true" tabindex="-1"></a><span class="pp">|---|---|---|---|</span></span>
+<span id="cb5-80"><a href="#cb5-80" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> TRAPPIST-1e Hab1 <span class="pp">|</span> <span class="in">`sp_lw_17_trappist1e`</span> <span class="pp">|</span> <span class="in">`sp_sw_42_trappist1e`</span> <span class="pp">|</span> — <span class="pp">|</span></span>
+<span id="cb5-81"><a href="#cb5-81" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> TRAPPIST-1e Hab2 <span class="pp">|</span> <span class="in">`sp_lw_17_dsa_mars`</span> <span class="pp">|</span> <span class="in">`sp_sw_42_dsa_mars_trappist1`</span> <span class="pp">|</span> — <span class="pp">|</span></span>
+<span id="cb5-82"><a href="#cb5-82" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Sun-lit Mars (with SO₂) <span class="pp">|</span> <span class="in">`sp_lw_17_dsa_mars_so2`</span> <span class="pp">|</span> <span class="in">`sp_sw_42_dsa_mars_sun_so2`</span> <span class="pp">|</span> <span class="in">`mcica_data_mars_dsa`</span> <span class="pp">|</span></span>
+<span id="cb5-83"><a href="#cb5-83" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-84"><a href="#cb5-84" aria-hidden="true" tabindex="-1"></a>Each set downloads both the base spectral file and its <span class="in">`_k`</span> k-distribution</span>
+<span id="cb5-85"><a href="#cb5-85" aria-hidden="true" tabindex="-1"></a>companion (plus <span class="in">`mcica_data_mars_dsa`</span> for the sun-lit Mars sets), verifies the</span>
+<span id="cb5-86"><a href="#cb5-86" aria-hidden="true" tabindex="-1"></a>decompressed bytes against a pinned SHA-256 checksum, and caches them locally in</span>
+<span id="cb5-87"><a href="#cb5-87" aria-hidden="true" tabindex="-1"></a>the first defined location:</span>
+<span id="cb5-88"><a href="#cb5-88" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-89"><a href="#cb5-89" aria-hidden="true" tabindex="-1"></a><span class="ss">1. </span><span class="in">`$CLIMT_SOCRATES_DATA_DIR`</span></span>
+<span id="cb5-90"><a href="#cb5-90" aria-hidden="true" tabindex="-1"></a><span class="ss">2. </span><span class="in">`$XDG_CACHE_HOME/climt/socrates`</span></span>
+<span id="cb5-91"><a href="#cb5-91" aria-hidden="true" tabindex="-1"></a><span class="ss">3. </span><span class="in">`~/.cache/climt/socrates`</span></span>
+<span id="cb5-92"><a href="#cb5-92" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-93"><a href="#cb5-93" aria-hidden="true" tabindex="-1"></a>Explicit paths passed to <span class="in">`spectral_file`</span> or <span class="in">`mcica_file`</span> (absolute paths or</span>
+<span id="cb5-94"><a href="#cb5-94" aria-hidden="true" tabindex="-1"></a>paths containing a directory separator) bypass the packaged data and release</span>
+<span id="cb5-95"><a href="#cb5-95" aria-hidden="true" tabindex="-1"></a>manifest. All resolved file paths must fit within SOCRATES's 254-byte UTF-8</span>
+<span id="cb5-96"><a href="#cb5-96" aria-hidden="true" tabindex="-1"></a>path limit (<span class="in">`MAX_PATH_BYTES = 254`</span>).</span>
+<span id="cb5-97"><a href="#cb5-97" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-98"><a href="#cb5-98" aria-hidden="true" tabindex="-1"></a><span class="fu">### Spectral files you build yourself</span></span>
+<span id="cb5-99"><a href="#cb5-99" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-100"><a href="#cb5-100" aria-hidden="true" tabindex="-1"></a>To build your own spectral file from a recipe, see</span>
+<span id="cb5-101"><a href="#cb5-101" aria-hidden="true" tabindex="-1"></a><span class="co">[</span><span class="ot">Building CORK tables and SOCRATES spectral files</span><span class="co">](../radiative-transfer/table-generation.qmd)</span>.</span>
+<span id="cb5-102"><a href="#cb5-102" aria-hidden="true" tabindex="-1"></a>The builder writes to <span class="in">`./spectral_build/&lt;recipe stem&gt;/`</span>. Pass the path:</span>
+<span id="cb5-103"><a href="#cb5-103" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-104"><a href="#cb5-104" aria-hidden="true" tabindex="-1"></a><span class="in">```python</span></span>
+<span id="cb5-105"><a href="#cb5-105" aria-hidden="true" tabindex="-1"></a>lw <span class="op">=</span> climt.SocratesLongwave(spectral_file<span class="op">=</span><span class="st">"./spectral_build/&lt;stem&gt;/&lt;name&gt;"</span>)</span>
+<span id="cb5-106"><a href="#cb5-106" aria-hidden="true" tabindex="-1"></a>sw <span class="op">=</span> climt.SocratesShortwave(spectral_file<span class="op">=</span><span class="st">"./spectral_build/&lt;stem&gt;/&lt;name&gt;"</span>)</span>
+<span id="cb5-107"><a href="#cb5-107" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb5-108"><a href="#cb5-108" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-109"><a href="#cb5-109" aria-hidden="true" tabindex="-1"></a><span class="fu">## Gas Policy and Units</span></span>
+<span id="cb5-110"><a href="#cb5-110" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-111"><a href="#cb5-111" aria-hidden="true" tabindex="-1"></a><span class="fu">### Gas selection (`trace_gases`)</span></span>
+<span id="cb5-112"><a href="#cb5-112" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-113"><a href="#cb5-113" aria-hidden="true" tabindex="-1"></a>SOCRATES RUNES indexes 66 gaseous absorbers (IDs 1–67 excluding <span class="in">`ip_air = 38`</span>).</span>
+<span id="cb5-114"><a href="#cb5-114" aria-hidden="true" tabindex="-1"></a><span class="in">`climt`</span> splits them into two groups:</span>
+<span id="cb5-115"><a href="#cb5-115" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-116"><a href="#cb5-116" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**11 state gases** — automatically required in <span class="in">`input_properties`</span> whenever</span>
+<span id="cb5-117"><a href="#cb5-117" aria-hidden="true" tabindex="-1"></a>  listed in the active spectral file: H₂O (<span class="in">`specific_humidity`</span>), CO₂, O₃, N₂O,</span>
+<span id="cb5-118"><a href="#cb5-118" aria-hidden="true" tabindex="-1"></a>  CH₄, O₂, N₂, CFC-11, CFC-12, CFC-22 (<span class="in">`hcfc22`</span> in RUNES,</span>
+<span id="cb5-119"><a href="#cb5-119" aria-hidden="true" tabindex="-1"></a>  <span class="in">`mole_fraction_of_cfc22_in_air`</span> in state), and Ar.</span>
+<span id="cb5-120"><a href="#cb5-120" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**All other absorbers** (e.g. <span class="in">`so2`</span>, <span class="in">`ocs`</span>, <span class="in">`cfc113`</span>, <span class="in">`hfc134a`</span>) — left at</span>
+<span id="cb5-121"><a href="#cb5-121" aria-hidden="true" tabindex="-1"></a>  zero unless requested via <span class="in">`trace_gases=("so2", ...)`</span>, which adds</span>
+<span id="cb5-122"><a href="#cb5-122" aria-hidden="true" tabindex="-1"></a>  <span class="in">`mole_fraction_of_&lt;name&gt;_in_air`</span> (<span class="in">`dimensionless`</span>, dims <span class="in">`["mid_levels", "*"]`</span>)</span>
+<span id="cb5-123"><a href="#cb5-123" aria-hidden="true" tabindex="-1"></a>  to <span class="in">`input_properties`</span> if the gas is present in the spectral file (a warning is</span>
+<span id="cb5-124"><a href="#cb5-124" aria-hidden="true" tabindex="-1"></a>  logged if a requested trace gas is absent from the spectral file). A gas that</span>
+<span id="cb5-125"><a href="#cb5-125" aria-hidden="true" tabindex="-1"></a>  climt's default state already holds keeps climt's name: <span class="in">`trace_gases=("h2",)`</span></span>
+<span id="cb5-126"><a href="#cb5-126" aria-hidden="true" tabindex="-1"></a>  reads <span class="in">`mole_fraction_of_hydrogen_in_air`</span>.</span>
+<span id="cb5-127"><a href="#cb5-127" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-128"><a href="#cb5-128" aria-hidden="true" tabindex="-1"></a><span class="fu">### Dry-air mole fraction to moist-air mass fraction</span></span>
+<span id="cb5-129"><a href="#cb5-129" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-130"><a href="#cb5-130" aria-hidden="true" tabindex="-1"></a>Following <span class="in">`climt`</span> and RRTMG conventions, gaseous state inputs (other than</span>
+<span id="cb5-131"><a href="#cb5-131" aria-hidden="true" tabindex="-1"></a><span class="in">`specific_humidity`</span>) are **dry-air mole fractions** (<span class="in">`dimensionless`</span>). Before</span>
+<span id="cb5-132"><a href="#cb5-132" aria-hidden="true" tabindex="-1"></a>calling SOCRATES (<span class="in">`l_mixing_ratio = .false.`</span>), <span class="in">`climt`</span> converts each gas $i$ to</span>
+<span id="cb5-133"><a href="#cb5-133" aria-hidden="true" tabindex="-1"></a>a **moist-air mass fraction** (kg gas / kg moist air):</span>
+<span id="cb5-134"><a href="#cb5-134" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-135"><a href="#cb5-135" aria-hidden="true" tabindex="-1"></a>$$</span>
+<span id="cb5-136"><a href="#cb5-136" aria-hidden="true" tabindex="-1"></a>w_i = x_i \, \frac{M_i}{M_{\text{dry}}} \, (1 - q)</span>
+<span id="cb5-137"><a href="#cb5-137" aria-hidden="true" tabindex="-1"></a>$$</span>
+<span id="cb5-138"><a href="#cb5-138" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-139"><a href="#cb5-139" aria-hidden="true" tabindex="-1"></a>where $q$ is <span class="in">`specific_humidity`</span> (kg H₂O / kg moist air), $M_i$ is the species</span>
+<span id="cb5-140"><a href="#cb5-140" aria-hidden="true" tabindex="-1"></a>molar mass from SOCRATES's <span class="in">`gas_list_pcf.F90`</span>, and $M_{\text{dry}}$ is</span>
+<span id="cb5-141"><a href="#cb5-141" aria-hidden="true" tabindex="-1"></a><span class="in">`molar_mass_of_dry_air`</span> (g mol⁻¹) from the registry (Earth's 28.970 g mol⁻¹</span>
+<span id="cb5-142"><a href="#cb5-142" aria-hidden="true" tabindex="-1"></a>unless a profile sets another). If any converted mass</span>
+<span id="cb5-143"><a href="#cb5-143" aria-hidden="true" tabindex="-1"></a>fraction exceeds <span class="in">`1.0`</span> — for instance, running a pure-CO₂ atmosphere while</span>
+<span id="cb5-144"><a href="#cb5-144" aria-hidden="true" tabindex="-1"></a>Earth's <span class="in">`molar_mass_of_dry_air`</span> is still active — <span class="in">`climt`</span> raises a <span class="in">`ValueError`</span></span>
+<span id="cb5-145"><a href="#cb5-145" aria-hidden="true" tabindex="-1"></a>instructing you to call <span class="in">`load_atmospheric_properties()`</span>.</span>
+<span id="cb5-146"><a href="#cb5-146" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-147"><a href="#cb5-147" aria-hidden="true" tabindex="-1"></a>::: {.callout-note}</span>
+<span id="cb5-148"><a href="#cb5-148" aria-hidden="true" tabindex="-1"></a><span class="fu">## Known SOCRATES limitation: fixed dry-air molar mass in continuum/broadening</span></span>
+<span id="cb5-149"><a href="#cb5-149" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-150"><a href="#cb5-150" aria-hidden="true" tabindex="-1"></a>While <span class="in">`climt`</span> converts gas inputs using the active profile's</span>
+<span id="cb5-151"><a href="#cb5-151" aria-hidden="true" tabindex="-1"></a><span class="in">`molar_mass_of_dry_air`</span>, SOCRATES itself internally hard-codes dry-air molar</span>
+<span id="cb5-152"><a href="#cb5-152" aria-hidden="true" tabindex="-1"></a>mass (<span class="in">`0.028966 kg mol^-1`</span> in <span class="in">`rad_ccf.F90`</span>) inside its self-broadening gas</span>
+<span id="cb5-153"><a href="#cb5-153" aria-hidden="true" tabindex="-1"></a>fraction and H₂O foreign-continuum routines.</span>
+<span id="cb5-154"><a href="#cb5-154" aria-hidden="true" tabindex="-1"></a>:::</span>
+<span id="cb5-155"><a href="#cb5-155" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-156"><a href="#cb5-156" aria-hidden="true" tabindex="-1"></a><span class="fu">## Cloud Conventions and Overlap</span></span>
+<span id="cb5-157"><a href="#cb5-157" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-158"><a href="#cb5-158" aria-hidden="true" tabindex="-1"></a>When <span class="in">`cloud_overlap_method != "clear_only"`</span>, <span class="in">`SocratesLongwave`</span> and</span>
+<span id="cb5-159"><a href="#cb5-159" aria-hidden="true" tabindex="-1"></a><span class="in">`SocratesShortwave`</span> accept the same **in-cloud** water path and micrometre</span>
+<span id="cb5-160"><a href="#cb5-160" aria-hidden="true" tabindex="-1"></a>particle-size inputs as <span class="in">`RRTMGLongwave`</span> and <span class="in">`RRTMGShortwave`</span>, and convert them</span>
+<span id="cb5-161"><a href="#cb5-161" aria-hidden="true" tabindex="-1"></a>internally to SOCRATES RUNES conventions (<span class="in">`ip_cloud_combine_ice_water`</span>, water</span>
+<span id="cb5-162"><a href="#cb5-162" aria-hidden="true" tabindex="-1"></a>type <span class="in">`5`</span>, ice type <span class="in">`8`</span> / scheme <span class="in">`12`</span>):</span>
+<span id="cb5-163"><a href="#cb5-163" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-164"><a href="#cb5-164" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**Water mixing ratios:** <span class="in">`climt`</span> in-cloud liquid and ice water paths</span>
+<span id="cb5-165"><a href="#cb5-165" aria-hidden="true" tabindex="-1"></a>  (<span class="in">`kg m^-2`</span>) are converted to **gridbox-mean** mass mixing ratios (<span class="in">`kg kg^-1`</span>)</span>
+<span id="cb5-166"><a href="#cb5-166" aria-hidden="true" tabindex="-1"></a>  via $\text{mmr} = c_f \cdot \text{WP} / m_{\text{layer}}$, where</span>
+<span id="cb5-167"><a href="#cb5-167" aria-hidden="true" tabindex="-1"></a>  $m_{\text{layer}} = |\Delta p| / g$.</span>
+<span id="cb5-168"><a href="#cb5-168" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**Phase-split cloud fractions:** SOCRATES treats mixed-phase layers as</span>
+<span id="cb5-169"><a href="#cb5-169" aria-hidden="true" tabindex="-1"></a>  separate liquid and ice sub-parts (<span class="in">`liq_frac`</span>, <span class="in">`ice_frac`</span>), splitting</span>
+<span id="cb5-170"><a href="#cb5-170" aria-hidden="true" tabindex="-1"></a>  <span class="in">`cloud_area_fraction_in_atmosphere_layer`</span> in proportion to liquid vs ice water</span>
+<span id="cb5-171"><a href="#cb5-171" aria-hidden="true" tabindex="-1"></a>  path (zero where both water paths vanish).</span>
+<span id="cb5-172"><a href="#cb5-172" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**Particle sizes (metres):**</span>
+<span id="cb5-173"><a href="#cb5-173" aria-hidden="true" tabindex="-1"></a><span class="ss">  - </span><span class="in">`cloud_water_droplet_radius`</span> ($\mu\text{m}$) $\rightarrow$ liquid droplet</span>
+<span id="cb5-174"><a href="#cb5-174" aria-hidden="true" tabindex="-1"></a>    effective radius in metres (<span class="in">`r_liq * 1e-6`</span>).</span>
+<span id="cb5-175"><a href="#cb5-175" aria-hidden="true" tabindex="-1"></a><span class="ss">  - </span><span class="in">`cloud_ice_particle_size`</span> follows RRTMG's default <span class="in">`ebert_curry_two`</span></span>
+<span id="cb5-176"><a href="#cb5-176" aria-hidden="true" tabindex="-1"></a>    effective radius $r_{\text{ec}}$ ($\mu\text{m}$), converted internally to</span>
+<span id="cb5-177"><a href="#cb5-177" aria-hidden="true" tabindex="-1"></a>    Fu (1996) generalised effective size $D_{\text{ge}} = 1.0315\,r_{\text{ec}}$</span>
+<span id="cb5-178"><a href="#cb5-178" aria-hidden="true" tabindex="-1"></a>    and then to SOCRATES type-8 / scheme-12 (<span class="in">`ip_ice_agg_de`</span> / <span class="in">`ip_ice_fu_phf`</span>)</span>
+<span id="cb5-179"><a href="#cb5-179" aria-hidden="true" tabindex="-1"></a>    effective dimension $D_e = \frac{9}{4\sqrt{3}}\,D_{\text{ge}} \approx</span>
+<span id="cb5-180"><a href="#cb5-180" aria-hidden="true" tabindex="-1"></a>    1.3399578\,r_{\text{ec}}$ in metres.</span>
+<span id="cb5-181"><a href="#cb5-181" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-182"><a href="#cb5-182" aria-hidden="true" tabindex="-1"></a><span class="fu">### Overlap methods</span></span>
+<span id="cb5-183"><a href="#cb5-183" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-184"><a href="#cb5-184" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`cloud_overlap_method`</span> <span class="pp">|</span> Behaviour <span class="pp">|</span></span>
+<span id="cb5-185"><a href="#cb5-185" aria-hidden="true" tabindex="-1"></a><span class="pp">|---|---|</span></span>
+<span id="cb5-186"><a href="#cb5-186" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`"clear_only"`</span> <span class="pp">|</span> Disables clouds (<span class="in">`CLOUD_OFF`</span>); omits cloud fields from <span class="in">`input_properties`</span>. <span class="pp">|</span></span>
+<span id="cb5-187"><a href="#cb5-187" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`"random"`</span> <span class="pp">|</span> Random vertical cloud overlap (<span class="in">`OVERLAP_RANDOM`</span>). <span class="pp">|</span></span>
+<span id="cb5-188"><a href="#cb5-188" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`"maximum_random"`</span> <span class="pp">|</span> Maximum-random vertical cloud overlap (<span class="in">`OVERLAP_MAX_RANDOM`</span>, default). <span class="pp">|</span></span>
+<span id="cb5-189"><a href="#cb5-189" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`"exponential_random"`</span> <span class="pp">|</span> Exponential-random vertical cloud overlap (<span class="in">`OVERLAP_EXPONENTIAL_RANDOM`</span>) using <span class="in">`cloud_vertical_decorr`</span> (Pa). <span class="pp">|</span></span>
+<span id="cb5-190"><a href="#cb5-190" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-191"><a href="#cb5-191" aria-hidden="true" tabindex="-1"></a><span class="fu">## Surface Boundary Conditions</span></span>
+<span id="cb5-192"><a href="#cb5-192" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-193"><a href="#cb5-193" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**Longwave (`SocratesLongwave`):** Accepts <span class="in">`surface_longwave_emissivity`</span></span>
+<span id="cb5-194"><a href="#cb5-194" aria-hidden="true" tabindex="-1"></a>  with shape <span class="in">`(num_longwave_bands, *)`</span> and passes <span class="in">`surface_albedo = 1 - emissivity`</span></span>
+<span id="cb5-195"><a href="#cb5-195" aria-hidden="true" tabindex="-1"></a>  to SOCRATES.</span>
+<span id="cb5-196"><a href="#cb5-196" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**Shortwave (`SocratesShortwave`):** Maps <span class="in">`climt`</span>'s visible and near-IR</span>
+<span id="cb5-197"><a href="#cb5-197" aria-hidden="true" tabindex="-1"></a>  direct/diffuse albedos onto each spectral band by comparing the band centre</span>
+<span id="cb5-198"><a href="#cb5-198" aria-hidden="true" tabindex="-1"></a>  $\frac{1}{2}(\lambda_{\text{short}} + \lambda_{\text{long}})$ against</span>
+<span id="cb5-199"><a href="#cb5-199" aria-hidden="true" tabindex="-1"></a>  $0.7\,\mu\text{m}$ (<span class="in">`&lt; 0.7 µm`</span> uses the visible shortwave albedo;</span>
+<span id="cb5-200"><a href="#cb5-200" aria-hidden="true" tabindex="-1"></a>  <span class="in">`&gt;= 0.7 µm`</span> uses the near-infrared albedo). Top-of-atmosphere solar flux is</span>
+<span id="cb5-201"><a href="#cb5-201" aria-hidden="true" tabindex="-1"></a>  <span class="in">`get_constant("stellar_irradiance", "W/m^2") * flux_adjustment_for_earth_sun_distance`</span>,</span>
+<span id="cb5-202"><a href="#cb5-202" aria-hidden="true" tabindex="-1"></a>  with $\cos(\text{zenith<span class="sc">\_</span>angle})$ clamped to <span class="in">`0.0`</span> when $\le 10^{-12}$.</span>
+<span id="cb5-203"><a href="#cb5-203" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-204"><a href="#cb5-204" aria-hidden="true" tabindex="-1"></a><span class="fu">## State</span></span>
+<span id="cb5-205"><a href="#cb5-205" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-206"><a href="#cb5-206" aria-hidden="true" tabindex="-1"></a><span class="fu">### Common inputs</span></span>
+<span id="cb5-207"><a href="#cb5-207" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-208"><a href="#cb5-208" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Quantity <span class="pp">|</span> Dims <span class="pp">|</span> Units <span class="pp">|</span> Notes <span class="pp">|</span></span>
+<span id="cb5-209"><a href="#cb5-209" aria-hidden="true" tabindex="-1"></a><span class="pp">|---|---|---|---|</span></span>
+<span id="cb5-210"><a href="#cb5-210" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`air_pressure`</span> <span class="pp">|</span> <span class="in">`["mid_levels", "*"]`</span> <span class="pp">|</span> <span class="in">`Pa`</span> <span class="pp">|</span> <span class="pp">|</span></span>
+<span id="cb5-211"><a href="#cb5-211" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`air_pressure_on_interface_levels`</span> <span class="pp">|</span> <span class="in">`["interface_levels", "*"]`</span> <span class="pp">|</span> <span class="in">`Pa`</span> <span class="pp">|</span> <span class="pp">|</span></span>
+<span id="cb5-212"><a href="#cb5-212" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`air_temperature`</span> <span class="pp">|</span> <span class="in">`["mid_levels", "*"]`</span> <span class="pp">|</span> <span class="in">`degK`</span> <span class="pp">|</span> <span class="pp">|</span></span>
+<span id="cb5-213"><a href="#cb5-213" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`surface_temperature`</span> <span class="pp">|</span> <span class="in">`["*"]`</span> <span class="pp">|</span> <span class="in">`degK`</span> <span class="pp">|</span> <span class="pp">|</span></span>
+<span id="cb5-214"><a href="#cb5-214" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`specific_humidity`</span> <span class="pp">|</span> <span class="in">`["mid_levels", "*"]`</span> <span class="pp">|</span> <span class="in">`kg/kg`</span> <span class="pp">|</span> Always required (also sets moist density). <span class="pp">|</span></span>
+<span id="cb5-215"><a href="#cb5-215" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Active state gases <span class="pp">|</span> <span class="in">`["mid_levels", "*"]`</span> <span class="pp">|</span> <span class="in">`dimensionless`</span> <span class="pp">|</span> Dry-air mole fraction; subset required depends on spectral file. <span class="pp">|</span></span>
+<span id="cb5-216"><a href="#cb5-216" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Requested <span class="in">`trace_gases`</span> <span class="pp">|</span> <span class="in">`["mid_levels", "*"]`</span> <span class="pp">|</span> <span class="in">`dimensionless`</span> <span class="pp">|</span> Added as <span class="in">`mole_fraction_of_&lt;name&gt;_in_air`</span> (<span class="in">`h2`</span>: <span class="in">`mole_fraction_of_hydrogen_in_air`</span>). <span class="pp">|</span></span>
+<span id="cb5-217"><a href="#cb5-217" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`cloud_area_fraction_in_atmosphere_layer`</span> <span class="pp">|</span> <span class="in">`["mid_levels", "*"]`</span> <span class="pp">|</span> <span class="in">`dimensionless`</span> <span class="pp">|</span> Omitted when <span class="in">`cloud_overlap_method="clear_only"`</span>. <span class="pp">|</span></span>
+<span id="cb5-218"><a href="#cb5-218" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`mass_content_of_cloud_liquid_water_in_atmosphere_layer`</span> <span class="pp">|</span> <span class="in">`["mid_levels", "*"]`</span> <span class="pp">|</span> <span class="in">`kg m^-2`</span> <span class="pp">|</span> In-cloud LWP; omitted for <span class="in">`"clear_only"`</span>. <span class="pp">|</span></span>
+<span id="cb5-219"><a href="#cb5-219" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`mass_content_of_cloud_ice_in_atmosphere_layer`</span> <span class="pp">|</span> <span class="in">`["mid_levels", "*"]`</span> <span class="pp">|</span> <span class="in">`kg m^-2`</span> <span class="pp">|</span> In-cloud IWP; omitted for <span class="in">`"clear_only"`</span>. <span class="pp">|</span></span>
+<span id="cb5-220"><a href="#cb5-220" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`cloud_water_droplet_radius`</span> <span class="pp">|</span> <span class="in">`["mid_levels", "*"]`</span> <span class="pp">|</span> <span class="in">`micrometer`</span> <span class="pp">|</span> Omitted for <span class="in">`"clear_only"`</span>. <span class="pp">|</span></span>
+<span id="cb5-221"><a href="#cb5-221" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`cloud_ice_particle_size`</span> <span class="pp">|</span> <span class="in">`["mid_levels", "*"]`</span> <span class="pp">|</span> <span class="in">`micrometer`</span> <span class="pp">|</span> Ebert–Curry radius; omitted for <span class="in">`"clear_only"`</span>. <span class="pp">|</span></span>
+<span id="cb5-222"><a href="#cb5-222" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-223"><a href="#cb5-223" aria-hidden="true" tabindex="-1"></a><span class="fu">### Component-specific inputs</span></span>
+<span id="cb5-224"><a href="#cb5-224" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-225"><a href="#cb5-225" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Component <span class="pp">|</span> Quantity <span class="pp">|</span> Dims <span class="pp">|</span> Units <span class="pp">|</span></span>
+<span id="cb5-226"><a href="#cb5-226" aria-hidden="true" tabindex="-1"></a><span class="pp">|---|---|---|---|</span></span>
+<span id="cb5-227"><a href="#cb5-227" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`SocratesLongwave`</span> <span class="pp">|</span> <span class="in">`surface_longwave_emissivity`</span> <span class="pp">|</span> <span class="in">`["num_longwave_bands", "*"]`</span> <span class="pp">|</span> <span class="in">`dimensionless`</span> <span class="pp">|</span></span>
+<span id="cb5-228"><a href="#cb5-228" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`SocratesShortwave`</span> <span class="pp">|</span> <span class="in">`solar_zenith_angle`</span> <span class="pp">|</span> <span class="in">`["*"]`</span> <span class="pp">|</span> <span class="in">`radians`</span> <span class="pp">|</span></span>
+<span id="cb5-229"><a href="#cb5-229" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`SocratesShortwave`</span> <span class="pp">|</span> <span class="in">`surface_albedo_for_direct_shortwave`</span> <span class="pp">|</span> <span class="in">`["*"]`</span> <span class="pp">|</span> <span class="in">`dimensionless`</span> <span class="pp">|</span></span>
+<span id="cb5-230"><a href="#cb5-230" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`SocratesShortwave`</span> <span class="pp">|</span> <span class="in">`surface_albedo_for_direct_near_infrared`</span> <span class="pp">|</span> <span class="in">`["*"]`</span> <span class="pp">|</span> <span class="in">`dimensionless`</span> <span class="pp">|</span></span>
+<span id="cb5-231"><a href="#cb5-231" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`SocratesShortwave`</span> <span class="pp">|</span> <span class="in">`surface_albedo_for_diffuse_near_infrared`</span> <span class="pp">|</span> <span class="in">`["*"]`</span> <span class="pp">|</span> <span class="in">`dimensionless`</span> <span class="pp">|</span></span>
+<span id="cb5-232"><a href="#cb5-232" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`SocratesShortwave`</span> <span class="pp">|</span> <span class="in">`surface_albedo_for_diffuse_shortwave`</span> <span class="pp">|</span> <span class="in">`["*"]`</span> <span class="pp">|</span> <span class="in">`dimensionless`</span> <span class="pp">|</span></span>
+<span id="cb5-233"><a href="#cb5-233" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`SocratesShortwave`</span> <span class="pp">|</span> <span class="in">`flux_adjustment_for_earth_sun_distance`</span> <span class="pp">|</span> <span class="in">`[]`</span> <span class="pp">|</span> <span class="in">`dimensionless`</span> <span class="pp">|</span></span>
+<span id="cb5-234"><a href="#cb5-234" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-235"><a href="#cb5-235" aria-hidden="true" tabindex="-1"></a><span class="fu">### Tendencies and diagnostics</span></span>
+<span id="cb5-236"><a href="#cb5-236" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-237"><a href="#cb5-237" aria-hidden="true" tabindex="-1"></a>Both components output the tendency <span class="in">`air_temperature`</span> (<span class="in">`["mid_levels", "*"]`</span>,</span>
+<span id="cb5-238"><a href="#cb5-238" aria-hidden="true" tabindex="-1"></a><span class="in">`degK s^-1`</span>) and the following diagnostics (replace <span class="in">`&lt;stream&gt;`</span> with <span class="in">`longwave`</span></span>
+<span id="cb5-239"><a href="#cb5-239" aria-hidden="true" tabindex="-1"></a>or <span class="in">`shortwave`</span>):</span>
+<span id="cb5-240"><a href="#cb5-240" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-241"><a href="#cb5-241" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Diagnostic <span class="pp">|</span> Dims <span class="pp">|</span> Units <span class="pp">|</span> Condition <span class="pp">|</span></span>
+<span id="cb5-242"><a href="#cb5-242" aria-hidden="true" tabindex="-1"></a><span class="pp">|---|---|---|---|</span></span>
+<span id="cb5-243"><a href="#cb5-243" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`upwelling_&lt;stream&gt;_flux_in_air`</span> <span class="pp">|</span> <span class="in">`["interface_levels", "*"]`</span> <span class="pp">|</span> <span class="in">`W m^-2`</span> <span class="pp">|</span> Always <span class="pp">|</span></span>
+<span id="cb5-244"><a href="#cb5-244" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`downwelling_&lt;stream&gt;_flux_in_air`</span> <span class="pp">|</span> <span class="in">`["interface_levels", "*"]`</span> <span class="pp">|</span> <span class="in">`W m^-2`</span> <span class="pp">|</span> Always <span class="pp">|</span></span>
+<span id="cb5-245"><a href="#cb5-245" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`upwelling_&lt;stream&gt;_flux_in_air_assuming_clear_sky`</span> <span class="pp">|</span> <span class="in">`["interface_levels", "*"]`</span> <span class="pp">|</span> <span class="in">`W m^-2`</span> <span class="pp">|</span> Always <span class="pp">|</span></span>
+<span id="cb5-246"><a href="#cb5-246" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`downwelling_&lt;stream&gt;_flux_in_air_assuming_clear_sky`</span> <span class="pp">|</span> <span class="in">`["interface_levels", "*"]`</span> <span class="pp">|</span> <span class="in">`W m^-2`</span> <span class="pp">|</span> Always <span class="pp">|</span></span>
+<span id="cb5-247"><a href="#cb5-247" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`air_temperature_tendency_from_&lt;stream&gt;`</span> <span class="pp">|</span> <span class="in">`["mid_levels", "*"]`</span> <span class="pp">|</span> <span class="in">`degK day^-1`</span> <span class="pp">|</span> Always <span class="pp">|</span></span>
+<span id="cb5-248"><a href="#cb5-248" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`air_temperature_tendency_from_&lt;stream&gt;_assuming_clear_sky`</span> <span class="pp">|</span> <span class="in">`["mid_levels", "*"]`</span> <span class="pp">|</span> <span class="in">`degK day^-1`</span> <span class="pp">|</span> Always <span class="pp">|</span></span>
+<span id="cb5-249"><a href="#cb5-249" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`upwelling_&lt;stream&gt;_flux_in_air_per_band`</span> <span class="pp">|</span> <span class="in">`["interface_levels", "*", "num_&lt;stream&gt;_bands"]`</span> <span class="pp">|</span> <span class="in">`W m^-2`</span> <span class="pp">|</span> <span class="in">`band_fluxes=True`</span> <span class="pp">|</span></span>
+<span id="cb5-250"><a href="#cb5-250" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`downwelling_&lt;stream&gt;_flux_in_air_per_band`</span> <span class="pp">|</span> <span class="in">`["interface_levels", "*", "num_&lt;stream&gt;_bands"]`</span> <span class="pp">|</span> <span class="in">`W m^-2`</span> <span class="pp">|</span> <span class="in">`band_fluxes=True`</span> <span class="pp">|</span></span>
+<span id="cb5-251"><a href="#cb5-251" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-252"><a href="#cb5-252" aria-hidden="true" tabindex="-1"></a><span class="fu">## Example</span></span>
+<span id="cb5-253"><a href="#cb5-253" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-254"><a href="#cb5-254" aria-hidden="true" tabindex="-1"></a><span class="in">```python</span></span>
+<span id="cb5-255"><a href="#cb5-255" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> climt</span>
+<span id="cb5-256"><a href="#cb5-256" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-257"><a href="#cb5-257" aria-hidden="true" tabindex="-1"></a><span class="co"># Default Earth ga9 spectral files (9 LW bands, 6 SW bands)</span></span>
+<span id="cb5-258"><a href="#cb5-258" aria-hidden="true" tabindex="-1"></a>rad_lw <span class="op">=</span> climt.SocratesLongwave(cloud_overlap_method<span class="op">=</span><span class="st">"maximum_random"</span>, mcica<span class="op">=</span><span class="va">False</span>)</span>
+<span id="cb5-259"><a href="#cb5-259" aria-hidden="true" tabindex="-1"></a>rad_sw <span class="op">=</span> climt.SocratesShortwave(cloud_overlap_method<span class="op">=</span><span class="st">"maximum_random"</span>, mcica<span class="op">=</span><span class="va">False</span>)</span>
+<span id="cb5-260"><a href="#cb5-260" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-261"><a href="#cb5-261" aria-hidden="true" tabindex="-1"></a>grid <span class="op">=</span> climt.get_grid(nx<span class="op">=</span><span class="dv">1</span>, ny<span class="op">=</span><span class="dv">1</span>, nz<span class="op">=</span><span class="dv">30</span>)</span>
+<span id="cb5-262"><a href="#cb5-262" aria-hidden="true" tabindex="-1"></a>state <span class="op">=</span> climt.get_default_state([rad_lw, rad_sw], grid_state<span class="op">=</span>grid)</span>
+<span id="cb5-263"><a href="#cb5-263" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-264"><a href="#cb5-264" aria-hidden="true" tabindex="-1"></a>lw_tend, lw_diag <span class="op">=</span> rad_lw(state)</span>
+<span id="cb5-265"><a href="#cb5-265" aria-hidden="true" tabindex="-1"></a>sw_tend, sw_diag <span class="op">=</span> rad_sw(state)</span>
+<span id="cb5-266"><a href="#cb5-266" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb5-267"><a href="#cb5-267" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-268"><a href="#cb5-268" aria-hidden="true" tabindex="-1"></a>For a planetary atmosphere with an optional trace absorber:</span>
+<span id="cb5-269"><a href="#cb5-269" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-270"><a href="#cb5-270" aria-hidden="true" tabindex="-1"></a><span class="in">```python</span></span>
+<span id="cb5-271"><a href="#cb5-271" aria-hidden="true" tabindex="-1"></a>climt.load_atmospheric_properties(<span class="st">"mars"</span>)</span>
+<span id="cb5-272"><a href="#cb5-272" aria-hidden="true" tabindex="-1"></a><span class="cf">try</span>:</span>
+<span id="cb5-273"><a href="#cb5-273" aria-hidden="true" tabindex="-1"></a>    mars_lw <span class="op">=</span> climt.SocratesLongwave(</span>
+<span id="cb5-274"><a href="#cb5-274" aria-hidden="true" tabindex="-1"></a>        spectral_file<span class="op">=</span><span class="st">"sp_lw_17_dsa_mars_so2"</span>,</span>
+<span id="cb5-275"><a href="#cb5-275" aria-hidden="true" tabindex="-1"></a>        trace_gases<span class="op">=</span>(<span class="st">"so2"</span>,),</span>
+<span id="cb5-276"><a href="#cb5-276" aria-hidden="true" tabindex="-1"></a>        cloud_overlap_method<span class="op">=</span><span class="st">"clear_only"</span>,</span>
+<span id="cb5-277"><a href="#cb5-277" aria-hidden="true" tabindex="-1"></a>    )</span>
+<span id="cb5-278"><a href="#cb5-278" aria-hidden="true" tabindex="-1"></a>    mars_sw <span class="op">=</span> climt.SocratesShortwave(</span>
+<span id="cb5-279"><a href="#cb5-279" aria-hidden="true" tabindex="-1"></a>        spectral_file<span class="op">=</span><span class="st">"sp_sw_42_dsa_mars_sun_so2"</span>,</span>
+<span id="cb5-280"><a href="#cb5-280" aria-hidden="true" tabindex="-1"></a>        trace_gases<span class="op">=</span>(<span class="st">"so2"</span>,),</span>
+<span id="cb5-281"><a href="#cb5-281" aria-hidden="true" tabindex="-1"></a>        cloud_overlap_method<span class="op">=</span><span class="st">"clear_only"</span>,</span>
+<span id="cb5-282"><a href="#cb5-282" aria-hidden="true" tabindex="-1"></a>    )</span>
+<span id="cb5-283"><a href="#cb5-283" aria-hidden="true" tabindex="-1"></a><span class="cf">finally</span>:</span>
+<span id="cb5-284"><a href="#cb5-284" aria-hidden="true" tabindex="-1"></a>    climt.reset_atmospheric_properties()</span>
+<span id="cb5-285"><a href="#cb5-285" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb5-286"><a href="#cb5-286" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-287"><a href="#cb5-287" aria-hidden="true" tabindex="-1"></a><span class="fu">## Source and Credits</span></span>
+<span id="cb5-288"><a href="#cb5-288" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-289"><a href="#cb5-289" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>Python components: <span class="co">[</span><span class="ot">`climt/_components/socrates/`</span><span class="co">](https://github.com/CliMT/climt/tree/develop/climt/_components/socrates)</span></span>
+<span id="cb5-290"><a href="#cb5-290" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>Fortran RUNES subset and CFFI extension: <span class="co">[</span><span class="ot">`fortran/_lib/socrates/`</span><span class="co">](https://github.com/CliMT/climt/tree/develop/fortran/_lib/socrates)</span></span>
+<span id="cb5-291"><a href="#cb5-291" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>Credits: The <span class="in">`climt`</span> SOCRATES 25.11 CFFI port builds on Giridharan Sankar's</span>
+<span id="cb5-292"><a href="#cb5-292" aria-hidden="true" tabindex="-1"></a>  original SOCRATES wrapper for <span class="in">`climt`</span> (commits <span class="in">`1a26803f`</span>, <span class="in">`f4675149`</span>, and</span>
+<span id="cb5-293"><a href="#cb5-293" aria-hidden="true" tabindex="-1"></a>  <span class="in">`c7ab54d6`</span>).</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
 </div></div></div></div></div>
 </div> <!-- /content -->
 

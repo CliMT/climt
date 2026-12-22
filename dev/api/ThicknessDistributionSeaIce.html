@@ -80,7 +80,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="../site_libs/quarto-html/quarto-syntax-highlighting-40cd9bb16e81c53a65da4d2a95e5b683.css" rel="stylesheet" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-e2ed4cb165f6bbf640285a7122d6d658.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-e12e321c108e25ca1167acb2da333c4d.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -203,8 +203,10 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>    coupling_interval<span class="op">=</span><span class="fl">3600.0</span>,</span>
 <span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a>    mechanics<span class="op">=</span><span class="st">'volume_conserving'</span>,</span>
 <span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a>    frozen_snowfall<span class="op">=</span><span class="va">False</span>,</span>
-<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a>    <span class="op">**</span>kwargs,</span>
-<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a>    implicit_surface_flux<span class="op">=</span><span class="va">False</span>,</span>
+<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a>    diagnostics<span class="op">=</span><span class="va">None</span>,</span>
+<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a>    <span class="op">**</span>kwargs,</span>
+<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>Sea ice with a thickness distribution g(h) in every sea cell (stage 1: no drift).</p>
 <p>Each sea cell (<code>area_type == "sea"</code>) holds an open-water fraction A and N thickness categories (bins), each with an area fraction a_n and a volume v_n per unit cell area, so A + Σ a_n = 1, and one snow volume on the ice. Each step it splits the cell’s surface fluxes over open water and the bins (shortwave by each surface’s albedo, the rest linearised in surface temperature with the flux derivative D), solves a zero-layer surface balance in each bin, grows and melts the ice, moves it along thickness (climt-fv) and spreads it by volume-conserving diffusion in thickness, which only opens water. The energy closes to round-off every step in every sea cell:</p>
 <pre><code>F̄ + H_precip = (E_new − E_old)/Δt + H_ocean,
@@ -719,104 +721,106 @@ CoupledSurface([Surface(ocean, "sea", interval=timedelta(hours=1), name="ocean")
 <span id="cb5-6"><a href="#cb5-6" aria-hidden="true" tabindex="-1"></a>    coupling_interval<span class="op">=</span><span class="fl">3600.0</span>,</span>
 <span id="cb5-7"><a href="#cb5-7" aria-hidden="true" tabindex="-1"></a>    mechanics<span class="op">=</span><span class="st">'volume_conserving'</span>,</span>
 <span id="cb5-8"><a href="#cb5-8" aria-hidden="true" tabindex="-1"></a>    frozen_snowfall<span class="op">=</span><span class="va">False</span>,</span>
-<span id="cb5-9"><a href="#cb5-9" aria-hidden="true" tabindex="-1"></a>    <span class="op">**</span>kwargs,</span>
-<span id="cb5-10"><a href="#cb5-10" aria-hidden="true" tabindex="-1"></a>)</span>
-<span id="cb5-11"><a href="#cb5-11" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
-<span id="cb5-12"><a href="#cb5-12" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-13"><a href="#cb5-13" aria-hidden="true" tabindex="-1"></a>Sea ice with a thickness distribution g(h) in every sea cell (stage 1: no drift).</span>
+<span id="cb5-9"><a href="#cb5-9" aria-hidden="true" tabindex="-1"></a>    implicit_surface_flux<span class="op">=</span><span class="va">False</span>,</span>
+<span id="cb5-10"><a href="#cb5-10" aria-hidden="true" tabindex="-1"></a>    diagnostics<span class="op">=</span><span class="va">None</span>,</span>
+<span id="cb5-11"><a href="#cb5-11" aria-hidden="true" tabindex="-1"></a>    <span class="op">**</span>kwargs,</span>
+<span id="cb5-12"><a href="#cb5-12" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb5-13"><a href="#cb5-13" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
 <span id="cb5-14"><a href="#cb5-14" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-15"><a href="#cb5-15" aria-hidden="true" tabindex="-1"></a>Each sea cell (``area_type == "sea"``) holds an open-water fraction A and</span>
-<span id="cb5-16"><a href="#cb5-16" aria-hidden="true" tabindex="-1"></a>N thickness categories (bins), each with an area fraction a_n and a</span>
-<span id="cb5-17"><a href="#cb5-17" aria-hidden="true" tabindex="-1"></a>volume v_n per unit cell area, so A + Σ a_n = 1, and one snow volume on</span>
-<span id="cb5-18"><a href="#cb5-18" aria-hidden="true" tabindex="-1"></a>the ice. Each step it splits the cell's surface fluxes over open water and</span>
-<span id="cb5-19"><a href="#cb5-19" aria-hidden="true" tabindex="-1"></a>the bins (shortwave by each surface's albedo, the rest linearised in</span>
-<span id="cb5-20"><a href="#cb5-20" aria-hidden="true" tabindex="-1"></a>surface temperature with the flux derivative D), solves a zero-layer</span>
-<span id="cb5-21"><a href="#cb5-21" aria-hidden="true" tabindex="-1"></a>surface balance in each bin, grows and melts the ice, moves it along</span>
-<span id="cb5-22"><a href="#cb5-22" aria-hidden="true" tabindex="-1"></a>thickness (climt-fv) and spreads it by volume-conserving diffusion in</span>
-<span id="cb5-23"><a href="#cb5-23" aria-hidden="true" tabindex="-1"></a>thickness, which only opens water. The energy closes to round-off every</span>
-<span id="cb5-24"><a href="#cb5-24" aria-hidden="true" tabindex="-1"></a>step in every sea cell:</span>
-<span id="cb5-25"><a href="#cb5-25" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-26"><a href="#cb5-26" aria-hidden="true" tabindex="-1"></a><span class="in">    F̄ + H_precip = (E_new − E_old)/Δt + H_ocean,</span></span>
-<span id="cb5-27"><a href="#cb5-27" aria-hidden="true" tabindex="-1"></a><span class="in">    E = −L_f (ρ_i Σ v_n + ρ_s V_s),</span></span>
-<span id="cb5-28"><a href="#cb5-28" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-29"><a href="#cb5-29" aria-hidden="true" tabindex="-1"></a>reported as ``sea_ice_energy_residual``. Other columns are returned as</span>
-<span id="cb5-30"><a href="#cb5-30" aria-hidden="true" tabindex="-1"></a>given (outputs) and 0 (diagnostics).</span>
-<span id="cb5-31"><a href="#cb5-31" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-32"><a href="#cb5-32" aria-hidden="true" tabindex="-1"></a>It is the upper surface of a ``CoupledSurface`` stack over an ocean::</span>
+<span id="cb5-15"><a href="#cb5-15" aria-hidden="true" tabindex="-1"></a>Sea ice with a thickness distribution g(h) in every sea cell (stage 1: no drift).</span>
+<span id="cb5-16"><a href="#cb5-16" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-17"><a href="#cb5-17" aria-hidden="true" tabindex="-1"></a>Each sea cell (``area_type == "sea"``) holds an open-water fraction A and</span>
+<span id="cb5-18"><a href="#cb5-18" aria-hidden="true" tabindex="-1"></a>N thickness categories (bins), each with an area fraction a_n and a</span>
+<span id="cb5-19"><a href="#cb5-19" aria-hidden="true" tabindex="-1"></a>volume v_n per unit cell area, so A + Σ a_n = 1, and one snow volume on</span>
+<span id="cb5-20"><a href="#cb5-20" aria-hidden="true" tabindex="-1"></a>the ice. Each step it splits the cell's surface fluxes over open water and</span>
+<span id="cb5-21"><a href="#cb5-21" aria-hidden="true" tabindex="-1"></a>the bins (shortwave by each surface's albedo, the rest linearised in</span>
+<span id="cb5-22"><a href="#cb5-22" aria-hidden="true" tabindex="-1"></a>surface temperature with the flux derivative D), solves a zero-layer</span>
+<span id="cb5-23"><a href="#cb5-23" aria-hidden="true" tabindex="-1"></a>surface balance in each bin, grows and melts the ice, moves it along</span>
+<span id="cb5-24"><a href="#cb5-24" aria-hidden="true" tabindex="-1"></a>thickness (climt-fv) and spreads it by volume-conserving diffusion in</span>
+<span id="cb5-25"><a href="#cb5-25" aria-hidden="true" tabindex="-1"></a>thickness, which only opens water. The energy closes to round-off every</span>
+<span id="cb5-26"><a href="#cb5-26" aria-hidden="true" tabindex="-1"></a>step in every sea cell:</span>
+<span id="cb5-27"><a href="#cb5-27" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-28"><a href="#cb5-28" aria-hidden="true" tabindex="-1"></a><span class="in">    F̄ + H_precip = (E_new − E_old)/Δt + H_ocean,</span></span>
+<span id="cb5-29"><a href="#cb5-29" aria-hidden="true" tabindex="-1"></a><span class="in">    E = −L_f (ρ_i Σ v_n + ρ_s V_s),</span></span>
+<span id="cb5-30"><a href="#cb5-30" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-31"><a href="#cb5-31" aria-hidden="true" tabindex="-1"></a>reported as ``sea_ice_energy_residual``. Other columns are returned as</span>
+<span id="cb5-32"><a href="#cb5-32" aria-hidden="true" tabindex="-1"></a>given (outputs) and 0 (diagnostics).</span>
 <span id="cb5-33"><a href="#cb5-33" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-34"><a href="#cb5-34" aria-hidden="true" tabindex="-1"></a><span class="in">    ocean = CodronOcean(ekman=False, gent_mcwilliams=False, diffusion=False,</span></span>
-<span id="cb5-35"><a href="#cb5-35" aria-hidden="true" tabindex="-1"></a><span class="in">                        minimum_temperature=None)</span></span>
-<span id="cb5-36"><a href="#cb5-36" aria-hidden="true" tabindex="-1"></a><span class="in">    CoupledSurface([Surface(ocean, "sea", interval=timedelta(hours=1), name="ocean"),</span></span>
-<span id="cb5-37"><a href="#cb5-37" aria-hidden="true" tabindex="-1"></a><span class="in">                    Surface(ThicknessDistributionSeaIce(), "sea", over="ocean"), ...])</span></span>
-<span id="cb5-38"><a href="#cb5-38" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-39"><a href="#cb5-39" aria-hidden="true" tabindex="-1"></a>It reads the ocean's layer-1 temperature as ``sea_surface_temperature``</span>
-<span id="cb5-40"><a href="#cb5-40" aria-hidden="true" tabindex="-1"></a>(the stack renames the ocean's ``surface_temperature``), writes the</span>
-<span id="cb5-41"><a href="#cb5-41" aria-hidden="true" tabindex="-1"></a>cell's ``surface_temperature`` (area mean of open water and bins) and the</span>
-<span id="cb5-42"><a href="#cb5-42" aria-hidden="true" tabindex="-1"></a>four albedos, and reports ``heat_flux_into_surface_below``, the heat into</span>
-<span id="cb5-43"><a href="#cb5-43" aria-hidden="true" tabindex="-1"></a>the ocean, a mean over its step. It passes no stress down, so the ocean</span>
-<span id="cb5-44"><a href="#cb5-44" aria-hidden="true" tabindex="-1"></a>gets the atmosphere's. After each ocean step ``adjust_below`` turns any</span>
-<span id="cb5-45"><a href="#cb5-45" aria-hidden="true" tabindex="-1"></a>layer below the freezing point into new ice (frazil).</span>
-<span id="cb5-46"><a href="#cb5-46" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-47"><a href="#cb5-47" aria-hidden="true" tabindex="-1"></a>Nothing checks that the ice and the ocean under it agree. The user must</span>
-<span id="cb5-48"><a href="#cb5-48" aria-hidden="true" tabindex="-1"></a>keep them consistent:</span>
-<span id="cb5-49"><a href="#cb5-49" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-50"><a href="#cb5-50" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>``mixed_layer_depth<span class="in">``, ``</span>deep_layer_depth<span class="in">``, ``</span>sea_water_density`` and</span>
-<span id="cb5-51"><a href="#cb5-51" aria-hidden="true" tabindex="-1"></a>  ``sea_water_heat_capacity`` must equal the ocean's;</span>
-<span id="cb5-52"><a href="#cb5-52" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>``coupling_interval`` must equal the ocean's ``Surface`` interval (it</span>
-<span id="cb5-53"><a href="#cb5-53" aria-hidden="true" tabindex="-1"></a>  caps the basal heat flux);</span>
-<span id="cb5-54"><a href="#cb5-54" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>the ocean needs ``minimum_temperature=None``, so that frazil, not a</span>
-<span id="cb5-55"><a href="#cb5-55" aria-hidden="true" tabindex="-1"></a>  freezing floor, takes the heat below the freezing point;</span>
-<span id="cb5-56"><a href="#cb5-56" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>``CodronOcean`` in a single column must be a slab (``ekman=False,</span>
-<span id="cb5-57"><a href="#cb5-57" aria-hidden="true" tabindex="-1"></a>  gent_mcwilliams=False, diffusion=False``).</span>
-<span id="cb5-58"><a href="#cb5-58" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-59"><a href="#cb5-59" aria-hidden="true" tabindex="-1"></a>State fields (category fields on ``<span class="co">[</span><span class="ot">"sea_ice_categories", "*"</span><span class="co">]</span>``):</span>
+<span id="cb5-34"><a href="#cb5-34" aria-hidden="true" tabindex="-1"></a>It is the upper surface of a ``CoupledSurface`` stack over an ocean::</span>
+<span id="cb5-35"><a href="#cb5-35" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-36"><a href="#cb5-36" aria-hidden="true" tabindex="-1"></a><span class="in">    ocean = CodronOcean(ekman=False, gent_mcwilliams=False, diffusion=False,</span></span>
+<span id="cb5-37"><a href="#cb5-37" aria-hidden="true" tabindex="-1"></a><span class="in">                        minimum_temperature=None)</span></span>
+<span id="cb5-38"><a href="#cb5-38" aria-hidden="true" tabindex="-1"></a><span class="in">    CoupledSurface([Surface(ocean, "sea", interval=timedelta(hours=1), name="ocean"),</span></span>
+<span id="cb5-39"><a href="#cb5-39" aria-hidden="true" tabindex="-1"></a><span class="in">                    Surface(ThicknessDistributionSeaIce(), "sea", over="ocean"), ...])</span></span>
+<span id="cb5-40"><a href="#cb5-40" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-41"><a href="#cb5-41" aria-hidden="true" tabindex="-1"></a>It reads the ocean's layer-1 temperature as ``sea_surface_temperature``</span>
+<span id="cb5-42"><a href="#cb5-42" aria-hidden="true" tabindex="-1"></a>(the stack renames the ocean's ``surface_temperature``), writes the</span>
+<span id="cb5-43"><a href="#cb5-43" aria-hidden="true" tabindex="-1"></a>cell's ``surface_temperature`` (area mean of open water and bins) and the</span>
+<span id="cb5-44"><a href="#cb5-44" aria-hidden="true" tabindex="-1"></a>four albedos, and reports ``heat_flux_into_surface_below``, the heat into</span>
+<span id="cb5-45"><a href="#cb5-45" aria-hidden="true" tabindex="-1"></a>the ocean, a mean over its step. It passes no stress down, so the ocean</span>
+<span id="cb5-46"><a href="#cb5-46" aria-hidden="true" tabindex="-1"></a>gets the atmosphere's. After each ocean step ``adjust_below`` turns any</span>
+<span id="cb5-47"><a href="#cb5-47" aria-hidden="true" tabindex="-1"></a>layer below the freezing point into new ice (frazil).</span>
+<span id="cb5-48"><a href="#cb5-48" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-49"><a href="#cb5-49" aria-hidden="true" tabindex="-1"></a>Nothing checks that the ice and the ocean under it agree. The user must</span>
+<span id="cb5-50"><a href="#cb5-50" aria-hidden="true" tabindex="-1"></a>keep them consistent:</span>
+<span id="cb5-51"><a href="#cb5-51" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-52"><a href="#cb5-52" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>``mixed_layer_depth<span class="in">``, ``</span>deep_layer_depth<span class="in">``, ``</span>sea_water_density`` and</span>
+<span id="cb5-53"><a href="#cb5-53" aria-hidden="true" tabindex="-1"></a>  ``sea_water_heat_capacity`` must equal the ocean's;</span>
+<span id="cb5-54"><a href="#cb5-54" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>``coupling_interval`` must equal the ocean's ``Surface`` interval (it</span>
+<span id="cb5-55"><a href="#cb5-55" aria-hidden="true" tabindex="-1"></a>  caps the basal heat flux);</span>
+<span id="cb5-56"><a href="#cb5-56" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>the ocean needs ``minimum_temperature=None``, so that frazil, not a</span>
+<span id="cb5-57"><a href="#cb5-57" aria-hidden="true" tabindex="-1"></a>  freezing floor, takes the heat below the freezing point;</span>
+<span id="cb5-58"><a href="#cb5-58" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>``CodronOcean`` in a single column must be a slab (``ekman=False,</span>
+<span id="cb5-59"><a href="#cb5-59" aria-hidden="true" tabindex="-1"></a>  gent_mcwilliams=False, diffusion=False``).</span>
 <span id="cb5-60"><a href="#cb5-60" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-61"><a href="#cb5-61" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>in and out: ``open_water_area_fraction``,</span>
-<span id="cb5-62"><a href="#cb5-62" aria-hidden="true" tabindex="-1"></a>  ``sea_ice_area_fraction_in_category<span class="in">``, ``</span>sea_ice_volume_in_category``</span>
-<span id="cb5-63"><a href="#cb5-63" aria-hidden="true" tabindex="-1"></a>  (m per unit cell area), ``snow_volume_on_sea_ice`` (m),</span>
-<span id="cb5-64"><a href="#cb5-64" aria-hidden="true" tabindex="-1"></a>  ``sea_ice_surface_temperature_in_category`` (K, diagnostic and first</span>
-<span id="cb5-65"><a href="#cb5-65" aria-hidden="true" tabindex="-1"></a>  guess only), ``surface_temperature`` and the four RRTMG albedos</span>
-<span id="cb5-66"><a href="#cb5-66" aria-hidden="true" tabindex="-1"></a>  (visible value in the shortwave pair, near-infrared in the other);</span>
-<span id="cb5-67"><a href="#cb5-67" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>in only: ``sea_surface_temperature``, the four radiative fluxes</span>
-<span id="cb5-68"><a href="#cb5-68" aria-hidden="true" tabindex="-1"></a>  (surface = interface 0), the two turbulent fluxes, lowest-level air</span>
-<span id="cb5-69"><a href="#cb5-69" aria-hidden="true" tabindex="-1"></a>  temperature, pressure and wind, ``surface_air_pressure``, the two</span>
-<span id="cb5-70"><a href="#cb5-70" aria-hidden="true" tabindex="-1"></a>  precipitation rates, the two wind stresses and ``area_type``;</span>
-<span id="cb5-71"><a href="#cb5-71" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>diagnostics (W m⁻² unless stated): ``heat_flux_into_surface_below``,</span>
-<span id="cb5-72"><a href="#cb5-72" aria-hidden="true" tabindex="-1"></a>  ``sea_ice_concentration`` (1 − A), ``sea_ice_volume`` (m),</span>
-<span id="cb5-73"><a href="#cb5-73" aria-hidden="true" tabindex="-1"></a>  ``sea_ice_thickness`` (m, Σv/Σa, 0 where no ice; ``SeaIce``'s name),</span>
-<span id="cb5-74"><a href="#cb5-74" aria-hidden="true" tabindex="-1"></a>  ``surface_snow_thickness`` (m, snow over the ice-covered part; the name</span>
-<span id="cb5-75"><a href="#cb5-75" aria-hidden="true" tabindex="-1"></a>  of ``SeaIce<span class="in">``, ``</span>LandIce`` and ``SecondBEST``), ``sea_ice_surface_melt_heat_flux``,</span>
-<span id="cb5-76"><a href="#cb5-76" aria-hidden="true" tabindex="-1"></a>  ``sea_ice_basal_heat_flux<span class="in">``, ``</span>sea_ice_snowfall_heat_flux``,</span>
-<span id="cb5-77"><a href="#cb5-77" aria-hidden="true" tabindex="-1"></a>  ``sea_ice_frozen_snowfall_heat_flux<span class="in">``, ``</span>sea_ice_closure_heat_flux``,</span>
-<span id="cb5-78"><a href="#cb5-78" aria-hidden="true" tabindex="-1"></a>  ``sea_ice_energy_residual`` and, with ``mechanics="toppaladoddi2023"``,</span>
-<span id="cb5-79"><a href="#cb5-79" aria-hidden="true" tabindex="-1"></a>  ``sea_ice_mechanical_volume_loss_heat_flux``.</span>
-<span id="cb5-80"><a href="#cb5-80" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-81"><a href="#cb5-81" aria-hidden="true" tabindex="-1"></a>``initial_sea_ice_state(state)`` gives ice-free starting fields.</span>
+<span id="cb5-61"><a href="#cb5-61" aria-hidden="true" tabindex="-1"></a>State fields (category fields on ``<span class="co">[</span><span class="ot">"sea_ice_categories", "*"</span><span class="co">]</span>``):</span>
+<span id="cb5-62"><a href="#cb5-62" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-63"><a href="#cb5-63" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>in and out: ``open_water_area_fraction``,</span>
+<span id="cb5-64"><a href="#cb5-64" aria-hidden="true" tabindex="-1"></a>  ``sea_ice_area_fraction_in_category<span class="in">``, ``</span>sea_ice_volume_in_category``</span>
+<span id="cb5-65"><a href="#cb5-65" aria-hidden="true" tabindex="-1"></a>  (m per unit cell area), ``snow_volume_on_sea_ice`` (m),</span>
+<span id="cb5-66"><a href="#cb5-66" aria-hidden="true" tabindex="-1"></a>  ``sea_ice_surface_temperature_in_category`` (K, diagnostic and first</span>
+<span id="cb5-67"><a href="#cb5-67" aria-hidden="true" tabindex="-1"></a>  guess only), ``surface_temperature`` and the four RRTMG albedos</span>
+<span id="cb5-68"><a href="#cb5-68" aria-hidden="true" tabindex="-1"></a>  (visible value in the shortwave pair, near-infrared in the other);</span>
+<span id="cb5-69"><a href="#cb5-69" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>in only: ``sea_surface_temperature``, the four radiative fluxes</span>
+<span id="cb5-70"><a href="#cb5-70" aria-hidden="true" tabindex="-1"></a>  (surface = interface 0), the two turbulent fluxes, lowest-level air</span>
+<span id="cb5-71"><a href="#cb5-71" aria-hidden="true" tabindex="-1"></a>  temperature, pressure and wind, ``surface_air_pressure``, the two</span>
+<span id="cb5-72"><a href="#cb5-72" aria-hidden="true" tabindex="-1"></a>  precipitation rates, the two wind stresses and ``area_type``;</span>
+<span id="cb5-73"><a href="#cb5-73" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>diagnostics (W m⁻² unless stated): ``heat_flux_into_surface_below``,</span>
+<span id="cb5-74"><a href="#cb5-74" aria-hidden="true" tabindex="-1"></a>  ``sea_ice_concentration`` (1 − A), ``sea_ice_volume`` (m),</span>
+<span id="cb5-75"><a href="#cb5-75" aria-hidden="true" tabindex="-1"></a>  ``sea_ice_thickness`` (m, Σv/Σa, 0 where no ice; ``SeaIce``'s name),</span>
+<span id="cb5-76"><a href="#cb5-76" aria-hidden="true" tabindex="-1"></a>  ``surface_snow_thickness`` (m, snow over the ice-covered part; the name</span>
+<span id="cb5-77"><a href="#cb5-77" aria-hidden="true" tabindex="-1"></a>  of ``SeaIce<span class="in">``, ``</span>LandIce`` and ``SecondBEST``), ``sea_ice_surface_melt_heat_flux``,</span>
+<span id="cb5-78"><a href="#cb5-78" aria-hidden="true" tabindex="-1"></a>  ``sea_ice_basal_heat_flux<span class="in">``, ``</span>sea_ice_snowfall_heat_flux``,</span>
+<span id="cb5-79"><a href="#cb5-79" aria-hidden="true" tabindex="-1"></a>  ``sea_ice_frozen_snowfall_heat_flux<span class="in">``, ``</span>sea_ice_closure_heat_flux``,</span>
+<span id="cb5-80"><a href="#cb5-80" aria-hidden="true" tabindex="-1"></a>  ``sea_ice_energy_residual`` and, with ``mechanics="toppaladoddi2023"``,</span>
+<span id="cb5-81"><a href="#cb5-81" aria-hidden="true" tabindex="-1"></a>  ``sea_ice_mechanical_volume_loss_heat_flux``.</span>
 <span id="cb5-82"><a href="#cb5-82" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-83"><a href="#cb5-83" aria-hidden="true" tabindex="-1"></a><span class="fu">## Methods</span></span>
+<span id="cb5-83"><a href="#cb5-83" aria-hidden="true" tabindex="-1"></a>``initial_sea_ice_state(state)`` gives ice-free starting fields.</span>
 <span id="cb5-84"><a href="#cb5-84" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-85"><a href="#cb5-85" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Name <span class="pp">|</span> Description <span class="pp">|</span></span>
-<span id="cb5-86"><a href="#cb5-86" aria-hidden="true" tabindex="-1"></a><span class="pp">| ---</span> <span class="pp">| ---</span> <span class="pp">|</span></span>
-<span id="cb5-87"><a href="#cb5-87" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="co">[</span><span class="ot">adjust_below</span><span class="co">](#climt.ThicknessDistributionSeaIce.adjust_below)</span> <span class="pp">|</span> Freeze the ocean layers below the freezing point into new ice (frazil). <span class="pp">|</span></span>
-<span id="cb5-88"><a href="#cb5-88" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-89"><a href="#cb5-89" aria-hidden="true" tabindex="-1"></a><span class="fu">### adjust_below { #climt.ThicknessDistributionSeaIce.adjust_below }</span></span>
+<span id="cb5-85"><a href="#cb5-85" aria-hidden="true" tabindex="-1"></a><span class="fu">## Methods</span></span>
+<span id="cb5-86"><a href="#cb5-86" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-87"><a href="#cb5-87" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Name <span class="pp">|</span> Description <span class="pp">|</span></span>
+<span id="cb5-88"><a href="#cb5-88" aria-hidden="true" tabindex="-1"></a><span class="pp">| ---</span> <span class="pp">| ---</span> <span class="pp">|</span></span>
+<span id="cb5-89"><a href="#cb5-89" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="co">[</span><span class="ot">adjust_below</span><span class="co">](#climt.ThicknessDistributionSeaIce.adjust_below)</span> <span class="pp">|</span> Freeze the ocean layers below the freezing point into new ice (frazil). <span class="pp">|</span></span>
 <span id="cb5-90"><a href="#cb5-90" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-91"><a href="#cb5-91" aria-hidden="true" tabindex="-1"></a><span class="in">```python</span></span>
-<span id="cb5-92"><a href="#cb5-92" aria-hidden="true" tabindex="-1"></a>ThicknessDistributionSeaIce.adjust_below(lower_outputs)</span>
-<span id="cb5-93"><a href="#cb5-93" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
-<span id="cb5-94"><a href="#cb5-94" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-95"><a href="#cb5-95" aria-hidden="true" tabindex="-1"></a>Freeze the ocean layers below the freezing point into new ice (frazil).</span>
+<span id="cb5-91"><a href="#cb5-91" aria-hidden="true" tabindex="-1"></a><span class="fu">### adjust_below { #climt.ThicknessDistributionSeaIce.adjust_below }</span></span>
+<span id="cb5-92"><a href="#cb5-92" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-93"><a href="#cb5-93" aria-hidden="true" tabindex="-1"></a><span class="in">```python</span></span>
+<span id="cb5-94"><a href="#cb5-94" aria-hidden="true" tabindex="-1"></a>ThicknessDistributionSeaIce.adjust_below(lower_outputs)</span>
+<span id="cb5-95"><a href="#cb5-95" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
 <span id="cb5-96"><a href="#cb5-96" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-97"><a href="#cb5-97" aria-hidden="true" tabindex="-1"></a>Called by ``CoupledSurface`` right after each step of the ocean under</span>
-<span id="cb5-98"><a href="#cb5-98" aria-hidden="true" tabindex="-1"></a>the ice, with the ocean's new ``sea_surface_temperature`` and</span>
-<span id="cb5-99"><a href="#cb5-99" aria-hidden="true" tabindex="-1"></a>``deep_ocean_temperature``; it works on the ice fields of the ice's own</span>
-<span id="cb5-100"><a href="#cb5-100" aria-hidden="true" tabindex="-1"></a>step in the same call. Returns ``(lower_corrections, own_updates)``:</span>
-<span id="cb5-101"><a href="#cb5-101" aria-hidden="true" tabindex="-1"></a>the layer increments that set every layer below T_f to T_f, and the</span>
-<span id="cb5-102"><a href="#cb5-102" aria-hidden="true" tabindex="-1"></a>increments of the ice fields with the new ice (open water, category</span>
-<span id="cb5-103"><a href="#cb5-103" aria-hidden="true" tabindex="-1"></a>area and volume, and the concentration, volume, mean thickness and</span>
-<span id="cb5-104"><a href="#cb5-104" aria-hidden="true" tabindex="-1"></a>snow depth recomputed from them). Raises ``RuntimeError`` if the heat</span>
-<span id="cb5-105"><a href="#cb5-105" aria-hidden="true" tabindex="-1"></a>the ocean gains, ρ_w c_w (H₁ ΔT₁ + H₂ ΔT₂), differs from the latent</span>
-<span id="cb5-106"><a href="#cb5-106" aria-hidden="true" tabindex="-1"></a>heat of the new ice, ρ_i L_f ΔV, by more than 1e-6 J m⁻² in any cell.</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
+<span id="cb5-97"><a href="#cb5-97" aria-hidden="true" tabindex="-1"></a>Freeze the ocean layers below the freezing point into new ice (frazil).</span>
+<span id="cb5-98"><a href="#cb5-98" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-99"><a href="#cb5-99" aria-hidden="true" tabindex="-1"></a>Called by ``CoupledSurface`` right after each step of the ocean under</span>
+<span id="cb5-100"><a href="#cb5-100" aria-hidden="true" tabindex="-1"></a>the ice, with the ocean's new ``sea_surface_temperature`` and</span>
+<span id="cb5-101"><a href="#cb5-101" aria-hidden="true" tabindex="-1"></a>``deep_ocean_temperature``; it works on the ice fields of the ice's own</span>
+<span id="cb5-102"><a href="#cb5-102" aria-hidden="true" tabindex="-1"></a>step in the same call. Returns ``(lower_corrections, own_updates)``:</span>
+<span id="cb5-103"><a href="#cb5-103" aria-hidden="true" tabindex="-1"></a>the layer increments that set every layer below T_f to T_f, and the</span>
+<span id="cb5-104"><a href="#cb5-104" aria-hidden="true" tabindex="-1"></a>increments of the ice fields with the new ice (open water, category</span>
+<span id="cb5-105"><a href="#cb5-105" aria-hidden="true" tabindex="-1"></a>area and volume, and the concentration, volume, mean thickness and</span>
+<span id="cb5-106"><a href="#cb5-106" aria-hidden="true" tabindex="-1"></a>snow depth recomputed from them). Raises ``RuntimeError`` if the heat</span>
+<span id="cb5-107"><a href="#cb5-107" aria-hidden="true" tabindex="-1"></a>the ocean gains, ρ_w c_w (H₁ ΔT₁ + H₂ ΔT₂), differs from the latent</span>
+<span id="cb5-108"><a href="#cb5-108" aria-hidden="true" tabindex="-1"></a>heat of the new ice, ρ_i L_f ΔV, by more than 1e-6 J m⁻² in any cell.</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
 </div></div></div></div></div>
 </div> <!-- /content -->
 

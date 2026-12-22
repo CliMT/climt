@@ -99,7 +99,7 @@ div.csl-indent {
 <link href="../site_libs/quarto-html/quarto-syntax-highlighting-40cd9bb16e81c53a65da4d2a95e5b683.css" rel="stylesheet" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-e2ed4cb165f6bbf640285a7122d6d658.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-e12e321c108e25ca1167acb2da333c4d.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -460,6 +460,12 @@ window.Quarto = {
  <span class="menu-text">SecondBEST</span></a>
   </div>
 </li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/surface_coupling.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Implicit surface-atmosphere coupling</span></a>
+  </div>
+</li>
       </ul>
   </li>
         <li class="sidebar-item sidebar-item-section">
@@ -512,7 +518,10 @@ window.Quarto = {
   <li><a href="#implicit-diffusion-and-conservation" id="toc-implicit-diffusion-and-conservation" class="nav-link" data-scroll-target="#implicit-diffusion-and-conservation">Implicit diffusion and conservation</a></li>
   </ul></li>
   <li><a href="#inputs-outputs-and-diagnostics" id="toc-inputs-outputs-and-diagnostics" class="nav-link" data-scroll-target="#inputs-outputs-and-diagnostics">Inputs, outputs and diagnostics</a></li>
-  <li><a href="#parameters" id="toc-parameters" class="nav-link" data-scroll-target="#parameters">Parameters</a></li>
+  <li><a href="#parameters" id="toc-parameters" class="nav-link" data-scroll-target="#parameters">Parameters</a>
+  <ul class="collapse">
+  <li><a href="#surface-drag-diagnostics" id="toc-surface-drag-diagnostics" class="nav-link" data-scroll-target="#surface-drag-diagnostics">Surface drag (<code>diagnostics=</code>)</a></li>
+  </ul></li>
   <li><a href="#usage" id="toc-usage" class="nav-link" data-scroll-target="#usage">Usage</a></li>
   <li><a href="#references" id="toc-references" class="nav-link" data-scroll-target="#references">References</a></li>
   </ul>
@@ -616,6 +625,7 @@ k\,u_\star \sqrt{C}\,z\left[1 + \dfrac{Ri_a}{Ri_c}\,\dfrac{\ln(z/z_0)}{1 - Ri_a/
 \text{rhs}_q[0] \mathrel{+}= \frac{g\,\Delta t\,\mathrm{LH}}{L_v\,\Delta p_0},
 \]</span></p>
 <p>with <span class="math inline">\(L_v = 2.5\times10^6\)</span> J kg<span class="math inline">\(^{-1}\)</span>. Momentum stays bulk-internal: surface components do not compute wind stress, and <code>surface_downward_northward_stress</code> / <code>surface_downward_eastward_stress</code> are already diagnostics of this component.</p>
+<p>With <code>report_air_response=True</code> (valid only with <code>'external'</code>; default <code>False</code>) the component also reports <code>air_response_resistance_to_surface_flux</code>, <span class="math inline">\(R = \gamma g\Delta t/\Delta p_0\)</span> in m² s kg⁻¹, which a surface that owns its flux uses as a resistance in series with the aerodynamic one. <span class="math inline">\(\gamma\)</span> is the lowest diagonal element of the inverse of the column’s tridiagonal matrix, from one extra call of the diffusion solve. It also reports what the flux it applied added to the lowest layer: <code>air_temperature_response_to_surface_flux</code> (<span class="math inline">\(R H/c_p\)</span>, K) and <code>specific_humidity_response_to_surface_flux</code> (<span class="math inline">\(R E\)</span>, kg kg⁻¹, with <span class="math inline">\(E\)</span> the latent flux over the component’s own <span class="math inline">\(L_v\)</span>), so that a surface can recover the no-flux values <span class="math inline">\(T_1^{*}\)</span>, <span class="math inline">\(q_1^{*}\)</span>. See <a href="../user-guide/surface_coupling.html">Implicit surface-atmosphere coupling</a>.</p>
 <p><strong><code>None</code>.</strong> No surface exchange at all — the historical behaviour, requiring a separate component to have already applied the surface fluxes.</p>
 <div class="callout callout-style-default callout-warning callout-titled">
 <div class="callout-header d-flex align-content-center">
@@ -640,8 +650,8 @@ k\,u_\star \sqrt{C}\,z\left[1 + \dfrac{Ri_a}{Ri_c}\,\dfrac{\ln(z/z_0)}{1 - Ri_a/
 </div>
 </div>
 <div class="callout-body-container callout-body">
-<p><strong>Inconsistent exchange coefficients.</strong> The surface component computed its fluxes with its own drag coefficient — <code>BucketHydrology</code> uses <code>bulk_coefficient=0.0011</code> — which differs from this component’s Monin–Obukhov <span class="math inline">\(C\)</span>. That inconsistency is inherent to the modular split and is not reconciled.</p>
-<p><strong>A one-step lag inside a dynamical core.</strong> <code>sympl</code>’s component composite calls every component with the <em>same</em> input state and merges diagnostics only into its return value, never back into the state. So when <code>SimpleBoundaryLayer</code> is wrapped in a <code>TimeDifferencingWrapper</code> and handed to <code>GFSDynamicalCore</code> next to the surface component, it reads the surface component’s <em>previous</em>-step fluxes (and zero on the first step), provided the time loop does <code>state.update(diagnostics)</code>. Calling <code>SimpleBoundaryLayer</code> directly in the time loop, after the surface component and with a <code>state.update(...)</code> in between, has no lag. Both patterns are legitimate — pick one knowingly.</p>
+<p><strong>Inconsistent exchange coefficients.</strong> The surface component computed its fluxes with its own drag coefficient — <code>BucketHydrology</code> uses <code>ConstantDrag()</code> (0.0011) by default, not this component’s drag — which differs from this component’s Monin–Obukhov <span class="math inline">\(C\)</span> (pass <code>diagnostics=[]</code> to the surface to use the state’s). The surface components do not report the drag they used, so the state keeps this layer’s value. That inconsistency is inherent to the modular split and is not reconciled.</p>
+<p><strong>A one-step lag inside a dynamical core.</strong> <code>sympl</code>’s component composite calls every component with the <em>same</em> input state and merges diagnostics only into its return value, never back into the state. So when <code>SimpleBoundaryLayer</code> is wrapped in a <code>TimeDifferencingWrapper</code> and handed to <code>GFSDynamicalCore</code> next to the surface component, it reads the surface component’s <em>previous</em>-step fluxes (and zero on the first step), provided the time loop does <code>state.update(diagnostics)</code>. Calling <code>SimpleBoundaryLayer</code> directly in the time loop, after the surface component and with a <code>state.update(...)</code> in between, has no lag. Both patterns are legitimate — pick one knowingly. With <code>report_air_response=True</code>, the order changes the transient and how a run starts and restarts, but not conservation or the fixed point; see <a href="../user-guide/surface_coupling.html#the-order-of-the-calls">The order of the calls</a>.</p>
 </div>
 </div>
 </section>
@@ -678,7 +688,7 @@ k\,u_\star \sqrt{C}\,z\left[1 + \dfrac{Ri_a}{Ri_c}\,\dfrac{\ln(z/z_0)}{1 - Ri_a/
 <tbody>
 <tr class="odd">
 <td>Inputs</td>
-<td><code>air_temperature</code>, <code>specific_humidity</code>, <code>air_pressure</code>, <code>air_pressure_on_interface_levels</code>, <code>northward_wind</code>, <code>eastward_wind</code>, <code>surface_air_pressure</code>, <code>surface_temperature</code>, <code>surface_specific_humidity</code></td>
+<td><code>air_temperature</code>, <code>specific_humidity</code>, <code>air_pressure</code>, <code>air_pressure_on_interface_levels</code>, <code>northward_wind</code>, <code>eastward_wind</code>, <code>surface_air_pressure</code>, <code>surface_temperature</code>, <code>surface_specific_humidity</code>, <code>surface_roughness_length</code></td>
 </tr>
 <tr class="even">
 <td>Inputs (<code>'external'</code> only)</td>
@@ -690,7 +700,7 @@ k\,u_\star \sqrt{C}\,z\left[1 + \dfrac{Ri_a}{Ri_c}\,\dfrac{\ln(z/z_0)}{1 - Ri_a/
 </tr>
 <tr class="even">
 <td>Diagnostics</td>
-<td><code>surface_downward_northward_stress</code>, <code>surface_downward_eastward_stress</code>, <code>boundary_layer_height</code></td>
+<td><code>surface_downward_northward_stress</code>, <code>surface_downward_eastward_stress</code>, <code>boundary_layer_height</code>, <code>surface_drag_coefficient_for_momentum_in_air</code>, <code>surface_drag_coefficient_for_heat_in_air</code> (default <code>diagnostics</code>)</td>
 </tr>
 <tr class="odd">
 <td>Diagnostics (<code>'bulk'</code> only)</td>
@@ -716,9 +726,9 @@ k\,u_\star \sqrt{C}\,z\left[1 + \dfrac{Ri_a}{Ri_c}\,\dfrac{\ln(z/z_0)}{1 - Ri_a/
 <td><code>'bulk'</code>, <code>'external'</code> or <code>None</code> — see <a href="#surface-fluxes">Surface fluxes</a></td>
 </tr>
 <tr class="even">
-<td><code>roughness_length</code></td>
-<td><code>3.21e-5</code> m</td>
-<td>surface roughness length <span class="math inline">\(z_0\)</span></td>
+<td><code>report_air_response</code></td>
+<td><code>False</code></td>
+<td><code>True</code> (needs <code>surface_fluxes='external'</code>) also reports <code>air_response_resistance_to_surface_flux</code>, <span class="math inline">\(R\)</span>; see <a href="../user-guide/surface_coupling.html">Implicit surface-atmosphere coupling</a></td>
 </tr>
 <tr class="odd">
 <td><code>specific_fraction</code></td>
@@ -740,9 +750,31 @@ k\,u_\star \sqrt{C}\,z\left[1 + \dfrac{Ri_a}{Ri_c}\,\dfrac{\ln(z/z_0)}{1 - Ri_a/
 <td><code>'dry_static_energy'</code></td>
 <td>the heat variable diffused: <code>'dry_static_energy'</code> or <code>'temperature'</code> — see <a href="#what-is-diffused">What is diffused</a></td>
 </tr>
+<tr class="odd">
+<td><code>diagnostics</code></td>
+<td><code>None</code></td>
+<td>list of <code>DiagnosticComponent</code> instances; <code>None</code> defaults to <code>[FriersonDrag(critical_richardson_number=...)]</code></td>
+</tr>
 </tbody>
 </table>
-<p>The von Kármán constant <span class="math inline">\(k\)</span> is the registered constant <code>von_karman_constant</code> (0.4), not a parameter.</p>
+<p>The roughness length <span class="math inline">\(z_0\)</span> is no longer a constructor keyword: it is read from <code>state["surface_roughness_length"]</code> (registry default <code>3.21e-5</code> m). The von Kármán constant <span class="math inline">\(k\)</span> is the registered constant <code>von_karman_constant</code> (0.4), not a parameter.</p>
+<section id="surface-drag-diagnostics" class="level3">
+<h3 class="anchored" data-anchor-id="surface-drag-diagnostics">Surface drag (<code>diagnostics=</code>)</h3>
+<p>Surface drag coefficients come from the <code>diagnostics</code> list, which defaults to <a href="../api/FriersonDrag.html"><code>[FriersonDrag(critical_richardson_number=...)]</code></a>. Any drag coefficient (or <code>surface_roughness_length</code>) produced by <code>diagnostics</code> is exposed in <code>diagnostic_properties</code>, removed from <code>input_properties</code>, and used in place of any value already in <code>state</code>. When <code>diagnostics=[]</code>, both drag coefficients are read from <code>state</code>. <code>surface_roughness_length</code> remains an input of <code>SimpleBoundaryLayer</code> unless supplied by <code>diagnostics</code>, because the surface-layer diffusivity still uses <span class="math inline">\(\ln(z/z_0)\)</span>. When passing a custom <code>diagnostics</code> list, pass any non-default <code>critical_richardson_number</code> to both <code>SimpleBoundaryLayer</code> and <code>FriersonDrag</code>.</p>
+<div class="callout callout-style-default callout-warning callout-titled">
+<div class="callout-header d-flex align-content-center">
+<div class="callout-icon-container">
+<i class="callout-icon"></i>
+</div>
+<div class="callout-title-container flex-fill">
+<span class="screen-reader-only">Warning</span>Two writers of drag coefficients
+</div>
+</div>
+<div class="callout-body-container callout-body">
+<p>When two components in one run report <code>surface_drag_coefficient_for_momentum_in_air</code> and <code>surface_drag_coefficient_for_heat_in_air</code> (for example, a boundary layer with <code>LouisDrag</code> or <code>FriersonDrag</code> and <code>SecondBEST</code> with <code>SurfaceLayerDrag</code>), <code>state.update</code> keeps whichever ran last, while each component always uses its own <code>diagnostics=</code> list’s drag. See <a href="../user-guide/component_manual.html#drag-laws">Drag laws</a>.</p>
+</div>
+</div>
+</section>
 </section>
 <section id="usage" class="level2">
 <h2 class="anchored" data-anchor-id="usage">Usage</h2>
@@ -1368,128 +1400,170 @@ Frierson, Dargan M. W., Isaac M. Held, and Pablo Zurita-Gotor. 2006. <span>“A 
 <span id="cb2-136"><a href="#cb2-136" aria-hidden="true" tabindex="-1"></a>components do not compute wind stress, and <span class="in">`surface_downward_northward_stress`</span> /</span>
 <span id="cb2-137"><a href="#cb2-137" aria-hidden="true" tabindex="-1"></a><span class="in">`surface_downward_eastward_stress`</span> are already diagnostics of this component.</span>
 <span id="cb2-138"><a href="#cb2-138" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-139"><a href="#cb2-139" aria-hidden="true" tabindex="-1"></a>**`None`.** No surface exchange at all — the historical behaviour, requiring a</span>
-<span id="cb2-140"><a href="#cb2-140" aria-hidden="true" tabindex="-1"></a>separate component to have already applied the surface fluxes.</span>
-<span id="cb2-141"><a href="#cb2-141" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-142"><a href="#cb2-142" aria-hidden="true" tabindex="-1"></a>::: {.callout-warning}</span>
-<span id="cb2-143"><a href="#cb2-143" aria-hidden="true" tabindex="-1"></a><span class="fu">## Do not apply surface fluxes twice</span></span>
-<span id="cb2-144"><a href="#cb2-144" aria-hidden="true" tabindex="-1"></a><span class="in">`surface_fluxes='bulk'`</span> alongside a component that already applies surface</span>
-<span id="cb2-145"><a href="#cb2-145" aria-hidden="true" tabindex="-1"></a>fluxes (for example <span class="in">`SimplePhysics`</span> with its surface fluxes enabled) applies</span>
-<span id="cb2-146"><a href="#cb2-146" aria-hidden="true" tabindex="-1"></a>them twice. Use <span class="in">`surface_fluxes=None`</span> in that case.</span>
-<span id="cb2-147"><a href="#cb2-147" aria-hidden="true" tabindex="-1"></a>:::</span>
+<span id="cb2-139"><a href="#cb2-139" aria-hidden="true" tabindex="-1"></a>With <span class="in">`report_air_response=True`</span> (valid only with <span class="in">`'external'`</span>; default <span class="in">`False`</span>) the</span>
+<span id="cb2-140"><a href="#cb2-140" aria-hidden="true" tabindex="-1"></a>component also reports <span class="in">`air_response_resistance_to_surface_flux`</span>, $R = \gamma g\Delta t/\Delta p_0$</span>
+<span id="cb2-141"><a href="#cb2-141" aria-hidden="true" tabindex="-1"></a>in m² s kg⁻¹, which a surface that owns its flux uses as a resistance in series with the</span>
+<span id="cb2-142"><a href="#cb2-142" aria-hidden="true" tabindex="-1"></a>aerodynamic one. $\gamma$ is the lowest diagonal element of the inverse of the column's</span>
+<span id="cb2-143"><a href="#cb2-143" aria-hidden="true" tabindex="-1"></a>tridiagonal matrix, from one extra call of the diffusion solve. It also reports what the flux</span>
+<span id="cb2-144"><a href="#cb2-144" aria-hidden="true" tabindex="-1"></a>it applied added to the lowest layer: <span class="in">`air_temperature_response_to_surface_flux`</span></span>
+<span id="cb2-145"><a href="#cb2-145" aria-hidden="true" tabindex="-1"></a>($R H/c_p$, K) and <span class="in">`specific_humidity_response_to_surface_flux`</span> ($R E$, kg kg⁻¹, with $E$ the</span>
+<span id="cb2-146"><a href="#cb2-146" aria-hidden="true" tabindex="-1"></a>latent flux over the component's own $L_v$), so that a surface can recover the no-flux</span>
+<span id="cb2-147"><a href="#cb2-147" aria-hidden="true" tabindex="-1"></a>values $T_1^{*}$, $q_1^{*}$. See <span class="co">[</span><span class="ot">Implicit surface-atmosphere coupling</span><span class="co">](surface_coupling.qmd)</span>.</span>
 <span id="cb2-148"><a href="#cb2-148" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-149"><a href="#cb2-149" aria-hidden="true" tabindex="-1"></a>::: {.callout-note}</span>
-<span id="cb2-150"><a href="#cb2-150" aria-hidden="true" tabindex="-1"></a><span class="fu">## Two caveats in `'external'` mode</span></span>
-<span id="cb2-151"><a href="#cb2-151" aria-hidden="true" tabindex="-1"></a>**Inconsistent exchange coefficients.** The surface component computed its</span>
-<span id="cb2-152"><a href="#cb2-152" aria-hidden="true" tabindex="-1"></a>fluxes with its own drag coefficient — <span class="in">`BucketHydrology`</span> uses</span>
-<span id="cb2-153"><a href="#cb2-153" aria-hidden="true" tabindex="-1"></a><span class="in">`bulk_coefficient=0.0011`</span> — which differs from this component's Monin–Obukhov</span>
-<span id="cb2-154"><a href="#cb2-154" aria-hidden="true" tabindex="-1"></a>$C$. That inconsistency is inherent to the modular split and is not reconciled.</span>
-<span id="cb2-155"><a href="#cb2-155" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-156"><a href="#cb2-156" aria-hidden="true" tabindex="-1"></a>**A one-step lag inside a dynamical core.** <span class="in">`sympl`</span>'s component composite calls</span>
-<span id="cb2-157"><a href="#cb2-157" aria-hidden="true" tabindex="-1"></a>every component with the *same* input state and merges diagnostics only into its</span>
-<span id="cb2-158"><a href="#cb2-158" aria-hidden="true" tabindex="-1"></a>return value, never back into the state. So when <span class="in">`SimpleBoundaryLayer`</span> is</span>
-<span id="cb2-159"><a href="#cb2-159" aria-hidden="true" tabindex="-1"></a>wrapped in a <span class="in">`TimeDifferencingWrapper`</span> and handed to <span class="in">`GFSDynamicalCore`</span> next to</span>
-<span id="cb2-160"><a href="#cb2-160" aria-hidden="true" tabindex="-1"></a>the surface component, it reads the surface component's *previous*-step fluxes</span>
-<span id="cb2-161"><a href="#cb2-161" aria-hidden="true" tabindex="-1"></a>(and zero on the first step), provided the time loop does</span>
-<span id="cb2-162"><a href="#cb2-162" aria-hidden="true" tabindex="-1"></a><span class="in">`state.update(diagnostics)`</span>. Calling <span class="in">`SimpleBoundaryLayer`</span> directly in the time</span>
-<span id="cb2-163"><a href="#cb2-163" aria-hidden="true" tabindex="-1"></a>loop, after the surface component and with a <span class="in">`state.update(...)`</span> in between,</span>
-<span id="cb2-164"><a href="#cb2-164" aria-hidden="true" tabindex="-1"></a>has no lag. Both patterns are legitimate — pick one knowingly.</span>
-<span id="cb2-165"><a href="#cb2-165" aria-hidden="true" tabindex="-1"></a>:::</span>
-<span id="cb2-166"><a href="#cb2-166" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-167"><a href="#cb2-167" aria-hidden="true" tabindex="-1"></a><span class="fu">### What is diffused</span></span>
-<span id="cb2-168"><a href="#cb2-168" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-169"><a href="#cb2-169" aria-hidden="true" tabindex="-1"></a>Heat is diffused as dry static energy, $s = c_p T + g z$, following</span>
-<span id="cb2-170"><a href="#cb2-170" aria-hidden="true" tabindex="-1"></a>@frierson2006gray, with $z$ the height of each mid level from the hypsometric</span>
-<span id="cb2-171"><a href="#cb2-171" aria-hidden="true" tabindex="-1"></a>equation, held fixed over the step, and the surface at $s_s = c_p T_s$. The</span>
-<span id="cb2-172"><a href="#cb2-172" aria-hidden="true" tabindex="-1"></a>$g z_0/c_p$ in SH above is the lowest level's height, written as a temperature.</span>
-<span id="cb2-173"><a href="#cb2-173" aria-hidden="true" tabindex="-1"></a>Diffusing $s$ drives a well-mixed layer toward uniform $s$, which is the dry</span>
-<span id="cb2-174"><a href="#cb2-174" aria-hidden="true" tabindex="-1"></a>adiabat: $\mathrm{d}T/\mathrm{d}z = -g/c_p$.</span>
-<span id="cb2-175"><a href="#cb2-175" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-176"><a href="#cb2-176" aria-hidden="true" tabindex="-1"></a><span class="in">`diffuse='temperature'`</span> diffuses $T$ itself, which is what the scheme did before</span>
-<span id="cb2-177"><a href="#cb2-177" aria-hidden="true" tabindex="-1"></a>2026-09. It pulls a mixed layer toward *uniform temperature*, which is stable, so</span>
-<span id="cb2-178"><a href="#cb2-178" aria-hidden="true" tabindex="-1"></a>a column with this scheme and a convective adjustment ends up with a stable layer</span>
-<span id="cb2-179"><a href="#cb2-179" aria-hidden="true" tabindex="-1"></a>near the ground that the two keep fighting over. In a moist column that layer is</span>
-<span id="cb2-180"><a href="#cb2-180" aria-hidden="true" tabindex="-1"></a>enough to keep a convection scheme's cloud-base closure negative, so the scheme</span>
-<span id="cb2-181"><a href="#cb2-181" aria-hidden="true" tabindex="-1"></a>barely fires. The option is there to reproduce old results.</span>
-<span id="cb2-182"><a href="#cb2-182" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-183"><a href="#cb2-183" aria-hidden="true" tabindex="-1"></a>Holding $z$ fixed over the step means $\sum_k g z_k\,\Delta p_k$ does not</span>
-<span id="cb2-184"><a href="#cb2-184" aria-hidden="true" tabindex="-1"></a>change, so conserving $\sum_k s_k\,\Delta p_k$ conserves column enthalpy</span>
-<span id="cb2-185"><a href="#cb2-185" aria-hidden="true" tabindex="-1"></a>exactly, as before.</span>
-<span id="cb2-186"><a href="#cb2-186" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-187"><a href="#cb2-187" aria-hidden="true" tabindex="-1"></a><span class="fu">### Implicit diffusion and conservation</span></span>
-<span id="cb2-188"><a href="#cb2-188" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-189"><a href="#cb2-189" aria-hidden="true" tabindex="-1"></a>The four profiles are advanced with a backward-Euler implicit diffusion, solved</span>
-<span id="cb2-190"><a href="#cb2-190" aria-hidden="true" tabindex="-1"></a>as a tridiagonal system with the shared</span>
-<span id="cb2-191"><a href="#cb2-191" aria-hidden="true" tabindex="-1"></a><span class="co">[</span><span class="ot">`solve_tridiagonal`</span><span class="co">](https://en.wikipedia.org/wiki/Tridiagonal_matrix_algorithm)</span></span>
-<span id="cb2-192"><a href="#cb2-192" aria-hidden="true" tabindex="-1"></a>Thomas solver. The interior discretisation is flux-form, so interior exchanges</span>
-<span id="cb2-193"><a href="#cb2-193" aria-hidden="true" tabindex="-1"></a>telescope exactly and the only change to a column integral is what crosses the</span>
-<span id="cb2-194"><a href="#cb2-194" aria-hidden="true" tabindex="-1"></a>surface:</span>
-<span id="cb2-195"><a href="#cb2-195" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-196"><a href="#cb2-196" aria-hidden="true" tabindex="-1"></a>$$</span>
-<span id="cb2-197"><a href="#cb2-197" aria-hidden="true" tabindex="-1"></a>\sum_k \phi_k^{\text{(new)}}\,\Delta p_k - \sum_k \phi_k\,\Delta p_k</span>
-<span id="cb2-198"><a href="#cb2-198" aria-hidden="true" tabindex="-1"></a>= g\,\Delta t\,F_{\text{surf}}(\phi),</span>
-<span id="cb2-199"><a href="#cb2-199" aria-hidden="true" tabindex="-1"></a>\qquad \phi \in <span class="sc">\{</span>s,\ q,\ u,\ v<span class="sc">\}</span>.</span>
-<span id="cb2-200"><a href="#cb2-200" aria-hidden="true" tabindex="-1"></a>$$</span>
+<span id="cb2-149"><a href="#cb2-149" aria-hidden="true" tabindex="-1"></a>**`None`.** No surface exchange at all — the historical behaviour, requiring a</span>
+<span id="cb2-150"><a href="#cb2-150" aria-hidden="true" tabindex="-1"></a>separate component to have already applied the surface fluxes.</span>
+<span id="cb2-151"><a href="#cb2-151" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-152"><a href="#cb2-152" aria-hidden="true" tabindex="-1"></a>::: {.callout-warning}</span>
+<span id="cb2-153"><a href="#cb2-153" aria-hidden="true" tabindex="-1"></a><span class="fu">## Do not apply surface fluxes twice</span></span>
+<span id="cb2-154"><a href="#cb2-154" aria-hidden="true" tabindex="-1"></a><span class="in">`surface_fluxes='bulk'`</span> alongside a component that already applies surface</span>
+<span id="cb2-155"><a href="#cb2-155" aria-hidden="true" tabindex="-1"></a>fluxes (for example <span class="in">`SimplePhysics`</span> with its surface fluxes enabled) applies</span>
+<span id="cb2-156"><a href="#cb2-156" aria-hidden="true" tabindex="-1"></a>them twice. Use <span class="in">`surface_fluxes=None`</span> in that case.</span>
+<span id="cb2-157"><a href="#cb2-157" aria-hidden="true" tabindex="-1"></a>:::</span>
+<span id="cb2-158"><a href="#cb2-158" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-159"><a href="#cb2-159" aria-hidden="true" tabindex="-1"></a>::: {.callout-note}</span>
+<span id="cb2-160"><a href="#cb2-160" aria-hidden="true" tabindex="-1"></a><span class="fu">## Two caveats in `'external'` mode</span></span>
+<span id="cb2-161"><a href="#cb2-161" aria-hidden="true" tabindex="-1"></a>**Inconsistent exchange coefficients.** The surface component computed its</span>
+<span id="cb2-162"><a href="#cb2-162" aria-hidden="true" tabindex="-1"></a>fluxes with its own drag coefficient — <span class="in">`BucketHydrology`</span> uses</span>
+<span id="cb2-163"><a href="#cb2-163" aria-hidden="true" tabindex="-1"></a><span class="in">`ConstantDrag()`</span> (0.0011) by default, not this component's drag — which differs from</span>
+<span id="cb2-164"><a href="#cb2-164" aria-hidden="true" tabindex="-1"></a>this component's Monin–Obukhov $C$ (pass <span class="in">`diagnostics=[]`</span> to the surface to use the</span>
+<span id="cb2-165"><a href="#cb2-165" aria-hidden="true" tabindex="-1"></a>state's). The surface components do not report the drag they used, so the state keeps</span>
+<span id="cb2-166"><a href="#cb2-166" aria-hidden="true" tabindex="-1"></a>this layer's value. That inconsistency is inherent to the modular split and is not reconciled.</span>
+<span id="cb2-167"><a href="#cb2-167" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-168"><a href="#cb2-168" aria-hidden="true" tabindex="-1"></a>**A one-step lag inside a dynamical core.** <span class="in">`sympl`</span>'s component composite calls</span>
+<span id="cb2-169"><a href="#cb2-169" aria-hidden="true" tabindex="-1"></a>every component with the *same* input state and merges diagnostics only into its</span>
+<span id="cb2-170"><a href="#cb2-170" aria-hidden="true" tabindex="-1"></a>return value, never back into the state. So when <span class="in">`SimpleBoundaryLayer`</span> is</span>
+<span id="cb2-171"><a href="#cb2-171" aria-hidden="true" tabindex="-1"></a>wrapped in a <span class="in">`TimeDifferencingWrapper`</span> and handed to <span class="in">`GFSDynamicalCore`</span> next to</span>
+<span id="cb2-172"><a href="#cb2-172" aria-hidden="true" tabindex="-1"></a>the surface component, it reads the surface component's *previous*-step fluxes</span>
+<span id="cb2-173"><a href="#cb2-173" aria-hidden="true" tabindex="-1"></a>(and zero on the first step), provided the time loop does</span>
+<span id="cb2-174"><a href="#cb2-174" aria-hidden="true" tabindex="-1"></a><span class="in">`state.update(diagnostics)`</span>. Calling <span class="in">`SimpleBoundaryLayer`</span> directly in the time</span>
+<span id="cb2-175"><a href="#cb2-175" aria-hidden="true" tabindex="-1"></a>loop, after the surface component and with a <span class="in">`state.update(...)`</span> in between,</span>
+<span id="cb2-176"><a href="#cb2-176" aria-hidden="true" tabindex="-1"></a>has no lag. Both patterns are legitimate — pick one knowingly. With</span>
+<span id="cb2-177"><a href="#cb2-177" aria-hidden="true" tabindex="-1"></a><span class="in">`report_air_response=True`</span>, the order changes the transient and how a run starts</span>
+<span id="cb2-178"><a href="#cb2-178" aria-hidden="true" tabindex="-1"></a>and restarts, but not conservation or the fixed point; see</span>
+<span id="cb2-179"><a href="#cb2-179" aria-hidden="true" tabindex="-1"></a><span class="co">[</span><span class="ot">The order of the calls</span><span class="co">](surface_coupling.qmd#the-order-of-the-calls)</span>.</span>
+<span id="cb2-180"><a href="#cb2-180" aria-hidden="true" tabindex="-1"></a>:::</span>
+<span id="cb2-181"><a href="#cb2-181" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-182"><a href="#cb2-182" aria-hidden="true" tabindex="-1"></a><span class="fu">### What is diffused</span></span>
+<span id="cb2-183"><a href="#cb2-183" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-184"><a href="#cb2-184" aria-hidden="true" tabindex="-1"></a>Heat is diffused as dry static energy, $s = c_p T + g z$, following</span>
+<span id="cb2-185"><a href="#cb2-185" aria-hidden="true" tabindex="-1"></a>@frierson2006gray, with $z$ the height of each mid level from the hypsometric</span>
+<span id="cb2-186"><a href="#cb2-186" aria-hidden="true" tabindex="-1"></a>equation, held fixed over the step, and the surface at $s_s = c_p T_s$. The</span>
+<span id="cb2-187"><a href="#cb2-187" aria-hidden="true" tabindex="-1"></a>$g z_0/c_p$ in SH above is the lowest level's height, written as a temperature.</span>
+<span id="cb2-188"><a href="#cb2-188" aria-hidden="true" tabindex="-1"></a>Diffusing $s$ drives a well-mixed layer toward uniform $s$, which is the dry</span>
+<span id="cb2-189"><a href="#cb2-189" aria-hidden="true" tabindex="-1"></a>adiabat: $\mathrm{d}T/\mathrm{d}z = -g/c_p$.</span>
+<span id="cb2-190"><a href="#cb2-190" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-191"><a href="#cb2-191" aria-hidden="true" tabindex="-1"></a><span class="in">`diffuse='temperature'`</span> diffuses $T$ itself, which is what the scheme did before</span>
+<span id="cb2-192"><a href="#cb2-192" aria-hidden="true" tabindex="-1"></a>2026-09. It pulls a mixed layer toward *uniform temperature*, which is stable, so</span>
+<span id="cb2-193"><a href="#cb2-193" aria-hidden="true" tabindex="-1"></a>a column with this scheme and a convective adjustment ends up with a stable layer</span>
+<span id="cb2-194"><a href="#cb2-194" aria-hidden="true" tabindex="-1"></a>near the ground that the two keep fighting over. In a moist column that layer is</span>
+<span id="cb2-195"><a href="#cb2-195" aria-hidden="true" tabindex="-1"></a>enough to keep a convection scheme's cloud-base closure negative, so the scheme</span>
+<span id="cb2-196"><a href="#cb2-196" aria-hidden="true" tabindex="-1"></a>barely fires. The option is there to reproduce old results.</span>
+<span id="cb2-197"><a href="#cb2-197" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-198"><a href="#cb2-198" aria-hidden="true" tabindex="-1"></a>Holding $z$ fixed over the step means $\sum_k g z_k\,\Delta p_k$ does not</span>
+<span id="cb2-199"><a href="#cb2-199" aria-hidden="true" tabindex="-1"></a>change, so conserving $\sum_k s_k\,\Delta p_k$ conserves column enthalpy</span>
+<span id="cb2-200"><a href="#cb2-200" aria-hidden="true" tabindex="-1"></a>exactly, as before.</span>
 <span id="cb2-201"><a href="#cb2-201" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-202"><a href="#cb2-202" aria-hidden="true" tabindex="-1"></a>With <span class="in">`surface_fluxes=None`</span> the right-hand side is zero and the scheme</span>
-<span id="cb2-203"><a href="#cb2-203" aria-hidden="true" tabindex="-1"></a>**conserves the interface-pressure-weighted column integral** of every diffused</span>
-<span id="cb2-204"><a href="#cb2-204" aria-hidden="true" tabindex="-1"></a>field. In the other two modes it closes the budget against the surface flux to</span>
-<span id="cb2-205"><a href="#cb2-205" aria-hidden="true" tabindex="-1"></a>round-off.</span>
-<span id="cb2-206"><a href="#cb2-206" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-207"><a href="#cb2-207" aria-hidden="true" tabindex="-1"></a><span class="fu">## Inputs, outputs and diagnostics</span></span>
-<span id="cb2-208"><a href="#cb2-208" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-209"><a href="#cb2-209" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Kind <span class="pp">|</span> Quantities <span class="pp">|</span></span>
-<span id="cb2-210"><a href="#cb2-210" aria-hidden="true" tabindex="-1"></a><span class="pp">|------|------------|</span></span>
-<span id="cb2-211"><a href="#cb2-211" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Inputs <span class="pp">|</span> <span class="in">`air_temperature`</span>, <span class="in">`specific_humidity`</span>, <span class="in">`air_pressure`</span>, <span class="in">`air_pressure_on_interface_levels`</span>, <span class="in">`northward_wind`</span>, <span class="in">`eastward_wind`</span>, <span class="in">`surface_air_pressure`</span>, <span class="in">`surface_temperature`</span>, <span class="in">`surface_specific_humidity`</span> <span class="pp">|</span></span>
-<span id="cb2-212"><a href="#cb2-212" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Inputs (<span class="in">`'external'`</span> only) <span class="pp">|</span> <span class="in">`surface_upward_sensible_heat_flux`</span>, <span class="in">`surface_upward_latent_heat_flux`</span> <span class="pp">|</span></span>
-<span id="cb2-213"><a href="#cb2-213" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Outputs <span class="pp">|</span> <span class="in">`air_temperature`</span>, <span class="in">`specific_humidity`</span>, <span class="in">`northward_wind`</span>, <span class="in">`eastward_wind`</span> <span class="pp">|</span></span>
-<span id="cb2-214"><a href="#cb2-214" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Diagnostics <span class="pp">|</span> <span class="in">`surface_downward_northward_stress`</span>, <span class="in">`surface_downward_eastward_stress`</span>, <span class="in">`boundary_layer_height`</span> <span class="pp">|</span></span>
-<span id="cb2-215"><a href="#cb2-215" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Diagnostics (<span class="in">`'bulk'`</span> only) <span class="pp">|</span> <span class="in">`surface_upward_sensible_heat_flux`</span>, <span class="in">`surface_upward_latent_heat_flux`</span> <span class="pp">|</span></span>
+<span id="cb2-202"><a href="#cb2-202" aria-hidden="true" tabindex="-1"></a><span class="fu">### Implicit diffusion and conservation</span></span>
+<span id="cb2-203"><a href="#cb2-203" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-204"><a href="#cb2-204" aria-hidden="true" tabindex="-1"></a>The four profiles are advanced with a backward-Euler implicit diffusion, solved</span>
+<span id="cb2-205"><a href="#cb2-205" aria-hidden="true" tabindex="-1"></a>as a tridiagonal system with the shared</span>
+<span id="cb2-206"><a href="#cb2-206" aria-hidden="true" tabindex="-1"></a><span class="co">[</span><span class="ot">`solve_tridiagonal`</span><span class="co">](https://en.wikipedia.org/wiki/Tridiagonal_matrix_algorithm)</span></span>
+<span id="cb2-207"><a href="#cb2-207" aria-hidden="true" tabindex="-1"></a>Thomas solver. The interior discretisation is flux-form, so interior exchanges</span>
+<span id="cb2-208"><a href="#cb2-208" aria-hidden="true" tabindex="-1"></a>telescope exactly and the only change to a column integral is what crosses the</span>
+<span id="cb2-209"><a href="#cb2-209" aria-hidden="true" tabindex="-1"></a>surface:</span>
+<span id="cb2-210"><a href="#cb2-210" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-211"><a href="#cb2-211" aria-hidden="true" tabindex="-1"></a>$$</span>
+<span id="cb2-212"><a href="#cb2-212" aria-hidden="true" tabindex="-1"></a>\sum_k \phi_k^{\text{(new)}}\,\Delta p_k - \sum_k \phi_k\,\Delta p_k</span>
+<span id="cb2-213"><a href="#cb2-213" aria-hidden="true" tabindex="-1"></a>= g\,\Delta t\,F_{\text{surf}}(\phi),</span>
+<span id="cb2-214"><a href="#cb2-214" aria-hidden="true" tabindex="-1"></a>\qquad \phi \in <span class="sc">\{</span>s,\ q,\ u,\ v<span class="sc">\}</span>.</span>
+<span id="cb2-215"><a href="#cb2-215" aria-hidden="true" tabindex="-1"></a>$$</span>
 <span id="cb2-216"><a href="#cb2-216" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-217"><a href="#cb2-217" aria-hidden="true" tabindex="-1"></a><span class="fu">## Parameters</span></span>
-<span id="cb2-218"><a href="#cb2-218" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-219"><a href="#cb2-219" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Parameter <span class="pp">|</span> Default <span class="pp">|</span> Meaning <span class="pp">|</span></span>
-<span id="cb2-220"><a href="#cb2-220" aria-hidden="true" tabindex="-1"></a><span class="pp">|-----------|---------|---------|</span></span>
-<span id="cb2-221"><a href="#cb2-221" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`surface_fluxes`</span> <span class="pp">|</span> <span class="in">`'bulk'`</span> <span class="pp">|</span> <span class="in">`'bulk'`</span>, <span class="in">`'external'`</span> or <span class="in">`None`</span> — see <span class="co">[</span><span class="ot">Surface fluxes</span><span class="co">](#surface-fluxes)</span> <span class="pp">|</span></span>
-<span id="cb2-222"><a href="#cb2-222" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`roughness_length`</span> <span class="pp">|</span> <span class="in">`3.21e-5`</span> m <span class="pp">|</span> surface roughness length $z_0$ <span class="pp">|</span></span>
-<span id="cb2-223"><a href="#cb2-223" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`specific_fraction`</span> <span class="pp">|</span> <span class="in">`0.1`</span> <span class="pp">|</span> surface-layer fraction $f_b$ of the boundary-layer depth <span class="pp">|</span></span>
-<span id="cb2-224"><a href="#cb2-224" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`reference_pressure`</span> <span class="pp">|</span> <span class="in">`100000`</span> Pa <span class="pp">|</span> reference pressure $P_0$ for potential temperature <span class="pp">|</span></span>
-<span id="cb2-225"><a href="#cb2-225" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`critical_richardson_number`</span> <span class="pp">|</span> <span class="in">`1`</span> <span class="pp">|</span> critical Richardson number $Ri_c$ <span class="pp">|</span></span>
-<span id="cb2-226"><a href="#cb2-226" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`diffuse`</span> <span class="pp">|</span> <span class="in">`'dry_static_energy'`</span> <span class="pp">|</span> the heat variable diffused: <span class="in">`'dry_static_energy'`</span> or <span class="in">`'temperature'`</span> — see <span class="co">[</span><span class="ot">What is diffused</span><span class="co">](#what-is-diffused)</span> <span class="pp">|</span></span>
-<span id="cb2-227"><a href="#cb2-227" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-228"><a href="#cb2-228" aria-hidden="true" tabindex="-1"></a>The von Kármán constant $k$ is the registered constant <span class="in">`von_karman_constant`</span> (0.4), not a parameter.</span>
-<span id="cb2-229"><a href="#cb2-229" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-230"><a href="#cb2-230" aria-hidden="true" tabindex="-1"></a><span class="fu">## Usage</span></span>
+<span id="cb2-217"><a href="#cb2-217" aria-hidden="true" tabindex="-1"></a>With <span class="in">`surface_fluxes=None`</span> the right-hand side is zero and the scheme</span>
+<span id="cb2-218"><a href="#cb2-218" aria-hidden="true" tabindex="-1"></a>**conserves the interface-pressure-weighted column integral** of every diffused</span>
+<span id="cb2-219"><a href="#cb2-219" aria-hidden="true" tabindex="-1"></a>field. In the other two modes it closes the budget against the surface flux to</span>
+<span id="cb2-220"><a href="#cb2-220" aria-hidden="true" tabindex="-1"></a>round-off.</span>
+<span id="cb2-221"><a href="#cb2-221" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-222"><a href="#cb2-222" aria-hidden="true" tabindex="-1"></a><span class="fu">## Inputs, outputs and diagnostics</span></span>
+<span id="cb2-223"><a href="#cb2-223" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-224"><a href="#cb2-224" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Kind <span class="pp">|</span> Quantities <span class="pp">|</span></span>
+<span id="cb2-225"><a href="#cb2-225" aria-hidden="true" tabindex="-1"></a><span class="pp">|------|------------|</span></span>
+<span id="cb2-226"><a href="#cb2-226" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Inputs <span class="pp">|</span> <span class="in">`air_temperature`</span>, <span class="in">`specific_humidity`</span>, <span class="in">`air_pressure`</span>, <span class="in">`air_pressure_on_interface_levels`</span>, <span class="in">`northward_wind`</span>, <span class="in">`eastward_wind`</span>, <span class="in">`surface_air_pressure`</span>, <span class="in">`surface_temperature`</span>, <span class="in">`surface_specific_humidity`</span>, <span class="in">`surface_roughness_length`</span> <span class="pp">|</span></span>
+<span id="cb2-227"><a href="#cb2-227" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Inputs (<span class="in">`'external'`</span> only) <span class="pp">|</span> <span class="in">`surface_upward_sensible_heat_flux`</span>, <span class="in">`surface_upward_latent_heat_flux`</span> <span class="pp">|</span></span>
+<span id="cb2-228"><a href="#cb2-228" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Outputs <span class="pp">|</span> <span class="in">`air_temperature`</span>, <span class="in">`specific_humidity`</span>, <span class="in">`northward_wind`</span>, <span class="in">`eastward_wind`</span> <span class="pp">|</span></span>
+<span id="cb2-229"><a href="#cb2-229" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Diagnostics <span class="pp">|</span> <span class="in">`surface_downward_northward_stress`</span>, <span class="in">`surface_downward_eastward_stress`</span>, <span class="in">`boundary_layer_height`</span>, <span class="in">`surface_drag_coefficient_for_momentum_in_air`</span>, <span class="in">`surface_drag_coefficient_for_heat_in_air`</span> (default <span class="in">`diagnostics`</span>) <span class="pp">|</span></span>
+<span id="cb2-230"><a href="#cb2-230" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Diagnostics (<span class="in">`'bulk'`</span> only) <span class="pp">|</span> <span class="in">`surface_upward_sensible_heat_flux`</span>, <span class="in">`surface_upward_latent_heat_flux`</span> <span class="pp">|</span></span>
 <span id="cb2-231"><a href="#cb2-231" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-232"><a href="#cb2-232" aria-hidden="true" tabindex="-1"></a><span class="in">```python</span></span>
-<span id="cb2-233"><a href="#cb2-233" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> climt</span>
-<span id="cb2-234"><a href="#cb2-234" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> datetime <span class="im">import</span> timedelta</span>
-<span id="cb2-235"><a href="#cb2-235" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-236"><a href="#cb2-236" aria-hidden="true" tabindex="-1"></a><span class="co"># default: compute and apply bulk surface fluxes</span></span>
-<span id="cb2-237"><a href="#cb2-237" aria-hidden="true" tabindex="-1"></a>boundary_layer <span class="op">=</span> climt.SimpleBoundaryLayer()</span>
-<span id="cb2-238"><a href="#cb2-238" aria-hidden="true" tabindex="-1"></a>state <span class="op">=</span> climt.get_default_state(</span>
-<span id="cb2-239"><a href="#cb2-239" aria-hidden="true" tabindex="-1"></a>    [boundary_layer],</span>
-<span id="cb2-240"><a href="#cb2-240" aria-hidden="true" tabindex="-1"></a>    grid_state<span class="op">=</span>climt.get_grid(nx<span class="op">=</span><span class="va">None</span>, ny<span class="op">=</span><span class="va">None</span>, nz<span class="op">=</span><span class="dv">30</span>),</span>
-<span id="cb2-241"><a href="#cb2-241" aria-hidden="true" tabindex="-1"></a>)</span>
-<span id="cb2-242"><a href="#cb2-242" aria-hidden="true" tabindex="-1"></a>diagnostics, new_state <span class="op">=</span> boundary_layer(state, timestep<span class="op">=</span>timedelta(minutes<span class="op">=</span><span class="dv">10</span>))</span>
-<span id="cb2-243"><a href="#cb2-243" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(diagnostics[<span class="st">"surface_upward_sensible_heat_flux"</span>])</span>
-<span id="cb2-244"><a href="#cb2-244" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-245"><a href="#cb2-245" aria-hidden="true" tabindex="-1"></a><span class="co"># or apply fluxes computed by a surface component</span></span>
-<span id="cb2-246"><a href="#cb2-246" aria-hidden="true" tabindex="-1"></a>boundary_layer <span class="op">=</span> climt.SimpleBoundaryLayer(surface_fluxes<span class="op">=</span><span class="st">"external"</span>)</span>
-<span id="cb2-247"><a href="#cb2-247" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-248"><a href="#cb2-248" aria-hidden="true" tabindex="-1"></a><span class="co"># or diffuse only, leaving surface exchange to someone else</span></span>
-<span id="cb2-249"><a href="#cb2-249" aria-hidden="true" tabindex="-1"></a>boundary_layer <span class="op">=</span> climt.SimpleBoundaryLayer(surface_fluxes<span class="op">=</span><span class="va">None</span>)</span>
-<span id="cb2-250"><a href="#cb2-250" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
-<span id="cb2-251"><a href="#cb2-251" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-252"><a href="#cb2-252" aria-hidden="true" tabindex="-1"></a><span class="in">`SimpleBoundaryLayer`</span> is a <span class="in">`Stepper`</span>, so it returns the updated</span>
-<span id="cb2-253"><a href="#cb2-253" aria-hidden="true" tabindex="-1"></a>temperature, humidity and wind profiles directly (not tendencies), alongside</span>
-<span id="cb2-254"><a href="#cb2-254" aria-hidden="true" tabindex="-1"></a>the surface wind-stress and boundary-layer-height diagnostics — and, in the</span>
-<span id="cb2-255"><a href="#cb2-255" aria-hidden="true" tabindex="-1"></a>default <span class="in">`'bulk'`</span> mode, the surface heat and moisture fluxes it applied.</span>
-<span id="cb2-256"><a href="#cb2-256" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-257"><a href="#cb2-257" aria-hidden="true" tabindex="-1"></a><span class="fu">## References</span></span>
-<span id="cb2-258"><a href="#cb2-258" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-259"><a href="#cb2-259" aria-hidden="true" tabindex="-1"></a>::: {#refs}</span>
-<span id="cb2-260"><a href="#cb2-260" aria-hidden="true" tabindex="-1"></a>:::</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
+<span id="cb2-232"><a href="#cb2-232" aria-hidden="true" tabindex="-1"></a><span class="fu">## Parameters</span></span>
+<span id="cb2-233"><a href="#cb2-233" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-234"><a href="#cb2-234" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Parameter <span class="pp">|</span> Default <span class="pp">|</span> Meaning <span class="pp">|</span></span>
+<span id="cb2-235"><a href="#cb2-235" aria-hidden="true" tabindex="-1"></a><span class="pp">|-----------|---------|---------|</span></span>
+<span id="cb2-236"><a href="#cb2-236" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`surface_fluxes`</span> <span class="pp">|</span> <span class="in">`'bulk'`</span> <span class="pp">|</span> <span class="in">`'bulk'`</span>, <span class="in">`'external'`</span> or <span class="in">`None`</span> — see <span class="co">[</span><span class="ot">Surface fluxes</span><span class="co">](#surface-fluxes)</span> <span class="pp">|</span></span>
+<span id="cb2-237"><a href="#cb2-237" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`report_air_response`</span> <span class="pp">|</span> <span class="in">`False`</span> <span class="pp">|</span> <span class="in">`True`</span> (needs <span class="in">`surface_fluxes='external'`</span>) also reports <span class="in">`air_response_resistance_to_surface_flux`</span>, $R$; see <span class="co">[</span><span class="ot">Implicit surface-atmosphere coupling</span><span class="co">](surface_coupling.qmd)</span> <span class="pp">|</span></span>
+<span id="cb2-238"><a href="#cb2-238" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`specific_fraction`</span> <span class="pp">|</span> <span class="in">`0.1`</span> <span class="pp">|</span> surface-layer fraction $f_b$ of the boundary-layer depth <span class="pp">|</span></span>
+<span id="cb2-239"><a href="#cb2-239" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`reference_pressure`</span> <span class="pp">|</span> <span class="in">`100000`</span> Pa <span class="pp">|</span> reference pressure $P_0$ for potential temperature <span class="pp">|</span></span>
+<span id="cb2-240"><a href="#cb2-240" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`critical_richardson_number`</span> <span class="pp">|</span> <span class="in">`1`</span> <span class="pp">|</span> critical Richardson number $Ri_c$ <span class="pp">|</span></span>
+<span id="cb2-241"><a href="#cb2-241" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`diffuse`</span> <span class="pp">|</span> <span class="in">`'dry_static_energy'`</span> <span class="pp">|</span> the heat variable diffused: <span class="in">`'dry_static_energy'`</span> or <span class="in">`'temperature'`</span> — see <span class="co">[</span><span class="ot">What is diffused</span><span class="co">](#what-is-diffused)</span> <span class="pp">|</span></span>
+<span id="cb2-242"><a href="#cb2-242" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`diagnostics`</span> <span class="pp">|</span> <span class="in">`None`</span> <span class="pp">|</span> list of <span class="in">`DiagnosticComponent`</span> instances; <span class="in">`None`</span> defaults to <span class="in">`[FriersonDrag(critical_richardson_number=...)]`</span> <span class="pp">|</span></span>
+<span id="cb2-243"><a href="#cb2-243" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-244"><a href="#cb2-244" aria-hidden="true" tabindex="-1"></a>The roughness length $z_0$ is no longer a constructor keyword: it is read from</span>
+<span id="cb2-245"><a href="#cb2-245" aria-hidden="true" tabindex="-1"></a><span class="in">`state["surface_roughness_length"]`</span> (registry default <span class="in">`3.21e-5`</span> m). The von</span>
+<span id="cb2-246"><a href="#cb2-246" aria-hidden="true" tabindex="-1"></a>Kármán constant $k$ is the registered constant <span class="in">`von_karman_constant`</span> (0.4), not</span>
+<span id="cb2-247"><a href="#cb2-247" aria-hidden="true" tabindex="-1"></a>a parameter.</span>
+<span id="cb2-248"><a href="#cb2-248" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-249"><a href="#cb2-249" aria-hidden="true" tabindex="-1"></a><span class="fu">### Surface drag (`diagnostics=`)</span></span>
+<span id="cb2-250"><a href="#cb2-250" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-251"><a href="#cb2-251" aria-hidden="true" tabindex="-1"></a>Surface drag coefficients come from the <span class="in">`diagnostics`</span> list, which defaults to</span>
+<span id="cb2-252"><a href="#cb2-252" aria-hidden="true" tabindex="-1"></a><span class="co">[</span><span class="ot">`[FriersonDrag(critical_richardson_number=...)]`</span><span class="co">](../api/FriersonDrag.qmd)</span>. Any</span>
+<span id="cb2-253"><a href="#cb2-253" aria-hidden="true" tabindex="-1"></a>drag coefficient (or <span class="in">`surface_roughness_length`</span>) produced by <span class="in">`diagnostics`</span> is</span>
+<span id="cb2-254"><a href="#cb2-254" aria-hidden="true" tabindex="-1"></a>exposed in <span class="in">`diagnostic_properties`</span>, removed from <span class="in">`input_properties`</span>, and used in</span>
+<span id="cb2-255"><a href="#cb2-255" aria-hidden="true" tabindex="-1"></a>place of any value already in <span class="in">`state`</span>. When <span class="in">`diagnostics=[]`</span>, both drag</span>
+<span id="cb2-256"><a href="#cb2-256" aria-hidden="true" tabindex="-1"></a>coefficients are read from <span class="in">`state`</span>. <span class="in">`surface_roughness_length`</span> remains an input</span>
+<span id="cb2-257"><a href="#cb2-257" aria-hidden="true" tabindex="-1"></a>of <span class="in">`SimpleBoundaryLayer`</span> unless supplied by <span class="in">`diagnostics`</span>, because the</span>
+<span id="cb2-258"><a href="#cb2-258" aria-hidden="true" tabindex="-1"></a>surface-layer diffusivity still uses $\ln(z/z_0)$. When passing a custom</span>
+<span id="cb2-259"><a href="#cb2-259" aria-hidden="true" tabindex="-1"></a><span class="in">`diagnostics`</span> list, pass any non-default <span class="in">`critical_richardson_number`</span> to both</span>
+<span id="cb2-260"><a href="#cb2-260" aria-hidden="true" tabindex="-1"></a><span class="in">`SimpleBoundaryLayer`</span> and <span class="in">`FriersonDrag`</span>.</span>
+<span id="cb2-261"><a href="#cb2-261" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-262"><a href="#cb2-262" aria-hidden="true" tabindex="-1"></a>::: {.callout-warning}</span>
+<span id="cb2-263"><a href="#cb2-263" aria-hidden="true" tabindex="-1"></a><span class="fu">## Two writers of drag coefficients</span></span>
+<span id="cb2-264"><a href="#cb2-264" aria-hidden="true" tabindex="-1"></a>When two components in one run report</span>
+<span id="cb2-265"><a href="#cb2-265" aria-hidden="true" tabindex="-1"></a><span class="in">`surface_drag_coefficient_for_momentum_in_air`</span> and</span>
+<span id="cb2-266"><a href="#cb2-266" aria-hidden="true" tabindex="-1"></a><span class="in">`surface_drag_coefficient_for_heat_in_air`</span> (for example, a boundary layer with</span>
+<span id="cb2-267"><a href="#cb2-267" aria-hidden="true" tabindex="-1"></a><span class="in">`LouisDrag`</span> or <span class="in">`FriersonDrag`</span> and <span class="in">`SecondBEST`</span> with <span class="in">`SurfaceLayerDrag`</span>),</span>
+<span id="cb2-268"><a href="#cb2-268" aria-hidden="true" tabindex="-1"></a><span class="in">`state.update`</span> keeps whichever ran last, while each component always uses its</span>
+<span id="cb2-269"><a href="#cb2-269" aria-hidden="true" tabindex="-1"></a>own <span class="in">`diagnostics=`</span> list's drag. See <span class="co">[</span><span class="ot">Drag laws</span><span class="co">](component_manual.qmd#drag-laws)</span>.</span>
+<span id="cb2-270"><a href="#cb2-270" aria-hidden="true" tabindex="-1"></a>:::</span>
+<span id="cb2-271"><a href="#cb2-271" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-272"><a href="#cb2-272" aria-hidden="true" tabindex="-1"></a><span class="fu">## Usage</span></span>
+<span id="cb2-273"><a href="#cb2-273" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-274"><a href="#cb2-274" aria-hidden="true" tabindex="-1"></a><span class="in">```python</span></span>
+<span id="cb2-275"><a href="#cb2-275" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> climt</span>
+<span id="cb2-276"><a href="#cb2-276" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> datetime <span class="im">import</span> timedelta</span>
+<span id="cb2-277"><a href="#cb2-277" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-278"><a href="#cb2-278" aria-hidden="true" tabindex="-1"></a><span class="co"># default: compute and apply bulk surface fluxes</span></span>
+<span id="cb2-279"><a href="#cb2-279" aria-hidden="true" tabindex="-1"></a>boundary_layer <span class="op">=</span> climt.SimpleBoundaryLayer()</span>
+<span id="cb2-280"><a href="#cb2-280" aria-hidden="true" tabindex="-1"></a>state <span class="op">=</span> climt.get_default_state(</span>
+<span id="cb2-281"><a href="#cb2-281" aria-hidden="true" tabindex="-1"></a>    [boundary_layer],</span>
+<span id="cb2-282"><a href="#cb2-282" aria-hidden="true" tabindex="-1"></a>    grid_state<span class="op">=</span>climt.get_grid(nx<span class="op">=</span><span class="va">None</span>, ny<span class="op">=</span><span class="va">None</span>, nz<span class="op">=</span><span class="dv">30</span>),</span>
+<span id="cb2-283"><a href="#cb2-283" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb2-284"><a href="#cb2-284" aria-hidden="true" tabindex="-1"></a>diagnostics, new_state <span class="op">=</span> boundary_layer(state, timestep<span class="op">=</span>timedelta(minutes<span class="op">=</span><span class="dv">10</span>))</span>
+<span id="cb2-285"><a href="#cb2-285" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(diagnostics[<span class="st">"surface_upward_sensible_heat_flux"</span>])</span>
+<span id="cb2-286"><a href="#cb2-286" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-287"><a href="#cb2-287" aria-hidden="true" tabindex="-1"></a><span class="co"># or apply fluxes computed by a surface component</span></span>
+<span id="cb2-288"><a href="#cb2-288" aria-hidden="true" tabindex="-1"></a>boundary_layer <span class="op">=</span> climt.SimpleBoundaryLayer(surface_fluxes<span class="op">=</span><span class="st">"external"</span>)</span>
+<span id="cb2-289"><a href="#cb2-289" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-290"><a href="#cb2-290" aria-hidden="true" tabindex="-1"></a><span class="co"># or diffuse only, leaving surface exchange to someone else</span></span>
+<span id="cb2-291"><a href="#cb2-291" aria-hidden="true" tabindex="-1"></a>boundary_layer <span class="op">=</span> climt.SimpleBoundaryLayer(surface_fluxes<span class="op">=</span><span class="va">None</span>)</span>
+<span id="cb2-292"><a href="#cb2-292" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb2-293"><a href="#cb2-293" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-294"><a href="#cb2-294" aria-hidden="true" tabindex="-1"></a><span class="in">`SimpleBoundaryLayer`</span> is a <span class="in">`Stepper`</span>, so it returns the updated</span>
+<span id="cb2-295"><a href="#cb2-295" aria-hidden="true" tabindex="-1"></a>temperature, humidity and wind profiles directly (not tendencies), alongside</span>
+<span id="cb2-296"><a href="#cb2-296" aria-hidden="true" tabindex="-1"></a>the surface wind-stress and boundary-layer-height diagnostics — and, in the</span>
+<span id="cb2-297"><a href="#cb2-297" aria-hidden="true" tabindex="-1"></a>default <span class="in">`'bulk'`</span> mode, the surface heat and moisture fluxes it applied.</span>
+<span id="cb2-298"><a href="#cb2-298" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-299"><a href="#cb2-299" aria-hidden="true" tabindex="-1"></a><span class="fu">## References</span></span>
+<span id="cb2-300"><a href="#cb2-300" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-301"><a href="#cb2-301" aria-hidden="true" tabindex="-1"></a>::: {#refs}</span>
+<span id="cb2-302"><a href="#cb2-302" aria-hidden="true" tabindex="-1"></a>:::</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
 </div></div></div></div></div>
 </div> <!-- /content -->
 

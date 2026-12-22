@@ -99,7 +99,7 @@ div.csl-indent {
 <link href="../site_libs/quarto-html/quarto-syntax-highlighting-40cd9bb16e81c53a65da4d2a95e5b683.css" rel="stylesheet" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-e2ed4cb165f6bbf640285a7122d6d658.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-e12e321c108e25ca1167acb2da333c4d.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -460,6 +460,12 @@ window.Quarto = {
  <span class="menu-text">SecondBEST</span></a>
   </div>
 </li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/surface_coupling.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Implicit surface-atmosphere coupling</span></a>
+  </div>
+</li>
       </ul>
   </li>
         <li class="sidebar-item sidebar-item-section">
@@ -516,6 +522,7 @@ window.Quarto = {
   <li><a href="#splitting-the-cells-fluxes" id="toc-splitting-the-cells-fluxes" class="nav-link" data-scroll-target="#splitting-the-cells-fluxes">Splitting the cell’s fluxes</a></li>
   <li><a href="#the-ocean-below-basal-heat-and-frazil" id="toc-the-ocean-below-basal-heat-and-frazil" class="nav-link" data-scroll-target="#the-ocean-below-basal-heat-and-frazil">The ocean below: basal heat and frazil</a></li>
   <li><a href="#using-it-over-an-ocean" id="toc-using-it-over-an-ocean" class="nav-link" data-scroll-target="#using-it-over-an-ocean">Using it over an ocean</a></li>
+  <li><a href="#with-the-airs-implicit-response" id="toc-with-the-airs-implicit-response" class="nav-link" data-scroll-target="#with-the-airs-implicit-response">With the air’s implicit response</a></li>
   <li><a href="#parameters" id="toc-parameters" class="nav-link" data-scroll-target="#parameters">Parameters</a></li>
   <li><a href="#what-stage-1-leaves-out" id="toc-what-stage-1-leaves-out" class="nav-link" data-scroll-target="#what-stage-1-leaves-out">What stage 1 leaves out</a></li>
   </ul>
@@ -799,6 +806,10 @@ u_* = \max\left(5 \times 10^{-4}\ \mathrm{m\,s^{-1}}, \sqrt{|\tau|/\rho_w}\right
 </ul>
 <p>Any field of <code>SeaIceParameters</code> can be set by name, for example <code>ThicknessDistributionSeaIce(frazil_thickness=0.15)</code>. The bins default to <code>sinh_bins()</code>.</p>
 </section>
+<section id="with-the-airs-implicit-response" class="level2">
+<h2 class="anchored" data-anchor-id="with-the-airs-implicit-response">With the air’s implicit response</h2>
+<p><code>ThicknessDistributionSeaIce(implicit_surface_flux=True)</code> stepped as <code>Surface(ice, "sea", fluxes="implicit", over="ocean")</code> is given the turbulent fluxes and slopes that include the air’s response <span class="math inline">\(R\)</span> and the no-flux values <span class="math inline">\(T_1^{*}\)</span>, <span class="math inline">\(q_1^{*}\)</span> (<code>CoupledSurface(..., air_response=True)</code> with a boundary layer that reports them), and returns the given flux plus its correction. The mode refuses <code>interval</code>, and this surface is accepted in no other mode. See <a href="../user-guide/surface_coupling.html">Implicit surface-atmosphere coupling</a>.</p>
+</section>
 <section id="parameters" class="level2">
 <h2 class="anchored" data-anchor-id="parameters">Parameters</h2>
 <p>The physical constants are not set by the sea ice: each defaults to climt’s constant registry (<code>climt.list_available_constants()</code>), read when the parameters are created, so <code>sympl.set_constant(name, value, units)</code> before building the component changes it for every model that uses it. Scheme parameters have their own defaults.</p>
@@ -874,6 +885,7 @@ u_* = \max\left(5 \times 10^{-4}\ \mathrm{m\,s^{-1}}, \sqrt{|\tau|/\rho_w}\right
 </tbody>
 </table>
 <p>Snow on sea ice is a wind-packed snowpack, so it has its own two constants (<code>density_of_snow_on_sea_ice</code>, <code>thermal_conductivity_of_snow_on_sea_ice</code>), distinct from the registry’s fresh snow (<code>density_of_solid_phase_as_snow</code>, 100 kg m⁻³, and <code>thermal_conductivity_of_solid_phase_as_snow</code>, 0.2 W m⁻¹ K⁻¹) that <code>LandIceSurface</code> uses.</p>
+<p>The drag coefficient in <span class="math inline">\(D\)</span> is not a parameter: it comes from the <code>diagnostics=</code> list (default <code>[ConstantDrag()]</code>, 0.0011; <code>[]</code> reads the state’s <code>surface_drag_coefficient_for_heat_in_air</code>, and the component does not report the value it used, so the state keeps the boundary layer’s). The latent part of <span class="math inline">\(D\)</span> uses climt’s <code>latent_heat_of_condensation</code>, as the fluxes the ice is given.</p>
 <table class="caption-top table">
 <colgroup>
 <col style="width: 33%">
@@ -889,71 +901,66 @@ u_* = \max\left(5 \times 10^{-4}\ \mathrm{m\,s^{-1}}, \sqrt{|\tau|/\rho_w}\right
 </thead>
 <tbody>
 <tr class="odd">
-<td><code>bulk_coefficient</code></td>
-<td>0.0011</td>
-<td>the stack’s bulk formula (for <span class="math inline">\(D\)</span>, whose latent part uses climt’s <code>latent_heat_of_condensation</code>, as the fluxes the ice is given)</td>
-</tr>
-<tr class="even">
 <td><code>thickness_diffusivity</code> (<span class="math inline">\(k_2\)</span>)</td>
 <td>5.625 × 10⁻⁸ m² s⁻¹</td>
 <td><span class="citation" data-cites="toppaladoddi2023">Toppaladoddi et al. (<a href="#ref-toppaladoddi2023" role="doc-biblioref">2023</a>)</span>, <span class="math inline">\(t_R = 10^6\)</span> s</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td><code>frazil_thickness</code> (<span class="math inline">\(h_{new}\)</span>)</td>
 <td>0.10 m</td>
 <td><span class="citation" data-cites="toppaladoddi2023">Toppaladoddi et al. (<a href="#ref-toppaladoddi2023" role="doc-biblioref">2023</a>)</span> (<span class="math inline">\(H_c\)</span>)</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td><code>ice_ocean_heat_transfer</code> (<span class="math inline">\(c\)</span>)</td>
 <td>0.0057</td>
 <td>Generic-PCM</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td><code>minimum_friction_velocity</code></td>
 <td>5 × 10⁻⁴ m s⁻¹</td>
 <td>Generic-PCM</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td><code>mixed_layer_depth</code>, <code>deep_layer_depth</code></td>
 <td>50 m, 150 m</td>
 <td>as <code>CodronOcean</code></td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td><code>open_water_albedo</code></td>
 <td>0.07</td>
 <td>Bhatnagar et al.&nbsp;(2026)</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td><code>bare_ice_albedo_visible</code>, <code>bare_ice_albedo_near_infrared</code></td>
 <td>0.65, 0.31</td>
 <td>Bhatnagar et al.&nbsp;(2026)</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td><code>ice_albedo_thickness_scale</code></td>
 <td>0.3 m</td>
 <td>Bhatnagar et al.&nbsp;(2026)</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td><code>snow_albedo_visible</code>, <code>snow_albedo_near_infrared</code></td>
 <td>0.95, 0.56</td>
 <td>Generic-PCM’s spectral rule, 5778 K Planck weights</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td><code>snow_cover_depth</code></td>
 <td>0.05 m</td>
 <td>Generic-PCM</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td><code>visible_fraction</code></td>
 <td>0.49</td>
 <td>the same Planck weights</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td><code>minimum_thickness</code>, <code>minimum_area</code></td>
 <td>1 mm, 10⁻¹²</td>
 <td>numerical: a bin thinner than 1 mm, or smaller in area, melts out</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td><code>albedo_scheme</code></td>
 <td><code>"b26"</code></td>
 <td><code>"tmw23"</code>: the tanh form of <span class="citation" data-cites="toppaladoddi2023">Toppaladoddi et al. (<a href="#ref-toppaladoddi2023" role="doc-biblioref">2023</a>)</span></td>
@@ -1859,66 +1866,76 @@ Toppaladoddi, Srikanth, and J. S. Wettlaufer. 2017. <span>“Statistical Mechani
 <span id="cb2-413"><a href="#cb2-413" aria-hidden="true" tabindex="-1"></a>Any field of <span class="in">`SeaIceParameters`</span> can be set by name, for example</span>
 <span id="cb2-414"><a href="#cb2-414" aria-hidden="true" tabindex="-1"></a><span class="in">`ThicknessDistributionSeaIce(frazil_thickness=0.15)`</span>. The bins default to <span class="in">`sinh_bins()`</span>.</span>
 <span id="cb2-415"><a href="#cb2-415" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-416"><a href="#cb2-416" aria-hidden="true" tabindex="-1"></a><span class="fu">## Parameters</span></span>
+<span id="cb2-416"><a href="#cb2-416" aria-hidden="true" tabindex="-1"></a><span class="fu">## With the air's implicit response</span></span>
 <span id="cb2-417"><a href="#cb2-417" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-418"><a href="#cb2-418" aria-hidden="true" tabindex="-1"></a>The physical constants are not set by the sea ice: each defaults to climt's constant registry</span>
-<span id="cb2-419"><a href="#cb2-419" aria-hidden="true" tabindex="-1"></a>(<span class="in">`climt.list_available_constants()`</span>), read when the parameters are created, so</span>
-<span id="cb2-420"><a href="#cb2-420" aria-hidden="true" tabindex="-1"></a><span class="in">`sympl.set_constant(name, value, units)`</span> before building the component changes it for every</span>
-<span id="cb2-421"><a href="#cb2-421" aria-hidden="true" tabindex="-1"></a>model that uses it. Scheme parameters have their own defaults.</span>
-<span id="cb2-422"><a href="#cb2-422" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-423"><a href="#cb2-423" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> parameter <span class="pp">|</span> default: registry constant, value <span class="pp">|</span> source of the value <span class="pp">|</span></span>
-<span id="cb2-424"><a href="#cb2-424" aria-hidden="true" tabindex="-1"></a><span class="pp">|---|---|---|</span></span>
-<span id="cb2-425"><a href="#cb2-425" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`freezing_temperature`</span> <span class="pp">|</span> <span class="in">`freezing_temperature_of_sea_water`</span>, 271.35 K <span class="pp">|</span> Bhatnagar et al. (2026) <span class="pp">|</span></span>
-<span id="cb2-426"><a href="#cb2-426" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`melting_temperature`</span> <span class="pp">|</span> <span class="in">`freezing_temperature_of_liquid_phase`</span>, 273.15 K <span class="pp">|</span> pure water <span class="pp">|</span></span>
-<span id="cb2-427"><a href="#cb2-427" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`ice_density`</span> <span class="pp">|</span> <span class="in">`density_of_solid_phase_as_ice`</span>, 916.7 kg m⁻³ <span class="pp">|</span> sympl's ice <span class="pp">|</span></span>
-<span id="cb2-428"><a href="#cb2-428" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`snow_density`</span> <span class="pp">|</span> <span class="in">`density_of_snow_on_sea_ice`</span>, 300 kg m⁻³ <span class="pp">|</span> Generic-PCM <span class="pp">|</span></span>
-<span id="cb2-429"><a href="#cb2-429" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`sea_water_density`</span> <span class="pp">|</span> <span class="in">`density_of_sea_water`</span>, 1026 kg m⁻³ <span class="pp">|</span> Generic-PCM, as <span class="in">`CodronOcean`</span> <span class="pp">|</span></span>
-<span id="cb2-430"><a href="#cb2-430" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`liquid_water_density`</span> <span class="pp">|</span> <span class="in">`density_of_liquid_water`</span>, 1000 kg m⁻³ <span class="pp">|</span> sympl <span class="pp">|</span></span>
-<span id="cb2-431"><a href="#cb2-431" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`sea_water_heat_capacity`</span> <span class="pp">|</span> <span class="in">`heat_capacity_of_sea_water`</span>, 3991.87 J kg⁻¹ K⁻¹ <span class="pp">|</span> TEOS-10's $c_{p0}$, as <span class="in">`CodronOcean`</span> <span class="pp">|</span></span>
-<span id="cb2-432"><a href="#cb2-432" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`ice_conductivity`</span> <span class="pp">|</span> <span class="in">`thermal_conductivity_of_solid_phase_as_ice`</span>, 2.22 W m⁻¹ K⁻¹ <span class="pp">|</span> sympl's ice <span class="pp">|</span></span>
-<span id="cb2-433"><a href="#cb2-433" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`snow_conductivity`</span> <span class="pp">|</span> <span class="in">`thermal_conductivity_of_snow_on_sea_ice`</span>, 0.31 W m⁻¹ K⁻¹ <span class="pp">|</span> Generic-PCM <span class="pp">|</span></span>
-<span id="cb2-434"><a href="#cb2-434" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`latent_heat_of_fusion`</span> <span class="pp">|</span> <span class="in">`latent_heat_of_fusion`</span>, 3.3355 × 10⁵ J kg⁻¹ <span class="pp">|</span> sympl <span class="pp">|</span></span>
-<span id="cb2-435"><a href="#cb2-435" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`snowfall_temperature`</span> <span class="pp">|</span> <span class="in">`melting_temperature`</span> <span class="pp">|</span> <span class="pp">|</span></span>
-<span id="cb2-436"><a href="#cb2-436" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-437"><a href="#cb2-437" aria-hidden="true" tabindex="-1"></a>Snow on sea ice is a wind-packed snowpack, so it has its own two constants</span>
-<span id="cb2-438"><a href="#cb2-438" aria-hidden="true" tabindex="-1"></a>(<span class="in">`density_of_snow_on_sea_ice`</span>, <span class="in">`thermal_conductivity_of_snow_on_sea_ice`</span>), distinct from the</span>
-<span id="cb2-439"><a href="#cb2-439" aria-hidden="true" tabindex="-1"></a>registry's fresh snow (<span class="in">`density_of_solid_phase_as_snow`</span>, 100 kg m⁻³, and</span>
-<span id="cb2-440"><a href="#cb2-440" aria-hidden="true" tabindex="-1"></a><span class="in">`thermal_conductivity_of_solid_phase_as_snow`</span>, 0.2 W m⁻¹ K⁻¹) that <span class="in">`LandIceSurface`</span> uses.</span>
-<span id="cb2-441"><a href="#cb2-441" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-442"><a href="#cb2-442" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> scheme parameter <span class="pp">|</span> default <span class="pp">|</span> source <span class="pp">|</span></span>
-<span id="cb2-443"><a href="#cb2-443" aria-hidden="true" tabindex="-1"></a><span class="pp">|---|---|---|</span></span>
-<span id="cb2-444"><a href="#cb2-444" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`bulk_coefficient`</span> <span class="pp">|</span> 0.0011 <span class="pp">|</span> the stack's bulk formula (for $D$, whose latent part uses climt's <span class="in">`latent_heat_of_condensation`</span>, as the fluxes the ice is given) <span class="pp">|</span></span>
-<span id="cb2-445"><a href="#cb2-445" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`thickness_diffusivity`</span> ($k_2$) <span class="pp">|</span> 5.625 × 10⁻⁸ m² s⁻¹ <span class="pp">|</span> @toppaladoddi2023, $t_R = 10^6$ s <span class="pp">|</span></span>
-<span id="cb2-446"><a href="#cb2-446" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`frazil_thickness`</span> ($h_{new}$) <span class="pp">|</span> 0.10 m <span class="pp">|</span> @toppaladoddi2023 ($H_c$) <span class="pp">|</span></span>
-<span id="cb2-447"><a href="#cb2-447" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`ice_ocean_heat_transfer`</span> ($c$) <span class="pp">|</span> 0.0057 <span class="pp">|</span> Generic-PCM <span class="pp">|</span></span>
-<span id="cb2-448"><a href="#cb2-448" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`minimum_friction_velocity`</span> <span class="pp">|</span> 5 × 10⁻⁴ m s⁻¹ <span class="pp">|</span> Generic-PCM <span class="pp">|</span></span>
-<span id="cb2-449"><a href="#cb2-449" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`mixed_layer_depth`</span>, <span class="in">`deep_layer_depth`</span> <span class="pp">|</span> 50 m, 150 m <span class="pp">|</span> as <span class="in">`CodronOcean`</span> <span class="pp">|</span></span>
-<span id="cb2-450"><a href="#cb2-450" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`open_water_albedo`</span> <span class="pp">|</span> 0.07 <span class="pp">|</span> Bhatnagar et al. (2026) <span class="pp">|</span></span>
-<span id="cb2-451"><a href="#cb2-451" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`bare_ice_albedo_visible`</span>, <span class="in">`bare_ice_albedo_near_infrared`</span> <span class="pp">|</span> 0.65, 0.31 <span class="pp">|</span> Bhatnagar et al. (2026) <span class="pp">|</span></span>
-<span id="cb2-452"><a href="#cb2-452" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`ice_albedo_thickness_scale`</span> <span class="pp">|</span> 0.3 m <span class="pp">|</span> Bhatnagar et al. (2026) <span class="pp">|</span></span>
-<span id="cb2-453"><a href="#cb2-453" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`snow_albedo_visible`</span>, <span class="in">`snow_albedo_near_infrared`</span> <span class="pp">|</span> 0.95, 0.56 <span class="pp">|</span> Generic-PCM's spectral rule, 5778 K Planck weights <span class="pp">|</span></span>
-<span id="cb2-454"><a href="#cb2-454" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`snow_cover_depth`</span> <span class="pp">|</span> 0.05 m <span class="pp">|</span> Generic-PCM <span class="pp">|</span></span>
-<span id="cb2-455"><a href="#cb2-455" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`visible_fraction`</span> <span class="pp">|</span> 0.49 <span class="pp">|</span> the same Planck weights <span class="pp">|</span></span>
-<span id="cb2-456"><a href="#cb2-456" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`minimum_thickness`</span>, <span class="in">`minimum_area`</span> <span class="pp">|</span> 1 mm, 10⁻¹² <span class="pp">|</span> numerical: a bin thinner than 1 mm, or smaller in area, melts out <span class="pp">|</span></span>
-<span id="cb2-457"><a href="#cb2-457" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`albedo_scheme`</span> <span class="pp">|</span> <span class="in">`"b26"`</span> <span class="pp">|</span> <span class="in">`"tmw23"`</span>: the tanh form of @toppaladoddi2023 <span class="pp">|</span></span>
-<span id="cb2-458"><a href="#cb2-458" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-459"><a href="#cb2-459" aria-hidden="true" tabindex="-1"></a><span class="fu">## What stage 1 leaves out</span></span>
-<span id="cb2-460"><a href="#cb2-460" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-461"><a href="#cb2-461" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**Drift.** Ice does not move between cells, and convergence does not ridge it. Stage 2 adds</span>
-<span id="cb2-462"><a href="#cb2-462" aria-hidden="true" tabindex="-1"></a>  both.</span>
-<span id="cb2-463"><a href="#cb2-463" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**Heat capacity** of ice and snow; the cost is above.</span>
-<span id="cb2-464"><a href="#cb2-464" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**More than one snow depth.** All bins of a cell share one.</span>
-<span id="cb2-465"><a href="#cb2-465" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**Snow-ice.** Snow never turns into ice, even when its weight pushes the ice below the</span>
-<span id="cb2-466"><a href="#cb2-466" aria-hidden="true" tabindex="-1"></a>  waterline.</span>
-<span id="cb2-467"><a href="#cb2-467" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**Light through the ice.** All the shortwave the ice absorbs heats its surface.</span>
-<span id="cb2-468"><a href="#cb2-468" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**Freshwater and stress.** The ice reports neither, so the ocean under it gets no freshwater</span>
-<span id="cb2-469"><a href="#cb2-469" aria-hidden="true" tabindex="-1"></a>  from melt or growth and the atmosphere's stress.</span>
-<span id="cb2-470"><a href="#cb2-470" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**The literal mechanics.** <span class="in">`mechanics="toppaladoddi2023"`</span> adds the thinning $k_1$ and an export</span>
-<span id="cb2-471"><a href="#cb2-471" aria-hidden="true" tabindex="-1"></a>  of 10 % of the ice per year to the growth rates, as in @toppaladoddi2017. It removes ice volume</span>
-<span id="cb2-472"><a href="#cb2-472" aria-hidden="true" tabindex="-1"></a>  without its latent heat, about 22 W m⁻² of ice-covered area from $k_1$ alone, so it does not</span>
-<span id="cb2-473"><a href="#cb2-473" aria-hidden="true" tabindex="-1"></a>  conserve energy. The heat it removes is reported as <span class="in">`sea_ice_mechanical_volume_loss_heat_flux`</span></span>
-<span id="cb2-474"><a href="#cb2-474" aria-hidden="true" tabindex="-1"></a>  and counted in <span class="in">`sea_ice_energy_residual`</span>, which still closes, but the ocean does not pay it. It</span>
-<span id="cb2-475"><a href="#cb2-475" aria-hidden="true" tabindex="-1"></a>  exists to reproduce @toppaladoddi2017 only.</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
+<span id="cb2-418"><a href="#cb2-418" aria-hidden="true" tabindex="-1"></a><span class="in">`ThicknessDistributionSeaIce(implicit_surface_flux=True)`</span> stepped as</span>
+<span id="cb2-419"><a href="#cb2-419" aria-hidden="true" tabindex="-1"></a><span class="in">`Surface(ice, "sea", fluxes="implicit", over="ocean")`</span> is given the turbulent fluxes and slopes</span>
+<span id="cb2-420"><a href="#cb2-420" aria-hidden="true" tabindex="-1"></a>that include the air's response $R$ and the no-flux values $T_1^{*}$, $q_1^{*}$</span>
+<span id="cb2-421"><a href="#cb2-421" aria-hidden="true" tabindex="-1"></a>(<span class="in">`CoupledSurface(..., air_response=True)`</span> with a boundary layer that reports them), and returns</span>
+<span id="cb2-422"><a href="#cb2-422" aria-hidden="true" tabindex="-1"></a>the given flux plus its correction. The mode refuses <span class="in">`interval`</span>, and this surface is accepted</span>
+<span id="cb2-423"><a href="#cb2-423" aria-hidden="true" tabindex="-1"></a>in no other mode. See <span class="co">[</span><span class="ot">Implicit surface-atmosphere coupling</span><span class="co">](surface_coupling.qmd)</span>.</span>
+<span id="cb2-424"><a href="#cb2-424" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-425"><a href="#cb2-425" aria-hidden="true" tabindex="-1"></a><span class="fu">## Parameters</span></span>
+<span id="cb2-426"><a href="#cb2-426" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-427"><a href="#cb2-427" aria-hidden="true" tabindex="-1"></a>The physical constants are not set by the sea ice: each defaults to climt's constant registry</span>
+<span id="cb2-428"><a href="#cb2-428" aria-hidden="true" tabindex="-1"></a>(<span class="in">`climt.list_available_constants()`</span>), read when the parameters are created, so</span>
+<span id="cb2-429"><a href="#cb2-429" aria-hidden="true" tabindex="-1"></a><span class="in">`sympl.set_constant(name, value, units)`</span> before building the component changes it for every</span>
+<span id="cb2-430"><a href="#cb2-430" aria-hidden="true" tabindex="-1"></a>model that uses it. Scheme parameters have their own defaults.</span>
+<span id="cb2-431"><a href="#cb2-431" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-432"><a href="#cb2-432" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> parameter <span class="pp">|</span> default: registry constant, value <span class="pp">|</span> source of the value <span class="pp">|</span></span>
+<span id="cb2-433"><a href="#cb2-433" aria-hidden="true" tabindex="-1"></a><span class="pp">|---|---|---|</span></span>
+<span id="cb2-434"><a href="#cb2-434" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`freezing_temperature`</span> <span class="pp">|</span> <span class="in">`freezing_temperature_of_sea_water`</span>, 271.35 K <span class="pp">|</span> Bhatnagar et al. (2026) <span class="pp">|</span></span>
+<span id="cb2-435"><a href="#cb2-435" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`melting_temperature`</span> <span class="pp">|</span> <span class="in">`freezing_temperature_of_liquid_phase`</span>, 273.15 K <span class="pp">|</span> pure water <span class="pp">|</span></span>
+<span id="cb2-436"><a href="#cb2-436" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`ice_density`</span> <span class="pp">|</span> <span class="in">`density_of_solid_phase_as_ice`</span>, 916.7 kg m⁻³ <span class="pp">|</span> sympl's ice <span class="pp">|</span></span>
+<span id="cb2-437"><a href="#cb2-437" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`snow_density`</span> <span class="pp">|</span> <span class="in">`density_of_snow_on_sea_ice`</span>, 300 kg m⁻³ <span class="pp">|</span> Generic-PCM <span class="pp">|</span></span>
+<span id="cb2-438"><a href="#cb2-438" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`sea_water_density`</span> <span class="pp">|</span> <span class="in">`density_of_sea_water`</span>, 1026 kg m⁻³ <span class="pp">|</span> Generic-PCM, as <span class="in">`CodronOcean`</span> <span class="pp">|</span></span>
+<span id="cb2-439"><a href="#cb2-439" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`liquid_water_density`</span> <span class="pp">|</span> <span class="in">`density_of_liquid_water`</span>, 1000 kg m⁻³ <span class="pp">|</span> sympl <span class="pp">|</span></span>
+<span id="cb2-440"><a href="#cb2-440" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`sea_water_heat_capacity`</span> <span class="pp">|</span> <span class="in">`heat_capacity_of_sea_water`</span>, 3991.87 J kg⁻¹ K⁻¹ <span class="pp">|</span> TEOS-10's $c_{p0}$, as <span class="in">`CodronOcean`</span> <span class="pp">|</span></span>
+<span id="cb2-441"><a href="#cb2-441" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`ice_conductivity`</span> <span class="pp">|</span> <span class="in">`thermal_conductivity_of_solid_phase_as_ice`</span>, 2.22 W m⁻¹ K⁻¹ <span class="pp">|</span> sympl's ice <span class="pp">|</span></span>
+<span id="cb2-442"><a href="#cb2-442" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`snow_conductivity`</span> <span class="pp">|</span> <span class="in">`thermal_conductivity_of_snow_on_sea_ice`</span>, 0.31 W m⁻¹ K⁻¹ <span class="pp">|</span> Generic-PCM <span class="pp">|</span></span>
+<span id="cb2-443"><a href="#cb2-443" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`latent_heat_of_fusion`</span> <span class="pp">|</span> <span class="in">`latent_heat_of_fusion`</span>, 3.3355 × 10⁵ J kg⁻¹ <span class="pp">|</span> sympl <span class="pp">|</span></span>
+<span id="cb2-444"><a href="#cb2-444" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`snowfall_temperature`</span> <span class="pp">|</span> <span class="in">`melting_temperature`</span> <span class="pp">|</span> <span class="pp">|</span></span>
+<span id="cb2-445"><a href="#cb2-445" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-446"><a href="#cb2-446" aria-hidden="true" tabindex="-1"></a>Snow on sea ice is a wind-packed snowpack, so it has its own two constants</span>
+<span id="cb2-447"><a href="#cb2-447" aria-hidden="true" tabindex="-1"></a>(<span class="in">`density_of_snow_on_sea_ice`</span>, <span class="in">`thermal_conductivity_of_snow_on_sea_ice`</span>), distinct from the</span>
+<span id="cb2-448"><a href="#cb2-448" aria-hidden="true" tabindex="-1"></a>registry's fresh snow (<span class="in">`density_of_solid_phase_as_snow`</span>, 100 kg m⁻³, and</span>
+<span id="cb2-449"><a href="#cb2-449" aria-hidden="true" tabindex="-1"></a><span class="in">`thermal_conductivity_of_solid_phase_as_snow`</span>, 0.2 W m⁻¹ K⁻¹) that <span class="in">`LandIceSurface`</span> uses.</span>
+<span id="cb2-450"><a href="#cb2-450" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-451"><a href="#cb2-451" aria-hidden="true" tabindex="-1"></a>The drag coefficient in $D$ is not a parameter: it comes from the <span class="in">`diagnostics=`</span> list (default <span class="in">`[ConstantDrag()]`</span>, 0.0011; <span class="in">`[]`</span> reads the state's <span class="in">`surface_drag_coefficient_for_heat_in_air`</span>, and the component does not report the value it used, so the state keeps the boundary layer's). The latent part of $D$ uses climt's <span class="in">`latent_heat_of_condensation`</span>, as the fluxes the ice is given.</span>
+<span id="cb2-452"><a href="#cb2-452" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-453"><a href="#cb2-453" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> scheme parameter <span class="pp">|</span> default <span class="pp">|</span> source <span class="pp">|</span></span>
+<span id="cb2-454"><a href="#cb2-454" aria-hidden="true" tabindex="-1"></a><span class="pp">|---|---|---|</span></span>
+<span id="cb2-455"><a href="#cb2-455" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`thickness_diffusivity`</span> ($k_2$) <span class="pp">|</span> 5.625 × 10⁻⁸ m² s⁻¹ <span class="pp">|</span> @toppaladoddi2023, $t_R = 10^6$ s <span class="pp">|</span></span>
+<span id="cb2-456"><a href="#cb2-456" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`frazil_thickness`</span> ($h_{new}$) <span class="pp">|</span> 0.10 m <span class="pp">|</span> @toppaladoddi2023 ($H_c$) <span class="pp">|</span></span>
+<span id="cb2-457"><a href="#cb2-457" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`ice_ocean_heat_transfer`</span> ($c$) <span class="pp">|</span> 0.0057 <span class="pp">|</span> Generic-PCM <span class="pp">|</span></span>
+<span id="cb2-458"><a href="#cb2-458" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`minimum_friction_velocity`</span> <span class="pp">|</span> 5 × 10⁻⁴ m s⁻¹ <span class="pp">|</span> Generic-PCM <span class="pp">|</span></span>
+<span id="cb2-459"><a href="#cb2-459" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`mixed_layer_depth`</span>, <span class="in">`deep_layer_depth`</span> <span class="pp">|</span> 50 m, 150 m <span class="pp">|</span> as <span class="in">`CodronOcean`</span> <span class="pp">|</span></span>
+<span id="cb2-460"><a href="#cb2-460" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`open_water_albedo`</span> <span class="pp">|</span> 0.07 <span class="pp">|</span> Bhatnagar et al. (2026) <span class="pp">|</span></span>
+<span id="cb2-461"><a href="#cb2-461" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`bare_ice_albedo_visible`</span>, <span class="in">`bare_ice_albedo_near_infrared`</span> <span class="pp">|</span> 0.65, 0.31 <span class="pp">|</span> Bhatnagar et al. (2026) <span class="pp">|</span></span>
+<span id="cb2-462"><a href="#cb2-462" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`ice_albedo_thickness_scale`</span> <span class="pp">|</span> 0.3 m <span class="pp">|</span> Bhatnagar et al. (2026) <span class="pp">|</span></span>
+<span id="cb2-463"><a href="#cb2-463" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`snow_albedo_visible`</span>, <span class="in">`snow_albedo_near_infrared`</span> <span class="pp">|</span> 0.95, 0.56 <span class="pp">|</span> Generic-PCM's spectral rule, 5778 K Planck weights <span class="pp">|</span></span>
+<span id="cb2-464"><a href="#cb2-464" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`snow_cover_depth`</span> <span class="pp">|</span> 0.05 m <span class="pp">|</span> Generic-PCM <span class="pp">|</span></span>
+<span id="cb2-465"><a href="#cb2-465" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`visible_fraction`</span> <span class="pp">|</span> 0.49 <span class="pp">|</span> the same Planck weights <span class="pp">|</span></span>
+<span id="cb2-466"><a href="#cb2-466" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`minimum_thickness`</span>, <span class="in">`minimum_area`</span> <span class="pp">|</span> 1 mm, 10⁻¹² <span class="pp">|</span> numerical: a bin thinner than 1 mm, or smaller in area, melts out <span class="pp">|</span></span>
+<span id="cb2-467"><a href="#cb2-467" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`albedo_scheme`</span> <span class="pp">|</span> <span class="in">`"b26"`</span> <span class="pp">|</span> <span class="in">`"tmw23"`</span>: the tanh form of @toppaladoddi2023 <span class="pp">|</span></span>
+<span id="cb2-468"><a href="#cb2-468" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-469"><a href="#cb2-469" aria-hidden="true" tabindex="-1"></a><span class="fu">## What stage 1 leaves out</span></span>
+<span id="cb2-470"><a href="#cb2-470" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-471"><a href="#cb2-471" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**Drift.** Ice does not move between cells, and convergence does not ridge it. Stage 2 adds</span>
+<span id="cb2-472"><a href="#cb2-472" aria-hidden="true" tabindex="-1"></a>  both.</span>
+<span id="cb2-473"><a href="#cb2-473" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**Heat capacity** of ice and snow; the cost is above.</span>
+<span id="cb2-474"><a href="#cb2-474" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**More than one snow depth.** All bins of a cell share one.</span>
+<span id="cb2-475"><a href="#cb2-475" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**Snow-ice.** Snow never turns into ice, even when its weight pushes the ice below the</span>
+<span id="cb2-476"><a href="#cb2-476" aria-hidden="true" tabindex="-1"></a>  waterline.</span>
+<span id="cb2-477"><a href="#cb2-477" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**Light through the ice.** All the shortwave the ice absorbs heats its surface.</span>
+<span id="cb2-478"><a href="#cb2-478" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**Freshwater and stress.** The ice reports neither, so the ocean under it gets no freshwater</span>
+<span id="cb2-479"><a href="#cb2-479" aria-hidden="true" tabindex="-1"></a>  from melt or growth and the atmosphere's stress.</span>
+<span id="cb2-480"><a href="#cb2-480" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**The literal mechanics.** <span class="in">`mechanics="toppaladoddi2023"`</span> adds the thinning $k_1$ and an export</span>
+<span id="cb2-481"><a href="#cb2-481" aria-hidden="true" tabindex="-1"></a>  of 10 % of the ice per year to the growth rates, as in @toppaladoddi2017. It removes ice volume</span>
+<span id="cb2-482"><a href="#cb2-482" aria-hidden="true" tabindex="-1"></a>  without its latent heat, about 22 W m⁻² of ice-covered area from $k_1$ alone, so it does not</span>
+<span id="cb2-483"><a href="#cb2-483" aria-hidden="true" tabindex="-1"></a>  conserve energy. The heat it removes is reported as <span class="in">`sea_ice_mechanical_volume_loss_heat_flux`</span></span>
+<span id="cb2-484"><a href="#cb2-484" aria-hidden="true" tabindex="-1"></a>  and counted in <span class="in">`sea_ice_energy_residual`</span>, which still closes, but the ocean does not pay it. It</span>
+<span id="cb2-485"><a href="#cb2-485" aria-hidden="true" tabindex="-1"></a>  exists to reproduce @toppaladoddi2017 only.</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
 </div></div></div></div></div>
 </div> <!-- /content -->
 

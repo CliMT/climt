@@ -80,7 +80,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="../site_libs/quarto-html/quarto-syntax-highlighting-40cd9bb16e81c53a65da4d2a95e5b683.css" rel="stylesheet" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-e2ed4cb165f6bbf640285a7122d6d658.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-e12e321c108e25ca1167acb2da333c4d.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -412,6 +412,12 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
  <span class="menu-text">SecondBEST</span></a>
   </div>
 </li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/surface_coupling.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Implicit surface-atmosphere coupling</span></a>
+  </div>
+</li>
       </ul>
   </li>
         <li class="sidebar-item sidebar-item-section">
@@ -548,7 +554,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a>model <span class="op">=</span> climt.build_column_model(state, scenarios<span class="op">=</span>scenarios, <span class="op">**</span>kwargs)</span>
 <span id="cb2-8"><a href="#cb2-8" aria-hidden="true" tabindex="-1"></a>column_7 <span class="op">=</span> model.to_state(scenario<span class="op">=</span><span class="dv">7</span>)   <span class="co"># one scenario as a one-column state</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p><strong>Inputs</strong> are given in the example state’s units, either one value per scenario (shape <code>(n,)</code>, broadcast over the quantity’s other dimensions) or a full profile per scenario (shape <code>(n, ...)</code>). Quantities not listed are the same in every column.</p>
-<p><strong>Per-column parameters</strong> are listed in a component class’s <code>per_column_parameters</code>, and every column gets its own value inside the compiled kernel. <code>EmanuelConvectionPython</code> declares all its <code>EmanuelParams</code> fields except <code>IPBL</code>, <code>MINORIG</code>, <code>DELT0</code> and <code>RD</code>; <code>SimplePhysics</code> declares, for example, <code>base_momentum_drag_coefficient</code>. Outside of scenarios, <code>climt.with_parameters(component, values, ncol)</code> returns a copy of a component with per-column values.</p>
+<p><strong>Per-column parameters</strong> are listed in a component class’s <code>per_column_parameters</code>, and every column gets its own value inside the compiled kernel. <code>EmanuelConvectionPython</code> declares all its <code>EmanuelParams</code> fields except <code>IPBL</code>, <code>MINORIG</code>, <code>DELT0</code> and <code>RD</code>; <code>SimplePhysics</code> declares, for example, <code>top_of_boundary_layer</code>. Outside of scenarios, <code>climt.with_parameters(component, values, ncol)</code> returns a copy of a component with per-column values.</p>
 <p><strong>Grouped parameters</strong> are listed in <code>grouped_parameters</code>. They cannot vary inside a kernel call, so the columns are split into groups that share a value and the component is called once per group. <code>RRTMGShortwave</code> groups on <code>stellar_irradiance</code>.</p>
 <p>A per-scenario array of the wrong length or shape, or a parameter the component does not declare, is a <code>ValueError</code> (or <code>CompileError</code>) at build time that names the quantity or parameter.</p>
 <p>Each column of a scenario model equals a sympl run of that scenario on its own, to a relative tolerance of 10⁻¹².</p>
@@ -1220,7 +1226,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb4-108"><a href="#cb4-108" aria-hidden="true" tabindex="-1"></a><span class="in">`per_column_parameters`</span>, and every column gets its own value inside the</span>
 <span id="cb4-109"><a href="#cb4-109" aria-hidden="true" tabindex="-1"></a>compiled kernel. <span class="in">`EmanuelConvectionPython`</span> declares all its <span class="in">`EmanuelParams`</span></span>
 <span id="cb4-110"><a href="#cb4-110" aria-hidden="true" tabindex="-1"></a>fields except <span class="in">`IPBL`</span>, <span class="in">`MINORIG`</span>, <span class="in">`DELT0`</span> and <span class="in">`RD`</span>; <span class="in">`SimplePhysics`</span> declares,</span>
-<span id="cb4-111"><a href="#cb4-111" aria-hidden="true" tabindex="-1"></a>for example, <span class="in">`base_momentum_drag_coefficient`</span>. Outside of scenarios,</span>
+<span id="cb4-111"><a href="#cb4-111" aria-hidden="true" tabindex="-1"></a>for example, <span class="in">`top_of_boundary_layer`</span>. Outside of scenarios,</span>
 <span id="cb4-112"><a href="#cb4-112" aria-hidden="true" tabindex="-1"></a><span class="in">`climt.with_parameters(component, values, ncol)`</span> returns a copy of a</span>
 <span id="cb4-113"><a href="#cb4-113" aria-hidden="true" tabindex="-1"></a>component with per-column values.</span>
 <span id="cb4-114"><a href="#cb4-114" aria-hidden="true" tabindex="-1"></a></span>

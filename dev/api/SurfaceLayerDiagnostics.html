@@ -80,7 +80,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="../site_libs/quarto-html/quarto-syntax-highlighting-40cd9bb16e81c53a65da4d2a95e5b683.css" rel="stylesheet" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-e2ed4cb165f6bbf640285a7122d6d658.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-e12e321c108e25ca1167acb2da333c4d.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -192,22 +192,17 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 
 <section id="climt.SurfaceLayerDiagnostics" class="level1">
 <h1>SurfaceLayerDiagnostics</h1>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a>SurfaceLayerDiagnostics(</span>
-<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a>    roughness_length<span class="op">=</span><span class="fl">3.21e-05</span>,</span>
-<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>    minimum_wind_speed<span class="op">=</span><span class="fl">1.0</span>,</span>
-<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a>    <span class="op">**</span>kwargs,</span>
-<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a>SurfaceLayerDiagnostics(diagnostics<span class="op">=</span><span class="va">None</span>, minimum_wind_speed<span class="op">=</span><span class="fl">1.0</span>, <span class="op">**</span>kwargs)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>Near-surface diagnostics: 2 m temperature and humidity, 10 m wind.</p>
-<p>Values are interpolated between the surface and the lowest model level with the BEST stability-dependent surface-layer profile (the same formulas as <code>SecondBEST</code>’s <code>BestSurfaceLayer</code> and <code>SurfaceLayer.interpolate_to_height</code>). Differences from SecondBEST:</p>
+<p>Values are interpolated between the surface (at <code>surface_roughness_length</code>) and the lowest model level with the BEST stability-dependent surface-layer profile:</p>
 <ul>
-<li>one <code>roughness_length</code> is used for every area type;</li>
-<li>the stability factor is 1.0 over “sea” and “sea_ice”, else 0.01;</li>
-<li>q2m interpolates between <code>surface_specific_humidity</code> and the lowest-level <code>specific_humidity</code> (no evaporative beta);</li>
-<li>the drag (Ri, C_D) uses the lowest-level wind speed floored at <code>minimum_wind_speed</code>, but the 10 m wind is weight * (u1, v1), where weight is the profile value for a unit level speed. This equals SecondBEST whenever the lowest-level speed is at least the floor, keeps |U10| &lt;= |U1|, and gives zero 10 m wind for a calm column.</li>
+<li><code>air_temperature_at_2m</code> and <code>specific_humidity_at_2m</code> interpolate between <code>surface_temperature</code> / <code>surface_specific_humidity</code> and the lowest model level (no evaporative beta);</li>
+<li>the 10 m wind is <code>weight * (u1, v1)</code>, where <code>weight</code> is the profile value for a unit level speed, keeping <code>|U10| &lt;= |U1|</code> and giving zero 10 m wind for a calm column.</li>
 </ul>
-<p>The lowest-level height is z1 = max((R_d T1 / g) ln(ps / p1), 2 m).</p>
-<p>The diagnostic names are also produced by <code>SecondBEST</code>, so do not use both components in one model.</p>
-<p>Runs on JAX when any state value is a <code>jax.Array</code> (64-bit required).</p>
+<p>The lowest-level height is <code>z1 = max((R_d T1 / g) ln(ps / p1), 2 m)</code>.</p>
+<p>Surface drag coefficients come from <code>diagnostics</code> (default <code>[SurfaceLayerDrag(minimum_wind_speed=minimum_wind_speed)]</code>). Any entry produced by <code>diagnostics</code> is exposed in <code>diagnostic_properties</code>, removed from <code>input_properties</code>, and used in place of any value already in <code>state</code>. When <code>diagnostics=[]</code>, <code>surface_drag_coefficient_for_momentum_in_air</code> and <code>surface_drag_coefficient_for_heat_in_air</code> are read from <code>state</code> (for instance, as diagnosed by a boundary-layer component). The constant-drag surfaces (<code>BucketHydrology</code>, <code>DataOcean</code>, <code>LandIceSurface</code>, <code>ThicknessDistributionSeaIce</code>) use their own <code>ConstantDrag</code> by default and do not report it, so this component’s drag stays the one in the state. <code>surface_roughness_length</code> remains an input unless supplied by <code>diagnostics</code>, because the profile interpolation still uses <code>z0</code>.</p>
+<p>Do not compute drag coefficients twice in one model: if another component (such as a boundary layer or land surface) already writes <code>surface_drag_coefficient_for_momentum_in_air</code> and <code>surface_drag_coefficient_for_heat_in_air</code> to <code>state</code>, pass <code>diagnostics=[]</code> to one of them so that a single component owns the drag diagnostics.</p>
+<p>Runs on JAX when any state or diagnostic-list value is a <code>jax.Array</code> (64-bit required).</p>
 
 
 <!-- -->
@@ -669,36 +664,46 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2" data-shortcodes="false"><pre class="sourceCode markdown code-with-copy"><code class="sourceCode markdown"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="fu"># SurfaceLayerDiagnostics { #climt.SurfaceLayerDiagnostics }</span></span>
 <span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a><span class="in">```python</span></span>
-<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a>SurfaceLayerDiagnostics(</span>
-<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a>    roughness_length<span class="op">=</span><span class="fl">3.21e-05</span>,</span>
-<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a>    minimum_wind_speed<span class="op">=</span><span class="fl">1.0</span>,</span>
-<span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a>    <span class="op">**</span>kwargs,</span>
-<span id="cb2-8"><a href="#cb2-8" aria-hidden="true" tabindex="-1"></a>)</span>
-<span id="cb2-9"><a href="#cb2-9" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
-<span id="cb2-10"><a href="#cb2-10" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-11"><a href="#cb2-11" aria-hidden="true" tabindex="-1"></a>Near-surface diagnostics: 2 m temperature and humidity, 10 m wind.</span>
+<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a>SurfaceLayerDiagnostics(diagnostics<span class="op">=</span><span class="va">None</span>, minimum_wind_speed<span class="op">=</span><span class="fl">1.0</span>, <span class="op">**</span>kwargs)</span>
+<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a>Near-surface diagnostics: 2 m temperature and humidity, 10 m wind.</span>
+<span id="cb2-8"><a href="#cb2-8" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-9"><a href="#cb2-9" aria-hidden="true" tabindex="-1"></a>Values are interpolated between the surface (at ``surface_roughness_length``)</span>
+<span id="cb2-10"><a href="#cb2-10" aria-hidden="true" tabindex="-1"></a>and the lowest model level with the BEST stability-dependent surface-layer</span>
+<span id="cb2-11"><a href="#cb2-11" aria-hidden="true" tabindex="-1"></a>profile:</span>
 <span id="cb2-12"><a href="#cb2-12" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-13"><a href="#cb2-13" aria-hidden="true" tabindex="-1"></a>Values are interpolated between the surface and the lowest model level</span>
-<span id="cb2-14"><a href="#cb2-14" aria-hidden="true" tabindex="-1"></a>with the BEST stability-dependent surface-layer profile (the same</span>
-<span id="cb2-15"><a href="#cb2-15" aria-hidden="true" tabindex="-1"></a>formulas as ``SecondBEST``'s ``BestSurfaceLayer`` and</span>
-<span id="cb2-16"><a href="#cb2-16" aria-hidden="true" tabindex="-1"></a>``SurfaceLayer.interpolate_to_height``). Differences from SecondBEST:</span>
-<span id="cb2-17"><a href="#cb2-17" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-18"><a href="#cb2-18" aria-hidden="true" tabindex="-1"></a><span class="ss">* </span>one ``roughness_length`` is used for every area type;</span>
-<span id="cb2-19"><a href="#cb2-19" aria-hidden="true" tabindex="-1"></a><span class="ss">* </span>the stability factor is 1.0 over "sea" and "sea_ice", else 0.01;</span>
-<span id="cb2-20"><a href="#cb2-20" aria-hidden="true" tabindex="-1"></a><span class="ss">* </span>q2m interpolates between ``surface_specific_humidity`` and the</span>
-<span id="cb2-21"><a href="#cb2-21" aria-hidden="true" tabindex="-1"></a>  lowest-level ``specific_humidity`` (no evaporative beta);</span>
-<span id="cb2-22"><a href="#cb2-22" aria-hidden="true" tabindex="-1"></a><span class="ss">* </span>the drag (Ri, C_D) uses the lowest-level wind speed floored at</span>
-<span id="cb2-23"><a href="#cb2-23" aria-hidden="true" tabindex="-1"></a>  ``minimum_wind_speed``, but the 10 m wind is weight * (u1, v1), where</span>
-<span id="cb2-24"><a href="#cb2-24" aria-hidden="true" tabindex="-1"></a>  weight is the profile value for a unit level speed. This equals</span>
-<span id="cb2-25"><a href="#cb2-25" aria-hidden="true" tabindex="-1"></a>  SecondBEST whenever the lowest-level speed is at least the floor,</span>
-<span id="cb2-26"><a href="#cb2-26" aria-hidden="true" tabindex="-1"></a>  keeps |U10| &lt;= |U1|, and gives zero 10 m wind for a calm column.</span>
-<span id="cb2-27"><a href="#cb2-27" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-28"><a href="#cb2-28" aria-hidden="true" tabindex="-1"></a>The lowest-level height is z1 = max((R_d T1 / g) ln(ps / p1), 2 m).</span>
-<span id="cb2-29"><a href="#cb2-29" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-30"><a href="#cb2-30" aria-hidden="true" tabindex="-1"></a>The diagnostic names are also produced by ``SecondBEST``, so do not use</span>
-<span id="cb2-31"><a href="#cb2-31" aria-hidden="true" tabindex="-1"></a>both components in one model.</span>
-<span id="cb2-32"><a href="#cb2-32" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-33"><a href="#cb2-33" aria-hidden="true" tabindex="-1"></a>Runs on JAX when any state value is a ``jax.Array`` (64-bit required).</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
+<span id="cb2-13"><a href="#cb2-13" aria-hidden="true" tabindex="-1"></a><span class="ss">* </span>``air_temperature_at_2m`` and ``specific_humidity_at_2m`` interpolate</span>
+<span id="cb2-14"><a href="#cb2-14" aria-hidden="true" tabindex="-1"></a>  between ``surface_temperature`` / ``surface_specific_humidity`` and the</span>
+<span id="cb2-15"><a href="#cb2-15" aria-hidden="true" tabindex="-1"></a>  lowest model level (no evaporative beta);</span>
+<span id="cb2-16"><a href="#cb2-16" aria-hidden="true" tabindex="-1"></a><span class="ss">* </span>the 10 m wind is ``weight * (u1, v1)``, where ``weight`` is the profile</span>
+<span id="cb2-17"><a href="#cb2-17" aria-hidden="true" tabindex="-1"></a>  value for a unit level speed, keeping ``|U10| &lt;= |U1|`` and giving zero</span>
+<span id="cb2-18"><a href="#cb2-18" aria-hidden="true" tabindex="-1"></a>  10 m wind for a calm column.</span>
+<span id="cb2-19"><a href="#cb2-19" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-20"><a href="#cb2-20" aria-hidden="true" tabindex="-1"></a>The lowest-level height is ``z1 = max((R_d T1 / g) ln(ps / p1), 2 m)``.</span>
+<span id="cb2-21"><a href="#cb2-21" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-22"><a href="#cb2-22" aria-hidden="true" tabindex="-1"></a>Surface drag coefficients come from ``diagnostics`` (default</span>
+<span id="cb2-23"><a href="#cb2-23" aria-hidden="true" tabindex="-1"></a>``<span class="co">[</span><span class="ot">SurfaceLayerDrag(minimum_wind_speed=minimum_wind_speed)</span><span class="co">]</span>``). Any entry</span>
+<span id="cb2-24"><a href="#cb2-24" aria-hidden="true" tabindex="-1"></a>produced by ``diagnostics`` is exposed in ``diagnostic_properties``,</span>
+<span id="cb2-25"><a href="#cb2-25" aria-hidden="true" tabindex="-1"></a>removed from ``input_properties``, and used in place of any value already</span>
+<span id="cb2-26"><a href="#cb2-26" aria-hidden="true" tabindex="-1"></a>in ``state``. When ``diagnostics=[]<span class="in">``, ``</span>surface_drag_coefficient_for_momentum_in_air``</span>
+<span id="cb2-27"><a href="#cb2-27" aria-hidden="true" tabindex="-1"></a>and ``surface_drag_coefficient_for_heat_in_air`` are read from ``state``</span>
+<span id="cb2-28"><a href="#cb2-28" aria-hidden="true" tabindex="-1"></a>(for instance, as diagnosed by a boundary-layer component).</span>
+<span id="cb2-29"><a href="#cb2-29" aria-hidden="true" tabindex="-1"></a>The constant-drag surfaces (``BucketHydrology<span class="in">``, ``</span>DataOcean<span class="in">``, ``</span>LandIceSurface``,</span>
+<span id="cb2-30"><a href="#cb2-30" aria-hidden="true" tabindex="-1"></a>``ThicknessDistributionSeaIce``) use their own ``ConstantDrag`` by default and do not</span>
+<span id="cb2-31"><a href="#cb2-31" aria-hidden="true" tabindex="-1"></a>report it, so this component's drag stays the one in the state.</span>
+<span id="cb2-32"><a href="#cb2-32" aria-hidden="true" tabindex="-1"></a>``surface_roughness_length`` remains an input unless supplied by</span>
+<span id="cb2-33"><a href="#cb2-33" aria-hidden="true" tabindex="-1"></a>``diagnostics``, because the profile interpolation still uses <span class="in">``z0``</span>.</span>
+<span id="cb2-34"><a href="#cb2-34" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-35"><a href="#cb2-35" aria-hidden="true" tabindex="-1"></a>Do not compute drag coefficients twice in one model: if another</span>
+<span id="cb2-36"><a href="#cb2-36" aria-hidden="true" tabindex="-1"></a>component (such as a boundary layer or land surface) already writes</span>
+<span id="cb2-37"><a href="#cb2-37" aria-hidden="true" tabindex="-1"></a>``surface_drag_coefficient_for_momentum_in_air`` and</span>
+<span id="cb2-38"><a href="#cb2-38" aria-hidden="true" tabindex="-1"></a>``surface_drag_coefficient_for_heat_in_air`` to ``state``, pass</span>
+<span id="cb2-39"><a href="#cb2-39" aria-hidden="true" tabindex="-1"></a>``diagnostics=[]`` to one of them so that a single component owns the</span>
+<span id="cb2-40"><a href="#cb2-40" aria-hidden="true" tabindex="-1"></a>drag diagnostics.</span>
+<span id="cb2-41"><a href="#cb2-41" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-42"><a href="#cb2-42" aria-hidden="true" tabindex="-1"></a>Runs on JAX when any state or diagnostic-list value is a ``jax.Array``</span>
+<span id="cb2-43"><a href="#cb2-43" aria-hidden="true" tabindex="-1"></a>(64-bit required).</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
 </div></div></div></div></div>
 </div> <!-- /content -->
 
