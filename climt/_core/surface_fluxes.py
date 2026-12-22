@@ -30,6 +30,18 @@ SENSIBLE_FLUX_CORRECTION = "surface_upward_sensible_heat_flux_correction"
 LATENT_FLUX_CORRECTION = "surface_upward_latent_heat_flux_correction"
 
 
+def condensate_latent_heat_and_density():
+    """``(latent heat of condensation J kg^-1, liquid density kg m^-3)`` of the active
+    condensible: climt's water constants for water, the condensible's own otherwise. The
+    defaults ``bulk_fluxes`` uses, so the water a latent flux stands for is the same
+    everywhere."""
+    cc = get_condensible_constants()
+    if cc.is_water:
+        return (get_constant("latent_heat_of_condensation", "J kg^-1"),
+                get_constant("density_of_liquid_water", "kg m^-3"))
+    return cc.Lv, cc.rho_l
+
+
 def lowest_level_wind_speed(northward_wind, eastward_wind):
     """Wind speed |v| from lowest-level wind components, m s^-1."""
     return np.sqrt(np.power(northward_wind, 2) + np.power(eastward_wind, 2))
@@ -98,27 +110,18 @@ def bulk_fluxes(wind_speed, surface_temperature, air_temperature,
     with the air held fixed, and takes exactly the same floating-point steps as
     before R existed.
     """
-    cc = None
     if latent_heat is None or liquid_density is None:
-        cc = get_condensible_constants()
-    if latent_heat is None:
-        latent_heat = (
-            get_constant("latent_heat_of_condensation", "J kg^-1")
-            if cc.is_water
-            else cc.Lv
-        )
+        default_latent_heat, default_liquid_density = condensate_latent_heat_and_density()
+        if latent_heat is None:
+            latent_heat = default_latent_heat
+        if liquid_density is None:
+            liquid_density = default_liquid_density
     cp = (
         get_constant(
             "heat_capacity_of_dry_air_at_constant_pressure", "J kg^-1 K^-1")
         if heat_capacity is None
         else heat_capacity
     )
-    if liquid_density is None:
-        liquid_density = (
-            get_constant("density_of_liquid_water", "kg m^-3")
-            if cc.is_water
-            else cc.rho_l
-        )
     potential_evaporation = (
         bulk_conductance(air_density, bulk_coefficient, wind_speed)
         * (surface_specific_humidity - air_specific_humidity)
@@ -163,12 +166,7 @@ def bulk_flux_derivatives(wind_speed, air_density, saturation_humidity_derivativ
     derivatives are ``cp g / (1 + g R)`` and ``L beta g (dq_s/dT) / (1 + beta g R)``.
     """
     if latent_heat is None:
-        cc = get_condensible_constants()
-        latent_heat = (
-            get_constant("latent_heat_of_condensation", "J kg^-1")
-            if cc.is_water
-            else cc.Lv
-        )
+        latent_heat = condensate_latent_heat_and_density()[0]
     cp = (
         get_constant(
             "heat_capacity_of_dry_air_at_constant_pressure", "J kg^-1 K^-1")
