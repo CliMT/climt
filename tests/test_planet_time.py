@@ -316,3 +316,33 @@ def test_numpy_and_jax_agree():
                 for ref, got in zip(np_out, jax_out):
                     assert isinstance(got, jax.Array)
                     np.testing.assert_allclose(np.asarray(got), ref, rtol=1e-12, atol=1e-12)
+
+
+def _almanac_sun(date):
+    """Declination and subsolar longitude (degrees) at noon UTC, from the
+    Astronomical Almanac's low-precision formulae for the Sun."""
+    n = (date - datetime(2000, 1, 1, 12)).total_seconds() / 86400.0
+    mean_longitude = 280.460 + 0.9856474 * n
+    anomaly = math.radians(357.528 + 0.9856003 * n)
+    ecliptic = math.radians(
+        mean_longitude + 1.915 * math.sin(anomaly) + 0.020 * math.sin(2.0 * anomaly))
+    obliquity = math.radians(23.439 - 0.0000004 * n)
+    right_ascension = math.degrees(math.atan2(
+        math.cos(obliquity) * math.sin(ecliptic), math.cos(ecliptic)))
+    declination = math.degrees(math.asin(math.sin(obliquity) * math.sin(ecliptic)))
+    # At 12 UTC the subsolar longitude is minus the equation of time, RA - L.
+    longitude = (right_ascension - mean_longitude + 180.0) % 360.0 - 180.0
+    return declination, longitude
+
+
+def test_subsolar_longitude_keeps_calendar_time():
+    with _active_profile("earth"):
+        orbit = Orbit.from_registry()
+        for year in range(2000, 2015):
+            for month in range(1, 13):
+                date = datetime(year, month, 1, 12)
+                dec, subsolar, _, _ = star_position(seconds_since_epoch(date), orbit)
+                expected_dec, expected_lon = _almanac_sun(date)
+                assert math.degrees(dec) == pytest.approx(expected_dec, abs=0.1), date
+                error = (math.degrees(subsolar) - expected_lon + 180.0) % 360.0 - 180.0
+                assert abs(error) < 0.5, (date, error)

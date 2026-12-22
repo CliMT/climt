@@ -5,6 +5,11 @@ History
 Unreleased
 ----------
 
+* **Fixed** — The Earth profile's ``planetary_rotation_rate`` is 7.292115e-5 s^-1 (was
+  7.292e-5). With the rounded value ``KeplerInstellation`` lost calendar time by 2.1 degrees
+  of subsolar longitude a year (31 degrees by December 2014); it now stays within 0.25
+  degrees over 2000-2014. Under the Earth profile the Coriolis parameter moves by 1.6e-5
+  relative. sympl's default, used when no profile is loaded, is unchanged.
 * **Added** — ``EmanuelConvectionPython(minimum_convecting_layer=1)``, as
   ``EmanuelConvection`` has it. ``LagrangianPressureTendency`` has a JAX path
   (``has_jax_kernel``), so it can go into a compiled model.

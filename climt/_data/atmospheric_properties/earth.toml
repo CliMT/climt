@@ -3,7 +3,7 @@
 [planetary]
 gravitational_acceleration = { value = 9.80665, units = "m/s^2" }
 planetary_radius = { value = 6371000.0, units = "m" }
-planetary_rotation_rate = { value = 7.292e-05, units = "s^-1" }
+planetary_rotation_rate = { value = 7.292115e-05, units = "s^-1" }
 
 [bulk_atmosphere]
 molar_mass_of_dry_air = { value = 28.970, units = "g/mol" }
