@@ -5,6 +5,10 @@ History
 Unreleased
 ----------
 
+* **Added** — ``DataOcean`` has a JAX path (``has_jax_kernel``) for
+  ``time_interpolation="mid_month"`` and ``compute_fluxes=False``, so it can be a surface of
+  the JAX ``build_column_model`` and ``build_gcm``; the coupler gives such surfaces the model
+  time (``SurfaceCoupler.update(end_seconds=...)``). NumPy results are unchanged.
 * **Added** — The surface coupler of ``build_column_model`` and ``build_gcm`` takes
   ``Surface(..., fluxes="bulk")`` and ``fluxes="model"``, with the drag of
   ``CoupledSurface(diagnostics=...)``.

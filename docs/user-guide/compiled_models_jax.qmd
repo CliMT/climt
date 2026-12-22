@@ -466,6 +466,8 @@ and CliMT's JAX models already require `x64`).
   a 0-d `float64` scalar. `KeplerInstellation.array_call` accepts both: a
   `datetime` or `cftime` datetime is converted on the host, and a numeric scalar
   is used directly.
-- The Earth components that read the time (`Instellation`,
-  `BergerSolarInsolation`, `DataOcean`, and RRTMG) have no JAX path and are
-  unchanged.
+- `DataOcean` has a JAX path ([DataOcean](data_ocean.qmd)). As a surface of the
+  coupler it is given the time the step ends; a `Stepper` surface is given the
+  time its step starts.
+- The other Earth components that read the time (`Instellation`,
+  `BergerSolarInsolation` and RRTMG) have no JAX path and are unchanged.

@@ -219,12 +219,15 @@ class SurfaceCoupler(object):
             on_boundary (tuple): ``boundaries(step_index)``.
             xp: ``numpy`` or ``jax.numpy``.
             step_index (int): needed with ``xp=np`` for a callable ``prescribed``.
-            end_seconds: the time this step ends; no surface supported so far
-                takes it.
+            end_seconds: seconds since 2000-01-01 at the end of this step, traced
+                float64; needed with ``xp=jnp`` by a surface that reads the time. A
+                diagnostic surface is given it, a ``Stepper`` the start of its step
+                (``end_seconds`` minus its interval). With ``xp=np`` the time comes
+                from ``step_index``. A model with ``host_inputs`` also needs them
+                bound in ``compiled_models``, as the JAX builders do.
             compiled_models (dict): ``{surface name: compiled model}`` to run in
                 place of the ones compiled at build (bound JAX parameters).
         """
-        del end_seconds
         compiled_models = compiled_models or {}
         errors = np.errstate(invalid="ignore", over="ignore", divide="ignore")
         with errors:
@@ -257,7 +260,8 @@ class SurfaceCoupler(object):
                     # flux fields; what it reports is then summed.
                     sub = carry["surfaces"][s.name]
                     result, reported = self._step(
-                        s, raw, sub, view_humidity, state_fluxes, step_index, cm, xp)
+                        s, raw, sub, view_humidity, state_fluxes, step_index, end_seconds,
+                        cm, xp)
                     fluxes[s.name] = self._model_fluxes(s, state_fluxes, reported, xp)
                     sub = self._accumulate(
                         s, raw, sub, radiation, stresses, view_humidity, fluxes[s.name], xp)
@@ -270,7 +274,8 @@ class SurfaceCoupler(object):
 
                     def step(_, s=s, sub=sub, view_humidity=view_humidity, cm=cm):
                         return self._step(
-                            s, raw, sub, view_humidity, fluxes[s.name], step_index, cm, xp)[0]
+                            s, raw, sub, view_humidity, fluxes[s.name], step_index,
+                            end_seconds, cm, xp)[0]
 
                     def keep(_, sub=sub):
                         return sub["last"], sub["averaged"], sub["closure"]
@@ -376,7 +381,7 @@ class SurfaceCoupler(object):
         new["averaged"] = averaged
         return new
 
-    def _step(self, s, raw, sub, humidity, fluxes, step_index, cm, xp):
+    def _step(self, s, raw, sub, humidity, fluxes, step_index, end_seconds, cm, xp):
         """Run the surface model over its window: ``((last, emptied sums, closure),
         what the model returned)``. A ``fluxes="model"`` surface takes no forcing and no
         mean, so its sums are not read."""
@@ -400,6 +405,9 @@ class SurfaceCoupler(object):
             start = end - timedelta(seconds=s.interval_seconds)
             middle = start + timedelta(seconds=s.interval_seconds / 2.0)
             model_time = start if cm.kind == "stepper" else end
+        elif xp is not np and end_seconds is not None:
+            model_time = (end_seconds - s.interval_seconds if cm.kind == "stepper"
+                          else end_seconds)
 
         model_raw = {}
         for model_name in cm.inputs:

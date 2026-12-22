@@ -10,6 +10,7 @@ import sympl
 import climt
 from climt import CompileError, CoupledSurface, Surface
 from climt._core.compile import CompiledComponent
+from climt._core.planet_time import seconds_since_epoch
 from tests.column_demo_cases import demo_components, demo_state, sympl_loop
 from tests.jax_cases import PLANETS, planet as planet_context
 
@@ -715,6 +716,14 @@ def _compare_with_multisurface(make_surfaces, make_state, n_steps=144, rtol=1e-1
     raw, specs = _extract_raw(make_state())
     raw.update({k: v.copy() for k, v in coupler.primed.items()})
     carry = coupler.initial_carry(xp=xp)
+    compiled_models = {}
+    if xp is not np:    # as the JAX builders do: host_inputs stay NumPy
+        from climt._core.column_model_jax import (
+            _build_surface_static_inputs, bind_compiled_parameters)
+        compiled_models = {
+            s.name: bind_compiled_parameters(s.compiled_model, static_inputs=static)
+            for name, static in _build_surface_static_inputs(coupler, raw).items()
+            for s in coupler.active if s.name == name}
     residuals = []
     for step in range(n_steps):
         values = _varying(step)
@@ -727,7 +736,10 @@ def _compare_with_multisurface(make_surfaces, make_state, n_steps=144, rtol=1e-1
             name: value if value.dtype.kind in "US" else xp.asarray(value)
             for name, value in raw.items()}
         writes, carry = coupler.update(inputs, carry, coupler.boundaries(step),
-                                       step_index=step if xp is np else None, xp=xp)
+                                       step_index=step if xp is np else None, xp=xp,
+                                       end_seconds=None if xp is np else xp.asarray(
+                                           seconds_since_epoch(ref_state["time"])),
+                                       compiled_models=compiled_models)
         writes = {name: np.array(value) for name, value in writes.items()}
         raw.update(writes)
         for name, quantity in out.items():
@@ -1051,6 +1063,7 @@ def _assert_three_surfaces_did_something(raw):
 
 @pytest.mark.parametrize("sea,backend", [
     ("data", "numpy"), ("slab", "numpy"),
+    pytest.param("data", "jax", marks=pytest.mark.jax),
     pytest.param("slab", "jax", marks=pytest.mark.jax)])
 def test_three_amip_surfaces_match_multisurface(sea, backend):
     xp, rtol = np, 1e-12
