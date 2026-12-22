@@ -207,7 +207,10 @@ def kappa_call_args(recipe) -> list[dict]:
     (CO2 axis if any) and, apart, the MT_CKD continuum (no CO2 axis)."""
     if recipe.decouple_continuum:
         nu = nu_grid(recipe.band_edges[0], recipe.band_edges[-1], recipe.dnu_cm1)
-        return [_kwargs(recipe, nu, True, decouple=True)]
+        kw = _kwargs(recipe, nu, True, decouple=True)
+        if recipe.kappa_dtype != "float64":     # held as float32 (memory)
+            kw["dtype"] = np.dtype(recipe.kappa_dtype)
+        return [kw]
     return [_kwargs(recipe, nu, recipe.include_mtckd_continuum) for nu in _pieces(recipe)]
 
 
@@ -322,6 +325,9 @@ def write_table_from_kappa(recipe, kappa, nu, band_edges, ngpt, output_path,
     if np.any(np.diff(band_edges) <= 0):
         raise ValueError("band edges must be strictly increasing")
 
+    if recipe.k_interpolation is not None:
+        # the runtime's interpolation rule for this table (correlated_k.k_log_tp)
+        attrs = {**(attrs or {}), "k_interpolation": recipe.k_interpolation}
     print(f"[{recipe.name}] building k-distribution (ngpt={ngpt})", flush=True)
     k_coeffs, gpt_weights = kappa_to_k_coeffs(kappa, nu, band_edges, ngpt)
     # Add the leading "ngas=1" axis and move (nband, ngpt) after it:

@@ -48,6 +48,9 @@ One recipe builds one table (LW or SW). Recipes use the unified format of
     kappa_range_cm1 = [500.0, 50000.0]  # sample kappa over this range (default: the bands)
     kappa_dtype = "float32"         # hold kappa as float32 before the k-fit (default float64)
     kappa_split_cm1 = 14000.0       # sample kappa in two pieces, split here
+    k_interpolation = "log"         # runtime rule, written as the table's attribute:
+                                    # "log" = ln k linear on every axis; "linear" or
+                                    # absent (no attribute) = k linear in (T, ln p)
 
 A grid is a list of values, or ``{linspace = [a, b, n]}``,
 ``{logspace = [a, b, n]}`` (``np.logspace``) or ``{log10 = [x, ...]}``
@@ -86,8 +89,11 @@ CORK_KEYS = frozenset({
     "T_grid_K", "p_grid_Pa", "h2o_vmr_grid", "co2_vmr_grid", "include_mtckd_continuum",
     "decouple_continuum", "toa_irradiance_W_m2", "mean_molar_mass_g",
     "rayleigh_refractivity", "source_attr", "kappa_range_cm1", "kappa_dtype",
-    "kappa_split_cm1",
+    "kappa_split_cm1", "k_interpolation",
 })
+# How the runtime interpolates k (the table's ``k_interpolation`` attribute;
+# climt/_components/cork/optics/correlated_k.py ``k_log_tp``).
+K_INTERPOLATIONS = ("linear", "log")
 REQUIRED = ("ngpt", "dnu_cm1", "background_gas", "composition", "T_grid_K", "p_grid_Pa")
 SW_ONLY = ("toa_irradiance_W_m2", "mean_molar_mass_g", "rayleigh_refractivity")
 CIA_KEYS = frozenset({"vmr"})
@@ -165,6 +171,7 @@ class CorkRecipe:
     kappa_range_cm1: tuple[float, float] | None
     kappa_dtype: str
     kappa_split_cm1: float | None
+    k_interpolation: str | None = None
     notes: list[str] = field(default_factory=list)
     description: str = ""
 
@@ -353,9 +360,13 @@ class CorkRecipe:
             lo, hi = rng if rng is not None else (e[0], e[-1])
             if not lo < split < hi:
                 raise ValueError(f"cork.kappa_split_cm1 must lie inside {lo:g}-{hi:g}")
-        if decouple and (rng is not None or split is not None or dtype != "float64"):
-            raise ValueError("cork.decouple_continuum does not take kappa_range_cm1, "
-                             "kappa_split_cm1 or kappa_dtype")
+        if decouple and (rng is not None or split is not None):
+            raise ValueError("cork.decouple_continuum does not take kappa_range_cm1 "
+                             "or kappa_split_cm1")
+
+        k_interp = c.get("k_interpolation")
+        if k_interp is not None and k_interp not in K_INTERPOLATIONS:
+            raise ValueError(f"cork.k_interpolation: {k_interp!r} not in {list(K_INTERPOLATIONS)}")
 
         sw = {k: (float(c[k]) if k in c else None) for k in SW_ONLY}
         stem = Path(path).stem
@@ -373,7 +384,7 @@ class CorkRecipe:
             rayleigh_refractivity=sw["rayleigh_refractivity"],
             source_attr=str(c.get("source_attr", f"spectral:{stem}")),
             kappa_range_cm1=rng, kappa_dtype=dtype, kappa_split_cm1=split,
-            notes=list(notes), description=str(raw.get("description", "")))
+            k_interpolation=k_interp, notes=list(notes), description=str(raw.get("description", "")))
 
 
 def subtract_cutoff(gas: str, mtckd: bool) -> bool:

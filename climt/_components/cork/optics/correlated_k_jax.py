@@ -33,15 +33,29 @@ def _x_blend(x0, x1, fX):
     return jnp.where(pos, geo, lin)
 
 
-def _txx7(k, iT, fT, iP, fP, iX, fX, iC):
+def _tp_blend(v00, v10, v01, v11, fT, fP, log_tp):
+    """(T, ln p) bilinear blend. Matches ``_ck_tp_blend``: linear in k, or
+    (``log_tp``, a static Python bool) ln k where all four corners are > 0."""
+    lin = (v00 * (1 - fT) * (1 - fP) + v10 * fT * (1 - fP)
+           + v01 * (1 - fT) * fP + v11 * fT * fP)
+    if not log_tp:
+        return lin
+    pos = (v00 > 0.0) & (v10 > 0.0) & (v01 > 0.0) & (v11 > 0.0)
+
+    def lg(v):
+        return jnp.log(jnp.where(pos, v, 1.0))
+    geo = jnp.exp(lg(v00) * (1 - fT) * (1 - fP) + lg(v10) * fT * (1 - fP)
+                  + lg(v01) * (1 - fT) * fP + lg(v11) * fT * fP)
+    return jnp.where(pos, geo, lin)
+
+
+def _txx7(k, iT, fT, iP, fP, iX, fX, iC, log_tp=False):
     """(T,P) bilinear at the two X nodes, then log-k in log X between them,
     at fixed C index. Returns (ngas,nband,ngpt,nlev,ncol)."""
     def g(dT, dP, dX):
         return k[:, :, :, iT + dT, iP + dP, iX + dX, iC]
-    x0 = (g(0, 0, 0) * (1 - fT) * (1 - fP) + g(1, 0, 0) * fT * (1 - fP)
-          + g(0, 1, 0) * (1 - fT) * fP + g(1, 1, 0) * fT * fP)
-    x1 = (g(0, 0, 1) * (1 - fT) * (1 - fP) + g(1, 0, 1) * fT * (1 - fP)
-          + g(0, 1, 1) * (1 - fT) * fP + g(1, 1, 1) * fT * fP)
+    x0 = _tp_blend(g(0, 0, 0), g(1, 0, 0), g(0, 1, 0), g(1, 1, 0), fT, fP, log_tp)
+    x1 = _tp_blend(g(0, 0, 1), g(1, 0, 1), g(0, 1, 1), g(1, 1, 1), fT, fP, log_tp)
     return _x_blend(x0, x1, fX)
 
 
@@ -58,14 +72,14 @@ def _txx_cont(log_cont, iT, fT, iP, fP, iX, fX):
 
 def compute_tau_jax(T, log_p, log_x, log_c, gas_amounts,
                     k, T_grid, p_grid_log, log_x_grid, log_c_grid,
-                    has_cont, log_cont, co2_logk):
+                    has_cont, log_cont, co2_logk, log_tp=False):
     iT, fT = _bracket(T_grid, T)
     iP, fP = _bracket(p_grid_log, log_p)
     iX, fX = _bracket(log_x_grid, log_x)
     iC, fC = _bracket(log_c_grid, log_c)
 
-    c0 = _txx7(k, iT, fT, iP, fP, iX, fX, iC)       # (ngas,nband,ngpt,nlev,ncol)
-    c1 = _txx7(k, iT, fT, iP, fP, iX, fX, iC + 1)
+    c0 = _txx7(k, iT, fT, iP, fP, iX, fX, iC, log_tp)   # (ngas,nband,ngpt,nlev,ncol)
+    c1 = _txx7(k, iT, fT, iP, fP, iX, fX, iC + 1, log_tp)
     if co2_logk:
         l0 = jnp.log(jnp.maximum(c0, FLOOR))
         l1 = jnp.log(jnp.maximum(c1, FLOOR))

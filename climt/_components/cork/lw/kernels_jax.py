@@ -12,7 +12,7 @@ import numpy as np
 from jax import lax
 
 from ..common import MOLAR_MASS, MOLAR_MASS_DRY_AIR
-from ..optics.correlated_k import _CO2_INTERP_LOGK
+from ..optics.correlated_k import _CO2_INTERP_LOGK, k_log_tp
 from ..optics.correlated_k_jax import _bracket, compute_tau_jax
 
 DIFFUSIVITY_FACTOR = 1.66
@@ -110,6 +110,7 @@ class CorkLWTable(NamedTuple):
     has_cont: bool
     log_cont: jnp.ndarray
     co2_logk: bool
+    log_tp: bool
 
 
 def build_cork_lw_table(table):
@@ -142,6 +143,7 @@ def build_cork_lw_table(table):
             has_cont=bool(has_cont),
             log_cont=jnp.asarray(log_cont, dtype=jnp.float64),
             co2_logk=bool(_CO2_INTERP_LOGK),
+            log_tp=k_log_tp(table),
         )
 
 
@@ -200,7 +202,7 @@ def cork_lw_jax(T, p, p_int, T_surf, h2o, co2, emissivity, tau_cloud,
         T, log_p, log_x, log_c, gas_amounts,
         jtable.k, jtable.T_grid, jtable.p_grid_log,
         jtable.log_x_grid, jtable.log_c_grid,
-        jtable.has_cont, jtable.log_cont, jtable.co2_logk)
+        jtable.has_cont, jtable.log_cont, jtable.co2_logk, jtable.log_tp)
 
     # cloud optical depth: (nlev,ncol,nband) -> (nband,1,nlev,ncol)
     tau = tau + jnp.transpose(tau_cloud, (2, 0, 1))[:, None, :, :]

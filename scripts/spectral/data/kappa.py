@@ -104,7 +104,7 @@ def kappa_grid(*, composition: dict[str, float], background_gas: str | None,
                T_grid: np.ndarray, p_grid: np.ndarray, nu_grid: np.ndarray,
                lines: dict[str, LineSettings], h2o_vmr_grid: np.ndarray | None = None,
                co2_vmr_grid: np.ndarray | None = None, mtckd: bool = True,
-               decouple_continuum: bool = False):
+               decouple_continuum: bool = False, dtype=np.float64):
     """κ(T, p[, X_H2O][, X_CO2], ν) in m² per kg of the total gas.
 
     Args:
@@ -123,9 +123,11 @@ def kappa_grid(*, composition: dict[str, float], background_gas: str | None,
             which has no CO2 axis: it is evaluated with the CO2 axis absent
             from the mixture. Needs h2o_vmr_grid and mtckd. Without a CO2
             axis, kappa_lines + kappa_continuum is the coupled κ.
+        dtype: of the returned arrays (float32 halves the memory of a large
+            grid; each node is still computed in float64).
 
     Returns:
-        (nT, nP[, nX[, nC]], nNu) float64, or the two arrays above.
+        (nT, nP[, nX[, nC]], nNu) ``dtype``, or the two arrays above.
     """
     T_grid = np.asarray(T_grid, dtype=float)
     p_grid = np.asarray(p_grid, dtype=float)
@@ -210,8 +212,8 @@ def kappa_grid(*, composition: dict[str, float], background_gas: str | None,
                            subtract_cutoff=s.subtract_cutoff, T=T)
         return np.maximum(k, 0.0, out=k)
 
-    out = np.zeros((nT, nP, nX, nC, n))
-    cont = np.zeros((nT, nP, nX, n)) if decouple_continuum else None
+    out = np.zeros((nT, nP, nX, nC, n), dtype=dtype)
+    cont = np.zeros((nT, nP, nX, n), dtype=dtype) if decouple_continuum else None
     t0 = time.time()
     for iT, T in enumerate(T_grid):
         k_self = continua.mtckd_self_k(nu, T) if use_mtckd else None
@@ -227,12 +229,13 @@ def kappa_grid(*, composition: dict[str, float], background_gas: str | None,
                     k_c.append(np.maximum(kc, 0.0, out=kc))
             for iX in range(nX):
                 for iC in range(nC):
-                    acc = out[iT, iP, iX, iC]
+                    acc = np.zeros(n)           # summed in float64, then stored
                     for g in absorbers:
                         kg = k[g][own[g][1](iX, iC)]
                         if g == "H2O" and k_c is not None and not decouple_continuum:
                             kg = kg + k_c[iX]
                         acc += q[g][iX, iC] * kg
+                    out[iT, iP, iX, iC] = acc
             if decouple_continuum:
                 for iX in range(nX):
                     cont[iT, iP, iX] = q_cont[iX] * k_c[iX]
