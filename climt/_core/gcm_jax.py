@@ -31,7 +31,8 @@ from .column_model_jax import (
     update_surface,
     split_static_and_traced,
 )
-from .compile import ArraySpec, CompileError, build_array_plan, tendency_units
+from .compile import (ArraySpec, CompileError, build_array_plan, check_jax_time,
+                      tendency_units)
 from .jax_support import require_x64
 from .planet_time import seconds_since_epoch
 from .schedule import _assign_label, translate
@@ -429,6 +430,8 @@ def build_jax_gcm(
     )
     all_entries = diagnostic_cs + tendency_cs
     _check_duplicate_diagnostics(all_entries)
+    for entry in all_entries:
+        check_jax_time(entry.component, state["time"])
 
     spectral_names = set(_GFS_BASE_TEND_NAMES) | set(tracer_names)
     gfs_pressure_names = {"air_pressure", "air_pressure_on_interface_levels"}

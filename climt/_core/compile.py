@@ -366,6 +366,15 @@ class CompiledComponent(object):
         return wrap(first, self._specs[0]), wrap(second, self._specs[1])
 
 
+def check_jax_time(component, time):
+    """Let ``component`` refuse the start ``time`` of a JAX model: its kernel is
+    given seconds since the epoch, without the calendar. A component that reads
+    the calendar defines ``check_jax_time(time)``."""
+    check = getattr(component, "check_jax_time", None)
+    if check is not None:
+        check(time)
+
+
 def compile_component(component, state):
     """Resolve ``component``'s units, dimensions and aliases against ``state``.
 

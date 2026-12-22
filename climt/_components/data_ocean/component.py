@@ -1,3 +1,5 @@
+from datetime import datetime
+
 import numpy as np
 import xarray as xr
 from sympl import DiagnosticComponent
@@ -143,6 +145,21 @@ class DataOcean(DiagnosticComponent):
             self._grid_fields = cached
         return cached[2]
 
+    def check_jax_time(self, time):
+        """Refuse a model time whose calendar the JAX path cannot read.
+
+        It takes seconds since 2000-01-01 and finds the date in the Gregorian
+        calendar. The JAX builders call this with the start time.
+        """
+        if isinstance(time, datetime):
+            return
+        calendar = getattr(time, "calendar", None)
+        if calendar not in ("standard", "gregorian", "proleptic_gregorian"):
+            raise ValueError(
+                "DataOcean: the JAX path reads the date in the Gregorian calendar, "
+                "and cannot run with a {} time of calendar {!r}; start from a "
+                "datetime, or use the NumPy path".format(type(time).__name__, calendar))
+
     def array_call(self, state):
         if any(is_jax_array(value) for value in state.values()):
             return self._array_call_jax(state)
@@ -200,6 +217,7 @@ class DataOcean(DiagnosticComponent):
         assert np.all(np.isfinite(fields[:, sea]))   # full-sea-coverage guarantee
         time = state["time"]
         if hasattr(time, "year"):
+            self.check_jax_time(time)
             time = seconds_since_epoch(time)
         m0, m1, frac = interp_weights(day_of_year(time, xp=jnp), xp=jnp)
         fields = jnp.asarray(fields)

@@ -221,8 +221,13 @@ raises `NotImplementedError`. The fluxes then come from the coupler
   time interpolation is traced. `latitude`, `longitude` and `area_type` are
   fixed for the run.
 - Under JAX the time is seconds since 2000-01-01, and its day of year is that of
-  the Gregorian calendar. Start a JAX model with a `datetime`, not with a
-  `noleap` or `360_day` `cftime` time.
+  the Gregorian calendar. A JAX model starts from a `datetime` or a `cftime`
+  time of the `standard`, `gregorian` or `proleptic_gregorian` calendar; any
+  other calendar raises `ValueError` when the model is built.
+- The mid-month values assume 365 days, so at the end of a leap year the SST
+  steps back, in NumPy and JAX alike: by at most 0.13 K (mean 0.02 K) from
+  31 Dec 18:00 to 1 Jan 00:00 after 2004 with the shipped climatology, against
+  at most 0.044 K for an ordinary 6 h step.
 
 ## Source
 

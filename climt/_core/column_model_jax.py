@@ -23,7 +23,7 @@ from .column_model import (
     check_checkpoint_state,
     steps_until,
 )
-from .compile import CompileError
+from .compile import CompileError, check_jax_time
 from .jax_support import JaxPrecisionError, require_x64
 from .planet_time import seconds_since_epoch
 from .schedule import _assign_label, call_scheduled, translate
@@ -931,6 +931,8 @@ def build_jax_column_model(
     )
     all_entries = diagnostic_cs + tendency_cs + stepper_cs
     _check_duplicate_diagnostics(all_entries)
+    for entry in all_entries:
+        check_jax_time(entry.component, state["time"])
 
     raw_np, specs = _collect_initial_raw(all_entries, state)
     declared_dtypes = _declared_dtypes(all_entries)

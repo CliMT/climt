@@ -229,3 +229,61 @@ def test_column_with_data_ocean_and_bucket_over_a_month_boundary(sea_interval):
             if np.asarray(value).dtype.kind not in "US":
                 np.testing.assert_array_equal(
                     np.asarray(second.state[name]), np.asarray(value), err_msg=name)
+
+
+def _cftime_start(kind):
+    cftime = pytest.importorskip("cftime")
+    return getattr(cftime, kind)(2001, 3, 1)
+
+
+def _build(entry, start):
+    """A JAX model with a DataOcean as a surface or as an atmosphere diagnostic."""
+    if entry == "surface":
+        return _column(_surfaces(), start)
+    return climt.build_column_model(
+        _state(start), timestep=_DT, backend="jax",
+        diagnostic_components=[climt.DataOcean(_sst_dataset())])
+
+
+@pytest.mark.parametrize("entry", ["surface", "diagnostic"])
+@pytest.mark.parametrize("kind,calendar", [
+    ("DatetimeNoLeap", "noleap"), ("DatetimeAllLeap", "all_leap"),
+    ("Datetime360Day", "360_day"), ("DatetimeJulian", "julian")])
+def test_non_gregorian_calendars_are_refused_at_build(kind, calendar, entry):
+    with planet_context("earth"):
+        with pytest.raises(ValueError, match="DataOcean.*'{}'".format(calendar)):
+            _build(entry, _cftime_start(kind))
+
+
+@pytest.mark.parametrize("kind", [None, "DatetimeProlepticGregorian", "DatetimeGregorian"])
+def test_gregorian_calendars_build(kind):
+    start = datetime(2001, 3, 1) if kind is None else _cftime_start(kind)
+    with planet_context("earth"):
+        for entry in ("surface", "diagnostic"):
+            _build(entry, start).run(1, outputs=["surface_temperature"])
+
+
+def test_gcm_builder_refuses_a_non_gregorian_calendar():
+    from tests.test_build_gcm_jax import _gcm_state
+    with planet_context("earth"):
+        ocean = climt.DataOcean(_sst_dataset())
+        state = _gcm_state("earth", {}, nx=31, ny=16, nz=10,
+                           start_time=_cftime_start("DatetimeNoLeap"))
+        for name, value in climt.get_default_state(
+                [ocean], grid_state=climt.get_grid(nx=31, ny=16, nz=10)).items():
+            state.setdefault(name, value)
+        with pytest.raises(ValueError, match="DataOcean.*'noleap'"):
+            climt.build_gcm(state, timestep=_DT, diagnostic_components=[ocean],
+                            backend="jax")
+
+
+def test_a_direct_jax_call_refuses_a_non_gregorian_calendar():
+    ocean = climt.DataOcean(_sst_dataset())
+    with pytest.raises(ValueError, match="DataOcean.*'360_day'"):
+        ocean.array_call(_jax_inputs(_column_inputs(), _cftime_start("Datetime360Day")))
+
+
+def test_numpy_takes_a_noleap_calendar():
+    ocean = climt.DataOcean(_sst_dataset())
+    out = ocean.array_call(dict(_column_inputs(), time=_cftime_start("DatetimeNoLeap")))
+    assert np.all(np.isfinite(out["sea_surface_temperature"]))

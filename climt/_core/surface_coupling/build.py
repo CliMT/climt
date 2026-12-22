@@ -8,7 +8,7 @@ import numpy as np
 import sympl
 from sympl import get_constant
 
-from ..compile import ArraySpec, CompileError, compile_component
+from ..compile import ArraySpec, CompileError, check_jax_time, compile_component
 from ..surface_fluxes import condensate_latent_heat_and_density
 from ..schedule import _format_duration
 from .core import (_AREA_TYPE, _BULK_AIR, _CLOSURE_FIELD_PREFIX, _CLOSURE_SUPPLIED_OPTIONAL,
@@ -451,6 +451,8 @@ def build_coupler(cls, surface, state, timestep_seconds, xp=np, extra_specs=None
                     "does not hold".format(entry.name, model_name, state_name))
 
         compiled_model = compile_component(model, model_example)
+        if xp is not np:
+            check_jax_time(model, t0)
 
         def source_spec(state_name):
             if state_name == _HUMIDITY:
