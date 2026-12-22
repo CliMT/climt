@@ -5,6 +5,10 @@ History
 Unreleased
 ----------
 
+* **Added** — ``LandIce`` and ``LandIceSurface(implicit_fluxes=True)`` have a JAX path
+  (``has_jax_kernel``), with ``solve_column_jax`` the JAX twin of the snow/ice column
+  solver. ``LandIceSurface(implicit_fluxes=False)`` raises ``NotImplementedError`` on JAX
+  arrays. NumPy results are unchanged.
 * **Added** — ``BucketHydrology`` has a JAX path (``has_jax_kernel``), with one or two soil
   layers. ``lowest_level_wind_speed`` takes ``xp=np``. NumPy results are unchanged.
 * **Fixed** — The Earth profile's ``planetary_rotation_rate`` is 7.292115e-5 s^-1 (was

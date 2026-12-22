@@ -189,6 +189,30 @@ into the diagonal bands *before* building the sparse matrix (so the matrix is
 assembled once with its final sparsity structure, avoiding
 `SparseEfficiencyWarning`), and returns the new length-$n$ profile.
 
+## Running on JAX
+
+`LandIce` and `LandIceSurface(implicit_fluxes=True)` run on JAX when any state value is a
+`jax.Array` (64-bit required); `area_type` stays a NumPy string array, and for
+`LandIceSurface` it fixes the packed land-ice columns. The column solver is
+`solve_column_jax` (`climt/_core/snow_ice_column_jax.py`), which solves all columns at
+once. Where the melting first guess fails, both solves are done for every column and one
+is picked. The constants are those at construction. Differences from NumPy:
+
+- the check against the maximum snow and ice height runs only on a concrete state, not
+  inside `jax.jit`;
+- negative melt energy is clamped without a debug log message;
+- the melt energy is rounded to 6 decimals as on NumPy, so the derivative of the melted
+  thickness is zero.
+
+`LandIceSurface(implicit_fluxes=False)` has no JAX path, and every member of
+`diagnostics=` must be a `ConstantDrag` or have `has_jax_kernel`.
+
+On a CPU, one jitted `LandIceSurface` call for the 468 land-ice cells of a 95×48 grid
+takes about 17 ms with the default 2000 levels and 1 ms with 200 levels. With 200 levels
+(0.5 m layers instead of 0.05 m) the skin temperature's daily range in a sunlit column is
+much larger (20 K against 13 K in the interior-summer case of
+`scripts/experiments/land_ice_jax_cost.py`).
+
 ::: {.callout-warning}
 ## The `Flux` boundary is a quasi-steady constraint
 
