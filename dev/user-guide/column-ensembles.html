@@ -581,63 +581,64 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <tr class="odd">
 <td><code>EmanuelConvection</code></td>
 <td style="text-align: right;">1</td>
-<td style="text-align: right;">1.78</td>
-<td style="text-align: right;">0.34</td>
-<td style="text-align: right;">0.34</td>
+<td style="text-align: right;">1.63</td>
+<td style="text-align: right;">0.32</td>
+<td style="text-align: right;">0.32</td>
 </tr>
 <tr class="even">
 <td><code>EmanuelConvection</code></td>
 <td style="text-align: right;">16</td>
-<td style="text-align: right;">4.13</td>
-<td style="text-align: right;">2.63</td>
-<td style="text-align: right;">2.61</td>
+<td style="text-align: right;">3.78</td>
+<td style="text-align: right;">2.42</td>
+<td style="text-align: right;">0.85</td>
 </tr>
 <tr class="odd">
 <td><code>EmanuelConvection</code></td>
 <td style="text-align: right;">256</td>
 <td style="text-align: right;"></td>
-<td style="text-align: right;">38.6</td>
-<td style="text-align: right;">39.5</td>
+<td style="text-align: right;">36.4</td>
+<td style="text-align: right;">7.48</td>
 </tr>
 <tr class="even">
 <td><code>EmanuelConvection</code></td>
 <td style="text-align: right;">4096</td>
 <td style="text-align: right;"></td>
-<td style="text-align: right;">663</td>
-<td style="text-align: right;">650</td>
+<td style="text-align: right;">603</td>
+<td style="text-align: right;">121</td>
 </tr>
 <tr class="odd">
 <td><code>EmanuelConvectionPython</code></td>
 <td style="text-align: right;">1</td>
-<td style="text-align: right;">1.87</td>
+<td style="text-align: right;">1.75</td>
+<td style="text-align: right;">0.39</td>
 <td style="text-align: right;">0.40</td>
-<td style="text-align: right;">0.43</td>
 </tr>
 <tr class="even">
 <td><code>EmanuelConvectionPython</code></td>
 <td style="text-align: right;">16</td>
-<td style="text-align: right;">4.31</td>
-<td style="text-align: right;">2.70</td>
-<td style="text-align: right;">2.75</td>
+<td style="text-align: right;">4.01</td>
+<td style="text-align: right;">2.59</td>
+<td style="text-align: right;">1.00</td>
 </tr>
 <tr class="odd">
 <td><code>EmanuelConvectionPython</code></td>
 <td style="text-align: right;">256</td>
 <td style="text-align: right;"></td>
-<td style="text-align: right;">40.5</td>
-<td style="text-align: right;">39.6</td>
+<td style="text-align: right;">39.4</td>
+<td style="text-align: right;">7.92</td>
 </tr>
 <tr class="even">
 <td><code>EmanuelConvectionPython</code></td>
 <td style="text-align: right;">4096</td>
 <td style="text-align: right;"></td>
-<td style="text-align: right;">657</td>
-<td style="text-align: right;">648</td>
+<td style="text-align: right;">643</td>
+<td style="text-align: right;">115</td>
 </tr>
 </tbody>
 </table>
-<p>For one column the compiled model is about five times faster than the sympl loop. In the sympl loop about 80% of the time is spent outside the components’ <code>array_call</code>; compiled, about 20%. With 16 columns or more the physics dominates (2–6% outside), and the time per column settles at about 0.16 ms per step.</p>
-<p>For the GMD column, threading gains are negligible: 11 threads are within about 8% of one thread, with no consistent sign (at one column with <code>EmanuelConvectionPython</code>, 11 threads are 8% slower). Most of the step is spent in the RRTMG Fortran, which runs serially. For that reason <code>PARALLEL_MIN_COLUMNS</code> was left at 32 rather than moved on this measurement. Note that the benchmark does not separate the thread count from the kernel variant: <code>PARALLEL_MIN_COLUMNS</code> also selects the serial or parallel numba kernel of <code>EmanuelConvectionPython</code> and <code>SimplePhysics</code>, so at 1 and 16 columns both thread settings ran the serial kernels, and at 256 and 4096 both ran the parallel ones.</p>
+<p>The sympl loop is the unyt-state loop, on one thread.</p>
+<p>For one column the compiled model is about five times faster than the sympl loop. In the sympl loop about 80% of the time is spent outside the components’ <code>array_call</code>; compiled, about 25%. With 16 columns or more the physics dominates (2–4% outside on one thread), and the time per column settles at about 0.15 ms per step.</p>
+<p>Most of the step is spent in RRTMG, whose column loop runs on OpenMP threads (<code>threads</code> sets them along with numba’s). With 11 threads the step is about 2.7 times faster at 16 columns and about 5 times faster at 256 and 4096 columns. A single column gains nothing: RRTMG starts no threads for one column. The benchmark does not separate the thread count from the kernel variant: <code>PARALLEL_MIN_COLUMNS</code> (32) also selects the serial or parallel numba kernel of <code>EmanuelConvectionPython</code> and <code>SimplePhysics</code>, so at 1 and 16 columns both thread settings ran the serial kernels, and the gain at 16 columns is RRTMG’s alone. Note that by default (<code>threads=None</code>) a model with fewer than 32 columns runs on one thread, so at 16 columns pass <code>threads</code> to get that gain.</p>
 </section>
 <section id="example" class="level2">
 <h2 class="anchored" data-anchor-id="example">Example</h2>
@@ -1252,48 +1253,52 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb4-141"><a href="#cb4-141" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb4-142"><a href="#cb4-142" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Convection <span class="pp">|</span> Columns <span class="pp">|</span> sympl loop (ms/step) <span class="pp">|</span> compiled, 1 thread (ms/step) <span class="pp">|</span> compiled, 11 threads (ms/step) <span class="pp">|</span></span>
 <span id="cb4-143"><a href="#cb4-143" aria-hidden="true" tabindex="-1"></a><span class="pp">|---|---:|---:|---:|---:|</span></span>
-<span id="cb4-144"><a href="#cb4-144" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`EmanuelConvection`</span> <span class="pp">|</span> 1 <span class="pp">|</span> 1.78 <span class="pp">|</span> 0.34 <span class="pp">|</span> 0.34 <span class="pp">|</span></span>
-<span id="cb4-145"><a href="#cb4-145" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`EmanuelConvection`</span> <span class="pp">|</span> 16 <span class="pp">|</span> 4.13 <span class="pp">|</span> 2.63 <span class="pp">|</span> 2.61 <span class="pp">|</span></span>
-<span id="cb4-146"><a href="#cb4-146" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`EmanuelConvection`</span> <span class="pp">|</span> 256 <span class="pp">|</span> <span class="pp">|</span> 38.6 <span class="pp">|</span> 39.5 <span class="pp">|</span></span>
-<span id="cb4-147"><a href="#cb4-147" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`EmanuelConvection`</span> <span class="pp">|</span> 4096 <span class="pp">|</span> <span class="pp">|</span> 663 <span class="pp">|</span> 650 <span class="pp">|</span></span>
-<span id="cb4-148"><a href="#cb4-148" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`EmanuelConvectionPython`</span> <span class="pp">|</span> 1 <span class="pp">|</span> 1.87 <span class="pp">|</span> 0.40 <span class="pp">|</span> 0.43 <span class="pp">|</span></span>
-<span id="cb4-149"><a href="#cb4-149" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`EmanuelConvectionPython`</span> <span class="pp">|</span> 16 <span class="pp">|</span> 4.31 <span class="pp">|</span> 2.70 <span class="pp">|</span> 2.75 <span class="pp">|</span></span>
-<span id="cb4-150"><a href="#cb4-150" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`EmanuelConvectionPython`</span> <span class="pp">|</span> 256 <span class="pp">|</span> <span class="pp">|</span> 40.5 <span class="pp">|</span> 39.6 <span class="pp">|</span></span>
-<span id="cb4-151"><a href="#cb4-151" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`EmanuelConvectionPython`</span> <span class="pp">|</span> 4096 <span class="pp">|</span> <span class="pp">|</span> 657 <span class="pp">|</span> 648 <span class="pp">|</span></span>
+<span id="cb4-144"><a href="#cb4-144" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`EmanuelConvection`</span> <span class="pp">|</span> 1 <span class="pp">|</span> 1.63 <span class="pp">|</span> 0.32 <span class="pp">|</span> 0.32 <span class="pp">|</span></span>
+<span id="cb4-145"><a href="#cb4-145" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`EmanuelConvection`</span> <span class="pp">|</span> 16 <span class="pp">|</span> 3.78 <span class="pp">|</span> 2.42 <span class="pp">|</span> 0.85 <span class="pp">|</span></span>
+<span id="cb4-146"><a href="#cb4-146" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`EmanuelConvection`</span> <span class="pp">|</span> 256 <span class="pp">|</span> <span class="pp">|</span> 36.4 <span class="pp">|</span> 7.48 <span class="pp">|</span></span>
+<span id="cb4-147"><a href="#cb4-147" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`EmanuelConvection`</span> <span class="pp">|</span> 4096 <span class="pp">|</span> <span class="pp">|</span> 603 <span class="pp">|</span> 121 <span class="pp">|</span></span>
+<span id="cb4-148"><a href="#cb4-148" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`EmanuelConvectionPython`</span> <span class="pp">|</span> 1 <span class="pp">|</span> 1.75 <span class="pp">|</span> 0.39 <span class="pp">|</span> 0.40 <span class="pp">|</span></span>
+<span id="cb4-149"><a href="#cb4-149" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`EmanuelConvectionPython`</span> <span class="pp">|</span> 16 <span class="pp">|</span> 4.01 <span class="pp">|</span> 2.59 <span class="pp">|</span> 1.00 <span class="pp">|</span></span>
+<span id="cb4-150"><a href="#cb4-150" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`EmanuelConvectionPython`</span> <span class="pp">|</span> 256 <span class="pp">|</span> <span class="pp">|</span> 39.4 <span class="pp">|</span> 7.92 <span class="pp">|</span></span>
+<span id="cb4-151"><a href="#cb4-151" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`EmanuelConvectionPython`</span> <span class="pp">|</span> 4096 <span class="pp">|</span> <span class="pp">|</span> 643 <span class="pp">|</span> 115 <span class="pp">|</span></span>
 <span id="cb4-152"><a href="#cb4-152" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-153"><a href="#cb4-153" aria-hidden="true" tabindex="-1"></a>For one column the compiled model is about five times faster than the sympl</span>
-<span id="cb4-154"><a href="#cb4-154" aria-hidden="true" tabindex="-1"></a>loop. In the sympl loop about 80% of the time is spent outside the</span>
-<span id="cb4-155"><a href="#cb4-155" aria-hidden="true" tabindex="-1"></a>components' <span class="in">`array_call`</span>; compiled, about 20%. With 16 columns or more the</span>
-<span id="cb4-156"><a href="#cb4-156" aria-hidden="true" tabindex="-1"></a>physics dominates (2–6% outside), and the time per column settles at about</span>
-<span id="cb4-157"><a href="#cb4-157" aria-hidden="true" tabindex="-1"></a>0.16 ms per step.</span>
-<span id="cb4-158"><a href="#cb4-158" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-159"><a href="#cb4-159" aria-hidden="true" tabindex="-1"></a>For the GMD column, threading gains are negligible: 11 threads are within</span>
-<span id="cb4-160"><a href="#cb4-160" aria-hidden="true" tabindex="-1"></a>about 8% of one thread, with no consistent sign (at one column with</span>
-<span id="cb4-161"><a href="#cb4-161" aria-hidden="true" tabindex="-1"></a><span class="in">`EmanuelConvectionPython`</span>, 11 threads are 8% slower). Most of the step is</span>
-<span id="cb4-162"><a href="#cb4-162" aria-hidden="true" tabindex="-1"></a>spent in the RRTMG Fortran, which runs serially. For that reason <span class="in">`PARALLEL_MIN_COLUMNS`</span> was left at 32 rather than</span>
-<span id="cb4-163"><a href="#cb4-163" aria-hidden="true" tabindex="-1"></a>moved on this measurement. Note that the benchmark does not separate the</span>
-<span id="cb4-164"><a href="#cb4-164" aria-hidden="true" tabindex="-1"></a>thread count from the kernel variant: <span class="in">`PARALLEL_MIN_COLUMNS`</span> also selects the</span>
-<span id="cb4-165"><a href="#cb4-165" aria-hidden="true" tabindex="-1"></a>serial or parallel numba kernel of <span class="in">`EmanuelConvectionPython`</span> and</span>
-<span id="cb4-166"><a href="#cb4-166" aria-hidden="true" tabindex="-1"></a><span class="in">`SimplePhysics`</span>, so at 1 and 16 columns both thread settings ran the serial</span>
-<span id="cb4-167"><a href="#cb4-167" aria-hidden="true" tabindex="-1"></a>kernels, and at 256 and 4096 both ran the parallel ones.</span>
-<span id="cb4-168"><a href="#cb4-168" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-169"><a href="#cb4-169" aria-hidden="true" tabindex="-1"></a><span class="fu">## Example</span></span>
-<span id="cb4-170"><a href="#cb4-170" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-171"><a href="#cb4-171" aria-hidden="true" tabindex="-1"></a><span class="in">`examples/scm_ensemble.py`</span> runs 64 GMD columns over a sweep of surface</span>
-<span id="cb4-172"><a href="#cb4-172" aria-hidden="true" tabindex="-1"></a>temperature (295–305 K) and Emanuel <span class="in">`ALPHA`</span>, and prints the range of final</span>
-<span id="cb4-173"><a href="#cb4-173" aria-hidden="true" tabindex="-1"></a>surface temperatures and the run time:</span>
+<span id="cb4-153"><a href="#cb4-153" aria-hidden="true" tabindex="-1"></a>The sympl loop is the unyt-state loop, on one thread.</span>
+<span id="cb4-154"><a href="#cb4-154" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-155"><a href="#cb4-155" aria-hidden="true" tabindex="-1"></a>For one column the compiled model is about five times faster than the sympl</span>
+<span id="cb4-156"><a href="#cb4-156" aria-hidden="true" tabindex="-1"></a>loop. In the sympl loop about 80% of the time is spent outside the</span>
+<span id="cb4-157"><a href="#cb4-157" aria-hidden="true" tabindex="-1"></a>components' <span class="in">`array_call`</span>; compiled, about 25%. With 16 columns or more the</span>
+<span id="cb4-158"><a href="#cb4-158" aria-hidden="true" tabindex="-1"></a>physics dominates (2–4% outside on one thread), and the time per column</span>
+<span id="cb4-159"><a href="#cb4-159" aria-hidden="true" tabindex="-1"></a>settles at about 0.15 ms per step.</span>
+<span id="cb4-160"><a href="#cb4-160" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-161"><a href="#cb4-161" aria-hidden="true" tabindex="-1"></a>Most of the step is spent in RRTMG, whose column loop runs on OpenMP threads</span>
+<span id="cb4-162"><a href="#cb4-162" aria-hidden="true" tabindex="-1"></a>(<span class="in">`threads`</span> sets them along with numba's). With 11 threads the step is about</span>
+<span id="cb4-163"><a href="#cb4-163" aria-hidden="true" tabindex="-1"></a>2.7 times faster at 16 columns and about 5 times faster at 256 and 4096</span>
+<span id="cb4-164"><a href="#cb4-164" aria-hidden="true" tabindex="-1"></a>columns. A single column gains nothing: RRTMG starts no threads for one</span>
+<span id="cb4-165"><a href="#cb4-165" aria-hidden="true" tabindex="-1"></a>column. The benchmark does not separate the thread count from the kernel</span>
+<span id="cb4-166"><a href="#cb4-166" aria-hidden="true" tabindex="-1"></a>variant: <span class="in">`PARALLEL_MIN_COLUMNS`</span> (32) also selects the serial or parallel numba</span>
+<span id="cb4-167"><a href="#cb4-167" aria-hidden="true" tabindex="-1"></a>kernel of <span class="in">`EmanuelConvectionPython`</span> and <span class="in">`SimplePhysics`</span>, so at 1 and 16</span>
+<span id="cb4-168"><a href="#cb4-168" aria-hidden="true" tabindex="-1"></a>columns both thread settings ran the serial kernels, and the gain at 16</span>
+<span id="cb4-169"><a href="#cb4-169" aria-hidden="true" tabindex="-1"></a>columns is RRTMG's alone. Note that by default (<span class="in">`threads=None`</span>) a model with</span>
+<span id="cb4-170"><a href="#cb4-170" aria-hidden="true" tabindex="-1"></a>fewer than 32 columns runs on one thread, so at 16 columns pass <span class="in">`threads`</span></span>
+<span id="cb4-171"><a href="#cb4-171" aria-hidden="true" tabindex="-1"></a>to get that gain.</span>
+<span id="cb4-172"><a href="#cb4-172" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-173"><a href="#cb4-173" aria-hidden="true" tabindex="-1"></a><span class="fu">## Example</span></span>
 <span id="cb4-174"><a href="#cb4-174" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-175"><a href="#cb4-175" aria-hidden="true" tabindex="-1"></a><span class="in">``` bash</span></span>
-<span id="cb4-176"><a href="#cb4-176" aria-hidden="true" tabindex="-1"></a><span class="ex">python</span> examples/scm_ensemble.py</span>
-<span id="cb4-177"><a href="#cb4-177" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb4-175"><a href="#cb4-175" aria-hidden="true" tabindex="-1"></a><span class="in">`examples/scm_ensemble.py`</span> runs 64 GMD columns over a sweep of surface</span>
+<span id="cb4-176"><a href="#cb4-176" aria-hidden="true" tabindex="-1"></a>temperature (295–305 K) and Emanuel <span class="in">`ALPHA`</span>, and prints the range of final</span>
+<span id="cb4-177"><a href="#cb4-177" aria-hidden="true" tabindex="-1"></a>surface temperatures and the run time:</span>
 <span id="cb4-178"><a href="#cb4-178" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-179"><a href="#cb4-179" aria-hidden="true" tabindex="-1"></a><span class="fu">## Limits</span></span>
-<span id="cb4-180"><a href="#cb4-180" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-181"><a href="#cb4-181" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>No sympl wrappers; apply update frequencies or scalings yourself.</span>
-<span id="cb4-182"><a href="#cb4-182" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>Euler and Adams–Bashforth (orders 1 to 4) only.</span>
-<span id="cb4-183"><a href="#cb4-183" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>Each column is independent: there is no horizontal transport.</span>
-<span id="cb4-184"><a href="#cb4-184" aria-hidden="true" tabindex="-1"></a>  A component that couples neighbouring columns (<span class="in">`couples_columns = True`</span>, as</span>
-<span id="cb4-185"><a href="#cb4-185" aria-hidden="true" tabindex="-1"></a>  <span class="in">`CodronOcean`</span> sets) is refused with scenarios.</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
+<span id="cb4-179"><a href="#cb4-179" aria-hidden="true" tabindex="-1"></a><span class="in">``` bash</span></span>
+<span id="cb4-180"><a href="#cb4-180" aria-hidden="true" tabindex="-1"></a><span class="ex">python</span> examples/scm_ensemble.py</span>
+<span id="cb4-181"><a href="#cb4-181" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb4-182"><a href="#cb4-182" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-183"><a href="#cb4-183" aria-hidden="true" tabindex="-1"></a><span class="fu">## Limits</span></span>
+<span id="cb4-184"><a href="#cb4-184" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-185"><a href="#cb4-185" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>No sympl wrappers; apply update frequencies or scalings yourself.</span>
+<span id="cb4-186"><a href="#cb4-186" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>Euler and Adams–Bashforth (orders 1 to 4) only.</span>
+<span id="cb4-187"><a href="#cb4-187" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>Each column is independent: there is no horizontal transport.</span>
+<span id="cb4-188"><a href="#cb4-188" aria-hidden="true" tabindex="-1"></a>  A component that couples neighbouring columns (<span class="in">`couples_columns = True`</span>, as</span>
+<span id="cb4-189"><a href="#cb4-189" aria-hidden="true" tabindex="-1"></a>  <span class="in">`CodronOcean`</span> sets) is refused with scenarios.</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
 </div></div></div></div></div>
 </div> <!-- /content -->
 
