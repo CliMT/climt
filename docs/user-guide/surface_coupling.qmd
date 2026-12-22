@@ -157,7 +157,8 @@ flux plus that correction.
 The surface reports the flux it applied, and the boundary layer applies that same number:
 the energy one side loses is, to round-off, the energy the other gains. Nothing is
 reconstructed afterwards and no correction is carried from one component to the other.
-Water closes the same way, through $E$. A restart needs only what is already in the state: the fluxes the surface applied.
+Water closes the same way, through $E$. A restart needs only what is already in the state:
+the fluxes the surface applied.
 $R$ is in the state too, but the boundary layer overwrites it before anything reads it, so
 only the applied flux is truly carried. A restarted run is bit for bit. Calling the
 boundary layer more often than the surface (substepping, or an update interval on the
@@ -189,7 +190,7 @@ lowest-layer values.
 - **$R = 0$ is today's coupling.** With $R = 0$ the formulas reduce to a surface implicit
   in its own skin with the air held fixed. That is what every existing configuration does,
   so the new behaviour is opt-in, and a test checks the reduction bit for bit. $R = 0$ is
-  also what `CoupledSurface.prime` uses before any boundary layer has reported. A call of
+  also what `CoupledSurface.prime` uses when the state has no $R$. A call of
   `CoupledSurface` with `air_response=True` on a state with no $R$ raises a `ValueError`
   naming the field.
 - **A test that could fail:** a column with a thin ice skin, a one-hour step, a 20 m
@@ -226,10 +227,8 @@ The bulk functions `bulk_fluxes` and `bulk_flux_derivatives` in `climt/_core/sur
 take `air_response=0.0`. With $g = \rho C_h U$ they give
 $H = c_p\,g\,\Delta T/(1 + gR)$ and $E = \beta g\,\Delta q/(1 + \beta g R)$.
 
-Gone are the old `surface_fluxes="coupled"` and the `prime(timestep=...)` that set
-$\beta$; `SecondBEST` has no `surface_fluxes` keyword and `LandIceSurface` no
-`implicit_fluxes="state"`: these surfaces compute their own flux, better than
-`CoupledSurface` could, and take $R$ with `air_response=True`.
+`SecondBEST` and `LandIceSurface` compute their own flux and take $R$ with
+`air_response=True`.
 
 ### A column
 
