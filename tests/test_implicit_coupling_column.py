@@ -302,8 +302,10 @@ def _assert_states_identical(a, b):
 def test_column_restart_exact():
     """24 unbroken steps equal 12 steps, a pickled state, new components built from scratch
     (``prime`` without ``recompute``, which keeps the saved fluxes), and 12 more steps, bit for
-    bit. The flux the surface applied and R are in the state, so the restart carries them; they
-    are not zero at the cut.
+    bit. The flux the surface applied is in the state, so the restart carries it; it is not zero
+    at the cut. R is in the state too and the comparison covers it, but in this stepping order
+    the boundary layer overwrites R before anything reads it, so only the applied flux is truly
+    carried.
 
     This is a restart of the state, as ``climt.io`` writes it. The test does not go through
     ``climt.io.OutputPlan``: ``build_column_model`` hosts a surface only with ``fluxes="state"``

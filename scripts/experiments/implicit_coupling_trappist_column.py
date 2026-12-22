@@ -48,14 +48,16 @@ took about 25 min each; at 10 days a run costs 14 s):
     air_bulk      282.266   19.410                   +3.33  (not at balance)
 
 surface_R - surface_R0 = +0.006 K and -0.135 W m^-2: the air's response changes the
-equilibrium of this dry column by less than the noise of a 50-day mean of the bulk run (about
-0.15 K); it is there to make the step stable and the flux consistent, and the rungs do not need
-it to reach the same climate. Convergence: the 50-day mean T_s of surface_R and surface_R0 at days
+equilibrium of this dry column by a small amount: each run's own daily standard deviation in
+the last 50 days is about 1e-4 K, so the difference is real, but it is small; R is there to make the step stable and the flux consistent, and the rungs do not
+need it to reach the same climate. Convergence: the 50-day mean T_s of surface_R and surface_R0 at days
 800, 900, 950 and 1000 is 277.754, 277.779, 277.781, 277.781 K and 277.742, 277.773, 277.775,
 277.775 K, with a standard deviation of the daily means in the last 50 days below 0.001 K, so
 both are at their fixed point; their TOA net flux in the last 50 days is below 0.002 W m^-2.
 surface_R0 reproduces the 277.775 K and 8.1999 W m^-2 of the explicit-flux run of the earlier
-version of this script, as it should: the skin was already implicit in itself there.
+version of this script, as it should: that run used an explicit skin
+(implicit_surface_flux=False), and at a steady fixed point the change of T_s per step is zero, so
+the skin's time scheme drops out.
 
 air_bulk is a different flux owner and is not at balance (TOA net +3.3 W m^-2): the air
 applies its own flux while the soil takes its own, so the column does not conserve energy at
