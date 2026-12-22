@@ -1,0 +1,77 @@
+---
+title: "Clouds in CORK"
+---
+
+`CorkCloudOptics` turns the cloud fields of `SimCloud` (cloud fraction, in-cloud liquid and
+ice water paths, droplet radius, ice particle size) into the cloud optical properties that
+`CorkLongwaveRadiation` and `CorkShortwaveRadiation` read. It is a diagnostic component,
+so it goes in the list before the radiation:
+
+```python
+clouds = climt.CorkCloudOptics()
+lw = climt.CorkLongwaveRadiation(optics="correlated_k", table="earth_low_res_lw")
+sw = climt.CorkShortwaveRadiation(optics="correlated_k", table="earth_low_res_sw")
+
+state.update(simcloud(state))
+state.update(clouds(state))
+lw_tendencies, lw_diagnostics = lw(state)
+sw_tendencies, sw_diagnostics = sw(state)
+```
+
+## Where the numbers come from
+
+SOCRATES 25.11 ships monochromatic single-scattering data: Mie calculations for droplets
+(`scatter_drop_{sw,lw}_type5`) and a database of ice aggregates
+(`scatter_ice_{sw,lw}_type8`). `scripts/cork_cloud_optics/build_table.py` divides the
+volume coefficients by the condensate mass (1000 kg m⁻³ for water and 917 kg m⁻³ for
+ice, as in SOCRATES) and averages them over the bands of the Earth CORK tables. The data
+are under SOCRATES's BSD licence, which ships with the table
+(`climt/_data/cork/cloud_optics/`).
+
+The shortwave weight is CORK's solar spectrum, the longwave weight a Planck function at
+250 K. Moving that temperature between 220 and 290 K changes the absorption by a median of
+0.1 % over bands and sizes, and by 6 % (droplets) and 3 % (ice) at most.
+
+The averages are optically thin ones. The band from 3250 to 8000 cm⁻¹ is wide and holds
+both transparent and absorbing wavelengths, so there the answer depends on the thickness of
+the cloud: SOCRATES's thick average gives a single-scattering albedo higher by 0.03–0.08
+for droplets and 0.02–0.06 for ice. A thick cloud therefore absorbs too much in that band.
+
+Droplets are interpolated in effective radius (1.5–50 µm). `cloud_ice_particle_size` is
+the Ebert and Curry (1992) effective radius r, as RRTMG reads it, and the data's effective
+dimension is DE = 3/2 volume / projected area = 1.33996 r. Ice is averaged in bins of DE
+(about 8–300 µm in the shortwave, 14–300 µm in the longwave). Sizes outside the table are
+clipped to it.
+
+## Partial cloud
+
+CORK has no cloud overlap, so the cloud fraction f of a layer scales its in-cloud optical
+depth τ:
+
+- shortwave: τ f^1.5, the usual approximation to random overlap attributed to the NCAR
+  CCM2 (Briegleb, 1992, *J. Geophys. Res.*, 97, 7603; the exponent has not been checked
+  against that paper);
+- longwave: −ln(1 − f (1 − exp(−D τ))) / D, the optical depth whose emissivity is f times
+  the in-cloud emissivity, with D = 1.66 the diffusivity factor of CORK's longwave solver.
+
+Both are deterministic and smooth. Sampled overlap (McICA) is not provided. The longwave
+has absorption only, as CORK's longwave solver has. The shortwave solver delta-Eddington
+scales each layer's combined gas and cloud properties.
+
+## Comparison with SOCRATES's GA9 fits
+
+Averaged over GA9's bands, the builder's numbers differ from the parametrisations in
+SOCRATES's `sp_sw_ga9` and `sp_lw_ga9` by at most:
+
+| | extinction or absorption | single-scattering albedo | asymmetry |
+|---|---|---|---|
+| droplets, shortwave (3–30 µm) | 3.5 % | 0.03 | 0.021 |
+| droplets, longwave | 11 % | | |
+| ice, shortwave (DE 10–170 µm) | 12 % | 0.045 | 0.025 |
+| ice, longwave above 400 cm⁻¹ | 17 % | | |
+
+GA9 matches the thick average in its droplet bands from 1.19 to 10 µm, 800–1200 and
+1500–2995 cm⁻¹, and the comparison uses it there. The ice differences are between GA9's
+fits and the monochromatic files themselves: at DE near 70 µm the fitted visible
+extinction lies 11 % below the data. In the 1–400 cm⁻¹ ice band the fit is half the thin
+average for small crystals.

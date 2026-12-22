@@ -5,6 +5,10 @@ History
 Unreleased
 ----------
 
+* **Added** — ``CorkCloudOptics``: cloud optical properties for the CORK radiation from
+  ``SimCloud``'s fields, band averages of SOCRATES 25.11's single-scattering data (BSD
+  licence, shipped with the table), with a JAX path. Built by
+  ``scripts/cork_cloud_optics/build_table.py`` (``docs/user-guide/cork_clouds.qmd``).
 * **Added** — ``LandIce`` and ``LandIceSurface(implicit_fluxes=True)`` have a JAX path
   (``has_jax_kernel``), with ``solve_column_jax`` the JAX twin of the snow/ice column
   solver. ``LandIceSurface(implicit_fluxes=False)`` raises ``NotImplementedError`` on JAX
