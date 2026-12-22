@@ -42,7 +42,8 @@ SOIL_LAYER_THICKNESS = 1.0   # m; climt's default of 50 m stores dry-season heat
 ALBEDO_VALUES = {'sea': 0.07, 'land': 0.20, 'land_ice': 0.60}
 
 # The atmosphere's mass (Earth: ~985 hPa). amip_runs.py sets it as climt's
-# reference_air_pressure, to which the Fortran dycore rescales surface pressure.
+# reference_air_pressure, at which the Fortran dycore holds the *dry* surface
+# pressure.
 # The JAX dynamics do not: they keep the initial state's dry mass, so run.py
 # scales the initial surface pressure to this global mean (water vapour included).
 REFERENCE_SURFACE_PRESSURE = 98500.0   # Pa

@@ -44,7 +44,8 @@ Droplets are interpolated in effective radius (1.5–50 µm). `cloud_ice_particl
 the Ebert and Curry (1992) effective radius r, as RRTMG reads it, and the data's effective
 dimension is DE = 3/2 volume / projected area = 1.33996 r. Ice is averaged in bins of DE
 (about 8–300 µm in the shortwave, 14–300 µm in the longwave). Sizes outside the table are
-clipped to it.
+clipped to it. In the longwave, the interpolated ice table differs from the data's single
+size blocks by up to 16 % (median 0.8 %).
 
 ## Partial cloud
 

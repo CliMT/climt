@@ -24,6 +24,20 @@ model loads climt's Earth profile and sets the solar constant and the
 reference pressure, all of which are global. There is no numba backend:
 ``build_gcm`` compiles the JAX dynamical core only (``amip_runs.py`` in
 ``examples/simcloud_test`` is the numba/sympl AMIP).
+
+The boundary layer mixes dry static energy (``StableBoundaryLayer``'s default);
+``amip_runs.py`` mixes temperature (``diffuse='temperature'``). Global mean
+sensible heat flux on day 10 at 63x32, 20 levels, in W m^-2: 4.72 as built,
+8.94 mixing temperature, 6.84 with 5.9 K/day taken off CORK's lowest-layer
+longwave heating, 11.59 with both (the RRTMG AMIP gave 10.8 at 95x48, 28
+levels).
+
+Known issue: the JAX dynamics of gfs_dynamical_core 0.3.6 step the dry
+temperature where the Fortran core steps the virtual temperature
+(``jax/pure_step.py`` lines 71 and 369), but still add a virtual-temperature
+tendency (lines 316 to 318). Evaporation then warms the air by about 7 % of its
+latent heat (3.53 W m^-2 for 49.9), and moisture does not act on the pressure
+gradient. Make no production moist run until the core is fixed.
 """
 from __future__ import annotations
 

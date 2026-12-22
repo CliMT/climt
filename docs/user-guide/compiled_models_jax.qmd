@@ -459,7 +459,10 @@ as `tendency_components`; then three surfaces with `interval=None`: `DataOcean`
 with the coupler's bulk fluxes, and `BucketHydrology` and `LandIceSurface` with
 `fluxes="model"`. The driver filters the topography (Hoskins), so the dynamics'
 own filter is off. It loads climt's Earth profile, whose rotation rate
-(7.292115e-5 s⁻¹) is not rounded. The JAX dynamics keep the dry mass of the
+(7.292115e-5 s⁻¹) is not rounded, and sets the solar constant (1361 W m⁻²) and
+`reference_air_pressure`. The observed SST that ships with climt is a 12-month
+climatology, repeated every year. Sublimation and frost on land ice do not change
+the ice mass. The JAX dynamics keep the dry mass of the
 initial state (they do not rescale to `reference_air_pressure`, as the Fortran
 core does), so the driver scales the initial surface pressure to a global mean
 of 985 hPa. That sets the total pressure, water vapour included, so its dry mass
@@ -475,7 +478,33 @@ the numba AMIP with RRTMG.
 
 At 28 levels a step takes about 224 ms (7.3 simulated years per day), and at 20
 levels about 151 ms (10.9), on an 11-core Apple laptop that was also running
-other work.
+other work. The 20-level timing was measured before the topography filter was
+moved to the dynamics' truncation.
+
+### Boundary layer
+
+`StableBoundaryLayer` here mixes heat as dry static energy (its default);
+`amip_runs.py` mixes temperature (`diffuse='temperature'`). The difference is
+large for the sensible heat flux. Global mean on day 10, at 63x32 with 20
+levels:
+
+| Run | Sensible heat (W m⁻²) |
+|---|---|
+| as built | 4.72 |
+| mixing temperature | 8.94 |
+| 5.9 K day⁻¹ taken off CORK's lowest-layer longwave heating | 6.84 |
+| both | 11.59 |
+
+The RRTMG AMIP gave 10.8 at 95x48 with 28 levels.
+
+### Known issue: moisture in the JAX dynamics
+
+The JAX dynamics of `gfs_dynamical_core` 0.3.6 step the dry temperature where the
+Fortran core steps the virtual temperature (`jax/pure_step.py`, lines 71 and
+369), but still add a virtual-temperature tendency (lines 316 to 318). Two
+consequences: evaporation warms the air by about 7 % of its latent heat
+(3.53 W m⁻² for a latent heat flux of 49.9 W m⁻²), and moisture does not act on
+the pressure gradient. Make no production moist run until the core is fixed.
 
 The land ice must keep thin layers (the default `--land-ice-levels 2000`, 5 cm):
 with 2 m layers the first step puts the skin above 500 K and the run goes

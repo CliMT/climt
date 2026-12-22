@@ -116,7 +116,7 @@ default single-layer run is numerically identical to before; only non-default
 
 With `num_layers=1` the water budget does not close on a cell that overflows,
 on either the NumPy or the JAX path: each step, a land cell loses
-`max(w + (P − E)Δt − soil_moisture_max, 0)` metres of liquid water, which is
+`max(w_s + (P − E)Δt − soil_moisture_max, 0)` metres of liquid water, which is
 not reported as runoff.
 
 ## Two-layer model (`num_layers=2`)

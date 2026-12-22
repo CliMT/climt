@@ -109,7 +109,9 @@ $(L_{s,0}, \lambda_{\mathrm{ss},0})$:
    where $\Omega$ is `planetary_rotation_rate` (negative for retrograde
    planets, and equal to $n$ for synchronous rotators, holding the substellar
    point fixed on a circular orbit). Earth's $\Omega$, 7.292115e-5 s$^{-1}$,
-   keeps the subsolar longitude within 0.25° of the calendar over 2000–2014.
+   keeps the subsolar longitude within 0.25° of the calendar over 2000–2014
+   with the Earth profile loaded; sympl's default, 7.292e-5, drifts by 2.1
+   degrees a year.
 6. For latitude $\varphi$ and longitude $\lambda$, form the hour angle
    $h = \lambda - \lambda_{\mathrm{ss}}$ and cosine zenith angle
    $\cos z = \sin\varphi\sin\delta + \cos\varphi\cos\delta\cos h$. Night-side

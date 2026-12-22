@@ -30,7 +30,7 @@ class BucketHydrology(Stepper):
 
     With ``num_layers=1`` the water budget does not close on a cell that
     overflows: each step, a land cell loses
-    ``max(w + (P - E) dt - soil_moisture_max, 0)`` metres of liquid water,
+    ``max(w_s + (P - E) dt - soil_moisture_max, 0)`` metres of liquid water,
     which is not reported as runoff. With ``num_layers=2`` the overflow is
     ``runoff_rate``.
     """
