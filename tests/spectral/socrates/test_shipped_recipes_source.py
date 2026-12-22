@@ -31,5 +31,8 @@ def test_shipped_recipe_lines_source_is_hitran(path):
         assert lg.source == "hitran", (path, g)
 
 
-def test_seven_recipes():
-    assert len(RECIPES) == 7
+def test_shipped_recipes():
+    assert [os.path.basename(p)[:-len(".toml")] for p in RECIPES] == [
+        "earth_ga9_lw", "earth_ga9_sw", "mars_lw17", "mars_sw42",
+        "titan_lw10", "titan_sw14", "trappist1e_lw17", "trappist1e_sw42",
+    ]

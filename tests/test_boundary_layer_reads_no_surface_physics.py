@@ -4,6 +4,7 @@ AGENTS.md, "What crosses a component boundary": a boundary layer does not comput
 surface's humidity or evaporation efficiency, and does not take a flux correction.
 """
 import inspect
+from pathlib import Path
 
 import pytest
 
@@ -12,17 +13,21 @@ from climt._components.land_ice.surface import LandIceSurface
 from climt._components.second_best.component import SecondBEST
 from climt._components.simple_boundary_layer import component as simple_module
 from climt._components.stable_boundary_layer import component as stable_module
-from climt._components.stable_boundary_layer import kernels_jax
 
 FORBIDDEN = ("huang_q_sat", "surface_evaporation_efficiency", "_correction",
              "_with_response")
 
 
-@pytest.mark.parametrize("module", [simple_module, stable_module, kernels_jax])
-def test_boundary_layer_reads_no_surface_physics(module):
-    source = inspect.getsource(module)
+# The JAX twin is read from its file, so that the check runs without JAX too.
+SOURCES = [Path(inspect.getfile(simple_module)), Path(inspect.getfile(stable_module)),
+           Path(inspect.getfile(stable_module)).with_name("kernels_jax.py")]
+
+
+@pytest.mark.parametrize("path", SOURCES, ids=lambda p: "/".join(p.parts[-2:]))
+def test_boundary_layer_reads_no_surface_physics(path):
+    source = path.read_text()
     for word in FORBIDDEN:
-        assert word not in source, "{} mentions {}".format(module.__name__, word)
+        assert word not in source, "{} mentions {}".format(path, word)
 
 
 @pytest.mark.parametrize("layer", [climt.SimpleBoundaryLayer, climt.StableBoundaryLayer])
