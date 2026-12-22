@@ -275,12 +275,14 @@ RULES = {  # rung label -> per-axis rule for kfit_interp (k-table axes only)
 }
 
 
-def ladder(case, tables, lbl_dir=LBL_DIR, cache=CACHE, ngpt=8, rules=False):
+def ladder(case, tables, lbl_dir=LBL_DIR, cache=CACHE, ngpt=8, rules=False, edges=None):
+    """``edges``: the band layout of the exact-state rungs (default: the recipe's);
+    every table must have it."""
     recipe = lc.apply_overrides(load(str(lc.RECIPES / f"{RECIPE}.toml")))
     c = column(case, lbl_dir)
     nu, kl, kc = exact_kappa(case, lbl_dir, cache)
     dmass = np.diff(c["p_lay_int"]) / float(c["g"])
-    edges = np.asarray(recipe.band_edges, float)
+    edges = np.asarray(recipe.band_edges if edges is None else edges, float)
     lt, ls = lbl_bands(case, edges, lbl_dir)
 
     # cache check: monochromatic RT on the cached κ reproduces the saved LBL
@@ -351,9 +353,16 @@ if __name__ == "__main__":
     ap.add_argument("--out", default=str(OUT))
     ap.add_argument("--tag", default="")
     ap.add_argument("--rules", action="store_true", help="also the per-axis interpolation rules")
+    ap.add_argument("--edges-from", default=None, metavar="LABEL",
+                    help="band layout from this table (e.g. the 14-band old and rebuilt tables)")
     a = ap.parse_args()
     tables = dict(t.split("=", 1) for t in a.table)
-    df = ladder(a.case, tables, a.lbl_dir, a.cache, a.ngpt, a.rules)
+    edges = None
+    if a.edges_from:
+        from climt._components.cork.optics.correlated_k import load_k_table
+        lim = np.asarray(load_k_table(tables[a.edges_from])["band_wavenumber_limits"], float)
+        edges = np.concatenate([lim[:, 0], lim[-1:, 1]])
+    df = ladder(a.case, tables, a.lbl_dir, a.cache, a.ngpt, a.rules, edges)
     Path(a.out).mkdir(parents=True, exist_ok=True)
     df.to_csv(Path(a.out) / f"ladder_{a.case}{'_' + a.tag if a.tag else ''}.csv", index=False)
     show(df)

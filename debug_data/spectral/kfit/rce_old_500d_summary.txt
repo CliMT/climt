@@ -1,0 +1,9 @@
+/Users/joymonteiro/miniconda3/envs/climt-dev/lib/python3.11/site-packages/sympl/_core/tendencystepper.py:147: UserWarning: Using an ImplicitTendencyComponent in sympl TendencyStepper objects may lead to scientifically invalid results. Make sure the component follows the same numerical assumptions as the TendencyStepper used.
+/Users/joymonteiro/miniconda3/envs/climt-dev/lib/python3.11/site-packages/sympl/_core/tendencystepper.py:147: UserWarning: Using an ImplicitTendencyComponent in sympl TendencyStepper objects may lead to scientifically invalid results. Make sure the component follows the same numerical assumptions as the TendencyStepper used.
+Moist RCE — 500 days, SW=240 W/m^2, O3=0
+column                     OLR   T_sfc     p_tp    T_tp q_sfc[g/kg]
+RRTMG-LW                244.01  278.31   157.25  167.62       1.261
+CORK-LW /Users/joymonteiro/github/climt/.claude/worktrees/earth-cork-kfit-a8856a/spectral_build/kfit_ladder/old_09b45e66.nc  243.62  279.33   157.25  167.50       1.422
+Saved /Users/joymonteiro/github/climt/.claude/worktrees/earth-cork-kfit-a8856a/debug_data/rce_moist_cork_vs_rrtmg.png
+Saved /Users/joymonteiro/github/climt/.claude/worktrees/earth-cork-kfit-a8856a/debug_data/rce_moist_cork_vs_rrtmg.npz
+saved final state -> /Users/joymonteiro/github/climt/.claude/worktrees/earth-cork-kfit-a8856a/debug_data/spectral/kfit/rce_moist_old_500d.npz
