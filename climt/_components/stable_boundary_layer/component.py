@@ -11,7 +11,14 @@ from ..._core.diagnostic_lists import (
     run_diagnostics,
 )
 from ..._core.jax_support import is_jax_array, require_x64
-from ..._core.surface_fluxes import bulk_conductance, bulk_fluxes, bulk_stress
+from ..._core.surface_fluxes import (
+    AIR_HUMIDITY_RESPONSE,
+    AIR_TEMPERATURE_RESPONSE,
+    air_response_increments,
+    bulk_conductance,
+    bulk_fluxes,
+    bulk_stress,
+)
 from ..simple_boundary_layer.component import (
     _FLUX_MODES,
     _RESPONSE_NAME,
@@ -273,7 +280,8 @@ class StableBoundaryLayer(Stepper):
                 coefficients from the model state.
             report_air_response: report
                 ``air_response_resistance_to_surface_flux`` R (m^2 s kg^-1),
-                as in ``SimpleBoundaryLayer``. Needs
+                and the two increments of the flux applied, as in
+                ``SimpleBoundaryLayer``. Needs
                 ``surface_fluxes='external'``. Default False.
         """
         if surface_fluxes not in _FLUX_MODES:
@@ -323,6 +331,10 @@ class StableBoundaryLayer(Stepper):
         if self._report_air_response:
             own_diagnostics[_RESPONSE_NAME] = {
                 'dims': ['*'], 'units': 'm^2 s kg^-1'}
+            own_diagnostics[AIR_TEMPERATURE_RESPONSE] = {
+                'dims': ['*'], 'units': 'K'}
+            own_diagnostics[AIR_HUMIDITY_RESPONSE] = {
+                'dims': ['*'], 'units': 'kg kg^-1'}
 
         self._has_default_drag = diagnostics is None
         if diagnostics is None:
@@ -480,6 +492,10 @@ class StableBoundaryLayer(Stepper):
         )
         if self._report_air_response:
             diagnostics[_RESPONSE_NAME][:] = response
+            d_temperature, d_humidity = air_response_increments(
+                response, sensible, latent, self._params.Cp, self._params.Lv)
+            diagnostics[AIR_TEMPERATURE_RESPONSE][:] = d_temperature
+            diagnostics[AIR_HUMIDITY_RESPONSE][:] = d_humidity
         if self._flux_mode == 1:
             fluxes = bulk_fluxes(
                 wind_speed=wind,
@@ -581,6 +597,11 @@ class StableBoundaryLayer(Stepper):
             )
         if self._report_air_response:
             diagnostics[_RESPONSE_NAME] = res['air_response'].reshape(col_shape)
+            d_temperature, d_humidity = air_response_increments(
+                res['air_response'], sensible, latent,
+                self._params.Cp, self._params.Lv)
+            diagnostics[AIR_TEMPERATURE_RESPONSE] = d_temperature.reshape(col_shape)
+            diagnostics[AIR_HUMIDITY_RESPONSE] = d_humidity.reshape(col_shape)
         for name in self._exposed_diagnostics:
             diagnostics[name] = jnp.asarray(list_out[name]).reshape(col_shape)
         return diagnostics, new_state

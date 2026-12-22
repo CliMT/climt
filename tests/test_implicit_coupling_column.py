@@ -275,6 +275,60 @@ def test_column_stable_thin_skin():
     assert 150.0 < low and high < 320.0
 
 
+def _relaxed_ice_column(air_response, steps=300, relaxation=3 * 3600.0):
+    """A column with stationary forcing, run to its fixed point.
+
+    Thin sea ice (5 cm, fixed thickness), fixed shortwave and longwave fluxes at the surface, and
+    the air relaxed to a fixed temperature, humidity and wind with a 3 h time scale before each
+    boundary-layer call (a stand-in for the radiation and the large-scale flow, which have no
+    slow mode here). 300 steps of 30 min are many relaxation times and many ice diffusion times.
+    ``air_response=False`` makes the surface ignore R and the two increments: the air held fixed.
+    Returns the skin temperature (K) and the sensible and latent flux (W m^-2) after the last
+    step, and those after the step before it.
+    """
+    boundary_layer = _boundary_layer()
+    state, _, surface = _ice_column(boundary_layer, thickness=0.05, air_temperature=262.0, nz=10,
+                                    air_response=air_response)
+    _set(state, downwelling_longwave_flux_in_air=200.0, upwelling_longwave_flux_in_air=235.0)
+    weight = HALF_HOUR.total_seconds() / relaxation
+    history = []
+    for _ in range(steps):
+        for name, target in (("air_temperature", 262.0), ("specific_humidity", 1e-4),
+                             ("eastward_wind", 8.0), ("northward_wind", 0.0)):
+            values = state[name].values
+            values[...] += (target - values) * weight
+        diagnostics, new_state = boundary_layer(state, HALF_HOUR)
+        state.update(new_state)
+        state.update(diagnostics)
+        state["time"] = state["time"] + HALF_HOUR
+        state.update(surface(state))
+        history.append((_value(state, "surface_temperature"), _value(state, SENSIBLE),
+                        _value(state, LATENT)))
+    return np.array(history[-1]), np.array(history[-2])
+
+
+def test_fixed_point_does_not_depend_on_the_air_response():
+    """The air's implicit response changes how the column gets to its steady state, not the state.
+
+    Same stationary column, run to its fixed point with the surface using R (``air_response=True``)
+    and with the air held fixed (R = 0, today's coupling). At a fixed point the lowest layer's
+    temperature already holds the flux's own response, T1 = T1* + R H / cp, so the surface must
+    take T1* (the boundary layer's increments subtract it) for the formula to reduce to
+    H = cp g (Ts - T1). The skin temperature and both fluxes then agree to 1e-4 K and 1e-3 W m^-2
+    (3e-5 of the flux): both runs are converged to better than that (the last two steps differ by
+    less), and nothing else differs between them. With the air's response counted twice, the
+    exchange coefficient is cut by 1 / (1 + g R) with g R about 0.1-1.7, and the two fixed points
+    differ by about 0.1 K and 1 W m^-2.
+    """
+    with_response, with_response_before = _relaxed_ice_column(True)
+    held_fixed, held_fixed_before = _relaxed_ice_column(False)
+    assert np.all(np.abs(with_response - with_response_before) < [1e-5, 1e-4, 1e-4])
+    assert np.all(np.abs(held_fixed - held_fixed_before) < [1e-5, 1e-4, 1e-4])
+    assert abs(held_fixed[1]) > 10.0                # the sensible flux is not vacuously small
+    np.testing.assert_allclose(with_response, held_fixed, rtol=0.0, atol=1e-3)
+    assert abs(with_response[0] - held_fixed[0]) < 1e-4
+
+
 def _run_land(steps, state=None):
     """``steps`` steps of the land column, from a fresh one or from ``state`` with new
     components."""

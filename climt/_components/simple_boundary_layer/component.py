@@ -13,7 +13,14 @@ from ..._core.diagnostic_lists import (
     merge_diagnostic_properties,
     run_diagnostics,
 )
-from ..._core.surface_fluxes import bulk_conductance, bulk_fluxes, bulk_stress
+from ..._core.surface_fluxes import (
+    AIR_HUMIDITY_RESPONSE,
+    AIR_TEMPERATURE_RESPONSE,
+    air_response_increments,
+    bulk_conductance,
+    bulk_fluxes,
+    bulk_stress,
+)
 from ..._core.tridiagonal import solve_tridiagonal
 from ..._core.condensibles import get_condensible_constants
 
@@ -429,8 +436,13 @@ class SimpleBoundaryLayer(Stepper):
                 ``air_response_resistance_to_surface_flux`` R (m^2 s kg^-1),
                 the lowest layer's implicit response to a surface flux:
                 a flux change dH (dE) moves the lowest-layer temperature
-                (humidity) by R dH / Cp (R dE). Needs
-                ``surface_fluxes='external'``. Default False.
+                (humidity) by R dH / Cp (R dE). Also reports what the flux
+                it applied in this call added to the lowest layer,
+                ``air_temperature_response_to_surface_flux`` = R H / Cp (K) and
+                ``specific_humidity_response_to_surface_flux`` = R LE / Lv
+                (kg kg^-1): the lowest layer's values minus these are the
+                no-flux values T1*, q1* that a surface needs in its bulk
+                formula. Needs ``surface_fluxes='external'``. Default False.
         """
         if report_air_response and surface_fluxes != 'external':
             raise ValueError(
@@ -486,6 +498,12 @@ class SimpleBoundaryLayer(Stepper):
         if self._report_air_response:
             own_diagnostics[_RESPONSE_NAME] = {
                 'dims': ['*'], 'units': 'm^2 s kg^-1',
+            }
+            own_diagnostics[AIR_TEMPERATURE_RESPONSE] = {
+                'dims': ['*'], 'units': 'K',
+            }
+            own_diagnostics[AIR_HUMIDITY_RESPONSE] = {
+                'dims': ['*'], 'units': 'kg kg^-1',
             }
 
         if diagnostics is None:
@@ -624,6 +642,10 @@ class SimpleBoundaryLayer(Stepper):
         )
         if self._report_air_response:
             diagnostics[_RESPONSE_NAME][:] = response
+            d_temperature, d_humidity = air_response_increments(
+                response, sensible_flux, latent_flux, self._Cp, self._Lv)
+            diagnostics[AIR_TEMPERATURE_RESPONSE][:] = d_temperature
+            diagnostics[AIR_HUMIDITY_RESPONSE][:] = d_humidity
 
         if self._flux_mode == 1:
             fluxes = bulk_fluxes(

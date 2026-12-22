@@ -2,7 +2,8 @@
 import numpy as np
 from sympl import DataArray, Stepper, get_constant
 
-from ..._core.surface_fluxes import (LATENT_FLUX_DERIVATIVE, SENSIBLE_FLUX_DERIVATIVE,
+from ..._core.surface_fluxes import (AIR_HUMIDITY_RESPONSE, AIR_TEMPERATURE_RESPONSE,
+                                     LATENT_FLUX_DERIVATIVE, SENSIBLE_FLUX_DERIVATIVE,
                                      bulk_flux_derivatives, bulk_fluxes,
                                      lowest_level_air_density, lowest_level_wind_speed)
 from ..._core.diagnostic_lists import (
@@ -92,8 +93,11 @@ class LandIceSurface(Stepper):
             air_response (bool): True: read ``air_response_resistance_to_surface_flux`` R
                 from the state (a boundary layer built with ``report_air_response=True``)
                 and use it as a resistance in series in the fluxes and their derivatives,
-                so the skin is implicit in the air's response too. Needs
-                ``implicit_fluxes=True``. False: R is not an input.
+                so the skin is implicit in the air's response too, with the air's no-flux
+                values T1* and q1* (the lowest layer's minus the boundary layer's
+                ``air_temperature_response_to_surface_flux`` and
+                ``specific_humidity_response_to_surface_flux``, also read from the state).
+                Needs ``implicit_fluxes=True``. False: none of the three is an input.
         """
         self._thickness = thickness
         self._levels = levels
@@ -120,7 +124,10 @@ class LandIceSurface(Stepper):
                {name: {'dims': ['*'], 'units': 'W m^-2'} for name in TURBULENT_FLUXES}),
             **({'surface_air_pressure': {'dims': ['*'], 'units': 'Pa'},
                 DRAG_COEFFICIENT: {'dims': ['*'], 'units': 'dimensionless'}} if self._implicit else {}),
-            **({AIR_RESPONSE: {'dims': ['*'], 'units': 'm^2 s kg^-1'}} if self._air_response else {}),
+            **({AIR_RESPONSE: {'dims': ['*'], 'units': 'm^2 s kg^-1'},
+                AIR_TEMPERATURE_RESPONSE: {'dims': ['*'], 'units': 'K'},
+                AIR_HUMIDITY_RESPONSE: {'dims': ['*'], 'units': 'kg kg^-1'}}
+               if self._air_response else {}),
             'area_type': {'dims': ['*'], 'units': 'dimensionless'},
             'surface_temperature': {'dims': ['*'], 'units': 'degK'},
             'land_ice_column_temperature': {'dims': ['land_ice_levels', 'land_ice_columns'], 'units': 'degK'},
@@ -164,7 +171,14 @@ class LandIceSurface(Stepper):
                   ) / (2.0 * DQSAT_STEP)
         response = (np.asarray(state[AIR_RESPONSE], dtype=float)[m]
                     if self._air_response else 0.0)
-        bulk = bulk_fluxes(wind, skin, air['air_temperature'], q_sat, air['specific_humidity'],
+        # The no-flux values T1* = T1 - dT1 and q1* = q1 - dq1 of the boundary layer's response.
+        air_temperature, air_humidity = air['air_temperature'], air['specific_humidity']
+        if self._air_response:
+            air_temperature = air_temperature - np.asarray(
+                state[AIR_TEMPERATURE_RESPONSE], dtype=float)[m]
+            air_humidity = air_humidity - np.asarray(
+                state[AIR_HUMIDITY_RESPONSE], dtype=float)[m]
+        bulk = bulk_fluxes(wind, skin, air_temperature, q_sat, air_humidity,
                            density, bulk_coefficient=drag,
                            latent_heat=self._latent_heat, air_response=response)
         d_sensible, d_latent = bulk_flux_derivatives(wind, density, dq_sat,

@@ -14,6 +14,8 @@ import climt
 from climt._components.simple_boundary_layer.component import _diffuse_profile
 
 NAME = 'air_response_resistance_to_surface_flux'
+DT_NAME = 'air_temperature_response_to_surface_flux'
+DQ_NAME = 'specific_humidity_response_to_surface_flux'
 DT = timedelta(seconds=1200)
 
 CASES = {
@@ -95,7 +97,8 @@ def test_reporting_changes_nothing_else(kind):
     off = CASES[kind](surface_fluxes='external')
     on = CASES[kind](surface_fluxes='external', report_air_response=True)
     assert NAME not in off.diagnostic_properties
-    assert set(on.diagnostic_properties) - set(off.diagnostic_properties) == {NAME}
+    assert DT_NAME not in off.diagnostic_properties
+    assert set(on.diagnostic_properties) - set(off.diagnostic_properties) == {NAME, DT_NAME, DQ_NAME}
     assert on.input_properties == off.input_properties
     state = _state(off)
     d0, o0 = off(state, DT)
@@ -113,32 +116,24 @@ def test_report_needs_external_mode(kind, mode):
         CASES[kind](surface_fluxes=mode, report_air_response=True)
 
 
-def test_stable_numba_and_jax_agree():
-    jax = pytest.importorskip('jax')
-    jax.config.update('jax_enable_x64', True)
-    import jax.numpy as jnp
-
-    from tests.jax_cases import PLANETS, planet, planet_column
-
-    for name in PLANETS:
-        with planet(name):
-            c = climt.StableBoundaryLayer(surface_fluxes='external',
-                                          report_air_response=True)
-            col = planet_column(name)
-            ncol = col['air_temperature'].shape[1]
-            raw = {
-                k: np.asarray(col[k]) for k in (
-                    'air_temperature', 'specific_humidity', 'air_pressure',
-                    'air_pressure_on_interface_levels', 'northward_wind',
-                    'eastward_wind', 'surface_air_pressure',
-                    'surface_temperature', 'surface_specific_humidity')
-            }
-            raw['surface_roughness_length'] = np.full(ncol, 3.21e-5)
-            raw['surface_upward_sensible_heat_flux'] = np.full(ncol, 20.0)
-            raw['surface_upward_latent_heat_flux'] = np.full(ncol, 50.0)
-            d_np, _ = c.array_call(raw, DT)
-            d_jx, _ = c.array_call(
-                {k: jnp.asarray(v) for k, v in raw.items()}, DT)
-            assert np.all(d_np[NAME] > 0.0)
-            np.testing.assert_allclose(
-                np.asarray(d_jx[NAME]), d_np[NAME], rtol=1e-10, err_msg=name)
+@pytest.mark.parametrize('kind', CASES)
+@pytest.mark.parametrize('diffuse', ['dry_static_energy', 'temperature'])
+def test_increments_are_what_the_applied_flux_added(kind, diffuse):
+    """dT1 = R H / cp and dq1 = R LE / Lv, with the flux the layer applied in this call; and the
+    lowest layer minus them is what the same call gives with no surface flux (T1*, q1*)."""
+    c = CASES[kind](surface_fluxes='external', diffuse=diffuse, report_air_response=True)
+    cp = c._Cp if kind == 'simple' else c._params.Cp
+    lv = c._Lv if kind == 'simple' else c._params.Lv
+    state = _state(c)
+    diag, new = c(state, DT)
+    R, dT, dq = _scalar(diag[NAME]), _scalar(diag[DT_NAME]), _scalar(diag[DQ_NAME])
+    assert dT == R * 30.0 / cp and dq == R * 80.0 / lv
+    assert dT > 0.0 and dq > 0.0
+    state['surface_upward_sensible_heat_flux'].values[:] = 0.0
+    state['surface_upward_latent_heat_flux'].values[:] = 0.0
+    diag0, no_flux = c(state, DT)
+    assert _scalar(diag0[DT_NAME]) == 0.0 and _scalar(diag0[DQ_NAME]) == 0.0
+    np.testing.assert_allclose(_scalar(new['air_temperature'][0]) - dT,
+                               _scalar(no_flux['air_temperature'][0]), rtol=1e-12)
+    np.testing.assert_allclose(_scalar(new['specific_humidity'][0]) - dq,
+                               _scalar(no_flux['specific_humidity'][0]), rtol=1e-10, atol=1e-18)

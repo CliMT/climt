@@ -19,15 +19,29 @@ SENSIBLE_FLUX_DERIVATIVE = "surface_upward_sensible_heat_flux_derivative"
 #: ``SENSIBLE_FLUX_DERIVATIVE``).
 LATENT_FLUX_DERIVATIVE = "surface_upward_latent_heat_flux_derivative"
 #: Correction to the upward sensible heat flux applied by the surface,
-#: ``F_up_applied - F_up_given``, W m^-2 (upward positive). Added to the
-#: lowest model level's heat budget so the air receives the flux the surface
-#: actually applied.
+#: ``F_up_applied - F_up_given``, W m^-2 (upward positive). ``CoupledSurface`` adds it
+#: to the given flux, so the air receives the flux the surface actually applied.
 SENSIBLE_FLUX_CORRECTION = "surface_upward_sensible_heat_flux_correction"
 #: Correction to the upward latent heat flux applied by the surface,
-#: ``F_up_applied - F_up_given``, W m^-2 (upward positive). Added to the
-#: lowest model level's moisture budget so the air receives the flux the
-#: surface actually applied.
+#: ``F_up_applied - F_up_given``, W m^-2 (upward positive). ``CoupledSurface`` adds it
+#: to the given flux, so the air receives the flux the surface actually applied.
 LATENT_FLUX_CORRECTION = "surface_upward_latent_heat_flux_correction"
+#: The lowest layer's temperature rise ``R H / cp`` (K) and humidity rise ``R E`` (kg kg^-1)
+#: from the surface flux the boundary layer applied in its last call, R being its
+#: ``air_response_resistance_to_surface_flux``. The state's lowest-layer values minus these
+#: are the values the layer would have had without that flux, the T1* and q1* of the bulk
+#: formula with the air's response (``bulk_fluxes(..., air_response=R)``).
+AIR_TEMPERATURE_RESPONSE = "air_temperature_response_to_surface_flux"
+AIR_HUMIDITY_RESPONSE = "specific_humidity_response_to_surface_flux"
+
+
+def air_response_increments(air_response, sensible_heat_flux, latent_heat_flux,
+                            heat_capacity, latent_heat):
+    """``(R H / cp, R E)``: what the applied surface flux added to the lowest layer's
+    temperature (K) and specific humidity (kg kg^-1), with ``E = LE / latent_heat``.
+    NumPy or JAX arrays. Used by the boundary layers, with their own ``cp`` and ``Lv``."""
+    return (air_response * sensible_heat_flux / heat_capacity,
+            air_response * latent_heat_flux / latent_heat)
 
 
 def condensate_latent_heat_and_density():

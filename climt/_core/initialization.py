@@ -997,6 +997,16 @@ default_values = {
         "units": "m^2 s kg^-1",
         "domain": "surface",
     },
+    "air_temperature_response_to_surface_flux": {
+        "value": 0.0,
+        "units": "K",
+        "domain": "surface",
+    },
+    "specific_humidity_response_to_surface_flux": {
+        "value": 0.0,
+        "units": "kg kg^-1",
+        "domain": "surface",
+    },
     "surface_downward_eastward_stress": {
         "value": 0.0,
         "units": "N m^-2",

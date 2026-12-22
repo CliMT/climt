@@ -8,6 +8,8 @@ from ..._core.diagnostic_lists import (
     run_diagnostics,
 )
 from ..._core.surface_fluxes import (
+    AIR_HUMIDITY_RESPONSE,
+    AIR_TEMPERATURE_RESPONSE,
     bulk_conductance,
     bulk_flux_derivatives,
     bulk_fluxes,
@@ -139,7 +141,9 @@ class SecondBEST(Stepper):
         )
         if self._air_response:
             merged_inputs = {**merged_inputs, AIR_RESPONSE: {
-                "dims": ["*"], "units": "m^2 s kg^-1"}}
+                "dims": ["*"], "units": "m^2 s kg^-1"},
+                AIR_TEMPERATURE_RESPONSE: {"dims": ["*"], "units": "K"},
+                AIR_HUMIDITY_RESPONSE: {"dims": ["*"], "units": "kg kg^-1"}}
         self.input_properties = merged_inputs
         self._exposed_diagnostics = exposed_diags
         self.diagnostic_properties = {
@@ -182,8 +186,10 @@ class SecondBEST(Stepper):
 
     def _evaporation_stage(self, state, land_mask, list_out, dt):
         """Steps 3 and 4 up to beta, on the land cells: the one place beta is computed.
-        ``dt`` is the step length in s; ``inf`` drops the diffusion-limited term of the
-        soil's supply."""
+        ``dt`` is the step length in s, the diffusion-limited term of the soil's supply.
+        With ``air_response=True`` the air values are the no-flux ones, T1* = T1 - dT1 and
+        q1* = q1 - dq1 (the boundary layer's ``air_temperature_response_to_surface_flux`` and
+        ``specific_humidity_response_to_surface_flux``); the density is the state's."""
         g, Lv, Lf, rho_w = self._g, self._Lv, self._Lf, self._rho_w
 
         def field(name):
@@ -197,6 +203,11 @@ class SecondBEST(Stepper):
         p = np.asarray(state["air_pressure"][0], dtype=np.float64)[land_mask]
         p_surf = np.asarray(state["surface_air_pressure"], dtype=np.float64)[land_mask]
         rho = lowest_level_air_density(p, T_air, gas_constant=self._rd)
+        if self._air_response:
+            T_air = T_air - np.asarray(state[AIR_TEMPERATURE_RESPONSE],
+                                       dtype=np.float64)[land_mask]
+            q_air = q_air - np.asarray(state[AIR_HUMIDITY_RESPONSE],
+                                       dtype=np.float64)[land_mask]
         T_surf = np.asarray(state["surface_temperature"], dtype=np.float64)[land_mask]
         q_sat = huang_q_sat(T_surf, p_surf, self._saturation_params)
         dq_sat = (

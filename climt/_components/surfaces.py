@@ -47,7 +47,8 @@ from sympl import DiagnosticComponent, ImplicitTendencyComponent, Stepper, Tende
 
 from .._core.column_model import build_column_model
 from .._core.diagnostic_lists import LIST_SUPPLIED_QUANTITIES, merge_diagnostic_properties
-from .._core.surface_fluxes import (LATENT_FLUX_CORRECTION, LATENT_FLUX_DERIVATIVE,
+from .._core.surface_fluxes import (AIR_HUMIDITY_RESPONSE, AIR_TEMPERATURE_RESPONSE,
+                                    LATENT_FLUX_CORRECTION, LATENT_FLUX_DERIVATIVE,
                                     SENSIBLE_FLUX_CORRECTION, SENSIBLE_FLUX_DERIVATIVE,
                                     bulk_flux_derivatives, bulk_fluxes,
                                     condensate_latent_heat_and_density,
@@ -1046,6 +1047,9 @@ class _MultiSurface(object):
         if np.all(beta == 1.0):
             return q_sat
         q_air = self._lowest(state, "specific_humidity", "kg/kg")
+        if self._air_response:
+            # The no-flux q1*, so that the flux is beta (q_sat - q1*) g / (1 + g R).
+            q_air = q_air - self._air_increments(state, required=False)[1]
         with np.errstate(invalid="ignore", over="ignore"):
             mixed = beta * q_sat + (1.0 - beta) * q_air
         return np.where(beta == 1.0, q_sat, np.where(beta == 0.0, q_air, mixed))
@@ -1085,6 +1089,11 @@ class _MultiSurface(object):
                         density=lowest_level_air_density(
                             self._lowest(state, "air_pressure", "Pa"), temperature),
                         surface=_canonical(state, TEMPERATURE, self._spec("degK")))
+                    # With air_response, the no-flux T1* and q1*: the lowest layer's values less
+                    # what the flux it last applied added (the density stays the state's).
+                    d_temperature, d_humidity = self._air_increments(state, required)
+                    air["temperature"] = air["temperature"] - d_temperature
+                    air["humidity"] = air["humidity"] - d_humidity
                 drag = dict(state)
                 for component in self._drag_diagnostics:
                     drag.update(component(drag))
@@ -1103,9 +1112,15 @@ class _MultiSurface(object):
                 values = {SENSIBLE: bulk["sensible_heat_flux"], LATENT: bulk["latent_heat_flux"],
                           EVAPORATION: bulk["evaporation_rate"]}
                 if entry.surface.fluxes == "implicit":
+                    slope = self._saturation_slope(state)
+                    if self._mixed_humidity and EVAPORATION_EFFICIENCY in state:
+                        # The given latent flux is beta (q_sat - q1*) g / (1 + g R), so its
+                        # slope in T_s carries beta too.
+                        slope = slope * _canonical(state, EVAPORATION_EFFICIENCY,
+                                                   self._spec("dimensionless"))
                     with np.errstate(invalid="ignore", over="ignore"):
                         values.update(zip(DERIVATIVES, bulk_flux_derivatives(
-                            air["wind"], air["density"], self._saturation_slope(state),
+                            air["wind"], air["density"], slope,
                             bulk_coefficient=coefficient, air_response=response)))
             elif entry.surface.fluxes == "state":
                 if required:
@@ -1133,6 +1148,25 @@ class _MultiSurface(object):
                     "layer built with report_air_response=True reports".format(AIR_RESPONSE))
             return 0.0
         return _canonical(state, AIR_RESPONSE, self._spec("m^2 s kg^-1"))
+
+    def _air_increments(self, state, required):
+        """``(dT1, dq1)`` on area_type's dims: the boundary layer's
+        ``air_temperature_response_to_surface_flux`` (K) and
+        ``specific_humidity_response_to_surface_flux`` (kg kg^-1), what the flux it last
+        applied added to the lowest layer. 0.0 each without ``air_response=True``, and 0.0
+        when R itself is absent (``prime``, before any boundary layer has run). A state that
+        has R but lacks an increment is refused."""
+        if not self._air_response or AIR_RESPONSE not in state:
+            return 0.0, 0.0
+        missing = [name for name in (AIR_TEMPERATURE_RESPONSE, AIR_HUMIDITY_RESPONSE)
+                   if name not in state]
+        if missing:
+            raise ValueError(
+                "CoupledSurface: air_response=True found {} in the state but not {}; a boundary "
+                "layer built with report_air_response=True reports all three".format(
+                    AIR_RESPONSE, " or ".join(missing)))
+        return (_canonical(state, AIR_TEMPERATURE_RESPONSE, self._spec("degK")),
+                _canonical(state, AIR_HUMIDITY_RESPONSE, self._spec("kg/kg")))
 
     def _saturation_slope(self, state):
         """d q_sat / dT at the state's surface temperature, kg kg^-1 K^-1: the centred
