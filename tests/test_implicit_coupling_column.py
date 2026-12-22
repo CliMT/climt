@@ -20,6 +20,7 @@ boundary is quasi-steady, so its interior enthalpy is not counted; what is teste
 budget and the ice's skin balance. Land: the soil is unfrozen and wet, with no phase change, so
 the soil enthalpy ``cv dz sum(T)`` closes and the total (air plus soil) is tested.
 """
+import functools
 import pickle
 from datetime import datetime, timedelta
 
@@ -465,6 +466,13 @@ def test_fixed_point_with_the_mixed_surface_humidity_does_not_depend_on_the_air_
 
 
 def _relaxed_land_column(air_response, steps=400, order=DEFAULT_ORDER, substeps=1):
+    """``_relaxed_land_run`` with its arguments in one form, so that its cache sees every call
+    of one set-up as the same."""
+    return _relaxed_land_run(bool(air_response), int(steps), tuple(order), int(substeps))
+
+
+@functools.lru_cache(maxsize=None)
+def _relaxed_land_run(air_response, steps, order, substeps):
     """Land whose soil limits evaporation (beta about 0.25), run to its fixed point.
 
     ``SecondBEST(implicit_surface_flux=True)`` in ``CoupledSurface`` (``fluxes="model"``) under
@@ -475,6 +483,8 @@ def _relaxed_land_column(air_response, steps=400, order=DEFAULT_ORDER, substeps=
     steps the distance left is about 1e-6 K and 1e-5 W m^-2. ``order`` is one of ``ORDERS``;
     ``substeps`` calls the boundary layer that many times per step. Returns the skin temperature
     (K), the sensible and latent flux (W m^-2) after every step, and beta after the last.
+    Cached, so the tests that share a run (the default order, with and without R) run it once;
+    the returned array is read-only.
     """
     boundary_layer = _boundary_layer()
     second_best = SecondBEST(implicit_surface_flux=True, air_response=air_response)
@@ -491,6 +501,7 @@ def _relaxed_land_column(air_response, steps=400, order=DEFAULT_ORDER, substeps=
     state["time"] = START
     state.update(surface.prime(state, recompute=True))
     history = _run_relaxed(state, boundary_layer, surface, LAND_TARGETS, steps, order, substeps)
+    history.flags.writeable = False                 # shared through the cache
     return history, _value(state, "surface_evaporation_efficiency")
 
 
@@ -536,9 +547,9 @@ def test_land_fixed_point_in_every_call_order():
       the same.
     - The R = 0 fixed point does depend on the cyclic order: the surface reads the lowest layer
       after the boundary layer in one, after the relaxation in the other. The relaxation here
-      takes a sixth of the departure each step, so the surface sees a lowest layer 0.54 K
-      cooler (and a different wind, hence drag), and the skin moves by 0.72 K (the fluxes are
-      pinned by the fixed radiation and the soil's supply).
+      takes a sixth of the departure each step, so the surface sees a cooler lowest layer (and
+      a different wind, hence drag), and the skin moves by 0.72 K (the fluxes are pinned by the
+      fixed radiation and the soil's supply).
       With R the move is the same to within the tolerance.
     """
     runs = {(name, response): _relaxed_land_column(response, order=order)[0]

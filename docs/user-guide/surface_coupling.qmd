@@ -250,9 +250,16 @@ that, and it stays bounded with $R = 0$ too (see "Measured").
 ## 7. The order of the calls
 
 A step calls the boundary layer, the surface, and components that change the lowest layer:
-radiation, convection, condensation, the dynamics. Only the transient, and how the run must
-start and restart, depend on the order in which they are called. Conservation does not, and
-neither does the fact that $R$ leaves the fixed point where $R = 0$ puts it.
+radiation, convection, condensation, the dynamics. Does the order of the calls matter?
+
+- **The fixed point depends on the cyclic order, with $R = 0$ already.** This is the
+  splitting error of any scheme that calls components one after the other: the surface reads
+  the lowest layer at a different point of the cycle. In the relaxed land column of the tests
+  it moves the skin by 0.72 K.
+- **$R$ adds nothing to that dependence.** In every order, $R$ and $R = 0$ reach the same
+  fixed point.
+- **Conservation does not depend on the order.**
+- Otherwise the order changes the transient, the first step and restarts.
 
 **Conservation.** The air takes exactly the flux the surface applied, in any order. The
 order only sets when. With the surface before the boundary layer, the boundary layer applies
@@ -311,12 +318,17 @@ step. Each entry gives the largest difference on day 1 and on day 2, in K:
 | land | boundary layer, heating, surface | 0.005, 0.003 | 0.002, 0.003 |
 | land | surface, boundary layer, heating | 0.15, 0.11 | 0.18, 0.09 |
 
-Gray radiation changes the lowest layer by 0.02–0.03 K per step in these columns, and the two
-cyclic orders differ by less than that. The surface-first order differs more for two
-reasons. Its first surface step has no $R$, so the thin skin jumps to 265.3 K instead of
-257.2 K. And its surface reads the air one boundary-layer call earlier throughout, which
-lasts in the land column, whose skin warms by 0.3 K per step at first. For comparison, $R$
-itself changes the thin skin by up to 12.6 K on day 1.
+"Surface, boundary layer, heating" and "boundary layer, heating, surface" are one cycle
+started at different calls. They differ only in how they start, and they have the same fixed
+point. Gray radiation changes the lowest layer by 0.02–0.03 K per step in these columns, and
+the two cyclic orders differ by less than that.
+
+The surface-first order differs more because it starts differently. Its surface reads the air
+one boundary-layer call earlier throughout. That alone gives the 5.1 K of the $R = 0$ thin
+skin on day 1. It lasts in the land column, whose skin warms by 0.3 K per step at first. With
+$R$ there is a second cause: the first surface step has no $R$ yet, so it is an $R = 0$ step,
+and the thin skin goes to 265.3 K instead of 257.2 K (from the script, not a test). For
+comparison, $R$ itself changes the thin skin by up to 12.6 K on day 1.
 
 **Recommended order: the boundary layer directly before the surface.** Then
 $T_1^{s} - \delta T_1$ is the boundary layer's own no-flux value, the first step has its $R$,
@@ -327,8 +339,9 @@ it changes the transient by about what that component changes in the lowest laye
 **The model builders.** No order is wrong, so no builder enforces one. `build_column_model`
 and `build_gcm` take a surface only through `RawSurface`, which supports only
 `fluxes="state"`. So they host neither the `"model"` nor the `"implicit"` mode, nor
-`CoupledSurface(air_response=True)`. They call the surface after all the steppers. That is
-the recommended order when the boundary layer is the last stepper. `build_column_model` does
+`CoupledSurface(air_response=True)`. `build_column_model` calls the surface after all the
+steppers, which is the recommended order when the boundary layer is the last stepper
+(`build_gcm` refuses steppers). `build_column_model` does
 compile the boundary layer and `SecondBEST(implicit_surface_flux=True, air_response=True)` as
 two plain `steppers`, if `SecondBEST`'s `diagnostics=` leaves out its drag law (otherwise both
 report the drag coefficient and the build refuses). It calls them in the order of the list.
