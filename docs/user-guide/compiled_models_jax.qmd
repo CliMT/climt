@@ -440,6 +440,42 @@ also starts the dynamics where the run left off.
   diagnostics, and may not emit tendencies for `air_pressure` or
   `air_pressure_on_interface_levels`.
 
+## Earth AMIP
+
+`examples/amip/run.py` is a whole Earth run built this way: observed SST
+(`DataOcean`), bucket land, land ice on Antarctica and Greenland, filtered
+topography, and clouds the radiation sees, at 95x48 with 10 minute steps.
+
+```bash
+PYTHONPATH=$PWD python examples/amip/run.py --years 1 --nz 28 --out debug_data/amip
+PYTHONPATH=$PWD python examples/amip/run.py --years 2 --nz 28 --out debug_data/amip --resume
+```
+
+In order: `KeplerInstellation`, `LagrangianPressureTendency`, `SimCloud` and
+`CorkCloudOptics` as `diagnostic_components` (each sees the ones before it in
+the same step); CORK shortwave and longwave (hourly), `HuangCondensation`,
+`EmanuelConvectionPython` and `StableBoundaryLayer(surface_fluxes="external")`
+as `tendency_components`; then three surfaces with `interval=None`: `DataOcean`
+with the coupler's bulk fluxes, and `BucketHydrology` and `LandIceSurface` with
+`fluxes="model"`. The driver filters the topography (Hoskins), so the dynamics'
+own filter is off. It loads climt's Earth profile, whose rotation rate
+(7.292115e-5 s⁻¹) is not rounded. The JAX dynamics keep the dry mass of the
+initial state (they do not rescale to `reference_air_pressure`, as the Fortran
+core does), so the driver scales the initial surface pressure to a global mean
+of 985 hPa.
+
+The CO2 of CORK's longwave is the run's value (380.9 ppm). CORK's Earth tables
+have no O3, CH4 or N2O, and the shortwave's CO2 is fixed at 376 ppm.
+
+The output is one `climt.io` store (daily global and zonal means, monthly maps,
+a checkpoint every 30 days); `--resume` continues it bit for bit. There is no
+numba backend (`build_gcm` has none); `examples/simcloud_test/amip_runs.py` is
+the numba AMIP with RRTMG.
+
+The land ice must keep thin layers (the default `--land-ice-levels 2000`, 5 cm):
+with 2 m layers the first step puts the skin above 500 K and the run goes
+non-finite on the first day (see [sea and land ice](sea_land_ice.qmd)).
+
 ## Time inside compiled models
 
 Because Python `datetime` and `cftime` objects cannot be traced by JAX, the

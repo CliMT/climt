@@ -1,0 +1,58 @@
+"""Values shared by the two Earth AMIP drivers.
+
+``examples/amip/run.py`` (JAX) and ``examples/simcloud_test/amip_runs.py``
+(sympl, RRTMG) both import these, so that each value is stated once. This
+module imports nothing but the standard library.
+"""
+from datetime import timedelta
+
+SOLAR_CONSTANT = 1361.0      # W m^-2, the CERES-era value
+
+# 1991-2020 means of NOAA GML global means (the SST climatology's period), as
+# mole fractions. CO2 and CH4: mean of the 30 annual global means. N2O, CFC-11,
+# CFC-12, CCl4: mean of the 360 monthly global means (Global column) of the
+# HATS combined files. HCFC-22 has no global-mean product: the monthly means
+# of the 12 HATS background flask sites (8 NH, 4 SH; the sites of the combined
+# files) are averaged per hemisphere, the hemispheres averaged, and the annual
+# means over 1992-2020 averaged (the flask record starts in 1992).
+GAS_MOLE_FRACTIONS = {
+    'mole_fraction_of_carbon_dioxide_in_air': 380.9e-6,
+    'mole_fraction_of_methane_in_air': 1789.7e-9,
+    'mole_fraction_of_nitrous_oxide_in_air': 319.9e-9,
+    'mole_fraction_of_cfc11_in_air': 247.9e-12,
+    'mole_fraction_of_cfc12_in_air': 525.0e-12,
+    'mole_fraction_of_cfc22_in_air': 178.7e-12,
+    'mole_fraction_of_carbon_tetrachloride_in_air': 93.3e-12,
+}
+GAS_SOURCES = {
+    'mole_fraction_of_carbon_dioxide_in_air': 'https://gml.noaa.gov/webdata/ccgg/trends/co2/co2_annmean_gl.txt',
+    'mole_fraction_of_methane_in_air': 'https://gml.noaa.gov/webdata/ccgg/trends/ch4/ch4_annmean_gl.txt',
+    'mole_fraction_of_nitrous_oxide_in_air': 'https://gml.noaa.gov/aftp/data/hats/n2o/combined/HATS_global_N2O.txt',
+    'mole_fraction_of_cfc11_in_air': 'https://gml.noaa.gov/aftp/data/hats/cfcs/cfc11/combined/HATS_global_F11.txt',
+    'mole_fraction_of_cfc12_in_air': 'https://gml.noaa.gov/aftp/data/hats/cfcs/cfc12/combined/HATS_global_F12.txt',
+    'mole_fraction_of_cfc22_in_air': 'https://gml.noaa.gov/aftp/data/hats/hcfcs/hcfc22/flasks/HCFC22_GCMS_flask.txt',
+    'mole_fraction_of_carbon_tetrachloride_in_air':
+        'https://gml.noaa.gov/aftp/data/hats/solvents/CCl4/combined/HATS_global_CCl4.txt',
+}
+
+RADIATION_TIME_STEP = timedelta(hours=1)    # the radiation runs this often
+
+SOIL_MOISTURE_MAX = 0.15     # m, BucketHydrology's default bucket size
+SOIL_LAYER_THICKNESS = 1.0   # m; climt's default of 50 m stores dry-season heat for weeks (notes, finding 6)
+ALBEDO_VALUES = {'sea': 0.07, 'land': 0.20, 'land_ice': 0.60}
+
+# The dycore rescales surface pressure so its global mean stays at climt's
+# reference_air_pressure, so this sets the atmosphere's mass (Earth: ~985 hPa).
+REFERENCE_SURFACE_PRESSURE = 98500.0   # Pa
+INITIAL_SURFACE_TEMPERATURE = 288.0    # K
+INITIAL_SPECIFIC_HUMIDITY = 0.001      # kg/kg
+# Lowest level Emanuel convection starts parcels from (1 = bottom layer). From the
+# ~4 hPa bottom layer it oscillates with the boundary layer and blows up (finding 9).
+CONVECTION_MIN_LAYER = 3
+# Rayleigh damping of the winds in the top levels of the dycore.
+DAMPED_LEVELS = 5
+DAMPING_DAYS = 2.0
+HOSKINS_FACTOR_AT_TRUNCATION = 0.1   # topography filter: damping of the highest wavenumber kept
+
+# SimCloud's qcl_val (g/kg) of the JAX driver (CORK radiation). Tuned with RRTMG.
+CORK_QCL_VAL = 0.070
