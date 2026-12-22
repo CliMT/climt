@@ -275,16 +275,48 @@ def test_column_stable_thin_skin():
     assert 150.0 < low and high < 320.0
 
 
-def _relaxed_ice_column(air_response, steps=300, relaxation=3 * 3600.0):
+FIXED_POINT_TOLERANCE = np.array([1e-4, 1e-3, 1e-3])    # K, W m^-2, W m^-2
+
+
+def _distance_to_fixed_point(history, lag=50):
+    """An upper bound on how far the last row of ``history`` (steps x quantities) is from the
+    run's fixed point, per quantity.
+
+    Near a stable fixed point the slowest mode decays geometrically, x_n - x_inf = a rho^n, so
+    the change of one step is d_n = x_n - x_(n-1) = a rho^n (1 - 1/rho) and the distance left is
+    |x_n - x_inf| = |d_n| rho / (1 - rho). rho is measured from the changes ``lag`` steps apart,
+    rho = (|d_n| / |d_(n-lag)|)^(1/lag), over the last ``lag`` steps and over the ``lag`` steps
+    before them. A faster mode still present would make the earlier changes larger, the measured
+    rho too small and the bound too small, so the two measures of 1 - rho must agree to 10 %:
+    one mode is left, and the bound is good to about that much.
+    """
+    change = np.abs(np.diff(np.asarray(history, dtype=float), axis=0))
+    rho = (change[-1] / change[-1 - lag]) ** (1.0 / lag)
+    rho_before = (change[-1 - lag] / change[-1 - 2 * lag]) ** (1.0 / lag)
+    assert np.all(rho < 1.0), rho
+    assert np.all(np.abs((1.0 - rho_before) / (1.0 - rho) - 1.0) < 0.1), (rho, rho_before)
+    return change[-1] * rho / (1.0 - rho)
+
+
+def _assert_same_fixed_point(with_response, held_fixed):
+    """The two runs' fixed points are within ``FIXED_POINT_TOLERANCE`` of each other: their last
+    values differ by less than the tolerance less both distances still to go."""
+    bound = (np.abs(with_response[-1] - held_fixed[-1])
+             + _distance_to_fixed_point(with_response) + _distance_to_fixed_point(held_fixed))
+    assert np.all(bound < FIXED_POINT_TOLERANCE), (with_response[-1], held_fixed[-1], bound)
+
+
+def _relaxed_ice_column(air_response, steps=500, relaxation=3 * 3600.0):
     """A column with stationary forcing, run to its fixed point.
 
     Thin sea ice (5 cm, fixed thickness), fixed shortwave and longwave fluxes at the surface, and
     the air relaxed to a fixed temperature, humidity and wind with a 3 h time scale before each
     boundary-layer call (a stand-in for the radiation and the large-scale flow, which have no
-    slow mode here). 300 steps of 30 min are many relaxation times and many ice diffusion times.
-    ``air_response=False`` makes the surface ignore R and the two increments: the air held fixed.
-    Returns the skin temperature (K) and the sensible and latent flux (W m^-2) after the last
-    step, and those after the step before it.
+    slow mode here). The column's slowest mode decays by a factor of about 0.983 per 30 min step
+    (an e-folding of 30 h); after 500 steps the distance left to the fixed point is about 2e-5 K
+    and 2e-4 W m^-2. ``air_response=False`` makes the surface ignore R and the two increments:
+    the air held fixed. Returns the skin temperature (K) and the sensible and latent flux
+    (W m^-2) after every step.
     """
     boundary_layer = _boundary_layer()
     state, _, surface = _ice_column(boundary_layer, thickness=0.05, air_temperature=262.0, nz=10,
@@ -304,7 +336,7 @@ def _relaxed_ice_column(air_response, steps=300, relaxation=3 * 3600.0):
         state.update(surface(state))
         history.append((_value(state, "surface_temperature"), _value(state, SENSIBLE),
                         _value(state, LATENT)))
-    return np.array(history[-1]), np.array(history[-2])
+    return np.array(history)
 
 
 def test_fixed_point_does_not_depend_on_the_air_response():
@@ -314,19 +346,75 @@ def test_fixed_point_does_not_depend_on_the_air_response():
     and with the air held fixed (R = 0, today's coupling). At a fixed point the lowest layer's
     temperature already holds the flux's own response, T1 = T1* + R H / cp, so the surface must
     take T1* (the boundary layer's increments subtract it) for the formula to reduce to
-    H = cp g (Ts - T1). The skin temperature and both fluxes then agree to 1e-4 K and 1e-3 W m^-2
-    (3e-5 of the flux): both runs are converged to better than that (the last two steps differ by
-    less), and nothing else differs between them. With the air's response counted twice, the
-    exchange coefficient is cut by 1 / (1 + g R) with g R about 0.1-1.7, and the two fixed points
-    differ by about 0.1 K and 1 W m^-2.
+    H = cp g (Ts - T1). The two fixed points then agree to 1e-4 K and 1e-3 W m^-2 (3e-5 of the
+    flux): the last values of the runs differ by less than that, less the distance each run still
+    has to go (``_distance_to_fixed_point``). With the air's response counted twice, the exchange
+    coefficient is cut by 1 / (1 + g R), g R being about 0.12 here, and the two fixed points
+    differ by about 0.13 K and 1 W m^-2.
     """
-    with_response, with_response_before = _relaxed_ice_column(True)
-    held_fixed, held_fixed_before = _relaxed_ice_column(False)
-    assert np.all(np.abs(with_response - with_response_before) < [1e-5, 1e-4, 1e-4])
-    assert np.all(np.abs(held_fixed - held_fixed_before) < [1e-5, 1e-4, 1e-4])
-    assert abs(held_fixed[1]) > 10.0                # the sensible flux is not vacuously small
-    np.testing.assert_allclose(with_response, held_fixed, rtol=0.0, atol=1e-3)
-    assert abs(with_response[0] - held_fixed[0]) < 1e-4
+    with_response = _relaxed_ice_column(True)
+    held_fixed = _relaxed_ice_column(False)
+    assert abs(held_fixed[-1, 1]) > 10.0           # the sensible flux is not vacuously small
+    _assert_same_fixed_point(with_response, held_fixed)
+
+
+def _relaxed_land_column(air_response, steps=400, relaxation=3 * 3600.0):
+    """Land whose soil limits evaporation (beta about 0.25), run to its fixed point.
+
+    ``SecondBEST(implicit_surface_flux=True)`` in ``CoupledSurface`` (``fluxes="model"``) under
+    the ``StableBoundaryLayer``, fixed radiation at the surface (shortwave 300 W m^-2 down and
+    80 up, longwave 330 down and 400 up), the air relaxed to 284 K, 5 g/kg and 8 m/s as in
+    ``_relaxed_ice_column``. A 15 cm soil of three layers (wetness 0.38, unfrozen, so its water
+    does not change) keeps the slowest mode at a factor of about 0.96 per 30 min step; after 400
+    steps the distance left is about 1e-6 K and 1e-5 W m^-2. Returns the skin temperature (K),
+    the sensible and latent flux (W m^-2) after every step, and beta after the last.
+    """
+    boundary_layer = _boundary_layer()
+    second_best = SecondBEST(implicit_surface_flux=True, air_response=air_response)
+    surface = CoupledSurface([Surface(second_best, "land", fluxes="model")])
+    grid = get_grid(nx=1, ny=1, nz=10, n_soil_interface_levels=4)
+    state = get_default_state([boundary_layer, second_best], grid_state=grid)
+    heights = state["height_on_soil_interface_levels"]
+    heights.values[...] = np.linspace(0.0, 0.15, 4).reshape(heights.shape)
+    _set(state, area_type="land", soil_liquid_water_content=0.38, soil_ice_content=0.0,
+         soil_temperature=290.0, surface_temperature=290.0, air_temperature=284.0,
+         specific_humidity=5e-3, eastward_wind=8.0, downwelling_longwave_flux_in_air=330.0,
+         upwelling_longwave_flux_in_air=400.0)
+    _fixed_shortwave(state, 300.0, 80.0)
+    state["time"] = START
+    state.update(surface.prime(state, recompute=True))
+    weight = HALF_HOUR.total_seconds() / relaxation
+    history = []
+    for _ in range(steps):
+        for name, target in (("air_temperature", 284.0), ("specific_humidity", 5e-3),
+                             ("eastward_wind", 8.0), ("northward_wind", 0.0)):
+            values = state[name].values
+            values[...] += (target - values) * weight
+        diagnostics, new_state = boundary_layer(state, HALF_HOUR)
+        state.update(new_state)
+        state.update(diagnostics)
+        state["time"] = state["time"] + HALF_HOUR
+        state.update(surface(state))
+        history.append((_value(state, "surface_temperature"), _value(state, SENSIBLE),
+                        _value(state, LATENT)))
+    return np.array(history), _value(state, "surface_evaporation_efficiency")
+
+
+def test_land_fixed_point_with_limited_evaporation_does_not_depend_on_the_air_response():
+    """SecondBEST over a soil that limits evaporation: the same test as above, beta about 0.25.
+
+    Where the soil limits it, beta = E_max / PE with PE = g (q_sat - q1) the potential
+    evaporation, so the R = 0 flux is E_max. With R, beta must still come from the state's q1:
+    then E (1 + beta g R) = beta g (q_sat - q1*) = beta g (q_sat - q1) + beta g R E at the fixed
+    point, so E = beta g (q_sat - q1). With PE taken against q1*, beta falls and
+    E = E_max / (1 + beta g R): 3.4 W m^-2 (4 %) less latent heat and a skin 0.25 K warmer in
+    this column."""
+    with_response, beta_with_response = _relaxed_land_column(True)
+    held_fixed, beta_held_fixed = _relaxed_land_column(False)
+    for beta in (beta_with_response, beta_held_fixed):
+        assert 0.2 < beta < 0.5                    # the soil limits evaporation
+    assert abs(held_fixed[-1, 2]) > 50.0           # and it evaporates
+    _assert_same_fixed_point(with_response, held_fixed)
 
 
 def _run_land(steps, state=None):

@@ -187,9 +187,15 @@ class SecondBEST(Stepper):
     def _evaporation_stage(self, state, land_mask, list_out, dt):
         """Steps 3 and 4 up to beta, on the land cells: the one place beta is computed.
         ``dt`` is the step length in s, the diffusion-limited term of the soil's supply.
-        With ``air_response=True`` the air values are the no-flux ones, T1* = T1 - dT1 and
-        q1* = q1 - dq1 (the boundary layer's ``air_temperature_response_to_surface_flux`` and
-        ``specific_humidity_response_to_surface_flux``); the density is the state's."""
+        With ``air_response=True`` the air values returned for the bulk formula are the no-flux
+        ones, T1* = T1 - dT1 and q1* = q1 - dq1 (the boundary layer's
+        ``air_temperature_response_to_surface_flux`` and
+        ``specific_humidity_response_to_surface_flux``); the density is the state's. beta is
+        computed from the potential evaporation against the state's q1, as with R = 0: where the
+        soil limits evaporation, beta = E_max / PE, and the series formula
+        E = beta g (q_sat - q1*) / (1 + beta g R) then reduces at a fixed point
+        (q1 = q1* + R E) to E = beta g (q_sat - q1), the R = 0 flux. PE against q1* would lower
+        beta and give E_max / (1 + beta g R) there instead."""
         g, Lv, Lf, rho_w = self._g, self._Lv, self._Lf, self._rho_w
 
         def field(name):
@@ -203,6 +209,7 @@ class SecondBEST(Stepper):
         p = np.asarray(state["air_pressure"][0], dtype=np.float64)[land_mask]
         p_surf = np.asarray(state["surface_air_pressure"], dtype=np.float64)[land_mask]
         rho = lowest_level_air_density(p, T_air, gas_constant=self._rd)
+        q_state = q_air         # beta's potential evaporation takes the state's q1
         if self._air_response:
             T_air = T_air - np.asarray(state[AIR_TEMPERATURE_RESPONSE],
                                        dtype=np.float64)[land_mask]
@@ -227,7 +234,7 @@ class SecondBEST(Stepper):
         W_Lu = soil_Xw[-1] / porosity
         W_Fu = soil_Xi[-1] / porosity
 
-        potential_evap = bulk_conductance(rho, C_Dh, wind) * (q_sat - q_air)
+        potential_evap = bulk_conductance(rho, C_Dh, wind) * (q_sat - q_state)
         beta = evaporation_efficiency(
             W_Lu, W_Fu, potential_evap, porosity, retention_exp,
             K_H0, psi_0, dt, rho_w, Lv, Lf,

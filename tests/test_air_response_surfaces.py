@@ -154,6 +154,22 @@ def test_second_best_flux_is_the_series_formula():
     assert np.all(np.abs(d_sensible) < 0.6 * np.abs(free_sensible))     # g R about 0.7
 
 
+def test_second_best_beta_takes_the_state_humidity():
+    """beta comes from the potential evaporation against the state's q1, not q1*: R and the
+    increments leave it unchanged, bit for bit. Where the soil limits evaporation
+    (beta = E_max / PE), PE against q1* would lower beta and move the fixed point to
+    E_max / (1 + beta g R); ``test_land_fixed_point_with_limited_evaporation_does_not_depend_on_
+    the_air_response`` (tests/test_implicit_coupling_column.py) runs that fixed point."""
+    plain, comp = SecondBEST(), SecondBEST(air_response=True)
+    state = _land_state(comp)
+    _give_response(state, 40.0, DELTA_T, 1e-3)      # a large dq1, half the state's q1
+    a, _ = plain(copy.deepcopy(state), timedelta(minutes=30))
+    b, _ = comp(state, timedelta(minutes=30))
+    beta = values(a["surface_evaporation_efficiency"])
+    assert 0.1 < float(beta.ravel()[0]) < 0.5       # limited by the soil
+    np.testing.assert_array_equal(values(b["surface_evaporation_efficiency"]), beta)
+
+
 def test_second_best_dry_soil_gives_no_water_whatever_the_response():
     """beta -> 0: E -> 0 for any R, a millionth of the wet soil's at most."""
     wet_state = _land_state(SecondBEST(air_response=True))
