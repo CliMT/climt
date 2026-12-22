@@ -1,0 +1,56 @@
+--- a/src/correlated_k/corr_k_single.f90	2026-12-14 08:40:54
++++ b/src/correlated_k/corr_k_single.f90	2026-12-14 08:40:54
+@@ -2277,6 +2277,8 @@
+ !     Temperature interpolation weights
+     INTEGER :: map_cia(num_cia_lines_in_band)
+ !     Mapping of CIA data entries to strictly increasing tempeatures
++    INTEGER :: i_cia(num_cia_lines_in_band)
++!     Index in cia(:) of each entry with data at current wavenumber
+ 
+ 
+ !   Calculate the monochromatic absorption coefficients at each
+@@ -2300,8 +2302,9 @@
+         IF ( cia(i)%head%wavenumber_min <= waveno .AND. &
+              cia(i)%head%wavenumber_max >= waveno ) THEN
+ !         Data for this wavenumber exists in this entry
+-          t_cia(i) = cia(i)%head%temperature
+           n_t_cia = n_t_cia + 1
++          t_cia(n_t_cia) = cia(i)%head%temperature
++          i_cia(n_t_cia) = i
+         END IF
+       END DO
+ 
+@@ -2309,25 +2312,27 @@
+ 
+ !       Sort the data so that the temperature is increasing
+         CALL map_heap_func(t_cia(1:n_t_cia), map_cia(1:n_t_cia))
++!       Point the map at the entries of cia(:) themselves
++        map_cia(1:n_t_cia) = i_cia(map_cia(1:n_t_cia))
+ 
+ !       Perform interpolation in wavenumber and temperature
+-        IF (t_calc(ipt) <= t_cia(map_cia(1))) THEN
++        IF (t_calc(ipt) <= cia(map_cia(1))%head%temperature) THEN
+           kabs(j) = interp1d(cia(map_cia(1))%wavenumber, &
+             cia(map_cia(1))%data, waveno, cia(map_cia(1))%head%no_pts)
+-        ELSE IF (t_calc(ipt) >= t_cia(map_cia(n_t_cia))) THEN
++        ELSE IF (t_calc(ipt) >= cia(map_cia(n_t_cia))%head%temperature) THEN
+           kabs(j) = interp1d(cia(map_cia(n_t_cia))%wavenumber, &
+             cia(map_cia(n_t_cia))%data, waveno, &
+             cia(map_cia(n_t_cia))%head%no_pts)
+         ELSE
+           DO i = 1, n_t_cia - 1
+-            IF (t_calc(ipt) >= t_cia(map_cia(i)) .AND. &
+-                t_calc(ipt) <= t_cia(map_cia(i+1))) THEN
++            IF (t_calc(ipt) >= cia(map_cia(i))%head%temperature .AND. &
++                t_calc(ipt) <= cia(map_cia(i+1))%head%temperature) THEN
+               kabs_t1 = interp1d(cia(map_cia(i))%wavenumber, &
+                 cia(map_cia(i))%data, waveno, cia(map_cia(i))%head%no_pts)
+               kabs_t2 = interp1d(cia(map_cia(i+1))%wavenumber, &
+                 cia(map_cia(i+1))%data, waveno, cia(map_cia(i+1))%head%no_pts)
+-              wgt_t1 = (t_cia(map_cia(i+1)) - t_calc(ipt))/ &
+-                (t_cia(map_cia(i+1)) - t_cia(map_cia(i)))
++              wgt_t1 = (cia(map_cia(i+1))%head%temperature - t_calc(ipt))/ &
++                (cia(map_cia(i+1))%head%temperature - cia(map_cia(i))%head%temperature)
+               wgt_t2 = 1.0_RealK - wgt_t1
+               kabs(j) = wgt_t1*kabs_t1 + wgt_t2*kabs_t2
+             END IF

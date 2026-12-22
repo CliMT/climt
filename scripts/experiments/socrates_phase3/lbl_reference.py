@@ -28,12 +28,29 @@ import linepyline as lpl
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[2]
-sys.path.insert(0, str(REPO / "scripts"))
-import generate_cork_tables_linepyline as gen  # noqa: E402
+sys.path.insert(0, str(REPO))
+from scripts.spectral.recipe import load  # noqa: E402
 
 NU_MIN, NU_MAX, DNU = 10.0, 3250.0, 0.1
 D_CORK = 1.66
 OUT = REPO / "debug_data" / "socrates_phase3"
+
+
+def set_numba_threads(requested=None) -> int:
+    """linepyline's numba line kernels lose updates on more than one thread
+    unless the installed linepyline has the race fix
+    (rodrigo-caballero/linepyline#1): run numba on one thread unless it does.
+    (This was scripts.spectral.cork.build.set_numba_threads until CORK left
+    linepyline in plan Task 8 of the unified builder.)"""
+    import numba
+    from linepyline import heavy_lifting_numba as hln
+    if requested is None:
+        requested = numba.config.NUMBA_NUM_THREADS if hasattr(hln, "lines_by_window") else 1
+        if requested == 1:
+            print("linepyline's numba kernels have the thread race: running numba on "
+                  "one thread")
+    numba.set_num_threads(int(requested))
+    return numba.get_num_threads()
 
 
 PAR_FIELDS = {  # HITRAN 160-character record: name -> (start, end)
@@ -112,7 +129,8 @@ def earth_regression():
 def planet(name, cutoff=25.0, par_paths=()):
     """LBL fluxes for ``name``; a non-default line cut-off (cm^-1) goes to
     lbl_{name}_cut{N}.npz, all-isotopologue CO2 lines (``par_paths``) add _alliso."""
-    cfg = gen.SCENARIOS[name]
+    # The old driver's SCENARIOS[name], now the planet's CORK recipe.
+    cfg = load(str(REPO / "scripts/spectral/recipes/cork" / f"{name}_lw_g8.toml")).scenario()
     c = np.load(OUT / f"columns_{name}.npz")
     order = np.argsort(c["p_mid"])                 # TOA first
     p_mid, T_mid, q = c["p_mid"][order], c["T_mid"][order], c["q"][order]
@@ -140,7 +158,7 @@ if __name__ == "__main__":
     ap.add_argument("--all-iso", nargs="*", default=[], metavar="PAR",
                     help="HITRAN .par files with all CO2 isotopologues to splice in")
     a = ap.parse_args()
-    gen.set_numba_threads(None)
+    set_numba_threads(None)
     if a.earth_regression:
         earth_regression()
     for name in a.planet or []:

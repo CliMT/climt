@@ -11,7 +11,7 @@ import numpy as np  # noqa: E402
 
 
 def _build(tmp_path, k, cont=None):
-    from scripts.cork_table_builder.netcdf_writer import write_lw_table
+    from scripts.spectral.cork.netcdf_writer import write_lw_table
     from climt._components.cork.optics.correlated_k import load_k_table
     ngas, nband, ngpt, nT, nP, nX, nC = k.shape
     write_lw_table(
