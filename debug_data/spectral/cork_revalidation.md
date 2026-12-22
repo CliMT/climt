@@ -6,15 +6,22 @@ agrees worse with RRTMG than the table it would replace:
 
 | Earth, CORK against RRTMG | old table | rebuilt | RRTMG |
 |---|---|---|---|
-| Surface temperature, moist RCE (200 days), K | 284.23 | 285.70 | 283.55 |
+| Surface temperature, moist RCE, day 200, K | 284.23 | 285.70 | 283.55 |
+| Surface temperature, moist RCE, day 500, K | 279.33 | 281.49 | 278.30 |
 | OLR at RRTMG's moist column, W m⁻² | 254.57 | 249.73 | 255.71 |
 | Surface downward LW, same column, W m⁻² | 210.14 | 213.52 | 210.79 |
 | 2×CO₂ forcing at the top, same column, W m⁻² | 4.83 | 5.61 | 5.12 |
 
-(330 ppm CO₂, no ozone, CH₄ or N₂O in the fixed column.) Why is open. The old table's
-agreement may partly be compensating errors: it leaves out the minor isotopologues.
-The rebuilt one cuts CO₂ lines at 100 cm⁻¹ with plain Voigt wings, where SOCRATES's
-Earth recipe (GA9) cuts them at 25 cm⁻¹.
+(330 ppm CO₂, no ozone, CH₄ or N₂O in the fixed column.) The RCE columns are not in
+equilibrium: at day 500 OLR still exceeds the 240 W m⁻² of prescribed sunlight by
+3–4 W m⁻². The gap to RRTMG grew between day 200 and day 500 for both tables.
+
+Why the rebuilt table is worse: line by line on RRTMG's day-200 column (376 ppm CO₂),
+the new line list gives an OLR of 253.78 W m⁻² and the old one 258.05 (RRTMG 254.76).
+The tables give 248.70 and 253.68. Both therefore carry a k-fit bias of −4 to
+−5 W m⁻². The old line list was too transparent by about as much, which hid the bias;
+the new one is not. The fix belongs in the fit of the Earth table. (Line-by-line
+numbers: `debug_data/spectral/task10/earth_rce_check.md` on `feature/unified-spectral`.)
 
 The follow-ups in section 6 (TRAPPIST LW band layout, CO₂–CO₂ continuum for Hab2,
 CORK's fixed dry-air molar mass, the coarse solar spectrum) are not part of the

@@ -11,7 +11,8 @@ The Earth LW table (`earth_low_res_lw`) is still the one built with
 [linepyline](https://github.com/rodrigo-caballero/linepyline) on 2026-12-14
 (HITRAN 2024 lines, MT_CKD 4.3, pseudo-Voigt profile, main isotopologues). Its
 rebuild from the recipe `earth_hifi_lw` agrees worse with RRTMG, so it was not
-shipped: moist RCE surface temperature minus RRTMG +2.2 K against +0.7 K; at
+shipped: moist RCE surface temperature minus RRTMG +3.2 K against +1.0 K after
+500 days (columns still cooling slowly); at
 RRTMG's moist column, OLR minus RRTMG −6.0 against −1.1 W m⁻² and 2×CO₂ forcing
 5.61 against 4.83 W m⁻² (RRTMG: 5.12).
 
