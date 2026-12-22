@@ -15,15 +15,26 @@ Unreleased
   E = β g Δq/(1 + β g R)); R = 0 reproduces the old values bit for bit.
   ``SecondBEST(air_response=True)`` (needs ``implicit_surface_flux=True``),
   ``LandIceSurface(air_response=True)`` (needs ``implicit_fluxes=True``) and
-  ``CoupledSurface(..., air_response=True)`` read R from the state. A new
+  ``CoupledSurface(..., air_response=True)`` read R from the state, and use the no-flux
+  air values T₁* = T₁ − δT₁, q₁* = q₁ − δq₁ in the formulas, since the state's T₁ already
+  holds the response to the flux the layer last applied. The boundary layers report the
+  increments: ``air_temperature_response_to_surface_flux`` (``K``, R H/c_p) and
+  ``specific_humidity_response_to_surface_flux`` (``kg kg^-1``, R E), both default ``0.0``
+  on the surface domain. The fixed point does not depend on R. A new
   ``Surface(model, area_type, fluxes="implicit")`` mode serves ``SeaIce``, ``LandIce`` and
   ``ThicknessDistributionSeaIce`` built with ``implicit_surface_flux=True``: it returns the
-  given flux plus the surface's correction, refuses ``interval``, and its slope is plain
-  dq_sat/dT also with ``surface_humidity="evaporation_efficiency"``. On the dry TRAPPIST-1e
-  column (1 h step, 5 m/s, 1000 days) R moves the skin by +0.006 K and the sensible flux by
-  -0.135 W m^-2; a thin ice skin (1 cm, 20 m lowest layer, 20 m/s) stays bounded where the
-  explicit skin does not. These modes are not hosted by ``build_column_model`` yet, so
-  ``climt.io`` restarts of them are not supported.
+  given flux plus the surface's correction, refuses ``interval``, and its latent slope is
+  dq_sat/dT times β with ``surface_humidity="evaporation_efficiency"``. These surfaces
+  report ``surface_upward_sensible_heat_flux_correction`` and
+  ``surface_upward_latent_heat_flux_correction`` (``W m^-2``, applied minus given, default
+  ``0.0``), read only by ``CoupledSurface``, and are accepted in no other mode.
+  ``CoupledSurface(air_response=True)`` refuses a ``fluxes="model"`` surface that does not
+  take R (``BucketHydrology``). On the dry TRAPPIST-1e column (1 h step, 5 m/s, 1000 days)
+  the skin and sensible flux with R and with R = 0 agree to 2e-9 K and 1e-8 W m^-2
+  (277.7752 K, 8.1999 W m^-2); a thin ice skin (1 cm, 20 m lowest layer, 20 m/s, 10 days)
+  stays bounded with R (224.5-257.2 K) and with R = 0 (224.5-269.8 K), where the explicit
+  skin does not. These modes are not hosted by ``build_column_model`` yet, so ``climt.io``
+  restarts of them are not supported.
 * **Added** — ``surface_evaporation_efficiency`` (``dimensionless``, default
   ``1.0`` on the surface domain). ``BucketHydrology`` reports its
   ``beta_factor`` and ``SecondBEST`` reports its evaporation efficiency on land

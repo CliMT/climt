@@ -39,37 +39,42 @@ means, the TOA net flux, and the differences, and writes ``implicit_coupling_tra
 ``--thin-skin`` prints the skin range of a 1 cm ice column in 20 m/s wind (Delta t = 1 h, 20 m
 lowest layer, 10 days) with R, with R = 0 and with an explicit skin.
 
-Measured 22 Dec 2026 (1 h step, 5 m/s wind, 1000 days, last 50 days; the three runs in parallel
-took about 25 min each; at 10 days a run costs 14 s):
+Measured 22 Dec 2026 (after the fix that makes the surface use the no-flux air values T1* = T1 -
+delta T1, q1* = q1 - delta q1; 1 h step, 5 m/s wind, 1000 days, last 50 days; the two surface
+runs in parallel took about 10 min each; at 10 days a run costs 14 s):
 
     mode          T_s (K)   sensible flux (W m^-2)   TOA net (W m^-2)
-    surface_R     277.781   8.065                    -0.0002
-    surface_R0    277.775   8.200                    +0.0010
+    surface_R     277.7752  8.1999                   +0.0010
+    surface_R0    277.7752  8.1999                   +0.0010
     air_bulk      282.266   19.410                   +3.33  (not at balance)
 
-surface_R - surface_R0 = +0.006 K and -0.135 W m^-2: the air's response changes the
-equilibrium of this dry column by a small amount: each run's own daily standard deviation in
-the last 50 days is about 1e-4 K, so the difference is real, but it is small; R is there to make the step stable and the flux consistent, and the rungs do not
-need it to reach the same climate. Convergence: the 50-day mean T_s of surface_R and surface_R0 at days
-800, 900, 950 and 1000 is 277.754, 277.779, 277.781, 277.781 K and 277.742, 277.773, 277.775,
-277.775 K, with a standard deviation of the daily means in the last 50 days below 0.001 K, so
-both are at their fixed point; their TOA net flux in the last 50 days is below 0.002 W m^-2.
-surface_R0 reproduces the 277.775 K and 8.1999 W m^-2 of the explicit-flux run of the earlier
-version of this script, as it should: that run used an explicit skin
-(implicit_surface_flux=False), and at a steady fixed point the change of T_s per step is zero, so
-the skin's time scheme drops out.
+surface_R - surface_R0 = -2e-9 K and +1e-8 W m^-2: the fixed point does not depend on R, as it
+must not (at a fixed point T1 = T1* + R H / cp, so the formula with R is the plain bulk formula).
+The first version took the state's T1 for T1*, which counts the air's response twice and cut
+the exchange by 1 / (1 + g R); the "+0.006 K and -0.135 W m^-2 from R" it measured on this column
+was that bias, not an effect of R. Convergence: the 50-day mean T_s at days 800, 900, 950 and
+1000 is 277.742, 277.773, 277.775, 277.775 K in both runs, with a standard deviation of the
+daily means in the last 50 days of 1e-4 K and a TOA net flux of +0.001 W m^-2, so both are at
+their fixed point. surface_R0 reproduces the 277.775 K and 8.1999 W m^-2 of the explicit-flux
+run of the earlier version of this script: that run used an explicit skin
+(implicit_surface_flux=False), and at a steady fixed point the change of T_s per step is zero,
+so the skin's time scheme drops out. R changes the way there, by little: here R is about
+18 m^2 s kg^-1 (g R about 0.3), and the daily means of the two runs differ by less than 0.01 K
+on the first four days and by less than 1e-3 K afterwards, except for three bursts of up to
+0.006 K (days 205-207, 383-385, 625-627) where the dry convective adjustment switches on or off.
 
 air_bulk is a different flux owner and is not at balance (TOA net +3.3 W m^-2): the air
 applies its own flux while the soil takes its own, so the column does not conserve energy at
-the interface, and T_s wanders (the 50-day mean is 282.7, 282.2, 281.3, 282.3 K at days 800, 900,
-950 and 1000, a standard deviation of 0.15 K in the last 50). It is a reference for how far a
-different flux path moves the answer (+4.5 K, +11.2 W m^-2 against surface_R0), not a
-convergence target.
+the interface, and T_s wanders (a standard deviation of 0.15 K in the last 50 days). It is a
+reference for how far a different flux path moves the answer (+4.5 K, +11.2 W m^-2 against
+surface_R0), not a convergence target. Its npz is the one of the earlier run: nothing in its
+path changed.
 
 Thin skin (``--thin-skin``; a 1 cm ice column, 10 levels, Delta t = 1 h, 20 m lowest layer,
-20 m/s, 10 days): with R 224.3-264.9 K, with R = 0 224.5-269.8 K, with an explicit skin
+20 m/s, 10 days): with R 224.5-257.2 K, with R = 0 224.5-269.8 K, with an explicit skin
 (``SeaIce()`` given the bulk flux at the old skin temperature) the skin goes non-finite and
-``CoupledSurface`` refuses the flux.
+``CoupledSurface`` refuses the flux. The implicit skin keeps both bounded; R only narrows the
+excursion of the first hours.
 """
 import argparse
 import os
