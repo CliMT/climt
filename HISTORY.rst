@@ -5,6 +5,15 @@ History
 Unreleased
 ----------
 
+* **Removed** — Python 3.10. climt and climt-fortran need Python 3.11 or newer, as the
+  JAX path (``jax>=0.10.1``) already did.
+* **Changed** — The CORK Earth LW, TRAPPIST-1e (Hab1, Hab2), Mars and Titan tables are
+  rebuilt from HITRAN lines with every isotopologue and CO2 lines cut at 100 cm^-1.
+  Results move most for 1 bar of CO2 (Hab2: OLR -22 W m^-2, surface downward LW
+  +24 W m^-2); the Earth LW table gives OLR -3.4 and surface downward LW +2.3 W m^-2 on
+  the mid-latitude summer column. See ``debug_data/spectral/cork_revalidation.md``.
+* **Added** — ``python -m scripts.spectral build RECIPE.toml`` builds both CORK tables and
+  SOCRATES spectral files (``docs/radiative-transfer/table-generation.qmd``).
 * **Added** — Implicit surface-atmosphere coupling in which the surface owns the turbulent
   flux (``docs/user-guide/surface_coupling.qmd``). ``SimpleBoundaryLayer`` and
   ``StableBoundaryLayer`` take ``report_air_response=False``; with ``True`` (valid only with

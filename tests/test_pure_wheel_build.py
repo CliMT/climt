@@ -71,7 +71,7 @@ def test_wheel_metadata(built_wheel):
     assert "sys_platform" in fortran[0] and "emscripten" in fortran[0] and "extra" not in fortran[0]
     assert not [r for r in requires if r.lower().startswith("cython")]
     assert [r for r in requires if r.startswith("numba") and 'extra == "numba"' in r.replace("'", '"')]
-    assert "Requires-Python: >=3.10" in metadata
+    assert "Requires-Python: >=3.11" in metadata
     assert "Provides-Extra: numba" in metadata
     assert "Programming Language :: Python :: 2" not in metadata
 
