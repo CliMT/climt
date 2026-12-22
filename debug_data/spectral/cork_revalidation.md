@@ -1,6 +1,21 @@
 # CORK tables rebuilt from the shared engine: re-validation
 
-Accepted by Joy on 2026-12-22: all 21 rebuilt tables replace the shipped ones.
+Decided by Joy on 2026-12-22: the 20 rebuilt Hab1, Hab2, Mars and Titan tables
+replace the shipped ones. **The rebuilt Earth LW table is not shipped**, because it
+agrees worse with RRTMG than the table it would replace:
+
+| Earth, CORK against RRTMG | old table | rebuilt | RRTMG |
+|---|---|---|---|
+| Surface temperature, moist RCE (200 days), K | 284.23 | 285.70 | 283.55 |
+| OLR at RRTMG's moist column, W m⁻² | 254.57 | 249.73 | 255.71 |
+| Surface downward LW, same column, W m⁻² | 210.14 | 213.52 | 210.79 |
+| 2×CO₂ forcing at the top, same column, W m⁻² | 4.83 | 5.61 | 5.12 |
+
+(330 ppm CO₂, no ozone, CH₄ or N₂O in the fixed column.) Why is open. The old table's
+agreement may partly be compensating errors: it leaves out the minor isotopologues.
+The rebuilt one cuts CO₂ lines at 100 cm⁻¹ with plain Voigt wings, where SOCRATES's
+Earth recipe (GA9) cuts them at 25 cm⁻¹.
+
 The follow-ups in section 6 (TRAPPIST LW band layout, CO₂–CO₂ continuum for Hab2,
 CORK's fixed dry-air molar mass, the coarse solar spectrum) are not part of the
 replacement.
