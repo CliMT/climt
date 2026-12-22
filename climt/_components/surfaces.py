@@ -255,6 +255,8 @@ class Surface(object):
                 raise ValueError(
                     "Surface: fluxes='implicit' needs interval=None: the correction is the "
                     "slope times the skin change of one step, so the surface steps every call")
+        if fluxes != "implicit":
+            _check_no_corrections(model, fluxes)
         if fluxes == "model":
             _check_model_fluxes(model)
         else:
@@ -312,6 +314,19 @@ def _check_implicit_fluxes(model):
             "with implicit_surface_flux=True (it takes {} and reports {}); {} lacks {}".format(
                 ", ".join(TURBULENT_FLUXES + DERIVATIVES), ", ".join(CORRECTIONS),
                 type(model).__name__, ", ".join(missing)))
+
+
+def _check_no_corrections(model, fluxes):
+    """A surface that reports the flux corrections solves with a given flux and applies a
+    different one. Only ``fluxes="implicit"`` adds them to the flux the air is given; in the
+    other modes nothing reads them, and the ice would apply more or less than the air gets."""
+    reported = [name for name in CORRECTIONS if name in model.diagnostic_properties]
+    if reported:
+        raise ValueError(
+            "Surface: {} reports {}, the difference between the flux it applied and the one it "
+            "was given; only fluxes='implicit' returns the applied flux to the air (got "
+            "fluxes={!r}). Use fluxes='implicit'".format(
+                type(model).__name__, " and ".join(reported), fluxes))
 
 
 def _check_not_own_fluxes(model, fluxes):

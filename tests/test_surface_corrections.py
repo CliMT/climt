@@ -2,7 +2,8 @@
 
 The correction is applied minus given, upward positive, for the sensible and latent flux
 separately: ``derivative * (T_solve - T_old)``, with T_solve the top temperature the flux was
-solved at (before any phase adjustment). The boundary layer adds it to the air.
+solved at (before any phase adjustment). ``CoupledSurface`` adds it to the given flux
+(``fluxes="implicit"``), so the air gets what the surface applied.
 """
 import copy
 from datetime import timedelta
@@ -136,12 +137,6 @@ def test_correction_melting_skin():
     np.testing.assert_allclose(melted * rho_ice * lf, (applied - conducted) * dt, rtol=1e-9)
 
 
-# --- SecondBEST -----------------------------------------------------------------------------
-
-
-# --- LandIceSurface -------------------------------------------------------------------------
-
-
 # --- SeaIceITD ------------------------------------------------------------------------------
 
 
@@ -179,26 +174,59 @@ def test_sea_ice_itd_implicit_surface_flux():
 
 
 def test_stacked_only_top_reports():
-    """Ice over an ocean on the same cells: the ocean under it reports no correction and does
-    not zero the ice's."""
+    """Ice over an ocean on the same cells, ``fluxes="implicit"``: the ocean under it reports no
+    correction and does not zero the ice's, and the flux returned is the given flux plus the
+    correction, with the interface closed (a stale correction in the state is ignored)."""
+    from .test_air_response_surfaces import _linearised
     module = _itd()
     state = module._stack_state()
-    state[SENSIBLE_FLUX_DERIVATIVE] = module._h([14.0] * 4, "W m^-2 K^-1")
-    state[LATENT_FLUX_DERIVATIVE] = module._h([6.0] * 4, "W m^-2 K^-1")
     for name in CORRECTIONS:
         state[name] = module._h([99.0] * 4, "W m^-2")
     ice = ThicknessDistributionSeaIce(implicit_surface_flux=True)
     surface = CoupledSurface([
         Surface(module._slab(), "sea", interval=module.HOUR, name="ocean"),
-        Surface(ice, "sea", over="ocean", fluxes="state"),
+        Surface(ice, "sea", over="ocean", fluxes="implicit"),
         Surface(BucketHydrology(), "land", fluxes="model"),
         Surface(LandIceSurface(), "land_ice"),
     ])
     state.update(surface.prime(state, recompute=True))
     old = values(state["surface_temperature"]).reshape(4).copy()
+    before = copy.deepcopy(state)
     out = advance(state, surface)
     sea = module.SEA
     t_new = values(out["surface_temperature"]).reshape(4)
-    got = values(out[SENSIBLE_FLUX_CORRECTION]).reshape(4)
-    np.testing.assert_allclose(got[sea], 14.0 * (t_new - old)[sea], rtol=1e-9)
-    assert np.all(got[~sea] == 0.0)
+    assert abs((t_new - old)[sea]).max() > 1e-3          # the ice skin moved
+    given, d_sensible, d_latent = _linearised(before, None, old.reshape(values(
+        before["surface_temperature"]).shape), 0.0)
+    for name, correction, key, slope in ((SH, SENSIBLE_FLUX_CORRECTION, "sensible_heat_flux",
+                                          d_sensible),
+                                         (LH, LATENT_FLUX_CORRECTION, "latent_heat_flux",
+                                          d_latent)):
+        got = values(out[correction]).reshape(4)
+        np.testing.assert_allclose(got[sea], (slope.reshape(4) * (t_new - old))[sea], rtol=1e-9)
+        assert np.all(got[~sea] == 0.0)
+        np.testing.assert_allclose(values(out[name]).reshape(4)[sea],
+                                   (given[key].reshape(4) + got)[sea], rtol=1e-9)
+    # the ocean steps once an hour: after its window closes (6 steps of 10 min) every surface
+    # has stepped and the interface residual is defined
+    for _ in range(5):
+        advance(state, surface)
+    assert surface.interface_residual is not None
+    assert abs(surface.interface_residual) < 1e-6
+
+
+def test_given_flux_surfaces_are_refused_unless_implicit():
+    """A surface that reports the two corrections (``implicit_surface_flux=True``) is accepted
+    only as ``fluxes="implicit"``: in ``"bulk"`` and ``"state"`` nothing reads the correction, so
+    the ice would apply a different flux from the one the air was given."""
+    models = [SeaIce(implicit_surface_flux=True), LandIce(implicit_surface_flux=True)]
+    try:
+        import climt_fv  # noqa: F401
+        models.append(ThicknessDistributionSeaIce(implicit_surface_flux=True))
+    except ImportError:
+        pass
+    for model in models:
+        for fluxes in ("bulk", "state"):
+            with pytest.raises(ValueError, match="implicit"):
+                Surface(model, "sea_ice", fluxes=fluxes)
+        Surface(model, "sea_ice", fluxes="implicit")
