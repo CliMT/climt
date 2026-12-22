@@ -56,9 +56,11 @@ def condensate_latent_heat_and_density():
     return cc.Lv, cc.rho_l
 
 
-def lowest_level_wind_speed(northward_wind, eastward_wind):
-    """Wind speed |v| from lowest-level wind components, m s^-1."""
-    return np.sqrt(np.power(northward_wind, 2) + np.power(eastward_wind, 2))
+def lowest_level_wind_speed(northward_wind, eastward_wind, xp=np):
+    """Wind speed |v| from lowest-level wind components, m s^-1.
+
+    ``xp`` is the array module (``numpy`` or ``jax.numpy``)."""
+    return xp.sqrt(xp.power(northward_wind, 2) + xp.power(eastward_wind, 2))
 
 
 def lowest_level_air_density(air_pressure, air_temperature, gas_constant=None):

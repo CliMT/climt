@@ -5,6 +5,8 @@ History
 Unreleased
 ----------
 
+* **Added** — ``BucketHydrology`` has a JAX path (``has_jax_kernel``), with one or two soil
+  layers. ``lowest_level_wind_speed`` takes ``xp=np``. NumPy results are unchanged.
 * **Fixed** — The Earth profile's ``planetary_rotation_rate`` is 7.292115e-5 s^-1 (was
   7.292e-5). With the rounded value ``KeplerInstellation`` lost calendar time by 2.1 degrees
   of subsolar longitude a year (31 degrees by December 2014); it now stays within 0.25
