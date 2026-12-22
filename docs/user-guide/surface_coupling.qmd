@@ -193,12 +193,32 @@ lowest-layer values.
 already holds the response to the flux it receives, $T_1 = T_1^{*} + R H/c_p$, so
 $T_1^{*} = T_1 - R H/c_p$. Putting that in the surface's formula,
 $H\,(r_a + R) = c_p\,(T_s - T_1) + R\,H$, which is $H = c_p\,(T_s - T_1)/r_a$: the plain
-bulk formula, the same as with $R = 0$. Evaporation works the same way. A time-stepping
-scheme must not move the fixed point, and this one does not; a test checks it (section 7).
-The first version of this scheme used the state's $T_1$ in place of $T_1^{*}$, which counts
-the air's response twice and cuts the equilibrium exchange by a factor $1/(1 + gR)$, with
-$g = \rho C_h U$. In the test column that was 0.13 K and 1 W m⁻², and in a dry TRAPPIST-1e
-column it moved the climate by +0.006 K, which looked like an effect of $R$ and was the bias.
+bulk formula, the same as with $R = 0$.
+
+Evaporation, with $g = \rho C_h U$ and the evaporation efficiency $\beta$, is
+$E\,(1 + \beta g R) = \beta g\,(q_\mathrm{sat} - q_1^{*})$. At a steady state
+$q_1^{*} = q_1 - R E$, so $E\,(1 + \beta g R) = \beta g\,(q_\mathrm{sat} - q_1) + \beta g R\,E$,
+which is $E = \beta g\,(q_\mathrm{sat} - q_1)$, the $R = 0$ flux, provided $\beta$ is the one
+the $R = 0$ scheme would compute. So $T_1^{*}$ and $q_1^{*}$ enter only as the air values of
+the series formula, and everything else that depends on the air takes the state's values, as
+with $R = 0$:
+
+- `SecondBEST` computes $\beta$ from the potential evaporation against the state's $q_1$.
+  Where the soil limits evaporation, $\beta = E_\mathrm{max}/\mathrm{PE}$, so the $R = 0$
+  flux is $E_\mathrm{max}$; a potential evaporation against $q_1^{*}$ would lower $\beta$ and
+  give $E_\mathrm{max}/(1 + \beta g R)$ at the fixed point.
+- `CoupledSurface` with `surface_humidity="evaporation_efficiency"` returns the surface
+  humidity $\beta q_\mathrm{sat} + (1 - \beta)\,q_1$, with the state's $q_1$. Its bulk
+  fluxes with $R$ take $\beta$ in series, $E = \beta g\,(q_\mathrm{sat} - q_1^{*})/(1 + \beta g R)$:
+  that mixed humidity taken at the air humidity the step ends with, $q_1^{*} + R E$.
+  Mixing with $q_1^{*}$ instead, $q_s = \beta q_\mathrm{sat} + (1 - \beta)\,q_1^{*}$, in the
+  $\beta = 1$ form $g\,(q_s - q_1^{*})/(1 + gR)$ would put the fixed point at
+  $\beta g\,(q_\mathrm{sat} - q_1)/(1 + (1 - \beta)\,gR)$. With $R = 0$ the series form and
+  the mixed humidity give the same flux, $\beta g\,(q_\mathrm{sat} - q_1)$, and
+  `CoupledSurface` keeps the mixed humidity there, bit for bit as before.
+
+A time-stepping scheme must not move the fixed point, and this one does not; three tests
+check it (section 7).
 
 What $R$ changes is the way to the fixed point. The surface sees, within its step, how far
 the lowest layer will move in answer to its flux, so the flux of each step is the one that
@@ -234,11 +254,13 @@ that, and it stays bounded with $R = 0$ too (see "Measured").
   `CoupledSurface` with `air_response=True` on a state with no $R$ raises a `ValueError`
   naming the field, and so does a state that has $R$ but lacks one of the two increments.
 - **Tests that could fail**, in `tests/test_implicit_coupling_column.py` (see "Measured"
-  below): a stationary sea-ice column run to its fixed point with and without $R$ must give
-  the same skin temperature and fluxes (to 10⁻⁴ K and 10⁻³ W m⁻²; before the increments
-  they differed by 0.13 K and 1 W m⁻²); a column must close energy and water to round-off
-  over many steps; and a thin ice skin with a one-hour step, a 20 m lowest layer and a
-  strong wind must stay bounded.
+  below): three stationary columns run to their fixed points with and without $R$ must give
+  the same skin temperature and fluxes, to 10⁻⁴ K and 10⁻³ W m⁻² once the distance each run
+  still has to go (bounded from its measured rate of convergence) is added: sea ice at
+  saturation humidity, sea ice with `surface_humidity="evaporation_efficiency"` and
+  $\beta = 0.4$, and `SecondBEST` over a soil that limits evaporation ($\beta \approx 0.25$).
+  A column must close energy and water to round-off over many steps, and a thin ice skin
+  with a one-hour step, a 20 m lowest layer and a strong wind must stay bounded.
 
 ## Prior work
 
@@ -260,10 +282,10 @@ they have not been checked against the papers.)
 | Where | Keyword | Meaning |
 |---|---|---|
 | `SimpleBoundaryLayer`, `StableBoundaryLayer` | `surface_fluxes="external"`, `report_air_response=True` | Take the flux in the state as a prescribed flux and report `air_response_resistance_to_surface_flux` ($R$, m² s kg⁻¹, registry default 0) and the two increments of the flux they applied, `air_temperature_response_to_surface_flux` ($R H/c_p$, K) and `specific_humidity_response_to_surface_flux` ($R E$, kg kg⁻¹), both with registry default 0 (neutral). `report_air_response=True` with any other `surface_fluxes` raises `ValueError`. $R = \gamma g\Delta t/\Delta p_0$, with $\gamma$ from one extra call of the diffusion solve. |
-| `SecondBEST` | `implicit_surface_flux=True, air_response=True` | The land model computes its fluxes itself, with $R$ in series and $T_1^{*}$, $q_1^{*}$ for the air. `air_response=True` makes $R$ and the two increments inputs, and needs `implicit_surface_flux=True`. |
+| `SecondBEST` | `implicit_surface_flux=True, air_response=True` | The land model computes its fluxes itself, with $R$ in series and $T_1^{*}$, $q_1^{*}$ for the air; $\beta$ from the potential evaporation against the state's $q_1$ (section 6). `air_response=True` makes $R$ and the two increments inputs, and needs `implicit_surface_flux=True`. |
 | `LandIceSurface` | `implicit_fluxes=True, air_response=True` | The same for the ice sheet. |
 | `CoupledSurface` | `air_response=True` | The bulk fluxes of surfaces it computes (`fluxes="bulk"` or `"implicit"`) include $R$ and use $T_1^{*}$, $q_1^{*}$, all read from the state. It refuses a `fluxes="model"` surface that cannot take $R$ (`BucketHydrology` computes its own flux without it). |
-| `Surface(model, area_type, fluxes="implicit")` | | For `SeaIce`, `LandIce` and `ThicknessDistributionSeaIce` built with `implicit_surface_flux=True`. `CoupledSurface` computes the flux and its slopes with $R$, gives them to the model and returns the given flux plus the model's correction. Refused with `interval`, because the correction is the slope times one step's skin change. The latent slope is $dq_\mathrm{sat}/dT$, times the state's $\beta$ with `surface_humidity="evaporation_efficiency"`, as the given latent flux is then $\beta g (q_\mathrm{sat} - q_1^{*})/(1 + gR)$. These surfaces, which report the two flux corrections, are accepted in no other mode. |
+| `Surface(model, area_type, fluxes="implicit")` | | For `SeaIce`, `LandIce` and `ThicknessDistributionSeaIce` built with `implicit_surface_flux=True`. `CoupledSurface` computes the flux and its slopes with $R$, gives them to the model and returns the given flux plus the model's correction. Refused with `interval`, because the correction is the slope times one step's skin change. With `surface_humidity="evaporation_efficiency"` the state's $\beta$ is in series with $R$: the given latent flux is $\beta g (q_\mathrm{sat} - q_1^{*})/(1 + \beta g R)$ and its slope $L_v \beta g\,(dq_\mathrm{sat}/dT)/(1 + \beta g R)$ (section 6); with $R = 0$ the flux is that of the mixed humidity and its slope $L_v g \beta\, dq_\mathrm{sat}/dT$. These surfaces, which report the two flux corrections, are accepted in no other mode. |
 
 The bulk functions `bulk_fluxes` and `bulk_flux_derivatives` in `climt/_core/surface_fluxes.py`
 take `air_response=0.0`. With $g = \rho C_h U$ they give
@@ -321,15 +343,16 @@ is 277.742, 277.773, 277.775, 277.775 K in both, so both are at their fixed poin
 dry column $R$ is about 18 m² s kg⁻¹ ($g R \approx 0.3$), and the daily means of the two runs differ
 by less than 0.01 K on the first four days and by less than 10⁻³ K afterwards, except for three
 bursts of up to 0.006 K (days 205–207, 383–385, 625–627) where the dry convective adjustment
-switches on or off. $R$ changes the way to the fixed point, here by little. (The first version of the scheme
-measured +0.006 K and −0.135 W m⁻² from $R$ at the fixed point; that was the double-counted
-response of section 6, not an effect of $R$.) The old "bulk" run has the air and the soil apply
+switches on or off. $R$ changes the way to the fixed point, here by little. The old "bulk" run has the air and the soil apply
 two different fluxes, so it does not conserve energy at the interface and is not at balance.
 
 For a thin skin, a 1 cm ice column in 20 m s⁻¹ wind with a 20 m lowest layer and Δt = 1 h
-(10 days), the skin stays between 224.5 and 257.2 K with $R$ and between 224.5 and 269.8 K
-with $R = 0$; the explicit skin goes non-finite. The implicit skin keeps both bounded, and
-$R$ only narrows the excursion of the first hours.
+(10 days, from a 255 K skin), the skin stays between 224.5 and 257.2 K with $R$ and between
+224.5 and 269.8 K with $R = 0$; the explicit skin goes non-finite. The implicit skin keeps
+both bounded. The difference is in the first hours: with $R = 0$ the skin jumps to 269.8 K
+in the first step, falls to 239.3 K at hour 3 and rises again to 244.9 K, while with $R$ it
+reaches 257.2 K and then cools steadily. The two runs differ by up to 12.6 K in the first
+6 hours, 1.1 K in the rest of the first day, 0.33 K on the second day and 0.20 K after.
 
 ### Limits
 

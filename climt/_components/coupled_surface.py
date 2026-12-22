@@ -140,9 +140,12 @@ class CoupledSurface(object):
     no-flux air values T1* = T1 - ``air_temperature_response_to_surface_flux`` and
     q1* = q1 - ``specific_humidity_response_to_surface_flux`` (also the boundary layer's),
     since the state's T1, q1 already hold the response to the flux it last applied; the
-    default holds the air fixed. It refuses a ``fluxes="model"`` surface that does not take
-    R itself (``BucketHydrology``), for which ``air_response`` would do nothing. ``Surface(..., fluxes="implicit")`` gives a surface that solves
-    with a given flux (``SeaIce``, ``LandIce``, ``ThicknessDistributionSeaIce`` with
+    default holds the air fixed. With ``surface_humidity="evaporation_efficiency"`` and R,
+    β is in series with R, E = β g (q_sat - q1*) / (1 + β g R), and the returned humidity
+    is the mix with the state's q1. It refuses a ``fluxes="model"`` surface that does not
+    take R itself (``BucketHydrology``), for which ``air_response`` would do nothing.
+    ``Surface(..., fluxes="implicit")`` gives a surface that solves with a given flux
+    (``SeaIce``, ``LandIce``, ``ThicknessDistributionSeaIce`` with
     ``implicit_surface_flux=True``) the flux and its slopes in the surface temperature,
     and returns the flux it applied.
     The rest of this docstring is about the one-surface form.

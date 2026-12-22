@@ -50,9 +50,7 @@ runs in parallel took about 10 min each; at 10 days a run costs 14 s):
 
 surface_R - surface_R0 = -2e-9 K and +1e-8 W m^-2: the fixed point does not depend on R, as it
 must not (at a fixed point T1 = T1* + R H / cp, so the formula with R is the plain bulk formula).
-The first version took the state's T1 for T1*, which counts the air's response twice and cut
-the exchange by 1 / (1 + g R); the "+0.006 K and -0.135 W m^-2 from R" it measured on this column
-was that bias, not an effect of R. Convergence: the 50-day mean T_s at days 800, 900, 950 and
+Convergence: the 50-day mean T_s at days 800, 900, 950 and
 1000 is 277.742, 277.773, 277.775, 277.775 K in both runs, with a standard deviation of the
 daily means in the last 50 days of 1e-4 K and a TOA net flux of +0.001 W m^-2, so both are at
 their fixed point. surface_R0 reproduces the 277.775 K and 8.1999 W m^-2 of the explicit-flux
@@ -73,8 +71,11 @@ path changed.
 Thin skin (``--thin-skin``; a 1 cm ice column, 10 levels, Delta t = 1 h, 20 m lowest layer,
 20 m/s, 10 days): with R 224.5-257.2 K, with R = 0 224.5-269.8 K, with an explicit skin
 (``SeaIce()`` given the bulk flux at the old skin temperature) the skin goes non-finite and
-``CoupledSurface`` refuses the flux. The implicit skin keeps both bounded; R only narrows the
-excursion of the first hours.
+``CoupledSurface`` refuses the flux. The implicit skin keeps both bounded. From a 255 K skin,
+with R = 0 the skin jumps to 269.8 K in the first step, falls to 239.3 K at hour 3 and rises to
+244.9 K; with R it reaches 257.2 K and cools steadily. The runs differ by up to 12.6 K in the
+first 6 hours, 1.1 K in the rest of day 1, 0.33 K on day 2 and 0.20 K after (measured
+22 Dec 2026 from the hourly skin of both runs).
 """
 import argparse
 import os
