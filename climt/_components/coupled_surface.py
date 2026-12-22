@@ -134,9 +134,7 @@ class CoupledSurface(object):
     bulk fluxes) and ``surface_humidity``: ``"saturation"`` (default) returns
     ``surface_specific_humidity`` as ``q_sat``; ``"evaporation_efficiency"`` returns
     ``β q_sat + (1 - β) q_1``, with β ``surface_evaporation_efficiency`` from the state.
-    ``prime(state, recompute, timestep=None)`` also sets β from the models that offer
-    ``surface_evaporation_efficiency(state, timestep)`` (``BucketHydrology``,
-    ``SecondBEST``). The rest of this docstring is about the one-surface form.
+    The rest of this docstring is about the one-surface form.
 
     ``state.update(ocean(state))``, called once per atmosphere step after
     ``state["time"]`` has advanced, is all a driver does.

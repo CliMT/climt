@@ -220,16 +220,17 @@ class ThicknessDistributionSeaIce(Stepper):
                 ``surface_upward_latent_heat_flux_correction`` (applied minus
                 given, W m-2, upward positive: ``d (T̄ - T_ref)``, d the
                 derivative and T̄ the area-weighted temperature the surfaces were
-                solved at, the melting bins at T_m), which the boundary layer adds
-                to the air. The atmosphere then gets the turbulent part of
+                solved at, the melting bins at T_m), reported for
+                ``CoupledSurface``, which returns given flux + correction to
+                the air. The atmosphere then gets the turbulent part of
                 D (T_ref - T̄) back, so only the longwave part
                 4 σ T_ref³ (T_ref - T̄) is charged to the ocean as
                 ``sea_ice_closure_heat_flux``; the energy residual still closes.
                 In this mode nothing writes ``evaporation_rate`` on coupled cells (take P - E from
-                the boundary layer's latent flux); the model has no
+                the given latent flux); the model has no
                 sublimation mass term, so neither the given latent flux nor its correction is taken
                 from the ice or snow mass; the correction's water reaches the air through the
-                boundary layer.
+                flux ``CoupledSurface`` returns.
             diagnostics (list or None): without ``implicit_surface_flux``, components that
                 make ``surface_drag_coefficient_for_heat_in_air``, run in order on the input
                 state; ``None`` gives ``[ConstantDrag()]`` (0.0011), ``[]`` reads it from the

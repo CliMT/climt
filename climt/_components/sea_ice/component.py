@@ -330,14 +330,14 @@ class SeaIce(Stepper):
                 ``surface_upward_latent_heat_flux_correction`` (W m^-2, upward
                 positive, ``d (T_top_new - T0)`` for each derivative d, with
                 ``T_top_new`` the top temperature the flux was solved at, before
-                any melt adjustment; 0 on cells it does not step). The caller must give the atmosphere the same
+                any melt adjustment; 0 on cells it does not step). The caller (CoupledSurface) gives the atmosphere the same
                 corrected fluxes. False: the fluxes are applied as given, which
                 is unstable once ``beta dz / k > 1``.
                 On coupled cells nothing writes ``evaporation_rate``: take P - E from the
-                boundary layer's latent flux. These
+                given latent flux. These
                 components have no sublimation mass term, so neither the given latent
                 flux nor its correction is taken from the ice or snow mass; the
-                correction's water reaches the air through the boundary layer.
+                correction's water reaches the air through the flux ``CoupledSurface`` returns.
         """
         # Melting to liquid at a fixed freezing point needs a liquid phase.
         require_liquid_condensible("SeaIce")

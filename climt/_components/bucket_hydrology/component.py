@@ -21,11 +21,6 @@ class BucketHydrology(Stepper):
     Manages surface energy and moisture balance
     This component assumes that the surface is a slab with some heat capacity and moisture holding capacity.
     Calculates the sensible and latent heat flux, takes precipitation values as input.
-
-    ``surface_evaporation_efficiency(state, timestep=None)`` gives the evaporation
-    efficiency beta (a function of the soil moisture alone) without stepping, by the
-    function the step uses; ``CoupledSurface.prime`` calls it so that a coupled boundary
-    layer's first call sees beta.
     """
 
     input_properties = {
