@@ -205,6 +205,20 @@ def test_land_ice_surface_false_ignores_the_state_response():
         np.testing.assert_array_equal(values(out_a[name]), values(out_b[name]))
 
 
+def test_land_ice_surface_zero_response_is_today_bit_for_bit():
+    """R = 0 and zero increments in the state: ``air_response=True`` is ``air_response=False``."""
+    state, ice = _ice_state()
+    other = copy.deepcopy(state)
+    _give_response(other, 0.0, 0.0, 0.0)
+    a, out_a = _run_ice(LandIceSurface(implicit_fluxes=True), state, ice)
+    b, out_b = _run_ice(LandIceSurface(implicit_fluxes=True, air_response=True), other, ice)
+    assert set(a) <= set(b) and set(out_a) == set(out_b)
+    for name in a:
+        np.testing.assert_array_equal(values(a[name]), values(b[name]), err_msg=name)
+    for name in out_a:
+        np.testing.assert_array_equal(values(out_a[name]), values(out_b[name]), err_msg=name)
+
+
 def test_land_ice_surface_flux_is_the_series_formula():
     state, ice = _ice_state()
     resistance = 60.0
@@ -284,8 +298,11 @@ def test_coupled_surface_bulk_flux_is_the_series_formula():
 # --- fluxes="implicit" ------------------------------------------------------------------------
 
 
-def _sea_ice_world(resistance=None, air_response=False, fluxes="implicit", implicit_ice=True):
-    state, sea, land, _ = earth_state(land_ice=False)
+def _sea_ice_world(resistance=None, air_response=False, fluxes="implicit", implicit_ice=True,
+                   surface_humidity="saturation"):
+    # CoupledSurface(air_response=True) refuses a fluxes="model" surface that cannot take R
+    # (BucketHydrology), so with it the world has no land.
+    state, sea, land, _ = earth_state(land=not air_response, land_ice=False)
     lat = values(state["latitude"])
     ice = sea & (lat > 60.0)
     area = state["area_type"].values
@@ -314,8 +331,8 @@ def _sea_ice_world(resistance=None, air_response=False, fluxes="implicit", impli
     surface = CoupledSurface([
         Surface(slab(), "sea"),
         Surface(ice_model, "sea_ice", fluxes=fluxes),
-        Surface(BucketHydrology(), "land", fluxes="model"),
-    ], air_response=air_response)
+        *([] if air_response else [Surface(BucketHydrology(), "land", fluxes="model")]),
+    ], air_response=air_response, surface_humidity=surface_humidity)
     return state, surface, ice
 
 
@@ -416,3 +433,38 @@ def test_air_response_increments_default_to_zero_without_the_response():
     state, surface, _ = _sea_ice_world(air_response=True)
     assert R not in state and DT1 not in state
     state.update(surface.prime(state, recompute=True))
+
+
+def test_air_response_is_refused_with_a_model_surface_that_cannot_take_it():
+    """BucketHydrology computes its own flux (``fluxes="model"``) without R, so
+    ``air_response=True`` would do nothing for it: refused, naming the surface."""
+    with pytest.raises(ValueError, match="land"):
+        CoupledSurface([Surface(BucketHydrology(), "land", fluxes="model")], air_response=True)
+    CoupledSurface([Surface(SecondBEST(air_response=True), "land", fluxes="model")],
+                   air_response=True)
+    CoupledSurface([Surface(BucketHydrology(), "land", fluxes="model")])
+
+
+def test_implicit_latent_slope_carries_beta_with_the_mixed_surface_humidity():
+    """With ``surface_humidity="evaporation_efficiency"`` the given latent flux is
+    beta g (q_sat - q1*)/(1 + gR) (q_s = beta q_sat + (1 - beta) q1*), so its slope in T_s is
+    beta times the saturation slope: the correction is that slope times the skin change."""
+    beta = 0.5
+    state, surface, ice = _sea_ice_world(100.0, True, surface_humidity="evaporation_efficiency")
+    ref = state["surface_temperature"]
+    state["surface_evaporation_efficiency"] = _container(
+        np.full(ref.shape, beta), list(ref.dims), "dimensionless")
+    state.update(surface.prime(state, recompute=True))
+    before = copy.deepcopy(state)
+    out = advance(state, surface)
+    old = values(before["surface_temperature"])
+    change = values(out["surface_temperature"]) - old
+    assert np.all(np.abs(change[ice]) > 1e-3)
+    # R = 100 and the increments: the resistance of the series formula is the plain 1 + gR
+    given, _, d_latent = _linearised(before, None, old, 100.0, beta=1.0,
+                                     d_temperature=DELTA_T, d_humidity=DELTA_Q)
+    np.testing.assert_allclose(values(out[LATENT_FLUX_CORRECTION])[ice],
+                               (beta * d_latent * change)[ice], rtol=1e-9)
+    np.testing.assert_allclose(values(out[LH])[ice],
+                               (beta * (given["latent_heat_flux"] + d_latent * change))[ice],
+                               rtol=1e-9)

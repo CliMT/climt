@@ -140,7 +140,11 @@ With `report_air_response=True` (valid only with `'external'`; default `False`) 
 component also reports `air_response_resistance_to_surface_flux`, $R = \gamma g\Delta t/\Delta p_0$
 in m² s kg⁻¹, which a surface that owns its flux uses as a resistance in series with the
 aerodynamic one. $\gamma$ is the lowest diagonal element of the inverse of the column's
-tridiagonal matrix, from one extra call of the diffusion solve. See [Implicit surface-atmosphere coupling](surface_coupling.qmd).
+tridiagonal matrix, from one extra call of the diffusion solve. It also reports what the flux
+it applied added to the lowest layer: `air_temperature_response_to_surface_flux`
+($R H/c_p$, K) and `specific_humidity_response_to_surface_flux` ($R E$, kg kg⁻¹, with $E$ the
+latent flux over the component's own $L_v$), so that a surface can recover the no-flux
+values $T_1^{*}$, $q_1^{*}$. See [Implicit surface-atmosphere coupling](surface_coupling.qmd).
 
 **`None`.** No surface exchange at all — the historical behaviour, requiring a
 separate component to have already applied the surface fluxes.

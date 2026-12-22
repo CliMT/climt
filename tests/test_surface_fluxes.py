@@ -304,6 +304,10 @@ _AIR = dict(
     bulk_coefficient=np.array([0.0011, 0.0015, 0.002]),
 )
 
+#: g = rho C U of the three columns of ``_AIR``, kg m^-2 s^-1 (0.003, 0.009, 0.023); the repo's
+#: own columns have R = 10-140 m^2 s kg^-1, so g R = 0.5-1 is what the formulas see in practice.
+_G = _AIR["air_density"] * _AIR["bulk_coefficient"] * _AIR["wind_speed"]
+
 
 def test_air_response_zero_is_bit_for_bit():
     """``air_response=0`` (the default, as a float, an int or an array) is today's result."""
@@ -328,7 +332,7 @@ def test_series_resistance(beta):
     same as solving the bulk formula together with T1' = T1 + R H / cp, q1' = q1 + R E."""
     cp = _cp()
     rng = np.random.default_rng(3)
-    resistance = rng.uniform(0.0, 0.02, 3)       # m^2 s kg^-1
+    resistance = rng.uniform(0.5, 1.0, 3) / _G     # m^2 s kg^-1: g R = 0.5-1
     out = bulk_fluxes(**_AIR, beta=beta, air_response=resistance)
     g = _AIR["air_density"] * _AIR["bulk_coefficient"] * _AIR["wind_speed"]
     ts, t1 = _AIR["surface_temperature"], _AIR["air_temperature"]
@@ -350,16 +354,83 @@ def test_series_resistance(beta):
                                rtol=1e-12)
 
 
+@pytest.mark.parametrize("diffuse", ["temperature", "dry_static_energy"])
+@pytest.mark.parametrize("beta", [1.0, 0.4])
+def test_series_resistance_composes_with_the_boundary_layer(beta, diffuse):
+    """The surface's fluxes with R, given to the boundary layer, are the implicit solution.
+
+    Run a ``StableBoundaryLayer(surface_fluxes="external", report_air_response=True)`` once with
+    no flux: its lowest layer is T1*, q1* and the call reports R. Compute H and E with
+    ``bulk_fluxes(..., air_response=R)`` from those (the shared formula, with its own default
+    latent heat), give them to the boundary layer, and read the lowest layer T1', q1' of the
+    second call. It must satisfy the bulk formula with no resistance, the implicit solution:
+
+        H = cp g (Ts - T1'),  E = beta g (q_sat - q1'),   g = rho C U.
+
+    The latent flux is turned into water by the boundary layer's own latent heat, so this also
+    fails if that differs from the one ``bulk_fluxes`` uses.
+    """
+    from climt import StableBoundaryLayer
+    from climt._core.surface_fluxes import air_response_increments
+    sympl.set_backend(DataArrayBackend())
+    layer = StableBoundaryLayer(surface_fluxes="external", report_air_response=True,
+                                diffuse=diffuse)
+    state = get_default_state([layer], grid_state=get_grid(nx=1, ny=1, nz=20))
+    state["air_temperature"].values[...] = 285.0
+    state["specific_humidity"].values[...] = 4e-3
+    state["eastward_wind"].values[...] = 6.0
+    state["surface_temperature"].values[...] = 292.0
+    q_sat = 0.012
+    timestep = timedelta(minutes=30)
+    for name in ("surface_upward_sensible_heat_flux", "surface_upward_latent_heat_flux"):
+        state[name].values[...] = 0.0
+    diagnostics, no_flux = layer(state, timestep)
+    resistance = float(diagnostics["air_response_resistance_to_surface_flux"].values.ravel()[0])
+    t_star = float(no_flux["air_temperature"].values[0].ravel()[0])
+    q_star = float(no_flux["specific_humidity"].values[0].ravel()[0])
+    # the layer's own air density, wind and drag, as it computes them
+    params = layer._params
+    u0, v0 = (float(state[n].values[0].ravel()[0]) for n in ("eastward_wind", "northward_wind"))
+    t0 = float(state["air_temperature"].values[0].ravel()[0])
+    q0 = float(state["specific_humidity"].values[0].ravel()[0])
+    p0 = float(state["air_pressure"].values[0].ravel()[0])
+    density = p0 / (params.Rd * (1.0 + params.eps_v * q0) * t0)
+    wind = np.sqrt(u0 * u0 + v0 * v0 + params.gust * params.gust)
+    drag = float(layer._diagnostics[0](state)["surface_drag_coefficient_for_heat_in_air"]
+                 .values.ravel()[0])
+    g = density * drag * wind
+    assert 0.1 < g * resistance < 3.0                  # a resistance that matters
+    ts = float(state["surface_temperature"].values.ravel()[0])
+    flux = bulk_fluxes(wind, ts, t_star, q_sat, q_star, density, bulk_coefficient=drag, beta=beta,
+                       heat_capacity=params.Cp, air_response=resistance)
+    state["surface_upward_sensible_heat_flux"].values[...] = flux["sensible_heat_flux"]
+    state["surface_upward_latent_heat_flux"].values[...] = flux["latent_heat_flux"]
+    diagnostics, applied = layer(state, timestep)
+    t_new = float(applied["air_temperature"].values[0].ravel()[0])
+    q_new = float(applied["specific_humidity"].values[0].ravel()[0])
+    np.testing.assert_allclose(flux["sensible_heat_flux"], params.Cp * g * (ts - t_new),
+                               rtol=1e-10)
+    np.testing.assert_allclose(flux["evaporative_mass_flux"], beta * g * (q_sat - q_new),
+                               rtol=1e-10)
+    # and the increments the layer reports are what lets a surface find T1*, q1* again
+    d_t, d_q = air_response_increments(resistance, flux["sensible_heat_flux"],
+                                       flux["latent_heat_flux"], params.Cp, params.Lv)
+    np.testing.assert_allclose(float(diagnostics["air_temperature_response_to_surface_flux"]
+                                     .values.ravel()[0]), d_t, rtol=1e-12)
+    np.testing.assert_allclose(t_new - d_t, t_star, rtol=1e-12)
+    np.testing.assert_allclose(q_new - d_q, q_star, rtol=1e-10, atol=1e-18)
+
+
 def test_dry_surface_evaporates_nothing_whatever_the_response():
     """beta -> 0 gives E -> 0 for any R (no water from a dry surface)."""
-    resistance = np.array([0.0, 0.01, 1.0])
+    resistance = np.array([0.0, 0.7, 3.0]) / _G
     out = bulk_fluxes(**_AIR, beta=0.0, air_response=resistance)
     np.testing.assert_array_equal(out["evaporative_mass_flux"], 0.0)
     np.testing.assert_array_equal(out["latent_heat_flux"], 0.0)
 
 
 def test_derivatives_with_response_match_finite_difference():
-    resistance = np.array([0.004, 0.01, 0.02])
+    resistance = np.array([0.5, 0.8, 1.0]) / _G
     slope = np.array([6e-4, 5e-4, 4e-4])            # d q_sat / dT, kg kg^-1 K^-1
     beta = 0.7
     d_sensible, d_latent = bulk_flux_derivatives(

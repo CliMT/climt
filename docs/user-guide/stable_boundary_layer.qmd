@@ -16,8 +16,10 @@ for TRAPPIST-1e simulations. This component is Shijil's scheme with the changes
 listed under [Choices](#choices). Its inputs, outputs and `surface_fluxes`
 modes are the same as `SimpleBoundaryLayer`'s, so one can replace the other.
 With `surface_fluxes="external"` and `report_air_response=True` it also reports
-`air_response_resistance_to_surface_flux` (R, m² s kg⁻¹, valid only with `"external"`), which
-a surface that owns its flux uses to be implicit in the air's response. See
+`air_response_resistance_to_surface_flux` (R, m² s kg⁻¹, valid only with `"external"`) and what
+the flux it applied added to its lowest layer, `air_temperature_response_to_surface_flux`
+(R H / c_p, K) and `specific_humidity_response_to_surface_flux` (R E, kg kg⁻¹). A surface that
+owns its flux uses them to be implicit in the air's response. See
 [Implicit surface-atmosphere coupling](surface_coupling.qmd).
 
 ```python

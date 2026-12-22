@@ -417,9 +417,10 @@ Any field of `SeaIceParameters` can be set by name, for example
 
 `ThicknessDistributionSeaIce(implicit_surface_flux=True)` stepped as
 `Surface(ice, "sea", fluxes="implicit", over="ocean")` is given the turbulent fluxes and slopes
-that include the air's response $R$ (`CoupledSurface(..., air_response=True)` with a boundary
-layer that reports it), and returns the given flux plus its correction. The mode refuses
-`interval`. See [Implicit surface-atmosphere coupling](surface_coupling.qmd).
+that include the air's response $R$ and the no-flux values $T_1^{*}$, $q_1^{*}$
+(`CoupledSurface(..., air_response=True)` with a boundary layer that reports them), and returns
+the given flux plus its correction. The mode refuses `interval`, and this surface is accepted
+in no other mode. See [Implicit surface-atmosphere coupling](surface_coupling.qmd).
 
 ## Parameters
 

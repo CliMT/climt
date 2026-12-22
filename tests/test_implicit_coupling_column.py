@@ -387,6 +387,6 @@ def test_dry_column_stays_dry():
     state, radiation, surface = _land_column(boundary_layer, soil_liquid=0.0, humidity=0.0)
     for _ in range(48):
         _step(state, radiation, boundary_layer, surface)
-        assert np.all(state["specific_humidity"].values < 1e-20)
+        assert np.all(np.abs(state["specific_humidity"].values) < 1e-20)
         assert abs(_value(state, LATENT)) < 1e-15
     assert _value(state, RESPONSE) > 0.0

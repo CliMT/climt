@@ -136,8 +136,12 @@ class CoupledSurface(object):
     ``β q_sat + (1 - β) q_1``, with β ``surface_evaporation_efficiency`` from the state.
     ``air_response=True`` makes the bulk fluxes (``fluxes="bulk"`` and ``"implicit"``)
     use the state's ``air_response_resistance_to_surface_flux`` R, reported by a boundary
-    layer built with ``report_air_response=True``, as a resistance in series; the default
-    holds the air fixed. ``Surface(..., fluxes="implicit")`` gives a surface that solves
+    layer built with ``report_air_response=True``, as a resistance in series, and the
+    no-flux air values T1* = T1 - ``air_temperature_response_to_surface_flux`` and
+    q1* = q1 - ``specific_humidity_response_to_surface_flux`` (also the boundary layer's),
+    since the state's T1, q1 already hold the response to the flux it last applied; the
+    default holds the air fixed. It refuses a ``fluxes="model"`` surface that does not take
+    R itself (``BucketHydrology``), for which ``air_response`` would do nothing. ``Surface(..., fluxes="implicit")`` gives a surface that solves
     with a given flux (``SeaIce``, ``LandIce``, ``ThicknessDistributionSeaIce`` with
     ``implicit_surface_flux=True``) the flux and its slopes in the surface temperature,
     and returns the flux it applied.

@@ -193,8 +193,10 @@ climt.BucketHydrology(num_layers=1, soil_moisture_max=0.15,
 
 `BucketHydrology` reports its `beta_factor` as `surface_evaporation_efficiency`; it computes
 no fluxes in the implicit coupling of [Implicit surface-atmosphere coupling](surface_coupling.qmd),
-where a surface owns its flux. With `CoupledSurface(..., air_response=True)` the bulk fluxes
-it is given include the air's response $R$, with this $\beta$ in the evaporation.
+where a surface owns its flux. It runs as `fluxes="model"` and computes its own flux without
+the air's response $R$, so `air_response` has no effect on it: `CoupledSurface(...,
+air_response=True)` refuses a `BucketHydrology` surface, and a land surface that takes $R$ is
+`SecondBEST(air_response=True)`.
 
 The deep-layer inputs, outputs and diagnostics are added to instance-level
 copies of the property dictionaries only when `num_layers=2`, so a

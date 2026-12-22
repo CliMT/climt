@@ -161,7 +161,9 @@ class Surface(object):
             in it (with the response R if the ``CoupledSurface`` has
             ``air_response=True``, and its drag list), and returns the flux the
             surface applied, the given flux plus the correction it reports. It needs
-            ``interval=None``.
+            ``interval=None``. A surface that reports the two corrections is accepted
+            in no other mode (``ValueError``): nothing else would add them to the flux
+            the air gets.
         prescribed (dict): ``{model input name: MonthlyClimatology}``; the
             field at the middle of the step replaces the state's. Not for the
             forcing the wrapper computes (``surface_net_downward_heat_flux``,
@@ -729,6 +731,19 @@ class _MultiSurface(object):
             raise ValueError(
                 "CoupledSurface: surface names must be unique; {} is used more than once "
                 "(give name=)".format(", ".join(repr(name) for name in duplicates)))
+        if self._air_response:
+            # A "model" surface computes its own fluxes: only one that takes R (and the two
+            # increments) as inputs uses the air's response, else air_response does nothing
+            # for it and its flux is the response-free one.
+            deaf = [name for surface, name in zip(surfaces, names)
+                    if surface.fluxes == "model" and AIR_RESPONSE not in surface.model.input_properties]
+            if deaf:
+                raise ValueError(
+                    "CoupledSurface: air_response=True has no effect on {}: a fluxes='model' "
+                    "surface computes its own flux and takes R only if built with "
+                    "air_response=True (SecondBEST, LandIceSurface). Build it so, or leave "
+                    "CoupledSurface's air_response off".format(
+                        ", ".join(repr(name) for name in deaf)))
         lowers = _check_over(surfaces, names)
         self._entries = [_Entry(surface, name, below=name in lowers)
                          for surface, name in zip(surfaces, names)]
