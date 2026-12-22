@@ -129,6 +129,24 @@ def test_bucket_jax_closes_water_and_heat(num_layers):
     np.testing.assert_allclose(heat[land], net[land] * dt, rtol=1e-10)
 
 
+@pytest.mark.parametrize("backend", ["numpy", "jax"])
+def test_one_layer_overflow_leak_is_pinned(backend):
+    # Known leak: water above soil_moisture_max is discarded, not reported as runoff.
+    component = BucketHydrology(num_layers=1)
+    state = make_state(1)
+    if backend == "numpy":
+        diags, new = component.array_call(state, DT)
+    else:
+        diags, new = jitted_call(component, state)
+    land = AREA == "land"
+    filled = (state["lwe_thickness_of_soil_moisture_content"]
+              + np.asarray(diags["precipitation_rate"] - diags["evaporation_rate"])
+              * DT.total_seconds())[land]
+    leak = filled - np.asarray(new["lwe_thickness_of_soil_moisture_content"])[land]
+    np.testing.assert_allclose(leak, np.maximum(filled - 0.15, 0.0), rtol=0, atol=1e-15)
+    assert np.any(leak > 1e-3)
+
+
 @pytest.mark.parametrize("num_layers", [1, 2])
 def test_no_land_cells_is_inert(num_layers):
     component = BucketHydrology(num_layers=num_layers)

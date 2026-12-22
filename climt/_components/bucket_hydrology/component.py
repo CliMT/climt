@@ -28,9 +28,11 @@ class BucketHydrology(Stepper):
     ``area_type`` stays a NumPy string array. Every member of ``diagnostics``
     must then be a ``ConstantDrag`` or have ``has_jax_kernel``.
 
-    With ``num_layers=1`` soil water above ``soil_moisture_max`` is discarded
-    and not reported, so the water budget does not close on a cell that
-    overflows. With ``num_layers=2`` the overflow is ``runoff_rate``.
+    With ``num_layers=1`` the water budget does not close on a cell that
+    overflows: each step, a land cell loses
+    ``max(w + (P - E) dt - soil_moisture_max, 0)`` metres of liquid water,
+    which is not reported as runoff. With ``num_layers=2`` the overflow is
+    ``runoff_rate``.
     """
 
     has_jax_kernel = True

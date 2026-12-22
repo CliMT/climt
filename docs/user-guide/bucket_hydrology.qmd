@@ -114,6 +114,11 @@ default single-layer run is numerically identical to before; only non-default
 `soil_moisture_max` values are affected.
 :::
 
+With `num_layers=1` the water budget does not close on a cell that overflows,
+on either the NumPy or the JAX path: each step, a land cell loses
+`max(w + (P − E)Δt − soil_moisture_max, 0)` metres of liquid water, which is
+not reported as runoff.
+
 ## Two-layer model (`num_layers=2`)
 
 Enabling the deep layer adds a second moisture store $w_d$ (capacity $S_d$ =
@@ -177,9 +182,6 @@ value is a `jax.Array`; it needs 64-bit precision and matches the NumPy path.
 values of `num_layers` and all soil options work. Each member of `diagnostics`
 must be a `ConstantDrag` or have `has_jax_kernel` (as `SurfaceLayerDrag` does);
 any other raises `NotImplementedError`.
-
-With `num_layers=1`, soil water above `soil_moisture_max` is discarded and not
-reported, so the water budget does not close on a cell that overflows.
 
 ## Constructor
 
