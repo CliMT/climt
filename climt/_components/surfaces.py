@@ -858,7 +858,7 @@ class _MultiSurface(object):
         working.update(fields)
         q_sat = self._saturation_humidity(working)
         humidity = self._surface_humidity(working, q_sat=q_sat)
-        fluxes = self._bulk_or_state_fluxes(working, humidity, required=False)
+        fluxes = self._bulk_or_state_fluxes(working, humidity, q_sat, required=False)
         for entry in self._active():
             if entry.surface.fluxes == "model":
                 fluxes[entry.name] = self._model_fluxes(working, entry, produced.get(entry.name))
@@ -899,7 +899,7 @@ class _MultiSurface(object):
         steps = {entry.name: self._window(entry, time, timestep) for entry in active}
         q_sat = self._saturation_humidity(state)
         humidity = self._surface_humidity(state, q_sat=q_sat)
-        fluxes = self._bulk_or_state_fluxes(state, humidity, required=True)
+        fluxes = self._bulk_or_state_fluxes(state, humidity, q_sat, required=True)
         produced = {}
         stepped = []
         calls = {}         # {name: calls of the window it stepped over}, for this call's steps
@@ -1076,10 +1076,9 @@ class _MultiSurface(object):
         beta = _canonical(state, EVAPORATION_EFFICIENCY, self._spec("dimensionless"))
         if np.all(beta == 1.0):
             return q_sat
+        # The state's q1 also with air_response=True: the field returned and the views are the
+        # R = 0 scheme's, and the bulk fluxes with R do not use the mix (_bulk_or_state_fluxes).
         q_air = self._lowest(state, "specific_humidity", "kg/kg")
-        if self._air_response:
-            # The no-flux q1*, so that the flux is beta (q_sat - q1*) g / (1 + g R).
-            q_air = q_air - self._air_increments(state, required=False)[1]
         with np.errstate(invalid="ignore", over="ignore"):
             mixed = beta * q_sat + (1.0 - beta) * q_air
         return np.where(beta == 1.0, q_sat, np.where(beta == 0.0, q_air, mixed))
@@ -1098,12 +1097,22 @@ class _MultiSurface(object):
                      (lengths[vertical[0]],) + self._area_shape, units)
         return _canonical(state, name, spec)[0]
 
-    def _bulk_or_state_fluxes(self, state, humidity, required):
+    def _bulk_or_state_fluxes(self, state, humidity, q_sat, required):
         """Step 2 for every top ``"bulk"`` and ``"state"`` surface, 0 off its cells. A
         surface under another exchanges nothing with the atmosphere. The bulk formula
-        uses the state's ``surface_temperature``, which is the top owner's."""
+        uses the state's ``surface_temperature``, which is the top owner's.
+
+        ``humidity`` is step 1's surface humidity and ``q_sat`` the saturation humidity it was
+        made from. With ``surface_humidity="evaporation_efficiency"``, beta in the state and the
+        air's response R in use, the evaporation is the series form with beta,
+        ``beta g (q_sat - q1*) / (1 + beta g R)`` (``bulk_fluxes(..., beta=beta)``), and its slope
+        ``L beta g q_sat' / (1 + beta g R)``: the mix beta q_sat + (1 - beta) q1 taken at the
+        air humidity the step ends with, q1 = q1* + R E. At a fixed point it reduces to the R = 0
+        flux beta g (q_sat - q1). Otherwise (R = 0) it is the mix of step 1 with beta = 1, the
+        same flux at R = 0, bit for bit as before R existed."""
         fluxes = {}
         air = None
+        series_beta = self._series_beta(state)
         for entry in self._active():
             if entry.upper is not None:
                 continue
@@ -1135,23 +1144,30 @@ class _MultiSurface(object):
                 # Cells off this surface may hold anything (NaN on land): masked below.
                 coefficient = _canonical(drag, DRAG_COEFFICIENT, self._spec("dimensionless"))
                 response = self._response(state, required)
+                if series_beta is None:     # step 1's surface humidity, beta = 1
+                    surface_humidity, beta = humidity, 1.0
+                else:                       # q_sat, beta in series with R
+                    surface_humidity, beta = q_sat, series_beta
                 with np.errstate(invalid="ignore", over="ignore"):
-                    bulk = bulk_fluxes(air["wind"], air["surface"], air["temperature"], humidity,
-                                       air["humidity"], air["density"],
-                                       bulk_coefficient=coefficient, air_response=response)
+                    bulk = bulk_fluxes(air["wind"], air["surface"], air["temperature"],
+                                       surface_humidity, air["humidity"], air["density"],
+                                       bulk_coefficient=coefficient, beta=beta,
+                                       air_response=response)
                 values = {SENSIBLE: bulk["sensible_heat_flux"], LATENT: bulk["latent_heat_flux"],
                           EVAPORATION: bulk["evaporation_rate"]}
                 if entry.surface.fluxes == "implicit":
                     slope = self._saturation_slope(state)
-                    if self._mixed_humidity and EVAPORATION_EFFICIENCY in state:
-                        # The given latent flux is beta (q_sat - q1*) g / (1 + g R), so its
-                        # slope in T_s carries beta too.
+                    if (series_beta is None and self._mixed_humidity
+                            and EVAPORATION_EFFICIENCY in state):
+                        # R = 0: the given latent flux is g (beta q_sat + (1 - beta) q1 - q1), so
+                        # its slope in T_s carries beta too.
                         slope = slope * _canonical(state, EVAPORATION_EFFICIENCY,
                                                    self._spec("dimensionless"))
                     with np.errstate(invalid="ignore", over="ignore"):
                         values.update(zip(DERIVATIVES, bulk_flux_derivatives(
                             air["wind"], air["density"], slope,
-                            bulk_coefficient=coefficient, air_response=response)))
+                            bulk_coefficient=coefficient, beta=beta,
+                            air_response=response)))
             elif entry.surface.fluxes == "state":
                 if required:
                     missing = [name for name in TURBULENT_FLUXES if name not in state]
@@ -1164,6 +1180,15 @@ class _MultiSurface(object):
                 continue
             fluxes[entry.name] = self._owned_fluxes(entry, values)
         return fluxes
+
+    def _series_beta(self, state):
+        """beta on area_type's dims when the bulk fluxes take it in series with the air's
+        response (``surface_humidity="evaporation_efficiency"``, beta in the state, and R in use:
+        ``air_response=True`` and R in the state), else None."""
+        if not (self._mixed_humidity and EVAPORATION_EFFICIENCY in state
+                and self._air_response and AIR_RESPONSE in state):
+            return None
+        return _canonical(state, EVAPORATION_EFFICIENCY, self._spec("dimensionless"))
 
     def _response(self, state, required):
         """R on area_type's dims: the state's ``air_response_resistance_to_surface_flux`` with

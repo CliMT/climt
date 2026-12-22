@@ -107,14 +107,19 @@ def _land_column(boundary_layer, soil_liquid=0.3, soil_temperature=286.0, air_te
 
 
 def _ice_column(boundary_layer, thickness=1.0, wind=8.0, air_temperature=250.0, skin=255.0,
-                nz=20, air_response=True, n_ice_interface_levels=10, implicit_skin=True):
+                nz=20, air_response=True, n_ice_interface_levels=10, implicit_skin=True,
+                beta=None):
     """``implicit_skin=False`` is the explicit skin (``SeaIce()`` given the bulk flux at the old
-    skin temperature), for the experiment script; the tests use the implicit one."""
+    skin temperature), for the experiment script; the tests use the implicit one. ``beta`` puts a
+    fixed ``surface_evaporation_efficiency`` in the state and builds the wrapper with
+    ``surface_humidity="evaporation_efficiency"``."""
     ice = SeaIce(implicit_surface_flux=implicit_skin)
     radiation = GrayLongwaveRadiation()
     surface = CoupledSurface([Surface(ice, "sea_ice",
                                       fluxes="implicit" if implicit_skin else "bulk")],
-                             air_response=air_response)
+                             air_response=air_response,
+                             surface_humidity=("saturation" if beta is None
+                                               else "evaporation_efficiency"))
     grid = get_grid(nx=1, ny=1, nz=nz, n_ice_interface_levels=n_ice_interface_levels)
     state = get_default_state([boundary_layer, radiation, ice], grid_state=grid)
     levels = state["height_on_ice_interface_levels"].shape[0]
@@ -130,6 +135,10 @@ def _ice_column(boundary_layer, thickness=1.0, wind=8.0, air_temperature=250.0, 
         255.0, 271.0, levels).reshape(levels, 1, 1)
     state["time"] = START
     _fixed_shortwave(state, 60.0, 40.0)
+    if beta is not None:
+        state["surface_evaporation_efficiency"] = sympl.get_backend().create_quantity(
+            np.full((1, 1), beta), "surface_evaporation_efficiency", "dimensionless",
+            ("lat", "lon"))
     state.update(surface.prime(state, recompute=True))
     return state, radiation, surface
 
@@ -306,7 +315,7 @@ def _assert_same_fixed_point(with_response, held_fixed):
     assert np.all(bound < FIXED_POINT_TOLERANCE), (with_response[-1], held_fixed[-1], bound)
 
 
-def _relaxed_ice_column(air_response, steps=500, relaxation=3 * 3600.0):
+def _relaxed_ice_column(air_response, steps=500, relaxation=3 * 3600.0, beta=None):
     """A column with stationary forcing, run to its fixed point.
 
     Thin sea ice (5 cm, fixed thickness), fixed shortwave and longwave fluxes at the surface, and
@@ -315,12 +324,13 @@ def _relaxed_ice_column(air_response, steps=500, relaxation=3 * 3600.0):
     slow mode here). The column's slowest mode decays by a factor of about 0.983 per 30 min step
     (an e-folding of 30 h); after 500 steps the distance left to the fixed point is about 2e-5 K
     and 2e-4 W m^-2. ``air_response=False`` makes the surface ignore R and the two increments:
-    the air held fixed. Returns the skin temperature (K) and the sensible and latent flux
-    (W m^-2) after every step.
+    the air held fixed. ``beta`` is a fixed ``surface_evaporation_efficiency`` in the state, with
+    ``CoupledSurface(surface_humidity="evaporation_efficiency")``. Returns the skin temperature
+    (K) and the sensible and latent flux (W m^-2) after every step.
     """
     boundary_layer = _boundary_layer()
     state, _, surface = _ice_column(boundary_layer, thickness=0.05, air_temperature=262.0, nz=10,
-                                    air_response=air_response)
+                                    air_response=air_response, beta=beta)
     _set(state, downwelling_longwave_flux_in_air=200.0, upwelling_longwave_flux_in_air=235.0)
     weight = HALF_HOUR.total_seconds() / relaxation
     history = []
@@ -336,6 +346,8 @@ def _relaxed_ice_column(air_response, steps=500, relaxation=3 * 3600.0):
         state.update(surface(state))
         history.append((_value(state, "surface_temperature"), _value(state, SENSIBLE),
                         _value(state, LATENT)))
+    if beta is not None:
+        assert _value(state, "surface_evaporation_efficiency") == beta
     return np.array(history)
 
 
@@ -355,6 +367,19 @@ def test_fixed_point_does_not_depend_on_the_air_response():
     with_response = _relaxed_ice_column(True)
     held_fixed = _relaxed_ice_column(False)
     assert abs(held_fixed[-1, 1]) > 10.0           # the sensible flux is not vacuously small
+    _assert_same_fixed_point(with_response, held_fixed)
+
+
+def test_fixed_point_with_the_mixed_surface_humidity_does_not_depend_on_the_air_response():
+    """``surface_humidity="evaporation_efficiency"`` with beta = 0.4: the same column and the same
+    test as above. The R = 0 flux is beta g (q_sat - q1), with the surface humidity
+    beta q_sat + (1 - beta) q1. With R the flux must reduce to it at the fixed point, where
+    q1 = q1* + R E. Mixing with q1* in the beta = 1 series form, g (q_s - q1*) / (1 + g R), gives
+    E = beta g (q_sat - q1) / (1 + (1 - beta) g R) there instead: 0.36 W m^-2 (4 %) less latent
+    heat and a skin 0.06 K warmer in this column."""
+    with_response = _relaxed_ice_column(True, beta=0.4)
+    held_fixed = _relaxed_ice_column(False, beta=0.4)
+    assert abs(held_fixed[-1, 2]) > 5.0            # evaporating: the test is not vacuous
     _assert_same_fixed_point(with_response, held_fixed)
 
 

@@ -265,12 +265,21 @@ def _expand(columns, ice, fill):
 # --- CoupledSurface ---------------------------------------------------------------------------
 
 
-def _sea_run(air_response, resistance=None, diagnostics=None, increments=(DELTA_T, DELTA_Q)):
+def _sea_run(air_response, resistance=None, diagnostics=None, increments=(DELTA_T, DELTA_Q),
+             beta=None):
+    """``beta``: a ``surface_evaporation_efficiency`` in the state, with
+    ``surface_humidity="evaporation_efficiency"``."""
     state, sea, _, _ = earth_state(land=False, land_ice=False)
     if resistance is not None:
         _give_response(state, resistance, *increments)
+    if beta is not None:
+        ref = state["surface_temperature"]
+        state["surface_evaporation_efficiency"] = _container(
+            np.full(ref.shape, beta), list(ref.dims), "dimensionless")
     surface = CoupledSurface([Surface(slab(), "sea")], air_response=air_response,
-                             diagnostics=diagnostics)
+                             diagnostics=diagnostics,
+                             surface_humidity=("saturation" if beta is None
+                                               else "evaporation_efficiency"))
     state.update(surface.prime(state, recompute=True))
     before = copy.deepcopy(state)
     return before, advance(state, surface)
@@ -283,11 +292,28 @@ def test_coupled_surface_false_is_bit_for_bit_and_ignores_the_response():
         np.testing.assert_array_equal(values(plain[name]), values(ignoring[name]))
 
 
-def test_coupled_surface_zero_response_is_bit_for_bit():
-    _, plain = _sea_run(False)
-    _, zero = _sea_run(True, 0.0, increments=(0.0, 0.0))
-    for name in (SH, LH, EVAP, "surface_temperature"):
-        np.testing.assert_array_equal(values(plain[name]), values(zero[name]))
+@pytest.mark.parametrize("beta", [None, 1.0])
+def test_coupled_surface_zero_response_is_bit_for_bit(beta):
+    """R = 0 and zero increments: ``air_response=True`` is ``air_response=False``, bit for bit,
+    also with ``surface_humidity="evaporation_efficiency"`` at beta = 1 (where the flux with R
+    takes beta in series, ``bulk_fluxes(..., beta=beta)``)."""
+    _, plain = _sea_run(False, beta=beta)
+    _, zero = _sea_run(True, 0.0, increments=(0.0, 0.0), beta=beta)
+    for name in (SH, LH, EVAP, QS, "surface_temperature"):
+        np.testing.assert_array_equal(values(plain[name]), values(zero[name]), err_msg=name)
+
+
+def test_coupled_surface_zero_response_mixed_humidity_is_the_same_flux():
+    """beta = 0.4 and R = 0: beta g (q_sat - q1) with R in use and g (beta q_sat + (1 - beta) q1
+    - q1) without are the same flux, to round-off (not bit for bit: the operations differ)."""
+    _, plain = _sea_run(False, beta=0.4)
+    _, zero = _sea_run(True, 0.0, increments=(0.0, 0.0), beta=0.4)
+    np.testing.assert_array_equal(values(plain[QS]), values(zero[QS]))
+    np.testing.assert_array_equal(values(plain[SH]), values(zero[SH]))
+    for name in (LH, EVAP):
+        np.testing.assert_allclose(values(zero[name]), values(plain[name]), rtol=1e-12,
+                                   atol=1e-12 * np.max(np.abs(values(plain[name]))),
+                                   err_msg=name)
 
 
 def test_coupled_surface_bulk_flux_is_the_series_formula():
@@ -461,10 +487,15 @@ def test_air_response_is_refused_with_a_model_surface_that_cannot_take_it():
     CoupledSurface([Surface(BucketHydrology(), "land", fluxes="model")])
 
 
-def test_implicit_latent_slope_carries_beta_with_the_mixed_surface_humidity():
-    """With ``surface_humidity="evaporation_efficiency"`` the given latent flux is
-    beta g (q_sat - q1*)/(1 + gR) (q_s = beta q_sat + (1 - beta) q1*), so its slope in T_s is
-    beta times the saturation slope: the correction is that slope times the skin change."""
+def test_implicit_mixed_surface_humidity_takes_beta_in_series_with_the_response():
+    """With ``surface_humidity="evaporation_efficiency"`` and R, the given latent flux is
+    beta g (q_sat - q1*) / (1 + beta g R) and its slope L beta g q_sat' / (1 + beta g R): the mix
+    beta q_sat + (1 - beta) q1 taken at the air humidity the step ends with, q1* + R E. The
+    beta = 1 form on the mix with q1*, beta g (q_sat - q1*) / (1 + g R), moved the fixed point to
+    beta g (q_sat - q1) / (1 + (1 - beta) g R) (``test_fixed_point_with_the_mixed_surface_
+    humidity_does_not_depend_on_the_air_response`` in tests/test_implicit_coupling_column.py).
+    The correction is the slope times the skin change; the returned surface humidity is the mix
+    with the state's q1, as at R = 0."""
     beta = 0.5
     state, surface, ice = _sea_ice_world(100.0, True, surface_humidity="evaporation_efficiency")
     ref = state["surface_temperature"]
@@ -476,11 +507,17 @@ def test_implicit_latent_slope_carries_beta_with_the_mixed_surface_humidity():
     old = values(before["surface_temperature"])
     change = values(out["surface_temperature"]) - old
     assert np.all(np.abs(change[ice]) > 1e-3)
-    # R = 100 and the increments: the resistance of the series formula is the plain 1 + gR
-    given, _, d_latent = _linearised(before, None, old, 100.0, beta=1.0,
-                                     d_temperature=DELTA_T, d_humidity=DELTA_Q)
+    given, d_sensible, d_latent = _linearised(before, None, old, 100.0, beta=beta,
+                                              d_temperature=DELTA_T, d_humidity=DELTA_Q)
     np.testing.assert_allclose(values(out[LATENT_FLUX_CORRECTION])[ice],
-                               (beta * d_latent * change)[ice], rtol=1e-9)
+                               (d_latent * change)[ice], rtol=1e-9)
     np.testing.assert_allclose(values(out[LH])[ice],
-                               (beta * (given["latent_heat_flux"] + d_latent * change))[ice],
+                               (given["latent_heat_flux"] + d_latent * change)[ice], rtol=1e-9)
+    np.testing.assert_allclose(values(out[SH])[ice],
+                               (given["sensible_heat_flux"] + d_sensible * change)[ice],
                                rtol=1e-9)
+    # step 1's humidity: from the skin the call starts from
+    q_sat = huang_q_sat(old, values(before["surface_air_pressure"]), SimCloud().params)
+    q1 = values(before["specific_humidity"])[0]
+    np.testing.assert_allclose(values(out[QS])[ice], (beta * q_sat + (1 - beta) * q1)[ice],
+                               rtol=1e-12)
