@@ -14,7 +14,8 @@ that number. Nothing else crosses, so with ``F_k`` the flux in the state at the 
     air gains at step k:     (N_top - N_surface) + F_k
     surface applied at k:    F_{k+1}
 
-The tests below count that one-step lag, which telescopes over a run. Sea ice: the ice column's
+The tests below count that one-step lag, which telescopes over a run. ``ORDERS`` lists other
+orders of the three calls; the call-order tests run the columns in each. Sea ice: the ice column's
 boundary is quasi-steady, so its interior enthalpy is not counted; what is tested is the air's
 budget and the ice's skin balance. Land: the soil is unfrozen and wet, with no phase change, so
 the soil enthalpy ``cv dz sum(T)`` closes and the total (air plus soil) is tested.
@@ -90,9 +91,10 @@ def _boundary_layer():
 
 
 def _land_column(boundary_layer, soil_liquid=0.3, soil_temperature=286.0, air_temperature=284.0,
-                 humidity=5e-3, interval=None, nz=20, wind=8.0):
-    """Warm, wet land under a gray atmosphere; ``SecondBEST`` owns the flux and takes R."""
-    second_best = SecondBEST(implicit_surface_flux=True, air_response=True)
+                 humidity=5e-3, interval=None, nz=20, wind=8.0, air_response=True):
+    """Warm, wet land under a gray atmosphere; ``SecondBEST`` owns the flux and takes R
+    (``air_response=False``: R = 0)."""
+    second_best = SecondBEST(implicit_surface_flux=True, air_response=air_response)
     radiation = GrayLongwaveRadiation()
     surface = CoupledSurface([Surface(second_best, "land", fluxes="model", interval=interval)])
     grid = get_grid(nx=1, ny=1, nz=nz, n_soil_interface_levels=4)
@@ -143,8 +145,9 @@ def _ice_column(boundary_layer, thickness=1.0, wind=8.0, air_temperature=250.0, 
     return state, radiation, surface
 
 
-def _step(state, radiation, boundary_layer, surface, timestep=HALF_HOUR):
-    """One step; returns (net longwave in at the top, at the surface)."""
+def _radiate(state, radiation, timestep):
+    """The gray longwave, stepped forward (Euler); returns the net longwave in at the top and at
+    the surface (W m^-2)."""
     seconds = timestep.total_seconds()
     tendencies, diagnostics = radiation(state)
     state.update(diagnostics)
@@ -154,11 +157,27 @@ def _step(state, radiation, boundary_layer, surface, timestep=HALF_HOUR):
            - _value_at(state, "upwelling_longwave_flux_in_air", -1))
     bottom = (_value_at(state, "downwelling_longwave_flux_in_air", 0)
               - _value_at(state, "upwelling_longwave_flux_in_air", 0))
+    return top, bottom
+
+
+def _call_boundary_layer(state, boundary_layer, timestep):
     diagnostics, new_state = boundary_layer(state, timestep)
     state.update(new_state)
     state.update(diagnostics)
+
+
+def _call_surface(state, surface, timestep):
+    """``CoupledSurface`` steps over the time since its last call, so the time advances first.
+    Nothing else in these columns reads the time."""
     state["time"] = state["time"] + timestep
     state.update(surface(state))
+
+
+def _step(state, radiation, boundary_layer, surface, timestep=HALF_HOUR):
+    """One step; returns (net longwave in at the top, at the surface)."""
+    top, bottom = _radiate(state, radiation, timestep)
+    _call_boundary_layer(state, boundary_layer, timestep)
+    _call_surface(state, surface, timestep)
     return top, bottom
 
 
@@ -315,7 +334,75 @@ def _assert_same_fixed_point(with_response, held_fixed):
     assert np.all(bound < FIXED_POINT_TOLERANCE), (with_response[-1], held_fixed[-1], bound)
 
 
-def _relaxed_ice_column(air_response, steps=500, relaxation=3 * 3600.0, beta=None):
+# The order of the calls in a step. A step has three: the boundary layer, the surface, and a
+# component that changes the lowest layer ("heating": the gray radiation in the radiation
+# columns, the relaxation in the relaxed ones). Three calls have two cyclic orders, heating ->
+# boundary layer -> surface and heating -> surface -> boundary layer; the other two orders below
+# are the second one started at another point of the cycle, so they differ in their first step.
+# The first is the order of ``_step``, and the default of the relaxed columns.
+ORDERS = {
+    "heating, boundary layer, surface": ("heating", "boundary_layer", "surface"),
+    "surface, boundary layer, heating": ("surface", "boundary_layer", "heating"),
+    "boundary layer, heating, surface": ("boundary_layer", "heating", "surface"),
+}
+DEFAULT_ORDER = ORDERS["heating, boundary layer, surface"]
+DT1 = "air_temperature_response_to_surface_flux"
+DQ1 = "specific_humidity_response_to_surface_flux"
+
+
+def _with_neutral_air_response(state):
+    """Put R and the boundary layer's two increments, at their registry defaults (0, neutral),
+    into a state that lacks them. ``CoupledSurface(air_response=True)`` refuses a state without
+    them, so an order whose first call is the surface needs them; its first surface step is then
+    an R = 0 step. In the other orders the boundary layer writes them before the surface reads
+    them."""
+    for name in (RESPONSE, DT1, DQ1):
+        if name not in state:
+            entry = climt._core.initialization.default_values[name]
+            state[name] = sympl.get_backend().create_quantity(
+                np.full((1, 1), entry["value"]), name, entry["units"], ("lat", "lon"))
+
+
+def _relax(state, targets, relaxation=3 * 3600.0, timestep=HALF_HOUR):
+    """Relax each field of ``targets`` (name, value) towards its value with the time scale
+    ``relaxation`` (s), over one step."""
+    weight = timestep.total_seconds() / relaxation
+    for name, target in targets:
+        values = state[name].values
+        values[...] += (target - values) * weight
+
+
+def _boundary_layer_calls(boundary_layer, substeps=1):
+    """The boundary layer called ``substeps`` times per step, each over 1 / ``substeps`` of it."""
+    def call(state):
+        for _ in range(substeps):
+            _call_boundary_layer(state, boundary_layer, HALF_HOUR / substeps)
+    return call
+
+
+ICE_TARGETS = (("air_temperature", 262.0), ("specific_humidity", 1e-4), ("eastward_wind", 8.0),
+               ("northward_wind", 0.0))
+LAND_TARGETS = (("air_temperature", 284.0), ("specific_humidity", 5e-3), ("eastward_wind", 8.0),
+                ("northward_wind", 0.0))
+
+
+def _run_relaxed(state, boundary_layer, surface, targets, steps, order, substeps):
+    """Run a relaxed column ``steps`` steps of 30 min in ``order``; returns the skin temperature
+    (K) and the sensible and latent flux (W m^-2) after every step."""
+    _with_neutral_air_response(state)
+    calls = {"heating": lambda s: _relax(s, targets),
+             "boundary_layer": _boundary_layer_calls(boundary_layer, substeps),
+             "surface": lambda s: _call_surface(s, surface, HALF_HOUR)}
+    history = []
+    for _ in range(steps):
+        for name in order:
+            calls[name](state)
+        history.append((_value(state, "surface_temperature"), _value(state, SENSIBLE),
+                        _value(state, LATENT)))
+    return np.array(history)
+
+
+def _relaxed_ice_column(air_response, steps=500, beta=None, order=DEFAULT_ORDER):
     """A column with stationary forcing, run to its fixed point.
 
     Thin sea ice (5 cm, fixed thickness), fixed shortwave and longwave fluxes at the surface, and
@@ -325,34 +412,28 @@ def _relaxed_ice_column(air_response, steps=500, relaxation=3 * 3600.0, beta=Non
     (an e-folding of 30 h); after 500 steps the distance left to the fixed point is about 2e-5 K
     and 2e-4 W m^-2. ``air_response=False`` makes the surface ignore R and the two increments:
     the air held fixed. ``beta`` is a fixed ``surface_evaporation_efficiency`` in the state, with
-    ``CoupledSurface(surface_humidity="evaporation_efficiency")``. Returns the skin temperature
-    (K) and the sensible and latent flux (W m^-2) after every step.
+    ``CoupledSurface(surface_humidity="evaporation_efficiency")``. ``order`` is one of
+    ``ORDERS``, the relaxation playing the "heating". Returns the skin temperature (K) and the
+    sensible and latent flux (W m^-2) after every step.
     """
     boundary_layer = _boundary_layer()
     state, _, surface = _ice_column(boundary_layer, thickness=0.05, air_temperature=262.0, nz=10,
                                     air_response=air_response, beta=beta)
     _set(state, downwelling_longwave_flux_in_air=200.0, upwelling_longwave_flux_in_air=235.0)
-    weight = HALF_HOUR.total_seconds() / relaxation
-    history = []
-    for _ in range(steps):
-        for name, target in (("air_temperature", 262.0), ("specific_humidity", 1e-4),
-                             ("eastward_wind", 8.0), ("northward_wind", 0.0)):
-            values = state[name].values
-            values[...] += (target - values) * weight
-        diagnostics, new_state = boundary_layer(state, HALF_HOUR)
-        state.update(new_state)
-        state.update(diagnostics)
-        state["time"] = state["time"] + HALF_HOUR
-        state.update(surface(state))
-        history.append((_value(state, "surface_temperature"), _value(state, SENSIBLE),
-                        _value(state, LATENT)))
+    history = _run_relaxed(state, boundary_layer, surface, ICE_TARGETS, steps, order, 1)
     if beta is not None:
         assert _value(state, "surface_evaporation_efficiency") == beta
-    return np.array(history)
+    return history
 
 
-def test_fixed_point_does_not_depend_on_the_air_response():
+@pytest.mark.parametrize("order", ["heating, boundary layer, surface",
+                                   "boundary layer, heating, surface"])
+def test_fixed_point_does_not_depend_on_the_air_response(order):
     """The air's implicit response changes how the column gets to its steady state, not the state.
+
+    Run in both cyclic orders of ``ORDERS``: with the relaxation between the boundary layer and
+    the surface as well, the R terms cancel against the state the surface reads (see
+    ``test_land_fixed_point_in_every_call_order``).
 
     Same stationary column, run to its fixed point with the surface using R (``air_response=True``)
     and with the air held fixed (R = 0, today's coupling). At a fixed point the lowest layer's
@@ -364,8 +445,8 @@ def test_fixed_point_does_not_depend_on_the_air_response():
     coefficient is cut by 1 / (1 + g R), g R being about 0.12 here, and the two fixed points
     differ by about 0.13 K and 1 W m^-2.
     """
-    with_response = _relaxed_ice_column(True)
-    held_fixed = _relaxed_ice_column(False)
+    with_response = _relaxed_ice_column(True, order=ORDERS[order])
+    held_fixed = _relaxed_ice_column(False, order=ORDERS[order])
     assert abs(held_fixed[-1, 1]) > 10.0           # the sensible flux is not vacuously small
     _assert_same_fixed_point(with_response, held_fixed)
 
@@ -383,7 +464,7 @@ def test_fixed_point_with_the_mixed_surface_humidity_does_not_depend_on_the_air_
     _assert_same_fixed_point(with_response, held_fixed)
 
 
-def _relaxed_land_column(air_response, steps=400, relaxation=3 * 3600.0):
+def _relaxed_land_column(air_response, steps=400, order=DEFAULT_ORDER, substeps=1):
     """Land whose soil limits evaporation (beta about 0.25), run to its fixed point.
 
     ``SecondBEST(implicit_surface_flux=True)`` in ``CoupledSurface`` (``fluxes="model"``) under
@@ -391,8 +472,9 @@ def _relaxed_land_column(air_response, steps=400, relaxation=3 * 3600.0):
     80 up, longwave 330 down and 400 up), the air relaxed to 284 K, 5 g/kg and 8 m/s as in
     ``_relaxed_ice_column``. A 15 cm soil of three layers (wetness 0.38, unfrozen, so its water
     does not change) keeps the slowest mode at a factor of about 0.96 per 30 min step; after 400
-    steps the distance left is about 1e-6 K and 1e-5 W m^-2. Returns the skin temperature (K),
-    the sensible and latent flux (W m^-2) after every step, and beta after the last.
+    steps the distance left is about 1e-6 K and 1e-5 W m^-2. ``order`` is one of ``ORDERS``;
+    ``substeps`` calls the boundary layer that many times per step. Returns the skin temperature
+    (K), the sensible and latent flux (W m^-2) after every step, and beta after the last.
     """
     boundary_layer = _boundary_layer()
     second_best = SecondBEST(implicit_surface_flux=True, air_response=air_response)
@@ -408,21 +490,8 @@ def _relaxed_land_column(air_response, steps=400, relaxation=3 * 3600.0):
     _fixed_shortwave(state, 300.0, 80.0)
     state["time"] = START
     state.update(surface.prime(state, recompute=True))
-    weight = HALF_HOUR.total_seconds() / relaxation
-    history = []
-    for _ in range(steps):
-        for name, target in (("air_temperature", 284.0), ("specific_humidity", 5e-3),
-                             ("eastward_wind", 8.0), ("northward_wind", 0.0)):
-            values = state[name].values
-            values[...] += (target - values) * weight
-        diagnostics, new_state = boundary_layer(state, HALF_HOUR)
-        state.update(new_state)
-        state.update(diagnostics)
-        state["time"] = state["time"] + HALF_HOUR
-        state.update(surface(state))
-        history.append((_value(state, "surface_temperature"), _value(state, SENSIBLE),
-                        _value(state, LATENT)))
-    return np.array(history), _value(state, "surface_evaporation_efficiency")
+    history = _run_relaxed(state, boundary_layer, surface, LAND_TARGETS, steps, order, substeps)
+    return history, _value(state, "surface_evaporation_efficiency")
 
 
 def test_land_fixed_point_with_limited_evaporation_does_not_depend_on_the_air_response():
@@ -442,17 +511,161 @@ def test_land_fixed_point_with_limited_evaporation_does_not_depend_on_the_air_re
     _assert_same_fixed_point(with_response, held_fixed)
 
 
-def _run_land(steps, state=None):
-    """``steps`` steps of the land column, from a fresh one or from ``state`` with new
-    components."""
+def _fixed_point_offset_bound(a, b, a0, b0):
+    """An upper bound on how far the fixed-point difference b - a of two runs with R is from the
+    difference b0 - a0 of the same two set-ups with R = 0: the difference of their last values
+    plus the distance each of the four runs still has to go."""
+    return (np.abs((b[-1] - a[-1]) - (b0[-1] - a0[-1]))
+            + sum(_distance_to_fixed_point(run) for run in (a, b, a0, b0)))
+
+
+def test_land_fixed_point_in_every_call_order():
+    """R adds no dependence on the order of the calls to the fixed point; the R = 0 scheme has
+    its own, and R keeps it as it is.
+
+    The land column with limited evaporation of the test above, run in each order of ``ORDERS``
+    with R and with R = 0. Let T1s be the lowest layer's temperature in the state when the
+    surface is called, whatever ran before it. The surface's formula is
+    H (1 + g R) = cp g (Ts - T1*) with T1* = T1s - delta T1, and at a fixed point the increment
+    the boundary layer reports is that of the flux it applied, which is the surface's:
+    delta T1 = R H / cp. So H = cp g (Ts - T1s), the R = 0 flux against the same T1s, in every
+    order (and likewise E with beta). Checked:
+
+    - R and R = 0 reach the same fixed point in each order, to ``FIXED_POINT_TOLERANCE``.
+    - The second and third orders are one cycle started at different calls; their fixed point is
+      the same.
+    - The R = 0 fixed point does depend on the cyclic order: the surface reads the lowest layer
+      after the boundary layer in one, after the relaxation in the other. The relaxation here
+      takes a sixth of the departure each step, so the surface sees a lowest layer 0.54 K
+      cooler (and a different wind, hence drag), and the skin moves by 0.72 K (the fluxes are
+      pinned by the fixed radiation and the soil's supply).
+      With R the move is the same to within the tolerance.
+    """
+    runs = {(name, response): _relaxed_land_column(response, order=order)[0]
+            for name, order in ORDERS.items() for response in (True, False)}
+    for name in ORDERS:
+        _assert_same_fixed_point(runs[name, True], runs[name, False])
+    first, second, third = ORDERS
+    _assert_same_fixed_point(runs[second, True], runs[third, True])
+    bound = _fixed_point_offset_bound(runs[first, True], runs[third, True],
+                                      runs[first, False], runs[third, False])
+    assert np.all(bound < FIXED_POINT_TOLERANCE), bound
+    move = runs[third, False][-1, 0] - runs[first, False][-1, 0]
+    assert 0.5 < abs(move) < 1.0, move             # the R = 0 scheme's own order dependence, K
+
+
+def test_land_fixed_point_with_a_substepped_boundary_layer_does_not_depend_on_the_air_response():
+    """The boundary layer called twice per surface step, each over 15 min. R is then the
+    response of one substep, not of the surface's step, which is a worse guess of the air's
+    response within the step; but the increments it reports are those of the same R, so at a
+    fixed point delta T1 = R H / cp still cancels the R in the denominator, and the fixed point is
+    the R = 0 one (which moves by about 0.12 K of skin from the unsubstepped run)."""
+    with_response, _ = _relaxed_land_column(True, substeps=2)
+    held_fixed, _ = _relaxed_land_column(False, substeps=2)
+    _assert_same_fixed_point(with_response, held_fixed)
+
+
+def _radiation_column_calls(radiation, boundary_layer, surface, timestep=HALF_HOUR):
+    """The three calls of a radiation column, by the names of ``ORDERS``."""
+    return {"heating": lambda state: _radiate(state, radiation, timestep),
+            "boundary_layer": lambda state: _call_boundary_layer(state, boundary_layer, timestep),
+            "surface": lambda state: _call_surface(state, surface, timestep)}
+
+
+def _net_radiation_at_surface(state):
+    """Net downward radiation at the surface in the state (W m^-2)."""
+    return (_value_at(state, "downwelling_shortwave_flux_in_air", 0)
+            - _value_at(state, "upwelling_shortwave_flux_in_air", 0)
+            + _value_at(state, "downwelling_longwave_flux_in_air", 0)
+            - _value_at(state, "upwelling_longwave_flux_in_air", 0))
+
+
+@pytest.mark.parametrize("order", list(ORDERS))
+@pytest.mark.parametrize("column", ["sea ice", "land"])
+def test_the_air_takes_the_applied_flux_in_every_call_order(column, order):
+    """Closure does not depend on the order of the calls; only the lag does.
+
+    24 steps of 30 min of the radiation columns, each call measured on its own.
+
+    - Each boundary-layer call changes the air's moist enthalpy by exactly the flux in the state,
+      (H_after - H_before) / dt = F, and its water by LH / Lv.
+    - That flux is the one the surface reported at its last call: in the same step when the
+      surface is called before the boundary layer, in the step before otherwise (the first call
+      then takes the flux of ``prime``).
+    - Each surface call closes its own balance with the flux it reported, F_rep, and the
+      radiation in the state when it is called: over land the soil's enthalpy changes by the net
+      radiation at the surface less F_rep; over sea ice the skin passes net radiation less F_rep
+      into the ice (``surface_downward_heat_flux_in_sea_ice``).
+
+    All to round-off (the column enthalpy is about 3e9 J m^-2, so 1e-8 W m^-2 over 30 min is a
+    few units in its last place). Pairing with the other lag fails by more than 0.1 W m^-2.
+    """
+    _, _, Lv = _constants()
+    seconds = HALF_HOUR.total_seconds()
+    boundary_layer = _boundary_layer()
+    if column == "land":
+        state, radiation, surface = _land_column(boundary_layer)
+    else:
+        state, radiation, surface = _ice_column(boundary_layer)
+    _with_neutral_air_response(state)
+    calls = _radiation_column_calls(radiation, boundary_layer, surface)
+    primed = (_value(state, SENSIBLE) + _value(state, LATENT), _value(state, LATENT))
+    air, reported, surface_balance = [], [], []
+
+    def boundary_layer_call(state):
+        enthalpy, water = _air_content(state)
+        given = (_value(state, SENSIBLE) + _value(state, LATENT), _value(state, LATENT))
+        calls["boundary_layer"](state)
+        after = _air_content(state)
+        air.append(((after[0] - enthalpy) / seconds, (after[1] - water) / seconds, given))
+
+    def surface_call(state):
+        radiation_in = _net_radiation_at_surface(state)
+        soil = _soil_enthalpy(state) if column == "land" else 0.0
+        calls["surface"](state)
+        flux = (_value(state, SENSIBLE) + _value(state, LATENT), _value(state, LATENT))
+        reported.append(flux)
+        if column == "land":
+            surface_balance.append((_soil_enthalpy(state) - soil) / seconds
+                                   - (radiation_in - flux[0]))
+        else:
+            surface_balance.append(radiation_in - flux[0]
+                                   - _value(state, "surface_downward_heat_flux_in_sea_ice"))
+
+    run = {"heating": calls["heating"], "boundary_layer": boundary_layer_call,
+           "surface": surface_call}
+    for _ in range(24):
+        for name in ORDERS[order]:
+            run[name](state)
+
+    same_step = ORDERS[order].index("surface") < ORDERS[order].index("boundary_layer")
+    lagged = [primed] + reported[:-1]
+    expected, other = (reported, lagged) if same_step else (lagged, reported)
+    gain = np.array([a[0] for a in air])
+    water = np.array([a[1] for a in air])
+    given = np.array([a[2][0] for a in air])
+    assert np.max(np.abs(gain - given)) < 1e-8
+    assert np.max(np.abs(gain - np.array([f[0] for f in expected]))) < 1e-8
+    assert np.max(np.abs(water - np.array([f[1] for f in expected]) / Lv)) < 1e-8 / Lv
+    assert np.max(np.abs(gain - np.array([f[0] for f in other]))) > 0.1
+    assert np.max(np.abs(surface_balance)) < 1e-8
+    if column == "land":
+        assert max(abs(f[1]) for f in reported) > 10.0     # evaporating: the water test counts
+
+
+def _run_land(steps, state=None, order=DEFAULT_ORDER):
+    """``steps`` steps of the land column in ``order``, from a fresh one or from ``state`` with
+    new components."""
     boundary_layer = _boundary_layer()
     fresh, radiation, surface = _land_column(boundary_layer)
     if state is None:
         state = fresh
     else:       # a restart: ``prime`` without ``recompute`` only sets the first step's start time
         state.update(surface.prime(state))
+    calls = _radiation_column_calls(radiation, boundary_layer, surface)
     for _ in range(steps):
-        _step(state, radiation, boundary_layer, surface)
+        for name in order:
+            calls[name](state)
     return state
 
 
@@ -466,26 +679,43 @@ def _assert_states_identical(a, b):
                                       err_msg=name)
 
 
-def test_column_restart_exact():
+@pytest.mark.parametrize("order", ["heating, boundary layer, surface",
+                                   "surface, boundary layer, heating"])
+def test_column_restart_exact(order):
     """24 unbroken steps equal 12 steps, a pickled state, new components built from scratch
     (``prime`` without ``recompute``, which keeps the saved fluxes), and 12 more steps, bit for
     bit. The flux the surface applied is in the state, so the restart carries it; it is not zero
-    at the cut. R is in the state too and the comparison covers it, but in this stepping order
-    the boundary layer overwrites R before anything reads it, so only the applied flux is truly
-    carried.
+    at the cut.
+
+    What else the restart must carry depends on the order. With the boundary layer before the
+    surface, the boundary layer overwrites R and its two increments before anything reads them,
+    so a restart that loses them (here: reset to 0) is still bit for bit. With the surface first,
+    the surface reads them before the boundary layer writes them, so they are carried, and a
+    restart that loses them is not bit for bit.
 
     This is a restart of the state, as ``climt.io`` writes it. The test does not go through
     ``climt.io.OutputPlan``: ``build_column_model`` hosts a surface only with ``fluxes="state"``
     (``RawSurface``), not the ``"model"`` and ``"implicit"`` modes of this design, and a plan
     on a hand-written loop checkpoints its own carries, not the model state.
     """
-    unbroken = _run_land(24)
-    first = _run_land(12)
+    order = ORDERS[order]
+    unbroken = _run_land(24, order=order)
+    first = _run_land(12, order=order)
     assert abs(_value(first, SENSIBLE)) > 1e-6
     assert _value(first, RESPONSE) > 0.0
     restored = pickle.loads(pickle.dumps(first))
-    resumed = _run_land(12, state=restored)
+    resumed = _run_land(12, state=restored, order=order)
     _assert_states_identical(unbroken, resumed)
+
+    forgetful = pickle.loads(pickle.dumps(first))
+    _set(forgetful, **{RESPONSE: 0.0, DT1: 0.0, DQ1: 0.0})
+    resumed = _run_land(12, state=forgetful, order=order)
+    surface_first = order.index("surface") < order.index("boundary_layer")
+    skin = abs(_value(resumed, "surface_temperature") - _value(unbroken, "surface_temperature"))
+    if surface_first:
+        assert skin > 1e-6
+    else:
+        _assert_states_identical(unbroken, resumed)
 
 
 def test_dry_column_stays_dry():

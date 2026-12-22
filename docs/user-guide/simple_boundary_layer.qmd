@@ -173,7 +173,10 @@ the surface component, it reads the surface component's *previous*-step fluxes
 (and zero on the first step), provided the time loop does
 `state.update(diagnostics)`. Calling `SimpleBoundaryLayer` directly in the time
 loop, after the surface component and with a `state.update(...)` in between,
-has no lag. Both patterns are legitimate — pick one knowingly.
+has no lag. Both patterns are legitimate — pick one knowingly. With
+`report_air_response=True`, the order changes the transient and how a run starts
+and restarts, but not conservation or the fixed point; see
+[The order of the calls](surface_coupling.qmd#the-order-of-the-calls).
 :::
 
 ### What is diffused

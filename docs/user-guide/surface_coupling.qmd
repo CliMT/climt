@@ -142,7 +142,7 @@ not a small correction exactly where the explicit skin was unstable.
 
 ## 4. The algorithm
 
-Each step, in the usual order of a climt model:
+Each step, in the usual order of a climt model (section 7 says what another order changes):
 
 1. **Boundary layer.** It diffuses its column, taking the surface fluxes in the state as a
    prescribed flux at its lower boundary (its `surface_fluxes="external"` mode). It then
@@ -175,12 +175,14 @@ the energy one side loses is, to round-off, the energy the other gains. Nothing 
 reconstructed afterwards and no correction is carried from one component to the other.
 Water closes the same way, through $E$. A restart needs only what is already in the state:
 the fluxes the surface applied.
-$R$ is in the state too, but the boundary layer overwrites it before anything reads it, so
-only the applied flux is truly carried. A restarted run is bit for bit. Calling the
-boundary layer more often than the surface (substepping) is not covered: $R$ is then the
-response of one substep, not of the surface's step. The implicit mode (`fluxes="implicit"`)
-refuses an update interval, and `fluxes="model"` refuses an interval longer than the
-timestep, for the same reason.
+$R$ and the two increments are in the state too. In the recommended order (section 7) the
+boundary layer overwrites them before anything reads them, so only the applied flux is truly
+carried; with the surface called first they are carried as well. A restarted run is bit for
+bit. Calling the boundary layer more often than the surface (substepping) leaves the fixed
+point alone (section 7), but $R$ is then the response of one substep, not of the surface's
+step, so the surface's step is less implicit than it could be. The implicit mode
+(`fluxes="implicit"`) refuses an update interval, and `fluxes="model"` refuses an interval
+longer than the timestep, for the same reason.
 
 None of the formulas lives in two places. The bulk formula (`climt/_core/surface_fluxes.py`)
 gains one optional argument, $R$, with default 0. The boundary layer knows nothing about
@@ -217,8 +219,8 @@ with $R = 0$:
   the mixed humidity give the same flux, $\beta g\,(q_\mathrm{sat} - q_1)$, and
   `CoupledSurface` keeps the mixed humidity there, bit for bit as before.
 
-A time-stepping scheme must not move the fixed point, and this one does not; three tests
-check it (section 7).
+A time-stepping scheme must not move the fixed point, and this one does not, in any order of
+the calls (section 7); tests check it (section 8).
 
 What $R$ changes is the way to the fixed point. The surface sees, within its step, how far
 the lowest layer will move in answer to its flux, so the flux of each step is the one that
@@ -245,7 +247,95 @@ that, and it stays bounded with $R = 0$ too (see "Measured").
 - **Momentum is unchanged:** the stress stays explicit in the surface and implicit in the
   air, as before. No surface has a momentum budget that would need more.
 
-## 7. Limits and checks
+## 7. The order of the calls
+
+A step calls the boundary layer, the surface, and components that change the lowest layer:
+radiation, convection, condensation, the dynamics. Only the transient, and how the run must
+start and restart, depend on the order in which they are called. Conservation does not, and
+neither does the fact that $R$ leaves the fixed point where $R = 0$ puts it.
+
+**Conservation.** The air takes exactly the flux the surface applied, in any order. The
+order only sets when. With the surface before the boundary layer, the boundary layer applies
+the flux in the same step. Otherwise it applies it in the next step, and its first call takes
+the flux of `prime`. No other component writes the fluxes in the state between the two calls.
+
+**The fixed point.** Let $T_1^{s}$ be the lowest layer's temperature in the state when the
+surface is called, whatever ran before it. The surface solves
+$H\,(1 + gR) = c_p\,g\,(T_s - T_1^{s} + \delta T_1)$, with $g = \rho C_h U$. At a steady state
+the boundary layer's increment is that of the flux it applied, which is the surface's:
+$\delta T_1 = R H/c_p$. So
+
+$$
+H = c_p\,g\,(T_s - T_1^{s}),
+$$
+
+the $R = 0$ flux against the same $T_1^{s}$, in every order. The same steps with
+$\delta q_1 = R E$ give the $R = 0$ evaporation. The argument needs only that the $R$ in the
+denominator is the one that produced $\delta T_1$. So it also holds when the boundary layer is
+called several times per surface step.
+
+**What the order changes.**
+
+- *The split scheme's own fixed point, with $R$ or without it.* The surface reads the lowest
+  layer (its temperature, humidity and wind) at a different point of the cycle: right after
+  the boundary layer, or after whatever runs between the two. This is ordinary splitting
+  error, about as large as what the components in between change in one step. $R$ adds
+  nothing to it. In a test column the air is relaxed towards a fixed state over 3 h, a strong
+  stand-in for radiation that removes a sixth of the departure every 30-minute step. Moving
+  the relaxation from before the boundary layer to between it and the surface moves the
+  fixed-point skin by 0.72 K. The move is the same with $R$ and with $R = 0$, to within
+  10⁻⁴ K.
+- *The transient.* $T_1^{s} - \delta T_1$ is exactly the no-flux value of the step the
+  boundary layer just took only when nothing changes the lowest layer between the two calls.
+  Otherwise the surface's guess of the air's reply is off by what changed it.
+- *The first step.* A surface called before any boundary layer finds no $R$ in the state.
+  `CoupledSurface(air_response=True)` then raises a `ValueError` naming the field. Start such
+  a run with $R$ and the two increments in the state at their registry defaults (0). Its
+  first surface step is then an $R = 0$ step.
+- *Restarts.* With the boundary layer before the surface, $R$ and the increments are
+  overwritten before anything reads them. With the surface first, the surface reads them
+  first, so a restart must save them (a state saved whole does). A restart that resets them
+  to 0 is still bit for bit in the first order and not in the second, and the restart test
+  checks both.
+
+Measured differences in the skin temperature from the recommended order (heating, then
+boundary layer, then surface), from the same start (`--call-order` of
+`scripts/experiments/implicit_coupling_trappist_column.py`). The thin skin is the column of
+"Measured" below (1 h step). The land column is wet soil under gray radiation with a 30-minute
+step. Each entry gives the largest difference on day 1 and on day 2, in K:
+
+| Column | Order | With $R$ | With $R = 0$ |
+|---|---|---|---|
+| thin skin | boundary layer, heating, surface | 0.015, 0.005 | 0.006, 0.006 |
+| thin skin | surface, boundary layer, heating | 8.1, 0.21 | 5.1, 0.11 |
+| land | boundary layer, heating, surface | 0.005, 0.003 | 0.002, 0.003 |
+| land | surface, boundary layer, heating | 0.15, 0.11 | 0.18, 0.09 |
+
+Gray radiation changes the lowest layer by 0.02–0.03 K per step in these columns, and the two
+cyclic orders differ by less than that. The surface-first order differs more for two
+reasons. Its first surface step has no $R$, so the thin skin jumps to 265.3 K instead of
+257.2 K. And its surface reads the air one boundary-layer call earlier throughout, which
+lasts in the land column, whose skin warms by 0.3 K per step at first. For comparison, $R$
+itself changes the thin skin by up to 12.6 K on day 1.
+
+**Recommended order: the boundary layer directly before the surface.** Then
+$T_1^{s} - \delta T_1$ is the boundary layer's own no-flux value, the first step has its $R$,
+and a restart needs only the applied flux. A component that must follow the boundary layer,
+such as condensation of what it mixed up, may still run between the two. That is correct, and
+it changes the transient by about what that component changes in the lowest layer per step.
+
+**The model builders.** No order is wrong, so no builder enforces one. `build_column_model`
+and `build_gcm` take a surface only through `RawSurface`, which supports only
+`fluxes="state"`. So they host neither the `"model"` nor the `"implicit"` mode, nor
+`CoupledSurface(air_response=True)`. They call the surface after all the steppers. That is
+the recommended order when the boundary layer is the last stepper. `build_column_model` does
+compile the boundary layer and `SecondBEST(implicit_surface_flux=True, air_response=True)` as
+two plain `steppers`, if `SecondBEST`'s `diagnostics=` leaves out its drag law (otherwise both
+report the drag coefficient and the build refuses). It calls them in the order of the list.
+This route has no test yet. A builder that comes to host these modes with the surface first
+must seed $R$ and the increments, and must save them in its restarts.
+
+## 8. Limits and checks
 
 - **$R = 0$ is today's coupling.** With $R = 0$ the formulas reduce to a surface implicit
   in its own skin with the air held fixed. That is what every existing configuration does,
@@ -259,8 +349,13 @@ that, and it stays bounded with $R = 0$ too (see "Measured").
   still has to go (bounded from its measured rate of convergence) is added: sea ice at
   saturation humidity, sea ice with `surface_humidity="evaporation_efficiency"` and
   $\beta = 0.4$, and `SecondBEST` over a soil that limits evaporation ($\beta \approx 0.25$).
-  A column must close energy and water to round-off over many steps, and a thin ice skin
-  with a one-hour step, a 20 m lowest layer and a strong wind must stay bounded.
+  The sea-ice column is run in both cyclic orders of the calls. The land column is run in
+  three orders, and with the boundary layer called twice per step. In each, $R$ and $R = 0$
+  must agree, and the move of the fixed point between the two cyclic orders must be the same
+  with $R$ as with $R = 0$. Each boundary-layer call, in each of the three orders, must change
+  the air by exactly the flux the surface reported, with that order's lag. A column must close
+  energy and water to round-off over many steps, and a thin ice skin with a one-hour step, a
+  20 m lowest layer and a strong wind must stay bounded.
 
 ## Prior work
 
@@ -356,9 +451,9 @@ reaches 257.2 K and then cools steadily. The two runs differ by up to 12.6 K in 
 
 ### Limits
 
-- These modes are not hosted by `build_column_model`, whose `RawSurface` supports only
-  `fluxes="state"`. `climt.io` restarts of them are not supported yet; the column restart
-  test pickles the state instead.
+- These modes are not hosted by the `surface=` of `build_column_model` or `build_gcm`, whose
+  `RawSurface` supports only `fluxes="state"` (section 7). `climt.io` restarts of them are
+  not supported yet; the column restart test pickles the state instead.
 - A bone-dry `SecondBEST` soil still evaporates about 10⁻²² kg kg⁻¹, because of its existing
   wetness clamp at 10⁻³.
 - `SeaIce` in `CoupledSurface` on a default state fails, because

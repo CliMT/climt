@@ -256,6 +256,51 @@ def thin_skin():
         print("{:14s} skin range (K): {:.1f} - {:.1f}".format(label, low, high))
 
 
+def call_order(hours=48):
+    """How much the order of the calls changes the way to the fixed point (printed, not
+    asserted; ``tests/test_implicit_coupling_column.py`` asserts that it does not change closure
+    and that R adds nothing to its effect on the fixed point).
+
+    Two columns of the tests, each in the three orders of ``ORDERS``, with R and with R = 0: the
+    thin skin (1 cm of ice, 20 m s^-1, 20 m lowest layer, 1 h step) and the land column (wet soil
+    under gray radiation, 30 min step). Prints the largest difference of the skin temperature
+    from the run in the first order, on day 1 and on day 2, and the first three hours."""
+    from datetime import timedelta as _timedelta
+    from tests.test_implicit_coupling_column import (
+        HALF_HOUR, ORDERS, _boundary_layer, _ice_column, _land_column, _radiation_column_calls,
+        _value, _with_neutral_air_response)
+
+    def skin(column, order, air_response):
+        boundary_layer = _boundary_layer()
+        if column == "thin skin":
+            state, radiation, surface = _ice_column(boundary_layer, thickness=0.01, wind=20.0,
+                                                    nz=60, air_response=air_response)
+            timestep = _timedelta(hours=1)
+        else:
+            state, radiation, surface = _land_column(boundary_layer, air_response=air_response)
+            timestep = HALF_HOUR
+        _with_neutral_air_response(state)
+        calls = _radiation_column_calls(radiation, boundary_layer, surface, timestep)
+        values = []
+        for _ in range(int(hours * 3600 / timestep.total_seconds())):
+            for name in ORDERS[order]:
+                calls[name](state)
+            values.append(_value(state, "surface_temperature"))
+        return np.array(values)
+
+    names = list(ORDERS)
+    for column in ("thin skin", "land"):
+        for air_response, label in ((True, "R"), (False, "R = 0")):
+            runs = {name: skin(column, name, air_response) for name in names}
+            day = len(runs[names[0]]) // 2
+            print("{}, {}".format(column, label))
+            for name in names:
+                difference = np.abs(runs[name] - runs[names[0]])
+                print("  {:34s} first 3 steps {}  max |dTs| day 1 {:.4f} K, day 2 {:.4f} K".format(
+                    name, np.round(runs[name][:3], 2), difference[:day].max(),
+                    difference[day:].max()))
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--mode", choices=MODES)
@@ -266,9 +311,12 @@ if __name__ == "__main__":
                         default="dry_static_energy", help="the boundary layer's diffused variable")
     parser.add_argument("--compare", action="store_true")
     parser.add_argument("--thin-skin", action="store_true")
+    parser.add_argument("--call-order", action="store_true")
     args = parser.parse_args()
     if args.thin_skin:
         thin_skin()
+    elif args.call_order:
+        call_order()
     elif args.compare:
         compare(args.out, args.diffuse)
     else:
