@@ -1,58 +1,73 @@
-"""Dry TRAPPIST-1e column: explicit ("bulk") against implicit ("coupled") surface coupling.
+"""Dry TRAPPIST-1e column: what the air's implicit response R does to a surface-owned flux.
 
 The configuration is the dry single column of THAI Ben1 (Fauchez et al. 2020, GMD 13, 707): 1 bar of
 N2 with 400 ppm CO2 and no water over dry land, one cell of a 1 x 1 grid, SOCRATES clear-sky
 radiation (THAI 17/42-band TRAPPIST-1e files), dry convective adjustment, the near-surface wind
-held at ``--wind`` m/s. The surface is ``SecondBEST`` over dry soil (no liquid water, so beta = 0
-and no latent flux), stepped by ``CoupledSurface``. The modes:
+held at ``--wind`` m/s. The surface is ``SecondBEST`` over dry soil (beta = 0, no latent flux),
+stepped by ``CoupledSurface`` (``surface_humidity="evaporation_efficiency"``). Each step is
+radiation (Adams-Bashforth), boundary layer, dry convective adjustment, surface. The modes:
 
-    bulk     SimpleBoundaryLayer(surface_fluxes="external", diffuse=diffuse) with
-             SecondBEST(surface_fluxes="model", implicit_surface_flux=False): the surface
-             computes the flux at the old skin temperature and applies it explicitly; the air
-             is given the same flux.
-    coupled  SimpleBoundaryLayer(surface_fluxes="coupled", diffuse=diffuse) with
-             SecondBEST(surface_fluxes="state"): the air solves with the old skin temperature
-             and reports flux and derivative; the surface solves its skin with them and returns
-             the correction, which the air adds at its next call.
+    surface_R   The surface owns the flux and is implicit in the air's response:
+                ``SimpleBoundaryLayer(surface_fluxes="external", report_air_response=True)`` with
+                ``SecondBEST(implicit_surface_flux=True, air_response=True)``, ``fluxes="model"``.
+    surface_R0  The same with R = 0 (``air_response=False``, the boundary layer does not report
+                R): the skin is implicit in itself and the air is held fixed. The pair
+                ``surface_R`` - ``surface_R0`` isolates the air's response.
+    air_bulk    A different flux owner, for reference only: ``SimpleBoundaryLayer(
+                surface_fluxes="bulk")`` computes and applies the flux; the surface steps with its
+                own explicit flux (``SecondBEST(implicit_surface_flux=False)``, ``fluxes="model"``).
+                The air's and the surface's fluxes are two numbers, so energy does not close at
+                the interface; the recorded sensible flux is the one the air applied. They differ
+                in the formula and in the heights they use, so the difference to the other modes
+                is a change of the whole flux path, not of the coupling alone.
 
-    model_implicit  as bulk, but SecondBEST(implicit_surface_flux=True).
+All use ``FriersonDrag`` for the drag coefficient and ``--diffuse dry_static_energy`` by default.
+Run (``climt-dev`` has the SOCRATES extension):
 
-Both use ``FriersonDrag`` for the drag coefficient. ``bulk`` against ``model_implicit`` isolates
-the implicit skin coupling under one boundary layer; ``bulk`` against ``coupled`` changes the
-whole flux path (below), not only the coupling. Run (``climt-dev`` has the SOCRATES extension):
-
-    conda run -n climt-dev python scripts/experiments/implicit_coupling_trappist_column.py \\
-        --mode bulk --days 200 --out debug_data
-    conda run -n climt-dev python scripts/experiments/implicit_coupling_trappist_column.py \\
-        --mode coupled --days 200 --out debug_data
+    for m in surface_R surface_R0 air_bulk; do
+      conda run -n climt-dev python scripts/experiments/implicit_coupling_trappist_column.py \\
+          --mode $m --days 1000 --out debug_data &
+    done; wait
     conda run -n climt-dev python scripts/experiments/implicit_coupling_trappist_column.py \\
         --compare --out debug_data
+    conda run -n climt-dev python scripts/experiments/implicit_coupling_trappist_column.py \\
+        --thin-skin
 
-Each run writes ``implicit_coupling_trappist_<mode>.npz`` (daily means of the skin temperature and
-the sensible flux); ``--compare`` reads both, prints the last-50-day means and their differences
-and writes ``implicit_coupling_trappist_column_<diffuse>.png``.
+Each run writes ``implicit_coupling_trappist_<mode>.npz`` (daily means of the skin temperature, the
+sensible flux and the top-of-atmosphere net flux); ``--compare`` reads them, prints the last-50-day
+means, the TOA net flux, and the differences, and writes ``implicit_coupling_trappist_column.png``.
+``--thin-skin`` prints the skin range of a 1 cm ice column in 20 m/s wind (Delta t = 1 h, 20 m
+lowest layer, 10 days) with R, with R = 0 and with an explicit skin.
 
-``--diffuse temperature`` diffuses T instead of dry static energy cp T + g z. The two modes
-then use the same sensible-flux formula, cp rho C |v| (T_s - T_0). With dry static energy the
-coupled layer's flux has the extra term -g z_0 / cp (z_0 the height of the lowest level, about
-0.6 K here) that SecondBEST's own bulk flux lacks. The flux paths also differ in that the
-layer's flux is evaluated inside its implicit solve, before the dry convective adjustment,
-while SecondBEST's follows it, and in the air density (interface 1 against mid-level 0, ~1%).
+Measured 22 Dec 2026 (1 h step, 5 m/s wind, 1000 days, last 50 days; the three runs in parallel
+took about 25 min each; at 10 days a run costs 14 s):
 
-Headline numbers (1 h step, 5 m/s, 1000 days, last 50 days; recipe: run ``--mode bulk``,
-``--mode model_implicit`` and ``--mode coupled`` each with ``--days 1000 --out debug_data/long``,
-then ``--compare [--against model_implicit|coupled] --out debug_data/long``):
-bulk 277.775 K / 8.1999 W m^-2; model_implicit identical (difference 0.0000), so the implicit
-coupling has no measurable effect on this column; coupled 280.526 K / 17.4499 W m^-2
-(+2.750 K, +9.250 W m^-2). At 200 days the column is not converged (and the split between
-``--diffuse`` choices there is +2.62 K, +10.14 W m^-2 for dry static energy, +1.27 K,
-+10.75 W m^-2 for temperature). Not reproduced by this script, from separate diagnostic runs:
-TOA net of about -3 W m^-2 at 200 days, ~0.3 K noise of a 50-day mean, the ~1% density
-difference, and a bulk run restarted from the coupled day-200 state that did not fall back in
-60 days (SH 17.5, Ts 280.2 K): the equilibrium may depend on the starting state, unresolved.
+    mode          T_s (K)   sensible flux (W m^-2)   TOA net (W m^-2)
+    surface_R     277.781   8.065                    -0.0002
+    surface_R0    277.775   8.200                    +0.0010
+    air_bulk      282.266   19.410                   +3.33  (not at balance)
 
-Bulk-mode thin-skin stability (``--thin-skin``): 0.45 m sea ice, 10 levels (0.05 m), 1 h, 15 m/s,
-10 days: coupled 228.6-265.4 K, bulk 228.6-262.8 K: both bounded.
+surface_R - surface_R0 = +0.006 K and -0.135 W m^-2: the air's response changes the
+equilibrium of this dry column by less than the noise of a 50-day mean of the bulk run (about
+0.15 K); it is there to make the step stable and the flux consistent, and the rungs do not need
+it to reach the same climate. Convergence: the 50-day mean T_s of surface_R and surface_R0 at days
+800, 900, 950 and 1000 is 277.754, 277.779, 277.781, 277.781 K and 277.742, 277.773, 277.775,
+277.775 K, with a standard deviation of the daily means in the last 50 days below 0.001 K, so
+both are at their fixed point; their TOA net flux in the last 50 days is below 0.002 W m^-2.
+surface_R0 reproduces the 277.775 K and 8.1999 W m^-2 of the explicit-flux run of the earlier
+version of this script, as it should: the skin was already implicit in itself there.
+
+air_bulk is a different flux owner and is not at balance (TOA net +3.3 W m^-2): the air
+applies its own flux while the soil takes its own, so the column does not conserve energy at
+the interface, and T_s wanders (the 50-day mean is 282.7, 282.2, 281.3, 282.3 K at days 800, 900,
+950 and 1000, a standard deviation of 0.15 K in the last 50). It is a reference for how far a
+different flux path moves the answer (+4.5 K, +11.2 W m^-2 against surface_R0), not a
+convergence target.
+
+Thin skin (``--thin-skin``; a 1 cm ice column, 10 levels, Delta t = 1 h, 20 m lowest layer,
+20 m/s, 10 days): with R 224.3-264.9 K, with R = 0 224.5-269.8 K, with an explicit skin
+(``SeaIce()`` given the bulk flux at the old skin temperature) the skin goes non-finite and
+``CoupledSurface`` refuses the flux.
 """
 import argparse
 import os
@@ -73,7 +88,11 @@ N2_MOLE_FRACTION = 1.0 - CO2_MOLE_FRACTION
 ZENITH = np.radians(60.0)
 NZ = 40
 TIMESTEP = timedelta(hours=1)
-RECORDED = ("surface_temperature", "surface_upward_sensible_heat_flux")
+MODES = ("surface_R", "surface_R0", "air_bulk")
+LABELS = {"surface_R": "surface owns flux, with R", "surface_R0": "surface owns flux, R = 0",
+          "air_bulk": "air owns flux (bulk), reference"}
+SENSIBLE = "surface_upward_sensible_heat_flux"
+RECORDED = ("surface_temperature", SENSIBLE, "toa_net_flux")
 
 
 def build(mode, diffuse="dry_static_energy"):
@@ -85,15 +104,20 @@ def build(mode, diffuse="dry_static_energy"):
     longwave = SocratesLongwave(spectral_file="sp_lw_17_trappist1e",
                                 cloud_overlap_method="clear_only")
     dry_convection = DryConvectiveAdjustment()
-    if mode == "coupled":
-        boundary_layer = SimpleBoundaryLayer(surface_fluxes="coupled", diffuse=diffuse)
-        soil = SecondBEST(surface_fluxes="state")
+    drag = [SoilProperties(), FriersonDrag(), BareSoilAlbedo()]
+    if mode == "air_bulk":
+        boundary_layer = SimpleBoundaryLayer(surface_fluxes="bulk", diffuse=diffuse)
+        soil = SecondBEST(implicit_surface_flux=False, diagnostics=drag)
+        fluxes = "model"
     else:
-        boundary_layer = SimpleBoundaryLayer(surface_fluxes="external", diffuse=diffuse)
-        soil = SecondBEST(surface_fluxes="model", implicit_surface_flux=(mode == "model_implicit"),
-                          diagnostics=[SoilProperties(), FriersonDrag(), BareSoilAlbedo()])
-    surface = CoupledSurface([Surface(soil, where="land", fluxes="state" if mode == "coupled"
-                                      else "model")])
+        with_response = mode == "surface_R"
+        boundary_layer = SimpleBoundaryLayer(surface_fluxes="external", diffuse=diffuse,
+                                             report_air_response=with_response)
+        soil = SecondBEST(implicit_surface_flux=True, air_response=with_response,
+                          diagnostics=drag)
+        fluxes = "model"
+    surface = CoupledSurface([Surface(soil, where="land", fluxes=fluxes)],
+                             surface_humidity="evaporation_efficiency")
     grid = get_grid(nx=1, ny=1, nz=NZ, p_surf_in_Pa=SURFACE_PRESSURE, n_soil_interface_levels=8)
     state = get_default_state([shortwave, longwave, boundary_layer, dry_convection, soil],
                               grid_state=grid)
@@ -116,14 +140,38 @@ def build(mode, diffuse="dry_static_energy"):
 
 
 def step(state, components, wind):
+    """Radiation (stepped by Adams-Bashforth), then the Steppers, each stepping itself; the
+    stepper's new state first, its diagnostics second. Returns the sensible flux the air applied:
+    the state's (the surface's last) with an external flux, the boundary layer's own in bulk
+    mode, read before the surface overwrites it."""
+    applied = None
     for name in ("radiation", "boundary_layer", "dry_convection"):
         diagnostics, new_state = components[name](state, TIMESTEP)
         state.update(new_state)
         state.update(diagnostics)
+        if name == "boundary_layer":
+            applied = float(np.ravel(state[SENSIBLE].values)[0])
     state["time"] = state["time"] + TIMESTEP
     state.update(components["surface"](state))
     state["eastward_wind"].values[...] = wind
     state["northward_wind"].values[...] = 0.0
+    return applied
+
+
+def _toa_net(state):
+    """Net downward flux at the top (W m^-2): shortwave in less shortwave out less OLR."""
+    def top(name):
+        return float(np.ravel(state[name].values[-1])[0])
+    return (top("downwelling_shortwave_flux_in_air") - top("upwelling_shortwave_flux_in_air")
+            + top("downwelling_longwave_flux_in_air") - top("upwelling_longwave_flux_in_air"))
+
+
+def _record(state, name, applied):
+    if name == SENSIBLE:
+        return applied
+    if name == "toa_net_flux":
+        return _toa_net(state)
+    return float(np.ravel(state[name].values)[0])
 
 
 def run(mode, days, wind, out, diffuse):
@@ -135,14 +183,15 @@ def run(mode, days, wind, out, diffuse):
     for day in range(days):
         sums = {name: 0.0 for name in RECORDED}
         for _ in range(per_day):
-            step(state, components, wind)
+            applied = step(state, components, wind)
             for name in RECORDED:
-                sums[name] += float(np.ravel(state[name].values)[0]) / per_day
+                sums[name] += _record(state, name, applied) / per_day
         for name in RECORDED:
             daily[name].append(sums[name])
         if (day + 1) % 10 == 0:
-            print("{} day {:4d}  Ts {:7.2f} K  SH {:+8.3f} W m^-2".format(
-                mode, day + 1, daily[RECORDED[0]][-1], daily[RECORDED[1]][-1]), flush=True)
+            print("{} day {:4d}  Ts {:7.2f} K  SH {:+8.3f} W m^-2  TOA {:+7.3f} W m^-2".format(
+                mode, day + 1, daily[RECORDED[0]][-1], daily[RECORDED[1]][-1],
+                daily[RECORDED[2]][-1]), flush=True)
     os.makedirs(out, exist_ok=True)
     np.savez(os.path.join(out, "implicit_coupling_trappist_{}.npz".format(_tag(mode, diffuse))),
              **{name: np.array(v) for name, v in daily.items()})
@@ -152,59 +201,67 @@ def _tag(mode, diffuse):
     return mode if diffuse == "dry_static_energy" else "{}_{}".format(mode, diffuse)
 
 
-def compare(out, diffuse, other="coupled", last=50):
+def compare(out, diffuse, last=50):
     import matplotlib.pyplot as plt
 
     data = {mode: np.load(os.path.join(
         out, "implicit_coupling_trappist_{}.npz".format(_tag(mode, diffuse))))
-            for mode in ("bulk", other)}
+            for mode in MODES}
     means = {mode: {name: float(np.mean(d[name][-last:])) for name in RECORDED}
              for mode, d in data.items()}
     for mode, values in means.items():
-        print("{:8s} last {} d: Ts {:.3f} K, SH {:.4f} W m^-2".format(
-            mode, last, values[RECORDED[0]], values[RECORDED[1]]))
-    print(other + " - bulk: dTs {:+.4f} K, dSH {:+.4f} W m^-2".format(
-        means[other][RECORDED[0]] - means["bulk"][RECORDED[0]],
-        means[other][RECORDED[1]] - means["bulk"][RECORDED[1]]))
-    fig, axes = plt.subplots(2, 1, figsize=(8, 6), sharex=True)
+        print("{:10s} ({}) last {} d: Ts {:.3f} K, SH {:.4f} W m^-2, TOA net {:+.4f} W m^-2".format(
+            mode, LABELS[mode], last, values[RECORDED[0]], values[RECORDED[1]],
+            values[RECORDED[2]]))
+    for other, base in (("surface_R", "surface_R0"), ("air_bulk", "surface_R0")):
+        print("{} - {}: dTs {:+.4f} K, dSH {:+.4f} W m^-2".format(
+            other, base, means[other][RECORDED[0]] - means[base][RECORDED[0]],
+            means[other][RECORDED[1]] - means[base][RECORDED[1]]))
+    fig, axes = plt.subplots(3, 1, figsize=(8, 8), sharex=True)
     for mode, d in data.items():
-        axes[0].plot(d[RECORDED[0]], label=mode)
-        axes[1].plot(d[RECORDED[1]], label=mode)
+        for ax, name in zip(axes, RECORDED):
+            ax.plot(d[name], label=LABELS[mode])
     axes[0].set_ylabel("surface temperature (K)")
     axes[1].set_ylabel("sensible heat flux (W m$^{-2}$)")
-    axes[1].set_xlabel("day")
+    axes[2].set_ylabel("TOA net flux (W m$^{-2}$)")
+    axes[2].set_xlabel("day")
     axes[0].legend()
     for ax in axes:
         ax.grid(True, alpha=0.3)
     fig.tight_layout()
-    path = os.path.join(out, "implicit_coupling_trappist_column_{}.png".format(diffuse))
+    path = os.path.join(out, "implicit_coupling_trappist_column.png")
     fig.savefig(path, dpi=150)
     print("wrote", path)
 
 
 def thin_skin():
-    """Skin range of the thin-ice column in coupled and bulk mode (printed, not asserted)."""
-    from tests.test_implicit_coupling_column import _skin_range
-    for mode, implicit in (("coupled", True), ("bulk", False)):
-        layer = climt.StableBoundaryLayer(surface_fluxes=mode, diffuse="temperature")
-        print(mode, "skin range (K):", _skin_range(layer, implicit))
+    """Skin range of the 1 cm ice column with R, with R = 0 and with an explicit skin (printed,
+    not asserted; the test asserts the R case)."""
+    from tests.test_implicit_coupling_column import _boundary_layer, _skin_range
+    for label, air_response, implicit in (("R", True, True), ("R = 0", False, True),
+                                          ("explicit skin", False, False)):
+        try:
+            low, high = _skin_range(_boundary_layer(), air_response, implicit_skin=implicit)
+        except ValueError as error:          # CoupledSurface refuses a non-finite flux
+            print("{:14s} blew up: {}".format(label, error))
+            continue
+        print("{:14s} skin range (K): {:.1f} - {:.1f}".format(label, low, high))
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--mode", choices=("bulk", "model_implicit", "coupled"))
+    parser.add_argument("--mode", choices=MODES)
     parser.add_argument("--days", type=int, default=200)
     parser.add_argument("--wind", type=float, default=5.0)
     parser.add_argument("--out", default="debug_data")
     parser.add_argument("--diffuse", choices=("dry_static_energy", "temperature"),
                         default="dry_static_energy", help="the boundary layer's diffused variable")
     parser.add_argument("--compare", action="store_true")
-    parser.add_argument("--against", default="coupled", choices=("coupled", "model_implicit"))
     parser.add_argument("--thin-skin", action="store_true")
     args = parser.parse_args()
     if args.thin_skin:
         thin_skin()
     elif args.compare:
-        compare(args.out, args.diffuse, args.against)
+        compare(args.out, args.diffuse)
     else:
         run(args.mode, args.days, args.wind, args.out, args.diffuse)

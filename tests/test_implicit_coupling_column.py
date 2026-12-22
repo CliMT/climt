@@ -107,10 +107,13 @@ def _land_column(boundary_layer, soil_liquid=0.3, soil_temperature=286.0, air_te
 
 
 def _ice_column(boundary_layer, thickness=1.0, wind=8.0, air_temperature=250.0, skin=255.0,
-                nz=20, air_response=True, n_ice_interface_levels=10):
-    ice = SeaIce(implicit_surface_flux=True)
+                nz=20, air_response=True, n_ice_interface_levels=10, implicit_skin=True):
+    """``implicit_skin=False`` is the explicit skin (``SeaIce()`` given the bulk flux at the old
+    skin temperature), for the experiment script; the tests use the implicit one."""
+    ice = SeaIce(implicit_surface_flux=implicit_skin)
     radiation = GrayLongwaveRadiation()
-    surface = CoupledSurface([Surface(ice, "sea_ice", fluxes="implicit")],
+    surface = CoupledSurface([Surface(ice, "sea_ice",
+                                      fluxes="implicit" if implicit_skin else "bulk")],
                              air_response=air_response)
     grid = get_grid(nx=1, ny=1, nz=nz, n_ice_interface_levels=n_ice_interface_levels)
     state = get_default_state([boundary_layer, radiation, ice], grid_state=grid)
@@ -241,11 +244,12 @@ def test_column_energy_and_water_close_over_land():
     assert max(latent) > 10.0                      # evaporating: the water test is not vacuous
 
 
-def _skin_range(boundary_layer, air_response, days=10):
+def _skin_range(boundary_layer, air_response, days=10, implicit_skin=True):
     """Min and max skin temperature of a 1 cm ice column (10 levels) under a 20 m lowest layer in
     20 m s^-1 wind, with a 1 h step."""
     state, radiation, surface = _ice_column(boundary_layer, thickness=0.01, wind=20.0, nz=60,
-                                            air_response=air_response)
+                                            air_response=air_response,
+                                            implicit_skin=implicit_skin)
     timestep = timedelta(hours=1)
     low, high = np.inf, -np.inf
     for _ in range(days * 24):
@@ -272,12 +276,13 @@ def test_column_stable_thin_skin():
 
 
 def _run_land(steps, state=None):
-    """``steps`` steps of the land column, from a fresh one or from ``state`` with new components."""
+    """``steps`` steps of the land column, from a fresh one or from ``state`` with new
+    components."""
     boundary_layer = _boundary_layer()
     fresh, radiation, surface = _land_column(boundary_layer)
     if state is None:
         state = fresh
-    else:       # a restart: ``prime`` without ``recompute`` only sets the time the first step starts from
+    else:       # a restart: ``prime`` without ``recompute`` only sets the first step's start time
         state.update(surface.prime(state))
     for _ in range(steps):
         _step(state, radiation, boundary_layer, surface)
@@ -295,9 +300,10 @@ def _assert_states_identical(a, b):
 
 
 def test_column_restart_exact():
-    """24 unbroken steps equal 12 steps, a pickled state, new components built from scratch (``prime`` without
-    ``recompute``, which keeps the saved fluxes), and 12 more steps, bit for bit. The flux the surface applied and R are in the
-    state, so the restart carries them; they are not zero at the cut.
+    """24 unbroken steps equal 12 steps, a pickled state, new components built from scratch
+    (``prime`` without ``recompute``, which keeps the saved fluxes), and 12 more steps, bit for
+    bit. The flux the surface applied and R are in the state, so the restart carries them; they
+    are not zero at the cut.
 
     This is a restart of the state, as ``climt.io`` writes it. The test does not go through
     ``climt.io.OutputPlan``: ``build_column_model`` hosts a surface only with ``fluxes="state"``
