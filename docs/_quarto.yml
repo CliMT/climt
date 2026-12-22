@@ -90,6 +90,7 @@ website:
             - user-guide/data_ocean.qmd
             - user-guide/bucket_hydrology.qmd
             - user-guide/second_best.qmd
+            - user-guide/cork_clouds.qmd
         - section: "Project"
           contents:
             - user-guide/contributing.qmd
@@ -169,6 +170,8 @@ quartodoc:
           package: climt._components.cork.lw.component
         - name: CorkShortwaveRadiation
           package: climt._components.cork.sw.component
+        - name: CorkCloudOptics
+          package: climt._components.cloud_optics.component
     - title: "Convection & condensation"
       contents:
         - EmanuelConvection

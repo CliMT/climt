@@ -13,6 +13,7 @@ from .instellation import Instellation
 from .land_ice import LandIce
 from .land_mask import LandMask
 from .cork import CorkLongwaveRadiation, CorkShortwaveRadiation
+from .cloud_optics import CorkCloudOptics
 from .radiation import Frierson06LongwaveOpticalDepth, GrayLongwaveRadiation
 from .rrtmg import RRTMGLongwave, RRTMGShortwave
 from .sea_ice import SeaIce
@@ -52,6 +53,7 @@ __all__ = (
     BucketHydrology,
     CorkLongwaveRadiation,
     CorkShortwaveRadiation,
+    CorkCloudOptics,
     SecondBEST,
     SeaIce,
     LandIce,

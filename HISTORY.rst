@@ -5,6 +5,10 @@ History
 Unreleased
 ----------
 
+* **Added** — ``CorkCloudOptics``: cloud optical properties for the CORK radiation from
+  ``SimCloud``'s fields, band averages of SOCRATES 25.11's single-scattering data (BSD
+  licence, shipped with the table), with a JAX path. Built by
+  ``scripts/cork_cloud_optics/build_table.py`` (``docs/user-guide/cork_clouds.qmd``).
 * **CORK band edges (SOCRATES Phase 3)** — user-visible changes:
 
   - Earth CORK LW results change: H2O is now interpolated in log-k on a
