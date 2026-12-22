@@ -65,8 +65,8 @@ class LandIceSurface(Stepper):
     With ``implicit_fluxes=True`` it runs on JAX when any state value is a
     ``jax.Array`` (64-bit required), with the constants at construction;
     ``area_type`` stays a NumPy string array, which fixes the packed columns.
-    Every member of ``diagnostics`` must then be a ``ConstantDrag`` or have
-    ``has_jax_kernel``. With ``implicit_fluxes=False`` there is no JAX path.
+    Every member of ``diagnostics`` must then have ``has_jax_kernel`` (as
+    ``ConstantDrag`` does). With ``implicit_fluxes=False`` there is no JAX path.
     """
 
     input_properties = {}       # set per instance: depends on albedo_names
@@ -269,8 +269,7 @@ class LandIceSurface(Stepper):
             import jax.numpy as xp
 
             for member in self._diagnostics:
-                if not (type(member) is ConstantDrag
-                        or getattr(member, "has_jax_kernel", False)):
+                if not getattr(member, "has_jax_kernel", False):
                     raise NotImplementedError(
                         "LandIceSurface's diagnostics option has no JAX path "
                         f"for {type(member).__name__}")

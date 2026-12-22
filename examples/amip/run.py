@@ -227,11 +227,11 @@ def _outgoing_longwave(xp, upwelling_longwave_flux_in_air):
     return upwelling_longwave_flux_in_air[-1]
 
 
-def _absorbed_shortwave(xp, downwelling_shortwave_flux_in_air, upwelling_shortwave_flux_in_air):
+def _net_downward_shortwave(xp, downwelling_shortwave_flux_in_air, upwelling_shortwave_flux_in_air):
     return downwelling_shortwave_flux_in_air[-1] - upwelling_shortwave_flux_in_air[-1]
 
 
-def _reflected_shortwave(xp, upwelling_shortwave_flux_in_air):
+def _outgoing_shortwave(xp, upwelling_shortwave_flux_in_air):
     return upwelling_shortwave_flux_in_air[-1]
 
 
@@ -242,11 +242,11 @@ def _total_cloud(xp, cloud_area_fraction_in_atmosphere_layer):
 DERIVED = (
     Derived("toa_outgoing_longwave_flux", "W m^-2", ("lat", "lon"),
             ("upwelling_longwave_flux_in_air",), _outgoing_longwave),
-    Derived("toa_absorbed_shortwave_flux", "W m^-2", ("lat", "lon"),
+    Derived("toa_net_downward_shortwave_flux", "W m^-2", ("lat", "lon"),
             ("downwelling_shortwave_flux_in_air", "upwelling_shortwave_flux_in_air"),
-            _absorbed_shortwave),
-    Derived("toa_reflected_shortwave_flux", "W m^-2", ("lat", "lon"),
-            ("upwelling_shortwave_flux_in_air",), _reflected_shortwave),
+            _net_downward_shortwave),
+    Derived("toa_outgoing_shortwave_flux", "W m^-2", ("lat", "lon"),
+            ("upwelling_shortwave_flux_in_air",), _outgoing_shortwave),
     Derived("random_overlap_total_cloud_fraction", "dimensionless", ("lat", "lon"),
             ("cloud_area_fraction_in_atmosphere_layer",), _total_cloud),
 )
@@ -269,8 +269,18 @@ def make_plan(run_dir, checkpoint_every=timedelta(days=30), resume=None):
     ], resume=resume)
 
 
+def _holds_output(run_dir: Path) -> bool:
+    if (run_dir / "run.json").is_file():
+        return bool(open_run(run_dir))      # the committed groups
+    # output without a commit record: the plan refuses it, so leave its settings
+    return (run_dir / "output.zarr").exists() or any(run_dir.glob("*/part-*.parquet"))
+
+
 def _write_attributes(run_dir: Path, attrs: dict, resume: bool) -> None:
-    """Record the run's settings; a resumed run must have the same ones."""
+    """Record the run's settings; a resumed run must have the same ones.
+
+    A fresh run replaces the record of an earlier one that left no output.
+    """
     path = run_dir / "attributes.json"
     if resume and path.exists():
         saved = json.loads(path.read_text())
@@ -278,7 +288,7 @@ def _write_attributes(run_dir: Path, attrs: dict, resume: bool) -> None:
             if saved.get(name) != value:
                 raise ValueError(f"--resume: {run_dir} has {name}={saved.get(name)!r}, "
                                  f"but this run has {value!r}")
-    elif not path.exists():
+    elif not path.exists() or (not resume and not _holds_output(run_dir)):
         run_dir.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(attrs, indent=1))
 
@@ -297,7 +307,7 @@ def _report(model, run_dir, day, t0):
     wind = float(np.hypot(model.state["eastward_wind"], model.state["northward_wind"]).max())
     print(f"day {day:5d}  Ts={float(ds['surface_temperature']):6.2f} K  "
           f"OLR={float(ds['toa_outgoing_longwave_flux']):6.1f}  "
-          f"ASR={float(ds['toa_absorbed_shortwave_flux']):6.1f} W/m2  "
+          f"ASR={float(ds['toa_net_downward_shortwave_flux']):6.1f} W/m2  "
           f"cloud={float(ds['random_overlap_total_cloud_fraction']):.3f}  "
           f"max wind={wind:.1f} m/s  [{time.time() - t0:.0f} s]", flush=True)
 

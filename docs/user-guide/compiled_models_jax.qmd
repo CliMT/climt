@@ -183,7 +183,7 @@ The three flux sources act as in `CoupledSurface`:
   `CoupledSurface(diagnostics=...)` (`None`: `ConstantDrag()`; `[]`: the
   state's `surface_drag_coefficient_for_heat_in_air`). The list runs on the
   whole grid, and only if some surface is `"bulk"`. Under JAX each member must
-  be a `ConstantDrag` or have `has_jax_kernel` (`SurfaceLayerDrag`). The
+  have `has_jax_kernel` (`ConstantDrag`, `SurfaceLayerDrag`). The
   constants are those at build.
 - `"model"`: the surface steps on every call, with the saturation humidity of
   its surface temperature, and the fluxes it reports are what the atmosphere

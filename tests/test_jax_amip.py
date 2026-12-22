@@ -3,6 +3,8 @@
 ``build_amip`` sets global constants; conftest's fixture restores them.
 """
 from datetime import datetime, timedelta
+import json
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -252,13 +254,28 @@ def test_numba_backend_is_refused():
         _build(backend="numba")
 
 
+def test_attributes_of_a_run_without_output_are_rewritten(tmp_path):
+    """A run that died before any output must not leave its settings to the next one."""
+    from examples.amip.run import _write_attributes
+
+    run_dir = tmp_path / "amip"
+    saved = run_dir / "attributes.json"
+    _write_attributes(run_dir, {"qcl_val": 0.07}, resume=False)
+    _write_attributes(run_dir, {"qcl_val": 0.10}, resume=False)
+    assert json.loads(saved.read_text()) == {"qcl_val": 0.10}
+    _write_attributes(run_dir, {"qcl_val": 0.10}, resume=True)
+
+
 def test_command_line_writes_and_resumes(tmp_path, capsys):
     arguments = ["--years", str(1 / 365), "--nx", str(NX), "--ny", str(NY), "--nz", str(NZ),
                  "--land-ice-levels", str(ICE_LEVELS), "--out", str(tmp_path)]
     run_dir = amip.main(arguments)
     capsys.readouterr()
+    attributes = Path(run_dir) / "attributes.json"
+    recorded = attributes.read_text()
     with pytest.raises(ValueError):         # the store holds output, and no --resume
-        amip.main(arguments)
+        amip.main(arguments + ["--qcl-val", "0.1"])
+    assert attributes.read_text() == recorded
     amip.main(arguments[:1] + [str(2 / 365)] + arguments[2:] + ["--resume"])
     assert "continuing from 2000-01-02" in capsys.readouterr().out
     means = climt.io.open_run(run_dir)["time_mean_1d_global_mean"]

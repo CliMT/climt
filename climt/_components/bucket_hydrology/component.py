@@ -26,7 +26,7 @@ class BucketHydrology(Stepper):
 
     Runs on JAX when any state value is a ``jax.Array`` (64-bit required);
     ``area_type`` stays a NumPy string array. Every member of ``diagnostics``
-    must then be a ``ConstantDrag`` or have ``has_jax_kernel``.
+    must then have ``has_jax_kernel`` (as ``ConstantDrag`` does).
 
     With ``num_layers=1`` the water budget does not close on a cell that
     overflows: each step, a land cell loses
@@ -259,8 +259,7 @@ class BucketHydrology(Stepper):
             import jax.numpy as xp
 
             for member in self._diagnostics:
-                if not (type(member) is ConstantDrag
-                        or getattr(member, "has_jax_kernel", False)):
+                if not getattr(member, "has_jax_kernel", False):
                     raise NotImplementedError(
                         "BucketHydrology's diagnostics option has no JAX path "
                         f"for {type(member).__name__}")

@@ -205,7 +205,7 @@ is picked. The constants are those at construction. Differences from NumPy:
   thickness is zero.
 
 `LandIceSurface(implicit_fluxes=False)` has no JAX path, and every member of
-`diagnostics=` must be a `ConstantDrag` or have `has_jax_kernel`.
+`diagnostics=` must have `has_jax_kernel` (as `ConstantDrag` does).
 
 On a CPU, one jitted `LandIceSurface` call for the 468 land-ice cells of a 95×48 grid
 takes about 17 ms with the default 2000 levels and 1 ms with 200 levels. With 200 levels

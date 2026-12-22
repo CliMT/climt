@@ -180,8 +180,9 @@ and lags the shallow store's response to fast forcing.
 value is a `jax.Array`; it needs 64-bit precision and matches the NumPy path.
 `area_type` stays a NumPy string array, so it is static under `jax.jit`. Both
 values of `num_layers` and all soil options work. Each member of `diagnostics`
-must be a `ConstantDrag` or have `has_jax_kernel` (as `SurfaceLayerDrag` does);
-any other raises `NotImplementedError`.
+must have `has_jax_kernel` (as `ConstantDrag` and `SurfaceLayerDrag` do); any
+other raises `NotImplementedError`. A `ConstantDrag` subclass with its own
+`array_call` does not inherit the flag.
 
 ## Constructor
 

@@ -5,6 +5,8 @@ History
 Unreleased
 ----------
 
+* **Added** — ``ConstantDrag`` has ``has_jax_kernel``, so no surface treats it as a
+  special case under JAX. A subclass with its own ``array_call`` does not inherit it.
 * **Added** — ``examples/amip/run.py``: an Earth AMIP (observed SST, bucket land, land ice,
   topography, CORK with ``CorkCloudOptics``) compiled by ``build_gcm(backend="jax")``. The
   values it shares with ``examples/simcloud_test/amip_runs.py`` moved to

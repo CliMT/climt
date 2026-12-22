@@ -98,7 +98,18 @@ class ConstantDrag(DiagnosticComponent):
     ``ThicknessDistributionSeaIce`` and ``CoupledSurface``'s bulk fluxes), so a
     boundary layer's own drag does not enter their fluxes unless they are given
     ``diagnostics=[]``.
+
+    A subclass with its own ``array_call`` has no JAX path unless it sets
+    ``has_jax_kernel = True`` itself.
     """
+
+    has_jax_kernel = True       # a constant array, whatever the state's backend
+
+    def __init_subclass__(cls, **kwargs):
+        super().__init_subclass__(**kwargs)
+        # another array_call does not inherit the claim that it runs under JAX
+        if "array_call" in vars(cls) and "has_jax_kernel" not in vars(cls):
+            cls.has_jax_kernel = False
 
     input_properties = {"area_type": {"dims": ["*"], "units": "dimensionless"}}
     diagnostic_properties = {

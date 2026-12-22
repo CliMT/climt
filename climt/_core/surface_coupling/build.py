@@ -77,11 +77,8 @@ def _convert_prescribed_constant(name, source, target_spec, backend):
 
 
 def _check_drag_has_jax_kernel(components):
-    from ..._components.surface_layer_diagnostics.drag import ConstantDrag
-
     for component in components:
-        if not (type(component) is ConstantDrag
-                or getattr(component, "has_jax_kernel", False)):
+        if not getattr(component, "has_jax_kernel", False):
             raise CompileError(
                 "SurfaceCoupler: CoupledSurface's drag component {} has no JAX path".format(
                     type(component).__name__))

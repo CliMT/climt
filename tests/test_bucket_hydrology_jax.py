@@ -187,7 +187,11 @@ def test_bucket_has_jax_kernel_and_refuses_numpy_only_diagnostics():
     from climt import ConstantDrag
 
     class NumpyOnlyDrag(ConstantDrag):
-        pass
+        def array_call(self, state):        # NumPy only: no flag of its own
+            return super().array_call(state)
+
+    assert ConstantDrag.has_jax_kernel
+    assert not NumpyOnlyDrag.has_jax_kernel
 
     assert BucketHydrology.has_jax_kernel
     component = BucketHydrology(diagnostics=[NumpyOnlyDrag()])

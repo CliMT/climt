@@ -1186,7 +1186,8 @@ def test_drag_without_a_jax_path_is_refused_by_name():
     from climt._core.surface_coupling import SurfaceCoupler
 
     class NumpyDrag(climt.ConstantDrag):
-        pass
+        def array_call(self, state):        # NumPy only: no flag of its own
+            return super().array_call(state)
 
     with planet_context("earth"):
         with pytest.raises(CompileError, match="NumpyDrag"):
