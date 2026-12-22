@@ -1,13 +1,7 @@
 import warnings
 
 import numpy as np
-from sympl import (
-    Stepper,
-    get_constant,
-    get_numpy_arrays_with_properties,
-    initialize_numpy_arrays_with_properties,
-    restore_data_arrays_with_properties,
-)
+from sympl import Stepper, get_constant, initialize_numpy_arrays_with_properties
 from ..._core.condensibles import require_liquid_condensible
 from ..._core.diagnostic_lists import (
     LIST_SUPPLIED_QUANTITIES,
@@ -241,31 +235,6 @@ class BucketHydrology(Stepper):
 
         super(BucketHydrology, self).__init__(**kwargs)
 
-    def _evaporation_efficiency(self, soil_moisture, is_land):
-        """beta: the one place it is computed. Evaporative stress (beta < 1) applies
-        only on dry land; sea and land_ice evaporate at the potential rate (beta = 1)."""
-        beta_factor = np.ones(soil_moisture.shape)
-        mask = is_land & (soil_moisture <= self._g * self._smax)
-        beta_factor[mask] = soil_moisture[mask] / (self._g * self._smax)
-        return beta_factor
-
-    def surface_evaporation_efficiency(self, state, timestep=None):
-        """``surface_evaporation_efficiency`` (beta) of ``state``, without stepping: the
-        function ``array_call`` uses. ``CoupledSurface.prime`` calls it so that a coupled
-        boundary layer's first call sees the bucket's beta and not the registry default
-        of 1. It depends on the soil moisture alone, so ``timestep`` is unused. Returns a
-        quantity on the dims of ``area_type``."""
-        name = "surface_evaporation_efficiency"
-        needed = {key: self.input_properties[key] for key in (
-            "lwe_thickness_of_soil_moisture_content", "area_type")}
-        raw = get_numpy_arrays_with_properties(state, needed)
-        beta = self._evaporation_efficiency(
-            raw["lwe_thickness_of_soil_moisture_content"],
-            np.asarray(raw["area_type"]).astype(str) == "land")
-        props = {name: {"dims": ["*"], "units": "dimensionless"}}
-        return restore_data_arrays_with_properties(
-            {name: beta}, props, state, needed)[name]
-
     def array_call(self, state, timestep):
         """
         Calculates sensible and latent heat flux and returns
@@ -317,7 +286,12 @@ class BucketHydrology(Stepper):
             )
             self._warned_no_land = True
 
-        beta_factor = self._evaporation_efficiency(soil_moisture, is_land)
+        beta_factor = np.ones(soil_moisture.shape)
+
+        # Evaporative stress beta_factor < 1 applies only on dry land;
+        # sea and land_ice evaporate at the potential rate (beta = 1).
+        mask = is_land & (soil_moisture <= self._g * self._smax)
+        beta_factor[mask] = soil_moisture[mask] / (self._g * self._smax)
         diagnostics["surface_evaporation_efficiency"] = beta_factor
 
         # Mass flux beta * rho * C * |v| * (qs - q), kg m^-2 s^-1, reported

@@ -213,7 +213,7 @@ class ThicknessDistributionSeaIce(Stepper):
             implicit_surface_flux (bool): Take the turbulent flux derivatives
                 ``surface_upward_sensible_heat_flux_derivative`` and
                 ``surface_upward_latent_heat_flux_derivative`` from the state
-                (a boundary layer in ``surface_fluxes="coupled"``) instead of
+                (set by the coupling) instead of
                 computing them from ``surface_drag_coefficient_for_heat_in_air``: D is then
                 4 σ T_ref³ plus the two. It reports the corrections
                 ``surface_upward_sensible_heat_flux_correction`` and

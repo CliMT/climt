@@ -11,24 +11,8 @@ from ..._core.diagnostic_lists import (
     run_diagnostics,
 )
 from ..._core.jax_support import is_jax_array, require_x64
-from ..._core.surface_fluxes import (
-    LATENT_FLUX_CORRECTION,
-    LATENT_FLUX_DERIVATIVE,
-    SENSIBLE_FLUX_CORRECTION,
-    SENSIBLE_FLUX_DERIVATIVE,
-    bulk_conductance,
-    bulk_flux_derivatives,
-    bulk_fluxes,
-    bulk_stress,
-)
-from ..simcloud.condensation import huang_condensation_params, huang_q_sat
-from ..simple_boundary_layer.component import (
-    _EVAP_EFF_NAME,
-    _FLUX_MODES,
-    DQSAT_STEP,
-    _diffuse_profile,
-    _diffuse_profile_with_response,
-)
+from ..._core.surface_fluxes import bulk_conductance, bulk_fluxes, bulk_stress
+from ..simple_boundary_layer.component import _FLUX_MODES, _diffuse_profile
 from .drag import LouisDrag
 from .stability import (
     _STABLE_FUNCTIONS,
@@ -80,11 +64,9 @@ _OWN_DIAGNOSTIC_PROPERTIES = {
 def _stable_boundary_layer_kernel(
     air_temperature, surface_temperature, air_pressure, air_pressure_int,
     surface_pressure, specific_humidity, surface_humidity, northward_wind,
-    eastward_wind, sensible_heat_flux, latent_heat_flux,
-    evap_efficiency, q_sat_arr, sens_corr, lat_corr,
-    cond_m_arr, cond_h_arr,
+    eastward_wind, sensible_heat_flux, latent_heat_flux, cond_m_arr, cond_h_arr,
     new_air_temperature, new_specific_humidity, new_northward_wind,
-    new_eastward_wind, geo_0_arr, r_T_arr, r_q_arr,
+    new_eastward_wind, geo_0_arr,
     params, num_cols, timestep, flux_mode, diffuse_dse, long_tail,
 ):
     Rd = params.Rd
@@ -153,49 +135,23 @@ def _stable_boundary_layer_kernel(
         beta_h = g * cond_h * timestep / dp0
         if flux_mode == 1:
             exchange_h = beta_h
-            exchange_q = beta_h
             source_T = beta_h * Ts
             source_q = beta_h * qs
         elif flux_mode == 2:
             exchange_h = 0.0
-            exchange_q = 0.0
             source_T = g * timestep * sensible_heat_flux[col] / (Cp * dp0)
             source_q = g * timestep * latent_heat_flux[col] / (params.Lv * dp0)
-        elif flux_mode == 3:
-            # Upward-positive corrections (F_up_applied - F_up_given) enter
-            # the lowest level's RHS with a plus sign (Polcher et al. 1998;
-            # Best et al. 2004).
-            exchange_h = beta_h
-            exchange_q = evap_efficiency[col] * beta_h
-            source_T = beta_h * Ts + g * timestep * sens_corr[col] / (Cp * dp0)
-            source_q = (
-                exchange_q * q_sat_arr[col]
-                + g * timestep * lat_corr[col] / (params.Lv * dp0)
-            )
         else:
             exchange_h = 0.0
-            exchange_q = 0.0
             source_T = 0.0
             source_q = 0.0
         exchange_m = 0.0 if flux_mode == 0 else beta_m
 
-        if flux_mode == 3:
-            new_s, r_T = _diffuse_profile_with_response(
-                T + geopotential_T, p, p_int, rho, K_h, timestep, g, exchange_h, source_T,
-            )
-            new_air_temperature[:, col] = new_s - geopotential_T
-            new_q, r_q = _diffuse_profile_with_response(
-                q, p, p_int, rho, K_h, timestep, g, exchange_q, source_q,
-            )
-            new_specific_humidity[:, col] = new_q
-            r_T_arr[col] = r_T
-            r_q_arr[col] = r_q
-        else:
-            new_air_temperature[:, col] = _diffuse_profile(
-                T + geopotential_T, p, p_int, rho, K_h, timestep, g, exchange_h, source_T,
-            ) - geopotential_T
-            new_specific_humidity[:, col] = _diffuse_profile(
-                q, p, p_int, rho, K_h, timestep, g, exchange_q, source_q)
+        new_air_temperature[:, col] = _diffuse_profile(
+            T + geopotential_T, p, p_int, rho, K_h, timestep, g, exchange_h, source_T,
+        ) - geopotential_T
+        new_specific_humidity[:, col] = _diffuse_profile(
+            q, p, p_int, rho, K_h, timestep, g, exchange_h, source_q)
         new_northward_wind[:, col] = _diffuse_profile(
             v, p, p_int, rho, K_m, timestep, g, exchange_m, 0.0)
         new_eastward_wind[:, col] = _diffuse_profile(
@@ -239,47 +195,8 @@ class StableBoundaryLayer(Stepper):
       zeroing of small diffusivities.
 
     Surface fluxes enter as in ``SimpleBoundaryLayer`` (``surface_fluxes``
-    ``'bulk'``, ``'external'``, ``'coupled'`` or ``None``), applied implicitly
-    by the same solver, and heat is diffused as dry static energy by default.
-
-    In ``'coupled'`` mode (Polcher et al. 1998, Global and Planetary Change
-    19, 261-276; Best et al. 2004, J. Hydrometeorol. 5, 1271-1278), the
-    component exposes the implicit surface-coupling linearisation around the
-    input ``surface_temperature``:
-
-    * Extra inputs: ``surface_evaporation_efficiency`` (``beta``),
-      ``surface_upward_sensible_heat_flux_correction``, and
-      ``surface_upward_latent_heat_flux_correction``. Corrections follow the
-      upward-positive CF sign convention (``F_up_applied - F_up_given``,
-      W m^-2) and enter the lowest level's right-hand side as
-      ``+g dt correction_sh / (Cp dp_0)`` (in temperature / dry-static-energy
-      units) and ``+g dt correction_lh / (Lv dp_0)`` (for specific humidity),
-      so ``Delta H_atm - F_sh dt == correction_sh dt`` and
-      ``Lv Delta M_q - F_lh dt == correction_lh dt`` to round-off.
-    * Humidity exchange scales both the implicit exchange coefficient and the
-      saturation source by ``beta`` (``exchange_q = beta * beta_h``,
-      ``source_q = exchange_q * q_sat(T_s, p_s) + ...``), with ``q_sat`` from
-      ``huang_q_sat`` and ``dq_sat/dT_s`` from a centred difference of
-      half-width ``DQSAT_STEP = 0.01`` K. When ``beta = 1``, corrections are
-      zero, and ``surface_specific_humidity == q_sat(T_s, p_s)``, the air
-      update matches ``'bulk'`` bit for bit. In ``'coupled'`` the layer computes
-      ``q_sat`` itself and does not use ``surface_specific_humidity`` for the
-      flux (the field is still declared as an input, and ``'bulk'`` reads it).
-    * The correction is added at every call until the surface steps again.
-      That conserves energy for a surface stepped once per call or per
-      interval, and counts it twice if the layer substeps, is wrapped in
-      ``UpdateFrequencyWrapper`` or is called more than once per surface step.
-      Under ``'coupled'`` every surface should take ``fluxes="state"``: a
-      ``"bulk"`` or ``"model"`` surface applies its own flux while the air gets
-      this layer's, a leak at the interface.
-    * Diagnostics include the post-solve implicit fluxes evaluated at the old
-      ``surface_temperature`` and their derivatives holding drag
-      coefficients and diffusivities fixed:
-      ``surface_upward_sensible_heat_flux_derivative = Cp * cond_h * (1 - r_T)``
-      and
-      ``surface_upward_latent_heat_flux_derivative = Lv * beta * cond_h * (1 - r_q) * dq_sat/dT_s``,
-      where ``r_T`` and ``r_q`` are the lowest-level implicit responses from
-      ``_diffuse_profile_with_response``.
+    ``'bulk'``, ``'external'`` or ``None``), applied implicitly by the same
+    solver, and heat is diffused as dry static energy by default.
 
     Surface drag coefficients come from ``diagnostics`` (default
     ``[LouisDrag(...)]`` constructed with this component's constants). Any
@@ -318,11 +235,9 @@ class StableBoundaryLayer(Stepper):
     ):
         """
         Args:
-            surface_fluxes: ``'bulk'``, ``'external'``, ``'coupled'`` or
-                ``None``. In ``'external'`` mode momentum still uses the drag
-                coefficients; ``'coupled'`` adds ``surface_evaporation_efficiency``
-                and upward-positive flux-correction inputs and reports the
-                implicit flux derivatives alongside the post-solve fluxes.
+            surface_fluxes: ``'bulk'``, ``'external'`` or ``None``, as in
+                ``SimpleBoundaryLayer``. In ``'external'`` mode momentum still
+                uses the drag coefficients.
             stability_constant: Louis's b; the stable branch uses b' = b/2,
                 which keeps F and dF/dRi continuous at Ri = 0.
             louis_c_star_momentum, louis_c_star_heat: Louis's C* in the
@@ -347,7 +262,7 @@ class StableBoundaryLayer(Stepper):
         """
         if surface_fluxes not in _FLUX_MODES:
             raise ValueError(
-                "surface_fluxes must be 'bulk', 'external', 'coupled' or None, got %r"
+                "surface_fluxes must be 'bulk', 'external' or None, got %r"
                 % (surface_fluxes,))
         if stable_function not in _STABLE_FUNCTIONS:
             raise ValueError(
@@ -383,17 +298,6 @@ class StableBoundaryLayer(Stepper):
             for name in ('surface_upward_sensible_heat_flux',
                          'surface_upward_latent_heat_flux'):
                 own_inputs[name] = {'dims': ['*'], 'units': 'W m^-2'}
-        elif surface_fluxes == 'coupled':
-            own_inputs[_EVAP_EFF_NAME] = {'dims': ['*'], 'units': 'dimensionless'}
-            own_inputs[SENSIBLE_FLUX_CORRECTION] = {'dims': ['*'], 'units': 'W m^-2'}
-            own_inputs[LATENT_FLUX_CORRECTION] = {'dims': ['*'], 'units': 'W m^-2'}
-            for name in ('surface_upward_sensible_heat_flux',
-                         'surface_upward_latent_heat_flux'):
-                own_diagnostics[name] = {'dims': ['*'], 'units': 'W m^-2'}
-            own_diagnostics[SENSIBLE_FLUX_DERIVATIVE] = {
-                'dims': ['*'], 'units': 'W m^-2 K^-1'}
-            own_diagnostics[LATENT_FLUX_DERIVATIVE] = {
-                'dims': ['*'], 'units': 'W m^-2 K^-1'}
 
         self._has_default_drag = diagnostics is None
         if diagnostics is None:
@@ -446,9 +350,6 @@ class StableBoundaryLayer(Stepper):
             lam=self._lam,
             gust=self._gust,
             s_min=self._s_min,
-        )
-        self._sat_params = (
-            huang_condensation_params() if surface_fluxes == 'coupled' else None
         )
         super(StableBoundaryLayer, self).__init__(**kwargs)
 
@@ -525,26 +426,6 @@ class StableBoundaryLayer(Stepper):
         else:
             sensible = latent = zeros
 
-        if self._flux_mode == 3:
-            ts = np.asarray(state['surface_temperature'], dtype=np.float64).reshape(num_cols)
-            ps = np.asarray(state['surface_air_pressure'], dtype=np.float64).reshape(num_cols)
-            q_sat_s = huang_q_sat(ts, ps, self._sat_params)
-            dq_sat = (
-                huang_q_sat(ts + DQSAT_STEP, ps, self._sat_params)
-                - huang_q_sat(ts - DQSAT_STEP, ps, self._sat_params)
-            ) / (2.0 * DQSAT_STEP)
-            evap_efficiency = np.asarray(
-                state[_EVAP_EFF_NAME], dtype=np.float64
-            ).reshape(num_cols)
-            sens_corr = np.asarray(
-                state[SENSIBLE_FLUX_CORRECTION], dtype=np.float64
-            ).reshape(num_cols)
-            lat_corr = np.asarray(
-                state[LATENT_FLUX_CORRECTION], dtype=np.float64
-            ).reshape(num_cols)
-        else:
-            q_sat_s = dq_sat = evap_efficiency = sens_corr = lat_corr = zeros
-
         t0 = state['air_temperature'][0]
         q0 = state['specific_humidity'][0]
         u0 = state['eastward_wind'][0]
@@ -555,39 +436,31 @@ class StableBoundaryLayer(Stepper):
         cond_m = bulk_conductance(rho_1, c_m, wind)
         cond_h = bulk_conductance(rho_1, c_h, wind)
         geo_0 = np.zeros(num_cols)
-        r_T = np.zeros(num_cols)
-        r_q = np.zeros(num_cols)
 
         _stable_boundary_layer_kernel(
             state['air_temperature'], state['surface_temperature'],
             state['air_pressure'], state['air_pressure_on_interface_levels'],
             state['surface_air_pressure'], state['specific_humidity'],
             state['surface_specific_humidity'], state['northward_wind'],
-            state['eastward_wind'], sensible, latent,
-            evap_efficiency, q_sat_s, sens_corr, lat_corr,
-            cond_m, cond_h,
+            state['eastward_wind'], sensible, latent, cond_m, cond_h,
             new_state['air_temperature'], new_state['specific_humidity'],
-            new_state['northward_wind'], new_state['eastward_wind'],
-            geo_0, r_T, r_q,
+            new_state['northward_wind'], new_state['eastward_wind'], geo_0,
             self._params, num_cols,
             # A plain float: Pyodide has no numba, and a unyt quantity would
             # carry seconds into the solver's dimensionless diagonal.
             float(timestep.total_seconds()),
             self._flux_mode, self._diffuse_dse, self._long_tail,
         )
-        if self._flux_mode in (1, 3):
-            qs_flux = q_sat_s if self._flux_mode == 3 else state['surface_specific_humidity']
-            beta_flux = evap_efficiency if self._flux_mode == 3 else 1.0
+        if self._flux_mode == 1:
             fluxes = bulk_fluxes(
                 wind_speed=wind,
                 surface_temperature=state['surface_temperature'],
                 air_temperature=new_state['air_temperature'][0] + geo_0,
-                surface_specific_humidity=qs_flux,
+                surface_specific_humidity=state['surface_specific_humidity'],
                 air_specific_humidity=new_state['specific_humidity'][0],
                 air_density=rho_1,
                 bulk_coefficient=c_h,
                 latent_heat=self._params.Lv,
-                beta=beta_flux,
                 heat_capacity=self._params.Cp,
                 liquid_density=self._rho_l,
             )
@@ -597,18 +470,6 @@ class StableBoundaryLayer(Stepper):
             diagnostics['surface_upward_latent_heat_flux'][:] = (
                 fluxes['latent_heat_flux']
             )
-        if self._flux_mode == 3:
-            d_sh_bare, d_lh_bare = bulk_flux_derivatives(
-                wind_speed=wind,
-                air_density=rho_1,
-                saturation_humidity_derivative=dq_sat,
-                bulk_coefficient=c_h,
-                latent_heat=self._params.Lv,
-                beta=evap_efficiency,
-                heat_capacity=self._params.Cp,
-            )
-            diagnostics[SENSIBLE_FLUX_DERIVATIVE][:] = d_sh_bare * (1.0 - r_T)
-            diagnostics[LATENT_FLUX_DERIVATIVE][:] = d_lh_bare * (1.0 - r_q)
         east_stress, north_stress = bulk_stress(
             wind,
             new_state['eastward_wind'][0],
@@ -647,13 +508,6 @@ class StableBoundaryLayer(Stepper):
         else:
             sensible = latent = zeros
 
-        if self._flux_mode == 3:
-            evap_efficiency = jnp.asarray(state[_EVAP_EFF_NAME]).reshape(ncol)
-            sens_corr = jnp.asarray(state[SENSIBLE_FLUX_CORRECTION]).reshape(ncol)
-            lat_corr = jnp.asarray(state[LATENT_FLUX_CORRECTION]).reshape(ncol)
-        else:
-            evap_efficiency = sens_corr = lat_corr = None
-
         res = stable_boundary_layer_jax(
             T_2d,
             jnp.asarray(state['surface_temperature']).reshape(ncol),
@@ -674,11 +528,6 @@ class StableBoundaryLayer(Stepper):
             self._diffuse_dse,
             self._long_tail,
             liquid_density=self._rho_l,
-            evap_efficiency=evap_efficiency,
-            sens_corr=sens_corr,
-            lat_corr=lat_corr,
-            sat_params=self._sat_params,
-            dqsat_step=DQSAT_STEP,
         )
 
         new_state = {
@@ -693,19 +542,12 @@ class StableBoundaryLayer(Stepper):
             'surface_downward_eastward_stress':
                 res['surface_downward_eastward_stress'].reshape(col_shape),
         }
-        if self._flux_mode in (1, 3):
+        if self._flux_mode == 1:
             diagnostics['surface_upward_sensible_heat_flux'] = (
                 res['surface_upward_sensible_heat_flux'].reshape(col_shape)
             )
             diagnostics['surface_upward_latent_heat_flux'] = (
                 res['surface_upward_latent_heat_flux'].reshape(col_shape)
-            )
-        if self._flux_mode == 3:
-            diagnostics[SENSIBLE_FLUX_DERIVATIVE] = (
-                res[SENSIBLE_FLUX_DERIVATIVE].reshape(col_shape)
-            )
-            diagnostics[LATENT_FLUX_DERIVATIVE] = (
-                res[LATENT_FLUX_DERIVATIVE].reshape(col_shape)
             )
         for name in self._exposed_diagnostics:
             diagnostics[name] = jnp.asarray(list_out[name]).reshape(col_shape)

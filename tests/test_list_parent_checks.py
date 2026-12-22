@@ -73,9 +73,8 @@ def test_the_default_list_and_a_drag_member_are_accepted(name, build):
 def test_list_in_a_mode_that_does_not_use_it_is_refused():
     with pytest.raises(ValueError, match="DataOcean.*ignored"):
         DataOcean(sst_dataset(), diagnostics=[ConstantDrag()])
-    for implicit in (False, "state"):
-        with pytest.raises(ValueError, match="LandIceSurface.*ignored"):
-            LandIceSurface(implicit_fluxes=implicit, diagnostics=[ConstantDrag()])
+    with pytest.raises(ValueError, match="LandIceSurface.*ignored"):
+        LandIceSurface(implicit_fluxes=False, diagnostics=[ConstantDrag()])
     with pytest.raises(ValueError, match="ThicknessDistributionSeaIce.*ignored"):
         ThicknessDistributionSeaIce(implicit_surface_flux=True, diagnostics=[ConstantDrag()])
 

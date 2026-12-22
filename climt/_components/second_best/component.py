@@ -1,11 +1,5 @@
 import numpy as np
-from sympl import (
-    Stepper,
-    get_constant,
-    get_numpy_arrays_with_properties,
-    initialize_numpy_arrays_with_properties,
-    restore_data_arrays_with_properties,
-)
+from sympl import Stepper, get_constant, initialize_numpy_arrays_with_properties
 
 from ..._core.condensibles import get_condensible_constants, require_liquid_condensible
 from ..._core.diagnostic_lists import (
@@ -14,10 +8,6 @@ from ..._core.diagnostic_lists import (
     run_diagnostics,
 )
 from ..._core.surface_fluxes import (
-    LATENT_FLUX_CORRECTION,
-    LATENT_FLUX_DERIVATIVE,
-    SENSIBLE_FLUX_CORRECTION,
-    SENSIBLE_FLUX_DERIVATIVE,
     bulk_conductance,
     bulk_flux_derivatives,
     bulk_fluxes,
@@ -62,34 +52,10 @@ _OWN_INPUT_PROPERTIES = {
     "heat_capacity_of_soil": {"dims": ["*"], "units": "J kg^-1 degK^-1"},
 }
 
-#: Inputs the step reads and ``surface_evaporation_efficiency`` does not: the radiation, the
-#: soil column's temperature, the snow and the state's turbulent fluxes.
-_NOT_NEEDED_FOR_EFFICIENCY = frozenset({
-    "downwelling_shortwave_flux_in_air", "downwelling_longwave_flux_in_air",
-    "upwelling_shortwave_flux_in_air", "upwelling_longwave_flux_in_air",
-    "soil_temperature", "surface_snow_thickness", "height_on_soil_interface_levels",
-    "surface_upward_sensible_heat_flux", "surface_upward_latent_heat_flux",
-    "surface_upward_sensible_heat_flux_derivative",
-    "surface_upward_latent_heat_flux_derivative",
-})
-
 _OWN_DIAGNOSTIC_PROPERTIES = {
     "surface_upward_sensible_heat_flux": {"dims": ["*"], "units": "W m^-2"},
     "surface_upward_latent_heat_flux": {"dims": ["*"], "units": "W m^-2"},
     "evaporation_rate": {"dims": ["*"], "units": "m s^-1"},
-    "surface_evaporation_efficiency": {"dims": ["*"], "units": "dimensionless"},
-}
-
-SURFACE_FLUXES = ("model", "state")
-_STATE_FLUX_INPUTS = {
-    "surface_upward_sensible_heat_flux": {"dims": ["*"], "units": "W m^-2"},
-    "surface_upward_latent_heat_flux": {"dims": ["*"], "units": "W m^-2"},
-    SENSIBLE_FLUX_DERIVATIVE: {"dims": ["*"], "units": "W m^-2 K^-1"},
-    LATENT_FLUX_DERIVATIVE: {"dims": ["*"], "units": "W m^-2 K^-1"},
-}
-_STATE_DIAGNOSTIC_PROPERTIES = {
-    SENSIBLE_FLUX_CORRECTION: {"dims": ["*"], "units": "W m^-2"},
-    LATENT_FLUX_CORRECTION: {"dims": ["*"], "units": "W m^-2"},
     "surface_evaporation_efficiency": {"dims": ["*"], "units": "dimensionless"},
 }
 
@@ -112,30 +78,8 @@ class SecondBEST(Stepper):
     Any required drag or soil field not produced by ``diagnostics`` is read
     from the model state.
 
-    ``surface_fluxes="state"`` (default ``"model"``) takes the turbulent fluxes
-    and their derivatives from the state instead (``surface_upward_*_heat_flux``
-    and ``surface_upward_*_heat_flux_derivative``, from a boundary layer in
-    ``surface_fluxes="coupled"``; use ``Surface(..., fluxes="state")``). The
-    top soil node is solved with the state's fluxes at the old surface
-    temperature T0 and the derivatives, and the component reports, on land
-    cells, ``surface_upward_sensible_heat_flux_correction`` and
-    ``surface_upward_latent_heat_flux_correction`` (applied minus given, W m^-2,
-    upward positive: ``derivative * (T_solve - T0)``, with ``T_solve`` the top
-    temperature of the diffusion solve, before the freeze/melt adjustment) and
-    ``surface_evaporation_efficiency``. It does not report the fluxes or
-    ``evaporation_rate``, which are the state's (on coupled cells nothing writes
-    ``evaporation_rate``: take P - E from the boundary layer's latent flux). Its default list then omits
-    ``SurfaceLayerDrag``: the drag coefficients are the state's. SecondBEST has
-    no water store the evaporation draws on (``BucketHydrology`` does).
-
-    Standalone, outside ``CoupledSurface``, SecondBEST writes ``surface_evaporation_efficiency``
-    as 0 off land (like its other diagnostics), so next to a coupled boundary layer it
-    switches off the layer's evaporation over the sea; inside ``CoupledSurface`` the
-    wrapper keeps the state's value (1.0 by default) on cells SecondBEST does not own.
-    ``surface_evaporation_efficiency(state, timestep=None)`` gives beta without stepping;
-    ``CoupledSurface.prime`` uses it (``timestep`` is the length of the step the soil will
-    take, since beta depends on it; without it the diffusion-limited supply is dropped,
-    a lower bound).
+    Inside ``CoupledSurface`` the wrapper keeps the state's ``surface_evaporation_efficiency``
+    (1.0 by default) on cells SecondBEST does not own.
 
     ``minimum_wind_speed`` floors the wind in SecondBEST's own flux and
     evaporation calculation, and in the default ``SurfaceLayerDrag``. It does
@@ -155,25 +99,15 @@ class SecondBEST(Stepper):
     }
 
     def __init__(self, diagnostics=None, minimum_wind_speed=1.0,
-                 implicit_surface_flux=True, surface_fluxes="model", **kwargs):
+                 implicit_surface_flux=True, **kwargs):
         require_liquid_condensible("SecondBEST")
-        if surface_fluxes not in SURFACE_FLUXES:
-            raise ValueError("SecondBEST: surface_fluxes must be one of {}, got {!r}".format(
-                SURFACE_FLUXES, surface_fluxes))
-        self._from_state = surface_fluxes == "state"
-        if self._from_state and not implicit_surface_flux:
-            raise ValueError(
-                "SecondBEST: surface_fluxes='state' couples the skin implicitly with the "
-                "state's derivatives, so implicit_surface_flux=False is not allowed")
         self._saturation_params = SimCloud().params
         self._min_wind = float(minimum_wind_speed)
         # Couple the top soil node to the turbulent fluxes implicitly (linearised about
         # the old surface temperature, drag and wetness held for the step); the fluxes
         # reported are the ones applied, so the atmosphere gets exactly what the soil got.
         self._implicit = bool(implicit_surface_flux)
-        if diagnostics is None and self._from_state:
-            self._diagnostics = [SoilProperties(), BareSoilAlbedo()]
-        elif diagnostics is None:
+        if diagnostics is None:
             self._diagnostics = [
                 SoilProperties(),
                 SurfaceLayerDrag(minimum_wind_speed=self._min_wind),
@@ -181,14 +115,9 @@ class SecondBEST(Stepper):
             ]
         else:
             self._diagnostics = list(diagnostics)
-        own_inputs = dict(_OWN_INPUT_PROPERTIES)
-        own_diagnostics = dict(_OWN_DIAGNOSTIC_PROPERTIES)
-        if self._from_state:
-            own_inputs.update(_STATE_FLUX_INPUTS)
-            own_diagnostics = dict(_STATE_DIAGNOSTIC_PROPERTIES)
         merged_inputs, exposed_diags = merge_diagnostic_properties(
-            own_inputs, self._diagnostics,
-            parent_outputs={**own_diagnostics, **self.output_properties},
+            _OWN_INPUT_PROPERTIES, self._diagnostics,
+            parent_outputs={**_OWN_DIAGNOSTIC_PROPERTIES, **self.output_properties},
             list_supplied=LIST_SUPPLIED_QUANTITIES,
             parent_name="SecondBEST",
         )
@@ -196,7 +125,7 @@ class SecondBEST(Stepper):
         self._exposed_diagnostics = exposed_diags
         self.diagnostic_properties = {
             **exposed_diags,
-            **own_diagnostics,
+            **_OWN_DIAGNOSTIC_PROPERTIES,
         }
         # Constants are read once, here, and passed to the kernels.
         self._g = float(get_constant("gravitational_acceleration", "m/s^2"))
@@ -276,30 +205,6 @@ class SecondBEST(Stepper):
         return dict(wind=wind, rho=rho, T_air=T_air, q_air=q_air, T_surf=T_surf, q_sat=q_sat,
                     dq_sat=dq_sat, C_Dh=C_Dh, beta=beta)
 
-    def surface_evaporation_efficiency(self, state, timestep=None):
-        """``surface_evaporation_efficiency`` (beta) of ``state`` on the land cells, 1.0 elsewhere,
-        without stepping: the function ``array_call`` uses (BEST section 8).
-
-        ``CoupledSurface.prime`` calls it so that a coupled boundary layer's first call
-        sees the soil's beta and not the registry default of 1. ``timestep`` is the length
-        of the step the soil will take (beta depends on it through the diffusion-limited
-        supply). Without it that term is dropped, which gives a lower bound of beta
-        (never evaporating from dry soil). Returns a quantity on the dims of ``area_type``.
-        """
-        needed = {name: prop for name, prop in self.input_properties.items()
-                  if name not in _NOT_NEEDED_FOR_EFFICIENCY}
-        raw = get_numpy_arrays_with_properties(state, needed)
-        land_mask = _to_str_array(raw["area_type"]) == "land"
-        beta = np.ones(land_mask.shape)
-        if np.any(land_mask):
-            list_out = self._list_outputs(raw, land_mask)
-            dt = np.inf if timestep is None else float(timestep.total_seconds())
-            beta[land_mask] = self._evaporation_stage(raw, land_mask, list_out, dt)["beta"]
-        props = {"surface_evaporation_efficiency": {"dims": ["*"], "units": "dimensionless"}}
-        return restore_data_arrays_with_properties(
-            {"surface_evaporation_efficiency": beta}, props, state, needed
-        )["surface_evaporation_efficiency"]
-
     def array_call(self, state, timestep):
         outputs = initialize_numpy_arrays_with_properties(
             self.output_properties, state, self.input_properties
@@ -349,17 +254,7 @@ class SecondBEST(Stepper):
         shf = np.asarray(bulk["sensible_heat_flux"], dtype=np.float64)
         lhf = np.asarray(bulk["latent_heat_flux"], dtype=np.float64)
         evap = np.asarray(bulk["evaporation_rate"], dtype=np.float64)
-        if self._from_state:
-            shf = np.asarray(state["surface_upward_sensible_heat_flux"],
-                             dtype=np.float64)[land_mask]
-            lhf = np.asarray(state["surface_upward_latent_heat_flux"],
-                             dtype=np.float64)[land_mask]
-            d_sensible = np.asarray(state[SENSIBLE_FLUX_DERIVATIVE],
-                                    dtype=np.float64)[land_mask]
-            d_latent = np.asarray(state[LATENT_FLUX_DERIVATIVE],
-                                  dtype=np.float64)[land_mask]
-            d_total = d_sensible + d_latent
-        elif self._implicit:
+        if self._implicit:
             d_sensible, d_latent = bulk_flux_derivatives(
                 wind, rho, dq_sat,
                 bulk_coefficient=C_Dh, latent_heat=Lv, beta=beta,
@@ -400,16 +295,6 @@ class SecondBEST(Stepper):
             applied[k] = app
 
         # 6. Implicit flux correction matching the flux the subsurface applied.
-        if self._from_state:
-            # applied minus given, upward positive: d (T_solve - T0), with T_solve the
-            # top temperature of the diffusion solve (before the freeze/melt adjustment).
-            pos = d_total > 0.0
-            safe_d_total = np.where(pos, d_total, 1.0)
-            change = np.where(pos, (net - applied) / safe_d_total, 0.0)
-            diagnostics[SENSIBLE_FLUX_CORRECTION][land_mask] = d_sensible * change
-            diagnostics[LATENT_FLUX_CORRECTION][land_mask] = d_latent * change
-            diagnostics["surface_evaporation_efficiency"][land_mask] = beta
-            return diagnostics, outputs
         if self._implicit:
             pos = d_total > 0.0
             safe_d_total = np.where(pos, d_total, 1.0)
