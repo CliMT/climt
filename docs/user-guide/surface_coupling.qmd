@@ -2,12 +2,6 @@
 title: "Implicit surface-atmosphere coupling"
 ---
 
-::: {.callout-note}
-This page describes the coupling algorithm climt is moving to. The implementation is in
-progress (plan `docs/superpowers/plans/2026-12-22-implicit-coupling-surface-owns-flux.md`);
-the "Using it" section will be filled in with it.
-:::
-
 The surface and the air above it exchange heat and water through turbulent fluxes, and
 those fluxes depend on the state of both sides. In climt the two sides are separate
 components that run one after the other, so each sees the other's state only as it was
@@ -153,17 +147,19 @@ Each step, in the usual order of a climt model:
 3. **Next boundary-layer call.** The air takes exactly those fluxes.
 
 A surface that does not compute fluxes itself (sea ice or an ice sheet stepped by
-`CoupledSurface` with `fluxes="state"`) gets the same flux and derivative from
-`CoupledSurface`, which builds them with the same formula and the same $R$, and hands back
-the flux the surface applied.
+`CoupledSurface` with `fluxes="implicit"`) gets the same flux and derivatives from
+`CoupledSurface`, which builds them with the same formula and the same $R$. The surface
+reports what it applied beyond the flux it was given, and `CoupledSurface` returns the given
+flux plus that correction.
 
 ## 5. Why energy and water close
 
 The surface reports the flux it applied, and the boundary layer applies that same number:
 the energy one side loses is, to round-off, the energy the other gains. Nothing is
 reconstructed afterwards and no correction is carried from one component to the other.
-Water closes the same way, through $E$. A restart needs only what is already in the state
-(the fluxes the surface applied, and $R$), so a restarted run is bit for bit. Calling the
+Water closes the same way, through $E$. A restart needs only what is already in the state: the fluxes the surface applied.
+$R$ is in the state too, but the boundary layer overwrites it before anything reads it, so
+only the applied flux is truly carried. A restarted run is bit for bit. Calling the
 boundary layer more often than the surface (substepping, or an update interval on the
 surface) also stays conservative: each call applies the same flux for its own fraction of
 the time.
@@ -193,11 +189,13 @@ lowest-layer values.
 - **$R = 0$ is today's coupling.** With $R = 0$ the formulas reduce to a surface implicit
   in its own skin with the air held fixed. That is what every existing configuration does,
   so the new behaviour is opt-in, and a test checks the reduction bit for bit. $R = 0$ is
-  also what a model gets on its very first step, before the boundary layer has reported
-  anything: start-up falls back to the old coupling rather than to something wrong.
+  also what `CoupledSurface.prime` uses before any boundary layer has reported. A call of
+  `CoupledSurface` with `air_response=True` on a state with no $R$ raises a `ValueError`
+  naming the field.
 - **A test that could fail:** a column with a thin ice skin, a one-hour step, a 20 m
   lowest layer and a strong wind must stay bounded with the air's response included, and
-  close energy and water to round-off over many steps.
+  close energy and water to round-off over many steps. Both are tested in
+  `tests/test_implicit_coupling_column.py` (see "Measured" below).
 
 ## Prior work
 
@@ -211,3 +209,83 @@ climt's own is the reduction of the downward sweep to the single number $R$, rep
 the boundary layer and used at the surface's next step, and the reading of that number as
 a resistance in series. (Equation numbers of the two papers are not cited here because
 they have not been checked against the papers.)
+
+## Using it
+
+### Keywords
+
+| Where | Keyword | Meaning |
+|---|---|---|
+| `SimpleBoundaryLayer`, `StableBoundaryLayer` | `surface_fluxes="external"`, `report_air_response=True` | Take the flux in the state as a prescribed flux and report `air_response_resistance_to_surface_flux` ($R$, m² s kg⁻¹, registry default 0). `report_air_response=True` with any other `surface_fluxes` raises `ValueError`. $R = \gamma g\Delta t/\Delta p_0$, with $\gamma$ from one extra call of the diffusion solve. |
+| `SecondBEST` | `implicit_surface_flux=True, air_response=True` | The land model computes its fluxes itself, with $R$ in series. `air_response=True` needs `implicit_surface_flux=True`. |
+| `LandIceSurface` | `implicit_fluxes=True, air_response=True` | The same for the ice sheet. |
+| `CoupledSurface` | `air_response=True` | The bulk fluxes of surfaces it computes (`fluxes="bulk"` or `"implicit"`) include $R$, read from the state. |
+| `Surface(model, area_type, fluxes="implicit")` | | For `SeaIce`, `LandIce` and `ThicknessDistributionSeaIce` built with `implicit_surface_flux=True`. `CoupledSurface` computes the flux and its slopes with $R$, gives them to the model and returns the given flux plus the model's correction. Refused with `interval`, because the correction is the slope times one step's skin change. The slope is plain $dq_\mathrm{sat}/dT$, also with `surface_humidity="evaporation_efficiency"`. |
+
+The bulk functions `bulk_fluxes` and `bulk_flux_derivatives` in `climt/_core/surface_fluxes.py`
+take `air_response=0.0`. With $g = \rho C_h U$ they give
+$H = c_p\,g\,\Delta T/(1 + gR)$ and $E = \beta g\,\Delta q/(1 + \beta g R)$.
+
+Gone are the old `surface_fluxes="coupled"` and the `prime(timestep=...)` that set
+$\beta$; `SecondBEST` has no `surface_fluxes` keyword and `LandIceSurface` no
+`implicit_fluxes="state"`: these surfaces compute their own flux, better than
+`CoupledSurface` could, and take $R$ with `air_response=True`.
+
+### A column
+
+``` python
+from climt import (CoupledSurface, SecondBEST, StableBoundaryLayer, Surface)
+
+boundary_layer = StableBoundaryLayer(surface_fluxes="external", report_air_response=True)
+land = SecondBEST(implicit_surface_flux=True, air_response=True)
+surface = CoupledSurface([Surface(land, "land", fluxes="model")])   # SecondBEST reads R itself
+
+# each step:  boundary layer -> surface
+diagnostics, state = boundary_layer(state, timestep)
+state.update(diagnostics)
+state.update(surface(state))
+```
+
+For a surface that is given its flux, such as sea ice, `CoupledSurface` builds the flux and
+needs $R$ itself:
+
+``` python
+from climt import SeaIce
+
+ice = SeaIce(implicit_surface_flux=True)
+surface = CoupledSurface([Surface(ice, "sea_ice", fluxes="implicit")], air_response=True)
+```
+
+`tests/test_implicit_coupling_column.py` has runnable columns for sea ice and for land, on a
+1 × 1 grid, with the order of a step and the budgets they close. Use the `climt-dev`
+environment.
+
+### Measured
+
+The dry TRAPPIST-1e column of THAI Ben1 (`scripts/experiments/implicit_coupling_trappist_column.py`):
+1 bar N₂, 400 ppm CO₂, dry land, wind 5 m s⁻¹, Δt = 1 h, 1000 days, the last 50 days averaged.
+
+| Run | $T_s$ (K) | Sensible flux (W m⁻²) | Top-of-atmosphere net (W m⁻²) |
+|---|---|---|---|
+| with $R$ | 277.781 | 8.065 | −0.0002 |
+| with $R = 0$ | 277.775 | 8.200 | +0.0010 |
+| old boundary-layer "bulk" flux, for reference | 282.266 | 19.41 | +3.3 |
+
+The air's response moves this column by +0.006 K and −0.135 W m⁻². Each run's daily standard
+deviation is about 10⁻⁴ K, so the difference is real, but small. The old "bulk" run has the air and the soil apply two
+different fluxes, so it does not conserve energy at the interface and is not at balance.
+
+For a thin skin, a 1 cm ice column in 20 m s⁻¹ wind with a 20 m lowest layer and Δt = 1 h
+(10 days), the skin stays between 224 and 265 K with $R$ and between 224 and 270 K with
+$R = 0$; the explicit skin goes non-finite.
+
+### Limits
+
+- These modes are not hosted by `build_column_model`, whose `RawSurface` supports only
+  `fluxes="state"`. `climt.io` restarts of them are not supported yet; the column restart
+  test pickles the state instead.
+- A bone-dry `SecondBEST` soil still evaporates about 10⁻²² kg kg⁻¹, because of its existing
+  wetness clamp at 10⁻³.
+- `SeaIce` in `CoupledSurface` on a default state fails, because
+  `height_on_ice_interface_levels` is 1-D in the registry and `SeaIce` declares it on the
+  horizontal dimensions; build the state with the field on the horizontal dimensions.

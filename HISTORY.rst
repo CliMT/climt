@@ -5,6 +5,25 @@ History
 Unreleased
 ----------
 
+* **Added** — Implicit surface-atmosphere coupling in which the surface owns the turbulent
+  flux (``docs/user-guide/surface_coupling.qmd``). ``SimpleBoundaryLayer`` and
+  ``StableBoundaryLayer`` take ``report_air_response=False``; with ``True`` (valid only with
+  ``surface_fluxes="external"``) they report ``air_response_resistance_to_surface_flux``
+  (``m^2 s kg^-1``, default ``0.0`` on the surface domain), R = γ g Δt/Δp₀, where γ is the
+  lowest diagonal element of the inverse of the diffusion matrix. ``bulk_fluxes`` and
+  ``bulk_flux_derivatives`` take ``air_response=0.0`` (R in series, H = c_p g ΔT/(1 + gR),
+  E = β g Δq/(1 + β g R)); R = 0 reproduces the old values bit for bit.
+  ``SecondBEST(air_response=True)`` (needs ``implicit_surface_flux=True``),
+  ``LandIceSurface(air_response=True)`` (needs ``implicit_fluxes=True``) and
+  ``CoupledSurface(..., air_response=True)`` read R from the state. A new
+  ``Surface(model, area_type, fluxes="implicit")`` mode serves ``SeaIce``, ``LandIce`` and
+  ``ThicknessDistributionSeaIce`` built with ``implicit_surface_flux=True``: it returns the
+  given flux plus the surface's correction, refuses ``interval``, and its slope is plain
+  dq_sat/dT also with ``surface_humidity="evaporation_efficiency"``. On the dry TRAPPIST-1e
+  column (1 h step, 5 m/s, 1000 days) R moves the skin by +0.006 K and the sensible flux by
+  -0.135 W m^-2; a thin ice skin (1 cm, 20 m lowest layer, 20 m/s) stays bounded where the
+  explicit skin does not. These modes are not hosted by ``build_column_model`` yet, so
+  ``climt.io`` restarts of them are not supported.
 * **Added** — ``surface_evaporation_efficiency`` (``dimensionless``, default
   ``1.0`` on the surface domain). ``BucketHydrology`` reports its
   ``beta_factor`` and ``SecondBEST`` reports its evaporation efficiency on land

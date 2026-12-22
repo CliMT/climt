@@ -422,6 +422,13 @@ year, and the curve runs continuously from December into January.
 
 ### Coupling every surface
 
+`CoupledSurface(..., air_response=True)` makes the bulk fluxes it builds include the air's
+implicit response $R$, read from the state (a boundary layer built with
+`surface_fluxes="external"` and `report_air_response=True`); a call without $R$ raises
+`ValueError`, and `prime` uses 0. `Surface(model, area_type, fluxes="implicit")` serves
+`SeaIce`, `LandIce` and `ThicknessDistributionSeaIce` built with `implicit_surface_flux=True`,
+and refuses `interval`. See [Implicit surface-atmosphere coupling](surface_coupling.qmd).
+
 Given a list of `Surface`s instead of one component, `CoupledSurface` owns every
 surface of a run: ocean, land and land ice, each on its own cells. This is an
 Earth with observed SST:

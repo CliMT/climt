@@ -191,6 +191,11 @@ climt.BucketHydrology(num_layers=1, soil_moisture_max=0.15,
 | `deep_layer_thickness_ratio` | `10.0` | 2-layer | Deep-to-shallow thickness ratio. |
 | `deep_drainage_timescale` | `None` | 2-layer | $\tau_{\text{drain}}$; `None` disables drainage. |
 
+`BucketHydrology` reports its `beta_factor` as `surface_evaporation_efficiency`; it computes
+no fluxes in the implicit coupling of [Implicit surface-atmosphere coupling](surface_coupling.qmd),
+where a surface owns its flux. With `CoupledSurface(..., air_response=True)` the bulk fluxes
+it is given include the air's response $R$, with this $\beta$ in the evaporation.
+
 The deep-layer inputs, outputs and diagnostics are added to instance-level
 copies of the property dictionaries only when `num_layers=2`, so a
 `num_layers=1` instance exposes exactly the original interface.

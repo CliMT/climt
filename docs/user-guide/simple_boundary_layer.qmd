@@ -136,6 +136,12 @@ with $L_v = 2.5\times10^6$ J kg$^{-1}$. Momentum stays bulk-internal: surface
 components do not compute wind stress, and `surface_downward_northward_stress` /
 `surface_downward_eastward_stress` are already diagnostics of this component.
 
+With `report_air_response=True` (valid only with `'external'`; default `False`) the
+component also reports `air_response_resistance_to_surface_flux`, $R = \gamma g\Delta t/\Delta p_0$
+in m² s kg⁻¹, which a surface that owns its flux uses as a resistance in series with the
+aerodynamic one. $\gamma$ is the lowest diagonal element of the inverse of the column's
+tridiagonal matrix, from one extra call of the diffusion solve. See [Implicit surface-atmosphere coupling](surface_coupling.qmd).
+
 **`None`.** No surface exchange at all — the historical behaviour, requiring a
 separate component to have already applied the surface fluxes.
 
@@ -221,6 +227,7 @@ round-off.
 | Parameter | Default | Meaning |
 |-----------|---------|---------|
 | `surface_fluxes` | `'bulk'` | `'bulk'`, `'external'` or `None` — see [Surface fluxes](#surface-fluxes) |
+| `report_air_response` | `False` | `True` (needs `surface_fluxes='external'`) also reports `air_response_resistance_to_surface_flux`, $R$; see [Implicit surface-atmosphere coupling](surface_coupling.qmd) |
 | `specific_fraction` | `0.1` | surface-layer fraction $f_b$ of the boundary-layer depth |
 | `reference_pressure` | `100000` Pa | reference pressure $P_0$ for potential temperature |
 | `critical_richardson_number` | `1` | critical Richardson number $Ri_c$ |
