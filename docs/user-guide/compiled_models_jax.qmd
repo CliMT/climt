@@ -158,7 +158,7 @@ on its coupling boundaries. The supported subset of `CoupledSurface` is:
 
 - list-form `CoupledSurface([Surface(...), ...])` with any number of surfaces,
   each on its own cells (`where=`; every cell needs exactly one);
-- `fluxes="state"`;
+- `fluxes="state"`, `"bulk"` or `"model"`, per surface (see below);
 - `interval=None` (stepped every call) or a positive whole multiple of
   `timestep`, per surface;
 - `prescribed` surface fields given as constants or arrays (callables of time
@@ -171,6 +171,20 @@ types and masks are fixed when the model is built. Off a surface's cells its
 inputs may be NaN. Each surface's running sums are in the carry under
 `carry["surface"]["surfaces"][name]`, and `surface_energy_closure_<name>` is
 reported per surface (NaN for a surface that owns no cell, which is never run).
+
+The three flux sources act as in `CoupledSurface`:
+
+- `"state"`: the state's turbulent fluxes and evaporation.
+- `"bulk"`: the shared bulk formula (beta = 1, the air held fixed) on the lowest
+  model level and the state's `surface_temperature`, with the drag from
+  `CoupledSurface(diagnostics=...)` (`None`: `ConstantDrag()`; `[]`: the
+  state's `surface_drag_coefficient_for_heat_in_air`). The list runs on the
+  whole grid, and only if some surface is `"bulk"`. Under JAX each member must
+  be a `ConstantDrag` or have `has_jax_kernel` (`SurfaceLayerDrag`). The
+  constants are those at build.
+- `"model"`: the surface steps on every call, with the saturation humidity of
+  its surface temperature, and the fluxes it reports are what the atmosphere
+  gets. Its `interval` must be `None` or one `timestep`.
 
 ### What is refused
 
@@ -190,8 +204,11 @@ noted):
 - `time_stepping` other than `"euler"` or `"adams_bashforth"` (orders 1 to 4),
   duplicate diagnostic producers, missing inputs, non-affine unit conversions,
   or tendency quantities stored in offset units;
-- dict-form `CoupledSurface`, `over=`, `fluxes` other than `"state"`,
-  `CoupledSurface(air_response=True)`, a cell with no surface or two, or
+- dict-form `CoupledSurface`, `over=`, `fluxes="implicit"`,
+  `CoupledSurface(air_response=True)`,
+  `CoupledSurface(surface_humidity="evaporation_efficiency")`, a
+  `fluxes="model"` surface with an interval longer than `timestep`, a drag
+  component without a JAX path under JAX, a cell with no surface or two, or
   callable prescribed surface fields under JAX;
 - components that fail JAX tracing (for example `TracerArrayConversionError`
   or `ConcretizationTypeError`) or define `jax_parameters()` without

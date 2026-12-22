@@ -4,9 +4,11 @@ One call of ``SurfaceCoupler.update`` mirrors one call of ``_MultiSurface``
 (``climt/_components/surfaces.py``):
 
 1. the surface humidity, on the whole grid;
-2. each surface's fluxes, 0 off its cells;
+2. the fluxes of each ``fluxes="bulk"`` (the shared bulk formula, beta = 1,
+   the air held fixed) or ``"state"`` surface, 0 off its cells;
 3. for each surface, its forcing sums and then its step (on its coupling
-   boundary) or its last fields;
+   boundary) or its last fields. A ``fluxes="model"`` surface steps first, on
+   the saturation humidity, and the fluxes it reports are then summed;
 4. the merge of what the surfaces wrote, each on its own cells;
 5. ``interface_residual``, from the merged fluxes.
 
@@ -25,6 +27,7 @@ import numpy as np
 import sympl
 
 from ..compile import ArraySpec, CompileError, build_array_plan
+from ..surface_fluxes import bulk_fluxes, lowest_level_air_density, lowest_level_wind_speed
 
 _RADIATION = (
     ("downwelling_shortwave_flux_in_air", 1.0),
@@ -43,6 +46,11 @@ _HUMIDITY = "surface_specific_humidity"
 _TEMPERATURE = "surface_temperature"
 _DEEP_TEMPERATURE = "deep_ocean_temperature"
 _NET = "surface_net_downward_heat_flux"
+_DRAG = "surface_drag_coefficient_for_heat_in_air"
+#: Fields of the bulk formula taken on the lowest model level, with their units.
+_BULK_AIR = (("northward_wind", "m s^-1"), ("eastward_wind", "m s^-1"),
+             ("air_temperature", "degK"), ("specific_humidity", "kg/kg"),
+             ("air_pressure", "Pa"))
 _AREA_TYPE = "area_type"
 _TURBULENT_FLUXES = (_SENSIBLE, _LATENT)
 _FLUX_UNITS = {_SENSIBLE: "W m^-2", _LATENT: "W m^-2", _EVAPORATION: "m s^-1"}
@@ -86,6 +94,13 @@ def _check_finite_np(name, surface_name, mask, value):
 
 def _copy(value, xp):
     return value.copy() if xp is np else xp.asarray(value)
+
+
+class _Bulk(object):
+    """The plans and constants of the bulk fluxes, fixed at build."""
+
+    def __init__(self, **kwargs):
+        self.__dict__.update(kwargs)
 
 
 class _Surface(object):
@@ -218,32 +233,45 @@ class SurfaceCoupler(object):
                 for name in _STRESSES
             )
 
+            bulk_values = None if self._bulk is None else self._bulk_fluxes(raw, humidity, xp)
+
             fluxes, subs, produced = {}, {}, {}
             for s, on in zip(self.surfaces, on_boundary):
                 if not s.active:
                     continue
-                fluxes[s.name] = self._owned_fluxes(s, state_fluxes, xp)
                 view_humidity = xp.where(s.mask, humidity, 0.0)
-                sub = self._accumulate(
-                    s, raw, carry["surfaces"][s.name], radiation, stresses,
-                    view_humidity, fluxes[s.name], xp)
-
-                def step(_, s=s, sub=sub, view_humidity=view_humidity):
-                    return self._step(
-                        s, raw, sub, view_humidity, fluxes[s.name], step_index,
-                        compiled_models.get(s.name, s.compiled_model), xp)
-
-                def keep(_, sub=sub):
-                    return sub["last"], sub["averaged"], sub["closure"]
-
-                if s.interval_steps is None:
-                    result = step(None)
-                elif xp is np:
-                    result = step(None) if on else keep(None)
+                cm = compiled_models.get(s.name, s.compiled_model)
+                if s.fluxes == "model":
+                    # Every call is its boundary. It steps first, on q_sat and the state's
+                    # flux fields; what it reports is then summed.
+                    sub = carry["surfaces"][s.name]
+                    result, reported = self._step(
+                        s, raw, sub, view_humidity, state_fluxes, step_index, cm, xp)
+                    fluxes[s.name] = self._model_fluxes(s, state_fluxes, reported, xp)
+                    sub = self._accumulate(
+                        s, raw, sub, radiation, stresses, view_humidity, fluxes[s.name], xp)
                 else:
-                    from jax import lax
+                    fluxes[s.name] = self._owned_fluxes(
+                        s, bulk_values if s.fluxes == "bulk" else state_fluxes, xp)
+                    sub = self._accumulate(
+                        s, raw, carry["surfaces"][s.name], radiation, stresses,
+                        view_humidity, fluxes[s.name], xp)
 
-                    result = lax.cond(on, step, keep, None)
+                    def step(_, s=s, sub=sub, view_humidity=view_humidity, cm=cm):
+                        return self._step(
+                            s, raw, sub, view_humidity, fluxes[s.name], step_index, cm, xp)[0]
+
+                    def keep(_, sub=sub):
+                        return sub["last"], sub["averaged"], sub["closure"]
+
+                    if s.interval_steps is None:
+                        result = step(None)
+                    elif xp is np:
+                        result = step(None) if on else keep(None)
+                    else:
+                        from jax import lax
+
+                        result = lax.cond(on, step, keep, None)
                 sub["last"], sub["averaged"], sub["closure"] = result
                 subs[s.name] = sub
                 produced[s.name] = sub["last"]
@@ -270,8 +298,42 @@ class SurfaceCoupler(object):
         _, hum_out = self.compiled_humidity(hum_raw, xp=xp)
         return self._hum_to_area_plan.apply(hum_out[_HUMIDITY], xp=xp)
 
+    def _bulk_fluxes(self, raw, humidity, xp):
+        """Step 2 for the ``fluxes="bulk"`` surfaces, on the whole grid: the drag list
+        run on the state, then ``bulk_fluxes`` from the lowest level and the state's
+        ``surface_temperature``."""
+        bulk = self._bulk
+        air = {name: plan.apply(raw[name], xp=xp) for name, plan in bulk.air_plans.items()}
+        made = {}
+        for cm, plans, static in bulk.chain:
+            inputs = dict(static)
+            for name, plan in plans.items():
+                inputs[name] = plan.apply(made[name] if name in made else raw[name], xp=xp)
+            _, diagnostics = cm(inputs, xp=xp)
+            made.update(diagnostics)
+        coefficient = bulk.drag_plan.apply(made[_DRAG] if _DRAG in made else raw[_DRAG], xp=xp)
+        temperature = air["air_temperature"]
+        values = bulk_fluxes(
+            lowest_level_wind_speed(air["northward_wind"], air["eastward_wind"], xp=xp),
+            air[_TEMPERATURE], temperature, humidity, air["specific_humidity"],
+            lowest_level_air_density(air["air_pressure"], temperature,
+                                     gas_constant=bulk.gas_constant),
+            bulk_coefficient=coefficient, latent_heat=bulk.latent_heat,
+            heat_capacity=bulk.heat_capacity, liquid_density=bulk.liquid_density)
+        return {_SENSIBLE: values["sensible_heat_flux"],
+                _LATENT: values["latent_heat_flux"],
+                _EVAPORATION: values["evaporation_rate"]}
+
+    def _model_fluxes(self, s, state_fluxes, reported, xp):
+        """Step 2 for a ``fluxes="model"`` surface: what it reported, and the state's for
+        a flux it does not report (``evaporation_rate``)."""
+        values = dict(state_fluxes)
+        for name, (model_name, plan) in s.model_flux_plans.items():
+            values[name] = plan.apply(reported[model_name], xp=xp)
+        return self._owned_fluxes(s, values, xp)
+
     def _owned_fluxes(self, s, values, xp):
-        """Step 2 for one ``fluxes="state"`` surface: the state's, 0 off its cells."""
+        """``values`` on the surface's cells, 0 off them."""
         if xp is np:
             for name, value in values.items():
                 _check_finite_np(name, s.name, s.mask, value)
@@ -297,13 +359,17 @@ class SurfaceCoupler(object):
         return new
 
     def _step(self, s, raw, sub, humidity, fluxes, step_index, cm, xp):
-        """Run the surface model over its window: ``(last, emptied sums, closure)``."""
+        """Run the surface model over its window: ``((last, emptied sums, closure),
+        what the model returned)``. A ``fluxes="model"`` surface takes no forcing and no
+        mean, so its sums are not read."""
         count = sub["count"]
-        mean_forcing = {
-            _NET: sub["flux_sum"] / count,
-            _STRESSES[0]: sub["taux_sum"] / count,
-            _STRESSES[1]: sub["tauy_sum"] / count,
-        }
+        mean_forcing = {}
+        if s.forcing_names:
+            mean_forcing = {
+                _NET: sub["flux_sum"] / count,
+                _STRESSES[0]: sub["taux_sum"] / count,
+                _STRESSES[1]: sub["tauy_sum"] / count,
+            }
         if xp is np:
             for name in s.forcing_names:
                 _check_finite_np(name, s.name, s.mask, mean_forcing[name])
@@ -361,7 +427,7 @@ class SurfaceCoupler(object):
             for name, spec in s.averaged_specs.items()
         }
         closure = self._closure(s, cm, model_raw, produced, xp)
-        return last, averaged, closure
+        return (last, averaged, closure), produced
 
     def _call_prescribed(self, s, model_name, source, units, middle, cm, xp):
         if xp is not np:

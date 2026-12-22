@@ -331,7 +331,7 @@ def test_numba_column_with_surface_matches_the_sympl_loop(planet):
 
 @pytest.mark.parametrize(
     "bad",
-    ["bulk", "model", "partial mask", "over", "non-whole interval"],
+    ["partial mask", "over", "non-whole interval"],
 )
 def test_unsupported_surfaces_are_refused(bad):
     from climt._core.surface_coupling import SurfaceCoupler
@@ -341,32 +341,7 @@ def test_unsupported_surfaces_are_refused(bad):
         state = _ocean_state("earth", with_forcing=True)
         ocean = _slab_ocean("earth")
 
-        if bad == "bulk":
-            surface = CoupledSurface([
-                Surface(ocean, where="sea", fluxes="bulk", interval=timedelta(hours=1)),
-            ])
-            match = "bulk"
-        elif bad == "model":
-            class ModelFluxSurface(sympl.DiagnosticComponent):
-                input_properties = {"surface_temperature": {"dims": ["*"], "units": "degK"}}
-                diagnostic_properties = {
-                    "surface_upward_sensible_heat_flux": {"dims": ["*"], "units": "W m^-2"},
-                    "surface_upward_latent_heat_flux": {"dims": ["*"], "units": "W m^-2"},
-                }
-
-                def array_call(self, s):
-                    z = np.zeros_like(s["surface_temperature"])
-                    return {
-                        "surface_upward_sensible_heat_flux": z,
-                        "surface_upward_latent_heat_flux": z,
-                    }
-
-            surface = CoupledSurface([
-                Surface(ModelFluxSurface(), where="sea", fluxes="model",
-                        interval=timedelta(hours=1)),
-            ])
-            match = "model"
-        elif bad == "partial mask":
+        if bad == "partial mask":
             state["area_type"].values[...] = "land"
             surface = CoupledSurface([
                 Surface(ocean, where="sea", fluxes="state", interval=timedelta(hours=1)),
@@ -482,7 +457,6 @@ def test_prescribed_callable_midpoint_and_floor_closure_match_coupled_surface():
             out = ref_surface(ref_state)
             ref_state.update(out)
 
-            # Exercise the accumulate/boundary/step/keep decomposition directly.
             writes, carry = raw_surface.update(
                 raw, carry, raw_surface.boundaries(i), step_index=i, xp=np)
             raw.update(writes)
@@ -730,16 +704,17 @@ def _split_surfaces(first=timedelta(hours=1), second=timedelta(hours=3)):
     ])
 
 
-def _compare_with_multisurface(make_surfaces, make_state, n_steps=144, rtol=1e-12):
+def _compare_with_multisurface(make_surfaces, make_state, n_steps=144, rtol=1e-12, xp=np):
     from climt._core.surface_coupling import SurfaceCoupler
 
     reference = make_surfaces()
     ref_state = make_state()
     ref_state.update(reference.prime(ref_state))
-    coupler = SurfaceCoupler.build(make_surfaces(), make_state(), _DT.total_seconds())
+    coupler = SurfaceCoupler.build(make_surfaces(), make_state(), _DT.total_seconds(), xp=xp)
+    atol = 1e-14 if xp is np else 1e-12     # JAX: round-off of fields that are zero
     raw, specs = _extract_raw(make_state())
     raw.update({k: v.copy() for k, v in coupler.primed.items()})
-    carry = coupler.initial_carry()
+    carry = coupler.initial_carry(xp=xp)
     residuals = []
     for step in range(n_steps):
         values = _varying(step)
@@ -748,12 +723,17 @@ def _compare_with_multisurface(make_surfaces, make_state, n_steps=144, rtol=1e-1
         ref_state["time"] += _DT
         out = reference(ref_state)
         ref_state.update(out)
-        writes, carry = coupler.update(raw, carry, coupler.boundaries(step), step_index=step)
+        inputs = raw if xp is np else {
+            name: value if value.dtype.kind in "US" else xp.asarray(value)
+            for name, value in raw.items()}
+        writes, carry = coupler.update(inputs, carry, coupler.boundaries(step),
+                                       step_index=step if xp is np else None, xp=xp)
+        writes = {name: np.array(value) for name, value in writes.items()}
         raw.update(writes)
         for name, quantity in out.items():
             spec = coupler.output_specs[name]
             expected = np.asarray(quantity.to_units(spec.units).transpose(*spec.dims).values)
-            np.testing.assert_allclose(writes[name], expected, rtol=rtol, atol=1e-14,
+            np.testing.assert_allclose(writes[name], expected, rtol=rtol, atol=atol,
                                        err_msg="{} at step {}".format(name, step))
         expected = reference.interface_residual
         residuals.append(expected)
@@ -887,7 +867,7 @@ def test_two_masked_surfaces_restart_between_boundaries():
             np.testing.assert_array_equal(second.state[name], value, err_msg=name)
 
 
-@pytest.mark.parametrize("option", ["over=", "implicit", "air_response", "bulk", "model"])
+@pytest.mark.parametrize("option", ["over=", "implicit", "air_response", "surface_humidity"])
 def test_unsupported_options_raise_by_name(option):
     from climt._core.surface_coupling import SurfaceCoupler
 
@@ -909,17 +889,367 @@ def test_unsupported_options_raise_by_name(option):
             surfaces = [Surface(_slab_ocean("earth"), where="sea", fluxes="state",
                                 interval=hour)]
             kwargs["air_response"] = True
-        elif option == "model":
-            class Model(_FixedSkin):
-                diagnostic_properties = {
-                    "surface_upward_sensible_heat_flux": {"dims": ["*"], "units": "W m^-2"},
-                    "surface_upward_latent_heat_flux": {"dims": ["*"], "units": "W m^-2"},
-                }
-
-            surfaces = [Surface(Model(), where="sea", fluxes="model")]
+        elif option == "surface_humidity":
+            surfaces = [Surface(_slab_ocean("earth"), where="sea", fluxes="state",
+                                interval=hour)]
+            kwargs["surface_humidity"] = "evaporation_efficiency"
         else:
-            model = climt.SeaIce(implicit_surface_flux=True) if option == "implicit" else _slab_ocean("earth")
-            surfaces = [Surface(model, where="sea", fluxes=option,
-                                interval=None if option == "implicit" else hour)]
+            surfaces = [Surface(climt.SeaIce(implicit_surface_flux=True), where="sea",
+                                fluxes=option, interval=None)]
         with pytest.raises(CompileError, match=option):
             SurfaceCoupler.build(CoupledSurface(surfaces, **kwargs), _grid_state(), 600.0)
+
+
+# --- bulk and model fluxes -------------------------------------------------------------
+
+
+def _field(state, name, value, units, dims):
+    state[name] = sympl.get_backend().create_quantity(
+        np.array(value, dtype=np.float64), name=name, units=units, dims=list(dims))
+
+
+def _add_air(state, temperature):
+    """A moist, windy lowest layers, different in every cell."""
+    nz = state["air_pressure"].shape[0]
+    ramp = np.arange(_NY * _NX, dtype=np.float64).reshape(_NY, _NX)
+    dims = ("mid_levels", "lat", "lon")
+    for name, value, units in (
+            ("air_temperature", temperature + 0.2 * ramp, "degK"),
+            ("specific_humidity", 0.001 + 1e-4 * ramp, "kg/kg"),
+            ("eastward_wind", 3.0 + 0.3 * ramp, "m s^-1"),
+            ("northward_wind", -1.0 + 0.2 * ramp, "m s^-1")):
+        _field(state, name, np.broadcast_to(value, (nz, _NY, _NX)).copy(), units, dims)
+    return state
+
+
+def _bulk_surfaces(diagnostics=None, sea_interval=timedelta(hours=1)):
+    return CoupledSurface([
+        Surface(_slab_ocean("earth"), where="sea", fluxes="bulk", interval=sea_interval,
+                name="sea"),
+        Surface(_FixedSkin(), where="land", fluxes="bulk", interval=None, name="land"),
+    ], diagnostics=diagnostics)
+
+
+def _bulk_state():
+    state = _add_air(_sea_land(), 282.0)
+    _field(state, "surface_roughness_length", np.full((_NY, _NX), 1e-3), "m", ("lat", "lon"))
+    return state
+
+
+@pytest.mark.parametrize("drag", ["default", "from state", "surface layer"])
+def test_bulk_surface_matches_multisurface(drag):
+    def surfaces():
+        if drag == "default":
+            return _bulk_surfaces()
+        if drag == "from state":
+            return _bulk_surfaces(diagnostics=[])
+        return _bulk_surfaces(diagnostics=[climt.SurfaceLayerDrag()])
+
+    def state():
+        out = _bulk_state()
+        _field(out, "surface_drag_coefficient_for_heat_in_air",
+               np.full((_NY, _NX), 0.003), "dimensionless", ("lat", "lon"))
+        return out
+
+    with planet_context("earth"):
+        _, raw, residuals = _compare_with_multisurface(surfaces, state, n_steps=26)
+        assert np.all(raw["surface_upward_sensible_heat_flux"] != 0.0)
+        assert np.all(raw["surface_upward_latent_heat_flux"] != 0.0)
+        assert abs(residuals[-1]) < 1e-9
+
+
+def _bucket():
+    return climt.BucketHydrology()
+
+
+def _model_surfaces(interval=None):
+    return CoupledSurface([
+        Surface(_slab_ocean("earth"), where="sea", fluxes="state",
+                interval=timedelta(hours=1), name="sea"),
+        Surface(_bucket(), where="land", fluxes="model", interval=interval, name="land"),
+    ])
+
+
+def _add_land(state):
+    ramp = np.arange(_NY * _NX, dtype=np.float64).reshape(_NY, _NX)
+    for name, value, units in (
+            ("lwe_thickness_of_soil_moisture_content", 0.05 + 0.002 * ramp, "m"),
+            ("convective_precipitation_rate", 1e-7 * (1 + ramp), "m s^-1"),
+            ("stratiform_precipitation_rate", 5e-8 * (1 + ramp), "m s^-1"),
+            ("surface_material_density", np.full((_NY, _NX), 1500.0), "kg m^-3"),
+            ("soil_layer_thickness", np.full((_NY, _NX), 0.1), "m"),
+            ("heat_capacity_of_soil", np.full((_NY, _NX), 1000.0), "J kg^-1 degK^-1")):
+        _field(state, name, value, units, ("lat", "lon"))
+    return state
+
+
+def _model_state():
+    return _add_land(_add_air(_sea_land(), 282.0))
+
+
+def test_model_flux_surface_matches_multisurface():
+    with planet_context("earth"):
+        _, raw, _ = _compare_with_multisurface(_model_surfaces, _model_state, n_steps=26)
+        soil = raw["lwe_thickness_of_soil_moisture_content"][~_WEST]
+        assert np.all(soil != _model_state()[
+            "lwe_thickness_of_soil_moisture_content"].values[~_WEST])
+        assert np.all(raw["surface_upward_latent_heat_flux"][~_WEST] != 0.0)
+
+
+_SEA = np.zeros((_NY, _NX), dtype=bool)
+_SEA[:, :2] = True
+_ICE = np.zeros((_NY, _NX), dtype=bool)
+_ICE[:2, 3] = True
+_LAND = ~(_SEA | _ICE)
+
+
+def _ice():
+    return climt.LandIceSurface(thickness=2.0, levels=20, base_temperature=272.5,
+                                implicit_fluxes=True)
+
+
+def _three_state():
+    area = np.where(_SEA, "sea", np.where(_ICE, "land_ice", "land"))
+    state = _grid_state(area, dtype="<U8")
+    _add_land(_add_air(state, 284.0))
+    state.update(_ice().initial_fields(state))
+    for name in ("surface_albedo_for_direct_shortwave", "surface_albedo_for_diffuse_shortwave",
+                 "surface_albedo_for_direct_near_infrared",
+                 "surface_albedo_for_diffuse_near_infrared"):
+        _field(state, name, np.full((_NY, _NX), 0.1), "dimensionless", ("lat", "lon"))
+    return state
+
+
+def _data_ocean():
+    xr = pytest.importorskip("xarray")
+    lat = np.linspace(-90.0, 90.0, 7)
+    lon = np.linspace(0.0, 360.0, 9)
+    tos = 290.0 + np.arange(12.0)[:, None, None] + 0.01 * lat[None, :, None] + 0.0 * lon
+    return climt.DataOcean(xr.Dataset(
+        {"tos": (("time", "lat", "lon"), tos, {"units": "K"})},
+        coords={"lat": lat, "lon": lon}))
+
+
+def _three_surfaces(sea="slab"):
+    ocean = _data_ocean() if sea == "data" else _slab_ocean("earth")
+    return CoupledSurface([
+        Surface(ocean, where="sea", fluxes="bulk", interval=timedelta(hours=1), name="sea"),
+        Surface(_bucket(), where="land", fluxes="model", name="land"),
+        Surface(_ice(), where="land_ice", fluxes="model", name="ice"),
+    ])
+
+
+def _assert_three_surfaces_did_something(raw):
+    start = _three_state()
+    assert np.all(raw["land_ice_thickness"] < 2.0)          # melting
+    assert np.all(raw["lwe_thickness_of_soil_moisture_content"][_LAND]
+                  != start["lwe_thickness_of_soil_moisture_content"].values[_LAND])
+    assert np.all(raw["surface_temperature"] != start["surface_temperature"].values)
+    for name in ("surface_upward_sensible_heat_flux", "surface_upward_latent_heat_flux"):
+        assert np.all(raw[name] != 0.0), name
+
+
+@pytest.mark.parametrize("sea,backend", [
+    ("data", "numpy"), ("slab", "numpy"),
+    pytest.param("slab", "jax", marks=pytest.mark.jax)])
+def test_three_amip_surfaces_match_multisurface(sea, backend):
+    xp, rtol = np, 1e-12
+    if backend == "jax":
+        jax = pytest.importorskip("jax")
+        jax.config.update("jax_enable_x64", True)
+        xp, rtol = jax.numpy, 1e-10
+    with planet_context("earth"):
+        _, raw, residuals = _compare_with_multisurface(
+            lambda: _three_surfaces(sea), _three_state, n_steps=26, rtol=rtol, xp=xp)
+        _assert_three_surfaces_did_something(raw)
+        assert abs(residuals[-1]) < 1e-9
+
+
+@pytest.mark.jax
+def test_three_amip_surfaces_jax_column_matches_numba():
+    jax = pytest.importorskip("jax")
+    jax.config.update("jax_enable_x64", True)
+
+    with planet_context("earth"):
+        def build(backend):
+            return climt.build_column_model(
+                _three_state(), timestep=_DT, surface=_three_surfaces(), backend=backend)
+
+        numba_model, jax_model, first, second = (
+            build("numba"), build("jax"), build("jax"), build("jax"))
+        out = ["surface_temperature"]
+        numba_model.run(26)
+        jax_model.run(26, outputs=out)
+        first.run(9, outputs=out)          # in mid-window
+        second.restore(first.checkpoint())
+        second.run(17, outputs=out)
+        for name, value in jax_model.state.items():
+            if np.asarray(value).dtype.kind in "US":
+                continue
+            np.testing.assert_allclose(
+                np.asarray(value), numba_model.state[name], rtol=1e-10, atol=1e-8,
+                err_msg=name)
+            np.testing.assert_array_equal(np.asarray(second.state[name]), np.asarray(value),
+                                          err_msg=name)
+        assert abs(numba_model.state["interface_residual"]) < 1e-9
+
+
+def test_reported_fluxes_are_the_applied_fluxes():
+    """The heat each surface was forced with over its windows is the heat of the fluxes
+    the coupler returned, and the returned flux on a model surface's cells is its own."""
+    from climt._core.surface_coupling import SurfaceCoupler
+
+    with planet_context("earth"):
+        coupler = SurfaceCoupler.build(_three_surfaces(), _three_state(), _DT.total_seconds())
+        raw, specs = _extract_raw(_three_state())
+        raw.update({k: v.copy() for k, v in coupler.primed.items()})
+        carry = coupler.initial_carry()
+        reference = _bucket()
+        finite = 0
+        for step in range(18):
+            _apply_perturbation_raw(raw, specs, _varying(step))
+            before = dict(raw)
+            writes, carry = coupler.update(raw, carry, coupler.boundaries(step),
+                                           step_index=step)
+            raw.update(writes)
+            state = _three_state()
+            for name, value in before.items():
+                if name in state:
+                    state[name].values[...] = value
+            state["surface_specific_humidity"] = sympl.get_backend().create_quantity(
+                writes["surface_specific_humidity"].copy(),
+                name="surface_specific_humidity", units="kg/kg", dims=["lat", "lon"])
+            diagnostics, _ = reference(state, _DT)
+            for name in ("surface_upward_sensible_heat_flux",
+                         "surface_upward_latent_heat_flux", "evaporation_rate"):
+                np.testing.assert_allclose(
+                    writes[name][_LAND], np.asarray(diagnostics[name].values)[_LAND],
+                    rtol=1e-12, err_msg=name)
+            if np.isfinite(writes["interface_residual"]):
+                finite += 1
+                assert abs(writes["interface_residual"]) < 1e-9
+        assert finite > 0
+
+
+def test_model_fluxes_with_a_longer_interval_raise():
+    from climt._core.surface_coupling import SurfaceCoupler
+
+    with planet_context("earth"):
+        with pytest.raises(CompileError, match="fluxes='model' with an interval .* longer "
+                                               "than one call"):
+            SurfaceCoupler.build(_model_surfaces(interval=timedelta(hours=1)),
+                                 _model_state(), _DT.total_seconds())
+        # An interval of one step is every call, as in CoupledSurface.
+        _compare_with_multisurface(
+            lambda: _model_surfaces(interval=_DT), _model_state, n_steps=7)
+
+
+@pytest.mark.jax
+def test_drag_without_a_jax_path_is_refused_by_name():
+    jax = pytest.importorskip("jax")
+    jax.config.update("jax_enable_x64", True)
+    from climt._core.surface_coupling import SurfaceCoupler
+
+    class NumpyDrag(climt.ConstantDrag):
+        pass
+
+    with planet_context("earth"):
+        with pytest.raises(CompileError, match="NumpyDrag"):
+            SurfaceCoupler.build(_bulk_surfaces(diagnostics=[NumpyDrag()]), _bulk_state(),
+                                 600.0, xp=jax.numpy)
+
+
+class _Extra(_FixedSkin):
+    diagnostic_properties = dict(
+        _FixedSkin.diagnostic_properties,
+        surface_evaporation_efficiency={"dims": ["*"], "units": "dimensionless"},
+        my_skin={"dims": ["*"], "units": "degK"})
+
+    def array_call(self, state):
+        skin = 300.0 + 0.01 * state["latitude"]
+        return {"surface_temperature": skin,
+                "surface_evaporation_efficiency": 0.3 + 0.0 * skin, "my_skin": skin}
+
+
+def test_default_field_and_state_names_rename():
+    def surfaces():
+        return CoupledSurface([
+            Surface(_slab_ocean("earth"), where="sea", fluxes="state",
+                    interval=timedelta(hours=1), name="sea"),
+            Surface(_Extra(), where="land", fluxes="state", interval=timedelta(hours=2),
+                    name="land", state_names={"my_skin": "land_skin"}),
+        ])
+
+    with planet_context("earth"):
+        _, raw, _ = _compare_with_multisurface(surfaces, _sea_land, n_steps=26)
+        assert np.all(raw["surface_evaporation_efficiency"][_WEST] == 1.0)
+        assert np.all(raw["surface_evaporation_efficiency"][~_WEST] == 0.3)
+        assert "land_skin" in raw and "my_skin" not in raw
+
+
+@pytest.mark.jax
+def test_jax_nan_off_cells_empty_surface_and_restart():
+    jax = pytest.importorskip("jax")
+    jax.config.update("jax_enable_x64", True)
+    hour = timedelta(hours=1)
+
+    def surfaces():
+        return CoupledSurface([
+            Surface(_slab_ocean("earth"), where="sea", fluxes="state", interval=hour,
+                    name="sea"),
+            Surface(_slab_ocean("earth"), where="land_ice", fluxes="state", interval=hour,
+                    name="ice"),
+            Surface(_FixedSkin(), where="land", fluxes="state", interval=None, name="land"),
+        ])
+
+    def state():
+        out = _sea_land()
+        for name in ("surface_temperature", "deep_ocean_temperature"):
+            out[name].values[~_WEST] = np.nan
+        return out
+
+    with planet_context("earth"):
+        def build(backend):
+            return climt.build_column_model(
+                state(), timestep=_DT, surface=surfaces(), backend=backend)
+
+        numba_model, jax_model, first, second = (
+            build("numba"), build("jax"), build("jax"), build("jax"))
+        out = ["surface_temperature"]
+        numba_model.run(20)
+        jax_model.run(20, outputs=out)
+        first.run(9, outputs=out)
+        second.restore(first.checkpoint())
+        second.run(11, outputs=out)
+        for name, value in jax_model.state.items():
+            np.testing.assert_allclose(
+                np.asarray(value), numba_model.state[name], rtol=1e-10, atol=1e-8,
+                err_msg=name)
+            np.testing.assert_array_equal(np.asarray(second.state[name]), np.asarray(value),
+                                          err_msg=name)
+        assert np.isfinite(numba_model.state["interface_residual"])
+        assert np.isnan(numba_model.state["surface_energy_closure_ice"])
+
+
+@pytest.mark.jax
+def test_bulk_surface_layer_drag_jax_column_matches_numba():
+    jax = pytest.importorskip("jax")
+    jax.config.update("jax_enable_x64", True)
+
+    with planet_context("earth"):
+        def build(backend):
+            return climt.build_column_model(
+                _bulk_state(), timestep=_DT,
+                surface=_bulk_surfaces(diagnostics=[climt.SurfaceLayerDrag()]),
+                backend=backend)
+
+        numba_model, jax_model = build("numba"), build("jax")
+        numba_model.run(14)
+        jax_model.run(14, outputs=["surface_temperature"])
+        for name, value in jax_model.state.items():
+            if np.asarray(value).dtype.kind in "US":
+                continue
+            np.testing.assert_allclose(
+                np.asarray(value), numba_model.state[name], rtol=1e-10, atol=1e-8,
+                err_msg=name)
+        assert np.all(numba_model.state["surface_upward_latent_heat_flux"] != 0.0)

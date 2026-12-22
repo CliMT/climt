@@ -6,13 +6,15 @@ from datetime import timedelta
 
 import numpy as np
 import sympl
+from sympl import get_constant
 
 from ..compile import ArraySpec, CompileError, compile_component
+from ..surface_fluxes import condensate_latent_heat_and_density
 from ..schedule import _format_duration
-from .core import (_AREA_TYPE, _CLOSURE_FIELD_PREFIX, _CLOSURE_SUPPLIED_OPTIONAL,
-                   _DEEP_TEMPERATURE, _FLUX_UNITS, _HUMIDITY, _NET, _RADIATION,
+from .core import (_AREA_TYPE, _BULK_AIR, _CLOSURE_FIELD_PREFIX, _CLOSURE_SUPPLIED_OPTIONAL,
+                   _DEEP_TEMPERATURE, _DRAG, _FLUX_UNITS, _HUMIDITY, _NET, _RADIATION,
                    _RESIDUAL_FIELD, _STRESSES, _TEMPERATURE, _TURBULENT_FLUXES,
-                   _WRAPPER_FIELDS, _Surface, _check_finite_np, _plan)
+                   _WRAPPER_FIELDS, _Bulk, _Surface, _check_finite_np, _plan)
 
 
 def _spec_of(state, name, backend):
@@ -74,6 +76,105 @@ def _convert_prescribed_constant(name, source, target_spec, backend):
     )
 
 
+def _check_drag_has_jax_kernel(components):
+    from ..._components.surface_layer_diagnostics.drag import ConstantDrag
+
+    for component in components:
+        if not (type(component) is ConstantDrag
+                or getattr(component, "has_jax_kernel", False)):
+            raise CompileError(
+                "SurfaceCoupler: CoupledSurface's drag component {} has no JAX path".format(
+                    type(component).__name__))
+
+
+def _build_bulk(surface, name, primed_state, lookup_spec, area_dims, area_shape, backend, xp):
+    """The plans of the bulk fluxes: the lowest level, the drag list of
+    ``CoupledSurface(diagnostics=)`` and the constants, read here. Returns the
+    ``_Bulk`` and the state fields it reads."""
+    reads = set()
+
+    def spec_or_raise(field_name):
+        spec = lookup_spec(field_name)
+        if spec is None:
+            raise CompileError(
+                "SurfaceCoupler: surface {!r} takes the bulk fluxes, which need {}; the "
+                "state has none".format(name, field_name))
+        reads.add(field_name)
+        return spec
+
+    air_plans = {}
+    for field_name, units in _BULK_AIR:
+        spec = spec_or_raise(field_name)
+        vertical = [d for d in spec.dims if d not in area_dims]
+        if len(vertical) != 1:
+            raise CompileError("SurfaceCoupler: {} must have one vertical dim, has dims "
+                               "{}".format(field_name, spec.dims))
+        air_plans[field_name] = _plan(
+            field_name, spec, ArraySpec(units, area_dims, area_shape), backend,
+            slice_dim=vertical[0], slice_index=0)
+    air_plans[_TEMPERATURE] = _plan(
+        _TEMPERATURE, spec_or_raise(_TEMPERATURE), ArraySpec("degK", area_dims, area_shape),
+        backend)
+
+    if xp is not np:
+        _check_drag_has_jax_kernel(surface._drag_diagnostics)
+    made = {}       # {field: spec} of what the drag list has written so far
+    chain = []
+    for component in surface._drag_diagnostics:
+        example = {"time": primed_state["time"]}
+        for field_name in component.input_properties:
+            if field_name in made:
+                spec = made[field_name]
+            elif field_name in primed_state:
+                example[field_name] = primed_state[field_name]
+                continue
+            else:
+                spec = lookup_spec(field_name)
+                if spec is None:
+                    continue        # compile_component names it
+            example[field_name] = backend.create_quantity(
+                np.zeros(spec.shape), name=field_name, units=spec.units,
+                dims=list(spec.dims))
+        compiled = compile_component(component, example)
+        plans = {}
+        static = {}
+        for field_name, target in compiled.inputs.items():
+            if field_name == _AREA_TYPE:    # strings: fixed at build, the whole grid
+                spec = lookup_spec(field_name)
+                area = _canonical_np(primed_state, field_name, spec, backend)
+                static[field_name] = _plan(field_name, spec, target, backend).apply(
+                    area, xp=np)
+                continue
+            if field_name in made:
+                spec = made[field_name]
+            else:
+                spec = spec_or_raise(field_name)
+            plans[field_name] = _plan(field_name, spec, target, backend)
+        chain.append((compiled, plans, static))
+        made.update(compiled.diagnostics)
+
+    drag_spec = made.get(_DRAG)
+    if drag_spec is None:
+        if lookup_spec(_DRAG) is None:
+            raise CompileError(
+                "SurfaceCoupler: surface {!r} takes the bulk fluxes, which need {}; the state "
+                "has none and diagnostics=[] makes none".format(name, _DRAG))
+        drag_spec = spec_or_raise(_DRAG)
+    latent_heat, liquid_density = condensate_latent_heat_and_density()
+    bulk = _Bulk(
+        air_plans=air_plans,
+        chain=tuple(chain),
+        drag_plan=_plan(_DRAG, drag_spec, ArraySpec("dimensionless", area_dims, area_shape),
+                        backend),
+        gas_constant=get_constant("gas_constant_of_dry_air", "J kg^-1 K^-1"),
+        heat_capacity=get_constant(
+            "heat_capacity_of_dry_air_at_constant_pressure", "J kg^-1 K^-1"),
+        latent_heat=latent_heat,
+        liquid_density=liquid_density,
+    )
+    return bulk, reads
+
+
 def _check_options(surface):
     """Refuse, by name, what the compiled coupler does not do."""
     from ..._components.surfaces import _MultiSurface
@@ -84,16 +185,20 @@ def _check_options(surface):
             .format(type(surface).__name__))
     if surface._air_response:
         raise CompileError("SurfaceCoupler: CoupledSurface(air_response=True) is not supported")
+    if surface._mixed_humidity:
+        raise CompileError(
+            "SurfaceCoupler: CoupledSurface(surface_humidity='evaporation_efficiency') is not "
+            "supported")
     for entry in surface._entries:
         if entry.surface.over is not None:
             raise CompileError(
                 "SurfaceCoupler: surface {!r} uses over={!r}, which is not supported".format(
                     entry.name, entry.surface.over))
     for entry in surface._entries:
-        if entry.surface.fluxes != "state":
+        if entry.surface.fluxes not in ("state", "bulk", "model"):
             raise CompileError(
-                "SurfaceCoupler: surface {!r} uses fluxes={!r}; only fluxes='state' is "
-                "supported".format(entry.name, entry.surface.fluxes))
+                "SurfaceCoupler: surface {!r} uses fluxes={!r}, which is not supported".format(
+                    entry.name, entry.surface.fluxes))
 
 
 def build_coupler(cls, surface, state, timestep_seconds, xp=np, extra_specs=None):
@@ -127,6 +232,11 @@ def build_coupler(cls, surface, state, timestep_seconds, xp=np, extra_specs=None
             windows[entry.name] = (dt, None, 0)
             continue
         interval_seconds = float(entry.interval.total_seconds())
+        if entry.surface.fluxes == "model" and interval_seconds > dt:
+            raise CompileError(
+                "SurfaceCoupler: surface {!r}: fluxes='model' with an interval ({}) longer "
+                "than one call ({}) is not supported; give it interval=None".format(
+                    entry.name, entry.interval, timedelta(seconds=dt)))
         interval_steps = _whole_steps(interval_seconds, dt, "surface {!r}".format(entry.name))
         first_window_end = _boundary_at_or_after(first_call_time, entry.interval)
         offset_ratio = (first_window_end - first_call_time).total_seconds() / dt
@@ -187,6 +297,14 @@ def build_coupler(cls, surface, state, timestep_seconds, xp=np, extra_specs=None
     hum_to_area_plan = _plan(_HUMIDITY, compiled_humidity.diagnostics[_HUMIDITY],
                              hum_area_spec, backend)
 
+    bulk_names = [e.name for e in surface._entries
+                  if e.name in windows and e.surface.fluxes == "bulk"]
+    bulk, bulk_reads = None, set()
+    if bulk_names:
+        bulk, bulk_reads = _build_bulk(
+            surface, bulk_names[0], primed_state, lookup_spec, area_dims, area_shape,
+            backend, xp)
+
     # Flux specs: SENSIBLE and LATENT are required at step time for fluxes="state".
     area_flux_specs = {name: ArraySpec(units, area_dims, area_shape)
                        for name, units in _FLUX_UNITS.items()}
@@ -225,7 +343,7 @@ def build_coupler(cls, surface, state, timestep_seconds, xp=np, extra_specs=None
     defaults = dict(_FIELD_DEFAULTS)
     writers = {}       # fields without horizontal dims: {name: surface name}
     raw_input_names = (set(hum_input_plans) | set(flux_input_plans) | set(stress_plans)
-                       | {rad_name for rad_name, _, _ in radiation_plans})
+                       | {rad_name for rad_name, _, _ in radiation_plans} | bulk_reads)
     if write_state_temperature:
         raw_input_names.add(_TEMPERATURE)
 
@@ -378,6 +496,13 @@ def build_coupler(cls, surface, state, timestep_seconds, xp=np, extra_specs=None
         model_produced_specs = dict(compiled_model.diagnostics)
         if compiled_model.kind == "stepper":
             model_produced_specs.update(compiled_model.outputs)
+        model_flux_plans = {}
+        if entry.surface.fluxes == "model":
+            for model_name, src_spec in model_produced_specs.items():
+                state_name = entry.state_names.get(model_name, model_name)
+                if state_name in _FLUX_UNITS:
+                    model_flux_plans[state_name] = (model_name, _plan(
+                        state_name, src_spec, area_flux_specs[state_name], backend))
         last_plans = {}
         initial_last = {}
         output_masks = {}
@@ -468,6 +593,8 @@ def build_coupler(cls, surface, state, timestep_seconds, xp=np, extra_specs=None
         surfaces.append(_Surface(
             name=entry.name,
             active=True,
+            fluxes=entry.surface.fluxes,
+            model_flux_plans=model_flux_plans,
             closure_field=closure_field,
             model=model,
             compiled_model=compiled_model,
@@ -539,6 +666,7 @@ def build_coupler(cls, surface, state, timestep_seconds, xp=np, extra_specs=None
         _hum_output_plan=hum_output_plan,
         _flux_input_plans=flux_input_plans,
         _flux_output_plans=flux_output_plans,
+        _bulk=bulk,
         _radiation_plans=radiation_plans,
         _stress_plans=stress_plans,
         _grid_state=grid_state,

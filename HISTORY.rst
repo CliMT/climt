@@ -5,6 +5,12 @@ History
 Unreleased
 ----------
 
+* **Added** — The surface coupler of ``build_column_model`` and ``build_gcm`` takes
+  ``Surface(..., fluxes="bulk")`` and ``fluxes="model"``, with the drag of
+  ``CoupledSurface(diagnostics=...)``.
+* **Fixed** — The compiled coupler ignored
+  ``CoupledSurface(surface_humidity="evaporation_efficiency")`` and wrote the saturation
+  humidity; it now raises ``CompileError``.
 * **Changed** — The surface coupler of ``build_column_model`` and ``build_gcm`` takes several
   surfaces in ``CoupledSurface([...])``, each on its own cells, and ``interval=None``
   (``climt._core.surface_coupling.SurfaceCoupler``, which replaces ``RawSurface``; the carry
