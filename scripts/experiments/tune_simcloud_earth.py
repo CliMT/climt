@@ -1,5 +1,8 @@
 """Single-knob qcl_val tuning and CERES EBAF evaluation for SimCloud in the Earth GCM.
 
+Superseded for the ocean-ladder runs by ``scripts/experiments/tune_simcloud_offline.py``
+(offline Newton tuning on states saved by ``examples/simcloud_test/amip_runs.py``).
+
 Uses ``examples/full_gcm_land_ocean_ice.py`` unmodified (fixed SimCloud RH_c profile;
 only ``qcl_val`` is varied) and compares TOA SW/LW/net CRE and maximum-random total
 cloud cover (raw and optical-depth-filtered tau > 0.3) against the 2 deg CERES EBAF

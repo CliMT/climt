@@ -1,14 +1,19 @@
 # Shipped correlated-k tables
 
-The Earth LW, Hab1, Hab2, Mars and Titan tables are built from HITRAN lines
-(all isotopologues of every gas; lines cut at 25 cm⁻¹ for H₂O and 100 cm⁻¹ for
-the other gases), the MT_CKD 4.3 H₂O continuum and HITRAN CIA by
+The Hab1, Hab2, Mars and Titan tables are built from HITRAN lines (all
+isotopologues of every gas; lines cut at 25 cm⁻¹ for H₂O and 100 cm⁻¹ for the
+other gases), the MT_CKD 4.3 H₂O continuum and HITRAN CIA by
 `python -m scripts.spectral build` (see "Regenerating"). They replaced the
 linepyline-built tables on 2026-12-22; what changed, by how much and why is in
-`debug_data/spectral/cork_revalidation.md`. The remaining tables (Venus, Earth
-SW) are derived from **G. Chaverot's Zenodo dataset 16795590** (CC-BY 4.0,
-https://zenodo.org/records/16795590), re-binned to cork resolution by
-`scripts/generate_cork_tables.py`.
+`debug_data/spectral/cork_revalidation.md`.
+
+The Earth LW tables (`earth_lw`, `earth_high_res_lw`, `earth_low_res_lw`) are
+built the same way, with ln k interpolated in T and ln p (their
+`k_interpolation` attribute), from the recipes named below.
+
+The remaining tables (Venus, Earth SW) are derived from **G. Chaverot's Zenodo
+dataset 16795590** (CC-BY 4.0, https://zenodo.org/records/16795590), re-binned
+to cork resolution by `scripts/generate_cork_tables.py`.
 
 SW bands are unchanged across all planets: `3250, 8000, 14000, 30000` cm⁻¹.
 
@@ -42,9 +47,9 @@ has a `co2_vmr_grid` axis for runtime CO₂ (10–10000 ppm, 10 log nodes).
 ## Regenerating
 
 ```sh
-# Earth LW (recipe earth_hifi_lw), Hab1, Hab2, Mars, Titan: climt[dev].
+# Earth LW, Hab1, Hab2, Mars, Titan: climt[dev].
 python -m scripts.spectral build scripts/spectral/recipes/cork/<recipe>.toml
-# The loader prefers an .npz twin over the .nc: rebuild it with the table.
+# The loader prefers an .npz twin over the .nc: rebuild it if Earth LW changes.
 python scripts/convert_ck_table_to_npz.py climt/_data/cork/correlated_k/earth_low_res_lw.nc
 # earth_high_res_lw: package the .npz with scripts/socrates_spectral_files/package_release_assets.py,
 # upload the .xz to a new release, and set RELEASE_TAG and RELEASE_TABLES in

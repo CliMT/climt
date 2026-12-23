@@ -369,7 +369,7 @@ with a realistic slant path — the standard global-mean single-column
 compromise.
 
 ```{pyodide}
-state["zenith_angle"].values[:] = np.deg2rad(60.0)          # cos(z) = 1/2
+state["solar_zenith_angle"].values[:] = np.deg2rad(60.0)          # cos(z) = 1/2
 state["flux_adjustment_for_earth_sun_distance"].values[...] = 0.5
 
 
@@ -516,7 +516,7 @@ state = get_default_state([lw, sw], grid_state=get_grid(nx=1, ny=1, nz=40))
 **Pass the whole list to `get_default_state`.** It reads each component's
 `input_properties` and builds one state satisfying the union of them. Build the
 state from `[lw]` alone and the shortwave call fails on a missing
-`zenith_angle`; build it twice and you have two states that will silently drift
+`solar_zenith_angle`; build it twice and you have two states that will silently drift
 apart. The list is how components declare what they need, and the state is the
 single place those needs are met.
 

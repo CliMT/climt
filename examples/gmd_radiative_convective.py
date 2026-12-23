@@ -93,7 +93,7 @@ state['surface_albedo_for_direct_shortwave'].values[:] = 0.5
 state['surface_albedo_for_direct_near_infrared'].values[:] = 0.5
 state['surface_albedo_for_diffuse_shortwave'].values[:] = 0.5
 
-state['zenith_angle'].values[:] = np.pi/2.5
+state['solar_zenith_angle'].values[:] = np.pi/2.5
 state['surface_temperature'].values[:] = 300.
 state['ocean_mixed_layer_thickness'].values[:] = 5
 state['area_type'].values[:] = 'sea'

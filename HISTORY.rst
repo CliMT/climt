@@ -5,6 +5,45 @@ History
 Unreleased
 ----------
 
+* **Added** — ``minimum_wind_speed``, the least wind the bulk heat and moisture fluxes use, in
+  ``CoupledSurface([...])`` (also compiled), ``BucketHydrology``, ``LandIceSurface``,
+  ``DataOcean`` and ``ThicknessDistributionSeaIce``. The default 0 leaves results unchanged.
+  Both Earth AMIPs use 2 m/s: in calm air a thick ice or snow layer is unstable, since the
+  emitted longwave is held between radiation calls (``docs/user-guide/sea_land_ice.qmd``).
+* **Added** — ``examples/simcloud_test/amip_runs.py`` and
+  ``scripts/experiments/tune_simcloud_offline.py`` take ``--linear-a-surf``, ``--linear-a-top``
+  and ``--linear-power``, ``SimCloud``'s critical humidity, and
+  ``scripts/experiments/fit_simcloud_cloud_amounts.py`` fits them to CALIPSO-GOCCP cloud
+  amounts on saved states. The defaults are unchanged.
+* **Fixed** — ``scripts/experiments/cloud_scheme_screen.py`` stopped with ``AttributeError:
+  is_water``; it now takes the saturation constants from ``SimCloud``.
+* **Added** — ``ConstantDrag`` has ``has_jax_kernel``, so no surface treats it as a
+  special case under JAX. A subclass with its own ``array_call`` does not inherit it.
+* **Added** — ``examples/amip/run.py``: an Earth AMIP (observed SST, bucket land, land ice,
+  topography, CORK with ``CorkCloudOptics``) compiled by ``build_gcm(backend="jax")``. The
+  values it shares with ``examples/simcloud_test/amip_runs.py`` moved to
+  ``examples/amip/settings.py``.
+* **Changed** — ``examples/simcloud_test/amip_runs.py`` uses ``StableBoundaryLayer``, as the
+  JAX AMIP does, instead of ``SimpleBoundaryLayer`` mixing temperature. Its sensible heat flux
+  falls (day 10: 10.8 to 4.2 W m^-2), and earlier runs are no like-for-like reference. Marine
+  low cloud falls from 0.66 to 0.14, so ``SimCloud`` needs retuning
+  (``examples/simcloud_test/README.md``). ``--start-from`` takes states saved by older code,
+  which have no ``surface_roughness_length``.
+* **Added** — ``DataOcean`` has a JAX path (``has_jax_kernel``) for
+  ``time_interpolation="mid_month"`` and ``compute_fluxes=False``, so it can be a surface of
+  the JAX ``build_column_model`` and ``build_gcm``; the coupler gives such surfaces the model
+  time (``SurfaceCoupler.update(end_seconds=...)``). NumPy results are unchanged.
+* **Added** — The surface coupler of ``build_column_model`` and ``build_gcm`` takes
+  ``Surface(..., fluxes="bulk")`` and ``fluxes="model"``, with the drag of
+  ``CoupledSurface(diagnostics=...)``.
+* **Fixed** — The compiled coupler ignored
+  ``CoupledSurface(surface_humidity="evaporation_efficiency")`` and wrote the saturation
+  humidity; it now raises ``CompileError``.
+* **Changed** — The surface coupler of ``build_column_model`` and ``build_gcm`` takes several
+  surfaces in ``CoupledSurface([...])``, each on its own cells, and ``interval=None``
+  (``climt._core.surface_coupling.SurfaceCoupler``, which replaces ``RawSurface``; the carry
+  holds each surface's sums under ``carry["surfaces"][name]``). One-surface results are
+  unchanged.
 * **Added** — ``CorkCloudOptics``: cloud optical properties for the CORK radiation from
   ``SimCloud``'s fields, band averages of SOCRATES 25.11's single-scattering data (BSD
   licence, shipped with the table), with a JAX path. Built by
@@ -32,6 +71,637 @@ Unreleased
   columns the OLR errs by at most 1.1 (``earth_lw``) and 1.0 W m^-2. ``earth_lw``
   heats 2.5 K/day too much at 2 hPa in the mid-latitude summer column (1.2 for the
   high-resolution table). ``earth_low_res_lw`` (H2O and CO2 only) is unchanged.
+* **Added** — ``LandIce`` and ``LandIceSurface(implicit_fluxes=True)`` have a JAX path
+  (``has_jax_kernel``), with ``solve_column_jax`` the JAX twin of the snow/ice column
+  solver. ``LandIceSurface(implicit_fluxes=False)`` raises ``NotImplementedError`` on JAX
+  arrays. NumPy results are unchanged.
+* **Added** — ``BucketHydrology`` has a JAX path (``has_jax_kernel``), with one or two soil
+  layers. ``lowest_level_wind_speed`` takes ``xp=np``. NumPy results are unchanged.
+* **Fixed** — The Earth profile's ``planetary_rotation_rate`` is 7.292115e-5 s^-1 (was
+  7.292e-5). With the rounded value ``KeplerInstellation`` lost calendar time by 2.1 degrees
+  of subsolar longitude a year (31 degrees by December 2014); it now stays within 0.25
+  degrees over 2000-2014. Under the Earth profile the Coriolis parameter moves by 1.6e-5
+  relative. sympl's default, used when no profile is loaded, is unchanged.
+* **Added** — ``EmanuelConvectionPython(minimum_convecting_layer=1)``, as
+  ``EmanuelConvection`` has it. ``LagrangianPressureTendency`` has a JAX path
+  (``has_jax_kernel``), so it can go into a compiled model.
+* **Changed** — The saturation vapour pressure and humidity of the active
+  condensible (Huang's mixed-phase fits for water, the condensible's own
+  Rankine-Kirchhoff curve otherwise) live once, in ``climt._core.saturation``
+  (``SaturationParams``, ``saturation_params``, ``huang_es``,
+  ``huang_es_liquid``, ``huang_es_ice``, ``saturation_es``,
+  ``huang_q_sat_and_slope``, ``huang_q_sat``) and its JAX twin
+  ``climt._core.saturation_jax``. They were written three times inside
+  SimCloud and HuangCondensation, and SurfaceSpecificHumidity, LandIceSurface,
+  SeaIceITD and CodronOcean built a ``SimCloud`` only to read its
+  parameters; all of them, and SecondBEST, now call the core module. Removed:
+  ``climt._components.simcloud.huang_q_sat``,
+  ``climt._components.simcloud.component.huang_q_sat``,
+  ``climt._components.simcloud.condensation.huang_q_sat`` and
+  ``_huang_q_sat_and_slope``, and
+  ``climt._components.simcloud.condensation_jax.huang_q_sat_and_slope_jax``.
+  Results are unchanged bit for bit.
+* **Removed** — Python 3.10. climt and climt-fortran need Python 3.11 or newer, as the
+  JAX path (``jax>=0.10.1``) already did.
+* **Changed** — The CORK TRAPPIST-1e (Hab1, Hab2), Mars and Titan tables are rebuilt from
+  HITRAN lines with every isotopologue and CO2 lines cut at 100 cm^-1. Results move most
+  for 1 bar of CO2 (Hab2: OLR -22 W m^-2, surface downward LW +24 W m^-2). The Earth LW
+  table is unchanged. See ``debug_data/spectral/cork_revalidation.md``.
+* **Added** — ``python -m scripts.spectral build RECIPE.toml`` builds both CORK tables and
+  SOCRATES spectral files (``docs/radiative-transfer/table-generation.qmd``).
+* **Added** — Implicit surface-atmosphere coupling in which the surface owns the turbulent
+  flux (``docs/user-guide/surface_coupling.qmd``). ``SimpleBoundaryLayer`` and
+  ``StableBoundaryLayer`` take ``report_air_response=False``; with ``True`` (valid only with
+  ``surface_fluxes="external"``) they report ``air_response_resistance_to_surface_flux``
+  (``m^2 s kg^-1``, default ``0.0`` on the surface domain), R = γ g Δt/Δp₀, where γ is the
+  lowest diagonal element of the inverse of the diffusion matrix. ``bulk_fluxes`` and
+  ``bulk_flux_derivatives`` take ``air_response=0.0`` (R in series, H = c_p g ΔT/(1 + gR),
+  E = β g Δq/(1 + β g R)); R = 0 reproduces the old values bit for bit.
+  ``SecondBEST(air_response=True)`` (needs ``implicit_surface_flux=True``),
+  ``LandIceSurface(air_response=True)`` (needs ``implicit_fluxes=True``) and
+  ``CoupledSurface(..., air_response=True)`` read R from the state, and use the no-flux
+  air values T₁* = T₁ − δT₁, q₁* = q₁ − δq₁ as the air values of the formulas, since the
+  state's T₁ already holds the response to the flux the layer last applied. Everything else
+  takes the state's values, as with R = 0: ``SecondBEST`` computes β against the state's q₁,
+  and ``CoupledSurface`` with ``surface_humidity="evaporation_efficiency"`` returns the mix
+  with the state's q₁ and, with R, takes β in series, E = β g (q_sat − q₁*)/(1 + β g R).
+  The boundary layers report the increments: ``air_temperature_response_to_surface_flux``
+  (``K``, R H/c_p) and ``specific_humidity_response_to_surface_flux`` (``kg kg^-1``, R E),
+  both default ``0.0`` on the surface domain. The fixed point does not depend on R. A new
+  ``Surface(model, area_type, fluxes="implicit")`` mode serves ``SeaIce``, ``LandIce`` and
+  ``ThicknessDistributionSeaIce`` built with ``implicit_surface_flux=True``: it returns the
+  given flux plus the surface's correction, refuses ``interval``, and with
+  ``surface_humidity="evaporation_efficiency"`` its latent slope carries β (in series with R,
+  L β g q_sat′/(1 + β g R)). These surfaces
+  report ``surface_upward_sensible_heat_flux_correction`` and
+  ``surface_upward_latent_heat_flux_correction`` (``W m^-2``, applied minus given, default
+  ``0.0``), read only by ``CoupledSurface``, and are accepted in no other mode.
+  ``CoupledSurface(air_response=True)`` refuses a ``fluxes="model"`` surface that does not
+  take R (``BucketHydrology``). On the dry TRAPPIST-1e column (1 h step, 5 m/s, 1000 days)
+  the skin and sensible flux with R and with R = 0 agree to 2e-9 K and 1e-8 W m^-2
+  (277.7752 K, 8.1999 W m^-2); a thin ice skin (1 cm, 20 m lowest layer, 20 m/s, 10 days)
+  stays bounded with R (224.5-257.2 K) and with R = 0 (224.5-269.8 K), where the explicit
+  skin does not; the two runs differ by up to 12.6 K in the first 6 hours and by 0.2 K after
+  day 2. Stationary columns (sea ice at saturation, sea ice with β = 0.4, and land whose soil
+  limits evaporation) reach the same fixed point with R and with R = 0, within the 1e-4 K and
+  1e-3 W m^-2 the tests allow (their last values agree to 1e-7 K and 1e-6 W m^-2). These
+  modes are not hosted by ``build_column_model`` yet, so ``climt.io`` restarts of them are
+  not supported.
+* **Added** — ``surface_evaporation_efficiency`` (``dimensionless``, default
+  ``1.0`` on the surface domain). ``BucketHydrology`` reports its
+  ``beta_factor`` and ``SecondBEST`` reports its evaporation efficiency on land
+  cells (``0.0`` elsewhere, matching its other diagnostics).
+  ``CoupledSurface(..., surface_humidity="saturation")`` (default) returns
+  ``surface_specific_humidity`` as ``q_sat``, as before; ``"evaporation_efficiency"``
+  (opt-in) returns ``β q_sat + (1 - β) q_1`` (exact ``q_sat`` for ``β == 1`` and
+  ``q_1`` for ``β == 0``). Either way ``fluxes="model"`` surface views get raw ``q_sat``
+  so ``BucketHydrology`` does not apply ``β`` twice, and ``1.0`` is kept on
+  non-reporting cells when the state lacks the field.
+* **Changed** — Split ``surface_upward_turbulent_heat_flux_derivative``
+  (``TURBULENT_FLUX_DERIVATIVE``) into
+  ``surface_upward_sensible_heat_flux_derivative``
+  (``SENSIBLE_FLUX_DERIVATIVE``) and
+  ``surface_upward_latent_heat_flux_derivative`` (``LATENT_FLUX_DERIVATIVE``),
+  both ``W m^-2 K^-1`` with default ``0.0`` on the surface domain.
+  ``LandIce(implicit_surface_flux=True)`` and
+  ``SeaIce(implicit_surface_flux=True)`` take both and sum them;
+  ``LandIceSurface(implicit_fluxes=True)`` passes them separately.
+* **Added** — Seven standalone land-property, albedo, and surface-drag
+  ``DiagnosticComponent`` classes (all exported from ``climt``):
+  ``SoilProperties`` (maps CF ``soil_type`` ``"clay"``/``"sand"`` to eight SI
+  bare-soil fields including ``surface_roughness_length``),
+  ``BareSoilAlbedo`` (BEST visible and near-infrared direct/diffuse albedos),
+  ``MonthlyAlbedo`` (prescribes the four direct/diffuse visible and
+  near-infrared albedos from a monthly climatology via ``MonthlyClimatology``),
+  ``SurfaceLayerDrag`` (BEST drag), ``LouisDrag`` (Louis 1979 drag, NumPy and
+  JAX), ``FriersonDrag`` (Frierson et al. 2006 drag), and
+  ``ReedJablonowskiDrag`` (Reed and Jablonowski 2012 drag). Documented in
+  ``docs/api/`` and under "Drag laws" in ``docs/user-guide/component_manual.qmd``.
+* **Changed** — ``SecondBEST``, ``StableBoundaryLayer``,
+  ``SimpleBoundaryLayer``, ``SimplePhysics``, and ``SurfaceLayerDiagnostics``
+  now accept a ``diagnostics=`` list of ``DiagnosticComponent`` instances
+  (via ``climt._core.diagnostic_lists``). Defaults:
+  ``SecondBEST`` runs ``[SoilProperties(), SurfaceLayerDrag(minimum_wind_speed=...), BareSoilAlbedo()]``;
+  ``StableBoundaryLayer`` runs ``[LouisDrag(...)]``;
+  ``SimpleBoundaryLayer`` runs ``[FriersonDrag(...)]``;
+  ``SimplePhysics`` runs ``[ReedJablonowskiDrag()]`` (unconditionally, even
+  when ``surface_fluxes=False``);
+  ``SurfaceLayerDiagnostics`` runs ``[SurfaceLayerDrag(minimum_wind_speed=...)]``.
+  Any entry produced by ``diagnostics`` is exposed in
+  ``diagnostic_properties``, removed from ``input_properties``, and used in
+  place of ``state``; passing ``diagnostics=[]`` reads drag (or soil) fields
+  from ``state``. When two components both report drag coefficients,
+  ``state.update`` keeps whichever ran last while each component uses its own
+  ``diagnostics`` list.
+* **Changed** — Moved keywords: ``roughness_length`` was removed from
+  ``StableBoundaryLayer``, ``SimpleBoundaryLayer``, and
+  ``SurfaceLayerDiagnostics`` (all now read ``state["surface_roughness_length"]``);
+  ``drag_coefficient_heat_fluxes``, ``base_momentum_drag_coefficient``,
+  ``wind_dependent_momentum_drag_coefficient``, and
+  ``maximum_momentum_drag_coefficient`` moved from ``SimplePhysics`` to
+  ``ReedJablonowskiDrag``.
+* **Removed** — ``SecondBEST`` removed its ``soil_type``, ``num_soil_layers``,
+  ``soil_properties``, ``albedo``, ``surface_layer``, ``fluxes``, and
+  ``subsurface`` keywords and the ``climt._components.second_best.processes``
+  subpackage. Its four screen-level diagnostics (``air_temperature_at_2m``,
+  ``specific_humidity_at_2m``, ``eastward_wind_at_10m``,
+  ``northward_wind_at_10m``) were dropped and are now owned by
+  ``SurfaceLayerDiagnostics`` (where ``specific_humidity_at_2m`` interpolates
+  from ``surface_specific_humidity`` without the evaporative ``beta``
+  correction over dry soil).
+* **Changed** — ``climt._core.surface_fluxes`` is now the single bulk
+  surface-flux and stress formula across boundary layers, ``SimplePhysics``,
+  ``SecondBEST``, and constant-drag surfaces: ``bulk_coefficient`` no longer
+  has a default in ``bulk_fluxes`` / ``bulk_flux_derivatives``, and
+  ``bulk_stress`` and ``bulk_conductance`` were added.
+* **Removed** — ``bulk_coefficient`` keyword of ``BucketHydrology``, the
+  ``bulk_coefficient`` field of ``SeaIceParameters``, and the fixed 0.0011 of
+  ``DataOcean(compute_fluxes=True)``, ``LandIceSurface(implicit_fluxes=True)``,
+  ``ThicknessDistributionSeaIce`` and ``CoupledSurface``'s bulk fluxes. Each takes
+  ``diagnostics=`` (``CoupledSurface([...], diagnostics=)``): the default
+  ``[ConstantDrag()]`` writes ``surface_drag_coefficient_for_heat_in_air`` = 0.0011, so
+  results do not move even next to a boundary layer that reports its own drag (they
+  do not report the drag they used, so the state keeps the layer's);
+  ``diagnostics=[]`` reads the state's value instead. ``ConstantDrag`` is new, and
+  ``flux_derivative`` in ``climt._components.sea_ice_itd`` takes the drag coefficient in
+  place of ``params``.
+* **Changed** — Registry defaults in ``climt/_core/initialization.py``:
+  ``surface_roughness_length`` units ``"dimensionless"`` -> ``"m"`` and default
+  ``0.0002`` -> ``3.21e-5``; ``surface_drag_coefficient_for_heat_in_air`` and
+  ``surface_drag_coefficient_for_momentum_in_air`` default
+  ``0.0012`` -> ``0.0011``.
+* **Changed** — In a coupled run with ``SecondBEST``, the boundary layers and
+  ``SurfaceLayerDiagnostics`` now use ``SecondBEST``'s roughness length over
+  land, ``surface_roughness_length = 0.01 m`` (``SoilProperties``, clay and
+  sand), where they used the registry value ``3.21e-5 m``. At a lowest-level
+  height of about 50 m this makes the neutral drag coefficient about 2.8
+  times larger in ``a**2``, so land fluxes and stress move.
+* **Changed** — ``SurfaceLayerDiagnostics`` now writes
+  ``surface_drag_coefficient_for_momentum_in_air`` and
+  ``surface_drag_coefficient_for_heat_in_air`` into the state by default (its
+  ``SurfaceLayerDrag`` outputs). Where another component also reports them, the
+  one that ran last leaves its value in the state; each component uses its own.
+* **Changed** — ``z0`` is no longer one of ``StableBoundaryLayer``'s JAX
+  parameters (``jax_parameters()``): roughness is read from the state.
+* **Changed** — ``SimplePhysics``' drag coefficients moved to
+  ``ReedJablonowskiDrag`` and are no longer per-column parameters, so they can
+  no longer be varied across ``Scenario`` columns. Vary another keyword, such
+  as ``top_of_boundary_layer``, instead.
+* **Changed** — ``SecondBEST`` discards its ``diagnostics`` list's results
+  off land. Off land, the list's quantities (roughness length, albedos, drag
+  coefficients, soil fields) are NaN, not 0, so a boundary layer that reads
+  them on a sea cell in a plain loop fails loudly (zero roughness had given
+  ``C_h = 10`` and 2.6 kW m^-2 there). The model's own fluxes and evaporation
+  rate stay 0 off land. A non-land cell's ``soil_type`` is never read (``"clay"`` stands in for it).
+  Land results are unchanged. ``CoupledSurface`` merges land cells only.
+* **Changed** — A ``diagnostics=`` member that writes a quantity its parent
+  writes itself, or a parent input the list does not supply (anything other
+  than the drag coefficients, roughness length and soil fields), raises
+  ``ValueError`` naming both at construction, in all five parents.
+* **Fixed** — ``SecondBEST``, ``SurfaceLayerDrag`` and
+  ``SurfaceLayerDiagnostics`` read their constants at construction, not in
+  ``array_call``; results are unchanged.
+* **Fixed** — The near-infrared land albedo of ``BareSoilAlbedo`` is
+  ``2 * visible`` (0.32 for wet clay at the default soil moisture) where the
+  surface kept the sea default of 0.06. That raises the near-infrared albedo
+  by 0.26. As an estimate, not an RRTMG run: with about 200 W m^-2 of
+  downward surface shortwave and half of it near-infrared, the land absorbs
+  about 26 W m^-2 less.
+* **Fixed** — ``BareSoilAlbedo`` now writes all four RRTMG albedos including
+  ``surface_albedo_for_direct_near_infrared`` and
+  ``surface_albedo_for_diffuse_near_infrared`` (``2 * visible``, previously
+  left at the sea default ``0.06``). ``SecondBEST`` now owns
+  ``area_type == "land"`` only (``land_ice`` belongs to
+  ``LandIce``/``LandIceSurface``) and calls
+  ``require_liquid_condensible("SecondBEST")``.
+* **Fixed** — ``SecondBEST`` now evaluates saturation specific humidity with
+  ``huang_q_sat`` at ``surface_air_pressure`` instead of the local Bolton fit
+  at lowest-level ``air_pressure`` (matching ``LandIceSurface``). On the
+  ``TestSecondBEST`` column cache (one 10 s step):
+  ``surface_upward_latent_heat_flux`` ``14.8436 -> 15.0289 W m^-2``
+  (``+0.185 W m^-2``), evaporation ``0.5130 -> 0.5194 mm day^-1``
+  (``+0.0064 mm day^-1``), and ``surface_temperature``
+  ``285.0007135 -> 285.0007121 K`` (``-1.39e-6 K``).
+* **Added** — ``climt.io``, output plans: one declaration of what a run
+  writes, used unchanged by the numba ``ColumnModel``, ``JaxColumnModel``,
+  ``JaxGCM`` and plain sympl loops. Everything is an analysis, and the store
+  only receives what analyses emit. Public names: ``OutputPlan``,
+  ``Checkpoint``, ``RunInterrupted``, ``latest_checkpoint``, ``PlanMonitor``;
+  schedules ``Every``, ``Monthly``; analyses ``Analysis``,
+  ``DeviceAnalysis``, ``Snapshot``, ``TimeMean``, ``TimeMin``, ``TimeMax``,
+  ``Derived``, ``HostAnalysis``; transforms ``PressureLevels``,
+  ``GlobalMean``, ``ZonalMean``; store ``RunStore``, ``open_run``; and
+  ``ArraySpec`` (``climt._core.compile.ArraySpec``) for custom analyses'
+  output specs. Means, minima, maxima and space reductions propagate NaN, so
+  a blow-up stays visible; only analyses on pressure levels ignore NaN, and
+  their time aggregates store ``n_valid_<field>`` per field. Built
+  models take a plan in ``run(n_steps, outputs=plan)`` and the new
+  ``run_until(end_time, outputs=plan)``; ``plan.monitor(timestep)`` drives
+  it from a sympl loop; ``run_function(n_steps, plan)`` stays pure for
+  ``jax.grad``. Gridded output goes to zarr and tables to parquet, with
+  ``run.json`` as the commit point; checkpoints and ``resume="latest"``
+  continue a run (bit for bit for the built models), and SIGTERM/SIGINT
+  checkpoint at the next cut. New ``io`` extra
+  (``pip install "climt[io]"``: zarr, pyarrow, xarray); ``import climt``
+  imports none of them. Documented in ``docs/user-guide/output.qmd``.
+* **Changed** — ``examples/aquaplanet/run.py`` writes its output through one
+  ``OutputPlan``: daily global and zonal means of the profiles, daily global
+  means of the surface fields and of ``toa_net_downward_radiative_flux``,
+  and a checkpoint every ``--checkpoint-every`` days, into a store at
+  ``<out>/<planet>_<mode>[_cork][_jax]/`` (``run`` and ``main`` return its
+  path) in place of ``<out>/<planet>_<mode>[_cork][_jax].nc``. The
+  hand-written daily accumulators and the rewrite-the-netCDF checkpoint are
+  gone. Repeating a command continues the run from its newest checkpoint
+  (the JAX models through ``run_until``; the numba sympl loops through
+  ``plan.monitor()``, saving their own state beside each checkpoint). The
+  run attributes moved to ``attributes.json``. The global-mean TOA flux is
+  now named ``toa_net_downward_radiative_flux`` (was ``toa_net_flux``), and
+  values keep the state's units: in the same group, convective precipitation
+  is in mm day^-1 (Emanuel's) and stratiform precipitation in m s^-1
+  (Huang's).
+  ``examples/aquaplanet/figure.py`` reads the stores with
+  ``climt.io.open_run``.
+* **Changed** — ``JaxColumnModel`` and ``JaxGCM`` now carry ``"time_seconds"``
+  (float64 scalar seconds since ``2000-01-01`` via
+  ``climt._core.planet_time.seconds_since_epoch``), advancing it by ``dt`` each
+  step and passing the start-of-step value through ``run_physics_step`` (new
+  required keyword-only ``time`` argument) and ``_run_scheduled_entry`` (new
+  ``time`` argument) to ``call_scheduled`` for every diagnostic, tendency, and
+  stepper entry (including periodic ``UpdateFrequencyWrapper`` entries).
+  Documented in ``CompiledComponent.__call__`` and
+  ``docs/user-guide/compiled_models_jax.qmd`` ("Time inside compiled models").
+* **Changed** — ``CoupledSurface`` and ``Surface`` now accept any positive
+  ``datetime.timedelta`` coupling ``interval`` (dropping the requirement that it
+  divides one Earth day), and ``_boundary_at_or_after`` counts coupling
+  boundaries as multiples of ``interval`` from ``2000-01-01 00:00`` via
+  ``epoch_for`` so non-Earth ``planet_day()`` intervals work.
+* **Added** — ``KeplerInstellation`` diagnostic component
+  (``climt._components.kepler_instellation``, exported from ``climt``) using
+  ``climt._core.planet_time.star_position`` to compute ``solar_zenith_angle``,
+  ``flux_adjustment_for_earth_sun_distance``, and ``solar_insolation`` for any
+  planet profile with an ``[orbit]`` section (NumPy and JAX,
+  ``has_jax_kernel = True``). Documented alongside "Time on other planets" in
+  ``docs/user-guide/insolation.qmd`` and ``docs/api/KeplerInstellation.qmd``.
+* **Fixed** — ``BergerSolarInsolation`` now declares ``eccentricity`` units as
+  ``dimensionless`` (was ``radians``), with unit metadata updated in
+  ``tests/cached_component_output/TestBergerSolarInsolation-{3d,column}-0.cache``.
+* **Added** — Planet-time helpers (``planet_day``, ``planet_year``,
+  ``planet_date``, ``PlanetDate``) exported from ``climt``, and shared
+  Keplerian star-position solver ``climt._core.planet_time`` (``Orbit``,
+  ``OrbitNotDefinedError``, ``epoch_for``, ``seconds_since_epoch``,
+  ``star_position``). ``star_position`` uses a single ``xp`` implementation
+  (NumPy or JAX, with no top-level ``jax`` import) and a fixed 8-step Newton
+  solve for Kepler's equation.
+* **Added** — ``[orbit]`` sections in all six built-in planet profiles
+  (``earth``, ``mars``, ``titan``, ``trappist1e``, ``trappist1e_hab2``,
+  ``hot_jupiter``) and Earth's six orbit constants in ``CLIMT_CONSTANTS``
+  (``orbital_period``, ``obliquity``, ``eccentricity``,
+  ``longitude_of_perihelion``, ``solar_longitude_at_epoch``,
+  ``subsolar_longitude_at_epoch``; all angles in ``degrees``).
+  ``load_atmospheric_properties`` / ``reset_atmospheric_properties`` now track
+  and stack active orbit state via ``active_orbit_defined()`` and
+  ``active_rotation_is_synchronous()``, reject partial ``[orbit]`` sections,
+  refuse ``seconds_per_day`` in any profile section (it is a unit conversion
+  of 86400 s, not a planet's day), and derive ``planetary_rotation_rate = 2π /
+  orbital_period`` when ``synchronous_rotation = true`` (refusing profiles that
+  also state ``planetary_rotation_rate``).
+* **Changed** — ``trappist1e.toml`` and ``trappist1e_hab2.toml`` now use
+  ``synchronous_rotation = true`` with THAI Table 1's 6.1-day orbital period
+  (Fauchez et al. 2020), deriving ``planetary_rotation_rate = 1.19216e-5 s^-1``
+  (+0.18 % vs the previous rounded ``1.19e-5 s^-1``); ``hot_jupiter.toml`` sets
+  ``orbital_period = 305008.9954941547 s`` and derives
+  ``planetary_rotation_rate`` within ``< 1e-7`` relative of ``2.06e-5 s^-1``.
+* **Added** — ``climt.build_gcm`` and ``JaxGCM`` (``climt._core.gcm_jax``)
+  pairing ``climt``'s JAX physics, wrapper, parameter, and surface-coupling
+  machinery with ``gfs_dynamical_core.jax.pure_step`` (``gfs_setup`` /
+  ``gfs_step``). Lazily imported to keep ``import climt`` JAX-free, enforces
+  ``backend="jax"``, empty ``steppers``, Gauss-Legendre grids
+  (``n_lon == 2 * n_lat - 1``), and the five supported ``dycore`` options.
+  Documented in ``docs/user-guide/compiled_models_jax.qmd``.
+* **Changed** — A JAX model's ``params`` hold only tunable numbers. Each
+  component lists in ``jax_constant_fields`` the traced fields that are physical
+  constants read from the registry when it is built (Emanuel's ``CPD``, ``RD``,
+  ``G``; Huang's ``Cpd``, ``Lv``, ``Lf``, ``g``, ``epsilon``, saturation curve
+  and ``T_freeze``; the boundary layer's ``Rd``, ``Cp``, ``g``, ``k``, ``Lv``,
+  ``eps_v``, ``P0``; Codron's sea-water density and heat capacity). They stay
+  compiled in; ``with_jax_parameters`` still accepts them. The demo column has
+  49 parameters, down from 71.
+* **Changed** — ``JaxColumnModel`` and ``JaxGCM`` share one run implementation
+  and expose ``model.carry``. ``JaxGCM.run_function``'s function, called
+  without a carry, rebuilds the dynamics' spectral state from the state it is
+  given (``gfs_dynamical_core.jax.pure_step.spectral_state_from_grid``); it
+  used to start the dynamics from the state the model was built with.
+  ``JaxGCM.initial_carry()`` with no argument does the same for the current
+  ``gcm.state``, not the build-time state.
+  ``build_gcm`` raises ``ImportError`` naming the version if
+  ``gfs_dynamical_core`` is older than 0.3.6.
+* **Changed** — The builders refuse ``UpdateFrequencyWrapper`` around a bare
+  ``Stepper``, which would reset the state to its last update on every skipped
+  step. Components read host-side inputs through a declared ``host_inputs``
+  and ``prepare_grid`` (``CodronOcean``), not a private ``_ocean_grid``. A kernel
+  error raised while tracing keeps its own type.
+* **Added** — ``build_column_model(..., backend="jax")`` returning a
+  ``JaxColumnModel`` with pure JAX ``lax.scan`` / ``lax.cond`` execution,
+  ``params`` extraction/validation, ``run_function`` for ``jax.grad`` and
+  ``jax.vmap`` ensembles, 5-day gradient and parameter-vmap tests,
+  ``benchmarks/jax_column_build.py`` (results in
+  ``benchmarks/results/jax_column_build.json``), and user-guide documentation
+  in ``docs/user-guide/compiled_models_jax.qmd``.
+* **Changed** — ``scripts/experiments/stable_boundary_layer/night_side_column.py``
+  condenses with ``HuangCondensation``; the TRAPPIST-1e night-side table and
+  figure in ``docs/user-guide/stable_boundary_layer.qmd`` were regenerated.
+* **Fixed** — ``CodronOcean`` computes ``surface_specific_humidity`` with
+  Huang's saturation formula (mixed-phase water fits, or the active
+  condensible's Rankine–Kirchhoff curve on non-water planets such as Titan) on
+  both NumPy and JAX paths, replacing water-only Buck ``calculate_q_sat``
+  (Earth sea humidity shifts by ~1.6 % at 290 K).
+* **Added** — JAX parity tests covering ``EmanuelConvectionPython`` on Titan
+  (methane condensible) and ``CodronOcean`` with ``minimum_temperature`` active.
+* **Added** — JAX path for ``StableBoundaryLayer`` covering all ``surface_fluxes``,
+  ``diffuse`` and ``stable_function`` options via ``solve_tridiagonal_jax``.
+* **Added** — JAX path for ``HuangCondensation`` (mixed-phase Huang 2018 water
+  fits and Rankine–Kirchhoff saturation for other condensibles).
+* **Added** — JAX path for ``CorkShortwaveRadiation`` (delta-Eddington
+  two-stream with adding, Rayleigh scattering, and cloud mixing) for 5- and 6-D
+  pre-mixed correlated-k tables.
+* **Added** — JAX CORK optics (``compute_tau_jax``) and ``CorkLongwaveRadiation``
+  JAX path now support 5-D (Titan) and 6-D (TRAPPIST-1e) correlated-k tables in
+  addition to 7-D Earth tables.
+* **Added** — JAX batched tridiagonal solver ``solve_tridiagonal_jax`` in
+  ``climt._core.tridiagonal_jax`` (Thomas algorithm via ``jax.lax.scan``).
+* **Added** — Three-planet aquaplanet suite (``examples/aquaplanet/``) running
+  Earth, Titan, and TRAPPIST-1e (THAI Hab1) in both single-column and T24 GCM
+  modes from one shared component list (SOCRATES radiation, ``HuangCondensation``,
+  ``EmanuelConvectionPython``, ``SimCloud``, ``StableBoundaryLayer``, and a
+  ``CoupledSurface``/``CodronOcean`` slab), plus ``figure.py`` for side-by-side
+  column-vs-GCM comparison and a ``--radiation cork`` switch (numba CORK
+  clear-sky reference for the JAX three-planet demo).
+* **Added** — Profile ``[composition]`` support in
+  ``load_atmospheric_properties`` / ``reset_atmospheric_properties``
+  (``active_composition()``) so ``get_default_state`` populates gas mole
+  fractions from the active profile without registering state quantities as
+  sympl constants; ``titan.toml`` dry air updated to N2 + 0.1% H2
+  (27.99 g/mol, 297.05 J/kg/K) and ``trappist1e.toml`` populated with THAI Hab1
+  composition.
+* **Fixed** — ``bulk_fluxes``, ``bulk_flux_derivatives``, ``CodronOcean``, and
+  ``SimCloud`` (both NumPy and JAX paths) follow the active condensible (e.g.
+  Titan's liquid methane density, heat capacity, latent heat, and
+  Rankine–Kirchhoff saturation curve) while keeping water bit-identical.
+* **Added** — ``StableBoundaryLayer``, the boundary layer of Louis (1979) written
+  for climt by Shijil Amin (MS thesis, IISER Pune, 2025). Its stability functions
+  never reach zero, so a cold surface stays coupled to the air where
+  ``SimpleBoundaryLayer`` switches exchange off; use it for night sides and
+  polar winters. Same inputs, outputs and ``surface_fluxes`` modes as
+  ``SimpleBoundaryLayer``. Defaults: a long-tailed stable function (no ceiling
+  on the heat flux to a cold surface), Louis's eq. 24 with its units misprint
+  corrected, 1 m/s gustiness and a 1e-3 s^-1 shear floor. Docs page
+  ``stable_boundary_layer.qmd`` with a TRAPPIST-1e night-side test.
+* **Fixed** — ``HuangCondensation`` melts the ice it rains out: each layer
+  warmer than freezing melts what it can on the way down, and the lowest layer
+  melts the rest. It released the latent heat of fusion for the ice share but
+  never took it back, so a column that made ice gained energy (−9.6 W m⁻² at
+  the top of page 9's converged tour column). Runs with
+  ``amip_runs.py --condensation huang`` (now the default) made before this fix
+  had that spurious heat source.
+* **Changed** — Examples, scripts, benchmarks and the modelling tour condense
+  with ``HuangCondensation`` (mixed-phase saturation) instead of
+  ``GridScaleCondensation``; the tour's moist equilibria were regenerated.
+* **Changed** — climt needs sympl ≥ 0.5.2, which exports ``get_condensible_map``;
+  climt imported it from sympl's private ``sympl._core.constants``.
+* **Changed** — Gas molar masses have one value. ``CLIMT_CONSTANTS`` holds
+  ``molar_mass_of_water_vapor``, ``_carbon_dioxide``, ``_ozone``, ``_methane``,
+  ``_nitrous_oxide``, ``_oxygen`` and Earth's ``molar_mass_of_dry_air``, so they
+  are registered on import; profiles no longer restate the gases' (their
+  ``[gas_species]`` sections are gone) and state only their dry air's. CORK
+  reads them from the registry (``cork.common.molar_mass_ratio``) instead of its
+  own table, so on another planet it converts mole fractions with that planet's
+  dry-air molar mass (it used Earth's 28.970 g mol⁻¹ everywhere). Earth results
+  do not move. SOCRATES drops its fallback for a missing dry-air molar mass.
+* **Changed** — The model top's pressure is part of the grid, not a constant.
+  ``get_grid(p_toa_in_Pa=20.0)`` builds the grid with it, and
+  ``HybridSigmaPressureDiagnosticComponent`` and ``DcmipInitialConditions``
+  read it back as the top interface's ``a`` coordinate (``b`` is zero there),
+  through ``climt._core.initialization.top_of_model_pressure``. The
+  ``top_of_model_pressure`` constant is gone: ``get_grid`` used to overwrite
+  it, so building a second grid changed the pressures diagnosed on the first.
+* **Removed** — ``SlabSurface``'s Ekman option (``include_ekman``,
+  ``equatorial_ekman_cap_latitude``, the ``ekman_heat_transport_convergence``
+  and ``ekman_pumping`` diagnostics) and the spherical operators only it used
+  (``climt._core.horizontal_operators``). Ocean heat transport enters
+  ``SlabSurface`` only as the prescribed q-flux
+  ``ocean_heat_transport_convergence``; use ``CodronOcean`` for wind-driven
+  transport.
+* **Changed** — ``SlabSurface`` reads one slab density,
+  ``surface_material_density``, in sea and land columns alike (sea columns read
+  ``sea_water_density``, now removed from the registry). Its default is the
+  registry's ``density_of_sea_water``, 1026 kg m⁻³ (was 1000 kg m⁻³), and it can
+  vary in space to represent other slabs, a swamp for instance. A default-built
+  land column's slab, and ``BucketHydrology``'s soil, which read the same field,
+  are 2.6 % heavier.
+* **Changed** — The surface stress has one name, CF's
+  ``surface_downward_eastward_stress`` / ``_northward_stress`` (the registry's
+  since 2017). ``SimpleBoundaryLayer`` writes it (was ``eastward_wind_stress`` /
+  ``northward_wind_stress``) and ``ThicknessDistributionSeaIce``, ``CodronOcean``
+  and ``SlabSurface`` read it; under another surface it is what that surface
+  passes down. The one-component ``CoupledSurface`` no longer returns the
+  window-mean stress it forces the ocean with, which under one name would
+  overwrite the atmosphere's.
+* **Changed** — ``ThicknessDistributionSeaIce`` reports its mean ice thickness
+  and snow thickness as ``sea_ice_thickness`` and ``surface_snow_thickness``,
+  the names ``SeaIce`` (and for snow ``LandIce`` and ``SecondBEST``) use (were
+  ``sea_ice_mean_thickness`` and ``snow_depth_on_sea_ice``).
+* **Changed** — The solar zenith angle has one name, ``solar_zenith_angle``
+  (CF's, and ``BergerSolarInsolation``'s since 2016). ``Instellation`` writes it
+  and every shortwave scheme (RRTMG, CORK, SOCRATES) reads it; ``zenith_angle``
+  is gone from the registry. ``BergerSolarInsolation`` now feeds the radiation
+  directly. ``tests/test_quantity_names.py`` pins the names unified so far.
+* **Fixed** — ``SlabSurface(include_ekman=True)`` reported the total q-flux
+  (prescribed + Ekman) under its input's own name,
+  ``ocean_heat_transport_convergence``. Merged into the state, it replaced the
+  input, so the Ekman term was added again on every step (15 → 4717 → 9418 W m⁻²
+  over three steps at the worst cell of a test grid). That diagnostic is
+  removed: the applied q-flux is the input plus
+  ``ekman_heat_transport_convergence``.
+* **Changed** — ``CodronOcean(prescribed_heat_convergence=True)`` and
+  ``CoupledSurface`` read the prescribed q-flux as
+  ``ocean_heat_transport_convergence``, the name ``SlabSurface`` has read since
+  July 2026 (was ``prescribed_ocean_heat_convergence``, removed from the
+  registry).
+* **Changed** — Physical constants are no longer constructor arguments.
+  ``SimpleBoundaryLayer`` reads ``von_karman_constant`` from the registry (0.4,
+  as before), and ``BucketHydrology`` reads ``latent_heat_of_vaporization``
+  (sympl's water: 2.5 × 10⁶ J kg⁻¹; the bucket's own default was 2.26 × 10⁶, so a
+  bucket built with defaults now evaporates about 10 % less water per W m⁻² of
+  latent heat flux; callers that passed the registry's value, as the AMIP runs
+  did, are unchanged). ``BucketHydrology`` refuses a condensible with no liquid
+  phase. ``SecondBEST``'s drag diagnostics are named as the registry names them,
+  ``surface_drag_coefficient_for_heat_in_air`` and ``_momentum_in_air``.
+  ``EmanuelConvectionPython`` refuses the keywords ``CPD``, ``RD`` and ``G``:
+  they are the registry's dry-air heat capacity, gas constant and gravity.
+  ``CodronOcean`` no longer takes ``sea_water_density`` or
+  ``sea_water_heat_capacity``: they are the registry's ``density_of_sea_water``
+  and ``heat_capacity_of_sea_water``.
+* **Changed** — The condensible is sympl's. A profile's ``[condensible]
+  species`` names it as sympl does (``water``, ``methane``, ``carbon_dioxide``;
+  was ``h2o``, ``ch4``, ``co2``), and the loader calls
+  ``sympl.set_condensible_name``, so every component reading sympl's
+  ``*_phase`` aliases (GFS's virtual temperature and moist cp, DryConvection,
+  CodronOcean, ...) sees the profile's species. Before, those stayed water's
+  while climt read a parallel ``*_condensible_*`` set; that set is removed, and
+  each constant is stated once, under the species' own name
+  (``density_of_liquid_methane``). A profile with the old names is refused with
+  the new name. ``reference_surface_air_pressure`` and ``_temperature`` became
+  sympl's ``reference_air_pressure`` and ``reference_air_temperature``;
+  ``molar_mass_of_condensible`` became ``molar_mass_of_<species>``. Water's
+  constants are sympl's (c_pv 1846 J kg⁻¹ K⁻¹, L_v 2.5 × 10⁶ J kg⁻¹; Emanuel used
+  1870 and 2.501 × 10⁶), so Earth's Emanuel convection moves slightly (the
+  modelling tour's 5-min column TOA imbalance: −0.57 → −0.56 W m⁻²). Emanuel's
+  2500 J kg⁻¹ K⁻¹ for water condensate is now the default of a constructor
+  argument, ``condensate_heat_capacity``.
+* **Added** — ``triple_point_pressure_of_<species>`` is required in a profile.
+  Where it is above the planet's ``reference_air_pressure`` (CO₂ on Mars) the
+  condensate is the solid: climt uses its heat capacity, density and latent heat
+  of sublimation, and ``LandIce`` and ``SeaIce`` refuse to run.
+* **Changed** — One registry value per physical constant. climt registers
+  (``climt._core.constants.CLIMT_CONSTANTS``) ``heat_capacity_of_sea_water`` =
+  3991.87 J kg⁻¹ K⁻¹ (TEOS-10's cp0; was 3985), ``density_of_sea_water`` = 1026
+  kg m⁻³, ``freezing_temperature_of_sea_water`` = 271.35 K,
+  ``density_of_snow_on_sea_ice`` = 300 kg m⁻³ and
+  ``thermal_conductivity_of_snow_on_sea_ice`` = 0.31 W m⁻¹ K⁻¹ (wind-packed snow
+  on sea ice, distinct from the fresh snow of ``density_of_solid_phase_as_snow``),
+  and sets the melting point of ice, ``freezing_temperature_of_liquid_phase`` (and
+  ``freezing_temperature_of_liquid_water``), to 273.15 K (was sympl's 273.0); this
+  moves the melting point of ``LandIceSurface``, ``SeaIce`` and SecondBEST by
+  0.15 K. ``CodronOcean``'s ``sea_water_density`` and
+  ``sea_water_heat_capacity`` now default to the registry (c was 3994), as do the
+  physical constants of the sea ice's ``SeaIceParameters`` (ice density 916.7 kg
+  m⁻³, conductivity 2.22 W m⁻¹ K⁻¹ and L_f 3.3355 × 10⁵ J kg⁻¹, were 917, 2.17 and
+  3.34 × 10⁵). The default state's ``sea_water_density`` (``SlabSurface``) is the
+  registry's 1026 kg m⁻³ (was 1029). ``ThicknessDistributionSeaIce`` runs under
+  the unyt backend, and ``adjust_below`` reads the ocean's layer temperatures in
+  their own units.
+
+* **New feature** — ``ThicknessDistributionSeaIce``: sea ice with a thickness
+  distribution in every sea cell (Toppaladoddi and Wettlaufer), stage 1, without
+  drift. Each cell holds open water and 26 thickness categories with their area,
+  volume and one snow depth. Ice and snow have no heat capacity, growth and melt
+  move ice along thickness (climt-fv, an optional dependency), and the mechanics
+  spreads it in thickness without changing its volume. The energy closes to
+  round-off every step (``sea_ice_energy_residual``). It is the upper surface of a
+  ``CoupledSurface`` stack over ``CodronOcean``: it passes its heat down, and after
+  each ocean step turns water below freezing into new ice (``adjust_below``).
+  ``initial_sea_ice_state`` starts it ice-free from an ocean-only state.
+  ``mechanics="toppaladoddi2023"`` reproduces their literal thinning and export,
+  which does not conserve energy. See the user guide's sea-ice page.
+
+* **New feature** — ``SimCloud`` has a JAX kernel (``simcloud_jax``), selected
+  when the state holds ``jax.Array`` values (64-bit required). It agrees with the
+  NumPy reference ``simcloud_core`` to 1e-12 (relative for ``q_sat`` above 1 kg/kg), stratocumulus levels included. Its
+  tunable numbers (``qcl_val``, ``park_a``, ``linear_a_surf`` and the rest) are
+  traced, so cloud fields can be differentiated with respect to them, and
+  changing them does not recompile; the physical constants and
+  ``do_add_stratocumulus`` are static. Gradients with respect to temperature,
+  humidity and the numbers stay finite on land, in columns without an
+  inversion and in saturated surface air. The Lambert W in the lifting
+  condensation level has an exact derivative. Results with NumPy input are
+  unchanged, bit for bit.
+
+* **New feature** — ``CoupledSurface`` also takes a list of ``Surface`` objects
+  and then owns every surface of a run: sea, land, land ice, and one surface over
+  another (sea ice over an ocean). Each model has its own cells and its own
+  interval. The wrapper computes the turbulent fluxes after the dycore, steps the
+  models with them and returns them for the boundary layer to apply over the next
+  step, so the atmosphere and the surfaces exchange the same heat and water.
+  ``prime`` starts or restarts a run, and ``interface_residual`` and
+  ``last_closure`` check the budgets. The new ``LandIceSurface`` steps
+  ``LandIce`` on the land-ice columns of a state. The one-component form is
+  unchanged.
+
+* **Changed** — the Earth driver ``examples/simcloud_test/amip_runs.py`` couples
+  sea, land and land ice through one ``CoupledSurface``. ``BucketHydrology`` and
+  ``SurfaceSpecificHumidity`` are no longer in its dycore list, the fluxes no
+  longer lag the surface by a step, and the latent heat of the land is now the
+  boundary layer's. Results change slightly for every ``--ocean`` choice.
+
+* **Fix** — ``SecondBEST`` reports ``evaporation_rate`` in m s⁻¹ of liquid water, as
+  ``BucketHydrology`` and ``bulk_fluxes`` do. It was divided by the density of air
+  and so about 800 times too large. Its heat fluxes and soil are unchanged.
+
+* **Changed** — the shared ``bulk_fluxes`` formula (``climt._core.surface_fluxes``)
+  uses climt's constants and returns ``evaporation_rate`` in m s⁻¹ of liquid
+  water. This changes the fluxes of ``DataOcean(compute_fluxes=True)`` slightly.
+
+* **New feature** — ``CoupledSurface`` wraps a surface ``Stepper`` such as
+  ``CodronOcean`` so that a driver couples it with ``state.update(ocean(state))``,
+  the call it uses for ``DataOcean``. It averages the atmosphere's surface
+  forcing (``SurfaceForcingAccumulator``) over each coupling ``interval``
+  (default 1 h), steps the component on its own ``build_column_model`` on each
+  boundary, and returns the component's outputs, diagnostics and mean forcing
+  on its ``area_type`` cells, copying every other cell from the state. A
+  checkpoint on a boundary (``state_on_boundary()``) restarts bit for bit.
+  ``MonthlyClimatology`` supplies a prescribed input (for example
+  ``prescribed_ocean_heat_convergence``) from a monthly file on the model grid,
+  with ``DataOcean``'s mean-preserving mid-month interpolation solved with the
+  calendar's month lengths (``mid_month_values`` gains ``month_lengths``).
+
+* **New feature** — ``CodronOcean``, a two-layer "dynamical slab" ocean
+  (Codron 2012; Bhatnagar et al. 2026, Case 7b defaults) with Ekman and
+  Sverdrup transport, Gent–McWilliams eddy transport, horizontal diffusion and
+  convective adjustment, ported from the Generic-PCM rev. 3423 Fortran as
+  finite volumes on the atmosphere's grid with closed faces at land and sea
+  ice. It is a sympl ``Stepper`` advanced once per coupling interval by
+  ``build_column_model`` (never inside ``GFSDynamicalCore``), forced by the
+  interval means from ``SurfaceForcingAccumulator``; it refuses ``Scenarios``
+  and raises ``ValueError`` if ``substep_seconds`` exceeds the polar-row
+  diffusion limit. NumPy kernels are the reference, with JAX kernels (parity
+  ~1e-13 K under ``jax.jit``, differentiable) selected when the state holds
+  ``jax.Array`` values. New default state fields ``deep_ocean_temperature``
+  (290 K) and ``surface_net_downward_heat_flux``.
+  ``scripts/experiments/codron_aquaplanet.py`` compares it with a pure slab
+  in an aquaplanet.
+
+* **New feature** — ``SurfaceLayerDiagnostics`` reports ``air_temperature_at_2m``,
+  ``specific_humidity_at_2m``, ``eastward_wind_at_10m`` and
+  ``northward_wind_at_10m`` from the BEST surface-layer profile, with NumPy
+  and JAX kernels.
+
+* **Deprecation** — ``SlabSurface(include_ekman=True)`` now emits a
+  ``DeprecationWarning``: it transports the surface temperature with no return
+  flow, which overstates upwelling cooling roughly 30-fold. Its numbers are
+  unchanged. Use ``CodronOcean``.
+
+* **Condensible thermodynamics for any planet; Emanuel rain on Titan** —
+  user-visible changes:
+
+  - Profiles state measured condensible properties and the loader derives
+    the rest: the vapour gas constant from ``molar_mass_of_condensible``,
+    and, for ``saturation_vapor_pressure = "rankine_kirchhoff"`` (the default
+    for non-water condensibles), the saturation curve by Rankine–Kirchhoff
+    through a stated point (``saturation_reference_*``) with Kirchhoff's
+    ``L(T)``. Water keeps its empirical fits; Earth results are bit-identical.
+  - ``freezing_point_of_condensible`` now only marks where condensate freezes.
+    The latent heat's reference temperature
+    (``latent_heat_reference_temperature_of_condensible``), homogeneous
+    freezing and the latent heat of fusion are separate keys.
+  - Titan: methane's latent heat is carried from its boiling point to the
+    triple point (5.36e5, not 5.1e5 J/kg), ``e_s`` is anchored at the triple
+    point (117 hPa, not 132), the drops are liquid CH4–N2 down to 80 K
+    (not 90.69 K), and the methane convection cut-off moves from 61.5 to
+    63.6 K.
+  - Emanuel's fall speeds (``OMTRAIN``/``OMTSNOW``, and the Fortran
+    ``speed_water_droplets``/``speed_snow``) default to Emanuel's Earth values
+    carried to the loaded planet by the drag balance; unchanged on Earth,
+    45.7 Pa/s for rain on TRAPPIST-1e, 5.0 Pa/s on Titan. New user-guide page
+    "Falling precipitation on Earth and Titan".
+  - ``GridScaleCondensation``, ``HuangCondensation``,
+    ``SundqvistCondensation``, ``SimCloud``, ``SurfaceSpecificHumidity``,
+    ``SimplePhysics`` and ``SimpleBoundaryLayer`` follow the active
+    condensible: its saturation curve, latent heats, liquid density and gas
+    constant. They were water-only before and silently treated Titan's
+    methane as water. On Earth they are bit-identical. The older
+    ``EmanuelConvectionPythonComponent`` now refuses a condensible other
+    than water, as the Fortran ``EmanuelConvection`` does.
+
 * **CORK band edges (SOCRATES Phase 3)** — user-visible changes:
 
   - Earth CORK LW results change: H2O is now interpolated in log-k on a

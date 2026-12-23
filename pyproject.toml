@@ -7,7 +7,7 @@ name = "climt"
 version = "0.31.0"
 description = "CliMT is a Toolkit for building Earth system models in Python."
 readme = "README.rst"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 license = {text = "BSD license"}
 authors = [{name = "Rodrigo Caballero", email = "rodrigo.caballero@misu.su.se"}]
 keywords = ["climt"]
@@ -17,7 +17,6 @@ classifiers = [
     "License :: OSI Approved :: BSD License",
     "Natural Language :: English",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
 ]
@@ -26,7 +25,7 @@ dependencies = [
     "pint>=0.7.0",
     "unyt",
     "xarray>=0.8.0",
-    "sympl>=0.5.0",
+    "sympl>=0.5.2",
     "importlib_resources",
     'climt-fortran>=2,<3; sys_platform != "emscripten"',
 ]
@@ -34,6 +33,7 @@ dependencies = [
 [project.optional-dependencies]
 numba = ["numba>=0.59.0"]
 jax = ["jax>=0.10.1", "jaxlib>=0.10.1"]
+io = ["zarr>=2.16", "pyarrow>=14", "xarray>=2023.1"]
 # Development env (scripts/bootstrap_dev_env.sh installs climt[dev]): tests,
 # the JAX stack, and the spectral builder's deps (hitran-api = PyPI hapi).
 # Never add the Apple Metal JAX plugin (jax_metal); it breaks the pinned JAX stack.

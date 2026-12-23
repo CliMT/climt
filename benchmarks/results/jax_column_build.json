@@ -1,0 +1,63 @@
+{
+  "machine": "Darwin arm64 (11 cores)",
+  "python": "3.11.18",
+  "numba": "0.68.1",
+  "jax": "0.10.1",
+  "jaxlib": "0.10.1",
+  "jax_backend": "cpu",
+  "commit": "37b86d56",
+  "timestep_minutes": 10,
+  "forward_steps": 144,
+  "gradient_steps": 720,
+  "output_every": 6,
+  "outputs": [
+    "surface_temperature"
+  ],
+  "numba_threads": 1,
+  "numba_warmup_steps": 12,
+  "numba_run_steps": 144,
+  "results": [
+    {
+      "planet": "earth",
+      "forward_1step_first_call_s": 1.8368670420022681,
+      "forward_1step_compile_s": 1.8362776669673622,
+      "forward_1step_run_s": 0.0005893750349059701,
+      "forward_144_first_call_s": 1.8311720410129055,
+      "forward_144_compile_s": 1.8108666250482202,
+      "forward_144_run_s": 0.02030541596468538,
+      "grad_720_first_call_s": 19.94372037507128,
+      "grad_720_compile_s": 19.13064316706732,
+      "grad_720_run_s": 0.8130772080039605,
+      "jax_ms_per_step": 0.14100983308809292,
+      "numba_ms_per_step": 0.7963466390113657
+    },
+    {
+      "planet": "trappist1e",
+      "forward_1step_first_call_s": 1.3030805001035333,
+      "forward_1step_compile_s": 1.3025081671075895,
+      "forward_1step_run_s": 0.0005723329959437251,
+      "forward_144_first_call_s": 1.6315112909069285,
+      "forward_144_compile_s": 1.613410540856421,
+      "forward_144_run_s": 0.018100750050507486,
+      "grad_720_first_call_s": 17.062730417004786,
+      "grad_720_compile_s": 16.380601792014204,
+      "grad_720_run_s": 0.6821286249905825,
+      "jax_ms_per_step": 0.1256996531285242,
+      "numba_ms_per_step": 1.4953093195799738
+    },
+    {
+      "planet": "titan",
+      "forward_1step_first_call_s": 1.5594714160542935,
+      "forward_1step_compile_s": 1.5589759161230177,
+      "forward_1step_run_s": 0.0004954999312758446,
+      "forward_144_first_call_s": 1.5297563339117914,
+      "forward_144_compile_s": 1.5129932089475915,
+      "forward_144_run_s": 0.01676312496419996,
+      "grad_720_first_call_s": 16.709242750075646,
+      "grad_720_compile_s": 16.21802320808638,
+      "grad_720_run_s": 0.4912195419892669,
+      "jax_ms_per_step": 0.11641059002916639,
+      "numba_ms_per_step": 0.6895622088147016
+    }
+  ]
+}

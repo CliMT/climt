@@ -101,7 +101,7 @@ def test_hd209458b_equilibrium_profile():
         state = get_default_state([lw, sw, slab, simple_physics, dry_convection])
         state["irradiation_temperature"].data[:] = T_IRR
         state["internal_temperature"].data[:] = T_INT
-        state["zenith_angle"].data[:] = 0.0
+        state["solar_zenith_angle"].data[:] = 0.0
         state["ocean_mixed_layer_thickness"].data[:] = 5.0  # thin slab
         state["area_type"].data[:] = "sea"
         # Constant 5 m/s surface forcing — Reed–Jablonowski SHF scales with |U|,

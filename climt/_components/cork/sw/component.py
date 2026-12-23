@@ -2,9 +2,10 @@
 import numpy as np
 from sympl import TendencyComponent, get_constant
 
+from climt._core.jax_support import is_jax_array, require_x64
+
 from ..common import (
-    MOLAR_MASS,
-    MOLAR_MASS_DRY_AIR,
+    molar_mass_ratio,
     compute_column_amount,
     compute_heating_rate,
 )
@@ -18,6 +19,8 @@ from .kernels import sw_two_stream
 
 
 class CorkShortwaveRadiation(TendencyComponent):
+    has_jax_kernel = True
+
     def __init__(
         self,
         optics="parmentier",
@@ -78,6 +81,8 @@ class CorkShortwaveRadiation(TendencyComponent):
         else:
             raise ValueError(f"Unknown optics mode: {optics}")
 
+        self._jax_table = None
+
         self._bond_albedo_feedback = kwargs.pop("bond_albedo_feedback", False)
         self._diagnostics_level = kwargs.pop("diagnostics_level", 0)
         from climt._core.initialization import set_num_shortwave_bands
@@ -100,7 +105,7 @@ class CorkShortwaveRadiation(TendencyComponent):
                 "alias": "p_int",
             },
             "surface_temperature": {"dims": ["*"], "units": "degK", "alias": "T_surf"},
-            "zenith_angle": {"dims": ["*"], "units": "radians", "alias": "zenith"},
+            "solar_zenith_angle": {"dims": ["*"], "units": "radians", "alias": "zenith"},
             "surface_albedo_for_direct_shortwave": {
                 "dims": ["*"],
                 "units": "dimensionless",
@@ -221,6 +226,51 @@ class CorkShortwaveRadiation(TendencyComponent):
         return self._num_bands
 
     def array_call(self, state):
+        if any(is_jax_array(v) for v in state.values()):
+            require_x64(*state.values())
+            if self._optics_mode != "correlated_k":
+                raise NotImplementedError(
+                    "CorkShortwaveRadiation JAX kernel requires optics='correlated_k', "
+                    f"got optics={self._optics_mode!r}."
+                )
+            if not (self._premixed_bg or self._fully_premixed):
+                raise NotImplementedError(
+                    "CorkShortwaveRadiation JAX kernel requires a pre-mixed "
+                    "correlated-k table."
+                )
+            k_coefficients = self._table["k_coefficients"]
+            overlap = str(self._table.get("overlap_method", np.array("additive")))
+            if k_coefficients.shape[0] != 1 or overlap != "additive":
+                raise NotImplementedError(
+                    "CorkShortwaveRadiation JAX kernel requires a single-gas, "
+                    "additive-overlap correlated-k table; "
+                    f"got {k_coefficients.shape[0]} gas(es), overlap={overlap!r}."
+                )
+            has_h2o_grid = "h2o_vmr_grid" in self._table
+            if k_coefficients.ndim not in (5, 6) or (k_coefficients.ndim == 6) != has_h2o_grid:
+                raise NotImplementedError(
+                    "CorkShortwaveRadiation JAX kernel requires a 5- or 6-dimensional "
+                    "correlated-k table whose axes match its H2O grid; "
+                    f"got {k_coefficients.ndim}-D (h2o_vmr_grid={has_h2o_grid})."
+                )
+            if (
+                "continuum_kappa" in self._table
+                and np.asarray(self._table["continuum_kappa"]).ndim == 4
+            ):
+                raise NotImplementedError(
+                    "CorkShortwaveRadiation JAX kernel does not support continuum_kappa tables."
+                )
+            if self._diagnostics_level != 0:
+                raise NotImplementedError(
+                    "CorkShortwaveRadiation JAX kernel only supports diagnostics_level=0, "
+                    f"got diagnostics_level={self._diagnostics_level!r}."
+                )
+            if self._jax_table is None:
+                from .kernels_jax import build_cork_sw_table
+
+                self._jax_table = build_cork_sw_table(self._table)
+            return self._array_call_jax(state)
+
         T = state["T"]
         p = state["p"]
         p_int = state["p_int"]
@@ -321,7 +371,7 @@ class CorkShortwaveRadiation(TendencyComponent):
                 gas_amounts[0, :, :] = compute_column_amount(
                     one, p_int_flat, g_const
                 )
-                M_ratio = MOLAR_MASS["h2o"] / MOLAR_MASS_DRY_AIR
+                M_ratio = molar_mass_ratio("h2o")
                 h2o_vmr = q_h2o / np.maximum(
                     q_h2o + (1.0 - q_h2o) * M_ratio, 1e-30
                 )
@@ -329,8 +379,7 @@ class CorkShortwaveRadiation(TendencyComponent):
                 for ig, gas in enumerate(self._gas_names):
                     q_gas_flat = state[gas].reshape(nlev, -1)
                     if gas != "h2o":
-                        M_gas = MOLAR_MASS.get(gas, MOLAR_MASS_DRY_AIR)
-                        q_gas_flat = q_gas_flat * (M_gas / MOLAR_MASS_DRY_AIR)
+                        q_gas_flat = q_gas_flat * molar_mass_ratio(gas)
                     gas_amounts[ig, :, :] = compute_column_amount(
                         q_gas_flat, p_int_flat, g_const
                     )
@@ -494,6 +543,82 @@ class CorkShortwaveRadiation(TendencyComponent):
                 if kkey in kernel_diag:
                     diagnostics[cname] = _sum_iface(kernel_diag[kkey])
         return ({"T": tendency}, diagnostics)
+
+    def _array_call_jax(self, state):
+        import jax.numpy as jnp
+        from .kernels_jax import _heating_rate_jax, cork_sw_jax
+
+        g_const = get_constant("gravitational_acceleration", "m/s^2")
+        cpd = get_constant("heat_capacity_of_dry_air_at_constant_pressure", "J/kg/K")
+        h2o_ratio = molar_mass_ratio("h2o")
+
+        T = jnp.asarray(state["T"])
+        orig_shape_T = T.shape
+        p_int = jnp.asarray(state["p_int"])
+        orig_shape_pint = p_int.shape
+        nlev = T.shape[0]
+        T_flat = T.reshape(nlev, -1)
+        ncol = T_flat.shape[1]
+        p_flat = jnp.asarray(state["p"]).reshape(nlev, -1)
+        p_int_flat = p_int.reshape(nlev + 1, -1)
+        zenith_flat = jnp.asarray(state["zenith"]).reshape(-1)
+        albedo_flat = jnp.asarray(state["albedo"]).reshape(-1)
+        earth_sun_factor = jnp.asarray(state["earth_sun_factor"]).reshape(-1)
+        nband = self._num_bands
+
+        h2o = (
+            jnp.asarray(state["h2o"]).reshape(nlev, ncol)
+            if self._jax_table.ndim == 6
+            else None
+        )
+        tau_cloud = jnp.asarray(state["tau_cloud_sw"]).reshape(nlev, ncol, nband)
+        ssa_cloud = jnp.asarray(state["ssa_cloud"]).reshape(nlev, ncol, nband)
+        g_cloud = jnp.asarray(state["g_cloud"]).reshape(nlev, ncol, nband)
+
+        tendency, up_broad, down_broad, up_band, down_band, tau = cork_sw_jax(
+            T_flat,
+            p_flat,
+            p_int_flat,
+            h2o,
+            zenith_flat,
+            albedo_flat,
+            earth_sun_factor,
+            tau_cloud,
+            ssa_cloud,
+            g_cloud,
+            self._jax_table,
+            g_const,
+            cpd,
+            h2o_ratio,
+        )
+
+        weights = self._jax_table.gpoint_weights
+        tau_band = jnp.einsum("bgnc,bg->bnc", tau, weights)
+        hr_band = jnp.stack(
+            [
+                _heating_rate_jax(up_band[b] - down_band[b], p_int_flat, g_const, cpd)
+                for b in range(nband)
+            ],
+            axis=0,
+        ) * 86400.0
+
+        def lay(a):
+            return jnp.moveaxis(a, 0, -1).reshape(orig_shape_T + (nband,))
+
+        def ifc(a):
+            return jnp.moveaxis(a, 0, -1).reshape(orig_shape_pint + (nband,))
+
+        tendency_out = tendency.reshape(orig_shape_T)
+        diagnostics = {
+            "upwelling_shortwave_flux_in_air": up_broad.reshape(orig_shape_pint),
+            "downwelling_shortwave_flux_in_air": down_broad.reshape(orig_shape_pint),
+            "upwelling_shortwave_flux_in_air_per_band": ifc(up_band),
+            "downwelling_shortwave_flux_in_air_per_band": ifc(down_band),
+            "air_temperature_tendency_from_shortwave": tendency_out * 86400.0,
+            "shortwave_optical_depth_per_band": lay(tau_band),
+            "air_temperature_tendency_from_shortwave_per_band": lay(hr_band),
+        }
+        return ({"T": tendency_out}, diagnostics)
 
     def _parmentier_sw_optics(self, T, p, p_int, T_irr, T_int, g, A_B=None):
         """Compute SW optical depths for Parmentier mode (3 visible bands)."""

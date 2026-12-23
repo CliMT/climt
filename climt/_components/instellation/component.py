@@ -25,7 +25,7 @@ class Instellation(DiagnosticComponent):
     }
 
     diagnostic_properties = {
-        "zenith_angle": {
+        "solar_zenith_angle": {
             "dims": ["*"],
             "units": "radians",
         }
@@ -59,7 +59,7 @@ class Instellation(DiagnosticComponent):
             lat_flat, lon_flat, julian_centuries, fractional_day_val
         )
 
-        return {"zenith_angle": np.reshape(zen_angle, lat.shape)}
+        return {"solar_zenith_angle": np.reshape(zen_angle, lat.shape)}
 
 
 def days_from_2000(model_time):

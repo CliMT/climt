@@ -108,7 +108,7 @@ same in every column.
 `per_column_parameters`, and every column gets its own value inside the
 compiled kernel. `EmanuelConvectionPython` declares all its `EmanuelParams`
 fields except `IPBL`, `MINORIG`, `DELT0` and `RD`; `SimplePhysics` declares,
-for example, `base_momentum_drag_coefficient`. Outside of scenarios,
+for example, `top_of_boundary_layer`. Outside of scenarios,
 `climt.with_parameters(component, values, ncol)` returns a copy of a
 component with per-column values.
 
@@ -141,30 +141,34 @@ longwave and shortwave, slab surface, simple physics): 20 warm-up steps, then
 
 | Convection | Columns | sympl loop (ms/step) | compiled, 1 thread (ms/step) | compiled, 11 threads (ms/step) |
 |---|---:|---:|---:|---:|
-| `EmanuelConvection` | 1 | 1.78 | 0.34 | 0.34 |
-| `EmanuelConvection` | 16 | 4.13 | 2.63 | 2.61 |
-| `EmanuelConvection` | 256 | | 38.6 | 39.5 |
-| `EmanuelConvection` | 4096 | | 663 | 650 |
-| `EmanuelConvectionPython` | 1 | 1.87 | 0.40 | 0.43 |
-| `EmanuelConvectionPython` | 16 | 4.31 | 2.70 | 2.75 |
-| `EmanuelConvectionPython` | 256 | | 40.5 | 39.6 |
-| `EmanuelConvectionPython` | 4096 | | 657 | 648 |
+| `EmanuelConvection` | 1 | 1.63 | 0.32 | 0.32 |
+| `EmanuelConvection` | 16 | 3.78 | 2.42 | 0.85 |
+| `EmanuelConvection` | 256 | | 36.4 | 7.48 |
+| `EmanuelConvection` | 4096 | | 603 | 121 |
+| `EmanuelConvectionPython` | 1 | 1.75 | 0.39 | 0.40 |
+| `EmanuelConvectionPython` | 16 | 4.01 | 2.59 | 1.00 |
+| `EmanuelConvectionPython` | 256 | | 39.4 | 7.92 |
+| `EmanuelConvectionPython` | 4096 | | 643 | 115 |
+
+The sympl loop is the unyt-state loop, on one thread.
 
 For one column the compiled model is about five times faster than the sympl
 loop. In the sympl loop about 80% of the time is spent outside the
-components' `array_call`; compiled, about 20%. With 16 columns or more the
-physics dominates (2–6% outside), and the time per column settles at about
-0.16 ms per step.
+components' `array_call`; compiled, about 25%. With 16 columns or more the
+physics dominates (2–4% outside on one thread), and the time per column
+settles at about 0.15 ms per step.
 
-For the GMD column, threading gains are negligible: 11 threads are within
-about 8% of one thread, with no consistent sign (at one column with
-`EmanuelConvectionPython`, 11 threads are 8% slower). Most of the step is
-spent in the RRTMG Fortran, which runs serially. For that reason `PARALLEL_MIN_COLUMNS` was left at 32 rather than
-moved on this measurement. Note that the benchmark does not separate the
-thread count from the kernel variant: `PARALLEL_MIN_COLUMNS` also selects the
-serial or parallel numba kernel of `EmanuelConvectionPython` and
-`SimplePhysics`, so at 1 and 16 columns both thread settings ran the serial
-kernels, and at 256 and 4096 both ran the parallel ones.
+Most of the step is spent in RRTMG, whose column loop runs on OpenMP threads
+(`threads` sets them along with numba's). With 11 threads the step is about
+2.7 times faster at 16 columns and about 5 times faster at 256 and 4096
+columns. A single column gains nothing: RRTMG starts no threads for one
+column. The benchmark does not separate the thread count from the kernel
+variant: `PARALLEL_MIN_COLUMNS` (32) also selects the serial or parallel numba
+kernel of `EmanuelConvectionPython` and `SimplePhysics`, so at 1 and 16
+columns both thread settings ran the serial kernels, and the gain at 16
+columns is RRTMG's alone. Note that by default (`threads=None`) a model with
+fewer than 32 columns runs on one thread, so at 16 columns pass `threads`
+to get that gain.
 
 ## Example
 
@@ -181,5 +185,5 @@ python examples/scm_ensemble.py
 - No sympl wrappers; apply update frequencies or scalings yourself.
 - Euler and Adams–Bashforth (orders 1 to 4) only.
 - Each column is independent: there is no horizontal transport.
-  `SlabSurface(include_ekman=True)` couples neighbouring columns, so it is
-  refused with scenarios.
+  A component that couples neighbouring columns (`couples_columns = True`, as
+  `CodronOcean` sets) is refused with scenarios.

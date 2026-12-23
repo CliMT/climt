@@ -1,0 +1,679 @@
+"""Tests for the three-planet aquaplanet suite (examples/aquaplanet)."""
+from datetime import timedelta
+from pathlib import Path
+import re
+import sys
+
+import numpy as np
+import pytest
+from sympl import AdamsBashforth, get_constant
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+import climt
+from climt import SocratesShortwave, get_default_state, get_grid, reset_atmospheric_properties
+from climt._core.atmospheric_properties import _snapshot_stack, active_composition
+
+
+def _titan_socrates_files_present():
+    """Titan's SOCRATES DSA files are not in climt's download manifest; they are
+    read from $TITAN_SOCRATES_DIR, which exists only on machines that have them."""
+    from examples.aquaplanet.planets import PLANETS, _resolve_spectral_files
+
+    try:
+        _resolve_spectral_files(PLANETS["titan"])
+    except FileNotFoundError:
+        return False
+    return True
+
+
+needs_titan_files = pytest.mark.skipif(
+    not _titan_socrates_files_present(),
+    reason="Titan SOCRATES spectral files not found (set TITAN_SOCRATES_DIR)",
+)
+SOCRATES_PLANETS = ["earth", pytest.param("titan", marks=needs_titan_files), "trappist1e"]
+
+
+@pytest.fixture(autouse=True)
+def _restore_atmospheric_properties():
+    depth = len(_snapshot_stack)
+    yield
+    from examples.aquaplanet.planets import deactivate
+
+    deactivate()
+    while len(_snapshot_stack) > depth:
+        reset_atmospheric_properties()
+
+
+def _unwrap_name(comp):
+    inner = (
+        getattr(comp, "component", None)
+        or getattr(comp, "_component", None)
+        or getattr(comp, "_implicit", None)
+        or comp
+    )
+    return f"{type(comp).__name__}/{type(inner).__name__}"
+
+
+@needs_titan_files
+def test_every_planet_has_the_same_components():
+    from examples.aquaplanet.planets import PLANETS, activate, make_physics
+
+    names = {p: [_unwrap_name(c) for c in make_physics(activate(p))] for p in PLANETS}
+    assert names["earth"] == names["titan"] == names["trappist1e"]
+
+
+@pytest.mark.parametrize("planet", SOCRATES_PLANETS)
+@pytest.mark.parametrize("mode", ["column", "gcm"])
+def test_global_mean_instellation_is_a_quarter_of_s(planet, mode):
+    from examples.aquaplanet.planets import (
+        activate,
+        make_physics,
+        make_state,
+        make_surface,
+        set_instellation,
+    )
+
+    p = activate(planet)
+    physics = make_physics(p)
+    surface = make_surface(p)
+    grid = (
+        get_grid(nx=1, ny=1, nz=25, p_surf_in_Pa=p.surface_pressure)
+        if mode == "column"
+        else get_grid(nx=80, ny=40, nz=25, p_surf_in_Pa=p.surface_pressure)
+    )
+    state = make_state(p, grid, physics, surface)
+    set_instellation(state, p, mode)
+
+    cos_z = np.maximum(np.cos(state["solar_zenith_angle"].values), 0.0)
+    factor = float(state["flux_adjustment_for_earth_sun_distance"].values)
+    flux = p.stellar_irradiance * factor * cos_z
+    if mode == "column":
+        mean_flux = float(flux.mean())
+    else:
+        lat_rad = np.radians(state["latitude"].values)
+        weights = np.cos(lat_rad)
+        mean_flux = float(np.sum(flux * weights) / np.sum(weights))
+    assert mean_flux == pytest.approx(p.stellar_irradiance / 4.0, rel=1e-2)
+
+
+def test_trappist_night_side_gets_no_shortwave_heating():
+    from examples.aquaplanet.planets import (
+        activate,
+        make_physics,
+        make_state,
+        make_surface,
+        set_instellation,
+    )
+
+    p = activate("trappist1e")
+    physics = make_physics(p)
+    surface = make_surface(p)
+    grid = get_grid(nx=80, ny=40, nz=25, p_surf_in_Pa=p.surface_pressure)
+    state = make_state(p, grid, physics, surface)
+    set_instellation(state, p, "gcm")
+
+    sw = physics[0].component
+    assert isinstance(sw, SocratesShortwave)
+    tendencies, diagnostics = sw(state)
+    zenith = state["solar_zenith_angle"].values
+    night = zenith > np.pi / 2.0
+    assert np.any(night)
+    assert np.any(~night)
+    heating = tendencies["air_temperature"].values
+    assert np.all(heating[:, night] == 0.0)
+    assert np.all(heating >= 0.0)
+    assert float(diagnostics["downwelling_shortwave_flux_in_air"].values[:, night].max()) == 0.0
+
+
+def test_missing_titan_files_name_the_variable(monkeypatch, tmp_path):
+    from examples.aquaplanet.planets import activate
+
+    monkeypatch.setenv("TITAN_SOCRATES_DIR", str(tmp_path))
+    with pytest.raises(FileNotFoundError, match="TITAN_SOCRATES_DIR"):
+        activate("titan")
+
+
+@pytest.mark.parametrize(
+    "planet,name,value",
+    [
+        pytest.param("titan", "mole_fraction_of_hydrogen_in_air", 1e-3, marks=needs_titan_files),
+        pytest.param("titan", "mole_fraction_of_nitrogen_in_air", 0.999, marks=needs_titan_files),
+        ("trappist1e", "mole_fraction_of_carbon_dioxide_in_air", 400e-6),
+        ("trappist1e", "mole_fraction_of_nitrogen_in_air", 0.9996),
+        ("trappist1e", "mole_fraction_of_oxygen_in_air", 0.0),
+        ("earth", "mole_fraction_of_carbon_dioxide_in_air", 330e-6),
+    ],
+)
+def test_gases_come_from_the_profile(planet, name, value):
+    from examples.aquaplanet.planets import (
+        activate,
+        make_physics,
+        make_state,
+        make_surface,
+    )
+
+    p = activate(planet)
+    physics = make_physics(p)
+    surface = make_surface(p)
+    grid = get_grid(nx=1, ny=1, nz=25, p_surf_in_Pa=p.surface_pressure)
+    state = make_state(p, grid, physics, surface)
+    if name in state:
+        assert np.all(state[name].values == value)
+    else:
+        # e.g. sp_lw_17_trappist1e / sp_sw_42_trappist1e have no O2 bands;
+        # verify the active profile's composition supplies the value to a
+        # component that does request that gas.
+        assert active_composition()[name] == value
+        o2_state = get_default_state([SocratesShortwave(spectral_file="sp_sw_ga9")], grid_state=grid)
+        assert np.all(o2_state[name].values == value)
+
+
+def test_no_example_code_sets_a_gas():
+    """In planets.py and run.py, every assignment to a 'mole_fraction_of_' field
+    must live inside radiative_methane."""
+    aquaplanet_dir = REPO_ROOT / "examples" / "aquaplanet"
+    files = [aquaplanet_dir / "planets.py"]
+    run_py = aquaplanet_dir / "run.py"
+    if run_py.exists():
+        files.append(run_py)
+
+    for path in files:
+        assert path.exists(), f"Expected {path} to exist"
+        lines = path.read_text().splitlines()
+        current_def = None
+        for lineno, line in enumerate(lines, start=1):
+            m = re.match(r"^def\s+(\w+)\s*\(", line)
+            if m:
+                current_def = m.group(1)
+            if "mole_fraction_of_" in line and "=" in line and not line.lstrip().startswith("#"):
+                assert current_def == "radiative_methane", (
+                    f"{path.name}:{lineno} assigns a gas outside radiative_methane: {line}"
+                )
+
+
+@needs_titan_files
+def test_planet_constants_do_not_leak():
+    from examples.aquaplanet.planets import activate
+
+    activate("titan")
+    activate("earth")
+    assert get_constant("molar_mass_of_dry_air", "g/mol") == pytest.approx(28.97, rel=1e-3)
+    assert get_constant("gas_constant_of_dry_air", "J/kg/K") == pytest.approx(287.0, rel=1e-3)
+
+
+@pytest.mark.parametrize("planet", SOCRATES_PLANETS)
+def test_one_column_step_is_finite(planet):
+    from examples.aquaplanet.planets import (
+        activate,
+        make_physics,
+        make_state,
+        make_surface,
+        radiative_methane,
+    )
+
+    p = activate(planet)
+    physics = make_physics(p)
+    surface = make_surface(p)
+    grid = get_grid(nx=1, ny=1, nz=25, p_surf_in_Pa=p.surface_pressure)
+    state = make_state(p, grid, physics, surface)
+    state.update(surface.prime(state, recompute=True))
+
+    stepper = AdamsBashforth(*physics)
+    dt = timedelta(minutes=30)
+    radiative_methane(state)
+    diagnostics, new_state = stepper(state, dt)
+    state.update(new_state)
+    state.update(diagnostics)
+    state["time"] += dt
+    state.update(surface(state))
+
+    for name, field in state.items():
+        if name == "time":
+            continue
+        arr = np.asarray(field.values)
+        if np.issubdtype(arr.dtype, np.floating):
+            assert np.all(np.isfinite(arr)), f"{planet}: non-finite field {name}"
+
+
+def test_time_step_must_divide_the_hour(tmp_path):
+    from examples.aquaplanet.run import run
+
+    with pytest.raises(ValueError, match="divide"):
+        run("earth", "column", days=1, dt_minutes=7, out=str(tmp_path))
+
+
+@pytest.mark.parametrize("planet", SOCRATES_PLANETS)
+def test_column_day_writes_the_floor_heat_and_profiles(planet, tmp_path):
+    from climt.io import open_run
+    from examples.aquaplanet.run import GLOBAL_MEANS, run
+
+    path = run(planet, "column", days=2, dt_minutes=30, out=str(tmp_path))
+    assert path.endswith(f"{planet}_column")
+    ds = open_run(path)[GLOBAL_MEANS]
+    assert "ocean_freezing_floor_heat_flux" in ds
+    assert ds["air_temperature"].dims == ("time", "mid_levels")
+    assert np.isfinite(ds["air_temperature"]).all()
+    assert np.isfinite(ds["ocean_freezing_floor_heat_flux"]).all()
+    # Diagnostics must not be clobbered by copy_untouched_quantities in new_state.
+    toa = ds["toa_net_downward_radiative_flux"]
+    assert float(toa[0]) != float(toa[1])
+    if planet == "titan":
+        assert float(ds["ocean_freezing_floor_heat_flux"].max()) == 0.0
+
+
+@pytest.mark.parametrize("backend", ["numba", "jax"])
+def test_output_plan_store(backend, tmp_path):
+    # The example writes one OutputPlan store per run: daily global and zonal
+    # means of the profiles, and a checkpoint at the end. CORK, because the
+    # JAX backend has no SOCRATES (and SOCRATES needs the Fortran extension).
+    if backend == "jax":
+        jax = pytest.importorskip("jax")
+        jax.config.update("jax_enable_x64", True)
+    from climt.io import open_run
+    from examples.aquaplanet.run import PROFILE_FIELDS, main
+
+    run_dir = main(["--planet", "earth", "--mode", "column", "--days", "2", "--dt", "30",
+                    "--radiation", "cork", "--backend", backend, "--out", str(tmp_path)])
+    suffix = "_cork_jax" if backend == "jax" else "_cork"
+    assert Path(run_dir) == tmp_path / f"earth_column{suffix}"
+    groups = open_run(run_dir)
+    for name in ("time_mean_1d_global_mean", "time_mean_1d_zonal_mean"):
+        ds = groups[name]
+        assert ds.sizes["time"] == 2
+        for field in PROFILE_FIELDS:
+            assert "mid_levels" in ds[field].dims
+            assert np.isfinite(ds[field]).all()
+        assert ds["n_samples"].values.tolist() == [48, 48]
+    assert "lat" in groups["time_mean_1d_zonal_mean"]["air_temperature"].dims
+    assert "toa_net_downward_radiative_flux" in groups["time_mean_1d_global_mean"]
+    checkpoints = sorted(p.name for p in (Path(run_dir) / "checkpoints").iterdir())
+    assert checkpoints == ["ckpt-2000-01-03T00:00:00"]
+
+
+def test_column_steppers_step_themselves():
+    # TimeDifferencingWrapper turns an implicit step into (x_implicit - x) / dt.
+    # Inside sympl's order-3 Adams-Bashforth those tendencies are extrapolated
+    # and grow a 2-dt mode in the lowest levels (TRAPPIST-1e's column went to
+    # q = -2 g/kg on day 32 at dt = 15 min). The column must step the bare
+    # Steppers itself, in list order, and keep them out of Adams-Bashforth.
+    from sympl import Stepper, TimeDifferencingWrapper
+    from climt import HuangCondensation, StableBoundaryLayer
+    from examples.aquaplanet.planets import activate, make_physics
+    from examples.aquaplanet.run import make_column_stepper
+
+    for radiation in ("socrates", "cork"):
+        physics = make_physics(activate("trappist1e", radiation=radiation), radiation=radiation)
+        stepper, steppers = make_column_stepper(physics)
+        assert [type(s) for s in steppers] == [HuangCondensation, StableBoundaryLayer]
+        assert all(isinstance(s, Stepper) for s in steppers)
+        inside = stepper.prognostic.component_list
+        assert not any(isinstance(c, TimeDifferencingWrapper) for c in inside)
+        assert len(inside) + len(steppers) == len(physics)
+
+
+@needs_titan_files
+def test_checkpoints_keep_completed_days(tmp_path):
+    from climt.io import open_run
+    from examples.aquaplanet.run import GLOBAL_MEANS, LOOP_STATE, run
+
+    path = Path(run("titan", "column", days=3, dt_minutes=60, out=str(tmp_path),
+                    checkpoint_every=1))
+    assert open_run(path)[GLOBAL_MEANS].sizes["time"] == 3
+    # Checkpoints on days 1, 2 and 3; the plan keeps the newest two, each with
+    # the sympl loop's state beside it, and leaves no temporary file.
+    checkpoints = sorted((path / "checkpoints").iterdir())
+    assert [d.name for d in checkpoints] == ["ckpt-2000-01-03T00:00:00", "ckpt-2000-01-04T00:00:00"]
+    for d in checkpoints:
+        assert sorted(f.name for f in d.iterdir()) == ["checkpoint.pkl", LOOP_STATE]
+
+
+@needs_titan_files
+def test_a_blow_up_keeps_the_days_before_it(tmp_path, monkeypatch):
+    from climt.io import open_run
+    import examples.aquaplanet.run as run_module
+
+    calls = {"n": 0}
+    real = run_module.radiative_methane
+
+    def poison_on_day_two(state):
+        calls["n"] += 1
+        real(state)
+        if calls["n"] > 24:  # dt = 60 min: day 2 starts at call 25
+            state["air_temperature"].values[...] = np.nan
+
+    monkeypatch.setattr(run_module, "radiative_methane", poison_on_day_two)
+    # The NaN surfaces as the driver's FloatingPointError or, first, as
+    # CoupledSurface refusing a non-finite flux; either way day 1 is kept.
+    with pytest.raises((FloatingPointError, ValueError), match="finite"):
+        run_module.run("titan", "column", days=3, dt_minutes=60, out=str(tmp_path),
+                       checkpoint_every=0)
+    groups = open_run(tmp_path / "titan_column")
+    for name in (run_module.GLOBAL_MEANS, run_module.ZONAL_MEANS):
+        assert groups[name].sizes["time"] == 1
+        assert np.isfinite(groups[name]["air_temperature"]).all()
+
+
+@pytest.mark.parametrize("backend", ["numba", "jax"])
+def test_repeating_a_run_continues_it(backend, tmp_path):
+    # A run given more days continues from its last checkpoint; repeating a
+    # finished run changes nothing.
+    if backend == "jax":
+        jax = pytest.importorskip("jax")
+        jax.config.update("jax_enable_x64", True)
+    from climt.io import open_run
+    from examples.aquaplanet.run import GLOBAL_MEANS, main
+
+    args = ["--planet", "earth", "--mode", "column", "--dt", "30", "--radiation", "cork",
+            "--backend", backend, "--days"]
+    whole = main(args + ["2", "--out", str(tmp_path / "whole")])
+    main(args + ["1", "--out", str(tmp_path / "split")])
+    split = main(args + ["2", "--out", str(tmp_path / "split")])
+    main(args + ["2", "--out", str(tmp_path / "split")])
+    a, b = open_run(whole)[GLOBAL_MEANS], open_run(split)[GLOBAL_MEANS]
+    np.testing.assert_array_equal(b["time_bnds"].values, a["time_bnds"].values)
+    assert b["n_samples"].values.tolist() == [48, 48]
+    for name in ("air_temperature", "surface_temperature", "toa_net_downward_radiative_flux"):
+        if backend == "jax":
+            # The JAX model restores itself from the plan's checkpoint, bit for bit.
+            np.testing.assert_array_equal(b[name].values, a[name].values)
+        else:
+            # The sympl loop restarts Adams-Bashforth at first order: close, not equal.
+            np.testing.assert_allclose(b[name].values, a[name].values, rtol=1e-4)
+
+
+def test_figure_from_minimal_files(tmp_path):
+    from datetime import datetime
+    from climt._core.compile import ArraySpec
+    from climt.io import RunStore
+    from examples.aquaplanet.figure import figure
+    from examples.aquaplanet.run import GLOBAL_MEANS, ZONAL_MEANS
+
+    pressure = np.array([100000.0, 50000.0, 10000.0])
+    lat = np.array([-60.0, -20.0, 20.0, 60.0])
+    profiles = {
+        "air_temperature": (np.array([280.0, 250.0, 210.0]), "degK"),
+        "specific_humidity": (np.array([1e-2, 2e-3, 1e-5]), "kg/kg"),
+        "eastward_wind": (np.zeros(3), "m/s"),
+        "cloud_area_fraction_in_atmosphere_layer": (np.full(3, 0.2), "dimensionless"),
+        "air_pressure": (pressure, "Pa"),
+    }
+    epoch = datetime(2000, 1, 1)
+    days = [datetime(2000, 1, 2), datetime(2000, 1, 3)]
+
+    for planet in ("earth", "titan", "trappist1e"):
+        for mode in ("column", "gcm"):
+            store = RunStore(tmp_path / f"{planet}_{mode}", ("minimal",), epoch, "datetime")
+            floor = 0.0 if planet == "titan" else 5.0
+            for start, end in zip([epoch] + days[:-1], days):
+                arrays = {name: v for name, (v, _) in profiles.items()}
+                specs = {name: ArraySpec(u, ("mid_levels",), (3,))
+                         for name, (_, u) in profiles.items()}
+                for name, value, units in (
+                    ("surface_temperature", 285.0, "degK"),
+                    ("ocean_freezing_floor_heat_flux", floor, "W m^-2"),
+                    ("toa_net_downward_radiative_flux", 0.0, "W m^-2"),
+                ):
+                    arrays[name] = np.array(value)
+                    specs[name] = ArraySpec(units, (), ())
+                store.append_grids(GLOBAL_MEANS, end, (start, end), arrays, specs, {})
+                zonal = {name: np.broadcast_to(v[:, None], (3, 4)).copy()
+                         for name, (v, _) in profiles.items()}
+                zonal["eastward_wind"] = np.broadcast_to(
+                    np.array([-5.0, 10.0, 10.0, -5.0]), (3, 4)).copy()
+                zonal["latitude"] = lat
+                zspecs = {name: ArraySpec(u, ("mid_levels", "lat"), (3, 4))
+                          for name, (_, u) in profiles.items()}
+                zspecs["latitude"] = ArraySpec("degrees_north", ("lat",), (4,))
+                store.append_grids(ZONAL_MEANS, end, (start, end), zonal, zspecs, {})
+            store.commit()
+
+    out_png = tmp_path / "f.png"
+    figure(str(tmp_path), str(out_png))
+    assert out_png.is_file()
+    assert out_png.stat().st_size > 0
+
+
+@pytest.mark.parametrize("planet", SOCRATES_PLANETS)
+def test_cork_swaps_only_the_radiation(planet):
+    from examples.aquaplanet.planets import activate, make_physics
+
+    soc = [
+        type(
+            getattr(c, "component", None)
+            or getattr(c, "_component", None)
+            or getattr(c, "_implicit", None)
+            or c
+        ).__name__
+        for c in make_physics(activate(planet))
+    ]
+    p = activate(planet, radiation="cork")
+    cork = [
+        type(
+            getattr(c, "component", None)
+            or getattr(c, "_component", None)
+            or getattr(c, "_implicit", None)
+            or c
+        ).__name__
+        for c in make_physics(p, radiation="cork")
+    ]
+    assert cork[:2] == ["CorkShortwaveRadiation", "CorkLongwaveRadiation"]
+    assert cork[2:] == soc[2:]
+
+
+def test_unknown_radiation_is_refused():
+    from examples.aquaplanet.planets import activate, make_physics
+
+    with pytest.raises(ValueError, match="socrates"):
+        make_physics(activate("earth"), radiation="rrtmg")
+
+
+def test_cork_titan_needs_no_socrates_files(monkeypatch, tmp_path):
+    from examples.aquaplanet.planets import activate
+
+    monkeypatch.setenv("TITAN_SOCRATES_DIR", str(tmp_path))
+    activate("titan", radiation="cork")
+
+
+def test_cork_titan_radiation_ignores_methane():
+    from examples.aquaplanet.planets import (
+        activate,
+        make_physics,
+        make_state,
+        make_surface,
+    )
+
+    p = activate("titan", radiation="cork")
+    physics = make_physics(p, radiation="cork")
+    surface = make_surface(p)
+    grid = get_grid(nx=1, ny=1, nz=25, p_surf_in_Pa=p.surface_pressure)
+    state = make_state(p, grid, physics, surface)
+
+    sw = physics[0].component
+    lw = physics[1].component
+
+    if "mole_fraction_of_methane_in_air" not in state:
+        ch4 = state["specific_humidity"].copy(deep=True)
+        ch4.values[...] = 0.05
+        ch4.attrs["units"] = "dimensionless"
+        state["mole_fraction_of_methane_in_air"] = ch4
+
+    t_sw_1, _ = sw(state)
+    t_lw_1, _ = lw(state)
+
+    state["mole_fraction_of_methane_in_air"].values[...] *= 2.0
+
+    t_sw_2, _ = sw(state)
+    t_lw_2, _ = lw(state)
+
+    np.testing.assert_allclose(
+        t_sw_2["air_temperature"].values,
+        t_sw_1["air_temperature"].values,
+        rtol=1e-12,
+    )
+    np.testing.assert_allclose(
+        t_lw_2["air_temperature"].values,
+        t_lw_1["air_temperature"].values,
+        rtol=1e-12,
+    )
+
+
+def test_cork_trappist_night_side_gets_no_shortwave_heating():
+    from examples.aquaplanet.planets import (
+        activate,
+        make_physics,
+        make_state,
+        make_surface,
+        set_instellation,
+    )
+
+    p = activate("trappist1e", radiation="cork")
+    physics = make_physics(p, radiation="cork")
+    surface = make_surface(p)
+    grid = get_grid(nx=80, ny=40, nz=25, p_surf_in_Pa=p.surface_pressure)
+    state = make_state(p, grid, physics, surface)
+    set_instellation(state, p, "gcm")
+
+    sw = physics[0].component
+    tendencies, diagnostics = sw(state)
+    zenith = state["solar_zenith_angle"].values
+    night = zenith > np.pi / 2.0
+    assert np.any(night)
+    assert np.any(~night)
+    heating = tendencies["air_temperature"].values
+    assert np.all(heating[:, night] == 0.0)
+    assert np.all(heating >= 0.0)
+    assert float(diagnostics["downwelling_shortwave_flux_in_air"].values[:, night].max()) == 0.0
+
+
+@pytest.mark.parametrize("planet", ["earth", "titan", "trappist1e"])
+def test_cork_column_day(planet, tmp_path):
+    import json
+    from climt.io import open_run
+    from examples.aquaplanet.run import GLOBAL_MEANS, run
+
+    path = run(planet, "column", days=1, dt_minutes=30, out=str(tmp_path), radiation="cork")
+    assert path.endswith(f"{planet}_column_cork")
+    attrs = json.loads((Path(path) / "attributes.json").read_text())
+    assert attrs["radiation"] == "cork"
+    assert "radiation_note" in attrs
+    assert np.isfinite(open_run(path)[GLOBAL_MEANS]["air_temperature"]).all()
+
+
+@needs_titan_files
+def test_activate_restores_stellar_irradiance_and_preserves_outer_profile():
+    from climt import load_atmospheric_properties
+    from examples.aquaplanet.planets import activate, deactivate
+
+    s0 = get_constant("stellar_irradiance", "W m^-2")
+    p0 = get_constant("reference_air_pressure", "Pa")
+
+    load_atmospheric_properties("mars")
+    try:
+        g_mars = get_constant("gravitational_acceleration", "m/s^2")
+        p_mars = get_constant("reference_air_pressure", "Pa")
+        activate("titan")
+        assert get_constant("stellar_irradiance", "W m^-2") == pytest.approx(14.9)
+        activate("trappist1e")
+        assert get_constant("stellar_irradiance", "W m^-2") == pytest.approx(900.0)
+        deactivate()
+        # Outer Mars profile and pre-activate stellar_irradiance / reference_air_pressure restored.
+        assert get_constant("gravitational_acceleration", "m/s^2") == pytest.approx(g_mars)
+        assert get_constant("stellar_irradiance", "W m^-2") == pytest.approx(s0)
+        assert get_constant("reference_air_pressure", "Pa") == pytest.approx(p_mars)
+    finally:
+        reset_atmospheric_properties()
+    assert get_constant("reference_air_pressure", "Pa") == pytest.approx(p0)
+
+
+@needs_titan_files
+def test_planet_has_no_duplicate_slab_constants():
+    from dataclasses import fields
+    from examples.aquaplanet.planets import Planet, activate, make_surface
+
+    names = {f.name for f in fields(Planet)}
+    assert "slab_density" not in names
+    assert "slab_heat_capacity" not in names
+
+    surface = make_surface(activate("titan"))
+    ocean = surface.surfaces[0].model
+    assert ocean._params.sea_water_density == pytest.approx(451.0)
+    assert ocean._params.sea_water_heat_capacity == pytest.approx(3469.0)
+
+
+def test_jax_backend_requires_cork(tmp_path):
+    from examples.aquaplanet.run import main
+
+    with pytest.raises(ValueError, match="CORK"):
+        main([
+            "--planet", "earth",
+            "--mode", "column",
+            "--backend", "jax",
+            "--radiation", "socrates",
+            "--days", "1",
+            "--dt", "30",
+            "--out", str(tmp_path),
+        ])
+
+
+@pytest.mark.jax
+@pytest.mark.parametrize("planet", ["earth", "titan", "trappist1e"])
+def test_jax_column_day_matches_numba_cork(planet, tmp_path):
+    pytest.importorskip("jax")
+    import json
+    from climt.io import open_run
+    from examples.aquaplanet.run import GLOBAL_MEANS, run
+
+    numba_path = run(
+        planet, "column", days=1, dt_minutes=30, out=str(tmp_path),
+        radiation="cork", backend="numba",
+    )
+    jax_path = run(
+        planet, "column", days=1, dt_minutes=30, out=str(tmp_path),
+        radiation="cork", backend="jax",
+    )
+    assert numba_path.endswith(f"{planet}_column_cork")
+    assert jax_path.endswith(f"{planet}_column_cork_jax")
+
+    attrs = json.loads((Path(jax_path) / "attributes.json").read_text())
+    assert attrs["backend"] == "jax"
+    assert attrs["radiation"] == "cork"
+    ds_numba = open_run(numba_path)[GLOBAL_MEANS]
+    ds_jax = open_run(jax_path)[GLOBAL_MEANS]
+    assert ds_jax.sizes["time"] == 1
+    for name, var in ds_jax.data_vars.items():
+        if name != "time_bnds":
+            assert np.all(np.isfinite(var.values)), f"{planet} JAX column non-finite: {name}"
+    ts_numba = float(ds_numba["surface_temperature"].isel(time=-1))
+    ts_jax = float(ds_jax["surface_temperature"].isel(time=-1))
+    assert ts_jax == pytest.approx(ts_numba, rel=1e-5)
+
+
+@pytest.mark.jax
+@pytest.mark.parametrize("planet", ["earth", "titan", "trappist1e"])
+def test_jax_gcm_day_writes_a_finite_store(planet, tmp_path):
+    pytest.importorskip("jax")
+    # build_gcm compiles gfs_dynamical_core's pure step (0.3.6 and later).
+    pytest.importorskip("gfs_dynamical_core.jax.pure_step")
+    import json
+    from climt.io import open_run
+    from examples.aquaplanet.run import GLOBAL_MEANS, ZONAL_MEANS, run
+
+    jax_path = run(
+        planet, "gcm", days=1, dt_minutes=30, out=str(tmp_path),
+        radiation="cork", backend="jax",
+    )
+    assert jax_path.endswith(f"{planet}_gcm_cork_jax")
+    attrs = json.loads((Path(jax_path) / "attributes.json").read_text())
+    assert attrs["backend"] == "jax"
+    assert attrs["radiation"] == "cork"
+    groups = open_run(jax_path)
+    assert groups[ZONAL_MEANS].sizes["lat"] == 40
+    for group in (GLOBAL_MEANS, ZONAL_MEANS):
+        ds = groups[group]
+        assert ds.sizes["time"] == 1
+        for name, var in ds.data_vars.items():
+            if name != "time_bnds":
+                assert np.all(np.isfinite(var.values)), f"{planet} JAX GCM non-finite: {name}"

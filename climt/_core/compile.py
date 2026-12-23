@@ -28,7 +28,14 @@ from sympl._core.wildcard import get_wildcard_matches_and_dim_lengths
 
 from .unyt_backend import UnytBackend
 
-__all__ = ("ArraySpec", "CompileError", "CompiledComponent", "compile_component")
+__all__ = (
+    "ArrayPlan",
+    "ArraySpec",
+    "CompileError",
+    "CompiledComponent",
+    "build_array_plan",
+    "compile_component",
+)
 
 _PROBE_DIM = "_compile_probe"
 
@@ -63,30 +70,162 @@ def tendency_units(state_units):
     return "({})/s".format(state_units)
 
 
+def _to_xp_array(array, xp):
+    """Convert ``array`` via ``xp.asarray`` when ``xp`` is not NumPy, keeping strings."""
+    if xp is np:
+        return array
+    if (isinstance(array, np.ndarray)
+            and not np.issubdtype(array.dtype, np.number)
+            and array.dtype != np.bool_):
+        return array
+    return xp.asarray(array)
+
+
+def _apply_layout_and_affine(a, perm, expand_shape, scale, offset, broadcast_shape, xp):
+    """Apply transpose/reshape/affine/broadcast and return ``(array, is_fresh_copy)``."""
+    if perm is not None:
+        a = a.transpose(perm)
+    if expand_shape is not None:
+        a = a.reshape(expand_shape)
+    fresh = False
+    if scale is not None:
+        a = a * scale
+        fresh = True
+    if offset is not None:
+        a = a + offset
+        fresh = True
+    if broadcast_shape is not None:
+        a = xp.broadcast_to(a, broadcast_shape)
+        fresh = False
+    return a, fresh
+
+
+def _affine_conversion(name, from_units, to_units, backend, error_prefix=""):
+    """Return ``(scale, offset)`` with ``to = from * scale + offset``; None for 1/0."""
+    prefix = "{}: ".format(error_prefix) if error_prefix else ""
+    probe = np.array([0.0, 1.0, 2.0])
+    try:
+        quantity = backend.create_quantity(probe, name, from_units, (_PROBE_DIM,))
+        f = np.asarray(
+            backend.get_array(quantity, name, to_units, [_PROBE_DIM], {_PROBE_DIM: 3}),
+            dtype=float,
+        )
+    except Exception as err:
+        raise CompileError(
+            "{}cannot convert {} from {!r} to {!r}: {}".format(
+                prefix, name, from_units, to_units, err
+            )
+        ) from err
+    offset = f[0]
+    scale = f[1] - f[0]
+    if not abs(f[2] - (offset + 2 * scale)) <= 1e-9 * max(1.0, abs(f[2])):
+        raise CompileError(
+            "{}conversion of {} from {!r} to {!r} is not affine".format(
+                prefix, name, from_units, to_units
+            )
+        )
+    return (None if scale == 1.0 else float(scale),
+            None if offset == 0.0 else float(offset))
+
+
+class ArrayPlan(object):
+    """Pure-``xp`` slice, transpose, reshape, affine unit conversion, and broadcast plan."""
+
+    __slots__ = (
+        "slice_axis",
+        "slice_index",
+        "perm",
+        "expand_shape",
+        "broadcast_shape",
+        "scale",
+        "offset",
+    )
+
+    def __init__(self, slice_axis, slice_index, perm, expand_shape,
+                 broadcast_shape, scale, offset):
+        self.slice_axis = slice_axis
+        self.slice_index = slice_index
+        self.perm = perm
+        self.expand_shape = expand_shape
+        self.broadcast_shape = broadcast_shape
+        self.scale = scale
+        self.offset = offset
+
+    def apply(self, array, xp=np):
+        a = _to_xp_array(array, xp)
+        if self.slice_axis is not None:
+            slc = [slice(None)] * a.ndim
+            slc[self.slice_axis] = self.slice_index
+            a = a[tuple(slc)]
+        a, fresh = _apply_layout_and_affine(
+            a, self.perm, self.expand_shape, self.scale, self.offset, self.broadcast_shape, xp
+        )
+        if xp is np:
+            a = np.asarray(a, order="C") if fresh else np.array(a, order="C")
+        return a
+
+
+def build_array_plan(name, from_spec, to_spec, backend, slice_dim=None, slice_index=0,
+                     error_prefix="build_array_plan"):
+    """Build an ``ArrayPlan`` converting ``from_spec`` to ``to_spec``."""
+    prefix = "{}: ".format(error_prefix) if error_prefix else ""
+    cur_dims = list(from_spec.dims)
+    cur_shape = list(from_spec.shape)
+    slice_axis = None
+    if slice_dim is not None:
+        if slice_dim not in cur_dims:
+            raise CompileError(
+                "{}{} must have dim {!r}, got {}".format(
+                    prefix, name, slice_dim, tuple(cur_dims)
+                )
+            )
+        slice_axis = cur_dims.index(slice_dim)
+        cur_dims.pop(slice_axis)
+        cur_shape.pop(slice_axis)
+    extra = [d for d in cur_dims if d not in to_spec.dims]
+    if extra:
+        raise CompileError(
+            "{}{} has dims {} which are not in target dims {}".format(
+                prefix, name, tuple(cur_dims), to_spec.dims
+            )
+        )
+    cur_lengths = dict(zip(cur_dims, cur_shape))
+    for d in cur_dims:
+        target_len = to_spec.shape[to_spec.dims.index(d)]
+        if cur_lengths[d] != target_len:
+            raise CompileError(
+                "{}dim {} of {} has length {}, expected {}".format(
+                    prefix, d, name, cur_lengths[d], target_len
+                )
+            )
+    present = [d for d in to_spec.dims if d in cur_dims]
+    perm = _identity_to_none(tuple(cur_dims.index(d) for d in present))
+    expanded = tuple(cur_lengths[d] if d in cur_dims else 1 for d in to_spec.dims)
+    expand_shape = None if len(to_spec.dims) == len(cur_dims) else expanded
+    broadcast_shape = None if expanded == to_spec.shape else to_spec.shape
+    if not from_spec.units or not to_spec.units or from_spec.units == to_spec.units:
+        scale = offset = None
+    else:
+        scale, offset = _affine_conversion(
+            name, from_spec.units, to_spec.units, backend, error_prefix=error_prefix
+        )
+    return ArrayPlan(slice_axis, slice_index, perm, expand_shape, broadcast_shape, scale, offset)
+
+
 class _InputPlan(object):
     """State array (canonical form) -> the array the component receives."""
 
     __slots__ = ("name", "key", "perm", "expand_shape", "scale", "offset",
                  "broadcast_shape", "flat_shape")
 
-    def apply(self, array):
-        a = array
-        if self.perm is not None:
-            a = a.transpose(self.perm)
-        if self.expand_shape is not None:
-            a = a.reshape(self.expand_shape)
-        fresh = False
-        if self.scale is not None:
-            a = a * self.scale
-            fresh = True
-        if self.offset is not None:
-            a = a + self.offset
-            fresh = True
-        if self.broadcast_shape is not None:
-            a = np.broadcast_to(a, self.broadcast_shape)
-            fresh = False
+    def apply(self, array, xp=np):
+        a = _to_xp_array(array, xp)
+        a, fresh = _apply_layout_and_affine(
+            a, self.perm, self.expand_shape, self.scale, self.offset, self.broadcast_shape, xp
+        )
         # The component may write into its inputs: never hand it a view of raw.
-        a = np.asarray(a, order="C") if fresh else np.array(a, order="C")
+        if xp is np:
+            a = np.asarray(a, order="C") if fresh else np.array(a, order="C")
         if self.flat_shape is not None:
             a = a.reshape(self.flat_shape)
         return a
@@ -102,21 +241,16 @@ class _OutputPlan(object):
     __slots__ = ("name", "source", "key", "wildcard_axis", "wildcard_shape",
                  "perm", "expand_shape", "broadcast_shape", "scale", "offset")
 
-    def apply(self, array):
-        a = np.asarray(array)
+    def apply(self, array, xp=np):
+        a = _to_xp_array(array, xp)
         if self.wildcard_axis is not None:
             i = self.wildcard_axis
             a = a.reshape(a.shape[:i] + self.wildcard_shape + a.shape[i + 1:])
-        if self.perm is not None:
-            a = a.transpose(self.perm)
-        if self.expand_shape is not None:
-            a = a.reshape(self.expand_shape)
-        if self.scale is not None:
-            a = a * self.scale
-        if self.offset is not None:
-            a = a + self.offset
-        if self.broadcast_shape is not None:
-            a = np.array(np.broadcast_to(a, self.broadcast_shape))
+        a, _ = _apply_layout_and_affine(
+            a, self.perm, self.expand_shape, self.scale, self.offset, self.broadcast_shape, xp
+        )
+        if self.broadcast_shape is not None and xp is np:
+            a = np.array(a)
         return a
 
 
@@ -184,18 +318,21 @@ class CompiledComponent(object):
             raw[name] = array
         return raw
 
-    def __call__(self, raw, timestep=None, time=None):
+    def __call__(self, raw, timestep=None, time=None, xp=np):
         """Run the component on raw canonical arrays; ``raw`` is not modified.
 
         Returns ``(tendencies, diagnostics)`` as dicts of raw canonical arrays;
         for a stepper ``(diagnostics, outputs)``, as sympl's Stepper does.
         ``timestep`` is in seconds and is required iff ``takes_timestep``.
+        When ``time`` is not ``None``, it is placed in ``state["time"]``: a
+        datetime in numba models and seconds since the epoch (``2000-01-01``),
+        as a float64 scalar, in JAX models.
         """
         if self.takes_timestep and timestep is None:
             raise TypeError(
                 "{} ({} component) requires a timestep in seconds".format(
                     type(self.component).__name__, self.kind))
-        state = {plan.key: plan.apply(raw[plan.name]) for plan in self._input_plans}
+        state = {plan.key: plan.apply(raw[plan.name], xp=xp) for plan in self._input_plans}
         if time is not None:
             state["time"] = time
         if self.kind == "diagnostic":
@@ -209,9 +346,9 @@ class CompiledComponent(object):
             for out_name, name, time_unit in self._tendency_diagnostics:
                 diagnostics[out_name] = (
                     (new_state[name] - state[name]) / timestep * time_unit)
-        first = {plan.name: plan.apply(returned[plan.source][plan.key])
+        first = {plan.name: plan.apply(returned[plan.source][plan.key], xp=xp)
                  for plan in self._first_plans}
-        second = {plan.name: plan.apply(returned[plan.source][plan.key])
+        second = {plan.name: plan.apply(returned[plan.source][plan.key], xp=xp)
                   for plan in self._second_plans}
         return first, second
 
@@ -227,6 +364,15 @@ class CompiledComponent(object):
             }
 
         return wrap(first, self._specs[0]), wrap(second, self._specs[1])
+
+
+def check_jax_time(component, time):
+    """Let ``component`` refuse the start ``time`` of a JAX model: its kernel is
+    given seconds since the epoch, without the calendar. A component that reads
+    the calendar defines ``check_jax_time(time)``."""
+    check = getattr(component, "check_jax_time", None)
+    if check is not None:
+        check(time)
 
 
 def compile_component(component, state):
@@ -400,24 +546,7 @@ class _Context(object):
 
     def affine(self, name, from_units, to_units):
         """(scale, offset) with ``to = from * scale + offset``; None for 1 and 0."""
-        probe = np.array([0.0, 1.0, 2.0])
-        try:
-            quantity = self.backend.create_quantity(probe, name, from_units, (_PROBE_DIM,))
-            f = np.asarray(
-                self.backend.get_array(quantity, name, to_units, [_PROBE_DIM], {_PROBE_DIM: 3}),
-                dtype=float)
-        except Exception as err:
-            raise CompileError(
-                "{}: cannot convert {} from {!r} to {!r}: {}".format(
-                    self.cls, name, from_units, to_units, err)) from err
-        offset = f[0]
-        scale = f[1] - f[0]
-        if not abs(f[2] - (offset + 2 * scale)) <= 1e-9 * max(1.0, abs(f[2])):
-            raise CompileError(
-                "{}: conversion of {} from {!r} to {!r} is not affine".format(
-                    self.cls, name, from_units, to_units))
-        return (None if scale == 1.0 else float(scale),
-                None if offset == 0.0 else float(offset))
+        return _affine_conversion(name, from_units, to_units, self.backend, error_prefix=self.cls)
 
     def has_offset(self, units):
         if isinstance(self.backend, UnytBackend):

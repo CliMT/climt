@@ -4,10 +4,17 @@ import numpy as np
 from sympl import Stepper, get_constant, initialize_numpy_arrays_with_properties
 
 from ..._core.backend import jit_compile, prange
+from ..._core.condensibles import require_liquid_condensible
 from ..._core.snow_ice_column import (
     _BC_DIRICHLET,
     _BC_FLUX,
     _solve_column_kernel,
+)
+from ..._core.surface_fluxes import (
+    LATENT_FLUX_CORRECTION,
+    LATENT_FLUX_DERIVATIVE,
+    SENSIBLE_FLUX_CORRECTION,
+    SENSIBLE_FLUX_DERIVATIVE,
 )
 
 logger = logging.getLogger(__name__)
@@ -22,18 +29,23 @@ def _round6(x):
 @jit_compile(parallel=True)
 def _sea_ice_columns(
     active, temperature_in, sea_ice_thickness_in, surface_snow_thickness_in,
-    q_ocean_in, net_flux, dt,
+    q_ocean_in, net_flux, flux_coefficient, dt,
     rho_ice, rho_snow, C_ice, C_snow, Kice, Ksnow, Lf, T_melt, eps,
     albedo_snow, albedo_ice, albedo_melt,
     sea_ice_thickness_out, surface_snow_thickness_out, temperature_out,
     surface_temperature_out, height_out, q_ocean_out, surface_cond_flux_out,
-    albedo_out, neg_energy_flag, neg_energy_value,
+    albedo_out, neg_energy_flag, neg_energy_value, top_change_out,
 ):
     """Per-column sea-ice thermodynamics, parallel over columns.
 
     Pass-through columns must be pre-filled by the caller; this kernel only
     writes columns flagged ``active[col] != 0``. Columns are independent, so
     the ``prange`` loop is embarrassingly parallel.
+
+    ``net_flux`` is the downward surface flux at the column's old top
+    temperature T0, and ``flux_coefficient`` its sensitivity beta = -dF/dT
+    (0: a fixed flux). The flux used is F0 - beta (T_top - T0) at the new top
+    temperature: implicit in the column solve, and at T_melt while melting.
     """
     num_cols = active.shape[0]
     num_layers = temperature_in.shape[0]
@@ -64,6 +76,10 @@ def _sea_ice_columns(
                 kappa_snow_ice[i] = Kice
 
         check_melting = temp_profile[-1] >= T_melt - eps
+        old_top = temp_profile[-1]
+        beta = flux_coefficient[col]
+        flux_at_melt = net_flux[col] - beta * (T_melt - old_top)
+        implicit_top = net_flux[col] + beta * old_top
 
         bot_flag = _BC_FLUX
         bot_val = -q_ocean_in[col]
@@ -72,11 +88,11 @@ def _sea_ice_columns(
             top_val = T_melt
         else:
             top_flag = _BC_FLUX
-            top_val = net_flux[col]
+            top_val = implicit_top
 
         new_temperature = _solve_column_kernel(
             rho_snow_ice, heat_capacity_snow_ice, kappa_snow_ice,
-            temp_profile, dt, dz, top_flag, top_val, bot_flag, bot_val,
+            temp_profile, dt, dz, top_flag, top_val, bot_flag, bot_val, beta,
         )
 
         heat_flux_through_ice = (
@@ -84,13 +100,13 @@ def _sea_ice_columns(
             * (kappa_snow_ice[-1] + kappa_snow_ice[-2]) * 0.5 / dz
         )
         if temp_profile[-1] > T_melt - eps:
-            if heat_flux_through_ice > net_flux[col]:
+            if heat_flux_through_ice > flux_at_melt:
                 temp_profile[-1] = temp_profile[-1] - 10.0 * eps
                 top_flag = _BC_FLUX
-                top_val = net_flux[col]
+                top_val = implicit_top
                 new_temperature = _solve_column_kernel(
                     rho_snow_ice, heat_capacity_snow_ice, kappa_snow_ice,
-                    temp_profile, dt, dz, top_flag, top_val, bot_flag, bot_val,
+                    temp_profile, dt, dz, top_flag, top_val, bot_flag, bot_val, beta,
                 )
                 check_melting = False
 
@@ -115,7 +131,7 @@ def _sea_ice_columns(
         height_of_melting_ice = 0.0
         if check_melting:
             energy_to_melt_ice = _round6(
-                (net_flux[col] - heat_flux_through_ice) * dt
+                (flux_at_melt - heat_flux_through_ice) * dt
             )
             if energy_to_melt_ice < 0:
                 neg_energy_flag[col] = 1
@@ -148,6 +164,7 @@ def _sea_ice_columns(
         for j in range(num_layers):
             temperature_out[j, col] = new_temperature[j]
         surface_temperature_out[col] = new_temperature[-1]
+        top_change_out[col] = new_temperature[-1] - old_top
         for j in range(n_iface):
             height_out[j, col] = total_height * j / (n_iface - 1)
 
@@ -288,6 +305,7 @@ class SeaIce(Stepper):
         albedo_snow=0.8,
         albedo_ice=0.5,
         albedo_melt=0.2,
+        implicit_surface_flux=False,
         **kwargs
     ):
         """
@@ -301,12 +319,45 @@ class SeaIce(Stepper):
                 Surface albedo used for bare (snow-free) sea ice.
             albedo_melt (float):
                 Surface albedo used when the surface is actively melting.
+            implicit_surface_flux (bool):
+                Take the inputs ``surface_upward_sensible_heat_flux_derivative``
+                and ``surface_upward_latent_heat_flux_derivative`` (their sum
+                beta, W m^-2 K^-1) and couple the skin implicitly: the given
+                turbulent fluxes are taken at the column's old top temperature
+                T0 and applied as ``flux - beta (T_top_new - T0)``, solved with
+                the column, and report the corrections
+                ``surface_upward_sensible_heat_flux_correction`` and
+                ``surface_upward_latent_heat_flux_correction`` (W m^-2, upward
+                positive, ``d (T_top_new - T0)`` for each derivative d, with
+                ``T_top_new`` the top temperature the flux was solved at, before
+                any melt adjustment; 0 on cells it does not step). The caller (CoupledSurface) gives the atmosphere the same
+                corrected fluxes. False: the fluxes are applied as given, which
+                is unstable once ``beta dz / k > 1``.
+                On coupled cells nothing writes ``evaporation_rate``: take P - E from the
+                given latent flux. These
+                components have no sublimation mass term, so neither the given latent
+                flux nor its correction is taken from the ice or snow mass; the
+                correction's water reaches the air through the flux ``CoupledSurface`` returns.
         """
+        # Melting to liquid at a fixed freezing point needs a liquid phase.
+        require_liquid_condensible("SeaIce")
         self._max_height = maximum_snow_ice_height
         self._albedo_snow = albedo_snow
         self._albedo_ice = albedo_ice
         self._albedo_melt = albedo_melt
         self._epsilon = 1e-5
+        self._implicit = bool(implicit_surface_flux)
+        if self._implicit:
+            self.input_properties = dict(type(self).input_properties)
+            self.input_properties[SENSIBLE_FLUX_DERIVATIVE] = {
+                "dims": ["*"], "units": "W m^-2 K^-1"}
+            self.input_properties[LATENT_FLUX_DERIVATIVE] = {
+                "dims": ["*"], "units": "W m^-2 K^-1"}
+            self.diagnostic_properties = dict(type(self).diagnostic_properties)
+            self.diagnostic_properties[SENSIBLE_FLUX_CORRECTION] = {
+                "dims": ["*"], "units": "W m^-2"}
+            self.diagnostic_properties[LATENT_FLUX_CORRECTION] = {
+                "dims": ["*"], "units": "W m^-2"}
         super(SeaIce, self).__init__(**kwargs)
 
     def _update_constants(self):
@@ -393,6 +444,7 @@ class SeaIce(Stepper):
 
         neg_energy_flag = np.zeros(num_cols, dtype=np.int8)
         neg_energy_value = np.zeros(num_cols)
+        top_change = np.zeros(num_cols)
 
         _sea_ice_columns(
             active,
@@ -406,6 +458,9 @@ class SeaIce(Stepper):
                 dtype=float,
             ),
             np.ascontiguousarray(net_heat_flux, dtype=float),
+            (np.ascontiguousarray(raw_state[SENSIBLE_FLUX_DERIVATIVE], dtype=float)
+             + np.ascontiguousarray(raw_state[LATENT_FLUX_DERIVATIVE], dtype=float)
+             if self._implicit else np.zeros(num_cols)),
             dt,
             self._rho_ice, self._rho_snow, self._C_ice, self._C_snow,
             self._Kice, self._Ksnow, self._Lf, self._melting_temperature,
@@ -421,10 +476,19 @@ class SeaIce(Stepper):
             diagnostics["surface_albedo_for_direct_shortwave"],
             neg_energy_flag,
             neg_energy_value,
+            top_change,
         )
         diagnostics["surface_albedo_for_diffuse_shortwave"][:] = diagnostics[
             "surface_albedo_for_direct_shortwave"
         ]
+
+        if self._implicit:
+            stepped = active.astype(bool)
+            for derivative, correction in (
+                    (SENSIBLE_FLUX_DERIVATIVE, SENSIBLE_FLUX_CORRECTION),
+                    (LATENT_FLUX_DERIVATIVE, LATENT_FLUX_CORRECTION)):
+                diagnostics[correction][:] = np.where(
+                    stepped, np.asarray(raw_state[derivative]) * top_change, 0.0)
 
         for col in np.nonzero(neg_energy_flag)[0]:
             logger.debug(

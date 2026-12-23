@@ -44,7 +44,13 @@ E_{\text{pot}} = \rho_a\, c_D\, U\, (q_s - q_{a,0}),
 $$
 
 using the surface and lowest-level specific humidities and the bulk transfer
-coefficient `bulk_coefficient`. The air density at the lowest model level comes
+coefficient $c_D$. $c_D$ comes from the `diagnostics=` list, which defaults to
+`[ConstantDrag()]` (0.0011, the registry default of
+`surface_drag_coefficient_for_heat_in_air`), so a boundary layer's own drag does not
+enter the bucket's fluxes. With `diagnostics=[]` the bucket reads the state's drag
+coefficient instead (for example `SimpleBoundaryLayer`'s). The bucket uses its own
+`ConstantDrag` value by default and does not report it, so the state keeps the
+boundary layer's drag coefficient. The air density at the lowest model level comes
 from the ideal gas law, $\rho_a = p_0 / (R_d\, T_{a,0})$.
 
 **Evaporation** is potential evaporation limited by a wetness factor $\beta$
@@ -108,6 +114,11 @@ default single-layer run is numerically identical to before; only non-default
 `soil_moisture_max` values are affected.
 :::
 
+With `num_layers=1` the water budget does not close on a cell that overflows,
+on either the NumPy or the JAX path: each step, a land cell loses
+`max(w_s + (P − E)Δt − soil_moisture_max, 0)` metres of liquid water, which is
+not reported as runoff.
+
 ## Two-layer model (`num_layers=2`)
 
 Enabling the deep layer adds a second moisture store $w_d$ (capacity $S_d$ =
@@ -163,17 +174,26 @@ $$
 The larger deep heat capacity gives the deep store a longer memory, so it damps
 and lags the shallow store's response to fast forcing.
 
+## JAX
+
+`BucketHydrology` has a JAX path (`has_jax_kernel = True`), used when any state
+value is a `jax.Array`; it needs 64-bit precision and matches the NumPy path.
+`area_type` stays a NumPy string array, so it is static under `jax.jit`. Both
+values of `num_layers` and all soil options work. Each member of `diagnostics`
+must have `has_jax_kernel` (as `ConstantDrag` and `SurfaceLayerDrag` do); any
+other raises `NotImplementedError`. A `ConstantDrag` subclass with its own
+`array_call` does not inherit the flag.
+
 ## Constructor
 
 ``` python
 climt.BucketHydrology(num_layers=1, soil_moisture_max=0.15,
                       beta_parameter=0.75,
-                      specific_latent_heat_of_water=2260000,
-                      bulk_coefficient=0.0011,
                       deep_soil_moisture_max=0.50,
                       moisture_diffusion_timescale=None,
                       deep_layer_thickness_ratio=10.0,
-                      deep_drainage_timescale=None)
+                      deep_drainage_timescale=None,
+                      diagnostics=None)
 ```
 
 | Argument | Default | Applies to | Description |
@@ -181,12 +201,17 @@ climt.BucketHydrology(num_layers=1, soil_moisture_max=0.15,
 | `num_layers` | `1` | — | `1` or `2`; anything else raises `ValueError`. |
 | `soil_moisture_max` | `0.15` | both | Shallow bucket capacity $S_s$ (m). |
 | `beta_parameter` | `0.75` | both | $g$ in the evaporation $\beta$ limiter. |
-| `specific_latent_heat_of_water` | `2260000` | both | Latent heat $L$ (J kg⁻¹). |
-| `bulk_coefficient` | `0.0011` | both | Bulk transfer coefficient $c_D$. |
 | `deep_soil_moisture_max` | `0.50` | 2-layer | Deep bucket capacity $S_d$ (m). |
 | `moisture_diffusion_timescale` | `None` | 2-layer | $\tau_m$ for shallow⇄deep exchange (defaults to 5 days when `None`). |
 | `deep_layer_thickness_ratio` | `10.0` | 2-layer | Deep-to-shallow thickness ratio. |
 | `deep_drainage_timescale` | `None` | 2-layer | $\tau_{\text{drain}}$; `None` disables drainage. |
+
+`BucketHydrology` reports its `beta_factor` as `surface_evaporation_efficiency`; it computes
+no fluxes in the implicit coupling of [Implicit surface-atmosphere coupling](surface_coupling.qmd),
+where a surface owns its flux. It runs as `fluxes="model"` and computes its own flux without
+the air's response $R$, so `air_response` has no effect on it: `CoupledSurface(...,
+air_response=True)` refuses a `BucketHydrology` surface, and a land surface that takes $R$ is
+`SecondBEST(air_response=True)`.
 
 The deep-layer inputs, outputs and diagnostics are added to instance-level
 copies of the property dictionaries only when `num_layers=2`, so a

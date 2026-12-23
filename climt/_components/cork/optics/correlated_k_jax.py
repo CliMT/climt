@@ -1,9 +1,9 @@
-"""Differentiable JAX correlated-k optics (7-D additive-CO2 path).
+"""Differentiable JAX correlated-k optics (5-, 6- and 7-D additive paths).
 
-Mirrors the Numba oracle ``_ck_tau_additive_co2_kernel`` in
-``correlated_k.py``. Integer bracket indices are gathered from the static
-k-table; gradients flow through the fractional interpolation weights, which
-are smooth functions of the atmospheric state.
+Mirrors the NumPy/Numba oracles in ``correlated_k.py``. Integer bracket
+indices are gathered from the static k-table; gradients flow through the
+fractional interpolation weights, which are smooth functions of the
+atmospheric state.
 """
 import jax.numpy as jnp
 
@@ -49,6 +49,24 @@ def _tp_blend(v00, v10, v01, v11, fT, fP, log_tp):
     return jnp.where(pos, geo, lin)
 
 
+def _tp5(k, iT, fT, iP, fP, log_tp=False):
+    """(T, log p) interpolation (``_tp_blend``) for 5-D tables.
+    Returns (ngas, nband, ngpt, nlev, ncol)."""
+    def g(dT, dP):
+        return k[:, :, :, iT + dT, iP + dP]
+    return _tp_blend(g(0, 0), g(1, 0), g(0, 1), g(1, 1), fT, fP, log_tp)
+
+
+def _txx6(k, iT, fT, iP, fP, iX, fX, log_tp=False):
+    """(T, log p) at the two X nodes (``_tp_blend``), then log-k in log X
+    between them, for 6-D tables. Returns (ngas, nband, ngpt, nlev, ncol)."""
+    def g(dT, dP, dX):
+        return k[:, :, :, iT + dT, iP + dP, iX + dX]
+    x0 = _tp_blend(g(0, 0, 0), g(1, 0, 0), g(0, 1, 0), g(1, 1, 0), fT, fP, log_tp)
+    x1 = _tp_blend(g(0, 0, 1), g(1, 0, 1), g(0, 1, 1), g(1, 1, 1), fT, fP, log_tp)
+    return _x_blend(x0, x1, fX)
+
+
 def _txx7(k, iT, fT, iP, fP, iX, fX, iC, log_tp=False):
     """(T,P) bilinear at the two X nodes, then log-k in log X between them,
     at fixed C index. Returns (ngas,nband,ngpt,nlev,ncol)."""
@@ -72,20 +90,28 @@ def _txx_cont(log_cont, iT, fT, iP, fP, iX, fX):
 
 def compute_tau_jax(T, log_p, log_x, log_c, gas_amounts,
                     k, T_grid, p_grid_log, log_x_grid, log_c_grid,
-                    has_cont, log_cont, co2_logk, log_tp=False):
+                    has_cont, log_cont, co2_logk, log_tp=False, ndim=7):
     iT, fT = _bracket(T_grid, T)
     iP, fP = _bracket(p_grid_log, log_p)
-    iX, fX = _bracket(log_x_grid, log_x)
-    iC, fC = _bracket(log_c_grid, log_c)
 
-    c0 = _txx7(k, iT, fT, iP, fP, iX, fX, iC, log_tp)   # (ngas,nband,ngpt,nlev,ncol)
-    c1 = _txx7(k, iT, fT, iP, fP, iX, fX, iC + 1, log_tp)
-    if co2_logk:
-        l0 = jnp.log(jnp.maximum(c0, FLOOR))
-        l1 = jnp.log(jnp.maximum(c1, FLOOR))
-        kv = jnp.exp(l0 * (1 - fC) + l1 * fC)
+    if ndim == 7:
+        iX, fX = _bracket(log_x_grid, log_x)
+        iC, fC = _bracket(log_c_grid, log_c)
+        c0 = _txx7(k, iT, fT, iP, fP, iX, fX, iC, log_tp)       # (ngas,nband,ngpt,nlev,ncol)
+        c1 = _txx7(k, iT, fT, iP, fP, iX, fX, iC + 1, log_tp)
+        if co2_logk:
+            l0 = jnp.log(jnp.maximum(c0, FLOOR))
+            l1 = jnp.log(jnp.maximum(c1, FLOOR))
+            kv = jnp.exp(l0 * (1 - fC) + l1 * fC)
+        else:
+            kv = c0 * (1 - fC) + c1 * fC
+    elif ndim == 6:
+        iX, fX = _bracket(log_x_grid, log_x)
+        kv = _txx6(k, iT, fT, iP, fP, iX, fX, log_tp)
+    elif ndim == 5:
+        kv = _tp5(k, iT, fT, iP, fP, log_tp)
     else:
-        kv = c0 * (1 - fC) + c1 * fC
+        raise ValueError(f"Unsupported correlated-k table ndim={ndim}; expected 5, 6, or 7.")
 
     # acc[ib,igp,nlev,ncol] = sum over gas of kv * gas_amount
     tau = jnp.sum(kv * gas_amounts[:, None, None, :, :], axis=0)

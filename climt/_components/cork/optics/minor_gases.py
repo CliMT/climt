@@ -32,7 +32,7 @@ only operations both have, so the NumPy and JAX paths share them.
 """
 import numpy as np
 
-from ..common import HAS_NUMBA, MOLAR_MASS, MOLAR_MASS_DRY_AIR, njit, prange
+from ..common import HAS_NUMBA, molar_mass_ratio, njit, prange
 
 if HAS_NUMBA:
     from numba import config as _numba_config
@@ -63,7 +63,7 @@ def minor_gas_names(table):
 
 def mass_ratio(gas):
     """M_gas / M_dry_air: mole fraction -> mass mixing ratio."""
-    return MOLAR_MASS[gas.lower()] / MOLAR_MASS_DRY_AIR
+    return molar_mass_ratio(gas.lower())
 
 
 def band_mask(table):

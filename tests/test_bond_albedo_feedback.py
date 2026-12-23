@@ -9,7 +9,7 @@ def _make_state_with_high_albedo(sw):
     sympl.set_backend(sympl.DataArrayBackend())
     grid = get_grid(nx=1, ny=1, nz=20)
     state = get_default_state([sw], grid_state=grid)
-    state["zenith_angle"].values[:] = np.pi / 4
+    state["solar_zenith_angle"].values[:] = np.pi / 4
     state["surface_albedo_for_direct_shortwave"].values[:] = 0.8
     # Non-zero T_irr so A_B shifts T_eff and therefore optics
     state["irradiation_temperature"].values[:] = 1500.0

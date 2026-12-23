@@ -1,6 +1,4 @@
 # -*- coding: utf-8 -*-
-import sympl
-
 from ._components import (
     BergerSolarInsolation,
     BucketHydrology,
@@ -18,13 +16,20 @@ from ._components import (
     HeldSuarez,
     IceSheet,
     Instellation,
+    KeplerInstellation,
     LandIce,
+    LandIceSurface,
     LandMask,
     RRTMGLongwave,
     RRTMGShortwave,
     SeaIce,
+    ThicknessDistributionSeaIce,
+    initial_sea_ice_state,
     SecondBEST,
+    FriersonDrag,
     SimpleBoundaryLayer,
+    LouisDrag,
+    StableBoundaryLayer,
     SimCloud,
     HuangCondensation,
     LagrangianPressureTendency,
@@ -33,8 +38,19 @@ from ._components import (
     GrundnerCloudCover,
     InCloudWaterPath,
     SundqvistCondensation,
+    ReedJablonowskiDrag,
     SimplePhysics,
     SlabSurface,
+    SoilProperties,
+    BareSoilAlbedo,
+    MonthlyAlbedo,
+    CodronOcean,
+    CoupledSurface,
+    MonthlyClimatology,
+    Surface,
+    SurfaceLayerDiagnostics,
+    SurfaceLayerDrag,
+    ConstantDrag,
     SocratesLongwave,
     SocratesShortwave,
 )
@@ -52,6 +68,7 @@ from ._core import (
     build_column_model,
     with_parameters,
     ColumnModel,
+    PlanetDate,
     RunResult,
     Scenarios,
     fortran_status,
@@ -65,14 +82,83 @@ from ._core import (
     reset_atmospheric_properties,
     mass_to_volume_mixing_ratio,
     numpy_version_of,
+    planet_date,
+    planet_day,
+    planet_year,
+    register_climt_constants,
     set_constants_from_dict,
     show_versions,
 )
 
 
-sympl.set_constant("top_of_model_pressure", 20.0, "Pa")
-sympl.set_constant("von_karman_constant", 0.4, "dimensionless")
-sympl.set_constant("heat_capacity_of_sea_water", 3985.0, "J/kg/degK")
+# climt's own constants (sea water, the melting point of ice, snow on sea ice, ...);
+# the table is climt._core.constants.CLIMT_CONSTANTS.
+register_climt_constants()
+
+
+#: The first gfs_dynamical_core with the pure, jittable step build_gcm compiles
+#: (gfs_dynamical_core.jax.pure_step).
+_MIN_GFS_DYNAMICAL_CORE = (0, 3, 6)
+
+
+def _require_gfs_dynamical_core():
+    """Raise ImportError naming the version if gfs_dynamical_core is missing or too old."""
+    wanted = ".".join(str(part) for part in _MIN_GFS_DYNAMICAL_CORE)
+    try:
+        import gfs_dynamical_core
+    except ImportError as err:
+        raise ImportError(
+            "build_gcm needs gfs_dynamical_core >= {}, which is not installed".format(wanted)
+        ) from err
+    found = getattr(gfs_dynamical_core, "__version__", "0")
+    parts = []
+    for piece in found.split(".")[:3]:
+        digits = "".join(ch for ch in piece if ch.isdigit())
+        parts.append(int(digits) if digits else 0)
+    if tuple(parts) < _MIN_GFS_DYNAMICAL_CORE:
+        raise ImportError(
+            "build_gcm needs gfs_dynamical_core >= {}, found {}".format(wanted, found)
+        )
+
+
+def build_gcm(
+    state,
+    *,
+    timestep,
+    tendency_components=(),
+    diagnostic_components=(),
+    steppers=(),
+    surface=None,
+    dycore=None,
+    backend="jax",
+):
+    """Compile components and the JAX GFS dynamical core into a ``JaxGCM``.
+
+    Only ``backend="jax"`` is supported. ``steppers`` are refused; wrap them in
+    ``sympl.TimeDifferencingWrapper`` and pass them in ``tendency_components``.
+    """
+    if backend != "jax":
+        raise CompileError(
+            "build_gcm only supports backend='jax', got {!r}".format(backend)
+        )
+    if steppers:
+        raise CompileError(
+            "build_gcm does not accept steppers; wrap them in "
+            "sympl.TimeDifferencingWrapper and pass them in tendency_components"
+        )
+    _require_gfs_dynamical_core()
+    from ._core.gcm_jax import build_jax_gcm
+
+    return build_jax_gcm(
+        state,
+        timestep=timestep,
+        tendency_components=tendency_components,
+        diagnostic_components=diagnostic_components,
+        steppers=steppers,
+        surface=surface,
+        dycore=dycore,
+    )
+
 
 __all__ = (
     get_default_state,
@@ -99,6 +185,7 @@ __all__ = (
     HeldSuarez,
     GridScaleCondensation,
     BergerSolarInsolation,
+    ReedJablonowskiDrag,
     SimplePhysics,
     RRTMGLongwave,
     RRTMGShortwave,
@@ -110,17 +197,34 @@ __all__ = (
     EmanuelConvection,
     EmanuelConvectionPython,
     SlabSurface,
+    SoilProperties,
+    BareSoilAlbedo,
+    MonthlyAlbedo,
+    CodronOcean,
+    CoupledSurface,
+    MonthlyClimatology,
+    Surface,
     DcmipInitialConditions,
     IceSheet,
     Instellation,
+    KeplerInstellation,
     LandMask,
     DryConvectiveAdjustment,
     BucketHydrology,
     SecondBEST,
     SeaIce,
+    ThicknessDistributionSeaIce,
+    initial_sea_ice_state,
     LandIce,
+    LandIceSurface,
     DataOcean,
+    FriersonDrag,
     SimpleBoundaryLayer,
+    LouisDrag,
+    StableBoundaryLayer,
+    SurfaceLayerDiagnostics,
+    SurfaceLayerDrag,
+    ConstantDrag,
     SimCloud,
     HuangCondensation,
     LagrangianPressureTendency,
@@ -134,10 +238,15 @@ __all__ = (
     compile_component,
     CompileError,
     build_column_model,
+    build_gcm,
     with_parameters,
     ColumnModel,
     RunResult,
     Scenarios,
+    PlanetDate,
+    planet_date,
+    planet_day,
+    planet_year,
 )
 
 

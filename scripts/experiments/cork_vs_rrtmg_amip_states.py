@@ -40,6 +40,11 @@ Gaussian area weights and the six samples equally.
 
 Writes ``global_means.csv``, ``heating_rates.csv`` and figures to
 ``debug_data/cork_vs_rrtmg_amip/``.
+
+The April shortwave split and the CO2-doubling numbers quoted with these results
+were computed ad hoc; this script does not make them. RRTMG takes specific
+humidity as a dry mixing ratio, so it sees up to about 2 % less water vapour
+than the state holds.
 """
 import argparse
 import csv

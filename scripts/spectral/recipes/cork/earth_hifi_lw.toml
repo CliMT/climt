@@ -10,6 +10,8 @@
 # HITRANonline with all isotopologues, Voigt profile, cut at 25 cm-1 for H2O and
 # 100 cm-1 for every other gas ([lines.*] below). The comments further down record
 # how the shipped, linepyline-built table was made; the table changes when rebuilt.
+# NOT the shipped table: the 2026-12-21 build of this recipe agrees worse with RRTMG
+# than the linepyline-built one, which still ships (debug_data/spectral/cork_revalidation.md).
 format = "cork"
 kind = "lw"                             # --kind lw
 name = "earth_hifi_lw"                  # built earth_low_res_lw until 23 Dec 2026; no shipped table now (the tour spectrum table and the old-driver test read it)

@@ -103,11 +103,11 @@ def test_toa_band_flux_mapping(tmp_path):
         sw_s = SocratesShortwave(spectral_file=name, cloud_overlap_method="clear_only",
                                  band_fluxes=True)
         st_s = get_default_state([sw_s], grid_state=grid)
-        st_s["zenith_angle"].values[:] = np.pi / 4
+        st_s["solar_zenith_angle"].values[:] = np.pi / 4
         _, d_s = sw_s(st_s)
         sw_c = CorkShortwaveRadiation(optics="correlated_k", table=str(table))
         st_c = get_default_state([sw_c], grid_state=grid)
-        st_c["zenith_angle"].values[:] = np.pi / 4
+        st_c["solar_zenith_angle"].values[:] = np.pi / 4
         _, d_c = sw_c(st_c)
     finally:
         sympl.set_constant("stellar_irradiance", orig, "W/m^2")
