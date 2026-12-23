@@ -201,6 +201,7 @@ class OptimizeSettings:
     tolerances: dict[str, float]
     drop_gas_below_W_m2: float
     reference_scheme: Path | None = None
+    decouple_continuum: bool = False        # cork.decouple_continuum: H2O continuum band-grey
 
     @classmethod
     def from_recipe(cls, recipe) -> "OptimizeSettings":
@@ -231,4 +232,5 @@ class OptimizeSettings:
             drop_gas_below_W_m2=_number(o.get("drop_gas_below_W_m2", 0.02),
                                         "optimize.drop_gas_below_W_m2"),
             reference_scheme=(None if scheme is None
-                              else _path(scheme, "optimize.reference_scheme", base)))
+                              else _path(scheme, "optimize.reference_scheme", base)),
+            decouple_continuum=recipe.decouple_continuum)

@@ -49,6 +49,12 @@ def test_defaults(earth5_recipe):
     assert s.reference_scheme is None
 
 
+def test_decoupled_continuum_comes_from_the_recipe(tmp_path):
+    assert not OptimizeSettings.from_recipe(recipe_from(tmp_path, EARTH5)).decouple_continuum
+    text = EARTH5.replace("[cork]\n", "[cork]\ndecouple_continuum = true\n")
+    assert OptimizeSettings.from_recipe(recipe_from(tmp_path, text)).decouple_continuum
+
+
 def test_paths_resolve_against_the_recipe(earth5_recipe, tmp_path):
     earth5_recipe.raw["optimize"]["reference_scheme"] = "rrtmg.npz"
     s = OptimizeSettings.from_recipe(earth5_recipe)
