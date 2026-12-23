@@ -60,7 +60,7 @@ If (b) depends strongly on the reference H₂O (likely for CH₄ and N₂O at 11
 ### 5. Build and check the longwave tables
 - [ ] Build the small and the 17-band table with the gases.
 - [ ] For both: fluxes and per-band errors, heating rates to the model top, 2×CO₂, 2×CH₄ and zero-ozone forcing, all against line-by-line.
-- [ ] 500-day moist RCE for the small table with O₃, CH₄ and N₂O at zero in both schemes, so it compares with the earlier runs. Check that RRTMG's CH₄ and N₂O were zero there too: the script only zeroes ozone.
+- [ ] 500-day moist RCE for the small table with O₃, CH₄ and N₂O at zero in both schemes, so it compares with the earlier runs. (climt's defaults for CH₄ and N₂O are already zero, so the earlier runs were like for like.)
 - [ ] Run time per call on the numpy path and with numba, cloud optics included.
 - [ ] **Stop: report to Joy.** Joy chooses the default. No shipped table changes before that.
 
