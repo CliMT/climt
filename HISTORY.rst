@@ -10,7 +10,8 @@ Unreleased
   ``CorkShortwaveRadiation(optics="correlated_k", table="earth_sw")`` with
   ``CorkCloudOptics(table="earth_sw_cloud_optics")``. Against line-by-line, for three columns
   and three sun angles, clear-sky fluxes and absorption are within 1.6 W m^-2; overcast
-  (60 g m^-2 of liquid, 20 of ice), within 4.6. It is not a default.
+  (60 g m^-2 of liquid, 20 of ice), within 4.6. On six AMIP snapshots its global mean fluxes
+  are within 0.6 (clear) and 1.8 W m^-2 (cloudy) of RRTMG's. It is not a default.
 * **Added** — ``CorkShortwaveRadiation`` takes CO2, O3, O2 and CH4 from the state when its
   table stores them apart (NumPy and JAX). Existing tables give the same results.
 * **Added** — ``python -m scripts.spectral build`` makes shortwave tables whose g-points count

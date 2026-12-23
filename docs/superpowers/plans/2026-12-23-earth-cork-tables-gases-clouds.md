@@ -135,7 +135,15 @@ Built table, 23 Dec 2026 (`sw_table_check.py`; through the components, against l
 - [x] Write an Earth SW recipe on the shared engine: H₂O, CO₂, O₃ and O₂, with at least one band above 30000 cm⁻¹. Ozone's UV and visible cross-sections are smooth, so one value per band may do; test that against a resolved column.
 - [x] Use a finer solar spectrum. `sun.npz` has 26 points, too coarse to split the UV.
 - [x] New SW bands need their own cloud optics.
-- [ ] Check absorbed SW at the top, surface SW and heating rates against a resolved column, then on the AMIP states against RRTMG.
+- [x] Check absorbed SW at the top, surface SW and heating rates against a resolved column, then on the AMIP states against RRTMG. Six snapshots (`cork_earth_sw_amip_states.py`), global means in W m⁻²; "air" is what the atmosphere absorbs:
+
+  | | clear: top | surface | air | cloudy: top | surface | air |
+  |---|---|---|---|---|---|---|
+  | RRTMG | 293.0 | 221.7 | 71.3 | 253.6 | 179.0 | 74.6 |
+  | `earth_sw`, `earth_sw_cloud_optics` | 293.6 | 221.3 | 72.3 | 255.2 | 180.7 | 74.5 |
+  | `earth_low_res_sw`, `earth_default_cloud_optics` | 287.3 | 233.3 | 54.0 | 247.1 | 191.3 | 55.8 |
+
+  Global-mean heating is within 0.1 K/day of RRTMG at every level (`earth_low_res_sw`: 5 K/day too little at 2.5 hPa). With every cloudy layer overcast, `earth_sw` is within 0.4 W m⁻² at the top and the surface, so most of the 1.7–1.8 left with partial cloud is CORK's cloud-fraction scaling. Largest zonal-mean difference: 1.0 clear, 3.7 cloudy (surface).
 - [ ] **Stop: report to Joy.**
 
 ## Not in this plan
