@@ -7,9 +7,9 @@
 Reads ``data/cloud/scatter_{drop,ice}_{sw,lw}_type{5,8}``, divides the volume
 coefficients by the condensate mass (volume fraction times density) and
 averages them over the bands of the given CORK k tables (by default the
-shipped ``earth_low_res_sw`` and ``earth_low_res_lw``). Writes
+shipped ``earth_low_res_sw`` and ``earth_lw``). Writes
 ``<out>/<name>.{nc,npz}``; the defaults rebuild
-``climt/_data/cork/cloud_optics/earth_cloud_optics.{nc,npz}``. A cloud optics
+``climt/_data/cork/cloud_optics/earth_default_cloud_optics.{nc,npz}``. A cloud optics
 file is only usable with radiation whose k table has the same band edges.
 
 Shortwave weight: CORK's solar spectrum (``stellar_spectra/sun.npz``).
@@ -173,7 +173,7 @@ def size_table(blocks, phase, limits, region, temperature=PLANCK_TEMPERATURE):
 
 
 def earth_band_limits(shortwave_table="earth_low_res_sw",
-                      longwave_table="earth_low_res_lw"):
+                      longwave_table="earth_lw"):
     return {
         "shortwave": load_k_table(
             shortwave_table)["band_wavenumber_limits"],
@@ -190,7 +190,7 @@ def read_all(socrates_dir):
 
 def build_table(socrates_dir, temperature=PLANCK_TEMPERATURE,
                 shortwave_table="earth_low_res_sw",
-                longwave_table="earth_low_res_lw"):
+                longwave_table="earth_lw"):
     """Return (variables, attributes); variables maps name to (dims, array)."""
     limits = earth_band_limits(shortwave_table, longwave_table)
     blocks = read_all(socrates_dir)
@@ -227,7 +227,7 @@ def build_table(socrates_dir, temperature=PLANCK_TEMPERATURE,
     return variables, attributes
 
 
-def write_table(variables, attributes, directory, name="earth_cloud_optics"):
+def write_table(variables, attributes, directory, name="earth_default_cloud_optics"):
     from scipy.io import netcdf_file
 
     stem = os.path.join(directory, name)
@@ -248,11 +248,11 @@ if __name__ == "__main__":
 
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("socrates_dir")
-    parser.add_argument("--longwave-table", default="earth_low_res_lw",
+    parser.add_argument("--longwave-table", default="earth_lw",
                         help="k table (name or path) whose LW bands to use")
     parser.add_argument("--shortwave-table", default="earth_low_res_sw",
                         help="k table (name or path) whose SW bands to use")
-    parser.add_argument("--name", default="earth_cloud_optics",
+    parser.add_argument("--name", default="earth_default_cloud_optics",
                         help="file stem of the output")
     parser.add_argument("--out", default=os.path.join(
         os.path.dirname(os.path.abspath(__file__)), "..", "..",

@@ -10,12 +10,18 @@ Unreleased
   licence, shipped with the table), with a JAX path. Built by
   ``scripts/cork_cloud_optics/build_table.py`` (``docs/user-guide/cork_clouds.qmd``).
   ``table=`` picks the file for the radiation's longwave bands:
-  ``earth_default_cloud_optics`` (the default) for ``earth_lw``,
-  ``earth_high_res_cloud_optics`` for ``earth_high_res_lw``, ``earth_cloud_optics``
-  for ``earth_low_res_lw``;
+  ``earth_default_cloud_optics`` (the default) for ``earth_lw``
+  and ``earth_low_res_lw``, ``earth_high_res_cloud_optics`` for ``earth_high_res_lw``;
   ``build_table.py --longwave-table`` builds one for any k table. ``CorkLongwaveRadiation``
   reports its band edges (``longwave_band_{lower,upper}_wavenumber``), and
   ``CorkCloudOptics`` raises if they are not its table's.
+* **Changed** — ``earth_low_res_lw`` is a new table: ``earth_lw`` without O3, CH4 and
+  N2O (H2O and CO2 at runtime amounts, 14 bands x 3 g-points, ln-k interpolation). The
+  old one (14 x 8) interpolated k linearly in T and ln p, which overestimates k between
+  nodes; its OLR was up to 5.2 W m-2 too low. The new one is within 0.7 W m-2 of
+  line-by-line on clear skies and about 1.5 times faster. Results that name
+  ``earth_low_res_lw``, the AMIP drivers among them, move. ``earth_cloud_optics`` is
+  removed: ``earth_default_cloud_optics`` has these bands.
 * **New Earth CORK longwave tables, and a default** —
   ``CorkLongwaveRadiation(optics="correlated_k")`` without ``table=`` now uses
   ``earth_lw`` (14 bands x 3 g-points, 1.3 MB); before, a table had to be named.

@@ -111,12 +111,19 @@ State when paused, 23 Dec 2026:
 
 ## Joy's decisions and state, 23 Dec 2026 (supersedes the pause note where they differ)
 
+- **No docs work or docs tests until the climt v1 release** (Joy). `tests/test_modelling_tour.py` and
+  `tests/test_spectrum_table.py` are skipped; the tour pages still quote the old `earth_low_res_lw`.
+- `earth_low_res_lw` is now the H₂O + CO₂ table (14 × 3); `earth_hifi_lw.toml` is kept as a
+  recipe with no shipped table (`name = "earth_hifi_lw"`). Giri told in climt-paper-tasks#46.
+  Full suite: only the four known failures, the wheel build, and linepyline's missing
+  `numba_stats` in climt-dev.
+
 - **`earth_high_res_lw` is downloaded on first use** (done). Release tag `cork-tables-v1`,
   cache `~/.cache/climt/cork`, code `climt/_core/release_files.py` (shared with SOCRATES) and
   `RELEASE_TABLES` in `optics/correlated_k.py`. **The release is not made yet**, so the
   download fails anywhere but on a machine with the file in its cache. The file is
   `spectral_build/release/earth_high_res_lw.npz`; compress it with
-  `scripts/socrates_spectral_files/package_release_assets.py` and upload the `.xz`. Ask Joy first.
+  `scripts/socrates_spectral_files/package_release_assets.py` and upload the `.xz`. Done 23 Dec 2026: https://github.com/CliMT/climt/releases/tag/cork-tables-v1 (not marked latest); a fresh download passes the checksum.
 - **Recipes moved** to `scripts/spectral/recipes/cork/{earth_lw,earth_high_res_lw}.toml` (done).
 - **Replace `earth_low_res_lw` if the new table is faster** (Joy; not done). Measured, 64 and
   2048 clear columns, 1 and 8 threads, ms per call:
@@ -130,17 +137,17 @@ State when paused, 23 Dec 2026:
 
   So the like-for-like table, `spectral_build/kfit_small/earth_lw_small42_fine.nc`, qualifies;
   `earth_lw` does not. Steps:
-  - [ ] Copy it over `earth_low_res_lw.{nc,npz}` (source attribute, sha256 in MANIFEST); move
+  - [x] Copy it over `earth_low_res_lw.{nc,npz}` (source attribute, sha256 in MANIFEST); move
     `kfit_recipes/earth_lw_small42_fine.toml` to `recipes/cork/earth_low_res_lw.toml`. Keep
     `earth_hifi_lw.toml`: `test_cork_front_end.py` compares it with the old driver and
     `generate_tour_spectrum_table.py` reads it.
-  - [ ] Its bands are `earth_lw`'s, so `earth_default_cloud_optics` fits both: remove
+  - [x] Its bands are `earth_lw`'s, so `earth_default_cloud_optics` fits both: remove
     `earth_cloud_optics` and its uses. `examples/amip/run.py` on develop then needs no `table=`.
-  - [ ] `tests/test_spectrum_table.py` needs the tour's 56-band spectrum table to refine
+  - [ ] (after v1) `tests/test_spectrum_table.py` needs the tour's 56-band spectrum table to refine
     `earth_low_res_lw`'s bands: rebuild it for the new edges.
-  - [ ] Rerun `scripts/generate_tour_equilibria.py` (dry, moist, moist 2xCO2) and correct the
+  - [ ] (after v1) Rerun `scripts/generate_tour_equilibria.py` (dry, moist, moist 2xCO2) and correct the
     numbers on the tour pages. 15 tour tests already fail on 023a97c7: the pages were not
     regenerated when the table was rebuilt (67882520).
-  - [ ] Tell Giri: AMIP longwave results move (the old table's OLR is up to 5.2 W m-2 too low).
+  - [x] Tell Giri: AMIP longwave results move (the old table's OLR is up to 5.2 W m-2 too low).
 - Wheel tests need the `build` package, which climt-dev lacks. With it, 3 pass and
   `test_wheel_metadata` fails on `cython` in the `dev` extra of `pyproject.toml`, not changed here.

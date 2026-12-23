@@ -16,6 +16,9 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+
+pytestmark = pytest.mark.skip(
+    reason="docs tests are off until the climt v1 release (Joy, 23 Dec 2026): the tour pages are not regenerated for the new earth_low_res_lw until then")
 import sympl
 
 import climt

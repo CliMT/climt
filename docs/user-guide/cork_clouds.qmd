@@ -23,9 +23,8 @@ The cloud optics are band averages, so they belong to one set of longwave bands.
 
 | k table | `CorkCloudOptics(table=...)` |
 |---|---|
-| `earth_lw` (the default; 14 bands × 3 g-points) | `"earth_default_cloud_optics"` (the default) |
+| `earth_lw` (the default; 14 bands × 3 g-points) or `earth_low_res_lw` (the same bands, H₂O and CO₂ only) | `"earth_default_cloud_optics"` (the default) |
 | `earth_high_res_lw` (18 bands × 8 g-points) | `"earth_high_res_cloud_optics"` |
-| `earth_low_res_lw` (the older 14 bands × 8 g-points, H₂O and CO₂ only) | `"earth_cloud_optics"` |
 | any other | a `.npz` or `.nc` path written by `build_table.py --longwave-table <table>` |
 
 `CorkLongwaveRadiation` reports its band edges (`longwave_band_lower_wavenumber` and

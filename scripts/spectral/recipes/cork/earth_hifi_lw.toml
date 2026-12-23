@@ -12,7 +12,7 @@
 # how the shipped, linepyline-built table was made; the table changes when rebuilt.
 format = "cork"
 kind = "lw"                             # --kind lw
-name = "earth_low_res_lw"               # --output climt/_data/cork/correlated_k/earth_low_res_lw.nc
+name = "earth_hifi_lw"                  # built earth_low_res_lw until 23 Dec 2026; no shipped table now (the tour spectrum table and the old-driver test read it)
 description = "Earth LW, 14 bands, 8 g-points; runtime H2O and CO2 axes; MT_CKD H2O continuum band-grey (shared line-by-line engine)"
 notes = [
   "H2O grid: decades plus half-decades over 10^-3.5..10^-1.5 (Joy, 2026-12-14, SOCRATES Phase 3); k is interpolated geometrically in log X.",

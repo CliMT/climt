@@ -78,9 +78,9 @@ class CorkCloudOptics(DiagnosticComponent):
     longwave).
 
     The table must have the bands of the radiation's k tables:
-    ``earth_default_cloud_optics`` (the default) has those of ``earth_lw``,
-    ``earth_high_res_cloud_optics`` those of ``earth_high_res_lw`` and
-    ``earth_cloud_optics`` those of ``earth_low_res_lw``, all with the
+    ``earth_default_cloud_optics`` (the default) has those of ``earth_lw``
+    and ``earth_low_res_lw``, ``earth_high_res_cloud_optics`` those of
+    ``earth_high_res_lw``, both with the
     shortwave bands of ``earth_low_res_sw``. ``CorkLongwaveRadiation``
     reports its band edges (``longwave_band_{lower,upper}_wavenumber``;
     ``get_default_state`` fills them too), and this component raises
@@ -142,9 +142,9 @@ class CorkCloudOptics(DiagnosticComponent):
                 the same default as ``CorkLongwaveRadiation``; a non-default
                 value must be passed to both.
             table: the cloud optics table, a shipped name
-                (``"earth_default_cloud_optics"`` for ``earth_lw``,
-                ``"earth_high_res_cloud_optics"`` for ``earth_high_res_lw``,
-                ``"earth_cloud_optics"`` for ``earth_low_res_lw``) or a path
+                (``"earth_default_cloud_optics"`` for ``earth_lw`` and
+                ``earth_low_res_lw``, ``"earth_high_res_cloud_optics"`` for
+                ``earth_high_res_lw``) or a path
                 to a ``.npz`` or ``.nc`` file. It must have the bands of the radiation's k tables.
         """
         if overlap != "scaled":
