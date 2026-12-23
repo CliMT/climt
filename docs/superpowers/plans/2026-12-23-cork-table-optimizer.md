@@ -487,6 +487,68 @@ def test_command_on_the_synthetic_recipe_with_a_three_gas_and_a_one_gas_mixture(
 - [ ] **Step 2: Run, fail. Step 3: Implement.** If the table session's additive-gas keys are not merged, raise `NotImplementedError` naming the gas when writing such a recipe, and still write `front.csv`.
 - [ ] **Step 4: Run `tests/spectral`; all pass. Step 5: Commit** `feat(spectral): optimize command`.
 
+### Added 23 Dec 2026: separate gases, mixed and written as CORK does (done)
+
+CORK combines O₃, CH₄ and N₂O with the main gases by random overlap. The error table, the recipes and the cost model follow it (section "Gases").
+
+### Added 23 Dec 2026: overcast clouds in the score
+
+**Why.** Overcast clouds change which layout is best, and a clear-sky score cannot see it. CORK gives a cloud one
+band-mean optical depth at every g-point; the error depends on how the band's gas and cloud absorption vary together.
+
+**Files:** modify `scripts/spectral/optimize/{settings,profiles,intervals,cells,objective,run,report,recipes}.py` as
+needed, their tests, `scripts/spectral/README.md`, `docs/radiative-transfer/table-generation.qmd`, `HISTORY.rst`, and
+the plan's "Accuracy" section.
+
+**Requirements**
+1. `[[optimize.clouds]]` entries: `name`, and `layers = [{spectrum = "file.npz", p_top_Pa, p_bottom_Pa,
+   water_path_kg_m2}, ...]`. Overcast only: no fraction key. Default: none, and then every result is bit-identical to
+   before. The optimizer names no cloud, phase or data source; the spectrum file holds wavenumber and mass absorption
+   coefficient (m2 kg-1), plus whatever the band average needs. A cloud that covers no layer of a column is an error
+   naming both.
+2. Each cloud adds one state: the base gas amounts plus the cloud. The water path is spread over the layers between
+   the two pressures by mass, as in `scripts/experiments/spectral/kfit_clouds.py`.
+   Line-by-line: the spectral optical depth is added at each wavenumber. Correlated-k: the band mean is added to every
+   g-point after the gases are mixed, as the runtime does.
+3. The band mean is the one CorkCloudOptics would hold: reuse `band_average` of `scripts/cork_cloud_optics/build_table.py`
+   (its weighting included); no second implementation. If it must move to be importable, move it and leave
+   `build_table.py` calling it, with its tables unchanged.
+4. Score: a sixth group `clouds`: for each cloud, the error of (cloudy minus base) net flux at the top and at the
+   surface, over a new tolerance `cloud_effect_W_m2`, default 1.0, settable in `[optimize.tolerances]` like the others.
+   The clear-sky groups keep their definition; clouds never enter the forcing group.
+5. Everything downstream follows: cancellation charge, candidate edges, held-out scores, front.csv (a column for the
+   group), front.md, figure. A cloud state does not decide which gases are stored in a band.
+6. A reference scheme lists its states by name. A scheme without the cloud states is still accepted: its cloud group
+   is blank and its mean is over the groups it has, compared with layouts over the same groups. Say so in front.md.
+7. `scripts/experiments/spectral/optimizer_cloud_spectra.py` writes the spectra and the three overcast cases of
+   `kfit_clouds.py` (low liquid, thin cirrus, deep overcast) from SOCRATES 25.11's data, reusing its readers. Do not
+   edit `kfit_screen.py`. Files go to `spectral_build/`, not into git.
+8. Report the added time and memory per real column with three clouds.
+
+**Tests (first, see them fail):** no clouds gives bit-identical errors and scores; a cloud grey in wavenumber over a
+grey gas has zero error; a cloudy interval error equals a direct two-stream calculation; additivity over bands holds;
+the tolerance scales the group linearly; a scheme without cloud states; a cloud outside the column. On one real column,
+the cloud effect errors of one layout agree with `kfit_clouds.py screen` (explain any difference, such as gases).
+
+### Added 23 Dec 2026: separate gases in tables without a water axis
+
+**Why.** Titan's CH4 varies at runtime and its table has no H2O axis. The runtime and builder refuse that today.
+
+**Requirements**
+1. `cork.minor_gases` works in a recipe without `h2o_vmr_grid`, in the builder and in the numpy, numba and JAX paths of
+   `CorkLongwaveRadiation`, for tables with a pre-mixed background. The background gas may absorb nothing (its k is
+   zero or CIA only): the result is then finite and equals the separate gas alone.
+2. The gases stay O3, CH4 and N2O unless Titan needs another; the list has one home.
+3. The mass of a separate gas uses the planet's dry-air molar mass, not Earth's, wherever the component can know it.
+   Check `minor_gases.mass_ratio` (it uses MOLAR_MASS_DRY_AIR) and how CORK treats H2O and CO2 off Earth; follow that
+   way. Earth results stay bit-identical.
+4. The optimizer writes recipes for such layouts (it refuses them now) and predicts their flux.
+5. A recipe or table with H2O axes behaves exactly as before.
+
+**Tests first:** built table through the component against the optimizer's prediction on grid nodes, no H2O in the state;
+numpy = numba = JAX to 1e-12; the state does not ask for humidity it does not use; a non-Earth molar mass; the old
+refusals that remain (which, and why). Full suite at the end (`--ignore=tests/test_hd209458b_reproduction.py`).
+
 ### Task 8: Grid thinning
 
 **Files:** Create `scripts/spectral/optimize/thin_grid.py`, `tests/spectral/optimize/test_thin_grid.py`. Modify `scripts/spectral/__main__.py`.
@@ -549,13 +611,14 @@ Starts when the table session has shortwave cross-sections and a finer solar spe
 ## Decisions for Joy
 
 1. **Approve the design,** in particular one accuracy number (the mean of five error-to-tolerance ratios) with the groups listed beside it.
-2. **Benchmarks: decided 23 Dec 2026.** Line-by-line on every planet, and RRTMG as well on Earth. Still open: whether the tolerance values above (1 W m⁻²; 0.1 W m⁻² or 3 %; 0.1 K/day) are the right yardstick.
-3. **g-points per band** stays a separate, later decision (Task 11), taken on 12 held-out columns.
+2. **Benchmarks: decided 23 Dec 2026.** Line-by-line on every planet, and RRTMG as well on Earth. Tolerances accepted 23 Dec 2026; they stay settable in `[optimize.tolerances]` for a more comprehensive search later.
+3. **Overcast clouds and Titan: decided 23 Dec 2026.** Three overcast cases enter the score. CORK is extended so that separate gases work without a water axis.
+4. **g-points per band** stays a separate, later decision (Task 11), taken on 12 held-out columns.
 
 ## Not in this plan
 
 - Runtime axes for gases other than H₂O and CO₂, and a humidity axis for an additive gas.
-- Separate gases in a table without an H₂O axis, or other than O₃, CH₄ and N₂O (needs the runtime and the builder).
+- Separate gases other than O₃, CH₄ and N₂O (needs the runtime and the builder).
 - Storing ln k in tables; a vectorised numpy path for the browser.
 - Fitting k to layer transmission instead of reading the sorted k (the prototype's `t` rule gained about 1 score unit at 10 bands, but depends on the layer's path).
 - Replacing shipped tables.
