@@ -21,6 +21,11 @@
     drop_gas_below_W_m2 = 0.02           # leave a gas out of a band below this flux change
     reference_scheme = "rrtmg.npz"       # another scheme's fluxes, for the report
 
+H2O that varies at runtime needs an axis if the recipe includes its MT_CKD
+continuum: the self continuum grows as the square of the amount, which an
+additive gas, one k per kg, cannot follow. Axis sets without H2O are then not
+offered. The optimizer is longwave only for now.
+
 The runtime gases are those with a ``[lines.GAS]`` table that are not in
 ``cork.composition``. Relative paths resolve against the recipe's directory.
 """
@@ -95,9 +100,11 @@ def _profiles(o: dict, base: str) -> tuple[list[Path], list[Path]]:
     return search[0], held_out[0]
 
 
-def _axis_sets(o: dict, gases: tuple[str, ...]) -> list[tuple[str, ...]]:
+def _axis_sets(o: dict, gases: tuple[str, ...], mtckd: bool) -> list[tuple[str, ...]]:
+    water_axis = mtckd and "H2O" in gases
     if "axis_sets" not in o:
-        return [s for s in SUPPORTED_AXIS_SETS if set(s) <= set(gases)]
+        return [s for s in SUPPORTED_AXIS_SETS
+                if set(s) <= set(gases) and ("H2O" in s or not water_axis)]
     where = "optimize.axis_sets"
     out = []
     for v in _list(o["axis_sets"], where):
@@ -110,6 +117,10 @@ def _axis_sets(o: dict, gases: tuple[str, ...]) -> list[tuple[str, ...]]:
             if g not in gases:
                 raise ValueError(f"{where}: {g} is not a runtime gas of this recipe "
                                  f"(runtime gases: {', '.join(gases) or 'none'})")
+        if water_axis and "H2O" not in s:
+            raise ValueError(f"{where}: {list(s)} has no H2O, whose MT_CKD continuum this recipe "
+                             "includes. The self continuum grows as the square of the amount, so "
+                             "one k per kg of H2O cannot follow it")
         if s in out:
             raise ValueError(f"{where} lists {list(s)} twice")
         out.append(s)
@@ -209,6 +220,9 @@ class OptimizeSettings:
         o = recipe.raw.get("optimize")
         if o is None:
             raise ValueError(f"recipe {recipe.path} has no [optimize] section")
+        if recipe.kind == "sw":
+            raise NotImplementedError(f"recipe {recipe.path}: the optimizer is longwave only "
+                                      "for now")
         check_keys(o, OPTIMIZE_KEYS, "optimize")
         base = os.path.dirname(recipe.path)
         gases = tuple(g for g in recipe.lines if g not in recipe.composition)
@@ -221,7 +235,8 @@ class OptimizeSettings:
         scheme = o.get("reference_scheme")
         return cls(
             profiles_search=search, profiles_held_out=held_out, runtime_gases=gases,
-            axis_sets=_axis_sets(o, gases), perturbations=_perturbations(o, gases),
+            axis_sets=_axis_sets(o, gases, recipe.include_mtckd_continuum),
+            perturbations=_perturbations(o, gases),
             quadratures=_quadratures(o), candidate_edges_cm1=candidates, fixed_edges_cm1=fixed,
             n_cells=_count(o.get("n_cells", 60), "optimize.n_cells"),
             max_gpoints=_count(o.get("max_gpoints", 160), "optimize.max_gpoints"),

@@ -25,9 +25,8 @@ where ``main`` is the sorted sum of the axis gases and the background. The H2O
 continuum goes in as its band mean when the recipe decouples it, and otherwise
 into the sorted sum that holds the H2O lines. It belongs to H2O: where H2O is an
 additive gas that a band does not store, the continuum is left out too. It is
-computed at each state's own H2O amount, also when H2O is an additive gas,
-although a table with one k per kg of an additive gas cannot follow its
-quadratic self part.
+computed at each state's own H2O amount, which one k per kg of an additive gas
+cannot follow, so the settings do not offer additive H2O with its continuum.
 
 An additive gas is stored in an interval if removing it changes the
 line-by-line net flux of that interval by more than ``drop_gas_below_W_m2`` at
@@ -55,10 +54,16 @@ Layout = tuple[tuple[int, int, int], ...]       # (first cell, end cell, quadrat
 
 @dataclass
 class IntervalTable:
-    """Entry [i, j] is the band made of cells i to j - 1."""
+    """Entry [i, j] is the band made of cells i to j - 1.
+
+    Interfaces run from the top of the atmosphere down. Columns may differ in
+    their number of layers: the last axis of ``error`` and ``lbl`` has the size
+    of the longest column, and a shorter one is NaN after its surface. Take
+    ``[..., :profile.p_int.size]`` of a column before using it.
+    """
     edges_cm1: np.ndarray   # (n + 1,)
     error: np.ndarray       # W m-2, (n, n + 1, quadrature, column, state, interface); NaN if j <= i
-    lbl: np.ndarray         # line-by-line net flux, W m-2, (column, state, interface)
+    lbl: np.ndarray         # line-by-line net flux, W m-2, (column, state, interface); NaN as above
     stored: np.ndarray      # (n, n + 1, additive gas): is the gas in the band's k?
     states: list[str]       # labels of profiles.gas_states
 
@@ -292,9 +297,6 @@ def _check(profiles, absorptions, jobs) -> None:
     for p, a in zip(profiles, absorptions):
         if not (np.array_equal(p.T_mid, a.T) and np.array_equal(p.p_mid, a.p)):
             raise ValueError(f"profile {p.name}: its absorption is that of another column")
-        if p.p_mid.size != profiles[0].p_mid.size:
-            raise ValueError(f"profile {p.name} has {p.p_mid.size} layers and {profiles[0].name} "
-                             f"has {profiles[0].p_mid.size}: one table needs the same number")
         if not np.array_equal(a.nu, absorptions[0].nu):
             raise ValueError(f"profile {p.name}: its absorption is on another wavenumber grid")
 
@@ -331,15 +333,16 @@ def interval_errors(profiles, absorptions, settings, axis_set, edges_cm1, jobs,
         else:
             has = np.array(stored, dtype=bool)
         states = list(gas_states(settings))
-        error = np.full((n, n + 1, len(settings.quadratures), len(profiles), len(states),
-                         profiles[0].p_mid.size + 1), np.nan)
+        size = max(p.p_int.size for p in profiles)
+        lbl = np.full((len(profiles), len(states), size), np.nan)
+        error = np.full((n, n + 1, len(settings.quadratures)) + lbl.shape, np.nan)
         columns = imap(_errors_job, ((r, a, settings, axis_set, starts, has)
                                      for r, a in zip(fluxes, absorptions)))
         for c, e in enumerate(columns):
-            error[first, end, :, c] = e
-        return IntervalTable(edges_cm1=edges_cm1, error=error,
-                             lbl=np.array([r.lbl.sum(-1) for r in fluxes]), stored=has,
-                             states=states)
+            own = e.shape[-1]           # interfaces of this column
+            error[:, :, :, c, :, :own][first, end] = e
+            lbl[c, :, :own] = fluxes[c].lbl.sum(-1)
+        return IntervalTable(edges_cm1=edges_cm1, error=error, lbl=lbl, stored=has, states=states)
 
     jobs = min(jobs, len(profiles))
     if jobs == 1:
@@ -349,5 +352,6 @@ def interval_errors(profiles, absorptions, settings, axis_set, edges_cm1, jobs,
 
 
 def layout_error(table: IntervalTable, layout: Layout) -> np.ndarray:
-    """Net-flux error of a layout, W m-2, (column, state, interface)."""
+    """Net-flux error of a layout, W m-2, (column, state, interface), NaN after the
+    surface of a column shorter than the longest."""
     return sum(table.error[i, j, q] for i, j, q in layout)

@@ -73,7 +73,7 @@ A gas has one of three roles:
 
 **How a gas gets its role.**
 1. A gas in `cork.composition` is background. The recipe's author decides that, because AGENTS.md treats gas amounts as state quantities. The optimizer never bakes in a gas by itself.
-2. Every other gas is a runtime gas. The table format supports only the axis sets {}, {H₂O} and {H₂O, CO₂}. The optimizer runs once per axis set the recipe's gases allow, with the remaining runtime gases additive. That is at most three runs, however many gases there are.
+2. Every other gas is a runtime gas. The table format supports only the axis sets {}, {H₂O} and {H₂O, CO₂}. The optimizer runs once per axis set the recipe's gases allow, with the remaining runtime gases additive. If water vapour varies at runtime and the recipe includes its MT_CKD continuum, water must be an axis, so {} is left out: the self continuum grows as the square of the amount, and an additive gas, with one k per kg, cannot follow that. That is at most two runs with such water and one without water, however many gases there are; only water without its continuum allows all three.
 3. `[optimize] axis_sets` can restrict them.
 
 **Overlap within a band.** Tested on four columns. An additive gas is added at the same g.

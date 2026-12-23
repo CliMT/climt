@@ -327,6 +327,30 @@ def test_same_table_on_one_and_two_processes():
     assert not np.array_equal(one.lbl[0], one.lbl[1])
 
 
+@pytest.mark.parametrize("jobs", [1, 2])
+def test_columns_of_different_size(jobs):
+    p = make_profile()
+    short = dataclasses.replace(p, name="b", p_mid=p.p_mid[1:], p_int=P_INT[1:], T_mid=p.T_mid[1:])
+    ab, ab_short = make_absorption(p), make_absorption(short, seed=5)
+    s = make_settings(drop=1.0)
+    for order in ([(p, ab), (short, ab_short)], [(short, ab_short), (p, ab)]):
+        both = interval_errors([x for x, _ in order], [a for _, a in order], s, ("H2O",), EDGES, jobs)
+        assert both.error.shape == (N, N + 1, 3, 2, 7, 5) and both.lbl.shape == (2, 7, 5)
+        for c, (x, a) in enumerate(order):
+            alone = interval_errors([x], [a], s, ("H2O",), EDGES, 1, stored=both.stored)
+            size = x.p_int.size
+            total = layout_error(both, LAYOUT5)
+            np.testing.assert_array_equal(both.error[:, :, :, c, :, :size], alone.error[:, :, :, 0])
+            np.testing.assert_array_equal(both.lbl[c, :, :size], alone.lbl[0])
+            np.testing.assert_array_equal(total[c, :, :size], layout_error(alone, LAYOUT5)[0])
+            assert np.all(np.isfinite(total[c, :, :size]))
+            for padded in (both.error[:, :, :, c], both.lbl[c], total[c]):
+                assert np.all(np.isnan(padded[..., size:]))
+        first = interval_errors([p], [ab], s, ("H2O",), EDGES, 1)
+        second = interval_errors([short], [ab_short], s, ("H2O",), EDGES, 1)
+        np.testing.assert_array_equal(both.stored, first.stored | second.stored)
+
+
 def test_columns_that_do_not_fit_together_are_errors():
     p, s = make_profile(), make_settings()
     ab = make_absorption(p)
@@ -338,11 +362,6 @@ def test_columns_that_do_not_fit_together_are_errors():
         interval_errors([p], [ab, ab], s, (), EDGES, 1)
     with pytest.raises(ValueError, match="b.*absorption"):
         interval_errors([p, make_profile("b", 1.0)], [ab, ab], s, (), EDGES, 1)
-    short = Profile(name="b", p_mid=p.p_mid[1:], p_int=P_INT[1:], T_mid=p.T_mid[1:],
-                    T_surface=290.0, vmr={}, gravity=9.8, heat_capacity=1004.0,
-                    zenith_angle=None, surface_albedo=None)
-    with pytest.raises(ValueError, match="b has 3 layers.*a has 4"):
-        interval_errors([p, short], [ab, make_absorption(short)], s, (), EDGES, 1)
     other = dataclasses.replace(ab, nu=NU + 1e-3)
     with pytest.raises(ValueError, match="wavenumber"):
         interval_errors([p, p], [ab, other], s, (), EDGES, 1)

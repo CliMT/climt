@@ -1,3 +1,5 @@
+import dataclasses
+
 import numpy as np
 import pytest
 
@@ -10,7 +12,31 @@ from tests.spectral.optimize.conftest import EARTH5, TITAN, recipe_from
 def test_roles_come_from_the_recipe(earth5_recipe):
     s = OptimizeSettings.from_recipe(earth5_recipe)
     assert s.runtime_gases == ("H2O", "CO2", "O3", "CH4", "N2O")
+    assert s.axis_sets == [("H2O",), ("H2O", "CO2")]
+
+
+def test_water_with_its_continuum_needs_an_axis(tmp_path):
+    asked = EARTH5 + 'axis_sets = [["H2O"], []]\n'
+    with pytest.raises(ValueError, match=r"axis_sets: \[\].*square of the amount"):
+        OptimizeSettings.from_recipe(recipe_from(tmp_path, asked))
+    off = "[cork]\ninclude_mtckd_continuum = false\n"
+    s = OptimizeSettings.from_recipe(recipe_from(tmp_path, EARTH5.replace("[cork]\n", off)))
     assert s.axis_sets == [(), ("H2O",), ("H2O", "CO2")]
+    s = OptimizeSettings.from_recipe(recipe_from(tmp_path, asked.replace("[cork]\n", off)))
+    assert s.axis_sets == [("H2O",), ()]
+
+
+def test_water_at_a_fixed_amount_needs_no_axis(tmp_path):
+    text = TITAN.replace("composition = {}", "composition = {H2O = 0.01}").replace(
+        "[lines.CH4]", "[lines.H2O]\ncutoff_cm1 = 25.0\n[lines.CH4]")
+    recipe = recipe_from(tmp_path, text)
+    assert recipe.include_mtckd_continuum
+    assert OptimizeSettings.from_recipe(recipe).axis_sets == [()]
+
+
+def test_shortwave_is_not_implemented(earth5_recipe):
+    with pytest.raises(NotImplementedError, match="longwave only"):
+        OptimizeSettings.from_recipe(dataclasses.replace(earth5_recipe, kind="sw"))
 
 
 def test_no_water_no_axis(titan_recipe):
