@@ -84,6 +84,20 @@ The boundary layer is `StableBoundaryLayer`, as in the JAX AMIP
 (`huang_4yr` and the `qcl_val` tuning among them) used `SimpleBoundaryLayer` mixing
 temperature, so they are not a like-for-like reference for newer ones.
 
+**The change removes most of the marine low cloud**, so `qcl_val` alone can no longer be
+tuned to CERES. Two runs from the last state of `huang_4yr` (`qcl_val` 0.070, day 5, sea
+within 45° of the equator) differ only in the boundary layer:
+
+| | `SimpleBoundaryLayer`, temperature | `StableBoundaryLayer` |
+|---|---|---|
+| relative humidity at the lowest level | 0.93 | 0.75 |
+| low cloud amount | 0.66 | 0.14 |
+| net cloud radiative effect (W m⁻²; CERES annual mean −20.9) | −30 | −4 |
+
+The old scheme kept a cold, moist layer against the sea, and `SimCloud` filled its lowest
+levels with cloud. The new one mixes the lowest kilometre to a uniform potential temperature,
+and `SimCloud`'s critical humidity is then not reached.
+
 ### Surfaces in `amip_runs.py`
 
 One `CoupledSurface`, made by `build_surface`, owns every surface model. It is

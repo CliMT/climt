@@ -893,8 +893,9 @@ def fields_from_old_coupling(state, surface):
 
 
 def add_roughness_length(state):
-    """Give a start state saved before StableBoundaryLayer (23 December 2026) the roughness
-    length it reads: climt's default, as in a fresh start. Returns whether it was missing."""
+    """Give a start state saved by older code (before 22 December 2026) the roughness length
+    the boundary layer reads: climt's default, as in a fresh start. Returns whether it was
+    missing."""
     name = 'surface_roughness_length'
     if name in state:
         return False
@@ -1356,7 +1357,7 @@ def run(days, nx, ny, radiation='rrtmg', condensation=None, topography='real', r
         if start_from:
             print(f"Starting from {start_from} ({state['time']}) at day 0", flush=True)
             if add_roughness_length(state):
-                print("note: the start state was saved with an older boundary layer (it has no "
+                print("note: the start state was saved by older code (it has no "
                       "surface_roughness_length; climt's default is used). Let the run adjust "
                       "before averaging", flush=True)
             if topography != 'real':

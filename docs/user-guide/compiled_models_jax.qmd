@@ -505,13 +505,14 @@ start from rest is where it matters most: the latent heat flux of day 1 rises fr
 59 W m⁻². On the winds of a spun-up run it adds about 0.2 W m⁻²
 (see [sea and land ice](sea_land_ice.qmd#what-is-implicit-at-the-skin-and-calm-air)).
 
-### Moist runs need a fixed core
+### Moist runs need `gfs_dynamical_core` 0.3.8
 
 The JAX dynamics of `gfs_dynamical_core` up to 0.3.7 step the dry temperature where the
 Fortran core steps the virtual temperature. Evaporation then warms the air by about 7 % of
 its latent heat (3.5 W m⁻² for a latent heat flux of 50 W m⁻²), and moisture does not act on
-the pressure gradient. Make no production moist run with those versions. The table above was
-made with the fix ([gfs_dynamical_core PR 24](https://github.com/CliMT/gfs_dynamical_core/pull/24)). Checkpoints of moist runs made
+the pressure gradient. Use
+[0.3.8](https://github.com/CliMT/gfs_dynamical_core/releases/tag/v0.3.8) or later for any moist
+run. The table above was made with that fix. Checkpoints of moist runs made
 with the older core hold the wrong variable and cannot be resumed.
 
 The land ice must keep thin layers (the default `--land-ice-levels 2000`, 5 cm):

@@ -31,7 +31,7 @@ The boundary layer is ``StableBoundaryLayer`` mixing dry static energy, as in
 Known issue: the JAX dynamics of gfs_dynamical_core up to 0.3.7 step the dry
 temperature where the Fortran core steps the virtual temperature. Evaporation
 then warms the air by about 7 % of its latent heat, and moisture does not act on
-the pressure gradient. Make no production moist run with those versions.
+the pressure gradient. Use 0.3.8 or later.
 """
 from __future__ import annotations
 

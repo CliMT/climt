@@ -18,7 +18,10 @@ Unreleased
   ``examples/amip/settings.py``.
 * **Changed** — ``examples/simcloud_test/amip_runs.py`` uses ``StableBoundaryLayer``, as the
   JAX AMIP does, instead of ``SimpleBoundaryLayer`` mixing temperature. Its sensible heat flux
-  falls (day 10: 10.8 to 4.2 W m^-2), and earlier runs are no like-for-like reference.
+  falls (day 10: 10.8 to 4.2 W m^-2), and earlier runs are no like-for-like reference. Marine
+  low cloud falls from 0.66 to 0.14, so ``SimCloud`` needs retuning
+  (``examples/simcloud_test/README.md``). ``--start-from`` takes states saved by older code,
+  which have no ``surface_roughness_length``.
 * **Added** — ``DataOcean`` has a JAX path (``has_jax_kernel``) for
   ``time_interpolation="mid_month"`` and ``compute_fluxes=False``, so it can be a surface of
   the JAX ``build_column_model`` and ``build_gcm``; the coupler gives such surfaces the model
