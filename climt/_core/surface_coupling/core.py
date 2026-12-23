@@ -337,7 +337,8 @@ class SurfaceCoupler(object):
             owned, xp)
         temperature = air["air_temperature"]
         values = bulk_fluxes(
-            lowest_level_wind_speed(air["northward_wind"], air["eastward_wind"], xp=xp),
+            lowest_level_wind_speed(air["northward_wind"], air["eastward_wind"], xp=xp,
+                                    minimum=bulk.minimum_wind_speed),
             air[_TEMPERATURE], temperature, humidity, air["specific_humidity"],
             lowest_level_air_density(air["air_pressure"], temperature,
                                      gas_constant=bulk.gas_constant),

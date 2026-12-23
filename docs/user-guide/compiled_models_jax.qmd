@@ -498,13 +498,20 @@ from the same start, at 95x48 with 28 levels (a check of the spin-up, not of the
 Until 23 December 2026 `amip_runs.py` used `SimpleBoundaryLayer` mixing temperature, which
 gave a sensible heat flux of 10.8 W m⁻² on the same day.
 
+Both columns were made before the two AMIPs got their minimum wind of 2 m s⁻¹ in the surface
+fluxes (`MINIMUM_WIND_SPEED` in `examples/amip/settings.py`). With it the JAX run has 5.2 W m⁻²
+of sensible and 58.9 W m⁻² of latent heat on day 10, and 297.6 W m⁻² of outgoing longwave. The
+start from rest is where it matters most: the latent heat flux of day 1 rises from 8 to
+59 W m⁻². On the winds of a spun-up run it adds about 0.2 W m⁻²
+(see [sea and land ice](sea_land_ice.qmd#what-is-implicit-at-the-skin-and-calm-air)).
+
 ### Moist runs need a fixed core
 
 The JAX dynamics of `gfs_dynamical_core` up to 0.3.7 step the dry temperature where the
 Fortran core steps the virtual temperature. Evaporation then warms the air by about 7 % of
 its latent heat (3.5 W m⁻² for a latent heat flux of 50 W m⁻²), and moisture does not act on
 the pressure gradient. Make no production moist run with those versions. The table above was
-made with the fix (branch `fix/jax-virtual-temperature`). Checkpoints of moist runs made
+made with the fix ([gfs_dynamical_core PR 24](https://github.com/CliMT/gfs_dynamical_core/pull/24)). Checkpoints of moist runs made
 with the older core hold the wrong variable and cannot be resumed.
 
 The land ice must keep thin layers (the default `--land-ice-levels 2000`, 5 cm):

@@ -5,6 +5,11 @@ History
 Unreleased
 ----------
 
+* **Added** — ``minimum_wind_speed``, the least wind the bulk heat and moisture fluxes use, in
+  ``CoupledSurface([...])`` (also compiled), ``BucketHydrology``, ``LandIceSurface``,
+  ``DataOcean`` and ``ThicknessDistributionSeaIce``. The default 0 leaves results unchanged.
+  Both Earth AMIPs use 2 m/s: in calm air a thick ice or snow layer is unstable, since the
+  emitted longwave is held between radiation calls (``docs/user-guide/sea_land_ice.qmd``).
 * **Added** — ``ConstantDrag`` has ``has_jax_kernel``, so no surface treats it as a
   special case under JAX. A subclass with its own ``array_call`` does not inherit it.
 * **Added** — ``examples/amip/run.py``: an Earth AMIP (observed SST, bucket land, land ice,

@@ -628,7 +628,9 @@ class _MultiSurface(object):
        computing its own β does not apply it twice.
     2. The turbulent fluxes of each surface on its cells: the bulk formula on
        the lowest model level (``fluxes="bulk"``), or the state's values
-       (``"state"``).
+       (``"state"``). ``minimum_wind_speed`` (m s^-1, default 0: none) is the least
+       wind the bulk formula uses; a ``fluxes="model"`` surface takes its own keyword of
+       that name.
     3. Each surface adds this call to its running sums, and steps if the
        call is on its boundary. A surface with ``interval=None`` steps every
        call, over the time since the last call or ``prime``. A surface with an
@@ -711,8 +713,10 @@ class _MultiSurface(object):
     """
 
     def __init__(self, surfaces, diagnostics=None, surface_humidity="saturation",
-                 air_response=False):
+                 air_response=False, minimum_wind_speed=0.0):
         self._air_response = bool(air_response)
+        #: m s^-1; SurfaceCoupler reads it too.
+        self._min_wind = float(minimum_wind_speed)
         if surface_humidity not in SURFACE_HUMIDITIES:
             raise ValueError("CoupledSurface: surface_humidity must be one of {}, got {!r}".format(
                 SURFACE_HUMIDITIES, surface_humidity))
@@ -1122,7 +1126,8 @@ class _MultiSurface(object):
                     air = dict(
                         wind=lowest_level_wind_speed(
                             self._lowest(state, "northward_wind", "m s^-1"),
-                            self._lowest(state, "eastward_wind", "m s^-1")),
+                            self._lowest(state, "eastward_wind", "m s^-1"),
+                            minimum=self._min_wind),
                         temperature=temperature,
                         humidity=self._lowest(state, "specific_humidity", "kg/kg"),
                         density=lowest_level_air_density(

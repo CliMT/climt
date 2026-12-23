@@ -41,6 +41,10 @@ SOIL_MOISTURE_MAX = 0.15     # m, BucketHydrology's default bucket size
 SOIL_LAYER_THICKNESS = 1.0   # m; climt's default of 50 m stores dry-season heat for weeks (notes, finding 6)
 ALBEDO_VALUES = {'sea': 0.07, 'land': 0.20, 'land_ice': 0.60}
 
+# The least wind the surface heat and moisture fluxes use, m s^-1. In calm air the ice skin
+# is unstable, since the emitted longwave is held between radiation calls (sea_land_ice.qmd).
+MINIMUM_WIND_SPEED = 2.0
+
 # The atmosphere's mass (Earth: ~985 hPa). amip_runs.py sets it as climt's
 # reference_air_pressure, at which the Fortran dycore holds the *dry* surface
 # pressure.

@@ -67,7 +67,7 @@ from amip.initial_state import set_balanced_pressure, set_gases, set_surface_alb
 from amip.settings import (ALBEDO_VALUES, CONVECTION_MIN_LAYER, DAMPED_LEVELS, DAMPING_DAYS,  # noqa: E402
                            GAS_MOLE_FRACTIONS, GAS_SOURCES, HOSKINS_FACTOR_AT_TRUNCATION,
                            INITIAL_SPECIFIC_HUMIDITY, INITIAL_SURFACE_TEMPERATURE,
-                           RADIATION_TIME_STEP, REFERENCE_SURFACE_PRESSURE,
+                           MINIMUM_WIND_SPEED, RADIATION_TIME_STEP, REFERENCE_SURFACE_PRESSURE,
                            SOIL_LAYER_THICKNESS, SOIL_MOISTURE_MAX, SOLAR_CONSTANT)
 
 
@@ -867,11 +867,13 @@ def build_surface(ocean, radiation='rrtmg'):
     """
     return CoupledSurface([
         ocean,
-        Surface(BucketHydrology(soil_moisture_max=SOIL_MOISTURE_MAX),
+        Surface(BucketHydrology(soil_moisture_max=SOIL_MOISTURE_MAX,
+                                minimum_wind_speed=MINIMUM_WIND_SPEED),
                 'land', fluxes='model'),
-        Surface(LandIceSurface(albedo_names=RRTMG_ALBEDOS if radiation == 'rrtmg' else (), implicit_fluxes=True),
+        Surface(LandIceSurface(albedo_names=RRTMG_ALBEDOS if radiation == 'rrtmg' else (), implicit_fluxes=True,
+                               minimum_wind_speed=MINIMUM_WIND_SPEED),
                 'land_ice', fluxes='model'),
-    ])
+    ], minimum_wind_speed=MINIMUM_WIND_SPEED)
 
 
 def models_with_initial_fields(surface):

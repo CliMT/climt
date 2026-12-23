@@ -154,6 +154,7 @@ class BucketHydrology(Stepper):
         deep_layer_thickness_ratio=10.0,
         deep_drainage_timescale=None,
         diagnostics=None,
+        minimum_wind_speed=0.0,
         **kwargs,
     ):
         """
@@ -185,12 +186,15 @@ class BucketHydrology(Stepper):
             the drag coefficient is read from the state (for example a
             boundary layer's). The list's outputs are used and not
             reported, so the state keeps the boundary layer's drag coefficient.
+        minimum_wind_speed:
+            The least wind (m s^-1) the bulk fluxes use. 0 (default): none.
         """
         # The bucket holds the condensible as liquid.
         require_liquid_condensible("BucketHydrology")
         if num_layers not in (1, 2):
             raise ValueError("num_layers must be 1 or 2")
         self._num_layers = num_layers
+        self._min_wind = float(minimum_wind_speed)
         self._smax = soil_moisture_max
         self._g = beta_parameter
         # The condensible's latent heat, the one the atmosphere's moisture
@@ -270,7 +274,8 @@ class BucketHydrology(Stepper):
         diagnostics = {}
 
         wind_speed = lowest_level_wind_speed(
-            state["northward_wind"][0], state["eastward_wind"][0], xp=xp
+            state["northward_wind"][0], state["eastward_wind"][0], xp=xp,
+            minimum=self._min_wind,
         )
 
         # Air density at the lowest model level from the ideal gas law, as in

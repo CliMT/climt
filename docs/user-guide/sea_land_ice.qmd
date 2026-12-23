@@ -267,16 +267,33 @@ longwave updated hourly, blows up within 3 h in calm air and within 28 h at 0.5 
 1 m s⁻¹ it swings by 70 K without growing, and from 1.5 m s⁻¹ it is steady
 (`scripts/experiments/skin_longwave_stability.py`).
 
-Models usually avoid calm air by not letting the wind in the bulk formula fall below a minimum. In
-climt only `SecondBEST` does (`minimum_wind_speed`, 1 m s⁻¹); the bulk fluxes of `CoupledSurface`,
-`BucketHydrology`, `DataOcean`, `LandIceSurface` and the sea ice use the lowest-level wind as it
-is. Three things to keep in mind:
+The usual cure is a minimum wind in the bulk formula. Every climt surface that computes its own
+fluxes takes one as `minimum_wind_speed`, in m s⁻¹: `CoupledSurface([...])` for its `"bulk"` and
+`"implicit"` surfaces, and `BucketHydrology`, `LandIceSurface` (with `implicit_fluxes=True`),
+`DataOcean` and `ThicknessDistributionSeaIce` for their own. The default is 0, no minimum
+(`SecondBEST`: 1). Give the same value to all the surfaces of a run:
+
+```python
+surface = climt.CoupledSurface([
+    climt.Surface(ocean, "sea"),
+    climt.Surface(climt.BucketHydrology(minimum_wind_speed=2.0), "land", fluxes="model"),
+    climt.Surface(climt.LandIceSurface(implicit_fluxes=True, minimum_wind_speed=2.0),
+                  "land_ice", fluxes="model"),
+], minimum_wind_speed=2.0)
+```
+
+It changes the heat and moisture fluxes only, not the wind or the stress, and what the surface
+loses is still what the air gains. Both Earth AMIPs use 2 m s⁻¹ (`examples/amip/settings.py`).
+Applied to the daily-mean winds of a four-year AMIP, that adds 0.17 W m⁻² of latent and
+0.04 W m⁻² of sensible heat to the global means.
+
+Three things to keep in mind:
 
 - A spun-up GCM is rarely calm. In the last year of a four-year AMIP at 3.75°, the daily-mean
   lowest-level wind was below 1 m s⁻¹ in 0.7 % of the land-ice cell-days, 0.5 % over sea poleward
   of 65° and 0.1 % over land; below 2 m s⁻¹ in 5 %, 4 % and 2 %. The first days from a state of
   rest are much calmer. In a single column you set the wind, so set at least 2 m s⁻¹ over snow or
-  thick ice.
+  thick ice, or pass the minimum.
 - A minimum wind helps only as far as the drag coefficient does. A stability-dependent drag, such
   as `LouisDrag`, falls in the cold, stable air over ice. With a coefficient of 0.00011 the snowy
   column above still blows up at 5 m s⁻¹.

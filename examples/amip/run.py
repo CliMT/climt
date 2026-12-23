@@ -125,15 +125,17 @@ def make_surface(sst, land_ice_levels):
     """``interval=None`` on all three: every surface is called every step."""
     return CoupledSurface([
         Surface(climt.DataOcean(sst_dataset=sst, compute_fluxes=False), "sea"),
-        Surface(climt.BucketHydrology(soil_moisture_max=settings.SOIL_MOISTURE_MAX),
+        Surface(climt.BucketHydrology(soil_moisture_max=settings.SOIL_MOISTURE_MAX,
+                                      minimum_wind_speed=settings.MINIMUM_WIND_SPEED),
                 "land", fluxes="model"),
         Surface(climt.LandIceSurface(levels=land_ice_levels,
                                      albedo=settings.ALBEDO_VALUES["land_ice"],
                                      implicit_fluxes=True,
+                                     minimum_wind_speed=settings.MINIMUM_WIND_SPEED,
                                      # the one surface albedo CORK reads
                                      albedo_names=("surface_albedo_for_direct_shortwave",)),
                 "land_ice", fluxes="model"),
-    ])
+    ], minimum_wind_speed=settings.MINIMUM_WIND_SPEED)
 
 
 def check_land_ice_height(state, land_ice):

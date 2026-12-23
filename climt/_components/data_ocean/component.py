@@ -56,8 +56,10 @@ class DataOcean(DiagnosticComponent):
 
     def __init__(self, sst_dataset, sst_variable="tos",
                  time_interpolation="mid_month", relaxation_timescale=None,
-                 compute_fluxes=False, diagnostics=None, **kwargs):
+                 compute_fluxes=False, diagnostics=None, minimum_wind_speed=0.0, **kwargs):
         self._compute_fluxes = compute_fluxes
+        # The least wind (m s^-1) the bulk fluxes of compute_fluxes=True use; 0: none.
+        self._min_wind = float(minimum_wind_speed)
         self._diagnostics = [ConstantDrag()] if diagnostics is None else list(diagnostics)
         if compute_fluxes:
             self.input_properties = dict(self.input_properties)
@@ -188,6 +190,7 @@ class DataOcean(DiagnosticComponent):
                 wind_speed=lowest_level_wind_speed(
                     np.asarray(state["northward_wind"]),
                     np.asarray(state["eastward_wind"]),
+                    minimum=self._min_wind,
                 ),
                 surface_temperature=np.reshape(surf, shape),
                 air_temperature=np.asarray(state["air_temperature"]),

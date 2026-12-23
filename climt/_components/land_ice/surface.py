@@ -82,7 +82,7 @@ class LandIceSurface(Stepper):
 
     def __init__(self, thickness=100.0, levels=2000, albedo=0.6, base_temperature=250.0,
                  area_types=('land_ice',), albedo_names=RRTMG_ALBEDOS, implicit_fluxes=False,
-                 diagnostics=None, air_response=False, **kwargs):
+                 diagnostics=None, air_response=False, minimum_wind_speed=0.0, **kwargs):
         """
         Args:
             thickness (float): ice thickness in m.
@@ -108,6 +108,10 @@ class LandIceSurface(Stepper):
                 ``air_temperature_response_to_surface_flux`` and
                 ``specific_humidity_response_to_surface_flux``, also read from the state).
                 Needs ``implicit_fluxes=True``. False: none of the three is an input.
+            minimum_wind_speed (float): used with ``implicit_fluxes=True``. The least wind
+                (m s^-1) the bulk fluxes use; 0: none. 2 m/s keeps the skin stable for any
+                layer thickness at the default drag (see "What is implicit at the skin, and
+                calm air" in the user guide).
         """
         self._thickness = thickness
         self._levels = levels
@@ -124,6 +128,10 @@ class LandIceSurface(Stepper):
             raise ValueError("LandIceSurface: air_response=True needs implicit_fluxes=True; the "
                              "response enters the flux the implicit skin solve applies")
         self._air_response = bool(air_response)
+        self._min_wind = float(minimum_wind_speed)
+        if self._min_wind and not self._implicit:
+            raise ValueError("LandIceSurface: minimum_wind_speed needs implicit_fluxes=True; "
+                             "otherwise the fluxes are the state's")
         self._ice = LandIce(maximum_snow_ice_height=10 * thickness, albedo_ice=albedo, albedo_melt=albedo,
                             implicit_surface_flux=self._implicit)
         self._saturation_params = SimCloud().params
@@ -198,7 +206,8 @@ class LandIceSurface(Stepper):
         surface_pressure = owned(state['surface_air_pressure'])
         source = list_out if list_out and DRAG_COEFFICIENT in list_out else state
         drag = owned(source[DRAG_COEFFICIENT])
-        wind = lowest_level_wind_speed(air['northward_wind'], air['eastward_wind'], xp=xp)
+        wind = lowest_level_wind_speed(air['northward_wind'], air['eastward_wind'], xp=xp,
+                                       minimum=self._min_wind)
         density = lowest_level_air_density(air['air_pressure'], air['air_temperature'],
                                            gas_constant=constants['gas_constant'])
         q_sat = saturation(skin, surface_pressure, self._saturation_params)

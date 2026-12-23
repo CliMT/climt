@@ -175,6 +175,7 @@ def _build_bulk(surface, name, owned, primed_state, lookup_spec, area_dims, area
             "heat_capacity_of_dry_air_at_constant_pressure", "J kg^-1 K^-1"),
         latent_heat=latent_heat,
         liquid_density=liquid_density,
+        minimum_wind_speed=surface._min_wind,
     )
     return bulk, reads
 
