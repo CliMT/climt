@@ -71,3 +71,21 @@ Which part of RRTMG's band treatment does this was not looked into.
 The gases add, per call on 64 columns with numba, about 5 ms to 13 (small) and 14 ms to 26 (17-band),
 after the overlap kernel was rewritten (before: 11 and 23). The machine was busy, so compare the pairs, not the
 absolute times. Without numba, one column costs 16.7 against 16.1 ms (small) and 50 against 47 (17-band).
+
+## 500-day moist RCE with the gases in both schemes (small table)
+
+SW 240 W m⁻², CO₂ 376 ppm, ozone at climt's default profile, CH₄ 1.79 ppm, N₂O 0.32 ppm.
+
+| | RRTMG T_s | CORK T_s | difference |
+|---|---|---|---|
+| gases at zero | 278.31 K | 278.81 K | +0.50 K |
+| gases on | 284.03 K | 284.26 K | **+0.23 K** |
+| warming by the gases | 5.72 K | 5.45 K | −0.27 K |
+
+- Troposphere below 280 hPa: CORK is 0.3–0.6 K warmer (0.5–0.7 without the gases).
+- Above 240 hPa CORK is 2.5–6 K warmer. Without the gases it was up to 8 K warmer at 40–200 hPa and
+  3.5 K colder at 2.4 hPa. The shortwave has no ozone heating here, so this stratosphere is far colder
+  than the real one (RRTMG 147 K at 2.4 hPa) and tests the longwave well outside its usual range.
+- Final-step OLR: 240.23 (CORK), 242.26 (RRTMG). RRTMG's is 2.3 above the 240 absorbed. Whether that is
+  a single-step fluctuation or a column not yet in balance was not checked, so 0.23 K is not
+  known to be better than 0.50 K by more than that uncertainty.
