@@ -197,37 +197,30 @@ def write_sw_table(
     k_coefficients, gpoint_weights, T_grid, log_p_grid, band_edges,
     solar_source_per_gpoint, rayleigh_coefficient,
     h2o_vmr_grid=None,
+    co2_vmr_grid=None,
     gas_names=("effective",),
     overlap_method="additive", resolution="low", source="scripts.spectral",
     minor_gases=None,
     attrs=None,
 ):
-    """Write SW k-table. ``minor_gases`` as in ``write_lw_table``."""
+    """Write SW k-table. ``co2_vmr_grid`` (k's last axis, after H2O's) and
+    ``minor_gases`` as in ``write_lw_table``."""
     _ensure_parent(out_path)
     has_x = (h2o_vmr_grid is not None)
-    if has_x:
-        ngas, nband, ngpt, nT, nP, nX = k_coefficients.shape
-    else:
-        ngas, nband, ngpt, nT, nP = k_coefficients.shape
+    has_co2 = (co2_vmr_grid is not None)
+    if has_co2 and not has_x:
+        raise ValueError("co2_vmr_grid requires an h2o_vmr axis")
+    axes = ("gas", "band", "gpoint", "temperature", "pressure")
+    axes += ("h2o_vmr",) * has_x + ("co2_vmr",) * has_co2
+    nband, ngpt, nT, nP = k_coefficients.shape[1:5]
     edges = np.asarray(band_edges)
     limits = np.column_stack([edges[:-1], edges[1:]])
 
     with netcdf_file(out_path, "w") as nc:
-        nc.createDimension("gas", ngas)
-        nc.createDimension("band", nband)
-        nc.createDimension("gpoint", ngpt)
-        nc.createDimension("temperature", nT)
-        nc.createDimension("pressure", nP)
+        for name, n in zip(axes, k_coefficients.shape, strict=True):
+            nc.createDimension(name, n)
         nc.createDimension("bounds", 2)
-        if has_x:
-            nc.createDimension("h2o_vmr", nX)
-            v = nc.createVariable("k_coefficients", "f4",
-                                  ("gas", "band", "gpoint", "temperature",
-                                   "pressure", "h2o_vmr"))
-        else:
-            v = nc.createVariable("k_coefficients", "f4",
-                                  ("gas", "band", "gpoint", "temperature",
-                                   "pressure"))
+        v = nc.createVariable("k_coefficients", "f4", axes)
         v[:] = k_coefficients.astype("f4")
 
         w = nc.createVariable("gpoint_weights", "f4", ("band", "gpoint"))
@@ -251,6 +244,9 @@ def write_sw_table(
         if has_x:
             xv = nc.createVariable("h2o_vmr_grid", "f4", ("h2o_vmr",))
             xv[:] = np.asarray(h2o_vmr_grid, dtype="f4")
+        if has_co2:
+            cv = nc.createVariable("co2_vmr_grid", "f4", ("co2_vmr",))
+            cv[:] = np.asarray(co2_vmr_grid, dtype="f4")
 
         if minor_gases is not None:
             _write_minor(nc, minor_gases, (nband, ngpt, nT, nP))

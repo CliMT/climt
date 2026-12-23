@@ -203,7 +203,7 @@ def test_jit_matches_eager(planet_name):
         ("non_premixed", "pre-mixed"),
         ("multi_gas", "single-gas"),
         ("esft", "additive"),
-        ("seven_d", "5- or 6-dimensional"),
+        ("seven_d", "co2_vmr_grid=False"),
         ("missing_h2o_grid", "H2O"),
         ("continuum", "continuum_kappa"),
     ],

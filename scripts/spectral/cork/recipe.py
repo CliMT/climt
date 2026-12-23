@@ -477,7 +477,7 @@ def _stellar_options(c, edges, minor, base):
     for k in ("lines_to_cm1", "cross_sections"):
         if k in c and not on:
             raise ValueError(f"cork.{k} needs cork.stellar_weighted_k = true")
-    for k in ("co2_vmr_grid", "decouple_continuum", "kappa_range_cm1", "kappa_split_cm1"):
+    for k in ("decouple_continuum", "kappa_range_cm1", "kappa_split_cm1"):
         if on and k in c:
             raise ValueError(f"cork.stellar_weighted_k does not take cork.{k}")
     to = c.get("lines_to_cm1")
