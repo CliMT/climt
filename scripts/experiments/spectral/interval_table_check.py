@@ -13,11 +13,17 @@ on the real columns cached by optimizer_feasibility_kappa.py.
     timing    one column (or --jobs columns in as many processes) with 60 cells, 8
               quadratures, 7 gas states and 5 gases. N2O is not cached: CH4 moved
               by 200 cm-1 takes its place, so the times are real, the errors not
+    edges     the prototype's score of the best layouts on automatic candidate edges
+              (optimize/cells.py), 26 and 60 cells, against the prototype's 26 cells:
+              two columns, H2O + CO2, one g for all bands and g per band
+    edgetime  time and memory of the automatic edges for one column (or --jobs
+              columns) with 5 gases and 7 gas states
 
     PYTHONPATH=$PWD NUMBA_NUM_THREADS=4 nice python \
         scripts/experiments/spectral/interval_table_check.py scores
 """
 import argparse
+import dataclasses
 import os
 import resource
 import sys
@@ -40,6 +46,7 @@ from scripts.spectral.optimize.settings import (DEFAULT_QUADRATURES, DEFAULT_TOL
 
 CACHE = HERE.parents[2] / "spectral_build" / "optimizer_feasibility"
 CASES = ("earth_rce", "earth_mls", "tropical", "polar")
+QUADRATURES = [(q[0], q[1:]) if isinstance(q, tuple) else (q, None) for q in DEFAULT_QUADRATURES]
 # (quadrature, score in search.log, edges)
 LAYOUTS = [
     ((4, None), 8.78, [10, 250, 350, 500, 667, 750, 1250, 1320, 1400, 2000, 3250]),
@@ -177,6 +184,81 @@ def cmd_timing(a):
               f"{resource.getrusage(who).ru_maxrss / 1e9:.2f} GB")
 
 
+def best_scores(t, totals, width):
+    """{(per band g, total): (prototype score, bands)} of the best layout of at
+    most ``total`` g-points on the interval table ``t``."""
+    import optimizer_feasibility as F
+
+    from scripts.spectral.optimize import search as R
+    v, pen = F.proto_vectors(t.error)
+    m = v.shape[-1]     # one group per component: mean_ratio times their number is sum |x|
+    rows = R._rows(m * v[:, :, :, None, :], {k: slice(k, k + 1) for k in range(m)}, pen)
+    gpoints = [n for n, _ in QUADRATURES]
+    out = {}
+    for per_band in (False, True):
+        if per_band:
+            found = R._beam(rows, gpoints, max(totals), width, (), 1)
+            found = {total: x[0] for total, x in found.items()}
+        else:
+            found = {}
+            for q, g in enumerate(gpoints):
+                one = R._Rows(rows.v[q::rows.nq], rows.penalty[q::rows.nq], rows.bounds, rows.n, 1)
+                for total, x in R._beam(one, [g], max(totals), width, (), 1).items():
+                    layout = tuple((i, j, q) for i, j, _ in x[0])
+                    if total not in found or rows.value(layout) < rows.value(found[total]):
+                        found[total] = layout
+        found = {total: R._polish(rows, x, gpoints, set(), not per_band)
+                 for total, x in found.items()}
+        for target in totals:
+            score, layout = min((F.score_layout(v, pen, x), x)
+                                for total, x in found.items() if total <= target)
+            out[per_band, target] = score, len(layout)
+    return out
+
+
+def cmd_edges(a):
+    import kfit_screen as S
+
+    from scripts.spectral.optimize.cells import candidate_edges
+    gases = ("H2O", "CO2")
+    cols = [column(c, gases)[:2] for c in S.CASES]
+    ps, abs_ = [c[0] for c in cols], [c[1] for c in cols]
+    s = settings(gases, {"H2O": (), "CO2": (2.0,)}, QUADRATURES, True)
+    sets = {"prototype 26": np.array(S.BASE, float)}
+    for n in (26, 60):
+        t0 = time.time()
+        sets[f"automatic {n}"] = candidate_edges(ps, abs_, dataclasses.replace(s, n_cells=n), gases,
+                                                 (10.0, 3250.0))
+        print(f"automatic {n} edges in {time.time() - t0:.1f} s: "
+              + " ".join(f"{e:.1f}" for e in sets[f"automatic {n}"]))
+    if a.union:
+        sets["automatic 26 + prototype"] = np.unique(
+            np.concatenate([sets["automatic 26"], sets["prototype 26"]]))
+    totals = (24, 36, 48, 60)
+    print(f"prototype score (lower is better), beam width {a.width}, at most "
+          + ", ".join(map(str, totals)) + " g-points")
+    for name, edges in sets.items():
+        t = I.interval_errors(ps, abs_, s, gases, edges, 1)
+        got = best_scores(t, totals, a.width)
+        for per_band, label in ((False, "one g     "), (True, "g per band")):
+            print(f"  {name:24s} {label} " + "  ".join(
+                f"{got[per_band, n][0]:6.3f} ({got[per_band, n][1]:2d} bands)" for n in totals))
+
+
+def cmd_edgetime(a):
+    from scripts.spectral.optimize.cells import candidate_edges
+    gases = ("H2O", "CO2", "O3", "CH4", "N2O")
+    s = settings(gases, {**{g: (2.0,) for g in gases}, "CO2": (2.0, 4.0)}, QUADRATURES, True)
+    cols = [column(CASES[k % len(CASES)], gases)[:2] for k in range(a.jobs)]
+    I.net_flux(np.ones((2, 2)), np.ones((2, 2)), np.ones(2))      # compile
+    t0 = time.time()
+    candidate_edges([c[0] for c in cols], [c[1] for c in cols], s, ("H2O", "CO2"),
+                    (10.0, 3250.0))
+    print(f"{a.jobs} column(s), {len(gas_states(s))} states, {len(gases)} gases, "
+          f"{cols[0][0].p_mid.size} layers: {time.time() - t0:.1f} s, peak memory "
+          f"{resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1e9:.2f} GB")
+
+
 def main():
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -188,6 +270,11 @@ def main():
     p.add_argument("--jobs", type=int, default=1)
     p.add_argument("--axes", default="H2O,CO2", help="comma-separated axis gases, or none")
     p.add_argument("--coupled", action="store_true", help="continuum in the sorted sum")
+    p = sub.add_parser("edges")
+    p.add_argument("--width", type=int, default=500)
+    p.add_argument("--union", action="store_true", help="also score automatic + prototype edges")
+    p = sub.add_parser("edgetime")
+    p.add_argument("--jobs", type=int, default=1, help="number of columns")
     a = ap.parse_args()
     globals()["cmd_" + a.cmd](a)
 

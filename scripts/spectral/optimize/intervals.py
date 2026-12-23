@@ -208,10 +208,12 @@ def _column(reference, absorption, settings, axis_set, starts) -> Column:
         width=np.diff(starts), nodes=np.concatenate([g for g, _ in rules]), weights=weights)
 
 
-def prepare_column(profile, absorption, settings, axis_set, edges_cm1) -> Column:
-    """Everything ``interval_error`` needs of one column cut at ``edges_cm1``."""
+def prepare_column(profile, absorption, settings, axis_set, edges_cm1, removals=True) -> Column:
+    """Everything ``interval_error`` needs of one column cut at ``edges_cm1``.
+    Without ``removals`` there is nothing for ``gas_changes``, and no
+    line-by-line run without each additive gas."""
     starts = cell_slices(absorption.nu, edges_cm1)
-    return _column(_reference(profile, absorption, settings, axis_set, starts),
+    return _column(_reference(profile, absorption, settings, axis_set, starts, removals),
                    absorption, settings, axis_set, starts)
 
 
