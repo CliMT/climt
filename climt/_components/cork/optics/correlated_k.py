@@ -16,6 +16,7 @@ _NETCDF_VARS = (
     "co2_vmr_grid",
     "band_wavenumber_limits",
     "planck_fraction",
+    "planck_temperature_grid",
     "solar_source_per_gpoint",
     "rayleigh_coefficient",
     "continuum_kappa",
@@ -155,6 +156,20 @@ def _ck_tau_additive_co2_kernel(
 
 
 K_INTERPOLATION_RULES = ("linear", "log")
+
+
+def planck_temperature_grid(table):
+    """The temperature axis of ``planck_fraction`` (K, float64).
+
+    A table may give the Planck fraction its own, finer temperature grid
+    (``planck_temperature_grid``), independent of the k nodes: the fraction is
+    interpolated linearly in T and is far from linear on coarse k nodes, while
+    ln-k needs few T nodes. Tables without it use ``temperature_grid``, as before.
+    """
+    g = table.get("planck_temperature_grid")
+    if g is None:
+        g = table["temperature_grid"]
+    return np.asarray(g, dtype=np.float64)
 
 
 def k_log_tp(table):

@@ -12,7 +12,7 @@ import numpy as np
 from jax import lax
 
 from ..common import MOLAR_MASS, MOLAR_MASS_DRY_AIR
-from ..optics.correlated_k import _CO2_INTERP_LOGK, k_log_tp
+from ..optics.correlated_k import _CO2_INTERP_LOGK, k_log_tp, planck_temperature_grid
 from ..optics.correlated_k_jax import _bracket, compute_tau_jax
 
 DIFFUSIVITY_FACTOR = 1.66
@@ -106,6 +106,7 @@ class CorkLWTable(NamedTuple):
     log_x_grid: jnp.ndarray
     log_c_grid: jnp.ndarray
     planck_frac: jnp.ndarray
+    planck_T_grid: jnp.ndarray
     gpoint_weights: jnp.ndarray
     has_cont: bool
     log_cont: jnp.ndarray
@@ -139,6 +140,7 @@ def build_cork_lw_table(table):
             log_x_grid=jnp.asarray(log_x_grid, dtype=jnp.float64),
             log_c_grid=jnp.asarray(log_c_grid, dtype=jnp.float64),
             planck_frac=jnp.asarray(table["planck_fraction"], dtype=jnp.float64),
+            planck_T_grid=jnp.asarray(planck_temperature_grid(table), dtype=jnp.float64),
             gpoint_weights=jnp.asarray(table["gpoint_weights"], dtype=jnp.float64),
             has_cont=bool(has_cont),
             log_cont=jnp.asarray(log_cont, dtype=jnp.float64),
@@ -208,7 +210,7 @@ def cork_lw_jax(T, p, p_int, T_surf, h2o, co2, emissivity, tau_cloud,
     tau = tau + jnp.transpose(tau_cloud, (2, 0, 1))[:, None, :, :]
 
     planck_src, surf_src = planck_sources_jax(
-        jtable.planck_frac, jtable.T_grid, T, T_surf, sigma)
+        jtable.planck_frac, jtable.planck_T_grid, T, T_surf, sigma)
 
     up_band, down_band, up_broad, down_broad = lw_transport_jax(
         tau, planck_src, surf_src, emissivity, jtable.gpoint_weights,

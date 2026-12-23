@@ -329,7 +329,8 @@ def write_table_from_kappa(recipe, kappa, nu, band_edges, ngpt, output_path,
         # the runtime's interpolation rule for this table (correlated_k.k_log_tp)
         attrs = {**(attrs or {}), "k_interpolation": recipe.k_interpolation}
     print(f"[{recipe.name}] building k-distribution (ngpt={ngpt})", flush=True)
-    k_coeffs, gpt_weights = kappa_to_k_coeffs(kappa, nu, band_edges, ngpt)
+    k_coeffs, gpt_weights = kappa_to_k_coeffs(kappa, nu, band_edges, ngpt,
+                                              split=recipe.g_split)
     # Add the leading "ngas=1" axis and move (nband, ngpt) after it:
     # (1, nT, nP[, nX[, nC]], nband, ngpt) -> (1, nband, ngpt, nT, nP[, ...])
     k_coeffs = k_coeffs[np.newaxis]
@@ -337,7 +338,10 @@ def write_table_from_kappa(recipe, kappa, nu, band_edges, ngpt, output_path,
     log_p_grid = np.log(recipe.p_grid)
 
     if recipe.kind == "lw":
-        planck_fraction = build_uniform_planck_fraction(band_edges, ngpt, recipe.T_grid)
+        planck_T = recipe.T_grid if recipe.planck_T_grid is None else recipe.planck_T_grid
+        planck_fraction = build_uniform_planck_fraction(band_edges, ngpt, planck_T)
+        # planck_T_grid only when the recipe gives one: other tables are written as before
+        extra = {} if recipe.planck_T_grid is None else {"planck_T_grid": recipe.planck_T_grid}
         write_lw_table(
             output_path,
             k_coefficients=k_coeffs,
@@ -346,6 +350,7 @@ def write_table_from_kappa(recipe, kappa, nu, band_edges, ngpt, output_path,
             log_p_grid=log_p_grid,
             band_edges=band_edges,
             planck_fraction=planck_fraction,
+            **extra,
             h2o_vmr_grid=recipe.h2o_vmr_grid,
             co2_vmr_grid=recipe.co2_vmr_grid,
             source=recipe.source_attr,

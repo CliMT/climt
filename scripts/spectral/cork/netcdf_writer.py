@@ -26,6 +26,7 @@ def write_lw_table(
     log_p_grid,
     band_edges,
     planck_fraction,
+    planck_T_grid=None,
     h2o_vmr_grid=None,
     co2_vmr_grid=None,
     gas_names=("effective",),
@@ -49,6 +50,10 @@ def write_lw_table(
         (m^2/kg-air), shape (nband, nT, nP, nX_H2O). H2O-only and CO2-independent
         (no CO2 axis) — decouples its quadratic-in-H2O scaling from the line CDF
         (cf. RRTMG's separate tauself/taufor).
+
+    planck_T_grid (optional): the Planck fraction's own temperature axis
+        (``planck_temperature_grid``, dim ``planck_temperature``); planck_fraction
+        is then (nband, ngpt, n_planck_T). Without it, it is on T_grid.
 
     attrs (optional): extra global attributes (str or number), e.g. build provenance.
     """
@@ -102,8 +107,14 @@ def write_lw_table(
         bl = nc.createVariable("band_wavenumber_limits", "f4", ("band", "bounds"))
         bl[:] = limits.astype("f4")
 
-        cork = nc.createVariable("planck_fraction", "f4",
-                               ("band", "gpoint", "temperature"))
+        if planck_T_grid is not None:
+            nc.createDimension("planck_temperature", len(planck_T_grid))
+            ptg = nc.createVariable("planck_temperature_grid", "f4", ("planck_temperature",))
+            ptg[:] = np.asarray(planck_T_grid, dtype="f4")
+            pdim = "planck_temperature"
+        else:
+            pdim = "temperature"
+        cork = nc.createVariable("planck_fraction", "f4", ("band", "gpoint", pdim))
         cork[:] = planck_fraction.astype("f4")
 
         if has_x:

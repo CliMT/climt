@@ -43,7 +43,7 @@ def main():
     ap.add_argument("--case", required=True)
     ap.add_argument("--table", action="append", default=[], metavar="LABEL=PATH")
     a = ap.parse_args()
-    recipe = lc.apply_overrides(load(str(lc.RECIPES / f"{L.RECIPE}.toml")))
+    recipe = lc.apply_overrides(load(str(L.RECIPE_PATH)))
     c = L.column(a.case)
     g, cp = float(c["g"]), float(c["cp"])
     p_int = c["p_lay_int"]

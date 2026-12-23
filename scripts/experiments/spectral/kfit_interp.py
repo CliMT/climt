@@ -86,7 +86,7 @@ def selftest(table_path):
     import earth_kfit_ladder as L
     t = load_k_table(table_path)
     c = L.column("earth_rce")
-    rec = L.lc.apply_overrides(L.load(str(L.lc.RECIPES / f"{L.RECIPE}.toml")))
+    rec = L.lc.apply_overrides(L.load(str(L.RECIPE_PATH)))
     vm = L.lc.layer_vmrs(rec, c, "cork")
     x = np.array([v["H2O"] for v in vm])
     co2 = np.array([v["CO2"] for v in vm])

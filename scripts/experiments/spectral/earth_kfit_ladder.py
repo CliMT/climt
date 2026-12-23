@@ -50,7 +50,8 @@ from scripts.spectral.recipe import load  # noqa: E402
 from scripts.spectral.data import continua  # noqa: E402
 from scripts.spectral.data.kappa import mass_fractions  # noqa: E402
 
-RECIPE = "earth_hifi_lw"
+RECIPE = "earth_high_res_lw"
+RECIPE_PATH = HERE / "kfit_recipes" / f"{RECIPE}.toml"   # not shipped: not in recipes/cork
 MAIN = Path("/Users/joymonteiro/github/climt")
 LBL_DIR = MAIN / ".worktrees" / "unified-spectral" / "debug_data" / "spectral" / "task10"
 CACHE = REPO / "spectral_build" / "kfit_ladder"
@@ -94,7 +95,7 @@ def exact_kappa(case, lbl_dir=LBL_DIR, cache=CACHE):
         d = np.load(path)
         assert np.allclose(d["nu"], builder_nu(), atol=1e-9)
         return builder_nu(), d["kl"], d["kc"]
-    recipe = lc.apply_overrides(load(str(lc.RECIPES / f"{RECIPE}.toml")))
+    recipe = lc.apply_overrides(load(str(RECIPE_PATH)))
     c = column(case, lbl_dir)
     n = int(round((lc.NU_MAX - lc.NU_MIN) / lc.DNU)) + 1
     lk = lc.LayerKappa(recipe, lc.NU_MIN, lc.DNU, n, cia=False)
@@ -231,8 +232,9 @@ def table_kg(table_path, c, recipe, rule=None):
         k = k + cont.T[:, :, None]
     lim = t["band_wavenumber_limits"]
     edges = np.concatenate([lim[:, 0], lim[-1:, 1]]).astype(float)
+    from climt._components.cork.optics.correlated_k import planck_temperature_grid
     pf = np.asarray(t["planck_fraction"], float)[:, 0, :]     # (nband, nT) uniform in g
-    Tg = np.asarray(t["temperature_grid"], float)
+    Tg = planck_temperature_grid(t)
     f_lay = np.array([[np.interp(Ti, Tg, pf[b]) for b in range(pf.shape[0])] for Ti in T])
     f_sfc = np.array([np.interp(float(c["Ts"]), Tg, pf[b]) for b in range(pf.shape[0])])
     return k, np.asarray(t["gpoint_weights"], float), f_lay, f_sfc, edges
@@ -278,7 +280,7 @@ RULES = {  # rung label -> per-axis rule for kfit_interp (k-table axes only)
 def ladder(case, tables, lbl_dir=LBL_DIR, cache=CACHE, ngpt=8, rules=False, edges=None):
     """``edges``: the band layout of the exact-state rungs (default: the recipe's);
     every table must have it."""
-    recipe = lc.apply_overrides(load(str(lc.RECIPES / f"{RECIPE}.toml")))
+    recipe = lc.apply_overrides(load(str(RECIPE_PATH)))
     c = column(case, lbl_dir)
     nu, kl, kc = exact_kappa(case, lbl_dir, cache)
     dmass = np.diff(c["p_lay_int"]) / float(c["g"])

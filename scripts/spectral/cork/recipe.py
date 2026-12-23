@@ -51,6 +51,11 @@ One recipe builds one table (LW or SW). Recipes use the unified format of
     k_interpolation = "log"         # runtime rule, written as the table's attribute:
                                     # "log" = ln k linear on every axis; "linear" or
                                     # absent (no attribute) = k linear in (T, ln p)
+    g_split = [0.9, 2]              # optional: n_low GL nodes on [0, g_s], the rest
+                                    # on [g_s, 1] (default: plain GL on [0, 1])
+    planck_T_grid_K = {linspace = [100.0, 400.0, 31]}  # lw only: the Planck fraction's
+                                    # own T axis (default: T_grid_K); it is linear in T
+                                    # at runtime, so it wants finer steps than ln-k does
 
 A grid is a list of values, or ``{linspace = [a, b, n]}``,
 ``{logspace = [a, b, n]}`` (``np.logspace``) or ``{log10 = [x, ...]}``
@@ -89,7 +94,7 @@ CORK_KEYS = frozenset({
     "T_grid_K", "p_grid_Pa", "h2o_vmr_grid", "co2_vmr_grid", "include_mtckd_continuum",
     "decouple_continuum", "toa_irradiance_W_m2", "mean_molar_mass_g",
     "rayleigh_refractivity", "source_attr", "kappa_range_cm1", "kappa_dtype",
-    "kappa_split_cm1", "k_interpolation",
+    "kappa_split_cm1", "k_interpolation", "planck_T_grid_K", "g_split",
 })
 # How the runtime interpolates k (the table's ``k_interpolation`` attribute;
 # climt/_components/cork/optics/correlated_k.py ``k_log_tp``).
@@ -172,6 +177,8 @@ class CorkRecipe:
     kappa_dtype: str
     kappa_split_cm1: float | None
     k_interpolation: str | None = None
+    planck_T_grid: np.ndarray | None = None    # K, lw only; None = T_grid
+    g_split: tuple[float, int] | None = None   # (g_s, n_low); None = plain GL
     notes: list[str] = field(default_factory=list)
     description: str = ""
 
@@ -368,6 +375,21 @@ class CorkRecipe:
         if k_interp is not None and k_interp not in K_INTERPOLATIONS:
             raise ValueError(f"cork.k_interpolation: {k_interp!r} not in {list(K_INTERPOLATIONS)}")
 
+        planck_T = None
+        if "planck_T_grid_K" in c:
+            if kind != "lw":
+                raise ValueError("cork.planck_T_grid_K is for lw recipes only")
+            planck_T = _grid(c["planck_T_grid_K"], "cork.planck_T_grid_K")
+
+        g_split = None
+        if "g_split" in c:
+            v = c["g_split"]
+            if (not isinstance(v, list) or len(v) != 2 or isinstance(v[1], bool)
+                    or not isinstance(v[1], int) or not 0 < float(v[0]) < 1
+                    or not 1 <= v[1] < ngpt):
+                raise ValueError(f"cork.g_split: [g_s in (0, 1), n_low in [1, ngpt)], got {v!r}")
+            g_split = (float(v[0]), int(v[1]))
+
         sw = {k: (float(c[k]) if k in c else None) for k in SW_ONLY}
         stem = Path(path).stem
         notes = raw.get("notes", [])
@@ -384,7 +406,7 @@ class CorkRecipe:
             rayleigh_refractivity=sw["rayleigh_refractivity"],
             source_attr=str(c.get("source_attr", f"spectral:{stem}")),
             kappa_range_cm1=rng, kappa_dtype=dtype, kappa_split_cm1=split,
-            k_interpolation=k_interp, notes=list(notes), description=str(raw.get("description", "")))
+            k_interpolation=k_interp, planck_T_grid=planck_T, g_split=g_split, notes=list(notes), description=str(raw.get("description", "")))
 
 
 def subtract_cutoff(gas: str, mtckd: bool) -> bool:

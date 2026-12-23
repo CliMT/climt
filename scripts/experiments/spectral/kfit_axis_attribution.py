@@ -42,7 +42,7 @@ from scripts.spectral.data import continua  # noqa: E402
 from scripts.spectral.data.kappa import mass_fractions  # noqa: E402
 
 FINE = dict(T=np.arange(130.0, 311.0, 20.0), p=10.0 ** np.arange(2.0, 5.26, 0.25))
-# the fixed recipe's grids (earth_hifi_lw.toml after this study)
+# the fixed recipe's grids (earth_high_res_lw.toml)
 PROPOSED = dict(T=np.array([50.0, 110.0] + list(np.arange(150.0, 331.0, 20.0))
                            + [350.0, 410.0, 470.0, 530.0, 590.0, 650.0, 1000.0]),
                 x=10.0 ** np.array([-8.0, -6.0, -5.0, -4.0, -3.5, -3.0, -2.5, -2.0, -1.75,
@@ -100,7 +100,7 @@ def bracket(grid, v, log):
 
 
 def run(case, grid="recipe", node_check=None):
-    rec = L.lc.apply_overrides(L.load(str(L.lc.RECIPES / f"{L.RECIPE}.toml")))
+    rec = L.lc.apply_overrides(L.load(str(L.RECIPE_PATH)))
     c = L.column(case)
     edges = np.asarray(rec.band_edges, float)
     kap = Kappa(rec)

@@ -121,8 +121,8 @@ def test_recipe_key_written_as_attribute(tmp_path):
     """cork.k_interpolation is validated and reaches the table's attributes."""
     from scripts.spectral.cork.recipe import CorkRecipe
     from scripts.spectral.recipe import read
-    path = os.path.join(os.path.dirname(__file__), "..", "scripts", "spectral", "recipes",
-                        "cork", "earth_hifi_lw.toml")
+    path = os.path.join(os.path.dirname(__file__), "..", "scripts", "experiments", "spectral",
+                        "kfit_recipes", "earth_high_res_lw.toml")
     raw = read(path)
     raw["cork"] = dict(raw["cork"], k_interpolation="cubic")
     with pytest.raises(ValueError, match="k_interpolation"):

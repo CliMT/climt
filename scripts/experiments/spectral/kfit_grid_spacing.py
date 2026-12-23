@@ -51,7 +51,7 @@ def keep(n, step):
 def run(table, cases):
     t = load_k_table(table)
     nT, nP = len(t["temperature_grid"]), len(t["pressure_grid_log"])
-    rec = L.lc.apply_overrides(L.load(str(L.lc.RECIPES / f"{L.RECIPE}.toml")))
+    rec = L.lc.apply_overrides(L.load(str(L.RECIPE_PATH)))
     rows = []
     for case in cases:
         c = L.column(case)
