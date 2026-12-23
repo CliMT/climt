@@ -125,11 +125,23 @@ def test_a_separate_gas_the_runtime_does_not_take_is_refused(tmp_path):
     assert not (tmp_path / "out.toml").exists()
 
 
-def test_a_separate_gas_without_a_water_axis_is_refused(tmp_path):
+def test_separate_gases_without_an_axis_are_written(tmp_path):
     base = recipe_from(tmp_path, EARTH5.replace("[cork]\n",
                                                 "[cork]\ninclude_mtckd_continuum = false\n"))
-    with pytest.raises(NotImplementedError, match="^O3 .*needs an H2O axis"):
-        write(base, tmp_path / "out.toml", axis_set=(), stored=[((0, 2), 2)])
+    r = write(base, tmp_path / "out.toml", axis_set=(), stored=[((0, 2), 2), ((2, 4), 3)])
+    assert r.minor_gases == {"O3": [0], "CH4": [1]} and r.lines == {} and r.composition == {}
+    assert r.h2o_vmr_grid is None and r.co2_vmr_grid is None and r.unplaced_gases == ()
+    assert "amount axes: none" in r.description
+    assert all(any(n.startswith(f"{g} is not in this table") for n in r.notes)
+               for g in ("H2O", "CO2", "N2O"))
+
+
+@pytest.mark.parametrize("gas, a", [("H2O", 0), ("CO2", 1)])
+def test_water_and_carbon_dioxide_cannot_do_without_their_axis(tmp_path, gas, a):
+    base = recipe_from(tmp_path, EARTH5.replace("[cork]\n",
+                                                "[cork]\ninclude_mtckd_continuum = false\n"))
+    with pytest.raises(NotImplementedError, match=f"^{gas} .*\\(none\\).*takes only O3, CH4, N2O"):
+        write(base, tmp_path / "out.toml", axis_set=(), stored=[((0, 2), a), ((0, 2), 2)])
     assert not (tmp_path / "out.toml").exists()
 
 

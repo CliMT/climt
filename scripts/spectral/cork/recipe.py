@@ -57,11 +57,13 @@ One recipe builds one table (LW or SW). Recipes use the unified format of
                                     # own T axis (default: T_grid_K); it is linear in T
                                     # at runtime, so it wants finer steps than ln-k does
     minor_gases = {O3 = [[980.0, 1250.0]], CH4 = [[1080.0, 1400.0]]}
-                                    # lw only, needs h2o_vmr_grid: gases stored apart,
+                                    # lw only: gases stored apart from the main k,
                                     # k(band, g, T, p) per kg of the gas in every band
                                     # inside each [lo, hi] (lo, hi band edges); their
                                     # amounts come from the state at runtime. Each needs
                                     # a [lines.GAS] table. The runtime takes O3, CH4, N2O.
+                                    # With no VMR axis and composition = {}, the main k is
+                                    # that of the background gas: its CIA, or zero.
 
 A grid is a list of values, or ``{linspace = [a, b, n]}``,
 ``{logspace = [a, b, n]}`` (``np.logspace``) or ``{log10 = [x, ...]}``
@@ -94,6 +96,8 @@ from pathlib import Path
 
 import numpy as np
 
+from climt._components.cork.optics.minor_gases import MINOR_GAS_STATE_NAME
+
 from ..data.kappa import LineSettings
 from ..data.lines import HITRAN_MOLECULE_ID
 from ..recipe import check_keys, check_shared, read
@@ -106,8 +110,7 @@ CORK_KEYS = frozenset({
     "rayleigh_refractivity", "source_attr", "kappa_range_cm1", "kappa_dtype",
     "kappa_split_cm1", "k_interpolation", "planck_T_grid_K", "g_split", "minor_gases",
 })
-# Minor gases the runtime takes (climt/_components/cork/optics/minor_gases.py).
-MINOR_GASES = ("O3", "CH4", "N2O")
+MINOR_GASES = tuple(MINOR_GAS_STATE_NAME)      # those the runtime takes
 # How the runtime interpolates k (the table's ``k_interpolation`` attribute;
 # climt/_components/cork/optics/correlated_k.py ``k_log_tp``).
 K_INTERPOLATIONS = ("linear", "log")
@@ -365,7 +368,7 @@ class CorkRecipe:
                 raise ValueError(f"{gas} is in cork.composition and has a VMR axis "
                                  f"(cork.{gas.lower()}_vmr_grid); give it in one place")
         absorbers = _absorbers(composition, h2o, co2)
-        minor = _minor_gases(c.get("minor_gases"), e, kind, h2o, absorbers, path)
+        minor = _minor_gases(c.get("minor_gases"), e, kind, background, absorbers, path)
         all_lines = _line_settings(raw.get("lines", {}), absorbers + list(minor), mtckd, path,
                                    allow_others="optimize" in raw)
         lines = {g: s for g, s in all_lines.items() if g not in minor}
@@ -435,15 +438,15 @@ class CorkRecipe:
             notes=list(notes), description=str(raw.get("description", "")))
 
 
-def _minor_gases(v, edges, kind, h2o, absorbers, path) -> dict[str, list[int]]:
+def _minor_gases(v, edges, kind, background, absorbers, path) -> dict[str, list[int]]:
     """cork.minor_gases {GAS = [[lo, hi], ...]} -> {GAS: [band index, ...]}."""
     if v is None:
         return {}
     where = "cork.minor_gases"
     if kind != "lw":
         raise ValueError(f"{where} is for lw recipes only")
-    if h2o is None:
-        raise ValueError(f"{where} needs cork.h2o_vmr_grid (a pre-mixed background table)")
+    if background is None and not absorbers:
+        raise ValueError(f"{where}: the table has no air: give background_gas or composition")
     if not isinstance(v, dict) or not v:
         raise ValueError(f"{where} must be a table {{GAS = [[lo, hi], ...]}}")
     out = {}

@@ -21,6 +21,20 @@ Unreleased
   Gases without an amount axis (O3, CH4, N2O) are mixed as CORK does at runtime, and the
   recipes store them in ``cork.minor_gases``. The error of the flux under overcast
   clouds (``[[optimize.clouds]]``) can be part of the score.
+* **Added** — CORK longwave tables without a water axis can store O3, CH4 and N2O apart
+  (``cork.minor_gases`` in a recipe), at runtime amounts, also over air that absorbs
+  nothing: CH4 in Titan's nitrogen, for example. Such a table asks the state for no
+  humidity. The JAX path of ``CorkLongwaveRadiation`` now runs tables without H2O and
+  CO2 axes, the shipped Titan and TRAPPIST-1e Hab2 ones included.
+* **Changed** — the mass of a gas that a CORK table stores apart follows the molar mass
+  of the planet's dry air (``molar_mass_of_dry_air``, or the one that
+  ``gas_constant_of_dry_air`` gives), not Earth's. Earth results are unchanged.
+* **Fixed** — ``reset_atmospheric_properties`` removes the constants that only the
+  planet's profile had set. Before, ``molar_mass_of_dry_air`` kept the planet's value,
+  and SOCRATES used it for Earth.
+* **Changed** — the CORK table builder's molar mass of CH4 is the runtime's, 16.043
+  g/mol instead of 16.04. No shipped table changes. A rebuilt Titan table would hold
+  0.02 % more CH4; the shipped Earth recipes have no CH4.
 * **CORK band edges (SOCRATES Phase 3)** — user-visible changes:
 
   - Earth CORK LW results change: H2O is now interpolated in log-k on a

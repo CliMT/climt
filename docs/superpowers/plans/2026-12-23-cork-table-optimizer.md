@@ -88,7 +88,7 @@ Measured with 14 bands × 3 g and five gases (moist RCE / mid-latitude summer), 
 - Rejected: averaging the gas over each g-point of the H₂O + CO₂ ordering. It makes OLR 6 to 15 W m⁻² too low, because the average turns the gas's lines into a grey absorber.
 - Rejected: storing the increment sort(main + gas) − sort(main) at one reference humidity. It replaces the CH₄ error by −0.6 to −1.4.
 
-**What the runtime can hold.** It takes only O₃, CH₄ and N₂O as separate gases, and only in a table with an H₂O axis. Layouts that need more (CO₂ without an axis, Titan's CH₄ without H₂O) are still scored, but get no recipe, and `front.md` says why.
+**What the runtime can hold.** It takes only O₃, CH₄ and N₂O as separate gases, in a table with or without an H₂O axis. Layouts that need another one (CO₂ without an axis) are still scored, but get no recipe, and `front.md` says why.
 
 **Growth with the number of gases n.** Line-by-line work and cache size grow as n. Interval work grows as n (one sort per gas) times the number of gas states (1 + one or two per runtime gas). The search does not depend on n.
 

@@ -8,6 +8,7 @@ single session.
 import os
 
 from sympl import get_constant, set_constant
+from sympl._core import constants as sympl_constants
 
 from .exceptions import ConstantNotFoundError
 
@@ -119,6 +120,8 @@ def reset_atmospheric_properties():
         if val is not None:
             value, units = val
             set_constant(key, value, units)
+        else:       # the profile added it; sympl has no public way to remove a constant
+            sympl_constants.constants.pop(sympl_constants.get_alias(key), None)
     _active_profile["name"] = None
     _active_profile["path"] = None
     _active_condensible["species"] = _condensible_stack.pop()

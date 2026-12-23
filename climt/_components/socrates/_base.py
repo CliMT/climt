@@ -10,6 +10,7 @@ import numpy as np
 from sympl import TendencyComponent, get_constant
 
 from ..._core import get_interface_values
+from ..._core.constants import dry_air_molar_mass
 from ..._core.fortran import unavailable_error
 from ._column import cloud_inputs, layer_mass, moist_density
 from ._gases import GASES, gas_mass_fractions
@@ -223,15 +224,7 @@ class _SocratesRadiationBase(TendencyComponent):
         self._R_dry = float(get_constant("gas_constant_of_dry_air", "J/kg/K"))
         self._R_vapour = float(get_constant("gas_constant_of_water_vapor", "J/kg/K"))
         self._secs_per_day = float(get_constant("seconds_per_day", "dimensionless"))
-        try:
-            self._molar_mass_dry = float(get_constant("molar_mass_of_dry_air", "g/mol"))
-        except KeyError:
-            r_univ = float(get_constant("universal_gas_constant", "J/mol/K"))
-            self._molar_mass_dry = (
-                28.970
-                if abs(self._R_dry - 287.0) < 1e-6
-                else (r_univ / self._R_dry) * 1000.0
-            )
+        self._molar_mass_dry = dry_air_molar_mass()
 
         inputs = {k: dict(v) for k, v in _BASE_INPUT_PROPERTIES.items()}
         trace_set = set(trace_tuple)

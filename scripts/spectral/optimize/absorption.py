@@ -40,7 +40,7 @@ from ..data import continua, mtckd
 from ..data.kappa import _uniform, line_k, load_line_list, mass_fractions, mtckd_k
 from ..data.lines import import_hapi
 
-ENGINE_VERSION = 1
+ENGINE_VERSION = 2
 CACHE_DIR = Path(__file__).resolve().parents[3] / "spectral_build" / "optimize_cache"
 
 

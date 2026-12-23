@@ -83,10 +83,6 @@ def _ranges(has, edges) -> list[list[float]]:
 
 def _check_separate(gases, axis_set) -> None:
     """Raise NotImplementedError unless CORK can hold ``gases`` apart from the axes."""
-    apart = (f"{', '.join(gases)} would be stored apart from the amount axes "
-             f"({axis_label(axis_set)})")
-    if gases and "H2O" not in axis_set:
-        raise NotImplementedError(f"{apart}, which needs an H2O axis in the table")
     others = [g for g in gases if g not in MINOR_GASES]
     if others:
         raise NotImplementedError(f"{', '.join(others)} would be stored apart from the amount "

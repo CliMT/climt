@@ -1,7 +1,7 @@
-"""Differentiable JAX correlated-k optics (7-D additive-CO2 path).
+"""Differentiable JAX correlated-k optics (7-D additive-CO2 path, and 5-D without axes).
 
 Mirrors the Numba oracle ``_ck_tau_additive_co2_kernel`` in
-``correlated_k.py``. Integer bracket indices are gathered from the static
+``correlated_k.py``, and ``interpolate_k`` for a table without H2O and CO2 axes. Integer bracket indices are gathered from the static
 k-table; gradients flow through the fractional interpolation weights, which
 are smooth functions of the atmospheric state.
 """
@@ -10,12 +10,14 @@ import jax.numpy as jnp
 FLOOR = 1e-40
 
 
-def _bracket(grid, v):
-    """Index + fraction for multilinear interpolation. Matches _ck_bracket."""
+def _bracket(grid, v, step=None):
+    """Index + fraction for multilinear interpolation. Matches _ck_bracket.
+    ``step``: the node spacings, if not the differences of ``grid``."""
     n = grid.shape[0]
     idx = jnp.clip(jnp.searchsorted(grid, v) - 1, 0, n - 2)
     lo = grid[idx]
-    frac = jnp.clip((v - lo) / (grid[idx + 1] - lo), 0.0, 1.0)
+    width = grid[idx + 1] - lo if step is None else step[idx]
+    frac = jnp.clip((v - lo) / width, 0.0, 1.0)
     return idx, frac
 
 
@@ -68,6 +70,17 @@ def _txx_cont(log_cont, iT, fT, iP, fP, iX, fX):
     x1 = (g(0, 0, 1) * (1 - fT) * (1 - fP) + g(1, 0, 1) * fT * (1 - fP)
           + g(0, 1, 1) * (1 - fT) * fP + g(1, 1, 1) * fT * fP)
     return x0 * (1 - fX) + x1 * fX
+
+
+def compute_tau_without_axes_jax(T, log_p, air, k, T_grid, p_grid_log, T_step, p_step,
+                                 log_tp=False):
+    """k (1, nband, ngpt, nT, nP), per kg of air, times the air mass ``air`` (nlev, ncol)."""
+    iT, fT = _bracket(T_grid, T, T_step)
+    iP, fP = _bracket(p_grid_log, log_p, p_step)
+
+    def g(dT, dP):
+        return k[0][:, :, iT + dT, iP + dP]
+    return _tp_blend(g(0, 0), g(1, 0), g(0, 1), g(1, 1), fT, fP, log_tp) * air
 
 
 def compute_tau_jax(T, log_p, log_x, log_c, gas_amounts,

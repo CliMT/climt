@@ -139,7 +139,7 @@ their sha256, and the citations. A CORK recipe reads these sections:
 | `background_gas`, `composition` | `"air"`, `"N2"` or `"none"`; `{GAS = vmr}` at fixed VMR |
 | `T_grid_K`, `p_grid_Pa`, `h2o_vmr_grid`, `co2_vmr_grid` | grids: a list, or `{linspace = [a, b, n]}`, `{logspace = [a, b, n]}`, `{log10 = [x, ...]}`; the H2O and CO2 axes are optional runtime axes |
 | `include_mtckd_continuum`, `decouple_continuum` | H2O MT_CKD in κ (default true; each H2O line then loses its value at the cut-off, which MT_CKD counts); stored band-grey apart from the lines (default false) |
-| `minor_gases` | lw only, needs `h2o_vmr_grid`: `{GAS = [[lo, hi], ...]}`, gases (O3, CH4, N2O) stored apart in those bands, at runtime amounts |
+| `minor_gases` | lw only: `{GAS = [[lo, hi], ...]}`, gases (O3, CH4, N2O) stored apart in those bands, at runtime amounts. No other axis is needed: with `composition = {}` and no VMR grid the main κ is that of the background gas, its CIA or zero |
 | `toa_irradiance_W_m2`, `mean_molar_mass_g`, `rayleigh_refractivity` | sw only: solar source and Rayleigh |
 | `source_attr` | the table's netCDF `source` (default `spectral:<recipe stem>`) |
 | `kappa_range_cm1`, `kappa_dtype`, `kappa_split_cm1` | sample κ over a wider range, hold it as float32, sample it in two pieces (how Phase 3 built its tables) |
@@ -211,8 +211,8 @@ continuum.
 | `interval_table_<axes>.npz` | the flux error of every candidate band |
 
 Recipes are written for layouts with one g for all bands. CORK takes only O3,
-CH4 and N2O apart from the axes, and only beside an H2O axis. A layout that
-stores another gas apart is scored, but gets no recipe, and `front.md` says why.
+CH4 and N2O apart from the axes. A layout that stores another gas apart is
+scored, but gets no recipe, and `front.md` says why.
 The line-by-line absorption of each column is cached in
 `spectral_build/optimize_cache/`, so only the first run takes long: about 7 s
 per gas and column of 30 layers, at 0.1 cm⁻¹ over 10–3250 cm⁻¹. The search with

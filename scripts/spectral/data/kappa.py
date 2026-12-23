@@ -42,6 +42,8 @@ from typing import NamedTuple
 
 import numpy as np
 
+from climt._components.cork.common import MOLAR_MASS
+
 from . import continua, lbl
 from . import lines as lines_mod
 
@@ -55,10 +57,11 @@ class LineSettings(NamedTuple):
     sha256: str | None = None         # pinned sha256 of the fetched line file
 
 
-# g mol-1. The first seven are the values CORK's sampler and CIA conversion
-# have always used; the rest are SOCRATES's (socrates/recipe.py MOLAR_WEIGHT).
+# g mol-1. CH4's is the runtime's. The others in the first seven are the values
+# CORK's sampler and CIA conversion have always used; the rest are SOCRATES's
+# (socrates/recipe.py MOLAR_WEIGHT).
 MOLAR_MASS_G = {
-    "H2O": 18.015, "CO2": 44.01, "O3": 47.998, "CH4": 16.04, "NH3": 17.031,
+    "H2O": 18.015, "CO2": 44.01, "O3": 47.998, "CH4": MOLAR_MASS["ch4"], "NH3": 17.031,
     "N2": 28.014, "air": 28.97,
     "N2O": 44.0128, "CO": 28.0106, "O2": 31.9988, "NO": 30.0061, "SO2": 64.0628,
     "NO2": 46.0055, "HNO3": 63.0129, "H2": 2.01588, "OCS": 60.0751,

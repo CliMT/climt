@@ -152,12 +152,18 @@ def test_one_gas_and_no_axis(here, capsys):
     rows = go(here, ONE)
     assert set(fronts(rows)) == {("none", "one g"), ("none", "per band")}
     assert (here / "front" / "interval_table_none.npz").exists()
-    # CORK mixes separate gases only beside an H2O axis
-    assert all(r["recipe path"] == "" for r in rows)
-    (line,) = (x for x in (here / "front" / "front.md").read_text().splitlines()
-               if "layouts picked" in x)
-    assert "CH4" in line and "needs an H2O axis" in line
-    assert "no recipes (see front.md)" in capsys.readouterr().out
+    assert "layouts picked" not in (here / "front" / "front.md").read_text()
+    written = [r for r in rows if r["recipe path"]]
+    assert written and all(r["one g or per band"] == "one g" for r in written)
+    for row in written:
+        r = load(str(here / "front" / row["recipe path"]))
+        assert r.minor_gases == {"CH4": list(range(r.n_band))} and r.h2o_vmr_grid is None
+        assert row["gases stored per band"] == json.dumps([["CH4"]] * r.n_band)
+    from climt import CorkLongwaveRadiation     # the table loads, and asks for no humidity
+    lw = CorkLongwaveRadiation(optics="correlated_k",
+                               table=cork_build.build(r, str(here / "built")))
+    assert GAS_STATE_NAME["CH4"] in lw.input_properties
+    assert "specific_humidity" not in lw.input_properties
 
 
 def test_every_recipe_loads_and_drops_the_optimize_section(here, capsys):

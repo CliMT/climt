@@ -108,9 +108,8 @@ profiles.
 
 A gas without an amount axis is stored apart, in the bands where leaving it out
 would change a flux by more than 0.02 W m⁻². The errors include CORK's own
-overlap of these gases. CORK takes only O₃, CH₄ and N₂O this way, and only in a
-table with an H₂O axis. Layouts that need more are listed without a recipe, and
-`front.md` says why.
+overlap of these gases. CORK takes only O₃, CH₄ and N₂O this way. Layouts that
+need another gas are listed without a recipe, and `front.md` says why.
 
 The columns are clear unless you add clouds. CORK gives a cloud one optical
 depth per band, so clouds can change which layout is best. Each
@@ -131,6 +130,41 @@ can be set too.
 The search covers the bands and g-points only. The temperature, pressure and
 gas-amount grids stay as the recipe has them. All settings are listed in
 `scripts/spectral/optimize/settings.py`, and the README has the file formats.
+
+### Gases whose amount varies at runtime
+
+H₂O and CO₂ can have an amount axis (`h2o_vmr_grid`, `co2_vmr_grid`). O₃, CH₄ and
+N₂O are stored apart instead, in the bands you name. The table needs no H₂O axis
+for that. On Titan, for example, only CH₄ varies:
+
+```toml
+[lines.CH4]
+cutoff_cm1 = 100.0
+
+[cork]
+background_gas = "N2"
+composition = {}
+minor_gases = {CH4 = [[10.0, 600.0], [1200.0, 1400.0]]}   # from band edge to band edge
+# ... ngpt, dnu_cm1, T_grid_K, p_grid_Pa
+```
+
+`CorkLongwaveRadiation` then reads `mole_fraction_of_methane_in_air` from the
+state, and asks for no humidity. The rest of the table is the air: its
+collision-induced absorption if the recipe has any, or nothing.
+
+The mass of such a gas is its mole fraction times its molar mass over that of
+the planet's dry air: `molar_mass_of_dry_air` of the loaded planet profile, or
+the one that `gas_constant_of_dry_air` gives. So load the planet's profile
+before you step the model. Three things are approximate when the gas is a large
+part of the air:
+
+- The dry air has one molar mass, whatever the amount of the gas. Titan's profile
+  is for 5 % CH₄, and at 1.4 % the CH₄ mass is 1.6 % too large.
+- The lines are computed for a trace of the gas, without self-broadening.
+- Collision-induced absorption stays at the amounts the recipe gives.
+
+On a simple Titan column the first two change the outgoing longwave by less than
+0.001 W m⁻² and the heating rates by less than 0.003 K/day.
 
 ### Line data in a recipe
 
