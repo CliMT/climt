@@ -98,6 +98,23 @@ State when paused, 23 Dec 2026:
 - Data are in `~/github/other_libs/socrates_2511/data`: `gases/O3_110nm-1100nm.xsc` (read and spot-checked: 1.3e-17 cm² at 255 nm, 5.2e-21 at 602 nm), `gases/jpl_o2.xsc`, `solar/lean_12`. Not on disk: O₂ collision-induced absorption.
 - Design ideas, none tested: H₂O on the main axis; CO₂, O₃, O₂ (and CH₄) as minor gases with random overlap, as in the longwave; k-distributions weighted by the solar spectrum, since the builder weights all wavenumbers equally; band-mean Rayleigh from `sources.rayleigh_air`.
 
+Results, 23 Dec 2026 (branch merged with `origin/develop` first; the shortwave JAX kernel now follows a table's `k_interpolation`, which it ignored):
+- [x] `sw_lbl.py flux` run on both columns, and checked with `sw_lbl_check.py`. Halving the grid spacing (MLS column) moves the fluxes by at most 0.022 W m⁻² and the heating by 0.007 K/day. Against RRTMG, for a zenith cosine of 0.25, 0.5 and 1 and albedo 0.15: 1.7–2.9 W m⁻² less leaves the top, 0.3–3.0 less reaches the surface, absorption differs by −1.3 to +1.5.
+- **Open:** CO₂ absorbs about twice as much as in RRTMG (RCE column, zenith cosine 0.5: 4.75 against 2.42 W m⁻²). The line wings explain 0.4 of it (Voigt cut at 25 cm⁻¹, or the Perrin–Hartmann factor: 4.3). 2.6 of the 4.75 is the 2 µm band (4650–5150 cm⁻¹), which does not depend on the wings. O₃ absorbs 11–14 % more than in RRTMG, and CH₄ 1.3 to 2.2 times as much.
+- [x] Band screen at the exact layer states (`sw_kfit_screen.py`), with H₂O as the main gas and CO₂, O₃, O₂ and CH₄ added by the runtime's random overlap. With every candidate band and 8 g the worst flux error is 1.2 W m⁻², so the overlap rule and band-mean Rayleigh hold. Weighting by wavenumber instead of sunlight heats the stratosphere up to 15 K/day too much when one band spans the UV.
+- [x] Layout search (`sw_kfit_layouts.py`). Worst error over the two columns and three sun angles; clear sky; the same columns choose and measure:
+
+  | bands × g | g-points | top up | surface down | absorbed |
+  |---|---|---|---|---|
+  | 7 × 4, split per band | 28 | 1.4 | 1.9 | 3.0 |
+  | **7 × 6, split per band** | **42** | **1.2** | **1.6** | **1.1** |
+  | 10 × 6, split per band | 60 | 0.4 | 1.2 | 1.0 |
+  | 7 × 6, one split for all | 42 | 0.7 | 2.6 | 2.1 |
+  | 12 × 3, split per band | 36 | 3.2 | 8.5 | 9.6 |
+
+  7 × 6: edges 2000, 3250, 7700, 12850, 22650, 30000, 34000, 57000; splits (g, nodes below) 0.8/3, 0.5/3, 0.9/4, 0.9/2, 0.5/3, 0.95/4, 0.9/4. Not yet tested: clouds, a third column, interpolation in T, p and H₂O.
+- What a 7 × 6 table needs in code: minor gases in the shortwave component (NumPy, numba, JAX), a `g_split` per band, sunlight-weighted k and Rayleigh in the builder, O₃ and O₂ cross-sections as an absorption source, a finer solar spectrum, and cloud optics for the new bands.
+
 - [ ] Write an Earth SW recipe on the shared engine: H₂O, CO₂, O₃ and O₂, with at least one band above 30000 cm⁻¹. Ozone's UV and visible cross-sections are smooth, so one value per band may do; test that against a resolved column.
 - [ ] Use a finer solar spectrum. `sun.npz` has 26 points, too coarse to split the UV.
 - [ ] New SW bands need their own cloud optics.
