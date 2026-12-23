@@ -79,8 +79,10 @@ With `grundner`, condensate in layers whose Grundner cover is below
 `InCloudWaterPath`'s minimum (1e-4) does not reach the radiation; the column
 total is in `radiatively_ignored_condensate_path`.
 
-`SimpleBoundaryLayer` is run with `diffuse='temperature'`, matching the
-original runs; climt's default is now to mix dry static energy.
+The boundary layer is `StableBoundaryLayer`, as in the JAX AMIP
+(`examples/amip`); it mixes dry static energy. Runs made before 23 December 2026
+(`huang_4yr` and the `qcl_val` tuning among them) used `SimpleBoundaryLayer` mixing
+temperature, so they are not a like-for-like reference for newer ones.
 
 ### Surfaces in `amip_runs.py`
 
@@ -94,7 +96,7 @@ inside the dycore.
 | land | `BucketHydrology` | 10 min | its own, with evaporation limited by soil moisture |
 | land ice | `LandIceSurface`: 100 m of ice in 2000 layers, albedo 0.6 | 10 min | bulk formula |
 
-The fluxes the models are stepped with are the fluxes `SimpleBoundaryLayer`
+The fluxes the models are stepped with are the fluxes `StableBoundaryLayer`
 applies to the atmosphere over the next step. The run log prints two checks
 each day, as the day's largest absolute value in W m-2. Both are 0 up to
 round-off:

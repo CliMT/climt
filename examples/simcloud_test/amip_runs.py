@@ -40,7 +40,7 @@ from climt import (RRTMGShortwave,
                    MonthlyClimatology,
                    BucketHydrology,
                    Instellation,
-                   SimpleBoundaryLayer,
+                   StableBoundaryLayer,
                    GridScaleCondensation,
                    HuangCondensation,
                    SimCloud,
@@ -821,9 +821,8 @@ def build_components(nx, ny, radiation, condensation, convection_min_layer, damp
             components.append(DiagnosticAsTendency(InCloudWaterPath()))
     # 'external': mixes up the surface fluxes in the state, which the coupled surface computed
     # and stepped its models with at the end of the previous step; doesn't compute its own.
-    # diffuse='temperature': mixes temperature, as in our runs (climt's default is now dry static energy)
-    components.append(TimeDifferencingWrapper(SimpleBoundaryLayer(surface_fluxes='external',
-                                                                  diffuse='temperature')))
+    # The same boundary layer as the JAX AMIP (examples/amip); it mixes dry static energy.
+    components.append(TimeDifferencingWrapper(StableBoundaryLayer(surface_fluxes='external')))
 
     # The dycore Hoskins-filters nonzero topography by default. Here --topography
     # prepares the state's surface geopotential itself (so physics and the balanced
@@ -861,7 +860,7 @@ def build_surface(ocean, radiation='rrtmg'):
     The land ice computes its own fluxes and couples its skin implicitly (the
     explicit skin is unstable in strong wind: tune_1 crashed on day 58 over
     Greenland); the atmosphere gets the fluxes it applied. BucketHydrology computes its own fluxes (evaporation limited by soil moisture).
-    It reads the registry's latent heat, the one SimpleBoundaryLayer converts the
+    It reads the registry's latent heat, the one StableBoundaryLayer converts the
     latent heat flux with, so the water that leaves the soil is the water the
     atmosphere gets.
     Grey runs have no surface albedos for the land ice to set.
