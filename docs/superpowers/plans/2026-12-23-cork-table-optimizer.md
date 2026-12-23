@@ -110,13 +110,17 @@ in g-points of the Python path, because the browser is where cost matters. The r
 
 ## Accuracy
 
-Each error is divided by its tolerance, the floors of the consolidated design:
+**Benchmarks (Joy, 23 Dec 2026).** On every planet, error means CORK minus line-by-line, on the same columns and with the same gases. On Earth there is a second benchmark: RRTMG.
+
+Each error is divided by its tolerance, the floors of the consolidated design, which are the same on every planet:
 
 - flux up at the top, and flux down at the surface: 1 W m⁻²;
 - forcing of each runtime gas, at the top and the surface: 0.1 W m⁻², or 3 % of the line-by-line forcing if that is larger (removing ozone changes OLR by 3–7 W m⁻²);
 - heating rate, below and above 100 hPa separately: 0.1 K/day. On other planets the split is at the coldest level.
 
-The consolidated bar is max(2 × RRTMG's own error, floor). RRTMG's error has not been measured, so the floors stand alone. A recipe can replace them.
+A recipe can replace them.
+
+**RRTMG on Earth.** RRTMG is run clear-sky on the same columns, gas amounts and gas states, and its difference from line-by-line goes through the same five groups. It appears on the front as a horizontal line, and each layout is marked by whether it is closer to line-by-line than RRTMG is, group by group. The report also gives CORK minus RRTMG directly. The search never uses RRTMG, and the tolerances do not depend on it: this replaces the consolidated bar max(2 × RRTMG's own error, floor). RRTMG minus line-by-line is not purely RRTMG's fitting error. It also contains its older line data and continuum and its own diffusivity angle, so the report calls it a difference.
 
 - **The number on the front** is the mean, over the five groups (top, surface, forcing, heating below, heating above), of the RMS ratio over columns. The report lists each group and marks a point "within tolerance" only if all five are at most 1.
 - **The searched objective** adds 0.25 × the sum over bands of the same ratio for each band alone (flux, forcing and heating). This charges for cancellation between bands. Without it, layouts did worse on unseen columns in 5 of 10 cases, better in 3 and the same in 2: weak evidence, kept because it also makes per-band diagnostics meaningful.
@@ -439,12 +443,13 @@ def test_fewer_blocks_than_cells_returns_the_blocks(): ...
 
 **Interfaces:**
 - `python -m scripts.spectral optimize RECIPE.toml [--out DIR] [--jobs 4]`; default `DIR` is `./spectral_build/<stem>_front/`.
+- `[optimize] reference_scheme` (optional, a path; Task 1 reads it into `OptimizeSettings.reference_scheme: Path | None`): an `.npz` of another scheme's net fluxes, `net_flux (ncol, nstate, nlay+1)` with `profile` and `state` names and a `label`. The report scores it like a layout, against line-by-line. The optimizer does not know which scheme it is.
 - `write_recipe(base: CorkRecipe, layout, edges_cm1, quadrature, axis_set, stored, path) -> None`: the base recipe without `[optimize]`, with new `bands.edges_cm1`, `cork.ngpt`, `cork.g_split`, the axes and the additive gases (key names from the table session's merged recipe format).
 - `DIR` holds `front.csv`, `front.md`, `front.png`, `interval_table_<axis set>.npz` and `recipes/<name>_<cost>.toml`.
 
 `front.csv` columns: axis set, one g or per band, bands, total g-points, cost, predicted ms (Python, numba), MB, error on searched columns, error on held-out columns, the five group ratios (held-out), within tolerance, edges, g per band, gases stored per band, recipe path. At most 12 recipes per axis set, evenly spaced in log cost along the front.
 
-The figure: error (log) against cost, one colour per axis set; filled markers for searched columns, open for held-out; a line at 1; megabytes written beside each recipe point. Follow the `dataviz` skill.
+The figure: error (log) against cost, one colour per axis set; filled markers for searched columns, open for held-out; a line at 1; on Earth a second line at RRTMG's own ratio; megabytes written beside each recipe point. Follow the `dataviz` skill.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -455,6 +460,9 @@ def test_every_recipe_loads_and_drops_the_optimize_section(front_dir):
         assert r.ngpt * r.n_band == row(p)["total g-points"]
 def test_front_is_non_dominated(front_dir): ...
 def test_held_out_columns_do_not_change_the_layouts(tmp_path): ...   # two runs, different held-out sets
+def test_reference_scheme_equal_to_lbl_scores_zero(tmp_path): ...
+def test_reference_scheme_does_not_change_the_front(tmp_path): ...
+def test_reference_scheme_missing_a_profile_is_an_error(tmp_path): ...   # match=the profile's name
 def test_warning_when_held_out_is_much_worse(): ...                   # match="more search profiles"
 def test_command_on_the_synthetic_recipe_with_a_three_gas_and_a_one_gas_mixture(tmp_path): ...
 ```
@@ -484,17 +492,18 @@ def test_end_nodes_stay(): ...
 
 ### Task 9: Validation on Earth longwave, then Titan
 
-**Files:** Create `scripts/experiments/spectral/optimizer_profiles.py`, `scripts/experiments/spectral/optimizer_recipes/{earth_lw,titan_lw}.toml`, `debug_data/spectral/optimizer/report.md`.
+**Files:** Create `scripts/experiments/spectral/optimizer_profiles.py`, `scripts/experiments/spectral/optimizer_rrtmg_reference.py`, `scripts/experiments/spectral/optimizer_recipes/{earth_lw,titan_lw}.toml`, `debug_data/spectral/optimizer/report.md`.
 
 - [ ] **Step 1: Write the 27 Earth profiles** from the AMIP states as the design says. CH₄ and N₂O take the values those states carry.
 - [ ] **Step 2: Fetch the missing lines.** N₂O over 0–3350 cm⁻¹ and O₃ below 525 cm⁻¹ are not in the cache. The table session may have fetched them; if not, ask Joy before downloading from HITRANonline.
-- [ ] **Step 3: Run the Earth front:** H₂O, CO₂, O₃, CH₄, N₂O; all three axis sets. Record the time of each stage against the estimates.
-- [ ] **Step 4: Compare on one plot** with the layouts found by hand (`earth_lw_small36`, `earth_lw_small40`, `earth_lw_small56` and `earth_high_res_lw` in `scripts/experiments/spectral/kfit_recipes/`, and the three in `search.log`). Evaluate each with the five gases by calling `interval_errors` on its own edges. Pass: at each one's cost, the front's held-out error is no larger. If a hand layout wins, find out why before going on.
-- [ ] **Step 5: Build three points** (about 24, 40 and 100 g-points) with the ordinary `build` command. Through `CorkLongwaveRadiation`, compare flux, forcing and heating with the prediction. Pass: flux within 0.3 W m⁻² of the layout prediction. Measure ms per call against the cost model. Pass: within 10 %.
-- [ ] **Step 6: Clouds.** Run the table session's low liquid, thin cirrus and deep overcast cases on those three layouts, and report the extra error.
-- [ ] **Step 7: Settle g per band.** With 12 held-out columns, report the held-out error of both fronts at 24, 32, 40, 48 and 56 g-points.
-- [ ] **Step 8: Run Titan:** N₂ background with N₂–N₂ and N₂–CH₄ CIA, CH₄ as an additive runtime gas (the CIA stays at the recipe's CH₄ amount; say so). Profiles: the two Titan columns in `debug_data/spectral/task10`, both shifted by ±5 K; hold out one shifted pair. No water and no CO₂, so any leftover Earth assumption fails here. Compare with the shipped 4-band × 2-g layout.
-- [ ] **Step 9: Write `report.md`** (mechanism first, few numbers, tested or conjecture on each claim), commit, and **stop: report to Joy.** Joy picks the points. No shipped table changes.
+- [ ] **Step 3: Write RRTMG's fluxes** on the 27 columns and all gas states with `optimizer_rrtmg_reference.py`: `climt.RRTMGLongwave`, clear sky, O₂, CFCs and CCl₄ set to zero, surface emissivity 1, interface temperatures as the line-by-line reference uses them. Name the file in the Earth recipe's `reference_scheme`.
+- [ ] **Step 4: Run the Earth front:** H₂O, CO₂, O₃, CH₄, N₂O; all three axis sets. Record the time of each stage against the estimates.
+- [ ] **Step 5: Compare on one plot** with the layouts found by hand (`earth_lw_small36`, `earth_lw_small40`, `earth_lw_small56` and `earth_high_res_lw` in `scripts/experiments/spectral/kfit_recipes/`, and the three in `search.log`). Evaluate each with the five gases by calling `interval_errors` on its own edges. Pass: at each one's cost, the front's held-out error is no larger. If a hand layout wins, find out why before going on.
+- [ ] **Step 6: Build three points** (about 24, 40 and 100 g-points) with the ordinary `build` command. Through `CorkLongwaveRadiation`, compare flux, forcing and heating with the prediction. Pass: flux within 0.3 W m⁻² of the layout prediction. Measure ms per call against the cost model. Pass: within 10 %.
+- [ ] **Step 7: Clouds.** Run the table session's low liquid, thin cirrus and deep overcast cases on those three layouts, and report the extra error.
+- [ ] **Step 8: Settle g per band.** With 12 held-out columns, report the held-out error of both fronts at 24, 32, 40, 48 and 56 g-points.
+- [ ] **Step 9: Run Titan:** N₂ background with N₂–N₂ and N₂–CH₄ CIA, CH₄ as an additive runtime gas (the CIA stays at the recipe's CH₄ amount; say so). Profiles: the two Titan columns in `debug_data/spectral/task10`, both shifted by ±5 K; hold out one shifted pair. No water and no CO₂, so any leftover Earth assumption fails here. The benchmark is line-by-line only. Compare with the shipped 4-band × 2-g layout.
+- [ ] **Step 10: Write `report.md`** (mechanism first, few numbers, tested or conjecture on each claim), commit, and **stop: report to Joy.** Joy picks the points. No shipped table changes.
 
 ### Task 10: Shortwave
 
@@ -516,14 +525,14 @@ Starts when the table session has shortwave cross-sections and a finer solar spe
 
 - [ ] **Step 1: Write the failing tests:** tables without the variable give bit-identical fluxes; a table with 8 g in every band and `gpoints_in_band = 8` equals the plain table bit for bit; a mixed table equals the sum of single-band tables to `rtol=1e-12`; numba, Python and JAX agree to `1e-12`; the Python path's time follows Σ g, not bands × largest g, within 15 %.
 - [ ] **Step 2: Run, fail. Step 3: Implement. Step 4: Run the full suite** (`--ignore=tests/test_hd209458b_reproduction.py`), and compare failures with the base branch.
-- [ ] **Step 5: Commit** `feat(cork): a table can use fewer g-points in some bands`; rerun Task 9 Step 5 for one mixed point.
+- [ ] **Step 5: Commit** `feat(cork): a table can use fewer g-points in some bands`; rerun Task 9 Step 6 for one mixed point.
 
 ---
 
 ## Decisions for Joy
 
 1. **Approve the design,** in particular one accuracy number (the mean of five error-to-tolerance ratios) with the groups listed beside it.
-2. **Tolerances.** Use the consolidated floors, plus 3 % for large forcings, until RRTMG's own error is measured?
+2. **Benchmarks: decided 23 Dec 2026.** Line-by-line on every planet, and RRTMG as well on Earth. Still open: whether the tolerance values above (1 W m⁻²; 0.1 W m⁻² or 3 %; 0.1 K/day) are the right yardstick.
 3. **g-points per band** stays a separate, later decision (Task 11), taken on 12 held-out columns.
 
 ## Not in this plan
