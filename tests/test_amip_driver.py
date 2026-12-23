@@ -76,6 +76,19 @@ def test_start_file_from_the_old_coupling(driver):
     np.testing.assert_array_equal(values(state["land_ice_thickness"]), np.full(ice.sum(), 100.0))
 
 
+def test_start_file_without_a_roughness_length(driver):
+    """A state saved with SimpleBoundaryLayer; StableBoundaryLayer reads the field."""
+    state, _, _, _ = earth_state()
+    state.pop("surface_roughness_length", None)
+    assert driver.add_roughness_length(state)
+    field = state["surface_roughness_length"]
+    assert field.dims == state["surface_temperature"].dims and field.attrs["units"] == "m"
+    np.testing.assert_array_equal(field.values, 3.21e-5)
+    field.values[...] = 0.1
+    assert not driver.add_roughness_length(state)
+    np.testing.assert_array_equal(state["surface_roughness_length"].values, 0.1)
+
+
 def test_loaded_state_drops_the_old_net_heat_flux(driver, tmp_path):
     """The one-surface coupling left its mean forcing in the state. Nothing updates it now, so
     a run started from such a file would save the same values in every checkpoint."""

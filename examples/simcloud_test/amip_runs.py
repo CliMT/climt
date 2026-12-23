@@ -57,6 +57,7 @@ from climt import (RRTMGShortwave,
                    get_default_state)
 
 from climt._components.land_ice.surface import RRTMG_ALBEDOS
+from climt._core.initialization import default_values
 from gfs_dynamical_core import GFSDynamicalCore
 from gfs_dynamical_core.topography import hoskins_filter
 
@@ -891,6 +892,19 @@ def fields_from_old_coupling(state, surface):
             if name not in state or state[name].dims != field.dims]
 
 
+def add_roughness_length(state):
+    """Give a start state saved before StableBoundaryLayer (23 December 2026) the roughness
+    length it reads: climt's default, as in a fresh start. Returns whether it was missing."""
+    name = 'surface_roughness_length'
+    if name in state:
+        return False
+    default = default_values[name]
+    surface = state['surface_temperature']
+    state[name] = DataArray(np.full(surface.shape, default['value']), dims=surface.dims,
+                            attrs={'units': default['units']})
+    return True
+
+
 # ---- initial state ------------------------------------------------------------
 
 def fresh_state(dycore, surface, land_mask, nx, ny, topography):
@@ -1341,6 +1355,10 @@ def run(days, nx, ny, radiation='rrtmg', condensation=None, topography='real', r
                 os.remove(old_output)
         if start_from:
             print(f"Starting from {start_from} ({state['time']}) at day 0", flush=True)
+            if add_roughness_length(state):
+                print("note: the start state was saved with an older boundary layer (it has no "
+                      "surface_roughness_length; climt's default is used). Let the run adjust "
+                      "before averaging", flush=True)
             if topography != 'real':
                 print('note: --topography only applies to a fresh start; a start file keeps its own', flush=True)
             save_geography(state, nx, ny)
