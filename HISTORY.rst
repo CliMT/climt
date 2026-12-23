@@ -10,6 +10,13 @@ Unreleased
   ``DataOcean`` and ``ThicknessDistributionSeaIce``. The default 0 leaves results unchanged.
   Both Earth AMIPs use 2 m/s: in calm air a thick ice or snow layer is unstable, since the
   emitted longwave is held between radiation calls (``docs/user-guide/sea_land_ice.qmd``).
+* **Added** — ``examples/simcloud_test/amip_runs.py`` and
+  ``scripts/experiments/tune_simcloud_offline.py`` take ``--linear-a-surf``, ``--linear-a-top``
+  and ``--linear-power``, ``SimCloud``'s critical humidity, and
+  ``scripts/experiments/fit_simcloud_cloud_amounts.py`` fits them to CALIPSO-GOCCP cloud
+  amounts on saved states. The defaults are unchanged.
+* **Fixed** — ``scripts/experiments/cloud_scheme_screen.py`` stopped with ``AttributeError:
+  is_water``; it now takes the saturation constants from ``SimCloud``.
 * **Added** — ``ConstantDrag`` has ``has_jax_kernel``, so no surface treats it as a
   special case under JAX. A subclass with its own ``array_call`` does not inherit it.
 * **Added** — ``examples/amip/run.py``: an Earth AMIP (observed SST, bucket land, land ice,
