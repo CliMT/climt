@@ -293,9 +293,10 @@ def test_reference_scheme_missing_a_state_is_an_error(here):
 
 
 def test_warning_when_the_held_out_error_is_much_larger(here):
+    """Without a separate gas: its overlap errs alike in all columns here."""
     write_profile(here / "moist.npz", 360.0, 0.3)
     with pytest.warns(UserWarning, match="more search profiles"):
-        go(here, THREE + HELD_OUT)
+        go(here, TWO + HELD_OUT)
     assert "more search profiles" in (here / "front" / "front.md").read_text()
 
 

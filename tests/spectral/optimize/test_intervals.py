@@ -7,8 +7,9 @@ import numpy as np
 import pytest
 
 from climt._components.cork.lw.kernels import lw_transport
+from climt._components.cork.optics.minor_gases import add_minor_gases, overlap_rorr
 from scripts.spectral.cork.build import nu_grid
-from scripts.spectral.cork.k_distribution import kappa_to_k_coeffs
+from scripts.spectral.cork.k_distribution import g_quadrature, k_at_nodes, kappa_to_k_coeffs
 from scripts.spectral.cork.planck_fraction import planck_flux
 from scripts.spectral.data import continua
 from scripts.spectral.optimize import intervals
@@ -87,7 +88,8 @@ def direct_lbl(ab, p, states):
 
 def direct(ab, p, s, axis_set, stored, layout):
     """The layout's net flux (state, layer + 1), solved in one go for all its
-    bands, with k(g) from the builder's own function."""
+    bands, with k(g) from the builder's own function and separate gases mixed
+    by the array form of the runtime's rule, band by band."""
     edges = [EDGES[layout[0][0]]] + [EDGES[j] for _, j, _ in layout]
     additive = [g for g in s.runtime_gases if g not in axis_set]
     quads = [s.quadratures[q] for *_, q in layout]
@@ -112,20 +114,21 @@ def direct(ab, p, s, axis_set, stored, layout):
         main = ab.background + sum(x[g] * ab.gas[g] for g in axis_set)
         if "H2O" in axis_set and not s.decouple_continuum:
             main = main + cont
-        k = fit(main)
+        tau = fit(main) * ab.air_mass
+        if s.decouple_continuum:
+            for b, (i, j, _) in enumerate(layout):
+                if "H2O" in axis_set or stored[i, j, additive.index("H2O")]:
+                    tau[b] += cont[:, masks[b]].mean(1) * ab.air_mass
         for a, g in enumerate(additive):
             kg = x[g] * ab.gas[g]
             if g == "H2O" and not s.decouple_continuum:
                 kg = kg + cont
-            kg = fit(kg)
+            tau_gas = fit(kg) * ab.air_mass
             for b, (i, j, _) in enumerate(layout):
                 if stored[i, j, a]:
-                    k[b] += kg[b]
-        if s.decouple_continuum:
-            for b, (i, j, _) in enumerate(layout):
-                if "H2O" in axis_set or stored[i, j, additive.index("H2O")]:
-                    k[b] += cont[:, masks[b]].mean(1)
-        out.append(solve(k * ab.air_mass, source, surface, w))
+                    n = quads[b][0]
+                    tau[b, :n] = overlap_rorr(np, tau[b, :n], tau_gas[b, :n], w[b, :n])
+        out.append(solve(tau, source, surface, w))
     return np.array(out)
 
 
@@ -190,11 +193,82 @@ def test_grey_band_has_no_error():
         assert np.nanmax(np.abs(tab.error)) < 1e-9
 
 
-def test_additive_equals_axis_when_gases_absorb_in_step():
+def one_band(quadrature, gases=("H2O", "CO2", "O3", "CH4"), **kw):
+    """Cells 2 to 5 as one band with H2O and CO2 on the axes: (column, settings,
+    k(g) of the main sum and of each separate gas, weights)."""
+    p, s = make_profile(), dataclasses.replace(make_settings(gases, **kw), quadratures=[quadrature])
+    ab = make_absorption(p, gases)
+    here = (NU >= EDGES[2]) & (NU < EDGES[6])
+    nodes, w = g_quadrature(*quadrature)
+    main = ab.background + ab.gas["H2O"] + ab.gas["CO2"]
+    k = [k_at_nodes(np.sort(x[:, here]), nodes).T for x in (main, *(ab.gas[g] for g in gases[2:]))]
+    return prepare_column(p, ab, s, ("H2O", "CO2"), EDGES), s, k, w
+
+
+def flux_of(column, tau, w):
+    """Net flux of ``one_band``, from its optical depth (g, layer)."""
+    source, surface = column.reference.source[:, 2:6].sum(-1), column.reference.surface[2:6].sum()
+    return net_flux(tau.T, source[:, None], surface) @ w
+
+
+@pytest.mark.parametrize("quadrature", [(2, None), (4, None), (8, None), (3, (0.9, 2))])
+def test_separate_gases_are_mixed_as_the_runtime_does(quadrature):
+    column, s, (main, o3, ch4), w = one_band(quadrature)
+    lbl = column.reference.lbl[..., 2:6].sum(-1)
+    k = np.stack([o3, ch4])[..., None]
+    for state, m in enumerate(gas_states(s).values()):
+        if "H2O" in m or "CO2" in m:
+            continue
+        mass = np.stack([m.get(g, 1.0) * column.air_mass for g in ("O3", "CH4")])[..., None]
+        tau = add_minor_gases(np, (main * column.air_mass)[None, ..., None], k, mass, w[None],
+                              [(0, 0), (1, 0)])[0, ..., 0]
+        got = interval_error(column, 2, 6)[0, state] + lbl[state]
+        np.testing.assert_allclose(got, flux_of(column, tau, w), atol=1e-10)
+        if state == 0:              # the two rules must differ for this to test anything
+            same_g = flux_of(column, (main + o3 + ch4) * column.air_mass, w)
+            assert np.abs(got - same_g).max() > 0.05
+
+
+def test_gases_are_mixed_in_the_order_of_the_runtime_gases():
+    """The result depends on the order, so the table must store the same one."""
+    column, _, (main, o3, ch4), w = one_band((4, None), perturbations={})
+    got = interval_error(column, 2, 6)[0, 0] + column.reference.lbl[0, :, 2:6].sum(-1)
+    fluxes = []
+    for order in ((o3, ch4), (ch4, o3)):
+        tau = main * column.air_mass
+        for k in order:
+            tau = overlap_rorr(np, tau, k * column.air_mass, w)
+        fluxes.append(flux_of(column, tau, w))
+    np.testing.assert_allclose(got, fluxes[0], atol=1e-10)
+    assert np.abs(got - fluxes[1]).max() > 1e-4
+
+
+def test_one_g_point_has_no_overlap():
+    """The mean of a sum is the sum of the means: same-g addition is exact."""
+    column, _, (main, o3, ch4), w = one_band((1, None))
+    got = interval_error(column, 2, 6)[0, 0] + column.reference.lbl[0, :, 2:6].sum(-1)
+    want = flux_of(column, (main + o3 + ch4) * column.air_mass, w)
+    np.testing.assert_allclose(got, want, atol=1e-11)
+
+
+def test_a_gas_at_zero_amount_changes_nothing():
+    p, s = make_profile(), make_settings()
+    ab = make_absorption(p)
+    state = list(gas_states(s)).index("no O3")
+    col = prepare_column(p, ab, s, ("H2O", "CO2"), EDGES)
+    with_it, without = (interval_error(col, 1, 7, np.array([x])) for x in (True, False))
+    np.testing.assert_array_equal(with_it[:, state], without[:, state])
+    assert not np.array_equal(with_it[:, 0], without[:, 0])
+    ab.gas["O3"][:] = 0.0
+    col = prepare_column(p, ab, s, ("H2O", "CO2"), EDGES)
+    np.testing.assert_array_equal(*(interval_error(col, 1, 7, np.array([x])) for x in (True, False)))
+
+
+def test_a_grey_separate_gas_equals_an_axis_gas():
+    """Nothing to mix: a gas constant in wavenumber adds to every g-point."""
     p, s = make_profile(), make_settings(("H2O", "CO2"))
     ab = make_absorption(p, ("H2O", "CO2"))
-    ab.background[:] = 0.0
-    ab.gas["CO2"] = 0.3 * ab.gas["H2O"]
+    ab.gas["CO2"][:] = ab.gas["CO2"][:, :1]
     axis = interval_errors([p], [ab], s, ("H2O", "CO2"), EDGES, 1)
     additive = interval_errors([p], [ab], s, ("H2O",), EDGES, 1)
     assert axis.stored.shape[-1] == 0 and np.nanmax(np.abs(axis.error)) > 0.1

@@ -17,16 +17,20 @@ pi B(nu) dnu at each wavenumber. Correlated-k gives every g-point of a band the
 sum of the same samples, as the runtime does with its Planck fraction, so a
 grey band has no error.
 
-In one band, k at each g-point is
+In one band, the optical depth at each g-point starts as that of the sorted sum
+of the axis gases and the background. The band's additive gases, each sorted
+alone, are then mixed in by the runtime's own function (``add_minor_gases``:
+random overlap, re-sorted and averaged back onto the g-points), one after
+another in the order of ``additive_gases``. The result depends on that order, so
+recipes.py stores the gases in the same one. The rule weights the g-points of
+one quadrature, so it is applied to each quadrature apart.
 
-    main + sum over the band's additive gases of (its own k, at the same g),
-
-where ``main`` is the sorted sum of the axis gases and the background. The H2O
-continuum goes in as its band mean when the recipe decouples it, and otherwise
-into the sorted sum that holds the H2O lines. It belongs to H2O: where H2O is an
-additive gas that a band does not store, the continuum is left out too. It is
-computed at each state's own H2O amount, which one k per kg of an additive gas
-cannot follow, so the settings do not offer additive H2O with its continuum.
+The H2O continuum is added before the additive gases, as its band mean, when the
+recipe decouples it, and otherwise goes into the sorted sum that holds the H2O
+lines. It belongs to H2O: where H2O is an additive gas that a band does not
+store, the continuum is left out too. It is computed at each state's own H2O
+amount, which one k per kg of an additive gas cannot follow, so the settings do
+not offer additive H2O with its continuum.
 
 An additive gas is stored in an interval if removing it changes the
 line-by-line net flux of that interval by more than ``drop_gas_below_W_m2`` at
@@ -42,6 +46,7 @@ import numba
 import numpy as np
 
 from climt._components.cork.lw.kernels import lw_transport
+from climt._components.cork.optics.minor_gases import add_minor_gases
 
 from ..cork.k_distribution import g_quadrature, k_at_nodes
 from ..cork.planck_fraction import planck_flux
@@ -88,11 +93,12 @@ class Column:
     continuum_gas: int | None               # additive gas the decoupled continuum belongs to
     width: np.ndarray                       # wavenumbers in each cell
     nodes: np.ndarray                       # g-points of all quadratures in a row
-    weights: np.ndarray                     # (g-point, quadrature)
+    rules: list[tuple[slice, np.ndarray]]   # per quadrature: its nodes, their weights
 
 
 def additive_gases(settings, axis_set) -> tuple[str, ...]:
-    """The runtime gases that are not axes, in the order of ``stored``."""
+    """The runtime gases that are not axes, in the order of ``stored``, which is
+    the order they are mixed and written in."""
     return tuple(g for g in settings.runtime_gases if g not in axis_set)
 
 
@@ -192,19 +198,16 @@ def _column(reference, absorption, settings, axis_set, starts) -> Column:
             for m in states]
     minor = [[additive(g, m) for g in gases] for m in states]
     decoupled = continuum.present and settings.decouple_continuum
-    rules = [g_quadrature(*q) for q in settings.quadratures]
-    weights = np.zeros((sum(len(g) for g, _ in rules), len(rules)))
-    first = 0
-    for q, (_, w) in enumerate(rules):
-        weights[first:first + len(w), q] = w
-        first += len(w)
+    nodes, weights = zip(*(g_quadrature(*q) for q in settings.quadratures))
+    ends = np.cumsum([len(w) for w in weights])
     cells = [np.sort(np.stack([k[:, a:b] for k in parts]), axis=-1)
              for a, b in zip(starts[:-1], starts[1:])]
     return Column(
         reference=reference, air_mass=absorption.air_mass, cells=cells, main=main, additive=minor,
         continuum=[_cell_sums(continuum(m), starts) if decoupled else None for m in states],
         continuum_gas=gases.index("H2O") if decoupled and "H2O" in gases else None,
-        width=np.diff(starts), nodes=np.concatenate([g for g, _ in rules]), weights=weights)
+        width=np.diff(starts), nodes=np.concatenate(nodes),
+        rules=[(slice(end - len(w), end), w) for end, w in zip(ends, weights)])
 
 
 def prepare_column(profile, absorption, settings, axis_set, edges_cm1, removals=True) -> Column:
@@ -242,6 +245,18 @@ def _changes(ref: _Reference, first: int, end: int) -> np.ndarray:
     return np.abs(d).max(axis=(1, 2))
 
 
+def _mix(column: Column, tau, at_g, used) -> np.ndarray:
+    """``tau`` (g-point, layer, state) with the additive gases ``used`` mixed in.
+    ``at_g`` (part, layer, g-point): every part's k."""
+    k = np.stack([at_g[[parts[a][0] for parts in column.additive]] for a in used])
+    k = np.ascontiguousarray(k.transpose(0, 3, 2, 1))       # (gas, g-point, layer, state)
+    mass = np.array([[parts[a][1] for parts in column.additive] for a in used])
+    mass = mass[:, None] * column.air_mass[:, None]         # (gas, layer, state)
+    pairs = [(gas, 0) for gas in range(len(used))]          # all in band 0
+    return np.concatenate([add_minor_gases(np, tau[None, g], k[:, g], mass, w[None], pairs)[0]
+                           for g, w in column.rules])
+
+
 def interval_error(column: Column, first: int, end: int, stored=None, sorted_k=None) -> np.ndarray:
     """Net-flux error, W m-2, of the band made of cells ``first`` to ``end`` - 1:
     (quadrature, state, interface), top of the atmosphere first.
@@ -253,20 +268,21 @@ def interval_error(column: Column, first: int, end: int, stored=None, sorted_k=N
     if sorted_k is None:
         sorted_k = merge_sorted(*column.cells[here])
     at_g = k_at_nodes(sorted_k, column.nodes)               # (part, layer, g-point)
-    nstate, nlay, ng = len(column.main), at_g.shape[1], at_g.shape[2]
     k = at_g[column.main]                                   # (state, layer, g-point), a copy
-    for s in range(nstate):
-        for a, (part, multiplier) in enumerate(column.additive[s]):
-            if stored is None or stored[a]:
-                k[s] += multiplier * at_g[part]
-        if column.continuum[s] is not None and (
+    for s, continuum in enumerate(column.continuum):
+        if continuum is not None and (
                 stored is None or column.continuum_gas is None or stored[column.continuum_gas]):
-            mean = column.continuum[s][:, here].sum(-1) / column.width[here].sum()
-            k[s] += mean[:, None]
+            k[s] += (continuum[:, here].sum(-1) / column.width[here].sum())[:, None]
+    tau = (k * column.air_mass[:, None]).transpose(2, 1, 0)         # (g-point, layer, state)
+    used = [a for a in range(len(column.additive[0])) if stored is None or stored[a]]
+    if used:
+        tau = _mix(column, tau, at_g, used)
+    ng, nlay, nstate = tau.shape
     ref = column.reference
-    tau = (k * column.air_mass[:, None]).transpose(1, 0, 2).reshape(nlay, nstate * ng)
-    f = net_flux(tau, ref.source[:, here].sum(-1)[:, None], ref.surface[here].sum())
-    f = np.einsum("isg,gq->qsi", f.reshape(nlay + 1, nstate, ng), column.weights)
+    f = net_flux(tau.transpose(1, 0, 2).reshape(nlay, ng * nstate),
+                 ref.source[:, here].sum(-1)[:, None], ref.surface[here].sum())
+    f = f.reshape(nlay + 1, ng, nstate)
+    f = np.stack([np.einsum("igs,g->si", f[:, g], w) for g, w in column.rules])
     return f - ref.lbl[..., here].sum(-1)
 
 

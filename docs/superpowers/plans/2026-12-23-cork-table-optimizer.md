@@ -68,7 +68,7 @@ A gas has one of three roles:
 | Role | Meaning | Run time | Table size |
 |---|---|---|---|
 | **axis** | sorted together with the other axis gases at every node of its amount | none per g-point beyond the lookup (not measured) | × number of nodes (7–15) |
-| **additive** | its own k(band, g, T, p), added at the same g, times its runtime amount | + 0.09 (numba, many columns) to 0.18 (Python loops) g-points per g-point, in the bands that store it | + bands × g × T × p; about 1/80 of the main array of the 40-g-point recipe |
+| **additive** | its own k(band, g, T, p), times its runtime amount, mixed with the main optical depth by random overlap | + 0.09 (numba, many columns) to 0.18 (Python loops) g-points per g-point, in the bands that store it | + bands × g × T × p; about 1/80 of the main array of the 40-g-point recipe |
 | **background** | at a fixed amount, inside the main array | none | none |
 
 **How a gas gets its role.**
@@ -76,13 +76,19 @@ A gas has one of three roles:
 2. Every other gas is a runtime gas. The table format supports only the axis sets {}, {H₂O} and {H₂O, CO₂}. The optimizer runs once per axis set the recipe's gases allow, with the remaining runtime gases additive. If water vapour varies at runtime and the recipe includes its MT_CKD continuum, water must be an axis, so {} is left out: the self continuum grows as the square of the amount, and an additive gas, with one k per kg, cannot follow that. That is at most two runs with such water and one without water, however many gases there are; only water without its continuum allows all three.
 3. `[optimize] axis_sets` can restrict them.
 
-**Overlap within a band.** Tested on four columns. An additive gas is added at the same g.
-- Ozone: the OLR change on removing it is within 0.1 W m⁻² of what sorting all gases together gives (17 bands × 8 g).
-- CH₄ at 1250–1400 cm⁻¹: +0.5 to +1.2 W m⁻² of OLR, and a CH₄ doubling comes out 0.1–0.4 W m⁻² too weak. This is the largest overlap error.
+**Overlap within a band.** CORK's runtime mixes each additive gas into the band's main optical depth (continuum included) by random overlap, re-sorted and averaged back onto the g-points (`climt/_components/cork/optics/minor_gases.py`). The interval errors call that same function, once per quadrature, one gas at a time. The order of the gases matters, so there is one: that of the recipe's `[lines.GAS]` tables, in the errors, in the written recipe and so in the table.
+
+Measured with 14 bands × 3 g and five gases (moist RCE / mid-latitude summer), correlated-k minus line-by-line at the exact state, net flux at the top:
+
+| | W m⁻² |
+|---|---|
+| random overlap (the runtime) | +0.88 / +0.14 |
+| added at the same g (this plan's first version) | +3.91 / +2.94 |
+
 - Rejected: averaging the gas over each g-point of the H₂O + CO₂ ordering. It makes OLR 6 to 15 W m⁻² too low, because the average turns the gas's lines into a grey absorber.
 - Rejected: storing the increment sort(main + gas) − sort(main) at one reference humidity. It replaces the CH₄ error by −0.6 to −1.4.
 
-If the additive CH₄ error is still what limits the front after validation, the next thing to try is a humidity axis for that gas in that band. This plan does not build it.
+**What the runtime can hold.** It takes only O₃, CH₄ and N₂O as separate gases, and only in a table with an H₂O axis. Layouts that need more (CO₂ without an axis, Titan's CH₄ without H₂O) are still scored, but get no recipe, and `front.md` says why.
 
 **Growth with the number of gases n.** Line-by-line work and cache size grow as n. Interval work grows as n (one sort per gas) times the number of gas states (1 + one or two per runtime gas). The search does not depend on n.
 
@@ -538,7 +544,7 @@ Starts when the table session has shortwave cross-sections and a finer solar spe
 ## Not in this plan
 
 - Runtime axes for gases other than H₂O and CO₂, and a humidity axis for an additive gas.
-- Random overlap of gases (its cost grows as g to the power of the number of gases).
+- Separate gases in a table without an H₂O axis, or other than O₃, CH₄ and N₂O (needs the runtime and the builder).
 - Storing ln k in tables; a vectorised numpy path for the browser.
 - Fitting k to layer transmission instead of reading the sorted k (the prototype's `t` rule gained about 1 score unit at 10 bands, but depends on the layer's path).
 - Replacing shipped tables.
