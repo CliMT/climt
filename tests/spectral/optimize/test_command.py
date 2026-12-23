@@ -445,17 +445,21 @@ def test_warning_when_the_held_out_error_is_much_larger(here):
     assert "more search profiles" in (here / "front" / "front.md").read_text()
 
 
-def test_the_repeat_uses_half_the_beam(here, monkeypatch):
+def test_the_repeat_is_twice_as_wide_for_one_g_and_half_for_g_per_band(here, monkeypatch):
     widths, real = [], run.search_front
 
-    def spy(v, slices, settings, *args):
-        widths.append(settings.beam_width)
-        return real(v, slices, settings, *args)
+    def spy(v, slices, settings, per_band_g, *args):
+        widths.append((per_band_g, settings.beam_width))
+        return real(v, slices, settings, per_band_g, *args)
 
     monkeypatch.setattr(run, "search_front", spy)
     go(here, ONE)
-    assert sorted(widths) == [10, 10, 20, 20]
-    assert "half the beam width" in (here / "front" / "front.md").read_text()
+    assert sorted(widths) == [(False, 20), (False, 40), (True, 10), (True, 20)]
+    text = (here / "front" / "front.md").read_text()
+    assert "repeated at twice that width (40)" in text
+    assert "repeated at half (10)" in text
+    assert "Convergence, against width 40:" in text
+    assert "Convergence, against width 10:" in text
 
 
 @pytest.mark.parametrize("jobs", ["0", "5"])

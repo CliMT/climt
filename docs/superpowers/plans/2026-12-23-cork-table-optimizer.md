@@ -164,7 +164,7 @@ The recipe can list them. Otherwise: start from 400 blocks holding equal shares 
 
 ## Search
 
-Left to right over the edges, keep the 500 best partial layouts at each (edge, total g-points) instead of one; then try moving single edges and trading g-points between two bands. With g chosen per band, width 500 plus swaps is within 4 % of width 2000 on the searched objective, in 10 s. With one g for all bands it has converged. The run repeats the search at twice the width and reports the change.
+Left to right over the edges, keep the 500 best partial layouts at each (edge, total g-points) instead of one; then try moving single edges and trading g-points between two bands. With g chosen per band, width 500 plus swaps is within 4 % of width 2000 on the searched objective, in 10 s. With one g for all bands it has converged. The run repeats the search at twice the width and reports the change. With g chosen per band that would need about 10 GB, so there the repeat is at half the width, a weaker check: it shows only that halving changes little (Joy, 23 Dec 2026: twice for one g, which is what recipes are written for; half for g per band).
 
 Alternatives considered: greedy merging and swaps (3 % worse at best, much slower, no front); exhaustive search (feasible only for one g at one band count); integer programming (exact, but a new dependency for a few percent).
 

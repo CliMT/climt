@@ -210,6 +210,19 @@ def _edges(o: dict, lo: float, hi: float) -> tuple[np.ndarray | None, tuple[floa
     return candidates, tuple(float(e) for e in fixed)
 
 
+def check_width(beam_width: int, per_band_g: bool) -> int:
+    """The beam width of the repeat that checks a search's convergence.
+
+    With one quadrature for all bands the search is repeated twice as wide: if
+    that finds nothing better, the width suffices. With the quadrature chosen
+    per band, twice the width needs about twice the memory (about 10 GB on
+    Earth's 60 cells at width 1000), so the repeat is at half the width. That
+    shows only that halving changes little, not that a wider search would find
+    nothing better: the best value can level off over a range of widths and
+    then drop again."""
+    return max(1, beam_width // 2) if per_band_g else 2 * beam_width
+
+
 @dataclass(frozen=True)
 class CloudLayer:
     spectrum: Path              # file of mass absorption coefficients (clouds.py)

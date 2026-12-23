@@ -37,7 +37,7 @@ from .recipes import recipe_grid, tidy_edges, write_recipe
 from .report import (Front, Point, Reference, axis_label, draw, held_out_warning, pick_spaced,
                      write_csv, write_markdown)
 from .search import pareto, search_front
-from .settings import OptimizeSettings
+from .settings import OptimizeSettings, check_width
 
 
 @contextmanager
@@ -228,10 +228,11 @@ def _objective(scored: _Scored, layout, weight: float) -> float:
 
 def _search(axes: _Axes, settings, per_band_g: bool) -> tuple[list, float]:
     """The best layout at every total number of g-points, and the largest
-    relative change of its objective at half the beam width."""
-    half = dataclasses.replace(settings, beam_width=max(1, settings.beam_width // 2))
+    relative change of its objective in the repeat at ``check_width``. The
+    layouts are those of the settings' own width either way."""
+    check = dataclasses.replace(settings, beam_width=check_width(settings.beam_width, per_band_g))
     best = []
-    for s in (half, settings):
+    for s in (check, settings):
         found = search_front(axes.searched.v, axes.searched.slices, s, per_band_g, axes.edges)
         best.append({total: layouts[0] for total, layouts in found.items()})
     change = 0.0
@@ -375,8 +376,8 @@ def optimize(recipe, out_dir, jobs: int = MAX_JOBS) -> list[Front]:
     for axes in all_axes:
         for per_band_g in (False, True):
             kind = "g per band" if per_band_g else "one g"
-            with _stage(f"axes {axis_label(axes.axis_set)}: search, {kind}, at half and full "
-                        "beam width"):
+            with _stage(f"axes {axis_label(axes.axis_set)}: search, {kind}, and its "
+                        "convergence check"):
                 front = _front(recipe, settings, axes, per_band_g)
             fronts.append(front)
             searched.append((front, axes))

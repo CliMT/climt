@@ -17,7 +17,7 @@ import numpy as np
 
 from .intervals import Layout
 from .objective import GROUPS, SPLIT_PA
-from .settings import SUPPORTED_AXIS_SETS
+from .settings import SUPPORTED_AXIS_SETS, check_width
 
 RECIPES_PER_AXIS_SET = 12
 HELD_OUT_FACTOR = 1.5       # warn when the held-out error is this many times the searched one
@@ -60,7 +60,7 @@ class Front:
     axis_set: tuple[str, ...]
     per_band_g: bool                    # else one quadrature for all bands
     points: list[Point]
-    convergence: float                  # of the best objective at half the beam width
+    convergence: float                  # of the best objective, in the repeat at check_width
     not_written: str = ""               # why recipes are missing
 
 
@@ -206,7 +206,7 @@ def write_markdown(fronts, reference, settings, name, profiles, warnings, path) 
     searched, held_out = profiles
     t = settings.tolerances
     where = "held-out" if held_out else "searched"
-    half = max(1, settings.beam_width // 2)
+    width = settings.beam_width
     clouds = [c.name for c in settings.clouds]
     cloud_group = (f"; {t['cloudy_flux_W_m2']:g} W m-2 for the flux under each cloud, at the "
                    "top and at the surface" if clouds else "")
@@ -257,17 +257,21 @@ def write_markdown(fronts, reference, settings, name, profiles, warnings, path) 
                     f"\"{where} without {', '.join(missing)}\", which has each layout's error over "
                     "the same groups. For this reason the figure does not show the scheme."
                     if missing else ""), ""]
-    if half < settings.beam_width:
-        out += [f"**Convergence.** The search keeps the best {settings.beam_width} partial layouts "
-                "at each step, so it can miss the optimum. It was repeated at half the beam width. "
-                "Each front gives the largest change, over the numbers of g-points, of what the "
-                f"search minimises: the error plus {settings.cancellation_weight:g} times the sum "
-                "of the bands' own errors, a charge for errors that cancel.", ""]
+    out += [f"**Convergence.** The search keeps the best {width} partial layouts at each step, "
+            "so it can miss the optimum. With one g for all bands it was repeated at twice that "
+            f"width ({check_width(width, False)}); a small change means a wider search finds "
+            "nothing better. With g chosen per band, twice the width needs about twice the memory, "
+            f"so it was repeated at half ({check_width(width, True)}). That shows only that "
+            "halving changes little, not that a wider search would find nothing better. "
+            "Each front gives the largest change, over the numbers of g-points, of what the "
+            f"search minimises: the error plus {settings.cancellation_weight:g} times the sum "
+            "of the bands' own errors, a charge for errors that cancel.", ""]
     out += ["## Warnings", "", *([f"- {w}" for w in warnings] or ["None."]), ""]
     for f in fronts:
         out += [f"## Amount axes: {axis_label(f.axis_set)}; {_g_label(f)}", ""]
-        out.append(f"Convergence: {100 * f.convergence:.2g} %." if half < settings.beam_width else
-                   "Convergence not checked: the beam holds one partial layout.")
+        check = check_width(width, f.per_band_g)
+        out.append(f"Convergence, against width {check}: {100 * f.convergence:.2g} %." if check != width
+                   else "Convergence not checked: the beam holds one partial layout.")
         if f.per_band_g:
             out.append("Tables cannot vary g between bands yet, so there are no recipes.")
         out += ["", *_front_table(f, reference), ""]
