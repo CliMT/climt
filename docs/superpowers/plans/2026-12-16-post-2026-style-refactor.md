@@ -10,6 +10,35 @@
 
 **Spec:** No separate spec. The review that motivates this plan is the "Why" section below. The style rules this plan writes down are Task 13.
 
+## Status, 23 Dec 2026: paused, revised against `develop` 200c26f9
+
+**Paused (Joy, 23 Dec 2026):** start only after all other development work has merged. That now includes the Earth CORK tables, the table optimizer, the Earth shortwave and the JAX AMIP. Before Task 0, rebase this branch onto `develop` and repeat the checks below, since they will be out of date by then.
+
+What changed since 16 December, from the 19 December condensible refactor, #238 (the unified builder and land surfaces), #240 (Huang saturation everywhere) and #241 (JAX AMIP). Each task below starts with a "23 Dec" note giving its revision.
+
+| Task | State on `develop` | Revision |
+|---|---|---|
+| 0 Gate | met: ocean-ladder and sea-ice-itd merged 20 Dec, the unified builder in #238 | gate now waits on the rest of the development work too (above) |
+| 1 `earth.toml` | superseded | drop; keep one test that loading "earth" changes no constant |
+| 2 profiles | not done | keep; `reference_air_pressure` has three meanings in nine readers; Step 5b is one override |
+| 3 goldens | not done | add `StableBoundaryLayer`, `LandIceSurface` and `SimpleBoundaryLayer`'s three flux modes |
+| 4 ruff | not done | unchanged |
+| 5 one Emanuel | not done; `condensate_heat_capacity` done | drop that step; literal counts now 56 (v3) and 92 (`kernel_jax.py`) |
+| 6 Sundqvist | not done; its Huang twin is gone | four `_py` twins left; 43 literals |
+| 7 boundary layer | not done; coupled mode removed, `drag.py` added | 0.608 nine times; flux branch has three modes; `StableBoundaryLayer` is open (below) |
+| 8 SimCloud | not done | 64 literals (was 78) |
+| 9 thermodynamics | mostly done another way (#240) | shrinks to Bolton once and five local numba fallbacks |
+| 10 ice column | not done; #238 changed both files | Step 1 compares against `develop` |
+| 11, 12 | not done | unchanged |
+| 13, 14 | not done | unchanged |
+
+Commits that change stored outputs are now five: Task 2 Step 5, Task 2 Step 5b, Task 7 (the 0.608), Task 11 and Task 12.
+
+**Open for Joy (added 23 Dec):**
+1. Emanuel's fall-speed reference density (`pure_python_v3.py:59`) and the condensible check (`condensibles.py:209`) read `reference_air_pressure`. Once Task 2 splits it, do they take the surface pressure or the reference pressure of potential temperature?
+2. Should Task 7 also split `StableBoundaryLayer`'s kernel? Both AMIPs now use it.
+3. Task 9: keep `condensibles.py` and `saturation.py` as two modules, or merge them?
+
 ## Why (the review this plan argues from)
 
 Sampled on 2026-12-16: `grid_scale_condensation.py` and `emanuel/component.py` (pre-2026); `sundqvist_condensation.py`, `emanuel/pure_python*.py`, `simple_boundary_layer/component.py`, `simcloud/component.py` and `surfaces.py` (ocean-ladder) (post-2026).
@@ -52,6 +81,8 @@ Sampled on 2026-12-16: `grid_scale_condensation.py` and `emanuel/component.py` (
 
 ### Task 0: Gate and baseline
 
+> **23 Dec:** the three branches are merged (ocean-ladder and sea-ice-itd on 20 Dec; the builder in #238). `feature/unified-spectral` is one commit ahead of `develop`; check whether that commit is needed. The plan is paused until the rest of the development work merges (see Status).
+
 **Files:** none changed.
 
 - [ ] **Step 1: Check the gate**
@@ -74,6 +105,8 @@ Run: `conda run -n climt-dev env PYTHONPATH=$PWD python -m pytest tests -x -q --
 Expected: all pass. Record the pass/skip counts in the commit message of Task 1, the first commit.
 
 ### Task 1: `earth.toml` is the one source of Earth constants, loaded at import
+
+> **23 Dec: drop this task.** The 19 December condensible refactor did it another way: the freezing point is 273.15 K, and `earth.toml` deliberately restates no water constants, which live in sympl and in `CLIMT_CONSTANTS` (`climt/_core/constants.py`). There is no `_H2O_DEFAULTS` and no `load_base_profile`. Keep only one test: loading the "earth" profile changes no constant.
 
 Today climt has three overlapping sets of constants: sympl's defaults, the three `sympl.set_constant` overrides in `climt/__init__.py:72-74`, and the `_H2O_DEFAULTS` dict in `climt/_core/condensibles.py:20-31`, which repeats `earth.toml`. `earth.toml` itself is applied only when a user calls `load_atmospheric_properties`. This is how the freezing point came to be 273.0 K (sympl's value, read by `land_ice`, `sea_ice` and `second_best`) while `earth.toml` says 273.15 K. After this task, `earth.toml` is loaded at import and holds every non-universal constant climt reads. sympl's defaults are left for the universal constants only: Stefan–Boltzmann, Planck, Boltzmann, Avogadro, the universal gas constant, the speed of light, Loschmidt, and `seconds_per_day` as a unit. This task runs before Task 3 records the golden outputs, so the goldens carry the corrected freezing point.
 
@@ -126,6 +159,8 @@ git commit -m "fix(constants): load earth.toml at import as the one source; free
 **Decided before execution, not in this task** (they are listed in "Open questions" below): the values where the water names and the condensible names disagree on Earth.
 
 ### Task 2: Every planet profile is authoritative, sourced and documented
+
+> **23 Dec:** not done: no `REQUIRED_KEYS`, no `source=` entries, `stellar_irradiance` in no profile (`get_constant` gives 1367). `reference_air_pressure` (101320) now has three meanings in nine readers: surface pressure (`initialization.get_grid`, the AMIP dycore settings); the reference pressure of potential temperature (`held_suarez`, `dry_convection`, the Louis drag in `simple_boundary_layer/drag.py` and `stable_boundary_layer/{drag,component}.py`); and a reference air density (Emanuel's fall speed, `pure_python_v3.py:59`; the condensible check, `condensibles.py:209`). Step 5b: water and condensible names now agree on sympl's values (Lv 2.5e6, cpv 1846, condensate cp 4185.5), so the decided 0 °C values become one override in `CLIMT_CONSTANTS`.
 
 A profile sets only the keys it lists, and anything it leaves out keeps the value of whatever was loaded before. So no profile sets `stellar_irradiance` (read by `berger_solar_insolation.py:539`, `rrtmg/sw/component.py:402` and `socrates/shortwave.py:134`) or `reference_air_pressure`, and every planet runs with Earth's values. Also, `trappist1e.toml`, `trappist1e_hab2.toml` and `hot_jupiter.toml` have no `[condensible]` section. That is valid (a planet need not have a condensible), but today the loader treats a missing section as `h2o` and keeps whatever condensible properties were set before. Loading one of these files after `mars` without a reset gives Mars's CO₂ properties under the name `h2o`.
 
@@ -265,6 +300,8 @@ git add climt docs references.bib && git commit -m "docs(profiles): sources in d
 
 ### Task 3: Golden outputs for every refactor target
 
+> **23 Dec:** not done (no `tests/states.py`). Add cases for `StableBoundaryLayer` and `LandIceSurface`, and one per `SimpleBoundaryLayer` flux mode (`None`, `'bulk'`, `'external'`).
+
 **Files:**
 - Create: `tests/states.py`, which holds the shared state builders, moved here
 - Create: `tests/test_golden_outputs.py`
@@ -309,6 +346,8 @@ git commit -m "test: golden outputs for Emanuel, Sundqvist, SBL and SimCloud bef
 ```
 
 ### Task 4: Ruff ratchet replaces flake8
+
+> **23 Dec:** not done; flake8 is still in `tox.ini` and `setup.cfg`. Unchanged.
 
 **Files:**
 - Modify: `pyproject.toml` (add `[tool.ruff]`), `tox.ini` (the `flake8` env becomes `lint`, running `ruff check climt`), `.github/workflows/python-package.yml:34-37` (lint step)
@@ -358,6 +397,8 @@ git add scripts/literal_census.py && git commit -am "build: ruff lint gate with 
 
 ### Task 5: One Python Emanuel
 
+> **23 Dec:** not done: `pure_python.py`, `pure_python_v2.py`, `pure_python_component.py` and the verify/compare scripts are all still there. `condensate_heat_capacity` already exists (`emanuel_condensible_params` in `pure_python_v3.py`): drop that step. Literals inside functions are now 56 in `pure_python_v3.py` (1217 lines) and 92 in `kernel_jax.py`.
+
 **Files:**
 - Delete: `climt/_components/emanuel/pure_python.py`, `pure_python_v2.py`, `pure_python_component.py`
 - Rename: `pure_python_v3.py` → `python_component.py`; update `emanuel/__init__.py` and the lazy import in `kernel_jax.py`
@@ -405,6 +446,8 @@ git commit -am "refactor(emanuel): keep one Python implementation; freeze v1 out
 
 ### Task 6: Sundqvist as a package, physics written once
 
+> **23 Dec:** not done; `sundqvist_condensation.py` is 1055 lines and still has its `_py`/numpy twins, but it now imports `huang_q_sat_and_slope` from `_core/saturation.py`, so that twin is gone. 43 literals.
+
 **Files:**
 - Create: `climt/_components/sundqvist/__init__.py` (exports `SundqvistCondensation`, `SundqvistParams`, `require_cloud_tracers_registered`)
 - Create: `climt/_components/sundqvist/params.py`, which holds `SundqvistParams` plus the empirical constants below
@@ -441,6 +484,8 @@ git commit -am "refactor(sundqvist): package split, one implementation, named SB
 ```
 
 ### Task 7: Split the boundary-layer kernel into named steps
+
+> **23 Dec:** `SimpleBoundaryLayer` gained `drag.py`, lost its coupled mode, and still uses 0.608 nine times; its kernel's flux branch has three modes (`_FLUX_MODES`) and reports its response for the owns-flux coupling. The new `StableBoundaryLayer` (Louis 1979, 607 lines, no 0.608) is the boundary layer of both AMIPs. Whether to split it as well is open (see Status).
 
 **Files:**
 - Create: `climt/_components/simple_boundary_layer/kernels.py`, which holds `_diffuse_profile` and `_boundary_layer_kernel`, moved from `component.py`, plus the helpers below
@@ -480,6 +525,8 @@ git add tests/golden && git commit -am "refactor(sbl): virtual-temperature facto
 
 ### Task 8: SimCloud constants, in all three implementations
 
+> **23 Dec:** not done; `simcloud/component.py` has 64 literals inside functions (was 78).
+
 **Files:**
 - Modify: `climt/_components/simcloud/component.py` (`SimCloudParams`, `simcloud_core`, `simcloud_kernel`, `SimCloud.__init__`)
 - Modify: `climt/_components/simcloud/kernels_jax.py`
@@ -509,6 +556,8 @@ git commit -am "refactor(simcloud): name tunable constants once for numpy, numba
 ```
 
 ### Task 9: One thermodynamics module; every formula written once
+
+> **23 Dec: mostly done another way.** #240 writes Huang once, in `_core/saturation.py` and `saturation_jax.py`, and the Rankine–Kirchhoff curve with `saturation_reference_{temperature,pressure}_of_water` takes the place of this task's `clausius_clapeyron_es` and its T_REF/P_REF keys. Left: Bolton, written in `util.bolton_q_sat`, inline in `grid_scale_condensation.py:152`, in `condensibles.py:280` (in hPa) and in `emanuel/kernel_jax.py:29`; and local `HAS_NUMBA` fallbacks in `cork/common.py`, `grid_scale_condensation.py`, `held_suarez.py`, `radiation.py` and `condensibles.py` (437 lines). Whether `condensibles.py` and `saturation.py` stay two modules is open.
 
 `condensibles.py` loses its defaults in Task 1. What remains is thermodynamics that only Emanuel uses (`CondensibleParams`, `get_condensible_params`, `_sat_vap_pressure`, `_lv`, `_lcl_pressure`, `compute_qs`). Its water branch repeats Bolton, which other files also repeat, and the Huang fit is coded three times. This task puts each formula in one place, `_core/thermodynamics.py`, and deletes `condensibles.py`. The JAX ports (`emanuel/kernel_jax.py`, `simcloud/kernels_jax.py`) stay separate by the rule in "Why", but they call one JAX version of each formula and use no literals of their own.
 
@@ -553,6 +602,8 @@ git commit -am "refactor(thermo): one module for saturation and condensible ther
 ```
 
 ### Task 10: One snow–ice column for sea ice and land ice
+
+> **23 Dec:** not done; `sea_ice` (501 lines) and `land_ice` (563 lines) are still separate. #238 changed both and added `LandIceSurface` (`land_ice/surface.py`) and the owns-flux surface coupling, so Step 1 must compare against `develop`, not the 16 December files.
 
 `_sea_ice_columns` (sea_ice/component.py, 149 lines after ocean-ladder) and `_land_ice_columns` (land_ice/component.py) share about two thirds of their lines. `__init__`, `_update_constants` and `array_call` are 82%, 100% and 76% the same. The shared steps are: layer properties from the snow fraction; the column solve with the surface-melt switch and the implicit surface flux; surface melt of snow and then ice; and the output writing (temperatures, interface heights, albedo). Only the bottom of the column differs:
 
@@ -601,6 +652,8 @@ git commit -am "refactor(ice): sea ice and land ice share one snow–ice column;
 
 ### Task 11: Ice melt conserves energy (re-record)
 
+> **23 Dec:** not done. Unchanged.
+
 Two energy errors sit in the melt step that Task 10 moves into `surface_melt`:
 1. **Land ice drops the excess.** When the melt energy exceeds the snow and ice present, `LandIce` sets both to 0 and the rest of the energy disappears. `SeaIce` gives the rest to the ocean (`q_ocean_out`).
 2. **Both convert energy to height with the top layer's density.** `height = energy / (ρ_top L_f)`, with ρ_top the density of the top layer, is then taken from the snow first and from the ice for the remainder. When melt crosses from snow into ice in one step, the ice part is melted at snow density, so more ice melts than the energy allows (ρ_ice / ρ_snow ≈ 2.8 times too much). When the snow is thinner than the top layer, the top layer counts as ice and the snow melts at ice density. Sea ice's leftover flux uses the same ρ_top, so it inherits the error.
@@ -647,6 +700,8 @@ git commit -am "fix(ice): melt in energy, snow then ice at their own densities; 
 ```
 
 ### Task 12: Backward-Euler ice column on a stretched grid (re-record)
+
+> **23 Dec:** not done; `snow_ice_column.py` (130 lines) is still Crank–Nicolson on uniform layers, with no `surface_melt`. With `implicit_surface_flux=True` from #238, this task's argument (thin layers only at the top) holds as written.
 
 `_solve_column_kernel` is Crank–Nicolson on uniform layers dz = H/(N − 1), with N = 30 interface nodes by default in `get_default_state`. Each step multiplies the shortest mode by (1 − 2r)/(1 + 2r), with r = D·dt/(2dz²) and D = k/(ρc) ≈ 1.1 × 10⁻⁶ m² s⁻¹. On thin ice r is large and the factor is close to −1. The kernel, measured with dt = 30 min and a 1 K interior bump between fixed ends, shows this (see "Decisions and open questions"): at 0.3 m of ice the bump goes −0.69, +0.70, −0.55, +0.56 over four steps. Backward Euler multiplies every mode by 1/(1 + 4r sin²(…)), which lies between 0 and 1, so it damps every mode. Once the surface flux is implicit, accuracy needs only the top layer thinner than about √(D·dt) ≈ 4.5 cm. The layers below can be thicker.
 
