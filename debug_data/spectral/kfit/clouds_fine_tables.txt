@@ -1,0 +1,16 @@
+      s36f earth_rce       low_liquid  OLR  -0.01 sfc  +0.77  |band|  1.91/ 1.07  CRE lbl  36.11/ 80.87 err  +0.38/ +0.57  dq 0.44 cloud dq 0.37
+      s36f earth_rce  low_liquid_half  OLR  -4.63 sfc +12.65  |band|  5.42/12.79  CRE lbl  18.05/ 40.43 err  +5.00/+12.45  dq 1.75 cloud dq 1.92
+      s36f earth_rce      thin_cirrus  OLR  +0.01 sfc  +0.20  |band|  1.93/ 3.23  CRE lbl  32.84/  2.77 err  +0.35/ -0.00  dq 0.31 cloud dq 0.03
+      s36f earth_rce    deep_overcast  OLR  -0.11 sfc  +0.21  |band|  0.39/ 0.33  CRE lbl 167.21/105.60 err  +0.48/ +0.01  dq 0.15 cloud dq 0.30
+      s36f earth_mls       low_liquid  OLR  -0.71 sfc  +0.93  |band|  2.61/ 0.94  CRE lbl   9.30/ 57.01 err  +0.18/ +1.19  dq 1.59 cloud dq 0.11
+      s36f earth_mls  low_liquid_half  OLR  -1.62 sfc  +8.66  |band|  2.69/ 8.68  CRE lbl   4.65/ 28.51 err  +1.08/ +8.92  dq 1.58 cloud dq 1.44
+      s36f earth_mls      thin_cirrus  OLR  -0.84 sfc  -0.17  |band|  2.18/ 0.74  CRE lbl  24.17/  3.73 err  +0.31/ +0.09  dq 1.59 cloud dq 0.03
+      s36f earth_mls    deep_overcast  OLR  -0.91 sfc  +0.11  |band|  1.14/ 0.14  CRE lbl 117.39/ 73.29 err  +0.37/ +0.37  dq 1.60 cloud dq 0.21
+      s42f earth_rce       low_liquid  OLR  +0.27 sfc  +0.45  |band|  1.83/ 0.93  CRE lbl  36.11/ 80.87 err  +0.04/ +0.30  dq 0.47 cloud dq 0.40
+      s42f earth_rce  low_liquid_half  OLR  -4.43 sfc +12.43  |band|  5.21/12.57  CRE lbl  18.05/ 40.43 err  +4.74/+12.28  dq 1.75 cloud dq 1.93
+      s42f earth_rce      thin_cirrus  OLR  +0.08 sfc  +0.17  |band|  2.00/ 3.27  CRE lbl  32.84/  2.77 err  +0.23/ +0.02  dq 0.31 cloud dq 0.03
+      s42f earth_rce    deep_overcast  OLR  -0.07 sfc  +0.16  |band|  0.36/ 0.33  CRE lbl 167.21/105.60 err  +0.39/ +0.01  dq 0.14 cloud dq 0.30
+      s42f earth_mls       low_liquid  OLR  -0.60 sfc  +0.39  |band|  2.73/ 0.53  CRE lbl   9.30/ 57.01 err  +0.08/ +0.05  dq 1.59 cloud dq 0.08
+      s42f earth_mls  low_liquid_half  OLR  -1.52 sfc  +8.42  |band|  2.60/ 8.44  CRE lbl   4.65/ 28.51 err  +1.00/ +8.08  dq 1.58 cloud dq 1.42
+      s42f earth_mls      thin_cirrus  OLR  -0.68 sfc  +0.36  |band|  2.34/ 1.15  CRE lbl  24.17/  3.73 err  +0.16/ +0.01  dq 1.59 cloud dq 0.03
+      s42f earth_mls    deep_overcast  OLR  -0.77 sfc  +0.06  |band|  1.04/ 0.15  CRE lbl 117.39/ 73.29 err  +0.25/ -0.28  dq 1.60 cloud dq 0.21
