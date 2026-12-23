@@ -241,6 +241,15 @@ def test_changed_line_file_or_continuum_is_recomputed(tmp_path, recipe3, profile
     assert count() == 3
 
 
+def test_another_hapi_version_is_recomputed(tmp_path, recipe3, profile3, count, monkeypatch):
+    """hapi supplies the partition sums."""
+    import hapi
+    load_absorption(recipe3, profile3, tmp_path / "cache")
+    monkeypatch.setattr(hapi, "HAPI_VERSION", "0.0")
+    load_absorption(recipe3, profile3, tmp_path / "cache")
+    assert count() == 2
+
+
 def test_interrupted_write_leaves_no_cache_file(tmp_path, recipe3, profile3, monkeypatch):
     def fail(f, **arrays):
         f.write(b"half")

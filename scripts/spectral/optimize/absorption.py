@@ -15,7 +15,9 @@ continuum is computed at the multiplied amount instead, because its self part
 grows as the square of the amount. Measured on Earth columns against new
 line-by-line sums: doubling CO2 is within 0.001 W m-2; doubling H2O is within
 0.09 W m-2 in outgoing longwave and 0.18 W m-2 at the surface, where the
-doubling itself changes them by up to 23 and 46 W m-2.
+doubling itself changes them by up to 23 and 46 W m-2. The approximation fails
+for steam-like layers, where the multiplied H2O passes a mixing ratio of 1: its
+partial pressure stops at the layer's pressure while its mass keeps growing.
 
 The arrays are cached, one file per column. The file's name carries a sha256 of
 everything they depend on, so a change of any of it computes them again. Raise
@@ -36,6 +38,7 @@ import numpy as np
 from ..cork.build import add_cia, kappa_call_args, resolve_data
 from ..data import continua, mtckd
 from ..data.kappa import _uniform, line_k, load_line_list, mass_fractions, mtckd_k
+from ..data.lines import import_hapi
 
 ENGINE_VERSION = 1
 CACHE_DIR = Path(__file__).resolve().parents[3] / "spectral_build" / "optimize_cache"
@@ -62,9 +65,7 @@ class Absorption:
             return out
         for i, (T, p) in enumerate(zip(self.T, self.p)):
             x = min(multiplier * self.h2o_vmr[i], 1.0)
-            k = mtckd_k(continua.mtckd_self_k(self.nu, T),
-                        continua.mtckd_foreign_k(self.nu, p, T), T, p, x)
-            out[i] = multiplier * self.h2o_mass_fraction[i] * k
+            out[i] = multiplier * self.h2o_mass_fraction[i] * _continuum_k(self.nu, T, p, x)
         return out
 
     def lines(self, multipliers: dict[str, float]) -> np.ndarray:
@@ -87,6 +88,11 @@ class Absorption:
         if self.h2o_vmr is not None:
             out += self.h2o_continuum(multipliers.get("H2O", 1.0))
         return out
+
+
+def _continuum_k(nu, T: float, p: float, x: float) -> np.ndarray:
+    """MT_CKD absorption at the H2O volume mixing ratio ``x``, m2 per kg of H2O."""
+    return mtckd_k(continua.mtckd_self_k(nu, T), continua.mtckd_foreign_k(nu, p, T), T, p, x)
 
 
 def load_absorption(recipe, profile, cache_dir=CACHE_DIR) -> Absorption:
@@ -146,8 +152,7 @@ def _compute(recipe, profile, runtime, nu, lines, use_mtckd: bool, q: list[dict]
                 gas[g][i] = q[i][g] * k
                 continue
             if g == "H2O" and use_mtckd:
-                k = k + mtckd_k(continua.mtckd_self_k(nu, T),
-                                continua.mtckd_foreign_k(nu, p, T), T, p, x)
+                k = k + _continuum_k(nu, T, p, x)
             background[i] += q[i][g] * k
     return {"background": background.astype(np.float32),
             **{f"gas_{g}": k for g, k in gas.items()}}
@@ -164,6 +169,7 @@ def _digest(recipe, profile, runtime, nu, lines, use_mtckd: bool) -> str:
 
     parts = {
         "engine": ENGINE_VERSION,
+        "hapi": str(getattr(import_hapi(), "HAPI_VERSION", "?")),   # partition sums
         "p_mid": array(profile.p_mid), "p_int": array(profile.p_int),
         "T_mid": array(profile.T_mid), "vmr": {g: array(profile.vmr[g]) for g in runtime},
         "nu": array(nu), "dnu": recipe.dnu_cm1,

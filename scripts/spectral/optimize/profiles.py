@@ -89,6 +89,10 @@ def _check_values(data: dict, where: str) -> None:
             raise ValueError(f"{where}: {name} has values that are not finite")
         if name in ("air_temperature", "surface_temperature") and np.any(v <= 0):
             raise ValueError(f"{where}: {name} must be above 0 K, got {v.min():g}")
+        if name in PARAMETERS and np.any(v <= 0):
+            raise ValueError(f"{where}: {name} must be above 0, got {v.min():g}")
+        if name.startswith("air_pressure") and np.any(v < 0):
+            raise ValueError(f"{where}: {name} must be at or above 0 Pa, got {v.min():g}")
         if name in GAS_STATE_NAME.values() and (np.any(v < 0) or np.any(v > 1)):
             raise ValueError(f"{where}: {name} must lie in 0 to 1, got {v.min():g} to "
                              f"{v.max():g}")

@@ -119,11 +119,24 @@ def _saved(tmp_path, state, **changes):
     ("air_temperature", 0.0), ("surface_temperature", -5.0),
     ("specific_humidity", -1e-9), ("specific_humidity", np.nan),
     ("mole_fraction_of_ozone_in_air", 1.5),
+    ("gravity", 0.0), ("heat_capacity", 0.0), ("dry_air_molar_mass", 0.0),
 ])
 def test_impossible_values_are_errors(tmp_path, one_column_state, name, value):
     path = _saved(tmp_path, one_column_state, **{name: value})
     with pytest.raises(ValueError, match=rf"bad\.npz.*{name}"):
         load_profile(path)
+
+
+@pytest.mark.parametrize("name", ["air_pressure", "air_pressure_on_interface_levels"])
+def test_negative_pressure_is_an_error(tmp_path, one_column_state, name):
+    path = _saved(tmp_path, one_column_state, **{name: -1.0})      # last value: the top
+    with pytest.raises(ValueError, match=rf"{name} must be at or above 0 Pa"):
+        load_profile(path)
+
+
+def test_top_interface_at_zero_pressure_is_allowed(tmp_path, one_column_state):
+    path = _saved(tmp_path, one_column_state, air_pressure_on_interface_levels=0.0)
+    assert load_profile(path).p_int[0] == 0.0
 
 
 def test_gas_amounts_of_zero_and_one_are_allowed(tmp_path, one_column_state):
