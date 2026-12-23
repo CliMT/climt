@@ -81,6 +81,17 @@ class CorkShortwaveRadiation(TendencyComponent):
         else:
             raise ValueError(f"Unknown optics mode: {optics}")
 
+        self._minor_gases = []
+        if optics == "correlated_k":
+            from ..optics import minor_gases
+
+            self._minor_gases = minor_gases.minor_gas_names(self._table)
+            if self._minor_gases and not self._premixed_bg:
+                raise ValueError(
+                    "minor gases (minor_k_coefficients) need a pre-mixed background "
+                    "table, whose k is per kg of air")
+            self._minor_np = minor_gases.table_arrays(np, self._table)
+
         self._jax_table = None
 
         self._bond_albedo_feedback = kwargs.pop("bond_albedo_feedback", False)
@@ -149,6 +160,16 @@ class CorkShortwaveRadiation(TendencyComponent):
                         "units": units,
                         "alias": gas,
                     }
+            from ..optics.minor_gases import MINOR_GAS_STATE_NAME
+
+            # Gases the table stores apart (CO2, O3, O2, CH4): asked for only
+            # when the table has them, at their runtime amounts.
+            for gas in self._minor_gases:
+                props[MINOR_GAS_STATE_NAME[gas]] = {
+                    "dims": ["mid_levels", "*"],
+                    "units": "mole/mole",
+                    "alias": f"minor_{gas}",
+                }
         # Cloud optical properties for SW (default zero = clear sky)
         props["shortwave_optical_thickness_due_to_cloud"] = {
             "dims": ["mid_levels", "*", "num_shortwave_bands"],
@@ -395,6 +416,16 @@ class CorkShortwaveRadiation(TendencyComponent):
                 tau_abs = result
                 weights = self._table["gpoint_weights"]
 
+            if self._minor_gases:
+                from ..optics.correlated_k import k_log_tp
+                from ..optics.minor_gases import minor_gas_tau
+
+                vmr = np.stack([state[f"minor_{gas}"].reshape(nlev, -1)
+                                for gas in self._minor_gases])
+                tau_abs = minor_gas_tau(np, self._minor_np, tau_abs, T_flat,
+                                        np.log(np.maximum(p_flat, 1.0)), vmr,
+                                        gas_amounts[0], k_log_tp(self._table))
+
             nband = tau_abs.shape[0]
             ngpt = tau_abs.shape[1]
 
@@ -575,6 +606,11 @@ class CorkShortwaveRadiation(TendencyComponent):
         ssa_cloud = jnp.asarray(state["ssa_cloud"]).reshape(nlev, ncol, nband)
         g_cloud = jnp.asarray(state["g_cloud"]).reshape(nlev, ncol, nband)
 
+        minor_vmr = None
+        if self._minor_gases:
+            minor_vmr = jnp.stack([jnp.asarray(state[f"minor_{gas}"]).reshape(nlev, ncol)
+                                   for gas in self._minor_gases])
+
         tendency, up_broad, down_broad, up_band, down_band, tau = cork_sw_jax(
             T_flat,
             p_flat,
@@ -590,6 +626,7 @@ class CorkShortwaveRadiation(TendencyComponent):
             g_const,
             cpd,
             h2o_ratio,
+            minor_vmr=minor_vmr,
         )
 
         weights = self._jax_table.gpoint_weights

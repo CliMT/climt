@@ -63,11 +63,14 @@ class CorkCloudOptics(DiagnosticComponent):
     The properties are band averages of SOCRATES 25.11's monochromatic
     single-scattering data (Mie droplets, ``type5``; ice aggregates,
     ``type8``; BSD licence, shipped with the table), built by
-    ``scripts/cork_cloud_optics/build_table.py``. The averages are optically
-    thin: extinction weighted by the solar spectrum (shortwave) or a 250 K
-    Planck function (longwave), single-scattering albedo by the extinction,
-    asymmetry by the scattering. In the wide 3250-8000 cm^-1 band a thick
-    average would give an albedo higher by 0.02-0.08. The longwave has
+    ``scripts/cork_cloud_optics/build_table.py``: extinction weighted by the
+    solar spectrum (shortwave) or a 250 K Planck function (longwave), asymmetry
+    by the scattering, and the
+    single-scattering albedo that gives the mean reflectivity of a very thick
+    cloud (SOCRATES's thick average). An albedo weighted by the extinction (the
+    thin average, used until 23 Dec 2026) makes clouds absorb too much in the
+    wide 3250-8000 cm^-1 band: 43 W m^-2 for 60 g m^-2 of liquid with the sun
+    overhead, against line-by-line, where the thick one errs by 1. The longwave has
     absorption only, as CORK's longwave solver has.
 
     Water paths are in-cloud. The droplet size is the effective radius,
@@ -81,7 +84,8 @@ class CorkCloudOptics(DiagnosticComponent):
     ``earth_default_cloud_optics`` (the default) has those of ``earth_lw``
     and ``earth_low_res_lw``, ``earth_high_res_cloud_optics`` those of
     ``earth_high_res_lw``, both with the
-    shortwave bands of ``earth_low_res_sw``. ``CorkLongwaveRadiation``
+    shortwave bands of ``earth_low_res_sw``. ``earth_sw_cloud_optics`` has
+    those of ``earth_lw`` and ``earth_sw``. ``CorkLongwaveRadiation``
     reports its band edges (``longwave_band_{lower,upper}_wavenumber``;
     ``get_default_state`` fills them too), and this component raises
     ``ValueError`` if they differ from the table's. NaN edges (no radiation

@@ -12,6 +12,7 @@ from jax import lax
 
 from ..optics.correlated_k import k_log_tp
 from ..optics.correlated_k_jax import compute_tau_jax
+from ..optics.minor_gases import minor_gas_tau, table_arrays as minor_table_arrays
 
 _MIN_K = 1.0e-12
 _MIN_MU0 = 1.0e-8
@@ -183,6 +184,7 @@ class CorkSWTable(NamedTuple):
     solar_source: jnp.ndarray
     rayleigh: jnp.ndarray
     log_tp: bool
+    minor: dict = None     # gases stored apart (minor_gases.table_arrays), or None
 
 
 def build_cork_sw_table(table):
@@ -216,6 +218,7 @@ def build_cork_sw_table(table):
             solar_source=jnp.asarray(table["solar_source_per_gpoint"], dtype=jnp.float64),
             rayleigh=jnp.asarray(rayleigh_arr, dtype=jnp.float64),
             log_tp=k_log_tp(table),
+            minor=minor_table_arrays(jnp, table),
         )
 
 
@@ -240,8 +243,13 @@ def cork_sw_jax(
     g,
     cpd,
     h2o_molar_mass_ratio,
+    minor_vmr=None,
 ):
-    """Differentiable SW orchestrator: optics -> Rayleigh -> clouds -> two-stream -> heating."""
+    """Differentiable SW orchestrator: optics -> Rayleigh -> clouds -> two-stream -> heating.
+
+    minor_vmr: (nminor, nlev, ncol) mole fractions of the gases the table stores
+    apart, in its order; needed when ``jtable.minor`` is set.
+    """
     dp_abs = jnp.abs(p_int[1:] - p_int[:-1])
     air = dp_abs / g
     gas_amounts = air[None, :, :]
@@ -272,6 +280,10 @@ def cork_sw_jax(
         jtable.log_tp,
         ndim=jtable.ndim,
     )
+
+    if jtable.minor is not None:
+        tau_abs = minor_gas_tau(jnp, jtable.minor, tau_abs, T, log_p, minor_vmr,
+                                air, jtable.log_tp)
 
     tau_ray = jtable.rayleigh[:, None, None, None] * air[None, None, :, :]
     tau_gas = tau_abs + tau_ray

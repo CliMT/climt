@@ -52,16 +52,31 @@ One recipe builds one table (LW or SW). Recipes use the unified format of
                                     # "log" = ln k linear on every axis; "linear" or
                                     # absent (no attribute) = k linear in (T, ln p)
     g_split = [0.9, 2]              # optional: n_low GL nodes on [0, g_s], the rest
-                                    # on [g_s, 1] (default: plain GL on [0, 1])
+                                    # on [g_s, 1] (default: plain GL on [0, 1]);
+                                    # or one such pair per band
     planck_T_grid_K = {linspace = [100.0, 400.0, 31]}  # lw only: the Planck fraction's
                                     # own T axis (default: T_grid_K); it is linear in T
                                     # at runtime, so it wants finer steps than ln-k does
     minor_gases = {O3 = [[980.0, 1250.0]], CH4 = [[1080.0, 1400.0]]}
-                                    # lw only, needs h2o_vmr_grid: gases stored apart,
+                                    # needs h2o_vmr_grid: gases stored apart,
                                     # k(band, g, T, p) per kg of the gas in every band
                                     # inside each [lo, hi] (lo, hi band edges); their
                                     # amounts come from the state at runtime. Each needs
-                                    # a [lines.GAS] table. The runtime takes O3, CH4, N2O.
+                                    # a [lines.GAS] table or a cross-section. lw
+                                    # tables take O3, CH4, N2O; sw CO2, O3, O2, CH4.
+    stellar_weighted_k = true       # sw only: g counts sunlight, not wavenumbers, so
+                                    # each band's flux is spread evenly over g. Such
+                                    # a table is sampled and fitted band by band.
+    lines_to_cm1 = 25900.0          # with stellar_weighted_k: no lines or continuum
+                                    # above this (only cross-sections)
+    cross_sections = {O3 = "socrates:gases/O3_110nm-1100nm.xsc"}
+                                    # with stellar_weighted_k: a minor gas's HITRAN-
+                                    # format .xsc file, added to its lines, if any
+    rayleigh = "air"                # sw only: dry air, averaged over the band with the
+                                    # stellar spectrum as weight; replaces
+                                    # mean_molar_mass_g and rayleigh_refractivity
+    stellar_tails = "edge_bands"    # sw only: sunlight outside the bands goes into the
+                                    # first and last; default "rescale": into all
 
 A grid is a list of values, or ``{linspace = [a, b, n]}``,
 ``{logspace = [a, b, n]}`` (``np.logspace``) or ``{log10 = [x, ...]}``
@@ -101,14 +116,17 @@ CORK_KEYS = frozenset({
     "decouple_continuum", "toa_irradiance_W_m2", "mean_molar_mass_g",
     "rayleigh_refractivity", "source_attr", "kappa_range_cm1", "kappa_dtype",
     "kappa_split_cm1", "k_interpolation", "planck_T_grid_K", "g_split", "minor_gases",
+    "stellar_weighted_k", "lines_to_cm1", "cross_sections", "rayleigh", "stellar_tails",
 })
 # Minor gases the runtime takes (climt/_components/cork/optics/minor_gases.py).
-MINOR_GASES = ("O3", "CH4", "N2O")
+MINOR_GASES = {"lw": ("O3", "CH4", "N2O"), "sw": ("CO2", "O3", "O2", "CH4")}
 # How the runtime interpolates k (the table's ``k_interpolation`` attribute;
 # climt/_components/cork/optics/correlated_k.py ``k_log_tp``).
 K_INTERPOLATIONS = ("linear", "log")
 REQUIRED = ("ngpt", "dnu_cm1", "background_gas", "composition", "T_grid_K", "p_grid_Pa")
 SW_ONLY = ("toa_irradiance_W_m2", "mean_molar_mass_g", "rayleigh_refractivity")
+SW_OPTIONS = ("stellar_weighted_k", "lines_to_cm1", "cross_sections", "rayleigh", "stellar_tails")
+STELLAR_TAILS = ("rescale", "edge_bands")
 CIA_KEYS = frozenset({"vmr"})
 # [lines.GAS] keys CORK reads; the other shared line keys are SOCRATES's.
 CORK_LINE_KEYS = frozenset({"source", "cutoff_cm1", "line_profile", "isotopologues", "sha256"})
@@ -186,9 +204,14 @@ class CorkRecipe:
     kappa_split_cm1: float | None
     k_interpolation: str | None = None
     planck_T_grid: np.ndarray | None = None    # K, lw only; None = T_grid
-    g_split: tuple[float, int] | None = None   # (g_s, n_low); None = plain GL
+    g_split: tuple | list | None = None        # (g_s, n_low), or one per band; None = plain GL
     minor_gases: dict[str, list[int]] = field(default_factory=dict)   # gas -> band indices
     minor_lines: dict[str, LineSettings] = field(default_factory=dict)
+    stellar_weighted_k: bool = False
+    lines_to_cm1: float | None = None
+    cross_sections: dict[str, str] = field(default_factory=dict)   # gas -> .xsc file
+    rayleigh: str | None = None                # "air", or None: molar mass and refractivity
+    stellar_tails: str = "rescale"
     notes: list[str] = field(default_factory=list)
     description: str = ""
 
@@ -244,7 +267,17 @@ class CorkRecipe:
         for k in REQUIRED:
             if k not in c:
                 raise ValueError(f"recipe {path}: missing required key 'cork.{k}'")
+        air = "rayleigh" in c
+        if air and c["rayleigh"] != "air":
+            raise ValueError(f"cork.rayleigh: {c['rayleigh']!r}; the only value is 'air'")
+        for k in SW_OPTIONS:
+            if kind == "lw" and k in c:
+                raise ValueError(f"cork.{k} is only used by sw recipes")
         for k in SW_ONLY:
+            if air and k != "toa_irradiance_W_m2":
+                if k in c:
+                    raise ValueError(f"cork.{k}: cork.rayleigh = 'air' replaces it")
+                continue
             if kind == "sw" and k not in c:
                 raise ValueError(f"recipe {path}: a sw recipe needs 'cork.{k}'")
             if kind == "lw" and k in c:
@@ -356,7 +389,9 @@ class CorkRecipe:
         absorbers = list(composition) + (["H2O"] if h2o is not None else []) \
             + (["CO2"] if co2 is not None else [])
         minor = _minor_gases(c.get("minor_gases"), e, kind, h2o, absorbers, path)
-        all_lines = _line_settings(raw.get("lines", {}), absorbers + list(minor), mtckd, path)
+        stellar_k, lines_to, xsc, tails = _stellar_options(c, e, minor, base)
+        all_lines = _line_settings(raw.get("lines", {}), absorbers + list(minor), mtckd, path,
+                                   optional=xsc)
         lines = {g: s for g, s in all_lines.items() if g not in minor}
         minor_lines = {g: s for g, s in all_lines.items() if g in minor}
         if decouple and (h2o is None or not mtckd):
@@ -397,11 +432,11 @@ class CorkRecipe:
         g_split = None
         if "g_split" in c:
             v = c["g_split"]
-            if (not isinstance(v, list) or len(v) != 2 or isinstance(v[1], bool)
-                    or not isinstance(v[1], int) or not 0 < float(v[0]) < 1
-                    or not 1 <= v[1] < ngpt):
-                raise ValueError(f"cork.g_split: [g_s in (0, 1), n_low in [1, ngpt)], got {v!r}")
-            g_split = (float(v[0]), int(v[1]))
+            per_band = isinstance(v, list) and all(isinstance(x, list) for x in v)
+            if per_band and len(v) != e.size - 1:
+                raise ValueError(f"cork.g_split: {len(v)} pairs for {e.size - 1} bands")
+            pairs = [_g_split(x, ngpt) for x in (v if per_band else [v])]
+            g_split = pairs if per_band else pairs[0]
 
         sw = {k: (float(c[k]) if k in c else None) for k in SW_ONLY}
         stem = Path(path).stem
@@ -421,7 +456,44 @@ class CorkRecipe:
             kappa_range_cm1=rng, kappa_dtype=dtype, kappa_split_cm1=split,
             k_interpolation=k_interp, planck_T_grid=planck_T, g_split=g_split,
             minor_gases=minor, minor_lines=minor_lines,
+            stellar_weighted_k=stellar_k, lines_to_cm1=lines_to, cross_sections=xsc,
+            rayleigh=c.get("rayleigh"), stellar_tails=tails,
             notes=list(notes), description=str(raw.get("description", "")))
+
+
+def _g_split(v, ngpt) -> tuple[float, int]:
+    if (not isinstance(v, list) or len(v) != 2 or isinstance(v[1], bool)
+            or not isinstance(v[1], int) or not 0 < float(v[0]) < 1
+            or not 1 <= v[1] < ngpt):
+        raise ValueError(f"cork.g_split: [g_s in (0, 1), n_low in [1, ngpt)], got {v!r}")
+    return float(v[0]), int(v[1])
+
+
+def _stellar_options(c, edges, minor, base):
+    """(stellar_weighted_k, lines_to_cm1, cross_sections, stellar_tails)."""
+    on = c.get("stellar_weighted_k", False)
+    if not isinstance(on, bool):
+        raise ValueError("cork.stellar_weighted_k must be true or false")
+    for k in ("lines_to_cm1", "cross_sections"):
+        if k in c and not on:
+            raise ValueError(f"cork.{k} needs cork.stellar_weighted_k = true")
+    for k in ("co2_vmr_grid", "decouple_continuum", "kappa_range_cm1", "kappa_split_cm1"):
+        if on and k in c:
+            raise ValueError(f"cork.stellar_weighted_k does not take cork.{k}")
+    to = c.get("lines_to_cm1")
+    if to is not None and not edges[0] < float(to):
+        raise ValueError(f"cork.lines_to_cm1 must be above the first band edge {edges[0]:g}")
+    xsc = c.get("cross_sections", {})
+    if not isinstance(xsc, dict):
+        raise ValueError("cork.cross_sections must be a table {GAS = file}")
+    for gas in xsc:
+        if gas not in minor:
+            raise ValueError(f"cork.cross_sections.{gas}: {gas} is not in cork.minor_gases")
+    tails = c.get("stellar_tails", "rescale")
+    if tails not in STELLAR_TAILS:
+        raise ValueError(f"cork.stellar_tails: {tails!r} not in {list(STELLAR_TAILS)}")
+    return (on, None if to is None else float(to),
+            {g: resolve_path(f, base) for g, f in xsc.items()}, tails)
 
 
 def _minor_gases(v, edges, kind, h2o, absorbers, path) -> dict[str, list[int]]:
@@ -429,16 +501,14 @@ def _minor_gases(v, edges, kind, h2o, absorbers, path) -> dict[str, list[int]]:
     if v is None:
         return {}
     where = "cork.minor_gases"
-    if kind != "lw":
-        raise ValueError(f"{where} is for lw recipes only")
     if h2o is None:
         raise ValueError(f"{where} needs cork.h2o_vmr_grid (a pre-mixed background table)")
     if not isinstance(v, dict) or not v:
         raise ValueError(f"{where} must be a table {{GAS = [[lo, hi], ...]}}")
     out = {}
     for gas, ranges in v.items():
-        if gas not in MINOR_GASES:
-            raise ValueError(f"{where}.{gas}: the runtime takes only {list(MINOR_GASES)}")
+        if gas not in MINOR_GASES[kind]:
+            raise ValueError(f"{where}.{gas}: the runtime takes only {list(MINOR_GASES[kind])}")
         if gas in absorbers:
             raise ValueError(f"{where}.{gas}: {gas} is already an absorber of the main table")
         if (not isinstance(ranges, list) or not ranges
@@ -464,8 +534,9 @@ def subtract_cutoff(gas: str, mtckd: bool) -> bool:
 
 
 def _line_settings(tables: dict, absorbers: list[str], mtckd: bool,
-                   path: str) -> dict[str, LineSettings]:
-    """{gas: LineSettings} from the [lines.GAS] tables: one per absorber."""
+                   path: str, optional=()) -> dict[str, LineSettings]:
+    """{gas: LineSettings} from the [lines.GAS] tables: one per absorber, but
+    for the ``optional`` ones, which may have none."""
     out = {}
     for name, sec in tables.items():
         where = f"lines.{name}"
@@ -509,7 +580,7 @@ def _line_settings(tables: dict, absorbers: list[str], mtckd: bool,
                                  subtract_cutoff=subtract_cutoff(name, mtckd),
                                  isotopologues=iso, sha256=sha)
     for g in absorbers:
-        if g not in out:
+        if g not in out and g not in optional:
             raise ValueError(f"recipe {path}: absorber {g} has no [lines.{g}] table "
                              "(give its cutoff_cm1)")
     return out

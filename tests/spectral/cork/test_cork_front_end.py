@@ -79,7 +79,7 @@ for _planet in ("trappist1e_hab1", "trappist1e_hab2", "mars"):
 # Tables the old drivers could not build (minor gases, ln k, a split g range):
 # shipped table -> recipe stem. RELEASE_TABLES are downloaded, not in SHIPPED.
 NEW_ENGINE = {"earth_lw": "earth_lw", "earth_high_res_lw": "earth_high_res_lw",
-              "earth_low_res_lw": "earth_low_res_lw"}
+              "earth_low_res_lw": "earth_low_res_lw", "earth_sw": "earth_sw"}
 STEMS = {**{table: case[0] for table, case in CASES.items()}, **NEW_ENGINE}
 # Recipes kept with no shipped table: earth_hifi_lw built earth_low_res_lw until 23 Dec
 # 2026; the tour's spectrum table and the old-driver comparison above still read it.
@@ -253,8 +253,13 @@ def _phase3_splits(planet, kind):
 
 
 def _load(table):
+    """The recipe of ``table``. Loading resolves ``socrates:`` paths without
+    opening the files, so without a SOCRATES tree a placeholder root will do."""
     stem = STEMS[table]
-    return unified.load(str(RECIPES / f"{stem}.toml"))
+    with pytest.MonkeyPatch.context() as mp:
+        if not (os.environ.get("SOCRATES_DATA") or os.environ.get("SOCRATES_SRC")):
+            mp.setenv("SOCRATES_DATA", "/no-socrates-tree")
+        return unified.load(str(RECIPES / f"{stem}.toml"))
 
 
 def _quiet_build(monkeypatch):

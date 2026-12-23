@@ -25,7 +25,6 @@ and Rayleigh scattering are left. Sun: Lean (2000-2011 mean, SOCRATES's
     PYTHONPATH=$PWD python scripts/experiments/spectral/sw_lbl.py flux
 """
 import argparse
-import re
 import sys
 import time
 from pathlib import Path
@@ -41,6 +40,7 @@ from climt._components.cork.sw.kernels import (  # noqa: E402
     _adding, _delta_scale, _sw_dif_and_source)
 from scripts.spectral.data import continua, lbl  # noqa: E402
 from scripts.spectral.data import lines as lines_mod  # noqa: E402
+from scripts.spectral.data.cross_sections import CrossSection, per_kg  # noqa: E402
 from scripts.spectral.data.kappa import MOLAR_MASS_G  # noqa: E402
 from scripts.spectral.data.sources import (  # noqa: E402
     read_solar_spectrum, rayleigh_scatter_air, stellar_weight)
@@ -53,68 +53,12 @@ NU0, NU1, NU2, DNU, DNU_UV = 2000.0, 25000.0, 57000.0, 0.02, 5.0
 CUT = {"H2O": 25.0, "CO2": 100.0, "O2": 100.0, "CH4": 100.0}
 VMR = {"O2": 0.2095, "CH4": 1.7897e-6}
 TSI = 1361.0
-AVOGADRO = 6.02214076e23
 
 
 def grids(dnu=DNU):
     a = NU0 + dnu * np.arange(int(round((NU1 - NU0) / dnu)))
     b = NU1 + DNU_UV * np.arange(int(round((NU2 - NU1) / DNU_UV)))
     return a, b
-
-
-def read_xsc(path):
-    """[(nu0, nu1, T, sigma cm^2/molecule on a uniform grid)] of a HITRAN-format file."""
-    out = []
-    for line in open(path):
-        if re.match(r"^ *\d\.\d+E", line):
-            out[-1][4].extend(float(x) for x in line.split())
-        else:
-            h = line[20:]
-            out.append([float(h[:10]), float(h[10:20]), int(h[20:27]), float(h[27:34]), []])
-    return [(a, b, T, np.array(v[:n])) for a, b, n, T, v in out]
-
-
-class CrossSection:
-    """sigma(nu, T) from the .xsc blocks: linear in T within each spectral range.
-
-    One-point blocks (the visible and the far UV of the ozone file: one cell
-    each) are joined into one spectrum per temperature, those at 293-298 K as
-    one; where only one temperature reaches, it is used alone."""
-
-    def __init__(self, path):
-        ranges, cells = {}, {}
-        for a, b, T, s in read_xsc(path):
-            if s.size == 1:
-                part = "visible" if b < 35000.0 else "UV"
-                cells.setdefault((part, 295.0 if T > 290.0 else T), []).append((0.5 * (a + b), s[0]))
-            else:
-                ranges.setdefault((a, b), []).append((T, np.linspace(a, b, s.size), s))
-        for part in ("visible", "UV"):
-            blocks = [(T, *np.array(sorted(v)).T) for (pt, T), v in cells.items() if pt == part]
-            if blocks:
-                ranges[(min(b[1][0] for b in blocks), max(b[1][-1] for b in blocks))] = blocks
-        self.ranges = ranges
-
-    def __call__(self, nu, T):
-        out = np.zeros(nu.size)
-        filled = np.zeros(nu.size, bool)
-        for (a, b), blocks in sorted(self.ranges.items()):
-            m = (nu >= a) & (nu <= b) & ~filled
-            blocks = sorted(blocks, key=lambda x: x[0])
-            Ts = np.array([bl[0] for bl in blocks])
-            vals = np.array([np.interp(nu[m], x, s, left=np.nan, right=np.nan) for _, x, s in blocks])
-            have = np.isfinite(vals)
-            nearest = np.take_along_axis(
-                vals, np.where(have, np.abs(Ts - T)[:, None], np.inf).argmin(0)[None], 0)[0]
-            if len(Ts) == 1:
-                out[m] = nearest
-            else:
-                i = int(np.clip(np.searchsorted(Ts, T) - 1, 0, len(Ts) - 2))
-                f = np.clip((T - Ts[i]) / (Ts[i + 1] - Ts[i]), 0.0, 1.0)
-                mix = (1 - f) * vals[i] + f * vals[i + 1]
-                out[m] = np.where(np.isfinite(mix), mix, nearest)
-            filled |= m
-        return np.maximum(np.nan_to_num(out), 0.0)
 
 
 def layer_vmr(c, gas):
@@ -140,7 +84,6 @@ def kappa(case, gas, dnu=DNU, cache=CACHE):
     q = np.asarray(c["q"], float) if gas == "H2O" else (
         x * MOLAR_MASS_G[gas] / MOLAR_MASS_G["air"] * (1 - np.asarray(c["q"], float)))
     ir, uv = np.zeros((x.size, a.size), np.float32), np.zeros((x.size, b.size))
-    per_kg = AVOGADRO / (MOLAR_MASS_G[gas] * 1e-3) * 1e-4      # cm^2/molecule -> m^2/kg
     xsc = None
     if gas in ("O3", "O2"):
         xsc = CrossSection(SOC / "gases" / ("O3_110nm-1100nm.xsc" if gas == "O3" else "jpl_o2.xsc"))
@@ -162,8 +105,8 @@ def kappa(case, gas, dnu=DNU, cache=CACHE):
                                 + continua.mtckd_foreign_k(a, p, T) * (1 - x[i]), 0.0)
             ir[i] = q[i] * k
         if xsc is not None:
-            ir[i] += (q[i] * per_kg * xsc(a, T)).astype(np.float32)
-            uv[i] = q[i] * per_kg * xsc(b, T)
+            ir[i] += (q[i] * per_kg(gas) * xsc(a, T)).astype(np.float32)
+            uv[i] = q[i] * per_kg(gas) * xsc(b, T)
         if i % 5 == 0:
             print(f"  {case} {gas} layer {i + 1}/{x.size} ({time.time() - t0:.0f} s)", flush=True)
     Path(cache).mkdir(parents=True, exist_ok=True)

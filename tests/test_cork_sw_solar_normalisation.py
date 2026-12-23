@@ -13,6 +13,7 @@ import xarray as xr
 TABLE_DIR = Path(__file__).resolve().parents[1] / "climt" / "_data" / "cork" / "correlated_k"
 
 EXPECTED_TOA = {
+    "earth": 1361.0,
     "earth_low_res": 1361.0,
     "mars": 1361.0,
     "venus": 1361.0,

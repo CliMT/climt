@@ -5,6 +5,26 @@ History
 Unreleased
 ----------
 
+* **Added** — ``earth_sw``, an Earth shortwave table with H2O, CO2, O3, O2 and CH4 at their
+  runtime amounts, 7 bands x 6 g-points from 2000 to 57000 cm^-1:
+  ``CorkShortwaveRadiation(optics="correlated_k", table="earth_sw")`` with
+  ``CorkCloudOptics(table="earth_sw_cloud_optics")``. Against line-by-line, for three columns
+  and three sun angles, clear-sky fluxes and absorption are within 1.6 W m^-2; overcast
+  (60 g m^-2 of liquid, 20 of ice), within 4.6. It is not a default.
+* **Added** — ``CorkShortwaveRadiation`` takes CO2, O3, O2 and CH4 from the state when its
+  table stores them apart (NumPy and JAX). Existing tables give the same results.
+* **Added** — ``python -m scripts.spectral build`` makes shortwave tables whose g-points count
+  sunlight (``stellar_weighted_k``), with a ``g_split`` per band, gases stored apart and
+  ``cross_sections``; the solar spectrum ``sun_lean`` (3780 points) goes with it.
+* **Fixed** — ``earth_default_cloud_optics`` and ``earth_high_res_cloud_optics`` made clouds
+  absorb too much sunlight: 43 W m^-2 for 60 g m^-2 of liquid with the sun overhead, against
+  line-by-line. Their single-scattering albedo is now SOCRATES's thick average (error 1 W m^-2;
+  up to 15 for 200 g m^-2). On six AMIP snapshots the global mean surface shortwave rises by
+  2.2 W m^-2, the absorbed shortwave at the top falls by 1.5, and the shortwave cloud effect
+  goes from -38.7 to -40.2 W m^-2 (RRTMG -39.4). Every cloudy CORK run changes; the longwave
+  does not. In the files, ``..._albedo_thin`` replaces ``..._albedo_thick``.
+* **Added** — ``scripts/cork_cloud_optics/build_table.py --solar-spectrum`` and
+  ``--shortwave-average`` (``thick``, the default, or ``thin``).
 * **Added** — ``minimum_wind_speed``, the least wind the bulk heat and moisture fluxes use, in
   ``CoupledSurface([...])`` (also compiled), ``BucketHydrology``, ``LandIceSurface``,
   ``DataOcean`` and ``ThicknessDistributionSeaIce``. The default 0 leaves results unchanged.
