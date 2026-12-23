@@ -307,6 +307,9 @@ def polish(layout: Layout, v, slices, gpoints: list[int], cancellation_weight: f
     """``layout`` after moving single edges and, unless ``one_g``, trading
     g-points between two bands, taking the best move as long as one improves.
     The total g-points and the number of bands do not change."""
+    missing = set(required_edges) - {0, v.shape[0]} - {i for i, _, _ in layout}
+    if missing:
+        raise ValueError(f"the layout lacks the required edges {sorted(missing)}")
     return _polish(_with_penalty(v, slices, cancellation_weight), tuple(layout), list(gpoints),
                    set(required_edges), one_g)
 
@@ -331,6 +334,9 @@ def search_front(v, slices, settings, per_band_g: bool, edges_cm1) -> dict[int, 
     ``per_band_g`` chooses the quadrature of each band; otherwise all bands of a
     layout have the same one, and at each total the best over the quadratures is
     kept."""
+    if len(edges_cm1) != v.shape[0] + 1:
+        raise ValueError(f"edges_cm1 has {len(edges_cm1)} entries, but the {v.shape[0]} cells "
+                         f"of v have {v.shape[0] + 1} edges")
     required = _required(settings.fixed_edges_cm1, np.asarray(edges_cm1, dtype=float))
     rows = _with_penalty(v, slices, settings.cancellation_weight)
     gpoints = [q[0] for q in settings.quadratures]

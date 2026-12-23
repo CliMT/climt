@@ -103,13 +103,41 @@ def test_cancelling_layout_loses_to_honest_one_with_the_penalty():
 
 def test_required_edges_are_kept():
     v = random_v(8, 2, 0)
-    got = beam_search(v, SLICES, [2, 4], 16, width=50, cancellation_weight=LAM,
+    got = beam_search(v, SLICES, [2, 4], 16, width=2000, cancellation_weight=LAM,
                       required_edges=(3, 5))
-    assert got
+    want = {}
+    for layout in layouts_of(8, 2):
+        total = sum([2, 4][q] for _, _, q in layout)
+        if total <= 16 and {3, 5} <= {i for i, _, _ in layout}:
+            want.setdefault(total, []).append(objective(v, layout))
+    assert set(got) == set(want)
     for total, ls in got.items():
+        assert objective(v, ls[0]) == pytest.approx(min(want[total]), rel=1e-12)
         for layout in ls:
             check(layout, 8, total, [2, 4])
             assert {3, 5} <= {i for i, _, _ in layout}
+
+
+def plain_beam(v, gpoints, max_gpoints, width):
+    """The beam without the arrays: at every (edge, total g-points) the ``width``
+    partial layouts of lowest value."""
+    n = v.shape[0]
+    kept = {(0, 0): [()]}
+    for j in range(1, n + 1):
+        for total in range(max_gpoints + 1):
+            longer = [x + ((i, j, q),)
+                      for i in range(j) for q, g in enumerate(gpoints)
+                      for x in kept.get((i, total - g), [])]
+            if longer:
+                kept[j, total] = sorted(longer, key=lambda x: objective(v, x))[:width]
+    return {total: x for (j, total), x in kept.items() if j == n}
+
+
+@pytest.mark.parametrize("seed", range(3))
+def test_a_narrow_beam_keeps_what_the_plain_one_keeps(seed):
+    v, gpoints = random_v(9, 3, seed), [2, 3, 4]
+    got = beam_search(v, SLICES, gpoints, 20, width=3, cancellation_weight=LAM)
+    assert got == plain_beam(v, gpoints, 20, 3)
 
 
 def test_unreachable_cost_is_absent():
@@ -225,6 +253,18 @@ def test_one_g_front_with_nothing_reachable_is_an_error():
             search_front(random_v(6, 3, 0), SLICES, s, per_band_g, EDGES)
     s = dataclasses.replace(s, max_gpoints=4)
     assert list(search_front(random_v(6, 3, 0), SLICES, s, False, EDGES)) == [4]
+
+
+@pytest.mark.parametrize("n", [5, 7])      # EDGES bound 6 cells
+def test_a_wrong_number_of_edges_is_an_error(n):
+    with pytest.raises(ValueError, match="edges_cm1"):
+        search_front(random_v(n, 3, 0), SLICES, settings(QUADS), True, EDGES)
+
+
+def test_polish_needs_the_required_edges_in_the_layout():
+    v = random_v(8, 3, 0)
+    with pytest.raises(ValueError, match="required"):
+        polish(((0, 2, 1), (2, 8, 1)), v, SLICES, [2, 3, 4], LAM, required_edges=(3,))
 
 
 def test_pareto():
