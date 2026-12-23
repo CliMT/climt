@@ -298,6 +298,23 @@ def test_one_interval_of_merged_cells_is_its_table_row(continuum):
                                tab.error[3, 6, :, 0], atol=1e-11)
 
 
+def test_gas_changes_needs_the_runs_without_each_gas():
+    p, ab = make_profile(), make_absorption(make_profile())
+    col = prepare_column(p, ab, make_settings(), ("H2O",), EDGES, removals=False)
+    with pytest.raises(ValueError, match="removals"):
+        gas_changes(col, 0, 1)
+    two = ("H2O", "CO2")            # no additive gas: nothing is missing
+    col = prepare_column(p, make_absorption(p, two), make_settings(two), two, EDGES, removals=False)
+    assert gas_changes(col, 0, 1).shape == (0,)
+
+
+def test_input_check_is_public():
+    p, q, s = make_profile(), make_profile("b", 5.0), make_settings()
+    intervals.check_inputs([p], [make_absorption(p)], s)
+    with pytest.raises(ValueError, match="b.*another column"):
+        intervals.check_inputs([p, q], [make_absorption(p)] * 2, s)
+
+
 def test_every_wavenumber_in_one_cell_and_binned_as_the_builder():
     nu = nu_grid(10.0, 3250.0, 0.1)
     edges = [10.0, 600.0, 667.0, 3250.0]

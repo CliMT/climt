@@ -20,7 +20,7 @@ import numba
 import numpy as np
 
 from ..cork.planck_fraction import planck_flux
-from .intervals import _check, interval_error, merge_sorted, prepare_column
+from .intervals import cell_slices, check_inputs, interval_error, merge_sorted, prepare_column
 from .objective import mean_ratio, scaled_errors
 
 BLOCKS = 400
@@ -59,7 +59,7 @@ def candidate_edges(profiles, absorptions, settings, axis_set, outer) -> np.ndar
     with every one of ``settings.fixed_edges_cm1`` among them. A cell holds
     lo <= nu < hi; its edges are wavenumbers of the grid or given edges. If
     there are no more blocks than cells, the blocks are returned."""
-    _check(profiles, absorptions, settings, 1)
+    check_inputs(profiles, absorptions, settings)
     lo, hi = float(outer[0]), float(outer[1])
     fixed = tuple(float(e) for e in settings.fixed_edges_cm1)
     for e in fixed:
@@ -70,6 +70,7 @@ def candidate_edges(profiles, absorptions, settings, axis_set, outer) -> np.ndar
         raise ValueError(f"the fixed edges need at least {needed} cells, but n_cells is "
                          f"{settings.n_cells}")
     edges = blocks(profiles, absorptions[0].nu, (lo, hi), fixed)
+    cell_slices(absorptions[0].nu, edges)       # raises if a cell holds no wavenumber
     if edges.size - 1 <= settings.n_cells:
         return edges
     threads = numba.get_num_threads()

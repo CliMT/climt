@@ -230,7 +230,11 @@ def merge_sorted(*pieces) -> np.ndarray:
 def gas_changes(column: Column, first: int, end: int) -> np.ndarray:
     """What removing each additive gas does to the line-by-line net flux of
     cells ``first`` to ``end`` - 1: the largest change over states and
-    interfaces, W m-2, (additive gas,)."""
+    interfaces, W m-2, (additive gas,). The column must have been prepared with
+    ``removals``."""
+    if len(column.reference.without) != len(column.additive[0]):
+        raise ValueError("the column was prepared with removals=False: it has no fluxes without "
+                         "each additive gas")
     return _changes(column.reference, first, end)
 
 
@@ -290,9 +294,9 @@ def _intervals(n: int) -> tuple[np.ndarray, np.ndarray]:
     return first, last + 1
 
 
-def _check(profiles, absorptions, settings, jobs) -> None:
-    if not 1 <= jobs <= MAX_JOBS:
-        raise ValueError(f"jobs must be 1 to {MAX_JOBS}, got {jobs}")
+def check_inputs(profiles, absorptions, settings) -> None:
+    """Raise unless each absorption is that of its profile, with the settings'
+    runtime gases, and all are on one wavenumber grid."""
     if len(profiles) != len(absorptions) or not profiles:
         raise ValueError(f"{len(profiles)} profiles and {len(absorptions)} absorptions: give one "
                          "absorption per profile, and at least one")
@@ -322,7 +326,9 @@ def interval_errors(profiles, absorptions, settings, axis_set, edges_cm1, jobs,
     ``jobs`` processes take one column each, with one numba thread. With one
     job the work is done in this process, also with one thread.
     """
-    _check(profiles, absorptions, settings, jobs)
+    if not 1 <= jobs <= MAX_JOBS:
+        raise ValueError(f"jobs must be 1 to {MAX_JOBS}, got {jobs}")
+    check_inputs(profiles, absorptions, settings)
     edges_cm1 = np.asarray(edges_cm1, dtype=float)
     starts = cell_slices(absorptions[0].nu, edges_cm1)
     n, axis_set = len(starts) - 1, tuple(axis_set)

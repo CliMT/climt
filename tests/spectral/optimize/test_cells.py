@@ -97,6 +97,13 @@ def test_fewer_blocks_than_cells_returns_the_blocks():
     np.testing.assert_array_equal(edges, [150.0, 300.0, 400.0, 500.0, 600.0, 650.0])
 
 
+def test_two_fixed_edges_without_a_sample_between_them_are_an_error():
+    p = profile()                   # few blocks, so nothing is merged
+    with pytest.raises(ValueError, match="no wavenumber.*301.*302"):
+        candidate_edges([p], [lognormal(p, NU, 0)], settings(500, fixed=(301.0, 302.0)), (),
+                        (100.0, 1000.0))
+
+
 def test_blocks_hold_equal_shares_of_the_source_flux():
     nu = nu_grid(10.0, 3000.0, 0.1)
     ps = [profile("a", warmer=-10.0), profile("b", warmer=10.0)]
