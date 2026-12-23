@@ -25,6 +25,27 @@ def seconds_since_epoch(time) -> float:
     return float((time - epoch_for(time)).total_seconds())
 
 
+def day_of_year(seconds, xp=np):
+    """Day of the Gregorian year, from 0, at ``seconds`` since 2000-01-01.
+
+    The days and the year are found with integer arithmetic, so it can be
+    traced (64-bit under JAX).
+    """
+    days = xp.asarray(seconds // 86400.0).astype(np.int64)
+
+    def january_first(year):
+        # days from 2000-01-01 to 1 January of ``year``
+        before = year - 1
+        leaps = before // 4 - before // 100 + before // 400
+        return 365 * (year - 2000) + leaps - (1999 // 4 - 1999 // 100 + 1999 // 400)
+
+    # the mean Gregorian year is 146097 / 400 days; the estimate is at most one year off
+    year = 2000 + (days * 400) // 146097
+    year = year - (days < january_first(year))
+    year = year + (days >= january_first(year + 1))
+    return (days - january_first(year)) + (seconds - days * 86400.0) / 86400.0
+
+
 class OrbitNotDefinedError(ValueError):
     """Raised when an orbit-dependent calculation runs without an active ``[orbit]``."""
 

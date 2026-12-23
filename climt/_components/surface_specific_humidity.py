@@ -37,12 +37,19 @@ class SurfaceSpecificHumidity(DiagnosticComponent):
             require_x64(*state.values())
             from .simcloud.condensation_jax import huang_q_sat_and_slope_jax
 
+            import jax.numpy as jnp
+
+            temperature = state['surface_temperature']
+            pressure = state['surface_air_pressure']
+            # NaN inputs (cells no surface needs) are kept out of the formula: its
+            # derivative there would turn a gradient through the whole grid into NaN.
+            missing = jnp.isnan(temperature) | jnp.isnan(pressure)
             q_sat, _ = huang_q_sat_and_slope_jax(
-                state['surface_temperature'],
-                state['surface_air_pressure'],
+                jnp.where(missing, 1.0, temperature),
+                jnp.where(missing, 1.0, pressure),
                 self._params,
             )
-            return {'surface_specific_humidity': q_sat}
+            return {'surface_specific_humidity': jnp.where(missing, jnp.nan, q_sat)}
         q_sat = huang_q_sat(np.asarray(state['surface_temperature']),
                             np.asarray(state['surface_air_pressure']), self._params)
         return {'surface_specific_humidity': q_sat}

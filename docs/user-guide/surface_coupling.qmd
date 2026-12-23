@@ -337,9 +337,10 @@ such as condensation of what it mixed up, may still run between the two. That is
 it changes the transient by about what that component changes in the lowest layer per step.
 
 **The model builders.** No order is wrong, so no builder enforces one. `build_column_model`
-and `build_gcm` take a surface only through `RawSurface`, which supports only
-`fluxes="state"`. So they host neither the `"model"` nor the `"implicit"` mode, nor
-`CoupledSurface(air_response=True)`. `build_column_model` calls the surface after all the
+and `build_gcm` take a surface only through `SurfaceCoupler`, which supports
+`fluxes="state"`, `"bulk"` and `"model"` (on any number of masked surfaces). So they do not host
+the `"implicit"` mode, nor `CoupledSurface(air_response=True)`, and so no `"model"` surface that
+uses the air's response. `build_column_model` calls the surface after all the
 steppers, which is the recommended order when the boundary layer is the last stepper
 (`build_gcm` refuses steppers). `build_column_model` does
 compile the boundary layer and `SecondBEST(implicit_surface_flux=True, air_response=True)` as
@@ -465,8 +466,11 @@ reaches 257.2 K and then cools steadily. The two runs differ by up to 12.6 K in 
 ### Limits
 
 - These modes are not hosted by the `surface=` of `build_column_model` or `build_gcm`, whose
-  `RawSurface` supports only `fluxes="state"` (section 7). `climt.io` restarts of them are
-  not supported yet; the column restart test pickles the state instead.
+  `SurfaceCoupler` does not take `fluxes="implicit"` or `air_response=True` (section 7).
+  `climt.io` restarts of these modes are not supported yet; the column restart test pickles the state instead.
+- The emitted longwave stays at the skin temperature of the last radiation call. Over thick ice or
+  snow in calm air that is unstable; see
+  [what is implicit at the skin](sea_land_ice.qmd#what-is-implicit-at-the-skin-and-calm-air).
 - A bone-dry `SecondBEST` soil still evaporates about 10⁻²² kg kg⁻¹, because of its existing
   wetness clamp at 10⁻³.
 - `SeaIce` in `CoupledSurface` on a default state fails, because

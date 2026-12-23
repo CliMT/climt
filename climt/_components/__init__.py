@@ -16,6 +16,7 @@ from .land_ice import LandIce, LandIceSurface
 from .land_mask import LandMask
 from .monthly_albedo import MonthlyAlbedo
 from .cork import CorkLongwaveRadiation, CorkShortwaveRadiation
+from .cloud_optics import CorkCloudOptics
 from .radiation import Frierson06LongwaveOpticalDepth, GrayLongwaveRadiation
 from .rrtmg import RRTMGLongwave, RRTMGShortwave
 from .sea_ice import SeaIce
@@ -70,6 +71,7 @@ __all__ = (
     BucketHydrology,
     CorkLongwaveRadiation,
     CorkShortwaveRadiation,
+    CorkCloudOptics,
     SecondBEST,
     SeaIce,
     ThicknessDistributionSeaIce,

@@ -56,9 +56,16 @@ def condensate_latent_heat_and_density():
     return cc.Lv, cc.rho_l
 
 
-def lowest_level_wind_speed(northward_wind, eastward_wind):
-    """Wind speed |v| from lowest-level wind components, m s^-1."""
-    return np.sqrt(np.power(northward_wind, 2) + np.power(eastward_wind, 2))
+def lowest_level_wind_speed(northward_wind, eastward_wind, xp=np, minimum=0.0):
+    """Wind speed |v| from lowest-level wind components, m s^-1, not below ``minimum``.
+
+    A ``minimum`` (a component's ``minimum_wind_speed``) keeps the air coupled to the
+    surface in calm air. The default 0.0 is |v| itself. ``xp`` is the array module
+    (``numpy`` or ``jax.numpy``)."""
+    squared = xp.power(northward_wind, 2) + xp.power(eastward_wind, 2)
+    if minimum != 0.0:      # inside the root, so the JAX derivative is finite at rest
+        squared = xp.maximum(squared, minimum * minimum)
+    return xp.sqrt(squared)
 
 
 def lowest_level_air_density(air_pressure, air_temperature, gas_constant=None):

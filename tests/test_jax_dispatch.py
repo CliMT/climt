@@ -111,7 +111,9 @@ def test_has_jax_kernel_flags():
     assert flagged == {"EmanuelConvectionPython", "CorkLongwaveRadiation", "CorkShortwaveRadiation",
                        "HuangCondensation", "StableBoundaryLayer", "LouisDrag",
                        "SurfaceLayerDiagnostics", "SurfaceLayerDrag",
-                       "CodronOcean", "SimCloud", "KeplerInstellation"}
+                       "CodronOcean", "SimCloud", "KeplerInstellation",
+                       "LagrangianPressureTendency", "CorkCloudOptics", "BucketHydrology",
+                       "DataOcean", "LandIce", "ConstantDrag"}
 
 
 def test_dispatch_triggers_on_non_temperature_jax_input():

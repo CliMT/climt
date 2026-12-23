@@ -2,6 +2,7 @@
 import numpy as np
 from sympl import DataArray, Stepper, get_constant
 
+from ..._core.jax_support import is_jax_array, require_x64
 from ..._core.surface_fluxes import (AIR_HUMIDITY_RESPONSE, AIR_TEMPERATURE_RESPONSE,
                                      LATENT_FLUX_DERIVATIVE, SENSIBLE_FLUX_DERIVATIVE,
                                      bulk_flux_derivatives, bulk_fluxes,
@@ -48,7 +49,10 @@ class LandIceSurface(Stepper):
     shared bulk formula with Huang saturation humidity at the skin, and couples
     the skin implicitly: the fluxes are linearised about the old skin
     temperature and solved with the column (``LandIce(implicit_surface_flux=
-    True)``), stable for any wind. It reports the fluxes it applied, and the
+    True)``), stable however strong the wind. The emitted longwave stays at the
+    skin temperature of the last radiation call, which multiplies an error by
+    -4 sigma T^3 dz / k per call in calm air: 0.1 with the default layers,
+    unstable above about 0.5 m. It reports the fluxes it applied, and the
     matching evaporation, as diagnostics; use it as ``Surface(...,
     fluxes="model")`` so the atmosphere gets exactly those (energy and water
     are conserved).
@@ -60,6 +64,12 @@ class LandIceSurface(Stepper):
     as given (new arrays) and ``land_ice_ground_heat_flux`` is 0. With
     ``albedo_names=()`` (grey radiation, no albedos in the state) no albedo
     fields are read or written. Nothing it is given is mutated.
+
+    With ``implicit_fluxes=True`` it runs on JAX when any state value is a
+    ``jax.Array`` (64-bit required), with the constants at construction;
+    ``area_type`` stays a NumPy string array, which fixes the packed columns.
+    Every member of ``diagnostics`` must then have ``has_jax_kernel`` (as
+    ``ConstantDrag`` does). With ``implicit_fluxes=False`` there is no JAX path.
     """
 
     input_properties = {}       # set per instance: depends on albedo_names
@@ -72,7 +82,7 @@ class LandIceSurface(Stepper):
 
     def __init__(self, thickness=100.0, levels=2000, albedo=0.6, base_temperature=250.0,
                  area_types=('land_ice',), albedo_names=RRTMG_ALBEDOS, implicit_fluxes=False,
-                 diagnostics=None, air_response=False, **kwargs):
+                 diagnostics=None, air_response=False, minimum_wind_speed=0.0, **kwargs):
         """
         Args:
             thickness (float): ice thickness in m.
@@ -98,6 +108,10 @@ class LandIceSurface(Stepper):
                 ``air_temperature_response_to_surface_flux`` and
                 ``specific_humidity_response_to_surface_flux``, also read from the state).
                 Needs ``implicit_fluxes=True``. False: none of the three is an input.
+            minimum_wind_speed (float): used with ``implicit_fluxes=True``. The least wind
+                (m s^-1) the bulk fluxes use; 0: none. 2 m/s keeps the skin stable for any
+                layer thickness at the default drag (see "What is implicit at the skin, and
+                calm air" in the user guide).
         """
         self._thickness = thickness
         self._levels = levels
@@ -109,14 +123,26 @@ class LandIceSurface(Stepper):
             raise ValueError("LandIceSurface: implicit_fluxes must be True or False, "
                              "got {!r}".format(implicit_fluxes))
         self._implicit = implicit_fluxes is True
+        self.has_jax_kernel = self._implicit
         if air_response and not self._implicit:
             raise ValueError("LandIceSurface: air_response=True needs implicit_fluxes=True; the "
                              "response enters the flux the implicit skin solve applies")
         self._air_response = bool(air_response)
+        self._min_wind = float(minimum_wind_speed)
+        if self._min_wind and not self._implicit:
+            raise ValueError("LandIceSurface: minimum_wind_speed needs implicit_fluxes=True; "
+                             "otherwise the fluxes are the state's")
         self._ice = LandIce(maximum_snow_ice_height=10 * thickness, albedo_ice=albedo, albedo_melt=albedo,
                             implicit_surface_flux=self._implicit)
         self._saturation_params = SimCloud().params
         self._conductivity = get_constant('thermal_conductivity_of_solid_phase_as_ice', 'W/m/degK')
+        # For the JAX path; the NumPy path looks these up at each call.
+        self._jax_constants = dict(
+            gas_constant=get_constant('gas_constant_of_dry_air', 'J kg^-1 K^-1'),
+            heat_capacity=get_constant(
+                'heat_capacity_of_dry_air_at_constant_pressure', 'J kg^-1 K^-1'),
+            latent_heat=self._latent_heat,
+            liquid_density=self._rho_water)
         self.input_properties = {
             **{name: {'dims': ['interface_levels', '*'], 'units': 'W m^-2'} for name in FLUXES},
             **({name: {'dims': ['mid_levels', '*'], 'units': units}
@@ -156,34 +182,54 @@ class LandIceSurface(Stepper):
                 "state's and the list would be ignored".format(implicit_fluxes))
         super().__init__(**kwargs)
 
-    def _linearised_fluxes(self, state, m, skin, list_out=None):
+    def _linearised_fluxes(self, state, m, skin, list_out=None, xp=np):
         """Bulk sensible and latent fluxes at ``skin`` (the old top temperature) on the
-        owned columns, and their derivatives with respect to it."""
-        air = {name: np.asarray(state[name][0], dtype=float)[m] for name in AIR}
-        surface_pressure = np.asarray(state['surface_air_pressure'], dtype=float)[m]
+        owned columns, and their derivatives with respect to it. ``xp`` is the array
+        module; with ``jax.numpy`` the constants are those at construction."""
+        if xp is np:
+            def owned(value):
+                return np.asarray(value, dtype=float)[m]
+            saturation = huang_q_sat
+            constants = dict(gas_constant=None, heat_capacity=None,
+                             latent_heat=self._latent_heat, liquid_density=None)
+        else:
+            from ..simcloud.condensation_jax import huang_q_sat_and_slope_jax
+            columns = np.flatnonzero(m)
+
+            def owned(value):
+                return xp.asarray(value)[columns]
+
+            def saturation(temperature, pressure, params):
+                return huang_q_sat_and_slope_jax(temperature, pressure, params)[0]
+            constants = self._jax_constants
+        air = {name: owned(state[name][0]) for name in AIR}
+        surface_pressure = owned(state['surface_air_pressure'])
         source = list_out if list_out and DRAG_COEFFICIENT in list_out else state
-        drag = np.asarray(source[DRAG_COEFFICIENT], dtype=float)[m]
-        wind = lowest_level_wind_speed(air['northward_wind'], air['eastward_wind'])
-        density = lowest_level_air_density(air['air_pressure'], air['air_temperature'])
-        q_sat = huang_q_sat(skin, surface_pressure, self._saturation_params)
-        dq_sat = (huang_q_sat(skin + DQSAT_STEP, surface_pressure, self._saturation_params)
-                  - huang_q_sat(skin - DQSAT_STEP, surface_pressure, self._saturation_params)
+        drag = owned(source[DRAG_COEFFICIENT])
+        wind = lowest_level_wind_speed(air['northward_wind'], air['eastward_wind'], xp=xp,
+                                       minimum=self._min_wind)
+        density = lowest_level_air_density(air['air_pressure'], air['air_temperature'],
+                                           gas_constant=constants['gas_constant'])
+        q_sat = saturation(skin, surface_pressure, self._saturation_params)
+        dq_sat = (saturation(skin + DQSAT_STEP, surface_pressure, self._saturation_params)
+                  - saturation(skin - DQSAT_STEP, surface_pressure, self._saturation_params)
                   ) / (2.0 * DQSAT_STEP)
-        response = (np.asarray(state[AIR_RESPONSE], dtype=float)[m]
-                    if self._air_response else 0.0)
+        response = owned(state[AIR_RESPONSE]) if self._air_response else 0.0
         # The no-flux values T1* = T1 - dT1 and q1* = q1 - dq1 of the boundary layer's response.
         air_temperature, air_humidity = air['air_temperature'], air['specific_humidity']
         if self._air_response:
-            air_temperature = air_temperature - np.asarray(
-                state[AIR_TEMPERATURE_RESPONSE], dtype=float)[m]
-            air_humidity = air_humidity - np.asarray(
-                state[AIR_HUMIDITY_RESPONSE], dtype=float)[m]
+            air_temperature = air_temperature - owned(state[AIR_TEMPERATURE_RESPONSE])
+            air_humidity = air_humidity - owned(state[AIR_HUMIDITY_RESPONSE])
         bulk = bulk_fluxes(wind, skin, air_temperature, q_sat, air_humidity,
                            density, bulk_coefficient=drag,
-                           latent_heat=self._latent_heat, air_response=response)
+                           latent_heat=constants['latent_heat'],
+                           heat_capacity=constants['heat_capacity'],
+                           liquid_density=constants['liquid_density'],
+                           air_response=response)
         d_sensible, d_latent = bulk_flux_derivatives(wind, density, dq_sat,
                                                      bulk_coefficient=drag,
-                                                     latent_heat=self._latent_heat,
+                                                     latent_heat=constants['latent_heat'],
+                                                     heat_capacity=constants['heat_capacity'],
                                                      air_response=response)
         return {TURBULENT_FLUXES[0]: bulk['sensible_heat_flux'],
                 TURBULENT_FLUXES[1]: bulk['latent_heat_flux'],
@@ -226,14 +272,43 @@ class LandIceSurface(Stepper):
         }
 
     def array_call(self, state, timestep):
+        jax = any(is_jax_array(value) for value in state.values())
+        if jax:
+            if not self._implicit:
+                raise NotImplementedError(
+                    "LandIceSurface's implicit_fluxes=False has no JAX path")
+            require_x64(*state.values())
+            import jax.numpy as xp
+
+            for member in self._diagnostics:
+                if not getattr(member, "has_jax_kernel", False):
+                    raise NotImplementedError(
+                        "LandIceSurface's diagnostics option has no JAX path "
+                        f"for {type(member).__name__}")
+            latent_heat = self._jax_constants['latent_heat']
+            rho_water = self._jax_constants['liquid_density']
+        else:
+            xp = np
+            latent_heat, rho_water = self._latent_heat, self._rho_water
+
         m = self._owned(state['area_type'])
         n = int(m.sum())
+        columns = np.flatnonzero(m)
+
+        def put(base, values):
+            """A new array: ``base`` with ``values`` on the owned columns."""
+            if jax:
+                return xp.asarray(base).at[columns].set(values)
+            full = np.array(base, copy=True)
+            full[m] = values
+            return full
+
         temperature = state['land_ice_column_temperature']
-        raw = {name: state[name][:, m].T for name in FLUXES}
+        raw = {name: state[name][:, columns].T for name in FLUXES}
         if self._implicit:
-            skin = np.array(temperature[-1], dtype=float)
+            skin = xp.array(temperature[-1], dtype=float)
             list_out = run_diagnostics(self._diagnostics, state)
-            linear = self._linearised_fluxes(state, m, skin, list_out)
+            linear = self._linearised_fluxes(state, m, skin, list_out, xp=xp)
             raw.update({name: linear[name] for name in TURBULENT_FLUXES})
             raw[SENSIBLE_FLUX_DERIVATIVE] = linear['derivative_sensible']
             raw[LATENT_FLUX_DERIVATIVE] = linear['derivative_latent']
@@ -241,40 +316,35 @@ class LandIceSurface(Stepper):
             for name in TURBULENT_FLUXES:
                 raw[name] = state[name][m]
         raw.update({
-            'land_ice_thickness': np.array(state['land_ice_thickness'], copy=True),
+            'land_ice_thickness': xp.array(state['land_ice_thickness'], copy=True),
             'surface_snow_thickness': np.zeros(n),
             'area_type': np.full(n, 'land_ice'),
-            'snow_and_ice_temperature': np.array(temperature, copy=True),
+            'snow_and_ice_temperature': xp.array(temperature, copy=True),
             'soil_surface_temperature': np.full(n, self._base_temperature),
             'height_on_ice_interface_levels': np.repeat(
                 np.linspace(0.0, self._thickness, self._levels)[:, None], n, axis=1),
         })
         ice_diagnostics, ice_outputs = self._ice.array_call(raw, timestep)
-        new_temperature = np.array(ice_outputs['snow_and_ice_temperature'], copy=True)
-        surface_temperature = np.array(state['surface_temperature'], copy=True)
-        surface_temperature[m] = ice_outputs['surface_temperature']
+        new_temperature = xp.array(ice_outputs['snow_and_ice_temperature'], copy=True)
+        surface_temperature = put(state['surface_temperature'], ice_outputs['surface_temperature'])
         diagnostics = {}
         for name in self._albedo_names:
-            values = np.array(state[name], copy=True)
-            values[m] = ice_diagnostics['surface_albedo_for_direct_shortwave']
-            diagnostics[name] = values
+            diagnostics[name] = put(state[name], ice_diagnostics['surface_albedo_for_direct_shortwave'])
         dz = self._thickness / self._levels
-        ground = np.zeros(surface_temperature.shape)
+        zeros = xp.zeros(surface_temperature.shape)
         # upward heat flux into the top layer from the ice below
-        ground[m] = self._conductivity * (new_temperature[-2] - new_temperature[-1]) / dz
-        diagnostics['land_ice_ground_heat_flux'] = ground
+        diagnostics['land_ice_ground_heat_flux'] = put(
+            zeros, self._conductivity * (new_temperature[-2] - new_temperature[-1]) / dz)
         if self._implicit:
-            change = np.asarray(ice_outputs['surface_temperature'], dtype=float) - skin
+            change = xp.asarray(ice_outputs['surface_temperature'], dtype=float) - skin
             sensible = linear[TURBULENT_FLUXES[0]] + linear['derivative_sensible'] * change
             latent = linear[TURBULENT_FLUXES[1]] + linear['derivative_latent'] * change
             for name, values in zip(TURBULENT_FLUXES + ('evaporation_rate',),
-                                    (sensible, latent, latent / (self._latent_heat * self._rho_water))):
-                full = np.zeros(surface_temperature.shape)
-                full[m] = values
-                diagnostics[name] = full
+                                    (sensible, latent, latent / (latent_heat * rho_water))):
+                diagnostics[name] = put(zeros, values)
         outputs = {
             'surface_temperature': surface_temperature,
             'land_ice_column_temperature': new_temperature,
-            'land_ice_thickness': np.array(ice_outputs['land_ice_thickness'], copy=True),
+            'land_ice_thickness': xp.array(ice_outputs['land_ice_thickness'], copy=True),
         }
         return diagnostics, outputs

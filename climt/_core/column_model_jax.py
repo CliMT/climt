@@ -23,11 +23,11 @@ from .column_model import (
     check_checkpoint_state,
     steps_until,
 )
-from .compile import CompileError
+from .compile import CompileError, check_jax_time
 from .jax_support import JaxPrecisionError, require_x64
 from .planet_time import seconds_since_epoch
 from .schedule import _assign_label, call_scheduled, translate
-from .surface_coupling import RawSurface
+from .surface_coupling import SurfaceCoupler
 
 __all__ = (
     "JaxColumnModel",
@@ -40,7 +40,7 @@ __all__ = (
     "initial_ab_carry",
     "initial_entry_cache",
     "run_physics_step",
-    "run_surface_step",
+    "update_surface",
     "split_static_and_traced",
     "to_sympl_state",
     "validate_outputs",
@@ -97,23 +97,20 @@ def _build_entry_static_inputs(entries, raw_np):
     return static_inputs
 
 
-def _build_surface_static_inputs(raw_surface, raw_np):
-    if raw_surface is None:
+def _build_surface_static_inputs(coupler, raw_np):
+    """``{surface name: static inputs}`` of the surfaces that declare ``host_inputs``."""
+    if coupler is None:
         return {}
-    host_inputs = tuple(getattr(raw_surface.compiled_model.component, "host_inputs", ()))
-    if not host_inputs:
-        return {}
-    model_raw_np = {}
-    for model_name in raw_surface.compiled_model.inputs:
-        state_name = raw_surface._reads_inv[model_name]
-        if state_name in host_inputs and model_name in raw_surface._model_input_plans:
-            model_raw_np[model_name] = raw_surface._model_input_plans[model_name].apply(
-                raw_np[state_name], xp=np
-            )
-    return _build_static_coord_inputs(raw_surface.compiled_model, model_raw_np)
+    static_inputs = {}
+    for surface in coupler.active:
+        coords = _build_static_coord_inputs(
+            surface.compiled_model, coupler.host_input_arrays(surface, raw_np))
+        if coords:
+            static_inputs[surface.name] = coords
+    return static_inputs
 
 
-def extract_jax_params(entries, surface_label=None, surface_model=None):
+def extract_jax_params(entries, surfaces=()):
     """Extract ``{label: {field: float}}`` from components exposing ``jax_parameters``.
 
     Components without ``jax_parameters`` contribute nothing. Components that
@@ -121,8 +118,7 @@ def extract_jax_params(entries, surface_label=None, surface_model=None):
     """
     params = {}
     items = [(entry.label, entry.component) for entry in entries]
-    if surface_label is not None and surface_model is not None:
-        items.append((surface_label, surface_model))
+    items.extend(surfaces)
     for label, component in items:
         get_params = getattr(component, "jax_parameters", None)
         if not callable(get_params):
@@ -386,46 +382,32 @@ def run_physics_step(
     return next_state, full_raw, tendencies, tendency_diagnostics, new_cached
 
 
-def run_surface_step(
+def update_surface(
     full_raw,
-    surface,
+    coupler,
     surface_carry,
     step_index,
-    surface_label,
+    end_seconds,
+    surface_labels,
     params,
     surface_static_inputs,
 ):
-    """Run one atmospheric step of ``RawSurface`` using ``lax.cond`` on its boundary."""
-    bound_cm = bind_compiled_parameters(
-        surface.compiled_model,
-        param_values=params.get(surface_label),
-        static_inputs=surface_static_inputs,
-    )
-    humidity, fluxes, acc_carry = _wrap_jax_trace_error(
-        surface_label,
-        lambda: surface.accumulate(full_raw, surface_carry, xp=jnp),
-    )
-
-    def do_step(_):
-        return _wrap_jax_trace_error(
-            surface_label,
-            lambda: surface.step(
-                full_raw, acc_carry, xp=jnp, compiled_model=bound_cm,
-                _humidity=humidity, _fluxes=fluxes,
-            ),
+    """``coupler.update`` under JAX, with each model's parameters and static inputs
+    bound; ``surface_labels`` is ``{surface name: parameter label}``."""
+    compiled_models = {
+        surface.name: bind_compiled_parameters(
+            surface.compiled_model,
+            param_values=params.get(surface_labels[surface.name]),
+            static_inputs=surface_static_inputs.get(surface.name),
         )
-
-    def do_keep(_):
-        return surface.keep(
-            full_raw, acc_carry, xp=jnp,
-            _humidity=humidity, _fluxes=fluxes,
-        )
-
-    return jax.lax.cond(
-        surface.boundary(step_index),
-        do_step,
-        do_keep,
-        operand=None,
+        for surface in coupler.active
+    }
+    return _wrap_jax_trace_error(
+        ", ".join(surface_labels.values()),
+        lambda: coupler.update(
+            full_raw, surface_carry, coupler.boundaries(step_index), xp=jnp,
+            end_seconds=end_seconds, compiled_models=compiled_models,
+        ),
     )
 
 
@@ -804,7 +786,7 @@ class JaxColumnModel(_JaxScanModel):
         order,
         prescribed,
         surface=None,
-        surface_label=None,
+        surface_labels=None,
         params=None,
         entry_static_inputs=None,
         surface_static_inputs=None,
@@ -831,7 +813,7 @@ class JaxColumnModel(_JaxScanModel):
             if name in state
         }
         self._surface = surface
-        self._surface_label = surface_label
+        self._surface_labels = dict(surface_labels or {})
         self._entry_static_inputs = dict(entry_static_inputs or {})
         self._surface_static_inputs = dict(surface_static_inputs or {})
         self._tendency_keys = collect_tendency_keys(self._tendency_components)
@@ -895,12 +877,13 @@ class JaxColumnModel(_JaxScanModel):
 
         surface_carry = carry["surface"]
         if self._surface is not None:
-            writes, surface_carry = run_surface_step(
+            writes, surface_carry = update_surface(
                 full_raw,
                 self._surface,
                 surface_carry,
                 step_index,
-                self._surface_label,
+                time_seconds + self._dt,
+                self._surface_labels,
                 params,
                 self._surface_static_inputs,
             )
@@ -948,6 +931,8 @@ def build_jax_column_model(
     )
     all_entries = diagnostic_cs + tendency_cs + stepper_cs
     _check_duplicate_diagnostics(all_entries)
+    for entry in all_entries:
+        check_jax_time(entry.component, state["time"])
 
     raw_np, specs = _collect_initial_raw(all_entries, state)
     declared_dtypes = _declared_dtypes(all_entries)
@@ -957,18 +942,17 @@ def build_jax_column_model(
     backend = sympl.get_backend()
 
     raw_surface = None
-    surface_label = None
-    surface_model = None
+    surface_labels = {}
     if surface is not None:
-        raw_surface = RawSurface.build(surface, state, dt, xp=jnp, _extra_specs=specs)
+        raw_surface = SurfaceCoupler.build(surface, state, dt, xp=jnp, extra_specs=specs)
         _attach_surface_raw(raw_np, specs, raw_surface, backend)
-        surface_label = _assign_label(raw_surface.model, seen_counts)
-        surface_model = raw_surface.model
+        surface_labels = {
+            s.name: _assign_label(s.model, seen_counts) for s in raw_surface.active}
 
     prescribed_values = _collect_prescribed(raw_np, state, prescribed)
-    params = extract_jax_params(
-        all_entries, surface_label=surface_label, surface_model=surface_model
-    )
+    params = extract_jax_params(all_entries, surfaces=[
+        (surface_labels[s.name], s.model) for s in (raw_surface.active if raw_surface else ())
+    ])
     entry_static_inputs = _build_entry_static_inputs(all_entries, raw_np)
     surface_static_inputs = _build_surface_static_inputs(raw_surface, raw_np)
     static_fields, static_specs = _collect_static_fields(state, raw_np, backend)
@@ -986,7 +970,7 @@ def build_jax_column_model(
         order,
         prescribed_values,
         surface=raw_surface,
-        surface_label=surface_label,
+        surface_labels=surface_labels,
         params=params,
         entry_static_inputs=entry_static_inputs,
         surface_static_inputs=surface_static_inputs,

@@ -186,7 +186,7 @@ class ThicknessDistributionSeaIce(Stepper):
 
     def __init__(self, bins=None, coupling_interval=3600.0, mechanics="volume_conserving",
                  frozen_snowfall=False, implicit_surface_flux=False, diagnostics=None,
-                 **kwargs):
+                 minimum_wind_speed=0.0, **kwargs):
         """
         Args:
             bins (ThicknessBins or None): The thickness categories; None gives
@@ -236,6 +236,9 @@ class ThicknessDistributionSeaIce(Stepper):
                 state; ``None`` gives ``[ConstantDrag()]`` (0.0011), ``[]`` reads it from the
                 state (a boundary layer's). Their outputs are used and not reported,
                 so the state keeps the boundary layer's drag coefficient.
+            minimum_wind_speed (float): without ``implicit_surface_flux``, the least wind
+                (m s⁻¹) in the flux derivative; 0: none. Give it the value the given fluxes
+                were computed with (``CoupledSurface``'s).
             **kwargs: Arguments named like the fields of ``SeaIceParameters``
                 (``frazil_thickness=0.15``, ``mixed_layer_depth=...``)
                 override the parameters; the rest go to ``sympl.Stepper``.
@@ -257,6 +260,7 @@ class ThicknessDistributionSeaIce(Stepper):
         self._mechanics = mechanics
         self._frozen_snowfall = bool(frozen_snowfall)
         self._implicit = bool(implicit_surface_flux)
+        self._min_wind = float(minimum_wind_speed)
         self._sigma = get_constant("stefan_boltzmann_constant", "W m^-2 K^-4")
         self._last = None       # the fields of the last step, for adjust_below
 
@@ -368,7 +372,8 @@ class ThicknessDistributionSeaIce(Stepper):
         air_temperature = lowest("air_temperature")
         air_pressure = lowest("air_pressure")
         surface_pressure = columns("surface_air_pressure")
-        wind = lowest_level_wind_speed(lowest("northward_wind"), lowest("eastward_wind"))
+        wind = lowest_level_wind_speed(lowest("northward_wind"), lowest("eastward_wind"),
+                                       minimum=self._min_wind)
         liquid, frozen = self._snowfall(columns, air_temperature)
         sw_down, sw_up, lw_down, lw_up = (lowest(name) for name in RADIATIVE)
         if self._implicit:

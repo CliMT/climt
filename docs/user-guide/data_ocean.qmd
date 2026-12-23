@@ -208,6 +208,27 @@ monthly rather than a single climatology).
 *Acknowledgement:* data provided by the NOAA PSL, Boulder, Colorado, USA, from
 <https://psl.noaa.gov>.
 
+## JAX
+
+`DataOcean` has a JAX path (`has_jax_kernel`), so it can be a surface of
+`build_column_model` and `build_gcm` with `backend="jax"`. It supports
+`time_interpolation="mid_month"` with `compute_fluxes=False`; anything else
+raises `NotImplementedError`. The fluxes then come from the coupler
+(`Surface(..., fluxes="bulk")`).
+
+- The twelve mid-month fields are interpolated to the model grid once, on the
+  host (`fields_on_grid(latitude, longitude)`, shape `(12, ncol)`), and only the
+  time interpolation is traced. `latitude`, `longitude` and `area_type` are
+  fixed for the run.
+- Under JAX the time is seconds since 2000-01-01, and its day of year is that of
+  the Gregorian calendar. A JAX model starts from a `datetime` or a `cftime`
+  time of the `standard`, `gregorian` or `proleptic_gregorian` calendar; any
+  other calendar raises `ValueError` when the model is built.
+- The mid-month values assume 365 days, so at the end of a leap year the SST
+  steps back, in NumPy and JAX alike: by at most 0.13 K (mean 0.02 K) from
+  31 Dec 18:00 to 1 Jan 00:00 after 2004 with the shipped climatology, against
+  at most 0.044 K for an ordinary 6 h step.
+
 ## Source
 
 - Component: [`climt/_components/data_ocean/component.py`](https://github.com/CliMT/climt/blob/develop/climt/_components/data_ocean/component.py)

@@ -705,9 +705,9 @@ def test_column_restart_exact(order):
     restart that loses them is not bit for bit.
 
     This is a restart of the state, as ``climt.io`` writes it. The test does not go through
-    ``climt.io.OutputPlan``: ``build_column_model`` hosts a surface only with ``fluxes="state"``
-    (``RawSurface``), not the ``"model"`` and ``"implicit"`` modes of this design, and a plan
-    on a hand-written loop checkpoints its own carries, not the model state.
+    ``climt.io.OutputPlan``: ``build_column_model`` hosts surfaces with ``fluxes="state"``,
+    ``"bulk"`` or ``"model"`` (``SurfaceCoupler``), not the ``"implicit"`` mode of this design,
+    and a plan on a hand-written loop checkpoints its own carries, not the model state.
     """
     order = ORDERS[order]
     unbroken = _run_land(24, order=order)

@@ -9,6 +9,7 @@ os.environ.setdefault("NUMBA_NUM_THREADS", os.environ["OMP_NUM_THREADS"])
 
 import argparse
 import json
+import sys
 import collections
 import datetime
 import time as walltime
@@ -39,7 +40,7 @@ from climt import (RRTMGShortwave,
                    MonthlyClimatology,
                    BucketHydrology,
                    Instellation,
-                   SimpleBoundaryLayer,
+                   StableBoundaryLayer,
                    GridScaleCondensation,
                    HuangCondensation,
                    SimCloud,
@@ -56,8 +57,19 @@ from climt import (RRTMGShortwave,
                    get_default_state)
 
 from climt._components.land_ice.surface import RRTMG_ALBEDOS
+from climt._core.initialization import default_values
 from gfs_dynamical_core import GFSDynamicalCore
 from gfs_dynamical_core.topography import hoskins_filter
+
+# The values the JAX driver (examples/amip/run.py) shares with this one. examples/
+# is appended, so an installed climt is not shadowed by the checkout's.
+sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from amip.initial_state import set_balanced_pressure, set_gases, set_surface_albedo  # noqa: E402
+from amip.settings import (ALBEDO_VALUES, CONVECTION_MIN_LAYER, DAMPED_LEVELS, DAMPING_DAYS,  # noqa: E402
+                           GAS_MOLE_FRACTIONS, GAS_SOURCES, HOSKINS_FACTOR_AT_TRUNCATION,
+                           INITIAL_SPECIFIC_HUMIDITY, INITIAL_SURFACE_TEMPERATURE,
+                           MINIMUM_WIND_SPEED, RADIATION_TIME_STEP, REFERENCE_SURFACE_PRESSURE,
+                           SOIL_LAYER_THICKNESS, SOIL_MOISTURE_MAX, SOLAR_CONSTANT)
 
 
 # ---- output paths -------------------------------------------------------------
@@ -86,7 +98,6 @@ SST_PATH = os.path.join(os.path.dirname(climt.__file__), '_data', 'data_ocean',
 MODEL_TIME_STEP = timedelta(minutes=10)
 TIME_UNITS = 'days since 2000-01-01 00:00:00'
 STEPS_PER_DAY = int(86400 / MODEL_TIME_STEP.total_seconds())
-RADIATION_TIME_STEP = timedelta(hours=1)    # RRTMG only; grey radiation runs every step (it is cheap)
 OCEAN_COUPLING_INTERVAL = timedelta(hours=1)    # the two-layer oceans; every other surface steps every MODEL_TIME_STEP
 CHECKPOINT_MONTHS = (1, 7)                  # full state saved at the start of these months
 GRAVITY = 9.80665                           # m s^-2
@@ -96,35 +107,6 @@ SEA_LEVEL_LAPSE_RATE = 0.0065               # K m^-1, for sea_level_pressure
 
 # ---- the frozen atmosphere (spec section 4.1) -----------------------------------
 # Every Earth run of the ocean ladder uses these; only --ocean differs between them.
-
-SOLAR_CONSTANT = 1361.0      # W m^-2, the CERES-era value
-
-# 1991-2020 means of NOAA GML global means (the SST climatology's period), as
-# mole fractions. CO2 and CH4: mean of the 30 annual global means. N2O, CFC-11,
-# CFC-12, CCl4: mean of the 360 monthly global means (Global column) of the
-# HATS combined files. HCFC-22 has no global-mean product: the monthly means
-# of the 12 HATS background flask sites (8 NH, 4 SH; the sites of the combined
-# files) are averaged per hemisphere, the hemispheres averaged, and the annual
-# means over 1992-2020 averaged (the flask record starts in 1992).
-GAS_MOLE_FRACTIONS = {
-    'mole_fraction_of_carbon_dioxide_in_air': 380.9e-6,
-    'mole_fraction_of_methane_in_air': 1789.7e-9,
-    'mole_fraction_of_nitrous_oxide_in_air': 319.9e-9,
-    'mole_fraction_of_cfc11_in_air': 247.9e-12,
-    'mole_fraction_of_cfc12_in_air': 525.0e-12,
-    'mole_fraction_of_cfc22_in_air': 178.7e-12,
-    'mole_fraction_of_carbon_tetrachloride_in_air': 93.3e-12,
-}
-GAS_SOURCES = {
-    'mole_fraction_of_carbon_dioxide_in_air': 'https://gml.noaa.gov/webdata/ccgg/trends/co2/co2_annmean_gl.txt',
-    'mole_fraction_of_methane_in_air': 'https://gml.noaa.gov/webdata/ccgg/trends/ch4/ch4_annmean_gl.txt',
-    'mole_fraction_of_nitrous_oxide_in_air': 'https://gml.noaa.gov/aftp/data/hats/n2o/combined/HATS_global_N2O.txt',
-    'mole_fraction_of_cfc11_in_air': 'https://gml.noaa.gov/aftp/data/hats/cfcs/cfc11/combined/HATS_global_F11.txt',
-    'mole_fraction_of_cfc12_in_air': 'https://gml.noaa.gov/aftp/data/hats/cfcs/cfc12/combined/HATS_global_F12.txt',
-    'mole_fraction_of_cfc22_in_air': 'https://gml.noaa.gov/aftp/data/hats/hcfcs/hcfc22/flasks/HCFC22_GCMS_flask.txt',
-    'mole_fraction_of_carbon_tetrachloride_in_air':
-        'https://gml.noaa.gov/aftp/data/hats/solvents/CCl4/combined/HATS_global_CCl4.txt',
-}
 
 # SimCloud's qcl_val (g/kg), tuned against CERES (spec section 4.2). None: SimCloud's default.
 SIMCLOUD_QCL_VAL = None
@@ -140,22 +122,9 @@ OCEAN_DAILY_FIELDS = (
 # nothing reads or updates now, so it would go unchanged into every checkpoint.
 STALE_FIELDS = ('surface_net_downward_heat_flux',)
 
-SOIL_MOISTURE_MAX = 0.15     # m, BucketHydrology's default bucket size
-SOIL_LAYER_THICKNESS = 1.0   # m; climt's default of 50 m stores dry-season heat for weeks (notes, finding 6)
-ALBEDO_VALUES = {'sea': 0.07, 'land': 0.20, 'land_ice': 0.60}
 GREY_ALBEDO_VALUES = {'sea': 0.31, 'land': 0.31, 'land_ice': 0.60}
 
-# The GFS dycore rescales surface pressure so its global mean stays at climt's
-# reference_air_pressure, so this sets the atmosphere's mass (Earth: ~985 hPa).
-REFERENCE_SURFACE_PRESSURE = 98500.0   # Pa
-# Lowest level Emanuel convection starts parcels from (1 = bottom layer). From the
-# ~4 hPa bottom layer it oscillates with the boundary layer and blows up (finding 9).
-CONVECTION_MIN_LAYER = 3
-# Rayleigh damping of the winds in the top levels of the GFS dycore.
-DAMPED_LEVELS = 5
-DAMPING_DAYS = 2.0
 SMOOTHING_PASSES = 2        # --topography smoothed: 1-2-1 filter passes in lon and in lat
-HOSKINS_FACTOR_AT_TRUNCATION = 0.1   # --topography spectral: damping of the highest wavenumber kept
 SANITY_BOUNDS = (150.0, 400.0)   # K; the run stops if any temperature leaves this range
 
 # crash_dump.nc: the last CRASH_STEPS steps (3 h) of these fields, written if the run fails
@@ -853,9 +822,8 @@ def build_components(nx, ny, radiation, condensation, convection_min_layer, damp
             components.append(DiagnosticAsTendency(InCloudWaterPath()))
     # 'external': mixes up the surface fluxes in the state, which the coupled surface computed
     # and stepped its models with at the end of the previous step; doesn't compute its own.
-    # diffuse='temperature': mixes temperature, as in our runs (climt's default is now dry static energy)
-    components.append(TimeDifferencingWrapper(SimpleBoundaryLayer(surface_fluxes='external',
-                                                                  diffuse='temperature')))
+    # The same boundary layer as the JAX AMIP (examples/amip); it mixes dry static energy.
+    components.append(TimeDifferencingWrapper(StableBoundaryLayer(surface_fluxes='external')))
 
     # The dycore Hoskins-filters nonzero topography by default. Here --topography
     # prepares the state's surface geopotential itself (so physics and the balanced
@@ -893,18 +861,20 @@ def build_surface(ocean, radiation='rrtmg'):
     The land ice computes its own fluxes and couples its skin implicitly (the
     explicit skin is unstable in strong wind: tune_1 crashed on day 58 over
     Greenland); the atmosphere gets the fluxes it applied. BucketHydrology computes its own fluxes (evaporation limited by soil moisture).
-    It reads the registry's latent heat, the one SimpleBoundaryLayer converts the
+    It reads the registry's latent heat, the one StableBoundaryLayer converts the
     latent heat flux with, so the water that leaves the soil is the water the
     atmosphere gets.
     Grey runs have no surface albedos for the land ice to set.
     """
     return CoupledSurface([
         ocean,
-        Surface(BucketHydrology(soil_moisture_max=SOIL_MOISTURE_MAX),
+        Surface(BucketHydrology(soil_moisture_max=SOIL_MOISTURE_MAX,
+                                minimum_wind_speed=MINIMUM_WIND_SPEED),
                 'land', fluxes='model'),
-        Surface(LandIceSurface(albedo_names=RRTMG_ALBEDOS if radiation == 'rrtmg' else (), implicit_fluxes=True),
+        Surface(LandIceSurface(albedo_names=RRTMG_ALBEDOS if radiation == 'rrtmg' else (), implicit_fluxes=True,
+                               minimum_wind_speed=MINIMUM_WIND_SPEED),
                 'land_ice', fluxes='model'),
-    ])
+    ], minimum_wind_speed=MINIMUM_WIND_SPEED)
 
 
 def models_with_initial_fields(surface):
@@ -922,12 +892,18 @@ def fields_from_old_coupling(state, surface):
             if name not in state or state[name].dims != field.dims]
 
 
-def set_gases(state):
-    """The frozen GAS_MOLE_FRACTIONS, everywhere in the column, for the gases the
-    state holds (grey radiation has none)."""
-    for name, value in GAS_MOLE_FRACTIONS.items():
-        if name in state:
-            state[name].values[...] = value
+def add_roughness_length(state):
+    """Give a start state saved by older code (before 22 December 2026) the roughness length
+    the boundary layer reads: climt's default, as in a fresh start. Returns whether it was
+    missing."""
+    name = 'surface_roughness_length'
+    if name in state:
+        return False
+    default = default_values[name]
+    surface = state['surface_temperature']
+    state[name] = DataArray(np.full(surface.shape, default['value']), dims=surface.dims,
+                            attrs={'units': default['units']})
+    return True
 
 
 # ---- initial state ------------------------------------------------------------
@@ -942,8 +918,8 @@ def fresh_state(dycore, surface, land_mask, nx, ny, topography):
     for model in (s.model for s in surface.surfaces if s.model not in own_start):
         for name, field in get_default_state([model], grid_state=grid).items():
             state.setdefault(name, field)
-    state['surface_temperature'].values[:] = 288.0
-    state['specific_humidity'].values[:] = 0.001
+    state['surface_temperature'].values[:] = INITIAL_SURFACE_TEMPERATURE
+    state['specific_humidity'].values[:] = INITIAL_SPECIFIC_HUMIDITY
     # climt's default soil moisture is 0, which gives zero evaporation everywhere (a deadlock)
     state['lwe_thickness_of_soil_moisture_content'].values[:] = SOIL_MOISTURE_MAX
     state['soil_layer_thickness'].values[:] = SOIL_LAYER_THICKNESS
@@ -951,7 +927,7 @@ def fresh_state(dycore, surface, land_mask, nx, ny, topography):
 
     set_topography(state, topography, nx, ny)
     set_balanced_pressure(state)
-    set_rrtmg_surface_albedo(state)
+    set_surface_albedo(state)
     for model in own_start:             # after the land mask, whose land_ice_thickness they replace
         state.update(model.initial_fields(state))
     save_geography(state, nx, ny)
@@ -986,46 +962,6 @@ def smooth_topography(phi, passes=SMOOTHING_PASSES):
         padded = np.concatenate([p[:1], p, p[-1:]])        # repeat the edge rows at the poles
         p = 0.25 * padded[:-2] + 0.5 * padded[1:-1] + 0.25 * padded[2:]
     return p
-
-
-def set_balanced_pressure(state):
-    """Surface pressure in hydrostatic balance with the topography, and the level
-    pressures that follow from it.
-
-    climt's default is 1013 hPa everywhere, a full atmosphere on top of Tibet:
-    a violent first-day adjustment (notes, finding 10). Here ps comes from an
-    isothermal 288 K atmosphere with 1013.25 hPa at sea level, and the level
-    pressures are computed exactly as the dycore does (it checks): hybrid
-    interfaces a + b (ps - p_top), Phillips mid-levels.
-    """
-    phi = state['surface_geopotential'].values
-    ps = 101325.0 * np.exp(-phi / (287.04 * 288.0))
-
-    a = state['atmosphere_hybrid_sigma_pressure_a_coordinate_on_interface_levels'].values
-    b = state['atmosphere_hybrid_sigma_pressure_b_coordinate_on_interface_levels'].values
-    p_top = a[-1]
-    column = (-1,) + (1,) * ps.ndim          # reshape a and b (levels,) to broadcast against ps
-    p_int = a.reshape(column) + b.reshape(column) * (ps - p_top)
-
-    kappa = (get_constant('gas_constant_of_dry_air', 'J kg^-1 K^-1')
-             / get_constant('heat_capacity_of_dry_air_at_constant_pressure', 'J kg^-1 K^-1'))
-    p_below, p_above = p_int[:-1], p_int[1:]
-    p_mid = ((p_below ** (kappa + 1) - p_above ** (kappa + 1))
-             / ((kappa + 1) * (p_below - p_above))) ** (1 / kappa)
-
-    state['surface_air_pressure'].values[:] = ps
-    state['air_pressure_on_interface_levels'].values[:] = p_int
-    state['air_pressure'].values[:] = p_mid
-
-
-def set_rrtmg_surface_albedo(state):
-    """RRTMG's four surface albedos from ALBEDO_VALUES (grey runs don't have them)."""
-    area = state['area_type'].values.astype(str)
-    albedo = np.vectorize(ALBEDO_VALUES.get)(area)
-    for band in ('direct_shortwave', 'diffuse_shortwave', 'direct_near_infrared', 'diffuse_near_infrared'):
-        name = f'surface_albedo_for_{band}'
-        if name in state:
-            state[name].values[:] = albedo
 
 
 def save_geography(state, nx, ny):
@@ -1420,6 +1356,10 @@ def run(days, nx, ny, radiation='rrtmg', condensation=None, topography='real', r
                 os.remove(old_output)
         if start_from:
             print(f"Starting from {start_from} ({state['time']}) at day 0", flush=True)
+            if add_roughness_length(state):
+                print("note: the start state was saved by older code (it has no "
+                      "surface_roughness_length; climt's default is used). Let the run adjust "
+                      "before averaging", flush=True)
             if topography != 'real':
                 print('note: --topography only applies to a fresh start; a start file keeps its own', flush=True)
             save_geography(state, nx, ny)

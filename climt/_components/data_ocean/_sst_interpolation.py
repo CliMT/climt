@@ -92,20 +92,22 @@ def _day_of_year(dt):
         (dt.hour * 3600 + dt.minute * 60 + dt.second) / 86400.0
 
 
+def interp_weights(day_of_year, xp=np):
+    """``(m0, m1, fraction)``: the SST at ``day_of_year`` (from 0) is
+    ``(1 - fraction) * mid_month[m0] + fraction * mid_month[m1]``."""
+    mids = xp.asarray(_MID)
+    inner = (day_of_year > mids[0]) & (day_of_year < mids[11])
+    # bracketing mid-month indices, on a cyclic 365-day year
+    upper = xp.clip(xp.searchsorted(mids, day_of_year), 1, 11)
+    lower = upper - 1
+    between = (day_of_year - mids[lower]) / (mids[upper] - mids[lower])
+    since_december = xp.where(day_of_year <= mids[0], day_of_year + (365.0 - mids[11]),
+                              day_of_year - mids[11])
+    wrapped = since_december / (mids[0] + (365.0 - mids[11]))
+    return (xp.where(inner, lower, 11), xp.where(inner, upper, 0),
+            xp.where(inner, between, wrapped))
+
+
 def interp_time(mid_month, model_time):
-    doy = _day_of_year(model_time)
-    mids = _MID
-    # find bracketing mid-month indices on the cyclic year (365-day)
-    if doy <= mids[0]:
-        m0, m1 = 11, 0
-        span = mids[0] + (365.0 - mids[11])
-        frac = (doy + (365.0 - mids[11])) / span
-    elif doy >= mids[-1]:
-        m0, m1 = 11, 0
-        span = mids[0] + (365.0 - mids[11])
-        frac = (doy - mids[11]) / span
-    else:
-        m1 = int(np.searchsorted(mids, doy))
-        m0 = m1 - 1
-        frac = (doy - mids[m0]) / (mids[m1] - mids[m0])
+    m0, m1, frac = interp_weights(_day_of_year(model_time))
     return (1 - frac) * mid_month[m0] + frac * mid_month[m1]

@@ -19,6 +19,14 @@ from .kernels import DIFFUSIVITY_FACTOR, lw_transport, planck_sources_kernel
 
 
 class CorkLongwaveRadiation(TendencyComponent):
+    """
+    Longwave radiation of the CORK (correlated-k) scheme.
+
+    ``diffusivity_factor`` is the two-stream diffusivity factor D (default
+    1.66). ``CorkCloudOptics`` uses D too, to scale the optical depth of a
+    partial cloud, so a non-default value must be passed to both.
+    """
+
     has_jax_kernel = True
 
     # Class-level default, so an instance pickled before ``diffusivity_factor``

@@ -203,7 +203,7 @@ class SecondBEST(Stepper):
 
         u = np.asarray(state["eastward_wind"][0], dtype=np.float64)[land_mask]
         v = np.asarray(state["northward_wind"][0], dtype=np.float64)[land_mask]
-        wind = np.maximum(lowest_level_wind_speed(v, u), self._min_wind)
+        wind = lowest_level_wind_speed(v, u, minimum=self._min_wind)
         T_air = np.asarray(state["air_temperature"][0], dtype=np.float64)[land_mask]
         q_air = np.asarray(state["specific_humidity"][0], dtype=np.float64)[land_mask]
         p = np.asarray(state["air_pressure"][0], dtype=np.float64)[land_mask]

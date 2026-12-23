@@ -28,14 +28,15 @@ from .column_model_jax import (
     extract_jax_params,
     initial_entry_cache,
     run_physics_step,
-    run_surface_step,
+    update_surface,
     split_static_and_traced,
 )
-from .compile import ArraySpec, CompileError, build_array_plan, tendency_units
+from .compile import (ArraySpec, CompileError, build_array_plan, check_jax_time,
+                      tendency_units)
 from .jax_support import require_x64
 from .planet_time import seconds_since_epoch
 from .schedule import _assign_label, translate
-from .surface_coupling import RawSurface
+from .surface_coupling import SurfaceCoupler
 
 __all__ = ("JaxGCM", "build_jax_gcm")
 
@@ -253,7 +254,7 @@ class JaxGCM(_JaxScanModel):
         gfs_out_plans,
         gfs_tend_plans,
         surface=None,
-        surface_label=None,
+        surface_labels=None,
         params=None,
         entry_static_inputs=None,
         surface_static_inputs=None,
@@ -273,7 +274,7 @@ class JaxGCM(_JaxScanModel):
         self._gfs_tend_plans = gfs_tend_plans
         self._gfs_stepped_names = frozenset(_GFS_OUT_FIELDS + self._tracer_names)
         self._surface = surface
-        self._surface_label = surface_label
+        self._surface_labels = dict(surface_labels or {})
         self._entry_static_inputs = dict(entry_static_inputs or {})
         self._surface_static_inputs = dict(surface_static_inputs or {})
         self._dtypes = _declared_dtypes(self._all_entries)
@@ -373,12 +374,13 @@ class JaxGCM(_JaxScanModel):
 
         surface_carry = carry["surface"]
         if self._surface is not None:
-            writes, surface_carry = run_surface_step(
+            writes, surface_carry = update_surface(
                 full_raw,
                 self._surface,
                 surface_carry,
                 step_index,
-                self._surface_label,
+                time_seconds + self._dt,
+                self._surface_labels,
                 params,
                 self._surface_static_inputs,
             )
@@ -428,6 +430,8 @@ def build_jax_gcm(
     )
     all_entries = diagnostic_cs + tendency_cs
     _check_duplicate_diagnostics(all_entries)
+    for entry in all_entries:
+        check_jax_time(entry.component, state["time"])
 
     spectral_names = set(_GFS_BASE_TEND_NAMES) | set(tracer_names)
     gfs_pressure_names = {"air_pressure", "air_pressure_on_interface_levels"}
@@ -461,13 +465,12 @@ def build_jax_gcm(
             raw_np[name] = raw_np[name].astype(dtype, copy=False)
 
     raw_surface = None
-    surface_label = None
-    surface_model = None
+    surface_labels = {}
     if surface is not None:
-        raw_surface = RawSurface.build(surface, state, dt, xp=jnp, _extra_specs=specs)
+        raw_surface = SurfaceCoupler.build(surface, state, dt, xp=jnp, extra_specs=specs)
         _attach_surface_raw(raw_np, specs, raw_surface, backend)
-        surface_label = _assign_label(raw_surface.model, seen_counts)
-        surface_model = raw_surface.model
+        surface_labels = {
+            s.name: _assign_label(s.model, seen_counts) for s in raw_surface.active}
 
     tendency_keys = collect_tendency_keys(tendency_cs)
     gfs_in_plans, gfs_out_plans, gfs_tend_plans = _build_gfs_plans(
@@ -478,9 +481,9 @@ def build_jax_gcm(
     gfs_options["tracer_names"] = tracer_names
     setup, initial_spec_state = gfs_setup(gfs_setup_grid, dt, gfs_options)
 
-    params = extract_jax_params(
-        all_entries, surface_label=surface_label, surface_model=surface_model
-    )
+    params = extract_jax_params(all_entries, surfaces=[
+        (surface_labels[s.name], s.model) for s in (raw_surface.active if raw_surface else ())
+    ])
     entry_static_inputs = _build_entry_static_inputs(all_entries, raw_np)
     surface_static_inputs = _build_surface_static_inputs(raw_surface, raw_np)
     static_fields, static_specs = _collect_static_fields(state, raw_np, backend)
@@ -501,7 +504,7 @@ def build_jax_gcm(
         gfs_out_plans,
         gfs_tend_plans,
         surface=raw_surface,
-        surface_label=surface_label,
+        surface_labels=surface_labels,
         params=params,
         entry_static_inputs=entry_static_inputs,
         surface_static_inputs=surface_static_inputs,

@@ -5,6 +5,7 @@ from sympl import Stepper, get_constant, initialize_numpy_arrays_with_properties
 
 from ..._core.backend import jit_compile, prange
 from ..._core.condensibles import require_liquid_condensible
+from ..._core.jax_support import is_jax_array, require_x64
 from ..._core.snow_ice_column import (
     _BC_DIRICHLET,
     _BC_FLUX,
@@ -201,7 +202,16 @@ class LandIce(Stepper):
     the base of a land or land-ice column); the base of the column
     exchanges heat directly with the soil via the Dirichlet condition, and
     that exchange is reported as ``upward_heat_flux_at_ground_level_in_soil``.
+
+    Runs on JAX when any state value is a ``jax.Array`` (64-bit required);
+    ``area_type`` stays a NumPy string array, and the constants are those at
+    construction. The check against ``maximum_snow_ice_height`` then runs only
+    on a concrete state, not inside ``jit``, and negative melt energy is
+    clamped without the debug log message. The melt energy is rounded to 6
+    decimals as on NumPy, so the derivative of the melted thickness is zero.
     """
+
+    has_jax_kernel = True
 
     input_properties = {
         "downwelling_longwave_flux_in_air": {
@@ -353,6 +363,7 @@ class LandIce(Stepper):
                 "dims": ["*"], "units": "W m^-2"}
             self.diagnostic_properties[LATENT_FLUX_CORRECTION] = {
                 "dims": ["*"], "units": "W m^-2"}
+        self._update_constants()
         super(LandIce, self).__init__(**kwargs)
 
     def _update_constants(self):
@@ -372,6 +383,8 @@ class LandIce(Stepper):
         )
 
     def array_call(self, raw_state, timestep):
+        if any(is_jax_array(value) for value in raw_state.values()):
+            return self._array_call_jax(raw_state, timestep)
         self._update_constants()
 
         num_cols = raw_state["area_type"].shape[0]
@@ -482,4 +495,69 @@ class LandIce(Stepper):
                 diagnostics["upward_heat_flux_at_ground_level_in_soil"][col],
             )
 
+        return diagnostics, outputs
+
+    def _array_call_jax(self, raw_state, timestep):
+        """``array_call`` on JAX arrays, through ``kernels_jax.land_ice_columns_jax``."""
+        require_x64(*raw_state.values())
+        import jax
+        import jax.numpy as jnp
+
+        from .kernels_jax import land_ice_columns_jax
+
+        dt = float(timestep.total_seconds())
+        net_heat_flux = (
+            raw_state["downwelling_shortwave_flux_in_air"][:, 0]
+            + raw_state["downwelling_longwave_flux_in_air"][:, 0]
+            - raw_state["upwelling_shortwave_flux_in_air"][:, 0]
+            - raw_state["upwelling_longwave_flux_in_air"][:, 0]
+            - raw_state["surface_upward_sensible_heat_flux"]
+            - raw_state["surface_upward_latent_heat_flux"]
+        )
+        land_ice_thickness = jnp.asarray(raw_state["land_ice_thickness"])
+        snow = jnp.asarray(raw_state["surface_snow_thickness"])
+        total_height_in = land_ice_thickness + snow
+        area_type = np.asarray(raw_state["area_type"]).astype(str)
+        is_land = (area_type == "land_ice") | (area_type == "land")
+        active = is_land & (total_height_in >= self._epsilon)
+        if (not isinstance(total_height_in, jax.core.Tracer)
+                and np.any(is_land & (np.asarray(total_height_in) > self._max_height))):
+            raise ValueError(
+                "Total height exceeds maximum value of {} m.".format(
+                    self._max_height
+                )
+            )
+
+        if self._implicit:
+            coefficient = (raw_state[SENSIBLE_FLUX_DERIVATIVE]
+                           + raw_state[LATENT_FLUX_DERIVATIVE])
+        else:
+            coefficient = 0.0
+
+        out = land_ice_columns_jax(
+            active, raw_state["snow_and_ice_temperature"], land_ice_thickness, snow,
+            jnp.asarray(raw_state["height_on_ice_interface_levels"]),
+            raw_state["soil_surface_temperature"], net_heat_flux, coefficient, dt,
+            self._rho_ice, self._rho_snow, self._C_ice, self._C_snow,
+            self._Kice, self._Ksnow, self._Lf, self._melting_temperature,
+            self._epsilon, self._albedo_snow, self._albedo_ice, self._albedo_melt,
+        )
+        outputs = {
+            "land_ice_thickness": out["land_ice_thickness"],
+            "surface_snow_thickness": out["surface_snow_thickness"],
+            "snow_and_ice_temperature": out["temperature"],
+            "surface_temperature": out["surface_temperature"],
+            "height_on_ice_interface_levels": out["height"],
+        }
+        diagnostics = {
+            "upward_heat_flux_at_ground_level_in_soil": out["ground_flux"],
+            "surface_albedo_for_direct_shortwave": out["albedo"],
+            "surface_albedo_for_diffuse_shortwave": out["albedo"],
+        }
+        if self._implicit:
+            for derivative, correction in (
+                    (SENSIBLE_FLUX_DERIVATIVE, SENSIBLE_FLUX_CORRECTION),
+                    (LATENT_FLUX_DERIVATIVE, LATENT_FLUX_CORRECTION)):
+                diagnostics[correction] = jnp.where(
+                    active, raw_state[derivative] * out["top_change"], 0.0)
         return diagnostics, outputs

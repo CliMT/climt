@@ -134,6 +134,8 @@ class CoupledSurface(object):
     bulk fluxes) and ``surface_humidity``: ``"saturation"`` (default) returns
     ``surface_specific_humidity`` as ``q_sat``; ``"evaporation_efficiency"`` returns
     ``β q_sat + (1 - β) q_1``, with β ``surface_evaporation_efficiency`` from the state.
+    ``minimum_wind_speed`` (m s^-1, default 0: none) is the least wind the bulk fluxes use;
+    give a ``fluxes="model"`` surface the same value.
     ``air_response=True`` makes the bulk fluxes (``fluxes="bulk"`` and ``"implicit"``)
     use the state's ``air_response_resistance_to_surface_flux`` R, reported by a boundary
     layer built with ``report_air_response=True``, as a resistance in series, and the

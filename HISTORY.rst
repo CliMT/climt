@@ -5,6 +5,56 @@ History
 Unreleased
 ----------
 
+* **Added** — ``minimum_wind_speed``, the least wind the bulk heat and moisture fluxes use, in
+  ``CoupledSurface([...])`` (also compiled), ``BucketHydrology``, ``LandIceSurface``,
+  ``DataOcean`` and ``ThicknessDistributionSeaIce``. The default 0 leaves results unchanged.
+  Both Earth AMIPs use 2 m/s: in calm air a thick ice or snow layer is unstable, since the
+  emitted longwave is held between radiation calls (``docs/user-guide/sea_land_ice.qmd``).
+* **Added** — ``ConstantDrag`` has ``has_jax_kernel``, so no surface treats it as a
+  special case under JAX. A subclass with its own ``array_call`` does not inherit it.
+* **Added** — ``examples/amip/run.py``: an Earth AMIP (observed SST, bucket land, land ice,
+  topography, CORK with ``CorkCloudOptics``) compiled by ``build_gcm(backend="jax")``. The
+  values it shares with ``examples/simcloud_test/amip_runs.py`` moved to
+  ``examples/amip/settings.py``.
+* **Changed** — ``examples/simcloud_test/amip_runs.py`` uses ``StableBoundaryLayer``, as the
+  JAX AMIP does, instead of ``SimpleBoundaryLayer`` mixing temperature. Its sensible heat flux
+  falls (day 10: 10.8 to 4.2 W m^-2), and earlier runs are no like-for-like reference. Marine
+  low cloud falls from 0.66 to 0.14, so ``SimCloud`` needs retuning
+  (``examples/simcloud_test/README.md``). ``--start-from`` takes states saved by older code,
+  which have no ``surface_roughness_length``.
+* **Added** — ``DataOcean`` has a JAX path (``has_jax_kernel``) for
+  ``time_interpolation="mid_month"`` and ``compute_fluxes=False``, so it can be a surface of
+  the JAX ``build_column_model`` and ``build_gcm``; the coupler gives such surfaces the model
+  time (``SurfaceCoupler.update(end_seconds=...)``). NumPy results are unchanged.
+* **Added** — The surface coupler of ``build_column_model`` and ``build_gcm`` takes
+  ``Surface(..., fluxes="bulk")`` and ``fluxes="model"``, with the drag of
+  ``CoupledSurface(diagnostics=...)``.
+* **Fixed** — The compiled coupler ignored
+  ``CoupledSurface(surface_humidity="evaporation_efficiency")`` and wrote the saturation
+  humidity; it now raises ``CompileError``.
+* **Changed** — The surface coupler of ``build_column_model`` and ``build_gcm`` takes several
+  surfaces in ``CoupledSurface([...])``, each on its own cells, and ``interval=None``
+  (``climt._core.surface_coupling.SurfaceCoupler``, which replaces ``RawSurface``; the carry
+  holds each surface's sums under ``carry["surfaces"][name]``). One-surface results are
+  unchanged.
+* **Added** — ``CorkCloudOptics``: cloud optical properties for the CORK radiation from
+  ``SimCloud``'s fields, band averages of SOCRATES 25.11's single-scattering data (BSD
+  licence, shipped with the table), with a JAX path. Built by
+  ``scripts/cork_cloud_optics/build_table.py`` (``docs/user-guide/cork_clouds.qmd``).
+* **Added** — ``LandIce`` and ``LandIceSurface(implicit_fluxes=True)`` have a JAX path
+  (``has_jax_kernel``), with ``solve_column_jax`` the JAX twin of the snow/ice column
+  solver. ``LandIceSurface(implicit_fluxes=False)`` raises ``NotImplementedError`` on JAX
+  arrays. NumPy results are unchanged.
+* **Added** — ``BucketHydrology`` has a JAX path (``has_jax_kernel``), with one or two soil
+  layers. ``lowest_level_wind_speed`` takes ``xp=np``. NumPy results are unchanged.
+* **Fixed** — The Earth profile's ``planetary_rotation_rate`` is 7.292115e-5 s^-1 (was
+  7.292e-5). With the rounded value ``KeplerInstellation`` lost calendar time by 2.1 degrees
+  of subsolar longitude a year (31 degrees by December 2014); it now stays within 0.25
+  degrees over 2000-2014. Under the Earth profile the Coriolis parameter moves by 1.6e-5
+  relative. sympl's default, used when no profile is loaded, is unchanged.
+* **Added** — ``EmanuelConvectionPython(minimum_convecting_layer=1)``, as
+  ``EmanuelConvection`` has it. ``LagrangianPressureTendency`` has a JAX path
+  (``has_jax_kernel``), so it can go into a compiled model.
 * **Removed** — Python 3.10. climt and climt-fortran need Python 3.11 or newer, as the
   JAX path (``jax>=0.10.1``) already did.
 * **Changed** — The CORK TRAPPIST-1e (Hab1, Hab2), Mars and Titan tables are rebuilt from
