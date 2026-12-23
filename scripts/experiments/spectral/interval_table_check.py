@@ -49,7 +49,7 @@ from scripts.spectral.optimize.absorption import Absorption  # noqa: E402
 from scripts.spectral.optimize.clouds import band_absorption  # noqa: E402
 from scripts.spectral.optimize.profiles import Profile, gas_states  # noqa: E402
 from scripts.spectral.optimize.settings import (DEFAULT_QUADRATURES, DEFAULT_TOLERANCES,  # noqa: E402
-                                                OptimizeSettings, _clouds)
+                                                OptimizeSettings, parse_clouds)
 
 CACHE = HERE.parents[2] / "spectral_build" / "optimizer_feasibility"
 CASES = ("earth_rce", "earth_mls", "tropical", "polar")
@@ -90,7 +90,7 @@ def overcast():
     """The clouds of optimizer_cloud_spectra.py, as a recipe gives them."""
     import optimizer_cloud_spectra
     path = optimizer_cloud_spectra.write(optimizer_cloud_spectra.OUT)
-    return _clouds(tomllib.loads(path.read_text())["optimize"], str(path.parent))
+    return parse_clouds(tomllib.loads(path.read_text())["optimize"], str(path.parent))
 
 
 def cmd_scores(a):

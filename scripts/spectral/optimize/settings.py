@@ -225,7 +225,8 @@ class Cloud:
     layers: tuple[CloudLayer, ...]
 
 
-def _clouds(o: dict, base: str) -> tuple[Cloud, ...]:
+def parse_clouds(o: dict, base: str) -> tuple[Cloud, ...]:
+    """``[[optimize.clouds]]`` of the section ``o``; ``base``: the recipe's directory."""
     out = []
     for v in _list(o.get("clouds", []), "optimize.clouds"):
         check_keys(v, CLOUD_KEYS, "optimize.clouds")
@@ -307,7 +308,7 @@ class OptimizeSettings:
                                         "optimize.drop_gas_below_W_m2"),
             reference_scheme=(None if scheme is None
                               else _path(scheme, "optimize.reference_scheme", base)),
-            decouple_continuum=recipe.decouple_continuum, clouds=_clouds(o, base))
+            decouple_continuum=recipe.decouple_continuum, clouds=parse_clouds(o, base))
         for cloud in out.clouds:
             if cloud.name in gas_states(out):
                 raise ValueError(f"optimize.clouds: {cloud.name!r} is already the name of a gas "

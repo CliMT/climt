@@ -107,8 +107,10 @@ def check_orientation(scheme, profiles, lbl, path) -> None:
     either change brings them closer to line-by-line (RMS over all columns,
     of its states and interfaces) than they are as given. ``lbl`` is the
     line-by-line net flux of ``profiles``, (column, state, interface)."""
-    pairs = [(f, lbl[c, :len(f), :p.p_int.size])
-             for c, p in enumerate(profiles) for f in (scheme.flux[p.name],)]
+    pairs = []
+    for c, p in enumerate(profiles):
+        f = scheme.flux[p.name]
+        pairs.append((f, lbl[c, :len(f), :p.p_int.size]))
 
     def rms(change):
         return np.sqrt(np.mean(np.concatenate([(change(f) - x).ravel() for f, x in pairs]) ** 2))

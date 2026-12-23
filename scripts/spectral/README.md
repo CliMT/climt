@@ -188,7 +188,8 @@ continuum.
   names without `.npz`; `state`, the states as the command prints them; and
   `label`. Columns and states are matched by name. It is scored like a layout
   and has no part in the search. It may leave out all the clouds: it is then
-  compared with the layouts over the other groups.
+  compared with the layouts over the other groups, and if the recipe has clouds
+  it gets no line in `front.png`, whose curves are means over all groups.
 - A **cloud** covers the whole sky, over the column's own gas amounts, in one or
   more layers. The water path is spread by mass over the model layers between the
   two pressures; a cloud that covers none is an error. `spectrum` is an `.npz`
