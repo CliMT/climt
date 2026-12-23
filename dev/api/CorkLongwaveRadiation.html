@@ -180,7 +180,10 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
     <h2 id="toc-title">On this page</h2>
    
   <ul>
-  <li><a href="#climt._components.cork.lw.component.CorkLongwaveRadiation" id="toc-climt._components.cork.lw.component.CorkLongwaveRadiation" class="nav-link active" data-scroll-target="#climt._components.cork.lw.component.CorkLongwaveRadiation">CorkLongwaveRadiation</a></li>
+  <li><a href="#climt._components.cork.lw.component.CorkLongwaveRadiation" id="toc-climt._components.cork.lw.component.CorkLongwaveRadiation" class="nav-link active" data-scroll-target="#climt._components.cork.lw.component.CorkLongwaveRadiation">CorkLongwaveRadiation</a>
+  <ul class="collapse">
+  <li><a href="#attributes" id="toc-attributes" class="nav-link" data-scroll-target="#attributes">Attributes</a></li>
+  </ul></li>
   </ul>
 </nav>
     </div>
@@ -201,11 +204,29 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a>    <span class="op">**</span>kwargs,</span>
 <span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>Longwave radiation of the CORK (correlated-k) scheme.</p>
+<p>With <code>optics="correlated_k"</code>, <code>table</code> names a shipped k table or a path. The default, <code>earth_lw</code>, is a small Earth table (14 bands x 3 g-points) with H2O, CO2, O3, CH4 and N2O at the state’s amounts; <code>earth_high_res_lw</code> (18 x 8) is the slower high-resolution one.</p>
 <p><code>diffusivity_factor</code> is the two-stream diffusivity factor D (default 1.66). <code>CorkCloudOptics</code> uses D too, to scale the optical depth of a partial cloud, so a non-default value must be passed to both.</p>
+<section id="attributes" class="level2">
+<h2 class="anchored" data-anchor-id="attributes">Attributes</h2>
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th>Name</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><a href="#climt._components.cork.lw.component.CorkLongwaveRadiation.longwave_band_wavenumber_limits">longwave_band_wavenumber_limits</a></td>
+<td>(nband, 2) band edges in cm^-1 of the correlated-k table, or None</td>
+</tr>
+</tbody>
+</table>
 
 
 <!-- -->
 
+</section>
 </section>
 
 </main> <!-- /main -->
@@ -675,9 +696,20 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb2-13"><a href="#cb2-13" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb2-14"><a href="#cb2-14" aria-hidden="true" tabindex="-1"></a>Longwave radiation of the CORK (correlated-k) scheme.</span>
 <span id="cb2-15"><a href="#cb2-15" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-16"><a href="#cb2-16" aria-hidden="true" tabindex="-1"></a>``diffusivity_factor`` is the two-stream diffusivity factor D (default</span>
-<span id="cb2-17"><a href="#cb2-17" aria-hidden="true" tabindex="-1"></a>1.66). ``CorkCloudOptics`` uses D too, to scale the optical depth of a</span>
-<span id="cb2-18"><a href="#cb2-18" aria-hidden="true" tabindex="-1"></a>partial cloud, so a non-default value must be passed to both.</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
+<span id="cb2-16"><a href="#cb2-16" aria-hidden="true" tabindex="-1"></a>With ``optics="correlated_k"<span class="in">``, ``</span>table`` names a shipped k table or a</span>
+<span id="cb2-17"><a href="#cb2-17" aria-hidden="true" tabindex="-1"></a>path. The default, ``earth_lw``, is a small Earth table (14 bands x 3</span>
+<span id="cb2-18"><a href="#cb2-18" aria-hidden="true" tabindex="-1"></a>g-points) with H2O, CO2, O3, CH4 and N2O at the state's amounts;</span>
+<span id="cb2-19"><a href="#cb2-19" aria-hidden="true" tabindex="-1"></a>``earth_high_res_lw`` (18 x 8) is the slower high-resolution one.</span>
+<span id="cb2-20"><a href="#cb2-20" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-21"><a href="#cb2-21" aria-hidden="true" tabindex="-1"></a>``diffusivity_factor`` is the two-stream diffusivity factor D (default</span>
+<span id="cb2-22"><a href="#cb2-22" aria-hidden="true" tabindex="-1"></a>1.66). ``CorkCloudOptics`` uses D too, to scale the optical depth of a</span>
+<span id="cb2-23"><a href="#cb2-23" aria-hidden="true" tabindex="-1"></a>partial cloud, so a non-default value must be passed to both.</span>
+<span id="cb2-24"><a href="#cb2-24" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-25"><a href="#cb2-25" aria-hidden="true" tabindex="-1"></a><span class="fu">## Attributes</span></span>
+<span id="cb2-26"><a href="#cb2-26" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-27"><a href="#cb2-27" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Name <span class="pp">|</span> Description <span class="pp">|</span></span>
+<span id="cb2-28"><a href="#cb2-28" aria-hidden="true" tabindex="-1"></a><span class="pp">| ---</span> <span class="pp">| ---</span> <span class="pp">|</span></span>
+<span id="cb2-29"><a href="#cb2-29" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="co">[</span><span class="ot">longwave_band_wavenumber_limits</span><span class="co">](#climt._components.cork.lw.component.CorkLongwaveRadiation.longwave_band_wavenumber_limits)</span> <span class="pp">|</span> (nband, 2) band edges in cm^-1 of the correlated-k table, or None <span class="pp">|</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
 </div></div></div></div></div>
 </div> <!-- /content -->
 

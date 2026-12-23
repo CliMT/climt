@@ -496,13 +496,41 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 
 <p><code>CorkCloudOptics</code> turns the cloud fields of <code>SimCloud</code> (cloud fraction, in-cloud liquid and ice water paths, droplet radius, ice particle size) into the cloud optical properties that <code>CorkLongwaveRadiation</code> and <code>CorkShortwaveRadiation</code> read. It is a diagnostic component, so it goes in the list before the radiation:</p>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a>clouds <span class="op">=</span> climt.CorkCloudOptics()</span>
-<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a>lw <span class="op">=</span> climt.CorkLongwaveRadiation(optics<span class="op">=</span><span class="st">"correlated_k"</span>, table<span class="op">=</span><span class="st">"earth_low_res_lw"</span>)</span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a>lw <span class="op">=</span> climt.CorkLongwaveRadiation(optics<span class="op">=</span><span class="st">"correlated_k"</span>)   <span class="co"># the default table, earth_lw</span></span>
 <span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>sw <span class="op">=</span> climt.CorkShortwaveRadiation(optics<span class="op">=</span><span class="st">"correlated_k"</span>, table<span class="op">=</span><span class="st">"earth_low_res_sw"</span>)</span>
 <span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a>state.update(simcloud(state))</span>
 <span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a>state.update(clouds(state))</span>
 <span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a>lw_tendencies, lw_diagnostics <span class="op">=</span> lw(state)</span>
 <span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a>sw_tendencies, sw_diagnostics <span class="op">=</span> sw(state)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>The cloud optics are band averages, so they belong to one set of longwave bands. The <code>table</code> keyword picks the file that matches the radiation’s k table:</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>k table</th>
+<th><code>CorkCloudOptics(table=...)</code></th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>earth_lw</code> (the default; 14 bands × 3 g-points) or <code>earth_low_res_lw</code> (the same bands, H₂O and CO₂ only)</td>
+<td><code>"earth_default_cloud_optics"</code> (the default)</td>
+</tr>
+<tr class="even">
+<td><code>earth_high_res_lw</code> (18 bands × 8 g-points)</td>
+<td><code>"earth_high_res_cloud_optics"</code></td>
+</tr>
+<tr class="odd">
+<td>any other</td>
+<td>a <code>.npz</code> or <code>.nc</code> path written by <code>build_table.py --longwave-table &lt;table&gt;</code></td>
+</tr>
+</tbody>
+</table>
+<p><code>CorkLongwaveRadiation</code> reports its band edges (<code>longwave_band_lower_wavenumber</code> and <code>longwave_band_upper_wavenumber</code>; <code>get_default_state</code> fills them in when the radiation is in its list), and <code>CorkCloudOptics</code> raises a <code>ValueError</code> when they differ from its table’s, also when the number of bands is the same. Without a radiation to report them the edges are NaN and nothing is checked. Under <code>jax.jit</code> the edges are traced, not known, so the check runs only outside it.</p>
 <section id="where-the-numbers-come-from" class="level2">
 <h2 class="anchored" data-anchor-id="where-the-numbers-come-from">Where the numbers come from</h2>
 <p>SOCRATES 25.11 ships monochromatic single-scattering data: Mie calculations for droplets (<code>scatter_drop_{sw,lw}_type5</code>) and a database of ice aggregates (<code>scatter_ice_{sw,lw}_type8</code>). <code>scripts/cork_cloud_optics/build_table.py</code> divides the volume coefficients by the condensate mass (1000 kg m⁻³ for water and 917 kg m⁻³ for ice, as in SOCRATES) and averages them over the bands of the Earth CORK tables. The data are under SOCRATES’s BSD licence, which ships with the table (<code>climt/_data/cork/cloud_optics/</code>).</p>
@@ -1117,7 +1145,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb2-9"><a href="#cb2-9" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb2-10"><a href="#cb2-10" aria-hidden="true" tabindex="-1"></a><span class="in">```python</span></span>
 <span id="cb2-11"><a href="#cb2-11" aria-hidden="true" tabindex="-1"></a>clouds <span class="op">=</span> climt.CorkCloudOptics()</span>
-<span id="cb2-12"><a href="#cb2-12" aria-hidden="true" tabindex="-1"></a>lw <span class="op">=</span> climt.CorkLongwaveRadiation(optics<span class="op">=</span><span class="st">"correlated_k"</span>, table<span class="op">=</span><span class="st">"earth_low_res_lw"</span>)</span>
+<span id="cb2-12"><a href="#cb2-12" aria-hidden="true" tabindex="-1"></a>lw <span class="op">=</span> climt.CorkLongwaveRadiation(optics<span class="op">=</span><span class="st">"correlated_k"</span>)   <span class="co"># the default table, earth_lw</span></span>
 <span id="cb2-13"><a href="#cb2-13" aria-hidden="true" tabindex="-1"></a>sw <span class="op">=</span> climt.CorkShortwaveRadiation(optics<span class="op">=</span><span class="st">"correlated_k"</span>, table<span class="op">=</span><span class="st">"earth_low_res_sw"</span>)</span>
 <span id="cb2-14"><a href="#cb2-14" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb2-15"><a href="#cb2-15" aria-hidden="true" tabindex="-1"></a>state.update(simcloud(state))</span>
@@ -1126,104 +1154,120 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb2-18"><a href="#cb2-18" aria-hidden="true" tabindex="-1"></a>sw_tendencies, sw_diagnostics <span class="op">=</span> sw(state)</span>
 <span id="cb2-19"><a href="#cb2-19" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
 <span id="cb2-20"><a href="#cb2-20" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-21"><a href="#cb2-21" aria-hidden="true" tabindex="-1"></a><span class="fu">## Where the numbers come from</span></span>
-<span id="cb2-22"><a href="#cb2-22" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-23"><a href="#cb2-23" aria-hidden="true" tabindex="-1"></a>SOCRATES 25.11 ships monochromatic single-scattering data: Mie calculations for droplets</span>
-<span id="cb2-24"><a href="#cb2-24" aria-hidden="true" tabindex="-1"></a>(<span class="in">`scatter_drop_{sw,lw}_type5`</span>) and a database of ice aggregates</span>
-<span id="cb2-25"><a href="#cb2-25" aria-hidden="true" tabindex="-1"></a>(<span class="in">`scatter_ice_{sw,lw}_type8`</span>). <span class="in">`scripts/cork_cloud_optics/build_table.py`</span> divides the</span>
-<span id="cb2-26"><a href="#cb2-26" aria-hidden="true" tabindex="-1"></a>volume coefficients by the condensate mass (1000 kg m⁻³ for water and 917 kg m⁻³ for</span>
-<span id="cb2-27"><a href="#cb2-27" aria-hidden="true" tabindex="-1"></a>ice, as in SOCRATES) and averages them over the bands of the Earth CORK tables. The data</span>
-<span id="cb2-28"><a href="#cb2-28" aria-hidden="true" tabindex="-1"></a>are under SOCRATES's BSD licence, which ships with the table</span>
-<span id="cb2-29"><a href="#cb2-29" aria-hidden="true" tabindex="-1"></a>(<span class="in">`climt/_data/cork/cloud_optics/`</span>).</span>
-<span id="cb2-30"><a href="#cb2-30" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-31"><a href="#cb2-31" aria-hidden="true" tabindex="-1"></a>The shortwave weight is CORK's solar spectrum, the longwave weight a Planck function at</span>
-<span id="cb2-32"><a href="#cb2-32" aria-hidden="true" tabindex="-1"></a>250 K. Moving that temperature between 220 and 290 K changes the absorption by a median of</span>
-<span id="cb2-33"><a href="#cb2-33" aria-hidden="true" tabindex="-1"></a>0.1 % over bands and sizes, and by 6 % (droplets) and 3 % (ice) at most.</span>
-<span id="cb2-34"><a href="#cb2-34" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-35"><a href="#cb2-35" aria-hidden="true" tabindex="-1"></a>The averages are optically thin ones. The band from 3250 to 8000 cm⁻¹ is wide and holds</span>
-<span id="cb2-36"><a href="#cb2-36" aria-hidden="true" tabindex="-1"></a>both transparent and absorbing wavelengths, so there the answer depends on the thickness of</span>
-<span id="cb2-37"><a href="#cb2-37" aria-hidden="true" tabindex="-1"></a>the cloud. SOCRATES's example recipes (<span class="in">`examples/sp_lw_jm/mk_sp_lw_9_jm3`</span>,</span>
-<span id="cb2-38"><a href="#cb2-38" aria-hidden="true" tabindex="-1"></a><span class="in">`examples/sp_sw_jm/mk_sp_sw_6_jm2`</span>) average droplets thick (<span class="in">`-t`</span>) and ice thin (<span class="in">`-w`</span>).</span>
-<span id="cb2-39"><a href="#cb2-39" aria-hidden="true" tabindex="-1"></a>This table uses the thin average for both. The thick one gives a single-scattering albedo</span>
-<span id="cb2-40"><a href="#cb2-40" aria-hidden="true" tabindex="-1"></a>higher by 0.03–0.08 for droplets and 0.02–0.06 for ice, so a thick cloud absorbs too much</span>
-<span id="cb2-41"><a href="#cb2-41" aria-hidden="true" tabindex="-1"></a>in that band.</span>
-<span id="cb2-42"><a href="#cb2-42" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-43"><a href="#cb2-43" aria-hidden="true" tabindex="-1"></a>Droplets are interpolated in effective radius (1.5–50 µm). <span class="in">`cloud_ice_particle_size`</span> is</span>
-<span id="cb2-44"><a href="#cb2-44" aria-hidden="true" tabindex="-1"></a>the Ebert and Curry (1992) effective radius r, as RRTMG reads it, and the data's effective</span>
-<span id="cb2-45"><a href="#cb2-45" aria-hidden="true" tabindex="-1"></a>dimension is DE = 3/2 volume / projected area = 1.33996 r. Ice is averaged in bins of DE</span>
-<span id="cb2-46"><a href="#cb2-46" aria-hidden="true" tabindex="-1"></a>(about 8–300 µm in the shortwave, 14–300 µm in the longwave). Sizes outside the table are</span>
-<span id="cb2-47"><a href="#cb2-47" aria-hidden="true" tabindex="-1"></a>clipped to it. In the longwave, the interpolated ice table differs from the data's single</span>
-<span id="cb2-48"><a href="#cb2-48" aria-hidden="true" tabindex="-1"></a>size blocks by up to 16 % (median 0.8 %).</span>
-<span id="cb2-49"><a href="#cb2-49" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-50"><a href="#cb2-50" aria-hidden="true" tabindex="-1"></a><span class="fu">## Partial cloud</span></span>
-<span id="cb2-51"><a href="#cb2-51" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-52"><a href="#cb2-52" aria-hidden="true" tabindex="-1"></a>CORK has no cloud overlap, so the cloud fraction f of a layer scales its in-cloud optical</span>
-<span id="cb2-53"><a href="#cb2-53" aria-hidden="true" tabindex="-1"></a>depth τ:</span>
-<span id="cb2-54"><a href="#cb2-54" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-55"><a href="#cb2-55" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>shortwave: τ f^1.5, the usual approximation to random overlap attributed to the NCAR</span>
-<span id="cb2-56"><a href="#cb2-56" aria-hidden="true" tabindex="-1"></a>  CCM2 (Briegleb, 1992, *J. Geophys. Res.*, 97, 7603; the exponent has not been checked</span>
-<span id="cb2-57"><a href="#cb2-57" aria-hidden="true" tabindex="-1"></a>  against that paper);</span>
-<span id="cb2-58"><a href="#cb2-58" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>longwave: −ln(1 − f (1 − exp(−D τ))) / D, the optical depth whose emissivity is f times</span>
-<span id="cb2-59"><a href="#cb2-59" aria-hidden="true" tabindex="-1"></a>  the in-cloud emissivity, with D = 1.66 the diffusivity factor of CORK's longwave solver.</span>
-<span id="cb2-60"><a href="#cb2-60" aria-hidden="true" tabindex="-1"></a>  D is the <span class="in">`diffusivity_factor`</span> keyword of both <span class="in">`CorkCloudOptics`</span> and</span>
-<span id="cb2-61"><a href="#cb2-61" aria-hidden="true" tabindex="-1"></a>  <span class="in">`CorkLongwaveRadiation`</span>; a non-default value must be passed to both.</span>
-<span id="cb2-62"><a href="#cb2-62" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-63"><a href="#cb2-63" aria-hidden="true" tabindex="-1"></a>Both are deterministic and smooth. Sampled overlap (McICA) is not provided. The longwave</span>
-<span id="cb2-64"><a href="#cb2-64" aria-hidden="true" tabindex="-1"></a>has absorption only, as CORK's longwave solver has. The shortwave solver delta-Eddington</span>
-<span id="cb2-65"><a href="#cb2-65" aria-hidden="true" tabindex="-1"></a>scales each layer's combined gas and cloud properties.</span>
-<span id="cb2-66"><a href="#cb2-66" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-67"><a href="#cb2-67" aria-hidden="true" tabindex="-1"></a><span class="fu">## One cloud layer against RRTMG</span></span>
-<span id="cb2-68"><a href="#cb2-68" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-69"><a href="#cb2-69" aria-hidden="true" tabindex="-1"></a><span class="in">`scripts/experiments/cork_vs_rrtmg_cloud_example.py`</span> puts the column and the ice cloud of</span>
-<span id="cb2-70"><a href="#cb2-70" aria-hidden="true" tabindex="-1"></a><span class="in">`examples/radiative_heating_rrtmg_clouds.py`</span> through both schemes: 10–15 km, 2.3 kg m⁻² of</span>
-<span id="cb2-71"><a href="#cb2-71" aria-hidden="true" tabindex="-1"></a>ice, overhead sun. RRTMG samples partial cloud with McICA and is averaged over 1000 calls</span>
-<span id="cb2-72"><a href="#cb2-72" aria-hidden="true" tabindex="-1"></a>(standard error at most 3 W m⁻²). The cloud's effect, in W m⁻²:</span>
-<span id="cb2-73"><a href="#cb2-73" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-74"><a href="#cb2-74" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> cloud fraction <span class="pp">|</span> outgoing longwave, RRTMG <span class="pp">|</span> CORK <span class="pp">|</span> reflected shortwave, RRTMG <span class="pp">|</span> CORK <span class="pp">|</span></span>
-<span id="cb2-75"><a href="#cb2-75" aria-hidden="true" tabindex="-1"></a><span class="pp">|---|---|---|---|---|</span></span>
-<span id="cb2-76"><a href="#cb2-76" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> 0.25 <span class="pp">|</span> −24.8 <span class="pp">|</span> −25.7 <span class="pp">|</span> 461 <span class="pp">|</span> 545 <span class="pp">|</span></span>
-<span id="cb2-77"><a href="#cb2-77" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> 0.50 <span class="pp">|</span> −37.6 <span class="pp">|</span> −38.9 <span class="pp">|</span> 805 <span class="pp">|</span> 902 <span class="pp">|</span></span>
-<span id="cb2-78"><a href="#cb2-78" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> 0.75 <span class="pp">|</span> −42.4 <span class="pp">|</span> −43.8 <span class="pp">|</span> 944 <span class="pp">|</span> 969 <span class="pp">|</span></span>
-<span id="cb2-79"><a href="#cb2-79" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> 1.00 <span class="pp">|</span> −43.1 <span class="pp">|</span> −44.5 <span class="pp">|</span> 977 <span class="pp">|</span> 985 <span class="pp">|</span></span>
-<span id="cb2-80"><a href="#cb2-80" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-81"><a href="#cb2-81" aria-hidden="true" tabindex="-1"></a>The longwave agrees at every fraction and the shortwave when overcast. Partial cloud reflects</span>
-<span id="cb2-82"><a href="#cb2-82" aria-hidden="true" tabindex="-1"></a>up to 18 % too much here: τ f^1.5 spreads a very thick cloud over the whole layer, where it</span>
-<span id="cb2-83"><a href="#cb2-83" aria-hidden="true" tabindex="-1"></a>still reflects nearly all the light, while sampling lets some columns stay clear. Sunlight</span>
-<span id="cb2-84"><a href="#cb2-84" aria-hidden="true" tabindex="-1"></a>through thick, broken cloud is the worst case for this approximation. On six snapshots of the</span>
-<span id="cb2-85"><a href="#cb2-85" aria-hidden="true" tabindex="-1"></a>AMIP the global mean shortwave effect was −38.7 with CORK and −39.4 W m⁻² with RRTMG.</span>
-<span id="cb2-86"><a href="#cb2-86" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-87"><a href="#cb2-87" aria-hidden="true" tabindex="-1"></a><span class="fu">## Comparison with SOCRATES's GA9 fits</span></span>
-<span id="cb2-88"><a href="#cb2-88" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-89"><a href="#cb2-89" aria-hidden="true" tabindex="-1"></a>Averaged over GA9's bands, the builder's numbers differ from the parametrisations in</span>
-<span id="cb2-90"><a href="#cb2-90" aria-hidden="true" tabindex="-1"></a>SOCRATES's <span class="in">`sp_sw_ga9`</span> and <span class="in">`sp_lw_ga9`</span> by at most:</span>
-<span id="cb2-91"><a href="#cb2-91" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-92"><a href="#cb2-92" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="pp">|</span> extinction or absorption <span class="pp">|</span> single-scattering albedo <span class="pp">|</span> asymmetry <span class="pp">|</span></span>
-<span id="cb2-93"><a href="#cb2-93" aria-hidden="true" tabindex="-1"></a><span class="pp">|---|---|---|---|</span></span>
-<span id="cb2-94"><a href="#cb2-94" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> droplets, shortwave (3–30 µm) <span class="pp">|</span> 3.5 % <span class="pp">|</span> 0.03 <span class="pp">|</span> 0.021 <span class="pp">|</span></span>
-<span id="cb2-95"><a href="#cb2-95" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> droplets, longwave <span class="pp">|</span> 11 % <span class="pp">|</span> <span class="pp">|</span> <span class="pp">|</span></span>
-<span id="cb2-96"><a href="#cb2-96" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> ice, shortwave (DE 10–170 µm) <span class="pp">|</span> 12 % <span class="pp">|</span> 0.045 <span class="pp">|</span> 0.025 <span class="pp">|</span></span>
-<span id="cb2-97"><a href="#cb2-97" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> ice, longwave above 400 cm⁻¹ <span class="pp">|</span> 17 % <span class="pp">|</span> <span class="pp">|</span> <span class="pp">|</span></span>
-<span id="cb2-98"><a href="#cb2-98" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-99"><a href="#cb2-99" aria-hidden="true" tabindex="-1"></a>GA9 matches the thick average in its droplet bands from 1.19 to 10 µm, 800–1200 and</span>
-<span id="cb2-100"><a href="#cb2-100" aria-hidden="true" tabindex="-1"></a>1500–2995 cm⁻¹, and the comparison uses it there. The ice differences are between GA9's</span>
-<span id="cb2-101"><a href="#cb2-101" aria-hidden="true" tabindex="-1"></a>fits and the monochromatic files themselves: at DE near 70 µm the fitted visible</span>
-<span id="cb2-102"><a href="#cb2-102" aria-hidden="true" tabindex="-1"></a>extinction lies 11 % below the data.</span>
-<span id="cb2-103"><a href="#cb2-103" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-104"><a href="#cb2-104" aria-hidden="true" tabindex="-1"></a>In the 1–400 cm⁻¹ ice band GA9's absorption is half of ours for small crystals. The values</span>
-<span id="cb2-105"><a href="#cb2-105" aria-hidden="true" tabindex="-1"></a>below are mass absorption coefficients in m² kg⁻¹. The independent estimate applies</span>
-<span id="cb2-106"><a href="#cb2-106" aria-hidden="true" tabindex="-1"></a>anomalous diffraction to the Warren refractive index of ice in SOCRATES's <span class="in">`refract_ice`</span>.</span>
+<span id="cb2-21"><a href="#cb2-21" aria-hidden="true" tabindex="-1"></a>The cloud optics are band averages, so they belong to one set of longwave bands. The</span>
+<span id="cb2-22"><a href="#cb2-22" aria-hidden="true" tabindex="-1"></a><span class="in">`table`</span> keyword picks the file that matches the radiation's k table:</span>
+<span id="cb2-23"><a href="#cb2-23" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-24"><a href="#cb2-24" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> k table <span class="pp">|</span> <span class="in">`CorkCloudOptics(table=...)`</span> <span class="pp">|</span></span>
+<span id="cb2-25"><a href="#cb2-25" aria-hidden="true" tabindex="-1"></a><span class="pp">|---|---|</span></span>
+<span id="cb2-26"><a href="#cb2-26" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`earth_lw`</span> (the default; 14 bands × 3 g-points) or <span class="in">`earth_low_res_lw`</span> (the same bands, H₂O and CO₂ only) <span class="pp">|</span> <span class="in">`"earth_default_cloud_optics"`</span> (the default) <span class="pp">|</span></span>
+<span id="cb2-27"><a href="#cb2-27" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`earth_high_res_lw`</span> (18 bands × 8 g-points) <span class="pp">|</span> <span class="in">`"earth_high_res_cloud_optics"`</span> <span class="pp">|</span></span>
+<span id="cb2-28"><a href="#cb2-28" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> any other <span class="pp">|</span> a <span class="in">`.npz`</span> or <span class="in">`.nc`</span> path written by <span class="in">`build_table.py --longwave-table &lt;table&gt;`</span> <span class="pp">|</span></span>
+<span id="cb2-29"><a href="#cb2-29" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-30"><a href="#cb2-30" aria-hidden="true" tabindex="-1"></a><span class="in">`CorkLongwaveRadiation`</span> reports its band edges (<span class="in">`longwave_band_lower_wavenumber`</span> and</span>
+<span id="cb2-31"><a href="#cb2-31" aria-hidden="true" tabindex="-1"></a><span class="in">`longwave_band_upper_wavenumber`</span>; <span class="in">`get_default_state`</span> fills them in when the radiation is</span>
+<span id="cb2-32"><a href="#cb2-32" aria-hidden="true" tabindex="-1"></a>in its list), and <span class="in">`CorkCloudOptics`</span> raises a <span class="in">`ValueError`</span> when they differ from its</span>
+<span id="cb2-33"><a href="#cb2-33" aria-hidden="true" tabindex="-1"></a>table's, also when the number of bands is the same. Without a radiation to report them</span>
+<span id="cb2-34"><a href="#cb2-34" aria-hidden="true" tabindex="-1"></a>the edges are NaN and nothing is checked. Under <span class="in">`jax.jit`</span> the edges are traced, not</span>
+<span id="cb2-35"><a href="#cb2-35" aria-hidden="true" tabindex="-1"></a>known, so the check runs only outside it.</span>
+<span id="cb2-36"><a href="#cb2-36" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-37"><a href="#cb2-37" aria-hidden="true" tabindex="-1"></a><span class="fu">## Where the numbers come from</span></span>
+<span id="cb2-38"><a href="#cb2-38" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-39"><a href="#cb2-39" aria-hidden="true" tabindex="-1"></a>SOCRATES 25.11 ships monochromatic single-scattering data: Mie calculations for droplets</span>
+<span id="cb2-40"><a href="#cb2-40" aria-hidden="true" tabindex="-1"></a>(<span class="in">`scatter_drop_{sw,lw}_type5`</span>) and a database of ice aggregates</span>
+<span id="cb2-41"><a href="#cb2-41" aria-hidden="true" tabindex="-1"></a>(<span class="in">`scatter_ice_{sw,lw}_type8`</span>). <span class="in">`scripts/cork_cloud_optics/build_table.py`</span> divides the</span>
+<span id="cb2-42"><a href="#cb2-42" aria-hidden="true" tabindex="-1"></a>volume coefficients by the condensate mass (1000 kg m⁻³ for water and 917 kg m⁻³ for</span>
+<span id="cb2-43"><a href="#cb2-43" aria-hidden="true" tabindex="-1"></a>ice, as in SOCRATES) and averages them over the bands of the Earth CORK tables. The data</span>
+<span id="cb2-44"><a href="#cb2-44" aria-hidden="true" tabindex="-1"></a>are under SOCRATES's BSD licence, which ships with the table</span>
+<span id="cb2-45"><a href="#cb2-45" aria-hidden="true" tabindex="-1"></a>(<span class="in">`climt/_data/cork/cloud_optics/`</span>).</span>
+<span id="cb2-46"><a href="#cb2-46" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-47"><a href="#cb2-47" aria-hidden="true" tabindex="-1"></a>The shortwave weight is CORK's solar spectrum, the longwave weight a Planck function at</span>
+<span id="cb2-48"><a href="#cb2-48" aria-hidden="true" tabindex="-1"></a>250 K. Moving that temperature between 220 and 290 K changes the absorption by a median of</span>
+<span id="cb2-49"><a href="#cb2-49" aria-hidden="true" tabindex="-1"></a>0.1 % over bands and sizes, and by 6 % (droplets) and 3 % (ice) at most.</span>
+<span id="cb2-50"><a href="#cb2-50" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-51"><a href="#cb2-51" aria-hidden="true" tabindex="-1"></a>The averages are optically thin ones. The band from 3250 to 8000 cm⁻¹ is wide and holds</span>
+<span id="cb2-52"><a href="#cb2-52" aria-hidden="true" tabindex="-1"></a>both transparent and absorbing wavelengths, so there the answer depends on the thickness of</span>
+<span id="cb2-53"><a href="#cb2-53" aria-hidden="true" tabindex="-1"></a>the cloud. SOCRATES's example recipes (<span class="in">`examples/sp_lw_jm/mk_sp_lw_9_jm3`</span>,</span>
+<span id="cb2-54"><a href="#cb2-54" aria-hidden="true" tabindex="-1"></a><span class="in">`examples/sp_sw_jm/mk_sp_sw_6_jm2`</span>) average droplets thick (<span class="in">`-t`</span>) and ice thin (<span class="in">`-w`</span>).</span>
+<span id="cb2-55"><a href="#cb2-55" aria-hidden="true" tabindex="-1"></a>This table uses the thin average for both. The thick one gives a single-scattering albedo</span>
+<span id="cb2-56"><a href="#cb2-56" aria-hidden="true" tabindex="-1"></a>higher by 0.03–0.08 for droplets and 0.02–0.06 for ice, so a thick cloud absorbs too much</span>
+<span id="cb2-57"><a href="#cb2-57" aria-hidden="true" tabindex="-1"></a>in that band.</span>
+<span id="cb2-58"><a href="#cb2-58" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-59"><a href="#cb2-59" aria-hidden="true" tabindex="-1"></a>Droplets are interpolated in effective radius (1.5–50 µm). <span class="in">`cloud_ice_particle_size`</span> is</span>
+<span id="cb2-60"><a href="#cb2-60" aria-hidden="true" tabindex="-1"></a>the Ebert and Curry (1992) effective radius r, as RRTMG reads it, and the data's effective</span>
+<span id="cb2-61"><a href="#cb2-61" aria-hidden="true" tabindex="-1"></a>dimension is DE = 3/2 volume / projected area = 1.33996 r. Ice is averaged in bins of DE</span>
+<span id="cb2-62"><a href="#cb2-62" aria-hidden="true" tabindex="-1"></a>(about 8–300 µm in the shortwave, 14–300 µm in the longwave). Sizes outside the table are</span>
+<span id="cb2-63"><a href="#cb2-63" aria-hidden="true" tabindex="-1"></a>clipped to it. In the longwave, the interpolated ice table differs from the data's single</span>
+<span id="cb2-64"><a href="#cb2-64" aria-hidden="true" tabindex="-1"></a>size blocks by up to 16 % (median 0.8 %).</span>
+<span id="cb2-65"><a href="#cb2-65" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-66"><a href="#cb2-66" aria-hidden="true" tabindex="-1"></a><span class="fu">## Partial cloud</span></span>
+<span id="cb2-67"><a href="#cb2-67" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-68"><a href="#cb2-68" aria-hidden="true" tabindex="-1"></a>CORK has no cloud overlap, so the cloud fraction f of a layer scales its in-cloud optical</span>
+<span id="cb2-69"><a href="#cb2-69" aria-hidden="true" tabindex="-1"></a>depth τ:</span>
+<span id="cb2-70"><a href="#cb2-70" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-71"><a href="#cb2-71" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>shortwave: τ f^1.5, the usual approximation to random overlap attributed to the NCAR</span>
+<span id="cb2-72"><a href="#cb2-72" aria-hidden="true" tabindex="-1"></a>  CCM2 (Briegleb, 1992, *J. Geophys. Res.*, 97, 7603; the exponent has not been checked</span>
+<span id="cb2-73"><a href="#cb2-73" aria-hidden="true" tabindex="-1"></a>  against that paper);</span>
+<span id="cb2-74"><a href="#cb2-74" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>longwave: −ln(1 − f (1 − exp(−D τ))) / D, the optical depth whose emissivity is f times</span>
+<span id="cb2-75"><a href="#cb2-75" aria-hidden="true" tabindex="-1"></a>  the in-cloud emissivity, with D = 1.66 the diffusivity factor of CORK's longwave solver.</span>
+<span id="cb2-76"><a href="#cb2-76" aria-hidden="true" tabindex="-1"></a>  D is the <span class="in">`diffusivity_factor`</span> keyword of both <span class="in">`CorkCloudOptics`</span> and</span>
+<span id="cb2-77"><a href="#cb2-77" aria-hidden="true" tabindex="-1"></a>  <span class="in">`CorkLongwaveRadiation`</span>; a non-default value must be passed to both.</span>
+<span id="cb2-78"><a href="#cb2-78" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-79"><a href="#cb2-79" aria-hidden="true" tabindex="-1"></a>Both are deterministic and smooth. Sampled overlap (McICA) is not provided. The longwave</span>
+<span id="cb2-80"><a href="#cb2-80" aria-hidden="true" tabindex="-1"></a>has absorption only, as CORK's longwave solver has. The shortwave solver delta-Eddington</span>
+<span id="cb2-81"><a href="#cb2-81" aria-hidden="true" tabindex="-1"></a>scales each layer's combined gas and cloud properties.</span>
+<span id="cb2-82"><a href="#cb2-82" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-83"><a href="#cb2-83" aria-hidden="true" tabindex="-1"></a><span class="fu">## One cloud layer against RRTMG</span></span>
+<span id="cb2-84"><a href="#cb2-84" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-85"><a href="#cb2-85" aria-hidden="true" tabindex="-1"></a><span class="in">`scripts/experiments/cork_vs_rrtmg_cloud_example.py`</span> puts the column and the ice cloud of</span>
+<span id="cb2-86"><a href="#cb2-86" aria-hidden="true" tabindex="-1"></a><span class="in">`examples/radiative_heating_rrtmg_clouds.py`</span> through both schemes: 10–15 km, 2.3 kg m⁻² of</span>
+<span id="cb2-87"><a href="#cb2-87" aria-hidden="true" tabindex="-1"></a>ice, overhead sun. RRTMG samples partial cloud with McICA and is averaged over 1000 calls</span>
+<span id="cb2-88"><a href="#cb2-88" aria-hidden="true" tabindex="-1"></a>(standard error at most 3 W m⁻²). The cloud's effect, in W m⁻²:</span>
+<span id="cb2-89"><a href="#cb2-89" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-90"><a href="#cb2-90" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> cloud fraction <span class="pp">|</span> outgoing longwave, RRTMG <span class="pp">|</span> CORK <span class="pp">|</span> reflected shortwave, RRTMG <span class="pp">|</span> CORK <span class="pp">|</span></span>
+<span id="cb2-91"><a href="#cb2-91" aria-hidden="true" tabindex="-1"></a><span class="pp">|---|---|---|---|---|</span></span>
+<span id="cb2-92"><a href="#cb2-92" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> 0.25 <span class="pp">|</span> −24.8 <span class="pp">|</span> −25.7 <span class="pp">|</span> 461 <span class="pp">|</span> 545 <span class="pp">|</span></span>
+<span id="cb2-93"><a href="#cb2-93" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> 0.50 <span class="pp">|</span> −37.6 <span class="pp">|</span> −38.9 <span class="pp">|</span> 805 <span class="pp">|</span> 902 <span class="pp">|</span></span>
+<span id="cb2-94"><a href="#cb2-94" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> 0.75 <span class="pp">|</span> −42.4 <span class="pp">|</span> −43.8 <span class="pp">|</span> 944 <span class="pp">|</span> 969 <span class="pp">|</span></span>
+<span id="cb2-95"><a href="#cb2-95" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> 1.00 <span class="pp">|</span> −43.1 <span class="pp">|</span> −44.5 <span class="pp">|</span> 977 <span class="pp">|</span> 985 <span class="pp">|</span></span>
+<span id="cb2-96"><a href="#cb2-96" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-97"><a href="#cb2-97" aria-hidden="true" tabindex="-1"></a>The longwave agrees at every fraction and the shortwave when overcast. Partial cloud reflects</span>
+<span id="cb2-98"><a href="#cb2-98" aria-hidden="true" tabindex="-1"></a>up to 18 % too much here: τ f^1.5 spreads a very thick cloud over the whole layer, where it</span>
+<span id="cb2-99"><a href="#cb2-99" aria-hidden="true" tabindex="-1"></a>still reflects nearly all the light, while sampling lets some columns stay clear. Sunlight</span>
+<span id="cb2-100"><a href="#cb2-100" aria-hidden="true" tabindex="-1"></a>through thick, broken cloud is the worst case for this approximation. On six snapshots of the</span>
+<span id="cb2-101"><a href="#cb2-101" aria-hidden="true" tabindex="-1"></a>AMIP the global mean shortwave effect was −38.7 with CORK and −39.4 W m⁻² with RRTMG.</span>
+<span id="cb2-102"><a href="#cb2-102" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-103"><a href="#cb2-103" aria-hidden="true" tabindex="-1"></a><span class="fu">## Comparison with SOCRATES's GA9 fits</span></span>
+<span id="cb2-104"><a href="#cb2-104" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-105"><a href="#cb2-105" aria-hidden="true" tabindex="-1"></a>Averaged over GA9's bands, the builder's numbers differ from the parametrisations in</span>
+<span id="cb2-106"><a href="#cb2-106" aria-hidden="true" tabindex="-1"></a>SOCRATES's <span class="in">`sp_sw_ga9`</span> and <span class="in">`sp_lw_ga9`</span> by at most:</span>
 <span id="cb2-107"><a href="#cb2-107" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-108"><a href="#cb2-108" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> effective dimension DE <span class="pp">|</span> 13 µm <span class="pp">|</span> 22 µm <span class="pp">|</span> 48 µm <span class="pp">|</span> 71 µm <span class="pp">|</span></span>
-<span id="cb2-109"><a href="#cb2-109" aria-hidden="true" tabindex="-1"></a><span class="pp">|---|---|---|---|---|</span></span>
-<span id="cb2-110"><a href="#cb2-110" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> this table's data <span class="pp">|</span> 59 <span class="pp">|</span> 45 <span class="pp">|</span> 24 <span class="pp">|</span> 17 <span class="pp">|</span></span>
-<span id="cb2-111"><a href="#cb2-111" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> independent estimate <span class="pp">|</span> 46 <span class="pp">|</span> 37 <span class="pp">|</span> 24 <span class="pp">|</span> 19 <span class="pp">|</span></span>
-<span id="cb2-112"><a href="#cb2-112" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> GA9's fit <span class="pp">|</span> 29 <span class="pp">|</span> 24 <span class="pp">|</span> 16 <span class="pp">|</span> 13 <span class="pp">|</span></span>
-<span id="cb2-113"><a href="#cb2-113" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-114"><a href="#cb2-114" aria-hidden="true" tabindex="-1"></a>The extinction agrees with GA9 (ratio 1.03 at DE 13 µm), so it is GA9's absorption share</span>
-<span id="cb2-115"><a href="#cb2-115" aria-hidden="true" tabindex="-1"></a>that is low. The choice of thin or thick average (thick still gives 1.76 times GA9), the</span>
-<span id="cb2-116"><a href="#cb2-116" aria-hidden="true" tabindex="-1"></a>density and the size bins do not explain it, and why GA9 is low is not established. The</span>
-<span id="cb2-117"><a href="#cb2-117" aria-hidden="true" tabindex="-1"></a>effect matters: at DE 32 µm and 5 g m⁻² the emissivity in this band is 0.25 with our data</span>
-<span id="cb2-118"><a href="#cb2-118" aria-hidden="true" tabindex="-1"></a>and 0.15 with GA9's fit, so cirrus will differ between CORK and SOCRATES.</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
+<span id="cb2-108"><a href="#cb2-108" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="pp">|</span> extinction or absorption <span class="pp">|</span> single-scattering albedo <span class="pp">|</span> asymmetry <span class="pp">|</span></span>
+<span id="cb2-109"><a href="#cb2-109" aria-hidden="true" tabindex="-1"></a><span class="pp">|---|---|---|---|</span></span>
+<span id="cb2-110"><a href="#cb2-110" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> droplets, shortwave (3–30 µm) <span class="pp">|</span> 3.5 % <span class="pp">|</span> 0.03 <span class="pp">|</span> 0.021 <span class="pp">|</span></span>
+<span id="cb2-111"><a href="#cb2-111" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> droplets, longwave <span class="pp">|</span> 11 % <span class="pp">|</span> <span class="pp">|</span> <span class="pp">|</span></span>
+<span id="cb2-112"><a href="#cb2-112" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> ice, shortwave (DE 10–170 µm) <span class="pp">|</span> 12 % <span class="pp">|</span> 0.045 <span class="pp">|</span> 0.025 <span class="pp">|</span></span>
+<span id="cb2-113"><a href="#cb2-113" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> ice, longwave above 400 cm⁻¹ <span class="pp">|</span> 17 % <span class="pp">|</span> <span class="pp">|</span> <span class="pp">|</span></span>
+<span id="cb2-114"><a href="#cb2-114" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-115"><a href="#cb2-115" aria-hidden="true" tabindex="-1"></a>GA9 matches the thick average in its droplet bands from 1.19 to 10 µm, 800–1200 and</span>
+<span id="cb2-116"><a href="#cb2-116" aria-hidden="true" tabindex="-1"></a>1500–2995 cm⁻¹, and the comparison uses it there. The ice differences are between GA9's</span>
+<span id="cb2-117"><a href="#cb2-117" aria-hidden="true" tabindex="-1"></a>fits and the monochromatic files themselves: at DE near 70 µm the fitted visible</span>
+<span id="cb2-118"><a href="#cb2-118" aria-hidden="true" tabindex="-1"></a>extinction lies 11 % below the data.</span>
+<span id="cb2-119"><a href="#cb2-119" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-120"><a href="#cb2-120" aria-hidden="true" tabindex="-1"></a>In the 1–400 cm⁻¹ ice band GA9's absorption is half of ours for small crystals. The values</span>
+<span id="cb2-121"><a href="#cb2-121" aria-hidden="true" tabindex="-1"></a>below are mass absorption coefficients in m² kg⁻¹. The independent estimate applies</span>
+<span id="cb2-122"><a href="#cb2-122" aria-hidden="true" tabindex="-1"></a>anomalous diffraction to the Warren refractive index of ice in SOCRATES's <span class="in">`refract_ice`</span>.</span>
+<span id="cb2-123"><a href="#cb2-123" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-124"><a href="#cb2-124" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> effective dimension DE <span class="pp">|</span> 13 µm <span class="pp">|</span> 22 µm <span class="pp">|</span> 48 µm <span class="pp">|</span> 71 µm <span class="pp">|</span></span>
+<span id="cb2-125"><a href="#cb2-125" aria-hidden="true" tabindex="-1"></a><span class="pp">|---|---|---|---|---|</span></span>
+<span id="cb2-126"><a href="#cb2-126" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> this table's data <span class="pp">|</span> 59 <span class="pp">|</span> 45 <span class="pp">|</span> 24 <span class="pp">|</span> 17 <span class="pp">|</span></span>
+<span id="cb2-127"><a href="#cb2-127" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> independent estimate <span class="pp">|</span> 46 <span class="pp">|</span> 37 <span class="pp">|</span> 24 <span class="pp">|</span> 19 <span class="pp">|</span></span>
+<span id="cb2-128"><a href="#cb2-128" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> GA9's fit <span class="pp">|</span> 29 <span class="pp">|</span> 24 <span class="pp">|</span> 16 <span class="pp">|</span> 13 <span class="pp">|</span></span>
+<span id="cb2-129"><a href="#cb2-129" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-130"><a href="#cb2-130" aria-hidden="true" tabindex="-1"></a>The extinction agrees with GA9 (ratio 1.03 at DE 13 µm), so it is GA9's absorption share</span>
+<span id="cb2-131"><a href="#cb2-131" aria-hidden="true" tabindex="-1"></a>that is low. The choice of thin or thick average (thick still gives 1.76 times GA9), the</span>
+<span id="cb2-132"><a href="#cb2-132" aria-hidden="true" tabindex="-1"></a>density and the size bins do not explain it, and why GA9 is low is not established. The</span>
+<span id="cb2-133"><a href="#cb2-133" aria-hidden="true" tabindex="-1"></a>effect matters: at DE 32 µm and 5 g m⁻² the emissivity in this band is 0.25 with our data</span>
+<span id="cb2-134"><a href="#cb2-134" aria-hidden="true" tabindex="-1"></a>and 0.15 with GA9's fit, so cirrus will differ between CORK and SOCRATES.</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
 </div></div></div></div></div>
 </div> <!-- /content -->
 
