@@ -2,6 +2,7 @@
 4 layers, 400 wavenumbers, seeded lognormal lines."""
 import dataclasses
 
+import numba
 import numpy as np
 import pytest
 
@@ -365,3 +366,45 @@ def test_columns_that_do_not_fit_together_are_errors():
     other = dataclasses.replace(ab, nu=NU + 1e-3)
     with pytest.raises(ValueError, match="wavenumber"):
         interval_errors([p, p], [ab, other], s, (), EDGES, 1)
+    for wrong in (dataclasses.replace(p, gravity=3.7),
+                  dataclasses.replace(p, p_int=P_INT * 1.01)):
+        with pytest.raises(ValueError, match="air mass"):
+            interval_errors([wrong], [ab], s, (), EDGES, 1)
+    for gases in (("H2O", "CO2"), ("H2O", "CO2", "O3", "CH4")):
+        with pytest.raises(ValueError, match="runtime gases"):
+            interval_errors([p], [make_absorption(p, gases)], s, (), EDGES, 1)
+
+
+def test_one_job_runs_on_one_numba_thread_and_restores_the_setting(monkeypatch):
+    seen, job = [], intervals._errors_job
+
+    def spy(x):
+        seen.append(numba.get_num_threads())
+        return job(x)
+
+    monkeypatch.setattr(intervals, "_errors_job", spy)
+    before = numba.get_num_threads()
+    numba.set_num_threads(numba.config.NUMBA_NUM_THREADS)
+    try:
+        p, s = make_profile(), make_settings()
+        interval_errors([p], [make_absorption(p)], s, (), EDGES, 1)
+        assert seen == [1]
+        assert numba.get_num_threads() == numba.config.NUMBA_NUM_THREADS
+
+        def fail(x):
+            raise RuntimeError("stop")
+
+        monkeypatch.setattr(intervals, "_errors_job", fail)
+        with pytest.raises(RuntimeError, match="stop"):
+            interval_errors([p], [make_absorption(p)], s, (), EDGES, 1)
+        assert numba.get_num_threads() == numba.config.NUMBA_NUM_THREADS
+    finally:
+        numba.set_num_threads(before)
+
+
+@pytest.mark.parametrize("layout", [(), ((0, 0, 0),), ((0, 2, 0), (3, 2, 0))])
+def test_layouts_without_bands_are_errors(layout):
+    p, s = make_profile(), make_settings()
+    tab = interval_errors([p], [make_absorption(p)], s, (), EDGES, 1)
+    with pytest.raises(ValueError, match="layout|band"):
+        layout_error(tab, layout)

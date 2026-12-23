@@ -288,7 +288,7 @@ def _intervals(n: int) -> tuple[np.ndarray, np.ndarray]:
     return first, last + 1
 
 
-def _check(profiles, absorptions, jobs) -> None:
+def _check(profiles, absorptions, settings, jobs) -> None:
     if not 1 <= jobs <= MAX_JOBS:
         raise ValueError(f"jobs must be 1 to {MAX_JOBS}, got {jobs}")
     if len(profiles) != len(absorptions) or not profiles:
@@ -297,6 +297,13 @@ def _check(profiles, absorptions, jobs) -> None:
     for p, a in zip(profiles, absorptions):
         if not (np.array_equal(p.T_mid, a.T) and np.array_equal(p.p_mid, a.p)):
             raise ValueError(f"profile {p.name}: its absorption is that of another column")
+        if not np.array_equal(a.air_mass, np.diff(p.p_int) / p.gravity):
+            raise ValueError(f"profile {p.name}: its absorption has another air mass (other "
+                             "interface pressures or gravity)")
+        if set(a.gas) != set(settings.runtime_gases):
+            raise ValueError(f"profile {p.name}: its absorption has the runtime gases "
+                             f"{', '.join(a.gas) or 'none'}, the settings "
+                             f"{', '.join(settings.runtime_gases) or 'none'}")
         if not np.array_equal(a.nu, absorptions[0].nu):
             raise ValueError(f"profile {p.name}: its absorption is on another wavenumber grid")
 
@@ -311,9 +318,9 @@ def interval_errors(profiles, absorptions, settings, axis_set, edges_cm1, jobs,
     the columns given here.
 
     ``jobs`` processes take one column each, with one numba thread. With one
-    job the work is done in this process.
+    job the work is done in this process, also with one thread.
     """
-    _check(profiles, absorptions, jobs)
+    _check(profiles, absorptions, settings, jobs)
     edges_cm1 = np.asarray(edges_cm1, dtype=float)
     starts = cell_slices(absorptions[0].nu, edges_cm1)
     n, axis_set = len(starts) - 1, tuple(axis_set)
@@ -346,7 +353,12 @@ def interval_errors(profiles, absorptions, settings, axis_set, edges_cm1, jobs,
 
     jobs = min(jobs, len(profiles))
     if jobs == 1:
-        return run(map)
+        threads = numba.get_num_threads()
+        numba.set_num_threads(1)
+        try:
+            return run(map)
+        finally:
+            numba.set_num_threads(threads)
     with multiprocessing.get_context("spawn").Pool(jobs, numba.set_num_threads, (1,)) as pool:
         return run(pool.imap)
 
@@ -354,4 +366,9 @@ def interval_errors(profiles, absorptions, settings, axis_set, edges_cm1, jobs,
 def layout_error(table: IntervalTable, layout: Layout) -> np.ndarray:
     """Net-flux error of a layout, W m-2, (column, state, interface), NaN after the
     surface of a column shorter than the longest."""
+    if not layout:
+        raise ValueError("the layout has no band")
+    for i, j, _ in layout:
+        if j <= i:
+            raise ValueError(f"band from cell {i} to {j}: its end must be after its first cell")
     return sum(table.error[i, j, q] for i, j, q in layout)
