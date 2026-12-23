@@ -1,9 +1,13 @@
 import copy
+import os
 
 import numpy as np
 import pytest
 
+from scripts.spectral.data import continua, mtckd
 from scripts.spectral.recipe import load
+
+from ..conftest import SyntheticFetch
 
 EARTH5 = """
 format = "cork"
@@ -94,3 +98,25 @@ def one_column_state(_default_state):
     state["specific_humidity"].values[:] = 0.015 * (p / p.max()) ** 3
     state["mole_fraction_of_ozone_in_air"].values[:] = 1e-6 * np.linspace(0.01, 5, p.size).reshape(p.shape)
     return state
+
+
+@pytest.fixture
+def synthetic_absorption(tmp_path, monkeypatch):
+    """Synthetic lines for every molecule but O2 (7), which has none, and
+    MT_CKD coefficients of a realistic size. No network, no shared cache."""
+    hapi = pytest.importorskip("hapi")
+    monkeypatch.setenv("CLIMT_HITRAN_DIR", str(tmp_path / "hitran_cache"))
+    fetch = SyntheticFetch()
+
+    def fetch_by_ids(table, ids, numin, numax, **kw):
+        if hapi.ISO[(7, 1)][0] in ids:
+            open(os.path.join(hapi.VARIABLES["BACKEND_DATABASE_NAME"], table + ".data"),
+                 "w").close()
+        else:
+            fetch(table, ids, numin, numax)
+    monkeypatch.setattr(hapi, "fetch_by_ids", fetch_by_ids)
+    monkeypatch.setattr(mtckd, "mtckd_path", lambda offline=None: tmp_path / "unused.nc")
+    monkeypatch.setattr(continua, "mtckd_self_k",
+                        lambda nu, T, **kw: 0.5 * (300.0 / T) ** 4 * (700.0 / np.asarray(nu)))
+    monkeypatch.setattr(continua, "mtckd_foreign_k",
+                        lambda nu, p, T, **kw: 1e-8 * p / T * np.asarray(nu))

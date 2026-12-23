@@ -95,16 +95,24 @@ def _continuum_k(nu, T: float, p: float, x: float) -> np.ndarray:
     return mtckd_k(continua.mtckd_self_k(nu, T), continua.mtckd_foreign_k(nu, p, T), T, p, x)
 
 
+def resolve_recipe(recipe):
+    """``recipe`` with its line files found (or fetched) and pinned, and sampled
+    on one wavenumber grid, the one the builder sorts on, even if it samples in
+    two pieces. Prints the files and their citations, so do it once per recipe."""
+    return resolve_data(dataclasses.replace(recipe, kappa_split_cm1=None))[0]
+
+
 def load_absorption(recipe, profile, cache_dir=CACHE_DIR) -> Absorption:
-    """The absorption of ``profile``'s layers by the gases of ``recipe``, from
-    ``cache_dir`` or computed and written there."""
+    """The absorption of ``profile``'s layers by the gases of ``recipe`` (from
+    ``resolve_recipe``), from ``cache_dir`` or computed and written there."""
+    if recipe.kappa_split_cm1 is not None or any(s.sha256 is None for s in recipe.lines.values()):
+        raise ValueError(f"recipe {recipe.path}: its line files are not pinned, or it samples in "
+                         "two pieces; pass what resolve_recipe returns")
     runtime = [g for g in recipe.lines if g not in recipe.composition]
     missing = [g for g in runtime if g not in profile.vmr]
     if missing:
         raise ValueError(f"profile {profile.name} has no {', '.join(missing)}, a runtime gas "
                          f"of recipe {recipe.path}")
-    # One wavenumber grid, the one the builder sorts on, even if it samples in two pieces.
-    recipe, _ = resolve_data(dataclasses.replace(recipe, kappa_split_cm1=None))
     (call,) = kappa_call_args(recipe)
     nu, lines = call["nu_grid"], call["lines"]
     use_mtckd = call["mtckd"] and "H2O" in lines

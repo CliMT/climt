@@ -4,6 +4,10 @@
   ``format`` names (a SOCRATES spectral file and its ``_k`` file, or a CORK
   table). ``DIR`` defaults to ``./spectral_build/<recipe file stem>/``;
   ``--bands`` builds a checking subset (SOCRATES).
+- ``optimize RECIPE.toml [--out DIR] [--jobs 4]``: choose the bands and
+  g-points of a longwave CORK table from the recipe's ``[optimize]`` section:
+  the front of error against run time, as a table, a figure and recipes for
+  ``build``. ``DIR`` defaults to ``./spectral_build/<recipe file stem>_front/``.
 - ``inspect FILE``: summarise a CORK table (``.nc``) or a SOCRATES spectral
   file (anything else).
 - ``compare A B [--fluxes ...]``: two files of the same type side by side;
@@ -45,6 +49,11 @@ def main(argv=None) -> int:
     pb.add_argument("recipe")
     pb.add_argument("--out", help="output directory (default ./spectral_build/<recipe stem>/)")
     pb.add_argument("--bands", help="comma-separated 1-based bands (a checking subset)")
+    po = sub.add_parser("optimize", help="choose the bands and g-points of a CORK table")
+    po.add_argument("recipe")
+    po.add_argument("--out", help="output directory (default ./spectral_build/<recipe stem>_front/)")
+    po.add_argument("--jobs", type=int, choices=range(1, 5), default=4,
+                    help="processes for the interval errors, at most 4 (default 4)")
     pi = sub.add_parser("inspect", help="summarise a CORK table (.nc) or SOCRATES file")
     pi.add_argument("file")
     pc = sub.add_parser("compare", help="compare two CORK tables or two SOCRATES files")
@@ -78,6 +87,16 @@ def main(argv=None) -> int:
             from .cork import build as cork_build
             path = cork_build.build(recipe, out)
             print(_inspect_cork(path))
+    elif args.cmd == "optimize":
+        from .cork.recipe import CorkRecipe
+        from .optimize import run
+        from .recipe import load
+        recipe = load(args.recipe)
+        if not isinstance(recipe, CorkRecipe):
+            ap.error("optimize is for CORK recipes")
+        out = args.out or default_out_dir(args.recipe) + "_front"
+        run.optimize(recipe, out, args.jobs)
+        print(f"wrote {os.path.join(out, 'front.md')}, front.csv, front.png and recipes/")
     elif args.cmd == "inspect":
         print(_inspect_cork(args.file) if _is_cork(args.file)
               else _inspect_socrates(args.file))

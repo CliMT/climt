@@ -1,0 +1,353 @@
+"""From a recipe with an ``[optimize]`` section to its fronts of layouts.
+
+``optimize`` reads the profiles, gets each column's line-by-line absorption and,
+for each set of amount axes, finds candidate edges, computes the error of every
+interval and searches: once with one g rule for all bands and once with g chosen
+per band. The held-out columns are only evaluated: edges, gases stored per band,
+layouts and the front itself come from the searched columns.
+
+Everything the search needs is one vector of scaled errors per interval
+(objective.py), which is linear in the flux errors. The flux errors go to
+``interval_table_<axis set>.npz`` and are freed, and so is the absorption
+before the search, whose own arrays are the largest.
+"""
+from __future__ import annotations
+
+import csv
+import dataclasses
+import json
+import time
+import warnings
+from contextlib import contextmanager
+from pathlib import Path
+
+import numpy as np
+
+from . import absorption
+from .absorption import load_absorption, resolve_recipe
+from .cells import candidate_edges
+from .cost import compute_cost, milliseconds, table_megabytes
+from .intervals import additive_gases, interval_errors
+from .objective import group_ratios, mean_ratio, scaled_errors
+from .profiles import gas_states, load_profile
+from .report import (Front, Point, Reference, axis_label, draw, held_out_warning, pick_spaced,
+                     recipe_grid, tidy_edges, write_csv, write_markdown, write_recipe)
+from .search import pareto, search_front
+from .settings import OptimizeSettings
+
+MAX_JOBS = 4        # processes; the memory of this many columns fits a laptop
+
+
+@contextmanager
+def _stage(text: str):
+    print(f"[optimize] {text} ...", flush=True)
+    start = time.perf_counter()
+    yield
+    print(f"[optimize] {text}: {time.perf_counter() - start:.1f} s", flush=True)
+
+
+# --- the reference scheme -------------------------------------------------------
+
+@dataclasses.dataclass
+class _Scheme:
+    label: str
+    flux: dict[str, np.ndarray]     # {profile name: net flux (state, interface)}
+
+
+def load_scheme(path, profiles, states) -> _Scheme:
+    """Another scheme's net fluxes, up minus down, W m-2, from an ``.npz`` with
+
+    - ``net_flux`` (column, state, interface), top of the atmosphere first, NaN
+      after the surface of a column shorter than the longest;
+    - ``profile``, the columns' names (profile file names without ``.npz``);
+    - ``state``, the gas states' names (profiles.gas_states);
+    - ``label``, the scheme's name for the report.
+
+    Columns and states are matched by name; more than needed may be there."""
+    with np.load(path) as f:
+        missing = [k for k in ("net_flux", "profile", "state", "label") if k not in f.files]
+        if missing:
+            raise ValueError(f"reference scheme {path} has no {', '.join(missing)}")
+        flux = np.asarray(f["net_flux"], dtype=float)
+        columns, labels = ([str(x) for x in np.atleast_1d(f[k])] for k in ("profile", "state"))
+        label = str(f["label"])
+    if flux.ndim != 3 or flux.shape[:2] != (len(columns), len(labels)):
+        raise ValueError(f"reference scheme {path}: net_flux has shape {flux.shape}, expected "
+                         f"({len(columns)} columns, {len(labels)} states, interfaces)")
+    names = [p.name for p in profiles]
+    for wanted, there, what in ((names, columns, "profile"), (states, labels, "state")):
+        for n in wanted:
+            if there.count(n) != 1:
+                raise ValueError(f"reference scheme {path} has {what} {n!r} "
+                                 f"{there.count(n)} times, expected once")
+            if wanted.count(n) != 1:
+                raise ValueError(f"two profiles are named {n!r}: a reference scheme is matched "
+                                 "by name, so rename one file")
+    out = {}
+    for p in profiles:
+        x, n = flux[columns.index(p.name)][[labels.index(s) for s in states]], p.p_int.size
+        if x.shape[1] < n or not np.isfinite(x[:, :n]).all() or not np.isnan(x[:, n:]).all():
+            raise ValueError(f"reference scheme {path}, profile {p.name!r}: every state needs "
+                             f"{n} finite fluxes, and NaN after them")
+        out[p.name] = x[:, :n]
+    return _Scheme(label, out)
+
+
+# --- one set of columns -----------------------------------------------------------
+
+@dataclasses.dataclass
+class _Scored:
+    """Scaled errors of a set of columns, (..., column, component)."""
+    v: np.ndarray                   # of every interval, (n, n + 1, quadrature, ...)
+    slices: dict[str, slice]
+    scheme: np.ndarray | None       # of the reference scheme
+
+
+def _score(table, profiles, settings, scheme) -> _Scored:
+    v, slices = scaled_errors(table.error, table.lbl, profiles, settings)
+    if scheme is None:
+        return _Scored(v, slices, None)
+    error = np.full(table.lbl.shape, np.nan)
+    for c, p in enumerate(profiles):
+        n = p.p_int.size
+        error[c, :, :n] = scheme.flux[p.name] - table.lbl[c, :, :n]
+    return _Scored(v, slices, scaled_errors(error, table.lbl, profiles, settings)[0])
+
+
+def _ratios(v, slices) -> tuple[dict[str, float], float]:
+    return ({g: float(r) for g, r in group_ratios(v, slices).items()},
+            float(mean_ratio(v, slices)))
+
+
+def _save(path, settings, axis_set, tables, profiles) -> None:
+    """The flux errors of every interval, each once, in single precision.
+    ``tables`` and ``profiles``: searched and held-out columns; a table is
+    (errors, the rest of its IntervalTable), or None."""
+    errors, first = tables[0]
+    names = [np.array([p.name for p in ps], dtype=str) for ps in profiles]
+    i, j = _upper(first.stored.shape[0])
+    arrays = {"error_search": errors, "lbl_search": first.lbl}
+    if tables[1] is not None:
+        arrays.update(error_held_out=tables[1][0], lbl_held_out=tables[1][1].lbl)
+    np.savez(path, edges_cm1=first.edges_cm1, first_cell=i, end_cell=j,
+             stored=first.stored[i, j], states=np.array(first.states),
+             separate_gases=np.array(additive_gases(settings, axis_set), dtype=str),
+             quadratures=json.dumps(settings.quadratures), profiles_search=names[0],
+             profiles_held_out=names[1], **arrays)
+
+
+def _upper(n: int):
+    i, j = np.triu_indices(n)
+    return i, j + 1
+
+
+@dataclasses.dataclass
+class _Axes:
+    """All the search and the report need for one set of amount axes."""
+    axis_set: tuple[str, ...]
+    edges: np.ndarray
+    stored: np.ndarray              # decided on the searched columns
+    searched: _Scored
+    held_out: _Scored | None
+
+
+def _intervals(recipe, settings, axis_set, columns, scheme, jobs, out_dir) -> _Axes:
+    """Candidate edges and every interval's errors. ``columns``: (profiles,
+    absorptions) of the searched and of the held-out columns."""
+    label = f"axes {axis_label(axis_set)}"
+    edges = settings.candidate_edges_cm1
+    if edges is None:
+        with _stage(f"{label}: candidate edges from the searched columns"):
+            edges = candidate_edges(*columns[0], settings, axis_set,
+                                    (recipe.band_edges[0], recipe.band_edges[-1]))
+    upper = _upper(len(edges) - 1)
+    stored, scored, tables = None, [], []
+    for (profiles, absorptions), what in zip(columns, ("searched", "held-out")):
+        if not profiles:
+            scored.append(None)
+            tables.append(None)
+            continue
+        with _stage(f"{label}: interval errors, {len(edges) - 1} cells, {len(profiles)} {what} "
+                    "columns"):
+            table = interval_errors(profiles, absorptions, settings, axis_set, edges, jobs,
+                                    stored=stored)
+            stored = table.stored
+            scored.append(_score(table, profiles, settings, scheme))
+            compact = table.error[upper].astype(np.float32)
+            table.error = None          # the largest array here
+            tables.append((compact, table))
+    _save(out_dir / f"interval_table_{_file_label(axis_set)}.npz", settings, axis_set, tables,
+          [c[0] for c in columns])
+    return _Axes(axis_set, edges, stored, *scored)
+
+
+# --- search and evaluation ----------------------------------------------------------
+
+def _objective(scored: _Scored, layout, weight: float) -> float:
+    """What the search minimises (search.py)."""
+    bands = np.array([scored.v[b] for b in layout])
+    return float(mean_ratio(bands.sum(0), scored.slices)
+                 + weight * mean_ratio(bands, scored.slices).sum())
+
+
+def _search(axes: _Axes, settings, per_band_g: bool) -> tuple[list, float]:
+    """The best layout at every total number of g-points, and the largest
+    relative change of its objective at half the beam width."""
+    half = dataclasses.replace(settings, beam_width=max(1, settings.beam_width // 2))
+    best = []
+    for s in (half, settings):
+        found = search_front(axes.searched.v, axes.searched.slices, s, per_band_g, axes.edges)
+        best.append({total: layouts[0] for total, layouts in found.items()})
+    change = 0.0
+    for total, layout in best[1].items():
+        a, b = (_objective(axes.searched, x, settings.cancellation_weight)
+                for x in (best[0][total], layout))
+        if a != b:
+            change = max(change, abs(a - b) / b if b else np.inf)
+    return list(best[1].values()), change
+
+
+def _point(recipe, settings, axes: _Axes, layout) -> Point:
+    gpoints = [n for n, _ in settings.quadratures]
+    gases = additive_gases(settings, axes.axis_set)
+
+    def total(scored):
+        return sum(scored.v[b] for b in layout)
+
+    searched, held_out = axes.searched, axes.held_out
+    judged = held_out or searched
+    held = (None, None) if held_out is None else _ratios(total(held_out), held_out.slices)
+    ratios, error = _ratios(total(searched), searched.slices)
+    edges = [axes.edges[layout[0][0]], *(axes.edges[j] for _, j, _ in layout)]
+    return Point(
+        layout=layout, gpoints=sum(gpoints[q] for *_, q in layout),
+        cost=compute_cost(layout, gpoints, axes.stored),
+        ms_python=milliseconds(layout, gpoints, axes.stored, "python"),
+        ms_numba=milliseconds(layout, gpoints, axes.stored, "numba"),
+        megabytes=table_megabytes(recipe, layout, gpoints, axes.stored, axes.axis_set),
+        edges_cm1=tidy_edges(edges, recipe_grid(recipe)),
+        quadratures=[settings.quadratures[q] for *_, q in layout],
+        stored=[tuple(g for g, s in zip(gases, axes.stored[i, j]) if s) for i, j, _ in layout],
+        searched=ratios, error_searched=error, held_out=held[0], error_held_out=held[1],
+        from_reference=(None if judged.scheme is None else
+                        float(mean_ratio(total(judged) - judged.scheme, judged.slices))))
+
+
+def _front(recipe, settings, axes: _Axes, per_band_g: bool) -> Front:
+    layouts, change = _search(axes, settings, per_band_g)
+    gpoints = [n for n, _ in settings.quadratures]
+    found = [(compute_cost(x, gpoints, axes.stored),
+              float(mean_ratio(sum(axes.searched.v[b] for b in x), axes.searched.slices)))
+             for x in layouts]
+    return Front(axes.axis_set, per_band_g,
+                 [_point(recipe, settings, axes, layouts[k]) for k in pareto(found)], change)
+
+
+def _reference(scheme, axes: _Axes) -> Reference:
+    held = (None, None) if axes.held_out is None else _ratios(axes.held_out.scheme,
+                                                              axes.held_out.slices)
+    return Reference(scheme.label, *_ratios(axes.searched.scheme, axes.searched.slices), *held)
+
+
+# --- recipes ------------------------------------------------------------------------
+
+def _file_label(axis_set) -> str:
+    return "_".join(axis_set) or "none"
+
+
+def _remove_old_recipes(out_dir: Path) -> None:
+    """Delete the recipes that the last run's front.csv lists, and nothing else."""
+    old = out_dir / "front.csv"
+    if old.exists():
+        with open(old, newline="", encoding="utf-8") as f:
+            for row in csv.DictReader(f):
+                name = Path(row.get("recipe path") or "").name
+                if name:
+                    (out_dir / "recipes" / name).unlink(missing_ok=True)
+
+
+def _write_recipes(recipe, front: Front, axes: _Axes, out_dir: Path) -> None:
+    """Recipes along a front with one g for all bands, where the format allows."""
+    for k in pick_spaced([p.cost for p in front.points]):
+        p = front.points[k]
+        name = f"recipes/{recipe.name}_{_file_label(axes.axis_set)}_{p.cost:.2f}.toml"
+        try:
+            write_recipe(recipe, p.layout, axes.edges, p.quadratures[0], axes.axis_set,
+                         axes.stored, out_dir / name)
+        except NotImplementedError as e:
+            front.not_written = f"recipes not written: {e}."
+        else:
+            p.recipe = name
+
+
+# --- all of it ------------------------------------------------------------------------
+
+def _check_grids(recipe, settings) -> None:
+    for axis_set in settings.axis_sets:
+        for gas in axis_set:
+            if getattr(recipe, f"{gas.lower()}_vmr_grid") is None:
+                raise ValueError(
+                    f"recipe {recipe.path}: the amount axes {axis_label(axis_set)} need "
+                    f"cork.{gas.lower()}_vmr_grid; give it, or leave the set out of "
+                    "optimize.axis_sets")
+
+
+def optimize(recipe, out_dir, jobs: int = MAX_JOBS) -> list[Front]:
+    """Find the fronts of ``recipe`` (a ``CorkRecipe`` with ``[optimize]``) and
+    write ``front.csv``, ``front.md``, ``front.png``, one interval table per axis
+    set and the recipes to ``out_dir``. ``jobs`` processes compute the interval
+    errors."""
+    if not 1 <= jobs <= MAX_JOBS:
+        raise ValueError(f"jobs must be 1 to {MAX_JOBS}, got {jobs}")
+    settings = OptimizeSettings.from_recipe(recipe)
+    _check_grids(recipe, settings)
+    states = list(gas_states(settings))
+    groups = [[load_profile(p, settings.runtime_gases) for p in paths]
+              for paths in (settings.profiles_search, settings.profiles_held_out)]
+    everything = [p for ps in groups for p in ps]
+    scheme = (None if settings.reference_scheme is None
+              else load_scheme(settings.reference_scheme, everything, states))
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    print(f"[optimize] {recipe.name}: {len(groups[0])} searched and {len(groups[1])} held-out "
+          f"columns; states {', '.join(states)}; axis sets "
+          + "; ".join(axis_label(a) for a in settings.axis_sets), flush=True)
+
+    resolved, done, columns = resolve_recipe(recipe), 0, []
+    for profiles in groups:
+        absorptions = []
+        for p in profiles:
+            done += 1
+            with _stage(f"absorption {done}/{len(everything)}, {p.name}"):
+                absorptions.append(load_absorption(resolved, p, absorption.CACHE_DIR))
+        columns.append((profiles, absorptions))
+    all_axes = [_intervals(recipe, settings, a, columns, scheme, jobs, out_dir)
+                for a in settings.axis_sets]
+    del columns, absorptions
+
+    _remove_old_recipes(out_dir)
+    (out_dir / "recipes").mkdir(exist_ok=True)
+    fronts, messages = [], []
+    for axes in all_axes:
+        for per_band_g in (False, True):
+            kind = "g per band" if per_band_g else "one g"
+            with _stage(f"axes {axis_label(axes.axis_set)}: search, {kind}, at half and full "
+                        "beam width"):
+                front = _front(recipe, settings, axes, per_band_g)
+            fronts.append(front)
+            message = held_out_warning(front)
+            if message:
+                warnings.warn(message, stacklevel=2)
+                messages.append(message)
+            if not per_band_g:
+                _write_recipes(recipe, front, axes, out_dir)
+                if front.not_written:
+                    messages.append(f"Axes {axis_label(axes.axis_set)}, one g for all bands: "
+                                    + front.not_written)
+
+    reference = None if scheme is None else _reference(scheme, all_axes[0])
+    write_csv(fronts, out_dir / "front.csv")
+    write_markdown(fronts, reference, settings, recipe.name,
+                   [[p.name for p in ps] for ps in groups], messages, out_dir / "front.md")
+    draw(fronts, reference, out_dir / "front.png")
+    return fronts

@@ -73,6 +73,43 @@ python -m scripts.spectral inspect FILE
 python -m scripts.spectral compare A B
 ```
 
+### Choose the bands and g-points
+
+A longwave CORK recipe can leave the choice of bands and g-points to a search.
+Add an `[optimize]` section with some columns to search on, and others to judge
+the result on:
+
+```toml
+[optimize]
+profiles_search = ["warm.npz", "cold.npz"]
+profiles_held_out = ["moist.npz"]
+```
+
+A profile file is one column of a climt state. Write it with `save_profile`
+from `scripts.spectral.optimize.profiles`:
+
+```python
+save_profile("warm.npz", state, gravity=9.8, heat_capacity=1004.0)
+```
+
+Then run:
+
+```bash
+python -m scripts.spectral optimize RECIPE.toml [--out DIR] [--jobs 4]
+```
+
+The output goes to `./spectral_build/<recipe stem>_front/` unless you give
+`--out`. Start with `front.md`. It lists the layouts that no other found beats
+in both error and run time, with their size. The error is in units of a
+tolerance, so 1 is as large as the tolerance. `front.png` shows the same as a
+figure, and `recipes/` has layouts that `build` accepts. If the error on the
+held-out columns is much larger than on the searched ones, add more search
+profiles.
+
+The search covers the bands and g-points only. The temperature, pressure and
+gas-amount grids stay as the recipe has them. All settings are listed in
+`scripts/spectral/optimize/settings.py`, and the README has the file formats.
+
 ### Line data in a recipe
 
 Each absorbing gas has a `[lines.GAS]` table:

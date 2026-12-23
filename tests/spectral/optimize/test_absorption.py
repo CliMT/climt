@@ -1,16 +1,15 @@
 """Per-gas absorption on a column (optimize/absorption.py). Line lists and the
 MT_CKD coefficients are synthetic: no network, no shared cache."""
 import dataclasses
-import os
 
 import numpy as np
 import pytest
 
 from scripts.spectral.cork.build import add_cia, kappa_call_args, nu_grid, resolve_data
-from scripts.spectral.data import continua, lbl, mtckd
+from scripts.spectral.data import lbl, mtckd
 from scripts.spectral.data.kappa import kappa_grid
 from scripts.spectral.optimize import absorption
-from scripts.spectral.optimize.absorption import load_absorption
+from scripts.spectral.optimize.absorption import resolve_recipe
 from scripts.spectral.optimize.profiles import Profile
 
 from ..conftest import SyntheticFetch
@@ -48,25 +47,13 @@ vmr = [0.7, 0.8]
 
 
 @pytest.fixture(autouse=True)
-def synthetic_data(tmp_path, monkeypatch):
-    """Synthetic lines for every molecule but O2 (7), which has none, and
-    MT_CKD coefficients of a realistic size."""
-    hapi = pytest.importorskip("hapi")
-    monkeypatch.setenv("CLIMT_HITRAN_DIR", str(tmp_path / "hitran_cache"))
-    fetch = SyntheticFetch()
+def synthetic_data(synthetic_absorption):
+    pass
 
-    def fetch_by_ids(table, ids, numin, numax, **kw):
-        if hapi.ISO[(7, 1)][0] in ids:
-            open(os.path.join(hapi.VARIABLES["BACKEND_DATABASE_NAME"], table + ".data"),
-                 "w").close()
-        else:
-            fetch(table, ids, numin, numax)
-    monkeypatch.setattr(hapi, "fetch_by_ids", fetch_by_ids)
-    monkeypatch.setattr(mtckd, "mtckd_path", lambda offline=None: tmp_path / "unused.nc")
-    monkeypatch.setattr(continua, "mtckd_self_k",
-                        lambda nu, T, **kw: 0.5 * (300.0 / T) ** 4 * (700.0 / np.asarray(nu)))
-    monkeypatch.setattr(continua, "mtckd_foreign_k",
-                        lambda nu, p, T, **kw: 1e-8 * p / T * np.asarray(nu))
+
+def load_absorption(recipe, profile, cache_dir):
+    """As the command does, but finding the line files again for every column."""
+    return absorption.load_absorption(resolve_recipe(recipe), profile, cache_dir)
 
 
 @pytest.fixture
@@ -248,6 +235,25 @@ def test_another_hapi_version_is_recomputed(tmp_path, recipe3, profile3, count, 
     monkeypatch.setattr(hapi, "HAPI_VERSION", "0.0")
     load_absorption(recipe3, profile3, tmp_path / "cache")
     assert count() == 2
+
+
+def test_the_line_files_are_found_once(tmp_path, recipe3, profile3, capsys, monkeypatch):
+    resolved = resolve_recipe(recipe3)
+    assert capsys.readouterr().out.count("cite:") == 1
+    monkeypatch.setattr(absorption, "resolve_data", lambda r: pytest.fail("looked up again"))
+    for name in ("a", "b"):
+        absorption.load_absorption(resolved, dataclasses.replace(profile3, name=name),
+                                   tmp_path / "cache")
+    assert "cite:" not in capsys.readouterr().out
+
+
+def test_a_recipe_with_no_line_files_pinned_is_an_error(tmp_path, recipe3, profile3):
+    """Its cache key would not say which lines were used."""
+    with pytest.raises(ValueError, match="resolve_recipe"):
+        absorption.load_absorption(recipe3, profile3, tmp_path / "cache")
+    in_pieces = dataclasses.replace(resolve_recipe(recipe3), kappa_split_cm1=650.0)
+    with pytest.raises(ValueError, match="resolve_recipe"):
+        absorption.load_absorption(in_pieces, profile3, tmp_path / "cache")
 
 
 def test_interrupted_write_leaves_no_cache_file(tmp_path, recipe3, profile3, monkeypatch):

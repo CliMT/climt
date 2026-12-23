@@ -26,6 +26,7 @@ Run from the repository root, with it on `PYTHONPATH`:
 
 ```bash
 python -m scripts.spectral build RECIPE.toml [--out DIR] [--bands 1,2]
+python -m scripts.spectral optimize RECIPE.toml [--out DIR] [--jobs 4]
 python -m scripts.spectral inspect FILE
 python -m scripts.spectral compare A B [--fluxes --r-gas 287.05 --gas co2=6.07e-4 --overlap k_eqv_scl]
 ```
@@ -33,6 +34,8 @@ python -m scripts.spectral compare A B [--fluxes --r-gas 287.05 --gas co2=6.07e-
 - `build` writes into `DIR`, by default `./spectral_build/<recipe file stem>/`.
   `--bands` builds only those bands, as a check (SOCRATES only; see
   `socrates/README.md`).
+- `optimize` chooses the bands and g-points of a longwave CORK table (see
+  "Choosing bands and g-points" below).
 - `inspect` and `compare` treat a `.nc` file as a CORK table and anything
   else as a SOCRATES spectral file. `compare` needs two files of the same
   type. `--fluxes`, `--r-gas`, `--gas` and `--overlap` are for SOCRATES files.
@@ -140,11 +143,58 @@ their sha256, and the citations. A CORK recipe reads these sections:
 | `source_attr` | the table's netCDF `source` (default `spectral:<recipe stem>`) |
 | `kappa_range_cm1`, `kappa_dtype`, `kappa_split_cm1` | sample κ over a wider range, hold it as float32, sample it in two pieces (how Phase 3 built its tables) |
 
-A CORK recipe may also have an `[optimize]` section, the settings for choosing
-bands and g-points (`optimize/settings.py`). `build` ignores it. With it, the
-recipe may have `[lines.<GAS>]` tables for gases that are not absorbers of the
-table yet; `build` refuses such a recipe.
+A CORK recipe may also have an `[optimize]` section, for `optimize` (below).
+`build` ignores it. With it, the recipe may have `[lines.<GAS>]` tables for
+gases that are not absorbers of the table yet; `build` refuses such a recipe.
 
 `[rayleigh]`, and the SOCRATES-only line keys (`source_by_band`,
 `self_broadening_fractions`, `bands`), are refused. The full list, with its
 checks, is in `cork/recipe.py`.
+
+## Choosing bands and g-points
+
+`optimize` looks for the layouts (band edges and g-points) that give the least
+error against line-by-line at each run time. Bands exchange no radiation, so a
+layout's flux error is the sum of its bands' errors. The command computes the
+error of every band that a set of candidate edges allows, once, and then
+searches the sums.
+
+```toml
+[optimize]
+profiles_search = ["warm.npz", "cold.npz"]   # columns the search sees
+profiles_held_out = ["moist.npz"]            # columns it is only judged on
+reference_scheme = "other.npz"               # optional: another scheme, for comparison
+```
+
+All keys and their defaults are in `optimize/settings.py`. The gases to
+optimize for are those with a `[lines.<GAS>]` table that are not in
+`cork.composition`. Each set of amount axes the table format has (none, H2O,
+H2O and CO2) gets its own front; the other gases are then stored apart. A set
+needs the recipe's grid for each of its axes. H2O needs an axis when the recipe
+includes its MT_CKD continuum.
+
+- A **profile** is one column of a climt state, written by
+  `optimize.profiles.save_profile`.
+- A **reference scheme** is an `.npz` with `net_flux` (column, state,
+  interface), up minus down in W m⁻², top of the atmosphere first and NaN after
+  the surface of a column shorter than the longest; `profile`, the profile file
+  names without `.npz`; `state`, the gas states as the command prints them; and
+  `label`. Columns and states are matched by name. It is scored like a layout
+  and has no part in the search.
+
+`DIR` (default `./spectral_build/<recipe file stem>_front/`) then holds:
+
+| file | content |
+|---|---|
+| `front.md` | what the error means, the fronts, convergence, warnings |
+| `front.csv` | every layout: cost, size, errors, edges, g per band, separate gases |
+| `front.png` | error against cost |
+| `recipes/*.toml` | up to 12 layouts per axis set, ready for `build` |
+| `interval_table_<axes>.npz` | the flux error of every candidate band |
+
+Recipes are written for layouts with one g for all bands. A layout that stores
+a gas apart from the axes gets none yet, because the table format cannot hold
+it. The line-by-line absorption of each column is cached in
+`spectral_build/optimize_cache/`, so only the first run takes long: about 7 s
+per gas and column of 30 layers, at 0.1 cm⁻¹ over 10–3250 cm⁻¹. The search with
+g per band needs about 5 GB at the default beam width.
