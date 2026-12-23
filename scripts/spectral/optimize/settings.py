@@ -30,7 +30,8 @@ The runtime gases are those with a ``[lines.GAS]`` table that are not in
 ``cork.composition``, also those the recipe has in ``cork.minor_gases``. Those
 that are not axes are mixed in, and written, in the order of their tables. CORK
 takes only some gases apart from the axes, and only beside an H2O axis: a layout
-that needs more is scored but gets no recipe (recipes.py). Relative paths resolve against the recipe's directory.
+that needs more is scored but gets no recipe (recipes.py). Relative paths
+resolve against the recipe's directory.
 """
 from __future__ import annotations
 

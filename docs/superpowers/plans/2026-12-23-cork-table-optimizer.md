@@ -106,12 +106,14 @@ Measured with `CorkLongwaveRadiation` on 30 levels, 10 table shapes from 10 to 1
 
 Each additive gas in a band of g g-points adds (one and three gases, 10 and 20 bands, 2 to 8 g; `scripts/experiments/spectral/optimizer_gas_cost.py`, tables with and without the gases timed in turn, smallest of 100 to 200 repeats on a shared machine):
 
-| Path | ms per gas and band | Error, whole call | Error, gases alone |
+| Path | ms per gas and band | Error, gases alone | Error of the whole formula: 0, 1, 3 gases |
 |---|---|---|---|
-| Python path, 1 column | 0.0138 g | 2 % | 38 % (of 0.4 to 6.5 ms) |
-| numba, 128 columns, 1 thread | 0.121 g + 0.0167 g² | 4 % | 8 % |
+| Python path, 1 column | 0.0138 g | 38 % (of 0.4 to 6.5 ms) | 4.7, 5.3, 5.1 % |
+| numba, 128 columns, 1 thread | 0.121 g + 0.0167 g² | 8 % (of 3 to 123 ms) | 4.6, 4.6, 6.3 % |
 
-With numba a constant per g-point misses the call by 15 %.
+The last column is `cost.milliseconds` (both tables' terms together) against the measured calls of this second set, largest error; `optimizer_gas_cost.py --log` prints it from a saved output. The 2 % and 1 % of the first table hold only for the tables that fit was made on.
+
+With numba a constant per g-point misses the gases' own time by up to 30 %, which is 15 % of the call.
 
 Grid size does not change run time (an 8 times smaller grid: within 1 %). In a single column under numba, fixed overhead dominates, and layout hardly matters.
 

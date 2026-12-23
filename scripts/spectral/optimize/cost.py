@@ -42,11 +42,15 @@ def compute_cost(layout: Layout, gpoints, stored) -> float:
 
 def milliseconds(layout: Layout, gpoints, stored, path: str) -> float:
     """Predicted ms per call. ``path``: "python" is one column, "numba" is one
-    call of 128 columns on one thread. Fitted over tables of 10 to 136 g-points
-    without additive gases (python within 2 %, numba within 1 %). The additive
-    gases were fitted to one and three gases in 10 and 20 bands of 2 to 8
-    g-points: the time of a call is within 2 % (python) and 4 % (numba), that of
-    the gases alone within 38 % (0.4 to 6.5 ms) and 8 % (3 to 123 ms)."""
+    call of 128 columns on one thread.
+
+    The terms without additive gases were fitted to tables of 10 to 136 g-points,
+    and are within 2 % (python) and 1 % (numba) of those tables' times. The gas
+    terms were fitted later, to one and three gases in 10 and 20 bands of 2 to 8
+    g-points. Against the times of those calls, this function is wrong by at most
+    4.7, 5.3 and 5.1 % (python) and 4.6, 4.6 and 6.3 % (numba) with 0, 1 and 3
+    gases. The gas terms alone are within 38 % (python, 0.4 to 6.5 ms) and 8 %
+    (numba, 3 to 123 ms) of the gases' own time."""
     if path not in MILLISECONDS:
         raise ValueError(f"path must be one of {', '.join(MILLISECONDS)}, got {path!r}")
     fixed, band, gpoint, gas, gas_squared = MILLISECONDS[path]
