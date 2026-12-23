@@ -93,6 +93,29 @@ def load_scheme(path, profiles, states) -> _Scheme:
     return _Scheme(label, out)
 
 
+def check_orientation(scheme, profiles, lbl, path) -> None:
+    """Raise if the scheme's fluxes look reversed in the vertical or negated:
+    either change brings them closer to line-by-line (RMS over all columns,
+    states and interfaces) than they are as given. ``lbl`` is the line-by-line
+    net flux of ``profiles``, (column, state, interface)."""
+    pairs = [(scheme.flux[p.name], lbl[c, :, :p.p_int.size]) for c, p in enumerate(profiles)]
+
+    def rms(change):
+        return np.sqrt(np.mean(np.concatenate([(change(f) - x).ravel() for f, x in pairs]) ** 2))
+
+    reverse = "is reversed in the vertical"
+    negate = "has the opposite sign"
+    changes = {reverse: lambda f: f[:, ::-1], negate: lambda f: -f,
+               f"{reverse} and {negate}": lambda f: -f[:, ::-1]}
+    off = {name: rms(change) for name, change in changes.items()}
+    best, given = min(off, key=off.get), rms(lambda f: f)
+    if off[best] < given:
+        raise ValueError(
+            f"reference scheme {path}: net_flux probably {best}. It must be up minus down, top "
+            f"of the atmosphere first. RMS difference from line-by-line: {given:.3g} W m-2 as "
+            f"given, {off[best]:.3g} with that mistake undone.")
+
+
 # --- one set of columns -----------------------------------------------------------
 
 @dataclasses.dataclass
@@ -176,6 +199,10 @@ def _intervals(recipe, settings, axis_set, columns, scheme, jobs, out_dir) -> _A
             compact = table.error[upper].astype(np.float32)
             table.error = None          # the largest array here
             tables.append((compact, table))
+    if scheme is not None:
+        for (profiles, _), t in zip(columns, tables):
+            if t:
+                check_orientation(scheme, profiles, t[1].lbl, settings.reference_scheme)
     _save(out_dir / f"interval_table_{_file_label(axis_set)}.npz", settings, axis_set, tables,
           [c[0] for c in columns])
     return _Axes(axis_set, edges, stored, *scored)
@@ -325,9 +352,7 @@ def optimize(recipe, out_dir, jobs: int = MAX_JOBS) -> list[Front]:
                 for a in settings.axis_sets]
     del columns, absorptions
 
-    _remove_old_recipes(out_dir)
-    (out_dir / "recipes").mkdir(exist_ok=True)
-    fronts, messages = [], []
+    fronts, messages, searched = [], [], []
     for axes in all_axes:
         for per_band_g in (False, True):
             kind = "g per band" if per_band_g else "one g"
@@ -335,17 +360,23 @@ def optimize(recipe, out_dir, jobs: int = MAX_JOBS) -> list[Front]:
                         "beam width"):
                 front = _front(recipe, settings, axes, per_band_g)
             fronts.append(front)
+            searched.append((front, axes))
             message = held_out_warning(front)
             if message:
                 warnings.warn(message, stacklevel=2)
                 messages.append(message)
-            if not per_band_g:
-                _write_recipes(recipe, front, axes, out_dir)
-                if front.not_written:
-                    messages.append(f"Axes {axis_label(axes.axis_set)}, one g for all bands: "
-                                    + front.not_written)
-
     reference = None if scheme is None else _reference(scheme, all_axes[0])
+
+    # The recipes and front.csv, which lists them, are replaced together and only
+    # now: a run that fails leaves those of the last one.
+    _remove_old_recipes(out_dir)
+    (out_dir / "recipes").mkdir(exist_ok=True)
+    for front, axes in searched:
+        if not front.per_band_g:
+            _write_recipes(recipe, front, axes, out_dir)
+            if front.not_written:
+                messages.append(f"Axes {axis_label(axes.axis_set)}, one g for all bands: "
+                                + front.not_written)
     write_csv(fronts, out_dir / "front.csv")
     write_markdown(fronts, reference, settings, recipe.name,
                    [[p.name for p in ps] for ps in groups], messages, out_dir / "front.md")

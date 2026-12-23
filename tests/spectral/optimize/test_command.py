@@ -224,6 +224,59 @@ def test_reference_scheme_that_does_not_cover_the_columns_is_an_error(here, monk
         go(here, THREE + line + HELD_OUT, "no")
 
 
+def upside_down(flux):
+    """Surface first: each column's own interfaces reversed, the NaN stay last."""
+    out = flux.copy()
+    for index in np.ndindex(flux.shape[:-1]):
+        n = np.isfinite(flux[index]).sum()
+        out[index][:n] = flux[index][:n][::-1]
+    return out
+
+
+@pytest.mark.parametrize("change, match", [
+    (upside_down, "reversed in the vertical"),
+    (lambda f: -f, "opposite sign"),
+    (lambda f: -upside_down(f), "reversed in the vertical and has the opposite sign")])
+def test_a_reference_scheme_the_wrong_way_round_is_an_error(here, monkeypatch, change, match):
+    go(here, THREE + HELD_OUT)
+    line = scheme(here, change)
+    monkeypatch.setattr(run, "search_front", lambda *a: pytest.fail("checked too late"))
+    with pytest.raises(ValueError, match=match):
+        go(here, THREE + line + HELD_OUT, "no")
+
+
+def test_a_reference_scheme_with_a_large_error_is_accepted(here):
+    """20 W m-2 too much upward at the top, falling smoothly to none at the surface."""
+    go(here, THREE + HELD_OUT)
+    line = scheme(here, lambda f: f + 20.0 * np.cos(0.5 * np.pi * np.arange(8) / 7.0) ** 2)
+    go(here, THREE + line + HELD_OUT, "wrong")
+    assert "other scheme" in (here / "wrong" / "front.md").read_text()
+
+
+def test_a_run_that_fails_keeps_the_previous_front(here, monkeypatch):
+    go(here, TWO)
+    d = here / "front"
+
+    def outputs():
+        paths = [d / "front.csv", d / "front.md", *sorted((d / "recipes").iterdir())]
+        return {p.name: p.read_bytes() for p in paths}
+
+    before = outputs()
+    assert len(before) > 2
+    calls, real = [], run.search_front
+
+    def fails_after_the_first_front(*args):
+        calls.append(1)
+        if len(calls) > 2:          # a front is two searches
+            raise RuntimeError("the run died")
+        return real(*args)
+
+    monkeypatch.setattr(run, "search_front", fails_after_the_first_front)
+    with pytest.raises(RuntimeError, match="died"):
+        go(here, TWO.replace("n_cells = 6", "n_cells = 2"))
+    assert outputs() == before
+
+
 def test_reference_scheme_missing_a_state_is_an_error(here):
     go(here, THREE + HELD_OUT)
     line = scheme(here)
