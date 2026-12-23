@@ -14,7 +14,10 @@ from scripts.spectral.optimize.cells import candidate_edges
 from scripts.spectral.optimize.intervals import cell_slices, interval_errors
 from scripts.spectral.optimize.objective import mean_ratio, scaled_errors
 from scripts.spectral.optimize.profiles import Profile
-from scripts.spectral.optimize.settings import DEFAULT_TOLERANCES, OptimizeSettings
+from scripts.spectral.optimize.settings import (DEFAULT_TOLERANCES, Cloud, CloudLayer,
+                                                OptimizeSettings)
+
+from .conftest import write_spectrum
 
 P_INT = np.array([0.0, 1e4, 3e4, 6e4, 1e5])
 
@@ -66,6 +69,18 @@ def test_edges_fall_on_planted_boundaries():
     assert edges.size == 7 and edges[0] == 100.0 and edges[-1] == 1000.0
     assert np.all(np.diff(edges) > 0)
     assert {200.0, 450.0, 700.0} <= set(edges)
+
+
+def test_edges_fall_where_a_cloud_changes(tmp_path):
+    """The gas is grey everywhere, so only the cloud has anything to say."""
+    p = profile()
+    a = grey(p, NU, [], [0.5])
+    drops = write_spectrum(tmp_path / "s.npz", [1.0, 699.9, 700.0, 2000.0], [20.0, 20.0, 200.0, 200.0])
+    s = dataclasses.replace(settings(3), clouds=(
+        Cloud("low", (CloudLayer(drops, 6e4, 1e5, 0.02),)),))
+    ps, abs_ = [p, profile("b", warmer=5.0)], [a, grey(profile("b", warmer=5.0), NU, [], [0.5])]
+    assert 700.0 in candidate_edges(ps, abs_, s, ("H2O",), (100.0, 1000.0))
+    assert 700.0 not in candidate_edges(ps, abs_, settings(3), ("H2O",), (100.0, 1000.0))
 
 
 def test_fixed_edges_survive():

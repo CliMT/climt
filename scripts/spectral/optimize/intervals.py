@@ -34,8 +34,11 @@ not offer additive H2O with its continuum.
 
 An additive gas is stored in an interval if removing it changes the
 line-by-line net flux of that interval by more than ``drop_gas_below_W_m2`` at
-some interface of some column and state. Each gas is judged alone, with all the
-others present.
+some interface of some column and gas state. Each gas is judged alone, with all
+the others present, and without clouds.
+
+After the gas states come the clouds (clouds.py), one state each: the base
+state's gases, already sorted and mixed, plus the cloud's optical depth.
 """
 from __future__ import annotations
 
@@ -51,7 +54,8 @@ from climt._components.cork.optics.minor_gases import add_minor_gases
 from ..cork.k_distribution import g_quadrature, k_at_nodes
 from ..cork.planck_fraction import planck_flux
 from . import MAX_JOBS
-from .profiles import gas_states
+from .clouds import BandAbsorption, band_absorption, cloud_paths
+from .profiles import gas_states, state_names
 
 Layout = tuple[tuple[int, int, int], ...]       # (first cell, end cell, quadrature) of each band
 
@@ -69,7 +73,7 @@ class IntervalTable:
     error: np.ndarray       # W m-2, (n, n + 1, quadrature, column, state, interface); NaN if j <= i
     lbl: np.ndarray         # line-by-line net flux, W m-2, (column, state, interface); NaN as above
     stored: np.ndarray      # (n, n + 1, additive gas): is the gas in the band's k?
-    states: list[str]       # labels of profiles.gas_states
+    states: list[str]       # profiles.state_names
 
 
 @dataclass
@@ -78,7 +82,8 @@ class _Reference:
     source: np.ndarray      # pi B of each layer, W m-2, (layer, cell)
     surface: np.ndarray     # pi B of the surface, W m-2, (cell,)
     lbl: np.ndarray         # net flux, W m-2, (state, interface, cell)
-    without: np.ndarray     # the same with one gas removed, (additive gas, state, interface, cell)
+    without: np.ndarray     # the gas states with one gas removed, (additive gas, state, interface, cell)
+    clouds: np.ndarray      # condensate, kg m-2, (cloud, spectrum, layer)
 
 
 @dataclass
@@ -87,13 +92,14 @@ class Column:
     reference: _Reference
     air_mass: np.ndarray                    # kg m-2, (layer,)
     cells: list[np.ndarray]                 # sorted absorption of each cell, (part, layer, rank)
-    main: list[int]                         # the part that is each state's main sum
-    additive: list[list[tuple[int, float]]]     # per state and gas: (part, multiplier)
-    continuum: list[np.ndarray | None]      # per state: decoupled continuum, sum over (layer, cell)
+    main: list[int]                         # the part that is each gas state's main sum
+    additive: list[list[tuple[int, float]]]     # per gas state and gas: (part, multiplier)
+    continuum: list[np.ndarray | None]      # per gas state: decoupled continuum, sum over (layer, cell)
     continuum_gas: int | None               # additive gas the decoupled continuum belongs to
     width: np.ndarray                       # wavenumbers in each cell
     nodes: np.ndarray                       # g-points of all quadratures in a row
     rules: list[tuple[slice, np.ndarray]]   # per quadrature: its nodes, their weights
+    cloud_k: BandAbsorption                 # band-mean absorption of the clouds' spectra
 
 
 def additive_gases(settings, axis_set) -> tuple[str, ...]:
@@ -146,30 +152,38 @@ class _Continuum:
         return self.seen[m]
 
 
-def _reference(profile, absorption, settings, axis_set, starts, removals=True) -> _Reference:
+def _reference(profile, absorption, settings, axis_set, starts, spectra, removals=True) -> _Reference:
     nu = absorption.nu
     dnu = (nu[-1] - nu[0]) / max(nu.size - 1, 1)
     source = planck_flux(nu, profile.T_mid[:, None]) * dnu
     surface = planck_flux(nu, profile.T_surface) * dnu
     continuum = _Continuum(absorption)
 
-    def flux(multipliers):
+    def gas_tau(multipliers):
         k = absorption.lines(multipliers)
         if continuum.present:
             k += continuum(multipliers)
-        return _cell_sums(net_flux(k * absorption.air_mass[:, None], source, surface), starts)
+        return k * absorption.air_mass[:, None]
+
+    def flux(tau):
+        return _cell_sums(net_flux(tau, source, surface), starts)
 
     states = list(gas_states(settings).values())
-    lbl = np.array([flux(m) for m in states])
+    lbl = [flux(gas_tau(m)) for m in states]
+    clouds = cloud_paths(profile, settings)
+    if len(clouds):
+        base, k = gas_tau(states[0]), np.array([s.at(nu) for s in spectra])
+        lbl += [flux(base + path.T @ k) for path in clouds]
     gases = additive_gases(settings, axis_set) if removals else ()
-    without = np.empty((len(gases),) + lbl.shape)
+    without = np.empty((len(gases), len(states)) + lbl[0].shape)
     for a, g in enumerate(gases):
         for s, m in enumerate(states):
-            without[a, s] = lbl[s] if m.get(g) == 0 else flux({**m, g: 0.0})
-    return _Reference(_cell_sums(source, starts), _cell_sums(surface, starts), lbl, without)
+            without[a, s] = lbl[s] if m.get(g) == 0 else flux(gas_tau({**m, g: 0.0}))
+    return _Reference(_cell_sums(source, starts), _cell_sums(surface, starts), np.array(lbl), without,
+                      clouds)
 
 
-def _column(reference, absorption, settings, axis_set, starts) -> Column:
+def _column(reference, absorption, settings, axis_set, starts, cloud_k) -> Column:
     """Sort each cell's absorption: one part per main sum that the states need,
     and one per additive gas (per amount for H2O with its continuum)."""
     gases = additive_gases(settings, axis_set)
@@ -207,16 +221,21 @@ def _column(reference, absorption, settings, axis_set, starts) -> Column:
         continuum=[_cell_sums(continuum(m), starts) if decoupled else None for m in states],
         continuum_gas=gases.index("H2O") if decoupled and "H2O" in gases else None,
         width=np.diff(starts), nodes=np.concatenate(nodes),
-        rules=[(slice(end - len(w), end), w) for end, w in zip(ends, weights)])
+        rules=[(slice(end - len(w), end), w) for end, w in zip(ends, weights)], cloud_k=cloud_k)
 
 
-def prepare_column(profile, absorption, settings, axis_set, edges_cm1, removals=True) -> Column:
+def prepare_column(profile, absorption, settings, axis_set, edges_cm1, removals=True,
+                   cloud_k=None) -> Column:
     """Everything ``interval_error`` needs of one column cut at ``edges_cm1``.
     Without ``removals`` there is nothing for ``gas_changes``, and no
-    line-by-line run without each additive gas."""
+    line-by-line run without each additive gas. ``cloud_k``: the settings'
+    ``band_absorption`` on these edges, if several columns share it."""
     starts = cell_slices(absorption.nu, edges_cm1)
-    return _column(_reference(profile, absorption, settings, axis_set, starts, removals),
-                   absorption, settings, axis_set, starts)
+    if cloud_k is None:
+        cloud_k = band_absorption(settings, edges_cm1)
+    return _column(_reference(profile, absorption, settings, axis_set, starts, cloud_k.spectra,
+                              removals),
+                   absorption, settings, axis_set, starts, cloud_k)
 
 
 def merge_sorted(*pieces) -> np.ndarray:
@@ -231,7 +250,7 @@ def merge_sorted(*pieces) -> np.ndarray:
 
 def gas_changes(column: Column, first: int, end: int) -> np.ndarray:
     """What removing each additive gas does to the line-by-line net flux of
-    cells ``first`` to ``end`` - 1: the largest change over states and
+    cells ``first`` to ``end`` - 1: the largest change over gas states and
     interfaces, W m-2, (additive gas,). The column must have been prepared with
     ``removals``."""
     if len(column.reference.without) != len(column.additive[0]):
@@ -241,7 +260,8 @@ def gas_changes(column: Column, first: int, end: int) -> np.ndarray:
 
 
 def _changes(ref: _Reference, first: int, end: int) -> np.ndarray:
-    d = ref.without[..., first:end].sum(-1) - ref.lbl[..., first:end].sum(-1)
+    clear = ref.lbl[:ref.without.shape[1], :, first:end]
+    d = ref.without[..., first:end].sum(-1) - clear.sum(-1)
     return np.abs(d).max(axis=(1, 2))
 
 
@@ -277,6 +297,10 @@ def interval_error(column: Column, first: int, end: int, stored=None, sorted_k=N
     used = [a for a in range(len(column.additive[0])) if stored is None or stored[a]]
     if used:
         tau = _mix(column, tau, at_g, used)
+    clouds = column.reference.clouds
+    if len(clouds):             # the same at every g-point, over the base state's gases
+        cloud = np.einsum("s,csl->lc", column.cloud_k(first, end), clouds)
+        tau = np.concatenate([tau, tau[..., :1] + cloud], axis=-1)
     ng, nlay, nstate = tau.shape
     ref = column.reference
     f = net_flux(tau.transpose(1, 0, 2).reshape(nlay, ng * nstate),
@@ -346,15 +370,20 @@ def interval_errors(profiles, absorptions, settings, axis_set, edges_cm1, jobs,
     check_inputs(profiles, absorptions, settings)
     edges_cm1 = np.asarray(edges_cm1, dtype=float)
     starts = cell_slices(absorptions[0].nu, edges_cm1)
+    cloud_k = band_absorption(settings, edges_cm1)
     n, axis_set = len(starts) - 1, tuple(axis_set)
     first, end = interval_cells(n)
     shape = (n, n + 1, len(additive_gases(settings, axis_set)))
     if stored is not None and np.shape(stored) != shape:
         raise ValueError(f"stored has shape {np.shape(stored)}, expected {shape}")
 
+    if settings.clouds:         # here, once for all columns and processes
+        for i, j in zip(first, end):
+            cloud_k(i, j)
+
     def run(imap):
-        fluxes = list(imap(_reference_job, ((p, a, settings, axis_set, starts, stored is None)
-                                            for p, a in zip(profiles, absorptions))))
+        fluxes = list(imap(_reference_job, ((p, a, settings, axis_set, starts, cloud_k.spectra,
+                                             stored is None) for p, a in zip(profiles, absorptions))))
         if stored is None:
             has = np.zeros(shape, dtype=bool)
             for i, j in zip(first, end):
@@ -362,11 +391,11 @@ def interval_errors(profiles, absorptions, settings, axis_set, edges_cm1, jobs,
                 has[i, j] = change > settings.drop_gas_below_W_m2
         else:
             has = np.array(stored, dtype=bool)
-        states = list(gas_states(settings))
+        states = state_names(settings)
         size = max(p.p_int.size for p in profiles)
         lbl = np.full((len(profiles), len(states), size), np.nan)
         error = np.full((n, n + 1, len(settings.quadratures)) + lbl.shape, np.nan)
-        columns = imap(_errors_job, ((r, a, settings, axis_set, starts, has)
+        columns = imap(_errors_job, ((r, a, settings, axis_set, starts, cloud_k, has)
                                      for r, a in zip(fluxes, absorptions)))
         for c, e in enumerate(columns):
             own = e.shape[-1]           # interfaces of this column

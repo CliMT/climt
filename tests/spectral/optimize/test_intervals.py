@@ -8,17 +8,20 @@ import pytest
 
 from climt._components.cork.lw.kernels import lw_transport
 from climt._components.cork.optics.minor_gases import add_minor_gases, overlap_rorr
+from scripts.cork_cloud_optics.build_table import band_average
 from scripts.spectral.cork.build import nu_grid
 from scripts.spectral.cork.k_distribution import g_quadrature, k_at_nodes, kappa_to_k_coeffs
 from scripts.spectral.cork.planck_fraction import planck_flux
 from scripts.spectral.data import continua
-from scripts.spectral.optimize import intervals
+from scripts.spectral.optimize import clouds, intervals
 from scripts.spectral.optimize.absorption import Absorption
 from scripts.spectral.optimize.intervals import (cell_slices, gas_changes, interval_error,
                                                  interval_errors, layout_error, merge_sorted,
                                                  net_flux, prepare_column)
 from scripts.spectral.optimize.profiles import Profile, gas_states
-from scripts.spectral.optimize.settings import OptimizeSettings
+from scripts.spectral.optimize.settings import Cloud, CloudLayer, OptimizeSettings
+
+from .conftest import write_spectrum
 
 DNU = 2.0
 NU = 500.0 + DNU * np.arange(400)
@@ -77,16 +80,50 @@ def solve(tau, source, surface, w):
     return (up - dn)[::-1, 0]
 
 
-def direct_lbl(ab, p, states):
+# The clouds of the tests: absorption coefficients (m2 kg-1) at GRID, and for each
+# cloud the path (kg m-2) of each spectrum in each layer.
+GRID = np.array([400.0, 700.0, 820.0, 1100.0, 1400.0])
+SPECTRA = {"drops": np.array([60.0, 150.0, 40.0, 100.0, 20.0]),
+           "crystals": np.array([10.0, 30.0, 70.0, 20.0, 60.0])}
+PATHS = {"low": {"drops": [0, 0, 0, 0.004]},
+         "deep": {"crystals": [0.002, 0.004, 0, 0], "drops": [0, 0, 0.003, 0.004]}}
+
+
+def add_clouds(s, folder, spectra=SPECTRA):
+    """``s`` with the clouds of PATHS."""
+    f = {n: write_spectrum(folder / f"{n}.npz", GRID, k) for n, k in spectra.items()}
+    return dataclasses.replace(s, clouds=(
+        Cloud("low", (CloudLayer(f["drops"], 6e4, 1e5, 0.004),)),
+        Cloud("deep", (CloudLayer(f["crystals"], 0.0, 3e4, 0.006),
+                       CloudLayer(f["drops"], 3e4, 1e5, 0.007)))))
+
+
+def thin(ab, by=0.05):
+    """Less gas, so that the clouds are seen from the top and the surface."""
+    ab.background *= by
+    for g in ab.gas:
+        ab.gas[g] *= by
+    return ab
+
+
+def cloud_tau(paths, k):
+    """Optical depth (layer, ...) of one cloud, from ``k(spectrum name)``."""
+    return sum(np.multiply.outer(np.array(m, float), k(n)) for n, m in paths.items())
+
+
+def direct_lbl(ab, p, states, clouds={}):
     out = []
-    for m in states.values():
-        tau = (ab.total(m) * ab.air_mass[:, None]).T[:, None, :]
+    total = [ab.total(m) * ab.air_mass[:, None] for m in states.values()]
+    total += [total[0] + cloud_tau(c, lambda n: np.interp(NU, GRID, SPECTRA[n]))
+              for c in clouds.values()]
+    for tau in total:
+        tau = tau.T[:, None, :]
         out.append(solve(tau, planck_flux(NU[:, None], p.T_mid) * DNU,
                          planck_flux(NU, p.T_surface) * DNU, np.ones((NU.size, 1))))
     return np.array(out)
 
 
-def direct(ab, p, s, axis_set, stored, layout):
+def direct(ab, p, s, axis_set, stored, layout, clouds={}):
     """The layout's net flux (state, layer + 1), solved in one go for all its
     bands, with k(g) from the builder's own function and separate gases mixed
     by the array form of the runtime's rule, band by band."""
@@ -107,7 +144,7 @@ def direct(ab, p, s, axis_set, stored, layout):
     masks = [(NU >= lo) & (NU < hi) for lo, hi in zip(edges[:-1], edges[1:])]
     source = np.array([(planck_flux(NU[m][:, None], p.T_mid) * DNU).sum(0) for m in masks])
     surface = np.array([(planck_flux(NU[m], p.T_surface) * DNU).sum() for m in masks])
-    out = []
+    taus = []
     for m in gas_states(s).values():
         x = {g: m.get(g, 1.0) for g in s.runtime_gases}
         cont = ab.h2o_continuum(x.get("H2O", 0.0))
@@ -128,8 +165,16 @@ def direct(ab, p, s, axis_set, stored, layout):
                 if stored[i, j, a]:
                     n = quads[b][0]
                     tau[b, :n] = overlap_rorr(np, tau[b, :n], tau_gas[b, :n], w[b, :n])
-        out.append(solve(tau, source, surface, w))
-    return np.array(out)
+        taus.append(tau)
+
+    def band_k(name):
+        block = {"volume_fraction": 1.0, "data": np.column_stack(
+            [0.01 / GRID, SPECTRA[name], np.ones(GRID.size), np.zeros(GRID.size)])}
+        return band_average(block, 1.0, np.stack([edges[:-1], edges[1:]], 1),
+                            "longwave")["absorption"]
+
+    taus += [taus[0] + cloud_tau(c, band_k).T[:, None] for c in clouds.values()]
+    return np.array([solve(tau, source, surface, w) for tau in taus])
 
 
 def test_net_flux_of_two_layers():
@@ -170,6 +215,87 @@ def test_layout_error_is_the_sum_of_its_bands(axis_set, water, decouple, some, c
     want = direct(ab, p, s, axis_set, tab.stored, LAYOUT5) - lbl
     assert np.abs(want).max() > 0.1
     np.testing.assert_allclose(layout_error(tab, LAYOUT5)[0], want, atol=1e-9)
+
+
+@pytest.mark.parametrize("axis_set", [("H2O",), ("H2O", "CO2")])
+@pytest.mark.parametrize("decouple", [False, True])
+def test_cloudy_errors_are_those_of_a_direct_calculation(axis_set, decouple, continuum, tmp_path):
+    """One band alone, and a layout of five, solved in one go."""
+    p = make_profile()
+    s = add_clouds(make_settings(decouple=decouple), tmp_path)
+    ab = thin(make_absorption(p, water=True))
+    tab = interval_errors([p], [ab], s, axis_set, EDGES, 1)
+    assert tab.states == [*gas_states(s), "low", "deep"]
+    assert tab.error.shape[-2] == tab.lbl.shape[1] == len(tab.states)
+    lbl = direct_lbl(ab, p, gas_states(s), PATHS)
+    np.testing.assert_allclose(tab.lbl[0], lbl, atol=1e-9)
+    want = direct(ab, p, s, axis_set, tab.stored, LAYOUT5, PATHS) - lbl
+    np.testing.assert_allclose(layout_error(tab, LAYOUT5)[0], want, atol=1e-9)
+    effect, cloud_error = lbl[-2:] - lbl[0], want[-2:] - want[0]
+    assert np.abs(effect).max(1).min() > 1.0            # each cloud matters here,
+    assert np.abs(cloud_error).max() > 0.1              # and so does its error
+    here = (NU >= EDGES[2]) & (NU < EDGES[7])
+    one = dataclasses.replace(ab, nu=NU[here], background=ab.background[:, here],
+                              gas={g: k[:, here] for g, k in ab.gas.items()})
+    got = interval_errors([p], [one], s, axis_set, EDGES[[2, 7]], 1, stored=tab.stored[2:3, 6:8])
+    np.testing.assert_allclose(got.error[0, 1], tab.error[2, 7], atol=1e-9)
+
+
+def test_a_grey_cloud_over_a_grey_gas_has_no_error(tmp_path):
+    p = make_profile()
+    s = add_clouds(make_settings(), tmp_path, {"drops": np.full(5, 90.0), "crystals": np.full(5, 40.0)})
+    ab = thin(make_absorption(p))
+    ab.background[:] = 0.0
+    for g in ab.gas:
+        ab.gas[g][:] = ab.gas[g][:, :1]
+    tab = interval_errors([p], [ab], s, ("H2O", "CO2"), EDGES, 1)
+    assert np.abs(tab.lbl[0, -2:, 0] - tab.lbl[0, 0, 0]).min() > 1.0
+    assert np.nanmax(np.abs(tab.error)) < 1e-9
+
+
+def test_clouds_change_nothing_in_the_other_states(tmp_path):
+    """Bit for bit; nor where a gas is stored, though a cloud changes what its removal does."""
+    ps = [make_profile("a"), make_profile("b", 5.0)]
+    abs_ = [make_absorption(p, seed=i) for i, p in enumerate(ps)]
+    s = make_settings(drop=1.0)
+    clear = interval_errors(ps, abs_, s, ("H2O",), EDGES, 1)
+    cloudy = interval_errors(ps, abs_, add_clouds(s, tmp_path), ("H2O",), EDGES, 1)
+    n = len(gas_states(s))
+    assert clear.states == cloudy.states[:n] == list(gas_states(s))
+    assert clear.error.shape[-2] == n and cloudy.error.shape[-2] == n + 2
+    np.testing.assert_array_equal(cloudy.stored, clear.stored)
+    assert clear.stored.any() and not clear.stored[np.triu_indices(N)[0], np.triu_indices(N)[1] + 1].all()
+    np.testing.assert_array_equal(cloudy.error[..., :n, :], clear.error)
+    np.testing.assert_array_equal(cloudy.lbl[:, :n], clear.lbl)
+
+
+def test_cloudy_states_do_not_sort_or_mix_again(tmp_path, monkeypatch):
+    p, s = make_profile(), make_settings()
+    shapes, real = [], intervals._mix
+    monkeypatch.setattr(intervals, "_mix", lambda c, tau, *a: shapes.append(tau.shape) or real(c, tau, *a))
+    parts = []
+    for x in (s, add_clouds(s, tmp_path)):
+        column = prepare_column(p, make_absorption(p), x, ("H2O",), EDGES)
+        parts.append(column.cells[0].shape)
+        assert interval_error(column, 0, 2).shape[1] == len(gas_states(s)) + len(x.clouds)
+    assert parts[0] == parts[1] and shapes[0] == shapes[1]
+
+
+def test_a_band_mean_is_computed_once_for_all_columns(tmp_path, monkeypatch):
+    calls, real = [], clouds.band_average
+    monkeypatch.setattr(clouds, "band_average", lambda *a: calls.append(1) or real(*a))
+    ps = [make_profile("a"), make_profile("b", 5.0)]
+    interval_errors(ps, [make_absorption(p) for p in ps], add_clouds(make_settings(), tmp_path),
+                    ("H2O",), EDGES, 1)
+    assert len(calls) == 2 * N * (N + 1) // 2           # two spectra
+
+
+def test_a_cloud_outside_one_column_is_an_error(tmp_path):
+    s = add_clouds(make_settings(), tmp_path)
+    p = make_profile("short")
+    p = dataclasses.replace(p, p_mid=p.p_mid[:2], p_int=P_INT[:3], T_mid=p.T_mid[:2])
+    with pytest.raises(ValueError, match="cloud low.*profile short"):
+        interval_errors([p], [make_absorption(p)], s, ("H2O",), EDGES, 1)
 
 
 def test_table_shape_and_where_it_is_nan():
@@ -408,10 +534,10 @@ def test_empty_cell_is_an_error():
         cell_slices(nu, [10.0, 12.01, 12.02, 20.0])
 
 
-def test_same_table_on_one_and_two_processes():
+def test_same_table_on_one_and_two_processes(tmp_path):
     ps = [make_profile("a"), make_profile("b", 5.0), make_profile("c", -5.0)]
     abs_ = [make_absorption(p, seed=i) for i, p in enumerate(ps)]
-    s = make_settings(drop=1.0)
+    s = add_clouds(make_settings(drop=1.0), tmp_path)
     one = interval_errors(ps, abs_, s, ("H2O",), EDGES, 1)
     two = interval_errors(ps, abs_, s, ("H2O",), EDGES, 2)
     for name in ("error", "lbl", "stored"):

@@ -165,6 +165,10 @@ searches the sums.
 profiles_search = ["warm.npz", "cold.npz"]   # columns the search sees
 profiles_held_out = ["moist.npz"]            # columns it is only judged on
 reference_scheme = "other.npz"               # optional: another scheme, for comparison
+
+[[optimize.clouds]]                          # optional: one table per overcast cloud
+name = "low"
+layers = [{spectrum = "drops.npz", p_top_Pa = 8e4, p_bottom_Pa = 9e4, water_path_kg_m2 = 0.02}]
 ```
 
 All keys and their defaults are in `optimize/settings.py`. The gases to
@@ -181,9 +185,19 @@ continuum.
 - A **reference scheme** is an `.npz` with `net_flux` (column, state,
   interface), up minus down in W m⁻², top of the atmosphere first and NaN after
   the surface of a column shorter than the longest; `profile`, the profile file
-  names without `.npz`; `state`, the gas states as the command prints them; and
+  names without `.npz`; `state`, the states as the command prints them; and
   `label`. Columns and states are matched by name. It is scored like a layout
-  and has no part in the search.
+  and has no part in the search. It may leave out all the clouds: it is then
+  compared with the layouts over the other groups.
+- A **cloud** covers the whole sky, over the column's own gas amounts, in one or
+  more layers. The water path is spread by mass over the model layers between the
+  two pressures; a cloud that covers none is an error. `spectrum` is an `.npz`
+  with `wavenumber_cm1`, ascending, and `mass_absorption_coefficient_m2_kg1`.
+  The error of (cloudy minus clear) net flux at the top and the surface is a
+  group of its own in the score, with the tolerance
+  `optimize.tolerances.cloud_effect_W_m2` (default 1). As at runtime, a band has
+  one cloud optical depth, from the band average of the cloud optics tables
+  (`scripts/cork_cloud_optics/build_table.py`: Planck weight at 250 K).
 
 `DIR` (default `./spectral_build/<recipe file stem>_front/`) then holds:
 

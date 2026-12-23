@@ -1,8 +1,11 @@
+import dataclasses
+
 import numpy as np
 import pytest
 
-from scripts.spectral.optimize.profiles import gas_states, load_profile, save_profile
-from scripts.spectral.optimize.settings import OptimizeSettings
+from scripts.spectral.optimize.profiles import (gas_states, load_profile, save_profile,
+                                                state_names)
+from scripts.spectral.optimize.settings import Cloud, OptimizeSettings
 
 
 def test_profile_round_trip_and_order(tmp_path, one_column_state):   # state is surface first
@@ -99,6 +102,13 @@ def test_gas_states(earth5_recipe):
     assert gas_states(OptimizeSettings.from_recipe(earth5_recipe)) == {
         "base": {}, "2 x H2O": {"H2O": 2.0}, "2 x CO2": {"CO2": 2.0}, "0.5 x CO2": {"CO2": 0.5},
         "no O3": {"O3": 0.0}, "2 x CH4": {"CH4": 2.0}}
+
+
+def test_clouds_come_after_the_gas_states(earth5_recipe):
+    s = OptimizeSettings.from_recipe(earth5_recipe)
+    assert state_names(s) == list(gas_states(s))
+    s = dataclasses.replace(s, clouds=(Cloud("low", ()), Cloud("deep", ())))
+    assert state_names(s) == [*gas_states(s), "low", "deep"]
 
 
 def _saved(tmp_path, state, **changes):

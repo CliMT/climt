@@ -1,5 +1,7 @@
 """Errors in units of their tolerance (optimize/objective.py)."""
 
+import dataclasses
+
 import numpy as np
 import pytest
 
@@ -10,7 +12,7 @@ from scripts.spectral.optimize.objective import (
     scaled_errors,
 )
 from scripts.spectral.optimize.profiles import Profile
-from scripts.spectral.optimize.settings import DEFAULT_TOLERANCES, OptimizeSettings
+from scripts.spectral.optimize.settings import DEFAULT_TOLERANCES, Cloud, OptimizeSettings
 
 # Twelve layers: five above 100 hPa (one of them the top layer), seven below.
 P_INT = 100.0 * np.array([0, 1, 10, 30, 50, 80, 120, 200, 300, 500, 700, 850, 1000.0])
@@ -49,7 +51,7 @@ def test_one_watt_at_the_top_is_ratio_one():
     error[..., 0] = 1.0
     v, s = scaled(error)
     r = group_ratios(v, s)
-    assert tuple(r) == GROUPS
+    assert tuple(r) == GROUPS[:5]
     assert r["top"] == pytest.approx(1.0)
     assert r["forcing"] == pytest.approx(0.0)
     assert r["surface"] == r["heating below"] == r["heating above"] == 0.0
@@ -208,3 +210,38 @@ def test_each_tolerance_is_used_for_its_own_group():
     assert r["top"] == pytest.approx(error[0, 0, 0] / 2.0)
     assert r["forcing"] == pytest.approx(1.0 / 0.5)
     np.testing.assert_allclose(v[0, sl["heating below"]][1:3], 0.1 / 0.25, rtol=1e-12)
+
+
+def cloudy_settings(**tolerances):
+    s = dataclasses.replace(make_settings(), clouds=(Cloud("low", ()), Cloud("deep", ())))
+    s.tolerances.update(tolerances)
+    return s
+
+
+def test_cloud_group_is_the_error_of_cloudy_minus_base():
+    """At the top and the surface; the clear-sky groups and the forcing do not see it."""
+    r = np.random.default_rng(0)
+    clear, lbl = r.normal(size=(2, 2, 3, P_INT.size))
+    effect = np.array([[0.5, -1.0], [2.0, 0.0]])        # (cloud, top and surface)
+    cloudy = np.repeat(clear[:, :1], 2, axis=1) + r.normal(size=(2, 2, P_INT.size))
+    cloudy[..., [0, -1]] = clear[:, :1, [0, -1]] + effect
+    line = np.concatenate([lbl, 100.0 + lbl[:, :2]], axis=1)
+    v, s = scaled(np.concatenate([clear, cloudy], axis=1), line, settings=cloudy_settings())
+    assert tuple(s) == GROUPS and GROUPS[-1] == "clouds"
+    np.testing.assert_allclose(v[:, s["clouds"]], np.tile(effect.ravel(), (2, 1)), atol=1e-12)
+    without, s0 = scaled(clear, lbl)
+    np.testing.assert_array_equal(v[:, :s["clouds"].start], without)
+    assert {k: x for k, x in s.items() if k != "clouds"} == s0
+    ratios = group_ratios(v, s)
+    assert ratios["clouds"] == pytest.approx(np.sqrt(np.mean(effect ** 2)))
+    assert mean_ratio(v, s) == pytest.approx(
+        (5 * mean_ratio(without, s0) + ratios["clouds"]) / 6)
+
+
+def test_the_cloud_tolerance_scales_its_group_only():
+    error = np.random.default_rng(0).normal(size=(2, 5, P_INT.size))
+    one, two = (group_ratios(*scaled(error, settings=cloudy_settings(cloud_effect_W_m2=x)))
+                for x in (1.0, 2.0))
+    assert two["clouds"] == pytest.approx(0.5 * one["clouds"], rel=1e-14) and one["clouds"] > 0
+    assert {k: x for k, x in one.items() if k != "clouds"} == {
+        k: x for k, x in two.items() if k != "clouds"}

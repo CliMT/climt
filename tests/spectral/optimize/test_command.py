@@ -10,9 +10,12 @@ from scipy.io import netcdf_file
 from scripts.spectral.__main__ import main
 from scripts.spectral.cork import build as cork_build
 from scripts.spectral.optimize import absorption, run
+from scripts.spectral.optimize.objective import GROUPS
 from scripts.spectral.optimize.profiles import GAS_STATE_NAME
 from scripts.spectral.optimize.search import pareto
 from scripts.spectral.recipe import load
+
+from .conftest import write_spectrum
 
 pytestmark = pytest.mark.filterwarnings("ignore:.*more search profiles")
 
@@ -46,16 +49,25 @@ beam_width = 20
 HELD_OUT = 'profiles_held_out = ["moist.npz"]\n'
 TWO = HEAD + LINES.format("H2O") + LINES.format("CO2") + CORK + WATER + DIOXIDE + OPTIMIZE
 THREE = TWO.replace("[lines.CO2]", LINES.format("O3") + "[lines.CO2]")
+CLOUDS = '''
+[[optimize.clouds]]
+name = "low"
+layers = [{spectrum = "drops.npz", p_top_Pa = 7e4, p_bottom_Pa = 1e5, water_path_kg_m2 = 0.01}]
+[[optimize.clouds]]
+name = "thin"
+layers = [{spectrum = "drops.npz", p_top_Pa = 1e4, p_bottom_Pa = 5e4, water_path_kg_m2 = 0.005}]
+'''
 ONE = HEAD + LINES.format("CH4") + CORK + OPTIMIZE + HELD_OUT
 
 
-def write_profile(path, T, q, nlay=5, o3=1e-4):
+def write_profile(path, T, q, nlay=5, o3=1e-4, gas=1.0):
+    """``gas`` multiplies every amount."""
     p_int = np.linspace(0.0, 1e5, nlay + 1)
     amounts = {"H2O": q * np.linspace(0.01, 1.0, nlay) ** 3, "CO2": 4e-4, "O3": o3, "CH4": 2e-5}
     np.savez(path, air_pressure=0.5 * (p_int[1:] + p_int[:-1]),
              air_pressure_on_interface_levels=p_int, air_temperature=T - 80.0 + np.linspace(0, 75, nlay),
              surface_temperature=T, gravity=9.8, heat_capacity=1004.0, dry_air_molar_mass=28.97,
-             **{GAS_STATE_NAME[g]: x for g, x in amounts.items()})
+             **{GAS_STATE_NAME[g]: gas * x for g, x in amounts.items()})
 
 
 @pytest.fixture
@@ -66,7 +78,18 @@ def here(tmp_path, monkeypatch, synthetic_absorption):
     write_profile(tmp_path / "cold.npz", 260.0, 0.001)
     write_profile(tmp_path / "moist.npz", 305.0, 0.02, nlay=6)
     write_profile(tmp_path / "dry.npz", 280.0, 1e-5, nlay=4)
+    write_spectrum(tmp_path / "drops.npz", [500.0, 640.0, 660.0, 800.0], [30.0, 60.0, 150.0, 90.0])
     return tmp_path
+
+
+@pytest.fixture
+def cloudy_here(here):
+    """With so little gas that clouds are seen from the top and the surface, and
+    a layer above 100 hPa besides the top one, so that every group is there."""
+    write_profile(here / "warm.npz", 300.0, 0.015, 21, gas=1e-3)
+    write_profile(here / "cold.npz", 260.0, 0.001, 21, gas=1e-3)
+    write_profile(here / "moist.npz", 305.0, 0.02, 25, gas=1e-3)
+    return here
 
 
 def go(here, text, out="front", jobs=1):
@@ -193,6 +216,54 @@ def test_held_out_columns_do_not_change_the_layouts(here):
         r["error on held-out columns"] for r in two]
 
 
+def test_clouds_are_a_group_of_their_own(cloudy_here):
+    here = cloudy_here
+    plain = go(here, THREE + HELD_OUT)
+    rows = go(here, THREE + HELD_OUT + CLOUDS, "cloudy")
+    assert {r["clouds (held-out)"] for r in plain} == {""}
+    assert min(float(r["clouds (held-out)"]) for r in rows) > 0.005
+    a, b = (np.load(here / d / "interval_table_H2O_CO2.npz") for d in ("front", "cloudy"))
+    assert [*a["states"], "low", "thin"] == list(b["states"])
+    assert a["clouds"].tolist() == [] and b["clouds"].tolist() == ["low", "thin"]
+    n = a["states"].size
+    # summed over other cells: the clouds had a part in the candidate edges
+    np.testing.assert_allclose(b["lbl_search"][:, :n], a["lbl_search"], rtol=1e-13)
+    assert np.abs(b["lbl_search"][:, n:] - b["lbl_search"][:, :1])[..., [0, -1]].min() > 0.1
+    text = (here / "cloudy" / "front.md").read_text()
+    assert "low, thin" in text and "1 W m-2 for the change" in text
+    assert "loud" not in (here / "front" / "front.md").read_text()
+
+
+def test_the_cloud_tolerance_reaches_the_front(cloudy_here):
+    """A very large tolerance leaves the group with no error; it still counts in the mean."""
+    edges = "candidate_edges_cm1 = [600.0, 620.0, 640.0, 660.0, 680.0, 700.0]\n"
+    loose = go(cloudy_here,
+               TWO + edges + "tolerances = {cloud_effect_W_m2 = 1e9}\n" + HELD_OUT + CLOUDS)
+    assert max(float(r["clouds (held-out)"]) for r in loose) < 1e-6
+
+    def layout(r):
+        return r["axis set"], r["edges"], r["g per band"]
+
+    plain = {layout(r): r for r in go(cloudy_here, TWO + edges + HELD_OUT, "plain")}
+    both = [(r, plain[layout(r)]) for r in loose if layout(r) in plain]
+    assert both
+    for r, p in both:
+        a, b = (float(x["error on held-out columns"]) for x in (r, p))
+        assert all(r[f"{g} (held-out)"] for g in GROUPS)
+        assert a == pytest.approx(5 / 6 * b, rel=1e-3)
+
+
+@pytest.mark.parametrize("old, new, match", [
+    ("p_top_Pa = 7e4, p_bottom_Pa = 1e5", "p_top_Pa = 1.1e5, p_bottom_Pa = 1.2e5",
+     "cloud low.*profile warm"),
+    ('"drops.npz"', '"narrow.npz"', "narrow.npz.*610 to 800")])
+def test_wrong_clouds_are_errors_before_any_work(here, monkeypatch, old, new, match):
+    write_spectrum(here / "narrow.npz", [610.0, 800.0], 1.0)
+    monkeypatch.setattr(run, "load_absorption", lambda *a: pytest.fail("checked too late"))
+    with pytest.raises(ValueError, match=match):
+        go(here, THREE + HELD_OUT + CLOUDS.replace(old, new))
+
+
 def test_nothing_held_out(here):
     rows = go(here, THREE)
     assert in_sample(rows) == in_sample(go(here, THREE + HELD_OUT, "with"))
@@ -202,20 +273,22 @@ def test_nothing_held_out(here):
     assert "Nothing was held out" in text
 
 
-def scheme(here, change=lambda flux: flux, drop=None, label="other scheme"):
+def scheme(here, change=lambda flux: flux, drop=None, label="other scheme", without=()):
     """The line-by-line fluxes of the last run as another scheme's, columns and
     states in reverse order."""
     d = np.load(here / "front" / "interval_table_H2O_CO2.npz")
     names = [str(x) for k in ("profiles_search", "profiles_held_out") for x in d[k]]
-    flux = np.full((len(names), len(d["states"]), 8), np.nan)
+    longest = max(d[k].shape[-1] for k in ("lbl_search", "lbl_held_out"))
+    flux = np.full((len(names), len(d["states"]), longest + 1), np.nan)
     c = 0
     for key in ("lbl_search", "lbl_held_out"):
         for f in d[key]:
             flux[c, :, :f.shape[-1]] = f
             c += 1
     keep = [k for k, name in enumerate(names) if name != drop][::-1]
-    np.savez(here / "scheme.npz", net_flux=change(flux)[keep][:, ::-1],
-             profile=np.array(names)[keep], state=d["states"][::-1], label=label)
+    states = [k for k, name in enumerate(d["states"]) if name not in without][::-1]
+    np.savez(here / "scheme.npz", net_flux=change(flux)[keep][:, states],
+             profile=np.array(names)[keep], state=d["states"][states], label=label)
     return 'reference_scheme = "scheme.npz"\n'
 
 
@@ -247,6 +320,54 @@ def test_reference_scheme_that_does_not_cover_the_columns_is_an_error(here, monk
     monkeypatch.setattr(run, "load_absorption", lambda *a: pytest.fail("checked too late"))
     with pytest.raises(ValueError, match=match):
         go(here, THREE + line + HELD_OUT, "no")
+
+
+def table_of(text):
+    """Rows of the first table of a front.md."""
+    lines = [x for x in text.splitlines() if x.startswith("|")]
+    end = next((k for k, x in enumerate(lines[2:], 2) if x.startswith("| bands")), len(lines))
+    head, _, *body = [[c.strip() for c in x.strip("|").split("|")] for x in lines[:end]]
+    return [dict(zip(head, row)) for row in body]
+
+
+def test_a_reference_scheme_with_clouds_is_compared_on_all_groups(cloudy_here):
+    here = cloudy_here
+    plain = go(here, THREE + HELD_OUT + CLOUDS)
+    # a large error that differs between the states
+    line = scheme(here, lambda f: (f * np.linspace(1.5, 3.0, f.shape[-1])
+                                   + 3.0 * np.arange(f.shape[1])[:, None]))
+    assert go(here, THREE + line + HELD_OUT + CLOUDS, "far") == plain
+    text = (here / "far" / "front.md").read_text()
+    assert "| all groups |" in text and "has no fluxes" not in text
+
+
+def test_a_reference_scheme_without_clouds_is_compared_on_the_groups_it_has(cloudy_here):
+    here = cloudy_here
+    plain = go(here, THREE + HELD_OUT + CLOUDS)
+    line = scheme(here, lambda f: f + 0.5 * np.cos(np.arange(f.shape[-1])), without=("low", "thin"))
+    rows = go(here, THREE + line + HELD_OUT + CLOUDS, "with")
+    assert rows == plain
+    text = (here / "with" / "front.md").read_text()
+    assert "other scheme has no fluxes for the clouds" in text
+    first = [r for r in rows if (r["axis set"], r["one g or per band"]) == ("H2O", "one g")]
+    table = table_of(text)
+    assert len(table) == len(first)
+    for row, r in zip(table, first):
+        mean = np.mean([float(r[f"{g} (held-out)"]) for g in GROUPS if g != "clouds"])
+        assert float(row["held-out without clouds"]) == pytest.approx(mean, abs=0.0051)
+        assert "clouds" not in row["closer than other scheme in"]
+    # what the scheme scores in a run without clouds
+    alone = go(here, THREE + line + HELD_OUT, "alone")
+    said = (here / "alone" / "front.md").read_text()
+    score = re.search(r"other scheme: ([\d.]+) on the held-out columns, ([\d.]+) on the searched", said)
+    assert score.group(0) in text and alone != rows
+
+
+def test_a_reference_scheme_with_some_of_the_clouds_is_an_error(here):
+    go(here, THREE + HELD_OUT + CLOUDS)
+    line = scheme(here, without=("thin",))
+    with pytest.raises(ValueError, match="cloud.*low.*not thin"):
+        go(here, THREE + line + HELD_OUT + CLOUDS, "no")
 
 
 def upside_down(flux):

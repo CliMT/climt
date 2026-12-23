@@ -1,10 +1,12 @@
 import dataclasses
+from pathlib import Path
 
 import numpy as np
 import pytest
 
 from scripts.spectral.cork import build as cork_build
-from scripts.spectral.optimize.settings import SUPPORTED_AXIS_SETS, OptimizeSettings
+from scripts.spectral.optimize.settings import (SUPPORTED_AXIS_SETS, Cloud, CloudLayer,
+                                                OptimizeSettings)
 from scripts.spectral.recipe import load
 from tests.spectral.optimize.conftest import EARTH5, TITAN, recipe_from
 
@@ -70,7 +72,9 @@ def test_defaults(earth5_recipe):
     assert (s.cancellation_weight, s.drop_gas_below_W_m2) == (0.25, 0.02)
     assert s.perturbations == {g: (2.0,) for g in s.runtime_gases}
     assert s.tolerances == {"flux_W_m2": 1.0, "forcing_W_m2": 0.1,
-                            "forcing_fraction": 0.03, "heating_K_day": 0.1}
+                            "forcing_fraction": 0.03, "heating_K_day": 0.1,
+                            "cloud_effect_W_m2": 1.0}
+    assert s.clouds == ()
     assert s.candidate_edges_cm1 is None and s.fixed_edges_cm1 == ()
     assert s.reference_scheme is None
 
@@ -178,3 +182,55 @@ def test_line_files_resolve_for_every_gas(earth5_recipe, synthetic_hitran, monke
 
 def test_supported_axis_sets():
     assert SUPPORTED_AXIS_SETS == ((), ("H2O",), ("H2O", "CO2"))
+
+
+CLOUDS = """
+[[optimize.clouds]]
+name = "low"
+layers = [{spectrum = "drops.npz", p_top_Pa = 8e4, p_bottom_Pa = 9e4, water_path_kg_m2 = 0.02}]
+[[optimize.clouds]]
+name = "deep"
+layers = [
+    {spectrum = "drops.npz", p_top_Pa = 6e4, p_bottom_Pa = 9.5e4, water_path_kg_m2 = 0.2},
+    {spectrum = "/data/crystals.npz", p_top_Pa = 0, p_bottom_Pa = 5.5e4, water_path_kg_m2 = 1},
+]
+"""
+
+
+def test_clouds_are_read_in_order(tmp_path):
+    s = OptimizeSettings.from_recipe(recipe_from(tmp_path, EARTH5 + CLOUDS))
+    drops = tmp_path / "drops.npz"
+    assert s.clouds == (
+        Cloud("low", (CloudLayer(drops, 8e4, 9e4, 0.02),)),
+        Cloud("deep", (CloudLayer(drops, 6e4, 9.5e4, 0.2),
+                       CloudLayer(Path("/data/crystals.npz"), 0.0, 5.5e4, 1.0))))
+
+
+@pytest.mark.parametrize("old, new, match", [
+    ('name = "low"', 'name = "low"\nfraction = 0.5', "clouds.*fraction"),
+    ('name = "low"', "", "name"),
+    ('name = "low"', 'name = ""', "name"),
+    ('name = "low"', 'name = "deep"', "two clouds.*deep"),
+    ('name = "low"', 'name = "base"', "base.*gas state"),
+    ('name = "low"', 'name = "2 x CO2"', "2 x CO2.*gas state"),
+    ("p_top_Pa = 8e4", "p_top_Pa = 9e4", "low.*p_top_Pa"),
+    ("p_top_Pa = 8e4, ", "", "low.*p_top_Pa"),
+    ("water_path_kg_m2 = 0.02", "water_path_kg_m2 = 0.0", "low.*water_path_kg_m2"),
+    ("water_path_kg_m2 = 0.02", "water_path_kg_m2 = 0.02, fraction = 1.0", "low.*fraction"),
+])
+def test_wrong_clouds_are_errors(tmp_path, old, new, match):
+    assert old in CLOUDS
+    with pytest.raises(ValueError, match=match):
+        OptimizeSettings.from_recipe(recipe_from(tmp_path, EARTH5 + CLOUDS.replace(old, new, 1)))
+
+
+def test_a_cloud_without_layers_is_an_error(tmp_path):
+    with pytest.raises(ValueError, match="thin.*layers"):
+        OptimizeSettings.from_recipe(recipe_from(
+            tmp_path, EARTH5 + 'clouds = [{name = "thin", layers = []}]\n'))
+
+
+def test_the_cloud_tolerance_is_set_like_the_others(tmp_path):
+    s = OptimizeSettings.from_recipe(recipe_from(
+        tmp_path, EARTH5 + "tolerances = {cloud_effect_W_m2 = 2.5}\n"))
+    assert s.tolerances["cloud_effect_W_m2"] == 2.5 and s.tolerances["flux_W_m2"] == 1.0

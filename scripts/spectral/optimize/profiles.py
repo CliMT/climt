@@ -153,3 +153,9 @@ def gas_states(settings) -> dict[str, dict[str, float]]:
         for m in multipliers:
             out[f"no {gas}" if m == 0 else f"{m:g} x {gas}"] = {gas: m}
     return out
+
+
+def state_names(settings) -> list[str]:
+    """Every state a layout is judged in: the ``gas_states``, the base one first,
+    then the base state under each of the settings' clouds."""
+    return [*gas_states(settings), *(cloud.name for cloud in settings.clouds)]

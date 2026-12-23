@@ -41,6 +41,7 @@ class Point:
     held_out: dict[str, float] | None   # None: nothing held out
     error_held_out: float | None
     from_reference: float | None = None     # mean ratio of layout minus reference scheme
+    error_like_reference: float | None = None   # judged error over the groups the scheme has
     recipe: str = ""                    # path from the output directory, or none
 
     @property
@@ -65,7 +66,8 @@ class Front:
 
 @dataclass
 class Reference:
-    """Another scheme on the same columns and states, scored like a layout."""
+    """Another scheme on the same columns and states, scored like a layout. A
+    group it has no fluxes for is not in its ratios nor in its errors."""
     label: str
     searched: dict[str, float]
     error_searched: float
@@ -154,8 +156,14 @@ def write_csv(fronts, path) -> None:
 # --- text -----------------------------------------------------------------------
 
 def _closer(p: Point, reference: Reference) -> str:
-    groups = [g for g, r in p.judged.items() if r < reference.judged[g]]
-    return "all groups" if len(groups) == len(p.judged) else ", ".join(groups) or "none"
+    """Among the groups the scheme has."""
+    groups = [g for g, r in reference.judged.items() if p.judged[g] < r]
+    return "all groups" if len(groups) == len(reference.judged) else ", ".join(groups) or "none"
+
+
+def _missing_groups(fronts, reference: Reference | None) -> list[str]:
+    """The groups of the layouts that the scheme has no fluxes for."""
+    return [g for g in fronts[0].points[0].judged if reference and g not in reference.judged]
 
 
 def _front_table(front: Front, reference: Reference | None) -> list[str]:
@@ -170,6 +178,10 @@ def _front_table(front: Front, reference: Reference | None) -> list[str]:
 
     head = ["bands", "g in a band", "g-points", "cost", "ms", "MB", "searched", "held-out",
             "worst group", "within tolerance"]
+    missing = _missing_groups([front], reference)
+    if missing:
+        where = "searched" if front.points[0].held_out is None else "held-out"
+        head.append(f"{where} without {', '.join(missing)}")
     if reference:
         head += [f"closer than {reference.label} in", f"difference from {reference.label}"]
     head.append("recipe")
@@ -180,6 +192,8 @@ def _front_table(front: Front, reference: Reference | None) -> list[str]:
                  f"{p.ms_python:.1f}", _megabytes(p.megabytes), number(p.error_searched),
                  number(p.error_held_out), f"{worst} {p.judged[worst]:.2f}",
                  "yes" if p.within_tolerance else "no"]
+        if missing:
+            cells.append(number(p.error_like_reference))
         if reference:
             cells += [_closer(p, reference), number(p.from_reference)]
         cells.append(Path(p.recipe).name)
@@ -193,6 +207,10 @@ def write_markdown(fronts, reference, settings, name, profiles, warnings, path) 
     t = settings.tolerances
     where = "held-out" if held_out else "searched"
     half = max(1, settings.beam_width // 2)
+    clouds = [c.name for c in settings.clouds]
+    cloud_group = (f"; {t['cloud_effect_W_m2']:g} W m-2 for the change each cloud makes, at the "
+                   "top and at the surface" if clouds else "")
+    missing = _missing_groups(fronts, reference)
     out = [
         f"# Table layouts for {name}", "",
         "Bands exchange no radiation, so a layout's flux error is the sum of its bands' errors. "
@@ -207,8 +225,8 @@ def write_markdown(fronts, reference, settings, name, profiles, warnings, path) 
         f"change, {t['forcing_W_m2']:g} W m-2 or {100 * t['forcing_fraction']:g} % of the "
         f"line-by-line forcing, whichever is larger; {t['heating_K_day']:g} K/day of heating, "
         f"below and above {SPLIT_PA / 100:g} hPa (the coldest layer, if the surface pressure is "
-        "not close to Earth's). The number is the mean over these groups of the root mean square "
-        "over columns. At 1 the error is as large as the tolerance on average; \"within "
+        f"not close to Earth's){cloud_group}. The number is the mean over these groups of the "
+        "root mean square over columns. At 1 the error is as large as the tolerance on average; \"within "
         f"tolerance\" means at most 1 in every group on the {where} columns. It covers the bands "
         "and g-points only. The table's temperature, pressure and amount grids add their own "
         "error.", "",
@@ -220,13 +238,25 @@ def write_markdown(fronts, reference, settings, name, profiles, warnings, path) 
             f"Held out: {', '.join(held_out)}. They had no part in choosing edges, g-points or "
             "where a gas is stored." if held_out else
             "Nothing was held out, so the error on other columns is unknown."), ""]
+    if clouds:
+        out += [f"**Clouds.** {', '.join(clouds)}: each covers the whole sky, over the columns' own "
+                "gas amounts. The error is that of cloudy minus clear net flux, and has two "
+                "parts. CORK gives a cloud one optical depth per band, the same at every g-point, "
+                "so it misses how the cloud varies inside the band. And a thick cloud hides the "
+                "gas below it, with that gas's share of the clear-sky error. The other groups are "
+                "for clear sky, and clouds have no part in where a gas is stored.", ""]
     if reference:
         out += [f"**Reference scheme.** {reference.label}: "
                 + (f"{reference.error_held_out:.2f} on the held-out columns, " if held_out else "")
                 + f"{reference.error_searched:.2f} on the searched, scored like a layout against "
                 f"line-by-line. \"Closer\" compares each group on the {where} columns. "
                 "\"Difference\" is layout minus scheme, in the same units. The search did not use "
-                "the scheme.", ""]
+                "the scheme." + (
+                    f" {reference.label} has no fluxes for the {', '.join(missing)}. Its numbers "
+                    "are over its other groups, and are to be compared with the column "
+                    f"\"{where} without {', '.join(missing)}\", which has each layout's error over "
+                    "the same groups. For this reason the figure does not show the scheme."
+                    if missing else ""), ""]
     if half < settings.beam_width:
         out += [f"**Convergence.** The search keeps the best {settings.beam_width} partial layouts "
                 "at each step, so it can miss the optimum. It was repeated at half the beam width. "
@@ -261,6 +291,8 @@ def draw(fronts, reference, path) -> None:
     from matplotlib.patheffects import withStroke
     from matplotlib.ticker import FuncFormatter, LogLocator, NullFormatter
 
+    if _missing_groups(fronts, reference):
+        reference = None        # its mean is over other groups than the layouts'
     kinds = [k for k in (False, True) if any(f.per_band_g == k for f in fronts)]
     fig = Figure(figsize=(1.0 + 5.2 * len(kinds), 5.2), dpi=150, facecolor="white",
                  layout="constrained")

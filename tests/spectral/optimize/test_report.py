@@ -20,7 +20,7 @@ from scripts.spectral.recipe import load
 
 from .conftest import EARTH5, recipe_from
 
-GROUPS = ("top", "surface", "forcing", "heating below", "heating above")
+GROUPS = ("top", "surface", "forcing", "heating below", "heating above", "clouds")
 TWO_GASES = EARTH5[:EARTH5.index("[lines.O3]")] + EARTH5[EARTH5.index("[cork]"):]
 EDGES = np.array([10.0, 200.0, 600.0, 800.0, 3250.0])
 LAYOUT = ((0, 2, 1), (2, 4, 1))
@@ -238,3 +238,18 @@ def test_figure_with_zero_errors_and_nothing_held_out(tmp_path):
               front([point(5.0, 0.0)], axis_set=(), per_band_g=True)]
     report.draw(fronts, None, tmp_path / "front.png")
     assert (tmp_path / "front.png").read_bytes()[:4] == b"\x89PNG"
+
+
+def test_figure_has_no_line_for_a_scheme_without_all_groups(tmp_path, monkeypatch):
+    """Its mean is over fewer groups than the layouts', so one axis cannot hold both."""
+    from matplotlib.axes import Axes
+    lines = []
+    monkeypatch.setattr(Axes, "axhline", lambda self, y, **kw: lines.append(y))
+    f = [front([point(5.0, 1.0), point(9.0, 0.4)])]
+    ratios = {g: 0.7 for g in GROUPS}
+    report.draw(f, report.Reference("other", ratios, 0.7, None, None), tmp_path / "a.png")
+    assert sorted(lines) == [0.7, 1.0]
+    lines.clear()
+    del ratios["clouds"]
+    report.draw(f, report.Reference("other", ratios, 0.7, None, None), tmp_path / "b.png")
+    assert lines == [1.0]

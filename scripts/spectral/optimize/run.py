@@ -28,10 +28,11 @@ import numpy as np
 from . import MAX_JOBS, absorption
 from .absorption import load_absorption, resolve_recipe
 from .cells import candidate_edges
+from .clouds import cloud_paths, load_spectra
 from .cost import compute_cost, milliseconds, table_megabytes
 from .intervals import additive_gases, interval_cells, interval_errors
 from .objective import group_ratios, mean_ratio, scaled_errors
-from .profiles import gas_states, load_profile
+from .profiles import gas_states, load_profile, state_names
 from .recipes import recipe_grid, tidy_edges, write_recipe
 from .report import (Front, Point, Reference, axis_label, draw, held_out_warning, pick_spaced,
                      write_csv, write_markdown)
@@ -53,18 +54,20 @@ def _stage(text: str):
 class _Scheme:
     label: str
     flux: dict[str, np.ndarray]     # {profile name: net flux (state, interface)}
+    clouds: bool                    # are the clouds among the states?
 
 
-def load_scheme(path, profiles, states) -> _Scheme:
+def load_scheme(path, profiles, states, clouds=()) -> _Scheme:
     """Another scheme's net fluxes, up minus down, W m-2, from an ``.npz`` with
 
     - ``net_flux`` (column, state, interface), top of the atmosphere first, NaN
       after the surface of a column shorter than the longest;
     - ``profile``, the columns' names (profile file names without ``.npz``);
-    - ``state``, the gas states' names (profiles.gas_states);
+    - ``state``, the states' names (profiles.state_names);
     - ``label``, the scheme's name for the report.
 
-    Columns and states are matched by name; more than needed may be there."""
+    Columns and states are matched by name; more than needed may be there. It
+    must have every one of the gas ``states``, and all or none of the ``clouds``."""
     with np.load(path) as f:
         missing = [k for k in ("net_flux", "profile", "state", "label") if k not in f.files]
         if missing:
@@ -75,7 +78,12 @@ def load_scheme(path, profiles, states) -> _Scheme:
     if flux.ndim != 3 or flux.shape[:2] != (len(columns), len(labels)):
         raise ValueError(f"reference scheme {path}: net_flux has shape {flux.shape}, expected "
                          f"({len(columns)} columns, {len(labels)} states, interfaces)")
-    names = [p.name for p in profiles]
+    names, states = [p.name for p in profiles], list(states)
+    has = [n for n in clouds if n in labels]
+    if has and len(has) < len(clouds):
+        raise ValueError(f"reference scheme {path} has the cloud states {', '.join(has)}, but not "
+                         f"{', '.join(n for n in clouds if n not in has)}: give all or none")
+    states += has
     for wanted, there, what in ((names, columns, "profile"), (states, labels, "state")):
         for n in wanted:
             if there.count(n) != 1:
@@ -91,15 +99,16 @@ def load_scheme(path, profiles, states) -> _Scheme:
             raise ValueError(f"reference scheme {path}, profile {p.name!r}: every state needs "
                              f"{n} finite fluxes, and NaN after them")
         out[p.name] = x[:, :n]
-    return _Scheme(label, out)
+    return _Scheme(label, out, bool(has))
 
 
 def check_orientation(scheme, profiles, lbl, path) -> None:
     """Raise if the scheme's fluxes look reversed in the vertical or negated:
     either change brings them closer to line-by-line (RMS over all columns,
-    states and interfaces) than they are as given. ``lbl`` is the line-by-line
-    net flux of ``profiles``, (column, state, interface)."""
-    pairs = [(scheme.flux[p.name], lbl[c, :, :p.p_int.size]) for c, p in enumerate(profiles)]
+    of its states and interfaces) than they are as given. ``lbl`` is the
+    line-by-line net flux of ``profiles``, (column, state, interface)."""
+    pairs = [(f, lbl[c, :len(f), :p.p_int.size])
+             for c, p in enumerate(profiles) for f in (scheme.flux[p.name],)]
 
     def rms(change):
         return np.sqrt(np.mean(np.concatenate([(change(f) - x).ravel() for f, x in pairs]) ** 2))
@@ -125,17 +134,20 @@ class _Scored:
     v: np.ndarray                   # of every interval, (n, n + 1, quadrature, ...)
     slices: dict[str, slice]
     scheme: np.ndarray | None       # of the reference scheme
+    scheme_slices: dict[str, slice] | None      # the groups it has: no clouds, if it has none
 
 
 def _score(table, profiles, settings, scheme) -> _Scored:
     v, slices = scaled_errors(table.error, table.lbl, profiles, settings)
     if scheme is None:
-        return _Scored(v, slices, None)
+        return _Scored(v, slices, None, None)
     error = np.full(table.lbl.shape, np.nan)
     for c, p in enumerate(profiles):
-        n = p.p_int.size
-        error[c, :, :n] = scheme.flux[p.name] - table.lbl[c, :, :n]
-    return _Scored(v, slices, scaled_errors(error, table.lbl, profiles, settings)[0])
+        f = scheme.flux[p.name]
+        here = c, slice(len(f)), slice(p.p_int.size)
+        error[here] = f - table.lbl[here]
+    has = {g: s for g, s in slices.items() if g != "clouds" or scheme.clouds}
+    return _Scored(v, slices, scaled_errors(error, table.lbl, profiles, settings)[0], has)
 
 
 def _ratios(v, slices) -> tuple[dict[str, float], float]:
@@ -165,7 +177,8 @@ def _save(path, settings, axes: _Axes, profiles) -> None:
     if tables[1] is not None:
         arrays.update(error_held_out=tables[1][0], lbl_held_out=tables[1][1])
     np.savez(path, edges_cm1=np.asarray(edges, dtype=float), first_cell=i, end_cell=j,
-             stored=stored[i, j], states=np.array(list(gas_states(settings))),
+             stored=stored[i, j], states=np.array(state_names(settings)),
+             clouds=np.array([c.name for c in settings.clouds], dtype=str),
              separate_gases=np.array(additive_gases(settings, axis_set), dtype=str),
              quadratures=json.dumps(settings.quadratures), profiles_search=names[0],
              profiles_held_out=names[1], **arrays)
@@ -250,8 +263,9 @@ def _point(recipe, settings, axes: _Axes, layout) -> Point:
         quadratures=[settings.quadratures[q] for *_, q in layout],
         stored=[tuple(g for g, s in zip(gases, axes.stored[i, j]) if s) for i, j, _ in layout],
         searched=ratios, error_searched=error, held_out=held[0], error_held_out=held[1],
-        from_reference=(None if judged.scheme is None else
-                        float(mean_ratio(total(judged) - judged.scheme, judged.slices))))
+        **({} if judged.scheme is None else dict(
+            from_reference=float(mean_ratio(total(judged) - judged.scheme, judged.scheme_slices)),
+            error_like_reference=float(mean_ratio(total(judged), judged.scheme_slices)))))
 
 
 def _front(recipe, settings, axes: _Axes, per_band_g: bool) -> Front:
@@ -265,9 +279,9 @@ def _front(recipe, settings, axes: _Axes, per_band_g: bool) -> Front:
 
 
 def _reference(scheme, axes: _Axes) -> Reference:
-    held = (None, None) if axes.held_out is None else _ratios(axes.held_out.scheme,
-                                                              axes.held_out.slices)
-    return Reference(scheme.label, *_ratios(axes.searched.scheme, axes.searched.slices), *held)
+    searched, held_out = (None if x is None else _ratios(x.scheme, x.scheme_slices)
+                          for x in (axes.searched, axes.held_out))
+    return Reference(scheme.label, *searched, *(held_out or (None, None)))
 
 
 # --- recipes ------------------------------------------------------------------------
@@ -326,12 +340,17 @@ def optimize(recipe, out_dir, jobs: int = MAX_JOBS) -> list[Front]:
         raise ValueError(f"jobs must be 1 to {MAX_JOBS}, got {jobs}")
     settings = OptimizeSettings.from_recipe(recipe)
     _check_grids(recipe, settings)
-    states = list(gas_states(settings))
+    states = state_names(settings)
     groups = [[load_profile(p, settings.runtime_gases) for p in paths]
               for paths in (settings.profiles_search, settings.profiles_held_out)]
     everything = [p for ps in groups for p in ps]
-    scheme = (None if settings.reference_scheme is None
-              else load_scheme(settings.reference_scheme, everything, states))
+    # wrong clouds are errors here, before any line-by-line work
+    load_spectra(settings, recipe.band_edges[0], recipe.band_edges[-1])
+    for p in everything:
+        cloud_paths(p, settings)
+    scheme = (None if settings.reference_scheme is None else
+              load_scheme(settings.reference_scheme, everything, gas_states(settings),
+                          [c.name for c in settings.clouds]))
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     print(f"[optimize] {recipe.name}: {len(groups[0])} searched and {len(groups[1])} held-out "

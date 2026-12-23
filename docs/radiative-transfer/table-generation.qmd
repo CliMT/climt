@@ -112,6 +112,22 @@ overlap of these gases. CORK takes only O₃, CH₄ and N₂O this way, and only
 table with an H₂O axis. Layouts that need more are listed without a recipe, and
 `front.md` says why.
 
+The columns are clear unless you add clouds. CORK gives a cloud one optical
+depth per band, so clouds can change which layout is best. Each
+`[[optimize.clouds]]` table at the end of the recipe adds one overcast cloud:
+
+```toml
+[[optimize.clouds]]
+name = "low"
+layers = [{spectrum = "drops.npz", p_top_Pa = 8e4, p_bottom_Pa = 9e4, water_path_kg_m2 = 0.02}]
+```
+
+The spectrum file holds the mass absorption coefficient of the particles against
+wavenumber. The error in what the clouds do to the net flux, at the top and at the
+surface, is then one more group in the score. Its tolerance is
+`cloud_effect_W_m2 = 1.0` in `[optimize.tolerances]`, where the other tolerances
+can be set too.
+
 The search covers the bands and g-points only. The temperature, pressure and
 gas-amount grids stay as the recipe has them. All settings are listed in
 `scripts/spectral/optimize/settings.py`, and the README has the file formats.

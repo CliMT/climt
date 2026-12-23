@@ -20,6 +20,7 @@ import numba
 import numpy as np
 
 from ..cork.planck_fraction import planck_flux
+from .clouds import band_absorption
 from .intervals import cell_slices, check_inputs, interval_error, merge_sorted, prepare_column
 from .objective import mean_ratio, scaled_errors
 
@@ -83,7 +84,8 @@ def candidate_edges(profiles, absorptions, settings, axis_set, outer) -> np.ndar
 
 def _merge(profiles, absorptions, settings, axis_set, edges, fixed) -> np.ndarray:
     settings = dataclasses.replace(settings, quadratures=[(G, None)])
-    columns = [prepare_column(p, a, settings, axis_set, edges, removals=False)
+    cloud_k = band_absorption(settings, edges)
+    columns = [prepare_column(p, a, settings, axis_set, edges, removals=False, cloud_k=cloud_k)
                for p, a in zip(profiles, absorptions)]
     shape = (len(columns), columns[0].reference.lbl.shape[0],
              max(p.p_int.size for p in profiles))

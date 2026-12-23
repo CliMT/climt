@@ -59,6 +59,15 @@ profiles_search = ["titan.npz"]
 """
 
 
+def write_spectrum(path, wavenumber, absorption):
+    """A cloud spectrum file (optimize/clouds.py); returns its path."""
+    nu = np.asarray(wavenumber, dtype=float)
+    np.savez(path, wavenumber_cm1=nu,
+             mass_absorption_coefficient_m2_kg1=np.broadcast_to(np.asarray(absorption, float),
+                                                                nu.shape))
+    return path
+
+
 def recipe_from(tmp_path, text):
     path = tmp_path / "recipe.toml"
     path.write_text(text)
@@ -106,6 +115,7 @@ def synthetic_absorption(tmp_path, monkeypatch):
     MT_CKD coefficients of a realistic size. No network, no shared cache."""
     hapi = pytest.importorskip("hapi")
     monkeypatch.setenv("CLIMT_HITRAN_DIR", str(tmp_path / "hitran_cache"))
+    monkeypatch.delenv("CLIMT_HITRAN_OFFLINE", raising=False)      # the fetch is faked
     fetch = SyntheticFetch()
 
     def fetch_by_ids(table, ids, numin, numax, **kw):

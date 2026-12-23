@@ -17,9 +17,17 @@
     beam_width = 500                     # partial layouts kept in the search
     cancellation_weight = 0.25           # charge for errors that cancel between bands
     tolerances = {flux_W_m2 = 1.0, forcing_W_m2 = 0.1, forcing_fraction = 0.03,
-                  heating_K_day = 0.1}
+                  heating_K_day = 0.1, cloud_effect_W_m2 = 1.0}
     drop_gas_below_W_m2 = 0.02           # leave a gas out of a band below this flux change
     reference_scheme = "rrtmg.npz"       # another scheme's fluxes, for the report
+
+    [[optimize.clouds]]                  # one overcast cloud per table (default: none)
+    name = "low"
+    layers = [{spectrum = "drops.npz", p_top_Pa = 8e4, p_bottom_Pa = 9e4, water_path_kg_m2 = 0.02}]
+
+Each cloud adds one state: the profile's own gas amounts and the cloud over the
+whole sky. ``spectrum`` is a file of mass absorption coefficients (clouds.py). The
+water path is spread by mass over the layers between the two pressures.
 
 H2O that varies at runtime needs an axis if the recipe includes its MT_CKD
 continuum: the self continuum grows as the square of the amount, which an
@@ -44,18 +52,21 @@ import numpy as np
 from ..cork.k_distribution import g_quadrature
 from ..recipe import check_keys
 from ..socrates.recipe import resolve_path
+from .profiles import gas_states
 
 # The amount axes a CORK table can have.
 SUPPORTED_AXIS_SETS = ((), ("H2O",), ("H2O", "CO2"))
 
 DEFAULT_QUADRATURES = (2, 3, 4, 5, 6, 8, (3, 0.9, 2), (4, 0.9, 3))
 DEFAULT_TOLERANCES = {"flux_W_m2": 1.0, "forcing_W_m2": 0.1, "forcing_fraction": 0.03,
-                      "heating_K_day": 0.1}
+                      "heating_K_day": 0.1, "cloud_effect_W_m2": 1.0}
 OPTIMIZE_KEYS = frozenset({
     "profiles_search", "profiles_held_out", "axis_sets", "perturbations", "quadratures",
     "candidate_edges_cm1", "fixed_edges_cm1", "n_cells", "max_gpoints", "beam_width",
-    "cancellation_weight", "tolerances", "drop_gas_below_W_m2", "reference_scheme",
+    "cancellation_weight", "tolerances", "drop_gas_below_W_m2", "reference_scheme", "clouds",
 })
+CLOUD_KEYS = frozenset({"name", "layers"})
+CLOUD_LAYER_KEYS = frozenset({"spectrum", "p_top_Pa", "p_bottom_Pa", "water_path_kg_m2"})
 
 
 def _number(v, where: str, above: float | None = None) -> float:
@@ -200,6 +211,49 @@ def _edges(o: dict, lo: float, hi: float) -> tuple[np.ndarray | None, tuple[floa
 
 
 @dataclass(frozen=True)
+class CloudLayer:
+    spectrum: Path              # file of mass absorption coefficients (clouds.py)
+    p_top_Pa: float
+    p_bottom_Pa: float
+    water_path_kg_m2: float
+
+
+@dataclass(frozen=True)
+class Cloud:
+    """One overcast cloud, in one or more layers."""
+    name: str
+    layers: tuple[CloudLayer, ...]
+
+
+def _clouds(o: dict, base: str) -> tuple[Cloud, ...]:
+    out = []
+    for v in _list(o.get("clouds", []), "optimize.clouds"):
+        check_keys(v, CLOUD_KEYS, "optimize.clouds")
+        name = v.get("name")
+        if not isinstance(name, str) or not name:
+            raise ValueError(f"optimize.clouds: each cloud needs a name, got {name!r}")
+        if name in [c.name for c in out]:
+            raise ValueError(f"optimize.clouds: two clouds are named {name!r}")
+        where, layers = f"optimize.clouds, cloud {name}", []
+        for x in _list(v.get("layers", []), f"{where}: layers"):
+            check_keys(x, CLOUD_LAYER_KEYS, where)
+            missing = sorted(CLOUD_LAYER_KEYS - set(x))
+            if missing:
+                raise ValueError(f"{where}: a layer has no {', '.join(missing)}")
+            top, bottom = (_number(x[k], f"{where}: {k}") for k in ("p_top_Pa", "p_bottom_Pa"))
+            if not top < bottom:
+                raise ValueError(f"{where}: p_top_Pa must be below p_bottom_Pa, got {top:g} and "
+                                 f"{bottom:g}")
+            layers.append(CloudLayer(
+                _path(x["spectrum"], f"{where}: spectrum", base), top, bottom,
+                _number(x["water_path_kg_m2"], f"{where}: water_path_kg_m2", above=0.0)))
+        if not layers:
+            raise ValueError(f"{where} has no layers")
+        out.append(Cloud(name, tuple(layers)))
+    return tuple(out)
+
+
+@dataclass(frozen=True)
 class OptimizeSettings:
     profiles_search: list[Path]
     profiles_held_out: list[Path]
@@ -217,6 +271,7 @@ class OptimizeSettings:
     drop_gas_below_W_m2: float
     reference_scheme: Path | None = None
     decouple_continuum: bool = False        # cork.decouple_continuum: H2O continuum band-grey
+    clouds: tuple[Cloud, ...] = ()          # one more state each
 
     @classmethod
     def from_recipe(cls, recipe) -> "OptimizeSettings":
@@ -237,7 +292,7 @@ class OptimizeSettings:
                       for k, v in DEFAULT_TOLERANCES.items()}
         candidates, fixed = _edges(o, float(recipe.band_edges[0]), float(recipe.band_edges[-1]))
         scheme = o.get("reference_scheme")
-        return cls(
+        out = cls(
             profiles_search=search, profiles_held_out=held_out, runtime_gases=gases,
             axis_sets=_axis_sets(o, gases, recipe.include_mtckd_continuum),
             perturbations=_perturbations(o, gases),
@@ -252,4 +307,9 @@ class OptimizeSettings:
                                         "optimize.drop_gas_below_W_m2"),
             reference_scheme=(None if scheme is None
                               else _path(scheme, "optimize.reference_scheme", base)),
-            decouple_continuum=recipe.decouple_continuum)
+            decouple_continuum=recipe.decouple_continuum, clouds=_clouds(o, base))
+        for cloud in out.clouds:
+            if cloud.name in gas_states(out):
+                raise ValueError(f"optimize.clouds: {cloud.name!r} is already the name of a gas "
+                                 "state")
+        return out
