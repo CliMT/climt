@@ -26,7 +26,11 @@ from climt._components.cork import CorkLongwaveRadiation  # noqa: E402
 LBL = {"earth_rce": (253.78, 210.48), "earth_mls": (291.11, 344.01)}
 
 
-def run(case, table):
+# line-by-line instantaneous TOA forcing of 2x CO2 (kfit_screen's reference)
+LBL_F2X = {"earth_rce": 5.51, "earth_mls": 3.32}
+
+
+def run(case, table, co2_factor=1.0):
     c = np.load(Path(LBL_DIR) / f"columns_{case}.npz")
     nz = c["p_mid"].size
     comp = CorkLongwaveRadiation(optics="correlated_k", table=str(table))
@@ -38,7 +42,7 @@ def run(case, table):
     state["surface_temperature"].values[:] = float(c["Ts"])
     state["specific_humidity"].values[:, 0, 0] = c["q"]
     if "mole_fraction_of_carbon_dioxide_in_air" in state:
-        state["mole_fraction_of_carbon_dioxide_in_air"].values[:, 0, 0] = c["co2_vmr"]
+        state["mole_fraction_of_carbon_dioxide_in_air"].values[:, 0, 0] = c["co2_vmr"] * co2_factor
     if "surface_longwave_emissivity" in state:
         state["surface_longwave_emissivity"].values[:] = 1.0
     _, diag = comp(state)
@@ -56,14 +60,16 @@ def main():
         for spec in a.table:
             lab, path = spec.split("=", 1)
             olr, sdn = run(case, path)
-            rows.append((case, lab, olr, olr - olr0, sdn, sdn - sdn0))
+            f2x = olr - run(case, path, 2.0)[0]
+            rows.append((case, lab, olr, olr - olr0, sdn, sdn - sdn0, f2x, f2x - LBL_F2X[case]))
             print(f"{case:10s} {lab:8s} OLR {olr:7.2f} ({olr - olr0:+.2f})   "
-                  f"surface down {sdn:7.2f} ({sdn - sdn0:+.2f})", flush=True)
+                  f"surface down {sdn:7.2f} ({sdn - sdn0:+.2f})   "
+                  f"F2x {f2x:.2f} ({f2x - LBL_F2X[case]:+.2f})", flush=True)
     OUT.mkdir(parents=True, exist_ok=True)
     with open(OUT / "component_check.csv", "w") as f:
-        f.write("case,table,olr,d_olr,sfc_dn,d_sfc_dn\n")
+        f.write("case,table,olr,d_olr,sfc_dn,d_sfc_dn,f2x,d_f2x\n")
         for r in rows:
-            f.write("%s,%s,%.3f,%.3f,%.3f,%.3f\n" % r)
+            f.write("%s,%s,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f\n" % r)
 
 
 if __name__ == "__main__":

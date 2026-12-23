@@ -1,0 +1,6 @@
+Moist RCE — 500 days, SW=240 W/m^2, O3=0
+
+column                     OLR   T_sfc     p_tp    T_tp q_sfc[g/kg]
+RRTMG-LW                244.01  278.31   157.25  167.62       1.261
+CORK-LW /Users/joymonteiro/github/climt/.claude/worktrees/earth-cork-kfit-a8856a/spectral_build/kfit_small/earth_lw_small42_fine.nc  243.25  278.81   196.20  178.71       1.271
+

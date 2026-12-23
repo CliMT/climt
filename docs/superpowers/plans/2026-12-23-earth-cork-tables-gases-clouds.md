@@ -37,31 +37,48 @@ Adding a minor gas's own k-distribution to the main one on the same g-points ass
 
 If (b) depends strongly on the reference H₂O (likely for CH₄ and N₂O at 1180–1400 cm⁻¹), give that one band an H₂O axis, not the whole table.
 
+### Overlap rule, as measured (23 Dec 2026)
+
+None of (a), (b) and (c) is used. OLR error of the 14 × 3 layout with all three gases, W m⁻², RCE / MLS:
+
+| rule | OLR error |
+|---|---|
+| (a) same g | +3.8 / +2.9 |
+| (b) mean over each g-interval | −14.0 / −12.4 |
+| (c) ordered by the minor gas, in every band | −47 (RCE) |
+| **random overlap, sums re-sorted and averaged back onto the g-points** | **+0.8 / +0.05** |
+
+The last is the rule SOCRATES uses. It takes each gas's lines as falling at random with respect to the others'. No band needs an H₂O axis for its minor gas.
+
+### The high-resolution table gets 18 bands
+
+With the gases, the 17-band table erred by +1.6 / +1.5 W m⁻² in OLR. An error of about +1 in the wide 1800–3250 cm⁻¹ band was there already, hidden by −0.5 to −0.8 at 1250–1400, which CH₄ and N₂O remove. The new edges above 1250 are 1320, 1400, 1800, 2100 and 3250 (`earth_high_res18_lw_gases.toml`).
+
 ## Tasks
 
 ### 1. Longwave gases in the line-by-line reference
-- [ ] Add O₃, CH₄ and N₂O lines (HITRAN, same profile, 100 cm⁻¹ cut) to `lbl_column.py`.
-- [ ] Run both Earth columns with ozone from `init_ozone`, CH₄ and N₂O at the values of the AMIP states: each gas alone, then all three. Compare each gas's change in OLR and surface down with RRTMG's.
+- [x] Add O₃, CH₄ and N₂O lines (HITRAN, same profile, 100 cm⁻¹ cut) to `lbl_column.py`. (Done in `kfit_gases.py`.)
+- [x] Run both Earth columns with ozone from `init_ozone`, CH₄ and N₂O at the values of the AMIP states: each gas alone, then all three. Compare each gas's change in OLR and surface down with RRTMG's.
 
 ### 2. Band layout of the small table, with gases and clouds included
-- [ ] Repeat the band and g-point screen with the three gases and the cloudy cases. Keep the 980 and 1080 cm⁻¹ edges, so ozone's 9.6 µm band is not diluted into the window.
-- [ ] Choose the overlap rule per band (see the risk above).
+- [x] Repeat the band and g-point screen with the three gases and the cloudy cases. Keep the 980 and 1080 cm⁻¹ edges, so ozone's 9.6 µm band is not diluted into the window.
+- [x] Choose the overlap rule per band (see the risk above). **Random overlap in every band; see "Overlap rule, as measured".**
 - [ ] Target, not yet confirmed by Joy: bands × g at or below about 40, under 1 MB with the gases, about 1 W m⁻² against line-by-line at the top and the surface on both columns.
 
 ### 3. Format, builder and runtime
-- [ ] Optional table variables for the minor gases; builder recipe keys; the component asks for a gas only if its table has it.
-- [ ] numba, Python and JAX paths. The JAX kernel refuses more than one gas today, and gives every gas the column air mass; the new path must use each gas's own amount.
-- [ ] Tests: old tables unchanged; the reduction test; gas doubling has the right sign; numba, Python and JAX agree.
+- [x] Optional table variables for the minor gases; builder recipe keys; the component asks for a gas only if its table has it.
+- [x] numba, Python and JAX paths. The JAX kernel refuses more than one gas today, and gives every gas the column air mass; the new path must use each gas's own amount.
+- [x] Tests: old tables unchanged; the reduction test; gas doubling has the right sign; numba, Python and JAX agree.
 
 ### 4. Longwave clouds
-- [ ] Cherry-pick `066268ca`, `a5eab095`, `a7ca1362` from `feature/jax-amip`. Build cloud optics for both band layouts, let the user choose the file, and raise an error when its bands differ from the radiation's.
-- [ ] Check a low liquid cloud, a thin cirrus and an overcast deep cloud against a line-by-line column with spectrally resolved cloud absorption.
+- [x] Cherry-pick `066268ca`, `a5eab095`, `a7ca1362` from `feature/jax-amip`. Build cloud optics for both band layouts, let the user choose the file, and raise an error when its bands differ from the radiation's.
+- [x] Check a low liquid cloud, a thin cirrus and an overcast deep cloud against a line-by-line column with spectrally resolved cloud absorption.
 
 ### 5. Build and check the longwave tables
 - [ ] Build the small and the 17-band table with the gases.
 - [ ] For both: fluxes and per-band errors, heating rates to the model top, 2×CO₂, 2×CH₄ and zero-ozone forcing, all against line-by-line.
-- [ ] 500-day moist RCE for the small table with O₃, CH₄ and N₂O at zero in both schemes, so it compares with the earlier runs. (climt's defaults for CH₄ and N₂O are already zero, so the earlier runs were like for like.)
-- [ ] Run time per call on the numpy path and with numba, cloud optics included.
+- [x] 500-day moist RCE for the small table with O₃, CH₄ and N₂O at zero in both schemes, so it compares with the earlier runs. (climt's defaults for CH₄ and N₂O are already zero, so the earlier runs were like for like.) (+0.50 K. A second run has the gases on in both schemes.)
+- [x] Run time per call on the numpy path and with numba, cloud optics included.
 - [ ] **Stop: report to Joy.** Joy chooses the default. No shipped table changes before that.
 
 ### 6. Shortwave (after the longwave report)

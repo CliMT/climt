@@ -109,8 +109,15 @@ class Case:
             self.lbl[x] = (up, dn)                                     # monochromatic profiles
         self.g, self.cp = float(self.c["g"]), float(self.c["cp"])
 
-    def lbl_bands(self, x, edges):
-        up, dn = self.lbl[x]
+    def lbl_profiles(self, x, tau_extra=None):
+        """Monochromatic up/down profiles; ``tau_extra`` (nlay, nnu) is an
+        absorption optical depth added to every layer (clouds)."""
+        if tau_extra is None:
+            return self.lbl[x]
+        return L.rt(self.piB, self.piBs, (self.kl[x] + self.kc) * self.dmass[:, None] + tau_extra)
+
+    def lbl_bands(self, x, edges, profiles=None):
+        up, dn = self.lbl[x] if profiles is None else profiles
         toa = np.array([up[0, self.m(edges, b)].sum() for b in range(len(edges) - 1)])
         sfc = np.array([dn[-1, self.m(edges, b)].sum() for b in range(len(edges) - 1)])
         net = up.sum(1) - dn.sum(1)
@@ -144,7 +151,9 @@ class Case:
                     out[:, b, j] = -np.log(np.maximum(tr, 1e-300)) / u
         return out
 
-    def ck(self, x, edges, gq):
+    def ck(self, x, edges, gq, tau_extra=None):
+        """``tau_extra`` (nlay, nband): a band-grey absorption optical depth
+        added to every g-point (clouds, as CORK adds them)."""
         g_nodes, w = gq[0], gq[1]
         nb, ng = len(edges) - 1, len(g_nodes)
         kg = self.kg(x, edges, gq) + L.band_mean(self.kc, self.nu, edges)[:, :, None]
@@ -173,7 +182,10 @@ class Case:
                 cs = np.concatenate(([0.0], np.cumsum(self.piBs[mb][o])))
                 ss[b] = (cs[hi] - cs[lo]) / w
             sl, ss = sl.reshape(nlay, nb * ng), ss.reshape(nb * ng)
-        up, dn = L.rt(sl, ss, (kg * self.dmass[:, None, None]).reshape(nlay, nb * ng))
+        dtau = kg * self.dmass[:, None, None]
+        if tau_extra is not None:
+            dtau = dtau + tau_extra[:, :, None]
+        up, dn = L.rt(sl, ss, dtau.reshape(nlay, nb * ng))
         ww = np.tile(w, nb)
         toa = (up[0] * ww).reshape(nb, ng).sum(1)
         sfc = (dn[-1] * ww).reshape(nb, ng).sum(1)
@@ -218,6 +230,26 @@ def evaluate(cases, edges, gq):
     return out
 
 
+def table_fluxes(C, path, x=1, tau_extra=None, recipe=None):
+    """A built table's per-band TOA-up and surface-down fluxes and net-flux
+    profile on case ``C``'s layers, at ``x`` times its CO2; ``tau_extra``
+    (nlay, nband) is a band-grey optical depth added to every g-point."""
+    recipe = recipe or lc.apply_overrides(load(str(L.RECIPE_PATH)))
+    c = dict(C.c, co2_vmr=np.asarray(C.c["co2_vmr"]) * x)
+    k, w, f_lay, f_sfc, edges = L.table_kg(path, c, recipe)
+    nlay, nb, ng = k.shape
+    sig_l = L.SIGMA * c["T_mid"] ** 4
+    sig_s = L.SIGMA * float(c["Ts"]) ** 4
+    dtau = k * C.dmass[:, None, None]
+    if tau_extra is not None:
+        dtau = dtau + tau_extra[:, :, None]
+    up, dn = L.rt(np.repeat(f_lay * sig_l[:, None], ng, axis=1), np.repeat(f_sfc * sig_s, ng),
+                  dtau.reshape(nlay, nb * ng))
+    ww = np.asarray(w, float).reshape(-1)
+    return ((up[0] * ww).reshape(nb, ng).sum(1), (dn[-1] * ww).reshape(nb, ng).sum(1),
+            up @ ww - dn @ ww, list(edges))
+
+
 def evaluate_table(cases, path):
     """``evaluate``'s metrics for a built table, read through climt's own
     interpolators (``earth_kfit_ladder.table_kg``: k, continuum, the table's
@@ -229,18 +261,8 @@ def evaluate_table(cases, path):
     for name, C in cases.items():
         res = {}
         for x in (1, 2, 4):
-            c = dict(C.c, co2_vmr=np.asarray(C.c["co2_vmr"]) * x)
-            k, w, f_lay, f_sfc, edges = L.table_kg(path, c, recipe)
-            nlay, nb, ng = k.shape
-            sig_l = L.SIGMA * c["T_mid"] ** 4
-            sig_s = L.SIGMA * float(c["Ts"]) ** 4
-            up, dn = L.rt(np.repeat(f_lay * sig_l[:, None], ng, axis=1), np.repeat(f_sfc * sig_s, ng),
-                          (k * C.dmass[:, None, None]).reshape(nlay, nb * ng))
-            ww = np.asarray(w, float).reshape(-1)
-            ct = (up[0] * ww).reshape(nb, ng).sum(1)
-            cs = (dn[-1] * ww).reshape(nb, ng).sum(1)
-            cn = up @ ww - dn @ ww
-            lt, ls, ln = C.lbl_bands(x, list(edges))
+            ct, cs, cn, edges = table_fluxes(C, path, x, recipe=recipe)
+            lt, ls, ln = C.lbl_bands(x, edges)
             res[x] = (lt, ls, ln, ct, cs, cn)
         lt, ls, ln, ct, cs, cn = res[1]
         r = dict(d_olr=ct.sum() - lt.sum(), d_sfc=cs.sum() - ls.sum(),

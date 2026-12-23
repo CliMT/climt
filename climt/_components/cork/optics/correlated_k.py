@@ -20,6 +20,8 @@ _NETCDF_VARS = (
     "solar_source_per_gpoint",
     "rayleigh_coefficient",
     "continuum_kappa",
+    "minor_k_coefficients",
+    "minor_gas_band_mask",
 )
 
 # CO2 runtime axis interpolation: True = geometric (log-k vs log-X_CO2),
@@ -219,7 +221,7 @@ def _load_netcdf_table(path):
                 )
 
         for attr in ("overlap_method", "resolution", "background_is_premixed",
-                     "k_interpolation"):
+                     "k_interpolation", "minor_gas_names"):
             val = getattr(nc, attr, None)
             if val is not None:
                 out[attr] = np.asarray(_decode(val))

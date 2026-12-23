@@ -22,7 +22,7 @@ script's exact computation at that node (the table and this script fit the same
 κ the same way).
 
 Usage: python scripts/experiments/spectral/kfit_axis_attribution.py --case earth_rce
-         [--grid recipe|fine] [--node-check TABLE]
+         [--grid recipe|fine|proposed|small] [--node-check TABLE]
 Writes ``debug_data/spectral/kfit/axes_<case>_<grid>.csv``.
 """
 from __future__ import annotations
@@ -47,6 +47,20 @@ PROPOSED = dict(T=np.array([50.0, 110.0] + list(np.arange(150.0, 331.0, 20.0))
                            + [350.0, 410.0, 470.0, 530.0, 590.0, 650.0, 1000.0]),
                 x=10.0 ** np.array([-8.0, -6.0, -5.0, -4.0, -3.5, -3.0, -2.5, -2.0, -1.75,
                                     -1.5, -1.25, -1.0, 0.0]))
+
+
+SMALL_GRIDS = {
+    "small_a": dict(T=np.array([100.0, 160.0, 200.0, 230.0, 260.0, 290.0, 320.0, 360.0, 600.0]),
+                    p=np.array([1.0, 10.0, 100.0, 316.22777, 1e3, 3162.2777, 1e4, 31622.777, 1e5, 1e6]),
+                    x=10.0 ** np.array([-8.0, -6.0, -5.0, -4.0, -3.5, -3.0, -2.75, -2.5, -2.25,
+                                        -2.0, -1.75, -1.5, -1.0, 0.0]),
+                    c=10.0 ** np.array([-5.0, -4.0, -3.5, -3.0, -2.5, -2.0])),
+    "small_b": dict(T=np.array([100.0, 160.0, 200.0, 240.0, 270.0, 300.0, 340.0, 600.0]),
+                    p=np.array([1.0, 10.0, 100.0, 316.22777, 1e3, 3162.2777, 1e4, 31622.777, 1e5, 1e6]),
+                    x=10.0 ** np.array([-8.0, -6.0, -5.0, -4.0, -3.5, -3.0, -2.67, -2.33,
+                                        -2.0, -1.67, -1.33, -1.0, 0.0]),
+                    c=10.0 ** np.array([-5.0, -4.0, -3.5, -3.0, -2.5, -2.0])),
+}
 
 
 class Kappa:
@@ -110,6 +124,14 @@ def run(case, grid="recipe", node_check=None):
         grids.update(FINE)
     elif grid == "proposed":
         grids.update(PROPOSED)
+    elif grid == "small":
+        # the small-table candidates' grids (kfit_recipes/earth_lw_small*.toml)
+        sm = L.load(str(HERE / "kfit_recipes" / "earth_lw_small42.toml"))
+        grids = dict(T=np.asarray(sm.T_grid, float), p=np.asarray(sm.p_grid, float),
+                     x=np.asarray(sm.h2o_vmr_grid, float), c=np.asarray(sm.co2_vmr_grid, float))
+    elif grid.startswith("small_"):
+        # refinements of the small grids, to choose the build's (see SMALL_GRIDS)
+        grids.update(SMALL_GRIDS[grid])
     g8, w8 = L.gl(8)
     vm = L.lc.layer_vmrs(rec, c, "cork")
     st = [dict(T=float(T), p=float(p), x=float(v["H2O"]), c=float(v["CO2"]))
@@ -176,7 +198,8 @@ def check_node(table, kap, edges, g8, grids):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--case", default="earth_rce")
-    ap.add_argument("--grid", choices=("recipe", "fine", "proposed"), default="recipe")
+    ap.add_argument("--grid", choices=("recipe", "fine", "proposed", "small", "small_a", "small_b"),
+                    default="recipe")
     ap.add_argument("--node-check")
     a = ap.parse_args()
     df = run(a.case, a.grid, a.node_check)

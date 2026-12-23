@@ -1,0 +1,43 @@
+  H2O: 81505 lines, cut-off 25 cm^-1, isotopologues all, subtract_cutoff True
+  CO2: 285905 lines, cut-off 100 cm^-1, isotopologues all, subtract_cutoff False
+  layer 1/30 (2 s)
+  layer 2/30 (4 s)
+  layer 3/30 (6 s)
+  layer 4/30 (8 s)
+  layer 5/30 (9 s)
+  layer 6/30 (11 s)
+  layer 7/30 (13 s)
+  layer 8/30 (15 s)
+  layer 9/30 (17 s)
+  layer 10/30 (18 s)
+  layer 11/30 (20 s)
+  layer 12/30 (22 s)
+  layer 13/30 (23 s)
+  layer 14/30 (25 s)
+  layer 15/30 (27 s)
+  layer 16/30 (29 s)
+  layer 17/30 (31 s)
+  layer 18/30 (32 s)
+  layer 19/30 (34 s)
+  layer 20/30 (36 s)
+  layer 21/30 (38 s)
+  layer 22/30 (39 s)
+  layer 23/30 (41 s)
+  layer 24/30 (43 s)
+  layer 25/30 (45 s)
+  layer 26/30 (46 s)
+  layer 27/30 (48 s)
+  layer 28/30 (50 s)
+  layer 29/30 (52 s)
+  layer 30/30 (55 s)
+                d_toa  d_sfc  axis_toa  axis_sfc
+axis      rule                                  
+none (R3) -     -0.08   0.54      0.00      0.00
+T         lin   -0.90   1.93     -0.82      1.39
+          log    0.07   1.01      0.15      0.47
+p         lin   -0.95   0.75     -0.87      0.21
+          log    0.02   0.49      0.10     -0.05
+x         lin   -1.59   2.38     -1.51      1.84
+          log   -0.28   1.20     -0.20      0.66
+c         lin   -0.62   0.82     -0.54      0.28
+          log   -0.15   0.66     -0.07      0.12

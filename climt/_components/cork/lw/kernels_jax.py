@@ -112,6 +112,7 @@ class CorkLWTable(NamedTuple):
     log_cont: jnp.ndarray
     co2_logk: bool
     log_tp: bool
+    minor: dict = None     # minor gases (minor_gases.minor_gas_tau's table_arrays), or None
 
 
 def build_cork_lw_table(table):
@@ -146,7 +147,26 @@ def build_cork_lw_table(table):
             log_cont=jnp.asarray(log_cont, dtype=jnp.float64),
             co2_logk=bool(_CO2_INTERP_LOGK),
             log_tp=k_log_tp(table),
+            minor=_minor_arrays(table),
         )
+
+
+def _minor_arrays(table):
+    """The minor gases' arrays for ``minor_gases.minor_gas_tau`` (k as jnp; the
+    weights, band mask and mass ratios as NumPy: they are static), or None."""
+    from ..optics import minor_gases
+
+    names = minor_gases.minor_gas_names(table)
+    if not names:
+        return None
+    return dict(
+        minor_k=jnp.asarray(table["minor_k_coefficients"], dtype=jnp.float64),
+        T_grid=jnp.asarray(table["temperature_grid"], dtype=jnp.float64),
+        p_grid_log=jnp.asarray(table["pressure_grid_log"], dtype=jnp.float64),
+        weights=np.asarray(table["gpoint_weights"], dtype=np.float64),
+        mask=minor_gases.band_mask(table),
+        mass_ratio=np.array([minor_gases.mass_ratio(g) for g in names]),
+    )
 
 
 def _column_amount_jax(q, p_int, g):
@@ -161,7 +181,8 @@ def _heating_rate_jax(net_flux, p_int, g, cpd):
 
 
 def cork_lw_jax(T, p, p_int, T_surf, h2o, co2, emissivity, tau_cloud,
-                jtable, sigma, g, cpd, diffusivity_factor=DIFFUSIVITY_FACTOR):
+                jtable, sigma, g, cpd, diffusivity_factor=DIFFUSIVITY_FACTOR,
+                minor_vmr=None):
     """Differentiable LW orchestrator: optics -> Planck -> transport -> heating.
 
     Args:
@@ -177,6 +198,8 @@ def cork_lw_jax(T, p, p_int, T_surf, h2o, co2, emissivity, tau_cloud,
         sigma: Stefan-Boltzmann constant [W/m^2/K^4]
         g: gravitational acceleration [m/s^2]
         cpd: dry-air heat capacity [J/kg/K]
+        minor_vmr: (nminor, nlev, ncol) mole fractions of the table's minor
+            gases (needed when it has them)
 
     Returns:
         tendency: (nlev, ncol) temperature tendency [K/s]
@@ -205,6 +228,9 @@ def cork_lw_jax(T, p, p_int, T_surf, h2o, co2, emissivity, tau_cloud,
         jtable.k, jtable.T_grid, jtable.p_grid_log,
         jtable.log_x_grid, jtable.log_c_grid,
         jtable.has_cont, jtable.log_cont, jtable.co2_logk, jtable.log_tp)
+    if jtable.minor is not None:
+        from ..optics.minor_gases import minor_gas_tau
+        tau = minor_gas_tau(jnp, jtable.minor, tau, T, log_p, minor_vmr, air, jtable.log_tp)
 
     # cloud optical depth: (nlev,ncol,nband) -> (nband,1,nlev,ncol)
     tau = tau + jnp.transpose(tau_cloud, (2, 0, 1))[:, None, :, :]
