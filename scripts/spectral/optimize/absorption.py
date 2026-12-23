@@ -98,8 +98,14 @@ def _continuum_k(nu, T: float, p: float, x: float) -> np.ndarray:
 def resolve_recipe(recipe):
     """``recipe`` with its line files found (or fetched) and pinned, and sampled
     on one wavenumber grid, the one the builder sorts on, even if it samples in
-    two pieces. Prints the files and their citations, so do it once per recipe."""
-    return resolve_data(dataclasses.replace(recipe, kappa_split_cm1=None))[0]
+    two pieces. Gases it stores apart join ``lines``: the optimizer decides anew
+    where they go. Prints the files and their citations, so do it once per recipe."""
+    r = resolve_data(dataclasses.replace(recipe, kappa_split_cm1=None))[0]
+    if r.minor_lines:
+        every = {**r.lines, **r.minor_lines}
+        r = dataclasses.replace(r, lines={g: every[g] for g in r.raw["lines"]}, minor_lines={},
+                                minor_gases={})
+    return r
 
 
 def load_absorption(recipe, profile, cache_dir=CACHE_DIR) -> Absorption:

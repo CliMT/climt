@@ -106,6 +106,12 @@ figure, and `recipes/` has layouts that `build` accepts. If the error on the
 held-out columns is much larger than on the searched ones, add more search
 profiles.
 
+A gas without an amount axis is stored apart, in the bands where leaving it out
+would change a flux by more than 0.02 W m⁻². The errors include CORK's own
+overlap of these gases. CORK takes only O₃, CH₄ and N₂O this way, and only in a
+table with an H₂O axis. Layouts that need more are listed without a recipe, and
+`front.md` says why.
+
 The search covers the bands and g-points only. The temperature, pressure and
 gas-amount grids stay as the recipe has them. All settings are listed in
 `scripts/spectral/optimize/settings.py`, and the README has the file formats.

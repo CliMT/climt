@@ -11,9 +11,11 @@ import pytest
 from scripts.spectral.cork.build import nu_grid
 from scripts.spectral.cork.k_distribution import g_quadrature
 from scripts.spectral.optimize import report
+from scripts.spectral.optimize.intervals import additive_gases
 from scripts.spectral.optimize.recipes import tidy_edges, write_recipe
 from scripts.spectral.optimize.report import (Front, Point, held_out_warning, pick_spaced,
                                               write_csv)
+from scripts.spectral.optimize.settings import OptimizeSettings
 from scripts.spectral.recipe import load
 
 from .conftest import EARTH5, recipe_from
@@ -27,7 +29,7 @@ LAYOUT = ((0, 2, 1), (2, 4, 1))
 def write(base, path, axis_set=("H2O", "CO2"), stored=(), layout=LAYOUT, edges=EDGES,
           quadrature=(3, None)):
     n = len(edges) - 1
-    everywhere = np.zeros((n, n + 1, len(base.lines) - len(axis_set)), bool)
+    everywhere = np.zeros((n, n + 1, len(base.raw["lines"]) - len(axis_set)), bool)
     for band, a in stored:
         everywhere[band[0], band[1], a] = True
     write_recipe(base, layout, edges, quadrature, axis_set, everywhere, path)
@@ -72,17 +74,63 @@ def test_all_other_settings_survive_the_writing(tmp_path):
     assert r.cia[0].file == str(tmp_path / "cia" / "N2-N2.cia") and r.cia[0].vmr == (0.7, 0.8)
 
 
-def test_a_stored_separate_gas_cannot_be_written_yet(tmp_path):
-    base = recipe_from(tmp_path, EARTH5)        # additive: O3, CH4, N2O
-    with pytest.raises(NotImplementedError, match="O3, N2O"):
-        write(base, tmp_path / "out.toml", stored=[((0, 2), 0), ((2, 4), 2)])
+FOUR = tuple((i, i + 1, 1) for i in range(4))
+
+
+def test_separate_gases_are_written_in_the_bands_that_store_them(tmp_path):
+    base = recipe_from(tmp_path, EARTH5)        # separate: O3, CH4, N2O
+    raw = np.array([10.0, nu_grid(10.0, 3250.0, 0.1)[1901], 600.0, 800.0, 3250.0])
+    assert raw[1] != 200.1                      # an edge that cannot be rounded
+    r = write(base, tmp_path / "out.toml", layout=FOUR, edges=raw, stored=[
+        ((0, 1), 0), ((1, 2), 0), ((3, 4), 0), ((2, 3), 2)])
+    assert tomllib.loads((tmp_path / "out.toml").read_text())["cork"]["minor_gases"] == {
+        "O3": [[10.0, 600.0], [800.0, 3250.0]], "N2O": [[600.0, 800.0]]}
+    assert r.minor_gases == {"O3": [0, 1, 3], "N2O": [2]}
+    assert set(r.lines) == {"H2O", "CO2"} and set(r.minor_lines) == {"O3", "N2O"}
+    assert r.unplaced_gases == ()
+    # no band stores CH4: it is left out, with the reason
+    assert "CH4" not in r.raw["lines"] and [n for n in r.notes if n.startswith("CH4 is not")]
+    assert not any(n.startswith(("O3", "N2O")) for n in r.notes)
+    r = write(base, tmp_path / "one.toml", layout=FOUR, edges=raw, stored=[((1, 2), 1)])
+    assert r.raw["cork"]["minor_gases"] == {"CH4": [[raw[1], 600.0]]}
+
+
+@pytest.mark.parametrize("order", [("O3", "CH4", "N2O"), ("N2O", "O3", "CH4")])
+def test_separate_gases_keep_the_order_they_were_scored_in(tmp_path, order):
+    def table(g):
+        return f"[lines.{g}]\ncutoff_cm1 = 100.0\n"
+    old = "".join(map(table, ("O3", "CH4", "N2O")))
+    assert old in EARTH5
+    base = recipe_from(tmp_path, EARTH5.replace(old, "".join(map(table, order))))
+    axes = ("H2O", "CO2")
+    assert additive_gases(OptimizeSettings.from_recipe(base), axes) == order
+    r = write(base, tmp_path / "out.toml", stored=[((2, 4), 0), ((0, 2), 1), ((0, 2), 2)])
+    assert tuple(r.minor_gases) == order
+
+
+def test_a_base_recipe_with_separate_gases_gets_new_bands(tmp_path):
+    """Its own [cork] minor_gases name bands the layout does not have."""
+    base = recipe_from(tmp_path, EARTH5.replace(
+        "[optimize]", "minor_gases = {O3 = [[600.0, 800.0]]}\n[optimize]"))
+    s = OptimizeSettings.from_recipe(base)
+    assert s.runtime_gases == ("H2O", "CO2", "O3", "CH4", "N2O")
+    assert write(base, tmp_path / "a.toml").minor_gases == {}
+    assert write(base, tmp_path / "b.toml", stored=[((2, 4), 1)]).minor_gases == {"CH4": [1]}
+
+
+def test_a_separate_gas_the_runtime_does_not_take_is_refused(tmp_path):
+    base = recipe_from(tmp_path, EARTH5)        # separate: CO2, O3, CH4, N2O
+    with pytest.raises(NotImplementedError, match="^CO2 .*takes only O3, CH4, N2O"):
+        write(base, tmp_path / "out.toml", axis_set=("H2O",), stored=[((0, 2), 0), ((0, 2), 1)])
     assert not (tmp_path / "out.toml").exists()
 
 
-def test_carbon_dioxide_without_an_axis_is_a_separate_gas(tmp_path):
-    base = recipe_from(tmp_path, TWO_GASES)
-    with pytest.raises(NotImplementedError, match="CO2"):
-        write(base, tmp_path / "out.toml", axis_set=("H2O",), stored=[((0, 2), 0)])
+def test_a_separate_gas_without_a_water_axis_is_refused(tmp_path):
+    base = recipe_from(tmp_path, EARTH5.replace("[cork]\n",
+                                                "[cork]\ninclude_mtckd_continuum = false\n"))
+    with pytest.raises(NotImplementedError, match="^O3 .*needs an H2O axis"):
+        write(base, tmp_path / "out.toml", axis_set=(), stored=[((0, 2), 2)])
+    assert not (tmp_path / "out.toml").exists()
 
 
 def test_a_gas_stored_only_in_bands_the_layout_lacks_is_left_out_with_a_note(tmp_path):

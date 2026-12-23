@@ -10,6 +10,7 @@ from pathlib import Path
 import numpy as np
 
 from ..cork.build import nu_grid, sample_range
+from ..cork.recipe import MINOR_GASES
 from ..socrates.recipe import resolve_path
 from .intervals import additive_gases
 from .report import axis_label
@@ -69,24 +70,46 @@ def _toml(raw: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
+def _ranges(has, edges) -> list[list[float]]:
+    """[lo, hi] of each run of neighbouring bands where ``has`` is true."""
+    out = []
+    for lo, hi, x in zip(edges[:-1], edges[1:], has):
+        if x and out and out[-1][1] == lo:
+            out[-1][1] = hi
+        elif x:
+            out.append([lo, hi])
+    return out
+
+
+def _check_separate(gases, axis_set) -> None:
+    """Raise NotImplementedError unless CORK can hold ``gases`` apart from the axes."""
+    apart = (f"{', '.join(gases)} would be stored apart from the amount axes "
+             f"({axis_label(axis_set)})")
+    if gases and "H2O" not in axis_set:
+        raise NotImplementedError(f"{apart}, which needs an H2O axis in the table")
+    others = [g for g in gases if g not in MINOR_GASES]
+    if others:
+        raise NotImplementedError(f"{', '.join(others)} would be stored apart from the amount "
+                                  f"axes ({axis_label(axis_set)}), but CORK takes only "
+                                  f"{', '.join(MINOR_GASES)} that way")
+
+
 def write_recipe(base, layout, edges_cm1, quadrature, axis_set, stored, path) -> None:
     """Write ``base`` with the bands of ``layout``, one ``quadrature`` (ngpt, None
     or (g_s, n_low)) for all of them and the amount axes ``axis_set``, and without
     ``[optimize]``.
 
-    ``stored`` (n, n + 1, additive gas) is the interval table's. A gas outside the
-    axes and the composition that some band stores has no place in the table
-    format yet: NotImplementedError. One that no band stores is left out, with a
-    note. Relative paths are made absolute, as the file is in another directory."""
+    ``stored`` (n, n + 1, additive gas) is the interval table's. The gases that
+    some band stores go into ``cork.minor_gases``, in the order they were scored
+    in, because CORK's result depends on it. NotImplementedError if CORK cannot
+    hold them. A gas that no band stores is left out, with a note. Relative paths
+    are made absolute, as the file is in another directory."""
     if len({q for *_, q in layout}) != 1:
         raise ValueError("a recipe holds one g rule for all bands")
     settings = OptimizeSettings.from_recipe(base)
     gases = additive_gases(settings, axis_set)
     used = [g for a, g in enumerate(gases) if any(stored[i, j, a] for i, j, _ in layout)]
-    if used:
-        raise NotImplementedError(
-            f"{', '.join(used)} would be stored apart from the amount axes "
-            f"({axis_label(axis_set)}), which the table format cannot do yet")
+    _check_separate(used, axis_set)
 
     raw = copy.deepcopy(base.raw)
     del raw["optimize"]
@@ -98,6 +121,8 @@ def write_recipe(base, layout, edges_cm1, quadrature, axis_set, stored, path) ->
     notes = [notes] if isinstance(notes, str) else list(notes)
     cork = raw["cork"]
     for g in gases:
+        if g in used:
+            continue
         del raw["lines"][g]
         cork.pop(f"{g.lower()}_vmr_grid", None)
         notes.append(f"{g} is not in this table: leaving it out changes no band's flux by more "
@@ -108,7 +133,12 @@ def write_recipe(base, layout, edges_cm1, quadrature, axis_set, stored, path) ->
                           f"from {os.path.basename(base.path)}; amount axes: {axis_label(axis_set)}")
     cork.pop("source_attr", None)       # it named the base recipe
     edges = [edges_cm1[layout[0][0]], *(edges_cm1[j] for _, j, _ in layout)]
-    raw["bands"] = {"edges_cm1": tidy_edges(edges, recipe_grid(base))}
+    edges = tidy_edges(edges, recipe_grid(base))
+    raw["bands"] = {"edges_cm1": edges}
+    cork.pop("minor_gases", None)       # the base recipe's have its own bands
+    if used:
+        cork["minor_gases"] = {
+            g: _ranges([stored[i, j, gases.index(g)] for i, j, _ in layout], edges) for g in used}
     cork["ngpt"], split = int(quadrature[0]), quadrature[1]
     cork.pop("g_split", None)
     if split is not None:

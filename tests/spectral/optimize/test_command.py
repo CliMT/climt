@@ -97,27 +97,44 @@ def test_three_gases_with_two_axis_sets(here, capsys):
     assert {p.name for p in d.iterdir()} == {
         "front.csv", "front.md", "front.png", "interval_table_H2O.npz",
         "interval_table_H2O_CO2.npz", "recipes"}
-    # O3 is stored apart in every layout: no recipe can hold it yet
-    assert all(r["recipe path"] == "" for r in rows) and list((d / "recipes").iterdir()) == []
+    # beside H2O alone, CO2 is stored apart too, which CORK cannot hold
+    written = {r["axis set"] for r in rows if r["recipe path"]}
+    assert written == {"H2O, CO2"}
+    assert len(list((d / "recipes").iterdir())) == sum(bool(r["recipe path"]) for r in rows)
     text = (d / "front.md").read_text()
-    for line in (x for x in text.splitlines() if x.startswith("- Axes") and "recipes" in x):
-        picked = sum(r["one g or per band"] == "one g"
-                     and line.startswith(f"- Axes {r['axis set']},") for r in rows)
-        skipped, of = map(int, re.search(r"for (\d+) of (\d+) layouts picked", line).groups())
-        assert skipped == of and 1 < of <= min(picked, 12) and "O3" in line
-    assert text.count("layouts picked") == 2
+    (line,) = (x for x in text.splitlines() if x.startswith("- Axes") and "layouts picked" in x)
+    picked = sum(r["one g or per band"] == "one g" and r["axis set"] == "H2O" for r in rows)
+    skipped, of = map(int, re.search(r"for (\d+) of (\d+) layouts picked", line).groups())
+    assert skipped == of and 1 < of <= min(picked, 12)
+    assert line.startswith("- Axes H2O,") and "CO2" in line and "takes only O3, CH4, N2O" in line
     assert all(r["error on held-out columns"] for r in rows)
     out = capsys.readouterr().out
-    assert out.count("cite:") == 1
-    assert "no recipes" in out and "and recipes/" not in out
+    assert out.count("cite:") == 1 and "and recipes/" in out
     for stage in ("absorption", "candidate edges", "interval errors", "search"):
         assert stage in out
 
 
-def test_one_gas_and_no_axis(here):
+def test_recipes_with_a_separate_gas_store_it_where_the_front_says(here):
+    rows = go(here, THREE + 'axis_sets = [["H2O", "CO2"]]\n')
+    rows = [r for r in rows if r["recipe path"]]
+    assert len(rows) > 1
+    for row in rows:
+        r = load(str(here / "front" / row["recipe path"]))
+        stored = json.loads(row["gases stored per band"])
+        assert r.minor_gases == {"O3": [b for b, gases in enumerate(stored) if gases == ["O3"]]}
+        assert r.unplaced_gases == ()
+
+
+def test_one_gas_and_no_axis(here, capsys):
     rows = go(here, ONE)
     assert set(fronts(rows)) == {("none", "one g"), ("none", "per band")}
     assert (here / "front" / "interval_table_none.npz").exists()
+    # CORK mixes separate gases only beside an H2O axis
+    assert all(r["recipe path"] == "" for r in rows)
+    (line,) = (x for x in (here / "front" / "front.md").read_text().splitlines()
+               if "layouts picked" in x)
+    assert "CH4" in line and "needs an H2O axis" in line
+    assert "no recipes (see front.md)" in capsys.readouterr().out
 
 
 def test_every_recipe_loads_and_drops_the_optimize_section(here, capsys):

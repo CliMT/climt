@@ -264,3 +264,17 @@ def test_interrupted_write_leaves_no_cache_file(tmp_path, recipe3, profile3, mon
     with pytest.raises(OSError, match="disk full"):
         load_absorption(recipe3, profile3, tmp_path / "cache")
     assert list((tmp_path / "cache").iterdir()) == []
+
+
+def test_gases_the_recipe_stores_apart_are_runtime_gases_too(tmp_path, profile3):
+    """A table's separate gases are in ``minor_lines``, not in ``lines``."""
+    profile3.vmr["O3"] = np.full(3, 1e-5)
+    grid = "h2o_vmr_grid = [1e-6, 1e-2]\n"
+    lines = RECIPE.replace("[lines.CO2]", "[lines.O3]\ncutoff_cm1 = 25.0\n[lines.CO2]").replace(
+        "[optimize]", grid + "[optimize]")
+    here = lines.replace("[optimize]", "minor_gases = {O3 = [[600.0, 700.0]]}\n[optimize]")
+    apart, plain = (load_absorption(recipe_from(tmp_path, x), profile3, tmp_path / "cache")
+                    for x in (here, lines))
+    assert list(apart.gas) == list(plain.gas) == ["H2O", "O3", "CO2", "O2"]
+    np.testing.assert_array_equal(apart.gas["O3"], plain.gas["O3"])
+    assert apart.gas["O3"].max() > 0

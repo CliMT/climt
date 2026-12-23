@@ -27,7 +27,10 @@ additive gas, one k per kg, cannot follow. Axis sets without H2O are then not
 offered. The optimizer is longwave only for now.
 
 The runtime gases are those with a ``[lines.GAS]`` table that are not in
-``cork.composition``. Relative paths resolve against the recipe's directory.
+``cork.composition``, also those the recipe has in ``cork.minor_gases``. Those
+that are not axes are mixed in, and written, in the order of their tables. CORK
+takes only some gases apart from the axes, and only beside an H2O axis: a layout
+that needs more is scored but gets no recipe (recipes.py). Relative paths resolve against the recipe's directory.
 """
 from __future__ import annotations
 
@@ -225,7 +228,7 @@ class OptimizeSettings:
                                       "for now")
         check_keys(o, OPTIMIZE_KEYS, "optimize")
         base = os.path.dirname(recipe.path)
-        gases = tuple(g for g in recipe.lines if g not in recipe.composition)
+        gases = tuple(g for g in recipe.raw.get("lines", {}) if g not in recipe.composition)
         search, held_out = _profiles(o, base)
         given = o.get("tolerances", {})
         check_keys(given, frozenset(DEFAULT_TOLERANCES), "optimize.tolerances")

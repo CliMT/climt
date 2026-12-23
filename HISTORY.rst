@@ -18,6 +18,8 @@ Unreleased
   g-points of a longwave CORK table: it searches for the layouts with the least error
   against line-by-line at each run time, judges them on held-out columns, and writes them
   as a table, a figure and recipes (``docs/radiative-transfer/table-generation.qmd``).
+  Gases without an amount axis (O3, CH4, N2O) are mixed as CORK does at runtime, and the
+  recipes store them in ``cork.minor_gases``.
 * **CORK band edges (SOCRATES Phase 3)** — user-visible changes:
 
   - Earth CORK LW results change: H2O is now interpolated in log-k on a
