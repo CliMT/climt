@@ -1,6 +1,9 @@
-"""Minor gases of a CORK longwave table (O3, CH4, N2O), at runtime amounts.
+"""Minor gases of a CORK table, at runtime amounts.
 
-A table may store, apart from its main k (H2O and CO2, with their VMR axes),
+The longwave tables store O3, CH4 and N2O this way, the shortwave ones CO2,
+O3, O2 and CH4.
+
+A table may store, apart from its main k (with its H2O and CO2 VMR axes),
 the k-distribution of each minor gas on its own, without H2O or CO2 axes:
 
     minor_k_coefficients   (nminor, nband, ngpt, nT, nP)  m^2 per kg of the gas,
@@ -39,7 +42,9 @@ if HAS_NUMBA:
 
 # Table gas name -> state quantity (mole fraction in air).
 MINOR_GAS_STATE_NAME = {
+    "CO2": "mole_fraction_of_carbon_dioxide_in_air",
     "O3": "mole_fraction_of_ozone_in_air",
+    "O2": "mole_fraction_of_oxygen_in_air",
     "CH4": "mole_fraction_of_methane_in_air",
     "N2O": "mole_fraction_of_nitrous_oxide_in_air",
 }
@@ -72,6 +77,23 @@ def band_mask(table):
     if "minor_gas_band_mask" in table:
         return np.asarray(table["minor_gas_band_mask"]).astype(bool)
     return k.reshape(k.shape[0], k.shape[1], -1).max(axis=-1) > 0.0
+
+
+def table_arrays(xp, table):
+    """``minor_gas_tau``'s ``table_arrays`` for a loaded table, or None if it
+    has no minor gases. k and its grids are ``xp`` arrays; the weights, band
+    mask and mass ratios are NumPy: they are static."""
+    names = minor_gas_names(table)
+    if not names:
+        return None
+    return dict(
+        minor_k=xp.asarray(table["minor_k_coefficients"], dtype=xp.float64),
+        T_grid=xp.asarray(table["temperature_grid"], dtype=xp.float64),
+        p_grid_log=xp.asarray(table["pressure_grid_log"], dtype=xp.float64),
+        weights=np.asarray(table["gpoint_weights"], dtype=np.float64),
+        mask=band_mask(table),
+        mass_ratio=np.array([mass_ratio(gas) for gas in names]),
+    )
 
 
 def _bracket(xp, grid, v):
@@ -230,7 +252,7 @@ def stored_pairs(mask):
 def minor_gas_tau(xp, table_arrays, tau, T, log_p, vmr, dmass, log_tp):
     """The whole step: interpolate, scale by each gas's mass path, overlap.
 
-    table_arrays: dict with ``minor_k`` (nminor, nband, ngpt, nT, nP),
+    table_arrays: the function ``table_arrays``'s dict, with ``minor_k`` (nminor, nband, ngpt, nT, nP),
     ``T_grid``, ``p_grid_log`` (xp arrays), ``weights`` (nband, ngpt) and
     ``mask`` (nminor, nband), ``mass_ratio`` (nminor,) (NumPy).
     vmr (nminor, nlev, ncol) mole fractions; dmass (nlev, ncol) air mass per

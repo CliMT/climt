@@ -90,15 +90,7 @@ class CorkLongwaveRadiation(TendencyComponent):
                     "minor gases (minor_k_coefficients) need a pre-mixed background "
                     "table, whose k is per kg of air")
             if self._minor_gases:
-                self._minor_np = dict(
-                    minor_k=np.asarray(self._table["minor_k_coefficients"], dtype=np.float64),
-                    T_grid=np.asarray(self._table["temperature_grid"], dtype=np.float64),
-                    p_grid_log=np.asarray(self._table["pressure_grid_log"], dtype=np.float64),
-                    weights=np.asarray(self._table["gpoint_weights"], dtype=np.float64),
-                    mask=minor_gases.band_mask(self._table),
-                    mass_ratio=np.array([minor_gases.mass_ratio(gas)
-                                         for gas in self._minor_gases]),
-                )
+                self._minor_np = minor_gases.table_arrays(np, self._table)
 
         self._jax_table = None
 

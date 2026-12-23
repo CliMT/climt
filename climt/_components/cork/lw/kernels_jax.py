@@ -13,6 +13,7 @@ from jax import lax
 
 from ..optics.correlated_k import _CO2_INTERP_LOGK, k_log_tp, planck_temperature_grid
 from ..optics.correlated_k_jax import _bracket, compute_tau_jax
+from ..optics.minor_gases import table_arrays as minor_table_arrays
 
 DIFFUSIVITY_FACTOR = 1.66
 
@@ -156,26 +157,8 @@ def build_cork_lw_table(table):
             co2_logk=bool(_CO2_INTERP_LOGK),
             ndim=int(k.ndim),
             log_tp=k_log_tp(table),
-            minor=_minor_arrays(table),
+            minor=minor_table_arrays(jnp, table),
         )
-
-
-def _minor_arrays(table):
-    """The minor gases' arrays for ``minor_gases.minor_gas_tau`` (k as jnp; the
-    weights, band mask and mass ratios as NumPy: they are static), or None."""
-    from ..optics import minor_gases
-
-    names = minor_gases.minor_gas_names(table)
-    if not names:
-        return None
-    return dict(
-        minor_k=jnp.asarray(table["minor_k_coefficients"], dtype=jnp.float64),
-        T_grid=jnp.asarray(table["temperature_grid"], dtype=jnp.float64),
-        p_grid_log=jnp.asarray(table["pressure_grid_log"], dtype=jnp.float64),
-        weights=np.asarray(table["gpoint_weights"], dtype=np.float64),
-        mask=minor_gases.band_mask(table),
-        mass_ratio=np.array([minor_gases.mass_ratio(g) for g in names]),
-    )
 
 
 def _column_amount_jax(q, p_int, g):
