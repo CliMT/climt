@@ -83,10 +83,12 @@ def turbulent_column(z0=Z0, wind=WIND, boundary_layer=True):
     lw = CorkLongwaveRadiation(optics="correlated_k", table="tour_gray_lw",
                                diffusivity_factor=2.0)
     surface = SlabSurface()
-    steppers = ([SimpleBoundaryLayer(surface_fluxes="bulk", roughness_length=z0)]
+    steppers = ([SimpleBoundaryLayer(surface_fluxes="bulk")]
                 if boundary_layer else [])
     state = get_default_state([lw, surface] + steppers,
                               grid_state=get_grid(nx=1, ny=1, nz=NZ))
+    if boundary_layer:
+        state["surface_roughness_length"].values[:] = z0
     state["ocean_mixed_layer_thickness"].values[:] = SLAB_DEPTH
     state["downwelling_shortwave_flux_in_air"].values[:] = 0.0
     state["downwelling_shortwave_flux_in_air"].values[0, ...] = SOLAR
@@ -458,9 +460,9 @@ def resettle(wind=WIND, z0=Z0, every_step=None, n_steps=N_RESETTLE):
     ``every_step``, if given, runs at the end of every step, before the record.
     """
     state = copy.deepcopy(turbulent)
+    state["surface_roughness_length"].values[:] = z0
     lw, surface = tendencies[:2]
-    boundary_layer = [SimpleBoundaryLayer(surface_fluxes="bulk",
-                                          roughness_length=z0)]
+    boundary_layer = [SimpleBoundaryLayer(surface_fluxes="bulk")]
     if every_step is None:
         forcing = [stepping.wind_relaxation(state, wind, initialise=False)]
     else:

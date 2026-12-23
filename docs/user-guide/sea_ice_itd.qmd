@@ -413,6 +413,15 @@ consistent:
 Any field of `SeaIceParameters` can be set by name, for example
 `ThicknessDistributionSeaIce(frazil_thickness=0.15)`. The bins default to `sinh_bins()`.
 
+## With the air's implicit response
+
+`ThicknessDistributionSeaIce(implicit_surface_flux=True)` stepped as
+`Surface(ice, "sea", fluxes="implicit", over="ocean")` is given the turbulent fluxes and slopes
+that include the air's response $R$ and the no-flux values $T_1^{*}$, $q_1^{*}$
+(`CoupledSurface(..., air_response=True)` with a boundary layer that reports them), and returns
+the given flux plus its correction. The mode refuses `interval`, and this surface is accepted
+in no other mode. See [Implicit surface-atmosphere coupling](surface_coupling.qmd).
+
 ## Parameters
 
 The physical constants are not set by the sea ice: each defaults to climt's constant registry
@@ -439,9 +448,10 @@ Snow on sea ice is a wind-packed snowpack, so it has its own two constants
 registry's fresh snow (`density_of_solid_phase_as_snow`, 100 kg m⁻³, and
 `thermal_conductivity_of_solid_phase_as_snow`, 0.2 W m⁻¹ K⁻¹) that `LandIceSurface` uses.
 
+The drag coefficient in $D$ is not a parameter: it comes from the `diagnostics=` list (default `[ConstantDrag()]`, 0.0011; `[]` reads the state's `surface_drag_coefficient_for_heat_in_air`, and the component does not report the value it used, so the state keeps the boundary layer's). The latent part of $D$ uses climt's `latent_heat_of_condensation`, as the fluxes the ice is given.
+
 | scheme parameter | default | source |
 |---|---|---|
-| `bulk_coefficient` | 0.0011 | the stack's bulk formula (for $D$, whose latent part uses climt's `latent_heat_of_condensation`, as the fluxes the ice is given) |
 | `thickness_diffusivity` ($k_2$) | 5.625 × 10⁻⁸ m² s⁻¹ | @toppaladoddi2023, $t_R = 10^6$ s |
 | `frazil_thickness` ($h_{new}$) | 0.10 m | @toppaladoddi2023 ($H_c$) |
 | `ice_ocean_heat_transfer` ($c$) | 0.0057 | Generic-PCM |

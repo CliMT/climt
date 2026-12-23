@@ -1,43 +1,85 @@
 import copy
-from typing import NamedTuple
 
 import numpy as np
 from sympl import Stepper, get_constant, initialize_numpy_arrays_with_properties
 
 from ..._core.backend import jit_compile, prange
 from ..._core.condensibles import get_condensible_constants
+from ..._core.diagnostic_lists import (
+    LIST_SUPPLIED_QUANTITIES,
+    merge_diagnostic_properties,
+    run_diagnostics,
+)
 from ..._core.jax_support import is_jax_array, require_x64
-from ..simple_boundary_layer.component import _FLUX_MODES, _diffuse_profile
-from .stability import interface_c, mixing_length, stability_function, surface_c
+from ..._core.surface_fluxes import (
+    AIR_HUMIDITY_RESPONSE,
+    AIR_TEMPERATURE_RESPONSE,
+    air_response_increments,
+    bulk_conductance,
+    bulk_fluxes,
+    bulk_stress,
+)
+from ..simple_boundary_layer.component import (
+    _FLUX_MODES,
+    _RESPONSE_NAME,
+    _diffuse_profile,
+)
+from .drag import LouisDrag
+from .stability import (
+    _STABLE_FUNCTIONS,
+    StableBoundaryLayerParams,
+    interface_c,
+    mixing_length,
+    stability_function,
+)
 
+_DEFAULTS = StableBoundaryLayerParams._field_defaults
+_CM_NAME = 'surface_drag_coefficient_for_momentum_in_air'
+_CH_NAME = 'surface_drag_coefficient_for_heat_in_air'
+_DRAG_PARAM_ATTRS = {
+    'Rd': '_Rd',
+    'Cp': '_Cp',
+    'g': '_g',
+    'k': '_k',
+    'eps_v': '_eps_v',
+    'P0': '_P0',
+    'b': '_b',
+    'c_star_m': '_c_star_m',
+    'c_star_h': '_c_star_h',
+    'R': '_R',
+    'gust': '_gust',
+}
 
-class StableBoundaryLayerParams(NamedTuple):
-    Rd: float
-    Cp: float
-    g: float
-    k: float
-    Lv: float
-    eps_v: float
-    z0: float
-    P0: float
-    b: float
-    c_star_m: float
-    c_star_h: float
-    R: float
-    lam: float
-    gust: float
-    s_min: float
+_OWN_INPUT_PROPERTIES = {
+    'air_temperature': {'dims': ['mid_levels', '*'], 'units': 'degK'},
+    'specific_humidity': {'dims': ['mid_levels', '*'], 'units': 'kg/kg'},
+    'air_pressure': {'dims': ['mid_levels', '*'], 'units': 'Pa'},
+    'air_pressure_on_interface_levels': {
+        'dims': ['interface_levels', '*'], 'units': 'Pa'},
+    'northward_wind': {'dims': ['mid_levels', '*'], 'units': 'm s^-1'},
+    'eastward_wind': {'dims': ['mid_levels', '*'], 'units': 'm s^-1'},
+    'surface_air_pressure': {'dims': ['*'], 'units': 'Pa'},
+    'surface_temperature': {'dims': ['*'], 'units': 'degK'},
+    'surface_specific_humidity': {'dims': ['*'], 'units': 'kg/kg'},
+    _CM_NAME: {'dims': ['*'], 'units': 'dimensionless'},
+    _CH_NAME: {'dims': ['*'], 'units': 'dimensionless'},
+}
+
+_OWN_DIAGNOSTIC_PROPERTIES = {
+    'surface_downward_northward_stress': {'dims': ['*'], 'units': 'Pa'},
+    'surface_downward_eastward_stress': {'dims': ['*'], 'units': 'Pa'},
+}
 
 
 @jit_compile(parallel=True)
 def _stable_boundary_layer_kernel(
     air_temperature, surface_temperature, air_pressure, air_pressure_int,
     surface_pressure, specific_humidity, surface_humidity, northward_wind,
-    eastward_wind, sensible_heat_flux, latent_heat_flux,
+    eastward_wind, sensible_heat_flux, latent_heat_flux, cond_m_arr, cond_h_arr,
     new_air_temperature, new_specific_humidity, new_northward_wind,
-    new_eastward_wind, north_wind_stress, east_wind_stress,
-    applied_sensible_flux, applied_latent_flux,
+    new_eastward_wind, geo_0_arr, response_arr,
     params, num_cols, timestep, flux_mode, diffuse_dse, long_tail,
+    report_response,
 ):
     Rd = params.Rd
     Cp = params.Cp
@@ -72,7 +114,6 @@ def _stable_boundary_layer_kernel(
             geopotential_T = np.zeros(nlev)
 
         theta_v = T * np.power(params.P0 / p, kappa) * (1.0 + eps_v * q)
-        theta_v_s = Ts * np.power(params.P0 / ps, kappa) * (1.0 + eps_v * qs)
 
         # Interfaces between mid levels i and i + 1: density, Ri, K (eqs. 21-24).
         n = nlev - 1
@@ -97,24 +138,13 @@ def _stable_boundary_layer_kernel(
             K_m[i] = length * length * shear * stability_function(Ri, c_m, params.b, long_tail)
             K_h[i] = length * length * shear * stability_function(Ri, c_h, params.b, long_tail)
 
-        # Surface layer (eqs. 11-14, 20): bulk Ri at the lowest mid level.
-        z1 = z_mid[0]
-        wind = np.sqrt(u[0] * u[0] + v[0] * v[0] + params.gust * params.gust)
-        log_z = np.log(z1 / params.z0)
-        a2 = k * k / (log_z * log_z)
-        Ri_B = g * z1 * (theta_v[0] - theta_v_s) / (theta_v_s * wind * wind)
-        C_m = a2 * stability_function(
-            Ri_B, surface_c(a2, z1, params.z0, params.b, params.c_star_m), params.b, long_tail)
-        C_h = a2 * stability_function(
-            Ri_B, surface_c(a2, z1, params.z0, params.b, params.c_star_h), params.b,
-            long_tail) / params.R
-        rho_1 = p[0] / (Rd * (1.0 + eps_v * q[0]) * T[0])
-        conductance_m = rho_1 * C_m * wind
-        conductance_h = rho_1 * C_h * wind
+        # Surface layer conductance computed by bulk_conductance in array_call.
+        cond_m = cond_m_arr[col]
+        cond_h = cond_h_arr[col]
 
         dp0 = p_int[0] - p_int[1]
-        beta_m = g * conductance_m * timestep / dp0
-        beta_h = g * conductance_h * timestep / dp0
+        beta_m = g * cond_m * timestep / dp0
+        beta_h = g * cond_h * timestep / dp0
         if flux_mode == 1:
             exchange_h = beta_h
             source_T = beta_h * Ts
@@ -139,15 +169,13 @@ def _stable_boundary_layer_kernel(
         new_eastward_wind[:, col] = _diffuse_profile(
             u, p, p_int, rho, K_m, timestep, g, exchange_m, 0.0)
 
-        applied_sensible_flux[col] = Cp * conductance_h * (
-            Ts - new_air_temperature[0, col] - geopotential_T[0])
-        applied_latent_flux[col] = params.Lv * conductance_h * (
-            qs - new_specific_humidity[0, col])
-        north_wind_stress[col] = conductance_m * new_northward_wind[0, col]
-        east_wind_stress[col] = conductance_m * new_eastward_wind[0, col]
+        geo_0_arr[col] = geopotential_T[0]
 
-
-_STABLE_FUNCTIONS = ('long_tail', 'louis1979')
+        if report_response:
+            gamma = _diffuse_profile(
+                np.zeros(nlev), p, p_int, rho, K_h, timestep, g, 0.0, 1.0,
+            )[0]
+            response_arr[col] = gamma * g * timestep / dp0
 
 
 class StableBoundaryLayer(Stepper):
@@ -187,22 +215,19 @@ class StableBoundaryLayer(Stepper):
     Surface fluxes enter as in ``SimpleBoundaryLayer`` (``surface_fluxes``
     ``'bulk'``, ``'external'`` or ``None``), applied implicitly by the same
     solver, and heat is diffused as dry static energy by default.
+
+    Surface drag coefficients come from ``diagnostics`` (default
+    ``[LouisDrag(...)]`` constructed with this component's constants). Any
+    drag coefficient not produced by ``diagnostics`` is read from the model
+    state. When passing a custom ``diagnostics`` list, pass a non-default
+    value for ``gustiness`` or the Louis constants to both
+    ``StableBoundaryLayer`` and ``LouisDrag``.
     """
 
     has_jax_kernel = True
 
-    input_properties = {
-        'air_temperature': {'dims': ['mid_levels', '*'], 'units': 'degK'},
-        'specific_humidity': {'dims': ['mid_levels', '*'], 'units': 'kg/kg'},
-        'air_pressure': {'dims': ['mid_levels', '*'], 'units': 'Pa'},
-        'air_pressure_on_interface_levels': {
-            'dims': ['interface_levels', '*'], 'units': 'Pa'},
-        'northward_wind': {'dims': ['mid_levels', '*'], 'units': 'm s^-1'},
-        'eastward_wind': {'dims': ['mid_levels', '*'], 'units': 'm s^-1'},
-        'surface_air_pressure': {'dims': ['*'], 'units': 'Pa'},
-        'surface_temperature': {'dims': ['*'], 'units': 'degK'},
-        'surface_specific_humidity': {'dims': ['*'], 'units': 'kg/kg'},
-    }
+    input_properties = {}       # set per instance from diagnostics
+    diagnostic_properties = {}  # set per instance from diagnostics
 
     output_properties = {
         'air_temperature': {'dims': ['mid_levels', '*'], 'units': 'degK'},
@@ -211,23 +236,27 @@ class StableBoundaryLayer(Stepper):
         'eastward_wind': {'dims': ['mid_levels', '*'], 'units': 'm s^-1'},
     }
 
-    diagnostic_properties = {
-        'surface_downward_northward_stress': {'dims': ['*'], 'units': 'Pa'},
-        'surface_downward_eastward_stress': {'dims': ['*'], 'units': 'Pa'},
-    }
-
-    def __init__(self, surface_fluxes='bulk', roughness_length=3.21e-5,
-                 stability_constant=9.4,
-                 louis_c_star_momentum=7.4, louis_c_star_heat=5.3,
-                 neutral_drag_ratio=0.74, asymptotic_mixing_length=100.0,
-                 gustiness=1.0, minimum_shear=1e-3, stable_function='long_tail',
-                 diffuse='dry_static_energy', **kwargs):
+    def __init__(
+        self,
+        surface_fluxes='bulk',
+        stability_constant=_DEFAULTS['b'],
+        louis_c_star_momentum=_DEFAULTS['c_star_m'],
+        louis_c_star_heat=_DEFAULTS['c_star_h'],
+        neutral_drag_ratio=_DEFAULTS['R'],
+        asymptotic_mixing_length=_DEFAULTS['lam'],
+        gustiness=_DEFAULTS['gust'],
+        minimum_shear=_DEFAULTS['s_min'],
+        stable_function='long_tail',
+        diffuse='dry_static_energy',
+        diagnostics=None,
+        report_air_response=False,
+        **kwargs,
+    ):
         """
         Args:
             surface_fluxes: ``'bulk'``, ``'external'`` or ``None``, as in
                 ``SimpleBoundaryLayer``. In ``'external'`` mode momentum still
-                uses this component's drag.
-            roughness_length: z0 (m).
+                uses the drag coefficients.
             stability_constant: Louis's b; the stable branch uses b' = b/2,
                 which keeps F and dF/dRi continuous at Ri = 0.
             louis_c_star_momentum, louis_c_star_heat: Louis's C* in the
@@ -236,11 +265,24 @@ class StableBoundaryLayer(Stepper):
                 exchange coefficients; heat and moisture use a^2 F / R.
             asymptotic_mixing_length: lambda (m) in l = kz / (1 + kz/lambda).
             gustiness: velocity (m/s) added in quadrature to the lowest-level
-                wind.
+                wind used in the surface conductance. When passing a custom
+                ``diagnostics`` list, pass any non-default ``gustiness`` or
+                Louis constants to both ``StableBoundaryLayer`` and
+                ``LouisDrag``.
             minimum_shear: shear (s^-1) added in quadrature to the resolved
                 shear at every interface.
             stable_function: ``'long_tail'`` or ``'louis1979'``.
             diffuse: ``'dry_static_energy'`` or ``'temperature'``.
+            diagnostics: Optional list of ``DiagnosticComponent`` instances
+                producing surface drag coefficients (and any extra
+                diagnostics). ``None`` defaults to ``[LouisDrag(...)]`` built
+                with this component's constants. ``[]`` reads both drag
+                coefficients from the model state.
+            report_air_response: report
+                ``air_response_resistance_to_surface_flux`` R (m^2 s kg^-1),
+                and the two increments of the flux applied, as in
+                ``SimpleBoundaryLayer``. Needs
+                ``surface_fluxes='external'``. Default False.
         """
         if surface_fluxes not in _FLUX_MODES:
             raise ValueError(
@@ -258,11 +300,15 @@ class StableBoundaryLayer(Stepper):
             raise ValueError(
                 "diffuse must be 'temperature' or 'dry_static_energy', got %r"
                 % (diffuse,))
+        if report_air_response and surface_fluxes != 'external':
+            raise ValueError(
+                "report_air_response=True needs surface_fluxes='external', "
+                "got %r" % (surface_fluxes,))
+        self._report_air_response = bool(report_air_response)
         self._surface_fluxes = surface_fluxes
         self._flux_mode = _FLUX_MODES[surface_fluxes]
         self._long_tail = stable_function == 'long_tail'
         self._diffuse_dse = diffuse == 'dry_static_energy'
-        self._z0 = roughness_length
         self._b = stability_constant
         self._c_star_m = louis_c_star_momentum
         self._c_star_h = louis_c_star_heat
@@ -271,18 +317,60 @@ class StableBoundaryLayer(Stepper):
         self._gust = gustiness
         self._s_min = minimum_shear
 
+        own_inputs = dict(_OWN_INPUT_PROPERTIES)
+        own_diagnostics = dict(_OWN_DIAGNOSTIC_PROPERTIES)
         if surface_fluxes == 'bulk':
-            self.diagnostic_properties = dict(self.diagnostic_properties)
             for name in ('surface_upward_sensible_heat_flux',
                          'surface_upward_latent_heat_flux'):
-                self.diagnostic_properties[name] = {'dims': ['*'], 'units': 'W m^-2'}
+                own_diagnostics[name] = {'dims': ['*'], 'units': 'W m^-2'}
         elif surface_fluxes == 'external':
-            self.input_properties = dict(self.input_properties)
             for name in ('surface_upward_sensible_heat_flux',
                          'surface_upward_latent_heat_flux'):
-                self.input_properties[name] = {'dims': ['*'], 'units': 'W m^-2'}
+                own_inputs[name] = {'dims': ['*'], 'units': 'W m^-2'}
+
+        if self._report_air_response:
+            own_diagnostics[_RESPONSE_NAME] = {
+                'dims': ['*'], 'units': 'm^2 s kg^-1'}
+            own_diagnostics[AIR_TEMPERATURE_RESPONSE] = {
+                'dims': ['*'], 'units': 'K'}
+            own_diagnostics[AIR_HUMIDITY_RESPONSE] = {
+                'dims': ['*'], 'units': 'kg kg^-1'}
+
+        self._has_default_drag = diagnostics is None
+        if diagnostics is None:
+            self._diagnostics = [
+                LouisDrag(
+                    stability_constant=self._b,
+                    louis_c_star_momentum=self._c_star_m,
+                    louis_c_star_heat=self._c_star_h,
+                    neutral_drag_ratio=self._R,
+                    gustiness=self._gust,
+                    stable_function=stable_function,
+                )
+            ]
+        else:
+            self._diagnostics = list(diagnostics)
+
+        merged_inputs, exposed_diags = merge_diagnostic_properties(
+            own_inputs, self._diagnostics,
+            parent_outputs={**own_diagnostics, **self.output_properties},
+            list_supplied=LIST_SUPPLIED_QUANTITIES,
+            parent_name="StableBoundaryLayer",
+        )
+        self.input_properties = merged_inputs
+        self._exposed_diagnostics = exposed_diags
+        self.diagnostic_properties = {
+            **exposed_diags,
+            **own_diagnostics,
+        }
+
         rd = get_constant('gas_constant_of_dry_air', 'J kg^-1 K^-1')
         condensible = get_condensible_constants()
+        self._rho_l = (
+            get_constant('density_of_liquid_water', 'kg m^-3')
+            if condensible.is_water
+            else condensible.rho_l
+        )
         self._params = StableBoundaryLayerParams(
             Rd=rd,
             Cp=get_constant('heat_capacity_of_dry_air_at_constant_pressure', 'J kg^-1 K^-1'),
@@ -290,10 +378,14 @@ class StableBoundaryLayer(Stepper):
             k=get_constant('von_karman_constant', 'dimensionless'),
             Lv=condensible.Lv,
             eps_v=condensible.Rv / rd - 1.0,
-            z0=self._z0,
             # Cancels out of the Richardson numbers; read so no constant is a keyword.
-            P0=get_constant('reference_air_pressure', 'Pa'), b=self._b, c_star_m=self._c_star_m,
-            c_star_h=self._c_star_h, R=self._R, lam=self._lam, gust=self._gust,
+            P0=get_constant('reference_air_pressure', 'Pa'),
+            b=self._b,
+            c_star_m=self._c_star_m,
+            c_star_h=self._c_star_h,
+            R=self._R,
+            lam=self._lam,
+            gust=self._gust,
             s_min=self._s_min,
         )
         super(StableBoundaryLayer, self).__init__(**kwargs)
@@ -312,7 +404,12 @@ class StableBoundaryLayer(Stepper):
         }
 
     def with_jax_parameters(self, values):
-        """Return a shallow copy with the named JAX parameters replaced."""
+        """Return a shallow copy with the named JAX parameters replaced.
+
+        When ``diagnostics`` was defaulted to ``[LouisDrag(...)]``, the copy's
+        default ``LouisDrag`` is also shallow-copied with any shared parameters
+        updated so gradients and parameter overrides remain consistent.
+        """
         cls = type(self)
         declared = StableBoundaryLayerParams._fields
         for name in values:
@@ -323,6 +420,17 @@ class StableBoundaryLayer(Stepper):
                 )
         new = copy.copy(self)
         new._params = self._params._replace(**values)
+        if self._has_default_drag:
+            drag_updates = {
+                _DRAG_PARAM_ATTRS[name]: val
+                for name, val in values.items()
+                if name in _DRAG_PARAM_ATTRS
+            }
+            if drag_updates:
+                new_drag = copy.copy(self._diagnostics[0])
+                for attr, val in drag_updates.items():
+                    setattr(new_drag, attr, val)
+                new._diagnostics = [new_drag]
         return new
 
     def array_call(self, state, timestep):
@@ -330,11 +438,23 @@ class StableBoundaryLayer(Stepper):
             require_x64(*state.values())
             return self._array_call_jax(state, timestep)
 
+        list_out = run_diagnostics(self._diagnostics, state)
         num_cols = state['air_temperature'].shape[1]
         new_state = initialize_numpy_arrays_with_properties(
             self.output_properties, state, self.input_properties)
         diagnostics = initialize_numpy_arrays_with_properties(
             self.diagnostic_properties, state, self.input_properties)
+        for name in self._exposed_diagnostics:
+            diagnostics[name][:] = np.asarray(list_out[name])
+
+        c_m = np.asarray(
+            (list_out if _CM_NAME in list_out else state)[_CM_NAME],
+            dtype=np.float64,
+        ).reshape(num_cols)
+        c_h = np.asarray(
+            (list_out if _CH_NAME in list_out else state)[_CH_NAME],
+            dtype=np.float64,
+        ).reshape(num_cols)
 
         zeros = np.zeros(num_cols)
         if self._flux_mode == 2:
@@ -342,30 +462,68 @@ class StableBoundaryLayer(Stepper):
             latent = state['surface_upward_latent_heat_flux']
         else:
             sensible = latent = zeros
-        if self._flux_mode == 1:
-            applied_sensible = diagnostics['surface_upward_sensible_heat_flux']
-            applied_latent = diagnostics['surface_upward_latent_heat_flux']
-        else:
-            applied_sensible = np.zeros(num_cols)
-            applied_latent = np.zeros(num_cols)
+
+        t0 = state['air_temperature'][0]
+        q0 = state['specific_humidity'][0]
+        u0 = state['eastward_wind'][0]
+        v0 = state['northward_wind'][0]
+        p0 = state['air_pressure'][0]
+        wind = np.sqrt(u0 * u0 + v0 * v0 + self._params.gust * self._params.gust)
+        rho_1 = p0 / (self._params.Rd * (1.0 + self._params.eps_v * q0) * t0)
+        cond_m = bulk_conductance(rho_1, c_m, wind)
+        cond_h = bulk_conductance(rho_1, c_h, wind)
+        geo_0 = np.zeros(num_cols)
+        response = np.zeros(num_cols)
 
         _stable_boundary_layer_kernel(
             state['air_temperature'], state['surface_temperature'],
             state['air_pressure'], state['air_pressure_on_interface_levels'],
             state['surface_air_pressure'], state['specific_humidity'],
             state['surface_specific_humidity'], state['northward_wind'],
-            state['eastward_wind'], sensible, latent,
+            state['eastward_wind'], sensible, latent, cond_m, cond_h,
             new_state['air_temperature'], new_state['specific_humidity'],
-            new_state['northward_wind'], new_state['eastward_wind'],
-            diagnostics['surface_downward_northward_stress'],
-            diagnostics['surface_downward_eastward_stress'],
-            applied_sensible, applied_latent,
-            self._params, num_cols,
+            new_state['northward_wind'], new_state['eastward_wind'], geo_0,
+            response, self._params, num_cols,
             # A plain float: Pyodide has no numba, and a unyt quantity would
             # carry seconds into the solver's dimensionless diagonal.
             float(timestep.total_seconds()),
             self._flux_mode, self._diffuse_dse, self._long_tail,
+            self._report_air_response,
         )
+        if self._report_air_response:
+            diagnostics[_RESPONSE_NAME][:] = response
+            d_temperature, d_humidity = air_response_increments(
+                response, sensible, latent, self._params.Cp, self._params.Lv)
+            diagnostics[AIR_TEMPERATURE_RESPONSE][:] = d_temperature
+            diagnostics[AIR_HUMIDITY_RESPONSE][:] = d_humidity
+        if self._flux_mode == 1:
+            fluxes = bulk_fluxes(
+                wind_speed=wind,
+                surface_temperature=state['surface_temperature'],
+                air_temperature=new_state['air_temperature'][0] + geo_0,
+                surface_specific_humidity=state['surface_specific_humidity'],
+                air_specific_humidity=new_state['specific_humidity'][0],
+                air_density=rho_1,
+                bulk_coefficient=c_h,
+                latent_heat=self._params.Lv,
+                heat_capacity=self._params.Cp,
+                liquid_density=self._rho_l,
+            )
+            diagnostics['surface_upward_sensible_heat_flux'][:] = (
+                fluxes['sensible_heat_flux']
+            )
+            diagnostics['surface_upward_latent_heat_flux'][:] = (
+                fluxes['latent_heat_flux']
+            )
+        east_stress, north_stress = bulk_stress(
+            wind,
+            new_state['eastward_wind'][0],
+            new_state['northward_wind'][0],
+            rho_1,
+            c_m,
+        )
+        diagnostics['surface_downward_eastward_stress'][:] = east_stress
+        diagnostics['surface_downward_northward_stress'][:] = north_stress
         return diagnostics, new_state
 
     def _array_call_jax(self, state, timestep):
@@ -373,12 +531,20 @@ class StableBoundaryLayer(Stepper):
 
         from .kernels_jax import stable_boundary_layer_jax
 
+        list_out = run_diagnostics(self._diagnostics, state)
         T = jnp.asarray(state['air_temperature'])
         orig_shape = T.shape
         nlev = orig_shape[0]
         col_shape = orig_shape[1:]
         T_2d = T.reshape(nlev, -1)
         ncol = T_2d.shape[1]
+
+        c_m = jnp.asarray(
+            (list_out if _CM_NAME in list_out else state)[_CM_NAME]
+        ).reshape(ncol)
+        c_h = jnp.asarray(
+            (list_out if _CH_NAME in list_out else state)[_CH_NAME]
+        ).reshape(ncol)
 
         zeros = jnp.zeros((ncol,), dtype=T.dtype)
         if self._flux_mode == 2:
@@ -399,11 +565,15 @@ class StableBoundaryLayer(Stepper):
             jnp.asarray(state['eastward_wind']).reshape(nlev, ncol),
             sensible,
             latent,
+            c_m,
+            c_h,
             self._params,
             float(timestep.total_seconds()),
             self._flux_mode,
             self._diffuse_dse,
             self._long_tail,
+            liquid_density=self._rho_l,
+            report_response=self._report_air_response,
         )
 
         new_state = {
@@ -425,4 +595,13 @@ class StableBoundaryLayer(Stepper):
             diagnostics['surface_upward_latent_heat_flux'] = (
                 res['surface_upward_latent_heat_flux'].reshape(col_shape)
             )
+        if self._report_air_response:
+            diagnostics[_RESPONSE_NAME] = res['air_response'].reshape(col_shape)
+            d_temperature, d_humidity = air_response_increments(
+                res['air_response'], sensible, latent,
+                self._params.Cp, self._params.Lv)
+            diagnostics[AIR_TEMPERATURE_RESPONSE] = d_temperature.reshape(col_shape)
+            diagnostics[AIR_HUMIDITY_RESPONSE] = d_humidity.reshape(col_shape)
+        for name in self._exposed_diagnostics:
+            diagnostics[name] = jnp.asarray(list_out[name]).reshape(col_shape)
         return diagnostics, new_state

@@ -147,6 +147,8 @@ def test_bulk_mode_diagnoses_surface_fluxes():
         'boundary_layer_height',
         'surface_upward_sensible_heat_flux',
         'surface_upward_latent_heat_flux',
+        'surface_drag_coefficient_for_momentum_in_air',
+        'surface_drag_coefficient_for_heat_in_air',
     }
     assert (
         c.diagnostic_properties['surface_upward_sensible_heat_flux']['units']
@@ -154,6 +156,7 @@ def test_bulk_mode_diagnoses_surface_fluxes():
     )
     # bulk mode must NOT require the fluxes as inputs
     assert 'surface_upward_sensible_heat_flux' not in c.input_properties
+    assert 'surface_roughness_length' in c.input_properties
 
 
 def test_none_mode_has_no_flux_diagnostics():
@@ -162,8 +165,11 @@ def test_none_mode_has_no_flux_diagnostics():
         'surface_downward_northward_stress',
         'surface_downward_eastward_stress',
         'boundary_layer_height',
+        'surface_drag_coefficient_for_momentum_in_air',
+        'surface_drag_coefficient_for_heat_in_air',
     }
     assert 'surface_upward_sensible_heat_flux' not in c.input_properties
+    assert 'surface_roughness_length' in c.input_properties
 
 
 # ------------------------------------------------------------ bulk physics

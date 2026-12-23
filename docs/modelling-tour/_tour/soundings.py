@@ -33,10 +33,8 @@ def saturation_specific_humidity(T, p, params=None):
     "relative humidity 1" here is exactly the threshold at which that
     component starts to condense.
     """
-    from climt._components.simcloud.condensation import (
-        huang_condensation_params,
-        huang_q_sat,
-    )
+    from climt._components.simcloud.condensation import huang_condensation_params
+    from climt._core.saturation import huang_q_sat
 
     if params is None:
         params = huang_condensation_params()

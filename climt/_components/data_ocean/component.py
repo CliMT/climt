@@ -5,6 +5,12 @@ from sympl import DiagnosticComponent
 # ``import climt`` stays scipy-free for the Pyodide/pure-wheel target
 # (see tests/test_no_scipy_import.py).
 from ._sst_interpolation import mid_month_values, interp_time
+from ..._core.diagnostic_lists import (
+    LIST_SUPPLIED_QUANTITIES,
+    merge_diagnostic_properties,
+    run_diagnostics,
+)
+from ..surface_layer_diagnostics.drag import ConstantDrag
 from ..._core.surface_fluxes import bulk_fluxes, lowest_level_wind_speed
 
 
@@ -35,8 +41,9 @@ class DataOcean(DiagnosticComponent):
 
     def __init__(self, sst_dataset, sst_variable="tos",
                  time_interpolation="mid_month", relaxation_timescale=None,
-                 compute_fluxes=False, **kwargs):
+                 compute_fluxes=False, diagnostics=None, **kwargs):
         self._compute_fluxes = compute_fluxes
+        self._diagnostics = [ConstantDrag()] if diagnostics is None else list(diagnostics)
         if compute_fluxes:
             self.input_properties = dict(self.input_properties)
             self.input_properties.update({
@@ -46,6 +53,8 @@ class DataOcean(DiagnosticComponent):
                 "specific_humidity": {"dims": ["*"], "units": "kg/kg"},
                 "surface_specific_humidity": {"dims": ["*"], "units": "kg/kg"},
                 "air_density": {"dims": ["*"], "units": "kg/m^3"},
+                "surface_drag_coefficient_for_heat_in_air": {
+                    "dims": ["*"], "units": "dimensionless"},
             })
             self.diagnostic_properties = dict(self.diagnostic_properties)
             self.diagnostic_properties.update({
@@ -54,6 +63,14 @@ class DataOcean(DiagnosticComponent):
                 "surface_upward_latent_heat_flux": {
                     "dims": ["*"], "units": "W m^-2"},
             })
+            self.input_properties, _ = merge_diagnostic_properties(
+                self.input_properties, self._diagnostics,
+                parent_outputs=self.diagnostic_properties,
+                list_supplied=LIST_SUPPLIED_QUANTITIES, parent_name="DataOcean")
+        elif diagnostics is not None:
+            raise ValueError(
+                "DataOcean: diagnostics= makes the drag coefficient of the fluxes it computes "
+                "(compute_fluxes=True); the list would be ignored")
 
         ds = sst_dataset if isinstance(sst_dataset, xr.Dataset) else \
             xr.open_dataset(sst_dataset, engine="scipy")
@@ -123,6 +140,9 @@ class DataOcean(DiagnosticComponent):
             "surface_temperature": np.reshape(surf, shape),
         }
         if self._compute_fluxes:
+            list_out = run_diagnostics(self._diagnostics, state)
+            source = list_out if "surface_drag_coefficient_for_heat_in_air" in list_out else state
+            drag = source["surface_drag_coefficient_for_heat_in_air"]
             fluxes = bulk_fluxes(
                 wind_speed=lowest_level_wind_speed(
                     np.asarray(state["northward_wind"]),
@@ -133,6 +153,7 @@ class DataOcean(DiagnosticComponent):
                 surface_specific_humidity=np.asarray(state["surface_specific_humidity"]),
                 air_specific_humidity=np.asarray(state["specific_humidity"]),
                 air_density=np.asarray(state["air_density"]),
+                bulk_coefficient=np.asarray(drag),
             )
             diagnostics["surface_upward_sensible_heat_flux"] = fluxes["sensible_heat_flux"]
             diagnostics["surface_upward_latent_heat_flux"] = fluxes["latent_heat_flux"]

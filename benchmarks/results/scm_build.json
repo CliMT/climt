@@ -6,7 +6,7 @@
   "sympl": "0.5.2",
   "unyt": "3.2.0",
   "climt": "0.31.0",
-  "commit": "9a0a62f3",
+  "commit": "8c36abb6",
   "approach": "C",
   "steps": 200,
   "warmup": 20,
@@ -16,216 +16,216 @@
       "columns": 1,
       "threads": 1,
       "path": "sympl-dataarray",
-      "ms_per_step": 8.330134584684856,
-      "ms_per_step_per_column": 8.330134584684856,
-      "outside_kernels": 0.9673392546969528
+      "ms_per_step": 8.002015830134042,
+      "ms_per_step_per_column": 8.002015830134042,
+      "outside_kernels": 0.967342113872653
     },
     {
       "convection": "EmanuelConvection",
       "columns": 1,
       "threads": 1,
       "path": "sympl-unyt",
-      "ms_per_step": 1.6318627051077783,
-      "ms_per_step_per_column": 1.6318627051077783,
-      "outside_kernels": 0.8398909362754474
+      "ms_per_step": 1.6286408301675692,
+      "ms_per_step_per_column": 1.6286408301675692,
+      "outside_kernels": 0.836801793867243
     },
     {
       "convection": "EmanuelConvection",
       "columns": 1,
       "threads": 1,
       "path": "compiled",
-      "ms_per_step": 0.30759125016629696,
-      "ms_per_step_per_column": 0.30759125016629696,
-      "outside_kernels": 0.22948641231047262
+      "ms_per_step": 0.31940999964717776,
+      "ms_per_step_per_column": 0.31940999964717776,
+      "outside_kernels": 0.2546229390511192
     },
     {
       "convection": "EmanuelConvection",
       "columns": 1,
       "threads": 11,
       "path": "compiled",
-      "ms_per_step": 0.30866249988321215,
-      "ms_per_step_per_column": 0.30866249988321215,
-      "outside_kernels": 0.22725385338675574
+      "ms_per_step": 0.3184456250164658,
+      "ms_per_step_per_column": 0.3184456250164658,
+      "outside_kernels": 0.25369500892089214
     },
     {
       "convection": "EmanuelConvection",
       "columns": 16,
       "threads": 1,
       "path": "sympl-dataarray",
-      "ms_per_step": 10.421327709918842,
-      "ms_per_step_per_column": 0.6513329818699276,
-      "outside_kernels": 0.7707580964489812
+      "ms_per_step": 10.070590209797956,
+      "ms_per_step_per_column": 0.6294118881123723,
+      "outside_kernels": 0.7664484536503962
     },
     {
       "convection": "EmanuelConvection",
       "columns": 16,
       "threads": 1,
       "path": "sympl-unyt",
-      "ms_per_step": 3.7933554203482345,
-      "ms_per_step_per_column": 0.23708471377176465,
-      "outside_kernels": 0.37858343487612167
+      "ms_per_step": 3.776690204977058,
+      "ms_per_step_per_column": 0.23604313781106612,
+      "outside_kernels": 0.37525035560650666
     },
     {
       "convection": "EmanuelConvection",
       "columns": 16,
       "threads": 1,
       "path": "compiled",
-      "ms_per_step": 2.386188749806024,
-      "ms_per_step_per_column": 0.1491367968628765,
-      "outside_kernels": 0.03769315251798733
+      "ms_per_step": 2.423620210029185,
+      "ms_per_step_per_column": 0.15147626312682405,
+      "outside_kernels": 0.040964322897887984
     },
     {
       "convection": "EmanuelConvection",
       "columns": 16,
       "threads": 11,
       "path": "compiled",
-      "ms_per_step": 0.8378843747777864,
-      "ms_per_step_per_column": 0.05236777342361165,
-      "outside_kernels": 0.14010050939461138
+      "ms_per_step": 0.8515345799969509,
+      "ms_per_step_per_column": 0.05322091124980943,
+      "outside_kernels": 0.1331430265970749
     },
     {
       "convection": "EmanuelConvection",
       "columns": 256,
       "threads": 1,
       "path": "compiled",
-      "ms_per_step": 37.14244000031613,
-      "ms_per_step_per_column": 0.14508765625123488,
-      "outside_kernels": 0.01947055240425133
+      "ms_per_step": 36.425167500274256,
+      "ms_per_step_per_column": 0.1422858105479463,
+      "outside_kernels": 0.016955543653616734
     },
     {
       "convection": "EmanuelConvection",
       "columns": 256,
       "threads": 11,
       "path": "compiled",
-      "ms_per_step": 7.708578539895825,
-      "ms_per_step_per_column": 0.030111634921468067,
-      "outside_kernels": 0.09470030962839915
+      "ms_per_step": 7.476886040531099,
+      "ms_per_step_per_column": 0.029206586095824605,
+      "outside_kernels": 0.08963187879404166
     },
     {
       "convection": "EmanuelConvection",
       "columns": 4096,
       "threads": 1,
       "path": "compiled",
-      "ms_per_step": 623.5924291698029,
-      "ms_per_step_per_column": 0.15224424540278392,
-      "outside_kernels": 0.018401723133478654
+      "ms_per_step": 602.8528547950555,
+      "ms_per_step_per_column": 0.1471808727526991,
+      "outside_kernels": 0.018915457556442195
     },
     {
       "convection": "EmanuelConvection",
       "columns": 4096,
       "threads": 11,
       "path": "compiled",
-      "ms_per_step": 119.53014333033934,
-      "ms_per_step_per_column": 0.02918216389900863,
-      "outside_kernels": 0.10415145359069611
+      "ms_per_step": 120.66759812470991,
+      "ms_per_step_per_column": 0.029459862823415506,
+      "outside_kernels": 0.10430804866315047
     },
     {
       "convection": "EmanuelConvectionPython",
       "columns": 1,
       "threads": 1,
       "path": "sympl-dataarray",
-      "ms_per_step": 8.882299165125005,
-      "ms_per_step_per_column": 8.882299165125005,
-      "outside_kernels": 0.9593262843417047
+      "ms_per_step": 8.641030624858104,
+      "ms_per_step_per_column": 8.641030624858104,
+      "outside_kernels": 0.9573959732172487
     },
     {
       "convection": "EmanuelConvectionPython",
       "columns": 1,
       "threads": 1,
       "path": "sympl-unyt",
-      "ms_per_step": 1.8287452100776136,
-      "ms_per_step_per_column": 1.8287452100776136,
-      "outside_kernels": 0.8148735213460018
+      "ms_per_step": 1.7513979150680825,
+      "ms_per_step_per_column": 1.7513979150680825,
+      "outside_kernels": 0.8098483037322382
     },
     {
       "convection": "EmanuelConvectionPython",
       "columns": 1,
       "threads": 1,
       "path": "compiled",
-      "ms_per_step": 0.3870327048934996,
-      "ms_per_step_per_column": 0.3870327048934996,
-      "outside_kernels": 0.2056022368285405
+      "ms_per_step": 0.38940521015319973,
+      "ms_per_step_per_column": 0.38940521015319973,
+      "outside_kernels": 0.22272273597003867
     },
     {
       "convection": "EmanuelConvectionPython",
       "columns": 1,
       "threads": 11,
       "path": "compiled",
-      "ms_per_step": 0.40665812499355525,
-      "ms_per_step_per_column": 0.40665812499355525,
-      "outside_kernels": 0.19205424435091267
+      "ms_per_step": 0.4028227098751813,
+      "ms_per_step_per_column": 0.4028227098751813,
+      "outside_kernels": 0.21578262869952813
     },
     {
       "convection": "EmanuelConvectionPython",
       "columns": 16,
       "threads": 1,
       "path": "sympl-dataarray",
-      "ms_per_step": 11.210315420175903,
-      "ms_per_step_per_column": 0.7006447137609939,
-      "outside_kernels": 0.7655426880940189
+      "ms_per_step": 10.963102499954402,
+      "ms_per_step_per_column": 0.6851939062471502,
+      "outside_kernels": 0.7608900355653713
     },
     {
       "convection": "EmanuelConvectionPython",
       "columns": 16,
       "threads": 1,
       "path": "sympl-unyt",
-      "ms_per_step": 4.119438749621622,
-      "ms_per_step_per_column": 0.2574649218513514,
-      "outside_kernels": 0.3745765228146408
+      "ms_per_step": 4.012651039520279,
+      "ms_per_step_per_column": 0.2507906899700174,
+      "outside_kernels": 0.3713719944186912
     },
     {
       "convection": "EmanuelConvectionPython",
       "columns": 16,
       "threads": 1,
       "path": "compiled",
-      "ms_per_step": 2.633418960031122,
-      "ms_per_step_per_column": 0.16458868500194512,
-      "outside_kernels": 0.03781661727960273
+      "ms_per_step": 2.593784790369682,
+      "ms_per_step_per_column": 0.16211154939810513,
+      "outside_kernels": 0.041062355833157094
     },
     {
       "convection": "EmanuelConvectionPython",
       "columns": 16,
       "threads": 11,
       "path": "compiled",
-      "ms_per_step": 0.9604302054503933,
-      "ms_per_step_per_column": 0.06002688784064958,
-      "outside_kernels": 0.1283739180889023
+      "ms_per_step": 1.003403959912248,
+      "ms_per_step_per_column": 0.0627127474945155,
+      "outside_kernels": 0.12524213245744653
     },
     {
       "convection": "EmanuelConvectionPython",
       "columns": 256,
       "threads": 1,
       "path": "compiled",
-      "ms_per_step": 40.6286872952478,
-      "ms_per_step_per_column": 0.15870580974706172,
-      "outside_kernels": 0.023247726305273053
+      "ms_per_step": 39.385362704633735,
+      "ms_per_step_per_column": 0.15384907306497553,
+      "outside_kernels": 0.019351989795111546
     },
     {
       "convection": "EmanuelConvectionPython",
       "columns": 256,
       "threads": 11,
       "path": "compiled",
-      "ms_per_step": 8.0865525000263,
-      "ms_per_step_per_column": 0.031588095703227737,
-      "outside_kernels": 0.09786547476098273
+      "ms_per_step": 7.918495209887624,
+      "ms_per_step_per_column": 0.03093162191362353,
+      "outside_kernels": 0.10382817235591368
     },
     {
       "convection": "EmanuelConvectionPython",
       "columns": 4096,
       "threads": 1,
       "path": "compiled",
-      "ms_per_step": 674.5359074999578,
-      "ms_per_step_per_column": 0.1646816180419819,
-      "outside_kernels": 0.01928279032528213
+      "ms_per_step": 642.7233472897206,
+      "ms_per_step_per_column": 0.15691487970940443,
+      "outside_kernels": 0.018619565693501317
     },
     {
       "convection": "EmanuelConvectionPython",
       "columns": 4096,
       "threads": 11,
       "path": "compiled",
-      "ms_per_step": 135.2857608301565,
-      "ms_per_step_per_column": 0.03302875020267493,
-      "outside_kernels": 0.10708804021014762
+      "ms_per_step": 114.99659916968085,
+      "ms_per_step_per_column": 0.028075341594160363,
+      "outside_kernels": 0.10660189599385228
     }
   ]
 }

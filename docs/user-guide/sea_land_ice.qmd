@@ -251,6 +251,14 @@ climt.IceSheet(maximum_snow_ice_height=10)   # deprecated
 | `albedo_ice` | `0.5` | `0.6` | Albedo for bare ice (higher for land ice). |
 | `albedo_melt` | `0.2` | `0.2` | Albedo when the surface is melting. |
 
+`SeaIce` and `LandIce` also take `implicit_surface_flux=True`: they then take the turbulent
+fluxes and their derivatives, solve the skin implicitly and report the correction to the
+given flux. Stepped by `CoupledSurface` as `Surface(ice, area_type, fluxes="implicit")`, the
+given flux and its slopes include the air's response $R$; the correction is added to the
+given flux, so the air takes what the surface applied. The mode refuses `interval`, and its
+slope is plain $dq_\mathrm{sat}/dT$ also with `surface_humidity="evaporation_efficiency"`.
+See [Implicit surface-atmosphere coupling](surface_coupling.qmd).
+
 `IceSheet` forwards `maximum_snow_ice_height` to both internal components.
 
 ## State

@@ -1,17 +1,182 @@
 ---
-title: "Table generation"
+title: "Building CORK tables and SOCRATES spectral files"
 ---
 
-climt ships pre-built low-resolution correlated-k tables for a handful
-of planetary scenarios. They are produced offline from [G. Chaverot's
-Zenodo dataset](https://zenodo.org/records/16795590) (CC-BY 4.0) using
-`exo_k` and the converter in `scripts/generate_cork_tables.py`.
+One command builds both a CORK k-table and a SOCRATES spectral file. You
+describe the file in a TOML recipe. The recipe's `format` key picks the
+output: `format = "cork"` or `format = "socrates"`. The builder lives in
+`scripts/spectral/`. Its README lists every recipe key.
 
-The Chaverot tables are `Ktable5d` objects whose x-axis is H2O VMR. Pass
-`--vmr` to select the target mixing ratio (log-linear interpolation).
-Typical values: Earth ~0.01, Mars ~1e-5, Venus ~3e-5.
+## Install
 
-Running the converter:
+The builder's dependencies, including `hitran-api==1.3.0.0` (HAPI), come
+with the `dev` extra:
+
+```bash
+pip install -e '.[dev]'
+```
+
+For the full development environment, use the bootstrap script, then check
+the environment:
+
+```bash
+scripts/bootstrap_dev_env.sh
+python scripts/verify_dev_env.py --strict
+```
+
+The bootstrap script also installs
+[linepyline](https://github.com/JoyMonteiro/linepyline) at commit `03bca09`.
+The builder does not use linepyline. It is there to compare heating rates
+band by band. It is not in the `dev` extra, because PyPI does not accept
+git dependencies.
+
+## Build a file
+
+Run from the repository root:
+
+```bash
+python -m scripts.spectral build RECIPE.toml [--out DIR] [--bands 1,2]
+```
+
+The output goes to `./spectral_build/<recipe stem>/` unless you give
+`--out`. `--bands` builds only the listed bands (1-based), as a quick check;
+it is for SOCRATES recipes.
+
+The shipped recipes are in `scripts/spectral/recipes/cork/` and
+`scripts/spectral/recipes/socrates/`. To make a new file, copy the closest
+recipe, change its `name` and the values you need, and build it.
+
+A CORK table:
+
+```bash
+cp scripts/spectral/recipes/cork/mars_lw_g8.toml my_mars_lw.toml
+sed -i '' 's/^name = .*/name = "my_mars_lw_g8"/' my_mars_lw.toml   # macOS sed; GNU: sed -i
+python -m scripts.spectral build my_mars_lw.toml
+```
+
+A SOCRATES spectral file:
+
+```bash
+cp scripts/spectral/recipes/socrates/mars_lw17.toml my_mars_lw17.toml
+python -m scripts.spectral build my_mars_lw17.toml
+```
+
+If you copy a recipe out of its directory, check its relative paths. A
+relative path resolves against the recipe's directory. SOCRATES recipes
+also use `socrates:` paths, which need `SOCRATES_SRC` (or `SOCRATES_DATA`),
+and `ref:` paths, which need `SPECTRAL_REF_DIR`.
+
+To look at a built file, or compare two:
+
+```bash
+python -m scripts.spectral inspect FILE
+python -m scripts.spectral compare A B
+```
+
+### Line data in a recipe
+
+Each absorbing gas has a `[lines.GAS]` table:
+
+```toml
+[lines.CO2]
+source = "hitran"          # fetched from HITRANonline and cached
+isotopologues = "all"      # the default; or a list, e.g. [1]
+line_profile = "voigt"     # the default
+cutoff_cm1 = 100.0         # required; the CORK recipes use 25 for H2O, 100 for other gases
+# sha256 = "..."           # optional: pins the fetched line file
+```
+
+## The HITRAN and MT_CKD cache
+
+The first build of a gas fetches its lines from HITRANonline and caches
+them. Later builds reuse the cache. The cache is in
+`~/.cache/climt/hitran/`. Set `CLIMT_HITRAN_DIR` to use another directory:
+
+```bash
+export CLIMT_HITRAN_DIR=/data/hitran
+```
+
+The MT_CKD 4.3 water vapour continuum, `absco-ref_wv-mt-ckd.nc`, is
+downloaded once into the `mtckd/` subdirectory of the same cache. It is
+accepted only if its sha256 matches the one pinned in
+`scripts/spectral/data/mtckd.py`, which also holds its URL.
+
+## Working offline
+
+Fill the cache on a machine with a network connection, by building once.
+Then copy the cache directory to the offline machine, and set:
+
+```bash
+export CLIMT_HITRAN_OFFLINE=1
+```
+
+In offline mode, a missing line range or a missing MT_CKD file is an error
+that names the cache directory. Nothing is fetched.
+
+## Citations
+
+Each build records its line files and the MT_CKD file with their sha256,
+and the citations. If you use a built file, cite:
+
+- I.E. Gordon et al., The HITRAN2020 molecular spectroscopic database,
+  J. Quant. Spectrosc. Radiat. Transfer 277, 107949 (2022).
+- The HITRAN2024 edition paper (reference to be confirmed).
+- R.V. Kochanov et al., HITRAN Application Programming Interface (HAPI),
+  J. Quant. Spectrosc. Radiat. Transfer 177, 15-30 (2016).
+- E.J. Mlawer et al., The inclusion of the MT_CKD water vapor continuum
+  model in the HITRAN molecular spectroscopic database, J. Quant. Spectrosc.
+  Radiat. Transfer 306, 108645 (2023), when the file uses MT_CKD.
+
+## Using a built file in climt
+
+A CORK table is a netCDF file. Pass its path as `table`:
+
+```python
+import climt
+
+lw = climt.CorkLongwaveRadiation(
+    optics="correlated_k",
+    table="./spectral_build/my_mars_lw/my_mars_lw_g8.nc",
+)
+sw = climt.CorkShortwaveRadiation(
+    optics="correlated_k",
+    table="./spectral_build/my_mars_sw/my_mars_sw_g8.nc",
+)
+```
+
+The file name is the recipe's `name` plus `.nc`.
+
+A SOCRATES spectral file is a pair: the file and its `<name>_k` companion,
+in the same directory. Pass the path of the file as `spectral_file`:
+
+```python
+lw = climt.SocratesLongwave(spectral_file="./spectral_build/<stem>/<name>")
+sw = climt.SocratesShortwave(spectral_file="./spectral_build/<stem>/<name>")
+```
+
+See [SOCRATES radiation](../user-guide/socrates.qmd) for the other options.
+
+## The SOCRATES validation harness
+
+The harness runs stock SOCRATES on a spectral file, to check a built file
+against a reference file. You need it only for validation, not to build or
+use a file. It needs `gfortran` and the SOCRATES source tree in
+`SOCRATES_SRC`:
+
+```bash
+export SOCRATES_SRC=/path/to/socrates
+scripts/spectral/socrates/harness/build_harness.sh
+```
+
+See `scripts/spectral/socrates/harness/README.md`.
+
+## Chaverot's tables
+
+The tables converted from G. Chaverot's
+[Zenodo dataset](https://zenodo.org/records/16795590) (CC-BY 4.0) do not go
+through this builder. Their converter stays separate, in
+`scripts/generate_cork_tables.py`. It needs `exo_k`, which the `dev` extra
+does not install:
 
 ```bash
 python scripts/generate_cork_tables.py \
@@ -20,32 +185,5 @@ python scripts/generate_cork_tables.py \
     --kind lw \
     --bands 10,500,1250,2500,3250 \
     --ngpt 2 \
-    --vmr 0.01
+    --mixture-molar-mass 0.028964
 ```
-
-See also the `linepyline` workflow for per-gas tables, which supports
-gas-forcing experiments (e.g., CO₂ doubling).
-
-## linepyline-based tables
-
-For scenarios outside Chaverot's Zenodo coverage (Titan, TRAPPIST-1e,
-ad-hoc compositions), climt ships a second offline pipeline using
-[linepyline](https://github.com/exoclime/linepyline) and HITRAN 2024
-line data. The driver is `scripts/generate_cork_tables_linepyline.py`.
-
-Building a Titan table (run from the `linepyline` conda env):
-
-```bash
-conda run -n linepyline python scripts/generate_cork_tables_linepyline.py \
-    --scenario titan --kind lw \
-    --output climt/_data/cork/correlated_k/titan_lw.nc
-```
-
-Building a custom scenario: copy one of the entries in the `SCENARIOS`
-dict at the top of the driver, edit the absorber dict / VMR grid / band
-edges, and re-run. The output netCDF drops straight into climt's
-`correlated_k` data directory and is picked up by name.
-
-Titan in particular requires HITRAN CIA flat files in
-`climt/_data/cork/cia/`; see the README there for the download
-list.

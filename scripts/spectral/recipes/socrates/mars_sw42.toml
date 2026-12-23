@@ -1,0 +1,96 @@
+# Mars SW, 42 bands, weighted by the Sun: the counterpart of SOCRATES's
+# data/spectra/mars_dsa/sp_sw_42_dsa_mars_sun_so2 (ROCKE-3D DSA Mars file;
+# NOT Giri's sp_sw_42_dsa_mars_trappist1, which is weighted by TRAPPIST-1).
+# Its build script is not public, so the options follow the reference file
+# (bands, lookup grid, gas fractions, absorbers per band, block 4 order,
+# Rayleigh gases), SOCRATES's examples/mars (env_mars max paths,
+# mk_sp_sw_42_jm_mars band split) and the THAI conventions of Giri's
+# TRAPPIST-1e scripts (cut-offs, resolution, tolerance). Ccorr_k options in comments.
+format = "socrates"
+kind = "sw"
+name = "sp_sw_42_dsa_mars_sun"
+description = "Mars (DSA) SW, Sun: H2O, CO2 lines; H2O-H2O (overlap 1) and CO2-CO2 continua; Rayleigh H2O, CO2, N2, Ar"
+notes = [
+  "Absorbers per band as in the reference file: H2O in bands 4-42, CO2 in 11-42, H2O-H2O in 7-42, CO2-CO2 in 39-41.",
+  "H2O lines in bands 4-6 without -k -x, bands 7-42 with them, as examples/mars/mk_sp_sw_42_jm_mars (h2o_vis, h2o_swf). MT_CKD is zero above 20000 cm-1, so in bands 4-6 only the cut-off subtraction differs.",
+  "CO2 cut-off 100 cm-1 (Giri's TRAPPIST scripts); SOCRATES's examples/mars line-by-line scripts use 500 cm-1.",
+  "H2O continua: MT_CKD 4.3 foreign (added to the H2O lines) and self (block 19, overlap 1 = H2O, as the reference file).",
+  "gas_order: the reference file's order (CO2 first in bands 13, 15, 18, 19, 25, 29, 34, 37, 38, 42), identical to Giri's sp_sw_42_dsa_mars_trappist1 for which choose_gas_order.py (2026-12-13, changes.json ma_sw = {}) kept it.",
+  "SO2 (lines and UV cross-sections in the reference) is left out: no SO2 line data in linepyline.",
+]
+
+[bands]
+from_reference = "socrates:spectra/mars_dsa/sp_sw_42_dsa_mars_sun_so2"
+
+[weighting]
+kind = "stellar"                                        # +S $SOLSPEC
+file = "socrates:solar/sun"                             # SOLFILE="sun"
+enhance = true                                          # reproduces the reference solar fractions to 3e-7
+
+[lines.H2O]                                             # -l 1 ${COL_MASS_K_H2O}
+source = "hitran"                                       # HITRANonline, all isotopologues
+cutoff_cm1 = 25.0                                       # -c 2500.0
+bands = [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24,
+         25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42]
+[lines.H2O.socrates]
+max_path_kg_m2 = 1.0e3                                  # COL_MASS_K_H2O
+resolution_cm1 = 0.005                                  # -i 0.5
+tolerance = 5.0e-4
+subtract_cutoff_value = true                            # -k (near-IR call only)
+foreign_continuum = "mt_ckd"                            # -x (near-IR call only)
+continuum_bands = [7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24,
+                   25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42]
+
+[lines.CO2]                                             # -l 2 ${COL_MASS_K_CO2}
+source = "hitran"                                       # HITRANonline, all isotopologues
+cutoff_cm1 = 100.0                                      # -c 10000.0 (THAI)
+self_broadening_fractions = [0.9, 1.0]                  # -sb gas_fractions_09_10, as the reference _k
+line_profile = "co2_perrin_hartmann_1989"               # -lp 2
+bands = [11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30,
+         31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42]
+[lines.CO2.socrates]
+max_path_kg_m2 = 1.0e5                                  # COL_MASS_K_CO2
+resolution_cm1 = 0.005                                  # -i 0.5
+tolerance = 5.0e-4
+
+[continua.H2O-H2O]                                      # -ct 1 1 ${COL_H2OC} -lw h2o_swf map
+source = "mt_ckd_self"                                  # Elsey-Shine (-e) in the JM Mars scripts
+bands = [7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24,
+         25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42]
+[continua.H2O-H2O.socrates]
+max_path_kg2_m5 = 1.0e3                                 # COL_H2OC
+use_line_weights_of = "H2O"
+overlap = 1                                             # H2O, as the reference file
+tolerance = 5.0e-4
+
+[continua.CO2-CO2]                                      # -ct 2 2 ${COL_CO2C} -i 1.0 -t 1.0e-3
+source = "hitran_cia"
+file = "socrates:continua/CO2-CO2_2018.cia"
+bands = [39, 40, 41]                                    # as the reference file
+[continua.CO2-CO2.socrates]
+max_path_kg2_m5 = 1.0e6                                 # COL_CO2C
+resolution_cm1 = 0.01
+tolerance = 1.0e-3
+
+[rayleigh]                                              # prep_spec block 3: 'c', 4 gases (mk_sp_sw_42_jm_mars)
+mode = "per_gas"
+gases = ["H2O", "CO2", "N2", "AR"]
+
+[socrates.grid]
+pt_file = "socrates:gases/pt793"                       # as the reference _k (61 p x 13 T)
+continuum_pt_file = "socrates:continua/pt_cont_100_400" # as the reference _k (31 T)
+
+[socrates.gas_order]                                    # block 4 order; unlisted bands: recipe order (H2O first)
+13 = ["CO2", "H2O"]
+15 = ["CO2", "H2O"]
+18 = ["CO2", "H2O"]
+19 = ["CO2", "H2O"]
+25 = ["CO2", "H2O"]
+29 = ["CO2", "H2O"]
+34 = ["CO2", "H2O"]
+37 = ["CO2", "H2O"]
+38 = ["CO2", "H2O"]
+42 = ["CO2", "H2O"]
+
+[socrates.clouds]
+copy_from = "socrates:spectra/mars_dsa/sp_sw_42_dsa_mars_sun_so2"  # blocks 10 and 12

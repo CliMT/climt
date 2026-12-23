@@ -6,6 +6,7 @@ Mirrors ``climt._components.stable_boundary_layer.stability`` and
 """
 import jax.numpy as jnp
 
+from ..._core.surface_fluxes import bulk_conductance, bulk_fluxes, bulk_stress
 from ..._core.tridiagonal_jax import solve_tridiagonal_jax
 
 
@@ -77,6 +78,51 @@ def diffuse_profile_jax(
     return sol_T.T
 
 
+def louis_drag_jax(
+    T0,
+    q0,
+    u0,
+    v0,
+    p0,
+    ps,
+    Ts,
+    qs,
+    z0,
+    Rd,
+    Cp,
+    g,
+    k,
+    eps_v,
+    P0,
+    b,
+    c_star_m,
+    c_star_h,
+    R,
+    gust,
+    long_tail,
+):
+    """Louis (1979) surface drag coefficients (eqs. 11-14, 20) on JAX arrays."""
+    kappa = Rd / Cp
+    z1 = Rd * (1.0 + eps_v * q0) * T0 / g * jnp.log(ps / p0)
+    theta_v0 = T0 * jnp.power(P0 / p0, kappa) * (1.0 + eps_v * q0)
+    theta_v_s = Ts * jnp.power(P0 / ps, kappa) * (1.0 + eps_v * qs)
+    wind = jnp.sqrt(u0 * u0 + v0 * v0 + gust * gust)
+    log_z = jnp.log(z1 / z0)
+    a2 = k * k / (log_z * log_z)
+    Ri_B = g * z1 * (theta_v0 - theta_v_s) / (theta_v_s * wind * wind)
+    C_m = a2 * stability_function_jax(
+        Ri_B, surface_c_jax(a2, z1, z0, b, c_star_m), b, long_tail
+    )
+    C_h = (
+        a2
+        * stability_function_jax(
+            Ri_B, surface_c_jax(a2, z1, z0, b, c_star_h), b, long_tail
+        )
+        / R
+    )
+    return C_m, C_h
+
+
 def stable_boundary_layer_jax(
     T,
     Ts,
@@ -89,11 +135,15 @@ def stable_boundary_layer_jax(
     u,
     sensible,
     latent,
+    C_m,
+    C_h,
     params,
     dt,
     flux_mode,
     diffuse_dse,
     long_tail,
+    liquid_density=None,
+    report_response=False,
 ):
     """Vectorised Louis (1979) boundary-layer step on JAX over ``(nlev, ncol)``."""
     Rd = params.Rd
@@ -117,7 +167,6 @@ def stable_boundary_layer_jax(
         geopotential_T = jnp.zeros_like(T)
 
     theta_v = T * jnp.power(params.P0 / p, kappa) * (1.0 + eps_v * q)
-    theta_v_s = Ts * jnp.power(params.P0 / ps, kappa) * (1.0 + eps_v * qs)
 
     rho = p_int[1:-1] / (Rd * (1.0 + eps_v * q_int) * T_int)
     dz = z_mid[1:] - z_mid[:-1]
@@ -133,34 +182,14 @@ def stable_boundary_layer_jax(
     K_m = length * length * shear * stability_function_jax(Ri, c_m, params.b, long_tail)
     K_h = length * length * shear * stability_function_jax(Ri, c_h, params.b, long_tail)
 
-    z1 = z_mid[0]
     wind = jnp.sqrt(u[0] * u[0] + v[0] * v[0] + params.gust * params.gust)
-    log_z = jnp.log(z1 / params.z0)
-    a2 = k * k / (log_z * log_z)
-    Ri_B = g * z1 * (theta_v[0] - theta_v_s) / (theta_v_s * wind * wind)
-    C_m = a2 * stability_function_jax(
-        Ri_B,
-        surface_c_jax(a2, z1, params.z0, params.b, params.c_star_m),
-        params.b,
-        long_tail,
-    )
-    C_h = (
-        a2
-        * stability_function_jax(
-            Ri_B,
-            surface_c_jax(a2, z1, params.z0, params.b, params.c_star_h),
-            params.b,
-            long_tail,
-        )
-        / params.R
-    )
     rho_1 = p[0] / (Rd * (1.0 + eps_v * q[0]) * T[0])
-    conductance_m = rho_1 * C_m * wind
-    conductance_h = rho_1 * C_h * wind
+    cond_m = bulk_conductance(rho_1, C_m, wind)
+    cond_h = bulk_conductance(rho_1, C_h, wind)
 
     dp0 = p_int[0] - p_int[1]
-    beta_m = g * conductance_m * dt / dp0
-    beta_h = g * conductance_h * dt / dp0
+    beta_m = g * cond_m * dt / dp0
+    beta_h = g * cond_h * dt / dp0
     zeros_col = jnp.zeros_like(Ts)
     if flux_mode == 1:
         exchange_h = beta_h
@@ -192,12 +221,32 @@ def stable_boundary_layer_jax(
         u, p, p_int, rho, K_m, dt, g, exchange_m, zeros_col
     )
 
-    applied_sensible = Cp * conductance_h * (Ts - new_T[0] - geopotential_T[0])
-    applied_latent = params.Lv * conductance_h * (qs - new_q[0])
-    north_stress = conductance_m * new_v[0]
-    east_stress = conductance_m * new_u[0]
+    fluxes = bulk_fluxes(
+        wind_speed=wind,
+        surface_temperature=Ts,
+        air_temperature=new_T[0] + geopotential_T[0],
+        surface_specific_humidity=qs,
+        air_specific_humidity=new_q[0],
+        air_density=rho_1,
+        bulk_coefficient=C_h,
+        latent_heat=params.Lv,
+        heat_capacity=Cp,
+        liquid_density=liquid_density,
+    )
+    applied_sensible = fluxes["sensible_heat_flux"]
+    applied_latent = fluxes["latent_heat_flux"]
+    east_stress, north_stress = bulk_stress(wind, new_u[0], new_v[0], rho_1, C_m)
+
+    out_response = {}
+    if report_response:
+        gamma = diffuse_profile_jax(
+            jnp.zeros_like(T), p, p_int, rho, K_h, dt, g, zeros_col,
+            jnp.ones_like(Ts),
+        )[0]
+        out_response["air_response"] = gamma * g * dt / dp0
 
     return {
+        **out_response,
         "air_temperature": new_T,
         "specific_humidity": new_q,
         "northward_wind": new_v,

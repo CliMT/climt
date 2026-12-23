@@ -1,0 +1,145 @@
+# Spectral builder: CORK k-tables and SOCRATES spectral files
+
+One command and one TOML recipe format build either a CORK k-table or a
+SOCRATES spectral file. The recipe's `format` picks the back end:
+
+- `data/`: line lists, the line-by-line engine (`lbl.py`), continua, CIA and
+  cross-sections, Planck and stellar sources;
+- `socrates/`: the Ccorr_k port and the spectral-file writer (`socrates/README.md`);
+- `cork/`: CORK's k-distribution and netCDF writer;
+- `recipes/socrates/`, `recipes/cork/`: the recipes for the shipped files.
+
+Design: `docs/superpowers/specs/2026-12-14-unified-spectral-builder-design.md`.
+
+User guide (install, HITRAN and MT_CKD cache, offline mode, citations, using a
+built file in climt): `docs/radiative-transfer/table-generation.qmd`.
+
+Install with `pip install -e '.[dev]'` (includes `hitran-api==1.3.0.0`), or
+`scripts/bootstrap_dev_env.sh` then `python scripts/verify_dev_env.py --strict`.
+HITRAN lines and the MT_CKD 4.3 file are cached in `~/.cache/climt/hitran/`
+(override: `CLIMT_HITRAN_DIR`); `CLIMT_HITRAN_OFFLINE=1` makes a missing cache
+entry an error instead of a fetch.
+
+## Commands
+
+Run from the repository root, with it on `PYTHONPATH`:
+
+```bash
+python -m scripts.spectral build RECIPE.toml [--out DIR] [--bands 1,2]
+python -m scripts.spectral inspect FILE
+python -m scripts.spectral compare A B [--fluxes --r-gas 287.05 --gas co2=6.07e-4 --overlap k_eqv_scl]
+```
+
+- `build` writes into `DIR`, by default `./spectral_build/<recipe file stem>/`.
+  `--bands` builds only those bands, as a check (SOCRATES only; see
+  `socrates/README.md`).
+- `inspect` and `compare` treat a `.nc` file as a CORK table and anything
+  else as a SOCRATES spectral file. `compare` needs two files of the same
+  type. `--fluxes`, `--r-gas`, `--gas` and `--overlap` are for SOCRATES files.
+  For CORK tables, `compare` prints the largest relative k difference per band.
+
+Path prefixes in recipes need an environment variable, and there is no
+default:
+
+| prefix | resolves against |
+|---|---|
+| `socrates:<rel>` | `$SOCRATES_DATA`, else `$SOCRATES_SRC/data` (the SOCRATES source tree) |
+| `ref:<rel>` | `$SPECTRAL_REF_DIR` (the reference spectral files, e.g. the THAI files extracted by `socrates/tools/extract_reference.sh`) |
+| anything else, relative | the recipe's directory |
+
+## Recipe format
+
+Units are in the key names: cm⁻¹, Pa, K, kg m⁻² (line paths), kg² m⁻⁵
+(continuum paths). Any key not listed is an error that names the key and its
+section. A table that belongs to the other format is an error too, such as
+`[socrates]` in a `format = "cork"` recipe.
+
+```toml
+format = "socrates"        # or "cork"
+kind = "lw"                # or "sw"
+name = "sp_lw_ga9"
+
+[bands]                    # shared
+[weighting]                # shared
+[lines.H2O]                # shared: which lines, where
+[lines.H2O.socrates]       # SOCRATES fit options for this gas
+[continua.H2O-H2O]         # shared
+[continua.H2O-H2O.socrates]
+[rayleigh]                 # shared
+[socrates]                 # SOCRATES only (or [cork] for CORK only)
+```
+
+### Top level
+
+| key | meaning |
+|---|---|
+| `format` | `"socrates"` or `"cork"` (required) |
+| `kind` | `"lw"` (thermal) or `"sw"` (solar) (required) |
+| `name` | output file name (required) |
+| `description`, `notes` | free text; `notes` (a list, or a single string) is copied into the build log |
+
+### Shared sections
+
+These mean the same in both formats.
+
+| key | meaning |
+|---|---|
+| `[bands] edges_cm1` | `[[lo, hi], ...]` in cm⁻¹, or N + 1 contiguous edges `[e0, e1, ..., eN]` as CORK writes them |
+| `[bands] from_reference` | take the band limits (and exclusions) from a SOCRATES spectral file instead |
+| `[bands] exclude` | `{band = [excluded bands]}` (SOCRATES block 14). If given, it replaces every exclusion taken from `from_reference` |
+| `[weighting] kind` | `"planck"` or `"stellar"`; default `"planck"` for lw, `"stellar"` for sw. `file` is the stellar spectrum (needed for `"stellar"`). `enhance` (default true) adds the flux outside the bands to the end bands |
+| `[lines.<GAS>] source` | `"hitran"` (the default: fetched from HITRANonline and cached, all isotopologues unless `isotopologues` says otherwise, optional pinned `sha256`) or a HITRAN `.par` path. `"linepyline"` was removed and is an error |
+| `source_by_band` | `{band = source}`: lines for those bands from another source |
+| `cutoff_cm1` | line cut-off (required) |
+| `line_profile` | `"voigt"` (default) or `"co2_perrin_hartmann_1989"` (Voigt × χ) |
+| `self_broadening_fractions` | gas fractions of the lookup table; absent means not self-broadened |
+| `bands` | the bands where the gas's lines count (default: all) |
+| `[continua.<G1>-<G2>] source` | `"mt_ckd_self"` (H2O-H2O) or `"hitran_cia"` (`file` = `.cia`) |
+| `file`, `bands` | the `.cia` file; the bands where the continuum counts (default: all) |
+| `[rayleigh] mode` | sw only: `"air"`, or `"per_gas"` with `gases` |
+
+### `format = "socrates"`
+
+`[lines.<GAS>.socrates]`, `[continua.<G1>-<G2>.socrates]` and `[socrates]`
+hold the Ccorr_k options and the spectral-file layout. They are listed in
+`socrates/README.md`.
+
+### `format = "cork"`
+
+One recipe builds one table, `<out>/<name>.nc`. `recipes/cork/` has one
+recipe per shipped table built by line-by-line sampling, including each `_g2`/`_g8`
+variant and the default file that copies `_g8`; each value's comment names
+the old `generate_cork_tables_linepyline.py` flag or `SCENARIOS` key (or the
+Phase 3 `build_tables.py` constant) it came from.
+
+```bash
+python -m scripts.spectral build scripts/spectral/recipes/cork/mars_lw_g8.toml
+```
+
+κ comes from the shared line-by-line engine (`data/kappa.py`
+`kappa_grid`: `data/lines.py` and `data/lbl.py`, the code SOCRATES's
+build uses, plus MT_CKD 4.3): HITRAN lines fetched from HITRANonline and
+cached (all isotopologues unless the recipe says otherwise), a Voigt profile,
+each absorber self-broadened by its own VMR (at each node of the H2O and CO2
+axes) and foreign-broadened with the HITRAN air widths, and weighted by its
+mass fraction. The kernels are race-free, so a build runs on numba's default
+thread count. Each table records its line files and the MT_CKD file with
+their sha256, and the citations. A CORK recipe reads these sections:
+
+| key | meaning |
+|---|---|
+| `[bands] edges_cm1` | N + 1 contiguous edges (or contiguous `[lo, hi]` pairs) |
+| `[weighting]` | sw: `kind = "stellar"` and `file` (a `.npz` stellar spectrum) |
+| `[lines.<GAS>]` | one per absorber (each `composition` gas, H2O with `h2o_vmr_grid`, CO2 with `co2_vmr_grid`): `cutoff_cm1` (required; the shipped recipes use 25 for H2O, 100 for every other gas), `line_profile` (`"voigt"`, or `"co2_perrin_hartmann_1989"` for CO2), `source = "hitran"` (the only source), `isotopologues` (`"all"` or a list), `sha256` (pins the fetched file) |
+| `[continua.<G1>-<G2>]` | CIA only: `source = "hitran_cia"`, `file`, and `[continua.<G1>-<G2>.cork] vmr = [vmr_a, vmr_b]` |
+| `[cork] ngpt`, `dnu_cm1` | g-points per band; line-by-line resolution |
+| `background_gas`, `composition` | `"air"`, `"N2"` or `"none"`; `{GAS = vmr}` at fixed VMR |
+| `T_grid_K`, `p_grid_Pa`, `h2o_vmr_grid`, `co2_vmr_grid` | grids: a list, or `{linspace = [a, b, n]}`, `{logspace = [a, b, n]}`, `{log10 = [x, ...]}`; the H2O and CO2 axes are optional runtime axes |
+| `include_mtckd_continuum`, `decouple_continuum` | H2O MT_CKD in κ (default true; each H2O line then loses its value at the cut-off, which MT_CKD counts); stored band-grey apart from the lines (default false) |
+| `toa_irradiance_W_m2`, `mean_molar_mass_g`, `rayleigh_refractivity` | sw only: solar source and Rayleigh |
+| `source_attr` | the table's netCDF `source` (default `spectral:<recipe stem>`) |
+| `kappa_range_cm1`, `kappa_dtype`, `kappa_split_cm1` | sample κ over a wider range, hold it as float32, sample it in two pieces (how Phase 3 built its tables) |
+
+`[rayleigh]`, and the SOCRATES-only line keys (`source_by_band`,
+`self_broadening_fractions`, `bands`), are refused. The full list, with its
+checks, is in `cork/recipe.py`.

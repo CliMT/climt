@@ -17,6 +17,7 @@ from climt._components.sea_ice_itd.bins import sinh_bins  # noqa: E402
 from climt._components.sea_ice_itd.component import flux_derivative  # noqa: E402
 from climt._components.sea_ice_itd.params import SeaIceParameters  # noqa: E402
 from climt._components.simcloud.component import SimCloud  # noqa: E402
+from climt._core.initialization import default_values  # noqa: E402
 from climt._core.saturation import huang_q_sat  # noqa: E402
 from climt._core.surface_fluxes import bulk_fluxes, lowest_level_air_density  # noqa: E402
 from climt._core.unyt_backend import UnytBackend, UnytTimeDelta  # noqa: E402
@@ -86,6 +87,9 @@ def _levels(rows, dim, units):
     return _da(np.broadcast_to(rows[:, None, None], (rows.shape[0], 1, 4)), (dim,) + H, units)
 
 
+DRAG_DEFAULT = default_values["surface_drag_coefficient_for_heat_in_air"]["value"]
+
+
 def _state():
     """Four columns on a 1 x 4 grid at 75 N, two model levels, a winter day with a
     little sun. Column 0 has 2 m of ice under 20 cm of snow and 5 % leads."""
@@ -113,6 +117,7 @@ def _state():
         "stratiform_precipitation_rate": _h([1e-8] * 4, "m s^-1"),
         "surface_downward_eastward_stress": _h([0.1] * 4, "N m^-2"),
         "surface_downward_northward_stress": _h([0.02] * 4, "N m^-2"),
+        "surface_drag_coefficient_for_heat_in_air": _h([DRAG_DEFAULT] * 4, "dimensionless"),
     }
     surface = {RAD[0]: np.full(4, sw_down), RAD[1]: sw_down * albedo,
                RAD[2]: np.full(4, 180.0), RAD[3]: SIGMA * t_sfc ** 4}
@@ -191,11 +196,11 @@ def test_flux_derivative_matches_finite_difference():
 
     def upward(ts):
         bulk = bulk_fluxes(wind, ts, air_t, huang_q_sat(ts, p_s, sat), q_air, density,
-                           bulk_coefficient=P.bulk_coefficient)   # the stack's latent heat
+                           bulk_coefficient=DRAG_DEFAULT)   # the stack's latent heat
         return SIGMA * ts ** 4 + bulk["sensible_heat_flux"] + bulk["latent_heat_flux"]
 
     centred = (upward(t + 0.01) - upward(t - 0.01)) / 0.02
-    d = flux_derivative(t, air_t, air_p, p_s, wind, P)
+    d = flux_derivative(t, air_t, air_p, p_s, wind, DRAG_DEFAULT)
     np.testing.assert_allclose(d, centred, rtol=0.05)
     assert np.all(d > 4 * SIGMA * t ** 3)
 

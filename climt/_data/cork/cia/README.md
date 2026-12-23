@@ -1,6 +1,6 @@
 # HITRAN CIA flat files (offline build only)
 
-These ASCII files are consumed by `scripts/cork_table_builder/cia.py` when
+These ASCII files are consumed by `scripts/spectral/cork/cia.py` when
 building the Titan opacity table. They are not loaded at climt runtime —
 the CIA contribution is baked into the resulting `.nc` k-table.
 

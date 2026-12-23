@@ -311,8 +311,11 @@ state["area_type"].values[:] = "sea"
 diagnostics = surface_layer(state)
 ```
 
-`SecondBEST` produces the same diagnostic names, so do not use both in one
-model.
+`SecondBEST` no longer produces these 2 m / 10 m diagnostics;
+`SurfaceLayerDiagnostics` owns them. It reads `surface_roughness_length` from
+`state` and gets drag coefficients from `diagnostics=` (default
+`[SurfaceLayerDrag(minimum_wind_speed=...)]`; pass `diagnostics=[]` to read
+drag coefficients from `state`).
 
 ### JAX
 
@@ -418,6 +421,20 @@ calendar's month lengths, so the monthly means are kept exactly in a 365-day
 year, and the curve runs continuously from December into January.
 
 ### Coupling every surface
+
+`CoupledSurface(..., air_response=True)` makes the bulk fluxes it builds include the air's
+implicit response $R$ and the no-flux air values $T_1^*$ and $q_1^*$ (the lowest layer's
+values less the boundary layer's `air_temperature_response_to_surface_flux` and
+`specific_humidity_response_to_surface_flux`). All three are read from the state (a boundary
+layer built with `surface_fluxes="external"` and `report_air_response=True`); a call without
+$R$, or with $R$ but without an increment, raises `ValueError`, and `prime` uses 0 when the
+state has no $R$.
+It refuses a `fluxes="model"` surface that does not take $R$ itself (`BucketHydrology`),
+because `air_response` would do nothing for it.
+`Surface(model, area_type, fluxes="implicit")` serves `SeaIce`, `LandIce` and
+`ThicknessDistributionSeaIce` built with `implicit_surface_flux=True`, and refuses
+`interval`; those surfaces are accepted in no other mode. See
+[Implicit surface-atmosphere coupling](surface_coupling.qmd).
 
 Given a list of `Surface`s instead of one component, `CoupledSurface` owns every
 surface of a run: ocean, land and land ice, each on its own cells. This is an

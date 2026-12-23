@@ -38,6 +38,14 @@ Non-grey correlated-k (CORK) scheme.
 | [CodronOcean](CodronOcean.qmd#climt.CodronOcean) | Two-layer ocean with Ekman, Sverdrup and Gent-McWilliams transports. |
 | [ThicknessDistributionSeaIce](ThicknessDistributionSeaIce.qmd#climt.ThicknessDistributionSeaIce) | Sea ice with a thickness distribution g(h) in every sea cell (stage 1: no drift). |
 | [SurfaceLayerDiagnostics](SurfaceLayerDiagnostics.qmd#climt.SurfaceLayerDiagnostics) | Near-surface diagnostics: 2 m temperature and humidity, 10 m wind. |
+| [SoilProperties](SoilProperties.qmd#climt.SoilProperties) | Derive bare-soil physical properties from the CF `soil_type` state field. |
+| [BareSoilAlbedo](BareSoilAlbedo.qmd#climt.BareSoilAlbedo) | Diagnose bare-soil direct/diffuse shortwave and near-infrared albedos. |
+| [MonthlyAlbedo](MonthlyAlbedo.qmd#climt.MonthlyAlbedo) | Prescribe direct and diffuse shortwave and near-infrared surface albedos. |
+| [ConstantDrag](ConstantDrag.qmd#climt.ConstantDrag) | A drag coefficient for heat that is the same everywhere (default drag of the constant-drag surfaces). |
+| [SurfaceLayerDrag](SurfaceLayerDrag.qmd#climt.SurfaceLayerDrag) | BEST stability-dependent surface drag coefficients for momentum and heat. |
+| [LouisDrag](LouisDrag.qmd#climt.LouisDrag) | Louis (1979) stability-dependent surface drag coefficients. |
+| [FriersonDrag](FriersonDrag.qmd#climt.FriersonDrag) | Frierson, Held & Zurita-Gotor (2006) surface drag coefficient. |
+| [ReedJablonowskiDrag](ReedJablonowskiDrag.qmd#climt.ReedJablonowskiDrag) | Reed and Jablonowski (2012) surface drag coefficients (eq. 13). |
 | [IceSheet](IceSheet.qmd#climt.IceSheet) | Deprecated monolithic 1-d snow-ice energy balance model. |
 | [BucketHydrology](BucketHydrology.qmd#climt.BucketHydrology) | Manages surface energy and moisture balance |
 

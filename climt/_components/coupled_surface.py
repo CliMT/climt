@@ -130,7 +130,25 @@ class CoupledSurface(object):
     boundary layer to apply over the next step. Call ``prime(state)`` once before the
     loop; ``interface_residual`` and ``last_closure`` (one value per surface) check
     the budgets. See ``Surface`` and the user guide's "Coupling every surface". The
-    rest of this docstring is about the one-surface form.
+    list form also takes ``diagnostics=`` (the components that make the drag of the
+    bulk fluxes) and ``surface_humidity``: ``"saturation"`` (default) returns
+    ``surface_specific_humidity`` as ``q_sat``; ``"evaporation_efficiency"`` returns
+    ``β q_sat + (1 - β) q_1``, with β ``surface_evaporation_efficiency`` from the state.
+    ``air_response=True`` makes the bulk fluxes (``fluxes="bulk"`` and ``"implicit"``)
+    use the state's ``air_response_resistance_to_surface_flux`` R, reported by a boundary
+    layer built with ``report_air_response=True``, as a resistance in series, and the
+    no-flux air values T1* = T1 - ``air_temperature_response_to_surface_flux`` and
+    q1* = q1 - ``specific_humidity_response_to_surface_flux`` (also the boundary layer's),
+    since the state's T1, q1 already hold the response to the flux it last applied; the
+    default holds the air fixed. With ``surface_humidity="evaporation_efficiency"`` and R,
+    β is in series with R, E = β g (q_sat - q1*) / (1 + β g R), and the returned humidity
+    is the mix with the state's q1. It refuses a ``fluxes="model"`` surface that does not
+    take R itself (``BucketHydrology``), for which ``air_response`` would do nothing.
+    ``Surface(..., fluxes="implicit")`` gives a surface that solves with a given flux
+    (``SeaIce``, ``LandIce``, ``ThicknessDistributionSeaIce`` with
+    ``implicit_surface_flux=True``) the flux and its slopes in the surface temperature,
+    and returns the flux it applied.
+    The rest of this docstring is about the one-surface form.
 
     ``state.update(ocean(state))``, called once per atmosphere step after
     ``state["time"]`` has advanced, is all a driver does.

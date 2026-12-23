@@ -1,0 +1,59 @@
+# Titan SW, 14 bands, weighted by the Sun: the counterpart of SOCRATES's
+# examples/titan/sp_sw_14_dsa_titan_sun (ROCKE-3D DSA Titan file, shipped with
+# SOCRATES 25.11; copied to ref:dsa_titan/). Its build script is not public, so
+# the options follow the reference file (bands, lookup grid, absorbers and
+# continua per band, Rayleigh gases) and the THAI conventions of the Mars and
+# TRAPPIST-1e recipes. Ccorr_k options in comments.
+format = "socrates"
+kind = "sw"
+name = "sp_sw_14_dsa_titan_sun"
+description = "Titan (DSA) SW, Sun: CH4 lines; N2-N2 and N2-H2 CIA; Rayleigh CH4, N2, H2"
+notes = [
+  "Absorbers per band as in the reference file: CH4 lines in bands 7 and 9-14; N2-N2 CIA in 12-14, N2-H2 in 14.",
+  "Lookup grid copied exactly from the reference _k (pt/pt_titan_dsa; the SW and LW reference grids are identical).",
+  "Solar spectrum: socrates:solar/sun, as the Mars SW recipe; check the solar fractions against the reference after the build (SOCRATES's scatter_average_titan uses lean_12 for its cloud fits).",
+  "No haze and no cloud blocks, as the reference.",
+]
+
+[bands]
+from_reference = "ref:dsa_titan/sp_sw_14_dsa_titan_sun"
+
+[weighting]
+kind = "stellar"                                        # +S $SOLSPEC
+file = "socrates:solar/sun"
+enhance = true
+
+[lines.CH4]                                             # -l 6 ${COL_MASS_K_CH4}
+source = "hitran"                                       # HITRANonline, all isotopologues
+cutoff_cm1 = 100.0                                      # -c 10000.0
+bands = [7, 9, 10, 11, 12, 13, 14]
+[lines.CH4.socrates]
+max_path_kg_m2 = 1.0e4
+resolution_cm1 = 0.005                                  # -i 0.5
+tolerance = 5.0e-4
+
+[continua.N2-N2]                                        # -ct 13 13
+source = "hitran_cia"
+file = "../../../../climt/_data/cork/cia/N2-N2_2021.cia"
+bands = [12, 13, 14]
+[continua.N2-N2.socrates]
+max_path_kg2_m5 = 1.0e6
+resolution_cm1 = 0.01
+tolerance = 1.0e-3
+
+[continua.N2-H2]                                        # -ct 13 23
+source = "hitran_cia"
+file = "ref:hitran_files/N2-H2_2024.cia"
+bands = [14]
+[continua.N2-H2.socrates]
+max_path_kg2_m5 = 1.0e6
+resolution_cm1 = 0.01
+tolerance = 1.0e-3
+
+[rayleigh]                                              # block 3 subtype 1, 3 gases, as the reference
+mode = "per_gas"
+gases = ["CH4", "N2", "H2"]
+
+[socrates.grid]
+pt_file = "pt/pt_titan_dsa"
+continuum_pt_file = "pt/pt_cont_titan_dsa"

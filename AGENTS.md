@@ -70,9 +70,6 @@ and each one has so far had to be rewritten as components later (SecondBEST's
 component, a constructor keyword or a wrapper would not do.
 
 To make part of a component swappable, take a list of `DiagnosticComponent`s.
-(This is the pattern of `docs/superpowers/plans/2026-12-21-land-properties-and-surface-fluxes.md`.
-Until that plan is merged, `LandIceSurface` running `LandIce` is the only
-example in the code, and the helpers named below don't exist yet.)
 
 - The parent's constructor takes `diagnostics=`, with `None` meaning its
   default list: `SecondBEST(diagnostics=[SoilProperties(), SurfaceLayerDrag(),
@@ -143,7 +140,7 @@ The same physics is written once, in `climt/_core`, and every component calls
 it:
 
 - the turbulent fluxes and stress: `bulk_fluxes`, `bulk_flux_derivatives`
-  (and `bulk_stress`, planned) in `climt/_core/surface_fluxes.py`, with the
+  and `bulk_stress` in `climt/_core/surface_fluxes.py`, with the
   drag coefficient always passed in;
 - tridiagonal solves: `solve_tridiagonal` (`climt/_core/tridiagonal.py`) and
   its JAX twin;

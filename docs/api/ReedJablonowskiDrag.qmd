@@ -1,0 +1,23 @@
+# ReedJablonowskiDrag { #climt.ReedJablonowskiDrag }
+
+```python
+ReedJablonowskiDrag(
+    drag_coefficient_heat_fluxes=0.0011,
+    base_momentum_drag_coefficient=0.0007,
+    wind_dependent_momentum_drag_coefficient=6.5e-05,
+    maximum_momentum_drag_coefficient=0.002,
+    **kwargs,
+)
+```
+
+Reed and Jablonowski (2012) surface drag coefficients (eq. 13).
+
+Computes ``surface_drag_coefficient_for_heat_in_air`` (constant
+``drag_coefficient_heat_fluxes``) and
+``surface_drag_coefficient_for_momentum_in_air``
+(``base + wind_dependent * |v|`` for ``|v| < 20 m s^-1``, else
+``maximum``) from the lowest-level winds.
+
+In calm air (``u = v = 0``), returns finite values
+``C_m = base_momentum_drag_coefficient`` and
+``C_h = drag_coefficient_heat_fluxes``.

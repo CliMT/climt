@@ -2,10 +2,17 @@
 import numpy as np
 from sympl import DataArray, Stepper, get_constant
 
-from ..._core.surface_fluxes import (TURBULENT_FLUX_DERIVATIVE, bulk_flux_derivatives,
-                                     bulk_fluxes, lowest_level_air_density,
-                                     lowest_level_wind_speed)
+from ..._core.surface_fluxes import (AIR_HUMIDITY_RESPONSE, AIR_TEMPERATURE_RESPONSE,
+                                     LATENT_FLUX_DERIVATIVE, SENSIBLE_FLUX_DERIVATIVE,
+                                     bulk_flux_derivatives, bulk_fluxes,
+                                     lowest_level_air_density, lowest_level_wind_speed)
+from ..._core.diagnostic_lists import (
+    LIST_SUPPLIED_QUANTITIES,
+    merge_diagnostic_properties,
+    run_diagnostics,
+)
 from ..._core.saturation import huang_q_sat, saturation_params
+from ..surface_layer_diagnostics.drag import ConstantDrag
 from .component import LandIce
 
 RRTMG_ALBEDOS = ('surface_albedo_for_direct_shortwave', 'surface_albedo_for_diffuse_shortwave',
@@ -16,6 +23,8 @@ TURBULENT_FLUXES = ('surface_upward_sensible_heat_flux', 'surface_upward_latent_
 AIR = ('air_temperature', 'specific_humidity', 'northward_wind', 'eastward_wind', 'air_pressure')
 AIR_UNITS = ('degK', 'kg/kg', 'm s^-1', 'm s^-1', 'Pa')
 DQSAT_STEP = 0.01   # K, half-width of the centred difference of the saturation humidity
+AIR_RESPONSE = 'air_response_resistance_to_surface_flux'
+DRAG_COEFFICIENT = 'surface_drag_coefficient_for_heat_in_air'
 
 
 class LandIceSurface(Stepper):
@@ -63,7 +72,7 @@ class LandIceSurface(Stepper):
 
     def __init__(self, thickness=100.0, levels=2000, albedo=0.6, base_temperature=250.0,
                  area_types=('land_ice',), albedo_names=RRTMG_ALBEDOS, implicit_fluxes=False,
-                 **kwargs):
+                 diagnostics=None, air_response=False, **kwargs):
         """
         Args:
             thickness (float): ice thickness in m.
@@ -73,9 +82,22 @@ class LandIceSurface(Stepper):
             area_types (tuple of str): the ``area_type`` values whose columns are land ice.
             albedo_names (tuple of str): albedo fields to set on the land-ice columns;
                 ``()`` for grey runs.
-            implicit_fluxes (bool): compute the turbulent fluxes here and couple the skin
-                implicitly (see the class docstring). False: take the state's turbulent
-                fluxes and apply them as given (explicit skin).
+            implicit_fluxes (bool): True: compute the turbulent fluxes here and couple
+                the skin implicitly (see the class docstring). False: take the state's
+                turbulent fluxes and apply them as given (explicit skin).
+            diagnostics (list or None): used with ``implicit_fluxes=True``. Components that
+                make ``surface_drag_coefficient_for_heat_in_air``, run in order on the input
+                state; ``None`` gives ``[ConstantDrag()]`` (0.0011), ``[]`` reads the drag
+                coefficient from the state (a boundary layer's). Their outputs are used and
+                not reported, so the state keeps the boundary layer's drag coefficient.
+            air_response (bool): True: read ``air_response_resistance_to_surface_flux`` R
+                from the state (a boundary layer built with ``report_air_response=True``)
+                and use it as a resistance in series in the fluxes and their derivatives,
+                so the skin is implicit in the air's response too, with the air's no-flux
+                values T1* and q1* (the lowest layer's minus the boundary layer's
+                ``air_temperature_response_to_surface_flux`` and
+                ``specific_humidity_response_to_surface_flux``, also read from the state).
+                Needs ``implicit_fluxes=True``. False: none of the three is an input.
         """
         self._thickness = thickness
         self._levels = levels
@@ -83,7 +105,14 @@ class LandIceSurface(Stepper):
         self._area_types = tuple(area_types)
         self._albedo_names = tuple(albedo_names)
         self._mask = None
-        self._implicit = bool(implicit_fluxes)
+        if implicit_fluxes not in (True, False):
+            raise ValueError("LandIceSurface: implicit_fluxes must be True or False, "
+                             "got {!r}".format(implicit_fluxes))
+        self._implicit = implicit_fluxes is True
+        if air_response and not self._implicit:
+            raise ValueError("LandIceSurface: air_response=True needs implicit_fluxes=True; the "
+                             "response enters the flux the implicit skin solve applies")
+        self._air_response = bool(air_response)
         self._ice = LandIce(maximum_snow_ice_height=10 * thickness, albedo_ice=albedo, albedo_melt=albedo,
                             implicit_surface_flux=self._implicit)
         self._saturation_params = saturation_params()
@@ -93,7 +122,12 @@ class LandIceSurface(Stepper):
             **({name: {'dims': ['mid_levels', '*'], 'units': units}
                 for name, units in zip(AIR, AIR_UNITS)} if self._implicit else
                {name: {'dims': ['*'], 'units': 'W m^-2'} for name in TURBULENT_FLUXES}),
-            **({'surface_air_pressure': {'dims': ['*'], 'units': 'Pa'}} if self._implicit else {}),
+            **({'surface_air_pressure': {'dims': ['*'], 'units': 'Pa'},
+                DRAG_COEFFICIENT: {'dims': ['*'], 'units': 'dimensionless'}} if self._implicit else {}),
+            **({AIR_RESPONSE: {'dims': ['*'], 'units': 'm^2 s kg^-1'},
+                AIR_TEMPERATURE_RESPONSE: {'dims': ['*'], 'units': 'K'},
+                AIR_HUMIDITY_RESPONSE: {'dims': ['*'], 'units': 'kg kg^-1'}}
+               if self._air_response else {}),
             'area_type': {'dims': ['*'], 'units': 'dimensionless'},
             'surface_temperature': {'dims': ['*'], 'units': 'degK'},
             'land_ice_column_temperature': {'dims': ['land_ice_levels', 'land_ice_columns'], 'units': 'degK'},
@@ -109,23 +143,48 @@ class LandIceSurface(Stepper):
                 **{name: {'dims': ['*'], 'units': 'W m^-2'} for name in TURBULENT_FLUXES},
                 'evaporation_rate': {'dims': ['*'], 'units': 'm s^-1'},
             })
+        self._diagnostics = [ConstantDrag()] if diagnostics is None else list(diagnostics)
+        if self._implicit:
+            self.input_properties, _ = merge_diagnostic_properties(
+                self.input_properties, self._diagnostics,
+                parent_outputs=self.diagnostic_properties,
+                list_supplied=LIST_SUPPLIED_QUANTITIES, parent_name="LandIceSurface")
+        elif diagnostics is not None:
+            raise ValueError(
+                "LandIceSurface: diagnostics= makes the drag coefficient of the fluxes it "
+                "computes (implicit_fluxes=True); with implicit_fluxes={!r} the fluxes are the "
+                "state's and the list would be ignored".format(implicit_fluxes))
         super().__init__(**kwargs)
 
-    def _linearised_fluxes(self, state, m, skin):
+    def _linearised_fluxes(self, state, m, skin, list_out=None):
         """Bulk sensible and latent fluxes at ``skin`` (the old top temperature) on the
         owned columns, and their derivatives with respect to it."""
         air = {name: np.asarray(state[name][0], dtype=float)[m] for name in AIR}
         surface_pressure = np.asarray(state['surface_air_pressure'], dtype=float)[m]
+        source = list_out if list_out and DRAG_COEFFICIENT in list_out else state
+        drag = np.asarray(source[DRAG_COEFFICIENT], dtype=float)[m]
         wind = lowest_level_wind_speed(air['northward_wind'], air['eastward_wind'])
         density = lowest_level_air_density(air['air_pressure'], air['air_temperature'])
         q_sat = huang_q_sat(skin, surface_pressure, self._saturation_params)
         dq_sat = (huang_q_sat(skin + DQSAT_STEP, surface_pressure, self._saturation_params)
                   - huang_q_sat(skin - DQSAT_STEP, surface_pressure, self._saturation_params)
                   ) / (2.0 * DQSAT_STEP)
-        bulk = bulk_fluxes(wind, skin, air['air_temperature'], q_sat, air['specific_humidity'],
-                           density, latent_heat=self._latent_heat)
+        response = (np.asarray(state[AIR_RESPONSE], dtype=float)[m]
+                    if self._air_response else 0.0)
+        # The no-flux values T1* = T1 - dT1 and q1* = q1 - dq1 of the boundary layer's response.
+        air_temperature, air_humidity = air['air_temperature'], air['specific_humidity']
+        if self._air_response:
+            air_temperature = air_temperature - np.asarray(
+                state[AIR_TEMPERATURE_RESPONSE], dtype=float)[m]
+            air_humidity = air_humidity - np.asarray(
+                state[AIR_HUMIDITY_RESPONSE], dtype=float)[m]
+        bulk = bulk_fluxes(wind, skin, air_temperature, q_sat, air_humidity,
+                           density, bulk_coefficient=drag,
+                           latent_heat=self._latent_heat, air_response=response)
         d_sensible, d_latent = bulk_flux_derivatives(wind, density, dq_sat,
-                                                     latent_heat=self._latent_heat)
+                                                     bulk_coefficient=drag,
+                                                     latent_heat=self._latent_heat,
+                                                     air_response=response)
         return {TURBULENT_FLUXES[0]: bulk['sensible_heat_flux'],
                 TURBULENT_FLUXES[1]: bulk['latent_heat_flux'],
                 'derivative_sensible': d_sensible, 'derivative_latent': d_latent}
@@ -173,9 +232,11 @@ class LandIceSurface(Stepper):
         raw = {name: state[name][:, m].T for name in FLUXES}
         if self._implicit:
             skin = np.array(temperature[-1], dtype=float)
-            linear = self._linearised_fluxes(state, m, skin)
+            list_out = run_diagnostics(self._diagnostics, state)
+            linear = self._linearised_fluxes(state, m, skin, list_out)
             raw.update({name: linear[name] for name in TURBULENT_FLUXES})
-            raw[TURBULENT_FLUX_DERIVATIVE] = linear['derivative_sensible'] + linear['derivative_latent']
+            raw[SENSIBLE_FLUX_DERIVATIVE] = linear['derivative_sensible']
+            raw[LATENT_FLUX_DERIVATIVE] = linear['derivative_latent']
         else:
             for name in TURBULENT_FLUXES:
                 raw[name] = state[name][m]

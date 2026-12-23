@@ -1,0 +1,1003 @@
+{
+ "tol_nu_cm1": 1e-06,
+ "rel_bounds": {
+  "S296": 0.001
+ },
+ "abs_bounds": {
+  "gamma_air": 5e-05,
+  "gamma_self": 0.0005,
+  "n_air": 0.005,
+  "elower": 5e-05
+ },
+ "min_matched_fraction": 0.999,
+ "max_unmatched_intensity_fraction": 0.0001,
+ "rows": [
+  {
+   "recipe": "earth_ga9_lw.toml",
+   "gas": "H2O",
+   "band": 9,
+   "nu_min": 1499.9999999249999,
+   "nu_max": 2994.99999964659,
+   "linepyline_isotopologues": [
+    1
+   ],
+   "fetched": {
+    "gas": "H2O",
+    "nu_min": 1499.9999999249999,
+    "nu_max": 2994.99999964659,
+    "isotopologues": [
+     1
+    ],
+    "fetched_utc": "2026-12-15T01:04:28+00:00",
+    "hapi_version": "1.3.0.0",
+    "hitran_edition": "unreported",
+    "sha256": "3d6788278f4ad0dc0ba2407e9d5bf6ee8cfbb51375b4e72ed45eeab56487de27",
+    "source": "HITRANonline"
+   },
+   "n_linepyline": 12141,
+   "n_fetched": 12141,
+   "n_matched": 12141,
+   "matched_fraction_linepyline": 1.0,
+   "matched_fraction_fetched": 1.0,
+   "duplicate_matches": 0,
+   "unmatched_intensity_fraction_linepyline": 0.0,
+   "unmatched_intensity_fraction_fetched": 0.0,
+   "max_rel_diff": {
+    "S296": 0.0,
+    "gamma_air": 0.0,
+    "gamma_self": 0.0,
+    "n_air": 0.0,
+    "elower": 0.0
+   },
+   "max_abs_diff": {
+    "S296": 0.0,
+    "gamma_air": 0.0,
+    "gamma_self": 0.0,
+    "n_air": 0.0,
+    "elower": 0.0
+   },
+   "fails": [],
+   "pass": true
+  },
+  {
+   "recipe": "earth_ga9_lw.toml",
+   "gas": "CO2",
+   "band": 3,
+   "nu_min": 550.000000055,
+   "nu_max": 800.0,
+   "linepyline_isotopologues": [
+    1
+   ],
+   "fetched": {
+    "gas": "CO2",
+    "nu_min": 550.000000055,
+    "nu_max": 800.0,
+    "isotopologues": [
+     1
+    ],
+    "fetched_utc": "2026-12-15T01:05:35+00:00",
+    "hapi_version": "1.3.0.0",
+    "hitran_edition": "unreported",
+    "sha256": "1d7f9720c8fd8831c22a8f5a4c2dcfc5cf4481b47e76a5954fea7cc6b06fc3ac",
+    "source": "HITRANonline"
+   },
+   "n_linepyline": 22455,
+   "n_fetched": 22455,
+   "n_matched": 22455,
+   "matched_fraction_linepyline": 1.0,
+   "matched_fraction_fetched": 1.0,
+   "duplicate_matches": 0,
+   "unmatched_intensity_fraction_linepyline": 0.0,
+   "unmatched_intensity_fraction_fetched": 0.0,
+   "max_rel_diff": {
+    "S296": 0.0,
+    "gamma_air": 0.0,
+    "gamma_self": 0.0,
+    "n_air": 0.0,
+    "elower": 0.0
+   },
+   "max_abs_diff": {
+    "S296": 0.0,
+    "gamma_air": 0.0,
+    "gamma_self": 0.0,
+    "n_air": 0.0,
+    "elower": 0.0
+   },
+   "fails": [],
+   "pass": true
+  },
+  {
+   "recipe": "earth_ga9_lw.toml",
+   "gas": "O3",
+   "band": 6,
+   "nu_min": 990.000000099,
+   "nu_max": 1119.99999994624,
+   "linepyline_isotopologues": [
+    1
+   ],
+   "fetched": {
+    "gas": "O3",
+    "nu_min": 990.000000099,
+    "nu_max": 1119.99999994624,
+    "isotopologues": [
+     1
+    ],
+    "fetched_utc": "2026-12-15T01:06:56+00:00",
+    "hapi_version": "1.3.0.0",
+    "hitran_edition": "unreported",
+    "sha256": "6a7c12792a000fac50d79bab56b1fe3a2075f291fbbd3403c48ec3cf53e97cdd",
+    "source": "HITRANonline"
+   },
+   "n_linepyline": 31741,
+   "n_fetched": 31741,
+   "n_matched": 31741,
+   "matched_fraction_linepyline": 1.0,
+   "matched_fraction_fetched": 1.0,
+   "duplicate_matches": 0,
+   "unmatched_intensity_fraction_linepyline": 0.0,
+   "unmatched_intensity_fraction_fetched": 0.0,
+   "max_rel_diff": {
+    "S296": 0.0,
+    "gamma_air": 0.0,
+    "gamma_self": 0.0,
+    "n_air": 0.0,
+    "elower": 0.0
+   },
+   "max_abs_diff": {
+    "S296": 0.0,
+    "gamma_air": 0.0,
+    "gamma_self": 0.0,
+    "n_air": 0.0,
+    "elower": 0.0
+   },
+   "fails": [],
+   "pass": true
+  },
+  {
+   "recipe": "earth_ga9_lw.toml",
+   "gas": "CH4",
+   "band": 8,
+   "nu_min": 1330.00000008512,
+   "nu_max": 1499.9999999249999,
+   "linepyline_isotopologues": [
+    1
+   ],
+   "fetched": {
+    "gas": "CH4",
+    "nu_min": 1330.00000008512,
+    "nu_max": 1499.9999999249999,
+    "isotopologues": [
+     1
+    ],
+    "fetched_utc": "2026-12-15T01:07:05+00:00",
+    "hapi_version": "1.3.0.0",
+    "hitran_edition": "unreported",
+    "sha256": "98a79c7fa998dbb2a66c7e1ce87cc9569456195245d279b3faa1fa649dd7fbe9",
+    "source": "HITRANonline"
+   },
+   "n_linepyline": 15224,
+   "n_fetched": 15224,
+   "n_matched": 15224,
+   "matched_fraction_linepyline": 1.0,
+   "matched_fraction_fetched": 1.0,
+   "duplicate_matches": 0,
+   "unmatched_intensity_fraction_linepyline": 0.0,
+   "unmatched_intensity_fraction_fetched": 0.0,
+   "max_rel_diff": {
+    "S296": 0.0,
+    "gamma_air": 0.0,
+    "gamma_self": 0.0,
+    "n_air": 0.0,
+    "elower": 0.0
+   },
+   "max_abs_diff": {
+    "S296": 0.0,
+    "gamma_air": 0.0,
+    "gamma_self": 0.0,
+    "n_air": 0.0,
+    "elower": 0.0
+   },
+   "fails": [],
+   "pass": true
+  },
+  {
+   "recipe": "earth_ga9_lw_iso.toml",
+   "gas": "H2O",
+   "band": 9,
+   "nu_min": 1499.9999999249999,
+   "nu_max": 2994.99999964659,
+   "linepyline_isotopologues": [
+    1
+   ],
+   "fetched": {
+    "gas": "H2O",
+    "nu_min": 1499.9999999249999,
+    "nu_max": 2994.99999964659,
+    "isotopologues": [
+     1
+    ],
+    "fetched_utc": "2026-12-15T01:04:28+00:00",
+    "hapi_version": "1.3.0.0",
+    "hitran_edition": "unreported",
+    "sha256": "3d6788278f4ad0dc0ba2407e9d5bf6ee8cfbb51375b4e72ed45eeab56487de27",
+    "source": "HITRANonline"
+   },
+   "n_linepyline": 12141,
+   "n_fetched": 12141,
+   "n_matched": 12141,
+   "matched_fraction_linepyline": 1.0,
+   "matched_fraction_fetched": 1.0,
+   "duplicate_matches": 0,
+   "unmatched_intensity_fraction_linepyline": 0.0,
+   "unmatched_intensity_fraction_fetched": 0.0,
+   "max_rel_diff": {
+    "S296": 0.0,
+    "gamma_air": 0.0,
+    "gamma_self": 0.0,
+    "n_air": 0.0,
+    "elower": 0.0
+   },
+   "max_abs_diff": {
+    "S296": 0.0,
+    "gamma_air": 0.0,
+    "gamma_self": 0.0,
+    "n_air": 0.0,
+    "elower": 0.0
+   },
+   "fails": [],
+   "pass": true
+  },
+  {
+   "recipe": "earth_ga9_lw_iso.toml",
+   "gas": "CO2",
+   "band": 3,
+   "nu_min": 550.000000055,
+   "nu_max": 800.0,
+   "linepyline_isotopologues": [
+    1
+   ],
+   "fetched": {
+    "gas": "CO2",
+    "nu_min": 550.000000055,
+    "nu_max": 800.0,
+    "isotopologues": [
+     1
+    ],
+    "fetched_utc": "2026-12-15T01:05:35+00:00",
+    "hapi_version": "1.3.0.0",
+    "hitran_edition": "unreported",
+    "sha256": "1d7f9720c8fd8831c22a8f5a4c2dcfc5cf4481b47e76a5954fea7cc6b06fc3ac",
+    "source": "HITRANonline"
+   },
+   "n_linepyline": 22455,
+   "n_fetched": 22455,
+   "n_matched": 22455,
+   "matched_fraction_linepyline": 1.0,
+   "matched_fraction_fetched": 1.0,
+   "duplicate_matches": 0,
+   "unmatched_intensity_fraction_linepyline": 0.0,
+   "unmatched_intensity_fraction_fetched": 0.0,
+   "max_rel_diff": {
+    "S296": 0.0,
+    "gamma_air": 0.0,
+    "gamma_self": 0.0,
+    "n_air": 0.0,
+    "elower": 0.0
+   },
+   "max_abs_diff": {
+    "S296": 0.0,
+    "gamma_air": 0.0,
+    "gamma_self": 0.0,
+    "n_air": 0.0,
+    "elower": 0.0
+   },
+   "fails": [],
+   "pass": true
+  },
+  {
+   "recipe": "earth_ga9_lw_iso.toml",
+   "gas": "O3",
+   "band": 6,
+   "nu_min": 990.000000099,
+   "nu_max": 1119.99999994624,
+   "linepyline_isotopologues": [
+    1
+   ],
+   "fetched": {
+    "gas": "O3",
+    "nu_min": 990.000000099,
+    "nu_max": 1119.99999994624,
+    "isotopologues": [
+     1
+    ],
+    "fetched_utc": "2026-12-15T01:06:56+00:00",
+    "hapi_version": "1.3.0.0",
+    "hitran_edition": "unreported",
+    "sha256": "6a7c12792a000fac50d79bab56b1fe3a2075f291fbbd3403c48ec3cf53e97cdd",
+    "source": "HITRANonline"
+   },
+   "n_linepyline": 31741,
+   "n_fetched": 31741,
+   "n_matched": 31741,
+   "matched_fraction_linepyline": 1.0,
+   "matched_fraction_fetched": 1.0,
+   "duplicate_matches": 0,
+   "unmatched_intensity_fraction_linepyline": 0.0,
+   "unmatched_intensity_fraction_fetched": 0.0,
+   "max_rel_diff": {
+    "S296": 0.0,
+    "gamma_air": 0.0,
+    "gamma_self": 0.0,
+    "n_air": 0.0,
+    "elower": 0.0
+   },
+   "max_abs_diff": {
+    "S296": 0.0,
+    "gamma_air": 0.0,
+    "gamma_self": 0.0,
+    "n_air": 0.0,
+    "elower": 0.0
+   },
+   "fails": [],
+   "pass": true
+  },
+  {
+   "recipe": "earth_ga9_lw_iso.toml",
+   "gas": "CH4",
+   "band": 8,
+   "nu_min": 1330.00000008512,
+   "nu_max": 1499.9999999249999,
+   "linepyline_isotopologues": [
+    1
+   ],
+   "fetched": {
+    "gas": "CH4",
+    "nu_min": 1330.00000008512,
+    "nu_max": 1499.9999999249999,
+    "isotopologues": [
+     1
+    ],
+    "fetched_utc": "2026-12-15T01:07:05+00:00",
+    "hapi_version": "1.3.0.0",
+    "hitran_edition": "unreported",
+    "sha256": "98a79c7fa998dbb2a66c7e1ce87cc9569456195245d279b3faa1fa649dd7fbe9",
+    "source": "HITRANonline"
+   },
+   "n_linepyline": 15224,
+   "n_fetched": 15224,
+   "n_matched": 15224,
+   "matched_fraction_linepyline": 1.0,
+   "matched_fraction_fetched": 1.0,
+   "duplicate_matches": 0,
+   "unmatched_intensity_fraction_linepyline": 0.0,
+   "unmatched_intensity_fraction_fetched": 0.0,
+   "max_rel_diff": {
+    "S296": 0.0,
+    "gamma_air": 0.0,
+    "gamma_self": 0.0,
+    "n_air": 0.0,
+    "elower": 0.0
+   },
+   "max_abs_diff": {
+    "S296": 0.0,
+    "gamma_air": 0.0,
+    "gamma_self": 0.0,
+    "n_air": 0.0,
+    "elower": 0.0
+   },
+   "fails": [],
+   "pass": true
+  },
+  {
+   "recipe": "earth_ga9_sw.toml",
+   "gas": "H2O",
+   "band": 4,
+   "nu_min": 8403.361344537814,
+   "nu_max": 14492.753623188406,
+   "linepyline_isotopologues": [
+    1
+   ],
+   "fetched": {
+    "gas": "H2O",
+    "nu_min": 8403.361344537814,
+    "nu_max": 14492.753623188406,
+    "isotopologues": [
+     1
+    ],
+    "fetched_utc": "2026-12-15T01:07:23+00:00",
+    "hapi_version": "1.3.0.0",
+    "hitran_edition": "unreported",
+    "sha256": "44e47920075bad6ef5f634d0740f5ec586c217fd4757954bfc497b3e488accd3",
+    "source": "HITRANonline"
+   },
+   "n_linepyline": 82470,
+   "n_fetched": 82470,
+   "n_matched": 82470,
+   "matched_fraction_linepyline": 1.0,
+   "matched_fraction_fetched": 1.0,
+   "duplicate_matches": 0,
+   "unmatched_intensity_fraction_linepyline": 0.0,
+   "unmatched_intensity_fraction_fetched": 0.0,
+   "max_rel_diff": {
+    "S296": 0.0,
+    "gamma_air": 0.0,
+    "gamma_self": 0.0,
+    "n_air": 0.0,
+    "elower": 0.0
+   },
+   "max_abs_diff": {
+    "S296": 0.0,
+    "gamma_air": 0.0,
+    "gamma_self": 0.0,
+    "n_air": 0.0,
+    "elower": 0.0
+   },
+   "fails": [],
+   "pass": true
+  },
+  {
+   "recipe": "earth_ga9_sw.toml",
+   "gas": "CO2",
+   "band": 6,
+   "nu_min": 1000.0,
+   "nu_max": 4201.680672268907,
+   "linepyline_isotopologues": [
+    1
+   ],
+   "fetched": {
+    "gas": "CO2",
+    "nu_min": 1000.0,
+    "nu_max": 4201.680672268907,
+    "isotopologues": [
+     1
+    ],
+    "fetched_utc": "2026-12-15T01:07:41+00:00",
+    "hapi_version": "1.3.0.0",
+    "hitran_edition": "unreported",
+    "sha256": "d39a4bc96eb339cbb759c036f443c9f11f1c3c0b2bfe05aea935c04bd60da7ba",
+    "source": "HITRANonline"
+   },
+   "n_linepyline": 71106,
+   "n_fetched": 71106,
+   "n_matched": 71106,
+   "matched_fraction_linepyline": 1.0,
+   "matched_fraction_fetched": 1.0,
+   "duplicate_matches": 0,
+   "unmatched_intensity_fraction_linepyline": 0.0,
+   "unmatched_intensity_fraction_fetched": 0.0,
+   "max_rel_diff": {
+    "S296": 0.0,
+    "gamma_air": 0.0,
+    "gamma_self": 0.0,
+    "n_air": 0.0,
+    "elower": 0.0
+   },
+   "max_abs_diff": {
+    "S296": 0.0,
+    "gamma_air": 0.0,
+    "gamma_self": 0.0,
+    "n_air": 0.0,
+    "elower": 0.0
+   },
+   "fails": [],
+   "pass": true
+  },
+  {
+   "recipe": "earth_ga9_sw.toml",
+   "gas": "O3",
+   "band": 6,
+   "nu_min": 1000.0,
+   "nu_max": 4201.680672268907,
+   "linepyline_isotopologues": [
+    1
+   ],
+   "fetched": {
+    "gas": "O3",
+    "nu_min": 1000.0,
+    "nu_max": 4201.680672268907,
+    "isotopologues": [
+     1
+    ],
+    "fetched_utc": "2026-12-15T01:09:09+00:00",
+    "hapi_version": "1.3.0.0",
+    "hitran_edition": "unreported",
+    "sha256": "32bb56fa89ed51658331d919349c1d78617b4ff9a695901d97eff6c9a230e531",
+    "source": "HITRANonline"
+   },
+   "n_linepyline": 218116,
+   "n_fetched": 218116,
+   "n_matched": 218116,
+   "matched_fraction_linepyline": 1.0,
+   "matched_fraction_fetched": 1.0,
+   "duplicate_matches": 0,
+   "unmatched_intensity_fraction_linepyline": 0.0,
+   "unmatched_intensity_fraction_fetched": 0.0,
+   "max_rel_diff": {
+    "S296": 0.0,
+    "gamma_air": 0.0,
+    "gamma_self": 0.0,
+    "n_air": 0.0,
+    "elower": 0.0
+   },
+   "max_abs_diff": {
+    "S296": 0.0,
+    "gamma_air": 0.0,
+    "gamma_self": 0.0,
+    "n_air": 0.0,
+    "elower": 0.0
+   },
+   "fails": [],
+   "pass": true
+  },
+  {
+   "recipe": "earth_ga9_sw.toml",
+   "gas": "CH4",
+   "band": 5,
+   "nu_min": 4201.680672268907,
+   "nu_max": 8403.361344537814,
+   "linepyline_isotopologues": [
+    1
+   ],
+   "fetched": {
+    "gas": "CH4",
+    "nu_min": 4201.680672268907,
+    "nu_max": 8403.361344537814,
+    "isotopologues": [
+     1
+    ],
+    "fetched_utc": "2026-12-15T01:09:37+00:00",
+    "hapi_version": "1.3.0.0",
+    "hitran_edition": "unreported",
+    "sha256": "79eb560e074cc6cd4bdeac04aebdf3ae7942bcda01b5583815b0e8eb9650d8be",
+    "source": "HITRANonline"
+   },
+   "n_linepyline": 127991,
+   "n_fetched": 127991,
+   "n_matched": 127991,
+   "matched_fraction_linepyline": 1.0,
+   "matched_fraction_fetched": 1.0,
+   "duplicate_matches": 0,
+   "unmatched_intensity_fraction_linepyline": 0.0,
+   "unmatched_intensity_fraction_fetched": 0.0,
+   "max_rel_diff": {
+    "S296": 0.0,
+    "gamma_air": 0.0,
+    "gamma_self": 0.0,
+    "n_air": 0.0,
+    "elower": 0.0
+   },
+   "max_abs_diff": {
+    "S296": 0.0,
+    "gamma_air": 0.0,
+    "gamma_self": 0.0,
+    "n_air": 0.0,
+    "elower": 0.0
+   },
+   "fails": [],
+   "pass": true
+  },
+  {
+   "recipe": "earth_ga9_sw.toml",
+   "gas": "O2",
+   "band": 1,
+   "nu_min": 31250.0,
+   "nu_max": 50000.00000000001,
+   "linepyline_isotopologues": [
+    1
+   ],
+   "fetched": {
+    "gas": "O2",
+    "nu_min": 31250.0,
+    "nu_max": 50000.00000000001,
+    "isotopologues": [
+     1
+    ],
+    "fetched_utc": "2026-12-15T01:09:41+00:00",
+    "hapi_version": "1.3.0.0",
+    "hitran_edition": "unreported",
+    "sha256": "345bb482461a59646531907610a988bb4477de489f11234eb08b54be34d1371e",
+    "source": "HITRANonline"
+   },
+   "n_linepyline": 6780,
+   "n_fetched": 6780,
+   "n_matched": 6780,
+   "matched_fraction_linepyline": 1.0,
+   "matched_fraction_fetched": 1.0,
+   "duplicate_matches": 0,
+   "unmatched_intensity_fraction_linepyline": 0.0,
+   "unmatched_intensity_fraction_fetched": 0.0,
+   "max_rel_diff": {
+    "S296": 0.0,
+    "gamma_air": 0.0,
+    "gamma_self": 0.0,
+    "n_air": 0.0,
+    "elower": 0.0
+   },
+   "max_abs_diff": {
+    "S296": 0.0,
+    "gamma_air": 0.0,
+    "gamma_self": 0.0,
+    "n_air": 0.0,
+    "elower": 0.0
+   },
+   "fails": [],
+   "pass": true
+  },
+  {
+   "recipe": "mars_lw17.toml",
+   "gas": "H2O",
+   "band": 17,
+   "nu_min": 2019.9999997980003,
+   "nu_max": 3000.0000003,
+   "linepyline_isotopologues": [
+    1
+   ],
+   "fetched": {
+    "gas": "H2O",
+    "nu_min": 2019.9999997980003,
+    "nu_max": 3000.0000003,
+    "isotopologues": [
+     1
+    ],
+    "fetched_utc": "2026-12-15T01:10:44+00:00",
+    "hapi_version": "1.3.0.0",
+    "hitran_edition": "unreported",
+    "sha256": "48f09bcabd53d6cb643e6a759d9ec873dbaac02401da94dd6616b43e4fafb109",
+    "source": "HITRANonline"
+   },
+   "n_linepyline": 6440,
+   "n_fetched": 6440,
+   "n_matched": 6440,
+   "matched_fraction_linepyline": 1.0,
+   "matched_fraction_fetched": 1.0,
+   "duplicate_matches": 0,
+   "unmatched_intensity_fraction_linepyline": 0.0,
+   "unmatched_intensity_fraction_fetched": 0.0,
+   "max_rel_diff": {
+    "S296": 0.0,
+    "gamma_air": 0.0,
+    "gamma_self": 0.0,
+    "n_air": 0.0,
+    "elower": 0.0
+   },
+   "max_abs_diff": {
+    "S296": 0.0,
+    "gamma_air": 0.0,
+    "gamma_self": 0.0,
+    "n_air": 0.0,
+    "elower": 0.0
+   },
+   "fails": [],
+   "pass": true
+  },
+  {
+   "recipe": "mars_lw17.toml",
+   "gas": "CO2",
+   "band": 17,
+   "nu_min": 2019.9999997980003,
+   "nu_max": 3000.0000003,
+   "linepyline_isotopologues": [
+    1
+   ],
+   "fetched": {
+    "gas": "CO2",
+    "nu_min": 1000.0,
+    "nu_max": 4201.680672268907,
+    "isotopologues": [
+     1
+    ],
+    "fetched_utc": "2026-12-15T01:07:41+00:00",
+    "hapi_version": "1.3.0.0",
+    "hitran_edition": "unreported",
+    "sha256": "d39a4bc96eb339cbb759c036f443c9f11f1c3c0b2bfe05aea935c04bd60da7ba",
+    "source": "HITRANonline"
+   },
+   "n_linepyline": 26479,
+   "n_fetched": 26479,
+   "n_matched": 26479,
+   "matched_fraction_linepyline": 1.0,
+   "matched_fraction_fetched": 1.0,
+   "duplicate_matches": 0,
+   "unmatched_intensity_fraction_linepyline": 0.0,
+   "unmatched_intensity_fraction_fetched": 0.0,
+   "max_rel_diff": {
+    "S296": 0.0,
+    "gamma_air": 0.0,
+    "gamma_self": 0.0,
+    "n_air": 0.0,
+    "elower": 0.0
+   },
+   "max_abs_diff": {
+    "S296": 0.0,
+    "gamma_air": 0.0,
+    "gamma_self": 0.0,
+    "n_air": 0.0,
+    "elower": 0.0
+   },
+   "fails": [],
+   "pass": true
+  },
+  {
+   "recipe": "mars_sw42.toml",
+   "gas": "H2O",
+   "band": 14,
+   "nu_min": 9708.73786407767,
+   "nu_max": 11363.636363636364,
+   "linepyline_isotopologues": [
+    1
+   ],
+   "fetched": {
+    "gas": "H2O",
+    "nu_min": 8403.361344537814,
+    "nu_max": 14492.753623188406,
+    "isotopologues": [
+     1
+    ],
+    "fetched_utc": "2026-12-15T01:07:23+00:00",
+    "hapi_version": "1.3.0.0",
+    "hitran_edition": "unreported",
+    "sha256": "44e47920075bad6ef5f634d0740f5ec586c217fd4757954bfc497b3e488accd3",
+    "source": "HITRANonline"
+   },
+   "n_linepyline": 24883,
+   "n_fetched": 24883,
+   "n_matched": 24883,
+   "matched_fraction_linepyline": 1.0,
+   "matched_fraction_fetched": 1.0,
+   "duplicate_matches": 0,
+   "unmatched_intensity_fraction_linepyline": 0.0,
+   "unmatched_intensity_fraction_fetched": 0.0,
+   "max_rel_diff": {
+    "S296": 0.0,
+    "gamma_air": 0.0,
+    "gamma_self": 0.0,
+    "n_air": 0.0,
+    "elower": 0.0
+   },
+   "max_abs_diff": {
+    "S296": 0.0,
+    "gamma_air": 0.0,
+    "gamma_self": 0.0,
+    "n_air": 0.0,
+    "elower": 0.0
+   },
+   "fails": [],
+   "pass": true
+  },
+  {
+   "recipe": "mars_sw42.toml",
+   "gas": "CO2",
+   "band": 42,
+   "nu_min": 500.0,
+   "nu_max": 1111.111111111111,
+   "linepyline_isotopologues": [
+    1
+   ],
+   "fetched": {
+    "gas": "CO2",
+    "nu_min": 500.0,
+    "nu_max": 1111.111111111111,
+    "isotopologues": [
+     1
+    ],
+    "fetched_utc": "2026-12-15T01:11:02+00:00",
+    "hapi_version": "1.3.0.0",
+    "hitran_edition": "unreported",
+    "sha256": "f2c1004ac206113b5017a8084f3db42534156233d50998f6eaa1d8e6aa4eb254",
+    "source": "HITRANonline"
+   },
+   "n_linepyline": 33387,
+   "n_fetched": 33387,
+   "n_matched": 33387,
+   "matched_fraction_linepyline": 1.0,
+   "matched_fraction_fetched": 1.0,
+   "duplicate_matches": 0,
+   "unmatched_intensity_fraction_linepyline": 0.0,
+   "unmatched_intensity_fraction_fetched": 0.0,
+   "max_rel_diff": {
+    "S296": 0.0,
+    "gamma_air": 0.0,
+    "gamma_self": 0.0,
+    "n_air": 0.0,
+    "elower": 0.0
+   },
+   "max_abs_diff": {
+    "S296": 0.0,
+    "gamma_air": 0.0,
+    "gamma_self": 0.0,
+    "n_air": 0.0,
+    "elower": 0.0
+   },
+   "fails": [],
+   "pass": true
+  },
+  {
+   "recipe": "trappist1e_lw17.toml",
+   "gas": "H2O",
+   "band": 17,
+   "nu_min": 2020.0,
+   "nu_max": 3000.0,
+   "linepyline_isotopologues": [
+    1
+   ],
+   "fetched": {
+    "gas": "H2O",
+    "nu_min": 2019.9999997980003,
+    "nu_max": 3000.0000003,
+    "isotopologues": [
+     1
+    ],
+    "fetched_utc": "2026-12-15T01:10:44+00:00",
+    "hapi_version": "1.3.0.0",
+    "hitran_edition": "unreported",
+    "sha256": "48f09bcabd53d6cb643e6a759d9ec873dbaac02401da94dd6616b43e4fafb109",
+    "source": "HITRANonline"
+   },
+   "n_linepyline": 6440,
+   "n_fetched": 6440,
+   "n_matched": 6440,
+   "matched_fraction_linepyline": 1.0,
+   "matched_fraction_fetched": 1.0,
+   "duplicate_matches": 0,
+   "unmatched_intensity_fraction_linepyline": 0.0,
+   "unmatched_intensity_fraction_fetched": 0.0,
+   "max_rel_diff": {
+    "S296": 0.0,
+    "gamma_air": 0.0,
+    "gamma_self": 0.0,
+    "n_air": 0.0,
+    "elower": 0.0
+   },
+   "max_abs_diff": {
+    "S296": 0.0,
+    "gamma_air": 0.0,
+    "gamma_self": 0.0,
+    "n_air": 0.0,
+    "elower": 0.0
+   },
+   "fails": [],
+   "pass": true
+  },
+  {
+   "recipe": "trappist1e_lw17.toml",
+   "gas": "CO2",
+   "band": 17,
+   "nu_min": 2020.0,
+   "nu_max": 3000.0,
+   "linepyline_isotopologues": [
+    1
+   ],
+   "fetched": {
+    "gas": "CO2",
+    "nu_min": 1000.0,
+    "nu_max": 4201.680672268907,
+    "isotopologues": [
+     1
+    ],
+    "fetched_utc": "2026-12-15T01:07:41+00:00",
+    "hapi_version": "1.3.0.0",
+    "hitran_edition": "unreported",
+    "sha256": "d39a4bc96eb339cbb759c036f443c9f11f1c3c0b2bfe05aea935c04bd60da7ba",
+    "source": "HITRANonline"
+   },
+   "n_linepyline": 26479,
+   "n_fetched": 26479,
+   "n_matched": 26479,
+   "matched_fraction_linepyline": 1.0,
+   "matched_fraction_fetched": 1.0,
+   "duplicate_matches": 0,
+   "unmatched_intensity_fraction_linepyline": 0.0,
+   "unmatched_intensity_fraction_fetched": 0.0,
+   "max_rel_diff": {
+    "S296": 0.0,
+    "gamma_air": 0.0,
+    "gamma_self": 0.0,
+    "n_air": 0.0,
+    "elower": 0.0
+   },
+   "max_abs_diff": {
+    "S296": 0.0,
+    "gamma_air": 0.0,
+    "gamma_self": 0.0,
+    "n_air": 0.0,
+    "elower": 0.0
+   },
+   "fails": [],
+   "pass": true
+  },
+  {
+   "recipe": "trappist1e_sw42.toml",
+   "gas": "H2O",
+   "band": 14,
+   "nu_min": 9708.73786407767,
+   "nu_max": 11363.636363636364,
+   "linepyline_isotopologues": [
+    1
+   ],
+   "fetched": {
+    "gas": "H2O",
+    "nu_min": 8403.361344537814,
+    "nu_max": 14492.753623188406,
+    "isotopologues": [
+     1
+    ],
+    "fetched_utc": "2026-12-15T01:07:23+00:00",
+    "hapi_version": "1.3.0.0",
+    "hitran_edition": "unreported",
+    "sha256": "44e47920075bad6ef5f634d0740f5ec586c217fd4757954bfc497b3e488accd3",
+    "source": "HITRANonline"
+   },
+   "n_linepyline": 24883,
+   "n_fetched": 24883,
+   "n_matched": 24883,
+   "matched_fraction_linepyline": 1.0,
+   "matched_fraction_fetched": 1.0,
+   "duplicate_matches": 0,
+   "unmatched_intensity_fraction_linepyline": 0.0,
+   "unmatched_intensity_fraction_fetched": 0.0,
+   "max_rel_diff": {
+    "S296": 0.0,
+    "gamma_air": 0.0,
+    "gamma_self": 0.0,
+    "n_air": 0.0,
+    "elower": 0.0
+   },
+   "max_abs_diff": {
+    "S296": 0.0,
+    "gamma_air": 0.0,
+    "gamma_self": 0.0,
+    "n_air": 0.0,
+    "elower": 0.0
+   },
+   "fails": [],
+   "pass": true
+  },
+  {
+   "recipe": "trappist1e_sw42.toml",
+   "gas": "CO2",
+   "band": 42,
+   "nu_min": 500.0,
+   "nu_max": 1111.111111111111,
+   "linepyline_isotopologues": [
+    1
+   ],
+   "fetched": {
+    "gas": "CO2",
+    "nu_min": 500.0,
+    "nu_max": 1111.111111111111,
+    "isotopologues": [
+     1
+    ],
+    "fetched_utc": "2026-12-15T01:11:02+00:00",
+    "hapi_version": "1.3.0.0",
+    "hitran_edition": "unreported",
+    "sha256": "f2c1004ac206113b5017a8084f3db42534156233d50998f6eaa1d8e6aa4eb254",
+    "source": "HITRANonline"
+   },
+   "n_linepyline": 33387,
+   "n_fetched": 33387,
+   "n_matched": 33387,
+   "matched_fraction_linepyline": 1.0,
+   "matched_fraction_fetched": 1.0,
+   "duplicate_matches": 0,
+   "unmatched_intensity_fraction_linepyline": 0.0,
+   "unmatched_intensity_fraction_fetched": 0.0,
+   "max_rel_diff": {
+    "S296": 0.0,
+    "gamma_air": 0.0,
+    "gamma_self": 0.0,
+    "n_air": 0.0,
+    "elower": 0.0
+   },
+   "max_abs_diff": {
+    "S296": 0.0,
+    "gamma_air": 0.0,
+    "gamma_self": 0.0,
+    "n_air": 0.0,
+    "elower": 0.0
+   },
+   "fails": [],
+   "pass": true
+  }
+ ]
+}

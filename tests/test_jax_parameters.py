@@ -146,6 +146,9 @@ def _demo_component_and_state(cls, as_jax=False):
             "surface_air_pressure": xp.asarray(col["surface_air_pressure"]),
             "surface_temperature": xp.asarray(col["surface_temperature"]),
             "surface_specific_humidity": xp.asarray(col["surface_specific_humidity"]),
+            "surface_roughness_length": xp.full(
+                col["surface_temperature"].shape, 3.21e-5, dtype=np.float64
+            ),
         }
         return StableBoundaryLayer(), state, timedelta(minutes=30)
 
