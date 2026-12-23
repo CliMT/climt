@@ -356,8 +356,7 @@ def test_builder_reproduces_ga9_fits(phase, region):
     reason="set SOCRATES_SRC to a SOCRATES 2511 source tree")
 @pytest.mark.parametrize("stem, options", [
     ("earth_default_cloud_optics", {}),
-    ("earth_sw_cloud_optics", {"shortwave_table": "earth_sw", "spectrum": "sun_lean",
-                               "average": "thick"})])
+    ("earth_sw_cloud_optics", {"shortwave_table": "earth_sw", "spectrum": "sun_lean"})])
 def test_shipped_table_is_the_builder_output(stem, options):
     build = builder()
     variables, _ = build.build_table(SOCRATES, **options)

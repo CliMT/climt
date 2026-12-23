@@ -15,7 +15,7 @@ file is only usable with radiation whose k table has the same band edges.
 
 Shortwave weight: a CORK stellar spectrum, by default ``stellar_spectra/sun.npz``.
 The table for ``earth_lw`` with ``earth_sw`` was built with ``--shortwave-table earth_sw
---solar-spectrum sun_lean --shortwave-average thick --name earth_sw_cloud_optics``.
+--solar-spectrum sun_lean --name earth_sw_cloud_optics``.
 Longwave weight: the Planck function at ``PLANCK_TEMPERATURE``.
 
 Two averages of the single-scattering albedo are built:
@@ -25,9 +25,9 @@ Two averages of the single-scattering albedo are built:
 * thick: the same, but the albedo from SOCRATES's thick averaging
   (``scatter_average_90.f90``), the mean reflectivity of a semi-infinite cloud.
 
-``--shortwave-average`` (default thin) says which one the component reads; the
+``--shortwave-average`` (default thick) says which one the component reads; the
 other is stored beside it, with its name as a suffix, for comparison. The thin
-albedo makes a liquid cloud absorb far too much in a band as wide as
+albedo makes a thick cloud absorb far too much in a band as wide as
 3250-7700 cm^-1 (``scripts/experiments/spectral/sw_cloud_average.py``).
 """
 
@@ -200,7 +200,7 @@ def read_all(socrates_dir):
 
 def build_table(socrates_dir, temperature=PLANCK_TEMPERATURE,
                 shortwave_table="earth_low_res_sw",
-                longwave_table="earth_lw", spectrum="sun", average="thin"):
+                longwave_table="earth_lw", spectrum="sun", average="thick"):
     """Return (variables, attributes); variables maps name to (dims, array)."""
     used, other = {"thin": ("ssa", "ssa_thick"),
                    "thick": ("ssa_thick", "ssa")}[average]
@@ -270,7 +270,7 @@ if __name__ == "__main__":
                         help="stellar spectrum weighting the SW bands; use the "
                              "SW table's own (sun_lean for earth_sw)")
     parser.add_argument("--shortwave-average", choices=("thin", "thick"),
-                        default="thin", help="average of the shortwave "
+                        default="thick", help="average of the shortwave "
                         "single-scattering albedo the component reads")
     parser.add_argument("--name", default="earth_default_cloud_optics",
                         help="file stem of the output")

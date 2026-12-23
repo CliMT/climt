@@ -120,7 +120,17 @@ Built table, 23 Dec 2026 (`sw_table_check.py`; through the components, against l
 - [x] Overcast, zenith cosine 0.25 and 1: at most 4.6 W m⁻² for 60 g m⁻² of 12 µm droplets, 3.6 for 20 g m⁻² of ice.
 - **Rejected:** the thin average of the droplets' single-scattering albedo. In 3250–7700 cm⁻¹ droplets absorb strongly near 3 µm and weakly elsewhere, and one mean lets the whole band absorb: +29 to +38 W m⁻² for the 60 g m⁻² cloud with the sun overhead. With line-by-line gases and only the cloud averaged (`sw_cloud_average.py`), the error is +37 on the RCE column, so the k table is not to blame. SOCRATES's thick average gives +1.6. Splitting the band at 4000 cm⁻¹ and keeping the thin average leaves +9. Weighting by the sunlight that the vapour above lets through also works for low cloud (+2.7) but not for cloud at 480 hPa (+20).
 - Remaining: with the thick average, a 200 g m⁻² liquid cloud still absorbs 13 W m⁻² too much (6 with a split at 4000 cm⁻¹).
-- **Open, Joy's decision:** `earth_default_cloud_optics` and `earth_high_res_cloud_optics` use the thin average in 3250–8000 cm⁻¹: +43 W m⁻² for the same cloud. Changing them moves every cloudy CORK run.
+- [x] `earth_default_cloud_optics` and `earth_high_res_cloud_optics` had the thin average in 3250–8000 cm⁻¹: +43 W m⁻² for the same cloud. Joy, 23 Dec: correct them. Both now use the thick average, for ice too: from 2 to 150 g m⁻² of ice it errs by at most 5.5 W m⁻² in absorption, the thin one by up to 35 (SOCRATES's own recipes average ice thin).
+  Six AMIP snapshots (`cork_vs_rrtmg_amip_states.py`), global means in W m⁻²:
+
+  | | thin | thick | RRTMG |
+  |---|---|---|---|
+  | shortwave cloud effect, top | −38.7 | −40.2 | −39.4 |
+  | shortwave cloud effect, surface | −44.2 | −42.0 | −42.8 |
+  | extra absorption by the cloudy air | 5.5 | 1.8 | 3.4 |
+
+  So RRTMG lies between the two. The comparison also contains CORK's cloud-fraction scaling and `earth_low_res_sw`'s missing gases, so it does not rank the averages; the line-by-line test does.
+- After the docs freeze: `docs/user-guide/cork_clouds.qmd` still says the table uses the thin average, and quotes −38.7.
 
 - [x] Write an Earth SW recipe on the shared engine: H₂O, CO₂, O₃ and O₂, with at least one band above 30000 cm⁻¹. Ozone's UV and visible cross-sections are smooth, so one value per band may do; test that against a resolved column.
 - [x] Use a finer solar spectrum. `sun.npz` has 26 points, too coarse to split the UV.
