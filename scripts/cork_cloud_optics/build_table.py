@@ -2,7 +2,7 @@
 
     python scripts/cork_cloud_optics/build_table.py /path/to/socrates_2511 \
         [--longwave-table NAME_OR_PATH] [--shortwave-table NAME_OR_PATH] \
-        [--name STEM] [--out DIR]
+        [--solar-spectrum NAME] [--name STEM] [--out DIR]
 
 Reads ``data/cloud/scatter_{drop,ice}_{sw,lw}_type{5,8}``, divides the volume
 coefficients by the condensate mass (volume fraction times density) and
@@ -12,7 +12,9 @@ shipped ``earth_low_res_sw`` and ``earth_lw``). Writes
 ``climt/_data/cork/cloud_optics/earth_default_cloud_optics.{nc,npz}``. A cloud optics
 file is only usable with radiation whose k table has the same band edges.
 
-Shortwave weight: CORK's solar spectrum (``stellar_spectra/sun.npz``).
+Shortwave weight: a CORK stellar spectrum, by default ``stellar_spectra/sun.npz``.
+The table for ``earth_lw`` with ``earth_sw`` was built with ``--shortwave-table earth_sw
+--solar-spectrum sun_lean --name earth_sw_cloud_optics``.
 Longwave weight: the Planck function at ``PLANCK_TEMPERATURE``.
 
 Two averages of the single-scattering albedo are built:
@@ -90,10 +92,11 @@ def read_scattering_file(path):
     return blocks
 
 
-def spectral_weight(wavenumber, region, temperature=PLANCK_TEMPERATURE):
+def spectral_weight(wavenumber, region, temperature=PLANCK_TEMPERATURE,
+                    spectrum="sun"):
     """Weight (per unit wavenumber, cm^-1) used to average over a band."""
     if region == "shortwave":
-        sun = load_stellar_spectrum("sun")
+        sun = load_stellar_spectrum(spectrum)
         return np.interp(wavenumber, sun["wavenumber"], sun["irradiance"])
     c2 = (get_constant("planck_constant", "J s")
           * get_constant("speed_of_light", "m/s")
@@ -103,7 +106,7 @@ def spectral_weight(wavenumber, region, temperature=PLANCK_TEMPERATURE):
 
 
 def band_average(block, density, limits, region,
-                 temperature=PLANCK_TEMPERATURE):
+                 temperature=PLANCK_TEMPERATURE, spectrum="sun"):
     """Average one block over bands.
 
     Args:
@@ -122,7 +125,7 @@ def band_average(block, density, limits, region,
         "extinction", "absorption", "ssa", "asymmetry", "ssa_thick")}
     for low, high in limits:
         nu = np.linspace(low, high, POINTS_PER_BAND)
-        weight = spectral_weight(nu, region, temperature)
+        weight = spectral_weight(nu, region, temperature, spectrum)
         weight = weight / weight.sum()
         a, s, gm = (np.interp(nu, nu_data[order], x[order])
                     for x in (absorption, scattering, g))
@@ -141,7 +144,8 @@ def band_average(block, density, limits, region,
     return {key: np.array(value) for key, value in out.items()}
 
 
-def size_table(blocks, phase, limits, region, temperature=PLANCK_TEMPERATURE):
+def size_table(blocks, phase, limits, region, temperature=PLANCK_TEMPERATURE,
+               spectrum="sun"):
     """Band-averaged properties against particle size.
 
     Droplets: the mean over the size distributions of each effective radius.
@@ -165,7 +169,7 @@ def size_table(blocks, phase, limits, region, temperature=PLANCK_TEMPERATURE):
     means = []
     for group in groups:
         each = [band_average(blocks[i], DENSITY[phase], limits, region,
-                             temperature) for i in group]
+                             temperature, spectrum) for i in group]
         means.append({key: np.mean([e[key] for e in each], axis=0)
                       for key in each[0]})
     return sizes, {key: np.stack([m[key] for m in means], axis=1)
@@ -190,7 +194,7 @@ def read_all(socrates_dir):
 
 def build_table(socrates_dir, temperature=PLANCK_TEMPERATURE,
                 shortwave_table="earth_low_res_sw",
-                longwave_table="earth_lw"):
+                longwave_table="earth_lw", spectrum="sun"):
     """Return (variables, attributes); variables maps name to (dims, array)."""
     limits = earth_band_limits(shortwave_table, longwave_table)
     blocks = read_all(socrates_dir)
@@ -200,7 +204,7 @@ def build_table(socrates_dir, temperature=PLANCK_TEMPERATURE,
             (f"{region}_band", "edge"), np.asarray(band, dtype=float))
     for (phase, region), block_list in blocks.items():
         sizes, table = size_table(
-            block_list, phase, limits[region], region, temperature)
+            block_list, phase, limits[region], region, temperature, spectrum)
         size_name = ("droplet_radius" if phase == "liquid"
                      else f"ice_dimension_{region}")
         variables[size_name] = ((size_name,), sizes)
@@ -217,7 +221,7 @@ def build_table(socrates_dir, temperature=PLANCK_TEMPERATURE,
         "source": "SOCRATES 2511 data/cloud/" + ", ".join(SOURCE_FILES.values())
                   + " (BSD 3-clause, see SOCRATES_COPYRIGHT.txt)",
         "density": DENSITY_SOURCE,
-        "shortwave_weight": "CORK stellar_spectra/sun.npz",
+        "shortwave_weight": f"CORK stellar_spectra/{spectrum}.npz",
         "longwave_weight": f"Planck function at {temperature:g} K",
         "band_edges": f"{os.path.basename(str(shortwave_table))} and "
                       f"{os.path.basename(str(longwave_table))}",
@@ -252,6 +256,9 @@ if __name__ == "__main__":
                         help="k table (name or path) whose LW bands to use")
     parser.add_argument("--shortwave-table", default="earth_low_res_sw",
                         help="k table (name or path) whose SW bands to use")
+    parser.add_argument("--solar-spectrum", default="sun",
+                        help="stellar spectrum weighting the SW bands; use the "
+                             "SW table's own (sun_lean for earth_sw)")
     parser.add_argument("--name", default="earth_default_cloud_optics",
                         help="file stem of the output")
     parser.add_argument("--out", default=os.path.join(
@@ -260,7 +267,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     variables, attributes = build_table(
         args.socrates_dir, shortwave_table=args.shortwave_table,
-        longwave_table=args.longwave_table)
+        longwave_table=args.longwave_table, spectrum=args.solar_spectrum)
     write_table(variables, attributes, args.out, args.name)
     r = np.argmin(abs(variables["droplet_radius"][1] - 1e-5))
     for phase in ("liquid", "ice"):
@@ -270,7 +277,8 @@ if __name__ == "__main__":
         print(phase, "3250-8000 cm-1 ssa thin", np.round(thin[0], 4))
         print(phase, "3250-8000 cm-1 ssa thick", np.round(thick[0], 4))
     tables = dict(shortwave_table=args.shortwave_table,
-                  longwave_table=args.longwave_table)
+                  longwave_table=args.longwave_table,
+                  spectrum=args.solar_spectrum)
     cold = build_table(args.socrates_dir, temperature=220.0, **tables)[0]
     warm = build_table(args.socrates_dir, temperature=290.0, **tables)[0]
     for phase in ("liquid", "ice"):

@@ -199,8 +199,10 @@ def write_sw_table(
     h2o_vmr_grid=None,
     gas_names=("effective",),
     overlap_method="additive", resolution="low", source="scripts.spectral",
+    minor_gases=None,
     attrs=None,
 ):
+    """Write SW k-table. ``minor_gases`` as in ``write_lw_table``."""
     _ensure_parent(out_path)
     has_x = (h2o_vmr_grid is not None)
     if has_x:
@@ -249,6 +251,9 @@ def write_sw_table(
         if has_x:
             xv = nc.createVariable("h2o_vmr_grid", "f4", ("h2o_vmr",))
             xv[:] = np.asarray(h2o_vmr_grid, dtype="f4")
+
+        if minor_gases is not None:
+            _write_minor(nc, minor_gases, (nband, ngpt, nT, nP))
 
         nc.gas_names = ",".join(gas_names)
         nc.overlap_method = overlap_method
