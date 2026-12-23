@@ -1,5 +1,0 @@
-doubling a gas with line shapes held fixed, minus recomputed (W m^-2: OLR, surface down)
-  earth_rce  H2O [ 0.017 -0.054] of [-9.97 15.02];  CO2 [ 0.0007 -0.0004] of [-5.34  4.23]
-  earth_mls  H2O [ 0.06 -0.18] of [-15.44  45.96];  CO2 [ 0.0003 -0.0002] of [-3.17  2.06]
-  tropical   H2O [ 0.091 -0.143] of [-23.24  40.53];  CO2 [ 0.0005 -0.0001] of [-4.47  1.16]
-  polar      H2O [ 0.005 -0.021] of [-4.96 11.41];  CO2 [ 0.0003 -0.0003] of [-2.11  3.34]

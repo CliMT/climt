@@ -29,7 +29,7 @@ one vector over columns, gas states and interfaces. This is an identity: nothing
 
 ## What was measured
 
-Scripts: `scripts/experiments/spectral/optimizer_feasibility*.py`. Logs: `debug_data/spectral/optimizer/`. "Score" is the prototype's own (`kfit_screen.score`, W m⁻², lower is better), on its two columns with H₂O + CO₂.
+Scripts: `scripts/experiments/spectral/optimizer_feasibility*.py`. Logs: `debug_data/spectral/optimizer/` (local only, not in the repository; the layouts of `search.log` are also in `scripts/experiments/spectral/interval_table_check.py`). "Score" is the prototype's own (`kfit_screen.score`, W m⁻², lower is better), on its two columns with H₂O + CO₂.
 
 | Question | Result | Kind |
 |---|---|---|
