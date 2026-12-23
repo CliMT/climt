@@ -481,30 +481,31 @@ levels about 151 ms (10.9), on an 11-core Apple laptop that was also running
 other work. The 20-level timing was measured before the topography filter was
 moved to the dynamics' truncation.
 
-### Boundary layer
+### Spin-up against `amip_runs.py`
 
-`StableBoundaryLayer` here mixes heat as dry static energy (its default);
-`amip_runs.py` mixes temperature (`diffuse='temperature'`). The difference is
-large for the sensible heat flux. Global mean on day 10, at 63x32 with 20
-levels:
+Both AMIPs use `StableBoundaryLayer`, which mixes dry static energy. Global means of day 10
+from the same start, at 95x48 with 28 levels (a check of the spin-up, not of the climate):
 
-| Run | Sensible heat (W m⁻²) |
-|---|---|
-| as built | 4.72 |
-| mixing temperature | 8.94 |
-| 5.9 K day⁻¹ taken off CORK's lowest-layer longwave heating | 6.84 |
-| both | 11.59 |
+| | JAX, CORK | `amip_runs.py`, RRTMG |
+|---|---|---|
+| sensible heat (W m⁻²) | 4.7 | 4.2 |
+| latent heat (W m⁻²) | 56.7 | 55.5 |
+| outgoing longwave (W m⁻²) | 300.7 | 297.7 |
+| reflected shortwave (W m⁻²) | 68.0 | 60.0 |
+| surface temperature (K) | 289.97 | 290.14 |
+| maximum wind (m s⁻¹) | 17.0 | 16.5 |
 
-The RRTMG AMIP gave 10.8 at 95x48 with 28 levels.
+Until 23 December 2026 `amip_runs.py` used `SimpleBoundaryLayer` mixing temperature, which
+gave a sensible heat flux of 10.8 W m⁻² on the same day.
 
-### Known issue: moisture in the JAX dynamics
+### Moist runs need a fixed core
 
-The JAX dynamics of `gfs_dynamical_core` 0.3.6 step the dry temperature where the
-Fortran core steps the virtual temperature (`jax/pure_step.py`, lines 71 and
-369), but still add a virtual-temperature tendency (lines 316 to 318). Two
-consequences: evaporation warms the air by about 7 % of its latent heat
-(3.53 W m⁻² for a latent heat flux of 49.9 W m⁻²), and moisture does not act on
-the pressure gradient. Make no production moist run until the core is fixed.
+The JAX dynamics of `gfs_dynamical_core` up to 0.3.7 step the dry temperature where the
+Fortran core steps the virtual temperature. Evaporation then warms the air by about 7 % of
+its latent heat (3.5 W m⁻² for a latent heat flux of 50 W m⁻²), and moisture does not act on
+the pressure gradient. Make no production moist run with those versions. The table above was
+made with the fix (branch `fix/jax-virtual-temperature`). Checkpoints of moist runs made
+with the older core hold the wrong variable and cannot be resumed.
 
 The land ice must keep thin layers (the default `--land-ice-levels 2000`, 5 cm):
 with 2 m layers the first step puts the skin above 500 K and the run goes

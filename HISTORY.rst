@@ -10,7 +10,10 @@ Unreleased
 * **Added** — ``examples/amip/run.py``: an Earth AMIP (observed SST, bucket land, land ice,
   topography, CORK with ``CorkCloudOptics``) compiled by ``build_gcm(backend="jax")``. The
   values it shares with ``examples/simcloud_test/amip_runs.py`` moved to
-  ``examples/amip/settings.py``; that script's behaviour is unchanged.
+  ``examples/amip/settings.py``.
+* **Changed** — ``examples/simcloud_test/amip_runs.py`` uses ``StableBoundaryLayer``, as the
+  JAX AMIP does, instead of ``SimpleBoundaryLayer`` mixing temperature. Its sensible heat flux
+  falls (day 10: 10.8 to 4.2 W m^-2), and earlier runs are no like-for-like reference.
 * **Added** — ``DataOcean`` has a JAX path (``has_jax_kernel``) for
   ``time_interpolation="mid_month"`` and ``compute_fluxes=False``, so it can be a surface of
   the JAX ``build_column_model`` and ``build_gcm``; the coupler gives such surfaces the model
