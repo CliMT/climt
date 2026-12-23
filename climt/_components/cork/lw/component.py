@@ -1,11 +1,11 @@
 import numpy as np
 from sympl import TendencyComponent, get_constant
 
+from climt._core.constants import dry_air_molar_mass
 from climt._core.jax_support import is_jax_array, require_x64
 
 from ..common import (
     MOLAR_MASS,
-    MOLAR_MASS_DRY_AIR,
     compute_column_amount,
     compute_heating_rate,
 )
@@ -26,8 +26,8 @@ class CorkLongwaveRadiation(TendencyComponent):
     A correlated-k table may store O3, CH4 and N2O apart from its main k, with or
     without H2O and CO2 axes. Their mole fractions are then inputs, and the state
     needs a humidity only if the table has an H2O axis. The mass of these gases
-    follows the molar mass of the planet's dry air, read at each call; the H2O
-    mole fraction is still computed with Earth's, 28.97 g/mol.
+    follows the molar mass of the planet's dry air, read at each call, and so
+    does the H2O mole fraction that the table's H2O axis takes.
 
     ``diffusivity_factor`` is the two-stream diffusivity factor D (default
     1.66). ``CorkCloudOptics`` uses D too, to scale the optical depth of a
@@ -378,7 +378,8 @@ class CorkLongwaveRadiation(TendencyComponent):
                 q_h2o = state["h2o"].reshape(nlev, -1)  # kg/kg (specific humidity)
                 one = np.ones_like(q_h2o)
                 gas_amounts[0, :, :] = compute_column_amount(one, p_int_flat, g)
-                M_H2O = MOLAR_MASS["h2o"] / MOLAR_MASS_DRY_AIR  # ratio (dimensionless)
+                # the planet's dry air, read at each call
+                M_H2O = MOLAR_MASS["h2o"] / dry_air_molar_mass()  # ratio (dimensionless)
                 # x_H2O = (q/M_H2O) / (q/M_H2O + (1-q)/M_dry); express as
                 # x = q / (q + (1-q) * M_H2O/M_dry) in mass-ratio form.
                 h2o_vmr = q_h2o / np.maximum(
@@ -388,11 +389,12 @@ class CorkLongwaveRadiation(TendencyComponent):
                     # mole_fraction_of_carbon_dioxide_in_air IS already a VMR.
                     co2_vmr = state["co2"].reshape(nlev, -1)
             else:
+                m_dry = dry_air_molar_mass()
                 for ig, gas in enumerate(self._gas_names):
                     q_gas_flat = state[gas].reshape(nlev, -1)
                     if gas != "h2o":
-                        M_gas = MOLAR_MASS.get(gas, MOLAR_MASS_DRY_AIR)
-                        q_gas_flat = q_gas_flat * (M_gas / MOLAR_MASS_DRY_AIR)
+                        M_gas = MOLAR_MASS.get(gas, m_dry)
+                        q_gas_flat = q_gas_flat * (M_gas / m_dry)
                     gas_amounts[ig, :, :] = compute_column_amount(
                         q_gas_flat, p_int_flat, g
                     )
@@ -563,6 +565,7 @@ class CorkLongwaveRadiation(TendencyComponent):
             T_flat, p_flat, p_int_flat, T_surf_flat, h2o, co2,
             emissivity, tau_cloud, self._jax_table, sigma, g, cpd,
             diffusivity_factor=self._diffusivity_factor, minor_mmr=minor_mmr,
+            h2o_molar_mass_ratio=MOLAR_MASS["h2o"] / dry_air_molar_mass(),
         )
 
         weights = self._jax_table.gpoint_weights

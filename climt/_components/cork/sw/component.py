@@ -2,9 +2,10 @@
 import numpy as np
 from sympl import TendencyComponent, get_constant
 
+from climt._core.constants import dry_air_molar_mass
+
 from ..common import (
     MOLAR_MASS,
-    MOLAR_MASS_DRY_AIR,
     compute_column_amount,
     compute_heating_rate,
 )
@@ -321,16 +322,17 @@ class CorkShortwaveRadiation(TendencyComponent):
                 gas_amounts[0, :, :] = compute_column_amount(
                     one, p_int_flat, g_const
                 )
-                M_ratio = MOLAR_MASS["h2o"] / MOLAR_MASS_DRY_AIR
+                M_ratio = MOLAR_MASS["h2o"] / dry_air_molar_mass()  # the planet's
                 h2o_vmr = q_h2o / np.maximum(
                     q_h2o + (1.0 - q_h2o) * M_ratio, 1e-30
                 )
             else:
+                m_dry = dry_air_molar_mass()
                 for ig, gas in enumerate(self._gas_names):
                     q_gas_flat = state[gas].reshape(nlev, -1)
                     if gas != "h2o":
-                        M_gas = MOLAR_MASS.get(gas, MOLAR_MASS_DRY_AIR)
-                        q_gas_flat = q_gas_flat * (M_gas / MOLAR_MASS_DRY_AIR)
+                        M_gas = MOLAR_MASS.get(gas, m_dry)
+                        q_gas_flat = q_gas_flat * (M_gas / m_dry)
                     gas_amounts[ig, :, :] = compute_column_amount(
                         q_gas_flat, p_int_flat, g_const
                     )

@@ -191,7 +191,7 @@ def _heating_rate_jax(net_flux, p_int, g, cpd):
 
 def cork_lw_jax(T, p, p_int, T_surf, h2o, co2, emissivity, tau_cloud,
                 jtable, sigma, g, cpd, diffusivity_factor=DIFFUSIVITY_FACTOR,
-                minor_mmr=None):
+                minor_mmr=None, h2o_molar_mass_ratio=_M_H2O_RATIO):
     """Differentiable LW orchestrator: optics -> Planck -> transport -> heating.
 
     Args:
@@ -210,6 +210,8 @@ def cork_lw_jax(T, p, p_int, T_surf, h2o, co2, emissivity, tau_cloud,
         cpd: dry-air heat capacity [J/kg/K]
         minor_mmr: (nminor, nlev, ncol) mass mixing ratios of the table's minor
             gases [kg per kg of air] (needed when it has them)
+        h2o_molar_mass_ratio: M_H2O / M_dry of the planet, which turns ``h2o``
+            into the mole fraction of the table's H2O axis (default: Earth's)
 
     Returns:
         tendency: (nlev, ncol) temperature tendency [K/s]
@@ -229,7 +231,7 @@ def cork_lw_jax(T, p, p_int, T_surf, h2o, co2, emissivity, tau_cloud,
             jtable.T_step, jtable.p_step, jtable.log_tp)
     else:
         gas_amounts = air[None, :, :]                       # (1,nlev,ncol)
-        h2o_vmr = h2o / jnp.maximum(h2o + (1.0 - h2o) * _M_H2O_RATIO, 1e-30)
+        h2o_vmr = h2o / jnp.maximum(h2o + (1.0 - h2o) * h2o_molar_mass_ratio, 1e-30)
         x_lo = jnp.exp(jtable.log_x_grid[0])
         x_hi = jnp.exp(jtable.log_x_grid[-1])
         c_lo = jnp.exp(jtable.log_c_grid[0])
