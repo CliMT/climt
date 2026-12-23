@@ -51,7 +51,8 @@ class _Rows:
 
 
 def _norms(x, bounds) -> np.ndarray:
-    return sum(np.sqrt(np.square(x[..., a:b]).sum(axis=-1)) for a, b in zip(bounds[:-1], bounds[1:]))
+    return sum(np.sqrt(np.square(x[..., a:b]).sum(axis=-1))
+               for a, b in zip(bounds[:-1], bounds[1:]))
 
 
 def _rows(v, slices, penalty) -> _Rows:
