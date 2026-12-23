@@ -283,11 +283,12 @@ def test_a_run_that_fails_keeps_the_previous_front(here, monkeypatch):
     d = here / "front"
 
     def outputs():
-        paths = [d / "front.csv", d / "front.md", *sorted((d / "recipes").iterdir())]
+        paths = [d / "front.csv", d / "front.md", d / "interval_table_H2O_CO2.npz",
+                 *sorted((d / "recipes").iterdir())]
         return {p.name: p.read_bytes() for p in paths}
 
     before = outputs()
-    assert len(before) > 2
+    assert len(before) > 3
     calls, real = [], run.search_front
 
     def fails_after_the_first_front(*args):

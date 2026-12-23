@@ -7,9 +7,11 @@ per band. The held-out columns are only evaluated: edges, gases stored per band,
 layouts and the front itself come from the searched columns.
 
 Everything the search needs is one vector of scaled errors per interval
-(objective.py), which is linear in the flux errors. The flux errors go to
-``interval_table_<axis set>.npz`` and are freed, and so is the absorption
-before the search, whose own arrays are the largest.
+(objective.py), which is linear in the flux errors. The absorption is freed
+before the search, whose own arrays are the largest, and of the flux errors only
+a single-precision copy of each interval stays. It goes to
+``interval_table_<axis set>.npz`` with the other outputs, after every search, so
+a run that fails leaves the last run's files.
 """
 from __future__ import annotations
 
@@ -141,10 +143,21 @@ def _ratios(v, slices) -> tuple[dict[str, float], float]:
             float(mean_ratio(v, slices)))
 
 
-def _save(path, settings, axis_set, edges, stored, tables, profiles) -> None:
+@dataclasses.dataclass
+class _Axes:
+    """All the search and the report need for one set of amount axes."""
+    axis_set: tuple[str, ...]
+    edges: np.ndarray
+    stored: np.ndarray              # decided on the searched columns
+    searched: _Scored
+    held_out: _Scored | None
+    tables: list                    # searched, held-out: (float32 errors, line-by-line) or None
+
+
+def _save(path, settings, axes: _Axes, profiles) -> None:
     """The flux errors of every interval, each once, in single precision.
-    ``tables`` and ``profiles``: searched and held-out columns; a table is
-    (errors of every interval, line-by-line net flux), or None."""
+    ``profiles``: the searched and the held-out ones."""
+    axis_set, edges, stored, tables = axes.axis_set, axes.edges, axes.stored, axes.tables
     errors, lbl = tables[0]
     names = [np.array([p.name for p in ps], dtype=str) for ps in profiles]
     i, j = interval_cells(len(edges) - 1)
@@ -158,17 +171,7 @@ def _save(path, settings, axis_set, edges, stored, tables, profiles) -> None:
              profiles_held_out=names[1], **arrays)
 
 
-@dataclasses.dataclass
-class _Axes:
-    """All the search and the report need for one set of amount axes."""
-    axis_set: tuple[str, ...]
-    edges: np.ndarray
-    stored: np.ndarray              # decided on the searched columns
-    searched: _Scored
-    held_out: _Scored | None
-
-
-def _score_axes(recipe, settings, axis_set, columns, scheme, jobs, out_dir) -> _Axes:
+def _score_axes(recipe, settings, axis_set, columns, scheme, jobs) -> _Axes:
     """Candidate edges and every interval's errors. ``columns``: (profiles,
     absorptions) of the searched and of the held-out columns."""
     label = f"axes {axis_label(axis_set)}"
@@ -196,9 +199,7 @@ def _score_axes(recipe, settings, axis_set, columns, scheme, jobs, out_dir) -> _
         for (profiles, _), t in zip(columns, tables):
             if t:
                 check_orientation(scheme, profiles, t[1], settings.reference_scheme)
-    _save(out_dir / f"interval_table_{_file_label(axis_set)}.npz", settings, axis_set, edges,
-          stored, tables, [c[0] for c in columns])
-    return _Axes(axis_set, edges, stored, *scored)
+    return _Axes(axis_set, edges, stored, *scored, tables)
 
 
 # --- search and evaluation ----------------------------------------------------------
@@ -345,7 +346,7 @@ def optimize(recipe, out_dir, jobs: int = MAX_JOBS) -> list[Front]:
             with _stage(f"absorption {done}/{len(everything)}, {p.name}"):
                 absorptions.append(load_absorption(resolved, p, absorption.CACHE_DIR))
         columns.append((profiles, absorptions))
-    all_axes = [_score_axes(recipe, settings, a, columns, scheme, jobs, out_dir)
+    all_axes = [_score_axes(recipe, settings, a, columns, scheme, jobs)
                 for a in settings.axis_sets]
     del columns, absorptions
 
@@ -364,8 +365,10 @@ def optimize(recipe, out_dir, jobs: int = MAX_JOBS) -> list[Front]:
                 messages.append(message)
     reference = None if scheme is None else _reference(scheme, all_axes[0])
 
-    # The recipes and front.csv, which lists them, are replaced together and only
-    # now: a run that fails leaves those of the last one.
+    # Every output is replaced only now: a run that fails leaves those of the last
+    # one. The recipes and front.csv, which lists them, are written back to back.
+    for axes in all_axes:
+        _save(out_dir / f"interval_table_{_file_label(axes.axis_set)}.npz", settings, axes, groups)
     _remove_old_recipes(out_dir)
     (out_dir / "recipes").mkdir(exist_ok=True)
     for front, axes in searched:
