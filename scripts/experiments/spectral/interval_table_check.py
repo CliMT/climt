@@ -8,6 +8,8 @@ on the real columns cached by optimizer_feasibility_kappa.py.
               optimizer_feasibility.py's own ("same g") on one column, four gases
     grey      how far the band sum of pi B(nu) dnu, which the interval table uses,
               is from the band integral the builder stores as the Planck fraction
+    search    the optimizer's beam search under the prototype's score: 10 bands of
+              4 g-points on the 26 cells, against its exhaustive optimum, 8.48
     timing    one column (or --jobs columns in as many processes) with 60 cells, 8
               quadratures, 7 gas states and 5 gases. N2O is not cached: CH4 moved
               by 200 cm-1 takes its place, so the times are real, the errors not
@@ -123,6 +125,27 @@ def cmd_grey(a):
               f"total {np.sum(got - want):+.4f}")
 
 
+def cmd_search(a):
+    import kfit_screen as S
+    import optimizer_feasibility as F
+
+    from scripts.spectral.optimize import search as R
+    gases = ("H2O", "CO2")
+    cols = [column(c, gases) for c in S.CASES]
+    s = settings(gases, {"H2O": (), "CO2": (2.0,)}, [(4, None)], True)
+    t = I.interval_errors([c[0] for c in cols], [c[1] for c in cols], s, gases, S.BASE, 1)
+    v, pen = F.proto_vectors(t.error)
+    # one group per component, so that mean_ratio times their number is sum |x|
+    m = v.shape[-1]
+    rows = R._rows(m * v[:, :, :, None, :], {k: slice(k, k + 1) for k in range(m)}, pen)
+    for width in (10, 100, 500):
+        layout = R._beam(rows, [4], 40, width, (), 1)[40][0]
+        better = R._polish(rows, layout, [4], set(), True)
+        print(f"width {width:3d}: {len(layout)} bands, score {F.score_layout(v, pen, layout):.3f}, "
+              f"after polish {F.score_layout(v, pen, better):.3f}; edges "
+              + " ".join(f"{S.BASE[i]:g}" for i, _, _ in layout) + f" {S.BASE[-1]:g}")
+
+
 def cmd_timing(a):
     gases = ("H2O", "CO2", "O3", "CH4", "N2O")
     s = settings(gases, {**{g: (2.0,) for g in gases}, "CO2": (2.0, 4.0)},
@@ -160,6 +183,7 @@ def main():
     sub.add_parser("scores")
     sub.add_parser("additive")
     sub.add_parser("grey")
+    sub.add_parser("search")
     p = sub.add_parser("timing")
     p.add_argument("--jobs", type=int, default=1)
     p.add_argument("--axes", default="H2O,CO2", help="comma-separated axis gases, or none")
