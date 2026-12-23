@@ -137,5 +137,12 @@ def test_build_refuses_a_gas_the_table_would_leave_out(earth5_recipe, tmp_path):
         cork_build.build(earth5_recipe, str(tmp_path / "out"))
 
 
+def test_line_files_resolve_for_every_gas(earth5_recipe, synthetic_hitran, monkeypatch):
+    monkeypatch.setattr(cork_build.mtckd, "mtckd_path", lambda: None)
+    recipe, _ = cork_build.resolve_data(earth5_recipe)
+    assert recipe.unplaced_gases == ("O3", "CH4", "N2O")
+    assert all(s.sha256 for s in recipe.lines.values())
+
+
 def test_supported_axis_sets():
     assert SUPPORTED_AXIS_SETS == ((), ("H2O",), ("H2O", "CO2"))

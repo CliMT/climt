@@ -205,10 +205,6 @@ def kappa_call_args(recipe) -> list[dict]:
     """Keyword arguments of every ``kappa_grid`` call ``build`` makes, in order:
     one per piece; with ``decouple_continuum``, one call that returns the lines
     (CO2 axis if any) and, apart, the MT_CKD continuum (no CO2 axis)."""
-    if recipe.unplaced_gases:
-        raise ValueError(f"recipe {recipe.path}: {', '.join(recipe.unplaced_gases)} have "
-                         "[lines] tables but no place in the table (cork.composition, or "
-                         "cork.h2o_vmr_grid and cork.co2_vmr_grid)")
     if recipe.decouple_continuum:
         nu = nu_grid(recipe.band_edges[0], recipe.band_edges[-1], recipe.dnu_cm1)
         kw = _kwargs(recipe, nu, True, decouple=True)
@@ -407,6 +403,10 @@ def build_table(recipe, output_path: str, attrs=None) -> str:
 
 def build(recipe, out_dir: str) -> str:
     """Build ``<out_dir>/<recipe.name>.nc``; returns its path."""
+    if recipe.unplaced_gases:
+        raise ValueError(f"recipe {recipe.path}: {', '.join(recipe.unplaced_gases)} have "
+                         "[lines] tables but no place in the table (cork.composition, or "
+                         "cork.h2o_vmr_grid and cork.co2_vmr_grid)")
     os.makedirs(out_dir, exist_ok=True)
     path = os.path.join(out_dir, f"{recipe.name}.nc")
     threads = set_numba_threads(None)
