@@ -237,7 +237,7 @@ Tests for these are in Tasks 2, 2, 3, 2 and 5.
 def test_roles_come_from_the_recipe(earth5_recipe):       # H2O, CO2 axes; O3, CH4, N2O runtime
     s = OptimizeSettings.from_recipe(earth5_recipe)
     assert s.runtime_gases == ("H2O", "CO2", "O3", "CH4", "N2O")
-    assert s.axis_sets == [(), ("H2O",), ("H2O", "CO2")]
+    assert s.axis_sets == [("H2O",), ("H2O", "CO2")]
 
 def test_no_water_no_axis(titan_recipe):                  # CH4 runtime, N2 background
     s = OptimizeSettings.from_recipe(titan_recipe)
@@ -497,7 +497,7 @@ def test_end_nodes_stay(): ...
 - [ ] **Step 1: Write the 27 Earth profiles** from the AMIP states as the design says. CH₄ and N₂O take the values those states carry.
 - [ ] **Step 2: Fetch the missing lines.** N₂O over 0–3350 cm⁻¹ and O₃ below 525 cm⁻¹ are not in the cache. The table session may have fetched them; if not, ask Joy before downloading from HITRANonline.
 - [ ] **Step 3: Write RRTMG's fluxes** on the 27 columns and all gas states with `optimizer_rrtmg_reference.py`: `climt.RRTMGLongwave`, clear sky, O₂, CFCs and CCl₄ set to zero, surface emissivity 1, interface temperatures as the line-by-line reference uses them. Name the file in the Earth recipe's `reference_scheme`.
-- [ ] **Step 4: Run the Earth front:** H₂O, CO₂, O₃, CH₄, N₂O; all three axis sets. Record the time of each stage against the estimates.
+- [ ] **Step 4: Run the Earth front:** H₂O, CO₂, O₃, CH₄, N₂O; both axis sets that hold water. Record the time of each stage against the estimates.
 - [ ] **Step 5: Compare on one plot** with the layouts found by hand (`earth_lw_small36`, `earth_lw_small40`, `earth_lw_small56` and `earth_high_res_lw` in `scripts/experiments/spectral/kfit_recipes/`, and the three in `search.log`). Evaluate each with the five gases by calling `interval_errors` on its own edges. Pass: at each one's cost, the front's held-out error is no larger. If a hand layout wins, find out why before going on.
 - [ ] **Step 6: Build three points** (about 24, 40 and 100 g-points) with the ordinary `build` command. Through `CorkLongwaveRadiation`, compare flux, forcing and heating with the prediction. Pass: flux within 0.3 W m⁻² of the layout prediction. Measure ms per call against the cost model. Pass: within 10 %.
 - [ ] **Step 7: Clouds.** Run the table session's low liquid, thin cirrus and deep overcast cases on those three layouts, and report the extra error.
