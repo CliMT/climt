@@ -115,9 +115,16 @@ Results, 23 Dec 2026 (branch merged with `origin/develop` first; the shortwave J
   7 × 6: edges 2000, 3250, 7700, 12850, 22650, 30000, 34000, 57000; splits (g, nodes below) 0.8/3, 0.5/3, 0.9/4, 0.9/2, 0.5/3, 0.95/4, 0.9/4. Not yet tested: clouds, a third column, interpolation in T, p and H₂O.
 - What a 7 × 6 table needs in code: minor gases in the shortwave component (NumPy, numba, JAX), a `g_split` per band, sunlight-weighted k and Rayleigh in the builder, O₃ and O₂ cross-sections as an absorption source, a finer solar spectrum, and cloud optics for the new bands.
 
-- [ ] Write an Earth SW recipe on the shared engine: H₂O, CO₂, O₃ and O₂, with at least one band above 30000 cm⁻¹. Ozone's UV and visible cross-sections are smooth, so one value per band may do; test that against a resolved column.
-- [ ] Use a finer solar spectrum. `sun.npz` has 26 points, too coarse to split the UV.
-- [ ] New SW bands need their own cloud optics.
+Built table, 23 Dec 2026 (`sw_table_check.py`; through the components, against line-by-line; RCE, MLS and a moist tropical column that played no part in the band choice):
+- [x] Clear sky, zenith cosine 0.25, 0.5, 1: flux and absorption errors at most 1.5 W m⁻²; heating within 0.6 K/day below 100 hPa and 1.05 K/day between 1 and 100 hPa. The reference on the tropical column is within 3.8 W m⁻² of RRTMG.
+- [x] Overcast, zenith cosine 0.25 and 1: at most 4.6 W m⁻² for 60 g m⁻² of 12 µm droplets, 3.6 for 20 g m⁻² of ice.
+- **Rejected:** the thin average of the droplets' single-scattering albedo. In 3250–7700 cm⁻¹ droplets absorb strongly near 3 µm and weakly elsewhere, and one mean lets the whole band absorb: +29 to +38 W m⁻² for the 60 g m⁻² cloud with the sun overhead. With line-by-line gases and only the cloud averaged (`sw_cloud_average.py`), the error is +37 on the RCE column, so the k table is not to blame. SOCRATES's thick average gives +1.6. Splitting the band at 4000 cm⁻¹ and keeping the thin average leaves +9. Weighting by the sunlight that the vapour above lets through also works for low cloud (+2.7) but not for cloud at 480 hPa (+20).
+- Remaining: with the thick average, a 200 g m⁻² liquid cloud still absorbs 13 W m⁻² too much (6 with a split at 4000 cm⁻¹).
+- **Open, Joy's decision:** `earth_default_cloud_optics` and `earth_high_res_cloud_optics` use the thin average in 3250–8000 cm⁻¹: +43 W m⁻² for the same cloud. Changing them moves every cloudy CORK run.
+
+- [x] Write an Earth SW recipe on the shared engine: H₂O, CO₂, O₃ and O₂, with at least one band above 30000 cm⁻¹. Ozone's UV and visible cross-sections are smooth, so one value per band may do; test that against a resolved column.
+- [x] Use a finer solar spectrum. `sun.npz` has 26 points, too coarse to split the UV.
+- [x] New SW bands need their own cloud optics.
 - [ ] Check absorbed SW at the top, surface SW and heating rates against a resolved column, then on the AMIP states against RRTMG.
 - [ ] **Stop: report to Joy.**
 

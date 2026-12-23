@@ -66,8 +66,10 @@ class CorkCloudOptics(DiagnosticComponent):
     ``scripts/cork_cloud_optics/build_table.py``. The averages are optically
     thin: extinction weighted by the solar spectrum (shortwave) or a 250 K
     Planck function (longwave), single-scattering albedo by the extinction,
-    asymmetry by the scattering. In the wide 3250-8000 cm^-1 band a thick
-    average would give an albedo higher by 0.02-0.08. The longwave has
+    asymmetry by the scattering. In the wide 3250-8000 cm^-1 band that makes
+    a liquid cloud absorb too much: about 40 W m^-2 for 60 g m^-2 with the sun
+    overhead, against line-by-line. ``earth_sw_cloud_optics`` takes SOCRATES's
+    thick average of the albedo instead (error under 5 W m^-2). The longwave has
     absorption only, as CORK's longwave solver has.
 
     Water paths are in-cloud. The droplet size is the effective radius,
@@ -81,7 +83,8 @@ class CorkCloudOptics(DiagnosticComponent):
     ``earth_default_cloud_optics`` (the default) has those of ``earth_lw``
     and ``earth_low_res_lw``, ``earth_high_res_cloud_optics`` those of
     ``earth_high_res_lw``, both with the
-    shortwave bands of ``earth_low_res_sw``. ``CorkLongwaveRadiation``
+    shortwave bands of ``earth_low_res_sw``. ``earth_sw_cloud_optics`` has
+    those of ``earth_lw`` and ``earth_sw``. ``CorkLongwaveRadiation``
     reports its band edges (``longwave_band_{lower,upper}_wavenumber``;
     ``get_default_state`` fills them too), and this component raises
     ``ValueError`` if they differ from the table's. NaN edges (no radiation

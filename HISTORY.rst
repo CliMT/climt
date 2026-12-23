@@ -5,6 +5,21 @@ History
 Unreleased
 ----------
 
+* **Added** — ``earth_sw``, an Earth shortwave table with H2O, CO2, O3, O2 and CH4 at their
+  runtime amounts, 7 bands x 6 g-points from 2000 to 57000 cm^-1:
+  ``CorkShortwaveRadiation(optics="correlated_k", table="earth_sw")`` with
+  ``CorkCloudOptics(table="earth_sw_cloud_optics")``. Against line-by-line, for three columns
+  and three sun angles, clear-sky fluxes and absorption are within 1.6 W m^-2; overcast
+  (60 g m^-2 of liquid, 20 of ice), within 4.6. It is not a default.
+* **Added** — ``CorkShortwaveRadiation`` takes CO2, O3, O2 and CH4 from the state when its
+  table stores them apart (NumPy and JAX). Existing tables give the same results.
+* **Added** — ``python -m scripts.spectral build`` makes shortwave tables whose g-points count
+  sunlight (``stellar_weighted_k``), with a ``g_split`` per band, gases stored apart and
+  ``cross_sections``; the solar spectrum ``sun_lean`` (3780 points) goes with it.
+* **Added** — ``scripts/cork_cloud_optics/build_table.py --solar-spectrum`` and
+  ``--shortwave-average thick``. The default stays thin, which makes liquid cloud absorb about
+  40 W m^-2 too much (60 g m^-2, sun overhead) in the 3250-8000 cm^-1 band of
+  ``earth_default_cloud_optics`` and ``earth_high_res_cloud_optics``.
 * **Added** — ``minimum_wind_speed``, the least wind the bulk heat and moisture fluxes use, in
   ``CoupledSurface([...])`` (also compiled), ``BucketHydrology``, ``LandIceSurface``,
   ``DataOcean`` and ``ThicknessDistributionSeaIce``. The default 0 leaves results unchanged.

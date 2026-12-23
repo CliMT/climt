@@ -37,7 +37,7 @@ class RRTMG:
 
         sympl.set_constant("stellar_irradiance", S.TSI, "W/m^2")
         self.cb = S.L.column(case)                                       # TOA first
-        c = np.load(Path(S.L.LBL_DIR) / f"columns_{case}.npz")           # bottom-up
+        c = self.cb
         self.comp = climt.RRTMGShortwave(ignore_day_of_year=True)
         grid = climt.get_grid(nx=1, ny=1, nz=c["p_mid"].size, p_surf_in_Pa=float(c["ps"]))
         s = self.s = climt.get_default_state([self.comp], grid_state=grid)

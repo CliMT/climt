@@ -2,7 +2,8 @@
 
     python scripts/cork_cloud_optics/build_table.py /path/to/socrates_2511 \
         [--longwave-table NAME_OR_PATH] [--shortwave-table NAME_OR_PATH] \
-        [--solar-spectrum NAME] [--name STEM] [--out DIR]
+        [--solar-spectrum NAME] [--shortwave-average thin|thick] \
+        [--name STEM] [--out DIR]
 
 Reads ``data/cloud/scatter_{drop,ice}_{sw,lw}_type{5,8}``, divides the volume
 coefficients by the condensate mass (volume fraction times density) and
@@ -14,15 +15,20 @@ file is only usable with radiation whose k table has the same band edges.
 
 Shortwave weight: a CORK stellar spectrum, by default ``stellar_spectra/sun.npz``.
 The table for ``earth_lw`` with ``earth_sw`` was built with ``--shortwave-table earth_sw
---solar-spectrum sun_lean --name earth_sw_cloud_optics``.
+--solar-spectrum sun_lean --shortwave-average thick --name earth_sw_cloud_optics``.
 Longwave weight: the Planck function at ``PLANCK_TEMPERATURE``.
 
 Two averages of the single-scattering albedo are built:
 
 * thin: extinction weighted by the spectrum, single-scattering albedo by the
-  extinction, asymmetry by the scattering (the table the component uses);
-* thick: SOCRATES's thick averaging (``scatter_average_90.f90``), from the
-  mean reflectivity of a semi-infinite cloud (stored for comparison only).
+  extinction, asymmetry by the scattering;
+* thick: the same, but the albedo from SOCRATES's thick averaging
+  (``scatter_average_90.f90``), the mean reflectivity of a semi-infinite cloud.
+
+``--shortwave-average`` (default thin) says which one the component reads; the
+other is stored beside it, with its name as a suffix, for comparison. The thin
+albedo makes a liquid cloud absorb far too much in a band as wide as
+3250-7700 cm^-1 (``scripts/experiments/spectral/sw_cloud_average.py``).
 """
 
 import os
@@ -194,8 +200,11 @@ def read_all(socrates_dir):
 
 def build_table(socrates_dir, temperature=PLANCK_TEMPERATURE,
                 shortwave_table="earth_low_res_sw",
-                longwave_table="earth_lw", spectrum="sun"):
+                longwave_table="earth_lw", spectrum="sun", average="thin"):
     """Return (variables, attributes); variables maps name to (dims, array)."""
+    used, other = {"thin": ("ssa", "ssa_thick"),
+                   "thick": ("ssa_thick", "ssa")}[average]
+    other_name = "thick" if average == "thin" else "thin"
     limits = earth_band_limits(shortwave_table, longwave_table)
     blocks = read_all(socrates_dir)
     variables = {}
@@ -210,9 +219,9 @@ def build_table(socrates_dir, temperature=PLANCK_TEMPERATURE,
         variables[size_name] = ((size_name,), sizes)
         dims = (f"{region}_band", size_name)
         names = ({"mass_extinction_coefficient": "extinction",
-                  "single_scattering_albedo": "ssa",
+                  "single_scattering_albedo": used,
                   "asymmetry": "asymmetry",
-                  "single_scattering_albedo_thick": "ssa_thick"}
+                  f"single_scattering_albedo_{other_name}": other}
                  if region == "shortwave"
                  else {"mass_absorption_coefficient": "absorption"})
         for name, key in names.items():
@@ -222,6 +231,7 @@ def build_table(socrates_dir, temperature=PLANCK_TEMPERATURE,
                   + " (BSD 3-clause, see SOCRATES_COPYRIGHT.txt)",
         "density": DENSITY_SOURCE,
         "shortwave_weight": f"CORK stellar_spectra/{spectrum}.npz",
+        "shortwave_average": average,
         "longwave_weight": f"Planck function at {temperature:g} K",
         "band_edges": f"{os.path.basename(str(shortwave_table))} and "
                       f"{os.path.basename(str(longwave_table))}",
@@ -259,6 +269,9 @@ if __name__ == "__main__":
     parser.add_argument("--solar-spectrum", default="sun",
                         help="stellar spectrum weighting the SW bands; use the "
                              "SW table's own (sun_lean for earth_sw)")
+    parser.add_argument("--shortwave-average", choices=("thin", "thick"),
+                        default="thin", help="average of the shortwave "
+                        "single-scattering albedo the component reads")
     parser.add_argument("--name", default="earth_default_cloud_optics",
                         help="file stem of the output")
     parser.add_argument("--out", default=os.path.join(
@@ -267,15 +280,15 @@ if __name__ == "__main__":
     args = parser.parse_args()
     variables, attributes = build_table(
         args.socrates_dir, shortwave_table=args.shortwave_table,
-        longwave_table=args.longwave_table, spectrum=args.solar_spectrum)
+        longwave_table=args.longwave_table, spectrum=args.solar_spectrum,
+        average=args.shortwave_average)
     write_table(variables, attributes, args.out, args.name)
-    r = np.argmin(abs(variables["droplet_radius"][1] - 1e-5))
-    for phase in ("liquid", "ice"):
-        thin = variables[f"{phase}_shortwave_single_scattering_albedo"][1]
-        thick = variables[
-            f"{phase}_shortwave_single_scattering_albedo_thick"][1]
-        print(phase, "3250-8000 cm-1 ssa thin", np.round(thin[0], 4))
-        print(phase, "3250-8000 cm-1 ssa thick", np.round(thick[0], 4))
+    for name, (_, value) in variables.items():
+        if "single_scattering_albedo" in name:
+            for (low, high), row in zip(
+                    variables["shortwave_band_wavenumber_limits"][1], value):
+                if low < 8000.0:
+                    print(name, f"{low:g}-{high:g} cm-1", np.round(row, 4))
     tables = dict(shortwave_table=args.shortwave_table,
                   longwave_table=args.longwave_table,
                   spectrum=args.solar_spectrum)

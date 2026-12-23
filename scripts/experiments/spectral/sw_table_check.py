@@ -103,11 +103,13 @@ class Table:
         self.R = R
         self.sw = climt.CorkShortwaveRadiation(optics="correlated_k", table=table)
         self.optics = climt.CorkCloudOptics(table=clouds)
+        # Not run: it sizes the state for the cloud table's longwave bands.
+        lw = climt.CorkLongwaveRadiation(optics="correlated_k", table="earth_lw")
         self.edges = np.append(self.sw._table["band_wavenumber_limits"][:, 0],
                                self.sw._table["band_wavenumber_limits"][-1, 1]).astype(float)
         c, n = R.c, R.dm.size
         grid = climt.get_grid(nx=1, ny=1, nz=n, p_surf_in_Pa=float(c["ps"]))
-        s = self.s = climt.get_default_state([self.optics, self.sw], grid_state=grid)
+        s = self.s = climt.get_default_state([self.optics, lw, self.sw], grid_state=grid)
         s["air_pressure"].values[:, 0, 0] = c["p_mid"][::-1]
         s["air_pressure_on_interface_levels"].values[:, 0, 0] = c["p_lay_int"][::-1]
         s["air_temperature"].values[:, 0, 0] = c["T_mid"][::-1]
