@@ -118,7 +118,8 @@ def test_huang_condensation_conserves_water_and_energy(warming):
 
 
 def _column(T, q_over_q_sat, p, p_int, params):
-    from climt._components.simcloud.condensation import _condensation_kernel, huang_q_sat
+    from climt._components.simcloud.condensation import _condensation_kernel
+    from climt._core.saturation import huang_q_sat
     T = np.array(T, dtype=float)[:, None]
     p = np.array(p, dtype=float)[:, None]
     q = np.array(q_over_q_sat, dtype=float)[:, None] * huang_q_sat(T, p, params)
@@ -145,7 +146,7 @@ def test_huang_condensation_melts_ice_in_warm_air_below():
 def test_huang_condensation_melting_layer_is_left_saturated():
     """A saturated warm layer melts the ice falling into it before it
     condenses, so the melting's cooling cannot leave it supersaturated."""
-    from climt._components.simcloud.condensation import huang_q_sat
+    from climt._core.saturation import huang_q_sat
     params = HuangCondensation()._params
     p_int = [1.0e5, 8.0e4, 3.0e4]
     T, q, (T_new, q_new, precip) = _column([290.0, 250.0], [1.0, 3.0], [9.0e4, 5.0e4], p_int, params)
@@ -178,7 +179,7 @@ def test_huang_condensation_leaves_air_at_saturation():
     state = moist_state([condensation])
     state['specific_humidity'].values[:] *= 3.0
     _, new = condensation(state, timedelta(minutes=10))
-    from climt._components.simcloud import huang_q_sat
+    from climt._core.saturation import huang_q_sat
     q_sat = huang_q_sat(new['air_temperature'].values, state['air_pressure'].values, SimCloud().params)
     relative_humidity = new['specific_humidity'].values / q_sat
     assert relative_humidity.max() < 1.01     # one Newton step: close to, not exactly, saturation

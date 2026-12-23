@@ -14,7 +14,9 @@ as SimCloud saw them at t - 10 min (simcloud_inputs), RRTMG's inputs as RRTMG sa
 (radiation_inputs) and the TOA fluxes of that RRTMG call (run_toa_fluxes). offline_cre runs
 SimCloud(qcl_val) on the first, puts its five cloud fields into the second, and seeds
 NumPy with seed_base + sample_index before each RRTMG call, as the run did; so at the
-run's qcl_val and seed_base it reproduces the run's fluxes.
+run's qcl_val and seed_base it reproduces the run's fluxes. SimCloud's critical humidity is the
+run's, unless --linear-a-surf, --linear-a-top or --linear-power gives another (to tune qcl_val
+for the values fit_simcloud_cloud_amounts.py found, before the check run).
 
 Net CRE: the all-sky minus the clear-sky net downward flux at the top interface, with
 net = downwelling SW - upwelling SW - upwelling LW, averaged over the mask with cos(latitude)
@@ -87,11 +89,20 @@ def run_attributes(states_dir):
         attributes = {name: nc.getncattr(name) for name in nc.ncattrs()}
     for path in files[1:]:
         with netCDF4.Dataset(path) as nc:
-            for name in ("qcl_val", "seed_base", "solar_constant", "every_hours", "run_output_directory"):
+            critical_humidity = [name for name in amip_runs.CRITICAL_HUMIDITY if name in attributes]
+            for name in ("qcl_val", "seed_base", "solar_constant", "every_hours", "run_output_directory",
+                         *critical_humidity):
                 if nc.getncattr(name) != attributes[name]:
                     raise ValueError(f"{path}: {name} = {nc.getncattr(name)!r}, but "
                                      f"{files[0]} has {attributes[name]!r}")
     return attributes
+
+
+def run_critical_humidity(attributes):
+    """The run's linear_a_surf, linear_a_top and linear_power. States saved before the driver
+    had options for them (23 December 2026) do not say: those runs used SimCloud's defaults."""
+    defaults = amip_runs.critical_humidity_of(amip_runs.SimCloud())
+    return {name: float(attributes.get(name, value)) for name, value in defaults.items()}
 
 
 def saved_geography(states_dir):
@@ -169,18 +180,21 @@ def _solar_constant(value):
         set_constant("stellar_irradiance", value=saved, units="W m^-2")
 
 
-def offline_cre(states_dir, qcl_val, mask, seed_base=0):
-    """Annual net CRE (W m-2) over `mask` with SimCloud's qcl_val set to `qcl_val` (g/kg).
+def offline_cre(states_dir, qcl_val, mask, seed_base=0, critical_humidity=None):
+    """Annual net CRE (W m-2) over `mask` with SimCloud's qcl_val set to `qcl_val` (g/kg)
+    and the run's critical humidity, updated with the dict `critical_humidity`.
 
     SimCloud, RRTMGShortwave and RRTMGLongwave are built as the driver builds them. Per
     sample: SimCloud on simcloud_inputs, its diagnostics over radiation_inputs, then
     np.random.seed(seed_base + sample_index) before each RRTMG call, so the McICA
     subcolumns depend only on the sample. Mean over samples of the masked mean of net_cre.
     """
-    if float(run_attributes(states_dir)["solar_constant"]) != amip_runs.SOLAR_CONSTANT:
+    attributes = run_attributes(states_dir)
+    if float(attributes["solar_constant"]) != amip_runs.SOLAR_CONSTANT:
         raise SystemExit("the run's solar constant differs from the driver's SOLAR_CONSTANT")
     with _solar_constant(amip_runs.SOLAR_CONSTANT):
-        simcloud = amip_runs.build_simcloud(qcl_val)
+        simcloud = amip_runs.build_simcloud(
+            qcl_val, {**run_critical_humidity(attributes), **(critical_humidity or {})})
         shortwave, longwave = amip_runs.rrtmg_components()
     latitude = saved_geography(states_dir)["latitude"]
     per_sample = []
@@ -280,9 +294,12 @@ def main():
     parser.add_argument("--states", required=True, help="directory written by amip_runs.py --save-radiation-states")
     parser.add_argument("--qcl", type=float, required=True, help="qcl0, g/kg (normally the run's qcl_val)")
     parser.add_argument("--ceres-dir", default=str(DEFAULT_CERES_DIR), help="CERES EBAF climatology")
+    amip_runs.add_critical_humidity_options(parser, "the run's own values")
     args = parser.parse_args()
+    given = amip_runs.critical_humidity_options(parser, args)
 
     attributes = run_attributes(args.states)
+    critical = {**run_critical_humidity(attributes), **given}
     geography = saved_geography(args.states)
     mask = target_mask(geography)
     latitude = geography["latitude"]
@@ -293,9 +310,12 @@ def main():
     print(f"{n_samples} samples in {args.states}; run qcl_val {attributes['qcl_val']:g} g/kg, "
           f"window {attributes['window_start']} to {attributes['window_end']}; "
           f"mask: {int(mask.sum())} sea cells within {TARGET_LATITUDE:g} degrees", flush=True)
+    print("critical humidity: " + ", ".join(f"{name} {value:g}" for name, value in critical.items())
+          + (" (not the run's: the offline CRE at the run's qcl_val differs from the run's)"
+             if critical != run_critical_humidity(attributes) else " (the run's)"), flush=True)
 
     q0 = args.qcl
-    cre0 = offline_cre(args.states, q0, mask)
+    cre0 = offline_cre(args.states, q0, mask, critical_humidity=critical)
     at_samples = run_cre(args.states, mask)
     every_step = daily_mean_cre(attributes["run_output_directory"], datetime.fromisoformat(attributes["window_start"]),
                                 datetime.fromisoformat(attributes["window_end"]), mask, latitude)
@@ -304,8 +324,8 @@ def main():
           + (f"{every_step:.4f} (difference {at_samples - every_step:+.3f})" if every_step is not None
              else "no daily_means.nc found"), flush=True)
 
-    cre_low = offline_cre(args.states, q0 * (1 - SLOPE_STEP), mask)
-    cre_high = offline_cre(args.states, q0 * (1 + SLOPE_STEP), mask)
+    cre_low = offline_cre(args.states, q0 * (1 - SLOPE_STEP), mask, critical_humidity=critical)
+    cre_high = offline_cre(args.states, q0 * (1 + SLOPE_STEP), mask, critical_humidity=critical)
     slope = (cre_high - cre_low) / (2 * SLOPE_STEP * q0)
     print(f"slope: CRE {cre_low:.4f} at {q0 * (1 - SLOPE_STEP):g}, {cre_high:.4f} at {q0 * (1 + SLOPE_STEP):g} "
           f"-> {slope:.3f} W m-2 per g/kg", flush=True)
@@ -316,6 +336,7 @@ def main():
 
     result = {
         "states": os.path.abspath(args.states), "n_samples": n_samples, "run_attributes": attributes,
+        "critical_humidity": critical,
         "mask_cells": int(mask.sum()), "qcl0": q0, "cre_offline_qcl0": cre0, "cre_run_at_samples": at_samples,
         "cre_run_every_step_window": every_step, "cre_offline_low": cre_low, "cre_offline_high": cre_high,
         "slope_per_g_per_kg": slope, "ceres_target": target, "ceres_dir": str(args.ceres_dir), "qcl_newton": q1,

@@ -6,15 +6,13 @@ from sympl import (DiagnosticComponent, get_constant,
 
 from ..._core.backend import HAS_NUMBA, jit_compile, prange
 from ..._core.jax_support import is_jax_array, require_x64
+from ..._core.saturation import huang_es_liquid, huang_q_sat, saturation_es
 from ..._core.condensibles import (
     _lv,
     _rk_es_and_dlnes_dT,
     get_condensible_constants,
 )
 
-# Pure-Python body of the Rankine-Kirchhoff saturation curve: it is written
-# with numpy operations only, so it takes arrays (huang_q_sat is numpy code).
-_rk_es_and_dlnes_dT_np = getattr(_rk_es_and_dlnes_dT, "py_func", _rk_es_and_dlnes_dT)
 
 SimCloudParams = namedtuple(
     'SimCloudParams',
@@ -54,35 +52,6 @@ _NUMBER_FIELDS = ("linear_a_surf", "linear_a_top", "linear_power", "p_ref",
                   "qcl_val")
 
 
-def huang_q_sat(temperature, air_pressure, P):
-    """
-    Saturation specific humidity, Huang (2018, JAMC) formula.
-
-    For a condensible other than water (``P.is_water`` False), its own
-    Rankine-Kirchhoff curve is used instead, for liquid and ice alike.
-
-    Args:
-        temperature: air temperature, K.
-        air_pressure: air pressure, Pa.
-        P: SimCloudParams (needs T_min, T_max, epsilon = Rd/Rv).
-
-    Returns:
-        Saturation specific humidity, kg/kg, same shape as temperature.
-    """
-    if not P.is_water:
-        es, _ = _rk_es_and_dlnes_dT_np(np.asarray(temperature, dtype=float),
-                                       P.sat_T_ref, P.sat_p_ref, P.sat_a, P.sat_b)
-        denom = np.maximum(air_pressure - (1.0 - P.epsilon) * es, 1.0)
-        return P.epsilon * es / denom
-    tc = np.maximum(temperature - 273.15, -100.0)  # deg C, floored so the fit doesn't blow up
-    liquid_fraction = np.clip((temperature - P.T_min) / (P.T_max - P.T_min), 0.0, 1.0)
-    es_w = np.exp(34.4942 - 4924.99 / (tc + 237.1)) / (tc + 105.0) ** 1.57  # sat. vapor pressure over liquid, Pa
-    es_i = np.exp(43.4942 - 6545.8 / (tc + 278.0)) / (tc + 868.0) ** 2.0    # sat. vapor pressure over ice, Pa
-    es = liquid_fraction * es_w + (1.0 - liquid_fraction) * es_i
-    denom = np.maximum(air_pressure - (1.0 - P.epsilon) * es, 1.0)  # floored to avoid a sign flip at very low pressure
-    return P.epsilon * es / denom
-
-
 # ---- scalar helpers, compiled with numba when it is installed ----------------
 
 @jit_compile(cache=True)
@@ -110,28 +79,10 @@ def _lambertw_m1(x):
 
 
 @jit_compile(cache=True)
-def _huang_es(tc, lf):
-    """Saturation vapour pressure, Pa, from temperature in deg C (already floored) and liquid fraction."""
-    es_w = np.exp(34.4942 - 4924.99 / (tc + 237.1)) / (tc + 105.0) ** 1.57
-    es_i = np.exp(43.4942 - 6545.8 / (tc + 278.0)) / (tc + 868.0) ** 2.0
-    return lf * es_w + (1.0 - lf) * es_i
-
-
-@jit_compile(cache=True)
-def _saturation_es(T, lf, P):
-    """Saturation vapour pressure, Pa: Huang's mixed-phase water fits with
-    liquid fraction lf, or the condensible's own curve (lf unused)."""
-    if P.is_water:
-        return _huang_es(max(T - 273.15, -100.0), lf)
-    return _rk_es_and_dlnes_dT(T, P.sat_T_ref, P.sat_p_ref, P.sat_a, P.sat_b)[0]
-
-
-@jit_compile(cache=True)
 def _gamma_moist(T, pres, P):
     """Moist-adiabatic potential-temperature lapse rate, K/m (Wood & Bretherton, 2006)."""
     if P.is_water:
-        tc_c = max(T - 273.15, -100.0)
-        es_m = np.exp(34.4942 - 4924.99 / (tc_c + 237.1)) / (tc_c + 105.0) ** 1.57
+        es_m = huang_es_liquid(max(T - 273.15, -100.0))
     else:
         es_m = _rk_es_and_dlnes_dT(T, P.sat_T_ref, P.sat_p_ref, P.sat_a, P.sat_b)[0]
     qs_m = P.epsilon * es_m / (pres - (1.0 - P.epsilon) * es_m)
@@ -334,7 +285,7 @@ def simcloud_kernel(air_pressure, temperature, q_vapor, surface_pressure, omega,
             p = air_pressure[k, i]
             q = q_vapor[k, i]
             lf = min(max((T - P.T_min) / (P.T_max - P.T_min), 0.0), 1.0)
-            es = _saturation_es(T, lf, P)
+            es = saturation_es(T, lf, P)
             qs = P.epsilon * es / max(p - (1.0 - P.epsilon) * es, 1.0)
             rh[k] = min(max(q / qs, 0.0), 1.0)
             liquid_fraction[k, i] = lf

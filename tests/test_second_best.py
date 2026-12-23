@@ -549,7 +549,8 @@ def test_evaporation_is_a_liquid_water_rate():
 
 
 def test_latent_flux_zero_when_no_humidity_gradient():
-    from climt._components.simcloud.component import SimCloud, huang_q_sat
+    from climt._components.simcloud.component import SimCloud
+    from climt._core.saturation import huang_q_sat
 
     comp = SecondBEST(diagnostics=[], implicit_surface_flux=False)
     state = get_default_state([SecondBEST()], grid_state=get_grid(
@@ -567,7 +568,8 @@ def test_latent_flux_zero_when_no_humidity_gradient():
 
 def test_second_best_q_sat_is_huang_at_surface_pressure():
     """Latent flux uses huang_q_sat at surface_air_pressure, not Bolton at p[0]."""
-    from climt._components.simcloud.component import SimCloud, huang_q_sat
+    from climt._components.simcloud.component import SimCloud
+    from climt._core.saturation import huang_q_sat
 
     comp = SecondBEST(diagnostics=[], implicit_surface_flux=False)
     state = get_default_state([SecondBEST()], grid_state=get_grid(
@@ -605,7 +607,8 @@ def test_second_best_q_sat_is_huang_at_surface_pressure():
 def test_second_best_reports_evaporation_efficiency():
     """SecondBEST reports surface_evaporation_efficiency on land cells and 0 elsewhere."""
     from climt._components.second_best.kernels import evaporation_efficiency
-    from climt._components.simcloud.component import SimCloud, huang_q_sat
+    from climt._components.simcloud.component import SimCloud
+    from climt._core.saturation import huang_q_sat
     from climt._core.surface_fluxes import bulk_conductance
 
     comp = SecondBEST()

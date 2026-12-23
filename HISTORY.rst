@@ -10,6 +10,13 @@ Unreleased
   ``DataOcean`` and ``ThicknessDistributionSeaIce``. The default 0 leaves results unchanged.
   Both Earth AMIPs use 2 m/s: in calm air a thick ice or snow layer is unstable, since the
   emitted longwave is held between radiation calls (``docs/user-guide/sea_land_ice.qmd``).
+* **Added** — ``examples/simcloud_test/amip_runs.py`` and
+  ``scripts/experiments/tune_simcloud_offline.py`` take ``--linear-a-surf``, ``--linear-a-top``
+  and ``--linear-power``, ``SimCloud``'s critical humidity, and
+  ``scripts/experiments/fit_simcloud_cloud_amounts.py`` fits them to CALIPSO-GOCCP cloud
+  amounts on saved states. The defaults are unchanged.
+* **Fixed** — ``scripts/experiments/cloud_scheme_screen.py`` stopped with ``AttributeError:
+  is_water``; it now takes the saturation constants from ``SimCloud``.
 * **Added** — ``ConstantDrag`` has ``has_jax_kernel``, so no surface treats it as a
   special case under JAX. A subclass with its own ``array_call`` does not inherit it.
 * **Added** — ``examples/amip/run.py``: an Earth AMIP (observed SST, bucket land, land ice,
@@ -55,6 +62,22 @@ Unreleased
 * **Added** — ``EmanuelConvectionPython(minimum_convecting_layer=1)``, as
   ``EmanuelConvection`` has it. ``LagrangianPressureTendency`` has a JAX path
   (``has_jax_kernel``), so it can go into a compiled model.
+* **Changed** — The saturation vapour pressure and humidity of the active
+  condensible (Huang's mixed-phase fits for water, the condensible's own
+  Rankine-Kirchhoff curve otherwise) live once, in ``climt._core.saturation``
+  (``SaturationParams``, ``saturation_params``, ``huang_es``,
+  ``huang_es_liquid``, ``huang_es_ice``, ``saturation_es``,
+  ``huang_q_sat_and_slope``, ``huang_q_sat``) and its JAX twin
+  ``climt._core.saturation_jax``. They were written three times inside
+  SimCloud and HuangCondensation, and SurfaceSpecificHumidity, LandIceSurface,
+  SeaIceITD and CodronOcean built a ``SimCloud`` only to read its
+  parameters; all of them, and SecondBEST, now call the core module. Removed:
+  ``climt._components.simcloud.huang_q_sat``,
+  ``climt._components.simcloud.component.huang_q_sat``,
+  ``climt._components.simcloud.condensation.huang_q_sat`` and
+  ``_huang_q_sat_and_slope``, and
+  ``climt._components.simcloud.condensation_jax.huang_q_sat_and_slope_jax``.
+  Results are unchanged bit for bit.
 * **Removed** — Python 3.10. climt and climt-fortran need Python 3.11 or newer, as the
   JAX path (``jax>=0.10.1``) already did.
 * **Changed** — The CORK TRAPPIST-1e (Hab1, Hab2), Mars and Titan tables are rebuilt from

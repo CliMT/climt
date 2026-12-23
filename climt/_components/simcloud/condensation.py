@@ -5,9 +5,9 @@ import numpy as np
 from sympl import Stepper, get_constant
 
 from ..._core.backend import jit_compile, prange
-from ..._core.condensibles import _rk_es_and_dlnes_dT, get_condensible_constants
+from ..._core.condensibles import get_condensible_constants
 from ..._core.jax_support import is_jax_array, require_x64
-from .component import SimCloud
+from ..._core.saturation import huang_q_sat_and_slope, saturation_params
 
 
 class CondensationParams(NamedTuple):
@@ -34,16 +34,16 @@ _JAX_PARAMETER_FIELDS = tuple(
 
 def huang_condensation_params() -> CondensationParams:
     """Build CondensationParams from the active atmospheric properties."""
-    sc = SimCloud().params
+    sat = saturation_params()
     cc = get_condensible_constants()
     return CondensationParams(
         Cpd=float(get_constant("heat_capacity_of_dry_air_at_constant_pressure", "J/kg/degK")),
         Lv=cc.Lv,
         Lf=cc.Lf,
         g=float(get_constant("gravitational_acceleration", "m/s^2")),
-        T_min=float(sc.T_min),
-        T_max=float(sc.T_max),
-        epsilon=float(sc.epsilon),
+        T_min=float(sat.T_min),
+        T_max=float(sat.T_max),
+        epsilon=float(sat.epsilon),
         is_water=cc.is_water,
         sat_T_ref=cc.sat_T_ref,
         sat_p_ref=cc.sat_p_ref,
@@ -193,77 +193,6 @@ class HuangCondensation(Stepper):
 
 
 @jit_compile
-def _huang_q_sat_and_slope(T, p, params):
-    """Saturation specific humidity (kg/kg) and its temperature derivative (kg/kg/K).
-
-    Huang's mixed-phase water fits, or for another condensible its own
-    curve (one curve for both phases, so no ramp-slope term)."""
-    if not params.is_water:
-        es, dlnes = _rk_es_and_dlnes_dT(
-            T, params.sat_T_ref, params.sat_p_ref, params.sat_a, params.sat_b)
-        denom = p - (1.0 - params.epsilon) * es
-        if denom < 1.0:
-            return params.epsilon * es, params.epsilon * es * dlnes
-        return params.epsilon * es / denom, params.epsilon * p * es * dlnes / denom ** 2
-    tc = T - 273.15
-    floored = tc < -100.0
-    if floored:
-        tc = -100.0
-
-    span = params.T_max - params.T_min
-    f = (T - params.T_min) / span
-    df = 1.0 / span
-    if f <= 0.0:
-        f, df = 0.0, 0.0
-    elif f >= 1.0:
-        f, df = 1.0, 0.0
-
-    es_w = np.exp(34.4942 - 4924.99 / (tc + 237.1)) / (tc + 105.0) ** 1.57
-    es_i = np.exp(43.4942 - 6545.8 / (tc + 278.0)) / (tc + 868.0) ** 2.0
-
-    if floored:
-        dlnes_w, dlnes_i = 0.0, 0.0
-    else:
-        dlnes_w = 4924.99 / (tc + 237.1) ** 2 - 1.57 / (tc + 105.0)
-        dlnes_i = 6545.8 / (tc + 278.0) ** 2 - 2.0 / (tc + 868.0)
-
-    es = f * es_w + (1.0 - f) * es_i
-    des_dT = f * es_w * dlnes_w + (1.0 - f) * es_i * dlnes_i + df * (es_w - es_i)
-
-    denom = p - (1.0 - params.epsilon) * es
-    if denom < 1.0:
-        return params.epsilon * es, params.epsilon * des_dT
-    return params.epsilon * es / denom, params.epsilon * p * des_dT / denom ** 2
-
-
-@jit_compile
-def _huang_q_sat_flat(T_flat, p_flat, params):
-    n = T_flat.shape[0]
-    out = np.empty(n, dtype=np.float64)
-    for i in range(n):
-        out[i] = _huang_q_sat_and_slope(T_flat[i], p_flat[i], params)[0]
-    return out
-
-
-def huang_q_sat(T, p, params) -> np.ndarray:
-    """Saturation specific humidity (kg/kg) using HuangCondensation's exact formula.
-
-    Broadcasts ``T`` (K) and ``p`` (Pa) and evaluates ``_huang_q_sat_and_slope``
-    element by element, returning an array of the broadcast shape.
-    """
-    T_arr, p_arr = np.broadcast_arrays(
-        np.asarray(T, dtype=np.float64),
-        np.asarray(p, dtype=np.float64),
-    )
-    out = _huang_q_sat_flat(
-        np.ascontiguousarray(T_arr.ravel(), dtype=np.float64),
-        np.ascontiguousarray(p_arr.ravel(), dtype=np.float64),
-        params,
-    )
-    return out.reshape(T_arr.shape)
-
-
-@jit_compile
 def _condensation_kernel(T, q, p, p_int, params):
     nlev, ncol = T.shape
     new_T = T.copy()
@@ -284,7 +213,7 @@ def _condensation_kernel(T, q, p, p_int, params):
                 T_k = T_k - params.Lf * params.g * melt / (params.Cpd * dp)
                 ice -= melt
 
-            q_sat_k, dqsat_dT = _huang_q_sat_and_slope(T_k, p[k, i], params)
+            q_sat_k, dqsat_dT = huang_q_sat_and_slope(T_k, p[k, i], params)
             if q[k, i] > q_sat_k:
                 f_liq = min(max((T_k - params.T_min) / (params.T_max - params.T_min), 0.0), 1.0)
                 L = params.Lv + (1.0 - f_liq) * params.Lf

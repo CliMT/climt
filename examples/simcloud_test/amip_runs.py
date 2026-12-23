@@ -110,6 +110,11 @@ SEA_LEVEL_LAPSE_RATE = 0.0065               # K m^-1, for sea_level_pressure
 
 # SimCloud's qcl_val (g/kg), tuned against CERES (spec section 4.2). None: SimCloud's default.
 SIMCLOUD_QCL_VAL = None
+# SimCloud's critical humidity: a layer is cloudy above 1 - 1/a, with a = linear_a_surf at the
+# surface, tending to linear_a_top aloft, the faster the larger linear_power. It sets how much
+# cloud there is; qcl_val sets how much water the cloud holds. What is not here is SimCloud's default.
+CRITICAL_HUMIDITY = ('linear_a_surf', 'linear_a_top', 'linear_power')
+SIMCLOUD_CRITICAL_HUMIDITY = {}
 
 # daily_means.nc, ocean runs only (those present in the state), with surface_net_downward_heat_flux
 OCEAN_DAILY_FIELDS = (
@@ -749,10 +754,44 @@ def rrtmg_components():
             RRTMGLongwave(mcica=True, random_number_generator='kissvec'))
 
 
-def build_simcloud(qcl_val=None):
-    """SimCloud with `qcl_val` (g/kg); None: SIMCLOUD_QCL_VAL, or SimCloud's default if that is None too."""
+def build_simcloud(qcl_val=None, critical_humidity=None):
+    """SimCloud with `qcl_val` (g/kg) and `critical_humidity` (a dict of CRITICAL_HUMIDITY's
+    names). None: SIMCLOUD_QCL_VAL and SIMCLOUD_CRITICAL_HUMIDITY. What neither gives is
+    SimCloud's default."""
+    options = dict(SIMCLOUD_CRITICAL_HUMIDITY if critical_humidity is None else critical_humidity)
     qcl_val = SIMCLOUD_QCL_VAL if qcl_val is None else qcl_val
-    return SimCloud() if qcl_val is None else SimCloud(qcl_val=qcl_val)
+    if qcl_val is not None:
+        options['qcl_val'] = qcl_val
+    return SimCloud(**options)
+
+
+def critical_humidity_of(simcloud):
+    """`simcloud`'s CRITICAL_HUMIDITY values."""
+    return {name: float(getattr(simcloud, name)) for name in CRITICAL_HUMIDITY}
+
+
+def add_critical_humidity_options(parser, default):
+    """--linear-a-surf, --linear-a-top and --linear-power; `default` says in words what each
+    is when not given."""
+    group = parser.add_argument_group(
+        "SimCloud's critical humidity", "A layer is cloudy above the relative humidity 1 - 1/a. "
+        f"Not given: {default}.")
+    group.add_argument('--linear-a-surf', type=float, default=None, metavar='A',
+                       help="a at the surface; smaller makes more low cloud")
+    group.add_argument('--linear-a-top', type=float, default=None, metavar='A',
+                       help="a aloft; smaller makes more mid and high cloud")
+    group.add_argument('--linear-power', type=float, default=None, metavar='N',
+                       help="how fast a goes from the surface value to the one aloft; larger is faster")
+
+
+def critical_humidity_options(parser, args):
+    """The options of add_critical_humidity_options that were given, checked."""
+    given = {name: getattr(args, name) for name in CRITICAL_HUMIDITY if getattr(args, name) is not None}
+    for name, value in given.items():
+        lowest = 0.0 if name == 'linear_power' else 1.0
+        if not value > lowest:
+            parser.error(f"--{name.replace('_', '-')} must be larger than {lowest:g}")
+    return given
 
 
 def condensation_component(clouds, condensation):
@@ -1161,8 +1200,9 @@ class RadiationStateSaver:
         self.hooks[name] = SampleHook(component)
         return self.hooks[name]
 
-    def start(self, state, origin, start_day, qcl_val):
-        """`origin`: the time the run (not this process) started; `start_day`: the window
+    def start(self, state, origin, start_day, simcloud):
+        """`origin`: the time the run (not this process) started; `simcloud`: as the run's,
+        for its settings; `start_day`: the window
         opens this many days after it (None: at the start of model month 2)."""
         if start_day is None:
             start = default_window_start(origin)
@@ -1177,7 +1217,8 @@ class RadiationStateSaver:
                         'radiation_inputs and run_toa_fluxes: RRTMG at the sample time (it reads the '
                         'clouds SimCloud diagnosed one step earlier). Before each RRTMG call NumPy was '
                         'seeded with seed_base + sample_index.',
-            'seed_base': RADIATION_STATES_SEED_BASE, 'qcl_val': float(qcl_val), 'solar_constant': SOLAR_CONSTANT,
+            'seed_base': RADIATION_STATES_SEED_BASE, 'qcl_val': float(simcloud.qcl_val),
+            **critical_humidity_of(simcloud), 'solar_constant': SOLAR_CONSTANT,
             'every_hours': self.every_hours, 'model_time_step_seconds': MODEL_TIME_STEP.total_seconds(),
             'window_start': start.isoformat(), 'window_end': end.isoformat(), 'run_output_directory': OUT_DIR,
         }
@@ -1324,14 +1365,15 @@ def run(days, nx, ny, radiation='rrtmg', condensation=None, topography='real', r
     coupled = 'deep_ocean_temperature' in ocean_surface.model.input_properties
     surface = build_surface(ocean_surface, radiation)
     scheme = (condensation or 'huang') if clouds == 'simcloud' else 'sundqvist'
-    qcl_val = SIMCLOUD_QCL_VAL if SIMCLOUD_QCL_VAL is not None else SimCloud().qcl_val
+    simcloud = build_simcloud()
     print(f"{radiation} radiation, grid {nx}x{ny}, clouds={clouds}, condensation={scheme}, "
           f"global-mean surface pressure {reference_pressure / 100:.1f} hPa, "
           f"convection from level {convection_min_layer}, top {damped_levels} levels damped ({damping_days:g} d), "
           f"output -> {OUT_DIR}", flush=True)
     print(f"--ocean {ocean}" + (f" (heat convergence {heat_convergence})" if heat_convergence else "")
-          + f", solar constant {SOLAR_CONSTANT:g} W m-2, SimCloud qcl_val {qcl_val:g} g/kg"
-          + ("" if SIMCLOUD_QCL_VAL is not None else " (SimCloud default)"), flush=True)
+          + f", solar constant {SOLAR_CONSTANT:g} W m-2, SimCloud qcl_val {simcloud.qcl_val:g} g/kg"
+          + ("" if SIMCLOUD_QCL_VAL is not None else " (SimCloud default)")
+          + "".join(f", {name} {value:g}" for name, value in critical_humidity_of(simcloud).items()), flush=True)
     print("gases: " + ", ".join(f"{name.replace('mole_fraction_of_', '').replace('_in_air', '')}={value:.4g}"
                                 for name, value in GAS_MOLE_FRACTIONS.items()), flush=True)
 
@@ -1368,7 +1410,7 @@ def run(days, nx, ny, radiation='rrtmg', condensation=None, topography='real', r
             start_day = 0
     set_gases(state)
     if saver is not None:
-        saver.start(state, state['time'] - timedelta(days=start_day), save_start_day, qcl_val)
+        saver.start(state, state['time'] - timedelta(days=start_day), save_start_day, simcloud)
     # The fluxes the first step applies. A state saved with this coupling holds them; a fresh
     # state doesn't (nor DataOcean's SST), and an old start file's came from the old coupling.
     for name in old_coupling:
@@ -1493,6 +1535,7 @@ if __name__ == "__main__":
     parser.add_argument('--qcl-val', type=float, default=None, metavar='G_PER_KG',
                         help="SimCloud qcl_val, g/kg (--clouds simcloud only); default: SIMCLOUD_QCL_VAL "
                              "in this file, or SimCloud's own default if that is None")
+    add_critical_humidity_options(parser, "SimCloud's defaults")
     # test-only: denser sampling and an earlier window, so a 1-day smoke run saves samples
     parser.add_argument('--sst', default=None, metavar='FILE',
                         help="monthly SST climatology for --ocean data (DataOcean format: tos(time=12, lat, lon)); "
@@ -1518,6 +1561,9 @@ if __name__ == "__main__":
         if args.qcl_val <= 0:
             parser.error("--qcl-val must be positive")
         SIMCLOUD_QCL_VAL = args.qcl_val
+    SIMCLOUD_CRITICAL_HUMIDITY = critical_humidity_options(parser, args)
+    if SIMCLOUD_CRITICAL_HUMIDITY and args.clouds != 'simcloud':
+        parser.error("--linear-a-surf, --linear-a-top and --linear-power apply to --clouds simcloud only")
     if args.start_from is not None:
         args.start_from = os.path.abspath(args.start_from)
     if args.save_radiation_states is not None:

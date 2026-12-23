@@ -1,7 +1,8 @@
 # AGENTS.md
 
 Rules for anyone, person or agent, who adds to climt. They exist so that climt
-keeps one name for each quantity, one value for each constant, and one place for
+keeps one name for each quantity, one value for each constant, one
+implementation for each formula, one writer for each field, and one place for
 each kind of configuration, and so that no later refactor has to undo a
 shortcut. Read this before adding a component, a state field, a constant or a
 planet profile.
@@ -17,12 +18,86 @@ The split is the one in Monteiro et al. (2018, GMD 11, 3781), Fig. 5 and §5.2:
 | Algorithmic parameter | A keyword of the component's constructor. | entrainment coefficient, update interval, Emanuel's `condensate_heat_capacity` |
 | Model quantity (state field) | climt's quantity registry, `default_values` in `climt/_core/initialization.py`. Use the CF standard name where one exists. | `air_temperature`, `mole_fraction_of_hydrogen_in_air` |
 | Interfacial configuration | A sympl wrapper. | `TimeDifferencingWrapper`, `UpdateFrequencyWrapper` |
+| Swappable sub-parameterisation | A `DiagnosticComponent` in the parent's `diagnostics=` list (see "Composing components"). | drag law, albedo, soil properties |
+| Property that depends on a cell's type | A CF type field in the registry, and a `DiagnosticComponent` that maps it to the properties. | `soil_type` → `SoilProperties` |
 
 Never:
 
 - pass a physical constant as a constructor keyword;
 - register a state quantity (a gas amount, a field that can vary in space) as a sympl constant;
 - write a physical constant as a literal in a kernel. Read it with `get_constant` when the component is built and pass it in.
+
+When two components share an algorithmic parameter (the Louis constants of
+`LouisDrag` and `StableBoundaryLayer`), both take its default from one
+module-level `NamedTuple`, and their docstrings say that a non-default value
+must be passed to both.
+
+## Choosing a component type
+
+A process is a sympl component, and its type follows from how it changes the
+state. Pick the type before writing the kernel.
+
+| Type | Call | Use it for | Examples |
+|---|---|---|---|
+| `DiagnosticComponent` | `diagnostics = c(state)` | A function of the current state, with no memory and no timestep. | `Instellation`, `SurfaceLayerDiagnostics`, a drag law, an albedo, a cloud fraction |
+| `TendencyComponent` | `tendencies, diagnostics = c(state)` | A smooth, non-stiff rate that can be added to others and stepped explicitly by a `TendencyStepper` (`AdamsBashforth`, `Leapfrog`, `SSPRungeKutta`). | radiation, `HeldSuarez` |
+| `ImplicitTendencyComponent` | `tendencies, diagnostics = c(state, timestep)` | A rate that depends on the timestep, such as a relaxation over Δt. sympl warns when one goes into a `TendencyStepper`: check that its assumptions match the stepper's. | `EmanuelConvection` |
+| `Stepper` | `diagnostics, new_state = c(state, timestep)` | Anything stiff, solved implicitly, or adjusting to a constraint: diffusion columns, condensation, convective adjustment, a surface with its own prognostic layers. | `StableBoundaryLayer`, `HuangCondensation`, `SeaIce`, `SecondBEST` |
+| `Monitor` | `m.store(state)` | Output and analysis; it changes nothing. | `PlanMonitor` |
+
+Rules that follow:
+
+- A diffusion is a `Stepper` that solves implicitly (see "Coupling and
+  conservation"). Don't write an explicit diffusion as a `TendencyComponent`.
+- A surface model in `CoupledSurface` is a `Stepper` or a
+  `DiagnosticComponent` (`DataOcean`); `Surface` refuses a
+  `TendencyComponent`.
+- `TimeDifferencingWrapper` turns a `Stepper` into a tendency. That is exact
+  only under a forward-Euler physics step, as in `GFSDynamicalCore`. Never put
+  one inside `AdamsBashforth`: it extrapolates the implicit step and grows a
+  2Δt mode (the TRAPPIST-1e column reached q = −2 g/kg on day 32). In a column,
+  the `Steppers` step themselves after the `AdamsBashforth` step.
+- A derived field that several components need is a `DiagnosticComponent`, not
+  a helper copied into each of them.
+
+## Composing components
+
+climt's unit of modularity is the sympl component. Don't add a second layer of
+plug-ins (process objects, protocols, base classes, registries inside a
+component). They bypass the property and units checks and the one-name rule,
+and each one has so far had to be rewritten as components later (SecondBEST's
+`processes/` package). A plan that adds an abstraction says why a plain
+component, a constructor keyword or a wrapper would not do.
+
+To make part of a component swappable, take a list of `DiagnosticComponent`s.
+
+- The parent's constructor takes `diagnostics=`, with `None` meaning its
+  default list: `SecondBEST(diagnostics=[SoilProperties(), SurfaceLayerDrag(),
+  BareSoilAlbedo()])`, `StableBoundaryLayer(diagnostics=[LouisDrag()])`.
+- The parent runs the list on its own input state, in order, through
+  `array_call` (`run_diagnostics` and `merge_diagnostic_properties` in
+  `climt/_core/diagnostic_lists.py`), and reports the list's outputs as its
+  own diagnostics, so it stays their one writer.
+- With `diagnostics=[]`, the fields the list would make become the parent's
+  inputs, read from the state.
+- Two list members writing one name, or disagreeing on a name's units or
+  dims, is a `ValueError` at construction that names both.
+- To swap, pass another component: `MonthlyAlbedo(...)` for `BareSoilAlbedo()`.
+
+A property that varies with a cell's type follows a CF type field
+(`area_type`, `soil_type`) through a `DiagnosticComponent` with a table. An
+unknown type raises `ValueError` naming the known ones. Don't add per-type
+constructor keywords or per-type defaults.
+
+Ownership of cells:
+
+- A component that serves some cells (SecondBEST owns `area_type == "land"`)
+  reports on those cells and passes the state through elsewhere. Its outputs
+  stay finite on its cells whatever the other cells hold, NaN included.
+- One surface model owns each cell. A second model on the same cells is
+  allowed only when it lies under the first (`Surface(..., over=...)`, sea
+  ice over the ocean). `SlabSurface` and `SeaIce` on one cell double-count the
+  fluxes.
 
 ## One name per quantity
 
@@ -51,6 +126,40 @@ Two traps that one name per quantity exposes:
 - A wrapper must not return a field the state already carries from another
   component (`CoupledSurface` does not return the window-mean stress it forces
   the ocean with).
+- Two components that report the same diagnostic in one run (a boundary layer
+  and a land model both reporting the drag coefficients) leave whichever ran
+  last in the state. Each must use its own value, not the state's: test that,
+  and say on both docs pages which value the state ends with.
+
+A registry entry carries real units. A length is in m, not "dimensionless",
+even when nothing reads the entry yet.
+
+## One implementation per formula
+
+The same physics is written once, in `climt/_core`, and every component calls
+it:
+
+- the turbulent fluxes and stress: `bulk_fluxes`, `bulk_flux_derivatives`
+  and `bulk_stress` in `climt/_core/surface_fluxes.py`, with the
+  drag coefficient always passed in;
+- tridiagonal solves: `solve_tridiagonal` (`climt/_core/tridiagonal.py`) and
+  its JAX twin;
+- snow and ice columns: `climt/_core/snow_ice_column.py`;
+- saturation vapour pressure and humidity of the active condensible:
+  `climt/_core/saturation.py` (Huang's mixed-phase fits for water, the
+  condensible's own curve otherwise) and its JAX twin
+  `climt/_core/saturation_jax.py`, not a local Bolton or Buck fit.
+
+Where a copy is easy to make again, a test reads the source and fails on it
+(for example, a grep for `rho * C * wind` outside `surface_fluxes.py`).
+
+A second implementation stays only if it runs in production and has a parity
+test: a numba or no-numba fallback, or a JAX twin. The numba kernel is the JAX
+kernel's oracle, so the duplication is deliberate. Test-only twins and
+`_v2`/`_v3` versions go, with their outputs frozen as golden fixtures.
+
+A component with a JAX path keeps it through every change, and a new component
+it depends on gets one too.
 
 ## One value per constant
 
@@ -75,8 +184,29 @@ Two traps that one name per quantity exposes:
 - Nothing is Earth's by default inside a component: gravity, R_d, c_p and the
   reference pressure come from the registry, so loading a profile changes them.
 
-## Conservation
+## Coupling and conservation
 
+- Every diffusion (soil, snow, ice, ocean layers, boundary layers) solves
+  implicitly with the shared solver, and couples its top to the air through a
+  linearised flux, F + (dF/dT_s) ΔT_s. An explicit skin multiplies its error
+  by −(dF/dT_s) Δz / k each step, and blows up once that exceeds 1 in size
+  (LandIceSurface over Greenland in strong wind: −1.27 per step).
+- Implicit in the surface is not enough: the air must get the flux the surface
+  applied. A surface that computes its own flux runs as
+  `Surface(..., fluxes="model")`, so the atmosphere gets the same flux. A
+  surface that solves with a flux it was given reports the difference between
+  the flux it applied and the flux it was given, and the air takes that
+  difference back.
+- A correction that one component computes and another applies later is
+  carried in the state, never kept inside a component, so a restart is bit
+  for bit.
+- A correction is computed from the flux used in the solve, before any phase
+  adjustment (a skin clamped at freezing). Rebuilding it from the change in
+  `surface_temperature` is wrong while the surface melts.
+- Every phase change carries its latent heat both ways. A scheme that releases
+  fusion heat when it freezes must take it back when the ice melts or reaches
+  the ground (HuangCondensation once leaked 9.6 W m⁻² at the top of the
+  atmosphere this way).
 - Every component that changes energy, the condensible's mass or air mass has a
   conservation test: the column budget closes to round-off, or to a bound the
   test states and the docstring explains. Patterns: `ConservationTestBase` in
@@ -99,6 +229,9 @@ Two traps that one name per quantity exposes:
   the variable in `tests/cached_component_output/*.cache` instead, so the cached
   values show that nothing else did.
 - Update the docs and `HISTORY.rst` for every name you add, rename or remove.
+- Use the `climt-dev` conda environment: it has the Fortran extensions
+  (RRTMG, Emanuel). Never run `tests/test_hd209458b_reproduction.py`, also not
+  in `--lf` reruns.
 
 ## sympl
 

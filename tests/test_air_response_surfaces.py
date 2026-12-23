@@ -20,7 +20,8 @@ from sympl import get_constant
 from climt import (BucketHydrology, CoupledSurface, LandIceSurface, SeaIce, SecondBEST, Surface,
                    get_default_state, get_grid)
 from climt._components.second_best.component import DQSAT_STEP
-from climt._components.simcloud.component import SimCloud, huang_q_sat
+from climt._components.simcloud.component import SimCloud
+from climt._core.saturation import huang_q_sat
 from climt._core.surface_fluxes import (LATENT_FLUX_CORRECTION, SENSIBLE_FLUX_CORRECTION,
                                         bulk_flux_derivatives, bulk_fluxes,
                                         lowest_level_air_density, lowest_level_wind_speed)

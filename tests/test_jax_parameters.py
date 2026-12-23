@@ -16,7 +16,7 @@ from climt import (
 )
 from climt._components.codron_ocean.kernels import OceanParameters
 from climt._components.emanuel.pure_python_v3 import EmanuelParams
-from climt._components.simcloud.component import huang_q_sat
+from climt._core.saturation import huang_q_sat
 from climt._components.simcloud.condensation import CondensationParams
 from climt._components.stable_boundary_layer.component import StableBoundaryLayerParams
 from tests.jax_cases import emanuel_case, planet, planet_column

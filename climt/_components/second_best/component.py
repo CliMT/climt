@@ -7,6 +7,7 @@ from ..._core.diagnostic_lists import (
     merge_diagnostic_properties,
     run_diagnostics,
 )
+from ..._core.saturation import huang_q_sat, saturation_params
 from ..._core.surface_fluxes import (
     AIR_HUMIDITY_RESPONSE,
     AIR_TEMPERATURE_RESPONSE,
@@ -17,7 +18,6 @@ from ..._core.surface_fluxes import (
     lowest_level_wind_speed,
 )
 from ..bare_soil_albedo import BareSoilAlbedo
-from ..simcloud.component import SimCloud, huang_q_sat
 from ..soil_properties import SoilProperties, _to_str_array
 from ..surface_layer_diagnostics import SurfaceLayerDrag
 from .kernels import _best_subsurface_step, evaporation_efficiency
@@ -112,7 +112,7 @@ class SecondBEST(Stepper):
     def __init__(self, diagnostics=None, minimum_wind_speed=1.0,
                  implicit_surface_flux=True, air_response=False, **kwargs):
         require_liquid_condensible("SecondBEST")
-        self._saturation_params = SimCloud().params
+        self._saturation_params = saturation_params()
         self._min_wind = float(minimum_wind_speed)
         # Couple the top soil node to the turbulent fluxes implicitly (linearised about
         # the old surface temperature, drag and wetness held for the step); the fluxes

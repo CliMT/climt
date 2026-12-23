@@ -10,10 +10,7 @@ jax.config.update("jax_enable_x64", True)
 from sympl import get_constant  # noqa: E402
 
 from climt import CodronOcean  # noqa: E402
-from climt._components.simcloud.condensation import (  # noqa: E402
-    huang_condensation_params,
-    huang_q_sat,
-)
+from climt._core.saturation import huang_q_sat, saturation_params  # noqa: E402
 from climt._core.util import calculate_q_sat  # noqa: E402
 from tests.jax_cases import planet  # noqa: E402
 from tests.test_codron_ocean_jax import _raw_state, _to_jax  # noqa: E402
@@ -45,7 +42,7 @@ def test_titan_surface_humidity_is_methane_saturation():
         expected = huang_q_sat(
             outputs["surface_temperature"],
             raw["surface_air_pressure"],
-            huang_condensation_params(),
+            saturation_params(),
         )
         np.testing.assert_allclose(q_sfc, expected, rtol=1e-12, atol=0.0)
         assert np.all(q_sfc > 0.01)
@@ -59,7 +56,7 @@ def test_earth_surface_humidity_is_huang():
         expected = huang_q_sat(
             outputs["surface_temperature"],
             raw["surface_air_pressure"],
-            huang_condensation_params(),
+            saturation_params(),
         )
         np.testing.assert_allclose(q_sfc, expected, rtol=1e-12, atol=0.0)
 

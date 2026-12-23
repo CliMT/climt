@@ -98,6 +98,42 @@ The old scheme kept a cold, moist layer against the sea, and `SimCloud` filled i
 levels with cloud. The new one mixes the lowest kilometre to a uniform potential temperature,
 and `SimCloud`'s critical humidity is then not reached.
 
+### Tuning `SimCloud`'s clouds
+
+Two settings, in this order:
+
+1. **How much cloud there is.** A layer is cloudy above the relative humidity 1 − 1/a, with a =
+   `--linear-a-surf` (36) at the surface, tending to `--linear-a-top` (13) aloft, the faster the larger
+   `--linear-power` (12). Fit them to CALIPSO-GOCCP's high, mid and low cloud.
+2. **How much water it holds**: `--qcl-val`. Tune it to CERES' net cloud radiative effect.
+
+Both are fitted offline, on the states one run saves (`RUN` and `GOCCP` are directories):
+
+```
+python examples/simcloud_test/amip_runs.py --out-dir RUN --save-radiation-states RUN/radiation_states ...
+python scripts/experiments/fit_simcloud_cloud_amounts.py --states RUN/radiation_states --goccp-dir GOCCP
+python scripts/experiments/tune_simcloud_offline.py --states RUN/radiation_states --qcl 0.07 \
+    --linear-a-surf A --linear-a-top B --linear-power N
+```
+
+Then run `amip_runs.py` with the four values as a check: the offline fit holds the humidity fixed,
+so it leaves out how the new clouds change it.
+
+**Matching the mean amount is not enough.** A first fit, on seven times from five October days with
+`StableBoundaryLayer` (60S-60N; too short to give values to use):
+
+| | default | fitted | GOCCP |
+|---|---|---|---|
+| low cloud amount | 0.12 | 0.34 | 0.36 |
+| mid cloud amount | 0.07 | 0.06 | 0.16 |
+| high cloud amount | 0.31 | 0.28 | 0.32 |
+| low cloud, RMSE against GOCCP | 0.295 | 0.193 | 0.196 for a uniform cover |
+
+The fit gets the mean low cloud by letting it form near the surface at a relative humidity of about
+0.3, and its map is no closer to GOCCP's than a uniform cover would be. Mid cloud stays at less than
+half of GOCCP's. Quite different values gave the same score from another starting point
+(`linear_a_surf` 1.5 and `linear_power` 15, or 2.4 and 1.9). The script prints these checks.
+
 ### Surfaces in `amip_runs.py`
 
 One `CoupledSurface`, made by `build_surface`, owns every surface model. It is
