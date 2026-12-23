@@ -22,6 +22,7 @@ import jax
 import jax.numpy as jnp
 
 from climt._core.jax_support import require_x64
+from climt._core.saturation_jax import huang_es_liquid_jax, rk_es_jax, saturation_es_jax
 
 from .component import SimCloudParams, _NUMBER_FIELDS
 
@@ -98,38 +99,12 @@ def _lambertw_m1_jvp(primals, tangents):
 
 # --- column helpers ---------------------------------------------------------------
 
-def _huang_es(tc, lf):
-    """Saturation vapour pressure, Pa, from temperature in deg C (already floored) and liquid fraction."""
-    es_w = jnp.exp(34.4942 - 4924.99 / (tc + 237.1)) / (tc + 105.0) ** 1.57
-    es_i = jnp.exp(43.4942 - 6545.8 / (tc + 278.0)) / (tc + 868.0) ** 2.0
-    return lf * es_w + (1.0 - lf) * es_i
-
-
-def _rk_es(T, c):
-    """Rankine-Kirchhoff saturation vapour pressure (Pa) for non-water condensibles."""
-    T_safe = jnp.maximum(T, 1.0)
-    return (
-        c.sat_p_ref
-        * jnp.power(T_safe / c.sat_T_ref, c.sat_a)
-        * jnp.exp(c.sat_b * (1.0 / c.sat_T_ref - 1.0 / T_safe))
-    )
-
-
-def _saturation_es(T, lf, c):
-    """Saturation vapour pressure, Pa: Huang's mixed-phase water fits with
-    liquid fraction lf, or the condensible's own curve (lf unused)."""
-    if c.is_water:
-        return _huang_es(jnp.maximum(T - 273.15, -100.0), lf)
-    return _rk_es(T, c)
-
-
 def _gamma_moist(T, pres, c):
     """Moist-adiabatic potential-temperature lapse rate, K/m (Wood & Bretherton, 2006)."""
     if c.is_water:
-        tc_c = jnp.maximum(T - 273.15, -100.0)
-        es_m = jnp.exp(34.4942 - 4924.99 / (tc_c + 237.1)) / (tc_c + 105.0) ** 1.57
+        es_m = huang_es_liquid_jax(jnp.maximum(T - 273.15, -100.0))
     else:
-        es_m = _rk_es(T, c)
+        es_m = rk_es_jax(T, c)
     qs_m = c.epsilon * es_m / (pres - (1.0 - c.epsilon) * es_m)
     R = (1.0 + c.L * qs_m / (c.Rd * T)) / (1.0 + c.L ** 2 * qs_m / (c.Cpd * c.Rv * T ** 2))
     return (c.g / c.Cpd) * (1.0 - R)
@@ -184,7 +159,7 @@ def _simcloud(air_pressure, temperature, q_vapor, surface_pressure, omega, is_oc
     ps = surface_pressure[jnp.newaxis, :]
 
     liquid_fraction = jnp.clip((T - n.T_min) / (n.T_max - n.T_min), 0.0, 1.0)
-    es = _saturation_es(T, liquid_fraction, c)
+    es = saturation_es_jax(T, liquid_fraction, c)
     q_sat = c.epsilon * es / jnp.maximum(p - (1.0 - c.epsilon) * es, 1.0)
     relative_humidity = jnp.clip(q / q_sat, 0.0, 1.0)
 

@@ -12,7 +12,7 @@ from ..._core.diagnostic_lists import (
     merge_diagnostic_properties,
     run_diagnostics,
 )
-from ..simcloud.component import SimCloud, huang_q_sat
+from ..._core.saturation import huang_q_sat, saturation_params
 from ..surface_layer_diagnostics.drag import ConstantDrag
 from .component import LandIce
 
@@ -134,7 +134,7 @@ class LandIceSurface(Stepper):
                              "otherwise the fluxes are the state's")
         self._ice = LandIce(maximum_snow_ice_height=10 * thickness, albedo_ice=albedo, albedo_melt=albedo,
                             implicit_surface_flux=self._implicit)
-        self._saturation_params = SimCloud().params
+        self._saturation_params = saturation_params()
         self._conductivity = get_constant('thermal_conductivity_of_solid_phase_as_ice', 'W/m/degK')
         # For the JAX path; the NumPy path looks these up at each call.
         self._jax_constants = dict(
@@ -193,7 +193,7 @@ class LandIceSurface(Stepper):
             constants = dict(gas_constant=None, heat_capacity=None,
                              latent_heat=self._latent_heat, liquid_density=None)
         else:
-            from ..simcloud.condensation_jax import huang_q_sat_and_slope_jax
+            from ..._core.saturation_jax import huang_q_sat_and_slope_jax
             columns = np.flatnonzero(m)
 
             def owned(value):

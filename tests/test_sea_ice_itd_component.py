@@ -16,8 +16,9 @@ from climt import (BucketHydrology, CodronOcean, CoupledSurface,  # noqa: E402
 from climt._components.sea_ice_itd.bins import sinh_bins  # noqa: E402
 from climt._components.sea_ice_itd.component import flux_derivative  # noqa: E402
 from climt._components.sea_ice_itd.params import SeaIceParameters  # noqa: E402
-from climt._components.simcloud.component import SimCloud, huang_q_sat  # noqa: E402
+from climt._components.simcloud.component import SimCloud  # noqa: E402
 from climt._core.initialization import default_values  # noqa: E402
+from climt._core.saturation import huang_q_sat  # noqa: E402
 from climt._core.surface_fluxes import bulk_fluxes, lowest_level_air_density  # noqa: E402
 from climt._core.unyt_backend import UnytBackend, UnytTimeDelta  # noqa: E402
 
