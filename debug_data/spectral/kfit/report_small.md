@@ -130,7 +130,24 @@ whatever table is used.
 
 ## 500-day moist RCE against RRTMG
 
-(filled in below when the run finishes)
+Same script and settings as the earlier runs: `rce_moist_cork_vs_rrtmg.py --days 500`, no O₃.
+RRTMG gives T_s = 278.31 K.
+
+| CORK table | T_s − RRTMG | OLR | tropopause | surface q |
+|---|---|---|---|---|
+| shipped (old) | +1.03 K | | | |
+| 17-band fix | +0.62 K | 243.37 | 196 hPa, 179.4 K | 1.339 g/kg |
+| **small42_fine** | **+0.50 K** | 243.25 | 196 hPa, 178.7 K | 1.271 g/kg |
+
+RRTMG has OLR 244.01, its tropopause at 157 hPa and 167.6 K, and surface q 1.261 g/kg.
+
+The small table lands where the 17-band one does, so the cheaper layout costs nothing in the
+equilibrium. The remaining +0.5 K is consistent with line-by-line being about 1 W m⁻² more opaque
+than RRTMG on this column (the earlier finding). Like the 17-band run, the diagnosed tropopause is
+lower and warmer than RRTMG's.
+
+The process exited with a segfault (code 139) after saving its final state and figures, at
+interpreter teardown. The summary is in `rce_small42_fine_500d_summary.txt`.
 
 ## Cloud optics per band layout
 
@@ -206,4 +223,5 @@ Results in `debug_data/spectral/kfit/`:
 - small_fine_tables_eval.{txt,json};
 - clouds_screen.json, clouds_screen_optimizer.json, clouds_tables{,_hr}.json, clouds_fine_tables.{txt,json};
 - axes_earth_{mls,rce}_small.{csv,log};
-- timing_*.csv, component_check.csv.
+- timing_*.csv, component_check.csv;
+- rce_small42_fine_500d_summary.txt, rce_moist_small42_fine_500d.npz.
