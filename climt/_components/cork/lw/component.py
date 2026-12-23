@@ -159,6 +159,27 @@ class CorkLongwaveRadiation(TendencyComponent):
         return props
 
     @property
+    def longwave_band_wavenumber_limits(self):
+        """(nband, 2) band edges in cm^-1 of the correlated-k table, or None
+        (Parmentier, or a table without edges)."""
+        if self._optics_mode != "correlated_k":
+            return None
+        limits = self._table.get("band_wavenumber_limits")
+        return None if limits is None else np.asarray(limits, dtype=float)
+
+    def _band_edge_diagnostics(self, xp, column_shape):
+        """The table's band edges as diagnostics, for cloud optics to check."""
+        limits = self.longwave_band_wavenumber_limits
+        if limits is None:
+            return {}
+        shape = (limits.shape[0],) + tuple(column_shape)
+        return {
+            f"longwave_band_{edge}_wavenumber": xp.broadcast_to(
+                xp.asarray(limits[:, i]).reshape((-1,) + (1,) * len(column_shape)), shape)
+            for i, edge in enumerate(("lower", "upper"))
+        }
+
+    @property
     def tendency_properties(self):
         return {
             "air_temperature": {"units": "degK s^-1"},
@@ -200,6 +221,12 @@ class CorkLongwaveRadiation(TendencyComponent):
                 "units": "degK day^-1",
             },
         }
+        if self.longwave_band_wavenumber_limits is not None:
+            for edge in ("lower", "upper"):
+                props[f"longwave_band_{edge}_wavenumber"] = {
+                    "dims": ["num_longwave_bands", "*"],
+                    "units": "cm^-1",
+                }
         if self._diagnostics_level >= 1:
             props["lw_layer_transmittance"] = {
                 "dims": ["mid_levels", "*", "num_longwave_bands"],
@@ -432,6 +459,7 @@ class CorkLongwaveRadiation(TendencyComponent):
             "longwave_optical_depth_per_band": tau_band_out,
             "longwave_transmittance_per_band": trans_band_out,
             "air_temperature_tendency_from_longwave_per_band": hr_band_out,
+            **self._band_edge_diagnostics(np, orig_shape_T[1:]),
         }
         if self._diagnostics_level > 0:
             w_sum = weights.sum(axis=1)  # (nband,)
@@ -503,6 +531,7 @@ class CorkLongwaveRadiation(TendencyComponent):
             "longwave_optical_depth_per_band": lay(tau_band),
             "longwave_transmittance_per_band": lay(trans_band),
             "air_temperature_tendency_from_longwave_per_band": lay(hr_band),
+            **self._band_edge_diagnostics(jnp, orig_shape_T[1:]),
         }
         return ({"T": tendency_out}, diagnostics)
 

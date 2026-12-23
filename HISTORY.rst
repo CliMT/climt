@@ -9,6 +9,11 @@ Unreleased
   ``SimCloud``'s fields, band averages of SOCRATES 25.11's single-scattering data (BSD
   licence, shipped with the table), with a JAX path. Built by
   ``scripts/cork_cloud_optics/build_table.py`` (``docs/user-guide/cork_clouds.qmd``).
+  ``table=`` picks the file for the radiation's longwave bands (``earth_cloud_optics``
+  for the 14-band table, ``earth_high_res_cloud_optics`` for the 17-band one);
+  ``build_table.py --longwave-table`` builds one for any k table. ``CorkLongwaveRadiation``
+  reports its band edges (``longwave_band_{lower,upper}_wavenumber``), and
+  ``CorkCloudOptics`` raises if they are not its table's.
 * **CORK band edges (SOCRATES Phase 3)** — user-visible changes:
 
   - Earth CORK LW results change: H2O is now interpolated in log-k on a

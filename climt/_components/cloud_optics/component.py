@@ -15,11 +15,32 @@ _LWP = "mass_content_of_cloud_liquid_water_in_atmosphere_layer"
 _IWP = "mass_content_of_cloud_ice_in_atmosphere_layer"
 _R_LIQ = "cloud_water_droplet_radius"
 _D_ICE = "cloud_ice_particle_size"
+_LW_LOWER = "longwave_band_lower_wavenumber"
+_LW_UPPER = "longwave_band_upper_wavenumber"
 
 
-def _load_table():
+def _load_table(table):
+    """Load a cloud optics file: a name shipped with climt, or a path to a
+    ``.npz`` or ``.nc`` written by ``scripts/cork_cloud_optics/build_table.py``."""
+    table = str(table)
+    if table.endswith(".nc"):
+        from scipy.io import netcdf_file
+
+        with netcdf_file(table, "r", mmap=False) as nc:
+            return {name: np.array(var[:]) for name, var in nc.variables.items()}
+    if table.endswith(".npz"):
+        with np.load(table) as data:
+            return {name: np.array(data[name]) for name in data.files}
     path = importlib_resources.files(
-        "climt._data.cork.cloud_optics").joinpath("earth_cloud_optics.npz")
+        "climt._data.cork.cloud_optics").joinpath(f"{table}.npz")
+    if not path.is_file():
+        shipped = sorted(
+            f.name[:-4] for f in importlib_resources.files(
+                "climt._data.cork.cloud_optics").iterdir()
+            if f.name.endswith(".npz"))
+        raise ValueError(
+            f"No cloud optics table {table!r}; the shipped ones are {shipped}, "
+            "or give a path to a .npz or .nc file.")
     with importlib_resources.as_file(path) as f:
         with np.load(f) as data:
             return {name: np.array(data[name]) for name in data.files}
@@ -56,6 +77,15 @@ class CorkCloudOptics(DiagnosticComponent):
     of the table (about 8-300 um in the shortwave, 14-300 um in the
     longwave).
 
+    The table must have the bands of the radiation's k tables:
+    ``earth_cloud_optics`` (the default) has those of ``earth_low_res_lw``
+    and ``earth_low_res_sw``, ``earth_high_res_cloud_optics`` the 17
+    longwave bands of the high-resolution Earth table. ``CorkLongwaveRadiation``
+    reports its band edges (``longwave_band_{lower,upper}_wavenumber``;
+    ``get_default_state`` fills them too), and this component raises
+    ``ValueError`` if they differ from the table's. NaN edges (no radiation
+    reported them) are not checked, nor traced ones under ``jax.jit``.
+
     CORK has no cloud overlap, so the cloud fraction f scales the in-cloud
     optical depth tau: tau f^1.5 in the shortwave (an approximation to random
     overlap), and in the longwave the optical depth whose emissivity is f
@@ -73,6 +103,9 @@ class CorkCloudOptics(DiagnosticComponent):
         _IWP: {"dims": ["mid_levels", "*"], "units": "kg m^-2"},
         _R_LIQ: {"dims": ["mid_levels", "*"], "units": "micrometer"},
         _D_ICE: {"dims": ["mid_levels", "*"], "units": "micrometer"},
+        # The radiation's band edges, which it reports (NaN: unknown).
+        _LW_LOWER: {"dims": ["num_longwave_bands", "*"], "units": "cm^-1"},
+        _LW_UPPER: {"dims": ["num_longwave_bands", "*"], "units": "cm^-1"},
     }
 
     diagnostic_properties = {
@@ -95,23 +128,30 @@ class CorkCloudOptics(DiagnosticComponent):
     }
 
     def __init__(self, shortwave=None, longwave=None, overlap="scaled",
-                 diffusivity_factor=DIFFUSIVITY_FACTOR, **kwargs):
+                 diffusivity_factor=DIFFUSIVITY_FACTOR,
+                 table="earth_cloud_optics", **kwargs):
         """
         Args:
             shortwave: (nband, 2) band edges in cm^-1. ``None`` means those of
-                the Earth CORK table; other bands than those raise
-                ``ValueError``, as the optics table has no others.
+                the table; other bands than those raise ``ValueError``, as
+                the table has no others.
             longwave: the same for the longwave.
             overlap: ``"scaled"``, the only scheme (see the class docstring).
             diffusivity_factor: D of the longwave overlap scaling. It takes
                 the same default as ``CorkLongwaveRadiation``; a non-default
                 value must be passed to both.
+            table: the cloud optics table, a shipped name
+                (``"earth_cloud_optics"`` for ``earth_low_res_lw``,
+                ``"earth_high_res_cloud_optics"`` for the 17-band
+                ``earth_high_res_lw``) or a path to a ``.npz`` or ``.nc``
+                file. It must have the bands of the radiation's k tables.
         """
         if overlap != "scaled":
             raise ValueError(
                 f"Unknown overlap {overlap!r}; the only one is 'scaled'.")
         self._diffusivity = diffusivity_factor
-        self._table = _load_table()
+        self._table = _load_table(table)
+        self._table_name = str(table)
         for region, bands in (("shortwave", shortwave),
                               ("longwave", longwave)):
             have = self._table[f"{region}_band_wavenumber_limits"]
@@ -119,12 +159,37 @@ class CorkCloudOptics(DiagnosticComponent):
                     np.shape(bands) == have.shape
                     and np.allclose(bands, have)):
                 raise ValueError(
-                    f"The cloud optics table has only the {region} band edges "
-                    f"{have.tolist()} cm^-1.")
+                    f"The cloud optics table {table!r} has only the {region} "
+                    f"band edges {have.tolist()} cm^-1; build one for these "
+                    "bands with scripts/cork_cloud_optics/build_table.py.")
         super().__init__(**kwargs)
 
+    def _check_longwave_bands(self, lower, upper):
+        """Raise if the radiation reports other longwave bands than the table's."""
+        if is_jax_array(lower):
+            import jax
+
+            if isinstance(lower, jax.core.Tracer):
+                return  # under jax.jit the values are not known here
+        lower, upper = np.asarray(lower), np.asarray(upper)
+        lower, upper = (a.reshape(a.shape[0], -1) for a in (lower, upper))
+        if not np.isfinite(lower).any():
+            return
+        have = self._table["longwave_band_wavenumber_limits"]
+        if lower.shape[0] == have.shape[0] and np.allclose(
+                lower, have[:, :1]) and np.allclose(upper, have[:, 1:]):
+            return
+        first = int(np.argmax(np.isfinite(lower).all(axis=0)))
+        radiation = np.stack([lower[:, first], upper[:, first]], axis=1)
+        raise ValueError(
+            f"The cloud optics table {self._table_name!r} has the longwave "
+            f"bands {have.tolist()} cm^-1, but the radiation reports the bands "
+            f"{radiation.tolist()} cm^-1. Pass the table built for the "
+            "radiation's k table (CorkCloudOptics(table=...)).")
+
     def array_call(self, state):
-        arrays = [state[name] for name in self.input_properties]
+        self._check_longwave_bands(state[_LW_LOWER], state[_LW_UPPER])
+        arrays = [state[name] for name in (_CF, _LWP, _IWP, _R_LIQ, _D_ICE)]
         if any(is_jax_array(array) for array in arrays):
             require_x64(*arrays)
             import jax.numpy as xp
