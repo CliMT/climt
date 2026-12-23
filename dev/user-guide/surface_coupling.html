@@ -80,7 +80,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="../site_libs/quarto-html/quarto-syntax-highlighting-40cd9bb16e81c53a65da4d2a95e5b683.css" rel="stylesheet" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-e12e321c108e25ca1167acb2da333c4d.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-e2ed4cb165f6bbf640285a7122d6d658.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -447,6 +447,12 @@ window.Quarto = {
  <span class="menu-text">Implicit surface-atmosphere coupling</span></a>
   </div>
 </li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/cork_clouds.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Clouds in CORK</span></a>
+  </div>
+</li>
       </ul>
   </li>
         <li class="sidebar-item sidebar-item-section">
@@ -687,7 +693,7 @@ H = c_p\,g\,(T_s - T_1^{s}),
 <p>“Surface, boundary layer, heating” and “boundary layer, heating, surface” are one cycle started at different calls. They differ only in how they start, and they have the same fixed point. Gray radiation changes the lowest layer by 0.02–0.03 K per step in these columns, and the two cyclic orders differ by less than that.</p>
 <p>The surface-first order differs more because it starts differently. Its surface reads the air one boundary-layer call earlier throughout. That alone gives the 5.1 K of the <span class="math inline">\(R = 0\)</span> thin skin on day 1. It lasts in the land column, whose skin warms by 0.3 K per step at first. With <span class="math inline">\(R\)</span> there is a second cause: the first surface step has no <span class="math inline">\(R\)</span> yet, so it is an <span class="math inline">\(R = 0\)</span> step, and the thin skin goes to 265.3 K instead of 257.2 K (from the script, not a test). For comparison, <span class="math inline">\(R\)</span> itself changes the thin skin by up to 12.6 K on day 1.</p>
 <p><strong>Recommended order: the boundary layer directly before the surface.</strong> Then <span class="math inline">\(T_1^{s} - \delta T_1\)</span> is the boundary layer’s own no-flux value, the first step has its <span class="math inline">\(R\)</span>, and a restart needs only the applied flux. A component that must follow the boundary layer, such as condensation of what it mixed up, may still run between the two. That is correct, and it changes the transient by about what that component changes in the lowest layer per step.</p>
-<p><strong>The model builders.</strong> No order is wrong, so no builder enforces one. <code>build_column_model</code> and <code>build_gcm</code> take a surface only through <code>RawSurface</code>, which supports only <code>fluxes="state"</code>. So they host neither the <code>"model"</code> nor the <code>"implicit"</code> mode, nor <code>CoupledSurface(air_response=True)</code>. <code>build_column_model</code> calls the surface after all the steppers, which is the recommended order when the boundary layer is the last stepper (<code>build_gcm</code> refuses steppers). <code>build_column_model</code> does compile the boundary layer and <code>SecondBEST(implicit_surface_flux=True, air_response=True)</code> as two plain <code>steppers</code>, if <code>SecondBEST</code>’s <code>diagnostics=</code> leaves out its drag law (otherwise both report the drag coefficient and the build refuses). It calls them in the order of the list. This route has no test yet. A builder that comes to host these modes with the surface first must seed <span class="math inline">\(R\)</span> and the increments, and must save them in its restarts.</p>
+<p><strong>The model builders.</strong> No order is wrong, so no builder enforces one. <code>build_column_model</code> and <code>build_gcm</code> take a surface only through <code>SurfaceCoupler</code>, which supports <code>fluxes="state"</code>, <code>"bulk"</code> and <code>"model"</code> (on any number of masked surfaces). So they do not host the <code>"implicit"</code> mode, nor <code>CoupledSurface(air_response=True)</code>, and so no <code>"model"</code> surface that uses the air’s response. <code>build_column_model</code> calls the surface after all the steppers, which is the recommended order when the boundary layer is the last stepper (<code>build_gcm</code> refuses steppers). <code>build_column_model</code> does compile the boundary layer and <code>SecondBEST(implicit_surface_flux=True, air_response=True)</code> as two plain <code>steppers</code>, if <code>SecondBEST</code>’s <code>diagnostics=</code> leaves out its drag law (otherwise both report the drag coefficient and the build refuses). It calls them in the order of the list. This route has no test yet. A builder that comes to host these modes with the surface first must seed <span class="math inline">\(R\)</span> and the increments, and must save them in its restarts.</p>
 </section>
 <section id="limits-and-checks" class="level2">
 <h2 class="anchored" data-anchor-id="limits-and-checks">8. Limits and checks</h2>
@@ -812,7 +818,8 @@ H = c_p\,g\,(T_s - T_1^{s}),
 <section id="limits" class="level3">
 <h3 class="anchored" data-anchor-id="limits">Limits</h3>
 <ul>
-<li>These modes are not hosted by the <code>surface=</code> of <code>build_column_model</code> or <code>build_gcm</code>, whose <code>RawSurface</code> supports only <code>fluxes="state"</code> (section 7). <code>climt.io</code> restarts of them are not supported yet; the column restart test pickles the state instead.</li>
+<li>These modes are not hosted by the <code>surface=</code> of <code>build_column_model</code> or <code>build_gcm</code>, whose <code>SurfaceCoupler</code> does not take <code>fluxes="implicit"</code> or <code>air_response=True</code> (section 7). <code>climt.io</code> restarts of these modes are not supported yet; the column restart test pickles the state instead.</li>
+<li>The emitted longwave stays at the skin temperature of the last radiation call. Over thick ice or snow in calm air that is unstable; see <a href="../user-guide/sea_land_ice.html#what-is-implicit-at-the-skin-and-calm-air">what is implicit at the skin</a>.</li>
 <li>A bone-dry <code>SecondBEST</code> soil still evaporates about 10⁻²² kg kg⁻¹, because of its existing wetness clamp at 10⁻³.</li>
 <li><code>SeaIce</code> in <code>CoupledSurface</code> on a default state fails, because <code>height_on_ice_interface_levels</code> is 1-D in the registry and <code>SeaIce</code> declares it on the horizontal dimensions; build the state with the field on the horizontal dimensions.</li>
 </ul>
@@ -1614,141 +1621,145 @@ H = c_p\,g\,(T_s - T_1^{s}),
 <span id="cb3-337"><a href="#cb3-337" aria-hidden="true" tabindex="-1"></a>it changes the transient by about what that component changes in the lowest layer per step.</span>
 <span id="cb3-338"><a href="#cb3-338" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb3-339"><a href="#cb3-339" aria-hidden="true" tabindex="-1"></a>**The model builders.** No order is wrong, so no builder enforces one. <span class="in">`build_column_model`</span></span>
-<span id="cb3-340"><a href="#cb3-340" aria-hidden="true" tabindex="-1"></a>and <span class="in">`build_gcm`</span> take a surface only through <span class="in">`RawSurface`</span>, which supports only</span>
-<span id="cb3-341"><a href="#cb3-341" aria-hidden="true" tabindex="-1"></a><span class="in">`fluxes="state"`</span>. So they host neither the <span class="in">`"model"`</span> nor the <span class="in">`"implicit"`</span> mode, nor</span>
-<span id="cb3-342"><a href="#cb3-342" aria-hidden="true" tabindex="-1"></a><span class="in">`CoupledSurface(air_response=True)`</span>. <span class="in">`build_column_model`</span> calls the surface after all the</span>
-<span id="cb3-343"><a href="#cb3-343" aria-hidden="true" tabindex="-1"></a>steppers, which is the recommended order when the boundary layer is the last stepper</span>
-<span id="cb3-344"><a href="#cb3-344" aria-hidden="true" tabindex="-1"></a>(<span class="in">`build_gcm`</span> refuses steppers). <span class="in">`build_column_model`</span> does</span>
-<span id="cb3-345"><a href="#cb3-345" aria-hidden="true" tabindex="-1"></a>compile the boundary layer and <span class="in">`SecondBEST(implicit_surface_flux=True, air_response=True)`</span> as</span>
-<span id="cb3-346"><a href="#cb3-346" aria-hidden="true" tabindex="-1"></a>two plain <span class="in">`steppers`</span>, if <span class="in">`SecondBEST`</span>'s <span class="in">`diagnostics=`</span> leaves out its drag law (otherwise both</span>
-<span id="cb3-347"><a href="#cb3-347" aria-hidden="true" tabindex="-1"></a>report the drag coefficient and the build refuses). It calls them in the order of the list.</span>
-<span id="cb3-348"><a href="#cb3-348" aria-hidden="true" tabindex="-1"></a>This route has no test yet. A builder that comes to host these modes with the surface first</span>
-<span id="cb3-349"><a href="#cb3-349" aria-hidden="true" tabindex="-1"></a>must seed $R$ and the increments, and must save them in its restarts.</span>
-<span id="cb3-350"><a href="#cb3-350" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-351"><a href="#cb3-351" aria-hidden="true" tabindex="-1"></a><span class="fu">## 8. Limits and checks</span></span>
-<span id="cb3-352"><a href="#cb3-352" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-353"><a href="#cb3-353" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**$R = 0$ is today's coupling.** With $R = 0$ the formulas reduce to a surface implicit</span>
-<span id="cb3-354"><a href="#cb3-354" aria-hidden="true" tabindex="-1"></a>  in its own skin with the air held fixed. That is what every existing configuration does,</span>
-<span id="cb3-355"><a href="#cb3-355" aria-hidden="true" tabindex="-1"></a>  so the new behaviour is opt-in, and a test checks the reduction bit for bit. $R = 0$ is</span>
-<span id="cb3-356"><a href="#cb3-356" aria-hidden="true" tabindex="-1"></a>  also what <span class="in">`CoupledSurface.prime`</span> uses when the state has no $R$. A call of</span>
-<span id="cb3-357"><a href="#cb3-357" aria-hidden="true" tabindex="-1"></a>  <span class="in">`CoupledSurface`</span> with <span class="in">`air_response=True`</span> on a state with no $R$ raises a <span class="in">`ValueError`</span></span>
-<span id="cb3-358"><a href="#cb3-358" aria-hidden="true" tabindex="-1"></a>  naming the field, and so does a state that has $R$ but lacks one of the two increments.</span>
-<span id="cb3-359"><a href="#cb3-359" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**Tests that could fail**, in <span class="in">`tests/test_implicit_coupling_column.py`</span> (see "Measured"</span>
-<span id="cb3-360"><a href="#cb3-360" aria-hidden="true" tabindex="-1"></a>  below): three stationary columns run to their fixed points with and without $R$ must give</span>
-<span id="cb3-361"><a href="#cb3-361" aria-hidden="true" tabindex="-1"></a>  the same skin temperature and fluxes, to 10⁻⁴ K and 10⁻³ W m⁻² once the distance each run</span>
-<span id="cb3-362"><a href="#cb3-362" aria-hidden="true" tabindex="-1"></a>  still has to go (bounded from its measured rate of convergence) is added: sea ice at</span>
-<span id="cb3-363"><a href="#cb3-363" aria-hidden="true" tabindex="-1"></a>  saturation humidity, sea ice with <span class="in">`surface_humidity="evaporation_efficiency"`</span> and</span>
-<span id="cb3-364"><a href="#cb3-364" aria-hidden="true" tabindex="-1"></a>  $\beta = 0.4$, and <span class="in">`SecondBEST`</span> over a soil that limits evaporation ($\beta \approx 0.25$).</span>
-<span id="cb3-365"><a href="#cb3-365" aria-hidden="true" tabindex="-1"></a>  The sea-ice column is run in both cyclic orders of the calls. The land column is run in</span>
-<span id="cb3-366"><a href="#cb3-366" aria-hidden="true" tabindex="-1"></a>  three orders, and with the boundary layer called twice per step. In each, $R$ and $R = 0$</span>
-<span id="cb3-367"><a href="#cb3-367" aria-hidden="true" tabindex="-1"></a>  must agree, and the move of the fixed point between the two cyclic orders must be the same</span>
-<span id="cb3-368"><a href="#cb3-368" aria-hidden="true" tabindex="-1"></a>  with $R$ as with $R = 0$. Each boundary-layer call, in each of the three orders, must change</span>
-<span id="cb3-369"><a href="#cb3-369" aria-hidden="true" tabindex="-1"></a>  the air by exactly the flux the surface reported, with that order's lag. A column must close</span>
-<span id="cb3-370"><a href="#cb3-370" aria-hidden="true" tabindex="-1"></a>  energy and water to round-off over many steps, and a thin ice skin with a one-hour step, a</span>
-<span id="cb3-371"><a href="#cb3-371" aria-hidden="true" tabindex="-1"></a>  20 m lowest layer and a strong wind must stay bounded.</span>
-<span id="cb3-372"><a href="#cb3-372" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-373"><a href="#cb3-373" aria-hidden="true" tabindex="-1"></a><span class="fu">## Prior work</span></span>
-<span id="cb3-374"><a href="#cb3-374" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-375"><a href="#cb3-375" aria-hidden="true" tabindex="-1"></a>This is the coupling proposed by Polcher et al. (1998, *Global and Planetary Change* 19,</span>
-<span id="cb3-376"><a href="#cb3-376" aria-hidden="true" tabindex="-1"></a>261–276) and developed for tiled surfaces by Best et al. (2004, *J. Hydrometeorol.* 5,</span>
-<span id="cb3-377"><a href="#cb3-377" aria-hidden="true" tabindex="-1"></a>1271–1278). There the boundary layer's implicit solve is split: a downward sweep produces</span>
-<span id="cb3-378"><a href="#cb3-378" aria-hidden="true" tabindex="-1"></a>coefficients describing the lowest layer's response to a surface flux, the surface scheme</span>
-<span id="cb3-379"><a href="#cb3-379" aria-hidden="true" tabindex="-1"></a>computes the fluxes with them, and an upward sweep completes the air. climt's components</span>
-<span id="cb3-380"><a href="#cb3-380" aria-hidden="true" tabindex="-1"></a>run one after the other, so the boundary layer cannot be split around the surface. What is</span>
-<span id="cb3-381"><a href="#cb3-381" aria-hidden="true" tabindex="-1"></a>climt's own is the reduction of the downward sweep to the single number $R$, reported by</span>
-<span id="cb3-382"><a href="#cb3-382" aria-hidden="true" tabindex="-1"></a>the boundary layer and used at the surface's next step, and the reading of that number as</span>
-<span id="cb3-383"><a href="#cb3-383" aria-hidden="true" tabindex="-1"></a>a resistance in series. (Equation numbers of the two papers are not cited here because</span>
-<span id="cb3-384"><a href="#cb3-384" aria-hidden="true" tabindex="-1"></a>they have not been checked against the papers.)</span>
-<span id="cb3-385"><a href="#cb3-385" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-386"><a href="#cb3-386" aria-hidden="true" tabindex="-1"></a><span class="fu">## Using it</span></span>
-<span id="cb3-387"><a href="#cb3-387" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-388"><a href="#cb3-388" aria-hidden="true" tabindex="-1"></a><span class="fu">### Keywords</span></span>
-<span id="cb3-389"><a href="#cb3-389" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-390"><a href="#cb3-390" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Where <span class="pp">|</span> Keyword <span class="pp">|</span> Meaning <span class="pp">|</span></span>
-<span id="cb3-391"><a href="#cb3-391" aria-hidden="true" tabindex="-1"></a><span class="pp">|---|---|---|</span></span>
-<span id="cb3-392"><a href="#cb3-392" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`SimpleBoundaryLayer`</span>, <span class="in">`StableBoundaryLayer`</span> <span class="pp">|</span> <span class="in">`surface_fluxes="external"`</span>, <span class="in">`report_air_response=True`</span> <span class="pp">|</span> Take the flux in the state as a prescribed flux and report <span class="in">`air_response_resistance_to_surface_flux`</span> ($R$, m² s kg⁻¹, registry default 0) and the two increments of the flux they applied, <span class="in">`air_temperature_response_to_surface_flux`</span> ($R H/c_p$, K) and <span class="in">`specific_humidity_response_to_surface_flux`</span> ($R E$, kg kg⁻¹), both with registry default 0 (neutral). <span class="in">`report_air_response=True`</span> with any other <span class="in">`surface_fluxes`</span> raises <span class="in">`ValueError`</span>. $R = \gamma g\Delta t/\Delta p_0$, with $\gamma$ from one extra call of the diffusion solve. <span class="pp">|</span></span>
-<span id="cb3-393"><a href="#cb3-393" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`SecondBEST`</span> <span class="pp">|</span> <span class="in">`implicit_surface_flux=True, air_response=True`</span> <span class="pp">|</span> The land model computes its fluxes itself, with $R$ in series and $T_1^{*}$, $q_1^{*}$ for the air; $\beta$ from the potential evaporation against the state's $q_1$ (section 6). <span class="in">`air_response=True`</span> makes $R$ and the two increments inputs, and needs <span class="in">`implicit_surface_flux=True`</span>. <span class="pp">|</span></span>
-<span id="cb3-394"><a href="#cb3-394" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`LandIceSurface`</span> <span class="pp">|</span> <span class="in">`implicit_fluxes=True, air_response=True`</span> <span class="pp">|</span> The same for the ice sheet. <span class="pp">|</span></span>
-<span id="cb3-395"><a href="#cb3-395" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`CoupledSurface`</span> <span class="pp">|</span> <span class="in">`air_response=True`</span> <span class="pp">|</span> The bulk fluxes of surfaces it computes (<span class="in">`fluxes="bulk"`</span> or <span class="in">`"implicit"`</span>) include $R$ and use $T_1^{*}$, $q_1^{*}$, all read from the state. It refuses a <span class="in">`fluxes="model"`</span> surface that cannot take $R$ (<span class="in">`BucketHydrology`</span> computes its own flux without it). <span class="pp">|</span></span>
-<span id="cb3-396"><a href="#cb3-396" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`Surface(model, area_type, fluxes="implicit")`</span> <span class="pp">|</span> <span class="pp">|</span> For <span class="in">`SeaIce`</span>, <span class="in">`LandIce`</span> and <span class="in">`ThicknessDistributionSeaIce`</span> built with <span class="in">`implicit_surface_flux=True`</span>. <span class="in">`CoupledSurface`</span> computes the flux and its slopes with $R$, gives them to the model and returns the given flux plus the model's correction. Refused with <span class="in">`interval`</span>, because the correction is the slope times one step's skin change. With <span class="in">`surface_humidity="evaporation_efficiency"`</span> the state's $\beta$ is in series with $R$: the given latent flux is $\beta g (q_\mathrm{sat} - q_1^{*})/(1 + \beta g R)$ and its slope $L_v \beta g\,(dq_\mathrm{sat}/dT)/(1 + \beta g R)$ (section 6); with $R = 0$ the flux is that of the mixed humidity and its slope $L_v g \beta\, dq_\mathrm{sat}/dT$. These surfaces, which report the two flux corrections, are accepted in no other mode. <span class="pp">|</span></span>
-<span id="cb3-397"><a href="#cb3-397" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-398"><a href="#cb3-398" aria-hidden="true" tabindex="-1"></a>The bulk functions <span class="in">`bulk_fluxes`</span> and <span class="in">`bulk_flux_derivatives`</span> in <span class="in">`climt/_core/surface_fluxes.py`</span></span>
-<span id="cb3-399"><a href="#cb3-399" aria-hidden="true" tabindex="-1"></a>take <span class="in">`air_response=0.0`</span>. With $g = \rho C_h U$ they give</span>
-<span id="cb3-400"><a href="#cb3-400" aria-hidden="true" tabindex="-1"></a>$H = c_p\,g\,\Delta T/(1 + gR)$ and $E = \beta g\,\Delta q/(1 + \beta g R)$.</span>
-<span id="cb3-401"><a href="#cb3-401" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-402"><a href="#cb3-402" aria-hidden="true" tabindex="-1"></a><span class="in">`SecondBEST`</span> and <span class="in">`LandIceSurface`</span> compute their own flux and take $R$ and the two increments</span>
-<span id="cb3-403"><a href="#cb3-403" aria-hidden="true" tabindex="-1"></a>with <span class="in">`air_response=True`</span>. The corrections the given-flux surfaces report,</span>
-<span id="cb3-404"><a href="#cb3-404" aria-hidden="true" tabindex="-1"></a><span class="in">`surface_upward_sensible_heat_flux_correction`</span> and <span class="in">`surface_upward_latent_heat_flux_correction`</span></span>
-<span id="cb3-405"><a href="#cb3-405" aria-hidden="true" tabindex="-1"></a>(W m⁻², applied minus given, upward positive), are read only by <span class="in">`CoupledSurface`</span>, which adds</span>
-<span id="cb3-406"><a href="#cb3-406" aria-hidden="true" tabindex="-1"></a>them to the flux it gave; no atmosphere component reads them.</span>
-<span id="cb3-407"><a href="#cb3-407" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-408"><a href="#cb3-408" aria-hidden="true" tabindex="-1"></a><span class="fu">### A column</span></span>
-<span id="cb3-409"><a href="#cb3-409" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-410"><a href="#cb3-410" aria-hidden="true" tabindex="-1"></a><span class="in">``` python</span></span>
-<span id="cb3-411"><a href="#cb3-411" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> climt <span class="im">import</span> (CoupledSurface, SecondBEST, StableBoundaryLayer, Surface)</span>
-<span id="cb3-412"><a href="#cb3-412" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-413"><a href="#cb3-413" aria-hidden="true" tabindex="-1"></a>boundary_layer <span class="op">=</span> StableBoundaryLayer(surface_fluxes<span class="op">=</span><span class="st">"external"</span>, report_air_response<span class="op">=</span><span class="va">True</span>)</span>
-<span id="cb3-414"><a href="#cb3-414" aria-hidden="true" tabindex="-1"></a>land <span class="op">=</span> SecondBEST(implicit_surface_flux<span class="op">=</span><span class="va">True</span>, air_response<span class="op">=</span><span class="va">True</span>)</span>
-<span id="cb3-415"><a href="#cb3-415" aria-hidden="true" tabindex="-1"></a>surface <span class="op">=</span> CoupledSurface([Surface(land, <span class="st">"land"</span>, fluxes<span class="op">=</span><span class="st">"model"</span>)])   <span class="co"># SecondBEST reads R itself</span></span>
-<span id="cb3-416"><a href="#cb3-416" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-417"><a href="#cb3-417" aria-hidden="true" tabindex="-1"></a><span class="co"># each step:  boundary layer -&gt; surface</span></span>
-<span id="cb3-418"><a href="#cb3-418" aria-hidden="true" tabindex="-1"></a>diagnostics, state <span class="op">=</span> boundary_layer(state, timestep)</span>
-<span id="cb3-419"><a href="#cb3-419" aria-hidden="true" tabindex="-1"></a>state.update(diagnostics)</span>
-<span id="cb3-420"><a href="#cb3-420" aria-hidden="true" tabindex="-1"></a>state.update(surface(state))</span>
-<span id="cb3-421"><a href="#cb3-421" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
-<span id="cb3-422"><a href="#cb3-422" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-423"><a href="#cb3-423" aria-hidden="true" tabindex="-1"></a>For a surface that is given its flux, such as sea ice, <span class="in">`CoupledSurface`</span> builds the flux and</span>
-<span id="cb3-424"><a href="#cb3-424" aria-hidden="true" tabindex="-1"></a>needs $R$ itself:</span>
-<span id="cb3-425"><a href="#cb3-425" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-426"><a href="#cb3-426" aria-hidden="true" tabindex="-1"></a><span class="in">``` python</span></span>
-<span id="cb3-427"><a href="#cb3-427" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> climt <span class="im">import</span> SeaIce</span>
-<span id="cb3-428"><a href="#cb3-428" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-429"><a href="#cb3-429" aria-hidden="true" tabindex="-1"></a>ice <span class="op">=</span> SeaIce(implicit_surface_flux<span class="op">=</span><span class="va">True</span>)</span>
-<span id="cb3-430"><a href="#cb3-430" aria-hidden="true" tabindex="-1"></a>surface <span class="op">=</span> CoupledSurface([Surface(ice, <span class="st">"sea_ice"</span>, fluxes<span class="op">=</span><span class="st">"implicit"</span>)], air_response<span class="op">=</span><span class="va">True</span>)</span>
-<span id="cb3-431"><a href="#cb3-431" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
-<span id="cb3-432"><a href="#cb3-432" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-433"><a href="#cb3-433" aria-hidden="true" tabindex="-1"></a><span class="in">`tests/test_implicit_coupling_column.py`</span> has runnable columns for sea ice and for land, on a</span>
-<span id="cb3-434"><a href="#cb3-434" aria-hidden="true" tabindex="-1"></a>1 × 1 grid, with the order of a step and the budgets they close. Use the <span class="in">`climt-dev`</span></span>
-<span id="cb3-435"><a href="#cb3-435" aria-hidden="true" tabindex="-1"></a>environment.</span>
-<span id="cb3-436"><a href="#cb3-436" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-437"><a href="#cb3-437" aria-hidden="true" tabindex="-1"></a><span class="fu">### Measured</span></span>
-<span id="cb3-438"><a href="#cb3-438" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-439"><a href="#cb3-439" aria-hidden="true" tabindex="-1"></a>The dry TRAPPIST-1e column of THAI Ben1 (<span class="in">`scripts/experiments/implicit_coupling_trappist_column.py`</span>):</span>
-<span id="cb3-440"><a href="#cb3-440" aria-hidden="true" tabindex="-1"></a>1 bar N₂, 400 ppm CO₂, dry land, wind 5 m s⁻¹, Δt = 1 h, 1000 days, the last 50 days averaged.</span>
-<span id="cb3-441"><a href="#cb3-441" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-442"><a href="#cb3-442" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Run <span class="pp">|</span> $T_s$ (K) <span class="pp">|</span> Sensible flux (W m⁻²) <span class="pp">|</span> Top-of-atmosphere net (W m⁻²) <span class="pp">|</span></span>
-<span id="cb3-443"><a href="#cb3-443" aria-hidden="true" tabindex="-1"></a><span class="pp">|---|---|---|---|</span></span>
-<span id="cb3-444"><a href="#cb3-444" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> with $R$ <span class="pp">|</span> 277.7752 <span class="pp">|</span> 8.1999 <span class="pp">|</span> +0.0010 <span class="pp">|</span></span>
-<span id="cb3-445"><a href="#cb3-445" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> with $R = 0$ <span class="pp">|</span> 277.7752 <span class="pp">|</span> 8.1999 <span class="pp">|</span> +0.0010 <span class="pp">|</span></span>
-<span id="cb3-446"><a href="#cb3-446" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> old boundary-layer "bulk" flux, for reference <span class="pp">|</span> 282.266 <span class="pp">|</span> 19.41 <span class="pp">|</span> +3.3 <span class="pp">|</span></span>
-<span id="cb3-447"><a href="#cb3-447" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-448"><a href="#cb3-448" aria-hidden="true" tabindex="-1"></a>The two surface-owned runs agree to 2×10⁻⁹ K and 10⁻⁸ W m⁻², as they must: the fixed point</span>
-<span id="cb3-449"><a href="#cb3-449" aria-hidden="true" tabindex="-1"></a>does not depend on $R$ (section 6). Their 50-day mean $T_s$ at days 800, 900, 950 and 1000</span>
-<span id="cb3-450"><a href="#cb3-450" aria-hidden="true" tabindex="-1"></a>is 277.742, 277.773, 277.775, 277.775 K in both, so both are at their fixed point. In this</span>
-<span id="cb3-451"><a href="#cb3-451" aria-hidden="true" tabindex="-1"></a>dry column $R$ is about 18 m² s kg⁻¹ ($g R \approx 0.3$), and the daily means of the two runs differ</span>
-<span id="cb3-452"><a href="#cb3-452" aria-hidden="true" tabindex="-1"></a>by less than 0.01 K on the first four days and by less than 10⁻³ K afterwards, except for three</span>
-<span id="cb3-453"><a href="#cb3-453" aria-hidden="true" tabindex="-1"></a>bursts of up to 0.006 K (days 205–207, 383–385, 625–627) where the dry convective adjustment</span>
-<span id="cb3-454"><a href="#cb3-454" aria-hidden="true" tabindex="-1"></a>switches on or off. $R$ changes the way to the fixed point, here by little. The old "bulk" run has the air and the soil apply</span>
-<span id="cb3-455"><a href="#cb3-455" aria-hidden="true" tabindex="-1"></a>two different fluxes, so it does not conserve energy at the interface and is not at balance.</span>
-<span id="cb3-456"><a href="#cb3-456" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-457"><a href="#cb3-457" aria-hidden="true" tabindex="-1"></a>For a thin skin, a 1 cm ice column in 20 m s⁻¹ wind with a 20 m lowest layer and Δt = 1 h</span>
-<span id="cb3-458"><a href="#cb3-458" aria-hidden="true" tabindex="-1"></a>(10 days, from a 255 K skin), the skin stays between 224.5 and 257.2 K with $R$ and between</span>
-<span id="cb3-459"><a href="#cb3-459" aria-hidden="true" tabindex="-1"></a>224.5 and 269.8 K with $R = 0$; the explicit skin goes non-finite. The implicit skin keeps</span>
-<span id="cb3-460"><a href="#cb3-460" aria-hidden="true" tabindex="-1"></a>both bounded. The difference is in the first hours: with $R = 0$ the skin jumps to 269.8 K</span>
-<span id="cb3-461"><a href="#cb3-461" aria-hidden="true" tabindex="-1"></a>in the first step, falls to 239.3 K at hour 3 and rises again to 244.9 K, while with $R$ it</span>
-<span id="cb3-462"><a href="#cb3-462" aria-hidden="true" tabindex="-1"></a>reaches 257.2 K and then cools steadily. The two runs differ by up to 12.6 K in the first</span>
-<span id="cb3-463"><a href="#cb3-463" aria-hidden="true" tabindex="-1"></a>6 hours, 1.1 K in the rest of the first day, 0.33 K on the second day and 0.20 K after.</span>
-<span id="cb3-464"><a href="#cb3-464" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-465"><a href="#cb3-465" aria-hidden="true" tabindex="-1"></a><span class="fu">### Limits</span></span>
-<span id="cb3-466"><a href="#cb3-466" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-467"><a href="#cb3-467" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>These modes are not hosted by the <span class="in">`surface=`</span> of <span class="in">`build_column_model`</span> or <span class="in">`build_gcm`</span>, whose</span>
-<span id="cb3-468"><a href="#cb3-468" aria-hidden="true" tabindex="-1"></a>  <span class="in">`RawSurface`</span> supports only <span class="in">`fluxes="state"`</span> (section 7). <span class="in">`climt.io`</span> restarts of them are</span>
-<span id="cb3-469"><a href="#cb3-469" aria-hidden="true" tabindex="-1"></a>  not supported yet; the column restart test pickles the state instead.</span>
-<span id="cb3-470"><a href="#cb3-470" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>A bone-dry <span class="in">`SecondBEST`</span> soil still evaporates about 10⁻²² kg kg⁻¹, because of its existing</span>
-<span id="cb3-471"><a href="#cb3-471" aria-hidden="true" tabindex="-1"></a>  wetness clamp at 10⁻³.</span>
-<span id="cb3-472"><a href="#cb3-472" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`SeaIce`</span> in <span class="in">`CoupledSurface`</span> on a default state fails, because</span>
-<span id="cb3-473"><a href="#cb3-473" aria-hidden="true" tabindex="-1"></a>  <span class="in">`height_on_ice_interface_levels`</span> is 1-D in the registry and <span class="in">`SeaIce`</span> declares it on the</span>
-<span id="cb3-474"><a href="#cb3-474" aria-hidden="true" tabindex="-1"></a>  horizontal dimensions; build the state with the field on the horizontal dimensions.</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
+<span id="cb3-340"><a href="#cb3-340" aria-hidden="true" tabindex="-1"></a>and <span class="in">`build_gcm`</span> take a surface only through <span class="in">`SurfaceCoupler`</span>, which supports</span>
+<span id="cb3-341"><a href="#cb3-341" aria-hidden="true" tabindex="-1"></a><span class="in">`fluxes="state"`</span>, <span class="in">`"bulk"`</span> and <span class="in">`"model"`</span> (on any number of masked surfaces). So they do not host</span>
+<span id="cb3-342"><a href="#cb3-342" aria-hidden="true" tabindex="-1"></a>the <span class="in">`"implicit"`</span> mode, nor <span class="in">`CoupledSurface(air_response=True)`</span>, and so no <span class="in">`"model"`</span> surface that</span>
+<span id="cb3-343"><a href="#cb3-343" aria-hidden="true" tabindex="-1"></a>uses the air's response. <span class="in">`build_column_model`</span> calls the surface after all the</span>
+<span id="cb3-344"><a href="#cb3-344" aria-hidden="true" tabindex="-1"></a>steppers, which is the recommended order when the boundary layer is the last stepper</span>
+<span id="cb3-345"><a href="#cb3-345" aria-hidden="true" tabindex="-1"></a>(<span class="in">`build_gcm`</span> refuses steppers). <span class="in">`build_column_model`</span> does</span>
+<span id="cb3-346"><a href="#cb3-346" aria-hidden="true" tabindex="-1"></a>compile the boundary layer and <span class="in">`SecondBEST(implicit_surface_flux=True, air_response=True)`</span> as</span>
+<span id="cb3-347"><a href="#cb3-347" aria-hidden="true" tabindex="-1"></a>two plain <span class="in">`steppers`</span>, if <span class="in">`SecondBEST`</span>'s <span class="in">`diagnostics=`</span> leaves out its drag law (otherwise both</span>
+<span id="cb3-348"><a href="#cb3-348" aria-hidden="true" tabindex="-1"></a>report the drag coefficient and the build refuses). It calls them in the order of the list.</span>
+<span id="cb3-349"><a href="#cb3-349" aria-hidden="true" tabindex="-1"></a>This route has no test yet. A builder that comes to host these modes with the surface first</span>
+<span id="cb3-350"><a href="#cb3-350" aria-hidden="true" tabindex="-1"></a>must seed $R$ and the increments, and must save them in its restarts.</span>
+<span id="cb3-351"><a href="#cb3-351" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-352"><a href="#cb3-352" aria-hidden="true" tabindex="-1"></a><span class="fu">## 8. Limits and checks</span></span>
+<span id="cb3-353"><a href="#cb3-353" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-354"><a href="#cb3-354" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**$R = 0$ is today's coupling.** With $R = 0$ the formulas reduce to a surface implicit</span>
+<span id="cb3-355"><a href="#cb3-355" aria-hidden="true" tabindex="-1"></a>  in its own skin with the air held fixed. That is what every existing configuration does,</span>
+<span id="cb3-356"><a href="#cb3-356" aria-hidden="true" tabindex="-1"></a>  so the new behaviour is opt-in, and a test checks the reduction bit for bit. $R = 0$ is</span>
+<span id="cb3-357"><a href="#cb3-357" aria-hidden="true" tabindex="-1"></a>  also what <span class="in">`CoupledSurface.prime`</span> uses when the state has no $R$. A call of</span>
+<span id="cb3-358"><a href="#cb3-358" aria-hidden="true" tabindex="-1"></a>  <span class="in">`CoupledSurface`</span> with <span class="in">`air_response=True`</span> on a state with no $R$ raises a <span class="in">`ValueError`</span></span>
+<span id="cb3-359"><a href="#cb3-359" aria-hidden="true" tabindex="-1"></a>  naming the field, and so does a state that has $R$ but lacks one of the two increments.</span>
+<span id="cb3-360"><a href="#cb3-360" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**Tests that could fail**, in <span class="in">`tests/test_implicit_coupling_column.py`</span> (see "Measured"</span>
+<span id="cb3-361"><a href="#cb3-361" aria-hidden="true" tabindex="-1"></a>  below): three stationary columns run to their fixed points with and without $R$ must give</span>
+<span id="cb3-362"><a href="#cb3-362" aria-hidden="true" tabindex="-1"></a>  the same skin temperature and fluxes, to 10⁻⁴ K and 10⁻³ W m⁻² once the distance each run</span>
+<span id="cb3-363"><a href="#cb3-363" aria-hidden="true" tabindex="-1"></a>  still has to go (bounded from its measured rate of convergence) is added: sea ice at</span>
+<span id="cb3-364"><a href="#cb3-364" aria-hidden="true" tabindex="-1"></a>  saturation humidity, sea ice with <span class="in">`surface_humidity="evaporation_efficiency"`</span> and</span>
+<span id="cb3-365"><a href="#cb3-365" aria-hidden="true" tabindex="-1"></a>  $\beta = 0.4$, and <span class="in">`SecondBEST`</span> over a soil that limits evaporation ($\beta \approx 0.25$).</span>
+<span id="cb3-366"><a href="#cb3-366" aria-hidden="true" tabindex="-1"></a>  The sea-ice column is run in both cyclic orders of the calls. The land column is run in</span>
+<span id="cb3-367"><a href="#cb3-367" aria-hidden="true" tabindex="-1"></a>  three orders, and with the boundary layer called twice per step. In each, $R$ and $R = 0$</span>
+<span id="cb3-368"><a href="#cb3-368" aria-hidden="true" tabindex="-1"></a>  must agree, and the move of the fixed point between the two cyclic orders must be the same</span>
+<span id="cb3-369"><a href="#cb3-369" aria-hidden="true" tabindex="-1"></a>  with $R$ as with $R = 0$. Each boundary-layer call, in each of the three orders, must change</span>
+<span id="cb3-370"><a href="#cb3-370" aria-hidden="true" tabindex="-1"></a>  the air by exactly the flux the surface reported, with that order's lag. A column must close</span>
+<span id="cb3-371"><a href="#cb3-371" aria-hidden="true" tabindex="-1"></a>  energy and water to round-off over many steps, and a thin ice skin with a one-hour step, a</span>
+<span id="cb3-372"><a href="#cb3-372" aria-hidden="true" tabindex="-1"></a>  20 m lowest layer and a strong wind must stay bounded.</span>
+<span id="cb3-373"><a href="#cb3-373" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-374"><a href="#cb3-374" aria-hidden="true" tabindex="-1"></a><span class="fu">## Prior work</span></span>
+<span id="cb3-375"><a href="#cb3-375" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-376"><a href="#cb3-376" aria-hidden="true" tabindex="-1"></a>This is the coupling proposed by Polcher et al. (1998, *Global and Planetary Change* 19,</span>
+<span id="cb3-377"><a href="#cb3-377" aria-hidden="true" tabindex="-1"></a>261–276) and developed for tiled surfaces by Best et al. (2004, *J. Hydrometeorol.* 5,</span>
+<span id="cb3-378"><a href="#cb3-378" aria-hidden="true" tabindex="-1"></a>1271–1278). There the boundary layer's implicit solve is split: a downward sweep produces</span>
+<span id="cb3-379"><a href="#cb3-379" aria-hidden="true" tabindex="-1"></a>coefficients describing the lowest layer's response to a surface flux, the surface scheme</span>
+<span id="cb3-380"><a href="#cb3-380" aria-hidden="true" tabindex="-1"></a>computes the fluxes with them, and an upward sweep completes the air. climt's components</span>
+<span id="cb3-381"><a href="#cb3-381" aria-hidden="true" tabindex="-1"></a>run one after the other, so the boundary layer cannot be split around the surface. What is</span>
+<span id="cb3-382"><a href="#cb3-382" aria-hidden="true" tabindex="-1"></a>climt's own is the reduction of the downward sweep to the single number $R$, reported by</span>
+<span id="cb3-383"><a href="#cb3-383" aria-hidden="true" tabindex="-1"></a>the boundary layer and used at the surface's next step, and the reading of that number as</span>
+<span id="cb3-384"><a href="#cb3-384" aria-hidden="true" tabindex="-1"></a>a resistance in series. (Equation numbers of the two papers are not cited here because</span>
+<span id="cb3-385"><a href="#cb3-385" aria-hidden="true" tabindex="-1"></a>they have not been checked against the papers.)</span>
+<span id="cb3-386"><a href="#cb3-386" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-387"><a href="#cb3-387" aria-hidden="true" tabindex="-1"></a><span class="fu">## Using it</span></span>
+<span id="cb3-388"><a href="#cb3-388" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-389"><a href="#cb3-389" aria-hidden="true" tabindex="-1"></a><span class="fu">### Keywords</span></span>
+<span id="cb3-390"><a href="#cb3-390" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-391"><a href="#cb3-391" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Where <span class="pp">|</span> Keyword <span class="pp">|</span> Meaning <span class="pp">|</span></span>
+<span id="cb3-392"><a href="#cb3-392" aria-hidden="true" tabindex="-1"></a><span class="pp">|---|---|---|</span></span>
+<span id="cb3-393"><a href="#cb3-393" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`SimpleBoundaryLayer`</span>, <span class="in">`StableBoundaryLayer`</span> <span class="pp">|</span> <span class="in">`surface_fluxes="external"`</span>, <span class="in">`report_air_response=True`</span> <span class="pp">|</span> Take the flux in the state as a prescribed flux and report <span class="in">`air_response_resistance_to_surface_flux`</span> ($R$, m² s kg⁻¹, registry default 0) and the two increments of the flux they applied, <span class="in">`air_temperature_response_to_surface_flux`</span> ($R H/c_p$, K) and <span class="in">`specific_humidity_response_to_surface_flux`</span> ($R E$, kg kg⁻¹), both with registry default 0 (neutral). <span class="in">`report_air_response=True`</span> with any other <span class="in">`surface_fluxes`</span> raises <span class="in">`ValueError`</span>. $R = \gamma g\Delta t/\Delta p_0$, with $\gamma$ from one extra call of the diffusion solve. <span class="pp">|</span></span>
+<span id="cb3-394"><a href="#cb3-394" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`SecondBEST`</span> <span class="pp">|</span> <span class="in">`implicit_surface_flux=True, air_response=True`</span> <span class="pp">|</span> The land model computes its fluxes itself, with $R$ in series and $T_1^{*}$, $q_1^{*}$ for the air; $\beta$ from the potential evaporation against the state's $q_1$ (section 6). <span class="in">`air_response=True`</span> makes $R$ and the two increments inputs, and needs <span class="in">`implicit_surface_flux=True`</span>. <span class="pp">|</span></span>
+<span id="cb3-395"><a href="#cb3-395" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`LandIceSurface`</span> <span class="pp">|</span> <span class="in">`implicit_fluxes=True, air_response=True`</span> <span class="pp">|</span> The same for the ice sheet. <span class="pp">|</span></span>
+<span id="cb3-396"><a href="#cb3-396" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`CoupledSurface`</span> <span class="pp">|</span> <span class="in">`air_response=True`</span> <span class="pp">|</span> The bulk fluxes of surfaces it computes (<span class="in">`fluxes="bulk"`</span> or <span class="in">`"implicit"`</span>) include $R$ and use $T_1^{*}$, $q_1^{*}$, all read from the state. It refuses a <span class="in">`fluxes="model"`</span> surface that cannot take $R$ (<span class="in">`BucketHydrology`</span> computes its own flux without it). <span class="pp">|</span></span>
+<span id="cb3-397"><a href="#cb3-397" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`Surface(model, area_type, fluxes="implicit")`</span> <span class="pp">|</span> <span class="pp">|</span> For <span class="in">`SeaIce`</span>, <span class="in">`LandIce`</span> and <span class="in">`ThicknessDistributionSeaIce`</span> built with <span class="in">`implicit_surface_flux=True`</span>. <span class="in">`CoupledSurface`</span> computes the flux and its slopes with $R$, gives them to the model and returns the given flux plus the model's correction. Refused with <span class="in">`interval`</span>, because the correction is the slope times one step's skin change. With <span class="in">`surface_humidity="evaporation_efficiency"`</span> the state's $\beta$ is in series with $R$: the given latent flux is $\beta g (q_\mathrm{sat} - q_1^{*})/(1 + \beta g R)$ and its slope $L_v \beta g\,(dq_\mathrm{sat}/dT)/(1 + \beta g R)$ (section 6); with $R = 0$ the flux is that of the mixed humidity and its slope $L_v g \beta\, dq_\mathrm{sat}/dT$. These surfaces, which report the two flux corrections, are accepted in no other mode. <span class="pp">|</span></span>
+<span id="cb3-398"><a href="#cb3-398" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-399"><a href="#cb3-399" aria-hidden="true" tabindex="-1"></a>The bulk functions <span class="in">`bulk_fluxes`</span> and <span class="in">`bulk_flux_derivatives`</span> in <span class="in">`climt/_core/surface_fluxes.py`</span></span>
+<span id="cb3-400"><a href="#cb3-400" aria-hidden="true" tabindex="-1"></a>take <span class="in">`air_response=0.0`</span>. With $g = \rho C_h U$ they give</span>
+<span id="cb3-401"><a href="#cb3-401" aria-hidden="true" tabindex="-1"></a>$H = c_p\,g\,\Delta T/(1 + gR)$ and $E = \beta g\,\Delta q/(1 + \beta g R)$.</span>
+<span id="cb3-402"><a href="#cb3-402" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-403"><a href="#cb3-403" aria-hidden="true" tabindex="-1"></a><span class="in">`SecondBEST`</span> and <span class="in">`LandIceSurface`</span> compute their own flux and take $R$ and the two increments</span>
+<span id="cb3-404"><a href="#cb3-404" aria-hidden="true" tabindex="-1"></a>with <span class="in">`air_response=True`</span>. The corrections the given-flux surfaces report,</span>
+<span id="cb3-405"><a href="#cb3-405" aria-hidden="true" tabindex="-1"></a><span class="in">`surface_upward_sensible_heat_flux_correction`</span> and <span class="in">`surface_upward_latent_heat_flux_correction`</span></span>
+<span id="cb3-406"><a href="#cb3-406" aria-hidden="true" tabindex="-1"></a>(W m⁻², applied minus given, upward positive), are read only by <span class="in">`CoupledSurface`</span>, which adds</span>
+<span id="cb3-407"><a href="#cb3-407" aria-hidden="true" tabindex="-1"></a>them to the flux it gave; no atmosphere component reads them.</span>
+<span id="cb3-408"><a href="#cb3-408" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-409"><a href="#cb3-409" aria-hidden="true" tabindex="-1"></a><span class="fu">### A column</span></span>
+<span id="cb3-410"><a href="#cb3-410" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-411"><a href="#cb3-411" aria-hidden="true" tabindex="-1"></a><span class="in">``` python</span></span>
+<span id="cb3-412"><a href="#cb3-412" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> climt <span class="im">import</span> (CoupledSurface, SecondBEST, StableBoundaryLayer, Surface)</span>
+<span id="cb3-413"><a href="#cb3-413" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-414"><a href="#cb3-414" aria-hidden="true" tabindex="-1"></a>boundary_layer <span class="op">=</span> StableBoundaryLayer(surface_fluxes<span class="op">=</span><span class="st">"external"</span>, report_air_response<span class="op">=</span><span class="va">True</span>)</span>
+<span id="cb3-415"><a href="#cb3-415" aria-hidden="true" tabindex="-1"></a>land <span class="op">=</span> SecondBEST(implicit_surface_flux<span class="op">=</span><span class="va">True</span>, air_response<span class="op">=</span><span class="va">True</span>)</span>
+<span id="cb3-416"><a href="#cb3-416" aria-hidden="true" tabindex="-1"></a>surface <span class="op">=</span> CoupledSurface([Surface(land, <span class="st">"land"</span>, fluxes<span class="op">=</span><span class="st">"model"</span>)])   <span class="co"># SecondBEST reads R itself</span></span>
+<span id="cb3-417"><a href="#cb3-417" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-418"><a href="#cb3-418" aria-hidden="true" tabindex="-1"></a><span class="co"># each step:  boundary layer -&gt; surface</span></span>
+<span id="cb3-419"><a href="#cb3-419" aria-hidden="true" tabindex="-1"></a>diagnostics, state <span class="op">=</span> boundary_layer(state, timestep)</span>
+<span id="cb3-420"><a href="#cb3-420" aria-hidden="true" tabindex="-1"></a>state.update(diagnostics)</span>
+<span id="cb3-421"><a href="#cb3-421" aria-hidden="true" tabindex="-1"></a>state.update(surface(state))</span>
+<span id="cb3-422"><a href="#cb3-422" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb3-423"><a href="#cb3-423" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-424"><a href="#cb3-424" aria-hidden="true" tabindex="-1"></a>For a surface that is given its flux, such as sea ice, <span class="in">`CoupledSurface`</span> builds the flux and</span>
+<span id="cb3-425"><a href="#cb3-425" aria-hidden="true" tabindex="-1"></a>needs $R$ itself:</span>
+<span id="cb3-426"><a href="#cb3-426" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-427"><a href="#cb3-427" aria-hidden="true" tabindex="-1"></a><span class="in">``` python</span></span>
+<span id="cb3-428"><a href="#cb3-428" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> climt <span class="im">import</span> SeaIce</span>
+<span id="cb3-429"><a href="#cb3-429" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-430"><a href="#cb3-430" aria-hidden="true" tabindex="-1"></a>ice <span class="op">=</span> SeaIce(implicit_surface_flux<span class="op">=</span><span class="va">True</span>)</span>
+<span id="cb3-431"><a href="#cb3-431" aria-hidden="true" tabindex="-1"></a>surface <span class="op">=</span> CoupledSurface([Surface(ice, <span class="st">"sea_ice"</span>, fluxes<span class="op">=</span><span class="st">"implicit"</span>)], air_response<span class="op">=</span><span class="va">True</span>)</span>
+<span id="cb3-432"><a href="#cb3-432" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb3-433"><a href="#cb3-433" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-434"><a href="#cb3-434" aria-hidden="true" tabindex="-1"></a><span class="in">`tests/test_implicit_coupling_column.py`</span> has runnable columns for sea ice and for land, on a</span>
+<span id="cb3-435"><a href="#cb3-435" aria-hidden="true" tabindex="-1"></a>1 × 1 grid, with the order of a step and the budgets they close. Use the <span class="in">`climt-dev`</span></span>
+<span id="cb3-436"><a href="#cb3-436" aria-hidden="true" tabindex="-1"></a>environment.</span>
+<span id="cb3-437"><a href="#cb3-437" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-438"><a href="#cb3-438" aria-hidden="true" tabindex="-1"></a><span class="fu">### Measured</span></span>
+<span id="cb3-439"><a href="#cb3-439" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-440"><a href="#cb3-440" aria-hidden="true" tabindex="-1"></a>The dry TRAPPIST-1e column of THAI Ben1 (<span class="in">`scripts/experiments/implicit_coupling_trappist_column.py`</span>):</span>
+<span id="cb3-441"><a href="#cb3-441" aria-hidden="true" tabindex="-1"></a>1 bar N₂, 400 ppm CO₂, dry land, wind 5 m s⁻¹, Δt = 1 h, 1000 days, the last 50 days averaged.</span>
+<span id="cb3-442"><a href="#cb3-442" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-443"><a href="#cb3-443" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Run <span class="pp">|</span> $T_s$ (K) <span class="pp">|</span> Sensible flux (W m⁻²) <span class="pp">|</span> Top-of-atmosphere net (W m⁻²) <span class="pp">|</span></span>
+<span id="cb3-444"><a href="#cb3-444" aria-hidden="true" tabindex="-1"></a><span class="pp">|---|---|---|---|</span></span>
+<span id="cb3-445"><a href="#cb3-445" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> with $R$ <span class="pp">|</span> 277.7752 <span class="pp">|</span> 8.1999 <span class="pp">|</span> +0.0010 <span class="pp">|</span></span>
+<span id="cb3-446"><a href="#cb3-446" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> with $R = 0$ <span class="pp">|</span> 277.7752 <span class="pp">|</span> 8.1999 <span class="pp">|</span> +0.0010 <span class="pp">|</span></span>
+<span id="cb3-447"><a href="#cb3-447" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> old boundary-layer "bulk" flux, for reference <span class="pp">|</span> 282.266 <span class="pp">|</span> 19.41 <span class="pp">|</span> +3.3 <span class="pp">|</span></span>
+<span id="cb3-448"><a href="#cb3-448" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-449"><a href="#cb3-449" aria-hidden="true" tabindex="-1"></a>The two surface-owned runs agree to 2×10⁻⁹ K and 10⁻⁸ W m⁻², as they must: the fixed point</span>
+<span id="cb3-450"><a href="#cb3-450" aria-hidden="true" tabindex="-1"></a>does not depend on $R$ (section 6). Their 50-day mean $T_s$ at days 800, 900, 950 and 1000</span>
+<span id="cb3-451"><a href="#cb3-451" aria-hidden="true" tabindex="-1"></a>is 277.742, 277.773, 277.775, 277.775 K in both, so both are at their fixed point. In this</span>
+<span id="cb3-452"><a href="#cb3-452" aria-hidden="true" tabindex="-1"></a>dry column $R$ is about 18 m² s kg⁻¹ ($g R \approx 0.3$), and the daily means of the two runs differ</span>
+<span id="cb3-453"><a href="#cb3-453" aria-hidden="true" tabindex="-1"></a>by less than 0.01 K on the first four days and by less than 10⁻³ K afterwards, except for three</span>
+<span id="cb3-454"><a href="#cb3-454" aria-hidden="true" tabindex="-1"></a>bursts of up to 0.006 K (days 205–207, 383–385, 625–627) where the dry convective adjustment</span>
+<span id="cb3-455"><a href="#cb3-455" aria-hidden="true" tabindex="-1"></a>switches on or off. $R$ changes the way to the fixed point, here by little. The old "bulk" run has the air and the soil apply</span>
+<span id="cb3-456"><a href="#cb3-456" aria-hidden="true" tabindex="-1"></a>two different fluxes, so it does not conserve energy at the interface and is not at balance.</span>
+<span id="cb3-457"><a href="#cb3-457" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-458"><a href="#cb3-458" aria-hidden="true" tabindex="-1"></a>For a thin skin, a 1 cm ice column in 20 m s⁻¹ wind with a 20 m lowest layer and Δt = 1 h</span>
+<span id="cb3-459"><a href="#cb3-459" aria-hidden="true" tabindex="-1"></a>(10 days, from a 255 K skin), the skin stays between 224.5 and 257.2 K with $R$ and between</span>
+<span id="cb3-460"><a href="#cb3-460" aria-hidden="true" tabindex="-1"></a>224.5 and 269.8 K with $R = 0$; the explicit skin goes non-finite. The implicit skin keeps</span>
+<span id="cb3-461"><a href="#cb3-461" aria-hidden="true" tabindex="-1"></a>both bounded. The difference is in the first hours: with $R = 0$ the skin jumps to 269.8 K</span>
+<span id="cb3-462"><a href="#cb3-462" aria-hidden="true" tabindex="-1"></a>in the first step, falls to 239.3 K at hour 3 and rises again to 244.9 K, while with $R$ it</span>
+<span id="cb3-463"><a href="#cb3-463" aria-hidden="true" tabindex="-1"></a>reaches 257.2 K and then cools steadily. The two runs differ by up to 12.6 K in the first</span>
+<span id="cb3-464"><a href="#cb3-464" aria-hidden="true" tabindex="-1"></a>6 hours, 1.1 K in the rest of the first day, 0.33 K on the second day and 0.20 K after.</span>
+<span id="cb3-465"><a href="#cb3-465" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-466"><a href="#cb3-466" aria-hidden="true" tabindex="-1"></a><span class="fu">### Limits</span></span>
+<span id="cb3-467"><a href="#cb3-467" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-468"><a href="#cb3-468" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>These modes are not hosted by the <span class="in">`surface=`</span> of <span class="in">`build_column_model`</span> or <span class="in">`build_gcm`</span>, whose</span>
+<span id="cb3-469"><a href="#cb3-469" aria-hidden="true" tabindex="-1"></a>  <span class="in">`SurfaceCoupler`</span> does not take <span class="in">`fluxes="implicit"`</span> or <span class="in">`air_response=True`</span> (section 7).</span>
+<span id="cb3-470"><a href="#cb3-470" aria-hidden="true" tabindex="-1"></a>  <span class="in">`climt.io`</span> restarts of these modes are not supported yet; the column restart test pickles the state instead.</span>
+<span id="cb3-471"><a href="#cb3-471" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>The emitted longwave stays at the skin temperature of the last radiation call. Over thick ice or</span>
+<span id="cb3-472"><a href="#cb3-472" aria-hidden="true" tabindex="-1"></a>  snow in calm air that is unstable; see</span>
+<span id="cb3-473"><a href="#cb3-473" aria-hidden="true" tabindex="-1"></a>  <span class="co">[</span><span class="ot">what is implicit at the skin</span><span class="co">](sea_land_ice.qmd#what-is-implicit-at-the-skin-and-calm-air)</span>.</span>
+<span id="cb3-474"><a href="#cb3-474" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>A bone-dry <span class="in">`SecondBEST`</span> soil still evaporates about 10⁻²² kg kg⁻¹, because of its existing</span>
+<span id="cb3-475"><a href="#cb3-475" aria-hidden="true" tabindex="-1"></a>  wetness clamp at 10⁻³.</span>
+<span id="cb3-476"><a href="#cb3-476" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`SeaIce`</span> in <span class="in">`CoupledSurface`</span> on a default state fails, because</span>
+<span id="cb3-477"><a href="#cb3-477" aria-hidden="true" tabindex="-1"></a>  <span class="in">`height_on_ice_interface_levels`</span> is 1-D in the registry and <span class="in">`SeaIce`</span> declares it on the</span>
+<span id="cb3-478"><a href="#cb3-478" aria-hidden="true" tabindex="-1"></a>  horizontal dimensions; build the state with the field on the horizontal dimensions.</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
 </div></div></div></div></div>
 </div> <!-- /content -->
 

@@ -80,7 +80,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="../site_libs/quarto-html/quarto-syntax-highlighting-40cd9bb16e81c53a65da4d2a95e5b683.css" rel="stylesheet" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-e12e321c108e25ca1167acb2da333c4d.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-e2ed4cb165f6bbf640285a7122d6d658.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -447,6 +447,12 @@ window.Quarto = {
  <span class="menu-text">Implicit surface-atmosphere coupling</span></a>
   </div>
 </li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/cork_clouds.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Clouds in CORK</span></a>
+  </div>
+</li>
       </ul>
   </li>
         <li class="sidebar-item sidebar-item-section">
@@ -502,6 +508,7 @@ window.Quarto = {
   </ul></li>
   <li><a href="#example" id="toc-example" class="nav-link" data-scroll-target="#example">Example</a></li>
   <li><a href="#bundled-data-source" id="toc-bundled-data-source" class="nav-link" data-scroll-target="#bundled-data-source">Bundled data source</a></li>
+  <li><a href="#jax" id="toc-jax" class="nav-link" data-scroll-target="#jax">JAX</a></li>
   <li><a href="#source" id="toc-source" class="nav-link" data-scroll-target="#source">Source</a>
   <ul class="collapse">
   <li><a href="#reference" id="toc-reference" class="nav-link" data-scroll-target="#reference">Reference</a></li>
@@ -809,6 +816,15 @@ H_l = L\, \rho\, E .
 </table>
 <p>Alternative products you can substitute (pass your own path to <code>sst_dataset</code>): <strong>HadISST</strong> (Met Office, for a longer base period) and the <strong>PCMDI AMIP-II</strong> boundary dataset (the exact SST/sea-ice forcing used by PLASIM; transient monthly rather than a single climatology).</p>
 <p><em>Acknowledgement:</em> data provided by the NOAA PSL, Boulder, Colorado, USA, from <a href="https://psl.noaa.gov" class="uri">https://psl.noaa.gov</a>.</p>
+</section>
+<section id="jax" class="level2">
+<h2 class="anchored" data-anchor-id="jax">JAX</h2>
+<p><code>DataOcean</code> has a JAX path (<code>has_jax_kernel</code>), so it can be a surface of <code>build_column_model</code> and <code>build_gcm</code> with <code>backend="jax"</code>. It supports <code>time_interpolation="mid_month"</code> with <code>compute_fluxes=False</code>; anything else raises <code>NotImplementedError</code>. The fluxes then come from the coupler (<code>Surface(..., fluxes="bulk")</code>).</p>
+<ul>
+<li>The twelve mid-month fields are interpolated to the model grid once, on the host (<code>fields_on_grid(latitude, longitude)</code>, shape <code>(12, ncol)</code>), and only the time interpolation is traced. <code>latitude</code>, <code>longitude</code> and <code>area_type</code> are fixed for the run.</li>
+<li>Under JAX the time is seconds since 2000-01-01, and its day of year is that of the Gregorian calendar. A JAX model starts from a <code>datetime</code> or a <code>cftime</code> time of the <code>standard</code>, <code>gregorian</code> or <code>proleptic_gregorian</code> calendar; any other calendar raises <code>ValueError</code> when the model is built.</li>
+<li>The mid-month values assume 365 days, so at the end of a leap year the SST steps back, in NumPy and JAX alike: by at most 0.13 K (mean 0.02 K) from 31 Dec 18:00 to 1 Jan 00:00 after 2004 with the shipped climatology, against at most 0.044 K for an ordinary 6 h step.</li>
+</ul>
 </section>
 <section id="source" class="level2">
 <h2 class="anchored" data-anchor-id="source">Source</h2>
@@ -1489,17 +1505,38 @@ H_l = L\, \rho\, E .
 <span id="cb4-208"><a href="#cb4-208" aria-hidden="true" tabindex="-1"></a>*Acknowledgement:* data provided by the NOAA PSL, Boulder, Colorado, USA, from</span>
 <span id="cb4-209"><a href="#cb4-209" aria-hidden="true" tabindex="-1"></a><span class="ot">&lt;https://psl.noaa.gov&gt;</span>.</span>
 <span id="cb4-210"><a href="#cb4-210" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-211"><a href="#cb4-211" aria-hidden="true" tabindex="-1"></a><span class="fu">## Source</span></span>
+<span id="cb4-211"><a href="#cb4-211" aria-hidden="true" tabindex="-1"></a><span class="fu">## JAX</span></span>
 <span id="cb4-212"><a href="#cb4-212" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-213"><a href="#cb4-213" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>Component: <span class="co">[</span><span class="ot">`climt/_components/data_ocean/component.py`</span><span class="co">](https://github.com/CliMT/climt/blob/develop/climt/_components/data_ocean/component.py)</span></span>
-<span id="cb4-214"><a href="#cb4-214" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>Mid-month interpolation: <span class="co">[</span><span class="ot">`climt/_components/data_ocean/_sst_interpolation.py`</span><span class="co">](https://github.com/CliMT/climt/blob/develop/climt/_components/data_ocean/_sst_interpolation.py)</span></span>
-<span id="cb4-215"><a href="#cb4-215" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>Shared bulk fluxes: <span class="co">[</span><span class="ot">`climt/_core/surface_fluxes.py`</span><span class="co">](https://github.com/CliMT/climt/blob/develop/climt/_core/surface_fluxes.py)</span></span>
-<span id="cb4-216"><a href="#cb4-216" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-217"><a href="#cb4-217" aria-hidden="true" tabindex="-1"></a><span class="fu">### Reference</span></span>
+<span id="cb4-213"><a href="#cb4-213" aria-hidden="true" tabindex="-1"></a><span class="in">`DataOcean`</span> has a JAX path (<span class="in">`has_jax_kernel`</span>), so it can be a surface of</span>
+<span id="cb4-214"><a href="#cb4-214" aria-hidden="true" tabindex="-1"></a><span class="in">`build_column_model`</span> and <span class="in">`build_gcm`</span> with <span class="in">`backend="jax"`</span>. It supports</span>
+<span id="cb4-215"><a href="#cb4-215" aria-hidden="true" tabindex="-1"></a><span class="in">`time_interpolation="mid_month"`</span> with <span class="in">`compute_fluxes=False`</span>; anything else</span>
+<span id="cb4-216"><a href="#cb4-216" aria-hidden="true" tabindex="-1"></a>raises <span class="in">`NotImplementedError`</span>. The fluxes then come from the coupler</span>
+<span id="cb4-217"><a href="#cb4-217" aria-hidden="true" tabindex="-1"></a>(<span class="in">`Surface(..., fluxes="bulk")`</span>).</span>
 <span id="cb4-218"><a href="#cb4-218" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-219"><a href="#cb4-219" aria-hidden="true" tabindex="-1"></a>Taylor, K. E., Williamson, D. &amp; Zwiers, F. (2000). *The sea surface temperature</span>
-<span id="cb4-220"><a href="#cb4-220" aria-hidden="true" tabindex="-1"></a>and sea-ice concentration boundary conditions for AMIP II simulations.* PCMDI</span>
-<span id="cb4-221"><a href="#cb4-221" aria-hidden="true" tabindex="-1"></a>Report 60.</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
+<span id="cb4-219"><a href="#cb4-219" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>The twelve mid-month fields are interpolated to the model grid once, on the</span>
+<span id="cb4-220"><a href="#cb4-220" aria-hidden="true" tabindex="-1"></a>  host (<span class="in">`fields_on_grid(latitude, longitude)`</span>, shape <span class="in">`(12, ncol)`</span>), and only the</span>
+<span id="cb4-221"><a href="#cb4-221" aria-hidden="true" tabindex="-1"></a>  time interpolation is traced. <span class="in">`latitude`</span>, <span class="in">`longitude`</span> and <span class="in">`area_type`</span> are</span>
+<span id="cb4-222"><a href="#cb4-222" aria-hidden="true" tabindex="-1"></a>  fixed for the run.</span>
+<span id="cb4-223"><a href="#cb4-223" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>Under JAX the time is seconds since 2000-01-01, and its day of year is that of</span>
+<span id="cb4-224"><a href="#cb4-224" aria-hidden="true" tabindex="-1"></a>  the Gregorian calendar. A JAX model starts from a <span class="in">`datetime`</span> or a <span class="in">`cftime`</span></span>
+<span id="cb4-225"><a href="#cb4-225" aria-hidden="true" tabindex="-1"></a>  time of the <span class="in">`standard`</span>, <span class="in">`gregorian`</span> or <span class="in">`proleptic_gregorian`</span> calendar; any</span>
+<span id="cb4-226"><a href="#cb4-226" aria-hidden="true" tabindex="-1"></a>  other calendar raises <span class="in">`ValueError`</span> when the model is built.</span>
+<span id="cb4-227"><a href="#cb4-227" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>The mid-month values assume 365 days, so at the end of a leap year the SST</span>
+<span id="cb4-228"><a href="#cb4-228" aria-hidden="true" tabindex="-1"></a>  steps back, in NumPy and JAX alike: by at most 0.13 K (mean 0.02 K) from</span>
+<span id="cb4-229"><a href="#cb4-229" aria-hidden="true" tabindex="-1"></a>  31 Dec 18:00 to 1 Jan 00:00 after 2004 with the shipped climatology, against</span>
+<span id="cb4-230"><a href="#cb4-230" aria-hidden="true" tabindex="-1"></a>  at most 0.044 K for an ordinary 6 h step.</span>
+<span id="cb4-231"><a href="#cb4-231" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-232"><a href="#cb4-232" aria-hidden="true" tabindex="-1"></a><span class="fu">## Source</span></span>
+<span id="cb4-233"><a href="#cb4-233" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-234"><a href="#cb4-234" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>Component: <span class="co">[</span><span class="ot">`climt/_components/data_ocean/component.py`</span><span class="co">](https://github.com/CliMT/climt/blob/develop/climt/_components/data_ocean/component.py)</span></span>
+<span id="cb4-235"><a href="#cb4-235" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>Mid-month interpolation: <span class="co">[</span><span class="ot">`climt/_components/data_ocean/_sst_interpolation.py`</span><span class="co">](https://github.com/CliMT/climt/blob/develop/climt/_components/data_ocean/_sst_interpolation.py)</span></span>
+<span id="cb4-236"><a href="#cb4-236" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>Shared bulk fluxes: <span class="co">[</span><span class="ot">`climt/_core/surface_fluxes.py`</span><span class="co">](https://github.com/CliMT/climt/blob/develop/climt/_core/surface_fluxes.py)</span></span>
+<span id="cb4-237"><a href="#cb4-237" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-238"><a href="#cb4-238" aria-hidden="true" tabindex="-1"></a><span class="fu">### Reference</span></span>
+<span id="cb4-239"><a href="#cb4-239" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-240"><a href="#cb4-240" aria-hidden="true" tabindex="-1"></a>Taylor, K. E., Williamson, D. &amp; Zwiers, F. (2000). *The sea surface temperature</span>
+<span id="cb4-241"><a href="#cb4-241" aria-hidden="true" tabindex="-1"></a>and sea-ice concentration boundary conditions for AMIP II simulations.* PCMDI</span>
+<span id="cb4-242"><a href="#cb4-242" aria-hidden="true" tabindex="-1"></a>Report 60.</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
 </div></div></div></div></div>
 </div> <!-- /content -->
 

@@ -80,7 +80,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="../site_libs/quarto-html/quarto-syntax-highlighting-40cd9bb16e81c53a65da4d2a95e5b683.css" rel="stylesheet" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-e12e321c108e25ca1167acb2da333c4d.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-e2ed4cb165f6bbf640285a7122d6d658.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -447,6 +447,12 @@ window.Quarto = {
  <span class="menu-text">Implicit surface-atmosphere coupling</span></a>
   </div>
 </li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/cork_clouds.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Clouds in CORK</span></a>
+  </div>
+</li>
       </ul>
   </li>
         <li class="sidebar-item sidebar-item-section">
@@ -502,6 +508,8 @@ window.Quarto = {
   <li><a href="#basal-flux-sign-convention-seaice" id="toc-basal-flux-sign-convention-seaice" class="nav-link" data-scroll-target="#basal-flux-sign-convention-seaice">Basal-flux sign convention (<code>SeaIce</code>)</a></li>
   </ul></li>
   <li><a href="#the-shared-column-solver" id="toc-the-shared-column-solver" class="nav-link" data-scroll-target="#the-shared-column-solver">The shared column solver</a></li>
+  <li><a href="#running-on-jax" id="toc-running-on-jax" class="nav-link" data-scroll-target="#running-on-jax">Running on JAX</a></li>
+  <li><a href="#what-is-implicit-at-the-skin-and-calm-air" id="toc-what-is-implicit-at-the-skin-and-calm-air" class="nav-link" data-scroll-target="#what-is-implicit-at-the-skin-and-calm-air">What is implicit at the skin, and calm air</a></li>
   <li><a href="#the-icesheet-deprecation-shim" id="toc-the-icesheet-deprecation-shim" class="nav-link" data-scroll-target="#the-icesheet-deprecation-shim">The <code>IceSheet</code> deprecation shim</a></li>
   <li><a href="#constructors" id="toc-constructors" class="nav-link" data-scroll-target="#constructors">Constructors</a></li>
   <li><a href="#state" id="toc-state" class="nav-link" data-scroll-target="#state">State</a>
@@ -659,6 +667,17 @@ Q_{\text{net}} = SW^{\downarrow} + LW^{\downarrow} - SW^{\uparrow} - LW^{\uparro
 </ul></li>
 </ul>
 <p>The solver assembles the implicit tridiagonal system, folds the boundary rows into the diagonal bands <em>before</em> building the sparse matrix (so the matrix is assembled once with its final sparsity structure, avoiding <code>SparseEfficiencyWarning</code>), and returns the new length-<span class="math inline">\(n\)</span> profile.</p>
+</section>
+<section id="running-on-jax" class="level2">
+<h2 class="anchored" data-anchor-id="running-on-jax">Running on JAX</h2>
+<p><code>LandIce</code> and <code>LandIceSurface(implicit_fluxes=True)</code> run on JAX when any state value is a <code>jax.Array</code> (64-bit required); <code>area_type</code> stays a NumPy string array, and for <code>LandIceSurface</code> it fixes the packed land-ice columns. The column solver is <code>solve_column_jax</code> (<code>climt/_core/snow_ice_column_jax.py</code>), which solves all columns at once. Where the melting first guess fails, both solves are done for every column and one is picked. The constants are those at construction. Differences from NumPy:</p>
+<ul>
+<li>the check against the maximum snow and ice height runs only on a concrete state, not inside <code>jax.jit</code>;</li>
+<li>negative melt energy is clamped without a debug log message;</li>
+<li>the melt energy is rounded to 6 decimals as on NumPy, so the derivative of the melted thickness is zero.</li>
+</ul>
+<p><code>LandIceSurface(implicit_fluxes=False)</code> has no JAX path, and every member of <code>diagnostics=</code> must have <code>has_jax_kernel</code> (as <code>ConstantDrag</code> does).</p>
+<p>On a CPU, one jitted <code>LandIceSurface</code> call for the 468 land-ice cells of a 95×48 grid takes about 17 ms with the default 2000 levels and 1 ms with 200 levels. With 200 levels (0.5 m layers instead of 0.05 m) the skin temperature’s daily range in a sunlit column is much larger (20 K against 13 K in the interior-summer case of <code>scripts/experiments/land_ice_jax_cost.py</code>). Part of that is probably the longwave oscillation described <a href="#what-is-implicit-at-the-skin-and-calm-air">below</a>, not the resolution alone.</p>
 <div class="callout callout-style-default callout-warning callout-titled">
 <div class="callout-header d-flex align-content-center">
 <div class="callout-icon-container">
@@ -673,11 +692,82 @@ Q_{\text{net}} = SW^{\downarrow} + LW^{\downarrow} - SW^{\uparrow} - LW^{\uparro
 </div>
 </div>
 </section>
+<section id="what-is-implicit-at-the-skin-and-calm-air" class="level2">
+<h2 class="anchored" data-anchor-id="what-is-implicit-at-the-skin-and-calm-air">What is implicit at the skin, and calm air</h2>
+<p>Heat conduction is solved implicitly. With <code>implicit_surface_flux=True</code> (<code>SeaIce</code>, <code>LandIce</code>) or <code>implicit_fluxes=True</code> (<code>LandIceSurface</code>) so are the sensible and latent heat fluxes. The emitted longwave is not: it stays at the skin temperature of the last radiation call. The turbulent fluxes can be corrected because the boundary layer takes the correction; the radiation has already been computed.</p>
+<p>The top node has no heat capacity, so its temperature follows the flux at once. Each radiation call multiplies an error in the skin temperature by about</p>
+<p><span class="math display">\[
+-\frac{4\sigma T^3\,\Delta z/k}{1 + \beta\,\Delta z/k},
+\]</span></p>
+<p>where <span class="math inline">\(\Delta z\)</span> is the layer thickness, <span class="math inline">\(k\)</span> the conductivity of ice (2.2 W m⁻¹ K⁻¹) or snow (0.2), and <span class="math inline">\(\beta\)</span> the air coupling: the change of the sensible and latent heat fluxes per kelvin of skin temperature. Beyond 1 in size the skin oscillates and blows up. The numerator, measured in calm air at 250 K (<code>SeaIce</code> and <code>LandIce</code> split the column into 10 levels here, whatever its thickness):</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 33%">
+<col style="width: 33%">
+<col style="width: 33%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Surface</th>
+<th>After one 10-minute step</th>
+<th>After 1 h</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>LandIceSurface</code>, default 5 cm layers</td>
+<td>0.09</td>
+<td>0.16</td>
+</tr>
+<tr class="even">
+<td><code>SeaIce</code>, 1 m of ice</td>
+<td>0.17</td>
+<td>0.21</td>
+</tr>
+<tr class="odd">
+<td><code>SeaIce</code> or <code>LandIce</code>, 3 m of ice</td>
+<td>0.48</td>
+<td>0.50</td>
+</tr>
+<tr class="even">
+<td><code>SeaIce</code> or <code>LandIce</code>, 9 m of ice</td>
+<td><strong>1.44</strong></td>
+<td><strong>1.44</strong></td>
+</tr>
+<tr class="odd">
+<td><code>SeaIce</code>, 1 m of ice under 0.3 m of snow</td>
+<td><strong>2.3</strong></td>
+<td><strong>2.7</strong></td>
+</tr>
+<tr class="even">
+<td><code>BucketHydrology</code> (0.1 m of soil), <code>SecondBEST</code>, <code>SlabSurface</code></td>
+<td>≤ 0.01</td>
+<td>≤ 0.06</td>
+</tr>
+</tbody>
+</table>
+<p>The last row is safe because those surfaces have a heat capacity. <a href="../user-guide/sea_ice_itd.html"><code>ThicknessDistributionSeaIce</code></a> includes <span class="math inline">\(4\sigma T^3\)</span> in its implicit solve.</p>
+<p><strong>Wind removes the problem.</strong> If <span class="math inline">\(\beta &gt; 4\sigma T^3\)</span> (2.8 to 4.5 W m⁻² K⁻¹ between 230 and 270 K), the skin is stable for any thickness of ice or snow. With the constant drag coefficient 0.0011 that needs a wind of 1.6 to 2.0 m s⁻¹. The column of 1 m of ice under 0.3 m of snow, with longwave updated hourly, blows up within 3 h in calm air and within 28 h at 0.5 m s⁻¹. At 1 m s⁻¹ it swings by 70 K without growing, and from 1.5 m s⁻¹ it is steady (<code>scripts/experiments/skin_longwave_stability.py</code>).</p>
+<p>The usual cure is a minimum wind in the bulk formula. Every climt surface that computes its own fluxes takes one as <code>minimum_wind_speed</code>, in m s⁻¹: <code>CoupledSurface([...])</code> for its <code>"bulk"</code> and <code>"implicit"</code> surfaces, and <code>BucketHydrology</code>, <code>LandIceSurface</code> (with <code>implicit_fluxes=True</code>), <code>DataOcean</code> and <code>ThicknessDistributionSeaIce</code> for their own. The default is 0, no minimum (<code>SecondBEST</code>: 1). Give the same value to all the surfaces of a run:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a>surface <span class="op">=</span> climt.CoupledSurface([</span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a>    climt.Surface(ocean, <span class="st">"sea"</span>),</span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a>    climt.Surface(climt.BucketHydrology(minimum_wind_speed<span class="op">=</span><span class="fl">2.0</span>), <span class="st">"land"</span>, fluxes<span class="op">=</span><span class="st">"model"</span>),</span>
+<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a>    climt.Surface(climt.LandIceSurface(implicit_fluxes<span class="op">=</span><span class="va">True</span>, minimum_wind_speed<span class="op">=</span><span class="fl">2.0</span>),</span>
+<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a>                  <span class="st">"land_ice"</span>, fluxes<span class="op">=</span><span class="st">"model"</span>),</span>
+<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a>], minimum_wind_speed<span class="op">=</span><span class="fl">2.0</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>It changes the heat and moisture fluxes only, not the wind or the stress, and what the surface loses is still what the air gains. Both Earth AMIPs use 2 m s⁻¹ (<code>examples/amip/settings.py</code>). Applied to the daily-mean winds of a four-year AMIP, that adds 0.17 W m⁻² of latent and 0.04 W m⁻² of sensible heat to the global means.</p>
+<p>Three things to keep in mind:</p>
+<ul>
+<li>A spun-up GCM is rarely calm. In the last year of a four-year AMIP at 3.75°, the daily-mean lowest-level wind was below 1 m s⁻¹ in 0.7 % of the land-ice cell-days, 0.5 % over sea poleward of 65° and 0.1 % over land; below 2 m s⁻¹ in 5 %, 4 % and 2 %. The first days from a state of rest are much calmer. In a single column you set the wind, so set at least 2 m s⁻¹ over snow or thick ice, or pass the minimum.</li>
+<li>A minimum wind helps only as far as the drag coefficient does. A stability-dependent drag, such as <code>LouisDrag</code>, falls in the cold, stable air over ice. With a coefficient of 0.00011 the snowy column above still blows up at 5 m s⁻¹.</li>
+<li>Thin layers are safe in any wind: below about 0.5 m for ice and 0.04 m for snow at the melting point.</li>
+</ul>
+</section>
 <section id="the-icesheet-deprecation-shim" class="level2">
 <h2 class="anchored" data-anchor-id="the-icesheet-deprecation-shim">The <code>IceSheet</code> deprecation shim</h2>
 <p><code>IceSheet</code> is retained as a thin dispatching shim. Constructing it emits a <code>DeprecationWarning</code>; internally it builds a <code>SeaIce</code> and a <code>LandIce</code>, runs both on the full state, and merges their per-column results by <code>area_type</code>. New code should use <code>SeaIce</code> and <code>LandIce</code> directly.</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> warnings</span>
-<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a>ice <span class="op">=</span> climt.IceSheet()          <span class="co"># DeprecationWarning: use SeaIce and LandIce</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> warnings</span>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a>ice <span class="op">=</span> climt.IceSheet()          <span class="co"># DeprecationWarning: use SeaIce and LandIce</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>The merge is mostly a straightforward area-type mask, with one subtlety: <code>surface_temperature</code> is reconstructed with an explicit three-way merge (real input on un-owned <code>sea</code> cells, then <code>LandIce</code>’s value on land cells, then <code>SeaIce</code>’s value on sea-ice cells), because neither sub-component <em>takes</em> <code>surface_temperature</code> as an input — both derive it from the top of the temperature profile for every column, which is only meaningful on their own owned cells.</p>
 <div class="callout callout-style-default callout-note callout-titled">
 <div class="callout-header d-flex align-content-center">
@@ -695,13 +785,13 @@ Q_{\text{net}} = SW^{\downarrow} + LW^{\downarrow} - SW^{\uparrow} - LW^{\uparro
 </section>
 <section id="constructors" class="level2">
 <h2 class="anchored" data-anchor-id="constructors">Constructors</h2>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a>climt.SeaIce(maximum_snow_ice_height<span class="op">=</span><span class="dv">10</span>, albedo_snow<span class="op">=</span><span class="fl">0.8</span>,</span>
-<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a>             albedo_ice<span class="op">=</span><span class="fl">0.5</span>, albedo_melt<span class="op">=</span><span class="fl">0.2</span>)</span>
-<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a>climt.LandIce(maximum_snow_ice_height<span class="op">=</span><span class="dv">10</span>, albedo_snow<span class="op">=</span><span class="fl">0.8</span>,</span>
-<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a>              albedo_ice<span class="op">=</span><span class="fl">0.6</span>, albedo_melt<span class="op">=</span><span class="fl">0.2</span>)</span>
-<span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-7"><a href="#cb3-7" aria-hidden="true" tabindex="-1"></a>climt.IceSheet(maximum_snow_ice_height<span class="op">=</span><span class="dv">10</span>)   <span class="co"># deprecated</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a>climt.SeaIce(maximum_snow_ice_height<span class="op">=</span><span class="dv">10</span>, albedo_snow<span class="op">=</span><span class="fl">0.8</span>,</span>
+<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a>             albedo_ice<span class="op">=</span><span class="fl">0.5</span>, albedo_melt<span class="op">=</span><span class="fl">0.2</span>)</span>
+<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a>climt.LandIce(maximum_snow_ice_height<span class="op">=</span><span class="dv">10</span>, albedo_snow<span class="op">=</span><span class="fl">0.8</span>,</span>
+<span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a>              albedo_ice<span class="op">=</span><span class="fl">0.6</span>, albedo_melt<span class="op">=</span><span class="fl">0.2</span>)</span>
+<span id="cb4-6"><a href="#cb4-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-7"><a href="#cb4-7" aria-hidden="true" tabindex="-1"></a>climt.IceSheet(maximum_snow_ice_height<span class="op">=</span><span class="dv">10</span>)   <span class="co"># deprecated</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <table class="caption-top table">
 <colgroup>
 <col style="width: 16%">
@@ -905,30 +995,30 @@ Q_{\text{net}} = SW^{\downarrow} + LW^{\downarrow} - SW^{\uparrow} - LW^{\uparro
 </section>
 <section id="example" class="level2">
 <h2 class="anchored" data-anchor-id="example">Example</h2>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> datetime <span class="im">import</span> timedelta</span>
-<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> numpy <span class="im">as</span> np</span>
-<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> climt</span>
-<span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> climt <span class="im">import</span> get_default_state, get_grid</span>
-<span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-6"><a href="#cb4-6" aria-hidden="true" tabindex="-1"></a>ice <span class="op">=</span> climt.SeaIce()</span>
-<span id="cb4-7"><a href="#cb4-7" aria-hidden="true" tabindex="-1"></a>state <span class="op">=</span> get_default_state([ice], grid_state<span class="op">=</span>get_grid(nx<span class="op">=</span><span class="dv">1</span>, ny<span class="op">=</span><span class="dv">1</span>, nz<span class="op">=</span><span class="dv">10</span>))</span>
-<span id="cb4-8"><a href="#cb4-8" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-9"><a href="#cb4-9" aria-hidden="true" tabindex="-1"></a><span class="co"># Set up a sea-ice column and cool it strongly from above.</span></span>
-<span id="cb4-10"><a href="#cb4-10" aria-hidden="true" tabindex="-1"></a>state[<span class="st">"area_type"</span>].values[:] <span class="op">=</span> <span class="st">"sea_ice"</span></span>
-<span id="cb4-11"><a href="#cb4-11" aria-hidden="true" tabindex="-1"></a>state[<span class="st">"sea_ice_thickness"</span>].values[:] <span class="op">=</span> <span class="fl">1.0</span></span>
-<span id="cb4-12"><a href="#cb4-12" aria-hidden="true" tabindex="-1"></a>state[<span class="st">"snow_and_ice_temperature"</span>].values[:] <span class="op">=</span> <span class="fl">260.0</span></span>
-<span id="cb4-13"><a href="#cb4-13" aria-hidden="true" tabindex="-1"></a>state[<span class="st">"upwelling_longwave_flux_in_air"</span>].values[:] <span class="op">=</span> <span class="fl">320.0</span></span>
-<span id="cb4-14"><a href="#cb4-14" aria-hidden="true" tabindex="-1"></a>state[<span class="st">"downwelling_longwave_flux_in_air"</span>].values[:] <span class="op">=</span> <span class="fl">100.0</span></span>
-<span id="cb4-15"><a href="#cb4-15" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-16"><a href="#cb4-16" aria-hidden="true" tabindex="-1"></a>diagnostics, new_state <span class="op">=</span> ice(state, timedelta(seconds<span class="op">=</span><span class="dv">3600</span>))</span>
-<span id="cb4-17"><a href="#cb4-17" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(new_state[<span class="st">"sea_ice_thickness"</span>].values)   <span class="co"># ice has grown</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb5"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> datetime <span class="im">import</span> timedelta</span>
+<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> numpy <span class="im">as</span> np</span>
+<span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> climt</span>
+<span id="cb5-4"><a href="#cb5-4" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> climt <span class="im">import</span> get_default_state, get_grid</span>
+<span id="cb5-5"><a href="#cb5-5" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-6"><a href="#cb5-6" aria-hidden="true" tabindex="-1"></a>ice <span class="op">=</span> climt.SeaIce()</span>
+<span id="cb5-7"><a href="#cb5-7" aria-hidden="true" tabindex="-1"></a>state <span class="op">=</span> get_default_state([ice], grid_state<span class="op">=</span>get_grid(nx<span class="op">=</span><span class="dv">1</span>, ny<span class="op">=</span><span class="dv">1</span>, nz<span class="op">=</span><span class="dv">10</span>))</span>
+<span id="cb5-8"><a href="#cb5-8" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-9"><a href="#cb5-9" aria-hidden="true" tabindex="-1"></a><span class="co"># Set up a sea-ice column and cool it strongly from above.</span></span>
+<span id="cb5-10"><a href="#cb5-10" aria-hidden="true" tabindex="-1"></a>state[<span class="st">"area_type"</span>].values[:] <span class="op">=</span> <span class="st">"sea_ice"</span></span>
+<span id="cb5-11"><a href="#cb5-11" aria-hidden="true" tabindex="-1"></a>state[<span class="st">"sea_ice_thickness"</span>].values[:] <span class="op">=</span> <span class="fl">1.0</span></span>
+<span id="cb5-12"><a href="#cb5-12" aria-hidden="true" tabindex="-1"></a>state[<span class="st">"snow_and_ice_temperature"</span>].values[:] <span class="op">=</span> <span class="fl">260.0</span></span>
+<span id="cb5-13"><a href="#cb5-13" aria-hidden="true" tabindex="-1"></a>state[<span class="st">"upwelling_longwave_flux_in_air"</span>].values[:] <span class="op">=</span> <span class="fl">320.0</span></span>
+<span id="cb5-14"><a href="#cb5-14" aria-hidden="true" tabindex="-1"></a>state[<span class="st">"downwelling_longwave_flux_in_air"</span>].values[:] <span class="op">=</span> <span class="fl">100.0</span></span>
+<span id="cb5-15"><a href="#cb5-15" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-16"><a href="#cb5-16" aria-hidden="true" tabindex="-1"></a>diagnostics, new_state <span class="op">=</span> ice(state, timedelta(seconds<span class="op">=</span><span class="dv">3600</span>))</span>
+<span id="cb5-17"><a href="#cb5-17" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(new_state[<span class="st">"sea_ice_thickness"</span>].values)   <span class="co"># ice has grown</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </section>
 <section id="bundled-data-source-initial-ice-thickness" class="level2">
 <h2 class="anchored" data-anchor-id="bundled-data-source-initial-ice-thickness">Bundled data source (initial ice thickness)</h2>
 <p><code>land_ice_thickness</code> defaults to zero in <code>get_default_state</code>, so the ice sheets start bare. The easiest way to initialise <code>LandIce</code> (or <code>IceSheet</code>) with the present-day Greenland and Antarctic ice sheets is to run <a href="../user-guide/land_mask.html"><code>LandMask</code></a> at setup — it emits <code>land_ice_thickness</code> (from the bundled ETOPO-derived <a href="../user-guide/topography.html">topography file</a>) alongside <code>area_type</code>:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb5"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> climt</span>
-<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a>mask <span class="op">=</span> climt.LandMask()          <span class="co"># load_topography=True by default</span></span>
-<span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a>state.update(mask(state))        <span class="co"># sets area_type AND land_ice_thickness</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb6"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> climt</span>
+<span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a>mask <span class="op">=</span> climt.LandMask()          <span class="co"># load_topography=True by default</span></span>
+<span id="cb6-3"><a href="#cb6-3" aria-hidden="true" tabindex="-1"></a>state.update(mask(state))        <span class="co"># sets area_type AND land_ice_thickness</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>The underlying data (ice-surface minus bedrock, ETOPO 2022) and how to swap in your own is documented under <a href="../user-guide/topography.html">Topography</a>.</p>
 <p><code>sea_ice_thickness</code> is prognostic and evolves from zero; a sea-ice-concentration climatology (e.g.&nbsp;NOAA PSL <code>icec.ltm.1991-2020.nc</code>, alongside the bundled SST) can be used to warm-start it if desired.</p>
 </section>
@@ -1398,353 +1488,451 @@ Q_{\text{net}} = SW^{\downarrow} + LW^{\downarrow} - SW^{\uparrow} - LW^{\uparro
     }
   });
   </script><div class="modal fade" id="quarto-embedded-source-code-modal" tabindex="-1" aria-labelledby="quarto-embedded-source-code-modal-label" aria-hidden="true"><div class="modal-dialog modal-dialog-scrollable"><div class="modal-content"><div class="modal-header"><h5 class="modal-title" id="quarto-embedded-source-code-modal-label">Source Code</h5><button class="btn-close" data-bs-dismiss="modal"></button></div><div class="modal-body"><div class="">
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb6" data-shortcodes="false"><pre class="sourceCode markdown code-with-copy"><code class="sourceCode markdown"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="co">---</span></span>
-<span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a><span class="an">title:</span><span class="co"> "Sea ice and land ice"</span></span>
-<span id="cb6-3"><a href="#cb6-3" aria-hidden="true" tabindex="-1"></a><span class="co">---</span></span>
-<span id="cb6-4"><a href="#cb6-4" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-5"><a href="#cb6-5" aria-hidden="true" tabindex="-1"></a><span class="fu">## Introduction</span></span>
-<span id="cb6-6"><a href="#cb6-6" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-7"><a href="#cb6-7" aria-hidden="true" tabindex="-1"></a><span class="in">`climt`</span> models the thermodynamics of snow and ice with two</span>
-<span id="cb6-8"><a href="#cb6-8" aria-hidden="true" tabindex="-1"></a><span class="co">[</span><span class="ot">`Stepper`</span><span class="co">](component_types.qmd)</span> components that share a single implicit</span>
-<span id="cb6-9"><a href="#cb6-9" aria-hidden="true" tabindex="-1"></a>heat-diffusion solver:</span>
-<span id="cb6-10"><a href="#cb6-10" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-11"><a href="#cb6-11" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**`SeaIce`** — a 1-D thermodynamic sea-ice model, owning columns with</span>
-<span id="cb6-12"><a href="#cb6-12" aria-hidden="true" tabindex="-1"></a>  <span class="in">`area_type == "sea_ice"`</span>. Its base exchanges heat with the ocean.</span>
-<span id="cb6-13"><a href="#cb6-13" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**`LandIce`** — a 1-D snow/ice model over <span class="in">`area_type in ("land", "land_ice")`</span></span>
-<span id="cb6-14"><a href="#cb6-14" aria-hidden="true" tabindex="-1"></a>  columns (snow-on-land and glaciers/ice sheets). Its base is tied to the soil.</span>
-<span id="cb6-15"><a href="#cb6-15" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-16"><a href="#cb6-16" aria-hidden="true" tabindex="-1"></a>Both are mechanical re-expressions of the older monolithic **`IceSheet`**</span>
-<span id="cb6-17"><a href="#cb6-17" aria-hidden="true" tabindex="-1"></a>component, refactored onto the shared column solver in</span>
-<span id="cb6-18"><a href="#cb6-18" aria-hidden="true" tabindex="-1"></a><span class="co">[</span><span class="ot">`climt._core.snow_ice_column`</span><span class="co">](#the-shared-column-solver)</span> with several physics</span>
-<span id="cb6-19"><a href="#cb6-19" aria-hidden="true" tabindex="-1"></a>defects fixed. <span class="in">`IceSheet`</span> still exists as a **deprecated dispatching shim**</span>
-<span id="cb6-20"><a href="#cb6-20" aria-hidden="true" tabindex="-1"></a>(see <span class="co">[</span><span class="ot">below</span><span class="co">](#the-icesheet-deprecation-shim)</span>) so existing scripts keep working.</span>
-<span id="cb6-21"><a href="#cb6-21" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-22"><a href="#cb6-22" aria-hidden="true" tabindex="-1"></a>The two components divide the surface by <span class="in">`area_type`</span>, so they compose without</span>
-<span id="cb6-23"><a href="#cb6-23" aria-hidden="true" tabindex="-1"></a>conflict: <span class="in">`SeaIce`</span> touches only <span class="in">`sea_ice`</span> columns, <span class="in">`LandIce`</span> only</span>
-<span id="cb6-24"><a href="#cb6-24" aria-hidden="true" tabindex="-1"></a><span class="in">`land`</span>/<span class="in">`land_ice`</span> columns, and every other column passes through unchanged.</span>
-<span id="cb6-25"><a href="#cb6-25" aria-hidden="true" tabindex="-1"></a><span class="in">`area_type`</span> itself is set by <span class="co">[</span><span class="ot">`LandMask`</span><span class="co">](land_mask.qmd)</span> (static geography) and,</span>
-<span id="cb6-26"><a href="#cb6-26" aria-hidden="true" tabindex="-1"></a>for sea ice, by <span class="in">`SeaIce`</span> as ice forms and melts.</span>
-<span id="cb6-27"><a href="#cb6-27" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-28"><a href="#cb6-28" aria-hidden="true" tabindex="-1"></a><span class="fu">## Physics</span></span>
-<span id="cb6-29"><a href="#cb6-29" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-30"><a href="#cb6-30" aria-hidden="true" tabindex="-1"></a>Both components treat a column of snow over ice as a stack of conducting layers</span>
-<span id="cb6-31"><a href="#cb6-31" aria-hidden="true" tabindex="-1"></a>and step its temperature profile forward implicitly, then convert any surface or</span>
-<span id="cb6-32"><a href="#cb6-32" aria-hidden="true" tabindex="-1"></a>basal energy imbalance into melt or growth.</span>
-<span id="cb6-33"><a href="#cb6-33" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-34"><a href="#cb6-34" aria-hidden="true" tabindex="-1"></a><span class="fu">### The conducting column</span></span>
-<span id="cb6-35"><a href="#cb6-35" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-36"><a href="#cb6-36" aria-hidden="true" tabindex="-1"></a>A column of total height $H$ (ice thickness + snow thickness) is divided into</span>
-<span id="cb6-37"><a href="#cb6-37" aria-hidden="true" tabindex="-1"></a><span class="in">`num_layers`</span> nodes. Node 0 is the **bottom** (the ice base / soil interface) and</span>
-<span id="cb6-38"><a href="#cb6-38" aria-hidden="true" tabindex="-1"></a>node $n-1$ is the **top** (the atmosphere-facing surface) — this index</span>
-<span id="cb6-39"><a href="#cb6-39" aria-hidden="true" tabindex="-1"></a>convention is shared with the solver. The layer spacing is $\Delta z = H/n$.</span>
-<span id="cb6-40"><a href="#cb6-40" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-41"><a href="#cb6-41" aria-hidden="true" tabindex="-1"></a>Each layer between nodes is assigned material properties depending on whether it</span>
-<span id="cb6-42"><a href="#cb6-42" aria-hidden="true" tabindex="-1"></a>is snow or ice. The snow fraction of the column determines the <span class="in">`snow_level`</span></span>
-<span id="cb6-43"><a href="#cb6-43" aria-hidden="true" tabindex="-1"></a>index; layers above it use snow density, heat capacity and conductivity, layers</span>
-<span id="cb6-44"><a href="#cb6-44" aria-hidden="true" tabindex="-1"></a>below it use ice values:</span>
-<span id="cb6-45"><a href="#cb6-45" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-46"><a href="#cb6-46" aria-hidden="true" tabindex="-1"></a>$$</span>
-<span id="cb6-47"><a href="#cb6-47" aria-hidden="true" tabindex="-1"></a>\rho_i,\; c_i,\; \kappa_i =</span>
-<span id="cb6-48"><a href="#cb6-48" aria-hidden="true" tabindex="-1"></a>\begin{cases}</span>
-<span id="cb6-49"><a href="#cb6-49" aria-hidden="true" tabindex="-1"></a>\rho_{\text{snow}},\, c_{\text{snow}},\, \kappa_{\text{snow}} &amp; \text{layer is snow} <span class="sc">\\</span></span>
-<span id="cb6-50"><a href="#cb6-50" aria-hidden="true" tabindex="-1"></a>\rho_{\text{ice}},\, c_{\text{ice}},\, \kappa_{\text{ice}} &amp; \text{layer is ice}</span>
-<span id="cb6-51"><a href="#cb6-51" aria-hidden="true" tabindex="-1"></a>\end{cases}</span>
-<span id="cb6-52"><a href="#cb6-52" aria-hidden="true" tabindex="-1"></a>$$</span>
-<span id="cb6-53"><a href="#cb6-53" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-54"><a href="#cb6-54" aria-hidden="true" tabindex="-1"></a>These come from <span class="in">`climt`</span>'s registered constants</span>
-<span id="cb6-55"><a href="#cb6-55" aria-hidden="true" tabindex="-1"></a>(<span class="in">`density_of_solid_phase_as_ice`</span>, <span class="in">`thermal_conductivity_of_solid_phase_as_snow`</span>,</span>
-<span id="cb6-56"><a href="#cb6-56" aria-hidden="true" tabindex="-1"></a>etc.), read via <span class="in">`get_constant`</span>.</span>
-<span id="cb6-57"><a href="#cb6-57" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-58"><a href="#cb6-58" aria-hidden="true" tabindex="-1"></a><span class="fu">### Heat diffusion</span></span>
-<span id="cb6-59"><a href="#cb6-59" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-60"><a href="#cb6-60" aria-hidden="true" tabindex="-1"></a>Within the column, temperature obeys the 1-D heat-diffusion equation</span>
-<span id="cb6-61"><a href="#cb6-61" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-62"><a href="#cb6-62" aria-hidden="true" tabindex="-1"></a>$$</span>
-<span id="cb6-63"><a href="#cb6-63" aria-hidden="true" tabindex="-1"></a>\rho c \, \frac{\partial T}{\partial t} = \frac{\partial}{\partial z}\left( \kappa \, \frac{\partial T}{\partial z} ight),</span>
-<span id="cb6-64"><a href="#cb6-64" aria-hidden="true" tabindex="-1"></a>$$</span>
-<span id="cb6-65"><a href="#cb6-65" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-66"><a href="#cb6-66" aria-hidden="true" tabindex="-1"></a>discretised implicitly (Crank–Nicolson-style) and solved with the shared column</span>
-<span id="cb6-67"><a href="#cb6-67" aria-hidden="true" tabindex="-1"></a>solver. The implicit scheme is unconditionally stable, so the model timestep is</span>
-<span id="cb6-68"><a href="#cb6-68" aria-hidden="true" tabindex="-1"></a>not restricted by the thin, highly conductive layers near the surface.</span>
-<span id="cb6-69"><a href="#cb6-69" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-70"><a href="#cb6-70" aria-hidden="true" tabindex="-1"></a><span class="fu">### Boundary conditions</span></span>
-<span id="cb6-71"><a href="#cb6-71" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-72"><a href="#cb6-72" aria-hidden="true" tabindex="-1"></a>The **top** boundary switches between two conditions depending on whether the</span>
-<span id="cb6-73"><a href="#cb6-73" aria-hidden="true" tabindex="-1"></a>surface is melting:</span>
-<span id="cb6-74"><a href="#cb6-74" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-75"><a href="#cb6-75" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>If the surface node is below freezing, the top receives a **flux** boundary —</span>
-<span id="cb6-76"><a href="#cb6-76" aria-hidden="true" tabindex="-1"></a>  the net surface energy flux $Q_{\text{net}}$ (downwelling minus upwelling</span>
-<span id="cb6-77"><a href="#cb6-77" aria-hidden="true" tabindex="-1"></a>  radiation, minus the sensible and latent heat fluxes):</span>
-<span id="cb6-78"><a href="#cb6-78" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-79"><a href="#cb6-79" aria-hidden="true" tabindex="-1"></a>  $$</span>
-<span id="cb6-80"><a href="#cb6-80" aria-hidden="true" tabindex="-1"></a>  Q_{\text{net}} = SW^{\downarrow} + LW^{\downarrow} - SW^{\uparrow} - LW^{\uparrow} - H_s - H_l .</span>
-<span id="cb6-81"><a href="#cb6-81" aria-hidden="true" tabindex="-1"></a>  $$</span>
-<span id="cb6-82"><a href="#cb6-82" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-83"><a href="#cb6-83" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>If the surface is at or above the freezing point, the top is held at the</span>
-<span id="cb6-84"><a href="#cb6-84" aria-hidden="true" tabindex="-1"></a>  freezing temperature with a **Dirichlet** condition, and the excess energy</span>
-<span id="cb6-85"><a href="#cb6-85" aria-hidden="true" tabindex="-1"></a>  goes into melting (see <span class="co">[</span><span class="ot">Melt and growth</span><span class="co">](#melt-and-growth)</span>).</span>
-<span id="cb6-86"><a href="#cb6-86" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-87"><a href="#cb6-87" aria-hidden="true" tabindex="-1"></a>The **bottom** boundary is where the two components differ:</span>
-<span id="cb6-88"><a href="#cb6-88" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-89"><a href="#cb6-89" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**`SeaIce`**: a prescribed ocean **flux** at the ice base. Heat can flow either</span>
-<span id="cb6-90"><a href="#cb6-90" aria-hidden="true" tabindex="-1"></a>  way, so both basal *growth* (ocean colder than the base) and basal *melt*</span>
-<span id="cb6-91"><a href="#cb6-91" aria-hidden="true" tabindex="-1"></a>  (ocean warmer than the base) are representable.</span>
-<span id="cb6-92"><a href="#cb6-92" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**`LandIce`**: a **Dirichlet** condition holding the base at the prescribed</span>
-<span id="cb6-93"><a href="#cb6-93" aria-hidden="true" tabindex="-1"></a>  <span class="in">`soil_surface_temperature`</span>. There is no ocean at the base of a land column.</span>
-<span id="cb6-94"><a href="#cb6-94" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-95"><a href="#cb6-95" aria-hidden="true" tabindex="-1"></a><span class="fu">### Melt and growth</span></span>
-<span id="cb6-96"><a href="#cb6-96" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-97"><a href="#cb6-97" aria-hidden="true" tabindex="-1"></a>After the temperature solve, each component closes the energy budget at the two</span>
-<span id="cb6-98"><a href="#cb6-98" aria-hidden="true" tabindex="-1"></a>surfaces.</span>
-<span id="cb6-99"><a href="#cb6-99" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-100"><a href="#cb6-100" aria-hidden="true" tabindex="-1"></a>At the **base**, the conducted flux is compared with the boundary forcing. For</span>
-<span id="cb6-101"><a href="#cb6-101" aria-hidden="true" tabindex="-1"></a><span class="in">`SeaIce`</span>, the net basal heat exchange with the ocean drives ice growth or basal</span>
-<span id="cb6-102"><a href="#cb6-102" aria-hidden="true" tabindex="-1"></a>melt through the latent heat of fusion $L_f$:</span>
-<span id="cb6-103"><a href="#cb6-103" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-104"><a href="#cb6-104" aria-hidden="true" tabindex="-1"></a>$$</span>
-<span id="cb6-105"><a href="#cb6-105" aria-hidden="true" tabindex="-1"></a>\Delta H_{\text{basal}} = -\frac{Q_{\text{base}} \, \Delta t}{\rho\, L_f}.</span>
-<span id="cb6-106"><a href="#cb6-106" aria-hidden="true" tabindex="-1"></a>$$</span>
-<span id="cb6-107"><a href="#cb6-107" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-108"><a href="#cb6-108" aria-hidden="true" tabindex="-1"></a>At the **top**, when the surface is melting, the energy left over after</span>
-<span id="cb6-109"><a href="#cb6-109" aria-hidden="true" tabindex="-1"></a>conduction into the column is used to melt snow first, then ice:</span>
-<span id="cb6-110"><a href="#cb6-110" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-111"><a href="#cb6-111" aria-hidden="true" tabindex="-1"></a>$$</span>
-<span id="cb6-112"><a href="#cb6-112" aria-hidden="true" tabindex="-1"></a>\Delta H_{\text{melt}} = \frac{(Q_{\text{net}} - Q_{\text{cond}})\,\Delta t}{\rho\, L_f}.</span>
-<span id="cb6-113"><a href="#cb6-113" aria-hidden="true" tabindex="-1"></a>$$</span>
-<span id="cb6-114"><a href="#cb6-114" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-115"><a href="#cb6-115" aria-hidden="true" tabindex="-1"></a>For <span class="in">`LandIce`</span> this is a glacier **mass balance**: accumulation (implicit in the</span>
-<span id="cb6-116"><a href="#cb6-116" aria-hidden="true" tabindex="-1"></a><span class="in">`surface_snow_thickness`</span> input) minus surface melt. For <span class="in">`SeaIce`</span> the basal term</span>
-<span id="cb6-117"><a href="#cb6-117" aria-hidden="true" tabindex="-1"></a>adds sea-ice growth from below.</span>
-<span id="cb6-118"><a href="#cb6-118" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-119"><a href="#cb6-119" aria-hidden="true" tabindex="-1"></a><span class="fu">### Albedo</span></span>
-<span id="cb6-120"><a href="#cb6-120" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-121"><a href="#cb6-121" aria-hidden="true" tabindex="-1"></a>Each component reports a surface albedo per column, chosen from three</span>
-<span id="cb6-122"><a href="#cb6-122" aria-hidden="true" tabindex="-1"></a>configurable values:</span>
-<span id="cb6-123"><a href="#cb6-123" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-124"><a href="#cb6-124" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Surface state <span class="pp">|</span> Albedo used <span class="pp">|</span></span>
-<span id="cb6-125"><a href="#cb6-125" aria-hidden="true" tabindex="-1"></a><span class="pp">|---------------|-------------|</span></span>
-<span id="cb6-126"><a href="#cb6-126" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Snow present <span class="pp">|</span> <span class="in">`albedo_snow`</span> <span class="pp">|</span></span>
-<span id="cb6-127"><a href="#cb6-127" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Bare (snow-free) ice <span class="pp">|</span> <span class="in">`albedo_ice`</span> <span class="pp">|</span></span>
-<span id="cb6-128"><a href="#cb6-128" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Actively melting <span class="pp">|</span> <span class="in">`albedo_melt`</span> <span class="pp">|</span></span>
-<span id="cb6-129"><a href="#cb6-129" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-130"><a href="#cb6-130" aria-hidden="true" tabindex="-1"></a>Melting takes precedence: a melting surface uses <span class="in">`albedo_melt`</span> regardless of</span>
-<span id="cb6-131"><a href="#cb6-131" aria-hidden="true" tabindex="-1"></a>snow cover. The same value is reported for both the direct and diffuse</span>
-<span id="cb6-132"><a href="#cb6-132" aria-hidden="true" tabindex="-1"></a>shortwave albedo diagnostics.</span>
-<span id="cb6-133"><a href="#cb6-133" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-134"><a href="#cb6-134" aria-hidden="true" tabindex="-1"></a><span class="fu">## Defect fixes relative to the old `IceSheet`</span></span>
-<span id="cb6-135"><a href="#cb6-135" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-136"><a href="#cb6-136" aria-hidden="true" tabindex="-1"></a><span class="in">`SeaIce`</span> and <span class="in">`LandIce`</span> are behaviourally faithful re-expressions of the</span>
-<span id="cb6-137"><a href="#cb6-137" aria-hidden="true" tabindex="-1"></a><span class="in">`IceSheet`</span> physics, with these deliberate corrections (documented in the</span>
-<span id="cb6-138"><a href="#cb6-138" aria-hidden="true" tabindex="-1"></a>component docstrings):</span>
-<span id="cb6-139"><a href="#cb6-139" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-140"><a href="#cb6-140" aria-hidden="true" tabindex="-1"></a><span class="ss">1. </span>**Basal boundary condition (`SeaIce`).** The base uses the prescribed ocean</span>
-<span id="cb6-141"><a href="#cb6-141" aria-hidden="true" tabindex="-1"></a>   heat flux instead of a hardcoded freezing Dirichlet condition, so basal melt</span>
-<span id="cb6-142"><a href="#cb6-142" aria-hidden="true" tabindex="-1"></a>   is possible.</span>
-<span id="cb6-143"><a href="#cb6-143" aria-hidden="true" tabindex="-1"></a><span class="ss">2. </span>**Thickness clamp.** <span class="in">`sea_ice_thickness`</span> / <span class="in">`land_ice_thickness`</span> are clamped</span>
-<span id="cb6-144"><a href="#cb6-144" aria-hidden="true" tabindex="-1"></a>   to be non-negative after melt. For <span class="in">`SeaIce`</span>, melt energy with no ice left to</span>
-<span id="cb6-145"><a href="#cb6-145" aria-hidden="true" tabindex="-1"></a>   consume is routed into <span class="in">`heat_flux_into_sea_water_due_to_sea_ice`</span> (it warms the</span>
-<span id="cb6-146"><a href="#cb6-146" aria-hidden="true" tabindex="-1"></a>   ocean directly) rather than producing negative thickness.</span>
-<span id="cb6-147"><a href="#cb6-147" aria-hidden="true" tabindex="-1"></a><span class="ss">3. </span>**Land melt reservoir (`LandIce`).** The original code decremented</span>
-<span id="cb6-148"><a href="#cb6-148" aria-hidden="true" tabindex="-1"></a>   <span class="in">`sea_ice_thickness`</span> even on land columns (a copy/paste artifact); <span class="in">`LandIce`</span></span>
-<span id="cb6-149"><a href="#cb6-149" aria-hidden="true" tabindex="-1"></a>   correctly decrements <span class="in">`land_ice_thickness`</span>.</span>
-<span id="cb6-150"><a href="#cb6-150" aria-hidden="true" tabindex="-1"></a><span class="ss">4. </span>**Configurable albedo.** The three albedos are constructor arguments rather</span>
-<span id="cb6-151"><a href="#cb6-151" aria-hidden="true" tabindex="-1"></a>   than hardcoded, and a duplicated albedo branch was removed.</span>
-<span id="cb6-152"><a href="#cb6-152" aria-hidden="true" tabindex="-1"></a><span class="ss">5. </span>**No crash on negative melt energy.** A <span class="in">`print`</span>/<span class="in">`assert False`</span> guard was</span>
-<span id="cb6-153"><a href="#cb6-153" aria-hidden="true" tabindex="-1"></a>   replaced with an <span class="in">`np.clip`</span> to zero and a debug log message — a slightly</span>
-<span id="cb6-154"><a href="#cb6-154" aria-hidden="true" tabindex="-1"></a>   negative value is a benign consequence of the melting-temperature</span>
-<span id="cb6-155"><a href="#cb6-155" aria-hidden="true" tabindex="-1"></a>   bookkeeping, not a reason to abort a run.</span>
-<span id="cb6-156"><a href="#cb6-156" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-157"><a href="#cb6-157" aria-hidden="true" tabindex="-1"></a><span class="fu">### Basal-flux sign convention (`SeaIce`)</span></span>
-<span id="cb6-158"><a href="#cb6-158" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-159"><a href="#cb6-159" aria-hidden="true" tabindex="-1"></a><span class="in">`heat_flux_into_sea_water_due_to_sea_ice`</span> follows the CF/CMIP convention:</span>
-<span id="cb6-160"><a href="#cb6-160" aria-hidden="true" tabindex="-1"></a>**positive when heat leaves the ice and enters the sea water**. The solver's</span>
-<span id="cb6-161"><a href="#cb6-161" aria-hidden="true" tabindex="-1"></a><span class="in">`Flux`</span> boundary uses the opposite convention (positive means heat *enters* the</span>
-<span id="cb6-162"><a href="#cb6-162" aria-hidden="true" tabindex="-1"></a>column). <span class="in">`SeaIce`</span> therefore negates the stored value when using it as the</span>
-<span id="cb6-163"><a href="#cb6-163" aria-hidden="true" tabindex="-1"></a>column's bottom boundary — <span class="in">`bottom_bc = Flux(-Q_into_sea_water)`</span>. This sign was</span>
-<span id="cb6-164"><a href="#cb6-164" aria-hidden="true" tabindex="-1"></a>inverted in the original implementation plan and corrected during</span>
-<span id="cb6-165"><a href="#cb6-165" aria-hidden="true" tabindex="-1"></a>implementation; a warm ocean now correctly thins the ice.</span>
-<span id="cb6-166"><a href="#cb6-166" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-167"><a href="#cb6-167" aria-hidden="true" tabindex="-1"></a><span class="fu">## The shared column solver</span></span>
-<span id="cb6-168"><a href="#cb6-168" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-169"><a href="#cb6-169" aria-hidden="true" tabindex="-1"></a>Both components delegate the temperature update to</span>
-<span id="cb6-170"><a href="#cb6-170" aria-hidden="true" tabindex="-1"></a><span class="in">`climt._core.snow_ice_column.solve_column`</span>, a reusable 1-D implicit solver. It</span>
-<span id="cb6-171"><a href="#cb6-171" aria-hidden="true" tabindex="-1"></a>is exposed separately so other 1-D column models can reuse it.</span>
-<span id="cb6-172"><a href="#cb6-172" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-173"><a href="#cb6-173" aria-hidden="true" tabindex="-1"></a><span class="in">``` python</span></span>
-<span id="cb6-174"><a href="#cb6-174" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> climt._core.snow_ice_column <span class="im">import</span> solve_column, Dirichlet, Flux</span>
-<span id="cb6-175"><a href="#cb6-175" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-176"><a href="#cb6-176" aria-hidden="true" tabindex="-1"></a>new_T <span class="op">=</span> solve_column(rho, c, kappa, temperature, dt, dz, top_bc, bottom_bc)</span>
-<span id="cb6-177"><a href="#cb6-177" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
-<span id="cb6-178"><a href="#cb6-178" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-179"><a href="#cb6-179" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`rho`</span>, <span class="in">`c`</span>, <span class="in">`kappa`</span> are length-$(n-1)$ arrays of density, heat capacity and</span>
-<span id="cb6-180"><a href="#cb6-180" aria-hidden="true" tabindex="-1"></a>  conductivity defined on the layers *between* the $n$ nodes.</span>
-<span id="cb6-181"><a href="#cb6-181" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`temperature`</span> is the length-$n$ node temperature profile (node 0 = bottom).</span>
-<span id="cb6-182"><a href="#cb6-182" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`top_bc`</span> and <span class="in">`bottom_bc`</span> are boundary-condition value objects:</span>
-<span id="cb6-183"><a href="#cb6-183" aria-hidden="true" tabindex="-1"></a><span class="ss">  - </span><span class="in">`Dirichlet(value)`</span> — fixes the node temperature to <span class="in">`value`</span>.</span>
-<span id="cb6-184"><a href="#cb6-184" aria-hidden="true" tabindex="-1"></a><span class="ss">  - </span><span class="in">`Flux(value)`</span> — a Neumann condition; <span class="in">`value`</span> is in W m⁻², **positive</span>
-<span id="cb6-185"><a href="#cb6-185" aria-hidden="true" tabindex="-1"></a>    downward into the column** at that boundary.</span>
-<span id="cb6-186"><a href="#cb6-186" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-187"><a href="#cb6-187" aria-hidden="true" tabindex="-1"></a>The solver assembles the implicit tridiagonal system, folds the boundary rows</span>
-<span id="cb6-188"><a href="#cb6-188" aria-hidden="true" tabindex="-1"></a>into the diagonal bands *before* building the sparse matrix (so the matrix is</span>
-<span id="cb6-189"><a href="#cb6-189" aria-hidden="true" tabindex="-1"></a>assembled once with its final sparsity structure, avoiding</span>
-<span id="cb6-190"><a href="#cb6-190" aria-hidden="true" tabindex="-1"></a><span class="in">`SparseEfficiencyWarning`</span>), and returns the new length-$n$ profile.</span>
-<span id="cb6-191"><a href="#cb6-191" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-192"><a href="#cb6-192" aria-hidden="true" tabindex="-1"></a>::: {.callout-warning}</span>
-<span id="cb6-193"><a href="#cb6-193" aria-hidden="true" tabindex="-1"></a><span class="fu">## The `Flux` boundary is a quasi-steady constraint</span></span>
-<span id="cb6-194"><a href="#cb6-194" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-195"><a href="#cb6-195" aria-hidden="true" tabindex="-1"></a>The <span class="in">`Flux`</span> (Neumann) boundary is implemented as an *algebraic* constraint on the</span>
-<span id="cb6-196"><a href="#cb6-196" aria-hidden="true" tabindex="-1"></a>end node rather than a time-integrated flux — behaviour inherited unchanged from</span>
-<span id="cb6-197"><a href="#cb6-197" aria-hidden="true" tabindex="-1"></a>the original <span class="in">`IceSheet`</span>. This produces a $\Delta t$-independent,</span>
-<span id="cb6-198"><a href="#cb6-198" aria-hidden="true" tabindex="-1"></a>forcing-proportional energy-conservation artifact. In practice it means</span>
-<span id="cb6-199"><a href="#cb6-199" aria-hidden="true" tabindex="-1"></a><span class="in">`SeaIce`</span> and <span class="in">`LandIce`</span> cannot pass a strict <span class="in">`atol`</span>-based *forced* energy-closure</span>
-<span id="cb6-200"><a href="#cb6-200" aria-hidden="true" tabindex="-1"></a>test; the test suite instead verifies zero-forcing no-op behaviour and the</span>
-<span id="cb6-201"><a href="#cb6-201" aria-hidden="true" tabindex="-1"></a>correct *direction* of the energy response. True energy closure across the flux</span>
-<span id="cb6-202"><a href="#cb6-202" aria-hidden="true" tabindex="-1"></a>boundary is a tracked follow-up, not a property the current solver guarantees.</span>
-<span id="cb6-203"><a href="#cb6-203" aria-hidden="true" tabindex="-1"></a>:::</span>
-<span id="cb6-204"><a href="#cb6-204" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-205"><a href="#cb6-205" aria-hidden="true" tabindex="-1"></a><span class="fu">## The `IceSheet` deprecation shim</span></span>
-<span id="cb6-206"><a href="#cb6-206" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-207"><a href="#cb6-207" aria-hidden="true" tabindex="-1"></a><span class="in">`IceSheet`</span> is retained as a thin dispatching shim. Constructing it emits a</span>
-<span id="cb6-208"><a href="#cb6-208" aria-hidden="true" tabindex="-1"></a><span class="in">`DeprecationWarning`</span>; internally it builds a <span class="in">`SeaIce`</span> and a <span class="in">`LandIce`</span>, runs both</span>
-<span id="cb6-209"><a href="#cb6-209" aria-hidden="true" tabindex="-1"></a>on the full state, and merges their per-column results by <span class="in">`area_type`</span>. New code</span>
-<span id="cb6-210"><a href="#cb6-210" aria-hidden="true" tabindex="-1"></a>should use <span class="in">`SeaIce`</span> and <span class="in">`LandIce`</span> directly.</span>
-<span id="cb6-211"><a href="#cb6-211" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-212"><a href="#cb6-212" aria-hidden="true" tabindex="-1"></a><span class="in">``` python</span></span>
-<span id="cb6-213"><a href="#cb6-213" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> warnings</span>
-<span id="cb6-214"><a href="#cb6-214" aria-hidden="true" tabindex="-1"></a>ice <span class="op">=</span> climt.IceSheet()          <span class="co"># DeprecationWarning: use SeaIce and LandIce</span></span>
-<span id="cb6-215"><a href="#cb6-215" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
-<span id="cb6-216"><a href="#cb6-216" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-217"><a href="#cb6-217" aria-hidden="true" tabindex="-1"></a>The merge is mostly a straightforward area-type mask, with one subtlety:</span>
-<span id="cb6-218"><a href="#cb6-218" aria-hidden="true" tabindex="-1"></a><span class="in">`surface_temperature`</span> is reconstructed with an explicit three-way merge (real</span>
-<span id="cb6-219"><a href="#cb6-219" aria-hidden="true" tabindex="-1"></a>input on un-owned <span class="in">`sea`</span> cells, then <span class="in">`LandIce`</span>'s value on land cells, then</span>
-<span id="cb6-220"><a href="#cb6-220" aria-hidden="true" tabindex="-1"></a><span class="in">`SeaIce`</span>'s value on sea-ice cells), because neither sub-component *takes*</span>
-<span id="cb6-221"><a href="#cb6-221" aria-hidden="true" tabindex="-1"></a><span class="in">`surface_temperature`</span> as an input — both derive it from the top of the</span>
-<span id="cb6-222"><a href="#cb6-222" aria-hidden="true" tabindex="-1"></a>temperature profile for every column, which is only meaningful on their own</span>
-<span id="cb6-223"><a href="#cb6-223" aria-hidden="true" tabindex="-1"></a>owned cells.</span>
-<span id="cb6-224"><a href="#cb6-224" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-225"><a href="#cb6-225" aria-hidden="true" tabindex="-1"></a>::: {.callout-note}</span>
-<span id="cb6-226"><a href="#cb6-226" aria-hidden="true" tabindex="-1"></a><span class="fu">## Known behaviour change</span></span>
-<span id="cb6-227"><a href="#cb6-227" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-228"><a href="#cb6-228" aria-hidden="true" tabindex="-1"></a>The old monolith computed <span class="in">`surface_downward_heat_flux_in_sea_ice`</span> for</span>
-<span id="cb6-229"><a href="#cb6-229" aria-hidden="true" tabindex="-1"></a><span class="in">`sea_ice`</span>, <span class="in">`land_ice`</span> *and* <span class="in">`land`</span> columns. The shim produces it only from the</span>
-<span id="cb6-230"><a href="#cb6-230" aria-hidden="true" tabindex="-1"></a>internal <span class="in">`SeaIce`</span> instance, so it is meaningful only on <span class="in">`sea_ice`</span> columns and</span>
-<span id="cb6-231"><a href="#cb6-231" aria-hidden="true" tabindex="-1"></a>reports the registered default (<span class="in">`0.0`</span>) on land/land-ice columns. Use <span class="in">`LandIce`</span>'s</span>
-<span id="cb6-232"><a href="#cb6-232" aria-hidden="true" tabindex="-1"></a><span class="in">`upward_heat_flux_at_ground_level_in_soil`</span> for the land-column equivalent.</span>
-<span id="cb6-233"><a href="#cb6-233" aria-hidden="true" tabindex="-1"></a>:::</span>
-<span id="cb6-234"><a href="#cb6-234" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-235"><a href="#cb6-235" aria-hidden="true" tabindex="-1"></a><span class="fu">## Constructors</span></span>
-<span id="cb6-236"><a href="#cb6-236" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-237"><a href="#cb6-237" aria-hidden="true" tabindex="-1"></a><span class="in">``` python</span></span>
-<span id="cb6-238"><a href="#cb6-238" aria-hidden="true" tabindex="-1"></a>climt.SeaIce(maximum_snow_ice_height<span class="op">=</span><span class="dv">10</span>, albedo_snow<span class="op">=</span><span class="fl">0.8</span>,</span>
-<span id="cb6-239"><a href="#cb6-239" aria-hidden="true" tabindex="-1"></a>             albedo_ice<span class="op">=</span><span class="fl">0.5</span>, albedo_melt<span class="op">=</span><span class="fl">0.2</span>)</span>
-<span id="cb6-240"><a href="#cb6-240" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-241"><a href="#cb6-241" aria-hidden="true" tabindex="-1"></a>climt.LandIce(maximum_snow_ice_height<span class="op">=</span><span class="dv">10</span>, albedo_snow<span class="op">=</span><span class="fl">0.8</span>,</span>
-<span id="cb6-242"><a href="#cb6-242" aria-hidden="true" tabindex="-1"></a>              albedo_ice<span class="op">=</span><span class="fl">0.6</span>, albedo_melt<span class="op">=</span><span class="fl">0.2</span>)</span>
-<span id="cb6-243"><a href="#cb6-243" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-244"><a href="#cb6-244" aria-hidden="true" tabindex="-1"></a>climt.IceSheet(maximum_snow_ice_height<span class="op">=</span><span class="dv">10</span>)   <span class="co"># deprecated</span></span>
-<span id="cb6-245"><a href="#cb6-245" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
-<span id="cb6-246"><a href="#cb6-246" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-247"><a href="#cb6-247" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Argument <span class="pp">|</span> <span class="in">`SeaIce`</span> default <span class="pp">|</span> <span class="in">`LandIce`</span> default <span class="pp">|</span> Description <span class="pp">|</span></span>
-<span id="cb6-248"><a href="#cb6-248" aria-hidden="true" tabindex="-1"></a><span class="pp">|----------|------------------|-------------------|-------------|</span></span>
-<span id="cb6-249"><a href="#cb6-249" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`maximum_snow_ice_height`</span> <span class="pp">|</span> <span class="in">`10`</span> <span class="pp">|</span> <span class="in">`10`</span> <span class="pp">|</span> Maximum combined snow+ice height (m). Exceeding it raises <span class="in">`ValueError`</span>. <span class="pp">|</span></span>
-<span id="cb6-250"><a href="#cb6-250" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`albedo_snow`</span> <span class="pp">|</span> <span class="in">`0.8`</span> <span class="pp">|</span> <span class="in">`0.8`</span> <span class="pp">|</span> Albedo when snow is present. <span class="pp">|</span></span>
-<span id="cb6-251"><a href="#cb6-251" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`albedo_ice`</span> <span class="pp">|</span> <span class="in">`0.5`</span> <span class="pp">|</span> <span class="in">`0.6`</span> <span class="pp">|</span> Albedo for bare ice (higher for land ice). <span class="pp">|</span></span>
-<span id="cb6-252"><a href="#cb6-252" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`albedo_melt`</span> <span class="pp">|</span> <span class="in">`0.2`</span> <span class="pp">|</span> <span class="in">`0.2`</span> <span class="pp">|</span> Albedo when the surface is melting. <span class="pp">|</span></span>
-<span id="cb6-253"><a href="#cb6-253" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-254"><a href="#cb6-254" aria-hidden="true" tabindex="-1"></a><span class="in">`SeaIce`</span> and <span class="in">`LandIce`</span> also take <span class="in">`implicit_surface_flux=True`</span>: they then take the turbulent</span>
-<span id="cb6-255"><a href="#cb6-255" aria-hidden="true" tabindex="-1"></a>fluxes and their derivatives, solve the skin implicitly and report the correction to the</span>
-<span id="cb6-256"><a href="#cb6-256" aria-hidden="true" tabindex="-1"></a>given flux. Stepped by <span class="in">`CoupledSurface`</span> as <span class="in">`Surface(ice, area_type, fluxes="implicit")`</span>, the</span>
-<span id="cb6-257"><a href="#cb6-257" aria-hidden="true" tabindex="-1"></a>given flux and its slopes include the air's response $R$; the correction is added to the</span>
-<span id="cb6-258"><a href="#cb6-258" aria-hidden="true" tabindex="-1"></a>given flux, so the air takes what the surface applied. The mode refuses <span class="in">`interval`</span>, and its</span>
-<span id="cb6-259"><a href="#cb6-259" aria-hidden="true" tabindex="-1"></a>slope is plain $dq_\mathrm{sat}/dT$ also with <span class="in">`surface_humidity="evaporation_efficiency"`</span>.</span>
-<span id="cb6-260"><a href="#cb6-260" aria-hidden="true" tabindex="-1"></a>See <span class="co">[</span><span class="ot">Implicit surface-atmosphere coupling</span><span class="co">](surface_coupling.qmd)</span>.</span>
-<span id="cb6-261"><a href="#cb6-261" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-262"><a href="#cb6-262" aria-hidden="true" tabindex="-1"></a><span class="in">`IceSheet`</span> forwards <span class="in">`maximum_snow_ice_height`</span> to both internal components.</span>
-<span id="cb6-263"><a href="#cb6-263" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-264"><a href="#cb6-264" aria-hidden="true" tabindex="-1"></a><span class="fu">## State</span></span>
-<span id="cb6-265"><a href="#cb6-265" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-266"><a href="#cb6-266" aria-hidden="true" tabindex="-1"></a><span class="fu">### `SeaIce`</span></span>
-<span id="cb6-267"><a href="#cb6-267" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-268"><a href="#cb6-268" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Role <span class="pp">|</span> Quantity <span class="pp">|</span> Dims <span class="pp">|</span> Units <span class="pp">|</span></span>
-<span id="cb6-269"><a href="#cb6-269" aria-hidden="true" tabindex="-1"></a><span class="pp">|------|----------|------|-------|</span></span>
-<span id="cb6-270"><a href="#cb6-270" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> in <span class="pp">|</span> <span class="in">`downwelling_/upwelling_ shortwave_/longwave_flux_in_air`</span> <span class="pp">|</span> <span class="in">`[*, interface_levels]`</span> <span class="pp">|</span> <span class="in">`W m^-2`</span> <span class="pp">|</span></span>
-<span id="cb6-271"><a href="#cb6-271" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> in <span class="pp">|</span> <span class="in">`surface_upward_sensible_heat_flux`</span>, <span class="in">`surface_upward_latent_heat_flux`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`W m^-2`</span> <span class="pp">|</span></span>
-<span id="cb6-272"><a href="#cb6-272" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> in <span class="pp">|</span> <span class="in">`sea_ice_thickness`</span>, <span class="in">`surface_snow_thickness`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`m`</span> <span class="pp">|</span></span>
-<span id="cb6-273"><a href="#cb6-273" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> in <span class="pp">|</span> <span class="in">`area_type`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`dimensionless`</span> <span class="pp">|</span></span>
-<span id="cb6-274"><a href="#cb6-274" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> in <span class="pp">|</span> <span class="in">`snow_and_ice_temperature`</span> <span class="pp">|</span> <span class="in">`[ice_interface_levels, *]`</span> <span class="pp">|</span> <span class="in">`degK`</span> <span class="pp">|</span></span>
-<span id="cb6-275"><a href="#cb6-275" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> in <span class="pp">|</span> <span class="in">`sea_surface_temperature`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`degK`</span> <span class="pp">|</span></span>
-<span id="cb6-276"><a href="#cb6-276" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> in <span class="pp">|</span> <span class="in">`heat_flux_into_sea_water_due_to_sea_ice`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`W m^-2`</span> <span class="pp">|</span></span>
-<span id="cb6-277"><a href="#cb6-277" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> in <span class="pp">|</span> <span class="in">`height_on_ice_interface_levels`</span> <span class="pp">|</span> <span class="in">`[ice_interface_levels, *]`</span> <span class="pp">|</span> <span class="in">`m`</span> <span class="pp">|</span></span>
-<span id="cb6-278"><a href="#cb6-278" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> out <span class="pp">|</span> <span class="in">`sea_ice_thickness`</span>, <span class="in">`surface_snow_thickness`</span>, <span class="in">`surface_temperature`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`m`</span>, <span class="in">`m`</span>, <span class="in">`degK`</span> <span class="pp">|</span></span>
-<span id="cb6-279"><a href="#cb6-279" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> out <span class="pp">|</span> <span class="in">`snow_and_ice_temperature`</span>, <span class="in">`height_on_ice_interface_levels`</span> <span class="pp">|</span> <span class="in">`[ice_interface_levels, *]`</span> <span class="pp">|</span> <span class="in">`degK`</span>, <span class="in">`m`</span> <span class="pp">|</span></span>
-<span id="cb6-280"><a href="#cb6-280" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> diag <span class="pp">|</span> <span class="in">`heat_flux_into_sea_water_due_to_sea_ice`</span>, <span class="in">`surface_downward_heat_flux_in_sea_ice`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`W m^-2`</span> <span class="pp">|</span></span>
-<span id="cb6-281"><a href="#cb6-281" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> diag <span class="pp">|</span> <span class="in">`surface_albedo_for_direct_shortwave`</span>, <span class="in">`surface_albedo_for_diffuse_shortwave`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`dimensionless`</span> <span class="pp">|</span></span>
-<span id="cb6-282"><a href="#cb6-282" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-283"><a href="#cb6-283" aria-hidden="true" tabindex="-1"></a><span class="fu">### `LandIce`</span></span>
-<span id="cb6-284"><a href="#cb6-284" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-285"><a href="#cb6-285" aria-hidden="true" tabindex="-1"></a>Same radiative and profile inputs as <span class="in">`SeaIce`</span>, but:</span>
-<span id="cb6-286"><a href="#cb6-286" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-287"><a href="#cb6-287" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Role <span class="pp">|</span> Quantity <span class="pp">|</span> Dims <span class="pp">|</span> Units <span class="pp">|</span> Notes <span class="pp">|</span></span>
-<span id="cb6-288"><a href="#cb6-288" aria-hidden="true" tabindex="-1"></a><span class="pp">|------|----------|------|-------|-------|</span></span>
-<span id="cb6-289"><a href="#cb6-289" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> in <span class="pp">|</span> <span class="in">`land_ice_thickness`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`m`</span> <span class="pp">|</span> replaces <span class="in">`sea_ice_thickness`</span> <span class="pp">|</span></span>
-<span id="cb6-290"><a href="#cb6-290" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> in <span class="pp">|</span> <span class="in">`soil_surface_temperature`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`degK`</span> <span class="pp">|</span> basal Dirichlet value <span class="pp">|</span></span>
-<span id="cb6-291"><a href="#cb6-291" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> out <span class="pp">|</span> <span class="in">`land_ice_thickness`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`m`</span> <span class="pp">|</span> <span class="pp">|</span></span>
-<span id="cb6-292"><a href="#cb6-292" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> diag <span class="pp">|</span> <span class="in">`upward_heat_flux_at_ground_level_in_soil`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`W m^-2`</span> <span class="pp">|</span> base-node conduction into the soil <span class="pp">|</span></span>
-<span id="cb6-293"><a href="#cb6-293" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> diag <span class="pp">|</span> <span class="in">`surface_albedo_for_direct_/diffuse_shortwave`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`dimensionless`</span> <span class="pp">|</span> <span class="pp">|</span></span>
-<span id="cb6-294"><a href="#cb6-294" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-295"><a href="#cb6-295" aria-hidden="true" tabindex="-1"></a>All of these quantities have registered defaults in <span class="in">`get_default_state`</span>, so</span>
-<span id="cb6-296"><a href="#cb6-296" aria-hidden="true" tabindex="-1"></a><span class="in">`get_default_state([SeaIce()])`</span> (or <span class="in">`LandIce`</span>, or <span class="in">`IceSheet`</span>) constructs a</span>
-<span id="cb6-297"><a href="#cb6-297" aria-hidden="true" tabindex="-1"></a>runnable state with no manual field creation.</span>
-<span id="cb6-298"><a href="#cb6-298" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-299"><a href="#cb6-299" aria-hidden="true" tabindex="-1"></a><span class="fu">## Example</span></span>
-<span id="cb6-300"><a href="#cb6-300" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-301"><a href="#cb6-301" aria-hidden="true" tabindex="-1"></a><span class="in">``` python</span></span>
-<span id="cb6-302"><a href="#cb6-302" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> datetime <span class="im">import</span> timedelta</span>
-<span id="cb6-303"><a href="#cb6-303" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> numpy <span class="im">as</span> np</span>
-<span id="cb6-304"><a href="#cb6-304" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> climt</span>
-<span id="cb6-305"><a href="#cb6-305" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> climt <span class="im">import</span> get_default_state, get_grid</span>
-<span id="cb6-306"><a href="#cb6-306" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-307"><a href="#cb6-307" aria-hidden="true" tabindex="-1"></a>ice <span class="op">=</span> climt.SeaIce()</span>
-<span id="cb6-308"><a href="#cb6-308" aria-hidden="true" tabindex="-1"></a>state <span class="op">=</span> get_default_state([ice], grid_state<span class="op">=</span>get_grid(nx<span class="op">=</span><span class="dv">1</span>, ny<span class="op">=</span><span class="dv">1</span>, nz<span class="op">=</span><span class="dv">10</span>))</span>
-<span id="cb6-309"><a href="#cb6-309" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-310"><a href="#cb6-310" aria-hidden="true" tabindex="-1"></a><span class="co"># Set up a sea-ice column and cool it strongly from above.</span></span>
-<span id="cb6-311"><a href="#cb6-311" aria-hidden="true" tabindex="-1"></a>state[<span class="st">"area_type"</span>].values[:] <span class="op">=</span> <span class="st">"sea_ice"</span></span>
-<span id="cb6-312"><a href="#cb6-312" aria-hidden="true" tabindex="-1"></a>state[<span class="st">"sea_ice_thickness"</span>].values[:] <span class="op">=</span> <span class="fl">1.0</span></span>
-<span id="cb6-313"><a href="#cb6-313" aria-hidden="true" tabindex="-1"></a>state[<span class="st">"snow_and_ice_temperature"</span>].values[:] <span class="op">=</span> <span class="fl">260.0</span></span>
-<span id="cb6-314"><a href="#cb6-314" aria-hidden="true" tabindex="-1"></a>state[<span class="st">"upwelling_longwave_flux_in_air"</span>].values[:] <span class="op">=</span> <span class="fl">320.0</span></span>
-<span id="cb6-315"><a href="#cb6-315" aria-hidden="true" tabindex="-1"></a>state[<span class="st">"downwelling_longwave_flux_in_air"</span>].values[:] <span class="op">=</span> <span class="fl">100.0</span></span>
-<span id="cb6-316"><a href="#cb6-316" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-317"><a href="#cb6-317" aria-hidden="true" tabindex="-1"></a>diagnostics, new_state <span class="op">=</span> ice(state, timedelta(seconds<span class="op">=</span><span class="dv">3600</span>))</span>
-<span id="cb6-318"><a href="#cb6-318" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(new_state[<span class="st">"sea_ice_thickness"</span>].values)   <span class="co"># ice has grown</span></span>
-<span id="cb6-319"><a href="#cb6-319" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
-<span id="cb6-320"><a href="#cb6-320" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-321"><a href="#cb6-321" aria-hidden="true" tabindex="-1"></a><span class="fu">## Bundled data source (initial ice thickness)</span></span>
-<span id="cb6-322"><a href="#cb6-322" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-323"><a href="#cb6-323" aria-hidden="true" tabindex="-1"></a><span class="in">`land_ice_thickness`</span> defaults to zero in <span class="in">`get_default_state`</span>, so the ice sheets</span>
-<span id="cb6-324"><a href="#cb6-324" aria-hidden="true" tabindex="-1"></a>start bare. The easiest way to initialise <span class="in">`LandIce`</span> (or <span class="in">`IceSheet`</span>) with the</span>
-<span id="cb6-325"><a href="#cb6-325" aria-hidden="true" tabindex="-1"></a>present-day Greenland and Antarctic ice sheets is to run</span>
-<span id="cb6-326"><a href="#cb6-326" aria-hidden="true" tabindex="-1"></a><span class="co">[</span><span class="ot">`LandMask`</span><span class="co">](land_mask.qmd)</span> at setup — it emits <span class="in">`land_ice_thickness`</span> (from the</span>
-<span id="cb6-327"><a href="#cb6-327" aria-hidden="true" tabindex="-1"></a>bundled ETOPO-derived <span class="co">[</span><span class="ot">topography file</span><span class="co">](topography.qmd)</span>) alongside <span class="in">`area_type`</span>:</span>
-<span id="cb6-328"><a href="#cb6-328" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-329"><a href="#cb6-329" aria-hidden="true" tabindex="-1"></a><span class="in">``` python</span></span>
-<span id="cb6-330"><a href="#cb6-330" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> climt</span>
-<span id="cb6-331"><a href="#cb6-331" aria-hidden="true" tabindex="-1"></a>mask <span class="op">=</span> climt.LandMask()          <span class="co"># load_topography=True by default</span></span>
-<span id="cb6-332"><a href="#cb6-332" aria-hidden="true" tabindex="-1"></a>state.update(mask(state))        <span class="co"># sets area_type AND land_ice_thickness</span></span>
-<span id="cb6-333"><a href="#cb6-333" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
-<span id="cb6-334"><a href="#cb6-334" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-335"><a href="#cb6-335" aria-hidden="true" tabindex="-1"></a>The underlying data (ice-surface minus bedrock, ETOPO 2022) and how to swap in</span>
-<span id="cb6-336"><a href="#cb6-336" aria-hidden="true" tabindex="-1"></a>your own is documented under <span class="co">[</span><span class="ot">Topography</span><span class="co">](topography.qmd)</span>.</span>
-<span id="cb6-337"><a href="#cb6-337" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-338"><a href="#cb6-338" aria-hidden="true" tabindex="-1"></a><span class="in">`sea_ice_thickness`</span> is prognostic and evolves from zero; a sea-ice-concentration</span>
-<span id="cb6-339"><a href="#cb6-339" aria-hidden="true" tabindex="-1"></a>climatology (e.g. NOAA PSL <span class="in">`icec.ltm.1991-2020.nc`</span>, alongside the bundled SST)</span>
-<span id="cb6-340"><a href="#cb6-340" aria-hidden="true" tabindex="-1"></a>can be used to warm-start it if desired.</span>
-<span id="cb6-341"><a href="#cb6-341" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-342"><a href="#cb6-342" aria-hidden="true" tabindex="-1"></a><span class="fu">## Source</span></span>
-<span id="cb6-343"><a href="#cb6-343" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-344"><a href="#cb6-344" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`SeaIce`</span>: <span class="co">[</span><span class="ot">`climt/_components/sea_ice/component.py`</span><span class="co">](https://github.com/CliMT/climt/blob/develop/climt/_components/sea_ice/component.py)</span></span>
-<span id="cb6-345"><a href="#cb6-345" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`LandIce`</span>: <span class="co">[</span><span class="ot">`climt/_components/land_ice/component.py`</span><span class="co">](https://github.com/CliMT/climt/blob/develop/climt/_components/land_ice/component.py)</span></span>
-<span id="cb6-346"><a href="#cb6-346" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`IceSheet`</span> shim: <span class="co">[</span><span class="ot">`climt/_components/surface_ice.py`</span><span class="co">](https://github.com/CliMT/climt/blob/develop/climt/_components/surface_ice.py)</span></span>
-<span id="cb6-347"><a href="#cb6-347" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>Column solver: <span class="co">[</span><span class="ot">`climt/_core/snow_ice_column.py`</span><span class="co">](https://github.com/CliMT/climt/blob/develop/climt/_core/snow_ice_column.py)</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb7" data-shortcodes="false"><pre class="sourceCode markdown code-with-copy"><code class="sourceCode markdown"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a><span class="co">---</span></span>
+<span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a><span class="an">title:</span><span class="co"> "Sea ice and land ice"</span></span>
+<span id="cb7-3"><a href="#cb7-3" aria-hidden="true" tabindex="-1"></a><span class="co">---</span></span>
+<span id="cb7-4"><a href="#cb7-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-5"><a href="#cb7-5" aria-hidden="true" tabindex="-1"></a><span class="fu">## Introduction</span></span>
+<span id="cb7-6"><a href="#cb7-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-7"><a href="#cb7-7" aria-hidden="true" tabindex="-1"></a><span class="in">`climt`</span> models the thermodynamics of snow and ice with two</span>
+<span id="cb7-8"><a href="#cb7-8" aria-hidden="true" tabindex="-1"></a><span class="co">[</span><span class="ot">`Stepper`</span><span class="co">](component_types.qmd)</span> components that share a single implicit</span>
+<span id="cb7-9"><a href="#cb7-9" aria-hidden="true" tabindex="-1"></a>heat-diffusion solver:</span>
+<span id="cb7-10"><a href="#cb7-10" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-11"><a href="#cb7-11" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**`SeaIce`** — a 1-D thermodynamic sea-ice model, owning columns with</span>
+<span id="cb7-12"><a href="#cb7-12" aria-hidden="true" tabindex="-1"></a>  <span class="in">`area_type == "sea_ice"`</span>. Its base exchanges heat with the ocean.</span>
+<span id="cb7-13"><a href="#cb7-13" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**`LandIce`** — a 1-D snow/ice model over <span class="in">`area_type in ("land", "land_ice")`</span></span>
+<span id="cb7-14"><a href="#cb7-14" aria-hidden="true" tabindex="-1"></a>  columns (snow-on-land and glaciers/ice sheets). Its base is tied to the soil.</span>
+<span id="cb7-15"><a href="#cb7-15" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-16"><a href="#cb7-16" aria-hidden="true" tabindex="-1"></a>Both are mechanical re-expressions of the older monolithic **`IceSheet`**</span>
+<span id="cb7-17"><a href="#cb7-17" aria-hidden="true" tabindex="-1"></a>component, refactored onto the shared column solver in</span>
+<span id="cb7-18"><a href="#cb7-18" aria-hidden="true" tabindex="-1"></a><span class="co">[</span><span class="ot">`climt._core.snow_ice_column`</span><span class="co">](#the-shared-column-solver)</span> with several physics</span>
+<span id="cb7-19"><a href="#cb7-19" aria-hidden="true" tabindex="-1"></a>defects fixed. <span class="in">`IceSheet`</span> still exists as a **deprecated dispatching shim**</span>
+<span id="cb7-20"><a href="#cb7-20" aria-hidden="true" tabindex="-1"></a>(see <span class="co">[</span><span class="ot">below</span><span class="co">](#the-icesheet-deprecation-shim)</span>) so existing scripts keep working.</span>
+<span id="cb7-21"><a href="#cb7-21" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-22"><a href="#cb7-22" aria-hidden="true" tabindex="-1"></a>The two components divide the surface by <span class="in">`area_type`</span>, so they compose without</span>
+<span id="cb7-23"><a href="#cb7-23" aria-hidden="true" tabindex="-1"></a>conflict: <span class="in">`SeaIce`</span> touches only <span class="in">`sea_ice`</span> columns, <span class="in">`LandIce`</span> only</span>
+<span id="cb7-24"><a href="#cb7-24" aria-hidden="true" tabindex="-1"></a><span class="in">`land`</span>/<span class="in">`land_ice`</span> columns, and every other column passes through unchanged.</span>
+<span id="cb7-25"><a href="#cb7-25" aria-hidden="true" tabindex="-1"></a><span class="in">`area_type`</span> itself is set by <span class="co">[</span><span class="ot">`LandMask`</span><span class="co">](land_mask.qmd)</span> (static geography) and,</span>
+<span id="cb7-26"><a href="#cb7-26" aria-hidden="true" tabindex="-1"></a>for sea ice, by <span class="in">`SeaIce`</span> as ice forms and melts.</span>
+<span id="cb7-27"><a href="#cb7-27" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-28"><a href="#cb7-28" aria-hidden="true" tabindex="-1"></a><span class="fu">## Physics</span></span>
+<span id="cb7-29"><a href="#cb7-29" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-30"><a href="#cb7-30" aria-hidden="true" tabindex="-1"></a>Both components treat a column of snow over ice as a stack of conducting layers</span>
+<span id="cb7-31"><a href="#cb7-31" aria-hidden="true" tabindex="-1"></a>and step its temperature profile forward implicitly, then convert any surface or</span>
+<span id="cb7-32"><a href="#cb7-32" aria-hidden="true" tabindex="-1"></a>basal energy imbalance into melt or growth.</span>
+<span id="cb7-33"><a href="#cb7-33" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-34"><a href="#cb7-34" aria-hidden="true" tabindex="-1"></a><span class="fu">### The conducting column</span></span>
+<span id="cb7-35"><a href="#cb7-35" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-36"><a href="#cb7-36" aria-hidden="true" tabindex="-1"></a>A column of total height $H$ (ice thickness + snow thickness) is divided into</span>
+<span id="cb7-37"><a href="#cb7-37" aria-hidden="true" tabindex="-1"></a><span class="in">`num_layers`</span> nodes. Node 0 is the **bottom** (the ice base / soil interface) and</span>
+<span id="cb7-38"><a href="#cb7-38" aria-hidden="true" tabindex="-1"></a>node $n-1$ is the **top** (the atmosphere-facing surface) — this index</span>
+<span id="cb7-39"><a href="#cb7-39" aria-hidden="true" tabindex="-1"></a>convention is shared with the solver. The layer spacing is $\Delta z = H/n$.</span>
+<span id="cb7-40"><a href="#cb7-40" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-41"><a href="#cb7-41" aria-hidden="true" tabindex="-1"></a>Each layer between nodes is assigned material properties depending on whether it</span>
+<span id="cb7-42"><a href="#cb7-42" aria-hidden="true" tabindex="-1"></a>is snow or ice. The snow fraction of the column determines the <span class="in">`snow_level`</span></span>
+<span id="cb7-43"><a href="#cb7-43" aria-hidden="true" tabindex="-1"></a>index; layers above it use snow density, heat capacity and conductivity, layers</span>
+<span id="cb7-44"><a href="#cb7-44" aria-hidden="true" tabindex="-1"></a>below it use ice values:</span>
+<span id="cb7-45"><a href="#cb7-45" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-46"><a href="#cb7-46" aria-hidden="true" tabindex="-1"></a>$$</span>
+<span id="cb7-47"><a href="#cb7-47" aria-hidden="true" tabindex="-1"></a>\rho_i,\; c_i,\; \kappa_i =</span>
+<span id="cb7-48"><a href="#cb7-48" aria-hidden="true" tabindex="-1"></a>\begin{cases}</span>
+<span id="cb7-49"><a href="#cb7-49" aria-hidden="true" tabindex="-1"></a>\rho_{\text{snow}},\, c_{\text{snow}},\, \kappa_{\text{snow}} &amp; \text{layer is snow} <span class="sc">\\</span></span>
+<span id="cb7-50"><a href="#cb7-50" aria-hidden="true" tabindex="-1"></a>\rho_{\text{ice}},\, c_{\text{ice}},\, \kappa_{\text{ice}} &amp; \text{layer is ice}</span>
+<span id="cb7-51"><a href="#cb7-51" aria-hidden="true" tabindex="-1"></a>\end{cases}</span>
+<span id="cb7-52"><a href="#cb7-52" aria-hidden="true" tabindex="-1"></a>$$</span>
+<span id="cb7-53"><a href="#cb7-53" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-54"><a href="#cb7-54" aria-hidden="true" tabindex="-1"></a>These come from <span class="in">`climt`</span>'s registered constants</span>
+<span id="cb7-55"><a href="#cb7-55" aria-hidden="true" tabindex="-1"></a>(<span class="in">`density_of_solid_phase_as_ice`</span>, <span class="in">`thermal_conductivity_of_solid_phase_as_snow`</span>,</span>
+<span id="cb7-56"><a href="#cb7-56" aria-hidden="true" tabindex="-1"></a>etc.), read via <span class="in">`get_constant`</span>.</span>
+<span id="cb7-57"><a href="#cb7-57" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-58"><a href="#cb7-58" aria-hidden="true" tabindex="-1"></a><span class="fu">### Heat diffusion</span></span>
+<span id="cb7-59"><a href="#cb7-59" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-60"><a href="#cb7-60" aria-hidden="true" tabindex="-1"></a>Within the column, temperature obeys the 1-D heat-diffusion equation</span>
+<span id="cb7-61"><a href="#cb7-61" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-62"><a href="#cb7-62" aria-hidden="true" tabindex="-1"></a>$$</span>
+<span id="cb7-63"><a href="#cb7-63" aria-hidden="true" tabindex="-1"></a>\rho c \, \frac{\partial T}{\partial t} = \frac{\partial}{\partial z}\left( \kappa \, \frac{\partial T}{\partial z} ight),</span>
+<span id="cb7-64"><a href="#cb7-64" aria-hidden="true" tabindex="-1"></a>$$</span>
+<span id="cb7-65"><a href="#cb7-65" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-66"><a href="#cb7-66" aria-hidden="true" tabindex="-1"></a>discretised implicitly (Crank–Nicolson-style) and solved with the shared column</span>
+<span id="cb7-67"><a href="#cb7-67" aria-hidden="true" tabindex="-1"></a>solver. The implicit scheme is unconditionally stable, so the model timestep is</span>
+<span id="cb7-68"><a href="#cb7-68" aria-hidden="true" tabindex="-1"></a>not restricted by the thin, highly conductive layers near the surface.</span>
+<span id="cb7-69"><a href="#cb7-69" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-70"><a href="#cb7-70" aria-hidden="true" tabindex="-1"></a><span class="fu">### Boundary conditions</span></span>
+<span id="cb7-71"><a href="#cb7-71" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-72"><a href="#cb7-72" aria-hidden="true" tabindex="-1"></a>The **top** boundary switches between two conditions depending on whether the</span>
+<span id="cb7-73"><a href="#cb7-73" aria-hidden="true" tabindex="-1"></a>surface is melting:</span>
+<span id="cb7-74"><a href="#cb7-74" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-75"><a href="#cb7-75" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>If the surface node is below freezing, the top receives a **flux** boundary —</span>
+<span id="cb7-76"><a href="#cb7-76" aria-hidden="true" tabindex="-1"></a>  the net surface energy flux $Q_{\text{net}}$ (downwelling minus upwelling</span>
+<span id="cb7-77"><a href="#cb7-77" aria-hidden="true" tabindex="-1"></a>  radiation, minus the sensible and latent heat fluxes):</span>
+<span id="cb7-78"><a href="#cb7-78" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-79"><a href="#cb7-79" aria-hidden="true" tabindex="-1"></a>  $$</span>
+<span id="cb7-80"><a href="#cb7-80" aria-hidden="true" tabindex="-1"></a>  Q_{\text{net}} = SW^{\downarrow} + LW^{\downarrow} - SW^{\uparrow} - LW^{\uparrow} - H_s - H_l .</span>
+<span id="cb7-81"><a href="#cb7-81" aria-hidden="true" tabindex="-1"></a>  $$</span>
+<span id="cb7-82"><a href="#cb7-82" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-83"><a href="#cb7-83" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>If the surface is at or above the freezing point, the top is held at the</span>
+<span id="cb7-84"><a href="#cb7-84" aria-hidden="true" tabindex="-1"></a>  freezing temperature with a **Dirichlet** condition, and the excess energy</span>
+<span id="cb7-85"><a href="#cb7-85" aria-hidden="true" tabindex="-1"></a>  goes into melting (see <span class="co">[</span><span class="ot">Melt and growth</span><span class="co">](#melt-and-growth)</span>).</span>
+<span id="cb7-86"><a href="#cb7-86" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-87"><a href="#cb7-87" aria-hidden="true" tabindex="-1"></a>The **bottom** boundary is where the two components differ:</span>
+<span id="cb7-88"><a href="#cb7-88" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-89"><a href="#cb7-89" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**`SeaIce`**: a prescribed ocean **flux** at the ice base. Heat can flow either</span>
+<span id="cb7-90"><a href="#cb7-90" aria-hidden="true" tabindex="-1"></a>  way, so both basal *growth* (ocean colder than the base) and basal *melt*</span>
+<span id="cb7-91"><a href="#cb7-91" aria-hidden="true" tabindex="-1"></a>  (ocean warmer than the base) are representable.</span>
+<span id="cb7-92"><a href="#cb7-92" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**`LandIce`**: a **Dirichlet** condition holding the base at the prescribed</span>
+<span id="cb7-93"><a href="#cb7-93" aria-hidden="true" tabindex="-1"></a>  <span class="in">`soil_surface_temperature`</span>. There is no ocean at the base of a land column.</span>
+<span id="cb7-94"><a href="#cb7-94" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-95"><a href="#cb7-95" aria-hidden="true" tabindex="-1"></a><span class="fu">### Melt and growth</span></span>
+<span id="cb7-96"><a href="#cb7-96" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-97"><a href="#cb7-97" aria-hidden="true" tabindex="-1"></a>After the temperature solve, each component closes the energy budget at the two</span>
+<span id="cb7-98"><a href="#cb7-98" aria-hidden="true" tabindex="-1"></a>surfaces.</span>
+<span id="cb7-99"><a href="#cb7-99" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-100"><a href="#cb7-100" aria-hidden="true" tabindex="-1"></a>At the **base**, the conducted flux is compared with the boundary forcing. For</span>
+<span id="cb7-101"><a href="#cb7-101" aria-hidden="true" tabindex="-1"></a><span class="in">`SeaIce`</span>, the net basal heat exchange with the ocean drives ice growth or basal</span>
+<span id="cb7-102"><a href="#cb7-102" aria-hidden="true" tabindex="-1"></a>melt through the latent heat of fusion $L_f$:</span>
+<span id="cb7-103"><a href="#cb7-103" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-104"><a href="#cb7-104" aria-hidden="true" tabindex="-1"></a>$$</span>
+<span id="cb7-105"><a href="#cb7-105" aria-hidden="true" tabindex="-1"></a>\Delta H_{\text{basal}} = -\frac{Q_{\text{base}} \, \Delta t}{\rho\, L_f}.</span>
+<span id="cb7-106"><a href="#cb7-106" aria-hidden="true" tabindex="-1"></a>$$</span>
+<span id="cb7-107"><a href="#cb7-107" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-108"><a href="#cb7-108" aria-hidden="true" tabindex="-1"></a>At the **top**, when the surface is melting, the energy left over after</span>
+<span id="cb7-109"><a href="#cb7-109" aria-hidden="true" tabindex="-1"></a>conduction into the column is used to melt snow first, then ice:</span>
+<span id="cb7-110"><a href="#cb7-110" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-111"><a href="#cb7-111" aria-hidden="true" tabindex="-1"></a>$$</span>
+<span id="cb7-112"><a href="#cb7-112" aria-hidden="true" tabindex="-1"></a>\Delta H_{\text{melt}} = \frac{(Q_{\text{net}} - Q_{\text{cond}})\,\Delta t}{\rho\, L_f}.</span>
+<span id="cb7-113"><a href="#cb7-113" aria-hidden="true" tabindex="-1"></a>$$</span>
+<span id="cb7-114"><a href="#cb7-114" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-115"><a href="#cb7-115" aria-hidden="true" tabindex="-1"></a>For <span class="in">`LandIce`</span> this is a glacier **mass balance**: accumulation (implicit in the</span>
+<span id="cb7-116"><a href="#cb7-116" aria-hidden="true" tabindex="-1"></a><span class="in">`surface_snow_thickness`</span> input) minus surface melt. For <span class="in">`SeaIce`</span> the basal term</span>
+<span id="cb7-117"><a href="#cb7-117" aria-hidden="true" tabindex="-1"></a>adds sea-ice growth from below.</span>
+<span id="cb7-118"><a href="#cb7-118" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-119"><a href="#cb7-119" aria-hidden="true" tabindex="-1"></a><span class="fu">### Albedo</span></span>
+<span id="cb7-120"><a href="#cb7-120" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-121"><a href="#cb7-121" aria-hidden="true" tabindex="-1"></a>Each component reports a surface albedo per column, chosen from three</span>
+<span id="cb7-122"><a href="#cb7-122" aria-hidden="true" tabindex="-1"></a>configurable values:</span>
+<span id="cb7-123"><a href="#cb7-123" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-124"><a href="#cb7-124" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Surface state <span class="pp">|</span> Albedo used <span class="pp">|</span></span>
+<span id="cb7-125"><a href="#cb7-125" aria-hidden="true" tabindex="-1"></a><span class="pp">|---------------|-------------|</span></span>
+<span id="cb7-126"><a href="#cb7-126" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Snow present <span class="pp">|</span> <span class="in">`albedo_snow`</span> <span class="pp">|</span></span>
+<span id="cb7-127"><a href="#cb7-127" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Bare (snow-free) ice <span class="pp">|</span> <span class="in">`albedo_ice`</span> <span class="pp">|</span></span>
+<span id="cb7-128"><a href="#cb7-128" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Actively melting <span class="pp">|</span> <span class="in">`albedo_melt`</span> <span class="pp">|</span></span>
+<span id="cb7-129"><a href="#cb7-129" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-130"><a href="#cb7-130" aria-hidden="true" tabindex="-1"></a>Melting takes precedence: a melting surface uses <span class="in">`albedo_melt`</span> regardless of</span>
+<span id="cb7-131"><a href="#cb7-131" aria-hidden="true" tabindex="-1"></a>snow cover. The same value is reported for both the direct and diffuse</span>
+<span id="cb7-132"><a href="#cb7-132" aria-hidden="true" tabindex="-1"></a>shortwave albedo diagnostics.</span>
+<span id="cb7-133"><a href="#cb7-133" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-134"><a href="#cb7-134" aria-hidden="true" tabindex="-1"></a><span class="fu">## Defect fixes relative to the old `IceSheet`</span></span>
+<span id="cb7-135"><a href="#cb7-135" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-136"><a href="#cb7-136" aria-hidden="true" tabindex="-1"></a><span class="in">`SeaIce`</span> and <span class="in">`LandIce`</span> are behaviourally faithful re-expressions of the</span>
+<span id="cb7-137"><a href="#cb7-137" aria-hidden="true" tabindex="-1"></a><span class="in">`IceSheet`</span> physics, with these deliberate corrections (documented in the</span>
+<span id="cb7-138"><a href="#cb7-138" aria-hidden="true" tabindex="-1"></a>component docstrings):</span>
+<span id="cb7-139"><a href="#cb7-139" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-140"><a href="#cb7-140" aria-hidden="true" tabindex="-1"></a><span class="ss">1. </span>**Basal boundary condition (`SeaIce`).** The base uses the prescribed ocean</span>
+<span id="cb7-141"><a href="#cb7-141" aria-hidden="true" tabindex="-1"></a>   heat flux instead of a hardcoded freezing Dirichlet condition, so basal melt</span>
+<span id="cb7-142"><a href="#cb7-142" aria-hidden="true" tabindex="-1"></a>   is possible.</span>
+<span id="cb7-143"><a href="#cb7-143" aria-hidden="true" tabindex="-1"></a><span class="ss">2. </span>**Thickness clamp.** <span class="in">`sea_ice_thickness`</span> / <span class="in">`land_ice_thickness`</span> are clamped</span>
+<span id="cb7-144"><a href="#cb7-144" aria-hidden="true" tabindex="-1"></a>   to be non-negative after melt. For <span class="in">`SeaIce`</span>, melt energy with no ice left to</span>
+<span id="cb7-145"><a href="#cb7-145" aria-hidden="true" tabindex="-1"></a>   consume is routed into <span class="in">`heat_flux_into_sea_water_due_to_sea_ice`</span> (it warms the</span>
+<span id="cb7-146"><a href="#cb7-146" aria-hidden="true" tabindex="-1"></a>   ocean directly) rather than producing negative thickness.</span>
+<span id="cb7-147"><a href="#cb7-147" aria-hidden="true" tabindex="-1"></a><span class="ss">3. </span>**Land melt reservoir (`LandIce`).** The original code decremented</span>
+<span id="cb7-148"><a href="#cb7-148" aria-hidden="true" tabindex="-1"></a>   <span class="in">`sea_ice_thickness`</span> even on land columns (a copy/paste artifact); <span class="in">`LandIce`</span></span>
+<span id="cb7-149"><a href="#cb7-149" aria-hidden="true" tabindex="-1"></a>   correctly decrements <span class="in">`land_ice_thickness`</span>.</span>
+<span id="cb7-150"><a href="#cb7-150" aria-hidden="true" tabindex="-1"></a><span class="ss">4. </span>**Configurable albedo.** The three albedos are constructor arguments rather</span>
+<span id="cb7-151"><a href="#cb7-151" aria-hidden="true" tabindex="-1"></a>   than hardcoded, and a duplicated albedo branch was removed.</span>
+<span id="cb7-152"><a href="#cb7-152" aria-hidden="true" tabindex="-1"></a><span class="ss">5. </span>**No crash on negative melt energy.** A <span class="in">`print`</span>/<span class="in">`assert False`</span> guard was</span>
+<span id="cb7-153"><a href="#cb7-153" aria-hidden="true" tabindex="-1"></a>   replaced with an <span class="in">`np.clip`</span> to zero and a debug log message — a slightly</span>
+<span id="cb7-154"><a href="#cb7-154" aria-hidden="true" tabindex="-1"></a>   negative value is a benign consequence of the melting-temperature</span>
+<span id="cb7-155"><a href="#cb7-155" aria-hidden="true" tabindex="-1"></a>   bookkeeping, not a reason to abort a run.</span>
+<span id="cb7-156"><a href="#cb7-156" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-157"><a href="#cb7-157" aria-hidden="true" tabindex="-1"></a><span class="fu">### Basal-flux sign convention (`SeaIce`)</span></span>
+<span id="cb7-158"><a href="#cb7-158" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-159"><a href="#cb7-159" aria-hidden="true" tabindex="-1"></a><span class="in">`heat_flux_into_sea_water_due_to_sea_ice`</span> follows the CF/CMIP convention:</span>
+<span id="cb7-160"><a href="#cb7-160" aria-hidden="true" tabindex="-1"></a>**positive when heat leaves the ice and enters the sea water**. The solver's</span>
+<span id="cb7-161"><a href="#cb7-161" aria-hidden="true" tabindex="-1"></a><span class="in">`Flux`</span> boundary uses the opposite convention (positive means heat *enters* the</span>
+<span id="cb7-162"><a href="#cb7-162" aria-hidden="true" tabindex="-1"></a>column). <span class="in">`SeaIce`</span> therefore negates the stored value when using it as the</span>
+<span id="cb7-163"><a href="#cb7-163" aria-hidden="true" tabindex="-1"></a>column's bottom boundary — <span class="in">`bottom_bc = Flux(-Q_into_sea_water)`</span>. This sign was</span>
+<span id="cb7-164"><a href="#cb7-164" aria-hidden="true" tabindex="-1"></a>inverted in the original implementation plan and corrected during</span>
+<span id="cb7-165"><a href="#cb7-165" aria-hidden="true" tabindex="-1"></a>implementation; a warm ocean now correctly thins the ice.</span>
+<span id="cb7-166"><a href="#cb7-166" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-167"><a href="#cb7-167" aria-hidden="true" tabindex="-1"></a><span class="fu">## The shared column solver</span></span>
+<span id="cb7-168"><a href="#cb7-168" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-169"><a href="#cb7-169" aria-hidden="true" tabindex="-1"></a>Both components delegate the temperature update to</span>
+<span id="cb7-170"><a href="#cb7-170" aria-hidden="true" tabindex="-1"></a><span class="in">`climt._core.snow_ice_column.solve_column`</span>, a reusable 1-D implicit solver. It</span>
+<span id="cb7-171"><a href="#cb7-171" aria-hidden="true" tabindex="-1"></a>is exposed separately so other 1-D column models can reuse it.</span>
+<span id="cb7-172"><a href="#cb7-172" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-173"><a href="#cb7-173" aria-hidden="true" tabindex="-1"></a><span class="in">``` python</span></span>
+<span id="cb7-174"><a href="#cb7-174" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> climt._core.snow_ice_column <span class="im">import</span> solve_column, Dirichlet, Flux</span>
+<span id="cb7-175"><a href="#cb7-175" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-176"><a href="#cb7-176" aria-hidden="true" tabindex="-1"></a>new_T <span class="op">=</span> solve_column(rho, c, kappa, temperature, dt, dz, top_bc, bottom_bc)</span>
+<span id="cb7-177"><a href="#cb7-177" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb7-178"><a href="#cb7-178" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-179"><a href="#cb7-179" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`rho`</span>, <span class="in">`c`</span>, <span class="in">`kappa`</span> are length-$(n-1)$ arrays of density, heat capacity and</span>
+<span id="cb7-180"><a href="#cb7-180" aria-hidden="true" tabindex="-1"></a>  conductivity defined on the layers *between* the $n$ nodes.</span>
+<span id="cb7-181"><a href="#cb7-181" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`temperature`</span> is the length-$n$ node temperature profile (node 0 = bottom).</span>
+<span id="cb7-182"><a href="#cb7-182" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`top_bc`</span> and <span class="in">`bottom_bc`</span> are boundary-condition value objects:</span>
+<span id="cb7-183"><a href="#cb7-183" aria-hidden="true" tabindex="-1"></a><span class="ss">  - </span><span class="in">`Dirichlet(value)`</span> — fixes the node temperature to <span class="in">`value`</span>.</span>
+<span id="cb7-184"><a href="#cb7-184" aria-hidden="true" tabindex="-1"></a><span class="ss">  - </span><span class="in">`Flux(value)`</span> — a Neumann condition; <span class="in">`value`</span> is in W m⁻², **positive</span>
+<span id="cb7-185"><a href="#cb7-185" aria-hidden="true" tabindex="-1"></a>    downward into the column** at that boundary.</span>
+<span id="cb7-186"><a href="#cb7-186" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-187"><a href="#cb7-187" aria-hidden="true" tabindex="-1"></a>The solver assembles the implicit tridiagonal system, folds the boundary rows</span>
+<span id="cb7-188"><a href="#cb7-188" aria-hidden="true" tabindex="-1"></a>into the diagonal bands *before* building the sparse matrix (so the matrix is</span>
+<span id="cb7-189"><a href="#cb7-189" aria-hidden="true" tabindex="-1"></a>assembled once with its final sparsity structure, avoiding</span>
+<span id="cb7-190"><a href="#cb7-190" aria-hidden="true" tabindex="-1"></a><span class="in">`SparseEfficiencyWarning`</span>), and returns the new length-$n$ profile.</span>
+<span id="cb7-191"><a href="#cb7-191" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-192"><a href="#cb7-192" aria-hidden="true" tabindex="-1"></a><span class="fu">## Running on JAX</span></span>
+<span id="cb7-193"><a href="#cb7-193" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-194"><a href="#cb7-194" aria-hidden="true" tabindex="-1"></a><span class="in">`LandIce`</span> and <span class="in">`LandIceSurface(implicit_fluxes=True)`</span> run on JAX when any state value is a</span>
+<span id="cb7-195"><a href="#cb7-195" aria-hidden="true" tabindex="-1"></a><span class="in">`jax.Array`</span> (64-bit required); <span class="in">`area_type`</span> stays a NumPy string array, and for</span>
+<span id="cb7-196"><a href="#cb7-196" aria-hidden="true" tabindex="-1"></a><span class="in">`LandIceSurface`</span> it fixes the packed land-ice columns. The column solver is</span>
+<span id="cb7-197"><a href="#cb7-197" aria-hidden="true" tabindex="-1"></a><span class="in">`solve_column_jax`</span> (<span class="in">`climt/_core/snow_ice_column_jax.py`</span>), which solves all columns at</span>
+<span id="cb7-198"><a href="#cb7-198" aria-hidden="true" tabindex="-1"></a>once. Where the melting first guess fails, both solves are done for every column and one</span>
+<span id="cb7-199"><a href="#cb7-199" aria-hidden="true" tabindex="-1"></a>is picked. The constants are those at construction. Differences from NumPy:</span>
+<span id="cb7-200"><a href="#cb7-200" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-201"><a href="#cb7-201" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>the check against the maximum snow and ice height runs only on a concrete state, not</span>
+<span id="cb7-202"><a href="#cb7-202" aria-hidden="true" tabindex="-1"></a>  inside <span class="in">`jax.jit`</span>;</span>
+<span id="cb7-203"><a href="#cb7-203" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>negative melt energy is clamped without a debug log message;</span>
+<span id="cb7-204"><a href="#cb7-204" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>the melt energy is rounded to 6 decimals as on NumPy, so the derivative of the melted</span>
+<span id="cb7-205"><a href="#cb7-205" aria-hidden="true" tabindex="-1"></a>  thickness is zero.</span>
+<span id="cb7-206"><a href="#cb7-206" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-207"><a href="#cb7-207" aria-hidden="true" tabindex="-1"></a><span class="in">`LandIceSurface(implicit_fluxes=False)`</span> has no JAX path, and every member of</span>
+<span id="cb7-208"><a href="#cb7-208" aria-hidden="true" tabindex="-1"></a><span class="in">`diagnostics=`</span> must have <span class="in">`has_jax_kernel`</span> (as <span class="in">`ConstantDrag`</span> does).</span>
+<span id="cb7-209"><a href="#cb7-209" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-210"><a href="#cb7-210" aria-hidden="true" tabindex="-1"></a>On a CPU, one jitted <span class="in">`LandIceSurface`</span> call for the 468 land-ice cells of a 95×48 grid</span>
+<span id="cb7-211"><a href="#cb7-211" aria-hidden="true" tabindex="-1"></a>takes about 17 ms with the default 2000 levels and 1 ms with 200 levels. With 200 levels</span>
+<span id="cb7-212"><a href="#cb7-212" aria-hidden="true" tabindex="-1"></a>(0.5 m layers instead of 0.05 m) the skin temperature's daily range in a sunlit column is</span>
+<span id="cb7-213"><a href="#cb7-213" aria-hidden="true" tabindex="-1"></a>much larger (20 K against 13 K in the interior-summer case of</span>
+<span id="cb7-214"><a href="#cb7-214" aria-hidden="true" tabindex="-1"></a><span class="in">`scripts/experiments/land_ice_jax_cost.py`</span>). Part of that is probably the longwave oscillation</span>
+<span id="cb7-215"><a href="#cb7-215" aria-hidden="true" tabindex="-1"></a>described <span class="co">[</span><span class="ot">below</span><span class="co">](#what-is-implicit-at-the-skin-and-calm-air)</span>, not the resolution alone.</span>
+<span id="cb7-216"><a href="#cb7-216" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-217"><a href="#cb7-217" aria-hidden="true" tabindex="-1"></a>::: {.callout-warning}</span>
+<span id="cb7-218"><a href="#cb7-218" aria-hidden="true" tabindex="-1"></a><span class="fu">## The `Flux` boundary is a quasi-steady constraint</span></span>
+<span id="cb7-219"><a href="#cb7-219" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-220"><a href="#cb7-220" aria-hidden="true" tabindex="-1"></a>The <span class="in">`Flux`</span> (Neumann) boundary is implemented as an *algebraic* constraint on the</span>
+<span id="cb7-221"><a href="#cb7-221" aria-hidden="true" tabindex="-1"></a>end node rather than a time-integrated flux — behaviour inherited unchanged from</span>
+<span id="cb7-222"><a href="#cb7-222" aria-hidden="true" tabindex="-1"></a>the original <span class="in">`IceSheet`</span>. This produces a $\Delta t$-independent,</span>
+<span id="cb7-223"><a href="#cb7-223" aria-hidden="true" tabindex="-1"></a>forcing-proportional energy-conservation artifact. In practice it means</span>
+<span id="cb7-224"><a href="#cb7-224" aria-hidden="true" tabindex="-1"></a><span class="in">`SeaIce`</span> and <span class="in">`LandIce`</span> cannot pass a strict <span class="in">`atol`</span>-based *forced* energy-closure</span>
+<span id="cb7-225"><a href="#cb7-225" aria-hidden="true" tabindex="-1"></a>test; the test suite instead verifies zero-forcing no-op behaviour and the</span>
+<span id="cb7-226"><a href="#cb7-226" aria-hidden="true" tabindex="-1"></a>correct *direction* of the energy response. True energy closure across the flux</span>
+<span id="cb7-227"><a href="#cb7-227" aria-hidden="true" tabindex="-1"></a>boundary is a tracked follow-up, not a property the current solver guarantees.</span>
+<span id="cb7-228"><a href="#cb7-228" aria-hidden="true" tabindex="-1"></a>:::</span>
+<span id="cb7-229"><a href="#cb7-229" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-230"><a href="#cb7-230" aria-hidden="true" tabindex="-1"></a><span class="fu">## What is implicit at the skin, and calm air</span></span>
+<span id="cb7-231"><a href="#cb7-231" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-232"><a href="#cb7-232" aria-hidden="true" tabindex="-1"></a>Heat conduction is solved implicitly. With <span class="in">`implicit_surface_flux=True`</span> (<span class="in">`SeaIce`</span>, <span class="in">`LandIce`</span>)</span>
+<span id="cb7-233"><a href="#cb7-233" aria-hidden="true" tabindex="-1"></a>or <span class="in">`implicit_fluxes=True`</span> (<span class="in">`LandIceSurface`</span>) so are the sensible and latent heat fluxes. The</span>
+<span id="cb7-234"><a href="#cb7-234" aria-hidden="true" tabindex="-1"></a>emitted longwave is not: it stays at the skin temperature of the last radiation call. The</span>
+<span id="cb7-235"><a href="#cb7-235" aria-hidden="true" tabindex="-1"></a>turbulent fluxes can be corrected because the boundary layer takes the correction; the</span>
+<span id="cb7-236"><a href="#cb7-236" aria-hidden="true" tabindex="-1"></a>radiation has already been computed.</span>
+<span id="cb7-237"><a href="#cb7-237" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-238"><a href="#cb7-238" aria-hidden="true" tabindex="-1"></a>The top node has no heat capacity, so its temperature follows the flux at once. Each radiation</span>
+<span id="cb7-239"><a href="#cb7-239" aria-hidden="true" tabindex="-1"></a>call multiplies an error in the skin temperature by about</span>
+<span id="cb7-240"><a href="#cb7-240" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-241"><a href="#cb7-241" aria-hidden="true" tabindex="-1"></a>$$</span>
+<span id="cb7-242"><a href="#cb7-242" aria-hidden="true" tabindex="-1"></a>-\frac{4\sigma T^3\,\Delta z/k}{1 + \beta\,\Delta z/k},</span>
+<span id="cb7-243"><a href="#cb7-243" aria-hidden="true" tabindex="-1"></a>$$</span>
+<span id="cb7-244"><a href="#cb7-244" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-245"><a href="#cb7-245" aria-hidden="true" tabindex="-1"></a>where $\Delta z$ is the layer thickness, $k$ the conductivity of ice (2.2 W m⁻¹ K⁻¹) or snow</span>
+<span id="cb7-246"><a href="#cb7-246" aria-hidden="true" tabindex="-1"></a>(0.2), and $\beta$ the air coupling: the change of the sensible and latent heat fluxes per kelvin</span>
+<span id="cb7-247"><a href="#cb7-247" aria-hidden="true" tabindex="-1"></a>of skin temperature. Beyond 1 in size the skin oscillates and blows up. The numerator, measured in</span>
+<span id="cb7-248"><a href="#cb7-248" aria-hidden="true" tabindex="-1"></a>calm air at 250 K (<span class="in">`SeaIce`</span> and <span class="in">`LandIce`</span> split the column into 10 levels here, whatever its</span>
+<span id="cb7-249"><a href="#cb7-249" aria-hidden="true" tabindex="-1"></a>thickness):</span>
+<span id="cb7-250"><a href="#cb7-250" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-251"><a href="#cb7-251" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Surface <span class="pp">|</span> After one 10-minute step <span class="pp">|</span> After 1 h <span class="pp">|</span></span>
+<span id="cb7-252"><a href="#cb7-252" aria-hidden="true" tabindex="-1"></a><span class="pp">|---|---|---|</span></span>
+<span id="cb7-253"><a href="#cb7-253" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`LandIceSurface`</span>, default 5 cm layers <span class="pp">|</span> 0.09 <span class="pp">|</span> 0.16 <span class="pp">|</span></span>
+<span id="cb7-254"><a href="#cb7-254" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`SeaIce`</span>, 1 m of ice <span class="pp">|</span> 0.17 <span class="pp">|</span> 0.21 <span class="pp">|</span></span>
+<span id="cb7-255"><a href="#cb7-255" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`SeaIce`</span> or <span class="in">`LandIce`</span>, 3 m of ice <span class="pp">|</span> 0.48 <span class="pp">|</span> 0.50 <span class="pp">|</span></span>
+<span id="cb7-256"><a href="#cb7-256" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`SeaIce`</span> or <span class="in">`LandIce`</span>, 9 m of ice <span class="pp">|</span> **1.44** | **1.44** <span class="pp">|</span></span>
+<span id="cb7-257"><a href="#cb7-257" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`SeaIce`</span>, 1 m of ice under 0.3 m of snow <span class="pp">|</span> **2.3** | **2.7** <span class="pp">|</span></span>
+<span id="cb7-258"><a href="#cb7-258" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`BucketHydrology`</span> (0.1 m of soil), <span class="in">`SecondBEST`</span>, <span class="in">`SlabSurface`</span> <span class="pp">|</span> ≤ 0.01 <span class="pp">|</span> ≤ 0.06 <span class="pp">|</span></span>
+<span id="cb7-259"><a href="#cb7-259" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-260"><a href="#cb7-260" aria-hidden="true" tabindex="-1"></a>The last row is safe because those surfaces have a heat capacity.</span>
+<span id="cb7-261"><a href="#cb7-261" aria-hidden="true" tabindex="-1"></a><span class="co">[</span><span class="ot">`ThicknessDistributionSeaIce`</span><span class="co">](sea_ice_itd.qmd)</span> includes $4\sigma T^3$ in its implicit solve.</span>
+<span id="cb7-262"><a href="#cb7-262" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-263"><a href="#cb7-263" aria-hidden="true" tabindex="-1"></a>**Wind removes the problem.** If $\beta &gt; 4\sigma T^3$ (2.8 to 4.5 W m⁻² K⁻¹ between 230 and</span>
+<span id="cb7-264"><a href="#cb7-264" aria-hidden="true" tabindex="-1"></a>270 K), the skin is stable for any thickness of ice or snow. With the constant drag coefficient</span>
+<span id="cb7-265"><a href="#cb7-265" aria-hidden="true" tabindex="-1"></a>0.0011 that needs a wind of 1.6 to 2.0 m s⁻¹. The column of 1 m of ice under 0.3 m of snow, with</span>
+<span id="cb7-266"><a href="#cb7-266" aria-hidden="true" tabindex="-1"></a>longwave updated hourly, blows up within 3 h in calm air and within 28 h at 0.5 m s⁻¹. At</span>
+<span id="cb7-267"><a href="#cb7-267" aria-hidden="true" tabindex="-1"></a>1 m s⁻¹ it swings by 70 K without growing, and from 1.5 m s⁻¹ it is steady</span>
+<span id="cb7-268"><a href="#cb7-268" aria-hidden="true" tabindex="-1"></a>(<span class="in">`scripts/experiments/skin_longwave_stability.py`</span>).</span>
+<span id="cb7-269"><a href="#cb7-269" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-270"><a href="#cb7-270" aria-hidden="true" tabindex="-1"></a>The usual cure is a minimum wind in the bulk formula. Every climt surface that computes its own</span>
+<span id="cb7-271"><a href="#cb7-271" aria-hidden="true" tabindex="-1"></a>fluxes takes one as <span class="in">`minimum_wind_speed`</span>, in m s⁻¹: <span class="in">`CoupledSurface([...])`</span> for its <span class="in">`"bulk"`</span> and</span>
+<span id="cb7-272"><a href="#cb7-272" aria-hidden="true" tabindex="-1"></a><span class="in">`"implicit"`</span> surfaces, and <span class="in">`BucketHydrology`</span>, <span class="in">`LandIceSurface`</span> (with <span class="in">`implicit_fluxes=True`</span>),</span>
+<span id="cb7-273"><a href="#cb7-273" aria-hidden="true" tabindex="-1"></a><span class="in">`DataOcean`</span> and <span class="in">`ThicknessDistributionSeaIce`</span> for their own. The default is 0, no minimum</span>
+<span id="cb7-274"><a href="#cb7-274" aria-hidden="true" tabindex="-1"></a>(<span class="in">`SecondBEST`</span>: 1). Give the same value to all the surfaces of a run:</span>
+<span id="cb7-275"><a href="#cb7-275" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-276"><a href="#cb7-276" aria-hidden="true" tabindex="-1"></a><span class="in">```python</span></span>
+<span id="cb7-277"><a href="#cb7-277" aria-hidden="true" tabindex="-1"></a>surface <span class="op">=</span> climt.CoupledSurface([</span>
+<span id="cb7-278"><a href="#cb7-278" aria-hidden="true" tabindex="-1"></a>    climt.Surface(ocean, <span class="st">"sea"</span>),</span>
+<span id="cb7-279"><a href="#cb7-279" aria-hidden="true" tabindex="-1"></a>    climt.Surface(climt.BucketHydrology(minimum_wind_speed<span class="op">=</span><span class="fl">2.0</span>), <span class="st">"land"</span>, fluxes<span class="op">=</span><span class="st">"model"</span>),</span>
+<span id="cb7-280"><a href="#cb7-280" aria-hidden="true" tabindex="-1"></a>    climt.Surface(climt.LandIceSurface(implicit_fluxes<span class="op">=</span><span class="va">True</span>, minimum_wind_speed<span class="op">=</span><span class="fl">2.0</span>),</span>
+<span id="cb7-281"><a href="#cb7-281" aria-hidden="true" tabindex="-1"></a>                  <span class="st">"land_ice"</span>, fluxes<span class="op">=</span><span class="st">"model"</span>),</span>
+<span id="cb7-282"><a href="#cb7-282" aria-hidden="true" tabindex="-1"></a>], minimum_wind_speed<span class="op">=</span><span class="fl">2.0</span>)</span>
+<span id="cb7-283"><a href="#cb7-283" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb7-284"><a href="#cb7-284" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-285"><a href="#cb7-285" aria-hidden="true" tabindex="-1"></a>It changes the heat and moisture fluxes only, not the wind or the stress, and what the surface</span>
+<span id="cb7-286"><a href="#cb7-286" aria-hidden="true" tabindex="-1"></a>loses is still what the air gains. Both Earth AMIPs use 2 m s⁻¹ (<span class="in">`examples/amip/settings.py`</span>).</span>
+<span id="cb7-287"><a href="#cb7-287" aria-hidden="true" tabindex="-1"></a>Applied to the daily-mean winds of a four-year AMIP, that adds 0.17 W m⁻² of latent and</span>
+<span id="cb7-288"><a href="#cb7-288" aria-hidden="true" tabindex="-1"></a>0.04 W m⁻² of sensible heat to the global means.</span>
+<span id="cb7-289"><a href="#cb7-289" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-290"><a href="#cb7-290" aria-hidden="true" tabindex="-1"></a>Three things to keep in mind:</span>
+<span id="cb7-291"><a href="#cb7-291" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-292"><a href="#cb7-292" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>A spun-up GCM is rarely calm. In the last year of a four-year AMIP at 3.75°, the daily-mean</span>
+<span id="cb7-293"><a href="#cb7-293" aria-hidden="true" tabindex="-1"></a>  lowest-level wind was below 1 m s⁻¹ in 0.7 % of the land-ice cell-days, 0.5 % over sea poleward</span>
+<span id="cb7-294"><a href="#cb7-294" aria-hidden="true" tabindex="-1"></a>  of 65° and 0.1 % over land; below 2 m s⁻¹ in 5 %, 4 % and 2 %. The first days from a state of</span>
+<span id="cb7-295"><a href="#cb7-295" aria-hidden="true" tabindex="-1"></a>  rest are much calmer. In a single column you set the wind, so set at least 2 m s⁻¹ over snow or</span>
+<span id="cb7-296"><a href="#cb7-296" aria-hidden="true" tabindex="-1"></a>  thick ice, or pass the minimum.</span>
+<span id="cb7-297"><a href="#cb7-297" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>A minimum wind helps only as far as the drag coefficient does. A stability-dependent drag, such</span>
+<span id="cb7-298"><a href="#cb7-298" aria-hidden="true" tabindex="-1"></a>  as <span class="in">`LouisDrag`</span>, falls in the cold, stable air over ice. With a coefficient of 0.00011 the snowy</span>
+<span id="cb7-299"><a href="#cb7-299" aria-hidden="true" tabindex="-1"></a>  column above still blows up at 5 m s⁻¹.</span>
+<span id="cb7-300"><a href="#cb7-300" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>Thin layers are safe in any wind: below about 0.5 m for ice and 0.04 m for snow at the melting</span>
+<span id="cb7-301"><a href="#cb7-301" aria-hidden="true" tabindex="-1"></a>  point.</span>
+<span id="cb7-302"><a href="#cb7-302" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-303"><a href="#cb7-303" aria-hidden="true" tabindex="-1"></a><span class="fu">## The `IceSheet` deprecation shim</span></span>
+<span id="cb7-304"><a href="#cb7-304" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-305"><a href="#cb7-305" aria-hidden="true" tabindex="-1"></a><span class="in">`IceSheet`</span> is retained as a thin dispatching shim. Constructing it emits a</span>
+<span id="cb7-306"><a href="#cb7-306" aria-hidden="true" tabindex="-1"></a><span class="in">`DeprecationWarning`</span>; internally it builds a <span class="in">`SeaIce`</span> and a <span class="in">`LandIce`</span>, runs both</span>
+<span id="cb7-307"><a href="#cb7-307" aria-hidden="true" tabindex="-1"></a>on the full state, and merges their per-column results by <span class="in">`area_type`</span>. New code</span>
+<span id="cb7-308"><a href="#cb7-308" aria-hidden="true" tabindex="-1"></a>should use <span class="in">`SeaIce`</span> and <span class="in">`LandIce`</span> directly.</span>
+<span id="cb7-309"><a href="#cb7-309" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-310"><a href="#cb7-310" aria-hidden="true" tabindex="-1"></a><span class="in">``` python</span></span>
+<span id="cb7-311"><a href="#cb7-311" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> warnings</span>
+<span id="cb7-312"><a href="#cb7-312" aria-hidden="true" tabindex="-1"></a>ice <span class="op">=</span> climt.IceSheet()          <span class="co"># DeprecationWarning: use SeaIce and LandIce</span></span>
+<span id="cb7-313"><a href="#cb7-313" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb7-314"><a href="#cb7-314" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-315"><a href="#cb7-315" aria-hidden="true" tabindex="-1"></a>The merge is mostly a straightforward area-type mask, with one subtlety:</span>
+<span id="cb7-316"><a href="#cb7-316" aria-hidden="true" tabindex="-1"></a><span class="in">`surface_temperature`</span> is reconstructed with an explicit three-way merge (real</span>
+<span id="cb7-317"><a href="#cb7-317" aria-hidden="true" tabindex="-1"></a>input on un-owned <span class="in">`sea`</span> cells, then <span class="in">`LandIce`</span>'s value on land cells, then</span>
+<span id="cb7-318"><a href="#cb7-318" aria-hidden="true" tabindex="-1"></a><span class="in">`SeaIce`</span>'s value on sea-ice cells), because neither sub-component *takes*</span>
+<span id="cb7-319"><a href="#cb7-319" aria-hidden="true" tabindex="-1"></a><span class="in">`surface_temperature`</span> as an input — both derive it from the top of the</span>
+<span id="cb7-320"><a href="#cb7-320" aria-hidden="true" tabindex="-1"></a>temperature profile for every column, which is only meaningful on their own</span>
+<span id="cb7-321"><a href="#cb7-321" aria-hidden="true" tabindex="-1"></a>owned cells.</span>
+<span id="cb7-322"><a href="#cb7-322" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-323"><a href="#cb7-323" aria-hidden="true" tabindex="-1"></a>::: {.callout-note}</span>
+<span id="cb7-324"><a href="#cb7-324" aria-hidden="true" tabindex="-1"></a><span class="fu">## Known behaviour change</span></span>
+<span id="cb7-325"><a href="#cb7-325" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-326"><a href="#cb7-326" aria-hidden="true" tabindex="-1"></a>The old monolith computed <span class="in">`surface_downward_heat_flux_in_sea_ice`</span> for</span>
+<span id="cb7-327"><a href="#cb7-327" aria-hidden="true" tabindex="-1"></a><span class="in">`sea_ice`</span>, <span class="in">`land_ice`</span> *and* <span class="in">`land`</span> columns. The shim produces it only from the</span>
+<span id="cb7-328"><a href="#cb7-328" aria-hidden="true" tabindex="-1"></a>internal <span class="in">`SeaIce`</span> instance, so it is meaningful only on <span class="in">`sea_ice`</span> columns and</span>
+<span id="cb7-329"><a href="#cb7-329" aria-hidden="true" tabindex="-1"></a>reports the registered default (<span class="in">`0.0`</span>) on land/land-ice columns. Use <span class="in">`LandIce`</span>'s</span>
+<span id="cb7-330"><a href="#cb7-330" aria-hidden="true" tabindex="-1"></a><span class="in">`upward_heat_flux_at_ground_level_in_soil`</span> for the land-column equivalent.</span>
+<span id="cb7-331"><a href="#cb7-331" aria-hidden="true" tabindex="-1"></a>:::</span>
+<span id="cb7-332"><a href="#cb7-332" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-333"><a href="#cb7-333" aria-hidden="true" tabindex="-1"></a><span class="fu">## Constructors</span></span>
+<span id="cb7-334"><a href="#cb7-334" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-335"><a href="#cb7-335" aria-hidden="true" tabindex="-1"></a><span class="in">``` python</span></span>
+<span id="cb7-336"><a href="#cb7-336" aria-hidden="true" tabindex="-1"></a>climt.SeaIce(maximum_snow_ice_height<span class="op">=</span><span class="dv">10</span>, albedo_snow<span class="op">=</span><span class="fl">0.8</span>,</span>
+<span id="cb7-337"><a href="#cb7-337" aria-hidden="true" tabindex="-1"></a>             albedo_ice<span class="op">=</span><span class="fl">0.5</span>, albedo_melt<span class="op">=</span><span class="fl">0.2</span>)</span>
+<span id="cb7-338"><a href="#cb7-338" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-339"><a href="#cb7-339" aria-hidden="true" tabindex="-1"></a>climt.LandIce(maximum_snow_ice_height<span class="op">=</span><span class="dv">10</span>, albedo_snow<span class="op">=</span><span class="fl">0.8</span>,</span>
+<span id="cb7-340"><a href="#cb7-340" aria-hidden="true" tabindex="-1"></a>              albedo_ice<span class="op">=</span><span class="fl">0.6</span>, albedo_melt<span class="op">=</span><span class="fl">0.2</span>)</span>
+<span id="cb7-341"><a href="#cb7-341" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-342"><a href="#cb7-342" aria-hidden="true" tabindex="-1"></a>climt.IceSheet(maximum_snow_ice_height<span class="op">=</span><span class="dv">10</span>)   <span class="co"># deprecated</span></span>
+<span id="cb7-343"><a href="#cb7-343" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb7-344"><a href="#cb7-344" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-345"><a href="#cb7-345" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Argument <span class="pp">|</span> <span class="in">`SeaIce`</span> default <span class="pp">|</span> <span class="in">`LandIce`</span> default <span class="pp">|</span> Description <span class="pp">|</span></span>
+<span id="cb7-346"><a href="#cb7-346" aria-hidden="true" tabindex="-1"></a><span class="pp">|----------|------------------|-------------------|-------------|</span></span>
+<span id="cb7-347"><a href="#cb7-347" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`maximum_snow_ice_height`</span> <span class="pp">|</span> <span class="in">`10`</span> <span class="pp">|</span> <span class="in">`10`</span> <span class="pp">|</span> Maximum combined snow+ice height (m). Exceeding it raises <span class="in">`ValueError`</span>. <span class="pp">|</span></span>
+<span id="cb7-348"><a href="#cb7-348" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`albedo_snow`</span> <span class="pp">|</span> <span class="in">`0.8`</span> <span class="pp">|</span> <span class="in">`0.8`</span> <span class="pp">|</span> Albedo when snow is present. <span class="pp">|</span></span>
+<span id="cb7-349"><a href="#cb7-349" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`albedo_ice`</span> <span class="pp">|</span> <span class="in">`0.5`</span> <span class="pp">|</span> <span class="in">`0.6`</span> <span class="pp">|</span> Albedo for bare ice (higher for land ice). <span class="pp">|</span></span>
+<span id="cb7-350"><a href="#cb7-350" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`albedo_melt`</span> <span class="pp">|</span> <span class="in">`0.2`</span> <span class="pp">|</span> <span class="in">`0.2`</span> <span class="pp">|</span> Albedo when the surface is melting. <span class="pp">|</span></span>
+<span id="cb7-351"><a href="#cb7-351" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-352"><a href="#cb7-352" aria-hidden="true" tabindex="-1"></a><span class="in">`SeaIce`</span> and <span class="in">`LandIce`</span> also take <span class="in">`implicit_surface_flux=True`</span>: they then take the turbulent</span>
+<span id="cb7-353"><a href="#cb7-353" aria-hidden="true" tabindex="-1"></a>fluxes and their derivatives, solve the skin implicitly and report the correction to the</span>
+<span id="cb7-354"><a href="#cb7-354" aria-hidden="true" tabindex="-1"></a>given flux. Stepped by <span class="in">`CoupledSurface`</span> as <span class="in">`Surface(ice, area_type, fluxes="implicit")`</span>, the</span>
+<span id="cb7-355"><a href="#cb7-355" aria-hidden="true" tabindex="-1"></a>given flux and its slopes include the air's response $R$; the correction is added to the</span>
+<span id="cb7-356"><a href="#cb7-356" aria-hidden="true" tabindex="-1"></a>given flux, so the air takes what the surface applied. The mode refuses <span class="in">`interval`</span>, and its</span>
+<span id="cb7-357"><a href="#cb7-357" aria-hidden="true" tabindex="-1"></a>slope is plain $dq_\mathrm{sat}/dT$ also with <span class="in">`surface_humidity="evaporation_efficiency"`</span>.</span>
+<span id="cb7-358"><a href="#cb7-358" aria-hidden="true" tabindex="-1"></a>See <span class="co">[</span><span class="ot">Implicit surface-atmosphere coupling</span><span class="co">](surface_coupling.qmd)</span>.</span>
+<span id="cb7-359"><a href="#cb7-359" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-360"><a href="#cb7-360" aria-hidden="true" tabindex="-1"></a><span class="in">`IceSheet`</span> forwards <span class="in">`maximum_snow_ice_height`</span> to both internal components.</span>
+<span id="cb7-361"><a href="#cb7-361" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-362"><a href="#cb7-362" aria-hidden="true" tabindex="-1"></a><span class="fu">## State</span></span>
+<span id="cb7-363"><a href="#cb7-363" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-364"><a href="#cb7-364" aria-hidden="true" tabindex="-1"></a><span class="fu">### `SeaIce`</span></span>
+<span id="cb7-365"><a href="#cb7-365" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-366"><a href="#cb7-366" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Role <span class="pp">|</span> Quantity <span class="pp">|</span> Dims <span class="pp">|</span> Units <span class="pp">|</span></span>
+<span id="cb7-367"><a href="#cb7-367" aria-hidden="true" tabindex="-1"></a><span class="pp">|------|----------|------|-------|</span></span>
+<span id="cb7-368"><a href="#cb7-368" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> in <span class="pp">|</span> <span class="in">`downwelling_/upwelling_ shortwave_/longwave_flux_in_air`</span> <span class="pp">|</span> <span class="in">`[*, interface_levels]`</span> <span class="pp">|</span> <span class="in">`W m^-2`</span> <span class="pp">|</span></span>
+<span id="cb7-369"><a href="#cb7-369" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> in <span class="pp">|</span> <span class="in">`surface_upward_sensible_heat_flux`</span>, <span class="in">`surface_upward_latent_heat_flux`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`W m^-2`</span> <span class="pp">|</span></span>
+<span id="cb7-370"><a href="#cb7-370" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> in <span class="pp">|</span> <span class="in">`sea_ice_thickness`</span>, <span class="in">`surface_snow_thickness`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`m`</span> <span class="pp">|</span></span>
+<span id="cb7-371"><a href="#cb7-371" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> in <span class="pp">|</span> <span class="in">`area_type`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`dimensionless`</span> <span class="pp">|</span></span>
+<span id="cb7-372"><a href="#cb7-372" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> in <span class="pp">|</span> <span class="in">`snow_and_ice_temperature`</span> <span class="pp">|</span> <span class="in">`[ice_interface_levels, *]`</span> <span class="pp">|</span> <span class="in">`degK`</span> <span class="pp">|</span></span>
+<span id="cb7-373"><a href="#cb7-373" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> in <span class="pp">|</span> <span class="in">`sea_surface_temperature`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`degK`</span> <span class="pp">|</span></span>
+<span id="cb7-374"><a href="#cb7-374" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> in <span class="pp">|</span> <span class="in">`heat_flux_into_sea_water_due_to_sea_ice`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`W m^-2`</span> <span class="pp">|</span></span>
+<span id="cb7-375"><a href="#cb7-375" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> in <span class="pp">|</span> <span class="in">`height_on_ice_interface_levels`</span> <span class="pp">|</span> <span class="in">`[ice_interface_levels, *]`</span> <span class="pp">|</span> <span class="in">`m`</span> <span class="pp">|</span></span>
+<span id="cb7-376"><a href="#cb7-376" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> out <span class="pp">|</span> <span class="in">`sea_ice_thickness`</span>, <span class="in">`surface_snow_thickness`</span>, <span class="in">`surface_temperature`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`m`</span>, <span class="in">`m`</span>, <span class="in">`degK`</span> <span class="pp">|</span></span>
+<span id="cb7-377"><a href="#cb7-377" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> out <span class="pp">|</span> <span class="in">`snow_and_ice_temperature`</span>, <span class="in">`height_on_ice_interface_levels`</span> <span class="pp">|</span> <span class="in">`[ice_interface_levels, *]`</span> <span class="pp">|</span> <span class="in">`degK`</span>, <span class="in">`m`</span> <span class="pp">|</span></span>
+<span id="cb7-378"><a href="#cb7-378" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> diag <span class="pp">|</span> <span class="in">`heat_flux_into_sea_water_due_to_sea_ice`</span>, <span class="in">`surface_downward_heat_flux_in_sea_ice`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`W m^-2`</span> <span class="pp">|</span></span>
+<span id="cb7-379"><a href="#cb7-379" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> diag <span class="pp">|</span> <span class="in">`surface_albedo_for_direct_shortwave`</span>, <span class="in">`surface_albedo_for_diffuse_shortwave`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`dimensionless`</span> <span class="pp">|</span></span>
+<span id="cb7-380"><a href="#cb7-380" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-381"><a href="#cb7-381" aria-hidden="true" tabindex="-1"></a><span class="fu">### `LandIce`</span></span>
+<span id="cb7-382"><a href="#cb7-382" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-383"><a href="#cb7-383" aria-hidden="true" tabindex="-1"></a>Same radiative and profile inputs as <span class="in">`SeaIce`</span>, but:</span>
+<span id="cb7-384"><a href="#cb7-384" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-385"><a href="#cb7-385" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Role <span class="pp">|</span> Quantity <span class="pp">|</span> Dims <span class="pp">|</span> Units <span class="pp">|</span> Notes <span class="pp">|</span></span>
+<span id="cb7-386"><a href="#cb7-386" aria-hidden="true" tabindex="-1"></a><span class="pp">|------|----------|------|-------|-------|</span></span>
+<span id="cb7-387"><a href="#cb7-387" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> in <span class="pp">|</span> <span class="in">`land_ice_thickness`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`m`</span> <span class="pp">|</span> replaces <span class="in">`sea_ice_thickness`</span> <span class="pp">|</span></span>
+<span id="cb7-388"><a href="#cb7-388" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> in <span class="pp">|</span> <span class="in">`soil_surface_temperature`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`degK`</span> <span class="pp">|</span> basal Dirichlet value <span class="pp">|</span></span>
+<span id="cb7-389"><a href="#cb7-389" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> out <span class="pp">|</span> <span class="in">`land_ice_thickness`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`m`</span> <span class="pp">|</span> <span class="pp">|</span></span>
+<span id="cb7-390"><a href="#cb7-390" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> diag <span class="pp">|</span> <span class="in">`upward_heat_flux_at_ground_level_in_soil`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`W m^-2`</span> <span class="pp">|</span> base-node conduction into the soil <span class="pp">|</span></span>
+<span id="cb7-391"><a href="#cb7-391" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> diag <span class="pp">|</span> <span class="in">`surface_albedo_for_direct_/diffuse_shortwave`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`dimensionless`</span> <span class="pp">|</span> <span class="pp">|</span></span>
+<span id="cb7-392"><a href="#cb7-392" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-393"><a href="#cb7-393" aria-hidden="true" tabindex="-1"></a>All of these quantities have registered defaults in <span class="in">`get_default_state`</span>, so</span>
+<span id="cb7-394"><a href="#cb7-394" aria-hidden="true" tabindex="-1"></a><span class="in">`get_default_state([SeaIce()])`</span> (or <span class="in">`LandIce`</span>, or <span class="in">`IceSheet`</span>) constructs a</span>
+<span id="cb7-395"><a href="#cb7-395" aria-hidden="true" tabindex="-1"></a>runnable state with no manual field creation.</span>
+<span id="cb7-396"><a href="#cb7-396" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-397"><a href="#cb7-397" aria-hidden="true" tabindex="-1"></a><span class="fu">## Example</span></span>
+<span id="cb7-398"><a href="#cb7-398" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-399"><a href="#cb7-399" aria-hidden="true" tabindex="-1"></a><span class="in">``` python</span></span>
+<span id="cb7-400"><a href="#cb7-400" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> datetime <span class="im">import</span> timedelta</span>
+<span id="cb7-401"><a href="#cb7-401" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> numpy <span class="im">as</span> np</span>
+<span id="cb7-402"><a href="#cb7-402" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> climt</span>
+<span id="cb7-403"><a href="#cb7-403" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> climt <span class="im">import</span> get_default_state, get_grid</span>
+<span id="cb7-404"><a href="#cb7-404" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-405"><a href="#cb7-405" aria-hidden="true" tabindex="-1"></a>ice <span class="op">=</span> climt.SeaIce()</span>
+<span id="cb7-406"><a href="#cb7-406" aria-hidden="true" tabindex="-1"></a>state <span class="op">=</span> get_default_state([ice], grid_state<span class="op">=</span>get_grid(nx<span class="op">=</span><span class="dv">1</span>, ny<span class="op">=</span><span class="dv">1</span>, nz<span class="op">=</span><span class="dv">10</span>))</span>
+<span id="cb7-407"><a href="#cb7-407" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-408"><a href="#cb7-408" aria-hidden="true" tabindex="-1"></a><span class="co"># Set up a sea-ice column and cool it strongly from above.</span></span>
+<span id="cb7-409"><a href="#cb7-409" aria-hidden="true" tabindex="-1"></a>state[<span class="st">"area_type"</span>].values[:] <span class="op">=</span> <span class="st">"sea_ice"</span></span>
+<span id="cb7-410"><a href="#cb7-410" aria-hidden="true" tabindex="-1"></a>state[<span class="st">"sea_ice_thickness"</span>].values[:] <span class="op">=</span> <span class="fl">1.0</span></span>
+<span id="cb7-411"><a href="#cb7-411" aria-hidden="true" tabindex="-1"></a>state[<span class="st">"snow_and_ice_temperature"</span>].values[:] <span class="op">=</span> <span class="fl">260.0</span></span>
+<span id="cb7-412"><a href="#cb7-412" aria-hidden="true" tabindex="-1"></a>state[<span class="st">"upwelling_longwave_flux_in_air"</span>].values[:] <span class="op">=</span> <span class="fl">320.0</span></span>
+<span id="cb7-413"><a href="#cb7-413" aria-hidden="true" tabindex="-1"></a>state[<span class="st">"downwelling_longwave_flux_in_air"</span>].values[:] <span class="op">=</span> <span class="fl">100.0</span></span>
+<span id="cb7-414"><a href="#cb7-414" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-415"><a href="#cb7-415" aria-hidden="true" tabindex="-1"></a>diagnostics, new_state <span class="op">=</span> ice(state, timedelta(seconds<span class="op">=</span><span class="dv">3600</span>))</span>
+<span id="cb7-416"><a href="#cb7-416" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(new_state[<span class="st">"sea_ice_thickness"</span>].values)   <span class="co"># ice has grown</span></span>
+<span id="cb7-417"><a href="#cb7-417" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb7-418"><a href="#cb7-418" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-419"><a href="#cb7-419" aria-hidden="true" tabindex="-1"></a><span class="fu">## Bundled data source (initial ice thickness)</span></span>
+<span id="cb7-420"><a href="#cb7-420" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-421"><a href="#cb7-421" aria-hidden="true" tabindex="-1"></a><span class="in">`land_ice_thickness`</span> defaults to zero in <span class="in">`get_default_state`</span>, so the ice sheets</span>
+<span id="cb7-422"><a href="#cb7-422" aria-hidden="true" tabindex="-1"></a>start bare. The easiest way to initialise <span class="in">`LandIce`</span> (or <span class="in">`IceSheet`</span>) with the</span>
+<span id="cb7-423"><a href="#cb7-423" aria-hidden="true" tabindex="-1"></a>present-day Greenland and Antarctic ice sheets is to run</span>
+<span id="cb7-424"><a href="#cb7-424" aria-hidden="true" tabindex="-1"></a><span class="co">[</span><span class="ot">`LandMask`</span><span class="co">](land_mask.qmd)</span> at setup — it emits <span class="in">`land_ice_thickness`</span> (from the</span>
+<span id="cb7-425"><a href="#cb7-425" aria-hidden="true" tabindex="-1"></a>bundled ETOPO-derived <span class="co">[</span><span class="ot">topography file</span><span class="co">](topography.qmd)</span>) alongside <span class="in">`area_type`</span>:</span>
+<span id="cb7-426"><a href="#cb7-426" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-427"><a href="#cb7-427" aria-hidden="true" tabindex="-1"></a><span class="in">``` python</span></span>
+<span id="cb7-428"><a href="#cb7-428" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> climt</span>
+<span id="cb7-429"><a href="#cb7-429" aria-hidden="true" tabindex="-1"></a>mask <span class="op">=</span> climt.LandMask()          <span class="co"># load_topography=True by default</span></span>
+<span id="cb7-430"><a href="#cb7-430" aria-hidden="true" tabindex="-1"></a>state.update(mask(state))        <span class="co"># sets area_type AND land_ice_thickness</span></span>
+<span id="cb7-431"><a href="#cb7-431" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb7-432"><a href="#cb7-432" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-433"><a href="#cb7-433" aria-hidden="true" tabindex="-1"></a>The underlying data (ice-surface minus bedrock, ETOPO 2022) and how to swap in</span>
+<span id="cb7-434"><a href="#cb7-434" aria-hidden="true" tabindex="-1"></a>your own is documented under <span class="co">[</span><span class="ot">Topography</span><span class="co">](topography.qmd)</span>.</span>
+<span id="cb7-435"><a href="#cb7-435" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-436"><a href="#cb7-436" aria-hidden="true" tabindex="-1"></a><span class="in">`sea_ice_thickness`</span> is prognostic and evolves from zero; a sea-ice-concentration</span>
+<span id="cb7-437"><a href="#cb7-437" aria-hidden="true" tabindex="-1"></a>climatology (e.g. NOAA PSL <span class="in">`icec.ltm.1991-2020.nc`</span>, alongside the bundled SST)</span>
+<span id="cb7-438"><a href="#cb7-438" aria-hidden="true" tabindex="-1"></a>can be used to warm-start it if desired.</span>
+<span id="cb7-439"><a href="#cb7-439" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-440"><a href="#cb7-440" aria-hidden="true" tabindex="-1"></a><span class="fu">## Source</span></span>
+<span id="cb7-441"><a href="#cb7-441" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-442"><a href="#cb7-442" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`SeaIce`</span>: <span class="co">[</span><span class="ot">`climt/_components/sea_ice/component.py`</span><span class="co">](https://github.com/CliMT/climt/blob/develop/climt/_components/sea_ice/component.py)</span></span>
+<span id="cb7-443"><a href="#cb7-443" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`LandIce`</span>: <span class="co">[</span><span class="ot">`climt/_components/land_ice/component.py`</span><span class="co">](https://github.com/CliMT/climt/blob/develop/climt/_components/land_ice/component.py)</span></span>
+<span id="cb7-444"><a href="#cb7-444" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`IceSheet`</span> shim: <span class="co">[</span><span class="ot">`climt/_components/surface_ice.py`</span><span class="co">](https://github.com/CliMT/climt/blob/develop/climt/_components/surface_ice.py)</span></span>
+<span id="cb7-445"><a href="#cb7-445" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>Column solver: <span class="co">[</span><span class="ot">`climt/_core/snow_ice_column.py`</span><span class="co">](https://github.com/CliMT/climt/blob/develop/climt/_core/snow_ice_column.py)</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
 </div></div></div></div></div>
 </div> <!-- /content -->
 

@@ -80,7 +80,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="../site_libs/quarto-html/quarto-syntax-highlighting-40cd9bb16e81c53a65da4d2a95e5b683.css" rel="stylesheet" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-e12e321c108e25ca1167acb2da333c4d.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-e2ed4cb165f6bbf640285a7122d6d658.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -418,6 +418,12 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
  <span class="menu-text">Implicit surface-atmosphere coupling</span></a>
   </div>
 </li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/cork_clouds.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Clouds in CORK</span></a>
+  </div>
+</li>
       </ul>
   </li>
         <li class="sidebar-item sidebar-item-section">
@@ -473,6 +479,11 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   <li><a href="#ensembles-with-jax.vmap" id="toc-ensembles-with-jax.vmap" class="nav-link" data-scroll-target="#ensembles-with-jax.vmap">Ensembles with <code>jax.vmap</code></a></li>
   <li><a href="#measured-compile-and-run-times" id="toc-measured-compile-and-run-times" class="nav-link" data-scroll-target="#measured-compile-and-run-times">Measured compile and run times</a></li>
   <li><a href="#compiled-gcms-build_gcm" id="toc-compiled-gcms-build_gcm" class="nav-link" data-scroll-target="#compiled-gcms-build_gcm">Compiled GCMs (<code>build_gcm</code>)</a></li>
+  <li><a href="#earth-amip" id="toc-earth-amip" class="nav-link" data-scroll-target="#earth-amip">Earth AMIP</a>
+  <ul class="collapse">
+  <li><a href="#spin-up-against-amip_runs.py" id="toc-spin-up-against-amip_runs.py" class="nav-link" data-scroll-target="#spin-up-against-amip_runs.py">Spin-up against <code>amip_runs.py</code></a></li>
+  <li><a href="#moist-runs-need-gfs_dynamical_core-0.3.8" id="toc-moist-runs-need-gfs_dynamical_core-0.3.8" class="nav-link" data-scroll-target="#moist-runs-need-gfs_dynamical_core-0.3.8">Moist runs need <code>gfs_dynamical_core</code> 0.3.8</a></li>
+  </ul></li>
   <li><a href="#time-inside-compiled-models" id="toc-time-inside-compiled-models" class="nav-link" data-scroll-target="#time-inside-compiled-models">Time inside compiled models</a></li>
   </ul>
 </nav>
@@ -586,8 +597,9 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <li><code>SimCloud</code>;</li>
 <li><code>StableBoundaryLayer</code>;</li>
 <li><code>CodronOcean</code> (used as the <code>surface</code> model);</li>
-<li><code>SurfaceSpecificHumidity</code> (called internally by <code>RawSurface</code>, and also usable directly);</li>
-<li><code>SurfaceLayerDiagnostics</code>.</li>
+<li><code>SurfaceSpecificHumidity</code> (called internally by <code>SurfaceCoupler</code>, and also usable directly);</li>
+<li><code>SurfaceLayerDiagnostics</code>;</li>
+<li><code>LagrangianPressureTendency</code> (the vertical velocity omega <code>SimCloud</code> reads).</li>
 </ul>
 <p>Custom components whose <code>array_call</code> traces cleanly under JAX can also be passed.</p>
 </section>
@@ -603,13 +615,19 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </section>
 <section id="surface-coupling" class="level3">
 <h3 class="anchored" data-anchor-id="surface-coupling">Surface coupling</h3>
-<p><code>surface</code> is compiled through <code>RawSurface</code> and stepped inside <code>jax.lax.cond</code> on coupling boundaries. The supported subset is:</p>
+<p><code>surface</code> is compiled through <code>SurfaceCoupler</code> (<code>climt._core.surface_coupling</code>), with <code>backend="numba"</code> and <code>backend="jax"</code> alike. Under JAX each surface with an interval is stepped inside <code>jax.lax.cond</code> on its coupling boundaries. The supported subset of <code>CoupledSurface</code> is:</p>
 <ul>
-<li>list-form <code>CoupledSurface([Surface(...)])</code> with <strong>exactly one</strong> <code>Surface</code>;</li>
-<li><code>fluxes="state"</code>;</li>
-<li>an explicit <code>interval</code> that is a positive whole multiple of <code>timestep</code>;</li>
-<li>a mask covering every cell (no <code>over=</code>);</li>
-<li><code>prescribed</code> surface fields given as constants or arrays.</li>
+<li>list-form <code>CoupledSurface([Surface(...), ...])</code> with any number of surfaces, each on its own cells (<code>where=</code>; every cell needs exactly one);</li>
+<li><code>fluxes="state"</code>, <code>"bulk"</code> or <code>"model"</code>, per surface (see below);</li>
+<li><code>interval=None</code> (stepped every call) or a positive whole multiple of <code>timestep</code>, per surface;</li>
+<li><code>prescribed</code> surface fields given as constants or arrays (callables of time with <code>backend="numba"</code> only).</li>
+</ul>
+<p>As in <code>CoupledSurface</code>, each model runs on the whole grid with <code>area_type</code> set to <code>"none"</code> off its cells, what it writes is kept on its own cells, and <code>interface_residual</code> is the area-weighted sum over the surfaces. The area types and masks are fixed when the model is built. Off a surface’s cells its inputs may be NaN. Under JAX the coupler puts a finite value in place of them before the formulae and models see them, so that they do not turn gradients into NaN; a NaN on a surface’s own cells stays. (A NaN you multiply yourself, as in a <code>scale * field</code> over the whole grid, still has a NaN derivative.) Each surface’s running sums are in the carry under <code>carry["surface"]["surfaces"][name]</code>, and <code>surface_energy_closure_&lt;name&gt;</code> is reported per surface (NaN for a surface that owns no cell, which is never run).</p>
+<p>The three flux sources act as in <code>CoupledSurface</code>:</p>
+<ul>
+<li><code>"state"</code>: the state’s turbulent fluxes and evaporation.</li>
+<li><code>"bulk"</code>: the shared bulk formula (beta = 1, the air held fixed) on the lowest model level and the state’s <code>surface_temperature</code>, with the drag from <code>CoupledSurface(diagnostics=...)</code> (<code>None</code>: <code>ConstantDrag()</code>; <code>[]</code>: the state’s <code>surface_drag_coefficient_for_heat_in_air</code>). The list runs on the whole grid, and only if some surface is <code>"bulk"</code>. Under JAX each member must have <code>has_jax_kernel</code> (<code>ConstantDrag</code>, <code>SurfaceLayerDrag</code>). The constants are those at build.</li>
+<li><code>"model"</code>: the surface steps on every call, with the saturation humidity of its surface temperature, and the fluxes it reports are what the atmosphere gets. Its <code>interval</code> must be <code>None</code> or one <code>timestep</code>.</li>
 </ul>
 </section>
 <section id="what-is-refused" class="level3">
@@ -622,7 +640,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <li>non-positive or non-whole-multiple intervals on <code>UpdateFrequencyWrapper</code> or <code>Surface</code>;</li>
 <li><code>TimeDifferencingWrapper</code> whose output is absent from <code>state</code>;</li>
 <li><code>time_stepping</code> other than <code>"euler"</code> or <code>"adams_bashforth"</code> (orders 1 to 4), duplicate diagnostic producers, missing inputs, non-affine unit conversions, or tendency quantities stored in offset units;</li>
-<li>dict-form or multi-surface <code>CoupledSurface</code>, <code>over=</code>, <code>fluxes != "state"</code>, <code>interval=None</code>, partial masks, or callable prescribed surface fields under JAX;</li>
+<li>dict-form <code>CoupledSurface</code>, <code>over=</code>, <code>fluxes="implicit"</code>, <code>CoupledSurface(air_response=True)</code>, <code>CoupledSurface(surface_humidity="evaporation_efficiency")</code>, a <code>fluxes="model"</code> surface with an interval longer than <code>timestep</code>, a drag component without a JAX path under JAX, a cell with no surface or two, or callable prescribed surface fields under JAX;</li>
 <li>components that fail JAX tracing (for example <code>TracerArrayConversionError</code> or <code>ConcretizationTypeError</code>) or define <code>jax_parameters()</code> without <code>with_jax_parameters()</code>;</li>
 <li>missing <code>outputs</code> on <code>JaxColumnModel.run(...)</code> (<code>ValueError</code>), unknown output names, or passing a string instead of a sequence for <code>outputs</code>;</li>
 <li>unexpected or missing labels or field names in <code>params</code> (<code>ValueError</code>, checked on dictionary keys only so validation remains safe under <code>jax.grad</code> and <code>jax.vmap</code>);</li>
@@ -819,6 +837,68 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <li>required GFS fields and registered tracers must be present in <code>state</code>; components may not emit spectral fields (<code>eastward_wind</code>, <code>northward_wind</code>, <code>air_temperature</code>, <code>surface_air_pressure</code>, or tracers) or GFS-diagnosed pressures (<code>air_pressure</code>, <code>air_pressure_on_interface_levels</code>) as diagnostics, and may not emit tendencies for <code>air_pressure</code> or <code>air_pressure_on_interface_levels</code>.</li>
 </ul>
 </section>
+<section id="earth-amip" class="level2">
+<h2 class="anchored" data-anchor-id="earth-amip">Earth AMIP</h2>
+<p><code>examples/amip/run.py</code> is a whole Earth run built this way: observed SST (<code>DataOcean</code>), bucket land, land ice on Antarctica and Greenland, filtered topography, and clouds the radiation sees, at 95x48 with 10 minute steps.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb7"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a><span class="va">PYTHONPATH</span><span class="op">=</span><span class="va">$PWD</span> <span class="ex">python</span> examples/amip/run.py <span class="at">--years</span> 1 <span class="at">--nz</span> 28 <span class="at">--out</span> debug_data/amip</span>
+<span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a><span class="va">PYTHONPATH</span><span class="op">=</span><span class="va">$PWD</span> <span class="ex">python</span> examples/amip/run.py <span class="at">--years</span> 2 <span class="at">--nz</span> 28 <span class="at">--out</span> debug_data/amip <span class="at">--resume</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>In order: <code>KeplerInstellation</code>, <code>LagrangianPressureTendency</code>, <code>SimCloud</code> and <code>CorkCloudOptics</code> as <code>diagnostic_components</code> (each sees the ones before it in the same step); CORK shortwave and longwave (hourly), <code>HuangCondensation</code>, <code>EmanuelConvectionPython</code> and <code>StableBoundaryLayer(surface_fluxes="external")</code> as <code>tendency_components</code>; then three surfaces with <code>interval=None</code>: <code>DataOcean</code> with the coupler’s bulk fluxes, and <code>BucketHydrology</code> and <code>LandIceSurface</code> with <code>fluxes="model"</code>. The driver filters the topography (Hoskins), so the dynamics’ own filter is off. It loads climt’s Earth profile, whose rotation rate (7.292115e-5 s⁻¹) is not rounded, and sets the solar constant (1361 W m⁻²) and <code>reference_air_pressure</code>. The observed SST that ships with climt is a 12-month climatology, repeated every year. Sublimation and frost on land ice do not change the ice mass. The JAX dynamics keep the dry mass of the initial state (they do not rescale to <code>reference_air_pressure</code>, as the Fortran core does), so the driver scales the initial surface pressure to a global mean of 985 hPa. That sets the total pressure, water vapour included, so its dry mass is about 1 hPa below that of the Fortran run (<code>amip_runs.py</code>).</p>
+<p>The CO2 of CORK’s longwave is the run’s value (380.9 ppm). CORK’s Earth tables have no O3, CH4 or N2O, and the shortwave’s CO2 is fixed at 376 ppm.</p>
+<p>The output is one <code>climt.io</code> store (daily global and zonal means, monthly maps, a checkpoint every 30 days); <code>--resume</code> continues it bit for bit. There is no numba backend (<code>build_gcm</code> has none); <code>examples/simcloud_test/amip_runs.py</code> is the numba AMIP with RRTMG.</p>
+<p>At 28 levels a step takes about 224 ms (7.3 simulated years per day), and at 20 levels about 151 ms (10.9), on an 11-core Apple laptop that was also running other work. The 20-level timing was measured before the topography filter was moved to the dynamics’ truncation.</p>
+<section id="spin-up-against-amip_runs.py" class="level3">
+<h3 class="anchored" data-anchor-id="spin-up-against-amip_runs.py">Spin-up against <code>amip_runs.py</code></h3>
+<p>Both AMIPs use <code>StableBoundaryLayer</code>, which mixes dry static energy. Global means of day 10 from the same start, at 95x48 with 28 levels (a check of the spin-up, not of the climate):</p>
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th></th>
+<th>JAX, CORK</th>
+<th><code>amip_runs.py</code>, RRTMG</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>sensible heat (W m⁻²)</td>
+<td>4.7</td>
+<td>4.2</td>
+</tr>
+<tr class="even">
+<td>latent heat (W m⁻²)</td>
+<td>56.7</td>
+<td>55.5</td>
+</tr>
+<tr class="odd">
+<td>outgoing longwave (W m⁻²)</td>
+<td>300.7</td>
+<td>297.7</td>
+</tr>
+<tr class="even">
+<td>reflected shortwave (W m⁻²)</td>
+<td>68.0</td>
+<td>60.0</td>
+</tr>
+<tr class="odd">
+<td>surface temperature (K)</td>
+<td>289.97</td>
+<td>290.14</td>
+</tr>
+<tr class="even">
+<td>maximum wind (m s⁻¹)</td>
+<td>17.0</td>
+<td>16.5</td>
+</tr>
+</tbody>
+</table>
+<p>Until 23 December 2026 <code>amip_runs.py</code> used <code>SimpleBoundaryLayer</code> mixing temperature, which gave a sensible heat flux of 10.8 W m⁻² on the same day.</p>
+<p>Both columns were made before the two AMIPs got their minimum wind of 2 m s⁻¹ in the surface fluxes (<code>MINIMUM_WIND_SPEED</code> in <code>examples/amip/settings.py</code>). With it the JAX run has 5.2 W m⁻² of sensible and 58.9 W m⁻² of latent heat on day 10, and 297.6 W m⁻² of outgoing longwave. The start from rest is where it matters most: the latent heat flux of day 1 rises from 8 to 59 W m⁻². On the winds of a spun-up run it adds about 0.2 W m⁻² (see <a href="../user-guide/sea_land_ice.html#what-is-implicit-at-the-skin-and-calm-air">sea and land ice</a>).</p>
+</section>
+<section id="moist-runs-need-gfs_dynamical_core-0.3.8" class="level3">
+<h3 class="anchored" data-anchor-id="moist-runs-need-gfs_dynamical_core-0.3.8">Moist runs need <code>gfs_dynamical_core</code> 0.3.8</h3>
+<p>The JAX dynamics of <code>gfs_dynamical_core</code> up to 0.3.7 step the dry temperature where the Fortran core steps the virtual temperature. Evaporation then warms the air by about 7 % of its latent heat (3.5 W m⁻² for a latent heat flux of 50 W m⁻²), and moisture does not act on the pressure gradient. Use <a href="https://github.com/CliMT/gfs_dynamical_core/releases/tag/v0.3.8">0.3.8</a> or later for any moist run. The table above was made with that fix. Checkpoints of moist runs made with the older core hold the wrong variable and cannot be resumed.</p>
+<p>The land ice must keep thin layers (the default <code>--land-ice-levels 2000</code>, 5 cm): with 2 m layers the first step puts the skin above 500 K and the run goes non-finite on the first day. The run starts at rest, and in calm air thick layers are unstable (see <a href="../user-guide/sea_land_ice.html#what-is-implicit-at-the-skin-and-calm-air">sea and land ice</a>).</p>
+</section>
+</section>
 <section id="time-inside-compiled-models" class="level2">
 <h2 class="anchored" data-anchor-id="time-inside-compiled-models">Time inside compiled models</h2>
 <p>Because Python <code>datetime</code> and <code>cftime</code> objects cannot be traced by JAX, the compiled JAX models (<code>JaxColumnModel</code> and <code>JaxGCM</code>) represent model time as a number: <strong>seconds since the planet-time epoch (<code>2000-01-01 00:00</code>)</strong>, stored as a <code>float64</code> scalar (<code>float64</code> resolves <code>~3.8e-6 s</code> at <code>3e10 s</code>, about a thousand Earth years, and CliMT’s JAX models already require <code>x64</code>).</p>
@@ -826,7 +906,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <li><code>initial_carry()</code> of both <code>JaxColumnModel</code> and <code>JaxGCM</code> stores <code>"time_seconds": jnp.asarray(seconds_since_epoch(self.time), dtype=jnp.float64)</code>. Because it is computed when <code>initial_carry()</code> is called, a fresh carry built after <code>run()</code> starts from the advanced <code>self.time</code>.</li>
 <li>Each step passes <code>carry["time_seconds"]</code> (the time at the <strong>start</strong> of the step, matching the numba <code>ColumnModel</code>) to diagnostic, tendency, and stepper entries — through <code>run_physics_step</code> for diagnostics and tendencies, and directly in <code>JaxColumnModel._step</code> for steppers, both via <code>_run_scheduled_entry</code> and <code>call_scheduled</code> — and returns <code>carry["time_seconds"] + dt</code> in the next carry. Components that ignore <code>state["time"]</code> see no change; periodic entries (<code>UpdateFrequencyWrapper</code>) receive the time of the step they actually run on.</li>
 <li><strong>Contract for time-reading components:</strong> a component whose kernel reads <code>state["time"]</code> under JAX must accept seconds since the planet-time epoch (<code>2000-01-01 00:00</code>) as a 0-d <code>float64</code> scalar. <code>KeplerInstellation.array_call</code> accepts both: a <code>datetime</code> or <code>cftime</code> datetime is converted on the host, and a numeric scalar is used directly.</li>
-<li>The Earth components that read the time (<code>Instellation</code>, <code>BergerSolarInsolation</code>, <code>DataOcean</code>, and RRTMG) have no JAX path and are unchanged.</li>
+<li><code>DataOcean</code> has a JAX path (<a href="../user-guide/data_ocean.html">DataOcean</a>). As a surface of the coupler it is given the time the step ends; a <code>Stepper</code> surface is given the time its step starts.</li>
+<li>The other Earth components that read the time (<code>Instellation</code>, <code>BergerSolarInsolation</code> and RRTMG) have no JAX path and are unchanged.</li>
 </ul>
 
 
@@ -1286,444 +1367,559 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
     }
   });
   </script><div class="modal fade" id="quarto-embedded-source-code-modal" tabindex="-1" aria-labelledby="quarto-embedded-source-code-modal-label" aria-hidden="true"><div class="modal-dialog modal-dialog-scrollable"><div class="modal-content"><div class="modal-header"><h5 class="modal-title" id="quarto-embedded-source-code-modal-label">Source Code</h5><button class="btn-close" data-bs-dismiss="modal"></button></div><div class="modal-body"><div class="">
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb7" data-shortcodes="false"><pre class="sourceCode markdown code-with-copy"><code class="sourceCode markdown"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a><span class="co">---</span></span>
-<span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a><span class="an">title:</span><span class="co"> "Compiled column models (JAX)"</span></span>
-<span id="cb7-3"><a href="#cb7-3" aria-hidden="true" tabindex="-1"></a><span class="co">---</span></span>
-<span id="cb7-4"><a href="#cb7-4" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb7-5"><a href="#cb7-5" aria-hidden="true" tabindex="-1"></a><span class="fu">## Introduction</span></span>
-<span id="cb7-6"><a href="#cb7-6" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb7-7"><a href="#cb7-7" aria-hidden="true" tabindex="-1"></a><span class="in">`climt.build_column_model`</span> accepts <span class="in">`backend="jax"`</span> to compile a single-column</span>
-<span id="cb7-8"><a href="#cb7-8" aria-hidden="true" tabindex="-1"></a>model into pure JAX <span class="in">`jax.lax.scan`</span> and <span class="in">`jax.lax.cond`</span> kernels. It returns a</span>
-<span id="cb7-9"><a href="#cb7-9" aria-hidden="true" tabindex="-1"></a><span class="in">`JaxColumnModel`</span> that supports:</span>
-<span id="cb7-10"><a href="#cb7-10" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb7-11"><a href="#cb7-11" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>reverse- and forward-mode differentiation (<span class="in">`jax.grad`</span>, <span class="in">`jax.jvp`</span>) with</span>
-<span id="cb7-12"><a href="#cb7-12" aria-hidden="true" tabindex="-1"></a>  respect to component parameters and state;</span>
-<span id="cb7-13"><a href="#cb7-13" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>batched parameter ensembles with <span class="in">`jax.vmap`</span> instead of <span class="in">`Scenarios`</span>;</span>
-<span id="cb7-14"><a href="#cb7-14" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>wrapped components (<span class="in">`UpdateFrequencyWrapper`</span>, <span class="in">`TimeDifferencingWrapper`</span>,</span>
-<span id="cb7-15"><a href="#cb7-15" aria-hidden="true" tabindex="-1"></a>  <span class="in">`DiagnosticAsTendency`</span>) and single-surface <span class="in">`CoupledSurface`</span> coupling.</span>
-<span id="cb7-16"><a href="#cb7-16" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb7-17"><a href="#cb7-17" aria-hidden="true" tabindex="-1"></a>The JAX builder module (<span class="in">`climt._core.column_model_jax`</span>) is imported lazily</span>
-<span id="cb7-18"><a href="#cb7-18" aria-hidden="true" tabindex="-1"></a>only when <span class="in">`backend="jax"`</span> is passed. Importing <span class="in">`climt`</span> and calling</span>
-<span id="cb7-19"><a href="#cb7-19" aria-hidden="true" tabindex="-1"></a><span class="in">`build_column_model(..., backend="numba")`</span> stay free of JAX.</span>
-<span id="cb7-20"><a href="#cb7-20" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb7-21"><a href="#cb7-21" aria-hidden="true" tabindex="-1"></a><span class="fu">## 64-bit precision requirement</span></span>
-<span id="cb7-22"><a href="#cb7-22" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb7-23"><a href="#cb7-23" aria-hidden="true" tabindex="-1"></a>CliMT's JAX kernels require 64-bit floating-point precision. Enable <span class="in">`x64`</span> mode</span>
-<span id="cb7-24"><a href="#cb7-24" aria-hidden="true" tabindex="-1"></a>**before** creating JAX arrays or calling <span class="in">`build_column_model(..., backend="jax")`</span>:</span>
-<span id="cb7-25"><a href="#cb7-25" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb7-26"><a href="#cb7-26" aria-hidden="true" tabindex="-1"></a><span class="in">```python</span></span>
-<span id="cb7-27"><a href="#cb7-27" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> jax</span>
-<span id="cb7-28"><a href="#cb7-28" aria-hidden="true" tabindex="-1"></a>jax.config.update(<span class="st">"jax_enable_x64"</span>, <span class="va">True</span>)</span>
-<span id="cb7-29"><a href="#cb7-29" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
-<span id="cb7-30"><a href="#cb7-30" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb7-31"><a href="#cb7-31" aria-hidden="true" tabindex="-1"></a>If <span class="in">`jax_enable_x64`</span> is disabled, or if any floating-point JAX array in <span class="in">`state`</span>,</span>
-<span id="cb7-32"><a href="#cb7-32" aria-hidden="true" tabindex="-1"></a><span class="in">`params`</span>, or <span class="in">`carry`</span> is lower precision (such as <span class="in">`float32`</span>), CliMT raises</span>
-<span id="cb7-33"><a href="#cb7-33" aria-hidden="true" tabindex="-1"></a><span class="in">`JaxPrecisionError`</span>.</span>
-<span id="cb7-34"><a href="#cb7-34" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb7-35"><a href="#cb7-35" aria-hidden="true" tabindex="-1"></a><span class="fu">## Building a JAX column model</span></span>
-<span id="cb7-36"><a href="#cb7-36" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb7-37"><a href="#cb7-37" aria-hidden="true" tabindex="-1"></a>The call mirrors the <span class="co">[</span><span class="ot">numba column builder</span><span class="co">](column-ensembles.qmd)</span>, adding</span>
-<span id="cb7-38"><a href="#cb7-38" aria-hidden="true" tabindex="-1"></a><span class="in">`backend="jax"`</span>:</span>
-<span id="cb7-39"><a href="#cb7-39" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb7-40"><a href="#cb7-40" aria-hidden="true" tabindex="-1"></a><span class="in">```python</span></span>
-<span id="cb7-41"><a href="#cb7-41" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> datetime <span class="im">import</span> timedelta</span>
-<span id="cb7-42"><a href="#cb7-42" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> jax</span>
-<span id="cb7-43"><a href="#cb7-43" aria-hidden="true" tabindex="-1"></a>jax.config.update(<span class="st">"jax_enable_x64"</span>, <span class="va">True</span>)</span>
-<span id="cb7-44"><a href="#cb7-44" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> jax.numpy <span class="im">as</span> jnp</span>
-<span id="cb7-45"><a href="#cb7-45" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> climt</span>
-<span id="cb7-46"><a href="#cb7-46" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> climt <span class="im">import</span> CoupledSurface, Surface</span>
-<span id="cb7-47"><a href="#cb7-47" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> sympl</span>
-<span id="cb7-48"><a href="#cb7-48" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb7-49"><a href="#cb7-49" aria-hidden="true" tabindex="-1"></a>tendency_components <span class="op">=</span> [</span>
-<span id="cb7-50"><a href="#cb7-50" aria-hidden="true" tabindex="-1"></a>    sympl.UpdateFrequencyWrapper(</span>
-<span id="cb7-51"><a href="#cb7-51" aria-hidden="true" tabindex="-1"></a>        climt.CorkShortwaveRadiation(optics<span class="op">=</span><span class="st">"correlated_k"</span>, table<span class="op">=</span><span class="st">"earth_low_res_sw"</span>),</span>
-<span id="cb7-52"><a href="#cb7-52" aria-hidden="true" tabindex="-1"></a>        timedelta(hours<span class="op">=</span><span class="dv">1</span>),</span>
-<span id="cb7-53"><a href="#cb7-53" aria-hidden="true" tabindex="-1"></a>    ),</span>
-<span id="cb7-54"><a href="#cb7-54" aria-hidden="true" tabindex="-1"></a>    sympl.UpdateFrequencyWrapper(</span>
-<span id="cb7-55"><a href="#cb7-55" aria-hidden="true" tabindex="-1"></a>        climt.CorkLongwaveRadiation(optics<span class="op">=</span><span class="st">"correlated_k"</span>, table<span class="op">=</span><span class="st">"earth_low_res_lw"</span>),</span>
-<span id="cb7-56"><a href="#cb7-56" aria-hidden="true" tabindex="-1"></a>        timedelta(hours<span class="op">=</span><span class="dv">1</span>),</span>
-<span id="cb7-57"><a href="#cb7-57" aria-hidden="true" tabindex="-1"></a>    ),</span>
-<span id="cb7-58"><a href="#cb7-58" aria-hidden="true" tabindex="-1"></a>    climt.EmanuelConvectionPython(),</span>
-<span id="cb7-59"><a href="#cb7-59" aria-hidden="true" tabindex="-1"></a>    climt.DiagnosticAsTendency(climt.SimCloud(use_omega<span class="op">=</span><span class="va">False</span>)),</span>
-<span id="cb7-60"><a href="#cb7-60" aria-hidden="true" tabindex="-1"></a>]</span>
-<span id="cb7-61"><a href="#cb7-61" aria-hidden="true" tabindex="-1"></a><span class="co"># Steppers step themselves after the Adams-Bashforth step, in list order.</span></span>
-<span id="cb7-62"><a href="#cb7-62" aria-hidden="true" tabindex="-1"></a>steppers <span class="op">=</span> [climt.HuangCondensation(), climt.StableBoundaryLayer()]</span>
-<span id="cb7-63"><a href="#cb7-63" aria-hidden="true" tabindex="-1"></a>surface <span class="op">=</span> CoupledSurface([</span>
-<span id="cb7-64"><a href="#cb7-64" aria-hidden="true" tabindex="-1"></a>    Surface(</span>
-<span id="cb7-65"><a href="#cb7-65" aria-hidden="true" tabindex="-1"></a>        climt.CodronOcean(</span>
-<span id="cb7-66"><a href="#cb7-66" aria-hidden="true" tabindex="-1"></a>            ekman<span class="op">=</span><span class="va">False</span>,</span>
-<span id="cb7-67"><a href="#cb7-67" aria-hidden="true" tabindex="-1"></a>            gent_mcwilliams<span class="op">=</span><span class="va">False</span>,</span>
-<span id="cb7-68"><a href="#cb7-68" aria-hidden="true" tabindex="-1"></a>            diffusion<span class="op">=</span><span class="va">False</span>,</span>
-<span id="cb7-69"><a href="#cb7-69" aria-hidden="true" tabindex="-1"></a>            convective_adjustment<span class="op">=</span><span class="va">False</span>,</span>
-<span id="cb7-70"><a href="#cb7-70" aria-hidden="true" tabindex="-1"></a>            minimum_temperature<span class="op">=</span><span class="fl">271.2</span>,</span>
-<span id="cb7-71"><a href="#cb7-71" aria-hidden="true" tabindex="-1"></a>        ),</span>
-<span id="cb7-72"><a href="#cb7-72" aria-hidden="true" tabindex="-1"></a>        where<span class="op">=</span><span class="st">"sea"</span>,</span>
-<span id="cb7-73"><a href="#cb7-73" aria-hidden="true" tabindex="-1"></a>        fluxes<span class="op">=</span><span class="st">"state"</span>,</span>
-<span id="cb7-74"><a href="#cb7-74" aria-hidden="true" tabindex="-1"></a>        interval<span class="op">=</span>timedelta(hours<span class="op">=</span><span class="dv">1</span>),</span>
-<span id="cb7-75"><a href="#cb7-75" aria-hidden="true" tabindex="-1"></a>    ),</span>
-<span id="cb7-76"><a href="#cb7-76" aria-hidden="true" tabindex="-1"></a>])</span>
-<span id="cb7-77"><a href="#cb7-77" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb7-78"><a href="#cb7-78" aria-hidden="true" tabindex="-1"></a>model <span class="op">=</span> climt.build_column_model(</span>
-<span id="cb7-79"><a href="#cb7-79" aria-hidden="true" tabindex="-1"></a>    state,</span>
-<span id="cb7-80"><a href="#cb7-80" aria-hidden="true" tabindex="-1"></a>    timestep<span class="op">=</span>timedelta(minutes<span class="op">=</span><span class="dv">10</span>),</span>
-<span id="cb7-81"><a href="#cb7-81" aria-hidden="true" tabindex="-1"></a>    tendency_components<span class="op">=</span>tendency_components,</span>
-<span id="cb7-82"><a href="#cb7-82" aria-hidden="true" tabindex="-1"></a>    steppers<span class="op">=</span>steppers,</span>
-<span id="cb7-83"><a href="#cb7-83" aria-hidden="true" tabindex="-1"></a>    surface<span class="op">=</span>surface,</span>
-<span id="cb7-84"><a href="#cb7-84" aria-hidden="true" tabindex="-1"></a>    time_stepping<span class="op">=</span><span class="st">"adams_bashforth"</span>,   <span class="co"># or "euler"</span></span>
-<span id="cb7-85"><a href="#cb7-85" aria-hidden="true" tabindex="-1"></a>    order<span class="op">=</span><span class="dv">3</span>,                           <span class="co"># Adams-Bashforth order, 1 to 4</span></span>
-<span id="cb7-86"><a href="#cb7-86" aria-hidden="true" tabindex="-1"></a>    prescribed<span class="op">=</span>[],</span>
-<span id="cb7-87"><a href="#cb7-87" aria-hidden="true" tabindex="-1"></a>    backend<span class="op">=</span><span class="st">"jax"</span>,</span>
-<span id="cb7-88"><a href="#cb7-88" aria-hidden="true" tabindex="-1"></a>)</span>
-<span id="cb7-89"><a href="#cb7-89" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb7-90"><a href="#cb7-90" aria-hidden="true" tabindex="-1"></a>result <span class="op">=</span> model.run(<span class="dv">144</span>, outputs<span class="op">=</span>[<span class="st">"surface_temperature"</span>], output_every<span class="op">=</span><span class="dv">6</span>)</span>
-<span id="cb7-91"><a href="#cb7-91" aria-hidden="true" tabindex="-1"></a>ds <span class="op">=</span> result.to_xarray()</span>
-<span id="cb7-92"><a href="#cb7-92" aria-hidden="true" tabindex="-1"></a>sympl_state <span class="op">=</span> model.to_state()</span>
-<span id="cb7-93"><a href="#cb7-93" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
-<span id="cb7-94"><a href="#cb7-94" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb7-95"><a href="#cb7-95" aria-hidden="true" tabindex="-1"></a>Numeric state fields are stored in <span class="in">`model.state`</span> as JAX arrays (floating-point</span>
-<span id="cb7-96"><a href="#cb7-96" aria-hidden="true" tabindex="-1"></a>fields in <span class="in">`float64`</span>, integer fields keeping their declared dtype such as</span>
-<span id="cb7-97"><a href="#cb7-97" aria-hidden="true" tabindex="-1"></a><span class="in">`int32`</span> for <span class="in">`convective_state`</span>). Non-numeric fields such as string <span class="in">`area_type`</span></span>
-<span id="cb7-98"><a href="#cb7-98" aria-hidden="true" tabindex="-1"></a>stay outside the traced <span class="in">`state`</span> pytree and are merged back inside steps and in</span>
-<span id="cb7-99"><a href="#cb7-99" aria-hidden="true" tabindex="-1"></a><span class="in">`model.to_state()`</span>. The <span class="in">`threads`</span> keyword is accepted and ignored under JAX.</span>
-<span id="cb7-100"><a href="#cb7-100" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb7-101"><a href="#cb7-101" aria-hidden="true" tabindex="-1"></a>Calling <span class="in">`model.run(...)`</span> advances <span class="in">`model.state`</span>, <span class="in">`model.time`</span>,</span>
-<span id="cb7-102"><a href="#cb7-102" aria-hidden="true" tabindex="-1"></a><span class="in">`model.step_index`</span>, and <span class="in">`model.carry`</span> (Adams–Bashforth history, periodic</span>
-<span id="cb7-103"><a href="#cb7-103" aria-hidden="true" tabindex="-1"></a>component caches, and surface accumulator). Unlike the numba <span class="in">`ColumnModel`</span>,</span>
-<span id="cb7-104"><a href="#cb7-104" aria-hidden="true" tabindex="-1"></a><span class="in">`outputs`</span> is required in <span class="in">`JaxColumnModel.run(...)`</span>.</span>
-<span id="cb7-105"><a href="#cb7-105" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb7-106"><a href="#cb7-106" aria-hidden="true" tabindex="-1"></a><span class="fu">## Supported components, wrappers, and surfaces</span></span>
-<span id="cb7-107"><a href="#cb7-107" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb7-108"><a href="#cb7-108" aria-hidden="true" tabindex="-1"></a><span class="fu">### Components with JAX paths</span></span>
-<span id="cb7-109"><a href="#cb7-109" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb7-110"><a href="#cb7-110" aria-hidden="true" tabindex="-1"></a>The following components implement JAX <span class="in">`array_call`</span> paths:</span>
-<span id="cb7-111"><a href="#cb7-111" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb7-112"><a href="#cb7-112" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`CorkShortwaveRadiation`</span> and <span class="in">`CorkLongwaveRadiation`</span> (5-D Titan, 6-D</span>
-<span id="cb7-113"><a href="#cb7-113" aria-hidden="true" tabindex="-1"></a>  TRAPPIST-1e, and 7-D Earth correlated-k tables);</span>
-<span id="cb7-114"><a href="#cb7-114" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`HuangCondensation`</span>;</span>
-<span id="cb7-115"><a href="#cb7-115" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`EmanuelConvectionPython`</span>;</span>
-<span id="cb7-116"><a href="#cb7-116" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`SimCloud`</span>;</span>
-<span id="cb7-117"><a href="#cb7-117" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`StableBoundaryLayer`</span>;</span>
-<span id="cb7-118"><a href="#cb7-118" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`CodronOcean`</span> (used as the <span class="in">`surface`</span> model);</span>
-<span id="cb7-119"><a href="#cb7-119" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`SurfaceSpecificHumidity`</span> (called internally by <span class="in">`RawSurface`</span>, and also</span>
-<span id="cb7-120"><a href="#cb7-120" aria-hidden="true" tabindex="-1"></a>  usable directly);</span>
-<span id="cb7-121"><a href="#cb7-121" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`SurfaceLayerDiagnostics`</span>.</span>
-<span id="cb7-122"><a href="#cb7-122" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb7-123"><a href="#cb7-123" aria-hidden="true" tabindex="-1"></a>Custom components whose <span class="in">`array_call`</span> traces cleanly under JAX can also be</span>
-<span id="cb7-124"><a href="#cb7-124" aria-hidden="true" tabindex="-1"></a>passed.</span>
-<span id="cb7-125"><a href="#cb7-125" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb7-126"><a href="#cb7-126" aria-hidden="true" tabindex="-1"></a><span class="fu">### Wrappers</span></span>
-<span id="cb7-127"><a href="#cb7-127" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb7-128"><a href="#cb7-128" aria-hidden="true" tabindex="-1"></a>Both <span class="in">`backend="numba"`</span> and <span class="in">`backend="jax"`</span> translate wrappers through the same</span>
-<span id="cb7-129"><a href="#cb7-129" aria-hidden="true" tabindex="-1"></a>schedule (<span class="in">`climt._core.schedule`</span>):</span>
-<span id="cb7-130"><a href="#cb7-130" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb7-131"><a href="#cb7-131" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`sympl.UpdateFrequencyWrapper(component, interval)`</span> — caches outputs and</span>
-<span id="cb7-132"><a href="#cb7-132" aria-hidden="true" tabindex="-1"></a>  executes the inner component inside <span class="in">`jax.lax.cond`</span> only when</span>
-<span id="cb7-133"><a href="#cb7-133" aria-hidden="true" tabindex="-1"></a>  <span class="in">`step_index % every == 0`</span>. <span class="in">`interval`</span> must be a positive whole multiple of</span>
-<span id="cb7-134"><a href="#cb7-134" aria-hidden="true" tabindex="-1"></a>  <span class="in">`timestep`</span>.</span>
-<span id="cb7-135"><a href="#cb7-135" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`sympl.TimeDifferencingWrapper(stepper)`</span> — runs a <span class="in">`Stepper`</span> as a tendency</span>
-<span id="cb7-136"><a href="#cb7-136" aria-hidden="true" tabindex="-1"></a>  entry returning <span class="in">`(new_state - state) / dt`</span> plus its diagnostics. Its</span>
-<span id="cb7-137"><a href="#cb7-137" aria-hidden="true" tabindex="-1"></a>  tendency enters the Adams–Bashforth history, as in sympl. In a column, pass</span>
-<span id="cb7-138"><a href="#cb7-138" aria-hidden="true" tabindex="-1"></a>  Steppers in <span class="in">`steppers=`</span> instead: extrapolated by the order-3 weights, the</span>
-<span id="cb7-139"><a href="#cb7-139" aria-hidden="true" tabindex="-1"></a>  tendencies of <span class="in">`HuangCondensation`</span> and <span class="in">`StableBoundaryLayer`</span> grow a 2-Δt</span>
-<span id="cb7-140"><a href="#cb7-140" aria-hidden="true" tabindex="-1"></a>  mode in the lowest levels (TRAPPIST-1e reached q = −2 g/kg on day 32 at</span>
-<span id="cb7-141"><a href="#cb7-141" aria-hidden="true" tabindex="-1"></a>  dt = 15 min). <span class="in">`build_gcm`</span> needs the wrapper, because GFS takes only</span>
-<span id="cb7-142"><a href="#cb7-142" aria-hidden="true" tabindex="-1"></a>  tendencies.</span>
-<span id="cb7-143"><a href="#cb7-143" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`climt.DiagnosticAsTendency(diagnostic)`</span> — runs a <span class="in">`DiagnosticComponent`</span> as a</span>
-<span id="cb7-144"><a href="#cb7-144" aria-hidden="true" tabindex="-1"></a>  tendency entry with no tendencies.</span>
-<span id="cb7-145"><a href="#cb7-145" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb7-146"><a href="#cb7-146" aria-hidden="true" tabindex="-1"></a><span class="in">`UpdateFrequencyWrapper`</span> may wrap either <span class="in">`TimeDifferencingWrapper`</span> or</span>
-<span id="cb7-147"><a href="#cb7-147" aria-hidden="true" tabindex="-1"></a><span class="in">`DiagnosticAsTendency`</span>. It may not wrap a bare <span class="in">`Stepper`</span>: on the steps it</span>
-<span id="cb7-148"><a href="#cb7-148" aria-hidden="true" tabindex="-1"></a>skips it would write the cached outputs back and reset the state to its value</span>
-<span id="cb7-149"><a href="#cb7-149" aria-hidden="true" tabindex="-1"></a>at the last update.</span>
-<span id="cb7-150"><a href="#cb7-150" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb7-151"><a href="#cb7-151" aria-hidden="true" tabindex="-1"></a><span class="fu">### Surface coupling</span></span>
-<span id="cb7-152"><a href="#cb7-152" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb7-153"><a href="#cb7-153" aria-hidden="true" tabindex="-1"></a><span class="in">`surface`</span> is compiled through <span class="in">`RawSurface`</span> and stepped inside <span class="in">`jax.lax.cond`</span></span>
-<span id="cb7-154"><a href="#cb7-154" aria-hidden="true" tabindex="-1"></a>on coupling boundaries. The supported subset is:</span>
-<span id="cb7-155"><a href="#cb7-155" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb7-156"><a href="#cb7-156" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>list-form <span class="in">`CoupledSurface([Surface(...)])`</span> with **exactly one** <span class="in">`Surface`</span>;</span>
-<span id="cb7-157"><a href="#cb7-157" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`fluxes="state"`</span>;</span>
-<span id="cb7-158"><a href="#cb7-158" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>an explicit <span class="in">`interval`</span> that is a positive whole multiple of <span class="in">`timestep`</span>;</span>
-<span id="cb7-159"><a href="#cb7-159" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>a mask covering every cell (no <span class="in">`over=`</span>);</span>
-<span id="cb7-160"><a href="#cb7-160" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`prescribed`</span> surface fields given as constants or arrays.</span>
-<span id="cb7-161"><a href="#cb7-161" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb7-162"><a href="#cb7-162" aria-hidden="true" tabindex="-1"></a><span class="fu">### What is refused</span></span>
-<span id="cb7-163"><a href="#cb7-163" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb7-164"><a href="#cb7-164" aria-hidden="true" tabindex="-1"></a>Unsupported configurations raise <span class="in">`CompileError`</span> (unless another exception is</span>
-<span id="cb7-165"><a href="#cb7-165" aria-hidden="true" tabindex="-1"></a>noted):</span>
-<span id="cb7-166"><a href="#cb7-166" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb7-167"><a href="#cb7-167" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`scenarios=...`</span> with <span class="in">`backend="jax"`</span> (use <span class="in">`jax.vmap`</span> over <span class="in">`params`</span></span>
-<span id="cb7-168"><a href="#cb7-168" aria-hidden="true" tabindex="-1"></a>  instead), or any <span class="in">`backend`</span> other than <span class="in">`"numba"`</span> and <span class="in">`"jax"`</span>;</span>
-<span id="cb7-169"><a href="#cb7-169" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`sympl.ScalingWrapper`</span>;</span>
-<span id="cb7-170"><a href="#cb7-170" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>invalid wrapper nestings (<span class="in">`TimeDifferencingWrapper`</span> or <span class="in">`DiagnosticAsTendency`</span></span>
-<span id="cb7-171"><a href="#cb7-171" aria-hidden="true" tabindex="-1"></a>  around <span class="in">`UpdateFrequencyWrapper`</span>, nested wrappers of the same kind,</span>
-<span id="cb7-172"><a href="#cb7-172" aria-hidden="true" tabindex="-1"></a>  <span class="in">`TimeDifferencingWrapper`</span> around a non-<span class="in">`Stepper`</span>, <span class="in">`DiagnosticAsTendency`</span></span>
-<span id="cb7-173"><a href="#cb7-173" aria-hidden="true" tabindex="-1"></a>  around a non-<span class="in">`DiagnosticComponent`</span>), or a component placed in the wrong group;</span>
-<span id="cb7-174"><a href="#cb7-174" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>non-positive or non-whole-multiple intervals on <span class="in">`UpdateFrequencyWrapper`</span> or</span>
-<span id="cb7-175"><a href="#cb7-175" aria-hidden="true" tabindex="-1"></a>  <span class="in">`Surface`</span>;</span>
-<span id="cb7-176"><a href="#cb7-176" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`TimeDifferencingWrapper`</span> whose output is absent from <span class="in">`state`</span>;</span>
-<span id="cb7-177"><a href="#cb7-177" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`time_stepping`</span> other than <span class="in">`"euler"`</span> or <span class="in">`"adams_bashforth"`</span> (orders 1 to 4),</span>
-<span id="cb7-178"><a href="#cb7-178" aria-hidden="true" tabindex="-1"></a>  duplicate diagnostic producers, missing inputs, non-affine unit conversions,</span>
-<span id="cb7-179"><a href="#cb7-179" aria-hidden="true" tabindex="-1"></a>  or tendency quantities stored in offset units;</span>
-<span id="cb7-180"><a href="#cb7-180" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>dict-form or multi-surface <span class="in">`CoupledSurface`</span>, <span class="in">`over=`</span>, <span class="in">`fluxes != "state"`</span>,</span>
-<span id="cb7-181"><a href="#cb7-181" aria-hidden="true" tabindex="-1"></a>  <span class="in">`interval=None`</span>, partial masks, or callable prescribed surface fields under</span>
-<span id="cb7-182"><a href="#cb7-182" aria-hidden="true" tabindex="-1"></a>  JAX;</span>
-<span id="cb7-183"><a href="#cb7-183" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>components that fail JAX tracing (for example <span class="in">`TracerArrayConversionError`</span></span>
-<span id="cb7-184"><a href="#cb7-184" aria-hidden="true" tabindex="-1"></a>  or <span class="in">`ConcretizationTypeError`</span>) or define <span class="in">`jax_parameters()`</span> without</span>
-<span id="cb7-185"><a href="#cb7-185" aria-hidden="true" tabindex="-1"></a>  <span class="in">`with_jax_parameters()`</span>;</span>
-<span id="cb7-186"><a href="#cb7-186" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>missing <span class="in">`outputs`</span> on <span class="in">`JaxColumnModel.run(...)`</span> (<span class="in">`ValueError`</span>), unknown output</span>
-<span id="cb7-187"><a href="#cb7-187" aria-hidden="true" tabindex="-1"></a>  names, or passing a string instead of a sequence for <span class="in">`outputs`</span>;</span>
-<span id="cb7-188"><a href="#cb7-188" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>unexpected or missing labels or field names in <span class="in">`params`</span> (<span class="in">`ValueError`</span>,</span>
-<span id="cb7-189"><a href="#cb7-189" aria-hidden="true" tabindex="-1"></a>  checked on dictionary keys only so validation remains safe under <span class="in">`jax.grad`</span></span>
-<span id="cb7-190"><a href="#cb7-190" aria-hidden="true" tabindex="-1"></a>  and <span class="in">`jax.vmap`</span>);</span>
-<span id="cb7-191"><a href="#cb7-191" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>disabled <span class="in">`jax_enable_x64`</span> or float32 JAX arrays (<span class="in">`JaxPrecisionError`</span>).</span>
-<span id="cb7-192"><a href="#cb7-192" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb7-193"><a href="#cb7-193" aria-hidden="true" tabindex="-1"></a><span class="fu">## Parameters, `run_function`, and gradients</span></span>
-<span id="cb7-194"><a href="#cb7-194" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb7-195"><a href="#cb7-195" aria-hidden="true" tabindex="-1"></a>Components that implement <span class="in">`jax_parameters()`</span> and <span class="in">`with_jax_parameters()`</span></span>
-<span id="cb7-196"><a href="#cb7-196" aria-hidden="true" tabindex="-1"></a>contribute their tunable float parameters to <span class="in">`model.params`</span> as</span>
-<span id="cb7-197"><a href="#cb7-197" aria-hidden="true" tabindex="-1"></a><span class="in">`{label: {field: float}}`</span>. Labels are the innermost component class names (with</span>
-<span id="cb7-198"><a href="#cb7-198" aria-hidden="true" tabindex="-1"></a><span class="in">`_2`</span>, <span class="in">`_3`</span>, ... suffixes if a class appears more than once).</span>
-<span id="cb7-199"><a href="#cb7-199" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb7-200"><a href="#cb7-200" aria-hidden="true" tabindex="-1"></a>Physical constants are not parameters. Each component lists the traced fields</span>
-<span id="cb7-201"><a href="#cb7-201" aria-hidden="true" tabindex="-1"></a>it reads from the registry when it is built in <span class="in">`jax_constant_fields`</span> (c_p, R_d,</span>
-<span id="cb7-202"><a href="#cb7-202" aria-hidden="true" tabindex="-1"></a>g, L_v, the condensible's saturation curve, sea-water density, …). They stay</span>
-<span id="cb7-203"><a href="#cb7-203" aria-hidden="true" tabindex="-1"></a>compiled in at those values. A gradient with respect to one component's private</span>
-<span id="cb7-204"><a href="#cb7-204" aria-hidden="true" tabindex="-1"></a>copy of R_d would mean nothing, and an optimiser given one would break "one</span>
-<span id="cb7-205"><a href="#cb7-205" aria-hidden="true" tabindex="-1"></a>value per constant". <span class="in">`with_jax_parameters`</span> still accepts them, since the</span>
-<span id="cb7-206"><a href="#cb7-206" aria-hidden="true" tabindex="-1"></a>kernels trace them.</span>
-<span id="cb7-207"><a href="#cb7-207" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb7-208"><a href="#cb7-208" aria-hidden="true" tabindex="-1"></a>Five components expose JAX parameters:</span>
-<span id="cb7-209"><a href="#cb7-209" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb7-210"><a href="#cb7-210" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Component <span class="pp">|</span> Tunable parameters <span class="pp">|</span> Constants kept out <span class="pp">|</span></span>
-<span id="cb7-211"><a href="#cb7-211" aria-hidden="true" tabindex="-1"></a><span class="pp">|---|---:|---:|</span></span>
-<span id="cb7-212"><a href="#cb7-212" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`HuangCondensation`</span> <span class="pp">|</span> 2 <span class="pp">|</span> 10 <span class="pp">|</span></span>
-<span id="cb7-213"><a href="#cb7-213" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`EmanuelConvectionPython`</span> <span class="pp">|</span> 15 <span class="pp">|</span> 3 <span class="pp">|</span></span>
-<span id="cb7-214"><a href="#cb7-214" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`SimCloud`</span> <span class="pp">|</span> 14 <span class="pp">|</span> 0 <span class="pp">|</span></span>
-<span id="cb7-215"><a href="#cb7-215" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`StableBoundaryLayer`</span> <span class="pp">|</span> 8 <span class="pp">|</span> 7 <span class="pp">|</span></span>
-<span id="cb7-216"><a href="#cb7-216" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`CodronOcean`</span> <span class="pp">|</span> 10 <span class="pp">|</span> 2 <span class="pp">|</span></span>
-<span id="cb7-217"><a href="#cb7-217" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb7-218"><a href="#cb7-218" aria-hidden="true" tabindex="-1"></a>In the three-planet demo column above, <span class="in">`model.params`</span> holds 49 scalar</span>
-<span id="cb7-219"><a href="#cb7-219" aria-hidden="true" tabindex="-1"></a>parameters.</span>
-<span id="cb7-220"><a href="#cb7-220" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb7-221"><a href="#cb7-221" aria-hidden="true" tabindex="-1"></a><span class="in">`model.run_function(n_steps, outputs, output_every=1)`</span> returns a jitted pure</span>
-<span id="cb7-222"><a href="#cb7-222" aria-hidden="true" tabindex="-1"></a>function:</span>
-<span id="cb7-223"><a href="#cb7-223" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb7-224"><a href="#cb7-224" aria-hidden="true" tabindex="-1"></a><span class="in">```python</span></span>
-<span id="cb7-225"><a href="#cb7-225" aria-hidden="true" tabindex="-1"></a>f(state, params, carry<span class="op">=</span><span class="va">None</span>) <span class="op">-&gt;</span> (final_state, final_carry, record)</span>
-<span id="cb7-226"><a href="#cb7-226" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
-<span id="cb7-227"><a href="#cb7-227" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb7-228"><a href="#cb7-228" aria-hidden="true" tabindex="-1"></a>If <span class="in">`carry`</span> is omitted or <span class="in">`None`</span>, the run starts afresh from <span class="in">`state`</span>:</span>
-<span id="cb7-229"><a href="#cb7-229" aria-hidden="true" tabindex="-1"></a>Adams–Bashforth at order 1, every periodic component run on the first step,</span>
-<span id="cb7-230"><a href="#cb7-230" aria-hidden="true" tabindex="-1"></a>the surface's running sums empty and its coupling boundaries counted from the</span>
-<span id="cb7-231"><a href="#cb7-231" aria-hidden="true" tabindex="-1"></a>time the model was built (<span class="in">`state`</span> holds no time). Pass <span class="in">`model.carry`</span> to</span>
-<span id="cb7-232"><a href="#cb7-232" aria-hidden="true" tabindex="-1"></a>continue a run exactly instead. When</span>
-<span id="cb7-233"><a href="#cb7-233" aria-hidden="true" tabindex="-1"></a><span class="in">`output_every &gt; 1`</span>, <span class="in">`run_function`</span> uses nested <span class="in">`jax.lax.scan`</span> loops so only</span>
-<span id="cb7-234"><a href="#cb7-234" aria-hidden="true" tabindex="-1"></a><span class="in">`n_steps // output_every`</span> snapshots are stored in <span class="in">`record`</span> (any trailing</span>
-<span id="cb7-235"><a href="#cb7-235" aria-hidden="true" tabindex="-1"></a><span class="in">`n_steps % output_every`</span> steps still advance <span class="in">`final_state`</span> and <span class="in">`final_carry`</span>).</span>
-<span id="cb7-236"><a href="#cb7-236" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb7-237"><a href="#cb7-237" aria-hidden="true" tabindex="-1"></a><span class="in">```python</span></span>
-<span id="cb7-238"><a href="#cb7-238" aria-hidden="true" tabindex="-1"></a><span class="co"># 720 steps x 10 min = 5 days; record hourly (120 snapshots).</span></span>
-<span id="cb7-239"><a href="#cb7-239" aria-hidden="true" tabindex="-1"></a>f <span class="op">=</span> model.run_function(<span class="dv">720</span>, outputs<span class="op">=</span>[<span class="st">"surface_temperature"</span>], output_every<span class="op">=</span><span class="dv">6</span>)</span>
-<span id="cb7-240"><a href="#cb7-240" aria-hidden="true" tabindex="-1"></a>carry0 <span class="op">=</span> model.initial_carry()</span>
-<span id="cb7-241"><a href="#cb7-241" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb7-242"><a href="#cb7-242" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> loss(params):</span>
-<span id="cb7-243"><a href="#cb7-243" aria-hidden="true" tabindex="-1"></a>    _, _, rec <span class="op">=</span> f(model.state, params, carry0)</span>
-<span id="cb7-244"><a href="#cb7-244" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> jnp.mean(rec[<span class="st">"surface_temperature"</span>])</span>
-<span id="cb7-245"><a href="#cb7-245" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb7-246"><a href="#cb7-246" aria-hidden="true" tabindex="-1"></a>grad_fn <span class="op">=</span> jax.jit(jax.grad(loss))</span>
-<span id="cb7-247"><a href="#cb7-247" aria-hidden="true" tabindex="-1"></a>grads <span class="op">=</span> grad_fn(model.params)</span>
-<span id="cb7-248"><a href="#cb7-248" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(grads[<span class="st">"EmanuelConvectionPython"</span>][<span class="st">"ALPHA"</span>])</span>
-<span id="cb7-249"><a href="#cb7-249" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
-<span id="cb7-250"><a href="#cb7-250" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb7-251"><a href="#cb7-251" aria-hidden="true" tabindex="-1"></a>The returned gradient tree has the same <span class="in">`{label: {field: array}}`</span> structure as</span>
-<span id="cb7-252"><a href="#cb7-252" aria-hidden="true" tabindex="-1"></a><span class="in">`model.params`</span>. Parameters that do not affect the output (such as</span>
-<span id="cb7-253"><a href="#cb7-253" aria-hidden="true" tabindex="-1"></a><span class="in">`SimCloud.qcl_val`</span> under clear-sky CORK, or disabled <span class="in">`CodronOcean`</span> switches)</span>
-<span id="cb7-254"><a href="#cb7-254" aria-hidden="true" tabindex="-1"></a>have exact zero gradients.</span>
-<span id="cb7-255"><a href="#cb7-255" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb7-256"><a href="#cb7-256" aria-hidden="true" tabindex="-1"></a>When checking long-window gradients against central finite differences on a</span>
-<span id="cb7-257"><a href="#cb7-257" aria-hidden="true" tabindex="-1"></a>warm slab ocean (<span class="in">`mean(surface_temperature)`</span> near 290 K), small-sensitivity</span>
-<span id="cb7-258"><a href="#cb7-258" aria-hidden="true" tabindex="-1"></a>parameters can sit within a few ULPs of the 290 K baseline at relative step</span>
-<span id="cb7-259"><a href="#cb7-259" aria-hidden="true" tabindex="-1"></a>10⁻⁶, and discrete convection branch transitions can appear in finite</span>
-<span id="cb7-260"><a href="#cb7-260" aria-hidden="true" tabindex="-1"></a>differences (a branch crossed at relative step 10⁻⁶ that clears at 10⁻⁷).</span>
-<span id="cb7-261"><a href="#cb7-261" aria-hidden="true" tabindex="-1"></a>In those cases, comparing</span>
-<span id="cb7-262"><a href="#cb7-262" aria-hidden="true" tabindex="-1"></a><span class="in">`jax.grad`</span> against forward-mode <span class="in">`jax.jvp`</span> verifies exactness without</span>
-<span id="cb7-263"><a href="#cb7-263" aria-hidden="true" tabindex="-1"></a>truncation or cancellation error.</span>
-<span id="cb7-264"><a href="#cb7-264" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb7-265"><a href="#cb7-265" aria-hidden="true" tabindex="-1"></a><span class="fu">## Ensembles with `jax.vmap`</span></span>
-<span id="cb7-266"><a href="#cb7-266" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb7-267"><a href="#cb7-267" aria-hidden="true" tabindex="-1"></a>To run a parameter ensemble, stack matching parameter dicts along axis 0 and</span>
-<span id="cb7-268"><a href="#cb7-268" aria-hidden="true" tabindex="-1"></a>map <span class="in">`run_function`</span> over <span class="in">`params`</span> with <span class="in">`in_axes=(None, 0, None)`</span>:</span>
-<span id="cb7-269"><a href="#cb7-269" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb7-270"><a href="#cb7-270" aria-hidden="true" tabindex="-1"></a><span class="in">```python</span></span>
-<span id="cb7-271"><a href="#cb7-271" aria-hidden="true" tabindex="-1"></a>emanuel_base <span class="op">=</span> model.params[<span class="st">"EmanuelConvectionPython"</span>]</span>
-<span id="cb7-272"><a href="#cb7-272" aria-hidden="true" tabindex="-1"></a>overrides <span class="op">=</span> [</span>
-<span id="cb7-273"><a href="#cb7-273" aria-hidden="true" tabindex="-1"></a>    {<span class="st">"ALPHA"</span>: <span class="fl">0.05</span>, <span class="st">"ENTP"</span>: <span class="fl">1.0</span>, <span class="st">"ELCRIT"</span>: <span class="fl">0.0008</span>},</span>
-<span id="cb7-274"><a href="#cb7-274" aria-hidden="true" tabindex="-1"></a>    {<span class="st">"ALPHA"</span>: <span class="fl">0.10</span>, <span class="st">"ENTP"</span>: <span class="fl">1.5</span>, <span class="st">"ELCRIT"</span>: <span class="fl">0.0011</span>},</span>
-<span id="cb7-275"><a href="#cb7-275" aria-hidden="true" tabindex="-1"></a>    {<span class="st">"ALPHA"</span>: <span class="fl">0.25</span>, <span class="st">"ENTP"</span>: <span class="fl">2.0</span>, <span class="st">"ELCRIT"</span>: <span class="fl">0.0015</span>},</span>
-<span id="cb7-276"><a href="#cb7-276" aria-hidden="true" tabindex="-1"></a>]</span>
-<span id="cb7-277"><a href="#cb7-277" aria-hidden="true" tabindex="-1"></a>param_sets <span class="op">=</span> [</span>
-<span id="cb7-278"><a href="#cb7-278" aria-hidden="true" tabindex="-1"></a>    {<span class="op">**</span>model.params, <span class="st">"EmanuelConvectionPython"</span>: {<span class="op">**</span>emanuel_base, <span class="op">**</span>ov}}</span>
-<span id="cb7-279"><a href="#cb7-279" aria-hidden="true" tabindex="-1"></a>    <span class="cf">for</span> ov <span class="kw">in</span> overrides</span>
-<span id="cb7-280"><a href="#cb7-280" aria-hidden="true" tabindex="-1"></a>]</span>
-<span id="cb7-281"><a href="#cb7-281" aria-hidden="true" tabindex="-1"></a>batched_params <span class="op">=</span> jax.tree_util.tree_map(<span class="kw">lambda</span> <span class="op">*</span>xs: jnp.stack(xs), <span class="op">*</span>param_sets)</span>
-<span id="cb7-282"><a href="#cb7-282" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb7-283"><a href="#cb7-283" aria-hidden="true" tabindex="-1"></a>f <span class="op">=</span> model.run_function(<span class="dv">20</span>, outputs<span class="op">=</span>[<span class="st">"surface_temperature"</span>, <span class="st">"air_temperature"</span>], output_every<span class="op">=</span><span class="dv">5</span>)</span>
-<span id="cb7-284"><a href="#cb7-284" aria-hidden="true" tabindex="-1"></a>final_state, final_carry, record <span class="op">=</span> jax.vmap(f, in_axes<span class="op">=</span>(<span class="va">None</span>, <span class="dv">0</span>, <span class="va">None</span>))(</span>
-<span id="cb7-285"><a href="#cb7-285" aria-hidden="true" tabindex="-1"></a>    model.state, batched_params, model.initial_carry()</span>
-<span id="cb7-286"><a href="#cb7-286" aria-hidden="true" tabindex="-1"></a>)</span>
-<span id="cb7-287"><a href="#cb7-287" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
-<span id="cb7-288"><a href="#cb7-288" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb7-289"><a href="#cb7-289" aria-hidden="true" tabindex="-1"></a>Each output array has the ensemble dimension on axis 0, matching separate</span>
-<span id="cb7-290"><a href="#cb7-290" aria-hidden="true" tabindex="-1"></a>calls to <span class="in">`f`</span> to <span class="in">`rtol=1e-12`</span>, and periodic components wrapped in</span>
-<span id="cb7-291"><a href="#cb7-291" aria-hidden="true" tabindex="-1"></a><span class="in">`UpdateFrequencyWrapper`</span> still execute only on their update steps inside</span>
-<span id="cb7-292"><a href="#cb7-292" aria-hidden="true" tabindex="-1"></a><span class="in">`jax.lax.cond`</span>.</span>
-<span id="cb7-293"><a href="#cb7-293" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb7-294"><a href="#cb7-294" aria-hidden="true" tabindex="-1"></a><span class="fu">## Measured compile and run times</span></span>
-<span id="cb7-295"><a href="#cb7-295" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb7-296"><a href="#cb7-296" aria-hidden="true" tabindex="-1"></a><span class="in">`benchmarks/jax_column_build.py`</span> times the wrapped three-planet demo column</span>
-<span id="cb7-297"><a href="#cb7-297" aria-hidden="true" tabindex="-1"></a>(<span class="in">`CorkShortwaveRadiation`</span> and <span class="in">`CorkLongwaveRadiation`</span> every hour,</span>
-<span id="cb7-298"><a href="#cb7-298" aria-hidden="true" tabindex="-1"></a><span class="in">`HuangCondensation`</span>, <span class="in">`EmanuelConvectionPython`</span>, <span class="in">`SimCloud`</span>,</span>
-<span id="cb7-299"><a href="#cb7-299" aria-hidden="true" tabindex="-1"></a><span class="in">`StableBoundaryLayer`</span>, and <span class="in">`CodronOcean`</span> every hour, <span class="in">`dt = 10 min`</span>,</span>
-<span id="cb7-300"><a href="#cb7-300" aria-hidden="true" tabindex="-1"></a><span class="in">`outputs=["surface_temperature"]`</span>, <span class="in">`output_every = 6`</span>). Results are stored in</span>
-<span id="cb7-301"><a href="#cb7-301" aria-hidden="true" tabindex="-1"></a><span class="in">`benchmarks/results/jax_column_build.json`</span> (Darwin arm64, 11 cores,</span>
-<span id="cb7-302"><a href="#cb7-302" aria-hidden="true" tabindex="-1"></a>Python 3.11.18, JAX 0.10.1 / jaxlib 0.10.1 on CPU, numba 0.68.1, commit</span>
-<span id="cb7-303"><a href="#cb7-303" aria-hidden="true" tabindex="-1"></a><span class="in">`37b86d56`</span>; numba run with <span class="in">`threads=1`</span> and matching <span class="in">`outputs`</span> /</span>
-<span id="cb7-304"><a href="#cb7-304" aria-hidden="true" tabindex="-1"></a><span class="in">`output_every`</span>, timed over 144 steps after 12 warm-up steps).</span>
-<span id="cb7-305"><a href="#cb7-305" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb7-306"><a href="#cb7-306" aria-hidden="true" tabindex="-1"></a>These numbers were measured before the demo column moved <span class="in">`HuangCondensation`</span></span>
-<span id="cb7-307"><a href="#cb7-307" aria-hidden="true" tabindex="-1"></a>and <span class="in">`StableBoundaryLayer`</span> out of Adams–Bashforth into <span class="in">`steppers=`</span>, and before</span>
-<span id="cb7-308"><a href="#cb7-308" aria-hidden="true" tabindex="-1"></a>physical constants left <span class="in">`params`</span> (71 parameters then, 49 now). Re-measure</span>
-<span id="cb7-309"><a href="#cb7-309" aria-hidden="true" tabindex="-1"></a>with <span class="in">`python benchmarks/jax_column_build.py`</span> on an idle machine.</span>
-<span id="cb7-310"><a href="#cb7-310" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb7-311"><a href="#cb7-311" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Planet <span class="pp">|</span> Forward 1-step compile (s) <span class="pp">|</span> Forward 144-step compile (s) <span class="pp">|</span> 720-step grad compile (s) <span class="pp">|</span> 720-step grad run (s) <span class="pp">|</span> JAX (ms/step) <span class="pp">|</span> numba (ms/step) <span class="pp">|</span></span>
-<span id="cb7-312"><a href="#cb7-312" aria-hidden="true" tabindex="-1"></a><span class="pp">|---|---:|---:|---:|---:|---:|---:|</span></span>
-<span id="cb7-313"><a href="#cb7-313" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Earth <span class="pp">|</span> 1.84 <span class="pp">|</span> 1.81 <span class="pp">|</span> 19.13 <span class="pp">|</span> 0.813 <span class="pp">|</span> 0.141 <span class="pp">|</span> 0.796 <span class="pp">|</span></span>
-<span id="cb7-314"><a href="#cb7-314" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> TRAPPIST-1e <span class="pp">|</span> 1.30 <span class="pp">|</span> 1.61 <span class="pp">|</span> 16.38 <span class="pp">|</span> 0.682 <span class="pp">|</span> 0.126 <span class="pp">|</span> 1.495 <span class="pp">|</span></span>
-<span id="cb7-315"><a href="#cb7-315" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Titan <span class="pp">|</span> 1.56 <span class="pp">|</span> 1.51 <span class="pp">|</span> 16.22 <span class="pp">|</span> 0.491 <span class="pp">|</span> 0.116 <span class="pp">|</span> 0.690 <span class="pp">|</span></span>
-<span id="cb7-316"><a href="#cb7-316" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb7-317"><a href="#cb7-317" aria-hidden="true" tabindex="-1"></a>Because <span class="in">`run_function`</span> lowers to nested <span class="in">`jax.lax.scan`</span> loops instead of</span>
-<span id="cb7-318"><a href="#cb7-318" aria-hidden="true" tabindex="-1"></a>unrolling steps, compile time stays nearly flat between 1 step (1.30–1.84 s)</span>
-<span id="cb7-319"><a href="#cb7-319" aria-hidden="true" tabindex="-1"></a>and 144 steps (1.51–1.81 s). Once compiled, the single-column JAX path runs</span>
-<span id="cb7-320"><a href="#cb7-320" aria-hidden="true" tabindex="-1"></a>5.6× faster than numba on Earth, 11.9× faster on TRAPPIST-1e, and 5.9× faster</span>
-<span id="cb7-321"><a href="#cb7-321" aria-hidden="true" tabindex="-1"></a>on Titan, and a single reverse-mode pass over 720 steps (5 days) computes all</span>
-<span id="cb7-322"><a href="#cb7-322" aria-hidden="true" tabindex="-1"></a>71 parameter gradients in 0.49–0.81 s after a 16.2–19.1 s compile.</span>
-<span id="cb7-323"><a href="#cb7-323" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb7-324"><a href="#cb7-324" aria-hidden="true" tabindex="-1"></a><span class="fu">## Compiled GCMs (`build_gcm`)</span></span>
-<span id="cb7-325"><a href="#cb7-325" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb7-326"><a href="#cb7-326" aria-hidden="true" tabindex="-1"></a><span class="in">`climt.build_gcm`</span> pairs the same JAX physics, wrapper, parameter, and surface</span>
-<span id="cb7-327"><a href="#cb7-327" aria-hidden="true" tabindex="-1"></a>coupling machinery with the pure JAX GFS spectral dynamical core</span>
-<span id="cb7-328"><a href="#cb7-328" aria-hidden="true" tabindex="-1"></a>(<span class="in">`gfs_dynamical_core.jax.pure_step.gfs_setup`</span> and <span class="in">`gfs_step`</span>), returning a</span>
-<span id="cb7-329"><a href="#cb7-329" aria-hidden="true" tabindex="-1"></a><span class="in">`JaxGCM`</span>:</span>
-<span id="cb7-330"><a href="#cb7-330" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb7-331"><a href="#cb7-331" aria-hidden="true" tabindex="-1"></a><span class="in">```python</span></span>
-<span id="cb7-332"><a href="#cb7-332" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> datetime <span class="im">import</span> timedelta</span>
-<span id="cb7-333"><a href="#cb7-333" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> jax</span>
-<span id="cb7-334"><a href="#cb7-334" aria-hidden="true" tabindex="-1"></a>jax.config.update(<span class="st">"jax_enable_x64"</span>, <span class="va">True</span>)</span>
-<span id="cb7-335"><a href="#cb7-335" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> climt</span>
-<span id="cb7-336"><a href="#cb7-336" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> climt <span class="im">import</span> CoupledSurface, Surface</span>
-<span id="cb7-337"><a href="#cb7-337" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> gfs_dynamical_core.component_jax <span class="im">import</span> GFSDynamicsJAX</span>
-<span id="cb7-338"><a href="#cb7-338" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb7-339"><a href="#cb7-339" aria-hidden="true" tabindex="-1"></a><span class="co"># Gauss-Legendre grid: n_lon must equal 2 * n_lat - 1 (T24: nx=79, ny=40).</span></span>
-<span id="cb7-340"><a href="#cb7-340" aria-hidden="true" tabindex="-1"></a>grid <span class="op">=</span> climt.get_grid(nx<span class="op">=</span><span class="dv">79</span>, ny<span class="op">=</span><span class="dv">40</span>, nz<span class="op">=</span><span class="dv">25</span>)</span>
-<span id="cb7-341"><a href="#cb7-341" aria-hidden="true" tabindex="-1"></a>state <span class="op">=</span> climt.get_default_state([GFSDynamicsJAX], grid_state<span class="op">=</span>grid)</span>
-<span id="cb7-342"><a href="#cb7-342" aria-hidden="true" tabindex="-1"></a><span class="co"># Merge any extra physics fields from climt.get_default_state(physics, grid_state=grid).</span></span>
-<span id="cb7-343"><a href="#cb7-343" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb7-344"><a href="#cb7-344" aria-hidden="true" tabindex="-1"></a>gcm <span class="op">=</span> climt.build_gcm(</span>
-<span id="cb7-345"><a href="#cb7-345" aria-hidden="true" tabindex="-1"></a>    state,</span>
-<span id="cb7-346"><a href="#cb7-346" aria-hidden="true" tabindex="-1"></a>    timestep<span class="op">=</span>timedelta(minutes<span class="op">=</span><span class="dv">30</span>),</span>
-<span id="cb7-347"><a href="#cb7-347" aria-hidden="true" tabindex="-1"></a>    tendency_components<span class="op">=</span>tendency_components,</span>
-<span id="cb7-348"><a href="#cb7-348" aria-hidden="true" tabindex="-1"></a>    diagnostic_components<span class="op">=</span>(),</span>
-<span id="cb7-349"><a href="#cb7-349" aria-hidden="true" tabindex="-1"></a>    surface<span class="op">=</span>surface,</span>
-<span id="cb7-350"><a href="#cb7-350" aria-hidden="true" tabindex="-1"></a>    dycore<span class="op">=</span>{</span>
-<span id="cb7-351"><a href="#cb7-351" aria-hidden="true" tabindex="-1"></a>        <span class="st">"adiabatic"</span>: <span class="va">False</span>,</span>
-<span id="cb7-352"><a href="#cb7-352" aria-hidden="true" tabindex="-1"></a>        <span class="st">"zero_negative_moisture"</span>: <span class="va">True</span>,</span>
-<span id="cb7-353"><a href="#cb7-353" aria-hidden="true" tabindex="-1"></a>        <span class="st">"number_of_damped_levels"</span>: <span class="dv">3</span>,</span>
-<span id="cb7-354"><a href="#cb7-354" aria-hidden="true" tabindex="-1"></a>        <span class="st">"damping_timescale"</span>: <span class="fl">2.0</span> <span class="op">*</span> <span class="fl">86400.0</span>,</span>
-<span id="cb7-355"><a href="#cb7-355" aria-hidden="true" tabindex="-1"></a>    },</span>
-<span id="cb7-356"><a href="#cb7-356" aria-hidden="true" tabindex="-1"></a>    backend<span class="op">=</span><span class="st">"jax"</span>,</span>
-<span id="cb7-357"><a href="#cb7-357" aria-hidden="true" tabindex="-1"></a>)</span>
-<span id="cb7-358"><a href="#cb7-358" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb7-359"><a href="#cb7-359" aria-hidden="true" tabindex="-1"></a>result <span class="op">=</span> gcm.run(</span>
-<span id="cb7-360"><a href="#cb7-360" aria-hidden="true" tabindex="-1"></a>    <span class="dv">48</span>,</span>
-<span id="cb7-361"><a href="#cb7-361" aria-hidden="true" tabindex="-1"></a>    outputs<span class="op">=</span>[<span class="st">"air_temperature"</span>, <span class="st">"surface_temperature"</span>, <span class="st">"specific_humidity"</span>],</span>
-<span id="cb7-362"><a href="#cb7-362" aria-hidden="true" tabindex="-1"></a>    output_every<span class="op">=</span><span class="dv">6</span>,</span>
-<span id="cb7-363"><a href="#cb7-363" aria-hidden="true" tabindex="-1"></a>)</span>
-<span id="cb7-364"><a href="#cb7-364" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
-<span id="cb7-365"><a href="#cb7-365" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb7-366"><a href="#cb7-366" aria-hidden="true" tabindex="-1"></a><span class="in">`climt.build_gcm`</span> keeps <span class="in">`import climt`</span> free of JAX by validating <span class="in">`backend`</span> and</span>
-<span id="cb7-367"><a href="#cb7-367" aria-hidden="true" tabindex="-1"></a><span class="in">`steppers`</span> before lazily importing <span class="in">`climt._core.gcm_jax`</span>.</span>
-<span id="cb7-368"><a href="#cb7-368" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb7-369"><a href="#cb7-369" aria-hidden="true" tabindex="-1"></a><span class="in">`JaxGCM`</span> exposes the same <span class="in">`params`</span>, <span class="in">`state`</span>, <span class="in">`time`</span>, <span class="in">`step_index`</span>, <span class="in">`carry`</span>,</span>
-<span id="cb7-370"><a href="#cb7-370" aria-hidden="true" tabindex="-1"></a><span class="in">`initial_carry`</span>, <span class="in">`run_function`</span>, <span class="in">`run`</span>, <span class="in">`to_state`</span>, and <span class="in">`RunResult`</span> interface</span>
-<span id="cb7-371"><a href="#cb7-371" aria-hidden="true" tabindex="-1"></a>as <span class="in">`JaxColumnModel`</span>. Its carry also holds the dynamics' spectral state</span>
-<span id="cb7-372"><a href="#cb7-372" aria-hidden="true" tabindex="-1"></a>(<span class="in">`carry["spec_state"]`</span>). The function <span class="in">`run_function`</span> returns, called without a</span>
-<span id="cb7-373"><a href="#cb7-373" aria-hidden="true" tabindex="-1"></a>carry, rebuilds the spectral state from the <span class="in">`state`</span> it is given</span>
-<span id="cb7-374"><a href="#cb7-374" aria-hidden="true" tabindex="-1"></a>(<span class="in">`gfs_dynamical_core.jax.pure_step.spectral_state_from_grid`</span>), so the dynamics</span>
-<span id="cb7-375"><a href="#cb7-375" aria-hidden="true" tabindex="-1"></a>start from that state, not from the one the model was built with.</span>
-<span id="cb7-376"><a href="#cb7-376" aria-hidden="true" tabindex="-1"></a><span class="in">`gcm.initial_carry(state)`</span> does the same, and with no argument it uses the</span>
-<span id="cb7-377"><a href="#cb7-377" aria-hidden="true" tabindex="-1"></a>current <span class="in">`gcm.state`</span>, so <span class="in">`f(gcm.state, p, gcm.initial_carry())`</span> after a run</span>
-<span id="cb7-378"><a href="#cb7-378" aria-hidden="true" tabindex="-1"></a>also starts the dynamics where the run left off.</span>
-<span id="cb7-379"><a href="#cb7-379" aria-hidden="true" tabindex="-1"></a><span class="in">`build_gcm`</span> needs <span class="in">`gfs_dynamical_core`</span> 0.3.6 or later, and raises</span>
-<span id="cb7-380"><a href="#cb7-380" aria-hidden="true" tabindex="-1"></a><span class="in">`ImportError`</span> naming the version otherwise. Each step:</span>
-<span id="cb7-381"><a href="#cb7-381" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb7-382"><a href="#cb7-382" aria-hidden="true" tabindex="-1"></a><span class="ss">1. </span>runs diagnostic and tendency components on the grid state (periodic entries</span>
-<span id="cb7-383"><a href="#cb7-383" aria-hidden="true" tabindex="-1"></a>   under <span class="in">`jax.lax.cond`</span>), summing tendencies in component order;</span>
-<span id="cb7-384"><a href="#cb7-384" aria-hidden="true" tabindex="-1"></a><span class="ss">2. </span>calls <span class="in">`gfs_step`</span> with the current spectral state, grid state, and summed</span>
-<span id="cb7-385"><a href="#cb7-385" aria-hidden="true" tabindex="-1"></a>   physics tendencies;</span>
-<span id="cb7-386"><a href="#cb7-386" aria-hidden="true" tabindex="-1"></a><span class="ss">3. </span>writes the updated GFS grid fields (<span class="in">`air_temperature`</span>, <span class="in">`eastward_wind`</span>,</span>
-<span id="cb7-387"><a href="#cb7-387" aria-hidden="true" tabindex="-1"></a>   <span class="in">`northward_wind`</span>, <span class="in">`surface_air_pressure`</span>, <span class="in">`air_pressure`</span>,</span>
-<span id="cb7-388"><a href="#cb7-388" aria-hidden="true" tabindex="-1"></a>   <span class="in">`air_pressure_on_interface_levels`</span>, and tracers), applies forward Euler to</span>
-<span id="cb7-389"><a href="#cb7-389" aria-hidden="true" tabindex="-1"></a>   any tendency not stepped by GFS, and writes tendency diagnostics;</span>
-<span id="cb7-390"><a href="#cb7-390" aria-hidden="true" tabindex="-1"></a><span class="ss">4. </span>accumulates and conditionally steps the coupled surface inside</span>
-<span id="cb7-391"><a href="#cb7-391" aria-hidden="true" tabindex="-1"></a>   <span class="in">`jax.lax.cond`</span>, then increments <span class="in">`step_index`</span>.</span>
-<span id="cb7-392"><a href="#cb7-392" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb7-393"><a href="#cb7-393" aria-hidden="true" tabindex="-1"></a><span class="in">`build_gcm`</span> validates the following and raises <span class="in">`CompileError`</span> when violated:</span>
-<span id="cb7-394"><a href="#cb7-394" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb7-395"><a href="#cb7-395" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`backend`</span> must be <span class="in">`"jax"`</span> (a numba <span class="in">`build_gcm`</span> is not provided);</span>
-<span id="cb7-396"><a href="#cb7-396" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`steppers`</span> must be empty (wrap steppers in <span class="in">`sympl.TimeDifferencingWrapper`</span></span>
-<span id="cb7-397"><a href="#cb7-397" aria-hidden="true" tabindex="-1"></a>  and pass them in <span class="in">`tendency_components`</span>);</span>
-<span id="cb7-398"><a href="#cb7-398" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>the horizontal grid must match <span class="in">`s2fft`</span> Gauss-Legendre sampling</span>
-<span id="cb7-399"><a href="#cb7-399" aria-hidden="true" tabindex="-1"></a>  (<span class="in">`n_lon == 2 * n_lat - 1`</span>, such as <span class="in">`nx=79, ny=40`</span> for T24);</span>
-<span id="cb7-400"><a href="#cb7-400" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`dycore`</span>, when given, must be a mapping containing only</span>
-<span id="cb7-401"><a href="#cb7-401" aria-hidden="true" tabindex="-1"></a>  <span class="in">`adiabatic`</span>, <span class="in">`zero_negative_moisture`</span>, <span class="in">`topography_filter_factor`</span>,</span>
-<span id="cb7-402"><a href="#cb7-402" aria-hidden="true" tabindex="-1"></a>  <span class="in">`number_of_damped_levels`</span>, and <span class="in">`damping_timescale`</span>;</span>
-<span id="cb7-403"><a href="#cb7-403" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>required GFS fields and registered tracers must be present in <span class="in">`state`</span>;</span>
-<span id="cb7-404"><a href="#cb7-404" aria-hidden="true" tabindex="-1"></a>  components may not emit spectral fields (<span class="in">`eastward_wind`</span>, <span class="in">`northward_wind`</span>,</span>
-<span id="cb7-405"><a href="#cb7-405" aria-hidden="true" tabindex="-1"></a>  <span class="in">`air_temperature`</span>, <span class="in">`surface_air_pressure`</span>, or tracers) or GFS-diagnosed</span>
-<span id="cb7-406"><a href="#cb7-406" aria-hidden="true" tabindex="-1"></a>  pressures (<span class="in">`air_pressure`</span>, <span class="in">`air_pressure_on_interface_levels`</span>) as</span>
-<span id="cb7-407"><a href="#cb7-407" aria-hidden="true" tabindex="-1"></a>  diagnostics, and may not emit tendencies for <span class="in">`air_pressure`</span> or</span>
-<span id="cb7-408"><a href="#cb7-408" aria-hidden="true" tabindex="-1"></a>  <span class="in">`air_pressure_on_interface_levels`</span>.</span>
-<span id="cb7-409"><a href="#cb7-409" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb7-410"><a href="#cb7-410" aria-hidden="true" tabindex="-1"></a><span class="fu">## Time inside compiled models</span></span>
-<span id="cb7-411"><a href="#cb7-411" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb7-412"><a href="#cb7-412" aria-hidden="true" tabindex="-1"></a>Because Python <span class="in">`datetime`</span> and <span class="in">`cftime`</span> objects cannot be traced by JAX, the</span>
-<span id="cb7-413"><a href="#cb7-413" aria-hidden="true" tabindex="-1"></a>compiled JAX models (<span class="in">`JaxColumnModel`</span> and <span class="in">`JaxGCM`</span>) represent model time as a</span>
-<span id="cb7-414"><a href="#cb7-414" aria-hidden="true" tabindex="-1"></a>number: **seconds since the planet-time epoch (`2000-01-01 00:00`)**, stored as a <span class="in">`float64`</span></span>
-<span id="cb7-415"><a href="#cb7-415" aria-hidden="true" tabindex="-1"></a>scalar (<span class="in">`float64`</span> resolves <span class="in">`~3.8e-6 s`</span> at <span class="in">`3e10 s`</span>, about a thousand Earth years,</span>
-<span id="cb7-416"><a href="#cb7-416" aria-hidden="true" tabindex="-1"></a>and CliMT's JAX models already require <span class="in">`x64`</span>).</span>
-<span id="cb7-417"><a href="#cb7-417" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb7-418"><a href="#cb7-418" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`initial_carry()`</span> of both <span class="in">`JaxColumnModel`</span> and <span class="in">`JaxGCM`</span> stores</span>
-<span id="cb7-419"><a href="#cb7-419" aria-hidden="true" tabindex="-1"></a>  <span class="in">`"time_seconds": jnp.asarray(seconds_since_epoch(self.time), dtype=jnp.float64)`</span>.</span>
-<span id="cb7-420"><a href="#cb7-420" aria-hidden="true" tabindex="-1"></a>  Because it is computed when <span class="in">`initial_carry()`</span> is called, a fresh carry built</span>
-<span id="cb7-421"><a href="#cb7-421" aria-hidden="true" tabindex="-1"></a>  after <span class="in">`run()`</span> starts from the advanced <span class="in">`self.time`</span>.</span>
-<span id="cb7-422"><a href="#cb7-422" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>Each step passes <span class="in">`carry["time_seconds"]`</span> (the time at the **start** of the</span>
-<span id="cb7-423"><a href="#cb7-423" aria-hidden="true" tabindex="-1"></a>  step, matching the numba <span class="in">`ColumnModel`</span>) to diagnostic, tendency, and stepper</span>
-<span id="cb7-424"><a href="#cb7-424" aria-hidden="true" tabindex="-1"></a>  entries — through <span class="in">`run_physics_step`</span> for diagnostics and tendencies, and</span>
-<span id="cb7-425"><a href="#cb7-425" aria-hidden="true" tabindex="-1"></a>  directly in <span class="in">`JaxColumnModel._step`</span> for steppers, both via</span>
-<span id="cb7-426"><a href="#cb7-426" aria-hidden="true" tabindex="-1"></a>  <span class="in">`_run_scheduled_entry`</span> and <span class="in">`call_scheduled`</span> — and returns</span>
-<span id="cb7-427"><a href="#cb7-427" aria-hidden="true" tabindex="-1"></a>  <span class="in">`carry["time_seconds"] + dt`</span> in the next carry. Components that ignore</span>
-<span id="cb7-428"><a href="#cb7-428" aria-hidden="true" tabindex="-1"></a>  <span class="in">`state["time"]`</span> see no change; periodic entries (<span class="in">`UpdateFrequencyWrapper`</span>)</span>
-<span id="cb7-429"><a href="#cb7-429" aria-hidden="true" tabindex="-1"></a>  receive the time of the step they actually run on.</span>
-<span id="cb7-430"><a href="#cb7-430" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**Contract for time-reading components:** a component whose kernel reads</span>
-<span id="cb7-431"><a href="#cb7-431" aria-hidden="true" tabindex="-1"></a>  <span class="in">`state["time"]`</span> under JAX must accept seconds since the planet-time epoch</span>
-<span id="cb7-432"><a href="#cb7-432" aria-hidden="true" tabindex="-1"></a>  (<span class="in">`2000-01-01 00:00`</span>) as</span>
-<span id="cb7-433"><a href="#cb7-433" aria-hidden="true" tabindex="-1"></a>  a 0-d <span class="in">`float64`</span> scalar. <span class="in">`KeplerInstellation.array_call`</span> accepts both: a</span>
-<span id="cb7-434"><a href="#cb7-434" aria-hidden="true" tabindex="-1"></a>  <span class="in">`datetime`</span> or <span class="in">`cftime`</span> datetime is converted on the host, and a numeric scalar</span>
-<span id="cb7-435"><a href="#cb7-435" aria-hidden="true" tabindex="-1"></a>  is used directly.</span>
-<span id="cb7-436"><a href="#cb7-436" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>The Earth components that read the time (<span class="in">`Instellation`</span>,</span>
-<span id="cb7-437"><a href="#cb7-437" aria-hidden="true" tabindex="-1"></a>  <span class="in">`BergerSolarInsolation`</span>, <span class="in">`DataOcean`</span>, and RRTMG) have no JAX path and are</span>
-<span id="cb7-438"><a href="#cb7-438" aria-hidden="true" tabindex="-1"></a>  unchanged.</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb8" data-shortcodes="false"><pre class="sourceCode markdown code-with-copy"><code class="sourceCode markdown"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a><span class="co">---</span></span>
+<span id="cb8-2"><a href="#cb8-2" aria-hidden="true" tabindex="-1"></a><span class="an">title:</span><span class="co"> "Compiled column models (JAX)"</span></span>
+<span id="cb8-3"><a href="#cb8-3" aria-hidden="true" tabindex="-1"></a><span class="co">---</span></span>
+<span id="cb8-4"><a href="#cb8-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-5"><a href="#cb8-5" aria-hidden="true" tabindex="-1"></a><span class="fu">## Introduction</span></span>
+<span id="cb8-6"><a href="#cb8-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-7"><a href="#cb8-7" aria-hidden="true" tabindex="-1"></a><span class="in">`climt.build_column_model`</span> accepts <span class="in">`backend="jax"`</span> to compile a single-column</span>
+<span id="cb8-8"><a href="#cb8-8" aria-hidden="true" tabindex="-1"></a>model into pure JAX <span class="in">`jax.lax.scan`</span> and <span class="in">`jax.lax.cond`</span> kernels. It returns a</span>
+<span id="cb8-9"><a href="#cb8-9" aria-hidden="true" tabindex="-1"></a><span class="in">`JaxColumnModel`</span> that supports:</span>
+<span id="cb8-10"><a href="#cb8-10" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-11"><a href="#cb8-11" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>reverse- and forward-mode differentiation (<span class="in">`jax.grad`</span>, <span class="in">`jax.jvp`</span>) with</span>
+<span id="cb8-12"><a href="#cb8-12" aria-hidden="true" tabindex="-1"></a>  respect to component parameters and state;</span>
+<span id="cb8-13"><a href="#cb8-13" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>batched parameter ensembles with <span class="in">`jax.vmap`</span> instead of <span class="in">`Scenarios`</span>;</span>
+<span id="cb8-14"><a href="#cb8-14" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>wrapped components (<span class="in">`UpdateFrequencyWrapper`</span>, <span class="in">`TimeDifferencingWrapper`</span>,</span>
+<span id="cb8-15"><a href="#cb8-15" aria-hidden="true" tabindex="-1"></a>  <span class="in">`DiagnosticAsTendency`</span>) and single-surface <span class="in">`CoupledSurface`</span> coupling.</span>
+<span id="cb8-16"><a href="#cb8-16" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-17"><a href="#cb8-17" aria-hidden="true" tabindex="-1"></a>The JAX builder module (<span class="in">`climt._core.column_model_jax`</span>) is imported lazily</span>
+<span id="cb8-18"><a href="#cb8-18" aria-hidden="true" tabindex="-1"></a>only when <span class="in">`backend="jax"`</span> is passed. Importing <span class="in">`climt`</span> and calling</span>
+<span id="cb8-19"><a href="#cb8-19" aria-hidden="true" tabindex="-1"></a><span class="in">`build_column_model(..., backend="numba")`</span> stay free of JAX.</span>
+<span id="cb8-20"><a href="#cb8-20" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-21"><a href="#cb8-21" aria-hidden="true" tabindex="-1"></a><span class="fu">## 64-bit precision requirement</span></span>
+<span id="cb8-22"><a href="#cb8-22" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-23"><a href="#cb8-23" aria-hidden="true" tabindex="-1"></a>CliMT's JAX kernels require 64-bit floating-point precision. Enable <span class="in">`x64`</span> mode</span>
+<span id="cb8-24"><a href="#cb8-24" aria-hidden="true" tabindex="-1"></a>**before** creating JAX arrays or calling <span class="in">`build_column_model(..., backend="jax")`</span>:</span>
+<span id="cb8-25"><a href="#cb8-25" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-26"><a href="#cb8-26" aria-hidden="true" tabindex="-1"></a><span class="in">```python</span></span>
+<span id="cb8-27"><a href="#cb8-27" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> jax</span>
+<span id="cb8-28"><a href="#cb8-28" aria-hidden="true" tabindex="-1"></a>jax.config.update(<span class="st">"jax_enable_x64"</span>, <span class="va">True</span>)</span>
+<span id="cb8-29"><a href="#cb8-29" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb8-30"><a href="#cb8-30" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-31"><a href="#cb8-31" aria-hidden="true" tabindex="-1"></a>If <span class="in">`jax_enable_x64`</span> is disabled, or if any floating-point JAX array in <span class="in">`state`</span>,</span>
+<span id="cb8-32"><a href="#cb8-32" aria-hidden="true" tabindex="-1"></a><span class="in">`params`</span>, or <span class="in">`carry`</span> is lower precision (such as <span class="in">`float32`</span>), CliMT raises</span>
+<span id="cb8-33"><a href="#cb8-33" aria-hidden="true" tabindex="-1"></a><span class="in">`JaxPrecisionError`</span>.</span>
+<span id="cb8-34"><a href="#cb8-34" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-35"><a href="#cb8-35" aria-hidden="true" tabindex="-1"></a><span class="fu">## Building a JAX column model</span></span>
+<span id="cb8-36"><a href="#cb8-36" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-37"><a href="#cb8-37" aria-hidden="true" tabindex="-1"></a>The call mirrors the <span class="co">[</span><span class="ot">numba column builder</span><span class="co">](column-ensembles.qmd)</span>, adding</span>
+<span id="cb8-38"><a href="#cb8-38" aria-hidden="true" tabindex="-1"></a><span class="in">`backend="jax"`</span>:</span>
+<span id="cb8-39"><a href="#cb8-39" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-40"><a href="#cb8-40" aria-hidden="true" tabindex="-1"></a><span class="in">```python</span></span>
+<span id="cb8-41"><a href="#cb8-41" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> datetime <span class="im">import</span> timedelta</span>
+<span id="cb8-42"><a href="#cb8-42" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> jax</span>
+<span id="cb8-43"><a href="#cb8-43" aria-hidden="true" tabindex="-1"></a>jax.config.update(<span class="st">"jax_enable_x64"</span>, <span class="va">True</span>)</span>
+<span id="cb8-44"><a href="#cb8-44" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> jax.numpy <span class="im">as</span> jnp</span>
+<span id="cb8-45"><a href="#cb8-45" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> climt</span>
+<span id="cb8-46"><a href="#cb8-46" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> climt <span class="im">import</span> CoupledSurface, Surface</span>
+<span id="cb8-47"><a href="#cb8-47" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> sympl</span>
+<span id="cb8-48"><a href="#cb8-48" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-49"><a href="#cb8-49" aria-hidden="true" tabindex="-1"></a>tendency_components <span class="op">=</span> [</span>
+<span id="cb8-50"><a href="#cb8-50" aria-hidden="true" tabindex="-1"></a>    sympl.UpdateFrequencyWrapper(</span>
+<span id="cb8-51"><a href="#cb8-51" aria-hidden="true" tabindex="-1"></a>        climt.CorkShortwaveRadiation(optics<span class="op">=</span><span class="st">"correlated_k"</span>, table<span class="op">=</span><span class="st">"earth_low_res_sw"</span>),</span>
+<span id="cb8-52"><a href="#cb8-52" aria-hidden="true" tabindex="-1"></a>        timedelta(hours<span class="op">=</span><span class="dv">1</span>),</span>
+<span id="cb8-53"><a href="#cb8-53" aria-hidden="true" tabindex="-1"></a>    ),</span>
+<span id="cb8-54"><a href="#cb8-54" aria-hidden="true" tabindex="-1"></a>    sympl.UpdateFrequencyWrapper(</span>
+<span id="cb8-55"><a href="#cb8-55" aria-hidden="true" tabindex="-1"></a>        climt.CorkLongwaveRadiation(optics<span class="op">=</span><span class="st">"correlated_k"</span>, table<span class="op">=</span><span class="st">"earth_low_res_lw"</span>),</span>
+<span id="cb8-56"><a href="#cb8-56" aria-hidden="true" tabindex="-1"></a>        timedelta(hours<span class="op">=</span><span class="dv">1</span>),</span>
+<span id="cb8-57"><a href="#cb8-57" aria-hidden="true" tabindex="-1"></a>    ),</span>
+<span id="cb8-58"><a href="#cb8-58" aria-hidden="true" tabindex="-1"></a>    climt.EmanuelConvectionPython(),</span>
+<span id="cb8-59"><a href="#cb8-59" aria-hidden="true" tabindex="-1"></a>    climt.DiagnosticAsTendency(climt.SimCloud(use_omega<span class="op">=</span><span class="va">False</span>)),</span>
+<span id="cb8-60"><a href="#cb8-60" aria-hidden="true" tabindex="-1"></a>]</span>
+<span id="cb8-61"><a href="#cb8-61" aria-hidden="true" tabindex="-1"></a><span class="co"># Steppers step themselves after the Adams-Bashforth step, in list order.</span></span>
+<span id="cb8-62"><a href="#cb8-62" aria-hidden="true" tabindex="-1"></a>steppers <span class="op">=</span> [climt.HuangCondensation(), climt.StableBoundaryLayer()]</span>
+<span id="cb8-63"><a href="#cb8-63" aria-hidden="true" tabindex="-1"></a>surface <span class="op">=</span> CoupledSurface([</span>
+<span id="cb8-64"><a href="#cb8-64" aria-hidden="true" tabindex="-1"></a>    Surface(</span>
+<span id="cb8-65"><a href="#cb8-65" aria-hidden="true" tabindex="-1"></a>        climt.CodronOcean(</span>
+<span id="cb8-66"><a href="#cb8-66" aria-hidden="true" tabindex="-1"></a>            ekman<span class="op">=</span><span class="va">False</span>,</span>
+<span id="cb8-67"><a href="#cb8-67" aria-hidden="true" tabindex="-1"></a>            gent_mcwilliams<span class="op">=</span><span class="va">False</span>,</span>
+<span id="cb8-68"><a href="#cb8-68" aria-hidden="true" tabindex="-1"></a>            diffusion<span class="op">=</span><span class="va">False</span>,</span>
+<span id="cb8-69"><a href="#cb8-69" aria-hidden="true" tabindex="-1"></a>            convective_adjustment<span class="op">=</span><span class="va">False</span>,</span>
+<span id="cb8-70"><a href="#cb8-70" aria-hidden="true" tabindex="-1"></a>            minimum_temperature<span class="op">=</span><span class="fl">271.2</span>,</span>
+<span id="cb8-71"><a href="#cb8-71" aria-hidden="true" tabindex="-1"></a>        ),</span>
+<span id="cb8-72"><a href="#cb8-72" aria-hidden="true" tabindex="-1"></a>        where<span class="op">=</span><span class="st">"sea"</span>,</span>
+<span id="cb8-73"><a href="#cb8-73" aria-hidden="true" tabindex="-1"></a>        fluxes<span class="op">=</span><span class="st">"state"</span>,</span>
+<span id="cb8-74"><a href="#cb8-74" aria-hidden="true" tabindex="-1"></a>        interval<span class="op">=</span>timedelta(hours<span class="op">=</span><span class="dv">1</span>),</span>
+<span id="cb8-75"><a href="#cb8-75" aria-hidden="true" tabindex="-1"></a>    ),</span>
+<span id="cb8-76"><a href="#cb8-76" aria-hidden="true" tabindex="-1"></a>])</span>
+<span id="cb8-77"><a href="#cb8-77" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-78"><a href="#cb8-78" aria-hidden="true" tabindex="-1"></a>model <span class="op">=</span> climt.build_column_model(</span>
+<span id="cb8-79"><a href="#cb8-79" aria-hidden="true" tabindex="-1"></a>    state,</span>
+<span id="cb8-80"><a href="#cb8-80" aria-hidden="true" tabindex="-1"></a>    timestep<span class="op">=</span>timedelta(minutes<span class="op">=</span><span class="dv">10</span>),</span>
+<span id="cb8-81"><a href="#cb8-81" aria-hidden="true" tabindex="-1"></a>    tendency_components<span class="op">=</span>tendency_components,</span>
+<span id="cb8-82"><a href="#cb8-82" aria-hidden="true" tabindex="-1"></a>    steppers<span class="op">=</span>steppers,</span>
+<span id="cb8-83"><a href="#cb8-83" aria-hidden="true" tabindex="-1"></a>    surface<span class="op">=</span>surface,</span>
+<span id="cb8-84"><a href="#cb8-84" aria-hidden="true" tabindex="-1"></a>    time_stepping<span class="op">=</span><span class="st">"adams_bashforth"</span>,   <span class="co"># or "euler"</span></span>
+<span id="cb8-85"><a href="#cb8-85" aria-hidden="true" tabindex="-1"></a>    order<span class="op">=</span><span class="dv">3</span>,                           <span class="co"># Adams-Bashforth order, 1 to 4</span></span>
+<span id="cb8-86"><a href="#cb8-86" aria-hidden="true" tabindex="-1"></a>    prescribed<span class="op">=</span>[],</span>
+<span id="cb8-87"><a href="#cb8-87" aria-hidden="true" tabindex="-1"></a>    backend<span class="op">=</span><span class="st">"jax"</span>,</span>
+<span id="cb8-88"><a href="#cb8-88" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb8-89"><a href="#cb8-89" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-90"><a href="#cb8-90" aria-hidden="true" tabindex="-1"></a>result <span class="op">=</span> model.run(<span class="dv">144</span>, outputs<span class="op">=</span>[<span class="st">"surface_temperature"</span>], output_every<span class="op">=</span><span class="dv">6</span>)</span>
+<span id="cb8-91"><a href="#cb8-91" aria-hidden="true" tabindex="-1"></a>ds <span class="op">=</span> result.to_xarray()</span>
+<span id="cb8-92"><a href="#cb8-92" aria-hidden="true" tabindex="-1"></a>sympl_state <span class="op">=</span> model.to_state()</span>
+<span id="cb8-93"><a href="#cb8-93" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb8-94"><a href="#cb8-94" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-95"><a href="#cb8-95" aria-hidden="true" tabindex="-1"></a>Numeric state fields are stored in <span class="in">`model.state`</span> as JAX arrays (floating-point</span>
+<span id="cb8-96"><a href="#cb8-96" aria-hidden="true" tabindex="-1"></a>fields in <span class="in">`float64`</span>, integer fields keeping their declared dtype such as</span>
+<span id="cb8-97"><a href="#cb8-97" aria-hidden="true" tabindex="-1"></a><span class="in">`int32`</span> for <span class="in">`convective_state`</span>). Non-numeric fields such as string <span class="in">`area_type`</span></span>
+<span id="cb8-98"><a href="#cb8-98" aria-hidden="true" tabindex="-1"></a>stay outside the traced <span class="in">`state`</span> pytree and are merged back inside steps and in</span>
+<span id="cb8-99"><a href="#cb8-99" aria-hidden="true" tabindex="-1"></a><span class="in">`model.to_state()`</span>. The <span class="in">`threads`</span> keyword is accepted and ignored under JAX.</span>
+<span id="cb8-100"><a href="#cb8-100" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-101"><a href="#cb8-101" aria-hidden="true" tabindex="-1"></a>Calling <span class="in">`model.run(...)`</span> advances <span class="in">`model.state`</span>, <span class="in">`model.time`</span>,</span>
+<span id="cb8-102"><a href="#cb8-102" aria-hidden="true" tabindex="-1"></a><span class="in">`model.step_index`</span>, and <span class="in">`model.carry`</span> (Adams–Bashforth history, periodic</span>
+<span id="cb8-103"><a href="#cb8-103" aria-hidden="true" tabindex="-1"></a>component caches, and surface accumulator). Unlike the numba <span class="in">`ColumnModel`</span>,</span>
+<span id="cb8-104"><a href="#cb8-104" aria-hidden="true" tabindex="-1"></a><span class="in">`outputs`</span> is required in <span class="in">`JaxColumnModel.run(...)`</span>.</span>
+<span id="cb8-105"><a href="#cb8-105" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-106"><a href="#cb8-106" aria-hidden="true" tabindex="-1"></a><span class="fu">## Supported components, wrappers, and surfaces</span></span>
+<span id="cb8-107"><a href="#cb8-107" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-108"><a href="#cb8-108" aria-hidden="true" tabindex="-1"></a><span class="fu">### Components with JAX paths</span></span>
+<span id="cb8-109"><a href="#cb8-109" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-110"><a href="#cb8-110" aria-hidden="true" tabindex="-1"></a>The following components implement JAX <span class="in">`array_call`</span> paths:</span>
+<span id="cb8-111"><a href="#cb8-111" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-112"><a href="#cb8-112" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`CorkShortwaveRadiation`</span> and <span class="in">`CorkLongwaveRadiation`</span> (5-D Titan, 6-D</span>
+<span id="cb8-113"><a href="#cb8-113" aria-hidden="true" tabindex="-1"></a>  TRAPPIST-1e, and 7-D Earth correlated-k tables);</span>
+<span id="cb8-114"><a href="#cb8-114" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`HuangCondensation`</span>;</span>
+<span id="cb8-115"><a href="#cb8-115" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`EmanuelConvectionPython`</span>;</span>
+<span id="cb8-116"><a href="#cb8-116" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`SimCloud`</span>;</span>
+<span id="cb8-117"><a href="#cb8-117" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`StableBoundaryLayer`</span>;</span>
+<span id="cb8-118"><a href="#cb8-118" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`CodronOcean`</span> (used as the <span class="in">`surface`</span> model);</span>
+<span id="cb8-119"><a href="#cb8-119" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`SurfaceSpecificHumidity`</span> (called internally by <span class="in">`SurfaceCoupler`</span>, and also</span>
+<span id="cb8-120"><a href="#cb8-120" aria-hidden="true" tabindex="-1"></a>  usable directly);</span>
+<span id="cb8-121"><a href="#cb8-121" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`SurfaceLayerDiagnostics`</span>;</span>
+<span id="cb8-122"><a href="#cb8-122" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`LagrangianPressureTendency`</span> (the vertical velocity omega <span class="in">`SimCloud`</span> reads).</span>
+<span id="cb8-123"><a href="#cb8-123" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-124"><a href="#cb8-124" aria-hidden="true" tabindex="-1"></a>Custom components whose <span class="in">`array_call`</span> traces cleanly under JAX can also be</span>
+<span id="cb8-125"><a href="#cb8-125" aria-hidden="true" tabindex="-1"></a>passed.</span>
+<span id="cb8-126"><a href="#cb8-126" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-127"><a href="#cb8-127" aria-hidden="true" tabindex="-1"></a><span class="fu">### Wrappers</span></span>
+<span id="cb8-128"><a href="#cb8-128" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-129"><a href="#cb8-129" aria-hidden="true" tabindex="-1"></a>Both <span class="in">`backend="numba"`</span> and <span class="in">`backend="jax"`</span> translate wrappers through the same</span>
+<span id="cb8-130"><a href="#cb8-130" aria-hidden="true" tabindex="-1"></a>schedule (<span class="in">`climt._core.schedule`</span>):</span>
+<span id="cb8-131"><a href="#cb8-131" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-132"><a href="#cb8-132" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`sympl.UpdateFrequencyWrapper(component, interval)`</span> — caches outputs and</span>
+<span id="cb8-133"><a href="#cb8-133" aria-hidden="true" tabindex="-1"></a>  executes the inner component inside <span class="in">`jax.lax.cond`</span> only when</span>
+<span id="cb8-134"><a href="#cb8-134" aria-hidden="true" tabindex="-1"></a>  <span class="in">`step_index % every == 0`</span>. <span class="in">`interval`</span> must be a positive whole multiple of</span>
+<span id="cb8-135"><a href="#cb8-135" aria-hidden="true" tabindex="-1"></a>  <span class="in">`timestep`</span>.</span>
+<span id="cb8-136"><a href="#cb8-136" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`sympl.TimeDifferencingWrapper(stepper)`</span> — runs a <span class="in">`Stepper`</span> as a tendency</span>
+<span id="cb8-137"><a href="#cb8-137" aria-hidden="true" tabindex="-1"></a>  entry returning <span class="in">`(new_state - state) / dt`</span> plus its diagnostics. Its</span>
+<span id="cb8-138"><a href="#cb8-138" aria-hidden="true" tabindex="-1"></a>  tendency enters the Adams–Bashforth history, as in sympl. In a column, pass</span>
+<span id="cb8-139"><a href="#cb8-139" aria-hidden="true" tabindex="-1"></a>  Steppers in <span class="in">`steppers=`</span> instead: extrapolated by the order-3 weights, the</span>
+<span id="cb8-140"><a href="#cb8-140" aria-hidden="true" tabindex="-1"></a>  tendencies of <span class="in">`HuangCondensation`</span> and <span class="in">`StableBoundaryLayer`</span> grow a 2-Δt</span>
+<span id="cb8-141"><a href="#cb8-141" aria-hidden="true" tabindex="-1"></a>  mode in the lowest levels (TRAPPIST-1e reached q = −2 g/kg on day 32 at</span>
+<span id="cb8-142"><a href="#cb8-142" aria-hidden="true" tabindex="-1"></a>  dt = 15 min). <span class="in">`build_gcm`</span> needs the wrapper, because GFS takes only</span>
+<span id="cb8-143"><a href="#cb8-143" aria-hidden="true" tabindex="-1"></a>  tendencies.</span>
+<span id="cb8-144"><a href="#cb8-144" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`climt.DiagnosticAsTendency(diagnostic)`</span> — runs a <span class="in">`DiagnosticComponent`</span> as a</span>
+<span id="cb8-145"><a href="#cb8-145" aria-hidden="true" tabindex="-1"></a>  tendency entry with no tendencies.</span>
+<span id="cb8-146"><a href="#cb8-146" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-147"><a href="#cb8-147" aria-hidden="true" tabindex="-1"></a><span class="in">`UpdateFrequencyWrapper`</span> may wrap either <span class="in">`TimeDifferencingWrapper`</span> or</span>
+<span id="cb8-148"><a href="#cb8-148" aria-hidden="true" tabindex="-1"></a><span class="in">`DiagnosticAsTendency`</span>. It may not wrap a bare <span class="in">`Stepper`</span>: on the steps it</span>
+<span id="cb8-149"><a href="#cb8-149" aria-hidden="true" tabindex="-1"></a>skips it would write the cached outputs back and reset the state to its value</span>
+<span id="cb8-150"><a href="#cb8-150" aria-hidden="true" tabindex="-1"></a>at the last update.</span>
+<span id="cb8-151"><a href="#cb8-151" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-152"><a href="#cb8-152" aria-hidden="true" tabindex="-1"></a><span class="fu">### Surface coupling</span></span>
+<span id="cb8-153"><a href="#cb8-153" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-154"><a href="#cb8-154" aria-hidden="true" tabindex="-1"></a><span class="in">`surface`</span> is compiled through <span class="in">`SurfaceCoupler`</span></span>
+<span id="cb8-155"><a href="#cb8-155" aria-hidden="true" tabindex="-1"></a>(<span class="in">`climt._core.surface_coupling`</span>), with <span class="in">`backend="numba"`</span> and <span class="in">`backend="jax"`</span></span>
+<span id="cb8-156"><a href="#cb8-156" aria-hidden="true" tabindex="-1"></a>alike. Under JAX each surface with an interval is stepped inside <span class="in">`jax.lax.cond`</span></span>
+<span id="cb8-157"><a href="#cb8-157" aria-hidden="true" tabindex="-1"></a>on its coupling boundaries. The supported subset of <span class="in">`CoupledSurface`</span> is:</span>
+<span id="cb8-158"><a href="#cb8-158" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-159"><a href="#cb8-159" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>list-form <span class="in">`CoupledSurface([Surface(...), ...])`</span> with any number of surfaces,</span>
+<span id="cb8-160"><a href="#cb8-160" aria-hidden="true" tabindex="-1"></a>  each on its own cells (<span class="in">`where=`</span>; every cell needs exactly one);</span>
+<span id="cb8-161"><a href="#cb8-161" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`fluxes="state"`</span>, <span class="in">`"bulk"`</span> or <span class="in">`"model"`</span>, per surface (see below);</span>
+<span id="cb8-162"><a href="#cb8-162" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`interval=None`</span> (stepped every call) or a positive whole multiple of</span>
+<span id="cb8-163"><a href="#cb8-163" aria-hidden="true" tabindex="-1"></a>  <span class="in">`timestep`</span>, per surface;</span>
+<span id="cb8-164"><a href="#cb8-164" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`prescribed`</span> surface fields given as constants or arrays (callables of time</span>
+<span id="cb8-165"><a href="#cb8-165" aria-hidden="true" tabindex="-1"></a>  with <span class="in">`backend="numba"`</span> only).</span>
+<span id="cb8-166"><a href="#cb8-166" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-167"><a href="#cb8-167" aria-hidden="true" tabindex="-1"></a>As in <span class="in">`CoupledSurface`</span>, each model runs on the whole grid with <span class="in">`area_type`</span></span>
+<span id="cb8-168"><a href="#cb8-168" aria-hidden="true" tabindex="-1"></a>set to <span class="in">`"none"`</span> off its cells, what it writes is kept on its own cells, and</span>
+<span id="cb8-169"><a href="#cb8-169" aria-hidden="true" tabindex="-1"></a><span class="in">`interface_residual`</span> is the area-weighted sum over the surfaces. The area</span>
+<span id="cb8-170"><a href="#cb8-170" aria-hidden="true" tabindex="-1"></a>types and masks are fixed when the model is built. Off a surface's cells its</span>
+<span id="cb8-171"><a href="#cb8-171" aria-hidden="true" tabindex="-1"></a>inputs may be NaN. Under JAX the coupler puts a finite value in place of them</span>
+<span id="cb8-172"><a href="#cb8-172" aria-hidden="true" tabindex="-1"></a>before the formulae and models see them, so that they do not turn gradients into</span>
+<span id="cb8-173"><a href="#cb8-173" aria-hidden="true" tabindex="-1"></a>NaN; a NaN on a surface's own cells stays. (A NaN you multiply yourself, as in</span>
+<span id="cb8-174"><a href="#cb8-174" aria-hidden="true" tabindex="-1"></a>a <span class="in">`scale * field`</span> over the whole grid, still has a NaN derivative.) Each surface's running sums are in the carry under</span>
+<span id="cb8-175"><a href="#cb8-175" aria-hidden="true" tabindex="-1"></a><span class="in">`carry["surface"]["surfaces"][name]`</span>, and <span class="in">`surface_energy_closure_&lt;name&gt;`</span> is</span>
+<span id="cb8-176"><a href="#cb8-176" aria-hidden="true" tabindex="-1"></a>reported per surface (NaN for a surface that owns no cell, which is never run).</span>
+<span id="cb8-177"><a href="#cb8-177" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-178"><a href="#cb8-178" aria-hidden="true" tabindex="-1"></a>The three flux sources act as in <span class="in">`CoupledSurface`</span>:</span>
+<span id="cb8-179"><a href="#cb8-179" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-180"><a href="#cb8-180" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`"state"`</span>: the state's turbulent fluxes and evaporation.</span>
+<span id="cb8-181"><a href="#cb8-181" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`"bulk"`</span>: the shared bulk formula (beta = 1, the air held fixed) on the lowest</span>
+<span id="cb8-182"><a href="#cb8-182" aria-hidden="true" tabindex="-1"></a>  model level and the state's <span class="in">`surface_temperature`</span>, with the drag from</span>
+<span id="cb8-183"><a href="#cb8-183" aria-hidden="true" tabindex="-1"></a>  <span class="in">`CoupledSurface(diagnostics=...)`</span> (<span class="in">`None`</span>: <span class="in">`ConstantDrag()`</span>; <span class="in">`[]`</span>: the</span>
+<span id="cb8-184"><a href="#cb8-184" aria-hidden="true" tabindex="-1"></a>  state's <span class="in">`surface_drag_coefficient_for_heat_in_air`</span>). The list runs on the</span>
+<span id="cb8-185"><a href="#cb8-185" aria-hidden="true" tabindex="-1"></a>  whole grid, and only if some surface is <span class="in">`"bulk"`</span>. Under JAX each member must</span>
+<span id="cb8-186"><a href="#cb8-186" aria-hidden="true" tabindex="-1"></a>  have <span class="in">`has_jax_kernel`</span> (<span class="in">`ConstantDrag`</span>, <span class="in">`SurfaceLayerDrag`</span>). The</span>
+<span id="cb8-187"><a href="#cb8-187" aria-hidden="true" tabindex="-1"></a>  constants are those at build.</span>
+<span id="cb8-188"><a href="#cb8-188" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`"model"`</span>: the surface steps on every call, with the saturation humidity of</span>
+<span id="cb8-189"><a href="#cb8-189" aria-hidden="true" tabindex="-1"></a>  its surface temperature, and the fluxes it reports are what the atmosphere</span>
+<span id="cb8-190"><a href="#cb8-190" aria-hidden="true" tabindex="-1"></a>  gets. Its <span class="in">`interval`</span> must be <span class="in">`None`</span> or one <span class="in">`timestep`</span>.</span>
+<span id="cb8-191"><a href="#cb8-191" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-192"><a href="#cb8-192" aria-hidden="true" tabindex="-1"></a><span class="fu">### What is refused</span></span>
+<span id="cb8-193"><a href="#cb8-193" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-194"><a href="#cb8-194" aria-hidden="true" tabindex="-1"></a>Unsupported configurations raise <span class="in">`CompileError`</span> (unless another exception is</span>
+<span id="cb8-195"><a href="#cb8-195" aria-hidden="true" tabindex="-1"></a>noted):</span>
+<span id="cb8-196"><a href="#cb8-196" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-197"><a href="#cb8-197" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`scenarios=...`</span> with <span class="in">`backend="jax"`</span> (use <span class="in">`jax.vmap`</span> over <span class="in">`params`</span></span>
+<span id="cb8-198"><a href="#cb8-198" aria-hidden="true" tabindex="-1"></a>  instead), or any <span class="in">`backend`</span> other than <span class="in">`"numba"`</span> and <span class="in">`"jax"`</span>;</span>
+<span id="cb8-199"><a href="#cb8-199" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`sympl.ScalingWrapper`</span>;</span>
+<span id="cb8-200"><a href="#cb8-200" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>invalid wrapper nestings (<span class="in">`TimeDifferencingWrapper`</span> or <span class="in">`DiagnosticAsTendency`</span></span>
+<span id="cb8-201"><a href="#cb8-201" aria-hidden="true" tabindex="-1"></a>  around <span class="in">`UpdateFrequencyWrapper`</span>, nested wrappers of the same kind,</span>
+<span id="cb8-202"><a href="#cb8-202" aria-hidden="true" tabindex="-1"></a>  <span class="in">`TimeDifferencingWrapper`</span> around a non-<span class="in">`Stepper`</span>, <span class="in">`DiagnosticAsTendency`</span></span>
+<span id="cb8-203"><a href="#cb8-203" aria-hidden="true" tabindex="-1"></a>  around a non-<span class="in">`DiagnosticComponent`</span>), or a component placed in the wrong group;</span>
+<span id="cb8-204"><a href="#cb8-204" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>non-positive or non-whole-multiple intervals on <span class="in">`UpdateFrequencyWrapper`</span> or</span>
+<span id="cb8-205"><a href="#cb8-205" aria-hidden="true" tabindex="-1"></a>  <span class="in">`Surface`</span>;</span>
+<span id="cb8-206"><a href="#cb8-206" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`TimeDifferencingWrapper`</span> whose output is absent from <span class="in">`state`</span>;</span>
+<span id="cb8-207"><a href="#cb8-207" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`time_stepping`</span> other than <span class="in">`"euler"`</span> or <span class="in">`"adams_bashforth"`</span> (orders 1 to 4),</span>
+<span id="cb8-208"><a href="#cb8-208" aria-hidden="true" tabindex="-1"></a>  duplicate diagnostic producers, missing inputs, non-affine unit conversions,</span>
+<span id="cb8-209"><a href="#cb8-209" aria-hidden="true" tabindex="-1"></a>  or tendency quantities stored in offset units;</span>
+<span id="cb8-210"><a href="#cb8-210" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>dict-form <span class="in">`CoupledSurface`</span>, <span class="in">`over=`</span>, <span class="in">`fluxes="implicit"`</span>,</span>
+<span id="cb8-211"><a href="#cb8-211" aria-hidden="true" tabindex="-1"></a>  <span class="in">`CoupledSurface(air_response=True)`</span>,</span>
+<span id="cb8-212"><a href="#cb8-212" aria-hidden="true" tabindex="-1"></a>  <span class="in">`CoupledSurface(surface_humidity="evaporation_efficiency")`</span>, a</span>
+<span id="cb8-213"><a href="#cb8-213" aria-hidden="true" tabindex="-1"></a>  <span class="in">`fluxes="model"`</span> surface with an interval longer than <span class="in">`timestep`</span>, a drag</span>
+<span id="cb8-214"><a href="#cb8-214" aria-hidden="true" tabindex="-1"></a>  component without a JAX path under JAX, a cell with no surface or two, or</span>
+<span id="cb8-215"><a href="#cb8-215" aria-hidden="true" tabindex="-1"></a>  callable prescribed surface fields under JAX;</span>
+<span id="cb8-216"><a href="#cb8-216" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>components that fail JAX tracing (for example <span class="in">`TracerArrayConversionError`</span></span>
+<span id="cb8-217"><a href="#cb8-217" aria-hidden="true" tabindex="-1"></a>  or <span class="in">`ConcretizationTypeError`</span>) or define <span class="in">`jax_parameters()`</span> without</span>
+<span id="cb8-218"><a href="#cb8-218" aria-hidden="true" tabindex="-1"></a>  <span class="in">`with_jax_parameters()`</span>;</span>
+<span id="cb8-219"><a href="#cb8-219" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>missing <span class="in">`outputs`</span> on <span class="in">`JaxColumnModel.run(...)`</span> (<span class="in">`ValueError`</span>), unknown output</span>
+<span id="cb8-220"><a href="#cb8-220" aria-hidden="true" tabindex="-1"></a>  names, or passing a string instead of a sequence for <span class="in">`outputs`</span>;</span>
+<span id="cb8-221"><a href="#cb8-221" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>unexpected or missing labels or field names in <span class="in">`params`</span> (<span class="in">`ValueError`</span>,</span>
+<span id="cb8-222"><a href="#cb8-222" aria-hidden="true" tabindex="-1"></a>  checked on dictionary keys only so validation remains safe under <span class="in">`jax.grad`</span></span>
+<span id="cb8-223"><a href="#cb8-223" aria-hidden="true" tabindex="-1"></a>  and <span class="in">`jax.vmap`</span>);</span>
+<span id="cb8-224"><a href="#cb8-224" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>disabled <span class="in">`jax_enable_x64`</span> or float32 JAX arrays (<span class="in">`JaxPrecisionError`</span>).</span>
+<span id="cb8-225"><a href="#cb8-225" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-226"><a href="#cb8-226" aria-hidden="true" tabindex="-1"></a><span class="fu">## Parameters, `run_function`, and gradients</span></span>
+<span id="cb8-227"><a href="#cb8-227" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-228"><a href="#cb8-228" aria-hidden="true" tabindex="-1"></a>Components that implement <span class="in">`jax_parameters()`</span> and <span class="in">`with_jax_parameters()`</span></span>
+<span id="cb8-229"><a href="#cb8-229" aria-hidden="true" tabindex="-1"></a>contribute their tunable float parameters to <span class="in">`model.params`</span> as</span>
+<span id="cb8-230"><a href="#cb8-230" aria-hidden="true" tabindex="-1"></a><span class="in">`{label: {field: float}}`</span>. Labels are the innermost component class names (with</span>
+<span id="cb8-231"><a href="#cb8-231" aria-hidden="true" tabindex="-1"></a><span class="in">`_2`</span>, <span class="in">`_3`</span>, ... suffixes if a class appears more than once).</span>
+<span id="cb8-232"><a href="#cb8-232" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-233"><a href="#cb8-233" aria-hidden="true" tabindex="-1"></a>Physical constants are not parameters. Each component lists the traced fields</span>
+<span id="cb8-234"><a href="#cb8-234" aria-hidden="true" tabindex="-1"></a>it reads from the registry when it is built in <span class="in">`jax_constant_fields`</span> (c_p, R_d,</span>
+<span id="cb8-235"><a href="#cb8-235" aria-hidden="true" tabindex="-1"></a>g, L_v, the condensible's saturation curve, sea-water density, …). They stay</span>
+<span id="cb8-236"><a href="#cb8-236" aria-hidden="true" tabindex="-1"></a>compiled in at those values. A gradient with respect to one component's private</span>
+<span id="cb8-237"><a href="#cb8-237" aria-hidden="true" tabindex="-1"></a>copy of R_d would mean nothing, and an optimiser given one would break "one</span>
+<span id="cb8-238"><a href="#cb8-238" aria-hidden="true" tabindex="-1"></a>value per constant". <span class="in">`with_jax_parameters`</span> still accepts them, since the</span>
+<span id="cb8-239"><a href="#cb8-239" aria-hidden="true" tabindex="-1"></a>kernels trace them.</span>
+<span id="cb8-240"><a href="#cb8-240" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-241"><a href="#cb8-241" aria-hidden="true" tabindex="-1"></a>Five components expose JAX parameters:</span>
+<span id="cb8-242"><a href="#cb8-242" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-243"><a href="#cb8-243" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Component <span class="pp">|</span> Tunable parameters <span class="pp">|</span> Constants kept out <span class="pp">|</span></span>
+<span id="cb8-244"><a href="#cb8-244" aria-hidden="true" tabindex="-1"></a><span class="pp">|---|---:|---:|</span></span>
+<span id="cb8-245"><a href="#cb8-245" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`HuangCondensation`</span> <span class="pp">|</span> 2 <span class="pp">|</span> 10 <span class="pp">|</span></span>
+<span id="cb8-246"><a href="#cb8-246" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`EmanuelConvectionPython`</span> <span class="pp">|</span> 15 <span class="pp">|</span> 3 <span class="pp">|</span></span>
+<span id="cb8-247"><a href="#cb8-247" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`SimCloud`</span> <span class="pp">|</span> 14 <span class="pp">|</span> 0 <span class="pp">|</span></span>
+<span id="cb8-248"><a href="#cb8-248" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`StableBoundaryLayer`</span> <span class="pp">|</span> 8 <span class="pp">|</span> 7 <span class="pp">|</span></span>
+<span id="cb8-249"><a href="#cb8-249" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`CodronOcean`</span> <span class="pp">|</span> 10 <span class="pp">|</span> 2 <span class="pp">|</span></span>
+<span id="cb8-250"><a href="#cb8-250" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-251"><a href="#cb8-251" aria-hidden="true" tabindex="-1"></a>In the three-planet demo column above, <span class="in">`model.params`</span> holds 49 scalar</span>
+<span id="cb8-252"><a href="#cb8-252" aria-hidden="true" tabindex="-1"></a>parameters.</span>
+<span id="cb8-253"><a href="#cb8-253" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-254"><a href="#cb8-254" aria-hidden="true" tabindex="-1"></a><span class="in">`model.run_function(n_steps, outputs, output_every=1)`</span> returns a jitted pure</span>
+<span id="cb8-255"><a href="#cb8-255" aria-hidden="true" tabindex="-1"></a>function:</span>
+<span id="cb8-256"><a href="#cb8-256" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-257"><a href="#cb8-257" aria-hidden="true" tabindex="-1"></a><span class="in">```python</span></span>
+<span id="cb8-258"><a href="#cb8-258" aria-hidden="true" tabindex="-1"></a>f(state, params, carry<span class="op">=</span><span class="va">None</span>) <span class="op">-&gt;</span> (final_state, final_carry, record)</span>
+<span id="cb8-259"><a href="#cb8-259" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb8-260"><a href="#cb8-260" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-261"><a href="#cb8-261" aria-hidden="true" tabindex="-1"></a>If <span class="in">`carry`</span> is omitted or <span class="in">`None`</span>, the run starts afresh from <span class="in">`state`</span>:</span>
+<span id="cb8-262"><a href="#cb8-262" aria-hidden="true" tabindex="-1"></a>Adams–Bashforth at order 1, every periodic component run on the first step,</span>
+<span id="cb8-263"><a href="#cb8-263" aria-hidden="true" tabindex="-1"></a>the surface's running sums empty and its coupling boundaries counted from the</span>
+<span id="cb8-264"><a href="#cb8-264" aria-hidden="true" tabindex="-1"></a>time the model was built (<span class="in">`state`</span> holds no time). Pass <span class="in">`model.carry`</span> to</span>
+<span id="cb8-265"><a href="#cb8-265" aria-hidden="true" tabindex="-1"></a>continue a run exactly instead. When</span>
+<span id="cb8-266"><a href="#cb8-266" aria-hidden="true" tabindex="-1"></a><span class="in">`output_every &gt; 1`</span>, <span class="in">`run_function`</span> uses nested <span class="in">`jax.lax.scan`</span> loops so only</span>
+<span id="cb8-267"><a href="#cb8-267" aria-hidden="true" tabindex="-1"></a><span class="in">`n_steps // output_every`</span> snapshots are stored in <span class="in">`record`</span> (any trailing</span>
+<span id="cb8-268"><a href="#cb8-268" aria-hidden="true" tabindex="-1"></a><span class="in">`n_steps % output_every`</span> steps still advance <span class="in">`final_state`</span> and <span class="in">`final_carry`</span>).</span>
+<span id="cb8-269"><a href="#cb8-269" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-270"><a href="#cb8-270" aria-hidden="true" tabindex="-1"></a><span class="in">```python</span></span>
+<span id="cb8-271"><a href="#cb8-271" aria-hidden="true" tabindex="-1"></a><span class="co"># 720 steps x 10 min = 5 days; record hourly (120 snapshots).</span></span>
+<span id="cb8-272"><a href="#cb8-272" aria-hidden="true" tabindex="-1"></a>f <span class="op">=</span> model.run_function(<span class="dv">720</span>, outputs<span class="op">=</span>[<span class="st">"surface_temperature"</span>], output_every<span class="op">=</span><span class="dv">6</span>)</span>
+<span id="cb8-273"><a href="#cb8-273" aria-hidden="true" tabindex="-1"></a>carry0 <span class="op">=</span> model.initial_carry()</span>
+<span id="cb8-274"><a href="#cb8-274" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-275"><a href="#cb8-275" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> loss(params):</span>
+<span id="cb8-276"><a href="#cb8-276" aria-hidden="true" tabindex="-1"></a>    _, _, rec <span class="op">=</span> f(model.state, params, carry0)</span>
+<span id="cb8-277"><a href="#cb8-277" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> jnp.mean(rec[<span class="st">"surface_temperature"</span>])</span>
+<span id="cb8-278"><a href="#cb8-278" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-279"><a href="#cb8-279" aria-hidden="true" tabindex="-1"></a>grad_fn <span class="op">=</span> jax.jit(jax.grad(loss))</span>
+<span id="cb8-280"><a href="#cb8-280" aria-hidden="true" tabindex="-1"></a>grads <span class="op">=</span> grad_fn(model.params)</span>
+<span id="cb8-281"><a href="#cb8-281" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(grads[<span class="st">"EmanuelConvectionPython"</span>][<span class="st">"ALPHA"</span>])</span>
+<span id="cb8-282"><a href="#cb8-282" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb8-283"><a href="#cb8-283" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-284"><a href="#cb8-284" aria-hidden="true" tabindex="-1"></a>The returned gradient tree has the same <span class="in">`{label: {field: array}}`</span> structure as</span>
+<span id="cb8-285"><a href="#cb8-285" aria-hidden="true" tabindex="-1"></a><span class="in">`model.params`</span>. Parameters that do not affect the output (such as</span>
+<span id="cb8-286"><a href="#cb8-286" aria-hidden="true" tabindex="-1"></a><span class="in">`SimCloud.qcl_val`</span> under clear-sky CORK, or disabled <span class="in">`CodronOcean`</span> switches)</span>
+<span id="cb8-287"><a href="#cb8-287" aria-hidden="true" tabindex="-1"></a>have exact zero gradients.</span>
+<span id="cb8-288"><a href="#cb8-288" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-289"><a href="#cb8-289" aria-hidden="true" tabindex="-1"></a>When checking long-window gradients against central finite differences on a</span>
+<span id="cb8-290"><a href="#cb8-290" aria-hidden="true" tabindex="-1"></a>warm slab ocean (<span class="in">`mean(surface_temperature)`</span> near 290 K), small-sensitivity</span>
+<span id="cb8-291"><a href="#cb8-291" aria-hidden="true" tabindex="-1"></a>parameters can sit within a few ULPs of the 290 K baseline at relative step</span>
+<span id="cb8-292"><a href="#cb8-292" aria-hidden="true" tabindex="-1"></a>10⁻⁶, and discrete convection branch transitions can appear in finite</span>
+<span id="cb8-293"><a href="#cb8-293" aria-hidden="true" tabindex="-1"></a>differences (a branch crossed at relative step 10⁻⁶ that clears at 10⁻⁷).</span>
+<span id="cb8-294"><a href="#cb8-294" aria-hidden="true" tabindex="-1"></a>In those cases, comparing</span>
+<span id="cb8-295"><a href="#cb8-295" aria-hidden="true" tabindex="-1"></a><span class="in">`jax.grad`</span> against forward-mode <span class="in">`jax.jvp`</span> verifies exactness without</span>
+<span id="cb8-296"><a href="#cb8-296" aria-hidden="true" tabindex="-1"></a>truncation or cancellation error.</span>
+<span id="cb8-297"><a href="#cb8-297" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-298"><a href="#cb8-298" aria-hidden="true" tabindex="-1"></a><span class="fu">## Ensembles with `jax.vmap`</span></span>
+<span id="cb8-299"><a href="#cb8-299" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-300"><a href="#cb8-300" aria-hidden="true" tabindex="-1"></a>To run a parameter ensemble, stack matching parameter dicts along axis 0 and</span>
+<span id="cb8-301"><a href="#cb8-301" aria-hidden="true" tabindex="-1"></a>map <span class="in">`run_function`</span> over <span class="in">`params`</span> with <span class="in">`in_axes=(None, 0, None)`</span>:</span>
+<span id="cb8-302"><a href="#cb8-302" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-303"><a href="#cb8-303" aria-hidden="true" tabindex="-1"></a><span class="in">```python</span></span>
+<span id="cb8-304"><a href="#cb8-304" aria-hidden="true" tabindex="-1"></a>emanuel_base <span class="op">=</span> model.params[<span class="st">"EmanuelConvectionPython"</span>]</span>
+<span id="cb8-305"><a href="#cb8-305" aria-hidden="true" tabindex="-1"></a>overrides <span class="op">=</span> [</span>
+<span id="cb8-306"><a href="#cb8-306" aria-hidden="true" tabindex="-1"></a>    {<span class="st">"ALPHA"</span>: <span class="fl">0.05</span>, <span class="st">"ENTP"</span>: <span class="fl">1.0</span>, <span class="st">"ELCRIT"</span>: <span class="fl">0.0008</span>},</span>
+<span id="cb8-307"><a href="#cb8-307" aria-hidden="true" tabindex="-1"></a>    {<span class="st">"ALPHA"</span>: <span class="fl">0.10</span>, <span class="st">"ENTP"</span>: <span class="fl">1.5</span>, <span class="st">"ELCRIT"</span>: <span class="fl">0.0011</span>},</span>
+<span id="cb8-308"><a href="#cb8-308" aria-hidden="true" tabindex="-1"></a>    {<span class="st">"ALPHA"</span>: <span class="fl">0.25</span>, <span class="st">"ENTP"</span>: <span class="fl">2.0</span>, <span class="st">"ELCRIT"</span>: <span class="fl">0.0015</span>},</span>
+<span id="cb8-309"><a href="#cb8-309" aria-hidden="true" tabindex="-1"></a>]</span>
+<span id="cb8-310"><a href="#cb8-310" aria-hidden="true" tabindex="-1"></a>param_sets <span class="op">=</span> [</span>
+<span id="cb8-311"><a href="#cb8-311" aria-hidden="true" tabindex="-1"></a>    {<span class="op">**</span>model.params, <span class="st">"EmanuelConvectionPython"</span>: {<span class="op">**</span>emanuel_base, <span class="op">**</span>ov}}</span>
+<span id="cb8-312"><a href="#cb8-312" aria-hidden="true" tabindex="-1"></a>    <span class="cf">for</span> ov <span class="kw">in</span> overrides</span>
+<span id="cb8-313"><a href="#cb8-313" aria-hidden="true" tabindex="-1"></a>]</span>
+<span id="cb8-314"><a href="#cb8-314" aria-hidden="true" tabindex="-1"></a>batched_params <span class="op">=</span> jax.tree_util.tree_map(<span class="kw">lambda</span> <span class="op">*</span>xs: jnp.stack(xs), <span class="op">*</span>param_sets)</span>
+<span id="cb8-315"><a href="#cb8-315" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-316"><a href="#cb8-316" aria-hidden="true" tabindex="-1"></a>f <span class="op">=</span> model.run_function(<span class="dv">20</span>, outputs<span class="op">=</span>[<span class="st">"surface_temperature"</span>, <span class="st">"air_temperature"</span>], output_every<span class="op">=</span><span class="dv">5</span>)</span>
+<span id="cb8-317"><a href="#cb8-317" aria-hidden="true" tabindex="-1"></a>final_state, final_carry, record <span class="op">=</span> jax.vmap(f, in_axes<span class="op">=</span>(<span class="va">None</span>, <span class="dv">0</span>, <span class="va">None</span>))(</span>
+<span id="cb8-318"><a href="#cb8-318" aria-hidden="true" tabindex="-1"></a>    model.state, batched_params, model.initial_carry()</span>
+<span id="cb8-319"><a href="#cb8-319" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb8-320"><a href="#cb8-320" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb8-321"><a href="#cb8-321" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-322"><a href="#cb8-322" aria-hidden="true" tabindex="-1"></a>Each output array has the ensemble dimension on axis 0, matching separate</span>
+<span id="cb8-323"><a href="#cb8-323" aria-hidden="true" tabindex="-1"></a>calls to <span class="in">`f`</span> to <span class="in">`rtol=1e-12`</span>, and periodic components wrapped in</span>
+<span id="cb8-324"><a href="#cb8-324" aria-hidden="true" tabindex="-1"></a><span class="in">`UpdateFrequencyWrapper`</span> still execute only on their update steps inside</span>
+<span id="cb8-325"><a href="#cb8-325" aria-hidden="true" tabindex="-1"></a><span class="in">`jax.lax.cond`</span>.</span>
+<span id="cb8-326"><a href="#cb8-326" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-327"><a href="#cb8-327" aria-hidden="true" tabindex="-1"></a><span class="fu">## Measured compile and run times</span></span>
+<span id="cb8-328"><a href="#cb8-328" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-329"><a href="#cb8-329" aria-hidden="true" tabindex="-1"></a><span class="in">`benchmarks/jax_column_build.py`</span> times the wrapped three-planet demo column</span>
+<span id="cb8-330"><a href="#cb8-330" aria-hidden="true" tabindex="-1"></a>(<span class="in">`CorkShortwaveRadiation`</span> and <span class="in">`CorkLongwaveRadiation`</span> every hour,</span>
+<span id="cb8-331"><a href="#cb8-331" aria-hidden="true" tabindex="-1"></a><span class="in">`HuangCondensation`</span>, <span class="in">`EmanuelConvectionPython`</span>, <span class="in">`SimCloud`</span>,</span>
+<span id="cb8-332"><a href="#cb8-332" aria-hidden="true" tabindex="-1"></a><span class="in">`StableBoundaryLayer`</span>, and <span class="in">`CodronOcean`</span> every hour, <span class="in">`dt = 10 min`</span>,</span>
+<span id="cb8-333"><a href="#cb8-333" aria-hidden="true" tabindex="-1"></a><span class="in">`outputs=["surface_temperature"]`</span>, <span class="in">`output_every = 6`</span>). Results are stored in</span>
+<span id="cb8-334"><a href="#cb8-334" aria-hidden="true" tabindex="-1"></a><span class="in">`benchmarks/results/jax_column_build.json`</span> (Darwin arm64, 11 cores,</span>
+<span id="cb8-335"><a href="#cb8-335" aria-hidden="true" tabindex="-1"></a>Python 3.11.18, JAX 0.10.1 / jaxlib 0.10.1 on CPU, numba 0.68.1, commit</span>
+<span id="cb8-336"><a href="#cb8-336" aria-hidden="true" tabindex="-1"></a><span class="in">`37b86d56`</span>; numba run with <span class="in">`threads=1`</span> and matching <span class="in">`outputs`</span> /</span>
+<span id="cb8-337"><a href="#cb8-337" aria-hidden="true" tabindex="-1"></a><span class="in">`output_every`</span>, timed over 144 steps after 12 warm-up steps).</span>
+<span id="cb8-338"><a href="#cb8-338" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-339"><a href="#cb8-339" aria-hidden="true" tabindex="-1"></a>These numbers were measured before the demo column moved <span class="in">`HuangCondensation`</span></span>
+<span id="cb8-340"><a href="#cb8-340" aria-hidden="true" tabindex="-1"></a>and <span class="in">`StableBoundaryLayer`</span> out of Adams–Bashforth into <span class="in">`steppers=`</span>, and before</span>
+<span id="cb8-341"><a href="#cb8-341" aria-hidden="true" tabindex="-1"></a>physical constants left <span class="in">`params`</span> (71 parameters then, 49 now). Re-measure</span>
+<span id="cb8-342"><a href="#cb8-342" aria-hidden="true" tabindex="-1"></a>with <span class="in">`python benchmarks/jax_column_build.py`</span> on an idle machine.</span>
+<span id="cb8-343"><a href="#cb8-343" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-344"><a href="#cb8-344" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Planet <span class="pp">|</span> Forward 1-step compile (s) <span class="pp">|</span> Forward 144-step compile (s) <span class="pp">|</span> 720-step grad compile (s) <span class="pp">|</span> 720-step grad run (s) <span class="pp">|</span> JAX (ms/step) <span class="pp">|</span> numba (ms/step) <span class="pp">|</span></span>
+<span id="cb8-345"><a href="#cb8-345" aria-hidden="true" tabindex="-1"></a><span class="pp">|---|---:|---:|---:|---:|---:|---:|</span></span>
+<span id="cb8-346"><a href="#cb8-346" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Earth <span class="pp">|</span> 1.84 <span class="pp">|</span> 1.81 <span class="pp">|</span> 19.13 <span class="pp">|</span> 0.813 <span class="pp">|</span> 0.141 <span class="pp">|</span> 0.796 <span class="pp">|</span></span>
+<span id="cb8-347"><a href="#cb8-347" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> TRAPPIST-1e <span class="pp">|</span> 1.30 <span class="pp">|</span> 1.61 <span class="pp">|</span> 16.38 <span class="pp">|</span> 0.682 <span class="pp">|</span> 0.126 <span class="pp">|</span> 1.495 <span class="pp">|</span></span>
+<span id="cb8-348"><a href="#cb8-348" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Titan <span class="pp">|</span> 1.56 <span class="pp">|</span> 1.51 <span class="pp">|</span> 16.22 <span class="pp">|</span> 0.491 <span class="pp">|</span> 0.116 <span class="pp">|</span> 0.690 <span class="pp">|</span></span>
+<span id="cb8-349"><a href="#cb8-349" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-350"><a href="#cb8-350" aria-hidden="true" tabindex="-1"></a>Because <span class="in">`run_function`</span> lowers to nested <span class="in">`jax.lax.scan`</span> loops instead of</span>
+<span id="cb8-351"><a href="#cb8-351" aria-hidden="true" tabindex="-1"></a>unrolling steps, compile time stays nearly flat between 1 step (1.30–1.84 s)</span>
+<span id="cb8-352"><a href="#cb8-352" aria-hidden="true" tabindex="-1"></a>and 144 steps (1.51–1.81 s). Once compiled, the single-column JAX path runs</span>
+<span id="cb8-353"><a href="#cb8-353" aria-hidden="true" tabindex="-1"></a>5.6× faster than numba on Earth, 11.9× faster on TRAPPIST-1e, and 5.9× faster</span>
+<span id="cb8-354"><a href="#cb8-354" aria-hidden="true" tabindex="-1"></a>on Titan, and a single reverse-mode pass over 720 steps (5 days) computes all</span>
+<span id="cb8-355"><a href="#cb8-355" aria-hidden="true" tabindex="-1"></a>71 parameter gradients in 0.49–0.81 s after a 16.2–19.1 s compile.</span>
+<span id="cb8-356"><a href="#cb8-356" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-357"><a href="#cb8-357" aria-hidden="true" tabindex="-1"></a><span class="fu">## Compiled GCMs (`build_gcm`)</span></span>
+<span id="cb8-358"><a href="#cb8-358" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-359"><a href="#cb8-359" aria-hidden="true" tabindex="-1"></a><span class="in">`climt.build_gcm`</span> pairs the same JAX physics, wrapper, parameter, and surface</span>
+<span id="cb8-360"><a href="#cb8-360" aria-hidden="true" tabindex="-1"></a>coupling machinery with the pure JAX GFS spectral dynamical core</span>
+<span id="cb8-361"><a href="#cb8-361" aria-hidden="true" tabindex="-1"></a>(<span class="in">`gfs_dynamical_core.jax.pure_step.gfs_setup`</span> and <span class="in">`gfs_step`</span>), returning a</span>
+<span id="cb8-362"><a href="#cb8-362" aria-hidden="true" tabindex="-1"></a><span class="in">`JaxGCM`</span>:</span>
+<span id="cb8-363"><a href="#cb8-363" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-364"><a href="#cb8-364" aria-hidden="true" tabindex="-1"></a><span class="in">```python</span></span>
+<span id="cb8-365"><a href="#cb8-365" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> datetime <span class="im">import</span> timedelta</span>
+<span id="cb8-366"><a href="#cb8-366" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> jax</span>
+<span id="cb8-367"><a href="#cb8-367" aria-hidden="true" tabindex="-1"></a>jax.config.update(<span class="st">"jax_enable_x64"</span>, <span class="va">True</span>)</span>
+<span id="cb8-368"><a href="#cb8-368" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> climt</span>
+<span id="cb8-369"><a href="#cb8-369" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> climt <span class="im">import</span> CoupledSurface, Surface</span>
+<span id="cb8-370"><a href="#cb8-370" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> gfs_dynamical_core.component_jax <span class="im">import</span> GFSDynamicsJAX</span>
+<span id="cb8-371"><a href="#cb8-371" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-372"><a href="#cb8-372" aria-hidden="true" tabindex="-1"></a><span class="co"># Gauss-Legendre grid: n_lon must equal 2 * n_lat - 1 (T24: nx=79, ny=40).</span></span>
+<span id="cb8-373"><a href="#cb8-373" aria-hidden="true" tabindex="-1"></a>grid <span class="op">=</span> climt.get_grid(nx<span class="op">=</span><span class="dv">79</span>, ny<span class="op">=</span><span class="dv">40</span>, nz<span class="op">=</span><span class="dv">25</span>)</span>
+<span id="cb8-374"><a href="#cb8-374" aria-hidden="true" tabindex="-1"></a>state <span class="op">=</span> climt.get_default_state([GFSDynamicsJAX], grid_state<span class="op">=</span>grid)</span>
+<span id="cb8-375"><a href="#cb8-375" aria-hidden="true" tabindex="-1"></a><span class="co"># Merge any extra physics fields from climt.get_default_state(physics, grid_state=grid).</span></span>
+<span id="cb8-376"><a href="#cb8-376" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-377"><a href="#cb8-377" aria-hidden="true" tabindex="-1"></a>gcm <span class="op">=</span> climt.build_gcm(</span>
+<span id="cb8-378"><a href="#cb8-378" aria-hidden="true" tabindex="-1"></a>    state,</span>
+<span id="cb8-379"><a href="#cb8-379" aria-hidden="true" tabindex="-1"></a>    timestep<span class="op">=</span>timedelta(minutes<span class="op">=</span><span class="dv">30</span>),</span>
+<span id="cb8-380"><a href="#cb8-380" aria-hidden="true" tabindex="-1"></a>    tendency_components<span class="op">=</span>tendency_components,</span>
+<span id="cb8-381"><a href="#cb8-381" aria-hidden="true" tabindex="-1"></a>    diagnostic_components<span class="op">=</span>(),</span>
+<span id="cb8-382"><a href="#cb8-382" aria-hidden="true" tabindex="-1"></a>    surface<span class="op">=</span>surface,</span>
+<span id="cb8-383"><a href="#cb8-383" aria-hidden="true" tabindex="-1"></a>    dycore<span class="op">=</span>{</span>
+<span id="cb8-384"><a href="#cb8-384" aria-hidden="true" tabindex="-1"></a>        <span class="st">"adiabatic"</span>: <span class="va">False</span>,</span>
+<span id="cb8-385"><a href="#cb8-385" aria-hidden="true" tabindex="-1"></a>        <span class="st">"zero_negative_moisture"</span>: <span class="va">True</span>,</span>
+<span id="cb8-386"><a href="#cb8-386" aria-hidden="true" tabindex="-1"></a>        <span class="st">"number_of_damped_levels"</span>: <span class="dv">3</span>,</span>
+<span id="cb8-387"><a href="#cb8-387" aria-hidden="true" tabindex="-1"></a>        <span class="st">"damping_timescale"</span>: <span class="fl">2.0</span> <span class="op">*</span> <span class="fl">86400.0</span>,</span>
+<span id="cb8-388"><a href="#cb8-388" aria-hidden="true" tabindex="-1"></a>    },</span>
+<span id="cb8-389"><a href="#cb8-389" aria-hidden="true" tabindex="-1"></a>    backend<span class="op">=</span><span class="st">"jax"</span>,</span>
+<span id="cb8-390"><a href="#cb8-390" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb8-391"><a href="#cb8-391" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-392"><a href="#cb8-392" aria-hidden="true" tabindex="-1"></a>result <span class="op">=</span> gcm.run(</span>
+<span id="cb8-393"><a href="#cb8-393" aria-hidden="true" tabindex="-1"></a>    <span class="dv">48</span>,</span>
+<span id="cb8-394"><a href="#cb8-394" aria-hidden="true" tabindex="-1"></a>    outputs<span class="op">=</span>[<span class="st">"air_temperature"</span>, <span class="st">"surface_temperature"</span>, <span class="st">"specific_humidity"</span>],</span>
+<span id="cb8-395"><a href="#cb8-395" aria-hidden="true" tabindex="-1"></a>    output_every<span class="op">=</span><span class="dv">6</span>,</span>
+<span id="cb8-396"><a href="#cb8-396" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb8-397"><a href="#cb8-397" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb8-398"><a href="#cb8-398" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-399"><a href="#cb8-399" aria-hidden="true" tabindex="-1"></a><span class="in">`climt.build_gcm`</span> keeps <span class="in">`import climt`</span> free of JAX by validating <span class="in">`backend`</span> and</span>
+<span id="cb8-400"><a href="#cb8-400" aria-hidden="true" tabindex="-1"></a><span class="in">`steppers`</span> before lazily importing <span class="in">`climt._core.gcm_jax`</span>.</span>
+<span id="cb8-401"><a href="#cb8-401" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-402"><a href="#cb8-402" aria-hidden="true" tabindex="-1"></a><span class="in">`JaxGCM`</span> exposes the same <span class="in">`params`</span>, <span class="in">`state`</span>, <span class="in">`time`</span>, <span class="in">`step_index`</span>, <span class="in">`carry`</span>,</span>
+<span id="cb8-403"><a href="#cb8-403" aria-hidden="true" tabindex="-1"></a><span class="in">`initial_carry`</span>, <span class="in">`run_function`</span>, <span class="in">`run`</span>, <span class="in">`to_state`</span>, and <span class="in">`RunResult`</span> interface</span>
+<span id="cb8-404"><a href="#cb8-404" aria-hidden="true" tabindex="-1"></a>as <span class="in">`JaxColumnModel`</span>. Its carry also holds the dynamics' spectral state</span>
+<span id="cb8-405"><a href="#cb8-405" aria-hidden="true" tabindex="-1"></a>(<span class="in">`carry["spec_state"]`</span>). The function <span class="in">`run_function`</span> returns, called without a</span>
+<span id="cb8-406"><a href="#cb8-406" aria-hidden="true" tabindex="-1"></a>carry, rebuilds the spectral state from the <span class="in">`state`</span> it is given</span>
+<span id="cb8-407"><a href="#cb8-407" aria-hidden="true" tabindex="-1"></a>(<span class="in">`gfs_dynamical_core.jax.pure_step.spectral_state_from_grid`</span>), so the dynamics</span>
+<span id="cb8-408"><a href="#cb8-408" aria-hidden="true" tabindex="-1"></a>start from that state, not from the one the model was built with.</span>
+<span id="cb8-409"><a href="#cb8-409" aria-hidden="true" tabindex="-1"></a><span class="in">`gcm.initial_carry(state)`</span> does the same, and with no argument it uses the</span>
+<span id="cb8-410"><a href="#cb8-410" aria-hidden="true" tabindex="-1"></a>current <span class="in">`gcm.state`</span>, so <span class="in">`f(gcm.state, p, gcm.initial_carry())`</span> after a run</span>
+<span id="cb8-411"><a href="#cb8-411" aria-hidden="true" tabindex="-1"></a>also starts the dynamics where the run left off.</span>
+<span id="cb8-412"><a href="#cb8-412" aria-hidden="true" tabindex="-1"></a><span class="in">`build_gcm`</span> needs <span class="in">`gfs_dynamical_core`</span> 0.3.6 or later, and raises</span>
+<span id="cb8-413"><a href="#cb8-413" aria-hidden="true" tabindex="-1"></a><span class="in">`ImportError`</span> naming the version otherwise. Each step:</span>
+<span id="cb8-414"><a href="#cb8-414" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-415"><a href="#cb8-415" aria-hidden="true" tabindex="-1"></a><span class="ss">1. </span>runs diagnostic and tendency components on the grid state (periodic entries</span>
+<span id="cb8-416"><a href="#cb8-416" aria-hidden="true" tabindex="-1"></a>   under <span class="in">`jax.lax.cond`</span>), summing tendencies in component order;</span>
+<span id="cb8-417"><a href="#cb8-417" aria-hidden="true" tabindex="-1"></a><span class="ss">2. </span>calls <span class="in">`gfs_step`</span> with the current spectral state, grid state, and summed</span>
+<span id="cb8-418"><a href="#cb8-418" aria-hidden="true" tabindex="-1"></a>   physics tendencies;</span>
+<span id="cb8-419"><a href="#cb8-419" aria-hidden="true" tabindex="-1"></a><span class="ss">3. </span>writes the updated GFS grid fields (<span class="in">`air_temperature`</span>, <span class="in">`eastward_wind`</span>,</span>
+<span id="cb8-420"><a href="#cb8-420" aria-hidden="true" tabindex="-1"></a>   <span class="in">`northward_wind`</span>, <span class="in">`surface_air_pressure`</span>, <span class="in">`air_pressure`</span>,</span>
+<span id="cb8-421"><a href="#cb8-421" aria-hidden="true" tabindex="-1"></a>   <span class="in">`air_pressure_on_interface_levels`</span>, and tracers), applies forward Euler to</span>
+<span id="cb8-422"><a href="#cb8-422" aria-hidden="true" tabindex="-1"></a>   any tendency not stepped by GFS, and writes tendency diagnostics;</span>
+<span id="cb8-423"><a href="#cb8-423" aria-hidden="true" tabindex="-1"></a><span class="ss">4. </span>accumulates and conditionally steps the coupled surface inside</span>
+<span id="cb8-424"><a href="#cb8-424" aria-hidden="true" tabindex="-1"></a>   <span class="in">`jax.lax.cond`</span>, then increments <span class="in">`step_index`</span>.</span>
+<span id="cb8-425"><a href="#cb8-425" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-426"><a href="#cb8-426" aria-hidden="true" tabindex="-1"></a><span class="in">`build_gcm`</span> validates the following and raises <span class="in">`CompileError`</span> when violated:</span>
+<span id="cb8-427"><a href="#cb8-427" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-428"><a href="#cb8-428" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`backend`</span> must be <span class="in">`"jax"`</span> (a numba <span class="in">`build_gcm`</span> is not provided);</span>
+<span id="cb8-429"><a href="#cb8-429" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`steppers`</span> must be empty (wrap steppers in <span class="in">`sympl.TimeDifferencingWrapper`</span></span>
+<span id="cb8-430"><a href="#cb8-430" aria-hidden="true" tabindex="-1"></a>  and pass them in <span class="in">`tendency_components`</span>);</span>
+<span id="cb8-431"><a href="#cb8-431" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>the horizontal grid must match <span class="in">`s2fft`</span> Gauss-Legendre sampling</span>
+<span id="cb8-432"><a href="#cb8-432" aria-hidden="true" tabindex="-1"></a>  (<span class="in">`n_lon == 2 * n_lat - 1`</span>, such as <span class="in">`nx=79, ny=40`</span> for T24);</span>
+<span id="cb8-433"><a href="#cb8-433" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`dycore`</span>, when given, must be a mapping containing only</span>
+<span id="cb8-434"><a href="#cb8-434" aria-hidden="true" tabindex="-1"></a>  <span class="in">`adiabatic`</span>, <span class="in">`zero_negative_moisture`</span>, <span class="in">`topography_filter_factor`</span>,</span>
+<span id="cb8-435"><a href="#cb8-435" aria-hidden="true" tabindex="-1"></a>  <span class="in">`number_of_damped_levels`</span>, and <span class="in">`damping_timescale`</span>;</span>
+<span id="cb8-436"><a href="#cb8-436" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>required GFS fields and registered tracers must be present in <span class="in">`state`</span>;</span>
+<span id="cb8-437"><a href="#cb8-437" aria-hidden="true" tabindex="-1"></a>  components may not emit spectral fields (<span class="in">`eastward_wind`</span>, <span class="in">`northward_wind`</span>,</span>
+<span id="cb8-438"><a href="#cb8-438" aria-hidden="true" tabindex="-1"></a>  <span class="in">`air_temperature`</span>, <span class="in">`surface_air_pressure`</span>, or tracers) or GFS-diagnosed</span>
+<span id="cb8-439"><a href="#cb8-439" aria-hidden="true" tabindex="-1"></a>  pressures (<span class="in">`air_pressure`</span>, <span class="in">`air_pressure_on_interface_levels`</span>) as</span>
+<span id="cb8-440"><a href="#cb8-440" aria-hidden="true" tabindex="-1"></a>  diagnostics, and may not emit tendencies for <span class="in">`air_pressure`</span> or</span>
+<span id="cb8-441"><a href="#cb8-441" aria-hidden="true" tabindex="-1"></a>  <span class="in">`air_pressure_on_interface_levels`</span>.</span>
+<span id="cb8-442"><a href="#cb8-442" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-443"><a href="#cb8-443" aria-hidden="true" tabindex="-1"></a><span class="fu">## Earth AMIP</span></span>
+<span id="cb8-444"><a href="#cb8-444" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-445"><a href="#cb8-445" aria-hidden="true" tabindex="-1"></a><span class="in">`examples/amip/run.py`</span> is a whole Earth run built this way: observed SST</span>
+<span id="cb8-446"><a href="#cb8-446" aria-hidden="true" tabindex="-1"></a>(<span class="in">`DataOcean`</span>), bucket land, land ice on Antarctica and Greenland, filtered</span>
+<span id="cb8-447"><a href="#cb8-447" aria-hidden="true" tabindex="-1"></a>topography, and clouds the radiation sees, at 95x48 with 10 minute steps.</span>
+<span id="cb8-448"><a href="#cb8-448" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-449"><a href="#cb8-449" aria-hidden="true" tabindex="-1"></a><span class="in">```bash</span></span>
+<span id="cb8-450"><a href="#cb8-450" aria-hidden="true" tabindex="-1"></a><span class="va">PYTHONPATH</span><span class="op">=</span><span class="va">$PWD</span> <span class="ex">python</span> examples/amip/run.py <span class="at">--years</span> 1 <span class="at">--nz</span> 28 <span class="at">--out</span> debug_data/amip</span>
+<span id="cb8-451"><a href="#cb8-451" aria-hidden="true" tabindex="-1"></a><span class="va">PYTHONPATH</span><span class="op">=</span><span class="va">$PWD</span> <span class="ex">python</span> examples/amip/run.py <span class="at">--years</span> 2 <span class="at">--nz</span> 28 <span class="at">--out</span> debug_data/amip <span class="at">--resume</span></span>
+<span id="cb8-452"><a href="#cb8-452" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb8-453"><a href="#cb8-453" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-454"><a href="#cb8-454" aria-hidden="true" tabindex="-1"></a>In order: <span class="in">`KeplerInstellation`</span>, <span class="in">`LagrangianPressureTendency`</span>, <span class="in">`SimCloud`</span> and</span>
+<span id="cb8-455"><a href="#cb8-455" aria-hidden="true" tabindex="-1"></a><span class="in">`CorkCloudOptics`</span> as <span class="in">`diagnostic_components`</span> (each sees the ones before it in</span>
+<span id="cb8-456"><a href="#cb8-456" aria-hidden="true" tabindex="-1"></a>the same step); CORK shortwave and longwave (hourly), <span class="in">`HuangCondensation`</span>,</span>
+<span id="cb8-457"><a href="#cb8-457" aria-hidden="true" tabindex="-1"></a><span class="in">`EmanuelConvectionPython`</span> and <span class="in">`StableBoundaryLayer(surface_fluxes="external")`</span></span>
+<span id="cb8-458"><a href="#cb8-458" aria-hidden="true" tabindex="-1"></a>as <span class="in">`tendency_components`</span>; then three surfaces with <span class="in">`interval=None`</span>: <span class="in">`DataOcean`</span></span>
+<span id="cb8-459"><a href="#cb8-459" aria-hidden="true" tabindex="-1"></a>with the coupler's bulk fluxes, and <span class="in">`BucketHydrology`</span> and <span class="in">`LandIceSurface`</span> with</span>
+<span id="cb8-460"><a href="#cb8-460" aria-hidden="true" tabindex="-1"></a><span class="in">`fluxes="model"`</span>. The driver filters the topography (Hoskins), so the dynamics'</span>
+<span id="cb8-461"><a href="#cb8-461" aria-hidden="true" tabindex="-1"></a>own filter is off. It loads climt's Earth profile, whose rotation rate</span>
+<span id="cb8-462"><a href="#cb8-462" aria-hidden="true" tabindex="-1"></a>(7.292115e-5 s⁻¹) is not rounded, and sets the solar constant (1361 W m⁻²) and</span>
+<span id="cb8-463"><a href="#cb8-463" aria-hidden="true" tabindex="-1"></a><span class="in">`reference_air_pressure`</span>. The observed SST that ships with climt is a 12-month</span>
+<span id="cb8-464"><a href="#cb8-464" aria-hidden="true" tabindex="-1"></a>climatology, repeated every year. Sublimation and frost on land ice do not change</span>
+<span id="cb8-465"><a href="#cb8-465" aria-hidden="true" tabindex="-1"></a>the ice mass. The JAX dynamics keep the dry mass of the</span>
+<span id="cb8-466"><a href="#cb8-466" aria-hidden="true" tabindex="-1"></a>initial state (they do not rescale to <span class="in">`reference_air_pressure`</span>, as the Fortran</span>
+<span id="cb8-467"><a href="#cb8-467" aria-hidden="true" tabindex="-1"></a>core does), so the driver scales the initial surface pressure to a global mean</span>
+<span id="cb8-468"><a href="#cb8-468" aria-hidden="true" tabindex="-1"></a>of 985 hPa. That sets the total pressure, water vapour included, so its dry mass</span>
+<span id="cb8-469"><a href="#cb8-469" aria-hidden="true" tabindex="-1"></a>is about 1 hPa below that of the Fortran run (<span class="in">`amip_runs.py`</span>).</span>
+<span id="cb8-470"><a href="#cb8-470" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-471"><a href="#cb8-471" aria-hidden="true" tabindex="-1"></a>The CO2 of CORK's longwave is the run's value (380.9 ppm). CORK's Earth tables</span>
+<span id="cb8-472"><a href="#cb8-472" aria-hidden="true" tabindex="-1"></a>have no O3, CH4 or N2O, and the shortwave's CO2 is fixed at 376 ppm.</span>
+<span id="cb8-473"><a href="#cb8-473" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-474"><a href="#cb8-474" aria-hidden="true" tabindex="-1"></a>The output is one <span class="in">`climt.io`</span> store (daily global and zonal means, monthly maps,</span>
+<span id="cb8-475"><a href="#cb8-475" aria-hidden="true" tabindex="-1"></a>a checkpoint every 30 days); <span class="in">`--resume`</span> continues it bit for bit. There is no</span>
+<span id="cb8-476"><a href="#cb8-476" aria-hidden="true" tabindex="-1"></a>numba backend (<span class="in">`build_gcm`</span> has none); <span class="in">`examples/simcloud_test/amip_runs.py`</span> is</span>
+<span id="cb8-477"><a href="#cb8-477" aria-hidden="true" tabindex="-1"></a>the numba AMIP with RRTMG.</span>
+<span id="cb8-478"><a href="#cb8-478" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-479"><a href="#cb8-479" aria-hidden="true" tabindex="-1"></a>At 28 levels a step takes about 224 ms (7.3 simulated years per day), and at 20</span>
+<span id="cb8-480"><a href="#cb8-480" aria-hidden="true" tabindex="-1"></a>levels about 151 ms (10.9), on an 11-core Apple laptop that was also running</span>
+<span id="cb8-481"><a href="#cb8-481" aria-hidden="true" tabindex="-1"></a>other work. The 20-level timing was measured before the topography filter was</span>
+<span id="cb8-482"><a href="#cb8-482" aria-hidden="true" tabindex="-1"></a>moved to the dynamics' truncation.</span>
+<span id="cb8-483"><a href="#cb8-483" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-484"><a href="#cb8-484" aria-hidden="true" tabindex="-1"></a><span class="fu">### Spin-up against `amip_runs.py`</span></span>
+<span id="cb8-485"><a href="#cb8-485" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-486"><a href="#cb8-486" aria-hidden="true" tabindex="-1"></a>Both AMIPs use <span class="in">`StableBoundaryLayer`</span>, which mixes dry static energy. Global means of day 10</span>
+<span id="cb8-487"><a href="#cb8-487" aria-hidden="true" tabindex="-1"></a>from the same start, at 95x48 with 28 levels (a check of the spin-up, not of the climate):</span>
+<span id="cb8-488"><a href="#cb8-488" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-489"><a href="#cb8-489" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="pp">|</span> JAX, CORK <span class="pp">|</span> <span class="in">`amip_runs.py`</span>, RRTMG <span class="pp">|</span></span>
+<span id="cb8-490"><a href="#cb8-490" aria-hidden="true" tabindex="-1"></a><span class="pp">|---|---|---|</span></span>
+<span id="cb8-491"><a href="#cb8-491" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> sensible heat (W m⁻²) <span class="pp">|</span> 4.7 <span class="pp">|</span> 4.2 <span class="pp">|</span></span>
+<span id="cb8-492"><a href="#cb8-492" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> latent heat (W m⁻²) <span class="pp">|</span> 56.7 <span class="pp">|</span> 55.5 <span class="pp">|</span></span>
+<span id="cb8-493"><a href="#cb8-493" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> outgoing longwave (W m⁻²) <span class="pp">|</span> 300.7 <span class="pp">|</span> 297.7 <span class="pp">|</span></span>
+<span id="cb8-494"><a href="#cb8-494" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> reflected shortwave (W m⁻²) <span class="pp">|</span> 68.0 <span class="pp">|</span> 60.0 <span class="pp">|</span></span>
+<span id="cb8-495"><a href="#cb8-495" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> surface temperature (K) <span class="pp">|</span> 289.97 <span class="pp">|</span> 290.14 <span class="pp">|</span></span>
+<span id="cb8-496"><a href="#cb8-496" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> maximum wind (m s⁻¹) <span class="pp">|</span> 17.0 <span class="pp">|</span> 16.5 <span class="pp">|</span></span>
+<span id="cb8-497"><a href="#cb8-497" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-498"><a href="#cb8-498" aria-hidden="true" tabindex="-1"></a>Until 23 December 2026 <span class="in">`amip_runs.py`</span> used <span class="in">`SimpleBoundaryLayer`</span> mixing temperature, which</span>
+<span id="cb8-499"><a href="#cb8-499" aria-hidden="true" tabindex="-1"></a>gave a sensible heat flux of 10.8 W m⁻² on the same day.</span>
+<span id="cb8-500"><a href="#cb8-500" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-501"><a href="#cb8-501" aria-hidden="true" tabindex="-1"></a>Both columns were made before the two AMIPs got their minimum wind of 2 m s⁻¹ in the surface</span>
+<span id="cb8-502"><a href="#cb8-502" aria-hidden="true" tabindex="-1"></a>fluxes (<span class="in">`MINIMUM_WIND_SPEED`</span> in <span class="in">`examples/amip/settings.py`</span>). With it the JAX run has 5.2 W m⁻²</span>
+<span id="cb8-503"><a href="#cb8-503" aria-hidden="true" tabindex="-1"></a>of sensible and 58.9 W m⁻² of latent heat on day 10, and 297.6 W m⁻² of outgoing longwave. The</span>
+<span id="cb8-504"><a href="#cb8-504" aria-hidden="true" tabindex="-1"></a>start from rest is where it matters most: the latent heat flux of day 1 rises from 8 to</span>
+<span id="cb8-505"><a href="#cb8-505" aria-hidden="true" tabindex="-1"></a>59 W m⁻². On the winds of a spun-up run it adds about 0.2 W m⁻²</span>
+<span id="cb8-506"><a href="#cb8-506" aria-hidden="true" tabindex="-1"></a>(see <span class="co">[</span><span class="ot">sea and land ice</span><span class="co">](sea_land_ice.qmd#what-is-implicit-at-the-skin-and-calm-air)</span>).</span>
+<span id="cb8-507"><a href="#cb8-507" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-508"><a href="#cb8-508" aria-hidden="true" tabindex="-1"></a><span class="fu">### Moist runs need `gfs_dynamical_core` 0.3.8</span></span>
+<span id="cb8-509"><a href="#cb8-509" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-510"><a href="#cb8-510" aria-hidden="true" tabindex="-1"></a>The JAX dynamics of <span class="in">`gfs_dynamical_core`</span> up to 0.3.7 step the dry temperature where the</span>
+<span id="cb8-511"><a href="#cb8-511" aria-hidden="true" tabindex="-1"></a>Fortran core steps the virtual temperature. Evaporation then warms the air by about 7 % of</span>
+<span id="cb8-512"><a href="#cb8-512" aria-hidden="true" tabindex="-1"></a>its latent heat (3.5 W m⁻² for a latent heat flux of 50 W m⁻²), and moisture does not act on</span>
+<span id="cb8-513"><a href="#cb8-513" aria-hidden="true" tabindex="-1"></a>the pressure gradient. Use</span>
+<span id="cb8-514"><a href="#cb8-514" aria-hidden="true" tabindex="-1"></a><span class="co">[</span><span class="ot">0.3.8</span><span class="co">](https://github.com/CliMT/gfs_dynamical_core/releases/tag/v0.3.8)</span> or later for any moist</span>
+<span id="cb8-515"><a href="#cb8-515" aria-hidden="true" tabindex="-1"></a>run. The table above was made with that fix. Checkpoints of moist runs made</span>
+<span id="cb8-516"><a href="#cb8-516" aria-hidden="true" tabindex="-1"></a>with the older core hold the wrong variable and cannot be resumed.</span>
+<span id="cb8-517"><a href="#cb8-517" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-518"><a href="#cb8-518" aria-hidden="true" tabindex="-1"></a>The land ice must keep thin layers (the default <span class="in">`--land-ice-levels 2000`</span>, 5 cm):</span>
+<span id="cb8-519"><a href="#cb8-519" aria-hidden="true" tabindex="-1"></a>with 2 m layers the first step puts the skin above 500 K and the run goes</span>
+<span id="cb8-520"><a href="#cb8-520" aria-hidden="true" tabindex="-1"></a>non-finite on the first day. The run starts at rest, and in calm air thick layers are unstable</span>
+<span id="cb8-521"><a href="#cb8-521" aria-hidden="true" tabindex="-1"></a>(see <span class="co">[</span><span class="ot">sea and land ice</span><span class="co">](sea_land_ice.qmd#what-is-implicit-at-the-skin-and-calm-air)</span>).</span>
+<span id="cb8-522"><a href="#cb8-522" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-523"><a href="#cb8-523" aria-hidden="true" tabindex="-1"></a><span class="fu">## Time inside compiled models</span></span>
+<span id="cb8-524"><a href="#cb8-524" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-525"><a href="#cb8-525" aria-hidden="true" tabindex="-1"></a>Because Python <span class="in">`datetime`</span> and <span class="in">`cftime`</span> objects cannot be traced by JAX, the</span>
+<span id="cb8-526"><a href="#cb8-526" aria-hidden="true" tabindex="-1"></a>compiled JAX models (<span class="in">`JaxColumnModel`</span> and <span class="in">`JaxGCM`</span>) represent model time as a</span>
+<span id="cb8-527"><a href="#cb8-527" aria-hidden="true" tabindex="-1"></a>number: **seconds since the planet-time epoch (`2000-01-01 00:00`)**, stored as a <span class="in">`float64`</span></span>
+<span id="cb8-528"><a href="#cb8-528" aria-hidden="true" tabindex="-1"></a>scalar (<span class="in">`float64`</span> resolves <span class="in">`~3.8e-6 s`</span> at <span class="in">`3e10 s`</span>, about a thousand Earth years,</span>
+<span id="cb8-529"><a href="#cb8-529" aria-hidden="true" tabindex="-1"></a>and CliMT's JAX models already require <span class="in">`x64`</span>).</span>
+<span id="cb8-530"><a href="#cb8-530" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-531"><a href="#cb8-531" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`initial_carry()`</span> of both <span class="in">`JaxColumnModel`</span> and <span class="in">`JaxGCM`</span> stores</span>
+<span id="cb8-532"><a href="#cb8-532" aria-hidden="true" tabindex="-1"></a>  <span class="in">`"time_seconds": jnp.asarray(seconds_since_epoch(self.time), dtype=jnp.float64)`</span>.</span>
+<span id="cb8-533"><a href="#cb8-533" aria-hidden="true" tabindex="-1"></a>  Because it is computed when <span class="in">`initial_carry()`</span> is called, a fresh carry built</span>
+<span id="cb8-534"><a href="#cb8-534" aria-hidden="true" tabindex="-1"></a>  after <span class="in">`run()`</span> starts from the advanced <span class="in">`self.time`</span>.</span>
+<span id="cb8-535"><a href="#cb8-535" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>Each step passes <span class="in">`carry["time_seconds"]`</span> (the time at the **start** of the</span>
+<span id="cb8-536"><a href="#cb8-536" aria-hidden="true" tabindex="-1"></a>  step, matching the numba <span class="in">`ColumnModel`</span>) to diagnostic, tendency, and stepper</span>
+<span id="cb8-537"><a href="#cb8-537" aria-hidden="true" tabindex="-1"></a>  entries — through <span class="in">`run_physics_step`</span> for diagnostics and tendencies, and</span>
+<span id="cb8-538"><a href="#cb8-538" aria-hidden="true" tabindex="-1"></a>  directly in <span class="in">`JaxColumnModel._step`</span> for steppers, both via</span>
+<span id="cb8-539"><a href="#cb8-539" aria-hidden="true" tabindex="-1"></a>  <span class="in">`_run_scheduled_entry`</span> and <span class="in">`call_scheduled`</span> — and returns</span>
+<span id="cb8-540"><a href="#cb8-540" aria-hidden="true" tabindex="-1"></a>  <span class="in">`carry["time_seconds"] + dt`</span> in the next carry. Components that ignore</span>
+<span id="cb8-541"><a href="#cb8-541" aria-hidden="true" tabindex="-1"></a>  <span class="in">`state["time"]`</span> see no change; periodic entries (<span class="in">`UpdateFrequencyWrapper`</span>)</span>
+<span id="cb8-542"><a href="#cb8-542" aria-hidden="true" tabindex="-1"></a>  receive the time of the step they actually run on.</span>
+<span id="cb8-543"><a href="#cb8-543" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**Contract for time-reading components:** a component whose kernel reads</span>
+<span id="cb8-544"><a href="#cb8-544" aria-hidden="true" tabindex="-1"></a>  <span class="in">`state["time"]`</span> under JAX must accept seconds since the planet-time epoch</span>
+<span id="cb8-545"><a href="#cb8-545" aria-hidden="true" tabindex="-1"></a>  (<span class="in">`2000-01-01 00:00`</span>) as</span>
+<span id="cb8-546"><a href="#cb8-546" aria-hidden="true" tabindex="-1"></a>  a 0-d <span class="in">`float64`</span> scalar. <span class="in">`KeplerInstellation.array_call`</span> accepts both: a</span>
+<span id="cb8-547"><a href="#cb8-547" aria-hidden="true" tabindex="-1"></a>  <span class="in">`datetime`</span> or <span class="in">`cftime`</span> datetime is converted on the host, and a numeric scalar</span>
+<span id="cb8-548"><a href="#cb8-548" aria-hidden="true" tabindex="-1"></a>  is used directly.</span>
+<span id="cb8-549"><a href="#cb8-549" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`DataOcean`</span> has a JAX path (<span class="co">[</span><span class="ot">DataOcean</span><span class="co">](data_ocean.qmd)</span>). As a surface of the</span>
+<span id="cb8-550"><a href="#cb8-550" aria-hidden="true" tabindex="-1"></a>  coupler it is given the time the step ends; a <span class="in">`Stepper`</span> surface is given the</span>
+<span id="cb8-551"><a href="#cb8-551" aria-hidden="true" tabindex="-1"></a>  time its step starts.</span>
+<span id="cb8-552"><a href="#cb8-552" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>The other Earth components that read the time (<span class="in">`Instellation`</span>,</span>
+<span id="cb8-553"><a href="#cb8-553" aria-hidden="true" tabindex="-1"></a>  <span class="in">`BergerSolarInsolation`</span> and RRTMG) have no JAX path and are unchanged.</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
 </div></div></div></div></div>
 </div> <!-- /content -->
 

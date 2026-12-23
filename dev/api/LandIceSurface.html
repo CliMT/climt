@@ -80,7 +80,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="../site_libs/quarto-html/quarto-syntax-highlighting-40cd9bb16e81c53a65da4d2a95e5b683.css" rel="stylesheet" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-e12e321c108e25ca1167acb2da333c4d.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-e2ed4cb165f6bbf640285a7122d6d658.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -208,14 +208,16 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a>    implicit_fluxes<span class="op">=</span><span class="va">False</span>,</span>
 <span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a>    diagnostics<span class="op">=</span><span class="va">None</span>,</span>
 <span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a>    air_response<span class="op">=</span><span class="va">False</span>,</span>
-<span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a>    <span class="op">**</span>kwargs,</span>
-<span id="cb1-12"><a href="#cb1-12" aria-hidden="true" tabindex="-1"></a>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a>    minimum_wind_speed<span class="op">=</span><span class="fl">0.0</span>,</span>
+<span id="cb1-12"><a href="#cb1-12" aria-hidden="true" tabindex="-1"></a>    <span class="op">**</span>kwargs,</span>
+<span id="cb1-13"><a href="#cb1-13" aria-hidden="true" tabindex="-1"></a>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>climt’s LandIce, stepped on the land-ice columns (Antarctica, Greenland) only.</p>
 <p>The Earth driver’s <code>LandIceColumns</code>, moved into climt with the physics unchanged. LandIce writes a surface temperature for every column it is given, so it runs on the packed columns whose <code>area_type</code> is in <code>area_types</code>; that set of columns is fixed on the first call. Each column is <code>thickness</code> of ice with no snow, its base held at <code>base_temperature</code>. The column temperatures (<code>land_ice_levels, land_ice_columns</code>) and the ice thickness (<code>land_ice_columns</code>) live in the state.</p>
 <p>The layers must be thin: the surface fluxes come from the previous step’s surface temperature, and LandIce’s top node behaves like a skin, Ts = T_below + F dz / k, so an error in Ts is multiplied every step by (dF/dTs) dz / k, about 4.5 with 0.5 m layers and about 0.5 with the default 0.05 m layers.</p>
-<p>With <code>implicit_fluxes=True</code> it computes its own turbulent fluxes, the shared bulk formula with Huang saturation humidity at the skin, and couples the skin implicitly: the fluxes are linearised about the old skin temperature and solved with the column (<code>LandIce(implicit_surface_flux= True)</code>), stable for any wind. It reports the fluxes it applied, and the matching evaporation, as diagnostics; use it as <code>Surface(..., fluxes="model")</code> so the atmosphere gets exactly those (energy and water are conserved).</p>
+<p>With <code>implicit_fluxes=True</code> it computes its own turbulent fluxes, the shared bulk formula with Huang saturation humidity at the skin, and couples the skin implicitly: the fluxes are linearised about the old skin temperature and solved with the column (<code>LandIce(implicit_surface_flux= True)</code>), stable however strong the wind. The emitted longwave stays at the skin temperature of the last radiation call, which multiplies an error by -4 sigma T^3 dz / k per call in calm air: 0.1 with the default layers, unstable above about 0.5 m. It reports the fluxes it applied, and the matching evaporation, as diagnostics; use it as <code>Surface(..., fluxes="model")</code> so the atmosphere gets exactly those (energy and water are conserved).</p>
 <p>The albedo stays <code>albedo</code> while melting: no snowfall brightens a melted surface again.</p>
 <p>Off the owned columns, <code>surface_temperature</code> and the albedos are returned as given (new arrays) and <code>land_ice_ground_heat_flux</code> is 0. With <code>albedo_names=()</code> (grey radiation, no albedos in the state) no albedo fields are read or written. Nothing it is given is mutated.</p>
+<p>With <code>implicit_fluxes=True</code> it runs on JAX when any state value is a <code>jax.Array</code> (64-bit required), with the constants at construction; <code>area_type</code> stays a NumPy string array, which fixes the packed columns. Every member of <code>diagnostics</code> must then have <code>has_jax_kernel</code> (as <code>ConstantDrag</code> does). With <code>implicit_fluxes=False</code> there is no JAX path.</p>
 <section id="methods" class="level2">
 <h2 class="anchored" data-anchor-id="methods">Methods</h2>
 <table class="caption-top table">
@@ -710,60 +712,70 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb3-11"><a href="#cb3-11" aria-hidden="true" tabindex="-1"></a>    implicit_fluxes<span class="op">=</span><span class="va">False</span>,</span>
 <span id="cb3-12"><a href="#cb3-12" aria-hidden="true" tabindex="-1"></a>    diagnostics<span class="op">=</span><span class="va">None</span>,</span>
 <span id="cb3-13"><a href="#cb3-13" aria-hidden="true" tabindex="-1"></a>    air_response<span class="op">=</span><span class="va">False</span>,</span>
-<span id="cb3-14"><a href="#cb3-14" aria-hidden="true" tabindex="-1"></a>    <span class="op">**</span>kwargs,</span>
-<span id="cb3-15"><a href="#cb3-15" aria-hidden="true" tabindex="-1"></a>)</span>
-<span id="cb3-16"><a href="#cb3-16" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
-<span id="cb3-17"><a href="#cb3-17" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-18"><a href="#cb3-18" aria-hidden="true" tabindex="-1"></a>climt's LandIce, stepped on the land-ice columns (Antarctica, Greenland) only.</span>
-<span id="cb3-19"><a href="#cb3-19" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-20"><a href="#cb3-20" aria-hidden="true" tabindex="-1"></a>The Earth driver's ``LandIceColumns``, moved into climt with the physics</span>
-<span id="cb3-21"><a href="#cb3-21" aria-hidden="true" tabindex="-1"></a>unchanged. LandIce writes a surface temperature for every column it is</span>
-<span id="cb3-22"><a href="#cb3-22" aria-hidden="true" tabindex="-1"></a>given, so it runs on the packed columns whose ``area_type`` is in</span>
-<span id="cb3-23"><a href="#cb3-23" aria-hidden="true" tabindex="-1"></a>``area_types``; that set of columns is fixed on the first call. Each column</span>
-<span id="cb3-24"><a href="#cb3-24" aria-hidden="true" tabindex="-1"></a>is ``thickness`` of ice with no snow, its base held at ``base_temperature``.</span>
-<span id="cb3-25"><a href="#cb3-25" aria-hidden="true" tabindex="-1"></a>The column temperatures (``land_ice_levels, land_ice_columns``) and the</span>
-<span id="cb3-26"><a href="#cb3-26" aria-hidden="true" tabindex="-1"></a>ice thickness (``land_ice_columns``) live in the state.</span>
-<span id="cb3-27"><a href="#cb3-27" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-28"><a href="#cb3-28" aria-hidden="true" tabindex="-1"></a>The layers must be thin: the surface fluxes come from the previous step's</span>
-<span id="cb3-29"><a href="#cb3-29" aria-hidden="true" tabindex="-1"></a>surface temperature, and LandIce's top node behaves like a skin,</span>
-<span id="cb3-30"><a href="#cb3-30" aria-hidden="true" tabindex="-1"></a>Ts = T_below + F dz / k, so an error in Ts is multiplied every step by</span>
-<span id="cb3-31"><a href="#cb3-31" aria-hidden="true" tabindex="-1"></a>(dF/dTs) dz / k, about 4.5 with 0.5 m layers and about 0.5 with the</span>
-<span id="cb3-32"><a href="#cb3-32" aria-hidden="true" tabindex="-1"></a>default 0.05 m layers.</span>
-<span id="cb3-33"><a href="#cb3-33" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-34"><a href="#cb3-34" aria-hidden="true" tabindex="-1"></a>With ``implicit_fluxes=True`` it computes its own turbulent fluxes, the</span>
-<span id="cb3-35"><a href="#cb3-35" aria-hidden="true" tabindex="-1"></a>shared bulk formula with Huang saturation humidity at the skin, and couples</span>
-<span id="cb3-36"><a href="#cb3-36" aria-hidden="true" tabindex="-1"></a>the skin implicitly: the fluxes are linearised about the old skin</span>
-<span id="cb3-37"><a href="#cb3-37" aria-hidden="true" tabindex="-1"></a>temperature and solved with the column (``LandIce(implicit_surface_flux=</span>
-<span id="cb3-38"><a href="#cb3-38" aria-hidden="true" tabindex="-1"></a>True)``), stable for any wind. It reports the fluxes it applied, and the</span>
-<span id="cb3-39"><a href="#cb3-39" aria-hidden="true" tabindex="-1"></a>matching evaporation, as diagnostics; use it as ``Surface(...,</span>
-<span id="cb3-40"><a href="#cb3-40" aria-hidden="true" tabindex="-1"></a>fluxes="model")`` so the atmosphere gets exactly those (energy and water</span>
-<span id="cb3-41"><a href="#cb3-41" aria-hidden="true" tabindex="-1"></a>are conserved).</span>
-<span id="cb3-42"><a href="#cb3-42" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-43"><a href="#cb3-43" aria-hidden="true" tabindex="-1"></a>The albedo stays ``albedo`` while melting: no snowfall brightens a melted</span>
-<span id="cb3-44"><a href="#cb3-44" aria-hidden="true" tabindex="-1"></a>surface again.</span>
-<span id="cb3-45"><a href="#cb3-45" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-46"><a href="#cb3-46" aria-hidden="true" tabindex="-1"></a>Off the owned columns, ``surface_temperature`` and the albedos are returned</span>
-<span id="cb3-47"><a href="#cb3-47" aria-hidden="true" tabindex="-1"></a>as given (new arrays) and ``land_ice_ground_heat_flux`` is 0. With</span>
-<span id="cb3-48"><a href="#cb3-48" aria-hidden="true" tabindex="-1"></a>``albedo_names=()`` (grey radiation, no albedos in the state) no albedo</span>
-<span id="cb3-49"><a href="#cb3-49" aria-hidden="true" tabindex="-1"></a>fields are read or written. Nothing it is given is mutated.</span>
-<span id="cb3-50"><a href="#cb3-50" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-51"><a href="#cb3-51" aria-hidden="true" tabindex="-1"></a><span class="fu">## Methods</span></span>
-<span id="cb3-52"><a href="#cb3-52" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-53"><a href="#cb3-53" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Name <span class="pp">|</span> Description <span class="pp">|</span></span>
-<span id="cb3-54"><a href="#cb3-54" aria-hidden="true" tabindex="-1"></a><span class="pp">| ---</span> <span class="pp">| ---</span> <span class="pp">|</span></span>
-<span id="cb3-55"><a href="#cb3-55" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="co">[</span><span class="ot">initial_fields</span><span class="co">](#climt.LandIceSurface.initial_fields)</span> <span class="pp">|</span> Starting column temperature, thickness and land-ice surface temperature. <span class="pp">|</span></span>
-<span id="cb3-56"><a href="#cb3-56" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-57"><a href="#cb3-57" aria-hidden="true" tabindex="-1"></a><span class="fu">### initial_fields { #climt.LandIceSurface.initial_fields }</span></span>
-<span id="cb3-58"><a href="#cb3-58" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-59"><a href="#cb3-59" aria-hidden="true" tabindex="-1"></a><span class="in">```python</span></span>
-<span id="cb3-60"><a href="#cb3-60" aria-hidden="true" tabindex="-1"></a>LandIceSurface.initial_fields(state)</span>
-<span id="cb3-61"><a href="#cb3-61" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb3-14"><a href="#cb3-14" aria-hidden="true" tabindex="-1"></a>    minimum_wind_speed<span class="op">=</span><span class="fl">0.0</span>,</span>
+<span id="cb3-15"><a href="#cb3-15" aria-hidden="true" tabindex="-1"></a>    <span class="op">**</span>kwargs,</span>
+<span id="cb3-16"><a href="#cb3-16" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb3-17"><a href="#cb3-17" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb3-18"><a href="#cb3-18" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-19"><a href="#cb3-19" aria-hidden="true" tabindex="-1"></a>climt's LandIce, stepped on the land-ice columns (Antarctica, Greenland) only.</span>
+<span id="cb3-20"><a href="#cb3-20" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-21"><a href="#cb3-21" aria-hidden="true" tabindex="-1"></a>The Earth driver's ``LandIceColumns``, moved into climt with the physics</span>
+<span id="cb3-22"><a href="#cb3-22" aria-hidden="true" tabindex="-1"></a>unchanged. LandIce writes a surface temperature for every column it is</span>
+<span id="cb3-23"><a href="#cb3-23" aria-hidden="true" tabindex="-1"></a>given, so it runs on the packed columns whose ``area_type`` is in</span>
+<span id="cb3-24"><a href="#cb3-24" aria-hidden="true" tabindex="-1"></a>``area_types``; that set of columns is fixed on the first call. Each column</span>
+<span id="cb3-25"><a href="#cb3-25" aria-hidden="true" tabindex="-1"></a>is ``thickness`` of ice with no snow, its base held at ``base_temperature``.</span>
+<span id="cb3-26"><a href="#cb3-26" aria-hidden="true" tabindex="-1"></a>The column temperatures (``land_ice_levels, land_ice_columns``) and the</span>
+<span id="cb3-27"><a href="#cb3-27" aria-hidden="true" tabindex="-1"></a>ice thickness (``land_ice_columns``) live in the state.</span>
+<span id="cb3-28"><a href="#cb3-28" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-29"><a href="#cb3-29" aria-hidden="true" tabindex="-1"></a>The layers must be thin: the surface fluxes come from the previous step's</span>
+<span id="cb3-30"><a href="#cb3-30" aria-hidden="true" tabindex="-1"></a>surface temperature, and LandIce's top node behaves like a skin,</span>
+<span id="cb3-31"><a href="#cb3-31" aria-hidden="true" tabindex="-1"></a>Ts = T_below + F dz / k, so an error in Ts is multiplied every step by</span>
+<span id="cb3-32"><a href="#cb3-32" aria-hidden="true" tabindex="-1"></a>(dF/dTs) dz / k, about 4.5 with 0.5 m layers and about 0.5 with the</span>
+<span id="cb3-33"><a href="#cb3-33" aria-hidden="true" tabindex="-1"></a>default 0.05 m layers.</span>
+<span id="cb3-34"><a href="#cb3-34" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-35"><a href="#cb3-35" aria-hidden="true" tabindex="-1"></a>With ``implicit_fluxes=True`` it computes its own turbulent fluxes, the</span>
+<span id="cb3-36"><a href="#cb3-36" aria-hidden="true" tabindex="-1"></a>shared bulk formula with Huang saturation humidity at the skin, and couples</span>
+<span id="cb3-37"><a href="#cb3-37" aria-hidden="true" tabindex="-1"></a>the skin implicitly: the fluxes are linearised about the old skin</span>
+<span id="cb3-38"><a href="#cb3-38" aria-hidden="true" tabindex="-1"></a>temperature and solved with the column (``LandIce(implicit_surface_flux=</span>
+<span id="cb3-39"><a href="#cb3-39" aria-hidden="true" tabindex="-1"></a>True)``), stable however strong the wind. The emitted longwave stays at the</span>
+<span id="cb3-40"><a href="#cb3-40" aria-hidden="true" tabindex="-1"></a>skin temperature of the last radiation call, which multiplies an error by</span>
+<span id="cb3-41"><a href="#cb3-41" aria-hidden="true" tabindex="-1"></a>-4 sigma T^3 dz / k per call in calm air: 0.1 with the default layers,</span>
+<span id="cb3-42"><a href="#cb3-42" aria-hidden="true" tabindex="-1"></a>unstable above about 0.5 m. It reports the fluxes it applied, and the</span>
+<span id="cb3-43"><a href="#cb3-43" aria-hidden="true" tabindex="-1"></a>matching evaporation, as diagnostics; use it as ``Surface(...,</span>
+<span id="cb3-44"><a href="#cb3-44" aria-hidden="true" tabindex="-1"></a>fluxes="model")`` so the atmosphere gets exactly those (energy and water</span>
+<span id="cb3-45"><a href="#cb3-45" aria-hidden="true" tabindex="-1"></a>are conserved).</span>
+<span id="cb3-46"><a href="#cb3-46" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-47"><a href="#cb3-47" aria-hidden="true" tabindex="-1"></a>The albedo stays ``albedo`` while melting: no snowfall brightens a melted</span>
+<span id="cb3-48"><a href="#cb3-48" aria-hidden="true" tabindex="-1"></a>surface again.</span>
+<span id="cb3-49"><a href="#cb3-49" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-50"><a href="#cb3-50" aria-hidden="true" tabindex="-1"></a>Off the owned columns, ``surface_temperature`` and the albedos are returned</span>
+<span id="cb3-51"><a href="#cb3-51" aria-hidden="true" tabindex="-1"></a>as given (new arrays) and ``land_ice_ground_heat_flux`` is 0. With</span>
+<span id="cb3-52"><a href="#cb3-52" aria-hidden="true" tabindex="-1"></a>``albedo_names=()`` (grey radiation, no albedos in the state) no albedo</span>
+<span id="cb3-53"><a href="#cb3-53" aria-hidden="true" tabindex="-1"></a>fields are read or written. Nothing it is given is mutated.</span>
+<span id="cb3-54"><a href="#cb3-54" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-55"><a href="#cb3-55" aria-hidden="true" tabindex="-1"></a>With ``implicit_fluxes=True`` it runs on JAX when any state value is a</span>
+<span id="cb3-56"><a href="#cb3-56" aria-hidden="true" tabindex="-1"></a>``jax.Array`` (64-bit required), with the constants at construction;</span>
+<span id="cb3-57"><a href="#cb3-57" aria-hidden="true" tabindex="-1"></a>``area_type`` stays a NumPy string array, which fixes the packed columns.</span>
+<span id="cb3-58"><a href="#cb3-58" aria-hidden="true" tabindex="-1"></a>Every member of ``diagnostics`` must then have ``has_jax_kernel`` (as</span>
+<span id="cb3-59"><a href="#cb3-59" aria-hidden="true" tabindex="-1"></a>``ConstantDrag`` does). With ``implicit_fluxes=False`` there is no JAX path.</span>
+<span id="cb3-60"><a href="#cb3-60" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-61"><a href="#cb3-61" aria-hidden="true" tabindex="-1"></a><span class="fu">## Methods</span></span>
 <span id="cb3-62"><a href="#cb3-62" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-63"><a href="#cb3-63" aria-hidden="true" tabindex="-1"></a>Starting column temperature, thickness and land-ice surface temperature.</span>
-<span id="cb3-64"><a href="#cb3-64" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-65"><a href="#cb3-65" aria-hidden="true" tabindex="-1"></a>The whole column and the owned cells' ``surface_temperature`` start at</span>
-<span id="cb3-66"><a href="#cb3-66" aria-hidden="true" tabindex="-1"></a>``base_temperature``; the thickness is ``thickness``. Returns new</span>
-<span id="cb3-67"><a href="#cb3-67" aria-hidden="true" tabindex="-1"></a>DataArrays; ``state`` is not changed.</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
+<span id="cb3-63"><a href="#cb3-63" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Name <span class="pp">|</span> Description <span class="pp">|</span></span>
+<span id="cb3-64"><a href="#cb3-64" aria-hidden="true" tabindex="-1"></a><span class="pp">| ---</span> <span class="pp">| ---</span> <span class="pp">|</span></span>
+<span id="cb3-65"><a href="#cb3-65" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="co">[</span><span class="ot">initial_fields</span><span class="co">](#climt.LandIceSurface.initial_fields)</span> <span class="pp">|</span> Starting column temperature, thickness and land-ice surface temperature. <span class="pp">|</span></span>
+<span id="cb3-66"><a href="#cb3-66" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-67"><a href="#cb3-67" aria-hidden="true" tabindex="-1"></a><span class="fu">### initial_fields { #climt.LandIceSurface.initial_fields }</span></span>
+<span id="cb3-68"><a href="#cb3-68" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-69"><a href="#cb3-69" aria-hidden="true" tabindex="-1"></a><span class="in">```python</span></span>
+<span id="cb3-70"><a href="#cb3-70" aria-hidden="true" tabindex="-1"></a>LandIceSurface.initial_fields(state)</span>
+<span id="cb3-71"><a href="#cb3-71" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb3-72"><a href="#cb3-72" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-73"><a href="#cb3-73" aria-hidden="true" tabindex="-1"></a>Starting column temperature, thickness and land-ice surface temperature.</span>
+<span id="cb3-74"><a href="#cb3-74" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-75"><a href="#cb3-75" aria-hidden="true" tabindex="-1"></a>The whole column and the owned cells' ``surface_temperature`` start at</span>
+<span id="cb3-76"><a href="#cb3-76" aria-hidden="true" tabindex="-1"></a>``base_temperature``; the thickness is ``thickness``. Returns new</span>
+<span id="cb3-77"><a href="#cb3-77" aria-hidden="true" tabindex="-1"></a>DataArrays; ``state`` is not changed.</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
 </div></div></div></div></div>
 </div> <!-- /content -->
 

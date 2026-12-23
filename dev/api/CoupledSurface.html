@@ -80,7 +80,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="../site_libs/quarto-html/quarto-syntax-highlighting-40cd9bb16e81c53a65da4d2a95e5b683.css" rel="stylesheet" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-e12e321c108e25ca1167acb2da333c4d.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-e2ed4cb165f6bbf640285a7122d6d658.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -205,7 +205,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a>    prescribed<span class="op">=</span><span class="va">None</span>,</span>
 <span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>Step a surface <code>Stepper</code> from an atmosphere’s state, one interval at a time.</p>
-<p><code>CoupledSurface([Surface(...), ...])</code>, given a list, is another form: it owns every surface of a run (sea, land, land ice, sea ice over an ocean), each <code>Surface</code> with its own cells, <code>interval</code> and source of turbulent fluxes. It also computes those fluxes, steps the models with them and returns them for the boundary layer to apply over the next step. Call <code>prime(state)</code> once before the loop; <code>interface_residual</code> and <code>last_closure</code> (one value per surface) check the budgets. See <code>Surface</code> and the user guide’s “Coupling every surface”. The list form also takes <code>diagnostics=</code> (the components that make the drag of the bulk fluxes) and <code>surface_humidity</code>: <code>"saturation"</code> (default) returns <code>surface_specific_humidity</code> as <code>q_sat</code>; <code>"evaporation_efficiency"</code> returns <code>β q_sat + (1 - β) q_1</code>, with β <code>surface_evaporation_efficiency</code> from the state. <code>air_response=True</code> makes the bulk fluxes (<code>fluxes="bulk"</code> and <code>"implicit"</code>) use the state’s <code>air_response_resistance_to_surface_flux</code> R, reported by a boundary layer built with <code>report_air_response=True</code>, as a resistance in series, and the no-flux air values T1* = T1 - <code>air_temperature_response_to_surface_flux</code> and q1* = q1 - <code>specific_humidity_response_to_surface_flux</code> (also the boundary layer’s), since the state’s T1, q1 already hold the response to the flux it last applied; the default holds the air fixed. With <code>surface_humidity="evaporation_efficiency"</code> and R, β is in series with R, E = β g (q_sat - q1*) / (1 + β g R), and the returned humidity is the mix with the state’s q1. It refuses a <code>fluxes="model"</code> surface that does not take R itself (<code>BucketHydrology</code>), for which <code>air_response</code> would do nothing. <code>Surface(..., fluxes="implicit")</code> gives a surface that solves with a given flux (<code>SeaIce</code>, <code>LandIce</code>, <code>ThicknessDistributionSeaIce</code> with <code>implicit_surface_flux=True</code>) the flux and its slopes in the surface temperature, and returns the flux it applied. The rest of this docstring is about the one-surface form.</p>
+<p><code>CoupledSurface([Surface(...), ...])</code>, given a list, is another form: it owns every surface of a run (sea, land, land ice, sea ice over an ocean), each <code>Surface</code> with its own cells, <code>interval</code> and source of turbulent fluxes. It also computes those fluxes, steps the models with them and returns them for the boundary layer to apply over the next step. Call <code>prime(state)</code> once before the loop; <code>interface_residual</code> and <code>last_closure</code> (one value per surface) check the budgets. See <code>Surface</code> and the user guide’s “Coupling every surface”. The list form also takes <code>diagnostics=</code> (the components that make the drag of the bulk fluxes) and <code>surface_humidity</code>: <code>"saturation"</code> (default) returns <code>surface_specific_humidity</code> as <code>q_sat</code>; <code>"evaporation_efficiency"</code> returns <code>β q_sat + (1 - β) q_1</code>, with β <code>surface_evaporation_efficiency</code> from the state. <code>minimum_wind_speed</code> (m s^-1, default 0: none) is the least wind the bulk fluxes use; give a <code>fluxes="model"</code> surface the same value. <code>air_response=True</code> makes the bulk fluxes (<code>fluxes="bulk"</code> and <code>"implicit"</code>) use the state’s <code>air_response_resistance_to_surface_flux</code> R, reported by a boundary layer built with <code>report_air_response=True</code>, as a resistance in series, and the no-flux air values T1* = T1 - <code>air_temperature_response_to_surface_flux</code> and q1* = q1 - <code>specific_humidity_response_to_surface_flux</code> (also the boundary layer’s), since the state’s T1, q1 already hold the response to the flux it last applied; the default holds the air fixed. With <code>surface_humidity="evaporation_efficiency"</code> and R, β is in series with R, E = β g (q_sat - q1*) / (1 + β g R), and the returned humidity is the mix with the state’s q1. It refuses a <code>fluxes="model"</code> surface that does not take R itself (<code>BucketHydrology</code>), for which <code>air_response</code> would do nothing. <code>Surface(..., fluxes="implicit")</code> gives a surface that solves with a given flux (<code>SeaIce</code>, <code>LandIce</code>, <code>ThicknessDistributionSeaIce</code> with <code>implicit_surface_flux=True</code>) the flux and its slopes in the surface temperature, and returns the flux it applied. The rest of this docstring is about the one-surface form.</p>
 <p><code>state.update(ocean(state))</code>, called once per atmosphere step after <code>state["time"]</code> has advanced, is all a driver does.</p>
 <ul>
 <li>Each call adds the state’s surface forcing to a running sum (<code>SurfaceForcingAccumulator</code>: the net downward heat flux from the surface radiative and turbulent fluxes, and the wind stress).</li>
@@ -720,82 +720,84 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb3-22"><a href="#cb3-22" aria-hidden="true" tabindex="-1"></a>bulk fluxes) and ``surface_humidity<span class="in">``: ``</span>"saturation"`` (default) returns</span>
 <span id="cb3-23"><a href="#cb3-23" aria-hidden="true" tabindex="-1"></a>``surface_specific_humidity`` as ``q_sat<span class="in">``; ``</span>"evaporation_efficiency"`` returns</span>
 <span id="cb3-24"><a href="#cb3-24" aria-hidden="true" tabindex="-1"></a>``β q_sat + (1 - β) q_1``, with β ``surface_evaporation_efficiency`` from the state.</span>
-<span id="cb3-25"><a href="#cb3-25" aria-hidden="true" tabindex="-1"></a>``air_response=True`` makes the bulk fluxes (``fluxes="bulk"`` and ``"implicit"``)</span>
-<span id="cb3-26"><a href="#cb3-26" aria-hidden="true" tabindex="-1"></a>use the state's ``air_response_resistance_to_surface_flux`` R, reported by a boundary</span>
-<span id="cb3-27"><a href="#cb3-27" aria-hidden="true" tabindex="-1"></a>layer built with ``report_air_response=True``, as a resistance in series, and the</span>
-<span id="cb3-28"><a href="#cb3-28" aria-hidden="true" tabindex="-1"></a>no-flux air values T1* = T1 - ``air_temperature_response_to_surface_flux`` and</span>
-<span id="cb3-29"><a href="#cb3-29" aria-hidden="true" tabindex="-1"></a>q1* = q1 - ``specific_humidity_response_to_surface_flux`` (also the boundary layer's),</span>
-<span id="cb3-30"><a href="#cb3-30" aria-hidden="true" tabindex="-1"></a>since the state's T1, q1 already hold the response to the flux it last applied; the</span>
-<span id="cb3-31"><a href="#cb3-31" aria-hidden="true" tabindex="-1"></a>default holds the air fixed. With ``surface_humidity="evaporation_efficiency"`` and R,</span>
-<span id="cb3-32"><a href="#cb3-32" aria-hidden="true" tabindex="-1"></a>β is in series with R, E = β g (q_sat - q1*) / (1 + β g R), and the returned humidity</span>
-<span id="cb3-33"><a href="#cb3-33" aria-hidden="true" tabindex="-1"></a>is the mix with the state's q1. It refuses a ``fluxes="model"`` surface that does not</span>
-<span id="cb3-34"><a href="#cb3-34" aria-hidden="true" tabindex="-1"></a>take R itself (``BucketHydrology``), for which ``air_response`` would do nothing.</span>
-<span id="cb3-35"><a href="#cb3-35" aria-hidden="true" tabindex="-1"></a>``Surface(..., fluxes="implicit")`` gives a surface that solves with a given flux</span>
-<span id="cb3-36"><a href="#cb3-36" aria-hidden="true" tabindex="-1"></a>(``SeaIce<span class="in">``, ``</span>LandIce<span class="in">``, ``</span>ThicknessDistributionSeaIce`` with</span>
-<span id="cb3-37"><a href="#cb3-37" aria-hidden="true" tabindex="-1"></a>``implicit_surface_flux=True``) the flux and its slopes in the surface temperature,</span>
-<span id="cb3-38"><a href="#cb3-38" aria-hidden="true" tabindex="-1"></a>and returns the flux it applied.</span>
-<span id="cb3-39"><a href="#cb3-39" aria-hidden="true" tabindex="-1"></a>The rest of this docstring is about the one-surface form.</span>
-<span id="cb3-40"><a href="#cb3-40" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-41"><a href="#cb3-41" aria-hidden="true" tabindex="-1"></a>``state.update(ocean(state))``, called once per atmosphere step after</span>
-<span id="cb3-42"><a href="#cb3-42" aria-hidden="true" tabindex="-1"></a>``state<span class="co">[</span><span class="ot">"time"</span><span class="co">]</span>`` has advanced, is all a driver does.</span>
-<span id="cb3-43"><a href="#cb3-43" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-44"><a href="#cb3-44" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>Each call adds the state's surface forcing to a running sum</span>
-<span id="cb3-45"><a href="#cb3-45" aria-hidden="true" tabindex="-1"></a>  (``SurfaceForcingAccumulator``: the net downward heat flux from the</span>
-<span id="cb3-46"><a href="#cb3-46" aria-hidden="true" tabindex="-1"></a>  surface radiative and turbulent fluxes, and the wind stress).</span>
-<span id="cb3-47"><a href="#cb3-47" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>When ``state<span class="co">[</span><span class="ot">"time"</span><span class="co">]</span>`` reaches a coupling boundary (boundaries fall on</span>
-<span id="cb3-48"><a href="#cb3-48" aria-hidden="true" tabindex="-1"></a>  multiples of ``interval`` after 2000-01-01 00:00), the wrapped component</span>
-<span id="cb3-49"><a href="#cb3-49" aria-hidden="true" tabindex="-1"></a>  takes one step of</span>
-<span id="cb3-50"><a href="#cb3-50" aria-hidden="true" tabindex="-1"></a>  length ``interval`` on a ``build_column_model`` built on first use. Its</span>
-<span id="cb3-51"><a href="#cb3-51" aria-hidden="true" tabindex="-1"></a>  inputs are the mean forcing of the interval, each ``prescribed`` field</span>
-<span id="cb3-52"><a href="#cb3-52" aria-hidden="true" tabindex="-1"></a>  at the middle of the interval, and every other input as it is in the</span>
-<span id="cb3-53"><a href="#cb3-53" aria-hidden="true" tabindex="-1"></a>  state. Then the sum is reset.</span>
-<span id="cb3-54"><a href="#cb3-54" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>The call returns the component's outputs and diagnostics, plus the mean</span>
-<span id="cb3-55"><a href="#cb3-55" aria-hidden="true" tabindex="-1"></a>  forcing it was last stepped with. On cells whose ``area_type`` is not</span>
-<span id="cb3-56"><a href="#cb3-56" aria-hidden="true" tabindex="-1"></a>  ``area_type`` the values are copied from the state (0 for a field the</span>
-<span id="cb3-57"><a href="#cb3-57" aria-hidden="true" tabindex="-1"></a>  state does not have); the component also sees 0 forcing there. Between</span>
-<span id="cb3-58"><a href="#cb3-58" aria-hidden="true" tabindex="-1"></a>  steps the last values are returned.</span>
-<span id="cb3-59"><a href="#cb3-59" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-60"><a href="#cb3-60" aria-hidden="true" tabindex="-1"></a>A call adds nothing, and so never steps, if a forcing field is missing</span>
-<span id="cb3-61"><a href="#cb3-61" aria-hidden="true" tabindex="-1"></a>from the state or every radiative flux is exactly 0 (the first call of a</span>
-<span id="cb3-62"><a href="#cb3-62" aria-hidden="true" tabindex="-1"></a>fresh run). The forcing is averaged over the calls, so the atmosphere's</span>
-<span id="cb3-63"><a href="#cb3-63" aria-hidden="true" tabindex="-1"></a>timestep must be constant and divide ``interval``; a call that passes a</span>
-<span id="cb3-64"><a href="#cb3-64" aria-hidden="true" tabindex="-1"></a>boundary without landing on it raises ``ValueError``. A run that starts</span>
-<span id="cb3-65"><a href="#cb3-65" aria-hidden="true" tabindex="-1"></a>between boundaries steps its first, partial interval with the mean of the</span>
-<span id="cb3-66"><a href="#cb3-66" aria-hidden="true" tabindex="-1"></a>calls it has.</span>
-<span id="cb3-67"><a href="#cb3-67" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-68"><a href="#cb3-68" aria-hidden="true" tabindex="-1"></a>The component's prognostics live in the state, so the only thing a</span>
-<span id="cb3-69"><a href="#cb3-69" aria-hidden="true" tabindex="-1"></a>checkpoint can lose is the running sum. On a boundary it is empty</span>
-<span id="cb3-70"><a href="#cb3-70" aria-hidden="true" tabindex="-1"></a>(``state_on_boundary()``), and a wrapper built fresh on the restored state</span>
-<span id="cb3-71"><a href="#cb3-71" aria-hidden="true" tabindex="-1"></a>continues bit for bit.</span>
-<span id="cb3-72"><a href="#cb3-72" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-73"><a href="#cb3-73" aria-hidden="true" tabindex="-1"></a>After each step ``last_closure`` holds, in W m^-2, the area-weighted mean</span>
-<span id="cb3-74"><a href="#cb3-74" aria-hidden="true" tabindex="-1"></a>over ``area_type`` cells of</span>
-<span id="cb3-75"><a href="#cb3-75" aria-hidden="true" tabindex="-1"></a>``ρc (H1 ΔT1 + H2 ΔT2)/Δt − (F̄ + Q + floor)``: the layers' heat change less</span>
-<span id="cb3-76"><a href="#cb3-76" aria-hidden="true" tabindex="-1"></a>the mean forcing <span class="in">``F̄``</span>, the prescribed heat convergence <span class="in">``Q``</span> (if any) and</span>
-<span id="cb3-77"><a href="#cb3-77" aria-hidden="true" tabindex="-1"></a>``ocean_freezing_floor_heat_flux`` (if reported). It is None for a</span>
-<span id="cb3-78"><a href="#cb3-78" aria-hidden="true" tabindex="-1"></a>component without ``_params`` (density, heat capacity, layer depths).</span>
-<span id="cb3-79"><a href="#cb3-79" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-80"><a href="#cb3-80" aria-hidden="true" tabindex="-1"></a>Args:</span>
-<span id="cb3-81"><a href="#cb3-81" aria-hidden="true" tabindex="-1"></a>    component (sympl.Stepper): The surface model, e.g. ``CodronOcean()``.</span>
-<span id="cb3-82"><a href="#cb3-82" aria-hidden="true" tabindex="-1"></a>    interval (datetime.timedelta): Coupling interval; boundaries fall on</span>
-<span id="cb3-83"><a href="#cb3-83" aria-hidden="true" tabindex="-1"></a>        multiples of ``interval`` after 2000-01-01 00:00.</span>
-<span id="cb3-84"><a href="#cb3-84" aria-hidden="true" tabindex="-1"></a>    area_type (str): The cells the component owns.</span>
-<span id="cb3-85"><a href="#cb3-85" aria-hidden="true" tabindex="-1"></a>    prescribed (dict): ``{input name: MonthlyClimatology}`` for inputs of</span>
-<span id="cb3-86"><a href="#cb3-86" aria-hidden="true" tabindex="-1"></a>        the component taken from a file rather than from the state.</span>
-<span id="cb3-87"><a href="#cb3-87" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-88"><a href="#cb3-88" aria-hidden="true" tabindex="-1"></a><span class="fu">## Methods</span></span>
+<span id="cb3-25"><a href="#cb3-25" aria-hidden="true" tabindex="-1"></a>``minimum_wind_speed`` (m s^-1, default 0: none) is the least wind the bulk fluxes use;</span>
+<span id="cb3-26"><a href="#cb3-26" aria-hidden="true" tabindex="-1"></a>give a ``fluxes="model"`` surface the same value.</span>
+<span id="cb3-27"><a href="#cb3-27" aria-hidden="true" tabindex="-1"></a>``air_response=True`` makes the bulk fluxes (``fluxes="bulk"`` and ``"implicit"``)</span>
+<span id="cb3-28"><a href="#cb3-28" aria-hidden="true" tabindex="-1"></a>use the state's ``air_response_resistance_to_surface_flux`` R, reported by a boundary</span>
+<span id="cb3-29"><a href="#cb3-29" aria-hidden="true" tabindex="-1"></a>layer built with ``report_air_response=True``, as a resistance in series, and the</span>
+<span id="cb3-30"><a href="#cb3-30" aria-hidden="true" tabindex="-1"></a>no-flux air values T1* = T1 - ``air_temperature_response_to_surface_flux`` and</span>
+<span id="cb3-31"><a href="#cb3-31" aria-hidden="true" tabindex="-1"></a>q1* = q1 - ``specific_humidity_response_to_surface_flux`` (also the boundary layer's),</span>
+<span id="cb3-32"><a href="#cb3-32" aria-hidden="true" tabindex="-1"></a>since the state's T1, q1 already hold the response to the flux it last applied; the</span>
+<span id="cb3-33"><a href="#cb3-33" aria-hidden="true" tabindex="-1"></a>default holds the air fixed. With ``surface_humidity="evaporation_efficiency"`` and R,</span>
+<span id="cb3-34"><a href="#cb3-34" aria-hidden="true" tabindex="-1"></a>β is in series with R, E = β g (q_sat - q1*) / (1 + β g R), and the returned humidity</span>
+<span id="cb3-35"><a href="#cb3-35" aria-hidden="true" tabindex="-1"></a>is the mix with the state's q1. It refuses a ``fluxes="model"`` surface that does not</span>
+<span id="cb3-36"><a href="#cb3-36" aria-hidden="true" tabindex="-1"></a>take R itself (``BucketHydrology``), for which ``air_response`` would do nothing.</span>
+<span id="cb3-37"><a href="#cb3-37" aria-hidden="true" tabindex="-1"></a>``Surface(..., fluxes="implicit")`` gives a surface that solves with a given flux</span>
+<span id="cb3-38"><a href="#cb3-38" aria-hidden="true" tabindex="-1"></a>(``SeaIce<span class="in">``, ``</span>LandIce<span class="in">``, ``</span>ThicknessDistributionSeaIce`` with</span>
+<span id="cb3-39"><a href="#cb3-39" aria-hidden="true" tabindex="-1"></a>``implicit_surface_flux=True``) the flux and its slopes in the surface temperature,</span>
+<span id="cb3-40"><a href="#cb3-40" aria-hidden="true" tabindex="-1"></a>and returns the flux it applied.</span>
+<span id="cb3-41"><a href="#cb3-41" aria-hidden="true" tabindex="-1"></a>The rest of this docstring is about the one-surface form.</span>
+<span id="cb3-42"><a href="#cb3-42" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-43"><a href="#cb3-43" aria-hidden="true" tabindex="-1"></a>``state.update(ocean(state))``, called once per atmosphere step after</span>
+<span id="cb3-44"><a href="#cb3-44" aria-hidden="true" tabindex="-1"></a>``state<span class="co">[</span><span class="ot">"time"</span><span class="co">]</span>`` has advanced, is all a driver does.</span>
+<span id="cb3-45"><a href="#cb3-45" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-46"><a href="#cb3-46" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>Each call adds the state's surface forcing to a running sum</span>
+<span id="cb3-47"><a href="#cb3-47" aria-hidden="true" tabindex="-1"></a>  (``SurfaceForcingAccumulator``: the net downward heat flux from the</span>
+<span id="cb3-48"><a href="#cb3-48" aria-hidden="true" tabindex="-1"></a>  surface radiative and turbulent fluxes, and the wind stress).</span>
+<span id="cb3-49"><a href="#cb3-49" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>When ``state<span class="co">[</span><span class="ot">"time"</span><span class="co">]</span>`` reaches a coupling boundary (boundaries fall on</span>
+<span id="cb3-50"><a href="#cb3-50" aria-hidden="true" tabindex="-1"></a>  multiples of ``interval`` after 2000-01-01 00:00), the wrapped component</span>
+<span id="cb3-51"><a href="#cb3-51" aria-hidden="true" tabindex="-1"></a>  takes one step of</span>
+<span id="cb3-52"><a href="#cb3-52" aria-hidden="true" tabindex="-1"></a>  length ``interval`` on a ``build_column_model`` built on first use. Its</span>
+<span id="cb3-53"><a href="#cb3-53" aria-hidden="true" tabindex="-1"></a>  inputs are the mean forcing of the interval, each ``prescribed`` field</span>
+<span id="cb3-54"><a href="#cb3-54" aria-hidden="true" tabindex="-1"></a>  at the middle of the interval, and every other input as it is in the</span>
+<span id="cb3-55"><a href="#cb3-55" aria-hidden="true" tabindex="-1"></a>  state. Then the sum is reset.</span>
+<span id="cb3-56"><a href="#cb3-56" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>The call returns the component's outputs and diagnostics, plus the mean</span>
+<span id="cb3-57"><a href="#cb3-57" aria-hidden="true" tabindex="-1"></a>  forcing it was last stepped with. On cells whose ``area_type`` is not</span>
+<span id="cb3-58"><a href="#cb3-58" aria-hidden="true" tabindex="-1"></a>  ``area_type`` the values are copied from the state (0 for a field the</span>
+<span id="cb3-59"><a href="#cb3-59" aria-hidden="true" tabindex="-1"></a>  state does not have); the component also sees 0 forcing there. Between</span>
+<span id="cb3-60"><a href="#cb3-60" aria-hidden="true" tabindex="-1"></a>  steps the last values are returned.</span>
+<span id="cb3-61"><a href="#cb3-61" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-62"><a href="#cb3-62" aria-hidden="true" tabindex="-1"></a>A call adds nothing, and so never steps, if a forcing field is missing</span>
+<span id="cb3-63"><a href="#cb3-63" aria-hidden="true" tabindex="-1"></a>from the state or every radiative flux is exactly 0 (the first call of a</span>
+<span id="cb3-64"><a href="#cb3-64" aria-hidden="true" tabindex="-1"></a>fresh run). The forcing is averaged over the calls, so the atmosphere's</span>
+<span id="cb3-65"><a href="#cb3-65" aria-hidden="true" tabindex="-1"></a>timestep must be constant and divide ``interval``; a call that passes a</span>
+<span id="cb3-66"><a href="#cb3-66" aria-hidden="true" tabindex="-1"></a>boundary without landing on it raises ``ValueError``. A run that starts</span>
+<span id="cb3-67"><a href="#cb3-67" aria-hidden="true" tabindex="-1"></a>between boundaries steps its first, partial interval with the mean of the</span>
+<span id="cb3-68"><a href="#cb3-68" aria-hidden="true" tabindex="-1"></a>calls it has.</span>
+<span id="cb3-69"><a href="#cb3-69" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-70"><a href="#cb3-70" aria-hidden="true" tabindex="-1"></a>The component's prognostics live in the state, so the only thing a</span>
+<span id="cb3-71"><a href="#cb3-71" aria-hidden="true" tabindex="-1"></a>checkpoint can lose is the running sum. On a boundary it is empty</span>
+<span id="cb3-72"><a href="#cb3-72" aria-hidden="true" tabindex="-1"></a>(``state_on_boundary()``), and a wrapper built fresh on the restored state</span>
+<span id="cb3-73"><a href="#cb3-73" aria-hidden="true" tabindex="-1"></a>continues bit for bit.</span>
+<span id="cb3-74"><a href="#cb3-74" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-75"><a href="#cb3-75" aria-hidden="true" tabindex="-1"></a>After each step ``last_closure`` holds, in W m^-2, the area-weighted mean</span>
+<span id="cb3-76"><a href="#cb3-76" aria-hidden="true" tabindex="-1"></a>over ``area_type`` cells of</span>
+<span id="cb3-77"><a href="#cb3-77" aria-hidden="true" tabindex="-1"></a>``ρc (H1 ΔT1 + H2 ΔT2)/Δt − (F̄ + Q + floor)``: the layers' heat change less</span>
+<span id="cb3-78"><a href="#cb3-78" aria-hidden="true" tabindex="-1"></a>the mean forcing <span class="in">``F̄``</span>, the prescribed heat convergence <span class="in">``Q``</span> (if any) and</span>
+<span id="cb3-79"><a href="#cb3-79" aria-hidden="true" tabindex="-1"></a>``ocean_freezing_floor_heat_flux`` (if reported). It is None for a</span>
+<span id="cb3-80"><a href="#cb3-80" aria-hidden="true" tabindex="-1"></a>component without ``_params`` (density, heat capacity, layer depths).</span>
+<span id="cb3-81"><a href="#cb3-81" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-82"><a href="#cb3-82" aria-hidden="true" tabindex="-1"></a>Args:</span>
+<span id="cb3-83"><a href="#cb3-83" aria-hidden="true" tabindex="-1"></a>    component (sympl.Stepper): The surface model, e.g. ``CodronOcean()``.</span>
+<span id="cb3-84"><a href="#cb3-84" aria-hidden="true" tabindex="-1"></a>    interval (datetime.timedelta): Coupling interval; boundaries fall on</span>
+<span id="cb3-85"><a href="#cb3-85" aria-hidden="true" tabindex="-1"></a>        multiples of ``interval`` after 2000-01-01 00:00.</span>
+<span id="cb3-86"><a href="#cb3-86" aria-hidden="true" tabindex="-1"></a>    area_type (str): The cells the component owns.</span>
+<span id="cb3-87"><a href="#cb3-87" aria-hidden="true" tabindex="-1"></a>    prescribed (dict): ``{input name: MonthlyClimatology}`` for inputs of</span>
+<span id="cb3-88"><a href="#cb3-88" aria-hidden="true" tabindex="-1"></a>        the component taken from a file rather than from the state.</span>
 <span id="cb3-89"><a href="#cb3-89" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-90"><a href="#cb3-90" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Name <span class="pp">|</span> Description <span class="pp">|</span></span>
-<span id="cb3-91"><a href="#cb3-91" aria-hidden="true" tabindex="-1"></a><span class="pp">| ---</span> <span class="pp">| ---</span> <span class="pp">|</span></span>
-<span id="cb3-92"><a href="#cb3-92" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="co">[</span><span class="ot">state_on_boundary</span><span class="co">](#climt.CoupledSurface.state_on_boundary)</span> <span class="pp">|</span> True when no forcing is held: a checkpoint now restarts exactly. <span class="pp">|</span></span>
-<span id="cb3-93"><a href="#cb3-93" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-94"><a href="#cb3-94" aria-hidden="true" tabindex="-1"></a><span class="fu">### state_on_boundary { #climt.CoupledSurface.state_on_boundary }</span></span>
+<span id="cb3-90"><a href="#cb3-90" aria-hidden="true" tabindex="-1"></a><span class="fu">## Methods</span></span>
+<span id="cb3-91"><a href="#cb3-91" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-92"><a href="#cb3-92" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Name <span class="pp">|</span> Description <span class="pp">|</span></span>
+<span id="cb3-93"><a href="#cb3-93" aria-hidden="true" tabindex="-1"></a><span class="pp">| ---</span> <span class="pp">| ---</span> <span class="pp">|</span></span>
+<span id="cb3-94"><a href="#cb3-94" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="co">[</span><span class="ot">state_on_boundary</span><span class="co">](#climt.CoupledSurface.state_on_boundary)</span> <span class="pp">|</span> True when no forcing is held: a checkpoint now restarts exactly. <span class="pp">|</span></span>
 <span id="cb3-95"><a href="#cb3-95" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-96"><a href="#cb3-96" aria-hidden="true" tabindex="-1"></a><span class="in">```python</span></span>
-<span id="cb3-97"><a href="#cb3-97" aria-hidden="true" tabindex="-1"></a>CoupledSurface.state_on_boundary()</span>
-<span id="cb3-98"><a href="#cb3-98" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
-<span id="cb3-99"><a href="#cb3-99" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-100"><a href="#cb3-100" aria-hidden="true" tabindex="-1"></a>True when no forcing is held: a checkpoint now restarts exactly.</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
+<span id="cb3-96"><a href="#cb3-96" aria-hidden="true" tabindex="-1"></a><span class="fu">### state_on_boundary { #climt.CoupledSurface.state_on_boundary }</span></span>
+<span id="cb3-97"><a href="#cb3-97" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-98"><a href="#cb3-98" aria-hidden="true" tabindex="-1"></a><span class="in">```python</span></span>
+<span id="cb3-99"><a href="#cb3-99" aria-hidden="true" tabindex="-1"></a>CoupledSurface.state_on_boundary()</span>
+<span id="cb3-100"><a href="#cb3-100" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb3-101"><a href="#cb3-101" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-102"><a href="#cb3-102" aria-hidden="true" tabindex="-1"></a>True when no forcing is held: a checkpoint now restarts exactly.</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
 </div></div></div></div></div>
 </div> <!-- /content -->
 
