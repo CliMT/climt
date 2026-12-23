@@ -29,7 +29,7 @@ def cache_dir() -> Path:
 
 
 def _fetch_one(filename: str, cache: Path) -> Path:
-    dest = _check_path_length(cache / filename)
+    _check_path_length(cache / filename)
     expected_sha = _manifest.RELEASE_FILES.get(filename)
     if expected_sha is None:
         raise FileNotFoundError(
