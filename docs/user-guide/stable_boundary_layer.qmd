@@ -169,7 +169,9 @@ through a deep inversion.
 ### Gustiness and the shear floor
 
 The surface wind is $\sqrt{|\mathbf{v}_1|^2 + w_g^2}$ with gustiness
-$w_g = 1$ m s⁻¹, so the surface exchange does not vanish in calm air. The shear
+$w_g = 1$ m s⁻¹, so the surface exchange does not vanish in calm air. With
+`surface_fluxes="external"` the heat and moisture fluxes are the surface's own, and most climt
+surfaces have no such minimum (see [sea and land ice](sea_land_ice.qmd#what-is-implicit-at-the-skin-and-calm-air)). The shear
 at each interface is $\sqrt{|\Delta\mathbf{v}/\Delta z|^2 + s_{\min}^2}$ with
 $s_{\min} = 10^{-3}$ s⁻¹. That floor stands for shear the model does not
 resolve, such as gravity waves and inertial oscillations. Both are added in

@@ -49,7 +49,10 @@ class LandIceSurface(Stepper):
     shared bulk formula with Huang saturation humidity at the skin, and couples
     the skin implicitly: the fluxes are linearised about the old skin
     temperature and solved with the column (``LandIce(implicit_surface_flux=
-    True)``), stable for any wind. It reports the fluxes it applied, and the
+    True)``), stable however strong the wind. The emitted longwave stays at the
+    skin temperature of the last radiation call, which multiplies an error by
+    -4 sigma T^3 dz / k per call in calm air: 0.1 with the default layers,
+    unstable above about 0.5 m. It reports the fluxes it applied, and the
     matching evaporation, as diagnostics; use it as ``Surface(...,
     fluxes="model")`` so the atmosphere gets exactly those (energy and water
     are conserved).

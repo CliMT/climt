@@ -509,7 +509,8 @@ with the older core hold the wrong variable and cannot be resumed.
 
 The land ice must keep thin layers (the default `--land-ice-levels 2000`, 5 cm):
 with 2 m layers the first step puts the skin above 500 K and the run goes
-non-finite on the first day (see [sea and land ice](sea_land_ice.qmd)).
+non-finite on the first day. The run starts at rest, and in calm air thick layers are unstable
+(see [sea and land ice](sea_land_ice.qmd#what-is-implicit-at-the-skin-and-calm-air)).
 
 ## Time inside compiled models
 
