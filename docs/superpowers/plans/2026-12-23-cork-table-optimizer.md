@@ -68,7 +68,7 @@ A gas has one of three roles:
 | Role | Meaning | Run time | Table size |
 |---|---|---|---|
 | **axis** | sorted together with the other axis gases at every node of its amount | none per g-point beyond the lookup (not measured) | × number of nodes (7–15) |
-| **additive** | its own k(band, g, T, p), times its runtime amount, mixed with the main optical depth by random overlap | + 0.09 (numba, many columns) to 0.18 (Python loops) g-points per g-point, in the bands that store it | + bands × g × T × p; about 1/80 of the main array of the 40-g-point recipe |
+| **additive** | its own k(band, g, T, p), times its runtime amount, mixed with the main optical depth by random overlap | + 0.05 (Python path) or 0.20 + 0.027 g (numba, many columns) g-points per g-point, in the bands that store it | + bands × g × T × p; about 1/80 of the main array of the 40-g-point recipe |
 | **background** | at a fixed amount, inside the main array | none | none |
 
 **How a gas gets its role.**
@@ -92,7 +92,7 @@ Measured with 14 bands × 3 g and five gases (moist RCE / mid-latitude summer), 
 
 **Growth with the number of gases n.** Line-by-line work and cache size grow as n. Interval work grows as n (one sort per gas) times the number of gas states (1 + one or two per runtime gas). The search does not depend on n.
 
-**Where an additive gas is stored.** Three additive gases stored in every band add 26 % (numba, many columns) to 46 % (Python loops) to the run time. So a gas is left out of a band when dropping it changes no flux in any column or state by more than 0.02 W m⁻².
+**Where an additive gas is stored.** Three additive gases stored in every band add 10 to 14 % to the run time on the Python path, and 66 % (2 g) to 127 % (8 g) with numba and many columns, where each gas sorts g × g sums at every point. So a gas is left out of a band when dropping it changes no flux in any column or state by more than 0.02 W m⁻².
 
 ## Compute
 
@@ -104,11 +104,20 @@ Measured with `CorkLongwaveRadiation` on 30 levels, 10 table shapes from 10 to 1
 | numba, 128 columns, 1 thread | 1.17 + 0.059 · bands + 0.610 · g-points | 1 % |
 | numba, 1 column | 1.02 + 0.010 · bands + 0.0054 · g-points | <1 % |
 
+Each additive gas in a band of g g-points adds (one and three gases, 10 and 20 bands, 2 to 8 g; `scripts/experiments/spectral/optimizer_gas_cost.py`, tables with and without the gases timed in turn, smallest of 100 to 200 repeats on a shared machine):
+
+| Path | ms per gas and band | Error, whole call | Error, gases alone |
+|---|---|---|---|
+| Python path, 1 column | 0.0138 g | 2 % | 38 % (of 0.4 to 6.5 ms) |
+| numba, 128 columns, 1 thread | 0.121 g + 0.0167 g² | 4 % | 8 % |
+
+With numba a constant per g-point misses the call by 15 %.
+
 Grid size does not change run time (an 8 times smaller grid: within 1 %). In a single column under numba, fixed overhead dominates, and layout hardly matters.
 
 **Use a proxy.** The search uses total g-points, an integer. The front's compute axis is
 
-  cost = Σ_b [ g_b · (1 + 0.18 · additive gases stored in b) + 0.27 ],
+  cost = Σ_b [ g_b · (1 + 0.046 · additive gases stored in b) + 0.27 ],
 
 in g-points of the Python path, because the browser is where cost matters. The report adds predicted milliseconds, and wall time measured on the points that are built.
 
@@ -394,7 +403,7 @@ def test_missing_forcing_group_is_left_out_of_the_mean():      # recipe with no 
   - `polish(layout, v, slices, gpoints, cancellation_weight, required_edges=(), one_g=False) -> Layout`
   - `search_front(v, slices, settings, per_band_g: bool) -> dict[int, list[Layout]]`; with `per_band_g=False` it runs one quadrature at a time and merges
   - `pareto(points: list[tuple[float, float]]) -> list[int]`: indices of non-dominated (cost, error), by cost
-  - `compute_cost(layout, gpoints, stored) -> float` with `BAND_COST = 0.27`, `ADDITIVE_GAS_COST = 0.18`; `milliseconds(layout, gpoints, stored, path: "python" | "numba") -> float`; `table_megabytes(recipe, layout, gpoints, stored, axis_set) -> float` (float32, uncompressed)
+  - `compute_cost(layout, gpoints, stored) -> float` with `BAND_COST = 0.27`, `ADDITIVE_GAS_COST = 0.046`; `milliseconds(layout, gpoints, stored, path: "python" | "numba") -> float`; `table_megabytes(recipe, layout, gpoints, stored, axis_set) -> float` (float32, uncompressed)
 
 Working algorithm: `beam4` and `polish` in `optimizer_feasibility.py`. Keep partial sums, not layouts, in the arrays.
 
@@ -417,7 +426,7 @@ def test_unreachable_cost_is_absent():                 # max_gpoints=3, gpoints=
 def test_nothing_reachable_is_an_error():              # required edges need 4 bands x 2 g > max 6
 def test_pareto(): assert pareto([(1, 5), (2, 5), (2, 3), (3, 4), (4, 1)]) == [0, 2, 4]
 def test_cost_counts_a_gas_only_where_stored(): 
-    assert compute_cost(two_bands_of_4, [4], stored_in_one) == pytest.approx(8 + 2 * 0.27 + 4 * 0.18)
+    assert compute_cost(two_bands_of_4, [4], stored_in_one) == pytest.approx(8 + 2 * 0.27 + 4 * 0.046)
 ```
 
 - [ ] **Step 2: Run, fail. Step 3: Implement. Step 4: Run, pass.**

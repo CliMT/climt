@@ -18,16 +18,17 @@ def stored(ngas, *bands_with):
 
 
 def test_cost_counts_a_gas_only_where_stored():
-    assert compute_cost(TWO, [4], stored(1, (0, 2))) == pytest.approx(8 + 2 * 0.27 + 4 * 0.18)
+    assert compute_cost(TWO, [4], stored(1, (0, 2))) == pytest.approx(8 + 2 * 0.27 + 4 * 0.046)
 
 
 def test_milliseconds_of_the_two_paths():
     layout = ((0, 2, 0), (2, 4, 1))
     s = stored(2, (2, 4))                                   # both gases in the 6 g band
+    s[0, 2, 0] = True                                       # and one in the 4 g band
     assert milliseconds(layout, [4, 6], s, "python") == pytest.approx(
-        1.58 + 0.079 * 2 + 0.298 * 10 + 0.05 * 12)
+        1.58 + 0.079 * 2 + 0.298 * 10 + 0.0138 * (12 + 4))
     assert milliseconds(layout, [4, 6], s, "numba") == pytest.approx(
-        1.17 + 0.059 * 2 + 0.610 * 10 + 0.055 * 12)
+        1.17 + 0.059 * 2 + 0.610 * 10 + 0.121 * (12 + 4) + 0.0167 * (2 * 36 + 16))
     with pytest.raises(ValueError, match="path"):
         milliseconds(layout, [4, 6], s, "jax")
 
