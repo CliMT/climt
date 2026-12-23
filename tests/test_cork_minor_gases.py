@@ -91,7 +91,7 @@ def test_rorr_keeps_the_band_mean_optical_depth():
 def test_old_tables_ask_for_no_minor_gas():
     from climt._components.cork import CorkLongwaveRadiation
     comp = CorkLongwaveRadiation(optics="correlated_k", table="earth_low_res_lw")
-    assert not any(n in comp.input_properties for n in mg.MINOR_GAS_STATE_NAME.values())
+    assert not any(mg.MINOR_GAS_STATE_NAME[g] in comp.input_properties for g in GASES)
 
 
 def test_table_with_gases_asks_for_them(table_paths):

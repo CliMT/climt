@@ -37,25 +37,18 @@ def reset_sympl_backend():
     - sympl backend state (e.g. UnytBackend set in one test
       breaking sympl.set_constant in a later test that runs with a
       backend whose get_container_type() returns None).
-    - climt's atmospheric-profile snapshot stack and configurable
-      radiation band counts (set by Cork* schemes at init,
-      which otherwise cause shape mismatches in later RRTMG tests).
+    - climt's atmospheric-profile snapshot stack, condensible,
+      composition, and orbit state, and configurable radiation band
+      counts (set by Cork* schemes at init, which otherwise cause
+      shape mismatches in later RRTMG tests).
     """
     saved_backend = sympl.get_backend()
     yield
     sympl.set_backend(saved_backend)
     sympl.reset_constants()
     # Re-set climt's custom constants that reset_constants() clears
-    sympl.set_constant("top_of_model_pressure", 20.0, "Pa")
-    sympl.set_constant("von_karman_constant", 0.4, "dimensionless")
-    sympl.set_constant("heat_capacity_of_sea_water", 3985.0, "J/kg/degK")
-
-    try:
-        from climt._core.condensibles import _H2O_DEFAULTS
-        for _name, (_val, _units) in _H2O_DEFAULTS.items():
-            sympl.set_constant(_name, _val, _units)
-    except ImportError:
-        pass
+    from climt._core.constants import register_climt_constants
+    register_climt_constants()   # reset_constants() also points the condensible back at water
 
     # Reset climt-side global state that survives sympl.reset_constants().
     from climt._core import initialization as _init
@@ -65,3 +58,9 @@ def reset_sympl_backend():
     _ap._snapshot_stack.clear()
     _ap._active_profile["name"] = None
     _ap._active_profile["path"] = None
+    _ap._condensible_stack.clear()
+    _ap._active_condensible.update(species="water", svp_formula=0)
+    _ap._composition_stack.clear()
+    _ap._active_composition.clear()
+    _ap._orbit_stack.clear()
+    _ap._active_orbit.update(defined=True, synchronous=False)

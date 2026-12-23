@@ -8,7 +8,6 @@ from sympl import (
     combine_component_properties,
     get_backend,
     get_constant,
-    set_constant,
 )
 
 if sys.version_info < (3, 9):
@@ -499,7 +498,7 @@ def get_grid(
     n_ice_interface_levels=10,
     n_soil_interface_levels=4,
     p_surf_in_Pa=None,
-    p_toa_in_Pa=None,
+    p_toa_in_Pa=20.0,
     proportion_sigma_levels=0.1,
     proportion_isobaric_levels=0.25,
     x_name="lon",
@@ -522,6 +521,10 @@ def get_grid(
             vertical grid.
         p_surf_in_Pa : float, optional
             Surface pressure in Pa.
+        p_toa_in_Pa : float, optional
+            Pressure of the model top in Pa (default 20). It is part of the
+            grid: the top interface's a coordinate, where b is zero.
+            Components read it from there (``top_of_model_pressure``).
         x_name : str, optional
             Name of latitudinal dimension
         y_name : str, optional
@@ -535,11 +538,6 @@ def get_grid(
     """
     if p_surf_in_Pa is None:
         p_surf_in_Pa = get_constant("reference_air_pressure", "Pa")
-
-    if p_toa_in_Pa is None:
-        p_toa_in_Pa = get_constant("top_of_model_pressure", "Pa")
-    else:
-        set_constant("top_of_model_pressure", p_toa_in_Pa, "Pa")
 
     if nx is None:
         nx = 1
@@ -615,6 +613,30 @@ def get_grid(
     return return_state
 
 
+def top_of_model_pressure(a_coord, b_coord):
+    """The model top's pressure, read from the vertical grid.
+
+    The top interface (the last one: climt's levels run upward) has
+    ``b = 0``, so its pressure is its ``a`` coordinate, whatever the
+    surface pressure. That is the value ``get_grid(p_toa_in_Pa=...)``
+    built the grid with.
+
+    Args:
+        a_coord, b_coord: the hybrid sigma-pressure coordinates on
+            interface levels, interface levels first.
+    """
+    a_top = np.asarray(a_coord)[-1]
+    b_top = np.asarray(b_coord)[-1]
+    if np.any(b_top != 0):
+        raise ValueError(
+            "The top interface's b coordinate is {}, not 0: the grid has no "
+            "fixed model-top pressure".format(b_top))
+    a_top = np.unique(a_top)
+    if a_top.size != 1:
+        raise ValueError("The model top's pressure varies across columns: {}".format(a_top))
+    return float(a_top[0])
+
+
 class HybridSigmaPressureDiagnosticComponent(DiagnosticComponent):
     input_properties = {
         "atmosphere_hybrid_sigma_pressure_a_coordinate_on_interface_levels": {
@@ -645,7 +667,7 @@ class HybridSigmaPressureDiagnosticComponent(DiagnosticComponent):
     }
 
     def array_call(self, state):
-        model_top_pressure = get_constant("top_of_model_pressure", "Pa")
+        model_top_pressure = top_of_model_pressure(state["a_coord"], state["b_coord"])
         p_interface = state["a_coord"] + state["b_coord"] * (
             state["surface_air_pressure"][None, :] - model_top_pressure
         )
@@ -897,7 +919,7 @@ default_values = {
         "units": "kg m^-2 s^-1",
         "domain": "atmosphere_horizontal",
     },
-    "zenith_angle": {
+    "solar_zenith_angle": {
         "value": 0.0,
         "units": "radians",
         "domain": "atmosphere_horizontal",
@@ -923,6 +945,11 @@ default_values = {
         "domain": "atmosphere_interface",
     },
     "surface_specific_humidity": {"value": 0.0, "units": "kg/kg", "domain": "surface"},
+    "surface_evaporation_efficiency": {
+        "value": 1.0,
+        "units": "dimensionless",
+        "domain": "surface",
+    },
     "surface_temperature": {"value": 300.0, "units": "degK", "domain": "surface"},
     "soil_surface_temperature": {"value": 300.0, "units": "degK", "domain": "surface"},
     "surface_geopotential": {"value": 0.0, "units": "m^2 s^-2", "domain": "surface"},
@@ -933,7 +960,7 @@ default_values = {
     },
     "depth_of_slab_surface": {"value": 50.0, "units": "m", "domain": "surface"},
     "surface_material_density": {
-        "value": 1000.0,
+        "constant": "density_of_sea_water",    # the slab's density; vary it for other slabs
         "units": "kg m^-3",
         "domain": "surface",
     },
@@ -958,17 +985,17 @@ default_values = {
         "domain": "surface",
     },
     "surface_roughness_length": {
-        "value": 0.0002,
-        "units": "dimensionless",
+        "value": 3.21e-5,
+        "units": "m",
         "domain": "surface",
     },
     "surface_drag_coefficient_for_heat_in_air": {
-        "value": 0.0012,
+        "value": 0.0011,
         "units": "dimensionless",
         "domain": "surface",
     },
     "surface_drag_coefficient_for_momentum_in_air": {
-        "value": 0.0012,
+        "value": 0.0011,
         "units": "dimensionless",
         "domain": "surface",
     },
@@ -988,6 +1015,41 @@ default_values = {
         "units": "W m^-2",
         "domain": "surface",
     },
+    "surface_upward_sensible_heat_flux_derivative": {
+        "value": 0.0,
+        "units": "W m^-2 K^-1",
+        "domain": "surface",
+    },
+    "surface_upward_latent_heat_flux_derivative": {
+        "value": 0.0,
+        "units": "W m^-2 K^-1",
+        "domain": "surface",
+    },
+    "surface_upward_sensible_heat_flux_correction": {
+        "value": 0.0,
+        "units": "W m^-2",
+        "domain": "surface",
+    },
+    "surface_upward_latent_heat_flux_correction": {
+        "value": 0.0,
+        "units": "W m^-2",
+        "domain": "surface",
+    },
+    "air_response_resistance_to_surface_flux": {
+        "value": 0.0,
+        "units": "m^2 s kg^-1",
+        "domain": "surface",
+    },
+    "air_temperature_response_to_surface_flux": {
+        "value": 0.0,
+        "units": "K",
+        "domain": "surface",
+    },
+    "specific_humidity_response_to_surface_flux": {
+        "value": 0.0,
+        "units": "kg kg^-1",
+        "domain": "surface",
+    },
     "surface_downward_eastward_stress": {
         "value": 0.0,
         "units": "N m^-2",
@@ -996,6 +1058,11 @@ default_values = {
     "surface_downward_northward_stress": {
         "value": 0.0,
         "units": "N m^-2",
+        "domain": "surface",
+    },
+    "surface_net_downward_heat_flux": {
+        "value": 0.0,
+        "units": "W m^-2",
         "domain": "surface",
     },
     "soil_type": {
@@ -1027,11 +1094,6 @@ default_values = {
         "value": 285.0, "units": "degK", "domain": "land_horizontal"},
     "runoff_rate": {
         "value": 0.0, "units": "m s^-1", "domain": "land_horizontal"},
-    "sea_water_density": {
-        "value": 1.029e3,
-        "units": "kg m^-3",
-        "domain": "ocean_horizontal",
-    },
     "sea_surface_temperature": {
         "value": 300.0,
         "units": "degK",
@@ -1045,6 +1107,11 @@ default_values = {
     "ocean_heat_transport_convergence": {
         "value": 0.0,
         "units": "W m^-2",
+        "domain": "ocean_horizontal",
+    },
+    "deep_ocean_temperature": {
+        "value": 290.0,
+        "units": "degK",
         "domain": "ocean_horizontal",
     },
     "snow_and_ice_temperature": {
@@ -1106,28 +1173,48 @@ def aggregate_input_properties(component_list):
     return combine_component_properties(component_list, "input_properties")
 
 
+def _default_value(entry):
+    """The value of a ``default_values`` entry: its ``"value"``, or, for an entry
+    with ``"constant"``, that constant of the registry in the entry's units (read
+    now, so ``set_constant`` before ``get_default_state`` changes it)."""
+    if "constant" in entry:
+        return get_constant(entry["constant"], entry["units"])
+    return entry["value"]
+
+
 def get_init_diagnostic(name, grid_state):
     """
     Takes in a quantity name. Returns a DiagnosticComponent object which calculates that
     quantity from a grid state.
     """
+    from .atmospheric_properties import active_composition
+
+    composition = active_composition()
+
     # First, check if the quantity is in the default_values dict, and return
     # a constructed ConstantDefaultValue DiagnosticComponent if it is.
     if name in default_values:
+        val = composition[name] if name in composition else _default_value(default_values[name])
         return ConstantDefaultValue(
             name,
-            default_values[name]["value"],
+            val,
             default_values[name]["units"],
             dtype=default_values[name].get("dtype", None),
             domain=default_values[name]["domain"],
         )
     elif name[-20:] == "_on_interface_levels" and name[:-20] in default_values:
+        base = name[:-20]
+        val = composition[base] if base in composition else _default_value(default_values[base])
         return ConstantDefaultValue(
             name,
-            default_values[name[:-20]]["value"],
-            default_values[name[:-20]]["units"],
-            dtype=default_values[name[:-20]].get("dtype", None),
-            domain=default_values[name[:-20]]["domain"] + "_interface",
+            val,
+            default_values[base]["units"],
+            dtype=default_values[base].get("dtype", None),
+            domain=default_values[base]["domain"] + "_interface",
+        )
+    elif name in composition:
+        return ConstantDefaultValue(
+            name, composition[name], "dimensionless", domain="atmosphere"
         )
     # If it isn't, check if there is a diagnostic defined in some library of DiagnosticComponent
     # classes (probably a list stored here) that can calculate the quantity,
@@ -1136,6 +1223,13 @@ def get_init_diagnostic(name, grid_state):
         for diag in init_diagnostics:
             if name in diag.diagnostic_properties:
                 return diag
+        # SOCRATES's optional trace gases (trace_gases=("so2", ...)) start at
+        # zero, the same as not requesting them; the caller sets the amount.
+        from .._components.socrates._gases import GASES
+        if any(name == gas.state_name and not gas.state_gas for gas in GASES.values()):
+            return ConstantDefaultValue(
+                name, composition.get(name, 0.0), "dimensionless", domain="atmosphere"
+            )
     # If it still isn't, raise an exception because we can't calculate it.
     raise NotImplementedError(
         "No initialization method for quantity name {}".format(name)

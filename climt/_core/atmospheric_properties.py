@@ -5,10 +5,10 @@ for gravitational acceleration, molar masses, heat capacities, etc.
 Supports snapshot/restore so users can switch between planets in a
 single session.
 """
+import math
 import os
 
-from sympl import get_constant, set_constant
-from sympl._core import constants as sympl_constants
+from sympl import DataArray, get_constant, set_condensible_name, set_constant
 
 from .exceptions import ConstantNotFoundError
 
@@ -28,9 +28,22 @@ _BUILTIN_DIR = os.path.join(
 # {constant_name: (value, units)} captured before a profile was loaded.
 _snapshot_stack = []
 _condensible_stack = []  # parallel to _snapshot_stack; tracks species before each load
+_composition_stack = []  # parallel to _snapshot_stack; tracks [composition] before each load
+_orbit_stack = []  # parallel to _snapshot_stack; tracks [orbit] state before each load
 
 _active_profile = {"name": None, "path": None}
-_active_condensible = {"species": "h2o"}
+_active_condensible = {"species": "water", "svp_formula": 0}
+_active_composition = {}
+_active_orbit = {"defined": True, "synchronous": False}
+
+_ORBIT_CONSTANTS = (
+    "orbital_period",
+    "obliquity",
+    "eccentricity",
+    "longitude_of_perihelion",
+    "solar_longitude_at_epoch",
+    "subsolar_longitude_at_epoch",
+)
 
 
 def _resolve_profile_path(name_or_path):
@@ -49,12 +62,120 @@ def _resolve_profile_path(name_or_path):
 def _parse_toml_from_dict(data):
     """Extract sympl constants from a parsed TOML dict."""
     constants = {}
-    for section in data.values():
+    for section_name, section in data.items():
+        if section_name == "composition":
+            continue
         if isinstance(section, dict):
             for key, val in section.items():
                 if isinstance(val, dict) and "value" in val and "units" in val:
                     constants[key] = (val["value"], val["units"])
     return constants
+
+
+def _known_composition_keys():
+    """Every registered gas quantity name accepted in a profile's [composition]."""
+    from .initialization import default_values, init_diagnostics
+    from .._components.socrates._gases import GASES
+
+    keys = {k for k in default_values if k.startswith("mole_fraction_of_")}
+    for diag in init_diagnostics:
+        for k in diag.diagnostic_properties:
+            if k.startswith("mole_fraction_of_"):
+                keys.add(k)
+    for gas in GASES.values():
+        if gas.state_name.startswith("mole_fraction_of_"):
+            keys.add(gas.state_name)
+    return keys
+
+
+def _parse_composition(raw, path):
+    """Validate and extract plain dry-air mole fractions from [composition]."""
+    section = raw.get("composition")
+    if section is None:
+        return {}
+    if not isinstance(section, dict):
+        raise ValueError(f"{path}: [composition] must be a table of gas mole fractions")
+    known = _known_composition_keys()
+    composition = {}
+    for key, val in section.items():
+        if key not in known:
+            raise ValueError(
+                f"{path}: unknown [composition] key {key!r}; must be a registered "
+                "gas quantity (a mole_fraction_of_*_in_air entry in climt's "
+                "default_values or SOCRATES's trace gases)."
+            )
+        if isinstance(val, bool) or not isinstance(val, (int, float)):
+            raise ValueError(
+                f"{path}: [composition] {key!r} must be a plain number "
+                f"(dry-air mole fraction, not a {{value, units}} table), got {val!r}"
+            )
+        composition[key] = float(val)
+    return composition
+
+
+def _check_seconds_per_day(raw):
+    """Refuse seconds_per_day in any section of a profile."""
+    for key, val in raw.items():
+        if key == "seconds_per_day" or (
+            isinstance(val, dict) and "seconds_per_day" in val
+        ):
+            raise ValueError(
+                "seconds_per_day is a unit conversion (86400 s), "
+                "not a planet's day; use climt.planet_day()"
+            )
+
+
+def _parse_orbit(raw, constants, path):
+    """Validate [orbit] and return (defined, synchronous, sync_omega)."""
+    if "orbit" not in raw:
+        return False, False, None
+    section = raw["orbit"]
+    if not isinstance(section, dict):
+        raise ValueError(f"{path}: [orbit] must be a table of orbital constants")
+    synchronous = section.get("synchronous_rotation", False)
+    if not isinstance(synchronous, bool):
+        raise ValueError(
+            f"{path}: [orbit] synchronous_rotation must be a boolean, "
+            f"got {synchronous!r}"
+        )
+    missing = [name for name in _ORBIT_CONSTANTS if name not in section]
+    if missing:
+        raise ValueError(
+            f"{path}: [orbit] is missing required constant(s): {', '.join(missing)}"
+        )
+    if synchronous and "planetary_rotation_rate" in constants:
+        raise ValueError(
+            f"{path}: synchronous_rotation = true derives "
+            "planetary_rotation_rate from orbital_period; "
+            "do not also state planetary_rotation_rate"
+        )
+    period, period_units = constants["orbital_period"]
+    if (
+        isinstance(period, bool)
+        or not isinstance(period, (int, float))
+        or not math.isfinite(period)
+        or period <= 0.0
+    ):
+        raise ValueError(
+            f"{path}: [orbit] orbital_period must be a finite positive number, "
+            f"got {period!r}"
+        )
+    try:
+        period_s = float(
+            DataArray(period, attrs={"units": period_units}).to_units("s").values.item()
+        )
+    except Exception as exc:
+        raise ValueError(
+            f"{path}: [orbit] orbital_period units {period_units!r} cannot be "
+            f"converted to 's': {exc}"
+        ) from exc
+    if not math.isfinite(period_s) or period_s <= 0.0:
+        raise ValueError(
+            f"{path}: [orbit] orbital_period must convert to a finite positive "
+            f"number of seconds, got {period_s!r}"
+        )
+    sync_omega = 2.0 * math.pi / period_s if synchronous else None
+    return True, synchronous, sync_omega
 
 
 def _parse_toml(path):
@@ -89,19 +210,45 @@ def load_atmospheric_properties(name_or_path):
     path = _resolve_profile_path(name_or_path)
     with open(path, "rb") as f:
         raw = tomllib.load(f)
-    constants = _parse_toml_from_dict(raw)
+    from .condensibles import check_legacy_names, derive_condensible_constants
 
-    # Snapshot current state before overwriting
-    _snapshot_stack.append(_snapshot_constants(constants))
-    _condensible_stack.append(_active_condensible["species"])
+    check_legacy_names(raw, path)
+    _check_seconds_per_day(raw)
+    composition = _parse_composition(raw, path)
+    constants = _parse_toml_from_dict(raw)
+    orbit_defined, synchronous, sync_omega = _parse_orbit(raw, constants, path)
+    # Named as sympl names it; a profile that names none has water.
+    species = raw.get("condensible", {}).get("species", "water")
+
+    # Quantities the profile leaves out but its measured values determine
+    # (gas constant from molar mass, reference temperatures...).
+    derived, svp_formula = derive_condensible_constants(raw, constants, species)
+    constants.update(derived)
+
+    # Snapshot current state before overwriting (include Ω when derived from orbit).
+    snap_keys = dict(constants)
+    if synchronous:
+        snap_keys["planetary_rotation_rate"] = (None, "s^-1")
+    _snapshot_stack.append(_snapshot_constants(snap_keys))
+    _condensible_stack.append(dict(_active_condensible))
+    _composition_stack.append(dict(_active_composition))
+    _orbit_stack.append(dict(_active_orbit))
 
     _active_profile["name"] = os.path.splitext(os.path.basename(path))[0]
     _active_profile["path"] = path
-    _active_condensible["species"] = raw.get("condensible", {}).get("species", "h2o")
+    _active_condensible["species"] = species
+    _active_condensible["svp_formula"] = svp_formula
+    _active_composition.clear()
+    _active_composition.update(composition)
+    _active_orbit["defined"] = orbit_defined
+    _active_orbit["synchronous"] = synchronous
 
-    # Apply new constants
+    # Apply new constants, derive synchronous Ω, then point sympl's *_phase aliases at the species.
     for key, (value, units) in constants.items():
         set_constant(key, value, units)
+    if sync_omega is not None:
+        set_constant("planetary_rotation_rate", sync_omega, "s^-1")
+    set_condensible_name(species)
 
 
 def reset_atmospheric_properties():
@@ -120,16 +267,38 @@ def reset_atmospheric_properties():
         if val is not None:
             value, units = val
             set_constant(key, value, units)
-        else:       # the profile added it; sympl has no public way to remove a constant
-            sympl_constants.constants.pop(sympl_constants.get_alias(key), None)
     _active_profile["name"] = None
     _active_profile["path"] = None
-    _active_condensible["species"] = _condensible_stack.pop()
+    _active_condensible.update(_condensible_stack.pop())
+    _active_composition.clear()
+    _active_composition.update(_composition_stack.pop())
+    _active_orbit.update(_orbit_stack.pop())
+    set_condensible_name(_active_condensible["species"])
+
+
+def active_orbit_defined() -> bool:
+    """Return True when an orbit is defined (Earth default or active [orbit])."""
+    return _active_orbit["defined"]
+
+
+def active_rotation_is_synchronous() -> bool:
+    """Return True when the active profile sets synchronous_rotation = true."""
+    return _active_orbit["synchronous"]
+
+
+def active_composition() -> dict[str, float]:
+    """Return the active profile's [composition] gas mole fractions (empty if none)."""
+    return dict(_active_composition)
 
 
 def get_active_condensible() -> str:
-    """Return the species string of the currently loaded condensible (e.g. 'ch4')."""
+    """The active condensible, named as sympl names it (e.g. 'methane')."""
     return _active_condensible["species"]
+
+
+def get_active_svp_formula() -> int:
+    """Return the saturation vapour pressure formula id of the loaded condensible."""
+    return _active_condensible["svp_formula"]
 
 
 def get_constant_checked(name, units):

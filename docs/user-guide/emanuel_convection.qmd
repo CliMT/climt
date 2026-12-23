@@ -74,7 +74,10 @@ effective surface wind speed.
   ------------------------
 
 The implementation in `climt` (both the Fortran-wrapped and the pure
-Python versions) follows these logical steps:
+Python versions) follows these logical steps. Both `EmanuelConvection` and
+`EmanuelConvectionPython` take `minimum_convecting_layer` (default 1), the
+lowest layer, counted from 1 at the bottom, from which a convecting parcel may
+originate:
 
 1.  **Thermodynamics**: Calculate profiles of Enthalpy ($h$), Moist
     Static Energy ($h_m$), and Virtual Temperature ($T_v$).

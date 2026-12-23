@@ -27,7 +27,7 @@ def test_default_state_runs_lw_and_sw():
     lw = SocratesLongwave()
     sw = SocratesShortwave()
     state = get_default_state([lw, sw])
-    state["zenith_angle"].values[:] = np.pi / 4
+    state["solar_zenith_angle"].values[:] = np.pi / 4
 
     t_lw, d_lw = lw(state)
     t_sw, d_sw = sw(state)
@@ -73,7 +73,7 @@ def test_mixed_rrtmg_socrates_state_is_rejected():
     assert "SocratesLongwave" in str(excinfo.value)
 
     state = get_default_state([lw_s, sw_s])
-    state["zenith_angle"].values[:] = np.pi / 4
+    state["solar_zenith_angle"].values[:] = np.pi / 4
 
     t_lw, d_lw = lw_s(state)
     t_sw, d_sw = sw_s(state)
@@ -100,7 +100,7 @@ def test_clear_only_ignores_clouds():
             assert key not in comp.input_properties
 
     state_clear_default = get_default_state([lw_clr, sw_clr])
-    state_clear_default["zenith_angle"].values[:] = np.pi / 4
+    state_clear_default["solar_zenith_angle"].values[:] = np.pi / 4
     for key in cloud_keys:
         assert key not in state_clear_default
 
@@ -108,10 +108,10 @@ def test_clear_only_ignores_clouds():
     sw_cld = SocratesShortwave(cloud_overlap_method="maximum_random")
 
     state_zero = get_default_state([lw_cld, sw_cld])
-    state_zero["zenith_angle"].values[:] = np.pi / 4
+    state_zero["solar_zenith_angle"].values[:] = np.pi / 4
 
     state_cloudy = get_default_state([lw_cld, sw_cld])
-    state_cloudy["zenith_angle"].values[:] = np.pi / 4
+    state_cloudy["solar_zenith_angle"].values[:] = np.pi / 4
     state_cloudy["cloud_area_fraction_in_atmosphere_layer"].values[5:10] = 0.8
     state_cloudy["mass_content_of_cloud_liquid_water_in_atmosphere_layer"].values[
         5:10
@@ -202,7 +202,7 @@ def test_mcica_seed_reproducible():
     sw_b = SocratesShortwave(mcica=True, seed=202)
 
     state = get_default_state([lw_a, sw_a])
-    state["zenith_angle"].values[:] = np.pi / 4
+    state["solar_zenith_angle"].values[:] = np.pi / 4
     state["cloud_area_fraction_in_atmosphere_layer"].values[5:10] = 0.5
     state["mass_content_of_cloud_liquid_water_in_atmosphere_layer"].values[5:10] = 0.1
 
@@ -243,7 +243,7 @@ def test_heating_rate_units_k_per_s():
     lw = SocratesLongwave()
     sw = SocratesShortwave()
     state = get_default_state([lw, sw])
-    state["zenith_angle"].values[:] = np.pi / 4
+    state["solar_zenith_angle"].values[:] = np.pi / 4
 
     t_lw, d_lw = lw(state)
     t_sw, d_sw = sw(state)
@@ -270,7 +270,7 @@ def test_build_column_model_accepts_socrates():
     sw = SocratesShortwave(band_fluxes=False)
     grid = get_grid(nx=2, ny=1, nz=10)
     state = get_default_state([lw, sw], grid_state=grid)
-    state["zenith_angle"].values[:] = np.pi / 4
+    state["solar_zenith_angle"].values[:] = np.pi / 4
 
     dt = timedelta(minutes=5)
     model = build_column_model(
@@ -297,7 +297,7 @@ def test_build_column_model_accepts_socrates():
     # Grouped stellar_irradiance via Scenarios must also work without freeing
     # the shared spectrum handle on shallow copies.
     col_state = get_default_state([lw, sw], grid_state=get_grid(nx=1, ny=1, nz=10))
-    col_state["zenith_angle"].values[:] = np.pi / 4
+    col_state["solar_zenith_angle"].values[:] = np.pi / 4
     scenarios = Scenarios(
         2, parameters={(sw, "stellar_irradiance"): np.array([1360.0, 680.0])}
     )
@@ -357,7 +357,7 @@ def test_band_fluxes_sum_to_broadband():
     assert sw.num_shortwave_bands == 6
 
     state = get_default_state([lw, sw])
-    state["zenith_angle"].values[:] = np.pi / 4
+    state["solar_zenith_angle"].values[:] = np.pi / 4
 
     _, d_lw = lw(state)
     up_lw_b = d_lw["upwelling_longwave_flux_in_air_per_band"]
@@ -436,7 +436,7 @@ def test_trace_gases_and_nighttime_and_validation():
     # Nighttime shortwave produces zero fluxes.
     sw = SocratesShortwave()
     sw_state = get_default_state([sw])
-    sw_state["zenith_angle"].values[:] = np.pi / 2 + 0.1
+    sw_state["solar_zenith_angle"].values[:] = np.pi / 2 + 0.1
     t_night, d_night = sw(sw_state)
     np.testing.assert_array_equal(
         d_night["downwelling_shortwave_flux_in_air"].values, 0.0
@@ -478,14 +478,14 @@ def test_mcica_requires_mcica_file_and_vis_nir_albedos(tmp_path):
 
     sw = SocratesShortwave()
     s_low = get_default_state([sw])
-    s_low["zenith_angle"].values[:] = np.pi / 4
+    s_low["solar_zenith_angle"].values[:] = np.pi / 4
     s_low["surface_albedo_for_direct_shortwave"].values[:] = 0.05
     s_low["surface_albedo_for_diffuse_shortwave"].values[:] = 0.05
     s_low["surface_albedo_for_direct_near_infrared"].values[:] = 0.05
     s_low["surface_albedo_for_diffuse_near_infrared"].values[:] = 0.05
 
     s_vis = get_default_state([sw])
-    s_vis["zenith_angle"].values[:] = np.pi / 4
+    s_vis["solar_zenith_angle"].values[:] = np.pi / 4
     s_vis["surface_albedo_for_direct_shortwave"].values[:] = 0.8
     s_vis["surface_albedo_for_diffuse_shortwave"].values[:] = 0.8
     s_vis["surface_albedo_for_direct_near_infrared"].values[:] = 0.05
@@ -514,7 +514,7 @@ def test_shallow_copy_and_scenarios_preserve_handle():
     lw = SocratesLongwave(band_fluxes=False)
     sw = SocratesShortwave(band_fluxes=False)
     state = get_default_state([lw, sw])
-    state["zenith_angle"].values[:] = np.pi / 4
+    state["solar_zenith_angle"].values[:] = np.pi / 4
 
     t_lw0, d_lw0 = lw(state)
     t_sw0, d_sw0 = sw(state)
@@ -544,7 +544,7 @@ def test_shallow_copy_and_scenarios_preserve_handle():
     )
 
     col_state = get_default_state([lw, sw], grid_state=get_grid(nx=1, ny=1, nz=10))
-    col_state["zenith_angle"].values[:] = np.pi / 4
+    col_state["solar_zenith_angle"].values[:] = np.pi / 4
     scenarios = Scenarios(
         2, parameters={(sw, "stellar_irradiance"): np.array([1360.0, 680.0])}
     )
@@ -601,7 +601,7 @@ def test_cloud_overlap_exponential_random_and_random():
     )
 
     state = get_default_state([lw_rand, sw_rand])
-    state["zenith_angle"].values[:] = np.pi / 4
+    state["solar_zenith_angle"].values[:] = np.pi / 4
     state["cloud_area_fraction_in_atmosphere_layer"].values[5:10] = 0.6
     state["cloud_area_fraction_in_atmosphere_layer"].values[14:18] = 0.4
     state["mass_content_of_cloud_liquid_water_in_atmosphere_layer"].values[5:10] = 0.15
@@ -624,3 +624,43 @@ def test_seed_int32_min_rejected():
     with pytest.raises(OverflowError, match="seed"):
         SocratesLongwave(mcica=True, seed=-(2**31))
     SocratesLongwave(mcica=True, seed=-(2**31) + 1)
+
+
+def test_default_state_creates_requested_trace_gases_at_zero():
+    """A trace gas named in trace_gases is an input; get_default_state creates it at
+    zero (the same as not requesting it), so a component inside a dycore can be
+    initialised and the caller then sets the amount."""
+    lw = SocratesLongwave(trace_gases=("so2",))
+    state = get_default_state([lw])
+    so2 = state["mole_fraction_of_so2_in_air"]
+    assert so2.dims == state["air_temperature"].dims
+    assert so2.attrs["units"] == "dimensionless"
+    assert np.all(so2.values == 0.0)
+
+
+def test_requested_trace_gas_takes_the_profile_value():
+    import os
+
+    titan_dir = os.environ.get(
+        "TITAN_SOCRATES_DIR",
+        os.path.expanduser("~/github/other_libs/socrates_2511/examples/titan"),
+    )
+    lw_path = os.path.join(titan_dir, "sp_lw_10_dsa_titan")
+    if not os.path.isfile(lw_path):
+        pytest.skip(f"Titan SOCRATES spectral file not found at {lw_path}")
+
+    climt.load_atmospheric_properties("titan")
+    try:
+        state = get_default_state(
+            [
+                SocratesLongwave(
+                    spectral_file=lw_path,
+                    trace_gases=("h2",),
+                    cloud_overlap_method="clear_only",
+                )
+            ]
+        )
+        assert np.all(state["mole_fraction_of_hydrogen_in_air"].values == 1.0e-3)
+        assert np.all(state["mole_fraction_of_nitrogen_in_air"].values == 0.999)
+    finally:
+        climt.reset_atmospheric_properties()

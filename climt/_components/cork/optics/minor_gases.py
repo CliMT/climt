@@ -1,9 +1,12 @@
-"""Minor gases of a CORK longwave table (O3, CH4, N2O), at runtime amounts.
+"""Minor gases of a CORK table, at runtime amounts.
+
+The longwave tables store O3, CH4 and N2O this way, the shortwave ones CO2,
+O3, O2 and CH4.
 
 A table may store, apart from its main k (the air and, with their VMR axes, H2O
 and CO2), the k-distribution of each minor gas on its own, without H2O or CO2
-axes. The main k may have no axis either, and may be zero: on Titan CH4 varies
-in nitrogen, without water.
+axes. The main k of a longwave table may have no axis either, and may be zero:
+on Titan CH4 varies in nitrogen, without water.
 
     minor_k_coefficients   (nminor, nband, ngpt, nT, nP)  m^2 per kg of the gas,
                            each gas's own sorted k read at the table's g nodes
@@ -35,9 +38,7 @@ only operations both have, so the NumPy and JAX paths share them.
 """
 import numpy as np
 
-from climt._core.constants import dry_air_molar_mass
-
-from ..common import HAS_NUMBA, MOLAR_MASS, njit, prange
+from ..common import HAS_NUMBA, molar_mass_ratio, njit, prange
 
 if HAS_NUMBA:
     from numba import config as _numba_config
@@ -45,7 +46,9 @@ if HAS_NUMBA:
 # Table gas name -> state quantity (mole fraction in air). The one list of the
 # gases a table may store apart: the table builder reads it here.
 MINOR_GAS_STATE_NAME = {
+    "CO2": "mole_fraction_of_carbon_dioxide_in_air",
     "O3": "mole_fraction_of_ozone_in_air",
+    "O2": "mole_fraction_of_oxygen_in_air",
     "CH4": "mole_fraction_of_methane_in_air",
     "N2O": "mole_fraction_of_nitrous_oxide_in_air",
 }
@@ -70,12 +73,19 @@ def minor_gas_names(table):
 def mass_ratio(gas):
     """M_gas / M_dry_air on the present planet: mole fraction -> mass mixing ratio.
 
-    ``dry_air_molar_mass`` is read here, so call this at each step, as gravity
-    is read. Where the gas is itself much of the air (CH4 on Titan), the dry air
-    of the planet's profile stands for a mixture with a fixed amount of it: at
-    another amount the mass is off by the ratio of the mean molar masses (1.6 %
-    at 1.4 % CH4, with a profile for 5 %)."""
-    return MOLAR_MASS[gas.lower()] / dry_air_molar_mass()
+    The registry is read here, so call this at each step, as gravity is read.
+    Where the gas is itself much of the air (CH4 on Titan), the dry air of the
+    planet's profile stands for a mixture with a fixed amount of it: at another
+    amount the mass is off by the ratio of the mean molar masses (1.6 % at 1.4 %
+    CH4, with a profile for 5 %)."""
+    return molar_mass_ratio(gas.lower())
+
+
+def mass_mixing_ratios(xp, state, gases, nlev):
+    """(nminor, nlev, ncol) kg per kg of air, from the mole fractions a CORK
+    component reads as ``minor_<gas>``."""
+    return xp.stack([xp.asarray(state[f"minor_{gas}"]).reshape(nlev, -1) * mass_ratio(gas)
+                     for gas in gases])
 
 
 def band_mask(table):
@@ -84,6 +94,22 @@ def band_mask(table):
     if "minor_gas_band_mask" in table:
         return np.asarray(table["minor_gas_band_mask"]).astype(bool)
     return k.reshape(k.shape[0], k.shape[1], -1).max(axis=-1) > 0.0
+
+
+def table_arrays(xp, table):
+    """``minor_gas_tau``'s ``table_arrays`` for a loaded table, or None if it
+    has no minor gases. k and its grids are ``xp`` arrays; the weights and
+    band mask are NumPy: they are static."""
+    names = minor_gas_names(table)
+    if not names:
+        return None
+    return dict(
+        minor_k=xp.asarray(table["minor_k_coefficients"], dtype=xp.float64),
+        T_grid=xp.asarray(table["temperature_grid"], dtype=xp.float64),
+        p_grid_log=xp.asarray(table["pressure_grid_log"], dtype=xp.float64),
+        weights=np.asarray(table["gpoint_weights"], dtype=np.float64),
+        mask=band_mask(table),
+    )
 
 
 def _bracket(xp, grid, v):
@@ -242,7 +268,7 @@ def stored_pairs(mask):
 def minor_gas_tau(xp, table_arrays, tau, T, log_p, mmr, dmass, log_tp):
     """The whole step: interpolate, scale by each gas's mass path, overlap.
 
-    table_arrays: dict with ``minor_k`` (nminor, nband, ngpt, nT, nP),
+    table_arrays: the function ``table_arrays``'s dict, with ``minor_k`` (nminor, nband, ngpt, nT, nP),
     ``T_grid``, ``p_grid_log`` (xp arrays), ``weights`` (nband, ngpt) and
     ``mask`` (nminor, nband) (NumPy).
     mmr (nminor, nlev, ncol) kg of each gas per kg of air (mole fraction times

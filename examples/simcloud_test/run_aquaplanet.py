@@ -165,7 +165,7 @@ def fresh_state(dycore, grid):
 
     latitudes = state['latitude'].values
     zenith_angle = np.radians(latitudes)
-    state['zenith_angle'].values[:] = zenith_angle
+    state['solar_zenith_angle'].values[:] = zenith_angle
 
     state['eastward_wind'].values[:] = np.random.randn(*state['eastward_wind'].shape)
     state['ocean_mixed_layer_thickness'].values[:] = 25.0

@@ -69,9 +69,10 @@ def test_wheel_metadata(built_wheel):
     assert len(fortran) == 1
     assert ">=2" in fortran[0] and "<3" in fortran[0]
     assert "sys_platform" in fortran[0] and "emscripten" in fortran[0] and "extra" not in fortran[0]
-    assert not [r for r in requires if r.lower().startswith("cython")]
+    # climt[dev] lists Cython on purpose; a plain install must not need it
+    assert not [r for r in requires if r.lower().startswith("cython") and "extra ==" not in r]
     assert [r for r in requires if r.startswith("numba") and 'extra == "numba"' in r.replace("'", '"')]
-    assert "Requires-Python: >=3.10" in metadata
+    assert "Requires-Python: >=3.11" in metadata
     assert "Provides-Extra: numba" in metadata
     assert "Programming Language :: Python :: 2" not in metadata
 
@@ -81,6 +82,7 @@ def test_wheel_keeps_every_data_file(built_wheel):
     for needle in (
         "climt/_data/ozone_profile.npy",
         "climt/_data/atmospheric_properties/earth.toml",
+        "climt/_data/cork/correlated_k/earth_lw.npz",
         "climt/_data/cork/correlated_k/earth_low_res_lw.nc",
         "climt/_data/cork/correlated_k/earth_low_res_lw.npz",
         "climt/_data/land_mask/earth_landmask_2deg.nc",
@@ -93,5 +95,7 @@ def test_wheel_keeps_every_data_file(built_wheel):
         "climt/_core/fortran.py",
     ):
         assert any(n.endswith(needle) for n in names), needle
+    # downloaded on first use (RELEASE_TABLES), not packaged
+    assert not [n for n in names if "earth_high_res_lw" in n]
     # offline build inputs and dev notes stay out of the wheel
     assert not [n for n in names if "climt/_data/" in n and n.endswith((".cia", ".md"))]

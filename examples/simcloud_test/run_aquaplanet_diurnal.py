@@ -36,7 +36,7 @@ class InstellationDiagnostic(TendencyComponent):
     longitude -- actual obliquity, orbital seasonal cycle, and Earth
     rotation for a real diurnal cycle) wrapped as a zero-tendency
     TendencyComponent, so it can sit directly in GFSDynamicalCore's
-    component list instead of a fixed zenith_angle set once at init.
+    component list instead of a fixed solar_zenith_angle set once at init.
     """
 
     input_properties = {}
@@ -51,7 +51,7 @@ class InstellationDiagnostic(TendencyComponent):
         super(InstellationDiagnostic, self).__init__()
 
     def array_call(self, state):
-        """Runs the wrapped Instellation and returns (empty tendencies, its zenith_angle diagnostic)."""
+        """Runs the wrapped Instellation and returns (empty tendencies, its solar_zenith_angle diagnostic)."""
         diagnostics = self._instellation.array_call(state)
         return {}, diagnostics
 
@@ -79,7 +79,7 @@ STORE_DTYPE = np.float32
 STORE_FIELDS = [
     'air_temperature', 'air_pressure', 'eastward_wind', 'northward_wind',
     'air_pressure_on_interface_levels', 'surface_air_pressure',
-    'specific_humidity', 'surface_temperature', 'zenith_angle',
+    'specific_humidity', 'surface_temperature', 'solar_zenith_angle',
     'air_temperature_tendency_from_convection',
     'convective_precipitation_rate', 'stratiform_precipitation_rate',
     'surface_upward_latent_heat_flux', 'surface_upward_sensible_heat_flux',

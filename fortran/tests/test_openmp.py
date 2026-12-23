@@ -220,6 +220,9 @@ def test_high_layer_count_parallel_no_stack_overflow(call):
     # fails this test instead of killing pytest.
     import subprocess
 
+    # Skip (or fail, if required) here: a skip raised inside the subprocess
+    # would only show up as a nonzero exit.
+    cffi_module(call)
     env = {k: v for k, v in os.environ.items() if k not in ("OMP_STACKSIZE", "GOMP_STACKSIZE")}
     env["PYTHONPATH"] = os.pathsep.join([HERE] + sys.path)
     result = subprocess.run([sys.executable, "-c", _DEEP_COLUMN_SCRIPT, call],

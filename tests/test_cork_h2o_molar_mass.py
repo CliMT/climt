@@ -14,9 +14,10 @@ from sympl import set_constant
 
 from climt import (CorkLongwaveRadiation, CorkShortwaveRadiation, get_default_state,
                    get_grid)
-from climt._components.cork.common import MOLAR_MASS
+from climt._core.constants import CLIMT_CONSTANTS
 
 NLEV, NCOL = 20, 2
+M_H2O = CLIMT_CONSTANTS["molar_mass_of_water_vapor"][0]
 FLUXES = {
     "lw": ("upwelling_longwave_flux_in_air", "downwelling_longwave_flux_in_air"),
     "sw": ("upwelling_shortwave_flux_in_air", "downwelling_shortwave_flux_in_air"),
@@ -29,8 +30,8 @@ def mars_air():
 
 
 def earth_humidity_of_the_same_mole_fraction(q, m_dry):
-    x = q / (q + (1.0 - q) * MOLAR_MASS["h2o"] / m_dry)
-    r = MOLAR_MASS["h2o"] / 28.97
+    x = q / (q + (1.0 - q) * M_H2O / m_dry)
+    r = M_H2O / 28.97
     return x * r / (1.0 - x + x * r)
 
 
@@ -43,7 +44,7 @@ def make(kind):
     q = np.logspace(-2, -6, NLEV)[:, None, None] * np.ones((1, 1, NCOL))
     state["specific_humidity"].values[:] = q
     if kind == "sw":
-        state["zenith_angle"].values[:] = 0.6
+        state["solar_zenith_angle"].values[:] = 0.6
     return comp, state
 
 
@@ -62,7 +63,7 @@ def jax_fluxes(kind, comp, state):
     return {name: np.asarray(diags[name]) for name in FLUXES[kind]}
 
 
-@pytest.mark.parametrize("kind, path", [("lw", "numpy"), ("lw", "jax"), ("sw", "numpy")])
+@pytest.mark.parametrize("kind, path", [("lw", "numpy"), ("lw", "jax"), ("sw", "numpy"), ("sw", "jax")])
 def test_the_h2o_mole_fraction_follows_the_planets_air(kind, path):
     run = jax_fluxes if path == "jax" else numpy_fluxes
     comp, state = make(kind)

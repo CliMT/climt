@@ -111,6 +111,14 @@ _STATE_GAS_NAMES: dict[int, str] = {
     37: "mole_fraction_of_argon_in_air",
 }
 
+# Gases SOCRATES reads only when requested (``trace_gases``) but that climt's
+# default state already holds under a name of its own. They keep that name:
+# one quantity, one state name. Every other trace gas is named
+# ``mole_fraction_of_<socrates_name>_in_air``.
+_TRACE_GAS_NAMES: dict[int, str] = {
+    23: "mole_fraction_of_hydrogen_in_air",
+}
+
 
 def _build_gas_table() -> dict[int, Gas]:
     table: dict[int, Gas] = {}
@@ -119,7 +127,8 @@ def _build_gas_table() -> dict[int, Gas]:
             state_name = _STATE_GAS_NAMES[socrates_id]
             state_gas = True
         else:
-            state_name = f"mole_fraction_of_{socrates_name}_in_air"
+            state_name = _TRACE_GAS_NAMES.get(
+                socrates_id, f"mole_fraction_of_{socrates_name}_in_air")
             state_gas = False
         table[socrates_id] = Gas(
             socrates_id=socrates_id,

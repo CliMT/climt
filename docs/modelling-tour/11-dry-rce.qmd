@@ -91,7 +91,7 @@ sympl.set_backend(climt.UnytBackend())
 components = [
     CorkLongwaveRadiation(optics="correlated_k", table="earth_low_res_lw"),
     SlabSurface(),
-    SimpleBoundaryLayer(surface_fluxes="bulk", roughness_length=1e-3),
+    SimpleBoundaryLayer(surface_fluxes="bulk"),
     DryConvectiveAdjustment(),
 ]
 tendency = [c for c in components if not hasattr(c, "output_properties")]
@@ -187,6 +187,7 @@ bottom, top = pairs[0], pairs[-1] + 1         # the convecting layer's levels
 theta_mixed = theta(state)[bottom]
 lapse = lapse_rate(state)
 p_between = np.sqrt(p_hPa[:-1] * p_hPa[1:])   # where each lapse rate lives
+P_TICKS = [1000, 500, 300, 200, 100, 50, 20, 10, 5, 2]   # hPa, on a log axis
 
 fig, (ax_T, ax_G) = plt.subplots(1, 2, figsize=(11, 5.6), sharey=True,
                                  gridspec_kw=dict(width_ratios=[3, 2]))
@@ -204,8 +205,10 @@ ax_T.plot(T, p_hPa, "o-", color="#1864ab", lw=2, ms=4,
           label="this page: radiative-convective")
 ax_T.plot([T_surface], [ps_hPa], "o", color="#1864ab")
 ax_T.set(xlabel="temperature (K)", ylabel="pressure (hPa)",
-         ylim=(ps_hPa + 15, 0), xlim=(95, 275),
+         yscale="log", ylim=(ps_hPa + 15, 2), xlim=(95, 275),
          title="Temperature (dots at the ground: the surface)")
+ax_T.set_yticks(P_TICKS, [f"{p:g}" for p in P_TICKS])   # both panels share it
+ax_T.minorticks_off()
 ax_T.legend(loc="upper right", fontsize=8)
 
 ax_G.plot(lapse, p_between, "o-", color="#1864ab", lw=2, ms=4)

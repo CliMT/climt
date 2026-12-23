@@ -23,6 +23,15 @@ def g_quadrature(ngpt, split=None):
             np.concatenate([g_s * wa, (1 - g_s) * wb]))
 
 
+def band_splits(split, nband):
+    """One ``g_quadrature`` split per band, from one for all or a list of them."""
+    if split is None or np.ndim(split[0]) == 0:
+        return [split] * nband
+    if len(split) != nband:
+        raise ValueError(f"{len(split)} g splits for {nband} bands")
+    return list(split)
+
+
 def k_at_nodes(k_sorted, g_nodes):
     """k(g) at ``g_nodes``, from absorption sorted ascending on the last axis.
 
@@ -37,7 +46,7 @@ def k_at_nodes(k_sorted, g_nodes):
     return np.array(rows).reshape(k_sorted.shape[:-1] + (len(g_nodes),))
 
 
-def kappa_to_k_coeffs(kappa, nu_grid, band_edges, ngpt, split=None):
+def kappa_to_k_coeffs(kappa, nu_grid, band_edges, ngpt, split=None, weight=None):
     """Convert line-by-line κ to per-band k-distribution coefficients.
 
     Args:
@@ -46,7 +55,10 @@ def kappa_to_k_coeffs(kappa, nu_grid, band_edges, ngpt, split=None):
         nu_grid: (nNu,) wavenumber grid (cm^-1), monotone increasing.
         band_edges: (nband+1,) band edges in cm^-1.
         ngpt: number of Gauss-Legendre nodes per band.
-        split: optional (g_s, n_low), see ``g_quadrature``.
+        split: optional (g_s, n_low), see ``g_quadrature``, or one per band.
+        weight: optional (nNu,), what the cumulative g counts at each
+            wavenumber (the stellar spectrum, for a shortwave table whose
+            g-points each hold the same sunlight). Default: wavenumbers.
 
     Returns:
         k_coeffs: (..., nband, ngpt) k-coefficients evaluated at GL nodes.
@@ -57,7 +69,7 @@ def kappa_to_k_coeffs(kappa, nu_grid, band_edges, ngpt, split=None):
     assert len(nu_grid) == nNu, "kappa and nu_grid disagree on length"
 
     nband = len(band_edges) - 1
-    g_nodes, g_weights = g_quadrature(ngpt, split)
+    quads = [g_quadrature(ngpt, s) for s in band_splits(split, nband)]
 
     k_coeffs = np.zeros(leading_shape + (nband, ngpt))
 
@@ -68,11 +80,16 @@ def kappa_to_k_coeffs(kappa, nu_grid, band_edges, ngpt, split=None):
         mask = (nu_grid >= lo) & (nu_grid < hi)
         if not mask.any():
             raise ValueError(f"No nu_grid points in band [{lo}, {hi})")
-        # Per column: sort kappa in the band (the grid is uniform in nu), then
-        # evaluate k(g) at the nodes.
+        g_nodes = quads[ib][0]
+        # Per column: sort kappa in the band, then evaluate k(g) at the nodes.
         for i in range(flat.shape[0]):
-            k_band = np.sort(flat[i, mask])
-            k_coeffs.reshape(-1, nband, ngpt)[i, ib, :] = k_at_nodes(k_band, g_nodes)
+            if weight is None:
+                at = k_at_nodes(np.sort(flat[i, mask]), g_nodes)
+            else:
+                order = np.argsort(flat[i, mask])
+                w = np.asarray(weight, dtype=np.float64)[mask][order]
+                at = np.interp(g_nodes, (np.cumsum(w) - 0.5 * w) / w.sum(), flat[i, mask][order])
+            k_coeffs.reshape(-1, nband, ngpt)[i, ib, :] = at
 
-    weights = np.broadcast_to(g_weights, (nband, ngpt)).copy()
+    weights = np.stack([w for _, w in quads])
     return k_coeffs, weights

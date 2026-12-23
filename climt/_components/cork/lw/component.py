@@ -1,11 +1,10 @@
 import numpy as np
 from sympl import TendencyComponent, get_constant
 
-from climt._core.constants import dry_air_molar_mass
 from climt._core.jax_support import is_jax_array, require_x64
 
 from ..common import (
-    MOLAR_MASS,
+    molar_mass_ratio,
     compute_column_amount,
     compute_heating_rate,
 )
@@ -19,9 +18,18 @@ from ..optics.parmentier import (
 from .kernels import DIFFUSIVITY_FACTOR, lw_transport, planck_sources_kernel
 
 
+# The k table of ``optics="correlated_k"`` when none is named.
+DEFAULT_TABLE = "earth_lw"
+
+
 class CorkLongwaveRadiation(TendencyComponent):
     """
     Longwave radiation of the CORK (correlated-k) scheme.
+
+    With ``optics="correlated_k"``, ``table`` names a shipped k table or a
+    path. The default, ``earth_lw``, is a small Earth table (14 bands x 3
+    g-points) with H2O, CO2, O3, CH4 and N2O at the state's amounts;
+    ``earth_high_res_lw`` (18 x 8) is the slower high-resolution one.
 
     A correlated-k table may store O3, CH4 and N2O apart from its main k, with or
     without H2O and CO2 axes. Their mole fractions are then inputs, and the state
@@ -63,7 +71,7 @@ class CorkLongwaveRadiation(TendencyComponent):
         elif optics == "correlated_k":
             from ..optics.correlated_k import load_k_table
 
-            self._table = load_k_table(table)
+            self._table = load_k_table(DEFAULT_TABLE if table is None else table)
             self._num_bands = self._table["k_coefficients"].shape[1]
             self._num_gpts = self._table["k_coefficients"].shape[2]
             self._gas_names = list(self._table["gas_names"])
@@ -90,13 +98,7 @@ class CorkLongwaveRadiation(TendencyComponent):
                     "minor gases (minor_k_coefficients) need a pre-mixed background "
                     "table, whose k is per kg of air")
             if self._minor_gases:
-                self._minor_np = dict(
-                    minor_k=np.asarray(self._table["minor_k_coefficients"], dtype=np.float64),
-                    T_grid=np.asarray(self._table["temperature_grid"], dtype=np.float64),
-                    p_grid_log=np.asarray(self._table["pressure_grid_log"], dtype=np.float64),
-                    weights=np.asarray(self._table["gpoint_weights"], dtype=np.float64),
-                    mask=minor_gases.band_mask(self._table),
-                )
+                self._minor_np = minor_gases.table_arrays(np, self._table)
 
         self._jax_table = None
 
@@ -293,30 +295,28 @@ class CorkLongwaveRadiation(TendencyComponent):
                 )
             if not (self._premixed_bg or self._fully_premixed):
                 raise NotImplementedError(
-                    "CorkLongwaveRadiation JAX kernel requires a pre-mixed background "
+                    "CorkLongwaveRadiation JAX kernel requires a pre-mixed "
                     "correlated-k table."
                 )
             k_coefficients = self._table["k_coefficients"]
-            ndim = 5 if self._fully_premixed else 7
-            if k_coefficients.ndim != ndim:
-                raise NotImplementedError(
-                    f"CorkLongwaveRadiation JAX kernel requires a {ndim}-dimensional "
-                    f"pre-mixed correlated-k table {'without' if ndim == 5 else 'with'} "
-                    f"an H2O axis, got {k_coefficients.ndim}-D."
-                )
-            # The JAX optics give every gas the column air mass, where the
-            # NumPy path gives gases after the first zero amount, so a
-            # multi-gas table would be silently wrong rather than refused.
             overlap = str(self._table.get("overlap_method", np.array("additive")))
-            if (
-                k_coefficients.shape[0] != 1
-                or overlap != "additive"
-                or not (self._fully_premixed or self._has_co2_axis)
-            ):
+            if k_coefficients.shape[0] != 1 or overlap != "additive":
                 raise NotImplementedError(
                     "CorkLongwaveRadiation JAX kernel requires a single-gas, "
-                    "additive-overlap correlated-k table with H2O and CO2 axes or none; "
+                    "additive-overlap correlated-k table; "
                     f"got {k_coefficients.shape[0]} gas(es), overlap={overlap!r}."
+                )
+            has_h2o_grid = "h2o_vmr_grid" in self._table
+            if (
+                k_coefficients.ndim not in (5, 6, 7)
+                or (k_coefficients.ndim >= 6) != has_h2o_grid
+                or (k_coefficients.ndim == 7) != self._has_co2_axis
+            ):
+                raise NotImplementedError(
+                    "CorkLongwaveRadiation JAX kernel requires a 5-, 6- or 7-dimensional "
+                    "correlated-k table whose axes match its H2O/CO2 grids; "
+                    f"got {k_coefficients.ndim}-D (h2o_vmr_grid={has_h2o_grid}, "
+                    f"co2_vmr_grid={self._has_co2_axis})."
                 )
             if self._diagnostics_level != 0:
                 raise NotImplementedError(
@@ -378,8 +378,7 @@ class CorkLongwaveRadiation(TendencyComponent):
                 q_h2o = state["h2o"].reshape(nlev, -1)  # kg/kg (specific humidity)
                 one = np.ones_like(q_h2o)
                 gas_amounts[0, :, :] = compute_column_amount(one, p_int_flat, g)
-                # the planet's dry air, read at each call
-                M_H2O = MOLAR_MASS["h2o"] / dry_air_molar_mass()  # ratio (dimensionless)
+                M_H2O = molar_mass_ratio("h2o")
                 # x_H2O = (q/M_H2O) / (q/M_H2O + (1-q)/M_dry); express as
                 # x = q / (q + (1-q) * M_H2O/M_dry) in mass-ratio form.
                 h2o_vmr = q_h2o / np.maximum(
@@ -389,12 +388,10 @@ class CorkLongwaveRadiation(TendencyComponent):
                     # mole_fraction_of_carbon_dioxide_in_air IS already a VMR.
                     co2_vmr = state["co2"].reshape(nlev, -1)
             else:
-                m_dry = dry_air_molar_mass()
                 for ig, gas in enumerate(self._gas_names):
                     q_gas_flat = state[gas].reshape(nlev, -1)
                     if gas != "h2o":
-                        M_gas = MOLAR_MASS.get(gas, m_dry)
-                        q_gas_flat = q_gas_flat * (M_gas / m_dry)
+                        q_gas_flat = q_gas_flat * molar_mass_ratio(gas)
                     gas_amounts[ig, :, :] = compute_column_amount(
                         q_gas_flat, p_int_flat, g
                     )
@@ -405,11 +402,11 @@ class CorkLongwaveRadiation(TendencyComponent):
             )
             if self._minor_gases:
                 from ..optics.correlated_k import k_log_tp
-                from ..optics.minor_gases import minor_gas_tau
+                from ..optics.minor_gases import mass_mixing_ratios, minor_gas_tau
 
                 tau = minor_gas_tau(np, self._minor_np, tau, T_flat,
                                     np.log(np.maximum(p_flat, 1.0)),
-                                    self._minor_mass_mixing_ratios(np, state, nlev),
+                                    mass_mixing_ratios(np, state, self._minor_gases, nlev),
                                     gas_amounts[0], k_log_tp(self._table))
         else:
             raise NotImplementedError
@@ -526,19 +523,13 @@ class CorkLongwaveRadiation(TendencyComponent):
 
         return ({"T": tendency}, diagnostics)
 
-    def _minor_mass_mixing_ratios(self, xp, state, nlev):
-        """(nminor, nlev, ncol) kg per kg of air of the gases the table stores apart."""
-        from ..optics.minor_gases import mass_ratio
-
-        return xp.stack([xp.asarray(state[f"minor_{gas}"]).reshape(nlev, -1) * mass_ratio(gas)
-                         for gas in self._minor_gases])
-
     def _array_call_jax(self, state):
         import jax.numpy as jnp
         from .kernels_jax import cork_lw_jax
         sigma = get_constant("stefan_boltzmann_constant", "W/m^2/K^4")
         g = get_constant("gravitational_acceleration", "m/s^2")
         cpd = get_constant("heat_capacity_of_dry_air_at_constant_pressure", "J/kg/K")
+        h2o_ratio = molar_mass_ratio("h2o")
 
         T = jnp.asarray(state["T"])
         orig_shape_T = T.shape
@@ -552,20 +543,27 @@ class CorkLongwaveRadiation(TendencyComponent):
         T_surf_flat = jnp.asarray(state["T_surf"]).reshape(-1)
         nband = self._num_bands
         emissivity = jnp.asarray(state["emissivity"]).reshape(nband, ncol)
-        h2o = co2 = None
-        if self._premixed_bg:
-            h2o = jnp.asarray(state["h2o"]).reshape(nlev, ncol)
-            co2 = jnp.asarray(state["co2"]).reshape(nlev, ncol)
+        h2o = (
+            jnp.asarray(state["h2o"]).reshape(nlev, ncol)
+            if self._jax_table.ndim >= 6
+            else None
+        )
+        co2 = (
+            jnp.asarray(state["co2"]).reshape(nlev, ncol)
+            if self._jax_table.ndim == 7
+            else None
+        )
         tau_cloud = jnp.asarray(state["tau_cloud_lw"]).reshape(nlev, ncol, nband)
         minor_mmr = None
         if self._minor_gases:
-            minor_mmr = self._minor_mass_mixing_ratios(jnp, state, nlev)
+            from ..optics.minor_gases import mass_mixing_ratios
+
+            minor_mmr = mass_mixing_ratios(jnp, state, self._minor_gases, nlev)
 
         tendency, up_broad, down_broad, up_band, down_band, tau = cork_lw_jax(
             T_flat, p_flat, p_int_flat, T_surf_flat, h2o, co2,
-            emissivity, tau_cloud, self._jax_table, sigma, g, cpd,
+            emissivity, tau_cloud, self._jax_table, sigma, g, cpd, h2o_ratio,
             diffusivity_factor=self._diffusivity_factor, minor_mmr=minor_mmr,
-            h2o_molar_mass_ratio=MOLAR_MASS["h2o"] / dry_air_molar_mass(),
         )
 
         weights = self._jax_table.gpoint_weights

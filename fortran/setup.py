@@ -34,7 +34,7 @@ metadata = dict(
     author_email="rodrigo.caballero@misu.su.se",
     url="https://github.com/CliMT/climt",
     packages=["climt_fortran"],
-    python_requires=">=3.10",
+    python_requires=">=3.11",
     license="BSD license",
     zip_safe=False,
     keywords="climt",

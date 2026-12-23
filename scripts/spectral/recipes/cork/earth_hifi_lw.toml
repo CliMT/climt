@@ -10,9 +10,11 @@
 # HITRANonline with all isotopologues, Voigt profile, cut at 25 cm-1 for H2O and
 # 100 cm-1 for every other gas ([lines.*] below). The comments further down record
 # how the shipped, linepyline-built table was made; the table changes when rebuilt.
+# NOT the shipped table: the 2026-12-21 build of this recipe agrees worse with RRTMG
+# than the linepyline-built one, which still ships (debug_data/spectral/cork_revalidation.md).
 format = "cork"
 kind = "lw"                             # --kind lw
-name = "earth_low_res_lw"               # --output climt/_data/cork/correlated_k/earth_low_res_lw.nc
+name = "earth_hifi_lw"                  # built earth_low_res_lw until 23 Dec 2026; no shipped table now (the tour spectrum table and the old-driver test read it)
 description = "Earth LW, 14 bands, 8 g-points; runtime H2O and CO2 axes; MT_CKD H2O continuum band-grey (shared line-by-line engine)"
 notes = [
   "H2O grid: decades plus half-decades over 10^-3.5..10^-1.5 (Joy, 2026-12-14, SOCRATES Phase 3); k is interpolated geometrically in log X.",

@@ -5,10 +5,9 @@ from sympl import get_constant, set_constant
 
 from climt import get_default_state, get_grid, load_atmospheric_properties, reset_atmospheric_properties
 from climt._components.cork import CorkLongwaveRadiation
-from climt._components.cork.common import MOLAR_MASS
+from climt._components.cork.common import MOLAR_MASS_NAMES, molar_mass_ratio
 from climt._components.cork.optics import minor_gases as mg
 from climt._components.cork.optics.correlated_k import load_k_table
-from climt._core.constants import dry_air_molar_mass
 
 GASES = ("CH4", "O3")
 ALWAYS = {"air_temperature", "air_pressure", "air_pressure_on_interface_levels",
@@ -130,7 +129,7 @@ def test_over_air_that_absorbs_nothing_a_gas_acts_alone(tmp_path, rule):
     state = make_state(comp, o3=0.0)
     state[CH4].values[:] = x
     alone = dry_table(minor=False, rule=rule, dtype=np.float64)
-    q = x * MOLAR_MASS["ch4"] / dry_air_molar_mass()
+    q = x * molar_mass_ratio("ch4")
     alone["k_coefficients"] = q * t["minor_k_coefficients"][:1]
     main = component(tmp_path, alone, "alone")
     want = fluxes(main, make_state(main))
@@ -206,22 +205,12 @@ def test_the_mass_of_a_gas_follows_the_planets_air(tmp_path, as_jax, request):
     assert d.max() > 0.5
 
 
-def test_dry_air_molar_mass():
-    assert dry_air_molar_mass() == 28.97                            # exact: Earth's results
-    set_constant("gas_constant_of_dry_air", 296.8, "J/kg/K")        # nitrogen
-    assert dry_air_molar_mass() == pytest.approx(28.014, abs=1e-3)
-    set_constant("molar_mass_of_dry_air", 0.0274, "kg/mol")         # a planet's own value
-    assert dry_air_molar_mass() == pytest.approx(27.4, rel=1e-14)
-
-
 def test_a_planet_leaves_no_molar_mass_behind():
-    before = dry_air_molar_mass()
+    earth = get_constant("molar_mass_of_dry_air", "g/mol")
     load_atmospheric_properties("titan")
-    assert dry_air_molar_mass() == 27.4
+    assert get_constant("molar_mass_of_dry_air", "g/mol") == 27.99
     reset_atmospheric_properties()
-    assert dry_air_molar_mass() == before
-    with pytest.raises(KeyError):
-        get_constant("molar_mass_of_dry_air", "g/mol")
+    assert get_constant("molar_mass_of_dry_air", "g/mol") == earth == 28.97
 
 
 @pytest.mark.parametrize("names, axis", [(["co2"], False), (["h2o"], True)])
@@ -238,14 +227,14 @@ def test_a_main_k_per_kg_of_one_gas_is_refused(tmp_path, names, axis):
 
 def test_an_unknown_gas_is_refused(tmp_path):
     t = dry_table()
-    t["minor_gas_names"] = np.array("CH4,CO2")
-    with pytest.raises(ValueError, match="'CO2' is not one of"):
+    t["minor_gas_names"] = np.array("CH4,NH3")
+    with pytest.raises(ValueError, match="'NH3' is not one of"):
         component(tmp_path, t)
 
 
 def test_the_builder_takes_the_runtimes_list():
     from scripts.spectral.cork.recipe import MINOR_GASES
     from scripts.spectral.data.kappa import MOLAR_MASS_G
-    assert MINOR_GASES == tuple(mg.MINOR_GAS_STATE_NAME)
-    assert MOLAR_MASS_G["CH4"] == MOLAR_MASS["ch4"] == 16.043
+    assert set(MINOR_GASES["lw"]) | set(MINOR_GASES["sw"]) == set(mg.MINOR_GAS_STATE_NAME)
+    assert MOLAR_MASS_G["CH4"] == get_constant(MOLAR_MASS_NAMES["ch4"], "g/mol") == 16.043
     assert load_k_table("titan_lw")["k_coefficients"].ndim == 5     # as dry_table

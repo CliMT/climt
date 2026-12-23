@@ -47,7 +47,7 @@ def sw_column(path, T, Ts, zen=np.pi / 4, nz=30):
     sw = CorkShortwaveRadiation(optics="correlated_k", table=path,
                                 stellar_spectrum="trappist1")
     st = get_default_state([sw], grid_state=get_grid(nz=nz))
-    st["zenith_angle"].values[:] = zen
+    st["solar_zenith_angle"].values[:] = zen
     st["air_temperature"].values[:, 0, 0] = T(st["air_pressure"].values[:, 0, 0])
     st["surface_temperature"].values[:] = Ts
     _, diag = sw(st)

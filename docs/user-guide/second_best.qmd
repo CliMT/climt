@@ -4,169 +4,197 @@ title: "SecondBEST"
 
 ## Introduction
 
-`SecondBEST` is a modular, intermediate-complexity land surface model — a
+`SecondBEST` is an intermediate-complexity bare-soil land surface model — a
 simplified implementation of the **Bare Essentials for Surface Transfer (BEST)**
 scheme of [Pitman et al.
 (1991)](http://www.geo.utexas.edu/climate/Research/Reprints/Pitman.BMRC.1991.pdf).
 It sits between the single-bucket [`BucketHydrology`](bucket_hydrology.qmd) and a
 full tiled land model: it resolves a soil column with coupled heat, liquid water
 and ice, a stability-dependent surface layer, and physically based albedo and
-evaporation — but omits vegetation and sub-grid land-type tiling (each cell is
-treated as bare soil or snow/ice).
+evaporation — without vegetation or sub-grid land-type tiling.
 
-The distinguishing feature of `SecondBEST` is its **architecture**. The
-component itself is a thin [`Stepper`](component_types.qmd) orchestrator; every
-physical calculation is delegated to a swappable **process object**. This makes
-each piece of physics independently testable and replaceable — you can swap the
-drag law or the subsurface solver without touching the rest.
+`SecondBEST` is a [`Stepper`](component_types.qmd) that runs a configurable
+`diagnostics=` list of `DiagnosticComponent` instances before computing bulk
+surface fluxes through `climt._core.surface_fluxes` and stepping the subsurface
+soil column. Its default `diagnostics` list wires together three standalone
+components — [`SoilProperties`](../api/SoilProperties.qmd),
+[`SurfaceLayerDrag`](../api/SurfaceLayerDrag.qmd), and
+[`BareSoilAlbedo`](../api/BareSoilAlbedo.qmd) — each of which can be replaced
+independently without modifying `SecondBEST`.
 
 ::: {.callout-tip}
 This page is the component manual: what `SecondBEST` computes, how to configure
 it, and its state. The full **equation reference** — every BEST equation with
-its Pitman et al. section number — lives in the companion notebook
-[`Description_of_SecondBEST.ipynb`](../Description_of_SecondBEST.ipynb), which
-also documents how to extend the model with a brand-new process.
+its Pitman et al. section number — and worked examples of swapping components
+through `diagnostics=` live in the companion notebook
+[`Description_of_SecondBEST.ipynb`](../Description_of_SecondBEST.ipynb).
 :::
 
-`SecondBEST` owns columns with `area_type in ("land", "land_ice")`; all other
-columns (e.g. `sea`) pass through unchanged, so it composes with the ocean and
-ice components by area type.
+`SecondBEST` owns grid cells with `area_type == "land"` only. Land ice belongs
+to [`LandIce`](sea_land_ice.qmd) / `LandIceSurface`, and all non-land cells
+pass their prognostics through unchanged. Its own diagnostics (the two heat
+fluxes and the evaporation rate) are zero there. The quantities of the
+`diagnostics` list (roughness length, albedos, drag coefficients, soil
+properties) are NaN there, so a component that reads them off land fails
+loudly instead of using zero. The list runs on the whole grid (a grid-aware member such as
+`MonthlyAlbedo` needs every cell), with a known `soil_type` in place of the
+type on cells `SecondBEST` does not own, so that type is never read. `SecondBEST` composes cleanly with ocean and ice components by area type. At
+construction it calls `require_liquid_condensible("SecondBEST")`, refusing
+atmospheric profiles whose condensible cannot exist as a liquid.
 
-## The pluggable process architecture
+## The `diagnostics` list
 
-`SecondBEST.array_call` loops over land columns and, for each, calls five
-process objects in sequence. Each process is a plain class with a documented
-`__call__`; the `Best*` classes are the default BEST implementations. Pass an
-instance to the constructor to override one; `None` (the default) selects the
-`Best*` default.
+`SecondBEST` accepts `diagnostics=None`, defaulting to:
 
-| Order | Process (kwarg) | Base class / default | Role |
-|-------|-----------------|----------------------|------|
-| 1 | `soil_properties` | `SoilProperties` / `BestSoilProperties` | Soil parameters (porosity, field capacity, wilting point, texture, colour, hydraulic constants) from soil + area type. |
-| 2 | `surface_layer` | `SurfaceLayer` / `BestSurfaceLayer` | Stability-dependent drag coefficients from a Richardson number. |
-| 3 | `albedo` | `SurfaceAlbedo` / `BestSurfaceAlbedo` | Shortwave/longwave albedo from soil colour and wetness. |
-| 4 | `fluxes` | `SurfaceFluxes` / `BestSurfaceFluxes` | Bulk sensible/latent/momentum fluxes with an exfiltration-limited wetness factor. |
-| 5 | `subsurface` | `SubsurfaceTransport` / `BestSubsurfaceTransport` | Coupled soil heat + liquid + ice transport with freeze/melt. |
-
-They are all importable from `climt._components.second_best.processes`.
-
-### 1. Soil properties (`BestSoilProperties`)
-
-Given a soil type (`"clay"` or `"sand"`) and `area_type`, returns a dictionary
-of soil parameters (BEST Eqs 4.10–4.12): `colour`, `texture`, `porosity`,
-`field_capacity`, `wilting_point`, the retention exponent `B`, saturated
-hydraulic conductivity `K_H0`, and saturation suction `psi_0`. Clay and sand sit
-at opposite ends (texture 0 vs 9); `land_ice` overrides texture to 0.07 and the
-wilting point to 0.01.
-
-### 2. Surface layer (`BestSurfaceLayer`)
-
-Computes drag coefficients for momentum (`C_Dm`) and heat/scalars (`C_Dh`) from
-a bulk Richardson number (BEST Section 6):
-
-$$
-C_{DN} = \left(\frac{\kappa}{\ln z_m - \ln z_0}ight)^2, \qquad
-Ri = -\frac{g\, z_m}{T_s\, U_m^2}\,(T_s - T_a).
-$$
-
-$Ri < 0$ is unstable (enhanced exchange), $Ri \ge 0$ is stable (suppressed).
-Distinct unstable/stable branches for $C_{Dm}$ and $C_{Dh}$ follow Pitman et
-al., with $\epsilon = 0.01$ over land and $1.0$ over sea/sea-ice. Reduces to the
-neutral $C_{DN}$ at $Ri = 0$.
-
-The reference height $z_m$ is the **geometric height of the lowest model level**
-above the surface, from the hypsometric equation
-$z_m = (R_d T / g)\,\ln(p_{\text{surf}} / p_{\text{lowest}})$ (tens of metres for
-a typical column), floored at 2 m. This is a deliberate fix: an earlier version
-used the atmospheric scale height ($R_d T / g$, ~8–9 km), which produced
-implausibly small drag coefficients.
-
-`SurfaceLayer` also provides `interpolate_to_height`, used for the
-[screen-level diagnostics](#screen-level-diagnostics).
-
-### 3. Albedo (`BestSurfaceAlbedo`)
-
-Separate shortwave and longwave albedos (BEST Eqs 5.5–5.8), darkening with soil
-colour and wetness:
-
-$$
-\alpha_{SW} = 0.10 + 0.1\,\mathrm{clr} + 0.06\,(1 - W_{L,u}), \qquad
-\alpha_{LW} = 2\,\alpha_{SW} \quad(\text{bare soil}),
-$$
-
-with a brighter land-ice branch ($\alpha_{SW} = 0.60 + 0.06(1 - W_{L,u})$,
-$\alpha_{LW} = \alpha_{SW}/3$). $W_{L,u}$ is the upper-soil wetness (liquid
-content ÷ porosity). The same value serves the direct and diffuse shortwave
-diagnostics.
-
-### 4. Surface fluxes (`BestSurfaceFluxes`)
-
-Bulk aerodynamic sensible and latent heat fluxes (BEST Section 8):
-
-$$
-H_s = \rho\, C_{pd}\, U_m\, C_{Dh}\,(T_s - T_a), \qquad
-H_l = L_v\, \rho\, \beta_u\, c_u\, (q^*_s - q_a),
-$$
-
-where $c_u = C_{Dh} U_m$ is the soil conductance and $\beta_u \in [0,1]$ is a
-wetness factor. For soil, $\beta_u$ combines a frozen-sublimation term with the
-ratio of the **exfiltration limit** $E_{\text{us,max}}$ to the potential
-evaporation — so evaporation is throttled by how fast water can be drawn up
-through the soil, not just by how wet the surface is. The process also returns
-`beta` itself (used for the humidity screen diagnostic) and the momentum flux.
-
-### 5. Subsurface transport (`BestSubsurfaceTransport`)
-
-Steps the coupled soil profiles forward: temperature `T`, liquid water fraction
-`X_w`, and ice fraction `X_i`. Heat diffusion is solved **implicitly**
-(tridiagonal, unconditionally stable); the freeze/melt phase change is applied
-as an explicit Euler source $\Gamma$ that drives the temperature toward freezing
-while converting between liquid and ice:
-
-$$
-\Gamma = \frac{c_v}{L_f}\,\frac{T_f - T}{\Delta t},
-$$
-
-limited by the available water (freezing) or ice (melting). Phase change
-conserves total water mass ($X_w + X_i$) while releasing or absorbing latent
-heat. The bottom boundary is Neumann (a heat/moisture sink into the deep soil);
-the surface boundary is the net surface heat flux from step 4. This solver is
-deliberately **self-contained** (its own sparse tridiagonal), so `SecondBEST`
-does not depend on the sea-ice column solver.
-
-### Extending
-
-To swap a process, subclass its base class with the same `__call__` signature
-and pass it under the matching keyword. To add an entirely new process (e.g.
-vegetation/transpiration), follow the three-step recipe in the
-[notebook](../Description_of_SecondBEST.ipynb) — define the contract + `Best*`
-default, wire it into `__init__` and the `array_call` loop, and instantiate.
-
-``` python
-from climt._components.second_best.processes import SurfaceLayer
-
-class ConstantDrag(SurfaceLayer):
-    def __call__(self, z_mid, z0, wind_speed, T_surf, T_air, area_type):
-        return {"C_Dm": 0.002, "C_Dh": 0.002, "C_DN": 0.002, "Ri": 0.0}
-
-comp = climt.SecondBEST(surface_layer=ConstantDrag())
+```python
+[
+    SoilProperties(),
+    SurfaceLayerDrag(minimum_wind_speed=minimum_wind_speed),
+    BareSoilAlbedo(),
+]
 ```
 
-## Screen-level diagnostics
+The entries run in order before the flux and subsurface steps. Any field
+produced by a component in `diagnostics` is exposed in
+`SecondBEST.diagnostic_properties`, removed from `SecondBEST.input_properties`,
+and used in place of any value already in `state`. Any required soil or drag
+field not produced by `diagnostics` (for example when `diagnostics=[]` or a
+component is omitted) is read from `state`.
 
-`SecondBEST` emits stability-consistent **2 m temperature / humidity** and
-**10 m wind** diagnostics. Rather than assuming a neutral log-law, it recovers
-the Monin–Obukhov stability functions ($\psi_m$, $\psi_h$) from the surface
-layer's *own* bulk drag coefficients and scales them across the surface layer,
-so the diagnosed profile is consistent with the computed fluxes. The 2 m
-humidity uses the *effective* surface humidity implied by the evaporative
-$\beta$ (dry soil is not saturated). The 10 m wind is clamped to the
-lowest-level speed to prevent a light-wind instability overshoot.
+::: {.callout-warning}
+## Two writers of drag coefficients
+When two components in one run report
+`surface_drag_coefficient_for_momentum_in_air` and
+`surface_drag_coefficient_for_heat_in_air` (for example, a boundary layer with
+`LouisDrag` and `SecondBEST` with `SurfaceLayerDrag`), `state.update` keeps
+whichever ran last, while each component always uses its own `diagnostics=`
+list's drag. See [Drag laws](component_manual.qmd#drag-laws) for the full
+table and how to make a single component own the drag diagnostics with
+`diagnostics=[]`.
+:::
+
+### 1. Soil properties (`SoilProperties`)
+
+[`SoilProperties`](../api/SoilProperties.qmd) maps each grid cell's CF
+`soil_type` state field (`"clay"` or `"sand"`) to eight bare-soil properties
+(`dims: ["*"]`), raising `ValueError` for any unknown soil type:
+
+| Name | Units | `clay` | `sand` |
+|------|-------|--------|--------|
+| `soil_porosity` | `dimensionless` | `0.6` | `0.33` |
+| `albedo_of_wet_soil` | `dimensionless` | `0.12` | `0.20` |
+| `soil_water_retention_exponent` | `dimensionless` | `10.0` | `4.0` |
+| `soil_hydraulic_conductivity_at_saturation` | `m s^-1` | `1.0e-6` | `1.0e-4` |
+| `soil_suction_at_saturation` | `Pa` | `1961.33` | `1961.33` |
+| `thermal_conductivity_of_soil` | `W m^-1 K^-1` | `2.0` | `2.0` |
+| `density_of_soil` | `kg m^-3` | `1000.0` | `1000.0` |
+| `surface_roughness_length` | `m` | `0.01` | `0.01` |
+
+`SecondBEST` also reads `heat_capacity_of_soil` (`J kg^-1 degK^-1`) from the
+state and computes volumetric heat capacity as
+`density_of_soil * heat_capacity_of_soil`. It converts the SI hydraulic fields
+to BEST's internal forms `K_H0 = rho_w * soil_hydraulic_conductivity_at_saturation`
+and `psi_0 = -soil_suction_at_saturation / (rho_w * g)`.
+
+### 2. Surface drag (`SurfaceLayerDrag`)
+
+[`SurfaceLayerDrag`](../api/SurfaceLayerDrag.qmd) computes stability-dependent
+momentum and heat drag coefficients (`C_Dm`, `C_Dh`) from a bulk Richardson
+number (BEST Section 6):
+
+$$
+C_{DN} = \left(\frac{\kappa}{\ln z_1 - \ln z_0}\right)^2, \qquad
+Ri = -\frac{g\, z_1}{T_s\, U_1^2}\,(T_s - T_1),
+$$
+
+using per-cell `surface_roughness_length` ($z_0$), lowest-level wind speed
+floored at `minimum_wind_speed`, and stability factor $\epsilon = 1.0$ over
+`"sea"` and `"sea_ice"` else `0.01`. The lowest-level height is
+$z_1 = \max((R_d T_1 / g)\,\ln(p_s / p_1),\,2\text{ m})$.
+
+### 3. Surface albedo (`BareSoilAlbedo`)
+
+[`BareSoilAlbedo`](../api/BareSoilAlbedo.qmd) computes surface wetness
+$W = X_{w,\text{top}} / X_v$ from the top soil node (last index along
+`soil_interface_levels`) and evaluates the BEST bare-soil relations
+(Eqs 5.5–5.8):
+
+$$
+\alpha_{\text{vis}} = \alpha_{\text{wet}} + 0.06\,(1 - W), \qquad
+\alpha_{\text{nir}} = 2\,\alpha_{\text{vis}},
+$$
+
+writing all four RRTMG albedo diagnostics:
+`surface_albedo_for_direct_shortwave` and
+`surface_albedo_for_diffuse_shortwave` (`visible`), and
+`surface_albedo_for_direct_near_infrared` and
+`surface_albedo_for_diffuse_near_infrared` (`near_infrared`). Previously only
+the two shortwave albedos were written, leaving land near-infrared albedos at
+the sea default (`0.06`).
+
+### Swapping components through `diagnostics=`
+
+To replace the bare-soil albedo with a monthly climatology (for example MODIS
+black-sky and white-sky visible and near-infrared albedos), substitute
+[`MonthlyAlbedo`](../api/MonthlyAlbedo.qmd) in the `diagnostics` list:
+
+```python
+import climt
+
+albedo = climt.MonthlyAlbedo(
+    "modis_albedo.nc",
+    variables={
+        "surface_albedo_for_direct_shortwave": "bsa_vis",
+        "surface_albedo_for_diffuse_shortwave": "wsa_vis",
+        "surface_albedo_for_direct_near_infrared": "bsa_nir",
+        "surface_albedo_for_diffuse_near_infrared": "wsa_nir",
+    },
+)
+land = climt.SecondBEST(
+    diagnostics=[climt.SoilProperties(), climt.SurfaceLayerDrag(), albedo]
+)
+```
+
+A canopy albedo or vegetation scheme can be introduced the same way later as
+another `DiagnosticComponent` emitting the four albedo fields (or additional
+fields read by downstream components). Likewise, pass a custom drag
+`DiagnosticComponent` in place of `SurfaceLayerDrag`, or omit it so drag
+coefficients come from `state` (for instance from a boundary layer).
+
+## Surface fluxes and subsurface solver
+
+Bulk sensible heat, latent heat, and evaporation are computed via
+`climt._core.surface_fluxes` (`bulk_conductance`, `bulk_fluxes`, and, when
+`implicit_surface_flux=True`, `bulk_flux_derivatives`), using
+`surface_drag_coefficient_for_heat_in_air` and the BEST Section 8 evaporation
+efficiency $\beta_u \in [0, 1]$:
+
+$$
+H_s = \rho\, C_{pd}\, U_1\, C_{Dh}\,(T_s - T_1), \qquad
+H_l = L_v\, \rho\, \beta_u\, C_{Dh}\, U_1\,(q^*_s - q_1).
+$$
+
+Saturation specific humidity $q^*_s$ is evaluated with `huang_q_sat` at
+`surface_air_pressure` (matching `LandIceSurface`, with centred derivative
+half-width `0.01 K`). This replaced the former local Bolton fit at
+lowest-level `air_pressure`.
+
+Subsurface temperature `soil_temperature`, liquid water content
+`soil_liquid_water_content`, and ice content `soil_ice_content` are stepped in
+`climt._components.second_best.kernels._best_subsurface_step`: implicit
+tridiagonal heat diffusion (with optional implicit top-node coupling to the
+linearised turbulent heat fluxes when `implicit_surface_flux=True`, reporting
+the applied fluxes back so atmosphere and soil agree) followed by explicit
+Euler freeze/melt. The bottom boundary is Neumann.
 
 ::: {.callout-note}
-The linear-$\psi$ scaling is a first-order MO assumption. It reduces exactly to
-the neutral log-law when $C_{Dm} = C_{Dh} = C_{DN}$; a full Obukhov-length
-treatment is a possible future refinement.
+## Screen-level (2 m / 10 m) diagnostics
+`SecondBEST` no longer emits `air_temperature_at_2m`,
+`specific_humidity_at_2m`, `eastward_wind_at_10m`, or `northward_wind_at_10m`.
+Those diagnostics are owned by
+[`SurfaceLayerDiagnostics`](../api/SurfaceLayerDiagnostics.qmd), which uses
+the same BEST surface-layer profile with `surface_specific_humidity` (no
+evaporative $\beta$ correction over dry soil).
 :::
 
 ## Soil grid
@@ -175,36 +203,37 @@ treatment is a possible future refinement.
 the ice grid. Request it from `get_grid` (or `get_default_state`) with
 `n_soil_interface_levels`:
 
-``` python
+```python
 grid = get_grid(nx=4, ny=2, nz=10, n_soil_interface_levels=4)
 ```
 
 This adds `height_on_soil_interface_levels` to the grid, and the soil-profile
 quantities (`soil_temperature`, `soil_liquid_water_content`, `soil_ice_content`)
-are defined on the `soil_interface` domain.
+are defined on `soil_interface_levels`.
 
 ## Constructor
 
-``` python
-climt.SecondBEST(soil_type="clay", num_soil_layers=3, minimum_wind_speed=1.0,
-                 soil_properties=None, albedo=None, surface_layer=None,
-                 fluxes=None, subsurface=None)
+```python
+climt.SecondBEST(diagnostics=None, minimum_wind_speed=1.0,
+                 implicit_surface_flux=True, air_response=False, **kwargs)
 ```
 
 | Argument | Default | Description |
 |----------|---------|-------------|
-| `soil_type` | `"clay"` | `"clay"` or `"sand"`; selects the soil-property set. |
-| `num_soil_layers` | `3` | Number of soil layers. |
-| `minimum_wind_speed` | `1.0` | Floor on the surface-layer wind speed (m s⁻¹), preventing zero drag in calm conditions. |
-| `soil_properties` | `None` | Override `SoilProperties` process; `None` → `BestSoilProperties`. |
-| `albedo` | `None` | Override `SurfaceAlbedo`; `None` → `BestSurfaceAlbedo`. |
-| `surface_layer` | `None` | Override `SurfaceLayer`; `None` → `BestSurfaceLayer`. |
-| `fluxes` | `None` | Override `SurfaceFluxes`; `None` → `BestSurfaceFluxes`. |
-| `subsurface` | `None` | Override `SubsurfaceTransport`; `None` → `BestSubsurfaceTransport`. |
+| `diagnostics` | `None` | List of `DiagnosticComponent` instances run before the flux and subsurface steps. `None` selects `[SoilProperties(), SurfaceLayerDrag(minimum_wind_speed=minimum_wind_speed), BareSoilAlbedo()]`. |
+| `minimum_wind_speed` | `1.0` | Floor on the lowest-level wind speed (m s⁻¹) used by `SecondBEST`'s bulk fluxes and the default `SurfaceLayerDrag`. |
+| `implicit_surface_flux` | `True` | Linearise the turbulent surface heat fluxes about the old surface temperature and couple them implicitly to the top soil node, correcting the reported fluxes to match the flux the subsurface applied. |
+| `air_response` | `False` | Read `air_response_resistance_to_surface_flux` $R$ and the increments `air_temperature_response_to_surface_flux` and `specific_humidity_response_to_surface_flux` from the state (a boundary layer built with `surface_fluxes="external"`, `report_air_response=True`) and use $R$ as a resistance in series in the fluxes and their derivatives, so the skin is implicit in the air's response too: $H = c_p g (T_s - T_1^{*})/(1+gR)$, $E = \beta g (q_\mathrm{sat} - q_1^{*})/(1+\beta g R)$, with $T_1^{*}$, $q_1^{*}$ the lowest layer's values less the increments. Needs `implicit_surface_flux=True`; otherwise `ValueError`. $\beta$ is computed from the potential evaporation against the state's $q_1$, without $R$, as with $R = 0$: where the soil limits evaporation, $\beta = E_\mathrm{max}/\mathrm{PE}$, and a potential evaporation against $q_1^{*}$ would lower $\beta$ and move the fixed point to $E_\mathrm{max}/(1 + \beta g R)$. See [Implicit surface-atmosphere coupling](surface_coupling.qmd). |
 
-`SecondBEST` uses the registered constant `von_karman_constant` (0.4).
+`SecondBEST` computes its own fluxes and owns $\beta$. A bone-dry soil still evaporates
+about 10⁻²² kg kg⁻¹, because of the wetness clamp at 10⁻³.
 
-## State
+Removed keywords: `soil_type`, `num_soil_layers`, `soil_properties`, `albedo`,
+`surface_layer`, `fluxes`, and `subsurface` (along with the
+`climt._components.second_best.processes` subpackage). Set `state["soil_type"]`
+per grid cell instead, and override processes through `diagnostics=`.
+
+## State (default `diagnostics=None`)
 
 ### Inputs
 
@@ -212,11 +241,19 @@ climt.SecondBEST(soil_type="clay", num_soil_layers=3, minimum_wind_speed=1.0,
 |----------|------|-------|
 | `air_temperature`, `specific_humidity`, `northward_wind`, `eastward_wind`, `air_pressure` | `[mid_levels, *]` | `degK`, `kg/kg`, `m s^-1`, `Pa` |
 | `downwelling_/upwelling_ shortwave_/longwave_flux_in_air` | `[*, interface_levels]` | `W m^-2` |
-| `area_type` | `[*]` | `dimensionless` |
+| `area_type`, `soil_type` | `[*]` | `dimensionless` |
 | `surface_temperature`, `surface_air_pressure` | `[*]` | `degK`, `Pa` |
 | `soil_temperature`, `soil_liquid_water_content`, `soil_ice_content` | `[soil_interface_levels, *]` | `degK`, `m^3/m^3` |
-| `surface_snow_thickness` | `[*]` | `m` |
 | `height_on_soil_interface_levels` | `[soil_interface_levels, *]` | `m` |
+| `surface_snow_thickness` | `[*]` | `m` |
+| `heat_capacity_of_soil` | `[*]` | `J kg^-1 degK^-1` |
+
+When components are omitted from `diagnostics` (for example `diagnostics=[]`),
+their outputs (`surface_drag_coefficient_for_heat_in_air`,
+`surface_drag_coefficient_for_momentum_in_air`, `soil_porosity`,
+`soil_water_retention_exponent`, `soil_hydraulic_conductivity_at_saturation`,
+`soil_suction_at_saturation`, `thermal_conductivity_of_soil`,
+`density_of_soil`) become inputs read from `state`.
 
 ### Outputs
 
@@ -232,34 +269,44 @@ climt.SecondBEST(soil_type="clay", num_soil_layers=3, minimum_wind_speed=1.0,
 |----------|------|-------|
 | `surface_upward_sensible_heat_flux`, `surface_upward_latent_heat_flux` | `[*]` | `W m^-2` |
 | `evaporation_rate` | `[*]` | `m s^-1` |
+| `soil_porosity`, `albedo_of_wet_soil`, `soil_water_retention_exponent` | `[*]` | `dimensionless` |
+| `soil_hydraulic_conductivity_at_saturation` | `[*]` | `m s^-1` |
+| `soil_suction_at_saturation` | `[*]` | `Pa` |
+| `thermal_conductivity_of_soil` | `[*]` | `W m^-1 K^-1` |
+| `density_of_soil` | `[*]` | `kg m^-3` |
+| `surface_roughness_length` | `[*]` | `m` |
+| `surface_drag_coefficient_for_heat_in_air`, `surface_drag_coefficient_for_momentum_in_air` | `[*]` | `dimensionless` |
 | `surface_albedo_for_direct_shortwave`, `surface_albedo_for_diffuse_shortwave` | `[*]` | `dimensionless` |
-| `surface_drag_coefficient_for_heat`, `surface_drag_coefficient_for_momentum` | `[*]` | `dimensionless` |
-| `air_temperature_at_2m` | `[*]` | `degK` |
-| `specific_humidity_at_2m` | `[*]` | `kg/kg` |
-| `eastward_wind_at_10m`, `northward_wind_at_10m` | `[*]` | `m s^-1` |
+| `surface_albedo_for_direct_near_infrared`, `surface_albedo_for_diffuse_near_infrared` | `[*]` | `dimensionless` |
 
 ## Example
 
-``` python
+```python
 from datetime import timedelta
 import climt
 from climt import get_default_state, get_grid
 
-land = climt.SecondBEST(soil_type="clay")
+land = climt.SecondBEST()
 state = get_default_state(
     [land], grid_state=get_grid(nx=1, ny=1, nz=10, n_soil_interface_levels=4))
 state["area_type"].values[:] = "land"
+state["soil_type"].values[:] = "clay"
 
 diagnostics, new_state = land(state, timedelta(seconds=600))
 print(diagnostics["surface_upward_sensible_heat_flux"].values)
-print(diagnostics["air_temperature_at_2m"].values)
+print(diagnostics["surface_albedo_for_direct_near_infrared"].values)
 ```
 
 ## Source
 
-- Orchestrator: [`climt/_components/second_best/component.py`](https://github.com/CliMT/climt/blob/develop/climt/_components/second_best/component.py)
-- Process objects: [`climt/_components/second_best/processes/`](https://github.com/CliMT/climt/tree/develop/climt/_components/second_best/processes)
-- Equation reference & extension guide: [`docs/Description_of_SecondBEST.ipynb`](../Description_of_SecondBEST.ipynb)
+- Component: [`climt/_components/second_best/component.py`](https://github.com/CliMT/climt/blob/develop/climt/_components/second_best/component.py)
+- Subsurface & evaporation kernels: [`climt/_components/second_best/kernels.py`](https://github.com/CliMT/climt/blob/develop/climt/_components/second_best/kernels.py)
+- Default diagnostic components:
+  - [`climt/_components/soil_properties.py`](https://github.com/CliMT/climt/blob/develop/climt/_components/soil_properties.py)
+  - [`climt/_components/surface_layer_diagnostics/drag.py`](https://github.com/CliMT/climt/blob/develop/climt/_components/surface_layer_diagnostics/drag.py)
+  - [`climt/_components/bare_soil_albedo.py`](https://github.com/CliMT/climt/blob/develop/climt/_components/bare_soil_albedo.py)
+- Swappable monthly albedo: [`climt/_components/monthly_albedo.py`](https://github.com/CliMT/climt/blob/develop/climt/_components/monthly_albedo.py)
+- Equation reference & swap examples: [`docs/Description_of_SecondBEST.ipynb`](../Description_of_SecondBEST.ipynb)
 
 ### Reference
 

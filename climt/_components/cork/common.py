@@ -1,20 +1,31 @@
 # climt/_components/cork/common.py
 import numpy as np
+from sympl import get_constant
 
 from ..._core.backend import prange
 
-# Molar masses (g/mol) for unit conversion between mole fraction and mass mixing ratio.
-# H2O is supplied as specific humidity (kg/kg) and does not need conversion.
-# All other gases come in as mole fractions and are multiplied by M_gas / M_AIR.
-MOLAR_MASS_DRY_AIR = 28.970  # g/mol
-MOLAR_MASS = {
-    "h2o": 18.015,
-    "co2": 44.010,
-    "o3": 47.998,
-    "ch4": 16.043,
-    "n2o": 44.013,
-    "o2": 31.998,
+# The registry's name for each gas's molar mass. H2O is supplied as specific
+# humidity (kg/kg); the other gases come in as mole fractions and are
+# multiplied by M_gas / M_dry_air to give mass fractions.
+MOLAR_MASS_NAMES = {
+    "h2o": "molar_mass_of_water_vapor",
+    "co2": "molar_mass_of_carbon_dioxide",
+    "o3": "molar_mass_of_ozone",
+    "ch4": "molar_mass_of_methane",
+    "n2o": "molar_mass_of_nitrous_oxide",
+    "o2": "molar_mass_of_oxygen",
 }
+
+
+def molar_mass_ratio(gas):
+    """M_gas / M_dry_air, both from the registry (the dry air is the planet's)."""
+    if gas not in MOLAR_MASS_NAMES:
+        raise KeyError(
+            "CORK has no molar mass for gas {!r}; known gases: {}".format(
+                gas, sorted(MOLAR_MASS_NAMES)))
+    return (get_constant(MOLAR_MASS_NAMES[gas], "g/mol")
+            / get_constant("molar_mass_of_dry_air", "g/mol"))
+
 
 try:
     from numba import njit

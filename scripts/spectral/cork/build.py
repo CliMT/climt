@@ -12,6 +12,8 @@
    with ``decouple_continuum``, the H2O MT_CKD continuum comes apart from the
    lines and is stored band-grey;
 3. fit ``ngpt`` Gauss-Legendre g-points per band (``kappa_to_k_coeffs``);
+   A sw recipe with ``stellar_weighted_k`` is sampled and fitted one band at a
+   time, its cumulative g counting sunlight (``fit_bands_stellar``);
 4. write the table with uniform Planck fractions (lw), or the stellar
    source per g-point and Rayleigh coefficients (sw).
 
@@ -42,13 +44,15 @@ import shlex
 import numpy as np
 
 from ..data import hitran, mtckd
+from ..data.cross_sections import CrossSection, per_kg
 from ..data.kappa import kappa_grid, mass_fractions
 from .cia import cia_kappa_on_grid
-from .k_distribution import kappa_to_k_coeffs
+from .k_distribution import band_splits, kappa_to_k_coeffs
 from .netcdf_writer import append_minor_gases, write_lw_table, write_sw_table
 from .planck_fraction import build_uniform_planck_fraction
 from .recipe import subtract_cutoff
-from .solar_source import build_rayleigh_per_band, build_solar_source_per_gpoint
+from .solar_source import (build_rayleigh_air, build_rayleigh_per_band,
+                           build_solar_source_per_gpoint)
 
 MTCKD_CITATION = ("E.J. Mlawer et al., The inclusion of the MT_CKD water vapor continuum "
                   "model in the HITRAN molecular spectroscopic database, J. Quant. "
@@ -108,7 +112,12 @@ def resolve_data(recipe):
     hi = max(float(kw["nu_grid"][-1]) for kw in calls)
     pinned, attrs = {}, {}
     for g, s in {**recipe.lines, **recipe.minor_lines}.items():
-        path = hitran.fetch_lines(g, max(0.0, lo - s.cutoff_cm1), hi + s.cutoff_cm1,
+        g_lo, g_hi = lo, hi
+        if recipe.stellar_weighted_k and g in recipe.minor_lines:   # its own bands only
+            grids = [_line_grid(recipe, b) for b in recipe.minor_gases[g]]
+            g_lo = min(x[0] for x in grids if x.size)
+            g_hi = max(x[-1] for x in grids if x.size)
+        path = hitran.fetch_lines(g, max(0.0, g_lo - s.cutoff_cm1), g_hi + s.cutoff_cm1,
                                   isotopologues=s.isotopologues, sha256=s.sha256)
         side = hitran.provenance(path)
         pinned[g] = s._replace(sha256=side["sha256"])
@@ -125,6 +134,13 @@ def resolve_data(recipe):
             f"lines_{g}_cutoff_cm1": float(s.cutoff_cm1),
             f"lines_{g}_line_profile": s.chi_factor or "voigt",
         })
+    files = {f"cross_section_{g}": f for g, f in recipe.cross_sections.items()}
+    if recipe.stellar_weighted_k:
+        files["stellar_spectrum"] = recipe.stellar_file
+    for name, f in files.items():
+        with open(f, "rb") as fh:
+            attrs.update({f"{name}_file": os.path.basename(f),
+                          f"{name}_sha256": hashlib.sha256(fh.read()).hexdigest()})
     citations = list(hitran.CITATIONS)
     if _uses_mtckd(recipe):
         mtckd.mtckd_path()          # downloads and checks the pinned sha256 if absent
@@ -206,7 +222,14 @@ def _pieces(recipe) -> list[np.ndarray]:
 def kappa_call_args(recipe) -> list[dict]:
     """Keyword arguments of every ``kappa_grid`` call ``build`` makes, in order:
     one per piece; with ``decouple_continuum``, one call that returns the lines
-    (CO2 axis if any) and, apart, the MT_CKD continuum (no CO2 axis)."""
+    (CO2 axis if any) and, apart, the MT_CKD continuum (no CO2 axis); with
+    ``stellar_weighted_k``, one per band that ``lines_to_cm1`` reaches."""
+    if recipe.stellar_weighted_k:
+        grids = [_line_grid(recipe, b) for b in range(recipe.n_band)]
+        calls = [_kwargs(recipe, nu, recipe.include_mtckd_continuum) for nu in grids if nu.size]
+        for kw in calls:
+            kw["dtype"] = np.dtype(recipe.kappa_dtype)
+        return calls
     if recipe.decouple_continuum:
         nu = nu_grid(recipe.band_edges[0], recipe.band_edges[-1], recipe.dnu_cm1)
         kw = _kwargs(recipe, nu, True, decouple=True)
@@ -214,6 +237,52 @@ def kappa_call_args(recipe) -> list[dict]:
             kw["dtype"] = np.dtype(recipe.kappa_dtype)
         return [kw]
     return [_kwargs(recipe, nu, recipe.include_mtckd_continuum) for nu in _pieces(recipe)]
+
+
+def _band_grid(recipe, b) -> np.ndarray:
+    """Band ``b``'s wavenumbers: its lower edge, + dnu, ..., below its upper edge."""
+    lo, hi = recipe.band_edges[b], recipe.band_edges[b + 1]
+    nu = nu_grid(lo, hi, recipe.dnu_cm1)
+    return nu[nu < hi - 1e-6 * recipe.dnu_cm1]
+
+
+def _line_grid(recipe, b) -> np.ndarray:
+    """The part of ``_band_grid`` that lines and continuum are sampled on."""
+    nu = _band_grid(recipe, b)
+    return nu if recipe.lines_to_cm1 is None else nu[nu <= recipe.lines_to_cm1]
+
+
+def _stellar_weight(recipe, nu) -> np.ndarray:
+    sun = load_stellar_spectrum(recipe.stellar_file)
+    return np.interp(nu, sun["wavenumber"], sun["irradiance"])
+
+
+def fit_bands_stellar(recipe):
+    """The main k-distribution, band by band, g counting sunlight.
+
+    Returns ``(k, weights)`` as ``kappa_to_k_coeffs`` does: k
+    (nT, nP[, nX], nband, ngpt), zero in bands above ``lines_to_cm1``.
+    """
+    splits = band_splits(recipe.g_split, recipe.n_band)
+    calls = iter(kappa_call_args(recipe))
+    ks, ws = [], []
+    shape = (len(recipe.T_grid), len(recipe.p_grid)) + (
+        () if recipe.h2o_vmr_grid is None else (len(recipe.h2o_vmr_grid),))
+    for b in range(recipe.n_band):
+        nu, n = _band_grid(recipe, b), _line_grid(recipe, b).size
+        print(f"[{recipe.name}] band {b + 1}/{recipe.n_band}: {nu.size} wavenumbers, "
+              f"{n} with lines", flush=True)
+        kappa = np.zeros(shape + (nu.size if n else 1,), dtype=recipe.kappa_dtype)
+        if n:
+            kw = next(calls)
+            kappa[..., :n] = add_cia(recipe, kappa_grid(**kw), kw["nu_grid"])
+        else:
+            nu = nu[:1]
+        k, w = kappa_to_k_coeffs(kappa, nu, recipe.band_edges[b:b + 2], recipe.ngpt,
+                                 split=splits[b], weight=_stellar_weight(recipe, nu))
+        ks.append(k)
+        ws.append(w)
+    return np.concatenate(ks, axis=-2), np.concatenate(ws, axis=0)
 
 
 def add_cia(recipe, kappa, nu):
@@ -307,7 +376,7 @@ def sample_minor_gases(recipe):
     """The minor gases' k-distributions, apart from the main k.
 
     For each gas of ``recipe.minor_gases`` and each of its bands: kappa of the
-    gas alone (its lines only, in the background gas, at
+    gas alone (its lines and its cross-section, if any, in the background gas, at
     ``MINOR_GAS_SAMPLE_VMR``) on the table's (T, p) nodes over the band, per
     kg of the gas, sorted and read at the table's g nodes. Bands without the
     gas hold zero.
@@ -319,6 +388,7 @@ def sample_minor_gases(recipe):
         return None
     edges = recipe.band_edges
     nu = nu_grid(edges[0], edges[-1], recipe.dnu_cm1)
+    splits = band_splits(recipe.g_split, recipe.n_band)
     names = list(recipe.minor_gases)
     nT, nP = len(recipe.T_grid), len(recipe.p_grid)
     k = np.zeros((len(names), recipe.n_band, recipe.ngpt, nT, nP))
@@ -328,13 +398,26 @@ def sample_minor_gases(recipe):
         q = mass_fractions(vmr, recipe.background_gas)[gas]
         for b in recipe.minor_gases[gas]:
             m = (nu >= edges[b]) & (nu < edges[b + 1])
+            if recipe.stellar_weighted_k:
+                nu_b = _band_grid(recipe, b)
+                weight = _stellar_weight(recipe, nu_b)
+            else:
+                nu_b, weight = nu[m], None
             print(f"[{recipe.name}] minor gas {gas}: band {edges[b]:g}-{edges[b + 1]:g} "
-                  f"cm^-1 on (nT={nT}, nP={nP}, nNu={int(m.sum())})", flush=True)
-            kap = kappa_grid(composition=vmr, background_gas=recipe.background_gas,
-                             T_grid=recipe.T_grid, p_grid=recipe.p_grid, nu_grid=nu[m],
-                             lines={gas: recipe.minor_lines[gas]}, mtckd=False) / q
-            kc, _ = kappa_to_k_coeffs(kap, nu[m], edges[b:b + 2], recipe.ngpt,
-                                      split=recipe.g_split)      # (nT, nP, 1, ngpt)
+                  f"cm^-1 on (nT={nT}, nP={nP}, nNu={nu_b.size})", flush=True)
+            nu_l = _line_grid(recipe, b) if recipe.stellar_weighted_k else nu_b
+            kap = np.zeros((nT, nP, nu_b.size))
+            if nu_l.size and gas in recipe.minor_lines:
+                kap[..., :nu_l.size] = kappa_grid(
+                    composition=vmr, background_gas=recipe.background_gas,
+                    T_grid=recipe.T_grid, p_grid=recipe.p_grid, nu_grid=nu_l,
+                    lines={gas: recipe.minor_lines[gas]}, mtckd=False) / q
+            if gas in recipe.cross_sections:
+                xsc = CrossSection(recipe.cross_sections[gas])
+                for iT, T in enumerate(recipe.T_grid):
+                    kap[iT] += per_kg(gas) * xsc(nu_b, T)
+            kc, _ = kappa_to_k_coeffs(kap, nu_b, edges[b:b + 2], recipe.ngpt,
+                                      split=splits[b], weight=weight)   # (nT, nP, 1, ngpt)
             k[ig, b] = np.moveaxis(kc[:, :, 0, :], -1, 0)
             mask[ig, b] = 1
     return names, k, mask
@@ -359,7 +442,7 @@ def write_table_from_kappa(recipe, kappa, nu, band_edges, ngpt, output_path,
     grids, the source attribute and, for sw, the stellar spectrum and Rayleigh.
     ``solar_band_flux`` (nband,) W/m^2, if given (sw only), replaces the
     stellar-spectrum partition: S[b, g] = solar_band_flux[b].
-    ``minor`` (lw only): ``sample_minor_gases``'s ``(names, k, mask)``.
+    ``minor``: ``sample_minor_gases``'s ``(names, k, mask)``.
     """
     band_edges = np.asarray(band_edges, dtype=float)
     nu = np.asarray(nu, dtype=float)
@@ -372,12 +455,21 @@ def write_table_from_kappa(recipe, kappa, nu, band_edges, ngpt, output_path,
     if np.any(np.diff(band_edges) <= 0):
         raise ValueError("band edges must be strictly increasing")
 
-    if recipe.k_interpolation is not None:
-        # the runtime's interpolation rule for this table (correlated_k.k_log_tp)
-        attrs = {**(attrs or {}), "k_interpolation": recipe.k_interpolation}
     print(f"[{recipe.name}] building k-distribution (ngpt={ngpt})", flush=True)
     k_coeffs, gpt_weights = kappa_to_k_coeffs(kappa, nu, band_edges, ngpt,
                                               split=recipe.g_split)
+    write_fitted_table(recipe, k_coeffs, gpt_weights, band_edges, ngpt, output_path,
+                       solar_band_flux=solar_band_flux, attrs=attrs,
+                       continuum_band=continuum_band, minor=minor)
+
+
+def write_fitted_table(recipe, k_coeffs, gpt_weights, band_edges, ngpt, output_path,
+                       solar_band_flux=None, attrs=None, continuum_band=None, minor=None):
+    """Write an LW or SW table from ``kappa_to_k_coeffs``'s ``(k, weights)``;
+    the other arguments as in ``write_table_from_kappa``."""
+    if recipe.k_interpolation is not None:
+        # the runtime's interpolation rule for this table (correlated_k.k_log_tp)
+        attrs = {**(attrs or {}), "k_interpolation": recipe.k_interpolation}
     # Add the leading "ngas=1" axis and move (nband, ngpt) after it:
     # (1, nT, nP[, nX[, nC]], nband, ngpt) -> (1, nband, ngpt, nT, nP[, ...])
     k_coeffs = k_coeffs[np.newaxis]
@@ -406,8 +498,6 @@ def write_table_from_kappa(recipe, kappa, nu, band_edges, ngpt, output_path,
             **({} if minor is None else {"minor_gases": minor}),
         )
     else:
-        if minor is not None:
-            raise ValueError("minor gases are for lw tables only")
         nband = len(band_edges) - 1
         if solar_band_flux is not None:
             flux = np.asarray(solar_band_flux, dtype=float)
@@ -417,12 +507,15 @@ def write_table_from_kappa(recipe, kappa, nu, band_edges, ngpt, output_path,
         else:
             solar = build_solar_source_per_gpoint(
                 load_stellar_spectrum(recipe.stellar_file), band_edges, ngpt,
-                toa_irradiance=recipe.toa_irradiance_W_m2)
-        rayleigh = build_rayleigh_per_band(
-            band_edges,
-            mean_molar_mass_g=recipe.mean_molar_mass_g,
-            refractivity_298K=recipe.rayleigh_refractivity,
-        )
+                toa_irradiance=recipe.toa_irradiance_W_m2, tails=recipe.stellar_tails)
+        if recipe.rayleigh == "air":
+            rayleigh = build_rayleigh_air(load_stellar_spectrum(recipe.stellar_file), band_edges)
+        else:
+            rayleigh = build_rayleigh_per_band(
+                band_edges,
+                mean_molar_mass_g=recipe.mean_molar_mass_g,
+                refractivity_298K=recipe.rayleigh_refractivity,
+            )
         write_sw_table(
             output_path,
             k_coefficients=k_coeffs,
@@ -435,6 +528,7 @@ def write_table_from_kappa(recipe, kappa, nu, band_edges, ngpt, output_path,
             h2o_vmr_grid=recipe.h2o_vmr_grid,
             source=recipe.source_attr,
             attrs=attrs,
+            **({} if minor is None else {"minor_gases": minor}),
         )
     print(f"[{recipe.name}] wrote {output_path}  k_coefficients.shape={k_coeffs.shape}",
           flush=True)
@@ -442,6 +536,11 @@ def write_table_from_kappa(recipe, kappa, nu, band_edges, ngpt, output_path,
 
 def build_table(recipe, output_path: str, attrs=None) -> str:
     """Sample kappa and write the recipe's table to ``output_path``."""
+    if recipe.stellar_weighted_k:
+        k, weights = fit_bands_stellar(recipe)
+        write_fitted_table(recipe, k, weights, recipe.band_edges, recipe.ngpt, output_path,
+                           attrs=attrs, minor=sample_minor_gases(recipe))
+        return output_path
     if recipe.decouple_continuum:
         kappa, nu, continuum_band = sample_decoupled(recipe)
     else:

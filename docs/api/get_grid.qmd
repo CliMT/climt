@@ -8,7 +8,7 @@ get_grid(
     n_ice_interface_levels=10,
     n_soil_interface_levels=4,
     p_surf_in_Pa=None,
-    p_toa_in_Pa=None,
+    p_toa_in_Pa=20.0,
     proportion_sigma_levels=0.1,
     proportion_isobaric_levels=0.25,
     x_name='lon',
@@ -32,6 +32,10 @@ Args:
         vertical grid.
     p_surf_in_Pa : float, optional
         Surface pressure in Pa.
+    p_toa_in_Pa : float, optional
+        Pressure of the model top in Pa (default 20). It is part of the
+        grid: the top interface's a coordinate, where b is zero.
+        Components read it from there (``top_of_model_pressure``).
     x_name : str, optional
         Name of latitudinal dimension
     y_name : str, optional

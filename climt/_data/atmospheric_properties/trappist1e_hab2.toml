@@ -6,14 +6,22 @@
 [planetary]
 gravitational_acceleration = { value = 9.12, units = "m/s^2" }
 planetary_radius            = { value = 5804000.0, units = "m" }
-planetary_rotation_rate     = { value = 1.19e-05, units = "s^-1" }  # tidally locked
 
 [bulk_atmosphere]
 molar_mass_of_dry_air                          = { value = 44.01, units = "g/mol" }
 gas_constant_of_dry_air                        = { value = 188.92, units = "J/kg/K" }
 heat_capacity_of_dry_air_at_constant_pressure  = { value = 850.0, units = "J/kg/K" }
 
-[gas_species]
-molar_mass_of_water_vapor     = { value = 18.015, units = "g/mol" }
-molar_mass_of_carbon_dioxide  = { value = 44.010, units = "g/mol" }
-molar_mass_of_nitrous_oxide   = { value = 44.013, units = "g/mol" }
+[orbit]
+# Source: THAI protocol Table 1 (Fauchez et al. 2020, GMD 13, 707-716),
+# derived from Grimm et al. (2018); Agol et al. (2021) reports 6.101013 +/- 0.000035 d.
+# synchronous_rotation = true derives planetary_rotation_rate = 2*pi / orbital_period
+# (1.19216e-5 s^-1, vs the previous rounded 1.19e-5 s^-1).
+orbital_period = { value = 6.1, units = "day" }
+obliquity = { value = 0.0, units = "degrees" }
+eccentricity = { value = 0.0, units = "dimensionless" }
+longitude_of_perihelion = { value = 0.0, units = "degrees" }
+solar_longitude_at_epoch = { value = 0.0, units = "degrees" }
+subsolar_longitude_at_epoch = { value = 180.0, units = "degrees" }
+synchronous_rotation = true
+

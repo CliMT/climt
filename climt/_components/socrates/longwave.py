@@ -16,7 +16,7 @@ class SocratesLongwave(_SocratesRadiationBase):
 
     Gases listed by the spectral file are converted to moist-air mass
     fractions (``l_mixing_ratio = .false.``), using ``molar_mass_of_dry_air``
-    from the active atmospheric profile (default 28.970 g mol^-1 for Earth).
+    from the registry (Earth's 28.970 g mol^-1 unless a profile sets another).
     Note that SOCRATES internally hard-codes dry-air molar mass
     (0.028966 kg mol^-1 in ``rad_ccf.F90``) in its self-broadening gas
     fraction and H2O foreign-continuum scaling.

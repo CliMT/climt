@@ -88,13 +88,15 @@ def test_fresh_component_lazy_table_survives_make_jaxpr_then_eager_call():
 
 
 def _core_args(nlev, ncol):
+    from climt._components.cork.common import molar_mass_ratio
     from climt._components.cork.lw.kernels_jax import build_cork_lw_table
     comp, s = _make_state(nlev, ncol, as_jax=True)
     jt = build_cork_lw_table(comp._table)
     args = dict(
         T=s["T"], p=s["p"], p_int=s["p_int"], T_surf=s["T_surf"],
         h2o=s["h2o"], co2=s["co2"], emissivity=s["emissivity"],
-        tau_cloud=s["tau_cloud_lw"], sigma=5.670374419e-8, g=9.80665, cpd=1004.64)
+        tau_cloud=s["tau_cloud_lw"], sigma=5.670374419e-8, g=9.80665, cpd=1004.64,
+        h2o_molar_mass_ratio=molar_mass_ratio("h2o"))
     return jt, args
 
 
@@ -116,7 +118,8 @@ def test_cork_lw_jax_vmap_over_columns_matches_loop():
         # promote a single column (…,1) and take tendency
         t, *_ = cork_lw_jax(T[:, None], p[:, None], p_int[:, None], T_surf[None],
                             h2o[:, None], co2[:, None], emis[:, None],
-                            tau_cloud[:, None, :], jt, args["sigma"], args["g"], args["cpd"])
+                            tau_cloud[:, None, :], jt, args["sigma"], args["g"], args["cpd"],
+                            args["h2o_molar_mass_ratio"])
         return t[:, 0]
 
     vmapped = jax.vmap(one_col, in_axes=(1, 1, 1, 0, 1, 1, 1, 1))(

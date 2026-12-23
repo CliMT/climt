@@ -15,7 +15,7 @@ from sympl import get_constant, set_constant
 import climt
 from climt import get_default_state, get_grid
 from climt._components.cork import CorkLongwaveRadiation
-from climt._components.cork.common import MOLAR_MASS, MOLAR_MASS_DRY_AIR
+from climt._components.cork.common import MOLAR_MASS_NAMES, molar_mass_ratio
 from climt._components.cork.optics.correlated_k import load_k_table
 from climt._components.cork.optics.minor_gases import (MINOR_GAS_STATE_NAME, band_mask,
                                                        minor_gas_names)
@@ -87,10 +87,11 @@ def runtime_net_flux(table, p, separate=SEPARATE):
     state = get_default_state([comp], grid_state=get_grid(nx=1, ny=1, nz=4))
     values = {"air_pressure": p.p_mid, "air_pressure_on_interface_levels": p.p_int,
               "air_temperature": p.T_mid,
-              **{MINOR_GAS_STATE_NAME[g]: p.vmr[g] * MOLAR_MASS_G[g] / MOLAR_MASS[g.lower()]
+              **{MINOR_GAS_STATE_NAME[g]: p.vmr[g] * MOLAR_MASS_G[g]
+                 / get_constant(MOLAR_MASS_NAMES[g.lower()], "g/mol")
                  for g in separate}}
     if "H2O" in p.vmr:
-        x, r = p.vmr["H2O"], MOLAR_MASS["h2o"] / MOLAR_MASS_DRY_AIR
+        x, r = p.vmr["H2O"], molar_mass_ratio("h2o")
         values["specific_humidity"] = x * r / (x * r + 1.0 - x)
         values["mole_fraction_of_carbon_dioxide_in_air"] = p.vmr["CO2"]
     assert set(values) | {"surface_temperature"} == {

@@ -3,8 +3,10 @@ from __future__ import annotations
 
 import numpy as np
 
+from ..data.sources import rayleigh_scatter_air
 
-def build_solar_source_per_gpoint(spectrum, band_edges, ngpt, toa_irradiance):
+
+def build_solar_source_per_gpoint(spectrum, band_edges, ngpt, toa_irradiance, tails="rescale"):
     """Distribute toa_irradiance across bands (by spectral shape) and g-points.
 
     Args:
@@ -13,12 +15,20 @@ def build_solar_source_per_gpoint(spectrum, band_edges, ngpt, toa_irradiance):
         band_edges: (nband+1,) cm^-1.
         ngpt: per-band g-point count.
         toa_irradiance: total top-of-atmosphere flux (W/m^2) to distribute.
+        tails: where the sunlight outside the bands goes. "rescale": into every
+            band, in proportion to its flux; "edge_bands": what lies below the
+            bands into the first, what lies above into the last.
 
     Returns:
         (nband, ngpt) array: the band flux (W/m^2), repeated at every g-point.
     """
     wn = np.asarray(spectrum["wavenumber"])
     irr = np.asarray(spectrum["irradiance"])
+    if tails not in ("rescale", "edge_bands"):
+        raise ValueError(f"tails must be 'rescale' or 'edge_bands', got {tails!r}")
+    band_edges = np.array(band_edges, dtype=float)
+    if tails == "edge_bands":
+        band_edges[0], band_edges[-1] = min(wn[0], band_edges[0]), max(wn[-1], band_edges[-1])
     nband = len(band_edges) - 1
     try:
         _trapz = np.trapezoid
@@ -37,6 +47,18 @@ def build_solar_source_per_gpoint(spectrum, band_edges, ngpt, toa_irradiance):
     band_flux = band_flux / band_flux.sum() * toa_irradiance
     # S[b,g] = band flux for every g: sum_g w[g] * S[b,g] = band flux since sum_g w = 1.
     return np.repeat(band_flux[:, np.newaxis], ngpt, axis=1)
+
+
+def build_rayleigh_air(spectrum, band_edges, dnu=1.0):
+    """Dry air's Rayleigh mass scattering coefficient (m^2/kg), averaged over
+    each band with the stellar spectrum as weight (Edlen's refractive index,
+    ``data.sources.rayleigh_scatter_air``)."""
+    out = []
+    for lo, hi in zip(band_edges[:-1], band_edges[1:]):
+        nu = np.arange(lo, hi, dnu)
+        w = np.interp(nu, spectrum["wavenumber"], spectrum["irradiance"])
+        out.append(np.sum(w * rayleigh_scatter_air(1.0 / (100.0 * nu))) / np.sum(w))
+    return np.array(out)
 
 
 def build_rayleigh_per_band(band_edges, mean_molar_mass_g,

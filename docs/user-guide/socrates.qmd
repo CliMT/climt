@@ -121,7 +121,9 @@ SOCRATES RUNES indexes 66 gaseous absorbers (IDs 1–67 excluding `ip_air = 38`)
   zero unless requested via `trace_gases=("so2", ...)`, which adds
   `mole_fraction_of_<name>_in_air` (`dimensionless`, dims `["mid_levels", "*"]`)
   to `input_properties` if the gas is present in the spectral file (a warning is
-  logged if a requested trace gas is absent from the spectral file).
+  logged if a requested trace gas is absent from the spectral file). A gas that
+  climt's default state already holds keeps climt's name: `trace_gases=("h2",)`
+  reads `mole_fraction_of_hydrogen_in_air`.
 
 ### Dry-air mole fraction to moist-air mass fraction
 
@@ -136,9 +138,8 @@ $$
 
 where $q$ is `specific_humidity` (kg H₂O / kg moist air), $M_i$ is the species
 molar mass from SOCRATES's `gas_list_pcf.F90`, and $M_{\text{dry}}$ is
-`molar_mass_of_dry_air` (g mol⁻¹) from the active atmospheric-properties profile
-(falling back to `28.970` g mol⁻¹ when `gas_constant_of_dry_air == 287.0` J kg⁻¹ K⁻¹,
-or $(R_{\text{univ}} / R_{\text{dry}}) \times 1000$). If any converted mass
+`molar_mass_of_dry_air` (g mol⁻¹) from the registry (Earth's 28.970 g mol⁻¹
+unless a profile sets another). If any converted mass
 fraction exceeds `1.0` — for instance, running a pure-CO₂ atmosphere while
 Earth's `molar_mass_of_dry_air` is still active — `climt` raises a `ValueError`
 instructing you to call `load_atmospheric_properties()`.
@@ -212,7 +213,7 @@ type `5`, ice type `8` / scheme `12`):
 | `surface_temperature` | `["*"]` | `degK` | |
 | `specific_humidity` | `["mid_levels", "*"]` | `kg/kg` | Always required (also sets moist density). |
 | Active state gases | `["mid_levels", "*"]` | `dimensionless` | Dry-air mole fraction; subset required depends on spectral file. |
-| Requested `trace_gases` | `["mid_levels", "*"]` | `dimensionless` | Added as `mole_fraction_of_<name>_in_air`. |
+| Requested `trace_gases` | `["mid_levels", "*"]` | `dimensionless` | Added as `mole_fraction_of_<name>_in_air` (`h2`: `mole_fraction_of_hydrogen_in_air`). |
 | `cloud_area_fraction_in_atmosphere_layer` | `["mid_levels", "*"]` | `dimensionless` | Omitted when `cloud_overlap_method="clear_only"`. |
 | `mass_content_of_cloud_liquid_water_in_atmosphere_layer` | `["mid_levels", "*"]` | `kg m^-2` | In-cloud LWP; omitted for `"clear_only"`. |
 | `mass_content_of_cloud_ice_in_atmosphere_layer` | `["mid_levels", "*"]` | `kg m^-2` | In-cloud IWP; omitted for `"clear_only"`. |
@@ -224,7 +225,7 @@ type `5`, ice type `8` / scheme `12`):
 | Component | Quantity | Dims | Units |
 |---|---|---|---|
 | `SocratesLongwave` | `surface_longwave_emissivity` | `["num_longwave_bands", "*"]` | `dimensionless` |
-| `SocratesShortwave` | `zenith_angle` | `["*"]` | `radians` |
+| `SocratesShortwave` | `solar_zenith_angle` | `["*"]` | `radians` |
 | `SocratesShortwave` | `surface_albedo_for_direct_shortwave` | `["*"]` | `dimensionless` |
 | `SocratesShortwave` | `surface_albedo_for_direct_near_infrared` | `["*"]` | `dimensionless` |
 | `SocratesShortwave` | `surface_albedo_for_diffuse_near_infrared` | `["*"]` | `dimensionless` |

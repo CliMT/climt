@@ -8,6 +8,7 @@ from .atmospheric_properties import (
 )
 from .column_model import ColumnModel, RunResult, Scenarios, build_column_model
 from .parameters import with_parameters
+from .planet_time import PlanetDate, planet_date, planet_day, planet_year
 from .compile import CompileError, compile_component
 from .condensibles import (
     CondensibleParams,
@@ -15,10 +16,12 @@ from .condensibles import (
 )
 from .exceptions import ConstantNotFoundError
 from .fortran import FortranUnavailableError, fortran_status
-from .constants import list_available_constants, set_constants_from_dict
+from .constants import (CLIMT_CONSTANTS, list_available_constants, register_climt_constants,
+                        set_constants_from_dict)
 
 from .initialization import get_default_state, get_grid
-from .tridiagonal import solve_tridiagonal, tridiagonal_matvec
+from .tridiagonal import (
+    solve_tridiagonal, solve_tridiagonal_batched, tridiagonal_matvec)
 from .unyt_backend import UnytBackend, UnytStateContainer, UnytTimeDelta
 from .util import (
     bolton_dqsat_dT,
@@ -55,8 +58,11 @@ __all__ = (
     "reset_constants",
     "list_available_constants",
     "set_constants_from_dict",
+    "register_climt_constants",
+    "CLIMT_CONSTANTS",
     "ensure_contiguous_state",
     "solve_tridiagonal",
+    "solve_tridiagonal_batched",
     "tridiagonal_matvec",
     "UnytBackend",
     "UnytStateContainer",
@@ -70,4 +76,8 @@ __all__ = (
     "Scenarios",
     "ColumnModel",
     "RunResult",
+    "PlanetDate",
+    "planet_date",
+    "planet_day",
+    "planet_year",
 )

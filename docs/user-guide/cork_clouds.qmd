@@ -9,7 +9,7 @@ so it goes in the list before the radiation:
 
 ```python
 clouds = climt.CorkCloudOptics()
-lw = climt.CorkLongwaveRadiation(optics="correlated_k", table="earth_low_res_lw")
+lw = climt.CorkLongwaveRadiation(optics="correlated_k")   # the default table, earth_lw
 sw = climt.CorkShortwaveRadiation(optics="correlated_k", table="earth_low_res_sw")
 
 state.update(simcloud(state))
@@ -23,8 +23,8 @@ The cloud optics are band averages, so they belong to one set of longwave bands.
 
 | k table | `CorkCloudOptics(table=...)` |
 |---|---|
-| `earth_low_res_lw` (14 bands) | `"earth_cloud_optics"` (the default) |
-| `earth_high_res_lw` (17 bands; proposed, not shipped yet) | `"earth_high_res_cloud_optics"` |
+| `earth_lw` (the default; 14 bands × 3 g-points) or `earth_low_res_lw` (the same bands, H₂O and CO₂ only) | `"earth_default_cloud_optics"` (the default) |
+| `earth_high_res_lw` (18 bands × 8 g-points) | `"earth_high_res_cloud_optics"` |
 | any other | a `.npz` or `.nc` path written by `build_table.py --longwave-table <table>` |
 
 `CorkLongwaveRadiation` reports its band edges (`longwave_band_lower_wavenumber` and
@@ -60,7 +60,8 @@ Droplets are interpolated in effective radius (1.5–50 µm). `cloud_ice_particl
 the Ebert and Curry (1992) effective radius r, as RRTMG reads it, and the data's effective
 dimension is DE = 3/2 volume / projected area = 1.33996 r. Ice is averaged in bins of DE
 (about 8–300 µm in the shortwave, 14–300 µm in the longwave). Sizes outside the table are
-clipped to it.
+clipped to it. In the longwave, the interpolated ice table differs from the data's single
+size blocks by up to 16 % (median 0.8 %).
 
 ## Partial cloud
 
@@ -78,6 +79,26 @@ depth τ:
 Both are deterministic and smooth. Sampled overlap (McICA) is not provided. The longwave
 has absorption only, as CORK's longwave solver has. The shortwave solver delta-Eddington
 scales each layer's combined gas and cloud properties.
+
+## One cloud layer against RRTMG
+
+`scripts/experiments/cork_vs_rrtmg_cloud_example.py` puts the column and the ice cloud of
+`examples/radiative_heating_rrtmg_clouds.py` through both schemes: 10–15 km, 2.3 kg m⁻² of
+ice, overhead sun. RRTMG samples partial cloud with McICA and is averaged over 1000 calls
+(standard error at most 3 W m⁻²). The cloud's effect, in W m⁻²:
+
+| cloud fraction | outgoing longwave, RRTMG | CORK | reflected shortwave, RRTMG | CORK |
+|---|---|---|---|---|
+| 0.25 | −24.8 | −25.7 | 461 | 545 |
+| 0.50 | −37.6 | −38.9 | 805 | 902 |
+| 0.75 | −42.4 | −43.8 | 944 | 969 |
+| 1.00 | −43.1 | −44.5 | 977 | 985 |
+
+The longwave agrees at every fraction and the shortwave when overcast. Partial cloud reflects
+up to 18 % too much here: τ f^1.5 spreads a very thick cloud over the whole layer, where it
+still reflects nearly all the light, while sampling lets some columns stay clear. Sunlight
+through thick, broken cloud is the worst case for this approximation. On six snapshots of the
+AMIP the global mean shortwave effect was −38.7 with CORK and −39.4 W m⁻² with RRTMG.
 
 ## Comparison with SOCRATES's GA9 fits
 

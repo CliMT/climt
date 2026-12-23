@@ -10,6 +10,8 @@ from sympl import (
 
 from ..._core import bolton_q_sat, ensure_contiguous_state
 
+from ..._core.atmospheric_properties import get_active_condensible
+from .pure_python_v3 import emanuel_condensible_params, emanuel_fall_speeds
 from ..._core.fortran import load_extension, unavailable_error
 
 _emanuel_convection = load_extension("_emanuel_convection")
@@ -107,8 +109,8 @@ class EmanuelConvection(ImplicitTendencyComponent):
         entrainment_mixing_coefficient=1.5,
         downdraft_area_fraction=0.05,
         precipitation_fraction_outside_cloud=0.12,
-        speed_water_droplets=50.0,
-        speed_snow=5.5,
+        speed_water_droplets=None,
+        speed_snow=None,
         rain_evaporation_coefficient=1.0,
         snow_evaporation_coefficient=0.8,
         convective_momentum_transfer_coefficient=0.7,
@@ -118,6 +120,7 @@ class EmanuelConvection(ImplicitTendencyComponent):
         mass_flux_damping_rate=0.1,
         reference_mass_flux_timescale=300.0,
         detrain_condensate=False,
+        condensate_heat_capacity=None,
         **kwargs,
     ):
         """
@@ -151,9 +154,12 @@ class EmanuelConvection(ImplicitTendencyComponent):
 
             speed_water_droplets (float, optional):
                 The speed of descent of water droplets in :math:`Pa/s`.
+                Default: Emanuel's 50 Pa/s on Earth, carried to the loaded
+                planet by ``emanuel_fall_speeds``.
 
             speed_snow (float, optional):
-                The speed of descent of snow in :math:`Pa/s`.
+                The speed of descent of snow in :math:`Pa/s`. Default:
+                Emanuel's 5.5 Pa/s on Earth, carried the same way.
 
             rain_evaporation_coefficient (float, optional):
                 Coefficient governing the rate of evaporation of rain.
@@ -195,9 +201,23 @@ class EmanuelConvection(ImplicitTendencyComponent):
                 conservation. Adds only the convective detrainment source; convective
                 tracer transport (:code:`NTRA`) of existing cloud water is not included.
 
+            condensate_heat_capacity (float, optional):
+                The heat capacity (J/kg/K) Emanuel's energetics give the condensate.
+                Default: Emanuel's 2500 for water (between liquid water's 4186 and
+                ice's 2108, for condensate that is part ice).
+
         """
         if not _FORTRAN_AVAILABLE:
             raise unavailable_error("EmanuelConvection", "EmanuelConvectionPython")
+
+        species = get_active_condensible()
+        if species != "water":
+            raise ValueError(
+                "EmanuelConvection (Fortran) has water's saturation formulas, "
+                "Bolton's condensation level and the 273.15 K reference compiled "
+                f"in, so it cannot convect with {species!r}. Use "
+                "EmanuelConvectionPython for that condensible."
+            )
 
         if (
             convective_momentum_transfer_coefficient < 0
@@ -223,8 +243,9 @@ class EmanuelConvection(ImplicitTendencyComponent):
         self._crit_humidity = autoconversion_water_content_threshold
         self._crit_temp = autoconversion_temperature_threshold
         self._entrain_coeff = entrainment_mixing_coefficient
-        self._droplet_speed = speed_water_droplets
-        self._snow_speed = speed_snow
+        default_rain, default_snow = emanuel_fall_speeds()
+        self._droplet_speed = default_rain if speed_water_droplets is None else speed_water_droplets
+        self._snow_speed = default_snow if speed_snow is None else speed_snow
         self._rain_evap = rain_evaporation_coefficient
         self._snow_evap = snow_evaporation_coefficient
         self._beta = downdraft_surface_velocity_coefficient
@@ -233,6 +254,7 @@ class EmanuelConvection(ImplicitTendencyComponent):
         self._alpha = mass_flux_relaxation_rate
         self._mf_timescale = reference_mass_flux_timescale
         self._detrain_condensate = bool(detrain_condensate)
+        self._condensate_heat_capacity = condensate_heat_capacity
         self._ntracers = 0
         self.tendency_properties = dict(self.tendency_properties)
         if self._detrain_condensate:
@@ -252,13 +274,17 @@ class EmanuelConvection(ImplicitTendencyComponent):
         self._Cpd = get_constant(
             "heat_capacity_of_dry_air_at_constant_pressure", "J/kg/degK"
         )
-        self._Cpv = get_constant("heat_capacity_of_vapor_phase", "J/kg/degK")
         self._Rdair = get_constant("gas_constant_of_dry_air", "J/kg/degK")
-        self._Rcond = get_constant("gas_constant_of_vapor_phase", "J/kg/degK")
-        self._Lv = get_constant("latent_heat_of_condensation", "J/kg")
-        self._Lf = float(get_constant("latent_heat_of_fusion", "J/kg"))
-        self._rho_condensible = get_constant("density_of_liquid_phase", "kg/m^3")
-        self._Cl = get_constant("specific_enthalpy_of_vapor_phase", "J/kg")
+        # The condensible's constants are the ones EmanuelConvectionPython
+        # uses (sympl's for water, with Emanuel's CL = 2500 by default), so
+        # both schemes see the same thermodynamics.
+        cond = emanuel_condensible_params(self._condensate_heat_capacity)
+        self._Cpv = cond.CPV
+        self._Cl = cond.CL
+        self._Rcond = cond.RV
+        self._Lv = cond.LV0
+        self._rho_condensible = cond.ROWL
+        self._Lf = float(cond.LF)
         # Fix: Pass min_conv_layer for MINORIG
         _emanuel_convection.init_emanuel_convection(
             self._min_conv_layer,  # MINORIG

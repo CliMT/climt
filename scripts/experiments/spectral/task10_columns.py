@@ -45,7 +45,6 @@ from climt import (  # noqa: E402
     reset_atmospheric_properties,
 )
 from climt._components.cork import CorkLongwaveRadiation, CorkShortwaveRadiation  # noqa: E402
-from climt._core.constants import dry_air_molar_mass  # noqa: E402
 from climt._core import initialization as _init  # noqa: E402
 
 NZ = 30
@@ -172,9 +171,8 @@ def frozen(case) -> dict:
         cols["g"] = sympl.get_constant("gravitational_acceleration", "m/s^2")
         cols["cp"] = sympl.get_constant("heat_capacity_of_dry_air_at_constant_pressure", "J/kg/K")
         # CORK converts specific humidity to an H2O mole fraction with the
-        # planet's dry-air molar mass (climt._core.constants.dry_air_molar_mass);
-        # the line-by-line reference uses the same conversion, so both see one X_H2O.
-        cols["M_dry"] = dry_air_molar_mass()
+        # planet's dry-air molar mass (cork/common.py molar_mass_ratio).
+        cols["M_dry"] = sympl.get_constant("molar_mass_of_dry_air", "g/mol")
     if cols.get("T_int") is None:
         cols.pop("T_int", None)
     return cols

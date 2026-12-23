@@ -10,6 +10,7 @@ import pytest
 import sympl
 
 import climt
+from tests.release_tables import needs_release_table
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 SOCRATES = os.environ.get("SOCRATES_SRC", "")
@@ -51,7 +52,7 @@ def unknown_bands(columns, nband=14):
 
 
 def optics(**kwargs):
-    component = climt.CorkCloudOptics()
+    component = climt.CorkCloudOptics(table="earth_default_cloud_optics")
     return component.array_call(arrays(**kwargs))
 
 
@@ -70,7 +71,7 @@ def test_overcast_gives_in_cloud_optical_depth():
     from climt._components.cork.optics.correlated_k import load_k_table
 
     table = np.load(
-        REPO / "climt/_data/cork/cloud_optics/earth_cloud_optics.npz")
+        REPO / "climt/_data/cork/cloud_optics/earth_default_cloud_optics.npz")
     r = 9e-6  # a table radius
     i = np.argmin(abs(table["droplet_radius"] - r))
     out = optics(cf=1.0, lwp=0.1, r=9.0)
@@ -110,7 +111,7 @@ def test_ice_size_conversion():
     from climt._components.socrates._column import _ICE_SIZE_TO_DE
 
     table = np.load(
-        REPO / "climt/_data/cork/cloud_optics/earth_cloud_optics.npz")
+        REPO / "climt/_data/cork/cloud_optics/earth_default_cloud_optics.npz")
     de = table["ice_dimension_shortwave"]
     d_ice = de[5] / (_ICE_SIZE_TO_DE * 1e-6)
     out = optics(lwp=0.0, iwp=0.02, d=d_ice)
@@ -128,7 +129,7 @@ def test_sizes_are_clipped_to_the_table():
 
 
 def test_bounds():
-    component = climt.CorkCloudOptics()
+    component = climt.CorkCloudOptics(table="earth_default_cloud_optics")
     n = 60
     state = arrays(cf=0.7, lwp=0.05, iwp=0.05, shape=(n, 1))
     state[R_LIQ] = np.linspace(0.5, 80.0, n)[:, None]
@@ -158,7 +159,7 @@ def test_jax_matches_numpy():
     jax.config.update("jax_enable_x64", True)
     import jax.numpy as jnp
 
-    component = climt.CorkCloudOptics()
+    component = climt.CorkCloudOptics(table="earth_default_cloud_optics")
     rng = np.random.default_rng(0)
     state = {name: value * rng.random(value.shape)
              for name, value in arrays(shape=(5, 3), lwp=0.3, iwp=0.1,
@@ -182,7 +183,7 @@ def test_gradient_finite_at_zero_and_full_cloud(cf, water):
     jax.config.update("jax_enable_x64", True)
     import jax.numpy as jnp
 
-    component = climt.CorkCloudOptics()
+    component = climt.CorkCloudOptics(table="earth_default_cloud_optics")
     names = [CF, LWP, IWP, R_LIQ, D_ICE]
     state = arrays(cf=cf, lwp=water, iwp=water)
     values = [jnp.asarray(state[name]) for name in names]
@@ -197,7 +198,7 @@ def test_gradient_finite_at_zero_and_full_cloud(cf, water):
 
 def column_fluxes(cloud_levels=None, lwp=0.0, iwp=0.0):
     components = [
-        climt.CorkCloudOptics(),
+        climt.CorkCloudOptics(table="earth_default_cloud_optics"),
         climt.CorkLongwaveRadiation(optics="correlated_k",
                                     table="earth_low_res_lw"),
         climt.CorkShortwaveRadiation(optics="correlated_k",
@@ -353,11 +354,13 @@ def test_builder_reproduces_ga9_fits(phase, region):
 @pytest.mark.skipif(
     not os.path.isdir(os.path.join(SOCRATES, "data", "cloud")),
     reason="set SOCRATES_SRC to a SOCRATES 2511 source tree")
-def test_shipped_table_is_the_builder_output():
+@pytest.mark.parametrize("stem, options", [
+    ("earth_default_cloud_optics", {}),
+    ("earth_sw_cloud_optics", {"shortwave_table": "earth_sw", "spectrum": "sun_lean"})])
+def test_shipped_table_is_the_builder_output(stem, options):
     build = builder()
-    variables, _ = build.build_table(SOCRATES)
-    table = np.load(
-        REPO / "climt/_data/cork/cloud_optics/earth_cloud_optics.npz")
+    variables, _ = build.build_table(SOCRATES, **options)
+    table = np.load(REPO / f"climt/_data/cork/cloud_optics/{stem}.npz")
     assert set(table.files) == set(variables)
     for name, (_, value) in variables.items():
         np.testing.assert_allclose(table[name], value, rtol=1e-10)
@@ -377,8 +380,9 @@ def test_ice_file_dimension_is_three_halves_volume_over_area():
 # --- band layouts ----------------------------------------------------------
 
 
-@pytest.mark.parametrize("stem", ["earth_cloud_optics",
-                                  "earth_high_res_cloud_optics"])
+@pytest.mark.parametrize("stem", ["earth_default_cloud_optics",
+                                  "earth_high_res_cloud_optics",
+                                  "earth_sw_cloud_optics"])
 def test_netcdf_tables_match_npz(stem):
     netcdf_file = pytest.importorskip("scipy.io").netcdf_file
     directory = REPO / "climt/_data/cork/cloud_optics"
@@ -396,7 +400,7 @@ def test_radiation_reports_its_bands_and_default_state_has_them():
     radiation = climt.CorkLongwaveRadiation(optics="correlated_k",
                                             table="earth_low_res_lw")
     state = climt.get_default_state(
-        [climt.CorkCloudOptics(), radiation],
+        [climt.CorkCloudOptics(table="earth_default_cloud_optics"), radiation],
         grid_state=climt.get_grid(nx=2, ny=1, nz=30))
     def columns(field):
         assert field.dims[0] == "num_longwave_bands"
@@ -408,16 +412,16 @@ def test_radiation_reports_its_bands_and_default_state_has_them():
         np.testing.assert_array_equal(columns(fields[UPPER]),
                                       np.repeat(limits[:, 1:], 2, axis=1))
     alone = climt.get_default_state(
-        [climt.CorkCloudOptics()], grid_state=climt.get_grid(nx=1, ny=1, nz=30))
+        [climt.CorkCloudOptics(table="earth_default_cloud_optics")], grid_state=climt.get_grid(nx=1, ny=1, nz=30))
     assert np.isnan(alone[LOWER].values).all()
 
 
 def test_high_res_table_differs_only_in_longwave_bands():
-    low = climt.CorkCloudOptics().array_call(arrays(lwp=0.05, iwp=0.01))
+    low = climt.CorkCloudOptics(table="earth_default_cloud_optics").array_call(arrays(lwp=0.05, iwp=0.01))
     high = climt.CorkCloudOptics(
         table="earth_high_res_cloud_optics").array_call(
             arrays(lwp=0.05, iwp=0.01))
-    assert high[TAU_LW].shape[-1] == 17 and low[TAU_LW].shape[-1] == 14
+    assert high[TAU_LW].shape[-1] == 18 and low[TAU_LW].shape[-1] == 14
     for name in (TAU_SW, SSA, G):
         np.testing.assert_array_equal(high[name], low[name])
 
@@ -455,7 +459,7 @@ def test_other_band_count_raises():
 
 def test_equal_count_other_edges_raise(tmp_path):
     directory = REPO / "climt/_data/cork/cloud_optics"
-    table = dict(np.load(directory / "earth_cloud_optics.npz"))
+    table = dict(np.load(directory / "earth_default_cloud_optics.npz"))
     limits = table["longwave_band_wavenumber_limits"].copy()
     limits[3, 1] += 20.0
     limits[4, 0] += 20.0
@@ -468,7 +472,7 @@ def test_equal_count_other_edges_raise(tmp_path):
 
 
 def test_matching_bands_run_and_lower_olr():
-    (clouds, radiation), state = column_state(climt.CorkCloudOptics())
+    (clouds, radiation), state = column_state(climt.CorkCloudOptics(table="earth_default_cloud_optics"))
     def olr():
         return float(radiation(state)[1][
             "upwelling_longwave_flux_in_air"][-1].values.item())
@@ -483,10 +487,32 @@ def test_jit_skips_the_check_and_runs():
     jax.config.update("jax_enable_x64", True)
     import jax.numpy as jnp
 
-    component = climt.CorkCloudOptics()
+    component = climt.CorkCloudOptics(table="earth_default_cloud_optics")
     state = {k: jnp.asarray(v) for k, v in arrays(shape=(3, 2)).items()}
     state[LOWER] = jnp.zeros((14, 2))      # wrong, but traced under jit
     out = jax.jit(component.array_call)(state)
     assert np.all(np.isfinite(out[TAU_LW]))
     with pytest.raises(ValueError, match="radiation reports the bands"):
         component.array_call(state)
+
+
+@pytest.mark.parametrize("cloud_kwargs, table, name", [
+    ({}, None, "earth_lw"),
+    pytest.param({"table": "earth_high_res_cloud_optics"}, "earth_high_res_lw",
+                 "earth_high_res_lw", marks=needs_release_table("earth_high_res_lw"))])
+def test_shipped_pairs_match(cloud_kwargs, table, name):
+    """The default cloud optics fit the default longwave table, and the
+    high-resolution ones the high-resolution table."""
+    from climt._components.cork.optics.correlated_k import load_k_table
+
+    (clouds, radiation), state = column_state(
+        climt.CorkCloudOptics(**cloud_kwargs), table=table)
+    np.testing.assert_array_equal(
+        radiation.longwave_band_wavenumber_limits,
+        load_k_table(name)["band_wavenumber_limits"])
+    for gas in ("ozone", "methane", "nitrous_oxide"):
+        assert f"mole_fraction_of_{gas}_in_air" in radiation.input_properties
+    clear = radiation(state)[1]["upwelling_longwave_flux_in_air"].values[-1]
+    state.update(clouds(state))
+    cloudy = radiation(state)[1]["upwelling_longwave_flux_in_air"].values[-1]
+    assert (cloudy < clear - 1.0).all()

@@ -11,9 +11,9 @@ import jax.numpy as jnp
 import numpy as np
 from jax import lax
 
-from ..common import MOLAR_MASS, MOLAR_MASS_DRY_AIR
 from ..optics.correlated_k import _CO2_INTERP_LOGK, k_log_tp, planck_temperature_grid
-from ..optics.correlated_k_jax import _bracket, compute_tau_jax, compute_tau_without_axes_jax
+from ..optics.correlated_k_jax import _bracket, compute_tau_jax
+from ..optics.minor_gases import table_arrays as minor_table_arrays
 
 DIFFUSIVITY_FACTOR = 1.66
 
@@ -95,17 +95,11 @@ def lw_transport_jax(
 # Phase 3 — static table container + differentiable orchestrator
 # ---------------------------------------------------------------------------
 
-# Mass ratio M_H2O / M_dry_air, for specific humidity -> H2O VMR conversion.
-_M_H2O_RATIO = MOLAR_MASS["h2o"] / MOLAR_MASS_DRY_AIR
-
-
 class CorkLWTable(NamedTuple):
-    k: jnp.ndarray              # 7-D with H2O and CO2 axes, 5-D without
+    k: jnp.ndarray
     T_grid: jnp.ndarray
     p_grid_log: jnp.ndarray
-    T_step: jnp.ndarray         # node spacings, for a table without axes
-    p_step: jnp.ndarray
-    log_x_grid: jnp.ndarray     # None without axes, as log_c_grid
+    log_x_grid: jnp.ndarray
     log_c_grid: jnp.ndarray
     planck_frac: jnp.ndarray
     planck_T_grid: jnp.ndarray
@@ -113,6 +107,7 @@ class CorkLWTable(NamedTuple):
     has_cont: bool
     log_cont: jnp.ndarray
     co2_logk: bool
+    ndim: int
     log_tp: bool
     minor: dict = None     # minor gases (minor_gases.minor_gas_tau's table_arrays), or None
 
@@ -120,23 +115,28 @@ class CorkLWTable(NamedTuple):
 def build_cork_lw_table(table):
     """Host-side: pack a loaded numpy k-table dict into static jnp arrays.
 
-    Only valid for k per kg of air with H2O and CO2 axes (7-D) or without any (5-D).
+    Supports 5-, 6- and 7-D additive premixed correlated-k tables.
     """
     k = np.asarray(table["k_coefficients"])
-    assert k.ndim in (5, 7), "JAX LW path requires a 5-D or a 7-D additive-CO2 k-table"
-
-    def log_grid(name):
-        if k.ndim == 5:
-            return None
-        grid = np.asarray(table[name], dtype=np.float64)
-        return jnp.asarray(np.log(np.maximum(grid, 1e-30)), dtype=jnp.float64)
-
-    def step(name):
-        # In the table's own precision, as ``interpolate_k`` takes it.
-        return jnp.asarray(np.diff(np.asarray(table[name])), dtype=jnp.float64)
-
-    has_cont = ("continuum_kappa" in table
-                and np.asarray(table["continuum_kappa"]).ndim == 4)
+    if k.ndim not in (5, 6, 7):
+        raise ValueError(
+            f"JAX LW path requires a 5-, 6- or 7-D correlated-k table; got {k.ndim}-D"
+        )
+    if k.ndim >= 6:
+        x_grid = np.asarray(table["h2o_vmr_grid"], dtype=np.float64)
+        log_x_grid = np.log(np.maximum(x_grid, 1e-30))
+    else:
+        log_x_grid = np.zeros(2, dtype=np.float64)
+    if k.ndim == 7:
+        c_grid = np.asarray(table["co2_vmr_grid"], dtype=np.float64)
+        log_c_grid = np.log(np.maximum(c_grid, 1e-30))
+    else:
+        log_c_grid = np.zeros(2, dtype=np.float64)
+    has_cont = (
+        k.ndim >= 6
+        and "continuum_kappa" in table
+        and np.asarray(table["continuum_kappa"]).ndim == 4
+    )
     if has_cont:
         log_cont = np.log(np.maximum(
             np.asarray(table["continuum_kappa"], dtype=np.float64), 1e-40))
@@ -147,35 +147,18 @@ def build_cork_lw_table(table):
             k=jnp.asarray(k, dtype=jnp.float64),
             T_grid=jnp.asarray(table["temperature_grid"], dtype=jnp.float64),
             p_grid_log=jnp.asarray(table["pressure_grid_log"], dtype=jnp.float64),
-            T_step=step("temperature_grid"),
-            p_step=step("pressure_grid_log"),
-            log_x_grid=log_grid("h2o_vmr_grid"),
-            log_c_grid=log_grid("co2_vmr_grid"),
+            log_x_grid=jnp.asarray(log_x_grid, dtype=jnp.float64),
+            log_c_grid=jnp.asarray(log_c_grid, dtype=jnp.float64),
             planck_frac=jnp.asarray(table["planck_fraction"], dtype=jnp.float64),
             planck_T_grid=jnp.asarray(planck_temperature_grid(table), dtype=jnp.float64),
             gpoint_weights=jnp.asarray(table["gpoint_weights"], dtype=jnp.float64),
             has_cont=bool(has_cont),
             log_cont=jnp.asarray(log_cont, dtype=jnp.float64),
             co2_logk=bool(_CO2_INTERP_LOGK),
+            ndim=int(k.ndim),
             log_tp=k_log_tp(table),
-            minor=_minor_arrays(table),
+            minor=minor_table_arrays(jnp, table),
         )
-
-
-def _minor_arrays(table):
-    """The minor gases' arrays for ``minor_gases.minor_gas_tau`` (k as jnp; the
-    weights and band mask as NumPy: they are static), or None."""
-    from ..optics import minor_gases
-
-    if not minor_gases.minor_gas_names(table):
-        return None
-    return dict(
-        minor_k=jnp.asarray(table["minor_k_coefficients"], dtype=jnp.float64),
-        T_grid=jnp.asarray(table["temperature_grid"], dtype=jnp.float64),
-        p_grid_log=jnp.asarray(table["pressure_grid_log"], dtype=jnp.float64),
-        weights=np.asarray(table["gpoint_weights"], dtype=np.float64),
-        mask=minor_gases.band_mask(table),
-    )
 
 
 def _column_amount_jax(q, p_int, g):
@@ -190,8 +173,8 @@ def _heating_rate_jax(net_flux, p_int, g, cpd):
 
 
 def cork_lw_jax(T, p, p_int, T_surf, h2o, co2, emissivity, tau_cloud,
-                jtable, sigma, g, cpd, diffusivity_factor=DIFFUSIVITY_FACTOR,
-                minor_mmr=None, h2o_molar_mass_ratio=_M_H2O_RATIO):
+                jtable, sigma, g, cpd, h2o_molar_mass_ratio,
+                diffusivity_factor=DIFFUSIVITY_FACTOR, minor_mmr=None):
     """Differentiable LW orchestrator: optics -> Planck -> transport -> heating.
 
     Args:
@@ -208,10 +191,10 @@ def cork_lw_jax(T, p, p_int, T_surf, h2o, co2, emissivity, tau_cloud,
         sigma: Stefan-Boltzmann constant [W/m^2/K^4]
         g: gravitational acceleration [m/s^2]
         cpd: dry-air heat capacity [J/kg/K]
+        h2o_molar_mass_ratio: M_H2O / M_dry_air, for specific humidity ->
+            H2O mole fraction (the registry's; see common.molar_mass_ratio)
         minor_mmr: (nminor, nlev, ncol) mass mixing ratios of the table's minor
             gases [kg per kg of air] (needed when it has them)
-        h2o_molar_mass_ratio: M_H2O / M_dry of the planet, which turns ``h2o``
-            into the mole fraction of the table's H2O axis (default: Earth's)
 
     Returns:
         tendency: (nlev, ncol) temperature tendency [K/s]
@@ -224,25 +207,29 @@ def cork_lw_jax(T, p, p_int, T_surf, h2o, co2, emissivity, tau_cloud,
     nlev, ncol = T.shape
     # gas amount is column air mass (k per kg of air); H2O enters via the X axis.
     air = _column_amount_jax(jnp.ones((nlev, ncol)), p_int, g)
+    gas_amounts = air[None, :, :]                       # (1,nlev,ncol)
+
     log_p = jnp.log(jnp.maximum(p, 1.0))
-    if jtable.log_x_grid is None:
-        tau = compute_tau_without_axes_jax(
-            T, log_p, air, jtable.k, jtable.T_grid, jtable.p_grid_log,
-            jtable.T_step, jtable.p_step, jtable.log_tp)
-    else:
-        gas_amounts = air[None, :, :]                       # (1,nlev,ncol)
+    if jtable.ndim >= 6:
         h2o_vmr = h2o / jnp.maximum(h2o + (1.0 - h2o) * h2o_molar_mass_ratio, 1e-30)
         x_lo = jnp.exp(jtable.log_x_grid[0])
         x_hi = jnp.exp(jtable.log_x_grid[-1])
+        log_x = jnp.log(jnp.maximum(jnp.clip(h2o_vmr, x_lo, x_hi), 1e-30))
+    else:
+        log_x = None
+    if jtable.ndim == 7:
         c_lo = jnp.exp(jtable.log_c_grid[0])
         c_hi = jnp.exp(jtable.log_c_grid[-1])
-        log_x = jnp.log(jnp.maximum(jnp.clip(h2o_vmr, x_lo, x_hi), 1e-30))
         log_c = jnp.log(jnp.maximum(jnp.clip(co2, c_lo, c_hi), 1e-30))
-        tau = compute_tau_jax(
-            T, log_p, log_x, log_c, gas_amounts,
-            jtable.k, jtable.T_grid, jtable.p_grid_log,
-            jtable.log_x_grid, jtable.log_c_grid,
-            jtable.has_cont, jtable.log_cont, jtable.co2_logk, jtable.log_tp)
+    else:
+        log_c = None
+
+    tau = compute_tau_jax(
+        T, log_p, log_x, log_c, gas_amounts,
+        jtable.k, jtable.T_grid, jtable.p_grid_log,
+        jtable.log_x_grid, jtable.log_c_grid,
+        jtable.has_cont, jtable.log_cont, jtable.co2_logk, jtable.log_tp,
+        ndim=jtable.ndim)
     if jtable.minor is not None:
         from ..optics.minor_gases import minor_gas_tau
         tau = minor_gas_tau(jnp, jtable.minor, tau, T, log_p, minor_mmr, air, jtable.log_tp)

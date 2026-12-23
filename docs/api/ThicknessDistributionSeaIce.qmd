@@ -1,0 +1,125 @@
+# ThicknessDistributionSeaIce { #climt.ThicknessDistributionSeaIce }
+
+```python
+ThicknessDistributionSeaIce(
+    bins=None,
+    coupling_interval=3600.0,
+    mechanics='volume_conserving',
+    frozen_snowfall=False,
+    **kwargs,
+)
+```
+
+Sea ice with a thickness distribution g(h) in every sea cell (stage 1: no drift).
+
+Each sea cell (``area_type == "sea"``) holds an open-water fraction A and
+N thickness categories (bins), each with an area fraction a_n and a
+volume v_n per unit cell area, so A + Σ a_n = 1, and one snow volume on
+the ice. Each step it splits the cell's surface fluxes over open water and
+the bins (shortwave by each surface's albedo, the rest linearised in
+surface temperature with the flux derivative D), solves a zero-layer
+surface balance in each bin, grows and melts the ice, moves it along
+thickness (climt-fv) and spreads it by volume-conserving diffusion in
+thickness, which only opens water. The energy closes to round-off every
+step in every sea cell:
+
+    F̄ + H_precip = (E_new − E_old)/Δt + H_ocean,
+    E = −L_f (ρ_i Σ v_n + ρ_s V_s),
+
+reported as ``sea_ice_energy_residual``. Other columns are returned as
+given (outputs) and 0 (diagnostics).
+
+It is the upper surface of a ``CoupledSurface`` stack over an ocean::
+
+    ocean = CodronOcean(ekman=False, gent_mcwilliams=False, diffusion=False,
+                        minimum_temperature=None)
+    CoupledSurface([Surface(ocean, "sea", interval=timedelta(hours=1), name="ocean"),
+                    Surface(ThicknessDistributionSeaIce(), "sea", over="ocean"), ...])
+
+It reads the ocean's layer-1 temperature as ``sea_surface_temperature``
+(the stack renames the ocean's ``surface_temperature``), writes the
+cell's ``surface_temperature`` (area mean of open water and bins) and the
+four albedos, and reports ``heat_flux_into_surface_below``, the heat into
+the ocean, a mean over its step. It passes no stress down, so the ocean
+gets the atmosphere's. After each ocean step ``adjust_below`` turns any
+layer below the freezing point into new ice (frazil).
+
+Nothing checks that the ice and the ocean under it agree. The user must
+keep them consistent:
+
+- ``mixed_layer_depth``, ``deep_layer_depth``, ``sea_water_density`` and
+  ``sea_water_heat_capacity`` must equal the ocean's;
+- ``coupling_interval`` must equal the ocean's ``Surface`` interval (it
+  caps the basal heat flux);
+- the ocean needs ``minimum_temperature=None``, so that frazil, not a
+  freezing floor, takes the heat below the freezing point;
+- ``CodronOcean`` in a single column must be a slab (``ekman=False,
+  gent_mcwilliams=False, diffusion=False``).
+
+State fields (category fields on ``["sea_ice_categories", "*"]``):
+
+- in and out: ``open_water_area_fraction``,
+  ``sea_ice_area_fraction_in_category``, ``sea_ice_volume_in_category``
+  (m per unit cell area), ``snow_volume_on_sea_ice`` (m),
+  ``sea_ice_surface_temperature_in_category`` (K, diagnostic and first
+  guess only), ``surface_temperature`` and the four RRTMG albedos
+  (visible value in the shortwave pair, near-infrared in the other);
+- in only: ``sea_surface_temperature``, the four radiative fluxes
+  (surface = interface 0), the two turbulent fluxes, lowest-level air
+  temperature, pressure and wind, ``surface_air_pressure``, the two
+  precipitation rates, the two wind stresses and ``area_type``;
+- diagnostics (W m⁻² unless stated): ``heat_flux_into_surface_below``,
+  ``sea_ice_concentration`` (1 − A), ``sea_ice_volume`` (m),
+  ``sea_ice_thickness`` (m, Σv/Σa, 0 where no ice),
+  ``surface_snow_thickness`` (m), ``sea_ice_surface_melt_heat_flux``,
+  ``sea_ice_basal_heat_flux``, ``sea_ice_snowfall_heat_flux``,
+  ``sea_ice_frozen_snowfall_heat_flux``, ``sea_ice_closure_heat_flux``,
+  ``sea_ice_energy_residual`` and, with ``mechanics="toppaladoddi2023"``,
+  ``sea_ice_mechanical_volume_loss_heat_flux``.
+
+``initial_sea_ice_state(state)`` gives ice-free starting fields.
+
+## Arguments
+
+Args:
+    bins (ThicknessBins or None): The thickness categories; None gives
+        ``sinh_bins()`` (26 bins up to 13.3 m).
+    coupling_interval (float or timedelta): The interval of the ocean
+        under the ice, s. Must equal that ocean's ``Surface`` interval.
+    mechanics (str): ``"volume_conserving"`` (default): diffusion in
+        thickness that conserves ice volume. ``"toppaladoddi2023"``:
+        also TW17's thinning k₁ = 0.048·1.5 m/10⁶ s and an export of
+        10 % of the ice per year, added to the growth rates of the
+        bins. It removes ice volume without its latent heat, so energy
+        is not conserved; that heat is reported as
+        ``sea_ice_mechanical_volume_loss_heat_flux``, is not passed to
+        the ocean and is counted in ``sea_ice_energy_residual``. It
+        exists to reproduce TW17 only.
+    frozen_snowfall (bool): For atmospheres with an ice phase
+        (``SundqvistCondensation``): read ``snowfall_amount`` and
+        ``precipitation_amount`` (kg m⁻² over the condensation step)
+        and take the frozen part of the stratiform precipitation as
+        snow that arrives frozen. If False, a state that holds
+        ``snowfall_amount`` raises ``ValueError``, so the latent heat
+        of fusion the atmosphere already released is never added
+        twice.
+    **kwargs: Arguments named like the fields of ``SeaIceParameters``
+        (``frazil_thickness=0.15``, ``mixed_layer_depth=...``)
+        override the parameters; the rest go to ``sympl.Stepper``.
+
+## initial_sea_ice_state { #climt.initial_sea_ice_state }
+
+```python
+initial_sea_ice_state(state, bins=None)
+```
+
+Ice-free starting fields for ``ThicknessDistributionSeaIce``.
+
+Open water everywhere (A = 1), no ice or snow, every category at the
+freezing point of sea water (``SeaIceParameters().freezing_temperature``,
+the registry's ``freezing_temperature_of_sea_water``), and
+``sea_surface_temperature`` set to the state's ``surface_temperature`` in K
+(a start from an ocean-only run, whose surface temperature is the SST).
+Horizontal dims are those of ``surface_temperature``. Returns new
+quantities of the active sympl backend; the caller adds only the fields
+the state lacks.

@@ -18,8 +18,8 @@ Cases, each with and without clouds:
 - ``rrtmg_h2o_co2``: also without O2 and the halocarbons (only the gases CORK's
   Earth tables are meant to hold);
 - ``cork``: CORK with the shipped Earth tables and ``CorkCloudOptics``;
-- ``cork_thick``: the droplets' thick-average single-scattering albedo in place
-  of the thin one;
+- ``cork_thin``: the thin-average single-scattering albedo of droplets and ice,
+  which the shipped cloud optics used until 23 Dec 2026, in place of the thick;
 
 ``rrtmg_bottom_t0`` (diagnostic) is ``rrtmg`` with the temperature of its
 lowest longwave interface set to the lowest layer's, not the surface's: CORK
@@ -40,6 +40,11 @@ Gaussian area weights and the six samples equally.
 
 Writes ``global_means.csv``, ``heating_rates.csv`` and figures to
 ``debug_data/cork_vs_rrtmg_amip/``.
+
+The April shortwave split and the CO2-doubling numbers quoted with these results
+were computed ad hoc; this script does not make them. RRTMG takes specific
+humidity as a dry mixing ratio, so it sees up to about 2 % less water vapour
+than the state holds.
 """
 import argparse
 import csv
@@ -165,19 +170,20 @@ def rrtmg_bottom_t0(state, number, seed_base):
 
 
 class CORK:
-    def __init__(self, thick=False):
+    def __init__(self, thin=False):
         self.shortwave = climt.CorkShortwaveRadiation(optics="correlated_k", table="earth_low_res_sw")
         self.longwave = climt.CorkLongwaveRadiation(optics="correlated_k", table="earth_low_res_lw")
-        self.clouds = climt.CorkCloudOptics()
-        if thick:
+        self.clouds = climt.CorkCloudOptics(table="earth_default_cloud_optics")
+        if thin:
             path = os.path.join(os.path.dirname(climt.__file__), "_data", "cork", "cloud_optics",
-                                "earth_cloud_optics.nc")
+                                "earth_default_cloud_optics.nc")
             with netCDF4.Dataset(path) as nc:
                 nc.set_auto_mask(False)
-                albedo = np.array(nc["liquid_shortwave_single_scattering_albedo_thick"][:])
-            key = "liquid_shortwave_single_scattering_albedo"
-            assert albedo.shape == self.clouds._table[key].shape
-            self.clouds._table[key] = albedo
+                for phase in ("liquid", "ice"):
+                    key = f"{phase}_shortwave_single_scattering_albedo"
+                    albedo = np.array(nc[f"{key}_thin"][:])
+                    assert albedo.shape == self.clouds._table[key].shape
+                    self.clouds._table[key] = albedo
 
     def state(self, saved, factor):
         """CORK's inputs from the saved RRTMG inputs."""
@@ -192,6 +198,10 @@ class CORK:
         state["surface_longwave_emissivity"] = DataArray(
             np.ones((nbands,) + columns.shape), dims=("num_longwave_bands",) + columns.dims,
             attrs={"units": "dimensionless"})
+        for name, edge in zip(("lower", "upper"), self.longwave.longwave_band_wavenumber_limits.T):
+            state[f"longwave_band_{name}_wavenumber"] = DataArray(
+                np.broadcast_to(np.asarray(edge, float)[:, None, None], (nbands,) + columns.shape).copy(),
+                dims=("num_longwave_bands",) + columns.dims, attrs={"units": "cm^-1"})
         state["flux_adjustment_for_earth_sun_distance"] = columns.copy(
             data=np.full(columns.shape, factor))
         state["flux_adjustment_for_earth_sun_distance"].attrs["units"] = "dimensionless"
@@ -257,7 +267,7 @@ def main():
     weights = gauss / gauss.sum()
 
     rrtmg = RRTMG()
-    schemes = {"rrtmg": rrtmg, "cork": CORK(), "cork_thick": CORK(thick=True)}
+    schemes = {"rrtmg": rrtmg, "cork": CORK(), "cork_thin": CORK(thin=True)}
     zonal = {}       # (case, sky, quantity) -> list over samples of zonal means
     pressure = []
     for month in MONTHS:
@@ -275,7 +285,7 @@ def main():
                 results["rrtmg_h2o_co2" + suffix] = rrtmg(
                     without_gases(inputs, MISSING + OTHER), number, attributes["seed_base"])
                 results["cork" + suffix] = schemes["cork"](inputs, factor)
-                results["cork_thick" + suffix] = schemes["cork_thick"](inputs, factor)
+                results["cork_thin" + suffix] = schemes["cork_thin"](inputs, factor)
             print(f"Earth-Sun factor passed to CORK: {factor:.5f}", flush=True)
             bottom = rrtmg_bottom_t0(state, number, attributes["seed_base"])
             results["rrtmg_bottom_t0"] = {sky: dict(results["rrtmg"][sky], **bottom[sky])
@@ -322,7 +332,7 @@ def main():
 
     print("\nCORK minus RRTMG = missing gases (RRTMG without O3, CH4, N2O minus RRTMG) + the rest")
     for suffix in ("", "_overcast"):
-        for cork in ("cork", "cork_thick"):
+        for cork in ("cork", "cork_thin"):
             for sky in ("clear", "cloudy", "cre"):
                 for q in ("olr", "asr", "sfc_net", "sfc_sw_net", "sfc_lw_net"):
                     full = table["rrtmg" + suffix, sky][q]
@@ -337,7 +347,7 @@ def main():
     troposphere = pressure > TROPOPAUSE
     pairs = [(a + s, b + s) for s in ("", "_overcast") for a, b in
              (("cork", "rrtmg"), ("rrtmg_no_o3_ch4_n2o", "rrtmg"), ("cork", "rrtmg_no_o3_ch4_n2o"),
-              ("cork_thick", "rrtmg"))]
+              ("cork_thin", "rrtmg"))]
     pairs += [("rrtmg_bottom_t0", "rrtmg"), ("cork", "rrtmg_bottom_t0")]
     with open(os.path.join(OUTPUT, "heating_rates.csv"), "w", newline="") as handle:
         writer = csv.writer(handle)
@@ -374,7 +384,7 @@ def plot(mean, zonal, pressure, latitude):
         for ax, band, title in zip(row, ("sw", "lw"), ("shortwave", "longwave")):
             for case, label, style in (("cork", "CORK - RRTMG", "-"),
                                        ("rrtmg_no_o3_ch4_n2o", "missing gases", "--"),
-                                       ("cork_thick", "CORK thick droplets - RRTMG", ":")):
+                                       ("cork_thin", "CORK thin average - RRTMG", ":")):
                 ax.plot(mean[case, sky, "hr_" + band] - mean["rrtmg", sky, "hr_" + band],
                         pressure / 100, style, label=label)
             ax.axvline(0, color="0.7", lw=0.8)
@@ -402,7 +412,7 @@ def plot(mean, zonal, pressure, latitude):
     for ax, (key, title) in zip(axes, panels):
         for case, label, style in (("cork", "CORK - RRTMG", "-"),
                                    ("rrtmg_no_o3_ch4_n2o", "missing gases", "--"),
-                                   ("cork_thick", "CORK thick droplets - RRTMG", ":")):
+                                   ("cork_thin", "CORK thin average - RRTMG", ":")):
             ax.plot(latitude, value(case, key) - value("rrtmg", key), style, label=label)
         ax.axhline(0, color="0.7", lw=0.8)
         ax.set_title(title + (" (all sky)" if not key.endswith("cre") else ""))

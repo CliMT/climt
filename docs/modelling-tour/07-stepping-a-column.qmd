@@ -424,7 +424,7 @@ does not change.
 
    Now compare with the textbook estimate for a slab radiating as a blackbody,
    `ρ c_p h / (4σT³)` — with `h = 2` m, `ρ c_p ≈ 4.3 × 10⁶` J m⁻³ K⁻¹ (read the
-   `sea_water_density` and `surface_thermal_capacity` out of the state) and
+   `surface_material_density` and `surface_thermal_capacity` out of the state) and
    `T = 335.5` K. It gives about 12 days, five times too fast. Find the two
    reasons. (One: the surface does not radiate to space — at `τ_∞ = 4` most of
    what it emits is absorbed above it, so the OLR rises by far less than `4σT³`

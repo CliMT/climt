@@ -83,11 +83,11 @@ def _ranges(has, edges) -> list[list[float]]:
 
 def _check_separate(gases, axis_set) -> None:
     """Raise NotImplementedError unless CORK can hold ``gases`` apart from the axes."""
-    others = [g for g in gases if g not in MINOR_GASES]
+    others = [g for g in gases if g not in MINOR_GASES["lw"]]
     if others:
         raise NotImplementedError(f"{', '.join(others)} would be stored apart from the amount "
                                   f"axes ({axis_label(axis_set)}), but CORK takes only "
-                                  f"{', '.join(MINOR_GASES)} that way")
+                                  f"{', '.join(MINOR_GASES['lw'])} that way")
 
 
 def write_recipe(base, layout, edges_cm1, quadrature, axis_set, stored, path) -> None:

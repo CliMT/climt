@@ -54,6 +54,31 @@ def test_cork_lw_x64_off_is_refused_with_the_fix():
     assert result.returncode == 0, result.stderr
 
 
+def test_new_ports_x64_off_are_refused_with_the_fix():
+    code = (
+        "from datetime import timedelta\n"
+        "import jax, jax.numpy as jnp, climt\n"
+        "from climt._core.jax_support import JaxPrecisionError\n"
+        "assert not jax.config.jax_enable_x64\n"
+        "dt = timedelta(minutes=15)\n"
+        "calls = [\n"
+        "    lambda: climt.CorkShortwaveRadiation(optics='correlated_k', table='earth_low_res_sw')"
+        ".array_call({'T': jnp.ones((10, 2))}),\n"
+        "    lambda: climt.HuangCondensation().array_call({'air_temperature': jnp.ones((10, 2))}, dt),\n"
+        "    lambda: climt.StableBoundaryLayer().array_call({'air_temperature': jnp.ones((10, 2))}, dt),\n"
+        "]\n"
+        "for call in calls:\n"
+        "    try:\n"
+        "        call()\n"
+        "    except JaxPrecisionError as error:\n"
+        "        assert 'jax.config.update(\"jax_enable_x64\", True)' in str(error)\n"
+        "    else:\n"
+        "        raise SystemExit('no error')\n"
+    )
+    result = run(code)
+    assert result.returncode == 0, result.stderr
+
+
 @pytest.mark.parametrize("kwargs, word", [
     ({"optics": "correlated_k", "table": "earth_low_res_lw", "diagnostics_level": 1}, "diagnostics_level"),
     ({"optics": "parmentier"}, "optics"),
@@ -83,7 +108,12 @@ def test_cork_lw_refuses_non_7d_or_non_premixed_table():
 
 def test_has_jax_kernel_flags():
     flagged = {cls.__name__ for cls in climt._components.__all__ if getattr(cls, "has_jax_kernel", False)}
-    assert flagged == {"EmanuelConvectionPython", "CorkLongwaveRadiation", "CorkCloudOptics"}
+    assert flagged == {"EmanuelConvectionPython", "CorkLongwaveRadiation", "CorkShortwaveRadiation",
+                       "HuangCondensation", "StableBoundaryLayer", "LouisDrag",
+                       "SurfaceLayerDiagnostics", "SurfaceLayerDrag",
+                       "CodronOcean", "SimCloud", "KeplerInstellation",
+                       "LagrangianPressureTendency", "CorkCloudOptics", "BucketHydrology",
+                       "DataOcean", "LandIce", "ConstantDrag"}
 
 
 def test_dispatch_triggers_on_non_temperature_jax_input():

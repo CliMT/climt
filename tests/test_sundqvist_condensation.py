@@ -3,7 +3,7 @@ import pytest
 from sympl import get_constant
 
 from climt._core.backend import HAS_NUMBA
-from climt._components.simcloud.condensation import _huang_q_sat_and_slope
+from climt._core.saturation import huang_q_sat_and_slope as _huang_q_sat_and_slope
 from climt._components.sundqvist_condensation import (
     SundqvistParams,
     _equilibrium_step_kernel,
@@ -347,39 +347,50 @@ def _make_column_state(T_1d, qv_1d, qc_1d, qi_1d, p_int_1d, area_type=None, comp
     return state
 
 
-def test_null_limit_u00_to_one_matches_huang_condensation():
-    """§5 test 2: u00 = 1 - 1e-9, use_autoconversion=False, supersaturated start ->
-    output T and q_v match HuangCondensation to rtol=1e-6."""
+def _null_limit_pair(T_1d, p_int):
+    """Sundqvist at u00 = 1 - 1e-9 without autoconversion, and HuangCondensation,
+    one 600 s step each from the same column 0.05 % supersaturated everywhere."""
     params = _default_params()
-    p_int = np.array([100000.0, 85000.0, 65000.0, 40000.0])
     p_mid = 0.5 * (p_int[:-1] + p_int[1:])
-    T_1d = np.array([288.0, 260.0, 230.0])
-    qs_1d = np.array([_huang_q_sat_and_slope(float(t), float(p), params)[0] for t, p in zip(T_1d, p_mid)])
+    qs_1d = np.array([_huang_q_sat_and_slope(float(t), float(p), params)[0]
+                      for t, p in zip(T_1d, p_mid)])
     qv_1d = 1.0005 * qs_1d
-
     sund = climt.SundqvistCondensation(
         u00=1.0 - 1e-9,
         use_autoconversion=False,
         use_rain_evaporation=False,
     )
     huang = climt.HuangCondensation()
-
     state_s = _make_column_state(T_1d, qv_1d, np.zeros(3), np.zeros(3), p_int, comp=sund)
     state_h = _make_column_state(T_1d, qv_1d, np.zeros(3), np.zeros(3), p_int, comp=huang)
-
     _, out_s = sund(state_s, timedelta(seconds=600))
     _, out_h = huang(state_h, timedelta(seconds=600))
+    return out_s, out_h
 
-    np.testing.assert_allclose(
-        out_s["air_temperature"].values,
-        out_h["air_temperature"].values,
-        rtol=1e-6,
-    )
-    np.testing.assert_allclose(
-        out_s["specific_humidity"].values,
-        out_h["specific_humidity"].values,
-        rtol=1e-6,
-    )
+
+def test_null_limit_u00_to_one_matches_huang_condensation():
+    """§5 test 2: u00 = 1 - 1e-9, use_autoconversion=False, supersaturated start ->
+    output T and q_v match HuangCondensation to rtol=1e-6, in a column too warm to
+    make ice."""
+    p_int = np.array([100000.0, 85000.0, 65000.0, 40000.0])
+    out_s, out_h = _null_limit_pair(np.array([300.0, 292.0, 285.0]), p_int)
+    for name in ("air_temperature", "specific_humidity"):
+        np.testing.assert_allclose(out_s[name].values, out_h[name].values, rtol=1e-6)
+
+
+def test_null_limit_differs_from_huang_only_where_huangs_ice_melts():
+    """With ice aloft the two part ways in the lowest layer only. Sundqvist keeps
+    its condensate in the layer as cloud; HuangCondensation rains it out at once,
+    and the 288 K layer melts the ice falling from the 260 K and 230 K layers, so
+    it ends colder. The layers that make the ice still match to rtol=1e-6."""
+    p_int = np.array([100000.0, 85000.0, 65000.0, 40000.0])
+    out_s, out_h = _null_limit_pair(np.array([288.0, 260.0, 230.0]), p_int)
+    s = {name: out_s[name].values.ravel() for name in ("air_temperature", "specific_humidity")}
+    h = {name: out_h[name].values.ravel() for name in ("air_temperature", "specific_humidity")}
+    for name in s:
+        np.testing.assert_allclose(s[name][1:], h[name][1:], rtol=1e-6)
+    cooling = float(s["air_temperature"][0] - h["air_temperature"][0])
+    assert 0.0 < cooling < 1e-3, cooling
 
 
 def test_memory_measures_known_forcing_and_tracks_sbk89_reference():

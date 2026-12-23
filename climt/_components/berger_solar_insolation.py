@@ -523,7 +523,7 @@ class BergerSolarInsolation(DiagnosticComponent):
         },
         "eccentricity": {
             "dims": [],
-            "units": "radians",
+            "units": "dimensionless",
         },
         "normalized_earth_sun_distance": {
             "dims": [],
