@@ -368,7 +368,9 @@ def layout_error(table: IntervalTable, layout: Layout) -> np.ndarray:
     surface of a column shorter than the longest."""
     if not layout:
         raise ValueError("the layout has no band")
+    n = table.error.shape[0]
     for i, j, _ in layout:
-        if j <= i:
-            raise ValueError(f"band from cell {i} to {j}: its end must be after its first cell")
+        if not 0 <= i < j <= n:
+            raise ValueError(f"band from cell {i} to {j}: its first cell and end must satisfy "
+                             f"0 <= first < end <= {n}")
     return sum(table.error[i, j, q] for i, j, q in layout)

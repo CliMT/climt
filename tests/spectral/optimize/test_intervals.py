@@ -408,3 +408,11 @@ def test_layouts_without_bands_are_errors(layout):
     tab = interval_errors([p], [make_absorption(p)], s, (), EDGES, 1)
     with pytest.raises(ValueError, match="layout|band"):
         layout_error(tab, layout)
+
+
+@pytest.mark.parametrize("band", [(-1, 2, 0), (2, N + 1, 0), (3, 3, 0)])
+def test_layout_error_rejects_a_band_outside_the_cells(band):
+    p, s = make_profile(), make_settings(())
+    tab = interval_errors([p], [make_absorption(p, ())], s, (), EDGES, 1)
+    with pytest.raises(ValueError, match="band from cell"):
+        layout_error(tab, (band,))

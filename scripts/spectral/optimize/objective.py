@@ -30,10 +30,11 @@ SECONDS_PER_DAY = 86400.0
 def _sides(profile) -> tuple[np.ndarray, np.ndarray]:
     """Layers below and above the split, without the top layer. The split is
     100 hPa, or the coldest layer of a column unlike Earth's in pressure (that
-    layer counts as below)."""
+    layer counts as below). Of several equally cold layers, the one at the
+    highest pressure is taken: the tropopause of an isothermal stratosphere."""
     lo, hi = EARTH_LIKE_PA
     split = (SPLIT_PA if lo <= profile.p_int[-1] <= hi
-             else profile.p_mid[np.argmin(profile.T_mid)])
+             else profile.p_mid[profile.T_mid == profile.T_mid.min()].max())
     layers = np.arange(1, profile.p_mid.size)
     below = profile.p_mid[layers] >= split
     return layers[below], layers[~below]
@@ -56,6 +57,10 @@ def scaled_errors(error, lbl, profiles, settings) -> tuple[np.ndarray, dict[str,
     group. ``lbl`` (column, state, interface) sets the forcing tolerances. The
     first state is the base one; interfaces run from the top down, and only
     those of a column's own profile are read."""
+    ncols = len(profiles), error.shape[-3], lbl.shape[0]
+    if len(set(ncols)) > 1:
+        raise ValueError("give one profile per column: {} profiles, {} columns of errors, {} of "
+                         "line-by-line fluxes".format(*ncols))
     tol = settings.tolerances
     sides = [_sides(p) for p in profiles]
     ngroups = [min(HEATING_GROUPS, *(len(s[k]) for s in sides)) for k in (0, 1)]

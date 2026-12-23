@@ -174,3 +174,37 @@ def test_leading_axes_and_nan_intervals():
         assert np.isnan(x[1, 2])
         assert x[3, 4] == pytest.approx(np.sqrt(np.mean(one[:, s[k]] ** 2)))
     assert mean[3, 4] == pytest.approx(np.mean([x[3, 4] for x in ratios.values()]))
+
+
+def test_split_in_an_isothermal_stratosphere_is_at_its_highest_pressure():
+    p_int = 2e6 * P_INT / P_INT[-1]
+    T = np.full(p_int.size - 1, 250.0)
+    T[:5] = 150.0                                   # layers 0 to 4 share the minimum
+    p = make_profile(p_int, T)
+    error = zeros(1, 1)
+    error[0, 0] = heating_error(p, np.where(p.p_mid >= p.p_mid[4], 0.1, -0.1))
+    v, s = scaled(error, profiles=[p], settings=make_settings({}))
+    np.testing.assert_allclose(v[0, s["heating below"]], np.ones(4), rtol=1e-10)
+    np.testing.assert_allclose(v[0, s["heating above"]], -np.ones(3), rtol=1e-10)
+
+
+@pytest.mark.parametrize("nprofile", [1, 3])
+def test_one_profile_per_column(nprofile):
+    with pytest.raises(ValueError, match="profile"):
+        scaled_errors(zeros(), zeros(), [make_profile()] * nprofile, make_settings())
+
+
+def test_each_tolerance_is_used_for_its_own_group():
+    s = make_settings()
+    s.tolerances.update(flux_W_m2=2.0, forcing_W_m2=0.5, heating_K_day=0.25)
+    p = make_profile()
+    error = zeros(1)
+    error[0, :] = heating_error(p, np.full(p.p_mid.size, 0.1))  # every state: no forcing
+    error[..., 0] += 1.0                            # both ends of every state
+    error[..., -1] += 1.0
+    error[0, 1:, [0, -1]] += 1.0                    # forcing 1 at both ends
+    v, sl = scaled(error, profiles=[p], settings=s)
+    r = group_ratios(v, sl)
+    assert r["top"] == pytest.approx(error[0, 0, 0] / 2.0)
+    assert r["forcing"] == pytest.approx(1.0 / 0.5)
+    np.testing.assert_allclose(v[0, sl["heating below"]][1:3], 0.1 / 0.25, rtol=1e-12)
