@@ -51,6 +51,31 @@ Dropping the 350 edge gives the smallest OLR error, but by the same kind of luck
 which also has one band over 250–420, errs by −0.8 / −1.1 there. It also raises the lower-tropospheric
 heating error from 0.09 to 0.32 K/day (RCE). So the 18-band layout is the one built, at 6 % more g-points.
 
+## The 18-band table as built (18 bands × 8 g, 18.7 MB)
+
+| | 17 bands | **18 bands** |
+|---|---|---|
+| OLR | +1.63 / +1.48 | **+0.99 / +0.69** |
+| surface down | −0.34 / +0.04 | +0.29 / +0.30 |
+| N₂O forcing | −0.31 / −0.37 | −0.15 / −0.13 |
+| ozone forcing | −0.54 / −0.68 | −0.54 / −0.68 |
+| 2×CO₂, 2×CH₄, 2×N₂O forcing, largest error | 0.09 | 0.11 |
+| cloud radiative effect at the top, deep overcast | +1.65 / +1.80 | +0.99 / +1.05 |
+| same, low liquid cloud | +0.82 / +0.22 | +0.45 / +0.17 |
+| same, thin cirrus | +0.33 / +0.35 | +0.22 / +0.24 |
+
+- Without the gases the 18-band OLR errs by −0.20 / −0.45, so part of the +0.99 / +0.69 comes from the
+  gases (+1.2 / +1.1 on adding them). The largest part is ozone's (its forcing error, above), which the
+  new edges do not touch.
+- 1800–3250 cm⁻¹ now errs by +0.57 / +0.44 (was +0.89 / +1.16).
+- The largest heating error above 550 hPa is 0.08 K/day (RCE) and 1.24 K/day (MLS, near the model top).
+- Cloud optics: `spectral_build/cloud_optics/earth_high_res18_cloud_optics.nc`, not shipped. Its bands
+  equal the table's, and the bands it shares with the 17-band file have the same coefficients.
+- Run time, 64 cloudy columns, numba, busy machine: 9.3 ms (small), 24.5 (17 bands), 23.8 (18 bands).
+  One clear column without numba: 16 ms (small), 48 ms (18 bands).
+
+Per band: `gas_error_by_band_hr18.txt`. Summary lines: `gas_tables_eval_hr18.txt`.
+
 ## N₂O against RRTMG
 
 N₂O alone lowers OLR by 3.70 line-by-line and 4.95 in RRTMG (RCE column). The gap comes from setting

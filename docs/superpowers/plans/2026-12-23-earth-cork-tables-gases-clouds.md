@@ -75,8 +75,8 @@ With the gases, the 17-band table erred by +1.6 / +1.5 W m⁻² in OLR. An error
 - [x] Check a low liquid cloud, a thin cirrus and an overcast deep cloud against a line-by-line column with spectrally resolved cloud absorption.
 
 ### 5. Build and check the longwave tables
-- [ ] Build the small and the 17-band table with the gases.
-- [ ] For both: fluxes and per-band errors, heating rates to the model top, 2×CO₂, 2×CH₄ and zero-ozone forcing, all against line-by-line.
+- [x] Build the small and the 17-band table with the gases, and the 18-band one that replaces it.
+- [x] For both: fluxes and per-band errors, heating rates to the model top, 2×CO₂, 2×CH₄ and zero-ozone forcing, all against line-by-line.
 - [x] 500-day moist RCE for the small table with O₃, CH₄ and N₂O at zero in both schemes, so it compares with the earlier runs. (climt's defaults for CH₄ and N₂O are already zero, so the earlier runs were like for like.) (+0.50 K. A second run has the gases on in both schemes.)
 - [x] Run time per call on the numpy path and with numba, cloud optics included.
 - [ ] **Stop: report to Joy.** Joy chooses the default. No shipped table changes before that.
