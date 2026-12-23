@@ -140,6 +140,11 @@ their sha256, and the citations. A CORK recipe reads these sections:
 | `source_attr` | the table's netCDF `source` (default `spectral:<recipe stem>`) |
 | `kappa_range_cm1`, `kappa_dtype`, `kappa_split_cm1` | sample κ over a wider range, hold it as float32, sample it in two pieces (how Phase 3 built its tables) |
 
+A CORK recipe may also have an `[optimize]` section, the settings for choosing
+bands and g-points (`optimize/settings.py`). `build` ignores it. With it, the
+recipe may have `[lines.<GAS>]` tables for gases that are not absorbers of the
+table yet; `build` refuses such a recipe.
+
 `[rayleigh]`, and the SOCRATES-only line keys (`source_by_band`,
 `self_broadening_fractions`, `bands`), are refused. The full list, with its
 checks, is in `cork/recipe.py`.

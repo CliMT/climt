@@ -36,6 +36,8 @@ formats; everything only one format needs lives in a table named after it::
                                    # planck_table
     [cork]                         # CORK only: ngpt, dnu_cm1, grids, composition, ...
                                    # (scripts.spectral.cork.recipe)
+    [optimize]                     # CORK only: how to choose the bands and g-points;
+                                   # ignored by build (scripts.spectral.optimize.settings)
 
 This module checks what both formats share: ``format``, ``kind``, the key
 names of the shared sections, and that no table of the other format appears.
@@ -53,7 +55,7 @@ KINDS = ("lw", "sw")
 SHARED_SECTIONS = ("bands", "weighting", "lines", "continua", "rayleigh")
 
 TOP_KEYS = frozenset({"format", "kind", "name", "description", "notes",
-                      *SHARED_SECTIONS, *FORMATS})
+                      *SHARED_SECTIONS, *FORMATS, "optimize"})
 BAND_KEYS = frozenset({"edges_cm1", "from_reference", "exclude"})
 WEIGHTING_KEYS = frozenset({"kind", "file", "enhance"})
 RAYLEIGH_KEYS = frozenset({"mode", "gases"})
@@ -136,6 +138,12 @@ def check_shared(raw: dict, path: str) -> str:
         if other != fmt and other in raw:
             raise ValueError(f"recipe {path}: [{other}] is a {_fmt_name(other)} table, but "
                              f'this recipe has format = "{fmt}"')
+    if "optimize" in raw:
+        if fmt != "cork":
+            raise ValueError(f"recipe {path}: [optimize] is for CORK tables, but this recipe "
+                             f'has format = "{fmt}"')
+        if not isinstance(raw["optimize"], dict):
+            raise ValueError("recipe key 'optimize' must be a table")
     check_keys(raw, TOP_KEYS, "")
     for k in ("kind", "name", "bands", fmt):
         if k not in raw:

@@ -72,6 +72,10 @@ it as continuum; the build sets that from ``include_mtckd_continuum``.
 SOCRATES-only line keys (``source_by_band``, ``self_broadening_fractions``,
 ``bands``, ``[lines.GAS.socrates]``) are refused.
 
+A recipe with an ``[optimize]`` section (``scripts.spectral.optimize.settings``)
+may also have ``[lines.GAS]`` tables for gases with no place in the table yet
+(``CorkRecipe.unplaced_gases``); ``build`` refuses the recipe until they have one.
+
 Relative paths resolve against the recipe's directory (``socrates:`` and
 ``ref:`` prefixes as in SOCRATES recipes).
 """
@@ -189,6 +193,13 @@ class CorkRecipe:
     @property
     def n_band(self) -> int:
         return len(self.band_edges) - 1
+
+    @property
+    def unplaced_gases(self) -> tuple[str, ...]:
+        """Gases with a [lines.GAS] table that are neither in ``composition``
+        nor on an axis."""
+        return tuple(g for g in self.lines if g not in _absorbers(
+            self.composition, self.h2o_vmr_grid, self.co2_vmr_grid))
 
     def scenario(self) -> dict:
         """The recipe as an entry of the old driver's ``SCENARIOS`` registry
@@ -343,9 +354,8 @@ class CorkRecipe:
             if grid is not None and gas in composition:
                 raise ValueError(f"{gas} is in cork.composition and has a VMR axis "
                                  f"(cork.{gas.lower()}_vmr_grid); give it in one place")
-        absorbers = list(composition) + (["H2O"] if h2o is not None else []) \
-            + (["CO2"] if co2 is not None else [])
-        lines = _line_settings(raw.get("lines", {}), absorbers, mtckd, path)
+        lines = _line_settings(raw.get("lines", {}), _absorbers(composition, h2o, co2),
+                               mtckd, path, allow_others="optimize" in raw)
         if decouple and (h2o is None or not mtckd):
             raise ValueError("cork.decouple_continuum needs cork.h2o_vmr_grid and "
                              "include_mtckd_continuum = true")
@@ -416,16 +426,23 @@ def subtract_cutoff(gas: str, mtckd: bool) -> bool:
     return gas == "H2O" and bool(mtckd)
 
 
-def _line_settings(tables: dict, absorbers: list[str], mtckd: bool,
-                   path: str) -> dict[str, LineSettings]:
-    """{gas: LineSettings} from the [lines.GAS] tables: one per absorber."""
+def _absorbers(composition, h2o_vmr_grid, co2_vmr_grid) -> list[str]:
+    """The gases a table holds: at fixed VMR, then on the H2O and CO2 axes."""
+    return list(composition) + (["H2O"] if h2o_vmr_grid is not None else []) \
+        + (["CO2"] if co2_vmr_grid is not None else [])
+
+
+def _line_settings(tables: dict, absorbers: list[str], mtckd: bool, path: str,
+                   allow_others: bool = False) -> dict[str, LineSettings]:
+    """{gas: LineSettings} from the [lines.GAS] tables: one per absorber.
+    ``allow_others``: accept tables for gases that are not absorbers."""
     out = {}
     for name, sec in tables.items():
         where = f"lines.{name}"
         if name not in HITRAN_MOLECULE_ID:
             raise ValueError(f"[{where}]: {name!r} is not a HITRAN molecule name "
                              f"(known: {', '.join(HITRAN_MOLECULE_ID)})")
-        if name not in absorbers:
+        if name not in absorbers and not allow_others:
             raise ValueError(f"recipe {path}: [{where}]: {name} is not an absorber of this "
                              "recipe (cork.composition, cork.h2o_vmr_grid for H2O, "
                              "cork.co2_vmr_grid for CO2)")
