@@ -45,6 +45,11 @@ def build(table, case="earth_rce", clouds=None, ncol=1):
     state["specific_humidity"].values[:] = c["q"][:, None, None]
     if "mole_fraction_of_carbon_dioxide_in_air" in state:
         state["mole_fraction_of_carbon_dioxide_in_air"].values[:] = 376e-6
+    # minor gases (tables that store them): ozone keeps init_ozone's profile
+    for name, x in (("mole_fraction_of_methane_in_air", 1.79e-6),
+                    ("mole_fraction_of_nitrous_oxide_in_air", 3.2e-7)):
+        if name in state:
+            state[name].values[:] = x
     if clouds:
         p = c["p_mid"]
         low = (p > 8e4) & (p < 9e4)
@@ -72,6 +77,7 @@ def main():
     ap.add_argument("--table", action="append", required=True, metavar="LABEL=PATH")
     ap.add_argument("-n", type=int, default=None)
     ap.add_argument("--ncol", type=int, default=1)
+    ap.add_argument("--tag", default="", help="suffix of the output CSV's name")
     a = ap.parse_args()
     n = a.n or (200 if JIT else 3)
     rows = []
@@ -95,7 +101,8 @@ def main():
     for r in rows:
         print(f"{r[0]:34s} {r[1]:3d} bands x {r[2]} g = {r[3]:4d}   {r[4] * 1e3:9.2f} ms/call   ({r[5]})")
     OUT.mkdir(parents=True, exist_ok=True)
-    tag = ("numba" if JIT else "nojit") + (f"_ncol{a.ncol}" if a.ncol > 1 else "")
+    tag = ("numba" if JIT else "nojit") + (f"_ncol{a.ncol}" if a.ncol > 1 else "") \
+        + (f"_{a.tag}" if a.tag else "")
     with open(OUT / f"timing_{tag}.csv", "w") as f:
         f.write("table,nband,ngpt,nband_x_ngpt,s_per_call,k_interpolation\n")
         for r in rows:

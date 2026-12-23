@@ -56,6 +56,12 @@ One recipe builds one table (LW or SW). Recipes use the unified format of
     planck_T_grid_K = {linspace = [100.0, 400.0, 31]}  # lw only: the Planck fraction's
                                     # own T axis (default: T_grid_K); it is linear in T
                                     # at runtime, so it wants finer steps than ln-k does
+    minor_gases = {O3 = [[980.0, 1250.0]], CH4 = [[1080.0, 1400.0]]}
+                                    # lw only, needs h2o_vmr_grid: gases stored apart,
+                                    # k(band, g, T, p) per kg of the gas in every band
+                                    # inside each [lo, hi] (lo, hi band edges); their
+                                    # amounts come from the state at runtime. Each needs
+                                    # a [lines.GAS] table. The runtime takes O3, CH4, N2O.
 
 A grid is a list of values, or ``{linspace = [a, b, n]}``,
 ``{logspace = [a, b, n]}`` (``np.logspace``) or ``{log10 = [x, ...]}``
@@ -94,8 +100,10 @@ CORK_KEYS = frozenset({
     "T_grid_K", "p_grid_Pa", "h2o_vmr_grid", "co2_vmr_grid", "include_mtckd_continuum",
     "decouple_continuum", "toa_irradiance_W_m2", "mean_molar_mass_g",
     "rayleigh_refractivity", "source_attr", "kappa_range_cm1", "kappa_dtype",
-    "kappa_split_cm1", "k_interpolation", "planck_T_grid_K", "g_split",
+    "kappa_split_cm1", "k_interpolation", "planck_T_grid_K", "g_split", "minor_gases",
 })
+# Minor gases the runtime takes (climt/_components/cork/optics/minor_gases.py).
+MINOR_GASES = ("O3", "CH4", "N2O")
 # How the runtime interpolates k (the table's ``k_interpolation`` attribute;
 # climt/_components/cork/optics/correlated_k.py ``k_log_tp``).
 K_INTERPOLATIONS = ("linear", "log")
@@ -179,6 +187,8 @@ class CorkRecipe:
     k_interpolation: str | None = None
     planck_T_grid: np.ndarray | None = None    # K, lw only; None = T_grid
     g_split: tuple[float, int] | None = None   # (g_s, n_low); None = plain GL
+    minor_gases: dict[str, list[int]] = field(default_factory=dict)   # gas -> band indices
+    minor_lines: dict[str, LineSettings] = field(default_factory=dict)
     notes: list[str] = field(default_factory=list)
     description: str = ""
 
@@ -345,7 +355,10 @@ class CorkRecipe:
                                  f"(cork.{gas.lower()}_vmr_grid); give it in one place")
         absorbers = list(composition) + (["H2O"] if h2o is not None else []) \
             + (["CO2"] if co2 is not None else [])
-        lines = _line_settings(raw.get("lines", {}), absorbers, mtckd, path)
+        minor = _minor_gases(c.get("minor_gases"), e, kind, h2o, absorbers, path)
+        all_lines = _line_settings(raw.get("lines", {}), absorbers + list(minor), mtckd, path)
+        lines = {g: s for g, s in all_lines.items() if g not in minor}
+        minor_lines = {g: s for g, s in all_lines.items() if g in minor}
         if decouple and (h2o is None or not mtckd):
             raise ValueError("cork.decouple_continuum needs cork.h2o_vmr_grid and "
                              "include_mtckd_continuum = true")
@@ -406,7 +419,41 @@ class CorkRecipe:
             rayleigh_refractivity=sw["rayleigh_refractivity"],
             source_attr=str(c.get("source_attr", f"spectral:{stem}")),
             kappa_range_cm1=rng, kappa_dtype=dtype, kappa_split_cm1=split,
-            k_interpolation=k_interp, planck_T_grid=planck_T, g_split=g_split, notes=list(notes), description=str(raw.get("description", "")))
+            k_interpolation=k_interp, planck_T_grid=planck_T, g_split=g_split,
+            minor_gases=minor, minor_lines=minor_lines,
+            notes=list(notes), description=str(raw.get("description", "")))
+
+
+def _minor_gases(v, edges, kind, h2o, absorbers, path) -> dict[str, list[int]]:
+    """cork.minor_gases {GAS = [[lo, hi], ...]} -> {GAS: [band index, ...]}."""
+    if v is None:
+        return {}
+    where = "cork.minor_gases"
+    if kind != "lw":
+        raise ValueError(f"{where} is for lw recipes only")
+    if h2o is None:
+        raise ValueError(f"{where} needs cork.h2o_vmr_grid (a pre-mixed background table)")
+    if not isinstance(v, dict) or not v:
+        raise ValueError(f"{where} must be a table {{GAS = [[lo, hi], ...]}}")
+    out = {}
+    for gas, ranges in v.items():
+        if gas not in MINOR_GASES:
+            raise ValueError(f"{where}.{gas}: the runtime takes only {list(MINOR_GASES)}")
+        if gas in absorbers:
+            raise ValueError(f"{where}.{gas}: {gas} is already an absorber of the main table")
+        if (not isinstance(ranges, list) or not ranges
+                or not all(isinstance(r, list) and len(r) == 2 for r in ranges)):
+            raise ValueError(f"{where}.{gas}: a list of [lo, hi] wavenumber ranges")
+        bands = set()
+        for lo, hi in ranges:
+            ilo = np.flatnonzero(np.isclose(edges, float(lo)))
+            ihi = np.flatnonzero(np.isclose(edges, float(hi)))
+            if ilo.size != 1 or ihi.size != 1 or not ilo[0] < ihi[0]:
+                raise ValueError(f"recipe {path}: {where}.{gas}: [{lo}, {hi}] must run from "
+                                 f"one band edge to a higher one (edges {edges.tolist()})")
+            bands.update(range(int(ilo[0]), int(ihi[0])))
+        out[str(gas)] = sorted(bands)
+    return out
 
 
 def subtract_cutoff(gas: str, mtckd: bool) -> bool:
@@ -428,7 +475,7 @@ def _line_settings(tables: dict, absorbers: list[str], mtckd: bool,
         if name not in absorbers:
             raise ValueError(f"recipe {path}: [{where}]: {name} is not an absorber of this "
                              "recipe (cork.composition, cork.h2o_vmr_grid for H2O, "
-                             "cork.co2_vmr_grid for CO2)")
+                             "cork.co2_vmr_grid for CO2, cork.minor_gases)")
         if "cork" in sec:
             raise ValueError(f"[{where}.cork]: CORK takes no per-gas options; the "
                              f"[{where}] keys are {sorted(CORK_LINE_KEYS)}")
