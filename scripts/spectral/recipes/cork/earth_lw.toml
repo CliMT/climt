@@ -1,4 +1,4 @@
-# earth_lw_small42_gases: earth_lw_small42_fine.toml with O3, CH4 and N2O stored apart (cork.minor_gases), in every
+# The default Earth LW table. Studied as earth_lw_small42_gases: kfit_recipes/earth_lw_small42_fine.toml with O3, CH4 and N2O stored apart (cork.minor_gases), in every
 # band where the gas's line-by-line forcing on the moist RCE or MLS column exceeds
 # 0.05 W m-2 (kfit_gases.py; the bands left out carry < 0.06 W m-2 in all). The rest is
 # earth_lw_small42_fine.toml unchanged, so the gases can be appended to its built table
@@ -13,8 +13,8 @@
 # candidates, which share every grid).
 format = "cork"
 kind = "lw"
-name = "earth_lw_small42_gases"
-description = "Earth LW candidate small42_fine (finer T and H2O grids): 14 bands x 3 g-points; runtime H2O and CO2 axes; MT_CKD H2O continuum band-grey; ln k; Planck fraction on a 5 K grid"
+name = "earth_lw"
+description = "Earth LW: 14 bands x 3 g-points; runtime H2O and CO2 axes; O3, CH4 and N2O as minor gases; MT_CKD H2O continuum band-grey; ln k; Planck fraction on a 5 K grid"
 notes = ["Small-table candidate from the exact-state and cloudy screens (kfit_screen.py, kfit_clouds.py), 23 Dec 2026."]
 
 [bands]

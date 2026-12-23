@@ -9,11 +9,23 @@ Unreleased
   ``SimCloud``'s fields, band averages of SOCRATES 25.11's single-scattering data (BSD
   licence, shipped with the table), with a JAX path. Built by
   ``scripts/cork_cloud_optics/build_table.py`` (``docs/user-guide/cork_clouds.qmd``).
-  ``table=`` picks the file for the radiation's longwave bands (``earth_cloud_optics``
-  for the 14-band table, ``earth_high_res_cloud_optics`` for the 17-band one);
+  ``table=`` picks the file for the radiation's longwave bands:
+  ``earth_default_cloud_optics`` (the default) for ``earth_lw``,
+  ``earth_high_res_cloud_optics`` for ``earth_high_res_lw``, ``earth_cloud_optics``
+  for ``earth_low_res_lw``;
   ``build_table.py --longwave-table`` builds one for any k table. ``CorkLongwaveRadiation``
   reports its band edges (``longwave_band_{lower,upper}_wavenumber``), and
   ``CorkCloudOptics`` raises if they are not its table's.
+* **New Earth CORK longwave tables, and a default** —
+  ``CorkLongwaveRadiation(optics="correlated_k")`` without ``table=`` now uses
+  ``earth_lw`` (14 bands x 3 g-points, 1.3 MB); before, a table had to be named.
+  ``earth_high_res_lw`` (18 x 8, 17 MB) is the high-resolution option; it is not in
+  the package but downloaded on first use into ``~/.cache/climt/cork`` (or
+  ``$CLIMT_CORK_DATA_DIR``), so it needs a network once. Both take O3,
+  CH4 and N2O from the state besides H2O and CO2. Against line-by-line on two Earth
+  columns the OLR errs by at most 1.1 (``earth_lw``) and 1.0 W m^-2. ``earth_lw``
+  heats 2.5 K/day too much at 2 hPa in the mid-latitude summer column (1.2 for the
+  high-resolution table). ``earth_low_res_lw`` (H2O and CO2 only) is unchanged.
 * **CORK band edges (SOCRATES Phase 3)** — user-visible changes:
 
   - Earth CORK LW results change: H2O is now interpolated in log-k on a

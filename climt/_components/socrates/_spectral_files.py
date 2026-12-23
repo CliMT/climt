@@ -1,20 +1,16 @@
 """Resolution, caching, and checksum-verified download of SOCRATES spectral files."""
 from __future__ import annotations
 
-import hashlib
 import importlib.resources
-import lzma
 import os
 from pathlib import Path
-import tempfile
-import urllib.error
-import urllib.request
+
+from climt._core.release_files import fetch_release_file, user_cache_dir
 
 from . import _manifest
 
 MAX_PATH_BYTES = 254
-_CHUNK_BYTES = 65536
-_FETCH_TIMEOUT_SECONDS = 60
+_CACHE_ENV_VAR = "CLIMT_SOCRATES_DATA_DIR"
 
 
 def _check_path_length(path: Path) -> Path:
@@ -29,13 +25,7 @@ def _check_path_length(path: Path) -> Path:
 
 def cache_dir() -> Path:
     """Return the cache directory for downloaded SOCRATES spectral files."""
-    override = os.environ.get("CLIMT_SOCRATES_DATA_DIR")
-    if override:
-        return Path(override).expanduser()
-    xdg = os.environ.get("XDG_CACHE_HOME")
-    if xdg:
-        return Path(xdg).expanduser() / "climt" / "socrates"
-    return Path.home() / ".cache" / "climt" / "socrates"
+    return user_cache_dir("socrates", _CACHE_ENV_VAR)
 
 
 def _fetch_one(filename: str, cache: Path) -> Path:
@@ -47,56 +37,11 @@ def _fetch_one(filename: str, cache: Path) -> Path:
             f"the release manifest. Cache directory: {cache} "
             f"(override with CLIMT_SOCRATES_DATA_DIR)."
         )
-    if dest.is_file():
-        return dest
-
-    cache.mkdir(parents=True, exist_ok=True)
     url = _manifest.RELEASE_URL.format(
         tag=_manifest.RELEASE_TAG, name=filename, filename=filename
     )
-
-    tmp_path: Path | None = None
-    try:
-        try:
-            with urllib.request.urlopen(url, timeout=_FETCH_TIMEOUT_SECONDS) as resp:
-                decompressor = lzma.LZMADecompressor()
-                hasher = hashlib.sha256()
-                with tempfile.NamedTemporaryFile(
-                    dir=cache, prefix=f".{filename}.", delete=False
-                ) as tmp:
-                    tmp_path = Path(tmp.name)
-                    while True:
-                        compressed = resp.read(_CHUNK_BYTES)
-                        if not compressed:
-                            break
-                        chunk = decompressor.decompress(compressed)
-                        if chunk:
-                            hasher.update(chunk)
-                            tmp.write(chunk)
-                if not decompressor.eof:
-                    raise ValueError(
-                        f"Truncated xz stream while downloading {filename!r} from {url}"
-                    )
-        except (OSError, urllib.error.URLError) as exc:
-            raise FileNotFoundError(
-                f"Could not download SOCRATES spectral file {filename!r} from {url} "
-                f"into cache directory {cache} (override with CLIMT_SOCRATES_DATA_DIR): {exc}"
-            ) from exc
-
-        actual_sha = hasher.hexdigest().lower()
-        if actual_sha != expected_sha.lower():
-            raise ValueError(
-                f"SHA-256 checksum mismatch for {filename!r}: "
-                f"expected {expected_sha.lower()}, got {actual_sha}"
-            )
-
-        assert tmp_path is not None
-        os.replace(tmp_path, dest)
-        tmp_path = None
-        return dest
-    finally:
-        if tmp_path is not None and tmp_path.exists():
-            tmp_path.unlink(missing_ok=True)
+    return fetch_release_file(filename, url, expected_sha, cache,
+                              "SOCRATES spectral file", _CACHE_ENV_VAR)
 
 
 def fetch(name: str) -> Path:

@@ -19,9 +19,18 @@ from ..optics.parmentier import (
 from .kernels import DIFFUSIVITY_FACTOR, lw_transport, planck_sources_kernel
 
 
+# The k table of ``optics="correlated_k"`` when none is named.
+DEFAULT_TABLE = "earth_lw"
+
+
 class CorkLongwaveRadiation(TendencyComponent):
     """
     Longwave radiation of the CORK (correlated-k) scheme.
+
+    With ``optics="correlated_k"``, ``table`` names a shipped k table or a
+    path. The default, ``earth_lw``, is a small Earth table (14 bands x 3
+    g-points) with H2O, CO2, O3, CH4 and N2O at the state's amounts;
+    ``earth_high_res_lw`` (18 x 8) is the slower high-resolution one.
 
     ``diffusivity_factor`` is the two-stream diffusivity factor D (default
     1.66). ``CorkCloudOptics`` uses D too, to scale the optical depth of a
@@ -57,7 +66,7 @@ class CorkLongwaveRadiation(TendencyComponent):
         elif optics == "correlated_k":
             from ..optics.correlated_k import load_k_table
 
-            self._table = load_k_table(table)
+            self._table = load_k_table(DEFAULT_TABLE if table is None else table)
             self._num_bands = self._table["k_coefficients"].shape[1]
             self._num_gpts = self._table["k_coefficients"].shape[2]
             self._gas_names = list(self._table["gas_names"])

@@ -1,13 +1,13 @@
 """Append a recipe's minor gases (O3, CH4, N2O) to an Earth LW table already built (climt-dev).
 
 The recipe is the table's own recipe with ``cork.minor_gases`` and their
-``[lines.GAS]`` added (``kfit_recipes/*_gases.toml``); its main k is not
+``[lines.GAS]`` added (``scripts/spectral/recipes/cork/earth_lw.toml``); its main k is not
 rebuilt (``scripts.spectral.cork.build.add_minor_gases``). The line files are
 fetched or found in the cache and pinned, and recorded as attributes, as a
 full build does.
 
     PYTHONPATH=$PWD NUMBA_NUM_THREADS=6 nice python scripts/experiments/spectral/kfit_add_gases.py \
-        kfit_recipes/earth_lw_small42_gases.toml spectral_build/kfit_small/earth_lw_small42_fine.nc \
+        scripts/spectral/recipes/cork/earth_lw.toml spectral_build/kfit_small/earth_lw_small42_fine.nc \
         spectral_build/kfit_gases/earth_lw_small42_gases.nc
 """
 import argparse

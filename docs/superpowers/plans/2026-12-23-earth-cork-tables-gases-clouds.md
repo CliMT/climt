@@ -79,10 +79,25 @@ With the gases, the 17-band table erred by +1.6 / +1.5 W m⁻² in OLR. An error
 - [x] For both: fluxes and per-band errors, heating rates to the model top, 2×CO₂, 2×CH₄ and zero-ozone forcing, all against line-by-line.
 - [x] 500-day moist RCE for the small table with O₃, CH₄ and N₂O at zero in both schemes, so it compares with the earlier runs. (climt's defaults for CH₄ and N₂O are already zero, so the earlier runs were like for like.) (+0.50 K. A second run has the gases on in both schemes.)
 - [x] Run time per call on the numpy path and with numba, cloud optics included.
-- [ ] **Stop: report to Joy.** Joy chooses the default. No shipped table changes before that.
+- [x] **Stop: report to Joy.** Joy, 23 Dec 2026: the small table becomes the default, the 18-band one ships as the high-resolution option, and the shortwave work goes ahead.
+
+### 5b. Ship the longwave tables (wired and committed; one check open)
+- [x] `earth_lw` (14 bands × 3 g) is what `CorkLongwaveRadiation(optics="correlated_k")` uses when no table is named; `earth_high_res_lw` (18 × 8, `.npz` only, 17 MB) is the high-resolution one. `earth_low_res_lw` is unchanged, because the tour pages and the AMIP runs name it.
+- [x] Cloud optics: `earth_default_cloud_optics` (the new default), `earth_high_res_cloud_optics` (now 18 bands), `earth_cloud_optics` (for `earth_low_res_lw`).
+- [ ] **New test failure from this change:** `tests/spectral/cork/test_cork_front_end.py::test_every_linepyline_table_has_a_recipe`. It wants every shipped `.nc` to have a recipe in `scripts/spectral/recipes/cork/` whose stem is in the table's `source`. The two recipes are still in `scripts/experiments/spectral/kfit_recipes/` (`earth_lw_small42_gases.toml`, `earth_high_res18_lw_gases.toml`). Move them there under the shipped names and add them to the test's cases; `earth_lw.nc`'s `source` says `spectral:earth_lw_small42_fine`.
+- [ ] Full suite: four failures are also on 023a97c7 (`test_seven_recipes`, the Emanuel Fortran parity with detrainment, two in `test_spectrum_table.py`). `test_modelling_tour.py` had at least four failures and was still running when the work paused; they have not been compared with 023a97c7. `test_pure_wheel_build.py` had not started. Output: `/private/tmp/claude-501/s/421395297952/scratchpad/suite/c.txt` (rerun both files if it is gone).
+- [ ] Merge `origin/develop` (394 commits ahead) into this branch before changing the shortwave component: develop has a JAX shortwave (463917c8). Conflicts in 10 files, among them the longwave component, its JAX kernels, and the cloud optics. After the merge, `examples/amip/run.py` must pass `table="earth_cloud_optics"` to `CorkCloudOptics`, or it raises, because it pairs the default clouds with `earth_low_res_lw`.
+- [ ] The 17 MB table goes into the wheel that browsers download (tracked package data were 29 MB before). Tell Joy; a download on demand, as for the SOCRATES files, would avoid it.
 
 ### 6. Shortwave (after the longwave report)
 The shipped SW table is H₂O only, 3 bands from 3250 to 30000 cm⁻¹, rebinned from Chaverot's tables. Ozone's main heating is in the ultraviolet, above 30000 cm⁻¹, which the table does not cover.
+
+State when paused, 23 Dec 2026:
+- [x] Line-by-line reference written: `scripts/experiments/spectral/sw_lbl.py` (CORK's own two-stream solver at each wavenumber; H₂O, CO₂, O₃, O₂, CH₄, Rayleigh; 2000–57000 cm⁻¹; Lean's solar spectrum). Absorption of all five gases on both columns is cached in `spectral_build/sw_lbl/` (gitignored, 2.8 GB when complete).
+- [ ] Next: `python scripts/experiments/spectral/sw_lbl.py flux`. **It has never been run**, so no shortwave flux exists yet. Check it against RRTMG on both columns and halve `DNU` on one case before trusting it.
+- Data are in `~/github/other_libs/socrates_2511/data`: `gases/O3_110nm-1100nm.xsc` (read and spot-checked: 1.3e-17 cm² at 255 nm, 5.2e-21 at 602 nm), `gases/jpl_o2.xsc`, `solar/lean_12`. Not on disk: O₂ collision-induced absorption.
+- Design ideas, none tested: H₂O on the main axis; CO₂, O₃, O₂ (and CH₄) as minor gases with random overlap, as in the longwave; k-distributions weighted by the solar spectrum, since the builder weights all wavenumbers equally; band-mean Rayleigh from `sources.rayleigh_air`.
+
 - [ ] Write an Earth SW recipe on the shared engine: H₂O, CO₂, O₃ and O₂, with at least one band above 30000 cm⁻¹. Ozone's UV and visible cross-sections are smooth, so one value per band may do; test that against a resolved column.
 - [ ] Use a finer solar spectrum. `sun.npz` has 26 points, too coarse to split the UV.
 - [ ] New SW bands need their own cloud optics.
@@ -92,4 +107,40 @@ The shipped SW table is H₂O only, 3 bands from 3250 to 30000 cm⁻¹, rebinned
 ## Not in this plan
 - Halocarbons and O₂ in the longwave: 0.4 W m⁻² of clear-sky OLR in the same RRTMG test.
 - Longwave cloud scattering and sampled cloud overlap.
-- Replacing shipped tables, the tour pages, and PR #238.
+- Replacing `earth_low_res_lw`, the tour pages, and PR #238.
+
+## Joy's decisions and state, 23 Dec 2026 (supersedes the pause note where they differ)
+
+- **`earth_high_res_lw` is downloaded on first use** (done). Release tag `cork-tables-v1`,
+  cache `~/.cache/climt/cork`, code `climt/_core/release_files.py` (shared with SOCRATES) and
+  `RELEASE_TABLES` in `optics/correlated_k.py`. **The release is not made yet**, so the
+  download fails anywhere but on a machine with the file in its cache. The file is
+  `spectral_build/release/earth_high_res_lw.npz`; compress it with
+  `scripts/socrates_spectral_files/package_release_assets.py` and upload the `.xz`. Ask Joy first.
+- **Recipes moved** to `scripts/spectral/recipes/cork/{earth_lw,earth_high_res_lw}.toml` (done).
+- **Replace `earth_low_res_lw` if the new table is faster** (Joy; not done). Measured, 64 and
+  2048 clear columns, 1 and 8 threads, ms per call:
+
+  | | old | small, H2O+CO2 | `earth_lw` (with gases) |
+  |---|---|---|---|
+  | numba, 2048, 1 / 8 threads | 660 / 163 | 480 / 109 | 571 / 187 |
+  | numba, 64, 1 / 8 threads | 17.6 / 5.5 | 14.2 / 4.4 | 16.6 / 6.6 |
+  | JAX, 2048 | 171-177 | 103-104 | 338-339 |
+  | JAX, 64 | 5.8-5.9 | 4.1 | 5.8-5.9 |
+
+  So the like-for-like table, `spectral_build/kfit_small/earth_lw_small42_fine.nc`, qualifies;
+  `earth_lw` does not. Steps:
+  - [ ] Copy it over `earth_low_res_lw.{nc,npz}` (source attribute, sha256 in MANIFEST); move
+    `kfit_recipes/earth_lw_small42_fine.toml` to `recipes/cork/earth_low_res_lw.toml`. Keep
+    `earth_hifi_lw.toml`: `test_cork_front_end.py` compares it with the old driver and
+    `generate_tour_spectrum_table.py` reads it.
+  - [ ] Its bands are `earth_lw`'s, so `earth_default_cloud_optics` fits both: remove
+    `earth_cloud_optics` and its uses. `examples/amip/run.py` on develop then needs no `table=`.
+  - [ ] `tests/test_spectrum_table.py` needs the tour's 56-band spectrum table to refine
+    `earth_low_res_lw`'s bands: rebuild it for the new edges.
+  - [ ] Rerun `scripts/generate_tour_equilibria.py` (dry, moist, moist 2xCO2) and correct the
+    numbers on the tour pages. 15 tour tests already fail on 023a97c7: the pages were not
+    regenerated when the table was rebuilt (67882520).
+  - [ ] Tell Giri: AMIP longwave results move (the old table's OLR is up to 5.2 W m-2 too low).
+- Wheel tests need the `build` package, which climt-dev lacks. With it, 3 pass and
+  `test_wheel_metadata` fails on `cython` in the `dev` extra of `pyproject.toml`, not changed here.

@@ -1,9 +1,9 @@
-# earth_high_res_lw_gases.toml with 18 bands: split at 1320 and 2100 cm-1, one band over
+# The high-resolution Earth LW table. Studied as earth_high_res18_lw_gases: kfit_recipes/earth_high_res_lw_gases.toml with 18 bands: split at 1320 and 2100 cm-1, one band over
 # 1400-1800. Everything else is unchanged. Why: debug_data/spectral/kfit/report_gases.md.
 # Its main k is built whole (the edges above 1250 cm-1 differ from the 17-band table's).
 format = "cork"
 kind = "lw"                             # --kind lw
-name = "earth_high_res18_lw_gases"
+name = "earth_high_res_lw"
 description = "Earth LW, 18 bands, 8 g-points; runtime H2O and CO2 axes; MT_CKD H2O continuum band-grey; ln k interpolated (shared line-by-line engine)"
 notes = [
   "H2O grid: decades plus half-decades over 10^-3.5..10^-1.5 (Joy, 2026-12-14, SOCRATES Phase 3), plus 10^-8 (the RCE column's dry stratosphere was clamped at 10^-6: -0.4 W m-2 OLR) and quarter decades over 10^-3..10^-1 (moist surface layers); k is interpolated geometrically in log X.",
@@ -64,7 +64,7 @@ h2o_vmr_grid = {log10 = [-8.0, -6.0, -5.0, -4.0, -3.5, -3.0, -2.75, -2.5, -2.25,
 co2_vmr_grid = {logspace = [-5.0, -2.0, 10]}    # co2_vmr_grid = np.logspace(-5, -2, 10)
 k_interpolation = "log"                 # runtime: ln k linear in T and ln p too (was k linear)
 kappa_dtype = "float32"                 # hold kappa as float32 (4 GB instead of 8 GB)
-# netCDF source: the default, "spectral:earth_hifi_lw" (the shipped table has "linepyline:earth_hifi")
+# netCDF source: the default, "spectral:earth_high_res_lw"
 # SW-only scenario keys (stellar_spectrum, toa_irradiance_W_m2, mean_molar_mass_g,
 # rayleigh_refractivity) are not used by an lw table.
 minor_gases = {O3 = [[700.0, 800.0], [980.0, 1180.0], [1800.0, 3250.0]], CH4 = [[1180.0, 1400.0]], N2O = [[560.0, 630.0], [1080.0, 1400.0], [1800.0, 3250.0]]}

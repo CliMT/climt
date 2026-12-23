@@ -46,6 +46,7 @@ import numpy as np
 import pytest
 from scipy.io import netcdf_file
 
+from climt._components.cork.optics.correlated_k import RELEASE_TABLES
 from scripts.spectral import recipe as unified
 from scripts.spectral.cork import build as build_mod
 from scripts.spectral.data import hitran as _hitran
@@ -74,6 +75,11 @@ for _planet in ("trappist1e_hab1", "trappist1e_hab2", "mars"):
         for _suffix, _n in (("", 8), ("_g2", 2), ("_g8", 8)):
             _name = f"{_planet}_{_kind}{_suffix}"
             CASES[_name] = (_name, ("phase3", dict(planet=_planet, kind=_kind, ngpt=_n)))
+
+# Tables the old drivers could not build (minor gases, ln k, a split g range):
+# shipped table -> recipe stem. RELEASE_TABLES are downloaded, not in SHIPPED.
+NEW_ENGINE = {"earth_lw": "earth_lw", "earth_high_res_lw": "earth_high_res_lw"}
+STEMS = {**{table: case[0] for table, case in CASES.items()}, **NEW_ENGINE}
 
 COARSE_DNU = {"lw": 5.0, "sw": 25.0}
 _REAL_FETCH = _hitran.fetch_lines     # before _no_real_kernel replaces it
@@ -243,7 +249,7 @@ def _phase3_splits(planet, kind):
 
 
 def _load(table):
-    stem = CASES[table][0]
+    stem = STEMS[table]
     return unified.load(str(RECIPES / f"{stem}.toml"))
 
 
@@ -271,23 +277,26 @@ def test_every_linepyline_table_has_a_recipe():
     recipe."""
     built = {p.stem for p in SHIPPED.glob("*.nc")
              if _source_attr(p).startswith(("linepyline:", "spectral:"))}
-    assert built == set(CASES)
-    assert {p.stem for p in RECIPES.glob("*.toml")} == {v[0] for v in CASES.values()}
-    for table in CASES:
+    assert built | set(RELEASE_TABLES) == set(STEMS)
+    assert {p.stem for p in RECIPES.glob("*.toml")} == set(STEMS.values())
+    for table in STEMS:
         r = _load(table)
         assert r.name == table
-        assert r.source_attr == f"spectral:{CASES[table][0]}"
+        assert r.source_attr == f"spectral:{STEMS[table]}"
+    for table in NEW_ENGINE:
+        if (SHIPPED / f"{table}.nc").exists():
+            assert _source_attr(SHIPPED / f"{table}.nc") == _load(table).source_attr
 
 
 def test_recipes_line_settings():
     """Each recipe's absorbers have Voigt lines from HITRANonline, all
     isotopologues, cut at 25 cm-1 (H2O) or 100 cm-1 (every other gas)."""
-    for table in CASES:
+    for table in STEMS:
         r = _load(table)
         gases = set(r.composition) | ({"H2O"} if r.h2o_vmr_grid is not None else set()) \
             | ({"CO2"} if r.co2_vmr_grid is not None else set())
         assert set(r.lines) == gases, table
-        for g, s in r.lines.items():
+        for g, s in {**r.lines, **r.minor_lines}.items():
             assert s.cutoff_cm1 == (25.0 if g == "H2O" else 100.0), (table, g)
             assert s.chi_factor is None and s.isotopologues == "all" and s.sha256 is None
         raw = r.raw["lines"]

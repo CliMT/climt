@@ -81,6 +81,7 @@ def test_wheel_keeps_every_data_file(built_wheel):
     for needle in (
         "climt/_data/ozone_profile.npy",
         "climt/_data/atmospheric_properties/earth.toml",
+        "climt/_data/cork/correlated_k/earth_lw.npz",
         "climt/_data/cork/correlated_k/earth_low_res_lw.nc",
         "climt/_data/cork/correlated_k/earth_low_res_lw.npz",
         "climt/_data/land_mask/earth_landmask_2deg.nc",
@@ -93,5 +94,7 @@ def test_wheel_keeps_every_data_file(built_wheel):
         "climt/_core/fortran.py",
     ):
         assert any(n.endswith(needle) for n in names), needle
+    # downloaded on first use (RELEASE_TABLES), not packaged
+    assert not [n for n in names if "earth_high_res_lw" in n]
     # offline build inputs and dev notes stay out of the wheel
     assert not [n for n in names if "climt/_data/" in n and n.endswith((".cia", ".md"))]

@@ -9,7 +9,7 @@ so it goes in the list before the radiation:
 
 ```python
 clouds = climt.CorkCloudOptics()
-lw = climt.CorkLongwaveRadiation(optics="correlated_k", table="earth_low_res_lw")
+lw = climt.CorkLongwaveRadiation(optics="correlated_k")   # the default table, earth_lw
 sw = climt.CorkShortwaveRadiation(optics="correlated_k", table="earth_low_res_sw")
 
 state.update(simcloud(state))
@@ -23,8 +23,9 @@ The cloud optics are band averages, so they belong to one set of longwave bands.
 
 | k table | `CorkCloudOptics(table=...)` |
 |---|---|
-| `earth_low_res_lw` (14 bands) | `"earth_cloud_optics"` (the default) |
-| `earth_high_res_lw` (17 bands; proposed, not shipped yet) | `"earth_high_res_cloud_optics"` |
+| `earth_lw` (the default; 14 bands × 3 g-points) | `"earth_default_cloud_optics"` (the default) |
+| `earth_high_res_lw` (18 bands × 8 g-points) | `"earth_high_res_cloud_optics"` |
+| `earth_low_res_lw` (the older 14 bands × 8 g-points, H₂O and CO₂ only) | `"earth_cloud_optics"` |
 | any other | a `.npz` or `.nc` path written by `build_table.py --longwave-table <table>` |
 
 `CorkLongwaveRadiation` reports its band edges (`longwave_band_lower_wavenumber` and

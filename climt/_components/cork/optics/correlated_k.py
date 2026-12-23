@@ -4,7 +4,18 @@ import os
 import importlib_resources
 import numpy as np
 
+from climt._core.release_files import RELEASE_URL, fetch_release_file, user_cache_dir
+
 from ..common import njit, prange
+
+# Tables too large to package: name -> SHA-256 of its .npz, an asset of the
+# GitHub release RELEASE_TAG. A changed table needs a new tag: the cache
+# directory carries the tag, so an old file is never taken for the new one.
+RELEASE_TAG = "cork-tables-v1"
+RELEASE_TABLES = {
+    "earth_high_res_lw": "6a2453b18476fda492513537a9c73c2c2237dbea7f6533a7e54aa797ec861bf2",
+}
+_CACHE_ENV_VAR = "CLIMT_CORK_DATA_DIR"
 
 
 _NETCDF_VARS = (
@@ -261,7 +272,9 @@ def load_k_table(name_or_path):
             ``.npz`` / ``.nc`` file. Shipped tables under
             ``climt/_data/cork/correlated_k/`` are resolved by name,
             preferring ``.npz`` (numpy-native, scipy-free) then falling back
-            to ``.nc`` (design-spec format, requires scipy).
+            to ``.nc`` (design-spec format, requires scipy). The tables of
+            ``RELEASE_TABLES`` are not packaged: the first use downloads them
+            to ``~/.cache/climt/cork`` (or ``$CLIMT_CORK_DATA_DIR``).
 
     Returns:
         dict of numpy arrays exposing ``k_coefficients``, ``gpoint_weights``,
@@ -287,7 +300,23 @@ def load_k_table(name_or_path):
         if os.path.isfile(f):
             return _load_netcdf_table(str(f))
 
+    if name_or_path in RELEASE_TABLES:
+        return _load_npz_table(_fetch_table(name_or_path))
+
     raise FileNotFoundError(f"No k-table named {name_or_path!r} (.npz or .nc)")
+
+
+def release_table_path(name):
+    """Where a table of ``RELEASE_TABLES`` is kept once downloaded."""
+    return user_cache_dir("cork", _CACHE_ENV_VAR) / RELEASE_TAG / f"{name}.npz"
+
+
+def _fetch_table(name):
+    """The local path of a table of ``RELEASE_TABLES``, downloaded if needed."""
+    path = release_table_path(name)
+    return fetch_release_file(
+        path.name, RELEASE_URL.format(tag=RELEASE_TAG, name=path.name),
+        RELEASE_TABLES[name], path.parent, "CORK k-table", _CACHE_ENV_VAR)
 
 
 def interpolate_k(table, T, p, h2o_vmr=None, co2_vmr=None):

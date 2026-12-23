@@ -78,9 +78,10 @@ class CorkCloudOptics(DiagnosticComponent):
     longwave).
 
     The table must have the bands of the radiation's k tables:
-    ``earth_cloud_optics`` (the default) has those of ``earth_low_res_lw``
-    and ``earth_low_res_sw``, ``earth_high_res_cloud_optics`` the 17
-    longwave bands of the high-resolution Earth table. ``CorkLongwaveRadiation``
+    ``earth_default_cloud_optics`` (the default) has those of ``earth_lw``,
+    ``earth_high_res_cloud_optics`` those of ``earth_high_res_lw`` and
+    ``earth_cloud_optics`` those of ``earth_low_res_lw``, all with the
+    shortwave bands of ``earth_low_res_sw``. ``CorkLongwaveRadiation``
     reports its band edges (``longwave_band_{lower,upper}_wavenumber``;
     ``get_default_state`` fills them too), and this component raises
     ``ValueError`` if they differ from the table's. NaN edges (no radiation
@@ -129,7 +130,7 @@ class CorkCloudOptics(DiagnosticComponent):
 
     def __init__(self, shortwave=None, longwave=None, overlap="scaled",
                  diffusivity_factor=DIFFUSIVITY_FACTOR,
-                 table="earth_cloud_optics", **kwargs):
+                 table="earth_default_cloud_optics", **kwargs):
         """
         Args:
             shortwave: (nband, 2) band edges in cm^-1. ``None`` means those of
@@ -141,10 +142,10 @@ class CorkCloudOptics(DiagnosticComponent):
                 the same default as ``CorkLongwaveRadiation``; a non-default
                 value must be passed to both.
             table: the cloud optics table, a shipped name
-                (``"earth_cloud_optics"`` for ``earth_low_res_lw``,
-                ``"earth_high_res_cloud_optics"`` for the 17-band
-                ``earth_high_res_lw``) or a path to a ``.npz`` or ``.nc``
-                file. It must have the bands of the radiation's k tables.
+                (``"earth_default_cloud_optics"`` for ``earth_lw``,
+                ``"earth_high_res_cloud_optics"`` for ``earth_high_res_lw``,
+                ``"earth_cloud_optics"`` for ``earth_low_res_lw``) or a path
+                to a ``.npz`` or ``.nc`` file. It must have the bands of the radiation's k tables.
         """
         if overlap != "scaled":
             raise ValueError(
