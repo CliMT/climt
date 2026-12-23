@@ -96,6 +96,8 @@ def test_jax_matches_numpy(table_path, cloud):
 def test_the_mass_of_a_gas_follows_the_planets_air(table_path, as_jax):
     """Twice as heavy air with twice the mole fractions holds the same mass of each gas
     (and with half the q / (1 - q), the same mole fraction of water)."""
+    if as_jax:
+        pytest.importorskip("jax").config.update("jax_enable_x64", True)
     earth = _run(table_path, AMOUNTS, as_jax)
     heavy = get_constant("molar_mass_of_dry_air", "g/mol") * 2
     ratio = 0.5 * 1e-3 / (1 - 1e-3)
