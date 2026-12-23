@@ -62,8 +62,9 @@ def save_profile(path, state, gravity, heat_capacity, *, dry_air_molar_mass=28.9
         elif name in REQUIRED:
             raise ValueError(f"the state has no {name}")
     _check_sizes(out, "the state")
-    np.savez(path, **out, gravity=float(gravity), heat_capacity=float(heat_capacity),
-             dry_air_molar_mass=float(dry_air_molar_mass))
+    with open(path, "wb") as f:     # given a name, numpy would add a missing ".npz"
+        np.savez(f, **out, gravity=float(gravity), heat_capacity=float(heat_capacity),
+                 dry_air_molar_mass=float(dry_air_molar_mass))
 
 
 def _check_sizes(data: dict, where: str) -> None:
@@ -80,6 +81,17 @@ def _check_sizes(data: dict, where: str) -> None:
         if v.size not in sizes:
             raise ValueError(f"{where}: {name} has {v.size} values, expected "
                              f"{' or '.join(map(str, sizes))} (one column of {n} layers)")
+
+
+def _check_values(data: dict, where: str) -> None:
+    for name, v in data.items():
+        if not np.all(np.isfinite(v)):
+            raise ValueError(f"{where}: {name} has values that are not finite")
+        if name in ("air_temperature", "surface_temperature") and np.any(v <= 0):
+            raise ValueError(f"{where}: {name} must be above 0 K, got {v.min():g}")
+        if name in GAS_STATE_NAME.values() and (np.any(v < 0) or np.any(v > 1)):
+            raise ValueError(f"{where}: {name} must lie in 0 to 1, got {v.min():g} to "
+                             f"{v.max():g}")
 
 
 def _state_name(gas: str) -> str:
@@ -99,8 +111,9 @@ def load_profile(path, gases=()) -> Profile:
     missing = [k for k in needed if k not in data]
     if missing:
         raise ValueError(f"profile {path} has no {', '.join(missing)}")
-    par = {k: float(data[k].item()) for k in PARAMETERS}
-    data = {k: v for k, v in data.items() if k in QUANTITIES}
+    data = {k: v for k, v in data.items() if k in QUANTITIES or k in PARAMETERS}
+    _check_values(data, f"profile {path}")
+    par = {k: float(data.pop(k).item()) for k in PARAMETERS}
     _check_sizes(data, f"profile {path}")
 
     n = data["air_pressure"].size

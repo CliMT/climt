@@ -99,3 +99,42 @@ def test_gas_states(earth5_recipe):
     assert gas_states(OptimizeSettings.from_recipe(earth5_recipe)) == {
         "base": {}, "2 x H2O": {"H2O": 2.0}, "2 x CO2": {"CO2": 2.0}, "0.5 x CO2": {"CO2": 0.5},
         "no O3": {"O3": 0.0}, "2 x CH4": {"CH4": 2.0}}
+
+
+def _saved(tmp_path, state, **changes):
+    """A profile file with some of its arrays replaced after saving."""
+    path = tmp_path / "bad.npz"
+    save_profile(path, state, 9.80665, 1004.64)
+    with np.load(path) as f:
+        data = dict(f)
+    for name, value in changes.items():
+        data[name] = np.array(data[name], dtype=float)
+        data[name].flat[-1] = value
+    np.savez(path, **data)
+    return path
+
+
+@pytest.mark.parametrize("name, value", [
+    ("air_temperature", np.nan), ("air_pressure", np.inf), ("gravity", np.nan),
+    ("air_temperature", 0.0), ("surface_temperature", -5.0),
+    ("specific_humidity", -1e-9), ("specific_humidity", np.nan),
+    ("mole_fraction_of_ozone_in_air", 1.5),
+])
+def test_impossible_values_are_errors(tmp_path, one_column_state, name, value):
+    path = _saved(tmp_path, one_column_state, **{name: value})
+    with pytest.raises(ValueError, match=rf"bad\.npz.*{name}"):
+        load_profile(path)
+
+
+def test_gas_amounts_of_zero_and_one_are_allowed(tmp_path, one_column_state):
+    one_column_state["specific_humidity"].values[:] = 1.0
+    one_column_state["mole_fraction_of_ozone_in_air"].values[:] = 0.0
+    save_profile(tmp_path / "a.npz", one_column_state, 9.80665, 1004.64)
+    p = load_profile(tmp_path / "a.npz")
+    assert np.all(p.vmr["H2O"] == 1.0) and np.all(p.vmr["O3"] == 0.0)
+
+
+def test_saved_at_exactly_the_given_path(tmp_path, one_column_state):
+    save_profile(tmp_path / "column.profile", one_column_state, 9.80665, 1004.64)
+    assert [f.name for f in tmp_path.iterdir()] == ["column.profile"]
+    assert load_profile(tmp_path / "column.profile").name == "column"
