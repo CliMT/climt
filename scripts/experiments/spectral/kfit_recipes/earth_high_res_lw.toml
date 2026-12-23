@@ -1,0 +1,60 @@
+# Earth LW, high resolution: 17 bands x 8 g-points, runtime H2O and CO2 axes (CO2
+# 10-10000 ppm), decoupled H2O continuum, ln k interpolated on every axis. From the
+# Earth k-fit study of 23 Dec 2026 (debug_data/spectral/kfit/report.md): within
+# 0.3 W m-2 of line-by-line OLR and 0.5 of surface down on the moist RCE and MLS
+# columns. Builds earth_high_res_lw.nc; not shipped (Joy decides). It started as a
+# copy of earth_hifi_lw.toml, which still describes the shipped 14-band
+# earth_low_res_lw table; comments below name what changed from it.
+# kappa from the shared line-by-line engine (scripts/spectral/data/kappa.py): HITRAN
+# lines fetched from HITRANonline with all isotopologues, Voigt profile, cut at
+# 25 cm-1 for H2O and 100 cm-1 for every other gas ([lines.*] below).
+format = "cork"
+kind = "lw"                             # --kind lw
+name = "earth_high_res_lw"
+description = "Earth LW, 17 bands, 8 g-points; runtime H2O and CO2 axes; MT_CKD H2O continuum band-grey; ln k interpolated (shared line-by-line engine)"
+notes = [
+  "H2O grid: decades plus half-decades over 10^-3.5..10^-1.5 (Joy, 2026-12-14, SOCRATES Phase 3), plus 10^-8 (the RCE column's dry stratosphere was clamped at 10^-6: -0.4 W m-2 OLR) and quarter decades over 10^-3..10^-1 (moist surface layers); k is interpolated geometrically in log X.",
+  "k-fit study (23 Dec 2026): k linear in T (60 K nodes) and ln p (decade nodes) made the table 4-5 W m-2 too opaque at TOA (linear blends overestimate a convex k ~ p by 1.74x mid-decade). Now k_interpolation = log, T every 20 K over 150-330 K (also for the Planck fraction, linear in T), p every half decade over 1e2-1e5 Pa, and 350-800 cm-1 split into 7 bands (halves the correlated-k error there).",
+  "CO2 swept on 10 log nodes, 10-10000 ppm; the continuum is sampled without the CO2 axis (it does not depend on CO2).",
+]
+
+[bands]
+edges_cm1 = [10.0, 250.0, 350.0, 420.0, 500.0, 560.0, 630.0, 700.0, 750.0, 800.0,
+             980.0, 1080.0, 1180.0, 1250.0, 1400.0, 1600.0, 1800.0, 3250.0]
+# was lw_band_edges [10, 250, 350, 500, 630, 700, 800, 980, ..., 3250] (14 bands); 420, 560 and
+# 750 added (k-fit study, 23 Dec 2026)
+
+[lines.H2O]                             # H2O lines (plan Task 8)
+source = "hitran"                       # fetched from HITRANonline and cached, all isotopologues
+line_profile = "voigt"
+cutoff_cm1 = 25.0                       # 25 cm-1 for H2O: as every SOCRATES recipe (-c 2500 m-1), and the base MT_CKD counts as continuum
+
+[lines.CO2]                             # CO2 lines (plan Task 8)
+source = "hitran"                       # fetched from HITRANonline and cached, all isotopologues
+line_profile = "voigt"
+cutoff_cm1 = 100.0                      # 100 cm-1 for every gas but H2O (spec, "My calls"); SOCRATES's GA9 recipe (earth_ga9_lw) cuts CO2 at 25 cm-1
+
+[cork]
+ngpt = 8                                # --ngpt 8
+dnu_cm1 = 0.1                           # --dnu 0.1
+# was line_shape = "pseudovoigt" (--line-shape pseudovoigt), linepyline's; now [lines.*] line_profile
+# was binning = false (no --binning), linepyline's; the shared engine samples every line
+include_mtckd_continuum = true          # no --no-continuum
+decouple_continuum = true               # --decouple-continuum
+background_gas = "air"                  # background_gas="air"
+composition = {}                        # absorbers={} (CO2 via co2_vmr_grid)
+T_grid_K = [50.0, 110.0, 150.0, 170.0, 190.0, 210.0, 230.0, 250.0, 270.0, 290.0, 310.0,
+            330.0, 350.0, 410.0, 470.0, 530.0, 590.0, 650.0, 1000.0]
+# was T_grid [50, 110, 170, ..., 650 (every 60 K), 1000]; every 20 K over 150-330 K added
+p_grid_Pa = [1.0, 10.0, 100.0, 316.22777, 1.0e3, 3162.2777, 1.0e4, 31622.777, 1.0e5,
+             1.0e6, 1.0e7]
+# was p_grid [1, 10, ..., 1e7] (decades); half decades over 1e2-1e5 Pa added
+h2o_vmr_grid = {log10 = [-8.0, -6.0, -5.0, -4.0, -3.5, -3.0, -2.75, -2.5, -2.25,
+                         -2.0, -1.75, -1.5, -1.25, -1.0, 0.0]}
+# was h2o_vmr_grid 10 ** [-6, -5, -4, -3.5, -3, -2.5, -2, -1.5, -1, 0]
+co2_vmr_grid = {logspace = [-5.0, -2.0, 10]}    # co2_vmr_grid = np.logspace(-5, -2, 10)
+k_interpolation = "log"                 # runtime: ln k linear in T and ln p too (was k linear)
+kappa_dtype = "float32"                 # hold kappa as float32 (4 GB instead of 8 GB)
+# netCDF source: the default, "spectral:earth_hifi_lw" (the shipped table has "linepyline:earth_hifi")
+# SW-only scenario keys (stellar_spectrum, toa_irradiance_W_m2, mean_molar_mass_g,
+# rayleigh_refractivity) are not used by an lw table.

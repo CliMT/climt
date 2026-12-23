@@ -173,10 +173,10 @@ class CORK:
     def __init__(self, thick=False):
         self.shortwave = climt.CorkShortwaveRadiation(optics="correlated_k", table="earth_low_res_sw")
         self.longwave = climt.CorkLongwaveRadiation(optics="correlated_k", table="earth_low_res_lw")
-        self.clouds = climt.CorkCloudOptics()
+        self.clouds = climt.CorkCloudOptics(table="earth_default_cloud_optics")
         if thick:
             path = os.path.join(os.path.dirname(climt.__file__), "_data", "cork", "cloud_optics",
-                                "earth_cloud_optics.nc")
+                                "earth_default_cloud_optics.nc")
             with netCDF4.Dataset(path) as nc:
                 nc.set_auto_mask(False)
                 albedo = np.array(nc["liquid_shortwave_single_scattering_albedo_thick"][:])

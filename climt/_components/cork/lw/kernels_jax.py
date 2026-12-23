@@ -11,7 +11,7 @@ import jax.numpy as jnp
 import numpy as np
 from jax import lax
 
-from ..optics.correlated_k import _CO2_INTERP_LOGK
+from ..optics.correlated_k import _CO2_INTERP_LOGK, k_log_tp, planck_temperature_grid
 from ..optics.correlated_k_jax import _bracket, compute_tau_jax
 
 DIFFUSIVITY_FACTOR = 1.66
@@ -101,11 +101,14 @@ class CorkLWTable(NamedTuple):
     log_x_grid: jnp.ndarray
     log_c_grid: jnp.ndarray
     planck_frac: jnp.ndarray
+    planck_T_grid: jnp.ndarray
     gpoint_weights: jnp.ndarray
     has_cont: bool
     log_cont: jnp.ndarray
     co2_logk: bool
     ndim: int
+    log_tp: bool
+    minor: dict = None     # minor gases (minor_gases.minor_gas_tau's table_arrays), or None
 
 
 def build_cork_lw_table(table):
@@ -146,12 +149,33 @@ def build_cork_lw_table(table):
             log_x_grid=jnp.asarray(log_x_grid, dtype=jnp.float64),
             log_c_grid=jnp.asarray(log_c_grid, dtype=jnp.float64),
             planck_frac=jnp.asarray(table["planck_fraction"], dtype=jnp.float64),
+            planck_T_grid=jnp.asarray(planck_temperature_grid(table), dtype=jnp.float64),
             gpoint_weights=jnp.asarray(table["gpoint_weights"], dtype=jnp.float64),
             has_cont=bool(has_cont),
             log_cont=jnp.asarray(log_cont, dtype=jnp.float64),
             co2_logk=bool(_CO2_INTERP_LOGK),
             ndim=int(k.ndim),
+            log_tp=k_log_tp(table),
+            minor=_minor_arrays(table),
         )
+
+
+def _minor_arrays(table):
+    """The minor gases' arrays for ``minor_gases.minor_gas_tau`` (k as jnp; the
+    weights, band mask and mass ratios as NumPy: they are static), or None."""
+    from ..optics import minor_gases
+
+    names = minor_gases.minor_gas_names(table)
+    if not names:
+        return None
+    return dict(
+        minor_k=jnp.asarray(table["minor_k_coefficients"], dtype=jnp.float64),
+        T_grid=jnp.asarray(table["temperature_grid"], dtype=jnp.float64),
+        p_grid_log=jnp.asarray(table["pressure_grid_log"], dtype=jnp.float64),
+        weights=np.asarray(table["gpoint_weights"], dtype=np.float64),
+        mask=minor_gases.band_mask(table),
+        mass_ratio=np.array([minor_gases.mass_ratio(g) for g in names]),
+    )
 
 
 def _column_amount_jax(q, p_int, g):
@@ -167,7 +191,7 @@ def _heating_rate_jax(net_flux, p_int, g, cpd):
 
 def cork_lw_jax(T, p, p_int, T_surf, h2o, co2, emissivity, tau_cloud,
                 jtable, sigma, g, cpd, h2o_molar_mass_ratio,
-                diffusivity_factor=DIFFUSIVITY_FACTOR):
+                diffusivity_factor=DIFFUSIVITY_FACTOR, minor_vmr=None):
     """Differentiable LW orchestrator: optics -> Planck -> transport -> heating.
 
     Args:
@@ -185,6 +209,8 @@ def cork_lw_jax(T, p, p_int, T_surf, h2o, co2, emissivity, tau_cloud,
         cpd: dry-air heat capacity [J/kg/K]
         h2o_molar_mass_ratio: M_H2O / M_dry_air, for specific humidity ->
             H2O mole fraction (the registry's; see common.molar_mass_ratio)
+        minor_vmr: (nminor, nlev, ncol) mole fractions of the table's minor
+            gases (needed when it has them)
 
     Returns:
         tendency: (nlev, ncol) temperature tendency [K/s]
@@ -218,14 +244,17 @@ def cork_lw_jax(T, p, p_int, T_surf, h2o, co2, emissivity, tau_cloud,
         T, log_p, log_x, log_c, gas_amounts,
         jtable.k, jtable.T_grid, jtable.p_grid_log,
         jtable.log_x_grid, jtable.log_c_grid,
-        jtable.has_cont, jtable.log_cont, jtable.co2_logk,
+        jtable.has_cont, jtable.log_cont, jtable.co2_logk, jtable.log_tp,
         ndim=jtable.ndim)
+    if jtable.minor is not None:
+        from ..optics.minor_gases import minor_gas_tau
+        tau = minor_gas_tau(jnp, jtable.minor, tau, T, log_p, minor_vmr, air, jtable.log_tp)
 
     # cloud optical depth: (nlev,ncol,nband) -> (nband,1,nlev,ncol)
     tau = tau + jnp.transpose(tau_cloud, (2, 0, 1))[:, None, :, :]
 
     planck_src, surf_src = planck_sources_jax(
-        jtable.planck_frac, jtable.T_grid, T, T_surf, sigma)
+        jtable.planck_frac, jtable.planck_T_grid, T, T_surf, sigma)
 
     up_band, down_band, up_broad, down_broad = lw_transport_jax(
         tau, planck_src, surf_src, emissivity, jtable.gpoint_weights,

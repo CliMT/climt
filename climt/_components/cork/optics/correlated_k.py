@@ -4,7 +4,18 @@ import os
 import importlib_resources
 import numpy as np
 
+from climt._core.release_files import RELEASE_URL, fetch_release_file, user_cache_dir
+
 from ..common import njit, prange
+
+# Tables too large to package: name -> SHA-256 of its .npz, an asset of the
+# GitHub release RELEASE_TAG. A changed table needs a new tag: the cache
+# directory carries the tag, so an old file is never taken for the new one.
+RELEASE_TAG = "cork-tables-v1"
+RELEASE_TABLES = {
+    "earth_high_res_lw": "6a2453b18476fda492513537a9c73c2c2237dbea7f6533a7e54aa797ec861bf2",
+}
+_CACHE_ENV_VAR = "CLIMT_CORK_DATA_DIR"
 
 
 _NETCDF_VARS = (
@@ -16,9 +27,12 @@ _NETCDF_VARS = (
     "co2_vmr_grid",
     "band_wavenumber_limits",
     "planck_fraction",
+    "planck_temperature_grid",
     "solar_source_per_gpoint",
     "rayleigh_coefficient",
     "continuum_kappa",
+    "minor_k_coefficients",
+    "minor_gas_band_mask",
 )
 
 # CO2 runtime axis interpolation: True = geometric (log-k vs log-X_CO2),
@@ -62,19 +76,38 @@ def _ck_x_blend(x0, x1, fX):
 
 
 @njit
-def _ck_txx7(k, ig, ib, igp, iT, fT, iP, fP, iX, fX, iC):
-    v000 = k[ig, ib, igp, iT,     iP,     iX,     iC]
-    v100 = k[ig, ib, igp, iT + 1, iP,     iX,     iC]
-    v010 = k[ig, ib, igp, iT,     iP + 1, iX,     iC]
-    v110 = k[ig, ib, igp, iT + 1, iP + 1, iX,     iC]
-    v001 = k[ig, ib, igp, iT,     iP,     iX + 1, iC]
-    v101 = k[ig, ib, igp, iT + 1, iP,     iX + 1, iC]
-    v011 = k[ig, ib, igp, iT,     iP + 1, iX + 1, iC]
-    v111 = k[ig, ib, igp, iT + 1, iP + 1, iX + 1, iC]
-    x0 = (v000 * (1.0 - fT) * (1.0 - fP) + v100 * fT * (1.0 - fP)
-          + v010 * (1.0 - fT) * fP + v110 * fT * fP)
-    x1 = (v001 * (1.0 - fT) * (1.0 - fP) + v101 * fT * (1.0 - fP)
-          + v011 * (1.0 - fT) * fP + v111 * fT * fP)
+def _ck_tp_blend(v00, v10, v01, v11, fT, fP, log_tp):
+    """Bilinear blend over (T, ln p) of the four corner k values.
+
+    ``log_tp`` False: linear in k (the rule of tables without a
+    ``k_interpolation`` attribute). True (``k_interpolation = "log"``): ln k
+    bilinear, i.e. k = exp(Σ w ln v), which is exact for k ∝ p^a exp(b T);
+    the linear blend overestimates such a convex k between nodes (k ∝ p by
+    1.74x at mid-decade), which made the Earth table ~4-5 W m^-2 too opaque
+    at TOA. A corner with k <= 0 has no logarithm, so it falls back to linear.
+    """
+    # float64 first: the logarithm of a float32 table value must not be float32
+    # (the linear blend promotes to float64 anyway, so it is unchanged).
+    # (np.float64, not float(): numba types float() of a float32 as float32.)
+    v00, v10 = np.float64(v00), np.float64(v10)
+    v01, v11 = np.float64(v01), np.float64(v11)
+    if log_tp and v00 > 0.0 and v10 > 0.0 and v01 > 0.0 and v11 > 0.0:
+        return np.exp(np.log(v00) * (1.0 - fT) * (1.0 - fP) + np.log(v10) * fT * (1.0 - fP)
+                      + np.log(v01) * (1.0 - fT) * fP + np.log(v11) * fT * fP)
+    # The linear blend keeps the original evaluation order (bit-for-bit).
+    return (v00 * (1.0 - fT) * (1.0 - fP) + v10 * fT * (1.0 - fP)
+            + v01 * (1.0 - fT) * fP + v11 * fT * fP)
+
+
+@njit
+def _ck_txx7(k, ig, ib, igp, iT, fT, iP, fP, iX, fX, iC, log_tp):
+    x0 = _ck_tp_blend(k[ig, ib, igp, iT, iP, iX, iC], k[ig, ib, igp, iT + 1, iP, iX, iC],
+                      k[ig, ib, igp, iT, iP + 1, iX, iC],
+                      k[ig, ib, igp, iT + 1, iP + 1, iX, iC], fT, fP, log_tp)
+    x1 = _ck_tp_blend(k[ig, ib, igp, iT, iP, iX + 1, iC],
+                      k[ig, ib, igp, iT + 1, iP, iX + 1, iC],
+                      k[ig, ib, igp, iT, iP + 1, iX + 1, iC],
+                      k[ig, ib, igp, iT + 1, iP + 1, iX + 1, iC], fT, fP, log_tp)
     return _ck_x_blend(x0, x1, fX)
 
 
@@ -99,7 +132,7 @@ def _ck_txx_cont(log_cont, ib, iT, fT, iP, fP, iX, fX):
 def _ck_tau_additive_co2_kernel(
     k, T_grid, p_grid_log, log_x_grid, log_c_grid,
     Tarr, log_p, log_x, log_c, gas_amounts,
-    has_cont, log_cont, co2_logk, tau,
+    has_cont, log_cont, co2_logk, log_tp, tau,
 ):
     ngas, nband, ngpt = k.shape[0], k.shape[1], k.shape[2]
     nlev = Tarr.shape[0]
@@ -120,8 +153,9 @@ def _ck_tau_additive_co2_kernel(
                 for igp in range(ngpt):
                     acc = 0.0
                     for ig in range(ngas):
-                        c0 = _ck_txx7(k, ig, ib, igp, iT, fT, iP, fP, iX, fX, iC)
-                        c1 = _ck_txx7(k, ig, ib, igp, iT, fT, iP, fP, iX, fX, iC + 1)
+                        c0 = _ck_txx7(k, ig, ib, igp, iT, fT, iP, fP, iX, fX, iC, log_tp)
+                        c1 = _ck_txx7(k, ig, ib, igp, iT, fT, iP, fP, iX, fX, iC + 1,
+                                      log_tp)
                         if co2_logk:
                             l0 = np.log(c0 if c0 > FLOOR else FLOOR)
                             l1 = np.log(c1 if c1 > FLOOR else FLOOR)
@@ -132,6 +166,37 @@ def _ck_tau_additive_co2_kernel(
                     if has_cont:
                         acc += cont_val * gas_amounts[0, kk, i]
                     tau[ib, igp, kk, i] = acc
+
+
+K_INTERPOLATION_RULES = ("linear", "log")
+
+
+def planck_temperature_grid(table):
+    """The temperature axis of ``planck_fraction`` (K, float64).
+
+    A table may give the Planck fraction its own, finer temperature grid
+    (``planck_temperature_grid``), independent of the k nodes: the fraction is
+    interpolated linearly in T and is far from linear on coarse k nodes, while
+    ln-k needs few T nodes. Tables without it use ``temperature_grid``, as before.
+    """
+    g = table.get("planck_temperature_grid")
+    if g is None:
+        g = table["temperature_grid"]
+    return np.asarray(g, dtype=np.float64)
+
+
+def k_log_tp(table):
+    """True if ``table`` asks for ln-k interpolation in (T, ln p).
+
+    A table's global attribute ``k_interpolation`` names the rule its k is
+    interpolated with: ``"log"`` = ln k linear on every axis (T, ln p, ln X_H2O,
+    ln X_CO2); ``"linear"`` or no attribute (every table built before
+    Dec 2026) = k linear in (T, ln p), ln k on the X_H2O and X_CO2 axes.
+    """
+    rule = str(table.get("k_interpolation", np.array("linear")))
+    if rule not in K_INTERPOLATION_RULES:
+        raise ValueError(f"k_interpolation {rule!r} is not one of {K_INTERPOLATION_RULES}")
+    return rule == "log"
 
 
 def _load_netcdf_table(path):
@@ -166,7 +231,8 @@ def _load_netcdf_table(path):
                     [s.strip() for s in _decode(gn).split(",") if s.strip()]
                 )
 
-        for attr in ("overlap_method", "resolution", "background_is_premixed"):
+        for attr in ("overlap_method", "resolution", "background_is_premixed",
+                     "k_interpolation", "minor_gas_names"):
             val = getattr(nc, attr, None)
             if val is not None:
                 out[attr] = np.asarray(_decode(val))
@@ -206,7 +272,9 @@ def load_k_table(name_or_path):
             ``.npz`` / ``.nc`` file. Shipped tables under
             ``climt/_data/cork/correlated_k/`` are resolved by name,
             preferring ``.npz`` (numpy-native, scipy-free) then falling back
-            to ``.nc`` (design-spec format, requires scipy).
+            to ``.nc`` (design-spec format, requires scipy). The tables of
+            ``RELEASE_TABLES`` are not packaged: the first use downloads them
+            to ``~/.cache/climt/cork`` (or ``$CLIMT_CORK_DATA_DIR``).
 
     Returns:
         dict of numpy arrays exposing ``k_coefficients``, ``gpoint_weights``,
@@ -232,7 +300,23 @@ def load_k_table(name_or_path):
         if os.path.isfile(f):
             return _load_netcdf_table(str(f))
 
+    if name_or_path in RELEASE_TABLES:
+        return _load_npz_table(_fetch_table(name_or_path))
+
     raise FileNotFoundError(f"No k-table named {name_or_path!r} (.npz or .nc)")
+
+
+def release_table_path(name):
+    """Where a table of ``RELEASE_TABLES`` is kept once downloaded."""
+    return user_cache_dir("cork", _CACHE_ENV_VAR) / RELEASE_TAG / f"{name}.npz"
+
+
+def _fetch_table(name):
+    """The local path of a table of ``RELEASE_TABLES``, downloaded if needed."""
+    path = release_table_path(name)
+    return fetch_release_file(
+        path.name, RELEASE_URL.format(tag=RELEASE_TAG, name=path.name),
+        RELEASE_TABLES[name], path.parent, "CORK k-table", _CACHE_ENV_VAR)
 
 
 def interpolate_k(table, T, p, h2o_vmr=None, co2_vmr=None):
@@ -260,6 +344,7 @@ def interpolate_k(table, T, p, h2o_vmr=None, co2_vmr=None):
     k = table["k_coefficients"]
     T_grid = table["temperature_grid"]
     p_grid_log = table["pressure_grid_log"]
+    log_tp = k_log_tp(table)
     has_co2_axis = k.ndim == 7
     has_x_axis = k.ndim >= 6
 
@@ -317,30 +402,18 @@ def interpolate_k(table, T, p, h2o_vmr=None, co2_vmr=None):
                 log_c_grid[iC + 1] - log_c_grid[iC])
             fC = max(0.0, min(1.0, fC))
 
-        def _txx(base):
-            # (T, log p) bilinear in k at the two X nodes, then log-k in
-            # log X between them (_ck_x_blend). base shape (nT, nP, nX).
-            v000 = base[iT, iP, iX]
-            v100 = base[iT + 1, iP, iX]
-            v010 = base[iT, iP + 1, iX]
-            v110 = base[iT + 1, iP + 1, iX]
-            v001 = base[iT, iP, iX + 1]
-            v101 = base[iT + 1, iP, iX + 1]
-            v011 = base[iT, iP + 1, iX + 1]
-            v111 = base[iT + 1, iP + 1, iX + 1]
-            x0 = (v000 * (1 - fT) * (1 - fP) + v100 * fT * (1 - fP)
-                  + v010 * (1 - fT) * fP + v110 * fT * fP)
-            x1 = (v001 * (1 - fT) * (1 - fP) + v101 * fT * (1 - fP)
-                  + v011 * (1 - fT) * fP + v111 * fT * fP)
-            # float(): a float32 table must not get a float32 specialisation.
-            return _ck_x_blend(float(x0), float(x1), float(fX))
-
         def _tp(base):
-            # Bilinear (T, P), linear-in-k. base shape (nT, nP).
-            return (base[iT, iP] * (1 - fT) * (1 - fP)
-                    + base[iT + 1, iP] * fT * (1 - fP)
-                    + base[iT, iP + 1] * (1 - fT) * fP
-                    + base[iT + 1, iP + 1] * fT * fP)
+            # (T, log p) bilinear (_ck_tp_blend: in k, or ln k with
+            # k_interpolation = "log"). base shape (nT, nP).
+            # float(): a float32 table must not get a float32 specialisation.
+            return _ck_tp_blend(float(base[iT, iP]), float(base[iT + 1, iP]),
+                                float(base[iT, iP + 1]), float(base[iT + 1, iP + 1]),
+                                float(fT), float(fP), log_tp)
+
+        def _txx(base):
+            # (T, log p) at the two X nodes, then log-k in log X between
+            # them (_ck_x_blend). base shape (nT, nP, nX).
+            return _ck_x_blend(_tp(base[:, :, iX]), _tp(base[:, :, iX + 1]), float(fX))
 
         for ig in range(ngas):
             for ib in range(nband):
@@ -579,7 +652,7 @@ def _additive_co2_fast(table, T, p, gas_amounts, h2o_vmr, co2_vmr):
     _ck_tau_additive_co2_kernel(
         k, T_grid, p_grid_log, log_x_grid, log_c_grid,
         Tarr, log_p, log_x, log_c, gas64,
-        has_cont, log_cont, bool(_CO2_INTERP_LOGK), tau,
+        has_cont, log_cont, bool(_CO2_INTERP_LOGK), k_log_tp(table), tau,
     )
     return tau
 

@@ -12,6 +12,7 @@ from climt import CorkLongwaveRadiation  # noqa: E402
 from climt._components.cork.common import molar_mass_ratio  # noqa: E402
 from climt._components.cork.optics.correlated_k import (  # noqa: E402
     _CO2_INTERP_LOGK,
+    k_log_tp,
     compute_ck_optical_depth,
     load_k_table,
 )
@@ -98,6 +99,7 @@ def _optics_inputs(table, col, h2o_vmr=None):
             has_cont=bool(has_cont),
             log_cont=jnp.asarray(log_cont),
             co2_logk=bool(_CO2_INTERP_LOGK),
+            log_tp=k_log_tp(table),
             ndim=int(k.ndim),
         ),
     )

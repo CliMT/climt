@@ -7,14 +7,9 @@ other gases), the MT_CKD 4.3 H₂O continuum and HITRAN CIA by
 linepyline-built tables on 2026-12-22; what changed, by how much and why is in
 `debug_data/spectral/cork_revalidation.md`.
 
-The Earth LW table (`earth_low_res_lw`) is still the one built with
-[linepyline](https://github.com/rodrigo-caballero/linepyline) on 2026-12-14
-(HITRAN 2024 lines, MT_CKD 4.3, pseudo-Voigt profile, main isotopologues). Its
-rebuild from the recipe `earth_hifi_lw` agrees worse with RRTMG, so it was not
-shipped: moist RCE surface temperature minus RRTMG +3.2 K against +1.0 K after
-500 days (columns still cooling slowly); at
-RRTMG's moist column, OLR minus RRTMG −6.0 against −1.1 W m⁻² and 2×CO₂ forcing
-5.61 against 4.83 W m⁻² (RRTMG: 5.12).
+The Earth LW tables (`earth_lw`, `earth_high_res_lw`, `earth_low_res_lw`) are
+built the same way, with ln k interpolated in T and ln p (their
+`k_interpolation` attribute), from the recipes named below.
 
 The remaining tables (Venus, Earth SW) are derived from **G. Chaverot's Zenodo
 dataset 16795590** (CC-BY 4.0, https://zenodo.org/records/16795590), re-binned
@@ -26,7 +21,9 @@ SW bands are unchanged across all planets: `3250, 8000, 14000, 30000` cm⁻¹.
 
 | File | Planet | Kind | Bands (cm⁻¹) | g-pts | sha256 |
 |---|---|---|---|---|---|
-| earth_low_res_lw.nc | Earth (CO₂ 10–10000 ppm runtime axis) | **DEFAULT** LW — 14-band candD-class, decoupled+log-X H₂O continuum, runtime CO₂; H₂O grid 10^[−6, −5, −4, −3.5, −3, −2.5, −2, −1.5, −1, 0] since 2026-12-14 (SOCRATES Phase 3) | 10…3250 (14-band) | 8 | `09b45e66b020a4c68762373f3bde3463e81bf8ff2de8c051b76d8fb12316572b` |
+| earth_lw.nc, .npz | Earth; H₂O, CO₂, O₃, CH₄, N₂O at runtime amounts | **DEFAULT** LW (`CorkLongwaveRadiation(optics="correlated_k")`); recipe `scripts/spectral/recipes/cork/earth_lw.toml` | 10…3250 (14-band) | 3 | `79f33fa3ca610e3d217fbf81e842d264667b78d6ef8ae0799980da6868f8ea5a` |
+| earth_high_res_lw.npz | as above | high-resolution LW, 17 MB; **not in this directory**: `load_k_table` downloads it on first use from the GitHub release `cork-tables-v1` into `~/.cache/climt/cork` (`$CLIMT_CORK_DATA_DIR`); the sha256 is the `.npz`'s; recipe `scripts/spectral/recipes/cork/earth_high_res_lw.toml` | 10…3250 (18-band) | 8 | `6a2453b18476fda492513537a9c73c2c2237dbea7f6533a7e54aa797ec861bf2` |
+| earth_low_res_lw.nc, .npz | Earth; H₂O and CO₂ at runtime amounts | LW without the minor gases: `earth_lw` minus O₃, CH₄ and N₂O, the same 14 bands × 3 g (since 23 Dec 2026; it replaced the 14 × 8 table built from `earth_hifi_lw.toml`, whose OLR was up to 5.2 W m⁻² too low); recipe `scripts/spectral/recipes/cork/earth_low_res_lw.toml` | 10…3250 (14-band) | 3 | `d4f6c4cb11a71b7bf9419ee92228a562218987d70865e9f4703b0b4872679a2a` |
 | earth_low_res_sw.nc | Earth (376 ppm CO₂) | SW | 3250, 8000, 14000, 30000 | 2 | `8709799c08dfaaf015a81a931c1eec699649559803b8fd2831eeed68d6360bda` |
 | mars_lw.nc | Mars (95.32% CO₂, N₂ background; spectral recipe mars_*) | LW, dnu=0.1, Voigt, H2O grid logspace(-7, -3, 9); copy of `mars_lw_g8.nc`; replaces the Chaverot pair: its X_CO2 axis was written as `h2o_vmr_grid`, so CORK read it from `specific_humidity` and the atmosphere was almost transparent (spec D2/§Mars tables) | 10, 500, 800, 1800, 3250 | 8 | `b5f290b8ddc7e3aceda04dc13144b4629de4d076375787f2933c5764a943e46f` |
 | mars_lw_g2.nc | as above | LW, dnu=0.1, Voigt, H2O grid logspace(-7, -3, 9) | 10, 500, 800, 1800, 3250 | 2 | `c34614c937e242dfa465f7bedaa1435e8cda6c032912daa382458b38fee380cc` |
@@ -50,11 +47,13 @@ has a `co2_vmr_grid` axis for runtime CO₂ (10–10000 ppm, 10 log nodes).
 ## Regenerating
 
 ```sh
-# Hab1, Hab2, Mars, Titan: climt[dev]. (Recipe earth_hifi_lw does not reproduce
-# the shipped Earth LW table; see above.)
+# Earth LW, Hab1, Hab2, Mars, Titan: climt[dev].
 python -m scripts.spectral build scripts/spectral/recipes/cork/<recipe>.toml
 # The loader prefers an .npz twin over the .nc: rebuild it if Earth LW changes.
 python scripts/convert_ck_table_to_npz.py climt/_data/cork/correlated_k/earth_low_res_lw.nc
+# earth_high_res_lw: package the .npz with scripts/socrates_spectral_files/package_release_assets.py,
+# upload the .xz to a new release, and set RELEASE_TAG and RELEASE_TABLES in
+# climt/_components/cork/optics/correlated_k.py.
 # <planet>_{lw,sw}.nc is a byte copy of its _g8 table.
 
 # Venus and Earth SW: requires exo_k; use the `radiation` env.

@@ -125,6 +125,23 @@ def test_array_call_parity(planet_name):
             )
 
 
+@pytest.mark.parametrize("planet_name", PLANETS)
+def test_log_interpolation_parity(planet_name):
+    """A table with ``k_interpolation = "log"`` is read by the same rule on JAX
+    as on NumPy, with (6-D) and without (5-D) an H2O axis."""
+    with planet(planet_name):
+        comp, s_np = _make_sw_state(planet_name, as_jax=False)
+        _, s_jx = _make_sw_state(planet_name, as_jax=True)
+        linear = comp.array_call(s_np)[0]["T"]
+        comp._table = dict(comp._table, k_interpolation=np.array("log"))
+        comp._jax_table = None
+        tend_np, _ = comp.array_call(s_np)
+        tend_jx, _ = comp.array_call(s_jx)
+        assert np.abs(tend_np["T"] - linear).max() > 1e-3 * np.abs(linear).max()
+        np.testing.assert_allclose(
+            np.asarray(tend_jx["T"]), tend_np["T"], rtol=1e-6, atol=1e-9)
+
+
 def test_night_column_is_zero_with_finite_gradient():
     with planet("earth"):
         comp, s_jx = _make_sw_state("earth", as_jax=True)

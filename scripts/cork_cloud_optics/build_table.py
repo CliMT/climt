@@ -1,11 +1,16 @@
 """Build CORK's cloud optics table from SOCRATES's monochromatic scattering files.
 
-    python scripts/cork_cloud_optics/build_table.py /path/to/socrates_2511
+    python scripts/cork_cloud_optics/build_table.py /path/to/socrates_2511 \
+        [--longwave-table NAME_OR_PATH] [--shortwave-table NAME_OR_PATH] \
+        [--name STEM] [--out DIR]
 
 Reads ``data/cloud/scatter_{drop,ice}_{sw,lw}_type{5,8}``, divides the volume
 coefficients by the condensate mass (volume fraction times density) and
-averages them over the bands of the shipped Earth CORK tables. Writes
-``climt/_data/cork/cloud_optics/earth_cloud_optics.{nc,npz}``.
+averages them over the bands of the given CORK k tables (by default the
+shipped ``earth_low_res_sw`` and ``earth_lw``). Writes
+``<out>/<name>.{nc,npz}``; the defaults rebuild
+``climt/_data/cork/cloud_optics/earth_default_cloud_optics.{nc,npz}``. A cloud optics
+file is only usable with radiation whose k table has the same band edges.
 
 Shortwave weight: CORK's solar spectrum (``stellar_spectra/sun.npz``).
 Longwave weight: the Planck function at ``PLANCK_TEMPERATURE``.
@@ -19,7 +24,6 @@ Two averages of the single-scattering albedo are built:
 """
 
 import os
-import sys
 
 import numpy as np
 
@@ -168,12 +172,13 @@ def size_table(blocks, phase, limits, region, temperature=PLANCK_TEMPERATURE):
                    for key in means[0]}
 
 
-def earth_band_limits():
+def earth_band_limits(shortwave_table="earth_low_res_sw",
+                      longwave_table="earth_lw"):
     return {
         "shortwave": load_k_table(
-            "earth_low_res_sw")["band_wavenumber_limits"],
+            shortwave_table)["band_wavenumber_limits"],
         "longwave": load_k_table(
-            "earth_low_res_lw")["band_wavenumber_limits"],
+            longwave_table)["band_wavenumber_limits"],
     }
 
 
@@ -183,9 +188,11 @@ def read_all(socrates_dir):
         for key, name in SOURCE_FILES.items()}
 
 
-def build_table(socrates_dir, temperature=PLANCK_TEMPERATURE):
+def build_table(socrates_dir, temperature=PLANCK_TEMPERATURE,
+                shortwave_table="earth_low_res_sw",
+                longwave_table="earth_lw"):
     """Return (variables, attributes); variables maps name to (dims, array)."""
-    limits = earth_band_limits()
+    limits = earth_band_limits(shortwave_table, longwave_table)
     blocks = read_all(socrates_dir)
     variables = {}
     for region, band in limits.items():
@@ -212,17 +219,18 @@ def build_table(socrates_dir, temperature=PLANCK_TEMPERATURE):
         "density": DENSITY_SOURCE,
         "shortwave_weight": "CORK stellar_spectra/sun.npz",
         "longwave_weight": f"Planck function at {temperature:g} K",
-        "band_edges": "earth_low_res_sw and earth_low_res_lw",
+        "band_edges": f"{os.path.basename(str(shortwave_table))} and "
+                      f"{os.path.basename(str(longwave_table))}",
         "units": "sizes m; mass coefficients m2 kg-1; wavenumbers cm-1",
         "ice_size": "effective dimension DE = 3/2 volume / projected area",
     }
     return variables, attributes
 
 
-def write_table(variables, attributes, directory):
+def write_table(variables, attributes, directory, name="earth_default_cloud_optics"):
     from scipy.io import netcdf_file
 
-    stem = os.path.join(directory, "earth_cloud_optics")
+    stem = os.path.join(directory, name)
     np.savez(stem + ".npz", **{k: v for k, (_, v) in variables.items()})
     with netcdf_file(stem + ".nc", "w") as nc:
         for name, value in attributes.items():
@@ -236,10 +244,24 @@ def write_table(variables, attributes, directory):
 
 
 if __name__ == "__main__":
-    out = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..",
-                       "climt", "_data", "cork", "cloud_optics")
-    variables, attributes = build_table(sys.argv[1])
-    write_table(variables, attributes, out)
+    import argparse
+
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("socrates_dir")
+    parser.add_argument("--longwave-table", default="earth_lw",
+                        help="k table (name or path) whose LW bands to use")
+    parser.add_argument("--shortwave-table", default="earth_low_res_sw",
+                        help="k table (name or path) whose SW bands to use")
+    parser.add_argument("--name", default="earth_default_cloud_optics",
+                        help="file stem of the output")
+    parser.add_argument("--out", default=os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), "..", "..",
+        "climt", "_data", "cork", "cloud_optics"))
+    args = parser.parse_args()
+    variables, attributes = build_table(
+        args.socrates_dir, shortwave_table=args.shortwave_table,
+        longwave_table=args.longwave_table)
+    write_table(variables, attributes, args.out, args.name)
     r = np.argmin(abs(variables["droplet_radius"][1] - 1e-5))
     for phase in ("liquid", "ice"):
         thin = variables[f"{phase}_shortwave_single_scattering_albedo"][1]
@@ -247,8 +269,10 @@ if __name__ == "__main__":
             f"{phase}_shortwave_single_scattering_albedo_thick"][1]
         print(phase, "3250-8000 cm-1 ssa thin", np.round(thin[0], 4))
         print(phase, "3250-8000 cm-1 ssa thick", np.round(thick[0], 4))
-    cold = build_table(sys.argv[1], temperature=220.0)[0]
-    warm = build_table(sys.argv[1], temperature=290.0)[0]
+    tables = dict(shortwave_table=args.shortwave_table,
+                  longwave_table=args.longwave_table)
+    cold = build_table(args.socrates_dir, temperature=220.0, **tables)[0]
+    warm = build_table(args.socrates_dir, temperature=290.0, **tables)[0]
     for phase in ("liquid", "ice"):
         name = f"{phase}_longwave_mass_absorption_coefficient"
         change = warm[name][1] / cold[name][1] - 1.0

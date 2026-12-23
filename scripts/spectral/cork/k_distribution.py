@@ -4,7 +4,26 @@ from __future__ import annotations
 import numpy as np
 
 
-def kappa_to_k_coeffs(kappa, nu_grid, band_edges, ngpt):
+def g_quadrature(ngpt, split=None):
+    """Nodes and weights on [0, 1]. Default: ``ngpt`` Gauss-Legendre nodes.
+
+    ``split = (g_s, n_low)``: n_low GL nodes on [0, g_s] and ngpt - n_low on
+    [g_s, 1]. With few g-points, plain GL puts a single node across the steep
+    strong-line tail of k(g); a split at g_s = 0.9 resolves it.
+    """
+    if split is None:
+        x, w = np.polynomial.legendre.leggauss(ngpt)
+        return 0.5 * (x + 1.0), 0.5 * w
+    g_s, n_low = split
+    if not (0.0 < g_s < 1.0 and 1 <= n_low < ngpt):
+        raise ValueError(f"split must be (0 < g_s < 1, 1 <= n_low < ngpt), got {split!r}")
+    ga, wa = g_quadrature(n_low)
+    gb, wb = g_quadrature(ngpt - n_low)
+    return (np.concatenate([g_s * ga, g_s + (1 - g_s) * gb]),
+            np.concatenate([g_s * wa, (1 - g_s) * wb]))
+
+
+def kappa_to_k_coeffs(kappa, nu_grid, band_edges, ngpt, split=None):
     """Convert line-by-line κ to per-band k-distribution coefficients.
 
     Args:
@@ -13,6 +32,7 @@ def kappa_to_k_coeffs(kappa, nu_grid, band_edges, ngpt):
         nu_grid: (nNu,) wavenumber grid (cm^-1), monotone increasing.
         band_edges: (nband+1,) band edges in cm^-1.
         ngpt: number of Gauss-Legendre nodes per band.
+        split: optional (g_s, n_low), see ``g_quadrature``.
 
     Returns:
         k_coeffs: (..., nband, ngpt) k-coefficients evaluated at GL nodes.
@@ -23,10 +43,7 @@ def kappa_to_k_coeffs(kappa, nu_grid, band_edges, ngpt):
     assert len(nu_grid) == nNu, "kappa and nu_grid disagree on length"
 
     nband = len(band_edges) - 1
-    # Gauss-Legendre on [-1, 1] -> [0, 1]
-    xi_raw, wi_raw = np.polynomial.legendre.leggauss(ngpt)
-    g_nodes = 0.5 * (xi_raw + 1.0)
-    g_weights = 0.5 * wi_raw
+    g_nodes, g_weights = g_quadrature(ngpt, split)
 
     k_coeffs = np.zeros(leading_shape + (nband, ngpt))
 

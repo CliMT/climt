@@ -42,10 +42,10 @@ import shlex
 import numpy as np
 
 from ..data import hitran, mtckd
-from ..data.kappa import kappa_grid
+from ..data.kappa import kappa_grid, mass_fractions
 from .cia import cia_kappa_on_grid
 from .k_distribution import kappa_to_k_coeffs
-from .netcdf_writer import write_lw_table, write_sw_table
+from .netcdf_writer import append_minor_gases, write_lw_table, write_sw_table
 from .planck_fraction import build_uniform_planck_fraction
 from .recipe import subtract_cutoff
 from .solar_source import build_rayleigh_per_band, build_solar_source_per_gpoint
@@ -107,7 +107,7 @@ def resolve_data(recipe):
     lo = min(float(kw["nu_grid"][0]) for kw in calls)
     hi = max(float(kw["nu_grid"][-1]) for kw in calls)
     pinned, attrs = {}, {}
-    for g, s in recipe.lines.items():
+    for g, s in {**recipe.lines, **recipe.minor_lines}.items():
         path = hitran.fetch_lines(g, max(0.0, lo - s.cutoff_cm1), hi + s.cutoff_cm1,
                                   isotopologues=s.isotopologues, sha256=s.sha256)
         side = hitran.provenance(path)
@@ -133,7 +133,9 @@ def resolve_data(recipe):
         citations.append(MTCKD_CITATION)
     attrs["citation"] = "; ".join(citations)
     print_data_provenance(recipe.name, attrs, citations)
-    return dataclasses.replace(recipe, lines=pinned), attrs
+    return dataclasses.replace(
+        recipe, lines={g: v for g, v in pinned.items() if g in recipe.lines},
+        minor_lines={g: v for g, v in pinned.items() if g in recipe.minor_lines}), attrs
 
 
 def print_data_provenance(name: str, attrs: dict, citations: list) -> None:
@@ -207,7 +209,10 @@ def kappa_call_args(recipe) -> list[dict]:
     (CO2 axis if any) and, apart, the MT_CKD continuum (no CO2 axis)."""
     if recipe.decouple_continuum:
         nu = nu_grid(recipe.band_edges[0], recipe.band_edges[-1], recipe.dnu_cm1)
-        return [_kwargs(recipe, nu, True, decouple=True)]
+        kw = _kwargs(recipe, nu, True, decouple=True)
+        if recipe.kappa_dtype != "float64":     # held as float32 (memory)
+            kw["dtype"] = np.dtype(recipe.kappa_dtype)
+        return [kw]
     return [_kwargs(recipe, nu, recipe.include_mtckd_continuum) for nu in _pieces(recipe)]
 
 
@@ -292,6 +297,49 @@ def sample_decoupled(recipe):
     return kappa, nu, continuum_band
 
 
+# A minor gas is sampled at this VMR: small enough that its self-broadening
+# does not matter, and its kappa is divided by its mass fraction (m^2 per kg
+# of the gas), so the table holds no amount.
+MINOR_GAS_SAMPLE_VMR = 1e-6
+
+
+def sample_minor_gases(recipe):
+    """The minor gases' k-distributions, apart from the main k.
+
+    For each gas of ``recipe.minor_gases`` and each of its bands: kappa of the
+    gas alone (its lines only, in the background gas, at
+    ``MINOR_GAS_SAMPLE_VMR``) on the table's (T, p) nodes over the band, per
+    kg of the gas, sorted and read at the table's g nodes. Bands without the
+    gas hold zero.
+
+    Returns ``(names, k, mask)``: k (nminor, nband, ngpt, nT, nP), mask
+    (nminor, nband) int8; or None if the recipe has no minor gases.
+    """
+    if not recipe.minor_gases:
+        return None
+    edges = recipe.band_edges
+    nu = nu_grid(edges[0], edges[-1], recipe.dnu_cm1)
+    names = list(recipe.minor_gases)
+    nT, nP = len(recipe.T_grid), len(recipe.p_grid)
+    k = np.zeros((len(names), recipe.n_band, recipe.ngpt, nT, nP))
+    mask = np.zeros((len(names), recipe.n_band), dtype=np.int8)
+    for ig, gas in enumerate(names):
+        vmr = {gas: MINOR_GAS_SAMPLE_VMR}
+        q = mass_fractions(vmr, recipe.background_gas)[gas]
+        for b in recipe.minor_gases[gas]:
+            m = (nu >= edges[b]) & (nu < edges[b + 1])
+            print(f"[{recipe.name}] minor gas {gas}: band {edges[b]:g}-{edges[b + 1]:g} "
+                  f"cm^-1 on (nT={nT}, nP={nP}, nNu={int(m.sum())})", flush=True)
+            kap = kappa_grid(composition=vmr, background_gas=recipe.background_gas,
+                             T_grid=recipe.T_grid, p_grid=recipe.p_grid, nu_grid=nu[m],
+                             lines={gas: recipe.minor_lines[gas]}, mtckd=False) / q
+            kc, _ = kappa_to_k_coeffs(kap, nu[m], edges[b:b + 2], recipe.ngpt,
+                                      split=recipe.g_split)      # (nT, nP, 1, ngpt)
+            k[ig, b] = np.moveaxis(kc[:, :, 0, :], -1, 0)
+            mask[ig, b] = 1
+    return names, k, mask
+
+
 # ---------------------------------------------------------------------------
 # tables
 # ---------------------------------------------------------------------------
@@ -303,13 +351,15 @@ def load_stellar_spectrum(path: str) -> dict:
 
 
 def write_table_from_kappa(recipe, kappa, nu, band_edges, ngpt, output_path,
-                           solar_band_flux=None, attrs=None, continuum_band=None):
+                           solar_band_flux=None, attrs=None, continuum_band=None,
+                           minor=None):
     """Fit and write an LW or SW table (``recipe.kind``) from a kappa sample.
 
     ``band_edges`` must lie within [nu[0], nu[-1] + dnu]; ``recipe`` gives the
     grids, the source attribute and, for sw, the stellar spectrum and Rayleigh.
     ``solar_band_flux`` (nband,) W/m^2, if given (sw only), replaces the
     stellar-spectrum partition: S[b, g] = solar_band_flux[b].
+    ``minor`` (lw only): ``sample_minor_gases``'s ``(names, k, mask)``.
     """
     band_edges = np.asarray(band_edges, dtype=float)
     nu = np.asarray(nu, dtype=float)
@@ -322,8 +372,12 @@ def write_table_from_kappa(recipe, kappa, nu, band_edges, ngpt, output_path,
     if np.any(np.diff(band_edges) <= 0):
         raise ValueError("band edges must be strictly increasing")
 
+    if recipe.k_interpolation is not None:
+        # the runtime's interpolation rule for this table (correlated_k.k_log_tp)
+        attrs = {**(attrs or {}), "k_interpolation": recipe.k_interpolation}
     print(f"[{recipe.name}] building k-distribution (ngpt={ngpt})", flush=True)
-    k_coeffs, gpt_weights = kappa_to_k_coeffs(kappa, nu, band_edges, ngpt)
+    k_coeffs, gpt_weights = kappa_to_k_coeffs(kappa, nu, band_edges, ngpt,
+                                              split=recipe.g_split)
     # Add the leading "ngas=1" axis and move (nband, ngpt) after it:
     # (1, nT, nP[, nX[, nC]], nband, ngpt) -> (1, nband, ngpt, nT, nP[, ...])
     k_coeffs = k_coeffs[np.newaxis]
@@ -331,7 +385,10 @@ def write_table_from_kappa(recipe, kappa, nu, band_edges, ngpt, output_path,
     log_p_grid = np.log(recipe.p_grid)
 
     if recipe.kind == "lw":
-        planck_fraction = build_uniform_planck_fraction(band_edges, ngpt, recipe.T_grid)
+        planck_T = recipe.T_grid if recipe.planck_T_grid is None else recipe.planck_T_grid
+        planck_fraction = build_uniform_planck_fraction(band_edges, ngpt, planck_T)
+        # planck_T_grid only when the recipe gives one: other tables are written as before
+        extra = {} if recipe.planck_T_grid is None else {"planck_T_grid": recipe.planck_T_grid}
         write_lw_table(
             output_path,
             k_coefficients=k_coeffs,
@@ -340,13 +397,17 @@ def write_table_from_kappa(recipe, kappa, nu, band_edges, ngpt, output_path,
             log_p_grid=log_p_grid,
             band_edges=band_edges,
             planck_fraction=planck_fraction,
+            **extra,
             h2o_vmr_grid=recipe.h2o_vmr_grid,
             co2_vmr_grid=recipe.co2_vmr_grid,
             source=recipe.source_attr,
             continuum_kappa=continuum_band,
             attrs=attrs,
+            **({} if minor is None else {"minor_gases": minor}),
         )
     else:
+        if minor is not None:
+            raise ValueError("minor gases are for lw tables only")
         nband = len(band_edges) - 1
         if solar_band_flux is not None:
             flux = np.asarray(solar_band_flux, dtype=float)
@@ -385,8 +446,39 @@ def build_table(recipe, output_path: str, attrs=None) -> str:
         kappa, nu, continuum_band = sample_decoupled(recipe)
     else:
         (kappa, nu), continuum_band = sample_kappa(recipe), None
+    minor = sample_minor_gases(recipe)
     write_table_from_kappa(recipe, kappa, nu, recipe.band_edges, recipe.ngpt,
-                           output_path, attrs=attrs, continuum_band=continuum_band)
+                           output_path, attrs=attrs, continuum_band=continuum_band,
+                           minor=minor)
+    return output_path
+
+
+def add_minor_gases(recipe, table_path: str, output_path: str, attrs=None) -> str:
+    """Write ``table_path`` with ``recipe``'s minor gases added, to ``output_path``.
+
+    The table must have the recipe's bands, g-points and (T, p) nodes (it is
+    the recipe's table built without minor gases); every array it has is
+    copied unchanged. Saves the main k's build when only the minor gases are
+    new.
+    """
+    from scipy.io import netcdf_file
+
+    with netcdf_file(table_path, "r", mmap=False) as nc:
+        lim = np.asarray(nc.variables["band_wavenumber_limits"][:], dtype=float)
+        T = np.asarray(nc.variables["temperature_grid"][:], dtype=float)
+        lp = np.asarray(nc.variables["pressure_grid_log"][:], dtype=float)
+        ngpt = nc.dimensions["gpoint"]
+    edges = np.concatenate([lim[:, 0], lim[-1:, 1]])
+    if (not np.allclose(edges, recipe.band_edges, rtol=1e-6) or ngpt != recipe.ngpt
+            or not np.allclose(T, recipe.T_grid, rtol=1e-6)
+            or not np.allclose(lp, np.log(recipe.p_grid), rtol=1e-6)):
+        raise ValueError(f"{table_path} does not have the bands, g-points and (T, p) "
+                         f"nodes of recipe {recipe.path}")
+    minor = sample_minor_gases(recipe)
+    if minor is None:
+        raise ValueError(f"recipe {recipe.path} has no cork.minor_gases")
+    append_minor_gases(table_path, output_path, minor, attrs=attrs)
+    print(f"[{recipe.name}] wrote {output_path} with minor gases {minor[0]}", flush=True)
     return output_path
 
 

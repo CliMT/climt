@@ -3,7 +3,7 @@
 Two old code paths built the shipped linepyline tables (frozen copies, tests only):
 
 - ``_old_driver.build_table`` (``scripts/generate_cork_tables_linepyline.py``):
-  ``earth_low_res_lw`` (MANIFEST: verified command) and ``titan_{lw,sw}``
+  ``earth_hifi_lw`` (built ``earth_low_res_lw`` until 23 Dec 2026; MANIFEST: verified command) and ``titan_{lw,sw}``
   (MANIFEST: inferred command);
 - ``_old_phase3_build_tables`` (``scripts/experiments/socrates_phase3/build_tables.py``):
   the 18 Mars and TRAPPIST-1e tables, ``_g2``/``_g8`` and the default copy of
@@ -46,6 +46,7 @@ import numpy as np
 import pytest
 from scipy.io import netcdf_file
 
+from climt._components.cork.optics.correlated_k import RELEASE_TABLES
 from scripts.spectral import recipe as unified
 from scripts.spectral.cork import build as build_mod
 from scripts.spectral.data import hitran as _hitran
@@ -59,7 +60,7 @@ SHIPPED = REPO / "climt" / "_data" / "cork" / "correlated_k"
 
 # shipped table -> (recipe stem, (old code path, its arguments))
 CASES = {
-    "earth_low_res_lw": ("earth_hifi_lw", ("driver", dict(
+    "earth_hifi_lw": ("earth_hifi_lw", ("driver", dict(
         scenario="earth_hifi", kind="lw", ngpt=8, dnu=0.1, line_shape="pseudovoigt",
         binning=False, decouple_continuum=True))),
     "titan_lw": ("titan_lw", ("driver", dict(
@@ -74,6 +75,15 @@ for _planet in ("trappist1e_hab1", "trappist1e_hab2", "mars"):
         for _suffix, _n in (("", 8), ("_g2", 2), ("_g8", 8)):
             _name = f"{_planet}_{_kind}{_suffix}"
             CASES[_name] = (_name, ("phase3", dict(planet=_planet, kind=_kind, ngpt=_n)))
+
+# Tables the old drivers could not build (minor gases, ln k, a split g range):
+# shipped table -> recipe stem. RELEASE_TABLES are downloaded, not in SHIPPED.
+NEW_ENGINE = {"earth_lw": "earth_lw", "earth_high_res_lw": "earth_high_res_lw",
+              "earth_low_res_lw": "earth_low_res_lw"}
+STEMS = {**{table: case[0] for table, case in CASES.items()}, **NEW_ENGINE}
+# Recipes kept with no shipped table: earth_hifi_lw built earth_low_res_lw until 23 Dec
+# 2026; the tour's spectrum table and the old-driver comparison above still read it.
+RECIPE_ONLY = {"earth_hifi_lw"}
 
 COARSE_DNU = {"lw": 5.0, "sw": 25.0}
 _REAL_FETCH = _hitran.fetch_lines     # before _no_real_kernel replaces it
@@ -243,7 +253,7 @@ def _phase3_splits(planet, kind):
 
 
 def _load(table):
-    stem = CASES[table][0]
+    stem = STEMS[table]
     return unified.load(str(RECIPES / f"{stem}.toml"))
 
 
@@ -271,23 +281,26 @@ def test_every_linepyline_table_has_a_recipe():
     recipe."""
     built = {p.stem for p in SHIPPED.glob("*.nc")
              if _source_attr(p).startswith(("linepyline:", "spectral:"))}
-    assert built == set(CASES)
-    assert {p.stem for p in RECIPES.glob("*.toml")} == {v[0] for v in CASES.values()}
-    for table in CASES:
+    assert built | set(RELEASE_TABLES) | RECIPE_ONLY == set(STEMS)
+    assert {p.stem for p in RECIPES.glob("*.toml")} == set(STEMS.values())
+    for table in STEMS:
         r = _load(table)
         assert r.name == table
-        assert r.source_attr == f"spectral:{CASES[table][0]}"
+        assert r.source_attr == f"spectral:{STEMS[table]}"
+    for table in NEW_ENGINE:
+        if (SHIPPED / f"{table}.nc").exists():
+            assert _source_attr(SHIPPED / f"{table}.nc") == _load(table).source_attr
 
 
 def test_recipes_line_settings():
     """Each recipe's absorbers have Voigt lines from HITRANonline, all
     isotopologues, cut at 25 cm-1 (H2O) or 100 cm-1 (every other gas)."""
-    for table in CASES:
+    for table in STEMS:
         r = _load(table)
         gases = set(r.composition) | ({"H2O"} if r.h2o_vmr_grid is not None else set()) \
             | ({"CO2"} if r.co2_vmr_grid is not None else set())
         assert set(r.lines) == gases, table
-        for g, s in r.lines.items():
+        for g, s in {**r.lines, **r.minor_lines}.items():
             assert s.cutoff_cm1 == (25.0 if g == "H2O" else 100.0), (table, g)
             assert s.chi_factor is None and s.isotopologues == "all" and s.sha256 is None
         raw = r.raw["lines"]
@@ -586,7 +599,7 @@ def test_build_records_data_provenance(tmp_path, monkeypatch, capsys):
     assert not any("linepyline" in f"{k}={v}" for k, v in attrs.items())
 
 
-@pytest.mark.parametrize("table", ["trappist1e_hab1_sw", "earth_low_res_lw", "mars_sw"])
+@pytest.mark.parametrize("table", ["trappist1e_hab1_sw", "earth_hifi_lw", "mars_sw"])
 def test_resolved_line_files_cover_every_call(table, monkeypatch, tmp_path):
     """``resolve_data`` fetches each gas once over a range that covers every
     kappa call's grid widened by the cut-off, so no call needs another file

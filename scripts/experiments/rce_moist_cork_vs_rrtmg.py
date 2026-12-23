@@ -17,7 +17,8 @@ tropopause at a similar height/temperature as RRTMG-LW under moist convection?
 
 Apples-to-apples LW test (per user choices):
   * Shortwave is a fixed prescribed flux, identical on every column.
-  * Ozone is zeroed on RRTMG (CORK has none) -> both see CO2(+H2O) only.
+  * O3, CH4 and N2O are zeroed in both (both see CO2 + H2O only), unless --gases
+    sets them in both (a CORK table that stores them: cork.minor_gases).
 
 The DRY counterpart (SimplePhysics no-BL + DryConvectiveAdjustment) is the
 separate `rce_dry_cork_vs_rrtmg.py`; the two give different tropopauses and are
@@ -56,6 +57,10 @@ ap.add_argument("--co2", type=float, default=None,
 ap.add_argument("--table", default=None,
                 help="single CORK table name to compare vs RRTMG; if given, "
                      "replaces the COLUMNS dict with {RRTMG, that table}")
+ap.add_argument("--gases", action="store_true",
+                help="O3 (climt's default profile), CH4 1.79 ppm and N2O 0.32 ppm in "
+                     "both schemes, instead of O3, CH4 and N2O all zero (the CORK "
+                     "table must store them, cork.minor_gases)")
 ap.add_argument("--save", default=None,
                 help="if given, write final-state arrays to this .npz "
                      "(keys: <label>__{p_hpa,T,q,hr_lw,T_sfc,olr})")
@@ -101,8 +106,16 @@ def build_column(table):
     # moist: leave specific_humidity at its default; it spins up via evaporation
     if "mole_fraction_of_carbon_dioxide_in_air" in state:
         state["mole_fraction_of_carbon_dioxide_in_air"].values[:] = CO2_MOLE_FRAC
-    if "mole_fraction_of_ozone_in_air" in state:
-        state["mole_fraction_of_ozone_in_air"].values[:] = 0.0
+    if args.gases:   # O3 keeps its default profile
+        for name, x in (("mole_fraction_of_methane_in_air", 1.79e-6),
+                        ("mole_fraction_of_nitrous_oxide_in_air", 3.2e-7)):
+            if name in state:
+                state[name].values[:] = x
+    else:
+        for name in ("mole_fraction_of_ozone_in_air", "mole_fraction_of_methane_in_air",
+                     "mole_fraction_of_nitrous_oxide_in_air"):
+            if name in state:
+                state[name].values[:] = 0.0
 
     stepper = AdamsBashforth([convection, lw, slab])
     return {"stepper": stepper, "sp": simple_physics, "conv": convection,
@@ -169,7 +182,8 @@ def tropopause(p_hpa, T, dtheta=10.0):
 
 
 # ── Report ─────────────────────────────────────────────────────────────────
-print(f"\nMoist RCE — {args.days:.0f} days, SW={SW_FLUX:.0f} W/m^2, O3=0\n")
+GASES = "O3 default, CH4 1.79 ppm, N2O 0.32 ppm" if args.gases else "O3=CH4=N2O=0"
+print(f"\nMoist RCE — {args.days:.0f} days, SW={SW_FLUX:.0f} W/m^2, {GASES}\n")
 print(f"{'column':22s} {'OLR':>7s} {'T_sfc':>7s} {'p_tp':>8s} {'T_tp':>7s} {'q_sfc[g/kg]':>11s}")
 for label in COLUMNS:
     s = history[label][-1]
@@ -199,14 +213,15 @@ axHR.set_title("LW & convective heating")
 axQ.set_xlabel("Specific humidity (g/kg)")
 axQ.set_title("Moisture")
 fig.suptitle(f"Moist RCE: RRTMG-LW vs CORK-LW — SimplePhysics(BL) + EmanuelConvection\n"
-             f"CO2={int(CO2_MOLE_FRAC*1e6)} ppm, O3=0, SW={SW_FLUX:.0f} W/m^2, {args.days:.0f} days")
+             f"CO2={int(CO2_MOLE_FRAC*1e6)} ppm, {GASES}, SW={SW_FLUX:.0f} W/m^2, {args.days:.0f} days")
 plt.tight_layout(rect=[0, 0, 1, 0.93])
-out = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "debug_data", "rce_moist_cork_vs_rrtmg.png"))
+out = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "debug_data",
+                                   "rce_moist_cork_vs_rrtmg" + ("_gases" if args.gases else "") + ".png"))
 os.makedirs(os.path.dirname(out), exist_ok=True)
 fig.savefig(out, dpi=150, bbox_inches="tight")
 print(f"\nSaved {out}")
 
-npz = os.path.join(os.path.dirname(out), "rce_moist_cork_vs_rrtmg.npz")
+npz = out[:-4] + ".npz"
 np.savez(npz, **{f"{l.replace(' ','_')}__{k}": np.asarray(history[l][-1][k])
                  for l in COLUMNS for k in ("p_hpa", "T", "q", "hr_lw")})
 print(f"Saved {npz}")

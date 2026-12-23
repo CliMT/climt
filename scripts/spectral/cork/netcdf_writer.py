@@ -26,6 +26,7 @@ def write_lw_table(
     log_p_grid,
     band_edges,
     planck_fraction,
+    planck_T_grid=None,
     h2o_vmr_grid=None,
     co2_vmr_grid=None,
     gas_names=("effective",),
@@ -33,6 +34,7 @@ def write_lw_table(
     resolution="low",
     source="scripts.spectral",
     continuum_kappa=None,
+    minor_gases=None,
     attrs=None,
 ):
     """Write LW k-table.
@@ -49,6 +51,15 @@ def write_lw_table(
         (m^2/kg-air), shape (nband, nT, nP, nX_H2O). H2O-only and CO2-independent
         (no CO2 axis) — decouples its quadratic-in-H2O scaling from the line CDF
         (cf. RRTMG's separate tauself/taufor).
+
+    planck_T_grid (optional): the Planck fraction's own temperature axis
+        (``planck_temperature_grid``, dim ``planck_temperature``); planck_fraction
+        is then (nband, ngpt, n_planck_T). Without it, it is on T_grid.
+
+    minor_gases (optional): ``(names, k, mask)`` of the gases stored apart
+        (``build.sample_minor_gases``): k (nminor, nband, ngpt, nT, nP) per kg of
+        the gas, mask (nminor, nband); written as ``minor_k_coefficients``,
+        ``minor_gas_band_mask`` and the attribute ``minor_gas_names``.
 
     attrs (optional): extra global attributes (str or number), e.g. build provenance.
     """
@@ -102,8 +113,14 @@ def write_lw_table(
         bl = nc.createVariable("band_wavenumber_limits", "f4", ("band", "bounds"))
         bl[:] = limits.astype("f4")
 
-        cork = nc.createVariable("planck_fraction", "f4",
-                               ("band", "gpoint", "temperature"))
+        if planck_T_grid is not None:
+            nc.createDimension("planck_temperature", len(planck_T_grid))
+            ptg = nc.createVariable("planck_temperature_grid", "f4", ("planck_temperature",))
+            ptg[:] = np.asarray(planck_T_grid, dtype="f4")
+            pdim = "planck_temperature"
+        else:
+            pdim = "temperature"
+        cork = nc.createVariable("planck_fraction", "f4", ("band", "gpoint", pdim))
         cork[:] = planck_fraction.astype("f4")
 
         if has_x:
@@ -127,10 +144,51 @@ def write_lw_table(
                 ("band", "temperature", "pressure", "h2o_vmr"))
             cv[:] = ck.astype("f4")
 
+        if minor_gases is not None:
+            _write_minor(nc, minor_gases, (nband, ngpt, nT, nP))
+
         nc.gas_names = ",".join(gas_names)
         nc.overlap_method = overlap_method
         nc.resolution = resolution
         nc.source = source
+        _write_attrs(nc, attrs)
+
+
+def _write_minor(nc, minor_gases, shape):
+    names, k, mask = minor_gases
+    k = np.asarray(k)
+    if k.shape != (len(names),) + tuple(shape):
+        raise ValueError(f"minor k shape {k.shape} != (nminor,nband,ngpt,nT,nP)="
+                         f"{(len(names),) + tuple(shape)}")
+    nc.createDimension("minor_gas", len(names))
+    v = nc.createVariable("minor_k_coefficients", "f4",
+                          ("minor_gas", "band", "gpoint", "temperature", "pressure"))
+    v[:] = k.astype("f4")
+    m = nc.createVariable("minor_gas_band_mask", "i1", ("minor_gas", "band"))
+    m[:] = np.asarray(mask, dtype="i1")
+    nc.minor_gas_names = ",".join(names)
+    nc.minor_gas_overlap = "random overlap, resorted and rebinned (mean optical depth)"
+
+
+def append_minor_gases(src_path, out_path, minor_gases, attrs=None):
+    """Copy the LW table ``src_path`` to ``out_path`` with the minor gases added;
+    every variable, dimension and attribute of the source is copied unchanged."""
+    _ensure_parent(out_path)
+    with netcdf_file(src_path, "r", mmap=False) as src, netcdf_file(out_path, "w") as nc:
+        if "minor_k_coefficients" in src.variables:
+            raise ValueError(f"{src_path} already has minor gases")
+        for name, n in src.dimensions.items():
+            nc.createDimension(name, n)
+        for name, var in src.variables.items():
+            v = nc.createVariable(name, var.typecode(), var.dimensions)
+            v[:] = var[:]
+            for a, val in var._attributes.items():
+                setattr(v, a, val)
+        for a, val in src._attributes.items():
+            setattr(nc, a, val)
+        d = src.dimensions
+        _write_minor(nc, minor_gases, (d["band"], d["gpoint"], d["temperature"],
+                                       d["pressure"]))
         _write_attrs(nc, attrs)
 
 

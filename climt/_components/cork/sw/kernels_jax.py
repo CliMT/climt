@@ -10,6 +10,7 @@ import jax.numpy as jnp
 import numpy as np
 from jax import lax
 
+from ..optics.correlated_k import k_log_tp
 from ..optics.correlated_k_jax import compute_tau_jax
 
 _MIN_K = 1.0e-12
@@ -181,6 +182,7 @@ class CorkSWTable(NamedTuple):
     gpoint_weights: jnp.ndarray
     solar_source: jnp.ndarray
     rayleigh: jnp.ndarray
+    log_tp: bool
 
 
 def build_cork_sw_table(table):
@@ -213,6 +215,7 @@ def build_cork_sw_table(table):
             gpoint_weights=jnp.asarray(table["gpoint_weights"], dtype=jnp.float64),
             solar_source=jnp.asarray(table["solar_source_per_gpoint"], dtype=jnp.float64),
             rayleigh=jnp.asarray(rayleigh_arr, dtype=jnp.float64),
+            log_tp=k_log_tp(table),
         )
 
 
@@ -266,6 +269,7 @@ def cork_sw_jax(
         False,
         None,
         False,
+        jtable.log_tp,
         ndim=jtable.ndim,
     )
 
