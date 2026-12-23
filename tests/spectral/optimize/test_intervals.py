@@ -18,8 +18,10 @@ from scripts.spectral.optimize.absorption import Absorption
 from scripts.spectral.optimize.intervals import (cell_slices, gas_changes, interval_error,
                                                  interval_errors, layout_error, merge_sorted,
                                                  net_flux, prepare_column)
+from scripts.spectral.optimize.objective import scaled_errors
 from scripts.spectral.optimize.profiles import Profile, gas_states
-from scripts.spectral.optimize.settings import Cloud, CloudLayer, OptimizeSettings
+from scripts.spectral.optimize.settings import (DEFAULT_TOLERANCES, Cloud, CloudLayer,
+                                                OptimizeSettings)
 
 from .conftest import write_spectrum
 
@@ -251,6 +253,24 @@ def test_a_grey_cloud_over_a_grey_gas_has_no_error(tmp_path):
     tab = interval_errors([p], [ab], s, ("H2O", "CO2"), EDGES, 1)
     assert np.abs(tab.lbl[0, -2:, 0] - tab.lbl[0, 0, 0]).min() > 1.0
     assert np.nanmax(np.abs(tab.error)) < 1e-9
+
+
+def test_a_thick_cloud_hides_the_clear_sky_error_of_the_gas_below(tmp_path):
+    """So the error of the flux under it, at the top, has none of that error."""
+    p = make_profile()
+    ab = thin(make_absorption(p))
+    ab.background[:] = 0.0
+    for k in ab.gas.values():
+        k[:2] = 0.0                                 # gas only below the cloud
+    soot = write_spectrum(tmp_path / "soot.npz", GRID, 1e3)
+    s = dataclasses.replace(make_settings(perturbations={}), tolerances=dict(DEFAULT_TOLERANCES),
+                            clouds=(Cloud("thick", (CloudLayer(soot, 1e4, 3e4, 1.0),)),))
+    tab = interval_errors([p], [ab], s, ("H2O", "CO2"), EDGES, 1)
+    v, groups = scaled_errors(layout_error(tab, ((0, N, 0),)), tab.lbl, [p], s)
+    at_top, at_surface = v[0, groups["clouds"]]
+    assert abs(v[0, groups["top"]][0]) > 0.3        # the clear-sky error
+    assert abs(at_top) < 1e-9
+    assert abs(at_surface) > 0.1                    # the gas below is still there
 
 
 def test_clouds_change_nothing_in_the_other_states(tmp_path):

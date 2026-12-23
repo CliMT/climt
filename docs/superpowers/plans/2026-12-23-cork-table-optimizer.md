@@ -134,7 +134,7 @@ Each error is divided by its tolerance, the floors of the consolidated design, w
 - flux up at the top, and flux down at the surface: 1 W m⁻²;
 - forcing of each runtime gas, at the top and the surface: 0.1 W m⁻², or 3 % of the line-by-line forcing if that is larger (removing ozone changes OLR by 3–7 W m⁻²);
 - heating rate, below and above 100 hPa separately: 0.1 K/day. On other planets the split is at the coldest level;
-- the effect of each overcast cloud (cloudy minus clear net flux), at the top and the surface: 1 W m⁻². Only if the recipe has clouds.
+- net flux under each overcast cloud, at the top and the surface: 1 W m⁻² (`cloudy_flux_W_m2`). Only if the recipe has clouds.
 
 A recipe can replace them.
 
@@ -150,7 +150,7 @@ A profile is a one-column climt state saved as `.npz` under climt's registry nam
 
 - **Earth:** 24 columns from the saved AMIP states (`debug_data/ocean_ladder/huang_4yr/states`), ordered by column water and dealt alternately to search and held-out; moist RCE, MLS and the RCEMIP 300 K sounding join the search set. Nothing is downloaded. RFMIP profiles can be added later as files.
 - **Held-out columns never influence the search.** The report prints both errors, and warns when the held-out error exceeds 1.5 times the searched one.
-- **Overcast clouds** are extra states of each column if the recipe lists them (`[[optimize.clouds]]`): the base gas amounts plus the cloud. The sixth group is the error of (cloudy minus clear) net flux. For Earth they are the three overcast cases of `kfit_clouds.py`, written by `optimizer_cloud_spectra.py`. The error has two parts: the cloud's absorption varies inside a band, and a thick cloud hides the gas below it and that gas's share of the clear-sky error. On one layout of 10 bands of 4 g-points in the RCE column, the first part is most of the error of a low cloud (0.85 W m⁻² at the top, 0.11 if the cloud is made grey in each band) and the second most of that of a deep one (1.13 and 0.89).
+- **Overcast clouds** are extra states of each column if the recipe lists them (`[[optimize.clouds]]`): the base gas amounts plus the cloud. The sixth group is the error of the net flux under the cloud, which is what a model uses. Cloudy minus clear was tried first and dropped: a thick cloud hides gas, and the difference then counts that gas's clear-sky error a second time. For Earth the clouds are the three overcast cases of `kfit_clouds.py`, written by `optimizer_cloud_spectra.py`.
 
 ## Candidate edges
 
@@ -514,8 +514,9 @@ the plan's "Accuracy" section.
 3. The band mean is the one CorkCloudOptics would hold: reuse `band_average` of `scripts/cork_cloud_optics/build_table.py`
    (its weighting included); no second implementation. If it must move to be importable, move it and leave
    `build_table.py` calling it, with its tables unchanged.
-4. Score: a sixth group `clouds`: for each cloud, the error of (cloudy minus base) net flux at the top and at the
-   surface, over a new tolerance `cloud_effect_W_m2`, default 1.0, settable in `[optimize.tolerances]` like the others.
+4. Score: a sixth group `clouds`: for each cloud, the error of the cloudy net flux at the top and at the surface, over a
+   new tolerance `cloudy_flux_W_m2`, default 1.0, settable in `[optimize.tolerances]` like the others. (Amended 23 Dec
+   2026. It was cloudy minus clear, which counts the clear-sky error of the hidden gas a second time.)
    The clear-sky groups keep their definition; clouds never enter the forcing group.
 5. Everything downstream follows: cancellation charge, candidate edges, held-out scores, front.csv (a column for the
    group), front.md, figure. A cloud state does not decide which gases are stored in a band.
@@ -529,7 +530,7 @@ the plan's "Accuracy" section.
 **Tests (first, see them fail):** no clouds gives bit-identical errors and scores; a cloud grey in wavenumber over a
 grey gas has zero error; a cloudy interval error equals a direct two-stream calculation; additivity over bands holds;
 the tolerance scales the group linearly; a scheme without cloud states; a cloud outside the column. On one real column,
-the cloud effect errors of one layout agree with `kfit_clouds.py screen` (explain any difference, such as gases).
+the cloudy-flux and cloud-effect errors of one layout agree with `kfit_clouds.py screen` (explain any difference, such as gases).
 
 ### Added 23 Dec 2026: separate gases in tables without a water axis
 

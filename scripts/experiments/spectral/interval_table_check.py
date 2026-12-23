@@ -18,9 +18,9 @@ on the real columns cached by optimizer_feasibility_kappa.py.
               two columns, H2O + CO2, one g for all bands and g per band
     edgetime  time and memory of the automatic edges for one column (or --jobs
               columns) with 5 gases and 7 gas states
-    clouds    the error of each cloud's effect (cloudy minus clear net flux) for some
-              layouts, against kfit_clouds.py, on the same two columns with H2O + CO2
-              and the clouds of optimizer_cloud_spectra.py
+    clouds    the error of the net flux under each cloud, and of the cloud's effect
+              (cloudy minus clear), for some layouts, against kfit_clouds.py, on the
+              same two columns with H2O + CO2 and the clouds of optimizer_cloud_spectra.py
 
 timing and edgetime take --clouds: with the three clouds of optimizer_cloud_spectra.py.
 
@@ -175,8 +175,9 @@ def cmd_clouds(a):
     spectra = K.CloudSpectra()
     s = settings(gases, {"H2O": (), "CO2": (2.0,)}, [q for q, *_ in LAYOUTS], True, clouds=True)
     names = {(4, None): "gl4", (3, None): "gl3", (3, (0.9, 2)): "split2+1"}
-    print("error of the cloud's effect on net flux (up minus down), W m-2: optimizer, kfit_clouds.py")
-    worst = 0.0
+    print("error of net flux (up minus down), W m-2, as optimizer / kfit_clouds.py; "
+          "'effect' is cloudy minus clear")
+    worst = {"cloudy": 0.0, "effect": 0.0}
     for case in S.CASES:
         p, ab, _ = column(case, gases)
         t = I.interval_errors([p], [ab], s, gases, S.BASE, 1)
@@ -191,16 +192,19 @@ def cmd_clouds(a):
                 case_ = K.CloudCase(C, spectra, cloud.name)
                 r = K.metrics(C, lbl_clear, C.lbl_bands(1, edges, case_.lbl), clear,
                               C.ck(1, edges, gq, case_.band_tau(edges)))
-                mine = (e[k] - e[0])[[0, -1]]
-                # net flux at the top is OLR = clear OLR - effect; at the surface it is
-                # a black surface's emission minus the flux down
-                other = np.array([-r["d_cre_toa"], -r["d_cre_sfc"]])
-                line = (t.lbl[0, k] - t.lbl[0, 0])[[0, -1]]
-                worst = max(worst, np.abs(mine - other).max())
-                print(f"{case:10s} {names[q]:8s} {len(ix) - 1:2d} bands {cloud.name:14s} "
-                      f"top {mine[0]:+.4f} {other[0]:+.4f} of {line[0]:+7.2f}   "
-                      f"surface {mine[1]:+.4f} {other[1]:+.4f} of {line[1]:+7.2f}")
-    print(f"largest difference {worst:.1e} W m-2")
+                # Net flux is the OLR at the top, and at the surface a black surface's
+                # emission minus the flux down. kfit_clouds.py's effect at the top is
+                # clear OLR minus cloudy, at the surface cloudy flux down minus clear.
+                rows = {"cloudy": (e[k], (r["d_olr"], -r["d_sfc"])),
+                        "effect": (e[k] - e[0], (-r["d_cre_toa"], -r["d_cre_sfc"]))}
+                line = f"{case:10s} {names[q]:8s} {len(ix) - 1:2d} bands {cloud.name:14s}"
+                for what, (mine, other) in rows.items():
+                    mine = mine[[0, -1]]
+                    worst[what] = max(worst[what], np.abs(mine - other).max())
+                    line += (f"  {what}: top {mine[0]:+.4f} / {other[0]:+.4f}, "
+                             f"surface {mine[1]:+.4f} / {other[1]:+.4f}")
+                print(line)
+    print("largest difference, W m-2: " + ", ".join(f"{k} {x:.1e}" for k, x in worst.items()))
 
 
 def cmd_timing(a):

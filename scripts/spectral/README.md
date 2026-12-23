@@ -193,9 +193,9 @@ continuum.
   more layers. The water path is spread by mass over the model layers between the
   two pressures; a cloud that covers none is an error. `spectrum` is an `.npz`
   with `wavenumber_cm1`, ascending, and `mass_absorption_coefficient_m2_kg1`.
-  The error of (cloudy minus clear) net flux at the top and the surface is a
+  The error of the net flux under the clouds at the top and the surface is a
   group of its own in the score, with the tolerance
-  `optimize.tolerances.cloud_effect_W_m2` (default 1). As at runtime, a band has
+  `optimize.tolerances.cloudy_flux_W_m2` (default 1). As at runtime, a band has
   one cloud optical depth, from the band average of the cloud optics tables
   (`scripts/cork_cloud_optics/build_table.py`: Planck weight at 250 K).
 

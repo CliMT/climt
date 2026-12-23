@@ -230,7 +230,7 @@ def test_clouds_are_a_group_of_their_own(cloudy_here):
     np.testing.assert_allclose(b["lbl_search"][:, :n], a["lbl_search"], rtol=1e-13)
     assert np.abs(b["lbl_search"][:, n:] - b["lbl_search"][:, :1])[..., [0, -1]].min() > 0.1
     text = (here / "cloudy" / "front.md").read_text()
-    assert "low, thin" in text and "1 W m-2 for the change" in text
+    assert "low, thin" in text and "1 W m-2 for the flux under each cloud" in text
     assert "loud" not in (here / "front" / "front.md").read_text()
 
 
@@ -238,7 +238,7 @@ def test_the_cloud_tolerance_reaches_the_front(cloudy_here):
     """A very large tolerance leaves the group with no error; it still counts in the mean."""
     edges = "candidate_edges_cm1 = [600.0, 620.0, 640.0, 660.0, 680.0, 700.0]\n"
     loose = go(cloudy_here,
-               TWO + edges + "tolerances = {cloud_effect_W_m2 = 1e9}\n" + HELD_OUT + CLOUDS)
+               TWO + edges + "tolerances = {cloudy_flux_W_m2 = 1e9}\n" + HELD_OUT + CLOUDS)
     assert max(float(r["clouds (held-out)"]) for r in loose) < 1e-6
 
     def layout(r):

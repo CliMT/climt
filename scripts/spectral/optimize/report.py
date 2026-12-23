@@ -208,7 +208,7 @@ def write_markdown(fronts, reference, settings, name, profiles, warnings, path) 
     where = "held-out" if held_out else "searched"
     half = max(1, settings.beam_width // 2)
     clouds = [c.name for c in settings.clouds]
-    cloud_group = (f"; {t['cloud_effect_W_m2']:g} W m-2 for the change each cloud makes, at the "
+    cloud_group = (f"; {t['cloudy_flux_W_m2']:g} W m-2 for the flux under each cloud, at the "
                    "top and at the surface" if clouds else "")
     missing = _missing_groups(fronts, reference)
     out = [
@@ -240,11 +240,11 @@ def write_markdown(fronts, reference, settings, name, profiles, warnings, path) 
             "Nothing was held out, so the error on other columns is unknown."), ""]
     if clouds:
         out += [f"**Clouds.** {', '.join(clouds)}: each covers the whole sky, over the columns' own "
-                "gas amounts. The error is that of cloudy minus clear net flux, and has two "
-                "parts. CORK gives a cloud one optical depth per band, the same at every g-point, "
-                "so it misses how the cloud varies inside the band. And a thick cloud hides the "
-                "gas below it, with that gas's share of the clear-sky error. The other groups are "
-                "for clear sky, and clouds have no part in where a gas is stored.", ""]
+                "gas amounts. The error is that of the net flux under the cloud. CORK gives a "
+                "cloud one optical depth per band, the same at every g-point, so it misses how the "
+                "cloud varies inside the band. A cloud also uncovers clear-sky errors that cancel "
+                "only without it. The other groups are for clear sky, and clouds have no part in "
+                "where a gas is stored.", ""]
     if reference:
         out += [f"**Reference scheme.** {reference.label}: "
                 + (f"{reference.error_held_out:.2f} on the held-out columns, " if held_out else "")

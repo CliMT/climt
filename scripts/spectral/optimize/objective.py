@@ -11,8 +11,7 @@ The error of one column becomes a vector of components in up to six groups:
 - ``heating below``, ``heating above``: error of the base state's heating rate,
   K/day, averaged over at most ``HEATING_GROUPS`` mass-weighted groups of layers
   on each side of a split pressure. The top layer is left out;
-- ``clouds``: for every cloud, the error of (cloudy minus base) at the top and
-  the surface.
+- ``clouds``: error of the net flux under every cloud at those two interfaces.
 
 A layout's score is the mean over the groups of the RMS over columns and
 components. A group that the columns cannot have (no gas perturbed; no layer on
@@ -73,17 +72,17 @@ def scaled_errors(error, lbl, profiles, settings) -> tuple[np.ndarray, dict[str,
         ends = [0, profile.p_int.size - 1]
         e = error[..., c, :, :]
         at_ends = e[..., ends]                          # (..., state, 2)
-        change = at_ends[..., 1:, :] - at_ends[..., :1, :]
-        change = change.reshape(change.shape[:-2] + (-1,))
-        forcing, clouds = np.split(change, [2 * (ngas - 1)], axis=-1)
+        forcing = at_ends[..., 1:ngas, :] - at_ends[..., :1, :]
         line = lbl[c][:ngas, ends]
         floor = np.maximum(tol["forcing_W_m2"],
                            tol["forcing_fraction"] * np.abs(line[1:] - line[:1]))
+        forcing = (forcing / floor).reshape(forcing.shape[:-2] + (floor.size,))
+        clouds = at_ends[..., ngas:, :] / tol["cloudy_flux_W_m2"]
+        clouds = clouds.reshape(clouds.shape[:-2] + (2 * len(settings.clouds),))
         heating = [_heating(e[..., 0, :], profile, side, n) / tol["heating_K_day"]
                    for side, n in zip(sides[c], ngroups) if n]
         out.append(np.concatenate(
-            [at_ends[..., 0, :] / tol["flux_W_m2"], forcing / floor.ravel(), *heating,
-             clouds / tol["cloud_effect_W_m2"]], axis=-1))
+            [at_ends[..., 0, :] / tol["flux_W_m2"], forcing, *heating, clouds], axis=-1))
 
     sizes = (1, 1, 2 * (ngas - 1), *ngroups, 2 * len(settings.clouds))
     slices, first = {}, 0

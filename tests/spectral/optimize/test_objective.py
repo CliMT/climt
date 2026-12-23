@@ -218,29 +218,31 @@ def cloudy_settings(**tolerances):
     return s
 
 
-def test_cloud_group_is_the_error_of_cloudy_minus_base():
-    """At the top and the surface; the clear-sky groups and the forcing do not see it."""
+def test_cloud_group_is_the_error_of_the_flux_under_the_clouds():
+    """At the top and the surface, over its tolerance, whatever the clear-sky error;
+    the clear-sky groups and the forcing do not see it."""
     r = np.random.default_rng(0)
     clear, lbl = r.normal(size=(2, 2, 3, P_INT.size))
-    effect = np.array([[0.5, -1.0], [2.0, 0.0]])        # (cloud, top and surface)
-    cloudy = np.repeat(clear[:, :1], 2, axis=1) + r.normal(size=(2, 2, P_INT.size))
-    cloudy[..., [0, -1]] = clear[:, :1, [0, -1]] + effect
+    ends = np.array([[0.5, -1.0], [2.0, 0.0]])          # (cloud, top and surface)
+    cloudy = r.normal(size=(2, 2, P_INT.size))
+    cloudy[..., [0, -1]] = ends
     line = np.concatenate([lbl, 100.0 + lbl[:, :2]], axis=1)
-    v, s = scaled(np.concatenate([clear, cloudy], axis=1), line, settings=cloudy_settings())
+    v, s = scaled(np.concatenate([clear, cloudy], axis=1), line,
+                  settings=cloudy_settings(cloudy_flux_W_m2=4.0))
     assert tuple(s) == GROUPS and GROUPS[-1] == "clouds"
-    np.testing.assert_allclose(v[:, s["clouds"]], np.tile(effect.ravel(), (2, 1)), atol=1e-12)
+    np.testing.assert_allclose(v[:, s["clouds"]], np.tile(ends.ravel() / 4.0, (2, 1)), rtol=1e-14)
     without, s0 = scaled(clear, lbl)
     np.testing.assert_array_equal(v[:, :s["clouds"].start], without)
     assert {k: x for k, x in s.items() if k != "clouds"} == s0
     ratios = group_ratios(v, s)
-    assert ratios["clouds"] == pytest.approx(np.sqrt(np.mean(effect ** 2)))
+    assert ratios["clouds"] == pytest.approx(np.sqrt(np.mean(ends ** 2)) / 4.0)
     assert mean_ratio(v, s) == pytest.approx(
         (5 * mean_ratio(without, s0) + ratios["clouds"]) / 6)
 
 
 def test_the_cloud_tolerance_scales_its_group_only():
     error = np.random.default_rng(0).normal(size=(2, 5, P_INT.size))
-    one, two = (group_ratios(*scaled(error, settings=cloudy_settings(cloud_effect_W_m2=x)))
+    one, two = (group_ratios(*scaled(error, settings=cloudy_settings(cloudy_flux_W_m2=x)))
                 for x in (1.0, 2.0))
     assert two["clouds"] == pytest.approx(0.5 * one["clouds"], rel=1e-14) and one["clouds"] > 0
     assert {k: x for k, x in one.items() if k != "clouds"} == {

@@ -73,7 +73,7 @@ def test_defaults(earth5_recipe):
     assert s.perturbations == {g: (2.0,) for g in s.runtime_gases}
     assert s.tolerances == {"flux_W_m2": 1.0, "forcing_W_m2": 0.1,
                             "forcing_fraction": 0.03, "heating_K_day": 0.1,
-                            "cloud_effect_W_m2": 1.0}
+                            "cloudy_flux_W_m2": 1.0}
     assert s.clouds == ()
     assert s.candidate_edges_cm1 is None and s.fixed_edges_cm1 == ()
     assert s.reference_scheme is None
@@ -232,5 +232,5 @@ def test_a_cloud_without_layers_is_an_error(tmp_path):
 
 def test_the_cloud_tolerance_is_set_like_the_others(tmp_path):
     s = OptimizeSettings.from_recipe(recipe_from(
-        tmp_path, EARTH5 + "tolerances = {cloud_effect_W_m2 = 2.5}\n"))
-    assert s.tolerances["cloud_effect_W_m2"] == 2.5 and s.tolerances["flux_W_m2"] == 1.0
+        tmp_path, EARTH5 + "tolerances = {cloudy_flux_W_m2 = 2.5}\n"))
+    assert s.tolerances["cloudy_flux_W_m2"] == 2.5 and s.tolerances["flux_W_m2"] == 1.0

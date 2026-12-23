@@ -17,7 +17,7 @@
     beam_width = 500                     # partial layouts kept in the search
     cancellation_weight = 0.25           # charge for errors that cancel between bands
     tolerances = {flux_W_m2 = 1.0, forcing_W_m2 = 0.1, forcing_fraction = 0.03,
-                  heating_K_day = 0.1, cloud_effect_W_m2 = 1.0}
+                  heating_K_day = 0.1, cloudy_flux_W_m2 = 1.0}
     drop_gas_below_W_m2 = 0.02           # leave a gas out of a band below this flux change
     reference_scheme = "rrtmg.npz"       # another scheme's fluxes, for the report
 
@@ -59,7 +59,7 @@ SUPPORTED_AXIS_SETS = ((), ("H2O",), ("H2O", "CO2"))
 
 DEFAULT_QUADRATURES = (2, 3, 4, 5, 6, 8, (3, 0.9, 2), (4, 0.9, 3))
 DEFAULT_TOLERANCES = {"flux_W_m2": 1.0, "forcing_W_m2": 0.1, "forcing_fraction": 0.03,
-                      "heating_K_day": 0.1, "cloud_effect_W_m2": 1.0}
+                      "heating_K_day": 0.1, "cloudy_flux_W_m2": 1.0}
 OPTIMIZE_KEYS = frozenset({
     "profiles_search", "profiles_held_out", "axis_sets", "perturbations", "quadratures",
     "candidate_edges_cm1", "fixed_edges_cm1", "n_cells", "max_gpoints", "beam_width",
