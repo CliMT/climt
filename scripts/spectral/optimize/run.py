@@ -23,19 +23,18 @@ from pathlib import Path
 
 import numpy as np
 
-from . import absorption
+from . import MAX_JOBS, absorption
 from .absorption import load_absorption, resolve_recipe
 from .cells import candidate_edges
 from .cost import compute_cost, milliseconds, table_megabytes
-from .intervals import additive_gases, interval_errors
+from .intervals import additive_gases, interval_cells, interval_errors
 from .objective import group_ratios, mean_ratio, scaled_errors
 from .profiles import gas_states, load_profile
+from .recipes import recipe_grid, tidy_edges, write_recipe
 from .report import (Front, Point, Reference, axis_label, draw, held_out_warning, pick_spaced,
-                     recipe_grid, tidy_edges, write_csv, write_markdown, write_recipe)
+                     write_csv, write_markdown)
 from .search import pareto, search_front
 from .settings import OptimizeSettings
-
-MAX_JOBS = 4        # processes; the memory of this many columns fits a laptop
 
 
 @contextmanager
@@ -142,26 +141,21 @@ def _ratios(v, slices) -> tuple[dict[str, float], float]:
             float(mean_ratio(v, slices)))
 
 
-def _save(path, settings, axis_set, tables, profiles) -> None:
+def _save(path, settings, axis_set, edges, stored, tables, profiles) -> None:
     """The flux errors of every interval, each once, in single precision.
     ``tables`` and ``profiles``: searched and held-out columns; a table is
-    (errors, the rest of its IntervalTable), or None."""
-    errors, first = tables[0]
+    (errors of every interval, line-by-line net flux), or None."""
+    errors, lbl = tables[0]
     names = [np.array([p.name for p in ps], dtype=str) for ps in profiles]
-    i, j = _upper(first.stored.shape[0])
-    arrays = {"error_search": errors, "lbl_search": first.lbl}
+    i, j = interval_cells(len(edges) - 1)
+    arrays = {"error_search": errors, "lbl_search": lbl}
     if tables[1] is not None:
-        arrays.update(error_held_out=tables[1][0], lbl_held_out=tables[1][1].lbl)
-    np.savez(path, edges_cm1=first.edges_cm1, first_cell=i, end_cell=j,
-             stored=first.stored[i, j], states=np.array(first.states),
+        arrays.update(error_held_out=tables[1][0], lbl_held_out=tables[1][1])
+    np.savez(path, edges_cm1=np.asarray(edges, dtype=float), first_cell=i, end_cell=j,
+             stored=stored[i, j], states=np.array(list(gas_states(settings))),
              separate_gases=np.array(additive_gases(settings, axis_set), dtype=str),
              quadratures=json.dumps(settings.quadratures), profiles_search=names[0],
              profiles_held_out=names[1], **arrays)
-
-
-def _upper(n: int):
-    i, j = np.triu_indices(n)
-    return i, j + 1
 
 
 @dataclasses.dataclass
@@ -174,7 +168,7 @@ class _Axes:
     held_out: _Scored | None
 
 
-def _intervals(recipe, settings, axis_set, columns, scheme, jobs, out_dir) -> _Axes:
+def _score_axes(recipe, settings, axis_set, columns, scheme, jobs, out_dir) -> _Axes:
     """Candidate edges and every interval's errors. ``columns``: (profiles,
     absorptions) of the searched and of the held-out columns."""
     label = f"axes {axis_label(axis_set)}"
@@ -183,7 +177,7 @@ def _intervals(recipe, settings, axis_set, columns, scheme, jobs, out_dir) -> _A
         with _stage(f"{label}: candidate edges from the searched columns"):
             edges = candidate_edges(*columns[0], settings, axis_set,
                                     (recipe.band_edges[0], recipe.band_edges[-1]))
-    upper = _upper(len(edges) - 1)
+    every = interval_cells(len(edges) - 1)
     stored, scored, tables = None, [], []
     for (profiles, absorptions), what in zip(columns, ("searched", "held-out")):
         if not profiles:
@@ -196,15 +190,14 @@ def _intervals(recipe, settings, axis_set, columns, scheme, jobs, out_dir) -> _A
                                     stored=stored)
             stored = table.stored
             scored.append(_score(table, profiles, settings, scheme))
-            compact = table.error[upper].astype(np.float32)
-            table.error = None          # the largest array here
-            tables.append((compact, table))
+            tables.append((table.error[every].astype(np.float32), table.lbl))
+            del table               # its errors are the largest array here
     if scheme is not None:
         for (profiles, _), t in zip(columns, tables):
             if t:
-                check_orientation(scheme, profiles, t[1].lbl, settings.reference_scheme)
-    _save(out_dir / f"interval_table_{_file_label(axis_set)}.npz", settings, axis_set, tables,
-          [c[0] for c in columns])
+                check_orientation(scheme, profiles, t[1], settings.reference_scheme)
+    _save(out_dir / f"interval_table_{_file_label(axis_set)}.npz", settings, axis_set, edges,
+          stored, tables, [c[0] for c in columns])
     return _Axes(axis_set, edges, stored, *scored)
 
 
@@ -295,16 +288,20 @@ def _remove_old_recipes(out_dir: Path) -> None:
 
 def _write_recipes(recipe, front: Front, axes: _Axes, out_dir: Path) -> None:
     """Recipes along a front with one g for all bands, where the format allows."""
-    for k in pick_spaced([p.cost for p in front.points]):
+    picked, reasons = pick_spaced([p.cost for p in front.points]), []
+    for k in picked:
         p = front.points[k]
         name = f"recipes/{recipe.name}_{_file_label(axes.axis_set)}_{p.cost:.2f}.toml"
         try:
             write_recipe(recipe, p.layout, axes.edges, p.quadratures[0], axes.axis_set,
                          axes.stored, out_dir / name)
         except NotImplementedError as e:
-            front.not_written = f"recipes not written: {e}."
+            reasons.append(str(e))
         else:
             p.recipe = name
+    if reasons:
+        front.not_written = (f"recipes not written for {len(reasons)} of {len(picked)} layouts "
+                             f"picked: {'; '.join(dict.fromkeys(reasons))}.")
 
 
 # --- all of it ------------------------------------------------------------------------
@@ -348,7 +345,7 @@ def optimize(recipe, out_dir, jobs: int = MAX_JOBS) -> list[Front]:
             with _stage(f"absorption {done}/{len(everything)}, {p.name}"):
                 absorptions.append(load_absorption(resolved, p, absorption.CACHE_DIR))
         columns.append((profiles, absorptions))
-    all_axes = [_intervals(recipe, settings, a, columns, scheme, jobs, out_dir)
+    all_axes = [_score_axes(recipe, settings, a, columns, scheme, jobs, out_dir)
                 for a in settings.axis_sets]
     del columns, absorptions
 

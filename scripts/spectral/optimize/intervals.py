@@ -45,9 +45,8 @@ from climt._components.cork.lw.kernels import lw_transport
 
 from ..cork.k_distribution import g_quadrature, k_at_nodes
 from ..cork.planck_fraction import planck_flux
+from . import MAX_JOBS
 from .profiles import gas_states
-
-MAX_JOBS = 6        # processes; each runs one numba thread
 
 Layout = tuple[tuple[int, int, int], ...]       # (first cell, end cell, quadrature) of each band
 
@@ -276,7 +275,7 @@ def _reference_job(job) -> _Reference:
 
 
 def _errors_job(job) -> np.ndarray:
-    """Errors of every interval of one column, in the order of ``_intervals``."""
+    """Errors of every interval of one column, in the order of ``interval_cells``."""
     *inputs, stored = job
     column = _column(*inputs)
     out = []
@@ -288,7 +287,7 @@ def _errors_job(job) -> np.ndarray:
     return np.array(out)
 
 
-def _intervals(n: int) -> tuple[np.ndarray, np.ndarray]:
+def interval_cells(n: int) -> tuple[np.ndarray, np.ndarray]:
     """First cell and end cell of every interval of ``n`` cells, row by row."""
     first, last = np.triu_indices(n)
     return first, last + 1
@@ -323,7 +322,7 @@ def interval_errors(profiles, absorptions, settings, axis_set, edges_cm1, jobs,
     table of the columns that the search sees. Without it, it is decided from
     the columns given here.
 
-    ``jobs`` processes take one column each, with one numba thread. With one
+    ``jobs`` processes (at most MAX_JOBS) take one column each, with one numba thread. With one
     job the work is done in this process, also with one thread.
     """
     if not 1 <= jobs <= MAX_JOBS:
@@ -332,7 +331,7 @@ def interval_errors(profiles, absorptions, settings, axis_set, edges_cm1, jobs,
     edges_cm1 = np.asarray(edges_cm1, dtype=float)
     starts = cell_slices(absorptions[0].nu, edges_cm1)
     n, axis_set = len(starts) - 1, tuple(axis_set)
-    first, end = _intervals(n)
+    first, end = interval_cells(n)
     shape = (n, n + 1, len(additive_gases(settings, axis_set)))
     if stored is not None and np.shape(stored) != shape:
         raise ValueError(f"stored has shape {np.shape(stored)}, expected {shape}")

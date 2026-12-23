@@ -23,6 +23,8 @@ import os
 import sys
 from pathlib import Path
 
+from .optimize import MAX_JOBS
+
 
 def _is_cork(path: str) -> bool:
     return path.endswith(".nc")
@@ -52,8 +54,9 @@ def main(argv=None) -> int:
     po = sub.add_parser("optimize", help="choose the bands and g-points of a CORK table")
     po.add_argument("recipe")
     po.add_argument("--out", help="output directory (default ./spectral_build/<recipe stem>_front/)")
-    po.add_argument("--jobs", type=int, choices=range(1, 5), default=4,
-                    help="processes for the interval errors, at most 4 (default 4)")
+    po.add_argument("--jobs", type=int, choices=range(1, MAX_JOBS + 1), default=MAX_JOBS,
+                    help=f"processes for the interval errors, at most {MAX_JOBS} "
+                         f"(default {MAX_JOBS})")
     pi = sub.add_parser("inspect", help="summarise a CORK table (.nc) or SOCRATES file")
     pi.add_argument("file")
     pc = sub.add_parser("compare", help="compare two CORK tables or two SOCRATES files")
@@ -95,8 +98,10 @@ def main(argv=None) -> int:
         if not isinstance(recipe, CorkRecipe):
             ap.error("optimize is for CORK recipes")
         out = args.out or default_out_dir(args.recipe) + "_front"
-        run.optimize(recipe, out, args.jobs)
-        print(f"wrote {os.path.join(out, 'front.md')}, front.csv, front.png and recipes/")
+        fronts = run.optimize(recipe, out, args.jobs)
+        written = (" and recipes/" if any(p.recipe for f in fronts for p in f.points)
+                   else "; no recipes (see front.md)")
+        print(f"wrote {os.path.join(out, 'front.md')}, front.csv, front.png{written}")
     elif args.cmd == "inspect":
         print(_inspect_cork(args.file) if _is_cork(args.file)
               else _inspect_socrates(args.file))

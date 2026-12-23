@@ -1,6 +1,7 @@
 """``python -m scripts.spectral optimize`` from recipe to front, on synthetic lines."""
 import csv
 import json
+import re
 
 import numpy as np
 import pytest
@@ -99,10 +100,16 @@ def test_three_gases_with_two_axis_sets(here, capsys):
     # O3 is stored apart in every layout: no recipe can hold it yet
     assert all(r["recipe path"] == "" for r in rows) and list((d / "recipes").iterdir()) == []
     text = (d / "front.md").read_text()
-    assert "O3" in text and "not written" in text
+    for line in (x for x in text.splitlines() if x.startswith("- Axes") and "recipes" in x):
+        picked = sum(r["one g or per band"] == "one g"
+                     and line.startswith(f"- Axes {r['axis set']},") for r in rows)
+        skipped, of = map(int, re.search(r"for (\d+) of (\d+) layouts picked", line).groups())
+        assert skipped == of and 1 < of <= min(picked, 12) and "O3" in line
+    assert text.count("layouts picked") == 2
     assert all(r["error on held-out columns"] for r in rows)
     out = capsys.readouterr().out
     assert out.count("cite:") == 1
+    assert "no recipes" in out and "and recipes/" not in out
     for stage in ("absorption", "candidate edges", "interval errors", "search"):
         assert stage in out
 
@@ -113,8 +120,9 @@ def test_one_gas_and_no_axis(here):
     assert (here / "front" / "interval_table_none.npz").exists()
 
 
-def test_every_recipe_loads_and_drops_the_optimize_section(here):
+def test_every_recipe_loads_and_drops_the_optimize_section(here, capsys):
     rows = go(here, TWO + HELD_OUT)
+    assert "and recipes/" in capsys.readouterr().out
     by_path = {r["recipe path"]: r for r in rows if r["recipe path"]}
     written = list((here / "front" / "recipes").glob("*.toml"))
     assert {f"recipes/{p.name}" for p in written} == set(by_path) and written
@@ -323,7 +331,7 @@ def test_an_axis_without_a_grid_is_an_error_before_any_work(here, monkeypatch):
 def test_default_output_directory(here, monkeypatch):
     monkeypatch.chdir(here)
     seen = []
-    monkeypatch.setattr(run, "optimize", lambda recipe, out, jobs: seen.append((str(out), jobs)))
+    monkeypatch.setattr(run, "optimize", lambda recipe, out, jobs: seen.append((str(out), jobs)) or [])
     (here / "small.toml").write_text(TWO)
     main(["optimize", "small.toml"])
     assert seen == [("./spectral_build/small_front", 4)]

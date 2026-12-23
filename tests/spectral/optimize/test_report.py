@@ -1,5 +1,5 @@
-"""Recipes, table and text of the front (optimize/report.py), without line-by-line
-work."""
+"""Recipes (optimize/recipes.py), table and text of the front (optimize/report.py),
+without line-by-line work."""
 import csv
 import dataclasses
 import json
@@ -11,8 +11,9 @@ import pytest
 from scripts.spectral.cork.build import nu_grid
 from scripts.spectral.cork.k_distribution import g_quadrature
 from scripts.spectral.optimize import report
+from scripts.spectral.optimize.recipes import tidy_edges, write_recipe
 from scripts.spectral.optimize.report import (Front, Point, held_out_warning, pick_spaced,
-                                              tidy_edges, write_csv, write_recipe)
+                                              write_csv)
 from scripts.spectral.recipe import load
 
 from .conftest import EARTH5, recipe_from
