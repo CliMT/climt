@@ -18,6 +18,11 @@ on the real columns cached by optimizer_feasibility_kappa.py.
               two columns, H2O + CO2, one g for all bands and g per band
     edgetime  time and memory of the automatic edges for one column (or --jobs
               columns) with 5 gases and 7 gas states
+    clouds    the error of each cloud's effect (cloudy minus clear net flux) for some
+              layouts, against kfit_clouds.py, on the same two columns with H2O + CO2
+              and the clouds of optimizer_cloud_spectra.py
+
+timing and edgetime take --clouds: with the three clouds of optimizer_cloud_spectra.py.
 
     PYTHONPATH=$PWD NUMBA_NUM_THREADS=4 nice python \
         scripts/experiments/spectral/interval_table_check.py scores
@@ -28,6 +33,7 @@ import os
 import resource
 import sys
 import time
+import tomllib
 from pathlib import Path
 
 os.environ["CLIMT_HITRAN_OFFLINE"] = "1"
@@ -38,11 +44,12 @@ sys.path.insert(0, str(HERE))
 from scripts.spectral.cork.build import nu_grid  # noqa: E402
 from scripts.spectral.cork.planck_fraction import _band_planck_fraction, planck_flux  # noqa: E402
 from scripts.spectral.data.kappa import mass_fractions  # noqa: E402
-from scripts.spectral.optimize import intervals as I  # noqa: E402
+from scripts.spectral.optimize import intervals as I  # noqa: E402,E741
 from scripts.spectral.optimize.absorption import Absorption  # noqa: E402
+from scripts.spectral.optimize.clouds import band_absorption  # noqa: E402
 from scripts.spectral.optimize.profiles import Profile, gas_states  # noqa: E402
 from scripts.spectral.optimize.settings import (DEFAULT_QUADRATURES, DEFAULT_TOLERANCES,  # noqa: E402
-                                                OptimizeSettings)
+                                                OptimizeSettings, _clouds)
 
 CACHE = HERE.parents[2] / "spectral_build" / "optimizer_feasibility"
 CASES = ("earth_rce", "earth_mls", "tropical", "polar")
@@ -70,12 +77,20 @@ def column(case, gases):
     return p, ab, d["H2O_cont"]
 
 
-def settings(gases, perturbations, quadratures, decouple):
+def settings(gases, perturbations, quadratures, decouple, clouds=False):
     return OptimizeSettings(
         profiles_search=[], profiles_held_out=[], runtime_gases=gases, axis_sets=[],
         perturbations=perturbations, quadratures=quadratures, candidate_edges_cm1=None,
         fixed_edges_cm1=(), n_cells=60, max_gpoints=160, beam_width=500, cancellation_weight=0.25,
-        tolerances=DEFAULT_TOLERANCES, drop_gas_below_W_m2=0.02, decouple_continuum=decouple)
+        tolerances=DEFAULT_TOLERANCES, drop_gas_below_W_m2=0.02, decouple_continuum=decouple,
+        clouds=overcast() if clouds else ())
+
+
+def overcast():
+    """The clouds of optimizer_cloud_spectra.py, as a recipe gives them."""
+    import optimizer_cloud_spectra
+    path = optimizer_cloud_spectra.write(optimizer_cloud_spectra.OUT)
+    return _clouds(tomllib.loads(path.read_text())["optimize"], str(path.parent))
 
 
 def cmd_scores(a):
@@ -153,25 +168,61 @@ def cmd_search(a):
               + " ".join(f"{S.BASE[i]:g}" for i, _, _ in layout) + f" {S.BASE[-1]:g}")
 
 
+def cmd_clouds(a):
+    import kfit_clouds as K
+    import kfit_screen as S
+    gases = ("H2O", "CO2")
+    spectra = K.CloudSpectra()
+    s = settings(gases, {"H2O": (), "CO2": (2.0,)}, [q for q, *_ in LAYOUTS], True, clouds=True)
+    names = {(4, None): "gl4", (3, None): "gl3", (3, (0.9, 2)): "split2+1"}
+    print("error of the cloud's effect on net flux (up minus down), W m-2: optimizer, kfit_clouds.py")
+    worst = 0.0
+    for case in S.CASES:
+        p, ab, _ = column(case, gases)
+        t = I.interval_errors([p], [ab], s, gases, S.BASE, 1)
+        C = S.Case(case)
+        for iq, (q, _, edges) in enumerate(LAYOUTS):
+            ix = [S.BASE.index(e) for e in edges]
+            e = I.layout_error(t, tuple((i, j, iq) for i, j in zip(ix[:-1], ix[1:])))[0]
+            gq = S.quad(names[q])
+            clear, lbl_clear = C.ck(1, edges, gq), C.lbl_bands(1, edges)
+            for cloud in s.clouds:
+                k = t.states.index(cloud.name)
+                case_ = K.CloudCase(C, spectra, cloud.name)
+                r = K.metrics(C, lbl_clear, C.lbl_bands(1, edges, case_.lbl), clear,
+                              C.ck(1, edges, gq, case_.band_tau(edges)))
+                mine = (e[k] - e[0])[[0, -1]]
+                # net flux at the top is OLR = clear OLR - effect; at the surface it is
+                # a black surface's emission minus the flux down
+                other = np.array([-r["d_cre_toa"], -r["d_cre_sfc"]])
+                line = (t.lbl[0, k] - t.lbl[0, 0])[[0, -1]]
+                worst = max(worst, np.abs(mine - other).max())
+                print(f"{case:10s} {names[q]:8s} {len(ix) - 1:2d} bands {cloud.name:14s} "
+                      f"top {mine[0]:+.4f} {other[0]:+.4f} of {line[0]:+7.2f}   "
+                      f"surface {mine[1]:+.4f} {other[1]:+.4f} of {line[1]:+7.2f}")
+    print(f"largest difference {worst:.1e} W m-2")
+
+
 def cmd_timing(a):
     gases = ("H2O", "CO2", "O3", "CH4", "N2O")
     s = settings(gases, {**{g: (2.0,) for g in gases}, "CO2": (2.0, 4.0)},
                  [(q[0], q[1:]) if isinstance(q, tuple) else (q, None) for q in DEFAULT_QUADRATURES],
-                 not a.coupled)
+                 not a.coupled, a.clouds)
     cols = [column(c, gases)[:2] for c in CASES[:a.jobs]]
     nu = cols[0][1].nu
     edges = np.append(nu[np.linspace(0, nu.size - 1, 61).astype(int)[:-1]], 3250.0)
     axis_set = () if a.axes == "none" else tuple(a.axes.split(","))
     print(f"{a.jobs} column(s), axes {axis_set}, {len(gas_states(s))} states, "
           f"{len(s.quadratures)} quadratures, {len(edges) - 1} cells, "
-          f"{'coupled' if a.coupled else 'band-grey'} continuum")
+          f"{'coupled' if a.coupled else 'band-grey'} continuum, {len(s.clouds)} clouds")
     if a.jobs == 1:
         I.net_flux(np.ones((2, 2)), np.ones((2, 2)), np.ones(2))      # compile
         (p, ab), starts = cols[0], I.cell_slices(nu, edges)
         t0 = time.time()
-        r = I._reference(p, ab, s, axis_set, starts)
+        cloud_k = band_absorption(s, edges)
+        r = I._reference(p, ab, s, axis_set, starts, cloud_k.spectra)
         t1 = time.time()
-        c = I._column(r, ab, s, axis_set, starts)
+        c = I._column(r, ab, s, axis_set, starts, cloud_k)
         t2 = time.time()
         print(f"  line-by-line {t1 - t0:.1f} s, sorting the cells {t2 - t1:.1f} s "
               f"({sum(k.nbytes for k in c.cells) / 1e6:.0f} MB, {c.cells[0].shape[0]} parts)")
@@ -248,13 +299,13 @@ def cmd_edges(a):
 def cmd_edgetime(a):
     from scripts.spectral.optimize.cells import candidate_edges
     gases = ("H2O", "CO2", "O3", "CH4", "N2O")
-    s = settings(gases, {**{g: (2.0,) for g in gases}, "CO2": (2.0, 4.0)}, QUADRATURES, True)
+    s = settings(gases, {**{g: (2.0,) for g in gases}, "CO2": (2.0, 4.0)}, QUADRATURES, True, a.clouds)
     cols = [column(CASES[k % len(CASES)], gases)[:2] for k in range(a.jobs)]
     I.net_flux(np.ones((2, 2)), np.ones((2, 2)), np.ones(2))      # compile
     t0 = time.time()
     candidate_edges([c[0] for c in cols], [c[1] for c in cols], s, ("H2O", "CO2"),
                     (10.0, 3250.0))
-    print(f"{a.jobs} column(s), {len(gas_states(s))} states, {len(gases)} gases, "
+    print(f"{a.jobs} column(s), {len(gas_states(s))} states, {len(gases)} gases, {len(s.clouds)} clouds, "
           f"{cols[0][0].p_mid.size} layers: {time.time() - t0:.1f} s, peak memory "
           f"{resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1e9:.2f} GB")
 
@@ -270,11 +321,14 @@ def main():
     p.add_argument("--jobs", type=int, default=1)
     p.add_argument("--axes", default="H2O,CO2", help="comma-separated axis gases, or none")
     p.add_argument("--coupled", action="store_true", help="continuum in the sorted sum")
+    p.add_argument("--clouds", action="store_true", help="with three overcast clouds")
+    sub.add_parser("clouds")
     p = sub.add_parser("edges")
     p.add_argument("--width", type=int, default=500)
     p.add_argument("--union", action="store_true", help="also score automatic + prototype edges")
     p = sub.add_parser("edgetime")
     p.add_argument("--jobs", type=int, default=1, help="number of columns")
+    p.add_argument("--clouds", action="store_true", help="with three overcast clouds")
     a = ap.parse_args()
     globals()["cmd_" + a.cmd](a)
 

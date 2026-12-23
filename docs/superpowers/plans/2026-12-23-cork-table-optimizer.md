@@ -133,13 +133,14 @@ Each error is divided by its tolerance, the floors of the consolidated design, w
 
 - flux up at the top, and flux down at the surface: 1 W m⁻²;
 - forcing of each runtime gas, at the top and the surface: 0.1 W m⁻², or 3 % of the line-by-line forcing if that is larger (removing ozone changes OLR by 3–7 W m⁻²);
-- heating rate, below and above 100 hPa separately: 0.1 K/day. On other planets the split is at the coldest level.
+- heating rate, below and above 100 hPa separately: 0.1 K/day. On other planets the split is at the coldest level;
+- the effect of each overcast cloud (cloudy minus clear net flux), at the top and the surface: 1 W m⁻². Only if the recipe has clouds.
 
 A recipe can replace them.
 
-**RRTMG on Earth.** RRTMG is run clear-sky on the same columns, gas amounts and gas states, and its difference from line-by-line goes through the same five groups. It appears on the front as a horizontal line, and each layout is marked by whether it is closer to line-by-line than RRTMG is, group by group. The report also gives CORK minus RRTMG directly. The search never uses RRTMG, and the tolerances do not depend on it: this replaces the consolidated bar max(2 × RRTMG's own error, floor). RRTMG minus line-by-line is not purely RRTMG's fitting error. It also contains its older line data and continuum and its own diffusivity angle, so the report calls it a difference.
+**RRTMG on Earth.** RRTMG is run clear-sky on the same columns, gas amounts and gas states, and its difference from line-by-line goes through the same groups. A scheme without fluxes for the clouds is compared over the other groups. It appears on the front as a horizontal line, and each layout is marked by whether it is closer to line-by-line than RRTMG is, group by group. The report also gives CORK minus RRTMG directly. The search never uses RRTMG, and the tolerances do not depend on it: this replaces the consolidated bar max(2 × RRTMG's own error, floor). RRTMG minus line-by-line is not purely RRTMG's fitting error. It also contains its older line data and continuum and its own diffusivity angle, so the report calls it a difference.
 
-- **The number on the front** is the mean, over the five groups (top, surface, forcing, heating below, heating above), of the RMS ratio over columns. The report lists each group and marks a point "within tolerance" only if all five are at most 1.
+- **The number on the front** is the mean, over the groups (top, surface, forcing, heating below, heating above and, with clouds in the recipe, clouds), of the RMS ratio over columns. The report lists each group and marks a point "within tolerance" only if all of them are at most 1.
 - **The searched objective** adds 0.25 × the sum over bands of the same ratio for each band alone (flux, forcing and heating). This charges for cancellation between bands. Without it, layouts did worse on unseen columns in 5 of 10 cases, better in 3 and the same in 2: weak evidence, kept because it also makes per-band diagnostics meaningful.
 - **Two objectives, not more.** Size is reported, not optimized: at fixed grid and roles it is proportional to total g-points. It becomes independent only between axis sets, so each axis set gets its own curve.
 
@@ -149,7 +150,7 @@ A profile is a one-column climt state saved as `.npz` under climt's registry nam
 
 - **Earth:** 24 columns from the saved AMIP states (`debug_data/ocean_ladder/huang_4yr/states`), ordered by column water and dealt alternately to search and held-out; moist RCE, MLS and the RCEMIP 300 K sounding join the search set. Nothing is downloaded. RFMIP profiles can be added later as files.
 - **Held-out columns never influence the search.** The report prints both errors, and warns when the held-out error exceeds 1.5 times the searched one.
-- **Clouds** are not in the search. A cloud is grey within a band and adds the same optical depth to each g-point, so it is a check on chosen layouts, done in the validation task. On the 136-g-point layout the table session found 0.2 W m⁻² or less of extra error under a low overcast cloud.
+- **Overcast clouds** are extra states of each column if the recipe lists them (`[[optimize.clouds]]`): the base gas amounts plus the cloud. The sixth group is the error of (cloudy minus clear) net flux. For Earth they are the three overcast cases of `kfit_clouds.py`, written by `optimizer_cloud_spectra.py`. The error has two parts: the cloud's absorption varies inside a band, and a thick cloud hides the gas below it and that gas's share of the clear-sky error. On one layout of 10 bands of 4 g-points in the RCE column, the first part is most of the error of a low cloud (0.85 W m⁻² at the top, 0.11 if the cloud is made grey in each band) and the second most of that of a deep one (1.13 and 0.89).
 
 ## Candidate edges
 
@@ -464,7 +465,7 @@ def test_fewer_blocks_than_cells_returns_the_blocks(): ...
 - `write_recipe(base: CorkRecipe, layout, edges_cm1, quadrature, axis_set, stored, path) -> None`: the base recipe without `[optimize]`, with new `bands.edges_cm1`, `cork.ngpt`, `cork.g_split`, the axes and the additive gases (key names from the table session's merged recipe format).
 - `DIR` holds `front.csv`, `front.md`, `front.png`, `interval_table_<axis set>.npz` and `recipes/<name>_<cost>.toml`.
 
-`front.csv` columns: axis set, one g or per band, bands, total g-points, cost, predicted ms (Python, numba), MB, error on searched columns, error on held-out columns, the five group ratios (held-out), within tolerance, edges, g per band, gases stored per band, recipe path. At most 12 recipes per axis set, evenly spaced in log cost along the front.
+`front.csv` columns: axis set, one g or per band, bands, total g-points, cost, predicted ms (Python, numba), MB, error on searched columns, error on held-out columns, the six group ratios (held-out; blank for a group the columns do not have), within tolerance, edges, g per band, gases stored per band, recipe path. At most 12 recipes per axis set, evenly spaced in log cost along the front.
 
 The figure: error (log) against cost, one colour per axis set; filled markers for searched columns, open for held-out; a line at 1; on Earth a second line at RRTMG's own ratio; megabytes written beside each recipe point. Follow the `dataviz` skill.
 
