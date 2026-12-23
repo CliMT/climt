@@ -70,7 +70,7 @@ Unreleased
   CH4 and N2O from the state besides H2O and CO2. Against line-by-line on two Earth
   columns the OLR errs by at most 1.1 (``earth_lw``) and 1.0 W m^-2. ``earth_lw``
   heats 2.5 K/day too much at 2 hPa in the mid-latitude summer column (1.2 for the
-  high-resolution table). ``earth_low_res_lw`` (H2O and CO2 only) is unchanged.
+  high-resolution table). ``earth_low_res_lw`` is ``earth_lw`` without them (see "Changed").
 * **Added** — ``LandIce`` and ``LandIceSurface(implicit_fluxes=True)`` have a JAX path
   (``has_jax_kernel``), with ``solve_column_jax`` the JAX twin of the snow/ice column
   solver. ``LandIceSurface(implicit_fluxes=False)`` raises ``NotImplementedError`` on JAX
