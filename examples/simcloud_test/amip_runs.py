@@ -861,8 +861,8 @@ def condensation_component(clouds, condensation):
 def build_components(nx, ny, radiation, condensation, convection_min_layer, damped_levels, damping_days,
                      clouds='simcloud', saver=None):
     """The GFS dycore with the physics for `radiation` ('rrtmg', 'cork' or 'grey') and
-    `clouds`, and what is applied outside it: the land mask (once) and the diagnostics
-    (in order, before every step).
+    `clouds`, and what is applied outside it: the land mask (once), the diagnostics
+    (in order, before every step) and the steppers (in order, after the dycore's step).
     The surface is not here: build_surface makes it, and it is stepped after the dycore.
     `saver`, a RadiationStateSaver, wraps RRTMG and SimCloud in its hooks.
 
@@ -873,7 +873,11 @@ def build_components(nx, ny, radiation, condensation, convection_min_layer, damp
     clouds='grundner': as 'sundqvist', but the cover comes from the
         Grundner et al. (2024) equation applied to Sundqvist's condensate.
     For the last two, InCloudWaterPath turns the grid-mean condensate and
-    cover into RRTMG's in-cloud water paths.
+    cover into RRTMG's in-cloud water paths, and SundqvistCondensation is a stepper:
+    the dycore adds tendencies that are all computed from the state before the step.
+    Evaporation, boundary-layer mixing and convective transport each remove cloud water,
+    and their sum could remove more than there was: cloud water then changed sign every
+    step and grew, by up to 1.7 times a step, until the run failed.
 
     radiation='cork': the physics of the JAX AMIP, from the same function. Its clouds are
         diagnosed before the step, from the state the radiation sees; RRTMG and grey runs
@@ -892,8 +896,8 @@ def build_components(nx, ny, radiation, condensation, convection_min_layer, damp
         check_cork_options(clouds, condensation, convection_min_layer, saver)
         diagnostics, tendencies = cork_physics.make_physics(nx, ny, run_qcl_val(radiation))
         return (GFSDynamicalCore(tendencies, **dycore_options),
-                {'land_mask': LandMask(), 'diagnostics': diagnostics})
-    boundary = {'land_mask': LandMask(), 'diagnostics': [Instellation()]}
+                {'land_mask': LandMask(), 'diagnostics': diagnostics, 'steppers': []})
+    boundary = {'land_mask': LandMask(), 'diagnostics': [Instellation()], 'steppers': []}
 
     def hook(name, component):
         return component if saver is None else saver.hook(name, component)
@@ -910,9 +914,15 @@ def build_components(nx, ny, radiation, condensation, convection_min_layer, damp
 
     condensation_scheme = condensation_component(clouds, condensation)
 
+    if clouds == 'simcloud':
+        condensation_in_dycore = [TimeDifferencingWrapper(condensation_scheme)]
+    else:
+        condensation_in_dycore = []
+        boundary['steppers'].append(condensation_scheme)
+
     components = [
         *radiation_components,
-        TimeDifferencingWrapper(condensation_scheme),
+        *condensation_in_dycore,
         EmanuelConvection(minimum_convecting_layer=convection_min_layer),
         DiagnosticAsTendency(LagrangianPressureTendency(ny=ny, nx=nx)),   # omega, for SimCloud's stratocumulus
     ]
@@ -1034,7 +1044,7 @@ def fresh_state(dycore, surface, boundary, nx, ny, topography, mean_pressure=Non
     state = get_default_state([dycore], grid_state=grid)
     # the inputs of the diagnostics and the surface models, e.g. soil moisture; one at a time, as sympl
     # can't combine their dims ('*') with the dycore's (lat, lon)
-    for model in boundary['diagnostics'] + [s.model for s in surface.surfaces if s.model not in own_start]:
+    for model in boundary['diagnostics'] + boundary['steppers'] + [s.model for s in surface.surfaces if s.model not in own_start]:
         for name, field in get_default_state([model], grid_state=grid).items():
             state.setdefault(name, field)
     state['surface_temperature'].values[:] = INITIAL_SURFACE_TEMPERATURE
@@ -1094,8 +1104,8 @@ def save_geography(state, nx, ny):
 # ---- every step -----------------------------------------------------------------
 
 def advance_one_step(state, dycore, boundary, surface):
-    """Zenith angle (with CORK also omega and the clouds), dycore and physics, then every
-    surface at the new time.
+    """Zenith angle (with CORK also omega and the clouds), dycore and physics, with
+    Sundqvist's scheme the condensation, then every surface at the new time.
 
     The surface comes last, after the time advance. It computes the turbulent fluxes
     from the atmosphere just computed, steps its models with them (the two-layer
@@ -1106,6 +1116,10 @@ def advance_one_step(state, dycore, boundary, surface):
         state.update(component(state))
     diagnostics, state = dycore(state, MODEL_TIME_STEP)
     state.update(diagnostics)
+    for component in boundary['steppers']:
+        diagnostics, new_state = component(state, MODEL_TIME_STEP)
+        state.update(new_state)
+        state.update(diagnostics)
     state['time'] += MODEL_TIME_STEP
     state.update(surface(state))
     return state

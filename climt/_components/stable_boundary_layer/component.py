@@ -19,6 +19,7 @@ from ..._core.surface_fluxes import (
     bulk_fluxes,
     bulk_stress,
 )
+from ..._core.tracers import check_no_later_tracers, registered_tracer_properties
 from ..simple_boundary_layer.component import (
     _FLUX_MODES,
     _RESPONSE_NAME,
@@ -79,7 +80,7 @@ def _stable_boundary_layer_kernel(
     new_air_temperature, new_specific_humidity, new_northward_wind,
     new_eastward_wind, geo_0_arr, response_arr,
     params, num_cols, timestep, flux_mode, diffuse_dse, long_tail,
-    report_response,
+    report_response, tracers, new_tracers,
 ):
     Rd = params.Rd
     Cp = params.Cp
@@ -164,6 +165,9 @@ def _stable_boundary_layer_kernel(
         ) - geopotential_T
         new_specific_humidity[:, col] = _diffuse_profile(
             q, p, p_int, rho, K_h, timestep, g, exchange_h, source_q)
+        for i in range(tracers.shape[0]):
+            new_tracers[i, :, col] = _diffuse_profile(
+                tracers[i, :, col], p, p_int, rho, K_h, timestep, g, 0.0, 0.0)
         new_northward_wind[:, col] = _diffuse_profile(
             v, p, p_int, rho, K_m, timestep, g, exchange_m, 0.0)
         new_eastward_wind[:, col] = _diffuse_profile(
@@ -215,6 +219,10 @@ class StableBoundaryLayer(Stepper):
     Surface fluxes enter as in ``SimpleBoundaryLayer`` (``surface_fluxes``
     ``'bulk'``, ``'external'`` or ``None``), applied implicitly by the same
     solver, and heat is diffused as dry static energy by default.
+
+    Every tracer registered with ``sympl.register_tracer`` before the component
+    is built is mixed too, with the diffusivity of heat and moisture and no
+    surface flux. Tracers must be amounts per mass of air (mixing ratios).
 
     Surface drag coefficients come from ``diagnostics`` (default
     ``[LouisDrag(...)]`` constructed with this component's constants). Any
@@ -305,6 +313,9 @@ class StableBoundaryLayer(Stepper):
                 "report_air_response=True needs surface_fluxes='external', "
                 "got %r" % (surface_fluxes,))
         self._report_air_response = bool(report_air_response)
+        tracer_properties = registered_tracer_properties(type(self).output_properties)
+        self._tracers = tuple(tracer_properties)
+        self.output_properties = {**type(self).output_properties, **tracer_properties}
         self._surface_fluxes = surface_fluxes
         self._flux_mode = _FLUX_MODES[surface_fluxes]
         self._long_tail = stable_function == 'long_tail'
@@ -317,7 +328,7 @@ class StableBoundaryLayer(Stepper):
         self._gust = gustiness
         self._s_min = minimum_shear
 
-        own_inputs = dict(_OWN_INPUT_PROPERTIES)
+        own_inputs = {**_OWN_INPUT_PROPERTIES, **tracer_properties}
         own_diagnostics = dict(_OWN_DIAGNOSTIC_PROPERTIES)
         if surface_fluxes == 'bulk':
             for name in ('surface_upward_sensible_heat_flux',
@@ -434,6 +445,7 @@ class StableBoundaryLayer(Stepper):
         return new
 
     def array_call(self, state, timestep):
+        check_no_later_tracers(self)
         if any(is_jax_array(v) for v in state.values()):
             require_x64(*state.values())
             return self._array_call_jax(state, timestep)
@@ -474,6 +486,10 @@ class StableBoundaryLayer(Stepper):
         cond_h = bulk_conductance(rho_1, c_h, wind)
         geo_0 = np.zeros(num_cols)
         response = np.zeros(num_cols)
+        tracers = np.zeros((len(self._tracers),) + state['air_temperature'].shape)
+        for i, name in enumerate(self._tracers):
+            tracers[i] = state[name]
+        new_tracers = np.zeros_like(tracers)
 
         _stable_boundary_layer_kernel(
             state['air_temperature'], state['surface_temperature'],
@@ -488,8 +504,10 @@ class StableBoundaryLayer(Stepper):
             # carry seconds into the solver's dimensionless diagonal.
             float(timestep.total_seconds()),
             self._flux_mode, self._diffuse_dse, self._long_tail,
-            self._report_air_response,
+            self._report_air_response, tracers, new_tracers,
         )
+        for i, name in enumerate(self._tracers):
+            new_state[name][:] = new_tracers[i]
         if self._report_air_response:
             diagnostics[_RESPONSE_NAME][:] = response
             d_temperature, d_humidity = air_response_increments(
@@ -574,6 +592,7 @@ class StableBoundaryLayer(Stepper):
             self._long_tail,
             liquid_density=self._rho_l,
             report_response=self._report_air_response,
+            tracers=[jnp.asarray(state[name]).reshape(nlev, ncol) for name in self._tracers],
         )
 
         new_state = {
@@ -581,6 +600,7 @@ class StableBoundaryLayer(Stepper):
             'specific_humidity': res['specific_humidity'].reshape(orig_shape),
             'northward_wind': res['northward_wind'].reshape(orig_shape),
             'eastward_wind': res['eastward_wind'].reshape(orig_shape),
+            **{name: value.reshape(orig_shape) for name, value in zip(self._tracers, res['tracers'])},
         }
         diagnostics = {
             'surface_downward_northward_stress':

@@ -97,6 +97,10 @@ fluxes, so `daily_means.nc` has no `toa_sw_up_clear` and `toa_lw_up_clear`. A CO
 | `sundqvist` | `SundqvistCondensation`: cloud liquid and ice carried as GFS tracers, autoconversion to rain and snow | Sundqvist's own, from relative humidity above 0.85 (SBK89 eq. 3.13) | `InCloudWaterPath` |
 | `grundner` | the same | `GrundnerCloudCover` (Grundner et al. 2024) from the Sundqvist condensate | `InCloudWaterPath` |
 
+With `sundqvist` and `grundner` the condensation steps after the dycore, on the state
+that the dynamics, the boundary layer and convection have updated; with `simcloud` it is
+one of the tendencies the dycore adds.
+
 `--condensation` applies only to `simcloud`. A restart must use the `--clouds`
 of the original run; the Sundqvist runs keep the condensate in their saved
 states. From the script's dry, isothermal start, Sundqvist forms no cloud on the

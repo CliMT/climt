@@ -8,6 +8,7 @@ from sympl import (
     combine_component_properties,
     get_backend,
     get_constant,
+    get_tracer_unit_dict,
 )
 
 if sys.version_info < (3, 9):
@@ -1230,6 +1231,10 @@ def get_init_diagnostic(name, grid_state):
             return ConstantDefaultValue(
                 name, composition.get(name, 0.0), "dimensionless", domain="atmosphere"
             )
+    # A registered tracer climt has no default for starts at zero.
+    tracer_units = get_tracer_unit_dict()
+    if name in tracer_units:
+        return ConstantDefaultValue(name, 0.0, tracer_units[name], domain="atmosphere")
     # If it still isn't, raise an exception because we can't calculate it.
     raise NotImplementedError(
         "No initialization method for quantity name {}".format(name)

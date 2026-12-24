@@ -200,3 +200,39 @@ def test_step_length_and_grid_match(driver):
     minutes = signature(run.make_setup).parameters, signature(run.build_amip).parameters
     assert driver.MODEL_TIME_STEP == timedelta(minutes=minutes[1]["dt_minutes"].default)
     assert (driver.CORK_GRID == (minutes[0]["nx"].default, minutes[0]["ny"].default))
+
+
+@pytest.mark.parametrize("clouds", ["sundqvist", "grundner"])
+def test_condensation_with_cloud_tracers_steps_after_the_other_physics(driver, tmp_path, empty_tracer_registry, clouds):
+    """Evaporation, boundary-layer mixing and convective transport, each computed from the
+    same state and added, can remove more cloud water than there is and grow without bound."""
+    if not climt.has_fortran_extensions():
+        pytest.skip("climt-fortran not available")
+    driver.set_run_constants("rrtmg")
+    driver.register_cloud_tracers(clouds)
+    dycore, boundary = driver.build_components(
+        NX, NY, "rrtmg", None, driver.CONVECTION_MIN_LAYER, settings.DAMPED_LEVELS,
+        settings.DAMPING_DAYS, clouds=clouds)
+    assert [type(c) for c in boundary["steppers"]] == [climt.SundqvistCondensation]
+    assert climt.SundqvistCondensation not in [type(unwrapped(c)) for c in tendency_components(dycore)]
+    driver.set_output_directory(str(tmp_path))
+    surface = driver.build_surface(driver.build_ocean("data", driver.SST_PATH), "rrtmg")
+    state = driver.fresh_state(dycore, surface, boundary, NX, NY, "spectral")
+    driver.set_gases(state)
+    state["specific_humidity"].values[:] = 0.012
+    state["cloud_liquid_water_mixing_ratio"].values[::2] = 1e-3     # layers, which the spectral transform overshoots
+    state.update(surface.prime(state, recompute=True))
+    before = state["time"]
+    for _ in range(2):
+        state = driver.advance_one_step(state, dycore, boundary, surface)
+    assert state["time"] == before + 2 * driver.MODEL_TIME_STEP
+    assert state["stratiform_precipitation_rate"].values.max() > 0.0
+    for name in driver.CLOUD_TRACERS:
+        assert np.isfinite(state[name].values).all() and state[name].values.min() >= 0.0
+
+
+def test_simcloud_runs_keep_condensation_in_the_dycores_physics(driver, empty_tracer_registry):
+    dycore, boundary = driver.build_components(
+        NX, NY, "grey", None, driver.CONVECTION_MIN_LAYER, settings.DAMPED_LEVELS, settings.DAMPING_DAYS)
+    assert boundary["steppers"] == []
+    assert climt.HuangCondensation in [type(unwrapped(c)) for c in tendency_components(dycore)]

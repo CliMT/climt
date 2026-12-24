@@ -11,8 +11,9 @@ from sympl import (
 from ..._core import bolton_q_sat, ensure_contiguous_state
 
 from ..._core.atmospheric_properties import get_active_condensible
-from .pure_python_v3 import emanuel_condensible_params, emanuel_fall_speeds
+from .pure_python_v3 import emanuel_condensible_params, emanuel_fall_speeds, emanuel_tracer_properties
 from ..._core.fortran import load_extension, unavailable_error
+from ..._core.tracers import check_no_later_tracers
 
 _emanuel_convection = load_extension("_emanuel_convection")
 _FORTRAN_AVAILABLE = _emanuel_convection is not None
@@ -29,6 +30,11 @@ class EmanuelConvection(ImplicitTendencyComponent):
     positive area of the parcel the scheme lifts, from cloud base up. The parcel
     keeps its condensate, so this is usually less than pseudoadiabatic CAPE. It is zero
     where the scheme returns before it has lifted the parcel.
+
+    Every tracer registered with ``sympl.register_tracer`` before the component
+    is built, any number of them, is carried by the scheme's updraughts,
+    downdraughts and compensating subsidence, as the winds are. The transport
+    conserves the column's mass of each tracer; rain does not wash tracers out.
     """
 
     input_properties = {
@@ -202,8 +208,8 @@ class EmanuelConvection(ImplicitTendencyComponent):
                 is routed into :code:`cloud_liquid_water_mixing_ratio` and
                 :code:`cloud_ice_mixing_ratio` tendencies (split linearly between
                 233.15 K and 268.15 K) with matching latent heating and frozen-enthalpy
-                conservation. Adds only the convective detrainment source; convective
-                tracer transport (:code:`NTRA`) of existing cloud water is not included.
+                conservation. If cloud water and ice are registered tracers, this source
+                is added to their transport.
 
             condensate_heat_capacity (float, optional):
                 The heat capacity (J/kg/K) Emanuel's energetics give the condensate.
@@ -259,7 +265,6 @@ class EmanuelConvection(ImplicitTendencyComponent):
         self._mf_timescale = reference_mass_flux_timescale
         self._detrain_condensate = bool(detrain_condensate)
         self._condensate_heat_capacity = condensate_heat_capacity
-        self._ntracers = 0
         self.tendency_properties = dict(self.tendency_properties)
         if self._detrain_condensate:
             self.tendency_properties["cloud_liquid_water_mixing_ratio"] = {
@@ -270,6 +275,15 @@ class EmanuelConvection(ImplicitTendencyComponent):
                 "dims": ["*", "mid_levels"],
                 "units": "kg/kg s^-1",
             }
+        tracer_inputs, tracer_tendencies = emanuel_tracer_properties(
+            type(self).tendency_properties, self._detrain_condensate)
+        if tracer_inputs and not getattr(_emanuel_convection, "RETURNS_TRACER_TENDENCIES", False):
+            raise RuntimeError(
+                "The loaded climt-fortran does not return the convective tendencies "
+                "of tracers; rebuild climt-fortran or use EmanuelConvectionPython.")
+        self._tracers = tuple(tracer_inputs)
+        self.input_properties = {**self.input_properties, **tracer_inputs}
+        self.tendency_properties.update(tracer_tendencies)
         self._set_fortran_constants()
         super(EmanuelConvection, self).__init__(**kwargs)
 
@@ -336,6 +350,7 @@ class EmanuelConvection(ImplicitTendencyComponent):
 
         """
 
+        check_no_later_tracers(self)
         num_cols, num_levs = raw_state["air_temperature"].shape
 
         max_conv_level = num_levs - 3
@@ -355,6 +370,7 @@ class EmanuelConvection(ImplicitTendencyComponent):
         )
 
         dt_seconds = float(timestep.total_seconds())
+        keywords = {}
         if self._detrain_condensate:
             # An older climt-fortran wrapper lacks the detrainment keywords;
             # check its signature rather than catching TypeError around the
@@ -369,61 +385,44 @@ class EmanuelConvection(ImplicitTendencyComponent):
                     "detrain_condensate=True; rebuild climt-fortran or use "
                     "EmanuelConvectionPython(detrain_condensate=True)."
                 )
-            _emanuel_convection.convect(
-                num_levs,
-                num_cols,
-                max_conv_level,
-                self._ntracers,
-                dt_seconds,
-                raw_state["air_temperature"],
-                raw_state["specific_humidity"],
-                q_sat,
-                raw_state["eastward_wind"],
-                raw_state["northward_wind"],
-                raw_state["air_pressure"],
-                raw_state["air_pressure_on_interface_levels"],
-                diagnostics["convective_state"],
-                diagnostics["convective_precipitation_rate"],
-                diagnostics["convective_downdraft_velocity_scale"],
-                diagnostics["convective_downdraft_temperature_scale"],
-                diagnostics["convective_downdraft_specific_humidity_scale"],
-                raw_state["cloud_base_mass_flux"],
-                diagnostics["atmosphere_convective_available_potential_energy"],
-                tendencies["air_temperature"],
-                tendencies["specific_humidity"],
-                tendencies["eastward_wind"],
-                tendencies["northward_wind"],
+            keywords.update(
                 detrain_condensate=True,
                 dql=tendencies["cloud_liquid_water_mixing_ratio"],
                 dqi=tendencies["cloud_ice_mixing_ratio"],
                 lf=self._Lf,
             )
-        else:
-            _emanuel_convection.convect(
-                num_levs,
-                num_cols,
-                max_conv_level,
-                self._ntracers,
-                dt_seconds,
-                raw_state["air_temperature"],
-                raw_state["specific_humidity"],
-                q_sat,
-                raw_state["eastward_wind"],
-                raw_state["northward_wind"],
-                raw_state["air_pressure"],
-                raw_state["air_pressure_on_interface_levels"],
-                diagnostics["convective_state"],
-                diagnostics["convective_precipitation_rate"],
-                diagnostics["convective_downdraft_velocity_scale"],
-                diagnostics["convective_downdraft_temperature_scale"],
-                diagnostics["convective_downdraft_specific_humidity_scale"],
-                raw_state["cloud_base_mass_flux"],
-                diagnostics["atmosphere_convective_available_potential_energy"],
-                tendencies["air_temperature"],
-                tendencies["specific_humidity"],
-                tendencies["eastward_wind"],
-                tendencies["northward_wind"],
-            )
+        if self._tracers:
+            tracers = np.stack([raw_state[name] for name in self._tracers], axis=1).astype(np.float64)
+            keywords.update(tracers=tracers, dtracers=np.zeros_like(tracers))
+        _emanuel_convection.convect(
+            num_levs,
+            num_cols,
+            max_conv_level,
+            len(self._tracers),
+            dt_seconds,
+            raw_state["air_temperature"],
+            raw_state["specific_humidity"],
+            q_sat,
+            raw_state["eastward_wind"],
+            raw_state["northward_wind"],
+            raw_state["air_pressure"],
+            raw_state["air_pressure_on_interface_levels"],
+            diagnostics["convective_state"],
+            diagnostics["convective_precipitation_rate"],
+            diagnostics["convective_downdraft_velocity_scale"],
+            diagnostics["convective_downdraft_temperature_scale"],
+            diagnostics["convective_downdraft_specific_humidity_scale"],
+            raw_state["cloud_base_mass_flux"],
+            diagnostics["atmosphere_convective_available_potential_energy"],
+            tendencies["air_temperature"],
+            tendencies["specific_humidity"],
+            tendencies["eastward_wind"],
+            tendencies["northward_wind"],
+            **keywords,
+        )
+        for i, name in enumerate(self._tracers):
+            # Detrained cloud water and ice add to the transport of what was there.
+            tendencies[name] += keywords["dtracers"][:, i]
 
         diagnostics["air_temperature_tendency_from_convection"][:] = (
             tendencies["air_temperature"] * 86400.0

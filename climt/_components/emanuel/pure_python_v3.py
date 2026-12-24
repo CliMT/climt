@@ -14,6 +14,7 @@ from ..._core.parameters import PARALLEL_MIN_COLUMNS, per_column
 from ..._core.atmospheric_properties import get_active_condensible
 from ..._core.condensibles import condensible_constant, get_condensible_params, _lcl_pressure, _parcel_too_cold, _sat_vap_pressure, compute_qs
 from ..._core.jax_support import is_jax_array, require_x64
+from ..._core.tracers import check_no_later_tracers, registered_tracer_properties
 
 try:
     from numba import njit
@@ -86,6 +87,22 @@ def emanuel_condensible_params(condensate_heat_capacity=None):
     return cond._replace(CL=float(condensate_heat_capacity))
 
 
+def emanuel_tracer_properties(own_tendencies, detrain_condensate):
+    """``(input_properties, tendency_properties)`` of the registered tracers the
+    scheme transports: all but those in ``own_tendencies`` (specific humidity)."""
+    inputs = registered_tracer_properties(own_tendencies, dims=("*", "mid_levels"))
+    if detrain_condensate:
+        # The detrained source is added to their transport, in its own units.
+        for name in CLOUD_CONDENSATE:
+            if name in inputs:
+                inputs[name]["units"] = "kg/kg"
+    return inputs, {name: {"units": properties["units"] + " s^-1"} for name, properties in inputs.items()}
+
+
+#: Where ``detrain_condensate=True`` puts the condensate that does not precipitate.
+CLOUD_CONDENSATE = ("cloud_liquid_water_mixing_ratio", "cloud_ice_mixing_ratio")
+
+
 class EmanuelParams(NamedTuple):
     IPBL: int
     MINORIG: int
@@ -131,9 +148,14 @@ class EmanuelConvectionPython(ImplicitTendencyComponent):
     ``cloud_ice_mixing_ratio`` tendencies (split by SimCloud's linear liquid
     ramp between 233.15 K and 268.15 K) rather than being implicitly evaporated
     into ``specific_humidity``, with the corresponding latent heating and
-    frozen-moist-enthalpy conservation correction. This option adds only the
-    convective detrainment source; convective tracer transport (``NTRA``) of
-    pre-existing cloud condensate is not included.
+    frozen-moist-enthalpy conservation correction.
+
+    Every tracer registered with ``sympl.register_tracer`` before the component
+    is built, any number of them, is carried by the scheme's updraughts,
+    downdraughts and compensating subsidence, as the winds are. The transport
+    conserves the column's mass of each tracer; rain does not wash tracers out.
+    Cloud water and ice are transported when they are registered, and with
+    ``detrain_condensate=True`` the detrained source is added to that.
 
     The diagnostic ``atmosphere_convective_available_potential_energy`` is the
     positive area of the parcel the scheme lifts, from cloud base up. The parcel
@@ -272,6 +294,11 @@ class EmanuelConvectionPython(ImplicitTendencyComponent):
                 "dims": ["*", "mid_levels"],
                 "units": "kg/kg s^-1",
             }
+        tracer_inputs, tracer_tendencies = emanuel_tracer_properties(
+            type(self).tendency_properties, self._detrain_condensate)
+        self._tracers = tuple(tracer_inputs)
+        self.input_properties = {**self.input_properties, **tracer_inputs}
+        self.tendency_properties.update(tracer_tendencies)
         self._params = EmanuelParams(
             IPBL=int(self.IPBL),
             MINORIG=int(self.MINORIG),
@@ -334,12 +361,14 @@ class EmanuelConvectionPython(ImplicitTendencyComponent):
 
     @ensure_contiguous_state
     def array_call(self, state, timestep):
+        check_no_later_tracers(self)
         t = state["air_temperature"]
         q = state["specific_humidity"]
         u = state["eastward_wind"]
         v = state["northward_wind"]
         p = state["air_pressure"]
         ph = state["air_pressure_on_interface_levels"]
+        tracers = [state[name] for name in self._tracers]
         transposed = False
         if t.shape[0] != ph.shape[0] - 1:
             t = t.T
@@ -348,8 +377,10 @@ class EmanuelConvectionPython(ImplicitTendencyComponent):
             v = v.T
             p = p.T
             ph = ph.T
+            tracers = [tracer.T for tracer in tracers]
             transposed = True
         nlev, ncol = t.shape
+        ntra = len(tracers)
         # A plain float, not the unyt_quantity UnytTimeDelta.total_seconds()
         # returns: numba strips the units on the way in, but Pyodide has no
         # numba, and the pure-Python kernel then subtracts a seconds-valued
@@ -378,11 +409,12 @@ class EmanuelConvectionPython(ImplicitTendencyComponent):
             cbmf = jnp.zeros(ncol) if cbmf_val is None else jnp.asarray(cbmf_val)
             results = emanuel_convect_jax(
                 t, q, qs, u, v, p, ph,
-                nlev, nlev - 3, 0, delt, cbmf, self._params, self._cond,
+                nlev, nlev - 3, ntra, delt, cbmf, self._params, self._cond,
                 detrain_condensate=self._detrain_condensate,
                 lf=self._lf,
                 t_min=self._t_min,
                 t_max=self._t_max,
+                tracers=jnp.stack(tracers, axis=1) if tracers else None,
             )
         else:
             params = self._per_column_params(ncol)
@@ -390,9 +422,9 @@ class EmanuelConvectionPython(ImplicitTendencyComponent):
             # field as an (ncol,) array; it holds one value, passed as a scalar.
             qs = compute_qs(t, p, self._cond, float(np.ravel(self._params.RD)[0]))
             cbmf = state.get("cloud_base_mass_flux", np.zeros(ncol)).copy()
-            ntra = 0
-            tra = np.zeros((nlev, 1))
-            tra_vector = np.broadcast_to(tra[:, :, np.newaxis], (nlev, 1, ncol))
+            tra_vector = np.empty((nlev, ntra, ncol))
+            for i, tracer in enumerate(tracers):
+                tra_vector[:, i] = tracer
             results = _numpy_vectorized_convect(
                 t,
                 q,
@@ -414,6 +446,8 @@ class EmanuelConvectionPython(ImplicitTendencyComponent):
                 self._t_min,
                 self._t_max,
             )
+        if tracers:
+            ftra, results = results[-1], results[:-1]
         if self._detrain_condensate:
             ft, fq, fu, fv, precip, wd, tprime, qprime, cbmf_new, outcape, iflag, fql, fqi = results
         else:
@@ -437,6 +471,10 @@ class EmanuelConvectionPython(ImplicitTendencyComponent):
         if self._detrain_condensate:
             tendencies["cloud_liquid_water_mixing_ratio"] = fql
             tendencies["cloud_ice_mixing_ratio"] = fqi
+        for i, name in enumerate(self._tracers):
+            transport = ftra[:, i].T if transposed else ftra[:, i]
+            # Detrained cloud water and ice add to the transport of what was there.
+            tendencies[name] = tendencies[name] + transport if name in tendencies else transport
         diagnostics = {
             "convective_state": iflag,
             "convective_precipitation_rate": precip,
@@ -532,7 +570,7 @@ def _convect_functional_np(
     FV = np.zeros(ND)
     FQL = np.zeros(ND)
     FQI = np.zeros(ND)
-    FTRA = np.zeros((ND, max(1, NTRA)))
+    FTRA = np.zeros((ND, NTRA))
     CPVMCL = cond.CL - cond.CPV
     EPS = params.RD / cond.RV
     EPSI = 1.0 / EPS
@@ -593,13 +631,13 @@ def _convect_functional_np(
             AHMAX = HM[i]
     if _parcel_too_cold(T[NK], cond) or Q[NK] <= 0.0 or IHMIN == (NL - 1):
         CBMF = 0.0
-        return FT, FQ, FU, FV, PRECIP, WD, TPRIME, QPRIME, CBMF, OUTCAPE, IFLAG, FQL, FQI
+        return FT, FQ, FU, FV, PRECIP, WD, TPRIME, QPRIME, CBMF, OUTCAPE, IFLAG, FQL, FQI, FTRA
     RH = Q[NK] / QS[NK]
     PLCL = _lcl_pressure(P[NK], RH, T[NK], cond)
     if PLCL < 200.0 or PLCL >= 2000.0:
         IFLAG = 2
         CBMF = 0.0
-        return FT, FQ, FU, FV, PRECIP, WD, TPRIME, QPRIME, CBMF, OUTCAPE, IFLAG, FQL, FQI
+        return FT, FQ, FU, FV, PRECIP, WD, TPRIME, QPRIME, CBMF, OUTCAPE, IFLAG, FQL, FQI, FTRA
     ICB = NL - 1
     for i in range(NK + 1, NL + 1):
         if P[i] < PLCL:
@@ -607,7 +645,7 @@ def _convect_functional_np(
     if ICB >= (NL - 1):
         IFLAG = 3
         CBMF = 0.0
-        return FT, FQ, FU, FV, PRECIP, WD, TPRIME, QPRIME, CBMF, OUTCAPE, IFLAG, FQL, FQI
+        return FT, FQ, FU, FV, PRECIP, WD, TPRIME, QPRIME, CBMF, OUTCAPE, IFLAG, FQL, FQI, FTRA
     TVP = np.zeros(ND)
     TP = np.zeros(ND)
     CLW = np.zeros(ND)
@@ -617,7 +655,7 @@ def _convect_functional_np(
     for i in range(NK, ICB + 1):
         TVP[i] -= TP[i] * Q[NK]
     if CBMF == 0.0 and TVP[ICB] <= (TV[ICB] - params.DTMAX):
-        return FT, FQ, FU, FV, PRECIP, WD, TPRIME, QPRIME, CBMF, OUTCAPE, IFLAG, FQL, FQI
+        return FT, FQ, FU, FV, PRECIP, WD, TPRIME, QPRIME, CBMF, OUTCAPE, IFLAG, FQL, FQI, FTRA
     if IFLAG != 4:
         IFLAG = 1
     TVP, TP, CLW = _tlift_functional_np(
@@ -719,7 +757,7 @@ def _convect_functional_np(
     CBMF = (1.0 - DAMPS) * CBMF + 0.1 * params.ALPHA * DTMA
     CBMF = max(CBMF, 0.0)
     if CBMF == 0.0 and CBMFOLD == 0.0:
-        return FT, FQ, FU, FV, PRECIP, WD, TPRIME, QPRIME, CBMF, OUTCAPE, IFLAG, FQL, FQI
+        return FT, FQ, FU, FV, PRECIP, WD, TPRIME, QPRIME, CBMF, OUTCAPE, IFLAG, FQL, FQI, FTRA
     M[ICB] = 0.0
     DBOSUM = 0.0
     for i in range(ICB + 1, INB + 1):
@@ -877,7 +915,7 @@ def _convect_functional_np(
                     UP[i] = UP[i + 1] * RAT + U[i] * (1.0 - RAT)
                     VP[i] = VP[i + 1] * RAT + V[i] * (1.0 - RAT)
                     for k in range(NTRA):
-                        TRAP[i, k] = TRAP[i + 1, k] * RAT + TRAP[i, k] * (1.0 - RAT)
+                        TRAP[i, k] = TRAP[i + 1, k] * RAT + TRA[i, k] * (1.0 - RAT)
                 elif MP[i + 1] > 0.0:
                     QP[i] = (
                         GZ[i + 1]
@@ -1119,7 +1157,7 @@ def _convect_functional_np(
         TRAAV /= DENOM2
         for i in range(INB + 1):
             FTRA[i, k] -= TRAAV
-    return FT, FQ, FU, FV, PRECIP, WD, TPRIME, QPRIME, CBMF, OUTCAPE, IFLAG, FQL, FQI
+    return FT, FQ, FU, FV, PRECIP, WD, TPRIME, QPRIME, CBMF, OUTCAPE, IFLAG, FQL, FQI, FTRA
 
 
 @njit
@@ -1144,6 +1182,7 @@ def _convect_columns(
     fv = np.zeros(v.shape)
     fql = np.zeros(q.shape)
     fqi = np.zeros(q.shape)
+    ftra = np.zeros((nlev, NTRA, ncol))
     precip = np.zeros(ncol)
     wd = np.zeros(ncol)
     tprime = np.zeros(ncol)
@@ -1187,8 +1226,9 @@ def _convect_columns(
             iflag[i],
             fql[:, i],
             fqi[:, i],
+            ftra[:, :, i],
         ) = res
-    return ft, fq, fu, fv, precip, wd, tprime, qprime, cbmf_new, outcape, iflag, fql, fqi
+    return ft, fq, fu, fv, precip, wd, tprime, qprime, cbmf_new, outcape, iflag, fql, fqi, ftra
 
 
 if HAS_NUMBA:
@@ -1207,7 +1247,9 @@ def _numpy_vectorized_convect(
 ):
     """Emanuel convection on every column; ``params`` holds per-column
     arrays (see :func:`per_column`). Uses the parallel variant at or above
-    PARALLEL_MIN_COLUMNS columns."""
+    PARALLEL_MIN_COLUMNS columns. Returns the tendencies and diagnostics, then
+    the detrained water and ice if ``detrain_condensate``, then the tracer
+    tendencies, ``(nlev, NTRA, ncol)``, if there are tracers."""
     if t.shape[1] >= PARALLEL_MIN_COLUMNS:
         kernel = _convect_parallel
     else:
@@ -1216,9 +1258,9 @@ def _numpy_vectorized_convect(
         t, q, qs, u, v, p, ph, ND, NL, NTRA, DELT, cbmf, tra,
         params, cond, bool(detrain_condensate), float(lf), float(t_min), float(t_max),
     )
-    if detrain_condensate or res is None:
+    if res is None:
         return res
-    return res[:11]
+    return res[:13 if detrain_condensate else 11] + (res[13:] if NTRA else ())
 
 
 # Back-compat alias: V3 was promoted to the canonical EmanuelConvectionPython.
