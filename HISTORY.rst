@@ -5,6 +5,10 @@ History
 Unreleased
 ----------
 
+* **Added** — ``examples/simcloud_test/amip_runs.py --radiation cork``: the physics of the JAX
+  AMIP (``examples/amip/run.py``), built by the same function (``examples/amip/physics.py``), with
+  the Fortran dynamics, to compare the two like for like. RRTMG stays the default, and its
+  results do not change.
 * **Changed** — ``earth_lw`` (the default longwave table) and ``earth_low_res_lw`` have a band
   edge at 1210 cm^-1 in place of 1250, and g-points placed band by band. Doubled CH4 now adds
   0.25 to 0.64 W m^-2 at the ground of three columns, within 0.07 of line-by-line; it added up to

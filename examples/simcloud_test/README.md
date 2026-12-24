@@ -5,7 +5,7 @@ Scripts used to test SimCloud in full GCM runs with the GFS dynamical core
 
 | Script | What it does |
 |---|---|
-| `amip_runs.py` | AMIP-style runs: real land, observed SST (climt's `DataOcean`) or a coupled slab/Codron ocean (`--ocean`, from a `--start-from` file), with sea, land and land ice behind one `CoupledSurface`, RRTMG with SimCloud, Sundqvist or Grundner clouds (`--clouds`), or grey radiation (`--radiation grey`). Writes snapshots, daily and monthly means, and restartable checkpoints. |
+| `amip_runs.py` | AMIP-style runs: real land, observed SST (climt's `DataOcean`) or a coupled slab/Codron ocean (`--ocean`, from a `--start-from` file), with sea, land and land ice behind one `CoupledSurface`, RRTMG with SimCloud, Sundqvist or Grundner clouds (`--clouds`), the JAX AMIP's physics with CORK radiation (`--radiation cork`), or grey radiation (`--radiation grey`). Writes snapshots, daily and monthly means, and restartable checkpoints. |
 | `diagnose_crash.py` | After a run of `amip_runs.py` has stopped with a `crash_dump.nc`, re-runs the steps before the crash from the run's `latest_state.nc` and prints, for one column, what each physics component and the dynamics did to temperature and humidity at every step. |
 | `rest_test.py` | Atmosphere at rest over real, smoothed or flat topography with the dynamical core only (after DCMIP 2012 test 2-0): measures how much spurious wind the dycore makes over mountains. |
 | `run_aquaplanet.py` | Aquaplanet with a slab ocean, RRTMG and SimCloud, daily-mean insolation. Writes to `aquaplanet_run_output/` next to the script. |
@@ -61,6 +61,33 @@ with `DiagnosticAsTendency`:
 
 Every condensation scheme reports `stratiform_precipitation_rate`, which
 refills `BucketHydrology`'s bucket.
+
+### The JAX AMIP's physics (`--radiation cork`)
+
+For a like-for-like comparison with the JAX AMIP (`examples/amip/run.py`):
+
+```bash
+python amip_runs.py --radiation cork --days 425 --out-dir <folder>
+```
+
+The physics comes from the function the JAX driver calls (`examples/amip/physics.py`), so
+more than the radiation differs from an RRTMG run:
+
+| | `--radiation rrtmg` | `--radiation cork`, as the JAX AMIP |
+|---|---|---|
+| radiation, cloud optics | RRTMG with McICA | CORK, `CorkCloudOptics` |
+| insolation | `Instellation`; RRTMG finds the Earth-Sun distance from the date | `KeplerInstellation`, which gives CORK the distance |
+| convection | `EmanuelConvection` (Fortran) | `EmanuelConvectionPython` |
+| clouds the radiation sees | those of the step before (10 minutes) | those of its own state |
+| `SimCloud`'s `qcl_val` | `SIMCLOUD_QCL_VAL` | `CORK_QCL_VAL` (0.070 g/kg) in `examples/amip/settings.py` |
+| rotation rate (s⁻¹) | 7.292e-5 | 7.292115e-5 (climt's Earth profile) |
+| default grid, topography | 128x64, `real` | 95x48, `spectral` |
+
+So don't read the difference between an RRTMG and a CORK run as the effect of the radiation
+alone. Options the JAX driver lacks (`--clouds`, `--condensation bolton`, `--linear-*`,
+`--convection-min-layer`, `--save-radiation-states`) are refused. CORK reports no clear-sky
+fluxes, so `daily_means.nc` has no `toa_sw_up_clear` and `toa_lw_up_clear`. A CORK run can
+`--start-from` a state saved by an RRTMG run.
 
 ### Cloud schemes in `amip_runs.py` (`--clouds`)
 

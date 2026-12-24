@@ -1,6 +1,6 @@
 """Short cloudy JAX AMIP runs with different CORK tables, and their comparison.
 
-``driver``: the tables ``examples/amip/run.py`` names (earth_low_res_sw, earth_low_res_lw and
+``driver``: the tables ``examples/amip/physics.py`` names (earth_low_res_sw, earth_low_res_lw and
 the default cloud optics). ``defaults``: the components' defaults, so earth_lw in place of
 earth_low_res_lw, with O3, CH4 and N2O in the longwave too. ``accurate``: earth_sw and earth_lw.
 ``before``: the driver's tables as they were until 24 Dec 2026, with water alone in the
@@ -27,9 +27,9 @@ TABLES = {"driver": {}, "defaults": dict(lw="earth_lw"), "accurate": dict(sw="ea
 
 
 def run(name, days, resume=False):
-    from examples.amip import run as amip
-    amip.SW_TABLE = TABLES[name].get("sw", amip.SW_TABLE)
-    amip.LW_TABLE = TABLES[name].get("lw", amip.LW_TABLE)
+    from examples.amip import physics, run as amip
+    physics.SW_TABLE = TABLES[name].get("sw", physics.SW_TABLE)
+    physics.LW_TABLE = TABLES[name].get("lw", physics.LW_TABLE)
     amip.run(days / 365, out=str(OUT / name), resume=resume)
 
 
