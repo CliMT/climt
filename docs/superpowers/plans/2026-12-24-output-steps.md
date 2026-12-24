@@ -32,4 +32,4 @@
 - [x] 2. `plan.py`, `monitor.py`, `_jax.py`, `column_model.py`; the plan, JAX and restart tests moved over.
 - [x] 3. Examples, scripts and their tests; comparison with `develop`.
 - [x] 4. `output.qmd` rewritten, `output_recipes.qmd` with code that has been run, HISTORY.
-- [ ] 5. Full suite.
+- [x] 5. Full suite.
