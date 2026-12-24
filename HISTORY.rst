@@ -5,6 +5,12 @@ History
 Unreleased
 ----------
 
+* **Fixed** — ``atmosphere_convective_available_potential_energy`` from ``EmanuelConvection``
+  and ``EmanuelConvectionPython`` (NumPy and JAX) is now CAPE: the positive area of the
+  scheme's parcel from cloud base up, in J kg^-1. It was a sum in K that sets the cloud top,
+  included the layer above it, and was never positive in an AMIP state (mean -0.4; now 108,
+  with a maximum of 3912 J kg^-1). The scheme does not use the diagnostic, so nothing else
+  changes. The Fortran part needs ``climt-fortran`` built from this version.
 * **Added** — ``earth_sw``, an Earth shortwave table with H2O, CO2, O3, O2 and CH4 at their
   runtime amounts, 7 bands x 6 g-points from 2000 to 57000 cm^-1:
   ``CorkShortwaveRadiation(optics="correlated_k", table="earth_sw")`` with
