@@ -222,17 +222,23 @@ def test_map_correlation(fitting):
     assert np.isnan(fitting.map_correlation(a, np.full((3, 4), 0.5), latitude, everywhere))
 
 
-def test_screen_reads_snapshots(tuning, fitting, tmp_path):
+@pytest.mark.parametrize("carried", [False, True], ids=["simcloud", "sundqvist"])
+def test_screen_reads_snapshots(tuning, fitting, tmp_path, carried):
     """The supersaturated share is judged with SimCloud's own saturation: of two tropical
-    columns at 300 hPa, one at 1.2 and one at 0.8 of it, half the area counts."""
+    columns at 300 hPa, one at 1.2 and one at 0.8 of it, half the area counts. The condensate
+    is the grid mean: in-cloud path times cover (SimCloud), or the condensate the run carries."""
     import netCDF4
     p = np.broadcast_to(np.array([900e2, 500e2, 300e2])[:, None, None], (3, 1, 2))
     temperature = np.broadcast_to(np.array([290.0, 265.0, 230.0])[:, None, None], (3, 1, 2))
     q = np.array([1.2, 0.8]) * fitting.screen.huang_q_sat(temperature, p, tuning.amip_runs.SimCloud().params)
     fields = {"air_pressure": p, "air_temperature": temperature, "specific_humidity": q,
               "cloud_area_fraction_in_atmosphere_layer": np.full((3, 1, 2), 0.3),
-              "mass_content_of_cloud_liquid_water_in_atmosphere_layer": np.zeros((3, 1, 2)),
+              "mass_content_of_cloud_liquid_water_in_atmosphere_layer": np.full((3, 1, 2), 1e-3),
               "mass_content_of_cloud_ice_in_atmosphere_layer": np.zeros((3, 1, 2))}
+    if carried:
+        fields["cloud_liquid_water_mixing_ratio"] = np.full((3, 1, 2), 1e-4)
+        fields["cloud_ice_mixing_ratio"] = np.full((3, 1, 2), 5e-5)
+    hybrid_a, hybrid_b, surface_pressure = np.array([0.0, 0.0, 0.0, 100.0]), np.array([1.0, 0.7, 0.4, 0.0]), 1e5
     path = tmp_path / "snapshots.nc"
     with netCDF4.Dataset(path, "w") as nc:
         for name, size in (("time", 2), ("level", 3), ("lat", 1), ("lon", 2)):
@@ -240,8 +246,12 @@ def test_screen_reads_snapshots(tuning, fitting, tmp_path):
         nc.createVariable("time", "f8", ("time",))[:] = [24.0, 48.0]
         for name, field in fields.items():
             nc.createVariable(name, "f8", ("time", "level", "lat", "lon"))[:] = np.stack([field, field])
-    bands, share, n = fitting.screen.snapshot_diagnostics(str(path), 0, 5, np.zeros((1, 2)), 1.0)
+        nc.createVariable("surface_air_pressure", "f8", ("time", "lat", "lon"))[:] = surface_pressure
+    bands, share, condensate, n = fitting.screen.snapshot_diagnostics(
+        str(path), 0, 5, np.zeros((1, 2)), 1.0, hybrid_a, hybrid_b)
     assert n == 2 and share == pytest.approx(0.5)
+    air_mass = (surface_pressure - 100.0) / tuning.amip_runs.GRAVITY
+    assert condensate == pytest.approx(1.5e-4 * air_mass if carried else 3 * 1e-3 * 0.3)
     for amount in bands.values():
         np.testing.assert_allclose(amount, 0.3, rtol=1e-7)
 
