@@ -49,8 +49,9 @@ from climt.io import (  # noqa: E402
     Derived,
     Every,
     GlobalMean,
+    Mean,
+    Output,
     OutputPlan,
-    TimeMean,
     ZonalMean,
     latest_checkpoint,
     open_run,
@@ -231,18 +232,22 @@ def make_plan(run_dir, checkpoint_every: int) -> OutputPlan:
     latitude of each row. ``checkpoint_every`` is in days; 0 writes no
     checkpoint, so the run cannot be continued.
     """
-    daily = Every(days=1)
-    analyses = [
-        TimeMean(
+    daily_mean = Mean(Every(days=1))
+    outputs = [
+        Output(
+            GLOBAL_MEANS,
             PROFILE_FIELDS + ("air_pressure",) + SCALAR_FIELDS + (TOA_NET_FLUX,),
-            emit=daily,
-            reduce=GlobalMean(),
+            [GlobalMean(), daily_mean],
         ),
-        TimeMean(PROFILE_FIELDS + ("air_pressure", "latitude"), emit=daily, reduce=ZonalMean()),
+        Output(
+            ZONAL_MEANS,
+            PROFILE_FIELDS + ("air_pressure", "latitude"),
+            [ZonalMean(), daily_mean],
+        ),
     ]
     if checkpoint_every:
-        analyses.append(Checkpoint(Every(days=checkpoint_every)))
-    return OutputPlan(run_dir, analyses, resume="latest")
+        outputs.append(Checkpoint(Every(days=checkpoint_every)))
+    return OutputPlan(run_dir, outputs, resume="latest")
 
 
 def _save_loop_state(run_dir: Path, state: dict) -> None:

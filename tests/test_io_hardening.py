@@ -16,9 +16,10 @@ pytest.importorskip("xarray")
 
 from climt._core.compile import ArraySpec  # noqa: E402
 from climt.io import (  # noqa: E402
-    Checkpoint, Derived, Every, OutputPlan, RunStore, Snapshot, TimeMean)
-from climt.io.fields import PressureLevels, ZonalMean  # noqa: E402
+    Checkpoint, Derived, Every, Mean, Output, OutputPlan, PressureLevels, RunStore, Sample,
+    Transform, ZonalMean)
 from climt.io.host import HostWorker  # noqa: E402
+from climt.io.output import BoundOutput  # noqa: E402
 from climt.io.schedule import emit_times  # noqa: E402
 
 START = datetime(2000, 1, 1)
@@ -45,19 +46,13 @@ def test_derived_dim_that_no_input_has():
         d.spec({"x": X})
 
 
-def test_values_before_init_says_init_must_run():
-    a = Snapshot(["x"], emit=Every(hours=1), reduce=ZonalMean())
-    with pytest.raises(RuntimeError, match="init"):
-        a.emit({}, {"x": np.zeros((3, 4))}, np)
+def test_mean_over_a_missing_dim_names_output_step_and_field():
+    o = Output("bad", ["x"], [ZonalMean(), Mean(Every(hours=1))])
+    with pytest.raises(ValueError, match="bad.*'x'.*ZonalMean.*lon"):
+        BoundOutput(o, {"x": ArraySpec("K", ("lat",), (3,))})
 
 
-def test_reduction_over_a_missing_dim_names_transform_and_field():
-    a = TimeMean(["x"], emit=Every(hours=1), reduce=ZonalMean())
-    with pytest.raises(ValueError, match="ZonalMean.*'x'|'x'.*ZonalMean"):
-        a.init({"x": ArraySpec("K", ("lat",), (3,))}, np)
-
-
-def test_submit_to_an_unknown_analysis():
+def test_submit_to_an_unknown_output():
     w = HostWorker(None, {}, {}, maxsize=1)
     with pytest.raises(KeyError, match="nope"):
         w.submit("nope", "samples", [])
@@ -65,12 +60,22 @@ def test_submit_to_an_unknown_analysis():
 
 
 # -- hardening -------------------------------------------------------------------
-def test_analysis_reused_with_other_specs_is_refused():
-    a = TimeMean(["x"], emit=Every(hours=1))
-    a.init({"x": X}, np)
-    a.init({"x": X, "other": X}, np)  # same specs for what it reads: fine
-    with pytest.raises(ValueError, match="already bound"):
-        a.init({"x": ArraySpec("K", ("lat", "lon"), (3, 5))}, np)
+def test_one_output_in_two_plans():
+    """What an output learns from a model stays with the plan: here pressure
+    decreases along the column in one model and increases in the other."""
+    spec = ArraySpec("K", ("mid_levels",), (4,))
+    out = Output("t", ["x"], [PressureLevels([50000.0]), Sample(Every(hours=1))])
+    p = np.array([1e5, 7e4, 4e4, 1e4])
+    plans = []
+    for pressure in (p, p[::-1]):
+        plan = OutputPlan(None, [out])
+        fields = {"x": np.log(pressure), "air_pressure": pressure}
+        plan.bind({"x": spec, "air_pressure": ArraySpec("Pa", spec.dims, spec.shape)},
+                  START, DT, 0, np, fields=fields)
+        plans.append((plan, fields))
+    for plan, fields in plans:
+        emitted, _ = plan.device_emit(plan.carries, fields, ("t",), np)
+        np.testing.assert_allclose(emitted["t"]["x"], [np.log(50000.0)], rtol=1e-13)
 
 
 def test_pressure_levels_refuse_other_dim_order():
@@ -80,24 +85,19 @@ def test_pressure_levels_refuse_other_dim_order():
     levels = PressureLevels([50000.0])
     levels.bind(p, axis=0)
     with pytest.raises(ValueError, match="order"):
-        levels.apply(p, spec, {"air_pressure": p.transpose(0, 2, 1)},
-                     {"air_pressure": pspec}, np)
+        levels.transform(p, spec, {"air_pressure": p.transpose(0, 2, 1)},
+                         {"air_pressure": pspec}, np)
 
 
 def test_pressure_levels_need_the_air_pressure_spec():
     p = np.linspace(1e5, 1e4, 5)
     spec = ArraySpec("K", ("mid_levels",), (5,))
     with pytest.raises(KeyError, match="PressureLevels.*air_pressure"):
-        PressureLevels([50000.0]).apply(p, spec, {"air_pressure": p}, {}, np)
-
-
-def test_pressure_level_label_keeps_fractional_hpa():
-    assert PressureLevels([85000.0, 30000.0]).label == "plev850_300"
-    assert PressureLevels([85040.0, 30000.0]).label == "plev850p4_300"
+        PressureLevels([50000.0]).transform(p, spec, {"air_pressure": p}, {}, np)
 
 
 def test_second_bind_with_other_specs_is_refused():
-    plan = _bound_plan(None, [TimeMean(["x"], emit=Every(hours=1))])
+    plan = _bound_plan(None, [Output("time_mean_1h", ["x"], [Mean(Every(hours=1))])])
     with pytest.raises(ValueError, match="'x'"):
         plan.bind({"x": ArraySpec("degC", X.dims, X.shape)}, START, DT, 0, np)
 
@@ -124,7 +124,7 @@ def test_commit_and_checkpoint_fsync_file_and_directory(tmp_path, monkeypatch):
     store.commit()
     assert len(synced) >= 2          # run.json.tmp, then the directory
     synced.clear()
-    plan = _bound_plan(tmp_path / "p", [TimeMean(["x"], emit=Every(hours=1)),
+    plan = _bound_plan(tmp_path / "p", [Output("time_mean_1h", ["x"], [Mean(Every(hours=1))]),
                                         Checkpoint(Every(hours=1))])
     synced.clear()
     plan._write_checkpoint(None)
@@ -134,7 +134,7 @@ def test_commit_and_checkpoint_fsync_file_and_directory(tmp_path, monkeypatch):
 def test_signal_between_last_check_and_restore_is_redelivered(monkeypatch):
     if threading.current_thread() is not threading.main_thread():
         pytest.skip("signals need the main thread")
-    plan = _bound_plan(None, [TimeMean(["x"], emit=Every(hours=1))])
+    plan = _bound_plan(None, [Output("time_mean_1h", ["x"], [Mean(Every(hours=1))])])
     real = OutputPlan._restore_handlers
 
     def late(installed):
@@ -154,51 +154,44 @@ class _Model:
 
 
 def test_resume_refuses_a_checkpoint_with_another_carry_layout(tmp_path):
-    analyses = [TimeMean(["x"], emit=Every(hours=1)), Checkpoint(Every(hours=1))]
+    analyses = [Output("time_mean_1h", ["x"], [Mean(Every(hours=1))]), Checkpoint(Every(hours=1))]
     plan = _bound_plan(tmp_path, analyses)
     ckpt = plan._write_checkpoint(None) / "checkpoint.pkl"
     payload = pickle.loads(ckpt.read_bytes())
-    del payload["device"]["time_mean_1h"]["sum:x"]  # an older carry layout
+    del payload["device"]["time_mean_1h/0"]["own"]["sum:x"]  # an older carry layout
     ckpt.write_bytes(pickle.dumps(payload))
-    resumed = OutputPlan(tmp_path, [TimeMean(["x"], emit=Every(hours=1)),
+    resumed = OutputPlan(tmp_path, [Output("time_mean_1h", ["x"], [Mean(Every(hours=1))]),
                                     Checkpoint(Every(hours=1))], resume="latest")
     with pytest.raises(ValueError, match="carry layout"):
         resumed.bind({"x": X}, START, DT, 0, np)
 
 
-def test_custom_reduce_with_five_argument_apply():
-    class Halve:
-        label = "halve"
-        requires = ()
+def test_a_transform_that_changes_the_shape_must_say_so():
+    class FirstLongitude(Transform):
+        def apply(self, field, xp):
+            return field[..., 0]
 
-        def spec(self, spec, specs=None):
-            return spec
-
-        def apply(self, array, spec, fields, specs, xp):
-            return array / 2, spec
-
-    a = Snapshot(["x"], emit=Every(hours=1), reduce=Halve())
-    a.init({"x": X}, np)
-    out, _ = a.emit({}, {"x": np.full((3, 4), 4.0)}, np)
-    np.testing.assert_array_equal(out["x"], 2.0)
+    bound = BoundOutput(Output("o", ["x"], [FirstLongitude(), Sample(Every(hours=1))]), {"x": X})
+    with pytest.raises(ValueError, match=r"FirstLongitude.*\(3,\).*spec\(\)"):
+        bound.emit({}, {"x": np.zeros((3, 4))}, np)
 
 
 def test_stale_parquet_parts_without_run_json_are_refused(tmp_path):
     (tmp_path / "tracks").mkdir()
     pd.DataFrame({"v": [1]}).to_parquet(tmp_path / "tracks" / "part-0000.parquet")
     with pytest.raises(ValueError, match="run.json"):
-        _bound_plan(tmp_path, [TimeMean(["x"], emit=Every(hours=1))])
+        _bound_plan(tmp_path, [Output("time_mean_1h", ["x"], [Mean(Every(hours=1))])])
 
 
 def test_zarr_without_run_json_is_refused(tmp_path):
     (tmp_path / "output.zarr").mkdir()
     with pytest.raises(ValueError, match="output.zarr but no run.json"):
-        _bound_plan(tmp_path, [TimeMean(["x"], emit=Every(hours=1))])
+        _bound_plan(tmp_path, [Output("time_mean_1h", ["x"], [Mean(Every(hours=1))])])
 
 
 def test_close_is_quiet_when_nothing_is_pending():
     model = _Model()
-    plan = _bound_plan(None, [TimeMean(["x"], emit=Every(hours=1))], model=model)
+    plan = _bound_plan(None, [Output("time_mean_1h", ["x"], [Mean(Every(hours=1))])], model=model)
     model.time = START + 5 * DT   # advanced elsewhere (run_function, a list run)
     with warnings.catch_warnings():
         warnings.simplefilter("error")
@@ -206,7 +199,7 @@ def test_close_is_quiet_when_nothing_is_pending():
 
 
 def test_monitor_attaches_through_the_public_hook():
-    plan = OutputPlan(None, [TimeMean(["x"], emit=Every(hours=1))])
+    plan = OutputPlan(None, [Output("time_mean_1h", ["x"], [Mean(Every(hours=1))])])
     monitor = plan.monitor(DT)
     assert plan.attached_monitor is monitor
     assert plan.steps_since_cut == 0
@@ -215,7 +208,7 @@ def test_monitor_attaches_through_the_public_hook():
 def test_signal_does_not_mask_an_error_in_the_body():
     if threading.current_thread() is not threading.main_thread():
         pytest.skip("signals need the main thread")
-    plan = _bound_plan(None, [TimeMean(["x"], emit=Every(hours=1))])
+    plan = _bound_plan(None, [Output("time_mean_1h", ["x"], [Mean(Every(hours=1))])])
     previous = signal.getsignal(signal.SIGINT)
     with pytest.raises(RuntimeError, match="blow-up"):
         with plan.running(None):

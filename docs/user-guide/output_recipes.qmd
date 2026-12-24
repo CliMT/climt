@@ -1,0 +1,261 @@
+---
+title: "Output recipes"
+---
+
+Each recipe is one `Output`: a name, the fields, and the steps between the model
+and the store. Copy the ones you need into one plan.
+[Output plans](output.qmd) explains the rules behind them.
+
+| I want | Steps |
+|---|---|
+| snapshots every 6 hours | `[Sample(Every(hours=6))]` |
+| daily means | `[Mean(Every(days=1))]` |
+| daily means on pressure levels | `[PressureLevels(p), Mean(Every(days=1))]` |
+| a monthly zonal mean | `[ZonalMean(), Mean(Monthly())]` |
+| a daily global mean | `[GlobalMean(), Mean(Every(days=1))]` |
+| the mean daily maximum of each month | `[Max(Every(days=1)), Mean(Monthly())]` |
+| the hottest day of each month | `[Mean(Every(days=1)), Max(Monthly())]` |
+| the heaviest 3-hour rain of each month | `[Mean(Every(hours=3)), Max(Monthly())]` |
+| a tracker on 3-hourly means at 300 hPa | `[PressureLevels([30000]), Mean(Every(hours=3)), MyTracker(Monthly())]` |
+
+All the recipes use these imports, and a `model` made by `build_column_model` or
+`build_gcm`:
+
+```python
+from datetime import datetime, timedelta
+from climt.io import (Checkpoint, Derived, Every, GlobalMean, HostStep, Max, Mean, Min,
+                      Monthly, Output, OutputPlan, PressureLevels, Sample, Transform,
+                      ZonalMean, ArraySpec, open_run)
+```
+
+## Daily means on pressure levels
+
+```python
+levels = PressureLevels([100000, 92500, 85000, 70000, 50000,
+                         30000, 25000, 20000, 10000, 5000])      # Pa
+
+daily = Output("daily", ["air_temperature", "eastward_wind", "northward_wind",
+                         "specific_humidity"],
+               [levels, Mean(Every(days=1))])
+```
+
+The result has the dimensions `time, plev, lat, lon`. Where a level is below the
+lowest model level, that step is left out of the mean. `n_valid_air_temperature`
+(one for each field) says how many steps went into each value, so you can mask
+points that were above ground for only part of the day.
+
+## A climate run
+
+One plan holds everything the run writes. Each output has its own fields and its
+own timing, and `Checkpoint` with `resume="latest"` lets you repeat the same script
+to continue the run.
+
+```python
+winds = ["eastward_wind", "northward_wind"]
+
+def climate_plan(path):
+    return OutputPlan(path, [
+        Output("monthly", ["surface_temperature", "convective_precipitation_rate"],
+               [Mean(Monthly())]),
+        Output("monthly_plev", winds + ["air_temperature"], [levels, Mean(Monthly())]),
+        Output("zonal", winds + ["air_temperature", "air_pressure", "latitude"],
+               [ZonalMean(), Mean(Monthly())]),
+        Output("global", ["surface_temperature"], [GlobalMean(), Mean(Every(days=1))]),
+        Output("snapshots", ["surface_air_pressure"], [Sample(Every(hours=6))]),
+        Checkpoint(Every(days=30)),
+    ], resume="latest")
+```
+
+```python
+plan = climate_plan("runs/control")
+model.run_until(datetime(2010, 1, 1), outputs=plan)
+plan.close()
+```
+
+## Extremes
+
+The order of the two time steps says which extreme you mean.
+
+```python
+extremes = [
+    # mean over the month of each day's highest and lowest temperature
+    Output("mean_daily_max", ["surface_temperature"], [Max(Every(days=1)), Mean(Monthly())]),
+    Output("mean_daily_min", ["surface_temperature"], [Min(Every(days=1)), Mean(Monthly())]),
+    # the hottest day: the highest daily mean of the month
+    Output("hottest_day", ["surface_temperature"], [Mean(Every(days=1)), Max(Monthly())]),
+    # the heaviest rain over any 3 hours that start at 00:00, 03:00, ...
+    Output("rx3hour", ["convective_precipitation_rate"],
+           [Mean(Every(hours=3)), Max(Monthly())]),
+]
+```
+
+## A quantity the model does not hold
+
+A `Derived` field is computed from model fields at every step, before the output's
+own steps. Its function takes `xp` (numpy or `jax.numpy`), so it runs on both backends.
+
+```python
+def wind_speed(xp, eastward_wind, northward_wind):
+    return xp.hypot(eastward_wind, northward_wind)
+
+speed = Derived("wind_speed", "m s^-1", ("mid_levels", "lat", "lon"), winds, wind_speed)
+
+jet = Output("jet", [speed], [PressureLevels([20000]), Mean(Every(days=1)), Max(Monthly())])
+```
+
+## Eddy fluxes
+
+The transient eddy heat flux is the mean of *vT* minus the product of the means.
+Write the three means together and subtract afterwards:
+
+```python
+def v_times_t(xp, northward_wind, air_temperature):
+    return northward_wind * air_temperature
+
+vt = Derived("product_of_northward_wind_and_air_temperature", "K m s^-1",
+             ("mid_levels", "lat", "lon"),
+             ["northward_wind", "air_temperature"], v_times_t)
+
+fluxes = Output("fluxes", ["northward_wind", "air_temperature", vt],
+                [PressureLevels([85000]), Mean(Monthly())])
+```
+
+```python
+f = open_run("runs/eddies")["fluxes"]
+eddy_heat_flux = (f["product_of_northward_wind_and_air_temperature"]
+                  - f["northward_wind"] * f["air_temperature"])      # K m s^-1
+```
+
+`eddy_heat_flux.mean("lon")` is its zonal mean.
+
+## Every step at one place
+
+A station record needs one column of the grid, not all of it. This step of your own
+keeps one grid point:
+
+```python
+class Station(Transform):
+    """The column at grid indices (j, i)."""
+
+    def __init__(self, j, i):
+        self.j, self.i = j, i
+
+    def spec(self, spec):                   # lat and lon, the last two axes, go
+        return ArraySpec(spec.units, spec.dims[:-2], spec.shape[:-2])
+
+    def apply(self, field, xp):
+        return field[..., self.j, self.i]
+
+station = Output("station", ["air_temperature", "air_pressure", "surface_temperature"],
+                 [Station(0, 0), Sample(Every(minutes=30))])
+```
+
+Use the model's time step as the period to keep every step.
+
+## Tracking wave packets
+
+A tracker is Python code that runs on the host, so it is a `HostStep` and comes last.
+It receives what the step before it passes on: here one map of *v* every 3 hours. This
+one uses waper, which finds the features of each map in `update`, and at the end of the
+month links them into tracks in `emit`:
+
+```python
+import xarray as xr
+from waper.interface.api import WaperConfig, _identify_rwps
+from waper.tracking.feature_tracks import (extract_features, feature_tracks_to_dataframe,
+                                           track_features)
+
+
+class RWPTracker(HostStep):
+    """Crest and trough tracks of v on one pressure level; one table each period."""
+
+    def __init__(self, period, config, amplitude_threshold=10.0):
+        super().__init__(period)
+        self.config = config
+        self.amplitude_threshold = amplitude_threshold
+
+    def init(self, specs):
+        return {"features": [], "times": []}
+
+    def update(self, carry, fields, time):
+        v = xr.DataArray(fields["northward_wind"][0],       # (plev, lat, lon) -> (lat, lon)
+                         dims=("latitude", "longitude"), name="v", coords={
+                             "latitude": fields["latitude"][:, 0],
+                             "longitude": fields["longitude"][0, :]})
+        found = _identify_rwps(v, self.config)
+        carry["features"].append(extract_features(
+            found, len(carry["times"]), "v", self.config.clip_value, self.amplitude_threshold))
+        carry["times"].append(time)
+        return carry
+
+    def emit(self, carry, time):
+        tracks = track_features(carry["features"], lat_bounds=(20.0, 80.0))
+        table = feature_tracks_to_dataframe(tracks)
+        table["time"] = [carry["times"][i] for i in table["time"]]
+        return table, self.init(None)
+
+
+config = WaperConfig(debug=False, scalar_name="v", latitude_label="latitude",
+                     longitude_label="longitude", time_label="time", clip_value=2,
+                     extrema_threshold=10, max_latitude=80, min_latitude=20,
+                     node_pruning_threshold=20, edge_pruning_threshold=0.02,
+                     max_edge_weight=1)
+
+
+def rwp(hours, hpa):
+    return Output(f"rwp_{hours}h_{hpa}", ["northward_wind", "latitude", "longitude"],
+                  [PressureLevels([hpa * 100]), Mean(Every(hours=hours)),
+                   RWPTracker(Monthly(), config)])
+```
+
+To see how the tracks depend on the averaging and on the level, ask for several:
+
+```python
+trackers = [rwp(hours, hpa) for hours in (3, 6, 24) for hpa in (250, 300)]
+```
+
+Each one is a `pandas.DataFrame`, `open_run(path)["rwp_3h_300"]`. The winds are not
+stored. Tracks that cross the end of a month are split there, because each month is
+linked on its own.
+
+## Reading the output
+
+`open_run` gives a dictionary: an `xarray.Dataset` for each gridded output, a
+`pandas.DataFrame` for each table. It also works while the run is going on.
+
+```python
+run = open_run("runs/control")
+run["global"]["surface_temperature"].plot()
+
+zonal = run["zonal"].isel(time=0)
+```
+
+The `zonal` recipe also averages `air_pressure` and `latitude`, so it can be plotted
+against its own pressure, on a log axis:
+
+```python
+import matplotlib.pyplot as plt
+
+fig, ax = plt.subplots()
+lat = zonal["latitude"].broadcast_like(zonal["eastward_wind"])
+mesh = ax.contourf(lat, zonal["air_pressure"] / 100, zonal["eastward_wind"], 20)
+ax.set_yscale("log")
+ax.invert_yaxis()
+ax.set_xlabel("latitude")
+ax.set_ylabel("pressure (hPa)")
+fig.colorbar(mesh, label="m s$^{-1}$")
+```
+
+## A quick look, without files
+
+With `None` for the path, the output stays in memory, in `plan.results`: a list of
+`(time, (start, end), arrays)` for each name.
+
+```python
+plan = OutputPlan(None, [Output("ts", ["surface_temperature"], [Mean(Every(hours=3))])])
+model.run(48, outputs=plan)
+plan.close()
+
+for time, bounds, arrays in plan.results["ts"]:
+    print(time, arrays["surface_temperature"].mean())
+```

@@ -478,7 +478,7 @@ def _is_plan(outputs):
 def _refuse_output_every(output_every):
     if output_every != 1:
         raise ValueError("output_every does not apply to an OutputPlan; give each "
-                         "analysis its own schedule")
+                         "output its own schedule")
 
 
 def _to_host(leaf):
