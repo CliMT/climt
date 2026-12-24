@@ -144,6 +144,7 @@ def synthetic_hitran(tmp_path, monkeypatch):
     """HITRANonline faked with SyntheticFetch, cached under tmp_path."""
     hapi = pytest.importorskip("hapi")
     monkeypatch.setenv("CLIMT_HITRAN_DIR", str(tmp_path / "hitran_cache"))
+    monkeypatch.delenv("CLIMT_HITRAN_OFFLINE", raising=False)      # the fetch is faked
     f = SyntheticFetch()
     monkeypatch.setattr(hapi, "fetch_by_ids", f)
     return f

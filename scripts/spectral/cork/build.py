@@ -583,6 +583,10 @@ def add_minor_gases(recipe, table_path: str, output_path: str, attrs=None) -> st
 
 def build(recipe, out_dir: str) -> str:
     """Build ``<out_dir>/<recipe.name>.nc``; returns its path."""
+    if recipe.unplaced_gases:
+        raise ValueError(f"recipe {recipe.path}: {', '.join(recipe.unplaced_gases)} have "
+                         "[lines] tables but no place in the table (cork.composition, or "
+                         "cork.h2o_vmr_grid and cork.co2_vmr_grid)")
     os.makedirs(out_dir, exist_ok=True)
     path = os.path.join(out_dir, f"{recipe.name}.nc")
     threads = set_numba_threads(None)

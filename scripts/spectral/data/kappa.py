@@ -42,6 +42,8 @@ from typing import NamedTuple
 
 import numpy as np
 
+from climt._core.constants import CLIMT_CONSTANTS
+
 from . import continua, lbl
 from . import lines as lines_mod
 
@@ -55,10 +57,11 @@ class LineSettings(NamedTuple):
     sha256: str | None = None         # pinned sha256 of the fetched line file
 
 
-# g mol-1. The first seven are the values CORK's sampler and CIA conversion
-# have always used; the rest are SOCRATES's (socrates/recipe.py MOLAR_WEIGHT).
+# g mol-1. CH4's is the runtime's. The others in the first seven are the values
+# CORK's sampler and CIA conversion have always used; the rest are SOCRATES's
+# (socrates/recipe.py MOLAR_WEIGHT).
 MOLAR_MASS_G = {
-    "H2O": 18.015, "CO2": 44.01, "O3": 47.998, "CH4": 16.04, "NH3": 17.031,
+    "H2O": 18.015, "CO2": 44.01, "O3": 47.998, "CH4": CLIMT_CONSTANTS["molar_mass_of_methane"][0], "NH3": 17.031,
     "N2": 28.014, "air": 28.97,
     "N2O": 44.0128, "CO": 28.0106, "O2": 31.9988, "NO": 30.0061, "SO2": 64.0628,
     "NO2": 46.0055, "HNO3": 63.0129, "H2": 2.01588, "OCS": 60.0751,
@@ -98,6 +101,33 @@ def mass_fractions(vmr: dict, background_gas: str | None) -> dict:
     else:
         m_mix = m + (1.0 - total) * _molar_mass(background_gas)
     return {g: x / m_mix for g, x in vm.items()}
+
+
+def load_line_list(gas: str, s: LineSettings, nu_min: float, nu_max: float):
+    """The lines of ``gas`` that reach into [nu_min, nu_max]."""
+    return lines_mod.load_lines(
+        gas, max(0.0, nu_min - s.cutoff_cm1), nu_max + s.cutoff_cm1, "hitran",
+        isotopologues=s.isotopologues, sha256=s.sha256)
+
+
+def line_k(line_list, s: LineSettings, nu0: float, dnu: float, n: int,
+           T: float, p: float, f: float) -> np.ndarray:
+    """Line absorption at nu0 + i dnu, m2 per kg of the gas, self-broadened by
+    its VMR ``f``. Zero for a gas with no lines."""
+    if line_list.nu.size == 0:
+        return np.zeros(n)
+    k = lbl.absorption(nu0, dnu, n, lines_mod.adjust_lines(line_list, T, p, f),
+                       s.cutoff_cm1, chi_factor=s.chi_factor,
+                       subtract_cutoff=s.subtract_cutoff, T=T)
+    return np.maximum(k, 0.0, out=k)
+
+
+def mtckd_k(k_self, k_foreign, T: float, p: float, x: float) -> np.ndarray:
+    """MT_CKD H2O continuum, m2 per kg of H2O, at the H2O VMR ``x``, from
+    ``continua.mtckd_self_k`` at T and ``continua.mtckd_foreign_k`` at (p, T)."""
+    rho = x * p / (continua.K_BOLTZ * T) * continua.M_H2O * 1e-3 / continua.N_A
+    k = k_self * rho + k_foreign * (1.0 - x)
+    return np.maximum(k, 0.0, out=k)
 
 
 def kappa_grid(*, composition: dict[str, float], background_gas: str | None,
@@ -195,22 +225,8 @@ def kappa_grid(*, composition: dict[str, float], background_gas: str | None,
             q_cont[iX] = mass_fractions(node_vmr(iX, 0, with_co2_axis=False),
                                         background_gas)["H2O"]
 
-    line_lists = {}
-    for g in absorbers:
-        s = lines[g]
-        line_lists[g] = lines_mod.load_lines(
-            g, max(0.0, nu0 - s.cutoff_cm1), nu[-1] + s.cutoff_cm1, "hitran",
-            isotopologues=s.isotopologues, sha256=s.sha256)
+    line_lists = {g: load_line_list(g, lines[g], nu0, nu[-1]) for g in absorbers}
     use_mtckd = mtckd and "H2O" in absorbers
-
-    def line_k(g, T, p, f):
-        ll, s = line_lists[g], lines[g]
-        if ll.nu.size == 0:
-            return np.zeros(n)
-        adj = lines_mod.adjust_lines(ll, T, p, f)
-        k = lbl.absorption(nu0, dnu, n, adj, s.cutoff_cm1, chi_factor=s.chi_factor,
-                           subtract_cutoff=s.subtract_cutoff, T=T)
-        return np.maximum(k, 0.0, out=k)
 
     out = np.zeros((nT, nP, nX, nC, n), dtype=dtype)
     cont = np.zeros((nT, nP, nX, n), dtype=dtype) if decouple_continuum else None
@@ -218,15 +234,12 @@ def kappa_grid(*, composition: dict[str, float], background_gas: str | None,
     for iT, T in enumerate(T_grid):
         k_self = continua.mtckd_self_k(nu, T) if use_mtckd else None
         for iP, p in enumerate(p_grid):
-            k = {g: [line_k(g, T, p, float(f)) for f in own[g][0]] for g in absorbers}
+            k = {g: [line_k(line_lists[g], lines[g], nu0, dnu, n, T, p, float(f))
+                     for f in own[g][0]] for g in absorbers}
             k_c = None
             if use_mtckd:
                 k_for = continua.mtckd_foreign_k(nu, p, T)
-                k_c = []
-                for f in own["H2O"][0]:
-                    rho = f * p / (continua.K_BOLTZ * T) * continua.M_H2O * 1e-3 / continua.N_A
-                    kc = k_self * rho + k_for * (1.0 - f)
-                    k_c.append(np.maximum(kc, 0.0, out=kc))
+                k_c = [mtckd_k(k_self, k_for, T, p, f) for f in own["H2O"][0]]
             for iX in range(nX):
                 for iC in range(nC):
                     acc = np.zeros(n)           # summed in float64, then stored

@@ -243,11 +243,11 @@ def cork_sw_jax(
     g,
     cpd,
     h2o_molar_mass_ratio,
-    minor_vmr=None,
+    minor_mmr=None,
 ):
     """Differentiable SW orchestrator: optics -> Rayleigh -> clouds -> two-stream -> heating.
 
-    minor_vmr: (nminor, nlev, ncol) mole fractions of the gases the table stores
+    minor_mmr: (nminor, nlev, ncol) kg per kg of air of the gases the table stores
     apart, in its order; needed when ``jtable.minor`` is set.
     """
     dp_abs = jnp.abs(p_int[1:] - p_int[:-1])
@@ -282,7 +282,7 @@ def cork_sw_jax(
     )
 
     if jtable.minor is not None:
-        tau_abs = minor_gas_tau(jnp, jtable.minor, tau_abs, T, log_p, minor_vmr,
+        tau_abs = minor_gas_tau(jnp, jtable.minor, tau_abs, T, log_p, minor_mmr,
                                 air, jtable.log_tp)
 
     tau_ray = jtable.rayleigh[:, None, None, None] * air[None, None, :, :]

@@ -75,6 +75,23 @@ Unreleased
   ``build_table.py --longwave-table`` builds one for any k table. ``CorkLongwaveRadiation``
   reports its band edges (``longwave_band_{lower,upper}_wavenumber``), and
   ``CorkCloudOptics`` raises if they are not its table's.
+* **Added** — ``python -m scripts.spectral optimize RECIPE.toml`` chooses the bands and
+  g-points of a longwave CORK table: it searches for the layouts with the least error
+  against line-by-line at each run time, judges them on held-out columns, and writes them
+  as a table, a figure and recipes (``docs/radiative-transfer/table-generation.qmd``).
+  Gases without an amount axis (O3, CH4, N2O) are mixed as CORK does at runtime, and the
+  recipes store them in ``cork.minor_gases``. The error of the flux under overcast
+  clouds (``[[optimize.clouds]]``) can be part of the score.
+* **Added** — CORK longwave tables without a water axis can store O3, CH4 and N2O apart
+  (``cork.minor_gases`` in a recipe), at runtime amounts, also over air that absorbs
+  nothing: CH4 in Titan's nitrogen, for example. Such a table asks the state for no
+  humidity.
+* **Changed** — the mass of a gas that a CORK table stores apart follows the molar mass
+  of the planet's dry air (``molar_mass_of_dry_air``) at each call, not when the
+  component was built. Earth results are unchanged.
+* **Changed** — the CORK table builder's molar mass of CH4 is the runtime's, 16.043
+  g/mol instead of 16.04. No shipped table changes. A rebuilt Titan table would hold
+  0.02 % more CH4; the shipped Earth recipes have no CH4.
 * **Changed** — ``earth_low_res_lw`` is a new table: ``earth_lw`` without O3, CH4 and
   N2O (H2O and CO2 at runtime amounts, 14 bands x 3 g-points, ln-k interpolation). The
   old one (14 x 8) interpolated k linearly in T and ln p, which overestimates k between
