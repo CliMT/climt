@@ -79,7 +79,7 @@ def _stable_boundary_layer_kernel(
     new_air_temperature, new_specific_humidity, new_northward_wind,
     new_eastward_wind, geo_0_arr, response_arr,
     params, num_cols, timestep, flux_mode, diffuse_dse, long_tail,
-    report_response,
+    report_response, tracers, new_tracers,
 ):
     Rd = params.Rd
     Cp = params.Cp
@@ -164,6 +164,10 @@ def _stable_boundary_layer_kernel(
         ) - geopotential_T
         new_specific_humidity[:, col] = _diffuse_profile(
             q, p, p_int, rho, K_h, timestep, g, exchange_h, source_q)
+        # mixed as the humidity is, with no exchange with the surface
+        for i in range(tracers.shape[0]):
+            new_tracers[i, :, col] = _diffuse_profile(
+                tracers[i, :, col], p, p_int, rho, K_h, timestep, g, 0.0, 0.0)
         new_northward_wind[:, col] = _diffuse_profile(
             v, p, p_int, rho, K_m, timestep, g, exchange_m, 0.0)
         new_eastward_wind[:, col] = _diffuse_profile(
@@ -250,6 +254,7 @@ class StableBoundaryLayer(Stepper):
         diffuse='dry_static_energy',
         diagnostics=None,
         report_air_response=False,
+        mixed_tracers=(),
         **kwargs,
     ):
         """
@@ -283,6 +288,10 @@ class StableBoundaryLayer(Stepper):
                 and the two increments of the flux applied, as in
                 ``SimpleBoundaryLayer``. Needs
                 ``surface_fluxes='external'``. Default False.
+            mixed_tracers: names of mixing ratios (kg/kg) mixed with the
+                diffusivity of heat and moisture, with no surface flux, e.g.
+                the cloud water and ice a prognostic cloud scheme carries.
+                Default none. NumPy/numba only.
         """
         if surface_fluxes not in _FLUX_MODES:
             raise ValueError(
@@ -305,6 +314,10 @@ class StableBoundaryLayer(Stepper):
                 "report_air_response=True needs surface_fluxes='external', "
                 "got %r" % (surface_fluxes,))
         self._report_air_response = bool(report_air_response)
+        self._mixed_tracers = tuple(mixed_tracers)
+        tracer_properties = {name: {'dims': ['mid_levels', '*'], 'units': 'kg/kg'}
+                             for name in self._mixed_tracers}
+        self.output_properties = {**type(self).output_properties, **tracer_properties}
         self._surface_fluxes = surface_fluxes
         self._flux_mode = _FLUX_MODES[surface_fluxes]
         self._long_tail = stable_function == 'long_tail'
@@ -317,7 +330,7 @@ class StableBoundaryLayer(Stepper):
         self._gust = gustiness
         self._s_min = minimum_shear
 
-        own_inputs = dict(_OWN_INPUT_PROPERTIES)
+        own_inputs = {**_OWN_INPUT_PROPERTIES, **tracer_properties}
         own_diagnostics = dict(_OWN_DIAGNOSTIC_PROPERTIES)
         if surface_fluxes == 'bulk':
             for name in ('surface_upward_sensible_heat_flux',
@@ -474,6 +487,10 @@ class StableBoundaryLayer(Stepper):
         cond_h = bulk_conductance(rho_1, c_h, wind)
         geo_0 = np.zeros(num_cols)
         response = np.zeros(num_cols)
+        tracers = np.zeros((len(self._mixed_tracers),) + state['air_temperature'].shape)
+        for i, name in enumerate(self._mixed_tracers):
+            tracers[i] = state[name]
+        new_tracers = np.zeros_like(tracers)
 
         _stable_boundary_layer_kernel(
             state['air_temperature'], state['surface_temperature'],
@@ -488,8 +505,10 @@ class StableBoundaryLayer(Stepper):
             # carry seconds into the solver's dimensionless diagonal.
             float(timestep.total_seconds()),
             self._flux_mode, self._diffuse_dse, self._long_tail,
-            self._report_air_response,
+            self._report_air_response, tracers, new_tracers,
         )
+        for i, name in enumerate(self._mixed_tracers):
+            new_state[name][:] = new_tracers[i]
         if self._report_air_response:
             diagnostics[_RESPONSE_NAME][:] = response
             d_temperature, d_humidity = air_response_increments(
@@ -531,6 +550,8 @@ class StableBoundaryLayer(Stepper):
 
         from .kernels_jax import stable_boundary_layer_jax
 
+        if self._mixed_tracers:
+            raise NotImplementedError("mixed_tracers has no JAX path yet")
         list_out = run_diagnostics(self._diagnostics, state)
         T = jnp.asarray(state['air_temperature'])
         orig_shape = T.shape
