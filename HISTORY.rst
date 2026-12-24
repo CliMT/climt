@@ -20,6 +20,11 @@ Unreleased
   the one it was passing, so a tracer with the wind's profile was moved 1-2% differently from the
   wind. Results without tracers do not change. ``EmanuelConvection`` with tracers needs
   ``climt-fortran`` rebuilt, and says so if it is not.
+* **Changed** — ``examples/simcloud_test/amip_runs.py`` with ``--clouds sundqvist`` or ``grundner``
+  steps the condensation after the dynamical core, on the state the other physics has updated. As one
+  of the tendencies the core adds, its evaporation, the boundary layer's mixing and the new convective
+  transport together removed more cloud water than there was, and a run from day 20 of a Sundqvist
+  simulation failed within a day. SimCloud runs do not change.
 * **Added** — ``get_default_state`` starts a registered tracer that climt has no default for at zero.
 * **Fixed** — ``liquid_water_path`` and ``ice_water_path`` in the ``daily_means.nc`` of
   ``examples/simcloud_test/amip_runs.py`` are grid means. They were sums of the in-cloud paths

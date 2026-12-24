@@ -834,9 +834,14 @@ class SundqvistCondensation(Stepper):
     - ``E0`` is set to zero inside SBK89 (3.17)/(3.20); condensate evaporation
       ``E_c`` and rain/snow evaporation ``E_r`` act outside the partition.
 
-    When paired with ``GFSDynamicalCore`` (via ``TimeDifferencingWrapper``),
-    both ``cloud_liquid_water_mixing_ratio`` and ``cloud_ice_mixing_ratio``
-    must be registered with ``sympl.register_tracer`` so GFS advects them.
+    When paired with ``GFSDynamicalCore``, both
+    ``cloud_liquid_water_mixing_ratio`` and ``cloud_ice_mixing_ratio``
+    must be registered with ``sympl.register_tracer`` so GFS advects them and
+    the boundary layer and convection move them. Step this component itself,
+    after the dynamical core (as ``examples/simcloud_test/amip_runs.py`` does),
+    and not inside the core in a ``TimeDifferencingWrapper``: added to the
+    tendencies of a boundary layer and of convection, its evaporation can remove
+    more cloud water than there is, and cloud water then oscillates and grows.
     """
 
     input_properties = {
