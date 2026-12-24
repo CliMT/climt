@@ -165,6 +165,14 @@ class IceSheet(Stepper):
             "dims": ["*"],
             "units": "dimensionless",
         },
+        "surface_albedo_for_direct_near_infrared": {
+            "dims": ["*"],
+            "units": "dimensionless",
+        },
+        "surface_albedo_for_diffuse_near_infrared": {
+            "dims": ["*"],
+            "units": "dimensionless",
+        },
     }
 
     def __init__(self, maximum_snow_ice_height=10, **kwargs):
@@ -290,6 +298,8 @@ class IceSheet(Stepper):
         for key in (
             "surface_albedo_for_direct_shortwave",
             "surface_albedo_for_diffuse_shortwave",
+            "surface_albedo_for_direct_near_infrared",
+            "surface_albedo_for_diffuse_near_infrared",
         ):
             diagnostics[key][:] = land_diagnostics[key]
             diagnostics[key][sea_mask] = sea_diagnostics[key][sea_mask]

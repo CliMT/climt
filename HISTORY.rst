@@ -5,6 +5,10 @@ History
 Unreleased
 ----------
 
+* **Fixed** — ``SeaIce``, ``LandIce`` and ``IceSheet`` set the near-infrared surface albedos
+  as well as the shortwave ones, to the same values. Radiation with a near-infrared band
+  (RRTMG, SOCRATES) saw ice and snow with the default near-infrared albedo, 0.06. Runs that
+  couple these components to such a scheme change. (Found by Edmund Derby.)
 * **Added** — ``earth_sw``, an Earth shortwave table with H2O, CO2, O3, O2 and CH4 at their
   runtime amounts, 7 bands x 6 g-points from 2000 to 57000 cm^-1:
   ``CorkShortwaveRadiation(optics="correlated_k", table="earth_sw")`` with
