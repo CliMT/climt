@@ -308,6 +308,20 @@ def dycore_surface_geopotential(dycore, state, nx):
     return np.array(dycore._topography_filter(phi, int(nx / 3 - 2)), dtype=np.float64)
 
 
+def grid_mean_condensate(in_cloud_path, cloud_fraction, mixing_ratio, layer_mass):
+    """Grid-mean condensate of each layer, kg m^-2.
+
+    The state's `mass_content_of_cloud_*` is the in-cloud path RRTMG takes: the mass per
+    area of cloud. SimCloud diagnoses it together with the cover, so the grid mean is their
+    product. Sundqvist carries the grid-mean `mixing_ratio` itself (None for SimCloud). Use
+    that: its in-cloud path is divided by the cover of an earlier step, and where a cloud
+    has almost no cover it is tens of kg m^-2.
+    """
+    if mixing_ratio is None:
+        return in_cloud_path * cloud_fraction
+    return mixing_ratio * layer_mass
+
+
 def daily_fields(state, surface_geopotential, extra_fields=()):
     """2D fields for daily_means.nc: {name: (array, units)}.
 
@@ -354,11 +368,13 @@ def daily_fields(state, surface_geopotential, extra_fields=()):
         fields['toa_lw_up_clear'] = (get('upwelling_longwave_flux_in_air_assuming_clear_sky', 'W m^-2')[-1], 'W m-2')
 
     if 'cloud_area_fraction_in_atmosphere_layer' in state:                 # SimCloud
-        liquid = get('mass_content_of_cloud_liquid_water_in_atmosphere_layer', 'kg m^-2')
-        ice = get('mass_content_of_cloud_ice_in_atmosphere_layer', 'kg m^-2')
         cloud_fraction = state['cloud_area_fraction_in_atmosphere_layer'].values
-        fields['liquid_water_path'] = (liquid.sum(axis=0), 'kg m-2')
-        fields['ice_water_path'] = (ice.sum(axis=0), 'kg m-2')
+        carried = 'cloud_liquid_water_mixing_ratio' in state               # Sundqvist's tracers
+        for name, condensate in (('liquid_water_path', 'liquid_water'), ('ice_water_path', 'ice')):
+            grid_mean = grid_mean_condensate(
+                get(f'mass_content_of_cloud_{condensate}_in_atmosphere_layer', 'kg m^-2'), cloud_fraction,
+                get(f'cloud_{condensate}_mixing_ratio', 'kg/kg') if carried else None, layer_mass)
+            fields[name] = (grid_mean.sum(axis=0), 'kg m-2')
         fields['cloud_cover_max_overlap'] = (cloud_fraction.max(axis=0), 'dimensionless')
         fields.update(cloud_amounts(state))
 

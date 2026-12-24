@@ -19,7 +19,7 @@ export OMP_NUM_THREADS=$THREADS NUMBA_NUM_THREADS=$THREADS
 
 args_for() {
   case $1 in
-    bolton)    echo "--clouds simcloud --qcl-val 0.070" ;;
+    bolton)    echo "--clouds simcloud --condensation bolton --qcl-val 0.070" ;;
     huang)     echo "--clouds simcloud --condensation huang --qcl-val 0.070" ;;
     sundqvist) echo "--clouds sundqvist" ;;
     grundner)  echo "--clouds grundner" ;;

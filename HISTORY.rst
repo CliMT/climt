@@ -5,6 +5,15 @@ History
 Unreleased
 ----------
 
+* **Fixed** — ``liquid_water_path`` and ``ice_water_path`` in the ``daily_means.nc`` of
+  ``examples/simcloud_test/amip_runs.py`` are grid means. They were sums of the in-cloud paths
+  (condensate / cover): in a 5-day Sundqvist run up to 6.0 kg m^-2 where the column held at most
+  0.8; with SimCloud 0.48 against 0.47. The model runs are unchanged.
+* **Fixed** — ``scripts/experiments/cloud_scheme_screen.py`` takes its condensate gate from the
+  grid-mean condensate of the snapshots, so runs already made can be scored again. The gate had
+  ruled out the Sundqvist and Grundner clouds on the in-cloud sum. The ``bolton`` run of
+  ``cloud_scheme_screen_runs.sh`` asks for bolton condensation; since 20 December 2026 it had
+  used the driver's new default, huang.
 * **Added** — ``examples/simcloud_test/amip_runs.py --radiation cork``: the physics of the JAX
   AMIP (``examples/amip/run.py``), built by the same function (``examples/amip/physics.py``), with
   the Fortran dynamics, to compare the two like for like. RRTMG stays the default, and its
