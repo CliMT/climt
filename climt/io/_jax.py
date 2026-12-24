@@ -2,9 +2,9 @@
 ``JaxColumnModel`` and ``JaxGCM``.
 
 A stretch (the steps between two cuts) is one ``lax.scan``.  Each step calls the
-model's ``_step``, then ``plan.device_step`` (each device analysis gated by
-``lax.cond`` on its sample schedule), then writes the transformed fields each
-host analysis samples into a buffer preallocated for the stretch.  The stretch's
+model's ``_step``, then ``plan.filter_step`` (the windows of every ``Mean``) and
+``plan.device_step`` (each device analysis gated by ``lax.cond`` on its sample
+schedule), then writes the filtered fields each host analysis samples into a buffer preallocated for the stretch.  The stretch's
 emits are computed at the end, inside the same jitted function, so the only
 arrays a ``run`` copies to the host are the emitted ones and the host buffers;
 the state and the carries stay on the device.
@@ -16,6 +16,8 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 from jax import lax
+
+from climt.io.plan import when
 
 __all__ = ("make_stretch_kernel", "run_plan", "run_with_plan", "plan_run_function")
 
@@ -43,7 +45,7 @@ def make_stretch_kernel(step_fn, plan, n_steps, host_samples, static_fields, emi
         fields0 = fields_of(state)
         buffers = {}
         for a in hosts:
-            shapes = jax.eval_shape(lambda a=a: plan.host_values(a, fields0, jnp))
+            shapes = jax.eval_shape(lambda a=a: plan.host_values(a, fields0, jnp, carries))
             buffers[a.name] = {n: jnp.zeros((host_samples[a.name],) + s.shape, s.dtype)
                                for n, s in shapes.items()}
         counts = {a.name: jnp.zeros((), jnp.int32) for a in hosts}
@@ -53,20 +55,19 @@ def make_stretch_kernel(step_fn, plan, n_steps, host_samples, static_fields, emi
             state, model_carry = step_fn(state, params, model_carry)
             step_index = step_index0 + i + 1
             fields = fields_of(state)
+            carries = plan.filter_step(carries, fields, step_index, jnp)
             carries = plan.device_step(carries, fields, step_index, jnp)
             buffers, counts = dict(buffers), dict(counts)
             for a in hosts:
-                def write(bc, a=a):
+                def write(bc, a=a, carries=carries):
                     buf, k = bc
-                    values = plan.host_values(a, fields, jnp)
+                    values = plan.host_values(a, fields, jnp, carries)
                     return ({n: lax.dynamic_update_index_in_dim(buf[n], values[n], k, 0)
                              for n in buf}, k + 1)
 
-                bc = (buffers[a.name], counts[a.name])
-                sample = plan.is_sample_step(a, step_index)
-                bc = write(bc) if a.sample is None else lax.cond(
-                    sample, write, lambda x: x, bc)
-                buffers[a.name], counts[a.name] = bc
+                buffers[a.name], counts[a.name] = when(
+                    plan.is_sample_step(a, step_index), write,
+                    (buffers[a.name], counts[a.name]))
             return (state, model_carry, carries, buffers, counts), None
 
         (state, model_carry, carries, buffers, _), _ = lax.scan(
@@ -95,7 +96,7 @@ def _kernel(model, plan, stretch, statics):
     """The compiled kernel for this stretch's shape, cached on the model.
 
     The key is the stretch shape and the plan's signature, plus the sample
-    gates (period and offset), which the kernel bakes in as constants, and the
+    and window gates (period and offset), which the kernel bakes in as constants, and the
     plan itself (the kernel closes over it: a resumed run's new plan compiles
     its own kernels once).  The cached kernel keeps the plan alive, so its id
     is not reused while the entry exists; ``model.clear_plan_cache()`` drops

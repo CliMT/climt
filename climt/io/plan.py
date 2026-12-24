@@ -192,7 +192,7 @@ def _window_key(a, i):
     return f"{a.name}/{i}"
 
 
-def _when(condition, fn, carry):
+def when(condition, fn, carry):
     """``fn(carry)`` where ``condition``, else ``carry``: a Python ``if`` for a
     concrete condition, ``lax.cond`` for a traced one (the JAX builders)."""
     if isinstance(condition, (bool, np.bool_)):
@@ -557,7 +557,7 @@ class OutputPlan:
                     return self._feed_window(a, i, carry, out, fields, closes, xp)
 
                 key = _window_key(a, i)
-                out[key] = _when(feeds, add, out[key])
+                out[key] = when(feeds, add, out[key])
                 feeds = closes
         return out
 
@@ -883,7 +883,7 @@ class OutputPlan:
             seen = self._window_mean(a, carries, -1, xp) if a.chain.windows else fields
             return a.update(carry, seen, xp)
 
-        return _when(self.is_sample_step(a, step_index), update, carries[a.name])
+        return when(self.is_sample_step(a, step_index), update, carries[a.name])
 
     def _bounds(self, a, t):
         """``(period start, t)``; None for a snapshot (CF: instantaneous, no bounds)."""

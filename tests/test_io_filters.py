@@ -16,9 +16,11 @@ pytest.importorskip("zarr")
 
 from climt._core.compile import ArraySpec  # noqa: E402
 from climt.io import (  # noqa: E402
-    Derived, Every, GlobalMean, HostAnalysis, Mean, Monthly, OutputPlan, PressureLevels,
-    Snapshot, TimeMax, TimeMean, ZonalMean, open_run)
+    Checkpoint, Derived, Every, GlobalMean, HostAnalysis, Mean, Monthly, OutputPlan,
+    PressureLevels, Snapshot, TimeMax, TimeMean, ZonalMean, open_run)
 from tests.test_io_plan_numba import dry_column, dry_model, sympl_loop  # noqa: E402
+from tests.test_io_restart import (  # noqa: E402
+    BACKENDS, assert_stores_equal, cheap_column, load_checkpoint)
 
 DIMS = ("mid_levels", "lat", "lon")
 SHAPE = (6, 3, 4)
@@ -463,3 +465,100 @@ def test_monitor_store_that_raises_leaves_the_windows_alone():
     for k, c in before.items():
         for n, v in c.items():
             np.testing.assert_array_equal(plan.carries[k][n], v, err_msg=f"{k}/{n}")
+
+
+# -- restarts and JAX: the moist column of tests/test_io_restart.py (30-minute step) ------
+def _moist_plan(root, resume=None):
+    return OutputPlan(root, [
+        Records(["air_temperature"], emit=Every(hours=12),
+                filters=[PressureLevels([50000]), Mean(Every(hours=3))], name="rec"),
+        TimeMax(["air_temperature"], emit=Every(hours=12),
+                filters=[Mean(Every(hours=3)), PressureLevels([85000, 50000])], name="max"),
+        TimeMean(["specific_humidity"], emit=Every(hours=12), sample=Every(hours=1),
+                 filters=[Mean(Every(hours=2)), Mean(Every(hours=6)), ZonalMean()],
+                 name="nested"),
+        Checkpoint(Every(hours=4)),
+    ], resume=resume)
+
+
+@pytest.mark.parametrize("backend", BACKENDS)
+def test_resume_inside_a_window_equals_uninterrupted(tmp_path, backend):
+    end = START + timedelta(days=1)
+    model = cheap_column(backend)
+    plan = _moist_plan(tmp_path / "a")
+    model.run_until(end, outputs=plan)
+    plan.close()
+
+    # Killed at 10:00: the newest checkpoint is at 08:00, two hours into the
+    # window that closes at 09:00.
+    model = cheap_column(backend)
+    model.run_until(START + timedelta(hours=10), outputs=_moist_plan(tmp_path / "b"))
+    saved = load_checkpoint(tmp_path / "b", "ckpt-2000-01-01T08:00:00")["device"]
+    assert int(saved["rec/0"]["n_samples"]) == 4 and int(saved["rec/0"]["closed"]) == 0
+    model = cheap_column(backend)
+    plan = _moist_plan(tmp_path / "b", resume="latest")
+    model.run_until(end, outputs=plan)
+    plan.close()
+    assert_stores_equal(tmp_path / "a", tmp_path / "b")
+    out = open_run(tmp_path / "a")
+    assert len(out["rec"]) == 8 and out["max"].sizes["time"] == 2
+    np.testing.assert_array_equal(out["nested"]["n_samples"].values, [2, 2])
+
+
+@pytest.mark.jax
+def test_jax_matches_numba():
+    pytest.importorskip("jax")
+    plans = []
+    for backend in ("numba", "jax"):
+        plan = OutputPlan(None, _moist_plan("unused").analyses[:-1])
+        cheap_column(backend).run(41, outputs=plan)
+        plan.close(emit_partial=True)
+        plans.append(plan)
+    (ta, a), (tb, b) = (_records(p, "rec") for p in plans)
+    assert ta == tb == [START + timedelta(hours=h) for h in (3, 6, 9, 12, 15, 18, 20.5)]
+    np.testing.assert_allclose(a, b, rtol=1e-8)
+    for name in ("max", "nested"):
+        x, y = (p.results[name] for p in plans)
+        assert [r[:2] for r in x] == [r[:2] for r in y] and len(x) == 2
+        for (_, _, u), (_, _, v) in zip(x, y):
+            assert set(u) == set(v)
+            for k in u:
+                np.testing.assert_allclose(u[k], v[k], rtol=1e-6, atol=1e-12, err_msg=k)
+
+
+@pytest.mark.jax
+def test_only_window_means_cross_to_the_host():
+    jax = pytest.importorskip("jax")
+    from climt.io._jax import bind_plan, make_stretch_kernel
+    model = cheap_column("jax")
+    plan = OutputPlan(None, [Records(["air_temperature"], emit=Every(hours=12), name="rec",
+                                     filters=[PressureLevels([50000]), Mean(Every(hours=3))])])
+    statics = bind_plan(model, plan)
+    stretch, = plan.stretches(model.time, 0, 24)
+    assert stretch.host_samples == {"rec": 4}
+    kernel = make_stretch_kernel(model._step, plan, 24, stretch.host_samples, statics,
+                                 emits=stretch.emits)
+    *_, buffers, _ = jax.eval_shape(kernel, model.state, model.params, model._carry,
+                                    plan.carries, 0)
+    assert {k: v.shape for k, v in buffers["rec"].items()} == {"air_temperature": (4, 1, 1, 1)}
+
+
+@pytest.mark.jax
+def test_gradient_through_a_window_mean():
+    """Equal windows: the mean of the means is the mean, and so is its gradient."""
+    jax = pytest.importorskip("jax")
+    model = cheap_column("jax")
+    plan = OutputPlan(None, [
+        TimeMean(["air_temperature"], emit=Every(hours=4), name="plain"),
+        TimeMean(["air_temperature"], emit=Every(hours=4), filters=[Mean(Every(hours=1))],
+                 name="windows")])
+    f = model.run_function(8, plan)
+
+    def loss(t, name):
+        _, _, emitted = f({**model.state, "air_temperature": t}, model.params, None)
+        return (emitted[name]["air_temperature"] ** 2).sum()
+
+    t0 = model.state["air_temperature"]
+    a, b = (np.asarray(jax.grad(loss)(t0, n)) for n in ("plain", "windows"))
+    assert np.abs(a).max() > 1.0 and np.isfinite(a).all()
+    np.testing.assert_allclose(b, a, rtol=1e-10, atol=1e-9)
