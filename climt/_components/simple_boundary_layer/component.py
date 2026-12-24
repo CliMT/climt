@@ -21,6 +21,7 @@ from ..._core.surface_fluxes import (
     bulk_fluxes,
     bulk_stress,
 )
+from ..._core.tracers import check_no_later_tracers, registered_tracer_properties
 from ..._core.tridiagonal import solve_tridiagonal
 from ..._core.condensibles import get_condensible_constants
 
@@ -161,6 +162,7 @@ def _boundary_layer_kernel(
     new_air_temperature, new_specific_humidity, new_northward_wind,
     new_eastward_wind, boundary_height, geo_0_arr, response_arr,
     params, num_cols, timestep, flux_mode, diffuse_dse, report_response,
+    tracers, new_tracers,
 ):
     Rd = params.Rd
     Cp = params.Cp
@@ -293,6 +295,11 @@ def _boundary_layer_kernel(
             col_q, col_p, col_p_int, col_rho, diff, timestep, g,
             scalar_exchange, source_q,
         )
+        for i in range(tracers.shape[0]):
+            new_tracers[i, :, col] = _diffuse_profile(
+                tracers[i, :, col], col_p, col_p_int, col_rho, diff, timestep,
+                g, 0.0, 0.0,
+            )
         new_northward_wind[:, col] = _diffuse_profile(
             col_v, col_p, col_p_int, col_rho, diff, timestep, g,
             wind_exchange, 0.0,
@@ -372,6 +379,10 @@ class SimpleBoundaryLayer(Stepper):
 
     Do not pair ``'bulk'`` with another component that also applies surface
     fluxes -- they will be applied twice.
+
+    Every tracer registered with ``sympl.register_tracer`` before the component
+    is built is mixed too, with the diffusivity of heat and moisture and no
+    surface flux. Tracers must be amounts per mass of air (mixing ratios).
     """
 
     input_properties = {}       # set per instance from diagnostics
@@ -461,6 +472,9 @@ class SimpleBoundaryLayer(Stepper):
                 "surface_fluxes must be 'bulk', 'external' or None, got %r"
                 % (surface_fluxes,)
             )
+        tracer_properties = registered_tracer_properties(type(self).output_properties)
+        self._tracers = tuple(tracer_properties)
+        self.output_properties = {**type(self).output_properties, **tracer_properties}
         self._surface_fluxes = surface_fluxes
         self._flux_mode = _FLUX_MODES[surface_fluxes]
         # A physical constant: the registry's, as SecondBEST reads it.
@@ -469,7 +483,7 @@ class SimpleBoundaryLayer(Stepper):
         self._P0 = reference_pressure
         self._Ric = critical_richardson_number
 
-        own_inputs = dict(_OWN_INPUT_PROPERTIES)
+        own_inputs = {**_OWN_INPUT_PROPERTIES, **tracer_properties}
         own_diagnostics = dict(_OWN_DIAGNOSTIC_PROPERTIES)
         if surface_fluxes == 'bulk':
             # Instance-level override: only bulk mode reports the fluxes it
@@ -550,7 +564,8 @@ class SimpleBoundaryLayer(Stepper):
         )
 
     def array_call(self, state, timestep):
-        """Diffuse temperature, humidity and wind profiles for each column."""
+        """Diffuse temperature, humidity, tracer and wind profiles for each column."""
+        check_no_later_tracers(self)
         list_out = run_diagnostics(self._diagnostics, state)
         num_cols = state['air_temperature'].shape[1]
 
@@ -604,6 +619,10 @@ class SimpleBoundaryLayer(Stepper):
         cond_h = bulk_conductance(rho_s, c_h, wind_0)
         geo_0 = np.zeros(num_cols)
         response = np.zeros(num_cols)
+        tracers = np.zeros((len(self._tracers),) + state['air_temperature'].shape)
+        for i, name in enumerate(self._tracers):
+            tracers[i] = state[name]
+        new_tracers = np.zeros_like(tracers)
 
         _boundary_layer_kernel(
             state['air_temperature'],
@@ -639,7 +658,11 @@ class SimpleBoundaryLayer(Stepper):
             self._flux_mode,
             self._diffuse_dse,
             self._report_air_response,
+            tracers,
+            new_tracers,
         )
+        for i, name in enumerate(self._tracers):
+            new_state[name][:] = new_tracers[i]
         if self._report_air_response:
             diagnostics[_RESPONSE_NAME][:] = response
             d_temperature, d_humidity = air_response_increments(

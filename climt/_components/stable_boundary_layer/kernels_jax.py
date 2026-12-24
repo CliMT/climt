@@ -144,6 +144,7 @@ def stable_boundary_layer_jax(
     long_tail,
     liquid_density=None,
     report_response=False,
+    tracers=(),
 ):
     """Vectorised Louis (1979) boundary-layer step on JAX over ``(nlev, ncol)``."""
     Rd = params.Rd
@@ -214,6 +215,12 @@ def stable_boundary_layer_jax(
     new_q = diffuse_profile_jax(
         q, p, p_int, rho, K_h, dt, g, exchange_h, source_q
     )
+    new_tracers = [
+        diffuse_profile_jax(
+            tracer, p, p_int, rho, K_h, dt, g, zeros_col, zeros_col
+        )
+        for tracer in tracers
+    ]
     new_v = diffuse_profile_jax(
         v, p, p_int, rho, K_m, dt, g, exchange_m, zeros_col
     )
@@ -251,6 +258,7 @@ def stable_boundary_layer_jax(
         "specific_humidity": new_q,
         "northward_wind": new_v,
         "eastward_wind": new_u,
+        "tracers": new_tracers,
         "surface_downward_northward_stress": north_stress,
         "surface_downward_eastward_stress": east_stress,
         "surface_upward_sensible_heat_flux": applied_sensible,

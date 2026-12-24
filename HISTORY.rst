@@ -5,6 +5,14 @@ History
 Unreleased
 ----------
 
+* **Changed** — ``StableBoundaryLayer`` and ``SimpleBoundaryLayer`` mix every tracer registered with
+  ``sympl.register_tracer``, any number of them, with the diffusivity of heat and moisture and no
+  surface flux. Register tracers before building the boundary layer, as for the dynamical core; one
+  registered later raises an error. Runs with ``SundqvistCondensation`` change, since their cloud
+  water and ice are now mixed: with the boundary layer and Sundqvist alone, the largest cloud water
+  in the lowest layer after one day is 2.4 g/kg instead of 6.6. Runs without tracers, SimCloud's
+  included, do not change.
+* **Added** — ``get_default_state`` starts a registered tracer that climt has no default for at zero.
 * **Fixed** — ``liquid_water_path`` and ``ice_water_path`` in the ``daily_means.nc`` of
   ``examples/simcloud_test/amip_runs.py`` are grid means. They were sums of the in-cloud paths
   (condensate / cover): in a 5-day Sundqvist run up to 6.0 kg m^-2 where the column held at most
