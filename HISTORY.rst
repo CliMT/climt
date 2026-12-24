@@ -5,6 +5,10 @@ History
 Unreleased
 ----------
 
+* **Added** — ``examples/simcloud_test/amip_runs.py --radiation cork``: the physics of the JAX
+  AMIP (``examples/amip/run.py``), built by the same function (``examples/amip/physics.py``), with
+  the Fortran dynamics, to compare the two like for like. RRTMG stays the default, and its
+  results do not change.
 * **Fixed** — ``atmosphere_convective_available_potential_energy`` from ``EmanuelConvection``
   and ``EmanuelConvectionPython`` (NumPy and JAX) is now CAPE: the positive area of the
   scheme's parcel from cloud base up, in J kg^-1. It was a sum in K that sets the cloud top,

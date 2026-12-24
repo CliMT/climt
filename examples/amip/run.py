@@ -13,9 +13,11 @@ One compiled ``climt.build_gcm`` model at 95x48, 10 minute steps. In order:
 on the sea (bulk fluxes), ``BucketHydrology`` on land and ``LandIceSurface`` on
 Antarctica and Greenland (their own fluxes).
 
-Gases: the CO2 of CORK's longwave is ``settings.GAS_MOLE_FRACTIONS``'s. CORK's
-Earth tables have no O3, CH4 or N2O (nor CFCs), and the shortwave's CO2 is fixed
-at 376 ppm, so changing CO2 changes the longwave only.
+The physics is built in ``examples/amip/physics.py``, which
+``examples/simcloud_test/amip_runs.py --radiation cork`` also uses.
+
+Gases: ``settings.GAS_MOLE_FRACTIONS``, of which CORK's shortwave table reads CO2 and CH4 and
+the longwave table CO2; the shortwave also has O3 and O2, climt's default profiles.
 
 The run is written to one ``climt.io`` store, ``<out>/amip_nz<nz>``: daily
 global and zonal means, monthly mean maps, and a checkpoint every 30 days.
@@ -45,7 +47,6 @@ import time
 from typing import NamedTuple
 
 import numpy as np
-import sympl
 import xarray as xr
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
@@ -72,9 +73,8 @@ from examples.amip.initial_state import (  # noqa: E402
     set_gases,
     set_surface_albedo,
 )
+from examples.amip.physics import CORK_ALBEDOS, make_physics, set_constants  # noqa: E402
 
-SW_TABLE = "earth_low_res_sw"
-LW_TABLE = "earth_low_res_lw"
 SST_PATH = os.path.join(os.path.dirname(climt.__file__), "_data", "data_ocean",
                         "earth_sst_climatology_1deg.nc")
 # The driver filters the topography (make_setup), so the dynamics must not.
@@ -92,35 +92,6 @@ class Setup(NamedTuple):
     surface: CoupledSurface
 
 
-def _set_constants():
-    """climt's Earth profile (its rotation rate is not rounded, sympl's is),
-    then this run's solar constant and atmospheric mass. All global."""
-    climt.load_atmospheric_properties("earth")
-    sympl.set_constant("stellar_irradiance", settings.SOLAR_CONSTANT, "W m^-2")
-    sympl.set_constant("reference_air_pressure", settings.REFERENCE_SURFACE_PRESSURE, "Pa")
-
-
-def make_physics(nx, ny, qcl_val):
-    diagnostics = [
-        climt.KeplerInstellation(),
-        climt.LagrangianPressureTendency(ny=ny, nx=nx),
-        climt.SimCloud(qcl_val=qcl_val),
-        climt.CorkCloudOptics(),
-    ]
-    tendencies = [
-        sympl.UpdateFrequencyWrapper(
-            climt.CorkShortwaveRadiation(optics="correlated_k", table=SW_TABLE),
-            settings.RADIATION_TIME_STEP),
-        sympl.UpdateFrequencyWrapper(
-            climt.CorkLongwaveRadiation(optics="correlated_k", table=LW_TABLE),
-            settings.RADIATION_TIME_STEP),
-        sympl.TimeDifferencingWrapper(climt.HuangCondensation()),
-        climt.EmanuelConvectionPython(minimum_convecting_layer=settings.CONVECTION_MIN_LAYER),
-        sympl.TimeDifferencingWrapper(climt.StableBoundaryLayer(surface_fluxes="external")),
-    ]
-    return diagnostics, tendencies
-
-
 def make_surface(sst, land_ice_levels):
     """``interval=None`` on all three: every surface is called every step."""
     return CoupledSurface([
@@ -132,8 +103,7 @@ def make_surface(sst, land_ice_levels):
                                      albedo=settings.ALBEDO_VALUES["land_ice"],
                                      implicit_fluxes=True,
                                      minimum_wind_speed=settings.MINIMUM_WIND_SPEED,
-                                     # the one surface albedo CORK reads
-                                     albedo_names=("surface_albedo_for_direct_shortwave",)),
+                                     albedo_names=CORK_ALBEDOS),
                 "land_ice", fluxes="model"),
     ], minimum_wind_speed=settings.MINIMUM_WIND_SPEED)
 
@@ -159,7 +129,7 @@ def make_setup(nx=95, ny=48, nz=28, qcl_val=settings.CORK_QCL_VAL, start=datetim
     from gfs_dynamical_core.component_jax import GFSDynamicsJAX
     from gfs_dynamical_core.topography import hoskins_filter
 
-    _set_constants()
+    set_constants()
     diagnostics, tendencies = make_physics(nx, ny, qcl_val)
     surface = make_surface(SST_PATH if sst is None else sst, land_ice_levels)
     land_mask = climt.LandMask() if land_mask is None else land_mask

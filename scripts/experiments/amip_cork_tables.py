@@ -40,12 +40,12 @@ def write_old_clouds():
 
 def run(name, days, resume=False):
     import climt
-    from examples.amip import run as amip
+    from examples.amip import physics, run as amip
     tables = TABLES[name]
     if name == "old_clouds":
         write_old_clouds()
-    amip.SW_TABLE = tables.get("sw", amip.SW_TABLE)
-    amip.LW_TABLE = tables.get("lw", amip.LW_TABLE)
+    physics.SW_TABLE = tables.get("sw", physics.SW_TABLE)
+    physics.LW_TABLE = tables.get("lw", physics.LW_TABLE)
     if "cloud" in tables:
         climt.CorkCloudOptics = functools.partial(climt.CorkCloudOptics, table=tables["cloud"])
     amip.run(days / 365, out=str(OUT / name), resume=resume)
