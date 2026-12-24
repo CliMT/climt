@@ -92,13 +92,11 @@ class PlanMonitor(sympl.Monitor):
         self._time = time
         self._step_index += 1
         self._left -= 1
-        # Host samples first: if device_step raises, the plan's step count
-        # (device_step counts) falls behind the monitor's and flush drops them.
-        # For the same reason the windows' carries reach the plan only with
-        # device_step's.
-        carries = plan.filter_step(plan.carries, fields, self._step_index, np)
+        # If one of these raises, the plan's step count falls behind the
+        # monitor's, and flush drops the host samples.
+        carries = plan.device_step(plan.carries, fields, self._step_index, np)
         plan.host_step(self._samples, fields, self._step_index, time, np, carries)
-        plan.carries = plan.device_step(carries, fields, self._step_index, np)
+        plan.stepped(carries)
         if self._left == 0:
             emitted, plan.carries = plan.device_emit(plan.carries, fields,
                                                      self._stretch.emits, np)

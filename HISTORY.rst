@@ -5,14 +5,6 @@ History
 Unreleased
 ----------
 
-* **Added** — ``filters=[...]`` on every ``climt.io`` analysis: steps between the model and the
-  analysis, run in the order written. ``Mean(Every(hours=3))`` is a time mean that feeds what
-  follows it, so a tracker can run on 3-hourly mean wind at 300 hPa
-  (``filters=[PressureLevels([30000]), Mean(Every(hours=3))]``) and ``TimeMax`` can take the
-  monthly maximum of daily means. Host analyses can now take ``ZonalMean`` and ``GlobalMean``
-  too. ``levels=`` and ``reduce=`` give the same output, names and signatures as before, and runs
-  started with them resume. **Changed** — a transform of your own is given only the model
-  fields it names in ``requires``, no longer all of them.
 * **Fixed** — ``liquid_water_path`` and ``ice_water_path`` in the ``daily_means.nc`` of
   ``examples/simcloud_test/amip_runs.py`` are grid means. They were sums of the in-cloud paths
   (condensate / cover): in a 5-day Sundqvist run up to 6.0 kg m^-2 where the column held at most
@@ -368,17 +360,19 @@ Unreleased
   ``285.0007135 -> 285.0007121 K`` (``-1.39e-6 K``).
 * **Added** — ``climt.io``, output plans: one declaration of what a run
   writes, used unchanged by the numba ``ColumnModel``, ``JaxColumnModel``,
-  ``JaxGCM`` and plain sympl loops. Everything is an analysis, and the store
-  only receives what analyses emit. Public names: ``OutputPlan``,
-  ``Checkpoint``, ``RunInterrupted``, ``latest_checkpoint``, ``PlanMonitor``;
-  schedules ``Every``, ``Monthly``; analyses ``Analysis``,
-  ``DeviceAnalysis``, ``Snapshot``, ``TimeMean``, ``TimeMin``, ``TimeMax``,
-  ``Derived``, ``HostAnalysis``; transforms ``PressureLevels``,
-  ``GlobalMean``, ``ZonalMean``; store ``RunStore``, ``open_run``; and
-  ``ArraySpec`` (``climt._core.compile.ArraySpec``) for custom analyses'
-  output specs. Means, minima, maxima and space reductions propagate NaN, so
-  a blow-up stays visible; only analyses on pressure levels ignore NaN, and
-  their time aggregates store ``n_valid_<field>`` per field. Built
+  ``JaxGCM`` and plain sympl loops. Everything written is an
+  ``Output(name, fields, steps)``: the fields go through the steps in order,
+  and what leaves the last one is written, as in ``Output("daily",
+  ["air_temperature"], [PressureLevels([50000]), Mean(Every(days=1))])`` or
+  ``Output("hottest_day", ["surface_temperature"], [Mean(Every(days=1)),
+  Max(Monthly())])``. Steps: ``PressureLevels``, ``ZonalMean``,
+  ``GlobalMean``; ``Sample``, ``Mean``, ``Min``, ``Max``, with a period
+  ``Every`` or ``Monthly``; and your own, from ``Transform``, ``TimeStep`` or,
+  for Python code such as a tracker, ``HostStep``. Other public names:
+  ``OutputPlan``, ``Checkpoint``, ``RunInterrupted``, ``latest_checkpoint``,
+  ``PlanMonitor``, ``Derived``, ``RunStore``, ``open_run`` and ``ArraySpec``.
+  NaN propagates, so a blow-up stays visible; only what follows
+  ``PressureLevels`` ignores it, and stores ``n_valid_<field>``. Built
   models take a plan in ``run(n_steps, outputs=plan)`` and the new
   ``run_until(end_time, outputs=plan)``; ``plan.monitor(timestep)`` drives
   it from a sympl loop; ``run_function(n_steps, plan)`` stays pure for
@@ -387,7 +381,12 @@ Unreleased
   continue a run (bit for bit for the built models), and SIGTERM/SIGINT
   checkpoint at the next cut. New ``io`` extra
   (``pip install "climt[io]"``: zarr, pyarrow, xarray); ``import climt``
-  imports none of them. Documented in ``docs/user-guide/output.qmd``.
+  imports none of them. Documented in ``docs/user-guide/output.qmd`` and
+  ``docs/user-guide/output_recipes.qmd``. The classes ``TimeMean``,
+  ``TimeMin``, ``TimeMax``, ``Snapshot``, ``DeviceAnalysis`` and
+  ``HostAnalysis`` of earlier development versions are gone, with their
+  keywords ``emit=``, ``sample=``, ``levels=`` and ``reduce=``: finish a run
+  started with them on the climt that started it.
 * **Changed** — ``examples/aquaplanet/run.py`` writes its output through one
   ``OutputPlan``: daily global and zonal means of the profiles, daily global
   means of the surface fields and of ``toa_net_downward_radiative_flux``,

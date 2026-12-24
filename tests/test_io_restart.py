@@ -36,8 +36,8 @@ except ImportError:  # the numba cases still run
 
 import climt  # noqa: E402
 from climt.io import (  # noqa: E402
-    Checkpoint, Derived, Every, HostAnalysis, Monthly, OutputPlan, RunInterrupted, RunStore,
-    Snapshot, TimeMean, open_run)
+    Checkpoint, Derived, Every, HostStep, Mean, Monthly, Output, OutputPlan, RunInterrupted,
+    RunStore, Sample, open_run)
 
 START = datetime(2000, 1, 1)
 DT = timedelta(minutes=30)
@@ -143,9 +143,9 @@ _PLAIN = (np.ndarray, np.generic, int, float, bool, str, datetime, timedelta, ty
 # -- the month ------------------------------------------------------------------
 def month_plan(root, resume=None):
     return OutputPlan(root, [
-        TimeMean(["air_temperature", "specific_humidity"], emit=Monthly()),
-        TimeMean(["air_temperature"], emit=Every(days=1)),
-        Snapshot(["air_temperature"], emit=Every(hours=12)),
+        Output("time_mean_monthly", ["air_temperature", "specific_humidity"], [Mean(Monthly())]),
+        Output("time_mean_1d", ["air_temperature"], [Mean(Every(days=1))]),
+        Output("snapshot_12h", ["air_temperature"], [Sample(Every(hours=12))]),
         Checkpoint(Every(days=5)),
     ], resume=resume)
 
@@ -196,7 +196,8 @@ def test_resume_mid_month_equals_uninterrupted(tmp_path, backend):
 
 def test_resume_truncates_uncommitted(tmp_path):
     def plan(root, resume=None):
-        return OutputPlan(root, [TimeMean(["air_temperature"], emit=Every(days=1)),
+        return OutputPlan(root, [Output("time_mean_1d", ["air_temperature"],
+                                        [Mean(Every(days=1))]),
                                  Checkpoint(Every(days=1))], resume=resume)
 
     root = tmp_path / "run"
@@ -240,7 +241,8 @@ def test_resume_truncates_uncommitted(tmp_path):
 
 
 def test_resume_with_different_plan_refused(tmp_path):
-    first = OutputPlan(tmp_path, [TimeMean(["air_temperature"], emit=Every(hours=6)),
+    first = OutputPlan(tmp_path, [Output("time_mean_6h", ["air_temperature"],
+                                         [Mean(Every(hours=6))]),
                                   Checkpoint(Every(hours=6))])
     model = cheap_column("numba")
     model.run_until(START + timedelta(hours=12), outputs=first)
@@ -248,8 +250,10 @@ def test_resume_with_different_plan_refused(tmp_path):
     run_json = (tmp_path / "run.json").read_text()
 
     model = cheap_column("numba")
-    changed = OutputPlan(tmp_path, [TimeMean(["air_temperature"], emit=Every(hours=6)),
-                                    Snapshot(["air_temperature"], emit=Every(hours=6)),
+    changed = OutputPlan(tmp_path, [Output("time_mean_6h", ["air_temperature"],
+                                           [Mean(Every(hours=6))]),
+                                    Output("snapshot_6h", ["air_temperature"],
+                                           [Sample(Every(hours=6))]),
                                     Checkpoint(Every(hours=6))], resume="latest")
     with pytest.raises(ValueError) as info:
         model.run_until(START + timedelta(days=1), outputs=changed)
@@ -270,7 +274,8 @@ def test_one_checkpoint_per_plan(tmp_path):
 @pytest.mark.parametrize("backend", BACKENDS)
 def test_run_until_twice_is_a_noop_the_second_time(tmp_path, backend):
     model = cheap_column(backend)
-    plan = OutputPlan(tmp_path, [TimeMean(["air_temperature"], emit=Every(hours=6))])
+    plan = OutputPlan(tmp_path, [Output("time_mean_6h", ["air_temperature"],
+                                        [Mean(Every(hours=6))])])
     t = START + timedelta(hours=12)
     model.run_until(t, outputs=plan)
     assert model.time == t and model.step_index == 24
@@ -289,7 +294,7 @@ def test_run_until_twice_is_a_noop_the_second_time(tmp_path, backend):
 
 
 # -- signals --------------------------------------------------------------------
-class KillsOnFirstUpdate(HostAnalysis):
+class KillsOnFirstUpdate(HostStep):
     """Counts its samples; with ``kill=True`` sends SIGTERM to this process on
     its first update (on the host worker thread)."""
 
@@ -314,9 +319,9 @@ class KillsOnFirstUpdate(HostAnalysis):
 def test_sigterm_checkpoints_at_next_cut(tmp_path):
     def plan(root, kill, resume=None):
         return OutputPlan(root, [
-            TimeMean(["air_temperature"], emit=Every(days=1)),
-            KillsOnFirstUpdate(["air_temperature"], sample=Every(hours=1), emit=Every(days=1),
-                               kill=kill)],
+            Output("time_mean_1d", ["air_temperature"], [Mean(Every(days=1))]),
+            Output("kills_on_first_update_1d", ["air_temperature"],
+                   [Sample(Every(hours=1)), KillsOnFirstUpdate(Every(days=1), kill=kill)])],
             max_stretch=timedelta(hours=6), resume=resume)
 
     received = []
@@ -363,7 +368,8 @@ def test_sigterm_checkpoints_at_next_cut(tmp_path):
 
 def test_close_keeps_open_period_in_checkpoint(tmp_path):
     def plan(root, resume=None):
-        return OutputPlan(root, [TimeMean(["air_temperature"], emit=Every(days=2)),
+        return OutputPlan(root, [Output("time_mean_2d", ["air_temperature"],
+                                        [Mean(Every(days=2))]),
                                  Checkpoint(Every(days=10))], resume=resume)
 
     model = cheap_column("numba")
@@ -373,7 +379,7 @@ def test_close_keeps_open_period_in_checkpoint(tmp_path):
     assert "time_mean_2d" not in open_run(tmp_path / "run")   # the open period: not emitted
     assert checkpoint_names(tmp_path / "run") == ["ckpt-2000-01-02T00:00:00"]
     ckpt = load_checkpoint(tmp_path / "run", "ckpt-2000-01-02T00:00:00")
-    assert int(ckpt["device"]["time_mean_2d"]["n_samples"]) == 48
+    assert int(ckpt["device"]["time_mean_2d/0"]["n"]) == 48
     assert ckpt["period_start"]["time_mean_2d"] == START
 
     model = cheap_column("numba")
@@ -462,7 +468,8 @@ def test_monitor_resume_continues_the_plan(tmp_path):
     from tests.test_io_plan_numba import dry_column, sympl_loop
 
     def plan(root, resume=None):
-        return OutputPlan(root, [TimeMean(["air_temperature"], emit=Every(days=1)),
+        return OutputPlan(root, [Output("time_mean_1d", ["air_temperature"],
+                                        [Mean(Every(days=1))]),
                                  Checkpoint(Every(hours=12))], resume=resume)
 
     dt = timedelta(minutes=10)
@@ -477,7 +484,7 @@ def test_monitor_resume_continues_the_plan(tmp_path):
     assert checkpoint_names(tmp_path / "run") == ["ckpt-2000-01-01T12:00:00"]
     ckpt = load_checkpoint(tmp_path / "run", "ckpt-2000-01-01T12:00:00")
     assert ckpt["model"] is None and ckpt["time"] == half["time"]
-    assert int(ckpt["device"]["time_mean_1d"]["n_samples"]) == 72
+    assert int(ckpt["device"]["time_mean_1d/0"]["n"]) == 72
     # The loop restarts from its own state at the checkpoint (the script's job).
     resumed = plan(tmp_path / "run", resume="latest")
     sympl_loop(half, kwargs, 72, resumed.monitor(dt))
@@ -523,7 +530,8 @@ def _store_bytes(root):
 
 
 def _six_hourly(root, resume=None, extra=()):
-    return OutputPlan(root, [TimeMean(["air_temperature"], emit=Every(hours=6)), *extra],
+    return OutputPlan(root, [Output("time_mean_6h", ["air_temperature"],
+                                    [Mean(Every(hours=6))]), *extra],
                       resume=resume)
 
 
@@ -548,8 +556,9 @@ def test_committed_output_without_a_checkpoint_is_refused(tmp_path, resume):
 
 @pytest.mark.parametrize("resume", [None, "latest"])
 def test_another_plans_store_is_refused(tmp_path, resume):
-    # An empty commit, but written by a plan with other analyses.
-    other = _six_hourly(tmp_path, extra=[Snapshot(["air_temperature"], emit=Every(hours=6))])
+    # An empty commit, but written by a plan with other outputs.
+    other = _six_hourly(tmp_path, extra=[Output("snapshot_6h", ["air_temperature"],
+                                                [Sample(Every(hours=6))])])
     cheap_column("numba").run(0, outputs=other)
     other.close()
     before = _store_bytes(tmp_path)
@@ -582,7 +591,7 @@ def test_fresh_start_over_an_empty_commit_clears_leftovers(tmp_path, resume):
 
 
 # -- a run that stops between cuts ------------------------------------------------
-class Counts(HostAnalysis):
+class Counts(HostStep):
     """Counts its samples; emits the count as a table."""
 
     def init(self, specs):
@@ -596,8 +605,8 @@ class Counts(HostAnalysis):
 
 
 def _daily(root, resume=None):
-    return OutputPlan(root, [TimeMean(["air_temperature"], emit=Every(days=1)),
-                             Counts(["air_temperature"], emit=Every(days=1)),
+    return OutputPlan(root, [Output("time_mean_1d", ["air_temperature"], [Mean(Every(days=1))]),
+                             Output("counts_1d", ["air_temperature"], [Counts(Every(days=1))]),
                              Checkpoint(Every(days=1))], resume=resume)
 
 
@@ -620,7 +629,7 @@ def test_monitor_stopped_mid_stretch_checkpoints_where_it_stopped(tmp_path):
                                                   "ckpt-2000-01-02T06:00:00"]
     ckpt = load_checkpoint(tmp_path / "run", "ckpt-2000-01-02T06:00:00")
     assert ckpt["time"] == stopped["time"] == START + timedelta(hours=30)
-    assert int(ckpt["device"]["time_mean_1d"]["n_samples"]) == 6
+    assert int(ckpt["device"]["time_mean_1d/0"]["n"]) == 6
     assert ckpt["host"]["counts_1d"] == 6
 
     resumed = _daily(tmp_path / "run", resume="latest")
@@ -668,7 +677,8 @@ def test_close_after_a_run_that_raised_mid_stretch(tmp_path, emit_partial):
         real_step()
 
     model.step = step
-    plan = OutputPlan(tmp_path, [TimeMean(["air_temperature"], emit=Every(hours=1)),
+    plan = OutputPlan(tmp_path, [Output("time_mean_1h", ["air_temperature"],
+                                        [Mean(Every(hours=1))]),
                                  Checkpoint(Every(hours=1))])
     with pytest.raises(_StepFails):
         model.run(12, outputs=plan)
@@ -685,7 +695,8 @@ def test_latest_checkpoint(tmp_path):
     from tests.test_io_plan_numba import dry_model
 
     assert latest_checkpoint(tmp_path / "nothing") is None
-    plan = OutputPlan(tmp_path, [Snapshot(["air_temperature"], emit=Every(hours=1)),
+    plan = OutputPlan(tmp_path, [Output("snapshot_1h", ["air_temperature"],
+                                        [Sample(Every(hours=1))]),
                                  Checkpoint(Every(hours=1))])
     assert latest_checkpoint(tmp_path) is None
     dry_model().run(18, outputs=plan)
@@ -702,7 +713,7 @@ def test_monitor_store_that_raised_is_not_flushed(tmp_path):
     before, so ``close`` does not label them with the failed step's time."""
     from tests.test_io_plan_numba import dry_column, sympl_loop
 
-    class FailsAtHour27(TimeMean):
+    class FailsAtHour27(Mean):
         def update(self, carry, fields, xp):
             self.calls = getattr(self, "calls", 0) + 1
             if self.calls == 27:
@@ -711,7 +722,8 @@ def test_monitor_store_that_raised_is_not_flushed(tmp_path):
 
     dt = timedelta(hours=1)
     state, kwargs = dry_column(start=START, timestep=dt)
-    plan = OutputPlan(tmp_path, [FailsAtHour27(["air_temperature"], emit=Every(days=1)),
+    plan = OutputPlan(tmp_path, [Output("time_mean_1d", ["air_temperature"],
+                                        [FailsAtHour27(Every(days=1))]),
                                  Checkpoint(Every(days=1))])
     with pytest.raises(_StepFails):
         sympl_loop(state, kwargs, 30, plan.monitor(dt))

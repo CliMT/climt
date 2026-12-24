@@ -61,9 +61,10 @@ from climt.io import (  # noqa: E402
     Derived,
     Every,
     GlobalMean,
+    Mean,
     Monthly,
+    Output,
     OutputPlan,
-    TimeMean,
     ZonalMean,
     open_run,
 )
@@ -236,15 +237,17 @@ SCALAR_FIELDS = ("surface_temperature", "surface_air_pressure", "convective_prec
                  "stratiform_precipitation_rate", "surface_upward_latent_heat_flux",
                  "surface_upward_sensible_heat_flux") + DERIVED
 GLOBAL_MEANS = "time_mean_1d_global_mean"
+ZONAL_MEANS = "time_mean_1d_zonal_mean"
+MONTHLY_MAPS = "time_mean_monthly"
 
 
 def make_plan(run_dir, checkpoint_every=timedelta(days=30), resume=None):
     """Daily global and zonal means, monthly mean maps and checkpoints."""
-    daily = Every(days=1)
+    daily_mean = Mean(Every(days=1))
     return OutputPlan(run_dir, [
-        TimeMean(PROFILE_FIELDS + SCALAR_FIELDS, emit=daily, reduce=GlobalMean()),
-        TimeMean(PROFILE_FIELDS + ("latitude",), emit=daily, reduce=ZonalMean()),
-        TimeMean(SCALAR_FIELDS, emit=Monthly()),
+        Output(GLOBAL_MEANS, PROFILE_FIELDS + SCALAR_FIELDS, [GlobalMean(), daily_mean]),
+        Output(ZONAL_MEANS, PROFILE_FIELDS + ("latitude",), [ZonalMean(), daily_mean]),
+        Output(MONTHLY_MAPS, SCALAR_FIELDS, [Mean(Monthly())]),
         Checkpoint(Every(seconds=int(checkpoint_every.total_seconds()))),
     ], resume=resume)
 

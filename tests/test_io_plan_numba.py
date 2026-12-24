@@ -20,8 +20,8 @@ pytest.importorskip("xarray")
 import climt  # noqa: E402
 from climt._core.column_model import RunResult  # noqa: E402
 from climt.io import (  # noqa: E402
-    Derived, Every, GlobalMean, HostAnalysis, OutputPlan, PlanMonitor, PressureLevels,
-    Snapshot, TimeMean, open_run)
+    Derived, Every, GlobalMean, HostStep, Mean, Output, OutputPlan, PlanMonitor,
+    PressureLevels, Sample, open_run)
 
 DT = timedelta(minutes=10)
 
@@ -73,8 +73,10 @@ def sympl_loop(state, kwargs, n_steps, monitor):
 
 def test_time_mean_equals_mean_of_snapshots(tmp_path):
     model = dry_model()
-    plan = OutputPlan(tmp_path, [TimeMean(["air_temperature"], emit=Every(hours=6)),
-                                 Snapshot(["air_temperature"], emit=Every(minutes=10))])
+    plan = OutputPlan(tmp_path, [Output("time_mean_6h", ["air_temperature"],
+                                        [Mean(Every(hours=6))]),
+                                 Output("snapshot_10min", ["air_temperature"],
+                                        [Sample(Every(minutes=10))])])
     assert model.run(72, outputs=plan) is None
     plan.close()
     out = open_run(tmp_path)
@@ -102,8 +104,9 @@ def test_time_mean_equals_mean_of_snapshots(tmp_path):
 
 
 def _plan(root):
-    return OutputPlan(root, [TimeMean(["air_temperature"], emit=Every(hours=12)),
-                             Snapshot(["surface_temperature"], emit=Every(hours=1))])
+    return OutputPlan(root, [Output("time_mean_12h", ["air_temperature"], [Mean(Every(hours=12))]),
+                             Output("snapshot_1h", ["surface_temperature"],
+                                    [Sample(Every(hours=1))])])
 
 
 def test_one_plan_across_two_runs_equals_one_run(tmp_path):
@@ -133,7 +136,8 @@ def test_second_run_must_continue_the_first(tmp_path):
 def test_mid_period_start_is_partial(tmp_path):
     start = datetime(2000, 1, 1, 3)
     model = dry_model(start)
-    plan = OutputPlan(tmp_path, [TimeMean(["air_temperature"], emit=Every(days=1))])
+    plan = OutputPlan(tmp_path, [Output("time_mean_1d", ["air_temperature"],
+                                        [Mean(Every(days=1))])])
     model.run(144, outputs=plan)
     plan.close()
     tm = open_run(tmp_path)["time_mean_1d"]
@@ -147,7 +151,8 @@ def test_mid_period_start_is_partial(tmp_path):
 def test_close_emit_partial_emits_the_open_period(tmp_path):
     start = datetime(2000, 1, 1, 3)
     model = dry_model(start)
-    plan = OutputPlan(tmp_path, [TimeMean(["air_temperature"], emit=Every(days=1))])
+    plan = OutputPlan(tmp_path, [Output("time_mean_1d", ["air_temperature"],
+                                        [Mean(Every(days=1))])])
     model.run(144, outputs=plan)
     plan.close(emit_partial=True)
     tm = open_run(tmp_path)["time_mean_1d"]
@@ -159,8 +164,8 @@ def test_close_emit_partial_emits_the_open_period(tmp_path):
 
 def test_missing_field_raises_keyerror_naming_both(tmp_path):
     model = dry_model()
-    plan = OutputPlan(tmp_path, [Snapshot(["air_temperature", "eastward_wind"],
-                                          emit=Every(hours=1))])
+    plan = OutputPlan(tmp_path, [Output("snapshot_1h", ["air_temperature", "eastward_wind"],
+                                        [Sample(Every(hours=1))])])
     with pytest.raises(KeyError, match="snapshot_1h: eastward_wind is not in the model"):
         model.run(6, outputs=plan)
     assert model.step_index == 0
@@ -171,13 +176,14 @@ def test_missing_derived_input_raises_keyerror(tmp_path):
                     ["eastward_wind", "northward_wind"],
                     lambda xp, eastward_wind, northward_wind: xp.hypot(eastward_wind,
                                                                        northward_wind))
-    plan = OutputPlan(tmp_path, [Snapshot([speed], emit=Every(hours=1), name="speed")])
+    plan = OutputPlan(tmp_path, [Output("speed", [speed], [Sample(Every(hours=1))])])
     with pytest.raises(KeyError, match="speed: eastward_wind is not in the model"):
         dry_model().run(6, outputs=plan)
 
 
 def test_schedule_not_a_multiple_of_the_step(tmp_path):
-    plan = OutputPlan(tmp_path, [Snapshot(["air_temperature"], emit=Every(minutes=25))])
+    plan = OutputPlan(tmp_path, [Output("snapshot_25min", ["air_temperature"],
+                                        [Sample(Every(minutes=25))])])
     with pytest.raises(ValueError, match="25 min.*dt = 10 min"):
         dry_model().run(6, outputs=plan)
 
@@ -201,8 +207,9 @@ def test_list_outputs_still_return_runresult():
 def test_sample_schedule_gates_updates(tmp_path):
     model = dry_model()
     plan = OutputPlan(tmp_path, [
-        TimeMean(["air_temperature"], emit=Every(hours=6), sample=Every(minutes=30)),
-        Snapshot(["air_temperature"], emit=Every(minutes=30)),
+        Output("time_mean_6h", ["air_temperature"],
+               [Sample(Every(minutes=30)), Mean(Every(hours=6))]),
+        Output("snapshot_30min", ["air_temperature"], [Sample(Every(minutes=30))]),
     ])
     model.run(36, outputs=plan)
     plan.close()
@@ -216,8 +223,8 @@ def test_sample_schedule_gates_updates(tmp_path):
 def test_pressure_levels_write_plev_and_n_valid(tmp_path):
     model = dry_model()
     levels = PressureLevels([85000, 50000])
-    plan = OutputPlan(tmp_path, [TimeMean(["air_temperature"], emit=Every(hours=1),
-                                          levels=levels)])
+    plan = OutputPlan(tmp_path, [Output("time_mean_1h_plev850_500", ["air_temperature"],
+                                        [levels, Mean(Every(hours=1))])])
     model.run(6, outputs=plan)
     plan.close()
     tm = open_run(tmp_path)["time_mean_1h_plev850_500"]
@@ -227,7 +234,7 @@ def test_pressure_levels_write_plev_and_n_valid(tmp_path):
     assert np.all(np.isfinite(tm["air_temperature"].values))
 
 
-class CountSamples(HostAnalysis):
+class CountSamples(HostStep):
     def init(self, specs):
         return 0
 
@@ -241,9 +248,9 @@ class CountSamples(HostAnalysis):
 
 def test_in_memory_plan_keeps_results():
     model = dry_model()
-    plan = OutputPlan(None, [TimeMean(["air_temperature"], emit=Every(hours=1)),
-                             CountSamples(["air_temperature"], emit=Every(hours=1),
-                                          sample=Every(minutes=20))])
+    plan = OutputPlan(None, [Output("time_mean_1h", ["air_temperature"], [Mean(Every(hours=1))]),
+                             Output("count_samples_1h", ["air_temperature"],
+                                    [Sample(Every(minutes=20)), CountSamples(Every(hours=1))])])
     model.run(12, outputs=plan)
     plan.close()
     means = plan.results["time_mean_1h"]
@@ -254,9 +261,9 @@ def test_in_memory_plan_keeps_results():
     assert [int(df["n"][0]) for _, _, df in counts] == [3, 3]
 
 
-class FailsAfterAnHour(HostAnalysis):
+class FailsAfterAnHour(HostStep):
     def __init__(self, start):
-        super().__init__(["air_temperature"], emit=Every(hours=1))
+        super().__init__(Every(hours=1))
         self.limit = start + timedelta(hours=1)
 
     def init(self, specs):
@@ -271,10 +278,12 @@ class FailsAfterAnHour(HostAnalysis):
         return pd.DataFrame({"n": [carry]}), 0
 
 
-def test_host_analysis_error_raises_in_run_at_next_cut(tmp_path):
+def test_host_step_error_raises_in_run_at_next_cut(tmp_path):
     model = dry_model()
-    plan = OutputPlan(tmp_path, [FailsAfterAnHour(model.time),
-                                 Snapshot(["air_temperature"], emit=Every(hours=1))])
+    plan = OutputPlan(tmp_path, [Output("fails_after_an_hour_1h", ["air_temperature"],
+                                        [FailsAfterAnHour(model.time)]),
+                                 Output("snapshot_1h", ["air_temperature"],
+                                        [Sample(Every(hours=1))])])
     with pytest.raises(RuntimeError, match="tracker failed"):
         model.run(12, outputs=plan)
     groups = json.loads((tmp_path / "run.json").read_text())["groups"]
@@ -287,8 +296,10 @@ def test_host_analysis_error_raises_in_run_at_next_cut(tmp_path):
 
 def test_close_does_not_raise_the_worker_error_again(tmp_path):
     model = dry_model()
-    plan = OutputPlan(tmp_path, [FailsAfterAnHour(model.time),
-                                 Snapshot(["air_temperature"], emit=Every(hours=1))])
+    plan = OutputPlan(tmp_path, [Output("fails_after_an_hour_1h", ["air_temperature"],
+                                        [FailsAfterAnHour(model.time)]),
+                                 Output("snapshot_1h", ["air_temperature"],
+                                        [Sample(Every(hours=1))])])
     with pytest.raises(RuntimeError, match="tracker failed"):
         model.run(12, outputs=plan)
     before = (tmp_path / "run.json").read_text()
@@ -297,7 +308,7 @@ def test_close_does_not_raise_the_worker_error_again(tmp_path):
     assert (tmp_path / "run.json").read_text() == before
 
 
-class HourlyMeanOnHost(HostAnalysis):
+class HourlyMeanOnHost(HostStep):
     """Emits the mean of its samples under its input's name, with no output_specs."""
 
     def init(self, specs):
@@ -312,8 +323,8 @@ class HourlyMeanOnHost(HostAnalysis):
 
 def test_host_grid_output_named_as_an_input_takes_its_spec(tmp_path):
     model = dry_model()
-    host = HourlyMeanOnHost(["air_temperature"], emit=Every(hours=1),
-                            levels=PressureLevels([50000]))
+    host = Output("hourly_mean_on_host_1h_plev500", ["air_temperature"],
+                  [PressureLevels([50000]), HourlyMeanOnHost(Every(hours=1))])
     plan = OutputPlan(tmp_path, [host])
     model.run(6, outputs=plan)
     plan.close()
@@ -330,24 +341,25 @@ class EmitsAHistogram(HourlyMeanOnHost):
 
 def test_host_grid_output_without_a_spec_raises(tmp_path):
     model = dry_model()
-    plan = OutputPlan(tmp_path, [EmitsAHistogram(["air_temperature"], emit=Every(hours=1))])
+    plan = OutputPlan(tmp_path, [Output("emits_a_histogram_1h", ["air_temperature"],
+                                        [EmitsAHistogram(Every(hours=1))])])
     with pytest.raises(ValueError, match="emits_a_histogram_1h.*histogram.*output_specs"):
         model.run(6, outputs=plan)
 
 
 def test_monitor_matches_built_model(tmp_path):
-    def analyses():
-        return [TimeMean(["air_temperature", "upwelling_longwave_flux_in_air"],
-                         emit=Every(hours=6)),
-                Snapshot(["surface_temperature"], emit=Every(hours=2))]
+    def outputs():
+        return [Output("time_mean_6h", ["air_temperature", "upwelling_longwave_flux_in_air"],
+                       [Mean(Every(hours=6))]),
+                Output("snapshot_2h", ["surface_temperature"], [Sample(Every(hours=2))])]
 
     model = dry_model()
-    built = OutputPlan(tmp_path / "built", analyses())
+    built = OutputPlan(tmp_path / "built", outputs())
     model.run(144, outputs=built)
     built.close()
 
     state, kwargs = dry_column()
-    looped = OutputPlan(tmp_path / "loop", analyses())
+    looped = OutputPlan(tmp_path / "loop", outputs())
     monitor = looped.monitor(DT)
     assert isinstance(monitor, PlanMonitor)
     assert isinstance(monitor, sympl.Monitor)
@@ -372,8 +384,8 @@ def test_monitor_matches_built_model(tmp_path):
 
 def test_monitor_refuses_a_skipped_step(tmp_path):
     state, kwargs = dry_column()
-    monitor = OutputPlan(tmp_path, [Snapshot(["air_temperature"],
-                                             emit=Every(hours=1))]).monitor(DT)
+    monitor = OutputPlan(tmp_path, [Output("snapshot_1h", ["air_temperature"],
+                                           [Sample(Every(hours=1))])]).monitor(DT)
     state["time"] += DT
     monitor.store(state)
     state["time"] += 2 * DT
@@ -386,8 +398,8 @@ def test_monitor_with_unyt_backend(tmp_path):
     state, kwargs = dry_column(timestep=climt.UnytTimeDelta(seconds=600))
     assert isinstance(state["air_temperature"], climt.UnytStateContainer)
     plan = OutputPlan(tmp_path, [
-        Snapshot(["air_temperature", "air_pressure"], emit=Every(minutes=10)),
-        TimeMean(["air_temperature"], emit=Every(hours=1)),
+        Output("snapshot_10min", ["air_temperature", "air_pressure"], [Sample(Every(minutes=10))]),
+        Output("time_mean_1h", ["air_temperature"], [Mean(Every(hours=1))]),
     ])
     final = sympl_loop(state, kwargs, 6, plan.monitor(kwargs["timestep"]))
     plan.close()
@@ -405,8 +417,8 @@ def test_monitor_with_unyt_backend(tmp_path):
     # The same loop under the DataArray backend stores the same values.
     sympl.set_backend(sympl.DataArrayBackend())
     state, kwargs = dry_column()
-    plan = OutputPlan(tmp_path / "dataarray", [Snapshot(["air_temperature"],
-                                                        emit=Every(minutes=10))])
+    plan = OutputPlan(tmp_path / "dataarray", [Output("snapshot_10min", ["air_temperature"],
+                                                      [Sample(Every(minutes=10))])])
     sympl_loop(state, kwargs, 6, plan.monitor(DT))
     plan.close()
     np.testing.assert_allclose(
@@ -414,20 +426,21 @@ def test_monitor_with_unyt_backend(tmp_path):
         snap["air_temperature"].values, rtol=1e-12)
 
 
-def test_signature_lists_the_analyses(tmp_path):
-    analyses = [TimeMean(["air_temperature"], emit=Every(hours=6)),
-                Snapshot(["air_temperature"], emit=Every(hours=1))]
-    plan = OutputPlan(tmp_path, analyses)
-    assert plan.signature() == tuple(a.signature() for a in analyses)
+def test_signature_lists_the_outputs(tmp_path):
+    outputs = [Output("time_mean_6h", ["air_temperature"], [Mean(Every(hours=6))]),
+               Output("snapshot_1h", ["air_temperature"], [Sample(Every(hours=1))])]
+    plan = OutputPlan(tmp_path, outputs)
+    assert plan.signature() == tuple(o.signature() for o in outputs)
 
 
 def test_duplicate_names_raise_at_construction(tmp_path):
     with pytest.raises(ValueError, match="time_mean_6h"):
-        OutputPlan(tmp_path, [TimeMean(["air_temperature"], emit=Every(hours=6)),
-                              TimeMean(["surface_temperature"], emit=Every(hours=6))])
+        OutputPlan(tmp_path, [Output("time_mean_6h", ["air_temperature"], [Mean(Every(hours=6))]),
+                              Output("time_mean_6h", ["surface_temperature"],
+                                     [Mean(Every(hours=6))])])
 
 
-class LevelSlices(HostAnalysis):
+class LevelSlices(HostStep):
     def init(self, specs):
         self.seen_spec = specs["air_temperature"]
         return []
@@ -439,15 +452,17 @@ class LevelSlices(HostAnalysis):
         return pd.DataFrame({"t500": [float(a[0, 0, 0]) for a in carry]}), []
 
 
-def test_host_analysis_with_levels_receives_interpolated_copies():
+def test_host_step_after_pressure_levels_receives_interpolated_copies():
     model = dry_model()
-    host = LevelSlices(["air_temperature"], emit=Every(hours=1), levels=PressureLevels([50000]))
-    snap = Snapshot(["air_temperature"], emit=Every(minutes=10), levels=PressureLevels([50000]))
+    host = Output("level_slices_1h_plev500", ["air_temperature"],
+                  [PressureLevels([50000]), LevelSlices(Every(hours=1))])
+    snap = Output("snapshot_10min_plev500", ["air_temperature"],
+                  [PressureLevels([50000]), Sample(Every(minutes=10))])
     plan = OutputPlan(None, [host, snap])
     model.run(6, outputs=plan)
     plan.close()
-    assert host.seen_spec.dims == ("plev", "lat", "lon")
-    assert host.seen_spec.shape == (1, 1, 1)
+    assert host.host.seen_spec.dims == ("plev", "lat", "lon")
+    assert host.host.seen_spec.shape == (1, 1, 1)
     (_, _, df), = plan.results[host.name]
     expected = [float(arrays["air_temperature"][0, 0, 0])
                 for _, _, arrays in plan.results[snap.name]]
@@ -461,15 +476,16 @@ def test_global_mean_on_a_built_column(tmp_path):
     model = dry_model()
     assert "latitude" not in model.state
     plan = OutputPlan(tmp_path, [
-        TimeMean(["air_temperature"], emit=Every(hours=1), reduce=GlobalMean()),
-        TimeMean(["air_temperature"], emit=Every(hours=1)),
+        Output("time_mean_1h_global_mean", ["air_temperature"],
+               [GlobalMean(), Mean(Every(hours=1))]),
+        Output("time_mean_1h", ["air_temperature"], [Mean(Every(hours=1))]),
     ])
     model.run(6, outputs=plan)
     plan.close()
     out = open_run(tmp_path)
     gm = out["time_mean_1h_global_mean"]["air_temperature"]
     assert gm.dims == ("time", "mid_levels")
-    assert gm.attrs["cell_methods"] == "time: mean area: mean"
+    assert gm.attrs["cell_methods"] == "area: mean time: mean"
     # one column: the area mean is the column's value
     np.testing.assert_allclose(gm.values[0],
                                out["time_mean_1h"]["air_temperature"].values[0, :, 0, 0],

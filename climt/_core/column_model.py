@@ -554,7 +554,7 @@ class ColumnModel(object):
         if _is_output_plan(outputs):
             if output_every != 1:
                 raise ValueError("output_every does not apply to an OutputPlan; give each "
-                                 "analysis its own schedule")
+                                 "output its own schedule")
             self._bind_plan(outputs)
             with self._run_threads(), outputs.running(self):
                 self._run_plan(outputs, n_steps)
@@ -632,15 +632,15 @@ class ColumnModel(object):
                   model=self)
 
     def _run_plan(self, plan, n_steps):
-        """Step in Python; device analyses run as numpy after every step."""
+        """Step in Python; the plan advances in numpy after every step."""
         for stretch in plan.stretches(self.time, self.step_index, n_steps):
             samples = {}
             for _ in range(stretch.n_steps):
                 self.step()
                 fields = {**self.static_fields, **self.state}
-                carries = plan.filter_step(plan.carries, fields, self.step_index, np)
-                plan.carries = plan.device_step(carries, fields, self.step_index, np)
-                plan.host_step(samples, fields, self.step_index, self.time, np, plan.carries)
+                carries = plan.device_step(plan.carries, fields, self.step_index, np)
+                plan.host_step(samples, fields, self.step_index, self.time, np, carries)
+                plan.stepped(carries)
             emitted, plan.carries = plan.device_emit(plan.carries, fields,
                                                      stretch.emits, np)
             plan.at_cut(stretch, emitted, samples, self)
