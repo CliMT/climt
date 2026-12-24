@@ -79,7 +79,8 @@ for _planet in ("trappist1e_hab1", "trappist1e_hab2", "mars"):
 # Tables the old drivers could not build (minor gases, ln k, a split g range):
 # shipped table -> recipe stem. RELEASE_TABLES are downloaded, not in SHIPPED.
 NEW_ENGINE = {"earth_lw": "earth_lw", "earth_high_res_lw": "earth_high_res_lw",
-              "earth_low_res_lw": "earth_low_res_lw", "earth_sw": "earth_sw"}
+              "earth_low_res_lw": "earth_low_res_lw", "earth_sw": "earth_sw",
+              "earth_low_res_sw": "earth_low_res_sw"}
 STEMS = {**{table: case[0] for table, case in CASES.items()}, **NEW_ENGINE}
 # Recipes kept with no shipped table: earth_hifi_lw built earth_low_res_lw until 23 Dec
 # 2026; the tour's spectrum table and the old-driver comparison above still read it.

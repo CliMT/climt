@@ -1,11 +1,8 @@
-"""The ``earth_sw`` table against RRTMG's shortwave on saved AMIP radiation states.
+"""The Earth shortwave tables against RRTMG's shortwave on saved AMIP radiation states.
 
 The six global snapshots, helpers and cases of ``cork_vs_rrtmg_amip_states.py``,
-shortwave only, for two CORK set-ups:
-
-- ``earth_sw``: ``earth_sw`` with ``earth_sw_cloud_optics`` (H2O, CO2, O3, O2 and
-  CH4 from the saved state);
-- ``low_res``: ``earth_low_res_sw`` with ``earth_default_cloud_optics``.
+shortwave only, for ``earth_sw`` and ``earth_low_res_sw`` (``low_res``), both with
+``earth_default_cloud_optics`` and H2O, CO2, O3, O2 and CH4 from the saved state.
 
 ``overcast`` sets every cloudy layer's fraction to 1 with the same water, which
 takes McICA overlap and CORK's fraction scaling out of the comparison.
@@ -22,7 +19,7 @@ import cork_vs_rrtmg_amip_states as V
 
 climt = V.climt
 OUT = os.path.join(V.OUTPUT, "earth_sw")
-SETUPS = {"earth_sw": ("earth_sw", "earth_sw_cloud_optics"),
+SETUPS = {"earth_sw": ("earth_sw", "earth_default_cloud_optics"),
           "low_res": ("earth_low_res_sw", "earth_default_cloud_optics")}
 UP, DOWN = "upwelling_shortwave_flux_in_air", "downwelling_shortwave_flux_in_air"
 HEATING = "air_temperature_tendency_from_shortwave"

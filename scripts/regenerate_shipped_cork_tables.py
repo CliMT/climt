@@ -9,16 +9,9 @@ Run from the project root with an environment that has `exo_k` installed
     python scripts/regenerate_shipped_cork_tables.py \\
         --chaverot-dir /Users/joymonteiro/github/chaverot/data/correlated-k_tables
 
-Each invocation writes three ``.nc`` files under
-``climt/_data/cork/correlated_k/``:
-
-    earth_low_res_sw.nc
-    venus_lw.nc  venus_sw.nc
-
-The Earth LW table (``earth_low_res_lw.nc``) is built from HITRAN 2024 line
-data via ``scripts/generate_cork_tables_linepyline.py``; it is NOT regenerated
-by this script. Neither are the Mars tables, which are built by
-``generate_cork_tables_linepyline.py --scenario mars`` since SOCRATES Phase 3.
+Each invocation writes ``venus_lw.nc`` and ``venus_sw.nc`` under
+``climt/_data/cork/correlated_k/``. Every other table (Earth, Mars, Titan,
+TRAPPIST-1e) is built by ``python -m scripts.spectral build``.
 
 This script is a thin wrapper around ``generate_cork_tables.py`` — it
 just fixes the per-planet source file, band edges, g-point count, and mixture
@@ -57,14 +50,12 @@ WHY EACH PARAMETER IS SET THE WAY IT IS
 * ``mixture-molar-mass`` — used to convert Chaverot k from m^2/molecule to
     m^2/kg-of-atmosphere via Avogadro / M_mix. Must match the *bulk* mixture
     composition the Chaverot table was computed for (not the trace gas):
-        Earth: dry-air-like 0.028964 kg/mol
         Mars:  ~96% CO2 + 2.7% N2: 0.04355 kg/mol
         Venus: ~96.5% CO2 + 3.5% N2: 0.04344 kg/mol
 
 SOURCE FILE MAPPING
 -------------------
 The Chaverot dataset ships multiple CO2 concentrations. We pick:
-    Earth → Earth_376ppmCO2_R500_10-30k.ktable.SI.h5  (present-day)
     Mars  → CO2-N2_R500_1-30k.ktable.SI.h5            (Martian composition)
     Venus → H2O-CO2_R500_1-30k.ktable.SI.h5           (Venusian composition)
 """
@@ -90,16 +81,7 @@ GENERATOR = os.path.join(CLIMT_ROOT, "scripts", "generate_cork_tables.py")
 # The H2O VMR axis from the Chaverot Ktable5d is preserved in the output for
 # all three planets (runtime trilinear interpolation).
 RECIPES = [
-    # --- Earth SW ---
-    # Earth LW (earth_low_res_lw.nc) is built from linepyline; not in this script.
-    {
-        "source": "Earth_376ppmCO2_R500_10-30k.ktable.SI.h5",
-        "output": "earth_low_res_sw.nc",
-        "kind": "sw",
-        "bands": "3250,8000,14000,30000",
-        "ngpt": 2,
-        "molar_mass": 0.028964,
-    },
+    # The Earth tables are built by python -m scripts.spectral build; not in this script.
     # --- Venus LW: option B ---
     {
         "source": "H2O-CO2_R500_1-30k.ktable.SI.h5",

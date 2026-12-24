@@ -11,13 +11,25 @@ Unreleased
   included the layer above it, and was never positive in an AMIP state (mean -0.4; now 108,
   with a maximum of 3912 J kg^-1). The scheme does not use the diagnostic, so nothing else
   changes. The Fortran part needs ``climt-fortran`` built from this version.
-* **Added** — ``earth_sw``, an Earth shortwave table with H2O, CO2, O3, O2 and CH4 at their
-  runtime amounts, 7 bands x 6 g-points from 2000 to 57000 cm^-1:
-  ``CorkShortwaveRadiation(optics="correlated_k", table="earth_sw")`` with
-  ``CorkCloudOptics(table="earth_sw_cloud_optics")``. Against line-by-line, for three columns
-  and three sun angles, clear-sky fluxes and absorption are within 1.6 W m^-2; overcast
-  (60 g m^-2 of liquid, 20 of ice), within 4.6. On six AMIP snapshots its global mean fluxes
-  are within 0.6 (clear) and 1.8 W m^-2 (cloudy) of RRTMG's. It is not a default.
+* **Changed** — ``earth_low_res_sw`` is a new table, and ``CorkShortwaveRadiation(
+  optics="correlated_k")`` uses it when no table is named. It has H2O, CO2, O3, O2 and CH4 at
+  their runtime amounts, in 7 bands x 3 g-points from 2000 to 57000 cm^-1; the old one had
+  H2O only, in 3 bands from 3250 to 30000. Every Earth run with it changes: on six cloudy AMIP
+  snapshots the air absorbs 18 W m^-2 more sunlight in the global mean (74.2; RRTMG 74.6),
+  the surface 11 less (180.7; RRTMG 179.0), and the planet 8 more (254.9; RRTMG 253.6). A
+  call takes longer in JAX (about 370 ms instead of 40 for 2048 columns x 28 levels) and less
+  in numba (280 instead of 1140).
+* **Added** — ``earth_sw``, the same bands and gases with 6 g-points. Against line-by-line, for
+  three columns and three sun angles, its clear-sky fluxes and absorption are within 1.1
+  W m^-2 (``earth_low_res_sw`` 3.3); overcast (60 g m^-2 of liquid, 20 of ice), within 4.9
+  (5.5). Doubled CO2 adds 1.0 to 1.3 W m^-2 of absorbed sunlight (line-by-line 1.0 to 1.4;
+  ``earth_low_res_sw`` 0.9 to 1.0). It takes about 6 times the time of ``earth_low_res_sw``
+  in JAX and twice in numba.
+* **Added** — a shortwave table may carry a CO2 axis on its main k (``co2_vmr_grid``), as the
+  Earth longwave tables do (NumPy, numba and JAX). The Earth shortwave tables use it: with CO2
+  joined to water by resort-and-rebin on 6 g-points, doubled CO2 absorbed twice too much.
+* **Changed** — ``earth_default_cloud_optics`` and ``earth_high_res_cloud_optics`` have the 7
+  shortwave bands of the Earth tables. They no longer fit tables with 3 shortwave bands.
 * **Added** — ``CorkShortwaveRadiation`` takes CO2, O3, O2 and CH4 from the state when its
   table stores them apart (NumPy and JAX). Existing tables give the same results.
 * **Added** — ``python -m scripts.spectral build`` makes shortwave tables whose g-points count

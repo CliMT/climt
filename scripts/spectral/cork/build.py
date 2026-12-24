@@ -261,13 +261,13 @@ def fit_bands_stellar(recipe):
     """The main k-distribution, band by band, g counting sunlight.
 
     Returns ``(k, weights)`` as ``kappa_to_k_coeffs`` does: k
-    (nT, nP[, nX], nband, ngpt), zero in bands above ``lines_to_cm1``.
+    (nT, nP[, nX[, nC]], nband, ngpt), zero in bands above ``lines_to_cm1``.
     """
     splits = band_splits(recipe.g_split, recipe.n_band)
     calls = iter(kappa_call_args(recipe))
     ks, ws = [], []
-    shape = (len(recipe.T_grid), len(recipe.p_grid)) + (
-        () if recipe.h2o_vmr_grid is None else (len(recipe.h2o_vmr_grid),))
+    shape = (len(recipe.T_grid), len(recipe.p_grid)) + tuple(
+        len(x) for x in (recipe.h2o_vmr_grid, recipe.co2_vmr_grid) if x is not None)
     for b in range(recipe.n_band):
         nu, n = _band_grid(recipe, b), _line_grid(recipe, b).size
         print(f"[{recipe.name}] band {b + 1}/{recipe.n_band}: {nu.size} wavenumbers, "
@@ -528,6 +528,7 @@ def write_fitted_table(recipe, k_coeffs, gpt_weights, band_edges, ngpt, output_p
             h2o_vmr_grid=recipe.h2o_vmr_grid,
             source=recipe.source_attr,
             attrs=attrs,
+            **({} if recipe.co2_vmr_grid is None else {"co2_vmr_grid": recipe.co2_vmr_grid}),
             **({} if minor is None else {"minor_gases": minor}),
         )
     print(f"[{recipe.name}] wrote {output_path}  k_coefficients.shape={k_coeffs.shape}",

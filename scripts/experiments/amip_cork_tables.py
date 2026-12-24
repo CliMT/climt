@@ -7,6 +7,9 @@ absorbed too much sunlight. Everything else is the driver's: the same cold start
 qcl_val. The runs are far shorter than the model's spin-up (the humidity drifts for ~90 days),
 so read the difference between them, not either one against observations.
 
+The tables have changed since: the runs of 24 Dec 2026 used those of commit 9e405654, before
+earth_sw had a CO2 axis and became the default. Check that commit out to repeat them.
+
     PYTHONPATH=$PWD python scripts/experiments/amip_cork_tables.py run shipped --days 60
     (and the same for new and old_clouds)
     PYTHONPATH=$PWD python scripts/experiments/amip_cork_tables.py compare --first-day 31

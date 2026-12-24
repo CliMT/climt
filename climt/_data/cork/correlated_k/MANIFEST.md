@@ -11,9 +11,12 @@ The Earth LW tables (`earth_lw`, `earth_high_res_lw`, `earth_low_res_lw`) are
 built the same way, with ln k interpolated in T and ln p (their
 `k_interpolation` attribute), from the recipes named below.
 
-`earth_sw` is also built this way, with the O₃ and O₂ cross-sections of SOCRATES.
+The Earth SW tables (`earth_low_res_sw`, `earth_sw`) are also built this way, with
+the O₃ and O₂ cross-sections of SOCRATES. Their g-points count sunlight
+(`sun_lean`), with a g split per band, and CO₂ is an axis of the main k. The
+default table of `CorkCloudOptics` fits both.
 
-The remaining tables (Venus, `earth_low_res_sw`) are derived from **G. Chaverot's Zenodo
+The Venus tables are derived from **G. Chaverot's Zenodo
 dataset 16795590** (CC-BY 4.0, https://zenodo.org/records/16795590), re-binned
 to cork resolution by `scripts/generate_cork_tables.py`.
 
@@ -26,8 +29,8 @@ SW bands of every other table: `3250, 8000, 14000, 30000` cm⁻¹.
 | earth_lw.nc, .npz | Earth; H₂O, CO₂, O₃, CH₄, N₂O at runtime amounts | **DEFAULT** LW (`CorkLongwaveRadiation(optics="correlated_k")`); recipe `scripts/spectral/recipes/cork/earth_lw.toml` | 10…3250 (14-band) | 3 | `79f33fa3ca610e3d217fbf81e842d264667b78d6ef8ae0799980da6868f8ea5a` |
 | earth_high_res_lw.npz | as above | high-resolution LW, 17 MB; **not in this directory**: `load_k_table` downloads it on first use from the GitHub release `cork-tables-v1` into `~/.cache/climt/cork` (`$CLIMT_CORK_DATA_DIR`); the sha256 is the `.npz`'s; recipe `scripts/spectral/recipes/cork/earth_high_res_lw.toml` | 10…3250 (18-band) | 8 | `6a2453b18476fda492513537a9c73c2c2237dbea7f6533a7e54aa797ec861bf2` |
 | earth_low_res_lw.nc, .npz | Earth; H₂O and CO₂ at runtime amounts | LW without the minor gases: `earth_lw` minus O₃, CH₄ and N₂O, the same 14 bands × 3 g (since 23 Dec 2026; it replaced the 14 × 8 table built from `earth_hifi_lw.toml`, whose OLR was up to 5.2 W m⁻² too low); recipe `scripts/spectral/recipes/cork/earth_low_res_lw.toml` | 10…3250 (14-band) | 3 | `d4f6c4cb11a71b7bf9419ee92228a562218987d70865e9f4703b0b4872679a2a` |
-| earth_low_res_sw.nc | Earth (376 ppm CO₂) | SW | 3250, 8000, 14000, 30000 | 2 | `8709799c08dfaaf015a81a931c1eec699649559803b8fd2831eeed68d6360bda` |
-| earth_sw.nc, .npz | Earth; H₂O, CO₂, O₃, O₂, CH₄ at runtime amounts | SW, not a default; g-points count sunlight (`sun_lean`), a g split per band; clear-sky fluxes within 1.6 W m⁻² of line-by-line; pair it with `CorkCloudOptics(table="earth_sw_cloud_optics")`; recipe `scripts/spectral/recipes/cork/earth_sw.toml` (needs `SOCRATES_SRC`) | 2000, 3250, 7700, 12850, 22650, 30000, 34000, 57000 | 6 | `162dcf98a2d7b66170d5db4649ec6f447de92e86f984a2dbea54a3b14814a166` |
+| earth_low_res_sw.nc, .npz | Earth; H₂O, CO₂, O₃, O₂, CH₄ at runtime amounts | **DEFAULT** SW (`CorkShortwaveRadiation(optics="correlated_k")`), since 24 Dec 2026, when it replaced a 3-band H₂O-only table from Chaverot's data; clear-sky fluxes within 3.3 W m⁻² of line-by-line; recipe `scripts/spectral/recipes/cork/earth_low_res_sw.toml` (needs `SOCRATES_SRC`) | 2000, 3250, 7700, 12850, 22650, 30000, 34000, 57000 | 3 | `05588614411f2d6929e8062accc6df3a3f631b12708c68bcc8c7942c46740298` |
+| earth_sw.nc, .npz | as above | the same with more g-points; clear-sky fluxes within 1.1 W m⁻² of line-by-line; about 6 times the time in JAX, 2 in numba; recipe `scripts/spectral/recipes/cork/earth_sw.toml` (needs `SOCRATES_SRC`) | as above | 6 | `02fc5c4f8633c579ef1f5223e7260598dab32153841d4bc18aee92cef4e7c0b0` |
 | mars_lw.nc | Mars (95.32% CO₂, N₂ background; spectral recipe mars_*) | LW, dnu=0.1, Voigt, H2O grid logspace(-7, -3, 9); copy of `mars_lw_g8.nc`; replaces the Chaverot pair: its X_CO2 axis was written as `h2o_vmr_grid`, so CORK read it from `specific_humidity` and the atmosphere was almost transparent (spec D2/§Mars tables) | 10, 500, 800, 1800, 3250 | 8 | `b5f290b8ddc7e3aceda04dc13144b4629de4d076375787f2933c5764a943e46f` |
 | mars_lw_g2.nc | as above | LW, dnu=0.1, Voigt, H2O grid logspace(-7, -3, 9) | 10, 500, 800, 1800, 3250 | 2 | `c34614c937e242dfa465f7bedaa1435e8cda6c032912daa382458b38fee380cc` |
 | mars_lw_g8.nc | as above | LW, dnu=0.1, Voigt, H2O grid logspace(-7, -3, 9) | 10, 500, 800, 1800, 3250 | 8 | `b5f290b8ddc7e3aceda04dc13144b4629de4d076375787f2933c5764a943e46f` |
@@ -45,21 +48,22 @@ Tables with an `h2o_vmr_grid` axis treat H₂O as a **runtime variable**
 interpolated from `specific_humidity`. A netCDF attribute
 `background_is_premixed = "true"` means all other gases are baked into k and
 the component scales by column mass of AIR. The Earth LW table additionally
-has a `co2_vmr_grid` axis for runtime CO₂ (10–10000 ppm, 10 log nodes).
+has a `co2_vmr_grid` axis for runtime CO₂ (10–10000 ppm, 10 log nodes), and the
+Earth SW tables one of 6 nodes over the same range.
 
 ## Regenerating
 
 ```sh
-# Earth LW, Hab1, Hab2, Mars, Titan: climt[dev].
+# Earth, Hab1, Hab2, Mars, Titan: climt[dev].
 python -m scripts.spectral build scripts/spectral/recipes/cork/<recipe>.toml
-# The loader prefers an .npz twin over the .nc: rebuild it if Earth LW changes.
+# The loader prefers an .npz twin over the .nc: rebuild it if an Earth table changes.
 python scripts/convert_ck_table_to_npz.py climt/_data/cork/correlated_k/earth_low_res_lw.nc
 # earth_high_res_lw: package the .npz with scripts/socrates_spectral_files/package_release_assets.py,
 # upload the .xz to a new release, and set RELEASE_TAG and RELEASE_TABLES in
 # climt/_components/cork/optics/correlated_k.py.
 # <planet>_{lw,sw}.nc is a byte copy of its _g8 table.
 
-# Venus and Earth SW: requires exo_k; use the `radiation` env.
+# Venus: requires exo_k; use the `radiation` env.
 python scripts/regenerate_shipped_cork_tables.py \
     --chaverot-dir /path/to/correlated-k_tables
 shasum -a 256 climt/_data/cork/correlated_k/*.nc

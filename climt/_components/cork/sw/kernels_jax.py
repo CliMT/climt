@@ -10,7 +10,7 @@ import jax.numpy as jnp
 import numpy as np
 from jax import lax
 
-from ..optics.correlated_k import k_log_tp
+from ..optics.correlated_k import _CO2_INTERP_LOGK, k_log_tp
 from ..optics.correlated_k_jax import compute_tau_jax
 from ..optics.minor_gases import minor_gas_tau, table_arrays as minor_table_arrays
 
@@ -179,6 +179,8 @@ class CorkSWTable(NamedTuple):
     T_grid: jnp.ndarray
     p_grid_log: jnp.ndarray
     log_x_grid: jnp.ndarray
+    log_c_grid: jnp.ndarray
+    co2_logk: bool
     ndim: int
     gpoint_weights: jnp.ndarray
     solar_source: jnp.ndarray
@@ -190,15 +192,20 @@ class CorkSWTable(NamedTuple):
 def build_cork_sw_table(table):
     """Host-side: pack a loaded numpy SW k-table dict into static jnp arrays."""
     k = np.asarray(table["k_coefficients"])
-    if k.ndim not in (5, 6):
+    if k.ndim not in (5, 6, 7):
         raise ValueError(
-            f"JAX SW path requires a 5- or 6-D correlated-k table; got {k.ndim}-D"
+            f"JAX SW path requires a 5-, 6- or 7-D correlated-k table; got {k.ndim}-D"
         )
-    if k.ndim == 6:
+    if k.ndim >= 6:
         x_grid = np.asarray(table["h2o_vmr_grid"], dtype=np.float64)
         log_x_grid = np.log(np.maximum(x_grid, 1e-30))
     else:
         log_x_grid = np.zeros(2, dtype=np.float64)
+    if k.ndim == 7:
+        c_grid = np.asarray(table["co2_vmr_grid"], dtype=np.float64)
+        log_c_grid = np.log(np.maximum(c_grid, 1e-30))
+    else:
+        log_c_grid = np.zeros(2, dtype=np.float64)
 
     nband = k.shape[1]
     rayleigh = table.get("rayleigh_coefficient", None)
@@ -213,6 +220,8 @@ def build_cork_sw_table(table):
             T_grid=jnp.asarray(table["temperature_grid"], dtype=jnp.float64),
             p_grid_log=jnp.asarray(table["pressure_grid_log"], dtype=jnp.float64),
             log_x_grid=jnp.asarray(log_x_grid, dtype=jnp.float64),
+            log_c_grid=jnp.asarray(log_c_grid, dtype=jnp.float64),
+            co2_logk=bool(_CO2_INTERP_LOGK),
             ndim=int(k.ndim),
             gpoint_weights=jnp.asarray(table["gpoint_weights"], dtype=jnp.float64),
             solar_source=jnp.asarray(table["solar_source_per_gpoint"], dtype=jnp.float64),
@@ -244,39 +253,47 @@ def cork_sw_jax(
     cpd,
     h2o_molar_mass_ratio,
     minor_mmr=None,
+    co2=None,
 ):
     """Differentiable SW orchestrator: optics -> Rayleigh -> clouds -> two-stream -> heating.
 
     minor_mmr: (nminor, nlev, ncol) kg per kg of air of the gases the table stores
     apart, in its order; needed when ``jtable.minor`` is set.
+    co2: (nlev, ncol) mole fraction; needed when the table has a CO2 axis.
     """
     dp_abs = jnp.abs(p_int[1:] - p_int[:-1])
     air = dp_abs / g
     gas_amounts = air[None, :, :]
 
     log_p = jnp.log(jnp.maximum(p, 1.0))
-    if jtable.ndim == 6:
+    if jtable.ndim >= 6:
         h2o_vmr = h2o / jnp.maximum(h2o + (1.0 - h2o) * h2o_molar_mass_ratio, 1e-30)
         x_lo = jnp.exp(jtable.log_x_grid[0])
         x_hi = jnp.exp(jtable.log_x_grid[-1])
         log_x = jnp.log(jnp.maximum(jnp.clip(h2o_vmr, x_lo, x_hi), 1e-30))
     else:
         log_x = None
+    if jtable.ndim == 7:
+        c_lo = jnp.exp(jtable.log_c_grid[0])
+        c_hi = jnp.exp(jtable.log_c_grid[-1])
+        log_c = jnp.log(jnp.maximum(jnp.clip(co2, c_lo, c_hi), 1e-30))
+    else:
+        log_c = None
 
     tau_abs = compute_tau_jax(
         T,
         log_p,
         log_x,
-        None,
+        log_c,
         gas_amounts,
         jtable.k,
         jtable.T_grid,
         jtable.p_grid_log,
         jtable.log_x_grid,
-        None,
+        jtable.log_c_grid,
         False,
         None,
-        False,
+        jtable.co2_logk,
         jtable.log_tp,
         ndim=jtable.ndim,
     )
