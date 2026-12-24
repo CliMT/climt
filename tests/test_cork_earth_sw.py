@@ -62,6 +62,12 @@ def test_each_gas_absorbs(table, gas, low, high):
     assert low < with_gas - _absorbed(sw, s) < high
 
 
+def test_default_table():
+    from climt._components.cork.sw.component import DEFAULT_TABLE
+    default = climt.CorkShortwaveRadiation(optics="correlated_k")
+    np.testing.assert_array_equal(default._table["k_coefficients"], load_k_table(DEFAULT_TABLE)["k_coefficients"])
+
+
 @pytest.mark.parametrize("table", TABLES)
 def test_doubling_co2(table):
     """Line-by-line, doubled CO2 adds 1.0-1.4 W m^-2 to the absorption of three columns (zenith

@@ -18,7 +18,21 @@ from ..optics.parmentier import (
 from .kernels import sw_two_stream
 
 
+DEFAULT_TABLE = "earth_low_res_sw"
+
+
 class CorkShortwaveRadiation(TendencyComponent):
+    """CORK shortwave radiation: two-stream fluxes and heating rates.
+
+    ``optics="correlated_k"`` reads the k table ``table``, a shipped name or a
+    path. The default, ``earth_low_res_sw``, is a small Earth table (7 bands x 3
+    g-points, 2000-57000 cm^-1) with H2O, CO2, O3, O2 and CH4 at the state's
+    amounts, CO2 held within 10-10000 ppm. ``earth_sw`` has the same bands and
+    gases with 6 g-points: against line-by-line its clear-sky fluxes err by at
+    most 1.1 W m^-2 instead of 3.3, for about 6 times the time in JAX (2 in
+    numba). ``CorkCloudOptics``'s default table fits both.
+    """
+
     has_jax_kernel = True
 
     def __init__(
@@ -65,7 +79,7 @@ class CorkShortwaveRadiation(TendencyComponent):
         elif optics == "correlated_k":
             from ..optics.correlated_k import load_k_table
 
-            self._table = load_k_table(table)
+            self._table = load_k_table(DEFAULT_TABLE if table is None else table)
             self._num_bands = self._table["k_coefficients"].shape[1]
             self._num_gpts = self._table["k_coefficients"].shape[2]
             self._gas_names = list(self._table["gas_names"])
