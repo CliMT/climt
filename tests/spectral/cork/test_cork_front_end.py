@@ -561,6 +561,7 @@ def test_build_records_data_provenance(tmp_path, monkeypatch, capsys):
 
     monkeypatch.setattr(hitran, "fetch_lines", _REAL_FETCH)
     monkeypatch.setenv("CLIMT_HITRAN_DIR", str(tmp_path / "cache"))
+    monkeypatch.delenv("CLIMT_HITRAN_OFFLINE", raising=False)      # the fetch is faked
     fetch = FakeFetch()
     monkeypatch.setattr(hapi, "fetch_by_ids", fetch)
     monkeypatch.setattr(mtckd, "mtckd_path",

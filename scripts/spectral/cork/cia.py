@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import numpy as np
 
+from ..data.kappa import MOLAR_MASS_G
+
 
 _AMAGAT_NUMBER_DENSITY = 2.6868e25  # molecules / m³ at STP
 _N_A = 6.022e23
@@ -66,7 +68,7 @@ def cia_kappa_on_grid(
         sigma_grid[iT, mask] = np.interp(nu_grid[mask], nu_f, sig_f)
 
     # Interpolate in T (clamp outside file range)
-    nT, nP, nNu = len(T_grid), len(p_grid), len(nu_grid)
+    nT, nNu = len(T_grid), len(nu_grid)
     sigma_TpNu = np.zeros((nT, nNu))
     for inu in range(nNu):
         sigma_TpNu[:, inu] = np.interp(T_grid, T_file, sigma_grid[:, inu],
@@ -95,12 +97,10 @@ def cia_kappa_on_grid(
     # Convert to mass absorption coefficient: divide by mass density of moist gas
     # ρ(T, p) = p × M_mean / (R_universal × T)
     R = 8.31446
-    _MM = {"H2O": 18.015, "CO2": 44.01, "O3": 47.998, "CH4": 16.04,
-           "NH3": 17.031, "N2": 28.014, "air": 28.97}
     f_tot = sum(absorbers.values())
-    M_mean_g = sum(v * _MM[s] for s, v in absorbers.items())
+    M_mean_g = sum(v * MOLAR_MASS_G[s] for s, v in absorbers.items())
     if background_gas is not None:
-        M_mean_g += (1.0 - f_tot) * _MM[background_gas]
+        M_mean_g += (1.0 - f_tot) * MOLAR_MASS_G[background_gas]
     M_mean = M_mean_g * 1e-3  # kg/mol
     rho = (p_grid[None, :] * M_mean) / (R * T_grid[:, None])  # (nT, nP) kg/m^3
 

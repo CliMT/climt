@@ -58,11 +58,11 @@ def harness(G, path, amounts, x=1, tau_extra=None, recipe=None):
                       T_grid=np.asarray(table["temperature_grid"], float),
                       p_grid_log=np.asarray(table["pressure_grid_log"], float),
                       weights=np.asarray(table["gpoint_weights"], float),
-                      mask=mg.band_mask(table),
-                      mass_ratio=np.array([mg.mass_ratio(g) for g in names]))
-        vmr = np.stack([KG.vmr(C.c, g) * amounts.get(g, 0) for g in names])[:, :, None]
+                      mask=mg.band_mask(table))
+        mmr = np.stack([KG.vmr(C.c, g) * amounts.get(g, 0) * mg.mass_ratio(g)
+                        for g in names])[:, :, None]
         tau = mg.minor_gas_tau(np, arrays, tau, C.c["T_mid"][:, None],
-                               np.log(np.maximum(C.c["p_mid"], 1.0))[:, None], vmr,
+                               np.log(np.maximum(C.c["p_mid"], 1.0))[:, None], mmr,
                                C.dmass[:, None], k_log_tp(table))
     dtau = np.moveaxis(tau[..., 0], -1, 0)                       # (nlay, nb, ng)
     if tau_extra is not None:

@@ -58,12 +58,15 @@ One recipe builds one table (LW or SW). Recipes use the unified format of
                                     # own T axis (default: T_grid_K); it is linear in T
                                     # at runtime, so it wants finer steps than ln-k does
     minor_gases = {O3 = [[980.0, 1250.0]], CH4 = [[1080.0, 1400.0]]}
-                                    # needs h2o_vmr_grid: gases stored apart,
+                                    # gases stored apart from the main k (sw: needs
+                                    # h2o_vmr_grid),
                                     # k(band, g, T, p) per kg of the gas in every band
                                     # inside each [lo, hi] (lo, hi band edges); their
                                     # amounts come from the state at runtime. Each needs
                                     # a [lines.GAS] table or a cross-section. lw
                                     # tables take O3, CH4, N2O; sw CO2, O3, O2, CH4.
+                                    # An lw table with no VMR axis and composition = {}
+                                    # has the main k of the background gas: its CIA, or zero.
     stellar_weighted_k = true       # sw only: g counts sunlight, not wavenumbers, so
                                     # each band's flux is spread evenly over g. Such
                                     # a table is sampled and fitted band by band.
@@ -92,6 +95,10 @@ its cut-off is removed (``LineSettings.subtract_cutoff``), as MT_CKD counts
 it as continuum; the build sets that from ``include_mtckd_continuum``.
 SOCRATES-only line keys (``source_by_band``, ``self_broadening_fractions``,
 ``bands``, ``[lines.GAS.socrates]``) are refused.
+
+A recipe with an ``[optimize]`` section (``scripts.spectral.optimize.settings``)
+may also have ``[lines.GAS]`` tables for gases with no place in the table yet
+(``CorkRecipe.unplaced_gases``); ``build`` refuses the recipe until they have one.
 
 Relative paths resolve against the recipe's directory (``socrates:`` and
 ``ref:`` prefixes as in SOCRATES recipes).
@@ -222,6 +229,13 @@ class CorkRecipe:
     @property
     def n_band(self) -> int:
         return len(self.band_edges) - 1
+
+    @property
+    def unplaced_gases(self) -> tuple[str, ...]:
+        """Gases with a [lines.GAS] table that are neither in ``composition``
+        nor on an axis."""
+        return tuple(g for g in self.lines if g not in _absorbers(
+            self.composition, self.h2o_vmr_grid, self.co2_vmr_grid))
 
     def scenario(self) -> dict:
         """The recipe as an entry of the old driver's ``SCENARIOS`` registry
@@ -386,12 +400,11 @@ class CorkRecipe:
             if grid is not None and gas in composition:
                 raise ValueError(f"{gas} is in cork.composition and has a VMR axis "
                                  f"(cork.{gas.lower()}_vmr_grid); give it in one place")
-        absorbers = list(composition) + (["H2O"] if h2o is not None else []) \
-            + (["CO2"] if co2 is not None else [])
-        minor = _minor_gases(c.get("minor_gases"), e, kind, h2o, absorbers, path)
+        absorbers = _absorbers(composition, h2o, co2)
+        minor = _minor_gases(c.get("minor_gases"), e, kind, h2o, background, absorbers, path)
         stellar_k, lines_to, xsc, tails = _stellar_options(c, e, minor, base)
         all_lines = _line_settings(raw.get("lines", {}), absorbers + list(minor), mtckd, path,
-                                   optional=xsc)
+                                   optional=xsc, allow_others="optimize" in raw)
         lines = {g: s for g, s in all_lines.items() if g not in minor}
         minor_lines = {g: s for g, s in all_lines.items() if g in minor}
         if decouple and (h2o is None or not mtckd):
@@ -496,13 +509,15 @@ def _stellar_options(c, edges, minor, base):
             {g: resolve_path(f, base) for g, f in xsc.items()}, tails)
 
 
-def _minor_gases(v, edges, kind, h2o, absorbers, path) -> dict[str, list[int]]:
+def _minor_gases(v, edges, kind, h2o, background, absorbers, path) -> dict[str, list[int]]:
     """cork.minor_gases {GAS = [[lo, hi], ...]} -> {GAS: [band index, ...]}."""
     if v is None:
         return {}
     where = "cork.minor_gases"
-    if h2o is None:
+    if kind == "sw" and h2o is None:
         raise ValueError(f"{where} needs cork.h2o_vmr_grid (a pre-mixed background table)")
+    if background is None and not absorbers:
+        raise ValueError(f"{where}: the table has no air: give background_gas or composition")
     if not isinstance(v, dict) or not v:
         raise ValueError(f"{where} must be a table {{GAS = [[lo, hi], ...]}}")
     out = {}
@@ -533,17 +548,24 @@ def subtract_cutoff(gas: str, mtckd: bool) -> bool:
     return gas == "H2O" and bool(mtckd)
 
 
-def _line_settings(tables: dict, absorbers: list[str], mtckd: bool,
-                   path: str, optional=()) -> dict[str, LineSettings]:
+def _absorbers(composition, h2o_vmr_grid, co2_vmr_grid) -> list[str]:
+    """The gases a table holds: at fixed VMR, then on the H2O and CO2 axes."""
+    return list(composition) + (["H2O"] if h2o_vmr_grid is not None else []) \
+        + (["CO2"] if co2_vmr_grid is not None else [])
+
+
+def _line_settings(tables: dict, absorbers: list[str], mtckd: bool, path: str,
+                   optional=(), allow_others: bool = False) -> dict[str, LineSettings]:
     """{gas: LineSettings} from the [lines.GAS] tables: one per absorber, but
-    for the ``optional`` ones, which may have none."""
+    for the ``optional`` ones, which may have none. ``allow_others``: accept
+    tables for gases that are not absorbers."""
     out = {}
     for name, sec in tables.items():
         where = f"lines.{name}"
         if name not in HITRAN_MOLECULE_ID:
             raise ValueError(f"[{where}]: {name!r} is not a HITRAN molecule name "
                              f"(known: {', '.join(HITRAN_MOLECULE_ID)})")
-        if name not in absorbers:
+        if name not in absorbers and not allow_others:
             raise ValueError(f"recipe {path}: [{where}]: {name} is not an absorber of this "
                              "recipe (cork.composition, cork.h2o_vmr_grid for H2O, "
                              "cork.co2_vmr_grid for CO2, cork.minor_gases)")

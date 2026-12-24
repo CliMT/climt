@@ -25,6 +25,10 @@ class EmanuelConvection(ImplicitTendencyComponent):
     .. _[Emanuel and Zivkovic-Rothman]:
             http://journals.ametsoc.org/doi/abs/10.1175/1520-0469(1999)056%3C1766%3ADAEOAC%3E2.0.CO%3B2
 
+    The diagnostic ``atmosphere_convective_available_potential_energy`` is the
+    positive area of the parcel the scheme lifts, from cloud base up. The parcel
+    keeps its condensate, so this is usually less than pseudoadiabatic CAPE. It is zero
+    where the scheme returns before it has lifted the parcel.
     """
 
     input_properties = {

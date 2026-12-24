@@ -315,7 +315,10 @@ def _convect_functional_jax(
     CAPE = CAPEM + BYP
     DEFRAC = jnp.maximum(CAPEM - CAPE, 0.001)
     FRAC = jnp.minimum(jnp.maximum(-CAPE / DEFRAC, 0.0), 1.0)
-    OUTCAPE = CAPE
+    # CAPE above is the scheme's own sum (K), which sets the cloud top. The
+    # diagnostic is the parcel's positive area from cloud base up, in J/kg.
+    lifted = (cape_lvl >= ICB) & (cape_lvl < NL)
+    OUTCAPE = params.RD * jnp.sum(jnp.where(lifted, jnp.maximum(BY_all, 0.0), 0.0))
 
     # --- Block 9: HP update, CBMF (JIT-compatible) ---
     # HP update: full range with mask for [ICB, INB+1)

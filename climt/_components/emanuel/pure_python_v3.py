@@ -135,6 +135,11 @@ class EmanuelConvectionPython(ImplicitTendencyComponent):
     convective detrainment source; convective tracer transport (``NTRA``) of
     pre-existing cloud condensate is not included.
 
+    The diagnostic ``atmosphere_convective_available_potential_energy`` is the
+    positive area of the parcel the scheme lifts, from cloud base up. The parcel
+    keeps its condensate, so this is usually less than pseudoadiabatic CAPE. It is zero
+    where the scheme returns before it has lifted the parcel.
+
     The condensible's properties, the dry-air heat capacity and gas constant
     (``CPD``, ``RD``) and gravity (``G``) are read from the loaded planet
     profile when the component is built; a profile loaded afterwards does not
@@ -692,7 +697,10 @@ def _convect_functional_np(
     CAPE = CAPEM + BYP
     DEFRAC = max(CAPEM - CAPE, 0.001)
     FRAC = min(max(-CAPE / DEFRAC, 0.0), 1.0)
-    OUTCAPE = CAPE
+    # CAPE above is the scheme's own sum (K), which sets the cloud top. The
+    # diagnostic is the parcel's positive area from cloud base up, in J/kg.
+    for i in range(ICB, NL):
+        OUTCAPE += params.RD * max(TVP[i] - TV[i], 0.0) * (PH[i] - PH[i + 1]) / P[i]
     for i in range(ICB, INB + 1):
         HP[i] = H[NK] + (LV[i] + (params.CPD - cond.CPV) * T[i]) * EP[i] * CLW[i]
     TVPPLCL = TVP[ICB - 1] - params.RD * TVP[ICB - 1] * (P[ICB - 1] - PLCL) / (

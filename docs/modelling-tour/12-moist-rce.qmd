@@ -457,8 +457,7 @@ Three measurements say why. They come from the cells below and from
   15 J kg⁻¹ (`tour_page12_measurements.py closure`). Radiation keeps cooling the
   troposphere and making it unstable, and convection removes the instability as
   fast as it appears, which leaves the column on its parcel's moist adiabat. (The
-  scheme also outputs an `atmosphere_convective_available_potential_energy`.
-  Despite the name, it is an internal cloud-top sum in kelvin, not CAPE.)
+  scheme reports this area as `atmosphere_convective_available_potential_energy`.)
 - **The middle troposphere is dry.** Between 792 and 424 hPa the relative
   humidity is 14 to 38 % (climbing to 86 % at 318 hPa, where `HuangCondensation`'s
   mixed-phase saturation is over ice). The scheme's rising air rains out its water, and the

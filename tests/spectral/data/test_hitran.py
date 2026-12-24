@@ -38,6 +38,12 @@ class FakeFetch:
                 f.write(_record(2, 1, nu, self.width) + "\n")
 
 
+@pytest.fixture(autouse=True)
+def _online(monkeypatch):
+    """Every fetch here is faked, so the caller's offline setting must not stop it."""
+    monkeypatch.delenv("CLIMT_HITRAN_OFFLINE", raising=False)
+
+
 @pytest.fixture
 def fake(tmp_path, monkeypatch):
     monkeypatch.setenv("CLIMT_HITRAN_DIR", str(tmp_path / "cache"))

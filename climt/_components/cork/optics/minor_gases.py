@@ -3,8 +3,10 @@
 The longwave tables store O3, CH4 and N2O this way, the shortwave ones O3, O2
 and CH4 (a table may also store CO2 so).
 
-A table may store, apart from its main k (with its H2O and CO2 VMR axes),
-the k-distribution of each minor gas on its own, without H2O or CO2 axes:
+A table may store, apart from its main k (the air and, with their VMR axes, H2O
+and CO2), the k-distribution of each minor gas on its own, without H2O or CO2
+axes. The main k of a longwave table may have no axis either, and may be zero:
+on Titan CH4 varies in nitrogen, without water.
 
     minor_k_coefficients   (nminor, nband, ngpt, nT, nP)  m^2 per kg of the gas,
                            each gas's own sorted k read at the table's g nodes
@@ -12,7 +14,8 @@ the k-distribution of each minor gas on its own, without H2O or CO2 axes:
     minor_gas_names        global attribute, e.g. "O3,CH4,N2O"
 
 At runtime each gas's optical depth per g-point is k(T, ln p) times its mass
-path in the layer (from ``mole_fraction_of_<gas>_in_air``), and it is combined
+path in the layer (from ``mole_fraction_of_<gas>_in_air`` and the molar mass of
+the planet's dry air, ``mass_ratio``), and it is combined
 with the band's optical depth by random overlap with resorting and rebinning
 (the overlap SOCRATES uses; Amundsen et al. 2017, A&A 598, A97): in each layer
 the n x n sums tau_main(j) + tau_gas(s), with weights w_j w_s, are sorted and
@@ -20,8 +23,8 @@ averaged back onto the main g-intervals (the mean of the optical depth over
 each interval's cumulative weight). The gases are added one after another, in
 the table's order.
 
-This assumes a minor gas's lines fall at random with respect to H2O's and
-CO2's within a band. Against line-by-line (``scripts/experiments/spectral/
+This assumes a minor gas's lines fall at random with respect to the main k's
+(H2O's and CO2's) within a band. Against line-by-line (``scripts/experiments/spectral/
 kfit_overlap.py``), on two Earth columns with the 14 x 3 layout, it gives the
 OLR within 0.8 W m^-2 and every gas's forcing within 0.3; adding each gas's
 own k at the same g (strong lines on strong lines) was 3-5 W m^-2 too
@@ -47,7 +50,8 @@ from ..common import HAS_NUMBA, molar_mass_ratio, njit, prange
 if HAS_NUMBA:
     from numba import config as _numba_config
 
-# Table gas name -> state quantity (mole fraction in air).
+# Table gas name -> state quantity (mole fraction in air). The one list of the
+# gases a table may store apart: the table builder reads it here.
 MINOR_GAS_STATE_NAME = {
     "CO2": "mole_fraction_of_carbon_dioxide_in_air",
     "O3": "mole_fraction_of_ozone_in_air",
@@ -74,8 +78,21 @@ def minor_gas_names(table):
 
 
 def mass_ratio(gas):
-    """M_gas / M_dry_air: mole fraction -> mass mixing ratio."""
+    """M_gas / M_dry_air on the present planet: mole fraction -> mass mixing ratio.
+
+    The registry is read here, so call this at each step, as gravity is read.
+    Where the gas is itself much of the air (CH4 on Titan), the dry air of the
+    planet's profile stands for a mixture with a fixed amount of it: at another
+    amount the mass is off by the ratio of the mean molar masses (1.6 % at 1.4 %
+    CH4, with a profile for 5 %)."""
     return molar_mass_ratio(gas.lower())
+
+
+def mass_mixing_ratios(xp, state, gases, nlev):
+    """(nminor, nlev, ncol) kg per kg of air, from the mole fractions a CORK
+    component reads as ``minor_<gas>``."""
+    return xp.stack([xp.asarray(state[f"minor_{gas}"]).reshape(nlev, -1) * mass_ratio(gas)
+                     for gas in gases])
 
 
 def band_mask(table):
@@ -88,8 +105,8 @@ def band_mask(table):
 
 def table_arrays(xp, table):
     """``minor_gas_tau``'s ``table_arrays`` for a loaded table, or None if it
-    has no minor gases. k and its grids are ``xp`` arrays; the weights, band
-    mask and mass ratios are NumPy: they are static."""
+    has no minor gases. k and its grids are ``xp`` arrays; the weights and
+    band mask are NumPy: they are static."""
     names = minor_gas_names(table)
     if not names:
         return None
@@ -99,7 +116,6 @@ def table_arrays(xp, table):
         p_grid_log=xp.asarray(table["pressure_grid_log"], dtype=xp.float64),
         weights=np.asarray(table["gpoint_weights"], dtype=np.float64),
         mask=band_mask(table),
-        mass_ratio=np.array([mass_ratio(gas) for gas in names]),
     )
 
 
@@ -256,14 +272,14 @@ def stored_pairs(mask):
     return [(ig, b) for b in range(mask.shape[1]) for ig in range(mask.shape[0]) if mask[ig, b]]
 
 
-def minor_gas_tau(xp, table_arrays, tau, T, log_p, vmr, dmass, log_tp):
+def minor_gas_tau(xp, table_arrays, tau, T, log_p, mmr, dmass, log_tp):
     """The whole step: interpolate, scale by each gas's mass path, overlap.
 
     table_arrays: the function ``table_arrays``'s dict, with ``minor_k`` (nminor, nband, ngpt, nT, nP),
     ``T_grid``, ``p_grid_log`` (xp arrays), ``weights`` (nband, ngpt) and
-    ``mask`` (nminor, nband), ``mass_ratio`` (nminor,) (NumPy).
-    vmr (nminor, nlev, ncol) mole fractions; dmass (nlev, ncol) air mass per
-    layer, kg m^-2.
+    ``mask`` (nminor, nband) (NumPy).
+    mmr (nminor, nlev, ncol) kg of each gas per kg of air (mole fraction times
+    ``mass_ratio``); dmass (nlev, ncol) air mass per layer, kg m^-2.
     """
     pairs = stored_pairs(table_arrays["mask"])
     if not pairs:
@@ -273,6 +289,4 @@ def minor_gas_tau(xp, table_arrays, tau, T, log_p, vmr, dmass, log_tp):
     k_sel = table_arrays["minor_k"][ig, ib][None]          # (1, npair, ngpt, nT, nP)
     k = interpolate_minor_k(xp, k_sel, table_arrays["T_grid"],
                             table_arrays["p_grid_log"], T, log_p, log_tp)[0]
-    ratio = np.asarray(table_arrays["mass_ratio"], dtype=np.float64)
-    gas_mass = vmr * xp.asarray(ratio)[:, None, None] * dmass[None]
-    return add_minor_gases(xp, tau, k, gas_mass, table_arrays["weights"], pairs)
+    return add_minor_gases(xp, tau, k, mmr * dmass[None], table_arrays["weights"], pairs)
