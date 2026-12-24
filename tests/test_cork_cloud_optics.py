@@ -290,7 +290,8 @@ def ga9_differences(phase, region):
     name = build.SOURCE_FILES[(phase, region)]
     blocks = build.read_scattering_file(
         os.path.join(SOCRATES, "data", "cloud", name))
-    sizes, table = build.size_table(blocks, phase, limits, region)
+    # GA9_BOUNDS were measured with this solar spectrum, not the builder's default.
+    sizes, table = build.size_table(blocks, phase, limits, region, spectrum="sun")
     if phase == "liquid":
         keep = (sizes >= 3e-6) & (sizes <= 30e-6)
     else:
