@@ -89,6 +89,24 @@ With the gases, the 17-band table erred by +1.6 / +1.5 W m⁻² in OLR. An error
 - [ ] Merge `origin/develop` (394 commits ahead) into this branch before changing the shortwave component: develop has a JAX shortwave (463917c8). Conflicts in 10 files, among them the longwave component, its JAX kernels, and the cloud optics. After the merge, `examples/amip/run.py` must pass `table="earth_cloud_optics"` to `CorkCloudOptics`, or it raises, because it pairs the default clouds with `earth_low_res_lw`.
 - [ ] The 17 MB table goes into the wheel that browsers download (tracked package data were 29 MB before). Tell Joy; a download on demand, as for the SOCRATES files, would avoid it.
 
+### 5c. The longwave response to each gas (24 Dec 2026)
+- **Found:** doubled CH₄ added too much downward flux at the surface with `earth_lw`: 0.80 / 0.51 / 0.40 W m⁻² on the RCE / MLS / tropical columns, line by line 0.61 / 0.28 / 0.21.
+- **Cause (`lw_gas_splits.py`):** the band 1080–1250 cm⁻¹. CH₄ absorbs only at its top, and random overlap spreads it over the whole band. More g-points don't help (3 g 0.40, 8 g 0.42, line by line 0.20 in that band).
+- **Fix:** the edge moves from 1250 to 1210, and each band has its own g split, chosen on the RCE and MLS columns; the tropical column had no part in the choice. `earth_low_res_lw` has the same bands and splits, so one cloud table still fits both.
+
+Built tables against line by line, W m⁻², old → new:
+
+| | RCE | MLS | tropical |
+|---|---|---|---|
+| `earth_lw`, OLR today | +1.10 → +0.54 | +0.31 → −0.28 | +0.63 → +0.18 |
+| `earth_lw`, surface today | +0.03 → +0.50 | +0.15 → −0.02 | +0.88 → +0.43 |
+| 2×CH₄, surface | +0.19 → +0.04 | +0.23 → +0.07 | +0.19 → +0.04 |
+| 2×CH₄, OLR | 0.00 → −0.01 | −0.11 → −0.20 | −0.11 → −0.22 |
+| `earth_low_res_lw`, OLR | +0.32 → −0.06 | −0.52 → −0.33 | −0.45 → −0.11 |
+| `earth_low_res_lw`, surface | +0.15 → +0.38 | +0.34 → −0.17 | +1.10 → +0.52 |
+
+What got worse: the RCE surface flux, the OLR response to doubled CH₄ on two columns, and the effect of removing CH₄ altogether (OLR error on the RCE column +0.16 → +0.53, MLS +0.05 → +0.37). Heating rates are as good or better.
+
 ### 6. Shortwave (after the longwave report)
 The shipped SW table is H₂O only, 3 bands from 3250 to 30000 cm⁻¹, rebinned from Chaverot's tables. Ozone's main heating is in the ultraviolet, above 30000 cm⁻¹, which the table does not cover.
 

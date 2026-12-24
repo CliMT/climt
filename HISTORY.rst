@@ -14,6 +14,17 @@ Unreleased
   ruled out the Sundqvist and Grundner clouds on the in-cloud sum. The ``bolton`` run of
   ``cloud_scheme_screen_runs.sh`` asks for bolton condensation; since 20 December 2026 it had
   used the driver's new default, huang.
+* **Added** — ``examples/simcloud_test/amip_runs.py --radiation cork``: the physics of the JAX
+  AMIP (``examples/amip/run.py``), built by the same function (``examples/amip/physics.py``), with
+  the Fortran dynamics, to compare the two like for like. RRTMG stays the default, and its
+  results do not change.
+* **Changed** — ``earth_lw`` (the default longwave table) and ``earth_low_res_lw`` have a band
+  edge at 1210 cm^-1 in place of 1250, and g-points placed band by band. Doubled CH4 now adds
+  0.25 to 0.64 W m^-2 at the ground of three columns, within 0.07 of line-by-line; it added up to
+  0.23 too much. The outgoing flux of ``earth_lw`` errs by at most 0.5 W m^-2 (1.1 before). Its
+  response to doubled CH4 is 0.2 too large on two of the three columns (0.1 before), and it errs
+  more when CH4 or N2O is taken away altogether (up to 0.5). Earth results with either table move by up to
+  about 0.6 W m^-2. ``earth_default_cloud_optics`` has the new bands and fits no older table.
 * **Fixed** — ``atmosphere_convective_available_potential_energy`` from ``EmanuelConvection``
   and ``EmanuelConvectionPython`` (NumPy and JAX) is now CAPE: the positive area of the
   scheme's parcel from cloud base up, in J kg^-1. It was a sum in K that sets the cloud top,

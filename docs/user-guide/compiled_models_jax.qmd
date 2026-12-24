@@ -465,16 +465,27 @@ climatology, repeated every year. Sublimation and frost on land ice do not chang
 the ice mass. The JAX dynamics keep the dry mass of the
 initial state (they do not rescale to `reference_air_pressure`, as the Fortran
 core does), so the driver scales the initial surface pressure to a global mean
-of 985 hPa. That sets the total pressure, water vapour included, so its dry mass
-is about 1 hPa below that of the Fortran run (`amip_runs.py`).
+of 985 hPa, water vapour included. The Fortran core instead holds that total at 985 hPa
+throughout the run (`amip_runs.py`), so as the air moistens its dry mass falls by the weight
+of the water vapour, about 2.5 hPa for 25 kg m⁻².
 
-The CO2 of CORK's longwave is the run's value (380.9 ppm). CORK's Earth tables
-have no O3, CH4 or N2O, and the shortwave's CO2 is fixed at 376 ppm.
+CO2 is the run's value (380.9 ppm) in both of CORK's tables, and CH4 (1789.7 ppb) in the
+shortwave's, which also has O3 and O2.
 
 The output is one `climt.io` store (daily global and zonal means, monthly maps,
 a checkpoint every 30 days); `--resume` continues it bit for bit. There is no
 numba backend (`build_gcm` has none); `examples/simcloud_test/amip_runs.py` is
-the numba AMIP with RRTMG.
+the numba AMIP, with RRTMG or, to compare the two, with this driver's physics:
+
+```bash
+python examples/simcloud_test/amip_runs.py --radiation cork --days 365 --out-dir debug_data/amip_cork
+```
+
+`--radiation cork` builds its physics with the same function (`examples/amip/physics.py`) and
+defaults to the same grid (95x48) and topography filter, so the two runs start from the same
+state and differ in the dynamics (Fortran or JAX), their treatment of the atmosphere's mass
+(above) and the coupling. At 28 levels the global means of their first day differ by 0.005 W m⁻² in outgoing
+longwave, 0.03 in absorbed shortwave, 0.01 in latent heat, and 0.003 K in surface temperature.
 
 At 28 levels a step takes about 224 ms (7.3 simulated years per day), and at 20
 levels about 151 ms (10.9), on an 11-core Apple laptop that was also running

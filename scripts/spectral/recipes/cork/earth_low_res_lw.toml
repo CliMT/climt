@@ -1,22 +1,14 @@
-# earth_low_res_lw: the H2O + CO2 table, earth_lw without O3, CH4 and N2O. Replaced the
-# 14-band x 8-g table built from earth_hifi_lw.toml on 23 Dec 2026 (faster, and its worst
-# clear-sky error against line-by-line is -0.7 W m-2 against -5.2). Studied as earth_lw_small42_fine.
-# Earth LW small-table candidate "small42" (14 bands x 3 g = 42): small36 with the
-# 800-1250 window split at 980 and 1080 cm-1, which the cloudy screen (kfit_clouds.py) asks for.
-# _fine: T and H2O grids refined, CO2 one node fewer: the per-axis interpolation error of the
-# small grids was +0.47 (T) and +0.66 (H2O) W m-2 at the MLS surface, +0.08 and +0.12 on these.
-# Lines, continuum and runtime rules as earth_hifi_lw.toml (the 17-band table); grids
-# coarser (ln k needs few T and p nodes) and the Planck fraction on its own 5 K grid.
-# Built with scripts/experiments/spectral/kfit_build_small.py (one kappa sample for all
-# candidates, which share every grid).
+# earth_low_res_lw: earth_lw without O3, CH4 and N2O, the same bands, g splits and grids
+# (see earth_lw.toml). It replaced the 14-band x 8-g table built from earth_hifi_lw.toml on
+# 23 Dec 2026, and took earth_lw's new edge at 1210 cm-1 and g splits on 24 Dec.
 format = "cork"
 kind = "lw"
 name = "earth_low_res_lw"
 description = "Earth LW, H2O and CO2 only (earth_lw without the minor gases): 14 bands x 3 g-points; runtime H2O and CO2 axes; MT_CKD H2O continuum band-grey; ln k; Planck fraction on a 5 K grid"
-notes = ["Small-table candidate from the exact-state and cloudy screens (kfit_screen.py, kfit_clouds.py), 23 Dec 2026."]
+notes = ["Bands and g splits from the exact-state screens (kfit_screen.py, kfit_clouds.py, lw_gas_splits.py), 24 Dec 2026."]
 
 [bands]
-edges_cm1 = [10.0, 250.0, 420.0, 500.0, 630.0, 700.0, 750.0, 800.0, 980.0, 1080.0, 1250.0, 1320.0, 1400.0, 2000.0, 3250.0]
+edges_cm1 = [10.0, 250.0, 420.0, 500.0, 630.0, 700.0, 750.0, 800.0, 980.0, 1080.0, 1210.0, 1320.0, 1400.0, 2000.0, 3250.0]
 
 [lines.H2O]
 source = "hitran"
@@ -40,6 +32,6 @@ p_grid_Pa = [1.0, 10.0, 100.0, 316.22777, 1.0e3, 3162.2777, 1.0e4, 31622.777, 1.
 h2o_vmr_grid = {log10 = [-8.0, -6.0, -5.0, -4.0, -3.5, -3.0, -2.75, -2.5, -2.25, -2.0, -1.75, -1.5, -1.0, 0.0]}   # quarter decades over 1e-3 to 3e-2
 co2_vmr_grid = {log10 = [-5.0, -4.0, -3.5, -3.0, -2.5, -2.0]}   # 10-10000 ppm; half decades over 100-10000 ppm
 planck_T_grid_K = {linspace = [100.0, 1000.0, 181]}   # 5 K; the fraction is linear in T at runtime
-g_split = [0.9, 2]                  # 2 GL nodes on g < 0.9, 1 on the strong-line tail
+g_split = [[0.95, 2], [0.3, 1], [0.9, 2], [0.4, 1], [0.75, 1], [0.95, 2], [0.85, 2], [0.75, 1], [0.65, 2], [0.4, 1], [0.5, 1], [0.7, 1], [0.8, 2], [0.3, 1]]   # [g_s, n_low] per band: n_low GL nodes on g < g_s, the rest above
 k_interpolation = "log"
 kappa_dtype = "float32"

@@ -20,11 +20,10 @@ import re
 
 import numpy as np
 import xarray as xr
-from sympl import set_constant
 
 parser = argparse.ArgumentParser()
 parser.add_argument('run')
-parser.add_argument('--radiation', choices=['rrtmg', 'grey'], default='rrtmg', help="as the run used")
+parser.add_argument('--radiation', choices=['rrtmg', 'cork', 'grey'], default='rrtmg', help="as the run used")
 parser.add_argument('--clouds', choices=tr.CLOUD_SCHEMES, default='simcloud', help="as the run used")
 parser.add_argument('--condensation', choices=['bolton', 'huang'], default=None, help="as the run used (--clouds simcloud)")
 parser.add_argument('--steps', type=int, default=300, help="stop after this many steps if nothing breaks")
@@ -42,11 +41,10 @@ else:
     J, I = (int(x) for x in re.findall(r'np\.int64\((\d+)\)', error)[1:3])
 state, day = tr.load_checkpoint(tr.newest_saved_state())
 ny, nx = state['air_temperature'].shape[-2:]
-set_constant('stellar_irradiance', value=tr.SOLAR_CONSTANT, units='W m^-2')
 # keep the saved run's atmospheric mass, as a restart does (the dycore rescales to this)
 weights = np.cos(np.radians(state['latitude'].values))
-set_constant('reference_air_pressure', units='Pa',
-             value=float((state['surface_air_pressure'].values * weights).sum() / weights.sum()))
+tr.set_run_constants(args.radiation,
+                     float((state['surface_air_pressure'].values * weights).sum() / weights.sum()))
 tr.register_cloud_tracers(args.clouds)
 dycore, boundary = tr.build_components(nx, ny, args.radiation, args.condensation, args.min_convecting_layer,
                                        tr.DAMPED_LEVELS, tr.DAMPING_DAYS, clouds=args.clouds)
@@ -55,6 +53,8 @@ with open(os.path.join(args.run, 'run_config.json')) as f:      # the run's ocea
 surface = tr.build_surface(tr.build_ocean(config['ocean'], tr.SST_PATH, config['heat_convergence']), args.radiation)
 if tr.fields_from_old_coupling(state, surface):
     raise SystemExit(f"{args.run} was saved before one CoupledSurface owned every surface type")
+if args.radiation == 'cork':
+    tr.fit_state_to_cork(state, dycore, boundary, nx, ny)
 state.update(surface.prime(state))
 dt = tr.MODEL_TIME_STEP.total_seconds()
 L = args.levels

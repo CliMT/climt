@@ -1,7 +1,7 @@
 """Values shared by the two Earth AMIP drivers.
 
 ``examples/amip/run.py`` (JAX) and ``examples/simcloud_test/amip_runs.py``
-(sympl, RRTMG) both import these, so that each value is stated once. This
+(sympl; RRTMG, or this driver's CORK physics) both import these, so that each value is stated once. This
 module imports nothing but the standard library.
 """
 from datetime import timedelta
@@ -46,10 +46,13 @@ ALBEDO_VALUES = {'sea': 0.07, 'land': 0.20, 'land_ice': 0.60}
 MINIMUM_WIND_SPEED = 2.0
 
 # The atmosphere's mass (Earth: ~985 hPa). amip_runs.py sets it as climt's
-# reference_air_pressure, at which the Fortran dycore holds the *dry* surface
-# pressure.
+# reference_air_pressure, at which the Fortran dycore holds the global-mean surface
+# pressure, water vapour included (its mass fixer means to hold the dry pressure, but
+# takes the water from its own physics, which climt does not run, so as zero).
 # The JAX dynamics do not: they keep the initial state's dry mass, so run.py
 # scales the initial surface pressure to this global mean (water vapour included).
+# As the air moistens, JAX's surface pressure rises by the weight of the vapour
+# (25 kg m^-2: 2.5 hPa) and the Fortran run's dry mass falls by it.
 REFERENCE_SURFACE_PRESSURE = 98500.0   # Pa
 INITIAL_SURFACE_TEMPERATURE = 288.0    # K
 INITIAL_SPECIFIC_HUMIDITY = 0.001      # kg/kg
@@ -61,5 +64,5 @@ DAMPED_LEVELS = 5
 DAMPING_DAYS = 2.0
 HOSKINS_FACTOR_AT_TRUNCATION = 0.1   # topography filter: damping of the highest wavenumber kept
 
-# SimCloud's qcl_val (g/kg) of the JAX driver (CORK radiation). Tuned with RRTMG.
+# SimCloud's qcl_val (g/kg) with CORK radiation, in both drivers. Tuned with RRTMG.
 CORK_QCL_VAL = 0.070
