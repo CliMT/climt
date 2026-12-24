@@ -300,6 +300,14 @@ class LandIce(Stepper):
             "dims": ["*"],
             "units": "dimensionless",
         },
+        "surface_albedo_for_direct_near_infrared": {
+            "dims": ["*"],
+            "units": "dimensionless",
+        },
+        "surface_albedo_for_diffuse_near_infrared": {
+            "dims": ["*"],
+            "units": "dimensionless",
+        },
     }
 
     def __init__(
@@ -475,9 +483,10 @@ class LandIce(Stepper):
             neg_energy_value,
             top_change,
         )
-        diagnostics["surface_albedo_for_diffuse_shortwave"][:] = diagnostics[
-            "surface_albedo_for_direct_shortwave"
-        ]
+        for name in ("surface_albedo_for_diffuse_shortwave",
+                     "surface_albedo_for_direct_near_infrared",
+                     "surface_albedo_for_diffuse_near_infrared"):
+            diagnostics[name][:] = diagnostics["surface_albedo_for_direct_shortwave"]
 
         if self._implicit:
             stepped = active.astype(bool)
@@ -553,6 +562,8 @@ class LandIce(Stepper):
             "upward_heat_flux_at_ground_level_in_soil": out["ground_flux"],
             "surface_albedo_for_direct_shortwave": out["albedo"],
             "surface_albedo_for_diffuse_shortwave": out["albedo"],
+            "surface_albedo_for_direct_near_infrared": out["albedo"],
+            "surface_albedo_for_diffuse_near_infrared": out["albedo"],
         }
         if self._implicit:
             for derivative, correction in (

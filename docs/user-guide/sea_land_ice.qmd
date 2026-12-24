@@ -128,8 +128,9 @@ configurable values:
 | Actively melting | `albedo_melt` |
 
 Melting takes precedence: a melting surface uses `albedo_melt` regardless of
-snow cover. The same value is reported for both the direct and diffuse
-shortwave albedo diagnostics.
+snow cover. The same value is reported for direct and diffuse light, in the
+shortwave and the near infrared: the components have no separate near-infrared
+albedo. (`ThicknessDistributionSeaIce` has one.)
 
 ## Defect fixes relative to the old `IceSheet`
 
@@ -377,6 +378,7 @@ See [Implicit surface-atmosphere coupling](surface_coupling.qmd).
 | out | `snow_and_ice_temperature`, `height_on_ice_interface_levels` | `[ice_interface_levels, *]` | `degK`, `m` |
 | diag | `heat_flux_into_sea_water_due_to_sea_ice`, `surface_downward_heat_flux_in_sea_ice` | `[*]` | `W m^-2` |
 | diag | `surface_albedo_for_direct_shortwave`, `surface_albedo_for_diffuse_shortwave` | `[*]` | `dimensionless` |
+| diag | `surface_albedo_for_direct_near_infrared`, `surface_albedo_for_diffuse_near_infrared` | `[*]` | `dimensionless` |
 
 ### `LandIce`
 
@@ -388,7 +390,7 @@ Same radiative and profile inputs as `SeaIce`, but:
 | in | `soil_surface_temperature` | `[*]` | `degK` | basal Dirichlet value |
 | out | `land_ice_thickness` | `[*]` | `m` | |
 | diag | `upward_heat_flux_at_ground_level_in_soil` | `[*]` | `W m^-2` | base-node conduction into the soil |
-| diag | `surface_albedo_for_direct_/diffuse_shortwave` | `[*]` | `dimensionless` | |
+| diag | `surface_albedo_for_direct_/diffuse_shortwave`, `surface_albedo_for_direct_/diffuse_near_infrared` | `[*]` | `dimensionless` | |
 
 All of these quantities have registered defaults in `get_default_state`, so
 `get_default_state([SeaIce()])` (or `LandIce`, or `IceSheet`) constructs a
