@@ -507,3 +507,25 @@ def test_old_gfs_dynamical_core_is_refused_by_name(monkeypatch):
     monkeypatch.setattr(gfs_dynamical_core, "__version__", "0.3.5")
     with pytest.raises(ImportError, match=r"gfs_dynamical_core >= 0\.3\.6.*0\.3\.5"):
         climt.build_gcm({}, timestep=timedelta(minutes=30), backend="jax")
+
+
+@pytest.mark.jax
+@pytest.mark.parametrize("make_component", [
+    lambda: sympl.TimeDifferencingWrapper(climt.StableBoundaryLayer(surface_fluxes=None)),
+    lambda: climt.EmanuelConvectionPython(),
+], ids=["boundary_layer", "convection"])
+def test_a_registered_tracer_is_moved_in_the_compiled_gcm(empty_tracer_registry, make_component):
+    timestep = timedelta(minutes=30)
+    sympl.register_tracer("dye_mixing_ratio", "kg/kg")
+    with planet_context("earth"):
+        state = _gcm_state("earth", {"tendency_components": [make_component()]}, nx=47, ny=24, nz=20)
+        state["dye_mixing_ratio"].values[...] = 0.0
+        state["dye_mixing_ratio"].values[0] = 1e-3
+        gcm = climt.build_gcm(state, timestep=timestep, tendency_components=[make_component()], backend="jax")
+        gcm.run(1, outputs=("dye_mixing_ratio",))
+        _, expected = GFSDynamicsJAX(tendency_component_list=[make_component()])(state, timestep)
+    spec = gcm.specs["dye_mixing_ratio"]
+    dye = np.asarray(gcm.state["dye_mixing_ratio"])
+    assert dye.max() < 0.999e-3     # all of it started, at 1e-3, in the lowest layer
+    np.testing.assert_allclose(
+        dye, expected["dye_mixing_ratio"].to_units("kg/kg").transpose(*spec.dims).values, rtol=1e-10, atol=1e-15)

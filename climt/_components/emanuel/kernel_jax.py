@@ -106,7 +106,7 @@ def _tlift_functional_jax(P, T, Q, QS, GZ, ICB, NK, ND, NL, KK, TVP, TPK, CLW, p
 def _convect_functional_jax(
     T_in, Q_in, QS_in, U_in, V_in, P_in, PH_in,
     ND, NL, NTRA, DELT, CBMF_in, params, cond,
-    detrain_condensate=False, lf=333550.0, t_min=233.15, t_max=268.15,
+    detrain_condensate=False, lf=333550.0, t_min=233.15, t_max=268.15, TRA=None,
 ):
     T = jnp.array(T_in)
     Q = jnp.array(Q_in)
@@ -911,6 +911,51 @@ def _convect_functional_jax(
     FU = jnp.where(active_levels, (1.0 - params.CU) * (FU - UAV), FU)
     FV = jnp.where(active_levels, (1.0 - params.CU) * (FV - VAV), FV)
 
+    # --- Tracers: carried by the same air as the winds, one at a time ---
+    def tracer_tendency(tra):
+        tra_pad = jnp.concatenate([tra, _z1])
+        tra_i, tra_m1, tra_p1 = tra_pad[1:ND], tra_pad[0:ND - 1], tra_pad[2:ND + 1]
+
+        # Air that detrains at level j from the updraught mixed at level i
+        TRAENT = jnp.where(
+            ent_cond, SIJ_raw * tra_pad[:, None] + (1.0 - SIJ_raw) * tra_pad[NK], tra_pad[None, :])
+        TRAENT = jnp.where(diag_no_ent | diag_tiny, tra_pad[NK], TRAENT)
+
+        # Downdraught, from cloud top to the ground
+        def downdraft_tracer_step(above, level_in):
+            mp, mp_above, tra_level, start, below_top = level_in
+            entrains = mp > mp_above
+            rat = jnp.where(entrains, mp_above / jnp.where(entrains, mp, 1.0), 1.0)
+            value = jnp.where(entrains, above * rat + tra_level * (1.0 - rat),
+                              jnp.where(mp_above > 0.0, above, start))
+            value = jnp.where(below_top, value, start)
+            return value, value
+
+        start = jnp.concatenate([tra[:1], tra[:NL], jnp.zeros(ND - NL)])
+        _, TRAP = jax.lax.scan(
+            downdraft_tracer_step, start[ND],
+            (MP[:ND], MP[1:ND + 1], tra, start[:ND], jnp.arange(ND) < INB), reverse=True)
+        TRAP = jnp.concatenate([TRAP, start[ND:]])
+
+        surface = params.G * DPINV_0 * (
+            MP[1] * (TRAP[1] - tra[0]) + AM * (tra[1] - tra[0])
+            + jnp.sum(jnp.where(j_mask_surf, MENT[:, 0] * (TRAENT[:, 0] - tra[0]), 0.0)))
+        interior = params.G * DPINV_int * (
+            AMP1 * (tra_p1 - tra_i) - AD * (tra_i - tra_m1)
+            + jnp.sum(jnp.where(k_below_2d | k_above_2d,
+                                MENT_cols * (TRAENT[:, 1:ND] - tra_i[None, :]), 0.0), axis=0)
+            + MP[2:ND + 1] * (TRAP[2:ND + 1] - tra_i) - MP[1:ND] * (TRAP[1:ND] - tra_m1))
+        FTRA = jnp.concatenate([surface[None], jnp.where(i_active, interior, 0.0)])
+
+        top = FTRA[INB]
+        FTRA = FTRA.at[INB].set(top * (1.0 - FRAC))
+        FTRA = FTRA.at[INB - 1].add(FRAC * top * ph_ratio)
+        mean = jnp.sum(jnp.where(active_levels, FTRA * dp, 0.0)) / DENOM2
+        FTRA = jnp.where(active_levels, FTRA - mean, FTRA)
+        return jnp.where(active, FTRA, 0.0)
+
+    tracers = () if TRA is None else (jax.vmap(tracer_tendency, in_axes=1, out_axes=1)(TRA),)
+
     # Gate all outputs by `active` flag — zero out if any early exit was triggered
     zero = 0.0
     FT = jnp.where(active, FT, zero)
@@ -927,32 +972,35 @@ def _convect_functional_jax(
     if detrain_condensate:
         FQL = jnp.where(active, FQL, zero)
         FQI = jnp.where(active, FQI, zero)
-        return FT, FQ, FU, FV, PRECIP, WD, TPRIME, QPRIME, CBMF, OUTCAPE, IFLAG, FQL, FQI
+        return (FT, FQ, FU, FV, PRECIP, WD, TPRIME, QPRIME, CBMF, OUTCAPE, IFLAG, FQL, FQI) + tracers
 
-    return FT, FQ, FU, FV, PRECIP, WD, TPRIME, QPRIME, CBMF, OUTCAPE, IFLAG
+    return (FT, FQ, FU, FV, PRECIP, WD, TPRIME, QPRIME, CBMF, OUTCAPE, IFLAG) + tracers
 
 
 def emanuel_convect_jax(
     t, q, qs, u, v, p, ph, ND, NL, NTRA, DELT, cbmf, params, cond,
-    detrain_condensate=False, lf=333550.0, t_min=233.15, t_max=268.15,
+    detrain_condensate=False, lf=333550.0, t_min=233.15, t_max=268.15, tracers=None,
 ):
+    """Emanuel convection on every column. ``tracers``, ``(nlev, NTRA, ncol)`` or
+    None, adds their tendencies, of that shape, to the end of what is returned."""
     detrain_flag = bool(detrain_condensate)
 
-    def column_call(T, Q, QS, U, V, P, PH, CBMF):
+    def column_call(T, Q, QS, U, V, P, PH, CBMF, TRA):
         return _convect_functional_jax(
             T, Q, QS, U, V, P, PH, ND, NL, NTRA, DELT, CBMF, params, cond,
-            detrain_flag, lf, t_min, t_max,
+            detrain_flag, lf, t_min, t_max, TRA,
         )
 
     # vmap over columns: input arrays are (nlev, ncol), vmap over axis 1 → per-column calls
-    # cbmf is (ncol,), vmap over axis 0
-    results = jax.vmap(column_call, in_axes=(1, 1, 1, 1, 1, 1, 1, 0))(
-        t, q, qs, u, v, p, ph, cbmf)
+    # cbmf is (ncol,), vmap over axis 0; tracers (nlev, NTRA, ncol), over axis 2
+    results = jax.vmap(column_call, in_axes=(1, 1, 1, 1, 1, 1, 1, 0, None if tracers is None else 2))(
+        t, q, qs, u, v, p, ph, cbmf, tracers)
 
     # vmap returns (ncol, nlev) for 1D outputs → transpose to (nlev, ncol)
     ft, fq, fu, fv = results[0].T, results[1].T, results[2].T, results[3].T
-    precip, wd, tprime, qprime, cbmf_new, outcape, iflag = results[4:11]
+    outputs = (ft, fq, fu, fv) + results[4:11]
     if detrain_flag:
-        fql, fqi = results[11].T, results[12].T
-        return ft, fq, fu, fv, precip, wd, tprime, qprime, cbmf_new, outcape, iflag, fql, fqi
-    return ft, fq, fu, fv, precip, wd, tprime, qprime, cbmf_new, outcape, iflag
+        outputs += (results[11].T, results[12].T)
+    if tracers is not None:
+        outputs += (jnp.moveaxis(results[-1], 0, -1),)
+    return outputs

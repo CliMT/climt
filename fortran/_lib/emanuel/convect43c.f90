@@ -1009,7 +1009,9 @@ MODULE emanuel
           UP(I)=UP(I+1)*RAT+U(I)*(1.-RAT)
           VP(I)=VP(I+1)*RAT+V(I)*(1.-RAT)
           DO J=1,NTRA
-           TRAP(I,J)=TRAP(I+1,J)*RAT+TRAP(I,J)*(1.-RAT)
+!          The downdraft entrains the tracer of level I, as it does the wind.
+!          Version 4.3c had TRAP(I,J) here, still the tracer of level I-1.
+           TRAP(I,J)=TRAP(I+1,J)*RAT+TRA(I,J)*(1.-RAT)
           END DO
          ELSE
           IF(MP(I+1).GT.0.0)THEN

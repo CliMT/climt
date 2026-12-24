@@ -12,6 +12,14 @@ Unreleased
   water and ice are now mixed: with the boundary layer and Sundqvist alone, the largest cloud water
   in the lowest layer after one day is 2.4 g/kg instead of 6.6. Runs without tracers, SimCloud's
   included, do not change.
+* **Changed** — ``EmanuelConvection`` and ``EmanuelConvectionPython`` (numba and JAX) transport every
+  tracer registered with ``sympl.register_tracer`` in their updraughts, downdraughts and compensating
+  subsidence, conserving each tracer's column mass. With ``detrain_condensate=True`` the detrained
+  cloud water and ice are added to that transport. Emanuel's scheme always had this code but climt
+  never used it. One line of it is corrected: the downdraught took in the tracer of the level below
+  the one it was passing, so a tracer with the wind's profile was moved 1-2% differently from the
+  wind. Results without tracers do not change. ``EmanuelConvection`` with tracers needs
+  ``climt-fortran`` rebuilt, and says so if it is not.
 * **Added** — ``get_default_state`` starts a registered tracer that climt has no default for at zero.
 * **Fixed** — ``liquid_water_path`` and ``ice_water_path`` in the ``daily_means.nc`` of
   ``examples/simcloud_test/amip_runs.py`` are grid means. They were sums of the in-cloud paths
