@@ -100,7 +100,20 @@ State when paused, 23 Dec 2026:
 
 Results, 23 Dec 2026 (branch merged with `origin/develop` first; the shortwave JAX kernel now follows a table's `k_interpolation`, which it ignored):
 - [x] `sw_lbl.py flux` run on both columns, and checked with `sw_lbl_check.py`. Halving the grid spacing (MLS column) moves the fluxes by at most 0.022 W m⁻² and the heating by 0.007 K/day. Against RRTMG, for a zenith cosine of 0.25, 0.5 and 1 and albedo 0.15: 1.7–2.9 W m⁻² less leaves the top, 0.3–3.0 less reaches the surface, absorption differs by −1.3 to +1.5.
-- **Open:** CO₂ absorbs about twice as much as in RRTMG (RCE column, zenith cosine 0.5: 4.75 against 2.42 W m⁻²). The line wings explain 0.4 of it (Voigt cut at 25 cm⁻¹, or the Perrin–Hartmann factor: 4.3). 2.6 of the 4.75 is the 2 µm band (4650–5150 cm⁻¹), which does not depend on the wings. O₃ absorbs 11–14 % more than in RRTMG, and CH₄ 1.3 to 2.2 times as much.
+- **Explained, 24 Dec (`sw_co2_overlap.py`):** CO₂ seemed to absorb about twice as much as in RRTMG (RCE column, zenith cosine 0.5: 4.76 against 2.31 W m⁻²). The error is in RRTMG's atmosphere without CO₂, not in the reference.
+  - "CO₂ absorbs" is the absorption with every gas minus that without CO₂. With every gas the two agree (99.20 and 99.37). Without CO₂, RRTMG absorbs more (97.06 against 94.44). With CO₂ alone they agree to 2 % (9.04 and 9.17), and SOCRATES's GA9 gives 4.72 for the difference.
+  - 1.5 of the 2.45 is in RRTMG's band 820–2600 cm⁻¹ and 0.7 in 6150–7700. In the first, RRTMG adds water's and CO₂'s optical depth at the same g-point, each ordered by its own strength, with one sunlight per g-point (`taumol29`). So water's strongest absorption (6.3 µm) gets the sunlight of CO₂'s (4.3 µm), and takes it when CO₂ is gone.
+  - Test: the line-by-line k(g) of water and CO₂ with that overlap and that sunlight absorb 3.52 with CO₂ and 3.52 without in 820–2600 cm⁻¹; RRTMG 3.54 and 3.51; the true spectra 3.83 and 2.32. On the two moister columns the same surrogate also removes CO₂'s effect, but absorbs 0.7–0.8 less than RRTMG. The 6150–7700 part is only shown to vanish when the gases are aligned; RRTMG's own treatment there (a table in the ratio of the two gases) was not taken apart.
+  - Line wings (Voigt cut at 25 cm⁻¹, or the Perrin–Hartmann factor) change the 4.75 by 0.4. O₃ absorbs 11–14 % more than in RRTMG, and CH₄ 1.3 to 2.2 times as much; neither was looked into.
+- **Open, found with it: `earth_sw` absorbs about twice too much when CO₂ is doubled.** Extra absorption by the air, W m⁻², zenith cosine 0.5:
+
+  | | line by line | SOCRATES GA9 | RRTMG | `earth_sw` |
+  |---|---|---|---|---|
+  | RCE | 1.37 | 1.30 | 0.88 | 2.43 |
+  | MLS | 1.04 | 1.02 | 0.56 | 2.09 |
+  | moist tropical | 0.97 | 0.97 | 0.51 | 2.06 |
+
+  All of the excess is in the band 3250–7700 cm⁻¹ (2.35 against 1.18 in the RCE column). A likely cause, not tested: random overlap in so wide a band lets CO₂'s 2.7 µm band absorb beside water's 2.7 µm band, which in truth covers it. The layout was chosen at present-day CO₂, where the total is right. Until this is mended, `earth_sw` should not be used for experiments that change CO₂.
 - [x] Band screen at the exact layer states (`sw_kfit_screen.py`), with H₂O as the main gas and CO₂, O₃, O₂ and CH₄ added by the runtime's random overlap. With every candidate band and 8 g the worst flux error is 1.2 W m⁻², so the overlap rule and band-mean Rayleigh hold. Weighting by wavenumber instead of sunlight heats the stratosphere up to 15 K/day too much when one band spans the UV.
 - [x] Layout search (`sw_kfit_layouts.py`). Worst error over the two columns and three sun angles; clear sky; the same columns choose and measure:
 
@@ -135,7 +148,15 @@ Built table, 23 Dec 2026 (`sw_table_check.py`; through the components, against l
 - [x] Write an Earth SW recipe on the shared engine: H₂O, CO₂, O₃ and O₂, with at least one band above 30000 cm⁻¹. Ozone's UV and visible cross-sections are smooth, so one value per band may do; test that against a resolved column.
 - [x] Use a finer solar spectrum. `sun.npz` has 26 points, too coarse to split the UV.
 - [x] New SW bands need their own cloud optics.
-- [ ] Check absorbed SW at the top, surface SW and heating rates against a resolved column, then on the AMIP states against RRTMG.
+- [x] Check absorbed SW at the top, surface SW and heating rates against a resolved column, then on the AMIP states against RRTMG. Six snapshots (`cork_earth_sw_amip_states.py`), global means in W m⁻²; "air" is what the atmosphere absorbs:
+
+  | | clear: top | surface | air | cloudy: top | surface | air |
+  |---|---|---|---|---|---|---|
+  | RRTMG | 293.0 | 221.7 | 71.3 | 253.6 | 179.0 | 74.6 |
+  | `earth_sw`, `earth_sw_cloud_optics` | 293.6 | 221.3 | 72.3 | 255.2 | 180.7 | 74.5 |
+  | `earth_low_res_sw`, `earth_default_cloud_optics` | 287.3 | 233.3 | 54.0 | 247.1 | 191.3 | 55.8 |
+
+  Global-mean heating is within 0.1 K/day of RRTMG at every level (`earth_low_res_sw`: 5 K/day too little at 2.5 hPa). With every cloudy layer overcast, `earth_sw` is within 0.4 W m⁻² at the top and the surface, so most of the 1.7–1.8 left with partial cloud is CORK's cloud-fraction scaling. Largest zonal-mean difference: 1.0 clear, 3.7 cloudy (surface).
 - [ ] **Stop: report to Joy.**
 
 ## Not in this plan
