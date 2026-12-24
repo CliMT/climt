@@ -205,7 +205,6 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>Longwave radiation of the CORK (correlated-k) scheme.</p>
 <p>With <code>optics="correlated_k"</code>, <code>table</code> names a shipped k table or a path. The default, <code>earth_lw</code>, is a small Earth table (14 bands x 3 g-points) with H2O, CO2, O3, CH4 and N2O at the state’s amounts; <code>earth_high_res_lw</code> (18 x 8) is the slower high-resolution one.</p>
-<p>A correlated-k table may store O3, CH4 and N2O apart from its main k, with or without H2O and CO2 axes. Their mole fractions are then inputs, and the state needs a humidity only if the table has an H2O axis. The mass of these gases follows the molar mass of the planet’s dry air, read at each call, and so does the H2O mole fraction that the table’s H2O axis takes.</p>
 <p><code>diffusivity_factor</code> is the two-stream diffusivity factor D (default 1.66). <code>CorkCloudOptics</code> uses D too, to scale the optical depth of a partial cloud, so a non-default value must be passed to both.</p>
 <section id="attributes" class="level2">
 <h2 class="anchored" data-anchor-id="attributes">Attributes</h2>
@@ -702,21 +701,15 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb2-18"><a href="#cb2-18" aria-hidden="true" tabindex="-1"></a>g-points) with H2O, CO2, O3, CH4 and N2O at the state's amounts;</span>
 <span id="cb2-19"><a href="#cb2-19" aria-hidden="true" tabindex="-1"></a>``earth_high_res_lw`` (18 x 8) is the slower high-resolution one.</span>
 <span id="cb2-20"><a href="#cb2-20" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-21"><a href="#cb2-21" aria-hidden="true" tabindex="-1"></a>A correlated-k table may store O3, CH4 and N2O apart from its main k, with or</span>
-<span id="cb2-22"><a href="#cb2-22" aria-hidden="true" tabindex="-1"></a>without H2O and CO2 axes. Their mole fractions are then inputs, and the state</span>
-<span id="cb2-23"><a href="#cb2-23" aria-hidden="true" tabindex="-1"></a>needs a humidity only if the table has an H2O axis. The mass of these gases</span>
-<span id="cb2-24"><a href="#cb2-24" aria-hidden="true" tabindex="-1"></a>follows the molar mass of the planet's dry air, read at each call, and so</span>
-<span id="cb2-25"><a href="#cb2-25" aria-hidden="true" tabindex="-1"></a>does the H2O mole fraction that the table's H2O axis takes.</span>
+<span id="cb2-21"><a href="#cb2-21" aria-hidden="true" tabindex="-1"></a>``diffusivity_factor`` is the two-stream diffusivity factor D (default</span>
+<span id="cb2-22"><a href="#cb2-22" aria-hidden="true" tabindex="-1"></a>1.66). ``CorkCloudOptics`` uses D too, to scale the optical depth of a</span>
+<span id="cb2-23"><a href="#cb2-23" aria-hidden="true" tabindex="-1"></a>partial cloud, so a non-default value must be passed to both.</span>
+<span id="cb2-24"><a href="#cb2-24" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-25"><a href="#cb2-25" aria-hidden="true" tabindex="-1"></a><span class="fu">## Attributes</span></span>
 <span id="cb2-26"><a href="#cb2-26" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-27"><a href="#cb2-27" aria-hidden="true" tabindex="-1"></a>``diffusivity_factor`` is the two-stream diffusivity factor D (default</span>
-<span id="cb2-28"><a href="#cb2-28" aria-hidden="true" tabindex="-1"></a>1.66). ``CorkCloudOptics`` uses D too, to scale the optical depth of a</span>
-<span id="cb2-29"><a href="#cb2-29" aria-hidden="true" tabindex="-1"></a>partial cloud, so a non-default value must be passed to both.</span>
-<span id="cb2-30"><a href="#cb2-30" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-31"><a href="#cb2-31" aria-hidden="true" tabindex="-1"></a><span class="fu">## Attributes</span></span>
-<span id="cb2-32"><a href="#cb2-32" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-33"><a href="#cb2-33" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Name <span class="pp">|</span> Description <span class="pp">|</span></span>
-<span id="cb2-34"><a href="#cb2-34" aria-hidden="true" tabindex="-1"></a><span class="pp">| ---</span> <span class="pp">| ---</span> <span class="pp">|</span></span>
-<span id="cb2-35"><a href="#cb2-35" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="co">[</span><span class="ot">longwave_band_wavenumber_limits</span><span class="co">](#climt._components.cork.lw.component.CorkLongwaveRadiation.longwave_band_wavenumber_limits)</span> <span class="pp">|</span> (nband, 2) band edges in cm^-1 of the correlated-k table, or None <span class="pp">|</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
+<span id="cb2-27"><a href="#cb2-27" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Name <span class="pp">|</span> Description <span class="pp">|</span></span>
+<span id="cb2-28"><a href="#cb2-28" aria-hidden="true" tabindex="-1"></a><span class="pp">| ---</span> <span class="pp">| ---</span> <span class="pp">|</span></span>
+<span id="cb2-29"><a href="#cb2-29" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="co">[</span><span class="ot">longwave_band_wavenumber_limits</span><span class="co">](#climt._components.cork.lw.component.CorkLongwaveRadiation.longwave_band_wavenumber_limits)</span> <span class="pp">|</span> (nband, 2) band edges in cm^-1 of the correlated-k table, or None <span class="pp">|</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
 </div></div></div></div></div>
 </div> <!-- /content -->
 
