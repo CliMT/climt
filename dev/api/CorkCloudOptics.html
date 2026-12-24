@@ -201,9 +201,9 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a>    <span class="op">**</span>kwargs,</span>
 <span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>Cloud optical properties for <code>CorkLongwaveRadiation</code> and <code>CorkShortwaveRadiation</code> from the cloud fields of <code>SimCloud</code>.</p>
-<p>The properties are band averages of SOCRATES 25.11’s monochromatic single-scattering data (Mie droplets, <code>type5</code>; ice aggregates, <code>type8</code>; BSD licence, shipped with the table), built by <code>scripts/cork_cloud_optics/build_table.py</code>: extinction weighted by the solar spectrum (shortwave) or a 250 K Planck function (longwave), asymmetry by the scattering, and the single-scattering albedo that gives the mean reflectivity of a very thick cloud (SOCRATES’s thick average). An albedo weighted by the extinction (the thin average, used until 23 Dec 2026) makes clouds absorb too much in the wide 3250-8000 cm^-1 band: 43 W m^-2 for 60 g m^-2 of liquid with the sun overhead, against line-by-line, where the thick one errs by 1. The longwave has absorption only, as CORK’s longwave solver has.</p>
+<p>The properties are band averages of SOCRATES 25.11’s monochromatic single-scattering data (Mie droplets, <code>type5</code>; ice aggregates, <code>type8</code>; BSD licence, shipped with the table), built by <code>scripts/cork_cloud_optics/build_table.py</code>: extinction weighted by the solar spectrum (shortwave) or a 250 K Planck function (longwave), asymmetry by the scattering, and the single-scattering albedo that gives the mean reflectivity of a very thick cloud (SOCRATES’s thick average). An albedo weighted by the extinction (the thin average, used until 23 Dec 2026) makes clouds absorb too much in the wide 3250-7700 cm^-1 band: 29-38 W m^-2 for 60 g m^-2 of liquid with the sun overhead, against line-by-line, where the thick one errs by 2. The longwave has absorption only, as CORK’s longwave solver has.</p>
 <p>Water paths are in-cloud. The droplet size is the effective radius, clipped to 1.5-50 um. <code>cloud_ice_particle_size</code> is the Ebert and Curry (1992) effective radius r; the data’s effective dimension is DE = 3/2 volume / projected area = 1.33996 r. DE is clipped to the range of the table (about 8-300 um in the shortwave, 14-300 um in the longwave).</p>
-<p>The table must have the bands of the radiation’s k tables: <code>earth_default_cloud_optics</code> (the default) has those of <code>earth_lw</code> and <code>earth_low_res_lw</code>, <code>earth_high_res_cloud_optics</code> those of <code>earth_high_res_lw</code>, both with the shortwave bands of <code>earth_low_res_sw</code>. <code>earth_sw_cloud_optics</code> has those of <code>earth_lw</code> and <code>earth_sw</code>. <code>CorkLongwaveRadiation</code> reports its band edges (<code>longwave_band_{lower,upper}_wavenumber</code>; <code>get_default_state</code> fills them too), and this component raises <code>ValueError</code> if they differ from the table’s. NaN edges (no radiation reported them) are not checked, nor traced ones under <code>jax.jit</code>.</p>
+<p>The table must have the bands of the radiation’s k tables: <code>earth_default_cloud_optics</code> (the default) has those of <code>earth_lw</code> and <code>earth_low_res_lw</code>, <code>earth_high_res_cloud_optics</code> those of <code>earth_high_res_lw</code>, both with the shortwave bands of <code>earth_sw</code> and <code>earth_low_res_sw</code>. <code>CorkLongwaveRadiation</code> reports its band edges (<code>longwave_band_{lower,upper}_wavenumber</code>; <code>get_default_state</code> fills them too), and this component raises <code>ValueError</code> if they differ from the table’s. NaN edges (no radiation reported them) are not checked, nor traced ones under <code>jax.jit</code>.</p>
 <p>CORK has no cloud overlap, so the cloud fraction f scales the in-cloud optical depth tau: tau f^1.5 in the shortwave (an approximation to random overlap), and in the longwave the optical depth whose emissivity is f times the in-cloud one, -ln(1 - f (1 - exp(-D tau))) / D with CORK’s diffusivity factor D.</p>
 <p>Runs on JAX when any input is a <code>jax.Array</code> (64-bit required).</p>
 
@@ -689,8 +689,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb2-23"><a href="#cb2-23" aria-hidden="true" tabindex="-1"></a>single-scattering albedo that gives the mean reflectivity of a very thick</span>
 <span id="cb2-24"><a href="#cb2-24" aria-hidden="true" tabindex="-1"></a>cloud (SOCRATES's thick average). An albedo weighted by the extinction (the</span>
 <span id="cb2-25"><a href="#cb2-25" aria-hidden="true" tabindex="-1"></a>thin average, used until 23 Dec 2026) makes clouds absorb too much in the</span>
-<span id="cb2-26"><a href="#cb2-26" aria-hidden="true" tabindex="-1"></a>wide 3250-8000 cm^-1 band: 43 W m^-2 for 60 g m^-2 of liquid with the sun</span>
-<span id="cb2-27"><a href="#cb2-27" aria-hidden="true" tabindex="-1"></a>overhead, against line-by-line, where the thick one errs by 1. The longwave has</span>
+<span id="cb2-26"><a href="#cb2-26" aria-hidden="true" tabindex="-1"></a>wide 3250-7700 cm^-1 band: 29-38 W m^-2 for 60 g m^-2 of liquid with the sun</span>
+<span id="cb2-27"><a href="#cb2-27" aria-hidden="true" tabindex="-1"></a>overhead, against line-by-line, where the thick one errs by 2. The longwave has</span>
 <span id="cb2-28"><a href="#cb2-28" aria-hidden="true" tabindex="-1"></a>absorption only, as CORK's longwave solver has.</span>
 <span id="cb2-29"><a href="#cb2-29" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb2-30"><a href="#cb2-30" aria-hidden="true" tabindex="-1"></a>Water paths are in-cloud. The droplet size is the effective radius,</span>
@@ -703,21 +703,20 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb2-37"><a href="#cb2-37" aria-hidden="true" tabindex="-1"></a>The table must have the bands of the radiation's k tables:</span>
 <span id="cb2-38"><a href="#cb2-38" aria-hidden="true" tabindex="-1"></a>``earth_default_cloud_optics`` (the default) has those of ``earth_lw``</span>
 <span id="cb2-39"><a href="#cb2-39" aria-hidden="true" tabindex="-1"></a>and ``earth_low_res_lw<span class="in">``, ``</span>earth_high_res_cloud_optics`` those of</span>
-<span id="cb2-40"><a href="#cb2-40" aria-hidden="true" tabindex="-1"></a>``earth_high_res_lw``, both with the</span>
-<span id="cb2-41"><a href="#cb2-41" aria-hidden="true" tabindex="-1"></a>shortwave bands of ``earth_low_res_sw<span class="in">``. ``</span>earth_sw_cloud_optics`` has</span>
-<span id="cb2-42"><a href="#cb2-42" aria-hidden="true" tabindex="-1"></a>those of ``earth_lw`` and ``earth_sw<span class="in">``. ``</span>CorkLongwaveRadiation``</span>
-<span id="cb2-43"><a href="#cb2-43" aria-hidden="true" tabindex="-1"></a>reports its band edges (``longwave_band_{lower,upper}_wavenumber``;</span>
-<span id="cb2-44"><a href="#cb2-44" aria-hidden="true" tabindex="-1"></a>``get_default_state`` fills them too), and this component raises</span>
-<span id="cb2-45"><a href="#cb2-45" aria-hidden="true" tabindex="-1"></a>``ValueError`` if they differ from the table's. NaN edges (no radiation</span>
-<span id="cb2-46"><a href="#cb2-46" aria-hidden="true" tabindex="-1"></a>reported them) are not checked, nor traced ones under ``jax.jit``.</span>
-<span id="cb2-47"><a href="#cb2-47" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-48"><a href="#cb2-48" aria-hidden="true" tabindex="-1"></a>CORK has no cloud overlap, so the cloud fraction f scales the in-cloud</span>
-<span id="cb2-49"><a href="#cb2-49" aria-hidden="true" tabindex="-1"></a>optical depth tau: tau f^1.5 in the shortwave (an approximation to random</span>
-<span id="cb2-50"><a href="#cb2-50" aria-hidden="true" tabindex="-1"></a>overlap), and in the longwave the optical depth whose emissivity is f</span>
-<span id="cb2-51"><a href="#cb2-51" aria-hidden="true" tabindex="-1"></a>times the in-cloud one, -ln(1 - f (1 - exp(-D tau))) / D with CORK's</span>
-<span id="cb2-52"><a href="#cb2-52" aria-hidden="true" tabindex="-1"></a>diffusivity factor D.</span>
-<span id="cb2-53"><a href="#cb2-53" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-54"><a href="#cb2-54" aria-hidden="true" tabindex="-1"></a>Runs on JAX when any input is a ``jax.Array`` (64-bit required).</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
+<span id="cb2-40"><a href="#cb2-40" aria-hidden="true" tabindex="-1"></a>``earth_high_res_lw``, both with the shortwave bands of ``earth_sw`` and</span>
+<span id="cb2-41"><a href="#cb2-41" aria-hidden="true" tabindex="-1"></a>``earth_low_res_sw<span class="in">``. ``</span>CorkLongwaveRadiation``</span>
+<span id="cb2-42"><a href="#cb2-42" aria-hidden="true" tabindex="-1"></a>reports its band edges (``longwave_band_{lower,upper}_wavenumber``;</span>
+<span id="cb2-43"><a href="#cb2-43" aria-hidden="true" tabindex="-1"></a>``get_default_state`` fills them too), and this component raises</span>
+<span id="cb2-44"><a href="#cb2-44" aria-hidden="true" tabindex="-1"></a>``ValueError`` if they differ from the table's. NaN edges (no radiation</span>
+<span id="cb2-45"><a href="#cb2-45" aria-hidden="true" tabindex="-1"></a>reported them) are not checked, nor traced ones under ``jax.jit``.</span>
+<span id="cb2-46"><a href="#cb2-46" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-47"><a href="#cb2-47" aria-hidden="true" tabindex="-1"></a>CORK has no cloud overlap, so the cloud fraction f scales the in-cloud</span>
+<span id="cb2-48"><a href="#cb2-48" aria-hidden="true" tabindex="-1"></a>optical depth tau: tau f^1.5 in the shortwave (an approximation to random</span>
+<span id="cb2-49"><a href="#cb2-49" aria-hidden="true" tabindex="-1"></a>overlap), and in the longwave the optical depth whose emissivity is f</span>
+<span id="cb2-50"><a href="#cb2-50" aria-hidden="true" tabindex="-1"></a>times the in-cloud one, -ln(1 - f (1 - exp(-D tau))) / D with CORK's</span>
+<span id="cb2-51"><a href="#cb2-51" aria-hidden="true" tabindex="-1"></a>diffusivity factor D.</span>
+<span id="cb2-52"><a href="#cb2-52" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-53"><a href="#cb2-53" aria-hidden="true" tabindex="-1"></a>Runs on JAX when any input is a ``jax.Array`` (64-bit required).</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
 </div></div></div></div></div>
 </div> <!-- /content -->
 

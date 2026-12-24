@@ -200,6 +200,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a>    rosseland_mean_fit<span class="op">=</span><span class="st">'freedman2014'</span>,</span>
 <span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a>    <span class="op">**</span>kwargs,</span>
 <span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>CORK shortwave radiation: two-stream fluxes and heating rates.</p>
+<p><code>optics="correlated_k"</code> reads the k table <code>table</code>, a shipped name or a path. The default, <code>earth_low_res_sw</code>, is a small Earth table (7 bands x 3 g-points, 2000-57000 cm^-1) with H2O, CO2, O3, O2 and CH4 at the state’s amounts, CO2 held within 10-10000 ppm. <code>earth_sw</code> has the same bands and gases with 6 g-points: against line-by-line its clear-sky fluxes err by at most 1.1 W m^-2 instead of 3.3, for about 6 times the time in JAX (2 in numba). <code>CorkCloudOptics</code>’s default table fits both.</p>
 
 
 <!-- -->
@@ -669,7 +671,17 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb2-9"><a href="#cb2-9" aria-hidden="true" tabindex="-1"></a>    rosseland_mean_fit<span class="op">=</span><span class="st">'freedman2014'</span>,</span>
 <span id="cb2-10"><a href="#cb2-10" aria-hidden="true" tabindex="-1"></a>    <span class="op">**</span>kwargs,</span>
 <span id="cb2-11"><a href="#cb2-11" aria-hidden="true" tabindex="-1"></a>)</span>
-<span id="cb2-12"><a href="#cb2-12" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
+<span id="cb2-12"><a href="#cb2-12" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb2-13"><a href="#cb2-13" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-14"><a href="#cb2-14" aria-hidden="true" tabindex="-1"></a>CORK shortwave radiation: two-stream fluxes and heating rates.</span>
+<span id="cb2-15"><a href="#cb2-15" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-16"><a href="#cb2-16" aria-hidden="true" tabindex="-1"></a>``optics="correlated_k"`` reads the k table ``table``, a shipped name or a</span>
+<span id="cb2-17"><a href="#cb2-17" aria-hidden="true" tabindex="-1"></a>path. The default, ``earth_low_res_sw``, is a small Earth table (7 bands x 3</span>
+<span id="cb2-18"><a href="#cb2-18" aria-hidden="true" tabindex="-1"></a>g-points, 2000-57000 cm^-1) with H2O, CO2, O3, O2 and CH4 at the state's</span>
+<span id="cb2-19"><a href="#cb2-19" aria-hidden="true" tabindex="-1"></a>amounts, CO2 held within 10-10000 ppm. ``earth_sw`` has the same bands and</span>
+<span id="cb2-20"><a href="#cb2-20" aria-hidden="true" tabindex="-1"></a>gases with 6 g-points: against line-by-line its clear-sky fluxes err by at</span>
+<span id="cb2-21"><a href="#cb2-21" aria-hidden="true" tabindex="-1"></a>most 1.1 W m^-2 instead of 3.3, for about 6 times the time in JAX (2 in</span>
+<span id="cb2-22"><a href="#cb2-22" aria-hidden="true" tabindex="-1"></a>numba). ``CorkCloudOptics``'s default table fits both.</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
 </div></div></div></div></div>
 </div> <!-- /content -->
 
