@@ -519,7 +519,7 @@ eyJhdHRyIjp7ImVkaXQiOnRydWUsImV2YWwiOnRydWV9LCJjb2RlIjoiIyBUaGUgbGF5ZXJzIGFib3Zl
 <p>Three measurements say why. They come from the cells below and from <code>tour_page12_measurements.py</code>, which steps the loaded state on and averages (<code>month</code>, <code>heating</code> and <code>closure</code>).</p>
 <ul>
 <li><strong>Emanuel’s scheme does the raining.</strong> Of the 2.31 mm day⁻¹ this column rains, averaged over 30 days, Emanuel’s scheme supplies all but 0.002. <code>HuangCondensation</code> acts only where the air is saturated, near 250 hPa, and heats it by under 0.01 K per day.</li>
-<li><strong>The convection has used up the instability.</strong> The scheme decides how much air to lift from its parcel’s buoyancy at cloud base. That averages +0.50 K, and the cloud-base mass flux it sustains is 0.050 kg m⁻² s⁻¹, on every call. Lifted from the lowest level, the scheme’s parcel is within 0.2 K of the air around it everywhere from cloud base to 370 hPa, and its positive area is only about 15 J kg⁻¹ (<code>tour_page12_measurements.py closure</code>). Radiation keeps cooling the troposphere and making it unstable, and convection removes the instability as fast as it appears, which leaves the column on its parcel’s moist adiabat. (The scheme also outputs an <code>atmosphere_convective_available_potential_energy</code>. Despite the name, it is an internal cloud-top sum in kelvin, not CAPE.)</li>
+<li><strong>The convection has used up the instability.</strong> The scheme decides how much air to lift from its parcel’s buoyancy at cloud base. That averages +0.50 K, and the cloud-base mass flux it sustains is 0.050 kg m⁻² s⁻¹, on every call. Lifted from the lowest level, the scheme’s parcel is within 0.2 K of the air around it everywhere from cloud base to 370 hPa, and its positive area is only about 15 J kg⁻¹ (<code>tour_page12_measurements.py closure</code>). Radiation keeps cooling the troposphere and making it unstable, and convection removes the instability as fast as it appears, which leaves the column on its parcel’s moist adiabat. (The scheme reports this area as <code>atmosphere_convective_available_potential_energy</code>.)</li>
 <li><strong>The middle troposphere is dry.</strong> Between 792 and 424 hPa the relative humidity is 14 to 38 % (climbing to 86 % at 318 hPa, where <code>HuangCondensation</code>’s mixed-phase saturation is over ice). The scheme’s rising air rains out its water, and the slow sinking that compensates for it brings down air that has already lost its vapour. So the column’s temperature follows the saturated parcel, while the air itself is far from saturated.</li>
 </ul>
 <p>It was not always so. Until climt’s <code>SimpleBoundaryLayer</code> was changed to diffuse dry static energy (<code>HISTORY.rst</code>), it diffused temperature, and left a stable layer near the ground. Emanuel’s parcel then arrived at cloud base cooler than the air around it, the closure held the mass flux near zero, and <code>HuangCondensation</code> did the raining, in place, at whatever level saturated. That column lapsed at about 9.5 K km⁻¹, close to dry. A column that is to be on its moist adiabat has to let the convection scheme do the condensing.</p>
@@ -1612,441 +1612,440 @@ window._ojs.runtime.interpretFromScriptTags();
 <span id="cb2-463"><a href="#cb2-463" aria-hidden="true" tabindex="-1"></a>  15 J kg⁻¹ (<span class="in">`tour_page12_measurements.py closure`</span>). Radiation keeps cooling the</span>
 <span id="cb2-464"><a href="#cb2-464" aria-hidden="true" tabindex="-1"></a>  troposphere and making it unstable, and convection removes the instability as</span>
 <span id="cb2-465"><a href="#cb2-465" aria-hidden="true" tabindex="-1"></a>  fast as it appears, which leaves the column on its parcel's moist adiabat. (The</span>
-<span id="cb2-466"><a href="#cb2-466" aria-hidden="true" tabindex="-1"></a>  scheme also outputs an <span class="in">`atmosphere_convective_available_potential_energy`</span>.</span>
-<span id="cb2-467"><a href="#cb2-467" aria-hidden="true" tabindex="-1"></a>  Despite the name, it is an internal cloud-top sum in kelvin, not CAPE.)</span>
-<span id="cb2-468"><a href="#cb2-468" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**The middle troposphere is dry.** Between 792 and 424 hPa the relative</span>
-<span id="cb2-469"><a href="#cb2-469" aria-hidden="true" tabindex="-1"></a>  humidity is 14 to 38 % (climbing to 86 % at 318 hPa, where <span class="in">`HuangCondensation`</span>'s</span>
-<span id="cb2-470"><a href="#cb2-470" aria-hidden="true" tabindex="-1"></a>  mixed-phase saturation is over ice). The scheme's rising air rains out its water, and the</span>
-<span id="cb2-471"><a href="#cb2-471" aria-hidden="true" tabindex="-1"></a>  slow sinking that compensates for it brings down air that has already lost</span>
-<span id="cb2-472"><a href="#cb2-472" aria-hidden="true" tabindex="-1"></a>  its vapour. So the column's temperature follows the saturated parcel, while</span>
-<span id="cb2-473"><a href="#cb2-473" aria-hidden="true" tabindex="-1"></a>  the air itself is far from saturated.</span>
-<span id="cb2-474"><a href="#cb2-474" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-475"><a href="#cb2-475" aria-hidden="true" tabindex="-1"></a>It was not always so. Until climt's <span class="in">`SimpleBoundaryLayer`</span> was changed to diffuse</span>
-<span id="cb2-476"><a href="#cb2-476" aria-hidden="true" tabindex="-1"></a>dry static energy (<span class="in">`HISTORY.rst`</span>), it diffused temperature, and left a stable</span>
-<span id="cb2-477"><a href="#cb2-477" aria-hidden="true" tabindex="-1"></a>layer near the ground. Emanuel's parcel then arrived at cloud base cooler than</span>
-<span id="cb2-478"><a href="#cb2-478" aria-hidden="true" tabindex="-1"></a>the air around it, the closure held the mass flux near zero, and</span>
-<span id="cb2-479"><a href="#cb2-479" aria-hidden="true" tabindex="-1"></a><span class="in">`HuangCondensation`</span> did the raining, in place, at whatever level</span>
-<span id="cb2-480"><a href="#cb2-480" aria-hidden="true" tabindex="-1"></a>saturated. That column lapsed at about 9.5 K km⁻¹, close to dry. A column that</span>
-<span id="cb2-481"><a href="#cb2-481" aria-hidden="true" tabindex="-1"></a>is to be on its moist adiabat has to let the convection scheme do the</span>
-<span id="cb2-482"><a href="#cb2-482" aria-hidden="true" tabindex="-1"></a>condensing.</span>
-<span id="cb2-483"><a href="#cb2-483" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-484"><a href="#cb2-484" aria-hidden="true" tabindex="-1"></a><span class="fu">## The budgets</span></span>
-<span id="cb2-485"><a href="#cb2-485" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-486"><a href="#cb2-486" aria-hidden="true" tabindex="-1"></a>::: {.callout-warning}</span>
-<span id="cb2-487"><a href="#cb2-487" aria-hidden="true" tabindex="-1"></a><span class="fu">## The warning you are about to see</span></span>
-<span id="cb2-488"><a href="#cb2-488" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-489"><a href="#cb2-489" aria-hidden="true" tabindex="-1"></a>The next cell is the first on this page to step the column, and your browser will</span>
-<span id="cb2-490"><a href="#cb2-490" aria-hidden="true" tabindex="-1"></a>print a <span class="in">`UserWarning`</span> from sympl: *"Using an ImplicitTendencyComponent in sympl</span>
-<span id="cb2-491"><a href="#cb2-491" aria-hidden="true" tabindex="-1"></a>TendencyStepper objects may lead to scientifically invalid results."* This is</span>
-<span id="cb2-492"><a href="#cb2-492" aria-hidden="true" tabindex="-1"></a>sympl saying that it cannot check whether an implicitly formulated component,</span>
-<span id="cb2-493"><a href="#cb2-493" aria-hidden="true" tabindex="-1"></a>Emanuel's scheme, is safe inside a multi-stage stepper like <span class="in">`AdamsBashforth`</span>. It</span>
-<span id="cb2-494"><a href="#cb2-494" aria-hidden="true" tabindex="-1"></a>is printed when a cell builds one, and it can appear again in cell 5, which</span>
-<span id="cb2-495"><a href="#cb2-495" aria-hidden="true" tabindex="-1"></a>builds another. climt has always run the scheme this way. The last cell on this page is where you check</span>
-<span id="cb2-496"><a href="#cb2-496" aria-hidden="true" tabindex="-1"></a>what the warning is worried about. The timestep does matter to Emanuel's</span>
-<span id="cb2-497"><a href="#cb2-497" aria-hidden="true" tabindex="-1"></a>scheme, and at 5 minutes it has mostly stopped mattering.</span>
-<span id="cb2-498"><a href="#cb2-498" aria-hidden="true" tabindex="-1"></a>:::</span>
-<span id="cb2-499"><a href="#cb2-499" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-500"><a href="#cb2-500" aria-hidden="true" tabindex="-1"></a>The next cell steps a copy of the equilibrium for two days, 576 steps. **It takes</span>
-<span id="cb2-501"><a href="#cb2-501" aria-hidden="true" tabindex="-1"></a>about a minute and a half in a browser.** It also wraps the adjustment and the</span>
-<span id="cb2-502"><a href="#cb2-502" aria-hidden="true" tabindex="-1"></a>condensation in a small class, <span class="in">`Metered`</span>, that records the column enthalpy each</span>
-<span id="cb2-503"><a href="#cb2-503" aria-hidden="true" tabindex="-1"></a>adds and the heating each applies, step by step. That is how the section after</span>
-<span id="cb2-504"><a href="#cb2-504" aria-hidden="true" tabindex="-1"></a>it attributes the TOA imbalance.</span>
-<span id="cb2-505"><a href="#cb2-505" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-508"><a href="#cb2-508" aria-hidden="true" tabindex="-1"></a><span class="in">```{pyodide}</span></span>
-<span id="cb2-509"><a href="#cb2-509" aria-hidden="true" tabindex="-1"></a><span class="kw">class</span> Metered:</span>
-<span id="cb2-510"><a href="#cb2-510" aria-hidden="true" tabindex="-1"></a>    <span class="co">"""Wrap a stepper, and keep its books: the column enthalpy it adds, in</span></span>
-<span id="cb2-511"><a href="#cb2-511" aria-hidden="true" tabindex="-1"></a><span class="co">    W/m^2, and the temperature change it makes at each level, every step."""</span></span>
-<span id="cb2-512"><a href="#cb2-512" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-513"><a href="#cb2-513" aria-hidden="true" tabindex="-1"></a>    <span class="kw">def</span> <span class="fu">__init__</span>(<span class="va">self</span>, stepper):</span>
-<span id="cb2-514"><a href="#cb2-514" aria-hidden="true" tabindex="-1"></a>        <span class="va">self</span>.stepper <span class="op">=</span> stepper</span>
-<span id="cb2-515"><a href="#cb2-515" aria-hidden="true" tabindex="-1"></a>        <span class="va">self</span>.enthalpy <span class="op">=</span> []</span>
-<span id="cb2-516"><a href="#cb2-516" aria-hidden="true" tabindex="-1"></a>        <span class="va">self</span>.heating <span class="op">=</span> []</span>
-<span id="cb2-517"><a href="#cb2-517" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-518"><a href="#cb2-518" aria-hidden="true" tabindex="-1"></a>    <span class="kw">def</span> <span class="fu">__call__</span>(<span class="va">self</span>, column, timestep):</span>
-<span id="cb2-519"><a href="#cb2-519" aria-hidden="true" tabindex="-1"></a>        before <span class="op">=</span> budgets.column_enthalpy(column)</span>
-<span id="cb2-520"><a href="#cb2-520" aria-hidden="true" tabindex="-1"></a>        T_before <span class="op">=</span> profile(column, <span class="st">"air_temperature"</span>).copy()</span>
-<span id="cb2-521"><a href="#cb2-521" aria-hidden="true" tabindex="-1"></a>        diagnostics, new <span class="op">=</span> <span class="va">self</span>.stepper(column, timestep)</span>
-<span id="cb2-522"><a href="#cb2-522" aria-hidden="true" tabindex="-1"></a>        after <span class="op">=</span> <span class="bu">dict</span>(column)</span>
-<span id="cb2-523"><a href="#cb2-523" aria-hidden="true" tabindex="-1"></a>        after.update(new)</span>
-<span id="cb2-524"><a href="#cb2-524" aria-hidden="true" tabindex="-1"></a>        seconds <span class="op">=</span> <span class="bu">float</span>(timestep.total_seconds())</span>
-<span id="cb2-525"><a href="#cb2-525" aria-hidden="true" tabindex="-1"></a>        <span class="va">self</span>.enthalpy.append((budgets.column_enthalpy(after) <span class="op">-</span> before) <span class="op">/</span> seconds)</span>
-<span id="cb2-526"><a href="#cb2-526" aria-hidden="true" tabindex="-1"></a>        <span class="va">self</span>.heating.append(profile(after, <span class="st">"air_temperature"</span>) <span class="op">-</span> T_before)</span>
-<span id="cb2-527"><a href="#cb2-527" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> diagnostics, new</span>
+<span id="cb2-466"><a href="#cb2-466" aria-hidden="true" tabindex="-1"></a>  scheme reports this area as <span class="in">`atmosphere_convective_available_potential_energy`</span>.)</span>
+<span id="cb2-467"><a href="#cb2-467" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**The middle troposphere is dry.** Between 792 and 424 hPa the relative</span>
+<span id="cb2-468"><a href="#cb2-468" aria-hidden="true" tabindex="-1"></a>  humidity is 14 to 38 % (climbing to 86 % at 318 hPa, where <span class="in">`HuangCondensation`</span>'s</span>
+<span id="cb2-469"><a href="#cb2-469" aria-hidden="true" tabindex="-1"></a>  mixed-phase saturation is over ice). The scheme's rising air rains out its water, and the</span>
+<span id="cb2-470"><a href="#cb2-470" aria-hidden="true" tabindex="-1"></a>  slow sinking that compensates for it brings down air that has already lost</span>
+<span id="cb2-471"><a href="#cb2-471" aria-hidden="true" tabindex="-1"></a>  its vapour. So the column's temperature follows the saturated parcel, while</span>
+<span id="cb2-472"><a href="#cb2-472" aria-hidden="true" tabindex="-1"></a>  the air itself is far from saturated.</span>
+<span id="cb2-473"><a href="#cb2-473" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-474"><a href="#cb2-474" aria-hidden="true" tabindex="-1"></a>It was not always so. Until climt's <span class="in">`SimpleBoundaryLayer`</span> was changed to diffuse</span>
+<span id="cb2-475"><a href="#cb2-475" aria-hidden="true" tabindex="-1"></a>dry static energy (<span class="in">`HISTORY.rst`</span>), it diffused temperature, and left a stable</span>
+<span id="cb2-476"><a href="#cb2-476" aria-hidden="true" tabindex="-1"></a>layer near the ground. Emanuel's parcel then arrived at cloud base cooler than</span>
+<span id="cb2-477"><a href="#cb2-477" aria-hidden="true" tabindex="-1"></a>the air around it, the closure held the mass flux near zero, and</span>
+<span id="cb2-478"><a href="#cb2-478" aria-hidden="true" tabindex="-1"></a><span class="in">`HuangCondensation`</span> did the raining, in place, at whatever level</span>
+<span id="cb2-479"><a href="#cb2-479" aria-hidden="true" tabindex="-1"></a>saturated. That column lapsed at about 9.5 K km⁻¹, close to dry. A column that</span>
+<span id="cb2-480"><a href="#cb2-480" aria-hidden="true" tabindex="-1"></a>is to be on its moist adiabat has to let the convection scheme do the</span>
+<span id="cb2-481"><a href="#cb2-481" aria-hidden="true" tabindex="-1"></a>condensing.</span>
+<span id="cb2-482"><a href="#cb2-482" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-483"><a href="#cb2-483" aria-hidden="true" tabindex="-1"></a><span class="fu">## The budgets</span></span>
+<span id="cb2-484"><a href="#cb2-484" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-485"><a href="#cb2-485" aria-hidden="true" tabindex="-1"></a>::: {.callout-warning}</span>
+<span id="cb2-486"><a href="#cb2-486" aria-hidden="true" tabindex="-1"></a><span class="fu">## The warning you are about to see</span></span>
+<span id="cb2-487"><a href="#cb2-487" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-488"><a href="#cb2-488" aria-hidden="true" tabindex="-1"></a>The next cell is the first on this page to step the column, and your browser will</span>
+<span id="cb2-489"><a href="#cb2-489" aria-hidden="true" tabindex="-1"></a>print a <span class="in">`UserWarning`</span> from sympl: *"Using an ImplicitTendencyComponent in sympl</span>
+<span id="cb2-490"><a href="#cb2-490" aria-hidden="true" tabindex="-1"></a>TendencyStepper objects may lead to scientifically invalid results."* This is</span>
+<span id="cb2-491"><a href="#cb2-491" aria-hidden="true" tabindex="-1"></a>sympl saying that it cannot check whether an implicitly formulated component,</span>
+<span id="cb2-492"><a href="#cb2-492" aria-hidden="true" tabindex="-1"></a>Emanuel's scheme, is safe inside a multi-stage stepper like <span class="in">`AdamsBashforth`</span>. It</span>
+<span id="cb2-493"><a href="#cb2-493" aria-hidden="true" tabindex="-1"></a>is printed when a cell builds one, and it can appear again in cell 5, which</span>
+<span id="cb2-494"><a href="#cb2-494" aria-hidden="true" tabindex="-1"></a>builds another. climt has always run the scheme this way. The last cell on this page is where you check</span>
+<span id="cb2-495"><a href="#cb2-495" aria-hidden="true" tabindex="-1"></a>what the warning is worried about. The timestep does matter to Emanuel's</span>
+<span id="cb2-496"><a href="#cb2-496" aria-hidden="true" tabindex="-1"></a>scheme, and at 5 minutes it has mostly stopped mattering.</span>
+<span id="cb2-497"><a href="#cb2-497" aria-hidden="true" tabindex="-1"></a>:::</span>
+<span id="cb2-498"><a href="#cb2-498" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-499"><a href="#cb2-499" aria-hidden="true" tabindex="-1"></a>The next cell steps a copy of the equilibrium for two days, 576 steps. **It takes</span>
+<span id="cb2-500"><a href="#cb2-500" aria-hidden="true" tabindex="-1"></a>about a minute and a half in a browser.** It also wraps the adjustment and the</span>
+<span id="cb2-501"><a href="#cb2-501" aria-hidden="true" tabindex="-1"></a>condensation in a small class, <span class="in">`Metered`</span>, that records the column enthalpy each</span>
+<span id="cb2-502"><a href="#cb2-502" aria-hidden="true" tabindex="-1"></a>adds and the heating each applies, step by step. That is how the section after</span>
+<span id="cb2-503"><a href="#cb2-503" aria-hidden="true" tabindex="-1"></a>it attributes the TOA imbalance.</span>
+<span id="cb2-504"><a href="#cb2-504" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-507"><a href="#cb2-507" aria-hidden="true" tabindex="-1"></a><span class="in">```{pyodide}</span></span>
+<span id="cb2-508"><a href="#cb2-508" aria-hidden="true" tabindex="-1"></a><span class="kw">class</span> Metered:</span>
+<span id="cb2-509"><a href="#cb2-509" aria-hidden="true" tabindex="-1"></a>    <span class="co">"""Wrap a stepper, and keep its books: the column enthalpy it adds, in</span></span>
+<span id="cb2-510"><a href="#cb2-510" aria-hidden="true" tabindex="-1"></a><span class="co">    W/m^2, and the temperature change it makes at each level, every step."""</span></span>
+<span id="cb2-511"><a href="#cb2-511" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-512"><a href="#cb2-512" aria-hidden="true" tabindex="-1"></a>    <span class="kw">def</span> <span class="fu">__init__</span>(<span class="va">self</span>, stepper):</span>
+<span id="cb2-513"><a href="#cb2-513" aria-hidden="true" tabindex="-1"></a>        <span class="va">self</span>.stepper <span class="op">=</span> stepper</span>
+<span id="cb2-514"><a href="#cb2-514" aria-hidden="true" tabindex="-1"></a>        <span class="va">self</span>.enthalpy <span class="op">=</span> []</span>
+<span id="cb2-515"><a href="#cb2-515" aria-hidden="true" tabindex="-1"></a>        <span class="va">self</span>.heating <span class="op">=</span> []</span>
+<span id="cb2-516"><a href="#cb2-516" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-517"><a href="#cb2-517" aria-hidden="true" tabindex="-1"></a>    <span class="kw">def</span> <span class="fu">__call__</span>(<span class="va">self</span>, column, timestep):</span>
+<span id="cb2-518"><a href="#cb2-518" aria-hidden="true" tabindex="-1"></a>        before <span class="op">=</span> budgets.column_enthalpy(column)</span>
+<span id="cb2-519"><a href="#cb2-519" aria-hidden="true" tabindex="-1"></a>        T_before <span class="op">=</span> profile(column, <span class="st">"air_temperature"</span>).copy()</span>
+<span id="cb2-520"><a href="#cb2-520" aria-hidden="true" tabindex="-1"></a>        diagnostics, new <span class="op">=</span> <span class="va">self</span>.stepper(column, timestep)</span>
+<span id="cb2-521"><a href="#cb2-521" aria-hidden="true" tabindex="-1"></a>        after <span class="op">=</span> <span class="bu">dict</span>(column)</span>
+<span id="cb2-522"><a href="#cb2-522" aria-hidden="true" tabindex="-1"></a>        after.update(new)</span>
+<span id="cb2-523"><a href="#cb2-523" aria-hidden="true" tabindex="-1"></a>        seconds <span class="op">=</span> <span class="bu">float</span>(timestep.total_seconds())</span>
+<span id="cb2-524"><a href="#cb2-524" aria-hidden="true" tabindex="-1"></a>        <span class="va">self</span>.enthalpy.append((budgets.column_enthalpy(after) <span class="op">-</span> before) <span class="op">/</span> seconds)</span>
+<span id="cb2-525"><a href="#cb2-525" aria-hidden="true" tabindex="-1"></a>        <span class="va">self</span>.heating.append(profile(after, <span class="st">"air_temperature"</span>) <span class="op">-</span> T_before)</span>
+<span id="cb2-526"><a href="#cb2-526" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> diagnostics, new</span>
+<span id="cb2-527"><a href="#cb2-527" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb2-528"><a href="#cb2-528" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-529"><a href="#cb2-529" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-530"><a href="#cb2-530" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> recorder(timestep):</span>
-<span id="cb2-531"><a href="#cb2-531" aria-hidden="true" tabindex="-1"></a>    <span class="co">"""The series cells 3 and 5 compare, recorded every step."""</span></span>
-<span id="cb2-532"><a href="#cb2-532" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> stepping.Recorder(</span>
-<span id="cb2-533"><a href="#cb2-533" aria-hidden="true" tabindex="-1"></a>        timestep, profiles<span class="op">=</span>(<span class="st">"air_temperature"</span>,), profile_every<span class="op">=</span><span class="dv">1</span>,</span>
-<span id="cb2-534"><a href="#cb2-534" aria-hidden="true" tabindex="-1"></a>        surface<span class="op">=</span><span class="kw">lambda</span> c: surface(c, <span class="st">"surface_temperature"</span>),</span>
-<span id="cb2-535"><a href="#cb2-535" aria-hidden="true" tabindex="-1"></a>        precipitation<span class="op">=</span><span class="kw">lambda</span> c: budgets.precipitation_rate(c, timestep),</span>
-<span id="cb2-536"><a href="#cb2-536" aria-hidden="true" tabindex="-1"></a>        convective<span class="op">=</span><span class="kw">lambda</span> c: surface(c, <span class="st">"convective_precipitation_rate"</span>),</span>
-<span id="cb2-537"><a href="#cb2-537" aria-hidden="true" tabindex="-1"></a>        evaporation<span class="op">=</span>budgets.evaporation_rate,</span>
-<span id="cb2-538"><a href="#cb2-538" aria-hidden="true" tabindex="-1"></a>        sensible<span class="op">=</span>budgets.sensible_heat_flux,</span>
-<span id="cb2-539"><a href="#cb2-539" aria-hidden="true" tabindex="-1"></a>        latent<span class="op">=</span>budgets.latent_heat_flux,</span>
-<span id="cb2-540"><a href="#cb2-540" aria-hidden="true" tabindex="-1"></a>        toa<span class="op">=</span>budgets.toa_imbalance)</span>
+<span id="cb2-529"><a href="#cb2-529" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> recorder(timestep):</span>
+<span id="cb2-530"><a href="#cb2-530" aria-hidden="true" tabindex="-1"></a>    <span class="co">"""The series cells 3 and 5 compare, recorded every step."""</span></span>
+<span id="cb2-531"><a href="#cb2-531" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> stepping.Recorder(</span>
+<span id="cb2-532"><a href="#cb2-532" aria-hidden="true" tabindex="-1"></a>        timestep, profiles<span class="op">=</span>(<span class="st">"air_temperature"</span>,), profile_every<span class="op">=</span><span class="dv">1</span>,</span>
+<span id="cb2-533"><a href="#cb2-533" aria-hidden="true" tabindex="-1"></a>        surface<span class="op">=</span><span class="kw">lambda</span> c: surface(c, <span class="st">"surface_temperature"</span>),</span>
+<span id="cb2-534"><a href="#cb2-534" aria-hidden="true" tabindex="-1"></a>        precipitation<span class="op">=</span><span class="kw">lambda</span> c: budgets.precipitation_rate(c, timestep),</span>
+<span id="cb2-535"><a href="#cb2-535" aria-hidden="true" tabindex="-1"></a>        convective<span class="op">=</span><span class="kw">lambda</span> c: surface(c, <span class="st">"convective_precipitation_rate"</span>),</span>
+<span id="cb2-536"><a href="#cb2-536" aria-hidden="true" tabindex="-1"></a>        evaporation<span class="op">=</span>budgets.evaporation_rate,</span>
+<span id="cb2-537"><a href="#cb2-537" aria-hidden="true" tabindex="-1"></a>        sensible<span class="op">=</span>budgets.sensible_heat_flux,</span>
+<span id="cb2-538"><a href="#cb2-538" aria-hidden="true" tabindex="-1"></a>        latent<span class="op">=</span>budgets.latent_heat_flux,</span>
+<span id="cb2-539"><a href="#cb2-539" aria-hidden="true" tabindex="-1"></a>        toa<span class="op">=</span>budgets.toa_imbalance)</span>
+<span id="cb2-540"><a href="#cb2-540" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb2-541"><a href="#cb2-541" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-542"><a href="#cb2-542" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-543"><a href="#cb2-543" aria-hidden="true" tabindex="-1"></a>N_DAYS <span class="op">=</span> <span class="dv">2</span></span>
-<span id="cb2-544"><a href="#cb2-544" aria-hidden="true" tabindex="-1"></a>metered <span class="op">=</span> {<span class="bu">id</span>(adjustment): Metered(adjustment),</span>
-<span id="cb2-545"><a href="#cb2-545" aria-hidden="true" tabindex="-1"></a>           <span class="bu">id</span>(condensation): Metered(condensation)}</span>
-<span id="cb2-546"><a href="#cb2-546" aria-hidden="true" tabindex="-1"></a>run <span class="op">=</span> copy.deepcopy(state)</span>
-<span id="cb2-547"><a href="#cb2-547" aria-hidden="true" tabindex="-1"></a>record <span class="op">=</span> recorder(DT)</span>
-<span id="cb2-548"><a href="#cb2-548" aria-hidden="true" tabindex="-1"></a>stepping.integrate(tendency, [metered.get(<span class="bu">id</span>(s), s) <span class="cf">for</span> s <span class="kw">in</span> stepper], run,</span>
-<span id="cb2-549"><a href="#cb2-549" aria-hidden="true" tabindex="-1"></a>                   DT, N_DAYS <span class="op">*</span> <span class="dv">288</span>, after_step<span class="op">=</span>record)</span>
+<span id="cb2-542"><a href="#cb2-542" aria-hidden="true" tabindex="-1"></a>N_DAYS <span class="op">=</span> <span class="dv">2</span></span>
+<span id="cb2-543"><a href="#cb2-543" aria-hidden="true" tabindex="-1"></a>metered <span class="op">=</span> {<span class="bu">id</span>(adjustment): Metered(adjustment),</span>
+<span id="cb2-544"><a href="#cb2-544" aria-hidden="true" tabindex="-1"></a>           <span class="bu">id</span>(condensation): Metered(condensation)}</span>
+<span id="cb2-545"><a href="#cb2-545" aria-hidden="true" tabindex="-1"></a>run <span class="op">=</span> copy.deepcopy(state)</span>
+<span id="cb2-546"><a href="#cb2-546" aria-hidden="true" tabindex="-1"></a>record <span class="op">=</span> recorder(DT)</span>
+<span id="cb2-547"><a href="#cb2-547" aria-hidden="true" tabindex="-1"></a>stepping.integrate(tendency, [metered.get(<span class="bu">id</span>(s), s) <span class="cf">for</span> s <span class="kw">in</span> stepper], run,</span>
+<span id="cb2-548"><a href="#cb2-548" aria-hidden="true" tabindex="-1"></a>                   DT, N_DAYS <span class="op">*</span> <span class="dv">288</span>, after_step<span class="op">=</span>record)</span>
+<span id="cb2-549"><a href="#cb2-549" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb2-550"><a href="#cb2-550" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-551"><a href="#cb2-551" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-552"><a href="#cb2-552" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> mean(rec, name):</span>
-<span id="cb2-553"><a href="#cb2-553" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> rec.mean(name, days<span class="op">=</span>N_DAYS)</span>
+<span id="cb2-551"><a href="#cb2-551" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> mean(rec, name):</span>
+<span id="cb2-552"><a href="#cb2-552" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> rec.mean(name, days<span class="op">=</span>N_DAYS)</span>
+<span id="cb2-553"><a href="#cb2-553" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb2-554"><a href="#cb2-554" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-555"><a href="#cb2-555" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-556"><a href="#cb2-556" aria-hidden="true" tabindex="-1"></a>P, E <span class="op">=</span> mean(record, <span class="st">"precipitation"</span>), mean(record, <span class="st">"evaporation"</span>)</span>
-<span id="cb2-557"><a href="#cb2-557" aria-hidden="true" tabindex="-1"></a>P_conv <span class="op">=</span> mean(record, <span class="st">"convective"</span>)</span>
-<span id="cb2-558"><a href="#cb2-558" aria-hidden="true" tabindex="-1"></a>SH, LH <span class="op">=</span> mean(record, <span class="st">"sensible"</span>), mean(record, <span class="st">"latent"</span>)</span>
-<span id="cb2-559"><a href="#cb2-559" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="ss">f"</span><span class="sc">{</span>N_DAYS<span class="sc">}</span><span class="ss"> days at 5 min, means:"</span>)</span>
-<span id="cb2-560"><a href="#cb2-560" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="ss">f"  precipitation   </span><span class="sc">{</span>P<span class="sc">:5.2f}</span><span class="ss"> mm/day  (Emanuel </span><span class="sc">{</span>P_conv<span class="sc">:.2f}</span><span class="ss">, "</span></span>
-<span id="cb2-561"><a href="#cb2-561" aria-hidden="true" tabindex="-1"></a>      <span class="ss">f"grid-scale </span><span class="sc">{</span>P <span class="op">-</span> P_conv<span class="sc">:.2f}</span><span class="ss">)"</span>)</span>
-<span id="cb2-562"><a href="#cb2-562" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="ss">f"  evaporation     </span><span class="sc">{</span>E<span class="sc">:5.2f}</span><span class="ss"> mm/day  (latent heat flux / Lv)"</span>)</span>
-<span id="cb2-563"><a href="#cb2-563" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="ss">f"  P - E           </span><span class="sc">{</span>P <span class="op">-</span> E<span class="sc">:+5.2f}</span><span class="ss"> mm/day"</span>)</span>
-<span id="cb2-564"><a href="#cb2-564" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="ss">f"  sensible </span><span class="sc">{</span>SH<span class="sc">:.1f}</span><span class="ss">, latent </span><span class="sc">{</span>LH<span class="sc">:.1f}</span><span class="ss"> W/m^2: Bowen ratio </span><span class="sc">{</span>SH <span class="op">/</span> LH<span class="sc">:.2f}</span><span class="ss">"</span>)</span>
-<span id="cb2-565"><a href="#cb2-565" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="ss">f"  surface temperature </span><span class="sc">{</span>mean(record, <span class="st">'surface'</span>)<span class="sc">:.2f}</span><span class="ss"> K, "</span></span>
-<span id="cb2-566"><a href="#cb2-566" aria-hidden="true" tabindex="-1"></a>      <span class="ss">f"TOA imbalance </span><span class="sc">{</span>mean(record, <span class="st">'toa'</span>)<span class="sc">:+.2f}</span><span class="ss"> W/m^2"</span>)</span>
-<span id="cb2-567"><a href="#cb2-567" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-568"><a href="#cb2-568" aria-hidden="true" tabindex="-1"></a>heating <span class="op">=</span> np.mean(metered[<span class="bu">id</span>(condensation)].heating, axis<span class="op">=</span><span class="dv">0</span>) <span class="op">*</span> <span class="dv">288</span></span>
-<span id="cb2-569"><a href="#cb2-569" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="st">"</span><span class="ch">\n</span><span class="st">where the grid-scale condensation heats (K/day):"</span>)</span>
-<span id="cb2-570"><a href="#cb2-570" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> k <span class="kw">in</span> np.nonzero(heating <span class="op">&gt;</span> <span class="fl">0.1</span>)[<span class="dv">0</span>]:</span>
-<span id="cb2-571"><a href="#cb2-571" aria-hidden="true" tabindex="-1"></a>    <span class="bu">print</span>(<span class="ss">f"  </span><span class="sc">{</span>p_hPa[k]<span class="sc">:5.0f}</span><span class="ss"> hPa  </span><span class="sc">{</span>heating[k]<span class="sc">:5.2f}</span><span class="ss">"</span>)</span>
-<span id="cb2-572"><a href="#cb2-572" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="ss">f"</span><span class="ch">\n</span><span class="ss">column enthalpy added: adjustment "</span></span>
-<span id="cb2-573"><a href="#cb2-573" aria-hidden="true" tabindex="-1"></a>      <span class="ss">f"</span><span class="sc">{</span>np<span class="sc">.</span>mean(metered[<span class="bu">id</span>(adjustment)].enthalpy)<span class="sc">:+.2f}</span><span class="ss">, condensation "</span></span>
-<span id="cb2-574"><a href="#cb2-574" aria-hidden="true" tabindex="-1"></a>      <span class="ss">f"</span><span class="sc">{</span>np<span class="sc">.</span>mean(metered[<span class="bu">id</span>(condensation)].enthalpy)<span class="sc">:+.2f}</span><span class="ss"> W/m^2"</span>)</span>
-<span id="cb2-575"><a href="#cb2-575" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
-<span id="cb2-576"><a href="#cb2-576" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-577"><a href="#cb2-577" aria-hidden="true" tabindex="-1"></a><span class="fu">### The moisture budget closes</span></span>
-<span id="cb2-578"><a href="#cb2-578" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-579"><a href="#cb2-579" aria-hidden="true" tabindex="-1"></a>Over the two days the column rains 2.31 mm day⁻¹ and evaporates 2.31, a residual</span>
-<span id="cb2-580"><a href="#cb2-580" aria-hidden="true" tabindex="-1"></a>of less than 0.01 mm day⁻¹, and over 30 days it is the same</span>
-<span id="cb2-581"><a href="#cb2-581" aria-hidden="true" tabindex="-1"></a>(<span class="in">`tour_page12_measurements.py month`</span>). The rain is steady, too: Emanuel's scheme</span>
-<span id="cb2-582"><a href="#cb2-582" aria-hidden="true" tabindex="-1"></a>rains a little on every step, and over the month no one-day mean of P − E is</span>
-<span id="cb2-583"><a href="#cb2-583" aria-hidden="true" tabindex="-1"></a>more than 0.01 mm day⁻¹ from zero. At equilibrium the column cannot be storing</span>
-<span id="cb2-584"><a href="#cb2-584" aria-hidden="true" tabindex="-1"></a>water, so everything the surface evaporates comes down again. The list of levels</span>
-<span id="cb2-585"><a href="#cb2-585" aria-hidden="true" tabindex="-1"></a>where the grid-scale condensation heats is empty: over these two days it heats</span>
-<span id="cb2-586"><a href="#cb2-586" aria-hidden="true" tabindex="-1"></a>nowhere by as much as 0.1 K per day.</span>
-<span id="cb2-587"><a href="#cb2-587" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-588"><a href="#cb2-588" aria-hidden="true" tabindex="-1"></a>The surface loses 35.1 W m⁻² as sensible heat and 66.8 W m⁻² as latent heat</span>
-<span id="cb2-589"><a href="#cb2-589" aria-hidden="true" tabindex="-1"></a>over the two days, a Bowen ratio of 0.53 (the same over 30 days). That is</span>
-<span id="cb2-590"><a href="#cb2-590" aria-hidden="true" tabindex="-1"></a>page 9's saturated surface doing what page 9 said it would: most of what the</span>
-<span id="cb2-591"><a href="#cb2-591" aria-hidden="true" tabindex="-1"></a>surface loses to the air, it loses as water.</span>
-<span id="cb2-592"><a href="#cb2-592" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-593"><a href="#cb2-593" aria-hidden="true" tabindex="-1"></a>::: {.callout-note}</span>
-<span id="cb2-594"><a href="#cb2-594" aria-hidden="true" tabindex="-1"></a><span class="fu">## climt craft: precipitation and convective diagnostics</span></span>
-<span id="cb2-595"><a href="#cb2-595" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-596"><a href="#cb2-596" aria-hidden="true" tabindex="-1"></a>The two ways this column rains report it differently.</span>
-<span id="cb2-597"><a href="#cb2-597" aria-hidden="true" tabindex="-1"></a><span class="in">`EmanuelConvectionPython`</span> writes <span class="in">`convective_precipitation_rate`</span>, already a rate</span>
-<span id="cb2-598"><a href="#cb2-598" aria-hidden="true" tabindex="-1"></a>in mm day⁻¹. <span class="in">`HuangCondensation`</span> writes <span class="in">`precipitation_amount`</span>, the water it</span>
-<span id="cb2-599"><a href="#cb2-599" aria-hidden="true" tabindex="-1"></a>removed on the step it was called for, in kg m⁻². That is mm of water, over one</span>
-<span id="cb2-600"><a href="#cb2-600" aria-hidden="true" tabindex="-1"></a>timestep, so it only becomes a rate once you divide by the step.</span>
-<span id="cb2-601"><a href="#cb2-601" aria-hidden="true" tabindex="-1"></a><span class="in">`budgets.precipitation_rate(state, timestep)`</span> does that and adds the two, which is</span>
-<span id="cb2-602"><a href="#cb2-602" aria-hidden="true" tabindex="-1"></a>why it takes the timestep and <span class="in">`budgets.evaporation_rate(state)`</span>, the latent heat</span>
-<span id="cb2-603"><a href="#cb2-603" aria-hidden="true" tabindex="-1"></a>flux over L_v, does not. Pass it the wrong timestep and the grid-scale rain is</span>
-<span id="cb2-604"><a href="#cb2-604" aria-hidden="true" tabindex="-1"></a>off by the ratio, with nothing to tell you.</span>
-<span id="cb2-605"><a href="#cb2-605" aria-hidden="true" tabindex="-1"></a>:::</span>
-<span id="cb2-606"><a href="#cb2-606" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-607"><a href="#cb2-607" aria-hidden="true" tabindex="-1"></a><span class="fu">### Where the missing half-watt comes from</span></span>
-<span id="cb2-608"><a href="#cb2-608" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-609"><a href="#cb2-609" aria-hidden="true" tabindex="-1"></a>The column settled at a TOA imbalance of −0.56 W m⁻². It sends about half a</span>
-<span id="cb2-610"><a href="#cb2-610" aria-hidden="true" tabindex="-1"></a>watt per square metre more to space than it absorbs, and yet it is not cooling.</span>
-<span id="cb2-611"><a href="#cb2-611" aria-hidden="true" tabindex="-1"></a>Stepped on for 60 000 more steps, its surface drifts by −0.006 K per 100 days</span>
-<span id="cb2-612"><a href="#cb2-612" aria-hidden="true" tabindex="-1"></a>(<span class="in">`scripts/experiments/tour_rce_shipped_remeasure.py settle-moist`</span>), which takes</span>
-<span id="cb2-613"><a href="#cb2-613" aria-hidden="true" tabindex="-1"></a>less than a hundredth of a W m⁻² out of the 2 m slab, not half a watt. So</span>
-<span id="cb2-614"><a href="#cb2-614" aria-hidden="true" tabindex="-1"></a>something in the column is adding energy that the budget does not count.</span>
-<span id="cb2-615"><a href="#cb2-615" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-616"><a href="#cb2-616" aria-hidden="true" tabindex="-1"></a>The last line of the cell's output says where to start. Over the two days, the</span>
-<span id="cb2-617"><a href="#cb2-617" aria-hidden="true" tabindex="-1"></a>dry adjustment adds +0.23 W m⁻² of column enthalpy, c_p T + L_v q, and the</span>
-<span id="cb2-618"><a href="#cb2-618" aria-hidden="true" tabindex="-1"></a>condensation adds nothing. The same measurement over five days, applied to</span>
-<span id="cb2-619"><a href="#cb2-619" aria-hidden="true" tabindex="-1"></a>every component, gives +0.23 W m⁻² for the adjustment, +0.24 W m⁻² for</span>
-<span id="cb2-620"><a href="#cb2-620" aria-hidden="true" tabindex="-1"></a>Emanuel's scheme, and zero for everything else except the boundary layer,</span>
-<span id="cb2-621"><a href="#cb2-621" aria-hidden="true" tabindex="-1"></a>whose 101.81 W m⁻² is exactly the surface's sensible and latent heat</span>
-<span id="cb2-622"><a href="#cb2-622" aria-hidden="true" tabindex="-1"></a>(<span class="in">`tour_page12_measurements.py energy`</span>). Those sources add up to 0.46 W m⁻²,</span>
-<span id="cb2-623"><a href="#cb2-623" aria-hidden="true" tabindex="-1"></a>against a TOA imbalance of −0.54 W m⁻² over the same five days; five days is</span>
-<span id="cb2-624"><a href="#cb2-624" aria-hidden="true" tabindex="-1"></a>too short to pin the rest.</span>
-<span id="cb2-625"><a href="#cb2-625" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-626"><a href="#cb2-626" aria-hidden="true" tabindex="-1"></a>The adjustment's share is its bookkeeping. Page 10's second code exercise met</span>
-<span id="cb2-627"><a href="#cb2-627" aria-hidden="true" tabindex="-1"></a>the ingredient: the scheme uses a heat capacity that depends on the moisture. The scheme conserves the enthalpy of moist air, whose heat</span>
-<span id="cb2-628"><a href="#cb2-628" aria-hidden="true" tabindex="-1"></a>capacity includes the vapour's. That is exactly conserved: the same five days</span>
-<span id="cb2-629"><a href="#cb2-629" aria-hidden="true" tabindex="-1"></a>show a change of 0.0000 W m⁻² in it. Everything else in the stack, and</span>
-<span id="cb2-630"><a href="#cb2-630" aria-hidden="true" tabindex="-1"></a><span class="in">`budgets.column_enthalpy`</span>, counts c_p of dry air. In a column of uniform</span>
-<span id="cb2-631"><a href="#cb2-631" aria-hidden="true" tabindex="-1"></a>humidity, as on page 10, the two agree. When the scheme mixes moist air near the</span>
-<span id="cb2-632"><a href="#cb2-632" aria-hidden="true" tabindex="-1"></a>ground with drier air above, they do not, and in this column the difference is</span>
-<span id="cb2-633"><a href="#cb2-633" aria-hidden="true" tabindex="-1"></a>about 0.2 W m⁻², step after step. Emanuel's +0.24 W m⁻² is its own, and this</span>
-<span id="cb2-634"><a href="#cb2-634" aria-hidden="true" tabindex="-1"></a>page does not take it apart. Page 11's column had no vapour at all, so it</span>
-<span id="cb2-635"><a href="#cb2-635" aria-hidden="true" tabindex="-1"></a>balanced at the top.</span>
-<span id="cb2-636"><a href="#cb2-636" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-637"><a href="#cb2-637" aria-hidden="true" tabindex="-1"></a>::: {.callout-note}</span>
-<span id="cb2-638"><a href="#cb2-638" aria-hidden="true" tabindex="-1"></a><span class="fu">## climt craft: keeping a component's books</span></span>
-<span id="cb2-639"><a href="#cb2-639" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-640"><a href="#cb2-640" aria-hidden="true" tabindex="-1"></a><span class="in">`Metered`</span> is a dozen lines, and it works for any stepper: call it, compare the</span>
-<span id="cb2-641"><a href="#cb2-641" aria-hidden="true" tabindex="-1"></a>state before and after, keep the difference. The same idea checks a tendency</span>
-<span id="cb2-642"><a href="#cb2-642" aria-hidden="true" tabindex="-1"></a>component, by calling it on the state and integrating its tendencies over the</span>
-<span id="cb2-643"><a href="#cb2-643" aria-hidden="true" tabindex="-1"></a>column's mass. It is the cheapest test there is that a component conserves what</span>
-<span id="cb2-644"><a href="#cb2-644" aria-hidden="true" tabindex="-1"></a>you think it conserves. A number like the −0.56 W m⁻² at the top is a sum over</span>
-<span id="cb2-645"><a href="#cb2-645" aria-hidden="true" tabindex="-1"></a>every component in the stack. Metering them one at a time is how you find out</span>
-<span id="cb2-646"><a href="#cb2-646" aria-hidden="true" tabindex="-1"></a>whose it is, instead of guessing.</span>
-<span id="cb2-647"><a href="#cb2-647" aria-hidden="true" tabindex="-1"></a>:::</span>
-<span id="cb2-648"><a href="#cb2-648" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-649"><a href="#cb2-649" aria-hidden="true" tabindex="-1"></a><span class="fu">## The knob: CO₂, run offline</span></span>
-<span id="cb2-650"><a href="#cb2-650" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-651"><a href="#cb2-651" aria-hidden="true" tabindex="-1"></a>::: {.callout-warning}</span>
-<span id="cb2-652"><a href="#cb2-652" aria-hidden="true" tabindex="-1"></a><span class="fu">## The knob</span></span>
-<span id="cb2-653"><a href="#cb2-653" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-654"><a href="#cb2-654" aria-hidden="true" tabindex="-1"></a><span class="in">`rce_moist_2xco2_equilibrium.npz`</span> below: the shipped equilibrium with CO₂</span>
-<span id="cb2-655"><a href="#cb2-655" aria-hidden="true" tabindex="-1"></a>doubled to 660 ppm and stepped on until it settled again, by</span>
-<span id="cb2-656"><a href="#cb2-656" aria-hidden="true" tabindex="-1"></a><span class="in">`scripts/generate_tour_equilibria.py --moist-2xco2`</span>.</span>
-<span id="cb2-657"><a href="#cb2-657" aria-hidden="true" tabindex="-1"></a>:::</span>
-<span id="cb2-658"><a href="#cb2-658" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-659"><a href="#cb2-659" aria-hidden="true" tabindex="-1"></a>Page 11 doubled CO₂ in the browser and watched its column warm: 1000 steps of 12</span>
-<span id="cb2-660"><a href="#cb2-660" aria-hidden="true" tabindex="-1"></a>hours, about two minutes. This column needed 198 700 steps of 5 minutes, about</span>
-<span id="cb2-661"><a href="#cb2-661" aria-hidden="true" tabindex="-1"></a>690 simulated days, to settle again, and at about 0.16 s a step that is about</span>
-<span id="cb2-662"><a href="#cb2-662" aria-hidden="true" tabindex="-1"></a>nine hours in a browser. So the experiment was run offline, and ships as</span>
-<span id="cb2-663"><a href="#cb2-663" aria-hidden="true" tabindex="-1"></a>a third file. The cell loads it beside the base state, prints what the file says</span>
-<span id="cb2-664"><a href="#cb2-664" aria-hidden="true" tabindex="-1"></a>was run, and takes the warming apart with the radiation alone, the way page 11's</span>
-<span id="cb2-665"><a href="#cb2-665" aria-hidden="true" tabindex="-1"></a>exercise took its OLR apart. It does not step anything, and it runs in a few</span>
-<span id="cb2-666"><a href="#cb2-666" aria-hidden="true" tabindex="-1"></a>seconds.</span>
-<span id="cb2-667"><a href="#cb2-667" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-670"><a href="#cb2-670" aria-hidden="true" tabindex="-1"></a><span class="in">```{pyodide}</span></span>
-<span id="cb2-671"><a href="#cb2-671" aria-hidden="true" tabindex="-1"></a>doubled, doubled_provenance <span class="op">=</span> states.load(</span>
-<span id="cb2-672"><a href="#cb2-672" aria-hidden="true" tabindex="-1"></a>    <span class="st">"rce_moist_2xco2_equilibrium.npz"</span>, components, grid_state<span class="op">=</span>grid)</span>
-<span id="cb2-673"><a href="#cb2-673" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(states.describe(doubled_provenance))</span>
-<span id="cb2-674"><a href="#cb2-674" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-675"><a href="#cb2-675" aria-hidden="true" tabindex="-1"></a>T_surface_2x <span class="op">=</span> surface(doubled, <span class="st">"surface_temperature"</span>)</span>
-<span id="cb2-676"><a href="#cb2-676" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="ss">f"</span><span class="ch">\n</span><span class="ss">surface </span><span class="sc">{</span>T_surface<span class="sc">:.3f}</span><span class="ss"> K -&gt; </span><span class="sc">{</span>T_surface_2x<span class="sc">:.3f}</span><span class="ss"> K: "</span></span>
-<span id="cb2-677"><a href="#cb2-677" aria-hidden="true" tabindex="-1"></a>      <span class="ss">f"</span><span class="sc">{</span>T_surface_2x <span class="op">-</span> T_surface<span class="sc">:+.2f}</span><span class="ss"> K file to file; "</span></span>
-<span id="cb2-678"><a href="#cb2-678" aria-hidden="true" tabindex="-1"></a>      <span class="ss">f"</span><span class="sc">{</span>doubled_provenance[<span class="st">'window_mean_warming_k'</span>]<span class="sc">:+.2f}</span><span class="ss"> K between the "</span></span>
-<span id="cb2-679"><a href="#cb2-679" aria-hidden="true" tabindex="-1"></a>      <span class="st">"two runs' last-60-day means"</span>)</span>
+<span id="cb2-555"><a href="#cb2-555" aria-hidden="true" tabindex="-1"></a>P, E <span class="op">=</span> mean(record, <span class="st">"precipitation"</span>), mean(record, <span class="st">"evaporation"</span>)</span>
+<span id="cb2-556"><a href="#cb2-556" aria-hidden="true" tabindex="-1"></a>P_conv <span class="op">=</span> mean(record, <span class="st">"convective"</span>)</span>
+<span id="cb2-557"><a href="#cb2-557" aria-hidden="true" tabindex="-1"></a>SH, LH <span class="op">=</span> mean(record, <span class="st">"sensible"</span>), mean(record, <span class="st">"latent"</span>)</span>
+<span id="cb2-558"><a href="#cb2-558" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="ss">f"</span><span class="sc">{</span>N_DAYS<span class="sc">}</span><span class="ss"> days at 5 min, means:"</span>)</span>
+<span id="cb2-559"><a href="#cb2-559" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="ss">f"  precipitation   </span><span class="sc">{</span>P<span class="sc">:5.2f}</span><span class="ss"> mm/day  (Emanuel </span><span class="sc">{</span>P_conv<span class="sc">:.2f}</span><span class="ss">, "</span></span>
+<span id="cb2-560"><a href="#cb2-560" aria-hidden="true" tabindex="-1"></a>      <span class="ss">f"grid-scale </span><span class="sc">{</span>P <span class="op">-</span> P_conv<span class="sc">:.2f}</span><span class="ss">)"</span>)</span>
+<span id="cb2-561"><a href="#cb2-561" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="ss">f"  evaporation     </span><span class="sc">{</span>E<span class="sc">:5.2f}</span><span class="ss"> mm/day  (latent heat flux / Lv)"</span>)</span>
+<span id="cb2-562"><a href="#cb2-562" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="ss">f"  P - E           </span><span class="sc">{</span>P <span class="op">-</span> E<span class="sc">:+5.2f}</span><span class="ss"> mm/day"</span>)</span>
+<span id="cb2-563"><a href="#cb2-563" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="ss">f"  sensible </span><span class="sc">{</span>SH<span class="sc">:.1f}</span><span class="ss">, latent </span><span class="sc">{</span>LH<span class="sc">:.1f}</span><span class="ss"> W/m^2: Bowen ratio </span><span class="sc">{</span>SH <span class="op">/</span> LH<span class="sc">:.2f}</span><span class="ss">"</span>)</span>
+<span id="cb2-564"><a href="#cb2-564" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="ss">f"  surface temperature </span><span class="sc">{</span>mean(record, <span class="st">'surface'</span>)<span class="sc">:.2f}</span><span class="ss"> K, "</span></span>
+<span id="cb2-565"><a href="#cb2-565" aria-hidden="true" tabindex="-1"></a>      <span class="ss">f"TOA imbalance </span><span class="sc">{</span>mean(record, <span class="st">'toa'</span>)<span class="sc">:+.2f}</span><span class="ss"> W/m^2"</span>)</span>
+<span id="cb2-566"><a href="#cb2-566" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-567"><a href="#cb2-567" aria-hidden="true" tabindex="-1"></a>heating <span class="op">=</span> np.mean(metered[<span class="bu">id</span>(condensation)].heating, axis<span class="op">=</span><span class="dv">0</span>) <span class="op">*</span> <span class="dv">288</span></span>
+<span id="cb2-568"><a href="#cb2-568" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="st">"</span><span class="ch">\n</span><span class="st">where the grid-scale condensation heats (K/day):"</span>)</span>
+<span id="cb2-569"><a href="#cb2-569" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> k <span class="kw">in</span> np.nonzero(heating <span class="op">&gt;</span> <span class="fl">0.1</span>)[<span class="dv">0</span>]:</span>
+<span id="cb2-570"><a href="#cb2-570" aria-hidden="true" tabindex="-1"></a>    <span class="bu">print</span>(<span class="ss">f"  </span><span class="sc">{</span>p_hPa[k]<span class="sc">:5.0f}</span><span class="ss"> hPa  </span><span class="sc">{</span>heating[k]<span class="sc">:5.2f}</span><span class="ss">"</span>)</span>
+<span id="cb2-571"><a href="#cb2-571" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="ss">f"</span><span class="ch">\n</span><span class="ss">column enthalpy added: adjustment "</span></span>
+<span id="cb2-572"><a href="#cb2-572" aria-hidden="true" tabindex="-1"></a>      <span class="ss">f"</span><span class="sc">{</span>np<span class="sc">.</span>mean(metered[<span class="bu">id</span>(adjustment)].enthalpy)<span class="sc">:+.2f}</span><span class="ss">, condensation "</span></span>
+<span id="cb2-573"><a href="#cb2-573" aria-hidden="true" tabindex="-1"></a>      <span class="ss">f"</span><span class="sc">{</span>np<span class="sc">.</span>mean(metered[<span class="bu">id</span>(condensation)].enthalpy)<span class="sc">:+.2f}</span><span class="ss"> W/m^2"</span>)</span>
+<span id="cb2-574"><a href="#cb2-574" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb2-575"><a href="#cb2-575" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-576"><a href="#cb2-576" aria-hidden="true" tabindex="-1"></a><span class="fu">### The moisture budget closes</span></span>
+<span id="cb2-577"><a href="#cb2-577" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-578"><a href="#cb2-578" aria-hidden="true" tabindex="-1"></a>Over the two days the column rains 2.31 mm day⁻¹ and evaporates 2.31, a residual</span>
+<span id="cb2-579"><a href="#cb2-579" aria-hidden="true" tabindex="-1"></a>of less than 0.01 mm day⁻¹, and over 30 days it is the same</span>
+<span id="cb2-580"><a href="#cb2-580" aria-hidden="true" tabindex="-1"></a>(<span class="in">`tour_page12_measurements.py month`</span>). The rain is steady, too: Emanuel's scheme</span>
+<span id="cb2-581"><a href="#cb2-581" aria-hidden="true" tabindex="-1"></a>rains a little on every step, and over the month no one-day mean of P − E is</span>
+<span id="cb2-582"><a href="#cb2-582" aria-hidden="true" tabindex="-1"></a>more than 0.01 mm day⁻¹ from zero. At equilibrium the column cannot be storing</span>
+<span id="cb2-583"><a href="#cb2-583" aria-hidden="true" tabindex="-1"></a>water, so everything the surface evaporates comes down again. The list of levels</span>
+<span id="cb2-584"><a href="#cb2-584" aria-hidden="true" tabindex="-1"></a>where the grid-scale condensation heats is empty: over these two days it heats</span>
+<span id="cb2-585"><a href="#cb2-585" aria-hidden="true" tabindex="-1"></a>nowhere by as much as 0.1 K per day.</span>
+<span id="cb2-586"><a href="#cb2-586" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-587"><a href="#cb2-587" aria-hidden="true" tabindex="-1"></a>The surface loses 35.1 W m⁻² as sensible heat and 66.8 W m⁻² as latent heat</span>
+<span id="cb2-588"><a href="#cb2-588" aria-hidden="true" tabindex="-1"></a>over the two days, a Bowen ratio of 0.53 (the same over 30 days). That is</span>
+<span id="cb2-589"><a href="#cb2-589" aria-hidden="true" tabindex="-1"></a>page 9's saturated surface doing what page 9 said it would: most of what the</span>
+<span id="cb2-590"><a href="#cb2-590" aria-hidden="true" tabindex="-1"></a>surface loses to the air, it loses as water.</span>
+<span id="cb2-591"><a href="#cb2-591" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-592"><a href="#cb2-592" aria-hidden="true" tabindex="-1"></a>::: {.callout-note}</span>
+<span id="cb2-593"><a href="#cb2-593" aria-hidden="true" tabindex="-1"></a><span class="fu">## climt craft: precipitation and convective diagnostics</span></span>
+<span id="cb2-594"><a href="#cb2-594" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-595"><a href="#cb2-595" aria-hidden="true" tabindex="-1"></a>The two ways this column rains report it differently.</span>
+<span id="cb2-596"><a href="#cb2-596" aria-hidden="true" tabindex="-1"></a><span class="in">`EmanuelConvectionPython`</span> writes <span class="in">`convective_precipitation_rate`</span>, already a rate</span>
+<span id="cb2-597"><a href="#cb2-597" aria-hidden="true" tabindex="-1"></a>in mm day⁻¹. <span class="in">`HuangCondensation`</span> writes <span class="in">`precipitation_amount`</span>, the water it</span>
+<span id="cb2-598"><a href="#cb2-598" aria-hidden="true" tabindex="-1"></a>removed on the step it was called for, in kg m⁻². That is mm of water, over one</span>
+<span id="cb2-599"><a href="#cb2-599" aria-hidden="true" tabindex="-1"></a>timestep, so it only becomes a rate once you divide by the step.</span>
+<span id="cb2-600"><a href="#cb2-600" aria-hidden="true" tabindex="-1"></a><span class="in">`budgets.precipitation_rate(state, timestep)`</span> does that and adds the two, which is</span>
+<span id="cb2-601"><a href="#cb2-601" aria-hidden="true" tabindex="-1"></a>why it takes the timestep and <span class="in">`budgets.evaporation_rate(state)`</span>, the latent heat</span>
+<span id="cb2-602"><a href="#cb2-602" aria-hidden="true" tabindex="-1"></a>flux over L_v, does not. Pass it the wrong timestep and the grid-scale rain is</span>
+<span id="cb2-603"><a href="#cb2-603" aria-hidden="true" tabindex="-1"></a>off by the ratio, with nothing to tell you.</span>
+<span id="cb2-604"><a href="#cb2-604" aria-hidden="true" tabindex="-1"></a>:::</span>
+<span id="cb2-605"><a href="#cb2-605" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-606"><a href="#cb2-606" aria-hidden="true" tabindex="-1"></a><span class="fu">### Where the missing half-watt comes from</span></span>
+<span id="cb2-607"><a href="#cb2-607" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-608"><a href="#cb2-608" aria-hidden="true" tabindex="-1"></a>The column settled at a TOA imbalance of −0.56 W m⁻². It sends about half a</span>
+<span id="cb2-609"><a href="#cb2-609" aria-hidden="true" tabindex="-1"></a>watt per square metre more to space than it absorbs, and yet it is not cooling.</span>
+<span id="cb2-610"><a href="#cb2-610" aria-hidden="true" tabindex="-1"></a>Stepped on for 60 000 more steps, its surface drifts by −0.006 K per 100 days</span>
+<span id="cb2-611"><a href="#cb2-611" aria-hidden="true" tabindex="-1"></a>(<span class="in">`scripts/experiments/tour_rce_shipped_remeasure.py settle-moist`</span>), which takes</span>
+<span id="cb2-612"><a href="#cb2-612" aria-hidden="true" tabindex="-1"></a>less than a hundredth of a W m⁻² out of the 2 m slab, not half a watt. So</span>
+<span id="cb2-613"><a href="#cb2-613" aria-hidden="true" tabindex="-1"></a>something in the column is adding energy that the budget does not count.</span>
+<span id="cb2-614"><a href="#cb2-614" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-615"><a href="#cb2-615" aria-hidden="true" tabindex="-1"></a>The last line of the cell's output says where to start. Over the two days, the</span>
+<span id="cb2-616"><a href="#cb2-616" aria-hidden="true" tabindex="-1"></a>dry adjustment adds +0.23 W m⁻² of column enthalpy, c_p T + L_v q, and the</span>
+<span id="cb2-617"><a href="#cb2-617" aria-hidden="true" tabindex="-1"></a>condensation adds nothing. The same measurement over five days, applied to</span>
+<span id="cb2-618"><a href="#cb2-618" aria-hidden="true" tabindex="-1"></a>every component, gives +0.23 W m⁻² for the adjustment, +0.24 W m⁻² for</span>
+<span id="cb2-619"><a href="#cb2-619" aria-hidden="true" tabindex="-1"></a>Emanuel's scheme, and zero for everything else except the boundary layer,</span>
+<span id="cb2-620"><a href="#cb2-620" aria-hidden="true" tabindex="-1"></a>whose 101.81 W m⁻² is exactly the surface's sensible and latent heat</span>
+<span id="cb2-621"><a href="#cb2-621" aria-hidden="true" tabindex="-1"></a>(<span class="in">`tour_page12_measurements.py energy`</span>). Those sources add up to 0.46 W m⁻²,</span>
+<span id="cb2-622"><a href="#cb2-622" aria-hidden="true" tabindex="-1"></a>against a TOA imbalance of −0.54 W m⁻² over the same five days; five days is</span>
+<span id="cb2-623"><a href="#cb2-623" aria-hidden="true" tabindex="-1"></a>too short to pin the rest.</span>
+<span id="cb2-624"><a href="#cb2-624" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-625"><a href="#cb2-625" aria-hidden="true" tabindex="-1"></a>The adjustment's share is its bookkeeping. Page 10's second code exercise met</span>
+<span id="cb2-626"><a href="#cb2-626" aria-hidden="true" tabindex="-1"></a>the ingredient: the scheme uses a heat capacity that depends on the moisture. The scheme conserves the enthalpy of moist air, whose heat</span>
+<span id="cb2-627"><a href="#cb2-627" aria-hidden="true" tabindex="-1"></a>capacity includes the vapour's. That is exactly conserved: the same five days</span>
+<span id="cb2-628"><a href="#cb2-628" aria-hidden="true" tabindex="-1"></a>show a change of 0.0000 W m⁻² in it. Everything else in the stack, and</span>
+<span id="cb2-629"><a href="#cb2-629" aria-hidden="true" tabindex="-1"></a><span class="in">`budgets.column_enthalpy`</span>, counts c_p of dry air. In a column of uniform</span>
+<span id="cb2-630"><a href="#cb2-630" aria-hidden="true" tabindex="-1"></a>humidity, as on page 10, the two agree. When the scheme mixes moist air near the</span>
+<span id="cb2-631"><a href="#cb2-631" aria-hidden="true" tabindex="-1"></a>ground with drier air above, they do not, and in this column the difference is</span>
+<span id="cb2-632"><a href="#cb2-632" aria-hidden="true" tabindex="-1"></a>about 0.2 W m⁻², step after step. Emanuel's +0.24 W m⁻² is its own, and this</span>
+<span id="cb2-633"><a href="#cb2-633" aria-hidden="true" tabindex="-1"></a>page does not take it apart. Page 11's column had no vapour at all, so it</span>
+<span id="cb2-634"><a href="#cb2-634" aria-hidden="true" tabindex="-1"></a>balanced at the top.</span>
+<span id="cb2-635"><a href="#cb2-635" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-636"><a href="#cb2-636" aria-hidden="true" tabindex="-1"></a>::: {.callout-note}</span>
+<span id="cb2-637"><a href="#cb2-637" aria-hidden="true" tabindex="-1"></a><span class="fu">## climt craft: keeping a component's books</span></span>
+<span id="cb2-638"><a href="#cb2-638" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-639"><a href="#cb2-639" aria-hidden="true" tabindex="-1"></a><span class="in">`Metered`</span> is a dozen lines, and it works for any stepper: call it, compare the</span>
+<span id="cb2-640"><a href="#cb2-640" aria-hidden="true" tabindex="-1"></a>state before and after, keep the difference. The same idea checks a tendency</span>
+<span id="cb2-641"><a href="#cb2-641" aria-hidden="true" tabindex="-1"></a>component, by calling it on the state and integrating its tendencies over the</span>
+<span id="cb2-642"><a href="#cb2-642" aria-hidden="true" tabindex="-1"></a>column's mass. It is the cheapest test there is that a component conserves what</span>
+<span id="cb2-643"><a href="#cb2-643" aria-hidden="true" tabindex="-1"></a>you think it conserves. A number like the −0.56 W m⁻² at the top is a sum over</span>
+<span id="cb2-644"><a href="#cb2-644" aria-hidden="true" tabindex="-1"></a>every component in the stack. Metering them one at a time is how you find out</span>
+<span id="cb2-645"><a href="#cb2-645" aria-hidden="true" tabindex="-1"></a>whose it is, instead of guessing.</span>
+<span id="cb2-646"><a href="#cb2-646" aria-hidden="true" tabindex="-1"></a>:::</span>
+<span id="cb2-647"><a href="#cb2-647" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-648"><a href="#cb2-648" aria-hidden="true" tabindex="-1"></a><span class="fu">## The knob: CO₂, run offline</span></span>
+<span id="cb2-649"><a href="#cb2-649" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-650"><a href="#cb2-650" aria-hidden="true" tabindex="-1"></a>::: {.callout-warning}</span>
+<span id="cb2-651"><a href="#cb2-651" aria-hidden="true" tabindex="-1"></a><span class="fu">## The knob</span></span>
+<span id="cb2-652"><a href="#cb2-652" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-653"><a href="#cb2-653" aria-hidden="true" tabindex="-1"></a><span class="in">`rce_moist_2xco2_equilibrium.npz`</span> below: the shipped equilibrium with CO₂</span>
+<span id="cb2-654"><a href="#cb2-654" aria-hidden="true" tabindex="-1"></a>doubled to 660 ppm and stepped on until it settled again, by</span>
+<span id="cb2-655"><a href="#cb2-655" aria-hidden="true" tabindex="-1"></a><span class="in">`scripts/generate_tour_equilibria.py --moist-2xco2`</span>.</span>
+<span id="cb2-656"><a href="#cb2-656" aria-hidden="true" tabindex="-1"></a>:::</span>
+<span id="cb2-657"><a href="#cb2-657" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-658"><a href="#cb2-658" aria-hidden="true" tabindex="-1"></a>Page 11 doubled CO₂ in the browser and watched its column warm: 1000 steps of 12</span>
+<span id="cb2-659"><a href="#cb2-659" aria-hidden="true" tabindex="-1"></a>hours, about two minutes. This column needed 198 700 steps of 5 minutes, about</span>
+<span id="cb2-660"><a href="#cb2-660" aria-hidden="true" tabindex="-1"></a>690 simulated days, to settle again, and at about 0.16 s a step that is about</span>
+<span id="cb2-661"><a href="#cb2-661" aria-hidden="true" tabindex="-1"></a>nine hours in a browser. So the experiment was run offline, and ships as</span>
+<span id="cb2-662"><a href="#cb2-662" aria-hidden="true" tabindex="-1"></a>a third file. The cell loads it beside the base state, prints what the file says</span>
+<span id="cb2-663"><a href="#cb2-663" aria-hidden="true" tabindex="-1"></a>was run, and takes the warming apart with the radiation alone, the way page 11's</span>
+<span id="cb2-664"><a href="#cb2-664" aria-hidden="true" tabindex="-1"></a>exercise took its OLR apart. It does not step anything, and it runs in a few</span>
+<span id="cb2-665"><a href="#cb2-665" aria-hidden="true" tabindex="-1"></a>seconds.</span>
+<span id="cb2-666"><a href="#cb2-666" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-669"><a href="#cb2-669" aria-hidden="true" tabindex="-1"></a><span class="in">```{pyodide}</span></span>
+<span id="cb2-670"><a href="#cb2-670" aria-hidden="true" tabindex="-1"></a>doubled, doubled_provenance <span class="op">=</span> states.load(</span>
+<span id="cb2-671"><a href="#cb2-671" aria-hidden="true" tabindex="-1"></a>    <span class="st">"rce_moist_2xco2_equilibrium.npz"</span>, components, grid_state<span class="op">=</span>grid)</span>
+<span id="cb2-672"><a href="#cb2-672" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(states.describe(doubled_provenance))</span>
+<span id="cb2-673"><a href="#cb2-673" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-674"><a href="#cb2-674" aria-hidden="true" tabindex="-1"></a>T_surface_2x <span class="op">=</span> surface(doubled, <span class="st">"surface_temperature"</span>)</span>
+<span id="cb2-675"><a href="#cb2-675" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="ss">f"</span><span class="ch">\n</span><span class="ss">surface </span><span class="sc">{</span>T_surface<span class="sc">:.3f}</span><span class="ss"> K -&gt; </span><span class="sc">{</span>T_surface_2x<span class="sc">:.3f}</span><span class="ss"> K: "</span></span>
+<span id="cb2-676"><a href="#cb2-676" aria-hidden="true" tabindex="-1"></a>      <span class="ss">f"</span><span class="sc">{</span>T_surface_2x <span class="op">-</span> T_surface<span class="sc">:+.2f}</span><span class="ss"> K file to file; "</span></span>
+<span id="cb2-677"><a href="#cb2-677" aria-hidden="true" tabindex="-1"></a>      <span class="ss">f"</span><span class="sc">{</span>doubled_provenance[<span class="st">'window_mean_warming_k'</span>]<span class="sc">:+.2f}</span><span class="ss"> K between the "</span></span>
+<span id="cb2-678"><a href="#cb2-678" aria-hidden="true" tabindex="-1"></a>      <span class="st">"two runs' last-60-day means"</span>)</span>
+<span id="cb2-679"><a href="#cb2-679" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb2-680"><a href="#cb2-680" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-681"><a href="#cb2-681" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-682"><a href="#cb2-682" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> olr_now(column):</span>
-<span id="cb2-683"><a href="#cb2-683" aria-hidden="true" tabindex="-1"></a>    <span class="co">"""OLR from one longwave call, temperatures as they stand."""</span></span>
-<span id="cb2-684"><a href="#cb2-684" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> <span class="bu">float</span>(longwave(column)[<span class="dv">1</span>][<span class="st">"upwelling_longwave_flux_in_air"</span>]</span>
-<span id="cb2-685"><a href="#cb2-685" aria-hidden="true" tabindex="-1"></a>                 .values[<span class="op">-</span><span class="dv">1</span>, <span class="dv">0</span>, <span class="dv">0</span>])</span>
+<span id="cb2-681"><a href="#cb2-681" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> olr_now(column):</span>
+<span id="cb2-682"><a href="#cb2-682" aria-hidden="true" tabindex="-1"></a>    <span class="co">"""OLR from one longwave call, temperatures as they stand."""</span></span>
+<span id="cb2-683"><a href="#cb2-683" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> <span class="bu">float</span>(longwave(column)[<span class="dv">1</span>][<span class="st">"upwelling_longwave_flux_in_air"</span>]</span>
+<span id="cb2-684"><a href="#cb2-684" aria-hidden="true" tabindex="-1"></a>                 .values[<span class="op">-</span><span class="dv">1</span>, <span class="dv">0</span>, <span class="dv">0</span>])</span>
+<span id="cb2-685"><a href="#cb2-685" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb2-686"><a href="#cb2-686" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-687"><a href="#cb2-687" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-688"><a href="#cb2-688" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> swapped(<span class="op">*</span>names):</span>
-<span id="cb2-689"><a href="#cb2-689" aria-hidden="true" tabindex="-1"></a>    <span class="co">"""The base state with some fields taken from the doubled one."""</span></span>
-<span id="cb2-690"><a href="#cb2-690" aria-hidden="true" tabindex="-1"></a>    column <span class="op">=</span> copy.deepcopy(state)</span>
-<span id="cb2-691"><a href="#cb2-691" aria-hidden="true" tabindex="-1"></a>    <span class="cf">for</span> name <span class="kw">in</span> names:</span>
-<span id="cb2-692"><a href="#cb2-692" aria-hidden="true" tabindex="-1"></a>        column[name].values[:] <span class="op">=</span> doubled[name].values</span>
-<span id="cb2-693"><a href="#cb2-693" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> column</span>
+<span id="cb2-687"><a href="#cb2-687" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> swapped(<span class="op">*</span>names):</span>
+<span id="cb2-688"><a href="#cb2-688" aria-hidden="true" tabindex="-1"></a>    <span class="co">"""The base state with some fields taken from the doubled one."""</span></span>
+<span id="cb2-689"><a href="#cb2-689" aria-hidden="true" tabindex="-1"></a>    column <span class="op">=</span> copy.deepcopy(state)</span>
+<span id="cb2-690"><a href="#cb2-690" aria-hidden="true" tabindex="-1"></a>    <span class="cf">for</span> name <span class="kw">in</span> names:</span>
+<span id="cb2-691"><a href="#cb2-691" aria-hidden="true" tabindex="-1"></a>        column[name].values[:] <span class="op">=</span> doubled[name].values</span>
+<span id="cb2-692"><a href="#cb2-692" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> column</span>
+<span id="cb2-693"><a href="#cb2-693" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb2-694"><a href="#cb2-694" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-695"><a href="#cb2-695" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-696"><a href="#cb2-696" aria-hidden="true" tabindex="-1"></a>warming <span class="op">=</span> T_surface_2x <span class="op">-</span> T_surface</span>
-<span id="cb2-697"><a href="#cb2-697" aria-hidden="true" tabindex="-1"></a>forcing <span class="op">=</span> olr_now(state) <span class="op">-</span> olr_now(</span>
-<span id="cb2-698"><a href="#cb2-698" aria-hidden="true" tabindex="-1"></a>    swapped(<span class="st">"mole_fraction_of_carbon_dioxide_in_air"</span>))</span>
-<span id="cb2-699"><a href="#cb2-699" aria-hidden="true" tabindex="-1"></a>from_T <span class="op">=</span> olr_now(swapped(<span class="st">"air_temperature"</span>, <span class="st">"surface_temperature"</span>)) <span class="op">-</span> olr_now(state)</span>
-<span id="cb2-700"><a href="#cb2-700" aria-hidden="true" tabindex="-1"></a>from_q <span class="op">=</span> olr_now(swapped(<span class="st">"specific_humidity"</span>)) <span class="op">-</span> olr_now(state)</span>
-<span id="cb2-701"><a href="#cb2-701" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="ss">f"</span><span class="ch">\n</span><span class="ss">forcing, CO2 doubled and nothing else   </span><span class="sc">{</span>forcing<span class="sc">:+.2f}</span><span class="ss"> W/m^2"</span>)</span>
-<span id="cb2-702"><a href="#cb2-702" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="ss">f"OLR change from the warmer temperatures </span><span class="sc">{</span>from_T<span class="sc">:+.2f}</span><span class="ss"> W/m^2 "</span></span>
-<span id="cb2-703"><a href="#cb2-703" aria-hidden="true" tabindex="-1"></a>      <span class="ss">f"(</span><span class="sc">{</span>from_T <span class="op">/</span> warming<span class="sc">:+.2f}</span><span class="ss"> per K)"</span>)</span>
-<span id="cb2-704"><a href="#cb2-704" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="ss">f"OLR change from the extra vapour        </span><span class="sc">{</span>from_q<span class="sc">:+.2f}</span><span class="ss"> W/m^2 "</span></span>
-<span id="cb2-705"><a href="#cb2-705" aria-hidden="true" tabindex="-1"></a>      <span class="ss">f"(</span><span class="sc">{</span>from_q <span class="op">/</span> warming<span class="sc">:+.2f}</span><span class="ss"> per K)"</span>)</span>
-<span id="cb2-706"><a href="#cb2-706" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="ss">f"warming if the vapour had not changed   "</span></span>
-<span id="cb2-707"><a href="#cb2-707" aria-hidden="true" tabindex="-1"></a>      <span class="ss">f"</span><span class="sc">{</span>forcing <span class="op">/</span> (from_T <span class="op">/</span> warming)<span class="sc">:+.2f}</span><span class="ss"> K"</span>)</span>
-<span id="cb2-708"><a href="#cb2-708" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-709"><a href="#cb2-709" aria-hidden="true" tabindex="-1"></a>T_2x <span class="op">=</span> profile(doubled, <span class="st">"air_temperature"</span>)</span>
-<span id="cb2-710"><a href="#cb2-710" aria-hidden="true" tabindex="-1"></a>q_2x <span class="op">=</span> profile(doubled, <span class="st">"specific_humidity"</span>)</span>
-<span id="cb2-711"><a href="#cb2-711" aria-hidden="true" tabindex="-1"></a>wet <span class="op">=</span> q <span class="op">&gt;</span> <span class="fl">1e-5</span>                                 <span class="co"># below the dry stratosphere</span></span>
-<span id="cb2-712"><a href="#cb2-712" aria-hidden="true" tabindex="-1"></a>fig, (ax_dT, ax_dq) <span class="op">=</span> plt.subplots(<span class="dv">1</span>, <span class="dv">2</span>, figsize<span class="op">=</span>(<span class="dv">9</span>, <span class="fl">4.8</span>), sharey<span class="op">=</span><span class="va">True</span>)</span>
-<span id="cb2-713"><a href="#cb2-713" aria-hidden="true" tabindex="-1"></a>ax_dT.plot(T_2x <span class="op">-</span> T, p_hPa, <span class="st">"o-"</span>, color<span class="op">=</span><span class="st">"#c92a2a"</span>, ms<span class="op">=</span><span class="dv">4</span>)</span>
-<span id="cb2-714"><a href="#cb2-714" aria-hidden="true" tabindex="-1"></a>ax_dT.plot([warming], [ps_hPa], <span class="st">"o"</span>, color<span class="op">=</span><span class="st">"#c92a2a"</span>, mfc<span class="op">=</span><span class="st">"white"</span>)</span>
-<span id="cb2-715"><a href="#cb2-715" aria-hidden="true" tabindex="-1"></a>ax_dT.axvline(<span class="dv">0</span>, color<span class="op">=</span><span class="st">"0.5"</span>, lw<span class="op">=</span><span class="fl">0.8</span>)</span>
-<span id="cb2-716"><a href="#cb2-716" aria-hidden="true" tabindex="-1"></a>ax_dT.<span class="bu">set</span>(xlabel<span class="op">=</span><span class="st">"warming (K)"</span>, ylabel<span class="op">=</span><span class="st">"pressure (hPa)"</span>,</span>
-<span id="cb2-717"><a href="#cb2-717" aria-hidden="true" tabindex="-1"></a>          yscale<span class="op">=</span><span class="st">"log"</span>, ylim<span class="op">=</span>(ps_hPa <span class="op">+</span> <span class="dv">15</span>, <span class="dv">2</span>),</span>
-<span id="cb2-718"><a href="#cb2-718" aria-hidden="true" tabindex="-1"></a>          title<span class="op">=</span><span class="st">"2×CO₂ minus base: temperature"</span>)</span>
-<span id="cb2-719"><a href="#cb2-719" aria-hidden="true" tabindex="-1"></a>ax_dT.set_yticks(P_TICKS, [<span class="ss">f"</span><span class="sc">{</span>p<span class="sc">:g}</span><span class="ss">"</span> <span class="cf">for</span> p <span class="kw">in</span> P_TICKS])</span>
-<span id="cb2-720"><a href="#cb2-720" aria-hidden="true" tabindex="-1"></a>ax_dT.minorticks_off()</span>
-<span id="cb2-721"><a href="#cb2-721" aria-hidden="true" tabindex="-1"></a>ax_dq.plot(<span class="dv">100</span> <span class="op">*</span> (q_2x[wet] <span class="op">/</span> q[wet] <span class="op">-</span> <span class="dv">1</span>), p_hPa[wet], <span class="st">"o-"</span>, color<span class="op">=</span><span class="st">"#1864ab"</span>,</span>
-<span id="cb2-722"><a href="#cb2-722" aria-hidden="true" tabindex="-1"></a>           ms<span class="op">=</span><span class="dv">4</span>)</span>
-<span id="cb2-723"><a href="#cb2-723" aria-hidden="true" tabindex="-1"></a>ax_dq.<span class="bu">set</span>(xlabel<span class="op">=</span><span class="st">"change in specific humidity (%)"</span>,</span>
-<span id="cb2-724"><a href="#cb2-724" aria-hidden="true" tabindex="-1"></a>          title<span class="op">=</span><span class="st">"… and water vapour"</span>)</span>
-<span id="cb2-725"><a href="#cb2-725" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> ax <span class="kw">in</span> (ax_dT, ax_dq):</span>
-<span id="cb2-726"><a href="#cb2-726" aria-hidden="true" tabindex="-1"></a>    ax.grid(alpha<span class="op">=</span><span class="fl">0.3</span>)</span>
-<span id="cb2-727"><a href="#cb2-727" aria-hidden="true" tabindex="-1"></a>fig.tight_layout()</span>
-<span id="cb2-728"><a href="#cb2-728" aria-hidden="true" tabindex="-1"></a>plt.show()</span>
-<span id="cb2-729"><a href="#cb2-729" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
-<span id="cb2-730"><a href="#cb2-730" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-731"><a href="#cb2-731" aria-hidden="true" tabindex="-1"></a>The two files differ by +2.01 K at the surface. Stepped on for 60 000 more steps</span>
-<span id="cb2-732"><a href="#cb2-732" aria-hidden="true" tabindex="-1"></a>each and averaged over the last 30 000, the base settles at 277.96 K and the</span>
-<span id="cb2-733"><a href="#cb2-733" aria-hidden="true" tabindex="-1"></a>doubled state at 280.00 K, **+2.04 K**</span>
-<span id="cb2-734"><a href="#cb2-734" aria-hidden="true" tabindex="-1"></a>(<span class="in">`scripts/experiments/tour_rce_shipped_remeasure.py settle-moist`</span>). Averaging</span>
-<span id="cb2-735"><a href="#cb2-735" aria-hidden="true" tabindex="-1"></a>each over 30 days, as page 11 did, gives +2.01 K. The provenance's own</span>
-<span id="cb2-736"><a href="#cb2-736" aria-hidden="true" tabindex="-1"></a>cross-check, the difference between the two spin-ups' last 60-day means, is</span>
-<span id="cb2-737"><a href="#cb2-737" aria-hidden="true" tabindex="-1"></a>+2.00 K.</span>
-<span id="cb2-738"><a href="#cb2-738" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-739"><a href="#cb2-739" aria-hidden="true" tabindex="-1"></a>**About +2.0 K per doubling is this column's climate sensitivity, about 1.7</span>
-<span id="cb2-740"><a href="#cb2-740" aria-hidden="true" tabindex="-1"></a>times page 11's dry +1.16 K.** The rest of the cell's output says why. Doubling CO₂</span>
-<span id="cb2-741"><a href="#cb2-741" aria-hidden="true" tabindex="-1"></a>cuts the OLR of the moist column by 4.59 W m⁻², a little more than the dry</span>
-<span id="cb2-742"><a href="#cb2-742" aria-hidden="true" tabindex="-1"></a>column's 4.09. To get those watts back, the column warms. Warmer temperatures</span>
-<span id="cb2-743"><a href="#cb2-743" aria-hidden="true" tabindex="-1"></a>alone would raise the OLR by 4.05 W m⁻² per kelvin of surface warming. But the</span>
-<span id="cb2-744"><a href="#cb2-744" aria-hidden="true" tabindex="-1"></a>warmer air holds more vapour: averaged over 30 days of each state, 20 % more</span>
-<span id="cb2-745"><a href="#cb2-745" aria-hidden="true" tabindex="-1"></a>through the boundary layer and 27 to 40 % more above it, up to 640 hPa</span>
-<span id="cb2-746"><a href="#cb2-746" aria-hidden="true" tabindex="-1"></a>(<span class="in">`tour_page12_measurements.py month`</span>; the cell's right panel shows the same</span>
-<span id="cb2-747"><a href="#cb2-747" aria-hidden="true" tabindex="-1"></a>change file to file). The extra vapour on its own lowers the OLR by</span>
-<span id="cb2-748"><a href="#cb2-748" aria-hidden="true" tabindex="-1"></a>1.71 W m⁻² per kelvin in the cell. That number is the least steady one on the</span>
-<span id="cb2-749"><a href="#cb2-749" aria-hidden="true" tabindex="-1"></a>page, because each file is a single 5-minute snapshot and the vapour near the</span>
-<span id="cb2-750"><a href="#cb2-750" aria-hidden="true" tabindex="-1"></a>tropopause comes and goes. Taken a day apart, the same comparison gives</span>
-<span id="cb2-751"><a href="#cb2-751" aria-hidden="true" tabindex="-1"></a>anything from 1.71 to 1.81, and with each state averaged over eleven daily</span>
-<span id="cb2-752"><a href="#cb2-752" aria-hidden="true" tabindex="-1"></a>snapshots it gives 1.77 W m⁻² per kelvin, against 4.05 for the temperatures</span>
-<span id="cb2-753"><a href="#cb2-753" aria-hidden="true" tabindex="-1"></a>(<span class="in">`tour_page12_measurements.py feedback`</span>). Over the 2.01 K of warming those two</span>
-<span id="cb2-754"><a href="#cb2-754" aria-hidden="true" tabindex="-1"></a>add up to 4.59 W m⁻², matching the 4.59 W m⁻² of forcing. Each kelvin of</span>
-<span id="cb2-755"><a href="#cb2-755" aria-hidden="true" tabindex="-1"></a>warming buys only the difference, about 2.3 W m⁻². Had the vapour stayed where</span>
-<span id="cb2-756"><a href="#cb2-756" aria-hidden="true" tabindex="-1"></a>it was, the column would have warmed by 1.13 K: close to page 11's dry answer, and a little below it. **The water vapour</span>
-<span id="cb2-757"><a href="#cb2-757" aria-hidden="true" tabindex="-1"></a>feedback is the whole difference between the two sensitivities.**</span>
-<span id="cb2-758"><a href="#cb2-758" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-759"><a href="#cb2-759" aria-hidden="true" tabindex="-1"></a>The lapse rate changes the way the moist adiabat says it should. Averaged over</span>
-<span id="cb2-760"><a href="#cb2-760" aria-hidden="true" tabindex="-1"></a>30 days, the layers below 500 hPa lapse at 9.25 K km⁻¹ in the base state and</span>
-<span id="cb2-761"><a href="#cb2-761" aria-hidden="true" tabindex="-1"></a>9.17 in the doubled one (<span class="in">`tour_page12_measurements.py month`</span>), so the upper air</span>
-<span id="cb2-762"><a href="#cb2-762" aria-hidden="true" tabindex="-1"></a>warms more than the lower: over the same 30-day means, 2.41 K at the lowest</span>
-<span id="cb2-763"><a href="#cb2-763" aria-hidden="true" tabindex="-1"></a>level and 2.53 K at 534 hPa. A warmer moist adiabat is a less steep one, and air</span>
-<span id="cb2-764"><a href="#cb2-764" aria-hidden="true" tabindex="-1"></a>that warms more aloft radiates more to space for each kelvin of surface warming.</span>
-<span id="cb2-765"><a href="#cb2-765" aria-hidden="true" tabindex="-1"></a>That is the lapse-rate feedback, and it offsets part of the water vapour</span>
-<span id="cb2-766"><a href="#cb2-766" aria-hidden="true" tabindex="-1"></a>feedback. It is part of why this column, with its vapour held fixed, would warm</span>
-<span id="cb2-767"><a href="#cb2-767" aria-hidden="true" tabindex="-1"></a>a little less than page 11's dry one, whose convecting layer stays on the dry</span>
-<span id="cb2-768"><a href="#cb2-768" aria-hidden="true" tabindex="-1"></a>adiabat whatever its temperature.</span>
-<span id="cb2-769"><a href="#cb2-769" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-770"><a href="#cb2-770" aria-hidden="true" tabindex="-1"></a><span class="fu">## Timestep sensitivity, measured</span></span>
-<span id="cb2-771"><a href="#cb2-771" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-772"><a href="#cb2-772" aria-hidden="true" tabindex="-1"></a>The warning said that sympl cannot check Emanuel's scheme inside</span>
-<span id="cb2-773"><a href="#cb2-773" aria-hidden="true" tabindex="-1"></a><span class="in">`AdamsBashforth`</span>. Here is the check. The next cell steps the equilibrium for the</span>
-<span id="cb2-774"><a href="#cb2-774" aria-hidden="true" tabindex="-1"></a>same two days as cell 3, at 10 minutes instead of 5, and compares the two.</span>
-<span id="cb2-775"><a href="#cb2-775" aria-hidden="true" tabindex="-1"></a>**It takes about 45 seconds in a browser**: 288 steps, half as many as cell 3,</span>
-<span id="cb2-776"><a href="#cb2-776" aria-hidden="true" tabindex="-1"></a>because each is twice as long.</span>
-<span id="cb2-777"><a href="#cb2-777" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-780"><a href="#cb2-780" aria-hidden="true" tabindex="-1"></a><span class="in">```{pyodide}</span></span>
-<span id="cb2-781"><a href="#cb2-781" aria-hidden="true" tabindex="-1"></a>DT_LONG <span class="op">=</span> UnytTimeDelta(minutes<span class="op">=</span><span class="dv">10</span>)     <span class="co"># &lt;- the timestep to compare with 5 min</span></span>
-<span id="cb2-782"><a href="#cb2-782" aria-hidden="true" tabindex="-1"></a>long_run <span class="op">=</span> copy.deepcopy(state)</span>
-<span id="cb2-783"><a href="#cb2-783" aria-hidden="true" tabindex="-1"></a>long_record <span class="op">=</span> recorder(DT_LONG)</span>
-<span id="cb2-784"><a href="#cb2-784" aria-hidden="true" tabindex="-1"></a>n_steps <span class="op">=</span> <span class="bu">round</span>(N_DAYS <span class="op">*</span> <span class="dv">86400</span> <span class="op">/</span> <span class="bu">float</span>(DT_LONG.total_seconds()))</span>
-<span id="cb2-785"><a href="#cb2-785" aria-hidden="true" tabindex="-1"></a>stepping.integrate(tendency, stepper, long_run, DT_LONG, n_steps,</span>
-<span id="cb2-786"><a href="#cb2-786" aria-hidden="true" tabindex="-1"></a>                   after_step<span class="op">=</span>long_record)</span>
-<span id="cb2-787"><a href="#cb2-787" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-788"><a href="#cb2-788" aria-hidden="true" tabindex="-1"></a>label <span class="op">=</span> <span class="ss">f"</span><span class="sc">{</span><span class="bu">float</span>(DT_LONG.total_seconds()) <span class="op">/</span> <span class="dv">60</span><span class="sc">:g}</span><span class="ss"> min"</span></span>
-<span id="cb2-789"><a href="#cb2-789" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="ss">f"</span><span class="sc">{</span><span class="st">''</span><span class="sc">:24s}</span><span class="ss"> </span><span class="sc">{</span><span class="st">'5 min'</span><span class="sc">:&gt;8}</span><span class="ss"> </span><span class="sc">{</span>label<span class="sc">:&gt;8}</span><span class="ss">"</span>)</span>
-<span id="cb2-790"><a href="#cb2-790" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> label, name, fmt <span class="kw">in</span> [(<span class="st">"surface temperature (K)"</span>, <span class="st">"surface"</span>, <span class="st">"8.2f"</span>),</span>
-<span id="cb2-791"><a href="#cb2-791" aria-hidden="true" tabindex="-1"></a>                         (<span class="st">"precipitation (mm/day)"</span>, <span class="st">"precipitation"</span>, <span class="st">"8.2f"</span>),</span>
-<span id="cb2-792"><a href="#cb2-792" aria-hidden="true" tabindex="-1"></a>                         (<span class="st">"  from Emanuel"</span>, <span class="st">"convective"</span>, <span class="st">"8.3f"</span>),</span>
-<span id="cb2-793"><a href="#cb2-793" aria-hidden="true" tabindex="-1"></a>                         (<span class="st">"evaporation (mm/day)"</span>, <span class="st">"evaporation"</span>, <span class="st">"8.2f"</span>),</span>
-<span id="cb2-794"><a href="#cb2-794" aria-hidden="true" tabindex="-1"></a>                         (<span class="st">"TOA imbalance (W/m^2)"</span>, <span class="st">"toa"</span>, <span class="st">"+8.2f"</span>)]:</span>
-<span id="cb2-795"><a href="#cb2-795" aria-hidden="true" tabindex="-1"></a>    <span class="bu">print</span>(<span class="ss">f"</span><span class="sc">{</span>label<span class="sc">:24s}</span><span class="ss"> </span><span class="sc">{</span>mean(record, name)<span class="sc">:</span>{fmt}<span class="sc">}</span><span class="ss"> "</span></span>
-<span id="cb2-796"><a href="#cb2-796" aria-hidden="true" tabindex="-1"></a>          <span class="ss">f"</span><span class="sc">{</span>mean(long_record, name)<span class="sc">:</span>{fmt}<span class="sc">}</span><span class="ss">"</span>)</span>
-<span id="cb2-797"><a href="#cb2-797" aria-hidden="true" tabindex="-1"></a>profiles <span class="op">=</span> [rec[<span class="st">"air_temperature"</span>].mean(axis<span class="op">=</span><span class="dv">0</span>)</span>
-<span id="cb2-798"><a href="#cb2-798" aria-hidden="true" tabindex="-1"></a>            <span class="cf">for</span> rec <span class="kw">in</span> (record, long_record)]</span>
-<span id="cb2-799"><a href="#cb2-799" aria-hidden="true" tabindex="-1"></a>difference <span class="op">=</span> profiles[<span class="dv">1</span>] <span class="op">-</span> profiles[<span class="dv">0</span>]</span>
-<span id="cb2-800"><a href="#cb2-800" aria-hidden="true" tabindex="-1"></a>k <span class="op">=</span> <span class="bu">int</span>(np.argmax(np.<span class="bu">abs</span>(difference)))</span>
-<span id="cb2-801"><a href="#cb2-801" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="ss">f"</span><span class="ch">\n</span><span class="sc">{</span>N_DAYS<span class="sc">}</span><span class="ss">-day mean temperature, largest difference: "</span></span>
-<span id="cb2-802"><a href="#cb2-802" aria-hidden="true" tabindex="-1"></a>      <span class="ss">f"</span><span class="sc">{</span>difference[k]<span class="sc">:+.2f}</span><span class="ss"> K at </span><span class="sc">{</span>p_hPa[k]<span class="sc">:.0f}</span><span class="ss"> hPa"</span>)</span>
-<span id="cb2-803"><a href="#cb2-803" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
-<span id="cb2-804"><a href="#cb2-804" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-805"><a href="#cb2-805" aria-hidden="true" tabindex="-1"></a>The warning is right that the timestep matters to Emanuel's scheme. At</span>
-<span id="cb2-806"><a href="#cb2-806" aria-hidden="true" tabindex="-1"></a>10 minutes it rains 2.09 mm day⁻¹ over the two days, against 2.31 at 5. sympl's</span>
-<span id="cb2-807"><a href="#cb2-807" aria-hidden="true" tabindex="-1"></a>warning is generic, and knows nothing of this scheme, but here the step</span>
-<span id="cb2-808"><a href="#cb2-808" aria-hidden="true" tabindex="-1"></a>dependence is written into the closure. Each call adds 0.01 × its cloud-base</span>
-<span id="cb2-809"><a href="#cb2-809" aria-hidden="true" tabindex="-1"></a>buoyancy to the mass flux, however long the step, and damps the mass flux by a</span>
-<span id="cb2-810"><a href="#cb2-810" aria-hidden="true" tabindex="-1"></a>fraction 0.1 × dt/300 s. Double the step and the damping per hour is nearly</span>
-<span id="cb2-811"><a href="#cb2-811" aria-hidden="true" tabindex="-1"></a>unchanged, but the push per hour is halved. Over 30 days of a 60-day run the</span>
-<span id="cb2-812"><a href="#cb2-812" aria-hidden="true" tabindex="-1"></a>cloud-base mass flux is 0.052, 0.050, 0.040 and 0.024 kg m⁻² s⁻¹ at 2.5, 5, 10</span>
-<span id="cb2-813"><a href="#cb2-813" aria-hidden="true" tabindex="-1"></a>and 20 minutes, and the scheme's rain 2.34, 2.31, 2.20 and 1.46 mm day⁻¹</span>
-<span id="cb2-814"><a href="#cb2-814" aria-hidden="true" tabindex="-1"></a>(<span class="in">`tour_page12_measurements.py timestep`</span>). Up to 10 minutes the scheme does all</span>
-<span id="cb2-815"><a href="#cb2-815" aria-hidden="true" tabindex="-1"></a>the raining, so the rain falls with the evaporation, by 5 % from 5 to 10</span>
-<span id="cb2-816"><a href="#cb2-816" aria-hidden="true" tabindex="-1"></a>minutes. At 20 minutes it no longer keeps up: <span class="in">`HuangCondensation`</span> rains the</span>
-<span id="cb2-817"><a href="#cb2-817" aria-hidden="true" tabindex="-1"></a>other 0.79 mm day⁻¹.</span>
-<span id="cb2-818"><a href="#cb2-818" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-819"><a href="#cb2-819" aria-hidden="true" tabindex="-1"></a>The column notices, a little. Over the same 30 days the surface is at 277.93,</span>
-<span id="cb2-820"><a href="#cb2-820" aria-hidden="true" tabindex="-1"></a>277.97, 278.06 and 278.73 K, and the lapse rate from 792 to 500 hPa is 9.11,</span>
-<span id="cb2-821"><a href="#cb2-821" aria-hidden="true" tabindex="-1"></a>9.08, 9.02 and 8.96 K km⁻¹. At 10 minutes the two days' mean temperature differs</span>
-<span id="cb2-822"><a href="#cb2-822" aria-hidden="true" tabindex="-1"></a>by at most 0.33 K anywhere in the column. From 2.5 to 10 minutes the surface</span>
-<span id="cb2-823"><a href="#cb2-823" aria-hidden="true" tabindex="-1"></a>stays within 0.13 K and the lapse rate within 0.10 K km⁻¹; at 20 minutes the</span>
-<span id="cb2-824"><a href="#cb2-824" aria-hidden="true" tabindex="-1"></a>surface is 0.76 K warmer than at 5. So 5 minutes, the step climt's examples use,</span>
-<span id="cb2-825"><a href="#cb2-825" aria-hidden="true" tabindex="-1"></a>is inside the range where the answer has stopped moving much, and running</span>
-<span id="cb2-826"><a href="#cb2-826" aria-hidden="true" tabindex="-1"></a>Emanuel inside <span class="in">`AdamsBashforth`</span> at that step is a measured choice, not an</span>
-<span id="cb2-827"><a href="#cb2-827" aria-hidden="true" tabindex="-1"></a>assumed one. The TOA residual moves with the step, too, from −0.47 W m⁻² at</span>
-<span id="cb2-828"><a href="#cb2-828" aria-hidden="true" tabindex="-1"></a>2.5 minutes to −0.53 at 5 and −0.84 at 10, and +0.00 at 20, where the</span>
-<span id="cb2-829"><a href="#cb2-829" aria-hidden="true" tabindex="-1"></a>grid-scale condensation has taken over part of the raining.</span>
-<span id="cb2-830"><a href="#cb2-830" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-831"><a href="#cb2-831" aria-hidden="true" tabindex="-1"></a><span class="fu">## Exercises</span></span>
-<span id="cb2-832"><a href="#cb2-832" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-833"><a href="#cb2-833" aria-hidden="true" tabindex="-1"></a><span class="fu">### Physics</span></span>
-<span id="cb2-834"><a href="#cb2-834" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-835"><a href="#cb2-835" aria-hidden="true" tabindex="-1"></a><span class="ss">1. </span>**Twice the dry sensitivity: which way would you have guessed?** Before you</span>
-<span id="cb2-836"><a href="#cb2-836" aria-hidden="true" tabindex="-1"></a>   read the knob cell's output, predict whether the moist column's warming per</span>
-<span id="cb2-837"><a href="#cb2-837" aria-hidden="true" tabindex="-1"></a>   doubling should be larger or smaller than page 11's +1.16 K, and why. Then</span>
-<span id="cb2-838"><a href="#cb2-838" aria-hidden="true" tabindex="-1"></a>   explain the cell's last line, the warming with the vapour held fixed. (It is</span>
-<span id="cb2-839"><a href="#cb2-839" aria-hidden="true" tabindex="-1"></a>   larger. A warmer column holds more vapour, and vapour is a greenhouse gas, so</span>
-<span id="cb2-840"><a href="#cb2-840" aria-hidden="true" tabindex="-1"></a>   the column has to warm further to get its watts back. With the vapour held</span>
-<span id="cb2-841"><a href="#cb2-841" aria-hidden="true" tabindex="-1"></a>   fixed it would warm by 1.13 K, a little less than the dry 1.16 K.)</span>
-<span id="cb2-842"><a href="#cb2-842" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-843"><a href="#cb2-843" aria-hidden="true" tabindex="-1"></a><span class="ss">2. </span>**The moist adiabat is not one number.** In this column the moist adiabatic</span>
-<span id="cb2-844"><a href="#cb2-844" aria-hidden="true" tabindex="-1"></a>   rate is 6.55 K km⁻¹ at the lowest level, and steeper everywhere above. Why? Use</span>
-<span id="cb2-845"><a href="#cb2-845" aria-hidden="true" tabindex="-1"></a>   <span class="in">`soundings.moist_adiabat`</span> to find the temperature at which a parcel saturated</span>
-<span id="cb2-846"><a href="#cb2-846" aria-hidden="true" tabindex="-1"></a>   at 1000 hPa averages 6.5 K km⁻¹ between 1000 and 500 hPa. (The rate is set</span>
-<span id="cb2-847"><a href="#cb2-847" aria-hidden="true" tabindex="-1"></a>   by how much vapour saturated air holds, and that falls by about 7 % for every</span>
-<span id="cb2-848"><a href="#cb2-848" aria-hidden="true" tabindex="-1"></a>   kelvin of cooling. 6.5 K km⁻¹ is the rate at about 273 K near 1000 hPa,</span>
-<span id="cb2-849"><a href="#cb2-849" aria-hidden="true" tabindex="-1"></a>   just warmer than this column's lowest air. A parcel</span>
-<span id="cb2-850"><a href="#cb2-850" aria-hidden="true" tabindex="-1"></a>   from 284 K averages 6.52 K km⁻¹, one from 286 K averages 6.19, and one from</span>
-<span id="cb2-851"><a href="#cb2-851" aria-hidden="true" tabindex="-1"></a>   280 K, about this column's surface, averages 7.15.)</span>
-<span id="cb2-852"><a href="#cb2-852" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-853"><a href="#cb2-853" aria-hidden="true" tabindex="-1"></a><span class="fu">### Code</span></span>
-<span id="cb2-854"><a href="#cb2-854" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-855"><a href="#cb2-855" aria-hidden="true" tabindex="-1"></a><span class="ss">1. </span>**Halve the timestep.** Set <span class="in">`DT_LONG = UnytTimeDelta(minutes=2.5)`</span> in the</span>
-<span id="cb2-856"><a href="#cb2-856" aria-hidden="true" tabindex="-1"></a>   last cell and run it again. The cell works out the step count itself, 1152</span>
-<span id="cb2-857"><a href="#cb2-857" aria-hidden="true" tabindex="-1"></a>   steps, **about three minutes in a browser**. Does Emanuel's rain change</span>
-<span id="cb2-858"><a href="#cb2-858" aria-hidden="true" tabindex="-1"></a>   much? (A little: over those two days it is 2.39 mm day⁻¹, against 2.31 at</span>
-<span id="cb2-859"><a href="#cb2-859" aria-hidden="true" tabindex="-1"></a>   5 minutes, about 4 % more. The surface temperature is within 0.02 K.)</span>
-<span id="cb2-860"><a href="#cb2-860" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-861"><a href="#cb2-861" aria-hidden="true" tabindex="-1"></a><span class="ss">2. </span>**Take the grid-scale condensation out.** Emanuel's scheme does all the</span>
-<span id="cb2-862"><a href="#cb2-862" aria-hidden="true" tabindex="-1"></a>   raining, so does this column need <span class="in">`HuangCondensation`</span> at all? Step a copy</span>
-<span id="cb2-863"><a href="#cb2-863" aria-hidden="true" tabindex="-1"></a>   of the equilibrium for ten days without it, and look at the lapse rate above</span>
-<span id="cb2-864"><a href="#cb2-864" aria-hidden="true" tabindex="-1"></a>   the adjusted layer, the humidity at its top, and the humidity everywhere:</span>
-<span id="cb2-865"><a href="#cb2-865" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-866"><a href="#cb2-866" aria-hidden="true" tabindex="-1"></a>   <span class="in">```python</span></span>
-<span id="cb2-867"><a href="#cb2-867" aria-hidden="true" tabindex="-1"></a>   no_condensation <span class="op">=</span> [s <span class="cf">for</span> s <span class="kw">in</span> stepper <span class="cf">if</span> s <span class="kw">is</span> <span class="kw">not</span> condensation]</span>
-<span id="cb2-868"><a href="#cb2-868" aria-hidden="true" tabindex="-1"></a>   test <span class="op">=</span> copy.deepcopy(state)</span>
-<span id="cb2-869"><a href="#cb2-869" aria-hidden="true" tabindex="-1"></a>   stepping.integrate(tendency, no_condensation, test, DT, <span class="dv">10</span> <span class="op">*</span> <span class="dv">288</span>)</span>
-<span id="cb2-870"><a href="#cb2-870" aria-hidden="true" tabindex="-1"></a>   <span class="bu">print</span>(lapse_rate(test)[top:top <span class="op">+</span> <span class="dv">5</span>])</span>
-<span id="cb2-871"><a href="#cb2-871" aria-hidden="true" tabindex="-1"></a>   <span class="bu">print</span>(soundings.relative_humidity(test)[top])</span>
-<span id="cb2-872"><a href="#cb2-872" aria-hidden="true" tabindex="-1"></a>   <span class="bu">print</span>(soundings.relative_humidity(test).<span class="bu">max</span>())</span>
-<span id="cb2-873"><a href="#cb2-873" aria-hidden="true" tabindex="-1"></a>   <span class="in">```</span></span>
-<span id="cb2-874"><a href="#cb2-874" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-875"><a href="#cb2-875" aria-hidden="true" tabindex="-1"></a>   That is 2880 steps, **about eight minutes in a browser**. (The lapse rates</span>
-<span id="cb2-876"><a href="#cb2-876" aria-hidden="true" tabindex="-1"></a>   are 9.1, 8.6, 8.5, 8.7 and 8.8 K km⁻¹ and the top of the adjusted layer</span>
-<span id="cb2-877"><a href="#cb2-877" aria-hidden="true" tabindex="-1"></a>   stays at 66 %, as with the condensation. But the air at 221 hPa, just below</span>
-<span id="cb2-878"><a href="#cb2-878" aria-hidden="true" tabindex="-1"></a>   the tropopause, reaches 458 % relative humidity. The only level where</span>
-<span id="cb2-879"><a href="#cb2-879" aria-hidden="true" tabindex="-1"></a>   <span class="in">`HuangCondensation`</span> does anything is the one it is needed at. Left for</span>
-<span id="cb2-880"><a href="#cb2-880" aria-hidden="true" tabindex="-1"></a>   300 days without it, the surface ends 0.32 K warmer,</span>
-<span id="cb2-881"><a href="#cb2-881" aria-hidden="true" tabindex="-1"></a>   <span class="in">`tour_page12_measurements.py nogsc`</span>.)</span>
-<span id="cb2-882"><a href="#cb2-882" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-883"><a href="#cb2-883" aria-hidden="true" tabindex="-1"></a><span class="fu">## Going deeper, and where the tour ends</span></span>
-<span id="cb2-884"><a href="#cb2-884" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-885"><a href="#cb2-885" aria-hidden="true" tabindex="-1"></a>This is the last page. The column you have now has radiation that sees CO₂ and</span>
-<span id="cb2-886"><a href="#cb2-886" aria-hidden="true" tabindex="-1"></a>water vapour, a surface that evaporates, a boundary layer, dry and moist</span>
-<span id="cb2-887"><a href="#cb2-887" aria-hidden="true" tabindex="-1"></a>convection and condensation, and it finds its own equilibrium. Several things</span>
-<span id="cb2-888"><a href="#cb2-888" aria-hidden="true" tabindex="-1"></a>are deliberately absent:</span>
-<span id="cb2-889"><a href="#cb2-889" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-890"><a href="#cb2-890" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**No clouds.** The water that condenses rains out at once. Nothing reflects</span>
-<span id="cb2-891"><a href="#cb2-891" aria-hidden="true" tabindex="-1"></a>  sunlight or traps longwave the way a cloud would.</span>
-<span id="cb2-892"><a href="#cb2-892" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**No shortwave component.** Every page from 7 on writes 240 W m⁻² in at the</span>
-<span id="cb2-893"><a href="#cb2-893" aria-hidden="true" tabindex="-1"></a>  surface, so the air absorbs no sunlight at all. climt has a</span>
-<span id="cb2-894"><a href="#cb2-894" aria-hidden="true" tabindex="-1"></a>  <span class="in">`CorkShortwaveRadiation`</span>, but it has not yet been tested the way this tour's</span>
-<span id="cb2-895"><a href="#cb2-895" aria-hidden="true" tabindex="-1"></a>  longwave has, so no page here relies on it.</span>
-<span id="cb2-896"><a href="#cb2-896" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**No sea ice, no land, no latitude.** One column, over a 2 m slab of water.</span>
-<span id="cb2-897"><a href="#cb2-897" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-898"><a href="#cb2-898" aria-hidden="true" tabindex="-1"></a>Two things this page found are properties of this stack rather than of the</span>
-<span id="cb2-899"><a href="#cb2-899" aria-hidden="true" tabindex="-1"></a>atmosphere. The dry adjustment's heat capacity and Emanuel's scheme between them</span>
-<span id="cb2-900"><a href="#cb2-900" aria-hidden="true" tabindex="-1"></a>put about 0.5 W m⁻² into the column that the budget does not count. And the</span>
-<span id="cb2-901"><a href="#cb2-901" aria-hidden="true" tabindex="-1"></a>column reaches its moist adiabat only because its boundary layer mixes dry</span>
-<span id="cb2-902"><a href="#cb2-902" aria-hidden="true" tabindex="-1"></a>static energy, which lets the convection scheme's closure see the instability.</span>
-<span id="cb2-903"><a href="#cb2-903" aria-hidden="true" tabindex="-1"></a>With a boundary layer that mixed temperature instead, the scheme had little to</span>
-<span id="cb2-904"><a href="#cb2-904" aria-hidden="true" tabindex="-1"></a>do, grid-scale condensation did the raining, and the lapse rate stayed near the</span>
-<span id="cb2-905"><a href="#cb2-905" aria-hidden="true" tabindex="-1"></a>dry adiabat. A column that is to be on its moist adiabat has to let the</span>
-<span id="cb2-906"><a href="#cb2-906" aria-hidden="true" tabindex="-1"></a>convection scheme do the condensing.</span>
+<span id="cb2-695"><a href="#cb2-695" aria-hidden="true" tabindex="-1"></a>warming <span class="op">=</span> T_surface_2x <span class="op">-</span> T_surface</span>
+<span id="cb2-696"><a href="#cb2-696" aria-hidden="true" tabindex="-1"></a>forcing <span class="op">=</span> olr_now(state) <span class="op">-</span> olr_now(</span>
+<span id="cb2-697"><a href="#cb2-697" aria-hidden="true" tabindex="-1"></a>    swapped(<span class="st">"mole_fraction_of_carbon_dioxide_in_air"</span>))</span>
+<span id="cb2-698"><a href="#cb2-698" aria-hidden="true" tabindex="-1"></a>from_T <span class="op">=</span> olr_now(swapped(<span class="st">"air_temperature"</span>, <span class="st">"surface_temperature"</span>)) <span class="op">-</span> olr_now(state)</span>
+<span id="cb2-699"><a href="#cb2-699" aria-hidden="true" tabindex="-1"></a>from_q <span class="op">=</span> olr_now(swapped(<span class="st">"specific_humidity"</span>)) <span class="op">-</span> olr_now(state)</span>
+<span id="cb2-700"><a href="#cb2-700" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="ss">f"</span><span class="ch">\n</span><span class="ss">forcing, CO2 doubled and nothing else   </span><span class="sc">{</span>forcing<span class="sc">:+.2f}</span><span class="ss"> W/m^2"</span>)</span>
+<span id="cb2-701"><a href="#cb2-701" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="ss">f"OLR change from the warmer temperatures </span><span class="sc">{</span>from_T<span class="sc">:+.2f}</span><span class="ss"> W/m^2 "</span></span>
+<span id="cb2-702"><a href="#cb2-702" aria-hidden="true" tabindex="-1"></a>      <span class="ss">f"(</span><span class="sc">{</span>from_T <span class="op">/</span> warming<span class="sc">:+.2f}</span><span class="ss"> per K)"</span>)</span>
+<span id="cb2-703"><a href="#cb2-703" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="ss">f"OLR change from the extra vapour        </span><span class="sc">{</span>from_q<span class="sc">:+.2f}</span><span class="ss"> W/m^2 "</span></span>
+<span id="cb2-704"><a href="#cb2-704" aria-hidden="true" tabindex="-1"></a>      <span class="ss">f"(</span><span class="sc">{</span>from_q <span class="op">/</span> warming<span class="sc">:+.2f}</span><span class="ss"> per K)"</span>)</span>
+<span id="cb2-705"><a href="#cb2-705" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="ss">f"warming if the vapour had not changed   "</span></span>
+<span id="cb2-706"><a href="#cb2-706" aria-hidden="true" tabindex="-1"></a>      <span class="ss">f"</span><span class="sc">{</span>forcing <span class="op">/</span> (from_T <span class="op">/</span> warming)<span class="sc">:+.2f}</span><span class="ss"> K"</span>)</span>
+<span id="cb2-707"><a href="#cb2-707" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-708"><a href="#cb2-708" aria-hidden="true" tabindex="-1"></a>T_2x <span class="op">=</span> profile(doubled, <span class="st">"air_temperature"</span>)</span>
+<span id="cb2-709"><a href="#cb2-709" aria-hidden="true" tabindex="-1"></a>q_2x <span class="op">=</span> profile(doubled, <span class="st">"specific_humidity"</span>)</span>
+<span id="cb2-710"><a href="#cb2-710" aria-hidden="true" tabindex="-1"></a>wet <span class="op">=</span> q <span class="op">&gt;</span> <span class="fl">1e-5</span>                                 <span class="co"># below the dry stratosphere</span></span>
+<span id="cb2-711"><a href="#cb2-711" aria-hidden="true" tabindex="-1"></a>fig, (ax_dT, ax_dq) <span class="op">=</span> plt.subplots(<span class="dv">1</span>, <span class="dv">2</span>, figsize<span class="op">=</span>(<span class="dv">9</span>, <span class="fl">4.8</span>), sharey<span class="op">=</span><span class="va">True</span>)</span>
+<span id="cb2-712"><a href="#cb2-712" aria-hidden="true" tabindex="-1"></a>ax_dT.plot(T_2x <span class="op">-</span> T, p_hPa, <span class="st">"o-"</span>, color<span class="op">=</span><span class="st">"#c92a2a"</span>, ms<span class="op">=</span><span class="dv">4</span>)</span>
+<span id="cb2-713"><a href="#cb2-713" aria-hidden="true" tabindex="-1"></a>ax_dT.plot([warming], [ps_hPa], <span class="st">"o"</span>, color<span class="op">=</span><span class="st">"#c92a2a"</span>, mfc<span class="op">=</span><span class="st">"white"</span>)</span>
+<span id="cb2-714"><a href="#cb2-714" aria-hidden="true" tabindex="-1"></a>ax_dT.axvline(<span class="dv">0</span>, color<span class="op">=</span><span class="st">"0.5"</span>, lw<span class="op">=</span><span class="fl">0.8</span>)</span>
+<span id="cb2-715"><a href="#cb2-715" aria-hidden="true" tabindex="-1"></a>ax_dT.<span class="bu">set</span>(xlabel<span class="op">=</span><span class="st">"warming (K)"</span>, ylabel<span class="op">=</span><span class="st">"pressure (hPa)"</span>,</span>
+<span id="cb2-716"><a href="#cb2-716" aria-hidden="true" tabindex="-1"></a>          yscale<span class="op">=</span><span class="st">"log"</span>, ylim<span class="op">=</span>(ps_hPa <span class="op">+</span> <span class="dv">15</span>, <span class="dv">2</span>),</span>
+<span id="cb2-717"><a href="#cb2-717" aria-hidden="true" tabindex="-1"></a>          title<span class="op">=</span><span class="st">"2×CO₂ minus base: temperature"</span>)</span>
+<span id="cb2-718"><a href="#cb2-718" aria-hidden="true" tabindex="-1"></a>ax_dT.set_yticks(P_TICKS, [<span class="ss">f"</span><span class="sc">{</span>p<span class="sc">:g}</span><span class="ss">"</span> <span class="cf">for</span> p <span class="kw">in</span> P_TICKS])</span>
+<span id="cb2-719"><a href="#cb2-719" aria-hidden="true" tabindex="-1"></a>ax_dT.minorticks_off()</span>
+<span id="cb2-720"><a href="#cb2-720" aria-hidden="true" tabindex="-1"></a>ax_dq.plot(<span class="dv">100</span> <span class="op">*</span> (q_2x[wet] <span class="op">/</span> q[wet] <span class="op">-</span> <span class="dv">1</span>), p_hPa[wet], <span class="st">"o-"</span>, color<span class="op">=</span><span class="st">"#1864ab"</span>,</span>
+<span id="cb2-721"><a href="#cb2-721" aria-hidden="true" tabindex="-1"></a>           ms<span class="op">=</span><span class="dv">4</span>)</span>
+<span id="cb2-722"><a href="#cb2-722" aria-hidden="true" tabindex="-1"></a>ax_dq.<span class="bu">set</span>(xlabel<span class="op">=</span><span class="st">"change in specific humidity (%)"</span>,</span>
+<span id="cb2-723"><a href="#cb2-723" aria-hidden="true" tabindex="-1"></a>          title<span class="op">=</span><span class="st">"… and water vapour"</span>)</span>
+<span id="cb2-724"><a href="#cb2-724" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> ax <span class="kw">in</span> (ax_dT, ax_dq):</span>
+<span id="cb2-725"><a href="#cb2-725" aria-hidden="true" tabindex="-1"></a>    ax.grid(alpha<span class="op">=</span><span class="fl">0.3</span>)</span>
+<span id="cb2-726"><a href="#cb2-726" aria-hidden="true" tabindex="-1"></a>fig.tight_layout()</span>
+<span id="cb2-727"><a href="#cb2-727" aria-hidden="true" tabindex="-1"></a>plt.show()</span>
+<span id="cb2-728"><a href="#cb2-728" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb2-729"><a href="#cb2-729" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-730"><a href="#cb2-730" aria-hidden="true" tabindex="-1"></a>The two files differ by +2.01 K at the surface. Stepped on for 60 000 more steps</span>
+<span id="cb2-731"><a href="#cb2-731" aria-hidden="true" tabindex="-1"></a>each and averaged over the last 30 000, the base settles at 277.96 K and the</span>
+<span id="cb2-732"><a href="#cb2-732" aria-hidden="true" tabindex="-1"></a>doubled state at 280.00 K, **+2.04 K**</span>
+<span id="cb2-733"><a href="#cb2-733" aria-hidden="true" tabindex="-1"></a>(<span class="in">`scripts/experiments/tour_rce_shipped_remeasure.py settle-moist`</span>). Averaging</span>
+<span id="cb2-734"><a href="#cb2-734" aria-hidden="true" tabindex="-1"></a>each over 30 days, as page 11 did, gives +2.01 K. The provenance's own</span>
+<span id="cb2-735"><a href="#cb2-735" aria-hidden="true" tabindex="-1"></a>cross-check, the difference between the two spin-ups' last 60-day means, is</span>
+<span id="cb2-736"><a href="#cb2-736" aria-hidden="true" tabindex="-1"></a>+2.00 K.</span>
+<span id="cb2-737"><a href="#cb2-737" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-738"><a href="#cb2-738" aria-hidden="true" tabindex="-1"></a>**About +2.0 K per doubling is this column's climate sensitivity, about 1.7</span>
+<span id="cb2-739"><a href="#cb2-739" aria-hidden="true" tabindex="-1"></a>times page 11's dry +1.16 K.** The rest of the cell's output says why. Doubling CO₂</span>
+<span id="cb2-740"><a href="#cb2-740" aria-hidden="true" tabindex="-1"></a>cuts the OLR of the moist column by 4.59 W m⁻², a little more than the dry</span>
+<span id="cb2-741"><a href="#cb2-741" aria-hidden="true" tabindex="-1"></a>column's 4.09. To get those watts back, the column warms. Warmer temperatures</span>
+<span id="cb2-742"><a href="#cb2-742" aria-hidden="true" tabindex="-1"></a>alone would raise the OLR by 4.05 W m⁻² per kelvin of surface warming. But the</span>
+<span id="cb2-743"><a href="#cb2-743" aria-hidden="true" tabindex="-1"></a>warmer air holds more vapour: averaged over 30 days of each state, 20 % more</span>
+<span id="cb2-744"><a href="#cb2-744" aria-hidden="true" tabindex="-1"></a>through the boundary layer and 27 to 40 % more above it, up to 640 hPa</span>
+<span id="cb2-745"><a href="#cb2-745" aria-hidden="true" tabindex="-1"></a>(<span class="in">`tour_page12_measurements.py month`</span>; the cell's right panel shows the same</span>
+<span id="cb2-746"><a href="#cb2-746" aria-hidden="true" tabindex="-1"></a>change file to file). The extra vapour on its own lowers the OLR by</span>
+<span id="cb2-747"><a href="#cb2-747" aria-hidden="true" tabindex="-1"></a>1.71 W m⁻² per kelvin in the cell. That number is the least steady one on the</span>
+<span id="cb2-748"><a href="#cb2-748" aria-hidden="true" tabindex="-1"></a>page, because each file is a single 5-minute snapshot and the vapour near the</span>
+<span id="cb2-749"><a href="#cb2-749" aria-hidden="true" tabindex="-1"></a>tropopause comes and goes. Taken a day apart, the same comparison gives</span>
+<span id="cb2-750"><a href="#cb2-750" aria-hidden="true" tabindex="-1"></a>anything from 1.71 to 1.81, and with each state averaged over eleven daily</span>
+<span id="cb2-751"><a href="#cb2-751" aria-hidden="true" tabindex="-1"></a>snapshots it gives 1.77 W m⁻² per kelvin, against 4.05 for the temperatures</span>
+<span id="cb2-752"><a href="#cb2-752" aria-hidden="true" tabindex="-1"></a>(<span class="in">`tour_page12_measurements.py feedback`</span>). Over the 2.01 K of warming those two</span>
+<span id="cb2-753"><a href="#cb2-753" aria-hidden="true" tabindex="-1"></a>add up to 4.59 W m⁻², matching the 4.59 W m⁻² of forcing. Each kelvin of</span>
+<span id="cb2-754"><a href="#cb2-754" aria-hidden="true" tabindex="-1"></a>warming buys only the difference, about 2.3 W m⁻². Had the vapour stayed where</span>
+<span id="cb2-755"><a href="#cb2-755" aria-hidden="true" tabindex="-1"></a>it was, the column would have warmed by 1.13 K: close to page 11's dry answer, and a little below it. **The water vapour</span>
+<span id="cb2-756"><a href="#cb2-756" aria-hidden="true" tabindex="-1"></a>feedback is the whole difference between the two sensitivities.**</span>
+<span id="cb2-757"><a href="#cb2-757" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-758"><a href="#cb2-758" aria-hidden="true" tabindex="-1"></a>The lapse rate changes the way the moist adiabat says it should. Averaged over</span>
+<span id="cb2-759"><a href="#cb2-759" aria-hidden="true" tabindex="-1"></a>30 days, the layers below 500 hPa lapse at 9.25 K km⁻¹ in the base state and</span>
+<span id="cb2-760"><a href="#cb2-760" aria-hidden="true" tabindex="-1"></a>9.17 in the doubled one (<span class="in">`tour_page12_measurements.py month`</span>), so the upper air</span>
+<span id="cb2-761"><a href="#cb2-761" aria-hidden="true" tabindex="-1"></a>warms more than the lower: over the same 30-day means, 2.41 K at the lowest</span>
+<span id="cb2-762"><a href="#cb2-762" aria-hidden="true" tabindex="-1"></a>level and 2.53 K at 534 hPa. A warmer moist adiabat is a less steep one, and air</span>
+<span id="cb2-763"><a href="#cb2-763" aria-hidden="true" tabindex="-1"></a>that warms more aloft radiates more to space for each kelvin of surface warming.</span>
+<span id="cb2-764"><a href="#cb2-764" aria-hidden="true" tabindex="-1"></a>That is the lapse-rate feedback, and it offsets part of the water vapour</span>
+<span id="cb2-765"><a href="#cb2-765" aria-hidden="true" tabindex="-1"></a>feedback. It is part of why this column, with its vapour held fixed, would warm</span>
+<span id="cb2-766"><a href="#cb2-766" aria-hidden="true" tabindex="-1"></a>a little less than page 11's dry one, whose convecting layer stays on the dry</span>
+<span id="cb2-767"><a href="#cb2-767" aria-hidden="true" tabindex="-1"></a>adiabat whatever its temperature.</span>
+<span id="cb2-768"><a href="#cb2-768" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-769"><a href="#cb2-769" aria-hidden="true" tabindex="-1"></a><span class="fu">## Timestep sensitivity, measured</span></span>
+<span id="cb2-770"><a href="#cb2-770" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-771"><a href="#cb2-771" aria-hidden="true" tabindex="-1"></a>The warning said that sympl cannot check Emanuel's scheme inside</span>
+<span id="cb2-772"><a href="#cb2-772" aria-hidden="true" tabindex="-1"></a><span class="in">`AdamsBashforth`</span>. Here is the check. The next cell steps the equilibrium for the</span>
+<span id="cb2-773"><a href="#cb2-773" aria-hidden="true" tabindex="-1"></a>same two days as cell 3, at 10 minutes instead of 5, and compares the two.</span>
+<span id="cb2-774"><a href="#cb2-774" aria-hidden="true" tabindex="-1"></a>**It takes about 45 seconds in a browser**: 288 steps, half as many as cell 3,</span>
+<span id="cb2-775"><a href="#cb2-775" aria-hidden="true" tabindex="-1"></a>because each is twice as long.</span>
+<span id="cb2-776"><a href="#cb2-776" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-779"><a href="#cb2-779" aria-hidden="true" tabindex="-1"></a><span class="in">```{pyodide}</span></span>
+<span id="cb2-780"><a href="#cb2-780" aria-hidden="true" tabindex="-1"></a>DT_LONG <span class="op">=</span> UnytTimeDelta(minutes<span class="op">=</span><span class="dv">10</span>)     <span class="co"># &lt;- the timestep to compare with 5 min</span></span>
+<span id="cb2-781"><a href="#cb2-781" aria-hidden="true" tabindex="-1"></a>long_run <span class="op">=</span> copy.deepcopy(state)</span>
+<span id="cb2-782"><a href="#cb2-782" aria-hidden="true" tabindex="-1"></a>long_record <span class="op">=</span> recorder(DT_LONG)</span>
+<span id="cb2-783"><a href="#cb2-783" aria-hidden="true" tabindex="-1"></a>n_steps <span class="op">=</span> <span class="bu">round</span>(N_DAYS <span class="op">*</span> <span class="dv">86400</span> <span class="op">/</span> <span class="bu">float</span>(DT_LONG.total_seconds()))</span>
+<span id="cb2-784"><a href="#cb2-784" aria-hidden="true" tabindex="-1"></a>stepping.integrate(tendency, stepper, long_run, DT_LONG, n_steps,</span>
+<span id="cb2-785"><a href="#cb2-785" aria-hidden="true" tabindex="-1"></a>                   after_step<span class="op">=</span>long_record)</span>
+<span id="cb2-786"><a href="#cb2-786" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-787"><a href="#cb2-787" aria-hidden="true" tabindex="-1"></a>label <span class="op">=</span> <span class="ss">f"</span><span class="sc">{</span><span class="bu">float</span>(DT_LONG.total_seconds()) <span class="op">/</span> <span class="dv">60</span><span class="sc">:g}</span><span class="ss"> min"</span></span>
+<span id="cb2-788"><a href="#cb2-788" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="ss">f"</span><span class="sc">{</span><span class="st">''</span><span class="sc">:24s}</span><span class="ss"> </span><span class="sc">{</span><span class="st">'5 min'</span><span class="sc">:&gt;8}</span><span class="ss"> </span><span class="sc">{</span>label<span class="sc">:&gt;8}</span><span class="ss">"</span>)</span>
+<span id="cb2-789"><a href="#cb2-789" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> label, name, fmt <span class="kw">in</span> [(<span class="st">"surface temperature (K)"</span>, <span class="st">"surface"</span>, <span class="st">"8.2f"</span>),</span>
+<span id="cb2-790"><a href="#cb2-790" aria-hidden="true" tabindex="-1"></a>                         (<span class="st">"precipitation (mm/day)"</span>, <span class="st">"precipitation"</span>, <span class="st">"8.2f"</span>),</span>
+<span id="cb2-791"><a href="#cb2-791" aria-hidden="true" tabindex="-1"></a>                         (<span class="st">"  from Emanuel"</span>, <span class="st">"convective"</span>, <span class="st">"8.3f"</span>),</span>
+<span id="cb2-792"><a href="#cb2-792" aria-hidden="true" tabindex="-1"></a>                         (<span class="st">"evaporation (mm/day)"</span>, <span class="st">"evaporation"</span>, <span class="st">"8.2f"</span>),</span>
+<span id="cb2-793"><a href="#cb2-793" aria-hidden="true" tabindex="-1"></a>                         (<span class="st">"TOA imbalance (W/m^2)"</span>, <span class="st">"toa"</span>, <span class="st">"+8.2f"</span>)]:</span>
+<span id="cb2-794"><a href="#cb2-794" aria-hidden="true" tabindex="-1"></a>    <span class="bu">print</span>(<span class="ss">f"</span><span class="sc">{</span>label<span class="sc">:24s}</span><span class="ss"> </span><span class="sc">{</span>mean(record, name)<span class="sc">:</span>{fmt}<span class="sc">}</span><span class="ss"> "</span></span>
+<span id="cb2-795"><a href="#cb2-795" aria-hidden="true" tabindex="-1"></a>          <span class="ss">f"</span><span class="sc">{</span>mean(long_record, name)<span class="sc">:</span>{fmt}<span class="sc">}</span><span class="ss">"</span>)</span>
+<span id="cb2-796"><a href="#cb2-796" aria-hidden="true" tabindex="-1"></a>profiles <span class="op">=</span> [rec[<span class="st">"air_temperature"</span>].mean(axis<span class="op">=</span><span class="dv">0</span>)</span>
+<span id="cb2-797"><a href="#cb2-797" aria-hidden="true" tabindex="-1"></a>            <span class="cf">for</span> rec <span class="kw">in</span> (record, long_record)]</span>
+<span id="cb2-798"><a href="#cb2-798" aria-hidden="true" tabindex="-1"></a>difference <span class="op">=</span> profiles[<span class="dv">1</span>] <span class="op">-</span> profiles[<span class="dv">0</span>]</span>
+<span id="cb2-799"><a href="#cb2-799" aria-hidden="true" tabindex="-1"></a>k <span class="op">=</span> <span class="bu">int</span>(np.argmax(np.<span class="bu">abs</span>(difference)))</span>
+<span id="cb2-800"><a href="#cb2-800" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="ss">f"</span><span class="ch">\n</span><span class="sc">{</span>N_DAYS<span class="sc">}</span><span class="ss">-day mean temperature, largest difference: "</span></span>
+<span id="cb2-801"><a href="#cb2-801" aria-hidden="true" tabindex="-1"></a>      <span class="ss">f"</span><span class="sc">{</span>difference[k]<span class="sc">:+.2f}</span><span class="ss"> K at </span><span class="sc">{</span>p_hPa[k]<span class="sc">:.0f}</span><span class="ss"> hPa"</span>)</span>
+<span id="cb2-802"><a href="#cb2-802" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb2-803"><a href="#cb2-803" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-804"><a href="#cb2-804" aria-hidden="true" tabindex="-1"></a>The warning is right that the timestep matters to Emanuel's scheme. At</span>
+<span id="cb2-805"><a href="#cb2-805" aria-hidden="true" tabindex="-1"></a>10 minutes it rains 2.09 mm day⁻¹ over the two days, against 2.31 at 5. sympl's</span>
+<span id="cb2-806"><a href="#cb2-806" aria-hidden="true" tabindex="-1"></a>warning is generic, and knows nothing of this scheme, but here the step</span>
+<span id="cb2-807"><a href="#cb2-807" aria-hidden="true" tabindex="-1"></a>dependence is written into the closure. Each call adds 0.01 × its cloud-base</span>
+<span id="cb2-808"><a href="#cb2-808" aria-hidden="true" tabindex="-1"></a>buoyancy to the mass flux, however long the step, and damps the mass flux by a</span>
+<span id="cb2-809"><a href="#cb2-809" aria-hidden="true" tabindex="-1"></a>fraction 0.1 × dt/300 s. Double the step and the damping per hour is nearly</span>
+<span id="cb2-810"><a href="#cb2-810" aria-hidden="true" tabindex="-1"></a>unchanged, but the push per hour is halved. Over 30 days of a 60-day run the</span>
+<span id="cb2-811"><a href="#cb2-811" aria-hidden="true" tabindex="-1"></a>cloud-base mass flux is 0.052, 0.050, 0.040 and 0.024 kg m⁻² s⁻¹ at 2.5, 5, 10</span>
+<span id="cb2-812"><a href="#cb2-812" aria-hidden="true" tabindex="-1"></a>and 20 minutes, and the scheme's rain 2.34, 2.31, 2.20 and 1.46 mm day⁻¹</span>
+<span id="cb2-813"><a href="#cb2-813" aria-hidden="true" tabindex="-1"></a>(<span class="in">`tour_page12_measurements.py timestep`</span>). Up to 10 minutes the scheme does all</span>
+<span id="cb2-814"><a href="#cb2-814" aria-hidden="true" tabindex="-1"></a>the raining, so the rain falls with the evaporation, by 5 % from 5 to 10</span>
+<span id="cb2-815"><a href="#cb2-815" aria-hidden="true" tabindex="-1"></a>minutes. At 20 minutes it no longer keeps up: <span class="in">`HuangCondensation`</span> rains the</span>
+<span id="cb2-816"><a href="#cb2-816" aria-hidden="true" tabindex="-1"></a>other 0.79 mm day⁻¹.</span>
+<span id="cb2-817"><a href="#cb2-817" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-818"><a href="#cb2-818" aria-hidden="true" tabindex="-1"></a>The column notices, a little. Over the same 30 days the surface is at 277.93,</span>
+<span id="cb2-819"><a href="#cb2-819" aria-hidden="true" tabindex="-1"></a>277.97, 278.06 and 278.73 K, and the lapse rate from 792 to 500 hPa is 9.11,</span>
+<span id="cb2-820"><a href="#cb2-820" aria-hidden="true" tabindex="-1"></a>9.08, 9.02 and 8.96 K km⁻¹. At 10 minutes the two days' mean temperature differs</span>
+<span id="cb2-821"><a href="#cb2-821" aria-hidden="true" tabindex="-1"></a>by at most 0.33 K anywhere in the column. From 2.5 to 10 minutes the surface</span>
+<span id="cb2-822"><a href="#cb2-822" aria-hidden="true" tabindex="-1"></a>stays within 0.13 K and the lapse rate within 0.10 K km⁻¹; at 20 minutes the</span>
+<span id="cb2-823"><a href="#cb2-823" aria-hidden="true" tabindex="-1"></a>surface is 0.76 K warmer than at 5. So 5 minutes, the step climt's examples use,</span>
+<span id="cb2-824"><a href="#cb2-824" aria-hidden="true" tabindex="-1"></a>is inside the range where the answer has stopped moving much, and running</span>
+<span id="cb2-825"><a href="#cb2-825" aria-hidden="true" tabindex="-1"></a>Emanuel inside <span class="in">`AdamsBashforth`</span> at that step is a measured choice, not an</span>
+<span id="cb2-826"><a href="#cb2-826" aria-hidden="true" tabindex="-1"></a>assumed one. The TOA residual moves with the step, too, from −0.47 W m⁻² at</span>
+<span id="cb2-827"><a href="#cb2-827" aria-hidden="true" tabindex="-1"></a>2.5 minutes to −0.53 at 5 and −0.84 at 10, and +0.00 at 20, where the</span>
+<span id="cb2-828"><a href="#cb2-828" aria-hidden="true" tabindex="-1"></a>grid-scale condensation has taken over part of the raining.</span>
+<span id="cb2-829"><a href="#cb2-829" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-830"><a href="#cb2-830" aria-hidden="true" tabindex="-1"></a><span class="fu">## Exercises</span></span>
+<span id="cb2-831"><a href="#cb2-831" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-832"><a href="#cb2-832" aria-hidden="true" tabindex="-1"></a><span class="fu">### Physics</span></span>
+<span id="cb2-833"><a href="#cb2-833" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-834"><a href="#cb2-834" aria-hidden="true" tabindex="-1"></a><span class="ss">1. </span>**Twice the dry sensitivity: which way would you have guessed?** Before you</span>
+<span id="cb2-835"><a href="#cb2-835" aria-hidden="true" tabindex="-1"></a>   read the knob cell's output, predict whether the moist column's warming per</span>
+<span id="cb2-836"><a href="#cb2-836" aria-hidden="true" tabindex="-1"></a>   doubling should be larger or smaller than page 11's +1.16 K, and why. Then</span>
+<span id="cb2-837"><a href="#cb2-837" aria-hidden="true" tabindex="-1"></a>   explain the cell's last line, the warming with the vapour held fixed. (It is</span>
+<span id="cb2-838"><a href="#cb2-838" aria-hidden="true" tabindex="-1"></a>   larger. A warmer column holds more vapour, and vapour is a greenhouse gas, so</span>
+<span id="cb2-839"><a href="#cb2-839" aria-hidden="true" tabindex="-1"></a>   the column has to warm further to get its watts back. With the vapour held</span>
+<span id="cb2-840"><a href="#cb2-840" aria-hidden="true" tabindex="-1"></a>   fixed it would warm by 1.13 K, a little less than the dry 1.16 K.)</span>
+<span id="cb2-841"><a href="#cb2-841" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-842"><a href="#cb2-842" aria-hidden="true" tabindex="-1"></a><span class="ss">2. </span>**The moist adiabat is not one number.** In this column the moist adiabatic</span>
+<span id="cb2-843"><a href="#cb2-843" aria-hidden="true" tabindex="-1"></a>   rate is 6.55 K km⁻¹ at the lowest level, and steeper everywhere above. Why? Use</span>
+<span id="cb2-844"><a href="#cb2-844" aria-hidden="true" tabindex="-1"></a>   <span class="in">`soundings.moist_adiabat`</span> to find the temperature at which a parcel saturated</span>
+<span id="cb2-845"><a href="#cb2-845" aria-hidden="true" tabindex="-1"></a>   at 1000 hPa averages 6.5 K km⁻¹ between 1000 and 500 hPa. (The rate is set</span>
+<span id="cb2-846"><a href="#cb2-846" aria-hidden="true" tabindex="-1"></a>   by how much vapour saturated air holds, and that falls by about 7 % for every</span>
+<span id="cb2-847"><a href="#cb2-847" aria-hidden="true" tabindex="-1"></a>   kelvin of cooling. 6.5 K km⁻¹ is the rate at about 273 K near 1000 hPa,</span>
+<span id="cb2-848"><a href="#cb2-848" aria-hidden="true" tabindex="-1"></a>   just warmer than this column's lowest air. A parcel</span>
+<span id="cb2-849"><a href="#cb2-849" aria-hidden="true" tabindex="-1"></a>   from 284 K averages 6.52 K km⁻¹, one from 286 K averages 6.19, and one from</span>
+<span id="cb2-850"><a href="#cb2-850" aria-hidden="true" tabindex="-1"></a>   280 K, about this column's surface, averages 7.15.)</span>
+<span id="cb2-851"><a href="#cb2-851" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-852"><a href="#cb2-852" aria-hidden="true" tabindex="-1"></a><span class="fu">### Code</span></span>
+<span id="cb2-853"><a href="#cb2-853" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-854"><a href="#cb2-854" aria-hidden="true" tabindex="-1"></a><span class="ss">1. </span>**Halve the timestep.** Set <span class="in">`DT_LONG = UnytTimeDelta(minutes=2.5)`</span> in the</span>
+<span id="cb2-855"><a href="#cb2-855" aria-hidden="true" tabindex="-1"></a>   last cell and run it again. The cell works out the step count itself, 1152</span>
+<span id="cb2-856"><a href="#cb2-856" aria-hidden="true" tabindex="-1"></a>   steps, **about three minutes in a browser**. Does Emanuel's rain change</span>
+<span id="cb2-857"><a href="#cb2-857" aria-hidden="true" tabindex="-1"></a>   much? (A little: over those two days it is 2.39 mm day⁻¹, against 2.31 at</span>
+<span id="cb2-858"><a href="#cb2-858" aria-hidden="true" tabindex="-1"></a>   5 minutes, about 4 % more. The surface temperature is within 0.02 K.)</span>
+<span id="cb2-859"><a href="#cb2-859" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-860"><a href="#cb2-860" aria-hidden="true" tabindex="-1"></a><span class="ss">2. </span>**Take the grid-scale condensation out.** Emanuel's scheme does all the</span>
+<span id="cb2-861"><a href="#cb2-861" aria-hidden="true" tabindex="-1"></a>   raining, so does this column need <span class="in">`HuangCondensation`</span> at all? Step a copy</span>
+<span id="cb2-862"><a href="#cb2-862" aria-hidden="true" tabindex="-1"></a>   of the equilibrium for ten days without it, and look at the lapse rate above</span>
+<span id="cb2-863"><a href="#cb2-863" aria-hidden="true" tabindex="-1"></a>   the adjusted layer, the humidity at its top, and the humidity everywhere:</span>
+<span id="cb2-864"><a href="#cb2-864" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-865"><a href="#cb2-865" aria-hidden="true" tabindex="-1"></a>   <span class="in">```python</span></span>
+<span id="cb2-866"><a href="#cb2-866" aria-hidden="true" tabindex="-1"></a>   no_condensation <span class="op">=</span> [s <span class="cf">for</span> s <span class="kw">in</span> stepper <span class="cf">if</span> s <span class="kw">is</span> <span class="kw">not</span> condensation]</span>
+<span id="cb2-867"><a href="#cb2-867" aria-hidden="true" tabindex="-1"></a>   test <span class="op">=</span> copy.deepcopy(state)</span>
+<span id="cb2-868"><a href="#cb2-868" aria-hidden="true" tabindex="-1"></a>   stepping.integrate(tendency, no_condensation, test, DT, <span class="dv">10</span> <span class="op">*</span> <span class="dv">288</span>)</span>
+<span id="cb2-869"><a href="#cb2-869" aria-hidden="true" tabindex="-1"></a>   <span class="bu">print</span>(lapse_rate(test)[top:top <span class="op">+</span> <span class="dv">5</span>])</span>
+<span id="cb2-870"><a href="#cb2-870" aria-hidden="true" tabindex="-1"></a>   <span class="bu">print</span>(soundings.relative_humidity(test)[top])</span>
+<span id="cb2-871"><a href="#cb2-871" aria-hidden="true" tabindex="-1"></a>   <span class="bu">print</span>(soundings.relative_humidity(test).<span class="bu">max</span>())</span>
+<span id="cb2-872"><a href="#cb2-872" aria-hidden="true" tabindex="-1"></a>   <span class="in">```</span></span>
+<span id="cb2-873"><a href="#cb2-873" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-874"><a href="#cb2-874" aria-hidden="true" tabindex="-1"></a>   That is 2880 steps, **about eight minutes in a browser**. (The lapse rates</span>
+<span id="cb2-875"><a href="#cb2-875" aria-hidden="true" tabindex="-1"></a>   are 9.1, 8.6, 8.5, 8.7 and 8.8 K km⁻¹ and the top of the adjusted layer</span>
+<span id="cb2-876"><a href="#cb2-876" aria-hidden="true" tabindex="-1"></a>   stays at 66 %, as with the condensation. But the air at 221 hPa, just below</span>
+<span id="cb2-877"><a href="#cb2-877" aria-hidden="true" tabindex="-1"></a>   the tropopause, reaches 458 % relative humidity. The only level where</span>
+<span id="cb2-878"><a href="#cb2-878" aria-hidden="true" tabindex="-1"></a>   <span class="in">`HuangCondensation`</span> does anything is the one it is needed at. Left for</span>
+<span id="cb2-879"><a href="#cb2-879" aria-hidden="true" tabindex="-1"></a>   300 days without it, the surface ends 0.32 K warmer,</span>
+<span id="cb2-880"><a href="#cb2-880" aria-hidden="true" tabindex="-1"></a>   <span class="in">`tour_page12_measurements.py nogsc`</span>.)</span>
+<span id="cb2-881"><a href="#cb2-881" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-882"><a href="#cb2-882" aria-hidden="true" tabindex="-1"></a><span class="fu">## Going deeper, and where the tour ends</span></span>
+<span id="cb2-883"><a href="#cb2-883" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-884"><a href="#cb2-884" aria-hidden="true" tabindex="-1"></a>This is the last page. The column you have now has radiation that sees CO₂ and</span>
+<span id="cb2-885"><a href="#cb2-885" aria-hidden="true" tabindex="-1"></a>water vapour, a surface that evaporates, a boundary layer, dry and moist</span>
+<span id="cb2-886"><a href="#cb2-886" aria-hidden="true" tabindex="-1"></a>convection and condensation, and it finds its own equilibrium. Several things</span>
+<span id="cb2-887"><a href="#cb2-887" aria-hidden="true" tabindex="-1"></a>are deliberately absent:</span>
+<span id="cb2-888"><a href="#cb2-888" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-889"><a href="#cb2-889" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**No clouds.** The water that condenses rains out at once. Nothing reflects</span>
+<span id="cb2-890"><a href="#cb2-890" aria-hidden="true" tabindex="-1"></a>  sunlight or traps longwave the way a cloud would.</span>
+<span id="cb2-891"><a href="#cb2-891" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**No shortwave component.** Every page from 7 on writes 240 W m⁻² in at the</span>
+<span id="cb2-892"><a href="#cb2-892" aria-hidden="true" tabindex="-1"></a>  surface, so the air absorbs no sunlight at all. climt has a</span>
+<span id="cb2-893"><a href="#cb2-893" aria-hidden="true" tabindex="-1"></a>  <span class="in">`CorkShortwaveRadiation`</span>, but it has not yet been tested the way this tour's</span>
+<span id="cb2-894"><a href="#cb2-894" aria-hidden="true" tabindex="-1"></a>  longwave has, so no page here relies on it.</span>
+<span id="cb2-895"><a href="#cb2-895" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**No sea ice, no land, no latitude.** One column, over a 2 m slab of water.</span>
+<span id="cb2-896"><a href="#cb2-896" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-897"><a href="#cb2-897" aria-hidden="true" tabindex="-1"></a>Two things this page found are properties of this stack rather than of the</span>
+<span id="cb2-898"><a href="#cb2-898" aria-hidden="true" tabindex="-1"></a>atmosphere. The dry adjustment's heat capacity and Emanuel's scheme between them</span>
+<span id="cb2-899"><a href="#cb2-899" aria-hidden="true" tabindex="-1"></a>put about 0.5 W m⁻² into the column that the budget does not count. And the</span>
+<span id="cb2-900"><a href="#cb2-900" aria-hidden="true" tabindex="-1"></a>column reaches its moist adiabat only because its boundary layer mixes dry</span>
+<span id="cb2-901"><a href="#cb2-901" aria-hidden="true" tabindex="-1"></a>static energy, which lets the convection scheme's closure see the instability.</span>
+<span id="cb2-902"><a href="#cb2-902" aria-hidden="true" tabindex="-1"></a>With a boundary layer that mixed temperature instead, the scheme had little to</span>
+<span id="cb2-903"><a href="#cb2-903" aria-hidden="true" tabindex="-1"></a>do, grid-scale condensation did the raining, and the lapse rate stayed near the</span>
+<span id="cb2-904"><a href="#cb2-904" aria-hidden="true" tabindex="-1"></a>dry adiabat. A column that is to be on its moist adiabat has to let the</span>
+<span id="cb2-905"><a href="#cb2-905" aria-hidden="true" tabindex="-1"></a>convection scheme do the condensing.</span>
 </code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
 </div></div></div></div></div>
 </div> <!-- /content -->
