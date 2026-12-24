@@ -39,7 +39,8 @@ def make(kind):
     if kind == "lw":
         comp = CorkLongwaveRadiation(optics="correlated_k", table="earth_low_res_lw")
     else:
-        comp = CorkShortwaveRadiation(optics="correlated_k", table="earth_low_res_sw")
+        # Water is this table's only runtime gas: the mass of O3, O2 or CH4 follows M_dry too.
+        comp = CorkShortwaveRadiation(optics="correlated_k", table="trappist1e_hab1_sw_g2")
     state = get_default_state([comp], grid_state=get_grid(nx=NCOL, ny=1, nz=NLEV))
     q = np.logspace(-2, -6, NLEV)[:, None, None] * np.ones((1, 1, NCOL))
     state["specific_humidity"].values[:] = q
