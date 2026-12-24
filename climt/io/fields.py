@@ -4,16 +4,19 @@ does not branch on array values, so it can be traced.  ``requires`` names the
 model fields a transform reads besides the field itself.
 
 A space reduction propagates NaN unless ``apply`` is given ``skip_nan=True``,
-which an analysis does when it also has ``levels=`` (see ``climt.io.analysis``).
+which the filters after ``PressureLevels`` are (see ``climt.io.filters``).
 
-The interface of a transform, for a user's own ``reduce=`` or ``levels=``:
+The interface of a transform, for a user's own entry in ``filters=`` (or for
+``reduce=`` and ``levels=``):
 
 - ``label`` (str, enters the analysis's default name), ``requires`` (tuple of
   model field names), and optionally ``signature()`` and ``cell_methods()``;
 - ``spec(spec, specs) -> ArraySpec``: the output spec of a field with ``spec``;
-- ``apply(array, spec, fields, specs, xp) -> (array, spec)``.  A reduce may
-  also take a ``skip_nan`` keyword; the analysis passes ``skip_nan=True`` only
-  when it has ``levels=``, so a five-argument ``apply`` works everywhere else."""
+- ``apply(array, spec, fields, specs, xp) -> (array, spec)``, where ``fields``
+  and ``specs`` hold the fields named in ``requires``, after the filters before
+  this one.  ``apply`` may also take a ``skip_nan`` keyword; ``skip_nan=True`` is
+  passed only after ``PressureLevels`` (or ``levels=``), so a five-argument
+  ``apply`` works everywhere else."""
 import numpy as np
 
 from climt._core.compile import ArraySpec
@@ -61,6 +64,7 @@ class PressureLevels:
     range.  The direction of pressure along ``mid_levels`` is fixed by ``bind``."""
 
     requires = ("air_pressure",)
+    gives_nan = True      # NaN means "no value here": later filters ignore it
 
     def __init__(self, pressures_pa):
         self.pressures_pa = tuple(float(p) for p in pressures_pa)

@@ -1,0 +1,248 @@
+"""``filters=``: transforms and window means chained in front of an analysis.
+
+The first half checks the chain on made-up fields; the second runs it through
+the builders, the sympl monitor and restarts, on the dry column of
+tests/test_io_plan_numba.py (10-minute step).
+"""
+from datetime import timedelta
+
+import numpy as np
+import pytest
+
+from climt._core.compile import ArraySpec
+from climt.io import (Derived, Every, GlobalMean, HostAnalysis, Mean, Monthly,
+                      PressureLevels, Snapshot, TimeMax, TimeMean, ZonalMean)
+
+DIMS = ("mid_levels", "lat", "lon")
+SHAPE = (6, 3, 4)
+SPECS = {
+    "northward_wind": ArraySpec("m s^-1", DIMS, SHAPE),
+    "surface_temperature": ArraySpec("degK", DIMS[1:], SHAPE[1:]),
+    "air_pressure": ArraySpec("Pa", DIMS, SHAPE),
+    "latitude": ArraySpec("degrees_north", DIMS[1:], SHAPE[1:]),
+}
+XPS = [np, pytest.param("jnp", marks=pytest.mark.jax)]
+
+
+def _resolve(xp):
+    if xp == "jnp":
+        jax = pytest.importorskip("jax")
+        jax.config.update("jax_enable_x64", True)
+        import jax.numpy as jnp
+        return jnp
+    return xp
+
+
+def _samples(n, bottom=100000.0):
+    """``n`` states whose wind and pressure both change in time and space."""
+    out = []
+    for i in range(n):
+        rng = np.random.default_rng(i)
+        ps = bottom * (1 + 0.03 * rng.uniform(-1, 1, SHAPE[1:]))
+        p = np.linspace(1.0, 0.1, SHAPE[0])[:, None, None] * ps
+        out.append({"northward_wind": rng.normal(0, 10, SHAPE), "air_pressure": p,
+                    "surface_temperature": rng.normal(290, 5, SHAPE[1:]),
+                    "latitude": np.repeat(np.array([[-60.0], [0.0], [60.0]]), 4, 1)})
+    return out
+
+
+def _at(v, p, target):
+    """Reference: linear in log p, one column at a time."""
+    out = np.empty(v.shape[1:])
+    for j in np.ndindex(out.shape):
+        column = (slice(None),) + j
+        out[j] = np.interp(np.log(target), np.log(p[column])[::-1], v[column][::-1])
+    return out
+
+
+def _windows(analysis, states, per_window, xp):
+    """The output of every window of a chain with one ``Mean``, as the plan
+    would compute it: ``[fields the analysis sees]``."""
+    chain = analysis.bind_filters(SPECS)
+    end = len(analysis.filters)
+    at, = analysis.chain.windows
+    carry, out = chain.window_init(0, xp), []
+    for i, s in enumerate(states):
+        fields = {k: xp.asarray(v) for k, v in s.items()}
+        values = chain.run(chain.source(analysis.raw_values(fields, xp), fields), 0, at, xp)
+        closes = (i + 1) % per_window == 0
+        carry = chain.window_add(0, carry, values, closes, xp)
+        if closes:
+            seen = chain.run(chain.window_mean(0, carry, xp), at + 1, end, xp)
+            out.append({k: np.asarray(v) for k, v in seen.items()})
+    return out
+
+
+# -- the chain ------------------------------------------------------------------
+@pytest.mark.parametrize("xp", XPS)
+def test_filters_run_in_the_order_written(xp):
+    """[PressureLevels, Mean] averages on the pressure surface; [Mean,
+    PressureLevels] averages on model levels and uses the mean pressure."""
+    xp = _resolve(xp)
+    states = _samples(6)
+    levels, mean = PressureLevels([50000]), Mean(Every(hours=3))
+    first = _windows(TimeMean(["northward_wind"], emit=Every(days=1),
+                              filters=[levels, mean]), states, 3, xp)
+    second = _windows(TimeMean(["northward_wind"], emit=Every(days=1),
+                               filters=[mean, levels]), states, 3, xp)
+    assert len(first) == len(second) == 2
+    for w in range(2):
+        part = states[3 * w:3 * w + 3]
+        on_p = np.mean([_at(s["northward_wind"], s["air_pressure"], 50000) for s in part], 0)
+        on_model = _at(np.mean([s["northward_wind"] for s in part], 0),
+                       np.mean([s["air_pressure"] for s in part], 0), 50000)
+        assert set(first[w]) == {"northward_wind"}
+        np.testing.assert_allclose(first[w]["northward_wind"][0], on_p, rtol=1e-11)
+        np.testing.assert_allclose(second[w]["northward_wind"][0], on_model, rtol=1e-11)
+        assert np.abs(on_p - on_model).max() > 1e-3    # the order matters here
+
+
+@pytest.mark.parametrize("cls", [TimeMean, TimeMax])
+def test_levels_and_reduce_are_a_chain(cls):
+    levels, zonal = PressureLevels([85000, 50000]), ZonalMean()
+    fields = ["northward_wind", "surface_temperature"]
+    old = cls(fields, emit=Monthly(), levels=levels, reduce=zonal)
+    new = cls(fields, emit=Monthly(), filters=[levels, zonal])
+    assert old.output_specs(SPECS) == new.output_specs(SPECS)
+    a, b = old.init(SPECS, np), new.init(SPECS, np)
+    for s in _samples(4):
+        a, b = old.update(a, s, np), new.update(b, s, np)
+    a, b = old.emit(a, {}, np)[0], new.emit(b, {}, np)[0]
+    assert set(a) == set(b)
+    for k in a:
+        np.testing.assert_array_equal(a[k], b[k], err_msg=k)
+
+
+def test_support_fields_go_through_the_chain():
+    """After a zonal mean the interpolation uses the zonal-mean pressure."""
+    s, = _samples(1)
+    a = Snapshot(["northward_wind"], emit=Every(hours=1),
+                 filters=[ZonalMean(), PressureLevels([50000])])
+    assert a.output_specs(SPECS)["northward_wind"].dims == ("plev", "lat")
+    out, _ = a.emit(a.init(SPECS, np), s, np)
+    expected = _at(s["northward_wind"].mean(-1), s["air_pressure"].mean(-1), 50000)
+    np.testing.assert_allclose(out["northward_wind"][0], expected, rtol=1e-12)
+
+
+def test_derived_field_is_averaged_after_it_is_computed():
+    flux = Derived("eddy", "m2 s^-2", DIMS, ["northward_wind"],
+                   lambda xp, northward_wind: northward_wind ** 2)
+    states = _samples(3)
+    out, = _windows(TimeMean([flux], emit=Every(days=1), filters=[Mean(Every(hours=3))]),
+                    states, 3, np)
+    np.testing.assert_allclose(out["eddy"],
+                               np.mean([s["northward_wind"] ** 2 for s in states], 0),
+                               rtol=1e-13)
+
+
+@pytest.mark.parametrize("xp", XPS)
+def test_window_mean_on_levels_uses_the_valid_samples(xp):
+    """A target below the surface in one sample of three: the mean of the other
+    two.  Never valid: NaN.  Without PressureLevels NaN propagates."""
+    xp = _resolve(xp)
+    states = _samples(3)
+    for i, s in enumerate(states):
+        s["air_pressure"] = np.broadcast_to(
+            np.linspace(100000, 10000, 6)[:, None, None], SHAPE).copy()
+        s["air_pressure"][:, 1, 1] *= 0.7                  # never reaches 850 hPa
+        if i == 1:
+            s["air_pressure"][:, 0, 0] *= 0.8              # not in this sample
+    a = TimeMean(["northward_wind"], emit=Every(days=1),
+                 filters=[PressureLevels([85000]), Mean(Every(hours=3))])
+    v = _windows(a, states, 3, xp)[0]["northward_wind"][0]
+    expected = np.mean([_at(states[i]["northward_wind"], states[i]["air_pressure"], 85000)[0, 0]
+                        for i in (0, 2)])
+    np.testing.assert_allclose(v[0, 0], expected, rtol=1e-12)
+    assert np.isnan(v[1, 1]) and np.isfinite(np.delete(v.ravel(), 5)).all()
+
+    states[1]["northward_wind"][2, 0, 0] = np.nan
+    b = TimeMean(["northward_wind"], emit=Every(days=1), filters=[Mean(Every(hours=3))])
+    v = _windows(b, states, 3, xp)[0]["northward_wind"]
+    assert np.isnan(v[2, 0, 0]) and np.isnan(v).sum() == 1
+
+
+@pytest.mark.parametrize("xp", XPS)
+def test_a_window_starts_clean(xp):
+    xp = _resolve(xp)
+    states = _samples(6)
+    states[0]["northward_wind"][:] = np.nan
+    a = TimeMean(["northward_wind"], emit=Every(days=1), filters=[Mean(Every(hours=3))])
+    first, second = _windows(a, states, 3, xp)
+    assert np.isnan(first["northward_wind"]).all()
+    np.testing.assert_allclose(second["northward_wind"],
+                               np.mean([s["northward_wind"] for s in states[3:]], 0),
+                               rtol=1e-13)
+
+
+# -- declaration ------------------------------------------------------------------
+def test_names_and_signatures_without_filters_are_unchanged():
+    """Stores and checkpoints already written must still resume."""
+    a = TimeMean(["x"], emit=Monthly(), sample=Every(hours=1),
+                 levels=PressureLevels([85000, 30000]), reduce=ZonalMean())
+    assert a.name == "time_mean_monthly_zonal_mean_plev850_300"
+    assert a.signature() == ("TimeMean", ("x",), "1h", "monthly", ("ZonalMean",),
+                             ("PressureLevels", (85000.0, 30000.0)))
+    assert a.cell_methods() == "time: mean longitude: mean"
+    assert Snapshot(["x"], emit=Every(hours=6)).signature() == (
+        "Snapshot", ("x",), None, "6h", None, None)
+
+
+class Tracker(HostAnalysis):
+    pass
+
+
+def test_names_signatures_and_cell_methods_with_filters():
+    levels, mean = PressureLevels([30000]), Mean(Every(hours=3))
+    t = Tracker(["northward_wind"], emit=Monthly(), filters=[levels, mean])
+    assert t.name == "tracker_monthly_plev300_mean3h"
+    assert t.filters == (levels, mean)
+    swapped = Tracker(["northward_wind"], emit=Monthly(), filters=[mean, levels])
+    hourly = Tracker(["northward_wind"], emit=Monthly(),
+                     filters=[levels, Mean(Every(hours=1))])
+    plain = Tracker(["northward_wind"], emit=Monthly())
+    assert len({t.signature(), swapped.signature(), hourly.signature(),
+                plain.signature()}) == 4
+    again = Tracker(["northward_wind"], emit=Monthly(),
+                    filters=[PressureLevels([30000]), Mean(Every(hours=3))])
+    assert again.signature() == t.signature()
+    daily_max = TimeMax(["surface_temperature"], emit=Monthly(),
+                        filters=[Mean(Every(days=1)), GlobalMean()])
+    assert daily_max.cell_methods() == "time: mean (comment: over 1d) area: mean time: maximum"
+
+
+@pytest.mark.parametrize("kwargs, match", [
+    (dict(emit=Every(hours=4), filters=[Mean(Every(hours=3))]), "3h.*4h"),
+    (dict(emit=Monthly(), filters=[Mean(Every(days=5))]), "5d.*monthly"),
+    (dict(emit=Every(days=1), filters=[Mean(Every(hours=2)), Mean(Every(hours=3))]),
+     "3h.*multiple of the 2h"),
+    (dict(emit=Every(days=1), sample=Every(hours=2), filters=[Mean(Every(hours=3))]),
+     "3h.*multiple of the 2h"),
+    (dict(emit=Every(days=1), filters=[ZonalMean()], reduce=GlobalMean()), "filters="),
+    (dict(emit=Every(days=1), filters=[ZonalMean()], levels=PressureLevels([50000])),
+     "filters="),
+    (dict(emit=Every(days=1), filters=[PressureLevels([50000]), PressureLevels([30000])]),
+     "one PressureLevels"),
+])
+def test_refused_chains(kwargs, match):
+    with pytest.raises(ValueError, match=match):
+        TimeMean(["northward_wind"], **kwargs)
+
+
+def test_refused_filters():
+    with pytest.raises(ValueError, match="TimeMean"):
+        Snapshot(["northward_wind"], emit=Every(hours=3), filters=[Mean(Every(hours=3))])
+    with pytest.raises(TypeError, match="Every"):
+        Mean(Monthly())
+    with pytest.raises(TypeError, match="Every"):
+        Mean(timedelta(hours=3))
+    with pytest.raises(TypeError, match="filter"):
+        TimeMean(["x"], emit=Monthly(), filters=[TimeMean(["x"], emit=Every(days=1))])
+    with pytest.raises(TypeError, match="list"):
+        TimeMean(["x"], emit=Monthly(), filters=Mean(Every(days=1)))
+
+
+def test_a_filter_that_does_not_fit_names_analysis_and_field():
+    a = TimeMean(["surface_temperature"], emit=Every(days=1),
+                 filters=[ZonalMean(), GlobalMean()], name="bad")
+    with pytest.raises(ValueError, match="bad.*surface_temperature.*lon"):
+        a.output_specs(SPECS)

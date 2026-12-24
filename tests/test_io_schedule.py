@@ -97,7 +97,7 @@ def test_climt_io_exports_only_user_facing_names():
     public = {"Every", "Monthly", "Analysis", "DeviceAnalysis", "Snapshot", "TimeMean",
               "TimeMin", "TimeMax", "Derived", "PressureLevels", "GlobalMean", "ZonalMean",
               "HostAnalysis", "OutputPlan", "Checkpoint", "RunInterrupted", "PlanMonitor",
-              "RunStore", "open_run", "ArraySpec", "latest_checkpoint"}
+              "RunStore", "open_run", "ArraySpec", "latest_checkpoint", "Mean"}
     assert set(climt.io.__all__) == public
     assert set(dir(climt.io)) == public
     from climt._core.compile import ArraySpec

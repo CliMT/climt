@@ -27,18 +27,22 @@ class HostAnalysis(Analysis):
     a zarr group, and every array needs its dimensions and units:
 
     - an array named as one of the analysis's inputs, with that input's shape
-      (after ``levels``), takes that input's spec;
+      (after the filters), takes that input's spec;
     - any other array must have an ``ArraySpec`` in ``output_specs(specs)``
-      (``specs``: the input specs after ``levels``, as ``init`` gets them).
+      (``specs``: the input specs after the filters, as ``init`` gets them).
 
     An array with neither raises ``ValueError`` at the cut.
+
+    With a ``Mean`` in ``filters``, ``update`` is called once per window, with
+    the window's mean; ``time`` is the window's end.
     """
 
     on = "host"
 
-    def __init__(self, inputs, *, sample=None, emit, levels=None, name=None):
+    def __init__(self, inputs, *, sample=None, emit, levels=None, name=None, filters=None):
         self.kind = _snake(type(self).__name__)
-        super().__init__(inputs, emit, sample=sample, levels=levels, name=name)
+        super().__init__(inputs, emit, sample=sample, levels=levels, name=name,
+                         filters=filters)
 
     @property
     def inputs(self):
@@ -67,7 +71,7 @@ _STOP = object()
 class HostWorker:
     def __init__(self, store, analyses, specs, maxsize=4, analysis_specs=None):
         """``analysis_specs`` maps an analysis name to the specs that analysis
-        sees (its inputs after ``levels``); others see ``specs``."""
+        sees (its inputs after the filters); others see ``specs``."""
         self.store = store
         self.analyses = dict(analyses)
         self.results = []
@@ -152,8 +156,7 @@ class HostWorker:
         if self.store is None:
             self.results.append((name, time, bounds, out))
         elif specs is not None:
-            levels = getattr(a.levels, "coords", None)
-            coords = levels() if levels is not None else {}
+            coords = a.chain.coords()
             used = {d for s in specs.values() for d in s.dims}
             self.store.append_grids(name, time, bounds, out, specs, {},
                                     coords={k: v for k, v in coords.items() if k in used})

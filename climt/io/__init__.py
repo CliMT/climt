@@ -19,6 +19,7 @@ _LAZY = {
     "PressureLevels": "climt.io.fields",
     "GlobalMean": "climt.io.fields",
     "ZonalMean": "climt.io.fields",
+    "Mean": "climt.io.filters",
     "HostAnalysis": "climt.io.host",
     "OutputPlan": "climt.io.plan",
     "Checkpoint": "climt.io.plan",

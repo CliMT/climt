@@ -5,14 +5,16 @@ its running state in a *carry*, a dict of arrays, so that it can live in a scan
 carry.  Nothing here branches on an array value.
 
 The emit schedule is stored as ``emit_schedule``, because ``emit`` is the method
-that closes a period.  ``levels`` and ``reduce`` are stored and enter the name and
-the signature; they are applied in ``_values`` (levels, then reduce).
+that closes a period.  ``filters`` run before the analysis sees a field, in order
+(``climt.io.filters``); ``levels=`` and ``reduce=`` are the chain (levels, reduce).
+With a ``Mean`` in the chain the plan runs the filters up to it, and ``update`` is
+called when its window closes, with the window's mean as ``fields``.
 
 NaN: a NaN in a field propagates, through the space reductions and through the
 time mean, minimum and maximum, so a column that blows up shows NaN in every
-output that reads it.  The exception is an analysis with ``levels=``: a
-requested pressure outside a column's range is NaN by design, so such an
-analysis ignores NaN (in ``reduce`` and in time) and a time aggregate stores,
+output that reads it.  The exception is an analysis on pressure levels: a
+requested pressure outside a column's range is NaN by design, so the filters
+after ``PressureLevels`` and the analysis ignore NaN, and a time aggregate stores,
 for each field, ``n_valid_<field>``: the number of valid samples in each cell
 of the period (dims of the field's output).
 """
@@ -20,6 +22,8 @@ import hashlib
 import types
 
 from climt._core.compile import ArraySpec
+from climt.io.filters import (FilterChain, _get, check_filters, mean_add, mean_init,
+                              mean_value)
 
 
 def _const_repr(value):
@@ -109,13 +113,6 @@ class Derived:
         return ("Derived", self.name, self.units, self.dims, self.inputs) + _fn_signature(self.fn)
 
 
-def _get(mapping, key, who):
-    try:
-        return mapping[key]
-    except KeyError:
-        raise KeyError(f"{who!r} needs the field {key!r}, which is not available") from None
-
-
 def _label(obj):
     return None if obj is None else getattr(obj, "label", type(obj).__name__)
 
@@ -127,19 +124,44 @@ def _sig(obj):
 
 
 class Analysis:
-    """Common attributes: ``name``, ``fields``, ``sample``, ``emit_schedule``, ``on``."""
+    """Common attributes: ``name``, ``fields``, ``sample``, ``emit_schedule``,
+    ``filters``, ``on``.
+
+    ``filters`` is a list of transforms and ``Mean`` windows, run in the order
+    written.  ``levels=L, reduce=R`` is the older spelling of ``filters=[L, R]``
+    and cannot be combined with it.  ``sample`` is how often the model is read;
+    with a ``Mean`` in the chain that is how often its first window is fed."""
 
     kind = "analysis"
     on = "device"
 
-    def __init__(self, fields, emit, sample=None, levels=None, reduce=None, name=None):
+    def __init__(self, fields, emit, sample=None, levels=None, reduce=None, name=None,
+                 filters=None):
         self.fields = tuple(fields)
         self.emit_schedule = emit
         self.sample = sample
         self.levels, self.reduce = levels, reduce
-        parts = [self.kind, emit.label]
-        parts += [_label(x) for x in (reduce, levels) if x is not None]
-        self.name = name if name is not None else "_".join(parts)
+        self._given_filters = filters is not None
+        if filters is None:
+            self.chain = FilterChain([t for t in (levels, reduce) if t is not None],
+                                     nan_from=0 if levels is not None else None)
+            labels = [_label(x) for x in (reduce, levels) if x is not None]
+        else:
+            if levels is not None or reduce is not None:
+                raise ValueError("give filters= or levels=/reduce=, not both: "
+                                 "levels=L, reduce=R is filters=[L, R]")
+            check_filters(filters)
+            self.chain = FilterChain(filters)
+            labels = [_label(x) for x in self.chain.filters]
+        self.name = name if name is not None else "_".join([self.kind, emit.label] + labels)
+        try:
+            self.chain.check_schedules(sample, emit)
+        except ValueError as exc:
+            raise ValueError(f"{self.name}: {exc}") from None
+
+    @property
+    def filters(self):
+        return self.chain.filters
 
     @property
     def field_names(self):
@@ -147,51 +169,54 @@ class Analysis:
 
     def signature(self):
         fields = tuple(f.signature() if isinstance(f, Derived) else f for f in self.fields)
-        return (type(self).__name__, fields, _label(self.sample), self.emit_schedule.label,
-                _sig(self.reduce), _sig(self.levels))
+        own = (type(self).__name__, fields, _label(self.sample), self.emit_schedule.label,
+               _sig(self.reduce), _sig(self.levels))
+        if self._given_filters:
+            own += (("filters",) + tuple(_sig(f) for f in self.filters),)
+        return own
+
+    def bind_filters(self, specs):
+        """The analysis's filter chain in a model whose fields have ``specs``."""
+        raw = {n: (f.spec(specs) if isinstance(f, Derived) else _get(specs, f, self.name))
+               for n, f in zip(self.field_names, self.fields)}
+        try:
+            return self.chain.bind(raw, specs)
+        except ValueError as exc:
+            raise ValueError(f"{self.name}: {exc}") from None
+
+    def raw_values(self, fields, xp):
+        """The analysis's fields before any filter, ``Derived`` ones computed."""
+        return {n: f.compute(xp, fields) if isinstance(f, Derived) else _get(fields, f, self.name)
+                for n, f in zip(self.field_names, self.fields)}
 
 
 class DeviceAnalysis(Analysis):
-    def _raw_specs(self, specs):
-        return {n: (f.spec(specs) if isinstance(f, Derived) else _get(specs, f, self.name))
-                for n, f in zip(self.field_names, self.fields)}
-
     def _values(self, fields, xp):
-        """Field values after ``levels`` then ``reduce``."""
-        transformed = self.levels is not None or self.reduce is not None
-        specs = getattr(self, "_bound_specs", None)
-        if transformed and specs is None:
+        """What the analysis sees: ``fields`` after the filters.  With a ``Mean``
+        in the chain ``fields`` is the last window's mean, and only the filters
+        after it are left to apply."""
+        if not self.filters:
+            return self.raw_values(fields, xp)
+        bound = getattr(self, "_bound_chain", None)
+        if bound is None:
             raise RuntimeError(
                 f"{self.name}: init (or output_specs) must run before values are "
-                "transformed by levels= or reduce=")
-        raw = self._raw_specs(specs) if transformed else None
-        # A reduce whose apply takes no skip_nan (the five-argument form) is
-        # given it only when it is True, i.e. with levels=.
-        extra = {"skip_nan": True} if self.skip_nan else {}
-        out = {}
-        for n, f in zip(self.field_names, self.fields):
-            v = f.compute(xp, fields) if isinstance(f, Derived) else _get(fields, f, self.name)
-            if transformed:
-                spec = raw[n]
-                if self.levels is not None:
-                    v, spec = self.levels.apply(v, spec, fields, specs, xp)
-                if self.reduce is not None:
-                    v, spec = self.reduce.apply(v, spec, fields, specs, xp, **extra)
-            out[n] = v
-        return out
+                "transformed by filters (levels= or reduce=)")
+        start, stop = bound.segment(len(self.chain.windows))
+        if not self.chain.windows:
+            fields = bound.source(self.raw_values(fields, xp), fields)
+        return bound.run(fields, start, stop, xp)
 
     @property
     def skip_nan(self):
         """True for an analysis on pressure levels: NaN (outside a column's
         range) is ignored, and time aggregates count the valid samples."""
-        return self.levels is not None
+        return self.chain.skips_nan(len(self.filters))
 
     def _read_names(self):
         names = [i for f in self.fields
                  for i in (f.inputs if isinstance(f, Derived) else (f,))]
-        for t in (self.levels, self.reduce):
-            names += list(getattr(t, "requires", ()))
-        return tuple(dict.fromkeys(names))
+        return tuple(dict.fromkeys(names + list(self.chain.requires)))
 
     def _specs(self, specs):
         """The output specs of the fields; binds the analysis to ``specs``.
@@ -209,21 +234,17 @@ class DeviceAnalysis(Analysis):
                         f"{k!r} is {bound.get(k)}, and here it is {specs.get(k)}; give "
                         "each plan its own analysis object")
         self._bound_specs = specs
-        out = {}
-        for n, s in self._raw_specs(specs).items():
-            for t in (self.levels, self.reduce):
-                if t is not None:
-                    try:
-                        s = t.spec(s, specs)
-                    except ValueError as exc:
-                        raise ValueError(f"{self.name}: field {n!r}: {exc}") from None
-            out[n] = s
-        return out
+        self._bound_chain = self.bind_filters(specs)
+        return dict(self._bound_chain.specs)
 
     def output_specs(self, specs):
         return dict(self._specs(specs))
 
     def _cell_methods(self, base):
+        if self._given_filters:
+            # CF: in the order applied.
+            methods = [f.cell_methods() for f in self.filters if hasattr(f, "cell_methods")]
+            return " ".join(x for x in methods + [base] if x)
         extra = self.reduce.cell_methods() if self.reduce is not None else ""
         return " ".join(x for x in (base, extra) if x)
 
@@ -244,8 +265,12 @@ class DeviceAnalysis(Analysis):
 class Snapshot(DeviceAnalysis):
     kind = "snapshot"
 
-    def __init__(self, fields, emit, levels=None, reduce=None, name=None):
-        super().__init__(fields, emit, None, levels, reduce, name)
+    def __init__(self, fields, emit, levels=None, reduce=None, name=None, filters=None):
+        super().__init__(fields, emit, None, levels, reduce, name, filters)
+        if self.chain.windows:
+            over = self.filters[self.chain.windows[-1]].over
+            raise ValueError(f"{self.name}: a Snapshot is instantaneous and takes no Mean; "
+                             f"to store the means use TimeMean(..., emit={over!r})")
 
     def emit(self, carry, fields, xp):
         return {n: xp.asarray(v) + 0 for n, v in self._values(fields, xp).items()}, carry
@@ -262,7 +287,7 @@ class _TimeAccumulator(DeviceAnalysis):
         return out
 
     def _counts(self, specs, xp):
-        """``count:<field>`` carries (valid samples per cell), with ``levels=`` only."""
+        """``count:<field>`` carries (valid samples per cell), on pressure levels only."""
         if not self.skip_nan:
             return {}
         return {"count:" + n: xp.zeros(s.shape, dtype=xp.float64)
@@ -292,36 +317,20 @@ class TimeMean(_TimeAccumulator):
         return self._cell_methods("time: mean")
 
     def init(self, specs, xp):
-        carry = {"n_samples": xp.zeros((), dtype=xp.int64)}
-        for n, s in self._specs(specs).items():
-            carry["sum:" + n] = xp.zeros(s.shape, dtype=xp.float64)
-        carry.update(self._counts(specs, xp))
-        return carry
+        return mean_init(self._specs(specs), self.skip_nan, xp)
 
     def update(self, carry, fields, xp):
-        new = {"n_samples": carry["n_samples"] + 1}
-        for n, v in self._values(fields, xp).items():
-            v = xp.asarray(v, dtype=xp.float64)
-            if self.skip_nan:
-                ok = ~xp.isnan(v)
-                new["sum:" + n] = carry["sum:" + n] + xp.where(ok, v, 0.0)
-                new["count:" + n] = carry["count:" + n] + ok
-            else:
-                new["sum:" + n] = carry["sum:" + n] + v
-        return new
+        return mean_add(carry, self._values(fields, xp), self.skip_nan, xp)
 
     def _outputs(self, carry, xp):
-        out = {}
-        for n in self.field_names:
-            c = carry["count:" + n] if self.skip_nan else carry["n_samples"]
-            out[n] = xp.where(c > 0, carry["sum:" + n] / xp.where(c > 0, c, 1), xp.nan)
+        out = mean_value(carry, self.field_names, self.skip_nan, xp)
         out.update(self._count_outputs(carry))
         return out
 
 
 class _Extreme(_TimeAccumulator):
     """``_combine`` propagates NaN (``minimum``/``maximum``); ``_skip`` ignores it
-    (``fmin``/``fmax``) and is used with ``levels=``."""
+    (``fmin``/``fmax``) and is used on pressure levels."""
 
     _combine = None
     _skip = None
