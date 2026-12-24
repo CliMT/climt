@@ -13,9 +13,15 @@ through the builder protocol only:
     continues where the previous one ended and keeps the carries.
 ``stretches(time, step_index, n_steps) -> list[Stretch]``
     The run cut at every emit time and at least once per ``max_stretch``.
+``filter_step(carries, fields, step_index, xp) -> carries``
+    After every step, before ``device_step`` and ``host_step``: advances the
+    windows of every ``Mean`` in the analyses' ``filters``.  Their carries sit
+    in ``carries`` as ``"<analysis>/<i>"``, for host analyses too, and hold a
+    closed window's mean until the next sample.
 ``device_step(carries, fields, step_index, xp) -> carries``
     After every step, with the post-step ``step_index``; each analysis updates
-    on its own sample schedule (:meth:`OutputPlan._gated_update`).  Called with
+    on its own sample schedule, or when its last window closes
+    (:meth:`OutputPlan._gated_update`).  Called with
     a concrete ``step_index`` (numpy builders, the monitor), it also counts the
     steps since the last cut, so ``close`` knows when the carries are ahead of
     the plan's time.
@@ -24,10 +30,11 @@ through the builder protocol only:
 ``is_sample_step(analysis, step_index)``
     Whether a host analysis samples after that step (a traced bool for a traced
     ``step_index``); ``gates`` holds the ``(period, offset)`` of every sample
-    schedule, the constants it bakes in.
-``host_values(analysis, fields, xp)``
-    The transformed copies a host analysis receives at a sample.
-``host_step(samples, fields, step_index, time, xp)``
+    schedule and window, the constants it bakes in.
+``host_values(analysis, fields, xp, carries)``
+    The filtered copies a host analysis receives at a sample; ``carries`` are
+    those ``filter_step`` returned for the step.
+``host_step(samples, fields, step_index, time, xp, carries)``
     For builders that step in Python: ``host_values`` of every host analysis
     that samples at ``step_index``, appended to ``samples``.
 ``at_cut(stretch, emitted, host_samples, model)``
@@ -79,6 +86,7 @@ from typing import NamedTuple
 import numpy as np
 
 from climt.io.analysis import Derived, Snapshot, check_unique_names
+from climt.io.fields import PressureLevels
 from climt.io.schedule import Every, _check_time, emit_times, plan_cuts
 
 
@@ -177,6 +185,20 @@ def _map(fn, tree):
 
 def _host_array(value):
     return np.array(value) if hasattr(value, "shape") or isinstance(value, np.generic) else value
+
+
+def _window_key(a, i):
+    """The key of window ``i`` of an analysis in the plan's carries and gates."""
+    return f"{a.name}/{i}"
+
+
+def _when(condition, fn, carry):
+    """``fn(carry)`` where ``condition``, else ``carry``: a Python ``if`` for a
+    concrete condition, ``lax.cond`` for a traced one (the JAX builders)."""
+    if isinstance(condition, (bool, np.bool_)):
+        return fn(carry) if condition else carry
+    from jax import lax
+    return lax.cond(condition, fn, lambda c: c, carry)
 
 
 class Stretch(NamedTuple):
@@ -308,9 +330,8 @@ class OutputPlan:
         for f in a.fields:
             for n in (f.inputs if isinstance(f, Derived) else (f,)):
                 yield a, n
-        for t in (a.levels, a.reduce):
-            for n in getattr(t, "requires", ()):
-                yield a, n
+        for n in a.chain.requires:
+            yield a, n
 
     def monitor(self, timestep):
         """A ``sympl.Monitor`` that drives this plan from a sympl loop."""
@@ -374,6 +395,7 @@ class OutputPlan:
         self._timestep = timestep
         self._check_schedules(start_time)
         self._specs = dict(specs)
+        self._chains = {a.name: a.bind_filters(self._specs) for a in self.device + self.host}
         if ckpt is not None:
             self._check_carry_layout(ckpt, xp)
         if ckpt is not None and restore_model:
@@ -382,8 +404,10 @@ class OutputPlan:
         self._gates = self._sample_gates(start_time, step_index)
         if fields is not None:
             for a in self.device + self.host:
-                if a.levels is not None and hasattr(a.levels, "bind"):
-                    a.levels.bind(fields["air_pressure"], self._specs["air_pressure"])
+                for f in a.filters:
+                    if f is a.levels or isinstance(f, PressureLevels):
+                        if hasattr(f, "bind"):
+                            f.bind(fields["air_pressure"], self._specs["air_pressure"])
         self._xp = xp
         self.carries = self.device_init(xp)
         self._out_specs = {a.name: a.output_specs(self._specs) for a in self.device}
@@ -415,7 +439,7 @@ class OutputPlan:
             self._worker = HostWorker(
                 self.store, {a.name: a for a in self.host}, self._specs,
                 maxsize=self.host_queue,
-                analysis_specs={a.name: {**self._specs, **self._host_specs(a)}
+                analysis_specs={a.name: {**self._specs, **self._chains[a.name].specs}
                                 for a in self.host})
             if ckpt is not None:
                 self._worker.set_carries(ckpt["host"])
@@ -472,23 +496,31 @@ class OutputPlan:
 
     def is_sample_step(self, analysis, step_index):
         """Whether ``analysis`` samples after the step that ends at ``step_index``
-        (a traced bool when ``step_index`` is traced)."""
-        if analysis.sample is None:
+        (a traced bool when ``step_index`` is traced).  With a ``Mean`` in its
+        filters it samples when the last window closes."""
+        return self._gate(analysis.name, step_index)
+
+    def _gate(self, key, step_index):
+        if key not in self._gates:
             return True
-        k, offset = self._gates[analysis.name]
+        k, offset = self._gates[key]
         return (step_index - offset) % k == 0
 
-    def host_values(self, analysis, fields, xp):
+    def _window_mean(self, a, carries, i, xp):
+        """The mean of window ``i`` of ``a`` (the last with -1), from its carry."""
+        i %= len(a.chain.windows)
+        return self._chains[a.name].window_mean(i, carries[_window_key(a, i)], xp)
+
+    def host_values(self, analysis, fields, xp, carries):
         """``{field name: array}``: copies of the fields a host analysis reads,
-        after its ``levels``."""
-        out = {}
-        for n, f in zip(analysis.field_names, analysis.fields):
-            v = f.compute(xp, fields) if isinstance(f, Derived) else fields[f]
-            if analysis.levels is not None:
-                spec = f.spec(self._specs) if isinstance(f, Derived) else self._specs[f]
-                v, _ = analysis.levels.apply(v, spec, fields, self._specs, xp)
-            out[n] = xp.array(v)
-        return out
+        after its filters."""
+        chain = self._chains[analysis.name]
+        if analysis.chain.windows:
+            values = self._window_mean(analysis, carries, -1, xp)
+        else:
+            values = chain.source(analysis.raw_values(fields, xp), fields)
+        start, stop = chain.segment(len(analysis.chain.windows))
+        return {n: xp.array(v) for n, v in chain.run(values, start, stop, xp).items()}
 
     def stretches(self, time, step_index, n_steps):
         cuts = plan_cuts(self.epoch, time, n_steps, self._timestep,
@@ -505,11 +537,42 @@ class OutputPlan:
         return out
 
     def device_init(self, xp):
-        return {a.name: a.init(self._specs, xp) for a in self.device}
+        """The carries of the device analyses, and of every window."""
+        out = {a.name: a.init(self._specs, xp) for a in self.device}
+        for a in self.device + self.host:
+            for i in range(len(a.chain.windows)):
+                out[_window_key(a, i)] = self._chains[a.name].window_init(i, xp)
+        return out
+
+    def filter_step(self, carries, fields, step_index, xp):
+        """Feed the first window of every chain that reads the model at this step,
+        and every later window whose predecessor closes."""
+        out = dict(carries)
+        for a in self.device + self.host:
+            feeds = self._gate(a.name + "/read", step_index)
+            for i in range(len(a.chain.windows)):
+                closes = self._gate(_window_key(a, i), step_index)
+
+                def add(carry, a=a, i=i, closes=closes):
+                    return self._feed_window(a, i, carry, out, fields, closes, xp)
+
+                key = _window_key(a, i)
+                out[key] = _when(feeds, add, out[key])
+                feeds = closes
+        return out
+
+    def _feed_window(self, a, i, carry, carries, fields, closes, xp):
+        """``carry`` of window ``i`` with one more sample: the model's fields for
+        the first window, the mean of the one before it for the others."""
+        chain = self._chains[a.name]
+        values = (self._window_mean(a, carries, i - 1, xp) if i
+                  else chain.source(a.raw_values(fields, xp), fields))
+        return chain.window_add(i, carry, chain.run(values, *chain.segment(i), xp), closes, xp)
 
     def device_step(self, carries, fields, step_index, xp):
-        out = {a.name: self._gated_update(a, carries[a.name], fields, step_index, xp)
-               for a in self.device}
+        out = dict(carries)
+        for a in self.device:
+            out[a.name] = self._gated_update(a, carries, fields, step_index, xp)
         if isinstance(step_index, (int, np.integer)):
             # A traced step (the JAX kernel) is counted by no one: its carries
             # reach the plan only with the cut that follows them.
@@ -521,15 +584,18 @@ class OutputPlan:
         emitted = {}
         for a in self.device:
             if a.name in names:
-                emitted[a.name], carries[a.name] = a.emit(carries[a.name], fields, xp)
+                # After a Mean the model's fields are not the analysis's.
+                seen = {} if a.chain.windows else fields
+                emitted[a.name], carries[a.name] = a.emit(carries[a.name], seen, xp)
         return emitted, carries
 
-    def host_step(self, samples, fields, step_index, time, xp):
+    def host_step(self, samples, fields, step_index, time, xp, carries):
         """For builders that step in Python: append ``(time, host fields)`` to
         ``samples[name]`` for each host analysis that samples at ``step_index``."""
         for a in self.host:
             if self.is_sample_step(a, step_index):
-                samples.setdefault(a.name, []).append((time, self.host_values(a, fields, xp)))
+                samples.setdefault(a.name, []).append(
+                    (time, self.host_values(a, fields, xp, carries)))
 
     def at_cut(self, stretch, emitted, host_samples, model):
         t = stretch.end_time
@@ -598,6 +664,7 @@ class OutputPlan:
                 return
             if emit_partial:
                 t = self._time
+                self._close_windows(t)
                 for a in self.device:
                     if isinstance(a, Snapshot) or self._period_start[a.name] >= t:
                         continue
@@ -615,6 +682,28 @@ class OutputPlan:
         finally:
             if self._worker is not None:
                 self._worker.close()
+
+    def _close_windows(self, t):
+        """End every open window at ``t`` and hand its mean on, so that a partial
+        period holds the steps up to ``t``."""
+        xp = self._xp
+        for a in self.device + self.host:
+            for i in range(len(a.chain.windows)):
+                key = _window_key(a, i)
+                if int(self.carries[key]["closed"]):
+                    continue
+                self.carries[key] = {**self.carries[key], "closed": xp.ones((), dtype=xp.int64)}
+                if i + 1 < len(a.chain.windows):
+                    after = _window_key(a, i + 1)
+                    self.carries[after] = self._feed_window(
+                        a, i + 1, self.carries[after], self.carries, None, False, xp)
+                elif a.on == "device":
+                    self.carries[a.name] = a.update(
+                        self.carries[a.name], self._window_mean(a, self.carries, i, xp), xp)
+                else:
+                    values = self.host_values(a, None, xp, self.carries)
+                    self._worker.submit(a.name, "samples", [
+                        (t, {n: np.array(v) for n, v in values.items()})])
 
     # -- checkpoints -------------------------------------------------------------
     def _checkpoints(self):
@@ -752,7 +841,8 @@ class OutputPlan:
             self._checkpoint.every.step_multiple(self._timestep)
             emit_times(self._checkpoint.every, self.epoch, start_time, start_time)
         for a in self.device + self.host:
-            for s in (a.emit_schedule, a.sample):
+            overs = [a.filters[i].over for i in a.chain.windows]
+            for s in [a.emit_schedule, a.sample] + overs:
                 if s is None:
                     continue
                 s.step_multiple(self._timestep)
@@ -762,41 +852,38 @@ class OutputPlan:
 
     def _sample_gates(self, start_time, step_index):
         """``{name: (k, offset)}``: sample after the steps with ``(step_index -
-        offset) % k == 0``, the steps that end on the calendar grid of the schedule."""
-        if not any(a.sample is not None for a in self.device + self.host):
+        offset) % k == 0``, the steps that end on the calendar grid of the schedule.
+
+        A chain with windows has a gate per window (``"<name>/<i>"``: it closes),
+        its own sample schedule as ``"<name>/read"``, and samples itself when the
+        last window closes."""
+        schedules = {}
+        for a in self.device + self.host:
+            overs = [a.filters[i].over for i in a.chain.windows]
+            if a.sample is not None:
+                schedules[a.name + "/read" if overs else a.name] = a.sample
+            for i, over in enumerate(overs):
+                schedules[_window_key(a, i)] = schedules[a.name] = over
+        if not schedules:
             return {}
         since_anchor, rem = divmod(start_time - Every._anchor(self.epoch), self._timestep)
         if rem != timedelta(0):
             raise ValueError(f"the run starts at {start_time}, which is not on the "
                              f"dt = {_fmt_dt(self._timestep)} grid of its sample schedules")
         gates = {}
-        for a in self.device + self.host:
-            if a.sample is not None:
-                k = a.sample.step_multiple(self._timestep)
-                gates[a.name] = (k, (step_index - since_anchor) % k)
+        for key, schedule in schedules.items():
+            k = schedule.step_multiple(self._timestep)
+            gates[key] = (k, (step_index - since_anchor) % k)
         return gates
 
-    def _gated_update(self, a, carry, fields, step_index, xp):
-        """The one place a sample schedule is applied to a device analysis.
+    def _gated_update(self, a, carries, fields, step_index, xp):
+        """The one place a schedule is applied to a device analysis: its sample
+        schedule, or the closing of its last window."""
+        def update(carry):
+            seen = self._window_mean(a, carries, -1, xp) if a.chain.windows else fields
+            return a.update(carry, seen, xp)
 
-        With a traced ``step_index`` (the JAX builders) the gate is a
-        ``lax.cond``; otherwise it is a Python ``if``."""
-        if a.sample is None:
-            return a.update(carry, fields, xp)
-        sample = self.is_sample_step(a, step_index)
-        if isinstance(sample, (bool, np.bool_)):
-            return a.update(carry, fields, xp) if sample else carry
-        from jax import lax
-        return lax.cond(sample, lambda c: a.update(c, fields, xp), lambda c: c, carry)
-
-    def _host_specs(self, a):
-        out = {}
-        for n, f in zip(a.field_names, a.fields):
-            s = f.spec(self._specs) if isinstance(f, Derived) else self._specs[f]
-            if a.levels is not None:
-                s = a.levels.spec(s, self._specs)
-            out[n] = s
-        return out
+        return _when(self.is_sample_step(a, step_index), update, carries[a.name])
 
     def _bounds(self, a, t):
         """``(period start, t)``; None for a snapshot (CF: instantaneous, no bounds)."""
@@ -810,9 +897,8 @@ class OutputPlan:
             return
         cm = a.cell_methods()
         attrs = {n: {"cell_methods": cm} for n in a.field_names} if cm else {}
-        coords = a.levels.coords() if hasattr(a.levels, "coords") else None
         self.store.append_grids(a.name, t, bounds, arrays, self._out_specs[a.name], attrs,
-                                coords=coords)
+                                coords=a.chain.coords())
 
     def _finish_cut(self):
         if self._worker is not None:

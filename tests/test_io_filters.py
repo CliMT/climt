@@ -4,14 +4,21 @@ The first half checks the chain on made-up fields; the second runs it through
 the builders, the sympl monitor and restarts, on the dry column of
 tests/test_io_plan_numba.py (10-minute step).
 """
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 import numpy as np
 import pytest
+import sympl
 
-from climt._core.compile import ArraySpec
-from climt.io import (Derived, Every, GlobalMean, HostAnalysis, Mean, Monthly,
-                      PressureLevels, Snapshot, TimeMax, TimeMean, ZonalMean)
+pd = pytest.importorskip("pandas")
+pytest.importorskip("pyarrow")
+pytest.importorskip("zarr")
+
+from climt._core.compile import ArraySpec  # noqa: E402
+from climt.io import (  # noqa: E402
+    Derived, Every, GlobalMean, HostAnalysis, Mean, Monthly, OutputPlan, PressureLevels,
+    Snapshot, TimeMax, TimeMean, ZonalMean, open_run)
+from tests.test_io_plan_numba import dry_column, dry_model, sympl_loop  # noqa: E402
 
 DIMS = ("mid_levels", "lat", "lon")
 SHAPE = (6, 3, 4)
@@ -246,3 +253,213 @@ def test_a_filter_that_does_not_fit_names_analysis_and_field():
                  filters=[ZonalMean(), GlobalMean()], name="bad")
     with pytest.raises(ValueError, match="bad.*surface_temperature.*lon"):
         a.output_specs(SPECS)
+
+
+# -- through the builders ------------------------------------------------------------
+START = datetime(2000, 1, 1)
+DT = timedelta(minutes=10)
+
+
+@pytest.fixture(autouse=True)
+def restore_backend():
+    previous = sympl.get_backend()
+    sympl.set_backend(sympl.DataArrayBackend())
+    try:
+        yield
+    finally:
+        sympl.set_backend(previous)
+
+
+class Records(HostAnalysis):
+    """Emits the times and level means of the samples it was given."""
+
+    def init(self, specs):
+        self.specs = specs
+        return []
+
+    def update(self, carry, fields, time):
+        return carry + [(time, np.array(fields["air_temperature"]))]
+
+    def emit(self, carry, time):
+        return pd.DataFrame({"at": [t for t, _ in carry],
+                             "t": [a.ravel().tolist() for _, a in carry]}), []
+
+
+def _records(plan, name):
+    """``(times, values)`` of every sample a ``Records`` emitted."""
+    frames = [df for _, _, df in plan.results[name]]
+    df = pd.concat(frames, ignore_index=True)
+    return [t.to_pydatetime() for t in df["at"]], np.array(df["t"].tolist())
+
+
+def _every_step(**kwargs):
+    return Snapshot(["air_temperature"], emit=Every(minutes=10), name="steps", **kwargs)
+
+
+def _steps(plan):
+    """``(steps, values)`` of the per-step snapshot."""
+    return np.stack([a["air_temperature"].ravel() for _, _, a in plan.results["steps"]])
+
+
+def test_host_analysis_gets_the_window_means():
+    """The request: a tracker fed the 3-hourly mean at one pressure."""
+    model = dry_model()
+    levels = PressureLevels([50000])
+    host = Records(["air_temperature"], emit=Every(hours=12),
+                   filters=[levels, Mean(Every(hours=3))])
+    plan = OutputPlan(None, [host, _every_step(levels=PressureLevels([50000]))],
+                      max_stretch=timedelta(hours=2))     # cuts inside every window
+    model.run(144, outputs=plan)
+    plan.close()
+    times, got = _records(plan, "records_12h_plev500_mean3h")
+    assert times == [START + timedelta(hours=h) for h in range(3, 25, 3)]
+    assert host.specs["air_temperature"].dims == ("plev", "lat", "lon")
+    steps = _steps(plan)
+    expected = steps.reshape(8, 18, -1).mean(1)
+    np.testing.assert_allclose(got, expected, rtol=1e-13)
+    assert not np.allclose(got, steps[17::18], rtol=1e-7)   # not the sampled values
+
+
+def test_time_max_of_window_means_and_chained_windows(tmp_path):
+    model = dry_model()
+    plan = OutputPlan(tmp_path, [
+        TimeMax(["air_temperature"], emit=Every(hours=12), filters=[Mean(Every(hours=3))],
+                name="max_of_means"),
+        TimeMean(["air_temperature"], emit=Every(hours=12),
+                 filters=[Mean(Every(hours=1)), Mean(Every(hours=6))], name="nested"),
+        TimeMean(["air_temperature"], emit=Every(hours=12), name="plain"),
+        _every_step()])
+    model.run(144, outputs=plan)
+    plan.close()
+    out = open_run(tmp_path)
+    steps = out["steps"]["air_temperature"].values.reshape(2, 4, 18, -1)
+    got = out["max_of_means"]
+    np.testing.assert_allclose(got["air_temperature"].values.reshape(2, -1),
+                               steps.mean(2).max(1), rtol=1e-13)
+    np.testing.assert_array_equal(got["n_samples"].values, [4, 4])
+    assert got["air_temperature"].attrs["cell_methods"] == (
+        "time: mean (comment: over 3h) time: maximum")
+    np.testing.assert_allclose(out["nested"]["air_temperature"].values,
+                               out["plain"]["air_temperature"].values, rtol=1e-13)
+    np.testing.assert_array_equal(out["nested"]["n_samples"].values, [2, 2])
+
+
+def test_sample_feeds_the_first_window():
+    model = dry_model()
+    plan = OutputPlan(None, [
+        Records(["air_temperature"], emit=Every(hours=6), sample=Every(minutes=30),
+                filters=[Mean(Every(hours=3))], name="rec"),
+        _every_step()])
+    model.run(36, outputs=plan)
+    plan.close()
+    _, got = _records(plan, "rec")
+    np.testing.assert_allclose(got, _steps(plan)[2::3].reshape(2, 6, -1).mean(1), rtol=1e-13)
+
+
+def test_run_that_starts_inside_a_window():
+    """From 01:00, 3-hour windows: the first has the 2 hours to 03:00."""
+    model = dry_model(START + timedelta(hours=1))
+    plan = OutputPlan(None, [
+        Records(["air_temperature"], emit=Every(hours=6), filters=[Mean(Every(hours=3))],
+                name="rec"),
+        _every_step()])
+    model.run(30, outputs=plan)
+    plan.close()
+    times, got = _records(plan, "rec")
+    assert times == [START + timedelta(hours=3), START + timedelta(hours=6)]
+    steps = _steps(plan)
+    np.testing.assert_allclose(got, [steps[:12].mean(0), steps[12:].mean(0)], rtol=1e-13)
+
+
+def test_two_runs_with_one_plan_equal_one_run():
+    results = []
+    for pieces in ((36,), (5, 20, 11)):
+        model = dry_model()
+        plan = OutputPlan(None, [
+            Records(["air_temperature"], emit=Every(hours=6), filters=[Mean(Every(hours=3))],
+                    name="rec"),
+            TimeMax(["air_temperature"], emit=Every(hours=6),
+                    filters=[Mean(Every(hours=3))], name="max")])
+        for n in pieces:
+            model.run(n, outputs=plan)
+        plan.close()
+        results.append((_records(plan, "rec")[1], plan.results["max"][0][2]["air_temperature"]))
+    for a, b in zip(*results):
+        np.testing.assert_array_equal(a, b)
+
+
+@pytest.mark.parametrize("filters", [
+    [Mean(Every(hours=3))], [Mean(Every(minutes=30)), Mean(Every(hours=3))]])
+def test_emit_partial_counts_the_open_windows(filters):
+    """Stopped at 04:00: the open window (03:00 to 04:00) reaches the output."""
+    model = dry_model()
+    plan = OutputPlan(None, [
+        Records(["air_temperature"], emit=Every(hours=6), filters=filters, name="rec"),
+        TimeMean(["air_temperature"], emit=Every(hours=6), filters=filters, name="mean"),
+        _every_step()])
+    model.run(24, outputs=plan)
+    plan.close(emit_partial=True)
+    times, got = _records(plan, "rec")
+    assert times == [START + timedelta(hours=3), START + timedelta(hours=4)]
+    steps = _steps(plan)
+    windows = [steps[:18].mean(0), steps[18:].mean(0)]
+    np.testing.assert_allclose(got, windows, rtol=1e-13)
+    (_, bounds, mean), = plan.results["mean"]
+    assert bounds == (START, START + timedelta(hours=4))
+    assert int(mean["n_samples"]) == 2
+    np.testing.assert_allclose(mean["air_temperature"].ravel(), np.mean(windows, 0), rtol=1e-13)
+
+
+def test_missing_field_of_a_filter_names_the_analysis():
+    model = dry_model()
+    plan = OutputPlan(None, [TimeMean(["air_temperature"], emit=Every(hours=1),
+                                      filters=[Needs()], name="needy")])
+    with pytest.raises(KeyError, match="needy: sea_ice_thickness is not in the model"):
+        model.run(6, outputs=plan)
+
+
+class Needs(ZonalMean):
+    requires = ("sea_ice_thickness",)
+
+
+def _loop_plan():
+    return OutputPlan(None, [
+        Records(["air_temperature"], emit=Every(hours=6),
+                filters=[PressureLevels([50000]), Mean(Every(hours=3))], name="rec"),
+        TimeMax(["air_temperature"], emit=Every(hours=6), filters=[Mean(Every(hours=1))],
+                name="max")])
+
+
+def test_monitor_matches_the_built_model():
+    built, looped = _loop_plan(), _loop_plan()
+    dry_model().run(80, outputs=built)
+    state, kwargs = dry_column()
+    sympl_loop(state, kwargs, 80, looped.monitor(DT))
+    for plan in (built, looped):
+        plan.close(emit_partial=True)
+    (ta, a), (tb, b) = _records(built, "rec"), _records(looped, "rec")
+    assert ta == tb and len(ta) == 5
+    np.testing.assert_allclose(a, b, rtol=1e-12)
+    for (t, bnd, x), (u, bnd2, y) in zip(built.results["max"], looped.results["max"]):
+        assert (t, bnd) == (u, bnd2)
+        np.testing.assert_allclose(x["air_temperature"], y["air_temperature"], rtol=1e-12)
+
+
+def test_monitor_store_that_raises_leaves_the_windows_alone():
+    """The windows must not run ahead of the plan's step count."""
+    plan = _loop_plan()
+    monitor = plan.monitor(DT)
+    state, kwargs = dry_column()
+    sympl_loop(state, kwargs, 7, monitor)
+    before = {k: {n: np.array(v) for n, v in c.items()} for k, c in plan.carries.items()}
+
+    def fails(*args, **kwargs):
+        raise RuntimeError("host")
+
+    plan.host_step = fails
+    state["time"] = START + 8 * DT
+    with pytest.raises(RuntimeError, match="host"):
+        monitor.store(state)
+    for k, c in before.items():
+        for n, v in c.items():
+            np.testing.assert_array_equal(plan.carries[k][n], v, err_msg=f"{k}/{n}")
