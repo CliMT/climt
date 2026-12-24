@@ -102,7 +102,8 @@ def component(case, path, amounts, co2_factor=1.0):
     state["mole_fraction_of_carbon_dioxide_in_air"].values[:, 0, 0] = c["co2_vmr"] * co2_factor
     state["surface_longwave_emissivity"].values[:] = 1.0
     cb = L.column(case)
-    for g, name in MINOR_GAS_STATE_NAME.items():
+    for g in KG.GASES:
+        name = MINOR_GAS_STATE_NAME[g]
         if name in state:
             state[name].values[:, 0, 0] = KG.vmr(cb, g)[::-1] * amounts.get(g, 0)
     _, d = comp(state)
