@@ -118,6 +118,7 @@ ones are:
 Each takes `reduce=GlobalMean()` (area-weighted with cos latitude) or
 `reduce=ZonalMean()` (mean along longitude). The reduction comes before the
 time mean, so a zonal-mean carry is latitude × level, not the full grid.
+[Filters](#filters) chain any number of such steps.
 
 A NaN propagates: one NaN column makes the global mean NaN, and one NaN
 sample makes the period's mean, minimum or maximum NaN, so a run that blows up
@@ -194,8 +195,8 @@ TimeVariance(["surface_temperature"], emit=Every(days=1), reduce=GlobalMean())
 xp)` returns the new carry. `emit(carry, fields, xp)` returns the outputs and
 the reset carry. `output_specs(specs)` gives the units, dimensions and shape of
 each output. The base class's `self._specs(specs)` and `self._values(fields,
-xp)` give the specs and values of the analysis's fields after `levels` and
-`reduce`, so a subclass that uses them takes those keywords for free. Set the
+xp)` give the specs and values of the analysis's fields after the filters, so a
+subclass that uses them takes `filters`, `levels` and `reduce` for free. Set the
 class attribute `kind`, or pass `name=`; otherwise the default name starts with
 `analysis`. Do not branch in Python on array values: the JAX path traces them.
 
@@ -209,9 +210,9 @@ model at the next cut. `emit` returns a dict of arrays (written to zarr), a
 the end of this page.
 
 Each array in a dict needs dimensions and units. An array named as one of the
-analysis's inputs, with that input's shape (after `levels`), takes the input's.
+analysis's inputs, with that input's shape (after the filters), takes the input's.
 Any other array needs an `ArraySpec` from `output_specs(specs)`, where `specs`
-are the input specs after `levels`; without one, the cut raises `ValueError`:
+are the input specs after the filters; without one, the cut raises `ValueError`:
 
 ```python
 import numpy as np
@@ -256,6 +257,46 @@ reduction and in time, and a time mean, minimum or maximum stores, for each
 field, `n_valid_<field>` (`n_valid_air_temperature`): the number of valid
 samples at each point of the period, with that field's dimensions. Output on
 pressure levels has a `plev` coordinate in Pa.
+
+## Filters
+
+`filters=[...]` is a list of steps between the model and an analysis, run in the
+order written. An entry is `PressureLevels`, `ZonalMean`, `GlobalMean`, or
+`Mean(Every(...))`, a time mean that feeds whatever follows it. Any analysis
+takes the list, so each part of "track wave packets in the 3-hourly mean wind at
+300 hPa" can change on its own:
+
+```python
+from climt.io import Mean, TimeMax
+
+WaveFeatureTracks(config, 10.0, emit=Monthly(),
+                  filters=[PressureLevels([30000]), Mean(Every(hours=3))])
+TimeMax(["air_temperature"], emit=Monthly(),        # monthly maximum of daily means
+        filters=[Mean(Every(days=1))])
+```
+
+- **Order matters.** `[PressureLevels, Mean]` averages on the pressure surface.
+  `[Mean, PressureLevels]` averages on model levels, then interpolates with the
+  mean pressure of the same window.
+- **Windows** close at multiples of their length from 00:00, as emits do. A host
+  analysis gets the window's end as `time`. A run that starts inside a window
+  closes a shorter first one. `n_samples` counts windows, each with the same weight.
+- **`sample=`** is how often the model is read. `sample=Every(hours=1)` with
+  `Mean(Every(hours=3))` averages 3 values, not one per step.
+- **Schedules nest.** The sample period divides the window, each window divides
+  the next, and the last divides the emit period (a day, for `Monthly`).
+  Anything else raises `ValueError`.
+- **Restarts.** An open window is part of the checkpoint.
+
+The mean is kept where the model runs, so a tracker on 3-hourly means receives
+8 slices a day, whatever the time step. A `Snapshot` takes no `Mean`: to store
+3-hourly means, use `TimeMean(..., emit=Every(hours=3))`.
+
+`levels=L, reduce=R` means `filters=[L, R]`, but the two spellings give the group
+different default names and signatures, so keep the one a run was started with
+when you resume it. An entry of your own needs the methods `spec` and `apply`
+described in `climt/io/fields.py`; it is given only the model fields it lists in
+`requires`.
 
 ## The store
 
@@ -387,8 +428,8 @@ jax.grad(loss)(model.params["CodronOcean"]["mixed_layer_depth"])
 waper identifies Rossby wave packets in
 the meridional wind, one time step at a time, and links crests and troughs
 between steps with a forward linker, `track_features`. waper is pure Python, so
-it runs as a host analysis. This one samples v at 300 hPa every 6 hours,
-identifies the features of each sample in `update`, and in `emit` links the
+it runs as a host analysis. This one takes the 3-hourly mean of v at 300 hPa,
+identifies the features of each mean in `update`, and in `emit` links the
 month's features into tracks and returns them as a table.
 
 ```python
@@ -397,16 +438,15 @@ from waper.interface.api import WaperConfig, _identify_rwps
 from waper.tracking.feature_tracks import (extract_features,
                                            feature_tracks_to_dataframe,
                                            track_features)
-from climt.io import (Every, HostAnalysis, Monthly, OutputPlan, PressureLevels,
-                      open_run)
+from climt.io import (Every, HostAnalysis, Mean, Monthly, OutputPlan,
+                      PressureLevels, open_run)
 
 
 class WaveFeatureTracks(HostAnalysis):
-    """Crest and trough tracks of v at 300 hPa; one table a month."""
+    """Crest and trough tracks of v on one pressure level; one table a month."""
 
     def __init__(self, config, amplitude_threshold, **kwargs):
-        super().__init__(["northward_wind", "latitude", "longitude"],
-                         levels=PressureLevels([30000]), **kwargs)
+        super().__init__(["northward_wind", "latitude", "longitude"], **kwargs)
         self.config = config
         self.amplitude_threshold = amplitude_threshold
 
@@ -439,11 +479,12 @@ config = WaperConfig(debug=False, scalar_name="v", latitude_label="latitude",
                      max_edge_weight=1)
 plan = OutputPlan("runs/aqua01", [
     WaveFeatureTracks(config, amplitude_threshold=10.0,
-                      sample=Every(hours=6), emit=Monthly()),
+                      emit=Monthly(),
+                      filters=[PressureLevels([30000]), Mean(Every(hours=3))]),
 ])
 model.run(n_steps, outputs=plan)
 plan.close()
-open_run("runs/aqua01")["wave_feature_tracks_monthly_plev300"]   # a DataFrame
+open_run("runs/aqua01")["wave_feature_tracks_monthly_plev300_mean3h"]   # a DataFrame
 ```
 
 Only the 300 hPa slice of v and the two coordinate fields cross to the worker.

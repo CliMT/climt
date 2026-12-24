@@ -4,10 +4,11 @@
 A stretch (the steps between two cuts) is one ``lax.scan``.  Each step calls the
 model's ``_step``, then ``plan.filter_step`` (the windows of every ``Mean``) and
 ``plan.device_step`` (each device analysis gated by ``lax.cond`` on its sample
-schedule), then writes the filtered fields each host analysis samples into a buffer preallocated for the stretch.  The stretch's
-emits are computed at the end, inside the same jitted function, so the only
-arrays a ``run`` copies to the host are the emitted ones and the host buffers;
-the state and the carries stay on the device.
+schedule), then writes the filtered fields each host analysis samples into a
+buffer preallocated for the stretch.  The stretch's emits are computed at the
+end, inside the same jitted function, so the only arrays a ``run`` copies to the
+host are the emitted ones and the host buffers; the state and the carries stay
+on the device.
 
 Imported only by the builders' plan branches, so ``import climt`` stays free of
 ``climt.io`` and of JAX.

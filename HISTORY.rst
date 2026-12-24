@@ -5,6 +5,14 @@ History
 Unreleased
 ----------
 
+* **Added** — ``filters=[...]`` on every ``climt.io`` analysis: steps between the model and the
+  analysis, run in the order written. ``Mean(Every(hours=3))`` is a time mean that feeds what
+  follows it, so a tracker can run on 3-hourly mean wind at 300 hPa
+  (``filters=[PressureLevels([30000]), Mean(Every(hours=3))]``) and ``TimeMax`` can take the
+  monthly maximum of daily means. Host analyses can now take ``ZonalMean`` and ``GlobalMean``
+  too. ``levels=`` and ``reduce=`` give the same output, names and signatures as before, and runs
+  started with them resume. **Changed** — a transform of your own is given only the model
+  fields it names in ``requires``, no longer all of them.
 * **Fixed** — ``liquid_water_path`` and ``ice_water_path`` in the ``daily_means.nc`` of
   ``examples/simcloud_test/amip_runs.py`` are grid means. They were sums of the in-cloud paths
   (condensate / cover): in a 5-day Sundqvist run up to 6.0 kg m^-2 where the column held at most

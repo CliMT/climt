@@ -10,6 +10,8 @@ import numpy as np
 import pytest
 import sympl
 
+import climt
+
 pd = pytest.importorskip("pandas")
 pytest.importorskip("pyarrow")
 pytest.importorskip("zarr")
@@ -180,7 +182,21 @@ def test_a_window_starts_clean(xp):
     assert np.isnan(first["northward_wind"]).all()
     np.testing.assert_allclose(second["northward_wind"],
                                np.mean([s["northward_wind"] for s in states[3:]], 0),
-                               rtol=1e-13)
+                               rtol=1e-13, atol=1e-13)
+
+
+@pytest.mark.parametrize("xp", XPS)
+def test_a_constant_field_keeps_its_value(xp):
+    """A tracker's coordinates must be the same bits after every window, short
+    or full: xarray treats 87.159 and 87.159 + 1e-14 as two latitudes."""
+    xp = _resolve(xp)
+    lat = np.random.default_rng(3).uniform(-90, 90, SHAPE[1:])
+    states = [{**s, "latitude": lat} for s in _samples(18)]
+    a = Tracker(["northward_wind", "latitude"], emit=Every(days=1),
+                filters=[PressureLevels([50000]), Mean(Every(hours=3))])
+    for per_window in (18, 7):
+        for out in _windows(a, states, per_window, xp):
+            np.testing.assert_array_equal(out["latitude"], lat)
 
 
 # -- declaration ------------------------------------------------------------------
@@ -562,3 +578,47 @@ def test_gradient_through_a_window_mean():
     a, b = (np.asarray(jax.grad(loss)(t0, n)) for n in ("plain", "windows"))
     assert np.abs(a).max() > 1.0 and np.isfinite(a).all()
     np.testing.assert_allclose(b, a, rtol=1e-10, atol=1e-9)
+
+
+class WindTracker(HostAnalysis):
+    def init(self, specs):
+        return []
+
+    def update(self, carry, fields, time):
+        return carry + [(time, fields)]
+
+    def emit(self, carry, time):
+        self.seen = carry
+        return None, []
+
+
+@pytest.mark.jax
+def test_gcm_tracker_gets_three_hourly_mean_wind_at_300_hpa():
+    pytest.importorskip("jax")
+    pytest.importorskip("gfs_dynamical_core.jax.pure_step",
+                        reason="build_gcm(backend='jax') needs gfs_dynamical_core's pure step")
+    from tests.column_demo_cases import demo_components
+    from tests.jax_cases import planet
+    from tests.test_build_gcm_jax import _gcm_state
+
+    with planet("earth"):
+        components = demo_components("earth", cork=False)
+        state = _gcm_state("earth", components, nx=79, ny=40, nz=25)
+        latitude = np.array(state["latitude"].values)
+        gcm = climt.build_gcm(state, timestep=timedelta(minutes=30),
+                              tendency_components=components["tendency_components"],
+                              backend="jax")
+        tracker = WindTracker(["northward_wind", "latitude"], emit=Every(hours=6),
+                              filters=[PressureLevels([30000]), Mean(Every(hours=3))])
+        plan = OutputPlan(None, [tracker, Snapshot(
+            ["northward_wind"], emit=Every(minutes=30), name="steps",
+            levels=PressureLevels([30000]))])
+        gcm.run(12, outputs=plan)
+        plan.close()
+    steps = np.stack([a["northward_wind"] for _, _, a in plan.results["steps"]])
+    assert steps.shape == (12, 1, 40, 79) and np.ptp(steps) > 1e-3
+    assert len(tracker.seen) == 2
+    for w, (_, fields) in enumerate(tracker.seen):
+        np.testing.assert_allclose(fields["northward_wind"], steps[6 * w:6 * w + 6].mean(0),
+                                   rtol=1e-12, atol=1e-13)
+        np.testing.assert_array_equal(fields["latitude"], latitude)

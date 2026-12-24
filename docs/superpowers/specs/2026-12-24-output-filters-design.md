@@ -100,6 +100,9 @@ operations in the order applied, as CF asks:
 - A window keeps its sums after it closes and is cleared by the next sample. The
   closed mean is thus read from the carry by device and host analyses alike,
   with no second buffer.
+- A window sums departures from its first sample, so a constant field (a
+  coordinate a tracker reads) comes out with its exact value whatever the
+  number of samples.
 - Window carries sit in `plan.carries` under `<analysis>/<i>`, so checkpoints,
   the layout check and `run_function` cover them unchanged.
 - The builder protocol gains `filter_step(carries, fields, step_index, xp)`,

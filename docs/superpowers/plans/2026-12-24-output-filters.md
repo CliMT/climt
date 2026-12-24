@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- `levels=`/`reduce=` keep results, names, signatures and `cell_methods` bit for bit; every existing `tests/test_io_*.py` passes unedited.
+- `levels=`/`reduce=` keep results, names, signatures and `cell_methods` bit for bit; every existing `tests/test_io_*.py` passes unedited, but for the list of public names.
 - Device code is written once against `xp` and never branches on array values.
 - `import climt` does not import `climt.io`.
 - One averaging implementation: `TimeMean` and `Mean` call the same kernels.
@@ -38,9 +38,9 @@
 - `BoundChain`: `.specs` (output specs), `.source(raw, fields)`, `.run(values, start, stop, xp)`, `.window_init(i, xp)`, `.window_add(i, carry, values, closes, xp)`, `.window_mean(i, carry, xp)`.
 - `Analysis.chain`, `Analysis.bind_filters(specs) -> BoundChain`, keyword `filters=` on every analysis.
 
-- [ ] Tests, for numpy and jnp where they compute: order (`[PressureLevels, Mean]` and `[Mean, PressureLevels]` against hand-computed means); `filters=[L, R]` equals `levels=L, reduce=R`; `[ZonalMean, PressureLevels]` uses zonal-mean pressure; part-valid window; the refusals; names, signatures, `cell_methods`; signatures without `filters=` equal the literal tuples of before.
-- [ ] Run, see them fail; implement; run with all `tests/test_io_*.py` that use no model.
-- [ ] Commit.
+- [x] Tests, for numpy and jnp where they compute: order (`[PressureLevels, Mean]` and `[Mean, PressureLevels]` against hand-computed means); `filters=[L, R]` equals `levels=L, reduce=R`; `[ZonalMean, PressureLevels]` uses zonal-mean pressure; part-valid window; the refusals; names, signatures, `cell_methods`; signatures without `filters=` equal the literal tuples of before.
+- [x] Run, see them fail; implement; run with all `tests/test_io_*.py` that use no model.
+- [x] Commit.
 
 ### Task 2: the plan, the numba builder and the monitor
 
@@ -48,21 +48,21 @@
 
 **Produces:** `OutputPlan.filter_step(carries, fields, step_index, xp) -> carries`; `host_values(analysis, fields, xp, carries)`; `host_step(samples, fields, step_index, time, xp, carries)`; `gates` with one entry per window.
 
-- [ ] Tests on the dry column (10-minute step): a host analysis gets the 3-hour means and their end times; monthly-style maximum of means; two chained `Mean`s; `sample=`; start inside a window; `max_stretch` shorter than the window; `emit_partial`; monitor equals builder; monitor whose host filter raises.
-- [ ] Run, see them fail; implement; run all model-based io tests.
-- [ ] Commit.
+- [x] Tests on the dry column (10-minute step): a host analysis gets the 3-hour means and their end times; monthly-style maximum of means; two chained `Mean`s; `sample=`; start inside a window; `max_stretch` shorter than the window; `emit_partial`; monitor equals builder; monitor whose host filter raises.
+- [x] Run, see them fail; implement; run all model-based io tests.
+- [x] Commit.
 
 ### Task 3: JAX and restarts
 
 **Files:** modify `climt/io/_jax.py`; test `tests/test_io_filters.py`.
 
-- [ ] Tests: JAX equals numba for one plan with device and host filters; only window means cross to the host; resume inside a window equals uninterrupted (both backends); gradient through a `Mean` is finite and matches a finite difference.
-- [ ] Run, see them fail; implement; run the JAX io tests.
-- [ ] Commit.
+- [x] Tests: JAX equals numba for one plan with device and host filters; only window means cross to the host; resume inside a window equals uninterrupted (both backends); gradient through a `Mean` is finite and matches a finite difference.
+- [x] Run, see them fail; implement; run the JAX io tests.
+- [x] Commit.
 
 ### Task 4: docs and the full suite
 
 **Files:** modify `docs/user-guide/output.qmd`, `HISTORY.rst`.
 
-- [ ] Section "Filters" in place of "Pressure levels"; waper example on 3-hourly means; HISTORY entry.
-- [ ] Full suite, failures compared with `develop`; commit.
+- [x] Section "Filters" in place of "Pressure levels"; waper example on 3-hourly means; HISTORY entry.
+- [x] Full suite, failures compared with `develop`; commit.

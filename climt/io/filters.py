@@ -235,19 +235,32 @@ class BoundChain:
 
     def window_init(self, i, xp):
         """``closed`` is 1 from a window's last sample to the next one's first.
-        The sums stay until then, so the mean can be read after it closed."""
+        The sums stay until then, so the mean can be read after it closed.
+
+        The sums are of departures from the window's first sample (0 where that
+        is NaN), so a field that does not change, such as a coordinate a tracker
+        reads, keeps its exact value."""
         position = self.chain.windows[i]
+        specs = self._stages[position]
         return {"closed": xp.ones((), dtype=xp.int64),
-                **mean_init(self._stages[position], self.chain.skips_nan(position), xp)}
+                **{"first:" + n: xp.zeros(s.shape, dtype=xp.float64) for n, s in specs.items()},
+                **mean_init(specs, self.chain.skips_nan(position), xp)}
 
     def window_add(self, i, carry, values, closes, xp):
         """Add one sample; ``closes`` says it is the window's last."""
         fresh = carry["closed"] == 1
-        start = {k: xp.where(fresh, xp.zeros_like(v), v)
-                 for k, v in carry.items() if k != "closed"}
-        new = mean_add(start, values, self.chain.skips_nan(self.chain.windows[i]), xp)
-        return {"closed": xp.asarray(closes, dtype=xp.int64), **new}
+        new = {"closed": xp.asarray(closes, dtype=xp.int64)}
+        departures = {}
+        for n, v in values.items():
+            v = xp.asarray(v, dtype=xp.float64)
+            first = xp.where(fresh, xp.where(xp.isnan(v), 0.0, v), carry["first:" + n])
+            new["first:" + n], departures[n] = first, v - first
+        sums = {k: xp.where(fresh, xp.zeros_like(v), v) for k, v in carry.items()
+                if k != "closed" and not k.startswith("first:")}
+        skip_nan = self.chain.skips_nan(self.chain.windows[i])
+        return {**new, **mean_add(sums, departures, skip_nan, xp)}
 
     def window_mean(self, i, carry, xp):
         position = self.chain.windows[i]
-        return mean_value(carry, self._stages[position], self.chain.skips_nan(position), xp)
+        mean = mean_value(carry, self._stages[position], self.chain.skips_nan(position), xp)
+        return {n: carry["first:" + n] + v for n, v in mean.items()}
