@@ -141,7 +141,7 @@ def test_bounds():
         assert np.all(out[TAU_SW] >= 0) and np.all(out[TAU_LW] >= 0)
         assert np.all((out[SSA] >= 0) & (out[SSA] <= 1))
         assert np.all((out[G] >= 0) & (out[G] < 1))
-    assert out[TAU_SW].shape == (n, 1, 3)
+    assert out[TAU_SW].shape == (n, 1, 7)
     assert out[TAU_LW].shape == (n, 1, 14)
 
 
@@ -356,7 +356,7 @@ def test_builder_reproduces_ga9_fits(phase, region):
     reason="set SOCRATES_SRC to a SOCRATES 2511 source tree")
 @pytest.mark.parametrize("stem, options", [
     ("earth_default_cloud_optics", {}),
-    ("earth_sw_cloud_optics", {"shortwave_table": "earth_sw", "spectrum": "sun_lean"})])
+    ("earth_high_res_cloud_optics", {"longwave_table": "earth_high_res_lw"})])
 def test_shipped_table_is_the_builder_output(stem, options):
     build = builder()
     variables, _ = build.build_table(SOCRATES, **options)
@@ -381,8 +381,7 @@ def test_ice_file_dimension_is_three_halves_volume_over_area():
 
 
 @pytest.mark.parametrize("stem", ["earth_default_cloud_optics",
-                                  "earth_high_res_cloud_optics",
-                                  "earth_sw_cloud_optics"])
+                                  "earth_high_res_cloud_optics"])
 def test_netcdf_tables_match_npz(stem):
     netcdf_file = pytest.importorskip("scipy.io").netcdf_file
     directory = REPO / "climt/_data/cork/cloud_optics"

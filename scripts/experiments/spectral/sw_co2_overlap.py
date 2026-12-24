@@ -205,7 +205,7 @@ def main():
         out = {h: col.overlap(b, h) for h in ("spectrum", "random", "aligned", "one sun")}
         print(f"{b[0]:6d}-{b[1]:<7d}" + "".join(f"  {h} {x - y:5.2f} ({x:5.2f}, {y:5.2f})" for h, (x, y) in out.items()))
 
-    table = T.Table(col.R, "earth_sw", "earth_sw_cloud_optics")
+    table = T.Table(col.R, "earth_sw", "earth_default_cloud_optics")
 
     def cork(co2=1.0):
         x = table.x["CO2"]

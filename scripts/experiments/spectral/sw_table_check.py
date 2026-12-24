@@ -118,13 +118,15 @@ class Table:
         s["flux_adjustment_for_earth_sun_distance"].values[...] = 1.0
         self.x = {g: np.asarray(S.layer_vmr(c, g), float)[::-1] for g in NAMES}
 
-    def flux(self, mu0, without=None, cloud=None, de=None, layers=None):
+    def flux(self, mu0, amounts=None, cloud=None, de=None, layers=None):
+        """Per-band (up, down); ``amounts``: {gas: factor on the column's amount}."""
+        amounts = amounts or {}
         s = self.s
         s["solar_zenith_angle"].values[:] = np.arccos(mu0)
         for g, name in NAMES.items():
-            s[f"mole_fraction_of_{name}_in_air"].values[:, 0, 0] = self.x[g] * (g != without)
+            s[f"mole_fraction_of_{name}_in_air"].values[:, 0, 0] = self.x[g] * amounts.get(g, 1.0)
         q = np.asarray(self.R.c["q"], float)[::-1]
-        s["specific_humidity"].values[:, 0, 0] = q * (without != "H2O")
+        s["specific_humidity"].values[:, 0, 0] = q * amounts.get("H2O", 1.0)
         names = ("mass_content_of_cloud_liquid_water_in_atmosphere_layer",
                  "mass_content_of_cloud_ice_in_atmosphere_layer")
         s["cloud_area_fraction_in_atmosphere_layer"].values[:] = 0.0
@@ -157,7 +159,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--case", default="earth_rce", choices=S.CASES + ("earth_tropics",))
     ap.add_argument("--table", default="earth_sw")
-    ap.add_argument("--clouds", default="earth_sw_cloud_optics")
+    ap.add_argument("--clouds", default="earth_default_cloud_optics")
     ap.add_argument("--sky", choices=("clear", "cloudy"), default="clear")
     a = ap.parse_args()
     R = S.Reference(a.case)
@@ -178,12 +180,14 @@ def main():
             print("      absorbed error per band", np.round(e[2], 2), " surface", np.round(e[1], 2))
             if mu0 != 0.5:
                 continue
+
+            def absorbed(y):
+                return ((y[1] - y[0])[:, -1] - (y[1] - y[0])[:, 0]).sum()
             for g in S.GASES:
-                r = lbl(mu0, {x: 1.0 for x in S.GASES if x != g})
-                t = T.flux(mu0, without=g)
-                net = [((y[1] - y[0])[:, -1] - (y[1] - y[0])[:, 0]).sum() for y in (ref, r, tab, t)]
-                print(f"      {g:4s} absorbs lbl {net[0] - net[1]:6.2f}  table {net[2] - net[3]:6.2f} W m^-2",
-                      flush=True)
+                x = [[absorbed(f(mu0, {**dict.fromkeys(S.GASES, 1.0), g: k})) - absorbed(one) for k in (0.0, 2.0)]
+                     for f, one in ((lbl, ref), (T.flux, tab))]
+                print(f"      {g:4s} absorbs lbl {-x[0][0]:6.2f}  table {-x[1][0]:6.2f}; doubled, adds lbl "
+                      f"{x[0][1]:5.2f}  table {x[1][1]:5.2f} W m^-2", flush=True)
         return
     mono, de = monochromatic(R.nu, S.L.REPO / "climt/_data/cork/cloud_optics" / f"{a.clouds}.npz"
                              if not str(a.clouds).endswith(".npz") else a.clouds)

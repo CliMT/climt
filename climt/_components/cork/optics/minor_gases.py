@@ -1,7 +1,7 @@
 """Minor gases of a CORK table, at runtime amounts.
 
-The longwave tables store O3, CH4 and N2O this way, the shortwave ones CO2,
-O3, O2 and CH4.
+The longwave tables store O3, CH4 and N2O this way, the shortwave ones O3, O2
+and CH4 (a table may also store CO2 so).
 
 A table may store, apart from its main k (with its H2O and CO2 VMR axes),
 the k-distribution of each minor gas on its own, without H2O or CO2 axes:
@@ -26,6 +26,13 @@ kfit_overlap.py``), on two Earth columns with the 14 x 3 layout, it gives the
 OLR within 0.8 W m^-2 and every gas's forcing within 0.3; adding each gas's
 own k at the same g (strong lines on strong lines) was 3-5 W m^-2 too
 transparent, the gas's mean over each main g-interval 12-14 too opaque.
+
+Rebinning averages the optical depth over each main g-interval, so with few
+g-points a gas with strong, narrow lines absorbs too much extra when its amount
+grows: in 3250-7700 cm^-1 with 6 g-points, doubling CO2 added 2.4 W m^-2 of
+absorbed sunlight instead of 1.2 (0.9 with 32;
+``scripts/experiments/spectral/sw_co2_band.py``). So the Earth tables give CO2 an
+axis of the main k.
 
 With every minor gas at zero the result is the main optical depth exactly, so
 a table with these gases gives the fluxes of one without.

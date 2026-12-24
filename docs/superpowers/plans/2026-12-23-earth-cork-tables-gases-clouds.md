@@ -105,7 +105,7 @@ Results, 23 Dec 2026 (branch merged with `origin/develop` first; the shortwave J
   - 1.5 of the 2.45 is in RRTMG's band 820–2600 cm⁻¹ and 0.7 in 6150–7700. In the first, RRTMG adds water's and CO₂'s optical depth at the same g-point, each ordered by its own strength, with one sunlight per g-point (`taumol29`). So water's strongest absorption (6.3 µm) gets the sunlight of CO₂'s (4.3 µm), and takes it when CO₂ is gone.
   - Test: the line-by-line k(g) of water and CO₂ with that overlap and that sunlight absorb 3.52 with CO₂ and 3.52 without in 820–2600 cm⁻¹; RRTMG 3.54 and 3.51; the true spectra 3.83 and 2.32. On the two moister columns the same surrogate also removes CO₂'s effect, but absorbs 0.7–0.8 less than RRTMG. The 6150–7700 part is only shown to vanish when the gases are aligned; RRTMG's own treatment there (a table in the ratio of the two gases) was not taken apart.
   - Line wings (Voigt cut at 25 cm⁻¹, or the Perrin–Hartmann factor) change the 4.75 by 0.4. O₃ absorbs 11–14 % more than in RRTMG, and CH₄ 1.3 to 2.2 times as much; neither was looked into.
-- **Open, found with it: `earth_sw` absorbs about twice too much when CO₂ is doubled.** Extra absorption by the air, W m⁻², zenith cosine 0.5:
+- **Mended 24 Dec (below); found with it: `earth_sw` absorbed about twice too much when CO₂ was doubled.** Extra absorption by the air, W m⁻², zenith cosine 0.5:
 
   | | line by line | SOCRATES GA9 | RRTMG | `earth_sw` |
   |---|---|---|---|---|
@@ -113,7 +113,27 @@ Results, 23 Dec 2026 (branch merged with `origin/develop` first; the shortwave J
   | MLS | 1.04 | 1.02 | 0.56 | 2.09 |
   | moist tropical | 0.97 | 0.97 | 0.51 | 2.06 |
 
-  All of the excess is in the band 3250–7700 cm⁻¹ (2.35 against 1.18 in the RCE column). A likely cause, not tested: random overlap in so wide a band lets CO₂'s 2.7 µm band absorb beside water's 2.7 µm band, which in truth covers it. The layout was chosen at present-day CO₂, where the total is right. Until this is mended, `earth_sw` should not be used for experiments that change CO₂.
+  All of the excess is in the band 3250–7700 cm⁻¹ (2.35 against 1.18 in the RCE column). The layout was chosen at present-day CO₂, where the total is right.
+
+  **Cause (`sw_co2_band.py`): resort-and-rebin on few g-points,** not random overlap in a wide band, as first guessed here. Extra absorption in that band on doubling CO₂ (RCE / MLS / tropical): line by line 1.18 / 0.89 / 0.84; random overlap with 32 g 0.90 / 0.71 / 0.66; with 6 g 2.37 / 2.03 / 2.02; water and CO₂ sorted together, 6 g, 0.86 / 0.73 / 0.66.
+
+  **Fix:** CO₂ is an axis of the main k (`co2_vmr_grid`, 6 nodes, 10–10000 ppm), as in `earth_lw`, with new g splits per band (`sw_co2_layouts.py`). `earth_low_res_sw` was rebuilt the same way with 3 g. The built tables against line by line, W m⁻² (three columns, three sun angles; absorption gained at zenith cosine 0.5 in the order RCE / MLS / tropical):
+
+  | | worst clear | worst cloudy | 2×CO₂ | worst heating below / above 100 hPa, clear, K/day |
+  |---|---|---|---|---|
+  | line by line | | | 1.40 / 1.06 / 0.99 | |
+  | `earth_sw` (7 × 6) | 1.1 | 4.9 | 1.26 / 0.97 / 0.98 | 0.46 / 0.89 |
+  | `earth_low_res_sw` (7 × 3) | 3.3 | 5.5 | 0.89 / 0.99 / 0.95 | 1.48 / 1.39 |
+
+  With 3 g, errors of up to 10 W m⁻² in single bands cancel (3250–7700 against 7700–12850). On the six AMIP snapshots (global means; top / surface / air; `cork_earth_sw_amip_states.py`):
+
+  | | clear | cloudy |
+  |---|---|---|
+  | RRTMG | 293.0 / 221.7 / 71.3 | 253.6 / 179.0 / 74.6 |
+  | `earth_sw` | 293.7 / 221.4 / 72.4 | 255.4 / 180.8 / 74.6 |
+  | `earth_low_res_sw` | 293.5 / 221.2 / 72.3 | 254.9 / 180.7 / 74.2 |
+
+  Joy, 24 Dec: `earth_sw` is to be the default unless the small table is comparable. In the global means it is, and it costs a sixth of the time in JAX and half in numba, so `earth_low_res_sw` is the default. Its zonal-mean heating differs from RRTMG's by up to 0.24 K/day (`earth_sw` 0.17).
 - [x] Band screen at the exact layer states (`sw_kfit_screen.py`), with H₂O as the main gas and CO₂, O₃, O₂ and CH₄ added by the runtime's random overlap. With every candidate band and 8 g the worst flux error is 1.2 W m⁻², so the overlap rule and band-mean Rayleigh hold. Weighting by wavenumber instead of sunlight heats the stratosphere up to 15 K/day too much when one band spans the UV.
 - [x] Layout search (`sw_kfit_layouts.py`). Worst error over the two columns and three sun angles; clear sky; the same columns choose and measure:
 

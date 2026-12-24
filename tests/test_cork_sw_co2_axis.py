@@ -5,12 +5,13 @@ import pytest
 from climt._components.cork.optics.correlated_k import load_k_table
 
 CO2 = "mole_fraction_of_carbon_dioxide_in_air"
+BASE = "trappist1e_hab1_sw_g2"          # a table with an H2O axis and no CO2 axis
 GRID = np.array([1e-5, 1e-4, 1e-3, 1e-2])
 
 
 def _table(path, slope):
-    """earth_low_res_sw with k repeated along a CO2 axis and scaled by (X / 1e-4)^slope."""
-    t = dict(load_k_table("earth_low_res_sw"))
+    """``BASE`` with k repeated along a CO2 axis and scaled by (X / 1e-4)^slope."""
+    t = dict(load_k_table(BASE))
     t["k_coefficients"] = np.asarray(t["k_coefficients"], float)[..., None] * (GRID / 1e-4) ** slope
     t["co2_vmr_grid"] = GRID
     np.savez(path, **t)
@@ -40,18 +41,18 @@ def test_asks_for_co2_only_with_the_axis(tmp_path):
     from climt import CorkShortwaveRadiation
     with_axis = CorkShortwaveRadiation(optics="correlated_k", table=_table(tmp_path / "t.npz", 0.0))
     assert with_axis.input_properties[CO2]["units"] == "mole/mole"
-    assert CO2 not in CorkShortwaveRadiation(
-        optics="correlated_k", table="earth_low_res_sw").input_properties
+    without = CorkShortwaveRadiation(optics="correlated_k", table=BASE)
+    assert CO2 not in without.input_properties
 
 
 def test_a_flat_axis_gives_the_fluxes_of_the_table_without(tmp_path):
-    for a, b in zip(_run(_table(tmp_path / "t.npz", 0.0), 3e-4), _run("earth_low_res_sw")):
+    for a, b in zip(_run(_table(tmp_path / "t.npz", 0.0), 3e-4), _run(BASE)):
         np.testing.assert_allclose(a, b, rtol=1e-12)
 
 
 def test_k_follows_the_co2_amount(tmp_path):
     """k as X^0.5 is linear in (ln X, ln k), so doubled CO2 is k times sqrt 2 exactly."""
-    t = dict(load_k_table("earth_low_res_sw"))
+    t = dict(load_k_table(BASE))
     t["k_coefficients"] = np.asarray(t["k_coefficients"], float) * np.sqrt(6.0)
     np.savez(tmp_path / "scaled.npz", **t)
     for a, b in zip(_run(_table(tmp_path / "t.npz", 0.5), 6e-4), _run(str(tmp_path / "scaled.npz"))):

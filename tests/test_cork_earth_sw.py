@@ -1,4 +1,4 @@
-"""The Earth shortwave table ``earth_sw`` and its cloud optics, through the components.
+"""The Earth shortwave tables and their cloud optics, through the components.
 
 Accuracy against line-by-line needs the SOCRATES data and is measured by
 ``scripts/experiments/spectral/sw_table_check.py``.
@@ -14,13 +14,14 @@ from climt._components.cork.optics.correlated_k import load_k_table
 
 GASES = {"CO2": 4e-4, "O3": 5e-7, "O2": 0.2095, "CH4": 1.8e-6}
 LIQUID = "mass_content_of_cloud_liquid_water_in_atmosphere_layer"
-CLOUDS = "earth_sw_cloud_optics"
+CLOUDS = "earth_default_cloud_optics"
+TABLES = {"earth_sw": 6, "earth_low_res_sw": 3}        # g-points per band
 
 
-def _state(clouds=CLOUDS, liquid=0.0):
+def _state(clouds=CLOUDS, liquid=0.0, table="earth_sw"):
     optics = climt.CorkCloudOptics(table=clouds)
     lw = climt.CorkLongwaveRadiation(optics="correlated_k", table="earth_lw")
-    sw = climt.CorkShortwaveRadiation(optics="correlated_k", table="earth_sw")
+    sw = climt.CorkShortwaveRadiation(optics="correlated_k", table=table)
     s = climt.get_default_state([optics, lw, sw], grid_state=climt.get_grid(nx=1, ny=1, nz=30))
     p = s["air_pressure"].values[:, 0, 0]
     s["air_temperature"].values[:, 0, 0] = np.maximum(288.0 * (p / 1e5) ** 0.19, 210.0)
@@ -42,9 +43,10 @@ def _absorbed(sw, s):
     return net[-1] - net[0]
 
 
-def test_sunlight_and_bands():
-    t = load_k_table("earth_sw")
-    assert t["k_coefficients"].shape[1:3] == (7, 6)
+@pytest.mark.parametrize("table", TABLES)
+def test_sunlight_and_bands(table):
+    t = load_k_table(table)
+    assert t["k_coefficients"].shape[1:3] == (7, TABLES[table])
     np.testing.assert_allclose(np.sum(t["solar_source_per_gpoint"] * t["gpoint_weights"]), 1361.0, rtol=1e-3)
     clouds = np.load(Path(climt.__file__).parent / f"_data/cork/cloud_optics/{CLOUDS}.npz")
     np.testing.assert_array_equal(clouds["shortwave_band_wavenumber_limits"], t["band_wavenumber_limits"])
@@ -52,11 +54,24 @@ def test_sunlight_and_bands():
 
 @pytest.mark.parametrize("gas, low, high", [
     ("CO2", 3.0, 10.0), ("O3", 15.0, 60.0), ("O2", 4.0, 10.0), ("CH4", 0.5, 4.0)])
-def test_each_gas_absorbs(gas, low, high):
-    sw, s = _state()
+@pytest.mark.parametrize("table", TABLES)
+def test_each_gas_absorbs(table, gas, low, high):
+    sw, s = _state(table=table)
     with_gas = _absorbed(sw, s)
     s[mg.MINOR_GAS_STATE_NAME[gas]].values[:] = 0.0
     assert low < with_gas - _absorbed(sw, s) < high
+
+
+@pytest.mark.parametrize("table", TABLES)
+def test_doubling_co2(table):
+    """Line-by-line, doubled CO2 adds 1.0-1.4 W m^-2 to the absorption of three columns (zenith
+    cosine 0.5; sw_table_check.py). earth_sw added 2.1-2.4 while CO2 was joined to water by
+    resort-and-rebin on its 6 g-points."""
+    sw, s = _state(table=table)
+    s["solar_zenith_angle"].values[:] = np.arccos(0.5)
+    now = _absorbed(sw, s)
+    s[mg.MINOR_GAS_STATE_NAME["CO2"]].values[:] *= 2.0
+    assert 0.8 < _absorbed(sw, s) - now < 1.6
 
 
 def test_liquid_cloud_uses_the_thick_average(tmp_path):
@@ -73,13 +88,14 @@ def test_liquid_cloud_uses_the_thick_average(tmp_path):
     assert 25.0 < thin - thick < 40.0
 
 
+@pytest.mark.parametrize("table", TABLES)
 @pytest.mark.parametrize("liquid", [0.0, 0.06])
-def test_jax_matches_numpy(liquid):
+def test_jax_matches_numpy(liquid, table):
     jax = pytest.importorskip("jax")
     jax.config.update("jax_enable_x64", True)
     import jax.numpy as jnp
     from climt._core.util import numpy_version_of
-    sw, s = _state(liquid=liquid)
+    sw, s = _state(liquid=liquid, table=table)
     ref = sw(s)[1]
     raw = numpy_version_of(s)
     _, out = sw.array_call({prop.get("alias", name): jnp.asarray(raw[name])
