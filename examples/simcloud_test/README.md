@@ -5,7 +5,7 @@ Scripts used to test SimCloud in full GCM runs with the GFS dynamical core
 
 | Script | What it does |
 |---|---|
-| `amip_runs.py` | AMIP-style runs: real land, observed SST (climt's `DataOcean`) or a coupled slab/Codron ocean (`--ocean`, from a `--start-from` file), with sea, land and land ice behind one `CoupledSurface`, RRTMG with SimCloud, Sundqvist or Grundner clouds (`--clouds`), the JAX AMIP's physics with CORK radiation (`--radiation cork`), or grey radiation (`--radiation grey`). Writes snapshots, daily and monthly means, and restartable checkpoints. |
+| `amip_runs.py` | AMIP-style runs: real land, observed SST (climt's `DataOcean`) or a coupled slab/Codron ocean (`--ocean`, from a `--start-from` file), with sea, land and land ice behind one `CoupledSurface`, RRTMG with SimCloud, Sundqvist or Grundner clouds (`--clouds`), the JAX AMIP's physics with CORK or SOCRATES radiation (`--radiation cork`, `socrates`), or grey radiation (`--radiation grey`). Writes snapshots, daily and monthly means, and restartable checkpoints. |
 | `diagnose_crash.py` | After a run of `amip_runs.py` has stopped with a `crash_dump.nc`, re-runs the steps before the crash from the run's `latest_state.nc` and prints, for one column, what each physics component and the dynamics did to temperature and humidity at every step. |
 | `rest_test.py` | Atmosphere at rest over real, smoothed or flat topography with the dynamical core only (after DCMIP 2012 test 2-0): measures how much spurious wind the dycore makes over mountains. |
 | `run_aquaplanet.py` | Aquaplanet with a slab ocean, RRTMG and SimCloud, daily-mean insolation. Writes to `aquaplanet_run_output/` next to the script. |
@@ -87,6 +87,12 @@ alone. Options the JAX driver lacks (`--clouds`, `--condensation bolton`, `--lin
 `--convection-min-layer`, `--save-radiation-states`) are refused. CORK reports no clear-sky
 fluxes, so `daily_means.nc` has no `toa_sw_up_clear` and `toa_lw_up_clear`. A CORK run can
 `--start-from` a state saved by an RRTMG run.
+
+`--radiation socrates` is the same physics with `SocratesShortwave` and `SocratesLongwave` (GA9
+spectral files, maximum-random cloud overlap) in place of CORK's two components and
+`CorkCloudOptics`, so a SOCRATES run differs from a CORK run in the radiation alone. It takes the
+same options, grid and topography as `--radiation cork`, writes the clear-sky fluxes, and can
+also `--start-from` an RRTMG state.
 
 ### Cloud schemes in `amip_runs.py` (`--clouds`)
 

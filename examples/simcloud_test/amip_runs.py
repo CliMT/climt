@@ -117,7 +117,9 @@ CRITICAL_HUMIDITY = ('linear_a_surf', 'linear_a_top', 'linear_power')
 FROZEN_CRITICAL_HUMIDITY = dict(SIMCLOUD_CRITICAL_HUMIDITY)
 
 # --radiation cork is the JAX AMIP (examples/amip/run.py) with the Fortran dynamics: its physics,
-# and by default its grid (nx, ny) and its topography filter.
+# and by default its grid (nx, ny) and its topography filter. --radiation socrates is the same
+# with SOCRATES radiation in place of CORK's (examples/amip/physics.py).
+JAX_PHYSICS = cork_physics.RADIATIONS
 CORK_GRID = (95, 48)
 
 # daily_means.nc, ocean runs only (those present in the state), with surface_net_downward_heat_flux
@@ -324,7 +326,7 @@ def daily_fields(state, surface_geopotential, extra_fields=()):
     """2D fields for daily_means.nc: {name: (array, units)}.
 
     Flux index 0 is the surface, -1 the top of the atmosphere. Clear-sky fluxes
-    and cloud fields are only written when the run has them (RRTMG; CORK has clouds only).
+    and cloud fields are only written when the run has them (RRTMG and SOCRATES; CORK has clouds only).
     `extra_fields` are surface fields copied from the state when present
     (OCEAN_DAILY_FIELDS in ocean runs); ocean runs also get the net surface heat
     flux. The turbulent fluxes in the state are the ones the surfaces were stepped
@@ -361,7 +363,7 @@ def daily_fields(state, surface_geopotential, extra_fields=()):
         'land_ice_ground_heat_flux': (get('land_ice_ground_heat_flux', 'W m^-2'), 'W m-2'),
     }
 
-    if 'upwelling_shortwave_flux_in_air_assuming_clear_sky' in state:      # RRTMG; CORK has none
+    if 'upwelling_shortwave_flux_in_air_assuming_clear_sky' in state:      # RRTMG, SOCRATES; CORK has none
         fields['toa_sw_up_clear'] = (get('upwelling_shortwave_flux_in_air_assuming_clear_sky', 'W m^-2')[-1], 'W m-2')
         fields['toa_lw_up_clear'] = (get('upwelling_longwave_flux_in_air_assuming_clear_sky', 'W m^-2')[-1], 'W m-2')
 
@@ -775,24 +777,24 @@ def rrtmg_components():
 
 
 def set_run_constants(radiation, reference_pressure=REFERENCE_SURFACE_PRESSURE):
-    """The solar constant and the atmosphere's mass (Pa); with CORK also climt's Earth profile,
-    as in the JAX AMIP (its rotation rate has more digits than sympl's). Before any component."""
-    if radiation == 'cork':
+    """The solar constant and the atmosphere's mass (Pa); with CORK or SOCRATES also climt's Earth
+    profile, as in the JAX AMIP (its rotation rate has more digits than sympl's). Before any component."""
+    if radiation in JAX_PHYSICS:
         cork_physics.set_constants(reference_pressure)
         return
     set_constant('stellar_irradiance', value=SOLAR_CONSTANT, units='W m^-2')
     set_constant('reference_air_pressure', value=reference_pressure, units='Pa')
 
 
-def check_cork_options(clouds, condensation, convection_min_layer, saver=None):
-    """CORK runs have the JAX AMIP's physics, so refuse what that driver has no option for."""
+def check_cork_options(clouds, condensation, convection_min_layer, saver=None, radiation='cork'):
+    """CORK and SOCRATES runs have the JAX AMIP's physics, so refuse what that driver has no option for."""
     refused = {'clouds': clouds != 'simcloud', 'condensation': condensation not in (None, 'huang'),
                'convection_min_layer': convection_min_layer != CONVECTION_MIN_LAYER,
                'critical humidity': SIMCLOUD_CRITICAL_HUMIDITY != FROZEN_CRITICAL_HUMIDITY,
                'save_radiation_states': saver is not None}
     names = [name for name, bad in refused.items() if bad]
     if names:
-        raise ValueError("radiation 'cork' has the physics of the JAX AMIP (examples/amip/physics.py), "
+        raise ValueError(f"radiation {radiation!r} has the physics of the JAX AMIP (examples/amip/physics.py), "
                          f"which these settings would change: {', '.join(names)}")
 
 
@@ -847,7 +849,7 @@ def condensation_component(clouds, condensation):
 
 def build_components(nx, ny, radiation, condensation, convection_min_layer, damped_levels, damping_days,
                      clouds='simcloud', saver=None):
-    """The GFS dycore with the physics for `radiation` ('rrtmg', 'cork' or 'grey') and
+    """The GFS dycore with the physics for `radiation` ('rrtmg', 'cork', 'socrates' or 'grey') and
     `clouds`, and what is applied outside it: the land mask (once), the diagnostics
     (in order, before every step) and the steppers (in order, after the dycore's step).
     The surface is not here: build_surface makes it, and it is stepped after the dycore.
@@ -869,6 +871,7 @@ def build_components(nx, ny, radiation, condensation, convection_min_layer, damp
     radiation='cork': the physics of the JAX AMIP, from the same function. Its clouds are
         diagnosed before the step, from the state the radiation sees; RRTMG and grey runs
         diagnose them inside it, so their radiation sees the clouds of the step before.
+    radiation='socrates': the same, with SOCRATES radiation in place of CORK's.
     """
     if clouds not in CLOUD_SCHEMES:
         raise ValueError(f"clouds must be one of {CLOUD_SCHEMES}, got {clouds!r}")
@@ -879,9 +882,9 @@ def build_components(nx, ny, radiation, condensation, convection_min_layer, damp
                           # and the balanced surface pressure see the same field the dycore does), so
                           # the dycore's own Hoskins filter is off
                           topography_filter_factor=None)
-    if radiation == 'cork':
-        check_cork_options(clouds, condensation, convection_min_layer, saver)
-        diagnostics, tendencies = cork_physics.make_physics(nx, ny, SIMCLOUD_QCL_VAL)
+    if radiation in JAX_PHYSICS:
+        check_cork_options(clouds, condensation, convection_min_layer, saver, radiation)
+        diagnostics, tendencies = cork_physics.make_physics(nx, ny, SIMCLOUD_QCL_VAL, radiation)
         return (GFSDynamicalCore(tendencies, **dycore_options),
                 {'land_mask': LandMask(), 'diagnostics': diagnostics, 'steppers': []})
     boundary = {'land_mask': LandMask(), 'diagnostics': [Instellation()], 'steppers': []}
@@ -975,7 +978,8 @@ def build_surface(ocean, radiation='rrtmg'):
     atmosphere gets.
     The land ice sets the albedos the radiation reads; grey runs have none.
     """
-    albedo_names = {'rrtmg': RRTMG_ALBEDOS, 'cork': cork_physics.CORK_ALBEDOS, 'grey': ()}[radiation]
+    albedo_names = {'rrtmg': RRTMG_ALBEDOS, 'cork': cork_physics.CORK_ALBEDOS,
+                    'socrates': cork_physics.SOCRATES_ALBEDOS, 'grey': ()}[radiation]
     return CoupledSurface([
         ocean,
         Surface(BucketHydrology(soil_moisture_max=SOIL_MOISTURE_MAX,
@@ -1016,17 +1020,17 @@ def add_roughness_length(state):
     return True
 
 
-def fit_state_to_cork(state, dycore, boundary, nx, ny):
-    """Make a loaded state fit CORK, in place; what a CORK run saved is unchanged but for its
-    band fields, which are inputs that never change or are recomputed every step.
+def fit_state_to_cork(state, dycore, boundary, nx, ny, radiation='cork'):
+    """Make a loaded state fit CORK (or SOCRATES), in place; what such a run saved is unchanged
+    but for its band fields, which are inputs that never change or are recomputed every step.
 
     RRTMG's fields per spectral band have other bands, and its clear-sky fluxes, which CORK
-    does not report, would stay in the state unchanged. Inputs that are then missing get
-    climt's defaults; the surface albedo, that of the surface types."""
+    does not report, would stay in the state unchanged (SOCRATES recomputes them). Inputs that
+    are then missing get climt's defaults; the surface albedos, those of the surface types."""
     for name in [name for name, field in state.items() if isinstance(field, DataArray)
                  and (name.endswith('_assuming_clear_sky') or any('_bands' in dim for dim in field.dims))]:
         del state[name]
-    no_albedo = cork_physics.CORK_ALBEDOS[0] not in state
+    no_albedo = any(name not in state for name in cork_physics.surface_albedos(radiation))
     grid = get_grid(nx=nx, ny=ny)
     for component in [dycore] + boundary['diagnostics']:
         for name, field in get_default_state([component], grid_state=grid).items():
@@ -1106,7 +1110,7 @@ def save_geography(state, nx, ny):
 # ---- every step -----------------------------------------------------------------
 
 def advance_one_step(state, dycore, boundary, surface):
-    """Zenith angle (with CORK also omega and the clouds), dycore and physics, with
+    """Zenith angle (with CORK or SOCRATES also omega and the clouds), dycore and physics, with
     Sundqvist's scheme the condensation, then every surface at the new time.
 
     The surface comes last, after the time advance. It computes the turbulent fluxes
@@ -1507,10 +1511,10 @@ def run(days, nx, ny, radiation='rrtmg', condensation=None, topography='real', r
             save_geography(state, nx, ny)
         else:
             state = fresh_state(dycore, surface, boundary, nx, ny, topography,
-                                mean_pressure=reference_pressure if radiation == 'cork' else None)
+                                mean_pressure=reference_pressure if radiation in JAX_PHYSICS else None)
             start_day = 0
-    if radiation == 'cork' and (restart or start_from):
-        fit_state_to_cork(state, dycore, boundary, nx, ny)
+    if radiation in JAX_PHYSICS and (restart or start_from):
+        fit_state_to_cork(state, dycore, boundary, nx, ny, radiation)
     set_gases(state)
     if saver is not None:
         saver.start(state, state['time'] - timedelta(days=start_day), save_start_day, simcloud)
@@ -1593,14 +1597,15 @@ def run(days, nx, ny, radiation='rrtmg', condensation=None, topography='real', r
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument('--radiation', choices=['rrtmg', 'cork', 'grey'], default='rrtmg',
+    parser.add_argument('--radiation', choices=['rrtmg', 'cork', 'socrates', 'grey'], default='rrtmg',
                         help="rrtmg: RRTMG with the --clouds scheme's clouds; cork: the physics of the JAX "
-                             "AMIP (examples/amip), CORK radiation included, to compare the two; grey: grey longwave, "
+                             "AMIP (examples/amip), CORK radiation included, to compare the two; socrates: the "
+                             "same physics with SOCRATES radiation (GA9) in place of CORK's; grey: grey longwave, "
                              "transparent to sunlight, clouds do not affect radiation")
     parser.add_argument('--days', type=int, default=365)
     parser.add_argument('--nx', type=int, default=None,
-                        help="default 128 (T42-equivalent), or the JAX AMIP's 95 with --radiation cork")
-    parser.add_argument('--ny', type=int, default=None, help="default 64, or 48 with --radiation cork")
+                        help="default 128 (T42-equivalent), or the JAX AMIP's 95 with --radiation cork or socrates")
+    parser.add_argument('--ny', type=int, default=None, help="default 64, or 48 with --radiation cork or socrates")
     parser.add_argument('--restart', action='store_true', help="continue from the newest saved state in --out-dir")
     parser.add_argument('--start-from', default=None, metavar='FILE',
                         help="start a new run (day 0, in --out-dir) from the last state in FILE, "
@@ -1628,7 +1633,7 @@ if __name__ == "__main__":
                              "keep the same one when using --restart")
     parser.add_argument('--topography', choices=['real', 'smoothed', 'spectral', 'flat'], default=None,
                         help="surface height for a fresh start (land/sea mask unchanged); default real, "
-                             "or spectral (as the JAX AMIP) with --radiation cork; "
+                             "or spectral (as the JAX AMIP) with --radiation cork or socrates; "
                              "'spectral' removes the Gibbs ripples GFS's truncation makes")
     parser.add_argument('--convection-min-layer', type=int, default=CONVECTION_MIN_LAYER,
                         help="lowest level Emanuel convection may start from (1 = bottom layer)")
@@ -1659,11 +1664,11 @@ if __name__ == "__main__":
     set_output_directory(os.path.abspath(args.out_dir))
     if args.smoke_test:
         args.days, args.nx, args.ny = 1, 32, 16
-    default_nx, default_ny = CORK_GRID if args.radiation == 'cork' else (128, 64)
+    default_nx, default_ny = CORK_GRID if args.radiation in JAX_PHYSICS else (128, 64)
     args.nx = default_nx if args.nx is None else args.nx
     args.ny = default_ny if args.ny is None else args.ny
     if args.topography is None:
-        args.topography = 'spectral' if args.radiation == 'cork' else 'real'
+        args.topography = 'spectral' if args.radiation in JAX_PHYSICS else 'real'
     if args.clouds != 'simcloud' and args.condensation is not None:
         parser.error(f"--condensation applies to --clouds simcloud; --clouds {args.clouds} uses Sundqvist")
     try:
@@ -1680,10 +1685,10 @@ if __name__ == "__main__":
     SIMCLOUD_CRITICAL_HUMIDITY = {**FROZEN_CRITICAL_HUMIDITY, **given}
     if given and args.clouds != 'simcloud':
         parser.error("--linear-a-surf, --linear-a-top and --linear-power apply to --clouds simcloud only")
-    if args.radiation == 'cork':
+    if args.radiation in JAX_PHYSICS:
         try:
             check_cork_options(args.clouds, args.condensation, args.convection_min_layer,
-                               args.save_radiation_states)
+                               args.save_radiation_states, args.radiation)
         except ValueError as error:
             parser.error(str(error))
     if args.start_from is not None:
