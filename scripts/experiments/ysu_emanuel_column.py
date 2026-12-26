@@ -27,10 +27,14 @@ Two set-ups:
               circulation takes to the night side. The sea is an infinite source of heat here, so
               the net flux at the top is not zero, and is no measure of drift.
 
-What came out (26 December 2026, 50 levels, 15 minutes): in no run did the layer reach the condensation
-level. Its top stayed more than 130 m below it, typically 240 to 320 m. The cap and the lift then have
-nothing to act on, and the last three schemes give the same column bit for bit. This does not show that
-the two schemes may overlap without harm: the case never came up.
+What came out (26 December 2026, 50 levels, 15 minutes): in no run with YSU did the layer reach the
+condensation level, on any day. In the mean over the last 50 days its top was below that level by, for ysu and
+ysu-cloudy: 278 and 274 m (day, 290 K), 240 and 238 m (day, 300 K), and 178 and 147 m (mean, 2 m slab,
+settled), which there is less than one model layer. The cap and the lift then have nothing to act on, and
+the last three schemes give the same column bit for bit. This does not show that the two schemes may
+overlap without harm: in these columns the case never came up. In a small GCM it did, for some hours in
+a few columns (see the note). (The depth found in Louis's states, where nothing
+acts on it, did pass the level in some step of 29, 7 and 3 days.)
 The hand-over note, ``docs/superpowers/plans/2026-12-26-ysu-gcm-handover.md``, has the numbers.
 
 Run (from the repository's root, with climt-fv on the path)::
@@ -185,8 +189,7 @@ class Column:
         self.cp = get_constant("heat_capacity_of_dry_air_at_constant_pressure", "J/kg/K")
 
     def _watch_convection(self, physics):
-        convection = next(c for c in physics if type(c).__name__ == "EmanuelConvectionPython"
-                          or "Emanuel" in type(c).__name__)
+        convection = next(c for c in physics if "Emanuel" in type(c).__name__)
         original = convection.array_call
 
         def array_call(state, timestep):

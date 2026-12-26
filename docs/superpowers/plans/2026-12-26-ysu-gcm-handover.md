@@ -14,10 +14,12 @@ warm, dry air at its top. climt's present scheme, `StableBoundaryLayer` (Louis 1
 local gradient. `YSUBoundaryLayer` (Hong, Noh and Dudhia 2006) has both effects. How much does the
 climate change if one replaces the other?
 
-A column cannot answer this, because its energy budget fixes the evaporation. Only the GCM has the
-circulation that takes the moisture away. If day-side humidity, cloud and the day–night contrast of
-temperature stay within what chance alone produces, nonlocal mixing does not matter for this planet.
-That is a result too.
+A column cannot answer this. It has no circulation to carry the moisture away, and for a day side part of its cooling has to be
+imposed. Its energy budget also constrains the evaporation: the heat that the surface gives to the air must balance the
+air's radiative cooling, so evaporation changes only as far as that cooling does, for instance with the cloud. In the
+GCM, moisture and heat can leave the day side. If day-side humidity, cloud and rain stay within what chance alone
+produces, nonlocal mixing does not matter for them on this planet. That is a result too. It would not settle
+the surface temperature, because the slab ocean needs about three years to adjust and the runs are two years long.
 
 ## Getting the code
 
@@ -42,8 +44,8 @@ python -c "from climt_fv import column_diffusion; import climt; print(climt.__fi
 
 The last line must print a path inside `climt-ysu`. The Python environment is the one of the earlier
 aquaplanet runs: climt's dependencies, `climt-fortran` 2 (2.0.0 from PyPI will do), and
-`gfs_dynamical_core` 0.3.2 or later from its repository (the one on PyPI is too old). climt downloads
-the SOCRATES files for TRAPPIST-1e itself.
+`gfs_dynamical_core` from https://github.com/CliMT/gfs_dynamical_core, tag `v0.3.8`, which was used here (the
+one on PyPI is too old). climt downloads the SOCRATES files for TRAPPIST-1e itself.
 
 ## What to run
 
@@ -84,15 +86,21 @@ returned) are the same in all of them.
 
 On the day side: humidity near 925 hPa, cloud, evaporation and rain, and the outgoing longwave. Then the
 contrast of surface temperature between day and night, and the net flux at the top. Global means hide
-all of this, so use the maps. The script below prints them for the two sides:
+all of this, so use the maps. `--maps-every 10` writes 10-day means and, for YSU, the largest depth of the boundary
+layer in any step of those ten days. The script below prints the means for the two sides:
 
 ```python
 import sys
 import numpy as np
+from sympl import get_constant
+from climt._core.saturation import huang_q_sat, saturation_params
 from climt.io import open_run
+from examples.aquaplanet.planets import activate
 
+activate("trappist1e")                                    # its constants
 store, first_record = sys.argv[1], int(sys.argv[2])       # records are --maps-every days long
-maps = open_run(store)["time_mean_maps"].isel(time=slice(first_record, None))
+run = open_run(store)
+maps = run["time_mean_maps"].isel(time=slice(first_record, None))
 lat, lon = np.radians(maps["latitude"]), np.radians(maps["longitude"])
 cos_zenith = np.cos(lat) * np.cos(lon - np.pi)            # the star stands over 180 E
 sides = {"day": cos_zenith > 0, "night": cos_zenith <= 0}
@@ -102,9 +110,23 @@ def mean(field, where):
     return float(field.where(where).weighted(np.cos(lat)).mean())
 
 
+def condensation_level():
+    """Height in m at which air lifted from the lowest layer becomes saturated."""
+    kappa = (get_constant("gas_constant_of_dry_air", "J/kg/K")
+             / get_constant("heat_capacity_of_dry_air_at_constant_pressure", "J/kg/K"))
+    T, q, p = (maps[name].isel(mid_levels=0) for name in ("air_temperature", "specific_humidity", "air_pressure"))
+    shape = (-1,) + (1,) * T.ndim
+    lifted = np.linspace(1.0, 0.3, 701).reshape(shape)    # pressure over that of the lowest layer
+    saturated = q.values > huang_q_sat(T.values * lifted**kappa, p.values * lifted, saturation_params())
+    saturated[-1] = True
+    x = lifted.ravel()[saturated.argmax(axis=0)]
+    return (T * (1.0 - x**kappa) * get_constant("heat_capacity_of_dry_air_at_constant_pressure", "J/kg/K")
+            / get_constant("gravitational_acceleration", "m/s^2"))
+
+
 cloud, pressure = maps["cloud_area_fraction_in_atmosphere_layer"], maps["air_pressure"]
-level = int(abs(pressure.mean(("time", "lat", "lon")) - 925e2).argmin())
-heated = maps["surface_upward_sensible_heat_flux"] > 0    # where YSU differs from Louis
+level = int(abs(pressure.mean(("time", "lat", "lon")) - 925e2).argmin("mid_levels"))
+heated = maps["surface_upward_sensible_heat_flux"] > 0    # the surface is warmer than the air
 fields = {
     "surface temperature, K": maps["surface_temperature"],
     "humidity near 925 hPa, g/kg": 1e3 * maps["specific_humidity"].isel(mid_levels=level),
@@ -117,14 +139,21 @@ fields = {
     "share heated from below": heated.astype(float),
 }
 if "boundary_layer_height" in maps:
-    h = maps["boundary_layer_height"]
+    h, cloud_base = maps["boundary_layer_height"], condensation_level()
+    largest = run["time_max_maps"].isel(time=slice(first_record, None))
     fields["h where heated, m"] = h.where(heated)
-    fields["share of the heated area with h > 3 km"] = (h > 3000).astype(float).where(heated)
+    fields["condensation level where heated, m"] = cloud_base.where(heated)
+    for label, depth, where in (
+            ("A  mean h above it, share of heated area", h, heated),
+            ("B  largest h above it, share of heated area", largest["boundary_layer_height"], heated),
+            ("C  largest convective h above it, all columns", largest["convective_boundary_layer_height"], None)):
+        above = (depth > cloud_base).astype(float)
+        fields[label] = above if where is None else above.where(where)
 for name, field in fields.items():
-    print(f"{name:42s}" + "".join(f"  {side} {mean(field, where):9.3f}" for side, where in sides.items()))
+    print(f"{name:45s}" + "".join(f"  {side} {mean(field, where):9.3f}" for side, where in sides.items()))
 ```
 
-Save it as `day_night.py`; then, for the last 100 days:
+Save it as `day_night.py` in the repository's root; then, for the last 100 days:
 
 ```bash
 python day_night.py debug_data/ysu_gcm/trappist1e_gcm 63
@@ -139,7 +168,7 @@ python day_night.py debug_data/ysu_gcm/trappist1e_gcm_ysu 63
 **Compare the same days.** A 50 m slab adjusts over about three years, so after 730 days the runs still
 drift. Two runs at the same day have drifted for equally long; a run at day 700 and another at day 500
 have not. Report the net flux at the top next to every result: it says how far each run is from
-equilibrium.
+equilibrium. For the same reason, two runs with nearly the same surface temperature at day 730 may still part later.
 
 ## What the columns show
 
@@ -154,14 +183,17 @@ Single columns with the same components, 50 levels, 15-minute steps, the last 50
 | – evaporation, W m⁻² | 129.4 | 129.6 | 129.6 |
 | Day side, sea at 300 K: humidity at 925 hPa, g/kg | 10.75 | 11.84 | 11.91 |
 | – outgoing longwave, W m⁻² | 294.8 | 289.2 | 289.1 |
+| – evaporation, W m⁻² | 152.2 | 159.4 | 159.3 |
 | – net flux at the top, W m⁻² | 140.7 | 115.6 | 115.7 |
 | – cloud cover below 800 hPa | 0.00 | 0.39 | 0.39 |
 | Global mean, 2 m slab: humidity at 925 hPa, g/kg | 0.42 | 0.65 | 0.66 |
 | – outgoing longwave, W m⁻² | 225.9 | 226.2 | 225.6 |
+| – evaporation, W m⁻² | 15.9 | 16.7 | 16.7 |
 
-YSU moistens the air near 925 hPa and leaves the evaporation nearly as it was. Over the warm sea it also makes low
-cloud that Louis does not, worth 25 W m⁻² at the top of the atmosphere. That is the effect to look for on the
-day side of the GCM.
+YSU moistens the air near 925 hPa in every set-up. Evaporation does not change over the 290 K sea, and rises by 5% in
+the other two. Over the 300 K sea, and only there, YSU also makes low cloud that Louis does not, worth
+25 W m⁻² at the top of the atmosphere. The GCM starts at 280 K, so this cloud may not appear in it unless the day side warms a
+good deal.
 
 ## Why `ysu-cloudy` waits
 
@@ -171,20 +203,51 @@ tropical column its depth goes from 0.8 km without cloud to 3.8 km at half cover
 
 The test was to take YSU's mixing away above the condensation level and see whether the climate changes. It
 changed by exactly nothing, in all four column set-ups. **This does not show that double counting is harmless.
-It shows that the case never came up.** On every day of every run the top of the boundary layer was more than 130 m
-below the condensation level, typically 240 to 320 m, so there was nothing to take away.
+It shows that the case never came up.** In the runs with YSU the boundary layer did not reach the condensation level on
+any day, so there was nothing to take away. The distance between the two, in the mean over the last 50 days:
 
-It did not come up in a small GCM either: `ysu-cloudy`, 32 × 16 columns, 50 levels, 40 days from the
-start. Wherever the surface heated the air, the layer was at most 910 m deep and never reached the condensation level
-(daily means of every column after day 10, and single steps on days 20 and 40). Low cloud with more than half cover lay over
-three quarters of the day side where the surface did *not* heat the air, and over 4% of it where it did. My reading, which is a
-conjecture, is that the two exclude each other: where the surface heats the air, convection dries the layer from
-its top, and where thick cloud persists the surface is cooler than the air.
+| | YSU | cloudy YSU |
+|---|---|---|
+| Day side, sea at 290 K | 278 m | 274 m |
+| Day side, sea at 300 K | 240 m | 238 m |
+| Global mean, 2 m slab | 178 m | 147 m |
 
-Forty days are the beginning of a spin-up, at low resolution. The long run may find what this one did not. So
-Joy decides whether `ysu-cloudy` starts now or after the other runs. If it runs, look every 100 days or so at the last line the
-script prints, the share of the heated area where the layer is deeper than 3 km. It was zero in every test. If it is not
-zero, stop there and report: the run then rests on the untested case.
+In the last row that is less than the 216 m between model levels there: the layer stops just short. The depth that YSU's
+formula finds in the states of the *Louis* runs, where nothing acts on it, did pass the condensation level in some step of 29, 7 and 3
+days, in the order of the table.
+
+In a small GCM it did come up, rarely (`ysu-cloudy`, 32 × 16 columns, 50 levels). Its daily means over 40 days and
+single steps on days 20 and 40 did not show it. Following every step of days 21 and 22 did:
+
+- The layer passed the condensation level in 102 of 64,663 cases (one column at one step) in which it was convective. These were seven columns on the night side,
+  near the equator, on and off for up to 16 hours; the largest excess was 370 m and the greatest depth 1.3 km. Never 3 km.
+- Cloud had no part in it. `ysu`, and `ysu-cloudy` without its lift in cloud, find the same depth in these states. So the question
+  concerns **`ysu` as well**, not only `ysu-cloudy`.
+- Above the condensation level YSU then carried up to 14 W m⁻² of vapour where Louis would carry 3, with 70 W m⁻²
+  evaporating. Taking that away changes the humidity by at most 0.02 g/kg in one step. What it does over months is not known.
+
+The deep growth inside cloud, the original worry, was not seen. Cloud below the 500 hPa level with more than half cover lay over three quarters of
+the day side where the surface was cooler than the air, and over 4% of it where it was warmer. My reading, which is a conjecture, is that the
+two exclude each other: where the surface heats the air, convection dries the layer from its top, and where thick cloud
+persists the surface is cooler than the air.
+
+Forty days are the beginning of a spin-up, at low resolution. The long run may find more. So Joy decides whether
+`ysu-cloudy` starts now or after the other runs. For both `ysu` and `ysu-cloudy`, look every 100 days or so at the last three lines of the script. All
+three compare the depth with the condensation level, which is where the untested case begins.
+
+- **A**, the 10-day mean depth, in columns whose surface is warmer than the air in the 10-day mean. **Not zero: stop and report.** The layer
+  then stays above cloud base for days, and the run rests on the untested case.
+- **B**, the largest depth of any step, in the same columns. It also counts steps in which the layer was not convective and the depth is not that
+  of a mixed layer, so for these columns it is an upper bound. Zero means that the case did not come up in them, a number above zero
+  means look closer.
+- **C**, the largest depth of the steps with an upward flux of buoyancy, in all columns. It leaves the other steps out, and includes columns that
+  are convective for only part of the time, or through evaporation alone over a slightly cooler sea.
+
+B and C are alarms, not measurements: they compare the deepest step with the condensation level of the *mean* state, which
+itself moves within the day. On days 21 and 22 of the small GCM, with one-day records, A was 0, B 0 on the day side and 0.04 on the night side, and C 0.07 and 0.13,
+while step by step it was no column on the day side and seven on the night side. Ten-day records will give somewhat more. Report B and C if they
+grow well beyond such values, or if
+`convective_boundary_layer_height` in `time_max_maps` passes 3 km anywhere.
 
 ## Known limits
 
@@ -200,8 +263,8 @@ zero, stop there and report: the run then rests on the untested case.
   side were still warmer than the air on day 40. YSU acts there as well, so a difference on the night side is
   not an error.
 - **`boundary_layer_height`** is the depth of a mixed layer only where the surface heats the air. Elsewhere it is
-  just the height at which the air becomes stable enough, and over the cloudy day side it can read 2 km. The script
-  leaves those columns out.
+  just the height at which the air becomes stable enough, and over the cloudy day side it can read 2 km. Lines A and C of
+  the script leave most of that out; line B does not.
 - **Friction heat** is lost in all runs, 0.2 to 0.4 W m⁻² at 5 m/s of wind and 7 to 9 at 20 m/s, because
   `StableBoundaryLayer` cannot return it.
 - **Radiation.** `ysu-cloudy` needs radiation that sees the cloud. With `--radiation cork`, and on Titan, the script
