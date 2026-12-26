@@ -206,6 +206,23 @@ def test_drag_is_the_surface_stress_of_louis_drag(planet_name, gustiness, wind):
             conductance * new[direction + "_wind"][0], rtol=1e-10, atol=1e-15)
 
 
+@pytest.mark.parametrize("c_m", (5e-5, 5e-6))
+def test_drag_is_exact_where_the_floor_on_the_friction_velocity_acts(c_m):
+    # Light wind, so that round-off in the column's momentum stays far below the stress.
+    state = _columns()
+    state["eastward_wind"] = 0.1 * state["eastward_wind"]
+    state["northward_wind"] = np.zeros_like(state["northward_wind"])
+    state[C_M], state[C_H] = np.full(3, c_m), np.full(3, 1e-3)
+    diagnostics, new = climt.YSUBoundaryLayerFortran(diagnostics=[]).array_call(state, timedelta(hours=1))
+    _, Rd, _, _, eps_v = _constants()
+    T, q, u = (state[name][0] for name in ("air_temperature", "specific_humidity", "eastward_wind"))
+    wind = np.sqrt(u ** 2 + 1.0)
+    assert np.all(c_m * wind ** 2 < ysu_module._SMALLEST_FRICTION_VELOCITY ** 2)
+    rho = state["air_pressure"][0] / (Rd * T * (1.0 + eps_v * q))
+    np.testing.assert_allclose(diagnostics["surface_downward_eastward_stress"],
+                               rho * c_m * wind * new["eastward_wind"][0], rtol=1e-10)
+
+
 @pytest.mark.parametrize("planet_name", PLANETS)
 @pytest.mark.parametrize("seconds", (90, 900))
 def test_vapour_and_momentum_budgets_close(planet_name, seconds):
@@ -237,23 +254,30 @@ def test_bulk_fluxes_are_those_at_the_start_of_the_step():
         np.testing.assert_allclose(diagnostics[name], louis[name], rtol=1e-5, err_msg=name)
 
 
-def _dry_land(component, sensible, depth=2000.0, nz=60):
+def _dry_land(component, sensible, depth=2000.0, nz=60, surface_pressure=101325.0):
     """A neutral dry layer ``depth`` metres deep under an inversion."""
-    state = climt.get_default_state([component], grid_state=climt.get_grid(nx=1, ny=1, nz=nz))
+    state = climt.get_default_state(
+        [component], grid_state=climt.get_grid(nx=1, ny=1, nz=nz, p_surf_in_Pa=surface_pressure))
     g, Rd, cp, _, _ = _constants()
     exner = (state["air_pressure"].values / state["surface_air_pressure"].values) ** (Rd / cp)
     height = (1.0 - exner) * cp * 300.0 / g
     state["air_temperature"].values[:] = (300.0 + 5e-3 * np.maximum(height - depth, 0.0)) * exner
     state["eastward_wind"].values[:] = 5.0
     state["surface_temperature"].values[:] = 310.0
-    state[SENSIBLE].values[:] = sensible
+    if SENSIBLE in state:
+        state[SENSIBLE].values[:] = sensible
     return state
 
 
-def test_heat_loss_over_dry_land_is_pinned():
+@pytest.mark.parametrize("surface_pressure", (
+    pytest.param(600e2, marks=pytest.mark.xfail(
+        strict=True, reason="the loss is 0.0257 of the flux, just above the bound; it is 0.0234 with "
+        "118 W m^-2, which heats this column as fast as 200 W m^-2 does one at 1013 hPa")),
+    1013e2, 1500e2, 1e6))
+def test_heat_loss_over_dry_land_is_pinned(surface_pressure):
     # The scheme mixes potential temperature, which does not conserve c_p T + g z.
     component = climt.YSUBoundaryLayerFortran(surface_fluxes="external")
-    state = _dry_land(component, sensible=200.0)
+    state = _dry_land(component, sensible=200.0, surface_pressure=surface_pressure)
     diagnostics, new = component(state, STEP)
     assert diagnostics["boundary_layer_height"].item() == pytest.approx(2000.0, abs=100.0)
     g, _, cp, _, _ = _constants()
@@ -294,6 +318,66 @@ def test_no_surface_flux_mode_changes_no_column_total(planet_name):
         total = np.sum(mass * np.abs(state[name]), axis=0)
         change = np.sum(mass * (new[name] - state[name]), axis=0)
         assert np.all(np.abs(change) < 1e-9 * total), name
+
+
+def test_no_surface_flux_mode_still_mixes():
+    """``None`` takes the surface's fluxes away, not the mixing its friction drives."""
+    component = climt.YSUBoundaryLayerFortran(surface_fluxes=None)
+    state = _dry_land(component, sensible=0.0, depth=1000.0)
+    g, _, _, _, _ = _constants()
+    sigma = state["air_pressure"].values / state["surface_air_pressure"].values[None]
+    state["eastward_wind"].values[:] = 5.0 + 40.0 * (1.0 - sigma)
+    state["specific_humidity"].values[:] = 1e-2 * sigma ** 6
+    diagnostics, new = component(state, STEP)
+    lowest = {name: abs(new[name].values[0] - state[name].values[0]).item()
+              for name in ("eastward_wind", "specific_humidity")}
+    # With the background K alone (0.1 m^2 s^-1) the wind would change by 0.01 m/s.
+    assert lowest["eastward_wind"] > 0.1 and lowest["specific_humidity"] > 1e-4
+    assert abs(diagnostics["surface_downward_eastward_stress"].item()) < 1e-9
+
+
+@pytest.mark.parametrize("surface", (None, "no drag"))
+def test_cloud_top_cooling_without_a_surface(surface):
+    # The momentum counter-gradient of the cloud-top term grows as 1 / u*^2.
+    options = {"surface_fluxes": None} if surface is None else {"diagnostics": []}
+    component = climt.YSUBoundaryLayerFortran(cloud_top_mixing=True, **options)
+    state = _dry_land(component, sensible=0.0, depth=500.0, nz=40)
+    g, Rd, cp, _, _ = _constants()
+    exner = (state["air_pressure"].values / state["surface_air_pressure"].values) ** (Rd / cp)
+    height = (1.0 - exner) * cp * 300.0 / g
+    state["surface_temperature"].values[:] = 303.0
+    state["eastward_wind"].values[:] = 5.0 + 1e-3 * height
+    state["specific_humidity"].values[:] = 8e-3
+    state[LIQUID].values[(height > 500.0) & (height < 1500.0)] = 2e-3
+    state[LONGWAVE].values[(height > 1300.0) & (height < 1500.0)] = -40.0
+    if surface is not None:
+        state[C_M].values[:] = state[C_H].values[:] = 0.0
+    diagnostics, new = component(state, STEP)
+    assert diagnostics["boundary_layer_height"].item() > 500.0
+    assert np.abs(new["eastward_wind"].values - state["eastward_wind"].values).max() < 1.0
+    for direction in ("eastward", "northward"):
+        assert np.abs(diagnostics["surface_downward_%s_stress" % direction].values).max() <= 1e-9
+
+
+@pytest.mark.parametrize("cloud_top_mixing", (False, True))
+def test_the_reference_pressure_changes_nothing(cloud_top_mixing):
+    def step():
+        component = climt.YSUBoundaryLayerFortran(cloud_top_mixing=cloud_top_mixing)
+        state = _dry_land(component, sensible=0.0, depth=1000.0, nz=40)
+        state["specific_humidity"].values[:] = 8e-3
+        if cloud_top_mixing:
+            state[LIQUID].values[4:9] = 1e-3
+            state[LONGWAVE].values[7:9] = -40.0
+        diagnostics, new = component(state, STEP)
+        return {**diagnostics, **{"new " + name: value for name, value in new.items()}}
+
+    before = step()
+    set_constant("reference_air_pressure", 1.467e5, "Pa")
+    after = step()
+    for name in before:
+        scale = np.abs(before[name].values).max()
+        np.testing.assert_allclose(after[name].values, before[name].values, rtol=0,
+                                   atol=1e-10 * scale, err_msg=name)
 
 
 def test_a_surface_without_drag_or_exchange():

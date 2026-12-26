@@ -29,12 +29,20 @@ _PORT = 'YSUBoundaryLayer'
 _CLOUD = ('cloud_liquid_water_mixing_ratio', 'cloud_ice_mixing_ratio')
 _SHORTWAVE_HEATING = 'air_temperature_tendency_from_shortwave'
 _LONGWAVE_HEATING = 'air_temperature_tendency_from_longwave'
-#: The Fortran divides by u*^3 and by psih, so without a surface it still needs
-#: a stress. This one (u*^2, m^2 s^-2) takes 1e-12 N m^-2 or so from the wind.
-_SMALLEST_STRESS = 1e-12
+#: m s^-1. The Fortran divides by u*^3, and its momentum counter-gradient under
+#: a cooling cloud top grows as 1/u*^2, so u* must not go to zero with the drag
+#: coefficient (``FriersonDrag``'s does over a very stable surface).
+_SMALLEST_FRICTION_VELOCITY = 0.01
+#: Stand-ins for zero drag coefficients where the Fortran divides by them.
+_SMALLEST_MOMENTUM_COEFFICIENT = 1e-20
 _SMALLEST_HEAT_COEFFICIENT = 1e-30
-#: Added to the lowest wind speed by the Fortran (``wspd1``).
+#: m s^-1. The Fortran's ``wspd`` enters its drag, as 1/wspd^2, and the momentum
+#: counter-gradient, as 1/wspd, and nothing else: this one takes both away.
+_WIND_WITHOUT_DRAG = 1e8
+#: Added to the lowest wind speed by the Fortran (``wspd1``), m s^-1.
 _FORTRAN_WIND_OFFSET = 1e-9
+#: Pa. Compiled into the Fortran, where it finds the temperature at the cloud top.
+_FORTRAN_REFERENCE_PRESSURE = 100000.0
 
 
 def _flux_from_above(rate):
@@ -50,7 +58,8 @@ class YSUBoundaryLayerFortran(Stepper):
     """The YSU nonlocal boundary layer, run by the original Fortran.
 
     The scheme of Hong, Noh and Dudhia (2006, Mon. Wea. Rev.) as ccpp-physics
-    has it (``ysuvdif.F90``, unchanged; it comes with ``climt-fortran`` 2.1.0).
+    has it (``ysuvdif.F90``, unchanged but for the cloud-top switch, which is now
+    an argument; it comes with ``climt-fortran`` 2.1.0).
     Over a heated surface it mixes with a K that has a profile over the whole
     boundary layer, adds a counter-gradient term for heat and momentum, and
     entrains air through the layer's top.
@@ -82,13 +91,24 @@ class YSUBoundaryLayerFortran(Stepper):
     and momentum fluxes are the surface's. The sensible heat flux there is
     smaller than ``surface_upward_sensible_heat_flux`` by the heat the scheme
     loses, the first row of the table: mixing potential temperature conserves
-    its mass integral, not that of ``c_p T + g z``. Of 200 W m^-2 into a dry
-    layer 1.5 to 2 km deep, the column misses 3 to 5 W m^-2.
+    its mass integral, not that of ``c_p T + g z``. With 60 levels and a step of
+    600 s, the column misses 1.7% of 200 W m^-2 into a dry layer 1.5 km deep, and
+    2.3% for a layer of 2 km (2.6% at a surface pressure of 600 hPa, 2.2% at
+    10 bar). Potential temperature is taken relative to the surface pressure. With
+    ``cloud_top_mixing=True`` it has to be relative to 1e5 Pa, which is compiled
+    in, and the column gains about (p_s / 1e5 Pa)^(R/c_p) times the heat it is
+    given: in the 2 km layer it misses 16% at 600 hPa, and gets 10% too much at
+    1500 hPa and 89% too much at 10 bar.
 
     **Surface.** The drag coefficients come from ``diagnostics`` (default
     ``[LouisDrag(gustiness=gustiness)]``), or from the state where the list
     does not make them. The drag on the lowest layer is implicit and equals
-    that of ``StableBoundaryLayer``: rho C_m |v| times the new wind. The heat
+    that of ``StableBoundaryLayer``: rho C_m |v| times the new wind. In light
+    wind the counter-gradient term of momentum is too large by sqrt(|v| / |u_1|),
+    |v| being the wind with ``gustiness`` and |u_1| the one without (1.5 times at
+    0.5 m/s with the default 1 m/s), because the Fortran has one wind speed for
+    this term and the drag. With ``surface_fluxes=None`` the surface exchanges
+    nothing, but its friction still drives the mixing of the air. The heat
     and vapour fluxes are explicit, so a step long enough for them to exchange
     more than the lowest layer holds overshoots.
 
@@ -126,7 +146,8 @@ class YSUBoundaryLayerFortran(Stepper):
             surface_fluxes: ``'bulk'`` (the bulk formula at the start of the
                 step), ``'external'`` (the surface's fluxes, read from the
                 state; momentum still uses the drag coefficient) or ``None``
-                (no fluxes of heat, vapour or momentum).
+                (no fluxes of heat, vapour or momentum; the air is still mixed,
+                with the friction velocity of the drag coefficient).
             diagnostics: list of ``DiagnosticComponent`` instances producing
                 the surface drag coefficients (and any extra diagnostics).
                 ``None`` means ``[LouisDrag(gustiness=gustiness)]``; ``[]``
@@ -186,7 +207,6 @@ class YSUBoundaryLayerFortran(Stepper):
             'heat_capacity_of_dry_air_at_constant_pressure', 'J kg^-1 K^-1')
         self._g = get_constant('gravitational_acceleration', 'm s^-2')
         self._k = get_constant('von_karman_constant', 'dimensionless')
-        self._P0 = get_constant('reference_air_pressure', 'Pa')
         self._Rv = condensible.Rv
         self._Lv = condensible.Lv
         self._eps_v = condensible.Rv / self._Rd - 1.0
@@ -218,27 +238,32 @@ class YSUBoundaryLayerFortran(Stepper):
         z, z_int = layer_heights(T, q, p, p_int, ps, Rd, g, self._eps_v, np)
         _, wind, richardson = bulk_richardson_number(
             T[0], q[0], u[0], v[0], p[0], ps, field('surface_temperature'),
-            field('surface_specific_humidity'), Rd, Cp, g, self._eps_v, self._P0,
+            field('surface_specific_humidity'), Rd, Cp, g, self._eps_v,
+            ps,                     # any reference pressure: it cancels
             self._gust, np)
 
         # u*^2, and the profile functions psim = kappa / sqrt(C_m) and
         # psih = kappa sqrt(C_m) / C_h that go with the drag coefficients.
-        stress = np.maximum(field(DRAG_MOMENTUM) * wind * wind, _SMALLEST_STRESS)
+        c_m = np.maximum(field(DRAG_MOMENTUM), _SMALLEST_MOMENTUM_COEFFICIENT)
         c_h = np.maximum(field(DRAG_HEAT), _SMALLEST_HEAT_COEFFICIENT)
+        stress = np.maximum(c_m * wind * wind, _SMALLEST_FRICTION_VELOCITY ** 2)
         root_c_m = np.sqrt(stress) / wind
         psim = self._k / root_c_m
         psih = self._k * root_c_m / c_h
 
         sensible, latent = self._surface_heat_fluxes(fields, T, q, p, z, wind)
-        if self._surface_fluxes is None:
-            stress = np.full_like(stress, _SMALLEST_STRESS)
         # The Fortran's density of the lowest layer: surface pressure, not p[0].
         rho_surface = ps / (Rd * T[0] * (1.0 + self._eps_v * q[0]))
         # Its drag is rho_surface u*^2 |u_1| / wspd^2. This wspd makes that
-        # rho C_m wind with rho at p[0], the drag of StableBoundaryLayer.
-        wspd = np.sqrt(
-            (np.sqrt(u[0] * u[0] + v[0] * v[0]) + _FORTRAN_WIND_OFFSET)
-            * wind * ps / p[0])
+        # rho C_m wind with rho at p[0], the drag of StableBoundaryLayer, also
+        # where u* is at its floor.
+        speed = np.sqrt(u[0] * u[0] + v[0] * v[0]) + _FORTRAN_WIND_OFFSET
+        wspd = np.sqrt(stress * speed * ps / (c_m * wind * p[0]))
+        if self._surface_fluxes is None:
+            wspd = np.full_like(wspd, _WIND_WITHOUT_DRAG)
+        # The scheme gives the surface's heat to potential temperature. Relative
+        # to the ground's pressure, that is the heat it was given.
+        reference = _FORTRAN_REFERENCE_PRESSURE if self._cloud_top_mixing else ps
 
         nothing = np.zeros_like(T)
         shortwave = longwave = nothing
@@ -247,7 +272,7 @@ class YSUBoundaryLayerFortran(Stepper):
         mixed = np.stack([nothing if name is None else field(name) for name in self._mixed])
 
         result = _ysu.run_ysu(
-            u, v, T, mixed, p, p_int, (p / self._P0) ** (Rd / Cp), g * z, g * z_int,
+            u, v, T, mixed, p, p_int, (p / reference) ** (Rd / Cp), g * z, g * z_int,
             shortwave, longwave, ps, stress,
             np.zeros_like(ps),      # the roughness length, which the Fortran does not use here
             psim, psih, sensible / (rho_surface * Cp), latent / (rho_surface * self._Lv),

@@ -6,14 +6,16 @@ Unreleased
 ----------
 
 * **Added** — ``YSUBoundaryLayerFortran``, the YSU nonlocal boundary layer (Hong, Noh and Dudhia
-  2006) run by the original ccpp-physics Fortran. It takes the place of ``StableBoundaryLayer`` in
+  2006) run by the original ccpp-physics Fortran, unchanged but for its cloud-top switch, which is
+  now an argument. It takes the place of ``StableBoundaryLayer`` in
   a column, under ``CoupledSurface`` or in the GFS core, with the same drag, and mixes registered
   tracers. It has no JAX path and no ``report_air_response``, returns no friction heat, and loses
-  about 2% of a 200 W m^-2 sensible heat flux, because it mixes potential temperature. Over a very
-  stable surface its mixing nearly stops, so a night side can decouple.
-  ``cloud_top_mixing=True`` adds its mixing driven by radiative cooling at the cloud top. No
-  default changes. The scheme comes with ``climt-fortran`` 2.1.0; climt still accepts 2.0.0,
-  without this component.
+  2.3% of a 200 W m^-2 sensible heat flux into a dry layer 2 km deep (60 levels, 600 s step),
+  because it mixes potential temperature. Over a very stable surface its mixing nearly stops, so a
+  night side can decouple. ``cloud_top_mixing=True`` adds its mixing driven by radiative cooling at
+  the cloud top; the heat error then grows as the surface pressure departs from 1e5 Pa (16% missing
+  at 600 hPa). No default changes. The scheme comes with ``climt-fortran`` 2.1.0; climt still
+  accepts 2.0.0, without this component.
 * **Added** — four quantities for the fluxes between layers, on interface levels:
   ``upward_sensible_heat_flux_in_air_due_to_boundary_layer_mixing``,
   ``upward_water_vapor_flux_in_air_due_to_boundary_layer_mixing``,
