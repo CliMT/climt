@@ -5,6 +5,17 @@ History
 Unreleased
 ----------
 
+* **Changed** — the two Earth AMIP drivers (``examples/amip/run.py`` and
+  ``examples/simcloud_test/amip_runs.py``) have the frozen atmosphere as their defaults, all in
+  ``examples/amip/settings.py``. SimCloud's critical humidity is fitted to GOCCP cloud amounts
+  (``linear_a_surf`` 2.377, ``linear_a_top`` 7.78, ``linear_power`` 14.08; SimCloud's own defaults
+  were 36, 13 and 12), and ``qcl_val`` is 0.0655 g/kg with either radiation (``SIMCLOUD_QCL_VAL``
+  replaces ``CORK_QCL_VAL``, 0.070; RRTMG runs had SimCloud's default). Two top levels are damped
+  over 10 days instead of five over 2. In 13-month RRTMG runs the net cloud radiative effect over
+  sea, 45S-45N, is -19.8 W m^-2 at 0.062 g/kg and -27.9 at 0.088 (CERES -20.9); 0.0655 is
+  interpolated. The wind at 60S and 10 hPa in June to August rises from 11-13 to 35-43 m/s
+  (ERA5 68-92). To repeat an earlier run, give its values with ``--qcl-val``, ``--linear-*``,
+  ``--damped-levels`` and ``--damping-days``. The components' own defaults do not change.
 * **Added** — ``EmanuelConvectionPython(mass_flux_closure="implicit")`` (numba and JAX) solves
   Emanuel's relaxation of the cloud-base mass flux with the instability that convection leaves at
   the end of the step. The default, ``"explicit"``, is Emanuel's update and gives the same results

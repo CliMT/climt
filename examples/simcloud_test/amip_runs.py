@@ -66,11 +66,12 @@ from gfs_dynamical_core.topography import hoskins_filter
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from amip.initial_state import set_balanced_pressure, set_gases, set_surface_albedo  # noqa: E402
 from amip import physics as cork_physics  # noqa: E402
-from amip.settings import (ALBEDO_VALUES, CONVECTION_MIN_LAYER, CORK_QCL_VAL, DAMPED_LEVELS,  # noqa: E402
+from amip.settings import (ALBEDO_VALUES, CONVECTION_MIN_LAYER, DAMPED_LEVELS,  # noqa: E402
                            DAMPING_DAYS,
                            GAS_MOLE_FRACTIONS, GAS_SOURCES, HOSKINS_FACTOR_AT_TRUNCATION,
                            INITIAL_SPECIFIC_HUMIDITY, INITIAL_SURFACE_TEMPERATURE,
                            MINIMUM_WIND_SPEED, RADIATION_TIME_STEP, REFERENCE_SURFACE_PRESSURE,
+                           SIMCLOUD_CRITICAL_HUMIDITY, SIMCLOUD_QCL_VAL,
                            SOIL_LAYER_THICKNESS, SOIL_MOISTURE_MAX, SOLAR_CONSTANT)
 
 
@@ -110,13 +111,10 @@ SEA_LEVEL_LAPSE_RATE = 0.0065               # K m^-1, for sea_level_pressure
 # ---- the frozen atmosphere (spec section 4.1) -----------------------------------
 # Every Earth run of the ocean ladder uses these; only --ocean differs between them.
 
-# SimCloud's qcl_val (g/kg), tuned against CERES (spec section 4.2). None: SimCloud's default.
-SIMCLOUD_QCL_VAL = None
-# SimCloud's critical humidity: a layer is cloudy above 1 - 1/a, with a = linear_a_surf at the
-# surface, tending to linear_a_top aloft, the faster the larger linear_power. It sets how much
-# cloud there is; qcl_val sets how much water the cloud holds. What is not here is SimCloud's default.
+# Their values are in examples/amip/settings.py, which the JAX driver reads too. --qcl-val and
+# --linear-* replace SIMCLOUD_QCL_VAL and entries of SIMCLOUD_CRITICAL_HUMIDITY for one run.
 CRITICAL_HUMIDITY = ('linear_a_surf', 'linear_a_top', 'linear_power')
-SIMCLOUD_CRITICAL_HUMIDITY = {}
+FROZEN_CRITICAL_HUMIDITY = dict(SIMCLOUD_CRITICAL_HUMIDITY)
 
 # --radiation cork is the JAX AMIP (examples/amip/run.py) with the Fortran dynamics: its physics,
 # and by default its grid (nx, ny) and its topography filter.
@@ -786,19 +784,11 @@ def set_run_constants(radiation, reference_pressure=REFERENCE_SURFACE_PRESSURE):
     set_constant('reference_air_pressure', value=reference_pressure, units='Pa')
 
 
-def run_qcl_val(radiation):
-    """SimCloud's qcl_val (g/kg) of a run: --qcl-val, else what `radiation` was tuned with
-    (None: SimCloud's default)."""
-    if SIMCLOUD_QCL_VAL is None and radiation == 'cork':
-        return CORK_QCL_VAL
-    return SIMCLOUD_QCL_VAL
-
-
 def check_cork_options(clouds, condensation, convection_min_layer, saver=None):
     """CORK runs have the JAX AMIP's physics, so refuse what that driver has no option for."""
     refused = {'clouds': clouds != 'simcloud', 'condensation': condensation not in (None, 'huang'),
                'convection_min_layer': convection_min_layer != CONVECTION_MIN_LAYER,
-               'critical humidity': bool(SIMCLOUD_CRITICAL_HUMIDITY),
+               'critical humidity': SIMCLOUD_CRITICAL_HUMIDITY != FROZEN_CRITICAL_HUMIDITY,
                'save_radiation_states': saver is not None}
     names = [name for name, bad in refused.items() if bad]
     if names:
@@ -808,13 +798,10 @@ def check_cork_options(clouds, condensation, convection_min_layer, saver=None):
 
 def build_simcloud(qcl_val=None, critical_humidity=None):
     """SimCloud with `qcl_val` (g/kg) and `critical_humidity` (a dict of CRITICAL_HUMIDITY's
-    names). None: SIMCLOUD_QCL_VAL and SIMCLOUD_CRITICAL_HUMIDITY. What neither gives is
-    SimCloud's default."""
+    names). None: SIMCLOUD_QCL_VAL and SIMCLOUD_CRITICAL_HUMIDITY. A name missing from
+    `critical_humidity` has SimCloud's default."""
     options = dict(SIMCLOUD_CRITICAL_HUMIDITY if critical_humidity is None else critical_humidity)
-    qcl_val = SIMCLOUD_QCL_VAL if qcl_val is None else qcl_val
-    if qcl_val is not None:
-        options['qcl_val'] = qcl_val
-    return SimCloud(**options)
+    return SimCloud(qcl_val=SIMCLOUD_QCL_VAL if qcl_val is None else qcl_val, **options)
 
 
 def critical_humidity_of(simcloud):
@@ -894,7 +881,7 @@ def build_components(nx, ny, radiation, condensation, convection_min_layer, damp
                           topography_filter_factor=None)
     if radiation == 'cork':
         check_cork_options(clouds, condensation, convection_min_layer, saver)
-        diagnostics, tendencies = cork_physics.make_physics(nx, ny, run_qcl_val(radiation))
+        diagnostics, tendencies = cork_physics.make_physics(nx, ny, SIMCLOUD_QCL_VAL)
         return (GFSDynamicalCore(tendencies, **dycore_options),
                 {'land_mask': LandMask(), 'diagnostics': diagnostics, 'steppers': []})
     boundary = {'land_mask': LandMask(), 'diagnostics': [Instellation()], 'steppers': []}
@@ -1464,14 +1451,13 @@ def run(days, nx, ny, radiation='rrtmg', condensation=None, topography='real', r
     coupled = 'deep_ocean_temperature' in ocean_surface.model.input_properties
     surface = build_surface(ocean_surface, radiation)
     scheme = (condensation or 'huang') if clouds == 'simcloud' else 'sundqvist'
-    simcloud = build_simcloud(run_qcl_val(radiation))
+    simcloud = build_simcloud()
     print(f"{radiation} radiation, grid {nx}x{ny}, clouds={clouds}, condensation={scheme}, "
           f"global-mean surface pressure {reference_pressure / 100:.1f} hPa, "
           f"convection from level {convection_min_layer}, top {damped_levels} levels damped ({damping_days:g} d), "
           f"output -> {OUT_DIR}", flush=True)
     print(f"--ocean {ocean}" + (f" (heat convergence {heat_convergence})" if heat_convergence else "")
           + f", solar constant {SOLAR_CONSTANT:g} W m-2, SimCloud qcl_val {simcloud.qcl_val:g} g/kg"
-          + ("" if run_qcl_val(radiation) is not None else " (SimCloud default)")
           + "".join(f", {name} {value:g}" for name, value in critical_humidity_of(simcloud).items()), flush=True)
     print("gases: " + ", ".join(f"{name.replace('mole_fraction_of_', '').replace('_in_air', '')}={value:.4g}"
                                 for name, value in GAS_MOLE_FRACTIONS.items()), flush=True)
@@ -1638,10 +1624,9 @@ if __name__ == "__main__":
                              "radiation steps of model months 2-13 into DIR, for "
                              "scripts/experiments/tune_simcloud_offline.py (rrtmg + simcloud only)")
     parser.add_argument('--qcl-val', type=float, default=None, metavar='G_PER_KG',
-                        help="SimCloud qcl_val, g/kg (--clouds simcloud only); default: SIMCLOUD_QCL_VAL "
-                             "in this file, or SimCloud's own default if that is None; "
-                             "with --radiation cork, the JAX AMIP's")
-    add_critical_humidity_options(parser, "SimCloud's defaults")
+                        help="SimCloud qcl_val, g/kg (--clouds simcloud only); default: "
+                             f"{SIMCLOUD_QCL_VAL:g}, the JAX AMIP's too")
+    add_critical_humidity_options(parser, "the values in examples/amip/settings.py")
     # test-only: denser sampling and an earlier window, so a 1-day smoke run saves samples
     parser.add_argument('--sst', default=None, metavar='FILE',
                         help="monthly SST climatology for --ocean data (DataOcean format: tos(time=12, lat, lon)); "
@@ -1672,8 +1657,9 @@ if __name__ == "__main__":
         if args.qcl_val <= 0:
             parser.error("--qcl-val must be positive")
         SIMCLOUD_QCL_VAL = args.qcl_val
-    SIMCLOUD_CRITICAL_HUMIDITY = critical_humidity_options(parser, args)
-    if SIMCLOUD_CRITICAL_HUMIDITY and args.clouds != 'simcloud':
+    given = critical_humidity_options(parser, args)
+    SIMCLOUD_CRITICAL_HUMIDITY = {**FROZEN_CRITICAL_HUMIDITY, **given}
+    if given and args.clouds != 'simcloud':
         parser.error("--linear-a-surf, --linear-a-top and --linear-power apply to --clouds simcloud only")
     if args.radiation == 'cork':
         try:

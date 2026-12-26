@@ -59,10 +59,18 @@ INITIAL_SPECIFIC_HUMIDITY = 0.001      # kg/kg
 # Lowest level Emanuel convection starts parcels from (1 = bottom layer). From the
 # ~4 hPa bottom layer it oscillates with the boundary layer and blows up (finding 9).
 CONVECTION_MIN_LAYER = 3
-# Rayleigh damping of the winds in the top levels of the dycore.
-DAMPED_LEVELS = 5
-DAMPING_DAYS = 2.0
+# Rayleigh damping of the winds in the top levels of the dycore. Five levels nearly
+# erase the winter vortex, and a 2-day timescale leaves the southern one far too weak; with no
+# damping the winds run away.
+DAMPED_LEVELS = 2
+DAMPING_DAYS = 10.0
 HOSKINS_FACTOR_AT_TRUNCATION = 0.1   # topography filter: damping of the highest wavenumber kept
 
-# SimCloud's qcl_val (g/kg) with CORK radiation, in both drivers. Tuned with RRTMG.
-CORK_QCL_VAL = 0.070
+# SimCloud in every run, with either radiation. A layer is cloudy above the relative humidity
+# 1 - 1/a, with a = linear_a_surf at the surface, tending to linear_a_top aloft, the faster the
+# larger linear_power: fitted to GOCCP cloud amounts, 60S-60N. qcl_val (g/kg) sets how much water
+# the cloud holds: tuned with RRTMG so that the net cloud radiative effect over sea, 45S-45N,
+# matches CERES (-20.9 W m^-2). Interpolated between two 13-month runs of amip_runs.py:
+# 0.062 gave -19.8 and 0.088 gave -27.9.
+SIMCLOUD_CRITICAL_HUMIDITY = {'linear_a_surf': 2.377, 'linear_a_top': 7.78, 'linear_power': 14.08}
+SIMCLOUD_QCL_VAL = 0.0655

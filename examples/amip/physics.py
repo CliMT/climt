@@ -23,13 +23,13 @@ def set_constants(reference_pressure=settings.REFERENCE_SURFACE_PRESSURE):
     sympl.set_constant("reference_air_pressure", reference_pressure, "Pa")
 
 
-def make_physics(nx, ny, qcl_val=settings.CORK_QCL_VAL):
+def make_physics(nx, ny, qcl_val=settings.SIMCLOUD_QCL_VAL):
     """``(diagnostics, tendencies)``: the diagnostics run in order before the dynamics, each
     seeing the ones before it; the dynamics take the tendencies. Call ``set_constants`` first."""
     diagnostics = [
         climt.KeplerInstellation(),
         climt.LagrangianPressureTendency(ny=ny, nx=nx),
-        climt.SimCloud(qcl_val=qcl_val),
+        climt.SimCloud(qcl_val=qcl_val, **settings.SIMCLOUD_CRITICAL_HUMIDITY),
         climt.CorkCloudOptics(),
     ]
     tendencies = [

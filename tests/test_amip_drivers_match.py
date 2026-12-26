@@ -73,13 +73,17 @@ def start_state(driver, dycore, boundary, tmp_path, humidity=0.012):
 def test_physics_is_the_jax_drivers(driver):
     """The same components with the same settings, in the same two lists."""
     dycore, boundary = build(driver)
-    diagnostics, tendencies = physics.make_physics(NX, NY, settings.CORK_QCL_VAL)
+    diagnostics, tendencies = physics.make_physics(NX, NY, settings.SIMCLOUD_QCL_VAL)
     ours = boundary["diagnostics"], tendency_components(dycore)
     for mine, theirs in zip(ours, (diagnostics, tendencies)):
         assert [type(unwrapped(c)) for c in mine] == [type(unwrapped(c)) for c in theirs]
     radiation = {type(unwrapped(c)).__name__: c for c in tendency_components(dycore)}
     simcloud = next(c for c in boundary["diagnostics"] if isinstance(c, climt.SimCloud))
-    assert simcloud.qcl_val == settings.CORK_QCL_VAL
+    assert simcloud.qcl_val == settings.SIMCLOUD_QCL_VAL
+    assert driver.critical_humidity_of(simcloud) == settings.SIMCLOUD_CRITICAL_HUMIDITY
+    rrtmg = driver.build_simcloud()                       # what an RRTMG run uses
+    assert rrtmg.qcl_val == simcloud.qcl_val
+    assert driver.critical_humidity_of(rrtmg) == driver.critical_humidity_of(simcloud)
     assert "CorkShortwaveRadiation" in radiation and "CorkLongwaveRadiation" in radiation
 
 
@@ -94,7 +98,7 @@ def test_same_radiation_from_the_same_state(driver, tmp_path):
     dycore, boundary = build(driver)
     state, _ = start_state(driver, dycore, boundary, tmp_path)
     reference = dict(state)
-    diagnostics, tendencies = physics.make_physics(NX, NY, settings.CORK_QCL_VAL)
+    diagnostics, tendencies = physics.make_physics(NX, NY, settings.SIMCLOUD_QCL_VAL)
     for mine, theirs in zip(boundary["diagnostics"], diagnostics):
         state.update(mine(state))
         reference.update(theirs(reference))

@@ -79,7 +79,6 @@ more than the radiation differs from an RRTMG run:
 | insolation | `Instellation`; RRTMG finds the Earth-Sun distance from the date | `KeplerInstellation`, which gives CORK the distance |
 | convection | `EmanuelConvection` (Fortran) | `EmanuelConvectionPython` |
 | clouds the radiation sees | those of the step before (10 minutes) | those of its own state |
-| `SimCloud`'s `qcl_val` | `SIMCLOUD_QCL_VAL` | `CORK_QCL_VAL` (0.070 g/kg) in `examples/amip/settings.py` |
 | rotation rate (s⁻¹) | 7.292e-5 | 7.292115e-5 (climt's Earth profile) |
 | default grid, topography | 128x64, `real` | 95x48, `spectral` |
 
@@ -211,7 +210,8 @@ for the first 10-minute step.
 The `--heat-convergence` file holds `ocean_mixed_layer_heat_convergence`
 (W m-2) on `(month=12, lat, lon)`, on the model grid.
 
-Every Earth run uses the same frozen atmosphere constants at the top of the
-script: `SOLAR_CONSTANT` (1361 W m-2), `GAS_MOLE_FRACTIONS` (1991-2020 NOAA
-GML global means, sources in `GAS_SOURCES`) and `SIMCLOUD_QCL_VAL`. The run
-log's header prints them with the `--ocean` choice.
+Every Earth run uses the same frozen atmosphere, set in `examples/amip/settings.py`:
+`SOLAR_CONSTANT` (1361 W m-2), `GAS_MOLE_FRACTIONS` (1991-2020 NOAA GML global
+means, sources in `GAS_SOURCES`), the clouds (`SIMCLOUD_CRITICAL_HUMIDITY`,
+`SIMCLOUD_QCL_VAL`) and the damping of the top levels (`DAMPED_LEVELS`,
+`DAMPING_DAYS`). The run log's header prints them with the `--ocean` choice.
