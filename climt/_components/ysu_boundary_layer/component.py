@@ -1,0 +1,268 @@
+"""``YSUBoundaryLayer``: climt's port of the YSU nonlocal boundary layer."""
+import numpy as np
+from sympl import Stepper, get_constant
+
+from ..._core.diagnostic_lists import run_diagnostics
+from ..._core.jax_support import is_jax_array
+from ..._core.surface_fluxes import bulk_conductance
+from ..._core.tracers import check_no_later_tracers, registered_tracer_properties
+from ..stable_boundary_layer.diffusivity import bulk_richardson_number, louis_column
+from ..stable_boundary_layer.stability import StableBoundaryLayerParams
+from .closure import SurfaceLayer, ysu_closure
+from .interface import (
+    DRAG_HEAT,
+    DRAG_MOMENTUM,
+    EASTWARD_FLUX,
+    NORTHWARD_FLUX,
+    OUTPUT_PROPERTIES,
+    SENSIBLE_FLUX,
+    SURFACE_HEAT_FLUXES,
+    VAPOUR_FLUX,
+    component_properties,
+    drag_list,
+    friction_scales,
+    read_constants,
+    surface_heat_fluxes,
+)
+from .mixing import layer_mass, mix_column
+from .params import YSUParams
+
+
+def _column_diffusion():
+    try:
+        from climt_fv import column_diffusion
+    except ImportError as err:      # not installed, or older than the function
+        raise ImportError(
+            "YSUBoundaryLayer needs climt_fv.column_diffusion, of climt-fv 0.3.0 or later: "
+            "pip install -U git+https://github.com/CliMT/climt-fv") from err
+    return column_diffusion
+
+
+class YSUBoundaryLayer(Stepper):
+    """The YSU nonlocal boundary layer (Hong, Noh and Dudhia 2006), with closed budgets.
+
+    Over a heated surface, large eddies mix the whole boundary layer whatever
+    the local gradient is. The scheme gives them a diffusivity K with a profile
+    over the depth h of the layer, a counter-gradient term for heat and momentum,
+    and a flux at h that entrains the air above. Everywhere else, and in every
+    column whose surface does not heat the air, K is ``StableBoundaryLayer``'s
+    (Louis 1979 with the long stable tail). There, with
+    ``friction_heating=False``, the two components give the same result.
+
+    ``YSUBoundaryLayerFortran`` runs the original code, takes and returns the
+    same state, and is the reference for this one. Its docstring lists where the
+    physics differs. This component needs climt-fv, whose ``column_diffusion``
+    does the mixing.
+
+    **Budgets.** What is mixed is dry static energy, specific humidity, the two
+    winds and the tracers. At the heights of the start of the step, the column's
+    c_p T + g z + L q + u^2/2 changes by the surface's sensible and latent heat,
+    to round-off and at any timestep, and its vapour and momentum by the
+    surface's fluxes. For the energy this needs ``friction_heating=True``: the
+    kinetic energy that the momentum fluxes remove then warms the layers on
+    either side of them, and the drag's warms the lowest layer. Without it the
+    column loses that energy: 0.2 to 0.4 W m^-2 at 5 m/s and 7 to 9 at 20 m/s in
+    the columns of the tests. (The vapour's own mass and heat capacity are not in
+    this energy.)
+
+    **Fluxes between layers.** The four fluxes reported on interface levels are
+    those that changed the state: each layer's change is the difference of two
+    of them. At the ground they are the surface's fluxes and stress.
+    The sensible heat flux is that of dry static energy. It does not include the
+    friction heat, which appears within the layers: to rebuild the temperature
+    from the fluxes, add it, or switch it off.
+
+    **Surface.** With ``surface_fluxes='bulk'`` the fluxes and the drag are
+    implicit in the lowest layer; the depth and the nonlocal terms use the flux
+    at the start of the step. ``'external'`` applies the fluxes in the state, the
+    drag as before. With ``None`` nothing is exchanged with the ground, momentum
+    included, there are no nonlocal terms, and the free air's K mixes the
+    column. The stress reported is then zero. ``YSUBoundaryLayerFortran`` differs in
+    that mode: it keeps the friction velocity, whose turbulence goes on mixing the
+    layer. ``StableBoundaryLayer`` reports the stress that it does not apply.
+    A layer is convective only if the flux of buoyancy is upward and the surface
+    is also warmer (virtual temperature) than the air. For its velocity scales
+    alone, the friction velocity is at least 0.01 m/s; the drag is not changed.
+
+    **Humidity.** Entrainment never takes more vapour from a layer than it holds,
+    and mixing down the gradient cannot make a layer negative. A downward vapour
+    flux prescribed at the ground (dew, in ``'external'`` mode) has no such
+    limit: a long step can take more than the lowest layer holds and leave it
+    negative.
+
+    **Tracers.** Every tracer registered with ``sympl.register_tracer`` before
+    the component is built is mixed with the diffusivity of vapour. It has no
+    flux at the ground and no entrainment flux at h, which in the scheme only heat,
+    vapour and momentum have. Tracers must be amounts per mass of air.
+
+    Surface drag coefficients come from ``diagnostics`` (default
+    ``[LouisDrag(gustiness=gustiness)]``), or from the state where the list does
+    not make them.
+    """
+
+    input_properties = {}       # set per instance from diagnostics
+    diagnostic_properties = {}  # set per instance from diagnostics
+    output_properties = OUTPUT_PROPERTIES
+
+    def __init__(
+        self,
+        surface_fluxes='bulk',
+        diagnostics=None,
+        counter_gradient=True,
+        entrainment=True,
+        friction_heating=True,
+        cloud_buoyancy=False,
+        gustiness=1.0,
+        report_air_response=False,
+        **kwargs,
+    ):
+        """
+        Args:
+            surface_fluxes: ``'bulk'`` (the bulk formula), ``'external'`` (the
+                surface's fluxes, read from the state; momentum still uses the
+                drag coefficient) or ``None`` (no exchange with the ground).
+            diagnostics: list of ``DiagnosticComponent`` instances producing
+                the surface drag coefficients (and any extra diagnostics).
+                ``None`` means ``[LouisDrag(gustiness=gustiness)]``; ``[]``
+                reads both coefficients from the state.
+            counter_gradient: add the counter-gradient fluxes of heat and
+                momentum. The depth and K are the same without them.
+            entrainment: add the fluxes at the top of the layer, and the
+                entrainment zone above it.
+            friction_heating: return the kinetic energy that mixing and drag
+                remove as heat. ``StableBoundaryLayer`` does not, so switch it
+                off to compare the two.
+            cloud_buoyancy: not available yet; only ``False``.
+            gustiness: velocity (m/s) added in quadrature to the wind of the
+                lowest level. When passing a custom ``diagnostics`` list, pass
+                a non-default value to both this component and ``LouisDrag``.
+            report_air_response: not available yet; only ``False``.
+        """
+        if cloud_buoyancy:
+            raise NotImplementedError(
+                "YSUBoundaryLayer(cloud_buoyancy=True): the buoyancy of cloud inside the layer is not available yet")
+        if report_air_response:
+            raise NotImplementedError(
+                "YSUBoundaryLayer(report_air_response=True): the air's response is not available yet; "
+                "StableBoundaryLayer reports it")
+        self._diffusion = _column_diffusion()
+        self._diagnostics = drag_list(diagnostics, gustiness)
+        self._surface_fluxes = surface_fluxes
+        self._counter_gradient = bool(counter_gradient)
+        self._entrainment = bool(entrainment)
+        self._friction_heating = bool(friction_heating)
+
+        tracers = registered_tracer_properties(OUTPUT_PROPERTIES)
+        self._tracers = tuple(tracers)
+        self.output_properties = {**OUTPUT_PROPERTIES, **tracers}
+        self.input_properties, own_diagnostics, exposed = component_properties(
+            self, surface_fluxes, self._diagnostics, tracers)
+        self._exposed_diagnostics = tuple(exposed)
+        self.diagnostic_properties = {**exposed, **own_diagnostics}
+
+        self._constants = constants = read_constants()
+        self._params = YSUParams()
+        self._louis = StableBoundaryLayerParams(
+            Rd=constants.Rd, Cp=constants.Cp, g=constants.g, k=constants.karman,
+            Lv=constants.Lv, eps_v=constants.eps_v,
+            P0=get_constant('reference_air_pressure', 'Pa'),    # cancels out of the Richardson numbers
+            gust=gustiness)
+        super().__init__(**kwargs)
+
+    def array_call(self, state, timestep):
+        if any(is_jax_array(value) for value in state.values()):
+            raise NotImplementedError(
+                "YSUBoundaryLayer does not run on JAX arrays yet; StableBoundaryLayer does")
+        check_no_later_tracers(self)
+        return self._step(state, float(timestep.total_seconds()), np)
+
+    def _step(self, state, dt, xp):
+        """``(diagnostics, new_state)`` as arrays of ``xp``, NumPy or JAX."""
+        list_out = run_diagnostics(self._diagnostics, state)
+        fields = {**state, **list_out}
+
+        def field(name):
+            return xp.asarray(fields[name], dtype=float)
+
+        T, q = field('air_temperature'), field('specific_humidity')
+        u, v = field('eastward_wind'), field('northward_wind')
+        p, p_int = field('air_pressure'), field('air_pressure_on_interface_levels')
+        constants = self._constants
+        Cp, Lv = constants.Cp, constants.Lv
+
+        column = louis_column(T, q, u, v, p, p_int, field('surface_air_pressure'), self._louis, True, xp)
+        surface, exchange, drag = self._surface_layer(field, column, xp)
+        closure = self._closure(T, q, u, v, p, p_int, field('surface_air_pressure'), column, surface, dt, xp)
+
+        heat_end = vapour_end = (0.0, 0.0, 0.0)
+        if self._surface_fluxes == 'bulk':
+            heat_end = (0.0, exchange, field('surface_temperature'))
+            vapour_end = (0.0, exchange, field('surface_specific_humidity'))
+        elif self._surface_fluxes == 'external':
+            sensible, latent = (field(name) for name in SURFACE_HEAT_FLUXES)
+            heat_end, vapour_end = (sensible, 0.0, 0.0), (latent / Lv, 0.0, 0.0)
+        else:
+            drag = 0.0
+        mixed = mix_column(
+            T, q, u, v, [field(name) for name in self._tracers], p, p_int, column, closure,
+            heat_end, vapour_end, drag, Cp, constants.g, dt, self._friction_heating, self._diffusion, xp)
+
+        new_state = {
+            'air_temperature': mixed.T, 'specific_humidity': mixed.q,
+            'eastward_wind': mixed.u, 'northward_wind': mixed.v,
+            **dict(zip(self._tracers, mixed.tracers)),
+        }
+        diagnostics = {
+            SENSIBLE_FLUX: mixed.sensible,
+            VAPOUR_FLUX: mixed.vapour,
+            EASTWARD_FLUX: -mixed.momentum_u,
+            NORTHWARD_FLUX: -mixed.momentum_v,
+            'surface_downward_eastward_stress': -mixed.momentum_u[0],
+            'surface_downward_northward_stress': -mixed.momentum_v[0],
+            'boundary_layer_height': closure.height,
+            **{name: xp.asarray(list_out[name]) for name in self._exposed_diagnostics},
+        }
+        if self._surface_fluxes == 'bulk':
+            # The flux of the solve, copied: a view would share its memory with SENSIBLE_FLUX.
+            for name, flux in zip(SURFACE_HEAT_FLUXES, (mixed.sensible[0], Lv * mixed.vapour[0])):
+                diagnostics[name] = xp.array(flux)
+        return diagnostics, new_state
+
+    def _surface_layer(self, field, column, xp):
+        """``(surface, exchange, drag)``: the ``SurfaceLayer`` of the closure, and
+        the conductances rho C_h |v| and rho C_m |v| (kg m^-2 s^-1) of the solve."""
+        constants = self._constants
+        T, q, u, v, p = (field(name)[0] for name in (
+            'air_temperature', 'specific_humidity', 'eastward_wind', 'northward_wind', 'air_pressure'))
+        ps, c_m, c_h = field('surface_air_pressure'), field(DRAG_MOMENTUM), field(DRAG_HEAT)
+        _, wind, richardson = bulk_richardson_number(
+            T, q, u, v, p, ps, field('surface_temperature'), field('surface_specific_humidity'),
+            constants.Rd, constants.Cp, constants.g, constants.eps_v,
+            ps,                     # any reference pressure: it cancels
+            self._louis.gust, xp)
+        friction = friction_scales(c_m, c_h, wind, constants.karman, xp)
+        sensible, latent = surface_heat_fluxes(
+            self._surface_fluxes, field, column.z[0], wind, constants, xp)
+        virtual = constants.Rd * (1.0 + constants.eps_v * q) * T
+        rho_ground = ps / virtual   # the Fortran's; the drag below has the lowest layer's, as Louis
+        surface = SurfaceLayer(
+            ustar=xp.sqrt(friction.stress), wind=wind, richardson=richardson,
+            psim=friction.psim, psih=friction.psih,
+            heat_flux=sensible / (rho_ground * constants.Cp),
+            moisture_flux=latent / (rho_ground * constants.Lv),
+            rho=rho_ground)
+        rho = p / virtual
+        return surface, bulk_conductance(rho, c_h, wind), bulk_conductance(rho, c_m, wind)
+
+    def _closure(self, T, q, u, v, p, p_int, ps, column, surface, dt, xp):
+        constants = self._constants
+        # Relative to the column's own surface pressure, so that the scheme's limits in K
+        # are K at the ground, on any planet.
+        theta = T / xp.power(p / ps, constants.Rd / constants.Cp)
+        return ysu_closure(
+            T + constants.g * column.z / constants.Cp,      # what mix_column mixes as heat
+            theta, theta * (1.0 + constants.eps_v * q), q, u, v,
+            column.z, column.z_interface, surface, column.K_h, column.K_m,
+            layer_mass(p_int, constants.g), column.rho, dt,
+            constants.g, constants.eps_v, constants.karman, self._params,
+            counter_gradient=self._counter_gradient, entrainment=self._entrainment, xp=xp)

@@ -18,6 +18,7 @@ from climt._components.ysu_boundary_layer.interface import (
     EASTWARD_FLUX,
     NORTHWARD_FLUX,
     SENSIBLE_FLUX,
+    SMALLEST_FRICTION_VELOCITY,
     VAPOUR_FLUX,
 )
 from climt._core.fortran import load_extension
@@ -217,7 +218,7 @@ def test_drag_is_exact_where_the_floor_on_the_friction_velocity_acts(c_m):
     _, Rd, _, _, eps_v = _constants()
     T, q, u = (state[name][0] for name in ("air_temperature", "specific_humidity", "eastward_wind"))
     wind = np.sqrt(u ** 2 + 1.0)
-    assert np.all(c_m * wind ** 2 < ysu_module._SMALLEST_FRICTION_VELOCITY ** 2)
+    assert np.all(c_m * wind ** 2 < SMALLEST_FRICTION_VELOCITY ** 2)
     rho = state["air_pressure"][0] / (Rd * T * (1.0 + eps_v * q))
     np.testing.assert_allclose(diagnostics["surface_downward_eastward_stress"],
                                rho * c_m * wind * new["eastward_wind"][0], rtol=1e-10)
@@ -529,13 +530,22 @@ def test_tracers_do_not_change_the_other_outputs():
             np.testing.assert_array_equal(after[name].values, before[name].values, err_msg=name)
 
 
-# --------------------------------------------------------- in a larger model
+# ----------------------- in a larger model, where one can replace the other
 
-def test_a_column_under_coupled_surface():
+def _port(**keywords):
+    pytest.importorskip("climt_fv.diffusion")
+    return climt.YSUBoundaryLayer(**keywords)
+
+
+BOTH = pytest.mark.parametrize("ysu", (climt.YSUBoundaryLayerFortran, _port), ids=("fortran", "port"))
+
+
+@BOTH
+def test_a_column_under_coupled_surface(ysu):
     """The air takes the flux the surface applied in the step before."""
     ocean = climt.CodronOcean(mixed_layer_depth=1.0, ekman=False, gent_mcwilliams=False, diffusion=False)
     surface = climt.CoupledSurface([climt.Surface(ocean, "sea", fluxes="bulk")])
-    component = climt.YSUBoundaryLayerFortran(surface_fluxes="external")
+    component = ysu(surface_fluxes="external")
     state = climt.get_default_state([component, ocean], grid_state=climt.get_grid(nx=1, ny=1, nz=20))
     state["time"] = datetime(2000, 1, 1)
     interfaces = state["air_pressure_on_interface_levels"]
@@ -559,9 +569,10 @@ def test_a_column_under_coupled_surface():
         state.update(surface(state))
 
 
-def test_ten_steps_in_the_gfs_core():
+@BOTH
+def test_ten_steps_in_the_gfs_core(ysu):
     gfs = pytest.importorskip("gfs_dynamical_core")
-    dycore = gfs.GFSDynamicalCore([sympl.TimeDifferencingWrapper(climt.YSUBoundaryLayerFortran())])
+    dycore = gfs.GFSDynamicalCore([sympl.TimeDifferencingWrapper(ysu())])
     state = climt.get_default_state([dycore], grid_state=climt.get_grid(nx=32, ny=16, nz=20))
     sigma = state["air_pressure"].values / state["surface_air_pressure"].values[None]
     cos_lat = np.cos(np.deg2rad(state["latitude"].values))[None]

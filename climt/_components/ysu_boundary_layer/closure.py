@@ -99,7 +99,7 @@ class SurfaceLayer(NamedTuple):
     """
 
     ustar: object          # friction velocity, m s^-1
-    wind: object           # the Fortran's wspd, m s^-1; only in the momentum counter-gradient
+    wind: object           # of the lowest layer, with gusts, m s^-1 (the Fortran's wspd); only in the momentum counter-gradient
     richardson: object     # bulk Ri between the surface and the lowest layer
     psim: object           # kappa |v| / u*
     psih: object           # kappa (theta_1 - theta_s) / theta_*

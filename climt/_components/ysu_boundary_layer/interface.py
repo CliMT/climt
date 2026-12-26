@@ -1,12 +1,20 @@
-"""What the YSU boundary layers read from the state and write to it.
+"""What the YSU boundary layers share: the state they read and write, the
+constants, and the surface as the scheme sees it.
 
 One place, so that one can replace the other in a column, under
 ``CoupledSurface`` or in the GFS core.
 """
+from typing import NamedTuple
+
+from sympl import get_constant
+
+from ..._core.condensibles import get_condensible_constants
 from ..._core.diagnostic_lists import (
     LIST_SUPPLIED_QUANTITIES,
     merge_diagnostic_properties,
 )
+from ..._core.surface_fluxes import bulk_fluxes
+from ..stable_boundary_layer.drag import LouisDrag
 
 #: Fluxes between layers, on interface levels. At the ground they are the
 #: surface's fluxes and stress, at the top they are zero.
@@ -20,6 +28,14 @@ DRAG_HEAT = 'surface_drag_coefficient_for_heat_in_air'
 SURFACE_HEAT_FLUXES = (
     'surface_upward_sensible_heat_flux', 'surface_upward_latent_heat_flux')
 SURFACE_FLUX_MODES = ('bulk', 'external', None)
+
+#: m s^-1. The scheme divides by u*^3, and its momentum counter-gradient under
+#: a cooling cloud top grows as 1/u*^2, so u* must not go to zero with the drag
+#: coefficient (``FriersonDrag``'s does over a very stable surface).
+SMALLEST_FRICTION_VELOCITY = 0.01
+#: Stand-ins for zero drag coefficients where the scheme divides by them.
+_SMALLEST_MOMENTUM_COEFFICIENT = 1e-20
+_SMALLEST_HEAT_COEFFICIENT = 1e-30
 
 
 def _on(levels, units):
@@ -86,3 +102,83 @@ def component_properties(owner, surface_fluxes, diagnostics, extra_inputs):
         parent_name=type(owner).__name__,
     )
     return inputs, own_diagnostics, exposed
+
+
+def drag_list(diagnostics, gustiness):
+    """The component's list of diagnostics: the caller's, or ``LouisDrag``."""
+    if not gustiness > 0.0:
+        raise ValueError(
+            "gustiness must be positive (calm air divides by it), got %r"
+            % (gustiness,))
+    return [LouisDrag(gustiness=gustiness)] if diagnostics is None else list(diagnostics)
+
+
+class Constants(NamedTuple):
+    """Physical constants, read when a component is built."""
+
+    Rd: float
+    Cp: float
+    g: float
+    karman: float
+    Rv: float       # of the active condensible, like the three below
+    Lv: float
+    rho_l: float    # density of its liquid
+    eps_v: float    # Rv / Rd - 1
+
+
+def read_constants():
+    condensible = get_condensible_constants()
+    Rd = get_constant('gas_constant_of_dry_air', 'J kg^-1 K^-1')
+    return Constants(
+        Rd=Rd,
+        Cp=get_constant('heat_capacity_of_dry_air_at_constant_pressure', 'J kg^-1 K^-1'),
+        g=get_constant('gravitational_acceleration', 'm s^-2'),
+        karman=get_constant('von_karman_constant', 'dimensionless'),
+        Rv=condensible.Rv,
+        Lv=condensible.Lv,
+        rho_l=(get_constant('density_of_liquid_water', 'kg m^-3')
+               if condensible.is_water else condensible.rho_l),
+        eps_v=condensible.Rv / Rd - 1.0,
+    )
+
+
+class Friction(NamedTuple):
+    c_m: object      # the momentum coefficient, never zero
+    stress: object   # u*^2, m^2 s^-2, with u* at least SMALLEST_FRICTION_VELOCITY
+    psim: object     # kappa / sqrt(C_m)
+    psih: object     # kappa sqrt(C_m) / C_h
+
+
+def friction_scales(c_m, c_h, wind, karman, xp):
+    """u*^2 and the two profile functions that go with the drag coefficients
+    and the gusty ``wind``, safe to divide by."""
+    c_m = xp.maximum(c_m, _SMALLEST_MOMENTUM_COEFFICIENT)
+    c_h = xp.maximum(c_h, _SMALLEST_HEAT_COEFFICIENT)
+    stress = xp.maximum(c_m * wind * wind, SMALLEST_FRICTION_VELOCITY ** 2)
+    root_c_m = xp.sqrt(stress) / wind
+    return Friction(c_m, stress, karman / root_c_m, karman * root_c_m / c_h)
+
+
+def surface_heat_fluxes(surface_fluxes, field, z_lowest, wind, constants, xp):
+    """Upward sensible and latent heat fluxes (W m^-2) at the start of the step.
+
+    ``field(name)`` gives an input or a diagnostic of the component's list."""
+    if surface_fluxes is None:
+        return xp.zeros_like(wind), xp.zeros_like(wind)
+    if surface_fluxes == 'external':
+        return tuple(field(name) for name in SURFACE_HEAT_FLUXES)
+    T, q, p = (field(name)[0] for name in ('air_temperature', 'specific_humidity', 'air_pressure'))
+    fluxes = bulk_fluxes(
+        wind_speed=wind,
+        surface_temperature=field('surface_temperature'),
+        # Dry static energy over c_p, as in StableBoundaryLayer.
+        air_temperature=T + constants.g * z_lowest / constants.Cp,
+        surface_specific_humidity=field('surface_specific_humidity'),
+        air_specific_humidity=q,
+        air_density=p / (constants.Rd * (1.0 + constants.eps_v * q) * T),
+        bulk_coefficient=field(DRAG_HEAT),
+        latent_heat=constants.Lv,
+        heat_capacity=constants.Cp,
+        liquid_density=constants.rho_l,
+    )
+    return fluxes['sensible_heat_flux'], fluxes['latent_heat_flux']

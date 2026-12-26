@@ -1,16 +1,13 @@
 """``YSUBoundaryLayerFortran``: the YSU scheme of ccpp-physics as a component."""
 import numpy as np
-from sympl import Stepper, get_constant, initialize_numpy_arrays_with_properties
+from sympl import Stepper, initialize_numpy_arrays_with_properties
 
 from ..._core.atmospheric_properties import get_active_condensible
-from ..._core.condensibles import get_condensible_constants
 from ..._core.diagnostic_lists import run_diagnostics
 from ..._core.fortran import load_extension, unavailable_error
 from ..._core.jax_support import is_jax_array
-from ..._core.surface_fluxes import bulk_fluxes
 from ..._core.tracers import check_no_later_tracers, registered_tracer_properties
 from ..stable_boundary_layer.diffusivity import bulk_richardson_number, layer_heights
-from ..stable_boundary_layer.drag import LouisDrag
 from .interface import (
     DRAG_HEAT,
     DRAG_MOMENTUM,
@@ -21,6 +18,10 @@ from .interface import (
     SURFACE_HEAT_FLUXES,
     VAPOUR_FLUX,
     component_properties,
+    drag_list,
+    friction_scales,
+    read_constants,
+    surface_heat_fluxes,
 )
 
 _ysu = load_extension("_ysu")
@@ -29,13 +30,6 @@ _PORT = 'YSUBoundaryLayer'
 _CLOUD = ('cloud_liquid_water_mixing_ratio', 'cloud_ice_mixing_ratio')
 _SHORTWAVE_HEATING = 'air_temperature_tendency_from_shortwave'
 _LONGWAVE_HEATING = 'air_temperature_tendency_from_longwave'
-#: m s^-1. The Fortran divides by u*^3, and its momentum counter-gradient under
-#: a cooling cloud top grows as 1/u*^2, so u* must not go to zero with the drag
-#: coefficient (``FriersonDrag``'s does over a very stable surface).
-_SMALLEST_FRICTION_VELOCITY = 0.01
-#: Stand-ins for zero drag coefficients where the Fortran divides by them.
-_SMALLEST_MOMENTUM_COEFFICIENT = 1e-20
-_SMALLEST_HEAT_COEFFICIENT = 1e-30
 #: m s^-1. The Fortran's ``wspd`` enters its drag, as 1/wspd^2, and the momentum
 #: counter-gradient, as 1/wspd, and nothing else: this one takes both away.
 _WIND_WITHOUT_DRAG = 1e8
@@ -108,7 +102,8 @@ class YSUBoundaryLayerFortran(Stepper):
     |v| being the wind with ``gustiness`` and |u_1| the one without (1.5 times at
     0.5 m/s with the default 1 m/s), because the Fortran has one wind speed for
     this term and the drag. With ``surface_fluxes=None`` the surface exchanges
-    nothing, but its friction still drives the mixing of the air. The friction
+    nothing, but its friction still drives the mixing of the air, which in
+    ``YSUBoundaryLayer`` it does not. The friction
     velocity is at least 0.01 m/s, so weak mixing remains in that mode and where
     the drag vanishes. The heat
     and vapour fluxes are explicit, so a step long enough for them to exchange
@@ -167,10 +162,7 @@ class YSUBoundaryLayerFortran(Stepper):
             raise ValueError(
                 "YSUBoundaryLayerFortran cannot report the air's response: the "
                 "Fortran does not return its diffusivities. Use %s." % _PORT)
-        if not gustiness > 0.0:
-            raise ValueError(
-                "gustiness must be positive (calm air divides by it), got %r"
-                % (gustiness,))
+        self._diagnostics = drag_list(diagnostics, gustiness)
         species = get_active_condensible()
         if cloud_top_mixing and species != 'water':
             raise ValueError(
@@ -196,25 +188,12 @@ class YSUBoundaryLayerFortran(Stepper):
                        *(name for name in tracers if name not in cloud_slots))
         self.output_properties = {**OUTPUT_PROPERTIES, **tracers}
 
-        self._diagnostics = (
-            [LouisDrag(gustiness=gustiness)] if diagnostics is None else list(diagnostics))
         self.input_properties, own_diagnostics, exposed = component_properties(
             self, surface_fluxes, self._diagnostics, {**tracers, **cloud_inputs})
         self._exposed_diagnostics = tuple(exposed)
         self.diagnostic_properties = {**exposed, **own_diagnostics}
 
-        condensible = get_condensible_constants()
-        self._Rd = get_constant('gas_constant_of_dry_air', 'J kg^-1 K^-1')
-        self._Cp = get_constant(
-            'heat_capacity_of_dry_air_at_constant_pressure', 'J kg^-1 K^-1')
-        self._g = get_constant('gravitational_acceleration', 'm s^-2')
-        self._k = get_constant('von_karman_constant', 'dimensionless')
-        self._Rv = condensible.Rv
-        self._Lv = condensible.Lv
-        self._eps_v = condensible.Rv / self._Rd - 1.0
-        self._rho_l = (
-            get_constant('density_of_liquid_water', 'kg m^-3')
-            if condensible.is_water else condensible.rho_l)
+        self._constants = read_constants()
         super().__init__(**kwargs)
 
     def array_call(self, state, timestep):
@@ -234,28 +213,24 @@ class YSUBoundaryLayerFortran(Stepper):
         u, v = field('eastward_wind'), field('northward_wind')
         p, p_int = field('air_pressure'), field('air_pressure_on_interface_levels')
         ps = field('surface_air_pressure')
-        Rd, Cp, g = self._Rd, self._Cp, self._g
+        constants = self._constants
+        Rd, Cp, g, eps_v = constants.Rd, constants.Cp, constants.g, constants.eps_v
         dt = float(timestep.total_seconds())
 
-        z, z_int = layer_heights(T, q, p, p_int, ps, Rd, g, self._eps_v, np)
+        z, z_int = layer_heights(T, q, p, p_int, ps, Rd, g, eps_v, np)
         _, wind, richardson = bulk_richardson_number(
             T[0], q[0], u[0], v[0], p[0], ps, field('surface_temperature'),
-            field('surface_specific_humidity'), Rd, Cp, g, self._eps_v,
+            field('surface_specific_humidity'), Rd, Cp, g, eps_v,
             ps,                     # any reference pressure: it cancels
             self._gust, np)
 
-        # u*^2, and the profile functions psim = kappa / sqrt(C_m) and
-        # psih = kappa sqrt(C_m) / C_h that go with the drag coefficients.
-        c_m = np.maximum(field(DRAG_MOMENTUM), _SMALLEST_MOMENTUM_COEFFICIENT)
-        c_h = np.maximum(field(DRAG_HEAT), _SMALLEST_HEAT_COEFFICIENT)
-        stress = np.maximum(c_m * wind * wind, _SMALLEST_FRICTION_VELOCITY ** 2)
-        root_c_m = np.sqrt(stress) / wind
-        psim = self._k / root_c_m
-        psih = self._k * root_c_m / c_h
+        c_m, stress, psim, psih = friction_scales(
+            field(DRAG_MOMENTUM), field(DRAG_HEAT), wind, constants.karman, np)
 
-        sensible, latent = self._surface_heat_fluxes(fields, T, q, p, z, wind)
+        sensible, latent = surface_heat_fluxes(
+            self._surface_fluxes, field, z[0], wind, constants, np)
         # The Fortran's density of the lowest layer: surface pressure, not p[0].
-        rho_surface = ps / (Rd * T[0] * (1.0 + self._eps_v * q[0]))
+        rho_surface = ps / (Rd * T[0] * (1.0 + eps_v * q[0]))
         # Its drag is rho_surface u*^2 |u_1| / wspd^2. This wspd makes that
         # rho C_m wind with rho at p[0], the drag of StableBoundaryLayer, also
         # where u* is at its floor.
@@ -277,9 +252,9 @@ class YSUBoundaryLayerFortran(Stepper):
             u, v, T, mixed, p, p_int, (p / reference) ** (Rd / Cp), g * z, g * z_int,
             shortwave, longwave, ps, stress,
             np.zeros_like(ps),      # the roughness length, which the Fortran does not use here
-            psim, psih, sensible / (rho_surface * Cp), latent / (rho_surface * self._Lv),
+            psim, psih, sensible / (rho_surface * Cp), latent / (rho_surface * constants.Lv),
             wspd, richardson,
-            g=g, rd=Rd, cp=Cp, rv=self._Rv, latent_heat=self._Lv, karman=self._k,
+            g=g, rd=Rd, cp=Cp, rv=constants.Rv, latent_heat=constants.Lv, karman=constants.karman,
             dt=0.5 * dt,            # the Fortran solves over twice the dt it is given
             cloud_top_mixing=self._cloud_top_mixing,
         )
@@ -311,25 +286,3 @@ class YSUBoundaryLayerFortran(Stepper):
         diagnostics['surface_downward_northward_stress'][:] = northward[0]
         diagnostics['boundary_layer_height'][:] = result.height
         return diagnostics, new_state
-
-    def _surface_heat_fluxes(self, fields, T, q, p, z, wind):
-        """Upward sensible and latent heat fluxes (W m^-2) of the step."""
-        if self._surface_fluxes is None:
-            return np.zeros_like(wind), np.zeros_like(wind)
-        if self._surface_fluxes == 'external':
-            return tuple(np.asarray(fields[name], dtype=np.float64)
-                         for name in SURFACE_HEAT_FLUXES)
-        fluxes = bulk_fluxes(
-            wind_speed=wind,
-            surface_temperature=np.asarray(fields['surface_temperature']),
-            # Dry static energy over c_p, as in StableBoundaryLayer.
-            air_temperature=T[0] + self._g * z[0] / self._Cp,
-            surface_specific_humidity=np.asarray(fields['surface_specific_humidity']),
-            air_specific_humidity=q[0],
-            air_density=p[0] / (self._Rd * (1.0 + self._eps_v * q[0]) * T[0]),
-            bulk_coefficient=np.asarray(fields[DRAG_HEAT]),
-            latent_heat=self._Lv,
-            heat_capacity=self._Cp,
-            liquid_density=self._rho_l,
-        )
-        return fluxes['sensible_heat_flux'], fluxes['latent_heat_flux']

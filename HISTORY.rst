@@ -5,6 +5,18 @@ History
 Unreleased
 ----------
 
+* **Added** — ``YSUBoundaryLayer``, climt's port of the YSU nonlocal boundary layer (Hong, Noh and
+  Dudhia 2006). Over a heated surface it mixes the whole layer, with a counter-gradient term for heat
+  and momentum and entrainment through the top; elsewhere it mixes as ``StableBoundaryLayer`` does, so
+  a night side stays coupled. It takes the place of ``StableBoundaryLayer`` in a column, under
+  ``CoupledSurface`` or in the GFS core. It mixes dry static energy and returns the kinetic energy it
+  removes as heat, so the column's energy closes to round-off; ``friction_heating=False`` gives the
+  comparison with ``StableBoundaryLayer``, and ``counter_gradient=False`` and ``entrainment=False``
+  switch the nonlocal terms off. It reports the fluxes between layers. It needs climt-fv 0.3.0, whose
+  ``column_diffusion`` does the mixing, and says so when it is built without it; ``import climt`` does
+  not import climt-fv. It does not run on JAX arrays yet, nor report the air's response. For 18,000
+  columns of 28 levels it takes 0.12 s a call, against 0.08 for ``StableBoundaryLayer`` on one thread
+  and 0.02 on eleven. No default changes.
 * **Added** — ``YSUBoundaryLayerFortran``, the YSU nonlocal boundary layer (Hong, Noh and Dudhia
   2006) run by the original ccpp-physics Fortran, unchanged but for its cloud-top switch, which is
   now an argument. It takes the place of ``StableBoundaryLayer`` in
