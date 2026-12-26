@@ -13,7 +13,9 @@ must be complete.
 It prints the area-weighted global mean over sea of the annual mean
 (the months weighted by their lengths in a 365-day year). In a slab with this
 convergence that number is the heat the mixed layer loses to the deep layer,
-reported as the deep uptake.
+reported as the deep uptake. If the run itself had a prescribed convergence
+(``--heat-convergence``, the heat sink of ``ocean_ladder_heat_sink.py``), the
+file includes it, so the slab needs no second one; its mean is printed apart.
 
 Example::
 
@@ -22,6 +24,7 @@ Example::
 """
 import argparse
 import calendar
+import json
 import os
 
 import numpy as np
@@ -60,13 +63,13 @@ def cell_weights(lat, nlon):
     return np.repeat(w[:, None], nlon, axis=1)
 
 
-def monthly_climatology(run_dir, first, last):
-    """(12, lat, lon) climatology of VARIABLE over model years first..last, and its units."""
+def monthly_climatology(run_dir, first, last, variable=VARIABLE):
+    """(12, lat, lon) climatology of ``variable`` over model years first..last, and its units."""
     with xr.open_dataset(os.path.join(run_dir, "daily_means.nc")) as ds:
         times = ds["time"].values.astype("datetime64[D]")
-        field = np.asarray(ds[VARIABLE].values, dtype=float)
+        field = np.asarray(ds[variable].values, dtype=float)
         n_steps = np.asarray(ds["n_steps"].values, dtype=float)
-        units = ds[VARIABLE].attrs.get("units", "W m^-2")
+        units = ds[variable].attrs.get("units", "W m^-2")
     years = times.astype("datetime64[Y]").astype(int) + 1970
     model_year = years - years[0] + 1
     months = times.astype("datetime64[M]").astype(int) % 12
@@ -93,6 +96,19 @@ def sea_annual_mean(clim, sea, weights):
     annual = np.tensordot(MONTH_DAYS, clim, axes=1) / MONTH_DAYS.sum()
     w = np.where(sea, weights, 0.0)
     return float(np.sum(w * np.where(sea, annual, 0.0)) / np.sum(w))
+
+
+def prescribed_convergence(run_dir):
+    """(12, lat, lon) convergence the run was given with --heat-convergence, or None."""
+    path = os.path.join(run_dir, "run_config.json")
+    if not os.path.isfile(path):
+        return None
+    with open(path) as f:
+        source = json.load(f).get("heat_convergence")
+    if source is None:
+        return None
+    with xr.open_dataset(source) as ds:
+        return np.asarray(ds[VARIABLE].transpose("month", "lat", "lon").values, dtype=float)
 
 
 def write(path, clim, lat, lon, units, run_dir, first, last):
@@ -122,10 +138,18 @@ def main(argv=None):
     if not np.all(np.isfinite(clim[:, sea])):
         raise SystemExit("{} is not finite on some sea cells".format(VARIABLE))
     write(args.out, clim, lat, lon, units, args.run, first, last)
-    mean = sea_annual_mean(clim, sea, cell_weights(lat, lon.size))
+    weights = cell_weights(lat, lon.size)
+    mean = sea_annual_mean(clim, sea, weights)
     print("wrote {} (model years {}-{})".format(args.out, first, last))
-    print("global mean over sea of the annual-mean {} = {:.4f} {} "
-          "(deep uptake, spec 4.4)".format(VARIABLE, mean, units))
+    total = "global mean over sea of the annual-mean {} = {:.4f} {}".format(VARIABLE, mean, units)
+    given = prescribed_convergence(args.run)
+    if given is None:
+        print(total + " (deep uptake, spec 4.4)")
+    else:
+        sink = sea_annual_mean(given, sea, weights)
+        print(total)
+        print("  prescribed heat convergence of that run = {:.4f} {}".format(sink, units))
+        print("  the rest = {:.4f} {} (deep uptake, spec 4.4)".format(mean - sink, units))
     return mean
 
 
