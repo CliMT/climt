@@ -33,13 +33,15 @@ run-to-run spread, nonlocal mixing does not matter for this planet.
 
 1. A climt component, `YSUBoundaryLayer`, usable wherever `StableBoundaryLayer` is: in a column,
    with `CoupledSurface`, with the GFS core, with NumPy and with JAX.
-2. A wrapper of the original Fortran, as the reference the port is tested against.
+2. The original Fortran as a component of its own, `YSUBoundaryLayerFortran`, with the same
+   interface. It can run in a column or a GCM, and it is also the reference for the port.
 3. The fluxes between layers as outputs, so that any budget can be closed from them.
 4. Energy, vapour and momentum budgets that close to round-off in the component's own terms.
 5. Switches for the nonlocal terms, so that an experiment can change them and nothing else.
 
 **Not goals:** the CCPP wrapper generator; replacing `StableBoundaryLayer` or changing any
-default; moving other climt components to climt-fv's solver; a boundary-layer scheme that carries
+default; moving other climt components to climt-fv's solver (section 7 says which could, as later
+work of its own); a boundary-layer scheme that carries
 its own cloud water; the climt-fv dycore adapter; the dry-land TRAPPIST-1e set-up.
 
 **It fails, even if it runs, if** the night side decouples from the surface again; if a comparison
@@ -63,7 +65,8 @@ the scheme for JAX; or if the energy of the column depends on the timestep or th
 | B. YSU inside climt-fv | The whole scheme moves. | One repository. | climt's surfaces, drag and constants would have to be passed through. Joy ruled it out. |
 | C. YSU in climt with climt's own solver | As `StableBoundaryLayer` does now. | No new dependency. | A numba and a JAX version of everything, and the fluxes rebuilt after the solve. |
 
-Joy chose fluxes as the output, then that YSU should use climt-fv within it (26 December).
+Joy chose fluxes as the output, then that YSU should use climt-fv within it, and then that the
+Fortran should be a component in its own right (26 December).
 
 ## The design
 
@@ -71,25 +74,42 @@ Joy chose fluxes as the output, then that YSU should use climt-fv within it (26 
 
 climt-fv has no implicit diffusion today: its only diffusion is explicit. It gets one core function:
 
-    column_diffusion(c, mass, conductance, flux, dt, exchange, target) -> (new c, fluxes)
+    column_diffusion(c, mass, conductance, flux, dt, first=(0, 0), last=(0, 0)) -> (new c, fluxes)
 
 It solves, for every column at once along axis 0,
 
     mass (c′ − c)/dt = −(F above − F below),    F = flux − conductance (c′ above − c′ below)
 
 - `mass` is kg m⁻² per layer and `conductance` is ρK/Δz between layers (kg m⁻² s⁻¹).
-  climt passes it as g ρ² K / (p below − p above), the form `StableBoundaryLayer` uses.
+  climt passes it as g ρ² K / (p below − p above), the form `StableBoundaryLayer` uses. For heat in
+  ice or soil they are ρ c Δz and the thermal conductance.
 - `flux` is explicit, on all interfaces: the ground's flux and YSU's nonlocal fluxes.
-- `exchange (target − c′)` is an optional implicit bulk flux at the ground, used for drag, and for
-  heat and vapour when the component computes its own surface fluxes.
+- `first` and `last` are optional implicit fluxes at the two ends, each `(exchange, target)` for
+  exchange × (target − c′) into the column. They give surface drag, a linearised surface flux, or a face held at a
+  fixed value.
 - It returns F with the new profile. Each layer's change is then the difference of two returned
   fluxes by construction. This is an identity, not an approximation.
 
 F is positive towards increasing index, so the function does not care which end is the ground.
 
-*Tested in a prototype:* layer budgets close to 10⁻¹² of the flux; it matches climt's
-`_diffuse_profile` to 3 × 10⁻¹³ K; NumPy and JAX agree to 10⁻¹². On one thread, for 18,048 columns
-of 28 levels, one field takes 6.5 ms in NumPy, 3.4 ms in JAX and 17 ms in climt's numba kernel.
+**Validation.** I ran the prototype against exact solutions, all in under two seconds. These become
+climt-fv's tests for the function:
+
+| Exact solution | What it checks | Result |
+|---|---|---|
+| Decaying cosine, 10 to 80 layers | space, even and stretched layers | second order (stretched: 1.6 rising to 1.9) |
+| The same, 10 to 80 steps | time, NumPy and JAX | first order, as backward Euler should be |
+| Legendre mode with K ∝ z(H − z) | K that varies as in a boundary layer | second order |
+| Half-space under a steady flux (Carslaw & Jaeger) | prescribed surface flux | 0.015% error at the finest |
+| Half-space with a bulk flux (Carslaw & Jaeger) | implicit surface flux, and the flux returned | 0.015% |
+| Snow on ice, sudden contact | a jump in conductivity | second order |
+| Snow on ice, both faces held | implicit fluxes at both ends | flux to 10⁻⁹ |
+| Step profile, K dt/Δz² up to 10⁸ | very long steps | no overshoot, no ringing |
+
+Layer budgets close to 10⁻¹² of the flux, NumPy and JAX agree to 10⁻¹², and it matches climt's
+`_diffuse_profile` to 3 × 10⁻¹³ K. On one thread, for 18,048 columns of 28 levels, one field takes
+6.5 ms in NumPy, 3.4 ms in JAX and 17 ms in climt's numba kernel. The numba kernel also runs on
+several threads, which I did not time.
 
 It needs the tridiagonal solver `climt_fv.tridiagonal`, which is written but sits on the unmerged
 branch `design/dycore-acoustic-substeps`. That module goes to climt-fv's `main` first, by itself.
@@ -211,21 +231,78 @@ There are two energies, and the design must not mix them up.
 This design delivers the first, plus a column test that passes the fluxes through climt-fv's rule.
 Connecting it to the climt-fv dycore waits for that dycore's adapter.
 
-### 6. The Fortran wrapper
+### 6. The Fortran component
 
-`climt_fortran._ysu` wraps `ysuvdif.F90` from ccpp-physics through cffi, like the other wrappers.
-The source is unchanged except that the cloud-top switch, a compile-time constant, becomes an
-argument. The file is Apache-2.0 and climt is BSD-3-Clause, so its licence and a note of the change
-go with it.
+`YSUBoundaryLayerFortran(Stepper)` runs the original `ysuvdif.F90` from ccpp-physics through
+`climt_fortran._ysu` and cffi, like climt's other Fortran. It takes and returns the same state,
+surface-flux modes and diagnostics as `YSUBoundaryLayer`, so one can replace the other in a column,
+under `CoupledSurface` or in the GFS core. It gets its own docs page, tests and conservation test.
 
-It is a function used by tests and scripts, not a second component: it mixes θ, returns no fluxes
-and steps with twice the timestep. To be compared with it, the port's internal function (not the
-component) accepts θ as the mixed quantity, the doubled timestep and YSU's own stable K. The
-prototype matched the Fortran this way, to 3 × 10⁻¹¹ or better, in all five June test cases with
-the cloud-top switch on and off.
+The physics is the published scheme, unchanged. That makes it differ from the port in ways its
+docstring must state:
+
+| | `YSUBoundaryLayerFortran` | `YSUBoundaryLayer` |
+|---|---|---|
+| Heat mixed | θ: loses 0.3% of the sensible heat over the ocean, 1.8% at 200 W m⁻² | s: closes |
+| Friction heat | not returned | returned |
+| Stable mixing | YSU's own, 1/(1 + 5 Ri)²: **the night side can decouple** | Louis, long tail |
+| Cloud | YSU's cloud-top term, `cloud_top_mixing=False` by default, water only | cloudy buoyancy |
+| Surface fluxes in `'bulk'` mode | from the start of the step | implicit |
+| `report_air_response` | refused | available |
+| JAX | none; the JAX builders refuse it | yes |
+
+- **Timestep:** the Fortran solves over twice the `dt` it is given, and uses `dt` for nothing else.
+  The component passes half of climt's, so the solve covers one climt step.
+- **Fluxes between layers:** the Fortran returns only tendencies. The fluxes are the sum of
+  mass × tendency from the top down. For heat, the value at the ground therefore differs from the
+  surface flux by the loss in the table. A test pins that loss.
+- **Source:** the cloud-top switch, a compile-time constant, becomes an argument. Nothing else
+  changes. The file is Apache-2.0 and climt is BSD-3-Clause, so its licence and a note of the change
+  go with it.
+- **Parity:** for the tests, the port's internal function (not the component) accepts θ as the mixed
+  quantity and YSU's own stable K. The prototype matched the Fortran this way, to 3 × 10⁻¹¹ or
+  better, in all five June cases with the cloud-top switch on and off.
+
+### 7. Where else climt could use the column solve
+
+I checked every tridiagonal solve in climt. "Same" means the component's own system, solved by
+`column_diffusion`, gives the same answer to round-off.
+
+| Component | Now | Could it use it? | Results |
+|---|---|---|---|
+| `StableBoundaryLayer`, `SimpleBoundaryLayer` | shared `_diffuse_profile`, with a JAX twin for the first | yes | same (3 × 10⁻¹³ K) |
+| `SimplePhysics` | its own matrix | yes | same (3 × 10⁻¹⁶, relative) |
+| `SecondBEST` soil | its own matrix, linearised surface flux | yes | same (10⁻¹³ K and W m⁻²) |
+| `SeaIce`, `LandIce` | `solve_column`, with a JAX twin for land ice | yes, **with the most to gain** | change, see below |
+| `ThicknessDistributionSeaIce` | ice has no layers; it diffuses in thickness | yes by its equations, not run; little gain | – |
+| `CodronOcean` | explicit horizontal diffusion with coasts | no: two-dimensional | – |
+| Spline and monthly-SST interpolation | tridiagonal, but not diffusion | no | – |
+
+**Ice.** `solve_column` is Crank–Nicolson with end nodes that hold no heat. I ran it by itself, with
+the melting rule of `SeaIce` and `LandIce` but not the components, against `column_diffusion`:
+
+- *Budget:* in one step it misses up to 9.5 W m⁻² under a daily cycle of 100 W m⁻², because
+  half of each step's flux is the previous step's. The error cancels over the following steps (below
+  0.001 W m⁻² in the mean over days 11 to 20, with and without a melting skin), so I found no
+  long-term leak.
+  `column_diffusion` closes every step to 10⁻⁹. Today's conservation tests for ice run with zero
+  forcing for this reason.
+- *Skin temperature:* the skin sits a whole layer Δz from the first cell instead of half a layer, so
+  it is wrong by F Δz/(2k). After a day of 50 W m⁻² into ice, with 0.1 m layers, the exact answer is
+  8.05 K, climt gives 9.21 K and the half-layer skin gives 8.09 K. With 0.3 m layers climt gives 11.91 K.
+  This comes from the layout of the nodes. Changing the solver alone would not mend it.
+- *Ringing:* small. A thin snowpack cooled suddenly warms by up to 0.05 K, where it should only cool.
+
+**What it would take.** climt-fv becomes a required dependency of climt, and it is not on PyPI yet.
+The kernels are written per column for numba and would become one NumPy/JAX source each, which would
+also give SeaIce, the soil, `SimplePhysics` and `SimpleBoundaryLayer` JAX versions of this step.
+
+**Proposed order, each its own change after YSU:** the soil and the boundary layers first, because
+no result moves. Ice last, because its results do, so it needs its own measurement on Earth.
 
 ## Tests
 
+- **Column solve:** the exact solutions of section 1, in climt-fv.
 - **Parity:** port against Fortran in the five June cases with the cloud-top term off, to 10⁻¹⁰;
   NumPy against JAX to 10⁻¹².
 - **Budgets:** heat with friction, vapour, momentum and a tracer close to round-off at 90 s and
@@ -235,6 +312,8 @@ the cloud-top switch on and off.
 - **Night side:** a column cooled from below in light wind for 50 days keeps its surface
   temperature within 0.1 K of `StableBoundaryLayer`, with friction heat off.
 - **Other condensibles:** methane in nitrogen, and water in hydrogen, where vapour is heavy.
+- **Fortran component:** the June fixtures through the component itself, its heat loss pinned, and a
+  run in the GFS core.
 - **Coupling:** `CoupledSurface` with `'external'` fluxes and with the reported R, and the interface
   residual.
 
@@ -251,20 +330,23 @@ the cloud-top switch on and off.
 ## Order of work
 
 1. climt-fv: `tridiagonal`, then `column_diffusion`, then a release.
-2. The Fortran wrapper and its fixtures.
+2. `YSUBoundaryLayerFortran` and its fixtures.
 3. The published scheme, with its fluxes, budgets and JAX.
 4. Cloudy buoyancy.
 5. The column experiment with Emanuel, then the hand-over of the GCM runs.
+6. Separately, if Joy wants it: the other components of section 7.
 
 ## Calls I made, for Joy to check
 
 1. **climt-fv's gate.** The rule of 13 December keeps climt-fv out of climt until its validation
-   against published results passes. That validation is of horizontal transport. I read Joy's request
-   as letting this one column function through on its own tests.
+   against published results passes. That validation is of horizontal transport. Joy asked for the
+   diffusion to be validated, and I take the exact solutions of section 1 as its gate.
 2. **No numba version.** One NumPy/JAX source, with the Fortran as the reference. climt's
    `AGENTS.md` makes the numba kernel the reference and names one shared tridiagonal solver, so it
    gets a sentence for this exception.
-3. **The Fortran is a function, not a component,** so a GCM cannot run it.
+3. **Names.** The port is `YSUBoundaryLayer` and the Fortran `YSUBoundaryLayerFortran`. For Emanuel
+   climt does the reverse (`EmanuelConvection` is the Fortran), but here the port is the one meant
+   for the planets.
 4. **Cloudy buoyancy is off by default,** because it needs a cloud scheme and radiation in the state.
 5. **Radiative heating in the cloud is longwave plus shortwave.** The prototype had only longwave;
    on the day side the sun warms the cloud top.
