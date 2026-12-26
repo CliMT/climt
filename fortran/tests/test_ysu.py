@@ -141,3 +141,56 @@ def test_a_single_level_is_refused():
             given[name] = given[name][..., :levels, :]
     with pytest.raises(ValueError, match="two levels"):
         run_ysu(**given)
+
+
+def never_stable_columns(cloud_level):
+    """Two unstable 30-level columns of one potential temperature, so that the
+    boundary layer reaches the top level. The second holds cloud at
+    ``cloud_level`` (from 0); the first holds none."""
+    given = arguments("unstable")
+    for name, _ in ARRAYS:
+        given[name] = np.ascontiguousarray(given[name][..., :2])
+    given["t"] = 295.0 * given["exner"]
+    given["tracers"][1:] = 0.0
+    given["tracers"][1, cloud_level, 1] = 1e-3
+    return given
+
+
+def test_reading_past_the_top_level_is_refused():
+    given = never_stable_columns(cloud_level=28)
+    assert given["u"].shape[0] == 30
+    with pytest.raises(RuntimeError, match=r"cloud_top_mixing: in columns \[1\] .*top level"):
+        run_ysu(**given)
+
+
+@pytest.mark.parametrize("cloud_level, cloud_top_mixing", ((28, False), (10, True)))
+def test_the_top_level_is_reached_without_reading_past_it(cloud_level, cloud_top_mixing):
+    given = never_stable_columns(cloud_level)
+    result = run_ysu(**dict(given, cloud_top_mixing=cloud_top_mixing))
+    np.testing.assert_array_equal(result.top_level, 30)
+
+
+@pytest.mark.parametrize("value", (0.0, -300.0))
+def test_non_positive_dt_is_refused(value):
+    with pytest.raises(ValueError, match="^dt:"):
+        run_ysu(**dict(arguments("unstable"), dt=value))
+
+
+@pytest.mark.parametrize("name", ("wind", "stress"))
+@pytest.mark.parametrize("value", (0.0, -1.0))
+def test_non_positive_wind_or_stress_is_refused(name, value):
+    given = arguments("unstable")
+    given[name][2] = value  # one column is enough
+    with pytest.raises(ValueError, match="^%s:" % name):
+        run_ysu(**given)
+
+
+@pytest.mark.parametrize("value", (1, 0, "off", None))
+def test_cloud_top_mixing_must_be_a_bool(value):
+    with pytest.raises(TypeError, match="^cloud_top_mixing:"):
+        run_ysu(**arguments("unstable", cloud_top_mixing=value))
+
+
+def test_a_numpy_bool_is_a_bool():
+    assert_same(run_ysu(**arguments("cloudy", cloud_top_mixing=np.False_)),
+                run_ysu(**arguments("cloudy", cloud_top_mixing=False)))

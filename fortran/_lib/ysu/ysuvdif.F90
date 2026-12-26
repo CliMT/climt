@@ -1,3 +1,4 @@
+! Modified by climt: ysu_topdown_pblmix, a constant upstream, is an argument of ysuvdif_run (see README).
 !> \file ysuvdif.F90
 !! This file contains the CCPP-compliant YSU scheme which computes
 !! subgrid vertical turbulence mixing using traditional K-profile method

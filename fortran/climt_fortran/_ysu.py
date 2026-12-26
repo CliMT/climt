@@ -48,13 +48,23 @@ def run_ysu(u, v, t, tracers, p, p_int, exner, phi, phi_int, shortwave_heating, 
     so it has no effect.
 
     ``dt`` (s) is passed as given: the Fortran solves over ``2 * dt``.
-    ``cloud_top_mixing`` turns on the scheme's mixing driven by cooling at
-    the cloud top.
+    ``cloud_top_mixing`` (a bool) turns on the scheme's mixing driven by
+    cooling at the cloud top. With it on, a column whose boundary layer
+    reaches the top level, with cloud one level below, makes the scheme read
+    one level past its arrays (see ``_lib/ysu/README``). Such a result is
+    meaningless, so RuntimeError is raised, naming the columns (from 0).
+
+    ``dt``, ``wind`` and ``stress`` must be positive: the scheme divides by
+    them.
     """
     check_array("u", u, _FLOAT64)
     if u.ndim != 2 or u.shape[0] < 2:
         raise ValueError("u: expected shape (nlev, ncol) with at least two levels, got %s" % (u.shape,))
     nlev, ncol = u.shape
+    if not isinstance(cloud_top_mixing, (bool, np.bool_)):
+        raise TypeError("cloud_top_mixing: expected a bool, got %s" % type(cloud_top_mixing).__name__)
+    if dt <= 0:
+        raise ValueError("dt: must be positive, got %s" % dt)
     check_array("tracers", tracers, _FLOAT64)
     if tracers.ndim != 3:
         raise ValueError("tracers: expected shape (ntracer, %d, %d), got %s" % (nlev, ncol, tracers.shape))
@@ -73,6 +83,9 @@ def run_ysu(u, v, t, tracers, p, p_int, exner, phi, phi_int, shortwave_heating, 
         (u, v, t, tracers, p, p_int, exner, phi, phi_int, shortwave_heating, longwave_heating,
          surface_pressure, stress, roughness, psim, psih, heat_flux, moisture_flux, wind, richardson),
         specs, [])
+    for name, array in (("stress", stress), ("wind", wind)):
+        if np.any(array <= 0):
+            raise ValueError("%s: must be positive in every column" % name)
 
     result = YSUResult(
         dT=np.empty(levels), du=np.empty(levels), dv=np.empty(levels),
@@ -89,4 +102,19 @@ def run_ysu(u, v, t, tracers, p, p_int, exner, phi, phi_int, shortwave_heating, 
         ffi.from_buffer("int32_t[]", result.top_level), errflg, message)
     if errflg[0] != 0:
         raise RuntimeError(ffi.string(message, 256).decode(errors="replace").strip())
+    if cloud_top_mixing:
+        _check_cloud_top(result, tracers, richardson)
     return result
+
+
+def _check_cloud_top(result, tracers, richardson):
+    """Raise for the columns in which the cloud-top term read past the top
+    level: kpbl is internal to the scheme, so this can only be told afterwards.
+    The access only reads, so dropping the result is enough."""
+    nlev = result.dT.shape[0]
+    cloud = tracers[1, nlev - 2] + tracers[2, nlev - 2]
+    outside = (richardson <= 0) & (result.top_level == nlev) & (cloud > 1e-5)
+    if np.any(outside):
+        raise RuntimeError(
+            "cloud_top_mixing: in columns %s the boundary layer reaches the top level with cloud "
+            "one level below, and the scheme reads past its arrays" % np.flatnonzero(outside).tolist())

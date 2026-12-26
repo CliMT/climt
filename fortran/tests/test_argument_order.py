@@ -254,6 +254,7 @@ def test_ysu_argument_order(monkeypatch):
     shapes = dict.fromkeys(names[:11], (levels, columns))
     shapes.update(tracers=(3, levels, columns), p_int=(levels + 1, columns), phi_int=(levels + 1, columns))
     arrays = {name: np.zeros(shapes.get(name, (columns,))) for name in names}
+    arrays.update(stress=np.ones(columns), wind=np.ones(columns))  # must be positive
     scalars = dict(g=1.5, rd=2.5, cp=3.5, rv=4.5, latent_heat=5.5, karman=6.5, dt=7.5)
     calls = []
     stand_in = types.SimpleNamespace(ysu_columns=lambda *pointers: calls.append(pointers))
