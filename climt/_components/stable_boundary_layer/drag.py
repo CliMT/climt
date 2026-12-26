@@ -1,4 +1,6 @@
 """Standalone Louis (1979) surface drag coefficient diagnostic."""
+import copy
+
 import numpy as np
 from sympl import DiagnosticComponent, get_constant
 
@@ -13,6 +15,24 @@ from .stability import (
 )
 
 _DEFAULTS = StableBoundaryLayerParams._field_defaults
+
+#: Fields of ``StableBoundaryLayerParams`` that ``LouisDrag`` uses too.
+_SHARED_WITH_THE_BOUNDARY_LAYER = (
+    "Rd", "Cp", "g", "k", "eps_v", "P0", "b", "c_star_m", "c_star_h", "R", "gust")
+
+
+def with_louis_parameters(drag, values):
+    """``drag``, a ``LouisDrag``, with the parameters of ``values`` that it uses replaced.
+
+    ``values`` maps fields of ``StableBoundaryLayerParams`` to numbers, or to JAX tracers.
+    For a boundary layer that built its own drag, whose parameters must stay the same as its
+    own. Returns a copy.
+    """
+    new = copy.copy(drag)
+    for name in _SHARED_WITH_THE_BOUNDARY_LAYER:
+        if name in values:
+            setattr(new, "_" + name, values[name])
+    return new
 
 
 @jit_compile(parallel=True)

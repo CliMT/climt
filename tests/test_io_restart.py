@@ -59,7 +59,7 @@ def _need_jax(backend):
         pytest.importorskip("jax")
 
 
-def cheap_column(backend):
+def cheap_column(backend, boundary_layer=climt.StableBoundaryLayer):
     """The moist column described in the module docstring, at 2000-01-01."""
     from tests.column_demo_cases import demo_state
     _need_jax(backend)
@@ -67,7 +67,7 @@ def cheap_column(backend):
         sympl.TimeDifferencingWrapper(climt.HuangCondensation()),
         sympl.UpdateFrequencyWrapper(climt.EmanuelConvectionPython(), timedelta(hours=2)),
         climt.DiagnosticAsTendency(climt.SimCloud(use_omega=False)),
-        sympl.TimeDifferencingWrapper(climt.StableBoundaryLayer()),
+        sympl.TimeDifferencingWrapper(boundary_layer()),
     ]}
     state = demo_state("earth", components)
     state["time"] = START
@@ -191,6 +191,30 @@ def test_resume_mid_month_equals_uninterrupted(tmp_path, backend):
     for name in ("air_temperature", "specific_humidity"):
         np.testing.assert_array_equal(january_b[name].values, january_a[name].values)
     assert open_run(tmp_path / "b")["time_mean_1d"].sizes["time"] == 31
+    assert_stores_equal(tmp_path / "a", tmp_path / "b")
+
+
+@pytest.mark.parametrize("backend", BACKENDS)
+def test_resume_with_the_ysu_boundary_layer(tmp_path, backend):
+    """Two days in one go equal a day, a checkpoint, a new model and the second day."""
+    pytest.importorskip("climt_fv.diffusion")
+
+    def run(root, end, resume=None):
+        model = cheap_column(backend, climt.YSUBoundaryLayer)
+        plan = OutputPlan(root, [Output("snapshot_12h", ["air_temperature", "boundary_layer_height"],
+                                        [Sample(Every(hours=12))]),
+                                 Checkpoint(Every(days=1))], resume=resume)
+        model.run_until(end, outputs=plan)
+        plan.close()
+        return model
+
+    end = START + timedelta(days=2)
+    unbroken = run(tmp_path / "a", end)
+    run(tmp_path / "b", START + timedelta(days=1))
+    resumed = run(tmp_path / "b", end, resume="latest")
+    assert resumed.time == unbroken.time == end
+    assert _np(unbroken.state["boundary_layer_height"]).max() > 100.0
+    assert_states_equal(unbroken.state, resumed.state)
     assert_stores_equal(tmp_path / "a", tmp_path / "b")
 
 

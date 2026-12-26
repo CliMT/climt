@@ -26,6 +26,9 @@ SENSIBLE_FLUX_CORRECTION = "surface_upward_sensible_heat_flux_correction"
 #: ``F_up_applied - F_up_given``, W m^-2 (upward positive). ``CoupledSurface`` adds it
 #: to the given flux, so the air receives the flux the surface actually applied.
 LATENT_FLUX_CORRECTION = "surface_upward_latent_heat_flux_correction"
+#: R (m^2 s kg^-1): what an upward surface flux of 1 kg m^-2 s^-1 adds to a passive amount
+#: per mass in the lowest layer over the step, mixing included.
+AIR_RESPONSE = "air_response_resistance_to_surface_flux"
 #: The lowest layer's temperature rise ``R H / cp`` (K) and humidity rise ``R E`` (kg kg^-1)
 #: from the surface flux the boundary layer applied in its last call, R being its
 #: ``air_response_resistance_to_surface_flux``. The state's lowest-layer values minus these
@@ -33,6 +36,12 @@ LATENT_FLUX_CORRECTION = "surface_upward_latent_heat_flux_correction"
 #: formula with the air's response (``bulk_fluxes(..., air_response=R)``).
 AIR_TEMPERATURE_RESPONSE = "air_temperature_response_to_surface_flux"
 AIR_HUMIDITY_RESPONSE = "specific_humidity_response_to_surface_flux"
+#: What ``report_air_response=True`` adds to a boundary layer's diagnostics.
+AIR_RESPONSE_PROPERTIES = {
+    AIR_RESPONSE: {'dims': ['*'], 'units': 'm^2 s kg^-1'},
+    AIR_TEMPERATURE_RESPONSE: {'dims': ['*'], 'units': 'K'},
+    AIR_HUMIDITY_RESPONSE: {'dims': ['*'], 'units': 'kg kg^-1'},
+}
 
 
 def air_response_increments(air_response, sensible_heat_flux, latent_heat_flux,

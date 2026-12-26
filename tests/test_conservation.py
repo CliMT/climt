@@ -323,6 +323,28 @@ class TestSimplePhysicsConservation(AtmosphereMoistEnthalpyConservation):
         return state
 
 
+class TestYSUBoundaryLayerConservation(AtmosphereMoistEnthalpyConservation):
+    """c_p T + L q + u^2/2 against the turbulent fluxes at the ground. tests/test_ysu_boundary_layer.py
+    has the vapour and the momentum, and longer steps."""
+
+    def get_component_instance(self):
+        pytest.importorskip("climt_fv.diffusion")
+        return climt.YSUBoundaryLayer()
+
+    def modify_state(self, state):
+        state["eastward_wind"].values[:] = 20.0
+        state["northward_wind"].values[:] = -5.0
+        state["air_temperature"].values[:] = 290.0 * (
+            state["air_pressure"].values / state["surface_air_pressure"].values) ** 0.25
+        state["surface_temperature"].values[:] = 295.0
+        state["surface_specific_humidity"].values[:] = 0.015
+        return state
+
+    def get_quantity_amount(self, state):
+        winds = (state[name].to_units("m s^-1") for name in ("eastward_wind", "northward_wind"))
+        return get_moist_enthalpy(state) + sum(vertical_integral(state, 0.5 * wind * wind) for wind in winds)
+
+
 class TestDryConvectionConservation(AtmosphereMoistEnthalpyConservation):
     def get_component_instance(self):
         return climt.DryConvectiveAdjustment()

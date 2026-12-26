@@ -241,3 +241,33 @@ def test_argument_order(call, monkeypatch):
     assert [routine for routine, _ in calls] == [routine for routine, _ in EXPECTED[call]]
     for (routine, recorded), (_, expected) in zip(calls, EXPECTED[call]):
         _assert_arguments(module, routine, recorded, expected, arrays)
+
+
+def test_ysu_argument_order(monkeypatch):
+    """``ysu_columns`` gets each argument of ``run_ysu`` in its place. The
+    wrapper calls it from Python, so a stand-in for ``lib`` records the call."""
+    from climt_fortran import _ysu
+
+    levels, columns = 4, 2
+    names = ("u v t tracers p p_int exner phi phi_int shortwave_heating longwave_heating surface_pressure "
+             "stress roughness psim psih heat_flux moisture_flux wind richardson").split()
+    shapes = dict.fromkeys(names[:11], (levels, columns))
+    shapes.update(tracers=(3, levels, columns), p_int=(levels + 1, columns), phi_int=(levels + 1, columns))
+    arrays = {name: np.zeros(shapes.get(name, (columns,))) for name in names}
+    arrays.update(stress=np.ones(columns), wind=np.ones(columns))  # must be positive
+    scalars = dict(g=1.5, rd=2.5, cp=3.5, rv=4.5, latent_heat=5.5, karman=6.5, dt=7.5)
+    calls = []
+    stand_in = types.SimpleNamespace(ysu_columns=lambda *pointers: calls.append(pointers))
+    monkeypatch.setattr(_ysu, "lib", stand_in)
+
+    result = _ysu.run_ysu(**arrays, **scalars, cloud_top_mixing=True)
+
+    def address(pointer):
+        return int(_ysu.ffi.cast("uintptr_t", pointer))
+
+    (pointers,) = calls
+    assert [p[0] for p in pointers[:3]] == [columns, levels, 3]  # ncol, nlev, ntrac
+    assert [address(p) for p in pointers[3:23]] == [arrays[name].ctypes.data for name in names]
+    assert [p[0] for p in pointers[23:30]] == list(scalars.values())
+    assert pointers[30][0] == 1  # the cloud-top switch
+    assert [address(p) for p in pointers[31:37]] == [array.ctypes.data for array in result]

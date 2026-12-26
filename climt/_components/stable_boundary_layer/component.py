@@ -13,6 +13,8 @@ from ..._core.diagnostic_lists import (
 from ..._core.jax_support import is_jax_array, require_x64
 from ..._core.surface_fluxes import (
     AIR_HUMIDITY_RESPONSE,
+    AIR_RESPONSE,
+    AIR_RESPONSE_PROPERTIES,
     AIR_TEMPERATURE_RESPONSE,
     air_response_increments,
     bulk_conductance,
@@ -22,10 +24,9 @@ from ..._core.surface_fluxes import (
 from ..._core.tracers import check_no_later_tracers, registered_tracer_properties
 from ..simple_boundary_layer.component import (
     _FLUX_MODES,
-    _RESPONSE_NAME,
     _diffuse_profile,
 )
-from .drag import LouisDrag
+from .drag import LouisDrag, with_louis_parameters
 from .stability import (
     _STABLE_FUNCTIONS,
     StableBoundaryLayerParams,
@@ -37,19 +38,6 @@ from .stability import (
 _DEFAULTS = StableBoundaryLayerParams._field_defaults
 _CM_NAME = 'surface_drag_coefficient_for_momentum_in_air'
 _CH_NAME = 'surface_drag_coefficient_for_heat_in_air'
-_DRAG_PARAM_ATTRS = {
-    'Rd': '_Rd',
-    'Cp': '_Cp',
-    'g': '_g',
-    'k': '_k',
-    'eps_v': '_eps_v',
-    'P0': '_P0',
-    'b': '_b',
-    'c_star_m': '_c_star_m',
-    'c_star_h': '_c_star_h',
-    'R': '_R',
-    'gust': '_gust',
-}
 
 _OWN_INPUT_PROPERTIES = {
     'air_temperature': {'dims': ['mid_levels', '*'], 'units': 'degK'},
@@ -340,12 +328,7 @@ class StableBoundaryLayer(Stepper):
                 own_inputs[name] = {'dims': ['*'], 'units': 'W m^-2'}
 
         if self._report_air_response:
-            own_diagnostics[_RESPONSE_NAME] = {
-                'dims': ['*'], 'units': 'm^2 s kg^-1'}
-            own_diagnostics[AIR_TEMPERATURE_RESPONSE] = {
-                'dims': ['*'], 'units': 'K'}
-            own_diagnostics[AIR_HUMIDITY_RESPONSE] = {
-                'dims': ['*'], 'units': 'kg kg^-1'}
+            own_diagnostics.update(AIR_RESPONSE_PROPERTIES)
 
         self._has_default_drag = diagnostics is None
         if diagnostics is None:
@@ -432,16 +415,7 @@ class StableBoundaryLayer(Stepper):
         new = copy.copy(self)
         new._params = self._params._replace(**values)
         if self._has_default_drag:
-            drag_updates = {
-                _DRAG_PARAM_ATTRS[name]: val
-                for name, val in values.items()
-                if name in _DRAG_PARAM_ATTRS
-            }
-            if drag_updates:
-                new_drag = copy.copy(self._diagnostics[0])
-                for attr, val in drag_updates.items():
-                    setattr(new_drag, attr, val)
-                new._diagnostics = [new_drag]
+            new._diagnostics = [with_louis_parameters(self._diagnostics[0], values)]
         return new
 
     def array_call(self, state, timestep):
@@ -509,7 +483,7 @@ class StableBoundaryLayer(Stepper):
         for i, name in enumerate(self._tracers):
             new_state[name][:] = new_tracers[i]
         if self._report_air_response:
-            diagnostics[_RESPONSE_NAME][:] = response
+            diagnostics[AIR_RESPONSE][:] = response
             d_temperature, d_humidity = air_response_increments(
                 response, sensible, latent, self._params.Cp, self._params.Lv)
             diagnostics[AIR_TEMPERATURE_RESPONSE][:] = d_temperature
@@ -616,7 +590,7 @@ class StableBoundaryLayer(Stepper):
                 res['surface_upward_latent_heat_flux'].reshape(col_shape)
             )
         if self._report_air_response:
-            diagnostics[_RESPONSE_NAME] = res['air_response'].reshape(col_shape)
+            diagnostics[AIR_RESPONSE] = res['air_response'].reshape(col_shape)
             d_temperature, d_humidity = air_response_increments(
                 res['air_response'], sensible, latent,
                 self._params.Cp, self._params.Lv)

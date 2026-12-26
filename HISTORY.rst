@@ -27,6 +27,50 @@ Unreleased
   interpolated. The wind at 60S and 10 hPa in June to August rises from 11-13 to 35-43 m/s
   (ERA5 68-92). To repeat an earlier run, give its values with ``--qcl-val``, ``--linear-*``,
   ``--damped-levels`` and ``--damping-days``. The components' own defaults do not change.
+* **Added** — ``YSUBoundaryLayer``, climt's port of the YSU nonlocal boundary layer (Hong, Noh and
+  Dudhia 2006). Over a heated surface it mixes the whole layer, with a counter-gradient term for heat
+  and momentum and entrainment through the top; elsewhere it mixes as ``StableBoundaryLayer`` does, so
+  a night side stays coupled. It takes the place of ``StableBoundaryLayer`` in a column, under
+  ``CoupledSurface`` or in the GFS core. It mixes dry static energy and returns the kinetic energy it
+  removes as heat, so the column's energy closes to round-off; ``friction_heating=False`` gives the
+  comparison with ``StableBoundaryLayer``, and ``counter_gradient=False`` and ``entrainment=False``
+  switch the nonlocal terms off. It reports the fluxes between layers. It needs climt-fv 0.3.0, whose
+  ``column_diffusion`` does the mixing, and says so when it is built without it; ``import climt`` does
+  not import climt-fv. It runs on JAX arrays, in ``build_column_model(backend="jax")`` and
+  ``build_gcm``, with gradients in the state and in every tuning number (``jax_parameters()``).
+  ``report_air_response=True`` reports the air's response for an implicit surface, as
+  ``StableBoundaryLayer`` does. For 18,000 columns of 28 levels it takes 0.11 s a call with NumPy and
+  0.03 under ``jax.jit`` on a CPU, against 0.02 for ``StableBoundaryLayer`` with either numba or JAX.
+  ``cloud_buoyancy=True`` adds the buoyancy of cloud and of radiative heating inside the layer, for an
+  ocean planet; it reads ``cloud_area_fraction_in_atmosphere_layer`` and the two radiative heating
+  rates. That part is climt's own, untuned, and its size is not confirmed by a case: the
+  stratocumulus of DYCOMS-II RF01 gets 3.1 mm/s of entrainment in 25 m layers (2.2 in 50 m), but
+  hardly less or more with the closure halved or doubled. In a conditionally unstable troposphere
+  with deep cloud the layer grows into that cloud, from about half cover on in a moist tropical
+  column. No default changes.
+* **Added** — ``examples/aquaplanet`` can choose its boundary layer: ``--boundary-layer`` (and
+  ``make_physics(..., boundary_layer=...)``) takes ``louis`` (the default, ``StableBoundaryLayer``),
+  ``ysu-local``, ``ysu`` and ``ysu-cloudy``. The last is refused with radiation that does not see the
+  cloud. ``--maps-every`` writes means on the model's grid, and YSU's largest depth, off by default,
+  and ``--seed`` starts a GCM from other random winds. A run without these options does what it did before.
+* **Added** — ``YSUBoundaryLayerFortran``, the YSU nonlocal boundary layer (Hong, Noh and Dudhia
+  2006) run by the original ccpp-physics Fortran, unchanged but for its cloud-top switch, which is
+  now an argument. It takes the place of ``StableBoundaryLayer`` in
+  a column, under ``CoupledSurface`` or in the GFS core, with the same drag, and mixes registered
+  tracers. It has no JAX path and no ``report_air_response``, returns no friction heat, and loses
+  2.3% of a 200 W m^-2 sensible heat flux into a dry layer 2 km deep (60 levels, 600 s step),
+  because it mixes potential temperature. Over a very stable surface its mixing nearly stops, so a
+  night side can decouple. ``cloud_top_mixing=True`` adds its mixing driven by radiative cooling at
+  the cloud top; the heat error then grows as the surface pressure departs from 1e5 Pa (16% missing
+  at 600 hPa). No default changes. The scheme comes with ``climt-fortran`` 2.1.0; climt still
+  accepts 2.0.0, without this component.
+* **Added** — four quantities for the fluxes between layers, on interface levels:
+  ``upward_sensible_heat_flux_in_air_due_to_boundary_layer_mixing``,
+  ``upward_water_vapor_flux_in_air_due_to_boundary_layer_mixing``,
+  ``downward_eastward_momentum_flux_in_air_due_to_boundary_layer_mixing`` and
+  ``downward_northward_momentum_flux_in_air_due_to_boundary_layer_mixing``. The registry also has
+  ``boundary_layer_height`` and ``air_temperature_tendency_from_longwave`` and ``..._shortwave``,
+  which components already reported.
 * **Added** — ``EmanuelConvectionPython(mass_flux_closure="implicit")`` (numba and JAX) solves
   Emanuel's relaxation of the cloud-base mass flux with the instability that convection leaves at
   the end of the step. The default, ``"explicit"``, is Emanuel's update and gives the same results

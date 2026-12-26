@@ -15,6 +15,8 @@ from ..._core.diagnostic_lists import (
 )
 from ..._core.surface_fluxes import (
     AIR_HUMIDITY_RESPONSE,
+    AIR_RESPONSE,
+    AIR_RESPONSE_PROPERTIES,
     AIR_TEMPERATURE_RESPONSE,
     air_response_increments,
     bulk_conductance,
@@ -321,7 +323,6 @@ def _boundary_layer_kernel(
             response_arr[col] = gamma * g * timestep / dp0
 
 
-_RESPONSE_NAME = 'air_response_resistance_to_surface_flux'
 _FLUX_MODES = {None: 0, 'bulk': 1, 'external': 2}
 
 
@@ -510,15 +511,7 @@ class SimpleBoundaryLayer(Stepper):
             }
 
         if self._report_air_response:
-            own_diagnostics[_RESPONSE_NAME] = {
-                'dims': ['*'], 'units': 'm^2 s kg^-1',
-            }
-            own_diagnostics[AIR_TEMPERATURE_RESPONSE] = {
-                'dims': ['*'], 'units': 'K',
-            }
-            own_diagnostics[AIR_HUMIDITY_RESPONSE] = {
-                'dims': ['*'], 'units': 'kg kg^-1',
-            }
+            own_diagnostics.update(AIR_RESPONSE_PROPERTIES)
 
         if diagnostics is None:
             from .drag import FriersonDrag
@@ -664,7 +657,7 @@ class SimpleBoundaryLayer(Stepper):
         for i, name in enumerate(self._tracers):
             new_state[name][:] = new_tracers[i]
         if self._report_air_response:
-            diagnostics[_RESPONSE_NAME][:] = response
+            diagnostics[AIR_RESPONSE][:] = response
             d_temperature, d_humidity = air_response_increments(
                 response, sensible_flux, latent_flux, self._Cp, self._Lv)
             diagnostics[AIR_TEMPERATURE_RESPONSE][:] = d_temperature
