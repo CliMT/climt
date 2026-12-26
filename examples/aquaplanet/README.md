@@ -77,8 +77,10 @@ no cloud optics): the cloud's top would not cool, and half of the closure would 
 Global and zonal means cannot tell the day side from the night side.
 `--maps-every 10` adds `time_mean_maps`: 10-day means, on the model's own grid, of
 temperature, humidity, cloud, the surface fluxes, precipitation, the outgoing
-longwave and the net flux at the top, and YSU's `boundary_layer_height`. It is off by default,
-and a run can only be continued with the setting it began with.
+longwave and the net flux at the top, and YSU's `boundary_layer_height`. For YSU, `time_max_maps`
+adds the largest depth of any step in the same periods: over all steps, and over the steps in which
+the surface's flux of buoyancy is upward (`convective_boundary_layer_height`, 0 where it never is).
+`--maps-every` is off by default, and a run can only be continued with the setting it began with.
 
 `--seed 1` starts a GCM from other random winds and adds `_seed1` to the name. Two runs that
 differ only in the seed show how large a difference chance alone can make.
@@ -120,7 +122,7 @@ through a single `OutputPlan` (`make_plan` in `run.py`; see the
   `toa_net_downward_radiative_flux`;
 - `time_mean_1d_zonal_mean`: daily zonal means of the profiles, with
   `air_pressure` and `latitude`;
-- `time_mean_maps`: only with `--maps-every`, see above;
+- `time_mean_maps`, and for YSU `time_max_maps`: only with `--maps-every`, see above;
 - `checkpoints/`: a checkpoint every `--checkpoint-every` days (default 30;
   0 turns them off) and at the end of the run;
 - `attributes.json`: planet, radiation scheme, boundary layer, spectral files or CORK tables,

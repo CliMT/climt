@@ -35,7 +35,7 @@ import sys
 import time
 
 import numpy as np
-from sympl import AdamsBashforth, TimeDifferencingWrapper
+from sympl import AdamsBashforth, TimeDifferencingWrapper, get_constant
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 if str(REPO_ROOT) not in sys.path:
@@ -51,6 +51,7 @@ from climt.io import (  # noqa: E402
     Derived,
     Every,
     GlobalMean,
+    Max,
     Mean,
     Output,
     OutputPlan,
@@ -234,6 +235,7 @@ OUTGOING_LONGWAVE = Derived(
 GLOBAL_MEANS = "time_mean_1d_global_mean"
 ZONAL_MEANS = "time_mean_1d_zonal_mean"
 MAPS = "time_mean_maps"
+MAXIMA = "time_max_maps"
 MAP_FIELDS = (
     "air_temperature",
     "specific_humidity",
@@ -250,6 +252,30 @@ MAP_FIELDS = (
 LOOP_STATE = "loop_state.pkl"
 
 
+def _convective_depth() -> Derived:
+    """YSU's depth where the surface's flux of buoyancy is upward, 0 elsewhere.
+
+    Only there is ``boundary_layer_height`` the depth of a mixed layer. Vapour is
+    lighter than air, so over a slightly cooler sea evaporation alone can drive one.
+    """
+    vapour = (
+        (get_constant("gas_constant_of_vapor_phase", "J/kg/K")
+         / get_constant("gas_constant_of_dry_air", "J/kg/K") - 1.0)
+        * get_constant("heat_capacity_of_dry_air_at_constant_pressure", "J/kg/K")
+        / get_constant("latent_heat_of_condensation", "J/kg")
+    )
+
+    def depth(xp, boundary_layer_height, air_temperature,
+              surface_upward_sensible_heat_flux, surface_upward_latent_heat_flux):
+        buoyancy = (surface_upward_sensible_heat_flux
+                    + vapour * air_temperature[0] * surface_upward_latent_heat_flux)
+        return xp.where(buoyancy > 0, boundary_layer_height, 0.0)
+
+    return Derived("convective_boundary_layer_height", "m", ("lat", "lon"),
+                   ("boundary_layer_height", "air_temperature",
+                    "surface_upward_sensible_heat_flux", "surface_upward_latent_heat_flux"), depth)
+
+
 def make_plan(run_dir, checkpoint_every: int, maps_every: int = 0,
               boundary_layer: str = "louis") -> OutputPlan:
     """The run's output: one plan, the same for both backends and both modes.
@@ -262,7 +288,9 @@ def make_plan(run_dir, checkpoint_every: int, maps_every: int = 0,
     ``maps_every`` (days; 0 for none) adds means on the model's own grid. They
     are opt-in because a run can only be continued with the outputs it began
     with. YSU's depth of the boundary layer is among them; ``StableBoundaryLayer``
-    has none.
+    has none. A mean hides a layer that is deep for an hour, so for YSU a second
+    output has the largest depth of any step in the same periods: over all steps,
+    and over those with an upward flux of buoyancy (0 where there is none).
     """
     daily_mean = Mean(Every(days=1))
     outputs = [
@@ -282,6 +310,8 @@ def make_plan(run_dir, checkpoint_every: int, maps_every: int = 0,
         outputs.append(Output(
             MAPS, MAP_FIELDS + depth + (OUTGOING_LONGWAVE, TOA_NET_FLUX),
             [Mean(Every(days=maps_every))]))
+        if depth:
+            outputs.append(Output(MAXIMA, depth + (_convective_depth(),), [Max(Every(days=maps_every))]))
     if checkpoint_every:
         outputs.append(Checkpoint(Every(days=checkpoint_every)))
     return OutputPlan(run_dir, outputs, resume="latest")

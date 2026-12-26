@@ -29,8 +29,8 @@ Unreleased
 * **Added** — ``examples/aquaplanet`` can choose its boundary layer: ``--boundary-layer`` (and
   ``make_physics(..., boundary_layer=...)``) takes ``louis`` (the default, ``StableBoundaryLayer``),
   ``ysu-local``, ``ysu`` and ``ysu-cloudy``. The last is refused with radiation that does not see the
-  cloud. ``--maps-every`` writes means on the model's grid, off by default, and ``--seed`` starts a
-  GCM from other random winds. A run without these options does what it did before.
+  cloud. ``--maps-every`` writes means on the model's grid, and YSU's largest depth, off by default,
+  and ``--seed`` starts a GCM from other random winds. A run without these options does what it did before.
 * **Added** — ``YSUBoundaryLayerFortran``, the YSU nonlocal boundary layer (Hong, Noh and Dudhia
   2006) run by the original ccpp-physics Fortran, unchanged but for its cloud-top switch, which is
   now an argument. It takes the place of ``StableBoundaryLayer`` in

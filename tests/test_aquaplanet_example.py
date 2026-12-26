@@ -866,6 +866,37 @@ def test_maps_are_written_on_request(tmp_path):
         assert {"lat", "lon"} <= set(maps[name].dims)
 
 
+def test_ysu_maps_hold_the_mean_and_the_largest_depth(tmp_path):
+    # The mean over ten days hides a layer that is deep for an hour.
+    pytest.importorskip("climt_fv")
+    from climt.io import open_run
+    from examples.aquaplanet.run import MAPS, MAXIMA, main
+
+    args = ["--planet", "earth", "--mode", "column", "--days", "2", "--dt", "30",
+            "--radiation", "cork", "--maps-every", "1", "--out", str(tmp_path)]
+    assert MAXIMA not in open_run(main(args))
+    store = open_run(main(args + ["--boundary-layer", "ysu"]))
+    mean, largest = store[MAPS], store[MAXIMA]
+    assert mean.sizes["time"] == largest.sizes["time"] == 2
+    h, deepest = mean["boundary_layer_height"], largest["boundary_layer_height"]
+    assert (h > 0).all() and (deepest >= h).all() and (deepest > h).any()
+    convective = largest["convective_boundary_layer_height"]
+    assert (convective <= deepest).all() and (convective > 0).any()
+
+
+def test_convective_depth_follows_the_flux_of_buoyancy():
+    from examples.aquaplanet.planets import activate
+    from examples.aquaplanet.run import _convective_depth
+
+    activate("earth", radiation="cork")
+    # Warm sea; a slightly cooler sea that evaporates, whose vapour is lighter than air; a cold sea.
+    depth = _convective_depth().fn(
+        np, boundary_layer_height=np.full((1, 3), 500.0), air_temperature=np.full((2, 1, 3), 290.0),
+        surface_upward_sensible_heat_flux=np.array([[10.0, -3.0, -20.0]]),
+        surface_upward_latent_heat_flux=np.array([[0.0, 100.0, 100.0]]))
+    np.testing.assert_array_equal(depth, [[500.0, 500.0, 0.0]])
+
+
 def test_seed_changes_the_random_start_of_a_gcm(tmp_path):
     from examples.aquaplanet.planets import activate, make_physics, make_state, make_surface
     from examples.aquaplanet.run import run
