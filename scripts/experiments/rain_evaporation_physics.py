@@ -15,11 +15,13 @@ evaporating at
   (Loftus & Wordsworth 2021 Eq 12);
 * both integrated over an exponential (Marshall-Palmer) size distribution.
 
-Property values are near-surface values; Titan gas properties of N2 at ~92 K are
+The drops themselves are ``climt._core.raindrops``; the numbers for the air are this
+script's own. Property values are near-surface values; Titan gas properties of N2 at ~92 K are
 from standard tables to about ±10%.
 """
 import numpy as np
-from scipy.optimize import brentq
+
+from climt._core import raindrops
 
 RGAS = 8.314462
 
@@ -48,88 +50,52 @@ def e_sat(P, T):
     return ptr * (T / Ttr) ** (dcp / Rv) * np.exp((L0 - dcp * Ttr) / Rv * (1 / Ttr - 1 / T))
 
 
-def diffusivity(P):
-    """Fuller (1966) binary diffusion coefficient, m²/s."""
-    va, ma, vb, mb = P["fuller"]
-    p_atm = P["p"] / 101325.0
-    D_cm2 = 1e-3 * P["T"] ** 1.75 * np.sqrt(1 / ma + 1 / mb) / (p_atm * (va ** (1 / 3) + vb ** (1 / 3)) ** 2)
-    return D_cm2 * 1e-4
+def drop_constants(P):
+    vapour, molar_vapour, air, molar_air = P["fuller"]
+    return raindrops.DropConstants(
+        gravity=P["g"], liquid_density=P["rho_l"], surface_tension=P["sigma"], viscosity=P["eta"],
+        conductivity=P["K"], r_vap=RGAS / P["M_v"], volume_vapour=vapour, volume_air=air,
+        molar_mass_vapour=molar_vapour, molar_mass_air=molar_air)
 
 
 def derived(P):
     P = dict(P)
     P["rho_a"] = P["p"] / (P["R_air"] * P["T"])
     P["Rv"] = RGAS / P["M_v"]
-    P["D"] = diffusivity(P)
+    P["drop"] = c = drop_constants(P)
+    P["D"] = raindrops.diffusivity(P["p"], P["T"], c)
     P["es"] = e_sat(P, P["T"])
     eps = P["M_v"] / (RGAS / P["R_air"])
     P["qs"] = eps * P["es"] / (P["p"] - (1 - eps) * P["es"])
-    L, Rv, T = P["L"], P["Rv"], P["T"]
-    P["F_k"] = (L / (Rv * T) - 1) * L / (P["K"] * T)          # thermal resistance, m s/kg
-    P["F_d"] = Rv * T / (P["D"] * P["es"] * P["x_cond"])       # vapour resistance, m s/kg
-    P["l_cap"] = np.sqrt(P["sigma"] / (P["g"] * (P["rho_l"] - P["rho_a"])))
+    P["F_k"] = raindrops.heat_resistance(P["T"], P["L"], c)
+    P["F_d"] = raindrops.vapour_resistance(P["T"], P["es"] * P["x_cond"], P["D"], c)
+    P["l_cap"] = raindrops.capillary_length(P["rho_a"], c)
     P["Sc"] = P["eta"] / (P["D"] * P["rho_a"])
     return P
 
 
-# ---------------------------------------------------------------- fall speed
 def axis_ratio(r, P):
-    """b/a from Loftus & Wordsworth (2021) Eq 2."""
-    lc = P["l_cap"]
-    f = lambda x: lc * x ** (-1 / 6) * np.sqrt(x ** -2 - 2 * x ** (-1 / 3) + 1) - r
-    if f(0.999999) >= 0:
-        return 1.0
-    return brentq(f, 0.05, 0.999999)
-
-
-def f_SA(x):
-    if x >= 0.999999:
-        return 1.0
-    e = np.sqrt(1 - x * x)
-    # oblate spheroid area / equal-volume sphere area, with a = r x^(-1/3), b = r x^(2/3)
-    return 0.5 * x ** (-2 / 3) * (1 + (1 - e * e) / e * np.arctanh(e))
+    return raindrops.axis_ratio(r, P["l_cap"])
 
 
 def v_terminal(r, P):
-    x = axis_ratio(r, P)
-    Cshape = 1 + 1.5 * (f_SA(x) - 1) ** 0.5 + 6.7 * (f_SA(x) - 1)
-    rho_a, eta = P["rho_a"], P["eta"]
-
-    def resid(v):
-        Re = v * 2 * r * rho_a / eta
-        CD = (24 / Re * (1 + 0.15 * Re ** 0.687) + 0.42 / (1 + 4.25e4 * Re ** -1.16)) * Cshape
-        vt = np.sqrt(8 / 3 * (P["rho_l"] - rho_a) / rho_a * P["g"] / CD * x ** (2 / 3) * r)
-        return vt - v
-
-    return brentq(resid, 1e-8, 50.0)
+    return raindrops.terminal_speed(r, P["rho_a"], P["drop"])
 
 
 def ventilation(r, v, P):
-    X = np.sqrt(v * 2 * r * P["rho_a"] / P["eta"]) * P["Sc"] ** (1 / 3)
-    return 1 + 0.108 * X * X if X < 1.4 else 0.78 + 0.308 * X
+    return raindrops.ventilation(r, v, P["rho_a"], P["D"], P["drop"])
 
 
 # ---------------------------------------------------------------- bulk closure
 def bulk(P, N0, rain_flux):
     """Mass-weighted fall speed and evaporation coefficient for an MP spectrum
     carrying `rain_flux` (kg m⁻² s⁻¹), solving for the slope λ."""
-    D = np.geomspace(20e-6, 2.2 * np.pi * P["l_cap"], 600)
-    v = np.array([v_terminal(d / 2, P) for d in D])
-    fv = np.array([ventilation(d / 2, vi, P) for d, vi in zip(D, v)])
-    m = np.pi / 6 * P["rho_l"] * D ** 3
-
-    def flux(lam):
-        return np.trapezoid(m * v * N0 * np.exp(-lam * D), D)
-
-    lam = brentq(lambda l: flux(l) - rain_flux, 50.0, 1e6)
-    N = N0 * np.exp(-lam * D)
-    content = np.trapezoid(m * N, D)                       # kg/m³
-    q_r = content / P["rho_a"]
-    w_mass = rain_flux / content
+    s = raindrops.rain_sums(rain_flux, N0, raindrops.drops_of_all_sizes(P["rho_a"], P["D"], P["drop"]))
+    q_r = s.content / P["rho_a"]
     # dm/dt = 2π D f_v (S−1)/(F_k+F_d) per drop  →  per unit (1−S)
-    evap = np.trapezoid(2 * np.pi * D * fv * N, D) / (P["F_k"] + P["F_d"]) / P["rho_a"]
-    evap_noV = np.trapezoid(2 * np.pi * D * N, D) / (P["F_k"] + P["F_d"]) / P["rho_a"]
-    return dict(lam=lam, Dm=4 / lam, q_r=q_r, w=w_mass, omega=P["rho_a"] * P["g"] * w_mass,
+    evap = s.evaporation / (P["F_k"] + P["F_d"]) / P["rho_a"]
+    evap_noV = s.unventilated / (P["F_k"] + P["F_d"]) / P["rho_a"]
+    return dict(lam=s.slope, Dm=4 / s.slope, q_r=q_r, w=s.fall_speed, omega=P["rho_a"] * P["g"] * s.fall_speed,
                 K_phys=evap / np.sqrt(q_r), K_noV=evap_noV / np.sqrt(q_r),
                 fv_mean=evap / evap_noV)
 
