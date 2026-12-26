@@ -118,7 +118,7 @@ def check_land_ice_height(state, land_ice):
             f"land ice of {height.max():g} m exceeds the maximum of {maximum:g} m")
 
 
-def make_setup(nx=95, ny=48, nz=28, qcl_val=settings.CORK_QCL_VAL, start=datetime(2000, 1, 1),
+def make_setup(nx=95, ny=48, nz=28, qcl_val=settings.SIMCLOUD_QCL_VAL, start=datetime(2000, 1, 1),
                sst=None, land_mask=None, land_ice_levels=2000):
     """Set the constants, build the components and the initial state.
 
@@ -171,7 +171,7 @@ def make_setup(nx=95, ny=48, nz=28, qcl_val=settings.CORK_QCL_VAL, start=datetim
     return Setup(state, diagnostics, tendencies, surface)
 
 
-def build_amip(nx=95, ny=48, nz=28, dt_minutes=10, backend="jax", qcl_val=settings.CORK_QCL_VAL,
+def build_amip(nx=95, ny=48, nz=28, dt_minutes=10, backend="jax", qcl_val=settings.SIMCLOUD_QCL_VAL,
                start=datetime(2000, 1, 1), sst=None, land_mask=None, land_ice_levels=2000):
     """The compiled AMIP model and its initial state.
 
@@ -296,7 +296,7 @@ def _report(model, run_dir, day, t0):
 
 
 def run(years, nx=95, ny=48, nz=28, dt_minutes=10, backend="jax", out=DEFAULT_OUT, resume=False,
-        qcl_val=settings.CORK_QCL_VAL, start=datetime(2000, 1, 1), land_ice_levels=2000,
+        qcl_val=settings.SIMCLOUD_QCL_VAL, start=datetime(2000, 1, 1), land_ice_levels=2000,
         report_every=10, sst=None):
     """Run to ``start`` + round(365 ``years``) days; return the store's path."""
     days = round(365 * years)
@@ -308,7 +308,8 @@ def run(years, nx=95, ny=48, nz=28, dt_minutes=10, backend="jax", out=DEFAULT_OU
     run_dir = Path(out) / f"amip_nz{nz}"
     _write_attributes(run_dir, dict(
         nx=nx, ny=ny, nz=nz, dt_minutes=float(dt_minutes), qcl_val=float(qcl_val),
-        start=start.isoformat(), land_ice_levels=land_ice_levels,
+        **settings.SIMCLOUD_CRITICAL_HUMIDITY, damped_levels=settings.DAMPED_LEVELS,
+        damping_days=settings.DAMPING_DAYS, start=start.isoformat(), land_ice_levels=land_ice_levels,
         sst=str(SST_PATH if sst is None else sst)), resume)
     plan = make_plan(run_dir, resume="latest" if resume else None)
     end = start + timedelta(days=days)
@@ -344,7 +345,7 @@ def main(argv=None):
     parser.add_argument("--nx", type=int, default=95)
     parser.add_argument("--ny", type=int, default=48)
     parser.add_argument("--dt", type=float, default=10, dest="dt_minutes")
-    parser.add_argument("--qcl-val", type=float, default=settings.CORK_QCL_VAL)
+    parser.add_argument("--qcl-val", type=float, default=settings.SIMCLOUD_QCL_VAL)
     parser.add_argument("--land-ice-levels", type=int, default=2000)
     parser.add_argument("--report-every", type=int, default=10)
     return run(**vars(parser.parse_args(argv)))
