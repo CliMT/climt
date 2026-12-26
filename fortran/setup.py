@@ -36,6 +36,13 @@ metadata = dict(
     packages=["climt_fortran"],
     python_requires=">=3.11",
     license="BSD license",
+    # Apache-2.0 (YSU) and BSD 3-Clause (SOCRATES) ask for their text with the
+    # compiled code too, so these go into every wheel.
+    license_files=[
+        "_lib/ysu/LICENSE",
+        "_lib/ysu/LICENSE-APACHE-2.0",
+        "_lib/socrates/COPYRIGHT.txt",
+    ],
     zip_safe=False,
     keywords="climt",
 )

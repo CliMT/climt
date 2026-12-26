@@ -75,11 +75,17 @@ Licences
 The package itself is distributed under climt's BSD licence. The Fortran
 sources under ``_lib/`` keep their original licences and copyright notices,
 which are reproduced in the source files themselves (for example, RRTMG is
-copyright Atmospheric & Environmental Research, Inc., and SOCRATES 25.11 under
-``_lib/socrates/`` is distributed under the BSD 3-Clause licence, British Crown
-Copyright 1990-2025, Met Office; see ``_lib/socrates/COPYRIGHT.txt``; the
-YSU scheme under ``_lib/ysu/``, from ccpp-physics, under the Apache License
-2.0, see ``_lib/ysu/LICENSE``).
+copyright Atmospheric & Environmental Research, Inc.). Two of them come with
+licence files:
+
+* SOCRATES 25.11, BSD 3-Clause licence, British Crown Copyright 1990-2025, Met
+  Office: ``_lib/socrates/COPYRIGHT.txt``.
+* The YSU scheme, from ccpp-physics, Apache License 2.0: ``_lib/ysu/LICENSE``
+  and ``_lib/ysu/LICENSE-APACHE-2.0``.
+
+A wheel has no ``_lib/``. It carries these three files in its
+``climt_fortran-<version>.dist-info`` directory, which is installed next to the
+package.
 
 Changes in 2.1.0 (unreleased)
 -----------------------------
