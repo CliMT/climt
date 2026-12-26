@@ -1,0 +1,118 @@
+"""Louis (1979) diffusivity and surface-layer quantities on whole arrays.
+
+One source for NumPy and JAX: every function takes the array module as ``xp``.
+``stability.py`` holds the same formulas for scalars, which the numba column
+kernel calls and which is the reference for this module. Arrays are
+``(nlev, ncol)``, level 0 at the ground.
+"""
+from typing import NamedTuple
+
+
+class LouisColumn(NamedTuple):
+    z: object            # (nlev, ncol), m, hypsometric, as in the numba kernel
+    z_interface: object  # (nlev + 1, ncol), m
+    rho: object          # (nlev - 1, ncol), at interior interfaces
+    K_m: object          # (nlev - 1, ncol)
+    K_h: object          # (nlev - 1, ncol)
+
+
+def stability_function(Ri, c, b, long_tail, xp):
+    """Louis (1979) stability factor F(Ri). ``long_tail`` is a Python bool."""
+    unstable = Ri < 0.0
+    # The unused branch gets safe values, so that gradients stay finite.
+    neg_ri_safe = xp.where(unstable, -Ri, 1.0)
+    f_unstable = 1.0 - b * Ri / (1.0 + c * xp.sqrt(neg_ri_safe))
+
+    b_prime = 0.5 * b
+    if long_tail:
+        one_plus_ri_safe = xp.where(unstable, 1.0, 1.0 + Ri)
+        f_stable = 1.0 / (1.0 + 2.0 * b_prime * Ri / xp.sqrt(one_plus_ri_safe))
+    else:
+        denom_safe = xp.where(unstable, 1.0, 1.0 + b_prime * Ri)
+        f_stable = 1.0 / (denom_safe * denom_safe)
+    return xp.where(unstable, f_unstable, f_stable)
+
+
+def surface_c(a2, z, z0, b, c_star, xp):
+    """Eq. 20: ``c = C* a^2 b sqrt(z / z0)`` for the surface layer."""
+    return c_star * a2 * b * xp.sqrt(z / z0)
+
+
+def interface_c(length, z_lower, z_upper, b, c_star, xp):
+    """Eq. 24 (corrected) between two levels."""
+    dz = z_upper - z_lower
+    ratio = xp.power((z_lower + dz) / z_lower, 1.0 / 3.0) - 1.0
+    return (
+        c_star
+        * length
+        * length
+        * b
+        * xp.power(ratio, 1.5)
+        / (xp.sqrt(z_lower) * xp.power(dz, 1.5))
+    )
+
+
+def mixing_length(z, k, lam):
+    """Eq. 22 (Blackadar 1962): ``l = k z / (1 + k z / lambda)``."""
+    return k * z / (1.0 + k * z / lam)
+
+
+def louis_column(T, q, u, v, p, p_int, ps, params, long_tail, xp):
+    """Heights, interface densities and Louis diffusivities of the columns.
+
+    ``params`` is a ``StableBoundaryLayerParams``. The interface heights
+    interpolate the layer heights linearly in ln p; the top one mirrors the
+    interface below it through the top layer, because the top pressure may
+    be zero.
+    """
+    Rd = params.Rd
+    g = params.g
+    eps_v = params.eps_v
+    kappa = Rd / params.Cp
+
+    z0_mid = Rd * (1.0 + eps_v * q[0]) * T[0] / g * xp.log(ps / p[0])
+    T_int = 0.5 * (T[:-1] + T[1:])
+    q_int = 0.5 * (q[:-1] + q[1:])
+    dz_step = Rd * (1.0 + eps_v * q_int) * T_int / g * xp.log(p[:-1] / p[1:])
+    z_mid = xp.cumsum(
+        xp.concatenate([z0_mid[None, :], dz_step], axis=0), axis=0
+    )
+
+    theta_v = T * xp.power(params.P0 / p, kappa) * (1.0 + eps_v * q)
+
+    rho = p_int[1:-1] / (Rd * (1.0 + eps_v * q_int) * T_int)
+    dz = z_mid[1:] - z_mid[:-1]
+    z_if = 0.5 * (z_mid[:-1] + z_mid[1:])
+    du = u[1:] - u[:-1]
+    dv = v[1:] - v[:-1]
+    shear = xp.sqrt((du * du + dv * dv) / (dz * dz) + params.s_min * params.s_min)
+    theta_mean = 0.5 * (theta_v[:-1] + theta_v[1:])
+    Ri = g * (theta_v[1:] - theta_v[:-1]) / (theta_mean * shear * shear * dz)
+    # Eq. 24 takes the lower level as z; l takes the mean of the two heights.
+    length = mixing_length(z_if, params.k, params.lam)
+    c_m = interface_c(length, z_mid[:-1], z_mid[1:], params.b, params.c_star_m, xp)
+    c_h = interface_c(length, z_mid[:-1], z_mid[1:], params.b, params.c_star_h, xp)
+    K_m = length * length * shear * stability_function(Ri, c_m, params.b, long_tail, xp)
+    K_h = length * length * shear * stability_function(Ri, c_h, params.b, long_tail, xp)
+
+    weight = xp.log(p[:-1] / p_int[1:-1]) / xp.log(p[:-1] / p[1:])
+    z_inner = z_mid[:-1] + weight * dz
+    z_bottom = xp.zeros_like(z_mid[:1])
+    z_below = xp.concatenate([z_bottom, z_inner], axis=0)
+    z_top = 2.0 * z_mid[-1:] - z_below[-1:]
+    z_interface = xp.concatenate([z_below, z_top], axis=0)
+
+    return LouisColumn(z_mid, z_interface, rho, K_m, K_h)
+
+
+def bulk_richardson_number(
+    T0, q0, u0, v0, p0, ps, Ts, qs, Rd, Cp, g, eps_v, P0, gust, xp
+):
+    """Height of the lowest level, gusty wind speed and bulk Richardson number."""
+    kappa = Rd / Cp
+    z1 = Rd * (1.0 + eps_v * q0) * T0 / g * xp.log(ps / p0)
+    theta_v0 = T0 * xp.power(P0 / p0, kappa) * (1.0 + eps_v * q0)
+    theta_v_s = Ts * xp.power(P0 / ps, kappa) * (1.0 + eps_v * qs)
+    wind = xp.sqrt(u0 * u0 + v0 * v0 + gust * gust)
+    Ri_B = g * z1 * (theta_v0 - theta_v_s) / (theta_v_s * wind * wind)
+    return z1, wind, Ri_B
