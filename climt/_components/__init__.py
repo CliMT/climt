@@ -38,6 +38,7 @@ from .socrates import SocratesLongwave, SocratesShortwave
 from .simcloud import SimCloud, HuangCondensation
 from .lagrangian_pressure_tendency import LagrangianPressureTendency
 from .surface_specific_humidity import SurfaceSpecificHumidity
+from .ysu_boundary_layer import YSUBoundaryLayerFortran
 from .diagnostic_as_tendency import DiagnosticAsTendency
 from .grundner_cloud_cover import GrundnerCloudCover
 from .in_cloud_water_path import InCloudWaterPath
@@ -82,6 +83,7 @@ __all__ = (
     SimpleBoundaryLayer,
     LouisDrag,
     StableBoundaryLayer,
+    YSUBoundaryLayerFortran,
     SurfaceLayerDiagnostics,
     SurfaceLayerDrag,
     ConstantDrag,

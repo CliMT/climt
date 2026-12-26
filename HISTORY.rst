@@ -5,6 +5,22 @@ History
 Unreleased
 ----------
 
+* **Added** — ``YSUBoundaryLayerFortran``, the YSU nonlocal boundary layer (Hong, Noh and Dudhia
+  2006) run by the original ccpp-physics Fortran. It takes the place of ``StableBoundaryLayer`` in
+  a column, under ``CoupledSurface`` or in the GFS core, with the same drag, and mixes registered
+  tracers. It has no JAX path and no ``report_air_response``, returns no friction heat, and loses
+  about 2% of a 200 W m^-2 sensible heat flux, because it mixes potential temperature. Over a very
+  stable surface its mixing nearly stops, so a night side can decouple.
+  ``cloud_top_mixing=True`` adds its mixing driven by radiative cooling at the cloud top. No
+  default changes. The scheme comes with ``climt-fortran`` 2.1.0; climt still accepts 2.0.0,
+  without this component.
+* **Added** — four quantities for the fluxes between layers, on interface levels:
+  ``upward_sensible_heat_flux_in_air_due_to_boundary_layer_mixing``,
+  ``upward_water_vapor_flux_in_air_due_to_boundary_layer_mixing``,
+  ``downward_eastward_momentum_flux_in_air_due_to_boundary_layer_mixing`` and
+  ``downward_northward_momentum_flux_in_air_due_to_boundary_layer_mixing``. The registry also has
+  ``boundary_layer_height`` and ``air_temperature_tendency_from_longwave`` and ``..._shortwave``,
+  which components already reported.
 * **Added** — ``EmanuelConvectionPython(mass_flux_closure="implicit")`` (numba and JAX) solves
   Emanuel's relaxation of the cloud-base mass flux with the instability that convection leaves at
   the end of the step. The default, ``"explicit"``, is Emanuel's update and gives the same results

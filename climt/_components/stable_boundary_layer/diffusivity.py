@@ -72,27 +72,42 @@ def gusty_wind_speed(u, v, gust, xp):
     return xp.sqrt(u * u + v * v + gust * gust)
 
 
+def layer_heights(T, q, p, p_int, ps, Rd, g, eps_v, xp):
+    """Hypsometric heights (m) above the ground of the layers, ``(nlev, ncol)``,
+    and of the interfaces, ``(nlev + 1, ncol)``.
+
+    The interface heights interpolate the layer heights linearly in ln p; the
+    top one mirrors the interface below it through the top layer, because the
+    top pressure may be zero.
+    """
+    z0_mid = hypsometric_thickness(T[0], q[0], ps, p[0], Rd, g, eps_v, xp)
+    dz_step = hypsometric_thickness(
+        0.5 * (T[:-1] + T[1:]), 0.5 * (q[:-1] + q[1:]), p[:-1], p[1:], Rd, g, eps_v, xp)
+    z_mid = xp.cumsum(
+        xp.concatenate([z0_mid[None, :], dz_step], axis=0), axis=0
+    )
+    weight = xp.log(p[:-1] / p_int[1:-1]) / xp.log(p[:-1] / p[1:])
+    z_inner = z_mid[:-1] + weight * (z_mid[1:] - z_mid[:-1])
+    z_bottom = xp.zeros_like(z_mid[:1])
+    z_below = xp.concatenate([z_bottom, z_inner], axis=0)
+    z_top = 2.0 * z_mid[-1:] - z_below[-1:]
+    return z_mid, xp.concatenate([z_below, z_top], axis=0)
+
+
 def louis_column(T, q, u, v, p, p_int, ps, params, long_tail, xp):
     """Heights, interface densities and Louis diffusivities of the columns.
 
-    ``params`` is a ``StableBoundaryLayerParams``. The interface heights
-    interpolate the layer heights linearly in ln p; the top one mirrors the
-    interface below it through the top layer, because the top pressure may
-    be zero.
+    ``params`` is a ``StableBoundaryLayerParams``; the heights are those of
+    ``layer_heights``.
     """
     Rd = params.Rd
     g = params.g
     eps_v = params.eps_v
     kappa = Rd / params.Cp
 
-    z0_mid = hypsometric_thickness(T[0], q[0], ps, p[0], Rd, g, eps_v, xp)
+    z_mid, z_interface = layer_heights(T, q, p, p_int, ps, Rd, g, eps_v, xp)
     T_int = 0.5 * (T[:-1] + T[1:])
     q_int = 0.5 * (q[:-1] + q[1:])
-    dz_step = hypsometric_thickness(
-        T_int, q_int, p[:-1], p[1:], Rd, g, eps_v, xp)
-    z_mid = xp.cumsum(
-        xp.concatenate([z0_mid[None, :], dz_step], axis=0), axis=0
-    )
 
     theta_v = virtual_potential_temperature(T, q, p, params.P0, kappa, eps_v, xp)
 
@@ -110,13 +125,6 @@ def louis_column(T, q, u, v, p, p_int, ps, params, long_tail, xp):
     c_h = interface_c(length, z_mid[:-1], z_mid[1:], params.b, params.c_star_h, xp)
     K_m = length * length * shear * stability_function(Ri, c_m, params.b, long_tail, xp)
     K_h = length * length * shear * stability_function(Ri, c_h, params.b, long_tail, xp)
-
-    weight = xp.log(p[:-1] / p_int[1:-1]) / xp.log(p[:-1] / p[1:])
-    z_inner = z_mid[:-1] + weight * dz
-    z_bottom = xp.zeros_like(z_mid[:1])
-    z_below = xp.concatenate([z_bottom, z_inner], axis=0)
-    z_top = 2.0 * z_mid[-1:] - z_below[-1:]
-    z_interface = xp.concatenate([z_below, z_top], axis=0)
 
     return LouisColumn(z_mid, z_interface, rho, K_m, K_h)
 

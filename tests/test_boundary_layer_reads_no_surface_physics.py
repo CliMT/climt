@@ -13,6 +13,7 @@ from climt._components.land_ice.surface import LandIceSurface
 from climt._components.second_best.component import SecondBEST
 from climt._components.simple_boundary_layer import component as simple_module
 from climt._components.stable_boundary_layer import component as stable_module
+from climt._components.ysu_boundary_layer import fortran as ysu_module
 
 FORBIDDEN = ("huang_q_sat", "surface_evaporation_efficiency", "_correction",
              "_with_response")
@@ -21,7 +22,8 @@ FORBIDDEN = ("huang_q_sat", "surface_evaporation_efficiency", "_correction",
 # The JAX twin is read from its file, so that the check runs without JAX too.
 SOURCES = [Path(inspect.getfile(simple_module)), Path(inspect.getfile(stable_module)),
            Path(inspect.getfile(stable_module)).with_name("kernels_jax.py"),
-           Path(inspect.getfile(stable_module)).with_name("diffusivity.py")]
+           Path(inspect.getfile(stable_module)).with_name("diffusivity.py"),
+           Path(inspect.getfile(ysu_module)), Path(inspect.getfile(ysu_module)).with_name("interface.py")]
 
 
 @pytest.mark.parametrize("path", SOURCES, ids=lambda p: "/".join(p.parts[-2:]))
