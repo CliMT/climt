@@ -193,9 +193,9 @@ The two-layer oceans all have a freezing floor of 271.35 K.
 | `--ocean` | Ocean | Needs |
 |---|---|---|
 | `data` (default) | `DataOcean`: observed monthly SST climatology | nothing |
-| `slab` | `CodronOcean` with Ekman, GM, diffusion and convective adjustment off | `--start-from` |
+| `slab` | `CodronOcean` with Ekman, GM, diffusion and convective adjustment off | `--start-from`; `--heat-convergence FILE` optional |
 | `slab-fixed` | as `slab`, plus a prescribed monthly mixed-layer heat convergence | `--start-from`, `--heat-convergence FILE` |
-| `codron` | `CodronOcean`, Case 7b defaults | `--start-from` |
+| `codron` | `CodronOcean`, Case 7b defaults | `--start-from`; `--heat-convergence FILE` optional |
 
 `--start-from FILE` starts a new run (day 0, outputs in `--out-dir` cleared)
 from the last state in a file written by the driver (`checkpoints.nc` or
@@ -209,6 +209,11 @@ Starting `--ocean data` from a file saved by another ocean keeps that file's SST
 for the first 10-minute step.
 The `--heat-convergence` file holds `ocean_mixed_layer_heat_convergence`
 (W m-2) on `(month=12, lat, lon)`, on the model grid.
+The atmosphere heats the observed ocean by about 24 W m-2 over ice-free sea, so
+the ocean ladder's `slab` and `codron` runs take a constant heat sink of that size, a
+flux correction written from the AMIP run by
+`scripts/experiments/ocean_ladder_heat_sink.py`. Don't add it to `slab-fixed`: the
+convergence of a Codron run with the sink already includes it.
 
 Every Earth run uses the same frozen atmosphere, set in `examples/amip/settings.py`:
 `SOLAR_CONSTANT` (1361 W m-2), `GAS_MOLE_FRACTIONS` (1991-2020 NOAA GML global

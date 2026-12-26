@@ -182,3 +182,41 @@ def test_daily_net_heat_flux_is_the_sum_of_its_components(driver):
     assert units == "W m-2"
     np.testing.assert_array_equal(net, 1.0 - 2.0 + 4.0 - 8.0 - 16.0 - 32.0)
     assert "surface_net_downward_heat_flux" not in driver.daily_fields(state, np.zeros(sea.shape))
+
+
+@pytest.mark.parametrize("ocean", ["slab", "codron"])
+def test_heat_sink_cools_the_ocean_by_its_own_amount(driver, ocean, tmp_path):
+    """--heat-convergence FILE with the slab and Codron oceans: over one ocean step the mixed layer
+    loses the sink's heat and nothing else changes; a file of zeros changes nothing at all."""
+    def step(monthly):
+        state, sea, _, _ = earth_state()
+        path = None
+        if monthly is not None:
+            path = write_climatology(tmp_path / "q.nc", state, np.broadcast_to(monthly, (12,) + sea.shape),
+                                     name="ocean_mixed_layer_heat_convergence")
+        surface = driver.build_surface(driver.build_ocean(ocean, sst_dataset(), path), "grey")
+        state.update(surface.prime(state, recompute=True))
+        for _ in range(6):
+            advance(state, surface)
+        assert driver.surface_budget_checks(surface)["sea closure"] < 1e-8
+        return sea, values(state["surface_temperature"]).copy(), values(state["ocean_mixed_layer_heat_convergence"]).copy()
+
+    sea, without, transport = step(None)
+    _, zero, _ = step(0.0)
+    _, cooled, reported = step(-24.0)
+    np.testing.assert_array_equal(zero, without)
+    heat_capacity = (sympl.get_constant("density_of_sea_water", "kg m^-3")
+                     * sympl.get_constant("heat_capacity_of_sea_water", "J kg^-1 K^-1") * 50.0)
+    np.testing.assert_allclose((cooled - without)[sea], -24.0 * 3600.0 / heat_capacity, rtol=1e-6)
+    np.testing.assert_array_equal(cooled[~sea], without[~sea])
+    # the ocean's reported convergence includes the sink, so a slab forced with it needs no second one
+    np.testing.assert_allclose((reported - transport)[sea], -24.0, atol=1e-6)
+
+
+def test_heat_convergence_needs_an_ocean_that_can_take_it(driver):
+    for ocean, given, message in (("data", True, "data"), ("slab-fixed", False, "required")):
+        with pytest.raises(ValueError, match=message):
+            driver.check_heat_convergence(ocean, "q.nc" if given else None)
+    for ocean, given in (("data", False), ("slab", False), ("slab", True), ("codron", False),
+                         ("codron", True), ("slab-fixed", True)):
+        driver.check_heat_convergence(ocean, "q.nc" if given else None)

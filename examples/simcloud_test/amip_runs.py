@@ -931,20 +931,35 @@ def build_components(nx, ny, radiation, condensation, convection_min_layer, damp
 OCEAN_CHOICES = ('data', 'slab', 'slab-fixed', 'codron')
 
 
+def check_heat_convergence(ocean, heat_convergence):
+    """Raise ValueError unless `ocean` can run with (or without) a --heat-convergence file."""
+    if ocean == 'slab-fixed' and heat_convergence is None:
+        raise ValueError("--heat-convergence is required with --ocean slab-fixed")
+    if ocean == 'data' and heat_convergence is not None:
+        raise ValueError("--heat-convergence does not apply to --ocean data: its SST is prescribed")
+
+
 def build_ocean(choice, sst_dataset, heat_convergence=None):
     """The ocean's entry in build_surface's list (spec section 4.4).
 
     'data': DataOcean, observed SST. The others step a two-layer ocean every
-    OCEAN_COUPLING_INTERVAL on the mean forcing: 'slab' with every transport off, the
-    third with Case 7b defaults, 'slab-fixed' as 'slab' plus the monthly mixed-layer
-    heat convergence read from `heat_convergence`.
+    OCEAN_COUPLING_INTERVAL on the mean forcing: 'slab' with every transport off, 'codron'
+    with Case 7b defaults, 'slab-fixed' as 'slab'. They add the monthly mixed-layer heat
+    convergence in the file `heat_convergence`: for 'slab-fixed' the transport it stands in
+    for, for the other two (optional) the ocean ladder's constant heat sink.
     """
-    return {
-        'data': lambda: Surface(DataOcean(sst_dataset=sst_dataset, compute_fluxes=False), 'sea'),
-        'slab': lambda: Surface(CodronOcean(ekman=False, gent_mcwilliams=False, diffusion=False, convective_adjustment=False, minimum_temperature=271.35), 'sea', interval=OCEAN_COUPLING_INTERVAL),
-        'codron': lambda: Surface(CodronOcean(minimum_temperature=271.35), 'sea', interval=OCEAN_COUPLING_INTERVAL),
-        'slab-fixed': lambda: Surface(CodronOcean(ekman=False, gent_mcwilliams=False, diffusion=False, convective_adjustment=False, minimum_temperature=271.35, prescribed_heat_convergence=True), 'sea', interval=OCEAN_COUPLING_INTERVAL, prescribed={'ocean_heat_transport_convergence': MonthlyClimatology(heat_convergence, 'ocean_mixed_layer_heat_convergence', 'ocean_heat_transport_convergence', 'W m^-2')}),
-    }[choice]()
+    check_heat_convergence(choice, heat_convergence)
+    if choice == 'data':
+        return Surface(DataOcean(sst_dataset=sst_dataset, compute_fluxes=False), 'sea')
+    options, prescribed = {}, None
+    if choice != 'codron':
+        options = dict(ekman=False, gent_mcwilliams=False, diffusion=False, convective_adjustment=False)
+    if heat_convergence is not None:
+        options['prescribed_heat_convergence'] = True
+        prescribed = {'ocean_heat_transport_convergence': MonthlyClimatology(
+            heat_convergence, 'ocean_mixed_layer_heat_convergence', 'ocean_heat_transport_convergence', 'W m^-2')}
+    return Surface(CodronOcean(minimum_temperature=271.35, **options), 'sea',
+                   interval=OCEAN_COUPLING_INTERVAL, prescribed=prescribed)
 
 
 def build_surface(ocean, radiation='rrtmg'):
@@ -1596,7 +1611,9 @@ if __name__ == "__main__":
                              "climatology; the last with Case 7b transports). They need --start-from a state "
                              "with deep_ocean_temperature")
     parser.add_argument('--heat-convergence', default=None, metavar='FILE',
-                        help="monthly (month, lat, lon) ocean_mixed_layer_heat_convergence, W m-2, for slab-fixed")
+                        help="monthly (month, lat, lon) ocean_mixed_layer_heat_convergence, W m-2: the transport of "
+                             "slab-fixed (required), or a flux correction for slab and codron (optional; "
+                             "scripts/experiments/ocean_ladder_heat_sink.py writes the ocean ladder's)")
     parser.add_argument('--snapshot-hours', type=int, default=0,
                         help="instantaneous 3D fields every N hours in snapshots.nc (0 = off; 18 recommended)")
     parser.add_argument('--smoke-test', action='store_true', help="1 day on a 32x16 grid")
@@ -1649,8 +1666,10 @@ if __name__ == "__main__":
         args.topography = 'spectral' if args.radiation == 'cork' else 'real'
     if args.clouds != 'simcloud' and args.condensation is not None:
         parser.error(f"--condensation applies to --clouds simcloud; --clouds {args.clouds} uses Sundqvist")
-    if (args.ocean == 'slab-fixed') != (args.heat_convergence is not None):
-        parser.error("--heat-convergence is required with --ocean slab-fixed, and only applies to it")
+    try:
+        check_heat_convergence(args.ocean, args.heat_convergence)
+    except ValueError as error:
+        parser.error(str(error))
     if args.qcl_val is not None:
         if args.clouds != 'simcloud':
             parser.error("--qcl-val applies to --clouds simcloud only")

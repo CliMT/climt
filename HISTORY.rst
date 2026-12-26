@@ -5,6 +5,11 @@ History
 Unreleased
 ----------
 
+* **Added** — ``examples/simcloud_test/amip_runs.py`` takes ``--heat-convergence FILE`` with
+  ``--ocean slab`` and ``codron`` too, as an optional flux correction (``slab-fixed`` still requires
+  it). ``scripts/experiments/ocean_ladder_heat_sink.py`` writes the one the ocean ladder uses: a
+  constant heat sink over the ice-free sea, equal to the heat the AMIP run's surface gains there
+  (24 W m^-2 in a 12-month RRTMG run). Runs without the file do not change.
 * **Changed** — the two Earth AMIP drivers (``examples/amip/run.py`` and
   ``examples/simcloud_test/amip_runs.py``) have the frozen atmosphere as their defaults, all in
   ``examples/amip/settings.py``. SimCloud's critical humidity is fitted to GOCCP cloud amounts
