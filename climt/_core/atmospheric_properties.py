@@ -36,6 +36,13 @@ _active_condensible = {"species": "water", "svp_formula": 0}
 _active_composition = {}
 _active_orbit = {"defined": True, "synchronous": False}
 
+# Of the dry air, so a planet's own. Earth's are the defaults, but no other planet's.
+_TRANSPORT_PROPERTIES = (
+    ("dynamic_viscosity_of_dry_air", "Pa s"),
+    ("thermal_conductivity_of_dry_air", "W/m/degK"),
+    ("diffusion_volume_of_dry_air", "cm^3/mol"),
+)
+
 _ORBIT_CONSTANTS = (
     "orbital_period",
     "obliquity",
@@ -185,6 +192,28 @@ def _parse_toml(path):
     return _parse_toml_from_dict(data)
 
 
+def _withhold_missing_transport_properties(constants):
+    """Mark as missing (NaN) what a profile does not say about its air's viscosity,
+    conductivity and diffusion volume: the values in the registry are those of the
+    air loaded before, or Earth's."""
+    for name, units in _TRANSPORT_PROPERTIES:
+        constants.setdefault(name, (math.nan, units))
+
+
+def dry_air_transport_properties():
+    """(dynamic viscosity in Pa s, thermal conductivity in W/m/K, Fuller's diffusion
+    volume in cm^3/mol) of the active planet's dry air. Raises ConstantNotFoundError
+    if its profile lacks one: another planet's would be wrong without a sign."""
+    values = []
+    for name, units in _TRANSPORT_PROPERTIES:
+        value = float(get_constant_checked(name, units))
+        if math.isnan(value):
+            raise ConstantNotFoundError(name, profile_name=_active_profile["name"],
+                                        profile_path=_active_profile["path"])
+        values.append(value)
+    return tuple(values)
+
+
 def _snapshot_constants(keys):
     """Capture current values of the given constants from sympl."""
     snap = {}
@@ -224,6 +253,7 @@ def load_atmospheric_properties(name_or_path):
     # (gas constant from molar mass, reference temperatures...).
     derived, svp_formula = derive_condensible_constants(raw, constants, species)
     constants.update(derived)
+    _withhold_missing_transport_properties(constants)
 
     # Snapshot current state before overwriting (include Ω when derived from orbit).
     snap_keys = dict(constants)

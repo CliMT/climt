@@ -32,6 +32,7 @@ UNIVERSAL_GAS_CONSTANT = 8.314462618  # J/mol/K
 # condensible_constant() reads the active species' entry.
 _SPECIES_CONSTANTS = {
     "molar_mass": ("molar_mass_of_{gas}", "g/mol"),
+    "diffusion_volume": ("diffusion_volume_of_{gas}", "cm^3/mol"),
     "latent_heat_reference_temperature": ("latent_heat_reference_temperature_of_{}", "degK"),
     "homogeneous_freezing_temperature": ("homogeneous_freezing_temperature_of_{}", "degK"),
     "saturation_reference_temperature": ("saturation_reference_temperature_of_{}", "degK"),

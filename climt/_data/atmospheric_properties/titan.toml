@@ -10,6 +10,10 @@ planetary_rotation_rate     = { value = 4.56e-06, units = "s^-1" }
 molar_mass_of_dry_air                          = { value = 27.99,  units = "g/mol" }
 gas_constant_of_dry_air                        = { value = 297.05, units = "J/kg/K" }
 heat_capacity_of_dry_air_at_constant_pressure  = { value = 1040.0, units = "J/kg/K" }
+# N2 at 92 K, from standard tables to about 10 %; diffusion volume of N2 (Fuller et al. 1966).
+dynamic_viscosity_of_dry_air                   = { value = 6.3e-6, units = "Pa s" }
+thermal_conductivity_of_dry_air                = { value = 8.8e-3, units = "W/m/degK" }
+diffusion_volume_of_dry_air                    = { value = 18.5,   units = "cm^3/mol" }
 
 [composition]
 mole_fraction_of_nitrogen_in_air = 0.999
