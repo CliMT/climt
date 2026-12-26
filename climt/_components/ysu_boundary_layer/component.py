@@ -8,12 +8,13 @@ from ..._core.diagnostic_lists import run_diagnostics
 from ..._core.jax_support import is_jax_array, require_x64
 from ..._core.surface_fluxes import (
     AIR_HUMIDITY_RESPONSE,
+    AIR_RESPONSE,
+    AIR_RESPONSE_PROPERTIES,
     AIR_TEMPERATURE_RESPONSE,
     air_response_increments,
     bulk_conductance,
 )
 from ..._core.tracers import check_no_later_tracers, registered_tracer_properties
-from ..simple_boundary_layer.component import _RESPONSE_NAME
 from ..stable_boundary_layer.diffusivity import bulk_richardson_number, louis_column
 from ..stable_boundary_layer.drag import with_louis_parameters
 from ..stable_boundary_layer.stability import StableBoundaryLayerParams
@@ -35,13 +36,6 @@ from .interface import (
 )
 from .mixing import air_response, layer_mass, mix_column
 from .params import YSUParams
-
-#: What ``report_air_response`` adds to the diagnostics.
-_AIR_RESPONSE_PROPERTIES = {
-    _RESPONSE_NAME: {'dims': ['*'], 'units': 'm^2 s kg^-1'},
-    AIR_TEMPERATURE_RESPONSE: {'dims': ['*'], 'units': 'K'},
-    AIR_HUMIDITY_RESPONSE: {'dims': ['*'], 'units': 'kg kg^-1'},
-}
 
 
 def _column_diffusion():
@@ -137,6 +131,8 @@ class YSUBoundaryLayer(Stepper):
     a column begin to convect, or a cap or limit begin to act. A layer of exactly
     neutral air sits at such a jump: round-off decides where a parcel stops there, and
     the gradient in the lowest layer's temperature or humidity says nothing about it.
+    Where vapour drives the layer and the sensible heat flux is exactly zero, the
+    gradient in that flux is the mean of two different one-sided slopes.
 
     Surface drag coefficients come from ``diagnostics`` (default
     ``[LouisDrag(gustiness=gustiness)]``), or from the state where the list does
@@ -212,7 +208,7 @@ class YSUBoundaryLayer(Stepper):
         self.output_properties = {**OUTPUT_PROPERTIES, **tracers}
         self.input_properties, own_diagnostics, exposed = component_properties(
             self, surface_fluxes, self._diagnostics, tracers,
-            extra_diagnostics=_AIR_RESPONSE_PROPERTIES if self._report_air_response else {})
+            extra_diagnostics=AIR_RESPONSE_PROPERTIES if self._report_air_response else {})
         self._exposed_diagnostics = tuple(exposed)
         self.diagnostic_properties = {**exposed, **own_diagnostics}
 
@@ -322,7 +318,7 @@ class YSUBoundaryLayer(Stepper):
             response = air_response(p, p_int, column, closure.K_heat, constants.g, dt, self._diffusion, xp)
             warming, moistening = air_response_increments(response, sensible, latent, Cp, Lv)
             diagnostics.update({
-                _RESPONSE_NAME: response, AIR_TEMPERATURE_RESPONSE: warming, AIR_HUMIDITY_RESPONSE: moistening})
+                AIR_RESPONSE: response, AIR_TEMPERATURE_RESPONSE: warming, AIR_HUMIDITY_RESPONSE: moistening})
         return diagnostics, new_state
 
     def _surface_layer(self, field, column, xp):

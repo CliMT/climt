@@ -26,9 +26,9 @@ from tests.test_implicit_coupling_column import (  # noqa: E402
     LATENT,
     RESPONSE,
     SENSIBLE,
-    _air_content,
     _assert_same_fixed_point,
     _assert_states_identical,
+    _constants,
     _ice_column,
     _land_column,
     _step,
@@ -138,11 +138,23 @@ def _heated_ice_column(boundary_layer):
 SURFACES = {"sea ice": _heated_ice_column, "land": _land_column}
 
 
-def _kinetic_energy(state):
+def _air(state):
+    """Copies of the column's temperature, humidity and winds."""
+    return [state[name].values.reshape(-1).copy()
+            for name in ("air_temperature", "specific_humidity", "eastward_wind", "northward_wind")]
+
+
+def _gains(state, before):
+    """What the air gained since ``before``: enthalpy plus kinetic energy (J m^-2) and water
+    (kg m^-2). Summed from the changes of the layers: the difference of two column totals near
+    3e9 J m^-2 would have a round-off close to the bound of the test."""
+    g, cp, Lv = _constants()
     pressure = state["air_pressure_on_interface_levels"].values.reshape(-1)
-    mass = (pressure[:-1] - pressure[1:]) / get_constant("gravitational_acceleration", "m s^-2")
-    return sum(0.5 * float(np.sum(mass * state[name].values.reshape(-1) ** 2))
-               for name in ("eastward_wind", "northward_wind"))
+    mass = (pressure[:-1] - pressure[1:]) / g
+    after = _air(state)
+    dT, dq, du, dv = (new - old for new, old in zip(after, before))
+    kinetic = 0.5 * (du * (after[2] + before[2]) + dv * (after[3] + before[3]))
+    return float(np.sum(mass * (cp * dT + Lv * dq + kinetic))), float(np.sum(mass * dq))
 
 
 @pytest.mark.parametrize("surface", SURFACES)
@@ -155,17 +167,15 @@ def test_air_takes_the_flux_the_surface_applied(surface, convective):
     Lv, seconds = get_condensible_constants().Lv, HALF_HOUR.total_seconds()
     energy, water, change = [], [], []
     for _ in range(48):
-        enthalpy, vapour = _air_content(state)
-        kinetic = _kinetic_energy(state)
+        before = _air(state)
         sensible, latent = _value(state, SENSIBLE), _value(state, LATENT)
         top, bottom = _step(state, radiation, boundary_layer, coupled)
         assert abs(_value_at(state, SENSIBLE_FLUX, 0) - sensible) < 1e-9
         assert abs(Lv * _value_at(state, VAPOUR_FLUX, 0) - latent) < 1e-9
         assert _value(state, RESPONSE) > 0.0
-        after = _air_content(state)
-        gain = (after[0] - enthalpy + _kinetic_energy(state) - kinetic) / seconds
-        energy.append(gain - (top - bottom) - sensible - latent)
-        water.append(Lv * (after[1] - vapour) / seconds - latent)
+        energy_gain, water_gain = _gains(state, before)
+        energy.append(energy_gain / seconds - (top - bottom) - sensible - latent)
+        water.append(Lv * water_gain / seconds - latent)
         change.append(_value(state, SENSIBLE) + _value(state, LATENT) - sensible - latent)
     assert sum(convective) > 5                      # the nonlocal terms act
     assert np.max(np.abs(energy)) < 1e-9

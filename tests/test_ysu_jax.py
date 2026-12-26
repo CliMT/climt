@@ -24,6 +24,7 @@ from climt._components.ysu_boundary_layer import closure as closure_module  # no
 from climt._components.ysu_boundary_layer import component as component_module  # noqa: E402
 from climt._components.ysu_boundary_layer.interface import SENSIBLE_FLUX  # noqa: E402
 from climt._components.ysu_boundary_layer.params import YSUParams  # noqa: E402
+from climt._core.condensibles import get_condensible_constants  # noqa: E402
 from climt._core.jax_support import JaxPrecisionError  # noqa: E402
 from tests.jax_cases import PLANETS, planet  # noqa: E402
 from tests.test_ysu_boundary_layer import (  # noqa: E402
@@ -131,13 +132,21 @@ def test_new_parameters_make_a_new_component():
     {"g": ("gravitational_acceleration", 5.0, "m s^-2")},
     {"Cp": ("heat_capacity_of_dry_air_at_constant_pressure", 1100.0, "J kg^-1 K^-1")},
     {"k": ("von_karman_constant", 0.35, "dimensionless")},
+    {"Lv": ("latent_heat_of_vaporization_of_water", 2.2e6, "J kg^-1")},
+    # eps_v = R_v / R_d - 1 follows from the other
+    {"Rd": ("gas_constant_of_dry_air", 250.0, "J kg^-1 K^-1")},
 ), ids=lambda values: next(iter(values)))
 def test_a_new_constant_reaches_every_part(values):
     """The scheme, Louis's K and the drag each hold a copy."""
     component = climt.YSUBoundaryLayer()
     (name, (constant, value, units)), = values.items()
+    new = {name: value}
+    if name == "Rd":
+        new["eps_v"] = get_condensible_constants().Rv / value - 1.0
     state = _columns()
-    found = component.with_jax_parameters({name: value}).array_call(state, STEP)
+    found = component.with_jax_parameters(new).array_call(state, STEP)
+    unchanged = component.array_call(state, STEP)
+    assert any(np.any(part[name] != old[name]) for part, old in zip(found, unchanged) for name in part)
     previous = sympl.get_constant(constant, units)
     set_constant(constant, value, units)
     try:
@@ -269,9 +278,9 @@ _WEIGHTS = np.random.default_rng(0).uniform(-1.0, 1.0, (len(_FIELDS), 40, 1))
 
 
 @functools.lru_cache(maxsize=None)
-def _weighted_sum():
-    """``(loss, gradient)`` of the 'external' component in the state and the parameters."""
-    component = _component("external")
+def _weighted_sum(mode="external"):
+    """``(loss, gradient)`` of the component in the state and the parameters."""
+    component = _component(mode)
 
     def loss(state, parameters):
         _, new = component.with_jax_parameters(parameters).array_call(state, STEP)
@@ -281,10 +290,10 @@ def _weighted_sum():
     return jax.jit(loss), jax.jit(jax.grad(loss, argnums=(0, 1)))
 
 
-def _assert_slope(found, loss, state_and_parameters, x, step, rtol, atol=0.0):
+def _assert_slope(found, loss, state_and_parameters, x, step, rtol, atol=0.0, mode="external"):
     """``found`` is the slope at ``x`` of ``loss(*state_and_parameters(x))``, by a central
     difference that crosses no kink."""
-    component, ends = _component("external"), []
+    component, ends = _component(mode), []
     middle = _branch(component.with_jax_parameters(state_and_parameters(x)[1]), state_and_parameters(x)[0])
     for end in (x - step, x + step):
         state, parameters = state_and_parameters(end)
@@ -344,6 +353,27 @@ def test_gradients_match_finite_differences_in_every_branch(column):
     if branch["convective"] == [True]:
         assert any(np.ravel(branch["K at its cap"]))
         assert abs(in_parameters["max_diffusivity"]) > 1e-6
+
+
+def test_gradients_match_finite_differences_with_the_fluxes_of_the_bulk_formula():
+    """In what acts through the implicit exchange with the ground, besides the closure: the
+    surface temperature, Louis's ratio of the drag coefficients R, and the gustiness."""
+    state = COLUMNS["convective"][0]()
+    parameters = {**_component("bulk").jax_parameters(), "gust": 2.0}
+    assert _branch(_component("bulk").with_jax_parameters(parameters), state)["convective"] == [True]
+    loss, gradient = _weighted_sum("bulk")
+    in_state, in_parameters = gradient(_to_jax(state), parameters)
+    slopes = {"surface_temperature": in_state["surface_temperature"][0], "R": in_parameters["R"],
+              "gust": in_parameters["gust"]}
+    for name, found in slopes.items():
+        def at(x):
+            if name in state:
+                return {**state, name: np.array([x])}, parameters
+            return state, {**parameters, name: x}
+
+        x = state[name][0] if name in state else parameters[name]
+        assert abs(found * x) > 1e-3, name
+        _assert_slope(found, loss, at, x, 1e-5 * x, rtol=1e-5, mode="bulk")
 
 
 # ----------------------------------------------------- the compiled models

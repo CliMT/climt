@@ -13,6 +13,8 @@ from ..._core.diagnostic_lists import (
 from ..._core.jax_support import is_jax_array, require_x64
 from ..._core.surface_fluxes import (
     AIR_HUMIDITY_RESPONSE,
+    AIR_RESPONSE,
+    AIR_RESPONSE_PROPERTIES,
     AIR_TEMPERATURE_RESPONSE,
     air_response_increments,
     bulk_conductance,
@@ -22,7 +24,6 @@ from ..._core.surface_fluxes import (
 from ..._core.tracers import check_no_later_tracers, registered_tracer_properties
 from ..simple_boundary_layer.component import (
     _FLUX_MODES,
-    _RESPONSE_NAME,
     _diffuse_profile,
 )
 from .drag import LouisDrag, with_louis_parameters
@@ -327,12 +328,7 @@ class StableBoundaryLayer(Stepper):
                 own_inputs[name] = {'dims': ['*'], 'units': 'W m^-2'}
 
         if self._report_air_response:
-            own_diagnostics[_RESPONSE_NAME] = {
-                'dims': ['*'], 'units': 'm^2 s kg^-1'}
-            own_diagnostics[AIR_TEMPERATURE_RESPONSE] = {
-                'dims': ['*'], 'units': 'K'}
-            own_diagnostics[AIR_HUMIDITY_RESPONSE] = {
-                'dims': ['*'], 'units': 'kg kg^-1'}
+            own_diagnostics.update(AIR_RESPONSE_PROPERTIES)
 
         self._has_default_drag = diagnostics is None
         if diagnostics is None:
@@ -487,7 +483,7 @@ class StableBoundaryLayer(Stepper):
         for i, name in enumerate(self._tracers):
             new_state[name][:] = new_tracers[i]
         if self._report_air_response:
-            diagnostics[_RESPONSE_NAME][:] = response
+            diagnostics[AIR_RESPONSE][:] = response
             d_temperature, d_humidity = air_response_increments(
                 response, sensible, latent, self._params.Cp, self._params.Lv)
             diagnostics[AIR_TEMPERATURE_RESPONSE][:] = d_temperature
@@ -594,7 +590,7 @@ class StableBoundaryLayer(Stepper):
                 res['surface_upward_latent_heat_flux'].reshape(col_shape)
             )
         if self._report_air_response:
-            diagnostics[_RESPONSE_NAME] = res['air_response'].reshape(col_shape)
+            diagnostics[AIR_RESPONSE] = res['air_response'].reshape(col_shape)
             d_temperature, d_humidity = air_response_increments(
                 res['air_response'], sensible, latent,
                 self._params.Cp, self._params.Lv)
