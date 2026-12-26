@@ -5,12 +5,17 @@ History
 Unreleased
 ----------
 
+* **Added** — cloud physics for models that resolve clouds, for the condensible of any planet
+  whose air is known (Earth, Titan): ``climt._core.cloud_physics`` says how much vapour condenses
+  (``condensing_mass``) and how fast rain forms, evaporates and falls (``rain_rates``), for NumPy
+  and JAX. ``climt._core.climt_fv_cloud.box_cloud`` hands them to climt-fv's box with cloud. Single
+  raindrops are in ``climt._core.raindrops``. New page ``docs/user-guide/cloud_physics.qmd``.
 * **Added** — constants for falling drops: ``dynamic_viscosity_of_dry_air``,
   ``diffusion_volume_of_dry_air``, ``diffusion_volume_of_water_vapor`` and
   ``diffusion_volume_of_methane``. Earth's and Titan's profiles state the viscosity, thermal
   conductivity and diffusion volume of their air. Loading a profile that does not state them sets
   them to NaN, also sympl's ``thermal_conductivity_of_dry_air``, so that no planet gets another's
-  without a sign. No component reads them yet.
+  without a sign.
 * **Added** — ``examples/simcloud_test/amip_runs.py`` takes ``--heat-convergence FILE`` with
   ``--ocean slab`` and ``codron`` too, as an optional flux correction (``slab-fixed`` still requires
   it). ``scripts/experiments/ocean_ladder_heat_sink.py`` writes the one the ocean ladder uses: a

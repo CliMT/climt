@@ -1,7 +1,7 @@
 # Condensation and rain for any condensible: implementation plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to
-> implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** climt gives climt-fv's cloudy box its cloud physics: how much vapour condenses, and how fast rain forms, evaporates and falls, for the
 condensible of the loaded planet.
@@ -52,10 +52,10 @@ move their code, do not write it anew.
 The air's go into the two profiles, since they belong to a planet; the vapours' into `CLIMT_CONSTANTS`, since they are the same everywhere, read as
 `condensible_constant("diffusion_volume")`.
 
-- [ ] Look for each name in sympl, `CLIMT_CONSTANTS`, the profiles and the CF table first; use what exists.
-- [ ] Tests, seen to fail: the four values under Earth and under Titan; after Titan and then Mars, reading `dynamic_viscosity_of_dry_air` raises and does
+- [x] Look for each name in sympl, `CLIMT_CONSTANTS`, the profiles and the CF table first; use what exists.
+- [x] Tests, seen to fail: the four values under Earth and under Titan; after Titan and then Mars, reading `dynamic_viscosity_of_dry_air` raises and does
   not return Titan's or Earth's (this shows whether `load_atmospheric_properties` drops what an earlier profile set).
-- [ ] Add them, see the tests pass, `HISTORY.rst`, commit.
+- [x] Add them, see the tests pass, `HISTORY.rst`, commit.
 
 ## Task 2: condensation straight to saturation
 
@@ -69,12 +69,12 @@ The air's go into the two profiles, since they belong to a planet; the vapours' 
   Pressure and enthalpy stay if `fixed_pressure`, else volume and internal energy.
 - `_namespace(*arrays)`: `jax.numpy` if any is a JAX array (`is_jax_array`), else NumPy. The curve is `_rk_es_and_dlnes_dT_np` or `rk_es_jax`.
 
-- [ ] Tests, seen to fail, on random layers of 220 to 310 K for water and 75 to 95 K for methane, both `fixed_pressure`: vapour pressure is `saturation_es`
+- [x] Tests, seen to fail, on random layers of 220 to 310 K for water and 75 to 95 K for methane, both `fixed_pressure`: vapour pressure is `saturation_es`
   afterwards to 1e-12 where cloud is left; at most saturated where it is gone; the amount lies between minus the cloud and the vapour; saturated air returns
   0 to 1e-14 of its mass; the entropy of the layer does not fall.
-- [ ] The first and third line of the review focus.
-- [ ] JAX equals NumPy to 1e-12; `jax.grad` equals a centred difference to 1e-6 and is finite without water.
-- [ ] Move the prototype, see them pass, commit.
+- [x] The first and third line of the review focus.
+- [x] JAX equals NumPy to 1e-12; `jax.grad` equals a centred difference to 1e-6 and is finite without water.
+- [x] Move the prototype, see them pass, commit.
 
 ## Task 3: single raindrops in the core
 
@@ -84,10 +84,10 @@ The air's go into the two profiles, since they belong to a planet; the vapours' 
 curve); `drop_constants()`; `axis_ratio`, `terminal_speed(r, p, T, constants)`, `ventilation`, `diffusivity(p, T, constants)`,
 `heat_resistance` and `vapour_resistance` (F_k, F_d; arrays), `spectrum_sums(rain_flux, p, T, number, constants)`.
 
-- [ ] Before any edit, save what the script prints and its dictionaries as `tests/golden/rain_evaporation_physics.npz`.
-- [ ] Move the formulas and let the script call them with its own numbers; the golden values hold to 1e-12.
-- [ ] Tests against the source, Loftus and Wordsworth (2021): the largest drop and the speed of a drop of 1 mm on Earth and Titan; cite the table.
-- [ ] A test that reads the source of `scripts/experiments` and fails on a second drag formula (`4.25e4`). Commit.
+- [x] Before any edit, save what the script prints and its dictionaries as `tests/golden/rain_evaporation_physics.npz`.
+- [x] Move the formulas and let the script call them with its own numbers; the golden values hold to 1e-12.
+- [x] Tests against the source, Loftus and Wordsworth (2021): the largest drop and the speed of a drop of 1 mm on Earth and Titan; cite the table.
+- [x] A test that reads the source of `scripts/experiments` and fails on a second drag formula (`4.25e4`). Commit.
 
 ## Task 4: the fits, and rates
 
@@ -101,11 +101,11 @@ curve); `drop_constants()`; `axis_ratio`, `terminal_speed(r, p, T, constants)`, 
   reference state and 30 % of its pressure along a dry adiabat.
 - `rain_rates(vapour, cloud, rain, T, p, density, constants, drops, fit, params) -> (cloud to rain, rain to vapour, kg/m3/s; fall speed, m/s)`.
 
-- [ ] Read Klemp and Wilhelmson (1978), equations 2.13a, b, and Kessler (1969) for the form and numbers of merging. If neither can be had, say so in the
+- [x] Read Klemp and Wilhelmson (1978), equations 2.13a, b, and Kessler (1969) for the form and numbers of merging. If neither can be had, say so in the
   docstring and cite the DCMIP 2016 routine, from which the numbers come.
-- [ ] Tests, seen to fail: the fits against the summed drops within 15 % for both planets; within 10 % of the numbers for Earth in climt-fv's
+- [x] Tests, seen to fail: the fits against the summed drops within 15 % for both planets; within 10 % of the numbers for Earth in climt-fv's
   `benard.earth_rain`; no evaporation at saturation; the second, fourth and fifth line of the review focus; JAX equals NumPy to 1e-12.
-- [ ] Implement, see them pass, commit.
+- [x] Implement, see them pass, commit.
 
 ## Task 5: what the box takes
 
@@ -118,17 +118,17 @@ curve); `drop_constants()`; `axis_ratio`, `terminal_speed(r, p, T, constants)`, 
   `BoxParams` they are given, and `cloud_params` holds only the drops' constants, the fit and `RainParams`: no copy that can stay behind.
 - climt-fv is imported inside the function, with the message of `sea_ice_itd/transport.py`.
 
-- [ ] Tests, seen to fail: the box's saturation curve equals climt's to 1e-12 for water and methane; a cloudy box runs 60 s on Earth and on Titan, with mass
+- [x] Tests, seen to fail: the box's saturation curve equals climt's to 1e-12 for water and methane; a cloudy box runs 60 s on Earth and on Titan, with mass
   and water to round-off and saturated wherever there is cloud; changing `BoxParams.e_ref` moves the saturation; on Earth, rain that falls through dry air
   loses within 10 % of what climt-fv's `EARTH` loses.
-- [ ] Implement, see them pass, commit.
+- [x] Implement, see them pass, commit.
 
 ## Task 6: page and review
 
 **Files:** create `docs/user-guide/cloud_physics.qmd` and its entry in the site's index; `docs/user-guide/rain_earth_titan.qmd` ("Reproducing the numbers");
 `HISTORY.rst`.
 
-- [ ] The page: the idea first (climt says how much, the dycore what it does), the equations, the table of fits, a runnable cloudy box on Titan, and what is a
+- [x] The page: the idea first (climt says how much, the dycore what it does), the equations, the table of fits, a runnable cloudy box on Titan, and what is a
   guess off Earth: the number of drops and both numbers of merging.
 - [ ] The whole suite as `AGENTS.md` asks, compared with `develop`. The worktree needs the Fortran extensions first, built in place.
 - [ ] Every item set aside becomes an issue labelled `post-v1`. Review by another session. Joy decides on the push.

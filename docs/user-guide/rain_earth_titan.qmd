@@ -126,7 +126,7 @@ Full drag calculations, using the drag law and drop shape of
 
 These numbers check out against measurements and earlier work:
 
-- **Earth:** within 5% of the measured speeds [@gunn1949].
+- **Earth:** 1 to 6% below the measured speeds of drops from 0.5 to 5 mm [@gunn1949].
 - **Titan:** the 9 mm drop's 1.48 m/s agrees with @lorenz1993, who gives 1.6 m/s for the largest drops.
 - **Bulk value:** averaged over the drop masses of a Marshall–Palmer distribution [@marshall1948] carrying 10 kg m⁻² h⁻¹, $\omega$ is 53 Pa/s on Earth, against Emanuel's `OMTRAIN` = 50 Pa/s, and 6.6–8.5 Pa/s on Titan.
 
@@ -380,6 +380,9 @@ These limits follow from the scheme's own assumptions:
 - the averages over the drop size distribution;
 - the comparison with Emanuel's coefficient;
 - single-drop fall distances.
+
+The drops themselves are in `climt._core.raindrops`, which
+[cloud and rain for a model that resolves clouds](cloud_physics.qmd) uses too.
 
 It estimates diffusivities by the method of @fuller1966. The near-surface
 values of the gas properties of N₂ at 92 K are good to about ±10%.
