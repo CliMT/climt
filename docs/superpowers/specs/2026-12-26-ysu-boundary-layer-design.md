@@ -1,6 +1,8 @@
 # YSU nonlocal boundary layer, with climt-fv doing the column mixing
 
-26 December 2026. Approved by Joy the same day; no product code exists yet. It replaces
+26 December 2026. Approved by Joy the same day, and built since: `column_diffusion` on climt-fv's
+branch `feature/column-diffusion`, `YSUBoundaryLayerFortran` on climt's `feature/ysu-fortran`, and
+`YSUBoundaryLayer` on `feature/ysu-boundary-layer`. None of them is merged. It replaces
 `2026-06-19-ysu-pbl-port-design.md` on the branch `ysu-pbl-python-port`.
 
 ## Intent
@@ -174,6 +176,22 @@ Three parts of YSU change, each written as a correction to the published value:
   cloud top, κ (h − z)(z/h)² [8κ w*³_top (1 − z/h)]^(1/3), where w*³_top is the gain in w*³. This is
   the shape YSU's own cloud-top term has.
 
+Three limits go with this:
+
+- **The feedback of entrainment on itself.** With δ = gain − w_e × damping, where the damping is the part of the
+  integral that w_e multiplies, and w_m³ = w*³ + 5 u*³ of the surface,
+
+      w_e = F max(w_m³ + gain, 0) / max(1 + F × damping, ½),    F = 0.15 θ_v / (g h Δθ_v)
+
+  with Δθ_v the jump of θ_v across the top. Dry air entrained into cloud evaporates it and sinks, which makes the
+  damping negative. At 1 + F × damping = 0 it would entrain as much again without end. The floor of ½ lets the
+  feedback at most double w_e.
+- **The cap on w_e** stays the surface's own w_m, without the gain. The published scheme has the same cap.
+- **The counter-gradient of momentum** keeps the surface's w*³ alone in its numerator. The velocity w_s it is divided
+  by has w*³ + w*³_top. The term carries the surface's stress upwards, in eddies that start at the ground. With
+  w*³_top in the numerator it could grow as 1/u*² in calm air. As it is, with the larger w_s, this gradient is never
+  larger than without cloud.
+
 With no cloud and no radiative heating all three corrections are zero and the result must equal the
 published scheme bit for bit. This closure is mine and untuned. The prototype now has it in this
 form: with no cloud it equals the published scheme exactly in 40,000 random columns, and the
@@ -274,6 +292,15 @@ docstring must state:
 
 - **Timestep:** the Fortran solves over twice the `dt` it is given, and uses `dt` for nothing else.
   The component passes half of climt's, so the solve covers one climt step.
+- **Friction velocity:** u* is at least 0.01 m/s in both components, because the scheme divides by u*³ and a drag
+  law can give no drag at all over a very stable surface. The drag itself does not change.
+- **Drag:** the Fortran's drag on the lowest layer is ρ u*² |u₁| / wspd², and its wind speed `wspd` is otherwise only in
+  the counter-gradient of momentum, as 1/wspd. The component passes the `wspd` that makes the drag ρ C_m |v|, that of
+  `StableBoundaryLayer`, also where u* is at its floor. With `surface_fluxes=None` it passes 10⁸ m/s, which takes away
+  both terms. u* is kept, so its turbulence goes on mixing the air; in `YSUBoundaryLayer` it does not.
+- **Potential temperature** is relative to the surface pressure, not to 10⁵ Pa. The scheme gives the surface's heat to θ,
+  and only with the surface pressure as reference is this, but for the loss in the table, the heat it was given. With `cloud_top_mixing=True` the
+  reference must be 10⁵ Pa, which is compiled in, and the column gains about (p_s / 10⁵ Pa)^(R/c_p) times the heat it is given.
 - **Fluxes between layers:** the Fortran returns only tendencies. The fluxes are the sum of
   mass × tendency from the top down. For heat, the value at the ground therefore differs from the
   surface flux by the loss in the table. A test pins that loss.
