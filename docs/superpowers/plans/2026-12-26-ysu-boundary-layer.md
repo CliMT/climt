@@ -548,8 +548,28 @@ w*³_top = max(gain − w_e damping, 0)
 
 Every item needs Joy's go-ahead at the time.
 
-1. **climt-fv:** merge `main` into `feature/column-diffusion`, run its suite, open the pull request. After the merge, release the version that holds `column_diffusion`. This plan calls it 0.3.0; if that number has gone to something else, change it in `tox.ini` and in the `ImportError` of `YSUBoundaryLayer`.
+1. **climt-fv:** merge `main` into `feature/column-diffusion`, run its suite, open the pull request.
+   - `main` now has `_solve` in `climt_fv/dycore/cases/simple_physics.py`, which solves the same system as `column_diffusion`.
+     Replace it by `column_diffusion(x, mass, exchange, zeros, 1.)[0]`, `zeros` being no flux on the `n + 1` interfaces, so that
+     "One of each" in climt-fv's `AGENTS.md` stays true.
+   - Expect a trivial conflict in `tests/test_import_hygiene.py`.
+   - After the merge, release the version that holds `column_diffusion`. This plan calls it 0.3.0. If that number has gone to
+     something else, change it wherever climt names it: `tox.ini` (three lines), the `ImportError` of `YSUBoundaryLayer`,
+     `HISTORY.rst`, `examples/aquaplanet/README.md` and the hand-over note.
 2. **climt, first pull request:** merge `develop` into `feature/ysu-fortran`, run the full suite, release `climt-fortran` 2.1.0.
-3. **climt, second pull request:** merge `develop` into `feature/ysu-boundary-layer`, install the released climt-fv, run the full suite.
-4. The docs pages, once the freeze ends.
-5. Post the hand-over note to `climt-paper-tasks`.
+3. **No climt release between the two climt pull requests:** the error messages of the first one name `YSUBoundaryLayer`, which only
+   the second one adds.
+4. **climt, second pull request:** merge `develop` into `feature/ysu-boundary-layer`, install the released climt-fv, run the full suite.
+   - Also run `pytest -m slow tests/test_ysu_boundary_layer.py tests/test_ysu_cloud.py`: CI does not run the slow tests, and the
+     50-day night column is one of them.
+   - Installing climt-fv in tox also switches on sea-ice tests that CI has skipped until now
+     (`tests/test_sea_ice_itd_*.py`, part of `tests/test_surface_corrections.py`). Expect more time, and perhaps failures that have nothing to do with YSU.
+5. **`HISTORY.rst` conflicts with `develop` in both climt branches:** lines were added on both sides. Keep both.
+6. The docs pages, once the freeze ends. Besides the pages of the two components:
+   - `docs/user-guide/surface_coupling.qmd`: about line 78 it says that humidity is diffused "with the same matrix", which is not so for
+     `YSUBoundaryLayer` in a convective layer; the table of keywords at about line 393 lacks this component.
+   - the list of components in `docs/user-guide/compiled_models_jax.qmd`.
+7. Post the hand-over note to `climt-paper-tasks`.
+
+Before anyone uses `cloud_top_mixing=True` of `YSUBoundaryLayerFortran`: trace why the heating of the lowest layer near a sharp
+inversion jumps between surface pressures of 1000 and 1013.2 hPa (from −4.3 to +2.8 K/day in one column). It is inside the scheme.
