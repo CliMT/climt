@@ -1,6 +1,6 @@
 # YSU nonlocal boundary layer, with climt-fv doing the column mixing
 
-26 December 2026. For Joy's approval; no product code exists yet. It replaces
+26 December 2026. Approved by Joy the same day; no product code exists yet. It replaces
 `2026-06-19-ysu-pbl-port-design.md` on the branch `ysu-pbl-python-port`.
 
 ## Intent
@@ -128,7 +128,9 @@ Each step:
    prototype's ocean it deepened the layer from about 650 to 900 m. The coefficient is computed, not
    0.61, so other condensibles work, including one lighter or heavier than the air. As in the
    Fortran, γ acts on heat and momentum. The vapour one is computed there but never applied; in the
-   prototype, applying it changed humidity by only 0.1 g/kg.
+   prototype, applying it changed humidity by only 0.1 g/kg. One limit is added (found while
+   planning): entrainment never takes more vapour from a layer in a step than it holds. Without it,
+   0.03% of random 50-level columns reached negative humidity at 900 s.
 3. **Mixing** of s, q, u, v and every registered tracer with `column_diffusion`. Mixing s and q
    conserves moist static energy. The Fortran mixes θ, which lost 1.8% of a 200 W m⁻² sensible
    heat flux.
@@ -165,19 +167,20 @@ Three parts of YSU change, each written as a correction to the published value:
   the shape YSU's own cloud-top term has.
 
 With no cloud and no radiative heating all three corrections are zero and the result must equal the
-published scheme bit for bit. This closure is mine and untuned. The prototype wrote it as one
-formula, not as corrections: in clear air it gave a depth of 698 m against YSU's 693 m.
+published scheme bit for bit. This closure is mine and untuned. The prototype now has it in this
+form: with no cloud it equals the published scheme exactly in 40,000 random columns, and the
+published scheme written this way matches the Fortran to 10⁻¹² in the four convective June cases.
 
 *Evidence.* On the DYCOMS-II stratocumulus case, which needs about 3.2 mm/s of entrainment, it
-gives 3.05 on 25 m layers and 2.1 on 50 m, with the diagnosed cloud. In an ocean column with
+gives 3.10 on 25 m layers and 2.15 on 50 m, with the diagnosed cloud. In an ocean column with
 sinking dry air (4 × 10⁻⁶ s⁻¹) and the same radiatively cooling cloud in both, the inversion
 height was:
 
 | Layers | YSU ignoring the cloud's buoyancy | with cloudy buoyancy |
 |---|---|---|
-| 50 m | 595 m | 803 m |
-| climt's 50 levels | 774 m | 797 m |
-| climt's 25 levels | 604 m | 626 m |
+| 50 m | 595 m | 802 m |
+| climt's 50 levels | 774 m | 792 m |
+| climt's 25 levels | 604 m | 620 m |
 
 YSU's own cloud-top term is left out of the component. It destroyed the cloud deck on layers of
 100 m and thicker. It stays in the Fortran.
