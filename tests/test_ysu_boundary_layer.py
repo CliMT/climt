@@ -618,18 +618,10 @@ def test_same_state_and_diagnostics_as_the_fortran_component():
     ({"surface_fluxes": "coupled"}, ValueError, "surface_fluxes"),
     ({"gustiness": 0.0}, ValueError, "gustiness"),
     ({"diagnostics": [climt.SurfaceSpecificHumidity()]}, ValueError, "YSUBoundaryLayer"),
-    ({"cloud_buoyancy": True}, NotImplementedError, "cloud_buoyancy"),
-    ({"surface_fluxes": "external", "report_air_response": True}, NotImplementedError, "report_air_response")))
+    ({"cloud_buoyancy": True}, NotImplementedError, "cloud_buoyancy")))
 def test_bad_keywords_are_refused(keywords, error, message):
     with pytest.raises(error, match=message):
         climt.YSUBoundaryLayer(**keywords)
-
-
-def test_jax_arrays_are_refused():
-    jnp = pytest.importorskip("jax.numpy")
-    state = {name: jnp.asarray(values) for name, values in _columns().items()}
-    with pytest.raises(NotImplementedError, match="JAX"):
-        climt.YSUBoundaryLayer().array_call(state, STEP)
 
 
 @pytest.mark.parametrize("installed", (None, types.ModuleType("climt_fv")), ids=("missing", "too old"))

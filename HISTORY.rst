@@ -14,9 +14,12 @@ Unreleased
   comparison with ``StableBoundaryLayer``, and ``counter_gradient=False`` and ``entrainment=False``
   switch the nonlocal terms off. It reports the fluxes between layers. It needs climt-fv 0.3.0, whose
   ``column_diffusion`` does the mixing, and says so when it is built without it; ``import climt`` does
-  not import climt-fv. It does not run on JAX arrays yet, nor report the air's response. For 18,000
-  columns of 28 levels it takes 0.12 s a call, against 0.08 for ``StableBoundaryLayer`` on one thread
-  and 0.02 on eleven. No default changes.
+  not import climt-fv. It runs on JAX arrays, in ``build_column_model(backend="jax")`` and
+  ``build_gcm``, with gradients in the state and in every tuning number (``jax_parameters()``).
+  ``report_air_response=True`` reports the air's response for an implicit surface, as
+  ``StableBoundaryLayer`` does. For 18,000 columns of 28 levels it takes 0.11 s a call with NumPy and
+  0.03 under ``jax.jit`` on a CPU, against 0.02 for ``StableBoundaryLayer`` with either numba or JAX.
+  No default changes.
 * **Added** — ``YSUBoundaryLayerFortran``, the YSU nonlocal boundary layer (Hong, Noh and Dudhia
   2006) run by the original ccpp-physics Fortran, unchanged but for its cloud-top switch, which is
   now an argument. It takes the place of ``StableBoundaryLayer`` in

@@ -75,21 +75,22 @@ _DIAGNOSTIC_PROPERTIES = {
 }
 
 
-def component_properties(owner, surface_fluxes, diagnostics, extra_inputs):
+def component_properties(owner, surface_fluxes, diagnostics, extra_inputs, extra_diagnostics=()):
     """``(inputs, own_diagnostics, exposed)`` of the component ``owner``.
 
     ``owner`` is the component being built, with its ``output_properties``
     already set. ``diagnostics`` is its list of ``DiagnosticComponent``s and
     ``extra_inputs`` the properties of the inputs only it reads (tracers,
-    clouds). ``own_diagnostics`` are what the component itself reports,
-    ``exposed`` what its list reports through it.
+    clouds); ``extra_diagnostics`` those of the diagnostics only it reports.
+    ``own_diagnostics`` are what the component itself reports, ``exposed``
+    what its list reports through it.
     """
     if surface_fluxes not in SURFACE_FLUX_MODES:
         raise ValueError(
             "surface_fluxes must be 'bulk', 'external' or None, got %r"
             % (surface_fluxes,))
     own_inputs = {**_INPUT_PROPERTIES, **extra_inputs}
-    own_diagnostics = dict(_DIAGNOSTIC_PROPERTIES)
+    own_diagnostics = {**_DIAGNOSTIC_PROPERTIES, **dict(extra_diagnostics)}
     heat_fluxes = {name: _surface('W m^-2') for name in SURFACE_HEAT_FLUXES}
     if surface_fluxes == 'bulk':
         own_diagnostics.update(heat_fluxes)

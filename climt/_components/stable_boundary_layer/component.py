@@ -25,7 +25,7 @@ from ..simple_boundary_layer.component import (
     _RESPONSE_NAME,
     _diffuse_profile,
 )
-from .drag import LouisDrag
+from .drag import LouisDrag, with_louis_parameters
 from .stability import (
     _STABLE_FUNCTIONS,
     StableBoundaryLayerParams,
@@ -37,19 +37,6 @@ from .stability import (
 _DEFAULTS = StableBoundaryLayerParams._field_defaults
 _CM_NAME = 'surface_drag_coefficient_for_momentum_in_air'
 _CH_NAME = 'surface_drag_coefficient_for_heat_in_air'
-_DRAG_PARAM_ATTRS = {
-    'Rd': '_Rd',
-    'Cp': '_Cp',
-    'g': '_g',
-    'k': '_k',
-    'eps_v': '_eps_v',
-    'P0': '_P0',
-    'b': '_b',
-    'c_star_m': '_c_star_m',
-    'c_star_h': '_c_star_h',
-    'R': '_R',
-    'gust': '_gust',
-}
 
 _OWN_INPUT_PROPERTIES = {
     'air_temperature': {'dims': ['mid_levels', '*'], 'units': 'degK'},
@@ -432,16 +419,7 @@ class StableBoundaryLayer(Stepper):
         new = copy.copy(self)
         new._params = self._params._replace(**values)
         if self._has_default_drag:
-            drag_updates = {
-                _DRAG_PARAM_ATTRS[name]: val
-                for name, val in values.items()
-                if name in _DRAG_PARAM_ATTRS
-            }
-            if drag_updates:
-                new_drag = copy.copy(self._diagnostics[0])
-                for attr, val in drag_updates.items():
-                    setattr(new_drag, attr, val)
-                new._diagnostics = [new_drag]
+            new._diagnostics = [with_louis_parameters(self._diagnostics[0], values)]
         return new
 
     def array_call(self, state, timestep):

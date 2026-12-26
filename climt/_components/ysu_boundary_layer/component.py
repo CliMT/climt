@@ -1,12 +1,21 @@
 """``YSUBoundaryLayer``: climt's port of the YSU nonlocal boundary layer."""
+import copy
+
 import numpy as np
 from sympl import Stepper, get_constant
 
 from ..._core.diagnostic_lists import run_diagnostics
-from ..._core.jax_support import is_jax_array
-from ..._core.surface_fluxes import bulk_conductance
+from ..._core.jax_support import is_jax_array, require_x64
+from ..._core.surface_fluxes import (
+    AIR_HUMIDITY_RESPONSE,
+    AIR_TEMPERATURE_RESPONSE,
+    air_response_increments,
+    bulk_conductance,
+)
 from ..._core.tracers import check_no_later_tracers, registered_tracer_properties
+from ..simple_boundary_layer.component import _RESPONSE_NAME
 from ..stable_boundary_layer.diffusivity import bulk_richardson_number, louis_column
+from ..stable_boundary_layer.drag import with_louis_parameters
 from ..stable_boundary_layer.stability import StableBoundaryLayerParams
 from .closure import SurfaceLayer, ysu_closure
 from .interface import (
@@ -24,8 +33,15 @@ from .interface import (
     read_constants,
     surface_heat_fluxes,
 )
-from .mixing import layer_mass, mix_column
+from .mixing import air_response, layer_mass, mix_column
 from .params import YSUParams
+
+#: What ``report_air_response`` adds to the diagnostics.
+_AIR_RESPONSE_PROPERTIES = {
+    _RESPONSE_NAME: {'dims': ['*'], 'units': 'm^2 s kg^-1'},
+    AIR_TEMPERATURE_RESPONSE: {'dims': ['*'], 'units': 'K'},
+    AIR_HUMIDITY_RESPONSE: {'dims': ['*'], 'units': 'kg kg^-1'},
+}
 
 
 def _column_diffusion():
@@ -83,6 +99,15 @@ class YSUBoundaryLayer(Stepper):
     column. The stress reported is then zero. ``YSUBoundaryLayerFortran`` differs in
     that mode: it keeps the friction velocity, whose turbulence goes on mixing the
     layer. ``StableBoundaryLayer`` reports the stress that it does not apply.
+    With ``report_air_response=True`` (``'external'`` only) the component tells an
+    implicit surface how its lowest layer answers to the flux: the resistance R, and
+    what the flux it applied added to that layer's temperature and humidity. For heat,
+    R is exact at this step's diffusivity: the mixing is linear in the flux, and the
+    friction heat does not depend on it. The depth, K and the nonlocal fluxes do depend
+    on it, and R leaves that out. The surface uses the same R for vapour, whose K is
+    smaller than that of heat in a convective layer: there the humidity answers more
+    than R says, by a quarter in the columns of the tests. Neither touches a budget or a
+    steady state: the air takes the flux it is given, and at a steady state R cancels.
     A layer is convective only if the flux of buoyancy is upward and the surface
     is also warmer (virtual temperature) than the air. For its velocity scales
     alone, the friction velocity is at least 0.01 m/s; the drag is not changed.
@@ -105,10 +130,25 @@ class YSUBoundaryLayer(Stepper):
     flux at the ground and no entrainment flux at h, which in the scheme only heat,
     vapour and momentum have. Tracers must be amounts per mass of air.
 
+    **JAX.** One source runs on NumPy and on JAX arrays (64-bit). A traced model can
+    change, and be differentiated with respect to, the numbers of ``YSUParams`` and
+    Louis's constants (``jax_parameters()``). A gradient is that of the branch the
+    column is in: it does not see the depth pass from one model layer into the next,
+    a column begin to convect, or a cap or limit begin to act. A layer of exactly
+    neutral air sits at such a jump: round-off decides where a parcel stops there, and
+    the gradient in the lowest layer's temperature or humidity says nothing about it.
+
     Surface drag coefficients come from ``diagnostics`` (default
     ``[LouisDrag(gustiness=gustiness)]``), or from the state where the list does
     not make them.
     """
+
+    has_jax_kernel = True
+
+    #: Physical constants, read from the registry when the component is built, by their names
+    #: in ``StableBoundaryLayer``. They stay out of ``jax_parameters()`` (so a model's ``params``
+    #: hold only tunable numbers), but ``with_jax_parameters`` accepts them.
+    jax_constant_fields = ('Rd', 'Cp', 'g', 'k', 'Lv', 'eps_v', 'P0')
 
     input_properties = {}       # set per instance from diagnostics
     diagnostic_properties = {}  # set per instance from diagnostics
@@ -146,17 +186,22 @@ class YSUBoundaryLayer(Stepper):
             gustiness: velocity (m/s) added in quadrature to the wind of the
                 lowest level. When passing a custom ``diagnostics`` list, pass
                 a non-default value to both this component and ``LouisDrag``.
-            report_air_response: not available yet; only ``False``.
+            report_air_response: report
+                ``air_response_resistance_to_surface_flux`` R (m^2 s kg^-1) and
+                the two increments of the flux applied, for a surface that is
+                implicit in the air's response. Needs
+                ``surface_fluxes='external'``.
         """
         if cloud_buoyancy:
             raise NotImplementedError(
                 "YSUBoundaryLayer(cloud_buoyancy=True): the buoyancy of cloud inside the layer is not available yet")
-        if report_air_response:
-            raise NotImplementedError(
-                "YSUBoundaryLayer(report_air_response=True): the air's response is not available yet; "
-                "StableBoundaryLayer reports it")
+        if report_air_response and surface_fluxes != 'external':
+            raise ValueError(
+                "report_air_response=True needs surface_fluxes='external', got %r" % (surface_fluxes,))
+        self._report_air_response = bool(report_air_response)
         self._diffusion = _column_diffusion()
         self._diagnostics = drag_list(diagnostics, gustiness)
+        self._has_default_drag = diagnostics is None
         self._surface_fluxes = surface_fluxes
         self._counter_gradient = bool(counter_gradient)
         self._entrainment = bool(entrainment)
@@ -166,7 +211,8 @@ class YSUBoundaryLayer(Stepper):
         self._tracers = tuple(tracers)
         self.output_properties = {**OUTPUT_PROPERTIES, **tracers}
         self.input_properties, own_diagnostics, exposed = component_properties(
-            self, surface_fluxes, self._diagnostics, tracers)
+            self, surface_fluxes, self._diagnostics, tracers,
+            extra_diagnostics=_AIR_RESPONSE_PROPERTIES if self._report_air_response else {})
         self._exposed_diagnostics = tuple(exposed)
         self.diagnostic_properties = {**exposed, **own_diagnostics}
 
@@ -179,12 +225,46 @@ class YSUBoundaryLayer(Stepper):
             gust=gustiness)
         super().__init__(**kwargs)
 
+    def jax_parameters(self):
+        """The numbers that a traced model can change: ``{name: value}``.
+
+        They are all of ``YSUParams``, and the fields of ``StableBoundaryLayerParams`` that
+        ``StableBoundaryLayer`` returns too, under the same names and with the same meaning:
+        they set the free air's K, and the drag where it is the default one. No name is in both.
+        """
+        louis = {name: value for name, value in self._louis._asdict().items()
+                 if name not in self.jax_constant_fields}
+        return {name: float(value) for name, value in {**self._params._asdict(), **louis}.items()}
+
+    def with_jax_parameters(self, values):
+        """A shallow copy with the named numbers replaced, in the default drag as well.
+
+        A drag passed in ``diagnostics`` keeps its own parameters.
+        """
+        ysu, louis = ({name: value for name, value in values.items() if name in part._fields}
+                      for part in (self._params, self._louis))
+        unknown = [name for name in values if name not in ysu and name not in louis]
+        if unknown:
+            raise ValueError("{} does not declare {!r} as a JAX parameter; declared: {}".format(
+                type(self).__name__, unknown[0], ", ".join(self._params._fields + self._louis._fields)))
+        new = copy.copy(self)
+        new._params = self._params._replace(**ysu)
+        new._louis = self._louis._replace(**louis)
+        # The constants are held twice, once under Louis's names.
+        names = {'karman' if name == 'k' else name: value for name, value in louis.items()}
+        new._constants = self._constants._replace(
+            **{name: value for name, value in names.items() if name in self._constants._fields})
+        if self._has_default_drag:
+            new._diagnostics = [with_louis_parameters(self._diagnostics[0], louis)]
+        return new
+
     def array_call(self, state, timestep):
-        if any(is_jax_array(value) for value in state.values()):
-            raise NotImplementedError(
-                "YSUBoundaryLayer does not run on JAX arrays yet; StableBoundaryLayer does")
         check_no_later_tracers(self)
-        return self._step(state, float(timestep.total_seconds()), np)
+        xp = np
+        if any(is_jax_array(value) for value in state.values()):
+            require_x64(*state.values())
+            import jax.numpy as xp
+        return self._step(state, float(timestep.total_seconds()), xp)
 
     def _step(self, state, dt, xp):
         """``(diagnostics, new_state)`` as arrays of ``xp``, NumPy or JAX."""
@@ -238,6 +318,11 @@ class YSUBoundaryLayer(Stepper):
             # The flux of the solve, copied: a view would share its memory with SENSIBLE_FLUX.
             for name, flux in zip(SURFACE_HEAT_FLUXES, (mixed.sensible[0], Lv * mixed.vapour[0])):
                 diagnostics[name] = xp.array(flux)
+        if self._report_air_response:
+            response = air_response(p, p_int, column, closure.K_heat, constants.g, dt, self._diffusion, xp)
+            warming, moistening = air_response_increments(response, sensible, latent, Cp, Lv)
+            diagnostics.update({
+                _RESPONSE_NAME: response, AIR_TEMPERATURE_RESPONSE: warming, AIR_HUMIDITY_RESPONSE: moistening})
         return diagnostics, new_state
 
     def _surface_layer(self, field, column, xp):

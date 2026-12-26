@@ -30,6 +30,12 @@ def layer_mass(p_int, g):
     return (p_int[:-1] - p_int[1:]) / g
 
 
+def _density_over_distance(p, column, g):
+    """rho / dz at the interior interfaces, kg m^-4, with dz the hydrostatic distance:
+    ``StableBoundaryLayer``'s form. Times K it is the conductance between two layers."""
+    return g * column.rho * column.rho / (p[:-1] - p[1:])
+
+
 def _friction_heat(old, new, momentum, xp):
     """W m^-2 per layer: the kinetic energy of one wind component that its
     momentum flux takes from the column in the step.
@@ -72,8 +78,7 @@ def mix_column(T, q, u, v, tracers, p, p_int, column, closure, heat_end, vapour_
         diffusion: ``climt_fv.column_diffusion``.
     """
     mass = layer_mass(p_int, g)
-    # rho / dz, with dz the hydrostatic distance: StableBoundaryLayer's form.
-    density_over_distance = g * column.rho * column.rho / (p[:-1] - p[1:])
+    density_over_distance = _density_over_distance(p, column, g)
     none = xp.zeros_like(T[:1])
 
     def mix(c, K, nonlocal_flux=0.0, end=(0.0, 0.0, 0.0)):
@@ -101,3 +106,17 @@ def mix_column(T, q, u, v, tracers, p, p_int, column, closure, heat_end, vapour_
         T=heat - height, q=new_q, u=new_u, v=new_v,
         tracers=tuple(mix(c, closure.K_scalar)[0] for c in tracers),
         sensible=cp * heat_flux, vapour=vapour, momentum_u=momentum_u, momentum_v=momentum_v)
+
+
+def air_response(p, p_int, column, K_heat, g, dt, diffusion, xp):
+    """What a flux of 1 kg m^-2 s^-1 into the lowest layer adds to it in one step
+    of mixing with ``K_heat``: R of the implicit surface coupling, m^2 s kg^-1, ``(ncol,)``.
+
+    A sensible heat flux H adds R H / c_p to its temperature and an evaporation E
+    adds R E to its humidity. The mixing is linear in the flux, so this is the whole
+    response at a given K.
+    """
+    nothing = xp.zeros_like(p)
+    flux = xp.concatenate([xp.ones_like(p[:1]), nothing])
+    added, _ = diffusion(nothing, layer_mass(p_int, g), _density_over_distance(p, column, g) * K_heat, flux, dt)
+    return added[0]
