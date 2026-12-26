@@ -617,8 +617,7 @@ def test_same_state_and_diagnostics_as_the_fortran_component():
 @pytest.mark.parametrize("keywords, error, message", (
     ({"surface_fluxes": "coupled"}, ValueError, "surface_fluxes"),
     ({"gustiness": 0.0}, ValueError, "gustiness"),
-    ({"diagnostics": [climt.SurfaceSpecificHumidity()]}, ValueError, "YSUBoundaryLayer"),
-    ({"cloud_buoyancy": True}, NotImplementedError, "cloud_buoyancy")))
+    ({"diagnostics": [climt.SurfaceSpecificHumidity()]}, ValueError, "YSUBoundaryLayer")))
 def test_bad_keywords_are_refused(keywords, error, message):
     with pytest.raises(error, match=message):
         climt.YSUBoundaryLayer(**keywords)

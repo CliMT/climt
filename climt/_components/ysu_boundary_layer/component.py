@@ -6,6 +6,7 @@ from sympl import Stepper, get_constant
 
 from ..._core.diagnostic_lists import run_diagnostics
 from ..._core.jax_support import is_jax_array, require_x64
+from ..._core.saturation import saturation_params
 from ..._core.surface_fluxes import (
     AIR_HUMIDITY_RESPONSE,
     AIR_RESPONSE,
@@ -19,13 +20,17 @@ from ..stable_boundary_layer.diffusivity import bulk_richardson_number, louis_co
 from ..stable_boundary_layer.drag import with_louis_parameters
 from ..stable_boundary_layer.stability import StableBoundaryLayerParams
 from .closure import SurfaceLayer, ysu_closure
+from .cloud import Cloud, parcel_lift
 from .interface import (
     DRAG_HEAT,
     DRAG_MOMENTUM,
     EASTWARD_FLUX,
+    HEATING_PROPERTIES,
+    LONGWAVE_HEATING,
     NORTHWARD_FLUX,
     OUTPUT_PROPERTIES,
     SENSIBLE_FLUX,
+    SHORTWAVE_HEATING,
     SURFACE_HEAT_FLUXES,
     VAPOUR_FLUX,
     component_properties,
@@ -36,6 +41,9 @@ from .interface import (
 )
 from .mixing import air_response, layer_mass, mix_column
 from .params import YSUParams
+
+_CLOUD_FRACTION = 'cloud_area_fraction_in_atmosphere_layer'
+_CLOUD_INPUTS = {_CLOUD_FRACTION: {'dims': ['mid_levels', '*'], 'units': 'dimensionless'}, **HEATING_PROPERTIES}
 
 
 def _column_diffusion():
@@ -117,7 +125,33 @@ class YSUBoundaryLayer(Stepper):
     in a step is deeper than the layer above h, that layer overshoots the value
     it is mixed towards. On climt's 50 levels this does not happen up to 600 s;
     in rare columns the wind overshoots by 0.2 m/s at 900 s and by 2 m/s at
-    1800 s, for one step.
+    1800 s, for one step. Cloud makes entrainment faster, and this more frequent.
+
+    **Cloud.** ``cloud_buoyancy=True`` is for an ocean planet with cloud in its boundary
+    layer. It is climt's own closure, untuned, and not part of the published scheme. It
+    needs a cloud scheme and a radiation that sees the cloud: it reads the cloud fraction
+    and the longwave and shortwave heating rates. Condensation makes a flux of moisture
+    five times more buoyant, and the cooling of the cloud's top drives eddies downwards.
+    Both make w*^3, and with it K and the entrainment rate, larger; warming at the top
+    makes them smaller. The buoyancy flux is integrated from the ground to the top of the
+    layer. The depth is found by comparing each level with air of the lowest
+    layer, lifted there and saturated in proportion to *that level's* cloud fraction.
+    With no cloud and no heating the result is the published scheme's, bit for bit. Cloud
+    acts only where the surface heats the layer, so not with ``surface_fluxes=None``.
+    The saturation curve and latent heat are those of the active condensible.
+
+    - Dry air entrained into cloud evaporates it, sinks, and entrains more. Under a weak
+      inversion this runs away, the instability of cloud tops to entrainment: over a layer
+      full of cloud, with air drier by 10 g/kg above, the equation for w_e has no solution
+      where theta_v rises across the top by less than about 1.5 K. From about 3.5 K down w_e
+      is held at twice what it is without this feedback.
+    - In a conditionally unstable troposphere under nearly full cover the lifted air stays
+      buoyant, and the boundary layer takes in the deep cloud. In a tropical column with cloud to
+      10 km the depth was 780 m without cloud, 880 m with a cover of 0.3, 1090 m with 0.5, and
+      10 km with 0.8. Nothing limits it.
+    - The weight of cloud water is left out of the depth, since no cloud water is read.
+    - In 25 m layers it gives the stratocumulus case DYCOMS-II RF01 an entrainment rate of 3.2 mm/s,
+      the rate that holds the inversion where it was observed; in 50 m layers 2.3 mm/s.
 
     **Tracers.** Every tracer registered with ``sympl.register_tracer`` before
     the component is built is mixed with the diffusivity of vapour. It has no
@@ -178,7 +212,11 @@ class YSUBoundaryLayer(Stepper):
             friction_heating: return the kinetic energy that mixing and drag
                 remove as heat. ``StableBoundaryLayer`` does not, so switch it
                 off to compare the two.
-            cloud_buoyancy: not available yet; only ``False``.
+            cloud_buoyancy: add the buoyancy of cloud and of radiative
+                heating inside the layer. The component then also reads
+                ``cloud_area_fraction_in_atmosphere_layer``,
+                ``air_temperature_tendency_from_longwave`` and
+                ``..._shortwave``.
             gustiness: velocity (m/s) added in quadrature to the wind of the
                 lowest level. When passing a custom ``diagnostics`` list, pass
                 a non-default value to both this component and ``LouisDrag``.
@@ -188,9 +226,6 @@ class YSUBoundaryLayer(Stepper):
                 implicit in the air's response. Needs
                 ``surface_fluxes='external'``.
         """
-        if cloud_buoyancy:
-            raise NotImplementedError(
-                "YSUBoundaryLayer(cloud_buoyancy=True): the buoyancy of cloud inside the layer is not available yet")
         if report_air_response and surface_fluxes != 'external':
             raise ValueError(
                 "report_air_response=True needs surface_fluxes='external', got %r" % (surface_fluxes,))
@@ -202,12 +237,14 @@ class YSUBoundaryLayer(Stepper):
         self._counter_gradient = bool(counter_gradient)
         self._entrainment = bool(entrainment)
         self._friction_heating = bool(friction_heating)
+        self._cloud_buoyancy = bool(cloud_buoyancy)
 
         tracers = registered_tracer_properties(OUTPUT_PROPERTIES)
         self._tracers = tuple(tracers)
         self.output_properties = {**OUTPUT_PROPERTIES, **tracers}
         self.input_properties, own_diagnostics, exposed = component_properties(
-            self, surface_fluxes, self._diagnostics, tracers,
+            self, surface_fluxes, self._diagnostics,
+            {**tracers, **(_CLOUD_INPUTS if self._cloud_buoyancy else {})},
             extra_diagnostics=AIR_RESPONSE_PROPERTIES if self._report_air_response else {})
         self._exposed_diagnostics = tuple(exposed)
         self.diagnostic_properties = {**exposed, **own_diagnostics}
@@ -219,6 +256,7 @@ class YSUBoundaryLayer(Stepper):
             Lv=constants.Lv, eps_v=constants.eps_v,
             P0=get_constant('reference_air_pressure', 'Pa'),    # cancels out of the Richardson numbers
             gust=gustiness)
+        self._saturation = saturation_params()
         super().__init__(**kwargs)
 
     def jax_parameters(self):
@@ -250,6 +288,7 @@ class YSUBoundaryLayer(Stepper):
         names = {'karman' if name == 'k' else name: value for name, value in louis.items()}
         new._constants = self._constants._replace(
             **{name: value for name, value in names.items() if name in self._constants._fields})
+        new._saturation = self._saturation._replace(epsilon=new._constants.Rd / new._constants.Rv)
         if self._has_default_drag:
             new._diagnostics = [with_louis_parameters(self._diagnostics[0], louis)]
         return new
@@ -280,7 +319,7 @@ class YSUBoundaryLayer(Stepper):
 
         column = louis_column(T, q, u, v, p, p_int, field('surface_air_pressure'), self._louis, True, xp)
         surface, exchange, drag = self._surface_layer(field, column, xp)
-        closure = self._closure(T, q, u, v, p, p_int, field('surface_air_pressure'), column, surface, dt, xp)
+        closure = self._closure(field, column, surface, dt, xp)
 
         heat_end = vapour_end = (0.0, 0.0, 0.0)
         if self._surface_fluxes == 'bulk':
@@ -347,15 +386,26 @@ class YSUBoundaryLayer(Stepper):
         rho = p / virtual
         return surface, bulk_conductance(rho, c_h, wind), bulk_conductance(rho, c_m, wind)
 
-    def _closure(self, T, q, u, v, p, p_int, ps, column, surface, dt, xp):
+    def _closure(self, field, column, surface, dt, xp):
         constants = self._constants
+        T, q, p = field('air_temperature'), field('specific_humidity'), field('air_pressure')
         # Relative to the column's own surface pressure, so that the scheme's limits in K
         # are K at the ground, on any planet.
-        theta = T / xp.power(p / ps, constants.Rd / constants.Cp)
+        exner = xp.power(p / field('surface_air_pressure'), constants.Rd / constants.Cp)
+        theta = T / exner
+        cloud = None
+        if self._cloud_buoyancy:
+            cloud = Cloud(
+                fraction=field(_CLOUD_FRACTION),
+                lift=parcel_lift(theta[0], q[0], exner, p, constants.eps_v, constants.Lv, constants.Cp,
+                                 self._saturation, xp),
+                heating=field(LONGWAVE_HEATING) + field(SHORTWAVE_HEATING),
+                T=T)
         return ysu_closure(
             T + constants.g * column.z / constants.Cp,      # what mix_column mixes as heat
-            theta, theta * (1.0 + constants.eps_v * q), q, u, v,
+            theta, theta * (1.0 + constants.eps_v * q), q, field('eastward_wind'), field('northward_wind'),
             column.z, column.z_interface, surface, column.K_h, column.K_m,
-            layer_mass(p_int, constants.g), column.rho, dt,
+            layer_mass(field('air_pressure_on_interface_levels'), constants.g), column.rho, dt,
             constants.g, constants.eps_v, constants.karman, self._params,
-            counter_gradient=self._counter_gradient, entrainment=self._entrainment, xp=xp)
+            counter_gradient=self._counter_gradient, entrainment=self._entrainment,
+            cloud=cloud, Rv=constants.Rv, latent_heat=constants.Lv, cp=constants.Cp, xp=xp)

@@ -12,9 +12,12 @@ from .interface import (
     DRAG_HEAT,
     DRAG_MOMENTUM,
     EASTWARD_FLUX,
+    HEATING_PROPERTIES,
+    LONGWAVE_HEATING,
     NORTHWARD_FLUX,
     OUTPUT_PROPERTIES,
     SENSIBLE_FLUX,
+    SHORTWAVE_HEATING,
     SURFACE_HEAT_FLUXES,
     VAPOUR_FLUX,
     component_properties,
@@ -28,8 +31,6 @@ _ysu = load_extension("_ysu")
 
 _PORT = 'YSUBoundaryLayer'
 _CLOUD = ('cloud_liquid_water_mixing_ratio', 'cloud_ice_mixing_ratio')
-_SHORTWAVE_HEATING = 'air_temperature_tendency_from_shortwave'
-_LONGWAVE_HEATING = 'air_temperature_tendency_from_longwave'
 #: m s^-1. The Fortran's ``wspd`` enters its drag, as 1/wspd^2, and the momentum
 #: counter-gradient, as 1/wspd, and nothing else: this one takes both away.
 _WIND_WITHOUT_DRAG = 1e8
@@ -178,9 +179,7 @@ class YSUBoundaryLayerFortran(Stepper):
             # The Fortran needs kg/kg, whatever units a tracer is registered in.
             cloud = {name: {'dims': ['mid_levels', '*'], 'units': 'kg/kg'} for name in _CLOUD}
             tracers.update((name, cloud[name]) for name in _CLOUD if name in tracers)
-            heating = {name: {'dims': ['mid_levels', '*'], 'units': 'degK s^-1'}
-                       for name in (_SHORTWAVE_HEATING, _LONGWAVE_HEATING)}
-            cloud_inputs = {**cloud, **heating}
+            cloud_inputs = {**cloud, **HEATING_PROPERTIES}
         # What the Fortran mixes, in its order: vapour, cloud liquid, cloud ice
         # (None: zeros), then any others.
         cloud_slots = _CLOUD if self._cloud_top_mixing else (None, None)
@@ -245,7 +244,7 @@ class YSUBoundaryLayerFortran(Stepper):
         nothing = np.zeros_like(T)
         shortwave = longwave = nothing
         if self._cloud_top_mixing:
-            shortwave, longwave = field(_SHORTWAVE_HEATING), field(_LONGWAVE_HEATING)
+            shortwave, longwave = field(SHORTWAVE_HEATING), field(LONGWAVE_HEATING)
         mixed = np.stack([nothing if name is None else field(name) for name in self._mixed])
 
         result = _ysu.run_ysu(

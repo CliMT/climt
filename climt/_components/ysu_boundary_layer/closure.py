@@ -27,6 +27,20 @@ it in three places:
   ended inside the lowest layer. Otherwise it keeps the first height. (Over the
   ocean it has another critical Ri, from the roughness length.)
 
+With a ``Cloud`` the buoyancy of cloud and of radiative heating inside the layer is
+added (``cloud.py``), which is neither in the paper nor in the Fortran. The surface's
+w*^3 gains a part driven from the cloud, w*^3_top:
+
+- The depth: the thermal is taken as saturated in proportion to the cloud fraction.
+- The entrainment rate: w_e = F max(w_m^3 + gain, 0) / max(1 + F damping, 1/2), with
+  F = 0.15 theta_v / (g h [theta_v]). The flux that w_e makes is itself more buoyant
+  in cloud, which is the denominator. Then w*^3_top = max(gain - w_e damping, 0).
+- K has a second part, largest near the top, and w_s has w*^3 + w*^3_top.
+- The counter-gradient of momentum keeps the surface's w*^3 in its numerator. It
+  carries the surface's stress upwards, in eddies that start at the ground, and
+  w*^3_top there would let it grow as 1/u*^2 in calm air. With the larger w_s it is
+  never larger than without cloud.
+
 One source for NumPy and JAX: every function takes the array module as ``xp``.
 Arrays are ``(nlev, ncol)`` with level 0 at the ground, and ``(nlev - 1, ncol)``
 at the interior interfaces: interface i lies between layers i and i + 1.
@@ -39,6 +53,8 @@ from typing import NamedTuple
 
 import numpy as np
 
+from .cloud import buoyancy_gain_and_damping
+
 # Exponents as the Fortran rounds them (``h1`` and ``h2``, line 66). 1/3 and 2/3
 # would change the results in the seventh digit.
 _THIRD = 0.33333335
@@ -50,6 +66,9 @@ _CONVECTIVE_CRITICAL_RICHARDSON = 0.0
 _SMALLEST_WIND_SQUARED = 1.0
 # K, floor of the jump of temperature across the top, which w_e is divided by (``tmin``).
 _SMALLEST_TEMPERATURE_JUMP = 0.01
+# Floor of 1 + F damping, which w_e is divided by. At 0 the air entrained into cloud would
+# sink fast enough to entrain as much again, without end. Here that at most doubles w_e.
+_SMALLEST_ENTRAINMENT_DAMPING = 0.5
 # m s^-1, a wind jump smaller than this entrains no momentum (``tmin`` again).
 _SMALLEST_WIND_JUMP = 0.01
 
@@ -132,10 +151,11 @@ class _ConvectiveLayer(NamedTuple):
     height: object         # h, m
     top: object            # index of the first layer above h, at least 1
     first_height: object   # h before the thermals' excess, which sets w*^3 and z/L
-    buoyant_cubed: object  # w*^3, m^3 s^-3
+    buoyant_cubed: object  # w*^3 of the surface's buoyancy flux, m^3 s^-3
     shear_cubed: object    # u*^3
     velocity: object       # w_s of the counter-gradient terms, m s^-1
     heat_excess: object    # K, of a thermal in temperature alone
+    cloud_cubed: object = 0.0   # w*^3_top, driven from the cloud
 
 
 def root(x, exponent, xp):
@@ -188,7 +208,12 @@ def _counter_gradient_velocity(shear_cubed, buoyant_cubed, ustar, karman, params
     return xp.maximum(velocity, _SMALLEST_VELOCITY_RATIO * ustar)
 
 
-def _convective_layer(theta, theta_v, u, v, z, z_interface, surface, g, eps_v, karman, params, xp):
+def _thermal_excess(velocity, flux, largest, params, xp):
+    """What a thermal has more than the lowest layer, (surface flux) / w_s."""
+    return xp.minimum(params.counter_gradient_heat / velocity * flux, largest)
+
+
+def _convective_layer(theta, theta_v, u, v, z, z_interface, surface, g, eps_v, karman, params, xp, lift=0.0):
     """Depth and velocity scales of the layer that the surface heats (lines 385-540).
 
     The depth is found twice. The first search lifts air of the lowest layer,
@@ -196,6 +221,9 @@ def _convective_layer(theta, theta_v, u, v, z, z_interface, surface, g, eps_v, k
     and moister by (surface flux) / w_s, and its depth is the one kept. The
     vapour counter-gradient is this excess and nothing else: as in the Fortran,
     it makes no flux of vapour.
+
+    ``lift`` (K, ``(nlev, ncol)``) is what the thermal gains by condensing, times
+    the cloud fraction of the level that it is compared with.
     """
     buoyancy_flux = surface.heat_flux + surface.moisture_flux * eps_v * theta[0]
 
@@ -211,14 +239,13 @@ def _convective_layer(theta, theta_v, u, v, z, z_interface, surface, g, eps_v, k
     shear_cubed = surface.ustar ** 3
     velocity = _counter_gradient_velocity(shear_cubed, buoyant_cubed, surface.ustar, karman, params, xp)
 
-    per_flux = params.counter_gradient_heat / velocity
-    heat_excess = xp.minimum(per_flux * surface.heat_flux, params.max_thermal_excess)
-    humidity_excess = xp.minimum(per_flux * surface.moisture_flux, params.max_humidity_excess)
+    heat_excess = _thermal_excess(velocity, surface.heat_flux, params.max_thermal_excess, params, xp)
+    humidity_excess = _thermal_excess(velocity, surface.moisture_flux, params.max_humidity_excess, params, xp)
     excess = xp.maximum(heat_excess + eps_v * theta[0] * humidity_excess, 0.0)
     # Less of it when the lowest layer lies deep in the surface layer, whose air is warm already.
     excess = excess * xp.minimum(z[0] / (params.surface_layer_fraction * first_height), 1.0)
 
-    top, height = search(theta_v[0] + excess)
+    top, height = search(theta_v[0] + excess + lift)
     exists = exists & (height >= z_interface[1])
     return _ConvectiveLayer(
         exists=exists,
@@ -232,17 +259,32 @@ def _convective_layer(theta, theta_v, u, v, z, z_interface, surface, g, eps_v, k
     )
 
 
+def _stirred_by_cloud(layer, cloud_cubed, surface, karman, params, xp):
+    """``layer`` with w*^3_top, in w_s and in the thermals' excess of the counter-gradient too."""
+    velocity = _counter_gradient_velocity(
+        layer.shear_cubed, layer.buoyant_cubed + cloud_cubed, surface.ustar, karman, params, xp)
+    heat_excess = _thermal_excess(velocity, surface.heat_flux, params.max_thermal_excess, params, xp)
+    return layer._replace(cloud_cubed=cloud_cubed, velocity=velocity, heat_excess=xp.maximum(heat_excess, 0.0))
+
+
 def _entrainment_velocity_cubed(layer, params):
     """w_m^3, what thermals and shear together bring to the top (line 607)."""
     return layer.buoyant_cubed + params.entrainment_shear * layer.shear_cubed
 
 
-def _entrainment_rate(layer, theta_v, g, params, xp):
+def _entrainment_rate(layer, theta_v, g, params, xp, gain=0.0, damping=0.0):
     """w_e, from a buoyancy flux at the top that is a fixed part of w_m^3 / h, and
-    at most w_m (lines 607-611)."""
+    at most w_m (lines 607-611).
+
+    Cloud makes w_m^3 larger by ``gain - w_e damping``, and the equation is solved for
+    w_e. The cap stays the w_m of the surface.
+    """
     velocity_cubed = _entrainment_velocity_cubed(layer, params)
     jump = xp.maximum(_jump(theta_v, layer, xp), _SMALLEST_TEMPERATURE_JUMP)
-    rate = params.entrainment_ratio * theta_v[0] / g * velocity_cubed / layer.height / jump
+    driven = xp.maximum(velocity_cubed + gain, 0.0)
+    rate = params.entrainment_ratio * theta_v[0] / g * driven / layer.height / jump
+    per_velocity_cubed = params.entrainment_ratio * theta_v[0] / g / layer.height / jump
+    rate = rate / xp.maximum(1.0 + per_velocity_cubed * damping, _SMALLEST_ENTRAINMENT_DAMPING)
     return xp.minimum(rate, root(velocity_cubed, _THIRD, xp))
 
 
@@ -268,11 +310,16 @@ def _layer_diffusivities(layer, remaining, z, z_lowest, surface, karman, params,
     """``(heat, scalar, momentum)`` inside the layer, floored and capped (lines
     712-749): K = kappa w_s z (1 - z/h)^2 over a Prandtl number.
 
-    ``remaining`` is 1 - z/h, 1 at the lowest layer and 0 at the top.
+    ``remaining`` is 1 - z/h, 1 at the lowest layer and 0 at the top. Eddies driven
+    from the cloud add kappa (h - z) (z/h)^2 (8 kappa w*^3_top (1 - z/h))^(1/3), the
+    shape of the Fortran's cloud-top term.
     """
     velocity_cubed = (layer.shear_cubed
                       + params.velocity_coefficient * karman * layer.buoyant_cubed * (1.0 - remaining))
     profile = karman * root(velocity_cubed, _THIRD, xp) * z * remaining ** 2
+    from_cloud = root(params.velocity_coefficient * karman * layer.cloud_cubed * remaining, _THIRD, xp)
+    # The interface under the first layer above h can itself lie above h.
+    profile = profile + karman * xp.maximum(layer.height - z, 0.0) * (1.0 - remaining) ** 2 * from_cloud
 
     # At the top of the surface layer, Pr = phi_h/phi_m + b kappa z/h.
     z_over_L = surface.richardson * surface.psim * surface.psim / surface.psih
@@ -287,7 +334,7 @@ def _layer_diffusivities(layer, remaining, z, z_lowest, surface, karman, params,
     # dividing by u*^3, and its 4 is half the velocity coefficient.
     counter_gradient = params.counter_gradient_momentum * layer.buoyant_cubed / (
         layer.shear_cubed
-        + params.velocity_coefficient * _MIDDLE_OF_LAYER * karman * layer.buoyant_cubed)
+        + params.velocity_coefficient * _MIDDLE_OF_LAYER * karman * (layer.buoyant_cubed + layer.cloud_cubed))
     prandtl_heat = prandtl / (1.0 + counter_gradient * karman * params.surface_layer_fraction)
 
     above_surface_layer = xp.maximum(z - params.surface_layer_fraction * layer.height, 0.0)
@@ -334,7 +381,7 @@ def _momentum_entrainment(rate, wind_jump, ustar, xp):
 
 def ysu_closure(heat, theta, theta_v, q, u, v, z, z_interface, surface, K_free_heat, K_free_momentum,
                 mass, rho_interface, dt, g, eps_v, karman, params, counter_gradient=True, entrainment=True,
-                xp=np):
+                cloud=None, Rv=None, latent_heat=None, cp=None, xp=np):
     """Depth, diffusivities and nonlocal fluxes of the columns: a ``Closure``.
 
     Args:
@@ -362,6 +409,12 @@ def ysu_closure(heat, theta, theta_v, q, u, v, z, z_interface, surface, K_free_h
             momentum. Off, the depth and K do not change.
         entrainment: entrain through the top. Off, the free air's K also replaces
             that of the entrainment zone.
+        cloud: a ``Cloud``, to add the buoyancy of cloud and radiation in convective
+            columns. The depth is found with the cloud fraction of each level that
+            the thermal is compared with. With no cloud and no heating the result
+            is that of ``None``, bit for bit.
+        Rv, latent_heat, cp: gas constant of the vapour, latent heat and heat
+            capacity of the air, read only with ``cloud``.
         xp: ``numpy`` or ``jax.numpy``.
 
     In a column that is not convective, ``height`` is where Ri first exceeds
@@ -369,7 +422,8 @@ def ysu_closure(heat, theta, theta_v, q, u, v, z, z_interface, surface, K_free_h
     depends on it.
     """
     layer = _convective_layer(
-        theta, theta_v, u, v, z, z_interface, surface, g, eps_v, karman, params, xp)
+        theta, theta_v, u, v, z, z_interface, surface, g, eps_v, karman, params, xp,
+        lift=0.0 if cloud is None else cloud.fraction * cloud.lift)
     z_interior = z_interface[1:-1]
     interface = xp.arange(z_interior.shape[0])[:, None]
     # Interface i is Fortran's k = i + 1, and layer.top its kpbl - 1.
@@ -380,12 +434,22 @@ def ysu_closure(heat, theta, theta_v, q, u, v, z, z_interface, surface, K_free_h
     remaining = xp.clip(1.0 - (z_interior - z[0]) / (layer.height - z[0]), _SMALLEST_REMAINING_DEPTH, 1.0)
     entrainment_shape = xp.where(inside, (1.0 - remaining) ** 3, 0.0)
 
+    heat_jump = xp.maximum(_jump(heat, layer, xp), _SMALLEST_TEMPERATURE_JUMP)
+    vapour_jump = xp.minimum(_jump(q, layer, xp), 0.0)      # air from above only ever dries the layer
+
+    gain = damping = 0.0
+    if cloud is not None:
+        gain, damping = buoyancy_gain_and_damping(
+            cloud, heat_jump, vapour_jump, theta, q, z_interface, layer.top, surface, eps_v, Rv,
+            latent_heat, cp, theta_v[0], g, params.entrainment_ratio, xp)
     rate = xp.zeros_like(layer.height)
     if entrainment:
         rate = _limited_by_vapour(
-            _entrainment_rate(layer, theta_v, g, params, xp),
+            _entrainment_rate(layer, theta_v, g, params, xp, gain, damping),
             q, layer, entrainment_shape, mass, rho_interface, dt, xp)
         rate = xp.where(layer.exists, rate, 0.0)
+    if cloud is not None:
+        layer = _stirred_by_cloud(layer, xp.maximum(gain - rate * damping, 0.0), surface, karman, params, xp)
 
     K_heat, K_scalar, K_momentum = _layer_diffusivities(
         layer, remaining, z_interior, z[0], surface, karman, params, xp)
@@ -397,8 +461,6 @@ def ysu_closure(heat, theta, theta_v, q, u, v, z, z_interface, surface, K_free_h
             flux = flux + K * gradient
         return xp.where(inside, flux, 0.0)
 
-    heat_jump = xp.maximum(_jump(heat, layer, xp), _SMALLEST_TEMPERATURE_JUMP)
-    vapour_jump = xp.minimum(_jump(q, layer, xp), 0.0)      # air from above only ever dries the layer
     # Lines 466-468 and 1033. Against the wind of the lowest layer: thermals lift slow air, so
     # they bring momentum down faster than the gradient alone would.
     momentum_gradient = -(params.counter_gradient_momentum * surface.ustar ** 2 / surface.wind

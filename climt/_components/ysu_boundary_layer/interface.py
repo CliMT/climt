@@ -27,6 +27,9 @@ DRAG_MOMENTUM = 'surface_drag_coefficient_for_momentum_in_air'
 DRAG_HEAT = 'surface_drag_coefficient_for_heat_in_air'
 SURFACE_HEAT_FLUXES = (
     'surface_upward_sensible_heat_flux', 'surface_upward_latent_heat_flux')
+#: Radiative heating, which both components read in K s^-1 where they see cloud.
+SHORTWAVE_HEATING = 'air_temperature_tendency_from_shortwave'
+LONGWAVE_HEATING = 'air_temperature_tendency_from_longwave'
 SURFACE_FLUX_MODES = ('bulk', 'external', None)
 
 #: m s^-1. The scheme divides by u*^3, and its momentum counter-gradient under
@@ -73,6 +76,9 @@ _DIAGNOSTIC_PROPERTIES = {
     EASTWARD_FLUX: _on('interface_levels', 'N m^-2'),
     NORTHWARD_FLUX: _on('interface_levels', 'N m^-2'),
 }
+
+
+HEATING_PROPERTIES = {name: _on('mid_levels', 'degK s^-1') for name in (SHORTWAVE_HEATING, LONGWAVE_HEATING)}
 
 
 def component_properties(owner, surface_fluxes, diagnostics, extra_inputs, extra_diagnostics=()):

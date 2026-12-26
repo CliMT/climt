@@ -19,6 +19,11 @@ Unreleased
   ``report_air_response=True`` reports the air's response for an implicit surface, as
   ``StableBoundaryLayer`` does. For 18,000 columns of 28 levels it takes 0.11 s a call with NumPy and
   0.03 under ``jax.jit`` on a CPU, against 0.02 for ``StableBoundaryLayer`` with either numba or JAX.
+  ``cloud_buoyancy=True`` adds the buoyancy of cloud and of radiative heating inside the layer, for an
+  ocean planet; it reads ``cloud_area_fraction_in_atmosphere_layer`` and the two radiative heating
+  rates. That part is climt's own and untuned: it gives the stratocumulus case DYCOMS-II RF01
+  3.2 mm/s of entrainment in 25 m layers and 2.3 in 50 m, where about 3.2 is needed, and under
+  nearly full cloud cover through a deep unstable troposphere the layer grows into that cloud.
   No default changes.
 * **Added** — ``YSUBoundaryLayerFortran``, the YSU nonlocal boundary layer (Hong, Noh and Dudhia
   2006) run by the original ccpp-physics Fortran, unchanged but for its cloud-top switch, which is
