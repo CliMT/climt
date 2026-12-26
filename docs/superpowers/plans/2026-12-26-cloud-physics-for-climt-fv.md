@@ -130,8 +130,10 @@ curve); `drop_constants()`; `axis_ratio`, `terminal_speed(r, p, T, constants)`, 
 
 - [x] The page: the idea first (climt says how much, the dycore what it does), the equations, the table of fits, a runnable cloudy box on Titan, and what is a
   guess off Earth: the number of drops and both numbers of merging.
-- [ ] The whole suite as `AGENTS.md` asks, compared with `develop`. The worktree needs the Fortran extensions first, built in place.
-- [ ] Every item set aside becomes an issue labelled `post-v1`. Review by another session. Joy decides on the push.
+- [x] The whole suite as `AGENTS.md` asks, compared with `develop`. The worktree needs the Fortran extensions first, built in place.
+  Result on 6b63f6cd with climt-fortran 2.1.0: 3302 passed. The failure and three errors of `test_pure_wheel_build` (no `build` package here) and the failure of
+  `test_signal_between_last_check_and_restore_is_redelivered` are the same on `develop`. climt-fortran 2.0.0 is too old for cloud tracers in Emanuel's convection: rebuild it.
+- [x] Every item set aside becomes an issue labelled `post-v1`. Review by another session. Joy decides on the push. Issues 263 to 268.
 
 ## Not part of this
 
