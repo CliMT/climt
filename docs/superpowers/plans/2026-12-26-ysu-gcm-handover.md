@@ -151,6 +151,10 @@ if "boundary_layer_height" in maps:
         fields[label] = above if where is None else above.where(where)
 for name, field in fields.items():
     print(f"{name:45s}" + "".join(f"  {side} {mean(field, where):9.3f}" for side, where in sides.items()))
+if "boundary_layer_height" in maps:
+    deepest = largest["convective_boundary_layer_height"]     # a maximum over columns and time, not a mean
+    print(f"{'D  largest convective h anywhere, m':45s}"
+          + "".join(f"  {side} {float(deepest.where(where).max()):9.3f}" for side, where in sides.items()))
 ```
 
 Save it as `day_night.py` in the repository's root; then, for the last 100 days:
@@ -232,22 +236,23 @@ two exclude each other: where the surface heats the air, convection dries the la
 persists the surface is cooler than the air.
 
 Forty days are the beginning of a spin-up, at low resolution. The long run may find more. So Joy decides whether
-`ysu-cloudy` starts now or after the other runs. For both `ysu` and `ysu-cloudy`, look every 100 days or so at the last three lines of the script. All
-three compare the depth with the condensation level, which is where the untested case begins.
+`ysu-cloudy` starts now or after the other runs. For both `ysu` and `ysu-cloudy`, look every 100 days or so at the last four lines of the script. The first
+three compare the depth with the condensation level, which is where the untested case begins; the fourth is the depth itself.
 
 - **A**, the 10-day mean depth, in columns whose surface is warmer than the air in the 10-day mean. **Not zero: stop and report.** The layer
   then stays above cloud base for days, and the run rests on the untested case.
 - **B**, the largest depth of any step, in the same columns. It also counts steps in which the layer was not convective and the depth is not that
-  of a mixed layer, so for these columns it is an upper bound. Zero means that the case did not come up in them, a number above zero
-  means look closer.
+  of a mixed layer, so for these columns it is an upper bound. Zero means that no step was deeper than the condensation level of the
+  ten-day mean state. That is strong evidence that the case did not come up in them, but not proof: at a single step the
+  condensation level can be lower than in the mean. A number above zero means look closer.
 - **C**, the largest depth of the steps with an upward flux of buoyancy, in all columns. It leaves the other steps out, and includes columns that
   are convective for only part of the time, or through evaporation alone over a slightly cooler sea.
+- **D**, the largest `convective_boundary_layer_height` of any column and step, in m.
 
 B and C are alarms, not measurements: they compare the deepest step with the condensation level of the *mean* state, which
 itself moves within the day. On days 21 and 22 of the small GCM, with one-day records, A was 0, B 0 on the day side and 0.04 on the night side, and C 0.07 and 0.13,
-while step by step it was no column on the day side and seven on the night side. Ten-day records will give somewhat more. Report B and C if they
-grow well beyond such values, or if
-`convective_boundary_layer_height` in `time_max_maps` passes 3 km anywhere.
+while step by step it was no column on the day side and seven on the night side. Ten-day records will give somewhat more. D was 1346 and 1302 m.
+Report B and C if they grow well beyond such values, and D if it passes 3 km.
 
 ## Known limits
 
