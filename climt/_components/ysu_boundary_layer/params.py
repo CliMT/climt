@@ -29,9 +29,10 @@ class YSUParams(NamedTuple):
     surface_layer_fraction: float = 0.1
     #: Bulk Ri at the top of a layer that is not convective (``brcr_sb``).
     stable_critical_richardson: float = 0.25
-    #: m^2 s^-1, added to K of heat and water inside the layer (``xkzminh``).
+    #: m^2 s^-1, added to K of heat and water inside the layer, and their smallest
+    #: K in the entrainment zone above it (``xkzminh``).
     min_diffusivity_heat: float = 0.01
-    #: m^2 s^-1, added to K of momentum inside the layer (``xkzminm``).
+    #: m^2 s^-1, the same for momentum (``xkzminm``).
     min_diffusivity_momentum: float = 0.1
-    #: m^2 s^-1, the cap on K inside the layer (``xkzmax``).
+    #: m^2 s^-1, the cap on K inside the layer and in the entrainment zone (``xkzmax``).
     max_diffusivity: float = 1000.0

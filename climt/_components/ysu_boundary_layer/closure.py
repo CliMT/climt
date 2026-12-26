@@ -13,6 +13,20 @@ term, w_e the entrainment rate and [c] the jump of c across the top. This module
 gives K and the two terms without dc/dz; mixing down the gradient is left to an
 implicit solve.
 
+In a convective layer this is the Fortran, but for one addition. It departs from
+it in three places:
+
+- Entrainment takes no more vapour from a layer in a step than the layer holds.
+  The Fortran has no such limit, and can leave negative humidity.
+- A column that is not convective gets the free air's K at every height. The
+  Fortran gives it the layer's profile of K wherever it finds a top above the
+  lowest layer: in stable columns, by its first search or its second, and where
+  the surface layer is unstable but the buoyancy flux is not upward.
+- The height of such a column is where Ri first exceeds 0.25. The Fortran searches
+  with 0.25 only if the surface layer is stable and the first search, with 0,
+  ended inside the lowest layer. Otherwise it keeps the first height. (Over the
+  ocean it has another critical Ri, from the roughness length.)
+
 One source for NumPy and JAX: every function takes the array module as ``xp``.
 Arrays are ``(nlev, ncol)`` with level 0 at the ground, and ``(nlev - 1, ncol)``
 at the interior interfaces: interface i lies between layers i and i + 1.
@@ -62,8 +76,9 @@ _PRANDTL_DECAY = 3.0
 _SMALLEST_REMAINING_DEPTH = 1.0e-8
 
 # The entrainment zone above the top. Its width is 0.02 h + 0.05 w_m^2 / (g/theta 0.001 K m^-1 h),
-# at most 100 m (``d1``, ``d2``, ``d3``), and K falls there as exp(-((z - h) / width)^2),
-# as long as the exponent is below 4.6, which is K down to 1%.
+# at most 100 m (``d1``, ``d2``, ``d3``). The entrained part of K falls there as
+# exp(-((z - h) / width)^2), and the zone ends where that is 1%, an exponent of 4.6.
+# K itself is the geometric mean of this part and the free air's K.
 _ZONE_DEPTH_FRACTION = 0.02
 _ZONE_VELOCITY_WEIGHT = 0.05
 _ZONE_LAPSE_RATE = 0.001

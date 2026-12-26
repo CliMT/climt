@@ -298,6 +298,49 @@ def test_random_convective_columns_are_the_fortrans(nlev):
         assert largest_relative_difference(new, reference)[same].max() < 1e-7
 
 
+@pytest.mark.parametrize("gradient", (9.8 / 1004.6, -0.02))
+def test_only_the_jump_of_what_is_mixed_as_heat_depends_on_it(gradient):
+    """The component mixes dry static energy, not theta. Depth, K and the other
+    fluxes must not notice, and the heat flux must take the jump of what is mixed.
+    With the negative gradient the floor of the jump acts."""
+    columns = random_columns(np.random.default_rng(7), 40, 300)
+    arguments = port_arguments(columns)
+    of_theta = ysu_closure(*arguments)
+    heat = columns.theta + gradient * columns.z
+    of_heat = ysu_closure(heat, *arguments[1:])
+    for name in Closure._fields:
+        if name != "heat":
+            np.testing.assert_array_equal(getattr(of_heat, name), getattr(of_theta, name), err_msg=name)
+
+    convective, height = of_theta.convective, of_theta.height
+    top = np.where(convective, (columns.z >= height).argmax(axis=0), 1)
+    column = np.arange(height.size)
+
+    def jump(field):
+        return np.maximum(field[top, column] - field[top - 1, column], 0.01)
+
+    z_lowest, interface = columns.z[0], np.arange(columns.z.shape[0] - 1)[:, None]
+    depth = np.where(convective, height - z_lowest, 1.0)
+    shape = np.clip((columns.z_int[1:-1] - z_lowest) / depth, 0.0, 1.0) ** 3 * (convective & (interface < top))
+    change = -of_theta.entrainment_rate * (jump(heat) - jump(columns.theta)) * shape
+    assert (abs(change).max(axis=0) > 1e-4).sum() > 100
+    # the closure keeps 1 - z/h at 1e-8 or more
+    np.testing.assert_allclose(of_heat.heat - of_theta.heat, change, rtol=0, atol=1e-7 * abs(change).max())
+
+
+def test_the_cap_on_K_is_the_parameter():
+    columns = random_columns(np.random.default_rng(7), 40, 300)
+    arguments = list(port_arguments(columns))
+    free = 1e4
+    arguments[9] = arguments[10] = np.full_like(arguments[9], free)
+    closure = ysu_closure(*arguments[:17], YSUParams(max_diffusivity=5.0))
+    above = columns.z_int[1:-1] > closure.height
+    for K in (closure.K_heat, closure.K_scalar, closure.K_momentum):
+        capped = K != free          # the layer and its entrainment zone
+        assert K[capped].max() == 5.0
+        assert (K[capped & above] == 5.0).any() and (K[capped & ~above] == 5.0).any()
+
+
 # ------------------------------------------------------- outside the convective layer
 
 def test_stable_case_is_free_mixing_alone():
@@ -327,7 +370,8 @@ def test_free_diffusivity_has_no_floor_or_cap_outside_the_layer():
     assert (closure.K_momentum[far_above] == 5e3).all()
 
 
-def test_height_without_convection_is_where_ri_passes_a_quarter():
+@pytest.mark.parametrize("critical, height", ((None, 500.0), (0.15, 250.0)))
+def test_height_without_convection_is_where_ri_passes_its_critical_value(critical, height):
     """A layer whose Ri grows linearly with height, 0.05 at the ground."""
     z_int = np.linspace(0.0, 2000.0, 41)[:, None]
     z = 0.5 * (z_int[1:] + z_int[:-1])
@@ -338,8 +382,9 @@ def test_height_without_convection_is_where_ri_passes_a_quarter():
     surface = SurfaceLayer(*(np.array([value]) for value in (0.2, wind, 0.05, 15.0, 15.0, -0.01, 0.0, 1.2)))
     closure = ysu_closure(
         theta_v, theta_v, theta_v, 0 * z, wind * ones, 0 * z, z, z_int, surface, 0.5 * ones[1:], 0.5 * ones[1:],
-        60 * ones, 1.2 * ones[1:], STEP, g, 0.608, 0.4, YSUParams())
-    np.testing.assert_allclose(closure.height, 500.0, rtol=1e-10)
+        60 * ones, 1.2 * ones[1:], STEP, g, 0.608, 0.4,
+        YSUParams() if critical is None else YSUParams(stable_critical_richardson=critical))
+    np.testing.assert_allclose(closure.height, height, rtol=1e-10)
     assert not closure.convective.any()
 
 
@@ -442,6 +487,15 @@ def test_the_limit_takes_a_layer_to_zero_and_no_further():
     assert left.min() >= -1e-15
     acts = limited.entrainment_rate < unlimited.entrainment_rate
     assert acts.any() and abs(left[acts]).max() < 1e-15
+
+
+def test_a_layer_that_is_already_below_zero_stops_entrainment():
+    """Transport can leave a small negative humidity. The rate must not turn negative with it."""
+    arguments = list(port_arguments(june_columns("unstable")))
+    assert (ysu_closure(*arguments).entrainment_rate > 0).all()
+    arguments[3] = arguments[3].copy()
+    arguments[3][1] = -1e-9
+    np.testing.assert_array_equal(ysu_closure(*arguments).entrainment_rate, 0.0)
 
 
 def test_the_limited_rate_serves_heat_vapour_and_momentum():
