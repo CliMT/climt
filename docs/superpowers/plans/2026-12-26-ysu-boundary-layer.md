@@ -557,6 +557,8 @@ Every item needs Joy's go-ahead at the time.
      something else, change it wherever climt names it: `tox.ini` (three lines), the `ImportError` of `YSUBoundaryLayer`,
      `HISTORY.rst`, `examples/aquaplanet/README.md` and the hand-over note.
 2. **climt, first pull request:** merge `develop` into `feature/ysu-fortran`, run the full suite, release `climt-fortran` 2.1.0.
+   - Look in the log of the wheel job for the licence test: it was only run on the stub wheel so far.
+   - climt's own BSD licence and RRTMG's notices are missing from the `climt-fortran` wheels too. That is older than this work.
 3. **No climt release between the two climt pull requests:** the error messages of the first one name `YSUBoundaryLayer`, which only
    the second one adds.
 4. **climt, second pull request:** merge `develop` into `feature/ysu-boundary-layer`, install the released climt-fv, run the full suite.

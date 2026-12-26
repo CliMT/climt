@@ -23,7 +23,7 @@ the surface temperature, because the slab ocean needs about three years to adjus
 
 ## Getting the code
 
-Two branches are needed. Neither has been pushed yet; that also needs Joy's go-ahead.
+Two branches are needed. Both are on GitHub, without a pull request.
 
 | Repository | Branch |
 |---|---|
