@@ -79,6 +79,9 @@ temperature, humidity, cloud, the surface fluxes, precipitation, the outgoing
 longwave and the net flux at the top, and YSU's `boundary_layer_height`. It is off by default,
 and a run can only be continued with the setting it began with.
 
+`--seed 1` starts a GCM from other random winds and adds `_seed1` to the name. Two runs that
+differ only in the seed show how large a difference chance alone can make.
+
 ## Running the suite
 
 Run a single planet and mode (output defaults to `debug_data/aquaplanet/` at the
@@ -102,7 +105,7 @@ Or run the full batch via `examples/aquaplanet/run_all.sh`.
 
 ## Output and restarts
 
-Each run writes one `climt.io` store, `{out}/{planet}_{mode}[_cork][_{boundary layer}][_jax]/`,
+Each run writes one `climt.io` store, `{out}/{planet}_{mode}[_cork][_{boundary layer}][_seed{n}][_jax]/`,
 through a single `OutputPlan` (`make_plan` in `run.py`; see the
 [output plans guide](../../docs/user-guide/output.qmd)):
 

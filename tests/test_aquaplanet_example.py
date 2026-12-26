@@ -864,3 +864,20 @@ def test_maps_are_written_on_request(tmp_path):
                  "surface_upward_latent_heat_flux", "toa_outgoing_longwave_flux"):
         assert np.isfinite(maps[name]).all()
         assert {"lat", "lon"} <= set(maps[name].dims)
+
+
+def test_seed_changes_the_random_start_of_a_gcm(tmp_path):
+    from examples.aquaplanet.planets import activate, make_physics, make_state, make_surface
+    from examples.aquaplanet.run import run
+
+    gfs = pytest.importorskip("gfs_dynamical_core")
+    planet = activate("earth", radiation="cork")
+    physics, surface = make_physics(planet, radiation="cork"), make_surface(planet)
+    dycore = gfs.GFSDynamicalCore(physics, number_of_damped_levels=3)
+    grid = get_grid(nx=32, ny=16, nz=10, p_surf_in_Pa=planet.surface_pressure)
+    default, zero, one = (make_state(planet, grid, physics, surface, dycore=dycore, **kwargs)["eastward_wind"].values
+                          for kwargs in ({}, dict(seed=0), dict(seed=1)))
+    np.testing.assert_array_equal(default, zero)
+    assert not np.allclose(zero, one)
+    with pytest.raises(ValueError, match="gcm"):
+        run("earth", "column", days=1, dt_minutes=30, out=str(tmp_path), radiation="cork", seed=1)

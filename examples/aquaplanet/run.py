@@ -7,7 +7,7 @@ Usage::
         --days 30 --dt 30 --out debug_data/aquaplanet
 
 Each run writes one ``climt.io`` store,
-``<out>/<planet>_<mode>[_cork][_<boundary layer>][_jax]/``,
+``<out>/<planet>_<mode>[_cork][_<boundary layer>][_seed<n>][_jax]/``,
 through one ``OutputPlan`` (:func:`make_plan`): daily global and zonal means of
 the profiles, daily global means of the surface fields and of the net downward
 radiative flux at the top of the atmosphere, and a checkpoint every
@@ -162,6 +162,7 @@ def _make_jax_model(
     physics: list,
     surface,
     dt: timedelta,
+    seed: int = 0,
 ):
     import jax
 
@@ -172,7 +173,7 @@ def _make_jax_model(
         from gfs_dynamical_core.component_jax import GFSDynamicsJAX
 
         dycore = GFSDynamicsJAX(physics, number_of_damped_levels=3)
-        state = make_state(p, grid, physics, surface, dycore=dycore)
+        state = make_state(p, grid, physics, surface, dycore=dycore, seed=seed)
         state.update(surface.prime(state, recompute=True))
         model = build_gcm(
             state,
@@ -353,7 +354,7 @@ def _report(run_dir: Path, label: str, day: int, days: int, t0: float) -> None:
 
 
 def _run_numba(plan, run_dir, label, mode, p, grid, physics, surface, dt, dt_minutes,
-               days, report_every) -> None:
+               days, report_every, seed) -> None:
     """Step a sympl loop and hand every post-step state to ``plan.monitor``."""
     # The only difference between column and GCM is the grid and the stepper.
     # GFS takes the whole list; in the column the wrapped Steppers step themselves.
@@ -364,7 +365,8 @@ def _run_numba(plan, run_dir, label, mode, p, grid, physics, surface, dt, dt_min
     else:
         stepper, steppers = make_column_stepper(physics)
 
-    state = make_state(p, grid, physics, surface, dycore=stepper if mode == "gcm" else None)
+    state = make_state(p, grid, physics, surface, dycore=stepper if mode == "gcm" else None,
+                       seed=seed)
     state.update(surface.prime(state, recompute=True))
     if "ocean_freezing_floor_heat_flux" not in state:
         # The ocean reports its floor heat when it first steps, at the end of
@@ -415,9 +417,9 @@ def _run_numba(plan, run_dir, label, mode, p, grid, physics, surface, dt, dt_min
 
 
 def _run_jax(plan, run_dir, label, mode, p, grid, physics, surface, dt, dt_minutes,
-             days, report_every) -> None:
+             days, report_every, seed) -> None:
     """Run the built JAX model day by day with ``run_until``."""
-    _, model = _make_jax_model(mode, p, grid, physics, surface, dt)
+    _, model = _make_jax_model(mode, p, grid, physics, surface, dt, seed)
     start = model.time
     end = start + days * DAY
     # No steps: with a checkpoint in the store this restores the model from it.
@@ -452,11 +454,14 @@ def run(
     backend: str = "numba",
     boundary_layer: str = "louis",
     maps_every: int = 0,
+    seed: int = 0,
 ) -> str:
     """Run one planet in column or GCM mode until day ``days``; return the store's path.
 
-    The store is ``<out>/<planet>_<mode>[_cork][_<boundary layer>][_jax]``
-    (see :func:`make_plan`); a run with the default boundary layer has no name for it there.
+    The store is ``<out>/<planet>_<mode>[_cork][_<boundary layer>][_seed<n>][_jax]``
+    (see :func:`make_plan`); the default boundary layer and seed are not named there.
+    ``seed`` (GCM only) draws other random winds for the start: runs that differ in
+    nothing else show how much a difference between two runs can owe to chance.
     Every day's means are committed when the day ends, so a crash or a kill
     keeps the days before it. A blow-up stops the run with
     ``FloatingPointError``: the numba loop checks every step, so the day it
@@ -478,6 +483,8 @@ def run(
         raise ValueError(f"checkpoint_every must be >= 0, got {checkpoint_every}")
     if maps_every < 0:
         raise ValueError(f"maps_every must be >= 0, got {maps_every}")
+    if seed and mode == "column":
+        raise ValueError("a column has no random start: seed is for mode='gcm'")
     check_boundary_layer(PLANETS[planet], radiation, boundary_layer)
     if nx is None:
         nx = 2 * ny - 1 if backend == "jax" else 80
@@ -494,6 +501,8 @@ def run(
     suffix = "_cork" if radiation == "cork" else ""
     if boundary_layer != "louis":
         suffix += f"_{boundary_layer}"
+    if seed:
+        suffix += f"_seed{seed}"
     backend_suffix = "_jax" if backend == "jax" else ""
     label = f"{planet}_{mode}{suffix}{backend_suffix}"
     run_dir = Path(out) / label
@@ -503,6 +512,7 @@ def run(
         radiation=radiation,
         backend=backend,
         boundary_layer=boundary_layer,
+        seed=seed,
         dt_minutes=float(dt_minutes),
         stellar_irradiance=float(p.stellar_irradiance),
         surface_pressure=float(p.surface_pressure),
@@ -521,7 +531,7 @@ def run(
     plan = make_plan(run_dir, checkpoint_every, maps_every, boundary_layer)
     drive = _run_jax if backend == "jax" else _run_numba
     drive(plan, run_dir, label, mode, p, grid, physics, surface, dt, dt_minutes,
-          days, report_every)
+          days, report_every, seed)
     print(f"wrote {run_dir}", flush=True)
     return str(run_dir)
 
@@ -546,6 +556,8 @@ def main(argv: list[str] | None = None) -> str:
     parser.add_argument("--checkpoint-every", type=int, default=30)
     parser.add_argument("--maps-every", type=int, default=0,
                         help="days in each mean on the model's grid (default 0: no maps)")
+    parser.add_argument("--seed", type=int, default=0,
+                        help="of the random winds a GCM starts with")
     args = parser.parse_args(argv)
     return run(
         planet=args.planet,
@@ -562,6 +574,7 @@ def main(argv: list[str] | None = None) -> str:
         backend=args.backend,
         boundary_layer=args.boundary_layer,
         maps_every=args.maps_every,
+        seed=args.seed,
     )
 
 

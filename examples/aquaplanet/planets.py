@@ -391,8 +391,12 @@ def make_state(
     physics: list,
     surface: CoupledSurface,
     dycore=None,
+    seed: int = 0,
 ) -> dict:
-    """Build the initial state on any grid (column or GCM) with the same profile."""
+    """Build the initial state on any grid (column or GCM) with the same profile.
+
+    ``seed`` is that of the random winds a GCM starts with.
+    """
     state = get_default_state(
         [dycore] if dycore is not None else physics, grid_state=grid
     )
@@ -429,7 +433,7 @@ def make_state(
     state["specific_humidity"].values[...] = q
 
     if dycore is not None:
-        rng = np.random.default_rng(0)
+        rng = np.random.default_rng(seed)
         state["eastward_wind"].values[...] = 0.5 * rng.standard_normal(
             state["eastward_wind"].shape
         )
