@@ -548,6 +548,15 @@ w*³_top = max(gain − w_e damping, 0)
 
 Every item needs Joy's go-ahead at the time.
 
+**Changed on 26 December 2026:** at Joy's word both climt branches (`feature/ysu-fortran` and `feature/ysu-boundary-layer`) are
+merged into `post-v1`, which goes to `develop` after v1. So items 2 to 5 are no longer two pull requests of their own, but what to do
+when `post-v1` goes to `develop`: item 3 falls away, the conflict of item 5 is resolved, and the release of `climt-fortran` 2.1.0,
+the tests of item 4 and the installation of the released climt-fv remain. Until climt-fv is released (item 1), tox and CI
+cannot install it for this branch: run the tests with a checkout of climt-fv's `feature/column-diffusion` on the path.
+
+Open questions: whether to limit cloudy YSU in deep cloud (https://github.com/CliMT/climt/issues/261), and the test
+`test_emanuel_callable_from_numba`, which fails now and then (https://github.com/CliMT/climt/issues/262).
+
 1. **climt-fv:** merge `main` into `feature/column-diffusion`, run its suite, open the pull request.
    - `main` now has `_solve` in `climt_fv/dycore/cases/simple_physics.py`, which solves the same system as `column_diffusion`.
      Replace it by `column_diffusion(x, mass, exchange, zeros, 1.)[0]`, `zeros` being no flux on the `n + 1` interfaces, so that
