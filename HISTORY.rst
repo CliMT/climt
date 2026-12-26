@@ -5,6 +5,16 @@ History
 Unreleased
 ----------
 
+* **Added** — ``EmanuelConvectionPython(mass_flux_closure="implicit")`` (numba and JAX) solves
+  Emanuel's relaxation of the cloud-base mass flux with the instability that convection leaves at
+  the end of the step. The default, ``"explicit"``, is Emanuel's update and gives the same results
+  as before, bit for bit; its damping grows with the timestep but its forcing does not, so
+  convection weakens at long steps. In a column cooled by 4.5 K/day (28 levels), the convective
+  rain falls from 14.3 mm/day at a 5-minute step to 11.4 at 30 minutes and 4.8 at 60; with the
+  implicit closure it goes from 14.2 to 13.6 and 13.3. In a 395-day AMIP run at 10 minutes, with a
+  prototype of it, global rain was the same to 0.01 mm/day and the wettest 1% of tropical ocean
+  days began at 27 mm/day instead of 25. The scheme runs twice per call, which takes 1.7 times as
+  long. The Fortran ``EmanuelConvection`` does not have the option.
 * **Changed** — ``StableBoundaryLayer`` and ``SimpleBoundaryLayer`` mix every tracer registered with
   ``sympl.register_tracer``, any number of them, with the diffusivity of heat and moisture and no
   surface flux. Register tracers before building the boundary layer, as for the dynamical core; one

@@ -35,6 +35,10 @@ class EmanuelConvection(ImplicitTendencyComponent):
     is built, any number of them, is carried by the scheme's updraughts,
     downdraughts and compensating subsidence, as the winds are. The transport
     conserves the column's mass of each tracer; rain does not wash tracers out.
+
+    Convection weakens as the timestep grows beyond 5 minutes.
+    ``EmanuelConvectionPython(mass_flux_closure="implicit")`` does not have
+    this flaw to the same degree.
     """
 
     input_properties = {

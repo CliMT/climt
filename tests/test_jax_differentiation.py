@@ -7,7 +7,8 @@ jax.config.update("jax_enable_x64", True)
 jax.config.update("jax_platform_name", "cpu")
 
 import jax.numpy as jnp  # noqa: E402
-from tests.jax_cases import emanuel_case, emanuel_loss  # noqa: E402
+from climt import EmanuelConvectionPython  # noqa: E402
+from tests.jax_cases import directional_fd_check, emanuel_case, emanuel_loss  # noqa: E402
 
 
 @pytest.mark.parametrize(
@@ -44,6 +45,31 @@ def test_emanuel_jax_zero_humidity_gradient_is_finite():
     gT, gq = jax.grad(loss, argnums=(0, 1))(T0, q0)
     assert jnp.all(jnp.isfinite(gT)), "Non-finite temperature gradient on q=0 column"
     assert jnp.all(jnp.isfinite(gq)), "Non-finite humidity gradient on q=0 column"
+
+
+def _implicit(profile):
+    _, state, timestep = emanuel_case(nlev=30, ncol=1, profile=profile, as_jax=True)
+    return EmanuelConvectionPython(mass_flux_closure="implicit"), state, timestep
+
+
+@pytest.mark.parametrize("profile", ["unstable", "stable"])
+def test_implicit_closure_gradient_is_finite(profile):
+    """In columns that convect and in columns that do not, in T and q, q = 0 included."""
+    component, state, timestep = _implicit(profile)
+
+    def loss(T, q):
+        tendencies, _ = component.array_call(
+            {**state, "air_temperature": T, "specific_humidity": q}, timestep)
+        return jnp.sum(tendencies["air_temperature"] ** 2)
+
+    for q in (state["specific_humidity"], jnp.zeros_like(state["specific_humidity"])):
+        for gradient in jax.grad(loss, argnums=(0, 1))(state["air_temperature"], q):
+            assert jnp.all(jnp.isfinite(gradient))
+
+
+def test_implicit_closure_gradient_matches_finite_differences():
+    component, state, timestep = _implicit("unstable")
+    directional_fd_check(emanuel_loss(component, state, timestep), state["air_temperature"], h=1e-6)
 
 
 def test_sat_vap_pressure_jax_grad_finite_at_extreme_cold():
