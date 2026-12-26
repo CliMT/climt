@@ -1,0 +1,181 @@
+"""Condensation straight to saturation (climt._core.cloud_physics), for water and for methane."""
+import numpy as np
+import pytest
+
+import climt
+from climt._core.cloud_physics import condensation_constants, condensing_mass
+
+RANGES = {"earth": (220., 310., 2e4, 1e5), "titan": (75., 95., 3e4, 1.5e5)}
+
+
+def constants_of(profile):
+    climt.load_atmospheric_properties(profile)
+    try:
+        return condensation_constants()
+    finally:
+        climt.reset_atmospheric_properties()
+
+
+def curve(T, c):
+    """Saturation pressure and latent heat, written out here and not taken from the code under test."""
+    a = (c.cp_vap - c.cp_cond) / c.r_vap
+    L0 = c.latent_heat - (c.cp_vap - c.cp_cond) * c.t_ref
+    e = c.saturation.sat_p_ref * (T / c.t_ref)**a * np.exp(L0 / c.r_vap * (1 / c.t_ref - 1 / T))
+    return e, L0 + (c.cp_vap - c.cp_cond) * T
+
+
+def layers(profile, n=2000, seed=0):
+    """Random layers: (constants, (mass, vapour, cloud, rain, T, p, depth)); humidity 0.3 to 1.3, cloud in two thirds."""
+    c = constants_of(profile)
+    rng = np.random.default_rng(seed)
+    low, high, thin, thick = RANGES[profile]
+    T, total = rng.uniform(low, high, n), rng.uniform(thin, thick, n)
+    e = np.minimum(rng.uniform(.3, 1.3, n) * curve(T, c)[0], .3 * total)
+    depth = rng.uniform(50., 800., n)
+    dry, vapour = (total - e) * depth / (c.r_dry * T), e * depth / (c.r_vap * T)
+    cloud = np.where(np.arange(n) % 3, rng.uniform(0, 5e-3, n), 0.) * dry
+    rain = rng.uniform(0, 3e-3, n) * dry
+    return c, (dry + vapour + cloud + rain, vapour, cloud, rain, T, total, depth)
+
+
+def after(x, c, layer, fixed_pressure):
+    """(temperature, vapour pressure, pressure) from the enthalpy or internal energy, solved by bisection."""
+    mass, vapour, cloud, rain, T, p, depth = layer
+    liquid = cloud + rain
+    dry = mass - vapour - liquid
+
+    def energy(T, vapour, liquid):
+        L0 = curve(T, c)[1] - (c.cp_vap - c.cp_cond) * T
+        less = 0. if fixed_pressure else 1.
+        return (dry * (c.cp_dry - less * c.r_dry) * T + vapour * ((c.cp_vap - less * c.r_vap) * T + L0)
+                + liquid * c.cp_cond * T)
+
+    want, lo, hi = energy(T, vapour, liquid), .5 * T, 2. * T
+    for _ in range(70):
+        mid = .5 * (lo + hi)
+        above = energy(mid, vapour - x, liquid + x) > want
+        lo, hi = np.where(above, lo, mid), np.where(above, mid, hi)
+    warm, left = .5 * (lo + hi), vapour - x
+    if fixed_pressure:
+        return warm, p * left * c.r_vap / (left * c.r_vap + dry * c.r_dry), p
+    e = left * c.r_vap * warm / depth
+    return warm, e, e + dry * c.r_dry * warm / depth
+
+
+both = pytest.mark.parametrize("fixed_pressure", (False, True))
+planets = pytest.mark.parametrize("profile", ("earth", "titan"))
+
+
+@planets
+@both
+def test_air_with_cloud_is_saturated_and_air_without_is_not_above(profile, fixed_pressure):
+    c, layer = layers(profile)
+    mass, vapour, cloud = layer[:3]
+    x = condensing_mass(*layer, fixed_pressure, c)
+    assert np.all(x >= -cloud) and np.all(x <= vapour)
+    warm, e, _ = after(x, c, layer, fixed_pressure)
+    e_s = curve(warm, c)[0]
+    left = x > -cloud
+    assert .3 < left.mean() < .95                           # both kinds of layers are there
+    np.testing.assert_allclose(e[left], e_s[left], rtol=1e-12)
+    assert np.all(e[~left] <= e_s[~left] * (1 + 1e-12))
+
+
+@planets
+@both
+def test_saturated_air_stays_as_it_is(profile, fixed_pressure):
+    c, layer = layers(profile)
+    mass, vapour, cloud, rain, T, p, depth = layer
+    e = np.minimum(curve(T, c)[0], .3 * p)
+    ok = curve(T, c)[0] < .3 * p
+    dry = (p - e) * depth / (c.r_dry * T)
+    vapour = e * depth / (c.r_vap * T)
+    mass = dry + vapour + cloud + rain
+    x = condensing_mass(mass, vapour, cloud, rain, T, p, depth, fixed_pressure, c)
+    assert ok.sum() > 1000 and np.max(np.abs(x[ok]) / mass[ok]) < 1e-14
+
+
+@planets
+@both
+def test_the_entropy_does_not_fall(profile, fixed_pressure):
+    c, layer = layers(profile)
+    mass, vapour, cloud, rain, T, p, depth = layer
+    dry = mass - vapour - cloud - rain
+    x = condensing_mass(*layer, fixed_pressure, c)
+
+    def entropy(T, vapour, liquid, e, p):
+        return (dry * (c.cp_dry * np.log(T / c.t_ref) - c.r_dry * np.log((p - e) / 1e5))
+                + vapour * (c.cp_vap * np.log(T / c.t_ref) - c.r_vap * np.log(e / c.saturation.sat_p_ref)
+                            + c.latent_heat / c.t_ref) + liquid * c.cp_cond * np.log(T / c.t_ref))
+
+    before = entropy(T, vapour, cloud + rain, vapour * c.r_vap / (vapour * c.r_vap + dry * c.r_dry) * p, p)
+    warm, e, new = after(x, c, layer, fixed_pressure)
+    gain = entropy(warm, vapour - x, cloud + rain + x, e, new) - before
+    size = mass * c.cp_dry
+    assert np.min(gain / size) > -1e-12 and np.max(gain / size) > 1e-6
+
+
+@planets
+@both
+def test_the_temperature_is_that_of_climt_fv(profile, fixed_pressure):
+    """climt-fv turns the amount into a temperature by itself; both must mean the same latent heat."""
+    thermo = pytest.importorskip("climt_fv.dycore.thermo")
+    if not hasattr(thermo, "temperature_after"):
+        pytest.skip("climt-fv without a cloudy box")
+    from climt_fv.dycore import Planet
+    c, layer = layers(profile)
+    mass, vapour, cloud, rain, T = layer[:5]
+    x = condensing_mass(*layer, fixed_pressure, c)
+    planet = Planet(radius=1., omega=0., g0=1., p_ref=1e5, r_dry=c.r_dry, cp_dry=c.cp_dry, r_vap=c.r_vap,
+                    cp_vap=c.cp_vap, cp_cond=c.cp_cond, latent_ref=c.latent_heat, t_ref=c.t_ref)
+    theirs = thermo.temperature_after(x, mass, (vapour, cloud, rain), T, fixed_pressure, planet)
+    np.testing.assert_allclose(theirs, after(x, c, layer, fixed_pressure)[0], rtol=1e-12)
+
+
+@both
+def test_no_vapour_and_no_cloud(fixed_pressure):
+    c = constants_of("earth")
+    zero = np.zeros(3)
+    T = np.array([200., 280., 400.])
+    x = condensing_mass(np.full(3, 500.), zero, zero, zero, T, np.full(3, 8e4), np.full(3, 600.), fixed_pressure, c)
+    np.testing.assert_array_equal(x, 0.)
+
+
+@both
+def test_cloud_a_little_below_zero_counts_as_none(fixed_pressure):
+    c = constants_of("earth")
+    x = condensing_mass(500., 1., -1e-9, 0., 290., 8e4, 520., fixed_pressure, c)
+    assert x == 0
+
+
+@both
+def test_so_warm_that_the_condensate_would_boil(fixed_pressure):
+    """Saturation pressure above the total pressure: all cloud evaporates."""
+    c = constants_of("earth")
+    T = np.array([375., 400., 450., 600.])
+    mass, vapour, cloud = 500., 5., 2.
+    x = condensing_mass(mass, vapour, cloud, 0., T, 8e4, 700., fixed_pressure, c)
+    np.testing.assert_array_equal(x, -cloud)
+
+
+def test_the_curve_is_the_kirchhoff_curve_also_for_water():
+    """climt-fv's box has no other, and an empirical fit would not keep its entropy."""
+    for profile in RANGES:
+        c = constants_of(profile)
+        assert c.saturation.is_water is False
+        assert c.t_ref == c.saturation.sat_T_ref
+        np.testing.assert_allclose((c.cp_vap - c.cp_cond) / c.r_vap, c.saturation.sat_a, rtol=1e-14)
+        L0 = c.latent_heat - (c.cp_vap - c.cp_cond) * c.t_ref
+        np.testing.assert_allclose(L0 / c.r_vap, c.saturation.sat_b, rtol=1e-14)
+
+
+def test_constants_are_read_once():
+    """Those gathered on Earth stay Earth's after another planet is loaded."""
+    c = constants_of("earth")
+    args = (500., 8., .5, 0., 290., 8e4, 520., False, c)
+    before = condensing_mass(*args)
+    climt.load_atmospheric_properties("titan")
+    try:
+        assert condensing_mass(*args) == before
+    finally:
+        climt.reset_atmospheric_properties()
