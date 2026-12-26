@@ -6,9 +6,12 @@ jax = pytest.importorskip("jax")
 jax.config.update("jax_enable_x64", True)
 import jax.numpy as jnp  # noqa: E402
 
-from climt._core.cloud_physics import condensing_mass  # noqa: E402
+from climt._core.cloud_physics import condensing_mass, rain_rates  # noqa: E402
 from climt._core.jax_support import JaxPrecisionError  # noqa: E402
-from tests.test_cloud_physics import both, constants_of, layers, planets  # noqa: E402
+from tests.test_cloud_physics import (  # noqa: E402
+    AIR, both, constants_of, curve, layers, planets, rain_of as rain)
+
+rain_of = rain          # the fixture, under its name
 
 
 @planets
@@ -52,3 +55,33 @@ def test_single_precision_is_refused():
     c = constants_of("earth")
     with pytest.raises(JaxPrecisionError):
         condensing_mass(jnp.float32(500.), 1., 0., 0., 280., 8e4, 600., False, c)
+
+
+@planets
+def test_rain_rates_as_with_numpy(rain_of, profile):
+    c, r = constants_of(profile), rain_of(profile)
+    p, T = map(np.array, zip(*AIR[profile]))
+    rng = np.random.default_rng(3)
+    full = curve(T, c)[0] / (c.r_vap * T)
+    args = (rng.uniform(0, 1.2, 4) * full, np.array([0., 1e-4, 2e-3, 5e-3]), np.array([1e-3, 0., 1e-5, 4e-3]), T, p,
+            p / (c.r_dry * T))
+    for want, got in zip(rain_rates(*args, c, r), jax.jit(lambda *a: rain_rates(*a, c, r))(*map(jnp.asarray, args))):
+        np.testing.assert_allclose(got, want, rtol=1e-12, atol=1e-25)
+
+
+@pytest.mark.parametrize("which", (0, 1, 2))
+def test_gradients_of_rain_rates(rain_of, which):
+    """By vapour, cloud, rain and temperature: against centred differences with water, finite without."""
+    c, r = constants_of("earth"), rain_of("earth")
+
+    def one(vapour, cloud, rain, T):
+        return rain_rates(vapour, cloud, rain, T, 9e4, 1.1, c, r)[which]
+
+    at = np.array([3e-3, 2e-3, 1e-3, 285.])
+    slopes = jax.grad(one, argnums=(0, 1, 2, 3))(*map(float, at))
+    for i, slope in enumerate(slopes):
+        h = np.zeros(4)
+        h[i] = 1e-5 * at[i]
+        centred = (one(*(at + h)) - one(*(at - h))) / (2 * h[i])
+        np.testing.assert_allclose(slope, centred, rtol=1e-6, atol=1e-12)
+    assert np.all(np.isfinite(jax.grad(one, argnums=(0, 1, 2, 3))(0., 0., 0., 285.)))

@@ -1,25 +1,40 @@
 """Condensation and rain of any condensible, as amounts and speeds.
 
 What a dynamical core with cloud water of its own needs to know: how much vapour
-condenses. The functions never return a temperature. The core that owns the air
+condenses, how fast cloud turns into rain, and how fast rain evaporates and falls. The
+functions never return a temperature. The core that owns the air
 turns the amount into one, with its own heat capacities, so that its energy budget
 closes.
 
 Every function is written once, for NumPy and for JAX arrays. Constants are gathered
-beforehand (``condensation_constants``), so nothing is read from the registry at call
+beforehand (``condensation_constants``, ``rain_constants``), so nothing is read from the registry at call
 time and ``import climt`` stays free of JAX.
 """
-from typing import NamedTuple
+from typing import NamedTuple, Optional, Tuple
 
 import numpy as np
 from sympl import get_constant
 
+from . import raindrops
 from .condensibles import _lv, get_condensible_params
 from .jax_support import is_jax_array, require_x64
 from .saturation import SaturationParams, _rk_es_and_dlnes_dT_np, saturation_params
 
 # Newton steps to saturation: enough for round-off from any start (tests).
 _NEWTON_STEPS = 7
+
+# Rain at the ground on Earth has 8e6 drops per m^3 and m of diameter at size 0 (Marshall
+# and Palmer 1948), where the capillary length of water is 2.739 mm. For another planet or
+# condensible the number is not known. That all drops grow with the capillary length is an
+# assumption; the number then goes with its power -4.
+_MARSHALL_PALMER = 8e6                      # 1/m^4
+_CAPILLARY_LENGTH_OF_WATER_ON_EARTH = 2.739e-3      # m
+# The rain that is fitted: kg/m2/s, and layers down to this share of the surface pressure.
+_FITTED_FLUXES = np.array([.1, .3, 1., 3., 10., 30., 100.]) / 3600
+_FITTED_PRESSURES = np.linspace(1., .3, 5)
+_FITTED_SIZES = 150                         # of drops: the sums are then within 0.1 %
+# Below this content, kg/m3, rain falls no slower: the power law would end at 0.
+_LEAST_CONTENT = 1e-9
 
 
 class CondensationConstants(NamedTuple):
@@ -35,6 +50,15 @@ class CondensationConstants(NamedTuple):
     latent_heat: float
     t_ref: float
     saturation: SaturationParams
+
+
+def kirchhoff_constants(r_dry, cp_dry, r_vap, cp_vap, cp_cond, latent_heat, t_ref, p_ref) -> CondensationConstants:
+    """``CondensationConstants`` with the saturation curve that these numbers imply:
+    ``p_ref`` (Pa) is the saturation pressure at ``t_ref``."""
+    slope = cp_vap - cp_cond
+    curve = SaturationParams(T_min=0., T_max=1., epsilon=r_dry / r_vap, is_water=False, sat_T_ref=t_ref,
+                             sat_p_ref=p_ref, sat_a=slope / r_vap, sat_b=(latent_heat - slope * t_ref) / r_vap)
+    return CondensationConstants(r_dry, cp_dry, r_vap, cp_vap, cp_cond, latent_heat, t_ref, curve)
 
 
 def condensation_constants() -> CondensationConstants:
@@ -119,3 +143,122 @@ def condensing_mass(mass, vapour, cloud, rain, T, p, depth, fixed_pressure, cons
         f, slope = excess(x)
         x = xp.clip(x - f / slope, least, most)
     return x
+
+
+class RainParams(NamedTuple):
+    """The numbers of the rain that no drop physics gives.
+
+    ``merging`` (1/s) and ``threshold`` (kg of cloud per kg of air): cloud above the
+    threshold turns into rain at this rate by itself. They are those of Klemp and
+    Wilhelmson (1978, J. Atmos. Sci. 35, 1070-1096), equation 2.13a, as the routine
+    kessler.f90 of DCMIP 2016 has and cites them; the paper itself was not at hand. Off
+    Earth they are a guess.
+
+    ``drops_per_length`` (1/m^4): number of drops per volume and diameter at size 0; None
+    scales Earth's by the capillary length."""
+    merging: float = 1e-3
+    threshold: float = 1e-3
+    drops_per_length: Optional[float] = None
+
+
+class RainFit(NamedTuple):
+    """Fits factor * content^a * density^b to sums over a spectrum of drops, as (factor,
+    a, b); content and density of the air in kg/m3. ``evaporation`` is per unit of
+    subsaturation and times the sum of the two resistances; ``swept`` is the share of the
+    cloud that rain sweeps up per second, if every cloud drop in its way sticks."""
+    fall_speed: Tuple[float, float, float]
+    evaporation: Tuple[float, float, float]
+    swept: Tuple[float, float, float]
+    number: float                           # of drops per volume and diameter at size 0, 1/m^4
+
+
+class RainConstants(NamedTuple):
+    """All that ``rain_rates`` needs beside ``CondensationConstants``."""
+    drops: raindrops.DropConstants
+    fit: RainFit
+    params: RainParams
+
+
+def fit_rain(constants, drops, params, surface_pressure, surface_temperature) -> RainFit:
+    """Solve drops of all sizes in five layers of a dry adiabat and fit their sums; takes
+    a second or so.
+
+    Args:
+        constants: ``CondensationConstants``.
+        drops: ``raindrops.DropConstants``.
+        params: ``RainParams``.
+        surface_pressure: Pa.
+        surface_temperature: K.
+    """
+    c, number = constants, params.drops_per_length
+    if number is None:
+        length = raindrops.capillary_length(surface_pressure / (c.r_dry * surface_temperature), drops)
+        number = _MARSHALL_PALMER * (_CAPILLARY_LENGTH_OF_WATER_ON_EARTH / length) ** 4
+    rows = []
+    for share in _FITTED_PRESSURES:
+        p, T = share * surface_pressure, surface_temperature * share ** (c.r_dry / c.cp_dry)
+        density = p / (c.r_dry * T)
+        sizes = raindrops.drops_of_all_sizes(density, raindrops.diffusivity(p, T, drops), drops,
+                                             _FITTED_SIZES)
+        for flux in _FITTED_FLUXES:
+            sums = raindrops.rain_sums(flux, number, sizes)
+            rows.append((sums.content, density, sums.fall_speed, sums.evaporation, sums.swept))
+    content, density, *values = np.log(np.array(rows).T)
+    known = np.stack([np.ones_like(content), content, density], axis=1)
+
+    def powers(y):
+        factor, a, b = np.linalg.lstsq(known, y, rcond=None)[0]
+        return float(np.exp(factor)), float(a), float(b)
+
+    return RainFit(*map(powers, values), number=float(number))
+
+
+def rain_constants(params=RainParams()) -> RainConstants:
+    """``RainConstants`` of the active planet and condensible. Raises
+    ``ConstantNotFoundError`` if the planet's profile lacks a property of its air."""
+    drops = raindrops.drop_constants()
+    fit = fit_rain(condensation_constants(), drops, params,
+                   get_constant("reference_air_pressure", "Pa"),
+                   get_constant("reference_air_temperature", "degK"))
+    return RainConstants(drops, fit, params)
+
+
+def _power(content, density, fit, xp):
+    """A fit, and 0 without rain. The power has no finite slope at 0, and ``jax.grad``
+    takes that of both branches of a ``where``, so it is never taken of 0."""
+    factor, by_content, by_density = fit
+    none = content <= 0
+    return xp.where(none, 0., factor * xp.where(none, 1., content) ** by_content * density ** by_density)
+
+
+def rain_rates(vapour, cloud, rain, T, p, density, constants, rain_constants):
+    """How fast cloud turns into rain, and how fast rain evaporates and falls.
+
+    Args:
+        vapour, cloud, rain: contents, kg/m3. Below zero they count as none.
+        T: temperature, K.
+        p: pressure, Pa.
+        density: of the air, kg/m3.
+        constants: ``CondensationConstants``.
+        rain_constants: ``RainConstants``.
+
+    Returns:
+        Cloud that turns into rain and rain that evaporates, kg/m3/s, and the fall speed
+        of the rain, m/s. The rates are those of this moment: whoever holds them over a
+        time step must see that no more water goes than there is.
+    """
+    c, (drops, fit, params) = constants, rain_constants
+    xp = _namespace(vapour, cloud, rain, T, p, density, *c[:-1], *c.saturation, *drops, *fit.fall_speed,
+                    *fit.evaporation, *fit.swept, params.merging, params.threshold)
+    there = xp.maximum(cloud, 0.)
+    turned = (params.merging * xp.maximum(there - params.threshold * density, 0.)
+              + _power(rain, density, fit.swept, xp) * there)
+
+    e_s = _saturation_pressure(T, c, xp)
+    latent = c.latent_heat + (c.cp_vap - c.cp_cond) * (T - c.t_ref)
+    resistance = (raindrops.heat_resistance(T, latent, drops)
+                  + raindrops.vapour_resistance(T, e_s, raindrops.diffusivity(p, T, drops), drops))
+    deficit = xp.clip(1. - vapour * c.r_vap * T / e_s, 0., 1.)
+    back = deficit * _power(rain, density, fit.evaporation, xp) / resistance
+
+    return turned, back, _power(xp.maximum(rain, _LEAST_CONTENT), density, fit.fall_speed, xp)

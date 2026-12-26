@@ -1,9 +1,12 @@
-"""Condensation straight to saturation (climt._core.cloud_physics), for water and for methane."""
+"""Condensation straight to saturation, and rain (climt._core.cloud_physics), for water and for methane."""
 import numpy as np
 import pytest
 
 import climt
-from climt._core.cloud_physics import condensation_constants, condensing_mass
+from climt._core import raindrops
+from climt._core.cloud_physics import (
+    RainParams, condensation_constants, condensing_mass, fit_rain, kirchhoff_constants, rain_constants, rain_rates)
+from climt._core.exceptions import ConstantNotFoundError
 
 RANGES = {"earth": (220., 310., 2e4, 1e5), "titan": (75., 95., 3e4, 1.5e5)}
 
@@ -167,6 +170,8 @@ def test_the_curve_is_the_kirchhoff_curve_also_for_water():
         np.testing.assert_allclose((c.cp_vap - c.cp_cond) / c.r_vap, c.saturation.sat_a, rtol=1e-14)
         L0 = c.latent_heat - (c.cp_vap - c.cp_cond) * c.t_ref
         np.testing.assert_allclose(L0 / c.r_vap, c.saturation.sat_b, rtol=1e-14)
+        again = kirchhoff_constants(*c[:-1], c.saturation.sat_p_ref)
+        np.testing.assert_allclose(again.saturation[2:], c.saturation[2:], rtol=1e-14)
 
 
 def test_constants_are_read_once():
@@ -177,5 +182,109 @@ def test_constants_are_read_once():
     climt.load_atmospheric_properties("titan")
     try:
         assert condensing_mass(*args) == before
+    finally:
+        climt.reset_atmospheric_properties()
+
+
+# ---- rain ------------------------------------------------------------------------
+
+@pytest.fixture(scope="module")
+def rain_of():
+    """{profile: RainConstants}: the fit takes a second or two, so once for all tests."""
+    made = {}
+
+    def one(profile):
+        if profile not in made:
+            climt.load_atmospheric_properties(profile)
+            try:
+                made[profile] = rain_constants()
+            finally:
+                climt.reset_atmospheric_properties()
+        return made[profile]
+
+    return one
+
+
+#: Pressure (Pa) and temperature (K) of layers in which rain falls: neither on the dry adiabat of the fit.
+AIR = {"earth": ((1000e2, 298.), (850e2, 288.), (700e2, 280.), (500e2, 265.)),
+       "titan": ((1467e2, 93.7), (1200e2, 90.), (900e2, 86.), (600e2, 81.))}
+
+
+@planets
+def test_the_fits_follow_the_summed_drops(rain_of, profile):
+    """Within 15 %, for rain of 0.1 to 100 kg/m2/h."""
+    c, r = constants_of(profile), rain_of(profile)
+    for p, T in AIR[profile]:
+        density = p / (c.r_dry * T)
+        D = raindrops.diffusivity(p, T, r.drops)
+        drops = raindrops.drops_of_all_sizes(density, D, r.drops)
+        for flux in (.1, 2., 100.):
+            s = raindrops.rain_sums(flux / 3600, r.fit.number, drops)
+            for fitted, summed in ((r.fit.fall_speed, s.fall_speed), (r.fit.evaporation, s.evaporation),
+                                   (r.fit.swept, s.swept)):
+                factor, by_content, by_density = fitted
+                got = factor * s.content**by_content * density**by_density
+                assert got == pytest.approx(summed, rel=.15)
+
+
+def test_the_number_of_drops(rain_of):
+    assert rain_of("earth").fit.number == pytest.approx(8e6, rel=2e-3)             # Marshall and Palmer (1948)
+    assert 4e5 < rain_of("titan").fit.number < 2e6                                  # larger drops, so fewer
+    own = fit_rain(constants_of("earth"), rain_of("earth").drops, RainParams(drops_per_length=2e6), 1e5, 288.)
+    assert own.number == 2e6
+
+
+def test_earth_as_the_box_of_climt_fv_has_it(rain_of):
+    """Its numbers are a fit to the same drops with slightly other constants."""
+    theirs = pytest.importorskip("climt_fv.benard.earth_rain")
+    c, r = constants_of("earth"), rain_of("earth")
+    for p, T in AIR["earth"]:
+        density = p / (c.r_dry * T)
+        for content in (1e-4, 1e-3, 5e-3):
+            _, back, speed = rain_rates(0., 0., content, T, p, density, c, r)
+            assert speed == pytest.approx(theirs.fall_speed(content, density), rel=.1)
+            assert back == pytest.approx(theirs.evaporation_rate(content, density, T, p, curve(T, c)[0], c.r_vap), rel=.1)
+
+
+@planets
+def test_evaporation_goes_with_the_deficit(rain_of, profile):
+    c, r = constants_of(profile), rain_of(profile)
+    p, T = AIR[profile][1]
+    full = curve(T, c)[0] / (c.r_vap * T)
+    back = [rain_rates(H * full, 0., 1e-3, T, p, p / (c.r_dry * T), c, r)[1] for H in (-.1, 0., .5, 1., 1.2)]
+    assert back[0] == back[1] > 0 and back[3] == pytest.approx(0, abs=1e-15 * back[1]) and back[4] == 0
+    assert back[2] == pytest.approx(back[1] / 2, rel=1e-12)
+
+
+def test_cloud_turns_into_rain(rain_of):
+    c, r = constants_of("earth"), rain_of("earth")
+
+    def turned(cloud, rain):
+        return rain_rates(0., cloud, rain, 285., 9e4, 1.1, c, r)[0]
+
+    assert turned(1.1e-3, 0.) == 0 and turned(2.1e-3, 0.) == pytest.approx(1e-3 * 1e-3, rel=1e-12)
+    # Rain sweeps up cloud below the threshold too, in proportion to the cloud.
+    assert turned(1e-4, 1e-3) > 0 and turned(2e-4, 1e-3) == pytest.approx(2 * turned(1e-4, 1e-3), rel=1e-12)
+
+
+def test_no_water_or_a_little_less_than_none(rain_of):
+    c, r = constants_of("earth"), rain_of("earth")
+    for nothing in (0., -1e-9):
+        turned, back, speed = rain_rates(nothing, nothing, nothing, 285., 9e4, 1.1, c, r)
+        assert turned == 0 and back == 0 and np.isfinite(speed)
+
+
+def test_the_fall_speed_far_from_the_fit(rain_of):
+    c, r = constants_of("earth"), rain_of("earth")
+    content = np.geomspace(1e-12, .1, 60)
+    speed = rain_rates(0., 0., content, 285., 9e4, 1.1, c, r)[2]
+    assert np.all(np.isfinite(speed)) and np.all(np.diff(speed) >= 0) and speed[0] > 0 and speed[-1] < 20
+
+
+def test_rain_constants_of_a_planet_without_gas_properties():
+    climt.load_atmospheric_properties("mars")
+    try:
+        with pytest.raises(ConstantNotFoundError, match="viscosity"):
+            rain_constants()
     finally:
         climt.reset_atmospheric_properties()

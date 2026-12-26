@@ -20,7 +20,6 @@ _ATMOSPHERE = 101325.0          # Pa, unit of pressure in Fuller's formula
 _ROUND = 0.999999               # axis ratio from which a drop counts as a sphere
 _FLATTEST = 0.05                # least axis ratio that is looked for
 _SMALLEST_DIAMETER = 20e-6      # m, where cloud drops end
-_SIZES = 600                    # of the drops in a spectrum
 
 
 class DropConstants(NamedTuple):
@@ -131,10 +130,10 @@ class Drops(NamedTuple):
     ventilation: np.ndarray
 
 
-def drops_of_all_sizes(air_density, diffusivity, constants) -> Drops:
+def drops_of_all_sizes(air_density, diffusivity, constants, sizes=600) -> Drops:
     """From 20 micrometres to a little beyond the largest that holds together."""
     c = constants
-    D = np.geomspace(_SMALLEST_DIAMETER, 2.2 * np.pi * capillary_length(air_density, c), _SIZES)
+    D = np.geomspace(_SMALLEST_DIAMETER, 2.2 * np.pi * capillary_length(air_density, c), sizes)
     v = np.array([terminal_speed(d / 2, air_density, c) for d in D])
     f = np.array([ventilation(d / 2, vi, air_density, diffusivity, c) for d, vi in zip(D, v)])
     return Drops(D, np.pi / 6 * c.liquid_density * D ** 3, v, f)
