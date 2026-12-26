@@ -157,6 +157,9 @@ A second implementation stays only if it runs in production and has a parity
 test: a numba or no-numba fallback, or a JAX twin. The numba kernel is the JAX
 kernel's oracle, so the duplication is deliberate. Test-only twins and
 `_v2`/`_v3` versions go, with their outputs frozen as golden fixtures.
+`YSUBoundaryLayer` is one NumPy/JAX source that mixes with
+`climt_fv.column_diffusion`; it has no numba kernel, and its reference is
+`YSUBoundaryLayerFortran`.
 
 A component with a JAX path keeps it through every change, and a new component
 it depends on gets one too.

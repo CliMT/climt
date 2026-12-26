@@ -16,9 +16,12 @@ def registered_tracer_properties(own, dims=('mid_levels', '*')):
             for name, units in get_tracer_unit_dict().items() if name not in own}
 
 
-def check_no_later_tracers(component):
-    """Raise RuntimeError if a tracer was registered after ``component`` was built."""
-    late = sorted(registered_tracer_properties(component.input_properties))
+def check_no_later_tracers(component, moved=None):
+    """Raise RuntimeError if a tracer was registered after ``component`` was built.
+
+    ``moved`` are the names the component moves; by default all its inputs."""
+    moved = component.input_properties if moved is None else moved
+    late = sorted(registered_tracer_properties(moved))
     if late:
         raise RuntimeError(
             "{} does not move the tracer(s) {}: register tracers with "

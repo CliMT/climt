@@ -19,7 +19,7 @@ from typing import NamedTuple
 import numpy as np
 from sympl import get_constant
 
-from .backend import jit_compile
+from .backend import jit_compile, prange
 from .condensibles import _rk_es_and_dlnes_dT, get_condensible_constants
 
 # The pure-Python body of the Rankine-Kirchhoff curve takes arrays.
@@ -146,6 +146,16 @@ def huang_q_sat_and_slope(T, p, params):
     if denom < 1.0:
         return params.epsilon * es, params.epsilon * des_dT
     return params.epsilon * es / denom, params.epsilon * p * des_dT / denom ** 2
+
+
+@jit_compile(cache=True, parallel=True)
+def huang_q_sat_and_slope_array(T, p, params):
+    """``huang_q_sat_and_slope`` at every point of two 2-D float arrays of one shape."""
+    q_sat, slope = np.empty(T.shape), np.empty(T.shape)
+    for j in prange(T.shape[1]):
+        for i in range(T.shape[0]):
+            q_sat[i, j], slope[i, j] = huang_q_sat_and_slope(T[i, j], p[i, j], params)
+    return q_sat, slope
 
 
 def huang_q_sat(temperature, air_pressure, params):

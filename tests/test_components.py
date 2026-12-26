@@ -805,6 +805,17 @@ class TestSimpleBoundaryLayer(ComponentBaseColumn, ComponentBase3D):
         return climt.SimpleBoundaryLayer()
 
 
+class TestYSUBoundaryLayer(ComponentBaseColumn, ComponentBase3D):
+    def get_component_instance(self):
+        pytest.importorskip("climt_fv.diffusion")
+        return climt.YSUBoundaryLayer()
+
+
+class TestYSUBoundaryLayerFortran(ComponentBaseColumn, ComponentBase3D):
+    def get_component_instance(self):
+        return climt.YSUBoundaryLayerFortran()
+
+
 @pytest.mark.parametrize("mode", ["bulk", "external", None])
 def test_simple_boundary_layer_properties(mode):
     c = climt.SimpleBoundaryLayer(surface_fluxes=mode)

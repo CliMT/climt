@@ -1,4 +1,4 @@
-"""Both boundary layers mix every tracer registered with ``sympl.register_tracer``."""
+"""The boundary layers mix every tracer registered with ``sympl.register_tracer``."""
 from datetime import timedelta
 
 import numpy as np
@@ -9,7 +9,14 @@ from sympl import DataArray, get_constant, register_tracer
 import climt
 
 DT = timedelta(minutes=20)
-BOUNDARY_LAYERS = (climt.StableBoundaryLayer, climt.SimpleBoundaryLayer)
+
+
+def ysu_boundary_layer(**keywords):
+    pytest.importorskip("climt_fv.diffusion")
+    return climt.YSUBoundaryLayer(**keywords)
+
+
+BOUNDARY_LAYERS = (climt.StableBoundaryLayer, climt.SimpleBoundaryLayer, ysu_boundary_layer)
 CLOUD = ("cloud_liquid_water_mixing_ratio", "cloud_ice_mixing_ratio")
 #: One tracer climt knows and two it does not, one of them in other units.
 UNITS = {CLOUD[0]: "kg/kg", "dye_mixing_ratio": "kg/kg", "dust_mixing_ratio": "g/kg"}
@@ -163,14 +170,15 @@ def test_the_dynamics_and_the_boundary_layer_both_act_on_a_tracer():
     assert after == pytest.approx(before, rel=1e-2)   # the bound of test_gfs_cloud_tracer_advection.py
 
 
-def test_a_compiled_column_mixes_tracers():
+@pytest.mark.parametrize("boundary_layer", (climt.StableBoundaryLayer, ysu_boundary_layer))
+def test_a_compiled_column_mixes_tracers(boundary_layer):
     pytest.importorskip("numba")
     _register(["dye_mixing_ratio"])
-    component = climt.StableBoundaryLayer(surface_fluxes=None)
+    component = boundary_layer(surface_fluxes=None)
     state = _state(component, nx=1, ny=1)
     _set_tracer(state, "dye_mixing_ratio", state["specific_humidity"].values.copy())
     _, new = component(state, DT)
-    model = climt.build_column_model(dict(state), timestep=DT, steppers=[climt.StableBoundaryLayer(surface_fluxes=None)])
+    model = climt.build_column_model(dict(state), timestep=DT, steppers=[boundary_layer(surface_fluxes=None)])
     model.run(1)
     np.testing.assert_allclose(np.asarray(model.state["dye_mixing_ratio"]).ravel(),
                                new["dye_mixing_ratio"].values.ravel(), rtol=1e-12)

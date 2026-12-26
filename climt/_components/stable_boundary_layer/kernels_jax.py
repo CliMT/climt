@@ -1,53 +1,20 @@
 """Differentiable JAX kernel for ``StableBoundaryLayer`` (Louis 1979).
 
-Mirrors ``climt._components.stable_boundary_layer.stability`` and
-``_stable_boundary_layer_kernel`` in ``component.py``. Not imported by
-``climt`` on package import so ``import climt`` stays free of JAX.
+The diffusivity and surface-layer quantities come from ``diffusivity.py``;
+the rest mirrors ``_stable_boundary_layer_kernel`` in ``component.py``. Not
+imported by ``climt`` on package import so ``import climt`` stays free of JAX.
 """
 import jax.numpy as jnp
 
 from ..._core.surface_fluxes import bulk_conductance, bulk_fluxes, bulk_stress
 from ..._core.tridiagonal_jax import solve_tridiagonal_jax
-
-
-def stability_function_jax(Ri, c, b, long_tail):
-    """Louis (1979) stability factor F(Ri) on JAX arrays."""
-    unstable = Ri < 0.0
-    neg_ri_safe = jnp.where(unstable, -Ri, 1.0)
-    f_unstable = 1.0 - b * Ri / (1.0 + c * jnp.sqrt(neg_ri_safe))
-
-    b_prime = 0.5 * b
-    if long_tail:
-        one_plus_ri_safe = jnp.where(unstable, 1.0, 1.0 + Ri)
-        f_stable = 1.0 / (1.0 + 2.0 * b_prime * Ri / jnp.sqrt(one_plus_ri_safe))
-    else:
-        denom_safe = jnp.where(unstable, 1.0, 1.0 + b_prime * Ri)
-        f_stable = 1.0 / (denom_safe * denom_safe)
-    return jnp.where(unstable, f_unstable, f_stable)
-
-
-def surface_c_jax(a2, z, z0, b, c_star):
-    """Eq. 20: ``c = C* a^2 b sqrt(z / z0)`` for the surface layer."""
-    return c_star * a2 * b * jnp.sqrt(z / z0)
-
-
-def interface_c_jax(length, z_lower, z_upper, b, c_star):
-    """Eq. 24 (corrected) between two levels."""
-    dz = z_upper - z_lower
-    ratio = jnp.power((z_lower + dz) / z_lower, 1.0 / 3.0) - 1.0
-    return (
-        c_star
-        * length
-        * length
-        * b
-        * jnp.power(ratio, 1.5)
-        / (jnp.sqrt(z_lower) * jnp.power(dz, 1.5))
-    )
-
-
-def mixing_length_jax(z, k, lam):
-    """Eq. 22 (Blackadar 1962): ``l = k z / (1 + k z / lambda)``."""
-    return k * z / (1.0 + k * z / lam)
+from .diffusivity import (
+    bulk_richardson_number,
+    gusty_wind_speed,
+    louis_column,
+    stability_function,
+    surface_c,
+)
 
 
 def diffuse_profile_jax(
@@ -102,21 +69,18 @@ def louis_drag_jax(
     long_tail,
 ):
     """Louis (1979) surface drag coefficients (eqs. 11-14, 20) on JAX arrays."""
-    kappa = Rd / Cp
-    z1 = Rd * (1.0 + eps_v * q0) * T0 / g * jnp.log(ps / p0)
-    theta_v0 = T0 * jnp.power(P0 / p0, kappa) * (1.0 + eps_v * q0)
-    theta_v_s = Ts * jnp.power(P0 / ps, kappa) * (1.0 + eps_v * qs)
-    wind = jnp.sqrt(u0 * u0 + v0 * v0 + gust * gust)
+    z1, _, Ri_B = bulk_richardson_number(
+        T0, q0, u0, v0, p0, ps, Ts, qs, Rd, Cp, g, eps_v, P0, gust, jnp
+    )
     log_z = jnp.log(z1 / z0)
     a2 = k * k / (log_z * log_z)
-    Ri_B = g * z1 * (theta_v0 - theta_v_s) / (theta_v_s * wind * wind)
-    C_m = a2 * stability_function_jax(
-        Ri_B, surface_c_jax(a2, z1, z0, b, c_star_m), b, long_tail
+    C_m = a2 * stability_function(
+        Ri_B, surface_c(a2, z1, z0, b, c_star_m, jnp), b, long_tail, jnp
     )
     C_h = (
         a2
-        * stability_function_jax(
-            Ri_B, surface_c_jax(a2, z1, z0, b, c_star_h), b, long_tail
+        * stability_function(
+            Ri_B, surface_c(a2, z1, z0, b, c_star_h, jnp), b, long_tail, jnp
         )
         / R
     )
@@ -150,40 +114,17 @@ def stable_boundary_layer_jax(
     Rd = params.Rd
     Cp = params.Cp
     g = params.g
-    k = params.k
     eps_v = params.eps_v
-    kappa = Rd / Cp
 
-    z0_mid = Rd * (1.0 + eps_v * q[0]) * T[0] / g * jnp.log(ps / p[0])
-    T_int = 0.5 * (T[:-1] + T[1:])
-    q_int = 0.5 * (q[:-1] + q[1:])
-    dz_step = Rd * (1.0 + eps_v * q_int) * T_int / g * jnp.log(p[:-1] / p[1:])
-    z_mid = jnp.cumsum(
-        jnp.concatenate([z0_mid[None, :], dz_step], axis=0), axis=0
-    )
+    column = louis_column(T, q, u, v, p, p_int, ps, params, long_tail, jnp)
+    rho, K_m, K_h = column.rho, column.K_m, column.K_h
 
     if diffuse_dse:
-        geopotential_T = g * z_mid / Cp
+        geopotential_T = g * column.z / Cp
     else:
         geopotential_T = jnp.zeros_like(T)
 
-    theta_v = T * jnp.power(params.P0 / p, kappa) * (1.0 + eps_v * q)
-
-    rho = p_int[1:-1] / (Rd * (1.0 + eps_v * q_int) * T_int)
-    dz = z_mid[1:] - z_mid[:-1]
-    z_if = 0.5 * (z_mid[:-1] + z_mid[1:])
-    du = u[1:] - u[:-1]
-    dv = v[1:] - v[:-1]
-    shear = jnp.sqrt((du * du + dv * dv) / (dz * dz) + params.s_min * params.s_min)
-    theta_mean = 0.5 * (theta_v[:-1] + theta_v[1:])
-    Ri = g * (theta_v[1:] - theta_v[:-1]) / (theta_mean * shear * shear * dz)
-    length = mixing_length_jax(z_if, k, params.lam)
-    c_m = interface_c_jax(length, z_mid[:-1], z_mid[1:], params.b, params.c_star_m)
-    c_h = interface_c_jax(length, z_mid[:-1], z_mid[1:], params.b, params.c_star_h)
-    K_m = length * length * shear * stability_function_jax(Ri, c_m, params.b, long_tail)
-    K_h = length * length * shear * stability_function_jax(Ri, c_h, params.b, long_tail)
-
-    wind = jnp.sqrt(u[0] * u[0] + v[0] * v[0] + params.gust * params.gust)
+    wind = gusty_wind_speed(u[0], v[0], params.gust, jnp)
     rho_1 = p[0] / (Rd * (1.0 + eps_v * q[0]) * T[0])
     cond_m = bulk_conductance(rho_1, C_m, wind)
     cond_h = bulk_conductance(rho_1, C_h, wind)

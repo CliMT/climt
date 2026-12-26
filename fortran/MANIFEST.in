@@ -4,6 +4,7 @@ include _cffi_build.py
 recursive-include climt_fortran *.py
 recursive-include _lib *
 recursive-include tests/fixtures/socrates sp_lw_ga9 sp_lw_ga9_k sp_sw_ga9 sp_sw_ga9_k mcica_data gfortran_8_1_0.txt giri_h2o_column.npz
+include tests/fixtures/ysu.npz
 
 prune _lib/lib
 prune _lib/share

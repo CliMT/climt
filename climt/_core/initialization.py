@@ -945,6 +945,37 @@ default_values = {
         "units": "W m^-2",
         "domain": "atmosphere_interface",
     },
+    "air_temperature_tendency_from_longwave": {
+        "value": 0.0,
+        "units": "degK day^-1",
+        "domain": "atmosphere",
+    },
+    "air_temperature_tendency_from_shortwave": {
+        "value": 0.0,
+        "units": "degK day^-1",
+        "domain": "atmosphere",
+    },
+    "upward_sensible_heat_flux_in_air_due_to_boundary_layer_mixing": {
+        "value": 0.0,
+        "units": "W m^-2",
+        "domain": "atmosphere_interface",
+    },
+    "upward_water_vapor_flux_in_air_due_to_boundary_layer_mixing": {
+        "value": 0.0,
+        "units": "kg m^-2 s^-1",
+        "domain": "atmosphere_interface",
+    },
+    "downward_eastward_momentum_flux_in_air_due_to_boundary_layer_mixing": {
+        "value": 0.0,
+        "units": "N m^-2",
+        "domain": "atmosphere_interface",
+    },
+    "downward_northward_momentum_flux_in_air_due_to_boundary_layer_mixing": {
+        "value": 0.0,
+        "units": "N m^-2",
+        "domain": "atmosphere_interface",
+    },
+    "boundary_layer_height": {"value": 0.0, "units": "m", "domain": "surface"},
     "surface_specific_humidity": {"value": 0.0, "units": "kg/kg", "domain": "surface"},
     "surface_evaporation_efficiency": {
         "value": 1.0,
