@@ -47,7 +47,8 @@
                     dt,kpbl1d,u10,v10,lssav,ldiag3d,qdiag3d,                   &
                     flag_for_pbl_generic_tend,ntoz,ntqv,dtend,dtidx,           &
                     index_of_temperature,index_of_x_wind,index_of_y_wind,      &
-                    index_of_process_pbl,ten_t,ten_u,ten_v,ten_q,errmsg,errflg)
+                    index_of_process_pbl,ten_t,ten_u,ten_v,ten_q,                        &
+                    ysu_topdown_pblmix,errmsg,errflg)
 
    use machine , only : kind_phys
 !
@@ -69,7 +70,7 @@
    real(kind=kind_phys),parameter    ::  rcl = 1.0
    real(kind=kind_phys),intent(in)   ::  karman
    integer,parameter ::  imvdif = 1
-   integer,parameter ::  ysu_topdown_pblmix = 1
+   integer, intent(in) :: ysu_topdown_pblmix
 !
 !-------------------------------------------------------------------------------------
 !  input variables

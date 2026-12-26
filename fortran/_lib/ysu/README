@@ -1,0 +1,16 @@
+YSU boundary-layer scheme
+=========================
+
+Origin: ccpp-physics (https://github.com/NCAR/ccpp-physics), commit
+ef0211a7, physics/PBL/YSU/ysuvdif.F90 and physics/hooks/machine.F. The scheme
+is that of Hong, Noh and Dudhia (2006, Mon. Wea. Rev.).
+
+Licence: Apache License 2.0, see LICENSE (copied from ccpp-physics).
+
+Change to the source: in ysuvdif.F90 the cloud-top mixing switch
+ysu_topdown_pblmix, a constant equal to 1 upstream, is an argument of
+ysuvdif_run (integer, the last before errmsg), so that it can be turned off.
+Nothing else is changed. machine.F is unchanged.
+
+ysu_binder.f90 is climt's: it gives the routine the C name ysu_columns and
+fixes the arguments that climt_fortran does not expose.

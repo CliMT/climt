@@ -4,10 +4,11 @@ climt-fortran
 
 Compiled Fortran extensions for `climt <https://github.com/CliMT/climt>`_.
 
-This package holds the four compiled modules that climt's Fortran-backed
+This package holds the five compiled modules that climt's Fortran-backed
 components use: ``_emanuel_convection`` (``EmanuelConvection``),
-``_rrtmg_lw`` (``RRTMGLongwave``), ``_rrtmg_sw`` (``RRTMGShortwave``) and
-``_socrates`` (``SocratesLongwave``, ``SocratesShortwave``).
+``_rrtmg_lw`` (``RRTMGLongwave``), ``_rrtmg_sw`` (``RRTMGShortwave``),
+``_socrates`` (``SocratesLongwave``, ``SocratesShortwave``) and ``_ysu`` (the
+YSU boundary-layer scheme).
 It has no user-facing API of its own: climt finds and loads these modules
 itself.
 
@@ -76,7 +77,15 @@ sources under ``_lib/`` keep their original licences and copyright notices,
 which are reproduced in the source files themselves (for example, RRTMG is
 copyright Atmospheric & Environmental Research, Inc., and SOCRATES 25.11 under
 ``_lib/socrates/`` is distributed under the BSD 3-Clause licence, British Crown
-Copyright 1990-2025, Met Office; see ``_lib/socrates/COPYRIGHT.txt``).
+Copyright 1990-2025, Met Office; see ``_lib/socrates/COPYRIGHT.txt``; the
+YSU scheme under ``_lib/ysu/``, from ccpp-physics, under the Apache License
+2.0, see ``_lib/ysu/LICENSE``).
+
+Changes in 2.1.0 (unreleased)
+-----------------------------
+
+* Added ``_ysu``, the YSU boundary-layer scheme of ccpp-physics, with its
+  cloud-top mixing as an argument.
 
 Changes in 2.0.0 (unreleased)
 -----------------------------
