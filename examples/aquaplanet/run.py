@@ -6,11 +6,13 @@ Usage::
         --planet {earth,titan,trappist1e} --mode {column,gcm} \\
         --days 30 --dt 30 --out debug_data/aquaplanet
 
-Each run writes one ``climt.io`` store, ``<out>/<planet>_<mode>[_cork][_jax]/``,
+Each run writes one ``climt.io`` store,
+``<out>/<planet>_<mode>[_cork][_<boundary layer>][_jax]/``,
 through one ``OutputPlan`` (:func:`make_plan`): daily global and zonal means of
 the profiles, daily global means of the surface fields and of the net downward
 radiative flux at the top of the atmosphere, and a checkpoint every
-``--checkpoint-every`` days and at the end. Read it with
+``--checkpoint-every`` days and at the end. ``--maps-every`` adds maps on the
+model's grid, which tell the day side from the night side. Read it with
 ``climt.io.open_run(path)``.
 
 Repeating a command continues the run from its newest checkpoint, so a run that
@@ -57,12 +59,14 @@ from climt.io import (  # noqa: E402
     open_run,
 )
 from examples.aquaplanet.planets import (  # noqa: E402
+    BOUNDARY_LAYERS,
     CORK_RADIATION_NOTE,
     OCEAN_INTERVAL,
     PLANETS,
     RADIATION,
     RADIATION_INTERVAL,
     activate,
+    check_boundary_layer,
     make_physics,
     make_state,
     make_surface,
@@ -138,7 +142,7 @@ def make_column_stepper(physics: list) -> tuple[AdamsBashforth, list]:
     """The column's time stepping: Adams-Bashforth on the tendencies, Steppers on their own.
 
     Returns ``(stepper, steppers)``. The physics list wraps two Steppers
-    (``HuangCondensation``, ``StableBoundaryLayer``) in ``TimeDifferencingWrapper``
+    (``HuangCondensation`` and the boundary layer) in ``TimeDifferencingWrapper``
     because GFS takes only tendency components. In the column they step
     themselves, in list order, after the Adams-Bashforth step, as in climt's
     other column models. Left inside Adams-Bashforth, their tendencies,
@@ -219,18 +223,45 @@ TOA_NET_FLUX = Derived(
     _TOA_FIELDS,
     _toa_net_downward_flux,
 )
+OUTGOING_LONGWAVE = Derived(
+    "toa_outgoing_longwave_flux",
+    "W m^-2",
+    ("lat", "lon"),
+    ("upwelling_longwave_flux_in_air",),
+    lambda xp, upwelling_longwave_flux_in_air: upwelling_longwave_flux_in_air[-1],
+)
 GLOBAL_MEANS = "time_mean_1d_global_mean"
 ZONAL_MEANS = "time_mean_1d_zonal_mean"
+MAPS = "time_mean_maps"
+MAP_FIELDS = (
+    "air_temperature",
+    "specific_humidity",
+    "cloud_area_fraction_in_atmosphere_layer",
+    "air_pressure",
+    "latitude",
+    "longitude",
+    "surface_temperature",
+    "surface_upward_latent_heat_flux",
+    "surface_upward_sensible_heat_flux",
+    "convective_precipitation_rate",
+    "stratiform_precipitation_rate",
+)
 LOOP_STATE = "loop_state.pkl"
 
 
-def make_plan(run_dir, checkpoint_every: int) -> OutputPlan:
+def make_plan(run_dir, checkpoint_every: int, maps_every: int = 0,
+              boundary_layer: str = "louis") -> OutputPlan:
     """The run's output: one plan, the same for both backends and both modes.
 
     The global means also average ``air_pressure``, the pressure of each model
     level for the figure, and the zonal means average ``latitude``, the
     latitude of each row. ``checkpoint_every`` is in days; 0 writes no
     checkpoint, so the run cannot be continued.
+
+    ``maps_every`` (days; 0 for none) adds means on the model's own grid. They
+    are opt-in because a run can only be continued with the outputs it began
+    with. YSU's depth of the boundary layer is among them; ``StableBoundaryLayer``
+    has none.
     """
     daily_mean = Mean(Every(days=1))
     outputs = [
@@ -245,6 +276,11 @@ def make_plan(run_dir, checkpoint_every: int) -> OutputPlan:
             [ZonalMean(), daily_mean],
         ),
     ]
+    if maps_every:
+        depth = () if boundary_layer == "louis" else ("boundary_layer_height",)
+        outputs.append(Output(
+            MAPS, MAP_FIELDS + depth + (OUTGOING_LONGWAVE, TOA_NET_FLUX),
+            [Mean(Every(days=maps_every))]))
     if checkpoint_every:
         outputs.append(Checkpoint(Every(days=checkpoint_every)))
     return OutputPlan(run_dir, outputs, resume="latest")
@@ -414,10 +450,13 @@ def run(
     radiation: str = "socrates",
     checkpoint_every: int = 30,
     backend: str = "numba",
+    boundary_layer: str = "louis",
+    maps_every: int = 0,
 ) -> str:
     """Run one planet in column or GCM mode until day ``days``; return the store's path.
 
-    The store is ``<out>/<planet>_<mode>[_cork][_jax]`` (see :func:`make_plan`).
+    The store is ``<out>/<planet>_<mode>[_cork][_<boundary layer>][_jax]``
+    (see :func:`make_plan`); a run with the default boundary layer has no name for it there.
     Every day's means are committed when the day ends, so a crash or a kill
     keeps the days before it. A blow-up stops the run with
     ``FloatingPointError``: the numba loop checks every step, so the day it
@@ -437,11 +476,14 @@ def run(
     dt = _validate_inputs(planet, mode, days, dt_minutes, radiation, backend)
     if checkpoint_every < 0:
         raise ValueError(f"checkpoint_every must be >= 0, got {checkpoint_every}")
+    if maps_every < 0:
+        raise ValueError(f"maps_every must be >= 0, got {maps_every}")
+    check_boundary_layer(PLANETS[planet], radiation, boundary_layer)
     if nx is None:
         nx = 2 * ny - 1 if backend == "jax" else 80
 
     p = activate(planet, radiation=radiation)
-    physics = make_physics(p, radiation=radiation)
+    physics = make_physics(p, radiation=radiation, boundary_layer=boundary_layer)
     surface = make_surface(p)
     grid = (
         get_grid(nx=nx, ny=ny, nz=nz, p_surf_in_Pa=p.surface_pressure)
@@ -450,6 +492,8 @@ def run(
     )
 
     suffix = "_cork" if radiation == "cork" else ""
+    if boundary_layer != "louis":
+        suffix += f"_{boundary_layer}"
     backend_suffix = "_jax" if backend == "jax" else ""
     label = f"{planet}_{mode}{suffix}{backend_suffix}"
     run_dir = Path(out) / label
@@ -458,6 +502,7 @@ def run(
         mode=mode,
         radiation=radiation,
         backend=backend,
+        boundary_layer=boundary_layer,
         dt_minutes=float(dt_minutes),
         stellar_irradiance=float(p.stellar_irradiance),
         surface_pressure=float(p.surface_pressure),
@@ -473,7 +518,7 @@ def run(
         attrs.update(sw_file=p.sw_file, lw_file=p.lw_file)
     _write_attributes(run_dir, attrs)
 
-    plan = make_plan(run_dir, checkpoint_every)
+    plan = make_plan(run_dir, checkpoint_every, maps_every, boundary_layer)
     drive = _run_jax if backend == "jax" else _run_numba
     drive(plan, run_dir, label, mode, p, grid, physics, surface, dt, dt_minutes,
           days, report_every)
@@ -492,12 +537,15 @@ def main(argv: list[str] | None = None) -> str:
     parser.add_argument("--dt", type=float, default=None, dest="dt_minutes")
     parser.add_argument("--radiation", default="socrates", choices=RADIATION)
     parser.add_argument("--backend", default="numba", choices=BACKENDS)
+    parser.add_argument("--boundary-layer", default="louis", choices=BOUNDARY_LAYERS)
     parser.add_argument("--out", default=DEFAULT_OUT)
     parser.add_argument("--nx", type=int, default=None)
     parser.add_argument("--ny", type=int, default=40)
     parser.add_argument("--nz", type=int, default=25)
     parser.add_argument("--report-every", type=int, default=10)
     parser.add_argument("--checkpoint-every", type=int, default=30)
+    parser.add_argument("--maps-every", type=int, default=0,
+                        help="days in each mean on the model's grid (default 0: no maps)")
     args = parser.parse_args(argv)
     return run(
         planet=args.planet,
@@ -512,6 +560,8 @@ def main(argv: list[str] | None = None) -> str:
         radiation=args.radiation,
         checkpoint_every=args.checkpoint_every,
         backend=args.backend,
+        boundary_layer=args.boundary_layer,
+        maps_every=args.maps_every,
     )
 
 

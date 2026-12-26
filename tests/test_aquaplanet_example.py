@@ -677,3 +677,190 @@ def test_jax_gcm_day_writes_a_finite_store(planet, tmp_path):
         for name, var in ds.data_vars.items():
             if name != "time_bnds":
                 assert np.all(np.isfinite(var.values)), f"{planet} JAX GCM non-finite: {name}"
+
+
+# --------------------------------------------------------- choice of boundary layer
+
+YSU_CHOICES = ("ysu-local", "ysu", "ysu-cloudy")
+
+
+def _needs_climt_fv():
+    pytest.importorskip("climt_fv")
+    climt_fv = sys.modules["climt_fv"]
+    if not hasattr(climt_fv, "column_diffusion"):
+        pytest.skip("climt-fv is older than column_diffusion")
+
+
+def _bare(component):
+    for name in ("component", "_component", "_implicit"):
+        inner = getattr(component, name, None)
+        if inner is not None:
+            return inner
+    return component
+
+
+@pytest.mark.parametrize("choice", YSU_CHOICES)
+def test_boundary_layer_choice_changes_only_the_boundary_layer(choice):
+    _needs_climt_fv()
+    from climt import YSUBoundaryLayer
+    from examples.aquaplanet.planets import activate, make_physics
+
+    planet = activate("trappist1e")
+    reference = make_physics(planet)
+    physics = make_physics(planet, boundary_layer=choice)
+    assert [_unwrap_name(c) for c in physics[:-1]] == [_unwrap_name(c) for c in reference[:-1]]
+    assert type(physics[-1]) is type(reference[-1])
+
+    # The same component as one built with the keywords spelled out: the three differ from
+    # each other in the nonlocal terms and the cloud alone, and never return friction heat,
+    # which StableBoundaryLayer does not either.
+    found = _bare(physics[-1])
+    expected = YSUBoundaryLayer(
+        counter_gradient=choice != "ysu-local", entrainment=choice != "ysu-local",
+        cloud_buoyancy=choice == "ysu-cloudy", friction_heating=False)
+    assert type(found) is YSUBoundaryLayer
+    switches = ("_counter_gradient", "_entrainment", "_cloud_buoyancy", "_friction_heating",
+                "_surface_fluxes", "_params", "_louis")
+    assert {n: getattr(found, n) for n in switches} == {n: getattr(expected, n) for n in switches}
+    assert found.input_properties == expected.input_properties
+
+
+def test_louis_is_the_default_boundary_layer():
+    from climt import StableBoundaryLayer
+    from examples.aquaplanet.planets import activate, make_physics
+
+    planet = activate("trappist1e")
+    default = make_physics(planet)
+    named = make_physics(planet, boundary_layer="louis")
+    assert [_unwrap_name(c) for c in default] == [_unwrap_name(c) for c in named] == [
+        "UpdateFrequencyWrapper/SocratesShortwave",
+        "UpdateFrequencyWrapper/SocratesLongwave",
+        "TimeDifferencingWrapper/HuangCondensation",
+        "EmanuelConvectionPython/EmanuelConvectionPython",
+        "DiagnosticAsTendency/SimCloud",
+        "TimeDifferencingWrapper/StableBoundaryLayer",
+    ]
+    assert type(_bare(default[-1])) is StableBoundaryLayer
+
+
+def test_unknown_boundary_layer_is_refused():
+    from examples.aquaplanet.planets import activate, make_physics
+
+    with pytest.raises(ValueError, match="ysu-local"):
+        make_physics(activate("trappist1e"), boundary_layer="mellor-yamada")
+
+
+@pytest.mark.parametrize("planet,radiation", [
+    ("trappist1e", "cork"), pytest.param("titan", "socrates", marks=needs_titan_files)])
+def test_cloudy_boundary_layer_needs_radiation_that_sees_the_cloud(planet, radiation, tmp_path):
+    # Clear-sky radiation does not cool a cloud's top, so the run would have the
+    # buoyancy of condensation without the cooling that belongs to the same cloud.
+    from examples.aquaplanet.planets import activate, make_physics
+    from examples.aquaplanet.run import run
+
+    p = activate(planet, radiation=radiation)
+    with pytest.raises(ValueError, match="clear-sky"):
+        make_physics(p, radiation=radiation, boundary_layer="ysu-cloudy")
+    with pytest.raises(ValueError, match="clear-sky"):
+        run(planet, "column", days=1, dt_minutes=30, out=str(tmp_path), radiation=radiation,
+            boundary_layer="ysu-cloudy")
+    assert not any(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("choice", ("louis",) + YSU_CHOICES)
+def test_column_day_with_each_boundary_layer(choice, tmp_path):
+    import json
+    from climt.io import open_run
+    from examples.aquaplanet.run import GLOBAL_MEANS, main
+
+    if choice != "louis":
+        _needs_climt_fv()
+    path = Path(main(["--planet", "trappist1e", "--mode", "column", "--days", "1", "--dt", "15",
+                      "--boundary-layer", choice, "--out", str(tmp_path)]))
+    assert path.name == ("trappist1e_column" if choice == "louis" else f"trappist1e_column_{choice}")
+    assert json.loads((path / "attributes.json").read_text())["boundary_layer"] == choice
+    ds = open_run(path)[GLOBAL_MEANS]
+    for name in ("air_temperature", "specific_humidity", "surface_temperature"):
+        assert np.isfinite(ds[name]).all()
+    assert (ds["specific_humidity"] >= 0.0).all()
+
+
+def _record_inputs(boundary_layer, monkeypatch, names):
+    """The values of ``names`` that the boundary layer reads at each of its calls."""
+    seen = []
+    real = boundary_layer.array_call
+
+    def spy(state, timestep):
+        seen.append({name: np.array(state[name]) for name in names})
+        return real(state, timestep)
+
+    monkeypatch.setattr(boundary_layer, "array_call", spy)
+    return seen
+
+
+@pytest.mark.parametrize("mode", ["column", "gcm"])
+def test_cloudy_boundary_layer_reads_the_present_cloud_and_heating(mode, monkeypatch):
+    # UpdateFrequencyWrapper hands out the radiation of the last hour, and the heating
+    # rates are diagnostics that must pass through the state to the boundary layer. In the column they are
+    # this step's; GFS calls every component on the state of the start of the step,
+    # which holds those of the step before.
+    _needs_climt_fv()
+    from examples.aquaplanet.planets import activate, make_physics, make_state, make_surface
+    from examples.aquaplanet.run import make_column_stepper
+
+    cloud = "cloud_area_fraction_in_atmosphere_layer"
+    heating = {"air_temperature_tendency_from_shortwave": 0, "air_temperature_tendency_from_longwave": 1}
+    planet = activate("trappist1e")
+    physics = make_physics(planet, boundary_layer="ysu-cloudy")
+    surface = make_surface(planet)
+    dt = timedelta(minutes=15)
+    if mode == "gcm":
+        gfs = pytest.importorskip("gfs_dynamical_core")
+        grid = get_grid(nx=32, ny=16, nz=25, p_surf_in_Pa=planet.surface_pressure)
+        stepper, steppers = gfs.GFSDynamicalCore(physics, number_of_damped_levels=3), []
+    else:
+        grid = get_grid(nx=1, ny=1, nz=25, p_surf_in_Pa=planet.surface_pressure)
+        stepper, steppers = make_column_stepper(physics)
+    state = make_state(planet, grid, physics, surface, dycore=stepper if mode == "gcm" else None)
+    state["specific_humidity"].values[...] *= 1.9     # from half saturated to cloudy
+    state.update(surface.prime(state, recompute=True))
+    seen = _record_inputs(_bare(physics[-1]), monkeypatch, (cloud, *heating))
+
+    lag = 1 if mode == "gcm" else 0
+    expected = []
+    for _ in range(6):      # 90 minutes: the radiation is called twice
+        diagnostics, new_state = stepper(state, dt)
+        for index in heating.values():
+            assert state["time"] - physics[index]._last_update_time < timedelta(hours=1)
+        expected.append({cloud: diagnostics[cloud].values, **{
+            name: physics[index]._cached_output[1][name].to_units("degK s^-1").values
+            for name, index in heating.items()}})
+        state.update(new_state)
+        state.update(diagnostics)
+        for component in steppers:
+            diagnostics, new_state = component(state, dt)
+            state.update(new_state)
+            state.update(diagnostics)
+        state["time"] += dt
+        state.update(surface(state))
+    assert len(seen) == 6
+    for step in range(lag, 6):
+        for name, value in expected[step - lag].items():
+            np.testing.assert_allclose(seen[step][name].ravel(), value.ravel(), rtol=1e-12, err_msg=name)
+            assert np.abs(value).max() > 0.0, name
+
+
+def test_maps_are_written_on_request(tmp_path):
+    # The day side cannot be told from the night side in global and zonal means.
+    from climt.io import open_run
+    from examples.aquaplanet.run import MAPS, main
+
+    args = ["--planet", "earth", "--mode", "column", "--days", "2", "--dt", "30",
+            "--radiation", "cork", "--out"]
+    assert MAPS not in open_run(main(args + [str(tmp_path / "without")]))
+    maps = open_run(main(args + [str(tmp_path / "with"), "--maps-every", "1"]))[MAPS]
+    assert maps.sizes["time"] == 2
+    for name in ("air_temperature", "specific_humidity", "surface_temperature", "longitude",
+                 "surface_upward_latent_heat_flux", "toa_outgoing_longwave_flux"):
+        assert np.isfinite(maps[name]).all()
+        assert {"lat", "lon"} <= set(maps[name].dims)
