@@ -37,7 +37,9 @@ print(f"vapour {vapour:.0f}, cloud {cloud:.2f}, rain {rain:.2g} kg/m2")
 ```
 
 The planet's constants are read once, in `box_cloud()`. Loading another planet
-later does not change a box that exists.
+later does not change a box that exists. If you change gravity or the air in the
+box's own parameters, call `box_cloud()` again: the fall speed was fitted to the
+old ones.
 
 ## Condensation
 
@@ -59,7 +61,8 @@ continued to 0 K, $c_l$ the heat capacity of the liquid and $c'_v$ that of the
 vapour: at constant pressure if the layer keeps its pressure, as in a
 hydrostatic core, and at constant volume if it keeps its volume. In words: the
 temperature after any amount is known at once, so only one number is sought,
-and seven Newton steps find it to round-off.
+and seven Newton steps find it, to round-off for all air that a model step can
+leave behind.
 
 The saturation pressure is the Rankine–Kirchhoff curve, for water too. Only
 that curve agrees with constant heat capacities, and with any other the entropy
@@ -87,7 +90,8 @@ and the density of the air $\rho$ (both in kg/m³):
 $H$ is the relative humidity, and $F_k$ and $F_d$ are the resistances to heat
 and vapour, computed in every cell. The fits follow the sums within 15 % for
 rain of 0.1 to 100 kg m⁻² h⁻¹, from the ground up to about a third of its
-pressure. The drag law itself [@loftus2021] gives 1 to 6 % less than the speeds
+pressure. Outside that range rain falls too fast: 16 % at 300 kg m⁻² h⁻¹ on Earth.
+The drag law itself [@loftus2021] gives 1 to 6 % less than the speeds
 measured on Earth [@gunn1949].
 
 Cloud becomes rain in two ways. Rain sweeps up the cloud in its way, all of it.
@@ -122,8 +126,9 @@ no_rain = box_cloud(rain=False)
 - **Ice.** Condensate stays liquid at any temperature.
 - **Other planets.** Mars, the hot Jupiter and TRAPPIST-1e raise an error for
   the viscosity of their air. Their profiles need
-  `dynamic_viscosity_of_dry_air`, `thermal_conductivity_of_dry_air` and
-  `diffusion_volume_of_dry_air`.
+  `dynamic_viscosity_of_dry_air`, `thermal_conductivity_of_dry_air`,
+  `diffusion_volume_of_dry_air`, `reference_air_pressure` and
+  `reference_air_temperature`.
 - **Column models.** There is no component for them yet: these are functions of
   arrays, for NumPy and JAX.
 - **Dissolved nitrogen.** Titan's drops are pure methane here. With the 23 % of

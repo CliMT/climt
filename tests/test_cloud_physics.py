@@ -117,6 +117,16 @@ def test_the_entropy_does_not_fall(profile, fixed_pressure):
     size = mass * c.cp_dry
     assert np.min(gain / size) > -1e-12 and np.max(gain / size) > 1e-6
 
+    # Where cloud is left it is at its maximum: any other amount gives less. That fixes the amount, and with it
+    # the curve: saturation on another one would not be the maximum.
+    left = x > -cloud
+    for share in (1e-2, -1e-2, 1e-3, -1e-3):
+        other = x + share * vapour
+        ok = left & (other > -cloud) & (other < vapour)
+        warm, e, new = after(other, c, layer, fixed_pressure)
+        less = entropy(warm, vapour - other, cloud + rain + other, e, new) - before
+        assert ok.sum() > 300 and np.all(less[ok] < gain[ok])
+
 
 @planets
 @both

@@ -131,7 +131,8 @@ class Drops(NamedTuple):
 
 
 def drops_of_all_sizes(air_density, diffusivity, constants, sizes=600) -> Drops:
-    """From 20 micrometres to a little beyond the largest that holds together."""
+    """From 20 micrometres to about twice the largest that holds together, so that the end
+    does not matter: a spectrum has next to no drops there."""
     c = constants
     D = np.geomspace(_SMALLEST_DIAMETER, 2.2 * np.pi * capillary_length(air_density, c), sizes)
     v = np.array([terminal_speed(d / 2, air_density, c) for d in D])

@@ -14,8 +14,12 @@ Unreleased
   ``diffusion_volume_of_dry_air``, ``diffusion_volume_of_water_vapor`` and
   ``diffusion_volume_of_methane``. Earth's and Titan's profiles state the viscosity, thermal
   conductivity and diffusion volume of their air. Loading a profile that does not state them sets
-  them to NaN, also sympl's ``thermal_conductivity_of_dry_air``, so that no planet gets another's
-  without a sign.
+  them to NaN, also sympl's ``thermal_conductivity_of_dry_air`` and a value set before loading, so
+  that no planet gets another's without a sign. A profile of your own needs the three lines if you
+  want rain on it.
+* **Fixed** — Earth's profile states ``reference_air_pressure`` (101320 Pa) and
+  ``reference_air_temperature`` (288.15 K). Loaded after Titan or Mars without a reset, Earth kept
+  theirs, for instance in the default surface pressure and in Emanuel's fall speeds.
 * **Added** — ``examples/simcloud_test/amip_runs.py`` takes ``--heat-convergence FILE`` with
   ``--ocean slab`` and ``codron`` too, as an optional flux correction (``slab-fixed`` still requires
   it). ``scripts/experiments/ocean_ladder_heat_sink.py`` writes the one the ocean ladder uses: a

@@ -31,7 +31,9 @@ _condensible_stack = []  # parallel to _snapshot_stack; tracks species before ea
 _composition_stack = []  # parallel to _snapshot_stack; tracks [composition] before each load
 _orbit_stack = []  # parallel to _snapshot_stack; tracks [orbit] state before each load
 
-_active_profile = {"name": None, "path": None}
+# "unstated": the values that the constants of _REFERENCE_AIR had when the profile was
+# loaded, for those that it does not state.
+_active_profile = {"name": None, "path": None, "unstated": {}}
 _active_condensible = {"species": "water", "svp_formula": 0}
 _active_composition = {}
 _active_orbit = {"defined": True, "synchronous": False}
@@ -41,6 +43,12 @@ _TRANSPORT_PROPERTIES = (
     ("dynamic_viscosity_of_dry_air", "Pa s"),
     ("thermal_conductivity_of_dry_air", "W/m/degK"),
     ("diffusion_volume_of_dry_air", "cm^3/mol"),
+)
+
+# The air at the ground. A profile that does not state them leaves those of the profile before.
+_REFERENCE_AIR = (
+    ("reference_air_pressure", "Pa"),
+    ("reference_air_temperature", "degK"),
 )
 
 _ORBIT_CONSTANTS = (
@@ -214,6 +222,20 @@ def dry_air_transport_properties():
     return tuple(values)
 
 
+def reference_air():
+    """(pressure in Pa, temperature in K) of the air at the ground of the active planet.
+    Raises ConstantNotFoundError if its profile does not state them and nobody has set
+    them since: they would be those of the planet loaded before."""
+    values = []
+    for name, units in _REFERENCE_AIR:
+        value = float(get_constant_checked(name, units))
+        if _active_profile["name"] is not None and _active_profile["unstated"].get(name) == value:
+            raise ConstantNotFoundError(name, profile_name=_active_profile["name"],
+                                        profile_path=_active_profile["path"])
+        values.append(value)
+    return tuple(values)
+
+
 def _snapshot_constants(keys):
     """Capture current values of the given constants from sympl."""
     snap = {}
@@ -266,6 +288,8 @@ def load_atmospheric_properties(name_or_path):
 
     _active_profile["name"] = os.path.splitext(os.path.basename(path))[0]
     _active_profile["path"] = path
+    _active_profile["unstated"] = {name: float(get_constant(name, units))
+                                   for name, units in _REFERENCE_AIR if name not in constants}
     _active_condensible["species"] = species
     _active_condensible["svp_formula"] = svp_formula
     _active_composition.clear()
@@ -299,6 +323,7 @@ def reset_atmospheric_properties():
             set_constant(key, value, units)
     _active_profile["name"] = None
     _active_profile["path"] = None
+    _active_profile["unstated"] = {}
     _active_condensible.update(_condensible_stack.pop())
     _active_composition.clear()
     _active_composition.update(_composition_stack.pop())

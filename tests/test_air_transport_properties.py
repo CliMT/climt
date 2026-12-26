@@ -1,9 +1,11 @@
-"""Viscosity, conductivity and diffusion volumes: one value each, and never another planet's."""
+"""Viscosity, conductivity, diffusion volumes and the reference air: one value each, never another planet's."""
+import numpy as np
 import pytest
 from sympl import get_constant, set_constant
 
 import climt
-from climt._core.atmospheric_properties import dry_air_transport_properties
+from climt._core.atmospheric_properties import dry_air_transport_properties, reference_air
+from climt._core.cloud_physics import rain_constants
 from climt._core.condensibles import condensible_constant
 from climt._core.constants import CLIMT_CONSTANTS
 from climt._core.exceptions import ConstantNotFoundError
@@ -77,3 +79,31 @@ def test_the_earth_profile_and_the_default_agree(load):
     for name, value in default.items():
         assert get_constant(name, CLIMT_CONSTANTS[name][1]) == value
     assert get_constant("thermal_conductivity_of_dry_air", "W/m/degK") == conductivity
+
+
+# ---- the reference air, which the fit of the rain starts from ----------------------
+
+def test_earth_after_titan_has_its_own_reference_air(load):
+    default = reference_air()
+    load("titan")
+    assert reference_air() == (146700., 93.65)
+    load("earth")
+    assert reference_air() == default == (101320., 288.15)
+
+
+def test_a_profile_without_reference_air_is_refused(load, tmp_path):
+    """Also one that states all about its air that the drops need."""
+    load("titan")
+    load("trappist1e")
+    with pytest.raises(ConstantNotFoundError, match="(?s)reference_air_pressure.*trappist1e"):
+        reference_air()
+    set_constant("reference_air_pressure", 1e5, "Pa")
+    set_constant("reference_air_temperature", 230., "degK")
+    assert reference_air() == (1e5, 230.)
+
+
+def test_rain_and_box_use_the_reference_air_of_the_loaded_planet(load):
+    plain = rain_constants().fit
+    load("titan")
+    load("earth")
+    np.testing.assert_allclose(np.hstack(rain_constants().fit), np.hstack(plain), rtol=2e-3)

@@ -16,11 +16,14 @@ import numpy as np
 from sympl import get_constant
 
 from . import raindrops
+from .atmospheric_properties import reference_air
 from .condensibles import _lv, get_condensible_params
 from .jax_support import is_jax_array, require_x64
 from .saturation import SaturationParams, _rk_es_and_dlnes_dT_np, saturation_params
 
-# Newton steps to saturation: enough for round-off from any start (tests).
+# Newton steps to saturation. They reach round-off for air up to three times saturated, or
+# with vapour up to 3 % of the dry air at any humidity; a time step stays far inside both.
+# With vapour at 10 % of the air and ten times saturated they miss 3e-5 of it.
 _NEWTON_STEPS = 7
 
 # Rain at the ground on Earth has 8e6 drops per m^3 and m of diameter at size 0 (Marshall
@@ -215,12 +218,10 @@ def fit_rain(constants, drops, params, surface_pressure, surface_temperature) ->
 
 def rain_constants(params=RainParams()) -> RainConstants:
     """``RainConstants`` of the active planet and condensible. Raises
-    ``ConstantNotFoundError`` if the planet's profile lacks a property of its air."""
+    ``ConstantNotFoundError`` if the planet's profile lacks a property of its air, or its
+    pressure and temperature at the ground."""
     drops = raindrops.drop_constants()
-    fit = fit_rain(condensation_constants(), drops, params,
-                   get_constant("reference_air_pressure", "Pa"),
-                   get_constant("reference_air_temperature", "degK"))
-    return RainConstants(drops, fit, params)
+    return RainConstants(drops, fit_rain(condensation_constants(), drops, params, *reference_air()), params)
 
 
 def _power(content, density, fit, xp):
