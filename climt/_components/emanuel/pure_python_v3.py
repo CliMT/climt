@@ -103,6 +103,10 @@ def emanuel_tracer_properties(own_tendencies, detrain_condensate):
 CLOUD_CONDENSATE = ("cloud_liquid_water_mixing_ratio", "cloud_ice_mixing_ratio")
 
 
+#: The values of ``mass_flux_closure``.
+MASS_FLUX_CLOSURES = ("explicit", "implicit")
+
+
 class EmanuelParams(NamedTuple):
     IPBL: int
     MINORIG: int
@@ -219,7 +223,7 @@ class EmanuelConvectionPython(ImplicitTendencyComponent):
     }
 
     def __init__(self, detrain_condensate=False, condensate_heat_capacity=None,
-                 minimum_convecting_layer=1, **kwargs):
+                 minimum_convecting_layer=1, mass_flux_closure="explicit", **kwargs):
         """
         Args:
             minimum_convecting_layer (int): the lowest layer (counted from 1 at
@@ -230,7 +234,18 @@ class EmanuelConvectionPython(ImplicitTendencyComponent):
                 for water (between liquid water's 4186 and ice's 2108, for
                 condensate that is part ice), and the condensed phase's own heat
                 capacity for any other condensible.
+            mass_flux_closure (str): how the cloud-base mass flux is stepped.
+                ``"explicit"``: Emanuel's update. Its damping grows with the
+                timestep but its forcing does not, so convection weakens as the
+                step grows beyond ``DELT0`` (300 s).
+                ``"implicit"``: the same relaxation, solved with the instability
+                that convection leaves at the end of the step, so that it depends
+                much less on the step. The scheme runs twice per call.
         """
+        if mass_flux_closure not in MASS_FLUX_CLOSURES:
+            raise ValueError("mass_flux_closure must be one of {}, not {!r}".format(
+                ", ".join(repr(name) for name in MASS_FLUX_CLOSURES), mass_flux_closure))
+        self._implicit_closure = mass_flux_closure == "implicit"
         self.IPBL = 0
         self.MINORIG = minimum_convecting_layer
         self.ELCRIT = 0.0011
@@ -415,6 +430,7 @@ class EmanuelConvectionPython(ImplicitTendencyComponent):
                 t_min=self._t_min,
                 t_max=self._t_max,
                 tracers=jnp.stack(tracers, axis=1) if tracers else None,
+                implicit_closure=self._implicit_closure,
             )
         else:
             params = self._per_column_params(ncol)
@@ -445,6 +461,7 @@ class EmanuelConvectionPython(ImplicitTendencyComponent):
                 self._lf,
                 self._t_min,
                 self._t_max,
+                self._implicit_closure,
             )
         if tracers:
             ftra, results = results[-1], results[:-1]
@@ -534,6 +551,38 @@ def _tlift_functional_np(P, T, Q, QS, GZ, ICB, NK, ND, NL, KK, TVP, TPK, CLW, pa
 
 
 @njit
+def _cloud_base_instability(TV, TVP, P, PH, PLCL, CPN_below, NK, ICB, params):
+    """The instability (K) that drives the closure: the lifted parcel's buoyancy
+    at its condensation level plus its mean below cloud base, plus DTMAX.
+    ``CPN_below`` is the heat capacity of the air of level ICB - 1."""
+    TVPPLCL = TVP[ICB - 1] - params.RD * TVP[ICB - 1] * (P[ICB - 1] - PLCL) / (
+        CPN_below * P[ICB - 1]
+    )
+    TVAPLCL = TV[ICB] + (TVP[ICB] - TVP[ICB + 1]) * (PLCL - P[ICB]) / (
+        P[ICB] - P[ICB + 1]
+    )
+    DTPBL = 0.0
+    for i in range(NK, ICB):
+        DTPBL += (TVP[i] - TV[i]) * (PH[i] - PH[i + 1])
+    DTPBL /= PH[NK] - PH[ICB]
+    return TVPPLCL - TVAPLCL + params.DTMAX + DTPBL
+
+
+@njit
+def _implicit_mass_flux(CBMF, DTMA, REMOVAL, DELT, params):
+    """The cloud-base mass flux M at the end of the step that solves
+
+        DELT0 (M - CBMF) / DELT = -DAMP M + 0.1 ALPHA (DTMA - REMOVAL M DELT)
+
+    where ``REMOVAL`` (K s^-1 per kg m^-2 s^-1) is the rate at which a unit of
+    mass flux uses up the instability."""
+    ratio = DELT / params.DELT0
+    forcing = 0.1 * params.ALPHA * ratio
+    return max((CBMF + forcing * DTMA)
+               / (1.0 + params.DAMP * ratio + forcing * REMOVAL * DELT), 0.0)
+
+
+@njit
 def _convect_functional_np(
     T_in,
     Q_in,
@@ -554,7 +603,13 @@ def _convect_functional_np(
     lf=333550.0,
     t_min=233.15,
     t_max=268.15,
+    implicit_closure=False,
+    mass_flux=-1.0,
 ):
+    """One column. The cloud-base mass flux is ``mass_flux`` if that is not
+    negative, and the closure's otherwise. After the outputs come what
+    ``_convect_implicit_np`` needs: the closure's instability DTMA (K), the
+    parcel's level NK and the cloud-base level ICB."""
     T = T_in.copy()
     Q = Q_in.copy()
     QS = QS_in.copy()
@@ -631,13 +686,13 @@ def _convect_functional_np(
             AHMAX = HM[i]
     if _parcel_too_cold(T[NK], cond) or Q[NK] <= 0.0 or IHMIN == (NL - 1):
         CBMF = 0.0
-        return FT, FQ, FU, FV, PRECIP, WD, TPRIME, QPRIME, CBMF, OUTCAPE, IFLAG, FQL, FQI, FTRA
+        return FT, FQ, FU, FV, PRECIP, WD, TPRIME, QPRIME, CBMF, OUTCAPE, IFLAG, FQL, FQI, FTRA, 0.0, 0, 0
     RH = Q[NK] / QS[NK]
     PLCL = _lcl_pressure(P[NK], RH, T[NK], cond)
     if PLCL < 200.0 or PLCL >= 2000.0:
         IFLAG = 2
         CBMF = 0.0
-        return FT, FQ, FU, FV, PRECIP, WD, TPRIME, QPRIME, CBMF, OUTCAPE, IFLAG, FQL, FQI, FTRA
+        return FT, FQ, FU, FV, PRECIP, WD, TPRIME, QPRIME, CBMF, OUTCAPE, IFLAG, FQL, FQI, FTRA, 0.0, 0, 0
     ICB = NL - 1
     for i in range(NK + 1, NL + 1):
         if P[i] < PLCL:
@@ -645,7 +700,7 @@ def _convect_functional_np(
     if ICB >= (NL - 1):
         IFLAG = 3
         CBMF = 0.0
-        return FT, FQ, FU, FV, PRECIP, WD, TPRIME, QPRIME, CBMF, OUTCAPE, IFLAG, FQL, FQI, FTRA
+        return FT, FQ, FU, FV, PRECIP, WD, TPRIME, QPRIME, CBMF, OUTCAPE, IFLAG, FQL, FQI, FTRA, 0.0, 0, 0
     TVP = np.zeros(ND)
     TP = np.zeros(ND)
     CLW = np.zeros(ND)
@@ -655,7 +710,7 @@ def _convect_functional_np(
     for i in range(NK, ICB + 1):
         TVP[i] -= TP[i] * Q[NK]
     if CBMF == 0.0 and TVP[ICB] <= (TV[ICB] - params.DTMAX):
-        return FT, FQ, FU, FV, PRECIP, WD, TPRIME, QPRIME, CBMF, OUTCAPE, IFLAG, FQL, FQI, FTRA
+        return FT, FQ, FU, FV, PRECIP, WD, TPRIME, QPRIME, CBMF, OUTCAPE, IFLAG, FQL, FQI, FTRA, 0.0, 0, 0
     if IFLAG != 4:
         IFLAG = 1
     TVP, TP, CLW = _tlift_functional_np(
@@ -741,23 +796,18 @@ def _convect_functional_np(
         OUTCAPE += params.RD * max(TVP[i] - TV[i], 0.0) * (PH[i] - PH[i + 1]) / P[i]
     for i in range(ICB, INB + 1):
         HP[i] = H[NK] + (LV[i] + (params.CPD - cond.CPV) * T[i]) * EP[i] * CLW[i]
-    TVPPLCL = TVP[ICB - 1] - params.RD * TVP[ICB - 1] * (P[ICB - 1] - PLCL) / (
-        CPN[ICB - 1] * P[ICB - 1]
-    )
-    TVAPLCL = TV[ICB] + (TVP[ICB] - TVP[ICB + 1]) * (PLCL - P[ICB]) / (
-        P[ICB] - P[ICB + 1]
-    )
-    DTPBL = 0.0
-    for i in range(NK, ICB):
-        DTPBL += (TVP[i] - TV[i]) * (PH[i] - PH[i + 1])
-    DTPBL /= PH[NK] - PH[ICB]
-    DTMA = TVPPLCL - TVAPLCL + params.DTMAX + DTPBL
+    DTMA = _cloud_base_instability(TV, TVP, P, PH, PLCL, CPN[ICB - 1], NK, ICB, params)
     CBMFOLD = CBMF
-    DAMPS = params.DAMP * DELT / params.DELT0
-    CBMF = (1.0 - DAMPS) * CBMF + 0.1 * params.ALPHA * DTMA
-    CBMF = max(CBMF, 0.0)
+    if mass_flux >= 0.0:
+        CBMF = mass_flux
+    elif implicit_closure:
+        CBMF = _implicit_mass_flux(CBMF, DTMA, 0.0, DELT, params)
+    else:
+        DAMPS = params.DAMP * DELT / params.DELT0
+        CBMF = (1.0 - DAMPS) * CBMF + 0.1 * params.ALPHA * DTMA
+        CBMF = max(CBMF, 0.0)
     if CBMF == 0.0 and CBMFOLD == 0.0:
-        return FT, FQ, FU, FV, PRECIP, WD, TPRIME, QPRIME, CBMF, OUTCAPE, IFLAG, FQL, FQI, FTRA
+        return FT, FQ, FU, FV, PRECIP, WD, TPRIME, QPRIME, CBMF, OUTCAPE, IFLAG, FQL, FQI, FTRA, DTMA, NK, ICB
     M[ICB] = 0.0
     DBOSUM = 0.0
     for i in range(ICB + 1, INB + 1):
@@ -1157,7 +1207,64 @@ def _convect_functional_np(
         TRAAV /= DENOM2
         for i in range(INB + 1):
             FTRA[i, k] -= TRAAV
-    return FT, FQ, FU, FV, PRECIP, WD, TPRIME, QPRIME, CBMF, OUTCAPE, IFLAG, FQL, FQI, FTRA
+    return FT, FQ, FU, FV, PRECIP, WD, TPRIME, QPRIME, CBMF, OUTCAPE, IFLAG, FQL, FQI, FTRA, DTMA, NK, ICB
+
+
+@njit
+def _instability_at_np(T, Q, QS, P, PH, NK, ICB, ND, params, cond):
+    """``_cloud_base_instability`` of a column, for a given parcel level and cloud base."""
+    EPSI = cond.RV / params.RD
+    GZ = np.zeros(ND + 1)
+    TV = T * (1.0 + Q * EPSI - Q)
+    for i in range(1, ICB + 2):
+        GZ[i] = GZ[i - 1] + 0.5 * params.RD * (TV[i] + TV[i - 1]) * (P[i - 1] - P[i]) / PH[i]
+    PLCL = _lcl_pressure(P[NK], Q[NK] / QS[NK], T[NK], cond)
+    TVP = np.zeros(ND)
+    TP = np.zeros(ND)
+    CLW = np.zeros(ND)
+    for KK in (1, 2):
+        TVP, TP, CLW = _tlift_functional_np(
+            P, T, Q, QS, GZ, ICB, NK, ND, ICB + 1, KK, TVP, TP, CLW, params, cond
+        )
+    TVP -= TP * Q[NK]
+    CPN_below = params.CPD * (1.0 - Q[ICB - 1]) + cond.CPV * Q[ICB - 1]
+    return _cloud_base_instability(TV, TVP, P, PH, PLCL, CPN_below, NK, ICB, params)
+
+
+@njit
+def _convect_implicit_np(
+    T, Q, QS, U, V, P, PH, ND, NL, NTRA, DELT, CBMF, TRA, params, cond,
+    detrain_condensate, lf, t_min, t_max,
+):
+    """One column with the implicit closure: the scheme runs with a first guess
+    of the mass flux, which shows how fast convection uses up the instability,
+    and runs again with the mass flux that takes this into account."""
+    first = _convect_functional_np(
+        T, Q, QS, U, V, P, PH, ND, NL, NTRA, DELT, CBMF, TRA, params, cond,
+        detrain_condensate, lf, t_min, t_max, True, -1.0,
+    )
+    guess, DTMA, NK, ICB = first[8], first[14], first[15], first[16]
+    if guess <= 0.0:
+        return first
+    # The rate is that of the first DELT0 seconds, over which it is nearly constant,
+    # or less: a level must keep half its humidity, or the parcel could run dry.
+    step = min(DELT, params.DELT0)
+    for i in range(ICB + 2):
+        if Q[i] > 0.0 and first[1][i] < 0.0:
+            step = min(step, -0.5 * Q[i] / first[1][i])
+    T_after = T + step * first[0]
+    Q_after = Q + step * first[1]
+    QS_after = QS.copy()
+    for i in range(ICB + 2):
+        QS_after[i] *= _sat_vap_pressure(T_after[i], cond) / _sat_vap_pressure(T[i], cond)
+    before = _instability_at_np(T, Q, QS, P, PH, NK, ICB, ND, params, cond)
+    after = _instability_at_np(T_after, Q_after, QS_after, P, PH, NK, ICB, ND, params, cond)
+    REMOVAL = max((before - after) / (step * guess), 0.0)
+    return _convect_functional_np(
+        T, Q, QS, U, V, P, PH, ND, NL, NTRA, DELT, CBMF, TRA, params, cond,
+        detrain_condensate, lf, t_min, t_max, True,
+        _implicit_mass_flux(CBMF, DTMA, REMOVAL, DELT, params),
+    )
 
 
 @njit
@@ -1174,6 +1281,7 @@ def _params_at(params, i):
 def _convect_columns(
     t, q, qs, u, v, p, ph, ND, NL, NTRA, DELT, cbmf, tra, params, cond,
     detrain_condensate=False, lf=333550.0, t_min=233.15, t_max=268.15,
+    implicit_closure=False,
 ):
     nlev, ncol = t.shape
     ft = np.zeros(t.shape)
@@ -1191,27 +1299,18 @@ def _convect_columns(
     outcape = np.zeros(ncol)
     iflag = np.zeros(ncol, dtype=np.int32)
     for i in prange(ncol):
-        res = _convect_functional_np(
-            t[:, i],
-            q[:, i],
-            qs[:, i],
-            u[:, i],
-            v[:, i],
-            p[:, i],
-            ph[:, i],
-            ND,
-            NL,
-            NTRA,
-            DELT,
-            cbmf[i],
-            tra[:, :, i],
-            _params_at(params, i),
-            cond,
-            detrain_condensate,
-            lf,
-            t_min,
-            t_max,
-        )
+        if implicit_closure:
+            res = _convect_implicit_np(
+                t[:, i], q[:, i], qs[:, i], u[:, i], v[:, i], p[:, i], ph[:, i],
+                ND, NL, NTRA, DELT, cbmf[i], tra[:, :, i], _params_at(params, i), cond,
+                detrain_condensate, lf, t_min, t_max,
+            )
+        else:
+            res = _convect_functional_np(
+                t[:, i], q[:, i], qs[:, i], u[:, i], v[:, i], p[:, i], ph[:, i],
+                ND, NL, NTRA, DELT, cbmf[i], tra[:, :, i], _params_at(params, i), cond,
+                detrain_condensate, lf, t_min, t_max,
+            )
         (
             ft[:, i],
             fq[:, i],
@@ -1227,7 +1326,7 @@ def _convect_columns(
             fql[:, i],
             fqi[:, i],
             ftra[:, :, i],
-        ) = res
+        ) = res[:14]
     return ft, fq, fu, fv, precip, wd, tprime, qprime, cbmf_new, outcape, iflag, fql, fqi, ftra
 
 
@@ -1244,6 +1343,7 @@ else:
 def _numpy_vectorized_convect(
     t, q, qs, u, v, p, ph, ND, NL, NTRA, DELT, cbmf, tra, params, cond,
     detrain_condensate=False, lf=333550.0, t_min=233.15, t_max=268.15,
+    implicit_closure=False,
 ):
     """Emanuel convection on every column; ``params`` holds per-column
     arrays (see :func:`per_column`). Uses the parallel variant at or above
@@ -1257,6 +1357,7 @@ def _numpy_vectorized_convect(
     res = kernel(
         t, q, qs, u, v, p, ph, ND, NL, NTRA, DELT, cbmf, tra,
         params, cond, bool(detrain_condensate), float(lf), float(t_min), float(t_max),
+        bool(implicit_closure),
     )
     if res is None:
         return res

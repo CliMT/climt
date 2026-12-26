@@ -102,12 +102,71 @@ def _tlift_functional_jax(P, T, Q, QS, GZ, ICB, NK, ND, NL, KK, TVP, TPK, CLW, p
     return TVP, TPK, CLW
 
 
-@functools.partial(jax.jit, static_argnums=(7, 8, 9, 13, 14))
+def _lcl_pressure_jax(P, T, Q, QS, cond):
+    """Pressure (hPa) of the lifting condensation level of a parcel."""
+    RH = Q / jnp.maximum(QS, 1.0e-30)
+    # Guard RH away from 0 when Q <= 0 (no convection then) so
+    # reverse-mode AD through RH ** CHI never hits 0 * inf = NaN.
+    RH_safe = jnp.where(Q > 0.0, RH, 1.0)
+    if cond.svp_formula == 0:
+        CHI = T / jnp.maximum(1669.0 - 122.0 * RH_safe - T, 1.0e-30)
+    else:
+        CHI = cond.RV * T / (cond.LV0 - (cond.CL - cond.CPV) * (T - cond.T_lv_ref))
+    return P * (RH_safe ** CHI)
+
+
+def _cloud_base_instability_jax(TV, TVP, P, PH, PLCL, CPN_below, NK, ICB, params):
+    """The instability (K) that drives the closure; see its numba twin,
+    ``pure_python_v3._cloud_base_instability``."""
+    TVPPLCL = TVP[ICB - 1] - params.RD * TVP[ICB - 1] * (P[ICB - 1] - PLCL) / (
+        CPN_below * P[ICB - 1]
+    )
+    TVAPLCL = TV[ICB] + (TVP[ICB] - TVP[ICB + 1]) * (PLCL - P[ICB]) / (
+        P[ICB] - P[ICB + 1]
+    )
+    lvl = jnp.arange(P.shape[0])
+    below_cloud = (lvl >= NK) & (lvl < ICB)
+    DTPBL = jnp.sum(jnp.where(below_cloud, (TVP - TV) * (PH[:-1] - PH[1:]), 0.0))
+    DTPBL = DTPBL / jnp.maximum(PH[NK] - PH[ICB], 1e-30)
+    return TVPPLCL - TVAPLCL + params.DTMAX + DTPBL
+
+
+def _implicit_mass_flux_jax(CBMF, DTMA, REMOVAL, DELT, params):
+    """The mass flux of the implicit closure; see ``pure_python_v3._implicit_mass_flux``."""
+    ratio = DELT / params.DELT0
+    forcing = 0.1 * params.ALPHA * ratio
+    return jnp.maximum(
+        (CBMF + forcing * DTMA)
+        / (1.0 + params.DAMP * ratio + forcing * REMOVAL * DELT), 0.0)
+
+
+def _instability_at_jax(T, Q, QS, P, PH, NK, ICB, ND, NL, params, cond):
+    """``_cloud_base_instability_jax`` of a column, for a given parcel level and cloud base."""
+    EPSI = cond.RV / params.RD
+    TV = T * (1.0 + Q * EPSI - Q)
+    dgz = 0.5 * params.RD * (TV[1:] + TV[:-1]) * (P[:-1] - P[1:]) / PH[1:ND]
+    GZ = jnp.concatenate([jnp.zeros(1), jnp.cumsum(dgz)])
+    PLCL = _lcl_pressure_jax(P[NK], T[NK], Q[NK], QS[NK], cond)
+    TVP = TP = CLW = jnp.zeros(ND)
+    for KK in (1, 2):
+        TVP, TP, CLW = _tlift_functional_jax(
+            P, T, Q, QS, GZ, ICB, NK, ND, NL, KK, TVP, TP, CLW, params, cond
+        )
+    TVP = TVP - TP * Q[NK]
+    CPN_below = params.CPD * (1.0 - Q[ICB - 1]) + cond.CPV * Q[ICB - 1]
+    return _cloud_base_instability_jax(TV, TVP, P, PH, PLCL, CPN_below, NK, ICB, params)
+
+
+@functools.partial(jax.jit, static_argnums=(7, 8, 9, 13, 14, 19))
 def _convect_functional_jax(
     T_in, Q_in, QS_in, U_in, V_in, P_in, PH_in,
     ND, NL, NTRA, DELT, CBMF_in, params, cond,
     detrain_condensate=False, lf=333550.0, t_min=233.15, t_max=268.15, TRA=None,
+    implicit_closure=False, mass_flux=None,
 ):
+    """One column. The cloud-base mass flux is ``mass_flux`` if given, and the
+    closure's otherwise. Returns the outputs, then ``(DTMA, NK, ICB)`` for
+    ``_convect_implicit_jax``."""
     T = jnp.array(T_in)
     Q = jnp.array(Q_in)
     QS = jnp.array(QS_in)
@@ -185,16 +244,7 @@ def _convect_functional_jax(
     exit1 = _parcel_too_cold_jax(T[NK], cond) | (Q[NK] <= 0.0) | (IHMIN == (NL - 1))
     active = active & ~exit1
 
-    RH = Q[NK] / jnp.maximum(QS[NK], 1.0e-30)
-    # Guard RH away from 0 when Q[NK] <= 0 (already exiting via exit1) so
-    # reverse-mode AD through RH ** CHI never hits 0 * inf = NaN.
-    RH_safe = jnp.where(Q[NK] > 0.0, RH, 1.0)
-    if cond.svp_formula == 0:
-        CHI = T[NK] / jnp.maximum(1669.0 - 122.0 * RH_safe - T[NK], 1.0e-30)
-        PLCL = P[NK] * (RH_safe ** CHI)
-    else:
-        chi = cond.RV * T[NK] / (cond.LV0 - (cond.CL - cond.CPV) * (T[NK] - cond.T_lv_ref))
-        PLCL = P[NK] * (RH_safe ** chi)
+    PLCL = _lcl_pressure_jax(P[NK], T[NK], Q[NK], QS[NK], cond)
 
     # Exit condition 2: PLCL out of range
     exit2 = (PLCL < 200.0) | (PLCL >= 2000.0)
@@ -331,21 +381,17 @@ def _convect_functional_jax(
     HP_new = H[NK] + (LV + (params.CPD - cond.CPV) * _T_hp) * _EP_hp * _CLW_hp
     HP = jnp.where(hp_mask, HP_new, HP)
 
-    TVPPLCL = TVP[ICB - 1] - params.RD * TVP[ICB - 1] * (P[ICB - 1] - PLCL) / (
-        CPN[ICB - 1] * P[ICB - 1]
-    )
-    TVAPLCL = TV[ICB] + (TVP[ICB] - TVP[ICB + 1]) * (PLCL - P[ICB]) / (
-        P[ICB] - P[ICB + 1]
-    )
-    # DTPBL: sum over [NK, ICB) with mask
-    dtpbl_mask = (hp_lvl[:ND] >= NK) & (hp_lvl[:ND] < ICB)
-    DTPBL = jnp.sum(jnp.where(dtpbl_mask, (TVP[:ND] - TV[:ND]) * (PH[:ND] - PH[1:ND + 1]), 0.0))
-    DTPBL = DTPBL / jnp.maximum(PH[NK] - PH[ICB], 1e-30)
-    DTMA = TVPPLCL - TVAPLCL + params.DTMAX + DTPBL
+    DTMA = _cloud_base_instability_jax(
+        TV[:ND], TVP, P, PH, PLCL, CPN[ICB - 1], NK, ICB, params)
     CBMFOLD = CBMF
-    DAMPS = params.DAMP * DELT / params.DELT0
-    CBMF = (1.0 - DAMPS) * CBMF + 0.1 * params.ALPHA * DTMA
-    CBMF = jnp.maximum(CBMF, 0.0)
+    if mass_flux is not None:
+        CBMF = mass_flux
+    elif implicit_closure:
+        CBMF = _implicit_mass_flux_jax(CBMF, DTMA, 0.0, DELT, params)
+    else:
+        DAMPS = params.DAMP * DELT / params.DELT0
+        CBMF = (1.0 - DAMPS) * CBMF + 0.1 * params.ALPHA * DTMA
+        CBMF = jnp.maximum(CBMF, 0.0)
 
     # Early return → active flag (OUTCAPE is already computed before exit5)
     active_before_exit5 = active
@@ -972,24 +1018,58 @@ def _convect_functional_jax(
     if detrain_condensate:
         FQL = jnp.where(active, FQL, zero)
         FQI = jnp.where(active, FQI, zero)
-        return (FT, FQ, FU, FV, PRECIP, WD, TPRIME, QPRIME, CBMF, OUTCAPE, IFLAG, FQL, FQI) + tracers
+        return (FT, FQ, FU, FV, PRECIP, WD, TPRIME, QPRIME, CBMF, OUTCAPE, IFLAG, FQL, FQI) + tracers, (DTMA, NK, ICB)
 
-    return (FT, FQ, FU, FV, PRECIP, WD, TPRIME, QPRIME, CBMF, OUTCAPE, IFLAG) + tracers
+    return (FT, FQ, FU, FV, PRECIP, WD, TPRIME, QPRIME, CBMF, OUTCAPE, IFLAG) + tracers, (DTMA, NK, ICB)
+
+
+def _convect_implicit_jax(
+    T, Q, QS, U, V, P, PH, ND, NL, NTRA, DELT, CBMF, params, cond,
+    detrain_condensate, lf, t_min, t_max, TRA,
+):
+    """One column with the implicit closure; see ``pure_python_v3._convect_implicit_np``."""
+    def scheme(mass_flux):
+        return _convect_functional_jax(
+            T, Q, QS, U, V, P, PH, ND, NL, NTRA, DELT, CBMF, params, cond,
+            detrain_condensate, lf, t_min, t_max, TRA, True, mass_flux,
+        )
+
+    first, (DTMA, NK, ICB) = scheme(None)
+    guess = first[8]
+    convects = guess > 0.0
+    used = jnp.arange(ND) < ICB + 2
+    dries = used & (Q > 0.0) & (first[1] < 0.0)
+    to_half = jnp.where(dries, -0.5 * Q / jnp.where(dries, first[1], -1.0), jnp.inf)
+    step = jnp.minimum(jnp.minimum(DELT, params.DELT0), jnp.min(to_half))
+    T_after = T + step * first[0]
+    Q_after = Q + step * first[1]
+    QS_after = jnp.where(
+        used,
+        QS * (_sat_vap_pressure_jax(T_after, cond) / _sat_vap_pressure_jax(T, cond)), QS)
+    before = _instability_at_jax(T, Q, QS, P, PH, NK, ICB, ND, NL, params, cond)
+    after = _instability_at_jax(T_after, Q_after, QS_after, P, PH, NK, ICB, ND, NL, params, cond)
+    REMOVAL = jnp.maximum(
+        jnp.where(convects, before - after, 0.0) / (step * jnp.where(convects, guess, 1.0)), 0.0)
+    solved = _implicit_mass_flux_jax(
+        CBMF, jnp.where(convects, DTMA, 0.0), REMOVAL, DELT, params)
+    return scheme(jnp.where(convects, solved, 0.0))[0]
 
 
 def emanuel_convect_jax(
     t, q, qs, u, v, p, ph, ND, NL, NTRA, DELT, cbmf, params, cond,
     detrain_condensate=False, lf=333550.0, t_min=233.15, t_max=268.15, tracers=None,
+    implicit_closure=False,
 ):
     """Emanuel convection on every column. ``tracers``, ``(nlev, NTRA, ncol)`` or
     None, adds their tendencies, of that shape, to the end of what is returned."""
     detrain_flag = bool(detrain_condensate)
 
     def column_call(T, Q, QS, U, V, P, PH, CBMF, TRA):
-        return _convect_functional_jax(
-            T, Q, QS, U, V, P, PH, ND, NL, NTRA, DELT, CBMF, params, cond,
-            detrain_flag, lf, t_min, t_max, TRA,
-        )
+        inputs = (T, Q, QS, U, V, P, PH, ND, NL, NTRA, DELT, CBMF, params, cond,
+                  detrain_flag, lf, t_min, t_max, TRA)
+        if implicit_closure:
+            return _convect_implicit_jax(*inputs)
+        return _convect_functional_jax(*inputs)[0]
 
     # vmap over columns: input arrays are (nlev, ncol), vmap over axis 1 → per-column calls
     # cbmf is (ncol,), vmap over axis 0; tracers (nlev, NTRA, ncol), over axis 2

@@ -1,4 +1,6 @@
 # tests/test_emanuel_jax_parity.py
+from datetime import timedelta
+
 import pytest
 
 jax = pytest.importorskip("jax")
@@ -8,9 +10,11 @@ jax.config.update("jax_platform_name", "cpu")
 
 import jax.numpy as jnp  # noqa: E402
 import numpy as np  # noqa: E402
+from sympl import register_tracer  # noqa: E402
 
 from climt import EmanuelConvectionPython  # noqa: E402
 from tests.jax_cases import emanuel_case, planet  # noqa: E402
+from tests.test_emanuel_implicit_closure import _raw_columns  # noqa: E402
 
 
 def _assert_parity(tend_jax, diag_jax, tend_np, diag_np, label):
@@ -136,3 +140,44 @@ def test_minimum_convecting_layer_jax_matches_numba():
         results[minimum] = np.array(tend_np["specific_humidity"])
     assert np.any(results[1] != 0.0)
     assert not np.allclose(results[1], results[3])
+
+
+@pytest.mark.parametrize("minutes", [5, 60])
+@pytest.mark.parametrize("detrain", [False, True])
+def test_jax_vs_numpy_parity_with_the_implicit_closure(empty_tracer_registry, detrain, minutes):
+    """Convecting columns beside one that does not convect, three steps with the mass flux carried."""
+    register_tracer("dye_mixing_ratio", "kg/kg")
+    conv = EmanuelConvectionPython(mass_flux_closure="implicit", detrain_condensate=detrain)
+    state = _raw_columns()
+    _, stable, _ = emanuel_case(nlev=30, ncol=1, profile="stable", as_jax=False)
+    for name in state:
+        extra = stable.get(name, np.array([0.0]))
+        state[name] = np.concatenate([state[name], extra], axis=-1)
+    state["dye_mixing_ratio"] = 1e-3 * state["specific_humidity"]
+    for step in range(3):
+        tend_np, diag_np = conv.array_call(dict(state), timedelta(minutes=minutes))
+        tend_jax, diag_jax = conv.array_call(
+            {k: jnp.asarray(v) for k, v in state.items()}, timedelta(minutes=minutes))
+        _assert_parity(tend_jax, diag_jax, tend_np, diag_np, f"implicit, step {step}")
+        state["cloud_base_mass_flux"] = diag_np["cloud_base_mass_flux"]
+    assert np.all((state["cloud_base_mass_flux"] > 0.0) == [True, True, True, False])
+
+
+def test_jax_implicit_closure_differentiates_through_its_parameters():
+    conv = EmanuelConvectionPython(mass_flux_closure="implicit")
+    state = {k: jnp.asarray(v) for k, v in _raw_columns().items()}
+
+    def flux(params):
+        return conv.with_jax_parameters(params).array_call(
+            state, timedelta(minutes=10))[1]["cloud_base_mass_flux"]
+
+    base = conv.jax_parameters()
+    np.testing.assert_allclose(
+        jax.jit(flux)(base), conv.array_call(state, timedelta(minutes=10))[1]["cloud_base_mass_flux"],
+        rtol=1e-12)
+    grads = jax.jacobian(flux)(base)
+    for name in ("ALPHA", "DAMP"):
+        h = 1e-6
+        up, down = ({**base, name: base[name] + sign * h} for sign in (1.0, -1.0))
+        slope = (flux(up) - flux(down)) / (2.0 * h)
+        np.testing.assert_allclose(grads[name], slope, rtol=1e-5, err_msg=name)
