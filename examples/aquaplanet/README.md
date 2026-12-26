@@ -60,7 +60,8 @@ its lowest levels and reached q = −2 g/kg on day 32). So in the column,
 | `ysu-cloudy` | `YSUBoundaryLayer(cloud_buoyancy=True, friction_heating=False)` | the buoyancy of cloud and of radiative heating inside the layer |
 
 All four have the same drag and, wherever the surface does not heat the air, the same
-mixing, so the night side of TRAPPIST-1e mixes as with `louis`. None returns the
+mixing. That is not the whole night side of TRAPPIST-1e: a slab that starts at 280 K stays
+warmer than the air over most of it for months, and YSU acts there too. None returns the
 kinetic energy that friction removes as heat, because `StableBoundaryLayer` cannot. The
 three YSU choices need climt-fv 0.3.0 or later.
 
