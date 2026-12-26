@@ -108,7 +108,9 @@ class YSUBoundaryLayerFortran(Stepper):
     |v| being the wind with ``gustiness`` and |u_1| the one without (1.5 times at
     0.5 m/s with the default 1 m/s), because the Fortran has one wind speed for
     this term and the drag. With ``surface_fluxes=None`` the surface exchanges
-    nothing, but its friction still drives the mixing of the air. The heat
+    nothing, but its friction still drives the mixing of the air. The friction
+    velocity is at least 0.01 m/s, so weak mixing remains in that mode and where
+    the drag vanishes. The heat
     and vapour fluxes are explicit, so a step long enough for them to exchange
     more than the lowest layer holds overshoots.
 

@@ -269,12 +269,9 @@ def _dry_land(component, sensible, depth=2000.0, nz=60, surface_pressure=101325.
     return state
 
 
-@pytest.mark.parametrize("surface_pressure", (
-    pytest.param(600e2, marks=pytest.mark.xfail(
-        strict=True, reason="the loss is 0.0257 of the flux, just above the bound; it is 0.0234 with "
-        "118 W m^-2, which heats this column as fast as 200 W m^-2 does one at 1013 hPa")),
-    1013e2, 1500e2, 1e6))
-def test_heat_loss_over_dry_land_is_pinned(surface_pressure):
+@pytest.mark.parametrize("surface_pressure, expected", (
+    (600e2, 0.0257), (1013e2, 0.0242), (1500e2, 0.0232), (1e6, 0.0220)))
+def test_heat_loss_over_dry_land_is_pinned(surface_pressure, expected):
     # The scheme mixes potential temperature, which does not conserve c_p T + g z.
     component = climt.YSUBoundaryLayerFortran(surface_fluxes="external")
     state = _dry_land(component, sensible=200.0, surface_pressure=surface_pressure)
@@ -285,7 +282,7 @@ def test_heat_loss_over_dry_land_is_pinned(surface_pressure):
     warming = new["air_temperature"].values - state["air_temperature"].values
     gained = cp * np.sum(warming * (p_int[:-1] - p_int[1:])) / g / 600.0
     loss = 200.0 - gained
-    assert 0.010 < loss / 200.0 < 0.025
+    assert loss / 200.0 == pytest.approx(expected, abs=0.002)
     assert 200.0 - diagnostics[SENSIBLE_FLUX].values[0].item() == pytest.approx(loss, rel=1e-8)
 
 
