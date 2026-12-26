@@ -582,5 +582,6 @@ Open questions: whether to limit cloudy YSU in deep cloud (https://github.com/Cl
    - the list of components in `docs/user-guide/compiled_models_jax.qmd`.
 7. Post the hand-over note to `climt-paper-tasks`.
 
-Before anyone uses `cloud_top_mixing=True` of `YSUBoundaryLayerFortran`: trace why the heating of the lowest layer near a sharp
-inversion jumps between surface pressures of 1000 and 1013.2 hPa (from −4.3 to +2.8 K/day in one column). It is inside the scheme.
+The heating of the lowest layer that jumped between surface pressures of 1000 and 1013.2 hPa is traced: round-off in an exactly
+uniform layer, in the port as well, gone after an hour. It has nothing to do with pressure or `cloud_top_mixing`
+(https://github.com/CliMT/climt/issues/272).
