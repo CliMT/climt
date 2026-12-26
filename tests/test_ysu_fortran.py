@@ -3,6 +3,7 @@ component, its budgets, and what it refuses.
 
 ``fortran/tests/test_ysu.py`` tests the compiled scheme by itself.
 """
+import gc
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -569,8 +570,17 @@ def test_a_column_under_coupled_surface(ysu):
         state.update(surface(state))
 
 
+@pytest.fixture
+def no_other_gfs_core():
+    """All cores share one Fortran memory, and deleting one frees it. A core left to the
+    garbage collector would be deleted while the next one runs, which then crashes."""
+    gc.collect()
+    yield
+    gc.collect()
+
+
 @BOTH
-def test_ten_steps_in_the_gfs_core(ysu):
+def test_ten_steps_in_the_gfs_core(ysu, no_other_gfs_core):
     gfs = pytest.importorskip("gfs_dynamical_core")
     dycore = gfs.GFSDynamicalCore([sympl.TimeDifferencingWrapper(ysu())])
     state = climt.get_default_state([dycore], grid_state=climt.get_grid(nx=32, ny=16, nz=20))

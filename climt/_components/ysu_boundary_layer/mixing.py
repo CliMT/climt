@@ -9,8 +9,9 @@ from typing import NamedTuple
 class Mixed(NamedTuple):
     """The column after the step, and the fluxes that brought it there.
 
-    Each layer's change is the difference of the two fluxes through its faces,
-    but for the temperature's with friction heat, which no flux carries.
+    Each layer's change is the difference of the two fluxes through its faces.
+    The temperature's also has the layer's friction heat, which arises there and
+    which the sensible flux then mixes on.
     """
 
     T: object             # (nlev, ncol), K
@@ -37,7 +38,10 @@ def _friction_heat(old, new, momentum, xp):
     the mean of the old and new wind. Summed over the column that leaves
     ``momentum`` times the step of this mean wind at each interface: the heat,
     half of it to either side. The ground is at rest, and what is lost there is
-    given to the lowest layer.
+    given to the lowest layer. Where the flux runs up the gradient of the mean
+    wind, the wind gains energy there and the heat is negative: a nonlocal
+    flux can do it, and a shear that turns within the step. It is not clipped,
+    or the energy would not close.
     """
     wind = 0.5 * (old + new)
     none = xp.zeros_like(wind[:1])
@@ -78,19 +82,22 @@ def mix_column(T, q, u, v, tracers, p, p_int, column, closure, heat_end, vapour_
         return diffusion(c, mass, density_over_distance * K, xp.concatenate([none + flux, between, none]),
                          dt, first=(exchange, target))
 
-    # Dry static energy over c_p, not temperature: the heights are held, so this
-    # is what conserves c_p T + g z.
-    height = g * column.z / cp
-    heat, heat_flux = mix(T + height, closure.K_heat, closure.heat, (heat_end[0] / cp, *heat_end[1:]))
-    new_T = heat - height
-    new_q, vapour = mix(q, closure.K_scalar, closure.vapour, vapour_end)
     drag = (0.0, momentum_exchange, 0.0)
     new_u, momentum_u = mix(u, closure.K_momentum, closure.momentum_u, drag)
     new_v, momentum_v = mix(v, closure.K_momentum, closure.momentum_v, drag)
+
+    # Dry static energy over c_p, not temperature: the heights are held, so this
+    # is what conserves c_p T + g z.
+    height = g * column.z / cp
+    heat = T + height
     if friction_heating:
+        # Before the solve, which mixes it: added after, the heat of the drag would pile up
+        # in the lowest layer for the length of the step.
         friction = _friction_heat(u, new_u, momentum_u, xp) + _friction_heat(v, new_v, momentum_v, xp)
-        new_T = new_T + dt * friction / (mass * cp)
+        heat = heat + dt * friction / (mass * cp)
+    heat, heat_flux = mix(heat, closure.K_heat, closure.heat, (heat_end[0] / cp, *heat_end[1:]))
+    new_q, vapour = mix(q, closure.K_scalar, closure.vapour, vapour_end)
     return Mixed(
-        T=new_T, q=new_q, u=new_u, v=new_v,
+        T=heat - height, q=new_q, u=new_u, v=new_v,
         tracers=tuple(mix(c, closure.K_scalar)[0] for c in tracers),
         sensible=cp * heat_flux, vapour=vapour, momentum_u=momentum_u, momentum_v=momentum_v)

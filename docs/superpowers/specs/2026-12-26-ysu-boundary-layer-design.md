@@ -137,8 +137,9 @@ Each step:
 4. **Friction heat.** The kinetic energy that the momentum fluxes remove is returned as heat: at
    each interface between layers, −M (ū above − ū below), half to each layer; at the ground, all of
    the drag's −M ū to the lowest layer. M is the upward momentum flux and ū the mean of the old and
-   new wind, which makes the sum exact. `StableBoundaryLayer` returns no friction heat, so a switch
-   turns it off for a comparison with Louis.
+   new wind, which makes the sum exact. The winds are solved first and this heat enters the solve of
+   s, so that it does not pile up in the lowest layer over a long step. `StableBoundaryLayer`
+   returns no friction heat, so a switch turns it off for a comparison with Louis.
 
 **Outside the convective layer, and wherever the surface is stable,** K is that of
 `StableBoundaryLayer` (Louis, long tail). On the night side the scheme is then

@@ -59,18 +59,21 @@ class YSUBoundaryLayer(Stepper):
     c_p T + g z + L q + u^2/2 changes by the surface's sensible and latent heat,
     to round-off and at any timestep, and its vapour and momentum by the
     surface's fluxes. For the energy this needs ``friction_heating=True``: the
-    kinetic energy that the momentum fluxes remove then warms the layers on
-    either side of them, and the drag's warms the lowest layer. Without it the
-    column loses that energy: 0.2 to 0.4 W m^-2 at 5 m/s and 7 to 9 at 20 m/s in
-    the columns of the tests. (The vapour's own mass and heat capacity are not in
-    this energy.)
+    kinetic energy that the momentum fluxes remove then heats the layers on
+    either side of them, and the drag's heats the lowest layer. This heat is mixed
+    in the same step, so it does not pile up at the ground when the step is long.
+    It can be slightly negative between two layers (to -0.2 W m^-2 in a 900 s
+    step), where a nonlocal flux, or a shear that turns within the step, carries
+    momentum up the gradient of the wind. Without friction heat the column loses
+    0.2 to 0.4 W m^-2 at 5 m/s and 7 to 9 at 20 m/s in the columns of the tests.
+    (The vapour's own mass and heat capacity are not in this energy.)
 
     **Fluxes between layers.** The four fluxes reported on interface levels are
     those that changed the state: each layer's change is the difference of two
     of them. At the ground they are the surface's fluxes and stress.
-    The sensible heat flux is that of dry static energy. It does not include the
-    friction heat, which appears within the layers: to rebuild the temperature
-    from the fluxes, add it, or switch it off.
+    The sensible heat flux is that of dry static energy. It carries friction heat
+    from the layer where it arose, but not the source itself: to rebuild the
+    temperature from the fluxes, add that heat to each layer, or switch it off.
 
     **Surface.** With ``surface_fluxes='bulk'`` the fluxes and the drag are
     implicit in the lowest layer; the depth and the nonlocal terms use the flux
@@ -89,6 +92,13 @@ class YSUBoundaryLayer(Stepper):
     flux prescribed at the ground (dew, in ``'external'`` mode) has no such
     limit: a long step can take more than the lowest layer holds and leave it
     negative.
+
+    **Long steps.** The entrainment fluxes of heat and momentum are explicit and,
+    as in the Fortran, have no limit like that of vapour. Where the air entrained
+    in a step is deeper than the layer above h, that layer overshoots the value
+    it is mixed towards. On climt's 50 levels this does not happen up to 600 s;
+    in rare columns the wind overshoots by 0.2 m/s at 900 s and by 2 m/s at
+    1800 s, for one step.
 
     **Tracers.** Every tracer registered with ``sympl.register_tracer`` before
     the component is built is mixed with the diffusivity of vapour. It has no
@@ -185,6 +195,8 @@ class YSUBoundaryLayer(Stepper):
             return xp.asarray(fields[name], dtype=float)
 
         T, q = field('air_temperature'), field('specific_humidity')
+        if T.shape[0] < 2:
+            raise ValueError("YSUBoundaryLayer needs at least two layers to mix, got %d" % T.shape[0])
         u, v = field('eastward_wind'), field('northward_wind')
         p, p_int = field('air_pressure'), field('air_pressure_on_interface_levels')
         constants = self._constants

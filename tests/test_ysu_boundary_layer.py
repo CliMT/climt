@@ -17,6 +17,7 @@ from sympl import AdamsBashforth, TendencyComponent, get_constant, register_trac
 import climt
 from climt._components.ysu_boundary_layer import closure as closure_module
 from climt._components.ysu_boundary_layer import component as component_module
+from climt._components.ysu_boundary_layer import mixing
 from climt._components.ysu_boundary_layer.interface import (
     EASTWARD_FLUX,
     NORTHWARD_FLUX,
@@ -161,30 +162,101 @@ def test_without_friction_heat_the_loss_is_the_friction_work():
         energy, _, _ = _budget_errors(state, diagnostics, new, 900.0, "bulk")
         work = _kinetic_gain(state, new) / 900.0
         np.testing.assert_allclose(energy, work, rtol=0, atol=1e-7)
+        # The warmer air takes less heat from the ground, or gives it more.
         warming = results[True][1]["air_temperature"] - new["air_temperature"]
+        answer = results[True][0][SENSIBLE] - diagnostics[SENSIBLE]
+        assert np.all(answer < 0.0)
         np.testing.assert_allclose(Constants.read().cp * np.sum(_mass(state) * warming, axis=0) / 900.0,
-                                   -work, rtol=0, atol=1e-7)
+                                   -work + answer, rtol=0, atol=1e-7)
         for name in ("specific_humidity", "eastward_wind"):
             np.testing.assert_array_equal(results[True][1][name], new[name])
         losses.append(energy)
     assert np.all(losses[0] < 0.0) and np.all(losses[1] < losses[0])
 
 
+def _friction_heat(state, diagnostics, new):
+    """W m^-2 of the two winds, ``(nlev, ncol)``, by the function of the component."""
+    return sum(mixing._friction_heat(state[name], new[name], -diagnostics[flux], np)
+               for name, flux in (("eastward_wind", EASTWARD_FLUX), ("northward_wind", NORTHWARD_FLUX)))
+
+
 def test_friction_heat_is_where_the_kinetic_energy_is_lost():
     # Two layers that exchange momentum share the heat of it; the drag's goes to the lowest.
     state = _columns(wind=10.0)
-    (with_heat, warm), (_, cold) = (climt.YSUBoundaryLayer(friction_heating=heat).array_call(state, STEP)
-                                    for heat in (True, False))
-    heat = Constants.read().cp * _mass(state) * (warm["air_temperature"] - cold["air_temperature"]) / 900.0
+    diagnostics, new = climt.YSUBoundaryLayer().array_call(state, STEP)
+    heat = _friction_heat(state, diagnostics, new)
     expected = np.zeros_like(heat)
     for name, flux_name in (("eastward_wind", EASTWARD_FLUX), ("northward_wind", NORTHWARD_FLUX)):
-        mean, down = 0.5 * (state[name] + warm[name]), with_heat[flux_name]
+        mean, down = 0.5 * (state[name] + new[name]), diagnostics[flux_name]
         expected[0] += down[0] * mean[0]
         for i in range(len(mean) - 1):
             work = down[i + 1] * (mean[i + 1] - mean[i])
             expected[i] += 0.5 * work
             expected[i + 1] += 0.5 * work
-    np.testing.assert_allclose(heat, expected, rtol=0, atol=1e-7)
+    np.testing.assert_allclose(heat, expected, rtol=0, atol=1e-13 * np.abs(expected).max())
+    np.testing.assert_allclose(heat.sum(axis=0), -_kinetic_gain(state, new) / 900.0, rtol=1e-10)
+    assert np.all(heat.sum(axis=0) > 0.1)
+
+
+@pytest.mark.parametrize("counter_gradient, bound", ((False, 0.2), (True, 0.3)))
+def test_friction_heat_is_hardly_ever_negative(counter_gradient, bound):
+    """W m^-2 at an interface, in columns whose wind turns with height and
+    jumps by up to 5 m/s at the top of the layer. Over four seeds
+    the least is -0.04 to -0.09 without the counter-gradient flux and -0.07 to -0.16 with it,
+    and the most 36 to 47."""
+    rng = np.random.default_rng(1)
+    state = _random_columns(rng, 4000)
+    height = np.log(state["surface_air_pressure"] / state["air_pressure"]) * 8000.0
+    above = state["specific_humidity"] < state["specific_humidity"][0]
+    height = height / np.where(above, 0.0, height).max(axis=0)       # as a part of the layer's
+    turning = rng.uniform(-1.0, 1.0, 4000) * np.minimum(height, 2.0)
+    speed = state["eastward_wind"] * np.minimum(1.0, 0.6 + 0.4 * height) + above * rng.uniform(-5.0, 5.0, 4000)
+    state["eastward_wind"], state["northward_wind"] = speed * np.cos(turning), speed * np.sin(turning)
+    diagnostics, new = climt.YSUBoundaryLayer(
+        surface_fluxes="external", counter_gradient=counter_gradient).array_call(state, STEP)
+    heat = sum(diagnostics[flux][1:-1] * np.diff(0.5 * (state[name] + new[name]), axis=0)
+               for name, flux in (("eastward_wind", EASTWARD_FLUX), ("northward_wind", NORTHWARD_FLUX)))
+    assert heat.max() > 10.0
+    assert heat.min() > -bound
+    assert np.all(_friction_heat(state, diagnostics, new).sum(axis=0) > 0.0)
+
+
+@pytest.mark.parametrize("mode", ("bulk", "external", None))
+def test_friction_heat_enters_the_mixing(mode):
+    """Each layer warms by its own friction heat and by the flux of heat, which carries
+    the drag's heat out of the lowest layer within the step."""
+    state = _columns(wind=20.0)
+    cp, mass = Constants.read().cp, _mass(state)
+    diagnostics, new = climt.YSUBoundaryLayer(surface_fluxes=mode).array_call(state, STEP)
+    flux = diagnostics[SENSIBLE_FLUX]
+    gain = cp * mass * (new["air_temperature"] - state["air_temperature"]) / 900.0
+    np.testing.assert_allclose(gain, flux[:-1] - flux[1:] + _friction_heat(state, diagnostics, new),
+                               rtol=0, atol=1e-6)
+    if mode == "external":
+        _, cold = climt.YSUBoundaryLayer(surface_fluxes=mode, friction_heating=False).array_call(state, STEP)
+        kept = cp * mass[0] * (new["air_temperature"] - cold["air_temperature"])[0] / 900.0
+        assert np.all(kept[:2] < 0.2 * _friction_heat(state, diagnostics, new)[0, :2])
+
+
+def test_friction_heat_does_not_pile_up_with_the_step():
+    """A day at 30 m/s over a warm surface, with a lowest layer of 12 kg m^-2. In a longer
+    step the drag leaves more heat there: it must be mixed upwards in the same step."""
+    def lowest_temperature(step, **options):
+        component = climt.YSUBoundaryLayer(**options)
+        state = {name: values[..., :1] for name, values in _columns(wind=30.0, nlev=60).items()}
+        assert _mass(state)[0] < 12.0
+        keep = np.exp(-step / 21600.0)
+        for _ in range(86400 // step):
+            state["eastward_wind"] = 30.0 + (state["eastward_wind"] - 30.0) * keep
+            state["northward_wind"] = state["northward_wind"] * keep
+            state.update(component.array_call(state, timedelta(seconds=step))[1])
+        return state["air_temperature"][0, 0]
+
+    def drift(**options):
+        return abs(lowest_temperature(3600, **options) - lowest_temperature(300, **options))
+
+    assert drift(friction_heating=False) < 0.05
+    assert drift() < 0.05       # 2.5 K when the heat is added after the solve
 
 
 @pytest.mark.parametrize("planet_name", PLANETS)
@@ -395,6 +467,11 @@ def test_dew_on_a_heated_surface():
     assert np.all(new["specific_humidity"] >= 0.0)
 
 
+def test_a_column_of_one_layer_is_refused():
+    with pytest.raises(ValueError, match="at least two layers"):
+        climt.YSUBoundaryLayer().array_call(_columns(nlev=1), STEP)
+
+
 @pytest.mark.parametrize("nlev, depth", ((40, 1000.0), (12, 100.0), (2, 1000.0)))
 def test_layer_top_inside_the_lowest_layer_and_zero_top_pressure(nlev, depth):
     # With 12 layers up to p = 0 the lowest is about 190 m thick.
@@ -472,10 +549,9 @@ def test_evaporation_deepens_the_layer():
     assert np.all(heights[1] > heights[0] + 1.0)
 
 
-def test_entrainment_leaves_no_negative_humidity(monkeypatch):
-    # Random moist layers under drier air and an hour's step: in a few of them entrainment
-    # would take more than there is, were it not for the limit of the closure.
-    rng, count, c = np.random.default_rng(0), 5000, Constants.read()
+def _random_columns(rng, count):
+    """Heated moist layers 300 m to 2.5 km deep under drier air, on 50 levels."""
+    c = Constants.read()
 
     def spread(low, high):
         return rng.uniform(low, high, count)
@@ -486,7 +562,7 @@ def test_entrainment_leaves_no_negative_humidity(monkeypatch):
     height = (1.0 - exner) * c.cp * theta / c.g
     above = height > depth
     humidity = spread(5e-4, 2e-2)
-    state = {
+    return {
         "air_temperature": exner * (theta + above * (spread(0.2, 8) + spread(1e-3, 6e-3) * (height - depth))),
         "specific_humidity": humidity * np.where(above, spread(0.0, 0.3), 1.0),
         "air_pressure": p, "air_pressure_on_interface_levels": p_int, "surface_air_pressure": p_int[0],
@@ -494,6 +570,12 @@ def test_entrainment_leaves_no_negative_humidity(monkeypatch):
         "eastward_wind": wind * np.ones_like(p), "northward_wind": np.zeros_like(p),
         "surface_roughness_length": np.full(count, 1e-3),
         SENSIBLE: 10.0 ** spread(0, 2.8), LATENT: 10.0 ** spread(0, 2.6)}
+
+
+def test_entrainment_leaves_no_negative_humidity(monkeypatch):
+    # In a few of these columns entrainment would take more than there is in an hour's step,
+    # were it not for the limit of the closure.
+    state = _random_columns(np.random.default_rng(0), 5000)
 
     def driest():
         component = climt.YSUBoundaryLayer(surface_fluxes="external")
@@ -505,6 +587,25 @@ def test_entrainment_leaves_no_negative_humidity(monkeypatch):
 
 
 # ------------------------------------------------------------ construction
+
+@pytest.mark.parametrize("mode", ("bulk", "external", None))
+@pytest.mark.parametrize("diagnostics", (None, []))
+def test_inputs_are_kept_and_outputs_own_their_memory(mode, diagnostics):
+    register_tracer("dye_mixing_ratio", "kg/kg")
+    state = _columns()
+    state["dye_mixing_ratio"] = state["specific_humidity"].copy()
+    state[C_M], state[C_H] = np.full(4, 1e-3), np.full(4, 1e-3)
+    before = {name: values.copy() for name, values in state.items()}
+    outputs = {}
+    for part in climt.YSUBoundaryLayer(surface_fluxes=mode, diagnostics=diagnostics).array_call(state, STEP):
+        outputs.update(part)
+    for name in state:
+        np.testing.assert_array_equal(state[name], before[name], err_msg=name)
+    for name, values in outputs.items():
+        for others in (state, outputs):
+            for other, array in others.items():
+                assert array is values and others is outputs or not np.shares_memory(values, array), (name, other)
+
 
 def test_same_state_and_diagnostics_as_the_fortran_component():
     for mode in ("bulk", "external", None):
