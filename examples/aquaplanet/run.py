@@ -46,6 +46,7 @@ MAIN_REPO_ROOT = (
 DEFAULT_OUT = str(MAIN_REPO_ROOT / "debug_data" / "aquaplanet")
 
 from climt import get_grid  # noqa: E402
+from climt._core.condensibles import get_condensible_constants  # noqa: E402
 from climt.io import (  # noqa: E402
     Checkpoint,
     Derived,
@@ -262,7 +263,7 @@ def _convective_depth() -> Derived:
         (get_constant("gas_constant_of_vapor_phase", "J/kg/K")
          / get_constant("gas_constant_of_dry_air", "J/kg/K") - 1.0)
         * get_constant("heat_capacity_of_dry_air_at_constant_pressure", "J/kg/K")
-        / get_constant("latent_heat_of_condensation", "J/kg")
+        / get_condensible_constants().Lv      # what YSUBoundaryLayer makes the flux of vapour with
     )
 
     def depth(xp, boundary_layer_height, air_temperature,

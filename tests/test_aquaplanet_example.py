@@ -868,7 +868,7 @@ def test_maps_are_written_on_request(tmp_path):
 
 def test_ysu_maps_hold_the_mean_and_the_largest_depth(tmp_path):
     # The mean over ten days hides a layer that is deep for an hour.
-    pytest.importorskip("climt_fv")
+    _needs_climt_fv()
     from climt.io import open_run
     from examples.aquaplanet.run import MAPS, MAXIMA, main
 
@@ -895,6 +895,24 @@ def test_convective_depth_follows_the_flux_of_buoyancy():
         surface_upward_sensible_heat_flux=np.array([[10.0, -3.0, -20.0]]),
         surface_upward_latent_heat_flux=np.array([[0.0, 100.0, 100.0]]))
     np.testing.assert_array_equal(depth, [[500.0, 500.0, 0.0]])
+
+
+def test_convective_depth_has_the_latent_heat_of_the_condensible():
+    # On Titan it differs by 5% from the registered constant, which is methane's at another temperature.
+    from climt._components.ysu_boundary_layer.interface import read_constants
+    from examples.aquaplanet.planets import activate
+    from examples.aquaplanet.run import _convective_depth
+
+    activate("titan", radiation="cork")
+    constants = read_constants()
+    assert constants.Lv > 1.04 * get_constant("latent_heat_of_condensation", "J/kg")
+    # Just above and just below a buoyancy flux of zero.
+    vapour = constants.eps_v * constants.Cp * 94.0 * 10.0 / constants.Lv
+    depth = _convective_depth().fn(
+        np, boundary_layer_height=np.full((1, 2), 500.0), air_temperature=np.full((2, 1, 2), 94.0),
+        surface_upward_sensible_heat_flux=np.array([[-0.99 * vapour, -1.01 * vapour]]),
+        surface_upward_latent_heat_flux=np.full((1, 2), 10.0))
+    np.testing.assert_array_equal(depth, [[500.0, 0.0]])
 
 
 def test_seed_changes_the_random_start_of_a_gcm(tmp_path):
