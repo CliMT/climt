@@ -13,6 +13,7 @@ from climt._components.stable_boundary_layer.diffusivity import (
     louis_column,
     stability_function,
     surface_c,
+    virtual_potential_temperature,
 )
 from tests.jax_cases import PLANETS, planet, planet_column
 
@@ -37,7 +38,8 @@ def _column(state, params, long_tail, xp=np):
 
 @pytest.mark.parametrize("planet_name", PLANETS)
 @pytest.mark.parametrize("long_tail", (True, False))
-def test_mixing_with_this_K_is_the_numba_component(planet_name, long_tail):
+@pytest.mark.parametrize("unstable", (False, True))
+def test_mixing_with_this_K_is_the_numba_component(planet_name, long_tail, unstable):
     with planet(planet_name):
         component = StableBoundaryLayer(
             surface_fluxes=None,
@@ -45,6 +47,16 @@ def test_mixing_with_this_K_is_the_numba_component(planet_name, long_tail):
         )
         state = _state(planet_name)
         params = component._params
+        if unstable:
+            # Heat the lowest levels, so that K also takes the Ri < 0 branch.
+            state["air_temperature"][:8] += np.linspace(30.0, 0.0, 8)[:, None]
+            theta_v = virtual_potential_temperature(
+                state["air_temperature"], state["specific_humidity"],
+                state["air_pressure"], params.P0, params.Rd / params.Cp,
+                params.eps_v, np)
+            difference = np.diff(theta_v, axis=0)
+            assert (difference < 0).any(axis=0).all()
+            assert (difference > 0).any(axis=0).all()
         col = _column(state, params, long_tail)
         _, new = component.array_call(state, TIMESTEP)
 

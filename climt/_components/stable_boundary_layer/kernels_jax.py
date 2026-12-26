@@ -10,6 +10,7 @@ from ..._core.surface_fluxes import bulk_conductance, bulk_fluxes, bulk_stress
 from ..._core.tridiagonal_jax import solve_tridiagonal_jax
 from .diffusivity import (
     bulk_richardson_number,
+    gusty_wind_speed,
     louis_column,
     stability_function,
     surface_c,
@@ -123,7 +124,7 @@ def stable_boundary_layer_jax(
     else:
         geopotential_T = jnp.zeros_like(T)
 
-    wind = jnp.sqrt(u[0] * u[0] + v[0] * v[0] + params.gust * params.gust)
+    wind = gusty_wind_speed(u[0], v[0], params.gust, jnp)
     rho_1 = p[0] / (Rd * (1.0 + eps_v * q[0]) * T[0])
     cond_m = bulk_conductance(rho_1, C_m, wind)
     cond_h = bulk_conductance(rho_1, C_h, wind)

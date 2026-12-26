@@ -57,6 +57,21 @@ def mixing_length(z, k, lam):
     return k * z / (1.0 + k * z / lam)
 
 
+def hypsometric_thickness(T, q, p_lower, p_upper, Rd, g, eps_v, xp):
+    """Depth (m) between two pressures of air at temperature T and humidity q."""
+    return Rd * (1.0 + eps_v * q) * T / g * xp.log(p_lower / p_upper)
+
+
+def virtual_potential_temperature(T, q, p, P0, kappa, eps_v, xp):
+    """``T (P0 / p)^kappa (1 + eps_v q)``."""
+    return T * xp.power(P0 / p, kappa) * (1.0 + eps_v * q)
+
+
+def gusty_wind_speed(u, v, gust, xp):
+    """Wind speed with ``gust`` added in quadrature."""
+    return xp.sqrt(u * u + v * v + gust * gust)
+
+
 def louis_column(T, q, u, v, p, p_int, ps, params, long_tail, xp):
     """Heights, interface densities and Louis diffusivities of the columns.
 
@@ -70,15 +85,16 @@ def louis_column(T, q, u, v, p, p_int, ps, params, long_tail, xp):
     eps_v = params.eps_v
     kappa = Rd / params.Cp
 
-    z0_mid = Rd * (1.0 + eps_v * q[0]) * T[0] / g * xp.log(ps / p[0])
+    z0_mid = hypsometric_thickness(T[0], q[0], ps, p[0], Rd, g, eps_v, xp)
     T_int = 0.5 * (T[:-1] + T[1:])
     q_int = 0.5 * (q[:-1] + q[1:])
-    dz_step = Rd * (1.0 + eps_v * q_int) * T_int / g * xp.log(p[:-1] / p[1:])
+    dz_step = hypsometric_thickness(
+        T_int, q_int, p[:-1], p[1:], Rd, g, eps_v, xp)
     z_mid = xp.cumsum(
         xp.concatenate([z0_mid[None, :], dz_step], axis=0), axis=0
     )
 
-    theta_v = T * xp.power(params.P0 / p, kappa) * (1.0 + eps_v * q)
+    theta_v = virtual_potential_temperature(T, q, p, params.P0, kappa, eps_v, xp)
 
     rho = p_int[1:-1] / (Rd * (1.0 + eps_v * q_int) * T_int)
     dz = z_mid[1:] - z_mid[:-1]
@@ -110,9 +126,9 @@ def bulk_richardson_number(
 ):
     """Height of the lowest level, gusty wind speed and bulk Richardson number."""
     kappa = Rd / Cp
-    z1 = Rd * (1.0 + eps_v * q0) * T0 / g * xp.log(ps / p0)
-    theta_v0 = T0 * xp.power(P0 / p0, kappa) * (1.0 + eps_v * q0)
-    theta_v_s = Ts * xp.power(P0 / ps, kappa) * (1.0 + eps_v * qs)
-    wind = xp.sqrt(u0 * u0 + v0 * v0 + gust * gust)
+    z1 = hypsometric_thickness(T0, q0, ps, p0, Rd, g, eps_v, xp)
+    theta_v0 = virtual_potential_temperature(T0, q0, p0, P0, kappa, eps_v, xp)
+    theta_v_s = virtual_potential_temperature(Ts, qs, ps, P0, kappa, eps_v, xp)
+    wind = gusty_wind_speed(u0, v0, gust, xp)
     Ri_B = g * z1 * (theta_v0 - theta_v_s) / (theta_v_s * wind * wind)
     return z1, wind, Ri_B

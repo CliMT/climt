@@ -20,7 +20,8 @@ FORBIDDEN = ("huang_q_sat", "surface_evaporation_efficiency", "_correction",
 
 # The JAX twin is read from its file, so that the check runs without JAX too.
 SOURCES = [Path(inspect.getfile(simple_module)), Path(inspect.getfile(stable_module)),
-           Path(inspect.getfile(stable_module)).with_name("kernels_jax.py")]
+           Path(inspect.getfile(stable_module)).with_name("kernels_jax.py"),
+           Path(inspect.getfile(stable_module)).with_name("diffusivity.py")]
 
 
 @pytest.mark.parametrize("path", SOURCES, ids=lambda p: "/".join(p.parts[-2:]))
