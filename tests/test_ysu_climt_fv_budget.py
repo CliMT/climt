@@ -16,11 +16,12 @@ import climt
 pytest.importorskip("climt_fv.diffusion")
 
 from climt_fv.dycore.budgets import totals  # noqa: E402
-from climt_fv.dycore.cases.slice import _resting, _shares  # noqa: E402
 from climt_fv.dycore.config import DycoreConfig  # noqa: E402
+from climt_fv.dycore.energy import balanced_heights  # noqa: E402
 from climt_fv.dycore.model import step  # noqa: E402
 from climt_fv.dycore.sources import Sources  # noqa: E402
-from climt_fv.dycore.thermo import enthalpies, pressure_temperature  # noqa: E402
+from climt_fv.dycore.state import Column, DycoreState  # noqa: E402
+from climt_fv.dycore.thermo import enthalpies, pressure_temperature, sigma  # noqa: E402
 from climt_fv.planet import Planet  # noqa: E402
 from climt._components.ysu_boundary_layer.interface import (  # noqa: E402
     EASTWARD_FLUX,
@@ -42,14 +43,21 @@ def _dycore_column(wind):
     T = 288.0 - planet.g0 / planet.cp_dry * np.minimum(z, 1000.0) - 5.5e-3 * np.maximum(z - 1000.0, 0.0)
     q = np.where(z < 1000.0, 8e-3, 3e-3)
 
-    def layers(profile):
-        return profile[:, None, None]
-
-    config, planet, column, state = _resting(
-        DycoreConfig((30, 1, 4), 1e5, hydrostatic=True), planet, layers(p_int), layers(T), _shares(p_int),
-        water=(layers(q),))
     wind = wind * np.minimum(1.0, 0.6 + 0.4 * z / 1000.0)
-    return config, planet, column, state._replace(wind=(layers(wind) + 0.0 * state.mass,)), T, q, wind, p, p_int
+
+    config = DycoreConfig((30, 1, 4), 1e5, hydrostatic=True)
+
+    def layers(profile):
+        return np.broadcast_to(profile[:, None, None], config.shape)
+
+    column = Column(p_int[0], (np.diff(p_int) / (p_int[-1] - p_int[0]))[:, None, None])
+    mass = layers(np.diff(p_int) / planet.g0)
+    water = (mass * layers(q),)
+    entropy = mass * sigma(layers(T), layers(p), mass, water, planet)
+    heights = balanced_heights(mass, entropy, water, np.zeros(config.shape[1:]), planet, column)
+    state = DycoreState(
+        wind=(layers(wind),), mass=mass, entropy=entropy, water=water, z=heights, w=np.zeros(config.shape))
+    return config, planet, column, state, T, q, wind, p, p_int
 
 
 def _component_fluxes(planet, T, q, u, p, p_int):
