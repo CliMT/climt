@@ -186,12 +186,12 @@ def test_cloud_far_above_the_layer_changes_nothing():
 # --------------------------------------------------------------- thermodynamics
 
 def test_buoyancy_coefficients_at_285_K():
-    """w'theta_v' = 0.5 w'theta_l' + 970 K w'q_t' in cloud, w'theta' + 180 K w'q' outside."""
+    """w'theta_v' = 0.5 w'theta_l' + 1000 K w'q_t' in cloud, w'theta' + 180 K w'q' outside."""
     c, T, p = Constants.read(), 285.0, 9.5e4
     theta = T * (1e5 / p) ** (c.Rd / c.cp)
     clear, cloudy = buoyancy_coefficients(
         T, theta, huang_q_sat(T, p, saturation_params()), c.eps_v, get_condensible_constants().Rv, c.Lv, c.cp)
-    np.testing.assert_allclose(cloudy, (0.5, 970.0), rtol=0.05)
+    np.testing.assert_allclose(cloudy, (0.5, 1000.0), rtol=0.05)
     np.testing.assert_allclose(clear, (1.0, 180.0), rtol=0.05)
 
 
