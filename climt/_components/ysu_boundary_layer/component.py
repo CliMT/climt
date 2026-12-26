@@ -132,10 +132,11 @@ class YSUBoundaryLayer(Stepper):
     needs a cloud scheme and a radiation that sees the cloud: it reads the cloud fraction
     and the longwave and shortwave heating rates. Condensation makes a flux of moisture
     five times more buoyant, and the cooling of the cloud's top drives eddies downwards.
-    Both make w*^3, and with it K and the entrainment rate, larger; warming at the top
-    makes them smaller. The buoyancy flux is integrated from the ground to the top of the
-    layer. The depth is found by comparing each level with air of the lowest
-    layer, lifted there and saturated in proportion to *that level's* cloud fraction.
+    Both make w*^3, and with it K and the entrainment rate, larger. Warming at the top
+    lowers the entrainment rate, but no velocity scale falls below the published one.
+    The buoyancy flux is integrated from the ground to the top of the layer. The depth is
+    found by comparing each level with air of the lowest layer, lifted there and saturated
+    in proportion to *that level's* cloud fraction.
     With no cloud and no heating the result is the published scheme's, bit for bit. Cloud
     acts only where the surface heats the layer, so not with ``surface_fluxes=None``.
     The saturation curve and latent heat are those of the active condensible.
@@ -143,15 +144,22 @@ class YSUBoundaryLayer(Stepper):
     - Dry air entrained into cloud evaporates it, sinks, and entrains more. Under a weak
       inversion this runs away, the instability of cloud tops to entrainment: over a layer
       full of cloud, with air drier by 10 g/kg above, the equation for w_e has no solution
-      where theta_v rises across the top by less than about 1.5 K. From about 3.5 K down w_e
+      where theta_v rises across the top by less than about 1.3 K. From about 2.9 K down w_e
       is held at twice what it is without this feedback.
-    - In a conditionally unstable troposphere under nearly full cover the lifted air stays
-      buoyant, and the boundary layer takes in the deep cloud. In a tropical column with cloud to
-      10 km the depth was 780 m without cloud, 880 m with a cover of 0.3, 1090 m with 0.5, and
-      10 km with 0.8. Nothing limits it.
+    - In a conditionally unstable troposphere the lifted air stays buoyant from about half
+      cover on, and the boundary layer grows into the deep cloud. In a tropical column (300 K,
+      6.2 K/km above 550 m, relative humidity 85%, cloud from 550 m to 10 km) the depth is 820,
+      1390, 3750 and 7950 m at a cover of 0, 0.3, 0.5 and 0.6, and K reaches its upper limit.
+      Where this begins depends on the sounding: in a more stable or drier troposphere it takes
+      nearly full cover, or does not happen. Nothing limits it.
+    - Only cooling below the diagnosed top counts. Moving 60 W m^-2 up by one layer, to just
+      above it, cut the entrainment rate from 8.9 to 3.5 mm/s, that without cooling. On coarse
+      layers, or with radiation called less often than this component, the effect of a cooling
+      cloud top can come and go.
     - The weight of cloud water is left out of the depth, since no cloud water is read.
-    - In 25 m layers it gives the stratocumulus case DYCOMS-II RF01 an entrainment rate of 3.2 mm/s,
-      the rate that holds the inversion where it was observed; in 50 m layers 2.3 mm/s.
+    - The stratocumulus case DYCOMS-II RF01, which needs about 3.2 mm/s of entrainment, gets 3.1 in
+      25 m layers and 2.2 in 50 m. This does not confirm the size of the closure: with what it
+      adds to w*^3 halved or doubled, the rate in 25 m layers is 3.1 or 3.3; without it, 1.8.
 
     **Tracers.** Every tracer registered with ``sympl.register_tracer`` before
     the component is built is mixed with the diffusivity of vapour. It has no

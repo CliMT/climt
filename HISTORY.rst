@@ -21,10 +21,11 @@ Unreleased
   0.03 under ``jax.jit`` on a CPU, against 0.02 for ``StableBoundaryLayer`` with either numba or JAX.
   ``cloud_buoyancy=True`` adds the buoyancy of cloud and of radiative heating inside the layer, for an
   ocean planet; it reads ``cloud_area_fraction_in_atmosphere_layer`` and the two radiative heating
-  rates. That part is climt's own and untuned: it gives the stratocumulus case DYCOMS-II RF01
-  3.2 mm/s of entrainment in 25 m layers and 2.3 in 50 m, where about 3.2 is needed, and under
-  nearly full cloud cover through a deep unstable troposphere the layer grows into that cloud.
-  No default changes.
+  rates. That part is climt's own, untuned, and its size is not confirmed by a case: the
+  stratocumulus of DYCOMS-II RF01 gets 3.1 mm/s of entrainment in 25 m layers (2.2 in 50 m), but
+  hardly less or more with the closure halved or doubled. In a conditionally unstable troposphere
+  with deep cloud the layer grows into that cloud, from about half cover on in a moist tropical
+  column. No default changes.
 * **Added** — ``YSUBoundaryLayerFortran``, the YSU nonlocal boundary layer (Hong, Noh and Dudhia
   2006) run by the original ccpp-physics Fortran, unchanged but for its cloud-top switch, which is
   now an argument. It takes the place of ``StableBoundaryLayer`` in

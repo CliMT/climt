@@ -159,6 +159,19 @@ def test_without_the_switch_the_cloud_is_not_an_input():
             np.testing.assert_array_equal(found_part[name], value, err_msg=name)
 
 
+@pytest.mark.parametrize("mode", ("bulk", "external"))
+def test_cloud_does_nothing_over_a_cold_surface(mode, xp):
+    """The night side: overcast, with a cooling top, and still the published scheme."""
+    state = _clear_sky(_stable_columns())
+    state[FRACTION] = np.ones_like(state[FRACTION])
+    state[LONGWAVE][3] = -100.0 / (Constants.read().cp * _mass(state)[3])
+    state = {name: xp.asarray(value) for name, value in state.items()}
+    published = climt.YSUBoundaryLayer(surface_fluxes=mode).array_call(state, STEP)
+    for found, expected in zip(_cloudy(mode).array_call(state, STEP), published):
+        for name in expected:
+            np.testing.assert_array_equal(found[name], expected[name], err_msg=name)
+
+
 def test_cloud_far_above_the_layer_changes_nothing():
     state = _cloud_topped(cooling=0.0, fraction=0.0)
     high = _height(state) > 2000.0
@@ -180,6 +193,40 @@ def test_buoyancy_coefficients_at_285_K():
         T, theta, huang_q_sat(T, p, saturation_params()), c.eps_v, get_condensible_constants().Rv, c.Lv, c.cp)
     np.testing.assert_allclose(cloudy, (0.5, 970.0), rtol=0.05)
     np.testing.assert_allclose(clear, (1.0, 180.0), rtol=0.05)
+
+
+def _slopes_in_cloud(T, p, theta):
+    """d theta_v / d(theta_l, q_t) of cloudy air by central differences, with
+    theta_v = theta (1 + (1 + eps) q_sat - q_t) and nothing taken from the closure."""
+    c, params = Constants.read(), saturation_params()
+    exner, warming = T / theta, c.Lv / c.cp
+    condensate = 1e-4
+    q_sat = float(huang_q_sat(T, p, params))
+    theta_l, q_t = (T - warming * condensate) / exner, q_sat + condensate
+
+    def theta_v(theta_l, q_t):
+        low, high = theta_l * exner - 5.0, theta_l * exner + 5.0
+        for _ in range(60):
+            middle = 0.5 * (low + high)
+            if middle - theta_l * exner > warming * (q_t - float(huang_q_sat(middle, p, params))):
+                high = middle
+            else:
+                low = middle
+        return middle / exner * (1.0 + (1.0 + c.eps_v) * float(huang_q_sat(middle, p, params)) - q_t)
+
+    return ((theta_v(theta_l + 0.01, q_t) - theta_v(theta_l - 0.01, q_t)) / 0.02,
+            (theta_v(theta_l, q_t + 1e-6) - theta_v(theta_l, q_t - 1e-6)) / 2e-6)
+
+
+@pytest.mark.parametrize("T, p", ((275.0, 9.0e4), (285.0, 9.5e4), (300.0, 1.0e5)))
+def test_the_cloudy_coefficients_are_derivatives(T, p):
+    """To 0.6%. The slope of q_sat is taken as L q_sat / (R_v T^2), which leaves out a factor
+    1 + eps q_sat, and one latent heat does not give Huang's curve at every temperature."""
+    c = Constants.read()
+    theta = T * (1e5 / p) ** (c.Rd / c.cp)
+    _, cloudy = buoyancy_coefficients(
+        T, theta, huang_q_sat(T, p, saturation_params()), c.eps_v, get_condensible_constants().Rv, c.Lv, c.cp)
+    np.testing.assert_allclose(cloudy, _slopes_in_cloud(T, p, theta), rtol=6e-3)
 
 
 def _lift(state, xp, planet_constants):
@@ -250,7 +297,7 @@ def test_the_corrections_are_the_integrals():
     fraction = np.array([0.0, 0.0, 0.5, 1.0, 0.7, 0.0])
     T, theta = np.linspace(288.0, 282.0, 6), np.linspace(289.0, 291.0, 6)
     q, heating = np.linspace(9e-3, 7e-3, 6), np.array([0.0, 1e-5, -1e-5, -4e-4, -1e-3, 0.0])
-    heat_flux, moisture_flux, heat_jump, vapour_jump, theta_v1, ratio = 0.01, 5e-5, 6.0, -4e-3, 290.0, 0.15
+    heat_flux, moisture_flux, heat_jump, vapour_jump, theta_v1 = 0.01, 5e-5, 6.0, -4e-3, 290.0
     surface = SurfaceLayer(*(np.array([value]) for value in (0.3, 5.0, -0.1, 15.0, 15.0, heat_flux, moisture_flux, 1.2)))
 
     def column(x):
@@ -259,9 +306,9 @@ def test_the_corrections_are_the_integrals():
     gain, damping = buoyancy_gain_and_damping(
         Cloud(*map(column, (fraction, 0.0 * T, heating, T))), np.array([heat_jump]), np.array([vapour_jump]),
         column(theta), column(q), column(z), np.array([top]), surface, c.eps_v, Rv, c.Lv, c.cp,
-        np.array([theta_v1]), c.g, ratio, np)
+        np.array([theta_v1]), c.g, np)
 
-    cooling = [-sum(heating[k] * (z[k + 1] - z[k]) for k in range(i)) for i in range(top + 1)]
+    cooling = [-sum(heating[k] * theta[k] / T[k] * (z[k + 1] - z[k]) for k in range(i)) for i in range(top + 1)]
     gains, dampings = [], []
     for i in range(top + 1):
         x = z[i] / z[top]
@@ -271,12 +318,58 @@ def test_the_corrections_are_the_integrals():
         c1, q1 = f * (cs - c0), f * (cq - q0)
         gains.append((c1 * heat_flux + q1 * moisture_flux) * (1 - x) - (c0 + c1) * (cooling[i] - x * cooling[top]))
         dampings.append(x * (c1 * heat_jump + q1 * vapour_jump))
-    factor = 2.0 / (1.0 - ratio) * c.g / theta_v1
-    assert factor == pytest.approx(2.0 / 0.85 * c.g / theta_v1, rel=1e-15)
+    factor = 2.0 * c.g / theta_v1
     for found, terms in ((gain, gains), (damping, dampings)):
         expected = factor * sum(0.5 * (terms[i] + terms[i + 1]) * (z[i + 1] - z[i]) for i in range(top))
         assert abs(expected) > 1e-3
         np.testing.assert_allclose(found, expected, rtol=1e-12)
+
+
+def test_radiation_that_warms_the_ground_layer_counts_as_sensible_heat(monkeypatch):
+    """Dry, clear air does not care which of the two warms it at the ground. The rest of
+    the difference is the thickness of that layer and the thermals' excess, which only a
+    surface flux has."""
+    def ratio(nlev):
+        results, _ = _record(monkeypatch)
+        state = _cloud_topped(humidity=0.0, above=0.0, fraction=0.0, cooling=0.0, sensible=60.0, latent=0.0, nlev=nlev)
+        heated = np.zeros_like(state[LONGWAVE])
+        heated[0] = 15.0 / (Constants.read().cp * _mass(state)[0])
+        for changed in ({}, {SHORTWAVE: heated}, {SENSIBLE: state[SENSIBLE] + 15.0}):
+            _cloudy().array_call({**state, **changed}, STEP)
+        base, radiation, flux = (closure.entrainment_rate[0] for closure in results)
+        return (radiation - base) / (flux - base)
+
+    coarse, fine = ratio(60), ratio(200)
+    assert abs(coarse - 1.0) < 0.04
+    assert abs(fine - 1.0) < abs(coarse - 1.0)
+
+
+def test_entrainment_under_a_cooling_cloud_top_by_hand(monkeypatch):
+    """One step of a layer full of cloud, 40 W m^-2 leaving at its top, in layers of 5 m.
+
+    The buoyancy flux of the surface's heat H and water E is c_s H + c_q E, and falls to
+    the entrainment flux at the top. Cooling by F there adds c_s F x. The average over the
+    layer of each is half of its largest value, and w*^3 is 2 g h / theta_v times it. So
+
+        w_e = 0.15 (c_s H + c_q E + c_s F + 5 u*^3 theta_v / (g h))
+              / ([theta_v] + 0.15 ((c_s - c_0) [s/c_p] + (c_q - q_0) [q])).
+    """
+    results, calls = _record(monkeypatch)
+    state = _fog(jump=0.03, nlev=200, top=0.9)
+    _cloudy().array_call(state, timedelta(seconds=1))
+    (heat, theta, theta_v, q, _, _, z, _, surface), closure = calls[0][0][:9], results[0]
+    c, h, i = Constants.read(), closure.height[0], 0
+    top = int(np.argmax(z[:, i] >= h))
+    middle = top // 2
+    T, p = state["air_temperature"][middle, i], state["air_pressure"][middle, i]
+    c_s, c_q = _slopes_in_cloud(T, p, theta[middle, i])
+    c_0, q_0 = 1.0 + c.eps_v * q[0, i], c.eps_v * theta[middle, i]
+    jump = {name: field[top, i] - field[top - 1, i] for name, field in (("theta_v", theta_v), ("heat", heat), ("q", q))}
+    cooling = 40.0 / (c.cp * surface.rho[i])
+    drive = (c_s * surface.heat_flux[i] + c_q * surface.moisture_flux[i] + c_s * cooling
+             + 5.0 * surface.ustar[i] ** 3 * theta_v[0, i] / (c.g * h))
+    expected = 0.15 * drive / (jump["theta_v"] + 0.15 * ((c_s - c_0) * jump["heat"] + (c_q - q_0) * jump["q"]))
+    np.testing.assert_allclose(closure.entrainment_rate[i], expected, rtol=0.04)
 
 
 def test_what_the_closure_is_given(monkeypatch):
@@ -369,7 +462,8 @@ def test_a_default_state_has_no_cloud_and_no_heating():
 
 def _fog(**options):
     """Cloud from the ground to 300 m under much drier air that is 3.2 K warmer."""
-    return _cloud_topped(depth=300.0, base=-1.0, humidity=0.0118, above=1e-3, jump=0.011, cooling=40.0, **options)
+    options = {"depth": 300.0, "base": -1.0, "humidity": 0.0118, "above": 1e-3, "jump": 0.011, **options}
+    return _cloud_topped(cooling=40.0, **options)
 
 
 def test_the_amplification_of_entrainment_is_at_most_two(monkeypatch):
@@ -597,7 +691,8 @@ def test_gradients_with_cloud_match_finite_differences():
     in_state, in_parameters = gradient(_to_jax(state), parameters)
     cloudy = int(np.flatnonzero(state[FRACTION][:, 0])[3])
     coldest = int(np.argmin(state[LONGWAVE][:, 0]))
-    steps = {FRACTION: (cloudy, 1e-4), LONGWAVE: (coldest, 1e-8), "specific_humidity": (0, 1e-8),
+    # Large enough that round-off of the loss, 5e4, does not show in the difference.
+    steps = {FRACTION: (cloudy, 3e-3), LONGWAVE: (coldest, 3e-7), "specific_humidity": (0, 1e-8),
              "air_temperature": (coldest, 1e-5), LATENT: (0, 1e-2), SENSIBLE: (0, 1e-2)}
     for name, (level, step) in steps.items():
         where = (level, 0) if state[name].ndim == 2 else (0,)
@@ -768,5 +863,9 @@ def _dycoms_rf01(spacing, step, hours=6, **options):
 
 @pytest.mark.slow
 def test_dycoms_rf01_entrainment():
+    """Catches a closure that has lost what cloud adds to w*^3 (1.8 mm/s), or that thins the
+    deck and lets the inversion fall or run up. It is no test of the closure's size: with
+    gain and damping halved or doubled the rate stays inside these bounds. Single steps
+    test the size: radiation against sensible heat, and a cooling cloud top by hand."""
     entrainment_mm_per_s = _dycoms_rf01(spacing=25.0, step=60.0)
     assert 2.6 < entrainment_mm_per_s < 3.7       # the inversion holds its height at 3.2

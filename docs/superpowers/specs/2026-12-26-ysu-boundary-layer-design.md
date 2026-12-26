@@ -154,14 +154,21 @@ heating from the state. The cloud is the one SimCloud diagnoses; YSU carries no 
 Condensation makes a moisture flux about five times more buoyant. At 285 K:
 
     clear:   w′θ_v′ ≈     w′θ′   + 180 K · w′q′
-    cloudy:  w′θ_v′ ≈ 0.5 w′θ_l′ + 970 K · w′q_t′
+    cloudy:  w′θ_v′ ≈ 0.5 w′θ_l′ + 1000 K · w′q_t′
+
+In cloud the coefficient of w′θ_l′ is
+c_s = [1 − q_s + (1 + ε) q_s (1 + L/(R_v T))] / (1 + (L/c_p) ∂q_s/∂T), with θ_v = θ (1 + (1 + ε) q_s − q_t),
+and that of w′q_t′ is c_s (L/c_p)(θ/T) − θ.
 
 Three parts of YSU change, each written as a correction to the published value:
 
 - **Depth:** the parcel lifted from the surface is saturated in proportion to the cloud fraction.
-- **Eddy velocity:** YSU's w*³ = (g/θ_v) h (w′θ_v′)₀ gains (2/0.85) ∫ (g/θ_v) [w′θ_v′ with cloud
-  and radiation − w′θ_v′ without] dz over the layer. The factor 2/0.85 is the one that makes the
-  integral of YSU's own clear profile equal its own w*³.
+- **Eddy velocity:** YSU's w*³ = (g/θ_v) h (w′θ_v′)₀ gains δ = 2P, with P = ∫ (g/θ_v) [w′θ_v′ with
+  cloud and radiation − w′θ_v′ without, at the same w_e] dz over the layer. YSU's own w*³ is 2/(1 − r)
+  times the integral of its clear profile, r = 0.15. A w*³ larger by δ also entrains more clear air,
+  which takes rδ/2 from that integral and is not in P: δ = 2/(1 − r) (P − rδ/2), so δ = 2P.
+  (The factor was first given as 2/0.85, which left this out.) Radiation enters as a flux of θ, so
+  the heating of T is multiplied by θ/T.
 - **Entrainment and K:** they use that velocity. The entrainment flux is itself inside the
   integral, and enters it linearly, so w_e is solved for directly. K gains a part driven from the
   cloud top, κ (h − z)(z/h)² [8κ w*³_top (1 − z/h)]^(1/3), where w*³_top is the gain in w*³. This is
@@ -173,9 +180,19 @@ form: with no cloud it equals the published scheme exactly in 40,000 random colu
 published scheme written this way matches the Fortran to 10⁻¹² in the four convective June cases.
 
 *Evidence.* On the DYCOMS-II stratocumulus case, which needs about 3.2 mm/s of entrainment, it
-gives 3.10 on 25 m layers and 2.15 on 50 m, with the diagnosed cloud. In an ocean column with
-sinking dry air (4 × 10⁻⁶ s⁻¹) and the same radiatively cooling cloud in both, the inversion
-height was:
+gives 3.12 on 25 m layers and 2.24 on 50 m, with the diagnosed cloud. That case cannot tell the size
+of the closure: with the gain in w*³ halved it gives 3.05 on 25 m, doubled 3.29, and without it 1.84.
+The size rests on the derivation, and on a test: in clear, dry air, radiation that warms the lowest
+layer must raise w_e as much as the same sensible heat does.
+
+*Deep cloud.* In a conditionally unstable troposphere the depth grows into the cloud. In a tropical
+column (300 K, 6.2 K/km above 550 m, relative humidity 85%, cloud from 550 m to 10 km) h is 824,
+1389, 3752 and 7954 m at a cover of 0, 0.3, 0.5 and 0.6. The threshold depends on the sounding:
+in more stable or drier columns it is nearly full cover, or there is none. The lift is kept as it is
+until this is measured in a column with Emanuel convection.
+
+In an ocean column with sinking dry air (4 × 10⁻⁶ s⁻¹) and the same radiatively cooling cloud in
+both, the inversion height in the prototype, which still had the factor 2/0.85, was:
 
 | Layers | YSU ignoring the cloud's buoyancy | with cloudy buoyancy |
 |---|---|---|

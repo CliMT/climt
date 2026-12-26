@@ -441,7 +441,7 @@ def ysu_closure(heat, theta, theta_v, q, u, v, z, z_interface, surface, K_free_h
     if cloud is not None:
         gain, damping = buoyancy_gain_and_damping(
             cloud, heat_jump, vapour_jump, theta, q, z_interface, layer.top, surface, eps_v, Rv,
-            latent_heat, cp, theta_v[0], g, params.entrainment_ratio, xp)
+            latent_heat, cp, theta_v[0], g, xp)
     rate = xp.zeros_like(layer.height)
     if entrainment:
         rate = _limited_by_vapour(
