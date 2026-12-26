@@ -178,7 +178,12 @@ class YSUBoundaryLayer(Stepper):
 
     Surface drag coefficients come from ``diagnostics`` (default
     ``[LouisDrag(gustiness=gustiness)]``), or from the state where the list does
-    not make them.
+    not make them. The Louis constants of a ``LouisDrag`` passed in ``diagnostics``
+    set the drag alone: the K of the free air keeps Louis's defaults. No keyword sets
+    them, or the numbers of ``YSUParams``. ``with_jax_parameters`` does, with NumPy
+    too: ``ysu.with_jax_parameters({"b": 5.0, "lam": 30.0})`` is a copy with another
+    stability constant and asymptotic mixing length (m). It changes the default drag
+    to match, but not one passed in ``diagnostics``.
     """
 
     has_jax_kernel = True
