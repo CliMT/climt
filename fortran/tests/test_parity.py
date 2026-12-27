@@ -181,6 +181,7 @@ def test_emanuel_callable_from_numba():
 
     module = cffi_module("emanuel")
     compiled = importlib.import_module("climt_fortran._emanuel_convection_cffi")
+    keep_alive = importlib.import_module("climt_fortran._numba_cffi").keep_alive
     cffi_utils.register_module(compiled)
     ffi, lib = compiled.ffi, compiled.lib
 
@@ -206,6 +207,8 @@ def test_emanuel_callable_from_numba():
                 ffi.from_buffer(vel[col:col + 1]), ffi.from_buffer(tscale[col:col + 1]),
                 ffi.from_buffer(qscale[col:col + 1]), ffi.from_buffer(cbmf[col:col + 1]),
                 ffi.from_buffer(cape[col:col + 1]), ffi.from_buffer(tracers), ffi.from_buffer(dtracers))
+            for array in column:  # or numba frees the copies before Fortran reads them
+                keep_alive(array)
 
     inputs = reference_inputs("emanuel")
     replay_set_up("emanuel", module)

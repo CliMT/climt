@@ -9,6 +9,7 @@ from climt._core.atmospheric_properties import (
     active_orbit_defined,
     active_rotation_is_synchronous,
 )
+from tests.profile_text import complete
 
 BUILTIN = ["earth", "mars", "titan", "trappist1e", "trappist1e_hab2", "hot_jupiter"]
 ORBIT = [
@@ -140,8 +141,8 @@ def test_seconds_per_day_is_refused(tmp_path, toml_body):
 def test_profile_without_orbit_loads_but_has_no_orbit(tmp_path):
     profile = tmp_path / "no_orbit.toml"
     profile.write_text(
-        "[planetary]\n"
-        'gravitational_acceleration = { value = 10.0, units = "m/s^2" }\n'
+        complete("[planetary]\n"
+                 'gravitational_acceleration = { value = 10.0, units = "m/s^2" }\n')
     )
     load_atmospheric_properties(str(profile))
     try:
@@ -177,8 +178,8 @@ def test_partial_orbit_section_is_refused(tmp_path):
 def test_nested_load_restores_orbit_and_rotation_rate(tmp_path):
     no_orbit = tmp_path / "no_orbit.toml"
     no_orbit.write_text(
-        "[planetary]\n"
-        'gravitational_acceleration = { value = 10.0, units = "m/s^2" }\n'
+        complete("[planetary]\n"
+                 'gravitational_acceleration = { value = 10.0, units = "m/s^2" }\n')
     )
 
     load_atmospheric_properties("mars")

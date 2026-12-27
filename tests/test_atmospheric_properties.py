@@ -1,6 +1,8 @@
 import pytest
 import numpy as np
 
+from tests.profile_text import complete
+
 
 def test_load_earth_profile():
     """load_atmospheric_properties('earth') sets Earth constants."""
@@ -54,7 +56,7 @@ gravitational_acceleration = { value = 24.79, units = "m/s^2" }
 molar_mass_of_dry_air = { value = 2.2, units = "g/mol" }
 """
     p = tmp_path / "jupiter.toml"
-    p.write_text(toml_content)
+    p.write_text(complete(toml_content))
 
     load_atmospheric_properties(str(p))
     g = get_constant("gravitational_acceleration", "m/s^2")

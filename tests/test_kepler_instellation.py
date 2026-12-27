@@ -22,6 +22,7 @@ from climt._core.planet_time import (
     seconds_since_epoch,
     star_position,
 )
+from tests.profile_text import complete
 
 EPOCH = datetime(2000, 1, 1)
 
@@ -198,10 +199,10 @@ def test_reads_profile_when_built():
 def test_profile_without_orbit_refused(tmp_path):
     profile = tmp_path / "no_orbit.toml"
     profile.write_text(
-        """
+        complete("""
 [planetary]
 gravitational_acceleration = { value = 9.81, units = "m/s^2" }
-""",
+"""),
         encoding="utf-8",
     )
     with _active_profile(str(profile)):

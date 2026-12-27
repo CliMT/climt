@@ -1,4 +1,9 @@
+import re
+
 import pytest
+import sympl
+
+from tests.profile_text import complete
 
 
 def test_constant_not_found_error_has_helpful_message(tmp_path):
@@ -16,7 +21,7 @@ def test_constant_not_found_error_has_helpful_message(tmp_path):
 gravitational_acceleration = { value = 3.721, units = "m/s^2" }
 """
     p = tmp_path / "sparse.toml"
-    p.write_text(toml)
+    p.write_text(complete(toml))
     load_atmospheric_properties(str(p))
 
     try:
@@ -28,3 +33,12 @@ gravitational_acceleration = { value = 3.721, units = "m/s^2" }
         assert "set_constant" in msg or "profile" in msg.lower()
     finally:
         reset_atmospheric_properties()
+
+
+def test_the_error_names_a_function_that_exists():
+    """The message once advised climt.set_constant, which climt does not have."""
+    from climt import ConstantNotFoundError
+
+    advice = re.search(r"Set it directly: (\w+)\.(\w+)\(", str(ConstantNotFoundError("some_constant")))
+    assert advice.group(1) == "sympl"
+    assert callable(getattr(sympl, advice.group(2)))
