@@ -57,7 +57,7 @@ class YSUBoundaryLayer(Stepper):
 
     ``YSUBoundaryLayerFortran`` runs the original code, takes and returns the
     same state, and is the reference for this one. Its docstring lists where the
-    physics differs. This component needs climt-fv, whose ``column_diffusion``
+    physics differs. This component needs climt-fv, whose ``mix_column``
     does the mixing.
 
     **Budgets.** What is mixed is dry static energy, specific humidity, the two
