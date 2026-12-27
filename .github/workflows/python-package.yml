@@ -7,7 +7,7 @@ on:
     push:
         branches: [master, without-dycore]
     pull_request:
-        branches: [master, develop]
+        branches: [master, develop, post-v1]
 
 jobs:
     build:
