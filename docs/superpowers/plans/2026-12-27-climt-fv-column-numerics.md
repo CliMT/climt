@@ -1,323 +1,252 @@
-# Column diffusion from climt-fv: soil and boundary layers. Implementation Plan
+# climt-fv owns the numerics of climt's columns: Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** The soil, `StableBoundaryLayer`, `SimpleBoundaryLayer` and `SimplePhysics` take one implicit step of column diffusion from climt-fv's equations and stop assembling matrices of their own, with no result moved beyond round-off.
+**Goal:** A boundary layer, soil or ice component of climt returns only its physics, and climt-fv does the numerics, so that two boundary-layer schemes differ only in their algorithm.
 
-**Architecture:** Code that works on whole arrays (the soil, and the JAX path of `StableBoundaryLayer`) calls `climt_fv.column_diffusion`. The three numba kernels, which work column by column, call one shared numba twin of it, `climt._core.column_diffusion.diffuse_column`, and a test holds the twin to climt-fv. Ice is a separate plan, because its results change.
+**Architecture:** climt-fv gets the geometry of an air column (`air_column`) and one implicit mixing step for it (`mix_column`), moved from climt's `ysu_boundary_layer/mixing.py`. One NumPy/JAX source defines each; a numba version inside climt-fv runs when the arrays are NumPy's and numba is installed, and callers do not see which ran. climt's schemes pass in diffusivities, nonlocal fluxes and the exchange with the surface. Soil, snow and ice use `climt_fv.column_diffusion` on whole arrays.
 
-**Tech Stack:** NumPy, numba, JAX (optional), climt-fv 0.3.0, sympl, pytest.
+**Tech Stack:** NumPy, numba (optional), JAX (optional), climt-fv, sympl, pytest.
 
-**Spec:** CliMT/climt#274, and section 7 of `docs/superpowers/specs/2026-12-26-ysu-boundary-layer-design.md`.
+**Spec:** CliMT/climt#274 and Joy's decision of 27 December: all numerics belong to climt-fv, with numba there for speed, and climt's components use only those. This plan replaces the first version of the same day, which kept numba kernels in climt.
 
-## Why the numba kernels stay
+## Who does what
 
-The issue asks for the speed before any kernel is replaced. Measured on 27 December (one thread, 28 levels, climt `a318dc43`, climt-fv 0.3.0, on a machine that other jobs were using, so good to some tens of percent):
-
-| | numba, now | climt-fv, NumPy |
+| | climt-fv | the scheme in climt |
 |---|---|---|
-| `StableBoundaryLayer` physics, 1 column | 0.013 ms | 1.8 ms |
-| the same, 128 columns | 0.54 ms | 2.2 ms |
-| the same, 18,048 columns | 81 ms | 105 ms |
-| the same, 18,048 columns, 5 threads | 23 ms | 99 ms |
-| four solves alone, 1 column | 0.007 ms | 0.38 ms (0.09 ms stacked into one call) |
-| soil step, 1 column | 0.003 ms | 0.055 ms |
-| soil step, 128 columns | 0.30 ms | 0.074 ms |
-| soil step, 9,000 columns | 22 ms | 2.0 ms |
+| layer masses, heights, interface density | `air_column` | |
+| diffusivities K, nonlocal fluxes | | its closure |
+| the surface | implicit exchange and known flux, inside the solve | the exchange coefficient or the flux |
+| heat variable, T + g z / c_p | `mix_column` | |
+| the solve, the fluxes that did it, friction heat | `mix_column` | |
+| response R of the lowest layer to a surface flux | `air_response` | |
 
-The paper's column takes 0.32 ms for a whole step with `build_column_model`, and the `SimplePhysics` kernel in it about 0.01 ms (`benchmarks/results/`). Four NumPy solves would more than double that step. The soil is the opposite case: it calls its kernel once per column from Python, so arrays win from about 128 columns, and 0.05 ms for one column is small beside the component's own overhead.
+## Measured before planning
 
-The numba twin costs what the present solver costs (1.14 µs per solve for both). Over 400 random columns it is within 1.9e-12 K of `climt_fv.column_diffusion` and within 1.4e-12 K of `_diffuse_profile`.
+27 December, 28 levels, climt `a318dc43`, climt-fv 0.3.0, on a machine busy with other jobs (load 25 to 60), so good to some tens of percent. "New" is a prototype of Tasks 1 and 3: geometry and mixing in climt-fv's form, Louis's K in a kernel of its own.
+
+| `StableBoundaryLayer`'s physics | today, 1 thread | new, 1 thread | today, 5 threads | new, 5 threads |
+|---|---|---|---|---|
+| 1 column | 0.012 ms | 0.010 ms | 0.023 ms | 0.010 ms |
+| 128 columns | 0.57 ms | 0.56 ms | 0.31 ms | 0.38 ms |
+| 2,048 columns | 17 ms | 23 ms | 3.8 ms | 6.7 ms |
+| 18,048 columns | 143 ms | 135 ms | 47 ms | 35 ms |
+
+So one call on arrays costs one column nothing. At 2,048 columns the new form was slower in every run (1.2 to 1.8 times); Task 3 has to measure this again on a quiet machine. NumPy instead of numba takes 1.8 ms for 1 column.
+
+- **Results.** `StableBoundaryLayer` moves by at most 5e-13 K and 1e-14 m/s in a step. Against YSU's present mixing, with nonlocal fluxes, friction heat, tracers and R, the numba form gives identical numbers.
+- **Compiling** took 7.7 s in a new process, so the kernels are cached on disk.
+- **A trap in numba 0.68.1.** In the first prototype `work[:] = 0.` inside a `prange` loop did not take effect where it stood, and vapour's nonlocal flux leaked into the tracers (an error of 8e-6). It happened only in parallel and only with nonlocal fluxes. With the work on one column in a plain `@njit` function that the `prange` loop calls, the result is exact. Task 1 requires that form and tests for it. The two boundary-layer kernels of climt do not have the fault (parallel and plain Python agree exactly).
 
 ## Global Constraints
 
-- Branches start from `origin/post-v1` and are reviewed before they merge there. Nothing goes to `develop`. Don't commit in `~/github/climt-post-v1`.
-- One branch per task. Tasks 1 and 2 are independent of the others; Tasks 4 and 5 need Task 3; Task 6 is last.
-- No result moves beyond round-off, except in Task 1. Bound: `rtol=1e-12`, `atol=1e-12 * max|field|`. If a cached output fails, fix the order of operations; don't regenerate the cache.
-- `import climt` imports neither `climt_fv` nor `jax`.
-- climt-fv is 0.3.0 or later. The `climt-dev` environment has 0.2.0 and other sessions share it, so don't upgrade it. Put 0.3.0 on the path, from the root of your worktree:
-
-```bash
-mkdir -p ../_climt_fv_0.3.0
-git -C ~/github/climt-fv archive v0.3.0 climt_fv | tar -x -C ../_climt_fv_0.3.0
-export PYTHONPATH=$PWD/../_climt_fv_0.3.0:$PWD NUMBA_NUM_THREADS=1 OMP_NUM_THREADS=1
-PY=~/miniconda3/envs/climt-dev/bin/python
-$PY -c "from climt_fv import column_diffusion"    # must print nothing
-```
-
-- Run test files that don't depend on each other as separate processes at the same time, at most five. `tests/test_implicit_coupling_column.py` takes minutes, so give it a process of its own.
-- Never run `tests/test_hd209458b_reproduction.py`.
-
-## Before this reaches `develop`
-
-After Task 2 `SecondBEST` needs climt-fv, which it does not need today, and climt-fv is not on PyPI. PyPI refuses a package that depends on a git address, so climt-fv has to be published there, and `climt-fv>=0.3,<1` added to `dependencies` in `pyproject.toml`, before a climt with Task 2 is released. Publishing is Joy's step. Until then `SecondBEST` raises the same `ImportError` as `YSUBoundaryLayer`, saying what to install.
+- Tasks 1 and 2 are in `CliMT/climt-fv`, from `origin/main`, by pull request. The others are in climt, one branch per task from `origin/post-v1`, each reviewed. Don't commit in `~/github/climt-post-v1`. Merging, tagging and publishing need Joy's word.
+- Results stay the same to round-off (`rtol=1e-12`, `atol=1e-12 * max|field|`) except in the commits marked **results change**, which give the measured change in physical units.
+- `import climt_fv` loads NumPy only: numba and JAX load at the first call that needs them. Without numba everything still works, on NumPy.
+- `import climt` does not load JAX.
+- climt-fv takes physical constants as arguments and never imports climt.
+- `climt-dev` is shared: don't upgrade its climt-fv. Put the new one on `PYTHONPATH`, ahead of the worktree, with `NUMBA_NUM_THREADS=1 OMP_NUM_THREADS=1`.
+- Run independent test files as separate processes at the same time, at most five. Never run `tests/test_hd209458b_reproduction.py`.
 
 ## Review Focus
 
-1. Warm soil under a net loss of heat (every night): it cools by the heat lost and no more (Task 1).
-2. A grid with one soil layer (`n_soil_interface_levels=2`), so no interior interface: the step runs and closes its budget (Task 2).
-3. climt-fv missing or too old: the error comes when the component is built, not at its first step, and says what to install (Task 2).
-4. `StableBoundaryLayer` on NumPy arrays without climt-fv: it works as before, since only its JAX path needs it (Task 5).
-5. A timestep that carries units (`UnytBackend`): results stay plain floats; the components' `float(timestep.total_seconds())` is kept (Task 3).
+1. More columns than the parallel threshold, with nonlocal fluxes and tracers together: each tracer is mixed with no flux but its own (Task 1).
+2. No numba (Pyodide): the same results, from NumPy (Task 1).
+3. One state with NumPy and JAX arrays mixed: the JAX path runs, and is not sent to numba (Task 1).
+4. Ice at the melting point under strong heating, and ice that is almost gone: energy closes and nothing is NaN (Task 6).
+5. A soil with one layer, or ice with two levels: the soil steps; the ice refuses fewer than 3 levels when it first sees them, saying so (Tasks 5 and 6).
 
 ---
 
-### Task 1: Soil warmer than freezing no longer drops to freezing when it loses heat
+### Task 0: Soil warmer than freezing (done, reviewed)
 
-A bug found while reading the kernel. When the applied surface flux is zero or negative, `_best_subsurface_step` caps the whole column at the freezing point (`if applied <= 0: T_new = np.minimum(T_new, Tf)`). Soil at 290 K under a net flux of -20 W m⁻² has 273.15 K in all layers after one step of 10 minutes. The cap has been there since `6dbcb407` (July), and it is on `develop`. The AMIP runs use `BucketHydrology` and are not affected.
+`fix/warm-soil-freezing`, 23087237, from `origin/develop`. It conflicts with `post-v1` only in `HISTORY.rst`. Task 5 needs it.
 
-The cap can go. The line before it already adds the latent heat of what freezes or melts, limited by the water or ice present, and that brings a layer to freezing exactly when it should. Without the cap, over 20,000 random steps, the budget closes to 4e-9 W m⁻² (7e5 with it), and no layer holds ice above freezing or water below it. The soil's tests and cached outputs pass unchanged.
+---
 
-This is a change of physics, so it is a commit of its own, before the solver changes.
+### Task 1: climt-fv mixes an air column
 
-**Files:**
-- Modify: `climt/_components/second_best/kernels.py`, `tests/test_conservation.py` (`TestSecondBESTEnergy.modify_state`), `HISTORY.rst`
-- Test: `tests/test_second_best.py`
+**Files (climt-fv):**
+- Create: `climt_fv/air_column.py`, `climt_fv/_air_column_numba.py`, `tests/test_air_column.py`
+- Modify: `climt_fv/diffusion.py`, `climt_fv/__init__.py`, `pyproject.toml` (extra `numba = ["numba>=0.59"]`), `tests/test_import_hygiene.py`, `AGENTS.md` ("One of each", and the layer diagram), `HISTORY.rst`, the CI job that has numba
 
-- [ ] **Step 1: Write the failing test**
+**Interfaces, produced:**
 
 ```python
-@pytest.mark.parametrize("flux", (-300.0, -20.0, 0.0, 20.0))
-@pytest.mark.parametrize("ice", (0.0, 0.1))
-def test_subsurface_step_keeps_its_energy(flux, ice):
-    """The soil changes by the heat that enters it, on both sides of freezing."""
-    from climt._components.second_best.kernels import _best_subsurface_step
+class AirColumn(NamedTuple):
+    z: Any             # (n, ncol), m above the ground
+    z_interface: Any   # (n + 1, ncol)
+    rho: Any           # (n - 1, ncol), interior interfaces
+    mass: Any          # (n, ncol), kg m-2
+    coupling: Any      # (n - 1, ncol), g rho^2 / (p_below - p_above); times K, the conductance
 
-    cv, dz, dt, Tf, Lf, rho_w = 2.0e6, 0.1, 600.0, 273.15, 3.34e5, 1000.0
-    T = np.linspace(271.0, 290.0, 6)
-    X_w, X_i = np.full(6, 0.2), np.full(6, ice)
-    T_new, _, X_i_new, applied = _best_subsurface_step(
-        T, X_w, X_i, flux, dt, dz, 1.5, cv, Tf, Lf, rho_w, 0.0, T[-1])
+class Mixing(NamedTuple):          # what a scheme returns
+    K_heat: Any; K_scalar: Any; K_momentum: Any        # (n - 1, ncol), m2 s-1
+    heat: Any = None; vapour: Any = None               # nonlocal fluxes over rho, upward; None is zero
+    momentum_u: Any = None; momentum_v: Any = None
 
-    def energy(T, X_i):
-        return dz * np.sum(cv * T - rho_w * Lf * X_i)
+class SurfaceEnd(NamedTuple):      # flux + exchange * (target - new value of the lowest layer)
+    flux: Any = 0.; exchange: Any = 0.; target: Any = 0.
 
-    assert (energy(T_new, X_i_new) - energy(T, X_i)) / dt == pytest.approx(applied, abs=1e-6)
+def air_column(T, q, p, p_int, ps, Rd, g, eps_v) -> AirColumn
+def mix_column(T, q, u, v, tracers, column, mixing, heat_end, vapour_end, drag, cp, g, dt,
+               friction_heating=False) -> Mixed
+def air_response(column, K_heat, dt) -> R    # (ncol,), m2 s kg-1
 ```
 
-- [ ] **Step 2: Run it.** `$PY -m pytest -q tests/test_second_best.py -k keeps_its_energy`. Expected: 3 failed, 5 passed. The three without ice and with flux -300, -20 and 0 fail. With ice they pass today, because melting it takes up the heat before the cap acts.
-- [ ] **Step 3: Delete the two lines of the cap** in `_best_subsurface_step`.
-- [ ] **Step 4: Make the conservation test harder.** In `TestSecondBESTEnergy.modify_state` start the soil at 290 K instead of 260 K, and cut the comment down to its point 1 (no water or ice, so that `amount` need not count latent heat). Point 2 described the cap.
-- [ ] **Step 5: Run** `tests/test_second_best.py`, `tests/test_conservation.py`, `tests/test_components.py -k SecondBEST`, `tests/test_surfaces.py`, `tests/test_air_response_surfaces.py` and `tests/test_implicit_coupling_column.py`. Expected: all pass, no cache changed.
-- [ ] **Step 6: Commit**, with a `**Fixed**` entry in `HISTORY.rst` that gives the 290 K example: `fix(second-best): soil above freezing no longer drops to freezing when it loses heat`.
+`tracers` is one array `(ntracer, n, ncol)`, as in `climt_fv.tracers`, and so is `Mixed.tracers`; `Mixed`'s other fields keep the names they have in climt. `heat_end.flux` is in W m-2 and its `target` in K.
 
----
-
-### Task 2: The soil steps with `climt_fv.column_diffusion`
-
-**Files:**
-- Create: `climt/_core/climt_fv_support.py`
-- Modify: `climt/_components/second_best/kernels.py`, `climt/_components/second_best/component.py` (`__init__`, step 5 of `array_call`), `climt/_components/ysu_boundary_layer/component.py` (`_column_diffusion` goes), `docs/user-guide/second_best.qmd`, `HISTORY.rst`
-- Test: `tests/test_second_best.py`
-
-**Interfaces:**
-- Produces: `climt._core.climt_fv_support.require_column_diffusion(component_name: str) -> Callable`. It returns `climt_fv.column_diffusion`, or raises `ImportError` with today's YSU message and `component_name` in place of `YSUBoundaryLayer`.
-- Produces: `_best_subsurface_step(T, X_w, X_i, surface_flux_bc, dt, dz, kappa, cv, Tf, Lf, rho_w, flux_coefficient=0.0, reference_temperature=0.0, xp=np) -> (T_new, X_w_new, X_i_new, applied)`. The order of arguments is today's. `T`, `X_w`, `X_i` are `(n,)` or `(n, ncol)`, the surface at index `n - 1`; the arguments of a column are scalars or `(ncol,)`; `applied` has the shape of `T[-1]`. It is no longer jitted.
-
-The equations in climt-fv's terms (a flux is positive towards increasing index, here upwards):
-
-- `mass = cv * dz` in every layer, `conductance = kappa / dz` on the `n - 1` interior interfaces;
-- `flux` is zero but for `flux[n] = -surface_flux_bc`;
-- `last = (flux_coefficient, reference_temperature)`, and `applied = -fluxes[-1]`.
-
-- [ ] **Step 1: Save the reference.** On the commit before this task, write the kernel's four outputs for these inputs to a file outside the repository: `rng = np.random.default_rng(0)`, 200 columns of 8 layers, `T` 262 to 300 K, `X_w` 0 to 0.4, `X_i` 0 to 0.2, net flux -300 to 300 W m⁻², `dz` 0.05 to 0.5 m, `kappa` 0.3 to 2.5, `cv` 1e6 to 3e6, `flux_coefficient` 0 in half of the columns and 20 in the rest, `dt` 600 s.
-- [ ] **Step 2: Write the failing tests**
+- [ ] **Step 1: Save a golden fixture** `tests/golden/air_column.npz` from climt `a318dc43`: inputs and outputs of `layer_heights`, `mix_column` and `air_response`, for 28 levels and 80 columns, `K` between 0.01 and 100 m2/s, nonlocal fluxes of 0.05 K m/s, 2e-5 m/s and 0.02 m2/s2, two tracers, friction heat on and off, and the three kinds of surface (exchange, known flux, none).
+- [ ] **Step 2: Write the failing tests.** `golden()` returns the arguments of `mix_column`; `plain` is the NumPy path (the numba loader patched to return `None`).
 
 ```python
-def _soil(ncol, n=8):
-    rng = np.random.default_rng(1)
-    T = rng.uniform(262.0, 300.0, (n, ncol))
-    return (T, rng.uniform(0.0, 0.4, (n, ncol)), rng.uniform(0.0, 0.2, (n, ncol)),
-            rng.uniform(-300.0, 300.0, ncol), 600.0, rng.uniform(0.05, 0.5, ncol),
-            rng.uniform(0.3, 2.5, ncol), rng.uniform(1e6, 3e6, ncol),
-            273.15, 3.34e5, 1000.0, np.full(ncol, 20.0), T[-1].copy())
+@pytest.mark.parametrize("path", ("numpy", "numba", "jax"))
+def test_golden(path): ...                    # every field of Mixed, z, rho and R, rtol 1e-12
 
+@pytest.mark.parametrize("ncol", (1, 80))     # serial and parallel
+def test_a_tracer_feels_no_flux_but_its_own(ncol):
+    args = golden(ncol)                       # with nonlocal fluxes of heat, vapour and momentum
+    mixed = mix_column(**args)
+    column, K = args["column"], args["mixing"].K_scalar
+    for before, after in zip(args["tracers"], mixed.tracers):
+        alone, _ = column_diffusion(before, column.mass, column.coupling * K,
+                                    np.zeros_like(column.z_interface), args["dt"])
+        np.testing.assert_allclose(after, alone, rtol=1e-13)
 
-def _column(args, k):
-    return [a[..., k] if isinstance(a, np.ndarray) else a for a in args]
+def test_energy_closes_with_friction_heat():
+    """c_p T + g z + kinetic energy changes by the surface heat flux alone."""
 
-
-def test_soil_columns_are_independent():
-    from climt._components.second_best.kernels import _best_subsurface_step
-    args = _soil(5)
-    together = _best_subsurface_step(*args)
-    for k in range(5):
-        for a, b in zip(together, _best_subsurface_step(*_column(args, k))):
-            np.testing.assert_allclose(a[..., k], b, rtol=1e-13)
-
-
-def test_soil_of_one_layer():
-    """No interior interface: the layer changes by the applied flux alone."""
-    from climt._components.second_best.kernels import _best_subsurface_step
-    T_new, _, _, applied = _best_subsurface_step(
-        np.array([290.0]), np.zeros(1), np.zeros(1), -50.0, 600.0, 0.1, 1.5, 2.0e6,
-        273.15, 3.34e5, 1000.0)
-    assert applied == pytest.approx(-50.0)
-    assert T_new[0] == pytest.approx(290.0 - 50.0 * 600.0 / (2.0e6 * 0.1), rel=1e-13)
-
-
-@pytest.mark.jax
-def test_soil_step_on_jax_arrays():
-    pytest.importorskip("jax")
-    from jax import numpy as jnp
-    from climt._components.second_best.kernels import _best_subsurface_step
-    args = _soil(5)
-    on_jax = [jnp.asarray(a) if isinstance(a, np.ndarray) else a for a in args]
-    for a, b in zip(_best_subsurface_step(*on_jax, xp=jnp), _best_subsurface_step(*args)):
-        np.testing.assert_allclose(a, b, rtol=1e-12, atol=1e-15)
-
-
-def test_without_climt_fv_the_soil_is_refused_when_built(monkeypatch):
-    import sys
-    monkeypatch.setitem(sys.modules, "climt_fv", None)    # as if it were not installed
-    with pytest.raises(ImportError, match="SecondBEST needs climt_fv.column_diffusion"):
-        SecondBEST()
+def test_without_numba_numpy_runs(monkeypatch): ...    # sys.modules["numba"] = None; same as golden
+def test_numpy_and_jax_arrays_together_give_jax(): ...
+def test_inputs_are_not_changed(): ...
 ```
 
-  Enable x64 in the JAX test the way the other `jax` tests of climt do.
+  `test_import_hygiene.py` also asserts that numba is loaded after the first call on NumPy arrays, and not before.
 
-- [ ] **Step 3: Run them.** Expected: failures from the two-dimensional input, the `xp` keyword and the missing error.
-- [ ] **Step 4: Write `require_column_diffusion`,** and use it in `YSUBoundaryLayer` in place of `_column_diffusion`.
-- [ ] **Step 5: Rewrite `_best_subsurface_step`** on arrays with the equations above. The freeze/melt part keeps its formulas, with `xp` for `np`. `SecondBEST.__init__` calls `require_column_diffusion("SecondBEST")`.
-- [ ] **Step 6: Replace the loop over columns** in `SecondBEST.array_call` by one call on the land columns, and write its outputs back with `land_mask`.
-- [ ] **Step 7: Compare with Step 1's file.** Expected: all four outputs within the global bound. Put the largest temperature and flux differences in the commit message.
-- [ ] **Step 8: Run** the files of Task 1's Step 5, `tests/test_ysu_boundary_layer.py` and `tests/test_jax_isolation.py`. Expected: all pass, no cache changed.
-- [ ] **Step 9: Docs.** In `second_best.qmd` the solve is climt-fv's, and `SecondBEST` needs climt-fv 0.3.0. `HISTORY.rst`: a `**Changed**` entry that says the same.
-- [ ] **Step 10: Commit** `refactor(second-best): the soil mixes with climt_fv.column_diffusion, all columns at once`.
+- [ ] **Step 3: Move the source.** `air_column` is climt's `layer_heights` plus density and mass; the rest is `mixing.py`. Keep the order of operations.
+- [ ] **Step 4: Write the numba kernels.** One `@njit` function takes one step of one column (matrix, solve, fluxes, both ends); one `@njit` function does all the work on column `c`; a serial and a parallel driver, with different names because numba's cache would confuse them, only loop and call it. `cache=True`. Parallel from 64 columns. No assignment to a slice inside `prange`.
+- [ ] **Step 5: `column_diffusion` uses the same step** for NumPy arrays of one or two dimensions, after broadcasting. Its present tests pass on both paths.
+- [ ] **Step 6: Time it** with 1, 128, 2,048 and 18,048 columns on 1 and 5 threads; put the table in the pull request.
+- [ ] **Step 7: Run** the fast suite and flake8, commit, open the pull request.
 
 ---
 
-### Task 3: One numba column step, used by both simple boundary layers
+### Task 2: Release climt-fv 0.4.0, and climt requires it
 
-**Files:**
-- Create: `climt/_core/column_diffusion.py`, `tests/test_column_diffusion.py`
-- Modify: `climt/_components/simple_boundary_layer/component.py`, `climt/_components/stable_boundary_layer/component.py`, and the tests that import `_diffuse_profile` (`tests/test_air_response.py`, `tests/test_louis_diffusivity.py`, `tests/test_simple_boundary_layer.py`)
+**Files (climt):** `pyproject.toml`, the CI workflows, `climt/_components/ysu_boundary_layer/component.py`, `climt/_components/sea_ice_itd/transport.py`, `climt/_core/climt_fv_cloud.py`, the tests that skip without climt-fv, `HISTORY.rst`, the installation page
 
-**Interfaces:**
-- Produces: `diffuse_column(c, mass, conductance, dt, flux, exchange, target) -> new_c`, decorated with `@jit_compile`. `c` and `mass` are `(n,)`, `conductance` is `(n - 1,)`, the others are floats. `flux` is the known flux into layer 0, `exchange * (target - new_c[0])` the implicit one, and nothing crosses the other end. It equals `climt_fv.column_diffusion(c, mass, conductance, [flux, 0, ..., 0], dt, first=(exchange, target))[0]`. It solves with `solve_tridiagonal` and does not change its inputs.
+- [ ] **Step 1: Joy tags 0.4.0** on GitHub. PyPI is needed only before a climt release that contains this plan, because PyPI refuses packages that depend on a git address.
+- [ ] **Step 2:** add `"climt-fv>=0.4,<1"` to `dependencies` and the `numba` extra; CI and `scripts/bootstrap_dev_env.sh` install the tag from GitHub until PyPI has it. climt-fv is pure Python, so the Pyodide wheel keeps working.
+- [ ] **Step 3:** import climt-fv at the top of the modules that use it, and remove the lazy imports with their error messages and `importorskip`s. `test_import_climt_does_not_import_climt_fv` becomes a test that `import climt` loads no JAX.
+- [ ] **Step 4:** run the files changed and `tests/test_jax_isolation.py`; commit.
 
-What the two kernels pass:
+---
 
-| Was | Becomes |
-|---|---|
-| layer thickness inside the matrix | `mass = (p_int[:-1] - p_int[1:]) / g` |
-| `rho`, `diff` | `conductance = g * rho * rho * K / (p[:-1] - p[1:])` |
-| `beta_h`, `beta_h * Ts` | `exchange = cond_h`, `target = Ts` (`qs` for vapour) |
-| `g dt F / (Cp dp0)`, `g dt F / (Lv dp0)` | `flux = F / Cp`, `flux = F / Lv` |
-| `beta_m` | `exchange = cond_m`, `target = 0` |
-| the response: a unit source, then `* g dt / dp0` | `flux = 1` on a column of zeros; the response is `new_c[0]` itself |
+### Task 3: The boundary layers use it
 
-- [ ] **Step 1: Save the reference.** On the commit before this task, write the outputs and diagnostics of `SimpleBoundaryLayer` and `StableBoundaryLayer` to a file outside the repository, for `surface_fluxes` in `'bulk'`, `'external'` and `None`, both values of `diffuse`, and `report_air_response=True` where the mode allows it. State: 28 levels, 16 columns, seeded perturbations of 0.3 K and 1 m/s, `dt` 600 s. Also save the time of each kernel for 1 column.
-- [ ] **Step 2: Write the failing tests** in `tests/test_column_diffusion.py`
+One commit per scheme. Before each, save the component's outputs for `surface_fluxes` in `'bulk'`, `'external'` and `None`, with and without `report_air_response`, for 28 levels and 80 columns.
+
+**Files (climt):** the three components, `stable_boundary_layer/{diffusivity,kernels_jax}.py`, their tests and docs pages, `HISTORY.rst`. **Deleted:** `ysu_boundary_layer/mixing.py`, `_diffuse_profile`, `diffuse_profile_jax`, `layer_heights`.
+
+- [ ] **Step 1: `YSUBoundaryLayer`.** `_closure` returns a `Mixing` (and the height); `louis_column` takes an `AirColumn` and returns the two K. Same to round-off on NumPy and JAX.
+- [ ] **Step 2: `StableBoundaryLayer`.** The numba kernel is reduced to `louis_diffusivities(T, q, u, v, p, z, params, long_tail) -> (K_m, K_h)`; the JAX path uses `louis_column`. Both then call `mix_column`. Same to round-off.
+- [ ] **Step 3: `SimpleBoundaryLayer`.** Its kernel returns `(K, boundary_layer_height)`. It has one K for heat, vapour and momentum. In this commit it keeps its own heights of the interfaces and its 0.608, so the results are the same to round-off.
+- [ ] **Step 4: `SimpleBoundaryLayer` takes the heights of `AirColumn`. Results change.** Its own come from a separate hypsometric sum. Measured over a day with dry profiles of 0, 6.5 and 9.8 K/km: temperature by at most 0.04 K with 28 levels and 0.01 K with 60, and the layer's top by at most 12 m of 12 km. Its 0.608 becomes `Rv/Rd - 1` in the same commit; measure both together again.
+- [ ] **Step 5: Friction heat.** `StableBoundaryLayer` and `SimpleBoundaryLayer` get the keyword `friction_heating=False`, with YSU's meaning. Their defaults, and YSU's `True`, do not change. Test: with the keyword on, energy closes, in the pattern of YSU's test.
+- [ ] **Step 6: `diffuse='temperature'` goes. Results change for whoever used it.** The heat variable is numerics now, and `mix_column` has one. The option only reproduces results from before September 2026, and mixes towards a stable layer. The keyword `diffuse` is removed from both components, with a `**Removed**` entry in `HISTORY.rst`, and from the tests, the docs pages and `scripts/experiments/implicit_coupling_trappist_column.py`.
+- [ ] **Step 7: Time it** on a quiet machine, before and after, for Task 1's four sizes. At most 1.1 times as long for 1 column and 1.25 times for the others; if slower, stop and report.
+- [ ] **Step 8: Run** the boundary-layer, YSU, air-response, coupling, conservation, tracer and JAX column tests. No cached output changes, except `SimpleBoundaryLayer`'s in Step 4.
+
+---
+
+### Task 4: `SimplePhysics` says that it stays apart
+
+Joy: it does not change. It keeps its published numerics: potential temperature, a density without vapour, the surface fluxes before the solve.
+
+- [ ] Its docstring and docs page say that it differs from the other boundary layers in its numerics too, so a comparison with them is not one of algorithms alone. Commit.
+
+---
+
+### Task 5: The soil
+
+**Files (climt):** `climt/_components/second_best/{kernels,component}.py`, `tests/test_second_best.py`, `docs/user-guide/second_best.qmd`, `HISTORY.rst`
+
+**Interfaces:** `_best_subsurface_step(T, X_w, X_i, surface_flux_bc, dt, dz, kappa, cv, Tf, Lf, rho_w, flux_coefficient=0.0, reference_temperature=0.0) -> (T_new, X_w_new, X_i_new, applied)`, on `(n,)` or `(n, ncol)`, no longer jitted.
+
+In climt-fv's terms: `mass = cv dz`, `conductance = kappa / dz`, `flux` zero but for `-surface_flux_bc` at the top, `last = (flux_coefficient, reference_temperature)`, and `applied = -fluxes[-1]`.
+
+- [ ] **Step 1: Save the outputs** for 200 random columns of 8 layers (T 262 to 300 K, water 0 to 0.4, ice 0 to 0.2, flux -300 to 300 W m-2, `flux_coefficient` 0 or 20).
+- [ ] **Step 2: Write the failing tests:** five columns together equal each alone (`rtol=1e-13`); one layer changes by the applied flux alone; JAX arrays give NumPy's results (`rtol=1e-12`).
+- [ ] **Step 3: Rewrite the kernel,** and replace the loop over columns in `array_call` by one call on the land columns.
+- [ ] **Step 4: Compare and time.** Same to round-off. On plain NumPy the step took 0.055 ms instead of 0.003 ms for 1 column, 0.07 instead of 0.30 ms for 128, and 2 instead of 22 ms for 9,000; the numba path of Task 1 should help the first.
+- [ ] **Step 5: Run** the `SecondBEST`, surface and coupling tests; docs; commit.
+
+---
+
+### Task 6: Snow and ice
+
+Two faults of the present solver, both found while planning.
+
+1. **Too much conduction.** The state puts `n` temperatures on levels `H / (n - 1)` apart, and the components solve with `H / n`. A linear profile through 1 m of ice with 20 K across it conducts 44.4 W m-2. `LandIce` gives 55.5 with 5 levels, 49.3 with 10 (the default) and 45.9 with 30. `SeaIce` has the same line. This is on `develop` too.
+2. **A skin that stores no heat.** The top row of the matrix has no storage and the interior is Crank-Nicolson, so the column's energy does not close.
+
+The finite volumes: every level is the centre of a volume, and the first and last have half of one, so the state keeps its meaning and `surface_temperature` stays the top level. Error of the skin temperature after a day, 1 m of ice, a flux of 20 W m-2 into it, against 400 levels:
+
+| levels | the components today | spacing corrected | finite volumes |
+|---|---|---|---|
+| 5 | +4.6 K | +3.5 K | -0.4 K |
+| 10 | +2.1 K | +1.5 K | -0.07 K |
+| 30 | +0.6 K | +0.4 K | -0.01 K |
+
+With a surface flux that responds to the skin by 15 W m-2 K-1, as over real ice, today's error with 10 levels is 0.25 K and the finite volumes' below 0.01 K. The budget closes to 1e-10 W m-2.
+
+**Files (climt):** `climt/_components/{land_ice,sea_ice}/component.py`, their tests, docs pages and caches, `HISTORY.rst`. Create `climt/_core/ice_column.py`. **Deleted at the end:** `snow_ice_column.py`, `snow_ice_column_jax.py`, `land_ice/kernels_jax.py`.
+
+**Interfaces:** `ice_step(T, dz, rho_c, kappa, base_temperature, flux, coefficient, T_melt, eps, dt) -> IceStep(T, base_flux, melt_flux, applied)`, for NumPy and JAX; `T` is `(n, ncol)` with the base at 0, `rho_c` and `kappa` are `(n - 1, ncol)`, and fluxes are in W m-2.
+
+- `mass` of a level is half of each layer beside it: `0.5 dz (rho_c below + rho_c above)`.
+- The base level is held at `base_temperature`: solve for the levels above it, with `first = (kappa[0] / dz, base_temperature)`. The heat stored in the base's half volume when that temperature changes is part of `base_flux`.
+- Top not melting: `last = (coefficient, T_top_old + flux / coefficient)`, or the known flux where `coefficient` is 0.
+- Top melting: solve for the levels between, with `last = (kappa[-1] / dz, T_melt)`. `melt_flux` is the applied flux at `T_melt`, less what is conducted down, less what warms the top's half volume to `T_melt`.
+- Both are solved for every column and `where` picks one, as the JAX twin does now. The rules that choose between them stay.
+
+- [ ] **Step 1: Correct the spacing. Results change,** a commit of its own: `dz = total_height / (num_layers - 1)` in the three kernels. Test: the linear profile above gives 44.4 W m-2 within 1e-3 for 5, 10 and 30 levels.
+- [ ] **Step 2: Write the failing tests** of `ice_step`: energy closes to 1e-8 W m-2 over 500 random columns, melting and not, with snow and without; with 10 levels the skin is within 0.1 K of 400 levels in the table's case; NumPy equals JAX; no NaN for 1 mm of ice; fewer than 3 levels raise `ValueError`.
+- [ ] **Step 3: Write `ice_step`,** and use it in both components. **Results change.** The bookkeeping of thickness, snow, albedo and melt energy keeps its formulas.
+- [ ] **Step 4: Measure on Earth:** a year of `SeaIce` and of `LandIceSurface` in one column at 80 N and over Greenland, with the real components and `CoupledSurface`, before Step 1, after it and after Step 3. Put the changes of skin temperature, thickness and flux at the base in the commit message.
+- [ ] **Step 5:** regenerate only the ice caches, run the ice, surface, coupling and conservation tests, update the docs, delete the old solvers, commit.
+
+---
+
+### Task 7: The rule, and a test that keeps it
+
+**Files (climt):** `AGENTS.md`, `climt/_core/tridiagonal.py` (docstring), `tests/test_numerics_live_in_climt_fv.py`
+
+- [ ] **Step 1: The test** reads every file under `climt/_components` and fails on an import of climt's tridiagonal solvers, and on a function whose name contains `diffuse`, `advect`, `upwind`, `upstream` or `flux_divergence`, outside this list, which gives a reason for each entry:
 
 ```python
-def _columns():
-    rng = np.random.default_rng(3)
-    for _ in range(200):
-        n = int(rng.integers(1, 40))
-        yield (rng.normal(280.0, 8.0, n), rng.uniform(50.0, 900.0, n),
-               10.0 ** rng.uniform(-5.0, 2.0, n - 1), 10.0 ** rng.uniform(1.5, 4.5),
-               rng.normal(0.0, 0.2), rng.choice([0.0, 0.01, 0.1]), 300.0)
-
-
-def test_equals_climt_fv():
-    fv = pytest.importorskip("climt_fv")
-    if not hasattr(fv, "column_diffusion"):
-        pytest.skip("climt-fv is older than column_diffusion")
-    for c, mass, conductance, dt, flux, exchange, target in _columns():
-        faces = np.zeros(len(c) + 1)
-        faces[0] = flux
-        expected, _ = fv.column_diffusion(c, mass, conductance, faces, dt, first=(exchange, target))
-        np.testing.assert_allclose(
-            diffuse_column(c, mass, conductance, dt, flux, exchange, target), expected, rtol=1e-12)
-
-
-def test_content_changes_by_what_enters():
-    for c, mass, conductance, dt, flux, exchange, target in _columns():
-        new = diffuse_column(c, mass, conductance, dt, flux, exchange, target)
-        entered = dt * (flux + exchange * (target - new[0]))
-        assert np.sum(mass * (new - c)) == pytest.approx(entered, abs=1e-11 * np.sum(mass * c))
-
-
-def test_inputs_are_not_changed():
-    c, mass, conductance = np.array([300.0, 290.0]), np.array([500.0, 400.0]), np.array([0.1])
-    before = [a.copy() for a in (c, mass, conductance)]
-    diffuse_column(c, mass, conductance, 600.0, 0.1, 0.05, 301.0)
-    for a, b in zip((c, mass, conductance), before):
-        np.testing.assert_array_equal(a, b)
+EXEMPT = {
+    "simple_physics/kernel.py": "keeps its published numerics",
+    "sea_ice_itd/mechanics.py": "ridging spreads ice in thickness; no operator for it in climt-fv",
+    "sea_ice_itd/transport.py": "calls climt_fv.ffsl_sweep",
+    "codron_ocean/kernels.py": "until climt-fv has the ocean's transport",
+    "codron_ocean/kernels_jax.py": "until climt-fv has the ocean's transport",
+}
 ```
 
-- [ ] **Step 3: Run them.** Expected: `ModuleNotFoundError` for `climt._core.column_diffusion`.
-- [ ] **Step 4: Write `diffuse_column`,** use it in both kernels as in the table, and delete `_diffuse_profile`.
-- [ ] **Step 5: Move the old tests.** Those of `_diffuse_profile` in `test_simple_boundary_layer.py` go where `test_column_diffusion.py` covers them (no-flux, prescribed source, no mutation); the analytic two-layer case moves there, rewritten for `diffuse_column`. The other two files call `diffuse_column` through the table. Keep the unyt test of `SimpleBoundaryLayer`, and correct the name in its message.
-- [ ] **Step 6: Compare with Step 1's file.** Expected: within the global bound; each kernel at most 1.1 times its old time for 1 column, best of 5.
-- [ ] **Step 7: Run** `tests/test_column_diffusion.py`, `test_simple_boundary_layer.py`, `test_stable_boundary_layer.py`, `test_louis_diffusivity.py`, `test_air_response.py`, `test_boundary_layer_tracers.py`, `test_conservation.py` and `test_components.py -k BoundaryLayer`. Expected: all pass, no cache changed.
-- [ ] **Step 8: Commit** `refactor(boundary-layer): one numba column step, the twin of climt_fv.column_diffusion`.
-
----
-
-### Task 4: `SimplePhysics` uses the same step
-
-**Files:**
-- Modify: `climt/_components/simple_physics/kernel.py`
-- Test: `tests/test_simple_physics_port.py` (as it is), `benchmarks/results/simple_physics_port.txt`
-
-**Interfaces:**
-- Consumes: `diffuse_column` of Task 3.
-
-In this kernel index 0 is the top. The surface fluxes are applied before the diffusion, so `flux`, `exchange` and `target` are all 0. `mass = pdel / g`, and `conductance[k] = g * K[k + 1] * rho * rho / (pmid[k + 1] - pmid[k])`, with `km` for the winds and `ke` for potential temperature and vapour.
-
-- [ ] **Step 1: Save the reference.** On the commit before this task, write the outputs of `simple_physics_kernel` for every case in the fixture file of `test_simple_physics_port.py` to a file outside the repository.
-- [ ] **Step 2: Replace the four solves.** Delete the work rows `_CA`, `_CC`, `_CAM`, `_CCM` and renumber the rest and `_NWORK`.
-- [ ] **Step 3: Compare with Step 1's file.** Expected: within the global bound.
-- [ ] **Step 4: Run** `tests/test_simple_physics_port.py`, `test_per_column_parameters.py`, `test_reed_jablonowski_drag.py`, `test_condensible_components.py` and `test_components.py -k SimplePhysics`. Expected: all pass, no cache changed.
-- [ ] **Step 5: Time it.** `NUMBA_NUM_THREADS=1 $PY benchmarks/benchmark_simple_physics_port.py` on the old and the new commit, one after the other. Expected: the kernel takes at most 1.1 times as long. Commit the new results file; if the ratio is larger, stop and report.
-- [ ] **Step 6: Commit** `refactor(simple-physics): diffuse with the shared column step`.
-
----
-
-### Task 5: The JAX path of `StableBoundaryLayer` calls climt-fv
-
-**Files:**
-- Modify: `climt/_components/stable_boundary_layer/kernels_jax.py`, `HISTORY.rst`, the docs page of `StableBoundaryLayer`
-- Test: `tests/test_stable_boundary_layer.py`
-
-**Interfaces:**
-- Consumes: `require_column_diffusion` of Task 2, and the table of Task 3 (the same `mass`, `conductance`, `flux`, `exchange` and `target`, on `(nlev, ncol)`).
-
-- [ ] **Step 1: Write the failing test,** marked `jax`: with `monkeypatch.setattr("climt_fv.column_diffusion", counted)`, where `counted` counts its calls and passes them on, one call of the component on JAX arrays makes four calls (temperature, vapour, two winds), and five with `report_air_response=True`. Import `column_diffusion` when the kernel runs, not at the top of the module.
-- [ ] **Step 2: Replace `diffuse_profile_jax`** and delete it.
-- [ ] **Step 3: Check the path without climt-fv.** Test: with `monkeypatch.setitem(sys.modules, "climt_fv", None)`, `StableBoundaryLayer` still steps a NumPy state, and a JAX state raises `ImportError` matching `StableBoundaryLayer needs climt_fv.column_diffusion`.
-- [ ] **Step 4: Run** the `jax` tests of `test_stable_boundary_layer.py`, `test_louis_diffusivity.py`, `test_jax_differentiation.py`, `test_jax_isolation.py` and the JAX column and GCM tests (`git grep -l "StableBoundaryLayer" tests | xargs grep -l jax`). Expected: all pass. The comparison with the numba kernel stays the oracle.
-- [ ] **Step 5: Commit** `refactor(stable-boundary-layer): the JAX path mixes with climt_fv.column_diffusion`. The message says that a long JAX run will not repeat an earlier one bit for bit, because round-off grows in a chaotic model. The frozen AMIP is safe at its tag.
-
----
-
-### Task 6: The rule, and a test that keeps it
-
-**Files:**
-- Modify: `AGENTS.md` ("One implementation per formula"), the docstring of `climt/_core/tridiagonal.py`
-- Test: `tests/test_column_diffusion.py`
-
-- [ ] **Step 1: Write the test**
-
-```python
-def test_no_component_builds_its_own_diffusion_matrix():
-    """Column diffusion is climt_fv.column_diffusion or its twin diffuse_column."""
-    root = pathlib.Path(climt.__file__).parent / "_components"
-    allowed = {"sea_ice_itd/mechanics.py"}      # ridging, not diffusion
-    users = {str(path.relative_to(root)) for path in root.rglob("*.py")
-             if "solve_tridiagonal" in path.read_text(encoding="utf-8")}
-    assert users == allowed
-```
-
-- [ ] **Step 2: Run it.** Expected: it passes, since Tasks 2 to 5 removed the others. Check that it can fail: it must fail on `origin/post-v1` as it was before Task 2.
-- [ ] **Step 3: Change `AGENTS.md`.** The line on tridiagonal solves becomes: "column diffusion: `climt_fv.column_diffusion` for whole arrays (NumPy and JAX), and its numba twin `diffuse_column` (`climt/_core/column_diffusion.py`) inside column kernels; snow and ice still use `climt/_core/snow_ice_column.py`". A second line: "other tridiagonal systems: `solve_tridiagonal` (`climt/_core/tridiagonal.py`) and its JAX twin". `tridiagonal.py` stays: `diffuse_column`, the interpolation, the snow and ice columns and the sea-ice mechanics use it. Its docstring no longer tells diffusion components to call it directly.
-- [ ] **Step 4: Run the full suite,** split into five processes, without `tests/test_hd209458b_reproduction.py`. Compare the failures with `origin/post-v1` and report any that are new.
-- [ ] **Step 5: Commit** `docs: column diffusion comes from climt-fv; a test keeps it so`.
+  Check that it fails on `origin/post-v1` as it was before Task 3. A name cannot catch everything, so the rule is also for reviewers.
+- [ ] **Step 2: `AGENTS.md`,** "One implementation per formula": "Numerics belong to climt-fv: diffusion, advection, the geometry of a column, implicit surface exchange. A component returns its physics (diffusivities, fluxes, exchange coefficients) and calls climt-fv for the step. If climt-fv lacks an operator, add it there, with its numba version." `solve_tridiagonal` stays for the interpolation, ridging and `SimplePhysics`.
+- [ ] **Step 3: Run the full suite** in at most five processes, compare with `origin/post-v1`, commit.
 
 ---
 
 ## Not in this plan
 
-`SeaIce` and `LandIce`. Their results change (skin temperature by about 1 K after a day of 50 W m⁻² into layers of 0.1 m), so they need a decision on the layout of the nodes and a measurement on Earth, in a plan of their own.
+- **`CodronOcean`'s horizontal transport and diffusion:** a plan of its own. climt-fv has upwind and centred face values and closed faces in its reconstruction. It lacks horizontal diffusion with coasts and the exchange between two layers that goes with a divergent flow.
+- **Transport inside the Emanuel scheme, and the Fortran components.**
+
+## For Joy to decide
+
+1. Remove `diffuse='temperature'` (Task 3, Step 6)? Recommended.
+2. Give `SimpleBoundaryLayer` climt-fv's heights, for at most 0.04 K after a day (Task 3, Step 4)? Recommended: otherwise it still differs from the others in its numerics.
+3. The spacing of the ice (Task 6, Step 1) is a fault on `develop` as well. Correct it there before v1? Recommended.
