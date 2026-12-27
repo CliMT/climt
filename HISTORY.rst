@@ -5,6 +5,8 @@ History
 Unreleased
 ----------
 
+* **Fixed** — the error for a constant missing from a planet's profile advised
+  ``climt.set_constant``, which does not exist. It now names ``sympl.set_constant``.
 * **Added** — cloud physics for models that resolve clouds, for the condensible of any planet
   whose air is known (Earth, Titan): ``climt._core.cloud_physics`` says how much vapour condenses
   (``condensing_mass``) and how fast rain forms, evaporates and falls (``rain_rates``), for NumPy

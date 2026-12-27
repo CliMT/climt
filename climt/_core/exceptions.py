@@ -18,7 +18,7 @@ class ConstantNotFoundError(KeyError):
             f"  1. Add it to your profile TOML under the appropriate section:\n"
             f"       {constant_name} = {{ value = ..., units = ... }}\n"
             f"  2. Set it directly: "
-            f"climt.set_constant('{constant_name}', value, 'units')"
+            f"sympl.set_constant('{constant_name}', value, 'units')"
         )
         if profile_name or profile_path:
             msg += f"\nCurrent profile: {profile_name or '(custom)'} ({profile_path})"

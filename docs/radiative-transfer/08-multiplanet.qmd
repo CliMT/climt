@@ -104,7 +104,7 @@ ConstantNotFoundError: 'molar_mass_of_water_vapor' is not set in the current
 atmospheric profile. To add it, either:
   1. Add it to your profile TOML under the appropriate section:
        molar_mass_of_water_vapor = { value = ..., units = ... }
-  2. Set it directly: climt.set_constant('molar_mass_of_water_vapor', value, 'units')
+  2. Set it directly: sympl.set_constant('molar_mass_of_water_vapor', value, 'units')
 Current profile: mars (climt/_data/atmospheric_properties/mars.toml)
 ```
 
