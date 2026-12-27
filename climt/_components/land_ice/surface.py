@@ -86,7 +86,7 @@ class LandIceSurface(Stepper):
         """
         Args:
             thickness (float): ice thickness in m.
-            levels (int): number of ice levels (layer depth = thickness / levels).
+            levels (int): number of ice levels (layer depth = thickness / (levels - 1)).
             albedo (float): bare-ice albedo, also while melting.
             base_temperature (float): column base temperature (K), and the start temperature.
             area_types (tuple of str): the ``area_type`` values whose columns are land ice.
@@ -330,7 +330,7 @@ class LandIceSurface(Stepper):
         diagnostics = {}
         for name in self._albedo_names:
             diagnostics[name] = put(state[name], ice_diagnostics['surface_albedo_for_direct_shortwave'])
-        dz = self._thickness / self._levels
+        dz = self._thickness / (self._levels - 1)
         zeros = xp.zeros(surface_temperature.shape)
         # upward heat flux into the top layer from the ice below
         diagnostics['land_ice_ground_heat_flux'] = put(

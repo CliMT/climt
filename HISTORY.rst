@@ -5,6 +5,12 @@ History
 Unreleased
 ----------
 
+* **Fixed** — ``SeaIce``, ``LandIce`` and ``LandIceSurface`` conduct heat over the distance between
+  their levels. ``n`` levels lie ``H / (n - 1)`` apart, and the solver took ``H / n``, so the ice
+  conducted ``n / (n - 1)`` times too much: 49.3 W m^-2 instead of 44.4 through 1 m of ice with 20 K
+  across it and the default 10 levels. Under 170 W m^-2 of longwave, the skin of 1 m of land ice on a
+  base at 271.35 K is now at 249.29 K, the exact value, instead of 250.20 K. ``LandIceSurface`` has
+  2000 levels by default and hardly changes (0.05 %).
 * **Fixed** — ``SecondBEST``'s soil no longer drops to freezing when it loses heat. Whenever the net
   surface flux was zero or negative, as on most nights, every layer warmer than freezing was set to
   273.15 K: soil at 290 K losing 20 W m^-2 was at 273.15 K in all layers after one 10-minute step. It

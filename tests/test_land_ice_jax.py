@@ -122,7 +122,7 @@ def assert_took_second_solve(state, component):
     tm = melt_point()
     T = state['snow_and_ice_temperature'][:, 0].copy()
     assert T[-1] > tm - component._epsilon
-    dz = state['land_ice_thickness'][0] / NLEV
+    dz = state['land_ice_thickness'][0] / (NLEV - 1)
     beta = 18.0
     flux_at_melt = (-315.0 + 150.0 - 7.0) - beta * (tm - T[-1])
     rho = np.full(NLEV - 1, component._rho_ice)
@@ -295,7 +295,7 @@ def test_column_heat_budget_closes():
     given -= sum(state[name][0] for name in TURBULENT)
     applied = given - sum(np.asarray(diagnostics[name])[0] for name in
                           (SENSIBLE_FLUX_CORRECTION, LATENT_FLUX_CORRECTION))
-    conducted = (T[-1] - T[-2]) * component._Kice / (3.0 / NLEV)
+    conducted = (T[-1] - T[-2]) * component._Kice / (3.0 / (NLEV - 1))
     melted = 3.0 - np.asarray(new['land_ice_thickness'])[0]
     assert melted > 0
     np.testing.assert_allclose(melted * component._rho_ice * component._Lf,

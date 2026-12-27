@@ -72,7 +72,8 @@ def _make_reference():
     """Step the driver's LandIceColumns 6 times at 10 min; save inputs and outputs per step.
 
     How the reference file was made. LandIceColumns has left the driver since: run this
-    with the amip_runs.py of commit 3e20ed5e.
+    with the amip_runs.py of commit 3e20ed5e, and with ``LAND_ICE_LEVELS - 1`` in place of
+    ``LAND_ICE_LEVELS`` in the ``dz`` of its LandIceColumns: the layers are that thick.
     """
     import sys
     from datetime import timedelta

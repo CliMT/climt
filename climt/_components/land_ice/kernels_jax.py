@@ -41,7 +41,7 @@ def land_ice_columns_jax(
     net_flux = jnp.where(active, net_flux, 0.0)
     beta = jnp.where(active, flux_coefficient, 0.0)
 
-    dz = total_height / num_layers
+    dz = total_height / (num_layers - 1)
     snow_level = ((1.0 - snow_height_fraction) * num_layers).astype(jnp.int32) - 1
     is_snow = jnp.arange(num_layers - 1)[None, :] > snow_level[:, None]
     rho = jnp.where(is_snow, rho_snow, rho_ice)
