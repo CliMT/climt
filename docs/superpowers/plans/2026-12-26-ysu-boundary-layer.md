@@ -551,6 +551,8 @@ Joy gave the go-ahead for all of it on 27 December 2026. What touches climt stil
 - Done on 27 December: item 1 (https://github.com/CliMT/climt-fv/pull/132, tag `v0.3.0`) and item 7
   (https://github.com/JoyMonteiro/climt-paper-tasks/issues/71; the runs start after the manuscript runs).
 - Of item 2, the licences of climt, RRTMG and the Mersenne Twister are in the wheels now. Emanuel's code states none.
+- Item 6 (the docs pages) was brought forward at Joy's word on 27 December: only the merge of `post-v1` into `develop`
+  still waits for v1. `docs/user-guide/ysu_boundary_layer.qmd` covers both components.
 
 **Changed on 26 December 2026:** at Joy's word both climt branches (`feature/ysu-fortran` and `feature/ysu-boundary-layer`) are
 merged into `post-v1`, which goes to `develop` after v1. So items 2 to 5 are no longer two pull requests of their own, but what to do

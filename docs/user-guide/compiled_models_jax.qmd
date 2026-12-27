@@ -115,6 +115,7 @@ The following components implement JAX `array_call` paths:
 - `EmanuelConvectionPython`;
 - `SimCloud`;
 - `StableBoundaryLayer`;
+- `YSUBoundaryLayer` (needs climt-fv; `YSUBoundaryLayerFortran` has no JAX path, and the builders refuse it);
 - `CodronOcean` (used as the `surface` model);
 - `SurfaceSpecificHumidity` (called internally by `SurfaceCoupler`, and also
   usable directly);
@@ -238,17 +239,18 @@ copy of R_d would mean nothing, and an optimiser given one would break "one
 value per constant". `with_jax_parameters` still accepts them, since the
 kernels trace them.
 
-Five components expose JAX parameters:
+Six components expose JAX parameters:
 
 | Component | Tunable parameters | Constants kept out |
 |---|---:|---:|
 | `HuangCondensation` | 2 | 10 |
 | `EmanuelConvectionPython` | 15 | 3 |
 | `SimCloud` | 14 | 0 |
-| `StableBoundaryLayer` | 8 | 7 |
+| `StableBoundaryLayer` | 7 | 7 |
+| `YSUBoundaryLayer` | 19 | 7 |
 | `CodronOcean` | 10 | 2 |
 
-In the three-planet demo column above, `model.params` holds 49 scalar
+In the three-planet demo column above, `model.params` holds 48 scalar
 parameters.
 
 `model.run_function(n_steps, outputs, output_every=1)` returns a jitted pure

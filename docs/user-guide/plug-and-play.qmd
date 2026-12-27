@@ -30,6 +30,7 @@ Components represent physical processes. They compute tendencies or diagnostics 
 - **`IceSheet`**: 1-D snow-ice energy balance model.
 - **`SimplePhysics`**: Interface to the Reed and Jablonowski (2012) simple physics for boundary layer tendencies.
 - **`StableBoundaryLayer`**: Diffusion-based boundary layer scheme.
+- **`YSUBoundaryLayer`**: Nonlocal boundary layer: large eddies mix the whole layer over a heated surface.
 
 ### Idealized Forcing & Insolation
 - **`HeldSuarez`**: Newtonian cooling and Rayleigh friction for idealized GCMs.

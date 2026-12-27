@@ -73,28 +73,34 @@ Licences
 --------
 
 The package itself is distributed under climt's BSD licence. The Fortran
-sources under ``_lib/`` keep their original licences and copyright notices,
-which are reproduced in the source files themselves (for example, RRTMG is
-copyright Atmospheric & Environmental Research, Inc.). Two of them come with
-licence files:
+sources under ``_lib/`` keep their original licences and copyright notices:
 
+* RRTMG longwave, copyright Atmospheric & Environmental Research, Inc.:
+  ``_lib/rrtmg_lw/LICENSE-RRTMG_LW``. Its notice allows use, copying and
+  distribution as long as the software is not sold.
+* RRTMG shortwave, Atmospheric & Environmental Research, Inc., BSD 3-Clause
+  licence: ``_lib/rrtmg_sw/LICENSE-RRTMG_SW``.
+* The Mersenne Twister in both: ``_lib/rrtmg_lw/LICENSE-MERSENNE-TWISTER``.
 * SOCRATES 25.11, BSD 3-Clause licence, British Crown Copyright 1990-2025, Met
   Office: ``_lib/socrates/COPYRIGHT.txt``.
 * The YSU scheme, from ccpp-physics, Apache License 2.0: ``_lib/ysu/LICENSE``
   and ``_lib/ysu/LICENSE-APACHE-2.0``.
+* The convection scheme CONVECT 4.3c, by Kerry Emanuel. Its author offers it
+  for download at https://emanuel.mit.edu/FORTRAN-subroutine-convect; neither
+  the source nor that page states a licence.
 
-A wheel has no ``_lib/``. It carries these three files in its
-``climt_fortran-<version>.dist-info`` directory, which is installed next to the
-package.
+A wheel has no ``_lib/``. It carries these licence files, and climt's own
+(``LICENSE-CLIMT``), in its ``climt_fortran-<version>.dist-info`` directory,
+which is installed next to the package.
 
-Changes in 2.1.0 (unreleased)
------------------------------
+Changes in 2.1.0 (27 December 2026)
+-----------------------------------
 
 * Added ``_ysu``, the YSU boundary-layer scheme of ccpp-physics, with its
   cloud-top mixing as an argument.
 
-Changes in 2.0.0 (unreleased)
------------------------------
+Changes in 2.0.0 (never released on its own; part of 2.1.0)
+-----------------------------------------------------------
 
 * Cython is gone: the modules are built with cffi, and building from source
   no longer needs Cython. ``INTERFACE_VERSION`` is now 2.
