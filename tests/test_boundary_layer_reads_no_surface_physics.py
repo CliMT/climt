@@ -24,7 +24,7 @@ SOURCES = [Path(inspect.getfile(simple_module)), Path(inspect.getfile(stable_mod
            Path(inspect.getfile(stable_module)).with_name("kernels_jax.py"),
            Path(inspect.getfile(stable_module)).with_name("diffusivity.py"),
            *(Path(inspect.getfile(ysu_module)).with_name(name) for name in (
-               "component.py", "mixing.py", "closure.py", "fortran.py", "interface.py"))]
+               "component.py", "closure.py", "fortran.py", "interface.py"))]
 
 
 @pytest.mark.parametrize("path", SOURCES, ids=lambda p: "/".join(p.parts[-2:]))

@@ -5,6 +5,7 @@ SimplePhysics, BucketHydrology, SecondBEST, and surface coupling paths.
 The floating-point operation order matches BucketHydrology bit for bit.
 """
 import numpy as np
+from climt_fv import SurfaceEnd
 from sympl import get_constant
 
 from .condensibles import get_condensible_constants
@@ -51,6 +52,29 @@ def air_response_increments(air_response, sensible_heat_flux, latent_heat_flux,
     NumPy or JAX arrays. Used by the boundary layers, with their own ``cp`` and ``Lv``."""
     return (air_response * sensible_heat_flux / heat_capacity,
             air_response * latent_heat_flux / latent_heat)
+
+
+def surface_ends(surface_fluxes, field, exchange, latent_heat):
+    """``(heat, vapour)``, the ``climt_fv.SurfaceEnd`` of a boundary layer's mixing in the mode ``surface_fluxes``.
+
+    ``'bulk'``: exchange with the surface at the conductance ``exchange`` (kg m^-2 s^-1), implicit in the lowest
+    layer. ``'external'``: the state's two fluxes. ``None``: nothing. ``field(name)`` gives an input.
+    """
+    if surface_fluxes == 'bulk':
+        return (SurfaceEnd(exchange=exchange, target=field('surface_temperature')),
+                SurfaceEnd(exchange=exchange, target=field('surface_specific_humidity')))
+    if surface_fluxes == 'external':
+        return (SurfaceEnd(field('surface_upward_sensible_heat_flux')),
+                SurfaceEnd(field('surface_upward_latent_heat_flux') / latent_heat))
+    return SurfaceEnd(), SurfaceEnd()
+
+
+def air_response_diagnostics(response, field, heat_capacity, latent_heat):
+    """The diagnostics of ``AIR_RESPONSE_PROPERTIES`` for the response R of the lowest layer and the state's fluxes."""
+    warming, moistening = air_response_increments(
+        response, field('surface_upward_sensible_heat_flux'), field('surface_upward_latent_heat_flux'),
+        heat_capacity, latent_heat)
+    return {AIR_RESPONSE: response, AIR_TEMPERATURE_RESPONSE: warming, AIR_HUMIDITY_RESPONSE: moistening}
 
 
 def condensate_latent_heat_and_density():

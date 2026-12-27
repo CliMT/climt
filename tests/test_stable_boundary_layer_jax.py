@@ -11,9 +11,6 @@ import jax.numpy as jnp  # noqa: E402
 from sympl import get_constant  # noqa: E402
 
 from climt import StableBoundaryLayer  # noqa: E402
-from climt._components.stable_boundary_layer.kernels_jax import (  # noqa: E402
-    stable_boundary_layer_jax,
-)
 from tests.jax_cases import (  # noqa: E402
     PLANETS,
     directional_fd_check,
@@ -89,7 +86,6 @@ def test_parity_all_options(planet_name, surface_fluxes, stable_function):
 
 @pytest.mark.parametrize("stable_function", ("long_tail", "louis1979"))
 def test_neutral_calm_column_has_finite_gradient(stable_function):
-    assert callable(stable_boundary_layer_jax)
     with planet("earth"):
         comp = StableBoundaryLayer(stable_function=stable_function)
         col = planet_column("earth", ncol=2)

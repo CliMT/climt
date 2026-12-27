@@ -1,9 +1,10 @@
 import copy
 
 import numpy as np
-from sympl import Stepper, get_constant, initialize_numpy_arrays_with_properties
+from climt_fv import Mixing, air_column, air_response, mix_column
+from sympl import Stepper, get_constant
 
-from ..._core.backend import jit_compile, prange
+from ..._core.backend import HAS_NUMBA, jit_compile, prange
 from ..._core.condensibles import get_condensible_constants
 from ..._core.diagnostic_lists import (
     LIST_SUPPLIED_QUANTITIES,
@@ -12,20 +13,15 @@ from ..._core.diagnostic_lists import (
 )
 from ..._core.jax_support import is_jax_array, require_x64
 from ..._core.surface_fluxes import (
-    AIR_HUMIDITY_RESPONSE,
-    AIR_RESPONSE,
     AIR_RESPONSE_PROPERTIES,
-    AIR_TEMPERATURE_RESPONSE,
-    air_response_increments,
+    air_response_diagnostics,
     bulk_conductance,
-    bulk_fluxes,
     bulk_stress,
+    surface_ends,
 )
 from ..._core.tracers import check_no_later_tracers, registered_tracer_properties
-from ..simple_boundary_layer.component import (
-    _FLUX_MODES,
-    _diffuse_profile,
-)
+from ..simple_boundary_layer.component import _FLUX_MODES
+from .diffusivity import gusty_wind_speed, louis_diffusivities
 from .drag import LouisDrag, with_louis_parameters
 from .stability import (
     _STABLE_FUNCTIONS,
@@ -61,110 +57,30 @@ _OWN_DIAGNOSTIC_PROPERTIES = {
 
 
 @jit_compile(parallel=True)
-def _stable_boundary_layer_kernel(
-    air_temperature, surface_temperature, air_pressure, air_pressure_int,
-    surface_pressure, specific_humidity, surface_humidity, northward_wind,
-    eastward_wind, sensible_heat_flux, latent_heat_flux, cond_m_arr, cond_h_arr,
-    new_air_temperature, new_specific_humidity, new_northward_wind,
-    new_eastward_wind, geo_0_arr, response_arr,
-    params, num_cols, timestep, flux_mode, long_tail,
-    report_response, tracers, new_tracers,
-):
-    Rd = params.Rd
-    Cp = params.Cp
-    g = params.g
-    k = params.k
-    eps_v = params.eps_v
-    kappa = Rd / Cp
-
+def _louis_diffusivities(T, q, u, v, p, z, params, long_tail):
+    """``diffusivity.louis_diffusivities`` as a loop for numba."""
+    n, num_cols = T.shape[0] - 1, T.shape[1]
+    K_m, K_h = np.empty((n, num_cols)), np.empty((n, num_cols))
+    kappa = params.Rd / params.Cp
     for col in prange(num_cols):
-        T = air_temperature[:, col]
-        p = air_pressure[:, col]
-        p_int = air_pressure_int[:, col]
-        q = specific_humidity[:, col]
-        v = northward_wind[:, col]
-        u = eastward_wind[:, col]
-        ps = surface_pressure[col]
-        Ts = surface_temperature[col]
-        qs = surface_humidity[col]
-        nlev = T.shape[0]
-
-        # Heights of the mid levels above the surface (hypsometric).
-        z_mid = np.zeros(nlev)
-        z_mid[0] = Rd * (1.0 + eps_v * q[0]) * T[0] / g * np.log(ps / p[0])
-        for i in range(1, nlev):
-            T_int = 0.5 * (T[i - 1] + T[i])
-            q_int = 0.5 * (q[i - 1] + q[i])
-            z_mid[i] = z_mid[i - 1] + (
-                Rd * (1.0 + eps_v * q_int) * T_int / g * np.log(p[i - 1] / p[i]))
-        geopotential_T = g * z_mid / Cp
-
-        theta_v = T * np.power(params.P0 / p, kappa) * (1.0 + eps_v * q)
-
-        # Interfaces between mid levels i and i + 1: density, Ri, K (eqs. 21-24).
-        n = nlev - 1
-        rho = np.zeros(n)
-        K_m = np.zeros(n)
-        K_h = np.zeros(n)
-        for i in range(n):
-            T_int = 0.5 * (T[i] + T[i + 1])
-            q_int = 0.5 * (q[i] + q[i + 1])
-            rho[i] = p_int[i + 1] / (Rd * (1.0 + eps_v * q_int) * T_int)
-            dz = z_mid[i + 1] - z_mid[i]
-            z = 0.5 * (z_mid[i] + z_mid[i + 1])
-            du = u[i + 1] - u[i]
-            dv = v[i + 1] - v[i]
+        theta_v = T[0, col] * np.power(params.P0 / p[0, col], kappa) * (1.0 + params.eps_v * q[0, col])
+        for i in range(n):      # between layers i and i + 1: Ri and K (eqs. 21-24)
+            theta_v_below = theta_v
+            theta_v = T[i + 1, col] * np.power(params.P0 / p[i + 1, col], kappa) * (1.0 + params.eps_v * q[i + 1, col])
+            below, above = z[i, col], z[i + 1, col]
+            dz = above - below
+            du = u[i + 1, col] - u[i, col]
+            dv = v[i + 1, col] - v[i, col]
             shear = np.sqrt((du * du + dv * dv) / (dz * dz) + params.s_min * params.s_min)
-            theta_mean = 0.5 * (theta_v[i] + theta_v[i + 1])
-            Ri = g * (theta_v[i + 1] - theta_v[i]) / (theta_mean * shear * shear * dz)
-            length = mixing_length(z, k, params.lam)
+            theta_mean = 0.5 * (theta_v_below + theta_v)
+            Ri = params.g * (theta_v - theta_v_below) / (theta_mean * shear * shear * dz)
+            length = mixing_length(0.5 * (below + above), params.k, params.lam)
             # Eq. 24 takes the lower level as z; l takes the interface height.
-            c_m = interface_c(length, z_mid[i], z_mid[i + 1], params.b, params.c_star_m)
-            c_h = interface_c(length, z_mid[i], z_mid[i + 1], params.b, params.c_star_h)
-            K_m[i] = length * length * shear * stability_function(Ri, c_m, params.b, long_tail)
-            K_h[i] = length * length * shear * stability_function(Ri, c_h, params.b, long_tail)
-
-        # Surface layer conductance computed by bulk_conductance in array_call.
-        cond_m = cond_m_arr[col]
-        cond_h = cond_h_arr[col]
-
-        dp0 = p_int[0] - p_int[1]
-        beta_m = g * cond_m * timestep / dp0
-        beta_h = g * cond_h * timestep / dp0
-        if flux_mode == 1:
-            exchange_h = beta_h
-            source_T = beta_h * Ts
-            source_q = beta_h * qs
-        elif flux_mode == 2:
-            exchange_h = 0.0
-            source_T = g * timestep * sensible_heat_flux[col] / (Cp * dp0)
-            source_q = g * timestep * latent_heat_flux[col] / (params.Lv * dp0)
-        else:
-            exchange_h = 0.0
-            source_T = 0.0
-            source_q = 0.0
-        exchange_m = 0.0 if flux_mode == 0 else beta_m
-
-        new_air_temperature[:, col] = _diffuse_profile(
-            T + geopotential_T, p, p_int, rho, K_h, timestep, g, exchange_h, source_T,
-        ) - geopotential_T
-        new_specific_humidity[:, col] = _diffuse_profile(
-            q, p, p_int, rho, K_h, timestep, g, exchange_h, source_q)
-        for i in range(tracers.shape[0]):
-            new_tracers[i, :, col] = _diffuse_profile(
-                tracers[i, :, col], p, p_int, rho, K_h, timestep, g, 0.0, 0.0)
-        new_northward_wind[:, col] = _diffuse_profile(
-            v, p, p_int, rho, K_m, timestep, g, exchange_m, 0.0)
-        new_eastward_wind[:, col] = _diffuse_profile(
-            u, p, p_int, rho, K_m, timestep, g, exchange_m, 0.0)
-
-        geo_0_arr[col] = geopotential_T[0]
-
-        if report_response:
-            gamma = _diffuse_profile(
-                np.zeros(nlev), p, p_int, rho, K_h, timestep, g, 0.0, 1.0,
-            )[0]
-            response_arr[col] = gamma * g * timestep / dp0
+            c_m = interface_c(length, below, above, params.b, params.c_star_m)
+            c_h = interface_c(length, below, above, params.b, params.c_star_h)
+            K_m[i, col] = length * length * shear * stability_function(Ri, c_m, params.b, long_tail)
+            K_h[i, col] = length * length * shear * stability_function(Ri, c_h, params.b, long_tail)
+    return K_m, K_h
 
 
 class StableBoundaryLayer(Stepper):
@@ -296,7 +212,6 @@ class StableBoundaryLayer(Stepper):
         self._tracers = tuple(tracer_properties)
         self.output_properties = {**type(self).output_properties, **tracer_properties}
         self._surface_fluxes = surface_fluxes
-        self._flux_mode = _FLUX_MODES[surface_fluxes]
         self._long_tail = stable_function == 'long_tail'
         self._b = stability_constant
         self._c_star_m = louis_c_star_momentum
@@ -350,11 +265,6 @@ class StableBoundaryLayer(Stepper):
 
         rd = get_constant('gas_constant_of_dry_air', 'J kg^-1 K^-1')
         condensible = get_condensible_constants()
-        self._rho_l = (
-            get_constant('density_of_liquid_water', 'kg m^-3')
-            if condensible.is_water
-            else condensible.rho_l
-        )
         self._params = StableBoundaryLayerParams(
             Rd=rd,
             Cp=get_constant('heat_capacity_of_dry_air_at_constant_pressure', 'J kg^-1 K^-1'),
@@ -410,181 +320,55 @@ class StableBoundaryLayer(Stepper):
 
     def array_call(self, state, timestep):
         check_no_later_tracers(self)
-        if any(is_jax_array(v) for v in state.values()):
+        xp = np
+        if any(is_jax_array(value) for value in state.values()):
             require_x64(*state.values())
-            return self._array_call_jax(state, timestep)
-
+            import jax.numpy as xp
         list_out = run_diagnostics(self._diagnostics, state)
-        num_cols = state['air_temperature'].shape[1]
-        new_state = initialize_numpy_arrays_with_properties(
-            self.output_properties, state, self.input_properties)
-        diagnostics = initialize_numpy_arrays_with_properties(
-            self.diagnostic_properties, state, self.input_properties)
-        for name in self._exposed_diagnostics:
-            diagnostics[name][:] = np.asarray(list_out[name])
+        fields = {**state, **list_out}
 
-        c_m = np.asarray(
-            (list_out if _CM_NAME in list_out else state)[_CM_NAME],
-            dtype=np.float64,
-        ).reshape(num_cols)
-        c_h = np.asarray(
-            (list_out if _CH_NAME in list_out else state)[_CH_NAME],
-            dtype=np.float64,
-        ).reshape(num_cols)
+        def field(name):
+            return xp.asarray(fields[name], dtype=float)
 
-        zeros = np.zeros(num_cols)
-        if self._flux_mode == 2:
-            sensible = state['surface_upward_sensible_heat_flux']
-            latent = state['surface_upward_latent_heat_flux']
-        else:
-            sensible = latent = zeros
+        params = self._params
+        dt = float(timestep.total_seconds())
+        T, q, p = field('air_temperature'), field('specific_humidity'), field('air_pressure')
+        u, v = field('eastward_wind'), field('northward_wind')
 
-        t0 = state['air_temperature'][0]
-        q0 = state['specific_humidity'][0]
-        u0 = state['eastward_wind'][0]
-        v0 = state['northward_wind'][0]
-        p0 = state['air_pressure'][0]
-        wind = np.sqrt(u0 * u0 + v0 * v0 + self._params.gust * self._params.gust)
-        rho_1 = p0 / (self._params.Rd * (1.0 + self._params.eps_v * q0) * t0)
-        cond_m = bulk_conductance(rho_1, c_m, wind)
-        cond_h = bulk_conductance(rho_1, c_h, wind)
-        geo_0 = np.zeros(num_cols)
-        response = np.zeros(num_cols)
-        tracers = np.zeros((len(self._tracers),) + state['air_temperature'].shape)
-        for i, name in enumerate(self._tracers):
-            tracers[i] = state[name]
-        new_tracers = np.zeros_like(tracers)
+        column = air_column(T, q, p, field('air_pressure_on_interface_levels'), field('surface_air_pressure'),
+                            params.Rd, params.g, params.eps_v)
+        # The scheme: Louis's K. The rest is every boundary layer's.
+        K_m, K_h = self._diffusivities(T, q, u, v, p, column.z, xp)
 
-        _stable_boundary_layer_kernel(
-            state['air_temperature'], state['surface_temperature'],
-            state['air_pressure'], state['air_pressure_on_interface_levels'],
-            state['surface_air_pressure'], state['specific_humidity'],
-            state['surface_specific_humidity'], state['northward_wind'],
-            state['eastward_wind'], sensible, latent, cond_m, cond_h,
-            new_state['air_temperature'], new_state['specific_humidity'],
-            new_state['northward_wind'], new_state['eastward_wind'], geo_0,
-            response, self._params, num_cols,
-            # A plain float: Pyodide has no numba, and a unyt quantity would
-            # carry seconds into the solver's dimensionless diagonal.
-            float(timestep.total_seconds()),
-            self._flux_mode, self._long_tail,
-            self._report_air_response, tracers, new_tracers,
-        )
-        for i, name in enumerate(self._tracers):
-            new_state[name][:] = new_tracers[i]
-        if self._report_air_response:
-            diagnostics[AIR_RESPONSE][:] = response
-            d_temperature, d_humidity = air_response_increments(
-                response, sensible, latent, self._params.Cp, self._params.Lv)
-            diagnostics[AIR_TEMPERATURE_RESPONSE][:] = d_temperature
-            diagnostics[AIR_HUMIDITY_RESPONSE][:] = d_humidity
-        if self._flux_mode == 1:
-            fluxes = bulk_fluxes(
-                wind_speed=wind,
-                surface_temperature=state['surface_temperature'],
-                air_temperature=new_state['air_temperature'][0] + geo_0,
-                surface_specific_humidity=state['surface_specific_humidity'],
-                air_specific_humidity=new_state['specific_humidity'][0],
-                air_density=rho_1,
-                bulk_coefficient=c_h,
-                latent_heat=self._params.Lv,
-                heat_capacity=self._params.Cp,
-                liquid_density=self._rho_l,
-            )
-            diagnostics['surface_upward_sensible_heat_flux'][:] = (
-                fluxes['sensible_heat_flux']
-            )
-            diagnostics['surface_upward_latent_heat_flux'][:] = (
-                fluxes['latent_heat_flux']
-            )
-        east_stress, north_stress = bulk_stress(
-            wind,
-            new_state['eastward_wind'][0],
-            new_state['northward_wind'][0],
-            rho_1,
-            c_m,
-        )
-        diagnostics['surface_downward_eastward_stress'][:] = east_stress
-        diagnostics['surface_downward_northward_stress'][:] = north_stress
-        return diagnostics, new_state
-
-    def _array_call_jax(self, state, timestep):
-        import jax.numpy as jnp
-
-        from .kernels_jax import stable_boundary_layer_jax
-
-        list_out = run_diagnostics(self._diagnostics, state)
-        T = jnp.asarray(state['air_temperature'])
-        orig_shape = T.shape
-        nlev = orig_shape[0]
-        col_shape = orig_shape[1:]
-        T_2d = T.reshape(nlev, -1)
-        ncol = T_2d.shape[1]
-
-        c_m = jnp.asarray(
-            (list_out if _CM_NAME in list_out else state)[_CM_NAME]
-        ).reshape(ncol)
-        c_h = jnp.asarray(
-            (list_out if _CH_NAME in list_out else state)[_CH_NAME]
-        ).reshape(ncol)
-
-        zeros = jnp.zeros((ncol,), dtype=T.dtype)
-        if self._flux_mode == 2:
-            sensible = jnp.asarray(state['surface_upward_sensible_heat_flux']).reshape(ncol)
-            latent = jnp.asarray(state['surface_upward_latent_heat_flux']).reshape(ncol)
-        else:
-            sensible = latent = zeros
-
-        res = stable_boundary_layer_jax(
-            T_2d,
-            jnp.asarray(state['surface_temperature']).reshape(ncol),
-            jnp.asarray(state['air_pressure']).reshape(nlev, ncol),
-            jnp.asarray(state['air_pressure_on_interface_levels']).reshape(nlev + 1, ncol),
-            jnp.asarray(state['surface_air_pressure']).reshape(ncol),
-            jnp.asarray(state['specific_humidity']).reshape(nlev, ncol),
-            jnp.asarray(state['surface_specific_humidity']).reshape(ncol),
-            jnp.asarray(state['northward_wind']).reshape(nlev, ncol),
-            jnp.asarray(state['eastward_wind']).reshape(nlev, ncol),
-            sensible,
-            latent,
-            c_m,
-            c_h,
-            self._params,
-            float(timestep.total_seconds()),
-            self._flux_mode,
-            self._long_tail,
-            liquid_density=self._rho_l,
-            report_response=self._report_air_response,
-            tracers=[jnp.asarray(state[name]).reshape(nlev, ncol) for name in self._tracers],
-        )
+        c_m = field(_CM_NAME)
+        wind = gusty_wind_speed(u[0], v[0], params.gust, xp)
+        rho_1 = p[0] / (params.Rd * (1.0 + params.eps_v * q[0]) * T[0])
+        mixed = mix_column(
+            T, q, u, v, [field(name) for name in self._tracers], column, Mixing(K_h, K_h, K_m),
+            *surface_ends(self._surface_fluxes, field, bulk_conductance(rho_1, field(_CH_NAME), wind), params.Lv),
+            0.0 if self._surface_fluxes is None else bulk_conductance(rho_1, c_m, wind),
+            params.Cp, params.g, dt)
 
         new_state = {
-            'air_temperature': res['air_temperature'].reshape(orig_shape),
-            'specific_humidity': res['specific_humidity'].reshape(orig_shape),
-            'northward_wind': res['northward_wind'].reshape(orig_shape),
-            'eastward_wind': res['eastward_wind'].reshape(orig_shape),
-            **{name: value.reshape(orig_shape) for name, value in zip(self._tracers, res['tracers'])},
+            'air_temperature': mixed.T, 'specific_humidity': mixed.q,
+            'eastward_wind': mixed.u, 'northward_wind': mixed.v,
+            **dict(zip(self._tracers, mixed.tracers)),
         }
+        east_stress, north_stress = bulk_stress(wind, mixed.u[0], mixed.v[0], rho_1, c_m)
         diagnostics = {
-            'surface_downward_northward_stress':
-                res['surface_downward_northward_stress'].reshape(col_shape),
-            'surface_downward_eastward_stress':
-                res['surface_downward_eastward_stress'].reshape(col_shape),
+            'surface_downward_eastward_stress': east_stress,
+            'surface_downward_northward_stress': north_stress,
+            **{name: xp.asarray(list_out[name]) for name in self._exposed_diagnostics},
         }
-        if self._flux_mode == 1:
-            diagnostics['surface_upward_sensible_heat_flux'] = (
-                res['surface_upward_sensible_heat_flux'].reshape(col_shape)
-            )
-            diagnostics['surface_upward_latent_heat_flux'] = (
-                res['surface_upward_latent_heat_flux'].reshape(col_shape)
-            )
+        if self._surface_fluxes == 'bulk':      # the fluxes of the solve
+            diagnostics['surface_upward_sensible_heat_flux'] = xp.array(mixed.sensible[0])
+            diagnostics['surface_upward_latent_heat_flux'] = params.Lv * mixed.vapour[0]
         if self._report_air_response:
-            diagnostics[AIR_RESPONSE] = res['air_response'].reshape(col_shape)
-            d_temperature, d_humidity = air_response_increments(
-                res['air_response'], sensible, latent,
-                self._params.Cp, self._params.Lv)
-            diagnostics[AIR_TEMPERATURE_RESPONSE] = d_temperature.reshape(col_shape)
-            diagnostics[AIR_HUMIDITY_RESPONSE] = d_humidity.reshape(col_shape)
-        for name in self._exposed_diagnostics:
-            diagnostics[name] = jnp.asarray(list_out[name]).reshape(col_shape)
+            diagnostics.update(air_response_diagnostics(air_response(column, K_h, dt), field, params.Cp, params.Lv))
         return diagnostics, new_state
+
+    def _diffusivities(self, T, q, u, v, p, z, xp):
+        """``(K_m, K_h)`` between the layers, compiled for NumPy arrays if numba is there."""
+        if xp is np and HAS_NUMBA:
+            return _louis_diffusivities(T, q, u, v, p, z, self._params, self._long_tail)
+        return louis_diffusivities(T, q, u, v, p, z, self._params, self._long_tail, xp)

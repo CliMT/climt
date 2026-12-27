@@ -2,22 +2,20 @@
 import copy
 
 import numpy as np
-from climt_fv import column_diffusion
+from climt_fv import Mixing, air_column, air_response, mix_column
 from sympl import Stepper, get_constant
 
 from ..._core.diagnostic_lists import run_diagnostics
 from ..._core.jax_support import is_jax_array, require_x64
 from ..._core.saturation import saturation_params
 from ..._core.surface_fluxes import (
-    AIR_HUMIDITY_RESPONSE,
-    AIR_RESPONSE,
     AIR_RESPONSE_PROPERTIES,
-    AIR_TEMPERATURE_RESPONSE,
-    air_response_increments,
+    air_response_diagnostics,
     bulk_conductance,
+    surface_ends,
 )
 from ..._core.tracers import check_no_later_tracers, registered_tracer_properties
-from ..stable_boundary_layer.diffusivity import bulk_richardson_number, louis_column
+from ..stable_boundary_layer.diffusivity import bulk_richardson_number, louis_diffusivities
 from ..stable_boundary_layer.drag import with_louis_parameters
 from ..stable_boundary_layer.stability import StableBoundaryLayerParams
 from .closure import SurfaceLayer, ysu_closure
@@ -40,7 +38,6 @@ from .interface import (
     read_constants,
     surface_heat_fluxes,
 )
-from .mixing import air_response, layer_mass, mix_column
 from .params import YSUParams
 
 _CLOUD_FRACTION = 'cloud_area_fraction_in_atmosphere_layer'
@@ -320,22 +317,14 @@ class YSUBoundaryLayer(Stepper):
         constants = self._constants
         Cp, Lv = constants.Cp, constants.Lv
 
-        column = louis_column(T, q, u, v, p, p_int, field('surface_air_pressure'), self._louis, True, xp)
+        column = air_column(T, q, p, p_int, field('surface_air_pressure'), constants.Rd, constants.g, constants.eps_v)
         surface, exchange, drag = self._surface_layer(field, column, xp)
-        closure = self._closure(field, column, surface, dt, xp)
+        mixing, height = self._closure(field, column, surface, dt, xp)
 
-        heat_end = vapour_end = (0.0, 0.0, 0.0)
-        if self._surface_fluxes == 'bulk':
-            heat_end = (0.0, exchange, field('surface_temperature'))
-            vapour_end = (0.0, exchange, field('surface_specific_humidity'))
-        elif self._surface_fluxes == 'external':
-            sensible, latent = (field(name) for name in SURFACE_HEAT_FLUXES)
-            heat_end, vapour_end = (sensible, 0.0, 0.0), (latent / Lv, 0.0, 0.0)
-        else:
-            drag = 0.0
         mixed = mix_column(
-            T, q, u, v, [field(name) for name in self._tracers], p, p_int, column, closure,
-            heat_end, vapour_end, drag, Cp, constants.g, dt, self._friction_heating, column_diffusion, xp)
+            T, q, u, v, [field(name) for name in self._tracers], column, mixing,
+            *surface_ends(self._surface_fluxes, field, exchange, Lv),
+            0.0 if self._surface_fluxes is None else drag, Cp, constants.g, dt, self._friction_heating)
 
         new_state = {
             'air_temperature': mixed.T, 'specific_humidity': mixed.q,
@@ -349,7 +338,7 @@ class YSUBoundaryLayer(Stepper):
             NORTHWARD_FLUX: -mixed.momentum_v,
             'surface_downward_eastward_stress': -mixed.momentum_u[0],
             'surface_downward_northward_stress': -mixed.momentum_v[0],
-            'boundary_layer_height': closure.height,
+            'boundary_layer_height': height,
             **{name: xp.asarray(list_out[name]) for name in self._exposed_diagnostics},
         }
         if self._surface_fluxes == 'bulk':
@@ -357,10 +346,7 @@ class YSUBoundaryLayer(Stepper):
             for name, flux in zip(SURFACE_HEAT_FLUXES, (mixed.sensible[0], Lv * mixed.vapour[0])):
                 diagnostics[name] = xp.array(flux)
         if self._report_air_response:
-            response = air_response(p, p_int, column, closure.K_heat, constants.g, dt, column_diffusion, xp)
-            warming, moistening = air_response_increments(response, sensible, latent, Cp, Lv)
-            diagnostics.update({
-                AIR_RESPONSE: response, AIR_TEMPERATURE_RESPONSE: warming, AIR_HUMIDITY_RESPONSE: moistening})
+            diagnostics.update(air_response_diagnostics(air_response(column, mixing.K_heat, dt), field, Cp, Lv))
         return diagnostics, new_state
 
     def _surface_layer(self, field, column, xp):
@@ -390,8 +376,11 @@ class YSUBoundaryLayer(Stepper):
         return surface, bulk_conductance(rho, c_h, wind), bulk_conductance(rho, c_m, wind)
 
     def _closure(self, field, column, surface, dt, xp):
+        """``(Mixing, height)``: all that this scheme brings to climt-fv's ``mix_column``, and its depth (m)."""
         constants = self._constants
         T, q, p = field('air_temperature'), field('specific_humidity'), field('air_pressure')
+        u, v = field('eastward_wind'), field('northward_wind')
+        K_momentum, K_heat = louis_diffusivities(T, q, u, v, p, column.z, self._louis, True, xp)
         # Relative to the column's own surface pressure, so that the scheme's limits in K
         # are K at the ground, on any planet.
         exner = xp.power(p / field('surface_air_pressure'), constants.Rd / constants.Cp)
@@ -404,11 +393,11 @@ class YSUBoundaryLayer(Stepper):
                                  self._saturation, xp),
                 heating=field(LONGWAVE_HEATING) + field(SHORTWAVE_HEATING),
                 T=T)
-        return ysu_closure(
+        closure = ysu_closure(
             T + constants.g * column.z / constants.Cp,      # what mix_column mixes as heat
-            theta, theta * (1.0 + constants.eps_v * q), q, field('eastward_wind'), field('northward_wind'),
-            column.z, column.z_interface, surface, column.K_h, column.K_m,
-            layer_mass(field('air_pressure_on_interface_levels'), constants.g), column.rho, dt,
+            theta, theta * (1.0 + constants.eps_v * q), q, u, v,
+            column.z, column.z_interface, surface, K_heat, K_momentum, column.mass, column.rho, dt,
             constants.g, constants.eps_v, constants.karman, self._params,
             counter_gradient=self._counter_gradient, entrainment=self._entrainment,
             cloud=cloud, Rv=constants.Rv, latent_heat=constants.Lv, cp=constants.Cp, xp=xp)
+        return Mixing(**{name: getattr(closure, name) for name in Mixing._fields}), closure.height

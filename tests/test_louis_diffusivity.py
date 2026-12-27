@@ -5,12 +5,13 @@ from datetime import timedelta
 
 import numpy as np
 import pytest
+from climt_fv import air_column
 
 from climt import LouisDrag, StableBoundaryLayer
-from climt._components.simple_boundary_layer.component import _diffuse_profile
+from climt._components.stable_boundary_layer import component as component_module
 from climt._components.stable_boundary_layer.diffusivity import (
     bulk_richardson_number,
-    louis_column,
+    louis_diffusivities,
     stability_function,
     surface_c,
     virtual_potential_temperature,
@@ -28,18 +29,17 @@ def _state(planet_name):
 
 
 def _column(state, params, long_tail, xp=np):
-    return louis_column(
-        state["air_temperature"], state["specific_humidity"],
-        state["eastward_wind"], state["northward_wind"],
-        state["air_pressure"], state["air_pressure_on_interface_levels"],
-        state["surface_air_pressure"], params, long_tail, xp,
-    )
+    T, q, p = (state[name] for name in ("air_temperature", "specific_humidity", "air_pressure"))
+    column = air_column(T, q, p, state["air_pressure_on_interface_levels"], state["surface_air_pressure"],
+                        params.Rd, params.g, params.eps_v)
+    return column, louis_diffusivities(
+        T, q, state["eastward_wind"], state["northward_wind"], p, column.z, params, long_tail, xp)
 
 
 @pytest.mark.parametrize("planet_name", PLANETS)
 @pytest.mark.parametrize("long_tail", (True, False))
 @pytest.mark.parametrize("unstable", (False, True))
-def test_mixing_with_this_K_is_the_numba_component(planet_name, long_tail, unstable):
+def test_the_compiled_K_is_the_same(planet_name, long_tail, unstable):
     with planet(planet_name):
         component = StableBoundaryLayer(
             surface_fluxes=None,
@@ -57,31 +57,12 @@ def test_mixing_with_this_K_is_the_numba_component(planet_name, long_tail, unsta
             difference = np.diff(theta_v, axis=0)
             assert (difference < 0).any(axis=0).all()
             assert (difference > 0).any(axis=0).all()
-        col = _column(state, params, long_tail)
-        _, new = component.array_call(state, TIMESTEP)
-
-        p = state["air_pressure"]
-        p_int = state["air_pressure_on_interface_levels"]
-        static = params.g * col.z / params.Cp
-
-        def mix(profile, K):
-            return np.stack([
-                _diffuse_profile(
-                    profile[:, i].copy(), p[:, i], p_int[:, i], col.rho[:, i],
-                    K[:, i], TIMESTEP.total_seconds(), params.g, 0.0, 0.0)
-                for i in range(p.shape[1])
-            ], axis=1)
-
-        np.testing.assert_allclose(
-            mix(state["specific_humidity"], col.K_h),
-            new["specific_humidity"], rtol=1e-11)
-        np.testing.assert_allclose(
-            mix(state["air_temperature"] + static, col.K_h) - static,
-            new["air_temperature"], rtol=1e-11)
-        np.testing.assert_allclose(
-            mix(state["eastward_wind"], col.K_m), new["eastward_wind"], rtol=1e-11)
-        np.testing.assert_allclose(
-            mix(state["northward_wind"], col.K_m), new["northward_wind"], rtol=1e-11)
+        column, expected = _column(state, params, long_tail)
+        compiled = component_module._louis_diffusivities(
+            *(state[name] for name in ("air_temperature", "specific_humidity", "eastward_wind", "northward_wind",
+                                       "air_pressure")), column.z, params, long_tail)
+    for K, other in zip(compiled, expected):
+        np.testing.assert_allclose(K, other, rtol=1e-12)
 
 
 @pytest.mark.parametrize("planet_name", PLANETS)
@@ -90,7 +71,7 @@ def test_interfaces_lie_between_layers_with_a_zero_pressure_top(planet_name):
         params = StableBoundaryLayer()._params
         state = _state(planet_name)
         state["air_pressure_on_interface_levels"][-1] = 0.0
-        col = _column(state, params, True)
+        col, _ = _column(state, params, True)
 
     assert col.z_interface.shape == state["air_pressure_on_interface_levels"].shape
     assert np.isfinite(col.z_interface).all()
@@ -166,12 +147,12 @@ def test_jax_matches_numpy_and_has_finite_gradient_with_a_zero_pressure_top():
 
     expected = _column(state, params, True)
     got = _column(state_jax, params, True, jnp)
-    for name, value, other in zip(expected._fields, got, expected):
-        np.testing.assert_allclose(np.asarray(value), other, rtol=1e-12, err_msg=name)
+    for value, other in zip(jax.tree.leaves(got), jax.tree.leaves(expected), strict=True):
+        np.testing.assert_allclose(np.asarray(value), other, rtol=1e-12)
 
     def loss(key, value):
-        col = _column({**state_jax, key: value}, params, True, jnp)
-        return sum(jnp.sum(field) for field in col)
+        return sum(jnp.sum(field) for field in jax.tree.leaves(
+            _column({**state_jax, key: value}, params, True, jnp)))
 
     for key in ("air_temperature", "air_pressure_on_interface_levels"):
         grad = jax.grad(lambda value: loss(key, value))(state_jax[key])
