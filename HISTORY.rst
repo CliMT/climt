@@ -5,6 +5,12 @@ History
 Unreleased
 ----------
 
+* **Changed** — the profiles ``trappist1e``, ``trappist1e_hab2`` and ``hot_jupiter`` state their own
+  ``reference_air_pressure`` (100000 Pa) and ``reference_air_temperature`` (288.15 K, 288.15 K and
+  1450 K). Loaded alone they had Earth's 101320 Pa and 288.15 K; loaded after Mars or Titan, those of
+  Mars (610 Pa) or Titan (146700 Pa), without an error. Their default surface pressure is now
+  100000 Pa. Emanuel's rain falls at 45.4 instead of 45.7 Pa/s on TRAPPIST-1e, and at 5.9 instead of
+  13.4 Pa/s on the hot Jupiter.
 * **Fixed** — the error for a constant missing from a planet's profile advised
   ``climt.set_constant``, which does not exist. It now names ``sympl.set_constant``.
 * **Added** — cloud physics for models that resolve clouds, for the condensible of any planet

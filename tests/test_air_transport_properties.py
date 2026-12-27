@@ -1,4 +1,6 @@
 """Viscosity, conductivity, diffusion volumes and the reference air: one value each, never another planet's."""
+import itertools
+
 import numpy as np
 import pytest
 from sympl import get_constant, set_constant
@@ -12,6 +14,10 @@ from climt._core.exceptions import ConstantNotFoundError
 
 EARTH = (1.77e-5, 0.026, 19.7)
 TITAN = (6.3e-6, 8.8e-3, 18.5)
+SHARED = (("gravitational_acceleration", "m/s^2"), ("planetary_radius", "m"),
+          ("planetary_rotation_rate", "s^-1"), ("molar_mass_of_dry_air", "g/mol"),
+          ("gas_constant_of_dry_air", "J/kg/K"),
+          ("heat_capacity_of_dry_air_at_constant_pressure", "J/kg/K"))
 
 
 @pytest.fixture
@@ -91,15 +97,27 @@ def test_earth_after_titan_has_its_own_reference_air(load):
     assert reference_air() == default == (101320., 288.15)
 
 
-def test_a_profile_without_reference_air_is_refused(load, tmp_path):
-    """Also one that states all about its air that the drops need."""
-    load("titan")
-    load("trappist1e")
-    with pytest.raises(ConstantNotFoundError, match="(?s)reference_air_pressure.*trappist1e"):
-        reference_air()
-    set_constant("reference_air_pressure", 1e5, "Pa")
-    set_constant("reference_air_temperature", 230., "degK")
-    assert reference_air() == (1e5, 230.)
+PLANETS = ("earth", "mars", "titan", "hot_jupiter", "trappist1e", "trappist1e_hab2")
+
+
+@pytest.mark.parametrize("first, second", itertools.permutations(PLANETS, 2))
+def test_a_planet_does_not_depend_on_the_one_loaded_before(load, first, second):
+    """The constants that every planet shares by name; Mars and Titan once left their air behind."""
+    def constants():
+        return [float(get_constant(name, units)) for name, units in SHARED] + list(reference_air())
+
+    load(second)
+    alone = constants()
+    load(first)
+    load(second)
+    assert constants() == alone
+
+
+@pytest.mark.parametrize("planet, pressure, temperature", (
+    ("trappist1e", 1e5, 288.15), ("trappist1e_hab2", 1e5, 288.15), ("hot_jupiter", 1e5, 1450.)))
+def test_reference_air_of_the_exoplanets(load, planet, pressure, temperature):
+    load(planet)
+    assert reference_air() == (pressure, temperature)
 
 
 def test_rain_and_box_use_the_reference_air_of_the_loaded_planet(load):
