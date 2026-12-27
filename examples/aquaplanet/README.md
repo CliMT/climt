@@ -62,8 +62,7 @@ its lowest levels and reached q = −2 g/kg on day 32). So in the column,
 All four have the same drag and, wherever the surface does not heat the air, the same
 mixing. That is not the whole night side of TRAPPIST-1e: a slab that starts at 280 K stays
 warmer than the air over most of it for months, and YSU acts there too. None returns the
-kinetic energy that friction removes as heat, because `StableBoundaryLayer` cannot. The
-three YSU choices need climt-fv 0.3.0 or later.
+kinetic energy that friction removes as heat, because `StableBoundaryLayer` cannot.
 
 `ysu-cloudy` reads the cloud fraction from `SimCloud` and the heating rates from the
 radiation. In the column both are those of the current step, in the GCM those of the step

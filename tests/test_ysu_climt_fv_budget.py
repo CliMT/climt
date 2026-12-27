@@ -13,8 +13,6 @@ from sympl import set_constant
 
 import climt
 
-pytest.importorskip("climt_fv.diffusion")
-
 from climt_fv.dycore.budgets import totals  # noqa: E402
 from climt_fv.dycore.config import DycoreConfig  # noqa: E402
 from climt_fv.dycore.energy import balanced_heights  # noqa: E402

@@ -534,7 +534,6 @@ def test_tracers_do_not_change_the_other_outputs():
 # ----------------------- in a larger model, where one can replace the other
 
 def _port(**keywords):
-    pytest.importorskip("climt_fv.diffusion")
     return climt.YSUBoundaryLayer(**keywords)
 
 

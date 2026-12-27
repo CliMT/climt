@@ -4,8 +4,6 @@ columns where it must be ``StableBoundaryLayer``.
 ``tests/test_ysu_closure.py`` tests the closure by itself, and
 ``tests/test_ysu_climt_fv_budget.py`` hands the fluxes to climt-fv's dycore.
 """
-import subprocess
-import sys
 import types
 from concurrent.futures import ProcessPoolExecutor
 from datetime import datetime, timedelta
@@ -25,8 +23,6 @@ from climt._components.ysu_boundary_layer.interface import (
     VAPOUR_FLUX,
 )
 from tests.jax_cases import PLANETS, planet, planet_column
-
-pytest.importorskip("climt_fv.diffusion")
 
 SENSIBLE = "surface_upward_sensible_heat_flux"
 LATENT = "surface_upward_latent_heat_flux"
@@ -621,18 +617,6 @@ def test_same_state_and_diagnostics_as_the_fortran_component():
 def test_bad_keywords_are_refused(keywords, error, message):
     with pytest.raises(error, match=message):
         climt.YSUBoundaryLayer(**keywords)
-
-
-@pytest.mark.parametrize("installed", (None, types.ModuleType("climt_fv")), ids=("missing", "too old"))
-def test_missing_climt_fv_gives_the_install_command(monkeypatch, installed):
-    monkeypatch.setitem(sys.modules, "climt_fv", installed)
-    with pytest.raises(ImportError, match=r"0\.3\.0.*git\+https://github.com/CliMT/climt-fv"):
-        climt.YSUBoundaryLayer()
-
-
-def test_import_climt_does_not_import_climt_fv():
-    code = "import sys, climt; assert 'climt_fv' not in sys.modules and 'jax' not in sys.modules"
-    subprocess.run([sys.executable, "-c", code], check=True)
 
 
 # -------------------------------------------------------------- night side

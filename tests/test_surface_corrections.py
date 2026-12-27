@@ -141,7 +141,6 @@ def test_correction_melting_skin():
 
 
 def _itd():
-    pytest.importorskip("climt_fv")
     from . import test_sea_ice_itd_component as module
     return module
 
@@ -219,12 +218,7 @@ def test_given_flux_surfaces_are_refused_unless_implicit():
     """A surface that reports the two corrections (``implicit_surface_flux=True``) is accepted
     only as ``fluxes="implicit"``: in ``"bulk"`` and ``"state"`` nothing reads the correction, so
     the ice would apply a different flux from the one the air was given."""
-    models = [SeaIce(implicit_surface_flux=True), LandIce(implicit_surface_flux=True)]
-    try:
-        import climt_fv  # noqa: F401
-        models.append(ThicknessDistributionSeaIce(implicit_surface_flux=True))
-    except ImportError:
-        pass
+    models = [model(implicit_surface_flux=True) for model in (SeaIce, LandIce, ThicknessDistributionSeaIce)]
     for model in models:
         for fluxes in ("bulk", "state"):
             with pytest.raises(ValueError, match="implicit"):

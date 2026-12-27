@@ -2,6 +2,7 @@
 import copy
 
 import numpy as np
+from climt_fv import column_diffusion
 from sympl import Stepper, get_constant
 
 from ..._core.diagnostic_lists import run_diagnostics
@@ -44,16 +45,6 @@ from .params import YSUParams
 
 _CLOUD_FRACTION = 'cloud_area_fraction_in_atmosphere_layer'
 _CLOUD_INPUTS = {_CLOUD_FRACTION: {'dims': ['mid_levels', '*'], 'units': 'dimensionless'}, **HEATING_PROPERTIES}
-
-
-def _column_diffusion():
-    try:
-        from climt_fv import column_diffusion
-    except ImportError as err:      # not installed, or older than the function
-        raise ImportError(
-            "YSUBoundaryLayer needs climt_fv.column_diffusion, of climt-fv 0.3.0 or later: "
-            "pip install -U git+https://github.com/CliMT/climt-fv") from err
-    return column_diffusion
 
 
 class YSUBoundaryLayer(Stepper):
@@ -243,7 +234,6 @@ class YSUBoundaryLayer(Stepper):
             raise ValueError(
                 "report_air_response=True needs surface_fluxes='external', got %r" % (surface_fluxes,))
         self._report_air_response = bool(report_air_response)
-        self._diffusion = _column_diffusion()
         self._diagnostics = drag_list(diagnostics, gustiness)
         self._has_default_drag = diagnostics is None
         self._surface_fluxes = surface_fluxes
@@ -345,7 +335,7 @@ class YSUBoundaryLayer(Stepper):
             drag = 0.0
         mixed = mix_column(
             T, q, u, v, [field(name) for name in self._tracers], p, p_int, column, closure,
-            heat_end, vapour_end, drag, Cp, constants.g, dt, self._friction_heating, self._diffusion, xp)
+            heat_end, vapour_end, drag, Cp, constants.g, dt, self._friction_heating, column_diffusion, xp)
 
         new_state = {
             'air_temperature': mixed.T, 'specific_humidity': mixed.q,
@@ -367,7 +357,7 @@ class YSUBoundaryLayer(Stepper):
             for name, flux in zip(SURFACE_HEAT_FLUXES, (mixed.sensible[0], Lv * mixed.vapour[0])):
                 diagnostics[name] = xp.array(flux)
         if self._report_air_response:
-            response = air_response(p, p_int, column, closure.K_heat, constants.g, dt, self._diffusion, xp)
+            response = air_response(p, p_int, column, closure.K_heat, constants.g, dt, column_diffusion, xp)
             warming, moistening = air_response_increments(response, sensible, latent, Cp, Lv)
             diagnostics.update({
                 AIR_RESPONSE: response, AIR_TEMPERATURE_RESPONSE: warming, AIR_HUMIDITY_RESPONSE: moistening})

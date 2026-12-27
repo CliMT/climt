@@ -18,21 +18,12 @@ ice through transport, but is handed to ``spread_thickness`` as
 """
 import math
 
+import climt_fv
 import numpy as np
 
 from climt._components.sea_ice_itd.mechanics import spread_thickness
 
 _MAX_CELL_COURANT = 0.9
-
-
-def _climt_fv():
-    try:
-        import climt_fv
-    except ImportError as err:
-        raise ImportError(
-            "ThicknessDistributionSeaIce needs climt-fv: "
-            "pip install git+https://github.com/CliMT/climt-fv") from err
-    return climt_fv
 
 
 def _safe_ratio(num, den):
@@ -129,11 +120,10 @@ def advect_thickness(area, volume, face_rate, bins, dt):
         Area that crossed h = 0. The volume it carried is put back into bin 0,
         so Σ volume is unchanged and Σ area + opened is unchanged.
     """
-    fv = _climt_fv()
     area = np.asarray(area, dtype=np.float64)
     volume = np.asarray(volume, dtype=np.float64)
     ncol, n = area.shape
-    grid = fv.CartesianGrid((n + 1,), (bins.ds,), (False,))
+    grid = climt_fv.CartesianGrid((n + 1,), (bins.ds,), (False,))
     courant = _courant(face_rate, bins, dt)
     nsub = substeps(courant)
     c_sub = courant / nsub
@@ -153,7 +143,7 @@ def advect_thickness(area, volume, face_rate, bins, dt):
                                            _safe_ratio(vol[:, 1:], mass[:, 1:]),
                                            centres)], axis=1)
         with np.errstate(invalid="ignore", divide="ignore"):
-            m, q_new, _ = fv.ffsl_sweep(mass, q, grid, -1, courant=c_sub)
+            m, q_new, _ = climt_fv.ffsl_sweep(mass, q, grid, -1, courant=c_sub)
         vol = np.where(m > 0, m * np.where(m > 0, q_new, 0.0), 0.0)
         opened = opened + m[:, 0]
         returned = returned + vol[:, 0]

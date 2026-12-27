@@ -1,8 +1,6 @@
 import numpy as np
 import pytest
 
-pytest.importorskip("climt_fv")
-
 from climt._components.sea_ice_itd.bins import sinh_bins
 from climt._components.sea_ice_itd.column import (
     ColumnForcing, IceState, step_columns)

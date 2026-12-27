@@ -13,7 +13,6 @@ import sympl
 from sympl import set_constant
 
 jax = pytest.importorskip("jax")
-pytest.importorskip("climt_fv.diffusion")
 jax.config.update("jax_enable_x64", True)
 
 import jax.numpy as jnp  # noqa: E402

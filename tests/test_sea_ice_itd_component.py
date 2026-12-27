@@ -8,8 +8,6 @@ import pytest
 import sympl
 import xarray as xr
 
-pytest.importorskip("climt_fv")
-
 from climt import (BucketHydrology, CodronOcean, CoupledSurface,  # noqa: E402
                    LandIceSurface, Surface, ThicknessDistributionSeaIce,
                    initial_sea_ice_state)

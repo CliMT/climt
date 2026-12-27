@@ -103,9 +103,9 @@ def test_without_rain():
     np.testing.assert_array_equal(given.cloud.rates(1e-2, 5e-3, 0., 290., 9e4, 1.1, params), 0.)
 
 
-def test_climt_loads_without_climt_fv_and_jax():
+def test_climt_loads_without_the_box_and_jax():
     code = ("import sys, climt, climt._core.climt_fv_cloud, climt._core.cloud_physics\n"
-            "assert not {'climt_fv', 'jax'} & set(sys.modules)")
+            "assert not {'climt_fv.benard', 'jax'} & set(sys.modules)")
     subprocess.run([sys.executable, "-c", code], check=True)
 
 

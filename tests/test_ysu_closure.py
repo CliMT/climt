@@ -11,6 +11,7 @@ from typing import NamedTuple
 
 import numpy as np
 import pytest
+from climt_fv import column_diffusion
 
 from climt._components.ysu_boundary_layer.closure import (
     Closure,
@@ -134,7 +135,6 @@ def port_arguments(columns, dt=STEP):
 
 def port_tendencies(columns, closure, dt=STEP):
     """Tendencies of T, q, u and v that the closure gives the columns."""
-    column_diffusion = pytest.importorskip("climt_fv.diffusion").column_diffusion
     rho = columns.rho_interface
     nothing = np.zeros_like(columns.ps)
     speed = np.hypot(columns.u[0], columns.v[0]) + 1e-9
@@ -458,7 +458,6 @@ def dry_air_over_a_moist_layer(nlev, rng, ncol=20000):
 
 @pytest.mark.parametrize("nlev", (25, 50))
 def test_no_layer_gives_away_more_vapour_than_it_holds(nlev):
-    column_diffusion = pytest.importorskip("climt_fv.diffusion").column_diffusion
     closure_at, q, mass, rho_interface, dz, evaporation = dry_air_over_a_moist_layer(
         nlev, np.random.default_rng(0))
     unlimited = closure_at(1e-6)

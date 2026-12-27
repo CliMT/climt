@@ -328,7 +328,6 @@ class TestYSUBoundaryLayerConservation(AtmosphereMoistEnthalpyConservation):
     has the vapour and the momentum, and longer steps."""
 
     def get_component_instance(self):
-        pytest.importorskip("climt_fv.diffusion")
         return climt.YSUBoundaryLayer()
 
     def modify_state(self, state):

@@ -45,8 +45,6 @@ from tests.test_ysu_boundary_layer import (
     _stable_columns,
 )
 
-pytest.importorskip("climt_fv.diffusion")
-
 FRACTION = "cloud_area_fraction_in_atmosphere_layer"
 LONGWAVE = "air_temperature_tendency_from_longwave"
 SHORTWAVE = "air_temperature_tendency_from_shortwave"

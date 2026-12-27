@@ -5,6 +5,9 @@ History
 Unreleased
 ----------
 
+* **Changed** — climt requires `climt-fv <https://github.com/CliMT/climt-fv>`_ 0.4, which holds the
+  numerics of its components. It is pure Python, needs NumPy only and adds 3 ms to ``import climt``.
+  ``ThicknessDistributionSeaIce`` and ``YSUBoundaryLayer`` needed it before, as an optional package.
 * **Changed** — ``load_atmospheric_properties`` refuses a profile that leaves out a constant every
   planet has, naming all that are missing and changing nothing: gravity, radius, rotation rate (or
   ``synchronous_rotation = true``), the dry air's molar mass, gas constant and heat capacity,
@@ -63,9 +66,7 @@ Unreleased
   ``CoupledSurface`` or in the GFS core. It mixes dry static energy and returns the kinetic energy it
   removes as heat, so the column's energy closes to round-off; ``friction_heating=False`` gives the
   comparison with ``StableBoundaryLayer``, and ``counter_gradient=False`` and ``entrainment=False``
-  switch the nonlocal terms off. It reports the fluxes between layers. It needs climt-fv 0.3.0, whose
-  ``column_diffusion`` does the mixing, and says so when it is built without it; ``import climt`` does
-  not import climt-fv. It runs on JAX arrays, in ``build_column_model(backend="jax")`` and
+  switch the nonlocal terms off. It reports the fluxes between layers. climt-fv does the mixing. It runs on JAX arrays, in ``build_column_model(backend="jax")`` and
   ``build_gcm``, with gradients in the state and in every tuning number (``jax_parameters()``).
   ``report_air_response=True`` reports the air's response for an implicit surface, as
   ``StableBoundaryLayer`` does. For 18,000 columns of 28 levels it takes 0.11 s a call with NumPy and
