@@ -87,8 +87,7 @@ def _fixed_shortwave(state, down, up):
 
 
 def _boundary_layer():
-    return StableBoundaryLayer(surface_fluxes="external", report_air_response=True,
-                               diffuse="temperature")
+    return StableBoundaryLayer(surface_fluxes="external", report_air_response=True)
 
 
 def _land_column(boundary_layer, soil_liquid=0.3, soil_temperature=286.0, air_temperature=284.0,

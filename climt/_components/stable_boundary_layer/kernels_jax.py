@@ -104,7 +104,6 @@ def stable_boundary_layer_jax(
     params,
     dt,
     flux_mode,
-    diffuse_dse,
     long_tail,
     liquid_density=None,
     report_response=False,
@@ -119,10 +118,7 @@ def stable_boundary_layer_jax(
     column = louis_column(T, q, u, v, p, p_int, ps, params, long_tail, jnp)
     rho, K_m, K_h = column.rho, column.K_m, column.K_h
 
-    if diffuse_dse:
-        geopotential_T = g * column.z / Cp
-    else:
-        geopotential_T = jnp.zeros_like(T)
+    geopotential_T = g * column.z / Cp
 
     wind = gusty_wind_speed(u[0], v[0], params.gust, jnp)
     rho_1 = p[0] / (Rd * (1.0 + eps_v * q[0]) * T[0])

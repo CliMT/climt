@@ -69,10 +69,8 @@ def test_gamma_is_the_inverse_corner():
 
 
 @pytest.mark.parametrize('kind', CASES)
-@pytest.mark.parametrize('diffuse', ['dry_static_energy', 'temperature'])
-def test_response_matches_perturbed_solve(kind, diffuse):
-    c = CASES[kind](surface_fluxes='external', diffuse=diffuse,
-                    report_air_response=True)
+def test_response_matches_perturbed_solve(kind):
+    c = CASES[kind](surface_fluxes='external', report_air_response=True)
     cp = get_constant('heat_capacity_of_dry_air_at_constant_pressure',
                       'J kg^-1 K^-1')
     state = _state(c)
@@ -117,11 +115,10 @@ def test_report_needs_external_mode(kind, mode):
 
 
 @pytest.mark.parametrize('kind', CASES)
-@pytest.mark.parametrize('diffuse', ['dry_static_energy', 'temperature'])
-def test_increments_are_what_the_applied_flux_added(kind, diffuse):
+def test_increments_are_what_the_applied_flux_added(kind):
     """dT1 = R H / cp and dq1 = R LE / Lv, with the flux the layer applied in this call; and the
     lowest layer minus them is what the same call gives with no surface flux (T1*, q1*)."""
-    c = CASES[kind](surface_fluxes='external', diffuse=diffuse, report_air_response=True)
+    c = CASES[kind](surface_fluxes='external', report_air_response=True)
     cp = c._Cp if kind == 'simple' else c._params.Cp
     lv = c._Lv if kind == 'simple' else c._params.Lv
     state = _state(c)

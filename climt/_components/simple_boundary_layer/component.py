@@ -163,7 +163,7 @@ def _boundary_layer_kernel(
     C_m_arr, cond_m_arr, cond_h_arr, z0_arr,
     new_air_temperature, new_specific_humidity, new_northward_wind,
     new_eastward_wind, boundary_height, geo_0_arr, response_arr,
-    params, num_cols, timestep, flux_mode, diffuse_dse, report_response,
+    params, num_cols, timestep, flux_mode, report_response,
     tracers, new_tracers,
 ):
     Rd = params.Rd
@@ -219,10 +219,7 @@ def _boundary_layer_kernel(
             z_mid[i] = z_mid[i - 1] + (
                 Rd * (1.0 + 0.608 * col_q_int[i - 1]) * col_T_int[i - 1] / g
             ) * np.log(col_p[i - 1] / col_p[i])
-        if diffuse_dse:
-            geopotential_T = g * z_mid / Cp
-        else:
-            geopotential_T = np.zeros(n + 1)
+        geopotential_T = g * z_mid / Cp
 
         wind_int = np.sqrt(col_v_int * col_v_int + col_u_int * col_u_int)
         for i in range(wind_int.shape[0]):
@@ -338,11 +335,8 @@ class SimpleBoundaryLayer(Stepper):
     Diffusivities come from a simplified Monin-Obukhov theory with a K-profile
     capped by a critical Richardson number. Heat is diffused as dry static
     energy ``Cp T + g z`` (the surface at ``Cp T_s``), as in Frierson et al.,
-    so a well-mixed boundary layer is dry-adiabatic. ``diffuse='temperature'``
-    restores the old behaviour of diffusing ``T`` itself, which pulls a mixed
-    layer toward isothermal and leaves a stable layer near the ground that
-    only a convective adjustment can undo. How the surface enters the lowest
-    model level is set by ``surface_fluxes``:
+    so a well-mixed boundary layer is dry-adiabatic. How the surface enters
+    the lowest model level is set by ``surface_fluxes``:
 
     * ``'bulk'`` (default) -- the component computes the bulk fluxes itself
       from its own exchange coefficient ``C``, the interface wind speed and the
@@ -400,7 +394,6 @@ class SimpleBoundaryLayer(Stepper):
                  specific_fraction=_DEFAULTS['fb'],
                  reference_pressure=100000,
                  critical_richardson_number=_DEFAULTS['Ric'],
-                 diffuse='dry_static_energy',
                  diagnostics=None, report_air_response=False, **kwargs):
         """
         Args:
@@ -429,14 +422,6 @@ class SimpleBoundaryLayer(Stepper):
                 caps the diffusion and sets the boundary-layer top. When
                 passing a custom ``diagnostics`` list, pass a non-default
                 value to both ``SimpleBoundaryLayer`` and ``FriersonDrag``.
-            diffuse: the heat variable diffused.
-
-                * ``'dry_static_energy'`` (default): ``Cp T + g z``, with
-                  heights from the hypsometric equation held fixed over the
-                  step. Column enthalpy is conserved as before, and the bulk
-                  sensible flux is ``Cp rho C |v| (T_s - T_0 - g z_0 / Cp)``.
-                * ``'temperature'``: ``T`` itself, the scheme's behaviour
-                  before 2026-09. Kept for reproducing old results.
             diagnostics: Optional list of ``DiagnosticComponent`` instances
                 producing surface drag coefficients (and any extra
                 diagnostics). ``None`` defaults to
@@ -462,12 +447,6 @@ class SimpleBoundaryLayer(Stepper):
                 "got %r" % (surface_fluxes,)
             )
         self._report_air_response = bool(report_air_response)
-        if diffuse not in ('temperature', 'dry_static_energy'):
-            raise ValueError(
-                "diffuse must be 'temperature' or 'dry_static_energy', got %r"
-                % (diffuse,)
-            )
-        self._diffuse_dse = diffuse == 'dry_static_energy'
         if surface_fluxes not in _FLUX_MODES:
             raise ValueError(
                 "surface_fluxes must be 'bulk', 'external' or None, got %r"
@@ -649,7 +628,6 @@ class SimpleBoundaryLayer(Stepper):
             # coercion, same reason, as sea_ice/component.py.
             float(timestep.total_seconds()),
             self._flux_mode,
-            self._diffuse_dse,
             self._report_air_response,
             tracers,
             new_tracers,

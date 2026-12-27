@@ -5,6 +5,10 @@ History
 Unreleased
 ----------
 
+* **Removed** — the keyword ``diffuse`` of ``SimpleBoundaryLayer`` and ``StableBoundaryLayer``. Heat is
+  mixed as dry static energy, their default since September 2026. ``diffuse='temperature'`` reproduced
+  older results of ``SimpleBoundaryLayer``; it pulled a mixed layer towards one temperature, which is
+  stable, instead of the dry adiabat.
 * **Changed** — climt requires `climt-fv <https://github.com/CliMT/climt-fv>`_ 0.4, which holds the
   numerics of its components. It is pure Python, needs NumPy only and adds 3 ms to ``import climt``.
   ``ThicknessDistributionSeaIce`` and ``YSUBoundaryLayer`` needed it before, as an optional package.

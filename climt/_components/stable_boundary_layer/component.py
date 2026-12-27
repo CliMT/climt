@@ -67,7 +67,7 @@ def _stable_boundary_layer_kernel(
     eastward_wind, sensible_heat_flux, latent_heat_flux, cond_m_arr, cond_h_arr,
     new_air_temperature, new_specific_humidity, new_northward_wind,
     new_eastward_wind, geo_0_arr, response_arr,
-    params, num_cols, timestep, flux_mode, diffuse_dse, long_tail,
+    params, num_cols, timestep, flux_mode, long_tail,
     report_response, tracers, new_tracers,
 ):
     Rd = params.Rd
@@ -97,10 +97,7 @@ def _stable_boundary_layer_kernel(
             q_int = 0.5 * (q[i - 1] + q[i])
             z_mid[i] = z_mid[i - 1] + (
                 Rd * (1.0 + eps_v * q_int) * T_int / g * np.log(p[i - 1] / p[i]))
-        if diffuse_dse:
-            geopotential_T = g * z_mid / Cp
-        else:
-            geopotential_T = np.zeros(nlev)
+        geopotential_T = g * z_mid / Cp
 
         theta_v = T * np.power(params.P0 / p, kappa) * (1.0 + eps_v * q)
 
@@ -206,7 +203,7 @@ class StableBoundaryLayer(Stepper):
 
     Surface fluxes enter as in ``SimpleBoundaryLayer`` (``surface_fluxes``
     ``'bulk'``, ``'external'`` or ``None``), applied implicitly by the same
-    solver, and heat is diffused as dry static energy by default.
+    solver, and heat is diffused as dry static energy.
 
     Every tracer registered with ``sympl.register_tracer`` before the component
     is built is mixed too, with the diffusivity of heat and moisture and no
@@ -243,7 +240,6 @@ class StableBoundaryLayer(Stepper):
         gustiness=_DEFAULTS['gust'],
         minimum_shear=_DEFAULTS['s_min'],
         stable_function='long_tail',
-        diffuse='dry_static_energy',
         diagnostics=None,
         report_air_response=False,
         **kwargs,
@@ -268,7 +264,6 @@ class StableBoundaryLayer(Stepper):
             minimum_shear: shear (s^-1) added in quadrature to the resolved
                 shear at every interface.
             stable_function: ``'long_tail'`` or ``'louis1979'``.
-            diffuse: ``'dry_static_energy'`` or ``'temperature'``.
             diagnostics: Optional list of ``DiagnosticComponent`` instances
                 producing surface drag coefficients (and any extra
                 diagnostics). ``None`` defaults to ``[LouisDrag(...)]`` built
@@ -292,10 +287,6 @@ class StableBoundaryLayer(Stepper):
             raise ValueError(
                 "gustiness and minimum_shear must be positive (calm air divides "
                 "by them), got %r and %r" % (gustiness, minimum_shear))
-        if diffuse not in ('temperature', 'dry_static_energy'):
-            raise ValueError(
-                "diffuse must be 'temperature' or 'dry_static_energy', got %r"
-                % (diffuse,))
         if report_air_response and surface_fluxes != 'external':
             raise ValueError(
                 "report_air_response=True needs surface_fluxes='external', "
@@ -307,7 +298,6 @@ class StableBoundaryLayer(Stepper):
         self._surface_fluxes = surface_fluxes
         self._flux_mode = _FLUX_MODES[surface_fluxes]
         self._long_tail = stable_function == 'long_tail'
-        self._diffuse_dse = diffuse == 'dry_static_energy'
         self._b = stability_constant
         self._c_star_m = louis_c_star_momentum
         self._c_star_h = louis_c_star_heat
@@ -477,7 +467,7 @@ class StableBoundaryLayer(Stepper):
             # A plain float: Pyodide has no numba, and a unyt quantity would
             # carry seconds into the solver's dimensionless diagonal.
             float(timestep.total_seconds()),
-            self._flux_mode, self._diffuse_dse, self._long_tail,
+            self._flux_mode, self._long_tail,
             self._report_air_response, tracers, new_tracers,
         )
         for i, name in enumerate(self._tracers):
@@ -562,7 +552,6 @@ class StableBoundaryLayer(Stepper):
             self._params,
             float(timestep.total_seconds()),
             self._flux_mode,
-            self._diffuse_dse,
             self._long_tail,
             liquid_density=self._rho_l,
             report_response=self._report_air_response,
