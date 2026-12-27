@@ -28,15 +28,23 @@ class LandIce(Stepper):
     first (at the base) and the last (the skin) with half of one, and climt-fv
     steps the heat between them (:func:`climt._core.ice_column.ice_step`). The
     column's heat changes by the surface flux, the flux from the ground and the
-    melt at the top, to round-off.
+    melt at the top, to round-off, in a step that does not change the thickness.
 
     - The base is held at ``soil_surface_temperature``. The flux from the ground,
       ``upward_heat_flux_at_ground_level_in_soil``, includes the heat that brings
       the base's half volume to that temperature: a jump of 1 K under 1 m of ice
-      in 10 levels takes 60 W m^-2 for half an hour.
+      in 10 levels takes 60 W m^-2 for half an hour. Nothing in climt takes that
+      heat from the ground: ``SlabSurface`` reads the field, but steps no land
+      ice, and ``soil_surface_temperature`` stays what the state says.
     - What melts takes the snow first and then ``land_ice_thickness``; neither
       falls below zero.
     - The three albedos (snow, bare ice, melting) are constructor arguments.
+
+    **Not conserved: a step that changes the thickness.** The levels are then
+    stretched over the new depth, and a layer is all snow or all ice. Over a day
+    of melting under 300 W m^-2, 3 m of bare ice (255 K at the base) make about
+    16 W m^-2 of heat; 1 m of ice under 0.3 m of snow lose 135 W m^-2 with 10
+    levels and 3 with 40, as layers turn from snow into ice.
 
     Runs on JAX when any state value is a ``jax.Array`` (64-bit required);
     ``area_type`` stays a NumPy string array, and the constants are those at

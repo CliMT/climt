@@ -30,6 +30,8 @@ def own_numerics(source):
             found |= {alias.name for alias in node.names if alias.name.startswith("tridiagonal")}
             if (node.module or "").split(".")[-1].startswith("tridiagonal"):
                 found.add(node.module)
+        elif isinstance(node, ast.Import):
+            found |= {alias.name for alias in node.names if alias.name.split(".")[-1].startswith("tridiagonal")}
         elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             if any(word in node.name.lower() for word in OPERATORS):
                 found.add(node.name)
@@ -52,7 +54,8 @@ def test_an_exemption_is_still_needed(name):
 
 @pytest.mark.parametrize("source", [
     "from ..._core.tridiagonal import solve_tridiagonal",
-    "from ..._core import tridiagonal_jax",
+    "from ..._core import tridiagonal",
+    "import climt._core.tridiagonal as t",
     "def _diffuse_heat(T): pass",
     "class A:\n    def upwind_flux(self): pass"])
 def test_the_check_sees(source):

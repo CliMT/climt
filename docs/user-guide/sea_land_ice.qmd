@@ -67,15 +67,25 @@ $$
 in finite volumes. Every node is the centre of a volume that reaches halfway to its
 neighbours, and the first and the last node have half of one. The step is implicit
 (backward Euler, climt-fv's `column_diffusion`), so thin layers do not restrict the
-timestep. The heat of the column changes by exactly what crosses its two ends, less what
-melts.
+timestep. In a step that does not change the thickness, the heat of the column changes by
+exactly what crosses its two ends.
+
+::: {.callout-warning}
+## Melting and growing ice do not conserve heat exactly
+
+When the thickness changes, the levels are stretched over the new depth with their
+temperatures, and a layer is all snow or all ice. Over a day of melting under 300 W m⁻², with
+the base at 255 K, 3 m of bare ice make about 16 W m⁻² of heat from nothing. 1 m of ice under
+0.3 m of snow lose 135 W m⁻² with 10 levels and 3 W m⁻² with 40, because a layer turns from
+snow into ice. `tests/test_ice_component_budgets.py` holds these sizes.
+:::
 
 ### Boundary conditions
 
 The **top** boundary switches between two conditions depending on whether the
 surface is melting:
 
-- If the surface node is below freezing, the top receives a **flux** boundary —
+- If the surface stays below freezing, the top receives a **flux** boundary —
   the net surface energy flux $Q_{\text{net}}$ (downwelling minus upwelling
   radiation, minus the sensible and latent heat fluxes):
 
@@ -83,10 +93,9 @@ surface is melting:
   Q_{\text{net}} = SW^{\downarrow} + LW^{\downarrow} - SW^{\uparrow} - LW^{\uparrow} - H_s - H_l .
   $$
 
-- If the surface is at or above the freezing point, the top is held at the
-  freezing temperature with a **Dirichlet** condition, and the excess energy
-  goes into melting (see [Melt and growth](#melt-and-growth)). If the ice conducts away more
-  than the surface receives, nothing melts and the skin cools as in the first case.
+- If that flux would warm the surface above the freezing point, the top is held at the freezing
+  temperature with a **Dirichlet** condition, and the excess energy goes into melting (see
+  [Melt and growth](#melt-and-growth)).
 
 The **bottom** boundary is where the two components differ:
 
@@ -96,6 +105,9 @@ The **bottom** boundary is where the two components differ:
 - **`LandIce`**: a **Dirichlet** condition holding the base at the prescribed
   `soil_surface_temperature`. There is no ocean at the base of a land column. The flux from
   the ground includes the heat that brings the base's half volume to that temperature.
+  Nothing in climt takes this heat from the ground: `SlabSurface` reads the flux but steps no
+  land ice, and `soil_surface_temperature` stays at what the state says (300 K by default), so
+  set it.
 
 ### Melt and growth
 
@@ -121,7 +133,7 @@ $$
 ## The base of `SeaIce` does not conserve energy
 
 A flux $Q$ into the sea both cools the ice and thins it by $Q\,\Delta t/(\rho L_f)$, though
-thinner ice holds more heat, not less. Ice, melt and sea together so gain $Q$ W m⁻² from
+thinner ice holds more heat, not less. Ice, melt and sea together so gain about $Q$ W m⁻² from
 nothing (and lose it for a negative $Q$). And nothing holds the base at the freezing point,
 so ice under a cold sky grows only by the flux that it is given: 1 m of ice under air at
 250 K, without a flux at the base, is still 1 m thick after 60 days, with its base at 250 K.
@@ -165,8 +177,8 @@ component docstrings):
    correctly decrements `land_ice_thickness`.
 4. **Configurable albedo.** The three albedos are constructor arguments rather
    than hardcoded, and a duplicated albedo branch was removed.
-5. **No crash on negative melt energy.** Where the surface receives less than the ice
-   conducts away, nothing melts and the skin cools.
+5. **No negative melt energy.** Nothing melts unless the flux would warm the skin above
+   freezing.
 
 ### Basal-flux sign convention (`SeaIce`)
 
@@ -181,7 +193,7 @@ on NumPy or JAX arrays:
 ``` python
 from climt._core.ice_column import ice_step
 
-step = ice_step(T, dz, rho_c, kappa, flux, coefficient, T_melt, eps, dt,
+step = ice_step(T, dz, rho_c, kappa, flux, coefficient, T_melt, dt,
                 base_temperature=base)      # or base_flux=
 step.T, step.base_flux, step.melt_flux, step.applied
 ```
@@ -193,8 +205,7 @@ step.T, step.base_flux, step.melt_flux, step.applied
 - The heat of the column, $\sum \tfrac{1}{2}\Delta z\,\rho c\,(T_i + T_{i+1})$, changes by
   `base_flux + applied - melt_flux`, to round-off (`tests/test_ice_column.py`).
 
-A melting and a not melting column are both solved everywhere, and each column takes the one
-that applies. With 10 levels, the skin of 1 m of ice after a day of 20 W m⁻² is 0.07 K from
+Each column takes the solution that applies, melting or not. On JAX both are always solved. With 10 levels, the skin of 1 m of ice after a day of 20 W m⁻² is 0.07 K from
 that with 400 levels.
 
 ## Running on JAX
@@ -224,7 +235,7 @@ for long times between the calls. Measured in calm air at 250 K, with 10 levels
 | Surface | After 10 minutes | After 1 h | After 3 h |
 |---|---|---|---|
 | `LandIceSurface`, default 5 cm layers | 0.03 | 0.11 | 0.20 |
-| `SeaIce`, 1 m of ice | 0.02 | 0.09 | 0.18 |
+| `SeaIce`, 1 m of ice, 10 levels | 0.02 | 0.09 | 0.18 |
 | `SeaIce` or `LandIce`, 3 m of ice | 0.01 | 0.04 | 0.11 |
 | `SeaIce` or `LandIce`, 9 m of ice | 0.00 | 0.01 | 0.04 |
 | `SeaIce`, 1 m of ice under 0.3 m of snow | 0.13 | 0.71 | **1.68** |
@@ -233,8 +244,11 @@ Before the skin had a heat capacity, the last two rows were 1.6 and 2.6 after 10
 the thicker the layers, the worse.
 [`ThicknessDistributionSeaIce`](sea_ice_itd.qmd) includes $4\sigma T^3$ in its implicit solve.
 
-**Hourly radiation is stable in any wind.** The column of 1 m of ice under 0.3 m of snow settles
-in calm air too. With radiation every 3 hours it needs a wind: in calm air it swings by 9 K on the
+**Hourly radiation is stable, except over warm, finely resolved snow in calm air.** The column of
+1 m of ice under 0.3 m of snow settles from 250 K in calm air, with 10 levels and with 40. With
+the skin near 268 K, where it emits more, it settles with 10 levels, and with 40 it still swings
+by 12 K after 20 days. With
+radiation every 3 hours the column from 250 K needs a wind: in calm air it swings by 9 K on the
 fourth day with 10 levels, and by 100 K for more than a week with 40; from 1 m s⁻¹ (at the drag
 coefficient 0.0011) the swing dies out within days (`scripts/experiments/skin_longwave_stability.py`).
 
@@ -342,7 +356,7 @@ See [Implicit surface-atmosphere coupling](surface_coupling.qmd).
 | in | `height_on_ice_interface_levels` | `[ice_interface_levels, *]` | `m` |
 | out | `sea_ice_thickness`, `surface_snow_thickness`, `surface_temperature` | `[*]` | `m`, `m`, `degK` |
 | out | `snow_and_ice_temperature`, `height_on_ice_interface_levels` | `[ice_interface_levels, *]` | `degK`, `m` |
-| diag | `heat_flux_into_sea_water_due_to_sea_ice`, `surface_downward_heat_flux_in_sea_ice` | `[*]` | `W m^-2` |
+| diag | `heat_flux_into_sea_water_due_to_sea_ice`, `surface_downward_heat_flux_in_sea_ice` (the flux at the surface less what melts) | `[*]` | `W m^-2` |
 | diag | `surface_albedo_for_direct_shortwave`, `surface_albedo_for_diffuse_shortwave` | `[*]` | `dimensionless` |
 
 ### `LandIce`

@@ -26,7 +26,7 @@ class SeaIce(Stepper):
     first (at the base) and the last (the skin) with half of one, and climt-fv
     steps the heat between them (:func:`climt._core.ice_column.ice_step`). The
     column's heat changes by the surface flux, the flux at the base and the melt
-    at the top, to round-off.
+    at the top, to round-off, in a step that does not change the thickness.
 
     - The base takes ``heat_flux_into_sea_water_due_to_sea_ice`` as given. It is
       not held at the freezing point.
@@ -34,9 +34,15 @@ class SeaIce(Stepper):
       ice than there is goes into the sea, through that same field.
     - The three albedos (snow, bare ice, melting) are constructor arguments.
 
+    **Not conserved: a step that changes the thickness.** The levels are then
+    stretched over the new depth, and a layer is all snow or all ice. Over a day
+    of melting under 300 W m^-2, 3 m of bare ice (255 K at the base) make about
+    16 W m^-2 of heat; 1 m of ice under 0.3 m of snow lose 135 W m^-2 with 10
+    levels and 3 with 40, as layers turn from snow into ice.
+
     **Not conserved: the base.** A flux Q into the sea both cools the ice and
     thins it by ``Q dt / (rho Lf)``, though thinner ice holds more heat, not
-    less. So a base flux of Q makes Q W m^-2 of heat from nothing, in ice, ice
+    less. So a base flux of Q makes about Q W m^-2 of heat from nothing, in ice, ice
     melt and sea together (a negative Q loses it). And since nothing holds the
     base at the freezing point, ice under a cold sky grows only by the flux that
     it is given.
