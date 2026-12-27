@@ -11,7 +11,16 @@ import pytest
 pytest.importorskip("setuptools")
 
 FORTRAN = Path(__file__).resolve().parent.parent
-LICENCES = ("_lib/ysu/LICENSE", "_lib/ysu/LICENSE-APACHE-2.0", "_lib/socrates/COPYRIGHT.txt")
+LICENCES = ("LICENSE-CLIMT", "_lib/rrtmg_lw/LICENSE-RRTMG_LW", "_lib/rrtmg_lw/LICENSE-MERSENNE-TWISTER",
+            "_lib/rrtmg_sw/LICENSE-RRTMG_SW", "_lib/ysu/LICENSE", "_lib/ysu/LICENSE-APACHE-2.0",
+            "_lib/socrates/COPYRIGHT.txt")
+
+
+def test_the_copy_of_climts_licence_is_climts_licence():
+    original = FORTRAN.parent / "LICENSE"
+    if not original.exists():
+        pytest.skip("not in a checkout of climt")
+    assert (FORTRAN / "LICENSE-CLIMT").read_bytes() == original.read_bytes()
 
 
 def test_a_wheel_carries_the_licences_of_its_fortran(tmp_path):
