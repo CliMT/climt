@@ -86,7 +86,7 @@ class LandIceSurface(Stepper):
         """
         Args:
             thickness (float): ice thickness in m.
-            levels (int): number of ice levels (layer depth = thickness / levels).
+            levels (int): number of ice levels (layer depth = thickness / (levels - 1)).
             albedo (float): bare-ice albedo, also while melting.
             base_temperature (float): column base temperature (K), and the start temperature.
             area_types (tuple of str): the ``area_type`` values whose columns are land ice.
