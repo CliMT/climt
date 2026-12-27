@@ -10,6 +10,8 @@
 
 **Spec:** CliMT/climt#274 and Joy's decision of 27 December: all numerics belong to climt-fv, with numba there for speed, and climt's components use only those. This plan replaces the first version of the same day, which kept numba kernels in climt.
 
+**Status:** approved by Joy on 27 December, with the three recommendations at the end.
+
 ## Who does what
 
 | | climt-fv | the scheme in climt |
@@ -210,7 +212,7 @@ With a surface flux that responds to the skin by 15 W m-2 K-1, as over real ice,
 - Top melting: solve for the levels between, with `last = (kappa[-1] / dz, T_melt)`. `melt_flux` is the applied flux at `T_melt`, less what is conducted down, less what warms the top's half volume to `T_melt`.
 - Both are solved for every column and `where` picks one, as the JAX twin does now. The rules that choose between them stay.
 
-- [ ] **Step 1: Correct the spacing. Results change,** a commit of its own: `dz = total_height / (num_layers - 1)` in the three kernels. Test: the linear profile above gives 44.4 W m-2 within 1e-3 for 5, 10 and 30 levels.
+- [ ] **Step 1: Correct the spacing. Results change.** This goes to `develop` before v1, on `fix/ice-level-spacing`, and reaches `post-v1` from there. `dz = total_height / (num_layers - 1)` in the three kernels, and the same spacing in `LandIceSurface`'s `land_ice_ground_heat_flux` (`land_ice/surface.py:333`). Test: the linear profile above gives 44.4 W m-2 within 1e-3 for 5, 10 and 30 levels.
 - [ ] **Step 2: Write the failing tests** of `ice_step`: energy closes to 1e-8 W m-2 over 500 random columns, melting and not, with snow and without; with 10 levels the skin is within 0.1 K of 400 levels in the table's case; NumPy equals JAX; no NaN for 1 mm of ice; fewer than 3 levels raise `ValueError`.
 - [ ] **Step 3: Write `ice_step`,** and use it in both components. **Results change.** The bookkeeping of thickness, snow, albedo and melt energy keeps its formulas.
 - [ ] **Step 4: Measure on Earth:** a year of `SeaIce` and of `LandIceSurface` in one column at 80 N and over Greenland, with the real components and `CoupledSurface`, before Step 1, after it and after Step 3. Put the changes of skin temperature, thickness and flux at the base in the commit message.
@@ -245,7 +247,7 @@ EXEMPT = {
 - **`CodronOcean`'s horizontal transport and diffusion:** a plan of its own. climt-fv has upwind and centred face values and closed faces in its reconstruction. It lacks horizontal diffusion with coasts and the exchange between two layers that goes with a divergent flow.
 - **Transport inside the Emanuel scheme, and the Fortran components.**
 
-## For Joy to decide
+## Decided by Joy, 27 December: yes to all three
 
 1. Remove `diffuse='temperature'` (Task 3, Step 6)? Recommended.
 2. Give `SimpleBoundaryLayer` climt-fv's heights, for at most 0.04 K after a day (Task 3, Step 4)? Recommended: otherwise it still differs from the others in its numerics.
