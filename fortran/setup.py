@@ -36,9 +36,14 @@ metadata = dict(
     packages=["climt_fortran"],
     python_requires=">=3.11",
     license="BSD license",
-    # Apache-2.0 (YSU) and BSD 3-Clause (SOCRATES) ask for their text with the
-    # compiled code too, so these go into every wheel.
+    # The licences of the Fortran ask for their text with the compiled code too, so
+    # these go into every wheel. Give each its own file name: setuptools before 77
+    # puts them all into one directory. LICENSE-CLIMT is a copy of ../LICENSE.
     license_files=[
+        "LICENSE-CLIMT",
+        "_lib/rrtmg_lw/LICENSE-RRTMG_LW",
+        "_lib/rrtmg_lw/LICENSE-MERSENNE-TWISTER",
+        "_lib/rrtmg_sw/LICENSE-RRTMG_SW",
         "_lib/ysu/LICENSE",
         "_lib/ysu/LICENSE-APACHE-2.0",
         "_lib/socrates/COPYRIGHT.txt",

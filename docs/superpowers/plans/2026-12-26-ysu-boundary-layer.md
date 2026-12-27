@@ -546,7 +546,11 @@ w*³_top = max(gain − w_e damping, 0)
 
 ## Merge checklist, after climt v1
 
-Every item needs Joy's go-ahead at the time.
+Joy gave the go-ahead for all of it on 27 December 2026. What touches climt still waits for v1.
+
+- Done on 27 December: item 1 (https://github.com/CliMT/climt-fv/pull/132, tag `v0.3.0`) and item 7
+  (https://github.com/JoyMonteiro/climt-paper-tasks/issues/71; the runs start after the manuscript runs).
+- Of item 2, the licences of climt, RRTMG and the Mersenne Twister are in the wheels now. Emanuel's code states none.
 
 **Changed on 26 December 2026:** at Joy's word both climt branches (`feature/ysu-fortran` and `feature/ysu-boundary-layer`) are
 merged into `post-v1`, which goes to `develop` after v1. So items 2 to 5 are no longer two pull requests of their own, but what to do

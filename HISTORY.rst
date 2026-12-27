@@ -73,6 +73,8 @@ Unreleased
   the cloud top; the heat error then grows as the surface pressure departs from 1e5 Pa (16% missing
   at 600 hPa). No default changes. The scheme comes with ``climt-fortran`` 2.1.0; climt still
   accepts 2.0.0, without this component.
+* **Fixed** — the ``climt-fortran`` wheels carry the licences of climt, RRTMG_LW, RRTMG_SW and the
+  Mersenne Twister, besides those of YSU and SOCRATES.
 * **Added** — four quantities for the fluxes between layers, on interface levels:
   ``upward_sensible_heat_flux_in_air_due_to_boundary_layer_mixing``,
   ``upward_water_vapor_flux_in_air_due_to_boundary_layer_mixing``,
