@@ -31,19 +31,17 @@ DRAG_COEFFICIENT = 'surface_drag_coefficient_for_heat_in_air'
 class LandIceSurface(Stepper):
     """climt's LandIce, stepped on the land-ice columns (Antarctica, Greenland) only.
 
-    The Earth driver's ``LandIceColumns``, moved into climt with the physics
-    unchanged. LandIce writes a surface temperature for every column it is
+    LandIce writes a surface temperature for every column it is
     given, so it runs on the packed columns whose ``area_type`` is in
     ``area_types``; that set of columns is fixed on the first call. Each column
     is ``thickness`` of ice with no snow, its base held at ``base_temperature``.
     The column temperatures (``land_ice_levels, land_ice_columns``) and the
     ice thickness (``land_ice_columns``) live in the state.
 
-    The layers must be thin: the surface fluxes come from the previous step's
-    surface temperature, and LandIce's top node behaves like a skin,
-    Ts = T_below + F dz / k, so an error in Ts is multiplied every step by
-    (dF/dTs) dz / k, about 4.5 with 0.5 m layers and about 0.5 with the
-    default 0.05 m layers.
+    With ``implicit_fluxes=False`` the surface fluxes come from the previous
+    step's skin, which an error in the skin's temperature then multiplies by
+    about -2 (dF/dTs) sqrt(dt / (pi k rho c)) per step, for any thickness of the
+    layers.
 
     With ``implicit_fluxes=True`` it computes its own turbulent fluxes, the
     shared bulk formula with Huang saturation humidity at the skin, and couples
@@ -51,8 +49,8 @@ class LandIceSurface(Stepper):
     temperature and solved with the column (``LandIce(implicit_surface_flux=
     True)``), stable however strong the wind. The emitted longwave stays at the
     skin temperature of the last radiation call, which multiplies an error by
-    -4 sigma T^3 dz / k per call in calm air: 0.1 with the default layers,
-    unstable above about 0.5 m. It reports the fluxes it applied, and the
+    about -8 sigma T^3 sqrt(t / (pi k rho c)) in t seconds between the calls in
+    calm air: 0.1 for ice and an hour. It reports the fluxes it applied, and the
     matching evaporation, as diagnostics; use it as ``Surface(...,
     fluxes="model")`` so the atmosphere gets exactly those (energy and water
     are conserved).

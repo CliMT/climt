@@ -1,14 +1,14 @@
-import logging
-
 import numpy as np
-from sympl import Stepper, get_constant, initialize_numpy_arrays_with_properties
+from sympl import Stepper
 
-from ..._core.backend import jit_compile, prange
 from ..._core.condensibles import require_liquid_condensible
-from ..._core.snow_ice_column import (
-    _BC_DIRICHLET,
-    _BC_FLUX,
-    _solve_column_kernel,
+from ..._core.ice_column import (
+    check_height,
+    flux_corrections,
+    level_heights,
+    read_ice_constants,
+    step_snow_and_ice,
+    surface_heat_flux,
 )
 from ..._core.surface_fluxes import (
     LATENT_FLUX_CORRECTION,
@@ -17,189 +17,29 @@ from ..._core.surface_fluxes import (
     SENSIBLE_FLUX_DERIVATIVE,
 )
 
-logger = logging.getLogger(__name__)
-
-
-@jit_compile
-def _round6(x):
-    # Match Python's round(x, 6) (round-half-to-even) inside njit.
-    return np.round(x * 1e6) / 1e6
-
-
-@jit_compile(parallel=True)
-def _sea_ice_columns(
-    active, temperature_in, sea_ice_thickness_in, surface_snow_thickness_in,
-    q_ocean_in, net_flux, flux_coefficient, dt,
-    rho_ice, rho_snow, C_ice, C_snow, Kice, Ksnow, Lf, T_melt, eps,
-    albedo_snow, albedo_ice, albedo_melt,
-    sea_ice_thickness_out, surface_snow_thickness_out, temperature_out,
-    surface_temperature_out, height_out, q_ocean_out, surface_cond_flux_out,
-    albedo_out, neg_energy_flag, neg_energy_value, top_change_out,
-):
-    """Per-column sea-ice thermodynamics, parallel over columns.
-
-    Pass-through columns must be pre-filled by the caller; this kernel only
-    writes columns flagged ``active[col] != 0``. Columns are independent, so
-    the ``prange`` loop is embarrassingly parallel.
-
-    ``net_flux`` is the downward surface flux at the column's old top
-    temperature T0, and ``flux_coefficient`` its sensitivity beta = -dF/dT
-    (0: a fixed flux). The flux used is F0 - beta (T_top - T0) at the new top
-    temperature: implicit in the column solve, and at T_melt while melting.
-    """
-    num_cols = active.shape[0]
-    num_layers = temperature_in.shape[0]
-    n_iface = height_out.shape[0]
-
-    for col in prange(num_cols):
-        if active[col] == 0:
-            continue
-
-        total_height = sea_ice_thickness_in[col] + surface_snow_thickness_in[col]
-        snow_height_fraction = surface_snow_thickness_in[col] / total_height
-
-        temp_profile = temperature_in[:, col].copy()
-        dz = total_height / (num_layers - 1)
-        snow_level = int((1.0 - snow_height_fraction) * num_layers) - 1
-
-        rho_snow_ice = np.empty(num_layers - 1)
-        heat_capacity_snow_ice = np.empty(num_layers - 1)
-        kappa_snow_ice = np.empty(num_layers - 1)
-        for i in range(num_layers - 1):
-            if i > snow_level:
-                rho_snow_ice[i] = rho_snow
-                heat_capacity_snow_ice[i] = C_snow
-                kappa_snow_ice[i] = Ksnow
-            else:
-                rho_snow_ice[i] = rho_ice
-                heat_capacity_snow_ice[i] = C_ice
-                kappa_snow_ice[i] = Kice
-
-        check_melting = temp_profile[-1] >= T_melt - eps
-        old_top = temp_profile[-1]
-        beta = flux_coefficient[col]
-        flux_at_melt = net_flux[col] - beta * (T_melt - old_top)
-        implicit_top = net_flux[col] + beta * old_top
-
-        bot_flag = _BC_FLUX
-        bot_val = -q_ocean_in[col]
-        if check_melting:
-            top_flag = _BC_DIRICHLET
-            top_val = T_melt
-        else:
-            top_flag = _BC_FLUX
-            top_val = implicit_top
-
-        new_temperature = _solve_column_kernel(
-            rho_snow_ice, heat_capacity_snow_ice, kappa_snow_ice,
-            temp_profile, dt, dz, top_flag, top_val, bot_flag, bot_val, beta,
-        )
-
-        heat_flux_through_ice = (
-            (new_temperature[-1] - new_temperature[-2])
-            * (kappa_snow_ice[-1] + kappa_snow_ice[-2]) * 0.5 / dz
-        )
-        if temp_profile[-1] > T_melt - eps:
-            if heat_flux_through_ice > flux_at_melt:
-                temp_profile[-1] = temp_profile[-1] - 10.0 * eps
-                top_flag = _BC_FLUX
-                top_val = implicit_top
-                new_temperature = _solve_column_kernel(
-                    rho_snow_ice, heat_capacity_snow_ice, kappa_snow_ice,
-                    temp_profile, dt, dz, top_flag, top_val, bot_flag, bot_val, beta,
-                )
-                check_melting = False
-
-        heat_flux_to_sea_water = _round6(
-            (new_temperature[1] - new_temperature[0])
-            * (kappa_snow_ice[0] + kappa_snow_ice[1]) * 0.5 / dz
-        )
-        height_of_growing_ice = -(
-            heat_flux_to_sea_water * dt / (rho_snow_ice[0] * Lf)
-        )
-        sea_ice_thickness_out[col] = (
-            sea_ice_thickness_in[col] + height_of_growing_ice
-        )
-        q_ocean_out[col] = heat_flux_to_sea_water
-
-        heat_flux_through_ice = (
-            (new_temperature[-1] - new_temperature[-2])
-            * (kappa_snow_ice[-1] + kappa_snow_ice[-2]) * 0.5 / dz
-        )
-        surface_cond_flux_out[col] = heat_flux_through_ice
-
-        height_of_melting_ice = 0.0
-        if check_melting:
-            energy_to_melt_ice = _round6(
-                (flux_at_melt - heat_flux_through_ice) * dt
-            )
-            if energy_to_melt_ice < 0:
-                neg_energy_flag[col] = 1
-                neg_energy_value[col] = energy_to_melt_ice
-            if energy_to_melt_ice < 0.0:
-                energy_to_melt_ice = 0.0
-
-            height_of_melting_ice = energy_to_melt_ice / (
-                rho_snow_ice[-1] * Lf
-            )
-            if height_of_melting_ice > surface_snow_thickness_in[col]:
-                sea_ice_thickness_out[col] -= (
-                    height_of_melting_ice - surface_snow_thickness_in[col]
-                )
-                surface_snow_thickness_out[col] = 0.0
-            else:
-                surface_snow_thickness_out[col] = (
-                    surface_snow_thickness_in[col] - height_of_melting_ice
-                )
-
-        pre_clip_thickness = sea_ice_thickness_out[col]
-        if pre_clip_thickness < 0.0:
-            sea_ice_thickness_out[col] = 0.0
-            leftover_flux = -pre_clip_thickness * rho_snow_ice[-1] * Lf / dt
-            q_ocean_out[col] += leftover_flux
-
-        total_height = (
-            sea_ice_thickness_out[col] + surface_snow_thickness_out[col]
-        )
-        for j in range(num_layers):
-            temperature_out[j, col] = new_temperature[j]
-        surface_temperature_out[col] = new_temperature[-1]
-        top_change_out[col] = new_temperature[-1] - old_top
-        for j in range(n_iface):
-            height_out[j, col] = total_height * j / (n_iface - 1)
-
-        if surface_snow_thickness_out[col] > 0:
-            albedo = albedo_snow
-        else:
-            albedo = albedo_ice
-        if height_of_melting_ice > 0:
-            albedo = albedo_melt
-        albedo_out[col] = albedo
-
 
 class SeaIce(Stepper):
     """
     1-D thermodynamic sea-ice model over ``area_type == "sea_ice"`` cells.
 
-    This is a mechanical re-expression of the sea-ice branch of the
-    monolithic :class:`~climt._components.surface_ice.IceSheet` component,
-    using the shared implicit column solver
-    (:func:`climt._core.snow_ice_column.solve_column`) in place of the
-    hand-rolled tridiagonal solve, with the following defect fixes applied:
+    The levels of ``snow_and_ice_temperature`` are the centres of volumes, the
+    first (at the base) and the last (the skin) with half of one, and climt-fv
+    steps the heat between them (:func:`climt._core.ice_column.ice_step`). The
+    column's heat changes by the surface flux, the flux at the base and the melt
+    at the top, to round-off.
 
-    1. The basal boundary condition is a prescribed ocean heat flux
-       (:class:`~climt._core.snow_ice_column.Flux`) rather than a freezing
-       Dirichlet condition, so heat can flow either way across the
-       ice/ocean interface (growth *or* basal melt).
-    2. ``sea_ice_thickness`` is clamped to be non-negative after melt;
-       any energy that would have driven the thickness below zero is
-       instead routed into ``heat_flux_into_sea_water_due_to_sea_ice``.
-    3. The three albedo values (snow / bare ice / melting) are
-       configurable via ``__init__`` rather than hardcoded, and the
-       duplicated ``elif`` branch for the bare-ice albedo has been
-       removed.
-    4. The ``print``/``assert False`` guard against negative melt energy
-       has been replaced with an ``np.clip`` and a debug log message.
+    - The base takes ``heat_flux_into_sea_water_due_to_sea_ice`` as given. It is
+      not held at the freezing point.
+    - ``sea_ice_thickness`` never falls below zero: energy that would melt more
+      ice than there is goes into the sea, through that same field.
+    - The three albedos (snow, bare ice, melting) are constructor arguments.
+
+    **Not conserved: the base.** A flux Q into the sea both cools the ice and
+    thins it by ``Q dt / (rho Lf)``, though thinner ice holds more heat, not
+    less. So a base flux of Q makes Q W m^-2 of heat from nothing, in ice, ice
+    melt and sea together (a negative Q loses it). And since nothing holds the
+    base at the freezing point, ice under a cold sky grows only by the flux that
+    it is given.
     """
 
     input_properties = {
@@ -360,142 +200,46 @@ class SeaIce(Stepper):
                 "dims": ["*"], "units": "W m^-2"}
         super(SeaIce, self).__init__(**kwargs)
 
-    def _update_constants(self):
-        self._Kice = get_constant(
-            "thermal_conductivity_of_solid_phase_as_ice", "W/m/degK"
-        )
-        self._Ksnow = get_constant(
-            "thermal_conductivity_of_solid_phase_as_snow", "W/m/degK"
-        )
-        self._rho_ice = get_constant("density_of_solid_phase_as_ice", "kg/m^3")
-        self._C_ice = get_constant("heat_capacity_of_solid_phase_as_ice", "J/kg/degK")
-        self._rho_snow = get_constant("density_of_solid_phase_as_snow", "kg/m^3")
-        self._C_snow = get_constant("heat_capacity_of_solid_phase_as_snow", "J/kg/degK")
-        self._Lf = get_constant("latent_heat_of_fusion", "J/kg")
-        self._melting_temperature = get_constant(
-            "freezing_temperature_of_liquid_phase", "degK"
-        )
-
     def array_call(self, raw_state, timestep):
-        self._update_constants()
-
-        num_cols = raw_state["area_type"].shape[0]
-        # timestep.total_seconds() returns a plain float for datetime.timedelta,
-        # but a unyt_quantity (units "s") for sympl's UnytTimeDelta when the
-        # UnytBackend is active. This component does raw scalar arithmetic
-        # assuming a dimensionless/plain-float timestep (e.g. combining it
-        # with plain numpy arrays from initialize_numpy_arrays_with_properties),
-        # so it must be coerced to a plain float here.
+        constants = read_ice_constants()
+        # A plain float: UnytTimeDelta's total_seconds() has units.
         dt = float(timestep.total_seconds())
+        ice, snow = (np.asarray(raw_state[name], dtype=float)
+                     for name in ("sea_ice_thickness", "surface_snow_thickness"))
+        has_ice = (raw_state["area_type"].astype(str) == "sea_ice") & (ice > 0.0)
+        check_height(has_ice, ice + snow, self._max_height)
+        active = has_ice & (ice + snow >= self._epsilon)
 
-        net_heat_flux = (
-            raw_state["downwelling_shortwave_flux_in_air"][:, 0]
-            + raw_state["downwelling_longwave_flux_in_air"][:, 0]
-            - raw_state["upwelling_shortwave_flux_in_air"][:, 0]
-            - raw_state["upwelling_longwave_flux_in_air"][:, 0]
-            - raw_state["surface_upward_sensible_heat_flux"]
-            - raw_state["surface_upward_latent_heat_flux"]
-        )
+        flux, coefficient = surface_heat_flux(raw_state, self._implicit)
+        T, heights = raw_state["snow_and_ice_temperature"], raw_state["height_on_ice_interface_levels"]
+        into_sea = raw_state["heat_flux_into_sea_water_due_to_sea_ice"]
+        new = step_snow_and_ice(
+            active, T, ice, snow, flux, coefficient, constants, self._epsilon, dt, base_flux=-into_sea)
 
-        outputs = initialize_numpy_arrays_with_properties(
-            self.output_properties, raw_state, self.input_properties
-        )
-        diagnostics = initialize_numpy_arrays_with_properties(
-            self.diagnostic_properties, raw_state, self.input_properties
-        )
+        # Energy that would melt more ice than there is goes into the sea.
+        left = ice - into_sea * dt / (new.rho_base * constants.fusion) - new.ice_melt
+        excess = np.maximum(-left, 0.0) * new.rho_top * constants.fusion / dt
 
-        # Copy input values (columns that are not sea ice, or that have no
-        # ice, simply pass through unchanged).
-        outputs["sea_ice_thickness"][:] = raw_state["sea_ice_thickness"]
-        outputs["surface_snow_thickness"][:] = raw_state["surface_snow_thickness"]
-        outputs["snow_and_ice_temperature"][:] = raw_state["snow_and_ice_temperature"]
-        outputs["surface_temperature"][:] = raw_state["snow_and_ice_temperature"][-1, :]
-        outputs["height_on_ice_interface_levels"][:] = raw_state[
-            "height_on_ice_interface_levels"
-        ]
-        diagnostics["heat_flux_into_sea_water_due_to_sea_ice"][:] = raw_state[
-            "heat_flux_into_sea_water_due_to_sea_ice"
-        ]
-
-        # Active columns: sea-ice cells with a positive, non-negligible
-        # snow+ice column. area_type is a string array, so the mask is built
-        # here (in Python), not inside the jit kernel.
-        area_type = raw_state["area_type"].astype(str)
-        thickness = np.asarray(raw_state["sea_ice_thickness"], dtype=float)
-        snow = np.asarray(raw_state["surface_snow_thickness"], dtype=float)
-        total_height_in = thickness + snow
-        active = (
-            (area_type == "sea_ice")
-            & (thickness > 0.0)
-            & (total_height_in >= self._epsilon)
-        ).astype(np.int8)
-
-        raise_mask = (
-            (area_type == "sea_ice")
-            & (thickness > 0.0)
-            & (total_height_in > self._max_height)
-        )
-        if np.any(raise_mask):
-            raise ValueError(
-                "Total height exceeds maximum value of {} m.".format(
-                    self._max_height
-                )
-            )
-
-        neg_energy_flag = np.zeros(num_cols, dtype=np.int8)
-        neg_energy_value = np.zeros(num_cols)
-        top_change = np.zeros(num_cols)
-
-        _sea_ice_columns(
-            active,
-            np.ascontiguousarray(
-                raw_state["snow_and_ice_temperature"], dtype=float
-            ),
-            thickness,
-            snow,
-            np.ascontiguousarray(
-                raw_state["heat_flux_into_sea_water_due_to_sea_ice"],
-                dtype=float,
-            ),
-            np.ascontiguousarray(net_heat_flux, dtype=float),
-            (np.ascontiguousarray(raw_state[SENSIBLE_FLUX_DERIVATIVE], dtype=float)
-             + np.ascontiguousarray(raw_state[LATENT_FLUX_DERIVATIVE], dtype=float)
-             if self._implicit else np.zeros(num_cols)),
-            dt,
-            self._rho_ice, self._rho_snow, self._C_ice, self._C_snow,
-            self._Kice, self._Ksnow, self._Lf, self._melting_temperature,
-            self._epsilon, self._albedo_snow, self._albedo_ice,
-            self._albedo_melt,
-            outputs["sea_ice_thickness"],
-            outputs["surface_snow_thickness"],
-            outputs["snow_and_ice_temperature"],
-            outputs["surface_temperature"],
-            outputs["height_on_ice_interface_levels"],
-            diagnostics["heat_flux_into_sea_water_due_to_sea_ice"],
-            diagnostics["surface_downward_heat_flux_in_sea_ice"],
-            diagnostics["surface_albedo_for_direct_shortwave"],
-            neg_energy_flag,
-            neg_energy_value,
-            top_change,
-        )
-        diagnostics["surface_albedo_for_diffuse_shortwave"][:] = diagnostics[
-            "surface_albedo_for_direct_shortwave"
-        ]
-
+        # Other columns keep what they had, and their other diagnostics are 0.
+        new_ice = np.where(active, np.maximum(left, 0.0), ice)
+        new_snow = np.where(active, new.snow, snow)
+        new_T = np.where(active, new.T, T)
+        outputs = {
+            "sea_ice_thickness": new_ice,
+            "surface_snow_thickness": new_snow,
+            "snow_and_ice_temperature": new_T,
+            "surface_temperature": new_T[-1].copy(),
+            "height_on_ice_interface_levels": np.where(
+                active, level_heights(new_ice + new_snow, heights.shape[0]), heights),
+        }
+        albedo = np.where(active, np.where(
+            new.melting, self._albedo_melt, np.where(new_snow > 0, self._albedo_snow, self._albedo_ice)), 0.0)
+        diagnostics = {
+            "heat_flux_into_sea_water_due_to_sea_ice": np.where(active, into_sea + excess, into_sea),
+            "surface_downward_heat_flux_in_sea_ice": np.where(active, new.conducted, 0.0),
+            "surface_albedo_for_direct_shortwave": albedo,
+            "surface_albedo_for_diffuse_shortwave": albedo.copy(),
+        }
         if self._implicit:
-            stepped = active.astype(bool)
-            for derivative, correction in (
-                    (SENSIBLE_FLUX_DERIVATIVE, SENSIBLE_FLUX_CORRECTION),
-                    (LATENT_FLUX_DERIVATIVE, LATENT_FLUX_CORRECTION)):
-                diagnostics[correction][:] = np.where(
-                    stepped, np.asarray(raw_state[derivative]) * top_change, 0.0)
-
-        for col in np.nonzero(neg_energy_flag)[0]:
-            logger.debug(
-                "Negative melt energy %s at column %d (net_flux=%s, "
-                "conducted_flux=%s); clamping to 0.",
-                neg_energy_value[col], int(col), net_heat_flux[col],
-                diagnostics["surface_downward_heat_flux_in_sea_ice"][col],
-            )
-
+            diagnostics.update(flux_corrections(raw_state, np.where(active, new.top_change, 0.0)))
         return diagnostics, outputs

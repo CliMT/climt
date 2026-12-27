@@ -144,7 +144,7 @@ it:
   drag coefficient always passed in;
 - tridiagonal solves: `solve_tridiagonal` (`climt/_core/tridiagonal.py`) and
   its JAX twin;
-- snow and ice columns: `climt/_core/snow_ice_column.py`;
+- snow and ice columns: `climt/_core/ice_column.py`;
 - saturation vapour pressure and humidity of the active condensible:
   `climt/_core/saturation.py` (Huang's mixed-phase fits for water, the
   condensible's own curve otherwise) and its JAX twin

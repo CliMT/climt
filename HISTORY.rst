@@ -11,6 +11,16 @@ Unreleased
   across it and the default 10 levels. Under 170 W m^-2 of longwave, the skin of 1 m of land ice on a
   base at 271.35 K is now at 249.29 K, the exact value, instead of 250.20 K. ``LandIceSurface`` has
   2000 levels by default and hardly changes (0.05 %).
+* **Changed** — ``SeaIce``, ``LandIce`` and ``LandIceSurface`` step their heat with climt-fv's
+  ``column_diffusion``, and results change. The skin now has the heat capacity of half a layer, so the heat
+  of the column changes by exactly what crosses its ends and what melts; before, it did not close. With 10
+  levels the skin of 1 m of ice after a day of 20 W m^-2 is within 0.1 K of the converged value instead of
+  1.5 K, and the skin of thick layers no longer oscillates in calm air. ``upward_heat_flux_at_ground_level_in_soil``
+  includes the heat that brings the base of the ice to ``soil_surface_temperature``. In a year at 80 N, 3 m of
+  ice end 0.19 m thicker; over Greenland the summer skin's daily range is 6.5 K instead of 6.9 K.
+  Fewer than three levels raise ``ValueError``.
+* **Removed** — ``climt._core.snow_ice_column`` (``solve_column``, ``Dirichlet``, ``Flux``) and its JAX twin.
+  ``climt._core.ice_column.ice_step`` takes their place.
 * **Fixed** — ``SecondBEST``'s soil no longer drops to freezing when it loses heat. Whenever the net
   surface flux was zero or negative, as on most nights, every layer warmer than freezing was set to
   273.15 K: soil at 290 K losing 20 W m^-2 was at 273.15 K in all layers after one 10-minute step. It

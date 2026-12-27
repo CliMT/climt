@@ -12,8 +12,8 @@ from .condensibles import get_condensible_constants
 
 #: d(sensible upward heat flux)/d(surface temperature), W m^-2 K^-1: one half
 #: of the linearised surface coupling coefficient used by snow/ice/soil columns
-#: that couple their skin implicitly (:class:`climt._core.snow_ice_column.Flux`
-#: ``coefficient``).
+#: that couple their skin implicitly (the ``coefficient`` of
+#: :func:`climt._core.ice_column.ice_step`).
 SENSIBLE_FLUX_DERIVATIVE = "surface_upward_sensible_heat_flux_derivative"
 #: d(latent upward heat flux)/d(surface temperature), W m^-2 K^-1: the other
 #: half of the linearised surface coupling coefficient (paired with

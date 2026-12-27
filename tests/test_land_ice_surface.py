@@ -1,4 +1,4 @@
-"""LandIceSurface: the Earth driver's LandIceColumns as a climt component."""
+"""LandIceSurface, columns of land ice packed out of the grid."""
 import copy
 import os
 from datetime import datetime
@@ -69,36 +69,33 @@ def _state(arrays, fluxes):
 
 
 def _make_reference():
-    """Step the driver's LandIceColumns 6 times at 10 min; save inputs and outputs per step.
+    """Step LandIceSurface 6 times at 10 min; save inputs and outputs per step.
 
-    How the reference file was made. LandIceColumns has left the driver since: run this
-    with the amip_runs.py of commit 3e20ed5e, and with ``LAND_ICE_LEVELS - 1`` in place of
-    ``LAND_ICE_LEVELS`` in the ``dz`` of its LandIceColumns: the layers are that thick.
+    How the reference file was made, with the melting point at 273.0 K. It first came from the
+    driver's LandIceColumns (amip_runs.py of commit 3e20ed5e), which the component matched to
+    round-off until its solver became climt-fv's.
     """
-    import sys
     from datetime import timedelta
-    sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'examples', 'simcloud_test'))
-    import amip_runs
+
+    import climt  # noqa: F401  (it registers its own melting point)
     sympl.set_backend(sympl.DataArrayBackend())
-    arrays = _base_arrays()
+    sympl.set_constant("freezing_temperature_of_liquid_phase", 273.0, "degK")
+    surface, state = _land_ice_state()
     rng = np.random.default_rng(11)
-    fluxes = _fluxes(rng)
-    state = _state(arrays, fluxes)
-    columns = amip_runs.LandIceColumns(state)
     saved = {'initial_' + name: state[name].values.copy()
              for name in ('surface_temperature', 'land_ice_column_temperature') + ALBEDOS}
     for step in range(NSTEPS):
-        if step > 0:
-            fluxes = _fluxes(rng)
-            for name in FLUXES + TURBULENT:
-                state[name].values[...] = fluxes[name]
+        fluxes = _fluxes(rng)
         for name in FLUXES + TURBULENT:
+            state[name].values[...] = fluxes[name]
             saved['step%d_in_%s' % (step, name)] = fluxes[name].copy()
-        columns.step(state, timedelta(seconds=TIMESTEP_SECONDS))
-        for name in ('surface_temperature', 'land_ice_column_temperature',
-                     'land_ice_ground_heat_flux') + ALBEDOS:
-            saved['step%d_out_%s' % (step, name)] = state[name].values.copy()
-        saved['step%d_out_land_ice_thickness' % step] = np.asarray(columns.thickness).copy()
+        diagnostics, new_state = surface(state, timedelta(seconds=TIMESTEP_SECONDS))
+        for name in ('surface_temperature', 'land_ice_column_temperature', 'land_ice_thickness'):
+            saved['step%d_out_%s' % (step, name)] = new_state[name].values.copy()
+        for name in ('land_ice_ground_heat_flux',) + ALBEDOS:
+            saved['step%d_out_%s' % (step, name)] = diagnostics[name].values.copy()
+        state.update(new_state)
+        state.update({name: diagnostics[name] for name in ALBEDOS})
     np.savez_compressed(REFERENCE, **saved)
 
 
@@ -118,7 +115,7 @@ def _assert_matches_reference(actual, expected, where=None):
     np.testing.assert_allclose(actual, expected, rtol=1e-12, atol=0.0, err_msg=str(where))
 
 
-def test_matches_land_ice_columns_reference():
+def test_matches_the_reference():
     from datetime import timedelta
     # The reference was made when the registry's melting point was sympl's 273.0 K;
     # climt now registers 273.15 K. Pin the reference's value (conftest restores it).

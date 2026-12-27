@@ -37,18 +37,8 @@ def test_sea_ice_thickness_never_negative_under_strong_melt():
 
 
 def test_sea_ice_basal_ocean_heat_flux_direction():
-    # Regression coverage for the basal Flux boundary condition (Task 3's
-    # bottom-Flux code path was previously untested). Use near-neutral top
-    # forcing so the basal ocean heat flux dominates the thickness response.
-    #
-    # Sign convention (verified numerically against solve_column directly,
-    # see task-4-report.md): "heat_flux_into_sea_water_due_to_sea_ice" is
-    # positive when heat leaves the ice and enters the ocean below (which
-    # this simple Stefan-style bookkeeping treats as basal melt, shrinking
-    # sea_ice_thickness), and negative when heat is drawn out of the ocean
-    # into the ice base (basal freezing, growing sea_ice_thickness). A
-    # positive stored value should therefore thin the ice relative to a
-    # zero-flux baseline, and a negative stored value should thicken it.
+    # "heat_flux_into_sea_water_due_to_sea_ice" is positive from the ice into the sea, and
+    # thins the ice; a negative one thickens it. Near-neutral at the top, so the base decides.
     ice_base, state_base = _sea_ice_state()
     state_base["downwelling_longwave_flux_in_air"].values[:] = 200.0
     state_base["upwelling_longwave_flux_in_air"].values[:] = 200.0
@@ -74,26 +64,6 @@ def test_sea_ice_basal_ocean_heat_flux_direction():
 
 
 def test_sea_ice_surface_energy_forcing_direction():
-    # Complementary, non-vacuous coverage for
-    # TestSeaIceEnergyConservation (tests/test_conservation.py).  That
-    # test deliberately keeps all surface/ocean forcing at zero, because
-    # an atol-based energy-closure check under real forcing would not be
-    # meaningful here: solve_column's Flux boundary condition
-    # (climt._core.snow_ice_column) is a quasi-steady algebraic
-    # constraint on the boundary node rather than a time-integrated one,
-    # producing a dt-independent, forcing-proportional residual (see
-    # task-4-report.md for the empirical characterization). That
-    # discretization property is inherited unchanged from the original
-    # IceSheet and is out of scope to fix here.
-    #
-    # Instead of exact closure, this test checks that the column's
-    # response to a strongly nonzero net surface flux moves in the
-    # DIRECTION the forcing implies -- a sign/regression check, not a
-    # magnitude one. _sea_ice_state's initial temperature (260 K) is
-    # comfortably below freezing, so in all three cases below the
-    # surface stays on the Flux (not Dirichlet-melting) branch of
-    # array_call, and the response is driven purely by the imposed net
-    # surface flux.
     freezing = get_constant("freezing_temperature_of_liquid_phase", "degK")
 
     ice_base, state_base = _sea_ice_state()

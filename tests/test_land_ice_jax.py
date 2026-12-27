@@ -1,4 +1,4 @@
-"""JAX path of the land ice (column solver, LandIce, LandIceSurface) against numba/NumPy."""
+"""JAX path of the land ice (LandIce, LandIceSurface) against NumPy."""
 from datetime import timedelta
 
 import numpy as np
@@ -6,8 +6,6 @@ import pytest
 from sympl import get_constant
 
 from climt import LandIce, LandIceSurface
-from climt._components.land_ice.component import _land_ice_columns
-from climt._core.snow_ice_column import _BC_DIRICHLET, _BC_FLUX, _solve_column_kernel
 from climt._core.surface_fluxes import (
     LATENT_FLUX_CORRECTION, LATENT_FLUX_DERIVATIVE,
     SENSIBLE_FLUX_CORRECTION, SENSIBLE_FLUX_DERIVATIVE)
@@ -16,8 +14,6 @@ jax = pytest.importorskip("jax")
 import jax.numpy as jnp  # noqa: E402
 
 jax.config.update("jax_enable_x64", True)
-
-from climt._core.snow_ice_column_jax import solve_column_jax  # noqa: E402
 
 DT = timedelta(seconds=1800)
 NLEV = 40
@@ -33,29 +29,6 @@ ATOL = 1e-9
 def assert_close(actual, expected, name):
     np.testing.assert_allclose(np.asarray(actual), np.asarray(expected), rtol=1e-10,
                                atol=ATOL, err_msg=name)
-
-
-def test_solve_column_jax_matches_numba():
-    rng = np.random.default_rng(0)
-    ncol = 4
-    rho = rng.uniform(300, 920, (ncol, NLEV - 1))
-    c = rng.uniform(1800, 2100, (ncol, NLEV - 1))
-    kappa = rng.uniform(0.2, 2.2, (ncol, NLEV - 1))
-    temperature = rng.uniform(230, 273, (ncol, NLEV))
-    dz = rng.uniform(0.02, 0.5, ncol)
-    top = np.array([_BC_FLUX, _BC_DIRICHLET, _BC_FLUX, _BC_DIRICHLET])
-    bottom = np.array([_BC_DIRICHLET, _BC_FLUX, _BC_FLUX, _BC_DIRICHLET])
-    top_value = np.array([50.0, 273.15, -30.0, 260.0])
-    bottom_value = np.array([250.0, 2.0, -1.0, 255.0])
-    coefficient = np.array([15.0, 0.0, 0.0, 0.0])
-    actual = jax.jit(solve_column_jax, static_argnames=())(
-        rho, c, kappa, temperature, 1800.0, dz, top, top_value, bottom, bottom_value,
-        coefficient)
-    for i in range(ncol):
-        expected = _solve_column_kernel(
-            rho[i], c[i], kappa[i], temperature[i], 1800.0, dz[i], int(top[i]), top_value[i],
-            int(bottom[i]), bottom_value[i], coefficient[i])
-        np.testing.assert_allclose(actual[i], expected, rtol=1e-10)
 
 
 def melt_point():
@@ -116,34 +89,14 @@ def assert_same(expected, actual):
             assert np.all(np.isfinite(np.asarray(act[name]))), name
 
 
-def assert_took_second_solve(state, component):
-    """The numba kernel's first guess (top held at the melting point) fails its check in
-    column 0, and its output top is not the melting point that guess would give."""
-    tm = melt_point()
-    T = state['snow_and_ice_temperature'][:, 0].copy()
-    assert T[-1] > tm - component._epsilon
-    dz = state['land_ice_thickness'][0] / (NLEV - 1)
-    beta = 18.0
-    flux_at_melt = (-315.0 + 150.0 - 7.0) - beta * (tm - T[-1])
-    rho = np.full(NLEV - 1, component._rho_ice)
-    c = np.full(NLEV - 1, component._C_ice)
-    k = np.full(NLEV - 1, component._Kice)
-    guess = _solve_column_kernel(rho, c, k, T, 1800.0, dz, _BC_DIRICHLET, tm,
-                                 _BC_DIRICHLET, 255.0, beta)
-    conducted = (guess[-1] - guess[-2]) * component._Kice / dz
-    assert conducted > flux_at_melt
-    _, out = component.array_call(state, DT)
-    assert out['snow_and_ice_temperature'][-1, 0] < tm - 0.1
-
-
 @pytest.mark.parametrize("implicit", [True, False])
 @pytest.mark.parametrize("case", CASES)
-def test_land_ice_jax_matches_numba(case, implicit):
+def test_land_ice_jax_matches_numpy(case, implicit):
     component = LandIce(implicit_surface_flux=implicit)
     state = ice_state(case, implicit)
     expected = component.array_call(state, DT)
     if case == "refreezing_guess" and implicit:
-        assert_took_second_solve(state, component)
+        assert expected[1]['snow_and_ice_temperature'][-1, 0] < melt_point() - 0.1
     if case == "melting":
         assert expected[1]['land_ice_thickness'][0] < 3.0
     if case == "snow_covered":
@@ -273,33 +226,26 @@ def test_reported_flux_is_the_solve_flux(case):
     np.testing.assert_allclose(total, sensible + latent, rtol=1e-10)
 
 
-def test_column_heat_budget_closes():
-    """LandIce's boundaries are quasi-steady, so the column as a whole closes only for a step
-    with no forcing (the bound of TestLandIceEnergyConservation, 1e-3 J m^-2). While the skin
-    melts, the top does close: melt = (applied flux - conducted flux) dt."""
+@pytest.mark.parametrize("case", ["cold", "melting", "refreezing_guess"])
+def test_column_heat_budget_closes(case):
+    """The heat of the ice changes by the applied surface flux, the flux from the ground and the melt."""
     component = LandIce(implicit_surface_flux=True)
-    state = ice_state("cold")
-    for name in FLUXES + TURBULENT:
-        state[name] = np.zeros_like(state[name])
-    state['snow_and_ice_temperature'] = np.full((NLEV, 3), 255.0)
-    _, new = jitted(component, state)
-    change = (component._rho_ice * component._C_ice * 3.0
-              * (np.asarray(new['snow_and_ice_temperature']) - 255.0).mean(axis=0))
-    np.testing.assert_allclose(change, 0.0, atol=1e-3)
-
-    state = ice_state("melting")
+    state = ice_state(case)
     diagnostics, new = jitted(component, state)
-    T = np.asarray(new['snow_and_ice_temperature'])[:, 0]
-    assert T[-1] == melt_point()
     given = sum(sign * state[name][0, 0] for name, sign in zip(FLUXES, (1, -1, 1, -1)))
     given -= sum(state[name][0] for name in TURBULENT)
     applied = given - sum(np.asarray(diagnostics[name])[0] for name in
                           (SENSIBLE_FLUX_CORRECTION, LATENT_FLUX_CORRECTION))
-    conducted = (T[-1] - T[-2]) * component._Kice / (3.0 / (NLEV - 1))
+    rho = get_constant("density_of_solid_phase_as_ice", "kg/m^3")
+    c = get_constant("heat_capacity_of_solid_phase_as_ice", "J/kg/degK")
+    change = np.asarray(new['snow_and_ice_temperature'])[:, 0] - state['snow_and_ice_temperature'][:, 0]
+    stored = rho * c * 3.0 / (NLEV - 1) * (change.sum() - 0.5 * (change[0] + change[-1]))
     melted = 3.0 - np.asarray(new['land_ice_thickness'])[0]
-    assert melted > 0
-    np.testing.assert_allclose(melted * component._rho_ice * component._Lf,
-                               (applied - conducted) * DT.total_seconds(), rtol=1e-9)
+    assert (melted > 0) == (case == "melting")
+    from_ground = np.asarray(diagnostics['upward_heat_flux_at_ground_level_in_soil'])[0]
+    np.testing.assert_allclose(
+        stored + melted * rho * get_constant("latent_heat_of_fusion", "J/kg"),
+        (applied + from_ground) * DT.total_seconds(), rtol=0, atol=1e-3)
 
 
 def test_height_check_runs_on_concrete_state():
