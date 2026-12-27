@@ -215,7 +215,7 @@ class LandIce(Stepper):
         flux, coefficient = surface_heat_flux(raw_state, self._implicit)
         T, heights = raw_state["snow_and_ice_temperature"], raw_state["height_on_ice_interface_levels"]
         new = step_snow_and_ice(
-            active, T, ice, snow, flux, coefficient, self._constants, self._epsilon, dt,
+            active, T, ice, snow, flux, coefficient, self._constants, dt,
             base_temperature=raw_state["soil_surface_temperature"])
 
         # Other columns keep what they had, and their diagnostics are 0.

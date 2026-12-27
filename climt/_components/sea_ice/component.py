@@ -214,7 +214,7 @@ class SeaIce(Stepper):
         T, heights = raw_state["snow_and_ice_temperature"], raw_state["height_on_ice_interface_levels"]
         into_sea = raw_state["heat_flux_into_sea_water_due_to_sea_ice"]
         new = step_snow_and_ice(
-            active, T, ice, snow, flux, coefficient, constants, self._epsilon, dt, base_flux=-into_sea)
+            active, T, ice, snow, flux, coefficient, constants, dt, base_flux=-into_sea)
 
         # Energy that would melt more ice than there is goes into the sea.
         left = ice - into_sea * dt / (new.rho_base * constants.fusion) - new.ice_melt

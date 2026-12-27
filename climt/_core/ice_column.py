@@ -28,15 +28,15 @@ class IceStep(NamedTuple):
     applied: Any        # downward, the surface flux of the solve
 
 
-def ice_step(T, dz, rho_c, kappa, flux, coefficient, T_melt, eps, dt, base_temperature=None, base_flux=None):
+def ice_step(T, dz, rho_c, kappa, flux, coefficient, T_melt, dt, base_temperature=None, base_flux=None):
     """The :class:`IceStep` of ``dt`` seconds of conduction, implicit in all levels.
 
     ``T`` is ``(n, ncol)``, at least three levels; ``rho_c`` (J m^-3 K^-1) and ``kappa`` (W m^-1 K^-1) are
     ``(n - 1, ncol)``, between them; the others are numbers or one value per column. The surface flux is
     ``flux - coefficient (T_top_new - T_top)``, downward. The base is held at ``base_temperature`` or gets ``base_flux``.
 
-    A top that is at ``T_melt``, to within ``eps``, is held there and melts with the flux it neither conducts nor
-    needs to warm, if any is left. Otherwise it takes the flux and may cool. Both are solved, and ``where`` picks.
+    A top that the flux would warm above ``T_melt`` is held there and melts with the flux it neither conducts nor
+    needs to warm. Both cases are solved, and ``where`` picks; on NumPy the second only if some column melts.
     """
     xp = array_namespace(T, dz, rho_c, kappa, flux, coefficient, base_temperature, base_flux)
     n = T.shape[0]
@@ -68,12 +68,14 @@ def ice_step(T, dz, rho_c, kappa, flux, coefficient, T_melt, eps, dt, base_tempe
     new, fluxes = diffuse(n, (coefficient, top), flux)
     applied = -fluxes[-1]
     new, base = whole(new, fluxes)
+    melting = new[-1] > T_melt
+    if xp is np and not melting.any():
+        return IceStep(T=new, base_flux=base, melt_flux=np.zeros_like(base), applied=applied)
 
     held, fluxes = diffuse(n - 1, (conductance[-1], T_melt), 0.0)
     at_melt = flux - coefficient * (T_melt - top)
     left = at_melt + fluxes[-1] - storage[-1] * (T_melt - top) / dt
     held, held_base = whole(xp.concatenate([held, none + T_melt]), fluxes)
-    melting = (top >= T_melt - eps) & (left >= 0.0)
     return IceStep(T=xp.where(melting, held, new), base_flux=xp.where(melting, held_base, base),
                    melt_flux=xp.where(melting, left, 0.0), applied=xp.where(melting, at_melt, applied))
 
@@ -115,7 +117,7 @@ class SnowAndIce(NamedTuple):
     rho_top: Any        # and of the highest
 
 
-def step_snow_and_ice(active, T, ice, snow, flux, coefficient, constants, eps, dt,
+def step_snow_and_ice(active, T, ice, snow, flux, coefficient, constants, dt,
                       base_temperature=None, base_flux=None):
     """One step of columns with ``snow`` over ``ice`` (m), a :class:`SnowAndIce`; the arguments are :func:`ice_step`'s.
 
@@ -138,7 +140,7 @@ def step_snow_and_ice(active, T, ice, snow, flux, coefficient, constants, eps, d
     dz = depth / layers
     step = ice_step(
         T, dz, rho * xp.where(is_snow, c.c_snow, c.c_ice), kappa, safe(flux, 0.0), safe(coefficient, 0.0),
-        c.T_melt, eps, dt, safe(base_temperature, c.T_melt - 10.0), safe(base_flux, 0.0))
+        c.T_melt, dt, safe(base_temperature, c.T_melt - 10.0), safe(base_flux, 0.0))
     melted = step.melt_flux * dt / (rho[-1] * c.fusion)
     return SnowAndIce(
         T=step.T, snow=xp.maximum(snow - melted, 0.0), ice_melt=xp.maximum(melted - snow, 0.0), melting=melted > 0.0,

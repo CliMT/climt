@@ -4,7 +4,7 @@ import pytest
 
 from climt._core.ice_column import ice_step, read_ice_constants, step_snow_and_ice
 
-T_MELT, EPS, DT = 273.15, 1e-5, 1800.0
+T_MELT, DT = 273.15, 1800.0
 RHO_C, KAPPA = 917.0 * 2106.0, 2.22
 
 
@@ -31,14 +31,23 @@ def heat(T, dz, rho_c):
 @pytest.mark.parametrize("base", BASES)
 def test_the_heat_of_the_column_changes_by_what_crosses_its_ends(base):
     c = random_columns()
-    out = ice_step(**c, T_melt=T_MELT, eps=EPS, dt=DT, **BASES[base])
+    out = ice_step(**c, T_melt=T_MELT, dt=DT, **BASES[base])
     stored = (heat(out.T, c["dz"], c["rho_c"]) - heat(c["T"], c["dz"], c["rho_c"])) / DT
     np.testing.assert_allclose(stored, out.base_flux + out.applied - out.melt_flux, rtol=0, atol=1e-8)
     np.testing.assert_allclose(out.applied, c["flux"] - c["coefficient"] * (out.T[-1] - c["T"][-1]), rtol=0, atol=1e-8)
     melting = out.melt_flux > 0
     assert 20 < melting.sum() < 200 and np.all(out.T[-1][melting] == T_MELT)
+    assert np.all(out.T[-1] <= T_MELT) and np.any(melting & (c["T"][-1] < T_MELT))
     # some tops at the melting point freeze again
     assert np.sum((c["T"][-1] == T_MELT) & ~melting) > 20
+
+
+def test_a_skin_just_below_melting_does_not_overshoot():
+    """300 W m^-2 for half an hour on snow 0.5 K below melting; it once ended 57 K above."""
+    layers = np.ones((9, 1))
+    out = ice_step(np.full((10, 1), T_MELT - 0.5), 0.3 / 9, 100.0 * 2108.0 * layers, 0.2 * layers, 300.0, 0.0, T_MELT, DT,
+                   base_temperature=T_MELT - 0.5)
+    assert out.T[-1, 0] == T_MELT and 250.0 < out.melt_flux[0] < 300.0
 
 
 def skin_after_a_day(levels, coefficient=0.0):
@@ -47,7 +56,7 @@ def skin_after_a_day(levels, coefficient=0.0):
     layers = np.ones((levels - 1, 1))
     for _ in range(48):
         T = ice_step(T, 1.0 / (levels - 1), RHO_C * layers, KAPPA * layers, 20.0 - coefficient * (T[-1] - 260.0),
-                     coefficient, T_MELT, EPS, DT, base_temperature=260.0).T
+                     coefficient, T_MELT, DT, base_temperature=260.0).T
     return T[-1, 0]
 
 
@@ -62,7 +71,7 @@ def test_an_implicit_skin_does_not_overshoot_in_thin_ice():
     T = np.full((10, 1), 250.0)
     layers, tops = np.ones((9, 1)), []
     for _ in range(20):
-        T = ice_step(T, 1e-3 / 9, RHO_C * layers, KAPPA * layers, 60.0 * (265.0 - T[-1]), 60.0, T_MELT, EPS, DT,
+        T = ice_step(T, 1e-3 / 9, RHO_C * layers, KAPPA * layers, 60.0 * (265.0 - T[-1]), 60.0, T_MELT, DT,
                      base_temperature=250.0).T
         tops.append(T[-1, 0])
     assert np.all(np.isfinite(T)) and np.all(np.diff(tops) > -1e-9) and 250.0 < tops[-1] < 265.0
@@ -70,7 +79,7 @@ def test_an_implicit_skin_does_not_overshoot_in_thin_ice():
 
 def test_two_levels_are_refused():
     with pytest.raises(ValueError, match="at least 3 levels, got 2"):
-        ice_step(np.full((2, 1), 260.0), 0.5, np.ones((1, 1)), np.ones((1, 1)), 0.0, 0.0, T_MELT, EPS, DT,
+        ice_step(np.full((2, 1), 260.0), 0.5, np.ones((1, 1)), np.ones((1, 1)), 0.0, 0.0, T_MELT, DT,
                  base_temperature=260.0)
 
 
@@ -78,7 +87,7 @@ def test_melting_takes_the_snow_first_and_then_the_ice():
     c = read_ice_constants()
     T = np.full((10, 2), c.T_melt)
     ice, snow = np.array([1.0, 1.0]), np.array([0.2, 0.001])
-    out = step_snow_and_ice(np.array([True, True]), T, ice, snow, np.array([400.0, 400.0]), 0.0, c, EPS, DT,
+    out = step_snow_and_ice(np.array([True, True]), T, ice, snow, np.array([400.0, 400.0]), 0.0, c, DT,
                             base_temperature=np.full(2, c.T_melt))
     np.testing.assert_allclose((snow - out.snow + out.ice_melt) * out.rho_top * c.fusion, 400.0 * DT, rtol=1e-12)
     assert out.ice_melt[0] == 0.0 and out.snow[0] > 0.0
@@ -90,8 +99,8 @@ def test_jax_gives_the_same(base):
     jax = pytest.importorskip("jax")
     jax.config.update("jax_enable_x64", True)
     c = random_columns()
-    expected = ice_step(**c, T_melt=T_MELT, eps=EPS, dt=DT, **BASES[base])
-    actual = jax.jit(lambda c, b: ice_step(**c, T_melt=T_MELT, eps=EPS, dt=DT, **b))(c, BASES[base])
+    expected = ice_step(**c, T_melt=T_MELT, dt=DT, **BASES[base])
+    actual = jax.jit(lambda c, b: ice_step(**c, T_melt=T_MELT, dt=DT, **b))(c, BASES[base])
     for name, one, other in zip(expected._fields, expected, actual):
         assert isinstance(other, jax.Array)
         np.testing.assert_allclose(other, one, rtol=1e-11, atol=1e-8, err_msg=name)

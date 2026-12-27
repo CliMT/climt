@@ -1737,9 +1737,10 @@ def _land_ice_run(implicit, steps=40, timestep=DT):
 
 
 def test_explicit_land_ice_skin_is_unstable_here():
-    """The setup of the next test, by steps of an hour, does make the explicit skin blow up."""
+    """The setup of the next test, by steps of an hour, does make the explicit skin swing: between
+    the melting point, which caps it, and far below the ice and the air."""
     history, *_ = _land_ice_run(implicit=False, timestep=timedelta(hours=1))
-    assert not np.all(np.isfinite(history)) or np.max(np.abs(history - 257.5)) > 100.0
+    assert not np.all(np.isfinite(history)) or np.ptp(history[-10:]) > 30.0
 
 
 @pytest.mark.parametrize("timestep", [DT, timedelta(hours=1)])

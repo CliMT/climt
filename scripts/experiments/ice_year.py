@@ -4,7 +4,7 @@ The atmosphere is a smooth seasonal and daily cycle that the script prescribes: 
 observations. The surfaces compute their turbulent fluxes, their emitted longwave (every step, 1 h) and their albedo.
 Prints the means of the second year. Backs the numbers of the commit that gave the ice climt-fv's column diffusion.
 
-    PYTHONPATH=$PWD python -W ignore scripts/experiments/ice_year.py [sea] [land] [land200]
+    PYTHONPATH=$PWD python -W ignore scripts/experiments/ice_year.py [sea10] [sea40] [land2000] [land200]
 """
 import sys
 from datetime import datetime, timedelta
@@ -30,7 +30,7 @@ def sunshine(latitude, day, hour):
 
 
 def build(kind, levels):
-    grid = climt.get_grid(nx=1, ny=1, nz=5, n_ice_interface_levels=10)
+    grid = climt.get_grid(nx=1, ny=1, nz=5, n_ice_interface_levels=levels if kind == "sea" else 10)
     if kind == "sea":
         ice = SeaIce(implicit_surface_flux=True)
         surface = CoupledSurface([Surface(ice, "sea_ice", fluxes="implicit")])
@@ -49,7 +49,7 @@ def build(kind, levels):
     if kind == "sea":
         # SeaIce has these heights per column, so the coupler needs them on the horizontal dims too
         state["height_on_ice_interface_levels"] = DataArray(
-            np.zeros((10, 1, 1)), dims=("ice_interface_levels", "lat", "lon"), attrs={"units": "m"})
+            np.zeros((levels, 1, 1)), dims=("ice_interface_levels", "lat", "lon"), attrs={"units": "m"})
         # frozen on at the base by a steady 12 W m^-2 out of the ice, 1.2 m in a year
         fill(state, sea_ice_thickness=3.0, surface_snow_thickness=0.2, snow_and_ice_temperature=262.0,
              heat_flux_into_sea_water_due_to_sea_ice=-12.0, surface_temperature=250.0)
@@ -63,7 +63,7 @@ def fill(state, **values):
         state[name].values[...] = value
 
 
-def run(kind, levels=2000):
+def run(kind, levels):
     latitude, air, air_range, longwave, longwave_range, wind, pressure = PLACES[kind]
     surface, state = build(kind, levels)
     fill(state, eastward_wind=wind, northward_wind=0.0, surface_air_pressure=pressure)
@@ -99,11 +99,12 @@ def run(kind, levels=2000):
     winter, summer = np.r_[skin[:59], skin[334:]], skin[151:243]
     print("%-5s %4s: skin %.2f K, winter %.2f, summer %.2f, daily range in summer %.2f K; conducted up to the skin %.2f, "
           "sensible %.2f W m-2; ice at the end of year 1 %.3f m, of year 2 %.3f m"
-          % (kind, levels if kind == "land" else 10, skin.mean(), winter.mean(), summer.mean(),
+          % (kind, levels, skin.mean(), winter.mean(), summer.mean(),
              np.ptp(summer, axis=1).mean(), year[:, 1].mean(), year[:, 2].mean(), rows[365 * 24 - 1, 3], rows[-1, 3]),
           flush=True)
 
 
 if __name__ == "__main__":
-    for what in sys.argv[1:] or ("sea", "land", "land200"):
-        run(what[:4].rstrip("2"), 200 if what.endswith("200") else 2000)
+    for what in sys.argv[1:] or ("sea10", "sea40", "land2000", "land200"):
+        kind = what.rstrip("0123456789")
+        run(kind, int(what[len(kind):]))
