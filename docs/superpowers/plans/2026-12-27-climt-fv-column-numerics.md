@@ -62,7 +62,7 @@ So one call on arrays costs one column nothing. At 2,048 columns the new form wa
 
 ### Task 0: Soil warmer than freezing (done, reviewed)
 
-`fix/warm-soil-freezing`, 23087237, from `origin/develop`. It conflicts with `post-v1` only in `HISTORY.rst`. Task 5 needs it.
+`fix/warm-soil-freezing`, 23087237, from `origin/develop`. It conflicts with `post-v1` only in `HISTORY.rst`. Task 5 needs it. It reaches `post-v1` with Task 5, and `develop` only after v1 is released.
 
 ---
 
@@ -204,15 +204,15 @@ With a surface flux that responds to the skin by 15 W m-2 K-1, as over real ice,
 
 **Files (climt):** `climt/_components/{land_ice,sea_ice}/component.py`, their tests, docs pages and caches, `HISTORY.rst`. Create `climt/_core/ice_column.py`. **Deleted at the end:** `snow_ice_column.py`, `snow_ice_column_jax.py`, `land_ice/kernels_jax.py`.
 
-**Interfaces:** `ice_step(T, dz, rho_c, kappa, base_temperature, flux, coefficient, T_melt, eps, dt) -> IceStep(T, base_flux, melt_flux, applied)`, for NumPy and JAX; `T` is `(n, ncol)` with the base at 0, `rho_c` and `kappa` are `(n - 1, ncol)`, and fluxes are in W m-2.
+**Interfaces:** `ice_step(T, dz, rho_c, kappa, base_temperature, flux, coefficient, T_melt, dt) -> IceStep(T, base_flux, melt_flux, applied)`, for NumPy and JAX; `T` is `(n, ncol)` with the base at 0, `rho_c` and `kappa` are `(n - 1, ncol)`, and fluxes are in W m-2.
 
 - `mass` of a level is half of each layer beside it: `0.5 dz (rho_c below + rho_c above)`.
 - The base level is held at `base_temperature`: solve for the levels above it, with `first = (kappa[0] / dz, base_temperature)`. The heat stored in the base's half volume when that temperature changes is part of `base_flux`.
 - Top not melting: `last = (coefficient, T_top_old + flux / coefficient)`, or the known flux where `coefficient` is 0.
 - Top melting: solve for the levels between, with `last = (kappa[-1] / dz, T_melt)`. `melt_flux` is the applied flux at `T_melt`, less what is conducted down, less what warms the top's half volume to `T_melt`.
-- Both are solved for every column and `where` picks one, as the JAX twin does now. The rules that choose between them stay.
+- Both are solved for every column and `where` picks one, as the JAX twin does now. A column melts if the solve that is free to warm ends above `T_melt`. (Changed in review, 27 December 2026; Joy is told, no answer yet. The plan first kept the old rule, by which only a top that started at the melting point could melt, and the skin overshot.)
 
-- [ ] **Step 1: Correct the spacing. Results change.** This goes to `develop` before v1, on `fix/ice-level-spacing`, and reaches `post-v1` from there. `dz = total_height / (num_layers - 1)` in the three kernels, and the same spacing in `LandIceSurface`'s `land_ice_ground_heat_flux` (`land_ice/surface.py:333`). Test: the linear profile above gives 44.4 W m-2 within 1e-3 for 5, 10 and 30 levels.
+- [ ] **Step 1: Correct the spacing. Results change.** On `fix/ice-level-spacing`; it reaches `post-v1` with the ice branch. Not to `develop` before v1 is released (Joy, 27 December 2026, which overrides the earlier approval). `dz = total_height / (num_layers - 1)` in the three kernels, and the same spacing in `LandIceSurface`'s `land_ice_ground_heat_flux` (`land_ice/surface.py:333`). Test: the linear profile above gives 44.4 W m-2 within 1e-3 for 5, 10 and 30 levels.
 - [ ] **Step 2: Write the failing tests** of `ice_step`: energy closes to 1e-8 W m-2 over 500 random columns, melting and not, with snow and without; with 10 levels the skin is within 0.1 K of 400 levels in the table's case; NumPy equals JAX; no NaN for 1 mm of ice; fewer than 3 levels raise `ValueError`.
 - [ ] **Step 3: Write `ice_step`,** and use it in both components. **Results change.** The bookkeeping of thickness, snow, albedo and melt energy keeps its formulas.
 - [ ] **Step 4: Measure on Earth:** a year of `SeaIce` and of `LandIceSurface` in one column at 80 N and over Greenland, with the real components and `CoupledSurface`, before Step 1, after it and after Step 3. Put the changes of skin temperature, thickness and flux at the base in the commit message.
@@ -251,4 +251,4 @@ EXEMPT = {
 
 1. Remove `diffuse='temperature'` (Task 3, Step 6)? Recommended.
 2. Give `SimpleBoundaryLayer` climt-fv's heights, for at most 0.04 K after a day (Task 3, Step 4)? Recommended: otherwise it still differs from the others in its numerics.
-3. The spacing of the ice (Task 6, Step 1) is a fault on `develop` as well. Correct it there before v1? Recommended.
+3. The spacing of the ice (Task 6, Step 1) is a fault on `develop` as well. Correct it there before v1? Recommended. **Joy, 27 December 2026: no. Nothing of the post-v1 issues goes to `develop` until v1 is released, the soil fix included.**
