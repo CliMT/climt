@@ -5,6 +5,8 @@ History
 Unreleased
 ----------
 
+* **Fixed** — the ``climt-fortran`` wheels carry the licences of climt, RRTMG_LW, RRTMG_SW, the
+  Mersenne Twister and SOCRATES.
 * **Added** — ``examples/simcloud_test/amip_runs.py`` takes ``--heat-convergence FILE`` with
   ``--ocean slab`` and ``codron`` too, as an optional flux correction (``slab-fixed`` still requires
   it). ``scripts/experiments/ocean_ladder_heat_sink.py`` writes the one the ocean ladder uses: a
