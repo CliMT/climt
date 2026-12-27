@@ -10,6 +10,11 @@ Unreleased
   273.15 K: soil at 290 K losing 20 W m^-2 was at 273.15 K in all layers after one 10-minute step. It
   now cools by the heat it loses (its top layer of 10 cm by 0.06 K). Runs with ``SecondBEST`` over
   land warmer than freezing change; those with ``BucketHydrology`` do not.
+* **Fixed** — a ``SecondBEST`` soil of one layer keeps its heat. Its solve let heat out to a layer that
+  is not there: 10 cm at 290 K without any flux were at 266 K after 30 minutes. Soils of two layers or
+  more are not affected.
+* **Changed** — ``SecondBEST`` steps all its columns at once, with climt-fv's ``column_diffusion``. The
+  results are the same to round-off. 9000 columns take a third of the time, one column as long as before.
 * **Removed** — the keyword ``diffuse`` of ``SimpleBoundaryLayer`` and ``StableBoundaryLayer``. Heat is
   mixed as dry static energy, their default since September 2026. ``diffuse='temperature'`` reproduced
   older results of ``SimpleBoundaryLayer``; it pulled a mixed layer towards one temperature, which is
