@@ -200,10 +200,8 @@ exactly, as before.
 
 ### Implicit diffusion and conservation
 
-The four profiles are advanced with a backward-Euler implicit diffusion, solved
-as a tridiagonal system with the shared
-[`solve_tridiagonal`](https://en.wikipedia.org/wiki/Tridiagonal_matrix_algorithm)
-Thomas solver. The interior discretisation is flux-form, so interior exchanges
+The four profiles are advanced with a backward-Euler implicit diffusion,
+climt-fv's `mix_column`. The interior discretisation is flux-form, so interior exchanges
 telescope exactly and the only change to a column integral is what crosses the
 surface:
 

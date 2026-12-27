@@ -20,7 +20,8 @@ Unreleased
   ice end 0.19 m thicker; over Greenland the summer skin's daily range is 6.5 K instead of 6.9 K.
   Fewer than three levels raise ``ValueError``.
 * **Removed** — ``climt._core.snow_ice_column`` (``solve_column``, ``Dirichlet``, ``Flux``) and its JAX twin.
-  ``climt._core.ice_column.ice_step`` takes their place.
+  ``climt._core.ice_column.ice_step`` takes their place. ``climt._core.tridiagonal_jax`` is gone too:
+  nothing in climt used it any more.
 * **Fixed** — ``SecondBEST``'s soil no longer drops to freezing when it loses heat. Whenever the net
   surface flux was zero or negative, as on most nights, every layer warmer than freezing was set to
   273.15 K: soil at 290 K losing 20 W m^-2 was at 273.15 K in all layers after one 10-minute step. It

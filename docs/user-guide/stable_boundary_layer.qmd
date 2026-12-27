@@ -93,8 +93,8 @@ $$
 choice is discussed [below](#the-stable-function).
 
 **Time stepping.** Heat (as dry static energy), humidity and both wind
-components are diffused with the implicit tridiagonal solver that
-`SimpleBoundaryLayer` uses. In `'bulk'` mode the surface flux depends on the
+components are mixed by climt-fv's implicit `mix_column`, as in
+`SimpleBoundaryLayer`. In `'bulk'` mode the surface flux depends on the
 unknown lowest-level value, so it goes into the first row of the matrix and is
 implicit as well. The surface-flux diagnostics are computed from the values
 after the solve. As a result, in `'bulk'` and `'external'` modes every column
