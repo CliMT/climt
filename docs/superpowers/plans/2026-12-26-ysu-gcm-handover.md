@@ -3,8 +3,11 @@
 26 December 2026. For whoever runs the GCM. The design is in
 `docs/superpowers/specs/2026-12-26-ysu-boundary-layer-design.md`.
 
-**Status.** Nothing described here is merged, and nothing will be until climt v1 is out. This note is
-posted only when Joy says so. The fourth run below, `ysu-cloudy`, waits for a decision of Joy's.
+**When.** Not yet. These runs start after all runs for the climt manuscript are done (Joy, 27 December).
+Until then please leave them, whatever the machine has free. The fourth run below, `ysu-cloudy`, also waits for a
+decision of Joy's.
+
+**Status of the code.** Finished and tested, on climt's branch `post-v1`. It goes into `develop` once climt v1 is out.
 
 ## The question
 
@@ -23,27 +26,21 @@ the surface temperature, because the slab ocean needs about three years to adjus
 
 ## Getting the code
 
-Two branches are needed. Both are on GitHub, without a pull request.
-
-| Repository | Branch |
-|---|---|
-| `CliMT/climt` | `feature/ysu-boundary-layer` |
-| `CliMT/climt-fv` | `feature/column-diffusion` |
-
-YSU mixes the column with a function that is only on that branch of climt-fv, and in no release yet
-(0.3.0 is to be the first). Until then, put a checkout of the branch on the path. Do not install it into
-an environment that others use.
+If climt's `develop` has `YSUBoundaryLayer` by the time you start, use `develop`. Otherwise use the branch
+`feature/ysu-boundary-layer`: `develop` of 26 December plus YSU and nothing else.
+YSU mixes the column with a function of climt-fv, new in its version 0.3.0. Neither line below installs anything into an
+environment that others use.
 
 ```bash
 git clone -b feature/ysu-boundary-layer https://github.com/CliMT/climt.git climt-ysu
-git clone -b feature/column-diffusion https://github.com/CliMT/climt-fv.git climt-fv-column-diffusion
+git clone -b v0.3.0 https://github.com/CliMT/climt-fv.git climt-fv-0.3.0
 cd climt-ysu
-export PYTHONPATH=$PWD:$PWD/../climt-fv-column-diffusion
+export PYTHONPATH=$PWD:$PWD/../climt-fv-0.3.0
 python -c "from climt_fv import column_diffusion; import climt; print(climt.__file__)"
 ```
 
 The last line must print a path inside `climt-ysu`. The Python environment is the one of the earlier
-aquaplanet runs: climt's dependencies, `climt-fortran` 2 (2.0.0 from PyPI will do), and
+aquaplanet runs: climt's dependencies, `climt-fortran` 2 built from a checkout's `fortran/` directory (PyPI has only 1.0.0 so far), and
 `gfs_dynamical_core` from https://github.com/CliMT/gfs_dynamical_core, tag `v0.3.8`, which was used here (the
 one on PyPI is too old). climt downloads the SOCRATES files for TRAPPIST-1e itself.
 
