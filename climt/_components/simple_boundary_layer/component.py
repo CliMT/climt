@@ -242,7 +242,9 @@ class SimpleBoundaryLayer(Stepper):
                   bulk drag coefficients.
                 * ``None``: no surface exchange at all. The diffusion has
                   no-flux boundaries and conserves every column integral. A
-                  separate surface-flux component must supply the fluxes.
+                  separate surface-flux component must supply the fluxes. The
+                  reported stress is then that of the drag coefficient; the air
+                  does not feel it.
 
                 Pairing ``'bulk'`` with a component that already applies
                 surface fluxes -- ``SimplePhysics(surface_fluxes=True)``, which
