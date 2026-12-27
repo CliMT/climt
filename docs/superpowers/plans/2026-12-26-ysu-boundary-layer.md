@@ -546,7 +546,11 @@ w*³_top = max(gain − w_e damping, 0)
 
 ## Merge checklist, after climt v1
 
-Every item needs Joy's go-ahead at the time.
+Joy gave the go-ahead for all of it on 27 December 2026. What touches climt still waits for v1.
+
+- Done on 27 December: item 1 (https://github.com/CliMT/climt-fv/pull/132, tag `v0.3.0`) and item 7
+  (https://github.com/JoyMonteiro/climt-paper-tasks/issues/71; the runs start after the manuscript runs).
+- Of item 2, the licences of climt, RRTMG and the Mersenne Twister are in the wheels now. Emanuel's code states none.
 
 1. **climt-fv:** merge `main` into `feature/column-diffusion`, run its suite, open the pull request.
    - `main` now has `_solve` in `climt_fv/dycore/cases/simple_physics.py`, which solves the same system as `column_diffusion`.
