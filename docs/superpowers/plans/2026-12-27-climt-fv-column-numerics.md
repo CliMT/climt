@@ -95,7 +95,7 @@ def test_subsurface_step_keeps_its_energy(flux, ice):
     assert (energy(T_new, X_i_new) - energy(T, X_i)) / dt == pytest.approx(applied, abs=1e-6)
 ```
 
-- [ ] **Step 2: Run it.** `$PY -m pytest -q tests/test_second_best.py -k keeps_its_energy`. Expected: the cases with flux -300, -20 and 0 fail, those with +20 pass.
+- [ ] **Step 2: Run it.** `$PY -m pytest -q tests/test_second_best.py -k keeps_its_energy`. Expected: 3 failed, 5 passed. The three without ice and with flux -300, -20 and 0 fail. With ice they pass today, because melting it takes up the heat before the cap acts.
 - [ ] **Step 3: Delete the two lines of the cap** in `_best_subsurface_step`.
 - [ ] **Step 4: Make the conservation test harder.** In `TestSecondBESTEnergy.modify_state` start the soil at 290 K instead of 260 K, and cut the comment down to its point 1 (no water or ice, so that `amount` need not count latent heat). Point 2 described the cap.
 - [ ] **Step 5: Run** `tests/test_second_best.py`, `tests/test_conservation.py`, `tests/test_components.py -k SecondBEST`, `tests/test_surfaces.py`, `tests/test_air_response_surfaces.py` and `tests/test_implicit_coupling_column.py`. Expected: all pass, no cache changed.
