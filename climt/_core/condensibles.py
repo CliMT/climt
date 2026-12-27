@@ -117,6 +117,16 @@ def check_legacy_names(raw, path):
 _HOMOGENEOUS_FREEZING_DEPTH = 40.0
 
 
+# What a profile must state about a condensible other than water, since nothing derives it:
+# always, and for the phase that it condenses to at the ground.
+_MEASURED = ("heat_capacity_of_vapor_phase", "freezing_temperature_of_liquid_phase",
+             "latent_heat_of_fusion", "surface_tension_of_liquid")
+_MEASURED_LIQUID = ("heat_capacity_of_liquid_phase", "density_of_liquid_phase",
+                    "latent_heat_of_vaporization")
+_MEASURED_SOLID = ("heat_capacity_of_solid_phase_as_ice", "density_of_solid_phase_as_ice",
+                   "latent_heat_of_sublimation")
+
+
 def derive_condensible_constants(raw, constants, species):
     """Fill the condensible constants a profile leaves out, and check the rest.
 
@@ -136,7 +146,9 @@ def derive_condensible_constants(raw, constants, species):
       ``rankine_kirchhoff`` otherwise, which needs a point (T, p) on the
       saturation curve;
     * the triple-point pressure must be known: it says whether the condensate
-      is liquid or solid at the planet's surface pressure.
+      is liquid or solid at the planet's surface pressure;
+    * a condensible other than water must come with the measured constants of
+      its vapour and of the phase it condenses to (``_MEASURED``...).
     """
     derived = {}
     aliases = get_condensible_map(species)
@@ -201,6 +213,16 @@ def derive_condensible_constants(raw, constants, species):
         raise ValueError(
             f"State {name_of('triple_point_pressure')}: it says whether {species} "
             "condenses as a liquid or as ice at the planet's surface pressure")
+    surface_pressure = value("reference_air_pressure", "Pa")
+    if species != "water" and surface_pressure is not None:  # without it the profile is refused anyway
+        liquid = value(name_of("triple_point_pressure"), "Pa") < surface_pressure
+        missing = [name_of(kind) for kind in _MEASURED + (_MEASURED_LIQUID if liquid else _MEASURED_SOLID)
+                   if name_of(kind) not in constants]
+        if missing:
+            raise ValueError(
+                f"State the measured constants of {species}, which condenses as a "
+                f"{'liquid' if liquid else 'solid'} at {surface_pressure:g} Pa. "
+                f"Missing: {', '.join(missing)}")
     return derived, SVP_FORMULAS[formula]
 
 

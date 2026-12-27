@@ -35,6 +35,14 @@ def values():
     return [get_constant(name, units) for name, (_, units) in REST_OF_THE_PLANET.items()]
 
 
+def reduced(tmp_path, planet, *names):
+    """``planet``'s profile without the constants ``names``."""
+    path = tmp_path / ("reduced_%s.toml" % planet)
+    path.write_text("".join(line for line in (FOLDER / (planet + ".toml")).read_text().splitlines(True)
+                            if not line.startswith(names)))
+    return str(path)
+
+
 def test_a_complete_profile_loads(write):
     climt.load_atmospheric_properties(write())
     assert ap.reference_air() == (2e5, 250.)
@@ -81,13 +89,10 @@ def test_reference_air_set_by_hand_counts_whatever_its_value():
 
 def test_a_condensible_needs_its_own_constants_also_after_another_planet_had_them(tmp_path):
     """They stayed in the registry when the planet was reset."""
-    path = tmp_path / "dry_point.toml"
-    path.write_text("".join(line for line in (FOLDER / "titan.toml").read_text().splitlines(True)
-                            if not line.startswith("triple_point_pressure_of_methane")))
     climt.load_atmospheric_properties("titan")
     climt.reset_atmospheric_properties()
     with pytest.raises(ValueError, match="triple_point_pressure_of_methane"):
-        climt.load_atmospheric_properties(str(path))
+        climt.load_atmospheric_properties(reduced(tmp_path, "titan", "triple_point_pressure_of_methane"))
 
 
 @pytest.mark.parametrize("planet", ("titan", "mars"))
@@ -98,3 +103,26 @@ def test_a_planet_loaded_twice_is_the_same_planet(planet):
     climt.load_atmospheric_properties(planet)
     twice = [condensible_constant(kind) for kind in kinds] + [get_constant("gas_constant_of_vapor_phase", "J/kg/K")]
     assert once == twice
+
+
+@pytest.mark.parametrize("after_the_planet", (False, True))
+@pytest.mark.parametrize("planet, names", (
+    # Titan's freezing points are those of its drops with nitrogen, not those of methane
+    ("titan", ("freezing_temperature_of_liquid_methane", "latent_heat_of_vaporization_of_methane",
+               "density_of_liquid_methane", "heat_capacity_of_liquid_methane",
+               "heat_capacity_of_methane_vapor_at_constant_pressure", "latent_heat_of_fusion_of_methane",
+               "surface_tension_of_liquid_methane")),
+    ("mars", ("freezing_temperature_of_liquid_carbon_dioxide", "latent_heat_of_sublimation_of_carbon_dioxide",
+              "density_of_solid_carbon_dioxide_as_ice", "heat_capacity_of_solid_carbon_dioxide_as_ice",
+              "heat_capacity_of_carbon_dioxide_vapor_at_constant_pressure",
+              "latent_heat_of_fusion_of_carbon_dioxide", "surface_tension_of_liquid_carbon_dioxide"))))
+def test_a_condensible_without_its_measured_constants_is_refused(tmp_path, planet, names, after_the_planet):
+    if after_the_planet:
+        climt.load_atmospheric_properties(planet)
+        climt.reset_atmospheric_properties()
+    with pytest.raises(ValueError) as error:
+        climt.load_atmospheric_properties(reduced(tmp_path, planet, *names))
+    for name in names:
+        assert name in str(error.value)
+    with pytest.raises(ValueError, match=names[0]):
+        climt.load_atmospheric_properties(reduced(tmp_path, planet, names[0]))

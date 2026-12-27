@@ -13,6 +13,8 @@ Unreleased
   change one or two of Earth's, use ``sympl.set_constant``.
 * **Changed** — the constants of a condensible other than water must come from the profile that names
   it: values left in the registry by another planet, or set by hand before loading, no longer count.
+  A profile without the measured ones (heat capacities, latent heats, density, freezing temperature,
+  surface tension) is refused, naming them. Before, it took Titan's or failed later.
 * **Fixed** — ``reset_atmospheric_properties`` brings back the name and path of the profile before,
   which error messages quote.
 * **Changed** — the profiles ``trappist1e``, ``trappist1e_hab2`` and ``hot_jupiter`` state their own
