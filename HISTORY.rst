@@ -9,6 +9,11 @@ Unreleased
   mixed as dry static energy, their default since September 2026. ``diffuse='temperature'`` reproduced
   older results of ``SimpleBoundaryLayer``; it pulled a mixed layer towards one temperature, which is
   stable, instead of the dry adiabat.
+* **Changed** — ``SimpleBoundaryLayer`` and ``FriersonDrag`` take the heights of the column from climt-fv,
+  as the other boundary layers do, and the virtual temperature has ``Rv / Rd - 1`` of the active
+  condensible instead of water's 0.608. On Earth a day's temperatures move by at most 0.002 K. In a
+  methane atmosphere 0.608 was wrong: a day's temperatures move by up to 0.4 K and the latent heat flux
+  by up to 7 W m^-2. ``FriersonDrag`` reads ``air_pressure`` too.
 * **Changed** — climt requires `climt-fv <https://github.com/CliMT/climt-fv>`_ 0.4, which holds the
   numerics of its components. It is pure Python, needs NumPy only and adds 3 ms to ``import climt``.
   ``ThicknessDistributionSeaIce`` and ``YSUBoundaryLayer`` needed it before, as an optional package.

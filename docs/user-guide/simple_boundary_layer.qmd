@@ -30,8 +30,9 @@ $$
 Ri(z) = \frac{g\,z\,[\theta_v(z) - \theta_v(z_a)]/\theta_v(z_a)}{|\mathbf{v}(z)|^2},
 $$
 
-where $z$ is the geometric height above the surface (from the hypsometric
-relation) and $z_a$ the lowest level. The boundary-layer top $h$ is the lowest
+where $z$ is the height above the surface, from the hypsometric relation between
+the layers (`climt_fv.air_column`, as in every boundary layer of climt),
+$\theta_v = \theta\,[1 + (R_v/R_d - 1)\,q]$ with the active condensible's $R_v$, and $z_a$ the lowest level. The boundary-layer top $h$ is the lowest
 height at which $Ri$ exceeds the critical value $Ri_c$.
 
 ### Eddy diffusivity

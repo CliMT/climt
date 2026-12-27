@@ -9,6 +9,8 @@ from sympl import DiagnosticComponent, get_constant
 import climt
 from climt import load_atmospheric_properties, reset_atmospheric_properties
 from climt._components.simple_boundary_layer.component import BoundaryLayerParams
+from climt._core.condensibles import get_condensible_constants
+from tests.jax_cases import planet
 
 DT = timedelta(seconds=1200)
 _CM = "surface_drag_coefficient_for_momentum_in_air"
@@ -105,7 +107,7 @@ def test_frierson_drag_matches_old_kernel(label, state_kw, ric, expected_c):
 
 
 def test_frierson_drag_defaults_and_params():
-    assert BoundaryLayerParams._fields == ("Rd", "Cp", "g", "k", "P0", "Lv", "fb", "Ric")
+    assert BoundaryLayerParams._fields == ("Rd", "Cp", "g", "k", "P0", "Lv", "eps_v", "fb", "Ric")
     assert "z0" not in BoundaryLayerParams._fields
     assert BoundaryLayerParams._field_defaults == {"fb": 0.1, "Ric": 1.0}
 
@@ -116,6 +118,28 @@ def test_frierson_drag_defaults_and_params():
     assert sbl_sig.parameters["specific_fraction"].default == 0.1
     assert sbl_sig.parameters["diagnostics"].default is None
     assert "roughness_length" not in sbl_sig.parameters
+
+
+@pytest.mark.parametrize("planet_name", ("earth", "titan"))
+def test_the_virtual_temperature_is_the_condensibles(planet_name):
+    """Air exactly as light as the surface's, by the vapour's own Rv / Rd - 1, has Ri = 0 and so the neutral
+    drag. With water's 0.608 for methane the drag in this state is 26% lower."""
+    T, q, qs = {"earth": (290.0, 0.005, 0.02), "titan": (93.0, 0.03, 0.06)}[planet_name]
+    with planet(planet_name):
+        component = climt.SimpleBoundaryLayer()
+        rd = get_constant("gas_constant_of_dry_air", "J kg^-1 K^-1")
+        g = get_constant("gravitational_acceleration", "m s^-2")
+        kappa = rd / get_constant("heat_capacity_of_dry_air_at_constant_pressure", "J kg^-1 K^-1")
+        eps_v = get_condensible_constants().Rv / rd - 1.0
+        state = _state(component, air_T=T, q=q, qs=qs, u=2.0)
+        depth = np.log(_scalar(state["surface_air_pressure"])
+                       / np.asarray(state["air_pressure_on_interface_levels"]).ravel()[1])
+        np.asarray(state["surface_temperature"])[:] = (
+            T * np.exp(kappa * depth) * (1.0 + eps_v * q) / (1.0 + eps_v * qs))
+        drag = _scalar(component(state, timestep=DT)[0][_CM])
+    height = rd * (1.0 + eps_v * q) * T / g * depth
+    neutral = (0.4 / np.log(height / _scalar(state["surface_roughness_length"]))) ** 2
+    assert drag == pytest.approx(neutral, rel=1e-10)
 
 
 def test_frierson_drag_per_cell_roughness_length():
@@ -272,7 +296,7 @@ def test_richardson_diffusivity_vanishes_at_and_above_ric():
     )
 
     params = BoundaryLayerParams(
-        Rd=287.0, Cp=1004.64, g=9.80665, k=0.4, P0=101320.0, Lv=2.5e6
+        Rd=287.0, Cp=1004.64, g=9.80665, k=0.4, P0=101320.0, Lv=2.5e6, eps_v=0.608
     )
     assert _richardson_diffusivity(params.Ric, 5.0, 2e-3, 100.0, 3.21e-5, params) == 0.0
     assert _richardson_diffusivity(2.0 * params.Ric, 5.0, 2e-3, 100.0, 3.21e-5, params) == 0.0

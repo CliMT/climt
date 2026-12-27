@@ -28,6 +28,7 @@ class BoundaryLayerParams(NamedTuple):
     k: float
     P0: float
     Lv: float
+    eps_v: float    # Rv / Rd - 1 of the active condensible
     fb: float = 0.1
     Ric: float = 1.0
 
@@ -63,20 +64,20 @@ _OWN_DIAGNOSTIC_PROPERTIES = {
 
 @jit_compile
 def surface_richardson_number(
-    T_int0, q_int0, p_int1, Ts, qs, ps, z0_height, wind_speed, Rd, Cp, g, P0
+    T_int0, q_int0, p_int1, Ts, qs, ps, z0_height, wind_speed, Rd, Cp, g, P0, eps_v
 ):
     """Surface-layer bulk Richardson number Ri_a (Frierson et al. 2006).
 
     ``T_int0``, ``q_int0``, and ``p_int1`` are evaluated at the lowest interior
     interface (index 1 of interface levels, between mid levels 0 and 1);
-    ``z0_height`` is its hypsometric height above the surface, and
+    ``z0_height`` is its height above the surface, ``eps_v`` is Rv / Rd - 1, and
     ``wind_speed`` is the interface wind speed floored at 1 m s^-1.
     """
     pot_virt_temp0 = (
-        T_int0 * np.power(P0 / p_int1, Rd / Cp) * (1.0 + 0.608 * q_int0)
+        T_int0 * np.power(P0 / p_int1, Rd / Cp) * (1.0 + eps_v * q_int0)
     )
     pot_virt_temp_surf = (
-        Ts * np.power(P0 / ps, Rd / Cp) * (1.0 + 0.608 * qs)
+        Ts * np.power(P0 / ps, Rd / Cp) * (1.0 + eps_v * qs)
     )
     return (
         g * z0_height * (pot_virt_temp0 - pot_virt_temp_surf)
@@ -104,9 +105,12 @@ def _richardson_diffusivity(Ri_a, u_fric, C, z, z0, params):
 
 
 @jit_compile(parallel=True)
-def _frierson_diffusivity(T, q, u, v, p_int, ps, Ts, qs, C_m, z0, params):
-    """``(K, height)``: Frierson's K between the layers (m^2 s^-1) and the depth of the boundary layer (m)."""
-    Rd, Cp, g, P0, fb, Ri_c = params.Rd, params.Cp, params.g, params.P0, params.fb, params.Ric
+def _frierson_diffusivity(T, q, u, v, p_int, z_int, ps, Ts, qs, C_m, z0, params):
+    """``(K, height)``: Frierson's K between the layers (m^2 s^-1) and the depth of the boundary layer (m).
+
+    ``z_int`` is the height of the interfaces (m)."""
+    Rd, Cp, g, P0, fb, Ri_c, eps_v = (
+        params.Rd, params.Cp, params.g, params.P0, params.fb, params.Ric, params.eps_v)
     n, num_cols = T.shape[0] - 1, T.shape[1]
     K, height = np.zeros((n, num_cols)), np.empty(num_cols)
 
@@ -116,14 +120,8 @@ def _frierson_diffusivity(T, q, u, v, p_int, ps, Ts, qs, C_m, z0, params):
         u_int = 0.5 * (u[1:, col] + u[:-1, col])
         v_int = 0.5 * (v[1:, col] + v[:-1, col])
         col_p_int = p_int[1:-1, col]
-        pot_virt_temp = T_int * np.power(P0 / col_p_int, Rd / Cp) * (1.0 + 0.608 * q_int)
-
-        z = np.zeros(n)
-        z[0] = (Rd * (1.0 + 0.608 * q[0, col]) * T[0, col] / g) * np.log(ps[col] / col_p_int[0])
-        for i in range(1, n):
-            z[i] = z[i - 1] + (
-                Rd * (1.0 + 0.608 * q[i, col]) * T[i, col] / g
-            ) * np.log(col_p_int[i - 1] / col_p_int[i])
+        pot_virt_temp = T_int * np.power(P0 / col_p_int, Rd / Cp) * (1.0 + eps_v * q_int)
+        z = z_int[1:-1, col]
 
         wind = np.sqrt(v_int * v_int + u_int * u_int)
         for i in range(n):
@@ -131,7 +129,7 @@ def _frierson_diffusivity(T, q, u, v, p_int, ps, Ts, qs, C_m, z0, params):
                 wind[i] = 1.0
 
         Ri_a = surface_richardson_number(
-            T_int[0], q_int[0], col_p_int[0], Ts[col], qs[col], ps[col], z[0], wind[0], Rd, Cp, g, P0)
+            T_int[0], q_int[0], col_p_int[0], Ts[col], qs[col], ps[col], z[0], wind[0], Rd, Cp, g, P0, eps_v)
 
         count = 0
         for i in range(n):
@@ -360,7 +358,9 @@ class SimpleBoundaryLayer(Stepper):
         self._g = get_constant('gravitational_acceleration', 'm s^-2')
         # Of the active condensible: sympl's for water, the profile's for any
         # other (see climt._core.condensibles).
-        self._Lv = get_condensible_constants().Lv
+        condensible = get_condensible_constants()
+        self._Lv = condensible.Lv
+        self._eps_v = condensible.Rv / self._Rd - 1.0
 
     def array_call(self, state, timestep):
         """Diffuse temperature, humidity, tracer and wind profiles for each column."""
@@ -379,13 +379,13 @@ class SimpleBoundaryLayer(Stepper):
         p_int, ps = field('air_pressure_on_interface_levels'), field('surface_air_pressure')
         c_m = field(_CM_NAME)
 
-        column = air_column(T, q, field('air_pressure'), p_int, ps, self._Rd, self._g, 0.608)
+        column = air_column(T, q, field('air_pressure'), p_int, ps, self._Rd, self._g, self._eps_v)
         # The scheme: Frierson's K. The rest is every boundary layer's.
         K, height = _frierson_diffusivity(
-            T, q, u, v, p_int, ps, field('surface_temperature'), field('surface_specific_humidity'),
+            T, q, u, v, p_int, column.z_interface, ps, field('surface_temperature'), field('surface_specific_humidity'),
             c_m, field(_Z0_NAME),
             BoundaryLayerParams(Rd=self._Rd, Cp=self._Cp, g=self._g, k=self._k,
-                                P0=self._P0, Lv=self._Lv, fb=self._fb, Ric=self._Ric))
+                                P0=self._P0, Lv=self._Lv, eps_v=self._eps_v, fb=self._fb, Ric=self._Ric))
 
         # The surface exchange has the wind and density at the top of the lowest layer.
         u_int, v_int = 0.5 * (u[1] + u[0]), 0.5 * (v[1] + v[0])
