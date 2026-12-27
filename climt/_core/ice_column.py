@@ -109,7 +109,7 @@ class SnowAndIce(NamedTuple):
     ice_melt: Any       # m of ice that melted at the top, once the snow was gone
     melting: Any        # whether anything melted at the top
     base_flux: Any      # W m^-2, upward into the base
-    conducted: Any      # W m^-2, downward from the skin
+    surface_flux: Any   # W m^-2, downward into the ice at its surface: the flux applied, less what melts
     top_change: Any     # K
     rho_base: Any       # kg m^-3, of the lowest layer
     rho_top: Any        # and of the highest
@@ -142,7 +142,7 @@ def step_snow_and_ice(active, T, ice, snow, flux, coefficient, constants, eps, d
     melted = step.melt_flux * dt / (rho[-1] * c.fusion)
     return SnowAndIce(
         T=step.T, snow=xp.maximum(snow - melted, 0.0), ice_melt=xp.maximum(melted - snow, 0.0), melting=melted > 0.0,
-        base_flux=step.base_flux, conducted=kappa[-1] * (step.T[-1] - step.T[-2]) / dz, top_change=step.T[-1] - T[-1],
+        base_flux=step.base_flux, surface_flux=step.applied - step.melt_flux, top_change=step.T[-1] - T[-1],
         rho_base=rho[0], rho_top=rho[-1])
 
 
@@ -171,7 +171,9 @@ def surface_heat_flux(state, implicit):
     return flux, state[SENSIBLE_FLUX_DERIVATIVE] + state[LATENT_FLUX_DERIVATIVE] if implicit else 0.0
 
 
-def flux_corrections(state, top_change):
-    """The two corrections (W m^-2, upward) of the turbulent fluxes for a skin that changed by ``top_change`` (K)."""
-    return {SENSIBLE_FLUX_CORRECTION: state[SENSIBLE_FLUX_DERIVATIVE] * top_change,
-            LATENT_FLUX_CORRECTION: state[LATENT_FLUX_DERIVATIVE] * top_change}
+def flux_corrections(active, state, top_change):
+    """The two corrections (W m^-2, upward) of the turbulent fluxes for a skin that changed by ``top_change`` (K),
+    0 where not ``active``, also where the state has NaN."""
+    xp = array_namespace(top_change, *state.values())
+    return {correction: xp.where(active, state[derivative] * top_change, 0.0) for derivative, correction in (
+        (SENSIBLE_FLUX_DERIVATIVE, SENSIBLE_FLUX_CORRECTION), (LATENT_FLUX_DERIVATIVE, LATENT_FLUX_CORRECTION))}

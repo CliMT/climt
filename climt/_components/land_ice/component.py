@@ -238,5 +238,5 @@ class LandIce(Stepper):
             "surface_albedo_for_diffuse_shortwave": xp.array(albedo),
         }
         if self._implicit:
-            diagnostics.update(flux_corrections(raw_state, xp.where(active, new.top_change, 0.0)))
+            diagnostics.update(flux_corrections(active, raw_state, new.top_change))
         return diagnostics, outputs

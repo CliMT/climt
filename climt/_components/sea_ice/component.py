@@ -236,10 +236,10 @@ class SeaIce(Stepper):
             new.melting, self._albedo_melt, np.where(new_snow > 0, self._albedo_snow, self._albedo_ice)), 0.0)
         diagnostics = {
             "heat_flux_into_sea_water_due_to_sea_ice": np.where(active, into_sea + excess, into_sea),
-            "surface_downward_heat_flux_in_sea_ice": np.where(active, new.conducted, 0.0),
+            "surface_downward_heat_flux_in_sea_ice": np.where(active, new.surface_flux, 0.0),
             "surface_albedo_for_direct_shortwave": albedo,
             "surface_albedo_for_diffuse_shortwave": albedo.copy(),
         }
         if self._implicit:
-            diagnostics.update(flux_corrections(raw_state, np.where(active, new.top_change, 0.0)))
+            diagnostics.update(flux_corrections(active, raw_state, new.top_change))
         return diagnostics, outputs

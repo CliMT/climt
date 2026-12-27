@@ -119,8 +119,8 @@ def expected_bulk(state):
             EVAP: fluxes["evaporation_rate"], QS: qs}
 
 
-def advance(state, surface):
-    state["time"] = state["time"] + DT
+def advance(state, surface, timestep=DT):
+    state["time"] = state["time"] + timestep
     out = surface(state)
     state.update(out)
     return out
@@ -1704,8 +1704,8 @@ def test_user_guide_configurations_run(monkeypatch):
 
 
 def _windy_polar_night(state, ice, wind=40.0):
-    """Strong wind, dry air at 265 K over ice at 250 K, no sun: the explicit skin's error
-    grows by about (dF/dTs) dz / k ~ 1.4 per step here."""
+    """Strong wind, dry air at 265 K over ice at 250 K, no sun: a step of an hour multiplies
+    the explicit skin's error by about -2 (dF/dTs) sqrt(dt / (pi k rho c)) ~ -2."""
     state["eastward_wind"].values[...] = wind
     state["northward_wind"].values[...] = 0.0
     state["air_temperature"].values[0] = 265.0
@@ -1717,7 +1717,7 @@ def _windy_polar_night(state, ice, wind=40.0):
         view[ice] = value
 
 
-def _land_ice_run(implicit, steps=40):
+def _land_ice_run(implicit, steps=40, timestep=DT):
     state, sea, land, ice = earth_state()
     add_land_ice(state)
     _windy_polar_night(state, ice)
@@ -1729,7 +1729,7 @@ def _land_ice_run(implicit, steps=40):
     history = []
     try:
         for _ in range(steps):
-            out = advance(state, surface)
+            out = advance(state, surface, timestep)
             history.append(values(out["surface_temperature"])[ice].copy())
     except (ValueError, RuntimeError, FloatingPointError):
         history.append(np.full(int(ice.sum()), np.nan))
@@ -1737,13 +1737,14 @@ def _land_ice_run(implicit, steps=40):
 
 
 def test_explicit_land_ice_skin_is_unstable_here():
-    """The setup of the next test does make the old explicit skin blow up."""
-    history, *_ = _land_ice_run(implicit=False)
+    """The setup of the next test, by steps of an hour, does make the explicit skin blow up."""
+    history, *_ = _land_ice_run(implicit=False, timestep=timedelta(hours=1))
     assert not np.all(np.isfinite(history)) or np.max(np.abs(history - 257.5)) > 100.0
 
 
-def test_implicit_land_ice_skin_is_stable_in_strong_wind():
-    history, *_ = _land_ice_run(implicit=True)
+@pytest.mark.parametrize("timestep", [DT, timedelta(hours=1)])
+def test_implicit_land_ice_skin_is_stable_in_strong_wind(timestep):
+    history, *_ = _land_ice_run(implicit=True, timestep=timestep)
     assert np.all(np.isfinite(history))
     assert np.all((history > 249.0) & (history < 265.0))
     # warms towards the air without overshooting back and forth
