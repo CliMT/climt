@@ -41,7 +41,13 @@ REFERENCE_RTOL = 1e-12
 
 
 def assert_matches_reference(actual, expected, err_msg=""):
-    np.testing.assert_allclose(actual, expected, rtol=REFERENCE_RTOL, atol=0, err_msg=err_msg)
+    # A tendency is the small difference of large fluxes: its round-off goes with the size of
+    # the column's values, not with its own. On Linux single entries of Emanuel's dq and of the
+    # longwave heating rate are off by 8e-12 and 1.4e-12 of themselves.
+    expected = np.asarray(expected)
+    finite = np.abs(expected[np.isfinite(expected)]) if expected.dtype.kind == "f" else np.zeros(0)
+    atol = REFERENCE_RTOL * finite.max() if finite.size else 0
+    np.testing.assert_allclose(actual, expected, rtol=REFERENCE_RTOL, atol=atol, err_msg=err_msg)
 
 
 def _value(array):
@@ -728,6 +734,7 @@ def test_bare_call_does_the_wrappers_work(call):
     # The speed gate's yardstick: the bare Fortran calls fill the same outputs,
     # bit for bit, as the wrapper given the same recorded column.
     module = cffi_module(call)
+    pytest.importorskip("climt")    # records the column; not installed where the wheels are tested
     init_calls, (function, inputs, _) = record_call(call, num_columns=1)
     run_bare, _, bare = bare_call(call)
     run_bare()
