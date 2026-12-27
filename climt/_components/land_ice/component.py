@@ -61,7 +61,7 @@ def _land_ice_columns(
         snow_height_fraction = surface_snow_thickness_in[col] / total_height
 
         temp_profile = temperature_in[:, col].copy()
-        dz = total_height / num_layers
+        dz = total_height / (num_layers - 1)
         snow_level = int((1.0 - snow_height_fraction) * num_layers) - 1
 
         rho_snow_ice = np.empty(num_layers - 1)

@@ -36,7 +36,8 @@ basal energy imbalance into melt or growth.
 A column of total height $H$ (ice thickness + snow thickness) is divided into
 `num_layers` nodes. Node 0 is the **bottom** (the ice base / soil interface) and
 node $n-1$ is the **top** (the atmosphere-facing surface) — this index
-convention is shared with the solver. The layer spacing is $\Delta z = H/n$.
+convention is shared with the solver. The $n$ nodes bound $n-1$ layers, so the layer
+spacing is $\Delta z = H/(n-1)$.
 
 Each layer between nodes is assigned material properties depending on whether it
 is snow or ice. The snow fraction of the column determines the `snow_level`
@@ -245,16 +246,16 @@ $$
 where $\Delta z$ is the layer thickness, $k$ the conductivity of ice (2.2 W m⁻¹ K⁻¹) or snow
 (0.2), and $\beta$ the air coupling: the change of the sensible and latent heat fluxes per kelvin
 of skin temperature. Beyond 1 in size the skin oscillates and blows up. The numerator, measured in
-calm air at 250 K (`SeaIce` and `LandIce` split the column into 10 levels here, whatever its
+calm air at 250 K (`SeaIce` and `LandIce` have 10 levels here, whatever its
 thickness):
 
 | Surface | After one 10-minute step | After 1 h |
 |---|---|---|
 | `LandIceSurface`, default 5 cm layers | 0.09 | 0.16 |
-| `SeaIce`, 1 m of ice | 0.17 | 0.21 |
-| `SeaIce` or `LandIce`, 3 m of ice | 0.48 | 0.50 |
-| `SeaIce` or `LandIce`, 9 m of ice | **1.44** | **1.44** |
-| `SeaIce`, 1 m of ice under 0.3 m of snow | **2.3** | **2.7** |
+| `SeaIce`, 1 m of ice | 0.18 | 0.23 |
+| `SeaIce` or `LandIce`, 3 m of ice | 0.53 | 0.55 |
+| `SeaIce` or `LandIce`, 9 m of ice | **1.60** | **1.60** |
+| `SeaIce`, 1 m of ice under 0.3 m of snow | **2.6** | **2.9** |
 | `BucketHydrology` (0.1 m of soil), `SecondBEST`, `SlabSurface` | ≤ 0.01 | ≤ 0.06 |
 
 The last row is safe because those surfaces have a heat capacity.
@@ -263,8 +264,8 @@ The last row is safe because those surfaces have a heat capacity.
 **Wind removes the problem.** If $\beta > 4\sigma T^3$ (2.8 to 4.5 W m⁻² K⁻¹ between 230 and
 270 K), the skin is stable for any thickness of ice or snow. With the constant drag coefficient
 0.0011 that needs a wind of 1.6 to 2.0 m s⁻¹. The column of 1 m of ice under 0.3 m of snow, with
-longwave updated hourly, blows up within 3 h in calm air and within 28 h at 0.5 m s⁻¹. At
-1 m s⁻¹ it swings by 70 K without growing, and from 1.5 m s⁻¹ it is steady
+longwave updated hourly, blows up within 2 h in calm air and within 24 h at 0.5 m s⁻¹. At
+1 m s⁻¹ it swings by 76 K without growing, and from 1.5 m s⁻¹ it is steady
 (`scripts/experiments/skin_longwave_stability.py`).
 
 The usual cure is a minimum wind in the bulk formula. Every climt surface that computes its own
