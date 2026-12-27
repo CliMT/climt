@@ -50,8 +50,10 @@ def test_the_script_gives_what_it_did_before(script, golden, name):
     for key in ("rho_a", "Rv", "D", "es", "qs", "F_k", "F_d", "l_cap", "Sc"):
         np.testing.assert_allclose(P[key], golden[f"{name}_{key}"], rtol=1e-12, err_msg=key)
     radius, speed = golden[f"{name}_radius"], golden[f"{name}_speed"]
-    np.testing.assert_allclose([script.v_terminal(r, P) for r in radius], speed, rtol=1e-11)
-    np.testing.assert_allclose([script.axis_ratio(r, P) for r in radius], golden[f"{name}_axis"], rtol=1e-11)
+    # brentq finds both, to its default xtol of 2e-12 and no closer: another platform's libm ends elsewhere within it
+    root = dict(rtol=1e-11, atol=1e-11)
+    np.testing.assert_allclose([script.v_terminal(r, P) for r in radius], speed, **root)
+    np.testing.assert_allclose([script.axis_ratio(r, P) for r in radius], golden[f"{name}_axis"], **root)
     np.testing.assert_allclose([script.ventilation(r, v, P) for r, v in zip(radius, speed)],
                                golden[f"{name}_ventilation"], rtol=1e-12)
     for key, value in script.bulk(P, 8e6, 10. / 3600).items():
