@@ -226,7 +226,8 @@ class SimpleBoundaryLayer(Stepper):
                  specific_fraction=_DEFAULTS['fb'],
                  reference_pressure=100000,
                  critical_richardson_number=_DEFAULTS['Ric'],
-                 diagnostics=None, report_air_response=False, **kwargs):
+                 diagnostics=None, report_air_response=False,
+                 friction_heating=False, **kwargs):
         """
         Args:
             surface_fluxes: how surface fluxes enter the lowest model level.
@@ -272,6 +273,10 @@ class SimpleBoundaryLayer(Stepper):
                 (kg kg^-1): the lowest layer's values minus these are the
                 no-flux values T1*, q1* that a surface needs in its bulk
                 formula. Needs ``surface_fluxes='external'``. Default False.
+            friction_heating: warm the air by the kinetic energy that the mixing
+                and the drag take from the wind, before the solve, which mixes
+                it. The column's energy then changes by the surface's fluxes
+                alone. Default False: that energy is lost.
         """
         if report_air_response and surface_fluxes != 'external':
             raise ValueError(
@@ -279,6 +284,7 @@ class SimpleBoundaryLayer(Stepper):
                 "got %r" % (surface_fluxes,)
             )
         self._report_air_response = bool(report_air_response)
+        self._friction_heating = bool(friction_heating)
         if surface_fluxes not in _FLUX_MODES:
             raise ValueError(
                 "surface_fluxes must be 'bulk', 'external' or None, got %r"
@@ -395,7 +401,7 @@ class SimpleBoundaryLayer(Stepper):
             T, q, u, v, [field(name) for name in self._tracers], column, Mixing(K, K, K),
             *surface_ends(self._surface_fluxes, field, bulk_conductance(rho, field(_CH_NAME), wind), self._Lv),
             0.0 if self._surface_fluxes is None else bulk_conductance(rho, c_m, wind),
-            self._Cp, self._g, dt)
+            self._Cp, self._g, dt, self._friction_heating)
 
         new_state = {
             'air_temperature': mixed.T, 'specific_humidity': mixed.q,

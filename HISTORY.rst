@@ -9,6 +9,9 @@ Unreleased
   mixed as dry static energy, their default since September 2026. ``diffuse='temperature'`` reproduced
   older results of ``SimpleBoundaryLayer``; it pulled a mixed layer towards one temperature, which is
   stable, instead of the dry adiabat.
+* **Added** — ``SimpleBoundaryLayer(friction_heating=True)`` and ``StableBoundaryLayer(friction_heating=True)``
+  warm the air by the kinetic energy that the mixing and the drag take from the wind, as
+  ``YSUBoundaryLayer`` does. The default is ``False``: nothing changes.
 * **Changed** — ``SimpleBoundaryLayer`` and ``FriersonDrag`` take the heights of the column from climt-fv,
   as the other boundary layers do, and the virtual temperature has ``Rv / Rd - 1`` of the active
   condensible instead of water's 0.608. On Earth a day's temperatures move by at most 0.002 K. In a

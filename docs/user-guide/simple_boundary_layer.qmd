@@ -218,6 +218,9 @@ With `surface_fluxes=None` the right-hand side is zero and the scheme
 field. In the other two modes it closes the budget against the surface flux to
 round-off.
 
+The wind loses kinetic energy to the mixing and to the drag. By default that
+energy is lost to the column. `friction_heating=True` gives it to the air as heat.
+
 ## Inputs, outputs and diagnostics
 
 | Kind | Quantities |
@@ -234,6 +237,7 @@ round-off.
 |-----------|---------|---------|
 | `surface_fluxes` | `'bulk'` | `'bulk'`, `'external'` or `None` — see [Surface fluxes](#surface-fluxes) |
 | `report_air_response` | `False` | `True` (needs `surface_fluxes='external'`) also reports `air_response_resistance_to_surface_flux`, $R$; see [Implicit surface-atmosphere coupling](surface_coupling.qmd) |
+| `friction_heating` | `False` | `True` warms the air by the kinetic energy that the mixing and the drag take from the wind, so that the column's energy changes by the surface's fluxes alone |
 | `specific_fraction` | `0.1` | surface-layer fraction $f_b$ of the boundary-layer depth |
 | `reference_pressure` | `100000` Pa | reference pressure $P_0$ for potential temperature |
 | `critical_richardson_number` | `1` | critical Richardson number $Ri_c$ |

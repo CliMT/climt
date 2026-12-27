@@ -158,6 +158,7 @@ class StableBoundaryLayer(Stepper):
         stable_function='long_tail',
         diagnostics=None,
         report_air_response=False,
+        friction_heating=False,
         **kwargs,
     ):
         """
@@ -190,6 +191,10 @@ class StableBoundaryLayer(Stepper):
                 and the two increments of the flux applied, as in
                 ``SimpleBoundaryLayer``. Needs
                 ``surface_fluxes='external'``. Default False.
+            friction_heating: warm the air by the kinetic energy that the mixing
+                and the drag take from the wind, before the solve, which mixes
+                it. The column's energy then changes by the surface's fluxes
+                alone. Default False: that energy is lost.
         """
         if surface_fluxes not in _FLUX_MODES:
             raise ValueError(
@@ -208,6 +213,7 @@ class StableBoundaryLayer(Stepper):
                 "report_air_response=True needs surface_fluxes='external', "
                 "got %r" % (surface_fluxes,))
         self._report_air_response = bool(report_air_response)
+        self._friction_heating = bool(friction_heating)
         tracer_properties = registered_tracer_properties(type(self).output_properties)
         self._tracers = tuple(tracer_properties)
         self.output_properties = {**type(self).output_properties, **tracer_properties}
@@ -347,7 +353,7 @@ class StableBoundaryLayer(Stepper):
             T, q, u, v, [field(name) for name in self._tracers], column, Mixing(K_h, K_h, K_m),
             *surface_ends(self._surface_fluxes, field, bulk_conductance(rho_1, field(_CH_NAME), wind), params.Lv),
             0.0 if self._surface_fluxes is None else bulk_conductance(rho_1, c_m, wind),
-            params.Cp, params.g, dt)
+            params.Cp, params.g, dt, self._friction_heating)
 
         new_state = {
             'air_temperature': mixed.T, 'specific_humidity': mixed.q,
