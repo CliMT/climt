@@ -165,7 +165,8 @@ class StableBoundaryLayer(Stepper):
         Args:
             surface_fluxes: ``'bulk'``, ``'external'`` or ``None``, as in
                 ``SimpleBoundaryLayer``. In ``'external'`` mode momentum still
-                uses the drag coefficients.
+                uses the drag coefficients. With ``None`` the reported stress is
+                that of the drag coefficient, and the air does not feel it.
             stability_constant: Louis's b; the stable branch uses b' = b/2,
                 which keeps F and dF/dRi continuous at Ri = 0.
             louis_c_star_momentum, louis_c_star_heat: Louis's C* in the
