@@ -218,8 +218,7 @@ def fit_rain(constants, drops, params, surface_pressure, surface_temperature) ->
 
 def rain_constants(params=RainParams()) -> RainConstants:
     """``RainConstants`` of the active planet and condensible. Raises
-    ``ConstantNotFoundError`` if the planet's profile lacks a property of its air, or its
-    pressure and temperature at the ground."""
+    ``ConstantNotFoundError`` if the planet's profile lacks a property of its air."""
     drops = raindrops.drop_constants()
     return RainConstants(drops, fit_rain(condensation_constants(), drops, params, *reference_air()), params)
 

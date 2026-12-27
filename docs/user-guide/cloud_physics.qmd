@@ -126,9 +126,8 @@ no_rain = box_cloud(rain=False)
 - **Ice.** Condensate stays liquid at any temperature.
 - **Other planets.** Mars, the hot Jupiter and TRAPPIST-1e raise an error for
   the viscosity of their air. Their profiles need
-  `dynamic_viscosity_of_dry_air`, `thermal_conductivity_of_dry_air`,
-  `diffusion_volume_of_dry_air`, `reference_air_pressure` and
-  `reference_air_temperature`.
+  `dynamic_viscosity_of_dry_air`, `thermal_conductivity_of_dry_air` and
+  `diffusion_volume_of_dry_air`.
 - **Column models.** There is no component for them yet: these are functions of
   arrays, for NumPy and JAX.
 - **Dissolved nitrogen.** Titan's drops are pure methane here. With the 23 % of

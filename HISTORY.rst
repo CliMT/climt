@@ -5,6 +5,16 @@ History
 Unreleased
 ----------
 
+* **Changed** — ``load_atmospheric_properties`` refuses a profile that leaves out a constant every
+  planet has, naming all that are missing and changing nothing: gravity, radius, rotation rate (or
+  ``synchronous_rotation = true``), the dry air's molar mass, gas constant and heat capacity,
+  ``reference_air_pressure`` and ``reference_air_temperature``. Before, it kept those of the planet
+  loaded before it. **A custom profile that states only a few constants must be completed**; to
+  change one or two of Earth's, use ``sympl.set_constant``.
+* **Changed** — the constants of a condensible other than water must come from the profile that names
+  it: values left in the registry by another planet, or set by hand before loading, no longer count.
+* **Fixed** — ``reset_atmospheric_properties`` brings back the name and path of the profile before,
+  which error messages quote.
 * **Changed** — the profiles ``trappist1e``, ``trappist1e_hab2`` and ``hot_jupiter`` state their own
   ``reference_air_pressure`` (100000 Pa) and ``reference_air_temperature`` (288.15 K, 288.15 K and
   1450 K). Loaded alone they had Earth's 101320 Pa and 288.15 K; loaded after Mars or Titan, those of

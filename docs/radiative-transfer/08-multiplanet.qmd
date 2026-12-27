@@ -46,7 +46,9 @@ climt.load_atmospheric_properties("/path/to/my_exoplanet.toml")
 
 Each call takes a deep-copy snapshot of the current constants, then overwrites
 only the keys present in the loaded TOML. `reset_atmospheric_properties()`
-restores from that snapshot.
+restores from that snapshot. A profile that leaves out a constant every planet
+has, such as its gravity or its reference air pressure, is refused with an error
+that names what is missing.
 
 ## Profile TOML format
 

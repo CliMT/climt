@@ -6,6 +6,7 @@ from sympl import get_condensible_map
 
 from .atmospheric_properties import get_active_condensible, get_active_svp_formula
 from .backend import jit_compile, prange
+from .constants import CLIMT_CONSTANTS
 
 try:
     from numba import njit
@@ -121,8 +122,10 @@ def derive_condensible_constants(raw, constants, species):
 
     ``raw`` is the parsed TOML, ``constants`` its ``{name: (value, units)}``
     entries; returns the derived entries to set alongside them and the
-    saturation formula's id. A constant already in the registry (water's, which
-    sympl and ``CLIMT_CONSTANTS`` hold) is checked, never re-derived. The
+    saturation formula's id. A constant that sympl or ``CLIMT_CONSTANTS`` holds
+    (water's, and a gas's molar mass) is checked, never re-derived. Another
+    species' entries in the registry do not count: a planet loaded before may
+    have left them there. The
     profile states measured quantities; this computes what follows from them,
     as CliMA's Thermodynamics.jl does from ClimaParams:
 
@@ -151,7 +154,7 @@ def derive_condensible_constants(raw, constants, species):
             return v
         if name in derived:
             return derived[name][0]
-        if _registered(name, units):
+        if (species == "water" or name in CLIMT_CONSTANTS) and _registered(name, units):
             return float(get_constant(name, units))
         return None
 

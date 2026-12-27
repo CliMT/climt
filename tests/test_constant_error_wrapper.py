@@ -3,6 +3,8 @@ import re
 import pytest
 import sympl
 
+from tests.profile_text import complete
+
 
 def test_constant_not_found_error_has_helpful_message(tmp_path):
     """Requesting a missing constant after loading a sparse profile raises
@@ -19,7 +21,7 @@ def test_constant_not_found_error_has_helpful_message(tmp_path):
 gravitational_acceleration = { value = 3.721, units = "m/s^2" }
 """
     p = tmp_path / "sparse.toml"
-    p.write_text(toml)
+    p.write_text(complete(toml))
     load_atmospheric_properties(str(p))
 
     try:
