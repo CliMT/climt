@@ -78,9 +78,9 @@ def main(path):
         at = {level: int(np.argmin(abs(r["p"] - level))) for level in (1000, 950, 900, 850)}
         lowest = np.nan if r["flux"] is None else r["flux"].min()
         print("%-38s h=%6.0f m  vapour gained %6.2f W m^-2  lowest heat flux %6.1f" % (
-            name, r["height"], r["water"], lowest),
-              " theta:", " ".join("%d:%.2f" % (level, r["theta"][i]) for level, i in at.items()),
-              " q:", " ".join("%d:%.2f" % (level, r["q"][i]) for level, i in at.items()))
+            name, r["height"], r["water"], lowest))
+        for label in ("theta", "q"):
+            print("    %-5s" % label, " ".join("%d hPa: %.2f" % (level, r[label][i]) for level, i in at.items()))
     figure, axes = plt.subplots(1, 3, figsize=(9, 4.4), sharey=True, layout="constrained")
     styles = {"StableBoundaryLayer (Louis)": ("#b3541e", "-"), "YSUBoundaryLayer": ("#1f5fa8", "-"),
               "YSUBoundaryLayer, no nonlocal terms": ("#1f5fa8", ":"), "YSUBoundaryLayerFortran": ("k", "--")}
