@@ -10,7 +10,7 @@
 
 **Spec:** CliMT/climt#274 and Joy's decision of 27 December: all numerics belong to climt-fv, with numba there for speed, and climt's components use only those. This plan replaces the first version of the same day, which kept numba kernels in climt.
 
-**Status:** approved by Joy on 27 December, with the three recommendations at the end.
+**Status:** approved by Joy on 27 December, with the recommendations at the end, except that nothing goes to `develop` before v1.
 
 ## Who does what
 
@@ -247,7 +247,7 @@ EXEMPT = {
 - **`CodronOcean`'s horizontal transport and diffusion:** a plan of its own. climt-fv has upwind and centred face values and closed faces in its reconstruction. It lacks horizontal diffusion with coasts and the exchange between two layers that goes with a divergent flow.
 - **Transport inside the Emanuel scheme, and the Fortran components.**
 
-## Decided by Joy, 27 December: yes to all three
+## Decided by Joy, 27 December: yes to 1 and 2; 3 is corrected on `post-v1` only
 
 1. Remove `diffuse='temperature'` (Task 3, Step 6)? Recommended.
 2. Give `SimpleBoundaryLayer` climt-fv's heights, for at most 0.04 K after a day (Task 3, Step 4)? Recommended: otherwise it still differs from the others in its numerics.
