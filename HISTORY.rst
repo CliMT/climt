@@ -11,6 +11,8 @@ Unreleased
   across it and the default 10 levels. Under 170 W m^-2 of longwave, the skin of 1 m of land ice on a
   base at 271.35 K is now at 249.29 K, the exact value, instead of 250.20 K. ``LandIceSurface`` has
   2000 levels by default and hardly changes (0.05 %).
+* **Fixed** — the ``climt-fortran`` wheels carry the licences of climt, RRTMG_LW, RRTMG_SW, the
+  Mersenne Twister and SOCRATES.
 * **Added** — ``examples/simcloud_test/amip_runs.py`` takes ``--heat-convergence FILE`` with
   ``--ocean slab`` and ``codron`` too, as an optional flux correction (``slab-fixed`` still requires
   it). ``scripts/experiments/ocean_ladder_heat_sink.py`` writes the one the ocean ladder uses: a
