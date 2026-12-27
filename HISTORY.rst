@@ -5,6 +5,11 @@ History
 Unreleased
 ----------
 
+* **Fixed** — ``SecondBEST``'s soil no longer drops to freezing when it loses heat. Whenever the net
+  surface flux was zero or negative, as on most nights, every layer warmer than freezing was set to
+  273.15 K: soil at 290 K losing 20 W m^-2 was at 273.15 K in all layers after one 10-minute step. It
+  now cools by the heat it loses (its top layer of 10 cm by 0.06 K). Runs with ``SecondBEST`` over
+  land warmer than freezing change; those with ``BucketHydrology`` do not.
 * **Removed** — the keyword ``diffuse`` of ``SimpleBoundaryLayer`` and ``StableBoundaryLayer``. Heat is
   mixed as dry static energy, their default since September 2026. ``diffuse='temperature'`` reproduced
   older results of ``SimpleBoundaryLayer``; it pulled a mixed layer towards one temperature, which is

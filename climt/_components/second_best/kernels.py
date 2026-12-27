@@ -47,8 +47,6 @@ def _best_subsurface_step(T, X_w, X_i, surface_flux_bc, dt, dz,
     X_w_new = X_w - Gamma * dt / rho_w
     # latent heat release/absorption adjusts temperature back
     T_new = T_diff + Lf * Gamma * dt / cv
-    if applied <= 0:
-        T_new = np.minimum(T_new, Tf)
     return T_new, np.maximum(X_w_new, 0.0), np.maximum(X_i_new, 0.0), applied
 
 

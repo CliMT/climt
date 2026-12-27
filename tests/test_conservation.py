@@ -454,34 +454,13 @@ class TestSecondBESTEnergy(SurfaceEnergyConservation):
         return climt.SecondBEST()
 
     def modify_state(self, state):
-        # _best_subsurface_step (see
-        # test_second_best.py::test_subsurface_freezing_creates_ice_and_warms_toward_freezing)
-        # has two behaviours that are freeze/melt phase-change physics, not
-        # energy leaks, but that make the *default* land state a bad probe
-        # for a conservation test:
-        #   1. Its freeze/melt source Gamma is clipped by the water/ice
-        #      actually available (max_freeze = rho_w*X_w/dt, max_melt =
-        #      rho_w*X_i/dt), so with both soil_liquid_water_content and
-        #      soil_ice_content at 0 no phase change can occur regardless
-        #      of temperature -- Gamma is identically clipped to 0.
-        #   2. Independently of Gamma, whenever the net surface flux is
-        #      <= 0 the whole profile is hard-clamped to at most the
-        #      freezing point (`T_new = min(T_new, Tf)`); this clamp is a
-        #      genuine energy-losing simplification, but it is a no-op as
-        #      long as the profile stays below freezing (Tf = 273 K here)
-        #      to begin with, since min(T, Tf) == T when T <= Tf already.
-        # Starting well below freezing (260 K, matching the sub-freezing
-        # profiles used in test_second_best.py) combined with zero
-        # water/ice therefore removes *both* effects: the column becomes
-        # purely diffusive + surface-flux-driven, and the base class's
-        # tight rtol=0, atol=1e-3 conservation check is meaningful again
-        # (see scratch check in the Task 9 report -- residuals with this
-        # setup are ~1e-7 J/m^2 out of an ~1e9 J/m^2 store, i.e. plain
-        # float64 roundoff, not a physics discrepancy).
+        # Without water or ice nothing can freeze or melt, so the amount below need
+        # not count latent heat. Warmer than freezing, where the soil once lost all
+        # its heat above freezing under a net cooling.
         state["area_type"].values[:] = "land"
         state["soil_liquid_water_content"].values[:] = 0.0
         state["soil_ice_content"].values[:] = 0.0
-        state["soil_temperature"].values[:] = 260.0
+        state["soil_temperature"].values[:] = 290.0
         return state
 
     def get_quantity_amount(self, state):
