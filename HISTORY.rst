@@ -5,6 +5,11 @@ History
 Unreleased
 ----------
 
+* **Fixed** — ``SecondBEST``'s soil no longer drops to freezing when it loses heat. Whenever the net
+  surface flux was zero or negative, as on most nights, every layer warmer than freezing was set to
+  273.15 K: soil at 290 K losing 20 W m^-2 was at 273.15 K in all layers after one 10-minute step. It
+  now cools by the heat it loses (its top layer of 10 cm by 0.06 K). Runs with ``SecondBEST`` over
+  land warmer than freezing change; those with ``BucketHydrology`` do not.
 * **Added** — ``examples/simcloud_test/amip_runs.py`` takes ``--heat-convergence FILE`` with
   ``--ocean slab`` and ``codron`` too, as an optional flux correction (``slab-fixed`` still requires
   it). ``scripts/experiments/ocean_ladder_heat_sink.py`` writes the one the ocean ladder uses: a

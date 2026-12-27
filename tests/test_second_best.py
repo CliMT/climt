@@ -722,3 +722,36 @@ def test_second_best_unknown_soil_type_off_land_is_ignored():
     np.testing.assert_array_equal(
         out["surface_temperature"].values[0, 0],
         ref_out["surface_temperature"].values[0, 0])
+
+
+@pytest.mark.parametrize("flux", (-300.0, -20.0, 0.0, 20.0))
+@pytest.mark.parametrize("ice", (0.0, 0.1))
+def test_subsurface_step_keeps_its_energy(flux, ice):
+    """The soil changes by the heat that enters it, on both sides of freezing."""
+    from climt._components.second_best.kernels import _best_subsurface_step
+
+    cv, dz, dt, Tf, Lf, rho_w = 2.0e6, 0.1, 600.0, 273.15, 3.34e5, 1000.0
+    T = np.linspace(271.0, 290.0, 6)
+    X_w, X_i = np.full(6, 0.2), np.full(6, ice)
+    T_new, _, X_i_new, applied = _best_subsurface_step(
+        T, X_w, X_i, flux, dt, dz, 1.5, cv, Tf, Lf, rho_w, 0.0, T[-1])
+
+    def energy(T, X_i):
+        return dz * np.sum(cv * T - rho_w * Lf * X_i)
+
+    assert (energy(T_new, X_i_new) - energy(T, X_i)) / dt == pytest.approx(applied, abs=1e-6)
+
+
+def test_no_ice_above_freezing_and_no_water_below():
+    """The latent heat alone holds a layer at freezing while it has both."""
+    from climt._components.second_best.kernels import _best_subsurface_step
+
+    Tf = 273.15
+    rng = np.random.default_rng(0)
+    for _ in range(500):
+        T = rng.uniform(262.0, 300.0, 8)
+        T_new, water, ice, _ = _best_subsurface_step(
+            T, rng.uniform(0.0, 0.4, 8), rng.uniform(0.0, 0.2, 8), rng.uniform(-300.0, 300.0), 600.0,
+            rng.uniform(0.05, 0.5), rng.uniform(0.3, 2.5), rng.uniform(1e6, 3e6), Tf, 3.34e5, 1000.0)
+        assert np.all(ice[T_new > Tf + 1e-6] < 1e-9)
+        assert np.all(water[T_new < Tf - 1e-6] < 1e-9)
