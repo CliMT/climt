@@ -124,6 +124,12 @@ class SimplePhysics(Stepper):
     constant (``climt.set_constants_from_dict``, ``sympl.set_constant``),
     construct a new ``SimplePhysics`` for the change to take effect.
 
+    Its boundary layer keeps the numerics of the published package and does
+    not use climt-fv's, as the other boundary layers do: it mixes potential
+    temperature, with a density without the vapour's part, after the surface
+    fluxes have changed the lowest layer. A comparison with them is therefore
+    not one of the schemes' diffusivities alone.
+
     """
 
     per_column_parameters = SimplePhysicsParams._fields
