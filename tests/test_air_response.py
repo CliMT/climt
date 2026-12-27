@@ -11,7 +11,6 @@ import pytest
 from sympl import get_constant
 
 import climt
-from climt._components.simple_boundary_layer.component import _diffuse_profile
 
 NAME = 'air_response_resistance_to_surface_flux'
 DT_NAME = 'air_temperature_response_to_surface_flux'
@@ -38,34 +37,6 @@ def _state(component, nz=20):
 
 def _scalar(x):
     return float(np.asarray(x).ravel()[0])
-
-
-def test_gamma_is_the_inverse_corner():
-    rng = np.random.default_rng(0)
-    n = 8
-    p_int = np.linspace(1e5, 2e4, n + 1)
-    p = 0.5 * (p_int[1:] + p_int[:-1])
-    rho = rng.uniform(0.5, 1.2, n - 1)
-    g, dt = 9.8, 1200.0
-
-    def gamma(diff):
-        return _diffuse_profile(np.zeros(n), p, p_int, rho, diff, dt, g, 0.0, 1.0)[0]
-
-    diff = rng.uniform(0.1, 20.0, n - 1)
-    dp = p_int[:-1] - p_int[1:]
-    M = np.zeros((n, n))
-    for i in range(n):
-        if i:
-            M[i, i - 1] = -(g * g * rho[i - 1] ** 2 * diff[i - 1] * dt
-                            / (p[i - 1] - p[i]) / dp[i])
-        if i != n - 1:
-            M[i, i + 1] = -(g * g * rho[i] ** 2 * diff[i] * dt
-                            / (p[i] - p[i + 1]) / dp[i])
-        M[i, i] = 1.0 - M[i].sum()
-    g0 = gamma(diff)
-    assert np.isclose(g0, np.linalg.inv(M)[0, 0], rtol=1e-12)
-    assert 0.0 < g0 <= 1.0
-    assert gamma(np.zeros(n - 1)) == 1.0
 
 
 @pytest.mark.parametrize('kind', CASES)

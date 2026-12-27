@@ -1,11 +1,8 @@
 from typing import NamedTuple
 
 import numpy as np
-from sympl import (
-    Stepper,
-    get_constant,
-    initialize_numpy_arrays_with_properties,
-)
+from climt_fv import Mixing, air_column, air_response, mix_column
+from sympl import Stepper, get_constant
 
 from ..._core.backend import jit_compile, prange
 from ..._core.diagnostic_lists import (
@@ -14,17 +11,13 @@ from ..._core.diagnostic_lists import (
     run_diagnostics,
 )
 from ..._core.surface_fluxes import (
-    AIR_HUMIDITY_RESPONSE,
-    AIR_RESPONSE,
     AIR_RESPONSE_PROPERTIES,
-    AIR_TEMPERATURE_RESPONSE,
-    air_response_increments,
+    air_response_diagnostics,
     bulk_conductance,
-    bulk_fluxes,
     bulk_stress,
+    surface_ends,
 )
 from ..._core.tracers import check_no_later_tracers, registered_tracer_properties
-from ..._core.tridiagonal import solve_tridiagonal
 from ..._core.condensibles import get_condensible_constants
 
 
@@ -110,217 +103,58 @@ def _richardson_diffusivity(Ri_a, u_fric, C, z, z0, params):
     )
 
 
-@jit_compile
-def _diffuse_profile(
-    profile, p, p_int, rho, diff, dt, g, surface_exchange, surface_source
-):
-    """Implicit vertical diffusion of ``profile`` with a surface boundary term.
-
-    Assembles the tridiagonal system and solves it with the shared Thomas
-    solver. ``rho``/``diff`` have length ``num_layers - 1``.
-
-    The lowest layer carries the surface boundary condition. With
-    ``dp0 = p_int[0] - p_int[1]`` the layer-0 mass:
-
-    * ``surface_exchange`` is the implicit bulk-exchange coefficient
-      ``beta = g * rho_s * C * |v| * dt / dp0``, added to ``diag[0]``. It makes
-      an unknown-dependent flux ``rho_s C |v| (X_s - X_0)`` backward-Euler.
-    * ``surface_source`` is the explicit right-hand-side addition: ``beta * X_s``
-      for that bulk flux, or ``g * dt * F / dp0`` for a prescribed flux ``F``
-      (positive upward into the atmosphere).
-
-    Both zero reproduces the no-flux solve.
-    """
-    num_layers = profile.shape[0]
-    diag_m = np.zeros(num_layers)
-    diag_p = np.zeros(num_layers)
-    diag = np.zeros(num_layers)
-    for i in range(num_layers):
-        if i != 0:
-            diag_m[i] = (
-                g * g * rho[i - 1] * rho[i - 1] * diff[i - 1] * dt
-                / (p[i - 1] - p[i])
-                / (p_int[i] - p_int[i + 1])
-            )
-        if i != num_layers - 1:
-            diag_p[i] = (
-                g * g * rho[i] * rho[i] * diff[i] * dt
-                / (p[i] - p[i + 1])
-                / (p_int[i] - p_int[i + 1])
-            )
-        diag[i] = 1.0 + diag_m[i] + diag_p[i]
-    diag[0] = diag[0] + surface_exchange
-    rhs = profile.copy()
-    rhs[0] = rhs[0] + surface_source
-    return solve_tridiagonal(-diag_m[1:], diag, -diag_p[:-1], rhs)
-
-
 @jit_compile(parallel=True)
-def _boundary_layer_kernel(
-    air_temperature, surface_temperature, air_pressure, air_pressure_int,
-    surface_pressure, specific_humidity, surface_humidity, northward_wind,
-    eastward_wind, sensible_heat_flux, latent_heat_flux,
-    C_m_arr, cond_m_arr, cond_h_arr, z0_arr,
-    new_air_temperature, new_specific_humidity, new_northward_wind,
-    new_eastward_wind, boundary_height, geo_0_arr, response_arr,
-    params, num_cols, timestep, flux_mode, report_response,
-    tracers, new_tracers,
-):
-    Rd = params.Rd
-    Cp = params.Cp
-    g = params.g
-    fb = params.fb
-    P0 = params.P0
-    Ri_c = params.Ric
-    Lv = params.Lv
+def _frierson_diffusivity(T, q, u, v, p_int, ps, Ts, qs, C_m, z0, params):
+    """``(K, height)``: Frierson's K between the layers (m^2 s^-1) and the depth of the boundary layer (m)."""
+    Rd, Cp, g, P0, fb, Ri_c = params.Rd, params.Cp, params.g, params.P0, params.fb, params.Ric
+    n, num_cols = T.shape[0] - 1, T.shape[1]
+    K, height = np.zeros((n, num_cols)), np.empty(num_cols)
 
     for col in prange(num_cols):
-        col_T = air_temperature[:, col]
-        col_Ts = surface_temperature[col]
-        col_p = air_pressure[:, col]
-        col_p_int = air_pressure_int[:, col]
-        col_ps = surface_pressure[col]
-        col_q = specific_humidity[:, col]
-        col_qs = surface_humidity[col]
-        col_v = northward_wind[:, col]
-        col_u = eastward_wind[:, col]
-
-        col_v_int = 0.5 * (col_v[1:] + col_v[:-1])
-        col_u_int = 0.5 * (col_u[1:] + col_u[:-1])
-        col_T_int = 0.5 * (col_T[1:] + col_T[:-1])
-        col_q_int = 0.5 * (col_q[1:] + col_q[:-1])
-        col_rho = col_p_int[1:-1] / (
-            Rd * (1.0 + 0.608 * col_q_int) * col_T_int
-        )
-
-        n = col_T_int.shape[0]
-
-        pot_virt_temp = (
-            col_T_int
-            * np.power(P0 / col_p_int[1:-1], Rd / Cp)
-            * (1.0 + 0.608 * col_q_int)
-        )
+        T_int = 0.5 * (T[1:, col] + T[:-1, col])
+        q_int = 0.5 * (q[1:, col] + q[:-1, col])
+        u_int = 0.5 * (u[1:, col] + u[:-1, col])
+        v_int = 0.5 * (v[1:, col] + v[:-1, col])
+        col_p_int = p_int[1:-1, col]
+        pot_virt_temp = T_int * np.power(P0 / col_p_int, Rd / Cp) * (1.0 + 0.608 * q_int)
 
         z = np.zeros(n)
-        z[0] = (
-            Rd * (1.0 + 0.608 * col_q[0]) * col_T[0] / g
-        ) * np.log(col_ps / col_p_int[1:-1][0])
+        z[0] = (Rd * (1.0 + 0.608 * q[0, col]) * T[0, col] / g) * np.log(ps[col] / col_p_int[0])
         for i in range(1, n):
             z[i] = z[i - 1] + (
-                Rd * (1.0 + 0.608 * col_q[i]) * col_T[i] / g
-            ) * np.log(col_p_int[1:-1][i - 1] / col_p_int[1:-1][i])
+                Rd * (1.0 + 0.608 * q[i, col]) * T[i, col] / g
+            ) * np.log(col_p_int[i - 1] / col_p_int[i])
 
-        # Height of each mid level, for dry static energy s = Cp T + g z.
-        z_mid = np.zeros(n + 1)
-        z_mid[0] = (
-            Rd * (1.0 + 0.608 * col_q[0]) * col_T[0] / g
-        ) * np.log(col_ps / col_p[0])
-        for i in range(1, n + 1):
-            z_mid[i] = z_mid[i - 1] + (
-                Rd * (1.0 + 0.608 * col_q_int[i - 1]) * col_T_int[i - 1] / g
-            ) * np.log(col_p[i - 1] / col_p[i])
-        geopotential_T = g * z_mid / Cp
-
-        wind_int = np.sqrt(col_v_int * col_v_int + col_u_int * col_u_int)
-        for i in range(wind_int.shape[0]):
-            if wind_int[i] < 1.0:
-                wind_int[i] = 1.0
+        wind = np.sqrt(v_int * v_int + u_int * u_int)
+        for i in range(n):
+            if wind[i] < 1.0:
+                wind[i] = 1.0
 
         Ri_a = surface_richardson_number(
-            col_T_int[0], col_q_int[0], col_p_int[1],
-            col_Ts, col_qs, col_ps, z[0], wind_int[0],
-            Rd, Cp, g, P0,
-        )
-        C_m = C_m_arr[col]
-        z0 = z0_arr[col]
+            T_int[0], q_int[0], col_p_int[0], Ts[col], qs[col], ps[col], z[0], wind[0], Rd, Cp, g, P0)
 
         count = 0
-        Rich = np.zeros(n)
         for i in range(n):
-            Rich[i] = (
-                g * z[i] * (pot_virt_temp[i] - pot_virt_temp[0])
-                / (pot_virt_temp[0] * wind_int[i] * wind_int[i])
-            )
-            if Rich[i] > Ri_c:
+            Ri = g * z[i] * (pot_virt_temp[i] - pot_virt_temp[0]) / (pot_virt_temp[0] * wind[i] * wind[i])
+            if Ri > Ri_c:
                 count = i + 1
                 break
         h = z[count - 1]
-        boundary_height[col] = h
+        height[col] = h
 
-        u_fric = wind_int[0]
-
-        dp0 = col_p_int[0] - col_p_int[1]
-        cond_m = cond_m_arr[col]
-        cond_h = cond_h_arr[col]
-        beta_m = g * cond_m * timestep / dp0
-        beta_h = g * cond_h * timestep / dp0
-
-        if flux_mode == 1:
-            scalar_exchange = beta_h
-            source_T = beta_h * col_Ts
-            source_q = beta_h * col_qs
-        elif flux_mode == 2:
-            scalar_exchange = 0.0
-            source_T = g * timestep * sensible_heat_flux[col] / (Cp * dp0)
-            source_q = g * timestep * latent_heat_flux[col] / (Lv * dp0)
-        else:
-            scalar_exchange = 0.0
-            source_T = 0.0
-            source_q = 0.0
-
-        if flux_mode == 0:
-            wind_exchange = 0.0
-        else:
-            wind_exchange = beta_m
-
-        diff = np.zeros(n)
         for i in range(count):
             if z[i] < fb * h:
-                diff[i] = _richardson_diffusivity(
-                    Ri_a, u_fric, C_m, z[i], z0, params
-                )
+                K[i, col] = _richardson_diffusivity(Ri_a, wind[0], C_m[col], z[i], z0[col], params)
             else:
-                diff[i] = (
-                    _richardson_diffusivity(Ri_a, u_fric, C_m, fb * h, z0, params)
+                K[i, col] = (
+                    _richardson_diffusivity(Ri_a, wind[0], C_m[col], fb * h, z0[col], params)
                     * z[i] / (h * fb)
                     * np.power(1.0 - (z[i] - fb * h) / ((1.0 - fb) * h), 2)
                 )
-
-        new_air_temperature[:, col] = _diffuse_profile(
-            col_T + geopotential_T, col_p, col_p_int, col_rho, diff,
-            timestep, g, scalar_exchange, source_T,
-        ) - geopotential_T
-        new_specific_humidity[:, col] = _diffuse_profile(
-            col_q, col_p, col_p_int, col_rho, diff, timestep, g,
-            scalar_exchange, source_q,
-        )
-        for i in range(tracers.shape[0]):
-            new_tracers[i, :, col] = _diffuse_profile(
-                tracers[i, :, col], col_p, col_p_int, col_rho, diff, timestep,
-                g, 0.0, 0.0,
-            )
-        new_northward_wind[:, col] = _diffuse_profile(
-            col_v, col_p, col_p_int, col_rho, diff, timestep, g,
-            wind_exchange, 0.0,
-        )
-        new_eastward_wind[:, col] = _diffuse_profile(
-            col_u, col_p, col_p_int, col_rho, diff, timestep, g,
-            wind_exchange, 0.0,
-        )
-
-        geo_0_arr[col] = geopotential_T[0]
-
-        if report_response:
-            # gamma = (M^-1)_00 of the matrix that applied the flux: the lowest
-            # layer's response to a unit source in the lowest row.
-            gamma = _diffuse_profile(
-                np.zeros(n + 1), col_p, col_p_int, col_rho, diff,
-                timestep, g, 0.0, 1.0,
-            )[0]
-            response_arr[col] = gamma * g * timestep / dp0
+    return K, height
 
 
-_FLUX_MODES = {None: 0, 'bulk': 1, 'external': 2}
+_FLUX_MODES = (None, 'bulk', 'external')
 
 
 class SimpleBoundaryLayer(Stepper):
@@ -456,7 +290,6 @@ class SimpleBoundaryLayer(Stepper):
         self._tracers = tuple(tracer_properties)
         self.output_properties = {**type(self).output_properties, **tracer_properties}
         self._surface_fluxes = surface_fluxes
-        self._flux_mode = _FLUX_MODES[surface_fluxes]
         # A physical constant: the registry's, as SecondBEST reads it.
         self._k = get_constant("von_karman_constant", "dimensionless")
         self._fb = specific_fraction
@@ -525,152 +358,62 @@ class SimpleBoundaryLayer(Stepper):
             'heat_capacity_of_dry_air_at_constant_pressure', 'J kg^-1 K^-1'
         )
         self._g = get_constant('gravitational_acceleration', 'm s^-2')
-        # Latent heat and liquid density of the active condensible: sympl's for
-        # water, the profile's for any other (see climt._core.condensibles).
-        condensible = get_condensible_constants()
-        self._Lv = condensible.Lv
-        self._rho_l = (
-            get_constant('density_of_liquid_water', 'kg m^-3')
-            if condensible.is_water
-            else condensible.rho_l
-        )
+        # Of the active condensible: sympl's for water, the profile's for any
+        # other (see climt._core.condensibles).
+        self._Lv = get_condensible_constants().Lv
 
     def array_call(self, state, timestep):
         """Diffuse temperature, humidity, tracer and wind profiles for each column."""
         check_no_later_tracers(self)
         list_out = run_diagnostics(self._diagnostics, state)
-        num_cols = state['air_temperature'].shape[1]
+        fields = {**state, **list_out}
 
-        new_state = initialize_numpy_arrays_with_properties(
-            self.output_properties, state, self.input_properties
-        )
-        diagnostics = initialize_numpy_arrays_with_properties(
-            self.diagnostic_properties, state, self.input_properties
-        )
-        for name in self._exposed_diagnostics:
-            diagnostics[name][:] = np.asarray(list_out[name])
+        def field(name):
+            return np.asarray(fields[name], dtype=float)
 
-        c_m = np.asarray(
-            (list_out if _CM_NAME in list_out else state)[_CM_NAME],
-            dtype=np.float64,
-        ).reshape(num_cols)
-        c_h = np.asarray(
-            (list_out if _CH_NAME in list_out else state)[_CH_NAME],
-            dtype=np.float64,
-        ).reshape(num_cols)
-        z0 = np.asarray(
-            (list_out if _Z0_NAME in list_out else state)[_Z0_NAME],
-            dtype=np.float64,
-        ).reshape(num_cols)
+        # A plain float, not the unyt_quantity UnytTimeDelta.total_seconds() returns, whose
+        # seconds would not go with the solver's dimensionless diagonal.
+        dt = float(timestep.total_seconds())
+        T, q = field('air_temperature'), field('specific_humidity')
+        u, v = field('eastward_wind'), field('northward_wind')
+        p_int, ps = field('air_pressure_on_interface_levels'), field('surface_air_pressure')
+        c_m = field(_CM_NAME)
 
-        params = BoundaryLayerParams(
-            Rd=self._Rd, Cp=self._Cp, g=self._g, k=self._k,
-            P0=self._P0, Lv=self._Lv, fb=self._fb, Ric=self._Ric,
-        )
+        column = air_column(T, q, field('air_pressure'), p_int, ps, self._Rd, self._g, 0.608)
+        # The scheme: Frierson's K. The rest is every boundary layer's.
+        K, height = _frierson_diffusivity(
+            T, q, u, v, p_int, ps, field('surface_temperature'), field('surface_specific_humidity'),
+            c_m, field(_Z0_NAME),
+            BoundaryLayerParams(Rd=self._Rd, Cp=self._Cp, g=self._g, k=self._k,
+                                P0=self._P0, Lv=self._Lv, fb=self._fb, Ric=self._Ric))
 
-        # numba needs real arrays for every branch, so unused slots are zeros.
-        zeros = np.zeros(num_cols)
-        if self._flux_mode == 2:
-            sensible_flux = state['surface_upward_sensible_heat_flux']
-            latent_flux = state['surface_upward_latent_heat_flux']
-        else:
-            sensible_flux = zeros
-            latent_flux = zeros
+        # The surface exchange has the wind and density at the top of the lowest layer.
+        u_int, v_int = 0.5 * (u[1] + u[0]), 0.5 * (v[1] + v[0])
+        wind = np.maximum(np.sqrt(v_int * v_int + u_int * u_int), 1.0)
+        rho = column.rho[0]
+        mixed = mix_column(
+            T, q, u, v, [field(name) for name in self._tracers], column, Mixing(K, K, K),
+            *surface_ends(self._surface_fluxes, field, bulk_conductance(rho, field(_CH_NAME), wind), self._Lv),
+            0.0 if self._surface_fluxes is None else bulk_conductance(rho, c_m, wind),
+            self._Cp, self._g, dt)
 
-        t_int_0 = 0.5 * (state['air_temperature'][1] + state['air_temperature'][0])
-        q_int_0 = 0.5 * (state['specific_humidity'][1] + state['specific_humidity'][0])
-        u_int_0 = 0.5 * (state['eastward_wind'][1] + state['eastward_wind'][0])
-        v_int_0 = 0.5 * (state['northward_wind'][1] + state['northward_wind'][0])
-        rho_s = state['air_pressure_on_interface_levels'][1] / (
-            self._Rd * (1.0 + 0.608 * q_int_0) * t_int_0
-        )
-        wind_0 = np.maximum(
-            np.sqrt(v_int_0 * v_int_0 + u_int_0 * u_int_0), 1.0
-        )
-        cond_m = bulk_conductance(rho_s, c_m, wind_0)
-        cond_h = bulk_conductance(rho_s, c_h, wind_0)
-        geo_0 = np.zeros(num_cols)
-        response = np.zeros(num_cols)
-        tracers = np.zeros((len(self._tracers),) + state['air_temperature'].shape)
-        for i, name in enumerate(self._tracers):
-            tracers[i] = state[name]
-        new_tracers = np.zeros_like(tracers)
-
-        _boundary_layer_kernel(
-            state['air_temperature'],
-            state['surface_temperature'],
-            state['air_pressure'],
-            state['air_pressure_on_interface_levels'],
-            state['surface_air_pressure'],
-            state['specific_humidity'],
-            state['surface_specific_humidity'],
-            state['northward_wind'],
-            state['eastward_wind'],
-            sensible_flux,
-            latent_flux,
-            c_m,
-            cond_m,
-            cond_h,
-            z0,
-            new_state['air_temperature'],
-            new_state['specific_humidity'],
-            new_state['northward_wind'],
-            new_state['eastward_wind'],
-            diagnostics['boundary_layer_height'],
-            geo_0,
-            response,
-            params,
-            num_cols,
-            # A plain float, not the unyt_quantity UnytTimeDelta.total_seconds()
-            # returns: numba strips the units on the way in, but Pyodide has no
-            # numba, and the pure-Python kernel then adds seconds to the
-            # dimensionless tridiagonal diagonal in _diffuse_profile. Same
-            # coercion, same reason, as sea_ice/component.py.
-            float(timestep.total_seconds()),
-            self._flux_mode,
-            self._report_air_response,
-            tracers,
-            new_tracers,
-        )
-        for i, name in enumerate(self._tracers):
-            new_state[name][:] = new_tracers[i]
+        new_state = {
+            'air_temperature': mixed.T, 'specific_humidity': mixed.q,
+            'eastward_wind': mixed.u, 'northward_wind': mixed.v,
+            **dict(zip(self._tracers, mixed.tracers)),
+        }
+        # The new lowest winds, so the stress equals the momentum the column actually
+        # lost. The surface is at rest, hence no difference here, just the drag.
+        east_stress, north_stress = bulk_stress(wind, mixed.u[0], mixed.v[0], rho, c_m)
+        diagnostics = {
+            'surface_downward_eastward_stress': east_stress,
+            'surface_downward_northward_stress': north_stress,
+            'boundary_layer_height': height,
+            **{name: np.asarray(list_out[name]) for name in self._exposed_diagnostics},
+        }
+        if self._surface_fluxes == 'bulk':      # the fluxes of the solve
+            diagnostics['surface_upward_sensible_heat_flux'] = np.array(mixed.sensible[0])
+            diagnostics['surface_upward_latent_heat_flux'] = self._Lv * mixed.vapour[0]
         if self._report_air_response:
-            diagnostics[AIR_RESPONSE][:] = response
-            d_temperature, d_humidity = air_response_increments(
-                response, sensible_flux, latent_flux, self._Cp, self._Lv)
-            diagnostics[AIR_TEMPERATURE_RESPONSE][:] = d_temperature
-            diagnostics[AIR_HUMIDITY_RESPONSE][:] = d_humidity
-
-        if self._flux_mode == 1:
-            fluxes = bulk_fluxes(
-                wind_speed=wind_0,
-                surface_temperature=state['surface_temperature'],
-                air_temperature=new_state['air_temperature'][0] + geo_0,
-                surface_specific_humidity=state['surface_specific_humidity'],
-                air_specific_humidity=new_state['specific_humidity'][0],
-                air_density=rho_s,
-                bulk_coefficient=c_h,
-                latent_heat=self._Lv,
-                heat_capacity=self._Cp,
-                liquid_density=self._rho_l,
-            )
-            diagnostics['surface_upward_sensible_heat_flux'][:] = (
-                fluxes['sensible_heat_flux']
-            )
-            diagnostics['surface_upward_latent_heat_flux'][:] = (
-                fluxes['latent_heat_flux']
-            )
-        # Post-solve layer-0 winds, so the stress equals the momentum the
-        # column actually lost. The surface value for momentum is no-slip
-        # (X_s == 0), hence no (0 - u) difference here -- just the drag.
-        east_stress, north_stress = bulk_stress(
-            wind_0,
-            new_state['eastward_wind'][0],
-            new_state['northward_wind'][0],
-            rho_s,
-            c_m,
-        )
-        diagnostics['surface_downward_eastward_stress'][:] = east_stress
-        diagnostics['surface_downward_northward_stress'][:] = north_stress
-
+            diagnostics.update(air_response_diagnostics(air_response(column, K, dt), field, self._Cp, self._Lv))
         return diagnostics, new_state
