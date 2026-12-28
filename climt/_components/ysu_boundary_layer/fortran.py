@@ -112,9 +112,10 @@ class YSUBoundaryLayerFortran(Stepper):
     more than the lowest layer holds overshoots.
 
     **Uniform layers.** Where the potential temperature is exactly uniform, round-off decides
-    part of the first step. Under 200 W m^-2 a layer of 1000 m warms at the ground by 0.45 or by
-    1.12 K in the first 10 minutes, for a gradient of -1e-6 or +1e-6 K/m; after an hour the two agree
-    to 0.02 K there. ``YSUBoundaryLayer`` does the same, and its docstring says why.
+    part of the first step. Under 200 W m^-2 a dry layer of 1000 m, with no jump at its top, warms
+    at the ground by 0.50 or by 1.40 K in the first 10 minutes, for a gradient of -1e-6 or +1e-6 K/m;
+    after an hour the two agree to 0.03 K there. ``YSUBoundaryLayer`` does the same, and its docstring
+    says why.
 
     **Tracers.** Every tracer registered with ``sympl.register_tracer`` before
     the component is built is mixed, with the diffusivity of vapour and without

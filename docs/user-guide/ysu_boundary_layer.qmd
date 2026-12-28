@@ -212,10 +212,11 @@ and 8 km at 0.6. Whether to limit it is [an open question](https://github.com/Cl
   the lowest layer in a long step.
 - **Exactly uniform layers.** Both versions first look for the height where the air is warmer than the
   lowest layer at all. If the potential temperature is exactly uniform, as in many idealised starting states,
-  round-off decides that height, and with it how strongly the first step mixes. Under 200 W m⁻² a layer of
-  1000 m warms at the ground by anything from 0.5 to 1.1 K in the first 10 minutes. After an hour the results agree
-  to 0.02 K there, and to 0.1 K at the inversion. A gradient of −10⁻⁶ K m⁻¹ in the starting state makes the
-  first step the same on every machine.
+  round-off decides that height, and with it how strongly the first step mixes. Under 200 W m⁻² a dry layer of
+  1000 m, with no jump at its top, warms at the ground by anything from 0.5 to 1.4 K in the first 10 minutes.
+  After an hour the results agree to 0.03 K there, and to 0.17 K at the inversion. A gradient of −10⁻⁶ K m⁻¹
+  in the starting state makes the first step the same on every machine. The setup is that of
+  `test_a_uniform_layer_makes_the_first_step_arbitrary` in `tests/test_ysu_fortran.py`.
 - **Tracers** must be amounts per mass of air. They are mixed with vapour's $K$ and have no flux
   at the ground and no entrainment flux.
 
