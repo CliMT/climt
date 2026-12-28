@@ -58,7 +58,9 @@ def _component(mode):
 def test_jax_is_numpy(planet_name, mode):
     """Every output, to 1e-12 of its value. The sensible heat flux is a difference of
     neighbouring temperatures near 300 K times c_p K / dz, so its round-off does not
-    shrink with it: it gets 1e-9 W m^-2, of up to 600."""
+    shrink with it: it gets 1e-9 W m^-2, of up to 600. The momentum fluxes are differences
+    of neighbouring winds and get 1e-12 Pa, of up to 0.5: one bit in the starting winds and temperatures
+    moves them by up to 2.5e-13, and some of GitHub's machines differ by 4e-14."""
     with planet(planet_name):
         component = _component(mode)
         for state in (_stable_columns(planet_name), _columns(planet_name)):
@@ -68,7 +70,7 @@ def test_jax_is_numpy(planet_name, mode):
                 assert set(found_part) == set(expected_part)
                 for name, values in expected_part.items():
                     assert isinstance(found_part[name], jax.Array)
-                    atol = 1e-9 if name in (SENSIBLE_FLUX, SENSIBLE) else 1e-14
+                    atol = 1e-9 if name in (SENSIBLE_FLUX, SENSIBLE) else 1e-12 if "momentum_flux" in name else 1e-14
                     np.testing.assert_allclose(np.asarray(found_part[name]), values, rtol=1e-12, atol=atol, err_msg=name)
 
 
