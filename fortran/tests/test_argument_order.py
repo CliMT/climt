@@ -31,7 +31,7 @@ import pytest
 from numba import types as numba_types
 
 from climt_fortran import _numba_cffi
-from test_parity import REFERENCE, _arguments, cffi_module, reference_inputs, replay_set_up
+from test_parity import REFERENCE, _arguments, built_module, cffi_module, reference_inputs, replay_set_up
 
 _SYMBOLS = itertools.count()
 # Every recording callback ever registered with llvmlite.binding.add_symbol:
@@ -246,7 +246,7 @@ def test_argument_order(call, monkeypatch):
 def test_ysu_argument_order(monkeypatch):
     """``ysu_columns`` gets each argument of ``run_ysu`` in its place. The
     wrapper calls it from Python, so a stand-in for ``lib`` records the call."""
-    from climt_fortran import _ysu
+    _ysu = built_module("_ysu")
 
     levels, columns = 4, 2
     names = ("u v t tracers p p_int exner phi phi_int shortwave_heating longwave_heating surface_pressure "

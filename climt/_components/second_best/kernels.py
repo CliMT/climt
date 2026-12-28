@@ -1,55 +1,37 @@
 """Subsurface column step and evaporation efficiency kernels for SecondBEST."""
 
 import numpy as np
+from climt_fv import column_diffusion
 
-from ..._core.backend import jit_compile
-from ..._core.tridiagonal import solve_tridiagonal
+from ..._core.jax_support import array_namespace
 
 
-@jit_compile
 def _best_subsurface_step(T, X_w, X_i, surface_flux_bc, dt, dz,
                           kappa, cv, Tf, Lf, rho_w, flux_coefficient=0.0,
                           reference_temperature=0.0):
-    """Jitable implicit-diffusion + explicit freeze/melt subsurface step.
+    """``(T, X_w, X_i, applied)`` after ``dt``: heat diffuses implicitly, then the soil freezes or melts.
 
-    ``sparse.diags`` used the standard banded layout (sub-diagonal =
-    ``off[1:]``, super-diagonal = ``off[:-1]``), which for the constant
-    ``off = -rr`` is just ``-rr`` on both off-diagonals; the two Neumann
-    boundary rows only alter the first/last main-diagonal entries.
+    ``T``, ``X_w`` and ``X_i`` are ``(n,)`` or ``(n, ncol)`` with the surface
+    last; the others are numbers or one value per column. NumPy or JAX.
 
     The surface flux is ``surface_flux_bc - flux_coefficient * (T_top_new -
     reference_temperature)``: with a coefficient the top row is implicit in
-    the flux too. A zero coefficient is the plain flux, bit for bit.
+    the flux too. ``applied`` is this flux, downward, as the solve had it.
+    No heat crosses the bottom.
     """
-    n = T.shape[0]
-    rr = kappa * dt / (cv * dz * dz)
+    xp = array_namespace(T, X_w, X_i, surface_flux_bc, kappa, cv, flux_coefficient, reference_temperature)
+    none = xp.zeros_like(T[:1])
+    T_diff, fluxes = column_diffusion(
+        T, cv * dz + xp.zeros_like(T), kappa / dz + xp.zeros_like(T[1:]),
+        xp.concatenate([xp.zeros_like(T), none - surface_flux_bc]), dt,      # positive is upward
+        last=(flux_coefficient, reference_temperature))
 
-    lower = np.full(n - 1, -rr)
-    upper = np.full(n - 1, -rr)
-    main = np.full(n, 1.0 + 2.0 * rr)
-    # Neumann bottom (node 0) and surface (node n-1)
-    main[0] = 1.0 + rr
-    main[-1] = 1.0 + rr + flux_coefficient * dt / (cv * dz)
-
-    rhs = T.copy()
-    rhs[-1] = T[-1] + (surface_flux_bc + flux_coefficient * reference_temperature) * dt / (cv * dz)
-    T_diff = solve_tridiagonal(lower, main, upper, rhs)
-    applied = surface_flux_bc - flux_coefficient * (T_diff[-1] - reference_temperature)
-
-    # --- freeze/melt source Gamma (explicit) ---
-    Gamma = (cv / Lf) * (Tf - T_diff) / dt   # kg/m^3/s of ice
-    # limit by available water (freezing) or ice (melting)
-    max_freeze = rho_w * X_w / dt
-    max_melt = rho_w * X_i / dt
-    Gamma = np.minimum(np.maximum(Gamma, -max_melt), max_freeze)
-
-    X_i_new = X_i + Gamma * dt / rho_w
-    X_w_new = X_w - Gamma * dt / rho_w
-    # latent heat release/absorption adjusts temperature back
-    T_new = T_diff + Lf * Gamma * dt / cv
-    if applied <= 0:
-        T_new = np.minimum(T_new, Tf)
-    return T_new, np.maximum(X_w_new, 0.0), np.maximum(X_i_new, 0.0), applied
+    # Freeze or melt (kg m^-3 of ice), limited by the water or the ice there is.
+    frozen = cv / Lf * (Tf - T_diff)
+    frozen = xp.minimum(xp.maximum(frozen, -rho_w * X_i), rho_w * X_w)
+    X_i_new = xp.maximum(X_i + frozen / rho_w, 0.0)
+    X_w_new = xp.maximum(X_w - frozen / rho_w, 0.0)
+    return T_diff + Lf * frozen / cv, X_w_new, X_i_new, -fluxes[-1]
 
 
 def evaporation_efficiency(

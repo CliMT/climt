@@ -8,6 +8,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 BOOTSTRAP = REPO / "scripts" / "bootstrap_dev_env.sh"
 VERIFY = REPO / "scripts" / "verify_dev_env.py"
+CLIMT_FV = "climt-fv @ git+https://github.com/CliMT/climt-fv@v0.4.0"
 LINEPYLINE = "linepyline @ git+https://github.com/JoyMonteiro/linepyline@03bca09"
 
 
@@ -279,6 +280,7 @@ def test_bootstrap_installs_the_fortran_stub_when_the_fortran_build_fails(tmp_pa
     assert installs == [
         "STUB= run -n climt-dev python -m pip install -e " + fortran,
         "STUB=1 run -n climt-dev python -m pip install " + fortran,
+        "STUB= run -n climt-dev python -m pip install " + CLIMT_FV,
         "STUB= run -n climt-dev python -m pip install -e " + str(REPO) + "[dev]",
         "STUB= run -n climt-dev python -m pip install " + LINEPYLINE,
     ]
@@ -297,6 +299,7 @@ def test_bootstrap_installs_pinned_linepyline_after_climt_and_keeps_it_out_of_th
     result, calls, lock = _scratch_bootstrap(
         tmp_path,
         'case "$*" in *"pip freeze"*) printf "numpy==2.0.0\\n'
+        'climt-fv @ git+https://github.com/CliMT/climt-fv@aaaa\\n'
         'linepyline @ git+https://github.com/JoyMonteiro/linepyline@03bca09aaaa\\n" ;; esac\n')
     assert result.returncode == 0, result.stderr
     installs = [c for c in calls if "pip install" in c and "-r" not in c.split()]

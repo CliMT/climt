@@ -26,6 +26,9 @@ CONDA="${CONDA_EXE:-conda}"
 # out of the lock file (step 7), since this line pins it.
 LINEPYLINE_SPEC="linepyline @ git+https://github.com/JoyMonteiro/linepyline@03bca09"
 
+# climt requires climt-fv, which is on GitHub only until PyPI has it. Installed before climt.
+CLIMT_FV_SPEC="climt-fv @ git+https://github.com/CliMT/climt-fv@v0.4.0"
+
 RECREATE=0
 RELOCK=0
 DRY_RUN=0
@@ -94,6 +97,7 @@ if ! pip_in_env install -e "$CLIMT_DIR/fortran"; then
     echo "climt-fortran build failed; installing the climt-fortran stub"
     run env CLIMT_FORTRAN_STUB=1 "$CONDA" run -n "$ENV_NAME" python -m pip install "$CLIMT_DIR/fortran"
 fi
+pip_in_env install "$CLIMT_FV_SPEC"
 pip_in_env install -e "$CLIMT_DIR[dev]"
 pip_in_env install "$LINEPYLINE_SPEC"
 
@@ -122,7 +126,7 @@ fi
 # 7. Write the lock file.
 if [ "$WRITE_LOCK" -eq 1 ]; then
     if [ "$DRY_RUN" -eq 1 ]; then
-        echo "DRY-RUN: $CONDA run -n $ENV_NAME python -m pip freeze --exclude-editable | (drop gfs_dynamical_core, climt-fortran, linepyline) > $LOCK"
+        echo "DRY-RUN: $CONDA run -n $ENV_NAME python -m pip freeze --exclude-editable | (drop gfs_dynamical_core, climt-fortran, climt-fv, linepyline) > $LOCK"
     else
         # The .pth-linked dycore shows up as a regular install via its egg-info;
         # it is not on PyPI and must never be pinned. climt-fortran comes from
@@ -131,6 +135,7 @@ if [ "$WRITE_LOCK" -eq 1 ]; then
         "$CONDA" run -n "$ENV_NAME" python -m pip freeze --exclude-editable \
             | awk 'tolower($0) !~ /^gfs[-_.]dynamical[-_.]core([^a-z0-9_.-]|$)/' \
             | awk 'tolower($0) !~ /^climt[-_.]fortran([^a-z0-9_.-]|$)/' \
+            | awk 'tolower($0) !~ /^climt[-_.]fv([^a-z0-9_.-]|$)/' \
             | awk 'tolower($0) !~ /^linepyline([^a-z0-9_.-]|$)/' > "$LOCK.tmp"
         mv "$LOCK.tmp" "$LOCK"
     fi

@@ -87,8 +87,7 @@ def _fixed_shortwave(state, down, up):
 
 
 def _boundary_layer():
-    return StableBoundaryLayer(surface_fluxes="external", report_air_response=True,
-                               diffuse="temperature")
+    return StableBoundaryLayer(surface_fluxes="external", report_air_response=True)
 
 
 def _land_column(boundary_layer, soil_liquid=0.3, soil_temperature=286.0, air_temperature=284.0,
@@ -403,15 +402,15 @@ def _run_relaxed(state, boundary_layer, surface, targets, steps, order, substeps
     return np.array(history)
 
 
-def _relaxed_ice_column(air_response, steps=500, beta=None, order=DEFAULT_ORDER):
+def _relaxed_ice_column(air_response, steps=160, beta=None, order=DEFAULT_ORDER):
     """A column with stationary forcing, run to its fixed point.
 
     Thin sea ice (5 cm, fixed thickness), fixed shortwave and longwave fluxes at the surface, and
     the air relaxed to a fixed temperature, humidity and wind with a 3 h time scale before each
     boundary-layer call (a stand-in for the radiation and the large-scale flow, which have no
-    slow mode here). The column's slowest mode decays by a factor of about 0.983 per 30 min step
-    (an e-folding of 30 h); after 500 steps the distance left to the fixed point is about 2e-5 K
-    and 2e-4 W m^-2. ``air_response=False`` makes the surface ignore R and the two increments:
+    slow mode here). The column's slowest mode decays by a factor of about 0.91 per 30 min step
+    (an e-folding of 5 h); after 160 steps the distance left to the fixed point is about 2e-6 K.
+    Many more steps reach it to the last bit, and then there is no decay left to measure. ``air_response=False`` makes the surface ignore R and the two increments:
     the air held fixed. ``beta`` is a fixed ``surface_evaporation_efficiency`` in the state, with
     ``CoupledSurface(surface_humidity="evaporation_efficiency")``. ``order`` is one of
     ``ORDERS``, the relaxation playing the "heating". Returns the skin temperature (K) and the

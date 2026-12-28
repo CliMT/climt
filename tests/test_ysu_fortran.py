@@ -6,6 +6,7 @@ component, its budgets, and what it refuses.
 import gc
 from datetime import datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -133,12 +134,12 @@ def _assert_steps(new, state, tendencies):
 @pytest.mark.parametrize("case", CASES)
 def test_june_fixtures_through_the_component(case, monkeypatch):
     # The June heights go with a scale height of 8 km, not with the columns' own
-    # temperature, so they cannot come out of a state: they replace layer_heights.
+    # temperature, so they cannot come out of a state: they replace air_column.
     # test_heights_are_hypsometric covers what that leaves out.
     component, state = _june_component_and_state(case)
     g = _constants()[0]
-    monkeypatch.setattr(ysu_module, "layer_heights",
-                        lambda *args: (_given(case, "phil") / g, _given(case, "phii") / g))
+    monkeypatch.setattr(ysu_module, "air_column", lambda *args: SimpleNamespace(
+        z=_given(case, "phil") / g, z_interface=_given(case, "phii") / g))
     diagnostics, new = component(state, STEP)
     _assert_steps(new, state, [_expected(case, name) for name in ("ten_t", "ten_u", "ten_v")]
                   + list(_expected(case, "ten_q")))
@@ -534,7 +535,6 @@ def test_tracers_do_not_change_the_other_outputs():
 # ----------------------- in a larger model, where one can replace the other
 
 def _port(**keywords):
-    pytest.importorskip("climt_fv.diffusion")
     return climt.YSUBoundaryLayer(**keywords)
 
 

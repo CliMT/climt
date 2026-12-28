@@ -12,7 +12,6 @@ DT = timedelta(minutes=20)
 
 
 def ysu_boundary_layer(**keywords):
-    pytest.importorskip("climt_fv.diffusion")
     return climt.YSUBoundaryLayer(**keywords)
 
 

@@ -684,13 +684,6 @@ def test_jax_gcm_day_writes_a_finite_store(planet, tmp_path):
 YSU_CHOICES = ("ysu-local", "ysu", "ysu-cloudy")
 
 
-def _needs_climt_fv():
-    pytest.importorskip("climt_fv")
-    climt_fv = sys.modules["climt_fv"]
-    if not hasattr(climt_fv, "column_diffusion"):
-        pytest.skip("climt-fv is older than column_diffusion")
-
-
 def _bare(component):
     for name in ("component", "_component", "_implicit"):
         inner = getattr(component, name, None)
@@ -701,7 +694,6 @@ def _bare(component):
 
 @pytest.mark.parametrize("choice", YSU_CHOICES)
 def test_boundary_layer_choice_changes_only_the_boundary_layer(choice):
-    _needs_climt_fv()
     from climt import YSUBoundaryLayer
     from examples.aquaplanet.planets import activate, make_physics
 
@@ -773,8 +765,6 @@ def test_column_day_with_each_boundary_layer(choice, tmp_path):
     from climt.io import open_run
     from examples.aquaplanet.run import GLOBAL_MEANS, main
 
-    if choice != "louis":
-        _needs_climt_fv()
     path = Path(main(["--planet", "trappist1e", "--mode", "column", "--days", "1", "--dt", "15",
                       "--boundary-layer", choice, "--out", str(tmp_path)]))
     assert path.name == ("trappist1e_column" if choice == "louis" else f"trappist1e_column_{choice}")
@@ -804,7 +794,6 @@ def test_cloudy_boundary_layer_reads_the_present_cloud_and_heating(mode, monkeyp
     # rates are diagnostics that must pass through the state to the boundary layer. In the column they are
     # this step's; GFS calls every component on the state of the start of the step,
     # which holds those of the step before.
-    _needs_climt_fv()
     from examples.aquaplanet.planets import activate, make_physics, make_state, make_surface
     from examples.aquaplanet.run import make_column_stepper
 
@@ -868,7 +857,6 @@ def test_maps_are_written_on_request(tmp_path):
 
 def test_ysu_maps_hold_the_mean_and_the_largest_depth(tmp_path):
     # The mean over ten days hides a layer that is deep for an hour.
-    _needs_climt_fv()
     from climt.io import open_run
     from examples.aquaplanet.run import MAPS, MAXIMA, main
 

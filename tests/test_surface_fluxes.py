@@ -354,9 +354,8 @@ def test_series_resistance(beta):
                                rtol=1e-12)
 
 
-@pytest.mark.parametrize("diffuse", ["temperature", "dry_static_energy"])
 @pytest.mark.parametrize("beta", [1.0, 0.4])
-def test_series_resistance_composes_with_the_boundary_layer(beta, diffuse):
+def test_series_resistance_composes_with_the_boundary_layer(beta):
     """The surface's fluxes with R, given to the boundary layer, are the implicit solution.
 
     Run a ``StableBoundaryLayer(surface_fluxes="external", report_air_response=True)`` once with
@@ -373,8 +372,7 @@ def test_series_resistance_composes_with_the_boundary_layer(beta, diffuse):
     from climt import StableBoundaryLayer
     from climt._core.surface_fluxes import air_response_increments
     sympl.set_backend(DataArrayBackend())
-    layer = StableBoundaryLayer(surface_fluxes="external", report_air_response=True,
-                                diffuse=diffuse)
+    layer = StableBoundaryLayer(surface_fluxes="external", report_air_response=True)
     state = get_default_state([layer], grid_state=get_grid(nx=1, ny=1, nz=20))
     state["air_temperature"].values[...] = 285.0
     state["specific_humidity"].values[...] = 4e-3

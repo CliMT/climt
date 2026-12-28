@@ -30,8 +30,9 @@ $$
 Ri(z) = \frac{g\,z\,[\theta_v(z) - \theta_v(z_a)]/\theta_v(z_a)}{|\mathbf{v}(z)|^2},
 $$
 
-where $z$ is the geometric height above the surface (from the hypsometric
-relation) and $z_a$ the lowest level. The boundary-layer top $h$ is the lowest
+where $z$ is the height above the surface, from the hypsometric relation between
+the layers (`climt_fv.air_column`, as in every boundary layer of climt),
+$\theta_v = \theta\,[1 + (R_v/R_d - 1)\,q]$ with the active condensible's $R_v$, and $z_a$ the lowest level. The boundary-layer top $h$ is the lowest
 height at which $Ri$ exceeds the critical value $Ri_c$.
 
 ### Eddy diffusivity
@@ -188,12 +189,10 @@ $g z_0/c_p$ in SH above is the lowest level's height, written as a temperature.
 Diffusing $s$ drives a well-mixed layer toward uniform $s$, which is the dry
 adiabat: $\mathrm{d}T/\mathrm{d}z = -g/c_p$.
 
-`diffuse='temperature'` diffuses $T$ itself, which is what the scheme did before
-2026-09. It pulls a mixed layer toward *uniform temperature*, which is stable, so
-a column with this scheme and a convective adjustment ends up with a stable layer
-near the ground that the two keep fighting over. In a moist column that layer is
-enough to keep a convection scheme's cloud-base closure negative, so the scheme
-barely fires. The option is there to reproduce old results.
+Diffusing $T$ itself, as the scheme did before 2026-09, would pull a mixed layer
+toward *uniform temperature*, which is stable. A convective adjustment would then
+keep fighting it, and in a moist column the stable layer near the ground keeps a
+convection scheme from firing.
 
 Holding $z$ fixed over the step means $\sum_k g z_k\,\Delta p_k$ does not
 change, so conserving $\sum_k s_k\,\Delta p_k$ conserves column enthalpy
@@ -201,10 +200,8 @@ exactly, as before.
 
 ### Implicit diffusion and conservation
 
-The four profiles are advanced with a backward-Euler implicit diffusion, solved
-as a tridiagonal system with the shared
-[`solve_tridiagonal`](https://en.wikipedia.org/wiki/Tridiagonal_matrix_algorithm)
-Thomas solver. The interior discretisation is flux-form, so interior exchanges
+The four profiles are advanced with a backward-Euler implicit diffusion,
+climt-fv's `mix_column`. The interior discretisation is flux-form, so interior exchanges
 telescope exactly and the only change to a column integral is what crosses the
 surface:
 
@@ -218,6 +215,9 @@ With `surface_fluxes=None` the right-hand side is zero and the scheme
 **conserves the interface-pressure-weighted column integral** of every diffused
 field. In the other two modes it closes the budget against the surface flux to
 round-off.
+
+The wind loses kinetic energy to the mixing and to the drag. By default that
+energy is lost to the column. `friction_heating=True` gives it to the air as heat.
 
 ## Inputs, outputs and diagnostics
 
@@ -235,10 +235,10 @@ round-off.
 |-----------|---------|---------|
 | `surface_fluxes` | `'bulk'` | `'bulk'`, `'external'` or `None` — see [Surface fluxes](#surface-fluxes) |
 | `report_air_response` | `False` | `True` (needs `surface_fluxes='external'`) also reports `air_response_resistance_to_surface_flux`, $R$; see [Implicit surface-atmosphere coupling](surface_coupling.qmd) |
+| `friction_heating` | `False` | `True` warms the air by the kinetic energy that the mixing and the drag take from the wind, so that the column's energy changes by the surface's fluxes alone |
 | `specific_fraction` | `0.1` | surface-layer fraction $f_b$ of the boundary-layer depth |
 | `reference_pressure` | `100000` Pa | reference pressure $P_0$ for potential temperature |
 | `critical_richardson_number` | `1` | critical Richardson number $Ri_c$ |
-| `diffuse` | `'dry_static_energy'` | the heat variable diffused: `'dry_static_energy'` or `'temperature'` — see [What is diffused](#what-is-diffused) |
 | `diagnostics` | `None` | list of `DiagnosticComponent` instances; `None` defaults to `[FriersonDrag(critical_richardson_number=...)]` |
 
 The roughness length $z_0$ is no longer a constructor keyword: it is read from

@@ -70,14 +70,19 @@ def reference_outputs(call):
     return _arguments(call + "/out/")
 
 
-def cffi_module(call):
-    """Import the module behind ``call``; skip (or fail, if required) unless its _cffi module is built."""
-    name = "climt_fortran." + MODULES[call]
+def built_module(name):
+    """Import ``climt_fortran.<name>``; skip (or fail, if required) unless its _cffi module is built."""
+    name = "climt_fortran." + name
     if importlib.util.find_spec(name + "_cffi") is None:
         if REQUIRED:
             pytest.fail(name + "_cffi does not exist")
         pytest.skip(name + "_cffi is not built")
     return importlib.import_module(name)
+
+
+def cffi_module(call):
+    """The module behind ``call``, as :func:`built_module` gives it."""
+    return built_module(MODULES[call])
 
 
 # The build that recorded the reference ignored init_emanuel_convection's

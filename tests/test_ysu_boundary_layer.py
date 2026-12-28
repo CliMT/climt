@@ -4,8 +4,6 @@ columns where it must be ``StableBoundaryLayer``.
 ``tests/test_ysu_closure.py`` tests the closure by itself, and
 ``tests/test_ysu_climt_fv_budget.py`` hands the fluxes to climt-fv's dycore.
 """
-import subprocess
-import sys
 import types
 from concurrent.futures import ProcessPoolExecutor
 from datetime import datetime, timedelta
@@ -17,7 +15,6 @@ from sympl import AdamsBashforth, TendencyComponent, get_constant, register_trac
 import climt
 from climt._components.ysu_boundary_layer import closure as closure_module
 from climt._components.ysu_boundary_layer import component as component_module
-from climt._components.ysu_boundary_layer import mixing
 from climt._components.ysu_boundary_layer.interface import (
     EASTWARD_FLUX,
     NORTHWARD_FLUX,
@@ -25,8 +22,6 @@ from climt._components.ysu_boundary_layer.interface import (
     VAPOUR_FLUX,
 )
 from tests.jax_cases import PLANETS, planet, planet_column
-
-pytest.importorskip("climt_fv.diffusion")
 
 SENSIBLE = "surface_upward_sensible_heat_flux"
 LATENT = "surface_upward_latent_heat_flux"
@@ -175,25 +170,21 @@ def test_without_friction_heat_the_loss_is_the_friction_work():
 
 
 def _friction_heat(state, diagnostics, new):
-    """W m^-2 of the two winds, ``(nlev, ncol)``, by the function of the component."""
-    return sum(mixing._friction_heat(state[name], new[name], -diagnostics[flux], np)
-               for name, flux in (("eastward_wind", EASTWARD_FLUX), ("northward_wind", NORTHWARD_FLUX)))
+    """W m^-2 of the two winds, ``(nlev, ncol)``: each interface's flux of momentum times the step across it of the
+    mean of the old and new wind, half to either side. The ground is at rest and its part is the lowest layer's."""
+    heat = 0.0
+    for name, flux in (("eastward_wind", EASTWARD_FLUX), ("northward_wind", NORTHWARD_FLUX)):
+        mean = 0.5 * (state[name] + new[name])
+        work = diagnostics[flux][:-1] * np.diff(mean, axis=0, prepend=0.0)
+        heat = heat + np.concatenate([work[:1], 0.5 * work[1:]])
+        heat[:-1] += 0.5 * work[1:]
+    return heat
 
 
-def test_friction_heat_is_where_the_kinetic_energy_is_lost():
-    # Two layers that exchange momentum share the heat of it; the drag's goes to the lowest.
+def test_friction_heat_is_the_kinetic_energy_lost():
     state = _columns(wind=10.0)
     diagnostics, new = climt.YSUBoundaryLayer().array_call(state, STEP)
     heat = _friction_heat(state, diagnostics, new)
-    expected = np.zeros_like(heat)
-    for name, flux_name in (("eastward_wind", EASTWARD_FLUX), ("northward_wind", NORTHWARD_FLUX)):
-        mean, down = 0.5 * (state[name] + new[name]), diagnostics[flux_name]
-        expected[0] += down[0] * mean[0]
-        for i in range(len(mean) - 1):
-            work = down[i + 1] * (mean[i + 1] - mean[i])
-            expected[i] += 0.5 * work
-            expected[i + 1] += 0.5 * work
-    np.testing.assert_allclose(heat, expected, rtol=0, atol=1e-13 * np.abs(expected).max())
     np.testing.assert_allclose(heat.sum(axis=0), -_kinetic_gain(state, new) / 900.0, rtol=1e-10)
     assert np.all(heat.sum(axis=0) > 0.1)
 
@@ -621,18 +612,6 @@ def test_same_state_and_diagnostics_as_the_fortran_component():
 def test_bad_keywords_are_refused(keywords, error, message):
     with pytest.raises(error, match=message):
         climt.YSUBoundaryLayer(**keywords)
-
-
-@pytest.mark.parametrize("installed", (None, types.ModuleType("climt_fv")), ids=("missing", "too old"))
-def test_missing_climt_fv_gives_the_install_command(monkeypatch, installed):
-    monkeypatch.setitem(sys.modules, "climt_fv", installed)
-    with pytest.raises(ImportError, match=r"0\.3\.0.*git\+https://github.com/CliMT/climt-fv"):
-        climt.YSUBoundaryLayer()
-
-
-def test_import_climt_does_not_import_climt_fv():
-    code = "import sys, climt; assert 'climt_fv' not in sys.modules and 'jax' not in sys.modules"
-    subprocess.run([sys.executable, "-c", code], check=True)
 
 
 # -------------------------------------------------------------- night side

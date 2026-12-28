@@ -28,6 +28,8 @@ dependencies = [
     "sympl>=0.5.2",
     "importlib_resources",
     'climt-fortran>=2,<3; sys_platform != "emscripten"',
+    # The numerics of the components. Pure Python: it runs under Pyodide too.
+    "climt-fv>=0.4,<1",
 ]
 
 [project.optional-dependencies]

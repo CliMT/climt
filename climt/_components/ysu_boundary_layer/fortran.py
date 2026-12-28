@@ -1,5 +1,6 @@
 """``YSUBoundaryLayerFortran``: the YSU scheme of ccpp-physics as a component."""
 import numpy as np
+from climt_fv import air_column
 from sympl import Stepper, initialize_numpy_arrays_with_properties
 
 from ..._core.atmospheric_properties import get_active_condensible
@@ -7,7 +8,7 @@ from ..._core.diagnostic_lists import run_diagnostics
 from ..._core.fortran import load_extension, unavailable_error
 from ..._core.jax_support import is_jax_array
 from ..._core.tracers import check_no_later_tracers, registered_tracer_properties
-from ..stable_boundary_layer.diffusivity import bulk_richardson_number, layer_heights
+from ..stable_boundary_layer.diffusivity import bulk_richardson_number
 from .interface import (
     DRAG_HEAT,
     DRAG_MOMENTUM,
@@ -216,7 +217,8 @@ class YSUBoundaryLayerFortran(Stepper):
         Rd, Cp, g, eps_v = constants.Rd, constants.Cp, constants.g, constants.eps_v
         dt = float(timestep.total_seconds())
 
-        z, z_int = layer_heights(T, q, p, p_int, ps, Rd, g, eps_v, np)
+        column = air_column(T, q, p, p_int, ps, Rd, g, eps_v)
+        z, z_int = column.z, column.z_interface
         _, wind, richardson = bulk_richardson_number(
             T[0], q[0], u[0], v[0], p[0], ps, field('surface_temperature'),
             field('surface_specific_humidity'), Rd, Cp, g, eps_v,

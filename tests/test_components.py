@@ -807,7 +807,6 @@ class TestSimpleBoundaryLayer(ComponentBaseColumn, ComponentBase3D):
 
 class TestYSUBoundaryLayer(ComponentBaseColumn, ComponentBase3D):
     def get_component_instance(self):
-        pytest.importorskip("climt_fv.diffusion")
         return climt.YSUBoundaryLayer()
 
 

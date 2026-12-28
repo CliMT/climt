@@ -18,7 +18,7 @@ from sympl import get_constant
 from . import raindrops
 from .atmospheric_properties import reference_air
 from .condensibles import _lv, get_condensible_params
-from .jax_support import is_jax_array, require_x64
+from .jax_support import array_namespace
 from .saturation import SaturationParams, _rk_es_and_dlnes_dT_np, saturation_params
 
 # Newton steps to saturation. They reach round-off for air up to three times saturated, or
@@ -76,15 +76,6 @@ def condensation_constants() -> CondensationConstants:
         t_ref=curve.sat_T_ref, saturation=curve)
 
 
-def _namespace(*arrays):
-    """``jax.numpy`` if any of ``arrays`` is a JAX array, else NumPy."""
-    if not any(map(is_jax_array, arrays)):
-        return np
-    require_x64(*arrays)
-    import jax.numpy as jnp
-    return jnp
-
-
 def _saturation_pressure(T, constants, xp):
     """Pa, on climt's one Rankine-Kirchhoff curve."""
     curve = constants.saturation
@@ -114,7 +105,7 @@ def condensing_mass(mass, vapour, cloud, rain, T, p, depth, fixed_pressure, cons
     temperature after a given amount is explicit, and only the amount is sought.
     """
     c = constants
-    xp = _namespace(mass, vapour, cloud, rain, T, p, depth, *c[:-1], *c.saturation)
+    xp = array_namespace(mass, vapour, cloud, rain, T, p, depth, *c[:-1], *c.saturation)
     liquid = cloud + rain
     dry = mass - vapour - liquid
     latent = c.latent_heat - (c.cp_vap - c.cp_cond) * c.t_ref          # continued to 0 K
@@ -248,8 +239,8 @@ def rain_rates(vapour, cloud, rain, T, p, density, constants, rain_constants):
         time step must see that no more water goes than there is.
     """
     c, (drops, fit, params) = constants, rain_constants
-    xp = _namespace(vapour, cloud, rain, T, p, density, *c[:-1], *c.saturation, *drops, *fit.fall_speed,
-                    *fit.evaporation, *fit.swept, params.merging, params.threshold)
+    xp = array_namespace(vapour, cloud, rain, T, p, density, *c[:-1], *c.saturation, *drops, *fit.fall_speed,
+                         *fit.evaporation, *fit.swept, params.merging, params.threshold)
     there = xp.maximum(cloud, 0.)
     turned = (params.merging * xp.maximum(there - params.threshold * density, 0.)
               + _power(rain, density, fit.swept, xp) * there)

@@ -197,7 +197,6 @@ def test_resume_mid_month_equals_uninterrupted(tmp_path, backend):
 @pytest.mark.parametrize("backend", BACKENDS)
 def test_resume_with_the_ysu_boundary_layer(tmp_path, backend):
     """Two days in one go equal a day, a checkpoint, a new model and the second day."""
-    pytest.importorskip("climt_fv.diffusion")
 
     def run(root, end, resume=None):
         model = cheap_column(backend, climt.YSUBoundaryLayer)

@@ -21,7 +21,7 @@ radiation (Adams-Bashforth), boundary layer, dry convective adjustment, surface.
                 in the formula and in the heights they use, so the difference to the other modes
                 is a change of the whole flux path, not of the coupling alone.
 
-All use ``FriersonDrag`` for the drag coefficient and ``--diffuse dry_static_energy`` by default.
+All use ``FriersonDrag`` for the drag coefficient.
 Run (``climt-dev`` has the SOCRATES extension):
 
     for m in surface_R surface_R0 air_bulk; do
@@ -103,7 +103,7 @@ SENSIBLE = "surface_upward_sensible_heat_flux"
 RECORDED = ("surface_temperature", SENSIBLE, "toa_net_flux")
 
 
-def build(mode, diffuse="dry_static_energy"):
+def build(mode):
     climt.load_atmospheric_properties("trappist1e")
     mean_flux = 0.5 * STELLAR_CONSTANT                  # dayside mean
     set_constant("stellar_irradiance", mean_flux / np.cos(ZENITH), "W m^-2")
@@ -114,12 +114,12 @@ def build(mode, diffuse="dry_static_energy"):
     dry_convection = DryConvectiveAdjustment()
     drag = [SoilProperties(), FriersonDrag(), BareSoilAlbedo()]
     if mode == "air_bulk":
-        boundary_layer = SimpleBoundaryLayer(surface_fluxes="bulk", diffuse=diffuse)
+        boundary_layer = SimpleBoundaryLayer(surface_fluxes="bulk")
         soil = SecondBEST(implicit_surface_flux=False, diagnostics=drag)
         fluxes = "model"
     else:
         with_response = mode == "surface_R"
-        boundary_layer = SimpleBoundaryLayer(surface_fluxes="external", diffuse=diffuse,
+        boundary_layer = SimpleBoundaryLayer(surface_fluxes="external",
                                              report_air_response=with_response)
         soil = SecondBEST(implicit_surface_flux=True, air_response=with_response,
                           diagnostics=drag)
@@ -182,8 +182,8 @@ def _record(state, name, applied):
     return float(np.ravel(state[name].values)[0])
 
 
-def run(mode, days, wind, out, diffuse):
-    state, components = build(mode, diffuse)
+def run(mode, days, wind, out):
+    state, components = build(mode)
     state["eastward_wind"].values[...] = wind
     state.update(components["surface"].prime(state, recompute=True))
     per_day = int(timedelta(days=1) / TIMESTEP)
@@ -201,19 +201,15 @@ def run(mode, days, wind, out, diffuse):
                 mode, day + 1, daily[RECORDED[0]][-1], daily[RECORDED[1]][-1],
                 daily[RECORDED[2]][-1]), flush=True)
     os.makedirs(out, exist_ok=True)
-    np.savez(os.path.join(out, "implicit_coupling_trappist_{}.npz".format(_tag(mode, diffuse))),
+    np.savez(os.path.join(out, "implicit_coupling_trappist_{}.npz".format(mode)),
              **{name: np.array(v) for name, v in daily.items()})
 
 
-def _tag(mode, diffuse):
-    return mode if diffuse == "dry_static_energy" else "{}_{}".format(mode, diffuse)
-
-
-def compare(out, diffuse, last=50):
+def compare(out, last=50):
     import matplotlib.pyplot as plt
 
     data = {mode: np.load(os.path.join(
-        out, "implicit_coupling_trappist_{}.npz".format(_tag(mode, diffuse))))
+        out, "implicit_coupling_trappist_{}.npz".format(mode)))
             for mode in MODES}
     means = {mode: {name: float(np.mean(d[name][-last:])) for name in RECORDED}
              for mode, d in data.items()}
@@ -307,8 +303,6 @@ if __name__ == "__main__":
     parser.add_argument("--days", type=int, default=200)
     parser.add_argument("--wind", type=float, default=5.0)
     parser.add_argument("--out", default="debug_data")
-    parser.add_argument("--diffuse", choices=("dry_static_energy", "temperature"),
-                        default="dry_static_energy", help="the boundary layer's diffused variable")
     parser.add_argument("--compare", action="store_true")
     parser.add_argument("--thin-skin", action="store_true")
     parser.add_argument("--call-order", action="store_true")
@@ -318,6 +312,6 @@ if __name__ == "__main__":
     elif args.call_order:
         call_order()
     elif args.compare:
-        compare(args.out, args.diffuse)
+        compare(args.out)
     else:
-        run(args.mode, args.days, args.wind, args.out, args.diffuse)
+        run(args.mode, args.days, args.wind, args.out)

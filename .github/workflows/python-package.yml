@@ -7,12 +7,14 @@ on:
     push:
         branches: [master, without-dycore]
     pull_request:
-        branches: [master, develop]
+        branches: [master, develop, post-v1]
 
 jobs:
     build:
         runs-on: ${{ matrix.os }}
         strategy:
+            # one failing build must not hide what the others find
+            fail-fast: false
             matrix:
                 os: [ubuntu-latest, macos-latest]
                 python-version: ["3.11", "3.12"]

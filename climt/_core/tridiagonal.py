@@ -1,11 +1,11 @@
 # -*- coding: utf-8 -*-
 """Canonical dense tridiagonal solver for climt.
 
-This is THE dense tridiagonal solver for the library. Diffusion-type
-components (boundary layer, snow/ice/soil columns, subsurface transport)
-should call ``solve_tridiagonal`` rather than hand-rolling a Thomas sweep or
-pulling in ``scipy.sparse``/``spsolve`` (which cannot be numba-jitted or, in
-future, JAX-traced).
+For the interpolation, the ridging of sea ice and ``SimplePhysics``. A
+component that diffuses calls climt-fv (``mix_column``, ``column_diffusion``)
+instead: see "One implementation per formula" in AGENTS.md. Do not hand-roll a
+Thomas sweep or pull in ``scipy.sparse``/``spsolve``, which cannot be
+numba-jitted or JAX-traced.
 
 Tridiagonal families in climt, for reference:
   * dense, non-cyclic  -> ``solve_tridiagonal`` (this module) -- default.
@@ -15,11 +15,6 @@ Tridiagonal families in climt, for reference:
   * cyclic/periodic    -> ``data_ocean._sst_interpolation`` (12x12
     ``np.linalg.solve``, cold path); needs a Sherman-Morrison variant if it
     ever moves onto a jit path.
-
-JAX note: the forward/backward sweeps are loop-carried. A JAX backend would
-express them via ``jax.lax.scan`` behind the ``jit_compile(backend=...)``
-hook in ``backend.py``. Both functions here are pure (they allocate and
-return; inputs are never mutated), which keeps that swap mechanical.
 """
 import numpy as np
 

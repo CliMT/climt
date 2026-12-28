@@ -181,8 +181,8 @@ lowest-level `air_pressure`.
 
 Subsurface temperature `soil_temperature`, liquid water content
 `soil_liquid_water_content`, and ice content `soil_ice_content` are stepped in
-`climt._components.second_best.kernels._best_subsurface_step`: implicit
-tridiagonal heat diffusion (with optional implicit top-node coupling to the
+`climt._components.second_best.kernels._best_subsurface_step`, all land columns at
+once: implicit heat diffusion by `climt_fv.column_diffusion` (with optional implicit top-node coupling to the
 linearised turbulent heat fluxes when `implicit_surface_flux=True`, reporting
 the applied fluxes back so atmosphere and soil agree) followed by explicit
 Euler freeze/melt. The bottom boundary is Neumann.

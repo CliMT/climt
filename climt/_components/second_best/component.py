@@ -306,7 +306,7 @@ class SecondBEST(Stepper):
             d_latent = np.zeros_like(lhf)
             d_total = np.zeros_like(shf)
 
-        # 5. Net surface flux and per-column subsurface solve.
+        # 5. Net surface flux and the step of the soil.
         net = (
             np.asarray(state["downwelling_shortwave_flux_in_air"], dtype=np.float64)[land_mask, 0]
             + np.asarray(state["downwelling_longwave_flux_in_air"], dtype=np.float64)[land_mask, 0]
@@ -316,23 +316,13 @@ class SecondBEST(Stepper):
             - lhf
         )
         z = np.asarray(state["height_on_soil_interface_levels"], dtype=np.float64)[:, land_mask]
-        land_idx = np.flatnonzero(land_mask)
-        dz = np.abs(z[1] - z[0]) if z.shape[0] > 1 else np.full(land_idx.shape, 0.5)
-        applied = np.empty_like(net)
-        for k, col in enumerate(land_idx):
-            T_new, X_w_new, X_i_new, app = _best_subsurface_step(
-                np.array(soil_T[:, k], dtype=np.float64),
-                np.array(soil_Xw[:, k], dtype=np.float64),
-                np.array(soil_Xi[:, k], dtype=np.float64),
-                float(net[k]), dt, float(dz[k]),
-                float(kappa[k]), float(cv[k]), Tf, Lf, rho_w,
-                float(d_total[k]), float(T_surf[k]),
-            )
-            outputs["soil_temperature"][:, col] = T_new
-            outputs["soil_liquid_water_content"][:, col] = X_w_new
-            outputs["soil_ice_content"][:, col] = X_i_new
-            outputs["surface_temperature"][col] = T_new[-1]
-            applied[k] = app
+        dz = np.abs(z[1] - z[0]) if z.shape[0] > 1 else 0.5
+        soil_T, soil_Xw, soil_Xi, applied = _best_subsurface_step(
+            soil_T, soil_Xw, soil_Xi, net, dt, dz, kappa, cv, Tf, Lf, rho_w, d_total, T_surf)
+        outputs["soil_temperature"][:, land_mask] = soil_T
+        outputs["soil_liquid_water_content"][:, land_mask] = soil_Xw
+        outputs["soil_ice_content"][:, land_mask] = soil_Xi
+        outputs["surface_temperature"][land_mask] = soil_T[-1]
 
         # 6. Implicit flux correction matching the flux the subsurface applied.
         if self._implicit:

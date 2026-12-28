@@ -11,8 +11,6 @@ import pytest
 import sympl
 from sympl import get_constant
 
-pytest.importorskip("climt_fv.diffusion")
-
 import climt  # noqa: E402
 import tests.test_implicit_coupling_column as column_module  # noqa: E402
 from climt._components.ysu_boundary_layer import component as component_module  # noqa: E402

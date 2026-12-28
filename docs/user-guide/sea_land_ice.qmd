@@ -6,7 +6,7 @@ title: "Sea ice and land ice"
 
 `climt` models the thermodynamics of snow and ice with two
 [`Stepper`](component_types.qmd) components that share a single implicit
-heat-diffusion solver:
+step of heat conduction:
 
 - **`SeaIce`** — a 1-D thermodynamic sea-ice model, owning columns with
   `area_type == "sea_ice"`. Its base exchanges heat with the ocean.
@@ -14,8 +14,8 @@ heat-diffusion solver:
   columns (snow-on-land and glaciers/ice sheets). Its base is tied to the soil.
 
 Both are mechanical re-expressions of the older monolithic **`IceSheet`**
-component, refactored onto the shared column solver in
-[`climt._core.snow_ice_column`](#the-shared-column-solver) with several physics
+component, on the shared step in
+[`climt._core.ice_column`](#the-shared-step) with several physics
 defects fixed. `IceSheet` still exists as a **deprecated dispatching shim**
 (see [below](#the-icesheet-deprecation-shim)) so existing scripts keep working.
 
@@ -34,9 +34,10 @@ basal energy imbalance into melt or growth.
 ### The conducting column
 
 A column of total height $H$ (ice thickness + snow thickness) is divided into
-`num_layers` nodes. Node 0 is the **bottom** (the ice base / soil interface) and
+`n` nodes. Node 0 is the **bottom** (the ice base / soil interface) and
 node $n-1$ is the **top** (the atmosphere-facing surface) — this index
-convention is shared with the solver. The layer spacing is $\Delta z = H/n$.
+convention is shared with the solver. The $n$ nodes bound $n-1$ layers, so the layer
+spacing is $\Delta z = H/(n-1)$.
 
 Each layer between nodes is assigned material properties depending on whether it
 is snow or ice. The snow fraction of the column determines the `snow_level`
@@ -63,16 +64,28 @@ $$
 \rho c \, \frac{\partial T}{\partial t} = \frac{\partial}{\partial z}\left( \kappa \, \frac{\partial T}{\partial z} ight),
 $$
 
-discretised implicitly (Crank–Nicolson-style) and solved with the shared column
-solver. The implicit scheme is unconditionally stable, so the model timestep is
-not restricted by the thin, highly conductive layers near the surface.
+in finite volumes. Every node is the centre of a volume that reaches halfway to its
+neighbours, and the first and the last node have half of one. The step is implicit
+(backward Euler, climt-fv's `column_diffusion`), so thin layers do not restrict the
+timestep. In a step that does not change the thickness, the heat of the column changes by
+exactly what crosses its two ends.
+
+::: {.callout-warning}
+## Melting and growing ice do not conserve heat exactly
+
+When the thickness changes, the levels are stretched over the new depth with their
+temperatures, and a layer is all snow or all ice. Over a day of melting under 300 W m⁻², with
+the base at 255 K, 3 m of bare ice make about 16 W m⁻² of heat from nothing. 1 m of ice under
+0.3 m of snow lose 135 W m⁻² with 10 levels and 3 W m⁻² with 40, because a layer turns from
+snow into ice. `tests/test_ice_component_budgets.py` holds these sizes.
+:::
 
 ### Boundary conditions
 
 The **top** boundary switches between two conditions depending on whether the
 surface is melting:
 
-- If the surface node is below freezing, the top receives a **flux** boundary —
+- If the surface stays below freezing, the top receives a **flux** boundary —
   the net surface energy flux $Q_{\text{net}}$ (downwelling minus upwelling
   radiation, minus the sensible and latent heat fluxes):
 
@@ -80,9 +93,9 @@ surface is melting:
   Q_{\text{net}} = SW^{\downarrow} + LW^{\downarrow} - SW^{\uparrow} - LW^{\uparrow} - H_s - H_l .
   $$
 
-- If the surface is at or above the freezing point, the top is held at the
-  freezing temperature with a **Dirichlet** condition, and the excess energy
-  goes into melting (see [Melt and growth](#melt-and-growth)).
+- If that flux would warm the surface above the freezing point, the top is held at the freezing
+  temperature with a **Dirichlet** condition, and the excess energy goes into melting (see
+  [Melt and growth](#melt-and-growth)).
 
 The **bottom** boundary is where the two components differ:
 
@@ -90,7 +103,11 @@ The **bottom** boundary is where the two components differ:
   way, so both basal *growth* (ocean colder than the base) and basal *melt*
   (ocean warmer than the base) are representable.
 - **`LandIce`**: a **Dirichlet** condition holding the base at the prescribed
-  `soil_surface_temperature`. There is no ocean at the base of a land column.
+  `soil_surface_temperature`. There is no ocean at the base of a land column. The flux from
+  the ground includes the heat that brings the base's half volume to that temperature.
+  Nothing in climt takes this heat from the ground: `SlabSurface` reads the flux but steps no
+  land ice, and `soil_surface_temperature` stays at what the state says (300 K by default), so
+  set it.
 
 ### Melt and growth
 
@@ -111,6 +128,17 @@ conduction into the column is used to melt snow first, then ice:
 $$
 \Delta H_{\text{melt}} = \frac{(Q_{\text{net}} - Q_{\text{cond}})\,\Delta t}{\rho\, L_f}.
 $$
+
+::: {.callout-warning}
+## The base of `SeaIce` does not conserve energy
+
+A flux $Q$ into the sea both cools the ice and thins it by $Q\,\Delta t/(\rho L_f)$, though
+thinner ice holds more heat, not less. Ice, melt and sea together so gain about $Q$ W m⁻² from
+nothing (and lose it for a negative $Q$). And nothing holds the base at the freezing point,
+so ice under a cold sky grows only by the flux that it is given: 1 m of ice under air at
+250 K, without a flux at the base, is still 1 m thick after 60 days, with its base at 250 K.
+[`ThicknessDistributionSeaIce`](sea_ice_itd.qmd) has a base at the freezing point.
+:::
 
 For `LandIce` this is a glacier **mass balance**: accumulation (implicit in the
 `surface_snow_thickness` input) minus surface melt. For `SeaIce` the basal term
@@ -149,83 +177,45 @@ component docstrings):
    correctly decrements `land_ice_thickness`.
 4. **Configurable albedo.** The three albedos are constructor arguments rather
    than hardcoded, and a duplicated albedo branch was removed.
-5. **No crash on negative melt energy.** A `print`/`assert False` guard was
-   replaced with an `np.clip` to zero and a debug log message — a slightly
-   negative value is a benign consequence of the melting-temperature
-   bookkeeping, not a reason to abort a run.
+5. **No negative melt energy.** Nothing melts unless the flux would warm the skin above
+   freezing.
 
 ### Basal-flux sign convention (`SeaIce`)
 
 `heat_flux_into_sea_water_due_to_sea_ice` follows the CF/CMIP convention:
-**positive when heat leaves the ice and enters the sea water**. The solver's
-`Flux` boundary uses the opposite convention (positive means heat *enters* the
-column). `SeaIce` therefore negates the stored value when using it as the
-column's bottom boundary — `bottom_bc = Flux(-Q_into_sea_water)`. This sign was
-inverted in the original implementation plan and corrected during
-implementation; a warm ocean now correctly thins the ice.
+**positive when heat leaves the ice and enters the sea water**. It thins the ice.
 
-## The shared column solver
+## The shared step
 
-Both components delegate the temperature update to
-`climt._core.snow_ice_column.solve_column`, a reusable 1-D implicit solver. It
-is exposed separately so other 1-D column models can reuse it.
+`climt._core.ice_column.ice_step` takes one step of the temperatures of all columns at once,
+on NumPy or JAX arrays:
 
 ``` python
-from climt._core.snow_ice_column import solve_column, Dirichlet, Flux
+from climt._core.ice_column import ice_step
 
-new_T = solve_column(rho, c, kappa, temperature, dt, dz, top_bc, bottom_bc)
+step = ice_step(T, dz, rho_c, kappa, flux, coefficient, T_melt, dt,
+                base_temperature=base)      # or base_flux=
+step.T, step.base_flux, step.melt_flux, step.applied
 ```
 
-- `rho`, `c`, `kappa` are length-$(n-1)$ arrays of density, heat capacity and
-  conductivity defined on the layers *between* the $n$ nodes.
-- `temperature` is the length-$n$ node temperature profile (node 0 = bottom).
-- `top_bc` and `bottom_bc` are boundary-condition value objects:
-  - `Dirichlet(value)` — fixes the node temperature to `value`.
-  - `Flux(value)` — a Neumann condition; `value` is in W m⁻², **positive
-    downward into the column** at that boundary.
+- `T` is `(n, ncol)`, at least three levels, the base first. `rho_c` (J m⁻³ K⁻¹) and `kappa`
+  (W m⁻¹ K⁻¹) are `(n - 1, ncol)`, on the layers *between* the nodes.
+- The surface flux is `flux - coefficient * (T_top_new - T_top)`, positive downward.
+- The base is held at `base_temperature`, or gets `base_flux`, positive upward.
+- The heat of the column, $\sum \tfrac{1}{2}\Delta z\,\rho c\,(T_i + T_{i+1})$, changes by
+  `base_flux + applied - melt_flux`, to round-off (`tests/test_ice_column.py`).
 
-The solver assembles the implicit tridiagonal system, folds the boundary rows
-into the diagonal bands *before* building the sparse matrix (so the matrix is
-assembled once with its final sparsity structure, avoiding
-`SparseEfficiencyWarning`), and returns the new length-$n$ profile.
+Each column takes the solution that applies, melting or not. On JAX both are always solved. With 10 levels, the skin of 1 m of ice after a day of 20 W m⁻² is 0.07 K from
+that with 400 levels.
 
 ## Running on JAX
 
 `LandIce` and `LandIceSurface(implicit_fluxes=True)` run on JAX when any state value is a
 `jax.Array` (64-bit required); `area_type` stays a NumPy string array, and for
-`LandIceSurface` it fixes the packed land-ice columns. The column solver is
-`solve_column_jax` (`climt/_core/snow_ice_column_jax.py`), which solves all columns at
-once. Where the melting first guess fails, both solves are done for every column and one
-is picked. The constants are those at construction. Differences from NumPy:
-
-- the check against the maximum snow and ice height runs only on a concrete state, not
-  inside `jax.jit`;
-- negative melt energy is clamped without a debug log message;
-- the melt energy is rounded to 6 decimals as on NumPy, so the derivative of the melted
-  thickness is zero.
-
-`LandIceSurface(implicit_fluxes=False)` has no JAX path, and every member of
-`diagnostics=` must have `has_jax_kernel` (as `ConstantDrag` does).
-
-On a CPU, one jitted `LandIceSurface` call for the 468 land-ice cells of a 95×48 grid
-takes about 17 ms with the default 2000 levels and 1 ms with 200 levels. With 200 levels
-(0.5 m layers instead of 0.05 m) the skin temperature's daily range in a sunlit column is
-much larger (20 K against 13 K in the interior-summer case of
-`scripts/experiments/land_ice_jax_cost.py`). Part of that is probably the longwave oscillation
-described [below](#what-is-implicit-at-the-skin-and-calm-air), not the resolution alone.
-
-::: {.callout-warning}
-## The `Flux` boundary is a quasi-steady constraint
-
-The `Flux` (Neumann) boundary is implemented as an *algebraic* constraint on the
-end node rather than a time-integrated flux — behaviour inherited unchanged from
-the original `IceSheet`. This produces a $\Delta t$-independent,
-forcing-proportional energy-conservation artifact. In practice it means
-`SeaIce` and `LandIce` cannot pass a strict `atol`-based *forced* energy-closure
-test; the test suite instead verifies zero-forcing no-op behaviour and the
-correct *direction* of the energy response. True energy closure across the flux
-boundary is a tracked follow-up, not a property the current solver guarantees.
-:::
+`LandIceSurface` it fixes the packed land-ice columns. The constants are those at
+construction. The check against the maximum snow and ice height runs only on a concrete state,
+not inside `jax.jit`. `LandIceSurface(implicit_fluxes=False)` has no JAX path, and every member
+of `diagnostics=` must have `has_jax_kernel` (as `ConstantDrag` does).
 
 ## What is implicit at the skin, and calm air
 
@@ -235,39 +225,34 @@ emitted longwave is not: it stays at the skin temperature of the last radiation 
 turbulent fluxes can be corrected because the boundary layer takes the correction; the
 radiation has already been computed.
 
-The top node has no heat capacity, so its temperature follows the flux at once. Each radiation
-call multiplies an error in the skin temperature by about
+Each radiation call therefore multiplies an error in the skin temperature by minus
+$4\sigma T^3$ times what the skin warms per W m⁻² until the next call. Beyond 1 in size the skin
+oscillates and blows up. For a deep column that warming is $2\sqrt{t/(\pi k \rho c)}$ after a
+time $t$, whatever the layers, so it matters for snow, which conducts and holds little heat, and
+for long times between the calls. Measured in calm air at 250 K, with 10 levels
+(`LandIceSurface`: 5 cm layers):
 
-$$
--\frac{4\sigma T^3\,\Delta z/k}{1 + \beta\,\Delta z/k},
-$$
+| Surface | After 10 minutes | After 1 h | After 3 h |
+|---|---|---|---|
+| `LandIceSurface`, default 5 cm layers | 0.03 | 0.11 | 0.20 |
+| `SeaIce`, 1 m of ice, 10 levels | 0.02 | 0.09 | 0.18 |
+| `SeaIce` or `LandIce`, 3 m of ice | 0.01 | 0.04 | 0.11 |
+| `SeaIce` or `LandIce`, 9 m of ice | 0.00 | 0.01 | 0.04 |
+| `SeaIce`, 1 m of ice under 0.3 m of snow | 0.13 | 0.71 | **1.68** |
 
-where $\Delta z$ is the layer thickness, $k$ the conductivity of ice (2.2 W m⁻¹ K⁻¹) or snow
-(0.2), and $\beta$ the air coupling: the change of the sensible and latent heat fluxes per kelvin
-of skin temperature. Beyond 1 in size the skin oscillates and blows up. The numerator, measured in
-calm air at 250 K (`SeaIce` and `LandIce` split the column into 10 levels here, whatever its
-thickness):
-
-| Surface | After one 10-minute step | After 1 h |
-|---|---|---|
-| `LandIceSurface`, default 5 cm layers | 0.09 | 0.16 |
-| `SeaIce`, 1 m of ice | 0.17 | 0.21 |
-| `SeaIce` or `LandIce`, 3 m of ice | 0.48 | 0.50 |
-| `SeaIce` or `LandIce`, 9 m of ice | **1.44** | **1.44** |
-| `SeaIce`, 1 m of ice under 0.3 m of snow | **2.3** | **2.7** |
-| `BucketHydrology` (0.1 m of soil), `SecondBEST`, `SlabSurface` | ≤ 0.01 | ≤ 0.06 |
-
-The last row is safe because those surfaces have a heat capacity.
+Before the skin had a heat capacity, the last two rows were 1.6 and 2.6 after 10 minutes, and
+the thicker the layers, the worse.
 [`ThicknessDistributionSeaIce`](sea_ice_itd.qmd) includes $4\sigma T^3$ in its implicit solve.
 
-**Wind removes the problem.** If $\beta > 4\sigma T^3$ (2.8 to 4.5 W m⁻² K⁻¹ between 230 and
-270 K), the skin is stable for any thickness of ice or snow. With the constant drag coefficient
-0.0011 that needs a wind of 1.6 to 2.0 m s⁻¹. The column of 1 m of ice under 0.3 m of snow, with
-longwave updated hourly, blows up within 3 h in calm air and within 28 h at 0.5 m s⁻¹. At
-1 m s⁻¹ it swings by 70 K without growing, and from 1.5 m s⁻¹ it is steady
-(`scripts/experiments/skin_longwave_stability.py`).
+**Hourly radiation is stable, except over warm, finely resolved snow in calm air.** The column of
+1 m of ice under 0.3 m of snow settles from 250 K in calm air, with 10 levels and with 40. With
+the skin near 268 K, where it emits more, it settles with 10 levels, and with 40 it still swings
+by 12 K after 20 days. With
+radiation every 3 hours the column from 250 K needs a wind: in calm air it swings by 9 K on the
+fourth day with 10 levels, and by 100 K for more than a week with 40; from 1 m s⁻¹ (at the drag
+coefficient 0.0011) the swing dies out within days (`scripts/experiments/skin_longwave_stability.py`).
 
-The usual cure is a minimum wind in the bulk formula. Every climt surface that computes its own
+The usual cure is a minimum wind in the bulk formula, whose fluxes hold the skin back. Every climt surface that computes its own
 fluxes takes one as `minimum_wind_speed`, in m s⁻¹: `CoupledSurface([...])` for its `"bulk"` and
 `"implicit"` surfaces, and `BucketHydrology`, `LandIceSurface` (with `implicit_fluxes=True`),
 `DataOcean` and `ThicknessDistributionSeaIce` for their own. The default is 0, no minimum
@@ -287,18 +272,14 @@ loses is still what the air gains. Both Earth AMIPs use 2 m s⁻¹ (`examples/am
 Applied to the daily-mean winds of a four-year AMIP, that adds 0.17 W m⁻² of latent and
 0.04 W m⁻² of sensible heat to the global means.
 
-Three things to keep in mind:
+Two things to keep in mind:
 
 - A spun-up GCM is rarely calm. In the last year of a four-year AMIP at 3.75°, the daily-mean
   lowest-level wind was below 1 m s⁻¹ in 0.7 % of the land-ice cell-days, 0.5 % over sea poleward
   of 65° and 0.1 % over land; below 2 m s⁻¹ in 5 %, 4 % and 2 %. The first days from a state of
-  rest are much calmer. In a single column you set the wind, so set at least 2 m s⁻¹ over snow or
-  thick ice, or pass the minimum.
+  rest are much calmer. In a single column you set the wind.
 - A minimum wind helps only as far as the drag coefficient does. A stability-dependent drag, such
-  as `LouisDrag`, falls in the cold, stable air over ice. With a coefficient of 0.00011 the snowy
-  column above still blows up at 5 m s⁻¹.
-- Thin layers are safe in any wind: below about 0.5 m for ice and 0.04 m for snow at the melting
-  point.
+  as `LouisDrag`, falls in the cold, stable air over ice.
 
 ## The `IceSheet` deprecation shim
 
@@ -375,7 +356,7 @@ See [Implicit surface-atmosphere coupling](surface_coupling.qmd).
 | in | `height_on_ice_interface_levels` | `[ice_interface_levels, *]` | `m` |
 | out | `sea_ice_thickness`, `surface_snow_thickness`, `surface_temperature` | `[*]` | `m`, `m`, `degK` |
 | out | `snow_and_ice_temperature`, `height_on_ice_interface_levels` | `[ice_interface_levels, *]` | `degK`, `m` |
-| diag | `heat_flux_into_sea_water_due_to_sea_ice`, `surface_downward_heat_flux_in_sea_ice` | `[*]` | `W m^-2` |
+| diag | `heat_flux_into_sea_water_due_to_sea_ice`, `surface_downward_heat_flux_in_sea_ice` (the flux at the surface less what melts) | `[*]` | `W m^-2` |
 | diag | `surface_albedo_for_direct_shortwave`, `surface_albedo_for_diffuse_shortwave` | `[*]` | `dimensionless` |
 
 ### `LandIce`
@@ -442,4 +423,4 @@ can be used to warm-start it if desired.
 - `SeaIce`: [`climt/_components/sea_ice/component.py`](https://github.com/CliMT/climt/blob/develop/climt/_components/sea_ice/component.py)
 - `LandIce`: [`climt/_components/land_ice/component.py`](https://github.com/CliMT/climt/blob/develop/climt/_components/land_ice/component.py)
 - `IceSheet` shim: [`climt/_components/surface_ice.py`](https://github.com/CliMT/climt/blob/develop/climt/_components/surface_ice.py)
-- Column solver: [`climt/_core/snow_ice_column.py`](https://github.com/CliMT/climt/blob/develop/climt/_core/snow_ice_column.py)
+- The shared step: [`climt/_core/ice_column.py`](https://github.com/CliMT/climt/blob/develop/climt/_core/ice_column.py)

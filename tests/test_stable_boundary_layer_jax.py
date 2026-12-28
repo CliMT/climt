@@ -11,9 +11,6 @@ import jax.numpy as jnp  # noqa: E402
 from sympl import get_constant  # noqa: E402
 
 from climt import StableBoundaryLayer  # noqa: E402
-from climt._components.stable_boundary_layer.kernels_jax import (  # noqa: E402
-    stable_boundary_layer_jax,
-)
 from tests.jax_cases import (  # noqa: E402
     PLANETS,
     directional_fd_check,
@@ -54,13 +51,11 @@ def _make_state(planet_name, surface_fluxes, as_jax):
 
 @pytest.mark.parametrize("planet_name", PLANETS)
 @pytest.mark.parametrize("surface_fluxes", ("bulk", "external", None))
-@pytest.mark.parametrize("diffuse", ("dry_static_energy", "temperature"))
 @pytest.mark.parametrize("stable_function", ("long_tail", "louis1979"))
-def test_parity_all_options(planet_name, surface_fluxes, diffuse, stable_function):
+def test_parity_all_options(planet_name, surface_fluxes, stable_function):
     with planet(planet_name):
         comp = StableBoundaryLayer(
             surface_fluxes=surface_fluxes,
-            diffuse=diffuse,
             stable_function=stable_function,
         )
         s_np = _make_state(planet_name, surface_fluxes, as_jax=False)
@@ -77,7 +72,7 @@ def test_parity_all_options(planet_name, surface_fluxes, diffuse, stable_functio
                 out_np[key],
                 rtol=1e-10,
                 atol=1e-12,
-                err_msg=f"{planet_name}/{surface_fluxes}/{diffuse}/{stable_function}: out {key!r}",
+                err_msg=f"{planet_name}/{surface_fluxes}/{stable_function}: out {key!r}",
             )
         for key in diag_np:
             np.testing.assert_allclose(
@@ -85,13 +80,12 @@ def test_parity_all_options(planet_name, surface_fluxes, diffuse, stable_functio
                 diag_np[key],
                 rtol=1e-10,
                 atol=1e-12,
-                err_msg=f"{planet_name}/{surface_fluxes}/{diffuse}/{stable_function}: diag {key!r}",
+                err_msg=f"{planet_name}/{surface_fluxes}/{stable_function}: diag {key!r}",
             )
 
 
 @pytest.mark.parametrize("stable_function", ("long_tail", "louis1979"))
 def test_neutral_calm_column_has_finite_gradient(stable_function):
-    assert callable(stable_boundary_layer_jax)
     with planet("earth"):
         comp = StableBoundaryLayer(stable_function=stable_function)
         col = planet_column("earth", ncol=2)

@@ -5,6 +5,50 @@ History
 Unreleased
 ----------
 
+* **Fixed** — ``SeaIce``, ``LandIce`` and ``LandIceSurface`` conduct heat over the distance between
+  their levels. ``n`` levels lie ``H / (n - 1)`` apart, and the solver took ``H / n``, so the ice
+  conducted ``n / (n - 1)`` times too much: 49.3 W m^-2 instead of 44.4 through 1 m of ice with 20 K
+  across it and the default 10 levels. Under 170 W m^-2 of longwave, the skin of 1 m of land ice on a
+  base at 271.35 K is now at 249.29 K, the exact value, instead of 250.20 K. ``LandIceSurface`` has
+  2000 levels by default and hardly changes (0.05 %).
+* **Changed** — ``SeaIce``, ``LandIce`` and ``LandIceSurface`` step their heat with climt-fv's
+  ``column_diffusion``, and results change. The skin now has the heat capacity of half a layer, so at constant
+  thickness the heat of the column changes by exactly what crosses its ends; before, it did not. With 10 levels
+  the skin of 1 m of ice after a day of 20 W m^-2 is within 0.1 K of the converged value instead of 1.5 K, and
+  the skin of thick layers no longer oscillates in calm air. A skin that reaches the melting point within a step
+  melts; it once overshot, by 3 K on 1 m of ice and by 57 K on snow. ``upward_heat_flux_at_ground_level_in_soil``
+  includes the heat that brings the base of the ice to ``soil_surface_temperature``. Of 3 m of sea ice at 80 N,
+  1.12 m are left after a year instead of 0.95 m with 10 levels; the number of levels matters more (0.68 m with
+  40). Over Greenland the summer skin's daily range is 6.5 K instead of 6.9 K.
+  Fewer than three levels raise ``ValueError``.
+* **Removed** — ``climt._core.snow_ice_column`` (``solve_column``, ``Dirichlet``, ``Flux``) and its JAX twin.
+  ``climt._core.ice_column.ice_step`` takes their place. ``climt._core.tridiagonal_jax`` is gone too:
+  nothing in climt used it any more.
+* **Fixed** — ``SecondBEST``'s soil no longer drops to freezing when it loses heat. Whenever the net
+  surface flux was zero or negative, as on most nights, every layer warmer than freezing was set to
+  273.15 K: soil at 290 K losing 20 W m^-2 was at 273.15 K in all layers after one 10-minute step. It
+  now cools by the heat it loses (its top layer of 10 cm by 0.06 K). Runs with ``SecondBEST`` over
+  land warmer than freezing change; those with ``BucketHydrology`` do not.
+* **Fixed** — a ``SecondBEST`` soil of one layer keeps its heat. Its solve let heat out to a layer that
+  is not there: 10 cm at 290 K without any flux were at 266 K after 30 minutes. Soils of two layers or
+  more are not affected.
+* **Changed** — ``SecondBEST`` steps all its columns at once, with climt-fv's ``column_diffusion``. The
+  results are the same to round-off. 9000 columns take a third of the time, one column as long as before.
+* **Removed** — the keyword ``diffuse`` of ``SimpleBoundaryLayer`` and ``StableBoundaryLayer``. Heat is
+  mixed as dry static energy, their default since September 2026. ``diffuse='temperature'`` reproduced
+  older results of ``SimpleBoundaryLayer``; it pulled a mixed layer towards one temperature, which is
+  stable, instead of the dry adiabat.
+* **Added** — ``SimpleBoundaryLayer(friction_heating=True)`` and ``StableBoundaryLayer(friction_heating=True)``
+  warm the air by the kinetic energy that the mixing and the drag take from the wind, as
+  ``YSUBoundaryLayer`` does. The default is ``False``: nothing changes.
+* **Changed** — ``SimpleBoundaryLayer`` and ``FriersonDrag`` take the heights of the column from climt-fv,
+  as the other boundary layers do, and the virtual temperature has ``Rv / Rd - 1`` of the active
+  condensible instead of water's 0.608. On Earth a day's temperatures move by at most 0.002 K. In a
+  methane atmosphere 0.608 was wrong: a day's temperatures move by up to 0.4 K and the latent heat flux
+  by up to 7 W m^-2. ``FriersonDrag`` reads ``air_pressure`` too.
+* **Changed** — climt requires `climt-fv <https://github.com/CliMT/climt-fv>`_ 0.4, which holds the
+  numerics of its components. It is pure Python, needs NumPy only and adds 3 ms to ``import climt``.
+  ``ThicknessDistributionSeaIce`` and ``YSUBoundaryLayer`` needed it before, as an optional package.
 * **Changed** — ``load_atmospheric_properties`` refuses a profile that leaves out a constant every
   planet has, naming all that are missing and changing nothing: gravity, radius, rotation rate (or
   ``synchronous_rotation = true``), the dry air's molar mass, gas constant and heat capacity,
@@ -63,9 +107,7 @@ Unreleased
   ``CoupledSurface`` or in the GFS core. It mixes dry static energy and returns the kinetic energy it
   removes as heat, so the column's energy closes to round-off; ``friction_heating=False`` gives the
   comparison with ``StableBoundaryLayer``, and ``counter_gradient=False`` and ``entrainment=False``
-  switch the nonlocal terms off. It reports the fluxes between layers. It needs climt-fv 0.3.0, whose
-  ``column_diffusion`` does the mixing, and says so when it is built without it; ``import climt`` does
-  not import climt-fv. It runs on JAX arrays, in ``build_column_model(backend="jax")`` and
+  switch the nonlocal terms off. It reports the fluxes between layers. climt-fv does the mixing. It runs on JAX arrays, in ``build_column_model(backend="jax")`` and
   ``build_gcm``, with gradients in the state and in every tuning number (``jax_parameters()``).
   ``report_air_response=True`` reports the air's response for an implicit surface, as
   ``StableBoundaryLayer`` does. For 18,000 columns of 28 levels it takes 0.11 s a call with NumPy and

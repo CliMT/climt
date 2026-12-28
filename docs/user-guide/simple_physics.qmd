@@ -25,6 +25,15 @@ complete minimal physics suite or contribute just one process alongside other
 [`Stepper`](component_types.qmd): it applies its parameterisations over a
 timestep and returns the updated state plus flux diagnostics.
 
+Its boundary layer keeps the numerics of the published package. The other
+boundary layers of `climt` ([`SimpleBoundaryLayer`](simple_boundary_layer.qmd),
+[`StableBoundaryLayer`](stable_boundary_layer.qmd) and `YSUBoundaryLayer`) all take
+the same implicit step from climt-fv: they mix dry static energy, with the surface
+flux inside the solve, and differ only in their diffusivities. `SimplePhysics`
+mixes potential temperature, with a density that leaves out the vapour, after the
+surface fluxes have changed the lowest layer. So a difference between it and
+another scheme comes partly from the numerics.
+
 ## Configuration
 
 The three parameterisations, and several behavioural options, are controlled by

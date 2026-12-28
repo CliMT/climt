@@ -136,15 +136,23 @@ even when nothing reads the entry yet.
 
 ## One implementation per formula
 
+Numerics belong to climt-fv: diffusion, advection, the geometry of a column,
+implicit exchange with a surface. A component returns its physics
+(diffusivities, fluxes, exchange coefficients) and calls climt-fv for the step
+(`mix_column`, `column_diffusion`), so that two schemes differ only in their
+physics. If climt-fv lacks an operator, add it there, with its numba version.
+`tests/test_numerics_live_in_climt_fv.py` lists the exceptions with a reason
+for each.
+
 The same physics is written once, in `climt/_core`, and every component calls
 it:
 
 - the turbulent fluxes and stress: `bulk_fluxes`, `bulk_flux_derivatives`
   and `bulk_stress` in `climt/_core/surface_fluxes.py`, with the
   drag coefficient always passed in;
-- tridiagonal solves: `solve_tridiagonal` (`climt/_core/tridiagonal.py`) and
-  its JAX twin;
-- snow and ice columns: `climt/_core/snow_ice_column.py`;
+- tridiagonal solves that are not a diffusion (interpolation, ridging) and
+  those of `SimplePhysics`: `solve_tridiagonal` (`climt/_core/tridiagonal.py`);
+- snow and ice columns: `climt/_core/ice_column.py`;
 - saturation vapour pressure and humidity of the active condensible:
   `climt/_core/saturation.py` (Huang's mixed-phase fits for water, the
   condensible's own curve otherwise) and its JAX twin
@@ -158,7 +166,7 @@ test: a numba or no-numba fallback, or a JAX twin. The numba kernel is the JAX
 kernel's oracle, so the duplication is deliberate. Test-only twins and
 `_v2`/`_v3` versions go, with their outputs frozen as golden fixtures.
 `YSUBoundaryLayer` is one NumPy/JAX source that mixes with
-`climt_fv.column_diffusion`; it has no numba kernel, and its reference is
+`climt_fv.mix_column`; it has no numba kernel, and its reference is
 `YSUBoundaryLayerFortran`.
 
 A component with a JAX path keeps it through every change, and a new component
@@ -190,7 +198,7 @@ it depends on gets one too.
 ## Coupling and conservation
 
 - Every diffusion (soil, snow, ice, ocean layers, boundary layers) solves
-  implicitly with the shared solver, and couples its top to the air through a
+  implicitly, in climt-fv, and couples its top to the air through a
   linearised flux, F + (dF/dT_s) ΔT_s. An explicit skin multiplies its error
   by −(dF/dT_s) Δz / k each step, and blows up once that exceeds 1 in size
   (LandIceSurface over Greenland in strong wind: −1.27 per step).

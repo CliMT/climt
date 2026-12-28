@@ -528,6 +528,52 @@ def test_subsurface_conserves_total_water_mass():
     assert np.isclose(total0, total1, atol=1e-9)
 
 
+def _random_soil(n, columns):
+    """The arguments of ``_best_subsurface_step``: freezing, thawing and warm soil, dry and wet."""
+    rng = np.random.default_rng(3)
+    T = rng.uniform(262.0, 300.0, (n, columns))
+    ice = rng.uniform(0.0, 0.2, T.shape) * (rng.random(T.shape) < 0.5)
+    return (T, rng.uniform(0.0, 0.4, T.shape), ice, rng.uniform(-300.0, 300.0, columns), 1800.0,
+            rng.uniform(0.05, 0.5, columns), rng.uniform(0.3, 3.0, columns), rng.uniform(1e6, 4e6, columns),
+            273.15, 3.34e5, 1000.0, np.where(np.arange(columns) % 2, 20.0, 0.0), T[-1] + 1.0)
+
+
+def test_soil_columns_do_not_see_each_other():
+    from climt._components.second_best.kernels import _best_subsurface_step
+
+    soil = _random_soil(8, 5)
+    together = _best_subsurface_step(*soil)
+    for k in range(5):
+        alone = _best_subsurface_step(*(x[..., k] if np.ndim(x) else x for x in soil))
+        for one, all_columns in zip(alone, together):
+            np.testing.assert_allclose(one, all_columns[..., k], rtol=1e-13)
+
+
+@pytest.mark.parametrize("n", (1, 2, 8))
+def test_soil_heat_changes_by_the_applied_flux(n):
+    """J m^-2 of heat less the fusion heat of the ice: only the flux at the surface changes it."""
+    from climt._components.second_best.kernels import _best_subsurface_step
+
+    soil = _random_soil(n, 40)
+    T, _, ice, _, dt, dz, _, cv, _, fusion, rho_w, *_ = soil
+    T_new, _, ice_new, applied = _best_subsurface_step(*soil)
+    gain = np.sum((cv * (T_new - T) - fusion * rho_w * (ice_new - ice)) * dz, axis=0)
+    np.testing.assert_allclose(gain / dt, applied, rtol=0, atol=1e-7)
+
+
+@pytest.mark.jax
+def test_soil_step_on_jax_arrays():
+    jax = pytest.importorskip("jax")
+    jax.config.update("jax_enable_x64", True)
+    from climt._components.second_best.kernels import _best_subsurface_step
+
+    soil = _random_soil(8, 40)
+    on_jax = _best_subsurface_step(*(jax.numpy.asarray(x) if np.ndim(x) else x for x in soil))
+    for ours, theirs in zip(on_jax, _best_subsurface_step(*soil)):
+        assert isinstance(ours, jax.Array)
+        np.testing.assert_allclose(ours, theirs, rtol=1e-12, atol=1e-12)
+
+
 def test_evaporation_is_a_liquid_water_rate():
     """m s^-1 of liquid water: latent heat flux / (Lv rho_w)."""
     comp = SecondBEST()
@@ -722,3 +768,36 @@ def test_second_best_unknown_soil_type_off_land_is_ignored():
     np.testing.assert_array_equal(
         out["surface_temperature"].values[0, 0],
         ref_out["surface_temperature"].values[0, 0])
+
+
+@pytest.mark.parametrize("flux", (-300.0, -20.0, 0.0, 20.0))
+@pytest.mark.parametrize("ice", (0.0, 0.1))
+def test_subsurface_step_keeps_its_energy(flux, ice):
+    """The soil changes by the heat that enters it, on both sides of freezing."""
+    from climt._components.second_best.kernels import _best_subsurface_step
+
+    cv, dz, dt, Tf, Lf, rho_w = 2.0e6, 0.1, 600.0, 273.15, 3.34e5, 1000.0
+    T = np.linspace(271.0, 290.0, 6)
+    X_w, X_i = np.full(6, 0.2), np.full(6, ice)
+    T_new, _, X_i_new, applied = _best_subsurface_step(
+        T, X_w, X_i, flux, dt, dz, 1.5, cv, Tf, Lf, rho_w, 0.0, T[-1])
+
+    def energy(T, X_i):
+        return dz * np.sum(cv * T - rho_w * Lf * X_i)
+
+    assert (energy(T_new, X_i_new) - energy(T, X_i)) / dt == pytest.approx(applied, abs=1e-6)
+
+
+def test_no_ice_above_freezing_and_no_water_below():
+    """The latent heat alone holds a layer at freezing while it has both."""
+    from climt._components.second_best.kernels import _best_subsurface_step
+
+    Tf = 273.15
+    rng = np.random.default_rng(0)
+    for _ in range(500):
+        T = rng.uniform(262.0, 300.0, 8)
+        T_new, water, ice, _ = _best_subsurface_step(
+            T, rng.uniform(0.0, 0.4, 8), rng.uniform(0.0, 0.2, 8), rng.uniform(-300.0, 300.0), 600.0,
+            rng.uniform(0.05, 0.5), rng.uniform(0.3, 2.5), rng.uniform(1e6, 3e6), Tf, 3.34e5, 1000.0)
+        assert np.all(ice[T_new > Tf + 1e-6] < 1e-9)
+        assert np.all(water[T_new < Tf - 1e-6] < 1e-9)
