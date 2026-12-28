@@ -115,6 +115,16 @@ class YSUBoundaryLayer(Stepper):
     in rare columns the wind overshoots by 0.2 m/s at 900 s and by 2 m/s at
     1800 s, for one step. Cloud makes entrainment faster, and this more frequent.
 
+    **Uniform layers.** Where the potential temperature is exactly uniform, as in many idealised
+    starting states, round-off decides part of the first step. The published scheme first looks
+    for the height at which the air is warmer than the lowest layer at all. In uniform air that is
+    any height, and it sets the speed of the thermals. Under 200 W m^-2 a layer of 1000 m, with 3 K
+    across its top, warms at the ground by 0.46 or by 1.12 K in the first 10 minutes, for a gradient
+    of -1e-6 or +1e-6 K/m, and its depth is 874 or 972 m. Over a sea 1 K warmer than the air it is
+    0.04 or 0.07 K. After an hour the lowest layer agrees to 0.02 K; up to 0.1 K stays at the
+    inversion. ``YSUBoundaryLayerFortran`` does the same. With a gradient of -1e-6 K/m in the
+    starting state the first step is the same on every machine, to round-off.
+
     **Cloud.** ``cloud_buoyancy=True`` is for an ocean planet with cloud in its boundary
     layer. It is climt's own closure, untuned, and not part of the published scheme. It
     needs a cloud scheme and a radiation that sees the cloud: it reads the cloud fraction

@@ -257,14 +257,16 @@ def test_bulk_fluxes_are_those_at_the_start_of_the_step():
         np.testing.assert_allclose(diagnostics[name], louis[name], rtol=1e-5, err_msg=name)
 
 
-def _dry_land(component, sensible, depth=2000.0, nz=60, surface_pressure=101325.0):
-    """A neutral dry layer ``depth`` metres deep under an inversion."""
+def _dry_land(component, sensible, depth=2000.0, nz=60, surface_pressure=101325.0, gradient=-1e-6):
+    """A neutral dry layer ``depth`` metres deep under an inversion. ``gradient`` is that of
+    its potential temperature (K/m): with 0, round-off decides the first step."""
     state = climt.get_default_state(
         [component], grid_state=climt.get_grid(nx=1, ny=1, nz=nz, p_surf_in_Pa=surface_pressure))
     g, Rd, cp, _, _ = _constants()
     exner = (state["air_pressure"].values / state["surface_air_pressure"].values) ** (Rd / cp)
     height = (1.0 - exner) * cp * 300.0 / g
-    state["air_temperature"].values[:] = (300.0 + 5e-3 * np.maximum(height - depth, 0.0)) * exner
+    state["air_temperature"].values[:] = (
+        300.0 + gradient * np.minimum(height, depth) + 5e-3 * np.maximum(height - depth, 0.0)) * exner
     state["eastward_wind"].values[:] = 5.0
     state["surface_temperature"].values[:] = 310.0
     if SENSIBLE in state:
@@ -539,6 +541,26 @@ def _port(**keywords):
 
 
 BOTH = pytest.mark.parametrize("ysu", (climt.YSUBoundaryLayerFortran, _port), ids=("fortran", "port"))
+
+
+@BOTH
+def test_a_uniform_layer_makes_the_first_step_arbitrary(ysu):
+    """Where the potential temperature is uniform, its sign of change decides how strong the thermals
+    of the first step are. With none it is round-off's, so the result lies anywhere between the two."""
+    def warming_of_the_lowest_layer(gradient):
+        component = ysu(surface_fluxes="external")
+        state = _dry_land(component, sensible=200.0, depth=1000.0, gradient=gradient)
+        start, warming = state["air_temperature"].values[0].item(), []
+        for _ in range(6):
+            _, new = component(state, timedelta(minutes=10))
+            state.update(new)
+            warming.append(state["air_temperature"].values[0].item() - start)
+        return warming
+
+    falling, uniform, rising = (warming_of_the_lowest_layer(gradient) for gradient in (-1e-6, 0.0, 1e-6))
+    assert rising[0] - falling[0] > 0.4
+    assert falling[0] - 0.01 < uniform[0] < rising[0] + 0.01
+    assert max(falling[5], uniform[5], rising[5]) - min(falling[5], uniform[5], rising[5]) < 0.03
 
 
 @BOTH
