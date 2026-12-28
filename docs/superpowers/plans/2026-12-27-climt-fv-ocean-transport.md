@@ -8,7 +8,7 @@
 
 **Tech Stack:** NumPy, JAX (optional), climt-fv, pytest.
 
-**Spec:** Joy's decision of 27 December that climt's numerics belong to climt-fv; `2026-12-27-climt-fv-column-numerics.md`, which leaves this to a plan of its own. **Status:** awaiting Joy's review.
+**Spec:** Joy's decision of 27 December that climt's numerics belong to climt-fv; `2026-12-27-climt-fv-column-numerics.md`, which leaves this to a plan of its own. **Status:** approved by Joy on 28 December 2026.
 
 ## Coasts are simpler than expected
 
@@ -36,7 +36,7 @@ The new transport times add the 0.19 and 0.68 ms that climt's mass fluxes take. 
 ## Global Constraints
 
 - Those of the column plan: branches, review, `PYTHONPATH`, at most five processes, never `tests/test_hd209458b_reproduction.py`.
-- It starts after Task 2 of the column plan, when climt requires climt-fv. It needs a climt-fv release of its own, 0.5.0, unless Task 1 is ready in time for 0.4.0.
+- The column plan is merged into `post-v1` (climt pull request 277), so this can start. It needs a climt-fv release of its own, 0.5.0. climt's part goes to `post-v1` only, never to `develop` before v1.
 - Same results to round-off (`rtol=1e-12`, `atol=1e-12 * max|field|`), on NumPy and JAX. No cached output changes.
 - climt-fv's convention for faces along longitude: face `i` lies between cells `i - 1` and `i`. The ocean's `open_z` has face `i` between `i` and `i + 1`, so climt changes to climt-fv's.
 
