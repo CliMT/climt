@@ -1,11 +1,16 @@
+Releasing means merging develop into master, the main branch. Every release,
+of climt and of climt-fortran, is tagged on master.
+
 Core release (climt)
 --------------------
 * ensure HISTORY is up to date
 * run bumpversion
 * build the sdist and wheel: python -m build
 * run twine check dist/* to ensure things are ok
-* push commit to github
-* publish a GitHub release tagged vX.Y.Z (runs release_climt.yml)
+* merge these changes into develop through a pull request
+* merge develop into master through a pull request, with a merge commit
+* publish a GitHub release tagged vX.Y.Z, with master as its target (runs
+  release_climt.yml)
 
 Companion release (climt-fortran)
 ---------------------------------
@@ -14,8 +19,10 @@ NumPy ABI change. The companion is released before any core release that needs i
 * edit the version in fortran/setup.py and fortran/climt_fortran/__init__.py
 * if a function the core calls changed, bump INTERFACE_VERSION and the core's
   climt-fortran requirement range in pyproject.toml
-* push commit to github
-* publish a GitHub release tagged fortran-vX.Y.Z (runs release_climt_fortran.yml)
+* merge these changes into develop through a pull request
+* merge develop into master through a pull request, with a merge commit
+* publish a GitHub release tagged fortran-vX.Y.Z, with master as its target (runs
+  release_climt_fortran.yml)
 
 One-time setup (before the first climt-fortran release)
 -------------------------------------------------------
