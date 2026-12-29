@@ -17,7 +17,7 @@ from sympl import get_constant
 
 from . import raindrops
 from .atmospheric_properties import reference_air
-from .condensibles import _lv, get_condensible_params
+from .condensibles import _lv, get_condensible_constants, get_condensible_params
 from .jax_support import array_namespace
 from .saturation import SaturationParams, _rk_es_and_dlnes_dT_np, saturation_params
 
@@ -76,6 +76,14 @@ def condensation_constants() -> CondensationConstants:
         t_ref=curve.sat_T_ref, saturation=curve)
 
 
+def budget_constants(constants) -> CondensationConstants:
+    """``constants`` for the budget of climt's column components, in which a layer's heat is
+    M (cp_dry T + L q): every heat capacity is that of dry air, and L is the constant latent
+    heat of the active condensible. The saturation curve stays as it is."""
+    return constants._replace(cp_vap=constants.cp_dry, cp_cond=constants.cp_dry,
+                              latent_heat=float(get_condensible_constants().Lv))
+
+
 def _saturation_pressure(T, constants, xp):
     """Pa, on climt's one Rankine-Kirchhoff curve."""
     curve = constants.saturation
@@ -83,6 +91,41 @@ def _saturation_pressure(T, constants, xp):
         return _rk_es_and_dlnes_dT_np(T, curve.sat_T_ref, curve.sat_p_ref, curve.sat_a, curve.sat_b)[0]
     from .saturation_jax import rk_es_jax
     return rk_es_jax(T, curve)
+
+
+def _to_saturation(mass, vapour, cloud, rain, T, p, depth, fixed_pressure, constants, least, most, xp):
+    """The vapour, kg/m2, that condenses until the air is saturated, kept from ``least`` to ``most``. The other
+    arguments are those of ``condensing_mass``."""
+    c = constants
+    liquid = cloud + rain
+    dry = mass - vapour - liquid
+    latent = c.latent_heat - (c.cp_vap - c.cp_cond) * c.t_ref          # continued to 0 K
+    less = 0. if fixed_pressure else 1.                               # enthalpy or internal energy
+    of_vapour = c.cp_vap - less * c.r_vap
+    capacity = dry * (c.cp_dry - less * c.r_dry) + vapour * of_vapour + liquid * c.cp_cond
+    change = c.cp_cond - of_vapour                                    # of the capacity per kg condensed
+
+    def excess(x):
+        """Vapour pressure less saturation pressure, times what makes it simplest, and
+        its derivative by x. It falls with x and is concave, so Newton's method lands
+        beyond the solution after one step and then comes down to it without passing it."""
+        # The change of temperature and not its new value: exactly none for x = 0.
+        warm = T + x * (latent - change * T) / (capacity + change * x)
+        by_x = (latent - change * warm) / (capacity + change * x)
+        left = vapour - x
+        e_s = _saturation_pressure(warm, c, xp)
+        e_by_x = e_s * (c.saturation.sat_b / warm + c.saturation.sat_a) / warm * by_x
+        if fixed_pressure:                                            # times R of the layer's gas
+            return (left * c.r_vap * (p - e_s) - e_s * dry * c.r_dry,
+                    -c.r_vap * (p - e_s) - e_by_x * (left * c.r_vap + dry * c.r_dry))
+        return (left * c.r_vap * warm / depth - e_s,
+                (left * by_x - warm) * c.r_vap / depth - e_by_x)
+
+    x = xp.zeros_like(vapour)
+    for _ in range(_NEWTON_STEPS):
+        f, slope = excess(x)
+        x = xp.clip(x - f / slope, least, most)
+    return x
 
 
 def condensing_mass(mass, vapour, cloud, rain, T, p, depth, fixed_pressure, constants):
@@ -104,39 +147,19 @@ def condensing_mass(mass, vapour, cloud, rain, T, p, depth, fixed_pressure, cons
     The condensate has no volume and the enthalpy cp_cond T less a constant, so the
     temperature after a given amount is explicit, and only the amount is sought.
     """
-    c = constants
-    xp = array_namespace(mass, vapour, cloud, rain, T, p, depth, *c[:-1], *c.saturation)
-    liquid = cloud + rain
-    dry = mass - vapour - liquid
-    latent = c.latent_heat - (c.cp_vap - c.cp_cond) * c.t_ref          # continued to 0 K
-    less = 0. if fixed_pressure else 1.                               # enthalpy or internal energy
-    of_vapour = c.cp_vap - less * c.r_vap
-    capacity = dry * (c.cp_dry - less * c.r_dry) + vapour * of_vapour + liquid * c.cp_cond
-    change = c.cp_cond - of_vapour                                    # of the capacity per kg condensed
-
-    def excess(x):
-        """Vapour pressure less saturation pressure, times what makes it simplest, and
-        its derivative by x. It falls with x and is concave, so Newton's method lands
-        beyond the solution after one step and then comes down to it without passing it."""
-        # The change of temperature and not its new value: exactly none for x = 0.
-        warm = T + x * (latent - change * T) / (capacity + change * x)
-        by_x = (latent - change * warm) / (capacity + change * x)
-        left = vapour - x
-        e_s = _saturation_pressure(warm, c, xp)
-        e_by_x = e_s * (latent + (c.cp_vap - c.cp_cond) * warm) / (c.r_vap * warm**2) * by_x
-        if fixed_pressure:                                            # times R of the layer's gas
-            return (left * c.r_vap * (p - e_s) - e_s * dry * c.r_dry,
-                    -c.r_vap * (p - e_s) - e_by_x * (left * c.r_vap + dry * c.r_dry))
-        return (left * c.r_vap * warm / depth - e_s,
-                (left * by_x - warm) * c.r_vap / depth - e_by_x)
-
+    xp = array_namespace(mass, vapour, cloud, rain, T, p, depth, *constants[:-1], *constants.saturation)
     least = -xp.maximum(cloud, 0.)
-    most = xp.maximum(vapour, least)
-    x = xp.zeros_like(vapour)
-    for _ in range(_NEWTON_STEPS):
-        f, slope = excess(x)
-        x = xp.clip(x - f / slope, least, most)
-    return x
+    return _to_saturation(mass, vapour, cloud, rain, T, p, depth, fixed_pressure, constants,
+                          least, xp.maximum(vapour, least), xp)
+
+
+def saturating_mass(mass, vapour, cloud, rain, T, p, depth, fixed_pressure, constants):
+    """The vapour, kg/m2 and not below 0, that can evaporate into each layer until its air is
+    saturated, however much liquid there is. Its heat comes from the layer. The arguments are
+    those of ``condensing_mass``. In air so hot that the liquid would boil it may be less than
+    what saturates, never more."""
+    xp = array_namespace(mass, vapour, cloud, rain, T, p, depth, *constants[:-1], *constants.saturation)
+    return -_to_saturation(mass, vapour, cloud, rain, T, p, depth, fixed_pressure, constants, -np.inf, 0., xp)
 
 
 class RainParams(NamedTuple):
