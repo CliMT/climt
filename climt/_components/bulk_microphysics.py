@@ -45,8 +45,12 @@ class BulkMicrophysics(Stepper):
     A layer is all cloud or none, so this is for thin layers and small areas and not for the
     wide cells of a global model; ``SundqvistCondensation`` has a cloud fraction. There is no
     ice: saturation is over the liquid at any temperature. With steps of 10 minutes a shower
-    of 10 mm/h for two hours on Earth puts 8 % less rain on the ground than with steps of
-    20 s, and 2 % less evaporates on the way.
+    of 10 mm/h for two hours on Earth puts 4 % more rain on the ground than with steps of
+    20 s, and 3 % less evaporates on the way.
+
+    No layer is above saturation at the end of a step, for the dry air it had at the start.
+    Rain that came in counts as part of the layer's mass from then on, so the next step may
+    condense a little more, up to 2e-5 kg/kg.
 
     Cloud and rain a little below 0, as transport may leave them, count as none and stay.
 
@@ -183,16 +187,13 @@ def _step(T, q, q_cloud, q_rain, p, p_int, dt, tunable, constants):
 
     # Changes and not new values, so that air in which nothing happens stays bit for bit.
     moistening = evaporated - condensed
-    return (T - warming * moistening, q + moistening / mass, _left(q_cloud, (condensed - formed) / mass, xp),
-            held / mass, through[0])
+    # Where all cloud has evaporated its mass is exactly 0, but the sum of the fractions may be 1e-21.
+    left = xp.maximum(q_cloud + (condensed - formed) / mass, xp.minimum(q_cloud, 0.))
+    q_cloud = xp.where(cloud - formed > 0, left, xp.minimum(q_cloud, 0.))
+    return T - warming * moistening, q + moistening / mass, q_cloud, held / mass, through[0]
 
 
 def _at_most(most, wanted, xp):
     """``wanted`` where it is small and never more than ``most``: most wanted / (most + wanted), 0 if both are."""
     both = most + wanted
     return most * wanted / xp.where(both > 0, both, 1.)
-
-
-def _left(q, change, xp):
-    """``q + change``, where round-off puts nothing below 0 that was not there."""
-    return xp.maximum(q + change, xp.minimum(q, 0.))

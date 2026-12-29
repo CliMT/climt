@@ -1,5 +1,7 @@
 """BulkMicrophysics: cloud and rain in columns, for water and for methane. Budgets, limits, step lengths, JAX."""
+import importlib.util
 from datetime import datetime, timedelta
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -141,6 +143,21 @@ def test_the_cloud_cover_is_all_or_nothing(planet_of):
     assert "cloud_area_fraction_in_atmosphere_layer" in BulkMicrophysics.diagnostic_properties
 
 
+@planets
+def test_cloud_that_evaporates_leaves_none(planet_of, profile):
+    """Not the 1e-21 kg/kg of round-off, which would count as a cloud cover of 1 in clear air."""
+    planet = planet_of(profile)
+    state = random_columns(planet, profile, ncol=200)
+    full = state[Q] / saturation_ratio(state[Q], 1. - state[Q], state[T], state[P], planet.c)
+    state[Q], state[RAIN] = .3 * np.minimum(full, .1), 0. * full
+    state[CLOUD] = np.random.default_rng(5).uniform(0., 1e-5, full.shape)
+    diagnostics, new = step(planet.component, state, 600)
+    gone = new[Q] >= (state[Q] + state[CLOUD]) * (1 - 1e-12)
+    assert gone.mean() > .3
+    assert np.all(new[CLOUD][gone] == 0)
+    assert np.all(diagnostics["cloud_area_fraction_in_atmosphere_layer"][gone] == 0)
+
+
 def test_air_that_would_boil_and_air_without_vapour(planet_of):
     planet = planet_of("earth")
     state = random_columns(planet, "earth", ncol=4)
@@ -225,36 +242,19 @@ def test_evaporation_is_the_textbook_sum_over_drops(p, temperature, within):
         assert rain_rates(vapour, 0., content, temperature, p, density, c, r)[1] == pytest.approx(textbook, rel=within)
 
 
-def shower(planet, seconds, hours=2, nlev=30):
-    """Sums in kg/m2 of 10 mm/h of vapour supplied between 0.4 and 0.7 of the surface pressure, in air held at its
-    temperature, over air that starts at 60 % humidity and is left alone: (rain on the ground, rain evaporated)."""
-    ps = 1e5
-    p_int = np.linspace(1., .1, nlev + 1)[:, None] * ps
-    p = .5 * (p_int[1:] + p_int[:-1])
-    warm = 295. * (p / ps)**.19
-    e_s = 1. / saturation_ratio(1., 0., warm, 1., planet.c)                 # of pure vapour the ratio is p / e_s
-    ratio = planet.c.r_dry / planet.c.r_vap
-    full = ratio * e_s / (p - (1 - ratio) * e_s)
-    supplied, below = (p > .4 * ps) & (p < .7 * ps), p >= .7 * ps
-    state = {T: warm, Q: np.where(below, .6, 1.) * full, CLOUD: 0 * p, RAIN: 0 * p, P: p, P_INT: p_int}
-    mass = planet.mass(state)
-    supply = 10. / 3600. * supplied / (mass * supplied).sum()
-    ground = evaporated = 0.
-    for _ in range(int(hours * 3600 / seconds)):
-        state[Q] = state[Q] + supply * seconds
-        diagnostics, new = step(planet.component, state, seconds)
-        evaporated += (mass * (new[Q] - state[Q]))[below].sum()
-        ground += diagnostics["precipitation_amount"][0]
-        new[T] = np.where(below, new[T], warm)
-        state = new
-    return ground, evaporated
-
-
-def test_a_shower_in_steps_of_ten_minutes(planet_of):
-    """Against 20 s: 8 % less on the ground and 2 % less evaporated. The docstring says so."""
-    long, short = shower(planet_of("earth"), 600), shower(planet_of("earth"), 20)
+def test_ten_minutes_are_short_enough(planet_of):
+    """The shower of the docs page, 10 mm/h on Earth: at 600 s its sums are within 5 % of those at 20 s."""
+    path = Path(__file__).parents[1] / "scripts" / "experiments" / "column_bulk_microphysics.py"
+    spec = importlib.util.spec_from_file_location("column_bulk_microphysics", path)
+    script = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(script)
+    climt.load_atmospheric_properties("earth")
+    try:
+        long, short = (script.shower(planet_of("earth").component, *script.CASES["earth"][:3], s) for s in (600, 20))
+    finally:
+        climt.reset_atmospheric_properties()
     assert short[0] > 5 and short[1] > 3
-    assert long[0] == pytest.approx(short[0], rel=.1) and long[1] == pytest.approx(short[1], rel=.03)
+    np.testing.assert_allclose(long, short, rtol=.05)
 
 
 # ---- a column with a boundary layer over a slab ----------------------------------------

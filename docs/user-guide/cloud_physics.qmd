@@ -149,19 +149,21 @@ there at the end. The layers are solved from the top down, by
 [climt-fv](https://github.com/CliMT/climt-fv)'s `settle_column`. No step makes
 anything negative, but a long one lets some rain arrive too early and holds some
 back. This is a shower of 10 mm/h, supplied between 0.4 and 0.7 of the surface
-pressure, over air that starts at 60 % humidity (kg/m²;
+pressure, over air that is kept near 60 % humidity (kg/m²;
 `scripts/experiments/column_bulk_microphysics.py`):
 
 | step | Earth, 2 h: on the ground | evaporated | Titan, 12 h: on the ground | evaporated |
 |---|---|---|---|---|
-| 20 s (Titan 60 s) | 10.33 | 5.00 | 0.05 | 97.6 |
-| 300 s | 9.90 | 4.95 | 1.13 | 95.0 |
-| 600 s | 9.49 | 4.88 | 4.03 | 90.1 |
-| 1800 s | 7.84 | 4.61 | 10.46 | 75.7 |
+| 20 s (Titan 60 s) | 9.45 | 6.17 | 0.01 | 104.7 |
+| 300 s | 9.58 | 6.08 | 0.99 | 103.5 |
+| 600 s | 9.80 | 5.96 | 3.56 | 100.4 |
+| 1800 s | 10.66 | 5.44 | 9.97 | 92.7 |
 
-So 10 minutes are short enough for most uses on Earth. On Titan rain falls for
-hours, and whether a little of it reaches the ground needs steps of a few
-minutes or less.
+So steps of 10 minutes are within 4 % on Earth. On Titan rain falls for hours,
+and whether a little of it reaches the ground needs steps of a few minutes or
+less. If your forcing brings vapour in steps too, cool the air in the same call:
+vapour that is added alone warms the layer when it condenses, part of it stays
+behind until the next step, and at 10 minutes 8 % of the rain came late.
 
 The heat that closes is that of climt's other column components,
 $\sum M (c_{pd} T + L_v q)$ with $M$ the mass of a layer. It does not change in
