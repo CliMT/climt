@@ -56,23 +56,32 @@ declaration-initialised local variables (which carry the implicit `SAVE`
 attribute in Fortran, unaffected by `-fopenmp`), cross-checked against static
 symbols (`nm -A`) in `libsocrates.a`.
 
-### Verdict: RUNES executes serially
+### Verdict: `runes` may run on several threads
 
-`socrates_longwave` and `socrates_shortwave` call `runes` **serially** (no
-`!$omp parallel do` over column blocks). Several routines along the `runes`
-call path — notably `radiance_calc`, `socrates_runes`, `socrates_set_control`,
-`socrates_set_dimen`, `socrates_set_cld`, `socrates_set_cld_dim`,
-`socrates_set_cld_mcica`, and `quicksort` — declare `ierr = i_normal` on the
-declaration line, placing `ierr` in shared static `__DATA,__bss` storage
-(`_ierr.*`). `radiance_calc` passes this static `ierr` (`INTENT(INOUT)`) into
-band solvers and physics routines that read and write it, while `ereport`
-mutates both the shared `ierr` argument and module state in
-`host/ereport_mod.F90`. Running `runes` concurrently on multiple threads over
-disjoint column blocks would therefore create unsynchronised data races on
-`ierr` (and non-deterministic error attribution in `ereport_mod`). Because
-vendored `src/` files must remain byte-identical to SOCRATES 25.11,
-`socrates_set_num_threads` / `socrates_get_max_threads` retain the RRTMG-style
-thread-control API while `runes` itself remains serial.
+SOCRATES has no OpenMP of its own; the host model runs it on blocks of columns.
+`socrates_longwave` and `socrates_shortwave` do so in an `!$omp parallel do`
+over blocks of 32 columns, each with its own `StrDiag` and work arrays.
+
+What the threads share, and why that is safe:
+
+- **`ierr`.** Several routines (section 4) declare `ierr = i_normal` on the
+  declaration line, which makes it one static variable. The code writes to it
+  only when something fails or warns, so in a call without errors every thread
+  only reads `i_normal`.
+- **A call that fails** still fails: the thread that finds a non-zero `ierr`
+  records it in `host/ereport_mod.F90`, inside a critical section, before it is
+  reset, and the binder reads the record after the loop. Another thread may see
+  the same `ierr` and report it first, so the *routine and message* named in the
+  error can be those of the wrong routine. All output of such a call is invalid.
+- **Everything else that is static** is read only during `runes` (sections 1 to 3).
+
+The blocks do not depend on the number of threads, so neither do the results, bit
+for bit. A column's results do depend by round-off (1e-12 relative on macOS, 1e-10 on Linux) on the
+columns that share its call of `runes`: a cloud-free column is solved by the clear
+or the cloudy code according to the others. One call with all columns did this too.
+
+An earlier version of this note concluded that `runes` had to run serially. It
+counted the shared `ierr` as a race without asking whether a normal call writes it.
 
 ### 1. Explicit `SAVE` in `src/` (4 variables, 1 file)
 
@@ -109,17 +118,17 @@ not module variables.)*
 
 | File | Line | Declaration | Written during `runes`? (`libsocrates.a` `.bss` symbol) |
 |---|---|---|---|
-| `src/interface_core/socrates_runes.F90` | 722 | `integer :: ierr = i_normal` | **Yes** (`_ierr.0`; written on lines 733–776 and via `ereport`) |
-| `src/interface_core/socrates_set_control.F90` | 79 | `integer :: ierr = i_normal` | **Yes** (`_ierr.1`; lines 254, 393, `ereport`) |
-| `src/interface_core/socrates_set_dimen.F90` | 60 | `integer :: ierr = i_normal` | **Yes** (`_ierr.0`; line 248, `ereport`) |
-| `src/interface_core/socrates_set_cld.F90` | 126 | `integer :: ierr = i_normal` | **Yes** (`_ierr.4`; lines 216–907, `ereport`) |
-| `src/interface_core/socrates_set_cld_dim.F90` | 100 | `integer :: ierr = i_normal` | **Yes** (`_ierr.3`; line 284, `ereport`) |
-| `src/interface_core/socrates_set_cld_mcica.F90` | 77 | `integer :: ierr = i_normal` | **Yes** (`_ierr.0`; line 118, `ereport`) |
-| `src/interface_core/socrates_cloud_abs_diag.F90` | 94 | `integer :: ierr = i_normal` | **Yes** if cloud-abs diags enabled (`_ierr.0`; lines 149–249, `ereport`) |
-| `src/interface_core/socrates_cloud_ext_diag.F90` | 77 | `integer :: ierr = i_normal` | **Yes** if cloud-ext diags enabled (`_ierr.0`; lines 109, 138, `ereport`) |
-| `src/interface_core/socrates_cloud_level_diag.F90` | 114 | `integer :: ierr = i_normal` | **Yes** if cloud-level diags enabled (`_ierr.0`; line 323, `ereport`) |
-| `src/radiance_core/radiance_calc.F90` | 488 | `INTEGER :: ierr = i_normal` | **Yes** (`_ierr.0`; lines 1282, 1958, checked line 2166, passed `INTENT(INOUT)` into solvers/physics/warnings) |
-| `src/radiance_core/quicksort.F90` | 54 | `INTEGER :: ierr = i_normal` | **Yes** (`_ierr.0`; line 172, checked line 189) |
+| `src/interface_core/socrates_runes.F90` | 722 | `integer :: ierr = i_normal` | Only on an error or a warning (`_ierr.0`; written on lines 733–776 and via `ereport`) |
+| `src/interface_core/socrates_set_control.F90` | 79 | `integer :: ierr = i_normal` | Only on an error or a warning (`_ierr.1`; lines 254, 393, `ereport`) |
+| `src/interface_core/socrates_set_dimen.F90` | 60 | `integer :: ierr = i_normal` | Only on an error or a warning (`_ierr.0`; line 248, `ereport`) |
+| `src/interface_core/socrates_set_cld.F90` | 126 | `integer :: ierr = i_normal` | Only on an error or a warning (`_ierr.4`; lines 216–907, `ereport`) |
+| `src/interface_core/socrates_set_cld_dim.F90` | 100 | `integer :: ierr = i_normal` | Only on an error or a warning (`_ierr.3`; line 284, `ereport`) |
+| `src/interface_core/socrates_set_cld_mcica.F90` | 77 | `integer :: ierr = i_normal` | Only on an error or a warning (`_ierr.0`; line 118, `ereport`) |
+| `src/interface_core/socrates_cloud_abs_diag.F90` | 94 | `integer :: ierr = i_normal` | Only on an error or a warning if cloud-abs diags enabled (`_ierr.0`; lines 149–249, `ereport`) |
+| `src/interface_core/socrates_cloud_ext_diag.F90` | 77 | `integer :: ierr = i_normal` | Only on an error or a warning if cloud-ext diags enabled (`_ierr.0`; lines 109, 138, `ereport`) |
+| `src/interface_core/socrates_cloud_level_diag.F90` | 114 | `integer :: ierr = i_normal` | Only on an error or a warning if cloud-level diags enabled (`_ierr.0`; line 323, `ereport`) |
+| `src/radiance_core/radiance_calc.F90` | 488 | `INTEGER :: ierr = i_normal` | Only on an error or a warning (`_ierr.0`; lines 1282, 1958, checked line 2166, passed `INTENT(INOUT)` into solvers/physics/warnings) |
+| `src/radiance_core/quicksort.F90` | 54 | `INTEGER :: ierr = i_normal` | Only on an error or a warning (`_ierr.0`; line 172, checked line 189) |
 | `src/radiance_core/diff_planck_source_mod.F90` | 76 | `LOGICAL :: l_flux_tile = .FALSE.` | **Yes** if `control%l_tile` enabled (`_l_flux_tile.0`; line 147; inactive in binder) |
 | `src/interface_core/socrates_set_spectrum.F90` | 77, 407, 501, 573 | `integer :: ierr = i_normal` (4 procs) | No during `runes` (`_ierr.1..4`; setup/query only) |
 | `src/radiance_core/read_spectrum.F90` | 66 | `INTEGER :: ierr = i_normal` | No during `runes` (`_ierr.45`; spectrum load only) |
