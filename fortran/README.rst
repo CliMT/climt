@@ -93,6 +93,13 @@ A wheel has no ``_lib/``. It carries these licence files, and climt's own
 (``LICENSE-CLIMT``), in its ``climt_fortran-<version>.dist-info`` directory,
 which is installed next to the package.
 
+Changes in 2.2.0
+----------------
+
+* SOCRATES runs on OpenMP threads (``OMP_NUM_THREADS``, as RRTMG does), over blocks
+  of 32 columns. The number of threads does not change the results; against 2.1.0
+  the blocks change them by round-off.
+
 Changes in 2.1.0 (27 December 2026)
 -----------------------------------
 
