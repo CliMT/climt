@@ -90,6 +90,7 @@ climt = [
     "_data/cork/correlated_k/*.nc",
     "_data/cork/correlated_k/*.npz",
     "_data/land_mask/*.nc",
+    "_data/lbl/*.npz",
     "_data/data_ocean/*.nc",
     "_data/topography/*.nc",
     "_data/cork/parmentier/*.npz",
