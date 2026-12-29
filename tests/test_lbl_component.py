@@ -207,3 +207,9 @@ def test_mls_state_holds_the_profile():
     p = values(state, "air_pressure")[:, 0, 0]
     assert T[0] == pytest.approx(293.0, abs=1.5) and T[np.argmin(abs(p - 1.3e4))] < 220.0
     assert np.all(values(state, "mole_fraction_of_carbon_dioxide_in_air") == 560e-6)
+
+
+def test_a_gas_named_twice_counts_once():
+    once, twice = component(gases=("CO2",)), component(gases=("CO2", "co2"))
+    olr = [values(c(mls_state(c, n_layers=5)), OLR) for c in (once, twice)]
+    np.testing.assert_array_equal(*olr)

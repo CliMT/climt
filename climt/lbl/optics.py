@@ -37,7 +37,7 @@ class ColumnOptics:
     """
 
     def __init__(self, gases, nu, *, isotopologues=(1,), source="hitran", cia=()):
-        self.gases = tuple(g.upper() for g in gases)
+        self.gases = tuple(dict.fromkeys(g.upper() for g in gases))     # each once
         self.nu = np.asarray(nu, dtype=float)
         uniform_grid(self.nu)
         self.stats = {"line_k_computed": 0, "line_k_reused": 0}

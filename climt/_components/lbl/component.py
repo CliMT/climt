@@ -77,7 +77,7 @@ class LineByLineLongwaveRadiation(DiagnosticComponent):
                  nu_max=3000.0, resolution=0.01, output_bin_width=1.0, native_range=None,
                  surface_emissivity=1.0, n_angles=4, diffusivity=None, isotopologues=(1,),
                  source="hitran", **kwargs):
-        self._gases = tuple(g.upper() for g in gases)
+        self._gases = tuple(dict.fromkeys(g.upper() for g in gases))     # each once
         amounts = dict.fromkeys(
             [*self._gases, *(gas for pair in cia for gas in pair.split("-"))])
         unknown = [g for g in amounts if g != "H2O" and g not in STATE_NAMES]
