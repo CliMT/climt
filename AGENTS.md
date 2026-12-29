@@ -139,7 +139,7 @@ even when nothing reads the entry yet.
 Numerics belong to climt-fv: diffusion, advection, the geometry of a column,
 implicit exchange with a surface. A component returns its physics
 (diffusivities, fluxes, exchange coefficients) and calls climt-fv for the step
-(`mix_column`, `column_diffusion`), so that two schemes differ only in their
+(`mix_column`, `column_diffusion`, `layered_transport`), so that two schemes differ only in their
 physics. If climt-fv lacks an operator, add it there, with its numba version.
 `tests/test_numerics_live_in_climt_fv.py` lists the exceptions with a reason
 for each.

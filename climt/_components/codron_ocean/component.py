@@ -2,22 +2,21 @@
 import copy
 
 import numpy as np
+from climt_fv.layers import max_stable_dt
 from sympl import Stepper, get_constant
 
 from ..._core.jax_support import is_jax_array, require_x64
 from ..._core.saturation import huang_q_sat, saturation_params
-from .geometry import build_ocean_grid, to_model_order, to_ocean_order
+from .geometry import build_ocean_grid, grid_to_jax, to_model_order, to_ocean_order
 from .kernels import (
     REGISTRY_DEFAULTS,
+    OceanNumbers,
     OceanParameters,
-    _SWITCH_FIELDS,
-    max_stable_substep,
+    conductances,
     ocean_step,
 )
 
-_JAX_PARAMETER_FIELDS = tuple(
-    name for name in OceanParameters._fields if name not in _SWITCH_FIELDS
-)
+_JAX_PARAMETER_FIELDS = OceanNumbers._fields
 _DIFFUSION_BOUND_FIELDS = (
     "horizontal_diffusivity",
     "diffusivity_reference_depth",
@@ -88,7 +87,7 @@ class CodronOcean(Stepper):
     # Read by build_column_model's scenario guard: the transports couple
     # neighbouring columns, so independent scenario columns are refused.
     couples_columns = True
-    # A JAX array anywhere in the state selects kernels_jax.ocean_step_jax.
+    # A JAX array anywhere in the state selects the JAX path.
     has_jax_kernel = True
 
     def __init__(self, mixed_layer_depth=50.0, deep_layer_depth=150.0,
@@ -215,7 +214,7 @@ class CodronOcean(Stepper):
             if self._params.diffusion and not any(
                     is_jax_array(getattr(self._params, name))
                     for name in _DIFFUSION_BOUND_FIELDS):
-                bound = max_stable_substep(grid, self._params)
+                bound = max_stable_dt(grid.area, *conductances(grid, self._params))
                 if self._params.substep_seconds > bound:
                     nlat, nlon = grid.sea.shape
                     raise ValueError(
@@ -284,7 +283,6 @@ class CodronOcean(Stepper):
         import jax.numpy as jnp
 
         from ..._core.saturation_jax import huang_q_sat_and_slope_jax
-        from .kernels_jax import grid_to_jax, ocean_step_jax
 
         if self._jax_grid is None:
             self._jax_grid = grid_to_jax(grid)
@@ -304,9 +302,9 @@ class CodronOcean(Stepper):
         if self._prescribed:
             forcing["prescribed_heat_convergence"] = ocean(
                 "ocean_heat_transport_convergence")
-        ts, td, diags = ocean_step_jax(ocean("surface_temperature"),
-                                       ocean("deep_ocean_temperature"),
-                                       forcing, jgrid, self._params, dt)
+        ts, td, diags = ocean_step(ocean("surface_temperature"),
+                                   ocean("deep_ocean_temperature"),
+                                   forcing, jgrid, self._params, dt)
         ts, td = model(ts), model(td)
 
         q_old = jnp.asarray(state["surface_specific_humidity"], dtype=float)

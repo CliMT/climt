@@ -195,7 +195,7 @@ def test_jax_parameters_round_trip(cls):
 @pytest.mark.jax
 def test_jax_parameters_match_kernel_field_splits():
     pytest.importorskip("jax")
-    from climt._components.codron_ocean.kernels_jax import OceanNumbers
+    from climt._components.codron_ocean.kernels import OceanNumbers
     from climt._components.simcloud.kernels_jax import SimCloudNumbers
 
     def tunable(fields, component):

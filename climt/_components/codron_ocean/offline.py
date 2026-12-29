@@ -3,14 +3,14 @@
 These evaluate the ocean's transports for *given* temperatures, outside any
 coupled run: the ocean-ladder start files (deep layer at its steady state under
 observed SST) and the offline calibration demo. Arrays are in ocean
-(south-to-north) order, as in ``kernels_jax``; ``grid`` is an ``OceanGrid``
+(south-to-north) order, as in ``kernels``; ``grid`` is an ``OceanGrid``
 whose ``sea`` mask is concrete (``grid_to_jax`` keeps it so).
 """
 import jax
 import jax.numpy as jnp
 import numpy as np
 
-from .kernels_jax import _GridArrays, _diffusion_tendencies, _transport_tendencies
+from .kernels import conductances, diffusion_rates, join_parameters, transport_rates, wind_mass_fluxes
 
 #: Newton stops when max |sum over months of c2| falls below this (W m^-2).
 STEADY_TOLERANCE = 1e-6
@@ -28,42 +28,29 @@ def _jacobian(f, x):
     return columns.T
 
 
-def _arrays(grid):
-    return _GridArrays(**{name: getattr(grid, name) for name in _GridArrays._fields})
-
-
 def layer_convergence(ts, td, tau_x, tau_y, grid, numbers, switches):
     """Heat convergence (W m^-2) into each layer from the ocean's transports.
 
     The sum of the Ekman/Sverdrup, Gent–McWilliams and diffusion tendencies
-    that ``_ocean_step`` applies, evaluated once at (``ts``, ``td``) and
+    that ``ocean_step`` applies, evaluated once at (``ts``, ``td``) and
     multiplied by ρ c H of the layer. Convective adjustment, the surface flux
     and the freezing floor are not included. Zero on land.
 
     Returns:
         (c1, c2): mixed-layer and deep-layer convergence, shape of ``ts``.
     """
-    g = _arrays(grid)
-    sea = g.sea > 0
-    ts = jnp.where(sea, ts, 0.0)
-    td = jnp.where(sea, td, 0.0)
-    tau_x = jnp.where(sea, tau_x, 0.0)
-    tau_y = jnp.where(sea, tau_y, 0.0)
-    dts = jnp.zeros_like(ts)
-    dtd = jnp.zeros_like(ts)
-    if switches.ekman or switches.gent_mcwilliams:
-        out = _transport_tendencies(ts, td, tau_x, tau_y, g, numbers, switches)
-        for key in ("ekman", "gent_mcwilliams"):
-            dts = dts + out[key][0]
-            dtd = dtd + out[key][1]
-    if switches.diffusion:
-        a, b = _diffusion_tendencies(ts, td, g, numbers)
-        dts = dts + a
-        dtd = dtd + b
+    params = join_parameters(switches, numbers)
+    sea = grid.sea > 0
+    q, tau_x, tau_y = (jnp.where(sea, x, 0.0) for x in (jnp.stack([ts, td]), tau_x, tau_y))
+    rates = jnp.zeros_like(q)
+    if params.ekman or params.gent_mcwilliams:
+        wind = wind_mass_fluxes(tau_x, tau_y, grid, params) if params.ekman else None
+        rates = rates + transport_rates(q, wind, grid, params)[0].sum(axis=0)
+    if params.diffusion:
+        rates = rates + diffusion_rates(q, conductances(grid, params), grid)
     rho_c = numbers.sea_water_density * numbers.sea_water_heat_capacity
-    c1 = rho_c * numbers.mixed_layer_depth * dts
-    c2 = rho_c * numbers.deep_layer_depth * dtd
-    return jnp.where(sea, c1, 0.0), jnp.where(sea, c2, 0.0)
+    return tuple(jnp.where(sea, rho_c * depth * rate, 0.0)
+                 for depth, rate in zip((numbers.mixed_layer_depth, numbers.deep_layer_depth), rates))
 
 
 def deep_steady_state(t_obs, tau_x, tau_y, grid, numbers, switches, td_guess):

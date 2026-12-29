@@ -272,7 +272,8 @@ def test_unstable_substep_raises():
 
 
 def test_stable_substep_and_no_diffusion_do_not_raise():
-    from climt._components.codron_ocean.kernels import max_stable_substep
+    from climt._components.codron_ocean.kernels import conductances
+    from climt_fv.layers import max_stable_dt
     ocean = CodronOcean()
     state = _big_state(ocean)
     from climt._components.codron_ocean.geometry import build_ocean_grid
@@ -280,7 +281,7 @@ def test_stable_substep_and_no_diffusion_do_not_raise():
                             np.asarray(state["area_type"].values).astype(str),
                             get_constant("planetary_radius", "m"),
                             get_constant("planetary_rotation_rate", "s^-1"))
-    bound = max_stable_substep(grid, ocean._params)
+    bound = max_stable_dt(grid.area, *conductances(grid, ocean._params))
     assert bound < 3600.0
     CodronOcean(substep_seconds=0.9 * bound)(state, HOUR)
     CodronOcean(diffusion=False)(state, HOUR)

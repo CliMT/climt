@@ -8,9 +8,7 @@ from sympl import get_constant
 import climt
 from climt import CodronOcean
 from climt._components.codron_ocean.geometry import build_ocean_grid
-from climt._components.codron_ocean.kernels import (
-    OceanParameters, convective_adjustment, diffusion_tendencies, ocean_step,
-    transport_tendencies)
+from climt._components.codron_ocean.kernels import OceanParameters, ocean_step
 
 A = get_constant("planetary_radius", "m")
 OMEGA = get_constant("planetary_rotation_rate", "s^-1")
@@ -21,55 +19,6 @@ H1, H2 = 50.0, 150.0
 DT = 3600.0
 SLAB = CASE_7B._replace(ekman=False, gent_mcwilliams=False, diffusion=False,
                         convective_adjustment=False)
-OLD_DIAGS = ("ekman", "gent_mcwilliams", "diffusion", "upward_mass_flux")
-
-
-def _old_ocean_step(ts, td, forcing, grid, params, dt):
-    """Frozen copy of ocean_step at 5098d6a8: the bit-identity oracle."""
-    ts0 = np.array(ts, dtype=float, copy=True)
-    td0 = np.array(td, dtype=float, copy=True)
-    sea_cell = grid.sea > 0
-    ts = np.where(sea_cell, ts0, 0.0)
-    td = np.where(sea_cell, td0, 0.0)
-    tau_x = np.where(sea_cell, np.asarray(forcing["tau_x"], dtype=float), 0.0)
-    tau_y = np.where(sea_cell, np.asarray(forcing["tau_y"], dtype=float), 0.0)
-    heat_flux = np.where(sea_cell,
-                         np.asarray(forcing["net_downward_heat_flux"], dtype=float), 0.0)
-    rho, c = params.sea_water_density, params.sea_water_heat_capacity
-    hs, hd = params.mixed_layer_depth, params.deep_layer_depth
-
-    n = max(int(np.ceil(dt / params.substep_seconds)), 1)
-    sub = dt / n
-    acc = {k: np.zeros_like(ts) for k in
-           ("ekman", "gent_mcwilliams", "diffusion", "upward_mass_flux")}
-    transport = params.ekman or params.gent_mcwilliams
-    for _ in range(n):
-        if transport:
-            out = transport_tendencies(ts, td, tau_x, tau_y, grid, params)
-            for key in ("ekman", "gent_mcwilliams"):
-                dts, dtd = out[key]
-                ts = ts + sub * dts
-                td = td + sub * dtd
-                acc[key] += hs * dts + hd * dtd
-            acc["upward_mass_flux"] += out["upward_mass_flux"]
-        if params.diffusion:
-            dts, dtd = diffusion_tendencies(ts, td, grid, params)
-            ts = ts + sub * dts
-            td = td + sub * dtd
-            acc["diffusion"] += hs * dts + hd * dtd
-
-    ts = ts + grid.sea * dt * heat_flux / (rho * c * hs)
-    if params.convective_adjustment:
-        ts, td = convective_adjustment(ts, td, grid.sea, params)
-
-    land = grid.sea == 0
-    ts = np.where(land, ts0, ts)
-    td = np.where(land, td0, td)
-
-    diagnostics = {k: rho * c * acc[k] / n
-                   for k in ("ekman", "gent_mcwilliams", "diffusion")}
-    diagnostics["upward_mass_flux"] = acc["upward_mass_flux"] / n
-    return ts, td, diagnostics
 
 
 def _grid(nx=16, ny=8):
@@ -93,17 +42,9 @@ def _random(grid, seed=0):
     return ts, td, forcing
 
 
-def test_defaults_bit_identical():
+def test_defaults_are_case_7b():
+    """The options are off by default; test_codron_ocean_step.py holds what the step then gives."""
     assert CodronOcean()._params == CASE_7B
-    grid = _grid()
-    ts, td, forcing = _random(grid)
-    for dt in (DT, 6 * DT):
-        new = ocean_step(ts, td, forcing, grid, CASE_7B, dt)
-        old = _old_ocean_step(ts, td, forcing, grid, CASE_7B, dt)
-        np.testing.assert_array_equal(new[0], old[0])
-        np.testing.assert_array_equal(new[1], old[1])
-        for key in OLD_DIAGS:
-            np.testing.assert_array_equal(new[2][key], old[2][key])
 
 
 @pytest.mark.parametrize("t1_start", [271.5, 271.36])
@@ -202,7 +143,6 @@ def test_jax_options_parity():
     jax = pytest.importorskip("jax")
     jax.config.update("jax_enable_x64", True)
     import jax.numpy as jnp
-    from climt._components.codron_ocean.kernels_jax import ocean_step_jax
 
     grid = _grid()
     ts, td, forcing = _random(grid)
@@ -213,9 +153,9 @@ def test_jax_options_parity():
               np.full(ts.shape, 271.5), np.full(ts.shape, 271.5))]
     for params, f, t1, t2 in cases:
         ref = ocean_step(t1, t2, f, grid, params, DT)
-        out = ocean_step_jax(jnp.asarray(t1), jnp.asarray(t2),
-                             {k: jnp.asarray(v) for k, v in f.items()},
-                             grid, params, DT)
+        out = ocean_step(jnp.asarray(t1), jnp.asarray(t2),
+                         {k: jnp.asarray(v) for k, v in f.items()},
+                         grid, params, DT)
         for i in (0, 1):
             assert np.max(np.abs(np.asarray(out[i]) - ref[i])) <= 1e-10
         for key in ref[2]:

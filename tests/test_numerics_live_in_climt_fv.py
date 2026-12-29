@@ -16,8 +16,6 @@ EXEMPT = {
     "simple_physics/kernel.py": "keeps its published numerics",
     "sea_ice_itd/mechanics.py": "ridging spreads ice in thickness; climt-fv has no operator for it",
     "sea_ice_itd/transport.py": "calls climt_fv.ffsl_sweep",
-    "codron_ocean/kernels.py": "until climt-fv has the ocean's transport",
-    "codron_ocean/kernels_jax.py": "until climt-fv has the ocean's transport",
 }
 
 

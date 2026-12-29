@@ -1,11 +1,14 @@
 import numpy as np
+import pytest
 from climt import get_grid
+from climt_fv.layers import max_stable_dt
 from sympl import get_constant
 
 from climt._components.codron_ocean import kernels
 from climt._components.codron_ocean.geometry import build_ocean_grid
 from climt._components.codron_ocean.kernels import (
-    OceanParameters, diffusion_tendencies, convective_adjustment, ocean_step)
+    OceanParameters, conductances, convective_adjustment, diffusion_rates, ocean_step)
+from tests.golden import make_codron_ocean
 
 A = get_constant("planetary_radius", "m")
 OMEGA = get_constant("planetary_rotation_rate", "s^-1")
@@ -41,7 +44,7 @@ def test_diffusion_conserves_each_layer():
     shape = grid.area.shape
     ts = 280 + 20 * rng.random(shape)
     td = 270 + 10 * rng.random(shape)
-    dts, dtd = diffusion_tendencies(ts, td, grid, P)
+    dts, dtd = diffusion_rates(np.stack([ts, td]), conductances(grid, P), grid)
     for d in (dts, dtd):
         assert np.all(np.isfinite(d))
         assert abs(np.sum(grid.area * d)) / np.sum(grid.area * np.abs(d)) < 1e-12
@@ -139,13 +142,13 @@ def test_long_step_is_substepped_and_stable(monkeypatch):
         ts[row] += chk[row]
         td[row] += chk[row]
     calls = []
-    real = kernels.diffusion_tendencies
+    real = kernels.diffusion_rates
 
     def counted(*a, **k):
         calls.append(1)
         return real(*a, **k)
 
-    monkeypatch.setattr(kernels, "diffusion_tendencies", counted)
+    monkeypatch.setattr(kernels, "diffusion_rates", counted)
     p = P._replace(**{**OFF, "diffusion": True})
     zero = np.zeros(shape)
     forcing = {"net_downward_heat_flux": zero, "tau_x": zero, "tau_y": zero}
@@ -198,10 +201,9 @@ def test_upward_mass_flux_single_substep():
     td = ts - 0.5 - 10 * rng.random(shape)
     forcing = _forcing(shape, rng)
     _, _, diag = ocean_step(ts, td, forcing, grid, P, P.substep_seconds)
-    ref = kernels.transport_tendencies(ts, td, forcing["tau_x"],
-                                       forcing["tau_y"], grid, P)
-    np.testing.assert_allclose(diag["upward_mass_flux"],
-                               ref["upward_mass_flux"], rtol=1e-14, atol=0)
+    wind = kernels.wind_mass_fluxes(forcing["tau_x"], forcing["tau_y"], grid, P)
+    _, upward = kernels.transport_rates(np.stack([ts, td]), wind, grid, P)
+    np.testing.assert_allclose(diag["upward_mass_flux"], upward, rtol=1e-14, atol=0)
 
 
 def test_non_finite_land_values_do_not_leak():
@@ -234,21 +236,60 @@ def test_non_finite_land_values_do_not_leak():
     np.testing.assert_array_equal(out[1][land], bad["td"][land])
 
 
+def _longest_substep(grid, params):
+    return max_stable_dt(grid.area, *conductances(grid, params))
+
+
 def test_max_stable_substep_bounds():
-    assert kernels.max_stable_substep(_grid(128, 62), P) >= 3600.0
-    assert kernels.max_stable_substep(_grid(192, 94), P) >= 3600.0
-    assert kernels.max_stable_substep(_grid(256, 128), P) < 3600.0
+    assert _longest_substep(_grid(128, 62), P) >= 3600.0
+    assert _longest_substep(_grid(192, 94), P) >= 3600.0
+    assert _longest_substep(_grid(256, 128), P) < 3600.0
+
+
+def _grid_with_rows_on_the_poles(land_on="both"):
+    lat = np.arange(-90.0, 91.0, 10.0)
+    lat, lon = np.meshgrid(lat, np.arange(0.0, 360.0, 22.5), indexing="ij")
+    area_type = np.full(lat.shape, "sea", dtype=object)
+    area_type[0] = "land"
+    if land_on == "both":
+        area_type[-1] = "land"
+    return build_ocean_grid(lat, lon, area_type, A, OMEGA)
+
+
+@pytest.mark.filterwarnings("error")
+@pytest.mark.parametrize("path", ["numpy", pytest.param("jax", marks=pytest.mark.jax)])
+def test_rows_on_the_poles_run_if_they_are_land(path):
+    """The length of the polar faces and the distance across them are both 0."""
+    convert = np.asarray
+    if path == "jax":
+        jax = pytest.importorskip("jax")
+        jax.config.update("jax_enable_x64", True)
+        convert = jax.numpy.asarray
+    grid = _grid_with_rows_on_the_poles()
+    # The value of the ocean's own kernels, before climt-fv moved the heat.
+    np.testing.assert_allclose(_longest_substep(grid, P), 42312750.09103, rtol=1e-12)
+    rng = np.random.default_rng(8)
+    ts = 285 + 10 * rng.random(grid.area.shape)
+    forcing = {name: convert(x) for name, x in _forcing(ts.shape, rng).items()}
+    ts1, td1, diag = ocean_step(convert(ts), convert(ts - 5), forcing, grid, P, 6 * 3600.0)
+    for x in (ts1, td1, *diag.values()):
+        assert np.all(np.isfinite(np.asarray(x)))
+    assert np.abs(np.asarray(diag["diffusion"])).max() > 0
+
+
+def test_sea_on_a_pole_allows_no_useful_substep():
+    assert _longest_substep(_grid_with_rows_on_the_poles(land_on="south"), P) < 1e-6
 
 
 def test_max_stable_substep_no_open_faces():
     g = _grid()
     g = g._replace(open_m=np.zeros_like(g.open_m), open_z=np.zeros_like(g.open_z))
-    assert kernels.max_stable_substep(g, P) == np.inf
+    assert _longest_substep(g, P) == np.inf
 
 
 def test_max_stable_substep_is_stable_on_polar_checkerboard():
     grid = _grid(256, 128)
-    bound = kernels.max_stable_substep(grid, P)
+    bound = _longest_substep(grid, P)
     dt = 0.99 * bound
     p = P._replace(**{**OFF, "diffusion": True}, substep_seconds=dt)
     shape = grid.area.shape
@@ -261,3 +302,24 @@ def test_max_stable_substep_is_stable_on_polar_checkerboard():
                               "tau_y": zero}, grid, p, dt)
     assert np.max(np.abs(ts1 - 290)) <= 1.0
     assert np.max(np.abs(td1 - 280)) <= 1.0
+
+
+with np.load(make_codron_ocean.FILE) as _data:
+    GOLDEN = {key: _data[key] for key in _data.files}
+
+
+@pytest.mark.parametrize("path", ["numpy", pytest.param("jax", marks=pytest.mark.jax)])
+@pytest.mark.parametrize("case", make_codron_ocean.CASES)
+def test_a_day_is_that_of_the_ocean_before_climt_fv(case, path):
+    convert = np.asarray
+    if path == "jax":
+        jax = pytest.importorskip("jax")
+        jax.config.update("jax_enable_x64", True)
+        convert = jax.numpy.asarray
+    given = {key[3:]: value for key, value in GOLDEN.items() if key.startswith("in.")}
+    out = make_codron_ocean.run(given, case, convert)
+    assert {f"{case}.{name}" for name in out} == {key for key in GOLDEN if key.startswith(case + ".")}
+    for name, value in out.items():
+        old = GOLDEN[f"{case}.{name}"]
+        assert isinstance(value, np.ndarray) is (path == "numpy")
+        np.testing.assert_allclose(value, old, rtol=1e-12, atol=1e-12 * np.max(np.abs(old)), err_msg=name)
