@@ -3,7 +3,7 @@
 CORK fits its k-distributions to κ sampled on a uniform wavenumber grid at
 every node of its (T, p[, X_H2O[, X_CO2]]) grid. ``kappa_grid`` computes it
 with the line-by-line engine SOCRATES uses (``lines.load_lines`` ->
-``lines.adjust_lines`` -> ``lbl.absorption``) and the MT_CKD H2O continuum
+``lines.adjust_lines`` -> ``kernel.absorption``) and the MT_CKD H2O continuum
 (``continua.mtckd_*``)::
 
     κ = Σ_g q_g · k_g(T, p, f_g)  +  q_H2O · k_MT_CKD(T, p, x_H2O)
@@ -43,9 +43,9 @@ from typing import NamedTuple
 import numpy as np
 
 from climt._core.constants import CLIMT_CONSTANTS
-
-from . import continua, lbl
-from . import lines as lines_mod
+from climt.lbl import continua
+from climt.lbl import lines as lines_mod
+from climt.lbl.absorption import line_absorption, uniform_grid, water_continuum
 
 
 class LineSettings(NamedTuple):
@@ -66,19 +66,6 @@ MOLAR_MASS_G = {
     "N2O": 44.0128, "CO": 28.0106, "O2": 31.9988, "NO": 30.0061, "SO2": 64.0628,
     "NO2": 46.0055, "HNO3": 63.0129, "H2": 2.01588, "OCS": 60.0751,
 }
-
-
-def _uniform(nu_grid) -> tuple[float, float, int]:
-    nu = np.asarray(nu_grid, dtype=float)
-    if nu.ndim != 1 or nu.size == 0:
-        raise ValueError("nu_grid must be a non-empty 1-D array")
-    n = nu.size
-    if n == 1:
-        return float(nu[0]), 1.0, 1
-    dnu = (nu[-1] - nu[0]) / (n - 1)
-    if not dnu > 0 or np.max(np.abs(nu - (nu[0] + dnu * np.arange(n)))) > 1e-6 * dnu:
-        raise ValueError("nu_grid must be uniform and ascending (nu0 + i * dnu)")
-    return float(nu[0]), float(dnu), n
 
 
 def _molar_mass(gas: str) -> float:
@@ -114,20 +101,8 @@ def line_k(line_list, s: LineSettings, nu0: float, dnu: float, n: int,
            T: float, p: float, f: float) -> np.ndarray:
     """Line absorption at nu0 + i dnu, m2 per kg of the gas, self-broadened by
     its VMR ``f``. Zero for a gas with no lines."""
-    if line_list.nu.size == 0:
-        return np.zeros(n)
-    k = lbl.absorption(nu0, dnu, n, lines_mod.adjust_lines(line_list, T, p, f),
-                       s.cutoff_cm1, chi_factor=s.chi_factor,
-                       subtract_cutoff=s.subtract_cutoff, T=T)
-    return np.maximum(k, 0.0, out=k)
-
-
-def mtckd_k(k_self, k_foreign, T: float, p: float, x: float) -> np.ndarray:
-    """MT_CKD H2O continuum, m2 per kg of H2O, at the H2O VMR ``x``, from
-    ``continua.mtckd_self_k`` at T and ``continua.mtckd_foreign_k`` at (p, T)."""
-    rho = x * p / (continua.K_BOLTZ * T) * continua.M_H2O * 1e-3 / continua.N_A
-    k = k_self * rho + k_foreign * (1.0 - x)
-    return np.maximum(k, 0.0, out=k)
+    return line_absorption(line_list, nu0, dnu, n, T, p, f, cutoff=s.cutoff_cm1,
+                           chi_factor=s.chi_factor, subtract_cutoff=s.subtract_cutoff)
 
 
 def kappa_grid(*, composition: dict[str, float], background_gas: str | None,
@@ -162,7 +137,7 @@ def kappa_grid(*, composition: dict[str, float], background_gas: str | None,
     T_grid = np.asarray(T_grid, dtype=float)
     p_grid = np.asarray(p_grid, dtype=float)
     nu = np.asarray(nu_grid, dtype=float)
-    nu0, dnu, n = _uniform(nu)
+    nu0, dnu, n = uniform_grid(nu)
     if co2_vmr_grid is not None and h2o_vmr_grid is None:
         raise ValueError("co2_vmr_grid requires h2o_vmr_grid (the CO2 axis follows the "
                          "H2O axis)")
@@ -239,7 +214,7 @@ def kappa_grid(*, composition: dict[str, float], background_gas: str | None,
             k_c = None
             if use_mtckd:
                 k_for = continua.mtckd_foreign_k(nu, p, T)
-                k_c = [mtckd_k(k_self, k_for, T, p, f) for f in own["H2O"][0]]
+                k_c = [water_continuum(k_self, k_for, T, p, f) for f in own["H2O"][0]]
             for iX in range(nX):
                 for iC in range(nC):
                     acc = np.zeros(n)           # summed in float64, then stored

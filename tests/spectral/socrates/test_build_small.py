@@ -162,7 +162,7 @@ def test_source_by_band_hash_and_loader(tmp_path, monkeypatch):
     band hashes exactly as a recipe without the key, so its cached fit is
     reused."""
     from scripts.spectral.socrates import build as build_mod
-    from scripts.spectral.data import lines as lines_mod
+    from climt.lbl import lines as lines_mod
     from scripts.spectral.socrates.build import _gas_hash
     par = tmp_path / "co2_all_iso.par"
     par.write_text(" 21  750.000000 1.000E-20 1.000E+00.07000.090  100.00000.75 0.000000\n")

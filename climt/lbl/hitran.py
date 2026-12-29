@@ -11,11 +11,14 @@ confirmed); and for hapi, R.V. Kochanov et al., JQSRT 177, 15-30 (2016).
 """
 from __future__ import annotations
 
+import contextlib
 import datetime
 import hashlib
+import io
 import json
 import os
 import shutil
+import socket
 import tempfile
 from pathlib import Path
 
@@ -28,6 +31,8 @@ CITATIONS = [
     "R.V. Kochanov et al., HITRAN Application Programming Interface (HAPI), "
     "J. Quant. Spectrosc. Radiat. Transfer 177, 15-30 (2016)",
 ]
+#: Give up on HITRANonline after this many seconds without any data.
+STALLED_AFTER = 60.0
 RECORD_LENGTH = 160
 
 
@@ -135,7 +140,9 @@ def fetch_lines(gas: str, nu_min: float, nu_max: float, *,
     d = cache_dir()
     if offline:
         raise FileNotFoundError(f"no cached HITRAN lines for {name} ({iso}) over "
-                                f"{nu_min:g}-{nu_max:g} cm-1 in {d} (offline)")
+                                f"{nu_min:.8g}-{nu_max:.8g} cm-1 in {d} (offline). "
+                                "Unset CLIMT_HITRAN_OFFLINE to fetch them, or set "
+                                "CLIMT_HITRAN_DIR to a directory that has them")
     hapi = import_hapi()
 
     ids = _global_ids(hapi, mol, isotopologues)
@@ -152,8 +159,13 @@ def fetch_lines(gas: str, nu_min: float, nu_max: float, *,
         table = f"{name}_{iso_tag}"
         old_db = hapi.VARIABLES.get("BACKEND_DATABASE_NAME")
         hapi.VARIABLES["BACKEND_DATABASE_NAME"] = tmp
+        old_timeout = socket.getdefaulttimeout()
+        socket.setdefaulttimeout(STALLED_AFTER)     # hapi sets none of its own
         try:
-            hapi.fetch_by_ids(table, ids, nu_min, nu_max)
+            print(f"fetching {name} lines, {nu_min:.8g}-{nu_max:.8g} cm-1, from HITRANonline "
+                  f"into {d}", flush=True)
+            with contextlib.redirect_stdout(io.StringIO()):     # a line per 64 kB
+                hapi.fetch_by_ids(table, ids, nu_min, nu_max)
         except Exception as e:
             raise RuntimeError(f"fetching HITRAN lines for {name} ({iso}) over "
                                f"{nu_min:g}-{nu_max:g} cm-1 from HITRANonline failed "
@@ -161,6 +173,7 @@ def fetch_lines(gas: str, nu_min: float, nu_max: float, *,
                                "Offline, put a covering .par and sidecar in that "
                                "directory or set CLIMT_HITRAN_DIR.") from e
         finally:
+            socket.setdefaulttimeout(old_timeout)
             if old_db is not None:
                 hapi.VARIABLES["BACKEND_DATABASE_NAME"] = old_db
         data = Path(tmp) / f"{table}.data"
@@ -181,8 +194,8 @@ def fetch_lines(gas: str, nu_min: float, nu_max: float, *,
                              f"pinned sha256 {sha256}; not cached")
         meta = {
             "gas": name, "nu_min": nu_min, "nu_max": nu_max, "isotopologues": iso,
-            "fetched_utc": datetime.datetime.now(datetime.timezone.utc)
-                           .isoformat(timespec="seconds"),
+            "fetched_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(
+                timespec="seconds"),
             "hapi_version": str(getattr(hapi, "HAPI_VERSION", "?")),
             "hitran_edition": _hitran_edition(hapi),
             "sha256": digest, "source": "HITRANonline",

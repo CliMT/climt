@@ -9,8 +9,8 @@ import pytest
 
 pytest.importorskip("hapi")
 
-from scripts.spectral.data import lbl, lines  # noqa: E402
-from tests.spectral.conftest import write_synthetic_par  # noqa: E402
+from climt.lbl import kernel, lines  # noqa: E402
+from tests.lbl.conftest import write_synthetic_par  # noqa: E402
 
 # Synthetic line lists (seeded; no network): dense enough that the two-grid and
 # brute-force sums are tested over many overlapping lines, with HITRAN-like
@@ -42,8 +42,8 @@ def _absorption(gas, b0, b1, cutoff, p, T, gf, **kw):
     ll = _load(gas, b0 - cutoff, b1 + cutoff)
     adj = lines.adjust_lines(ll, T, p, gf)
     n = int(round((b1 - b0) / DNU))
-    two = lbl.absorption(b0 + 0.5 * DNU, DNU, n, adj, cutoff, T=T, **kw)
-    brute = lbl.absorption(b0 + 0.5 * DNU, DNU, n, adj, cutoff, T=T, brute=True, **kw)
+    two = kernel.absorption(b0 + 0.5 * DNU, DNU, n, adj, cutoff, T=T, **kw)
+    brute = kernel.absorption(b0 + 0.5 * DNU, DNU, n, adj, cutoff, T=T, brute=True, **kw)
     return two, brute
 
 
@@ -95,8 +95,8 @@ def test_cores_wider_than_cutoff_are_exact(subtract_cutoff, chi):
     adj = (lc, np.ones(3), aL, 0.4 * aL, 0.6 * aL, np.full(3, 1e-3))
     nu0, n = 480.0, 50000
     kw = dict(T=250.0, subtract_cutoff=subtract_cutoff, chi_factor=chi)
-    two = lbl.absorption(nu0, DNU, n, adj, 10.0, **kw)
-    brute = lbl.absorption(nu0, DNU, n, adj, 10.0, brute=True, **kw)
+    two = kernel.absorption(nu0, DNU, n, adj, 10.0, **kw)
+    brute = kernel.absorption(nu0, DNU, n, adj, 10.0, brute=True, **kw)
     assert two.min() >= 0.0
     assert np.all(two[brute == 0.0] == 0.0)
     np.testing.assert_allclose(two, brute, rtol=0, atol=1e-12 * brute.max())
@@ -106,7 +106,7 @@ def test_deterministic():
     ll = _load("co2", 660.0 - 25.0, 670.0 + 25.0)
     adj = lines.adjust_lines(ll, 250.0, 1e4, 0.5)
     n = int(round(10.0 / DNU))
-    runs = [lbl.absorption(660.0, DNU, n, adj, 25.0, T=250.0,
+    runs = [kernel.absorption(660.0, DNU, n, adj, 25.0, T=250.0,
                            chi_factor="co2_perrin_hartmann_1989") for _ in range(3)]
     for k in runs[1:]:
         assert np.array_equal(k, runs[0])
@@ -127,7 +127,7 @@ def test_single_line_integral():
     nu0 = centre - cutoff - 1.0
     n = int(round((2.0 * cutoff + 2.0) / DNU))
     for brute in (False, True):
-        k = lbl.absorption(nu0, DNU, n, adj, cutoff, T=250.0, brute=brute)
+        k = kernel.absorption(nu0, DNU, n, adj, cutoff, T=250.0, brute=brute)
         integral = k.sum() * DNU
         print(f"brute={brute}: integral/S = {integral / S:.5f}")
         assert integral == pytest.approx(S, rel=1e-2)
@@ -138,12 +138,12 @@ def test_chi_factor_values():
     b1 = 0.0888 - 0.16 * np.exp(-0.0041 * T)
     b2 = 0.0 + 0.0526 * np.exp(-0.00152 * T)
     expected = np.exp(-b1 * 27.0 - b2 * 20.0)
-    b_co2, b_n2 = lbl.ph1989_coefficients(T)
+    b_co2, b_n2 = kernel.ph1989_coefficients(T)
     np.testing.assert_allclose(b_co2[:2], [b1, b2], rtol=1e-14)
     # Pure self-broadening (alpha_air = 0) gives the CO2-broadened factor alone.
-    assert lbl.chi_ph1989(50.0, 0.0, 1.0, b_co2, b_n2) == pytest.approx(expected, rel=1e-13)
-    assert lbl.chi_ph1989(-50.0, 0.0, 1.0, b_co2, b_n2) == pytest.approx(expected, rel=1e-13)
-    assert lbl.chi_ph1989(2.0, 0.3, 1.0, b_co2, b_n2) == 1.0
+    assert kernel.chi_ph1989(50.0, 0.0, 1.0, b_co2, b_n2) == pytest.approx(expected, rel=1e-13)
+    assert kernel.chi_ph1989(-50.0, 0.0, 1.0, b_co2, b_n2) == pytest.approx(expected, rel=1e-13)
+    assert kernel.chi_ph1989(2.0, 0.3, 1.0, b_co2, b_n2) == 1.0
 
     # End to end: one self-broadened line, k at 50 cm-1 with and without chi.
     centre = 700.0
@@ -151,8 +151,8 @@ def test_chi_factor_values():
     n = 200001
     nu0 = centre - 100.0
     for brute in (True, False):
-        k0 = lbl.absorption(nu0, DNU, n, adj, 100.0, T=T, brute=brute)
-        k1 = lbl.absorption(nu0, DNU, n, adj, 100.0, T=T, brute=brute,
+        k0 = kernel.absorption(nu0, DNU, n, adj, 100.0, T=T, brute=brute)
+        k1 = kernel.absorption(nu0, DNU, n, adj, 100.0, T=T, brute=brute,
                             chi_factor="co2_perrin_hartmann_1989")
         i = int(round(50.0 / DNU))  # nu = centre - 50, on a coarse node
         assert k1[i] / k0[i] == pytest.approx(expected, rel=1e-9)
@@ -229,8 +229,8 @@ def test_mask_zeroes_excluded_points():
     keep = np.ones(n, dtype=bool)
     keep[1000:3000] = False
     for brute in (False, True):
-        full = lbl.absorption(665.0, DNU, n, adj, 25.0, T=250.0, brute=brute)
-        k = lbl.absorption(665.0, DNU, n, adj, 25.0, T=250.0, mask=keep, brute=brute)
+        full = kernel.absorption(665.0, DNU, n, adj, 25.0, T=250.0, brute=brute)
+        k = kernel.absorption(665.0, DNU, n, adj, 25.0, T=250.0, mask=keep, brute=brute)
         assert np.all(k[~keep] == 0.0)
         assert np.array_equal(k[keep], full[keep])
 
@@ -238,5 +238,5 @@ def test_mask_zeroes_excluded_points():
 def test_no_lines_gives_zero():
     empty = tuple(np.zeros(0) for _ in range(6))
     for brute in (False, True):
-        k = lbl.absorption(600.0, DNU, 1000, empty, 25.0, T=250.0, brute=brute)
+        k = kernel.absorption(600.0, DNU, 1000, empty, 25.0, T=250.0, brute=brute)
         assert k.shape == (1000,) and np.all(k == 0.0)

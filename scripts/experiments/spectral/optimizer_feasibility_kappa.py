@@ -30,8 +30,8 @@ import numpy as np  # noqa: E402
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import earth_kfit_ladder as L  # noqa: E402
-from scripts.spectral.data import continua, lbl  # noqa: E402
-from scripts.spectral.data import lines as lines_mod  # noqa: E402
+from climt.lbl import continua, kernel  # noqa: E402
+from climt.lbl import lines as lines_mod  # noqa: E402
 from scripts.spectral.data.kappa import mass_fractions  # noqa: E402
 
 lc = L.lc
@@ -99,7 +99,7 @@ def line_lists(gas):
 def line_k(gas, pieces, T, p, f):
     out = np.zeros(NNU)
     for i0, n, ll in pieces:
-        k = lbl.absorption(lc.NU_MIN + i0 * lc.DNU, lc.DNU, n, lines_mod.adjust_lines(ll, T, p, f),
+        k = kernel.absorption(lc.NU_MIN + i0 * lc.DNU, lc.DNU, n, lines_mod.adjust_lines(ll, T, p, f),
                            CUT[gas], subtract_cutoff=(gas == "H2O"), T=T)
         out[i0:i0 + n] = np.maximum(k, 0.0)
     return out

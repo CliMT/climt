@@ -3,6 +3,7 @@ include AUTHORS.rst
 
 include CONTRIBUTING.rst
 include HISTORY.rst
+include HISTORY-1.0-details.rst
 include LICENSE
 include README.rst
 recursive-include climt/_data * *.npy

@@ -8,7 +8,8 @@ import hapi  # noqa: F401  (required: any CORK build needs hapi's partition sums
 import numpy as np
 import pytest
 
-from scripts.spectral.data import continua, kappa, lbl, lines
+from climt.lbl import continua, kernel, lines
+from scripts.spectral.data import kappa
 from scripts.spectral.data.kappa import LineSettings
 
 # g mol-1, the values kappa.py weights by (as CORK's CIA conversion uses).
@@ -73,7 +74,7 @@ def fake_mtckd(monkeypatch):
 def _gas_k(gas, T, p, f, settings, brute=False, nu=NU):
     """Line k of ``gas`` per kg of that gas, straight from the engine."""
     adj = lines.adjust_lines(_fake_lines(gas), T, p, f)
-    k = lbl.absorption(nu[0], DNU, nu.size, adj, settings.cutoff_cm1, T=T,
+    k = kernel.absorption(nu[0], DNU, nu.size, adj, settings.cutoff_cm1, T=T,
                        chi_factor=settings.chi_factor,
                        subtract_cutoff=settings.subtract_cutoff, brute=brute)
     return np.maximum(k, 0.0)

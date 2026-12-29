@@ -102,7 +102,10 @@ def cia_k(blocks, nu, T, M1, M2):
         x = nu[sel]
         idx = idx[np.argsort(Ts[idx], kind="stable")]
         tt = Ts[idx]
-        f = lambda b: np.interp(x, blocks[b].nu, blocks[b].sigma)
+
+        def f(b):
+            return np.interp(x, blocks[b].nu, blocks[b].sigma)
+
         if T <= tt[0]:
             sigma[sel] = f(idx[0])
         elif T >= tt[-1]:
@@ -271,6 +274,6 @@ def xsc_k(blocks, nu, p, T, M):
                 continue
             b = blocks[c]
             n = b.sigma.size
-            l = np.floor((n - 1) * (x - b.nu[0]) / (b.nu[-1] - b.nu[0]) + 0.5).astype(int)
-            out[sel] += wc * b.sigma[np.clip(l, 0, n - 1)]
+            i = np.floor((n - 1) * (x - b.nu[0]) / (b.nu[-1] - b.nu[0]) + 0.5).astype(int)
+            out[sel] += wc * b.sigma[np.clip(i, 0, n - 1)]
     return out * 1.0e-4 * N_A / (M * 1.0e-3)

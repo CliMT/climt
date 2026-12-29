@@ -35,10 +35,12 @@ from pathlib import Path
 
 import numpy as np
 
+from climt.lbl import continua, mtckd
+from climt.lbl.absorption import uniform_grid, water_continuum
+from climt.lbl.lines import import_hapi
+
 from ..cork.build import add_cia, kappa_call_args, resolve_data
-from ..data import continua, mtckd
-from ..data.kappa import _uniform, line_k, load_line_list, mass_fractions, mtckd_k
-from ..data.lines import import_hapi
+from ..data.kappa import line_k, load_line_list, mass_fractions
 
 ENGINE_VERSION = 2
 CACHE_DIR = Path(__file__).resolve().parents[3] / "spectral_build" / "optimize_cache"
@@ -92,7 +94,7 @@ class Absorption:
 
 def _continuum_k(nu, T: float, p: float, x: float) -> np.ndarray:
     """MT_CKD absorption at the H2O volume mixing ratio ``x``, m2 per kg of H2O."""
-    return mtckd_k(continua.mtckd_self_k(nu, T), continua.mtckd_foreign_k(nu, p, T), T, p, x)
+    return water_continuum(continua.mtckd_self_k(nu, T), continua.mtckd_foreign_k(nu, p, T), T, p, x)
 
 
 def resolve_recipe(recipe):
@@ -147,7 +149,7 @@ def _vmr(recipe, profile, runtime, i: int) -> dict[str, float]:
 
 
 def _compute(recipe, profile, runtime, nu, lines, use_mtckd: bool, q: list[dict]) -> dict:
-    nu0, dnu, n = _uniform(nu)
+    nu0, dnu, n = uniform_grid(nu)
     line_lists = {g: load_line_list(g, s, nu0, nu[-1]) for g, s in lines.items()}
     nlay = profile.p_mid.size
     gas = {g: np.zeros((nlay, n), np.float32) for g in runtime}

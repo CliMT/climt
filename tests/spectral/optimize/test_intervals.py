@@ -12,7 +12,7 @@ from scripts.cork_cloud_optics.build_table import band_average
 from scripts.spectral.cork.build import nu_grid
 from scripts.spectral.cork.k_distribution import g_quadrature, k_at_nodes, kappa_to_k_coeffs
 from scripts.spectral.cork.planck_fraction import planck_flux
-from scripts.spectral.data import continua
+from climt.lbl import continua
 from scripts.spectral.optimize import clouds, intervals
 from scripts.spectral.optimize.absorption import Absorption
 from scripts.spectral.optimize.intervals import (cell_slices, gas_changes, interval_error,

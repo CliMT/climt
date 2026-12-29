@@ -1,6 +1,6 @@
-"""The spectral builder no longer uses linepyline (Task 7): a build reads
-fetched HITRAN lines only, and linepyline survives under scripts/spectral only
-in comments and docstrings."""
+"""Neither the spectral builder nor climt.lbl uses linepyline: a build reads
+fetched HITRAN lines only, and linepyline survives in their code only in
+comments and docstrings."""
 import ast
 import io
 import subprocess
@@ -52,7 +52,8 @@ def _code_mentions(path):
 
 def test_linepyline_only_in_comments():
     res = subprocess.run(["git", "grep", "-l", "--untracked", "linepyline", "--", "scripts/spectral/**/*.py",
-                          "scripts/spectral/*.py"], cwd=REPO, capture_output=True, text=True)
+                          "scripts/spectral/*.py", "climt/lbl/*.py",
+                          "climt/_components/lbl/*.py"], cwd=REPO, capture_output=True, text=True)
     assert res.returncode in (0, 1), res.stderr
     bad = {f: _code_mentions(REPO / f) for f in res.stdout.split()}
     bad = {f: ls for f, ls in bad.items() if ls}
@@ -60,6 +61,6 @@ def test_linepyline_only_in_comments():
 
 
 def test_linepyline_source_is_refused():
-    from scripts.spectral.data import lines
+    from climt.lbl import lines
     with pytest.raises(ValueError, match='"hitran"'):
         lines.load_lines("CO2", 600.0, 700.0, "linepyline")
