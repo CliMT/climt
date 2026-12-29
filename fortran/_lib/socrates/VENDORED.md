@@ -76,7 +76,7 @@ What the threads share, and why that is safe:
 - **Everything else that is static** is read only during `runes` (sections 1 to 3).
 
 The blocks do not depend on the number of threads, so neither do the results, bit
-for bit. A column's results do depend by round-off (about 1e-12 relative) on the
+for bit. A column's results do depend by round-off (1e-12 relative on macOS, 1e-10 on Linux) on the
 columns that share its call of `runes`: a cloud-free column is solved by the clear
 or the cloudy code according to the others. One call with all columns did this too.
 
