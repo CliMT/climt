@@ -59,7 +59,7 @@ class LineByLineLongwaveRadiation(DiagnosticComponent):
             place of ``n_angles``.
         isotopologues: (1,) for each gas's most abundant one, or "all". Use "all"
             to compare with CORK or RRTMG: it lowers the OLR of a mid-latitude
-            summer column by 1.7 W m-2.
+            summer column by 1.8 W m-2.
         source: "hitran", or the path of a HITRAN .par file with every gas.
 
     ``wavenumber`` holds the centres of the output bins and ``wavenumber_edges``
