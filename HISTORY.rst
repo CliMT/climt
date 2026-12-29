@@ -5,6 +5,11 @@ History
 Unreleased
 ----------
 
+* **Changed** — SOCRATES runs on OpenMP threads (``OMP_NUM_THREADS``, as RRTMG does), over blocks of
+  32 columns. It ran on one thread whatever the setting. The number of threads does not change the results;
+  the blocks change them by round-off (up to about 1e-12 of a field's largest value).
+  Longwave and shortwave of 640 cloudy TRAPPIST-1e columns take 1.0 s on 4 threads instead of 5.9;
+  the blocks alone make one thread 1.7 times faster. ``climt-fortran`` must be rebuilt.
 * **Fixed** — the ``climt-fortran`` wheels carry the licences of climt, RRTMG_LW, RRTMG_SW, the
   Mersenne Twister and SOCRATES.
 * **Added** — ``examples/simcloud_test/amip_runs.py`` takes ``--heat-convergence FILE`` with
