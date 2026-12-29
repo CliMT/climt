@@ -14,6 +14,7 @@ spectral table builders in ``scripts/spectral/`` use the same code.
   temperature. ``planck``, ``brightness_temperature``: black bodies.
 - ``ColumnOptics``: optical depths of a column's layers.
 - ``longwave_fluxes``, ``heating_rate``: a column, from its optical depths.
+- ``mls_state``: a climt state to try ``climt.LineByLineLongwaveRadiation`` on.
 
 ``CITATIONS`` lists what to cite.
 """
@@ -36,6 +37,7 @@ from .absorption import (  # noqa: E402
 from .column import heating_rate, longwave_fluxes  # noqa: E402
 from .optics import ColumnOptics  # noqa: E402
 from .planck import brightness_temperature, planck  # noqa: E402
+from .profiles import mls_state  # noqa: E402
 
 CITATIONS = hitran.CITATIONS + mtckd.CITATIONS + kernel.CITATIONS + cia_files.CITATIONS
 
@@ -43,5 +45,5 @@ __all__ = [
     "CITATIONS", "ColumnOptics", "absorption_coefficient",
     "brightness_temperature", "cia_files", "continua",
     "cross_section", "heating_rate", "hitran", "kernel", "lines", "load_gas_lines",
-    "longwave_fluxes", "molar_mass", "mtckd", "planck",
+    "longwave_fluxes", "mls_state", "molar_mass", "mtckd", "planck",
 ]
