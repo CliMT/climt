@@ -394,7 +394,9 @@ def test_a_stable_surface_layer_does_not_convect():
     ``sfcflg``."""
     arguments = list(port_arguments(june_columns("unstable")))
     surface = arguments[8]
-    arguments[2] = np.where(np.arange(30)[:, None] < 4, 300.0, arguments[2])    # neutral up to a top at layer 4
+    # Neutral up to a top at layer 4, but not exactly: round-off would decide where a parcel stops.
+    layer = np.arange(30)[:, None]
+    arguments[2] = np.where(layer < 4, 300.0 - 1e-4 * layer, arguments[2])
     for richardson, convective in ((0.0, True), (1e-6, False)):
         arguments[8] = surface._replace(richardson=np.full(4, richardson))
         closure = ysu_closure(*arguments)
