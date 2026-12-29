@@ -8,7 +8,7 @@
 
 **Tech Stack:** NumPy, JAX (optional), climt-fv, pytest.
 
-**Spec:** CliMT/climt#266; `docs/superpowers/plans/2026-12-26-cloud-physics-for-climt-fv.md`; `docs/user-guide/cloud_physics.qmd`. **Status:** awaiting Joy's review.
+**Spec:** CliMT/climt#266; `docs/superpowers/plans/2026-12-26-cloud-physics-for-climt-fv.md`; `docs/user-guide/cloud_physics.qmd`. **Status:** Joy asked on 29 December for a comparison with published schemes before any code; it is below. Awaiting Joy's decision.
 
 ## The idea
 
@@ -25,10 +25,34 @@ and the rest leaves through the bottom. In words: the outflow is that of the rai
 
 S and E depend on r, so each layer is passed twice: r without them, then S and E, then r again. Both are limited so that they cannot overshoot: S = q_c M k/(1 + k) with k = Δt·rate/cloud, and E = E_sat e/(E_sat + e) with e = Δt·rate and E_sat what would saturate the layer.
 
+## Compared with published schemes
+
+Survey of 29 December. Read in full text or in the code: RegCM4.5 (Nogherotto et al. 2016), ICON (Bolt and Omanovic 2026), the rain-shaft tests for E3SM (Dong et al. 2026), ECMWF's `cloudsc.F90`, GFDL's `gfdl_cld_mp.F90`, `kessler.F90` of CAM, the documentation of `CloudMicrophysics.jl`. The other names below are known from abstracts or from papers that cite them. A second search with a local model was stopped for lack of memory, so papers may be missing.
+
+| Piece | Published | Here |
+|---|---|---|
+| Fall over many layers | ECMWF (since 2006), RegCM and GFDL (its default): backward Euler, upstream, layer by layer from the top. ICON: half implicit. RegCM's paper calls it stable at any step and highly diffusive for fast species. ICON's paper finds some diffusion necessary: one fall speed for all drops otherwise makes shocks that a real spectrum does not have | The same, but V is that of the rain at the end of the step. ECMWF's code has a constant V for rain, GFDL's that of the start |
+| Cloud to rain | A rate of 1e-3 1/s above a threshold: 1 g/kg (Klemp and Wilhelmson 1978, CAM's Kessler), 0.5 g/kg (CliMA), 0.5 g/m3 (RegCM's option). Others have a smooth threshold (Sundqvist) or none but the number of droplets (Khairoutdinov and Kogan 2000, ECMWF's present choice) | Klemp and Wilhelmson's |
+| Evaporation | Fitted to Earth (Kessler; Klemp and Wilhelmson), or a sum over the spectrum | A sum over the spectrum, for any planet |
+| Heat | RegCM, after ECMWF: T - (L/c_p) liquid is conserved, with constant L and c_p. GFDL: rain carries heat | That of RegCM |
+| Other planets | Condensate falls out in the step it forms, or above a threshold, and evaporates on the way (LMD's model for exoplanets and for Uranus and Neptune). TitanMPAS keeps no cloud. TRAMS has size bins | Rain stays in the air between steps |
+
+**Measured,** 10 mm/h as in the table below, kg m-2:
+
+- *Evaporation* agrees within 4 % with the textbook sum over a Marshall-Palmer spectrum, from 0.01 to 3 g of rain per m3. Klemp and Wilhelmson's fit gives 1.65 to 1.7 times as much.
+- *Which piece matters.* Earth, 2 h, 60 s steps, 9.46 at the ground: threshold 0.25 g/kg +2 %; Khairoutdinov and Kogan or Sundqvist -2 %; half the sweeping up -10 %; half the evaporation +17 %, twice -14 %. Once it rains, rain sweeps up the cloud, and the threshold only sets when the first rain falls. So the guess matters less than feared, on Titan too: cloud after 12 h is 3.05 at 1 g/kg and 2.35 at 0.1 g/kg.
+- *Carrying the rain* matters most where drops fall for hours. If it falls out within the step, as in `SundqvistCondensation`, 11.3 instead of 9.5 reach the ground on Earth, and 38 instead of 9 on Titan in 24 h (600 s steps).
+- *V at the end of the step* is worth its Newton steps: on Earth at 600 s the rain at the ground is 4 % too high, with V from the start of the step 15 %.
+
+**What follows**
+
+- Nothing in the method is untested, and none of the published codes that were read does it for a condensible of choice. This component is for that: any planet's liquid, rain that takes many steps to fall, and derivatives with JAX.
+- For Earth's clouds with ice the work is done. ECMWF's scheme exists in Python as sympl components (`stubbiali/gt4py-dwarf-p-cloudsc`, Apache 2.0; Ubbiali et al. 2025, GMD 18, 529), and in Fortran, C and other Python forms (`ecmwf-ifs/dwarf-p-cloudsc`). It is for water only and needs GT4Py or a compiler. So before CliMT/climt#267 is planned: try that scheme in climt for Earth, and write ice here only for what it cannot do.
+
 ## Decisions for Joy
 
 1. **Which heat budget closes.** Proposed: climt's own, Σ M (c_pd T + L_v q), as in `HuangCondensation` and the boundary layers. Then the column's heat changes only by what radiation and the surface put in. climt-fv's box keeps the complete enthalpy, with the heat capacities of vapour and liquid, and the rain takes its heat along. In climt that would disagree with every other component. The price: the condensed amount differs from the complete one by 1.4 % in the median for water and 2 % for methane, and in 5 % of 5000 random layers (30 to 130 % humidity, 220 to 310 K and 75 to 95 K) by more than 9 % and 16 %.
-2. **Liquid only, for now.** Saturation is over liquid at any temperature. Against the curve of climt's other schemes, which goes over to ice between 268 and 233 K, the air can hold 12 % more vapour at 250 K and 53 % more at 230 K. So on Earth this first version is for warm cloud and for comparison with climt-fv's box, not for a whole troposphere. On Titan nothing is lost by it. Ice is CliMT/climt#267 and would come next, in the same component.
+2. **Liquid only, for now.** Saturation is over liquid at any temperature. Against the curve of climt's other schemes, which goes over to ice between 268 and 233 K, the air can hold 12 % more vapour at 250 K and 53 % more at 230 K. So on Earth this first version is for warm cloud and for comparison with climt-fv's box, not for a whole troposphere. On Titan nothing is lost by it. Ice is CliMT/climt#267. For Earth, ECMWF's scheme is to be tried first (see above).
 3. **A layer is all cloud or none.** That suits thin layers and small areas. A GCM cell needs a cloud fraction, as in `SundqvistCondensation`. Nothing here replaces that component or becomes a default.
 4. **The name** `BulkMicrophysics`: the usual word for schemes that carry the mass of cloud and rain but not the sizes of drops.
 
@@ -134,7 +158,7 @@ evaporated = minimum(room * wanted / (room + wanted), available + formed)       
 
 - `has_jax_kernel = True`; `merging` and `threshold` are its JAX parameters.
 
-- [ ] **Step 1: Failing tests:** heat and water close to 1e-14 of the column for water and methane, at steps of 1, 600 and 3600 s, with random contents, some below 0; no layer above saturation by more than 1e-12; no cloud and no supersaturation leaves the state bit for bit; with `threshold=np.inf` and no rain, cloud and vapour are those of `condensing_mass`; the 10 mm/h case of the table at 600 s is within 5 % of 20 s steps in both sums, a bound the docstring states; the planet loaded later; JAX equals NumPy to 1e-12, and `jax.grad` of the ground rain by `threshold` equals a centred difference to 1e-6.
+- [ ] **Step 1: Failing tests:** the evaporation of `rain_rates` on Earth is within 5 % of the sum over a Marshall-Palmer spectrum with ventilation 0.78 + 0.31 Sc^(1/3) Re^(1/2), written out in the test; heat and water close to 1e-14 of the column for water and methane, at steps of 1, 600 and 3600 s, with random contents, some below 0; no layer above saturation by more than 1e-12; no cloud and no supersaturation leaves the state bit for bit; with `threshold=np.inf` and no rain, cloud and vapour are those of `condensing_mass`; the 10 mm/h case of the table at 600 s is within 5 % of 20 s steps in both sums, a bound the docstring states; the planet loaded later; JAX equals NumPy to 1e-12, and `jax.grad` of the ground rain by `threshold` equals a centred difference to 1e-6.
 - [ ] **Step 2: Implement.** Conservation case in `tests/test_conservation.py`. Commit.
 - [ ] **Step 3: Time** a step on 30 × 1 and 30 × 2048 cells, NumPy and compiled JAX, and write both on the docs page.
 
@@ -150,7 +174,7 @@ evaporated = minimum(room * wanted / (room + wanted), available + formed)       
 
 ## Not in this plan
 
-- Ice and snow: CliMT/climt#267, to be planned once this is reviewed.
+- Ice and snow: CliMT/climt#267, after a trial of ECMWF's scheme for Earth.
 - Air properties of Mars, the hot Jupiter and TRAPPIST-1e (CliMT/climt#264): until then the component raises there, naming the missing constant.
 - Layers that lose mass by rain. All of climt's columns keep their pressure; on Earth 10 mm of rain is 1 hPa.
 - Simulations. None is needed; a comparison with climt-fv's cloudy box would go through the queue after Joy's agreement.
