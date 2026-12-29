@@ -17,6 +17,7 @@ def test_registered_values():
     assert get_constant("heat_capacity_of_sea_water", "J/kg/degK") == 3991.87   # TEOS-10 cp0
     assert get_constant("density_of_sea_water", "kg/m^3") == 1026.0
     assert get_constant("freezing_temperature_of_sea_water", "degK") == 271.35
+    assert get_constant("thermal_expansion_coefficient_of_sea_water", "degK^-1") == 1.67e-4  # Vallis (2017), Table 1.2
     assert get_constant("density_of_snow_on_sea_ice", "kg/m^3") == 300.0
     assert get_constant("thermal_conductivity_of_snow_on_sea_ice", "W/m/degK") == 0.31
 

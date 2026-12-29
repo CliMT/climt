@@ -10,6 +10,9 @@ CLIMT_CONSTANTS = {
     "heat_capacity_of_sea_water": (3991.87, "J/kg/degK"),
     "density_of_sea_water": (1026.0, "kg/m^3"),
     "freezing_temperature_of_sea_water": (271.35, "degK"),
+    # Vallis (2017), Atmospheric and Oceanic Fluid Dynamics, Table 1.2: a mean value.
+    # The real one falls several-fold towards the freezing point.
+    "thermal_expansion_coefficient_of_sea_water": (1.67e-4, "degK^-1"),
     # Pure water melts at 273.15 K (sympl's default is 273.0). Set on the water
     # entry itself, so every alias of it (freezing_temperature_of_liquid_phase
     # while water is the condensible) reads 273.15.

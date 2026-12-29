@@ -421,6 +421,6 @@ def test_numbers_hold_minimum_temperature_and_switches_hash():
     assert numbers.minimum_temperature == float("-inf")
     assert set(switches._fields) == {"ekman", "sverdrup", "gent_mcwilliams",
                                      "diffusion", "convective_adjustment",
-                                     "substep_seconds"}
+                                     "substep_seconds", "shallow_water"}
     assert set(switches._fields) | set(numbers._fields) == set(CASE_7B._fields)
     assert join_parameters(switches, numbers) == CASE_7B

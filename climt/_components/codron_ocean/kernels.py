@@ -21,17 +21,21 @@ from sympl import get_constant
 
 from ..._core.atmospheric_properties import get_active_condensible
 from ..._core.jax_support import array_namespace
+from .currents import _pad_poles, face_stress, step_currents
 
 #: Fields that default (None) to climt's constant registry: {field: (name, units)}.
 REGISTRY_DEFAULTS = {
     "sea_water_density": ("density_of_sea_water", "kg m^-3"),
     "sea_water_heat_capacity": ("heat_capacity_of_sea_water", "J kg^-1 K^-1"),
+    "thermal_expansion": ("thermal_expansion_coefficient_of_sea_water", "K^-1"),
+    "gravity": ("gravitational_acceleration", "m s^-2"),
 }
 
 #: Registry defaults for non-water oceans (e.g. Titan's liquid methane seas).
 CONDENSIBLE_REGISTRY_DEFAULTS = {
     "sea_water_density": ("density_of_liquid_phase", "kg m^-3"),
     "sea_water_heat_capacity": ("heat_capacity_of_liquid_phase", "J kg^-1 K^-1"),
+    "gravity": ("gravitational_acceleration", "m s^-2"),
 }
 
 
@@ -54,21 +58,31 @@ class _OceanParameterFields(NamedTuple):
     diffusion: bool = True
     convective_adjustment: bool = True
     minimum_temperature: float = float("-inf")
+    shallow_water: bool = False
+    current_friction: float = 1e-6
+    thermal_expansion: Optional[float] = None
+    gravity: Optional[float] = None
 
 
 class OceanParameters(_OceanParameterFields):
-    """The ocean's parameters. ``sea_water_density`` and ``sea_water_heat_capacity``
-    given as None (the default) take the registry's ``density_of_sea_water`` and
-    ``heat_capacity_of_sea_water`` when the instance is created."""
+    """The ocean's parameters. Those of ``REGISTRY_DEFAULTS`` given as None (the default)
+    take the registry's values when the instance is created. For a condensible other than
+    water ``thermal_expansion`` is then 0, and ``shallow_water`` is refused."""
     __slots__ = ()
 
     def __new__(cls, *args, **kwargs):
         self = super().__new__(cls, *args, **kwargs)
-        defaults = (
-            REGISTRY_DEFAULTS
-            if get_active_condensible() == "water"
-            else CONDENSIBLE_REGISTRY_DEFAULTS
-        )
+        water = get_active_condensible() == "water"
+        defaults = REGISTRY_DEFAULTS if water else CONDENSIBLE_REGISTRY_DEFAULTS
+        # Checked while the switches are still plain bools: ``per_column`` rebuilds a complete instance from arrays.
+        if self.thermal_expansion is None:
+            if self.shallow_water and not self.ekman:
+                raise ValueError("shallow_water=True needs ekman=True: the wind drives the currents")
+            if self.shallow_water and not water:
+                raise ValueError("shallow_water=True has a thermal expansion coefficient for sea water only; "
+                                 "the condensible is {!r}".format(get_active_condensible()))
+            if not water:
+                self = self._replace(thermal_expansion=0.0)
         missing = {name: get_constant(*defaults[name])
                    for name in defaults if getattr(self, name) is None}
         return self._replace(**missing) if missing else self
@@ -82,6 +96,7 @@ class OceanSwitches(NamedTuple):
     diffusion: bool
     convective_adjustment: bool
     substep_seconds: float
+    shallow_water: bool
 
 
 OceanNumbers = NamedTuple("OceanNumbers", [
@@ -112,12 +127,6 @@ def _weight(f, eps, sverdrup, xp):
     if sverdrup:
         return xp.exp(-(f / eps) ** 2)
     return eps**2 / (f**2 + eps**2)
-
-
-def _pad_poles(interior, xp):
-    """Put interior meridional-face values (nlat-1, nlon) between zero polar faces."""
-    zero = xp.zeros((1, interior.shape[1]))
-    return xp.concatenate([zero, interior, zero], axis=0)
 
 
 def wind_mass_fluxes(tau_x, tau_y, grid, params):
@@ -224,8 +233,12 @@ def convective_adjustment(ts, td, sea, params):
     return xp.where(unstable, mix, ts), xp.where(unstable, mix, td)
 
 
-def ocean_step(ts, td, forcing, grid, params, dt):
+def ocean_step(ts, td, forcing, grid, params, dt, currents=None):
     """Advance (Ts, Td) by one coupling interval ``dt``; returns (ts, td, diagnostics).
+
+    With ``params.shallow_water`` the mixed layer's mass fluxes are state: ``currents``
+    is their ``(m_x, m_y)`` before the step, as in ``currents.py``, and
+    ``diagnostics["currents"]`` the pair after it.
 
     With a JAX array among the arguments the step is compiled: the switches of
     ``params`` and ``dt`` are static (each new pair compiles once), its numbers
@@ -234,11 +247,17 @@ def ocean_step(ts, td, forcing, grid, params, dt):
     xp = array_namespace(ts, td, *forcing.values(), *params)
     ts, td = xp.asarray(ts, dtype=float), xp.asarray(td, dtype=float)
     forcing = {name: xp.asarray(value, dtype=float) for name, value in forcing.items()}
+    if params.shallow_water:
+        if currents is None:
+            raise ValueError("shallow_water=True needs currents=(m_x, m_y)")
+        currents = tuple(xp.asarray(m, dtype=float) for m in currents)
+    else:
+        currents = None
     if xp is np:
-        return _step(ts, td, forcing, grid, params, dt)
+        return _step(ts, td, forcing, grid, params, dt, currents)
     switches, numbers = split_parameters(params)
     # ``flipped`` is for the host; None keeps it out of the trace.
-    return compiled_step()(ts, td, forcing, grid._replace(flipped=None), numbers, switches, float(dt))
+    return compiled_step()(ts, td, forcing, grid._replace(flipped=None), numbers, switches, float(dt), currents)
 
 
 @functools.lru_cache(maxsize=None)
@@ -246,8 +265,8 @@ def compiled_step():
     """The jitted step. It is built on first use, so that importing this module does not load JAX."""
     import jax
 
-    def step(ts, td, forcing, grid, numbers, switches, dt):
-        return _step(ts, td, forcing, grid, join_parameters(switches, numbers), dt)
+    def step(ts, td, forcing, grid, numbers, switches, dt, currents):
+        return _step(ts, td, forcing, grid, join_parameters(switches, numbers), dt, currents)
 
     return jax.jit(step, static_argnames=("switches", "dt"))
 
@@ -262,7 +281,7 @@ def _repeat(n, body, carry, xp):
     return jax.lax.fori_loop(0, n, lambda _, carry: body(carry), carry)
 
 
-def _step(ts0, td0, forcing, grid, params, dt):
+def _step(ts0, td0, forcing, grid, params, dt, currents=None):
     xp = array_namespace(ts0, td0, *forcing.values(), *params)
     # Closed faces are masked by multiplying with 0, and 0 * NaN = NaN: zero
     # every input on non-sea cells so non-finite land values cannot leak.
@@ -279,27 +298,36 @@ def _step(ts0, td0, forcing, grid, params, dt):
     n = max(int(math.ceil(dt / params.substep_seconds)), 1)
     sub = dt / n
     # Neither the stress nor the diffusivity changes within the step.
-    wind = (wind_mass_fluxes(on_sea(forcing["tau_x"]), on_sea(forcing["tau_y"]), grid, params)
-            if params.ekman else None)
+    wind = stress = None
+    if params.shallow_water:
+        stress = face_stress(on_sea(forcing["tau_x"]), on_sea(forcing["tau_y"]), grid)
+        currents = (xp.where(grid.open_z > 0, currents[0], 0.0), xp.where(grid.open_m > 0, currents[1], 0.0))
+    elif params.ekman:
+        wind = wind_mass_fluxes(on_sea(forcing["tau_x"]), on_sea(forcing["tau_y"]), grid, params)
     faces = conductances(grid, params)
 
     def substep(carry):
-        q, ekman, eddies, diffusion, upward = carry
+        q, ekman, eddies, diffusion, upward, currents = carry
 
         def apply(q, rates, total):
             return q + sub * rates, total + (hs * rates[0] + hd * rates[1])
 
         if params.ekman or params.gent_mcwilliams:
-            rates, rising = transport_rates(q, wind, grid, params)
+            moved = wind
+            if params.shallow_water:
+                currents = step_currents(*currents, q, stress, grid, params, sub)
+                moved = currents[::-1]
+            rates, rising = transport_rates(q, moved, grid, params)
             q, ekman = apply(q, rates[0], ekman)
             q, eddies = apply(q, rates[1], eddies)
             upward = upward + rising
         if params.diffusion:
             q, diffusion = apply(q, diffusion_rates(q, faces, grid), diffusion)
-        return q, ekman, eddies, diffusion, upward
+        return q, ekman, eddies, diffusion, upward, currents
 
     zeros = xp.zeros_like(heat_flux)
-    (ts, td), ekman, eddies, diffusion, upward = _repeat(n, substep, (start, zeros, zeros, zeros, zeros), xp)
+    (ts, td), ekman, eddies, diffusion, upward, currents = _repeat(
+        n, substep, (start, zeros, zeros, zeros, zeros, currents), xp)
 
     surface = heat_flux
     if "prescribed_heat_convergence" in forcing:
@@ -320,4 +348,6 @@ def _step(ts0, td0, forcing, grid, params, dt):
                    "upward_mass_flux": upward / n,
                    "mixed_layer": mixed_layer,
                    "floor": floor}
+    if params.shallow_water:
+        diagnostics["currents"] = currents
     return xp.where(sea_cell, ts + deficit_s, ts0), xp.where(sea_cell, td + deficit_d, td0), diagnostics
