@@ -69,6 +69,27 @@ and each one has so far had to be rewritten as components later (SecondBEST's
 `processes/` package). A plan that adds an abstraction says why a plain
 component, a constructor keyword or a wrapper would not do.
 
+What crosses a component boundary:
+
+- The only information that passes from one component to another is a field
+  declared in the producer's output, tendency or diagnostic properties, read
+  by the consumer through its input properties.
+- A component's parameters, algorithmic or physical, never leak into another
+  component. No component reads another's constructor keywords or attributes,
+  and none recomputes another's parameterisation to recover a value it needs.
+  If a value has to cross, the component that owns it reports it as a
+  diagnostic under a registered name.
+- Example: a boundary layer that needs the surface's response doesn't compute
+  the surface's evaporation efficiency or its saturation humidity q_sat(T_s).
+  It sees the surface only through the fluxes or boundary values the surface
+  reports. The coupled boundary layer of the first implicit-coupling plan did
+  compute them, and its value of β = 1 before any surface had stepped put water
+  into a bone-dry column.
+- Shared constants from sympl's registry are not a component's parameters. A
+  shared default for an algorithmic parameter, as with the Louis constants
+  (see "Where configuration lives"), is passed to each component's own
+  keyword; it isn't read from the other component.
+
 To make part of a component swappable, take a list of `DiagnosticComponent`s.
 
 - The parent's constructor takes `diagnostics=`, with `None` meaning its
@@ -192,17 +213,25 @@ it depends on gets one too.
   by −(dF/dT_s) Δz / k each step, and blows up once that exceeds 1 in size
   (LandIceSurface over Greenland in strong wind: −1.27 per step).
 - Implicit in the surface is not enough: the air must get the flux the surface
-  applied. A surface that computes its own flux runs as
-  `Surface(..., fluxes="model")`, so the atmosphere gets the same flux. A
-  surface that solves with a flux it was given reports the difference between
-  the flux it applied and the flux it was given, and the air takes that
-  difference back.
-- A correction that one component computes and another applies later is
-  carried in the state, never kept inside a component, so a restart is bit
-  for bit.
-- A correction is computed from the flux used in the solve, before any phase
-  adjustment (a skin clamped at freezing). Rebuilding it from the change in
-  `surface_temperature` is wrong while the surface melts.
+  applied. The surface owns the turbulent fluxes and reports the flux it
+  applied, and the boundary layer takes exactly that flux as a prescribed flux
+  at its lower boundary (`surface_fluxes="external"`).
+  - A surface that computes its own flux runs as `Surface(..., fluxes="model")`.
+  - A surface that solves with a flux it was given (sea ice, an ice sheet)
+    reports what it applied beyond that flux, and `CoupledSurface` returns the
+    sum. The boundary layer never sees the difference.
+- To make the surface implicit in the air's response as well, the boundary
+  layer reports that response as one field per column, R
+  (`report_air_response=True`), with the change that the last flux made to
+  the temperature and humidity of its lowest layer. The surface's bulk
+  formula uses R as a resistance in series with the aerodynamic one
+  (`air_response=True`; `docs/user-guide/surface_coupling.qmd`).
+- Anything one component computes and another uses at a later call (the
+  applied flux, R) is carried in the state, never kept inside a component, so
+  a restart is bit for bit.
+- The applied flux is the flux of the solve, at the skin temperature of the
+  solve, before any phase adjustment (a skin clamped at freezing). Rebuilding
+  it from the change in `surface_temperature` is wrong while the surface melts.
 - Every phase change carries its latent heat both ways. A scheme that releases
   fusion heat when it freezes must take it back when the ice melts or reaches
   the ground (HuangCondensation once leaked 9.6 W m⁻² at the top of the
@@ -219,6 +248,42 @@ it depends on gets one too.
 - A coupling between components (`CoupledSurface`, a surface passing heat to the
   one below) reports and tests its interface residual.
 
+## Columns and drivers
+
+- A single column is a grid with one column. Column experiments and tests use
+  the real components and `CoupledSurface` on `climt.get_grid(nx=1, ny=1)`,
+  not a script that calls kernels and fakes the ocean with its own slab. The
+  script only plays the parts of the model it leaves out (the forcing fields).
+- `CodronOcean` in one column is a slab: pass `ekman=False,
+  gent_mcwilliams=False, diffusion=False` explicitly.
+- In a driver loop, merge the stepper's new state first and its diagnostics
+  second: `diagnostics, state = stepper(state, dt)`, then
+  `state.update(diagnostics)`. The other order brings back stale copies of
+  fields and silently zeroes `SlabSurface`'s forcing.
+- In a column, the `Steppers` step themselves after the `AdamsBashforth`
+  step (see "Choosing a component type").
+
+## Changing behaviour
+
+- A refactor does not move results. Before the first edit, save the outputs of
+  the component on the base commit for a fixed state, and check them after the
+  change to round-off (rtol 1e-12, or 1e-10 when kernels are reordered). A
+  larger difference means the order of operations changed: match the old
+  order rather than regenerate the caches.
+- A change of physics goes in its own commit, with its measured effect in
+  physical units in the message, so that it can be reviewed or reverted alone.
+- Defaults don't change with new behaviour. A new scheme or coupling is an
+  opt-in keyword value (`fluxes="implicit"`); making it the default is
+  a separate decision, taken after measuring it.
+- A test for a new mode includes the reduction test: with the new inputs at
+  their neutral values (corrections 0, β = 1), it matches the old mode bit for
+  bit.
+- Diagnostic and experiment scripts go in `scripts/experiments/`, their
+  figures in `debug_data/`. `examples/` holds only demos that ship to users.
+- Plots of vertical profiles use a log-pressure axis
+  (`ax.set_yscale("log")`, `ax.invert_yaxis()`). A linear axis hides the
+  stratosphere and has made correct profiles look wrong.
+
 ## Before you finish
 
 - Run the full suite:
@@ -232,6 +297,17 @@ it depends on gets one too.
 - Use the `climt-dev` conda environment: it has the Fortran extensions
   (RRTMG, Emanuel). Never run `tests/test_hd209458b_reproduction.py`, also not
   in `--lf` reruns.
+
+## Branches and pull requests
+
+- Work goes through a pull request to `develop`. CI runs only on pull
+  requests, so a direct push to `develop` breaks it unseen.
+- Branches are often stacked. Before deleting a branch, retarget the open pull
+  requests based on it (`gh pr list --json number,baseRefName`): deleting the
+  base of an open pull request closes it, and it cannot be reopened until the
+  branch is pushed back.
+- Name tasks, runs and issues in words ("the AMIP run with observed SST"),
+  with an issue number as a link if there is one, never by codes such as E2.
 
 ## sympl
 
