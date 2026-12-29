@@ -47,7 +47,7 @@ climt needs Python 3.11 or newer::
 
 climt itself is pure Python. The Fortran-backed components (RRTMG, SOCRATES and the Fortran Emanuel
 convection scheme) come from the companion package ``climt-fortran``, which pip installs
-automatically. It has binaries for Python 3.11 and 3.12, on Linux (x86_64) and macOS 15 or newer
+automatically. It has binaries for Python 3.11 to 3.15, on Linux (x86_64) and macOS 15 or newer
 (Apple silicon); elsewhere those components are missing unless you build ``climt-fortran`` from source.
 Run ``climt.list_components()`` to see which components are available on your system.
 
