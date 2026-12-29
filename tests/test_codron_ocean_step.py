@@ -246,6 +246,41 @@ def test_max_stable_substep_bounds():
     assert _longest_substep(_grid(256, 128), P) < 3600.0
 
 
+def _grid_with_rows_on_the_poles(land_on="both"):
+    lat = np.arange(-90.0, 91.0, 10.0)
+    lat, lon = np.meshgrid(lat, np.arange(0.0, 360.0, 22.5), indexing="ij")
+    area_type = np.full(lat.shape, "sea", dtype=object)
+    area_type[0] = "land"
+    if land_on == "both":
+        area_type[-1] = "land"
+    return build_ocean_grid(lat, lon, area_type, A, OMEGA)
+
+
+@pytest.mark.filterwarnings("error")
+@pytest.mark.parametrize("path", ["numpy", pytest.param("jax", marks=pytest.mark.jax)])
+def test_rows_on_the_poles_run_if_they_are_land(path):
+    """The length of the polar faces and the distance across them are both 0."""
+    convert = np.asarray
+    if path == "jax":
+        jax = pytest.importorskip("jax")
+        jax.config.update("jax_enable_x64", True)
+        convert = jax.numpy.asarray
+    grid = _grid_with_rows_on_the_poles()
+    # The value of the ocean's own kernels, before climt-fv moved the heat.
+    np.testing.assert_allclose(_longest_substep(grid, P), 42312750.09103, rtol=1e-12)
+    rng = np.random.default_rng(8)
+    ts = 285 + 10 * rng.random(grid.area.shape)
+    forcing = {name: convert(x) for name, x in _forcing(ts.shape, rng).items()}
+    ts1, td1, diag = ocean_step(convert(ts), convert(ts - 5), forcing, grid, P, 6 * 3600.0)
+    for x in (ts1, td1, *diag.values()):
+        assert np.all(np.isfinite(np.asarray(x)))
+    assert np.abs(np.asarray(diag["diffusion"])).max() > 0
+
+
+def test_sea_on_a_pole_allows_no_useful_substep():
+    assert _longest_substep(_grid_with_rows_on_the_poles(land_on="south"), P) < 1e-6
+
+
 def test_max_stable_substep_no_open_faces():
     g = _grid()
     g = g._replace(open_m=np.zeros_like(g.open_m), open_z=np.zeros_like(g.open_z))

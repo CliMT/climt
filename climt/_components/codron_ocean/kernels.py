@@ -199,8 +199,10 @@ def conductances(grid, params):
     """Diffusivity times length over distance (m^2 s^-1) of the zonal and the meridional faces, 0 at coasts."""
     diffusivity = (params.horizontal_diffusivity * params.diffusivity_reference_depth
                    / (params.mixed_layer_depth + params.deep_layer_depth))
+    # The polar faces are closed. With a row on the pole their length and distance are both 0.
+    meridional = (diffusivity * grid.len_m[1:-1] / grid.dy_m[1:-1])[:, None] * grid.open_m[1:-1]
     return ((diffusivity * grid.len_z / grid.dx_z)[:, None] * grid.open_z,
-            (diffusivity * grid.len_m / grid.dy_m)[:, None] * grid.open_m)
+            _pad_poles(meridional, array_namespace(meridional)))
 
 
 def diffusion_rates(q, faces, grid):

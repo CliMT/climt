@@ -9,7 +9,11 @@ Unreleased
   its currents and its diffusivity, and climt-fv's ``layered_transport`` and ``horizontal_diffusion``
   do the rest. Results are the same to round-off, with NumPy and JAX, which now run the same source.
   ``climt._components.codron_ocean.kernels_jax`` is gone: ``kernels.ocean_step`` takes JAX arrays.
-  climt requires climt-fv 0.5.
+  climt requires climt-fv 0.5. Two inputs are now refused. With NumPy arrays, a wind stress that is
+  not finite on a sea cell raises ``ValueError`` ("flux_x and flux_y must be finite"), where NaN used to
+  spread over the ocean. With diffusion on, sea in a row on a pole raises the error about
+  ``substep_seconds``, where that row used to be left out of the bound. Grids of ``climt.get_grid`` have
+  no such rows.
 * **Fixed** — ``SeaIce``, ``LandIce`` and ``LandIceSurface`` conduct heat over the distance between
   their levels. ``n`` levels lie ``H / (n - 1)`` apart, and the solver took ``H / n``, so the ice
   conducted ``n / (n - 1)`` times too much: 49.3 W m^-2 instead of 44.4 through 1 m of ice with 20 K
