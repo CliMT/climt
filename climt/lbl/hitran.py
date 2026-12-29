@@ -11,8 +11,10 @@ confirmed); and for hapi, R.V. Kochanov et al., JQSRT 177, 15-30 (2016).
 """
 from __future__ import annotations
 
+import contextlib
 import datetime
 import hashlib
+import io
 import json
 import os
 import shutil
@@ -155,7 +157,10 @@ def fetch_lines(gas: str, nu_min: float, nu_max: float, *,
         old_db = hapi.VARIABLES.get("BACKEND_DATABASE_NAME")
         hapi.VARIABLES["BACKEND_DATABASE_NAME"] = tmp
         try:
-            hapi.fetch_by_ids(table, ids, nu_min, nu_max)
+            print(f"fetching {name} lines, {nu_min:.8g}-{nu_max:.8g} cm-1, from HITRANonline "
+                  f"into {d}", flush=True)
+            with contextlib.redirect_stdout(io.StringIO()):     # a line per 64 kB
+                hapi.fetch_by_ids(table, ids, nu_min, nu_max)
         except Exception as e:
             raise RuntimeError(f"fetching HITRAN lines for {name} ({iso}) over "
                                f"{nu_min:g}-{nu_max:g} cm-1 from HITRANonline failed "

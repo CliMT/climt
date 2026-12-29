@@ -46,7 +46,7 @@ class LineByLineLongwaveRadiation(DiagnosticComponent):
         cia: pairs with collision-induced absorption to add, "CO2-CO2" or
             "N2-N2".
         nu_min, nu_max: range of wavenumbers, cm-1. Fluxes are those of this
-            range only: at 288 K a black body emits 0.2 W m-2 outside the default.
+            range only: at 288 K a black body emits 0.1 W m-2 outside the default.
         resolution: spacing of the wavenumbers the absorption is computed at,
             cm-1.
         output_bin_width: width of the bins that the returned spectra are

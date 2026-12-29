@@ -276,3 +276,15 @@ def test_incomplete_sidecar_ignored(fake, tmp_path):
     (d / "bad.par.json").write_text(json.dumps({"gas": "CO2", "isotopologues": "all"}))
     hitran.fetch_lines("CO2", 500.0, 800.0)
     assert len(fake.calls) == 1
+
+
+def test_a_fetch_prints_one_line(fake, monkeypatch, capsys):
+    def noisy(*args, **kwargs):
+        print("65536 bytes written\n" * 100)
+        return fake(*args, **kwargs)
+    monkeypatch.setattr(hapi, "fetch_by_ids", noisy)
+    hitran.fetch_lines("CO2", 500.0, 800.0)
+    out = capsys.readouterr().out
+    assert out.count("\n") == 1 and "CO2" in out and "500-800 cm-1" in out
+    hitran.fetch_lines("CO2", 500.0, 800.0)          # cached: nothing to say
+    assert capsys.readouterr().out == ""
