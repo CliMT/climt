@@ -65,9 +65,9 @@ class BulkMicrophysics(Stepper):
         output_cloud_fraction: whether to report ``cloud_area_fraction_in_atmosphere_layer``,
             1 where there is cloud and 0 elsewhere.
 
-    Building one takes a second or two: the drops of all sizes are solved and fitted. It keeps
-    the planet it was built on. It raises ``ConstantNotFoundError`` on a planet whose profile
-    lacks a property of its air, such as the viscosity.
+    Building one takes a second or two and needs scipy: the drops of all sizes are solved and
+    fitted. It keeps the planet it was built on. It raises ``ConstantNotFoundError`` on a planet
+    whose profile lacks a property of its air, such as the viscosity.
     """
 
     has_jax_kernel = True

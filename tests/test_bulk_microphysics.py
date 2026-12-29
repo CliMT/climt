@@ -402,3 +402,37 @@ def test_slopes_without_water_are_finite(planet_of):
         return sum(x.sum() for x in new.values()) + diagnostics["precipitation_amount"].sum()
 
     assert all(np.all(np.isfinite(x)) for x in jax.grad(total)(state).values())
+
+
+@pytest.mark.jax
+def test_a_compiled_column_model_takes_the_steps_of_a_loop(empty_tracer_registry):
+    """With a boundary layer that carries the cloud and the rain, against the same two components on NumPy."""
+    jax = pytest.importorskip("jax")
+    jax.config.update("jax_enable_x64", True)
+    for name in (CLOUD, RAIN):
+        register_tracer(name, "kg/kg")
+    steppers = [climt.StableBoundaryLayer(surface_fluxes="external"), BulkMicrophysics()]
+
+    def start():
+        state = climt.get_default_state(steppers, grid_state=climt.get_grid(nx=1, ny=1, nz=20))
+        for name, value in {T: 285., Q: .012, "eastward_wind": 5., "surface_upward_sensible_heat_flux": 10.,
+                            "surface_upward_latent_heat_flux": 100.}.items():
+            state[name].values[...] = value
+        state["time"] = datetime(2000, 1, 1)
+        return state
+
+    dt = timedelta(minutes=10)
+    model = climt.build_column_model(start(), timestep=dt, tendency_components=[], steppers=steppers, prescribed=[],
+                                     time_stepping="euler", backend="jax")
+    model.run(5, outputs=[RAIN])
+    got, want = model.to_state(), start()
+    for _ in range(5):
+        for component in steppers:
+            diagnostics, new = component(want, dt)
+            want.update(new)
+            want.update(diagnostics)
+    assert want[RAIN].values.max() > 0 and want["precipitation_amount"].values.max() > 0
+    # Rain starts at a threshold of cloud, which multiplies round-off: measured against the vapour, 0.01 kg/kg, of
+    # which each layer has some 5 kg/m2.
+    for name, within in {T: 1e-10, Q: 1e-12, CLOUD: 1e-12, RAIN: 1e-12, "precipitation_amount": 5e-10}.items():
+        np.testing.assert_allclose(got[name].values, want[name].values, rtol=1e-12, atol=within, err_msg=name)
