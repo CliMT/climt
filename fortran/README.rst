@@ -96,6 +96,7 @@ which is installed next to the package.
 Changes in 2.2.0
 ----------------
 
+* Wheels for Python 3.13, 3.14 and 3.15 too.
 * SOCRATES runs on OpenMP threads (``OMP_NUM_THREADS``, as RRTMG does), over blocks
   of 32 columns. The number of threads does not change the results; against 2.1.0
   the blocks change them by round-off.
