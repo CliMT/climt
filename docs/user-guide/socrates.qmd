@@ -95,6 +95,17 @@ paths containing a directory separator) bypass the packaged data and release
 manifest. All resolved file paths must fit within SOCRATES's 254-byte UTF-8
 path limit (`MAX_PATH_BYTES = 254`).
 
+### Spectral files you build yourself
+
+To build your own spectral file from a recipe, see
+[Building CORK tables and SOCRATES spectral files](../radiative-transfer/table-generation.qmd).
+The builder writes to `./spectral_build/<recipe stem>/`. Pass the path:
+
+```python
+lw = climt.SocratesLongwave(spectral_file="./spectral_build/<stem>/<name>")
+sw = climt.SocratesShortwave(spectral_file="./spectral_build/<stem>/<name>")
+```
+
 ## Gas Policy and Units
 
 ### Gas selection (`trace_gases`)

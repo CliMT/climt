@@ -37,7 +37,7 @@ climt itself is pure Python. It brings in a companion package,
 and the Fortran Emanuel convection scheme):
 
 - on **Linux (x86-64)** and **macOS on Apple silicon (macOS 15 or
-  newer)**, for CPython 3.10–3.12, `climt-fortran` is a compiled wheel
+  newer)**, for CPython 3.11–3.12, `climt-fortran` is a compiled wheel
   and everything works;
 - **everywhere else** it is an empty stub. Components that need Fortran
   raise a clear error when you try to use them; everything else works,

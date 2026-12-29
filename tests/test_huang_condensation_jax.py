@@ -10,8 +10,8 @@ jax.config.update("jax_enable_x64", True)
 import jax.numpy as jnp  # noqa: E402
 
 from climt import HuangCondensation  # noqa: E402
-from climt._components.simcloud.condensation import _huang_q_sat_and_slope  # noqa: E402
-from climt._components.simcloud.condensation_jax import huang_q_sat_and_slope_jax  # noqa: E402
+from climt._core.saturation import huang_q_sat_and_slope as _huang_q_sat_and_slope  # noqa: E402
+from climt._core.saturation_jax import huang_q_sat_and_slope_jax  # noqa: E402
 from tests.jax_cases import (  # noqa: E402
     PLANETS,
     directional_fd_check,

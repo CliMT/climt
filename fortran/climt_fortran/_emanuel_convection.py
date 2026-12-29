@@ -31,6 +31,10 @@ _FLOAT64 = np.dtype(np.float64)
 _INT32 = np.dtype(np.int32)
 _NO_TRACERS = np.zeros((0, 0, 0))
 
+#: ``convect`` fills ``dtracers``. climt checks for this name: a build without
+#: it leaves ``dtracers`` as it was.
+RETURNS_TRACER_TENDENCIES = True
+
 _initialised = False
 
 
@@ -108,8 +112,9 @@ def convect(
     (``(ncols,)``) and ``dtemp``, ``dq``, ``du``, ``dv`` (``(ncols, nlevs)``)
     are filled in place; ``cloud_base_mass_flux`` is read and updated in place.
     Arrays may have any memory layout. ``tracers`` (``(ncols, num_tracers,
-    nlevs)`` or broadcastable to it; zeros if None) is read, and ``dtracers``
-    is left unchanged, as in 1.0.
+    nlevs)`` or broadcastable to it; zeros if None) is read, and ``dtracers``,
+    of that shape, is filled with the tracers' tendencies if given (1.0 left it
+    unchanged).
     """
     if not _initialised:
         raise ValueError('Emanuel scheme not initialised.')
@@ -131,12 +136,16 @@ def convect(
             ("dtemp", dtemp, levels), ("dq", dq, levels), ("du", du, levels), ("dv", dv, levels)):
         check_array(name, array, _FLOAT64, shape, output=True)
     if num_tracers == 0:
-        tracers = _NO_TRACERS
+        tracers = dtracers = _NO_TRACERS
     elif tracers is None:
         tracers = np.zeros((ncols, num_tracers, nlevs))
     else:
         check_array("tracers", tracers, _FLOAT64)
         tracers = np.ascontiguousarray(np.broadcast_to(tracers, (ncols, num_tracers, nlevs)))
+    if dtracers is None:
+        dtracers = np.empty((ncols, num_tracers, nlevs))
+    elif num_tracers > 0:
+        check_array("dtracers", dtracers, _FLOAT64, (ncols, num_tracers, nlevs), output=True)
     if detrain_condensate:
         if dql is None or dqi is None:
             raise ValueError("dql and dqi output arrays are required when detrain_condensate=True.")
@@ -146,21 +155,21 @@ def convect(
         _convect_columns_detrain(
             nlevs, ncols, max_conv_lev, num_tracers, dt, temp, q, qs, u, v, pmid, pint,
             conv_state, precip, downdraft_vel_scale, downdraft_temp_scale, downdraft_q_scale,
-            cloud_base_mass_flux, cape, dtemp, dq, du, dv, tracers,
+            cloud_base_mass_flux, cape, dtemp, dq, du, dv, tracers, dtracers,
             float(lf), float(t_min), float(t_max), dql, dqi)
     else:
         compile_may_follow(_convect_columns)
         _convect_columns(
             nlevs, ncols, max_conv_lev, num_tracers, dt, temp, q, qs, u, v, pmid, pint,
             conv_state, precip, downdraft_vel_scale, downdraft_temp_scale, downdraft_q_scale,
-            cloud_base_mass_flux, cape, dtemp, dq, du, dv, tracers)
+            cloud_base_mass_flux, cape, dtemp, dq, du, dv, tracers, dtracers)
 
 
 @numba.njit(cache=True)
 def _convect_columns(
         nlevs, ncols, max_conv_lev, num_tracers, dt, temp, q, qs, u, v, pmid, pint,
         conv_state, precip, downdraft_vel_scale, downdraft_temp_scale, downdraft_q_scale,
-        cloud_base_mass_flux, cape, dtemp, dq, du, dv, tracers):
+        cloud_base_mass_flux, cape, dtemp, dq, du, dv, tracers, dtracers):
     """The 1.0 Cython column loop: Fortran takes every argument by pointer and
     may write to all of them, so each column goes through private contiguous
     buffers, and results are copied to the caller's arrays after each call."""
@@ -227,13 +236,15 @@ def _convect_columns(
         dq[col] = tendencies[1]
         du[col] = tendencies[2]
         dv[col] = tendencies[3]
+        if num_tracers > 0:
+            dtracers[col] = dtracer
 
 
 @numba.njit(cache=True)
 def _convect_columns_detrain(
         nlevs, ncols, max_conv_lev, num_tracers, dt, temp, q, qs, u, v, pmid, pint,
         conv_state, precip, downdraft_vel_scale, downdraft_temp_scale, downdraft_q_scale,
-        cloud_base_mass_flux, cape, dtemp, dq, du, dv, tracers,
+        cloud_base_mass_flux, cape, dtemp, dq, du, dv, tracers, dtracers,
         lf, t_min, t_max, dql, dqi):
     """Column loop calling emanuel_convection_detrain to populate dql and dqi."""
     integers = np.empty(3, np.int32)
@@ -299,6 +310,8 @@ def _convect_columns_detrain(
         dq[col] = tendencies[1]
         du[col] = tendencies[2]
         dv[col] = tendencies[3]
+        if num_tracers > 0:
+            dtracers[col] = dtracer
         dql[col] = tendencies[4]
         dqi[col] = tendencies[5]
 

@@ -1,0 +1,8 @@
+hr17     earth_rce  OLR +1.63 sfc -0.34 (component +1.61/-0.74)  |band| 2.78/2.49  2xCO2 +0.09 O3 -0.54 CH4 -0.06 N2O -0.31 2xCH4 +0.02 2xN2O -0.02  dq 0.08/0.02/0.06
+      clouds: low_liquid +0.81/-0.14 CRE +0.82/+0.20  thin_cirrus +1.31/-0.35 CRE +0.33/-0.01  deep_overcast -0.01/+0.09 CRE +1.65/+0.43
+hr18     earth_rce  OLR +0.99 sfc +0.29 (component +0.96/-0.12)  |band| 2.22/1.93  2xCO2 +0.11 O3 -0.54 CH4 -0.15 N2O -0.15 2xCH4 +0.01 2xN2O +0.02  dq 0.08/0.02/0.08
+      clouds: low_liquid +0.54/+0.17 CRE +0.45/-0.12  thin_cirrus +0.76/+0.28 CRE +0.22/-0.01  deep_overcast -0.01/+0.18 CRE +0.99/-0.11
+hr17     earth_mls  OLR +1.48 sfc +0.04 (component +1.25/-0.28)  |band| 2.83/1.32  2xCO2 -0.03 O3 -0.68 CH4 -0.13 N2O -0.37 2xCH4 -0.02 2xN2O -0.02  dq 1.17/0.04/0.07
+      clouds: low_liquid +1.26/+0.27 CRE +0.22/+0.22  thin_cirrus +1.13/+0.11 CRE +0.35/+0.07  deep_overcast -0.32/+0.04 CRE +1.80/-0.00
+hr18     earth_mls  OLR +0.69 sfc +0.30 (component +0.47/-0.01)  |band| 2.17/1.20  2xCO2 -0.03 O3 -0.68 CH4 -0.08 N2O -0.13 2xCH4 +0.02 2xN2O +0.01  dq 1.24/0.04/0.05
+      clouds: low_liquid +0.52/+0.48 CRE +0.17/+0.18  thin_cirrus +0.45/+0.37 CRE +0.24/+0.06  deep_overcast -0.36/+0.13 CRE +1.05/-0.17

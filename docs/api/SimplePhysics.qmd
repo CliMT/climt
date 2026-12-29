@@ -10,10 +10,7 @@ SimplePhysics(
     use_external_surface_specific_humidity=False,
     top_of_boundary_layer=85000.0,
     boundary_layer_influence_height=20000.0,
-    drag_coefficient_heat_fluxes=0.0011,
-    base_momentum_drag_coefficient=0.0007,
-    wind_dependent_momentum_drag_coefficient=6.5e-05,
-    maximum_momentum_drag_coefficient=0.002,
+    diagnostics=None,
     **kwargs,
 )
 ```
@@ -23,6 +20,21 @@ Interface to the simple physics package.
 Reed and Jablonowski 2012:
 title = {Idealized tropical cyclone simulations of intermediate complexity: a test case for {AGCMs}}
 journal = {Journal of Advances in Modeling Earth Systems}
+
+The condensing species is the active condensible
+(``climt.load_atmospheric_properties``). For water the package is the
+Reed and Jablonowski formulation unchanged. For any other condensible,
+saturation follows the Clausius-Clapeyron curve through the profile's
+saturation reference point with the latent heat L there, at the surface
+as well as aloft (the Buck water and ice fits are water-only).
+
+Surface drag coefficients come from ``diagnostics`` (default
+``[ReedJablonowskiDrag()]``). When a component in ``diagnostics`` produces
+a drag coefficient, its output is exposed in ``diagnostic_properties``,
+removed from ``input_properties``, and used in place of any value already
+in ``state``. When ``diagnostics=[]``, both drag coefficients are read
+from ``state``. The diagnostics list runs unconditionally (even when
+``surface_fluxes=False``) so every declared diagnostic is returned.
 
 Physical constants are read once, at construction: after changing a
 constant (``climt.set_constants_from_dict``, ``sympl.set_constant``),

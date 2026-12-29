@@ -4,9 +4,30 @@ Equation numbers are Louis (1979), Boundary-Layer Meteorol. 17, 187-202.
 All functions take and return scalars, so the column kernel can call them
 under numba or as plain Python.
 """
+from typing import NamedTuple
+
 import numpy as np
 
 from ..._core.backend import jit_compile
+
+_STABLE_FUNCTIONS = ('long_tail', 'louis1979')
+
+
+class StableBoundaryLayerParams(NamedTuple):
+    Rd: float
+    Cp: float
+    g: float
+    k: float
+    Lv: float
+    eps_v: float
+    P0: float
+    b: float = 9.4
+    c_star_m: float = 7.4
+    c_star_h: float = 5.3
+    R: float = 0.74
+    lam: float = 100.0
+    gust: float = 1.0
+    s_min: float = 1e-3
 
 
 @jit_compile

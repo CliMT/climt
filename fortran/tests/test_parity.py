@@ -2,6 +2,11 @@
 
 Each case replays a call recorded from climt by ``generate_cython_reference.py``:
 the component's set-up calls, then the call itself with the same arguments.
+
+One array is not the Cython build's: ``emanuel/out/cape``. That build returned
+the scheme's cloud-top sum (K) as CAPE; the reference holds the CAPE in J/kg
+that replaced it. Running the generator against a Cython build brings the old
+values back.
 """
 
 import importlib

@@ -113,7 +113,8 @@ def expected_bulk(state):
         qs,
         values(state["specific_humidity"])[0],
         lowest_level_air_density(values(state["air_pressure"])[0],
-                                 values(state["air_temperature"])[0]))
+                                 values(state["air_temperature"])[0]),
+        bulk_coefficient=0.0011)
     return {SH: fluxes["sensible_heat_flux"], LH: fluxes["latent_heat_flux"],
             EVAP: fluxes["evaporation_rate"], QS: qs}
 
@@ -1796,3 +1797,136 @@ def test_model_computing_its_own_fluxes_must_be_fluxes_model(fluxes):
     """Else the atmosphere would get other fluxes than the ones the model used: a leak."""
     with pytest.raises(ValueError, match="fluxes='model'"):
         Surface(LandIceSurface(implicit_fluxes=True), "land_ice", fluxes=fluxes)
+
+
+# --- surface_evaporation_efficiency -----------------------------------------------------------
+
+
+def test_evaporation_efficiency_default_keeps_humidity():
+    """beta = 1 (and absent beta) gives today's surface humidity bit for bit."""
+    state_absent, _, _, _ = earth_state()
+    state_absent.pop("surface_evaporation_efficiency", None)
+    q_sat = values(SurfaceSpecificHumidity()(state_absent)[QS])
+
+    state_ones = copy.deepcopy(state_absent)
+    ref = state_ones["surface_temperature"]
+    state_ones["surface_evaporation_efficiency"] = _container(
+        np.ones(ref.shape), list(ref.dims), "dimensionless")
+
+    for state in (state_absent, state_ones):
+        surface = CoupledSurface([Surface(Recorder(), "sea"), Surface(Recorder(), "land"),
+                                  Surface(Recorder(), "land_ice")])
+        primed = surface.prime(state, recompute=True)
+        np.testing.assert_array_equal(values(primed[QS]), q_sat)
+        state.update(primed)
+        out = advance(state, surface)
+        np.testing.assert_array_equal(values(out[QS]), q_sat)
+
+
+def test_evaporation_efficiency_dry_cell():
+    """beta = 0 gives q_1, beta = 1 gives q_sat bit for bit, and 0 < beta < 1 mixes them."""
+    state, sea, land, ice = earth_state()
+    q_sat = values(SurfaceSpecificHumidity()(state)[QS])
+    q_air = values(state["specific_humidity"])[0]
+    assert np.all(q_sat[land | ice] != q_air[land | ice])
+
+    beta = np.ones(q_sat.shape)
+    beta[land] = 0.0
+    beta[ice] = 0.4
+    ref = state["surface_temperature"]
+    state["surface_evaporation_efficiency"] = _container(
+        beta, list(ref.dims), "dimensionless")
+
+    surface = CoupledSurface([Surface(Recorder(), "sea"), Surface(Recorder(), "land"),
+                              Surface(Recorder(), "land_ice")],
+                             surface_humidity="evaporation_efficiency")
+    primed = surface.prime(state, recompute=True)
+    state.update(primed)
+    out = advance(state, surface)
+
+    qs = values(out[QS])
+    np.testing.assert_array_equal(qs[land], q_air[land])
+    np.testing.assert_array_equal(qs[sea], q_sat[sea])
+    np.testing.assert_allclose(
+        qs[ice], 0.4 * q_sat[ice] + 0.6 * q_air[ice], rtol=1e-14, atol=0.0)
+    np.testing.assert_array_equal(values(out[LH])[land], 0.0)
+    np.testing.assert_array_equal(values(out[EVAP])[land], 0.0)
+
+
+def test_bucket_in_coupled_surface_applies_beta_once_and_keeps_ocean_default_one():
+    """With ``surface_humidity="evaporation_efficiency"``. BucketHydrology receives raw q_sat (not beta-mixed humidity) so step 2+ uses beta,
+    not beta^2; non-reporting sea/land_ice cells default to 1.0, not 0.0."""
+    state, sea, land, ice = earth_state()
+    state.pop("surface_evaporation_efficiency", None)
+    dry = land & (values(state[SOIL]) < 0.75 * 0.15)
+    assert dry.any()
+
+    surface = CoupledSurface([
+        Surface(Recorder(), "sea"),
+        Surface(BucketHydrology(), "land", fluxes="model"),
+        Surface(Recorder(), "land_ice"),
+    ], surface_humidity="evaporation_efficiency")
+    state.update(surface.prime(state, recompute=True))
+
+    out1 = advance(state, surface)
+    beta_name = "surface_evaporation_efficiency"
+    assert beta_name in out1
+    np.testing.assert_array_equal(values(out1[beta_name])[sea | ice], 1.0)
+    assert np.all((values(out1[beta_name])[dry] >= 0.0) & (values(out1[beta_name])[dry] < 1.0))
+
+    # Step 2: state now carries beta < 1 on dry land.
+    before_step2 = copy.deepcopy(state)
+    q_sat_2 = values(SurfaceSpecificHumidity()(before_step2)[QS])
+    q_air_2 = values(before_step2["specific_humidity"])[0]
+    beta_2 = values(before_step2[beta_name])
+    bucket_diag, _ = BucketHydrology()(view_like(before_step2, land, "land"), DT)
+
+    out2 = advance(state, surface)
+    np.testing.assert_array_equal(values(out2[beta_name])[sea | ice], 1.0)
+    # Returned surface_specific_humidity carries beta mixing for bulk/atmosphere readers.
+    np.testing.assert_allclose(
+        values(out2[QS])[dry],
+        beta_2[dry] * q_sat_2[dry] + (1.0 - beta_2[dry]) * q_air_2[dry],
+        rtol=1e-14, atol=0.0,
+    )
+    np.testing.assert_array_equal(values(out2[QS])[sea | ice], q_sat_2[sea | ice])
+    # BucketHydrology must still match its standalone run on raw q_sat (beta, not beta^2).
+    for name in (SH, LH, EVAP):
+        np.testing.assert_array_equal(
+            values(out2[name])[land], values(bucket_diag[name])[land], err_msg=name)
+    assert np.all(values(out2[LH])[dry] > 0.0)
+
+
+def test_default_surface_humidity_is_saturation_over_dry_bucket():
+    """By default the returned humidity is q_sat as before the branch, on dry land too, from the
+    first call on; the opt-in "evaporation_efficiency" gives the mixed value."""
+    results = {}
+    for mode in ("saturation", "evaporation_efficiency"):
+        state, sea, land, ice = earth_state()
+        state.pop("surface_evaporation_efficiency", None)
+        dry = land & (values(state[SOIL]) < 0.75 * 0.15)
+        assert dry.any()
+        surface = CoupledSurface([
+            Surface(Recorder(), "sea"),
+            Surface(BucketHydrology(), "land", fluxes="model"),
+            Surface(Recorder(), "land_ice"),
+        ], surface_humidity=mode)
+        state.update(surface.prime(state, recompute=True))
+        advance(state, surface)                 # beta < 1 is in the state from here on
+        q_sat = values(SurfaceSpecificHumidity()(state)[QS])
+        q_air = values(state["specific_humidity"])[0]
+        beta = values(state["surface_evaporation_efficiency"])
+        out = advance(state, surface)
+        results[mode] = values(out[QS])
+        if mode == "saturation":
+            np.testing.assert_array_equal(results[mode], q_sat)
+        else:
+            np.testing.assert_allclose(results[mode][dry],
+                                       beta[dry] * q_sat[dry] + (1 - beta[dry]) * q_air[dry],
+                                       rtol=1e-12)
+    assert np.any(results["saturation"] != results["evaporation_efficiency"])
+
+
+def test_surface_humidity_keyword_is_validated():
+    with pytest.raises(ValueError, match="surface_humidity"):
+        CoupledSurface([Surface(Recorder(), "sea")], surface_humidity="beta")

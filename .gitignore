@@ -114,3 +114,6 @@ climt/_components/ysu/_capi/ysu_driver
 # stray `graphify update .` cannot re-commit ~120 MB of generated artifacts.
 graphify-out/
 fortran/_lib/socrates/test/runes_driver
+
+# python -m scripts.spectral build default output
+spectral_build/

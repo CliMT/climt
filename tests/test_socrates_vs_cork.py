@@ -39,71 +39,64 @@ from columns import CASE_SETUP  # noqa: E402
 from columns import populate_case_state as _populate_case_state  # noqa: E402
 from columns import sync_shared_state as _sync_shared_state  # noqa: E402
 
-# Task 8 (2026-12-14): shipped defaults are g8 for LW and SW (DEFAULT_VARIANT in
+# Shipped defaults are g8 for LW and SW (DEFAULT_VARIANT in
 # tests/test_cork_table_variants.py). Each tolerance is the difference measured
-# with those tables (scripts/experiments/socrates_phase3/broadband_measure.py)
-# plus 10 %, rounded up. CORK g8 vs line-by-line and vs g32 is in
-# debug_data/socrates_phase3/REPORT.md ("g-point accuracy").
+# on 2026-12-22 with the tables rebuilt from the shared engine (all
+# isotopologues, CO2 lines cut at 100 cm^-1), plus 10 %, rounded up. CORK g8
+# against line-by-line and g32 is in debug_data/spectral/cork_revalidation.md.
+# The SOCRATES files are the shipped reference files, not the refits.
 CASES = {
     "trappist1e_hab1": {
-        # Measured: OLR 260.33 vs 254.94 (|d| 5.39), SW_atm 255.83 vs 262.34 (|d| 6.50),
-        # SW_tot 533.55 vs 540.29 (|d| 6.74) W/m^2; col Q_lw |d| 0.133, col Q_sw |d| 0.050,
-        # max|dQ_lw| 2.12 (surface layer), max|dQ_sw| 1.69 (240 Pa) K/day.
-        "olr_tol_wm2": 6.0,
-        "sw_abs_atm_tol_wm2": 7.2,
-        "sw_abs_tot_tol_wm2": 7.5,
-        "col_lw_q_tol_k_day": 0.15,
-        "col_sw_q_tol_k_day": 0.06,
+        # Measured: OLR 254.10 vs 254.94 (|d| 0.85), SW_atm 257.80 vs 262.34 (|d| 4.54),
+        # SW_tot 534.18 vs 540.29 (|d| 6.10) W/m^2; col Q_lw |d| 0.141, col Q_sw |d| 0.035,
+        # max|dQ_lw| 2.18 (surface layer), max|dQ_sw| 1.68 (240 Pa) K/day.
+        "olr_tol_wm2": 1.0,
+        "sw_abs_atm_tol_wm2": 5.0,
+        "sw_abs_tot_tol_wm2": 6.8,
+        "col_lw_q_tol_k_day": 0.16,
+        "col_sw_q_tol_k_day": 0.04,
         "max_lw_q_tol_k_day": 2.4,
         "max_sw_q_tol_k_day": 1.9,
         "reason": (
-            "OLR: CORK g8 is +3.0 and SOCRATES -2.4 W/m^2 from line-by-line (257.3). "
             "SW: CORK has no stellar flux below 3250 cm^-1 (its 878 W/m^2 is spread over "
             "its own bands), SOCRATES has 11-14 % there."
         ),
     },
     "trappist1e_hab2": {
-        # Measured: OLR 266.56 vs 224.05 (|d| 42.51), SW_atm 157.04 vs 202.75 (|d| 45.71),
-        # SW_tot 504.79 vs 522.14 (|d| 17.35) W/m^2; col Q_lw |d| 0.262, col Q_sw |d| 0.418,
-        # max|dQ_lw| 4.86 (237 Pa), max|dQ_sw| 7.18 (1010 Pa) K/day.
-        # With g2 the SW_atm gap was 8.2: g2's +38.5 W/m^2 quadrature error (vs g32) hid it.
-        "olr_tol_wm2": 47.0,
-        "sw_abs_atm_tol_wm2": 51.0,
-        "sw_abs_tot_tol_wm2": 19.5,
-        "col_lw_q_tol_k_day": 0.3,
-        "col_sw_q_tol_k_day": 0.47,
-        "max_lw_q_tol_k_day": 5.4,
-        "max_sw_q_tol_k_day": 8.0,
+        # Measured: OLR 244.10 vs 224.05 (|d| 20.05), SW_atm 184.64 vs 202.75 (|d| 18.10),
+        # SW_tot 513.50 vs 522.14 (|d| 8.64) W/m^2; col Q_lw |d| 0.246, col Q_sw |d| 0.166,
+        # max|dQ_lw| 3.33 (237 Pa), max|dQ_sw| 6.43 (237 Pa) K/day.
+        "olr_tol_wm2": 22.1,
+        "sw_abs_atm_tol_wm2": 20.0,
+        "sw_abs_tot_tol_wm2": 9.6,
+        "col_lw_q_tol_k_day": 0.28,
+        "col_sw_q_tol_k_day": 0.19,
+        "max_lw_q_tol_k_day": 3.7,
+        "max_sw_q_tol_k_day": 7.1,
         "reason": (
-            "OLR: CORK g8 is +0.6 W/m^2 from line-by-line. SOCRATES's CO2-CO2 continuum, "
-            "which CORK lacks, explains its continuum bands (no_continuum copy: OLR 239.15). "
-            "In the CO2 line bands CORK agrees with line-by-line, so the gap lies between "
-            "SOCRATES and line-by-line; linepyline's 25 cm^-1 CO2 line cut-off accounts for "
-            "part of it (line-by-line OLR 266 -> 258 W/m^2 with a 100 cm^-1 cut-off). The rest "
-            "is open and passes to stage 3 of the unified spectral builder. SW: CORK has no "
-            "stellar flux below 3250 cm^-1, and the cut-off plus all CO2 isotopologues remove "
-            "part of the SW gap. See debug_data/socrates_phase3/REPORT.md, 'Band by band'."
+            "OLR: SOCRATES has a CO2-CO2 continuum, which the Hab2 recipe lacks (without "
+            "it SOCRATES gives 239.15). SW: CORK has no stellar flux below 3250 cm^-1. "
+            "See debug_data/spectral/cork_revalidation.md, sections 4 and 6d."
         ),
     },
     "mars": {
-        # Measured: OLR 122.25 vs 120.56 (|d| 1.69), SW_atm 9.30 vs 4.63 (|d| 4.67),
-        # SW_tot 313.21 vs 311.78 (|d| 1.43) W/m^2; col Q_lw |d| 1.29, col Q_sw |d| 3.35,
-        # max|dQ_lw| 41.2 and max|dQ_sw| 127.8 K/day, both in the top layer (1.1 Pa).
-        "olr_tol_wm2": 1.9,
-        "sw_abs_atm_tol_wm2": 5.2,
-        "sw_abs_tot_tol_wm2": 1.6,
-        "col_lw_q_tol_k_day": 1.45,
-        "col_sw_q_tol_k_day": 3.7,
-        "max_lw_q_tol_k_day": 46.0,
-        "max_sw_q_tol_k_day": 141.0,
+        # Measured: OLR 120.24 vs 120.56 (|d| 0.32), SW_atm 10.78 vs 4.63 (|d| 6.15),
+        # SW_tot 313.83 vs 311.78 (|d| 2.06) W/m^2; col Q_lw |d| 1.16, col Q_sw |d| 4.42,
+        # max|dQ_lw| 37.1 and max|dQ_sw| 126.7 K/day, both in the top layer (1.1 Pa).
+        "olr_tol_wm2": 0.4,
+        "sw_abs_atm_tol_wm2": 6.8,
+        "sw_abs_tot_tol_wm2": 2.3,
+        "col_lw_q_tol_k_day": 1.3,
+        "col_sw_q_tol_k_day": 4.9,
+        "max_lw_q_tol_k_day": 41.0,
+        "max_sw_q_tol_k_day": 140.0,
         "reason": (
-            "Broadband fluxes agree within 2 W/m^2 except SW atmospheric absorption "
-            "(CORK 2x SOCRATES); band by band every SW band agrees within 0.7 W/m^2. The main "
-            "LW gap is band 7 (570-750 cm^-1); a 100 cm^-1 CO2 cut-off plus all isotopologues "
-            "remove about half of it (53 %, a marginal attribution); see "
-            "debug_data/socrates_phase3/REPORT.md, 'Band by band'. The maxima sit in the 1.1 Pa top layer, "
-            "where a few mW/m^2 of flux divergence is tens of K/day; CORK SW g8 itself is "
-            "31 K/day from g32 there."
+            "SW atmospheric absorption: CORK 2x SOCRATES. The rebuilt table absorbs "
+            "1.5 W/m^2 more than the one before it: the minor CO2 isotopologues and the "
+            "100 cm^-1 CO2 cut-off, which the reference SOCRATES file does not have. "
+            "The heating maxima sit in the 1.1 Pa top layer, where a few mW/m^2 of flux "
+            "divergence is tens of K/day and 8 g-points miss the line centres. See "
+            "debug_data/spectral/cork_revalidation.md, sections 4 and 5."
         ),
     },
 }

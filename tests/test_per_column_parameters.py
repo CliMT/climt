@@ -65,7 +65,7 @@ def _component(name):
 
 @pytest.mark.parametrize("name,parameter,values", [
     ("EmanuelConvectionPython", "ALPHA", np.linspace(0.1, 0.4, 6)),
-    ("SimplePhysics", "base_momentum_drag_coefficient", np.linspace(5e-4, 1.2e-3, 6)),
+    ("SimplePhysics", "top_of_boundary_layer", np.linspace(75000.0, 95000.0, 6)),
 ])
 def test_per_column_equals_columns_alone(name, parameter, values):
     component = _component(name)
@@ -111,12 +111,12 @@ def test_simple_physics_copy_does_not_reuse_cache():
     component = climt.SimplePhysics()
     state = _make_state(component, NCOL)
     _call(component, state)
-    values = np.linspace(5e-4, 1.2e-3, NCOL)
-    copied = with_parameters(component, {"base_momentum_drag_coefficient": values}, NCOL)
+    values = np.linspace(75000.0, 95000.0, NCOL)
+    copied = with_parameters(component, {"top_of_boundary_layer": values}, NCOL)
     np.testing.assert_array_equal(
-        copied._per_column_params(NCOL).base_momentum_drag_coefficient, values)
-    assert np.all(component._per_column_params(NCOL).base_momentum_drag_coefficient
-                  == component._params.base_momentum_drag_coefficient)
+        copied._per_column_params(NCOL).top_of_boundary_layer, values)
+    assert np.all(component._per_column_params(NCOL).top_of_boundary_layer
+                  == component._params.top_of_boundary_layer)
 
 
 def test_emanuel_serial_and_parallel_agree():

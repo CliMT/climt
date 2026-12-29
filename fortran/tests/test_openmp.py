@@ -239,10 +239,9 @@ def _socrates_module():
     return importlib.import_module("climt_fortran._socrates")
 
 
-def _socrates_64_columns(socrates, *, mcica):
+def _socrates_columns(socrates, *, mcica, n_cols=64):
     from test_socrates import runes_driver_column
 
-    n_cols = 64
     base = runes_driver_column()
     col_scale = np.linspace(0.95, 1.05, n_cols)
     cols = {}
@@ -278,19 +277,15 @@ def _socrates_64_columns(socrates, *, mcica):
     return cols
 
 
-# SOCRATES OpenMP audit (fortran/_lib/socrates/VENDORED.md):
-# RUNES runs serially regardless of socrates_set_num_threads() because
-# unmodified SOCRATES 25.11 sources declare implicit-SAVE locals
-# (integer :: ierr = i_normal in interface_core, radiance_calc.F90, and
-# quicksort.F90) and write shared ereport_mod module state, which would race
-# under an OpenMP loop over column blocks.
+# The binder runs SOCRATES on blocks of 32 columns, one block per OpenMP thread at a time.
+# fortran/_lib/socrates/VENDORED.md lists what the threads share.
 @pytest.mark.parametrize("mcica", [False, True])
 def test_socrates_64_columns_identical_with_1_and_4_threads(mcica):
     socrates = _socrates_module()
     from test_socrates import FIXTURES as SOCRATES_FIXTURES, _lw_kwargs, _lw_outputs, _sw_kwargs, _sw_outputs
 
     previous = socrates.get_max_threads()
-    cols = _socrates_64_columns(socrates, mcica=mcica)
+    cols = _socrates_columns(socrates, mcica=mcica)
     h_lw = socrates.load_spectrum(str(SOCRATES_FIXTURES / "sp_lw_ga9"))
     h_sw = socrates.load_spectrum(str(SOCRATES_FIXTURES / "sp_sw_ga9"))
     try:
@@ -323,3 +318,47 @@ def test_socrates_64_columns_identical_with_1_and_4_threads(mcica):
         socrates.free_spectrum(h_lw)
         socrates.free_spectrum(h_sw)
     assert socrates.get_max_threads() == previous
+
+
+@pytest.mark.parametrize("mcica", [False, True])
+def test_socrates_blocks_match_separate_calls(mcica):
+    """70 columns (two full blocks and a part, the second block without cloud) give, bit for bit,
+    what three calls with the columns of one block each give, band fluxes included.
+
+    Not compared with 70 calls of one column: in SOCRATES itself the last digits of a column
+    depend on the columns that share its call (1e-10 relative for a cloud-free column on Linux)."""
+    socrates = _socrates_module()
+    from test_socrates import FIXTURES as SOCRATES_FIXTURES, _lw_kwargs, _lw_outputs, _sw_kwargs, _sw_outputs
+
+    n_cols = 70
+    blocks = ((0, 32), (32, 64), (64, n_cols))
+    cols = _socrates_columns(socrates, mcica=mcica, n_cols=n_cols)
+    for name in ("cloud_frac", "liq_frac", "liq_mmr"):
+        cols[name][:, 32:64] = 0.0
+    previous = socrates.get_max_threads()
+    socrates.set_num_threads(4)
+    handles = []
+    try:
+        for file, is_sw, run, kwargs, outputs in (
+                ("sp_lw_ga9", False, socrates.longwave, _lw_kwargs, _lw_outputs),
+                ("sp_sw_ga9", True, socrates.shortwave, _sw_kwargs, _sw_outputs)):
+            handle = socrates.load_spectrum(str(SOCRATES_FIXTURES / file))
+            handles.append(handle)
+            if mcica:
+                socrates.load_mcica(str(SOCRATES_FIXTURES / "mcica_data"), handle, is_sw=is_sw)
+            n_band = socrates.spectrum_info(handle).n_band
+            together = outputs(32, n_cols, n_band)
+            run(handle, **kwargs(cols, n_band, together))
+            for first, last in blocks:
+                block = {name: value[..., first:last].copy()
+                         if isinstance(value, np.ndarray) and name != "cloud_options" else value
+                         for name, value in cols.items()}
+                separate = outputs(32, last - first, n_band)
+                run(handle, **kwargs(block, n_band, separate))
+                for name in separate:
+                    np.testing.assert_array_equal(
+                        together[name][..., first:last], separate[name], err_msg=f"{file}:{name}, from column {first}")
+    finally:
+        socrates.set_num_threads(previous)
+        for handle in handles:
+            socrates.free_spectrum(handle)

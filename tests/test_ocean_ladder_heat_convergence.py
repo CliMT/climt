@@ -1,6 +1,7 @@
 """scripts/experiments/ocean_ladder_heat_convergence.py on a synthetic run folder."""
 import datetime
 import importlib.util
+import json
 import os
 
 import netCDF4
@@ -90,6 +91,22 @@ def test_climatology_over_chosen_years(tmp_path):
     clim = MonthlyClimatology(str(out), "ocean_mixed_layer_heat_convergence",
                               "ocean_heat_transport_convergence", "W m^-2")
     assert clim.latitude.shape == (NY,)
+
+
+def test_a_prescribed_sink_is_reported_apart_from_the_deep_uptake(tmp_path, capsys):
+    """The convergence of a run with --heat-convergence includes it: it stays in the file, and the
+    printed deep uptake leaves it out."""
+    script = _script()
+    run = _run_dir(tmp_path)
+    sink = tmp_path / "sink.nc"
+    field = np.full((12, NY, NX), -24.0)
+    lat = _gaussian_lat()
+    script.write(sink, field, lat, np.arange(NX) * 60.0, "W m^-2", str(run), 1, 1)
+    (run / "run_config.json").write_text(json.dumps({"ocean": "codron", "heat_convergence": str(sink)}))
+    mean = script.main(["--run", str(run), "--years", "2", "3", "--out", str(tmp_path / "q.nc")])
+    printed = capsys.readouterr().out
+    assert "prescribed heat convergence of that run = -24.0000" in printed
+    assert "the rest = {:.4f}".format(mean + 24.0) in printed
 
 
 def test_incomplete_year_refused(tmp_path):

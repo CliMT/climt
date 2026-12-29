@@ -3,7 +3,7 @@ import pytest
 from sympl import get_constant
 
 from climt._core.backend import HAS_NUMBA
-from climt._components.simcloud.condensation import _huang_q_sat_and_slope
+from climt._core.saturation import huang_q_sat_and_slope as _huang_q_sat_and_slope
 from climt._components.sundqvist_condensation import (
     SundqvistParams,
     _equilibrium_step_kernel,

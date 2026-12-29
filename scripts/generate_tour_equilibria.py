@@ -124,8 +124,7 @@ def dry_components():
     return [
         climt.CorkLongwaveRadiation(optics="correlated_k", table=TABLE),
         climt.SlabSurface(),
-        climt.SimpleBoundaryLayer(surface_fluxes="bulk",
-                                  roughness_length=ROUGHNESS_LENGTH_M),
+        climt.SimpleBoundaryLayer(surface_fluxes="bulk"),
         climt.DryConvectiveAdjustment(),
     ]
 
@@ -143,8 +142,7 @@ def moist_components():
         climt.SlabSurface(),
         climt.EmanuelConvectionPython(),
         stepping.SurfaceHumidity(SURFACE_RELATIVE_HUMIDITY),
-        climt.SimpleBoundaryLayer(surface_fluxes="bulk",
-                                  roughness_length=ROUGHNESS_LENGTH_M),
+        climt.SimpleBoundaryLayer(surface_fluxes="bulk"),
         climt.DryConvectiveAdjustment(),
         climt.HuangCondensation(),
     ]
@@ -177,6 +175,8 @@ def build_state(components, moist):
     state["downwelling_shortwave_flux_in_air"].values[0, ...] = SOLAR
     state["upwelling_shortwave_flux_in_air"].values[:] = 0.0
     state["mole_fraction_of_carbon_dioxide_in_air"].values[:] = CO2_PPM * 1e-6
+    if "surface_roughness_length" in state:
+        state["surface_roughness_length"].values[:] = ROUGHNESS_LENGTH_M
     if not moist:
         # Page 11's column is genuinely dry: no water vapour anywhere, so its
         # 14-band radiation sees CO2 alone. The page says so, and it is why

@@ -1,3 +1,4 @@
 from .component import SimpleBoundaryLayer
+from .drag import FriersonDrag
 
-__all__ = SimpleBoundaryLayer
+__all__ = ["FriersonDrag", "SimpleBoundaryLayer"]

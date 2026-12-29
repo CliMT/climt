@@ -88,7 +88,7 @@ def _make_surface(planet, interval=timedelta(hours=1)):
 
 
 # Float64 cancellation in rho_c * H * T / dt (~1.7e7 W m^-2) limits closure
-# diagnostics to ~1e-9 W m^-2 (see tests/test_surface_coupling_raw.py:511).
+# diagnostics to ~1e-9 W m^-2 (see tests/test_surface_coupler.py:511).
 _CLOSURE_FIELDS = ("surface_energy_closure_sea", "ocean_mixed_layer_heat_convergence")
 # Both closure fields are zero in a column with transports off, so only
 # round-off is compared. One ulp of a 290 K mixed layer, as a heat flux over

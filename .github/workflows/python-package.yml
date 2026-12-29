@@ -13,9 +13,11 @@ jobs:
     build:
         runs-on: ${{ matrix.os }}
         strategy:
+            # one failing build must not hide what the others find
+            fail-fast: false
             matrix:
                 os: [ubuntu-latest, macos-latest]
-                python-version: ["3.10", "3.11", "3.12"]
+                python-version: ["3.11", "3.12"]
                 # full: real climt-fortran extensions (tox env py<ver>);
                 # pure: climt-fortran stub, no binaries (tox env py<ver>-pure).
                 mode: [full, pure]

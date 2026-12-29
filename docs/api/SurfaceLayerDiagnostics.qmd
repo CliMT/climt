@@ -2,7 +2,7 @@
 
 ```python
 SurfaceLayerDiagnostics(
-    roughness_length=3.21e-05,
+    diagnostics=None,
     minimum_wind_speed=1.0,
     **kwargs,
 )
@@ -10,24 +10,36 @@ SurfaceLayerDiagnostics(
 
 Near-surface diagnostics: 2 m temperature and humidity, 10 m wind.
 
-Values are interpolated between the surface and the lowest model level
-with the BEST stability-dependent surface-layer profile (the same
-formulas as ``SecondBEST``'s ``BestSurfaceLayer`` and
-``SurfaceLayer.interpolate_to_height``). Differences from SecondBEST:
+Values are interpolated between the surface (at ``surface_roughness_length``)
+and the lowest model level with the BEST stability-dependent surface-layer
+profile:
 
-* one ``roughness_length`` is used for every area type;
-* the stability factor is 1.0 over "sea" and "sea_ice", else 0.01;
-* q2m interpolates between ``surface_specific_humidity`` and the
-  lowest-level ``specific_humidity`` (no evaporative beta);
-* the drag (Ri, C_D) uses the lowest-level wind speed floored at
-  ``minimum_wind_speed``, but the 10 m wind is weight * (u1, v1), where
-  weight is the profile value for a unit level speed. This equals
-  SecondBEST whenever the lowest-level speed is at least the floor,
-  keeps |U10| <= |U1|, and gives zero 10 m wind for a calm column.
+* ``air_temperature_at_2m`` and ``specific_humidity_at_2m`` interpolate
+  between ``surface_temperature`` / ``surface_specific_humidity`` and the
+  lowest model level (no evaporative beta);
+* the 10 m wind is ``weight * (u1, v1)``, where ``weight`` is the profile
+  value for a unit level speed, keeping ``|U10| <= |U1|`` and giving zero
+  10 m wind for a calm column.
 
-The lowest-level height is z1 = max((R_d T1 / g) ln(ps / p1), 2 m).
+The lowest-level height is ``z1 = max((R_d T1 / g) ln(ps / p1), 2 m)``.
 
-The diagnostic names are also produced by ``SecondBEST``, so do not use
-both components in one model.
+Surface drag coefficients come from ``diagnostics`` (default
+``[SurfaceLayerDrag(minimum_wind_speed=minimum_wind_speed)]``). Any entry
+produced by ``diagnostics`` is exposed in ``diagnostic_properties``,
+removed from ``input_properties``, and used in place of any value already
+in ``state``. When ``diagnostics=[]``,
+``surface_drag_coefficient_for_momentum_in_air`` and
+``surface_drag_coefficient_for_heat_in_air`` are read from ``state`` (for
+instance, as diagnosed by a boundary-layer component).
+``surface_roughness_length`` remains an input unless supplied by
+``diagnostics``, because the profile interpolation still uses ``z0``.
 
-Runs on JAX when any state value is a ``jax.Array`` (64-bit required).
+Do not compute drag coefficients twice in one model: if another component
+(such as a boundary layer or land surface) already writes
+``surface_drag_coefficient_for_momentum_in_air`` and
+``surface_drag_coefficient_for_heat_in_air`` to ``state``, pass
+``diagnostics=[]`` to one of them so that a single component owns the
+drag diagnostics.
+
+Runs on JAX when any state or diagnostic-list value is a ``jax.Array``
+(64-bit required).

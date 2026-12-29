@@ -14,7 +14,8 @@ from sympl import get_constant
 
 from climt import LandIce, SeaIce, get_default_state, get_grid
 
-BETA = "surface_upward_turbulent_heat_flux_derivative"
+D_SH = "surface_upward_sensible_heat_flux_derivative"
+D_LH = "surface_upward_latent_heat_flux_derivative"
 SH = "surface_upward_sensible_heat_flux"
 DT = timedelta(minutes=10)
 
@@ -54,9 +55,10 @@ def test_zero_derivative_is_the_explicit_model_bit_for_bit(kind):
     implicit, state_i = _state(kind, True, 258.0)
     for s in (state, state_i):
         s[SH].values[:] = -150.0
-    state_i[BETA] = state_i[SH].copy()
-    state_i[BETA].values[:] = 0.0
-    state_i[BETA].attrs["units"] = "W m^-2 K^-1"
+    for name in (D_SH, D_LH):
+        state_i[name] = state_i[SH].copy()
+        state_i[name].values[:] = 0.0
+        state_i[name].attrs["units"] = "W m^-2 K^-1"
     _, a = explicit(state, DT)
     _, b = implicit(state_i, DT)
     np.testing.assert_array_equal(a["snow_and_ice_temperature"].values,
@@ -67,13 +69,15 @@ def test_zero_derivative_is_the_explicit_model_bit_for_bit(kind):
 @pytest.mark.parametrize("top, flux, expect_melt", [(258.0, -150.0, False),
                                                     (273.15, -2000.0, True)])
 def test_applied_flux_reproduces_the_column(kind, top, flux, expect_melt):
-    """SH = flux at T0 (negative: warm air heats the ice), beta = 60 W m^-2 K^-1."""
-    beta = 60.0
+    """SH = flux at T0 (negative: warm air heats the ice), d_sh + d_lh = 60 W m^-2 K^-1."""
+    d_sh, d_lh = 25.0, 35.0
+    beta = d_sh + d_lh
     implicit, state = _state(kind, True, top)
     state[SH].values[:] = flux
-    state[BETA] = state[SH].copy()
-    state[BETA].values[:] = beta
-    state[BETA].attrs["units"] = "W m^-2 K^-1"
+    for name, value in ((D_SH, d_sh), (D_LH, d_lh)):
+        state[name] = state[SH].copy()
+        state[name].values[:] = value
+        state[name].attrs["units"] = "W m^-2 K^-1"
     _, new = implicit(state, DT)
     t0 = top
     t1 = float(new["snow_and_ice_temperature"].values[-1].ravel()[0])

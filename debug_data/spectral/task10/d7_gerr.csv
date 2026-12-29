@@ -1,0 +1,13 @@
+family,case,quantity,old_g2_minus_g8,new_g2_minus_g8
+mars_lw,mars,toa_up,-2.7391,-2.444
+mars_lw,mars,sfc_dn,3.7228,1.6424
+mars_sw,mars,toa_up,2.4497,2.8651
+mars_sw,mars,sfc_dn,8.9176,9.7093
+trappist1e_hab1_lw,trappist1e_hab1,toa_up,2.9817,0.59031
+trappist1e_hab1_lw,trappist1e_hab1,sfc_dn,1.8853,4.7614
+trappist1e_hab1_sw,trappist1e_hab1,toa_up,3.9478,4.2472
+trappist1e_hab1_sw,trappist1e_hab1,sfc_dn,13.615,14.695
+trappist1e_hab2_lw,trappist1e_hab2,toa_up,-2.9523,2.5415
+trappist1e_hab2_lw,trappist1e_hab2,sfc_dn,-28.962,-8.0679
+trappist1e_hab2_sw,trappist1e_hab2,toa_up,-5.015,2.7019
+trappist1e_hab2_sw,trappist1e_hab2,sfc_dn,-43.308,-19.864

@@ -1,0 +1,39 @@
+# Earth LW small-table candidate "small56" (14 bands x 4 g = 56), chosen by the
+# exact-state screen of scripts/experiments/spectral/kfit_screen.py (23 Dec 2026).
+# Lines, continuum and runtime rules as earth_hifi_lw.toml (the 17-band table); grids
+# coarser (ln k needs few T and p nodes) and the Planck fraction on its own 5 K grid.
+# Built with scripts/experiments/spectral/kfit_build_small.py (one kappa sample for all
+# candidates, which share every grid).
+format = "cork"
+kind = "lw"
+name = "earth_lw_small56"
+description = "Earth LW candidate small56: 14 bands x 4 g-points; runtime H2O and CO2 axes; MT_CKD H2O continuum band-grey; ln k; Planck fraction on a 5 K grid"
+notes = ["Small-table candidate from the exact-state screen (kfit_screen.py), 23 Dec 2026."]
+
+[bands]
+edges_cm1 = [10.0, 250.0, 350.0, 420.0, 500.0, 600.0, 750.0, 800.0, 1080.0, 1180.0, 1250.0, 1320.0, 1400.0, 2000.0, 3250.0]
+
+[lines.H2O]
+source = "hitran"
+line_profile = "voigt"
+cutoff_cm1 = 25.0
+
+[lines.CO2]
+source = "hitran"
+line_profile = "voigt"
+cutoff_cm1 = 100.0
+
+[cork]
+ngpt = 4
+dnu_cm1 = 0.1
+include_mtckd_continuum = true
+decouple_continuum = true
+background_gas = "air"
+composition = {}
+T_grid_K = [100.0, 160.0, 220.0, 280.0, 340.0, 400.0, 600.0]
+p_grid_Pa = [1.0, 10.0, 100.0, 316.22777, 1.0e3, 3162.2777, 1.0e4, 31622.777, 1.0e5, 1.0e6]
+h2o_vmr_grid = {log10 = [-8.0, -6.0, -5.0, -4.0, -3.5, -3.0, -2.5, -2.0, -1.5, -1.0, 0.0]}
+co2_vmr_grid = {log10 = [-5.0, -4.5, -4.0, -3.5, -3.0, -2.5, -2.0]}   # 10-10000 ppm, half decades
+planck_T_grid_K = {linspace = [100.0, 1000.0, 181]}   # 5 K; the fraction is linear in T at runtime
+k_interpolation = "log"
+kappa_dtype = "float32"

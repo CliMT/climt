@@ -1,7 +1,11 @@
 import numpy as np
 import pytest
 
+from tests.release_tables import needs_release_table
+
 SHIPPED = [
+    "earth_lw",
+    pytest.param("earth_high_res_lw", marks=needs_release_table("earth_high_res_lw")),
     "earth_low_res_lw", "earth_low_res_sw",
     "mars_lw",          "mars_sw",
     "venus_lw",         "venus_sw",

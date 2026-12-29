@@ -8,10 +8,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from climt._core.release_files import RELEASE_URL  # noqa: F401  (read by _spectral_files)
+
 RELEASE_TAG = "socrates-spectra-v1"
-RELEASE_URL = (
-    "https://github.com/CliMT/climt/releases/download/{tag}/{name}.xz"
-)
 
 # Populated with planet release-asset SHA-256 checksums (decompressed bytes).
 RELEASE_FILES: dict[str, str] = {

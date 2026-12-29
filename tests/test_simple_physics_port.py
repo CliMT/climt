@@ -18,11 +18,21 @@ import pytest
 from sympl import get_constant
 
 import climt
-from climt import SimplePhysics
+from climt import ReedJablonowskiDrag, SimplePhysics
 from climt._components.simple_physics import kernel as sp_kernel
 from climt._components.simple_physics.kernel import (
     SimplePhysicsFlags, SimplePhysicsParams, simple_physics_kernel)
 from climt._core.parameters import PARALLEL_MIN_COLUMNS, per_column
+from climt._core.surface_fluxes import bulk_fluxes
+
+_DRAG_KWARGS = (
+    "drag_coefficient_heat_fluxes",
+    "base_momentum_drag_coefficient",
+    "wind_dependent_momentum_drag_coefficient",
+    "maximum_momentum_drag_coefficient",
+)
+_CH_NAME = "surface_drag_coefficient_for_heat_in_air"
+_CM_NAME = "surface_drag_coefficient_for_momentum_in_air"
 
 FIXTURES = os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "fixtures", "fortran_reference")
@@ -60,12 +70,34 @@ def _load_npz():
 
 
 def constructor_kwargs(case):
-    """The case's kwargs on top of SimplePhysics's constructor defaults."""
-    sig = inspect.signature(climt.SimplePhysics.__init__)
-    kwargs = {name: p.default for name, p in sig.parameters.items()
-              if p.default is not inspect.Parameter.empty}
+    """The case's kwargs on top of SimplePhysics and ReedJablonowskiDrag defaults."""
+    kwargs = {}
+    for cls in (climt.SimplePhysics, climt.ReedJablonowskiDrag):
+        sig = inspect.signature(cls.__init__)
+        for name, p in sig.parameters.items():
+            if p.default is not inspect.Parameter.empty and name != "diagnostics":
+                kwargs[name] = p.default
     kwargs.update(CASES[case]["kwargs"])
     return kwargs
+
+
+def build_component(case):
+    """Build SimplePhysics with any drag kwargs moved to ReedJablonowskiDrag."""
+    raw_kwargs = CASES[case]["kwargs"]
+    drag_kwargs = {k: v for k, v in raw_kwargs.items() if k in _DRAG_KWARGS}
+    sp_kwargs = {k: v for k, v in raw_kwargs.items() if k not in _DRAG_KWARGS}
+    if drag_kwargs:
+        sp_kwargs["diagnostics"] = [ReedJablonowskiDrag(**drag_kwargs)]
+    return SimplePhysics(**sp_kwargs)
+
+
+def build_drag_arrays(case, u, v):
+    kwargs = constructor_kwargs(case)
+    drag_kwargs = {k: kwargs[k] for k in _DRAG_KWARGS}
+    out = ReedJablonowskiDrag(**drag_kwargs).array_call(
+        {"eastward_wind": u, "northward_wind": v}
+    )
+    return out[_CH_NAME], out[_CM_NAME]
 
 
 def build_params_and_flags(case, **overrides):
@@ -114,18 +146,51 @@ def fixture_outputs(case):
     return {name: data["{}/out/{}".format(case, name)] for name in OUTPUT_NAMES}
 
 
-def call_kernel(func, arrays, case, params, flags):
+def call_kernel(func, arrays, case, params, flags, c_h=None, c_m=None):
     ncol = arrays[2].shape[1]
+    if c_h is None or c_m is None:
+        default_ch, default_cm = build_drag_arrays(case, arrays[0], arrays[1])
+        c_h = default_ch if c_h is None else c_h
+        c_m = default_cm if c_m is None else c_m
     before = [a.copy() for a in arrays]
-    out = func(*arrays, CASES[case]["timestep_seconds"],
-               per_column(params, ncol), flags)
+    pcol = per_column(params, ncol)
+    raw_out = func(*arrays, c_h, c_m, CASES[case]["timestep_seconds"],
+                   pcol, flags)
     for a, b in zip(arrays, before):
         np.testing.assert_array_equal(a, b)  # inputs unmodified
-    out = dict(zip(OUTPUT_NAMES, out))
-    # SimplePhysics clips negative latent heat flux after the kernel.
-    lhf = out["surface_upward_latent_heat_flux"].copy()
-    lhf[lhf < 0] = 0
-    out["surface_upward_latent_heat_flux"] = lhf
+    (t_out, u_out, v_out, q_out, precip, wind_sfc, tsurf_sfc, t_shf,
+     qsats_sfc, q_lhf, rho_shf, rho_lhf) = raw_out
+    if flags.surface_fluxes:
+        shf = bulk_fluxes(
+            wind_speed=wind_sfc,
+            surface_temperature=tsurf_sfc,
+            air_temperature=t_shf,
+            surface_specific_humidity=qsats_sfc,
+            air_specific_humidity=q_lhf,
+            air_density=rho_shf,
+            bulk_coefficient=c_h,
+            latent_heat=pcol.latent_heat_of_condensation,
+            heat_capacity=pcol.heat_capacity_of_dry_air_at_constant_pressure,
+            liquid_density=pcol.density_of_liquid_water,
+        )["sensible_heat_flux"]
+        lhf = bulk_fluxes(
+            wind_speed=wind_sfc,
+            surface_temperature=tsurf_sfc,
+            air_temperature=t_shf,
+            surface_specific_humidity=qsats_sfc,
+            air_specific_humidity=q_lhf,
+            air_density=rho_lhf,
+            bulk_coefficient=c_h,
+            latent_heat=pcol.latent_heat_of_condensation,
+            heat_capacity=pcol.heat_capacity_of_dry_air_at_constant_pressure,
+            liquid_density=pcol.density_of_liquid_water,
+        )["latent_heat_flux"]
+        lhf = lhf.copy()
+        lhf[lhf < 0] = 0
+    else:
+        shf = np.zeros(ncol)
+        lhf = np.zeros(ncol)
+    out = dict(zip(OUTPUT_NAMES, (t_out, u_out, v_out, q_out, precip, shf, lhf)))
     return out
 
 
@@ -151,16 +216,36 @@ def test_per_column_parameters_match_columns_run_alone():
     case = "default"
     arrays = fixture_inputs(case)
     ncol = arrays[2].shape[1]
-    cd0 = np.linspace(0.0005, 0.0012, ncol)
+    pbl_top = np.linspace(75000.0, 95000.0, ncol)
     params, flags = build_params_and_flags(
-        case, base_momentum_drag_coefficient=cd0)
+        case, top_of_boundary_layer=pbl_top)
     together = call_kernel(simple_physics_kernel, arrays, case, params, flags)
     for i in range(ncol):
         column = tuple(
             np.ascontiguousarray(a[..., i:i + 1]) for a in arrays)
-        params_i = params._replace(base_momentum_drag_coefficient=cd0[i])
+        params_i = params._replace(top_of_boundary_layer=pbl_top[i])
         alone = call_kernel(simple_physics_kernel, column, case, params_i,
                             flags)
+        for name in OUTPUT_NAMES:
+            np.testing.assert_allclose(
+                together[name][..., i:i + 1], alone[name], rtol=1e-14,
+                atol=0, err_msg="{} column {}".format(name, i))
+
+
+def test_per_column_drag_matches_columns_run_alone():
+    case = "default"
+    arrays = fixture_inputs(case)
+    ncol = arrays[2].shape[1]
+    c_h, _ = build_drag_arrays(case, arrays[0], arrays[1])
+    c_m = np.linspace(0.0005, 0.0020, ncol)
+    params, flags = build_params_and_flags(case)
+    together = call_kernel(simple_physics_kernel, arrays, case, params, flags,
+                           c_h=c_h, c_m=c_m)
+    for i in range(ncol):
+        column = tuple(
+            np.ascontiguousarray(a[..., i:i + 1]) for a in arrays)
+        alone = call_kernel(simple_physics_kernel, column, case, params, flags,
+                            c_h=c_h[i:i + 1], c_m=c_m[i:i + 1])
         for name in OUTPUT_NAMES:
             np.testing.assert_allclose(
                 together[name][..., i:i + 1], alone[name], rtol=1e-14,
@@ -196,7 +281,7 @@ def test_kernel_picks_variant_by_column_count(monkeypatch, ncol, expected):
     params, flags = build_params_and_flags("default")
     simple_physics_kernel(col2, col2, col2, col2, col2,
                           np.ones((nlev + 1, ncol)), col1, col1, col1, col1,
-                          600.0, per_column(params, ncol), flags)
+                          col1, col1, 600.0, per_column(params, ncol), flags)
     assert called == [expected]
 
 
@@ -223,7 +308,7 @@ def run_component(component, raw, case="default"):
 
 @pytest.mark.parametrize("case", SIMPLE_PHYSICS_CASES)
 def test_component_matches_fortran(case):
-    component = SimplePhysics(**CASES[case]["kwargs"])
+    component = build_component(case)
     out = run_component(component, component_inputs(case), case)
     for name, expected in fixture_outputs(case).items():
         np.testing.assert_allclose(out[name], expected, rtol=1e-10,
@@ -232,7 +317,9 @@ def test_component_matches_fortran(case):
 
 def test_alternating_instances_keep_their_parameters():
     a = SimplePhysics()
-    b = SimplePhysics(base_momentum_drag_coefficient=0.0014)
+    b = SimplePhysics(
+        diagnostics=[ReedJablonowskiDrag(base_momentum_drag_coefficient=0.0014)]
+    )
     raw = component_inputs("default")
     first = run_component(a, raw)
     other = run_component(b, raw)

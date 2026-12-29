@@ -16,7 +16,7 @@ from climt import (
 )
 from climt._components.codron_ocean.kernels import OceanParameters
 from climt._components.emanuel.pure_python_v3 import EmanuelParams
-from climt._components.simcloud.component import huang_q_sat
+from climt._core.saturation import huang_q_sat
 from climt._components.simcloud.condensation import CondensationParams
 from climt._components.stable_boundary_layer.component import StableBoundaryLayerParams
 from tests.jax_cases import emanuel_case, planet, planet_column
@@ -146,6 +146,9 @@ def _demo_component_and_state(cls, as_jax=False):
             "surface_air_pressure": xp.asarray(col["surface_air_pressure"]),
             "surface_temperature": xp.asarray(col["surface_temperature"]),
             "surface_specific_humidity": xp.asarray(col["surface_specific_humidity"]),
+            "surface_roughness_length": xp.full(
+                col["surface_temperature"].shape, 3.21e-5, dtype=np.float64
+            ),
         }
         return StableBoundaryLayer(), state, timedelta(minutes=30)
 

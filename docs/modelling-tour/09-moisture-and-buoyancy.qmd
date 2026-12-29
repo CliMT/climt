@@ -94,12 +94,13 @@ def moist_column(surface_rh=SURFACE_RH, condensation=True):
     surface = SlabSurface()
     steppers = [
         stepping.SurfaceHumidity(surface_rh),     # writes surface_specific_humidity
-        SimpleBoundaryLayer(surface_fluxes="bulk", roughness_length=Z0),
+        SimpleBoundaryLayer(surface_fluxes="bulk"),
     ]                                             # ^ mixes specific_humidity
     if condensation:
         steppers.append(HuangCondensation())      # removes the excess
     state = get_default_state([lw, surface] + steppers,
                               grid_state=get_grid(nx=1, ny=1, nz=NZ))
+    state["surface_roughness_length"].values[:] = Z0
     state["ocean_mixed_layer_thickness"].values[:] = SLAB_DEPTH
     state["downwelling_shortwave_flux_in_air"].values[:] = 0.0
     state["downwelling_shortwave_flux_in_air"].values[0, ...] = SOLAR

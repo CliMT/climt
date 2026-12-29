@@ -189,7 +189,7 @@ def test_dry_column_matches_sympl_under_the_unyt_backend():
 
 SURFACE_TEMPERATURES = [295., 298., 301., 304.]
 ALPHAS = [0.1, 0.2, 0.2, 0.3]
-DRAG = [7e-4] * 4
+PBL_TOP = [85000., 80000., 80000., 90000.]
 
 
 def scenario_column():
@@ -201,16 +201,16 @@ def scenario_column():
     return state, kwargs, roles
 
 
-def alone(surface_temperature=300., alpha=None, drag=None, solar=None):
+def alone(surface_temperature=300., alpha=None, pbl_top=None, solar=None):
     """(state, kwargs) of one scenario run alone, with scalar parameters."""
     state, kwargs, roles = scenario_column()
     set_values(state, "surface_temperature", surface_temperature)
     if alpha is not None:
         c = roles["convection"]
         c._params = c._params._replace(ALPHA=alpha)
-    if drag is not None:
+    if pbl_top is not None:
         c = roles["simple_physics"]
-        c._params = c._params._replace(base_momentum_drag_coefficient=drag)
+        c._params = c._params._replace(top_of_boundary_layer=pbl_top)
     if solar is not None:
         roles["radiation_sw"]._solar_const = solar
     return state, kwargs
@@ -241,7 +241,7 @@ def assert_column_matches(model, i, expected, step):
 def scenario_model(surface_temperatures=SURFACE_TEMPERATURES, alphas=ALPHAS, solar=None):
     state, kwargs, roles = scenario_column()
     parameters = {(roles["convection"], "ALPHA"): alphas,
-                  (roles["simple_physics"], "base_momentum_drag_coefficient"): DRAG}
+                  (roles["simple_physics"], "top_of_boundary_layer"): PBL_TOP}
     if solar is not None:
         parameters = {(roles["radiation_sw"], "stellar_irradiance"): solar}
     scenarios = climt.Scenarios(
@@ -260,8 +260,8 @@ def check_scenarios(model, runs):
 
 def test_scenarios_match_sympl_runs_alone():
     model = scenario_model()
-    check_scenarios(model, [alone(t, alpha=a, drag=d)
-                            for t, a, d in zip(SURFACE_TEMPERATURES, ALPHAS, DRAG)])
+    check_scenarios(model, [alone(t, alpha=a, pbl_top=p)
+                            for t, a, p in zip(SURFACE_TEMPERATURES, ALPHAS, PBL_TOP)])
 
 
 def test_identical_scenarios_give_identical_columns():

@@ -72,6 +72,7 @@ website:
         - user-guide/column-ensembles.qmd
         - user-guide/compiled_models_jax.qmd
         - user-guide/output.qmd
+        - user-guide/output_recipes.qmd
         - user-guide/debugging_blowups.qmd
         - section: "Components"
           contents:
@@ -97,6 +98,8 @@ website:
             - user-guide/data_ocean.qmd
             - user-guide/bucket_hydrology.qmd
             - user-guide/second_best.qmd
+            - user-guide/surface_coupling.qmd
+            - user-guide/cork_clouds.qmd
         - section: "Project"
           contents:
             - user-guide/contributing.qmd
@@ -176,6 +179,8 @@ quartodoc:
           package: climt._components.cork.lw.component
         - name: CorkShortwaveRadiation
           package: climt._components.cork.sw.component
+        - name: CorkCloudOptics
+          package: climt._components.cloud_optics.component
     - title: "Convection & condensation"
       contents:
         - EmanuelConvection
@@ -191,6 +196,14 @@ quartodoc:
         - LandIceSurface
         - MonthlyClimatology
         - SurfaceLayerDiagnostics
+        - SoilProperties
+        - BareSoilAlbedo
+        - MonthlyAlbedo
+        - SurfaceLayerDrag
+        - ConstantDrag
+        - LouisDrag
+        - FriersonDrag
+        - ReedJablonowskiDrag
         - IceSheet
         - BucketHydrology
     - title: "Solar & insolation"

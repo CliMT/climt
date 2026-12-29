@@ -818,11 +818,14 @@ def test_simple_boundary_layer_properties(mode):
         "surface_air_pressure",
         "surface_temperature",
         "surface_specific_humidity",
+        "surface_roughness_length",
     }
     expected_diagnostics = {
         "surface_downward_northward_stress",
         "surface_downward_eastward_stress",
         "boundary_layer_height",
+        "surface_drag_coefficient_for_momentum_in_air",
+        "surface_drag_coefficient_for_heat_in_air",
     }
     if mode == "external":
         expected_inputs |= {

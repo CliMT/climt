@@ -40,6 +40,7 @@ def _make_state(planet_name, surface_fluxes, as_jax):
         "surface_air_pressure": xp.asarray(col["surface_air_pressure"]),
         "surface_temperature": xp.asarray(col["surface_temperature"]),
         "surface_specific_humidity": xp.asarray(col["surface_specific_humidity"]),
+        "surface_roughness_length": xp.full((ncol,), 3.21e-5, dtype=np.float64),
     }
     if surface_fluxes == "external":
         state["surface_upward_sensible_heat_flux"] = xp.full(
@@ -116,6 +117,7 @@ def test_neutral_calm_column_has_finite_gradient(stable_function):
             "surface_air_pressure": jnp.asarray(ps),
             "surface_temperature": jnp.asarray(Ts),
             "surface_specific_humidity": jnp.zeros_like(Ts),
+            "surface_roughness_length": jnp.full((2,), 3.21e-5, dtype=jnp.float64),
         }
 
         def loss_for(key):
@@ -163,3 +165,21 @@ def test_jit_matches_eager(planet_name):
                 rtol=1e-12,
                 atol=1e-12,
             )
+
+
+def test_registered_tracers_match_numpy(empty_tracer_registry):
+    from sympl import register_tracer
+
+    names = ("cloud_liquid_water_mixing_ratio", "dye_mixing_ratio")
+    for name in names:
+        register_tracer(name, "kg/kg")
+    component = StableBoundaryLayer(surface_fluxes="external")
+    outputs = []
+    for as_jax in (False, True):
+        state = _make_state("earth", "external", as_jax=as_jax)
+        state[names[0]] = 0.1 * state["specific_humidity"]
+        state[names[1]] = state["specific_humidity"][::-1]
+        outputs.append(component.array_call(state, TIMESTEP)[1])
+    for name in names:
+        assert isinstance(outputs[1][name], jax.Array)
+        np.testing.assert_allclose(np.asarray(outputs[1][name]), outputs[0][name], rtol=1e-10, atol=1e-15)

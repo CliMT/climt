@@ -10,7 +10,7 @@ import pytest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "scripts", "experiments", "socrates_phase3"))
-sys.path.insert(0, os.path.join(HERE, "..", "scripts"))
+sys.path.insert(0, os.path.join(HERE, ".."))
 import spectral_text as st  # noqa: E402
 
 
@@ -71,7 +71,8 @@ def test_solar_fractions_sum_to_one(planet):
 def test_toa_band_flux_mapping(tmp_path):
     """Review Focus 1: CORK band perm[i] carries SOCRATES band i's flux."""
     import sympl
-    import generate_cork_tables_linepyline as gen
+    from scripts.spectral.cork import build as gen
+    from scripts.spectral.recipe import load
     from climt import SocratesShortwave, get_default_state, get_grid
     from climt._components.cork import CorkShortwaveRadiation
 
@@ -83,14 +84,15 @@ def test_toa_band_flux_mapping(tmp_path):
     flux = np.empty(n)
     flux[perm] = fractions * 878.0
 
-    cfg = gen.SCENARIOS["trappist1e_hab1"]
+    recipe = load(os.path.join(HERE, "..", "scripts", "spectral", "recipes", "cork",
+                               "trappist1e_hab1_sw.toml"))
     dnu = 5.0
     nu = np.arange(edges[0], edges[-1] + dnu / 2, dnu)
-    shape = (len(cfg["T_grid"]), len(cfg["p_grid"]), len(cfg["h2o_vmr_grid"]), len(nu))
+    shape = (len(recipe.T_grid), len(recipe.p_grid), len(recipe.h2o_vmr_grid), len(nu))
     kappa = np.full(shape, 1e-12)  # transparent
     table = tmp_path / "hab1_sw_soc_diag.nc"
-    gen.write_table_from_kappa("trappist1e_hab1", "sw", kappa, nu, edges, 2,
-                               str(table), solar_band_flux=flux)
+    gen.write_table_from_kappa(recipe, kappa, nu, edges, 2, str(table),
+                               solar_band_flux=flux)
 
     from climt._core import initialization as _init
     prev = _init._num_shortwave_bands

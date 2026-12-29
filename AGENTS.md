@@ -91,9 +91,6 @@ What crosses a component boundary:
   keyword; it isn't read from the other component.
 
 To make part of a component swappable, take a list of `DiagnosticComponent`s.
-(This is the pattern of `docs/superpowers/plans/2026-12-21-land-properties-and-surface-fluxes.md`.
-Until that plan is merged, `LandIceSurface` running `LandIce` is the only
-example in the code, and the helpers named below don't exist yet.)
 
 - The parent's constructor takes `diagnostics=`, with `None` meaning its
   default list: `SecondBEST(diagnostics=[SoilProperties(), SurfaceLayerDrag(),
@@ -164,12 +161,15 @@ The same physics is written once, in `climt/_core`, and every component calls
 it:
 
 - the turbulent fluxes and stress: `bulk_fluxes`, `bulk_flux_derivatives`
-  (and `bulk_stress`, planned) in `climt/_core/surface_fluxes.py`, with the
+  and `bulk_stress` in `climt/_core/surface_fluxes.py`, with the
   drag coefficient always passed in;
 - tridiagonal solves: `solve_tridiagonal` (`climt/_core/tridiagonal.py`) and
   its JAX twin;
 - snow and ice columns: `climt/_core/snow_ice_column.py`;
-- saturation humidity: Huang (`huang_q_sat`), not a local Bolton or Buck fit.
+- saturation vapour pressure and humidity of the active condensible:
+  `climt/_core/saturation.py` (Huang's mixed-phase fits for water, the
+  condensible's own curve otherwise) and its JAX twin
+  `climt/_core/saturation_jax.py`, not a local Bolton or Buck fit.
 
 Where a copy is easy to make again, a test reads the source and fails on it
 (for example, a grep for `rho * C * wind` outside `surface_fluxes.py`).
@@ -221,12 +221,11 @@ it depends on gets one too.
     reports what it applied beyond that flux, and `CoupledSurface` returns the
     sum. The boundary layer never sees the difference.
 - To make the surface implicit in the air's response as well, the boundary
-  layer reports that response as one field per column, R, and the surface's
-  bulk formula uses it as a resistance in series with the aerodynamic one
-  (`docs/user-guide/surface_coupling.qmd`). Until
-  `docs/superpowers/plans/2026-12-22-implicit-coupling-surface-owns-flux.md`
-  is merged, R, `fluxes="implicit"` and the surfaces' `air_response` keyword
-  don't exist yet.
+  layer reports that response as one field per column, R
+  (`report_air_response=True`), with the change that the last flux made to
+  the temperature and humidity of its lowest layer. The surface's bulk
+  formula uses R as a resistance in series with the aerodynamic one
+  (`air_response=True`; `docs/user-guide/surface_coupling.qmd`).
 - Anything one component computes and another uses at a later call (the
   applied flux, R) is carried in the state, never kept inside a component, so
   a restart is bit for bit.
@@ -274,7 +273,7 @@ it depends on gets one too.
 - A change of physics goes in its own commit, with its measured effect in
   physical units in the message, so that it can be reviewed or reverted alone.
 - Defaults don't change with new behaviour. A new scheme or coupling is an
-  opt-in keyword value (`surface_fluxes="coupled"`); making it the default is
+  opt-in keyword value (`fluxes="implicit"`); making it the default is
   a separate decision, taken after measuring it.
 - A test for a new mode includes the reduction test: with the new inputs at
   their neutral values (corrections 0, β = 1), it matches the old mode bit for

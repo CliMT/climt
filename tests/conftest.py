@@ -64,3 +64,16 @@ def reset_sympl_backend():
     _ap._active_composition.clear()
     _ap._orbit_stack.clear()
     _ap._active_orbit.update(defined=True, synchronous=False)
+
+
+@pytest.fixture
+def empty_tracer_registry():
+    """Start and leave with no registered tracers: they are global to the session."""
+    from sympl._core.tracers import reset_packers, reset_tracers
+
+    sympl.set_backend(DataArrayBackend())   # reset_sympl_backend restores the backend
+    reset_tracers()
+    reset_packers()
+    yield
+    reset_tracers()
+    reset_packers()

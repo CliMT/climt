@@ -108,7 +108,7 @@ same in every column.
 `per_column_parameters`, and every column gets its own value inside the
 compiled kernel. `EmanuelConvectionPython` declares all its `EmanuelParams`
 fields except `IPBL`, `MINORIG`, `DELT0` and `RD`; `SimplePhysics` declares,
-for example, `base_momentum_drag_coefficient`. Outside of scenarios,
+for example, `top_of_boundary_layer`. Outside of scenarios,
 `climt.with_parameters(component, values, ncol)` returns a copy of a
 component with per-column values.
 

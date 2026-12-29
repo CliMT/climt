@@ -91,7 +91,7 @@ sympl.set_backend(climt.UnytBackend())
 components = [
     CorkLongwaveRadiation(optics="correlated_k", table="earth_low_res_lw"),
     SlabSurface(),
-    SimpleBoundaryLayer(surface_fluxes="bulk", roughness_length=1e-3),
+    SimpleBoundaryLayer(surface_fluxes="bulk"),
     DryConvectiveAdjustment(),
 ]
 tendency = [c for c in components if not hasattr(c, "output_properties")]

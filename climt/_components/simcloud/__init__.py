@@ -1,4 +1,4 @@
-from .component import SimCloud, huang_q_sat
+from .component import SimCloud
 from .condensation import HuangCondensation
 
-__all__ = (SimCloud, HuangCondensation, huang_q_sat)
+__all__ = (SimCloud, HuangCondensation)

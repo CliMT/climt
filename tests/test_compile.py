@@ -37,7 +37,11 @@ def dataarray_backend():
 def make(name, **kwargs):
     component = getattr(climt, name)(**kwargs)
     grid = climt.get_grid(nx=3, ny=2, nz=10)
-    state = climt.get_default_state([component], grid_state=grid)
+    # CorkCloudOptics' band dims get their lengths from the radiation that
+    # reads them: compile_component cannot make a dim the state does not have.
+    readers = [climt.CorkLongwaveRadiation(), climt.CorkShortwaveRadiation()] \
+        if name == "CorkCloudOptics" else []
+    state = climt.get_default_state([component] + readers, grid_state=grid)
     return component, state
 
 

@@ -11,7 +11,7 @@ R = F̄ - S. Since Σ f_k S_k = S, Σ f_k F_k = F̄ + D (T_ref - T̄) with
 T̄ = Σ f_k T_k; the closure D (T_ref - T̄) is routed into the ocean. Handing T̄
 back to the atmosphere as the next T_ref makes it telescope.
 """
-from typing import NamedTuple
+from typing import NamedTuple, Optional
 
 import numpy as np
 
@@ -49,6 +49,11 @@ class ColumnForcing(NamedTuple):
     tau_x: np.ndarray
     tau_y: np.ndarray
     flux_derivative: np.ndarray          # D = d(LW↑ + SH + LH)/dT at T_ref, W m-2 K-1
+    #: Part of D that the atmosphere does not get back as a correction, W m-2 K-1: the
+    #: longwave 4 σ T_ref³. None (default) is D itself: the atmosphere takes no correction,
+    #: so the whole closure D (T_ref - T̄) goes to the ocean. With the turbulent
+    #: corrections d (T̄ - T_ref) given to the atmosphere, only the longwave part does.
+    closure_derivative: Optional[np.ndarray] = None
 
 
 class ColumnOutputs(NamedTuple):
@@ -140,7 +145,9 @@ def step_columns(ice, forcing, bins, params, dt, coupling_interval, *,
     # 5. Open water and the closure.
     f0 = s_k[:, 0] + rest + D * (t_ref - t1)
     t_mean = A * t1 + (a * t_bins).sum(-1)
-    closure = D * (t_ref - t_mean)
+    closure_D = D if f.closure_derivative is None else np.asarray(
+        f.closure_derivative, dtype=float)
+    closure = closure_D * (t_ref - t_mean)
 
     # 6. Merged heat into the ocean.
     frozen_heat = -rho_liq_lf * np.asarray(f.snowfall_frozen, dtype=float)
@@ -174,6 +181,10 @@ def step_columns(ice, forcing, bins, params, dt, coupling_interval, *,
     alb_vis = (cover_e * vis_e).sum(-1)
     alb_nir = (cover_e * nir_e).sum(-1)
     budget = fbar + frozen_heat
+    if f.closure_derivative is not None:
+        # The atmosphere gets the turbulent corrections (D - closure_D)(T̄ - T_ref) of
+        # upward flux, so the surface was given that much less downward flux.
+        budget = budget + (D - closure_D) * (t_ref - t_mean)
     if mechanical_growth_rate is not None:
         budget = budget + mechanical_heat
     residual = budget - (_energy(v_new, vs_new, p) - _energy(v, vs, p)) / dt - heat

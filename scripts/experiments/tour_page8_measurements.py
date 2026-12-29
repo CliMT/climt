@@ -49,12 +49,13 @@ def column(z0=1e-3, wind=5.0, boundary_layer=True, slab_depth=2.0,
     longwave = climt.CorkLongwaveRadiation(
         optics="correlated_k", table="tour_gray_lw", diffusivity_factor=2.0)
     surface = climt.SlabSurface()
-    steppers = ([climt.SimpleBoundaryLayer(surface_fluxes="bulk",
-                                           roughness_length=z0)]
+    steppers = ([climt.SimpleBoundaryLayer(surface_fluxes="bulk")]
                 if boundary_layer else [])
     state = climt.get_default_state(
         [longwave, surface] + steppers,
         grid_state=climt.get_grid(nx=1, ny=1, nz=28))
+    if boundary_layer:
+        state["surface_roughness_length"].values[:] = z0
     state["ocean_mixed_layer_thickness"].values[:] = slab_depth
     state["downwelling_shortwave_flux_in_air"].values[:] = 0.0
     state["downwelling_shortwave_flux_in_air"].values[0, ...] = SOLAR
@@ -188,8 +189,7 @@ def restart(_):
         longwave, surface = tendencies[:2]
         steppers_here = steppers
         if "z0" in case:
-            steppers_here = [climt.SimpleBoundaryLayer(
-                surface_fluxes="bulk", roughness_length=case["z0"])]
+            state["surface_roughness_length"].values[:] = case["z0"]
         record = recorder()
         if "reset" in case:
             here, after = [longwave, surface], hold(case["reset"], record)

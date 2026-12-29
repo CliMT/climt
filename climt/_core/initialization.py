@@ -8,6 +8,7 @@ from sympl import (
     combine_component_properties,
     get_backend,
     get_constant,
+    get_tracer_unit_dict,
 )
 
 if sys.version_info < (3, 9):
@@ -103,6 +104,9 @@ domain_shape_descriptor = {
 # right band dimension regardless of which scheme is active.
 _num_longwave_bands = None   # None → use RRTMGLongwave.num_longwave_bands (16)
 _num_shortwave_bands = None  # None → use RRTMGShortwave.num_shortwave_bands (14)
+# (nband, 2) longwave band edges (cm^-1) declared by a component of the list
+# get_default_state was given, or None.
+_longwave_band_limits = None
 
 
 def set_num_longwave_bands(n):
@@ -168,6 +172,46 @@ class RRTMGLongwaveDefaultValues(DiagnosticComponent):
             "longwave_optical_thickness_due_to_aerosol": np.zeros([nband, nz, ncol]),
         }
         return diagnostics
+
+
+class LongwaveBandEdgesDefaultValues(DiagnosticComponent):
+    """The longwave radiation's band edges, which it reports and cloud optics
+    check theirs against. Filled from a component's
+    ``longwave_band_wavenumber_limits`` in the list given to
+    ``get_default_state``; NaN (unknown, not checked) when none declares them.
+    Its own component, so that only a state whose components read the edges
+    gets them."""
+
+    input_properties = {
+        "air_pressure": {
+            "dims": ["*", "mid_levels"],
+            "units": "Pa",
+        },
+    }
+
+    diagnostic_properties = {
+        "longwave_band_lower_wavenumber": {
+            "dims": ["num_longwave_bands", "*"],
+            "units": "cm^-1",
+        },
+        "longwave_band_upper_wavenumber": {
+            "dims": ["num_longwave_bands", "*"],
+            "units": "cm^-1",
+        },
+    }
+
+    def array_call(self, state):
+        nband = _get_num_longwave_bands()
+        ncol = state["air_pressure"].shape[0]
+        lower = np.full([nband, ncol], np.nan)
+        upper = np.full([nband, ncol], np.nan)
+        if _longwave_band_limits is not None and len(_longwave_band_limits) == nband:
+            lower[:] = _longwave_band_limits[:, :1]
+            upper[:] = _longwave_band_limits[:, 1:]
+        return {
+            "longwave_band_lower_wavenumber": lower,
+            "longwave_band_upper_wavenumber": upper,
+        }
 
 
 class RRTMGShortwaveDefaultValues(DiagnosticComponent):
@@ -902,6 +946,11 @@ default_values = {
         "domain": "atmosphere_interface",
     },
     "surface_specific_humidity": {"value": 0.0, "units": "kg/kg", "domain": "surface"},
+    "surface_evaporation_efficiency": {
+        "value": 1.0,
+        "units": "dimensionless",
+        "domain": "surface",
+    },
     "surface_temperature": {"value": 300.0, "units": "degK", "domain": "surface"},
     "soil_surface_temperature": {"value": 300.0, "units": "degK", "domain": "surface"},
     "surface_geopotential": {"value": 0.0, "units": "m^2 s^-2", "domain": "surface"},
@@ -937,17 +986,17 @@ default_values = {
         "domain": "surface",
     },
     "surface_roughness_length": {
-        "value": 0.0002,
-        "units": "dimensionless",
+        "value": 3.21e-5,
+        "units": "m",
         "domain": "surface",
     },
     "surface_drag_coefficient_for_heat_in_air": {
-        "value": 0.0012,
+        "value": 0.0011,
         "units": "dimensionless",
         "domain": "surface",
     },
     "surface_drag_coefficient_for_momentum_in_air": {
-        "value": 0.0012,
+        "value": 0.0011,
         "units": "dimensionless",
         "domain": "surface",
     },
@@ -967,9 +1016,39 @@ default_values = {
         "units": "W m^-2",
         "domain": "surface",
     },
-    "surface_upward_turbulent_heat_flux_derivative": {
+    "surface_upward_sensible_heat_flux_derivative": {
         "value": 0.0,
         "units": "W m^-2 K^-1",
+        "domain": "surface",
+    },
+    "surface_upward_latent_heat_flux_derivative": {
+        "value": 0.0,
+        "units": "W m^-2 K^-1",
+        "domain": "surface",
+    },
+    "surface_upward_sensible_heat_flux_correction": {
+        "value": 0.0,
+        "units": "W m^-2",
+        "domain": "surface",
+    },
+    "surface_upward_latent_heat_flux_correction": {
+        "value": 0.0,
+        "units": "W m^-2",
+        "domain": "surface",
+    },
+    "air_response_resistance_to_surface_flux": {
+        "value": 0.0,
+        "units": "m^2 s kg^-1",
+        "domain": "surface",
+    },
+    "air_temperature_response_to_surface_flux": {
+        "value": 0.0,
+        "units": "K",
+        "domain": "surface",
+    },
+    "specific_humidity_response_to_surface_flux": {
+        "value": 0.0,
+        "units": "kg kg^-1",
         "domain": "surface",
     },
     "surface_downward_eastward_stress": {
@@ -1152,6 +1231,10 @@ def get_init_diagnostic(name, grid_state):
             return ConstantDefaultValue(
                 name, composition.get(name, 0.0), "dimensionless", domain="atmosphere"
             )
+    # A registered tracer climt has no default for starts at zero.
+    tracer_units = get_tracer_unit_dict()
+    if name in tracer_units:
+        return ConstantDefaultValue(name, 0.0, tracer_units[name], domain="atmosphere")
     # If it still isn't, raise an exception because we can't calculate it.
     raise NotImplementedError(
         "No initialization method for quantity name {}".format(name)
@@ -1207,10 +1290,20 @@ def get_default_state(
     """
     lw_bands = _band_count_from_components(component_list, "num_longwave_bands")
     sw_bands = _band_count_from_components(component_list, "num_shortwave_bands")
-    with _band_counts(lw_bands, sw_bands):
+    lw_limits = _band_limits_from_components(component_list)
+    with _band_counts(lw_bands, sw_bands, lw_limits):
         return _get_default_state(
             component_list, grid_state, n_ice_interface_levels, n_soil_interface_levels
         )
+
+
+def _band_limits_from_components(component_list):
+    """Longwave band edges declared by the components, or None."""
+    for component in component_list:
+        limits = getattr(component, "longwave_band_wavenumber_limits", None)
+        if limits is not None:
+            return np.asarray(limits, dtype=float)
+    return None
 
 
 def _band_count_from_components(component_list, attr):
@@ -1235,18 +1328,19 @@ def _band_count_from_components(component_list, attr):
 
 
 @contextmanager
-def _band_counts(lw_bands, sw_bands):
+def _band_counts(lw_bands, sw_bands, lw_limits=None):
     """Temporarily set the module band-count globals; always restore them."""
-    global _num_longwave_bands, _num_shortwave_bands
-    saved = (_num_longwave_bands, _num_shortwave_bands)
+    global _num_longwave_bands, _num_shortwave_bands, _longwave_band_limits
+    saved = (_num_longwave_bands, _num_shortwave_bands, _longwave_band_limits)
     try:
         if lw_bands is not None:
             _num_longwave_bands = lw_bands
         if sw_bands is not None:
             _num_shortwave_bands = sw_bands
+        _longwave_band_limits = lw_limits
         yield
     finally:
-        _num_longwave_bands, _num_shortwave_bands = saved
+        _num_longwave_bands, _num_shortwave_bands, _longwave_band_limits = saved
 
 
 def _get_default_state(
@@ -1291,6 +1385,7 @@ init_diagnostics = [
     ),
     RRTMGShortwaveDefaultValues(),
     RRTMGLongwaveDefaultValues(),
+    LongwaveBandEdgesDefaultValues(),
 ]
 
 for diag in init_diagnostics:

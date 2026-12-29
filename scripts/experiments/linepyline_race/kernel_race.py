@@ -31,7 +31,7 @@ import linepyline as lpl
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
 sys.path.insert(0, os.path.join(REPO, "scripts"))
-from cork_table_builder.k_distribution import kappa_to_k_coeffs  # noqa: E402
+from spectral.cork.k_distribution import kappa_to_k_coeffs  # noqa: E402
 
 NTHREADS = numba.config.NUMBA_NUM_THREADS
 NREP = 4

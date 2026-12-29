@@ -11,8 +11,9 @@ import jax.numpy as jnp
 import numpy as np
 from jax import lax
 
-from ..optics.correlated_k import _CO2_INTERP_LOGK
+from ..optics.correlated_k import _CO2_INTERP_LOGK, k_log_tp, planck_temperature_grid
 from ..optics.correlated_k_jax import _bracket, compute_tau_jax
+from ..optics.minor_gases import table_arrays as minor_table_arrays
 
 DIFFUSIVITY_FACTOR = 1.66
 
@@ -101,11 +102,14 @@ class CorkLWTable(NamedTuple):
     log_x_grid: jnp.ndarray
     log_c_grid: jnp.ndarray
     planck_frac: jnp.ndarray
+    planck_T_grid: jnp.ndarray
     gpoint_weights: jnp.ndarray
     has_cont: bool
     log_cont: jnp.ndarray
     co2_logk: bool
     ndim: int
+    log_tp: bool
+    minor: dict = None     # minor gases (minor_gases.minor_gas_tau's table_arrays), or None
 
 
 def build_cork_lw_table(table):
@@ -146,11 +150,14 @@ def build_cork_lw_table(table):
             log_x_grid=jnp.asarray(log_x_grid, dtype=jnp.float64),
             log_c_grid=jnp.asarray(log_c_grid, dtype=jnp.float64),
             planck_frac=jnp.asarray(table["planck_fraction"], dtype=jnp.float64),
+            planck_T_grid=jnp.asarray(planck_temperature_grid(table), dtype=jnp.float64),
             gpoint_weights=jnp.asarray(table["gpoint_weights"], dtype=jnp.float64),
             has_cont=bool(has_cont),
             log_cont=jnp.asarray(log_cont, dtype=jnp.float64),
             co2_logk=bool(_CO2_INTERP_LOGK),
             ndim=int(k.ndim),
+            log_tp=k_log_tp(table),
+            minor=minor_table_arrays(jnp, table),
         )
 
 
@@ -167,7 +174,7 @@ def _heating_rate_jax(net_flux, p_int, g, cpd):
 
 def cork_lw_jax(T, p, p_int, T_surf, h2o, co2, emissivity, tau_cloud,
                 jtable, sigma, g, cpd, h2o_molar_mass_ratio,
-                diffusivity_factor=DIFFUSIVITY_FACTOR):
+                diffusivity_factor=DIFFUSIVITY_FACTOR, minor_mmr=None):
     """Differentiable LW orchestrator: optics -> Planck -> transport -> heating.
 
     Args:
@@ -175,7 +182,8 @@ def cork_lw_jax(T, p, p_int, T_surf, h2o, co2, emissivity, tau_cloud,
         p: (nlev, ncol) layer pressure [Pa]
         p_int: (nlev+1, ncol) interface pressure [Pa]
         T_surf: (ncol,) surface temperature [K]
-        h2o: (nlev, ncol) specific humidity [kg/kg]
+        h2o: (nlev, ncol) specific humidity [kg/kg]; not used, as co2, by a
+            table without axes
         co2: (nlev, ncol) CO2 volume mixing ratio [mol/mol]
         emissivity: (nband, ncol) surface emissivity
         tau_cloud: (nlev, ncol, nband) cloud optical depth
@@ -185,6 +193,8 @@ def cork_lw_jax(T, p, p_int, T_surf, h2o, co2, emissivity, tau_cloud,
         cpd: dry-air heat capacity [J/kg/K]
         h2o_molar_mass_ratio: M_H2O / M_dry_air, for specific humidity ->
             H2O mole fraction (the registry's; see common.molar_mass_ratio)
+        minor_mmr: (nminor, nlev, ncol) mass mixing ratios of the table's minor
+            gases [kg per kg of air] (needed when it has them)
 
     Returns:
         tendency: (nlev, ncol) temperature tendency [K/s]
@@ -195,7 +205,7 @@ def cork_lw_jax(T, p, p_int, T_surf, h2o, co2, emissivity, tau_cloud,
         tau: (nband, ngpt, nlev, ncol) total optical depth
     """
     nlev, ncol = T.shape
-    # gas amount is column air mass (premixed-bg); H2O enters via the X axis.
+    # gas amount is column air mass (k per kg of air); H2O enters via the X axis.
     air = _column_amount_jax(jnp.ones((nlev, ncol)), p_int, g)
     gas_amounts = air[None, :, :]                       # (1,nlev,ncol)
 
@@ -218,14 +228,17 @@ def cork_lw_jax(T, p, p_int, T_surf, h2o, co2, emissivity, tau_cloud,
         T, log_p, log_x, log_c, gas_amounts,
         jtable.k, jtable.T_grid, jtable.p_grid_log,
         jtable.log_x_grid, jtable.log_c_grid,
-        jtable.has_cont, jtable.log_cont, jtable.co2_logk,
+        jtable.has_cont, jtable.log_cont, jtable.co2_logk, jtable.log_tp,
         ndim=jtable.ndim)
+    if jtable.minor is not None:
+        from ..optics.minor_gases import minor_gas_tau
+        tau = minor_gas_tau(jnp, jtable.minor, tau, T, log_p, minor_mmr, air, jtable.log_tp)
 
     # cloud optical depth: (nlev,ncol,nband) -> (nband,1,nlev,ncol)
     tau = tau + jnp.transpose(tau_cloud, (2, 0, 1))[:, None, :, :]
 
     planck_src, surf_src = planck_sources_jax(
-        jtable.planck_frac, jtable.T_grid, T, T_surf, sigma)
+        jtable.planck_frac, jtable.planck_T_grid, T, T_surf, sigma)
 
     up_band, down_band, up_broad, down_broad = lw_transport_jax(
         tau, planck_src, surf_src, emissivity, jtable.gpoint_weights,

@@ -13,9 +13,10 @@ months as the window [d0, d1) of days counted from the run's first day.
 
 Gates (a run that fails one is out):
   G1  the run reached d1 days;
-  G2  condensate: the largest daily-mean grid-box LWP + IWP in the window is below 2 kg m-2
-      (SimCloud runs peak near 0.5; the advection-bug Sundqvist spikes of 160 g/kg in one layer
-      are tens of kg m-2);
+  G2  condensate: the largest grid-mean LWP + IWP of any column and snapshot in the window is
+      below 2 kg m-2. It comes from the snapshots, not from daily_means.nc: runs made before
+      24 Dec 2026 stored the sum of the in-cloud paths there (condensate / cover), which reaches
+      several kg m-2 in ordinary Sundqvist columns with a layer of almost no cover;
   G3  upper-tropospheric supersaturation: of the points 30S-30N, 100-440 hPa (cos-lat weighted),
       under 10 % have q above SimCloud's own saturation (Huang mixed phase, ice below 233 K);
   G4  energy: |TOA net - surface net| (global, window mean) differs from the first run given
@@ -45,16 +46,10 @@ import zarr
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import tune_simcloud_offline as t
 
-from climt._components.simcloud.component import huang_q_sat
+from climt._core.saturation import huang_q_sat
 
 MONTH_EDGES = np.cumsum([0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31])
 GOCCP_VARS = {'low': 'cllcalipso', 'mid': 'clmcalipso', 'high': 'clhcalipso', 'total': 'cltcalipso'}
-
-
-class _HuangParams:
-    T_min = 233.15
-    T_max = 268.15
-    epsilon = 287.04 / 461.5
 
 
 def month_weights(days):
@@ -107,10 +102,56 @@ def max_random_cover(cf):
     return 1 - clear
 
 
-def snapshot_diagnostics(path, d0, d1, lat, t0):
-    """Lidar-like band amounts and UT supersaturation over the window."""
+def lidar_amounts(cf, ql, qi, p):
+    """{'high', 'mid', 'low'}: the lidar-like cloud amounts of one time. In: cloud fraction,
+    in-cloud liquid and ice paths (kg m-2) and pressure (Pa), level 0 the lowest."""
+    cf, ql, qi, ph = cf[::-1], ql[::-1], qi[::-1], p[::-1] / 100
+    if not ph[0].mean() < ph[-1].mean():
+        raise ValueError("expected pressure to increase downward after flipping")
+    tau = 1.5 * (ql / (1000 * 14e-6) + qi / (917 * 25e-6))
+    opaque_cf = np.where(np.cumsum(tau, 0) > 3.0, cf, 0)
+
+    def band(top, bottom, c):
+        return max_random_cover(np.where((ph >= top) & (ph < bottom), c, 0))
+    return {'high': band(0, 440, cf),
+            'mid': band(440, 680, cf) * (1 - band(0, 440, opaque_cf)),
+            'low': band(680, 2000, cf) * (1 - band(0, 680, opaque_cf))}
+
+
+def area_mean(f, lat, mask=None):
+    """cos(latitude)-weighted mean of `f` where it is finite, over `mask`."""
+    ok = np.isfinite(f) if mask is None else mask & np.isfinite(f)
+    ww = np.where(ok, np.cos(np.radians(lat)), 0)
+    return float((ww * np.where(ok, f, 0)).sum() / ww.sum())
+
+
+def amount_rmse(model, goccp, lat):
+    """{band: RMSE_b} over cells 60S-60N."""
+    return {b: area_mean((model[b] - goccp[b]) ** 2, lat, np.abs(lat) <= 60) ** 0.5 for b in model}
+
+
+def score(rmse):
+    """S, the RMS of the bands' RMSE."""
+    return float(np.mean([r ** 2 for r in rmse.values()]) ** 0.5)
+
+
+def condensate_path(nc, i, hybrid_a, hybrid_b):
+    """Grid-mean LWP + IWP (kg m-2) of snapshot i. Interface pressure = hybrid_a + hybrid_b * ps."""
+    def field(name):
+        return np.asarray(nc[name][i], float)
+    carried = 'cloud_liquid_water_mixing_ratio' in nc.variables
+    p_int = hybrid_a[:, None, None] + hybrid_b[:, None, None] * field('surface_air_pressure')
+    layer_mass = (p_int[:-1] - p_int[1:]) / t.amip_runs.GRAVITY
+    return sum(t.amip_runs.grid_mean_condensate(
+        field(f'mass_content_of_cloud_{c}_in_atmosphere_layer'), field('cloud_area_fraction_in_atmosphere_layer'),
+        field(f'cloud_{c}_mixing_ratio') if carried else None, layer_mass).sum(0) for c in ('liquid_water', 'ice'))
+
+
+def snapshot_diagnostics(path, d0, d1, lat, t0, hybrid_a, hybrid_b):
+    """Lidar-like band amounts, UT supersaturation and the largest condensate path over the window."""
     bands = {k: [] for k in ['high', 'mid', 'low']}
-    n_super = n_all = 0.0
+    n_super = n_all = cond_max = 0.0
+    saturation_params = t.amip_runs.SimCloud().params
     with netCDF4.Dataset(path) as nc:
         nc.set_auto_mask(False)
         days = np.asarray(nc['time'][:]) / 24.0 - t0
@@ -124,40 +165,30 @@ def snapshot_diagnostics(path, d0, d1, lat, t0):
             T = np.asarray(nc['air_temperature'][i], float)
             q = np.asarray(nc['specific_humidity'][i], float)
             # G3 on the native (bottom-first) column
-            rh = q / huang_q_sat(T, p, _HuangParams)
+            rh = q / huang_q_sat(T, p, saturation_params)
             sel = (p < 440e2) & (p > 100e2) & trop[None]
             w = np.broadcast_to(np.cos(np.radians(lat))[None], T.shape)[sel]
             n_super += (w * (rh[sel] > 1.0)).sum()
             n_all += w.sum()
-            # lidar-like amounts, top first
-            cf, ql, qi, ph = cf[::-1], ql[::-1], qi[::-1], p[::-1] / 100
-            if not ph[0].mean() < ph[-1].mean():
-                raise SystemExit(f"{path}: expected pressure to increase downward after flipping")
-            tau = 1.5 * (ql / (1000 * 14e-6) + qi / (917 * 25e-6))
-            opaque_cf = np.where(np.cumsum(tau, 0) > 3.0, cf, 0)
-
-            def band(top, bottom, c, ph=ph):
-                return max_random_cover(np.where((ph >= top) & (ph < bottom), c, 0))
-            bands['high'].append(band(0, 440, cf))
-            bands['mid'].append(band(440, 680, cf) * (1 - band(0, 440, opaque_cf)))
-            bands['low'].append(band(680, 2000, cf) * (1 - band(0, 680, opaque_cf)))
+            cond_max = max(cond_max, float(condensate_path(nc, i, hybrid_a, hybrid_b).max()))
+            for name, amount in lidar_amounts(cf, ql, qi, p).items():
+                bands[name].append(amount)
     if len(idx) == 0:
         raise SystemExit(f"{path}: no snapshots between days {d0} and {d1}")
-    return {k: np.mean(v, 0) for k, v in bands.items()}, n_super / n_all, len(idx)
+    return {k: np.mean(v, 0) for k, v in bands.items()}, n_super / n_all, cond_max, len(idx)
 
 
 def screen_run(run, d0, d1, ceres_dir, goccp_dir):
     area = xr.open_dataset(os.path.join(run, 'amip_geography.nc'))['area_type'].values.astype(str)
     ls = xr.open_dataset(os.path.join(run, 'latest_state.nc'))
     lat, lon = ls['latitude'].values[-1], ls['longitude'].values[-1]
-    w = np.cos(np.radians(lat))
+    hybrid_a, hybrid_b = (ls[f'atmosphere_hybrid_sigma_pressure_{c}_coordinate_on_interface_levels'].values[-1]
+                          for c in 'ab')
     with netCDF4.Dataset(os.path.join(run, 'daily_means.nc')) as nc:
         nc.set_auto_mask(False)
         days = np.asarray(nc['time'][:], float)      # days since 2000-01-01, start of each day
         t0 = days[0]                                  # the run's first day; the window counts from it
         sel = (days - t0 >= d0) & (days - t0 < d1)
-        cond = np.asarray(nc['liquid_water_path'][sel], float) + np.asarray(nc['ice_water_path'][sel], float)
-        cond_max = float(cond.max())
         v = {k: np.asarray(nc[k][sel], float).mean(0) for k in [
             'toa_sw_down', 'toa_sw_up', 'toa_sw_up_clear', 'toa_lw_up', 'toa_lw_up_clear',
             'surface_sw_down', 'surface_sw_up', 'surface_lw_down', 'surface_lw_up',
@@ -166,21 +197,19 @@ def screen_run(run, d0, d1, ceres_dir, goccp_dir):
     wm = month_weights(days[sel])
     ceres = load_ceres(ceres_dir, wm, lat, lon)
     goccp = load_goccp(goccp_dir, wm, lat, lon)
-    lidar, supersat, n_snap = snapshot_diagnostics(os.path.join(run, 'snapshots.nc'), d0, d1, lat, t0)
+    lidar, supersat, cond_max, n_snap = snapshot_diagnostics(os.path.join(run, 'snapshots.nc'), d0, d1, lat, t0,
+                                                             hybrid_a, hybrid_b)
 
     def gmean(f, mask=None):
-        mask = np.ones_like(lat, bool) if mask is None else mask
-        ok = mask & np.isfinite(f)
-        ww = np.where(ok, w, 0)
-        return float((ww * np.where(ok, f, 0)).sum() / ww.sum())
+        return area_mean(f, lat, mask)
 
     toa_net = v['toa_sw_down'] - v['toa_sw_up'] - v['toa_lw_up']
     sfc_net = (v['surface_sw_down'] - v['surface_sw_up'] + v['surface_lw_down'] - v['surface_lw_up']
                - v['sensible_heat_flux'] - v['latent_heat_flux'])
     sea45 = (np.abs(lat) <= 45) & (area == 'sea')
     band60 = np.abs(lat) <= 60
-    model = {'high': lidar['high'], 'mid': lidar['mid'], 'low': lidar['low']}
-    rmse = {b: gmean((model[b] - goccp[b]) ** 2, band60) ** 0.5 for b in model}
+    model = lidar
+    rmse = amount_rmse(model, goccp, lat)
     sw_cre = v['toa_sw_up_clear'] - v['toa_sw_up']
     lw_cre = v['toa_lw_up_clear'] - v['toa_lw_up']
     c_sw = ceres['toa_sw_clr'] - ceres['toa_sw_all']
@@ -189,7 +218,7 @@ def screen_run(run, d0, d1, ceres_dir, goccp_dir):
         'run': run, 'window_days': [d0, d1], 'reached_day': reached, 'snapshots': n_snap,
         'condensate_path_max': cond_max, 'ut_supersaturated_share': float(supersat),
         'toa_minus_surface_net': gmean(toa_net - sfc_net),
-        'rmse_60': rmse, 'score': float(np.mean([r ** 2 for r in rmse.values()]) ** 0.5),
+        'rmse_60': rmse, 'score': score(rmse),
         'amounts_60': {b: [gmean(model[b], band60), gmean(goccp[b], band60)] for b in model},
         'cre_sea45': {'sw': [gmean(sw_cre, sea45), gmean(c_sw, sea45)],
                       'lw': [gmean(lw_cre, sea45), gmean(c_lw, sea45)],
@@ -223,7 +252,7 @@ def main():
         print(f"\n{os.path.basename(os.path.normpath(r['run']))}: S = {r['score']:.3f}  [{g}]")
         print(f"  RMSE high {r['rmse_60']['high']:.3f}  mid {r['rmse_60']['mid']:.3f}  low {r['rmse_60']['low']:.3f}")
         print('  amounts 60S-60N ' + '  '.join(f"{b} {m:.2f}|{o:.2f}" for b, (m, o) in r['amounts_60'].items()))
-        print(f"  max daily LWP+IWP {r['condensate_path_max']:.2f} kg m-2   UT supersaturated {100 * r['ut_supersaturated_share']:.1f} %   "
+        print(f"  max grid-mean LWP+IWP {r['condensate_path_max']:.2f} kg m-2   UT supersaturated {100 * r['ut_supersaturated_share']:.1f} %   "
               f"TOA - surface net {r['toa_minus_surface_net']:+.2f} W m-2 (control {control:+.2f})")
         c = r['cre_sea45']
         print(f"  CRE sea 45S-45N (info, tuned later): SW {c['sw'][0]:.1f}|{c['sw'][1]:.1f}  "

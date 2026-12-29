@@ -1,0 +1,20 @@
+# FriersonDrag { #climt.FriersonDrag }
+
+```python
+FriersonDrag(
+    critical_richardson_number=1.0,
+    **kwargs,
+)
+```
+
+Frierson, Held & Zurita-Gotor (2006) surface drag coefficient.
+
+Computes ``surface_drag_coefficient_for_momentum_in_air`` and
+``surface_drag_coefficient_for_heat_in_air`` (equal, returned as separate
+arrays) from the lowest interior interface (between mid levels 0 and 1) and
+surface fields using per-cell ``surface_roughness_length`` and a lowest
+interface wind speed floored at 1 m s^-1.
+
+For ``Ri_a < 0`` the neutral coefficient ``k^2 / ln(z / z0)^2`` is
+returned; for ``0 <= Ri_a < Ri_c`` it is multiplied by
+``(1 - Ri_a / Ri_c)^2``; for ``Ri_a >= Ri_c`` it is ``0``.

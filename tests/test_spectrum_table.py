@@ -19,8 +19,10 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 HIRES = REPO_ROOT / "docs/modelling-tour/_data/earth_spectrum_lw.npz"
 TOUR = REPO_ROOT / "docs/modelling-tour/_tour"
 
-pytestmark = pytest.mark.skipif(not HIRES.exists(),
-                                reason="hi-res table not generated")
+pytestmark = [
+    pytest.mark.skip(reason="docs tests are off until the climt v1 release (Joy, 23 Dec 2026): the tour pages are not regenerated for the new earth_low_res_lw until then"),
+    pytest.mark.skipif(not HIRES.exists(), reason="hi-res table not generated"),
+]
 
 
 def _load(name):

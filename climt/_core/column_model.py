@@ -25,7 +25,7 @@ from .compile import ArraySpec, CompileError, build_array_plan, compile_componen
 from .fortran import openmp_modules
 from .parameters import PARALLEL_MIN_COLUMNS, with_parameters
 from .schedule import GROUP_KINDS, ScheduledComponent, call_scheduled, translate
-from .surface_coupling import RawSurface
+from .surface_coupling import SurfaceCoupler
 
 __all__ = ("ColumnModel", "RunResult", "Scenarios", "build_column_model")
 
@@ -204,10 +204,7 @@ def _attach_surface_raw(raw, specs, raw_surface, backend):
                 )
     for name, spec in raw_surface.output_specs.items():
         if name not in raw:
-            if name in (raw_surface.residual_field, raw_surface.closure_field):
-                raw[name] = np.array(np.nan, dtype=np.float64)
-            else:
-                raw[name] = np.zeros(spec.shape, dtype=np.float64)
+            raw[name] = raw_surface.initial_value(name)
             specs[name] = spec
 
 
@@ -350,7 +347,7 @@ def build_column_model(state, *, timestep, tendency_components=(), diagnostic_co
 
     raw_surface = None
     if surface is not None:
-        raw_surface = RawSurface.build(surface, state, dt, _extra_specs=specs)
+        raw_surface = SurfaceCoupler.build(surface, state, dt, extra_specs=specs)
         _attach_surface_raw(raw, specs, raw_surface, sympl_backend)
 
     prescribed_values = _collect_prescribed(raw, state, prescribed)
@@ -511,7 +508,8 @@ class ColumnModel(object):
             state[name] = value.copy()
         if self._surface is not None:
             writes, self._surface_carry = self._surface.update(
-                state, self._surface_carry, self.step_index, xp=np)
+                state, self._surface_carry, self._surface.boundaries(self.step_index),
+                xp=np, step_index=self.step_index)
             state.update(writes)
         self.time = self.time + self._timestep
         self.step_index += 1
@@ -556,7 +554,7 @@ class ColumnModel(object):
         if _is_output_plan(outputs):
             if output_every != 1:
                 raise ValueError("output_every does not apply to an OutputPlan; give each "
-                                 "analysis its own schedule")
+                                 "output its own schedule")
             self._bind_plan(outputs)
             with self._run_threads(), outputs.running(self):
                 self._run_plan(outputs, n_steps)
@@ -634,14 +632,15 @@ class ColumnModel(object):
                   model=self)
 
     def _run_plan(self, plan, n_steps):
-        """Step in Python; device analyses run as numpy after every step."""
+        """Step in Python; the plan advances in numpy after every step."""
         for stretch in plan.stretches(self.time, self.step_index, n_steps):
             samples = {}
             for _ in range(stretch.n_steps):
                 self.step()
                 fields = {**self.static_fields, **self.state}
-                plan.carries = plan.device_step(plan.carries, fields, self.step_index, np)
-                plan.host_step(samples, fields, self.step_index, self.time, np)
+                carries = plan.device_step(plan.carries, fields, self.step_index, np)
+                plan.host_step(samples, fields, self.step_index, self.time, np, carries)
+                plan.stepped(carries)
             emitted, plan.carries = plan.device_emit(plan.carries, fields,
                                                      stretch.emits, np)
             plan.at_cut(stretch, emitted, samples, self)

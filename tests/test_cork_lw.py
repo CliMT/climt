@@ -181,7 +181,7 @@ def test_cork_lw_co2_axis_changes_olr(tmp_path):
     sys.path.insert(0, str(tmp_path.parent.parent))
     import os
     sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-    from scripts.cork_table_builder.netcdf_writer import write_lw_table
+    from scripts.spectral.cork.netcdf_writer import write_lw_table
     from climt import get_default_state, get_grid
     from climt._components.cork import CorkLongwaveRadiation
 

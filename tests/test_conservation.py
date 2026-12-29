@@ -433,8 +433,8 @@ class TestSecondBESTEnergy(SurfaceEnergyConservation):
         return climt.SecondBEST()
 
     def modify_state(self, state):
-        # BestSubsurfaceTransport (Task 8; see
-        # test_best_processes.py::test_subsurface_freezing_creates_ice_and_warms_toward_freezing)
+        # _best_subsurface_step (see
+        # test_second_best.py::test_subsurface_freezing_creates_ice_and_warms_toward_freezing)
         # has two behaviours that are freeze/melt phase-change physics, not
         # energy leaks, but that make the *default* land state a bad probe
         # for a conservation test:
@@ -450,7 +450,7 @@ class TestSecondBESTEnergy(SurfaceEnergyConservation):
         #      long as the profile stays below freezing (Tf = 273 K here)
         #      to begin with, since min(T, Tf) == T when T <= Tf already.
         # Starting well below freezing (260 K, matching the sub-freezing
-        # profiles used in test_best_processes.py) combined with zero
+        # profiles used in test_second_best.py) combined with zero
         # water/ice therefore removes *both* effects: the column becomes
         # purely diffusive + surface-flux-driven, and the base class's
         # tight rtol=0, atol=1e-3 conservation check is meaningful again
@@ -464,7 +464,7 @@ class TestSecondBESTEnergy(SurfaceEnergyConservation):
         return state
 
     def get_quantity_amount(self, state):
-        cv = 2.0e6  # matches BestSubsurfaceTransport default volumetric heat capacity
+        cv = 2.0e6  # density_of_soil (1000) * heat_capacity_of_soil (2000)
         z = state["height_on_soil_interface_levels"].to_units("m").values
         dz = abs(z[1] - z[0]) if z.shape[0] > 1 else 0.5
         T = state["soil_temperature"].to_units("degK").values

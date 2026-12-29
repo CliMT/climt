@@ -1,6 +1,8 @@
 import numpy as np
 from sympl import DiagnosticComponent, get_constant
 
+from .._core.jax_support import is_jax_array, require_x64
+
 
 class LagrangianPressureTendency(DiagnosticComponent):
     """
@@ -16,7 +18,12 @@ class LagrangianPressureTendency(DiagnosticComponent):
     sympl requires matching dims for shared field names within one composite,
     so this uses '*' too and reshapes to (ny, nx) itself. The grid must be a
     regular longitude grid (any latitudes); longitude is treated as periodic.
+
+    Dispatches to ``jax.numpy`` (requiring 64-bit precision) when any input is
+    a JAX array.
     """
+
+    has_jax_kernel = True
 
     input_properties = {
         'eastward_wind': {'dims': ['mid_levels', '*'], 'units': 'm s^-1'},
@@ -59,35 +66,43 @@ class LagrangianPressureTendency(DiagnosticComponent):
             (level, ny*nx) to match the rest of the state.
         """
         ny, nx = self._ny, self._nx
-        u = np.asarray(state['eastward_wind']).reshape(-1, ny, nx)                         # m/s, (level, lat, lon)
-        v = np.asarray(state['northward_wind']).reshape(-1, ny, nx)                        # m/s
-        p = np.asarray(state['air_pressure']).reshape(-1, ny, nx)                          # Pa, layer centers
-        p_int = np.asarray(state['air_pressure_on_interface_levels']).reshape(-1, ny, nx)  # Pa, layer interfaces
-        lat = np.deg2rad(np.asarray(state['latitude']).reshape(ny, nx))
-        lon = np.deg2rad(np.asarray(state['longitude']).reshape(ny, nx))
+        arrays = [state[name] for name in self.input_properties]
+        if any(is_jax_array(array) for array in arrays):
+            require_x64(*arrays)
+            import jax.numpy as jnp
+
+            xp = jnp
+        else:
+            xp = np
+        u = xp.asarray(state['eastward_wind']).reshape(-1, ny, nx)                         # m/s, (level, lat, lon)
+        v = xp.asarray(state['northward_wind']).reshape(-1, ny, nx)                        # m/s
+        p = xp.asarray(state['air_pressure']).reshape(-1, ny, nx)                          # Pa, layer centers
+        p_int = xp.asarray(state['air_pressure_on_interface_levels']).reshape(-1, ny, nx)  # Pa, layer interfaces
+        lat = xp.deg2rad(xp.asarray(state['latitude']).reshape(ny, nx))
+        lon = xp.deg2rad(xp.asarray(state['longitude']).reshape(ny, nx))
 
         dp = p_int[:-1] - p_int[1:]          # layer thickness in pressure, Pa (positive)
         U, V = u * dp, v * dp                # horizontal mass flux per layer, Pa m/s
-        coslat = np.cos(lat)[np.newaxis]
+        coslat = xp.cos(lat)[xp.newaxis]
 
         # Horizontal divergence of the mass flux (spherical coordinates).
         # Model level index is used as the vertical coordinate (d(eta) = 1 per
         # layer), so no extra coordinate-Jacobian factor is needed here.
         if nx > 1:
             dlon = lon[0, 1] - lon[0, 0]     # grid spacing, radians (assumed uniform)
-            dUdx = (np.roll(U, -1, axis=2) - np.roll(U, 1, axis=2)) / (2 * dlon * self._radius * coslat)
-            dpdx = (np.roll(p, -1, axis=2) - np.roll(p, 1, axis=2)) / (2 * dlon * self._radius * coslat)
+            dUdx = (xp.roll(U, -1, axis=2) - xp.roll(U, 1, axis=2)) / (2 * dlon * self._radius * coslat)
+            dpdx = (xp.roll(p, -1, axis=2) - xp.roll(p, 1, axis=2)) / (2 * dlon * self._radius * coslat)
         else:
-            dUdx = np.zeros_like(U)
-            dpdx = np.zeros_like(p)
+            dUdx = xp.zeros_like(U)
+            dpdx = xp.zeros_like(p)
 
         if ny > 1:
             lat_1d = lat[:, 0]
-            dVdy = np.gradient(V * coslat, lat_1d, axis=1) / (self._radius * coslat)
-            dpdy = np.gradient(p, lat_1d, axis=1) / self._radius
+            dVdy = xp.gradient(V * coslat, lat_1d, axis=1) / (self._radius * coslat)
+            dpdy = xp.gradient(p, lat_1d, axis=1) / self._radius
         else:
-            dVdy = np.zeros_like(V)
-            dpdy = np.zeros_like(p)
+            dVdy = xp.zeros_like(V)
+            dpdy = xp.zeros_like(p)
 
         # Continuity equation, integrated downward from the model top (where
         # the coordinate-following vertical mass flux is zero -- no mass
@@ -96,7 +111,7 @@ class LagrangianPressureTendency(DiagnosticComponent):
         # removing half of layer k's own divergence puts it at the layer's
         # mid-level, where u, v and p live (Simmons & Burridge 1981).
         divergence = dUdx + dVdy
-        vertical_flux = -(np.cumsum(divergence[::-1], axis=0)[::-1] - 0.5 * divergence)
+        vertical_flux = -(xp.cumsum(divergence[::-1], axis=0)[::-1] - 0.5 * divergence)
 
         # Pressure-advection correction (u.grad(p) + v.grad(p)) that converts
         # the coordinate-following flux above into the true pressure-

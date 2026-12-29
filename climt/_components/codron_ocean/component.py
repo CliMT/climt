@@ -5,7 +5,7 @@ import numpy as np
 from sympl import Stepper, get_constant
 
 from ..._core.jax_support import is_jax_array, require_x64
-from ..simcloud.condensation import huang_condensation_params, huang_q_sat
+from ..._core.saturation import huang_q_sat, saturation_params
 from .geometry import build_ocean_grid, to_model_order, to_ocean_order
 from .kernels import (
     REGISTRY_DEFAULTS,
@@ -159,7 +159,7 @@ class CodronOcean(Stepper):
         self._grid = None
         self._grid_key = None
         self._jax_grid = None
-        self._sat_params = huang_condensation_params()
+        self._sat_params = saturation_params()
         super(CodronOcean, self).__init__(**kwargs)
 
     #: Traced fields that are physical constants read from the registry when the
@@ -283,7 +283,7 @@ class CodronOcean(Stepper):
         ``to_ocean_order``/``to_model_order`` slice the arrays host-side."""
         import jax.numpy as jnp
 
-        from ..simcloud.condensation_jax import huang_q_sat_and_slope_jax
+        from ..._core.saturation_jax import huang_q_sat_and_slope_jax
         from .kernels_jax import grid_to_jax, ocean_step_jax
 
         if self._jax_grid is None:

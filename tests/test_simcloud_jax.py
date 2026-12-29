@@ -15,7 +15,8 @@ import xarray as xr  # noqa: E402
 
 from climt import SimCloud  # noqa: E402
 from climt._components.simcloud.component import (  # noqa: E402
-    SimCloudParams, huang_q_sat, simcloud_core)
+    SimCloudParams, simcloud_core)
+from climt._core.saturation import huang_q_sat  # noqa: E402
 
 SMOKE_STATE = os.path.join(os.path.dirname(__file__), "data", "simcloud_smoke_state.nc")
 OUTPUTS = ("cloud_fraction", "qcl", "qci", "liquid_fraction", "q_sat")
