@@ -18,6 +18,7 @@ import io
 import json
 import os
 import shutil
+import socket
 import tempfile
 from pathlib import Path
 
@@ -30,6 +31,8 @@ CITATIONS = [
     "R.V. Kochanov et al., HITRAN Application Programming Interface (HAPI), "
     "J. Quant. Spectrosc. Radiat. Transfer 177, 15-30 (2016)",
 ]
+#: Give up on HITRANonline after this many seconds without any data.
+STALLED_AFTER = 60.0
 RECORD_LENGTH = 160
 
 
@@ -156,6 +159,8 @@ def fetch_lines(gas: str, nu_min: float, nu_max: float, *,
         table = f"{name}_{iso_tag}"
         old_db = hapi.VARIABLES.get("BACKEND_DATABASE_NAME")
         hapi.VARIABLES["BACKEND_DATABASE_NAME"] = tmp
+        old_timeout = socket.getdefaulttimeout()
+        socket.setdefaulttimeout(STALLED_AFTER)     # hapi sets none of its own
         try:
             print(f"fetching {name} lines, {nu_min:.8g}-{nu_max:.8g} cm-1, from HITRANonline "
                   f"into {d}", flush=True)
@@ -168,6 +173,7 @@ def fetch_lines(gas: str, nu_min: float, nu_max: float, *,
                                "Offline, put a covering .par and sidecar in that "
                                "directory or set CLIMT_HITRAN_DIR.") from e
         finally:
+            socket.setdefaulttimeout(old_timeout)
             if old_db is not None:
                 hapi.VARIABLES["BACKEND_DATABASE_NAME"] = old_db
         data = Path(tmp) / f"{table}.data"

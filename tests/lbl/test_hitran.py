@@ -1,5 +1,6 @@
 """HITRAN fetch and cache (climt/lbl/hitran.py). hapi.fetch_by_ids
 is faked throughout: no test touches the network."""
+import socket
 import hashlib
 from pathlib import Path
 import json
@@ -288,3 +289,22 @@ def test_a_fetch_prints_one_line(fake, monkeypatch, capsys):
     assert out.count("\n") == 1 and "CO2" in out and "500-800 cm-1" in out
     hitran.fetch_lines("CO2", 500.0, 800.0)          # cached: nothing to say
     assert capsys.readouterr().out == ""
+
+
+def test_a_stalled_download_ends_in_an_error(fake, monkeypatch, tmp_path):
+    # hapi opens its connection without a timeout, so a server that goes quiet
+    # would be waited for without end
+    server = socket.create_server(("127.0.0.1", 0))         # accepts, never answers
+    monkeypatch.setattr(hitran, "STALLED_AFTER", 0.2)
+
+    def stalls(*args, **kwargs):
+        with socket.create_connection(server.getsockname()) as s:
+            if s.gettimeout() is None:
+                pytest.fail("no timeout on the connection")
+            s.recv(1)
+    monkeypatch.setattr(hapi, "fetch_by_ids", stalls)
+    before = socket.getdefaulttimeout()
+    with server, pytest.raises(RuntimeError, match="(?i)timed out.*nothing cached"):
+        hitran.fetch_lines("CO2", 500.0, 800.0)
+    assert socket.getdefaulttimeout() == before
+    assert not list(tmp_path.rglob("*.par"))
