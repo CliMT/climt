@@ -10,6 +10,9 @@ spectral table builders in ``scripts/spectral/`` use the same code.
 - ``continua``, ``mtckd``: the water vapour continuum, collision-induced
   absorption and cross-sections.
 
+- ``absorption_coefficient``, ``cross_section``: one gas at one pressure and
+  temperature. ``planck``, ``brightness_temperature``: black bodies.
+
 ``CITATIONS`` lists what to cite.
 """
 import sys
@@ -26,7 +29,14 @@ except ImportError as err:
                       "pip install climt[lbl]") from err
 
 from . import continua, hitran, kernel, lines, mtckd  # noqa: E402
+from .absorption import (  # noqa: E402
+    absorption_coefficient, cross_section, load_gas_lines, molar_mass)
+from .planck import brightness_temperature, planck  # noqa: E402
 
 CITATIONS = hitran.CITATIONS + mtckd.CITATIONS + kernel.CITATIONS
 
-__all__ = ["CITATIONS", "continua", "hitran", "kernel", "lines", "mtckd"]
+__all__ = [
+    "CITATIONS", "absorption_coefficient", "brightness_temperature", "continua",
+    "cross_section", "hitran", "kernel", "lines", "load_gas_lines", "molar_mass",
+    "mtckd", "planck",
+]

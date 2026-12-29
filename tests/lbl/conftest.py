@@ -59,3 +59,28 @@ def synthetic_hitran(tmp_path, monkeypatch):
     f = SyntheticFetch()
     monkeypatch.setattr(hapi, "fetch_by_ids", f)
     return f
+
+
+def one_line_par(path, mol=2, nu=667.0, S=1e-20, gamma_air=0.07):
+    """A .par file with a single line of the main isotopologue."""
+    path.write_text(synthetic_record(mol, 1, nu, S, gamma_air=gamma_air) + "\n")
+    return str(path)
+
+
+@pytest.fixture
+def synthetic_mtckd(tmp_path, monkeypatch):
+    """A small file in the MT_CKD layout, with smooth coefficients of a
+    realistic size, in place of the downloaded one."""
+    import xarray as xr
+    pytest.importorskip("hapi")
+    from climt.lbl import mtckd
+    nu = np.arange(-20.0, 5000.0, 10.0)
+    path = tmp_path / "mtckd.nc"
+    size = 1e-22 * np.exp(-np.abs(nu) / 300.0) + 1e-27
+    xr.Dataset({
+        "wavenumbers": ("w", nu), "self_absco_ref": ("w", size),
+        "for_absco_ref": ("w", 1e-2 * size), "for_closure_absco_ref": ("w", 1e-2 * size),
+        "self_texp": ("w", np.full(nu.size, 4.0)),
+        "ref_press": 1013.0, "ref_temp": 296.0}).to_netcdf(path)
+    monkeypatch.setattr(mtckd, "mtckd_path", lambda offline=None: path)
+    return path

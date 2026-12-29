@@ -135,7 +135,9 @@ def fetch_lines(gas: str, nu_min: float, nu_max: float, *,
     d = cache_dir()
     if offline:
         raise FileNotFoundError(f"no cached HITRAN lines for {name} ({iso}) over "
-                                f"{nu_min:g}-{nu_max:g} cm-1 in {d} (offline)")
+                                f"{nu_min:.8g}-{nu_max:.8g} cm-1 in {d} (offline). "
+                                "Unset CLIMT_HITRAN_OFFLINE to fetch them, or set "
+                                "CLIMT_HITRAN_DIR to a directory that has them")
     hapi = import_hapi()
 
     ids = _global_ids(hapi, mol, isotopologues)
@@ -181,8 +183,8 @@ def fetch_lines(gas: str, nu_min: float, nu_max: float, *,
                              f"pinned sha256 {sha256}; not cached")
         meta = {
             "gas": name, "nu_min": nu_min, "nu_max": nu_max, "isotopologues": iso,
-            "fetched_utc": datetime.datetime.now(datetime.timezone.utc)
-                           .isoformat(timespec="seconds"),
+            "fetched_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(
+                timespec="seconds"),
             "hapi_version": str(getattr(hapi, "HAPI_VERSION", "?")),
             "hitran_edition": _hitran_edition(hapi),
             "sha256": digest, "source": "HITRANonline",
