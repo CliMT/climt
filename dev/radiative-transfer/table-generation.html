@@ -393,7 +393,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <h2 class="anchored" data-anchor-id="the-hitran-and-mt_ckd-cache">The HITRAN and MT_CKD cache</h2>
 <p>The first build of a gas fetches its lines from HITRANonline and caches them. Later builds reuse the cache. The cache is in <code>~/.cache/climt/hitran/</code>. Set <code>CLIMT_HITRAN_DIR</code> to use another directory:</p>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb13"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb13-1"><a href="#cb13-1" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">CLIMT_HITRAN_DIR</span><span class="op">=</span>/data/hitran</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<p>The MT_CKD 4.3 water vapour continuum, <code>absco-ref_wv-mt-ckd.nc</code>, is downloaded once into the <code>mtckd/</code> subdirectory of the same cache. It is accepted only if its sha256 matches the one pinned in <code>scripts/spectral/data/mtckd.py</code>, which also holds its URL.</p>
+<p>The MT_CKD 4.3 water vapour continuum, <code>absco-ref_wv-mt-ckd.nc</code>, is downloaded once into the <code>mtckd/</code> subdirectory of the same cache. It is accepted only if its sha256 matches the one pinned in <code>climt/lbl/mtckd.py</code>, which also holds its URL.</p>
 </section>
 <section id="working-offline" class="level2">
 <h2 class="anchored" data-anchor-id="working-offline">Working offline</h2>
@@ -1099,7 +1099,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb19-192"><a href="#cb19-192" aria-hidden="true" tabindex="-1"></a>The MT_CKD 4.3 water vapour continuum, <span class="in">`absco-ref_wv-mt-ckd.nc`</span>, is</span>
 <span id="cb19-193"><a href="#cb19-193" aria-hidden="true" tabindex="-1"></a>downloaded once into the <span class="in">`mtckd/`</span> subdirectory of the same cache. It is</span>
 <span id="cb19-194"><a href="#cb19-194" aria-hidden="true" tabindex="-1"></a>accepted only if its sha256 matches the one pinned in</span>
-<span id="cb19-195"><a href="#cb19-195" aria-hidden="true" tabindex="-1"></a><span class="in">`scripts/spectral/data/mtckd.py`</span>, which also holds its URL.</span>
+<span id="cb19-195"><a href="#cb19-195" aria-hidden="true" tabindex="-1"></a><span class="in">`climt/lbl/mtckd.py`</span>, which also holds its URL.</span>
 <span id="cb19-196"><a href="#cb19-196" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb19-197"><a href="#cb19-197" aria-hidden="true" tabindex="-1"></a><span class="fu">## Working offline</span></span>
 <span id="cb19-198"><a href="#cb19-198" aria-hidden="true" tabindex="-1"></a></span>
