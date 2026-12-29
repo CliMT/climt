@@ -62,6 +62,8 @@ class _OceanParameterFields(NamedTuple):
     current_friction: float = 1e-6
     thermal_expansion: Optional[float] = None
     gravity: Optional[float] = None
+    momentum_advection: bool = True
+    current_viscosity: float = 2000.0
 
 
 class OceanParameters(_OceanParameterFields):
@@ -97,6 +99,7 @@ class OceanSwitches(NamedTuple):
     convective_adjustment: bool
     substep_seconds: float
     shallow_water: bool
+    momentum_advection: bool
 
 
 OceanNumbers = NamedTuple("OceanNumbers", [

@@ -13,6 +13,7 @@ DAY = 86400.0
 EARTH = (6.371e6, 7.292e-5)
 TRAPPIST_1E = (5.804e6, 2 * math.pi / (6.1 * DAY))
 CURRENTS_ONLY = dict(shallow_water=True, gent_mcwilliams=False, diffusion=False, convective_adjustment=False)
+LINEAR = dict(CURRENTS_ONLY, momentum_advection=False, current_viscosity=0.0)
 
 
 def _grid(nlat, planet=EARTH, land=False, latitudes=None):
@@ -50,7 +51,7 @@ def _error_against_codron(nlat):
     grid = _grid(nlat, TRAPPIST_1E)
     phi, lam = _angles(grid)
     tau_x, tau_y = 0.05 * np.cos(phi) * (1 + 0.3 * np.cos(lam)), 0.03 * np.sin(2 * phi) * np.cos(lam)
-    params = OceanParameters(thermal_expansion=0.0, current_friction=1e-5, sverdrup=False, **CURRENTS_ONLY)
+    params = OceanParameters(thermal_expansion=0.0, current_friction=1e-5, sverdrup=False, **LINEAR)
     ts, td = np.full(phi.shape, 290.0), np.full(phi.shape, 280.0)
     _, _, out = ocean_step(ts, td, _forcing(grid, tau_x, tau_y), grid, params, 60 * DAY, currents=_rest(grid))
     east, north = out["currents"]
@@ -80,7 +81,7 @@ def test_gravest_wave_has_the_speed_of_theory():
     grid = _grid(16, (EARTH[0], 0.0))
     phi, lam = _angles(grid)
     shape = np.cos(phi) * np.cos(lam)
-    params = OceanParameters(current_friction=0.0, **CURRENTS_ONLY)
+    params = OceanParameters(current_friction=0.0, **LINEAR)
     ts, td, m = np.full(phi.shape, 290.0), 280.0 + 1e-3 * shape, _rest(grid)
     speed = math.sqrt(params.gravity * params.thermal_expansion * 10.0 * params.mixed_layer_depth / 2)
     half_period = math.pi * EARTH[0] / (math.sqrt(2) * speed)
@@ -141,7 +142,7 @@ def test_rows_on_the_poles_run():
 @pytest.mark.parametrize("planet", [EARTH, (EARTH[0], 0.0)], ids=["rotating", "not rotating"])
 def test_max_stable_substep_is_a_limit(planet):
     grid = _grid(32, planet)
-    params = OceanParameters(current_friction=0.0, **CURRENTS_ONLY)
+    params = OceanParameters(current_friction=0.0, **LINEAR)
     noise = 1e-6 * np.random.default_rng(2).standard_normal((2,) + grid.sea.shape)
 
     def largest(dt, steps):
@@ -160,3 +161,15 @@ def test_max_stable_substep_is_a_limit(planet):
         assert "finite" in str(blown_up)
     else:
         assert not grown < 1e3 * early
+
+
+def test_max_stable_substep_counts_the_current_and_the_viscosity():
+    grid = _grid(32)
+    linear = OceanParameters(**LINEAR)
+
+    def limit(largest_current=3.0, **changes):
+        return currents.max_stable_substep(grid, linear._replace(**changes), largest_current=largest_current)
+
+    assert limit(largest_current=30.0) == limit()  # nothing carries momentum
+    assert limit(momentum_advection=True, largest_current=30.0) < limit(momentum_advection=True) < limit()
+    assert limit(current_viscosity=1e5) < limit()

@@ -23,7 +23,7 @@ class Basin(NamedTuple):
     distance: np.ndarray  # of those faces from the western coast, m
 
 
-def _crop(grid, rows, columns):
+def crop(grid, rows, columns):
     """The part of ``grid`` in ``rows`` and ``columns``. Its outer cells must be land."""
     faces = slice(rows.start, rows.stop + 1)
     cut = {name: getattr(grid, name)[rows] for name in ("lat", "len_z", "dx_z", "f_c")}
@@ -39,10 +39,11 @@ def basin(friction):
     area_type = np.full(latitude.shape, "land", dtype=object)
     area_type[105:135, 3:53] = "sea"
     rows = slice(100, 140)
-    grid = _crop(build_ocean_grid(latitude, longitude, area_type, RADIUS, ROTATION_RATE), rows, slice(0, 57))
+    grid = crop(build_ocean_grid(latitude, longitude, area_type, RADIUS, ROTATION_RATE), rows, slice(0, 57))
     params = OceanParameters(
         mixed_layer_depth=500.0, deep_layer_depth=1500.0, gent_mcwilliams=False, diffusion=False,
-        convective_adjustment=False, shallow_water=True, current_friction=friction)
+        convective_adjustment=False, shallow_water=True, current_friction=friction,
+        momentum_advection=False, current_viscosity=0.0)  # Stommel's gyre is linear
     tau_x = -STRESS * np.cos(np.pi * (lat[rows, None] - SOUTH) / HEIGHT) * grid.sea
     face = 20  # 30 N
     columns = np.flatnonzero(grid.open_m[face])

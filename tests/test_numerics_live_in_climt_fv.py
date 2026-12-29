@@ -14,6 +14,7 @@ SOLVERS = {"solve_tridiagonal", "solve_tridiagonal_batched", "solve_tridiagonal_
 OPERATORS = ("diffuse", "advect", "upwind", "upstream", "flux_divergence", "thomas", "tridiagonal")
 EXEMPT = {
     "simple_physics/kernel.py": "keeps its published numerics",
+    "codron_ocean/currents.py": "momentum on faces with coasts; climt-fv's C-grid operators know walls and poles only",
     "sea_ice_itd/mechanics.py": "ridging spreads ice in thickness; climt-fv has no operator for it",
     "sea_ice_itd/transport.py": "calls climt_fv.ffsl_sweep",
 }
