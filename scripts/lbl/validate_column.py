@@ -86,8 +86,8 @@ def main():
     out = ["# climt.LineByLineLongwaveRadiation: validation", "",
            "Written by `scripts/lbl/validate_column.py`. Mid-latitude summer column, 50 layers, "
            "10-3000 cm-1, 400 ppm CO2, 1.8 ppm CH4, 0.32 ppm N2O, clear sky.", "",
-           f"First call {seconds[0]:.0f} s; second, with only CO2 changed, {seconds[1]:.1f} s "
-           "(on a machine that was also running two simulations).", "",
+           f"First call {seconds[0]:.0f} s; second, with only CO2 changed, {seconds[1]:.1f} s.",
+           "",
            "| spacing | OLR, W m-2 | change | down at the ground | change |", "|---|---|---|---|---|"]
     finest = rows[-1][1]
     for name, f in rows:
