@@ -12,6 +12,7 @@ spectral table builders in ``scripts/spectral/`` use the same code.
 
 - ``absorption_coefficient``, ``cross_section``: one gas at one pressure and
   temperature. ``planck``, ``brightness_temperature``: black bodies.
+- ``longwave_fluxes``, ``heating_rate``: a column, from its optical depths.
 
 ``CITATIONS`` lists what to cite.
 """
@@ -31,12 +32,13 @@ except ImportError as err:
 from . import continua, hitran, kernel, lines, mtckd  # noqa: E402
 from .absorption import (  # noqa: E402
     absorption_coefficient, cross_section, load_gas_lines, molar_mass)
+from .column import heating_rate, longwave_fluxes  # noqa: E402
 from .planck import brightness_temperature, planck  # noqa: E402
 
 CITATIONS = hitran.CITATIONS + mtckd.CITATIONS + kernel.CITATIONS
 
 __all__ = [
     "CITATIONS", "absorption_coefficient", "brightness_temperature", "continua",
-    "cross_section", "hitran", "kernel", "lines", "load_gas_lines", "molar_mass",
-    "mtckd", "planck",
+    "cross_section", "heating_rate", "hitran", "kernel", "lines", "load_gas_lines",
+    "longwave_fluxes", "molar_mass", "mtckd", "planck",
 ]
