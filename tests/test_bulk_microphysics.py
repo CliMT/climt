@@ -1,8 +1,9 @@
 """BulkMicrophysics: cloud and rain in columns, for water and for methane. Budgets, limits, step lengths, JAX."""
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 import numpy as np
 import pytest
+from sympl import get_constant, register_tracer
 
 import climt
 from climt import BulkMicrophysics
@@ -10,7 +11,6 @@ from climt._core.cloud_physics import (
     budget_constants, condensation_constants, condensing_mass, rain_constants, rain_rates)
 from climt._core.condensibles import get_condensible_constants
 from climt._core.exceptions import ConstantNotFoundError
-from sympl import get_constant
 from tests.test_cloud_physics import saturation_ratio
 
 T, Q, CLOUD, RAIN = ("air_temperature", "specific_humidity", "cloud_liquid_water_mixing_ratio",
@@ -255,6 +255,77 @@ def test_a_shower_in_steps_of_ten_minutes(planet_of):
     long, short = shower(planet_of("earth"), 600), shower(planet_of("earth"), 20)
     assert short[0] > 5 and short[1] > 3
     assert long[0] == pytest.approx(short[0], rel=.1) and long[1] == pytest.approx(short[1], rel=.03)
+
+
+# ---- a column with a boundary layer over a slab ----------------------------------------
+
+@planets
+def test_a_column_over_a_slab_keeps_its_heat_and_water(profile, empty_tracer_registry):
+    """Ten steps of cooling, boundary layer, cloud and rain, and surface: the air's heat changes by what the cooling
+    and the surface put in, its water by evaporation less rain. The boundary layer carries the cloud and the rain."""
+    ps, _, warmest = PLANETS[profile]
+    climt.load_atmospheric_properties(profile)
+    try:
+        for name in (CLOUD, RAIN):
+            register_tracer(name, "kg/kg")
+        c, L = budget_constants(condensation_constants()), get_condensible_constants().Lv
+        layer = climt.StableBoundaryLayer(surface_fluxes="external")
+        clouds = BulkMicrophysics()
+        slab = climt.CodronOcean(ekman=False, gent_mcwilliams=False, diffusion=False)
+        surface = climt.CoupledSurface([climt.Surface(slab, "sea")])
+        state = climt.get_default_state([layer, clouds, slab], grid_state=climt.get_grid(
+            nx=1, ny=1, nz=20, p_surf_in_Pa=ps))
+        assert {CLOUD, RAIN} <= set(layer.output_properties)
+
+        p, p_int = (state[name].values for name in (P, P_INT))
+        warm = np.maximum(warmest * (p / ps)**.19, .75 * warmest)
+        e_s = 1. / saturation_ratio(1., 0., warm, 1., c)
+        ratio = c.r_dry / c.r_vap
+        high = (p < .85 * ps) & (p > .4 * ps)
+        start = {T: warm, Q: np.where(high, 1.02, .7) * ratio * e_s / (p - (1 - ratio) * e_s),
+                 CLOUD: np.where(high, 2e-3, 0.), RAIN: 0 * p, "eastward_wind": 5., "surface_temperature": warmest,
+                 "deep_ocean_temperature": warmest - 1., "area_type": "sea"}
+        for name, value in start.items():
+            state[name].values[...] = value
+        for name, value in {"downwelling_shortwave": 10., "upwelling_shortwave": 1., "downwelling_longwave": 0.,
+                            "upwelling_longwave": 0.}.items():              # seen by the slab only
+            state[name + "_flux_in_air"] = state[P_INT].copy(data=np.full(p_int.shape, value)).assign_attrs(
+                units="W m^-2")
+        state["time"] = datetime(2000, 1, 1)
+        state.update(surface.prime(state, recompute=True))
+
+        mass = -np.diff(p_int, axis=0) / get_constant("gravitational_acceleration", "m/s^2")
+
+        def content():
+            q = state[Q].values
+            return (np.sum(mass * (c.cp_dry * state[T].values + L * q)),
+                    np.sum(mass * (q + state[CLOUD].values + state[RAIN].values)))
+
+        dt, seconds = timedelta(minutes=10), 600.
+        cooling = 2. / 86400 * warmest / 300.                                   # K/s, in every layer
+        first, heat, water, rained = content(), 0., 0., 0.
+        for _ in range(10):
+            sensible, latent = (state[f"surface_upward_{kind}_heat_flux"].values.item()
+                                for kind in ("sensible", "latent"))
+            state[T].values[...] -= cooling * seconds
+            for component in (layer, clouds):
+                diagnostics, new = component(state, dt)
+                state.update(new)
+                state.update(diagnostics)
+            fallen = state["precipitation_amount"].values.item()
+            heat += (sensible + latent - c.cp_dry * cooling * mass.sum()) * seconds
+            water += latent / L * seconds - fallen
+            rained += fallen
+            state["time"] += dt
+            state.update(surface(state))
+        last = content()
+    finally:
+        climt.reset_atmospheric_properties()
+    assert abs(latent) > 0 and state[CLOUD].values.max() > 0 and state[RAIN].values.max() > 1e-6
+    assert rained > 0 or profile == "titan"                                 # there drops fall for hours
+    assert last[0] - first[0] == pytest.approx(heat, abs=1e-10 * first[0])
+    assert last[1] - first[1] == pytest.approx(water, abs=1e-10 * first[1])
+    assert np.all(state[Q].values > 0) and np.all(state[RAIN].values >= 0)
 
 
 # ---- JAX ---------------------------------------------------------------------------

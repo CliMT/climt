@@ -23,6 +23,7 @@ Components represent physical processes. They compute tendencies or diagnostics 
 - **`EmanuelConvection`**: Emanuel convection scheme (with pure Python and C-extension variants).
 - **`DryConvectiveAdjustment`**: Conservative scheme to maintain the dry adiabat.
 - **`HuangCondensation`**: Condenses supersaturated vapour with mixed-phase (Huang 2018) saturation (`GridScaleCondensation` is the liquid-only alternative).
+- **`BulkMicrophysics`**: Carries [cloud water and rain](cloud_physics.qmd#in-a-column) in thin layers, for any planet's liquid. No ice and no cloud fraction.
 
 ### Surface & Boundary Layer
 - **`SlabSurface`**: Simple surface energy balance with a prescribed heat capacity/mixed layer depth.

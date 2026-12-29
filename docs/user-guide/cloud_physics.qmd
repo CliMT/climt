@@ -1,5 +1,5 @@
 ---
-title: "Cloud and rain for a model that resolves clouds"
+title: "Cloud and rain, in columns and for a model that resolves clouds"
 bibliography: ../../references.bib
 ---
 
@@ -9,7 +9,10 @@ vapour condenses, how fast cloud turns into rain, and how fast rain evaporates
 and falls. climt provides them for the condensible of any planet whose air it
 knows, water on Earth and methane on Titan so far.
 
-**The split in one paragraph.** climt returns amounts and speeds, never a
+In a column of climt the component `BulkMicrophysics` does the rest too: it
+[carries the water and lets the rain fall](#in-a-column).
+
+**The split in one paragraph.** For a core of its own kind, climt returns amounts and speeds, never a
 temperature. The core that owns the air turns an amount into a temperature with
 its own heat capacities, carries the water, lets the rain fall and keeps the
 budgets. So the budgets of energy and water close whatever climt returns, and
@@ -102,6 +105,89 @@ And cloud above 1 g per kg of air turns into rain by itself, at 10⁻³ per seco
 that holds them over a step must not take more water than there is, and
 climt-fv sees to that.
 
+## In a column
+
+`BulkMicrophysics` is a `Stepper` that puts the two functions into climt's
+columns. It carries cloud water and rain from step to step, for the condensible
+of the planet that is loaded when it is built:
+
+```python
+from datetime import timedelta
+from sympl import register_tracer
+
+for name in ("cloud_liquid_water_mixing_ratio", "mass_fraction_of_liquid_precipitation_in_air"):
+    register_tracer(name, "kg/kg")              # before the boundary layer is built
+
+boundary_layer = climt.StableBoundaryLayer(surface_fluxes="external")
+clouds = climt.BulkMicrophysics()
+state = climt.get_default_state([boundary_layer, clouds], grid_state=climt.get_grid(nx=1, ny=1))
+state["surface_upward_sensible_heat_flux"].values[:] = 10.
+state["surface_upward_latent_heat_flux"].values[:] = 100.
+for _ in range(10):
+    for component in (boundary_layer, clouds):
+        diagnostics, new = component(state, timedelta(minutes=10))
+        state.update(new)
+        state.update(diagnostics)
+```
+
+Registered tracers are what a boundary layer or a dynamical core carries along.
+Without the first lines everything runs, but cloud and rain stay in their layer
+until they fall. A boundary layer that was built before a tracer was registered
+raises an error.
+
+A drop falls through many layers in one step: at 7 m/s, through 42 layers of
+100 m in 10 minutes. So the fall is implicit. Let $r$ be the rain in a layer at
+the end of the step (kg/m²), $A$ the rain it had and the rain that came in from
+above, $S$ what forms and $E$ what evaporates. Then
+
+$$
+r + \frac{\Delta t}{\Delta z}\, V\!\left(\frac{r}{\Delta z}\right) r = A + S - E .
+$$ {#eq-fall}
+
+In words: what leaves the layer falls at the speed of the rain that is still
+there at the end. The layers are solved from the top down, by
+[climt-fv](https://github.com/CliMT/climt-fv)'s `settle_column`. No step makes
+anything negative, but a long one lets some rain arrive too early and holds some
+back. This is a shower of 10 mm/h, supplied between 0.4 and 0.7 of the surface
+pressure, over air that starts at 60 % humidity (kg/m²;
+`scripts/experiments/column_bulk_microphysics.py`):
+
+| step | Earth, 2 h: on the ground | evaporated | Titan, 12 h: on the ground | evaporated |
+|---|---|---|---|---|
+| 20 s (Titan 60 s) | 10.33 | 5.00 | 0.05 | 97.6 |
+| 300 s | 9.90 | 4.95 | 1.13 | 95.0 |
+| 600 s | 9.49 | 4.88 | 4.03 | 90.1 |
+| 1800 s | 7.84 | 4.61 | 10.46 | 75.7 |
+
+So 10 minutes are short enough for most uses on Earth. On Titan rain falls for
+hours, and whether a little of it reaches the ground needs steps of a few
+minutes or less.
+
+The heat that closes is that of climt's other column components,
+$\sum M (c_{pd} T + L_v q)$ with $M$ the mass of a layer. It does not change in
+a step, and the water changes by what reaches the ground, both to round-off.
+Against the complete budget of [the box](#in-climt-fvs-box), the amount that
+condenses differs by 1.4 % in the median layer for water and by 2 % for methane.
+
+A step of 30 levels takes 7 ms for one column and 58 ms for 2048 with NumPy,
+and 0.2 ms and 26 ms with JAX.
+
+What this component leaves out, and what that is worth on Earth:
+
+- **Ice.** Saturation is over the liquid at any temperature. Below freezing the
+  air then holds too much vapour, 12 % at 250 K and 53 % at 230 K against the
+  curve of climt's other schemes. So use it for warm cloud, or where nothing
+  freezes.
+- **A cloud fraction.** A layer is all cloud or none. That suits thin layers and
+  small areas. For the wide cells of a global model there is
+  `SundqvistCondensation`.
+- **The heat of the rain.** Rain arrives colder than the air at the ground. For
+  10 mm a day and 10 K that is 5 W/m², beside 290 W/m² of latent heat.
+- **The work of its weight.** Falling at a steady speed, rain warms the air by
+  friction: 3 W/m² for 10 mm a day over 3 km.
+- **Its momentum.** 10 mm a day out of a wind of 10 m/s is a stress of
+  0.001 N/m², a hundredth of a usual one.
+
 ## What is a guess away from Earth
 
 - **The number of drops.** It was measured on Earth. climt assumes that drops
@@ -110,7 +196,7 @@ climt-fv sees to that.
 - **The merging of cloud**, both its rate and its threshold. They are Earth's
   numbers, and already rough there.
 
-All three are fields of `RainParams`, so you can see how much a result hangs on
+All three are keywords of `BulkMicrophysics` and fields of `RainParams`, so you can see how much a result hangs on
 them:
 
 ```python
@@ -128,8 +214,6 @@ no_rain = box_cloud(rain=False)
   the viscosity of their air. Their profiles need
   `dynamic_viscosity_of_dry_air`, `thermal_conductivity_of_dry_air` and
   `diffusion_volume_of_dry_air`.
-- **Column models.** There is no component for them yet: these are functions of
-  arrays, for NumPy and JAX.
 - **Dissolved nitrogen.** Titan's drops are pure methane here. With the 23 % of
   nitrogen that real ones hold, a drop of 6 mm falls about 6 % faster.
 
