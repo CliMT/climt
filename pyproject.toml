@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "climt"
-version = "0.31.0"
+version = "1.0.0"
 description = "CliMT is a Toolkit for building Earth system models in Python."
 readme = "README.rst"
 requires-python = ">=3.11"

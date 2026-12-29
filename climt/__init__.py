@@ -257,4 +257,4 @@ def has_fortran_extensions():
     return fortran_status()["state"] == "available"
 
 
-__version__ = "0.31.0"
+__version__ = "1.0.0"
