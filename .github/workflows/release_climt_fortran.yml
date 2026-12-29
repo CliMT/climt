@@ -13,6 +13,9 @@ jobs:
         name: Build wheels on ${{ matrix.os }}
         if: ${{ startsWith(github.event.release.tag_name, 'fortran-v') }}
         runs-on: ${{ matrix.os }}
+        env:
+            # A Python without a wheel gets the stub, with no Fortran and no error.
+            CIBW_BUILD: cp311-* cp312-* cp313-* cp314-* cp315-*
         strategy:
             # Build every platform even if one fails, so a single toolchain
             # breakage does not hide the state of the others.
@@ -45,11 +48,10 @@ jobs:
                   platforms: all
 
             - name: Install cibuildwheel
-              run: python -m pip install cibuildwheel==3.3.1
+              run: python -m pip install cibuildwheel==4.4.0
 
             - name: Build on Linux
               env:
-                  CIBW_BUILD: cp311-* cp312-*
                   CIBW_SKIP: "*-musllinux_*"
                   CIBW_ARCHS_LINUX: "x86_64"
                   CIBW_ENVIRONMENT: "CC=gcc FC=gfortran CLIMT_ARCH=Linux"
@@ -60,7 +62,6 @@ jobs:
 
             - name: Build on macOS
               env:
-                  CIBW_BUILD: cp311-* cp312-*
                   CIBW_ARCHS_MACOS: "arm64"
                   CIBW_ENVIRONMENT: "CLIMT_ARCH=Darwin MACOSX_DEPLOYMENT_TARGET=15.0"
                   CIBW_TEST_REQUIRES: pytest

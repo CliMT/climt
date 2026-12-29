@@ -12,7 +12,8 @@ pytest.importorskip("setuptools")
 
 FORTRAN = Path(__file__).resolve().parent.parent
 LICENCES = ("LICENSE-CLIMT", "_lib/rrtmg_lw/LICENSE-RRTMG_LW", "_lib/rrtmg_lw/LICENSE-MERSENNE-TWISTER",
-            "_lib/rrtmg_sw/LICENSE-RRTMG_SW", "_lib/socrates/COPYRIGHT.txt")
+            "_lib/rrtmg_sw/LICENSE-RRTMG_SW", "_lib/ysu/LICENSE", "_lib/ysu/LICENSE-APACHE-2.0",
+            "_lib/socrates/COPYRIGHT.txt")
 
 
 def test_the_copy_of_climts_licence_is_climts_licence():

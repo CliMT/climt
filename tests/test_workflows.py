@@ -7,6 +7,10 @@ ROOT = Path(__file__).resolve().parent.parent
 WORKFLOWS = ROOT / ".github" / "workflows"
 
 
+#: Every Python that gets a climt-fortran wheel, and that CI tests climt on.
+PYTHONS = ["3.11", "3.12", "3.13", "3.14", "3.15"]
+
+
 def load(name):
     return yaml.safe_load((WORKFLOWS / name).read_text())
 
@@ -19,6 +23,10 @@ def test_ci_runs_both_modes():
     matrix = load("python-package.yml")["jobs"]["build"]["strategy"]["matrix"]
     assert matrix["mode"] == ["full", "pure"]
     assert matrix["python-version"] == ["3.11", "3.12"]
+    # the newer Pythons on Linux only, with the compiled extensions
+    assert matrix["include"] == [
+        {"os": "ubuntu-latest", "python-version": version, "mode": "full"}
+        for version in PYTHONS[2:]]
 
 
 def test_core_release_never_compiles():
@@ -34,7 +42,11 @@ def test_fortran_release_publishes_only_complete_sets():
     body = text("release_climt_fortran.yml")
     assert "startsWith(github.event.release.tag_name, 'fortran-v')" in body
     assert "CLIMT_FORTRAN_STUB" in body and "CLIMT_REQUIRE_FORTRAN=1" in body
-    assert "macos-15" in body and "cp311-* cp312-*" in body
+    assert "macos-15" in body
+    wheels = workflow["jobs"]["build_wheels"]
+    assert wheels["env"]["CIBW_BUILD"].split() == [
+        "cp{}-*".format(version.replace(".", "")) for version in PYTHONS]
+    assert not any("CIBW_BUILD" in step.get("env", {}) for step in wheels["steps"])
     assert "https://pypi.org/p/climt-fortran" in body
 
 
