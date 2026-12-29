@@ -46,7 +46,7 @@ def _recipe(tmp_path, extra=""):
 
 
 def test_line_data_provenance_digests(tmp_path, synthetic_hitran):
-    from scripts.spectral.data import hitran
+    from climt.lbl import hitran
     par = tmp_path / "co2.par"
     _par(par, [650.0, 750.0])
     fetched = str(hitran.fetch_lines("CO2", 575.0, 825.0))

@@ -49,7 +49,7 @@ from scipy.io import netcdf_file
 from climt._components.cork.optics.correlated_k import RELEASE_TABLES
 from scripts.spectral import recipe as unified
 from scripts.spectral.cork import build as build_mod
-from scripts.spectral.data import hitran as _hitran
+from climt.lbl import hitran as _hitran
 from scripts.spectral.data.kappa import LineSettings
 from tests.spectral.cork import _old_driver as old
 from tests.spectral.cork import _old_phase3_build_tables as p3
@@ -94,7 +94,7 @@ _REAL_FETCH = _hitran.fetch_lines     # before _no_real_kernel replaces it
 def _no_real_kernel(monkeypatch):
     """Belt and braces: the real samplers and any HITRAN or MT_CKD download
     fail loudly if anything reaches them."""
-    from scripts.spectral.data import hitran, mtckd
+    from climt.lbl import hitran, mtckd
 
     def refuse(*a, **k):
         raise AssertionError("a real kappa sampler or data download ran; every test "
@@ -556,8 +556,8 @@ def test_build_records_data_provenance(tmp_path, monkeypatch, capsys):
     the line settings). Nothing names linepyline. HITRANonline is faked."""
     import json
     import hapi
-    from scripts.spectral.data import hitran, mtckd
-    from tests.spectral.data.test_hitran import FakeFetch
+    from climt.lbl import hitran, mtckd
+    from tests.lbl.test_hitran import FakeFetch
 
     monkeypatch.setattr(hitran, "fetch_lines", _REAL_FETCH)
     monkeypatch.setenv("CLIMT_HITRAN_DIR", str(tmp_path / "cache"))
@@ -613,7 +613,7 @@ def test_resolved_line_files_cover_every_call(table, monkeypatch, tmp_path):
     (with the sha256 pinned, it would find none). Hab1 SW is sampled in two
     pieces whose last point lies a rounding error above the one-piece grid's.
     Earth LW starts at 10 cm-1, so its ranges start at 0, not below."""
-    from scripts.spectral.data import hitran
+    from climt.lbl import hitran
     recipe = _load(table)
     fetched = {}
 

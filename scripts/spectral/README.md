@@ -3,8 +3,9 @@
 One command and one TOML recipe format build either a CORK k-table or a
 SOCRATES spectral file. The recipe's `format` picks the back end:
 
-- `data/`: line lists, the line-by-line engine (`lbl.py`), continua, CIA and
-  cross-sections, Planck and stellar sources;
+- `climt.lbl` (in the climt package, `pip install climt[lbl]`): line lists, the
+  line-by-line kernel, MT_CKD and CIA;
+- `data/`: κ grids for CORK, cross-sections, Planck and stellar sources;
 - `socrates/`: the Ccorr_k port and the spectral-file writer (`socrates/README.md`);
 - `cork/`: CORK's k-distribution and netCDF writer;
 - `recipes/socrates/`, `recipes/cork/`: the recipes for the shipped files.
@@ -120,7 +121,7 @@ python -m scripts.spectral build scripts/spectral/recipes/cork/mars_lw_g8.toml
 ```
 
 κ comes from the shared line-by-line engine (`data/kappa.py`
-`kappa_grid`: `data/lines.py` and `data/lbl.py`, the code SOCRATES's
+`kappa_grid`: `climt.lbl`'s `lines` and `kernel`, the code SOCRATES's
 build uses, plus MT_CKD 4.3): HITRAN lines fetched from HITRANonline and
 cached (all isotopologues unless the recipe says otherwise), a Voigt profile,
 each absorber self-broadened by its own VMR (at each node of the H2O and CO2

@@ -47,7 +47,7 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(REPO))
 import lbl_column as lc  # noqa: E402
 from scripts.spectral.recipe import load  # noqa: E402
-from scripts.spectral.data import continua  # noqa: E402
+from climt.lbl import continua  # noqa: E402
 from scripts.spectral.data.kappa import mass_fractions  # noqa: E402
 
 RECIPE = "earth_high_res_lw"

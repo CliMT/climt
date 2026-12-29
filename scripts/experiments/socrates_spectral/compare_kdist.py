@@ -162,7 +162,8 @@ def lbl_transmission(recipe, gas, band, p, T, gf, u, no_chi=False, cutoff=None, 
     recipe's settings (lines, foreign continuum, cross-sections); ``resolution``
     (cm-1) overrides the recipe's fine-grid spacing."""
     from scripts.spectral.socrates import build
-    from scripts.spectral.data import continua, lbl, lines, sources
+    from climt.lbl import continua, kernel, lines
+    from scripts.spectral.data import sources
     from scripts.spectral.socrates import bands as bands_mod
     lg = recipe.lines[gas]
     lo, hi = bands_mod.wavelength_to_cm1(recipe.bands_m)[band - 1]
@@ -175,7 +176,7 @@ def lbl_transmission(recipe, gas, band, p, T, gf, u, no_chi=False, cutoff=None, 
     sub, frn = build._line_options(recipe, gas, band)
     k = np.zeros(nu.size)
     if ll.nu.size:
-        k += lbl.absorption(nu[0], res, nu.size, lines.adjust_lines(ll, T, p, gf),
+        k += kernel.absorption(nu[0], res, nu.size, lines.adjust_lines(ll, T, p, gf),
                             cut, chi_factor=None if no_chi else lg.chi_factor,
                             subtract_cutoff=sub, T=T,
                             mask=keep)
@@ -193,7 +194,8 @@ def lbl_cont_transmission(recipe, name, band, T, u):
     """Spectrally resolved band-mean transmission of a continuum at T
     (MT_CKD self or HITRAN CIA), Planck- or stellar-weighted."""
     from scripts.spectral.socrates import build
-    from scripts.spectral.data import continua, sources
+    from climt.lbl import continua
+    from scripts.spectral.data import sources
     from scripts.spectral.socrates import bands as bands_mod
     c = recipe.continua[name]
     cm1 = bands_mod.wavelength_to_cm1(recipe.bands_m)
@@ -326,7 +328,7 @@ def _out_dir():
 
 
 def cmd_lines(a):
-    from scripts.spectral.data import lines
+    from climt.lbl import lines
     from scripts.spectral.socrates import bands as bands_mod
     recipe = Recipe.load(os.path.join(RECIPES, a.recipe + ".toml"))
     gas = a.gas.upper()
@@ -528,7 +530,8 @@ def cmd_selfcont(a):
     c d^2) times the molar water density, so k / (eps M_air) per kg)."""
     from scripts.spectral.socrates import bands as bands_mod
     from scripts.spectral.socrates import build
-    from scripts.spectral.data import continua, sources
+    from climt.lbl import continua
+    from scripts.spectral.data import sources
     _, ours, ref = FILES[a.recipe]
     recipe = Recipe.load(os.path.join(RECIPES, a.recipe + ".toml"))
     so, sr = read_spectral_file(ours), read_spectral_file(ref)
@@ -560,7 +563,7 @@ def _cont_slots(recipe, cfit, name, band, T):
     each slot in the continuum's own sort, Planck-weighted mean k per slot)."""
     from scripts.spectral.socrates import bands as bands_mod
     from scripts.spectral.socrates import build, ckd
-    from scripts.spectral.data import continua
+    from climt.lbl import continua
     c = recipe.continua[name]
     cm1 = bands_mod.wavelength_to_cm1(recipe.bands_m)
     lo, hi = sorted(cm1[band - 1])

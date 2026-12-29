@@ -192,7 +192,7 @@ export CLIMT_HITRAN_DIR=/data/hitran
 The MT_CKD 4.3 water vapour continuum, `absco-ref_wv-mt-ckd.nc`, is
 downloaded once into the `mtckd/` subdirectory of the same cache. It is
 accepted only if its sha256 matches the one pinned in
-`scripts/spectral/data/mtckd.py`, which also holds its URL.
+`climt/lbl/mtckd.py`, which also holds its URL.
 
 ## Working offline
 

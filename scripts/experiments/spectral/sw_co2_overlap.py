@@ -37,8 +37,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import sw_table_check as T  # noqa: E402  (also adds the earth_tropics column)
 import sw_lbl as S  # noqa: E402
 import sw_lbl_check as C  # noqa: E402
-from scripts.spectral.data import continua, lbl  # noqa: E402
-from scripts.spectral.data import lines as lines_mod  # noqa: E402
+from climt.lbl import continua, kernel  # noqa: E402
+from climt.lbl import lines as lines_mod  # noqa: E402
 
 ALBEDO, MU0 = 0.15, 0.5
 BANDS = [(820, 2600), (2600, 3250), (3250, 4000), (4000, 4650), (4650, 5150), (5150, 6150), (6150, 7700),
@@ -66,7 +66,7 @@ def extension(R, lo=820.0, dnu=S.DNU):
         for i, (t, p) in enumerate(zip(c["T_mid"], c["p_mid"])):
             t, p = float(t), float(p)
             adj = lines_mod.adjust_lines(ll, t, p, float(x[i]))
-            k[i] = np.maximum(lbl.absorption(nu[0], dnu, nu.size, adj, S.CUT[gas], chi_factor=None,
+            k[i] = np.maximum(kernel.absorption(nu[0], dnu, nu.size, adj, S.CUT[gas], chi_factor=None,
                                              subtract_cutoff=(gas == "H2O"), T=t), 0.0)
             if gas == "H2O":
                 rho = x[i] * p / (continua.K_BOLTZ * t) * continua.M_H2O * 1e-3 / continua.N_A

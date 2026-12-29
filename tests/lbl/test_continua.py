@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 from tests.spectral.conftest import SPECTRAL_REF_DIR, SOCRATES_SRC, need
-from scripts.spectral.data import continua
+from climt.lbl import continua
 
 O3_XSC = SOCRATES_SRC / "data/gases/ser_bdm_o3.xsc"
 O2_XSC = SOCRATES_SRC / "data/gases/jpl_o2.xsc"

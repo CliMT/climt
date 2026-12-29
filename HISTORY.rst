@@ -5,6 +5,19 @@ History
 Unreleased
 ----------
 
+* **Added** — ``climt.lbl``, line-by-line absorption, with ``pip install climt[lbl]`` (numba,
+  hitran-api and netCDF4). ``import climt`` does not load it. ``absorption_coefficient`` and
+  ``cross_section`` give one gas's absorption at a pressure and temperature, from HITRAN lines and the
+  MT_CKD water continuum; ``planck``, ``ColumnOptics`` and ``longwave_fluxes`` do the rest of a column.
+  Lines are fetched from HITRANonline on first use (no key needed) and kept in
+  ``~/.cache/climt/hitran`` (``CLIMT_HITRAN_DIR``, ``CLIMT_HITRAN_OFFLINE=1``).
+* **Added** — ``LineByLineLongwaveRadiation``, a diagnostic component for clear skies: it takes a state
+  and returns the longwave spectra at every level, the heating rates and the outgoing longwave
+  radiation, under names of their own, so it can run beside CORK or RRTMG. Changing only the amount of a
+  gas other than water reuses the absorption computed before. ``climt.lbl.mls_state`` makes a
+  mid-latitude summer column to try it on. ``list_components()`` says when the extra is missing.
+* **Changed** — the spectral table builder imports its line lists, line-by-line kernel and continua from
+  ``climt.lbl`` instead of ``scripts/spectral/data``. Its output does not change.
 * **Changed** — SOCRATES runs on OpenMP threads (``OMP_NUM_THREADS``, as RRTMG does), over blocks of
   32 columns. It ran on one thread whatever the setting. The number of threads does not change the results;
   the blocks change them by round-off (1e-10 relative at most in the tests).

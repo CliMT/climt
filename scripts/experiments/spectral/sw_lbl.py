@@ -38,8 +38,8 @@ import earth_kfit_ladder as L  # noqa: E402
 import lbl_column as lc  # noqa: E402
 from climt._components.cork.sw.kernels import (  # noqa: E402
     _adding, _delta_scale, _sw_dif_and_source)
-from scripts.spectral.data import continua, lbl  # noqa: E402
-from scripts.spectral.data import lines as lines_mod  # noqa: E402
+from climt.lbl import continua, kernel  # noqa: E402
+from climt.lbl import lines as lines_mod  # noqa: E402
 from scripts.spectral.data.cross_sections import CrossSection, per_kg  # noqa: E402
 from scripts.spectral.data.kappa import MOLAR_MASS_G  # noqa: E402
 from scripts.spectral.data.sources import (  # noqa: E402
@@ -96,7 +96,7 @@ def kappa(case, gas, dnu=DNU, cache=CACHE):
         T, p = float(T), float(p)
         if gas != "O3":
             adj = lines_mod.adjust_lines(ll, T, p, float(x[i]))
-            k = lbl.absorption(a[0], dnu, a.size, adj, CUT[gas], chi_factor=None,
+            k = kernel.absorption(a[0], dnu, a.size, adj, CUT[gas], chi_factor=None,
                                subtract_cutoff=(gas == "H2O"), T=T)
             k = np.maximum(k, 0.0)
             if gas == "H2O":

@@ -89,7 +89,7 @@ def _mtckd():
     # The spectral builder's MT_CKD file: cached, or the URL it downloads from.
     import os
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    from scripts.spectral.data import mtckd
+    from climt.lbl import mtckd
     try:
         return "cached at {}".format(mtckd.mtckd_path(offline=True))
     except FileNotFoundError:
