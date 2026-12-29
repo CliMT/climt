@@ -17,6 +17,11 @@ from pathlib import Path
 
 from . import hitran
 
+CITATIONS = [
+    "E.J. Mlawer et al., The inclusion of the MT_CKD water vapor continuum "
+    "model in the HITRAN molecular spectroscopic database, J. Quant. "
+    "Spectrosc. Radiat. Transfer 306, 108645 (2023)",
+]
 MTCKD_URL = ("https://raw.githubusercontent.com/AER-RC/MT_CKD_H2O/4.3/"
              "data/absco-ref_wv-mt-ckd.nc")
 MTCKD_SHA256 = "69944eb8b045c268e2daeb2cddf536b99f9e9efe7e91c425067b46a5b287ddb3"

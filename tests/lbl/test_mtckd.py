@@ -1,8 +1,8 @@
-"""MT_CKD download and cache (scripts/spectral/data/mtckd.py). The download is
+"""MT_CKD download and cache (climt/lbl/mtckd.py). The download is
 faked: no test touches the network."""
 import pytest
 
-from scripts.spectral.data import mtckd
+from climt.lbl import mtckd
 
 
 @pytest.fixture

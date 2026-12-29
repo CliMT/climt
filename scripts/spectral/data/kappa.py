@@ -3,7 +3,7 @@
 CORK fits its k-distributions to κ sampled on a uniform wavenumber grid at
 every node of its (T, p[, X_H2O[, X_CO2]]) grid. ``kappa_grid`` computes it
 with the line-by-line engine SOCRATES uses (``lines.load_lines`` ->
-``lines.adjust_lines`` -> ``lbl.absorption``) and the MT_CKD H2O continuum
+``lines.adjust_lines`` -> ``kernel.absorption``) and the MT_CKD H2O continuum
 (``continua.mtckd_*``)::
 
     κ = Σ_g q_g · k_g(T, p, f_g)  +  q_H2O · k_MT_CKD(T, p, x_H2O)
@@ -44,8 +44,8 @@ import numpy as np
 
 from climt._core.constants import CLIMT_CONSTANTS
 
-from . import continua, lbl
-from . import lines as lines_mod
+from climt.lbl import continua, kernel
+from climt.lbl import lines as lines_mod
 
 
 class LineSettings(NamedTuple):
@@ -116,9 +116,9 @@ def line_k(line_list, s: LineSettings, nu0: float, dnu: float, n: int,
     its VMR ``f``. Zero for a gas with no lines."""
     if line_list.nu.size == 0:
         return np.zeros(n)
-    k = lbl.absorption(nu0, dnu, n, lines_mod.adjust_lines(line_list, T, p, f),
-                       s.cutoff_cm1, chi_factor=s.chi_factor,
-                       subtract_cutoff=s.subtract_cutoff, T=T)
+    k = kernel.absorption(nu0, dnu, n, lines_mod.adjust_lines(line_list, T, p, f),
+                          s.cutoff_cm1, chi_factor=s.chi_factor,
+                          subtract_cutoff=s.subtract_cutoff, T=T)
     return np.maximum(k, 0.0, out=k)
 
 

@@ -43,7 +43,7 @@ import shlex
 
 import numpy as np
 
-from ..data import hitran, mtckd
+from climt.lbl import hitran, mtckd
 from ..data.cross_sections import CrossSection, per_kg
 from ..data.kappa import kappa_grid, mass_fractions
 from .cia import cia_kappa_on_grid
@@ -53,10 +53,6 @@ from .planck_fraction import build_uniform_planck_fraction
 from .recipe import subtract_cutoff
 from .solar_source import (build_rayleigh_air, build_rayleigh_per_band,
                            build_solar_source_per_gpoint)
-
-MTCKD_CITATION = ("E.J. Mlawer et al., The inclusion of the MT_CKD water vapor continuum "
-                  "model in the HITRAN molecular spectroscopic database, J. Quant. "
-                  "Spectrosc. Radiat. Transfer 306, 108645 (2023)")
 
 
 # ---------------------------------------------------------------------------
@@ -87,7 +83,7 @@ def build_provenance(recipe, out_dir: str, numba_threads: int) -> dict:
            "--out", _display_path(os.path.abspath(out_dir))]
     return {"build_command": shlex.join(cmd), "recipe": _display_path(recipe.path),
             "recipe_sha256": sha, "numba_threads": int(numba_threads),
-            "kappa_engine": "scripts.spectral.data.kappa.kappa_grid (lines.py, lbl.py: "
+            "kappa_engine": "scripts.spectral.data.kappa.kappa_grid (climt.lbl: "
                             "Voigt, Humlicek W4, two-grid sum; MT_CKD 4.3)"}
 
 
@@ -146,7 +142,7 @@ def resolve_data(recipe):
         mtckd.mtckd_path()          # downloads and checks the pinned sha256 if absent
         attrs.update({"mtckd_file": mtckd.MTCKD_NAME, "mtckd_sha256": mtckd.MTCKD_SHA256,
                       "mtckd_url": mtckd.MTCKD_URL})
-        citations.append(MTCKD_CITATION)
+        citations += mtckd.CITATIONS
     attrs["citation"] = "; ".join(citations)
     print_data_provenance(recipe.name, attrs, citations)
     return dataclasses.replace(

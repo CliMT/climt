@@ -113,7 +113,7 @@ from pathlib import Path
 import numpy as np
 
 from ..data.kappa import LineSettings
-from ..data.lines import HITRAN_MOLECULE_ID
+from climt.lbl.lines import HITRAN_MOLECULE_ID
 from ..recipe import check_keys, check_shared, read
 from ..socrates.recipe import resolve_path
 

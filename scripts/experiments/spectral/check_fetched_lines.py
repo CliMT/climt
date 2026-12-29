@@ -28,8 +28,8 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..")
 sys.path.insert(0, ROOT)
 
 from scripts.spectral import recipe as recipe_mod  # noqa: E402
-from scripts.spectral.data import hitran  # noqa: E402
-from scripts.spectral.data.lines import load_lines  # noqa: E402
+from climt.lbl import hitran  # noqa: E402
+from climt.lbl.lines import load_lines  # noqa: E402
 
 TOL_NU = 1e-6  # cm-1
 PARAMS = ("S296", "gamma_air", "gamma_self", "n_air", "elower")

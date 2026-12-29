@@ -36,9 +36,9 @@ from pathlib import Path
 import numpy as np
 
 from ..cork.build import add_cia, kappa_call_args, resolve_data
-from ..data import continua, mtckd
+from climt.lbl import continua, mtckd
 from ..data.kappa import _uniform, line_k, load_line_list, mass_fractions, mtckd_k
-from ..data.lines import import_hapi
+from climt.lbl.lines import import_hapi
 
 ENGINE_VERSION = 2
 CACHE_DIR = Path(__file__).resolve().parents[3] / "spectral_build" / "optimize_cache"

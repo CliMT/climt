@@ -21,7 +21,7 @@ from climt._components.cork.optics.minor_gases import (MINOR_GAS_STATE_NAME, ban
                                                        minor_gas_names)
 from scripts.spectral.cork.build import build
 from scripts.spectral.cork.planck_fraction import build_uniform_planck_fraction
-from scripts.spectral.data import continua
+from climt.lbl import continua
 from scripts.spectral.data.kappa import MOLAR_MASS_G
 from scripts.spectral.optimize.absorption import load_absorption, resolve_recipe
 from scripts.spectral.optimize.intervals import (interval_error, interval_errors, layout_error,

@@ -1,4 +1,4 @@
-"""One-off: write tests/spectral/data/tips_fixture.json, the TIPS partition sums
+"""One-off: write tests/lbl/tips_fixture.json, the TIPS partition sums
 and molecular masses from hapi for every isotopologue of every gas with lines
 in the shipped SOCRATES recipes. The committed fixture came from linepyline's
 copy of hapi; PyPI hapi (hitran-api 1.3.0.0, the same TIPS and ISO code) is
@@ -12,7 +12,7 @@ from pathlib import Path
 
 import hapi
 
-from scripts.spectral.data.lines import HITRAN_MOLECULE_ID
+from climt.lbl.lines import HITRAN_MOLECULE_ID
 
 REPO = Path(__file__).resolve().parents[3]
 TEMPS = [100.0, 200.0, 296.0, 400.0]
@@ -32,7 +32,7 @@ def main():
                      "partitionSum": {repr(T): hapi.partitionSum(m, i, T) for T in TEMPS}})
     out = {"hapi_version": str(getattr(hapi, "HAPI_VERSION", "?")),
            "gases": sorted(gases), "temperatures_K": TEMPS, "isotopologues": rows}
-    path = REPO / "tests/spectral/data/tips_fixture.json"
+    path = REPO / "tests/lbl/tips_fixture.json"
     path.write_text(json.dumps(out, indent=1) + "\n")
     print(f"wrote {len(rows)} isotopologues to {path}")
 

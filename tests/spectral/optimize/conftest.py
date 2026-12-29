@@ -4,7 +4,7 @@ import os
 import numpy as np
 import pytest
 
-from scripts.spectral.data import continua, mtckd
+from climt.lbl import continua, mtckd
 from scripts.spectral.recipe import load
 
 from ..conftest import SyntheticFetch

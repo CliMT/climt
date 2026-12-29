@@ -1,4 +1,4 @@
-"""HITRAN fetch and cache (scripts/spectral/data/hitran.py). hapi.fetch_by_ids
+"""HITRAN fetch and cache (climt/lbl/hitran.py). hapi.fetch_by_ids
 is faked throughout: no test touches the network."""
 import hashlib
 from pathlib import Path
@@ -10,7 +10,7 @@ import pytest
 
 hapi = pytest.importorskip("hapi")
 
-from scripts.spectral.data import hitran, lines  # noqa: E402
+from climt.lbl import hitran, lines  # noqa: E402
 
 
 def _record(mol, iso, nu, width=160):
