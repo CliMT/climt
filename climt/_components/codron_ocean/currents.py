@@ -11,6 +11,9 @@ and with r = epsilon, this is Codron's (2012) Eq. 3.
 ``m_x`` is on zonal faces, (nlat, nlon), and ``m_y`` on meridional faces,
 (nlat+1, nlon), both 0 on closed faces, in ocean (south-to-north) order.
 """
+import numpy as np
+from climt_fv.layers import max_stable_dt
+
 from ..._core.jax_support import array_namespace
 
 
@@ -53,14 +56,18 @@ def rotate_meridional(m_x, grid):
     return _pad_poles(grid.f_m[1:-1, None] / 4 * (both[:-1] + both[1:]), xp) * grid.open_m
 
 
+def _per_zonal_spacing(grid, xp):
+    """1/dx (m^-1) of the rows; 0 for a row that lies on a pole, where dx is 0 but for round-off."""
+    on_pole = grid.dx_z < 1e-6 * grid.dy_m[1]
+    return xp.where(on_pole, 0.0, 1.0 / xp.where(on_pole, 1.0, grid.dx_z))
+
+
 def _pressure_force(q, grid, params):
     """rho H1 grad P (N m^-2) on zonal and on meridional faces."""
     xp = array_namespace(q)
     p = pressure(q, params)
     mass = params.sea_water_density * params.mixed_layer_depth
-    # With a row on the pole its zonal spacing is 0.
-    spacing = xp.where(grid.dx_z > 0, grid.dx_z, 1.0)[:, None]
-    zonal = mass * (p - xp.roll(p, 1, axis=1)) / spacing * grid.open_z
+    zonal = mass * (p - xp.roll(p, 1, axis=1)) * _per_zonal_spacing(grid, xp)[:, None] * grid.open_z
     meridional = mass * (p[1:] - p[:-1]) / grid.dy_m[1:-1, None]
     return zonal, _pad_poles(meridional, xp) * grid.open_m
 
@@ -77,3 +84,19 @@ def step_currents(m_x, m_y, q, stress, grid, params, dt):
     m_x = (m_x + dt * (rotate_zonal(m_y, grid) + stress[0] - push_x)) / slowed
     m_y = (m_y + dt * (-rotate_meridional(m_x, grid) + stress[1] - push_y)) / slowed
     return m_x, m_y
+
+
+def max_stable_substep(grid, params, temperature_difference=40.0):
+    """The longest sub-step (s) of ``step_currents`` that is stable, with a tenth to spare. NumPy only.
+
+    The fastest motion is a gravity wave of two cells' length, turned by rotation. Its speed
+    follows from T1 - T2, for which ``temperature_difference`` (K) is an upper bound.
+    """
+    speed_squared = (0.5 * params.gravity * params.thermal_expansion * temperature_difference
+                     * params.mixed_layer_depth)
+    # The Laplacian of the grid's own faces: next to a pole a cell's area is well below dx dy.
+    per_dy = 1.0 / np.where(grid.dy_m > 0, grid.dy_m, np.inf)
+    faces = ((grid.len_z * _per_zonal_spacing(grid, np))[:, None] * grid.open_z,
+             (grid.len_m * per_dy)[:, None] * grid.open_m)
+    fastest = np.sqrt(np.max(grid.f_m**2) + 2 * speed_squared / max_stable_dt(grid.area, *faces))
+    return float(0.9 * 2 / fastest) if fastest > 0 else float("inf")
