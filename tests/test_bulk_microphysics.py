@@ -1,0 +1,313 @@
+"""BulkMicrophysics: cloud and rain in columns, for water and for methane. Budgets, limits, step lengths, JAX."""
+from datetime import timedelta
+
+import numpy as np
+import pytest
+
+import climt
+from climt import BulkMicrophysics
+from climt._core.cloud_physics import (
+    budget_constants, condensation_constants, condensing_mass, rain_constants, rain_rates)
+from climt._core.condensibles import get_condensible_constants
+from climt._core.exceptions import ConstantNotFoundError
+from sympl import get_constant
+from tests.test_cloud_physics import saturation_ratio
+
+T, Q, CLOUD, RAIN = ("air_temperature", "specific_humidity", "cloud_liquid_water_mixing_ratio",
+                     "mass_fraction_of_liquid_precipitation_in_air")
+P, P_INT = "air_pressure", "air_pressure_on_interface_levels"
+#: Surface pressure (Pa) and the range of temperature (K) of the random columns.
+PLANETS = {"earth": (1e5, 225., 305.), "titan": (1.467e5, 75., 94.)}
+planets = pytest.mark.parametrize("profile", PLANETS)
+
+
+class Planet:
+    """A component built on a planet, and what the tests need of it."""
+
+    def __init__(self, profile, **kwargs):
+        climt.load_atmospheric_properties(profile)
+        try:
+            self.component = BulkMicrophysics(**kwargs)
+            self.c = budget_constants(condensation_constants())
+            self.L = get_condensible_constants().Lv
+            self.g = get_constant("gravitational_acceleration", "m/s^2")
+        finally:
+            climt.reset_atmospheric_properties()
+
+    def mass(self, state):
+        return -np.diff(state[P_INT], axis=0) / self.g
+
+    def water(self, state):
+        return self.mass(state) * (state[Q] + state[CLOUD] + state[RAIN])
+
+    def heat(self, state):
+        return self.mass(state) * (self.c.cp_dry * state[T] + self.L * state[Q])
+
+    def humidity(self, state, dry):
+        return saturation_ratio(self.mass(state) * state[Q], dry, state[T], state[P], self.c)
+
+    def dry(self, state):
+        return self.mass(state) - self.water(state)
+
+
+@pytest.fixture(scope="module")
+def planet_of():
+    """{profile: Planet}: a component fits its rain when it is built, which takes a second."""
+    made = {}
+
+    def one(profile):
+        if profile not in made:
+            made[profile] = Planet(profile)
+        return made[profile]
+
+    return one
+
+
+def random_columns(planet, profile, nlev=25, ncol=40, seed=0):
+    """Humidity from 0.2 to 1.3, cloud in half the layers, rain in half, some of both a little below 0."""
+    rng = np.random.default_rng(seed)
+    ps, low, high = PLANETS[profile]
+    p_int = np.linspace(1., .1, nlev + 1)[:, None] * ps * rng.uniform(.97, 1.03, ncol)
+    p = .5 * (p_int[1:] + p_int[:-1])
+    shape = p.shape
+    warm = rng.uniform(low, high, shape)
+    share = saturation_ratio(1e-9, 1., warm, p, planet.c) / 1e-9            # humidity per kg/kg, where it is small
+    state = {T: warm, Q: np.minimum(rng.uniform(.2, 1.3, shape) / share, .1), P: p, P_INT: p_int}
+    for name, most in ((CLOUD, 3e-3), (RAIN, 2e-3)):
+        amount = rng.uniform(0., most, shape) * (rng.random(shape) > .5)
+        state[name] = np.where(rng.random(shape) > .95, -1e-9, amount)
+    return state
+
+
+def step(component, state, seconds):
+    diagnostics, new = component.array_call(state, timedelta(seconds=seconds))
+    return diagnostics, {**state, **new}
+
+
+@planets
+@pytest.mark.parametrize("seconds", (1, 600, 3600))
+def test_heat_and_water_close_and_nothing_is_above_saturation(planet_of, profile, seconds):
+    planet = planet_of(profile)
+    state = random_columns(planet, profile)
+    diagnostics, new = step(planet.component, state, seconds)
+    fallen = diagnostics["precipitation_amount"]
+    water = planet.water(new).sum(0) + fallen - planet.water(state).sum(0)
+    heat = planet.heat(new).sum(0) - planet.heat(state).sum(0)
+    assert np.max(np.abs(water) / planet.water(state).sum(0)) < 1e-14
+    assert np.max(np.abs(heat) / planet.heat(state).sum(0)) < 1e-14
+    assert np.all(fallen >= 0) and fallen.sum() > 0
+    for name in (Q, CLOUD, RAIN):
+        assert np.all(new[name] >= np.minimum(state[name], 0.) * (1 + 1e-12))
+    # The dry air of a layer is that of the start of the step: rain that comes in takes none away.
+    ratio = planet.humidity(new, planet.dry(state))
+    assert ratio.max() <= 1 + 1e-12
+    assert np.any(new[CLOUD] > 0) and np.any(new[CLOUD] == 0) and np.any(new[T] < state[T])
+
+
+@planets
+def test_dry_air_stays_bit_for_bit(planet_of, profile):
+    planet = planet_of(profile)
+    state = random_columns(planet, profile)
+    state[Q] = .5 * np.minimum(state[Q], .4 / saturation_ratio(1., 1e9, state[T], state[P], planet.c) / 1e9)
+    state[CLOUD], state[RAIN] = np.zeros_like(state[Q]), np.zeros_like(state[Q])
+    diagnostics, new = step(planet.component, state, 600)
+    for name in (T, Q, CLOUD, RAIN):
+        np.testing.assert_array_equal(new[name], state[name])
+    assert np.all(diagnostics["precipitation_amount"] == 0)
+    assert np.all(diagnostics["cloud_area_fraction_in_atmosphere_layer"] == 0)
+
+
+def test_without_rain_it_is_condensing_mass():
+    planet = Planet("earth", threshold=np.inf)
+    state = random_columns(planet, "earth")
+    state[RAIN] = np.zeros_like(state[Q])
+    _, new = step(planet.component, state, 600)
+    mass = planet.mass(state)
+    x = condensing_mass(mass, mass * state[Q], mass * state[CLOUD], 0., state[T], state[P], 1., True, planet.c)
+    np.testing.assert_allclose(new[Q], state[Q] - x / mass, rtol=1e-13)
+    np.testing.assert_allclose(new[CLOUD], state[CLOUD] + x / mass, rtol=1e-12, atol=1e-18)
+    np.testing.assert_allclose(new[T], state[T] + planet.L * x / (planet.c.cp_dry * mass), rtol=1e-14)
+    assert np.all(new[RAIN] == 0)
+
+
+def test_the_cloud_cover_is_all_or_nothing(planet_of):
+    planet = planet_of("earth")
+    state = random_columns(planet, "earth")
+    diagnostics, new = step(planet.component, state, 600)
+    np.testing.assert_array_equal(diagnostics["cloud_area_fraction_in_atmosphere_layer"], new[CLOUD] > 0)
+    without = BulkMicrophysics(output_cloud_fraction=False)
+    assert "cloud_area_fraction_in_atmosphere_layer" not in without.diagnostic_properties
+    assert "cloud_area_fraction_in_atmosphere_layer" not in without.array_call(state, timedelta(seconds=60))[0]
+    assert "cloud_area_fraction_in_atmosphere_layer" in BulkMicrophysics.diagnostic_properties
+
+
+def test_air_that_would_boil_and_air_without_vapour(planet_of):
+    planet = planet_of("earth")
+    state = random_columns(planet, "earth", ncol=4)
+    state[T] = state[T] + np.array([0., 100., 200., 300.])
+    state[Q][:, ::2] = 0.
+    for seconds in (1, 3600):
+        diagnostics, new = step(planet.component, state, seconds)
+        for x in (*new.values(), *diagnostics.values()):
+            assert np.all(np.isfinite(x))
+        for name in (Q, CLOUD, RAIN):
+            assert np.all(new[name] >= np.minimum(state[name], 0.) * (1 + 1e-12))
+        change = planet.heat(new).sum(0) / planet.heat(state).sum(0) - 1
+        assert np.max(np.abs(change)) < 1e-14
+
+
+def test_the_rate_is_a_depth_of_liquid(planet_of):
+    planet = planet_of("titan")
+    diagnostics, _ = step(planet.component, random_columns(planet, "titan"), 600)
+    climt.load_atmospheric_properties("titan")
+    try:
+        density = get_condensible_constants().rho_l
+    finally:
+        climt.reset_atmospheric_properties()
+    np.testing.assert_allclose(diagnostics["stratiform_precipitation_rate"] * 600 * density,
+                               diagnostics["precipitation_amount"], rtol=1e-14)
+
+
+def test_it_keeps_the_planet_it_was_built_on(planet_of):
+    planet = planet_of("earth")
+    state = random_columns(planet, "earth")
+    before = step(planet.component, state, 600)
+    climt.load_atmospheric_properties("titan")
+    try:
+        after = step(planet.component, state, 600)
+    finally:
+        climt.reset_atmospheric_properties()
+    for a, b in zip(before, after):
+        for name in a:
+            np.testing.assert_array_equal(a[name], b[name])
+
+
+def test_a_planet_without_air_properties_is_refused():
+    climt.load_atmospheric_properties("mars")
+    try:
+        with pytest.raises(ConstantNotFoundError, match="viscosity"):
+            BulkMicrophysics()
+    finally:
+        climt.reset_atmospheric_properties()
+
+
+def test_the_state_has_no_rain_by_default(planet_of):
+    state = climt.get_default_state([planet_of("earth").component])
+    assert np.all(state[RAIN].values == 0) and state[RAIN].attrs["units"] == "kg/kg"
+    diagnostics, new = planet_of("earth").component(state, timedelta(seconds=600))
+    assert set(new) == {T, Q, CLOUD, RAIN}
+    assert set(diagnostics) == {"precipitation_amount", "stratiform_precipitation_rate",
+                                "cloud_area_fraction_in_atmosphere_layer"}
+
+
+@pytest.mark.parametrize("p, temperature, within", [(1e5, 298., .05), (7e4, 275., .07)])
+def test_evaporation_is_the_textbook_sum_over_drops(p, temperature, within):
+    """Rogers and Yau's growth of a drop with ventilation 0.78 + 0.31 Sc^(1/3) Re^(1/2) (Beard and Pruppacher 1971),
+    summed over the drops of Marshall and Palmer, with the fall speed 842 D^0.8 m/s of Liu and Orville (1969). That of
+    Atlas et al. (1973) changes the sum by up to 9 %, so it is not known better than that."""
+    humidity = .5
+    c, r = condensation_constants(), rain_constants()
+    density = p / (c.r_dry * temperature)
+    e_s = 611.2 * np.exp(17.67 * (temperature - 273.15) / (temperature - 29.65))
+    diffusivity = 2.11e-5 * (temperature / 273.15)**1.94 * 101325. / p
+    viscosity = 1.72e-5 * (393. / (temperature + 120.)) * (temperature / 273.)**1.5 / density
+    conductivity = 1.414e3 * viscosity * density
+    L = 2.501e6 - 2361. * (temperature - 273.15)
+    resistance = ((L / (461.5 * temperature) - 1.) * L / (conductivity * temperature)
+                  + 461.5 * temperature / (diffusivity * e_s))
+    D = np.linspace(1e-6, 8e-3, 8001)
+    for content in np.array([.01, .03, .1, .3, 1., 3.]) * 1e-3:
+        number = 8e6 * np.exp(-(np.pi * 1000. * 8e6 / content)**.25 * D)
+        reynolds = 842. * D**.8 * (1.2 / density)**.5 * D / viscosity
+        ventilation = .78 + .31 * (viscosity / diffusivity)**(1 / 3) * np.sqrt(reynolds)
+        textbook = np.trapezoid(number * 2 * np.pi * D * ventilation, D) * (1 - humidity) / resistance
+        vapour = humidity * e_s / (461.5 * temperature)
+        assert rain_rates(vapour, 0., content, temperature, p, density, c, r)[1] == pytest.approx(textbook, rel=within)
+
+
+def shower(planet, seconds, hours=2, nlev=30):
+    """Sums in kg/m2 of 10 mm/h of vapour supplied between 0.4 and 0.7 of the surface pressure, in air held at its
+    temperature, over air that starts at 60 % humidity and is left alone: (rain on the ground, rain evaporated)."""
+    ps = 1e5
+    p_int = np.linspace(1., .1, nlev + 1)[:, None] * ps
+    p = .5 * (p_int[1:] + p_int[:-1])
+    warm = 295. * (p / ps)**.19
+    e_s = 1. / saturation_ratio(1., 0., warm, 1., planet.c)                 # of pure vapour the ratio is p / e_s
+    ratio = planet.c.r_dry / planet.c.r_vap
+    full = ratio * e_s / (p - (1 - ratio) * e_s)
+    supplied, below = (p > .4 * ps) & (p < .7 * ps), p >= .7 * ps
+    state = {T: warm, Q: np.where(below, .6, 1.) * full, CLOUD: 0 * p, RAIN: 0 * p, P: p, P_INT: p_int}
+    mass = planet.mass(state)
+    supply = 10. / 3600. * supplied / (mass * supplied).sum()
+    ground = evaporated = 0.
+    for _ in range(int(hours * 3600 / seconds)):
+        state[Q] = state[Q] + supply * seconds
+        diagnostics, new = step(planet.component, state, seconds)
+        evaporated += (mass * (new[Q] - state[Q]))[below].sum()
+        ground += diagnostics["precipitation_amount"][0]
+        new[T] = np.where(below, new[T], warm)
+        state = new
+    return ground, evaporated
+
+
+def test_a_shower_in_steps_of_ten_minutes(planet_of):
+    """Against 20 s: 8 % less on the ground and 2 % less evaporated. The docstring says so."""
+    long, short = shower(planet_of("earth"), 600), shower(planet_of("earth"), 20)
+    assert short[0] > 5 and short[1] > 3
+    assert long[0] == pytest.approx(short[0], rel=.1) and long[1] == pytest.approx(short[1], rel=.03)
+
+
+# ---- JAX ---------------------------------------------------------------------------
+
+def as_jax(state):
+    jax = pytest.importorskip("jax")
+    jax.config.update("jax_enable_x64", True)
+    return {name: jax.numpy.asarray(x) for name, x in state.items()}
+
+
+@pytest.mark.jax
+@planets
+def test_jax_gives_the_numbers_of_numpy(planet_of, profile):
+    planet = planet_of(profile)
+    state = random_columns(planet, profile)
+    for want, got in zip(step(planet.component, state, 600), step(planet.component, as_jax(state), 600)):
+        for name in want:
+            np.testing.assert_allclose(got[name], want[name], rtol=1e-12, atol=1e-12 * np.abs(want[name]).max(),
+                                       err_msg=name)
+
+
+@pytest.mark.jax
+def test_the_slope_of_the_rain_by_its_parameters(planet_of):
+    state = random_columns(planet_of("earth"), "earth", ncol=6)
+    state[CLOUD] = np.abs(state[CLOUD]) * 2
+    state = as_jax(state)
+    import jax
+    component = planet_of("earth").component
+    assert component.jax_parameters() == {"merging": 1e-3, "threshold": 1e-3}
+
+    def ground(name, value):
+        new = component.with_jax_parameters({name: value})
+        return new.array_call(state, timedelta(seconds=600))[0]["precipitation_amount"].sum()
+
+    for name in ("merging", "threshold"):
+        h = 1e-9
+        centred = (ground(name, 1e-3 + h) - ground(name, 1e-3 - h)) / (2 * h)
+        assert abs(centred) > 0
+        assert float(jax.grad(lambda x: ground(name, x))(1e-3)) == pytest.approx(float(centred), rel=1e-6)
+    with pytest.raises(ValueError, match="radius"):
+        component.with_jax_parameters({"radius": 1.})
+
+
+@pytest.mark.jax
+def test_slopes_without_water_are_finite(planet_of):
+    jax = pytest.importorskip("jax")
+    state = random_columns(planet_of("earth"), "earth", ncol=3)
+    for name in (Q, CLOUD, RAIN):
+        state[name] = np.zeros_like(state[name])
+    state = as_jax(state)
+
+    def total(state):
+        diagnostics, new = planet_of("earth").component.array_call(state, timedelta(seconds=600))
+        return sum(x.sum() for x in new.values()) + diagnostics["precipitation_amount"].sum()
+
+    assert all(np.all(np.isfinite(x)) for x in jax.grad(total)(state).values())

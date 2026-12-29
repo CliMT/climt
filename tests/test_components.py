@@ -403,6 +403,26 @@ class TestGrayLongwaveRadiation(ComponentBaseColumn, ComponentBase3D):
         return GrayLongwaveRadiation()
 
 
+class TestBulkMicrophysics(ComponentBaseColumn, ComponentBase3D):
+    def get_component_instance(self):
+        return climt.BulkMicrophysics()
+
+    def moisten(self, state):
+        """Saturated and dry layers in turn, with cloud and rain in all of them."""
+        shape = (-1,) + (1,) * (state["air_temperature"].values.ndim - 1)
+        level = np.arange(state["air_temperature"].values.shape[0])
+        state["specific_humidity"].values[:] = np.where(level % 2, .03, .003).reshape(shape)
+        state["cloud_liquid_water_mixing_ratio"].values[:] = 2e-3
+        state["mass_fraction_of_liquid_precipitation_in_air"].values[:] = 1e-3
+        return state
+
+    def get_1d_input_state(self, component=None):
+        return self.moisten(super(TestBulkMicrophysics, self).get_1d_input_state(component))
+
+    def get_3d_input_state(self, component=None):
+        return self.moisten(super(TestBulkMicrophysics, self).get_3d_input_state(component))
+
+
 class TestGridScaleCondensation(ComponentBaseColumn, ComponentBase3D):
     def get_component_instance(self):
         return GridScaleCondensation()

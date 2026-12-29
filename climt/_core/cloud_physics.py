@@ -245,6 +245,13 @@ def _power(content, density, fit, xp):
     return xp.where(none, 0., factor * xp.where(none, 1., content) ** by_content * density ** by_density)
 
 
+def fall_speed_power(density, rain_constants):
+    """(factor, exponent, least): the fall speed of ``rain_rates`` in air of ``density`` (kg/m3) as
+    factor * max(content, least)^exponent, in m/s, with the content of rain in kg/m3."""
+    factor, by_content, by_density = rain_constants.fit.fall_speed
+    return factor * density**by_density, by_content, _LEAST_CONTENT
+
+
 def rain_rates(vapour, cloud, rain, T, p, density, constants, rain_constants):
     """How fast cloud turns into rain, and how fast rain evaporates and falls.
 

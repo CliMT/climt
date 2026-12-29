@@ -29,7 +29,7 @@ jobs:
         run: |
           pip install "griffe<2.0" quartodoc pyyaml jupyter matplotlib numpy \
             pint unyt xarray "sympl>=0.5.0" scipy cython importlib_resources \
-            "climt-fv @ git+https://github.com/CliMT/climt-fv@v0.5.0"
+            "climt-fv @ git+https://github.com/CliMT/climt-fv@v0.6.0"
           pip install -e . --no-deps
       - name: Verify experiment artifacts are not stale
         # Docs tests are off until the climt v1 release (Joy, 23 Dec 2026): the

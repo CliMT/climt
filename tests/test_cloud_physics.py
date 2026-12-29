@@ -5,7 +5,7 @@ import pytest
 import climt
 from climt._core import raindrops
 from climt._core.cloud_physics import (
-    RainParams, budget_constants, condensation_constants, condensing_mass, fit_rain, kirchhoff_constants,
+    RainParams, budget_constants, condensation_constants, condensing_mass, fall_speed_power, fit_rain, kirchhoff_constants,
     rain_constants, rain_rates, saturating_mass)
 from climt._core.condensibles import get_condensible_constants
 from climt._core.exceptions import ConstantNotFoundError
@@ -352,6 +352,15 @@ def test_no_water_or_a_little_less_than_none(rain_of):
     for nothing in (0., -1e-9):
         turned, back, speed = rain_rates(nothing, nothing, nothing, 285., 9e4, 1.1, c, r)
         assert turned == 0 and back == 0 and np.isfinite(speed)
+
+
+@planets
+def test_the_fall_speed_as_a_power(rain_of, profile):
+    c, r = constants_of(profile), rain_of(profile)
+    content, density = np.geomspace(1e-11, 1e-2, 9), np.linspace(.5, 5., 9)
+    factor, exponent, least = fall_speed_power(density, r)
+    speed = rain_rates(0., 0., content, 285., 9e4, density, c, r)[2]
+    np.testing.assert_allclose(factor * np.maximum(content, least)**exponent, speed, rtol=1e-14)
 
 
 def test_the_fall_speed_far_from_the_fit(rain_of):

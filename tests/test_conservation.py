@@ -525,3 +525,45 @@ class TestLandIceEnergyConservation(IceEnergyConservationBase):
     def get_quantity_forcing(self, state):
         return -get_surface_energy_flux(state) + \
             state["upward_heat_flux_at_ground_level_in_soil"].to_units("W/m^2").values
+
+
+class TestBulkMicrophysicsConservation(ConservationTestBase):
+    """Moist enthalpy: a saturated column with cloud and rain keeps its heat while rain falls and evaporates."""
+
+    def get_component_instance(self):
+        return climt.BulkMicrophysics()
+
+    def modify_state(self, state):
+        level = np.arange(state["air_temperature"].values.shape[0])
+        shape = (-1,) + (1,) * (state["air_temperature"].values.ndim - 1)
+        state["air_temperature"].values[:] = (295. - 3. * level).reshape(shape)
+        state["specific_humidity"].values[:] = np.where(level % 2, .02, .002).reshape(shape)
+        state["cloud_liquid_water_mixing_ratio"].values[:] = 2e-3
+        state["mass_fraction_of_liquid_precipitation_in_air"].values[:] = 1e-3
+        return state
+
+    def get_quantity_amount(self, state):
+        return get_moist_enthalpy(state)
+
+    def get_quantity_forcing(self, state):
+        return 0.
+
+
+class TestBulkMicrophysicsWaterConservation(TestBulkMicrophysicsConservation):
+    """Vapour, cloud and rain: the column loses what reaches the ground."""
+
+    def get_quantity_amount(self, state):
+        return sum(vertical_integral(state, state[name]) for name in (
+            "specific_humidity", "cloud_liquid_water_mixing_ratio", "mass_fraction_of_liquid_precipitation_in_air"))
+
+    def get_quantity_forcing(self, state):
+        assert state["precipitation_amount"].values.min() > 0
+        return -state["precipitation_amount"].values.sum()              # the step is one second
+
+    def test_quantity_is_conserved(self):
+        component = self.get_component_instance()
+        state = self.get_model_state(component)
+        before = self.get_quantity_amount(state)
+        after = self.get_new_state_and_diagnostics(state, component, UnytTimeDelta(seconds=1))
+        change = self.get_quantity_amount(after) - before
+        assert np.isclose(change, self.get_quantity_forcing(after), rtol=0, atol=1e-12 * before)

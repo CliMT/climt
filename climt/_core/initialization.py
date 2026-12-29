@@ -895,6 +895,11 @@ default_values = {
         "units": "kg/kg",
         "domain": "atmosphere",
     },
+    "mass_fraction_of_liquid_precipitation_in_air": {
+        "value": 0.0,
+        "units": "kg/kg",
+        "domain": "atmosphere",
+    },
     "cloud_ice_mixing_ratio": {
         "value": 0.0,
         "units": "kg/kg",
