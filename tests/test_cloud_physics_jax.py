@@ -6,10 +6,10 @@ jax = pytest.importorskip("jax")
 jax.config.update("jax_enable_x64", True)
 import jax.numpy as jnp  # noqa: E402
 
-from climt._core.cloud_physics import condensing_mass, rain_rates  # noqa: E402
+from climt._core.cloud_physics import condensing_mass, rain_rates, saturating_mass  # noqa: E402
 from climt._core.jax_support import JaxPrecisionError  # noqa: E402
 from tests.test_cloud_physics import (  # noqa: E402
-    AIR, both, constants_of, curve, layers, planets, rain_of as rain)
+    AIR, both, budget_of, constants_of, curve, layers, planets, rain_of as rain)
 
 rain_of = rain          # the fixture, under its name
 
@@ -41,6 +41,27 @@ def test_gradient_of_condensing_mass(profile, fixed_pressure):
         ok = smooth | (gone & (np.abs(total(layer[i] + h) - x) <= h * 1.01))
         assert ok.sum() > 15
         np.testing.assert_allclose(np.asarray(slope)[ok], centred[ok], rtol=1e-6, atol=1e-6 * np.abs(centred).max())
+
+
+@planets
+def test_saturating_mass_as_with_numpy(profile):
+    """The numbers, and the slopes by vapour and temperature against centred differences."""
+    c, (_, layer) = budget_of(profile)[0], layers(profile, n=200)
+    want = saturating_mass(*layer, True, c)
+    got = jax.jit(lambda *a: saturating_mass(*a, True, c))(*map(jnp.asarray, layer))
+    np.testing.assert_allclose(got, want, rtol=1e-12, atol=1e-13 * layer[0].min())
+    for i in (1, 4):
+        def total(a):
+            return saturating_mass(*layer[:i], a, *layer[i + 1:], True, c)
+
+        h = 1e-5 * layer[i].max()
+        slope = np.asarray(jax.grad(lambda a: total(a).sum())(jnp.asarray(layer[i])))
+        below, above = total(layer[i] - h), total(layer[i] + h)
+        ok = (below > 0) & (above > 0)
+        assert np.all(np.isfinite(slope)) and ok.sum() > 50
+        np.testing.assert_allclose(slope[ok], ((above - below) / (2 * h))[ok], rtol=1e-6)
+    assert np.all(np.isfinite(jax.grad(lambda *a: saturating_mass(500., *a, 8e4, 600., True, c), argnums=(0, 1, 2, 3))(
+        0., 0., 0., 280. if profile == "earth" else 90.)))
 
 
 @both

@@ -42,6 +42,7 @@ from .ysu_boundary_layer import YSUBoundaryLayer, YSUBoundaryLayerFortran
 from .diagnostic_as_tendency import DiagnosticAsTendency
 from .grundner_cloud_cover import GrundnerCloudCover
 from .in_cloud_water_path import InCloudWaterPath
+from .bulk_microphysics import BulkMicrophysics
 from .sundqvist_condensation import SundqvistCondensation
 
 __all__ = (
@@ -96,4 +97,5 @@ __all__ = (
     GrundnerCloudCover,
     InCloudWaterPath,
     SundqvistCondensation,
+    BulkMicrophysics,
 )

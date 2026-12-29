@@ -188,6 +188,7 @@ quartodoc:
         - EmanuelConvection
         - DryConvectiveAdjustment
         - GridScaleCondensation
+        - BulkMicrophysics
     - title: "Surface & ice"
       contents:
         - SlabSurface

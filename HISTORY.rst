@@ -5,6 +5,11 @@ History
 Unreleased
 ----------
 
+* **Added** — ``BulkMicrophysics``, a ``Stepper`` that carries cloud water and rain in a column and lets
+  the rain fall and evaporate, for the condensible of the loaded planet. Heat (c_pd T + L_v q) and water
+  close to round-off, with NumPy and JAX. A layer is all cloud or none, and there is no ice. It is not a
+  default anywhere. Rain is the new quantity ``mass_fraction_of_liquid_precipitation_in_air``. The fall is
+  climt-fv's ``settle_column``.
 * **Changed** — climt-fv moves the heat of ``CodronOcean``: the component returns the mass fluxes of
   its currents and its diffusivity, and climt-fv's ``layered_transport`` and ``horizontal_diffusion``
   do the rest. Results are the same to round-off, with NumPy and JAX, which now run the same source.

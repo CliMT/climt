@@ -10,7 +10,6 @@ sums once per planet. SI units.
 from typing import NamedTuple
 
 import numpy as np
-from scipy.optimize import brentq
 from sympl import get_constant
 
 from .atmospheric_properties import dry_air_transport_properties
@@ -57,6 +56,12 @@ def capillary_length(air_density, constants):
     return np.sqrt(c.surface_tension / (c.gravity * (c.liquid_density - air_density)))
 
 
+def _root(function, low, high):
+    """Where ``function`` is 0. scipy is imported here, so that ``import climt`` does not need it."""
+    from scipy.optimize import brentq
+    return brentq(function, low, high)
+
+
 def axis_ratio(radius, length):
     """Height over width of a drop of volume 4/3 pi ``radius``^3 (eq 2); ``length`` is
     the capillary length."""
@@ -65,7 +70,7 @@ def axis_ratio(radius, length):
 
     if misfit(_ROUND) >= 0:
         return 1.0
-    return brentq(misfit, _FLATTEST, _ROUND)
+    return _root(misfit, _FLATTEST, _ROUND)
 
 
 def _surface(x):
@@ -88,7 +93,7 @@ def terminal_speed(radius, air_density, constants):
         return np.sqrt(8 / 3 * (c.liquid_density - air_density) / air_density * c.gravity / drag
                        * x ** (2 / 3) * radius) - v
 
-    return brentq(misfit, 1e-8, 50.0)
+    return _root(misfit, 1e-8, 50.0)
 
 
 def ventilation(radius, speed, air_density, diffusivity, constants):
@@ -158,7 +163,7 @@ def rain_sums(rain_flux, number, drops) -> RainSums:
     def total(y, slope):
         return np.trapezoid(y * number * np.exp(-slope * D), D)
 
-    slope = brentq(lambda s: total(m * v, s) - rain_flux, 50.0, 1e6)
+    slope = _root(lambda s: total(m * v, s) - rain_flux, 50.0, 1e6)
     content = total(m, slope)
     return RainSums(slope, content, rain_flux / content, total(2 * np.pi * D * f, slope),
                     total(2 * np.pi * D, slope), total(np.pi / 4 * D ** 2 * v, slope))

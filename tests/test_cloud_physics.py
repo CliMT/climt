@@ -5,7 +5,9 @@ import pytest
 import climt
 from climt._core import raindrops
 from climt._core.cloud_physics import (
-    RainParams, condensation_constants, condensing_mass, fit_rain, kirchhoff_constants, rain_constants, rain_rates)
+    RainParams, budget_constants, condensation_constants, condensing_mass, fall_speed_power, fit_rain, kirchhoff_constants,
+    rain_constants, rain_rates, saturating_mass)
+from climt._core.condensibles import get_condensible_constants
 from climt._core.exceptions import ConstantNotFoundError
 
 RANGES = {"earth": (220., 310., 2e4, 1e5), "titan": (75., 95., 3e4, 1.5e5)}
@@ -196,6 +198,74 @@ def test_constants_are_read_once():
         climt.reset_atmospheric_properties()
 
 
+# ---- the budget c_pd T + L q of climt's column components ----
+
+def budget_of(profile):
+    """(constants, L) of climt's budget: every heat capacity is that of dry air and L is constant."""
+    climt.load_atmospheric_properties(profile)
+    try:
+        return budget_constants(condensation_constants()), get_condensible_constants().Lv
+    finally:
+        climt.reset_atmospheric_properties()
+
+
+def saturation_ratio(vapour, dry, T, p, c):
+    """Vapour pressure over saturation pressure in a layer that keeps its pressure."""
+    s = c.saturation
+    e_s = s.sat_p_ref * (T / s.sat_T_ref)**s.sat_a * np.exp(s.sat_b * (1 / s.sat_T_ref - 1 / T))
+    return p * vapour * c.r_vap / (vapour * c.r_vap + dry * c.r_dry) / e_s
+
+
+@planets
+def test_condensation_under_the_budget_of_the_column(profile):
+    c, L = budget_of(profile)
+    _, layer = layers(profile)
+    mass, vapour, cloud, rain, T, p, _ = layer
+    x = condensing_mass(*layer, True, c)
+    assert c.saturation == constants_of(profile).saturation             # the curve stays
+    ratio = saturation_ratio(vapour - x, mass - vapour - cloud - rain, T + L * x / (c.cp_dry * mass), p, c)
+    left = x > -cloud
+    assert .3 < left.mean() < .95
+    np.testing.assert_allclose(ratio[left], 1., rtol=1e-12)
+    assert np.all(ratio[~left] <= 1 + 1e-12)
+
+
+@planets
+def test_a_layer_takes_up_rain_until_it_is_saturated(profile):
+    c, L = budget_of(profile)
+    _, layer = layers(profile)
+    mass, vapour, cloud, rain, T, p, _ = layer
+    room = saturating_mass(*layer, True, c)
+    dry = mass - vapour - cloud - rain
+    moist = saturation_ratio(vapour, dry, T, p, c) >= 1
+    assert .1 < moist.mean() < .9
+    np.testing.assert_array_equal(room[moist], 0.)
+    ratio = saturation_ratio(vapour + room, dry, T - L * room / (c.cp_dry * mass), p, c)
+    np.testing.assert_allclose(ratio[~moist], 1., rtol=1e-12)
+    assert np.any(room > cloud + rain)                                  # it does not ask how much there is
+
+
+@planets
+@both
+def test_the_two_amounts_agree_where_the_cloud_is_enough(profile, fixed_pressure):
+    """Also with the complete budget and at fixed volume."""
+    c, layer = layers(profile)
+    x, room = condensing_mass(*layer, fixed_pressure, c), saturating_mass(*layer, fixed_pressure, c)
+    some = (x < 0) & (x > -layer[2])
+    assert some.sum() > 50
+    np.testing.assert_allclose(room[some], -x[some], rtol=1e-10, atol=1e-13 * layer[0][some].min())
+
+
+def test_room_without_vapour_and_in_air_that_would_boil():
+    c, L = budget_of("earth")
+    T = np.array([200., 280., 375., 450., 600.])
+    room = saturating_mass(500., 0., 0., 0., T, 8e4, 600., True, c)
+    after = T - L * room / (c.cp_dry * 500.)
+    assert np.all(room > 0) and np.all(after > 100.)
+    assert np.all(saturation_ratio(room, 500., after, 8e4, c) <= 1 + 1e-12)
+    np.testing.assert_allclose(saturation_ratio(room, 500., after, 8e4, c)[:2], 1., rtol=1e-12)
+
+
 # ---- rain ------------------------------------------------------------------------
 
 @pytest.fixture(scope="module")
@@ -282,6 +352,15 @@ def test_no_water_or_a_little_less_than_none(rain_of):
     for nothing in (0., -1e-9):
         turned, back, speed = rain_rates(nothing, nothing, nothing, 285., 9e4, 1.1, c, r)
         assert turned == 0 and back == 0 and np.isfinite(speed)
+
+
+@planets
+def test_the_fall_speed_as_a_power(rain_of, profile):
+    c, r = constants_of(profile), rain_of(profile)
+    content, density = np.geomspace(1e-11, 1e-2, 9), np.linspace(.5, 5., 9)
+    factor, exponent, least = fall_speed_power(density, r)
+    speed = rain_rates(0., 0., content, 285., 9e4, density, c, r)[2]
+    np.testing.assert_allclose(factor * np.maximum(content, least)**exponent, speed, rtol=1e-14)
 
 
 def test_the_fall_speed_far_from_the_fit(rain_of):
