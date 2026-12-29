@@ -12,8 +12,8 @@ What you have to change
 ~~~~~~~~~~~~~~~~~~~~~~~
 
 * **Python and packages.** Python 3.11 or newer and sympl 0.5.2 or newer. climt itself is pure Python;
-  the Fortran radiation and convection are in ``climt-fortran``, which pip installs with it (not in
-  Pyodide). ``climt.list_components()`` says what can run and what is missing, and a component that
+  the Fortran radiation and convection are in ``climt-fortran`` (2.2 or newer), which pip installs with
+  it (not in Pyodide). ``climt.list_components()`` says what can run and what is missing, and a component that
   cannot run raises ``climt.FortranUnavailableError``. Optional parts: ``climt[numba]``,
   ``climt[jax]``, ``climt[io]``, ``climt[lbl]``.
 * **Renamed quantities.**

@@ -27,7 +27,7 @@ dependencies = [
     "xarray>=0.8.0",
     "sympl>=0.5.2",
     "importlib_resources",
-    'climt-fortran>=2,<3; sys_platform != "emscripten"',
+    'climt-fortran>=2.2,<3; sys_platform != "emscripten"',
 ]
 
 [project.optional-dependencies]
