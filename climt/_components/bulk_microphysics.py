@@ -50,7 +50,7 @@ class BulkMicrophysics(Stepper):
 
     No layer is above saturation at the end of a step, for the dry air it had at the start.
     Rain that came in counts as part of the layer's mass from then on, so the next step may
-    condense a little more, up to 2e-5 kg/kg.
+    condense a little more; in random columns that was up to 2e-5 kg/kg.
 
     Cloud and rain a little below 0, as transport may leave them, count as none and stay.
 
@@ -189,7 +189,7 @@ def _step(T, q, q_cloud, q_rain, p, p_int, dt, tunable, constants):
     moistening = evaporated - condensed
     # Where all cloud has evaporated its mass is exactly 0, but the sum of the fractions may be 1e-21.
     left = xp.maximum(q_cloud + (condensed - formed) / mass, xp.minimum(q_cloud, 0.))
-    q_cloud = xp.where(cloud - formed > 0, left, xp.minimum(q_cloud, 0.))
+    q_cloud = xp.where(cloud - formed != 0, left, 0.)
     return T - warming * moistening, q + moistening / mass, q_cloud, held / mass, through[0]
 
 

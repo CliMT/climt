@@ -158,6 +158,26 @@ def test_cloud_that_evaporates_leaves_none(planet_of, profile):
     assert np.all(diagnostics["cloud_area_fraction_in_atmosphere_layer"][gone] == 0)
 
 
+@planets
+@pytest.mark.parametrize("below", (1e-9, 1e-6, 1e-5))
+def test_cloud_below_zero_takes_what_condenses(planet_of, profile, below):
+    """Also where that is less than what the cloud lacks: no water may go missing."""
+    planet = planet_of(profile)
+    state = random_columns(planet, profile, ncol=100)
+    rng = np.random.default_rng(6)
+    state[CLOUD], state[RAIN] = np.full_like(state[Q], -below), np.zeros_like(state[Q])
+    share = state[Q] / saturation_ratio(state[Q], 1. - state[Q], state[T], state[P], planet.c)
+    state[Q] = np.minimum(share, .1)
+    for _ in range(20):                                             # saturated air, with the dry air there is
+        state[Q] = state[Q] / saturation_ratio(state[Q], 1. - state[Q] + below, state[T], state[P], planet.c)
+    state[Q] = state[Q] + rng.uniform(0., 3., state[Q].shape) * below
+    diagnostics, new = step(planet.component, state, 600)
+    part = (new[CLOUD] > -below) & (new[CLOUD] < 0)
+    assert part.mean() > .1
+    water = planet.water(new).sum(0) + diagnostics["precipitation_amount"] - planet.water(state).sum(0)
+    assert np.max(np.abs(water) / planet.water(state).sum(0)) < 1e-14
+
+
 def test_air_that_would_boil_and_air_without_vapour(planet_of):
     planet = planet_of("earth")
     state = random_columns(planet, "earth", ncol=4)

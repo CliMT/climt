@@ -121,6 +121,8 @@ for name in ("cloud_liquid_water_mixing_ratio", "mass_fraction_of_liquid_precipi
 boundary_layer = climt.StableBoundaryLayer(surface_fluxes="external")
 clouds = climt.BulkMicrophysics()
 state = climt.get_default_state([boundary_layer, clouds], grid_state=climt.get_grid(nx=1, ny=1))
+state["air_temperature"].values[:] = 285.
+state["specific_humidity"].values[:] = 0.012    # more than the air can hold near the ground
 state["surface_upward_sensible_heat_flux"].values[:] = 10.
 state["surface_upward_latent_heat_flux"].values[:] = 100.
 for _ in range(10):
@@ -128,6 +130,9 @@ for _ in range(10):
         diagnostics, new = component(state, timedelta(minutes=10))
         state.update(new)
         state.update(diagnostics)
+cloud = state["cloud_liquid_water_mixing_ratio"].values.max()
+rain = state["precipitation_amount"].values.item()
+print(f"at most {1000 * cloud:.2f} g/kg of cloud, {rain:.2f} kg/m2 of rain in the last step")
 ```
 
 Registered tracers are what a boundary layer or a dynamical core carries along.
@@ -163,7 +168,8 @@ So steps of 10 minutes are within 4 % on Earth. On Titan rain falls for hours,
 and whether a little of it reaches the ground needs steps of a few minutes or
 less. If your forcing brings vapour in steps too, cool the air in the same call:
 vapour that is added alone warms the layer when it condenses, part of it stays
-behind until the next step, and at 10 minutes 8 % of the rain came late.
+behind until the next step. In such a shower on Earth, two hours in steps of 10
+minutes, 8 % less rain had reached the ground than in steps of 20 s.
 
 The heat that closes is that of climt's other column components,
 $\sum M (c_{pd} T + L_v q)$ with $M$ the mass of a layer. It does not change in
