@@ -321,15 +321,17 @@ def test_socrates_64_columns_identical_with_1_and_4_threads(mcica):
 
 
 @pytest.mark.parametrize("mcica", [False, True])
-def test_socrates_ensemble_matches_each_column_alone(mcica):
-    """Neither the blocks nor the threads mix columns: 70 columns (two full blocks and a part,
-    the second block without cloud) give what 70 calls with one column give, band fluxes included.
-    To round-off only: in SOCRATES itself the last digits of a column depend on the columns
-    that share its call (up to 1.3e-12 of the largest value here)."""
+def test_socrates_blocks_match_separate_calls(mcica):
+    """70 columns (two full blocks and a part, the second block without cloud) give, bit for bit,
+    what three calls with the columns of one block each give, band fluxes included.
+
+    Not compared with 70 calls of one column: in SOCRATES itself the last digits of a column
+    depend on the columns that share its call (1e-10 relative for a cloud-free column on Linux)."""
     socrates = _socrates_module()
     from test_socrates import FIXTURES as SOCRATES_FIXTURES, _lw_kwargs, _lw_outputs, _sw_kwargs, _sw_outputs
 
     n_cols = 70
+    blocks = ((0, 32), (32, 64), (64, n_cols))
     cols = _socrates_columns(socrates, mcica=mcica, n_cols=n_cols)
     for name in ("cloud_frac", "liq_frac", "liq_mmr"):
         cols[name][:, 32:64] = 0.0
@@ -347,16 +349,15 @@ def test_socrates_ensemble_matches_each_column_alone(mcica):
             n_band = socrates.spectrum_info(handle).n_band
             together = outputs(32, n_cols, n_band)
             run(handle, **kwargs(cols, n_band, together))
-            for c in range(n_cols):
-                one = {name: value[..., c:c + 1].copy()
-                       if isinstance(value, np.ndarray) and name != "cloud_options" else value
-                       for name, value in cols.items()}
-                alone = outputs(32, 1, n_band)
-                run(handle, **kwargs(one, n_band, alone))
-                for name in alone:
-                    np.testing.assert_allclose(
-                        together[name][..., c], alone[name][..., 0], rtol=0,
-                        atol=1e-11 * np.abs(together[name]).max(), err_msg=f"{file}:{name}, column {c}")
+            for first, last in blocks:
+                block = {name: value[..., first:last].copy()
+                         if isinstance(value, np.ndarray) and name != "cloud_options" else value
+                         for name, value in cols.items()}
+                separate = outputs(32, last - first, n_band)
+                run(handle, **kwargs(block, n_band, separate))
+                for name in separate:
+                    np.testing.assert_array_equal(
+                        together[name][..., first:last], separate[name], err_msg=f"{file}:{name}, from column {first}")
     finally:
         socrates.set_num_threads(previous)
         for handle in handles:
