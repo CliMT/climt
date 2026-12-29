@@ -10,6 +10,33 @@
 
 **Spec:** the "Design" section below (agreed in conversation with Joy, 29 December 2026). Science context: `~/Dropbox/IISER_Stuff/Brainstorming/Atmospheric-and-Climate-Modelling/tidally-locked-water-mass-transformation-methodology.md`, §8.3.
 
+## Status (29 December 2026)
+
+| Task | State |
+|---|---|
+| 1 Western boundary current | done, bcfd7a2fc: 0.79 % rms from Stommel's solution after 8 years |
+| 2 Other limits | done, ee45ecd2d |
+| 3 Momentum advection, double gyre | done, 2db2aabde. **Joy has the double-gyre figure and has not yet said to go on to Task 4** |
+| 4–7 | not started |
+
+**Double gyre in climt** (`scripts/experiments/codron_double_gyre.py`). Largest standard deviation of the height in years 5–10: 23 cm without momentum advection, 22 cm with it, 22 cm with it at 0.1°, 1 cm with viscosity and heat diffusion of 1000 m² s⁻¹ (0.2 cm in years 10–15). The swings are therefore not the 0.2° grid's. Their mechanism is unknown.
+
+**Where the code departs from the tasks below**
+- Joy asked for the prototype's code to be used. The tests were still written, and seen to fail, first.
+- `spin_up` calls `ocean_step` once a year with hourly sub-steps, not once an hour.
+- `max_stable_substep` takes the wave speed from the Laplacian of the grid's own faces (`climt_fv.layers.max_stable_dt`). The formula in Task 2 is too long next to the poles, where a cell's area is 0.80 dx dy. The current adds `largest_current` √(1/dx² + 1/dy²) and the viscosity A times the Laplacian's largest eigenvalue to the frequency.
+- A row of cells on a pole feels no zonal pressure force: its dx is round-off.
+- `shallow_water` with another condensible, or with `ekman=False`, is refused only when the registry fills the parameters in, because `per_column` rebuilds complete instances from arrays. `OceanParameters._replace(shallow_water=True, ekman=False)` is not refused.
+- `codron_ocean/currents.py` is in the exempt list of `tests/test_numerics_live_in_climt_fv.py`: climt-fv's C-grid operators know walls and poles but no coasts. Moving the operators there is a separate job.
+- Task 3's NaN test is Task 2's, which now runs with advection on by default.
+
+**For the tasks to come**
+- Task 5: on Earth `max_stable_substep` is 7634, 2783 and 545 s at 32, 64 and 128 rows (40 K, 3 m s⁻¹), so the default sub-step of an hour would be refused from 64 rows on. Decide what the component does about it.
+- Task 5: `test_default_ocean_is_unchanged` is still to be written. The default kernel was compared with 30021f7f6 bit for bit, NumPy and JAX, by a throwaway script.
+- The tests of this ocean and of the constants pass. The full suite has not been run on this branch.
+
+**Away from Joy's Mac** the paths under Global Constraints don't exist. climt-fv is not on PyPI: `pip install "git+https://github.com/CliMT/climt-fv@v0.6.0"`, or install a checkout of that tag, before climt. Then run `python -m pytest -q` from the repository's root with `OMP_NUM_THREADS=1`.
+
 ## Design
 
 ### Why
@@ -122,7 +149,7 @@ Joy's first validation. Nothing later starts until this passes.
   - `ocean_step(..., dt, currents=None)`: `currents` is `(m_x, m_y)`, needed with `shallow_water`; `diagnostics["currents"]` returns the new pair.
   - `tests/codron_basin.py`: `basin(friction) -> Basin(grid, params, ts, td, tau_x, row, distance)`, `stommel(basin) -> M_y` on row 30° N, `spin_up(basin, years) -> list of M_y` on that row at the end of each year (hourly `ocean_step` from rest).
 
-- [ ] **Step 1: Write `tests/codron_basin.py`**
+- [x] **Step 1: Write `tests/codron_basin.py`**
 
 Global 1° grid (`build_ocean_grid` on latitudes −89.5…89.5, 360 columns, a = 6.371e6 m, Ω = 7.292e-5 s⁻¹), sea in rows 105–134 and columns 3–52, then cropped to rows 100–139 and columns 0–56 (all lengths, faces and masks with it). H₁ = 500 m, H₂ = 1500 m, T₁ = 290 K, T₂ = 275 K, `gent_mcwilliams=False, diffusion=False, convective_adjustment=False, shallow_water=True`. τ_x = −0.02 cos(π(φ − 15°)/30°) N m⁻² on sea, τ_y = 0, no heat flux.
 
@@ -136,7 +163,7 @@ c1 = -psi0 * (1 - math.exp(B * X)) / (math.exp(A * X) - math.exp(B * X))
 return c1 * A * np.exp(A * x) - (psi0 + c1) * B * np.exp(B * x)     # M_y = dpsi/dx
 ```
 
-- [ ] **Step 2: Write the failing gate in `tests/test_codron_currents_gyre.py`**
+- [x] **Step 2: Write the failing gate in `tests/test_codron_currents_gyre.py`**
 
 ```python
 YEAR = 365 * 86400
@@ -169,23 +196,23 @@ def test_shallow_water_refuses_other_condensibles_and_a_switched_off_wind():
     # Titan loaded: ValueError matching "sea water"; ekman=False: ValueError matching "ekman"
 ```
 
-- [ ] **Step 3: Run it.** `PYT tests/test_codron_currents_gyre.py`. Expected: FAIL, no module `currents`.
+- [x] **Step 3: Run it.** `PYT tests/test_codron_currents_gyre.py`. Expected: FAIL, no module `currents`.
 
-- [ ] **Step 4: Add the constant and the parameters.** Check 1.67e-4 K⁻¹ against Vallis (2017), Table 1.2, and cite the source beside the constant; if the table differs, use its value. For a condensible other than water `thermal_expansion` is 0.0 and `shallow_water=True` raises. `thermal_expansion` and `gravity` join `REGISTRY_DEFAULTS`, so that `jax_parameters()` leaves them out.
+- [x] **Step 4: Add the constant and the parameters.** Check 1.67e-4 K⁻¹ against Vallis (2017), Table 1.2, and cite the source beside the constant; if the table differs, use its value. For a condensible other than water `thermal_expansion` is 0.0 and `shallow_water=True` raises. `thermal_expansion` and `gravity` join `REGISTRY_DEFAULTS`, so that `jax_parameters()` leaves them out.
 
-- [ ] **Step 5: Write `currents.py`.** The discrete choices that the tests don't fix:
+- [x] **Step 5: Write `currents.py`.** The discrete choices that the tests don't fix:
   - `face_stress` averages as `wind_mass_fluxes` does (zonal mean of two, meridional by area).
   - Rotation is paired so that it does no work: with A_y = `len_m*dy_m` and weight `f_m*A_y/4` for each pair of a meridional face and one of its four neighbouring west faces, `rotate_zonal` divides the sum by the cell's `area` and `rotate_meridional` by A_y. Both are 0 on closed faces.
   - Sub-step: first M_x with the old M_y, then M_y with the **new** M_x, friction implicit: `M = (M + dt*(±rotation + stress - rho*H1*dP))/(1 + r*dt)`. The order is fixed. Alternating it would be state that a restart loses; the prototype gave the same gyre either way.
   - Divide by `dx_z` and `dy_m` only where a face is open: with rows on the poles both are 0.
 
-- [ ] **Step 6: Wire `_step`.** With `shallow_water`, each sub-step calls `step_currents` and passes `(m_y, m_x)` to `transport_rates` as `wind`; `wind_mass_fluxes` and `sverdrup` are not used. The carry holds the currents.
+- [x] **Step 6: Wire `_step`.** With `shallow_water`, each sub-step calls `step_currents` and passes `(m_y, m_x)` to `transport_rates` as `wind`; `wind_mass_fluxes` and `sverdrup` are not used. The carry holds the currents.
 
-- [ ] **Step 7: Run the gate and the old tests.** `PYT tests/test_codron_currents_gyre.py` and, at the same time, `PYT tests/test_codron_ocean_*.py`. Expected: all pass, the gate in under a minute.
+- [x] **Step 7: Run the gate and the old tests.** `PYT tests/test_codron_currents_gyre.py` and, at the same time, `PYT tests/test_codron_ocean_*.py`. Expected: all pass, the gate in under a minute.
 
-- [ ] **Step 8: Draw it.** `scripts/experiments/codron_gyre_spinup.py --out FIG.png`: northward current at 30° N against distance from the western coast, for years 1–4 and 8, with Stommel's solution dashed. A second panel maps the height (α(H₁T₁+H₂T₂), m) and the currents at years 1, 2, 4 and 8. Send the figure to Joy. **Stop here for Joy's look.**
+- [x] **Step 8: Draw it.** `scripts/experiments/codron_gyre_spinup.py --out FIG.png`: northward current at 30° N against distance from the western coast, for years 1–4 and 8, with Stommel's solution dashed. A second panel maps the height (α(H₁T₁+H₂T₂), m) and the currents at years 1, 2, 4 and 8. Send the figure to Joy. **Stop here for Joy's look.**
 
-- [ ] **Step 9: Commit.** `feat(ocean): the Codron mixed layer can have its own currents; a western boundary current spins up`
+- [x] **Step 9: Commit.** `feat(ocean): the Codron mixed layer can have its own currents; a western boundary current spins up`
 
 ### Task 2: The other limits, and what must not break
 
@@ -197,7 +224,7 @@ def test_shallow_water_refuses_other_condensibles_and_a_switched_off_wind():
 - Consumes: Task 1's functions.
 - Produces: `currents.max_stable_substep(grid, params, temperature_difference=40.0) -> float`, seconds: 0.9·2/ω with ω² = max f² + 4c²(1/dx² + 1/dy²) over open faces, c from the given difference.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```python
 def test_without_pressure_the_steady_current_is_codrons_eq_3():
@@ -221,9 +248,9 @@ def test_max_stable_substep_is_a_limit():
     # T1 - T2 = 40 K, no friction, 64 x 32: stable for 2000 steps at 0.9 of the returned value; largest |M| grows past 1e3 times at 1.5 times it
 ```
 
-- [ ] **Step 2: Run.** `PYT tests/test_codron_currents.py`. Expected: FAIL on `max_stable_substep`; fix in `currents.py` whatever else fails.
-- [ ] **Step 3: Implement `max_stable_substep`.** Run again; expected: PASS.
-- [ ] **Step 4: Commit.** `test(ocean): the currents' limits: Codron's Eq. 3, waves, rotation without work, coasts`
+- [x] **Step 2: Run.** `PYT tests/test_codron_currents.py`. Expected: FAIL on `max_stable_substep`; fix in `currents.py` whatever else fails.
+- [x] **Step 3: Implement `max_stable_substep`.** Run again; expected: PASS.
+- [x] **Step 4: Commit.** `test(ocean): the currents' limits: Codron's Eq. 3, waves, rotation without work, coasts`
 
 ### Task 3: Momentum advection. Gate: the double gyre
 
@@ -237,7 +264,7 @@ Asked for by Joy on 29 December 2026.
 - Produces: `OceanParameters` fields `momentum_advection: bool = True` (a switch, used only with `shallow_water`) and `current_viscosity: float = 2000.0` (m² s⁻¹); `currents.corner_vorticity(u, v, grid)`, shape (nlat+1, nlon); `currents.advection(u, v, grid, params) -> (du, dv)`, m s⁻², N(u) above, 0 on closed faces. `max_stable_substep` takes the current speed and the viscosity into account and gains the argument `largest_current=3.0` (m s⁻¹).
 - Changes: the tests of Tasks 1 and 2 that compare with a linear theory pass `momentum_advection=False, current_viscosity=0.0`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```python
 def test_vorticity_flux_does_no_work():            # random u, v, with a continent: < 1e-12 of the sum of magnitudes
@@ -254,16 +281,16 @@ def test_a_weak_gyre_does_not_notice_advection():
     # Task 1's basin, r = 1e-5, its wind: final M_y within 2 % rms of the linear run
 ```
 
-- [ ] **Step 2: Run it.** `PYT tests/test_codron_currents_advection.py`. Expected: FAIL.
-- [ ] **Step 3: Implement.** The discrete choices that the tests don't fix:
+- [x] **Step 2: Run it.** `PYT tests/test_codron_currents_advection.py`. Expected: FAIL.
+- [x] **Step 3: Implement.** The discrete choices that the tests don't fix:
   - Vorticity is the circulation around a corner over its area, and 0 at any corner that touches land or a pole (free slip).
   - ζ k×u is Sadourny's (1975) energy-conserving form, with ζ at corners, averaged velocity times face length, and the result over `dx_z` or `dy_m`. Rotation keeps its own pairing from Task 1.
   - Kinetic energy at a cell is the area-weighted mean over its four faces: `(u² dx_z len_z summed over 2 + v² dy_m len_m summed over 2) / (4 area)`.
   - Viscosity is A(∇(∇·u) − ∇×ζ), with the same ζ.
   - Time: N by the midpoint rule (evaluate at u, then at u + dt/2·N(u)), added explicitly to Task 1's sub-step. Forward Euler alone lets waves grow slowly.
-- [ ] **Step 4: Run.** `PYT tests/test_codron_currents_advection.py tests/test_codron_currents.py tests/test_codron_currents_gyre.py`. Expected: PASS.
-- [ ] **Step 5: The gate.** `codron_double_gyre.py --advection/--linear --years N --out DIR`: the double gyre of the prototype table, with full heat transport and the layers' basin means held by a uniform `net_downward_heat_flux`-like correction in the script (not in the component). Three arms of 15 years at once, one thread each: linear and with advection at A = 300, with advection at A = 1000. Must hold: every arm is finite, heat closes to 1e-12 apart from the correction, and the last arm is steady (standard deviation of the height over the last 5 years below 1 cm). Whether the arms at A = 300 are unsteady is reported, not required. Then repeat the unsteady arm at 0.1° for 5 years: if the variability goes, it was the grid's. Send Joy a figure of the height, its standard deviation and the energy against time. **Stop here for Joy's look.**
-- [ ] **Step 6: Commit.** `feat(ocean): the currents carry their own momentum`
+- [x] **Step 4: Run.** `PYT tests/test_codron_currents_advection.py tests/test_codron_currents.py tests/test_codron_currents_gyre.py`. Expected: PASS.
+- [x] **Step 5: The gate.** `codron_double_gyre.py --advection/--linear --years N --out DIR`: the double gyre of the prototype table, with full heat transport and the layers' basin means held by a uniform `net_downward_heat_flux`-like correction in the script (not in the component). Three arms of 15 years at once, one thread each: linear and with advection at A = 300, with advection at A = 1000. Must hold: every arm is finite, heat closes to 1e-12 apart from the correction, and the last arm is steady (standard deviation of the height over the last 5 years below 1 cm). Whether the arms at A = 300 are unsteady is reported, not required. Then repeat the unsteady arm at 0.1° for 5 years: if the variability goes, it was the grid's. Send Joy a figure of the height, its standard deviation and the energy against time. **Stop here for Joy's look.**
+- [x] **Step 6: Commit.** `feat(ocean): the currents carry their own momentum`
 
 ### Task 4: The net current around the planet
 
