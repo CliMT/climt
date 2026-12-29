@@ -8,7 +8,7 @@
 
 **Tech Stack:** NumPy, JAX (optional), climt-fv, pytest.
 
-**Spec:** CliMT/climt#266; `docs/superpowers/plans/2026-12-26-cloud-physics-for-climt-fv.md`; `docs/user-guide/cloud_physics.qmd`. **Status:** Joy asked on 29 December for a comparison with published schemes before any code; it is below. Awaiting Joy's decision.
+**Spec:** CliMT/climt#266; `docs/superpowers/plans/2026-12-26-cloud-physics-for-climt-fv.md`; `docs/user-guide/cloud_physics.qmd`. **Status:** Joy asked on 29 December for a comparison with published schemes before any code; it is below. Approved by Joy on 29 December, liquid only; to be built after the ocean transport. Earth's ice clouds come from a port of ECMWF's scheme, CliMT/climt#284, without GT4Py.
 
 ## The idea
 
@@ -47,12 +47,12 @@ Survey of 29 December. Read in full text or in the code: RegCM4.5 (Nogherotto et
 **What follows**
 
 - Nothing in the method is untested, and none of the published codes that were read does it for a condensible of choice. This component is for that: any planet's liquid, rain that takes many steps to fall, and derivatives with JAX.
-- For Earth's clouds with ice the work is done. ECMWF's scheme exists in Python as sympl components (`stubbiali/gt4py-dwarf-p-cloudsc`, Apache 2.0; Ubbiali et al. 2025, GMD 18, 529), and in Fortran, C and other Python forms (`ecmwf-ifs/dwarf-p-cloudsc`). It is for water only and needs GT4Py or a compiler. So before CliMT/climt#267 is planned: try that scheme in climt for Earth, and write ice here only for what it cannot do.
+- For Earth's clouds with ice the work is done. ECMWF's scheme exists in Python as sympl components (`stubbiali/gt4py-dwarf-p-cloudsc`, Apache 2.0; Ubbiali et al. 2025, GMD 18, 529), and in Fortran, C and other Python forms (`ecmwf-ifs/dwarf-p-cloudsc`). It is for water only. Joy decided on 29 December: climt does not use GT4Py, but ports the scheme (CliMT/climt#284).
 
-## Decisions for Joy
+## Decisions, approved by Joy on 29 December
 
 1. **Which heat budget closes.** Proposed: climt's own, Σ M (c_pd T + L_v q), as in `HuangCondensation` and the boundary layers. Then the column's heat changes only by what radiation and the surface put in. climt-fv's box keeps the complete enthalpy, with the heat capacities of vapour and liquid, and the rain takes its heat along. In climt that would disagree with every other component. The price: the condensed amount differs from the complete one by 1.4 % in the median for water and 2 % for methane, and in 5 % of 5000 random layers (30 to 130 % humidity, 220 to 310 K and 75 to 95 K) by more than 9 % and 16 %.
-2. **Liquid only, for now.** Saturation is over liquid at any temperature. Against the curve of climt's other schemes, which goes over to ice between 268 and 233 K, the air can hold 12 % more vapour at 250 K and 53 % more at 230 K. So on Earth this first version is for warm cloud and for comparison with climt-fv's box, not for a whole troposphere. On Titan nothing is lost by it. Ice is CliMT/climt#267. For Earth, ECMWF's scheme is to be tried first (see above).
+2. **Liquid only, for now.** Saturation is over liquid at any temperature. Against the curve of climt's other schemes, which goes over to ice between 268 and 233 K, the air can hold 12 % more vapour at 250 K and 53 % more at 230 K. So on Earth this first version is for warm cloud and for comparison with climt-fv's box, not for a whole troposphere. On Titan nothing is lost by it. Ice for any condensible is CliMT/climt#267; for Earth, ECMWF's scheme is ported (CliMT/climt#284).
 3. **A layer is all cloud or none.** That suits thin layers and small areas. A GCM cell needs a cloud fraction, as in `SundqvistCondensation`. Nothing here replaces that component or becomes a default.
 4. **The name** `BulkMicrophysics`: the usual word for schemes that carry the mass of cloud and rain but not the sizes of drops.
 
@@ -174,7 +174,7 @@ evaporated = minimum(room * wanted / (room + wanted), available + formed)       
 
 ## Not in this plan
 
-- Ice and snow: CliMT/climt#267, after a trial of ECMWF's scheme for Earth.
+- Ice and snow: CliMT/climt#284 for Earth, CliMT/climt#267 for any condensible.
 - Air properties of Mars, the hot Jupiter and TRAPPIST-1e (CliMT/climt#264): until then the component raises there, naming the missing constant.
 - Layers that lose mass by rain. All of climt's columns keep their pressure; on Earth 10 mm of rain is 1 hPa.
 - Simulations. None is needed; a comparison with climt-fv's cloudy box would go through the queue after Joy's agreement.
