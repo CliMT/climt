@@ -624,7 +624,7 @@ papers:
 ## Source
 
 - Component: [`climt/_components/codron_ocean/component.py`](https://github.com/CliMT/climt/blob/develop/climt/_components/codron_ocean/component.py)
-- NumPy and JAX kernels: [`kernels.py`](https://github.com/CliMT/climt/blob/develop/climt/_components/codron_ocean/kernels.py), [`kernels_jax.py`](https://github.com/CliMT/climt/blob/develop/climt/_components/codron_ocean/kernels_jax.py)
+- Mass fluxes and the step, for NumPy and JAX: [`kernels.py`](https://github.com/CliMT/climt/blob/develop/climt/_components/codron_ocean/kernels.py). The transport and the diffusion of heat are [climt-fv](https://github.com/CliMT/climt-fv)'s `layered_transport` and `horizontal_diffusion`.
 - Grid geometry: [`geometry.py`](https://github.com/CliMT/climt/blob/develop/climt/_components/codron_ocean/geometry.py)
 - Coupling accumulator: [`coupling.py`](https://github.com/CliMT/climt/blob/develop/climt/_components/codron_ocean/coupling.py)
 - Coupling wrapper and monthly climatology: [`coupled_surface.py`](https://github.com/CliMT/climt/blob/develop/climt/_components/coupled_surface.py)

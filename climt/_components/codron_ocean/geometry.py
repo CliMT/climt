@@ -1,12 +1,14 @@
 """Finite-volume geometry for the Codron (2012) ocean on the atmosphere grid.
 
-All arrays are ordered south to north. Values of ``dy_m`` (and other face
-quantities) on closed faces are placeholders: they are finite so that
-multiplying by a 0 in ``open_m``/``open_z`` never produces NaN.
+Areas, lengths and distances are those of climt-fv's ``LatLonGrid``, ordered
+south to north; the Coriolis parameter and the coasts are the ocean's. Faces
+follow climt-fv: zonal face i lies between columns i - 1 and i, meridional face
+j between rows j - 1 and j, and faces 0 and nlat are the poles.
 """
 from typing import NamedTuple
 
 import numpy as np
+from climt_fv import LatLonGrid
 
 
 class OceanGrid(NamedTuple):
@@ -20,7 +22,7 @@ class OceanGrid(NamedTuple):
     dx_z: np.ndarray     # (nlat,) centre spacing across zonal faces, m
     f_c: np.ndarray      # (nlat,) Coriolis parameter at cell centres
     open_m: np.ndarray   # (nlat+1, nlon) float 0/1
-    open_z: np.ndarray   # (nlat, nlon) float 0/1; face i between cols i, i+1
+    open_z: np.ndarray   # (nlat, nlon) float 0/1; face i between cols i-1, i
     sea: np.ndarray      # (nlat, nlon) float 0/1
     flipped: bool        # True if the model order is north-first
 
@@ -33,47 +35,39 @@ def to_model_order(x, grid):
     return x[::-1] if grid.flipped else x
 
 
-def _edge_sines(lat):
-    nlat = lat.size
-    nodes, weights = np.polynomial.legendre.leggauss(nlat)
-    if np.allclose(lat, np.arcsin(nodes), rtol=0, atol=1e-6):
-        sin_edge = np.concatenate([[-1.0], -1.0 + np.cumsum(weights)])
-        sin_edge[-1] = 1.0
-        return np.clip(sin_edge, -1.0, 1.0)
-    edges = np.concatenate([[-np.pi / 2], 0.5 * (lat[1:] + lat[:-1]),
-                            [np.pi / 2]])
-    return np.sin(edges)
+def grid_to_jax(grid):
+    """The same ``OceanGrid`` with ``jnp`` arrays; ``flipped`` stays a Python bool.
+
+    The arrays are concrete even when called under a ``jit`` trace, so the
+    result can be cached across calls without leaking tracers.
+    """
+    import jax
+    import jax.numpy as jnp
+
+    with jax.ensure_compile_time_eval():
+        return OceanGrid(*(jnp.asarray(x, dtype=float) for x in grid[:-1]), flipped=bool(grid.flipped))
+
+
+def _cells(latitude_deg, nlon, radius):
+    """climt-fv's grid: Gaussian cells if the rows are at Gaussian latitudes, else edges midway between rows."""
+    gaussian = np.degrees(np.arcsin(np.polynomial.legendre.leggauss(latitude_deg.size)[0]))
+    if np.allclose(np.deg2rad(latitude_deg), np.deg2rad(gaussian), rtol=0, atol=1e-6):
+        # The rows keep the latitudes they have, which may be rounded.
+        edges = LatLonGrid.from_latitudes(gaussian, nlon, radius, edges="gaussian").lat_edges
+        return LatLonGrid(np.deg2rad(latitude_deg), edges, nlon, radius, None)
+    return LatLonGrid.from_latitudes(latitude_deg, nlon, radius)
 
 
 def build_ocean_grid(latitude_deg, longitude_deg, area_type, radius,
                      rotation_rate):
     """Build the ocean geometry from 2-D (lat, lon) model-order arrays."""
-    lat_model = np.deg2rad(np.asarray(latitude_deg, dtype=float)[:, 0])
-    flipped = bool(lat_model.size > 1 and lat_model[0] > lat_model[-1])
-    lat = lat_model[::-1] if flipped else lat_model
-    nlat = lat.size
-    nlon = np.asarray(longitude_deg).shape[1]
+    lat_deg = np.asarray(latitude_deg, dtype=float)[:, 0]
+    flipped = bool(lat_deg.size > 1 and lat_deg[0] > lat_deg[-1])
+    if flipped:
+        lat_deg = lat_deg[::-1]
+    nlat, nlon = lat_deg.size, np.asarray(longitude_deg).shape[1]
     a, omega = float(radius), float(rotation_rate)
-    dlam = 2 * np.pi / nlon
-
-    sin_edge = _edge_sines(lat)
-    phi_edge = np.arcsin(sin_edge)
-    area_row = a**2 * dlam * np.diff(sin_edge)
-    area = np.repeat(area_row[:, None], nlon, axis=1)
-
-    len_m = a * np.cos(phi_edge) * dlam
-    # Interior faces: centre-to-centre distance. Polar (closed) faces get a
-    # finite placeholder: distance from the adjacent row centre to the pole.
-    dy_m = np.empty(nlat + 1)
-    dy_m[1:-1] = a * np.diff(lat)
-    dy_m[0] = a * (lat[0] + np.pi / 2)
-    dy_m[-1] = a * (np.pi / 2 - lat[-1])
-    f_m = 2 * omega * sin_edge
-    beta_m = 2 * omega * np.cos(phi_edge) / a
-
-    len_z = a * np.diff(phi_edge)
-    dx_z = a * np.cos(lat) * dlam
-    f_c = 2 * omega * np.sin(lat)
+    cells = _cells(lat_deg, nlon, a)
 
     at = np.asarray(area_type).astype(str)
     at = at[::-1] if flipped else at
@@ -82,8 +76,11 @@ def build_ocean_grid(latitude_deg, longitude_deg, area_type, radius,
 
     open_m = np.zeros((nlat + 1, nlon))
     open_m[1:-1] = (sea_b[1:] & sea_b[:-1]).astype(float)
-    open_z = (sea_b & np.roll(sea_b, -1, axis=1)).astype(float)
+    open_z = (sea_b & np.roll(sea_b, 1, axis=1)).astype(float)
 
-    return OceanGrid(lat=lat, area=area, len_m=len_m, dy_m=dy_m, f_m=f_m,
-                     beta_m=beta_m, len_z=len_z, dx_z=dx_z, f_c=f_c,
-                     open_m=open_m, open_z=open_z, sea=sea, flipped=flipped)
+    return OceanGrid(
+        lat=cells.lat, area=np.repeat(cells.cell_measure, nlon, axis=1),
+        len_m=cells.len_y[:, 0], dy_m=cells.spacing_y[:, 0],
+        f_m=2 * omega * np.sin(cells.lat_edges), beta_m=2 * omega * np.cos(cells.lat_edges) / a,
+        len_z=cells.len_x[:, 0], dx_z=cells.spacing_x[:, 0], f_c=2 * omega * np.sin(cells.lat),
+        open_m=open_m, open_z=open_z, sea=sea, flipped=flipped)

@@ -1,5 +1,5 @@
-"""JAX kernels of the Codron (2012) ocean: parity with the NumPy oracle,
-gradients and component dispatch."""
+"""The Codron (2012) ocean on JAX arrays: parity with NumPy, gradients and
+component dispatch."""
 from datetime import timedelta
 
 import pytest
@@ -17,9 +17,9 @@ import climt  # noqa: E402
 from climt import CodronOcean  # noqa: E402
 from climt._components.codron_ocean import kernels  # noqa: E402
 from climt._core.unyt_backend import UnytTimeDelta  # noqa: E402
-from climt._components.codron_ocean.geometry import build_ocean_grid  # noqa: E402
+from climt._components.codron_ocean.geometry import build_ocean_grid, grid_to_jax  # noqa: E402
 from climt._components.codron_ocean.kernels import (  # noqa: E402
-    OceanParameters, ocean_step)
+    OceanParameters, compiled_step, join_parameters, ocean_step, split_parameters)
 
 A = get_constant("planetary_radius", "m")
 OMEGA = get_constant("planetary_rotation_rate", "s^-1")
@@ -83,12 +83,11 @@ def _assert_steps_match(grid, params, ts, td, forcing, dt=3 * 3600.0, nsteps=3,
     1e-12 times the field's magnitude; with ``field_scaled_atol`` their atol is
     1e-12 * max|NumPy reference| of that field.
     """
-    from climt._components.codron_ocean.kernels_jax import grid_to_jax, ocean_step_jax
     jgrid = grid_to_jax(grid)
     jts, jtd, jforcing = jnp.asarray(ts), jnp.asarray(td), _jax_forcing(forcing)
     for _ in range(nsteps):
         ts, td, diags = ocean_step(ts, td, forcing, grid, params, dt)
-        jts, jtd, jdiags = ocean_step_jax(jts, jtd, jforcing, jgrid, params, dt)
+        jts, jtd, jdiags = ocean_step(jts, jtd, jforcing, jgrid, params, dt)
         assert isinstance(jts, jax.Array)
         pairs = [("Ts", jts, ts), ("Td", jtd, td)]
         pairs += [(k, jdiags[k], diags[k]) for k in DIAGNOSTICS]
@@ -101,7 +100,6 @@ def _assert_steps_match(grid, params, ts, td, forcing, dt=3 * 3600.0, nsteps=3,
 
 
 def test_grid_to_jax_keeps_flipped_a_python_bool():
-    from climt._components.codron_ocean.kernels_jax import grid_to_jax
     grid = _grid()
     jgrid = grid_to_jax(grid)
     assert type(jgrid) is type(grid)
@@ -109,21 +107,6 @@ def test_grid_to_jax_keeps_flipped_a_python_bool():
     for name in grid._fields[:-1]:
         assert isinstance(getattr(jgrid, name), jax.Array), name
         np.testing.assert_array_equal(np.asarray(getattr(jgrid, name)), getattr(grid, name))
-
-
-def test_face_values_match_numpy_including_zero_flow_tie():
-    from climt._components.codron_ocean import kernels_jax
-    a, b = np.array([1.0, 2.0, 3.0]), np.array([4.0, 5.0, 6.0])
-    flux = np.array([-1.0, 0.0, 1.0])
-    np.testing.assert_array_equal(
-        np.asarray(kernels_jax.face_value_upstream(jnp.asarray(a), jnp.asarray(b),
-                                                   jnp.asarray(flux))),
-        kernels.face_value_upstream(a, b, flux))
-    assert float(kernels_jax.face_value_upstream(jnp.asarray(1.0), jnp.asarray(2.0),
-                                                 jnp.asarray(0.0))) == 1.0
-    np.testing.assert_array_equal(
-        np.asarray(kernels_jax.face_value_centred(jnp.asarray(a), jnp.asarray(b))),
-        kernels.face_value_centred(a, b))
 
 
 def test_step_parity_with_numpy():
@@ -176,10 +159,9 @@ def test_non_finite_land_values_do_not_leak():
     for x in (ts, td, *forcing.values()):
         x[land] = np.nan
     _assert_steps_match(grid, CASE_7B, ts, td, forcing)
-    from climt._components.codron_ocean.kernels_jax import ocean_step_jax
-    # Only test of ocean_step_jax with a NumPy OceanGrid, and of finite sea values.
-    jts, jtd, jdiags = ocean_step_jax(jnp.asarray(ts), jnp.asarray(td),
-                                      _jax_forcing(forcing), grid, CASE_7B, 3 * 3600.0)
+    # Only test of JAX arrays with a NumPy OceanGrid, and of finite sea values.
+    jts, jtd, jdiags = ocean_step(jnp.asarray(ts), jnp.asarray(td),
+                                  _jax_forcing(forcing), grid, CASE_7B, 3 * 3600.0)
     for x in (jts, jtd):
         x = np.asarray(x)
         assert np.all(np.isnan(x[land]))
@@ -232,12 +214,10 @@ def _switch_state(ts, td, tau_x, tau_y, grid, params):
     dzt = (0.5 * (dz[:-1] + dz[1:]))[open_m]
     tbar = 0.5 * (ts + td)
     dtbar_dy = ((tbar[1:] - tbar[:-1]) / grid.dy_m[1:-1, None])[open_m]
-    m_gm = kernels.gm_mass_flux(ts, td, grid, params)
-    _, _, w_ek = kernels._horizontal(ts, td, m_m, m_z, grid)
-    _, _, w_gm = kernels._horizontal(ts, td, m_gm, np.zeros_like(ts), grid)
+    _, upward = kernels.transport_rates(np.stack([ts, td]), (m_m, m_z), grid, params)
     return {"m_zonal": m_z[grid.open_z > 0], "dzt": dzt,
             "slope": dtbar_dy * params.gm_vertical_scale / dzt,
-            "w": (w_ek + w_gm)[sea]}
+            "w": (upward * grid.area)[sea]}
 
 
 def _assert_switches_away_from(s, grid, ts, td, forcing, params):
@@ -275,7 +255,6 @@ def _assert_switches_away_from(s, grid, ts, td, forcing, params):
 
 
 def test_gradient_matches_finite_difference():
-    from climt._components.codron_ocean.kernels_jax import grid_to_jax, ocean_step_jax
     grid = _grid()
     ts, td, forcing = _gradient_fields(grid)
     _assert_switches_away_from(1.0, grid, ts, td, forcing, CASE_7B)
@@ -288,7 +267,7 @@ def test_gradient_matches_finite_difference():
         f = dict(jforcing, tau_x=s * jforcing["tau_x"])
         x, y = jnp.asarray(ts), jnp.asarray(td)
         for _ in range(NSTEPS):
-            x, y, _ = ocean_step_jax(x, y, f, jgrid, CASE_7B, STEP)
+            x, y, _ = ocean_step(x, y, f, jgrid, CASE_7B, STEP)
         return jnp.sum(area * x) / jnp.sum(area)
 
     grad = float(jax.grad(g)(1.0))
@@ -398,29 +377,19 @@ def test_component_jax_dispatch_refuses_unstable_substep():
 # --- traced numeric parameters ------------------------------------------------
 
 def _one_hour_loss(grid, ts, td, forcing):
-    from climt._components.codron_ocean.kernels_jax import (
-        _ocean_step, split_parameters)
-    jgrid = grid_to_jax_arrays(grid)
+    jgrid = grid_to_jax(grid)
     switches, numbers = split_parameters(CASE_7B)
     area = jnp.asarray(grid.area)
-    args = (jnp.asarray(ts), jnp.asarray(td), jnp.asarray(forcing["tau_x"]),
-            jnp.asarray(forcing["tau_y"]),
-            jnp.asarray(forcing["net_downward_heat_flux"]))
+    args = (jnp.asarray(ts), jnp.asarray(td), _jax_forcing(forcing))
 
     def loss(name, value):
         nums = numbers._replace(**{name: value})
-        x, _, _ = _ocean_step(*args, None, jgrid, nums, switches, 3600.0)
+        x, _, _ = ocean_step(*args, jgrid, join_parameters(switches, nums), 3600.0)
         # sum(area * ts_new**2) is ~4e19, so its round-off swamps a central
         # difference; the one-step change keeps the same gradient structure.
         return jnp.sum(area * (x - args[0])**2)
 
     return numbers, loss
-
-
-def grid_to_jax_arrays(grid):
-    from climt._components.codron_ocean.kernels_jax import _GridArrays, grid_to_jax
-    jgrid = grid_to_jax(grid)
-    return _GridArrays(**{n: getattr(jgrid, n) for n in _GridArrays._fields})
 
 
 @pytest.mark.parametrize("name", ["ekman_friction", "gm_diffusivity",
@@ -437,18 +406,16 @@ def test_grad_wrt_numbers_matches_finite_difference(name):
 
 
 def test_no_recompile_when_numbers_change():
-    from climt._components.codron_ocean.kernels_jax import _ocean_step
     grid = _grid()
     ts, td, forcing = _random_fields(grid, seed=3)
     _, loss = _one_hour_loss(grid, ts, td, forcing)
     loss("gm_diffusivity", 2000.0).block_until_ready()
-    before = _ocean_step._cache_size()
+    before = compiled_step()._cache_size()
     loss("gm_diffusivity", 1500.0).block_until_ready()
-    assert _ocean_step._cache_size() == before
+    assert compiled_step()._cache_size() == before
 
 
 def test_numbers_hold_minimum_temperature_and_switches_hash():
-    from climt._components.codron_ocean.kernels_jax import split_parameters
     switches, numbers = split_parameters(CASE_7B)
     hash(switches)
     assert numbers.minimum_temperature == float("-inf")
@@ -456,3 +423,4 @@ def test_numbers_hold_minimum_temperature_and_switches_hash():
                                      "diffusion", "convective_adjustment",
                                      "substep_seconds"}
     assert set(switches._fields) | set(numbers._fields) == set(CASE_7B._fields)
+    assert join_parameters(switches, numbers) == CASE_7B
