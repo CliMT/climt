@@ -58,9 +58,8 @@ Optional parts::
     pip install "climt[io]"      # output to zarr and parquet, restarts
     pip install "climt[lbl]"     # line-by-line radiation
 
-The dynamical core for global models is a separate package, gfs_dynamical_core_::
-
-    pip install "gfs_dynamical_core>=0.3.6"
+The dynamical core for global models is a separate package, gfs_dynamical_core_ (0.3.6 or
+newer). Its page says how to install it.
 
 See the documentation_ for more.
 

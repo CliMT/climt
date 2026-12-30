@@ -18,8 +18,11 @@ REQUIRED = ["GrayLongwaveRadiation", "CorkLongwaveRadiation", "HeldSuarez",
             "EmanuelConvectionPython", "Frierson06LongwaveOpticalDepth",
             "RRTMGLongwave", "RRTMGShortwave", "EmanuelConvection", "SlabSurface"]
 COMPILABLE = (sympl.TendencyComponent, sympl.ImplicitTendencyComponent, sympl.DiagnosticComponent)
+# Its lines are a download, and its number of wavenumbers is not in the state, so
+# compile_component refuses it: tests/test_lbl_component.py.
+DOWNLOADS = ["LineByLineLongwaveRadiation"]
 OTHERS = sorted(c.__name__ for c in _components.__all__
-                if issubclass(c, COMPILABLE) and c.__name__ not in REQUIRED)
+                if issubclass(c, COMPILABLE) and c.__name__ not in REQUIRED + DOWNLOADS)
 STEPPERS = ["SimplePhysics", "GridScaleCondensation", "SimpleBoundaryLayer", "DryConvectiveAdjustment"]
 ICE_STEPPERS = ["IceSheet", "LandIce", "SeaIce"]  # an input that grows dims
 OTHER_STEPPERS = sorted(c.__name__ for c in _components.__all__
