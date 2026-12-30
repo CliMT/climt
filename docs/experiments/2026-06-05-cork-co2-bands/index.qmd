@@ -1,232 +1,195 @@
 ---
-title: "What it takes to build a longwave scheme that rivals RRTMG"
-description: "A cork correlated-k table ran 11 K too warm. Chasing down why — and the dead-ends along the way — turned into a lesson in how correlated-k really works, and how it fails."
+title: "Why our first longwave scheme was too warm"
+description: "Our first CORK column ran 10 K warmer than RRTMG. Half the error came from what we put together inside a band, and the other half from how we moved between the entries of the table. We found the second half six months late."
 date: 2026-06-05
+date-modified: 2026-12-30
 author: "Joy Monteiro"
 bibliography: ../../../references.bib
-categories: [radiation, cork, correlated-k]
+categories: [radiation, CORK, correlated-k]
 toc: true
 ---
 
-## 1. The symptom
+*A dated record: the numbers belong to the versions named in the text, up to climt 1.0.0, and are
+not updated when the code changes. This post was rewritten on 30 December 2026. The first version
+blamed the last part of the error on a limit of the correlated-k method, which turned out to be
+wrong.*
 
-Here is a moist column relaxed to radiative–convective equilibrium (RCE) two
-ways: once with RRTMG-LW, the workhorse longwave scheme, and once with climt's
-cork longwave (`CorkLongwaveRadiation`) using its first-cut **4-band**
-Earth table. Same shortwave, same convection, same surface. Only the longwave
-differs.
+A correlated-k scheme replaces the 32,000 or so wavenumbers of a line-by-line calculation with
+about a hundred absorption coefficients, which it looks up in a table. Such a table can go wrong in
+two places. The
+first is inside a band, when we put together wavenumbers whose absorption changes in different
+ways as we go up through the atmosphere. The second is between the entries of the table: the model
+almost always needs the absorption at a temperature, pressure and humidity that the table does not
+contain, and has to work it out from the neighbouring entries.
 
-![Moist RCE temperature profiles, before vs after. ★ marks the tropopause located by the θ-curvature criterion of §7.](_artifacts/rce_before_after.png)
+The first is what one usually worries about, and it is where we went looking. The second turned
+out to matter nearly as much.
 
-Look at the left panel. The cork column (blue) is far warmer than RRTMG
-(green) through the whole troposphere. The numbers are stark:
+## The symptom
 
-| quantity (moist RCE) | 4-band default | vs RRTMG |
-|---|---|---|
-| surface temperature | **+10.5 K warmer** | runaway |
-| surface humidity | 5.58 g/kg | vs 2.05 (≈3× too moist) |
-| tropopause (θ-curvature) | ≈23 hPa | vs 238 hPa — nowhere close |
+CORK is climt's correlated-k radiation scheme, and its first longwave table for the Earth had four
+bands. To see how well it did, we ran a single moist column towards radiative–convective
+equilibrium twice, once with CORK and once with RRTMG, keeping the sunlight, the convection and the
+surface the same. After 200 days, the surface was 10.5 K warmer with CORK, and the air just above
+it held 5.6 g/kg of water vapour instead of 2.1. The columns were still adjusting at this point,
+and in a longer run with a similar table the difference grew to 20 K.
 
-A +11 K surface bias with a humidity runaway is not a tuning problem; it is a
-*the scheme is wrong* problem. The detective question for the rest of this post:
-**is it the line data, or the scheme?**
+![The moist column after 200 days with CORK (blue) and RRTMG (green). Left: the first table, with
+four bands. Right: the 14-band table as it was on 14 December 2026. The stars mark the
+tropopause.](_artifacts/rce_before_after.png)
 
-## 2. A primer: the k-distribution, and the one assumption it rests on
+It is hard to find the reason for such an error in this column, because everything in it responds
+to everything else: a warmer column holds more water vapour, which traps more longwave radiation,
+which warms the column further. So we took one fixed column instead, with the surface at 288 K and
+15 g/kg of water vapour near it, and calculated the outgoing longwave radiation just once.
 
-::: {.callout-note collapse="true"}
-## How correlated-k works (expand if it's new)
+What should we expect? A line-by-line calculation for this column gives 246.8 W m⁻². It uses the
+same line data, the same water vapour continuum [@mlawer2012] and the same diffusivity factor as
+our tables. Thus, a perfect table would give 246.8 as well, and any difference is an error of the
+table. RRTMG gives 242.6. The first table that we built from these line data, with six bands, gave
+191.2: it trapped 56 W m⁻² too much.
 
-A longwave band spans many wavenumbers ν, and the gas absorption coefficient
-k(ν) varies wildly across it — by orders of magnitude between a transparent gap
-and the centre of an absorption line. The band-averaged transmission through a
-column of absorber amount $u$ is
+The figure below shows where those 56 W m⁻² went.
 
-$$\mathcal{T}(u) = \big\langle e^{-k(\nu)\,u} \big\rangle_\nu .$$
+![Error in the outgoing longwave radiation of the fixed moist column after each change to the
+table. The first six values are from our log of June 2026. We recomputed the last two for this
+post, using the June table and changing only the interpolation.](_artifacts/table_ladder.png)
 
-You **cannot** replace $k(\nu)$ by its mean: the average of an exponential is not
-the exponential of the average. Line-by-line integration does it honestly but is
-far too expensive for a climate model.
+## Inside a band
 
-The **k-distribution** trick: that integral only depends on the *distribution* of
-k-values in the band, not on where in ν they sit. So sort k(ν) from weakest to
-strongest. You get a smooth, monotonic curve $k(g)$, where $g \in [0,1]$ is the
-cumulative fraction of the band. A handful of quadrature points on $k(g)$ — the
-**g-points** — then integrate the transmission cheaply. Low-g points are the
-transparent gaps that radiate to space; high-g points are the saturated line
-cores.
+The transmission of a band, averaged over its wavenumbers, is
 
-The **"correlated"** part is the load-bearing assumption. Stacking many layers
-requires that the *rank ordering* of k(ν) is preserved with height — that a given
-g-point corresponds to the same wavenumbers at every level. That holds when one
-absorber, scaling smoothly with pressure and temperature, dominates the band.
-:::
+$$\overline{\mathcal{T}} = \overline{\exp(-k\,u)},$$
 
-Keep that last assumption in mind. It is exactly what will break.
+where $k$ is the absorption coefficient at each wavenumber and $u$ is the amount of absorber. The
+average does not depend on the order in which we take the wavenumbers. We can therefore sort them
+from the weakest $k$ to the strongest, and describe the smooth curve that results with a few
+points, called g-points. To put it another way, we remember how much of the band absorbs strongly,
+and forget where in the band this happens.
 
-## 3. Isolating the culprit
+This works for a single layer. For many layers on top of each other, we need one more assumption:
+the wavenumbers that absorb weakly near the surface must also be the ones that absorb weakly higher
+up. ([Chapter 4](../../radiative-transfer/04-correlated-k.qmd) of the radiative transfer
+walkthrough has the details.)
 
-The clean way to split "line data" from "scheme" is to compare against
-**line-by-line** truth — the absorption computed wavenumber by wavenumber, with no
-k-distribution approximation at all.
+This is where wide bands get into trouble. Our six-band table had one band from 800 to 1800 cm⁻¹,
+which contains both the atmospheric window, where water vapour absorbs weakly and mostly through
+its continuum, and a region full of strong water vapour lines. There is no reason for these two to
+change together with height. In the sorted curve they appear as a nearly flat part followed by a
+steep one:
 
-![Line-by-line spectral OLR (grey), with the band-integrated totals from line-by-line, cork, and RRTMG.](_artifacts/lbl_overlay.png)
+![Left: the sorted absorption coefficients of the 800–1800 cm⁻¹ band, from dry to moist air.
+Right: the same band (red) next to two others that do not have this
+step.](_artifacts/kg_window_band.png)
 
-The line-by-line total matches RRTMG. The cork scheme, fed the *same*
-line data, traps more — its outgoing longwave is too low. The line data is fine.
-**The correlated-k scheme is the culprit.** Now we have to find out where inside
-it the error lives.
+Splitting this band at 1250 cm⁻¹ recovered 20 W m⁻². Going from there to 12 and then to 14 bands
+recovered another 9.
 
-## 4. The dead-ends (this is the useful part)
+More bands did not always help, though. In one attempt we divided the window further and moved its
+upper edge from 1250 to 1180 cm⁻¹. The error grew by 3 W m⁻², most likely because the transparent part
+between 1180 and 1250 cm⁻¹ was now in the same band as the strong lines. Thus, where we place the edges
+matters, and not just how many bands we have.
 
-The obvious instinct is that the scheme is under-resolved. It isn't, and watching
-the obvious fixes fail is how you learn what the problem actually is.
+## Between the entries
 
-::: {.callout-warning}
-## What did *not* work
+Our June table had an entry for every factor of ten in pressure and in water vapour, and for every
+60 K in temperature. In between, we joined the entries with a straight line:
 
-- **More g-points (8 → 16 → 32).** The over-trapping barely moves. If this were a
-  quadrature-resolution problem, more g-points would fix it. They don't.
-- **Finer vertical resolution.** Same story — no help.
-- **Boosting the line wings.** A hack; rejected.
+$$k = (1-f)\,k_1 + f\,k_2,$$
 
-When throwing resolution at an error doesn't move it, you are not fighting a
-numerical problem. You are fighting a **structural** assumption — here, the
-correlated-k spectral-correlation floor. That reframing is what points at the two
-real levers below.
-:::
+where $k_1$ and $k_2$ are the neighbouring entries and $f$ is how far we are from the first one,
+measured in temperature, or in the logarithm of pressure or of water vapour.
 
-## 5. Root cause #1 — the water-vapour continuum (the dominant moist lever)
+This seems harmless, but absorption does not change along straight lines. The continuum increases
+roughly as the square of the amount of water vapour, the absorption far from the centre of a line
+increases in proportion to pressure, and the strength of a line changes exponentially with
+temperature. All of these curves bend upwards, and a straight line joining two points on such a
+curve always lies above it. The table therefore absorbed too much at nearly every level, and since
+the error had the same sign everywhere, it added up through the column.
 
-The H₂O continuum [@mlawer2012] is a broad, slowly varying absorption that rides
-underneath the lines. The first-cut table folded it *into* the line-sorted
-k-distribution and interpolated it linearly across log-spaced humidity nodes.
-Because the continuum scales roughly with the square of water-vapour amount,
-linear interpolation across log-spaced nodes systematically over-shoots — and it
-over-traps by about **17 W/m²** in the moist column.
+How large can this be? Take the continuum halfway between 1 % and 10 % water vapour. If it
+increases as the square, the entries are 1 and 100 in some unit, and the correct value is 10. The
+straight line gives 50.5, which is five times too much. The next figure shows that this is what
+happened in our table. We can tell because the table we built in December has an additional entry
+exactly there.
 
-::: {.callout-tip}
-## The fix (engineering)
+![Continuum absorption coefficient between two neighbouring entries of the June table, for
+800–980 cm⁻¹ at 290 K and 1000 hPa. The diamond is an entry that only the December table
+has.](_artifacts/straight_line.png)
 
-Decouple it. Build the k-distribution from the **lines only**, and carry the
-continuum as a separate, band-grey term interpolated in log-X. This is precisely
-the separation RRTMG uses — its `tauself` / `taufor` self- and foreign-continuum
-paths [@mlawer1997]. Same physics, split into the two pieces that each
-interpolate cleanly.
-:::
+The remedy is to draw the straight line in $\ln k$ instead of $k$:
 
-## 6. Root cause #2 — band structure (the lumped window)
+$$\ln k = (1-f)\,\ln k_1 + f\,\ln k_2 .$$
 
-The second lever is the one the primer warned about. The 4-band table lumps the
-entire 800–1800 cm⁻¹ region into a single band — but that region contains **two
-spectrally distinct populations**: the transparent 8–12 µm window, and the opaque
-H₂O ν₂ band. Sort them together and you get the tell-tale shape:
+This is exact whenever $k$ is some power of pressure or water vapour. For the entry in the figure,
+it is wrong by 5 % instead of a factor of five.
 
-![k(g) for the lumped window band (left): dry it is low and smooth, but moist it grows a low-g *shelf* (the window) and a high-g *cliff* (the H₂O lines). Right: the lumped two-piece curve next to spectrally coherent bands.](_artifacts/kg_window_band.png)
+We found this in the continuum first. The continuum varies smoothly across a band, so we took it
+out of the sorted coefficients and gave it a table of its own; RRTMG treats it separately as well
+[@mlawer1997]. To our surprise, this made the error larger, by 5 W m⁻². Only when we also
+interpolated its logarithm did the error fall, by 21 W m⁻². We had used $\ln k$ for carbon dioxide
+too, since a test in which we left out some entries and tried to predict them had shown errors of
+up to 31 % with straight lines and 5.5 % with logarithms (these are 95th percentiles).
 
-That shelf-and-cliff is the fingerprint of two populations in one band. One shared
-Planck weight and one shared set of g-points cannot represent both at once, so the
-transparent half can't open up and gets over-absorbed. Notice the error is
-**invisible when dry** (both halves are transparent) and switches on with water
-vapour — exactly the dry/moist signature we measured.
+So, by June we had met the same problem along two axes of the table, and we did not ask whether the
+others had it as well. There were 11.5 W m⁻² left, which we put down to the correlated-k method
+itself. They were due to the straight lines that remained. If we take the June table, leave every
+number in it as it is, and use $\ln k$ for the water vapour lines, the error falls from 11.5 to
+7.5 W m⁻². If we do the same for temperature and pressure, it falls to 1.3.
 
-The fix is surgical: a **14-band** partition that isolates the window and refines
-the far-IR and ν₂ regions, so each band is again a single coherent population.
+Adding this up, changing the bands recovered about 28 W m⁻² and changing the interpolation about
+26. The exact split depends on the order in which we made the changes, but neither would have been
+enough without the other.
 
-## 7. The payoff — and which diagnostic to trust
+## Why it took us so long
 
-Put both fixes together — decoupled continuum + 14-band structure — and re-run the
-same moist RCE (the right panel of the first figure):
+We had checked whether the error was due to a lack of resolution. Going from 8 to 32 g-points
+changed the outgoing longwave radiation by 0.02 W m⁻², and going from 40 to 160 levels changed it
+by about as little. We concluded that the error had to be something structural in the method.
 
-| quantity (moist RCE vs RRTMG) | 4-band | 14-band |
-|---|---|---|
-| surface temperature | +10.5 K | **+0.7 K** |
-| dry surface temperature | — | +0.8 K |
-| surface humidity | 5.58 vs 2.05 g/kg | 2.22 vs 2.05 |
-| tropopause (θ-curvature) | 23 hPa vs RRTMG 238 | **238 hPa — co-located** |
+This does not follow. A table has more than one kind of resolution, and we had increased the two
+that did not matter. The one that did was the spacing between the entries. When we finally tried
+it in December, on another column and a newer table, entries every 20 K and four for every factor
+of ten in pressure reduced the error from 5.1 to 1.0 W m⁻², even with straight lines.
 
-The warm runaway is gone, the humidity is sane, and the cork tropopause
-now sits right on top of RRTMG's.
+## What is left
 
-::: {.callout-note}
-## Numbers rerun on 21 Dec 2026
+In the moist column, almost nothing: 1.3 W m⁻² with the June entries, and 0.6 with the additional
+humidity entries of December.
 
-The moist-RCE figure and the numbers in both tables were regenerated after
-cork began interpolating k geometrically along the H₂O axis (14 Dec 2026).
-When this post was first written the 4-band column ran +11.9 K warm
-(6.49 g/kg) and the 14-band column +2.0 K (2.38 g/kg); the tropopause
-pressures did not move.
-:::
+If we remove all the water vapour from the column, the same change of rule reduces the error only
+from 11 to 7 W m⁻². We think that this is because the smallest amount of water vapour in the June
+table is one part per million, so that a dry column is never really dry. Today's table goes down to
+a hundredth of that, and adding one part per million of water vapour to the dry column lowers its
+outgoing longwave radiation by 6.5 W m⁻². We have not tested this with the June table itself.
 
-::: {.callout-tip}
-## A diagnostic that survives a broken climate
+There is also a catch. All of this compares a table with a line-by-line calculation that uses the
+same line data, and those line data had an error of their own, which happened to have the opposite
+sign. This is largely why the column on the right of the first figure is only 0.7 K warmer than
+RRTMG, although its table still used straight lines in temperature and pressure. That is a story in
+itself, and we leave it for another post.
 
-Locating the tropopause turned out to need its own work. The simple "potential
-temperature exceeds the surface value by 10 K" marker mislocated the runaway
-column badly — it reported a tropopause near **583 hPa**, deep in the
-mid-troposphere, which is physically nonsense. This post instead uses a
-**θ-curvature** criterion: the tropopause is the kink where potential temperature
-stops being convectively well-mixed and shoots up into the stratosphere — the
-level of maximum |d²θ/d(ln p)²|. It locates the well-behaved 14-band column at
-238 hPa (matching RRTMG) and correctly reports the broken 4-band column as
-pathological — convection driven absurdly deep, tropopause near 23 hPa. You can
-read it in `scripts/experiments/tropopause.py`.
-:::
+The table that ships with climt 1.0.0 as `earth_low_res_lw` uses newer line data and $\ln k$ along
+every axis, and has 14 bands with 3 g-points each. On the two columns that we used to test it, its
+outgoing longwave radiation is within 0.7 W m⁻² of line-by-line, and after 500 days the moist
+column is 0.5 K warmer than with RRTMG.
 
-::: {.callout-note}
-## Which error metric should you believe?
+## If you build your own table
 
-There's a trap here worth internalising. A **fixed-profile** single-column
-comparison reads about +11 W/m² of over-trapping for *both* the prototype and the
-shipped 14-band table — it looks like the band work barely helped. Yet the
-self-adjusting RCE column converges to within 0.7 K. The fixed-profile metric
-**over-states** the error a column that can adjust its own humidity and lapse rate
-actually incurs. Always match the diagnostic to the question you're asking.
-:::
+Leave out an entry, predict it from its neighbours, and compare the two. This takes a few minutes,
+does not need a line-by-line model, and should be done along every axis of the table. It could have
+saved us six months.
 
-## 8. Two more things this bought us
+## Reproducing this
 
-**Fast vs faithful.** Making the table faithful — 14 bands, 8 g-points, a runtime
-CO₂ axis — made the *Python* optical-depth and Planck assembly the bottleneck, not
-the physics. Compiling the two hot loops with Numba's `@njit(parallel=True)` (on
-top of the already-compiled transport kernel) recovered all of it, bit-for-bit:
+[`cork_table_ladder.py`](https://github.com/CliMT/climt/blob/develop/scripts/experiments/cork_table_ladder.py)
+takes the June and December tables out of the git history, changes the interpolation, and draws the
+second and fourth figures. With straight lines it gives back the errors that we wrote down in June,
+11.5 W m⁻² for the moist column and 11.0 for the dry one. The tables with 6, 7 and 12 bands no
+longer exist, so those numbers come from our
+[log](https://github.com/CliMT/climt/blob/develop/docs/superpowers/plans/2026-05-16-cork-co2-band-refinement.md).
+The [companion notebook](cork_co2_bands.ipynb) reads the saved results, if you would like to look at
+them yourself.
 
-![Longwave throughput. The faithful 14-band cork scheme is faster than RRTMG.](_artifacts/throughput.png)
-
-The faithful scheme ends up **faster than RRTMG** — 73.5 against 91.4 µs/column
-in the run the figure above was built from, a ratio of 0.80. Your absolute numbers
-will vary with machine, thread count and column count; it is the ratio that
-carries the point, and the notebook alongside this page records a different
-machine at 52.9 against 63.3. The lesson is that accuracy and speed were never the
-trade-off — the cost was un-compiled assembly loops.
-
-**The free knob.** The same table is CO₂-adjustable from 10 to 10 000 ppm through
-a single runtime axis, interpolated geometrically (log-k against log-X_CO₂).
-Interpolating CO₂ *between* table nodes turns out to be fidelity-free: the
-off-node bias against line-by-line equals the on-node bias. (A leave-one-out test
-puts log-k interpolation at 5.5 % vs 30.9 % for linear-k.) The probe lives in
-`scripts/experiments/eval_co2_interp_accuracy.py`.
-
-## 9. The answer key
-
-The shipped recipe, for reference:
-
-- **14 bands**, edges (cm⁻¹): `10, 250, 350, 500, 630, 700, 800, 980, 1080, 1180,
-  1250, 1400, 1600, 1800, 3250`; **8 g-points** per band.
-- **Line-only** k-distribution + a **decoupled band-grey H₂O continuum**, log-X
-  interpolated.
-- A runtime **CO₂ axis** (10 log nodes, 10–10 000 ppm).
-- Quadrilinear interpolation: T (linear), log p (linear), log X_H₂O (linear-k),
-  log X_CO₂ (**log-k**).
-
-The cork optics follow the analytic non-grey framework of
-@parmentier2014; the table ships as `earth_low_res_lw`, with the original 4-band
-table preserved as `earth_low_res_lw_4band_ngpt2_before` for the before/after
-comparison above.
-
-## Try it yourself
-
-Every figure and number above is reproduced by the companion notebook, which
-loads the same regenerated artifacts and re-runs the analysis. Run it in the
-`climt` environment, or read it through here:
-
-{{< embed cork_co2_bands.ipynb echo=true >}}
+The first version of this post also compared the speed of CORK and RRTMG, which is now in the
+[performance appendix](../../radiative-transfer/performance.qmd).
