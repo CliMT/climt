@@ -59,7 +59,7 @@ class LineByLineLongwaveRadiation(DiagnosticComponent):
             place of ``n_angles``.
         isotopologues: (1,) for each gas's most abundant one, or "all". Use "all"
             to compare with CORK or RRTMG: it lowers the OLR of a mid-latitude
-            summer column by 1.7 W m-2.
+            summer column by 1.8 W m-2.
         source: "hitran", or the path of a HITRAN .par file with every gas.
 
     ``wavenumber`` holds the centres of the output bins and ``wavenumber_edges``
@@ -77,7 +77,7 @@ class LineByLineLongwaveRadiation(DiagnosticComponent):
                  nu_max=3000.0, resolution=0.01, output_bin_width=1.0, native_range=None,
                  surface_emissivity=1.0, n_angles=4, diffusivity=None, isotopologues=(1,),
                  source="hitran", **kwargs):
-        self._gases = tuple(g.upper() for g in gases)
+        self._gases = tuple(dict.fromkeys(g.upper() for g in gases))     # each once
         amounts = dict.fromkeys(
             [*self._gases, *(gas for pair in cia for gas in pair.split("-"))])
         unknown = [g for g in amounts if g != "H2O" and g not in STATE_NAMES]

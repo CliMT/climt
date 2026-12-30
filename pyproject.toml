@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "climt"
-version = "0.31.0"
+version = "1.0.0"
 description = "CliMT is a Toolkit for building Earth system models in Python."
 readme = "README.rst"
 requires-python = ">=3.11"
@@ -19,6 +19,9 @@ classifiers = [
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
 ]
 dependencies = [
     "numpy>=1.16.0",
@@ -27,7 +30,7 @@ dependencies = [
     "xarray>=0.8.0",
     "sympl>=0.5.2",
     "importlib_resources",
-    'climt-fortran>=2,<3; sys_platform != "emscripten"',
+    'climt-fortran>=2.2,<3; sys_platform != "emscripten"',
 ]
 
 [project.optional-dependencies]

@@ -309,6 +309,17 @@ it depends on gets one too.
 - Name tasks, runs and issues in words ("the AMIP run with observed SST"),
   with an issue number as a link if there is one, never by codes such as E2.
 
+## Releases
+
+- Releasing means merging `develop` into the main branch, which is called
+  `master` in this repository. Every release is tagged on `master`: climt
+  (`vX.Y.Z`) and `climt-fortran` (`fortran-vX.Y.Z`). Never tag one on `develop`
+  or on a work branch.
+- Merge through a pull request from `develop` to `master`, with a merge commit,
+  not a squash. Nothing else goes into `master`.
+- The merge also publishes the stable docs, so make it when the release is
+  ready to go out. The steps are in `climt_release_checks.txt`.
+
 ## sympl
 
 Constants and the condensible map belong to sympl (`github.com/mcgibbon/sympl`,
