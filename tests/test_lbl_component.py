@@ -213,3 +213,9 @@ def test_a_gas_named_twice_counts_once():
     once, twice = component(gases=("CO2",)), component(gases=("CO2", "co2"))
     olr = [values(c(mls_state(c, n_layers=5)), OLR) for c in (once, twice)]
     np.testing.assert_array_equal(*olr)
+
+
+def test_compile_component_refuses_the_wavenumber_dimension():
+    comp = component()
+    with pytest.raises(climt.CompileError, match="longwave_wavenumber"):
+        climt.compile_component(comp, mls_state(comp, n_layers=20))

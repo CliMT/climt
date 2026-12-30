@@ -74,7 +74,7 @@ def test_xsc_clamps_and_p0():
     assert k[0] > 0
 
 
-def test_mtckd_zero_above_range():
+def test_mtckd_zero_above_range(synthetic_mtckd):
     nu = np.array([25000.0, -100.0])
     assert np.all(continua.mtckd_self_k(nu, 280.0) == 0.0)
     assert np.all(continua.mtckd_foreign_k(nu, 1e5, 280.0) == 0.0)

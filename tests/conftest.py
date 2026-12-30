@@ -6,6 +6,10 @@ from sympl._core.backend import DataArrayBackend
 
 from climt import FortranUnavailableError
 
+# No test depends on whether HITRAN's site is up: tests fake the download, or
+# use files that are already there.
+os.environ["CLIMT_HITRAN_OFFLINE"] = "1"
+
 
 @pytest.hookimpl(hookwrapper=True)
 def pytest_runtest_makereport(item, call):
