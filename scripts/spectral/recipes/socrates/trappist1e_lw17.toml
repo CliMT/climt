@@ -1,0 +1,86 @@
+# TRAPPIST-1e LW, 17 bands: the counterpart of Giri's sp_lw_17_trappist1e
+# (ref:trappist_1e/mk_sp_lw_17_trappist1e). Ccorr_k options in comments.
+format = "socrates"
+kind = "lw"
+name = "sp_lw_17_trappist1e"
+description = "TRAPPIST-1e (THAI) LW: H2O, CO2 lines; H2O-H2O, CO2-CO2, N2-N2 continua"
+notes = [
+  "H2O-H2O overlap = 0 to match Giri's file; the THAI Mars file (sp_lw_17_dsa_mars) uses 1.",
+  "H2O continua: MT_CKD 4.3 foreign (added to the H2O lines) and self (block 19), as in the design spec; Giri's script used CAVIAR foreign and Elsey-Shine self.",
+  "Continuum grid pt_cont_100_400 (31 T, 100-400 K), the grid in Giri's compiled _k file; his script names pt_cia_1bar (13 T).",
+  "gas_order: bands 6-9 and 17 CO2 first, all others H2O first (scripts/experiments/socrates_spectral/gas_order/changes.json, k_eqv_scl).",
+]
+
+[bands]
+# prep_spec skeleton (mk_sp_lw_17_trappist_skel), wavenumbers in cm-1.
+edges_cm1 = [[1.0, 250.0], [250.0, 340.0], [340.0, 400.0], [400.0, 480.0],
+             [480.0, 520.0], [520.0, 570.0], [570.0, 750.0], [750.0, 860.0],
+             [860.0, 1110.0], [1110.0, 1150.0], [1150.0, 1200.0], [1200.0, 1310.0],
+             [1310.0, 1420.0], [1420.0, 1550.0], [1550.0, 1830.0], [1830.0, 2020.0],
+             [2020.0, 3000.0]]
+
+[weighting]
+kind = "planck"                                         # +p
+
+[lines.H2O]                                             # -lo 1 -l 1 1.1e3
+source = "hitran"                                       # HITRANonline, all isotopologues
+cutoff_cm1 = 25.0                                       # -c 2500.0 (m-1)
+[lines.H2O.socrates]
+max_path_kg_m2 = 1.1e3
+resolution_cm1 = 0.001                                  # -i 0.1 (m-1)
+tolerance = 1.0e-3                                      # -t
+subtract_cutoff_value = true                            # -k
+foreign_continuum = "mt_ckd"                            # -x (CAVIAR in Giri's script)
+
+[lines.CO2]                                             # -lo 2 -l 2 1.0e5
+source = "hitran"                                       # HITRANonline, all isotopologues
+cutoff_cm1 = 100.0                                      # -c 10000.0 (m-1)
+self_broadening_fractions = [0.0, 1.0]                  # -sb gas_fractions
+line_profile = "co2_perrin_hartmann_1989"               # -lp 2
+[lines.CO2.socrates]
+max_path_kg_m2 = 1.0e5
+resolution_cm1 = 0.001                                  # -i 0.1 (m-1)
+tolerance = 1.0e-3
+
+[continua.H2O-H2O]                                      # -ct 1 1 1.1e3 -lw h2o_map.nc
+source = "mt_ckd_self"
+[continua.H2O-H2O.socrates]
+max_path_kg2_m5 = 1.1e3
+use_line_weights_of = "H2O"
+overlap = 0
+tolerance = 1.0e-3
+
+[continua.CO2-CO2]                                      # -ct 2 2 1.0e6 -i 1.0
+source = "hitran_cia"
+file = "socrates:continua/CO2-CO2_2018.cia"
+[continua.CO2-CO2.socrates]
+max_path_kg2_m5 = 1.0e6
+resolution_cm1 = 0.01
+tolerance = 1.0e-3
+
+[continua.N2-N2]                                        # -ct 13 13 1.0e6 -i 1.0
+source = "hitran_cia"
+file = "ref:hitran_files/N2-N2_2021.cia"
+[continua.N2-N2.socrates]
+max_path_kg2_m5 = 1.0e6
+resolution_cm1 = 0.01
+tolerance = 1.0e-3
+
+[socrates.grid]
+pt_file = "socrates:gases/pt793"                       # -F (61 p x 13 T)
+continuum_pt_file = "socrates:continua/pt_cont_100_400"
+
+[socrates.gas_order]                                    # block 4 order; unlisted bands: recipe order
+6 = ["CO2", "H2O"]
+7 = ["CO2", "H2O"]
+8 = ["CO2", "H2O"]
+9 = ["CO2", "H2O"]
+17 = ["CO2", "H2O"]
+
+[socrates.clouds]
+copy_from = "ref:trappist_1e/sp_lw_17_trappist1e"       # blocks 10 (drop type 5), 12 (ice type 8)
+
+[socrates.planck_table]                                 # prep_spec 6: t, 1 500, 500
+t_min = 1.0
+t_max = 500.0
+n = 500

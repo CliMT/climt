@@ -2,72 +2,152 @@
 History
 =======
 
-Unreleased
-----------
+v.1.0.0
+-------
 
-* **Packaging** — climt is now a pure-Python package. The compiled extensions
-  (RRTMG, Fortran Emanuel convection, SimplePhysics, DCMIP initial conditions)
-  moved to the companion package ``climt-fortran``, which pip installs
-  automatically; on platforms without binaries it installs as an empty stub.
-  ``climt.list_components()`` reports which components are available and why
-  not, and using an unavailable one raises ``climt.FortranUnavailableError``
-  (an ``ImportError``) naming the fix. numba is an optional extra,
-  ``pip install "climt[numba]"``. Python 3.10 or newer is declared, and
-  ``setup.py`` is removed in favour of ``pyproject.toml``.
-  ``climt.has_fortran_extensions()`` now returns ``True`` only when all five
-  extension modules load; it used to check only ``_simple_physics``. The
-  ``CLIMT_PURE_PYTHON`` build variable is still accepted but does nothing,
-  since every climt build is now pure Python. For a development install,
-  ``pip install ./fortran`` (or ``CLIMT_FORTRAN_STUB=1 pip install ./fortran``
-  without a Fortran toolchain) must come before ``pip install -e .`` until
-  ``climt-fortran`` 1.0.0 is published on PyPI.
+Changes since 0.31.0. Every change in full, with the numbers behind it, is in
+``HISTORY-1.0-details.rst``.
 
-* **Fix (behaviour change)** — ``SimpleBoundaryLayer`` diffuses dry static
-  energy ``Cp T + g z`` instead of temperature, as Frierson, Held &
-  Zurita-Gotor (2006) do. Diffusing ``T`` itself pulled a well-mixed boundary
-  layer toward isothermal rather than dry-adiabatic, leaving a stable layer
-  near the ground. In a moist column that layer held Emanuel convection's
-  cloud-base closure negative, so the scheme barely fired. The bulk sensible
-  flux now uses ``T_s - (T_0 + g z_0 / Cp)``. ``diffuse='temperature'`` keeps
-  the old behaviour.
+What you have to change
+~~~~~~~~~~~~~~~~~~~~~~~
 
-* **Fix (behaviour change)** — ``GridScaleCondensation``'s
-  ``precipitation_amount`` diagnostic is now the ``kg m^-2`` accumulation it
-  declares. It was ``-1/1000`` of the true value: the layer thickness was
-  taken as ``p_int[k + 1] - p_int[k]`` although climt's interface pressures
-  are bottom-first (so every layer contributed with the wrong sign), and the
-  result was additionally divided by the density of liquid water, turning a
-  mass per unit area into a depth in metres. Anyone reading that diagnostic
-  saw a negative number a thousand times too small; the mm/day rate derived
-  from it was wrong by the same factor.
+* **Python and packages.** Python 3.11 or newer and sympl 0.5.2 or newer. climt itself is pure Python;
+  the Fortran radiation and convection are in ``climt-fortran`` (2.2 or newer), which pip installs with
+  it (not in Pyodide). ``climt.list_components()`` says what can run and what is missing, and a component that
+  cannot run raises ``climt.FortranUnavailableError``. Optional parts: ``climt[numba]``,
+  ``climt[jax]``, ``climt[io]``, ``climt[lbl]``.
+* **Renamed quantities.**
 
-* **Fix** — ``GridScaleCondensation`` no longer condenses in a layer whose
-  saturation specific humidity is non-positive. Near the model lid (20 Pa by
-  default) the Bolton denominator ``p - (1 - eps) * es`` can go negative for a
-  warm layer, which made ``q_sat`` negative; a bone-dry layer then read as
-  supersaturated and the component *created* water vapour and cooled the
-  layer, reporting it as negative precipitation. A dry column now reports
-  exactly ``0.0`` and is left untouched.
+  - ``zenith_angle`` is ``solar_zenith_angle``;
+  - ``eastward_wind_stress`` and ``northward_wind_stress`` are ``surface_downward_eastward_stress`` and
+    ``surface_downward_northward_stress``;
+  - ``sea_water_density`` is gone: ``SlabSurface`` reads ``surface_material_density`` over sea and land;
+  - ``SecondBEST``'s ``surface_drag_coefficient_for_heat`` and ``surface_drag_coefficient_for_momentum`` now
+    end in ``_in_air``, as elsewhere.
 
-* **Fix** — ``SimpleBoundaryLayer`` and ``EmanuelConvectionPython`` coerce the
-  timestep to a plain ``float`` before entering their numba kernels. Under
-  sympl's ``UnytBackend``, ``UnytTimeDelta.total_seconds()`` returns a
-  ``unyt_quantity`` in seconds; numba strips the units on the way in, but with
-  the JIT disabled — which is every Pyodide/in-browser run, since Pyodide has
-  no numba at all — the units survived into arithmetic with dimensionless
-  quantities and the components died with ``unyt.UnitOperationError``. Both
-  now run in the browser.
+* **Physical constants are not keywords.** They come from sympl's registry (``set_constant``, or a planet
+  profile). Gone: ``von_karman_constant`` of ``SimpleBoundaryLayer`` and ``specific_latent_heat_of_water`` of
+  ``BucketHydrology``.
+  ``SimplePhysics``, ``GrayLongwaveRadiation`` and ``DryConvectiveAdjustment`` read their constants when
+  they are built: build a new one after changing a constant.
+* **Drag, soil and albedo are components**, given to their parent as ``diagnostics=[...]``. So these
+  keywords are gone: ``roughness_length`` of ``SimpleBoundaryLayer`` (it reads
+  ``surface_roughness_length``, now in m), ``bulk_coefficient`` of ``BucketHydrology`` (use
+  ``ConstantDrag``), the four drag coefficients of ``SimplePhysics`` (now ``ReedJablonowskiDrag``'s), and
+  ``soil_type``, ``num_soil_layers``, ``soil_properties``, ``albedo``, ``surface_layer``, ``fluxes`` and
+  ``subsurface`` of ``SecondBEST``. ``SecondBEST`` steps cells whose ``area_type`` is ``land``, not
+  ``land_ice``, and its 2 m and 10 m diagnostics are now ``SurfaceLayerDiagnostics``'s.
+* **``SlabSurface`` has no Ekman option** (``include_ekman``). Prescribe
+  ``ocean_heat_transport_convergence``, or use ``CodronOcean`` for wind-driven transport.
+* **Planet profiles.** ``[condensible] species`` takes sympl's names (``water``, ``methane``,
+  ``carbon_dioxide``), constants are named after the species (``density_of_liquid_methane``), and
+  ``triple_point_pressure_of_<species>`` is required. Gas amounts go in ``[composition]`` and the orbit in
+  ``[orbit]``. An old profile is refused with a message.
+* **Model top.** It belongs to the grid, ``get_grid(p_toa_in_Pa=...)``. The constant
+  ``top_of_model_pressure`` is gone.
+* **Default states.** ``get_default_state`` sizes the radiation bands from the components it is given, and
+  raises if they disagree. Pass it every radiation component of the run.
 
-* **Fix** — ``CorkLongwaveRadiation`` raises when its longwave result is not
-  finite, instead of returning NaN. A blown-up column now says so at the point
-  it blows up, rather than silently producing an empty figure several steps
-  later.
+Results that change
+~~~~~~~~~~~~~~~~~~~
 
-* **Docs** — the in-browser *Modelling Tour* pages gain their time-integration
-  helpers in ``docs/modelling-tour/_tour/`` (``stepping``, ``budgets``,
-  ``states``, ``assets``, ``tables``), all exercised natively by
-  ``tests/test_modelling_tour.py``. The standalone live-RCE walkthrough
-  (``docs/radiative-transfer/09-live-rce.qmd``) is retired into that tour.
+An Earth run repeated with 1.0 does not give the numbers of 0.31.0. The largest causes:
+
+* **CORK shortwave.** ``earth_low_res_sw`` is a new table with H2O, CO2, O3, O2 and CH4 (it had only
+  H2O). On six cloudy snapshots of an AMIP run the air absorbs 18 W m^-2 more sunlight in the global mean
+  and the ground 11 less, each within 2 W m^-2 of RRTMG.
+* **CORK longwave.** ``earth_low_res_lw`` is a new table; the old one's outgoing longwave was up to 5
+  W m^-2 too low. Absorption is interpolated in its logarithm along the water axis, which makes moist
+  columns less opaque. The Mars and TRAPPIST-1e tables are rebuilt; TRAPPIST-1e with 1 bar of CO2 loses 22
+  W m^-2 less to space.
+* **``SimpleBoundaryLayer``** mixes dry static energy, not temperature, so a mixed layer is dry adiabatic
+  and moist convection above it can start. ``diffuse="temperature"`` is the old scheme.
+* **Land.** Bare soil reflects twice as much in the near infrared as in the visible (it had the sea's
+  0.06). The bucket evaporates about 10 % less for a given latent heat flux, since it uses the same latent
+  heat as the rest of climt. Boundary layers over ``SecondBEST`` use its roughness length, 0.01 m.
+* **Constants.** Ice melts at 273.15 K (was 273.0), sea water has a density of 1026 kg m^-3 and a heat
+  capacity of 3991.87 J kg^-1 K^-1, and Emanuel's convection uses the same constants of water as the rest
+  of climt. Earth's rotation rate is 7.292115e-5 s^-1.
+* **Titan.** Methane's latent heat, saturation curve and freezing are derived from measured properties, and
+  condensation, boundary layers and simple physics follow the planet's condensible. They treated Titan's
+  methane as water. Emanuel's fall speeds are scaled to the planet's gravity and air.
+
+New
+~~~
+
+*Radiation*
+
+* ``SocratesLongwave`` and ``SocratesShortwave``: the Met Office's SOCRATES 25.11, with spectral files for
+  Earth, and for TRAPPIST-1e and Mars downloaded on first use. Runs on OpenMP threads.
+* CORK: ``earth_lw`` (now the default longwave table) and ``earth_sw``, with the common greenhouse gases at the
+  amounts in the state; ``earth_high_res_lw``, downloaded on first use; and ``CorkCloudOptics`` for clouds.
+* ``LineByLineLongwaveRadiation`` and ``climt.lbl``: clear-sky spectra line by line from HITRAN, to look at
+  and to check other schemes against (``climt[lbl]``).
+* ``python -m scripts.spectral`` in the repository builds CORK tables and SOCRATES spectral files from one
+  recipe, and searches for the best bands.
+* ``KeplerInstellation``: the star's position and distance for any planet with an orbit; ``planet_day``,
+  ``planet_year`` and ``planet_date``.
+
+*Clouds, condensation and convection*
+
+* ``SimCloud`` (diagnostic clouds), ``GrundnerCloudCover``, ``SundqvistCondensation`` (prognostic cloud water
+  and ice), ``HuangCondensation`` (condensation to liquid and ice) and ``InCloudWaterPath``.
+* Emanuel's convection moves every tracer registered with ``sympl.register_tracer``, can detrain cloud
+  condensate (``detrain_condensate=True``), and in ``EmanuelConvectionPython`` has a mass-flux closure that does
+  not weaken at long timesteps (``mass_flux_closure="implicit"``).
+
+*Surfaces and boundary layers*
+
+* ``CoupledSurface``: runs sea, land, land ice and sea ice together, each on its own cells and interval, so that
+  the air and the surface exchange the same heat and water. An opt-in mode is implicit in the air's response too.
+* ``CodronOcean``: a two-layer ocean with wind-driven and eddy heat transport.
+* ``ThicknessDistributionSeaIce``: sea ice with a distribution of thickness in every cell.
+* ``LandIceSurface`` for ice sheets, and ``implicit_surface_flux=True`` for ``SeaIce`` and ``LandIce``.
+* ``StableBoundaryLayer`` (Louis 1979, by Shijil Amin), for night sides and polar winters. It and
+  ``SimpleBoundaryLayer`` mix registered tracers.
+* Drag laws (``LouisDrag``, ``FriersonDrag``, ``ReedJablonowskiDrag``, ``SurfaceLayerDrag``, ``ConstantDrag``), soil
+  and albedo (``SoilProperties``, ``BareSoilAlbedo``, ``MonthlyAlbedo``), and ``SurfaceLayerDiagnostics`` for 2 m and
+  10 m values.
+
+*Running models*
+
+* ``build_column_model`` compiles a list of components into one fast column model, with numba or JAX.
+  ``Scenarios`` runs many columns with different inputs and parameters at once.
+* ``build_gcm`` compiles climt's physics with the GFS dynamical core in JAX. It needs
+  ``gfs_dynamical_core`` 0.3.6 or newer.
+* JAX versions of the convection, condensation, clouds, CORK radiation, boundary layer, land, land ice and ocean
+  components. They can be differentiated with respect to the state and to tunable parameters.
+* ``climt.io``: one declaration of a run's output (means, extremes, pressure levels, your own steps), written to
+  zarr and parquet, with checkpoints and restarts (``climt[io]``).
+* ``SimplePhysics`` and ``DcmipInitialConditions`` need no Fortran, so they run in the browser.
+* Examples: Earth, Titan and TRAPPIST-1e aquaplanets from one list of components (``examples/aquaplanet``), and
+  Earth with observed sea surface temperature (``examples/amip``, ``examples/simcloud_test``).
+
+Fixed
+~~~~~
+
+* ``GridScaleCondensation``: ``precipitation_amount`` had the wrong sign and was 1000 times too small, and a dry
+  layer near the model top could gain water.
+* ``SecondBEST``: ``evaporation_rate`` was about 800 times too large. Its heat fluxes were right.
+* ``SlabSurface`` with ``include_ekman=True`` added the Ekman heating again at every step, if its diagnostics were
+  merged into the state.
+* ``SimplePhysics`` with its internal sea surface temperature: ``simulate_cyclone`` did the opposite of what it said,
+  and the other profile took latitude in degrees for radians.
+* ``DcmipInitialConditions(add_perturbation=1)`` gave no perturbation; only ``True`` did.
+* ``RRTMGShortwave``: two instances with different solar constants both used the last one built.
+* ``atmosphere_convective_available_potential_energy`` from Emanuel's convection is CAPE, in J kg^-1. It was
+  another sum, in K.
+* ``CorkShortwaveRadiation`` with the tables of Titan and TRAPPIST-1e had half the sunlight it should.
+* ``CorkLongwaveRadiation`` raises when its result is not finite, instead of returning NaN.
+
+Known issues
+~~~~~~~~~~~~
+
+* The land mask marks Antarctic ice shelves as open sea (`#283 <https://github.com/CliMT/climt/issues/283>`_).
+* ``SeaIce`` and ``LandIce`` do not set the near-infrared albedo, so ice and snow keep the sea's 0.06 there
+  (`#249 <https://github.com/CliMT/climt/pull/249>`_).
+* ``CorkLongwaveRadiation`` does not report clear-sky fluxes
+  (`#259 <https://github.com/CliMT/climt/issues/259>`_).
 
 v.0.31.0
 --------

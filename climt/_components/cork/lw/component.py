@@ -1,9 +1,10 @@
 import numpy as np
 from sympl import TendencyComponent, get_constant
 
+from climt._core.jax_support import is_jax_array, require_x64
+
 from ..common import (
-    MOLAR_MASS,
-    MOLAR_MASS_DRY_AIR,
+    molar_mass_ratio,
     compute_column_amount,
     compute_heating_rate,
 )
@@ -17,7 +18,32 @@ from ..optics.parmentier import (
 from .kernels import DIFFUSIVITY_FACTOR, lw_transport, planck_sources_kernel
 
 
+# The k table of ``optics="correlated_k"`` when none is named.
+DEFAULT_TABLE = "earth_lw"
+
+
 class CorkLongwaveRadiation(TendencyComponent):
+    """
+    Longwave radiation of the CORK (correlated-k) scheme.
+
+    With ``optics="correlated_k"``, ``table`` names a shipped k table or a
+    path. The default, ``earth_lw``, is a small Earth table (14 bands x 3
+    g-points) with H2O, CO2, O3, CH4 and N2O at the state's amounts;
+    ``earth_high_res_lw`` (18 x 8) is the slower high-resolution one.
+
+    A correlated-k table may store O3, CH4 and N2O apart from its main k, with or
+    without H2O and CO2 axes. Their mole fractions are then inputs, and the state
+    needs a humidity only if the table has an H2O axis. The mass of these gases
+    follows the molar mass of the planet's dry air, read at each call, and so
+    does the H2O mole fraction that the table's H2O axis takes.
+
+    ``diffusivity_factor`` is the two-stream diffusivity factor D (default
+    1.66). ``CorkCloudOptics`` uses D too, to scale the optical depth of a
+    partial cloud, so a non-default value must be passed to both.
+    """
+
+    has_jax_kernel = True
+
     # Class-level default, so an instance pickled before ``diffusivity_factor``
     # existed (climt <= 0.30.0) still resolves it after unpickling here instead
     # of raising AttributeError from array_call. Instances always shadow it with
@@ -45,20 +71,36 @@ class CorkLongwaveRadiation(TendencyComponent):
         elif optics == "correlated_k":
             from ..optics.correlated_k import load_k_table
 
-            self._table = load_k_table(table)
+            self._table = load_k_table(DEFAULT_TABLE if table is None else table)
             self._num_bands = self._table["k_coefficients"].shape[1]
             self._num_gpts = self._table["k_coefficients"].shape[2]
             self._gas_names = list(self._table["gas_names"])
             _has_h2o_axis = "h2o_vmr_grid" in self._table
             self._has_co2_axis = "co2_vmr_grid" in self._table
-            self._fully_premixed = (self._gas_names == ["effective"]) and not _has_h2o_axis
-            self._premixed_bg = (
-                (self._gas_names == ["effective"] and _has_h2o_axis)
+            _per_kg_of_air = (
+                self._gas_names == ["effective"]
                 or str(self._table.get("background_is_premixed", np.array("")))
                 .lower() == "true"
             )
+            # k per kg of air: with an H2O axis, or without any (no humidity needed).
+            self._premixed_bg = _per_kg_of_air and _has_h2o_axis
+            self._fully_premixed = _per_kg_of_air and not _has_h2o_axis
         else:
             raise ValueError(f"Unknown optics mode: {optics}")
+
+        self._minor_gases = []
+        if optics == "correlated_k":
+            from ..optics import minor_gases
+
+            self._minor_gases = minor_gases.minor_gas_names(self._table)
+            if self._minor_gases and not (self._premixed_bg or self._fully_premixed):
+                raise ValueError(
+                    "minor gases (minor_k_coefficients) need a pre-mixed background "
+                    "table, whose k is per kg of air")
+            if self._minor_gases:
+                self._minor_np = minor_gases.table_arrays(np, self._table)
+
+        self._jax_table = None
 
         self._diagnostics_level = kwargs.pop("diagnostics_level", 0)
         from climt._core.initialization import set_num_longwave_bands
@@ -135,6 +177,17 @@ class CorkLongwaveRadiation(TendencyComponent):
                         "units": units,
                         "alias": gas,
                     }
+        if self._optics_mode == "correlated_k":
+            from ..optics.minor_gases import MINOR_GAS_STATE_NAME
+
+            # Minor gases the table stores apart (O3, CH4, N2O): asked for
+            # only when the table has them, at their runtime amounts.
+            for gas in self._minor_gases:
+                props[MINOR_GAS_STATE_NAME[gas]] = {
+                    "dims": ["mid_levels", "*"],
+                    "units": "mole/mole",
+                    "alias": f"minor_{gas}",
+                }
         # Cloud optical depth per band (spectrally-grey: same value across all
         # g-points within a band). Uses num_longwave_bands set at scheme init.
         props["longwave_optical_thickness_due_to_cloud"] = {
@@ -143,6 +196,27 @@ class CorkLongwaveRadiation(TendencyComponent):
             "alias": "tau_cloud_lw",
         }
         return props
+
+    @property
+    def longwave_band_wavenumber_limits(self):
+        """(nband, 2) band edges in cm^-1 of the correlated-k table, or None
+        (Parmentier, or a table without edges)."""
+        if self._optics_mode != "correlated_k":
+            return None
+        limits = self._table.get("band_wavenumber_limits")
+        return None if limits is None else np.asarray(limits, dtype=float)
+
+    def _band_edge_diagnostics(self, xp, column_shape):
+        """The table's band edges as diagnostics, for cloud optics to check."""
+        limits = self.longwave_band_wavenumber_limits
+        if limits is None:
+            return {}
+        shape = (limits.shape[0],) + tuple(column_shape)
+        return {
+            f"longwave_band_{edge}_wavenumber": xp.broadcast_to(
+                xp.asarray(limits[:, i]).reshape((-1,) + (1,) * len(column_shape)), shape)
+            for i, edge in enumerate(("lower", "upper"))
+        }
 
     @property
     def tendency_properties(self):
@@ -186,6 +260,12 @@ class CorkLongwaveRadiation(TendencyComponent):
                 "units": "degK day^-1",
             },
         }
+        if self.longwave_band_wavenumber_limits is not None:
+            for edge in ("lower", "upper"):
+                props[f"longwave_band_{edge}_wavenumber"] = {
+                    "dims": ["num_longwave_bands", "*"],
+                    "units": "cm^-1",
+                }
         if self._diagnostics_level >= 1:
             props["lw_layer_transmittance"] = {
                 "dims": ["mid_levels", "*", "num_longwave_bands"],
@@ -206,6 +286,48 @@ class CorkLongwaveRadiation(TendencyComponent):
         return self._num_bands
 
     def array_call(self, state):
+        if any(is_jax_array(v) for v in state.values()):
+            require_x64(*state.values())
+            if self._optics_mode != "correlated_k":
+                raise NotImplementedError(
+                    "CorkLongwaveRadiation JAX kernel requires optics='correlated_k', "
+                    f"got optics={self._optics_mode!r}."
+                )
+            if not (self._premixed_bg or self._fully_premixed):
+                raise NotImplementedError(
+                    "CorkLongwaveRadiation JAX kernel requires a pre-mixed "
+                    "correlated-k table."
+                )
+            k_coefficients = self._table["k_coefficients"]
+            overlap = str(self._table.get("overlap_method", np.array("additive")))
+            if k_coefficients.shape[0] != 1 or overlap != "additive":
+                raise NotImplementedError(
+                    "CorkLongwaveRadiation JAX kernel requires a single-gas, "
+                    "additive-overlap correlated-k table; "
+                    f"got {k_coefficients.shape[0]} gas(es), overlap={overlap!r}."
+                )
+            has_h2o_grid = "h2o_vmr_grid" in self._table
+            if (
+                k_coefficients.ndim not in (5, 6, 7)
+                or (k_coefficients.ndim >= 6) != has_h2o_grid
+                or (k_coefficients.ndim == 7) != self._has_co2_axis
+            ):
+                raise NotImplementedError(
+                    "CorkLongwaveRadiation JAX kernel requires a 5-, 6- or 7-dimensional "
+                    "correlated-k table whose axes match its H2O/CO2 grids; "
+                    f"got {k_coefficients.ndim}-D (h2o_vmr_grid={has_h2o_grid}, "
+                    f"co2_vmr_grid={self._has_co2_axis})."
+                )
+            if self._diagnostics_level != 0:
+                raise NotImplementedError(
+                    "CorkLongwaveRadiation JAX kernel only supports diagnostics_level=0, "
+                    f"got diagnostics_level={self._diagnostics_level!r}."
+                )
+            if self._jax_table is None:
+                from .kernels_jax import build_cork_lw_table
+
+                self._jax_table = build_cork_lw_table(self._table)
+            return self._array_call_jax(state)
         T = state["T"]
         p = state["p"]
         p_int = state["p_int"]
@@ -256,7 +378,7 @@ class CorkLongwaveRadiation(TendencyComponent):
                 q_h2o = state["h2o"].reshape(nlev, -1)  # kg/kg (specific humidity)
                 one = np.ones_like(q_h2o)
                 gas_amounts[0, :, :] = compute_column_amount(one, p_int_flat, g)
-                M_H2O = MOLAR_MASS["h2o"] / MOLAR_MASS_DRY_AIR  # ratio (dimensionless)
+                M_H2O = molar_mass_ratio("h2o")
                 # x_H2O = (q/M_H2O) / (q/M_H2O + (1-q)/M_dry); express as
                 # x = q / (q + (1-q) * M_H2O/M_dry) in mass-ratio form.
                 h2o_vmr = q_h2o / np.maximum(
@@ -269,8 +391,7 @@ class CorkLongwaveRadiation(TendencyComponent):
                 for ig, gas in enumerate(self._gas_names):
                     q_gas_flat = state[gas].reshape(nlev, -1)
                     if gas != "h2o":
-                        M_gas = MOLAR_MASS.get(gas, MOLAR_MASS_DRY_AIR)
-                        q_gas_flat = q_gas_flat * (M_gas / MOLAR_MASS_DRY_AIR)
+                        q_gas_flat = q_gas_flat * molar_mass_ratio(gas)
                     gas_amounts[ig, :, :] = compute_column_amount(
                         q_gas_flat, p_int_flat, g
                     )
@@ -279,6 +400,14 @@ class CorkLongwaveRadiation(TendencyComponent):
                 T_flat, p_flat, gas_amounts, T_surf_flat, sigma,
                 h2o_vmr=h2o_vmr, co2_vmr=co2_vmr,
             )
+            if self._minor_gases:
+                from ..optics.correlated_k import k_log_tp
+                from ..optics.minor_gases import mass_mixing_ratios, minor_gas_tau
+
+                tau = minor_gas_tau(np, self._minor_np, tau, T_flat,
+                                    np.log(np.maximum(p_flat, 1.0)),
+                                    mass_mixing_ratios(np, state, self._minor_gases, nlev),
+                                    gas_amounts[0], k_log_tp(self._table))
         else:
             raise NotImplementedError
 
@@ -375,6 +504,7 @@ class CorkLongwaveRadiation(TendencyComponent):
             "longwave_optical_depth_per_band": tau_band_out,
             "longwave_transmittance_per_band": trans_band_out,
             "air_temperature_tendency_from_longwave_per_band": hr_band_out,
+            **self._band_edge_diagnostics(np, orig_shape_T[1:]),
         }
         if self._diagnostics_level > 0:
             w_sum = weights.sum(axis=1)  # (nband,)
@@ -392,6 +522,83 @@ class CorkLongwaveRadiation(TendencyComponent):
             diagnostics["lw_down_per_gpoint"] = _avg_iface(kernel_diag["down_per_gpoint"])
 
         return ({"T": tendency}, diagnostics)
+
+    def _array_call_jax(self, state):
+        import jax.numpy as jnp
+        from .kernels_jax import cork_lw_jax
+        sigma = get_constant("stefan_boltzmann_constant", "W/m^2/K^4")
+        g = get_constant("gravitational_acceleration", "m/s^2")
+        cpd = get_constant("heat_capacity_of_dry_air_at_constant_pressure", "J/kg/K")
+        h2o_ratio = molar_mass_ratio("h2o")
+
+        T = jnp.asarray(state["T"])
+        orig_shape_T = T.shape
+        p_int = jnp.asarray(state["p_int"])
+        orig_shape_pint = p_int.shape
+        nlev = T.shape[0]
+        T_flat = T.reshape(nlev, -1)
+        ncol = T_flat.shape[1]
+        p_flat = jnp.asarray(state["p"]).reshape(nlev, -1)
+        p_int_flat = p_int.reshape(nlev + 1, -1)
+        T_surf_flat = jnp.asarray(state["T_surf"]).reshape(-1)
+        nband = self._num_bands
+        emissivity = jnp.asarray(state["emissivity"]).reshape(nband, ncol)
+        h2o = (
+            jnp.asarray(state["h2o"]).reshape(nlev, ncol)
+            if self._jax_table.ndim >= 6
+            else None
+        )
+        co2 = (
+            jnp.asarray(state["co2"]).reshape(nlev, ncol)
+            if self._jax_table.ndim == 7
+            else None
+        )
+        tau_cloud = jnp.asarray(state["tau_cloud_lw"]).reshape(nlev, ncol, nband)
+        minor_mmr = None
+        if self._minor_gases:
+            from ..optics.minor_gases import mass_mixing_ratios
+
+            minor_mmr = mass_mixing_ratios(jnp, state, self._minor_gases, nlev)
+
+        tendency, up_broad, down_broad, up_band, down_band, tau = cork_lw_jax(
+            T_flat, p_flat, p_int_flat, T_surf_flat, h2o, co2,
+            emissivity, tau_cloud, self._jax_table, sigma, g, cpd, h2o_ratio,
+            diffusivity_factor=self._diffusivity_factor, minor_mmr=minor_mmr,
+        )
+
+        weights = self._jax_table.gpoint_weights
+        D = self._diffusivity_factor
+        tau_band = jnp.einsum("bgnc,bg->bnc", tau, weights)          # (nband,nlev,ncol)
+        trans_band = jnp.exp(-D * tau_band)
+        hr_band = jnp.stack([
+            self._hr_band_jax(up_band[b] - down_band[b], p_int_flat, g, cpd)
+            for b in range(nband)], axis=0) * 86400.0
+
+        def lay(a):
+            return jnp.moveaxis(a, 0, -1).reshape(orig_shape_T + (nband,))
+
+        def ifc(a):
+            return jnp.moveaxis(a, 0, -1).reshape(orig_shape_pint + (nband,))
+
+        tendency_out = tendency.reshape(orig_shape_T)
+        diagnostics = {
+            "upwelling_longwave_flux_in_air": up_broad.reshape(orig_shape_pint),
+            "downwelling_longwave_flux_in_air": down_broad.reshape(orig_shape_pint),
+            "upwelling_longwave_flux_in_air_per_band": ifc(up_band),
+            "downwelling_longwave_flux_in_air_per_band": ifc(down_band),
+            "air_temperature_tendency_from_longwave": tendency_out * 86400.0,
+            "longwave_optical_depth_per_band": lay(tau_band),
+            "longwave_transmittance_per_band": lay(trans_band),
+            "air_temperature_tendency_from_longwave_per_band": lay(hr_band),
+            **self._band_edge_diagnostics(jnp, orig_shape_T[1:]),
+        }
+        return ({"T": tendency_out}, diagnostics)
+
+    @staticmethod
+    def _hr_band_jax(net_flux, p_int, g, cpd):
+        dp = p_int[1:] - p_int[:-1]
+        dflux = net_flux[1:] - net_flux[:-1]
+        return g / cpd * dflux / dp
 
     def _parmentier_optics(self, T, p, p_int, T_surf, T_irr, T_int, sigma, g):
         """Compute optical depths and sources for Parmentier mode."""
@@ -444,7 +651,8 @@ class CorkLongwaveRadiation(TendencyComponent):
 
     def _correlated_k_optics(self, T, p, gas_amounts, T_surf, sigma,
                              h2o_vmr=None, co2_vmr=None):
-        from ..optics.correlated_k import compute_ck_optical_depth
+        from ..optics.correlated_k import (compute_ck_optical_depth,
+                                           planck_temperature_grid)
 
         nlev, ncol = T.shape
 
@@ -463,7 +671,7 @@ class CorkLongwaveRadiation(TendencyComponent):
         ngpt = tau_raw.shape[1]
 
         planck_frac = self._table["planck_fraction"]  # (nband_orig, ngpt_orig, nT)
-        T_grid = self._table["temperature_grid"]
+        T_grid = planck_temperature_grid(self._table)
         nband_orig = planck_frac.shape[0]
         ngpt_orig = planck_frac.shape[1]
 

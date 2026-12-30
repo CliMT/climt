@@ -253,7 +253,7 @@
       real(kind=rb), intent(out) :: taug(:,:)         ! gaseous optical depth 
                                                       !    Dimensions: (nlayers,ngptlw)
 
-      hvrtau = '$Revision: 1.8 $'
+!      hvrtau = '$Revision: 1.8 $'  ! initialized in rrlw_vsn (avoid OpenMP race)
 
 ! Calculate gaseous optical depth and planck fractions for each spectral band.
 

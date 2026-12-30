@@ -15,13 +15,14 @@ Components represent physical processes. They compute tendencies or diagnostics 
 
 ### Radiation
 - **`RRTMGLongwave` / `RRTMGShortwave`**: Highly accurate Rapid Radiative Transfer Model for GCMs.
+- **`SocratesLongwave` / `SocratesShortwave`**: SOCRATES 25.11 two-stream correlated-k radiation for Earth and planetary atmospheres.
 - **`CorkLongwaveRadiation` / `CorkShortwaveRadiation`**: Idealized multi-band correlated-k scheme.
 - **`GrayLongwaveRadiation` / `Frierson06LongwaveOpticalDepth`**: Simplified gray gas radiation.
 
 ### Convection & Condensation
 - **`EmanuelConvection`**: Emanuel convection scheme (with pure Python and C-extension variants).
 - **`DryConvectiveAdjustment`**: Conservative scheme to maintain the dry adiabat.
-- **`GridScaleCondensation`**: Condenses supersaturated water vapor.
+- **`HuangCondensation`**: Condenses supersaturated vapour with mixed-phase (Huang 2018) saturation (`GridScaleCondensation` is the liquid-only alternative).
 
 ### Surface & Boundary Layer
 - **`SlabSurface`**: Simple surface energy balance with a prescribed heat capacity/mixed layer depth.

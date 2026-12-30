@@ -7,7 +7,7 @@ def plot_function(fig, state):
 
     ax = fig.add_subplot(1, 1, 1)
     ax.contourf(state['longitude'], state['latitude'],
-                state['zenith_angle'])
+                state['solar_zenith_angle'])
     ax.set_xlabel('Longitude')
     ax.set_ylabel('Latitude')
 

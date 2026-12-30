@@ -1,0 +1,86 @@
+{
+ "earth_rce|O3 alone": {
+  "d_olr_lbl": -8.924061600757597,
+  "d_sfc_lbl": 1.772326423445378,
+  "d_olr_rrtmg": -8.496259699789817,
+  "d_sfc_rrtmg": 1.8168352139707338
+ },
+ "earth_rce|CH4 alone": {
+  "d_olr_lbl": -3.4643543867836684,
+  "d_sfc_lbl": 1.8733038590856665,
+  "d_olr_rrtmg": -3.2823880208446212,
+  "d_sfc_rrtmg": 1.6707530816489111
+ },
+ "earth_rce|N2O alone": {
+  "d_olr_lbl": -3.697069016943061,
+  "d_sfc_lbl": 1.8060287782767546,
+  "d_olr_rrtmg": -4.9500707506744845,
+  "d_sfc_rrtmg": 1.7856543325234782
+ },
+ "earth_rce|all three": {
+  "d_olr_lbl": -15.206876259954896,
+  "d_sfc_lbl": 4.991007291354634,
+  "d_olr_rrtmg": -13.93723357180096,
+  "d_sfc_rrtmg": 4.417721927404699
+ },
+ "earth_rce|2x CH4 (with all)": {
+  "d_olr_lbl": -0.9495916213311375,
+  "d_sfc_lbl": 0.6055734556347829,
+  "d_olr_rrtmg": -0.861257823368021,
+  "d_sfc_rrtmg": 0.6036927782105295
+ },
+ "earth_rce|2x N2O (with all)": {
+  "d_olr_lbl": -1.4030621747965313,
+  "d_sfc_lbl": 0.7847243365201848,
+  "d_olr_rrtmg": -1.4449451878433024,
+  "d_sfc_rrtmg": 0.6988295422619899
+ },
+ "earth_rce|no O3 (with all)": {
+  "d_olr_lbl": 8.919457706570881,
+  "d_sfc_lbl": -1.771906333255771,
+  "d_olr_rrtmg": 8.469955680461368,
+  "d_sfc_rrtmg": -1.8160120439677598
+ },
+ "earth_mls|O3 alone": {
+  "d_olr_lbl": -8.33541042138853,
+  "d_sfc_lbl": 2.9807687336502227,
+  "d_olr_rrtmg": -8.001417134195151,
+  "d_sfc_rrtmg": 2.653160079059205
+ },
+ "earth_mls|CH4 alone": {
+  "d_olr_lbl": -2.4163753770569656,
+  "d_sfc_lbl": 0.7029885353447298,
+  "d_olr_rrtmg": -2.018189277401916,
+  "d_sfc_rrtmg": 0.738116818354797
+ },
+ "earth_mls|N2O alone": {
+  "d_olr_lbl": -2.543821571941578,
+  "d_sfc_lbl": 0.7927182402063977,
+  "d_olr_rrtmg": -3.042156020349921,
+  "d_sfc_rrtmg": 0.6763921633364021
+ },
+ "earth_mls|all three": {
+  "d_olr_lbl": -12.815169078946951,
+  "d_sfc_lbl": 4.324600059901172,
+  "d_olr_rrtmg": -11.67041118178679,
+  "d_sfc_rrtmg": 3.97551498896604
+ },
+ "earth_mls|2x CH4 (with all)": {
+  "d_olr_lbl": -0.7290224052586041,
+  "d_sfc_lbl": 0.2776039190979418,
+  "d_olr_rrtmg": -0.6399964135217715,
+  "d_sfc_rrtmg": 0.2787134155381068
+ },
+ "earth_mls|2x N2O (with all)": {
+  "d_olr_lbl": -1.0345567647710823,
+  "d_sfc_lbl": 0.37730097225789905,
+  "d_olr_rrtmg": -1.1163898770233232,
+  "d_sfc_rrtmg": 0.38212947324211655
+ },
+ "earth_mls|no O3 (with all)": {
+  "d_olr_lbl": 8.330511170759792,
+  "d_sfc_lbl": -2.979186052692512,
+  "d_olr_rrtmg": 7.97903379220304,
+  "d_sfc_rrtmg": -2.651956008195725
+ }
+}

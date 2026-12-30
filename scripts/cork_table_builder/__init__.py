@@ -1,1 +1,1 @@
-"""Offline utilities to convert linepyline line-by-line opacity into cork k-tables."""
+raise ImportError("moved to scripts.spectral.cork")

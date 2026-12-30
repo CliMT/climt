@@ -77,8 +77,14 @@ def test_emanuel_v2_parity(ncol, moisture_type):
         "northward_wind": prepare_input(raw_state["northward_wind"]),
     }
 
-    conv_orig = EmanuelConvectionPython()
+    # The original port hard-codes Emanuel's constants; V3 reads the registry's
+    # (sympl's water, with Emanuel's 2500 J/kg/K condensate heat capacity). Give
+    # the reference V3's values, so the test compares the algorithms.
     conv_v2 = EmanuelConvectionPythonV3()
+    p, c = conv_v2._params, conv_v2._cond
+    conv_orig = EmanuelConvectionPython(
+        CPD=float(p.CPD), RD=float(p.RD), G=float(p.G), CPV=float(c.CPV), CL=float(c.CL),
+        RV=float(c.RV), LV0=float(c.LV0), ROWL=float(c.ROWL))
 
     # Get results
     tend_orig, diag_orig = conv_orig.array_call(python_state, timestep)

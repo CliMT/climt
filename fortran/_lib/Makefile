@@ -1,11 +1,11 @@
 FFTW_DIR = fftw-3.3.6-pl2
 SHT_DIR = shtns-2.7-r557
 BLAS_DIR = OpenBLAS-0.2.19
-SIM_PHYS_DIR = simple_physics
 EMAN_DIR = emanuel
 RRTMG_LW_DIR = rrtmg_lw
 RRTMG_SW_DIR = rrtmg_sw
-DCMIP_DIR=dcmip
+SOCRATES_DIR = socrates
+YSU_DIR = ysu
 
 FFTW_GZ = fftw-3.3.6-pl2.tar.gz
 SHT_GZ = shtns-2.7-r557.tar.gz
@@ -27,54 +27,52 @@ ifeq ($(CLIMT_ARCH),Windows)
 endif
 
 
-all: simple_physics_lib emanuel_lib rrtmg_lw_lib rrtmg_sw_lib libdcmip
-
-# Simple Physics Configuration
-
-simple_physics_lib: $(CLIMT_ARCH)/libsimple_physics.a
-
-$(CLIMT_ARCH)/libsimple_physics.a: $(SIM_PHYS_DIR)/*.f90
-	cd $(SIM_PHYS_DIR); make; cp libsimple_physics.a $(LIB_DIR); touch ../../climt_fortran/_simple_physics.pyx
+all: emanuel_lib rrtmg_lw_lib rrtmg_sw_lib socrates_lib ysu_lib
 
 # Emanuel Convection Configuration
 
 emanuel_lib: $(CLIMT_ARCH)/libemanuel.a
 
 $(CLIMT_ARCH)/libemanuel.a: $(EMAN_DIR)/*.f90
-	cd $(EMAN_DIR); make; cp libemanuel.a $(LIB_DIR); touch ../../climt_fortran/_emanuel_convection.pyx
+	cd $(EMAN_DIR); make; cp libemanuel.a $(LIB_DIR)
 
 # RRTMG LW Configuration
 
 rrtmg_lw_lib: $(CLIMT_ARCH)/librrtmg_lw.a
 
 $(CLIMT_ARCH)/librrtmg_lw.a: $(RRTMG_LW_DIR)/*.f90
-	cd $(RRTMG_LW_DIR); make; cp librrtmg_lw.a $(LIB_DIR); touch ../../climt_fortran/_rrtmg_lw.pyx
+	cd $(RRTMG_LW_DIR); make; cp librrtmg_lw.a $(LIB_DIR)
 
 # RRTMG SW Configuration
 
 rrtmg_sw_lib: $(CLIMT_ARCH)/librrtmg_sw.a
 
 $(CLIMT_ARCH)/librrtmg_sw.a: $(RRTMG_SW_DIR)/*.f90
-	cd $(RRTMG_SW_DIR); make; cp librrtmg_sw.a $(LIB_DIR); touch ../../climt_fortran/_rrtmg_sw.pyx
+	cd $(RRTMG_SW_DIR); make; cp librrtmg_sw.a $(LIB_DIR)
 
-# DCMIP Configuration
+# SOCRATES Configuration
 
-libdcmip: $(CLIMT_ARCH)/libdcmip.a
+socrates_lib: $(CLIMT_ARCH)/libsocrates.a
 
-$(CLIMT_ARCH)/libdcmip.a: $(DCMIP_DIR)/*.f90
-	cd $(DCMIP_DIR); make; cp libdcmip.a $(LIB_DIR); touch ../../climt_fortran/_dcmip.pyx
+$(CLIMT_ARCH)/libsocrates.a: $(SOCRATES_DIR)/sources.mk $(SOCRATES_DIR)/src/*/*.?90 $(SOCRATES_DIR)/host/*.F90 $(SOCRATES_DIR)/binder/*.f90
+	cd $(SOCRATES_DIR); make; cp libsocrates.a $(LIB_DIR)
 
+# YSU boundary layer
 
+ysu_lib: $(CLIMT_ARCH)/libysu.a
+
+$(CLIMT_ARCH)/libysu.a: $(YSU_DIR)/*.F90 $(YSU_DIR)/*.F $(YSU_DIR)/*.f90
+	cd $(YSU_DIR); make; cp libysu.a $(LIB_DIR)
 
 clean:
 	if [ -d $(FFTW_DIR) ]; then rm -Rf $(FFTW_DIR); fi
 	if [ -d $(SHT_DIR) ]; then rm -Rf $(SHT_DIR); fi
 	if [ -d $(BLAS_DIR) ]; then rm -Rf $(BLAS_DIR); fi
-	cd $(SIM_PHYS_DIR); make clean
 	cd $(EMAN_DIR); make clean
 	cd $(RRTMG_LW_DIR); make clean
 	cd $(RRTMG_SW_DIR); make clean
-	cd $(DCMIP_DIR); make clean
+	cd $(SOCRATES_DIR); make clean
+	cd $(YSU_DIR); make clean
 
 clean_libs:
 	if [ -d  include ]; then rm -Rf include; fi

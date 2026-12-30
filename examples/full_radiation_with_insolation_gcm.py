@@ -75,7 +75,7 @@ longitudes = my_state['longitude'].values
 zenith_angle = np.radians(latitudes)
 surface_shape = [len(longitudes), len(latitudes)]
 
-my_state['zenith_angle'].values = zenith_angle
+my_state['solar_zenith_angle'].values = zenith_angle
 my_state['eastward_wind'].values[:] = np.random.randn(
     *my_state['eastward_wind'].shape)
 my_state['ocean_mixed_layer_thickness'].values[:] = 1

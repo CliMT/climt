@@ -1,0 +1,23 @@
+# LouisDrag { #climt.LouisDrag }
+
+```python
+LouisDrag(
+    stability_constant=9.4,
+    louis_c_star_momentum=7.4,
+    louis_c_star_heat=5.3,
+    neutral_drag_ratio=0.74,
+    gustiness=1.0,
+    stable_function='long_tail',
+    **kwargs,
+)
+```
+
+Louis (1979) stability-dependent surface drag coefficients.
+
+Computes ``surface_drag_coefficient_for_momentum_in_air`` (``C_m``) and
+``surface_drag_coefficient_for_heat_in_air`` (``C_h``) from the lowest
+model level and surface fields, using per-cell ``surface_roughness_length``
+and the moist hypsometric height, virtual potential temperatures, and bulk
+Richardson number with ``gustiness`` added in quadrature to the wind.
+
+Runs on JAX when any state value is a ``jax.Array`` (64-bit required).

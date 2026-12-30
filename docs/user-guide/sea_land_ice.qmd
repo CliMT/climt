@@ -189,6 +189,31 @@ into the diagonal bands *before* building the sparse matrix (so the matrix is
 assembled once with its final sparsity structure, avoiding
 `SparseEfficiencyWarning`), and returns the new length-$n$ profile.
 
+## Running on JAX
+
+`LandIce` and `LandIceSurface(implicit_fluxes=True)` run on JAX when any state value is a
+`jax.Array` (64-bit required); `area_type` stays a NumPy string array, and for
+`LandIceSurface` it fixes the packed land-ice columns. The column solver is
+`solve_column_jax` (`climt/_core/snow_ice_column_jax.py`), which solves all columns at
+once. Where the melting first guess fails, both solves are done for every column and one
+is picked. The constants are those at construction. Differences from NumPy:
+
+- the check against the maximum snow and ice height runs only on a concrete state, not
+  inside `jax.jit`;
+- negative melt energy is clamped without a debug log message;
+- the melt energy is rounded to 6 decimals as on NumPy, so the derivative of the melted
+  thickness is zero.
+
+`LandIceSurface(implicit_fluxes=False)` has no JAX path, and every member of
+`diagnostics=` must have `has_jax_kernel` (as `ConstantDrag` does).
+
+On a CPU, one jitted `LandIceSurface` call for the 468 land-ice cells of a 95×48 grid
+takes about 17 ms with the default 2000 levels and 1 ms with 200 levels. With 200 levels
+(0.5 m layers instead of 0.05 m) the skin temperature's daily range in a sunlit column is
+much larger (20 K against 13 K in the interior-summer case of
+`scripts/experiments/land_ice_jax_cost.py`). Part of that is probably the longwave oscillation
+described [below](#what-is-implicit-at-the-skin-and-calm-air), not the resolution alone.
+
 ::: {.callout-warning}
 ## The `Flux` boundary is a quasi-steady constraint
 
@@ -201,6 +226,79 @@ test; the test suite instead verifies zero-forcing no-op behaviour and the
 correct *direction* of the energy response. True energy closure across the flux
 boundary is a tracked follow-up, not a property the current solver guarantees.
 :::
+
+## What is implicit at the skin, and calm air
+
+Heat conduction is solved implicitly. With `implicit_surface_flux=True` (`SeaIce`, `LandIce`)
+or `implicit_fluxes=True` (`LandIceSurface`) so are the sensible and latent heat fluxes. The
+emitted longwave is not: it stays at the skin temperature of the last radiation call. The
+turbulent fluxes can be corrected because the boundary layer takes the correction; the
+radiation has already been computed.
+
+The top node has no heat capacity, so its temperature follows the flux at once. Each radiation
+call multiplies an error in the skin temperature by about
+
+$$
+-\frac{4\sigma T^3\,\Delta z/k}{1 + \beta\,\Delta z/k},
+$$
+
+where $\Delta z$ is the layer thickness, $k$ the conductivity of ice (2.2 W m⁻¹ K⁻¹) or snow
+(0.2), and $\beta$ the air coupling: the change of the sensible and latent heat fluxes per kelvin
+of skin temperature. Beyond 1 in size the skin oscillates and blows up. The numerator, measured in
+calm air at 250 K (`SeaIce` and `LandIce` split the column into 10 levels here, whatever its
+thickness):
+
+| Surface | After one 10-minute step | After 1 h |
+|---|---|---|
+| `LandIceSurface`, default 5 cm layers | 0.09 | 0.16 |
+| `SeaIce`, 1 m of ice | 0.17 | 0.21 |
+| `SeaIce` or `LandIce`, 3 m of ice | 0.48 | 0.50 |
+| `SeaIce` or `LandIce`, 9 m of ice | **1.44** | **1.44** |
+| `SeaIce`, 1 m of ice under 0.3 m of snow | **2.3** | **2.7** |
+| `BucketHydrology` (0.1 m of soil), `SecondBEST`, `SlabSurface` | ≤ 0.01 | ≤ 0.06 |
+
+The last row is safe because those surfaces have a heat capacity.
+[`ThicknessDistributionSeaIce`](sea_ice_itd.qmd) includes $4\sigma T^3$ in its implicit solve.
+
+**Wind removes the problem.** If $\beta > 4\sigma T^3$ (2.8 to 4.5 W m⁻² K⁻¹ between 230 and
+270 K), the skin is stable for any thickness of ice or snow. With the constant drag coefficient
+0.0011 that needs a wind of 1.6 to 2.0 m s⁻¹. The column of 1 m of ice under 0.3 m of snow, with
+longwave updated hourly, blows up within 3 h in calm air and within 28 h at 0.5 m s⁻¹. At
+1 m s⁻¹ it swings by 70 K without growing, and from 1.5 m s⁻¹ it is steady
+(`scripts/experiments/skin_longwave_stability.py`).
+
+The usual cure is a minimum wind in the bulk formula. Every climt surface that computes its own
+fluxes takes one as `minimum_wind_speed`, in m s⁻¹: `CoupledSurface([...])` for its `"bulk"` and
+`"implicit"` surfaces, and `BucketHydrology`, `LandIceSurface` (with `implicit_fluxes=True`),
+`DataOcean` and `ThicknessDistributionSeaIce` for their own. The default is 0, no minimum
+(`SecondBEST`: 1). Give the same value to all the surfaces of a run:
+
+```python
+surface = climt.CoupledSurface([
+    climt.Surface(ocean, "sea"),
+    climt.Surface(climt.BucketHydrology(minimum_wind_speed=2.0), "land", fluxes="model"),
+    climt.Surface(climt.LandIceSurface(implicit_fluxes=True, minimum_wind_speed=2.0),
+                  "land_ice", fluxes="model"),
+], minimum_wind_speed=2.0)
+```
+
+It changes the heat and moisture fluxes only, not the wind or the stress, and what the surface
+loses is still what the air gains. Both Earth AMIPs use 2 m s⁻¹ (`examples/amip/settings.py`).
+Applied to the daily-mean winds of a four-year AMIP, that adds 0.17 W m⁻² of latent and
+0.04 W m⁻² of sensible heat to the global means.
+
+Three things to keep in mind:
+
+- A spun-up GCM is rarely calm. In the last year of a four-year AMIP at 3.75°, the daily-mean
+  lowest-level wind was below 1 m s⁻¹ in 0.7 % of the land-ice cell-days, 0.5 % over sea poleward
+  of 65° and 0.1 % over land; below 2 m s⁻¹ in 5 %, 4 % and 2 %. The first days from a state of
+  rest are much calmer. In a single column you set the wind, so set at least 2 m s⁻¹ over snow or
+  thick ice, or pass the minimum.
+- A minimum wind helps only as far as the drag coefficient does. A stability-dependent drag, such
+  as `LouisDrag`, falls in the cold, stable air over ice. With a coefficient of 0.00011 the snowy
+  column above still blows up at 5 m s⁻¹.
+- Thin layers are safe in any wind: below about 0.5 m for ice and 0.04 m for snow at the melting
+  point.
 
 ## The `IceSheet` deprecation shim
 
@@ -250,6 +348,14 @@ climt.IceSheet(maximum_snow_ice_height=10)   # deprecated
 | `albedo_snow` | `0.8` | `0.8` | Albedo when snow is present. |
 | `albedo_ice` | `0.5` | `0.6` | Albedo for bare ice (higher for land ice). |
 | `albedo_melt` | `0.2` | `0.2` | Albedo when the surface is melting. |
+
+`SeaIce` and `LandIce` also take `implicit_surface_flux=True`: they then take the turbulent
+fluxes and their derivatives, solve the skin implicitly and report the correction to the
+given flux. Stepped by `CoupledSurface` as `Surface(ice, area_type, fluxes="implicit")`, the
+given flux and its slopes include the air's response $R$; the correction is added to the
+given flux, so the air takes what the surface applied. The mode refuses `interval`, and its
+slope is plain $dq_\mathrm{sat}/dT$ also with `surface_humidity="evaporation_efficiency"`.
+See [Implicit surface-atmosphere coupling](surface_coupling.qmd).
 
 `IceSheet` forwards `maximum_snow_ice_height` to both internal components.
 

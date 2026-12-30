@@ -1,0 +1,68 @@
+# Titan LW, 10 bands: the counterpart of SOCRATES's examples/titan/sp_lw_10_dsa_titan
+# (ROCKE-3D DSA Titan file, shipped with SOCRATES 25.11; copied to
+# ref:dsa_titan/). Its build script is not public, so the options follow the
+# reference file (bands, lookup grid, absorbers and continua per band) and the
+# THAI conventions of the Mars and TRAPPIST-1e recipes (cut-off, resolution,
+# tolerance). Ccorr_k options in comments.
+format = "socrates"
+kind = "lw"
+name = "sp_lw_10_dsa_titan"
+description = "Titan (DSA) LW: CH4 lines; N2-CH4, N2-N2 and N2-H2 CIA"
+notes = [
+  "Absorbers per band as in the reference file: CH4 lines in bands 1, 2 and 5-10; N2-CH4 CIA in 1-4, N2-N2 in 1-3 and 10, N2-H2 in 1-6.",
+  "Lookup grid copied exactly from the reference _k (pt/pt_titan_dsa: 54 pressures 1-2e5 Pa, 16 temperatures 40-200 K; continua at the same 16 temperatures).",
+  "CH4 cut-off 100 cm-1 (100 cm-1 for every gas but H2O, as in the unified builder's other recipes).",
+  "CIA: HITRAN N2-N2_2021 and N2-CH4_2024 (the files CORK's Titan tables use) and N2-H2_2024.",
+  "The reference has no cloud blocks (SOCRATES's scatter_average_titan adds methane droplets and ice to make sp_lw_10_titan); none are added here.",
+]
+
+[bands]
+from_reference = "ref:dsa_titan/sp_lw_10_dsa_titan"
+
+[weighting]
+kind = "planck"                                         # +p
+
+[lines.CH4]                                             # -l 6 ${COL_MASS_K_CH4}
+source = "hitran"                                       # HITRANonline, all isotopologues
+cutoff_cm1 = 100.0                                      # -c 10000.0
+bands = [1, 2, 5, 6, 7, 8, 9, 10]
+[lines.CH4.socrates]
+max_path_kg_m2 = 1.0e4                                  # Titan's CH4 column is ~3e3 kg m-2
+resolution_cm1 = 0.001                                  # -i 0.1
+tolerance = 1.0e-3
+
+[continua.N2-CH4]                                       # -ct 13 6
+source = "hitran_cia"
+file = "../../../../climt/_data/cork/cia/N2-CH4_2024.cia"
+bands = [1, 2, 3, 4]
+[continua.N2-CH4.socrates]
+max_path_kg2_m5 = 1.0e6
+resolution_cm1 = 0.01
+tolerance = 1.0e-3
+
+[continua.N2-N2]                                        # -ct 13 13
+source = "hitran_cia"
+file = "../../../../climt/_data/cork/cia/N2-N2_2021.cia"
+bands = [1, 2, 3, 10]
+[continua.N2-N2.socrates]
+max_path_kg2_m5 = 1.0e6
+resolution_cm1 = 0.01
+tolerance = 1.0e-3
+
+[continua.N2-H2]                                        # -ct 13 23
+source = "hitran_cia"
+file = "ref:hitran_files/N2-H2_2024.cia"
+bands = [1, 2, 3, 4, 5, 6]
+[continua.N2-H2.socrates]
+max_path_kg2_m5 = 1.0e6
+resolution_cm1 = 0.01
+tolerance = 1.0e-3
+
+[socrates.grid]
+pt_file = "pt/pt_titan_dsa"                             # as the reference _k
+continuum_pt_file = "pt/pt_cont_titan_dsa"              # as the reference _k
+
+[socrates.planck_table]                                 # as the reference: 300 points (reference T = sqrt(1 * 300))
+t_min = 1.0
+t_max = 300.0
+n = 300

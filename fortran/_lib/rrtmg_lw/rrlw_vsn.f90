@@ -42,8 +42,14 @@
 ! hvrkg  :character: 
 !------------------------------------------------------------------
 
-      character*18 hvrrtm,hvrini,hvrcld,hvrclc,hvrrtr,hvrrtx, &
-                   hvrrtc,hvrset,hvrtau,hvratm,hvrutl,hvrext
+      character*18 :: hvrrtm, hvrini, hvratm, hvrutl, hvrext
+      character*18 :: hvrcld = '$Revision: 1.9 $'
+      character*18 :: hvrclc = '$Revision: 1.9 $'
+      character*18 :: hvrrtr = '$Revision: 1.7 $'
+      character*18 :: hvrrtx = '$Revision: 1.7 $'
+      character*18 :: hvrrtc = '$Revision: 1.7 $'
+      character*18 :: hvrset = '$Revision: 1.6 $'
+      character*18 :: hvrtau = '$Revision: 1.8 $'
       character*20 hnamrtm,hnamini,hnamcld,hnamclc,hnamrtr,hnamrtx, &
                    hnamrtc,hnamset,hnamtau,hnamatm,hnamutl,hnamext
 

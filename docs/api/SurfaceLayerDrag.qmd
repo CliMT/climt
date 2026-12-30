@@ -1,0 +1,20 @@
+# SurfaceLayerDrag { #climt.SurfaceLayerDrag }
+
+```python
+SurfaceLayerDrag(
+    minimum_wind_speed=1.0,
+    **kwargs,
+)
+```
+
+BEST stability-dependent surface drag coefficients for momentum and heat.
+
+Computes ``surface_drag_coefficient_for_momentum_in_air`` (``C_Dm``) and
+``surface_drag_coefficient_for_heat_in_air`` (``C_Dh``) from the lowest
+model level and surface fields, using per-cell ``surface_roughness_length``
+and stability factor 1.0 over ``"sea"`` and ``"sea_ice"`` else 0.01.
+
+The lowest-level height is ``z1 = max((R_d T1 / g) ln(ps / p1), 2 m)``, and
+the lowest-level wind speed is floored at ``minimum_wind_speed``.
+
+Runs on JAX when any state value is a ``jax.Array`` (64-bit required).

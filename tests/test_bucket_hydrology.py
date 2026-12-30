@@ -14,6 +14,7 @@ def get_quantities(state):
 time_step = timedelta(seconds=1)
 state = get_default_state([BucketHydrology()])
 
+state['area_type'].values[:] = 'land'
 state['upwelling_shortwave_flux_in_air'].values[:] = 40.
 state['upwelling_longwave_flux_in_air'].values[:] = 40.
 state['downwelling_shortwave_flux_in_air'].values[:] = 40.

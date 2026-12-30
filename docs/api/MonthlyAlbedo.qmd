@@ -1,0 +1,27 @@
+# MonthlyAlbedo { #climt.MonthlyAlbedo }
+
+```python
+MonthlyAlbedo(
+    path,
+    variables,
+    **kwargs,
+)
+```
+
+Prescribe direct and diffuse shortwave and near-infrared surface albedos.
+
+Reads four ``(month, lat, lon)`` variables (e.g. MODIS black-sky and
+white-sky visible and near-infrared albedos) from a monthly climatology
+file using ``climt.MonthlyClimatology`` (mid-month linear interpolation
+preserving monthly means on a 365-day calendar).
+
+Args:
+    path (str, os.PathLike, or xarray.Dataset): Monthly climatology netCDF
+        file or an open dataset with coordinates ``(month, lat, lon)``
+        matching the model grid.
+    variables (dict): Mapping from each of the four diagnostic albedo names
+        (``surface_albedo_for_direct_shortwave``,
+        ``surface_albedo_for_diffuse_shortwave``,
+        ``surface_albedo_for_direct_near_infrared``,
+        ``surface_albedo_for_diffuse_near_infrared``) to its variable name
+        in ``path``.

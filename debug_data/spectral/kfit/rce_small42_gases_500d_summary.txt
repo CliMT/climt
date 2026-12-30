@@ -1,0 +1,5 @@
+Moist RCE — 500 days, SW=240 W/m^2, O3 default, CH4 1.79 ppm, N2O 0.32 ppm
+
+column                     OLR   T_sfc     p_tp    T_tp q_sfc[g/kg]
+RRTMG-LW                242.26  284.03   196.20  189.31       2.218
+CORK-LW /Users/joymonteiro/github/climt/.claude/worktrees/earth-cork-kfit-a8856a/spectral_build/kfit_gases/earth_lw_small42_gases.nc  240.23  284.26   238.34  191.19       2.178

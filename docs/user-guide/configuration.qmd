@@ -60,6 +60,50 @@ run.
 You can read more about this functionality in
 `utility_functions`{.interpreted-text role="ref"}.
 
+### Planet profiles and `[orbit]`
+
+Each built-in planet profile in `climt/_data/atmospheric_properties/` defines an
+`[orbit]` section holding six orbital constants (all angles are stored in
+`degrees`, east positive, because `sympl` cannot convert `degrees_east` to
+radians). Earth's six constants are also registered in `CLIMT_CONSTANTS` so they
+are available before any profile is loaded.
+
+| Constant | Units | Meaning |
+|---|---|---|
+| `orbital_period` | `day` (or `s`) | One orbit around the host star (the planet's year). For a moon, its host planet's orbit around the star. |
+| `obliquity` | `degrees` | Angle between the spin axis and the orbit normal. |
+| `eccentricity` | `dimensionless` | Orbit eccentricity. |
+| `longitude_of_perihelion` | `degrees` | Solar longitude $L_s$ of perihelion: the star's longitude, seen from the planet and measured from the northern spring equinox, when the planet is at perihelion ($180^\circ + \varpi$). |
+| `solar_longitude_at_epoch` | `degrees` | Solar longitude $L_s$ at the planet-time epoch (2000-01-01 00:00 UTC). |
+| `subsolar_longitude_at_epoch` | `degrees` | East longitude of the subsolar point at the epoch. |
+
+| Profile | `orbital_period` | `obliquity` (°) | `eccentricity` | `longitude_of_perihelion` (°) | `solar_longitude_at_epoch` (°) | `subsolar_longitude_at_epoch` (°) | Synchronous | Sources |
+|---|---|---|---|---|---|---|---|---|
+| `earth` | 365.24219 day | 23.43928 | 0.0167086 | 282.93735 | 279.8725257879992 | 180.7728279285288 | no | Tropical year and eccentricity: Meeus (1998) / Simon et al. (1994); obliquity and perihelion: J2000 Astronomical Almanac; epoch phases: `Instellation` kernel at 2000-01-01 00:00 UTC (`julian_centuries = -0.5 / 36525`). |
+| `mars` | 686.980 day | 25.19 | 0.0934 | 250.9993 | 274.0606 | 136.2868 | no | Period, obliquity, eccentricity: NASA Mars Fact Sheet; perihelion and epoch phases: Allison & McEwen (2000), *Planet. Space Sci.* 48, 215–235 with Mars24's refined coefficients (`1.0274912517`, `-0.0009626`) at 2000-01-01 00:00 UTC (`TT - UTC = 64.184 s`). |
+| `titan` | 10759.22 day | 26.73 | 0.0565 | 279.0 | 0.0 | 180.0 | no | Saturn's classical sidereal period (revised NASA NSSDCA fact sheet lists 10755.70 d), obliquity (NASA NSSDCA Saturn Fact Sheet), mean eccentricity (NSSDCA J2000 osculating value 0.05415060), perihelion $L_s \approx 279^\circ$ (TitanWRF seasonal modeling); default epoch phases `0 / 180`. Titan is synchronous with Saturn, not the Sun, so `planetary_rotation_rate` stays `4.56e-6 s^-1`. |
+| `trappist1e` | 6.1 day | 0.0 | 0.0 | 0.0 | 0.0 | 180.0 | yes | THAI protocol Table 1, Fauchez et al. (2020), *Geosci. Model Dev.* 13, 707–716 (derived from Grimm et al. 2018; Agol et al. 2021 reports 6.101013 ± 0.000035 d). |
+| `trappist1e_hab2` | 6.1 day | 0.0 | 0.0 | 0.0 | 0.0 | 180.0 | yes | Same orbital parameters as `trappist1e` (THAI protocol Table 1, Fauchez et al. 2020). |
+| `hot_jupiter` | 305008.9954941547 s | 0.0 | 0.0 | 0.0 | 0.0 | 180.0 | yes | Generic hot Jupiter: period chosen as $2\pi / 2.06\times 10^{-5}\text{ s}^{-1}$ so derived $\Omega$ matches $2.06\times 10^{-5}\text{ s}^{-1}$ to $< 10^{-7}$ relative. |
+
+**Synchronous rotation.** Setting `synchronous_rotation = true` (a plain
+boolean) inside `[orbit]` tells `load_atmospheric_properties()` to derive
+`planetary_rotation_rate = 2π / orbital_period` (in `s^-1`). A synchronous
+profile must not also state `planetary_rotation_rate` — stating both raises
+`ValueError`. Calling `reset_atmospheric_properties()` restores both the
+previous `planetary_rotation_rate` and the previous orbit state (tracked by
+`active_orbit_defined()` and `active_rotation_is_synchronous()`).
+
+**Custom profiles.** A custom profile without an `[orbit]` section still loads
+cleanly, with `active_orbit_defined()` returning `False` so downstream helpers
+do not silently fall back to Earth's or a previously loaded planet's orbit. A
+partial `[orbit]` section that omits any of the six required constants raises
+`ValueError`.
+
+`seconds_per_day` is a unit conversion, not the planet's day. `load_atmospheric_properties()`
+refuses any profile that sets `seconds_per_day` in any section and points to
+`climt.planet_day()`.
+
 ## Interfacial Configuration
 
 Wrappers are the preferred way of changing the inputs or outputs of a

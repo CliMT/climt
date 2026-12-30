@@ -80,3 +80,13 @@ def test_repr_fortran_line_for_a_missing_companion_and_long_details(monkeypatch)
     line = registry._fortran_line(long)
     assert line.startswith("climt-fortran: broken, version 1.0.0 (") and line.endswith("...)")
     assert len(line) < 260
+
+
+def test_line_by_line_needs_its_extra(monkeypatch):
+    find_spec = registry.find_spec
+    monkeypatch.setattr(registry, "find_spec", lambda name: object())
+    assert by_name(climt.list_components())["LineByLineLongwaveRadiation"].available is True
+    monkeypatch.setattr(registry, "find_spec",
+                        lambda name: None if name == "hapi" else find_spec(name))
+    info = by_name(climt.list_components())["LineByLineLongwaveRadiation"]
+    assert info.available is False and info.requires == "climt[lbl]"

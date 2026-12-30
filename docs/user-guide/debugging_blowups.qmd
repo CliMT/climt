@@ -1,0 +1,187 @@
+---
+title: "Finding why a model blows up"
+---
+
+A climt model is a list of components handed to a stepper. To find what
+makes a run go non-finite, you can therefore take the model apart: rebuild it
+with fewer components, on fewer columns, from a simpler state, and see which
+removal makes the failure go away. Each rebuild takes a few lines and seconds
+to run, because the components do not depend on each other.
+
+**The core in one paragraph.** A failure that survives the removal of every
+physics component is in the dynamics or in the initial state. A failure that
+disappears when the dynamics is removed (the same physics on a single column)
+points the same way. Once a stripped-down model still fails, simplify the
+state until it no longer does: the last property you removed is the cause.
+After that, test a suspected mechanism by its prediction, not by its
+plausibility: change one parameter in the direction the mechanism says should
+help, and check that it does.
+
+The steps below follow a real case: a Titan GCM (GFS dynamics, SOCRATES
+radiation, Emanuel convection and `SimplePhysics` on methane) that went
+non-finite on its first Earth day.
+
+## 1. Find the first non-finite field
+
+Check every floating-point field after every step, and stop at the first one
+that is not finite:
+
+```python
+import numpy as np
+
+def non_finite(state):
+    """Names of the floating-point fields that hold a NaN or an infinity."""
+    bad = []
+    for name, value in state.items():
+        array = np.asarray(getattr(value, "values", value))
+        if np.issubdtype(array.dtype, np.floating) and not np.isfinite(array).all():
+            bad.append(name)
+    return bad
+
+for step in range(48):
+    diagnostics, state = dycore(state, timestep)
+    state.update(diagnostics)
+    if bad := non_finite(state):
+        name = bad[0]
+        print(step, bad, np.argwhere(~np.isfinite(state[name].values))[:5])
+        break
+```
+
+Use `np.isfinite`, not `np.nanmax`: `nanmax` skips NaNs, so a diagnostic
+printed with it can look healthy while the wind is already NaN. The indices
+say where the failure starts. In the Titan run, temperature and methane went
+NaN at level 18 (about 240 hPa) and above, at every latitude at once, on the
+first step. A failure everywhere at once suggests the state or the numerics,
+not a local physical process.
+
+## 2. Remove components
+
+Write the model as a function of which components it includes, then run it
+with each subset:
+
+```python
+from gfs_dynamical_core import GFSDynamicalCore
+
+def build_dycore(names):
+    physics = {
+        "boundary_layer": TimeDifferencingWrapper(simple_physics),
+        "shortwave": UpdateFrequencyWrapper(shortwave, timedelta(days=1)),
+        "longwave": UpdateFrequencyWrapper(longwave, timedelta(days=1)),
+        "convection": convection,
+    }
+    return GFSDynamicalCore([physics[n] for n in names], number_of_damped_levels=3)
+
+for names in [[], ["boundary_layer"], ["shortwave", "longwave"], ["convection"],
+              ["boundary_layer", "shortwave", "longwave", "convection"]]:
+    dycore = build_dycore(names)
+    state = initial_state()                      # the same start every time
+    winds = []
+    for step in range(12):
+        diagnostics, state = dycore(state, timestep)
+        state.update(diagnostics)
+        winds.append(np.abs(state["eastward_wind"].values).max())
+    print(names, " ".join(f"{u:.3g}" for u in winds))
+```
+
+Compare the maximum wind step by step, not only whether the run survives. In
+the Titan case every subset gave the same series to three figures, the dycore
+alone included:
+
+```
+[]                 0.769 1.72 7.28 29.8 120 489 1.64e+03 8.41e+03 1.29e+09 nan
+['convection']     0.769 1.72 7.28 29.8 120 489 1.64e+03 8.41e+03 nan      nan
+all four           0.769 1.72 7.28 29.8 120 489 1.64e+03 8.41e+03 nan      nan
+```
+
+The wind grows by a factor of about 4 each step, whatever the physics. The
+physics did not cause it.
+
+## 3. Remove the dynamics
+
+The same physics components run on a 1 × 1 grid without a dycore. If the
+column is stable, the physics is stable on its own:
+
+```python
+grid = climt.get_grid(nx=1, ny=1, nz=25, p_surf_in_Pa=surface_pressure)
+column = climt.get_default_state([simple_physics, shortwave, longwave, convection],
+                                 grid_state=grid)
+set_initial_profiles(column)                     # the same profiles as the GCM
+tendencies = AdamsBashforth([shortwave, longwave, convection])
+for step in range(20 * 48):
+    diagnostics, new = tendencies(column, timestep)
+    column.update(diagnostics); column.update(new)
+    diagnostics, new = simple_physics(column, timestep)
+    column.update(diagnostics); column.update(new)
+```
+
+The Titan column ran 20 days without any growth. Printing its profiles
+showed the cause directly: the methane was −6.5 kg/kg at every level above
+80 hPa, from the first step on.
+
+## 4. Simplify the state
+
+When the stripped-down model still fails, replace one property of the
+initial state at a time by something simpler: winds at rest, a dry
+atmosphere, an isothermal one, a surface pressure of 1000 hPa. The property
+whose removal makes the failure disappear is the one to look at.
+
+In the Titan case the methane was the culprit. The initial methane was half
+of saturation, $q = 0.5\,q_s$, capped from above by the value at the
+tropopause. The saturation specific humidity is
+
+$$
+q_s = \frac{\varepsilon\, e_s}{p - (1-\varepsilon)\, e_s},
+$$
+
+with $\varepsilon$ the ratio of the gas constants of dry air and vapour.
+Above 80 hPa Titan's stratosphere is warmer than methane's 90.7 K triple
+point, where its saturation vapour pressure is 117 hPa: there $e_s > p$, the
+denominator is negative, and $q_s = -13$ kg/kg at 91 K and 44 hPa. The cap
+carried that value upward. Air cannot be supersaturated where $e_s > p$: a
+saturated parcel would be pure vapour, $q_s = 1$, and climt now caps $e_s$ at
+$p$ to say so. With the cap the same model runs.
+
+## 5. Test a mechanism by what it predicts
+
+At a higher resolution (T24) and a 30-minute step, the corrected model
+failed again, also with no physics. A plausible suspect was the
+semi-implicit time scheme's reference temperature, which GFS fixes at 300 K.
+Titan's atmosphere is at 70–170 K, so the explicit part of the gravity-wave
+terms would carry a large correction. That mechanism predicts slower growth
+as the atmosphere's temperature approaches 300 K. A dry, isothermal atmosphere
+at rest tests it directly, since such a state should stay at rest:
+
+| isothermal temperature | maximum wind after 6, 12, 18 steps (m/s) |
+|---|---|
+| 90 K  | 6.5e-12, 2.3e-10, 1.9e-08 |
+| 150 K | 1.5e-10, 2.9e-06, 0.17 |
+| 220 K | 1.3e-08, 0.0097, NaN |
+| 290 K | 2.5e-07, 4.2, NaN |
+
+The growth is fastest near 300 K, the opposite of the prediction, so the
+reference temperature is not the cause. Surface pressures of 800, 1000 and
+1467 hPa gave the same growth, which rules out the reference pressure too.
+
+What the data do fit is a gravity wave stepped *explicitly*. The fastest wave
+the grid holds, the Lamb wave at the truncation, has frequency
+$\omega = c\,\sqrt{n(n+1)}/a$, with $c = \sqrt{\gamma R T}$ its speed, $n$ the
+truncation wavenumber and $a$ the planetary radius. An explicit
+Runge–Kutta step is stable only while $\omega\,\Delta t < \sqrt{3}$, and
+$\omega$ grows with $\sqrt{T}$, so warmer atmospheres fail first. The same
+test on Earth settled that the cause was in the dycore, not on Titan: an
+isothermal Earth atmosphere at rest blew up at T60 with a 30-minute step
+($\omega\,\Delta t \approx 5.8$). The cause turned out to be a debugging
+change left in gfs_dynamical_core v0.3.1, which had switched the semi-implicit
+scheme off (`explicit = .true.`). With v0.3.2 the resting atmosphere stays at
+rest, and the Titan GCM runs at T24 with a 30-minute step. The rest-state test
+is now part of gfs_dynamical_core's test suite.
+
+## Pitfalls
+
+- `conda run` can hide a crash in a subprocess. Run the environment's
+  `python` directly when a script dies without a message.
+- A scratch file named after a standard-library module (`bisect.py`,
+  `random.py`) is imported in its place and breaks unrelated imports.
+- Keep the initial state identical across trials. Build it once per trial
+  from the same function and seed, so that the only difference is what you
+  removed.

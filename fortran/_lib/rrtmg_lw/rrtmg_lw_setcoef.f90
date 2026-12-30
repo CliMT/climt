@@ -147,7 +147,7 @@
       real(kind=rb) :: plog, fp, ft, ft1, water, scalefac, factor, compfp
 
 
-      hvrset = '$Revision: 1.6 $'
+!      hvrset = '$Revision: 1.6 $'  ! initialized in rrlw_vsn (avoid OpenMP race)
 
       stpfac = 296._rb/1013._rb
 

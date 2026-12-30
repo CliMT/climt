@@ -1,0 +1,9 @@
+table,nband,ngpt,nband_x_ngpt,s_per_call,k_interpolation
+old112 (cloudy),14,8,112,0.00605894,linear
+old112 CorkCloudOptics,14,8,112,0.00187849,-
+hr136 (cloudy),17,8,136,0.0112487,log
+hr136 CorkCloudOptics,17,8,136,0.00186452,-
+hr136 (forced linear),17,8,136,0.00705082,linear
+s42f (cloudy),14,3,42,0.00464332,log
+s42f CorkCloudOptics,14,3,42,0.00166987,-
+s42f (forced linear),14,3,42,0.00344631,linear

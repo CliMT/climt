@@ -26,6 +26,9 @@ from ...._core.fortran import load_extension, unavailable_error
 _rrtmg_sw = load_extension("_rrtmg_sw")
 _FORTRAN_AVAILABLE = _rrtmg_sw is not None
 
+# The solar constant the (global) Fortran state was last initialised with.
+_initialised_solar_const = [None]
+
 
 class RRTMGShortwave(TendencyComponent):
     """
@@ -34,7 +37,19 @@ class RRTMGShortwave(TendencyComponent):
     This module wraps RRTMG for shortwave radiation
     (i.e, emission from the sun).
 
+    Note:
+        ``mass_content_of_cloud_liquid_water_in_atmosphere_layer`` and
+        ``mass_content_of_cloud_ice_in_atmosphere_layer`` must be **in-cloud**
+        water paths (not grid-box means). With ``mcica=True``, RRTMG weights by
+        cloud fraction internally (setting subcolumn water path to the in-cloud
+        value in cloudy subcolumns and 0 in clear ones); with ``mcica=False``,
+        RRTMG SW does not allow partial cloudiness (``0 < cf < 1`` aborts in
+        ``rrtmg_sw_rad.nomcica.f90``), so only ``cf = 0`` or ``cf = 1`` (where
+        in-cloud equals grid-mean) is supported.
     """
+
+    #: Public name -> attribute holding the per-call value (see Scenarios).
+    grouped_parameters = {"stellar_irradiance": "_solar_const"}
 
     num_shortwave_bands = 14
     num_ecmwf_aerosols = 6
@@ -87,7 +102,7 @@ class RRTMGShortwave(TendencyComponent):
             "units": "dimensionless",
         },
         "surface_temperature": {"dims": ["*"], "units": "degK"},
-        "zenith_angle": {"dims": ["*"], "units": "radians"},
+        "solar_zenith_angle": {"dims": ["*"], "units": "radians"},
         "surface_albedo_for_direct_shortwave": {
             "dims": ["*"],
             "units": "dimensionless",
@@ -214,8 +229,11 @@ class RRTMGShortwave(TendencyComponent):
                   Not available with McICA.
                 * :code:`liquid_and_ice_clouds` = Cloud fraction and cloud physical properties are input, ice and liquid
                   clouds are treated separately. Cloud optical depth, single scattering albedo and cloud asymmetry
-                  parameter are calculated from the cloud ice and water particle sizes and the mass content of cloud
-                  ice and cloud water.
+                  parameter are calculated from the cloud ice and water particle sizes and the **in-cloud** mass
+                  content of cloud ice and cloud liquid water (:code:`mass_content_of_cloud_ice_in_atmosphere_layer`
+                  and :code:`mass_content_of_cloud_liquid_water_in_atmosphere_layer`, weighted by cloud fraction
+                  internally when :code:`mcica=True`; :code:`mcica=False` supports only clear :code:`cf = 0` or
+                  overcast :code:`cf = 1`).
 
             cloud_ice_properties (string):
                 set bounds on ice particle size. This is not used if 'cloud_optical_properties' == 'direct_input'.
@@ -410,21 +428,25 @@ class RRTMGShortwave(TendencyComponent):
         )
 
         if not mcica:
-            _rrtmg_sw.initialise_rrtm_radiation(
-                self._Cpd,
-                self._solar_const,
-                self._fac_sunspot_coeff,
-                self._solar_var_by_band,
-                self._cloud_overlap,
-                self._cloud_optics,
-                self._ice_props,
-                self._liq_props,
-                self._aerosol_type,
-                self._solar_var_flag,
-            )
+            self._initialise()
 
         self._mcica_cache = {}
         super(RRTMGShortwave, self).__init__(**kwargs)
+
+    def _initialise(self):
+        _rrtmg_sw.initialise_rrtm_radiation(
+            self._Cpd,
+            self._solar_const,
+            self._fac_sunspot_coeff,
+            self._solar_var_by_band,
+            self._cloud_overlap,
+            self._cloud_optics,
+            self._ice_props,
+            self._liq_props,
+            self._aerosol_type,
+            self._solar_var_flag,
+        )
+        _initialised_solar_const[0] = self._solar_const
 
     def _get_mcica_arrays(self, mid_levels, num_cols):
 
@@ -508,7 +530,7 @@ class RRTMGShortwave(TendencyComponent):
             day_of_year = 0
         else:
             day_of_year = model_time.timetuple().tm_yday
-        cos_zenith_angle = np.cos(state["zenith_angle"])
+        cos_zenith_angle = np.cos(state["solar_zenith_angle"])
 
         if self._mcica:
 
@@ -553,6 +575,8 @@ class RRTMGShortwave(TendencyComponent):
                 self._permute_seed,
                 self._random_number_generator,
             )
+            # The non-McICA initialisation is now stale: force it on the next call.
+            _initialised_solar_const[0] = None
 
             _rrtmg_sw.rrtm_calculate_shortwave_fluxes_mcica(
                 self.rrtm_iplon,
@@ -611,6 +635,9 @@ class RRTMGShortwave(TendencyComponent):
                 mcica_properties["cloud_water_droplet_radius"],
             )
         else:
+            # A copy with another _solar_const (grouped_parameters) re-initialises.
+            if _initialised_solar_const[0] != self._solar_const:
+                self._initialise()
             _rrtmg_sw.rrtm_calculate_shortwave_fluxes(
                 state["air_temperature"].shape[1],
                 state["air_temperature"].shape[0],

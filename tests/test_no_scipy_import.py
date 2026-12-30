@@ -45,3 +45,16 @@ def test_import_climt_does_not_import_scipy():
         f"stdout={result.stdout!r}\nstderr={result.stderr!r}"
     )
     assert "no-scipy OK" in result.stdout
+
+
+def test_import_climt_without_the_modules_pyodide_leaves_out():
+    """Pyodide, which runs climt in the browser, ships these parts of the
+    standard library as separate packages that a page does not load."""
+    code = (
+        "import sys\n"
+        "for name in ('lzma', 'ssl', 'sqlite3'):\n"
+        "    sys.modules[name] = None\n"
+        "import climt\n"
+    )
+    result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr

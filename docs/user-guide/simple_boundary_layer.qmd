@@ -111,7 +111,10 @@ approximately.
 
 ::: {.callout-important}
 ## Changed: the wind-stress diagnostics
-`northward_wind_stress` and `eastward_wind_stress` previously used the
+The diagnostics are named `surface_downward_northward_stress` and
+`surface_downward_eastward_stress` (CF's names, the ones the surface models read;
+they were `northward_wind_stress` and `eastward_wind_stress` until December 2026).
+They previously used the
 *pre-step interface* wind, $\kappa\,\cdot\,\tfrac{1}{2}(u_0 + u_1)$, which did
 not match the momentum the column actually lost. They now use the post-solve
 layer-0 wind, so the momentum budget closes like the heat and moisture ones.
@@ -130,8 +133,18 @@ $$
 $$
 
 with $L_v = 2.5\times10^6$ J kg$^{-1}$. Momentum stays bulk-internal: surface
-components do not compute wind stress, and `northward_wind_stress` /
-`eastward_wind_stress` are already diagnostics of this component.
+components do not compute wind stress, and `surface_downward_northward_stress` /
+`surface_downward_eastward_stress` are already diagnostics of this component.
+
+With `report_air_response=True` (valid only with `'external'`; default `False`) the
+component also reports `air_response_resistance_to_surface_flux`, $R = \gamma g\Delta t/\Delta p_0$
+in m² s kg⁻¹, which a surface that owns its flux uses as a resistance in series with the
+aerodynamic one. $\gamma$ is the lowest diagonal element of the inverse of the column's
+tridiagonal matrix, from one extra call of the diffusion solve. It also reports what the flux
+it applied added to the lowest layer: `air_temperature_response_to_surface_flux`
+($R H/c_p$, K) and `specific_humidity_response_to_surface_flux` ($R E$, kg kg⁻¹, with $E$ the
+latent flux over the component's own $L_v$), so that a surface can recover the no-flux
+values $T_1^{*}$, $q_1^{*}$. See [Implicit surface-atmosphere coupling](surface_coupling.qmd).
 
 **`None`.** No surface exchange at all — the historical behaviour, requiring a
 separate component to have already applied the surface fluxes.
@@ -147,8 +160,10 @@ them twice. Use `surface_fluxes=None` in that case.
 ## Two caveats in `'external'` mode
 **Inconsistent exchange coefficients.** The surface component computed its
 fluxes with its own drag coefficient — `BucketHydrology` uses
-`bulk_coefficient=0.0011` — which differs from this component's Monin–Obukhov
-$C$. That inconsistency is inherent to the modular split and is not reconciled.
+`ConstantDrag()` (0.0011) by default, not this component's drag — which differs from
+this component's Monin–Obukhov $C$ (pass `diagnostics=[]` to the surface to use the
+state's). The surface components do not report the drag they used, so the state keeps
+this layer's value. That inconsistency is inherent to the modular split and is not reconciled.
 
 **A one-step lag inside a dynamical core.** `sympl`'s component composite calls
 every component with the *same* input state and merges diagnostics only into its
@@ -158,7 +173,10 @@ the surface component, it reads the surface component's *previous*-step fluxes
 (and zero on the first step), provided the time loop does
 `state.update(diagnostics)`. Calling `SimpleBoundaryLayer` directly in the time
 loop, after the surface component and with a `state.update(...)` in between,
-has no lag. Both patterns are legitimate — pick one knowingly.
+has no lag. Both patterns are legitimate — pick one knowingly. With
+`report_air_response=True`, the order changes the transient and how a run starts
+and restarts, but not conservation or the fixed point; see
+[The order of the calls](surface_coupling.qmd#the-order-of-the-calls).
 :::
 
 ### What is diffused
@@ -205,10 +223,10 @@ round-off.
 
 | Kind | Quantities |
 |------|------------|
-| Inputs | `air_temperature`, `specific_humidity`, `air_pressure`, `air_pressure_on_interface_levels`, `northward_wind`, `eastward_wind`, `surface_air_pressure`, `surface_temperature`, `surface_specific_humidity` |
+| Inputs | `air_temperature`, `specific_humidity`, `air_pressure`, `air_pressure_on_interface_levels`, `northward_wind`, `eastward_wind`, `surface_air_pressure`, `surface_temperature`, `surface_specific_humidity`, `surface_roughness_length` |
 | Inputs (`'external'` only) | `surface_upward_sensible_heat_flux`, `surface_upward_latent_heat_flux` |
 | Outputs | `air_temperature`, `specific_humidity`, `northward_wind`, `eastward_wind` |
-| Diagnostics | `northward_wind_stress`, `eastward_wind_stress`, `boundary_layer_height` |
+| Diagnostics | `surface_downward_northward_stress`, `surface_downward_eastward_stress`, `boundary_layer_height`, `surface_drag_coefficient_for_momentum_in_air`, `surface_drag_coefficient_for_heat_in_air` (default `diagnostics`) |
 | Diagnostics (`'bulk'` only) | `surface_upward_sensible_heat_flux`, `surface_upward_latent_heat_flux` |
 
 ## Parameters
@@ -216,12 +234,40 @@ round-off.
 | Parameter | Default | Meaning |
 |-----------|---------|---------|
 | `surface_fluxes` | `'bulk'` | `'bulk'`, `'external'` or `None` — see [Surface fluxes](#surface-fluxes) |
-| `von_karman_constant` | `0.4` | von Kármán constant $k$ |
-| `roughness_length` | `3.21e-5` m | surface roughness length $z_0$ |
+| `report_air_response` | `False` | `True` (needs `surface_fluxes='external'`) also reports `air_response_resistance_to_surface_flux`, $R$; see [Implicit surface-atmosphere coupling](surface_coupling.qmd) |
 | `specific_fraction` | `0.1` | surface-layer fraction $f_b$ of the boundary-layer depth |
 | `reference_pressure` | `100000` Pa | reference pressure $P_0$ for potential temperature |
 | `critical_richardson_number` | `1` | critical Richardson number $Ri_c$ |
 | `diffuse` | `'dry_static_energy'` | the heat variable diffused: `'dry_static_energy'` or `'temperature'` — see [What is diffused](#what-is-diffused) |
+| `diagnostics` | `None` | list of `DiagnosticComponent` instances; `None` defaults to `[FriersonDrag(critical_richardson_number=...)]` |
+
+The roughness length $z_0$ is no longer a constructor keyword: it is read from
+`state["surface_roughness_length"]` (registry default `3.21e-5` m). The von
+Kármán constant $k$ is the registered constant `von_karman_constant` (0.4), not
+a parameter.
+
+### Surface drag (`diagnostics=`)
+
+Surface drag coefficients come from the `diagnostics` list, which defaults to
+[`[FriersonDrag(critical_richardson_number=...)]`](../api/FriersonDrag.qmd). Any
+drag coefficient (or `surface_roughness_length`) produced by `diagnostics` is
+exposed in `diagnostic_properties`, removed from `input_properties`, and used in
+place of any value already in `state`. When `diagnostics=[]`, both drag
+coefficients are read from `state`. `surface_roughness_length` remains an input
+of `SimpleBoundaryLayer` unless supplied by `diagnostics`, because the
+surface-layer diffusivity still uses $\ln(z/z_0)$. When passing a custom
+`diagnostics` list, pass any non-default `critical_richardson_number` to both
+`SimpleBoundaryLayer` and `FriersonDrag`.
+
+::: {.callout-warning}
+## Two writers of drag coefficients
+When two components in one run report
+`surface_drag_coefficient_for_momentum_in_air` and
+`surface_drag_coefficient_for_heat_in_air` (for example, a boundary layer with
+`LouisDrag` or `FriersonDrag` and `SecondBEST` with `SurfaceLayerDrag`),
+`state.update` keeps whichever ran last, while each component always uses its
+own `diagnostics=` list's drag. See [Drag laws](component_manual.qmd#drag-laws).
+:::
 
 ## Usage
 

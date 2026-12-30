@@ -22,8 +22,8 @@ def test_instellation_parity():
     output = inst(state)
 
     # Check reasonable values
-    assert np.any(output['zenith_angle'].values != 0.0)
-    assert not np.any(np.isnan(output['zenith_angle'].values))
+    assert np.any(output['solar_zenith_angle'].values != 0.0)
+    assert not np.any(np.isnan(output['solar_zenith_angle'].values))
 
     print("SUCCESS: Instellation parity verified (basic)!")
 

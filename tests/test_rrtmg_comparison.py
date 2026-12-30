@@ -54,13 +54,13 @@ def test_cork_sw_vs_rrtmg_earth_standard():
 
     rrtmg = RRTMGShortwave()
     state_rr = get_default_state([rrtmg])
-    state_rr["zenith_angle"].values[:] = np.pi / 4
+    state_rr["solar_zenith_angle"].values[:] = np.pi / 4
     _, d_rr = rrtmg(state_rr)
     dn_rr = d_rr["downwelling_shortwave_flux_in_air"].values
 
     cork = CorkShortwaveRadiation(optics="correlated_k", table="earth_low_res_sw")
     state_cork = get_default_state([cork])
-    state_cork["zenith_angle"].values[:] = np.pi / 4
+    state_cork["solar_zenith_angle"].values[:] = np.pi / 4
     _, d_cork = cork(state_cork)
     dn_cork = d_cork["downwelling_shortwave_flux_in_air"].values
 

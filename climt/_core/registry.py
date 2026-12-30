@@ -1,5 +1,6 @@
 """List climt's components, what is usable now, and what to install for the rest."""
 from importlib.metadata import entry_points
+from importlib.util import find_spec
 from typing import NamedTuple
 
 import sympl
@@ -10,12 +11,15 @@ from .fortran import fortran_status
 ENTRY_POINT_GROUP = "climt.components"
 
 FORTRAN_BACKED = {
-    "DcmipInitialConditions": "_dcmip",
     "EmanuelConvection": "_emanuel_convection",
     "RRTMGLongwave": "_rrtmg_lw",
     "RRTMGShortwave": "_rrtmg_sw",
-    "SimplePhysics": "_simple_physics",
+    "SocratesLongwave": "_socrates",
+    "SocratesShortwave": "_socrates",
 }
+
+# component -> (climt's extra, the modules it installs)
+EXTRA_BACKED = {"LineByLineLongwaveRadiation": ("climt[lbl]", ("numba", "hapi"))}
 
 _KINDS = ("Stepper", "TendencyComponent", "ImplicitTendencyComponent", "DiagnosticComponent")
 _COLUMNS = ("name", "kind", "available", "requires", "source")
@@ -82,7 +86,8 @@ def list_components():
 
     Fortran-backed components are marked unavailable, with requires="climt-fortran",
     when their extension cannot be loaded; repr() then says why on its
-    "climt-fortran:" line. Entry points are listed, not loaded.
+    "climt-fortran:" line. A component of an optional extra is unavailable, with
+    requires="climt[extra]", when the extra is not installed. Entry points are listed, not loaded.
     """
     from .. import _components
 
@@ -92,8 +97,13 @@ def list_components():
     result.fortran = status
     for cls in sorted(_components.__all__, key=lambda c: c.__name__):
         name = cls.__name__
-        available = modules.get(FORTRAN_BACKED[name], False) if name in FORTRAN_BACKED else True
-        requires = "" if available else "climt-fortran"
+        available, package = True, ""
+        if name in FORTRAN_BACKED:
+            available, package = modules.get(FORTRAN_BACKED[name], False), "climt-fortran"
+        elif name in EXTRA_BACKED:
+            package, needed = EXTRA_BACKED[name]
+            available = all(find_spec(module) is not None for module in needed)
+        requires = "" if available else package
         result.append(ComponentInfo(name, _kind(cls), bool(available), requires, "climt"))
     for ep in sorted(_entry_points(), key=lambda e: e.name):
         dist = getattr(ep, "dist", None)

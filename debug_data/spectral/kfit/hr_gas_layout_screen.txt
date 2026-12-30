@@ -1,0 +1,22 @@
+all18    rorrim earth_rce  OLR  +0.75 sfc  +0.04  dF O3 -0.38 CH4 -0.02 N2O -0.14 2xCH4 +0.08 2xN2O +0.03  dq 0.08/0.09
+      clouds: low_liquid CRE err +0.43/+0.06  thin_cirrus CRE err +0.19/-0.00  deep_overcast CRE err +0.84/-0.01
+all18    rorrim earth_mls  OLR  +0.51 sfc  +0.17  dF O3 -0.61 CH4 +0.06 N2O -0.12 2xCH4 +0.11 2xN2O +0.01  dq 1.16/0.03
+      clouds: low_liquid CRE err +0.15/+0.24  thin_cirrus CRE err +0.21/+0.07  deep_overcast CRE err +0.89/-0.11
+no1180   rorrim earth_rce  OLR  +0.72 sfc  +0.29  dF O3 -0.46 CH4 +0.03 N2O -0.12 2xCH4 +0.15 2xN2O +0.04  dq 0.09/0.08
+      clouds: low_liquid CRE err +0.37/-0.12  thin_cirrus CRE err +0.19/-0.01  deep_overcast CRE err +0.80/-0.25
+no1180   rorrim earth_mls  OLR  +0.43 sfc  +0.97  dF O3 -0.69 CH4 +0.10 N2O -0.11 2xCH4 +0.18 2xN2O +0.01  dq 1.16/0.04
+      clouds: low_liquid CRE err +0.09/-0.36  thin_cirrus CRE err +0.19/+0.03  deep_overcast CRE err +0.79/-0.90
+no350    rorrim earth_rce  OLR  -0.03 sfc  +0.34  dF O3 -0.38 CH4 -0.02 N2O -0.14 2xCH4 +0.08 2xN2O +0.03  dq 0.08/0.32
+      clouds: low_liquid CRE err +0.32/-0.08  thin_cirrus CRE err +0.15/-0.01  deep_overcast CRE err +0.26/-0.20
+no350    rorrim earth_mls  OLR  -0.22 sfc  +0.18  dF O3 -0.61 CH4 +0.06 N2O -0.12 2xCH4 +0.11 2xN2O +0.01  dq 1.16/0.16
+      clouds: low_liquid CRE err +0.15/+0.24  thin_cirrus CRE err +0.15/+0.07  deep_overcast CRE err +0.44/-0.11
+no500    rorrim earth_rce  OLR  +0.48 sfc  +0.73  dF O3 -0.38 CH4 -0.02 N2O -0.14 2xCH4 +0.08 2xN2O +0.02  dq 0.08/0.10
+      clouds: low_liquid CRE err +0.26/-0.51  thin_cirrus CRE err +0.10/-0.05  deep_overcast CRE err +0.64/-0.67
+no500    rorrim earth_mls  OLR  +0.27 sfc  +0.19  dF O3 -0.61 CH4 +0.06 N2O -0.13 2xCH4 +0.11 2xN2O +0.01  dq 1.16/0.03
+      clouds: low_liquid CRE err +0.14/+0.24  thin_cirrus CRE err +0.13/+0.07  deep_overcast CRE err +0.65/-0.11
+ref      rorrim earth_rce  OLR  +1.28 sfc  -0.54  dF O3 -0.38 CH4 +0.20 N2O -0.30 2xCH4 +0.18 2xN2O -0.02  dq 0.08/0.06
+ref      rorrim earth_mls  OLR  +1.22 sfc  -0.09  dF O3 -0.61 CH4 +0.09 N2O -0.36 2xCH4 +0.13 2xN2O -0.03  dq 1.08/0.06
+s2000    rorrim earth_rce  OLR  +0.73 sfc  +0.56  dF O3 -0.38 CH4 +0.13 N2O -0.43 2xCH4 +0.12 2xN2O -0.08  dq 0.08/0.07
+s2000    rorrim earth_mls  OLR  +0.46 sfc  +0.07  dF O3 -0.62 CH4 +0.05 N2O -0.43 2xCH4 +0.09 2xN2O -0.08  dq 1.15/0.02
+s2000_1320 rorrim earth_rce  OLR  +0.77 sfc  +0.52  dF O3 -0.38 CH4 +0.01 N2O -0.09 2xCH4 +0.10 2xN2O +0.05  dq 0.08/0.16
+s2000_1320 rorrim earth_mls  OLR  +0.75 sfc  -0.22  dF O3 -0.62 CH4 +0.09 N2O -0.08 2xCH4 +0.13 2xN2O +0.03  dq 1.15/0.04

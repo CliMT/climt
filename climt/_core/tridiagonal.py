@@ -9,6 +9,9 @@ future, JAX-traced).
 
 Tridiagonal families in climt, for reference:
   * dense, non-cyclic  -> ``solve_tridiagonal`` (this module) -- default.
+  * many independent systems at once -> ``solve_tridiagonal_batched``
+    (this module): plain NumPy, vectorised over leading axes, not jitted so
+    that an ``xp`` namespace can replace ``np``.
   * cyclic/periodic    -> ``data_ocean._sst_interpolation`` (12x12
     ``np.linalg.solve``, cold path); needs a Sherman-Morrison variant if it
     ever moves onto a jit path.
@@ -66,3 +69,32 @@ def tridiagonal_matvec(lower, diag, upper, x):
         y[1:] = y[1:] + lower * x[:-1]
         y[:-1] = y[:-1] + upper * x[1:]
     return y
+
+
+def solve_tridiagonal_batched(lower, diag, upper, rhs):
+    """Solve many tridiagonal systems at once (Thomas algorithm).
+
+    The system runs along the LAST axis; any leading shape is a batch.
+    ``lower`` (``A[i, i-1]``) and ``upper`` (``A[i, i+1]``) have last-axis
+    length ``n-1``; ``diag`` and ``rhs`` length ``n``. Vectorised over the
+    batch, loops over ``n`` only. Pure NumPy and deliberately not wrapped in
+    ``jit_compile``, so it stays replaceable by an ``xp`` array namespace.
+    Inputs are not mutated.
+    """
+    lower, diag, upper, rhs = (np.asarray(x) for x in (lower, diag, upper, rhs))
+    n = rhs.shape[-1]
+    cp = [None] * n
+    dp = [None] * n
+    dp[0] = rhs[..., 0] / diag[..., 0]
+    if n > 1:
+        cp[0] = upper[..., 0] / diag[..., 0]
+    for i in range(1, n):
+        m = diag[..., i] - lower[..., i - 1] * cp[i - 1]
+        if i < n - 1:
+            cp[i] = upper[..., i] / m
+        dp[i] = (rhs[..., i] - lower[..., i - 1] * dp[i - 1]) / m
+    x = [None] * n
+    x[n - 1] = dp[n - 1]
+    for i in range(n - 2, -1, -1):
+        x[i] = dp[i] - cp[i] * x[i + 1]
+    return np.stack(x, axis=-1)

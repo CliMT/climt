@@ -9,6 +9,8 @@ quartodoc:
       contents:
         - RRTMGLongwave
         - RRTMGShortwave
+        - SocratesLongwave
+        - SocratesShortwave
         - GrayLongwaveRadiation
         - Frierson06LongwaveOpticalDepth
     - title: "Cork radiation"

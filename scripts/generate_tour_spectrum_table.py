@@ -7,8 +7,9 @@ for anything quantitative or swept -- it is what every test pins -- but 14 bars
 do not look like a spectrum, and a 180 cm^-1 window band cannot show the window
 *narrowing*. This script builds a ~100-band sibling for the picture.
 
-It is a thin wrapper over ``scripts/generate_cork_tables_linepyline.py``'s
-``earth_hifi`` scenario, changing exactly two things:
+It is a thin wrapper over the CORK recipe of the shipped table,
+``scripts/spectral/recipes/cork/earth_hifi_lw.toml`` (built with
+``scripts.spectral.cork.build``), changing exactly two things:
 
 * **band structure** -- each of the 14 shipped bands is split into ``--nsub``
   equal-wavenumber pieces, so every existing edge survives. The hi-res grid is a
@@ -22,13 +23,16 @@ It is a thin wrapper over ``scripts/generate_cork_tables_linepyline.py``'s
   without interpolation error. The gate in ``tests/test_spectrum_table.py``
   checks the 280 -> 560 ppm forcing survives the thinning anyway.
 
-Everything else -- the (T, p, X_H2O) grids, the pseudovoigt line shape, the
-decoupled MT_CKD continuum -- is inherited from ``earth_hifi``, so the two
-tables differ only in resolution and not in physics.
+Everything else -- the (T, p, X_H2O) grids, the line settings (the shared
+line-by-line engine's Voigt lines, cut at 25 cm^-1 for H2O and 100 cm^-1 for
+CO2), the decoupled MT_CKD continuum -- is inherited from that recipe, so the
+two tables differ only in resolution and not in physics. (The shipped table
+and the tour table were built with linepyline's pseudo-Voigt lines; both
+change when rebuilt from the recipe.)
 
-Usage (needs the ``linepyline`` conda env, which owns the HITRAN line data):
+Usage (climt-dev env; HITRAN lines are fetched and cached on first use):
 
-    conda run -n linepyline python scripts/generate_tour_spectrum_table.py \\
+    conda run -n climt-dev python scripts/generate_tour_spectrum_table.py \\
         --output /tmp/earth_spectrum_lw.nc
 
 The defaults reproduce the shipped table exactly: 8 g-points over 4 sub-bands
@@ -46,6 +50,7 @@ the converter goes through climt's netCDF reader):
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import hashlib
 import os
 import sys
@@ -53,13 +58,14 @@ import sys
 import numpy as np
 
 _SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, _SCRIPT_DIR)
-from generate_cork_tables_linepyline import SCENARIOS, build_table  # noqa: E402
+_REPO_ROOT = os.path.dirname(_SCRIPT_DIR)
+sys.path.insert(0, _REPO_ROOT)
+from scripts.spectral.cork.build import build_table, resolve_data  # noqa: E402
+from scripts.spectral.recipe import load  # noqa: E402
 
-# The scenario the shipped `earth_low_res_lw` table was built from -- see its
-# `source` attribute, `linepyline:earth_hifi`. Not `earth`, which is a 6-band
-# structure with CO2 baked in at 376 ppm and no runtime axis.
-SCENARIO = "earth_hifi"
+# The recipe the shipped `earth_low_res_lw` table is built from -- its
+# `source` attribute is `linepyline:earth_hifi`, the old driver's scenario.
+RECIPE = os.path.join(_SCRIPT_DIR, "spectral", "recipes", "cork", "earth_hifi_lw.toml")
 
 
 def refine_band_edges(edges, nsub):
@@ -104,41 +110,32 @@ def main():
                     help="line-by-line wavenumber resolution, cm^-1")
     args = ap.parse_args()
 
-    cfg = SCENARIOS[SCENARIO]
-    band_edges = refine_band_edges(cfg["lw_band_edges"], args.nsub)
+    recipe = load(RECIPE)
+    band_edges = refine_band_edges(recipe.band_edges, args.nsub)
     nband = len(band_edges) - 1
 
     # Same 10-10000 ppm span as the shipped table, fewer nodes.
     co2_grid = np.logspace(-5, -2, args.co2_nodes)
 
     print(f"[tour-spectrum] {nband} bands "
-          f"({len(cfg['lw_band_edges']) - 1} x {args.nsub}), "
+          f"({recipe.n_band} x {args.nsub}), "
           f"ngpt={args.ngpt}, {args.co2_nodes} CO2 nodes "
           f"({co2_grid[0] * 1e6:.0f}-{co2_grid[-1] * 1e6:.0f} ppm)")
     print(f"[tour-spectrum] narrowest band = "
           f"{np.diff(band_edges).min():.1f} cm^-1 "
           f"({np.diff(band_edges).min() / args.dnu:.0f} line-by-line points)")
 
-    # build_table reads the CO2 axis off the scenario registry, so thinning it
-    # means editing the registry entry for the duration of this call.
-    original_co2 = cfg["co2_vmr_grid"]
-    cfg["co2_vmr_grid"] = co2_grid
-    try:
-        build_table(
-            SCENARIO, "lw", args.output,
-            ngpt=args.ngpt,
-            dnu=args.dnu,
-            line_shape="pseudovoigt",
-            binning=False,
-            band_edges=band_edges,
-            include_mtckd_continuum=True,
-            # The shipped table stores the H2O continuum band-grey and separate
-            # from the line k-distribution; matching that is what makes the two
-            # tables comparable at all.
-            decouple_continuum=True,
-        )
-    finally:
-        cfg["co2_vmr_grid"] = original_co2
+    # The recipe keeps the line settings, the MT_CKD continuum and its
+    # decoupled (band-grey) storage, which is what makes the two tables
+    # comparable at all.
+    tour = dataclasses.replace(
+        recipe, name=os.path.splitext(os.path.basename(args.output))[0],
+        band_edges=band_edges, co2_vmr_grid=co2_grid, ngpt=args.ngpt, dnu_cm1=args.dnu)
+    assert tour.decouple_continuum and tour.lines == recipe.lines
+    # Fetch (or find) the line files and pin their sha256; the table records
+    # them, the MT_CKD file and the citations.
+    tour, data_attrs = resolve_data(tour)
+    build_table(tour, args.output, attrs=data_attrs)
 
     size = os.path.getsize(args.output)
     print(f"[tour-spectrum] {args.output}  {size / 1e6:.2f} MB")

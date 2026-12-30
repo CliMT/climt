@@ -141,7 +141,7 @@
 
 ! Initialize
 
-      hvrrft = '$Revision: 29812 $'
+!      hvrrft = '$Revision: 29812 $'  ! initialized in rrsw_vsn (avoid OpenMP race)
 
       zsr3=sqrt(3._rb)
       zwcrit=0.9999995_rb

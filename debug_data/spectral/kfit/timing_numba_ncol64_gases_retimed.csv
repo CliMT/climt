@@ -1,0 +1,9 @@
+table,nband,ngpt,nband_x_ngpt,s_per_call,k_interpolation
+s42,14,3,42,0.0121899,log
+s42 (forced linear),14,3,42,0.00915959,linear
+s42gas,14,3,42,0.0158422,log
+s42gas (forced linear),14,3,42,0.0138556,linear
+hr,17,8,136,0.0250321,log
+hr (forced linear),17,8,136,0.0182585,linear
+hrgas,17,8,136,0.041678,log
+hrgas (forced linear),17,8,136,0.0283538,linear

@@ -10,13 +10,13 @@
 artifacts:
   # --- data: two moist-RCE final states (slow; rerun only if CORK source/tables change)
   - out: _artifacts/rce_moist_before.npz
-    cmd: conda run --no-capture-output -n climt python scripts/experiments/rce_moist_cork_vs_rrtmg.py --table earth_low_res_lw_4band_ngpt2_before --days 200 --save docs/experiments/2026-06-05-cork-co2-bands/_artifacts/rce_moist_before.npz
+    cmd: conda run --no-capture-output -n climt-dev python scripts/experiments/rce_moist_cork_vs_rrtmg.py --table earth_low_res_lw_4band_ngpt2_before --days 200 --save docs/experiments/2026-06-05-cork-co2-bands/_artifacts/rce_moist_before.npz
     deps:
       - scripts/experiments/rce_moist_cork_vs_rrtmg.py
       - climt/_components/cork/**/*.py
       - climt/_data/cork/correlated_k/earth_low_res_lw_4band_ngpt2_before.nc
   - out: _artifacts/rce_moist_after.npz
-    cmd: conda run --no-capture-output -n climt python scripts/experiments/rce_moist_cork_vs_rrtmg.py --table earth_low_res_lw --days 200 --save docs/experiments/2026-06-05-cork-co2-bands/_artifacts/rce_moist_after.npz
+    cmd: conda run --no-capture-output -n climt-dev python scripts/experiments/rce_moist_cork_vs_rrtmg.py --table earth_low_res_lw --days 200 --save docs/experiments/2026-06-05-cork-co2-bands/_artifacts/rce_moist_after.npz
     deps:
       - scripts/experiments/rce_moist_cork_vs_rrtmg.py
       - climt/_components/cork/**/*.py
@@ -35,7 +35,7 @@ artifacts:
   - out: _artifacts/throughput.npz
     out_txt: _artifacts/throughput.txt
     manual: true
-    cmd: conda run --no-capture-output -n climt python scripts/experiments/bench_cork_vs_rrtmg.py --save docs/experiments/2026-06-05-cork-co2-bands/_artifacts/throughput.npz
+    cmd: conda run --no-capture-output -n climt-dev python scripts/experiments/bench_cork_vs_rrtmg.py --save docs/experiments/2026-06-05-cork-co2-bands/_artifacts/throughput.npz
     deps:
       - scripts/experiments/bench_cork_vs_rrtmg.py
       - climt/_components/cork/**/*.py
@@ -49,7 +49,7 @@ artifacts:
   # therefore a frozen artifact; cell 5's live synthetic toy reproduces the same
   # k(g) shelf+cliff concept in-notebook.
   - out: _artifacts/lbl_overlay.png
-    cmd: conda run --no-capture-output -n climt python scripts/experiments/make_subproject_B_figures.py --figure lbl --out docs/experiments/2026-06-05-cork-co2-bands/_artifacts/lbl_overlay.png
+    cmd: conda run --no-capture-output -n climt-dev python scripts/experiments/make_subproject_B_figures.py --figure lbl --out docs/experiments/2026-06-05-cork-co2-bands/_artifacts/lbl_overlay.png
     deps:
       # The LBL reference spectra are committed alongside this experiment's
       # artifacts (byte-identical to the debug_data/ scratch copies the
@@ -59,7 +59,7 @@ artifacts:
       - docs/experiments/2026-06-05-cork-co2-bands/_artifacts/lbl_olr_spec_moist.npz
       - docs/experiments/2026-06-05-cork-co2-bands/_artifacts/lbl_olr_spec_dry.npz
   - out: _artifacts/rce_before_after.png
-    cmd: conda run --no-capture-output -n climt python scripts/experiments/make_subproject_B_figures.py --figure rce --before-npz docs/experiments/2026-06-05-cork-co2-bands/_artifacts/rce_moist_before.npz --after-npz docs/experiments/2026-06-05-cork-co2-bands/_artifacts/rce_moist_after.npz --out docs/experiments/2026-06-05-cork-co2-bands/_artifacts/rce_before_after.png
+    cmd: conda run --no-capture-output -n climt-dev python scripts/experiments/make_subproject_B_figures.py --figure rce --before-npz docs/experiments/2026-06-05-cork-co2-bands/_artifacts/rce_moist_before.npz --after-npz docs/experiments/2026-06-05-cork-co2-bands/_artifacts/rce_moist_after.npz --out docs/experiments/2026-06-05-cork-co2-bands/_artifacts/rce_before_after.png
     deps:
       - scripts/experiments/make_subproject_B_figures.py
       - scripts/experiments/tropopause.py
@@ -70,7 +70,7 @@ artifacts:
   # run that re-records them.
   - out: _artifacts/throughput.png
     manual: true
-    cmd: conda run --no-capture-output -n climt python scripts/experiments/make_subproject_B_figures.py --figure throughput --npz docs/experiments/2026-06-05-cork-co2-bands/_artifacts/throughput.npz --out docs/experiments/2026-06-05-cork-co2-bands/_artifacts/throughput.png
+    cmd: conda run --no-capture-output -n climt-dev python scripts/experiments/make_subproject_B_figures.py --figure throughput --npz docs/experiments/2026-06-05-cork-co2-bands/_artifacts/throughput.npz --out docs/experiments/2026-06-05-cork-co2-bands/_artifacts/throughput.png
     deps:
       - scripts/experiments/make_subproject_B_figures.py
       - docs/experiments/2026-06-05-cork-co2-bands/_artifacts/throughput.npz

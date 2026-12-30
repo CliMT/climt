@@ -13,12 +13,18 @@ jobs:
     build:
         runs-on: ${{ matrix.os }}
         strategy:
+            # one failing build must not hide what the others find
+            fail-fast: false
             matrix:
                 os: [ubuntu-latest, macos-latest]
-                python-version: ["3.10", "3.11", "3.12"]
+                python-version: ["3.11", "3.12"]
                 # full: real climt-fortran extensions (tox env py<ver>);
                 # pure: climt-fortran stub, no binaries (tox env py<ver>-pure).
                 mode: [full, pure]
+                include:
+                    - {os: ubuntu-latest, python-version: "3.13", mode: full}
+                    - {os: ubuntu-latest, python-version: "3.14", mode: full}
+                    - {os: ubuntu-latest, python-version: "3.15", mode: full}
         steps:
             - uses: actions/checkout@v4
             - name: Set up Python ${{ matrix.python-version }}
@@ -55,4 +61,23 @@ jobs:
                     echo "$RUNNER_OS not supported"
                     exit 1
                   fi
+              shell: bash
+
+    jax:
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v4
+            - name: Set up Python 3.12
+              uses: actions/setup-python@v5
+              with:
+                  python-version: "3.12"
+            - name: Install dependencies
+              run: |
+                  python -m pip install --upgrade pip
+                  python -m pip install wheel tox
+                  if [ -f requirements_dev.txt ]; then pip install -r requirements_dev.txt; fi
+            - name: Test JAX kernels
+              run: |
+                  gfortran --version
+                  CLIMT_ARCH=Linux tox -e py312-jax
               shell: bash

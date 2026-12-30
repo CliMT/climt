@@ -16,7 +16,7 @@ def test_cork_sw_parmentier_runs():
     state = get_default_state([sw], grid_state=grid)
 
     # Set non-zero zenith angle (daytime)
-    state["zenith_angle"].values[:] = np.pi / 4
+    state["solar_zenith_angle"].values[:] = np.pi / 4
 
     tendencies, diagnostics = sw(state)
 
@@ -35,7 +35,7 @@ def test_cork_sw_nighttime_zero():
     grid = get_grid(nx=1, ny=1, nz=20)
     state = get_default_state([sw], grid_state=grid)
 
-    state["zenith_angle"].values[:] = np.pi / 2 + 0.1  # nighttime
+    state["solar_zenith_angle"].values[:] = np.pi / 2 + 0.1  # nighttime
 
     tendencies, diagnostics = sw(state)
 
@@ -56,11 +56,11 @@ def test_flux_adjustment_scales_toa_solar():
     grid = get_grid(nx=1, ny=1, nz=20)
 
     state_ref = get_default_state([sw], grid_state=grid)
-    state_ref["zenith_angle"].values[:] = np.pi / 4
+    state_ref["solar_zenith_angle"].values[:] = np.pi / 4
     state_ref["flux_adjustment_for_earth_sun_distance"].values[()] = 1.0
 
     state_near = get_default_state([sw], grid_state=grid)
-    state_near["zenith_angle"].values[:] = np.pi / 4
+    state_near["solar_zenith_angle"].values[:] = np.pi / 4
     state_near["flux_adjustment_for_earth_sun_distance"].values[()] = (
         1.1  # 10% more flux
     )
@@ -83,7 +83,7 @@ def test_cork_sw_per_band_sum():
     sw = CorkShortwaveRadiation(optics="parmentier")
     grid = get_grid(nx=4, ny=1, nz=20)
     state = get_default_state([sw], grid_state=grid)
-    state["zenith_angle"].values[:] = np.pi / 3
+    state["solar_zenith_angle"].values[:] = np.pi / 3
 
     tendencies, diagnostics = sw(state)
 
@@ -103,7 +103,7 @@ def test_cork_sw_correlated_k_runs():
     grid = get_grid(nx=1, ny=1, nz=20)
     state = get_default_state([sw], grid_state=grid)
 
-    state["zenith_angle"].values[:] = np.pi / 4
+    state["solar_zenith_angle"].values[:] = np.pi / 4
 
     tendencies, diagnostics = sw(state)
 
@@ -121,7 +121,7 @@ def test_cork_sw_correlated_k_band_sum():
     sw = CorkShortwaveRadiation(optics="correlated_k", table="test_2band_sw")
     grid = get_grid(nx=1, ny=1, nz=20)
     state = get_default_state([sw], grid_state=grid)
-    state["zenith_angle"].values[:] = np.pi / 3
+    state["solar_zenith_angle"].values[:] = np.pi / 3
 
     _, diagnostics = sw(state)
 
@@ -140,7 +140,7 @@ def test_cork_sw_correlated_k_nighttime():
     sw = CorkShortwaveRadiation(optics="correlated_k", table="test_2band_sw")
     grid = get_grid(nx=1, ny=1, nz=15)
     state = get_default_state([sw], grid_state=grid)
-    state["zenith_angle"].values[:] = np.pi / 2 + 0.1
+    state["solar_zenith_angle"].values[:] = np.pi / 2 + 0.1
 
     tendencies, diagnostics = sw(state)
 
@@ -175,7 +175,7 @@ def test_sw_per_band_optical_depth_diagnostics():
     sw = CorkShortwaveRadiation(optics="parmentier")
     grid = get_grid(nx=1, ny=1, nz=30)
     state = get_default_state([sw], grid_state=grid)
-    state["zenith_angle"].values[:] = np.pi / 4
+    state["solar_zenith_angle"].values[:] = np.pi / 4
 
     tend, diag = sw(state)
     assert "shortwave_optical_depth_per_band" in diag
@@ -193,7 +193,7 @@ def test_sw_per_band_heating_rate_sums_to_broadband():
     sw = CorkShortwaveRadiation(optics="parmentier")
     grid = get_grid(nx=1, ny=1, nz=30)
     state = get_default_state([sw], grid_state=grid)
-    state["zenith_angle"].values[:] = np.pi / 4
+    state["solar_zenith_angle"].values[:] = np.pi / 4
 
     tend, diag = sw(state)
     hr_broad = diag["air_temperature_tendency_from_shortwave"].values
@@ -210,7 +210,7 @@ def test_sw_parmentier_cloud_increases_reflection():
     sw = CorkShortwaveRadiation(optics="parmentier")
     grid = get_grid(nx=1, ny=1, nz=30)
     state = get_default_state([sw], grid_state=grid)
-    state["zenith_angle"].values[:] = np.pi / 4
+    state["solar_zenith_angle"].values[:] = np.pi / 4
 
     # Clear sky
     tend_clear, diag_clear = sw(state)
@@ -243,7 +243,7 @@ def test_sw_correlated_k_cloud_increases_reflection():
     sw = CorkShortwaveRadiation(optics="correlated_k", table="test_2band_sw")
     grid = get_grid(nx=1, ny=1, nz=20)
     state = get_default_state([sw], grid_state=grid)
-    state["zenith_angle"].values[:] = np.pi / 4
+    state["solar_zenith_angle"].values[:] = np.pi / 4
 
     # Clear sky
     tend_clear, diag_clear = sw(state)
@@ -277,7 +277,7 @@ def test_sw_component_diagnostics_level():
     sw = CorkShortwaveRadiation(optics="parmentier", diagnostics_level=1)
     grid = get_grid(nx=1, ny=1, nz=20)
     state = get_default_state([sw], grid_state=grid)
-    state["zenith_angle"].values[:] = np.pi / 4
+    state["solar_zenith_angle"].values[:] = np.pi / 4
 
     tend, diag = sw(state)
     assert "sw_layer_diffuse_reflectance" in diag
@@ -292,7 +292,7 @@ def test_sw_cloud_increases_per_band_tau():
     sw = CorkShortwaveRadiation(optics="parmentier")
     grid = get_grid(nx=1, ny=1, nz=30)
     state = get_default_state([sw], grid_state=grid)
-    state["zenith_angle"].values[:] = np.pi / 4
+    state["solar_zenith_angle"].values[:] = np.pi / 4
 
     _, diag_clear = sw(state)
     tau_clear = diag_clear["shortwave_optical_depth_per_band"].values.copy()

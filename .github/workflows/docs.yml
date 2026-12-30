@@ -31,6 +31,10 @@ jobs:
             pint unyt xarray "sympl>=0.5.0" scipy cython importlib_resources
           pip install -e . --no-deps
       - name: Verify experiment artifacts are not stale
+        # Docs tests are off until the climt v1 release (Joy, 23 Dec 2026): the
+        # moist RCE artifacts are not rebuilt for the new earth_low_res_lw until
+        # then. The check still runs and reports, but does not stop the build.
+        continue-on-error: true
         run: python scripts/build_experiments.py --check
       - name: Build API reference
         run: cd docs && quartodoc build

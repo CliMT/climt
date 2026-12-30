@@ -54,7 +54,7 @@ rrtmg_lw_k_g.o: rrtmg_lw_k_g.f90
 %.o: %.mod
 
 .f90.o:
-	$(FC) $(FFLAGS) -O3 $< -c -o $@
+	$(FC) $(FFLAGS) -fopenmp -O3 $< -c -o $@
 
 clean:
 	rm -f $(OBJS) $(OBJ_K_TABLES) *.mod *genmod* librrtmg_lw.a

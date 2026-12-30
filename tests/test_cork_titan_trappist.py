@@ -50,7 +50,7 @@ def test_cork_sw_runs(scenario, profile, star):
             stellar_spectrum=star,
         )
         state = get_default_state([sw])
-        state["zenith_angle"].values[:] = np.pi / 4
+        state["solar_zenith_angle"].values[:] = np.pi / 4
         tend, diag = sw(state)
         flux_dn = diag["downwelling_shortwave_flux_in_air"].values
         assert np.all(np.isfinite(flux_dn)), f"non-finite SW flux for {scenario}"

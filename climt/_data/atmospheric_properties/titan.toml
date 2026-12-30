@@ -6,24 +6,67 @@ planetary_radius            = { value = 2574700.0, units = "m" }
 planetary_rotation_rate     = { value = 4.56e-06, units = "s^-1" }
 
 [bulk_atmosphere]
-# 95% N2 + 5% CH4 by mole fraction -> molar mass ~ 27.4 g/mol
-molar_mass_of_dry_air                          = { value = 27.4,  units = "g/mol" }
-gas_constant_of_dry_air                        = { value = 303.4, units = "J/kg/K" }
+# Dry air is N2 (99.9%) + H2 (0.1%): methane is the condensible, not part of dry air.
+molar_mass_of_dry_air                          = { value = 27.99,  units = "g/mol" }
+gas_constant_of_dry_air                        = { value = 297.05, units = "J/kg/K" }
 heat_capacity_of_dry_air_at_constant_pressure  = { value = 1040.0, units = "J/kg/K" }
 
-[gas_species]
-molar_mass_of_methane      = { value = 16.043, units = "g/mol" }
-molar_mass_of_water_vapor  = { value = 18.015, units = "g/mol" }
+[composition]
+mole_fraction_of_nitrogen_in_air = 0.999
+mole_fraction_of_hydrogen_in_air = 1.0e-3
+
+[reference_state]
+# Huygens landing site (Fulchignoni et al. 2005).
+reference_air_pressure    = { value = 146700.0, units = "Pa" }
+reference_air_temperature = { value = 93.65,    units = "degK" }
 
 [condensible]
-species = "ch4"
+species = "methane"
+saturation_vapor_pressure = "rankine_kirchhoff"
 
 [condensible_properties]
-# Methane condensible properties
-# Latent heat anchored at normal boiling point (111.65 K)
-gas_constant_of_condensible_vapor         = { value = 518.3,  units = "J/kg/K" }
-heat_capacity_of_condensible_vapor        = { value = 2232.0, units = "J/kg/K" }
-heat_capacity_of_condensible_liquid       = { value = 3469.0, units = "J/kg/K" }
-latent_heat_of_condensible_vaporization   = { value = 5.1e5,  units = "J/kg" }
-density_of_condensible_liquid             = { value = 422.6,  units = "kg/m^3" }
-freezing_point_of_condensible            = { value = 90.69,  units = "degK" }
+# Methane, under sympl's names for it. Measured values; the loader derives the
+# rest (gas constant from the registry's molar_mass_of_methane, L(T) by
+# Kirchhoff, e_s by Rankine-Kirchhoff through the triple point).
+heat_capacity_of_methane_vapor_at_constant_pressure = { value = 2232.0, units = "J/kg/K" }
+heat_capacity_of_liquid_methane = { value = 3469.0, units = "J/kg/K" }
+# Latent heat measured at the normal boiling point; Kirchhoff gives 5.36e5 J/kg
+# at the triple point.
+latent_heat_of_vaporization_of_methane = { value = 5.1e5,  units = "J/kg" }
+latent_heat_reference_temperature_of_methane = { value = 111.65, units = "degK" }
+latent_heat_of_fusion_of_methane = { value = 5.86e4, units = "J/kg" }
+# Triple point (90.694 K, 11.696 kPa): the saturation curve's anchor, inside
+# Titan's tropospheric range (70-94 K).
+saturation_reference_temperature_of_methane = { value = 90.694,  units = "degK" }
+saturation_reference_pressure_of_methane    = { value = 11696.0, units = "Pa" }
+triple_point_pressure_of_methane = { value = 11696.0, units = "Pa" }
+# Pure liquid CH4 at 91 K (Loftus & Wordsworth 2021, Table 3); dissolved N2
+# raises the density and lowers the surface tension of real Titan drops.
+density_of_liquid_methane = { value = 451.0,  units = "kg/m^3" }
+surface_tension_of_liquid_methane = { value = 0.0187, units = "N/m" }
+# Titan's drops are CH4-N2 solutions (~20-30% N2): dissolved N2 lowers the
+# freezing point 10-15 K below pure methane's 90.6 K, so liquid CH4-N2 is
+# stable up to ~15-16 km, about 80 K (Tokano et al. 2006). In a clean
+# atmosphere supercooled CH4-N2 drops persist up to ~19 km, ~78 K, above which
+# the condensate is nearly pure solid CH4 (Wang, Atreya & Signorell 2010).
+freezing_temperature_of_liquid_methane = { value = 80.0,   units = "degK" }
+homogeneous_freezing_temperature_of_methane = { value = 78.0, units = "degK" }
+
+[orbit]
+# Titan follows Saturn's orbit around the Sun; Titan is synchronous with Saturn,
+# not with the Sun, so planetary_rotation_rate (4.56e-6 s^-1) is kept above.
+# Source: Saturn's classical sidereal orbital period (10759.22 d; note revised
+# NASA NSSDCA Saturn Fact Sheet lists 10755.70 d).
+orbital_period = { value = 10759.22, units = "day" }
+# Source: NASA NSSDCA Saturn Fact Sheet (obliquity to orbit).
+obliquity = { value = 26.73, units = "degrees" }
+# Source: Saturn's mean orbital eccentricity (classical value; NASA NSSDCA
+# J2000 osculating value is 0.05415060).
+eccentricity = { value = 0.0565, units = "dimensionless" }
+# Source: Saturn perihelion occurs near L_s ~ 279 deg, just past northern winter
+# solstice (L_s = 270 deg), as used in TitanWRF seasonal modeling.
+longitude_of_perihelion = { value = 279.0, units = "degrees" }
+# No verified published Saturn/Titan ephemeris for 2000-01-01 00:00 UTC;
+# default epoch phases (equinox, substellar point at 180 deg).
+solar_longitude_at_epoch = { value = 0.0, units = "degrees" }
+subsolar_longitude_at_epoch = { value = 180.0, units = "degrees" }

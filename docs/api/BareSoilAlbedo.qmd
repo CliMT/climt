@@ -1,0 +1,21 @@
+# BareSoilAlbedo { #climt.BareSoilAlbedo }
+
+```python
+BareSoilAlbedo()
+```
+
+Diagnose bare-soil direct/diffuse shortwave and near-infrared albedos.
+
+Computes the surface wetness ``W = soil_liquid_water_content[-1] / soil_porosity``
+from the top soil node (last index along ``soil_interface_levels``), then
+evaluates the BEST bare-soil albedo relations (Eqs 5.5-5.8):
+
+* ``visible = albedo_of_wet_soil + 0.06 * (1 - W)``
+* ``near_infrared = 2 * visible``
+
+and assigns both direct and diffuse shortwave albedos to ``visible`` and
+both direct and diffuse near-infrared albedos to ``near_infrared``
+(``surface_albedo_for_direct_shortwave``,
+``surface_albedo_for_diffuse_shortwave``,
+``surface_albedo_for_direct_near_infrared``,
+``surface_albedo_for_diffuse_near_infrared``).

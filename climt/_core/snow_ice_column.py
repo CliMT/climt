@@ -18,7 +18,20 @@ class Dirichlet:
 
 @dataclass
 class Flux:
-    value: float  # W/m^2, positive downward INTO the column at that boundary
+    """Heat flux into the column, W m^-2, positive downward INTO the column.
+
+    At the top, ``coefficient`` (W m^-2 K^-1) makes the boundary implicit: the
+    flux is ``value - coefficient * T_top`` with ``T_top`` the top node's NEW
+    temperature, solved for with the column. For a surface flux ``F(T)``
+    linearised about the old top temperature ``T0``, pass
+    ``value = F(T0) + beta * T0`` and ``coefficient = beta = -dF/dT``. The flux
+    actually applied is then ``F(T0) - beta * (T_top_new - T0)``. An explicit
+    flux (``coefficient = 0``) grows any error in ``T_top`` by
+    ``-beta * dz / k`` per step, so it is unstable once that exceeds 1 in
+    magnitude; the implicit one is stable for any ``beta >= 0``.
+    """
+    value: float
+    coefficient: float = 0.0
 
 
 # Integer boundary-condition tags for the jit kernel (dataclasses / isinstance
@@ -29,8 +42,11 @@ _BC_FLUX = 1
 
 @jit_compile
 def _solve_column_kernel(rho, c, kappa, temperature, dt, dz,
-                         top_flag, top_val, bot_flag, bot_val):
+                         top_flag, top_val, bot_flag, bot_val, top_coef=0.0):
     """Jitable core of :func:`solve_column`.
+
+    ``top_coef`` is :class:`Flux`'s ``coefficient`` for a flux top (implicit
+    surface flux ``top_val - top_coef * T_top_new``); 0 is the plain flux.
 
     Assembles the Crank-Nicolson tridiagonal system with the two boundary
     rows folded into the diagonals, then solves it with the shared Thomas
@@ -69,8 +85,8 @@ def _solve_column_kernel(rho, c, kappa, temperature, dt, dz,
         dp_lhs[-1] = 1.0
         a_sub_lhs[-2] = 0.0
         rhs[-1] = top_val
-    else:  # Flux (Neumann): K dT/dz = -flux at the top face
-        dp_lhs[-1] = -1.0
+    else:  # Flux (Neumann): K dT/dz = flux at the top face, flux = top_val - top_coef * T_top
+        dp_lhs[-1] = -1.0 - top_coef * dz / K_mid[-1]
         a_sub_lhs[-2] = 1.0
         rhs[-1] = -top_val * dz / K_mid[-1]
 
@@ -96,6 +112,9 @@ def solve_column(rho, c, kappa, temperature, dt, dz, top_bc, bottom_bc):
     """
     top_flag = _BC_DIRICHLET if isinstance(top_bc, Dirichlet) else _BC_FLUX
     bot_flag = _BC_DIRICHLET if isinstance(bottom_bc, Dirichlet) else _BC_FLUX
+    if isinstance(bottom_bc, Flux) and bottom_bc.coefficient != 0.0:
+        raise ValueError("solve_column: a Flux coefficient is only supported at the top")
+    top_coef = top_bc.coefficient if isinstance(top_bc, Flux) else 0.0
     return _solve_column_kernel(
         np.asarray(rho, dtype=float),
         np.asarray(c, dtype=float),
@@ -107,4 +126,5 @@ def solve_column(rho, c, kappa, temperature, dt, dz, top_bc, bottom_bc):
         float(top_bc.value),
         bot_flag,
         float(bottom_bc.value),
+        float(top_coef),
     )

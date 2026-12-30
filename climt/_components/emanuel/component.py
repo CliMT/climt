@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+import inspect
+
 import numpy as np
 from sympl import (
     ImplicitTendencyComponent,
@@ -8,7 +10,10 @@ from sympl import (
 
 from ..._core import bolton_q_sat, ensure_contiguous_state
 
+from ..._core.atmospheric_properties import get_active_condensible
+from .pure_python_v3 import emanuel_condensible_params, emanuel_fall_speeds, emanuel_tracer_properties
 from ..._core.fortran import load_extension, unavailable_error
+from ..._core.tracers import check_no_later_tracers
 
 _emanuel_convection = load_extension("_emanuel_convection")
 _FORTRAN_AVAILABLE = _emanuel_convection is not None
@@ -21,6 +26,19 @@ class EmanuelConvection(ImplicitTendencyComponent):
     .. _[Emanuel and Zivkovic-Rothman]:
             http://journals.ametsoc.org/doi/abs/10.1175/1520-0469(1999)056%3C1766%3ADAEOAC%3E2.0.CO%3B2
 
+    The diagnostic ``atmosphere_convective_available_potential_energy`` is the
+    positive area of the parcel the scheme lifts, from cloud base up. The parcel
+    keeps its condensate, so this is usually less than pseudoadiabatic CAPE. It is zero
+    where the scheme returns before it has lifted the parcel.
+
+    Every tracer registered with ``sympl.register_tracer`` before the component
+    is built, any number of them, is carried by the scheme's updraughts,
+    downdraughts and compensating subsidence, as the winds are. The transport
+    conserves the column's mass of each tracer; rain does not wash tracers out.
+
+    Convection weakens as the timestep grows beyond 5 minutes.
+    ``EmanuelConvectionPython(mass_flux_closure="implicit")`` does not have
+    this flaw to the same degree.
     """
 
     input_properties = {
@@ -105,8 +123,8 @@ class EmanuelConvection(ImplicitTendencyComponent):
         entrainment_mixing_coefficient=1.5,
         downdraft_area_fraction=0.05,
         precipitation_fraction_outside_cloud=0.12,
-        speed_water_droplets=50.0,
-        speed_snow=5.5,
+        speed_water_droplets=None,
+        speed_snow=None,
         rain_evaporation_coefficient=1.0,
         snow_evaporation_coefficient=0.8,
         convective_momentum_transfer_coefficient=0.7,
@@ -115,6 +133,8 @@ class EmanuelConvection(ImplicitTendencyComponent):
         mass_flux_relaxation_rate=0.1,
         mass_flux_damping_rate=0.1,
         reference_mass_flux_timescale=300.0,
+        detrain_condensate=False,
+        condensate_heat_capacity=None,
         **kwargs,
     ):
         """
@@ -127,14 +147,14 @@ class EmanuelConvection(ImplicitTendencyComponent):
                 model level at which the temperature is defined.
 
             autoconversion_water_content_threshold (float, optional):
-                The amount of water vapour in :math:`kg/kg`
-                above which condensation occurs in warm (above freezing point of water)
+                The cloud water content in :math:`kg/kg`
+                above which condensate converts to precipitation in warm (above freezing)
                 clouds. This value linearly reduces to zero between the freezing point and
                 the :code:`autoconversion_temperature_threshold`.
 
             autoconversion_temperature_threshold (float, optional):
                 The temperature in :math:`^\\circ C` below which
-                all water vapour is converted to rain/snow.
+                all cloud condensate is converted to precipitation.
 
             entrainment_mixing_coefficient (float, optional):
                 The coefficient of mixing for entrainment of environmental air into
@@ -148,9 +168,12 @@ class EmanuelConvection(ImplicitTendencyComponent):
 
             speed_water_droplets (float, optional):
                 The speed of descent of water droplets in :math:`Pa/s`.
+                Default: Emanuel's 50 Pa/s on Earth, carried to the loaded
+                planet by ``emanuel_fall_speeds``.
 
             speed_snow (float, optional):
-                The speed of descent of snow in :math:`Pa/s`.
+                The speed of descent of snow in :math:`Pa/s`. Default:
+                Emanuel's 5.5 Pa/s on Earth, carried the same way.
 
             rain_evaporation_coefficient (float, optional):
                 Coefficient governing the rate of evaporation of rain.
@@ -184,9 +207,31 @@ class EmanuelConvection(ImplicitTendencyComponent):
                 Timescale used to calculate the actual damping coefficient along with
                 :code:`mass_flux_damping_rate` and the current time step.
 
+            detrain_condensate (bool, optional):
+                If True, retained (non-precipitating) condensate in detraining mixtures
+                is routed into :code:`cloud_liquid_water_mixing_ratio` and
+                :code:`cloud_ice_mixing_ratio` tendencies (split linearly between
+                233.15 K and 268.15 K) with matching latent heating and frozen-enthalpy
+                conservation. If cloud water and ice are registered tracers, this source
+                is added to their transport.
+
+            condensate_heat_capacity (float, optional):
+                The heat capacity (J/kg/K) Emanuel's energetics give the condensate.
+                Default: Emanuel's 2500 for water (between liquid water's 4186 and
+                ice's 2108, for condensate that is part ice).
+
         """
         if not _FORTRAN_AVAILABLE:
             raise unavailable_error("EmanuelConvection", "EmanuelConvectionPython")
+
+        species = get_active_condensible()
+        if species != "water":
+            raise ValueError(
+                "EmanuelConvection (Fortran) has water's saturation formulas, "
+                "Bolton's condensation level and the 273.15 K reference compiled "
+                f"in, so it cannot convect with {species!r}. Use "
+                "EmanuelConvectionPython for that condensible."
+            )
 
         if (
             convective_momentum_transfer_coefficient < 0
@@ -212,8 +257,9 @@ class EmanuelConvection(ImplicitTendencyComponent):
         self._crit_humidity = autoconversion_water_content_threshold
         self._crit_temp = autoconversion_temperature_threshold
         self._entrain_coeff = entrainment_mixing_coefficient
-        self._droplet_speed = speed_water_droplets
-        self._snow_speed = speed_snow
+        default_rain, default_snow = emanuel_fall_speeds()
+        self._droplet_speed = default_rain if speed_water_droplets is None else speed_water_droplets
+        self._snow_speed = default_snow if speed_snow is None else speed_snow
         self._rain_evap = rain_evaporation_coefficient
         self._snow_evap = snow_evaporation_coefficient
         self._beta = downdraft_surface_velocity_coefficient
@@ -221,7 +267,27 @@ class EmanuelConvection(ImplicitTendencyComponent):
         self._mf_damp = mass_flux_damping_rate
         self._alpha = mass_flux_relaxation_rate
         self._mf_timescale = reference_mass_flux_timescale
-        self._ntracers = 0
+        self._detrain_condensate = bool(detrain_condensate)
+        self._condensate_heat_capacity = condensate_heat_capacity
+        self.tendency_properties = dict(self.tendency_properties)
+        if self._detrain_condensate:
+            self.tendency_properties["cloud_liquid_water_mixing_ratio"] = {
+                "dims": ["*", "mid_levels"],
+                "units": "kg/kg s^-1",
+            }
+            self.tendency_properties["cloud_ice_mixing_ratio"] = {
+                "dims": ["*", "mid_levels"],
+                "units": "kg/kg s^-1",
+            }
+        tracer_inputs, tracer_tendencies = emanuel_tracer_properties(
+            type(self).tendency_properties, self._detrain_condensate)
+        if tracer_inputs and not getattr(_emanuel_convection, "RETURNS_TRACER_TENDENCIES", False):
+            raise RuntimeError(
+                "The loaded climt-fortran does not return the convective tendencies "
+                "of tracers; rebuild climt-fortran or use EmanuelConvectionPython.")
+        self._tracers = tuple(tracer_inputs)
+        self.input_properties = {**self.input_properties, **tracer_inputs}
+        self.tendency_properties.update(tracer_tendencies)
         self._set_fortran_constants()
         super(EmanuelConvection, self).__init__(**kwargs)
 
@@ -230,12 +296,17 @@ class EmanuelConvection(ImplicitTendencyComponent):
         self._Cpd = get_constant(
             "heat_capacity_of_dry_air_at_constant_pressure", "J/kg/degK"
         )
-        self._Cpv = get_constant("heat_capacity_of_vapor_phase", "J/kg/degK")
         self._Rdair = get_constant("gas_constant_of_dry_air", "J/kg/degK")
-        self._Rcond = get_constant("gas_constant_of_vapor_phase", "J/kg/degK")
-        self._Lv = get_constant("latent_heat_of_condensation", "J/kg")
-        self._rho_condensible = get_constant("density_of_liquid_phase", "kg/m^3")
-        self._Cl = get_constant("specific_enthalpy_of_vapor_phase", "J/kg")
+        # The condensible's constants are the ones EmanuelConvectionPython
+        # uses (sympl's for water, with Emanuel's CL = 2500 by default), so
+        # both schemes see the same thermodynamics.
+        cond = emanuel_condensible_params(self._condensate_heat_capacity)
+        self._Cpv = cond.CPV
+        self._Cl = cond.CL
+        self._Rcond = cond.RV
+        self._Lv = cond.LV0
+        self._rho_condensible = cond.ROWL
+        self._Lf = float(cond.LF)
         # Fix: Pass min_conv_layer for MINORIG
         _emanuel_convection.init_emanuel_convection(
             self._min_conv_layer,  # MINORIG
@@ -283,6 +354,7 @@ class EmanuelConvection(ImplicitTendencyComponent):
 
         """
 
+        check_no_later_tracers(self)
         num_cols, num_levs = raw_state["air_temperature"].shape
 
         max_conv_level = num_levs - 3
@@ -301,12 +373,37 @@ class EmanuelConvection(ImplicitTendencyComponent):
             self._Rcond,
         )
 
+        dt_seconds = float(timestep.total_seconds())
+        keywords = {}
+        if self._detrain_condensate:
+            # An older climt-fortran wrapper lacks the detrainment keywords;
+            # check its signature rather than catching TypeError around the
+            # call, which would hide real TypeErrors raised inside it.
+            try:
+                params = inspect.signature(_emanuel_convection.convect).parameters
+            except (TypeError, ValueError):
+                params = None
+            if params is not None and "detrain_condensate" not in params:
+                raise RuntimeError(
+                    "The loaded climt-fortran extension does not support "
+                    "detrain_condensate=True; rebuild climt-fortran or use "
+                    "EmanuelConvectionPython(detrain_condensate=True)."
+                )
+            keywords.update(
+                detrain_condensate=True,
+                dql=tendencies["cloud_liquid_water_mixing_ratio"],
+                dqi=tendencies["cloud_ice_mixing_ratio"],
+                lf=self._Lf,
+            )
+        if self._tracers:
+            tracers = np.stack([raw_state[name] for name in self._tracers], axis=1).astype(np.float64)
+            keywords.update(tracers=tracers, dtracers=np.zeros_like(tracers))
         _emanuel_convection.convect(
             num_levs,
             num_cols,
             max_conv_level,
-            self._ntracers,
-            timestep.total_seconds(),
+            len(self._tracers),
+            dt_seconds,
             raw_state["air_temperature"],
             raw_state["specific_humidity"],
             q_sat,
@@ -325,7 +422,11 @@ class EmanuelConvection(ImplicitTendencyComponent):
             tendencies["specific_humidity"],
             tendencies["eastward_wind"],
             tendencies["northward_wind"],
+            **keywords,
         )
+        for i, name in enumerate(self._tracers):
+            # Detrained cloud water and ice add to the transport of what was there.
+            tendencies[name] += keywords["dtracers"][:, i]
 
         diagnostics["air_temperature_tendency_from_convection"][:] = (
             tendencies["air_temperature"] * 86400.0

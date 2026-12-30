@@ -1,4 +1,5 @@
 import sys
+from contextlib import contextmanager
 from datetime import datetime
 
 import numpy as np
@@ -7,7 +8,7 @@ from sympl import (
     combine_component_properties,
     get_backend,
     get_constant,
-    set_constant,
+    get_tracer_unit_dict,
 )
 
 if sys.version_info < (3, 9):
@@ -103,6 +104,9 @@ domain_shape_descriptor = {
 # right band dimension regardless of which scheme is active.
 _num_longwave_bands = None   # None → use RRTMGLongwave.num_longwave_bands (16)
 _num_shortwave_bands = None  # None → use RRTMGShortwave.num_shortwave_bands (14)
+# (nband, 2) longwave band edges (cm^-1) declared by a component of the list
+# get_default_state was given, or None.
+_longwave_band_limits = None
 
 
 def set_num_longwave_bands(n):
@@ -168,6 +172,46 @@ class RRTMGLongwaveDefaultValues(DiagnosticComponent):
             "longwave_optical_thickness_due_to_aerosol": np.zeros([nband, nz, ncol]),
         }
         return diagnostics
+
+
+class LongwaveBandEdgesDefaultValues(DiagnosticComponent):
+    """The longwave radiation's band edges, which it reports and cloud optics
+    check theirs against. Filled from a component's
+    ``longwave_band_wavenumber_limits`` in the list given to
+    ``get_default_state``; NaN (unknown, not checked) when none declares them.
+    Its own component, so that only a state whose components read the edges
+    gets them."""
+
+    input_properties = {
+        "air_pressure": {
+            "dims": ["*", "mid_levels"],
+            "units": "Pa",
+        },
+    }
+
+    diagnostic_properties = {
+        "longwave_band_lower_wavenumber": {
+            "dims": ["num_longwave_bands", "*"],
+            "units": "cm^-1",
+        },
+        "longwave_band_upper_wavenumber": {
+            "dims": ["num_longwave_bands", "*"],
+            "units": "cm^-1",
+        },
+    }
+
+    def array_call(self, state):
+        nband = _get_num_longwave_bands()
+        ncol = state["air_pressure"].shape[0]
+        lower = np.full([nband, ncol], np.nan)
+        upper = np.full([nband, ncol], np.nan)
+        if _longwave_band_limits is not None and len(_longwave_band_limits) == nband:
+            lower[:] = _longwave_band_limits[:, :1]
+            upper[:] = _longwave_band_limits[:, 1:]
+        return {
+            "longwave_band_lower_wavenumber": lower,
+            "longwave_band_upper_wavenumber": upper,
+        }
 
 
 class RRTMGShortwaveDefaultValues(DiagnosticComponent):
@@ -455,7 +499,7 @@ def get_grid(
     n_ice_interface_levels=10,
     n_soil_interface_levels=4,
     p_surf_in_Pa=None,
-    p_toa_in_Pa=None,
+    p_toa_in_Pa=20.0,
     proportion_sigma_levels=0.1,
     proportion_isobaric_levels=0.25,
     x_name="lon",
@@ -478,6 +522,10 @@ def get_grid(
             vertical grid.
         p_surf_in_Pa : float, optional
             Surface pressure in Pa.
+        p_toa_in_Pa : float, optional
+            Pressure of the model top in Pa (default 20). It is part of the
+            grid: the top interface's a coordinate, where b is zero.
+            Components read it from there (``top_of_model_pressure``).
         x_name : str, optional
             Name of latitudinal dimension
         y_name : str, optional
@@ -491,11 +539,6 @@ def get_grid(
     """
     if p_surf_in_Pa is None:
         p_surf_in_Pa = get_constant("reference_air_pressure", "Pa")
-
-    if p_toa_in_Pa is None:
-        p_toa_in_Pa = get_constant("top_of_model_pressure", "Pa")
-    else:
-        set_constant("top_of_model_pressure", p_toa_in_Pa, "Pa")
 
     if nx is None:
         nx = 1
@@ -571,6 +614,30 @@ def get_grid(
     return return_state
 
 
+def top_of_model_pressure(a_coord, b_coord):
+    """The model top's pressure, read from the vertical grid.
+
+    The top interface (the last one: climt's levels run upward) has
+    ``b = 0``, so its pressure is its ``a`` coordinate, whatever the
+    surface pressure. That is the value ``get_grid(p_toa_in_Pa=...)``
+    built the grid with.
+
+    Args:
+        a_coord, b_coord: the hybrid sigma-pressure coordinates on
+            interface levels, interface levels first.
+    """
+    a_top = np.asarray(a_coord)[-1]
+    b_top = np.asarray(b_coord)[-1]
+    if np.any(b_top != 0):
+        raise ValueError(
+            "The top interface's b coordinate is {}, not 0: the grid has no "
+            "fixed model-top pressure".format(b_top))
+    a_top = np.unique(a_top)
+    if a_top.size != 1:
+        raise ValueError("The model top's pressure varies across columns: {}".format(a_top))
+    return float(a_top[0])
+
+
 class HybridSigmaPressureDiagnosticComponent(DiagnosticComponent):
     input_properties = {
         "atmosphere_hybrid_sigma_pressure_a_coordinate_on_interface_levels": {
@@ -601,7 +668,7 @@ class HybridSigmaPressureDiagnosticComponent(DiagnosticComponent):
     }
 
     def array_call(self, state):
-        model_top_pressure = get_constant("top_of_model_pressure", "Pa")
+        model_top_pressure = top_of_model_pressure(state["a_coord"], state["b_coord"])
         p_interface = state["a_coord"] + state["b_coord"] * (
             state["surface_air_pressure"][None, :] - model_top_pressure
         )
@@ -774,7 +841,12 @@ default_values = {
         "domain": "atmosphere",
     },
     "mole_fraction_of_nitrogen_in_air": {
-        "value": 0.78,
+        "value": 0.78084,
+        "units": "dimensionless",
+        "domain": "atmosphere",
+    },
+    "mole_fraction_of_argon_in_air": {
+        "value": 0.00934,
         "units": "dimensionless",
         "domain": "atmosphere",
     },
@@ -818,6 +890,21 @@ default_values = {
         "units": "kg m^-2",
         "domain": "atmosphere",
     },
+    "cloud_liquid_water_mixing_ratio": {
+        "value": 0.0,
+        "units": "kg/kg",
+        "domain": "atmosphere",
+    },
+    "cloud_ice_mixing_ratio": {
+        "value": 0.0,
+        "units": "kg/kg",
+        "domain": "atmosphere",
+    },
+    "lagrangian_tendency_of_air_pressure": {
+        "value": 0.0,
+        "units": "Pa s^-1",
+        "domain": "atmosphere",
+    },
     "cloud_ice_particle_size": {
         "value": 20.0,
         "units": "micrometer",
@@ -833,7 +920,7 @@ default_values = {
         "units": "kg m^-2 s^-1",
         "domain": "atmosphere_horizontal",
     },
-    "zenith_angle": {
+    "solar_zenith_angle": {
         "value": 0.0,
         "units": "radians",
         "domain": "atmosphere_horizontal",
@@ -859,6 +946,11 @@ default_values = {
         "domain": "atmosphere_interface",
     },
     "surface_specific_humidity": {"value": 0.0, "units": "kg/kg", "domain": "surface"},
+    "surface_evaporation_efficiency": {
+        "value": 1.0,
+        "units": "dimensionless",
+        "domain": "surface",
+    },
     "surface_temperature": {"value": 300.0, "units": "degK", "domain": "surface"},
     "soil_surface_temperature": {"value": 300.0, "units": "degK", "domain": "surface"},
     "surface_geopotential": {"value": 0.0, "units": "m^2 s^-2", "domain": "surface"},
@@ -869,7 +961,7 @@ default_values = {
     },
     "depth_of_slab_surface": {"value": 50.0, "units": "m", "domain": "surface"},
     "surface_material_density": {
-        "value": 1000.0,
+        "constant": "density_of_sea_water",    # the slab's density; vary it for other slabs
         "units": "kg m^-3",
         "domain": "surface",
     },
@@ -894,17 +986,17 @@ default_values = {
         "domain": "surface",
     },
     "surface_roughness_length": {
-        "value": 0.0002,
-        "units": "dimensionless",
+        "value": 3.21e-5,
+        "units": "m",
         "domain": "surface",
     },
     "surface_drag_coefficient_for_heat_in_air": {
-        "value": 0.0012,
+        "value": 0.0011,
         "units": "dimensionless",
         "domain": "surface",
     },
     "surface_drag_coefficient_for_momentum_in_air": {
-        "value": 0.0012,
+        "value": 0.0011,
         "units": "dimensionless",
         "domain": "surface",
     },
@@ -924,6 +1016,41 @@ default_values = {
         "units": "W m^-2",
         "domain": "surface",
     },
+    "surface_upward_sensible_heat_flux_derivative": {
+        "value": 0.0,
+        "units": "W m^-2 K^-1",
+        "domain": "surface",
+    },
+    "surface_upward_latent_heat_flux_derivative": {
+        "value": 0.0,
+        "units": "W m^-2 K^-1",
+        "domain": "surface",
+    },
+    "surface_upward_sensible_heat_flux_correction": {
+        "value": 0.0,
+        "units": "W m^-2",
+        "domain": "surface",
+    },
+    "surface_upward_latent_heat_flux_correction": {
+        "value": 0.0,
+        "units": "W m^-2",
+        "domain": "surface",
+    },
+    "air_response_resistance_to_surface_flux": {
+        "value": 0.0,
+        "units": "m^2 s kg^-1",
+        "domain": "surface",
+    },
+    "air_temperature_response_to_surface_flux": {
+        "value": 0.0,
+        "units": "K",
+        "domain": "surface",
+    },
+    "specific_humidity_response_to_surface_flux": {
+        "value": 0.0,
+        "units": "kg kg^-1",
+        "domain": "surface",
+    },
     "surface_downward_eastward_stress": {
         "value": 0.0,
         "units": "N m^-2",
@@ -932,6 +1059,11 @@ default_values = {
     "surface_downward_northward_stress": {
         "value": 0.0,
         "units": "N m^-2",
+        "domain": "surface",
+    },
+    "surface_net_downward_heat_flux": {
+        "value": 0.0,
+        "units": "W m^-2",
         "domain": "surface",
     },
     "soil_type": {
@@ -963,11 +1095,6 @@ default_values = {
         "value": 285.0, "units": "degK", "domain": "land_horizontal"},
     "runoff_rate": {
         "value": 0.0, "units": "m s^-1", "domain": "land_horizontal"},
-    "sea_water_density": {
-        "value": 1.029e3,
-        "units": "kg m^-3",
-        "domain": "ocean_horizontal",
-    },
     "sea_surface_temperature": {
         "value": 300.0,
         "units": "degK",
@@ -981,6 +1108,11 @@ default_values = {
     "ocean_heat_transport_convergence": {
         "value": 0.0,
         "units": "W m^-2",
+        "domain": "ocean_horizontal",
+    },
+    "deep_ocean_temperature": {
+        "value": 290.0,
+        "units": "degK",
         "domain": "ocean_horizontal",
     },
     "snow_and_ice_temperature": {
@@ -1042,28 +1174,48 @@ def aggregate_input_properties(component_list):
     return combine_component_properties(component_list, "input_properties")
 
 
+def _default_value(entry):
+    """The value of a ``default_values`` entry: its ``"value"``, or, for an entry
+    with ``"constant"``, that constant of the registry in the entry's units (read
+    now, so ``set_constant`` before ``get_default_state`` changes it)."""
+    if "constant" in entry:
+        return get_constant(entry["constant"], entry["units"])
+    return entry["value"]
+
+
 def get_init_diagnostic(name, grid_state):
     """
     Takes in a quantity name. Returns a DiagnosticComponent object which calculates that
     quantity from a grid state.
     """
+    from .atmospheric_properties import active_composition
+
+    composition = active_composition()
+
     # First, check if the quantity is in the default_values dict, and return
     # a constructed ConstantDefaultValue DiagnosticComponent if it is.
     if name in default_values:
+        val = composition[name] if name in composition else _default_value(default_values[name])
         return ConstantDefaultValue(
             name,
-            default_values[name]["value"],
+            val,
             default_values[name]["units"],
             dtype=default_values[name].get("dtype", None),
             domain=default_values[name]["domain"],
         )
     elif name[-20:] == "_on_interface_levels" and name[:-20] in default_values:
+        base = name[:-20]
+        val = composition[base] if base in composition else _default_value(default_values[base])
         return ConstantDefaultValue(
             name,
-            default_values[name[:-20]]["value"],
-            default_values[name[:-20]]["units"],
-            dtype=default_values[name[:-20]].get("dtype", None),
-            domain=default_values[name[:-20]]["domain"] + "_interface",
+            val,
+            default_values[base]["units"],
+            dtype=default_values[base].get("dtype", None),
+            domain=default_values[base]["domain"] + "_interface",
+        )
+    elif name in composition:
+        return ConstantDefaultValue(
+            name, composition[name], "dimensionless", domain="atmosphere"
         )
     # If it isn't, check if there is a diagnostic defined in some library of DiagnosticComponent
     # classes (probably a list stored here) that can calculate the quantity,
@@ -1072,6 +1224,17 @@ def get_init_diagnostic(name, grid_state):
         for diag in init_diagnostics:
             if name in diag.diagnostic_properties:
                 return diag
+        # SOCRATES's optional trace gases (trace_gases=("so2", ...)) start at
+        # zero, the same as not requesting them; the caller sets the amount.
+        from .._components.socrates._gases import GASES
+        if any(name == gas.state_name and not gas.state_gas for gas in GASES.values()):
+            return ConstantDefaultValue(
+                name, composition.get(name, 0.0), "dimensionless", domain="atmosphere"
+            )
+    # A registered tracer climt has no default for starts at zero.
+    tracer_units = get_tracer_unit_dict()
+    if name in tracer_units:
+        return ConstantDefaultValue(name, 0.0, tracer_units[name], domain="atmosphere")
     # If it still isn't, raise an exception because we can't calculate it.
     raise NotImplementedError(
         "No initialization method for quantity name {}".format(name)
@@ -1113,7 +1276,76 @@ def get_default_state(
 
     Returns:
         default_state (dict): A reasonable initial state.
+
+    Raises:
+        ValueError: If the components passed declare different numbers of
+            longwave or shortwave bands.
+
+    Notes:
+        Band dimensions are sized from the components passed that declare
+        ``num_longwave_bands`` / ``num_shortwave_bands``. Components that do
+        not declare them (including wrapped components) fall back to the
+        module setting (``set_num_longwave_bands`` /
+        ``set_num_shortwave_bands``), and then to RRTMG's band counts.
     """
+    lw_bands = _band_count_from_components(component_list, "num_longwave_bands")
+    sw_bands = _band_count_from_components(component_list, "num_shortwave_bands")
+    lw_limits = _band_limits_from_components(component_list)
+    with _band_counts(lw_bands, sw_bands, lw_limits):
+        return _get_default_state(
+            component_list, grid_state, n_ice_interface_levels, n_soil_interface_levels
+        )
+
+
+def _band_limits_from_components(component_list):
+    """Longwave band edges declared by the components, or None."""
+    for component in component_list:
+        limits = getattr(component, "longwave_band_wavenumber_limits", None)
+        if limits is not None:
+            return np.asarray(limits, dtype=float)
+    return None
+
+
+def _band_count_from_components(component_list, attr):
+    """Band count declared by the components, or None if none declares one.
+
+    Raises ValueError if the components declare different counts.
+    """
+    counts = []
+    for component in component_list:
+        n = getattr(component, attr, None)
+        if n is None:
+            continue
+        name = getattr(component, "__name__", type(component).__name__)
+        counts.append((name, int(n)))
+    if len({n for _, n in counts}) > 1:
+        raise ValueError(
+            "Components declare different {}: {}".format(
+                attr, ", ".join("{}={}".format(name, n) for name, n in counts)
+            )
+        )
+    return counts[0][1] if counts else None
+
+
+@contextmanager
+def _band_counts(lw_bands, sw_bands, lw_limits=None):
+    """Temporarily set the module band-count globals; always restore them."""
+    global _num_longwave_bands, _num_shortwave_bands, _longwave_band_limits
+    saved = (_num_longwave_bands, _num_shortwave_bands, _longwave_band_limits)
+    try:
+        if lw_bands is not None:
+            _num_longwave_bands = lw_bands
+        if sw_bands is not None:
+            _num_shortwave_bands = sw_bands
+        _longwave_band_limits = lw_limits
+        yield
+    finally:
+        _num_longwave_bands, _num_shortwave_bands, _longwave_band_limits = saved
+
+
+def _get_default_state(
+    component_list, grid_state, n_ice_interface_levels, n_soil_interface_levels
+):
     grid_state = grid_state or get_grid(
         n_ice_interface_levels=n_ice_interface_levels,
         n_soil_interface_levels=n_soil_interface_levels,
@@ -1153,6 +1385,7 @@ init_diagnostics = [
     ),
     RRTMGShortwaveDefaultValues(),
     RRTMGLongwaveDefaultValues(),
+    LongwaveBandEdgesDefaultValues(),
 ]
 
 for diag in init_diagnostics:

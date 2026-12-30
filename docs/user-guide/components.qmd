@@ -11,6 +11,10 @@ RRTMGLongwave RRTMGLongwave.\_\_call\_\_
 
 RRTMGShortwave RRTMGShortwave.\_\_call\_\_
 
+SocratesLongwave SocratesLongwave.\_\_call\_\_
+
+SocratesShortwave SocratesShortwave.\_\_call\_\_
+
 GrayLongwaveRadiation GrayLongwaveRadiation.\_\_call\_\_
 
 Frierson06LongwaveOpticalDepth

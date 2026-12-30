@@ -1,0 +1,117 @@
+# SOCRATES spectral-file builder
+
+Builds a SOCRATES spectral file (main file plus `_k` file) from a recipe with
+`format = "socrates"` (the unified recipe format, `../README.md`):
+line-by-line k(ν) from HITRAN lines (`../data/lines.py`, `../data/lbl.py`),
+continua and cross-sections (`../data/continua.py`), the Ccorr_k correlated-k
+fit (`ckd.py`), Planck table, stellar fractions and Rayleigh
+(`../data/sources.py`), written by `specfile.py`.
+Design: `docs/superpowers/specs/2026-12-13-socrates-spectral-builder-design.md`.
+
+## Environment and commands
+
+One conda env, `climt-dev` (`pip install -e .[dev]`, made by
+`scripts/bootstrap_dev_env.sh`), with the repository root on `PYTHONPATH`:
+builds, the builder tests, the harness tests
+(`tests/spectral/socrates/test_harness.py`) and the Task 9 comparison scripts
+in `scripts/experiments/socrates_spectral/` all run there. Line data are
+fetched from HITRANonline and cached (`CLIMT_HITRAN_DIR`); linepyline is no
+longer used, as `harness/README.md` and `REPORT.md` show. The harness library must be built once with
+`harness/build_harness.sh` (see `harness/README.md`). On this machine the
+performance cores are reserved for climt runs, so confine work to the
+efficiency cores and run one job at a time:
+
+```bash
+# tests
+NUMBA_NUM_THREADS=4 OMP_NUM_THREADS=4 taskpolicy -c background \
+  env PYTHONPATH=$PWD conda run -n climt-dev python -m pytest tests/spectral/socrates -q
+
+# a full build (bands one after another, numba threads inside each spectrum)
+export SOCRATES_SRC=/path/to/socrates_2511                # socrates: paths
+export SPECTRAL_REF_DIR=$PWD/debug_data/socrates_spectral/reference/spectral_files_THAI  # ref: paths
+NUMBA_NUM_THREADS=6 OMP_NUM_THREADS=6 taskpolicy -c background \
+  env PYTHONPATH=$PWD conda run -n climt-dev \
+  python -m scripts.spectral build scripts/spectral/recipes/socrates/trappist1e_lw17.toml
+
+python -m scripts.spectral inspect <spectral file>
+python -m scripts.spectral compare <a> <b> [--fluxes --r-gas 287.05 --gas co2=6.07e-4 --overlap k_eqv_scl]
+```
+
+Never use multiprocessing or `pytest -n` with the numba kernels.
+
+`--overlap random_resort_rebin` in `compare --fluxes` (and in the harness) is random overlap with resorting but no rebinning: the harness leaves `n_esft_red` unset. REPORT.md labels it `random_resort`.
+
+`build` options: `--out DIR` (default `./spectral_build/<recipe file stem>/`),
+`--bands 1,2` (compute only these bands and write a file holding only them,
+`<name>_bands_1_2`, renumbered, without copied cloud blocks; for checking).
+
+## Outputs
+
+In the output directory:
+
+- `<name>`, `<name>_k`: the spectral file.
+- `<name>.build.json`: the build log — the recipe, its sha256, git commit,
+  environment, line-data provenance, notes, and per band and absorber the
+  number of lines and wavenumbers, k-terms, g-point and worst lookup-fit
+  errors, time and whether the result came from the cache. It is rewritten
+  after every absorber, so it shows progress during a build.
+- `cache/<absorber>_b<band>.npz`: one fit per (band, absorber), e.g.
+  `CO2_b7.npz`, `H2O-H2O_b7.npz`. A fit is reused when its hash matches: the
+  hash covers the absorber's recipe section (with defaults filled in), the
+  band limits and excluded ranges, the (p, T) or T grid, the weighting, the
+  line or continuum data (the source: for a `.par` or continuum file its sha256, for `"hitran"` the isotopologues and pinned sha256), the
+  fit it reuses g-intervals from, and `build.CACHE_VERSION`. Editing one
+  absorber, `gas_order` or `overlap` refits nothing else. A stopped build
+  restarts where it stopped.
+
+## Recipe schema
+
+The top level and the shared sections (`[bands]`, `[weighting]`,
+`[lines.<GAS>]`, `[continua.<G1>-<G2>]`, `[rayleigh]`) are described in
+`../README.md`. A SOCRATES recipe adds the tables below. Any key not listed
+there or here is an error.
+
+| key | meaning |
+|---|---|
+| `[lines.<GAS>.socrates] max_path_kg_m2` | maximum absorber path of the fit (Ccorr_k `-l`; required) |
+| `resolution_cm1` | fine grid spacing (`-i`, m⁻¹). Default 0.001 (lw), 0.005 (sw) |
+| `tolerance` | RMS transmission tolerance (`-t`). Default 1e-3 (lw), 5e-4 (sw) |
+| `subtract_cutoff_value` | subtract the line value at the cut-off (`-k`). As in SOCRATES, applied to H2O only |
+| `foreign_continuum` | H2O only: `"mt_ckd"` or `"mt_ckd_closure"`, MT_CKD 4.3 foreign continuum added to the line k (`-x`) |
+| `continuum_bands` | bands where `subtract_cutoff_value` and `foreign_continuum` apply (default: all the gas's `bands`); elsewhere the gas is fitted without `-k -x`, as the reference SW scripts do for H2O in the visible (a separate Ccorr_k call) |
+| `[continua.<G1>-<G2>.socrates] max_path_kg2_m5` | maximum continuum path (required) |
+| `resolution_cm1`, `tolerance` | as for lines |
+| `use_line_weights_of` | reuse that gas's g-intervals (Ccorr_k `-lw`); the resolution must match the gas's |
+| `overlap` | block 19 `i_cont_overlap_band`. Default: the index of `use_line_weights_of`'s gas, else 0 |
+| `closure` | MT_CKD closure flag (no effect on the self continuum) |
+| `[socrates.grid] pt_file` | SOCRATES `*PTVAL` file of lookup (p, T) pairs (one row per pressure), or `pressures_pa` + `temperatures_k` (the same T at every p, or one row per p) |
+| `[socrates.grid] continuum_pt_file` | `*PTVAL` file whose temperatures tabulate the continua, or `continuum_temperatures_k` |
+| `[socrates.gas_order]` | `band = ["CO2", "H2O"]`: block 4 order of that band. Default: recipe order. Under SOCRATES's default overlap `k_eqv_scl` the first gas is the major absorber and the others are grey, so this matters |
+| `[socrates.xsc.<GAS>] file` | HITRAN `.xsc` cross-sections; added to the gas's line k, or the gas's only absorption (then also `max_path_kg_m2`, `resolution_cm1`, `tolerance`); `bands` |
+| `[socrates.clouds] copy_from` | copy blocks 10 and 12 from a spectral file with the same bands |
+| `[socrates.planck_table]` | lw only: `t_min`, `t_max`, `n` (default 1, 500, 500) |
+
+Gas indices in block 0: line gases in recipe order, then cross-section-only
+gases, continuum-only gases and Rayleigh-only gases.
+
+A gas listed in a band whose wavenumber range (± cut-off) holds no lines, and
+that has no foreign continuum or cross-sections there, is written as one
+transparent k-term without computing any spectrum; likewise a continuum that is
+zero across a band.
+
+## Recipes
+
+Each recipe's `notes` list where it differs from the reference, and its
+comments give the Ccorr_k option each key stands for.
+
+- `../recipes/socrates/trappist1e_lw17.toml`: Giri's TRAPPIST-1e LW (17 bands), with MT_CKD
+  H2O continua and k_eqv_scl gas order.
+- `../recipes/socrates/trappist1e_sw42.toml`: Giri's TRAPPIST-1e SW (42 bands, TRAPPIST-1
+  weighting); H2O without `-k -x` in bands 1-6, as his script.
+- `../recipes/socrates/mars_lw17.toml`, `mars_sw42.toml`: the THAI/ROCKE-3D DSA Mars
+  LW file and SOCRATES's Sun-weighted `sp_sw_42_dsa_mars_sun_so2` (without SO2);
+  CO2 self-broadening fractions {0.9, 1}, H2O-H2O overlap 1.
+- `../recipes/socrates/earth_ga9_lw.toml`, `earth_ga9_sw.toml`: GA9's bands (with
+  its exclusions), lookup grid, absorbers per band and block 4 order, for H2O,
+  CO2, O3, CH4 (+ O2 lines, O3 and O2 cross-sections in the SW), with
+  tolerance ranking instead of GA9's binning.

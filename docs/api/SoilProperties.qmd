@@ -1,0 +1,23 @@
+# SoilProperties { #climt.SoilProperties }
+
+```python
+SoilProperties()
+```
+
+Derive bare-soil physical properties from the CF ``soil_type`` state field.
+
+Maps each grid cell's categorical ``soil_type`` (``"clay"`` or ``"sand"``)
+to its hydraulic, thermal, radiative, and roughness properties in
+``SOIL_TYPES``. Raises ``ValueError`` if any cell has an unknown
+``soil_type``.
+
+Diagnostics (``dims: ["*"]``):
+
+* ``soil_porosity`` (``dimensionless``)
+* ``albedo_of_wet_soil`` (``dimensionless``)
+* ``soil_water_retention_exponent`` (``dimensionless``)
+* ``soil_hydraulic_conductivity_at_saturation`` (``m s^-1``)
+* ``soil_suction_at_saturation`` (``Pa``)
+* ``thermal_conductivity_of_soil`` (``W m^-1 K^-1``)
+* ``density_of_soil`` (``kg m^-3``)
+* ``surface_roughness_length`` (``m``)

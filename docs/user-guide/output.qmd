@@ -1,0 +1,429 @@
+---
+title: "Output plans"
+---
+
+## The idea
+
+Everything a run writes is an `Output`: a name, a list of fields, and a list of
+steps. The fields go through the steps in order, and whatever leaves the last step
+is written under the name.
+
+```python
+Output("daily", ["air_temperature"], [PressureLevels([85000, 50000]), Mean(Every(days=1))])
+```
+
+This reads: interpolate the temperature to two pressure levels, average over each
+day, write it as `daily`. Change a step and you change the output; nothing else
+moves. [Output recipes](output_recipes.qmd) has ready-made lists for common tasks.
+
+`climt.io.OutputPlan` holds the outputs and the store. The same plan runs unchanged
+with the numba `ColumnModel`, the JAX `JaxColumnModel` and `JaxGCM`, and a plain
+sympl loop. A field that no output asks for never leaves the model.
+
+`climt.io` needs the `io` extra (zarr, pyarrow, xarray):
+
+```bash
+pip install "climt[io]"
+```
+
+`import climt` does not import `climt.io`, so climt still runs without zarr or
+pyarrow (in Pyodide, for example).
+
+## A first plan
+
+```python
+from climt.io import (Checkpoint, Every, GlobalMean, Mean, Monthly, Output, OutputPlan,
+                      Sample, ZonalMean, open_run)
+
+plan = OutputPlan("runs/aqua01", [
+    Output("zonal", ["air_temperature", "eastward_wind"], [ZonalMean(), Mean(Monthly())]),
+    Output("global", ["surface_temperature"], [GlobalMean(), Mean(Every(days=1))]),
+    Output("snapshots", ["air_temperature"], [Sample(Every(hours=6))]),
+    Checkpoint(Every(days=360)),
+])
+
+model.run(n_steps, outputs=plan)     # ColumnModel, JaxColumnModel or JaxGCM
+plan.close()
+
+open_run("runs/aqua01")["zonal"]["eastward_wind"]
+```
+
+Output variables keep the state's names and units. A time mean of
+`air_temperature` is still `air_temperature`; its `cell_methods` attribute lists
+what was done to it, in order (`"longitude: mean time: mean"`).
+
+One plan spans any number of `run` calls. The carries live in the plan, so a
+monthly mean continues from one call to the next until `plan.close()`.
+
+## The steps
+
+| Step | Passes on |
+|---|---|
+| `PressureLevels([85000, 30000])` | the field at fixed pressures (Pa) |
+| `ZonalMean()` | the mean along longitude |
+| `GlobalMean()` | the area-weighted mean over latitude and longitude |
+| `Sample(period)` | the value at the end of each period |
+| `Mean(period)`, `Min(period)`, `Max(period)` | the mean, minimum or maximum of what it received in each period |
+| a `HostStep` of your own | an array or a table, from Python code such as a tracker |
+
+The first three act at one time. The others take a period, and run what follows them
+only when it ends.
+
+**The last period says when to write.** `[Sample(Every(hours=6))]` writes every 6 hours;
+`[Mean(Every(days=1)), Max(Monthly())]` writes once a month. A list with no period in
+it is refused.
+
+**The order is the meaning.** `[PressureLevels, Mean]` averages on the pressure
+surface. `[Mean, PressureLevels]` averages on model levels, then interpolates with the
+mean pressure of the same period. `[Mean(Every(days=1)), Max(Monthly())]` is the
+highest daily mean; swapped, it is the mean daily maximum.
+
+**Each period is a whole multiple of the one before it.** A mean over 3 hours cannot
+feed one over 4. `Monthly()` can only come last, and the period before it must divide a
+day.
+
+**Putting `Sample` first reads the model less often.** `[Sample(Every(hours=1)),
+Mean(Monthly())]` averages hourly values rather than every step.
+
+A list that breaks one of these rules raises an error when you write it, with the
+output's name in the message.
+
+## Periods
+
+`Every(days=…, hours=…, minutes=…, seconds=…)` is a fixed period. `Monthly()`
+is the calendar month; it needs `datetime` model times. Times are
+standard-library `datetime` or elapsed `timedelta`; cftime dates raise
+`TypeError`.
+
+Every period must be a whole number of model time steps. Otherwise the plan
+raises `ValueError` at the start of the run, naming the period and the time step.
+
+Periods follow the calendar, not the start of the run. `Every(days=1)` ends
+at 00:00 each day, and `Monthly()` at 00:00 on the 1st. A run that starts at
+03:00, or in the middle of a month, has a short first period. That period is
+written with its true bounds: `time_bnds` holds the start and end of each period, and
+`n_samples` the number of values the last `Mean`, `Min` or `Max` received. In a chain
+those are periods: `[Mean(Every(days=1)), Max(Monthly())]` has 31 in January. An
+output that ends with `Sample` belongs to one time, so it has neither.
+
+The period still open when `plan.close()` is called is not written. It goes
+into the final checkpoint, if the plan has a `Checkpoint`.
+`plan.close(emit_partial=True)` ends every open period and writes it instead. A
+sympl loop may stop between two cuts: `close()` first hands the plan the steps since
+the last cut, so the checkpoint and the partial period end at the loop's last step. If
+a built model's `run` raised between cuts, `close()` warns and writes neither, since
+the plan holds steps that the store does not.
+
+## Missing values
+
+A NaN propagates: one NaN column makes the global mean NaN, and one NaN
+sample makes the period's mean, minimum or maximum NaN, so a run that blows up
+shows it in every output that reads the bad values.
+
+After `PressureLevels`, NaN means something else: the pressure lies below the lowest
+model level, or above the highest. The steps after it ignore those values. If the list
+then ends with a `Mean`, `Min` or `Max`, the output also has `n_valid_<field>`, the
+number of valid values behind each point. Output on pressure levels has a `plev`
+coordinate in Pa.
+
+## Derived fields
+
+A field the state does not hold is a `Derived`. It can stand wherever a field name
+does. Its function is written with `xp`, so it runs in both backends:
+
+```python
+from climt.io import Derived
+
+def top_net_flux(xp, downwelling_shortwave_flux_in_air,
+                 upwelling_shortwave_flux_in_air,
+                 downwelling_longwave_flux_in_air,
+                 upwelling_longwave_flux_in_air):
+    # interface_levels is the first axis; its last index is the model top.
+    return ((downwelling_shortwave_flux_in_air[-1] - upwelling_shortwave_flux_in_air[-1])
+            + (downwelling_longwave_flux_in_air[-1] - upwelling_longwave_flux_in_air[-1]))
+
+toa = Derived("toa_net_downward_radiative_flux", "W m^-2", ("lat", "lon"),
+              ["downwelling_shortwave_flux_in_air", "upwelling_shortwave_flux_in_air",
+               "downwelling_longwave_flux_in_air", "upwelling_longwave_flux_in_air"],
+              top_net_flux)
+
+Output("balance", ["surface_temperature", toa], [GlobalMean(), Mean(Every(days=1))])
+```
+
+Use the CF standard name for a derived field where one exists, and never a
+second name for a quantity that already has one.
+
+## Your own steps
+
+All steps but a `HostStep` run where the model runs: as numpy in the numba loop, and as
+`jax.numpy` inside the JAX scan. A monthly mean therefore leaves the GPU once a month,
+not every step. Write them with `xp`, and do not branch in Python on array values,
+because the JAX path traces them.
+
+### A `Transform` acts at one time
+
+```python
+from climt.io import ArraySpec, Transform
+
+class ZonalAnomaly(Transform):
+    def apply(self, field, xp):
+        return field - field.mean(axis=-1, keepdims=True)      # lon is the last axis
+```
+
+If it changes the dimensions, say so in `spec`. If it needs other model fields, name
+them in `requires` and take them as keywords:
+
+```python
+class BandMean(Transform):
+    """The area-weighted mean between two latitudes."""
+
+    requires = ("latitude",)
+
+    def __init__(self, south, north):
+        self.south, self.north = south, north
+
+    def spec(self, spec):                    # (..., lat, lon) -> (...)
+        return ArraySpec(spec.units, spec.dims[:-2], spec.shape[:-2])
+
+    def apply(self, field, xp, latitude):
+        inside = (latitude >= self.south) & (latitude <= self.north)
+        weight = xp.where(inside, xp.cos(xp.deg2rad(latitude)), 0.0)
+        return (field * weight).sum((-2, -1)) / weight.sum()
+
+Output("tropics", ["surface_temperature"], [BandMean(-20, 20), Mean(Every(days=1))])
+```
+
+A field that a later step needs, such as the pressure for `PressureLevels`, goes through
+your step only if the step changes its dimensions. An anomaly leaves it alone.
+
+### A `TimeStep` works over a period
+
+It gathers samples in a *carry*, a dictionary of arrays. The plan clears the carry after
+each period and saves it in checkpoints.
+
+```python
+from climt.io import TimeStep
+
+class Variance(TimeStep):
+    """The variance over each period."""
+
+    def output_specs(self, specs):           # only if names, units or dimensions change
+        return {name + "_variance": ArraySpec(f"({s.units})^2", s.dims, s.shape)
+                for name, s in specs.items()}
+
+    def init(self, specs, xp):
+        carry = {"count": xp.zeros(())}
+        for name, s in specs.items():
+            carry["mean:" + name] = xp.zeros(s.shape)
+            carry["sum:" + name] = xp.zeros(s.shape)
+        return carry
+
+    def update(self, carry, fields, xp):     # one more sample
+        n = carry["count"] + 1
+        new = {"count": n}
+        for name, v in fields.items():
+            departure = v - carry["mean:" + name]
+            new["mean:" + name] = carry["mean:" + name] + departure / n
+            new["sum:" + name] = (carry["sum:" + name]
+                                  + departure * (v - new["mean:" + name]))
+        return new
+
+    def value(self, carry, xp):              # the end of the period
+        return {key[4:] + "_variance": v / carry["count"]
+                for key, v in carry.items() if key.startswith("sum:")}
+
+Output("variability", ["surface_temperature"], [Variance(Every(days=1)), Mean(Monthly())])
+```
+
+### A `HostStep` is ordinary Python
+
+Use one for code that cannot run inside a JAX scan: a tracker, a call to another
+program. It comes last. It runs on a worker thread, on numpy copies of the output's
+fields. If it falls behind, the model waits; nothing is dropped. An exception in it is
+raised in the model at the next cut.
+
+`update` is called with each result of the step before it, and `time` is the end of that
+step's period. `emit` is called at the end of the host step's own period, and returns a
+dictionary of arrays (written to zarr), a `pandas.DataFrame` (written to parquet) or
+None, together with the carry to go on with.
+
+```python
+import numpy as np
+from climt.io import HostStep
+
+class TemperatureHistogram(HostStep):
+    """Counts of surface temperature in 5 K bins, one histogram per period."""
+
+    edges = list(range(200, 335, 5))
+
+    def output_specs(self, specs):
+        return {"counts": ArraySpec("1", ("bin",), (len(self.edges) - 1,))}
+
+    def init(self, specs):
+        return np.zeros(len(self.edges) - 1)
+
+    def update(self, carry, fields, time):
+        return carry + np.histogram(fields["surface_temperature"], self.edges)[0]
+
+    def emit(self, carry, time):
+        return {"counts": carry}, np.zeros_like(carry)
+
+Output("histogram", ["surface_temperature"],
+       [Sample(Every(hours=1)), TemperatureHistogram(Monthly())])
+```
+
+An array named as one of the output's fields, with that field's shape after the steps,
+takes its dimensions and units. Any other array needs an `ArraySpec` from
+`output_specs`; without one, the cut raises `ValueError`.
+
+A step with settings takes the period first and passes it on:
+`super().__init__(period)`. [Tracking wave packets](output_recipes.qmd#tracking-wave-packets)
+is a longer example.
+
+## The store
+
+```
+runs/aqua01/
+  run.json                  commit point: emits per group, epoch, plan signature
+  output.zarr/<group>/      gridded output, one group per Output
+  <group>/part-NNNN.parquet tables, one part per emit
+  checkpoints/ckpt-<time>/  checkpoints
+```
+
+The plan cuts the run whenever something is written, and at least once per model day
+(`max_stretch`). At each cut it appends to zarr and parquet, then replaces
+`run.json`. Nothing is part of the store until `run.json` says so. Per group,
+`run.json` holds `emits`, the committed count that `open_run` reads, and
+`last`, the time of the last committed emit in seconds since the epoch, which
+is there for readers and which climt does not read.
+`climt.io.open_run(path)` returns each group cut at the commit point: an
+`xarray.Dataset` for gridded groups and a `pandas.DataFrame` for tables. A plain
+`xarray.open_zarr` may show one emit past the commit point after a crash.
+
+A plan never deletes or overwrites committed output it did not resume from. A
+fresh run over a directory that holds committed output raises `ValueError`:
+delete the directory, choose another, or resume from a checkpoint.
+
+`OutputPlan(None, outputs)` keeps the output in memory, in `plan.results`.
+
+## Running a plan
+
+Built models take the plan in `run`, and in `run_until`, which steps to a given
+time:
+
+```python
+model.run(n_steps, outputs=plan)
+model.run_until(datetime(2001, 1, 1), outputs=plan)
+plan.close()
+```
+
+A plain sympl loop hands each state to a monitor after each step:
+
+```python
+monitor = plan.monitor(timestep)
+for _ in range(n_steps):
+    diagnostics, state_after = stepper(state, timestep)
+    state.update(state_after)
+    state.update(diagnostics)
+    state["time"] += timestep
+    monitor.store(state)          # the state after the step
+plan.close()
+```
+
+The monitor reads the units and dimension order of the first state, and cuts
+where a built model would. A loop and a built model with the same plan write
+the same store.
+
+## Restarts
+
+Put a `Checkpoint` in the plan and make it with `resume="latest"`:
+
+```python
+plan = OutputPlan("runs/aqua01", [
+    Output("zonal", ["air_temperature"], [ZonalMean(), Mean(Monthly())]),
+    Checkpoint(Every(days=30), keep=2),
+], resume="latest")
+model.run_until(datetime(2010, 1, 1), outputs=plan)
+plan.close()
+```
+
+A checkpoint is written after the cut's commit. It holds the model (state,
+Adams-Bashforth history, cached outputs of scheduled components, surface
+carry), every open period and the store's commit point. In a plan with a
+`Checkpoint`, `close()` writes one too. With `resume="latest"` the plan
+restores the newest checkpoint before
+the first step and cuts the store back to its commit point. A half-done
+month continues. Repeating the same command therefore finishes the run;
+the built models repeat an uninterrupted run bit for bit.
+
+The plan refuses a checkpoint written by a plan with other outputs, or with
+another time step, and shows both. For a host step, only the class and the period are
+compared, not its other settings. A checkpoint is a Python pickle, and loading
+a pickle can run arbitrary code: resume only from checkpoints you wrote.
+
+`run(n, outputs=plan)` with a plan made with `resume=` restores the checkpoint
+and then runs `n` more steps, so the end time depends on where the checkpoint
+was. To finish at a given time whether or not the run resumes, use
+`run_until(end, outputs=plan)`. `climt.io.latest_checkpoint(root)` gives the
+directory of the newest complete checkpoint (or None), the one
+`resume="latest"` restores; a script that saves its own state beside it finds
+it there.
+
+During `run`, SIGTERM and SIGINT only set a flag. At the next cut the plan
+writes a checkpoint and `run` raises `climt.io.RunInterrupted`. Resubmit the
+same command to continue.
+
+Through `plan.monitor()`, a checkpoint holds the plan's open periods and commit
+point, not the loop's components. Restoring the loop's state is the script's
+job; the plan checks that the loop restarts at the checkpoint's time. The
+aquaplanet example below does this. A loop restarted from its saved state
+continues the run but does not repeat it bit for bit: fresh components hold no
+history, so sympl's Adams-Bashforth restarts at first order.
+
+## Differentiating through a plan
+
+`run` writes to the store and advances the model, so `jax.grad` cannot see
+through it. `run_function` returns a pure function instead. It takes an
+in-memory plan without host steps:
+
+```python
+import jax
+import jax.numpy as jnp
+
+plan = OutputPlan(None, [
+    Output("ts", ["surface_temperature"], [Mean(Every(days=2))])])
+f = model.run_function(288, plan)      # (state, params, carry) -> (state, carry, emitted)
+
+def loss(depth):
+    params = {label: dict(v) for label, v in model.params.items()}
+    params["CodronOcean"]["mixed_layer_depth"] = depth
+    _, _, emitted = f(model.state, params, None)
+    return jnp.mean(emitted["ts"]["surface_temperature"])
+
+jax.grad(loss)(model.params["CodronOcean"]["mixed_layer_depth"])
+```
+
+`emitted[name][var]` stacks everything written in the run along a new first axis;
+`f.emit_times` gives their times. A plan with a store, a host step or a
+`Checkpoint` is refused.
+
+## A worked example
+
+`examples/aquaplanet/run.py` runs Earth, Titan and TRAPPIST-1e as a column or a
+T24 GCM, on numba or JAX, with one plan:
+
+```python
+Output("time_mean_1d_global_mean",
+       PROFILE_FIELDS + ("air_pressure",) + SCALAR_FIELDS + (TOA_NET_FLUX,),
+       [GlobalMean(), Mean(Every(days=1))]),
+Output("time_mean_1d_zonal_mean", PROFILE_FIELDS + ("air_pressure", "latitude"),
+       [ZonalMean(), Mean(Every(days=1))]),
+Checkpoint(Every(days=30)),
+```
+
+with `resume="latest"`. The JAX models go through `run_until`; the numba
+column and GCM are sympl loops that go through `plan.monitor()`. The loop saves
+its own state beside each of the plan's checkpoints, so repeating a command,
+or giving it a larger `--days`, continues the run in both backends.
+`examples/aquaplanet/figure.py` reads the six stores with `open_run` and plots
+the profiles on a log-pressure axis.

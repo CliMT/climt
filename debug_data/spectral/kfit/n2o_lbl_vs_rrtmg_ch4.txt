@@ -1,0 +1,12 @@
+RRTMG earth_rce {} N2O dOLR -4.95
+RRTMG earth_rce {'CH4': 1} N2O dOLR -2.18
+RRTMG earth_rce {'CH4': 0.1} N2O dOLR -3.66
+RRTMG earth_rce {'O3': 1} N2O dOLR -4.92
+RRTMG earth_rce {'O3': 1, 'CH4': 1} N2O dOLR -2.16
+RRTMG earth_mls {} N2O dOLR -3.04
+RRTMG earth_mls {'CH4': 1} N2O dOLR -1.67
+RRTMG earth_mls {'CH4': 0.1} N2O dOLR -2.67
+RRTMG earth_mls {'O3': 1} N2O dOLR -3.02
+RRTMG earth_mls {'O3': 1, 'CH4': 1} N2O dOLR -1.65
+LBL earth_rce N2O dOLR: CH4 only -2.82  none -3.7
+LBL earth_mls N2O dOLR: CH4 only -2.07  none -2.54

@@ -293,4 +293,17 @@
                  bndsolvar, indsolvar, solcycfrac)
           end subroutine rrtmg_sw_nomcica_wrapper
 
+          subroutine rrtmg_sw_set_num_threads(n) bind(c)
+!$          use omp_lib, only: omp_set_num_threads
+            integer(kind=im), intent(in) :: n
+!$          call omp_set_num_threads(n)
+          end subroutine rrtmg_sw_set_num_threads
+
+          subroutine rrtmg_sw_get_max_threads(n) bind(c)
+!$          use omp_lib, only: omp_get_max_threads
+            integer(kind=im), intent(out) :: n
+            n = 1
+!$          n = omp_get_max_threads()
+          end subroutine rrtmg_sw_get_max_threads
+
       end module rrtmg_sw_c_binder
