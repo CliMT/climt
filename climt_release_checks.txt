@@ -21,8 +21,13 @@ NumPy ABI change. The companion is released before any core release that needs i
   climt-fortran requirement range in pyproject.toml
 * merge these changes into develop through a pull request
 * merge develop into master through a pull request, with a merge commit
-* publish a GitHub release tagged fortran-vX.Y.Z, with master as its target (runs
-  release_climt_fortran.yml)
+* build the macOS wheels from master on a Mac:
+  scripts/build_fortran_mac_wheels.sh OUTPUT_DIR
+* draft a GitHub release tagged fortran-vX.Y.Z, with master as its target, and
+  attach the macOS wheels:
+  gh release create fortran-vX.Y.Z --draft --target master OUTPUT_DIR/*.whl
+* publish the draft (runs release_climt_fortran.yml, which builds the rest and
+  stops if a macOS wheel is missing)
 
 One-time setup (before the first climt-fortran release)
 -------------------------------------------------------
