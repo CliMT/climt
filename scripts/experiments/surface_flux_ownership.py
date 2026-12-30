@@ -151,8 +151,8 @@ def figure_owners(out):
     fig, axes = plt.subplots(1, 3, figsize=(10.4, 4.3), facecolor="white")
     panels = [
         ("The flux is fixed\nbefore either one steps", None, ("flux at the old\ntemperatures", None), None),
-        ("The boundary layer\ncomputes the flux", "air", ("flux and\nits slope", "wetness,\ncorrection"), None),
-        ("The surface\ncomputes the flux", "surface", None, ("response\nof the air", "flux")),
+        ("The boundary layer\ncalculates the flux", "air", ("flux and\nits slope", "wetness,\ncorrection"), None),
+        ("The surface\ncalculates the flux", "surface", None, ("response\nof the air", "flux")),
     ]
     for ax, (title, owner, first, last) in zip(axes, panels):
         ax.set(xlim=(0, 10), ylim=(0, 10))

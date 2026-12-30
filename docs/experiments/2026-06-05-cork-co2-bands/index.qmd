@@ -28,11 +28,11 @@ out to matter nearly as much.
 ## The symptom
 
 CORK is climt's correlated-k radiation scheme, and its first longwave table for the Earth had four
-bands. To see how well it did, we ran a single moist column towards radiative–convective
-equilibrium twice, once with CORK and once with RRTMG, keeping the sunlight, the convection and the
-surface the same. After 200 days, the surface was 10.5 K warmer with CORK, and the air just above
-it held 5.6 g/kg of water vapour instead of 2.1. The columns were still adjusting at this point,
-and in a longer run with a similar table the difference grew to 20 K.
+bands. To see how well it did, we ran a single moist column towards radiative–convective equilibrium
+twice, once with CORK and once with RRTMG, keeping the sunlight, the convection and the surface the
+same. After 200 days, the surface was 10.5 K warmer with CORK, and the air just above it held 5.6
+g/kg of water vapour instead of 2.0. The columns were still adjusting at this point, and in a longer
+run with a similar table the difference grew to 20 K.
 
 ![The moist column after 200 days with CORK (blue) and RRTMG (green). Left: the first table, with
 four bands. Right: the 14-band table as it was on 14 December 2026. The stars mark the
@@ -103,9 +103,10 @@ measured in temperature, or in the logarithm of pressure or of water vapour.
 This seems harmless, but absorption does not change along straight lines. The continuum increases
 roughly as the square of the amount of water vapour, the absorption far from the centre of a line
 increases in proportion to pressure, and the strength of a line changes exponentially with
-temperature. All of these curves bend upwards, and a straight line joining two points on such a
-curve always lies above it. The table therefore absorbed too much at nearly every level, and since
-the error had the same sign everywhere, it added up through the column.
+temperature. If we draw them against temperature, or against the logarithm of pressure or of water
+vapour as the table does, all of these curves bend upwards, and a straight line joining two points
+on such a curve always lies above it. The table therefore absorbed too much at nearly every level,
+and since the error had the same sign everywhere, it added up through the column.
 
 How large can this be? Take the continuum halfway between 1 % and 10 % water vapour. If it
 increases as the square, the entries are 1 and 100 in some unit, and the correct value is 10. The
@@ -144,8 +145,9 @@ enough without the other.
 ## Why it took us so long
 
 We had checked whether the error was due to a lack of resolution. Going from 8 to 32 g-points
-changed the outgoing longwave radiation by 0.02 W m⁻², and going from 40 to 160 levels changed it
-by about as little. We concluded that the error had to be something structural in the method.
+changed the outgoing longwave radiation by at most 0.3 W m⁻², and going from 40 to 160 levels, which
+we tried on a dry column, changed it by 0.03. We concluded that the error had to be something
+structural in the method.
 
 This does not follow. A table has more than one kind of resolution, and we had increased the two
 that did not matter. The one that did was the spacing between the entries. When we finally tried
@@ -170,9 +172,9 @@ RRTMG, although its table still used straight lines in temperature and pressure.
 itself, and we leave it for another post.
 
 The table that ships with climt 1.0.0 as `earth_low_res_lw` uses newer line data and $\ln k$ along
-every axis, and has 14 bands with 3 g-points each. On the two columns that we used to test it, its
-outgoing longwave radiation is within 0.7 W m⁻² of line-by-line, and after 500 days the moist
-column is 0.5 K warmer than with RRTMG.
+every axis, and has 14 bands with 3 g-points each. On our three test columns, its outgoing longwave
+radiation is within 0.4 W m⁻² of line-by-line. With the version of the day before, which had one
+band edge in another place, the moist column was 0.5 K warmer than with RRTMG after 500 days.
 
 ## If you build your own table
 

@@ -4,7 +4,6 @@ A post is a dated record: it names its version, its figures are files in the rep
 and no change to a component may ask for them to be rebuilt. These tests read the pages
 and their manifests only; they do not import climt.
 """
-import datetime
 import re
 from pathlib import Path
 
@@ -17,7 +16,6 @@ POSTS = sorted(EXPERIMENTS.glob("*/index.qmd"))
 PAGES = [EXPERIMENTS / "index.qmd", *POSTS]
 AREAS = {"surface", "atmosphere", "radiation"}
 MOST_WORDS = 2100           # of the file, header included
-RECORDS_ONLY_SINCE = datetime.date(2026, 12, 30)
 IN_THE_REPOSITORY = re.compile(r"https://github\.com/CliMT/climt/(?:blob|tree)/(?:develop|master)/([^#?]+)")
 
 
@@ -33,6 +31,16 @@ def header_and_text(path):
 def links(text):
     """The targets of the Markdown links and images of a page, titles and attributes left out."""
     return re.findall(r"\]\(\s*<?([^)\s>]+)", text)
+
+
+def anchors(path):
+    """The ids of the headings of a page, made as Pandoc makes them, and the ids it sets itself."""
+    text = re.sub(r"^(```|~~~).*?^\1", "", path.read_text(encoding="utf-8"), flags=re.M | re.S)
+    found = set(re.findall(r"\{[^}]*#([\w.:-]+)[^}]*\}", text))
+    for heading in re.findall(r"^#+\s+(.*?)\s*(?:\{[^}]*\})?$", text, flags=re.M):
+        plain = re.sub(r"[^\w\s.-]", "", heading.lower())
+        found.add(re.sub(r"^[^a-z]+", "", re.sub(r"\s+", "-", plain.strip())))
+    return found
 
 
 @pytest.mark.parametrize("post", POSTS, ids=name)
@@ -79,14 +87,25 @@ def test_figures_and_linked_files_exist(page):
     assert not lost
 
 
+@pytest.mark.parametrize("page", PAGES, ids=name)
+def test_linked_sections_exist(page):
+    _, text = header_and_text(page)
+    lost = []
+    for target in links(text):
+        file, _, section = target.partition("#")
+        if section and not re.match(r"[a-z]+:", target):
+            if section not in anchors(page.parent / file if file else page):
+                lost.append(target)
+    assert not lost
+
+
 @pytest.mark.parametrize("post", POSTS, ids=name)
-def test_no_component_can_make_a_new_post_stale(post):
-    header, _ = header_and_text(post)
+def test_no_component_can_make_a_post_stale(post):
     manifest = post.parent / "sources.yml"
-    if header["date"] < RECORDS_ONLY_SINCE or not manifest.exists():
+    if not manifest.exists():
         return
     artifacts = yaml.safe_load(manifest.read_text(encoding="utf-8"))["artifacts"]
-    assert not [entry["out"] for entry in artifacts if not entry.get("manual")]
+    assert not [entry["out"] for entry in artifacts if entry.get("manual") is not True]
 
 
 @pytest.mark.parametrize("page", PAGES, ids=name)
