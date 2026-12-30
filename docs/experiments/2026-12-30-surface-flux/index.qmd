@@ -1,0 +1,156 @@
+---
+title: "Who owns the surface flux?"
+description: "A cell in Greenland ended one of our runs on day 58. Keeping its surface stable was simple. It took us two more attempts to decide which component should calculate the heat that crosses the surface, and what it needs to know about the other."
+date: 2026-12-30
+author: "Joy Monteiro"
+bibliography: ../../../references.bib
+categories: [surface, LandIceSurface, StableBoundaryLayer, SecondBEST]
+toc: true
+---
+
+*A dated record: the numbers belong to climt 1.0.0 and to the versions of December 2026 that led to
+it, and are not updated when the code changes.*
+
+The surface and the air above it exchange heat and water. The heat that crosses the surface in one
+time step is a single number, but two components need it: the surface, which loses this heat, and
+the boundary layer, which gains it. In climt these are separate components that run one after the
+other. Which of them should calculate this number?
+
+We now think that it should be the one that can see how the number changes during the step, and that
+the other should take exactly this number. We did not start from here.
+
+## The symptom
+
+In December, a year-long run with observed sea surface temperatures stopped on day 58. A single
+land-ice cell on the coast of Greenland, in a wind of 24 m/s, had a surface temperature that swung
+up and down from one step to the next, by a larger amount each time.
+
+This was surprising because the temperature of the ice was calculated implicitly, which is stable
+for any time step. The flux at the top of the ice, however, was not part of this calculation. We
+took it from the surface temperature at the start of the step, and kept it fixed.
+
+What should we expect from this? The surface of the ice has no heat capacity of its own, so its
+temperature adjusts until conduction through the first layer of ice carries whatever flux it is
+given. Suppose that the surface is too warm by $\delta$. It then loses too much heat, by $(\partial
+F/\partial T_s)\,\delta$, where $F$ is the upward flux and $T_s$ the surface temperature. For
+conduction to supply this heat, the surface has to be colder than it should be, and at the end of
+the step the error is
+
+$$\delta_\text{new} = -\frac{\partial F}{\partial T_s}\,\frac{\Delta z}{k}\,\delta_\text{old},$$
+
+where $\Delta z$ is the thickness of the layer and $k$ its conductivity. The error changes its sign
+at every step, and grows if the factor in front of it is larger than one. The time step does not
+appear in this factor, so a shorter one should not help.
+
+In that wind, each kelvin of surface temperature changed the flux by about 56 W m⁻². With layers of
+5 cm and a conductivity of 2.2 W m⁻¹ K⁻¹, the error is multiplied by −1.27. In the run, we saw
+factors between −1.18 and −1.3.
+
+We repeated this in a single column, with the same wind and layers but with the air held fixed. The
+formula gives −1.21 for this column, and the ice swings by −1.23 with a step of ten minutes, and by
+−1.21 even with a step of three seconds.
+
+![Temperature of the ice surface in a wind of 24 m/s, with a time step of ten minutes. The only
+difference between the two runs is the surface temperature at which the flux is
+calculated.](_artifacts/skin.png)
+
+The remedy is well known. We calculate the flux at the new surface temperature, by adding $(\partial
+F/\partial T_s)\,(T_s^\text{new} - T_s^\text{old})$ to it and solving for this temperature together
+with the rest of the ice. The error now shrinks at every step. We restarted the run on day 57, and
+it went past day 58 with this cell at a reasonable 270\ K.
+
+## The air must get the same number
+
+This solves the problem of the ice and creates another one. If the boundary layer still uses the
+flux from the start of the step, the heat that the surface loses is not the heat that the air gains,
+and the model creates or destroys the difference.
+
+For the land ice, we let the ice calculate its flux and report it to the atmosphere. We then wanted
+the same for every surface in climt, and had to choose who does the calculation.
+
+![What crosses the boundary between the two components. The one that calculates the flux is in blue,
+and the orange arrows carry the flux.](_artifacts/owners.png)
+
+## First attempt: the boundary layer calculates the flux
+
+A model has many surfaces but only one boundary layer, so the flux would be calculated in a single
+place. The boundary layer would pass the flux and its slope to the surface, and the surface would
+return a correction once it knew its new temperature.
+
+But evaporation depends on how wet the surface is, so the boundary layer had to know this as well.
+In the first step no soil had reported anything yet, so the boundary layer assumed that the surface
+was wet.
+
+We were testing this in a column of the planet TRAPPIST-1e that has no water at all. In its first
+hour, a hundredth of a millimetre of water evaporated from the completely dry soil. This is very
+little. However, the column settled at 280.53 K instead of the 277.78 K that we had when the soil
+calculated the flux itself.
+
+We first looked for the reason in small differences between the two calculations, such as whether
+the height of the lowest layer is taken into account, and could explain only a part of the 2.75 K.
+We now think that it was the water. In an atmosphere that has none, even this much matters: spread
+through the column, it raises the longwave radiation that reaches the surface from 57 to 72 W m⁻².
+We have not tested this by removing only the water, so it remains our best explanation and not a
+result.
+
+We could have corrected the first step, but the boundary layer would still have needed to know
+something about every kind of surface that we may add.
+
+## Second attempt: the surface calculates the flux
+
+The surface knows its own temperature and wetness. What does it need to know about the air? The heat
+that enters the lowest layer of air warms it, and this reduces the flux within the same step. The
+boundary layer can say how much, in one number $R$: a heat flux $H$ warms the lowest layer by
+$R\,H/c_p$, where $c_p$ is the heat capacity of air. If we put this into the usual formula for the
+flux, we get
+
+$$H = \frac{c_p\,(T_s - T_1^*)}{r_a + R},$$
+
+where $r_a$ is the aerodynamic resistance and $T_1^*$ is the temperature that the lowest layer would
+have without any flux from the surface. To put it another way, the air acts as one more resistance,
+in series with the one that is already there. This is the coupling of Polcher et al. (1998) and Best
+et al. (2004), reduced to a single number because our components run one after the other. The [user
+guide](../../user-guide/surface_coupling.qmd) derives it.
+
+Now only the flux leaves the surface. We still got it wrong the first time. For $T_1^*$ we used the
+temperature of the lowest layer as we found it, but the flux of the previous step had already warmed
+this layer. The response of the air was thus counted twice, and the exchange was multiplied by $1/(1
++ R/r_a)$. With a time step of half an hour, this made it 6 to 17 % too weak in our test columns.
+
+The TRAPPIST-1e column changed by only 0.006 K because of this, and we wrote it down as the effect
+of the new scheme. Only a later review asked the obvious question: why should a different way of
+stepping forward in time change where the column ends up? It should not, since there is no change
+left to anticipate when the column has settled. In a column with sea ice, where the effect was
+easier to see, the surface was off by 0.13 K and the heat flux by 1 W m⁻².
+
+The boundary layer now also reports how much the last flux warmed its lowest layer, and the surface
+subtracts this. The TRAPPIST-1e column now settles at 277.7752 K both with and without $R$, and the
+two runs agree to 2\ ×\ 10⁻⁹\ K.
+
+## What is left
+
+What keeps the ice stable is that we calculate the flux at the new surface temperature. $R$ does
+less. In the TRAPPIST-1e column it changes the daily mean temperature by less than 0.01 K on the way
+to the same end. It matters when the surface and the lowest layer of air are both thin. For one
+centimetre of ice in a wind of 20 m/s and a time step of an hour, the surface jumps from 255 to 270
+K in the first step without it, and to 257 K with it. It is optional in climt.
+
+The emitted longwave radiation is still held fixed between two calls to the radiation scheme, so the
+swing [can come back](../../user-guide/sea_land_ice.qmd#what-is-implicit-at-the-skin-and-calm-air)
+over thick ice in calm air.
+
+## If you couple two components
+
+Run them until they settle, once with the implicit term and once without it. The two runs may differ
+on the way, but they should end at the same temperature. If they do not, the scheme has changed the
+physics and not just the time stepping. It is not enough that the difference is small, since ours
+was.
+
+## Reproducing this
+
+[`surface_flux_ownership.py`](https://github.com/CliMT/climt/blob/develop/scripts/experiments/surface_flux_ownership.py)
+runs the column with land ice and draws both figures. The runs with TRAPPIST-1e are in
+[`implicit_coupling_trappist_column.py`](https://github.com/CliMT/climt/blob/develop/scripts/experiments/implicit_coupling_trappist_column.py).
+The change to the land ice is in [this commit](https://github.com/CliMT/climt/commit/98eeaf742), and
+the final version came with [pull request 238](https://github.com/CliMT/climt/pull/238). The first
+attempt is no longer in climt.
