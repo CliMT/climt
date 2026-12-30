@@ -21,7 +21,7 @@ something in an unusual way.
 
 1. Six new posts, two each on the surface, the atmosphere and the radiation.
 2. One page of short entries, for lessons that need only a paragraph.
-3. The existing post corrected where 1.0 has overturned it.
+3. The existing post rewritten, in Joy's voice, around what 1.0 has taught us since.
 4. An index page that says what the section is, and links to the stories the user guide already
    tells.
 
@@ -67,7 +67,7 @@ Joy picked C on 30 December.
 - **Folder** `docs/experiments/YYYY-MM-DD-slug/index.qmd`, dated the day it is written, with
   `title`, `description`, `date`, `author`, `categories`, `bibliography` and `toc` as in the
   existing post. Categories: one of `surface`, `atmosphere`, `radiation`, and the component names.
-- **Length:** 900 to 1500 words. None may be longer than the existing post, about 1750.
+- **Length:** 900 to 1500 words. None may be longer than the rewritten post, about 1900.
 - **First lines:** a note with the climt version, the date, and "a dated record: the numbers are not
   updated when the code changes".
 - **Opening:** the idea, in two or three sentences a reader could repeat. Then the baseline: what
@@ -75,6 +75,11 @@ Joy picked C on 30 December.
 - **Body, in this order:** the symptom; what we tried and why it was reasonable; what each attempt
   measured; what settled it.
 - **Equations:** few, each beside the number that tests it. Say what every symbol is in words.
+- **Voice:** Joy's, as in the 2018 paper on sympl and climt and the docs of that year. "We" throughout.
+  Whole sentences joined by their logic (however, thus, since, in this way), the reason before the
+  detail, a plain question now and then, and an open "we think" where something was not tested. No
+  slogans, no bold openings to paragraphs, no callout boxes, few dashes. British spelling. The
+  rewritten post is the sample to follow.
 - **Status of each claim:** tested, true by construction, fitted, or a guess.
 - **End:** one check the reader can apply to their own model, then links to the component's page,
   the pull request and the scripts.
@@ -85,27 +90,35 @@ Joy picked C on 30 December.
 
 ## The existing post
 
-`docs/experiments/2026-06-05-cork-co2-bands/`. Its story stands: 4 bands were too few, and the
-water continuum had to be separated from the lines. Three statements in it no longer hold.
+Joy, 30 December: "rewrite the current one as well using my voice and our new explanatory principles".
+The first draft is on this branch: `docs/experiments/2026-06-05-cork-co2-bands/`. The address and the
+date stay; `date-modified` and a line at the top say that it was rewritten.
 
-| In the post | What 1.0 found | Source |
-|---|---|---|
-| Section 3: "The line data is fine" | The line-by-line settings used then were 4.3 W m⁻² too transparent in outgoing longwave (258.05 against 253.78), and interpolating k linearly made the table 4.4 too opaque. The two cancelled. | `debug_data/spectral/task10/earth_rce_check.md`, `debug_data/spectral/kfit/report.md` |
-| Section 7: agreement with RRTMG shows the table is right | The +0.7 K is what the run gave, but part of it is that cancellation. At 500 days, still short of equilibrium, the same table is 1.03 K warmer than RRTMG. | `debug_data/spectral/kfit/report.md` |
-| Section 9: "the shipped recipe", 14 bands × 8 g-points, linear in k, named `earth_low_res_lw` | That name is now a 14 × 3 table that interpolates ln k. | `HISTORY-1.0-details.rst`, pull requests 243 and 250 |
+**What changed in the argument.** The old post blamed the last 11.5 W m⁻² on a limit of the
+correlated-k method. A test made for the rewrite shows that this was wrong. The June table is still in
+git. Leaving every number in it as it is, and changing only how k is interpolated between its entries:
 
-What to do:
+| Interpolation of the June table | Error in outgoing longwave, moist column (W m⁻²) |
+|---|---|
+| As in June | 11.5 (the log of June says +11.5) |
+| ln k along water vapour | 7.5 |
+| ln k along temperature and pressure as well | 1.3 |
 
-1. Add a dated note at the top with these three points, and a short pointer at each of the three
-   places. Leave the original text readable; change "shipped" to "shipped until 1.0.0".
-2. Give the companion notebook the same note. Its sections 3 and 5 make the same claims, and the
-   page embeds it. Edit the text cells only; its outputs come from the stored files.
-3. Mark `rce_moist_before.npz`, `rce_moist_after.npz` and `rce_before_after.png` as `manual: true`,
-   with a comment saying why. They were made with a table that no longer ships under that name.
-4. `python scripts/build_experiments.py --check` then passes. Remove `continue-on-error: true` from
-   that step in `.github/workflows/docs.yml`; it was there only until the release.
+So the idea of the post is now: a table can go wrong inside a band and between its entries, and the
+second mattered nearly as much as the first (about 26 against 28 W m⁻², on one fixed column).
 
-So the 14-band column does not need rerunning.
+**What was dropped**, because it is wrong or beside the point: "the line data is fine", the "answer
+key", the remark that a fixed column overstates the error, the tropopause diagnostic, and the speed
+comparison, which the performance appendix already has.
+
+**What goes with it.**
+
+- `scripts/experiments/cork_table_ladder.py` makes the two new figures and their data (40 s).
+- The companion notebook is rewritten to match and run again. It is linked, not embedded.
+- In `sources.yml`, the equilibrium runs and all new artifacts are `manual: true`.
+  `build_experiments.py --check` now passes.
+- Still to do, once this design is approved: remove `continue-on-error: true` from that step in
+  `.github/workflows/docs.yml`. It was there only until the release.
 
 ## The six posts
 
@@ -192,13 +205,13 @@ pull request 255.
 **Idea.** The Earth longwave table agreed with line-by-line because two errors of about 4 W m⁻²
 cancelled. Correcting one of them made the table look worse.
 
+**Follows the rewritten post,** which explains why a straight line between entries makes the table too
+opaque. This post does not explain it again. Its subject is the other error, in the line data, and what
+happened when it was corrected first. It can therefore be the shortest of the six.
+
 **Baseline.** The same fit evaluated at each layer's exact state, with no interpolation. It misses
 line-by-line by only +0.06 W m⁻² of outgoing longwave, so the fit is good and the error enters
-between the nodes.
-
-**Mechanism.** k is a convex function of pressure and temperature, so a straight line between two
-nodes lies above it. For k ∝ p and nodes a decade apart, the midpoint is (1 + 10)/2 = 5.5 where the
-truth is √10 = 3.16. The column is always too opaque.
+between the entries.
 
 | Suspect | Test | Effect on outgoing longwave (W m⁻²) |
 |---|---|---|
@@ -218,9 +231,8 @@ Line-by-line itself is uncertain by about 2 W m⁻².
 **Which table is which.** The tests used a 17-band table. The one that ships as `earth_low_res_lw`
 has 14 bands × 3 g-points and came from the same work. Say so.
 
-**Figures.** (a) The straight line above the convex curve. (b) The error by axis, from
-`debug_data/spectral/kfit/axes_earth_rce_recipe.csv`. (c) The three equilibrium profiles, from the
-`rce_moist_*_500d.npz` files in the same folder.
+**Figures.** (a) The two errors and their sum, for the old and the new line data. (b) The three
+equilibrium profiles, from the `rce_moist_*_500d.npz` files in `debug_data/spectral/kfit/`.
 
 **The reader's check.** Fix one error at a time and expect the total to get worse. When a table
 agrees with its reference, ask whether each band does too.
@@ -401,7 +413,7 @@ document approves them. Anything longer comes back to Joy first.
 
 One pull request to `develop` for each line. Joy reads each post before it is merged.
 
-1. The correction to the existing post, the index page, and the surface-flux post.
+1. The rewritten post, the index page, and the surface-flux post.
 2. Convection that would not fire.
 3. Right for the wrong reason.
 4. Sea ice.
@@ -416,7 +428,8 @@ and which attempts go in the text and which in a table.
 
 ## Calls made while writing this, for Joy to check
 
-- Posts 3 and 6 stay separate: one is about interpolation, the other about overlap.
+- Post 3 now follows the rewritten post and is only about the two errors that cancelled.
+- Post 6 stays separate: it is about overlap.
 - Post 5 pairs two unrelated errors, because the lesson is the same.
 - It also says that an error was first written up as a feature. That is the most useful part of the
   story, and nobody is named.
@@ -425,8 +438,7 @@ and which attempts go in the text and which in a table.
 
 ## Open question for Joy
 
-**When does the correction reach the public site?** The site's root is built from `master`; merging to
-`develop` updates only the preview under `/dev/`. Until `master` moves, the root goes on saying that the
-line data is fine and naming the wrong recipe. I suggest merging `develop` into `master` once, for the
-docs alone, after the first pull request. That goes against using `master` only for releases, so it is
-Joy's decision.
+**When does the rewritten post reach the public site?** The site's root is built from `master`; merging
+to `develop` updates only the preview under `/dev/`. `AGENTS.md` says that `master` takes releases and
+nothing else, so by that rule the old post stays public until the next release. I suggest keeping to the
+rule. If that is too long to leave a wrong conclusion up, the choice is an early 1.0.1 or an exception.
