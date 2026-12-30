@@ -1,6 +1,7 @@
 # The docs site in its own repository
 
-Design, 30 December 2026. Branch `docs/own-repo`.
+Design, 30 December 2026. Branch `docs/own-repo`. Approved by Joy the same day; the points marked
+*(planning)* changed while the plan was written, and Joy sees them with the plan.
 
 ## Intent
 
@@ -45,14 +46,19 @@ approach 1.
 
 **To `CliMT/climt-docs`** (public, same licence):
 
-- the site: everything in `docs/` except `superpowers/`, placed at the root of the new repository;
+- the site: everything in `docs/` except `superpowers/`. It stays in a folder `docs/` *(planning)*: every
+  path in the manifests, their hashes, the tests and the scripts then stays valid;
 - `references.bib`;
-- `scripts/build_experiments.py`, `scripts/generate_tour_*.py`, the `tour_*` measurement scripts, and the
-  scripts named in the `sources.yml` files with the helpers they import;
+- `scripts/build_experiments.py`, `scripts/generate_tour_equilibria.py`, the `tour_*` measurement scripts,
+  and the scripts named in the `sources.yml` files with the helpers they import;
 - the tests of pages: `test_modelling_tour.py`, `test_spectrum_table.py`, `test_build_experiments.py`,
   `test_experiment_posts.py`, and from `test_surfaces.py` the test that runs the user guide's examples.
 
-**Stays in climt:** `docs/superpowers/`, `AGENTS.md`, `HISTORY.rst`, docstrings, and all other
+**Stays in climt** *(planning)*: `scripts/generate_tour_spectrum_table.py`, a front end of climt's table
+builder that climt's own tests read; and `docs/climt_logo.jpg`, which the page of climt 1.0.0 on PyPI
+loads from there.
+
+**Also stays:** `docs/superpowers/`, `AGENTS.md`, `HISTORY.rst`, docstrings, and all other
 experiment scripts. `test_quantity_names.py` stops searching `docs`. The Makefile's docs targets,
 `docs.yml` and the docs lines of `MANIFEST.in` go. `README.rst`, `CONTRIBUTING.rst` and `AGENTS.md` point
 to the new repository.
@@ -87,8 +93,9 @@ deploy key: the public half on climt with write access, the private half as a se
 key can write to all of climt, not only to `gh-pages`, so the workflow uses it only after a merge, never
 in a pull request.
 
-A push from `main` replaces everything except `/dev/`; a push from `next` replaces only `/dev/`. The two
-jobs never run at the same time.
+A push from `main` replaces everything except `/dev/`; a push from `next` replaces only `/dev/`. If the two
+publish at once, the second starts again from the result of the first *(planning)*. The key is kept in a
+GitHub environment that only `main` and `next` may use.
 
 *Considered:* publishing at `climt.github.io/climt-docs/`. No key is needed, but every existing link
 would need a redirect.
@@ -109,9 +116,9 @@ to its last commit and climt's workflow is restored.
 
 ## The main site changes at the switch
 
-It is built from `master` today. After the switch it also shows what has been merged to `develop` since
-1.0.0, including the corrected CORK post. This settles the open question in the design of the Experiments
-posts.
+It is built from `master` today. After the switch it also shows the two Experiments posts of pull request
+304, the only docs change since 1.0.0 *(planning)*. Later posts no longer wait for a release, which settles
+the open question in their design. `/dev/` changes from the docs of `develop` to those of `post-v1`.
 
 ## Follow-ups
 
