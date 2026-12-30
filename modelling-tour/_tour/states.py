@@ -123,6 +123,9 @@ def load(name, components, grid_state=None, base_url=assets.DEFAULT_BASE_URL):
         if quantity_name in SKIPPED:
             continue
         if quantity_name not in saved:
+            if (quantity_name == "surface_roughness_length"
+                    and "roughness_length_m" in meta):
+                continue
             raise ValueError(
                 f"{quantity_name!r} is required by these components but is "
                 f"not in the saved state {path!r}. The file was written for a "
@@ -158,7 +161,10 @@ def load(name, components, grid_state=None, base_url=assets.DEFAULT_BASE_URL):
     for quantity_name, quantity in state.items():
         if quantity_name in SKIPPED:
             continue
-        quantity.values[...] = saved[quantity_name]
+        if quantity_name in saved:
+            quantity.values[...] = saved[quantity_name]
+        else:
+            quantity.values[...] = meta["roughness_length_m"]
 
     return state, meta
 
