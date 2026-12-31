@@ -95,7 +95,7 @@ def test_import_climt_does_not_import_io():
 def test_climt_io_exports_only_user_facing_names():
     import climt.io
     public = {"Every", "Monthly", "Output", "Derived", "Transform", "PressureLevels",
-              "GlobalMean", "ZonalMean", "TimeStep", "Sample", "Mean", "Min", "Max",
+              "BoxMean", "GlobalMean", "ZonalMean", "TimeStep", "Sample", "Mean", "Min", "Max",
               "HostStep", "OutputPlan", "Checkpoint", "RunInterrupted", "PlanMonitor",
               "RunStore", "open_run", "ArraySpec", "latest_checkpoint"}
     assert set(climt.io.__all__) == public

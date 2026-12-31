@@ -11,6 +11,9 @@ Unreleased
   conserve water or energy: what it adds to each column is in two new quantities,
   ``tendency_of_atmosphere_mass_content_of_water_vapor_due_to_stochastic_perturbation`` and
   ``tendency_of_atmosphere_enthalpy_content_due_to_stochastic_perturbation``.
+* **Added** — ``climt.io.BoxMean(lat=(south, north), lon=(west, east))``, the area-weighted mean over a box
+  in an output plan. A cell counts for the area it shares with the box; ``west > east`` crosses the date line
+  or Greenwich.
 * **Added** — ``BulkMicrophysics``, a ``Stepper`` that carries cloud water and rain in a column and lets
   the rain fall and evaporate, for the condensible of the loaded planet. Heat (c_pd T + L_v q) and water
   close to round-off, with NumPy and JAX. A layer is all cloud or none, and there is no ice. It is not a
