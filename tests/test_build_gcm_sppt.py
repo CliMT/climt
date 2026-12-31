@@ -78,7 +78,7 @@ def test_none_adds_no_fields_and_no_carry():
     assert set(noisy.state) - set(plain.state) == BOTH
     assert not BOTH & (set(plain.state) | set(plain.specs) | set(plain.static_fields))
     assert plain.carry["stochastic"] is None
-    assert set(noisy.carry["stochastic"]) == {"pattern", "key"}
+    assert set(noisy.carry["stochastic"]["sppt"]) == {"pattern", "key"}
     assert noisy.state[WATER_TENDENCY].shape == (16, 31)
     assert noisy.specs[WATER_TENDENCY].units == "kg m^-2 s^-1"
     assert noisy.specs[ENTHALPY_TENDENCY].units == "W m^-2"
@@ -182,9 +182,9 @@ def test_steps_from_a_quarter_past_do_not_repeat_their_noise():
     # the clock is always half a step off whole steps (the hourly sea takes no such start)
     model = _build(SPPT(seed=1), datetime(2000, 1, 1, 0, 15), surface=False)
     phi, noise = np.exp(-1800.0 / 21600.0), []
-    before = np.asarray(model.carry["stochastic"]["pattern"])
+    before = np.asarray(model.carry["stochastic"]["sppt"]["pattern"])
     for _ in range(4):
-        after = np.asarray(_run(model, 1).carry["stochastic"]["pattern"])
+        after = np.asarray(_run(model, 1).carry["stochastic"]["sppt"]["pattern"])
         noise.append(after - phi * before)
         before = after
     for i, a in enumerate(noise):
@@ -195,10 +195,10 @@ def test_steps_from_a_quarter_past_do_not_repeat_their_noise():
 def test_reseed_keeps_the_pattern():
     model = _build(SPPT(seed=1))
     carry = model.reseed(model.carry, 2)
-    old, new = model.carry["stochastic"], carry["stochastic"]
+    old, new = model.carry["stochastic"]["sppt"], carry["stochastic"]["sppt"]
     assert_array_equal(old["pattern"], new["pattern"])
     assert not np.array_equal(old["key"], new["key"])
-    assert_array_equal(model.reseed(carry, 1)["stochastic"]["key"], old["key"])
+    assert_array_equal(model.reseed(carry, 1)["stochastic"]["sppt"]["key"], old["key"])
     f = model.run_function(1, outputs=["air_temperature"])
     a, _, _ = f(model.state, model.params, model.carry)
     b, _, _ = f(model.state, model.params, carry)

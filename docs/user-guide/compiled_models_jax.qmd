@@ -330,7 +330,7 @@ calls to `f` to `rtol=1e-12`, and periodic components wrapped in
 ## Many members in one call
 
 `model.ensemble_run_function(n_steps, plan)`, of a `JaxGCM` or a `JaxColumnModel`,
-returns a function that steps many members of an initial-condition or SPPT ensemble
+returns a function that steps many members of an initial-condition or stochastic ensemble
 together:
 
 ```python
@@ -540,7 +540,7 @@ below zero humidity, unless the physics did so by itself.
 μ is one number per model level, from the pressures of a column at
 `reference_air_pressure`.
 
-The pattern and its random key are in `carry["stochastic"]` and in checkpoints,
+The pattern and its random key are in `carry["stochastic"]["sppt"]` and in checkpoints,
 so a run restarted from a checkpoint, at any hour, repeats the uninterrupted one
 bit for bit. The noise of a step depends on the key and the model time only.
 `gcm.reseed(carry, seed)` returns a carry with another key and the same pattern: a
@@ -565,6 +565,51 @@ aquaplanet at 31 × 16 with the default settings, six seeds all added water and 
 the start is far from balance, and 0.2–0.5 × 10⁻⁶ kg m⁻² s⁻¹ and −0.1 to −1.0 W m⁻² on the
 second. Evaporation on the second day was about 10 × 10⁻⁶ kg m⁻² s⁻¹. These numbers are
 from the spin-up of a small model, not from its climate.
+
+## Random rotational wind (VorticityNoise)
+
+SPPT acts only where the physics tendencies are large, and in the mid-latitudes
+above the boundary layer they are often small. `climt.VorticityNoise(...)` adds a random wind
+tendency throughout the free troposphere:
+
+```python
+gcm = climt.build_gcm(..., stochastic=climt.VorticityNoise(energy_input_rate=1e-5, seed=1))
+
+# or with SPPT
+gcm = climt.build_gcm(..., stochastic=(climt.SPPT(seed=1), climt.VorticityNoise(seed=1)))
+```
+
+A streamfunction ψ evolves at random like SPPT's pattern, and μ **k** × ∇ψ is
+added to the tendencies of `eastward_wind` and `northward_wind`, with μ the taper. On a
+model level it has the vorticity μ∇²ψ and no divergence. With both noises, SPPT multiplies
+what the physics made and the random wind is added after it, unmultiplied. The two never
+share random numbers, also with the same seed. This is stochastic backscatter
+(Palmer et al. 2009, ECMWF Tech. Memo. 598) with a constant amplitude: it does
+not follow the dissipation of the flow.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `energy_input_rate` | 10⁻⁵ m² s⁻³ | kinetic energy given to a freely moving wind, where μ = 1 |
+| `decorrelation_time` | 6 h | after which ψ's correlation with itself is 1/e |
+| `correlation_length_m` | 500 km | correlation length of ψ |
+| `seed`, `surface_taper`, `stratosphere_taper` | as SPPT | as SPPT |
+
+A tendency f that stays correlated for a time τ gives a freely moving wind the energy ⟨f²⟩τ
+per second. So the root mean square of f is
+
+$$\sqrt{\texttt{energy\_input\_rate} \,/\, \texttt{decorrelation\_time}}$$
+
+at every grid point of every grid: 2.2 × 10⁻⁵ m s⁻², or 1.9 m/s per day, by default. That
+is about 0.1 W m⁻² for a whole column, a twentieth of what the atmosphere dissipates. The
+default is a first guess, to be tuned.
+
+`tendency_of_atmosphere_kinetic_energy_content_due_to_stochastic_perturbation` (W m⁻²), in the
+state only with this noise, is what it added to each column in the step: the column integral of
+**u**·f + f² Δt/2. No heat is taken for it, so energy is not conserved. In one
+column and step **u**·f has either sign and is much larger than its mean, so average it.
+
+The carry (`carry["stochastic"]["vorticity_noise"]`), restarts and `reseed`, which gives every noise
+of the model a new key, work as for SPPT.
 
 ## Earth AMIP
 

@@ -920,6 +920,11 @@ default_values = {
         "units": "W m^-2",
         "domain": "atmosphere_horizontal",
     },
+    "tendency_of_atmosphere_kinetic_energy_content_due_to_stochastic_perturbation": {
+        "value": 0.0,
+        "units": "W m^-2",
+        "domain": "atmosphere_horizontal",
+    },
     "cloud_ice_particle_size": {
         "value": 20.0,
         "units": "micrometer",

@@ -92,6 +92,7 @@ from ._core import (
     set_constants_from_dict,
     show_versions,
     SPPT,
+    VorticityNoise,
 )
 
 
@@ -143,8 +144,10 @@ def build_gcm(
     ``sympl.TimeDifferencingWrapper`` and pass them in ``tendency_components``.
     ``stochastic=climt.SPPT(...)`` multiplies the summed physics tendencies of
     temperature, wind and humidity by a random pattern before the dynamics take
-    them. That does not conserve water or energy: two diagnostics, added to the
-    state, give what it adds to each column.
+    them, and ``stochastic=climt.VorticityNoise(...)`` adds a random wind tendency
+    without divergence; a tuple of the two does both, in this order. Neither
+    conserves energy, nor SPPT water: diagnostics, added to the state, give what
+    they add to each column.
     """
     if backend != "jax":
         raise CompileError(
@@ -253,6 +256,7 @@ __all__ = (
     build_column_model,
     build_gcm,
     SPPT,
+    VorticityNoise,
     with_parameters,
     ColumnModel,
     RunResult,

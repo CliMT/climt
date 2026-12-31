@@ -8,7 +8,6 @@ This module is imported lazily by ``climt.build_gcm`` only when
 from collections.abc import Mapping
 import dataclasses
 
-import jax
 import jax.numpy as jnp
 import numpy as np
 import sympl
@@ -38,6 +37,7 @@ from .compile import (ArraySpec, CompileError, build_array_plan, check_jax_time,
                       tendency_units)
 from .jax_support import require_x64
 from .planet_time import seconds_since_epoch
+from .random_pattern_jax import vertical_taper
 from .schedule import _assign_label, translate
 from .sppt import SPPT
 from .sppt_jax import (
@@ -47,9 +47,17 @@ from .sppt_jax import (
     next_pattern,
     pattern_on_grid,
     perturb_tendencies,
-    vertical_taper,
+    random_key as sppt_key,
 )
 from .surface_coupling import SurfaceCoupler
+from .vorticity_noise import VorticityNoise
+from .vorticity_noise_jax import (
+    KINETIC_ENERGY_TENDENCY,
+    add_wind_tendency,
+    initial_streamfunction,
+    next_streamfunction,
+    random_key as vorticity_key,
+)
 
 __all__ = ("JaxGCM", "build_jax_gcm")
 
@@ -250,9 +258,10 @@ class JaxGCM(_JaxScanModel):
     holds the dynamics' spectral state; ``run_function``'s function, called
     without a carry, rebuilds it from the state it is given.
 
-    With ``stochastic=SPPT(...)``, ``carry["stochastic"]`` holds SPPT's spectral
-    ``pattern`` and its random ``key``, so a run continued from the carry or from
-    a checkpoint repeats the uninterrupted one; ``reseed`` changes the key.
+    With noise, ``carry["stochastic"]`` holds for each of ``"sppt"`` and
+    ``"vorticity_noise"`` its spectral ``pattern`` or ``streamfunction`` and its
+    random ``key``, so a run continued from the carry or from a checkpoint repeats
+    the uninterrupted one; ``reseed`` changes the keys.
     """
 
     def __init__(
@@ -277,7 +286,7 @@ class JaxGCM(_JaxScanModel):
         surface_static_inputs=None,
         static_fields=None,
         static_specs=None,
-        stochastic=None,
+        noises=None,
     ):
         self._init_run_state(state, static_raw, specs, time, timestep, params)
         self.static_fields = dict(static_fields or {})
@@ -296,9 +305,9 @@ class JaxGCM(_JaxScanModel):
         self._entry_static_inputs = dict(entry_static_inputs or {})
         self._surface_static_inputs = dict(surface_static_inputs or {})
         self._dtypes = _declared_dtypes(self._all_entries)
-        self._stochastic = stochastic
-        if stochastic is not None:
-            self._sppt_taper = _sppt_taper(stochastic, setup.dyn_config)
+        self._noises = dict(noises or {})
+        self._tapers = {name: _taper(noise, setup.dyn_config)
+                        for name, noise in self._noises.items()}
         self._carry = self._fresh_carry(initial_spec_state)
 
     def _spectral_state(self, state):
@@ -335,54 +344,80 @@ class JaxGCM(_JaxScanModel):
         }
 
     def _fresh_stochastic(self):
-        if self._stochastic is None:
+        if not self._noises:
             return None
-        key = jax.random.PRNGKey(self._stochastic.seed)
-        return {
-            "pattern": initial_pattern(
-                self._stochastic, key, self._gfs_setup.trans_config, self._dt),
-            "key": key,
-        }
+        carry = {}
+        for name, noise in self._noises.items():
+            pattern, random_key, initial, _ = _PATTERNS[name]
+            key = random_key(noise.seed)
+            carry[name] = {
+                pattern: initial(noise, key, self._gfs_setup.trans_config, self._dt),
+                "key": key,
+            }
+        return carry
 
     def reseed(self, carry, seed):
-        """``carry`` with the random key of ``seed`` and the pattern it has.
+        """``carry`` with the random keys of ``seed`` and the patterns it has.
 
         A run continued from it parts from the others at its first step, without
-        a jump in the pattern. For a carry without a member axis.
+        a jump in the patterns. With two noises, each gets its own key from ``seed``.
+        For a carry without a member axis.
         """
         if carry["stochastic"] is None:
             raise ValueError("this model has no noise to reseed: build it with "
-                             "stochastic=SPPT(...)")
-        return {**carry, "stochastic": {**carry["stochastic"], "key": jax.random.PRNGKey(seed)}}
+                             "stochastic=SPPT(...) or VorticityNoise(...)")
+        return {**carry, "stochastic": {
+            name: {**noise, "key": _PATTERNS[name][1](seed)}
+            for name, noise in carry["stochastic"].items()}}
 
     def checkpoint(self):
         """As in ``_JaxScanModel``, with the settings of the noise."""
-        return {**super().checkpoint(), "stochastic": _noise_settings(self._stochastic)}
+        return {**super().checkpoint(), "stochastic": _noise_settings(self._noises)}
 
     def restore(self, checkpoint):
         """Continue from ``checkpoint`` (from ``checkpoint()`` on a model built the
         same way), bit for bit. The noise's pattern and key are the checkpoint's, so
         the seed may differ; ``ValueError`` if another setting does."""
         # nothing said: written before climt had noise
-        _check_noise_settings(checkpoint.get("stochastic", {}), _noise_settings(self._stochastic))
+        _check_noise_settings(checkpoint.get("stochastic", {}), _noise_settings(self._noises))
         super().restore(checkpoint)
 
     def _perturb(self, tendencies, grid, full_raw, carry, time_seconds):
-        """SPPT's step: ``(tendencies, its diagnostics, the next stochastic carry)``."""
+        """The noise's step: ``(tendencies, its diagnostics, the next stochastic carry)``.
+
+        SPPT multiplies what the physics made; the random wind is added to that.
+        """
         trans_config = self._gfs_setup.trans_config
         dyn_config = self._gfs_setup.dyn_config
-        pattern = next_pattern(carry["pattern"], self._stochastic, carry["key"], time_seconds,
-                               trans_config, self._dt)
+        carry = {name: dict(noise) for name, noise in carry.items()}
+        for name, noise in self._noises.items():
+            pattern, _, _, advance = _PATTERNS[name]
+            carry[name][pattern] = advance(carry[name][pattern], noise, carry[name]["key"],
+                                           time_seconds, trans_config, self._dt)
         interfaces = self._gfs_in_plans["air_pressure_on_interface_levels"].apply(
             full_raw["air_pressure_on_interface_levels"], xp=jnp)
-        tendencies, diagnostics = perturb_tendencies(
-            tendencies, self._stochastic, pattern_on_grid(pattern, trans_config),
-            self._sppt_taper,
-            specific_humidity=grid["tracers"][self._tracer_names.index("specific_humidity")],
-            layer_pressure_thickness=interfaces[:-1] - interfaces[1:],
-            dt=self._dt, gravity=dyn_config.g, heat_capacity=dyn_config.cp,
-        )
-        return tendencies, diagnostics, {"pattern": pattern, "key": carry["key"]}
+        thickness = interfaces[:-1] - interfaces[1:]
+        diagnostics = {}
+        if "sppt" in self._noises:
+            tendencies, added = perturb_tendencies(
+                tendencies, self._noises["sppt"],
+                pattern_on_grid(carry["sppt"]["pattern"], trans_config), self._tapers["sppt"],
+                specific_humidity=grid["tracers"][self._tracer_names.index("specific_humidity")],
+                layer_pressure_thickness=thickness,
+                dt=self._dt, gravity=dyn_config.g, heat_capacity=dyn_config.cp,
+            )
+            diagnostics.update(added)
+        if "vorticity_noise" in self._noises:
+            winds = {name: self._gfs_in_plans[name].apply(full_raw[name], xp=jnp)
+                     for name in ("eastward_wind", "northward_wind")}
+            tendencies, added = add_wind_tendency(
+                tendencies, self._noises["vorticity_noise"],
+                carry["vorticity_noise"]["streamfunction"], self._tapers["vorticity_noise"],
+                trans_config, layer_pressure_thickness=thickness,
+                dt=self._dt, gravity=dyn_config.g, **winds,
+            )
+            diagnostics.update(added)
+        return tendencies, diagnostics, carry
 
     def _step(self, state, params, carry):
         step_index = carry["step_index"]
@@ -423,7 +458,7 @@ class JaxGCM(_JaxScanModel):
 
         stochastic_carry = carry["stochastic"]
         stochastic_diagnostics = {}
-        if self._stochastic is not None:
+        if self._noises:
             gfs_tends, stochastic_diagnostics, stochastic_carry = self._perturb(
                 gfs_tends, gfs_grid, full_raw, stochastic_carry, time_seconds)
 
@@ -476,15 +511,40 @@ class JaxGCM(_JaxScanModel):
         return next_state, next_carry
 
 
-def _noise_settings(stochastic):
-    """``{class name: {setting: value}}`` of the noise, without its seed, as plain values."""
-    if stochastic is None:
-        return {}
-    settings = {field.name: getattr(stochastic, field.name)
-                for field in dataclasses.fields(stochastic) if field.name != "seed"}
-    return {type(stochastic).__name__: {
-        name: tuple(value) if isinstance(value, (tuple, list)) else value
-        for name, value in settings.items()}}
+#: For each noise: its name in the carry's entry, its key from a seed, its first and its
+#: next pattern.
+_PATTERNS = {
+    "sppt": ("pattern", sppt_key, initial_pattern, next_pattern),
+    "vorticity_noise": ("streamfunction", vorticity_key, initial_streamfunction,
+                        next_streamfunction),
+}
+
+
+def _as_noises(stochastic):
+    """``build_gcm``'s ``stochastic`` as ``{carry name: settings}``, SPPT first."""
+    kinds = {SPPT: "sppt", VorticityNoise: "vorticity_noise"}
+    given = () if stochastic is None else (
+        tuple(stochastic) if isinstance(stochastic, (tuple, list)) else (stochastic,))
+    types = [type(noise) for noise in given]
+    if (stochastic is not None and not given) or len(set(types)) != len(types) or any(
+            kind not in kinds for kind in types):
+        raise CompileError(
+            "stochastic must be a climt.SPPT, a climt.VorticityNoise, a tuple of one of each, or "
+            "None, got {}".format(", ".join(kind.__name__ for kind in types) or "nothing in a "
+                                  + type(stochastic).__name__))
+    return {name: given[types.index(kind)] for kind, name in kinds.items() if kind in types}
+
+
+def _noise_settings(noises):
+    """``{class name: {setting: value}}`` of the noises, without their seeds, as plain values."""
+    settings = {}
+    for noise in noises.values():
+        values = {field.name: getattr(noise, field.name) for field in dataclasses.fields(noise)}
+        del values["seed"]
+        settings[type(noise).__name__] = {
+            name: tuple(value) if isinstance(value, (tuple, list)) else value
+            for name, value in values.items()}
+    return settings
 
 
 def _check_noise_settings(saved, live):
@@ -502,8 +562,8 @@ def _check_noise_settings(saved, live):
                 kind, "; ".join(differ)))
 
 
-def _sppt_taper(stochastic, dyn_config):
-    """SPPT's taper on the model levels of a column at ``reference_air_pressure``.
+def _taper(noise, dyn_config):
+    """The noise's taper on the model levels of a column at ``reference_air_pressure``.
 
     One value per level, the same over mountains and whatever the state: the
     hybrid levels near the surface follow it, and those near the top keep
@@ -511,7 +571,7 @@ def _sppt_taper(stochastic, dyn_config):
     """
     surface = sympl.get_constant("reference_air_pressure", "Pa")
     column = compute_pressure_diagnostics(jnp.log(jnp.full((1, 1), float(surface))), dyn_config)
-    return vertical_taper(stochastic, column.prs[:, 0, 0] / float(surface))
+    return vertical_taper(noise, column.prs[:, 0, 0] / float(surface))
 
 
 def build_jax_gcm(
@@ -531,9 +591,7 @@ def build_jax_gcm(
             "build_gcm does not accept steppers; wrap them in "
             "sympl.TimeDifferencingWrapper and pass them in tendency_components"
         )
-    if stochastic is not None and not isinstance(stochastic, SPPT):
-        raise CompileError("stochastic must be a climt.SPPT or None, got {}".format(
-            type(stochastic).__name__))
+    noises = _as_noises(stochastic)
     require_x64()
     dycore_options = _validate_dycore_options(dycore)
     dt = float(getattr(timestep.total_seconds(), "value", timestep.total_seconds()))
@@ -594,8 +652,10 @@ def build_jax_gcm(
         surface_labels = {
             s.name: _assign_label(s.model, seen_counts) for s in raw_surface.active}
 
-    if stochastic is not None:
-        for name, units in ((WATER_TENDENCY, "kg m^-2 s^-1"), (ENTHALPY_TENDENCY, "W m^-2")):
+    for noise, name, units in (
+            ("sppt", WATER_TENDENCY, "kg m^-2 s^-1"), ("sppt", ENTHALPY_TENDENCY, "W m^-2"),
+            ("vorticity_noise", KINETIC_ENERGY_TENDENCY, "W m^-2")):
+        if noise in noises:
             raw_np[name] = np.zeros((n_lat, n_lon))
             specs[name] = ArraySpec(units, ("lat", "lon"), (n_lat, n_lon))
 
@@ -637,5 +697,5 @@ def build_jax_gcm(
         surface_static_inputs=surface_static_inputs,
         static_fields=static_fields,
         static_specs=static_specs,
-        stochastic=stochastic,
+        noises=noises,
     )

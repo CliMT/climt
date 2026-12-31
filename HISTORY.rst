@@ -11,6 +11,12 @@ Unreleased
   conserve water or energy: what it adds to each column is in two new quantities,
   ``tendency_of_atmosphere_mass_content_of_water_vapor_due_to_stochastic_perturbation`` and
   ``tendency_of_atmosphere_enthalpy_content_due_to_stochastic_perturbation``.
+* **Added** — ``build_gcm(stochastic=climt.VorticityNoise(...))`` adds a random wind tendency without
+  divergence, the same at all levels times a taper: backscatter with a constant amplitude, for where the
+  physics tendencies are too small for SPPT to matter. ``stochastic=(SPPT(...), VorticityNoise(...))`` does
+  both. The kinetic energy it adds to each column is the new quantity
+  ``tendency_of_atmosphere_kinetic_energy_content_due_to_stochastic_perturbation``. A checkpoint now says
+  which noise its run had, and a model with another kind or other settings refuses it.
 * **Added** — the JAX GCM of ``examples/aquaplanet`` reports temperature and humidity at 2 m, and takes
   ``--sppt STD`` and ``--sppt-seed N``. Its checkpoints from before cannot be continued: they lack the new
   fields.

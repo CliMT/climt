@@ -9,6 +9,8 @@ from dataclasses import dataclass
 from datetime import timedelta
 import math
 
+from .random_pattern import check_pattern_settings
+
 __all__ = ("SPPT",)
 
 
@@ -60,19 +62,4 @@ class SPPT:
         if not (math.isfinite(self.standard_deviation) and self.standard_deviation >= 0):
             raise ValueError("SPPT standard_deviation must be finite and not negative, got "
                              "{!r}".format(self.standard_deviation))
-        if not self.decorrelation_time > timedelta(0):
-            raise ValueError("SPPT decorrelation_time must be positive, got {!r}".format(
-                self.decorrelation_time))
-        if not (math.isfinite(self.correlation_length_m) and self.correlation_length_m > 0):
-            raise ValueError("SPPT correlation_length_m must be finite and positive, got "
-                             "{!r}".format(self.correlation_length_m))
-        if int(self.seed) != self.seed or self.seed < 0:
-            raise ValueError("SPPT seed must be a non-negative integer, got {!r}".format(self.seed))
-        zero, one = self.surface_taper
-        if not zero > one:
-            raise ValueError("SPPT surface_taper is (p/ps where it is 0, p/ps where it is 1), the "
-                             "first the larger; got {!r}".format(self.surface_taper))
-        zero, one = self.stratosphere_taper
-        if not zero < one:
-            raise ValueError("SPPT stratosphere_taper is (p/ps where it is 0, p/ps where it is 1), "
-                             "the first the smaller; got {!r}".format(self.stratosphere_taper))
+        check_pattern_settings(self)
