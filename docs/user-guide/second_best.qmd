@@ -261,9 +261,25 @@ clay under a potential evaporation of 5 mm/day this matters below about 0.25 m³
   steps of 10 minutes and 16 mm with an hour.
 - With steps longer than about 64 minutes the second term, drainage, wins in full sand, which then does not
   evaporate until it has drained a little.
-- BEST has $\beta_u = 1$ when the air is moister than saturation at the surface (Eq. 8.5). Here $\beta_u$ is then only
-  the share of ice, so hardly any dew forms on unfrozen soil. In a clear, humid night of 12 hours with 5 m s⁻¹
-  of wind that is 0.06 mm of dew and 0.3 K of warming at the surface that are missing.
+:::
+
+::: {.callout-note}
+## Dew
+Where the air is at least as moist as saturation at the surface, $\beta_u = 1$ (BEST Eq. 8.5): dew forms at the potential
+rate on any ground, dry, full or frozen, with both values of `soil_water`.
+
+- The flux at the end of the step decides, not the humidities at its start. The step is solved with the soil's limit for
+  $\beta_u$, and again with $\beta_u = 1$ where that ends with dew. The latent flux as a function of the surface temperature is
+  continuous and rising, so just one of the two solves fits its own sign. Otherwise a dry soil that the sun
+  warms past the saturation of the air within a step would evaporate like a lake.
+- $\beta_u$ jumps there, from the limit to 1, but the flux is 0 on both sides. In a step that begins with dew and ends
+  without, unfrozen soil exchanges no water.
+- Dew enters the top layer as liquid and brings the heat of vaporisation. In frozen soil it freezes in the next step and
+  gives its heat of fusion then. What finds no room in the pores runs off, as rain does.
+
+In 30 days with a daily cycle over clay at 0.3 m³ m⁻³ (air at 297 ± 3 K, 3 m s⁻¹ of wind, no rain) 0.2 mm of dew
+forms with air at 16 g kg⁻¹ and 7.3 mm at 18 g kg⁻¹, where it keeps the night's lowest surface temperature 1.0 K
+higher on average.
 :::
 
 ## JAX

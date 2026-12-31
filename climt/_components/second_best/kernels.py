@@ -179,7 +179,8 @@ def evaporation_efficiency(
 
     ``Theta`` is clamped to ``[1e-3, 1]`` with ``1 - ice_fraction`` floored at ``1e-6``, and
     the ratio ``E_usmax / E_usP`` is taken as ``0`` where ``|potential_evaporation| <= 1e-12``.
-    Unlike Eq. 8.5, which has ``beta = 1`` for dew, only the ice's share counts there. NumPy or JAX.
+    This is the soil's limit on evaporation, beta_g of Eq. 8.6. Where the potential evaporation is not positive it is the
+    ice's share only; that beta is 1 there (dew, Eq. 8.5) is up to ``SecondBEST``. NumPy or JAX.
     """
     Li = Lv + Lf
     B = retention_exponent

@@ -16,6 +16,10 @@ Unreleased
   ``soil_water``. Dry soil gave the air too little water, 20 times too little in clay with steps of 10 minutes and 50
   times with an hour, and with an hour full clay and wet sand gave none at all. Clay at 0.3 m³ m⁻³ now
   evaporates 4.8 mm/day at first under 120 W m⁻² (it was 1.3), and 18 mm in 30 days without rain (10).
+* **Fixed** — Dew forms on ``SecondBEST``'s soil at the potential rate (beta = 1, BEST Eq. 8.5), with both values of
+  ``soil_water``. Before, none formed on unfrozen soil (climt issue 307). It wets the soil or, where the pores are
+  full, runs off. In 30 days of humid air (18 g/kg) 7.3 mm form on clay, and the surface stays 1.0 K warmer
+  at night. Columns and steps without dew do not change.
 * **Fixed** — ``SecondBEST`` with another condensible than water. It turned mass into depth with the density of
   water, and its latent heat was not the one of the boundary layers, so that with the Titan profile the soil lost
   less than half of the methane that the air gained. Results with water do not change.

@@ -471,9 +471,9 @@ def efficiency_without_the_root(liquid, ice, demand, porosity, exponent, conduct
 
 
 @pytest.mark.parametrize("dt", STEPS)
-def test_fixed_is_the_old_scheme_but_for_the_root(dt, monkeypatch):
+def test_fixed_is_the_old_scheme_but_for_the_root_and_dew(dt, monkeypatch):
     """``golden/second_best_before_water.npz`` has a state of ``hard_states`` and what SecondBEST made of it at
-    30021f7f, before it had a water budget. The root changes some columns by more than a tenth. With the efficiency of that time "fixed" gives the same."""
+    30021f7f, before it had a water budget. The root changes some columns by more than a tenth. With the efficiency of that time and no dew "fixed" gives the same; with the efficiency alone it does not."""
     from climt._components.second_best import component as module
 
     with np.load(Path(__file__).parent / "golden" / "second_best_before_water.npz") as saved:
@@ -485,6 +485,13 @@ def test_fixed_is_the_old_scheme_but_for_the_root(dt, monkeypatch):
     old_evaporation = then["_diagnostic_"]["evaporation_rate"]
     assert (np.abs(now["evaporation_rate"] - old_evaporation) > 0.1 * np.abs(old_evaporation)).sum() >= 3
     monkeypatch.setattr(module, "evaporation_efficiency", efficiency_without_the_root)
+    with_dew, _ = component.array_call(state, seconds(dt))
+    dewy = with_dew[LATENT] < 0.0
+    assert dewy.sum() >= 3
+    np.testing.assert_allclose(with_dew[LATENT][~dewy], then["_diagnostic_"][LATENT][~dewy], rtol=1e-11, atol=1e-15)
+    more = then["_diagnostic_"][LATENT][dewy] - with_dew[LATENT][dewy]
+    assert (more > -1e-9).all() and (more > 1e-3).sum() >= 3
+    monkeypatch.setattr(module, "dew_forms", no_dew)
     for values, expected in zip(component.array_call(state, seconds(dt)), then.values()):
         assert set(values) == set(expected)
         for name, value in values.items():
@@ -700,6 +707,179 @@ def test_cells_that_are_not_land_are_left_alone():
     for name in (LIQUID, ICE, "soil_temperature"):
         np.testing.assert_array_equal(state[name][..., sea], np.nan)
         assert np.isfinite(state[name][..., ~sea]).all()
+
+
+# --- dew (BEST Eq. 8.5) ---------------------------------------------------------------------------
+
+def no_dew(potential):
+    return potential < -np.inf
+
+
+def humid_night(soil="clay", **fields):
+    """Ground at 288 K under moist air at 290 K, losing 60 W/m^2 of radiation."""
+    return raw_state(soil, **{"air_temperature": 290.0, "specific_humidity": 0.0118, "surface_temperature": 288.0,
+                              "soil_temperature": 288.0, "eastward_wind": 4.0, LIQUID: 0.2,
+                              "downwelling_shortwave_flux_in_air": 0.0, "upwelling_shortwave_flux_in_air": 0.0,
+                              "downwelling_longwave_flux_in_air": 330.0, "upwelling_longwave_flux_in_air": 390.0,
+                              **fields})
+
+
+FROST = {"air_temperature": 268.0, "specific_humidity": 2.6e-3, "surface_temperature": 262.0, "soil_temperature": 262.0,
+         "downwelling_longwave_flux_in_air": 200.0, "upwelling_longwave_flux_in_air": 260.0}
+GROUNDS = {"dry": {LIQUID: 0.0}, "wet": {LIQUID: 0.2}, "full": {LIQUID: 0.6},
+           "frozen": {**FROST, LIQUID: 0.0, ICE: 0.3}, "frozen full": {**FROST, LIQUID: 0.0, ICE: 0.6}}
+
+
+@pytest.mark.parametrize("options", OPTIONS + [{"soil_water": "fixed"}])
+@pytest.mark.parametrize("ground", GROUNDS)
+def test_dew_forms_at_the_potential_rate(ground, options):
+    """beta = 1 on any ground, and with a vanishing step the flux is that of a water surface."""
+    from climt._core.surface_fluxes import bulk_conductance, lowest_level_air_density
+    from climt._core.saturation import huang_q_sat, saturation_params
+
+    state = humid_night(**GROUNDS[ground])
+    diagnostics, before = advance(SecondBEST(**options), state, 1e-3)
+    assert diagnostics["surface_evaporation_efficiency"][0] == 1.0
+    exchange = bulk_conductance(lowest_level_air_density(9.9e4, before["air_temperature"][0]),
+                                diagnostics["surface_drag_coefficient_for_heat_in_air"], 4.0)
+    excess = huang_q_sat(before["surface_temperature"], 1e5, saturation_params()) - before["specific_humidity"][0]
+    assert excess[0] < 0.0
+    np.testing.assert_allclose(diagnostics[LATENT], 2.5e6 * exchange * excess, rtol=1e-5)
+
+
+@pytest.mark.parametrize("options", OPTIONS)
+@pytest.mark.parametrize("dt", STEPS)
+@pytest.mark.parametrize("ground", GROUNDS)
+def test_water_and_heat_close_over_a_humid_night(ground, dt, options):
+    component, state = SecondBEST(**options), humid_night(n=5, **GROUNDS[ground])
+    fusion, dew = 333550.0 * 1000.0, 0.0
+    for _ in range(int(12 * 3600 / dt)):
+        diagnostics, before = advance(component, state, dt)
+        gained = (state[LIQUID] + state[ICE] - before[LIQUID] - before[ICE]).sum(axis=0) * 0.1
+        out = sum(diagnostics[k] for k in ("evaporation_rate", "runoff_rate", "subsurface_runoff_rate"))
+        np.testing.assert_allclose(gained, -out * dt, rtol=0, atol=1e-13)
+        assert (state[LIQUID] + state[ICE]).max() <= 0.6 + 1e-15 and state[LIQUID].min() >= 0.0
+        warmed = 0.1 * (2e6 * (state["soil_temperature"] - before["soil_temperature"])
+                        - fusion * (state[ICE] - before[ICE])).sum(axis=0) / dt
+        net = -60.0 - diagnostics[LATENT] - diagnostics[SENSIBLE]
+        np.testing.assert_allclose(warmed, net, rtol=0, atol=1e-6)
+        dew -= diagnostics["evaporation_rate"][0] * dt
+    assert dew > 4e-6                               # m; the least is the frost
+
+
+def test_dew_on_full_ground_runs_off():
+    state = humid_night(n=5, **{LIQUID: 0.6})
+    diagnostics, before = advance(SecondBEST(drains=False), state, 600.0)
+    assert diagnostics["evaporation_rate"][0] < -1e-9
+    np.testing.assert_allclose(diagnostics["runoff_rate"], -diagnostics["evaporation_rate"], rtol=1e-6)
+    np.testing.assert_allclose(state[LIQUID], before[LIQUID], rtol=1e-14)
+
+
+def test_dew_on_frozen_ground_is_liquid_that_freezes_in_the_next_step():
+    """It brings the heat of vaporisation when it arrives, and that of fusion when it freezes. On ground whose pores are
+    full of ice it finds no room and runs off, as rain does."""
+    component, state = SecondBEST(), humid_night(n=5, **GROUNDS["frozen"])
+    first, start = advance(component, state, 600.0)
+    dew = -first["evaporation_rate"][0] * 600.0 / 0.1
+    assert dew > 5e-7
+    np.testing.assert_allclose(state[LIQUID].sum(), dew, rtol=1e-9)
+    np.testing.assert_array_equal(state[ICE], start[ICE])
+    second, middle = advance(component, state, 600.0)
+    np.testing.assert_allclose((state[ICE] - middle[ICE]).sum(), dew, rtol=1e-9)
+    full = humid_night(n=5, **GROUNDS["frozen full"])
+    diagnostics, _ = advance(component, full, 600.0)
+    np.testing.assert_allclose(diagnostics["runoff_rate"], -diagnostics["evaporation_rate"], rtol=1e-12)
+
+
+def crossing(night, **fields):
+    """A thin layer in which one step carries the ground across the saturation of the air at 0.0118 kg/kg: from
+    287 K up in the sun, or from 291 K down at night."""
+    radiation = {"downwelling_shortwave_flux_in_air": 0.0 if night else 700.0,
+                 "downwelling_longwave_flux_in_air": 250.0 if night else 390.0}
+    start = 291.0 if night else 287.0
+    return humid_night(n=5, thickness=0.01, **{"surface_temperature": start, "soil_temperature": start, **radiation,
+                                              **fields})
+
+
+@pytest.mark.parametrize("option", ["prognostic", "fixed"])
+@pytest.mark.parametrize("liquid", [0.0, 0.06, 0.2, 0.5])
+def test_the_flux_at_the_end_of_the_step_decides(liquid, option):
+    """Ground that crosses the saturation of the air within the step: where it ends with dew, dew forms at the potential
+    rate of the end, although evaporation had begun. Where it ends without, nothing comes out of the ground beyond
+    its limit, although beta = 1 at the start would have let dry soil evaporate as a lake does."""
+    component = SecondBEST(soil_water=option)
+    cooled = crossing(True, **{LIQUID: liquid})
+    diagnostics, _ = advance(component, cooled, 3600.0)
+    assert diagnostics["surface_evaporation_efficiency"][0] == 1.0 and diagnostics[LATENT][0] < -1.0
+    warmed = crossing(False, **{LIQUID: liquid})
+    diagnostics, _ = advance(component, warmed, 3600.0)
+    assert warmed["surface_temperature"][0] > 290.0
+    assert diagnostics["surface_evaporation_efficiency"][0] == 0.0 and diagnostics[LATENT][0] == 0.0
+
+
+@pytest.mark.parametrize("options", [{}, {"soil_water": "fixed"}, {"implicit_surface_flux": False},
+                                     {"air_response": True}])
+def test_without_dew_nothing_changes(options, monkeypatch):
+    """Bit for bit, in 2400 random columns, of which many get dew. The sign of every flux fits its beta."""
+    from climt._components.second_best import component as module
+
+    component, dewy, clear = SecondBEST(**options), 0, 0
+    for seed in range(40, 44):
+        state = hard_states(seed, ncol=200)
+        rng = np.random.default_rng(seed)
+        state["air_temperature"][:] = state["surface_temperature"] + rng.uniform(-8, 8, 200)
+        for name, low, high in (("air_response_resistance_to_surface_flux", 0, 50),
+                                ("air_temperature_response_to_surface_flux", -1, 1),
+                                ("specific_humidity_response_to_surface_flux", -1e-3, 1e-3)):
+            state[name] = rng.uniform(low, high, 200)
+        for dt in (60.0, 600.0, 3600.0):
+            now = component.array_call(state, seconds(dt))
+            with monkeypatch.context() as patch:
+                patch.setattr(module, "dew_forms", no_dew)
+                before = component.array_call(state, seconds(dt))
+            dew = now[0][LATENT] < 0.0
+            dewy, clear = dewy + dew.sum(), clear + (~dew).sum()
+            assert (now[0]["surface_evaporation_efficiency"][dew] == 1.0).all()
+            for new, old in zip(now, before):
+                for name in new:
+                    np.testing.assert_array_equal(new[name][..., ~dew], old[name][..., ~dew], err_msg=name)
+    assert dewy > 300 and clear > 300
+
+
+def test_dew_closes_with_the_coupler_and_the_boundary_layer():
+    """``fluxes="model"`` with the air's response in the skin: a night in which the vapour that leaves the air, by
+    ``StableBoundaryLayer``, is the dew the soil gets."""
+    land = SecondBEST(air_response=True)
+    air = climt.StableBoundaryLayer(surface_fluxes="external", report_air_response=True)
+    surface = climt.CoupledSurface([climt.Surface(land, "land", fluxes="model")])
+    grid = climt.get_grid(nx=1, ny=1, nz=20, n_soil_interface_levels=20)
+    state = climt.get_default_state([land, air], grid_state=grid)
+    for name, value in {
+            "area_type": "land", "air_temperature": 290.0, "specific_humidity": 0.0118, "surface_temperature": 288.0,
+            "soil_temperature": 288.0, "eastward_wind": 6.0, LIQUID: 0.2, "downwelling_longwave_flux_in_air": 330.0,
+            "upwelling_longwave_flux_in_air": 390.0, "air_response_resistance_to_surface_flux": 0.0}.items():
+        state[name].values[...] = value
+    state.update(surface.prime(state, recompute=True))
+    mass = np.abs(np.diff(state["air_pressure_on_interface_levels"].values.reshape(-1))) / 9.80665
+
+    def water():
+        soil = (state[LIQUID].values + state[ICE].values).sum() * 2.0 / 19.0 * 1000.0
+        return (state["specific_humidity"].values.reshape(-1) * mass).sum(), soil
+
+    start, dew, out = water(), 0.0, 0.0
+    for _ in range(48):
+        state["time"] = state["time"] + seconds(600)
+        state.update(surface(state))
+        rate = {k: float(state[k].values.item()) for k in ("evaporation_rate", "runoff_rate", "subsurface_runoff_rate")}
+        dew -= rate["evaporation_rate"] * 6e5
+        out += (rate["runoff_rate"] + rate["subsurface_runoff_rate"]) * 6e5
+        diagnostics, new = air(state, seconds(600))
+        state.update(new)
+        state.update(diagnostics)
+    end = water()
+    assert dew > 0.02                               # kg/m^2
+    np.testing.assert_allclose(start[0] - end[0], dew, rtol=1e-9)
+    np.testing.assert_allclose(end[1] - start[1], dew - out, rtol=1e-9)
 
 
 # --- a condensible other than water ---------------------------------------------------------------

@@ -94,6 +94,11 @@ def _with_land(xp, everywhere, land, values):
     return xp.asarray(everywhere, dtype=np.float64).at[..., land].set(values)
 
 
+def dew_forms(excess):
+    """Where the air is as moist as saturation at the ground or more, ``excess`` = q_sat - q1 (BEST Eq. 8.5)."""
+    return excess <= 0.0
+
+
 class SecondBEST(Stepper):
     """Intermediate-complexity BEST bare-soil land surface model.
 
@@ -134,6 +139,15 @@ class SecondBEST(Stepper):
     the top layer (its liquid above 1 % of the pores, its ice, and the step's rain); if the
     correction asks for more than there is, the flux is cut and the heat stays in the soil. Liquid
     evaporates before ice. Ice that evaporates melts first, and the top layer pays its heat of fusion.
+
+    Dew forms at the potential rate, beta = 1 (BEST Eq. 8.5), on any ground, dry, full or frozen, and for both values of
+    ``soil_water``. What decides is the sign of q_sat - q1 at the end of the implicit solve, that is, of the flux the air
+    receives: the step is solved with the soil's limit for beta, and again with beta = 1 where that ends with dew. So
+    a dry soil that warms past the saturation of the air within a step does not evaporate like a lake. beta jumps
+    there, from the limit (0 in dry soil) to 1; the flux does not, for it is 0 on both sides. In a step that begins with
+    dew and ends without, unfrozen soil exchanges no water. Dew enters the top layer as liquid with the heat of
+    vaporisation. In frozen soil it freezes in the next step and gives its heat of fusion then. What finds no
+    room in the pores runs off.
 
     ``soil_water="fixed"`` keeps the soil's water constant apart from freezing and melting: no rain enters and
     evaporation takes nothing. Compare the two to switch off the feedback from
@@ -253,7 +267,8 @@ class SecondBEST(Stepper):
         return run_diagnostics(self._diagnostics, list_state)
 
     def _evaporation_stage(self, field, rain, dz, dt, xp):
-        """Steps 3 and 4 up to beta, on the land cells: the one place beta is computed.
+        """Steps 3 and 4 up to beta, on the land cells: the one place the soil's limit for beta is computed.
+        (Where dew forms, ``_step_land`` replaces it by 1.)
         ``field(name, at)`` gives a quantity there. ``dt`` is the step length in s, the diffusion-limited term
         of the soil's supply.
         With ``air_response=True`` the air values returned for the bulk formula are the no-flux
@@ -354,49 +369,64 @@ class SecondBEST(Stepper):
         stage = self._evaporation_stage(field, rain, dz, dt, xp)
         wind, rho, T_air, q_air = stage["wind"], stage["rho"], stage["T_air"], stage["q_air"]
         T_surf, q_sat, dq_sat = stage["T_surf"], stage["q_sat"], stage["dq_sat"]
-        C_Dh, beta = stage["C_Dh"], stage["beta"]
         kappa = field("thermal_conductivity_of_soil")
         cv = field("density_of_soil") * field("heat_capacity_of_soil")
         response = field(AIR_RESPONSE) if self._air_response else 0.0
-        bulk = bulk_fluxes(
-            wind, T_surf, T_air, q_sat, q_air, rho,
-            bulk_coefficient=C_Dh, latent_heat=Lv, beta=beta,
-            heat_capacity=self._cp, liquid_density=self._rho_l,
-            air_response=response,
-        )
-        shf, lhf, evap = bulk["sensible_heat_flux"], bulk["latent_heat_flux"], bulk["evaporation_rate"]
-        if self._implicit:
-            d_sensible, d_latent = bulk_flux_derivatives(
-                wind, rho, dq_sat,
-                bulk_coefficient=C_Dh, latent_heat=Lv, beta=beta,
-                heat_capacity=self._cp, air_response=response,
-            )
-            d_total = d_sensible + d_latent
-        else:
-            d_sensible = d_latent = d_total = xp.zeros_like(shf)
-
-        # 5. Net surface flux and the step of the soil.
         at_surface = np.s_[:, 0]
-        net = (
+        radiation = (
             field("downwelling_shortwave_flux_in_air", at_surface)
             + field("downwelling_longwave_flux_in_air", at_surface)
             - field("upwelling_shortwave_flux_in_air", at_surface)
             - field("upwelling_longwave_flux_in_air", at_surface)
-            - shf
-            - lhf
         )
-        soil_T, soil_Xw, soil_Xi, applied = _best_subsurface_step(
-            field("soil_temperature"), field("soil_liquid_water_content"), field("soil_ice_content"),
-            net, dt, dz, kappa, cv, Tf, Lf, rho_l, d_total, T_surf)
 
-        # 6. Implicit flux correction matching the flux the subsurface applied.
-        if self._implicit:
-            pos = d_total > 0.0
-            safe_d_total = xp.where(pos, d_total, 1.0)
-            change = xp.where(pos, (net - applied) / safe_d_total, 0.0)
-            shf = shf + d_sensible * change
-            lhf = lhf + d_latent * change
-            evap = xp.where(pos, lhf / (Lv * rho_l), evap)
+        def exchange(beta):
+            """The step of the soil's heat with this beta: the soil after it, the fluxes the air receives, and
+            q_sat - q1 at the end of the solve, whose sign is that of the evaporation."""
+            bulk = bulk_fluxes(
+                wind, T_surf, T_air, q_sat, q_air, rho,
+                bulk_coefficient=stage["C_Dh"], latent_heat=Lv, beta=beta,
+                heat_capacity=self._cp, liquid_density=self._rho_l,
+                air_response=response,
+            )
+            shf, lhf, evap = bulk["sensible_heat_flux"], bulk["latent_heat_flux"], bulk["evaporation_rate"]
+            if self._implicit:
+                d_sensible, d_latent = bulk_flux_derivatives(
+                    wind, rho, dq_sat,
+                    bulk_coefficient=stage["C_Dh"], latent_heat=Lv, beta=beta,
+                    heat_capacity=self._cp, air_response=response,
+                )
+                d_total = d_sensible + d_latent
+            else:
+                d_sensible = d_latent = d_total = xp.zeros_like(shf)
+
+            # 5. Net surface flux and the step of the soil.
+            net = radiation - shf - lhf
+            soil_T, soil_Xw, soil_Xi, applied = _best_subsurface_step(
+                field("soil_temperature"), field("soil_liquid_water_content"), field("soil_ice_content"),
+                net, dt, dz, kappa, cv, Tf, Lf, rho_l, d_total, T_surf)
+
+            # 6. Implicit flux correction matching the flux the subsurface applied.
+            excess = q_sat - q_air
+            if self._implicit:
+                pos = d_total > 0.0
+                safe_d_total = xp.where(pos, d_total, 1.0)
+                change = xp.where(pos, (net - applied) / safe_d_total, 0.0)
+                shf = shf + d_sensible * change
+                lhf = lhf + d_latent * change
+                evap = xp.where(pos, lhf / (Lv * rho_l), evap)
+                excess = excess + dq_sat * change
+            return (soil_T, soil_Xw, soil_Xi, shf, lhf, evap, beta), excess
+
+        # The latent flux at the end of the step, beta (q_sat - q1) with the soil's limit for beta above 0 and
+        # beta = 1 below, is continuous in the skin's temperature and rises with it. So one of the two solves fits its
+        # own sign, and the first tells which: if it ends with dew, so does the one with beta = 1.
+        result, excess = exchange(stage["beta"])
+        dew = dew_forms(excess)
+        if xp is not np or dew.any():
+            with_dew, _ = exchange(xp.ones_like(T_surf))
+            result = tuple(xp.where(dew, a, b) for a, b in zip(with_dew, result))
+        soil_T, soil_Xw, soil_Xi, shf, lhf, evap, beta = result
 
         # 7. The soil's water, with the evaporation the air receives.
         water = {}

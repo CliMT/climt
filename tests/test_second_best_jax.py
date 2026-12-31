@@ -13,10 +13,13 @@ import climt  # noqa: E402
 from climt import CoupledSurface, SecondBEST, Surface  # noqa: E402
 from tests.test_second_best_water import (  # noqa: E402
     CONVECTIVE,
+    GROUNDS,
     ICE,
     LIQUID,
     STRATIFORM,
+    crossing,
     hard_states,
+    humid_night,
     methane_state,
     raw_state,
     seconds,
@@ -89,6 +92,39 @@ def test_jax_equals_numpy_with_every_option(options):
     state["air_temperature_response_to_surface_flux"] = rng.uniform(-1, 1, ncol)
     state["specific_humidity_response_to_surface_flux"] = rng.uniform(-1e-3, 1e-3, ncol)
     assert_same(SecondBEST(**options), state, 1800.0)
+
+
+@pytest.mark.parametrize("ground", GROUNDS)
+def test_jax_equals_numpy_with_dew(ground):
+    for options in ({}, {"soil_water": "fixed"}, {"implicit_surface_flux": False}):
+        assert_same(SecondBEST(**options), humid_night(**GROUNDS[ground]), 600.0)
+    for night in (True, False):
+        assert_same(SecondBEST(), crossing(night, **{LIQUID: 0.2}), 3600.0)
+
+
+@pytest.mark.parametrize("ground", GROUNDS)
+def test_gradients_are_finite_where_the_potential_evaporation_is_zero(ground):
+    """Air exactly as moist as saturation at the ground, where the efficiency jumps."""
+    from climt._core.saturation_jax import huang_q_sat_and_slope_jax
+    from climt._core.saturation import saturation_params
+
+    state = humid_night(**GROUNDS[ground])
+    traced, static = split(state)
+    saturated = huang_q_sat_and_slope_jax(traced["surface_temperature"], traced["surface_air_pressure"],
+                                          saturation_params())[0]
+    for options in ({}, {"soil_water": "fixed"}, {"implicit_surface_flux": False}):
+        component = SecondBEST(**options)
+
+        def end(humidity, liquid, skin):
+            fields = {**traced, **static, "specific_humidity": humidity + 0 * traced["specific_humidity"],
+                      LIQUID: liquid, "surface_temperature": skin}
+            diagnostics, new = component.array_call(fields, seconds(600.0))
+            return new["surface_temperature"].sum() + diagnostics["surface_upward_latent_heat_flux"].sum()
+
+        for humidity in (saturated, saturated * (1 + 1e-15), saturated * (1 - 1e-15)):
+            value, gradient = jax.value_and_grad(end, argnums=(0, 1, 2))(
+                humidity, traced[LIQUID], traced["surface_temperature"])
+            assert np.isfinite(value) and all(np.isfinite(part).all() for part in gradient)
 
 
 def test_jax_equals_numpy_with_methane():
