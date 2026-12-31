@@ -156,19 +156,26 @@ def _floored_wind_speed(xp, u1, v1, min_wind):
 
 
 def _surface_layer_fields(xp, t1, q1, u1, v1, p1, ps, ts, qs,
-                          z0, c_dm, c_dh, kappa, g, rd):
+                          z0, c_dm, c_dh, kappa, g, rd, cp):
     z1 = lowest_level_height(xp, t1, p1, ps, rd, g)
-    t2m = _interpolate_scalar(xp, c_dm, c_dh, z0, z1, 2.0, ts, t1, kappa)
+    # Turbulence mixes dry static energy, not temperature: interpolate T + g z / c_p.
+    lapse = g / cp
+    t2m = _interpolate_scalar(xp, c_dm, c_dh, z0, z1, 2.0, ts, t1 + lapse * z1,
+                              kappa) - lapse * 2.0
     q2m = _interpolate_scalar(xp, c_dm, c_dh, z0, z1, 2.0, qs, q1, kappa)
     weight = _interpolate_wind(xp, c_dm, z0, z1, 10.0, 1.0, kappa)
     return t2m, q2m, weight * u1, weight * v1
 
 
 def surface_layer_fields(t1, q1, u1, v1, p1, ps, ts, qs,
-                         z0, c_dm, c_dh, kappa, g, rd):
-    """(T2m, q2m, U10, V10) per column from lowest-level, surface, and drag fields."""
+                         z0, c_dm, c_dh, kappa, g, rd, cp):
+    """(T2m, q2m, U10, V10) per column from lowest-level, surface, and drag fields.
+
+    T2m comes from dry static energy over c_p, T + g z / c_p with z above the surface:
+    T2m = Ts + weight (T1 + g z1/c_p - Ts) - g (2 m)/c_p.
+    """
     return _surface_layer_fields(np, t1, q1, u1, v1, p1, ps, ts, qs,
-                                 z0, c_dm, c_dh, kappa, g, rd)
+                                 z0, c_dm, c_dh, kappa, g, rd, cp)
 
 
 def _surface_layer_drag(xp, t1, u1, v1, p1, ps, ts, z0, over_sea, min_wind,

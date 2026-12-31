@@ -302,7 +302,8 @@ $\Delta t \sum A F_{\text{net}}$ to round-off.
 `eastward_wind_at_10m`, `northward_wind_at_10m`), interpolated between the
 surface and the lowest model level with the stability-dependent surface-layer
 profile of the BEST scheme (see [SecondBEST](second_best.qmd)), or in unstable
-air that of Geleyn (1988). It is a
+air that of Geleyn (1988). The 2 m temperature comes from dry static energy, so it
+follows the dry adiabat where the layer is well mixed. It is a
 `DiagnosticComponent` and works with any surface scheme:
 
 ``` python

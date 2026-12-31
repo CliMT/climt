@@ -12,9 +12,9 @@ Unreleased
   climt-fv's ``settle_column``.
 * **Fixed** — ``SurfaceLayerDiagnostics`` uses an unstable profile in unstable air (Geleyn, 1988), and
   ``air_temperature_at_2m``, ``specific_humidity_at_2m`` and the 10 m wind change there. The stable profile
-  it used everywhere could overshoot the lowest level's value and was cut off at it. Ground 15 K warmer than
-  air at 300 K, in a wind of 3 m s^-1, now gives 300.6 K at 2 m for a roughness length of 1 cm and 302.1 K for
-  10 cm, instead of 300 K, and a 10 m wind of 2.9 and 2.8 m s^-1 instead of 3. Over sea the 2 m
+  it used everywhere could overshoot the lowest level's value and was cut off at it. With ground 15 K warmer
+  than air at 300 K, in a wind of 3 m s^-1, the profile alone makes 2 m warmer by 0.6 K for a roughness length
+  of 1 cm and by 2.1 K for 10 cm, and the 10 m wind is 2.9 and 2.8 m s^-1 instead of 3. Over sea the 2 m
   temperature changes by about 0.02 K or less in winds from 5 m s^-1, and by up to 0.2 K in weak wind.
   Columns are judged by their drag: those whose drag is at or below neutral keep their values.
   ``C_Dh = 0`` or ``C_Dm = 0`` no longer gives NaN, and the JAX gradients of this component and of
@@ -24,6 +24,12 @@ Unreleased
   value at a Richardson number of 1 and 49 times at 2; both coefficients now stay close to zero. This changes
   calm, very stable air: over sea the drag and the values of ``SurfaceLayerDiagnostics`` at 2 m and 10 m, and
   over land, rarely, ``SecondBEST``. Drag at smaller Richardson numbers is the same bit for bit.
+* **Fixed** — ``air_temperature_at_2m`` of ``SurfaceLayerDiagnostics`` follows the dry adiabat in a
+  well-mixed layer. The profile is now that of dry static energy, T + g z / c_p, and not of temperature, which
+  left out up to g (z1 - 2 m) / c_p: 0.57 K for a lowest level at 60 m. 2 m is warmer by most of that in unstable
+  air and hardly changes in very stable air. The hot ground above now gives 301.2 K and 302.6 K in all, instead
+  of 300 K; sea 2 K warmer than air at 298 K, in 6 m s^-1, gives 298.86 K instead of 298.38 K. g and c_p are
+  those of the loaded planet. Humidity and wind do not change.
 * **Changed** — climt-fv moves the heat of ``CodronOcean``: the component returns the mass fluxes of
   its currents and its diffusivity, and climt-fv's ``layered_transport`` and ``horizontal_diffusion``
   do the rest. Results are the same to round-off, with NumPy and JAX, which now run the same source.

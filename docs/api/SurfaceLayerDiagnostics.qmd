@@ -16,7 +16,9 @@ profile:
 
 * ``air_temperature_at_2m`` and ``specific_humidity_at_2m`` interpolate
   between ``surface_temperature`` / ``surface_specific_humidity`` and the
-  lowest model level (no evaporative beta);
+  lowest model level (no evaporative beta). For temperature it is dry static
+  energy, ``T + g z / c_p`` with ``z`` above the surface, that is interpolated, so
+  a well-mixed layer has the dry adiabat's temperature at 2 m;
 * the 10 m wind is ``weight * (u1, v1)``, where ``weight`` is the profile
   value for a unit level speed, keeping ``|U10| <= |U1|`` and giving zero
   10 m wind for a calm column.

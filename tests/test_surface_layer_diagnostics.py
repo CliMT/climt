@@ -18,6 +18,18 @@ def _constants():
             get_constant("gas_constant_of_dry_air", "J/kg/degK"))
 
 
+def _dry_lapse_rate():
+    """g/c_p, K/m."""
+    return (get_constant("gravitational_acceleration", "m/s^2")
+            / get_constant("heat_capacity_of_dry_air_at_constant_pressure", "J/kg/degK"))
+
+
+def _lowest_level_height(s):
+    _, g, rd = _constants()
+    return np.maximum((rd * s["air_temperature"][0] / g)
+                      * np.log(s["surface_air_pressure"] / s["air_pressure"][0]), 2.0)
+
+
 def _random_state(n=200, seed=0, nlev=3):
     rng = np.random.RandomState(seed)
     ps = rng.uniform(98000.0, 103000.0, n)
@@ -62,11 +74,14 @@ def test_neutral_profile_is_log_law():
 def test_bounds():
     s = _random_state(seed=2)
     out = SurfaceLayerDiagnostics().array_call(s)
-    t1, ts = s["air_temperature"][0], s["surface_temperature"]
-    t2m = out["air_temperature_at_2m"]
+    # dry static energy over c_p lies between its values at the surface and the level
+    lapse = _dry_lapse_rate()
+    ts = s["surface_temperature"]
+    s1 = s["air_temperature"][0] + lapse * _lowest_level_height(s)
+    s2m = out["air_temperature_at_2m"] + lapse * 2.0
     tol = 1e-9
-    assert np.all(t2m >= np.minimum(ts, t1) - tol)
-    assert np.all(t2m <= np.maximum(ts, t1) + tol)
+    assert np.all(s2m >= np.minimum(ts, s1) - tol)
+    assert np.all(s2m <= np.maximum(ts, s1) + tol)
     u10 = np.hypot(out["eastward_wind_at_10m"], out["northward_wind_at_10m"])
     u1 = np.hypot(s["eastward_wind"][0], s["northward_wind"][0])
     assert np.all(u10 <= u1 * (1 + 1e-12))
@@ -127,7 +142,8 @@ def test_call_with_default_state():
         v["air_temperature"][0], v["specific_humidity"][0], v["eastward_wind"][0],
         v["northward_wind"][0], v["air_pressure"][0], v["surface_air_pressure"],
         v["surface_temperature"], v["surface_specific_humidity"],
-        v["surface_roughness_length"], c_dm, c_dh, kappa, g, rd)
+        v["surface_roughness_length"], c_dm, c_dh, kappa, g, rd,
+        get_constant("heat_capacity_of_dry_air_at_constant_pressure", "J/kg/degK"))
     np.testing.assert_allclose(out["air_temperature_at_2m"].values, t2m, rtol=1e-12)
 
 
@@ -184,8 +200,8 @@ def test_surface_layer_diagnostics_properties_and_removed_roughness_kwarg():
 def _assert_baseline_parity(out):
     expected_first5 = {
         "air_temperature_at_2m": [
-            267.1678501431338, 298.4205151353052, 255.54774626005317,
-            295.7303533698909, 297.82186918006477,
+            267.1678940269753, 298.42062749211067, 255.90690298938352,
+            295.7312151361002, 297.82186918006477,
         ],
         "specific_humidity_at_2m": [
             0.007742269474873164, 0.009355978634206612, 0.017461144551910307,
@@ -201,7 +217,7 @@ def _assert_baseline_parity(out):
         ],
     }
     expected_sums = {
-        "air_temperature_at_2m": 55342.3846342335,
+        "air_temperature_at_2m": 55402.23945193382,
         "specific_humidity_at_2m": 2.2652270036744926,
         "eastward_wind_at_10m": 15.115618085692553,
         "northward_wind_at_10m": 8.64465240813303,
@@ -267,6 +283,7 @@ def test_surface_layer_diagnostics_empty_list_uses_state_drag():
         s["surface_temperature"], s["surface_specific_humidity"],
         s["surface_roughness_length"], s[_CM_NAME], s[_CH_NAME],
         kappa, g, rd,
+        get_constant("heat_capacity_of_dry_air_at_constant_pressure", "J/kg/degK"),
     )
     np.testing.assert_allclose(out["air_temperature_at_2m"], ref_t2m, rtol=1e-14)
     np.testing.assert_allclose(out["specific_humidity_at_2m"], ref_q2m, rtol=1e-14)
@@ -398,7 +415,7 @@ def test_surface_layer_diagnostics_jax_empty_list_and_list_out_dispatch():
 
 # --- the profile in unstable air, at neutral and without any exchange -----------------
 # Computed with 50 digits from the BEST drag and Geleyn's profile, apart from climt.
-T2M_HOT_LAND = [300.62552199249117777, 302.10395613228896785]
+T2M_HOT_LAND = [301.18291985896653418, 302.60201695135470719]
 Q2M_HOT_LAND = [0.010417014661660785179, 0.011402637421525978569]
 U10_HOT_LAND = [2.8921548779282868177, 2.7958769050584899897]
 
@@ -482,10 +499,56 @@ def test_two_metre_values_over_hot_rough_land():
     s = _hot_land()
     out = SurfaceLayerDiagnostics().array_call(s)
     t2m, q2m = out["air_temperature_at_2m"], out["specific_humidity_at_2m"]
-    assert np.all((t2m > 300.0) & (t2m < 315.0))
+    assert np.all((t2m > 300.0) & (t2m < 315.0 - 2.0 * _dry_lapse_rate()))
     assert np.all((q2m > 0.010) & (q2m < 0.020))
     np.testing.assert_allclose(t2m, T2M_HOT_LAND, rtol=1e-12)
     np.testing.assert_allclose(q2m, Q2M_HOT_LAND, rtol=1e-12)
+
+
+def _drags():
+    """Drag of very different kinds: BEST's, constant ones, and none for heat."""
+    class _Drag(DiagnosticComponent):
+        input_properties = {"surface_temperature": {"dims": ["*"], "units": "degK"}}
+        diagnostic_properties = {
+            _CM_NAME: {"dims": ["*"], "units": "dimensionless"},
+            _CH_NAME: {"dims": ["*"], "units": "dimensionless"},
+        }
+
+        def __init__(self, c_dm, c_dh):
+            self._values = {_CM_NAME: c_dm, _CH_NAME: c_dh}
+            super().__init__()
+
+        def array_call(self, state):
+            shape = state["surface_temperature"].shape
+            return {k: np.full(shape, v) for k, v in self._values.items()}
+
+    return [SurfaceLayerDrag(), _Drag(1e-3, 1e-3), _Drag(0.02, 0.03), _Drag(1e-3, 0.0)]
+
+
+@pytest.mark.parametrize("planet", [None, "mars", "titan"])
+def test_two_metre_temperature_of_a_well_mixed_layer(planet):
+    """On the dry adiabat from the surface to the lowest level, whatever the drag."""
+    import climt
+
+    if planet is not None:
+        climt.load_atmospheric_properties(planet)
+    lapse = _dry_lapse_rate()
+    s = _random_state(n=50, seed=21)
+    s["surface_temperature"] = s["air_temperature"][0] + lapse * _lowest_level_height(s)
+    for drag in _drags():
+        out = SurfaceLayerDiagnostics(diagnostics=[drag]).array_call(s)
+        np.testing.assert_allclose(out["air_temperature_at_2m"],
+                                   s["surface_temperature"] - 2.0 * lapse, rtol=1e-13)
+
+
+def test_lowest_level_at_two_metres_gives_its_temperature():
+    s = _random_state(n=50, seed=22)
+    s["air_pressure"][:] = s["surface_air_pressure"]        # z1 at its floor, 2 m
+    np.testing.assert_array_equal(_lowest_level_height(s), 2.0)
+    for drag in _drags():
+        out = SurfaceLayerDiagnostics(diagnostics=[drag]).array_call(s)
+        np.testing.assert_allclose(out["air_temperature_at_2m"],
+                                   s["air_temperature"][0], rtol=1e-13)
 
 
 def test_ten_metre_wind_is_below_the_lowest_levels_in_unstable_air():
@@ -515,7 +578,7 @@ def test_stable_columns_keep_the_linear_profile():
         "area_type": np.array(["land"] * 3 + ["sea"] * 3),
     }
     expected = {
-        "air_temperature_at_2m": [
+        "scalar": [
             299.67953884336293, 283.8996431407872, 262.32927376649894,
             289.41646438652367, 279.9504080989256, 295.0],
         "specific_humidity_at_2m": [
@@ -528,7 +591,13 @@ def test_stable_columns_keep_the_linear_profile():
             0.6464611418303354, 1.7044911835390995, -0.2755956514816828,
             0.0, -3.4853564584947407, 3.0],
     }
+    from climt._components.surface_layer_diagnostics.kernels import interpolate_scalar
+
     out = SurfaceLayerDiagnostics().array_call(s)
+    # the profile of any scalar; the 2 m temperature adds the dry lapse rate to it
+    out["scalar"] = interpolate_scalar(
+        out[_CM_NAME], out[_CH_NAME], s["surface_roughness_length"],
+        _lowest_level_height(s), 2.0, s["surface_temperature"], t1, _constants()[0])
     for name, values in expected.items():
         np.testing.assert_array_max_ulp(out[name], np.array(values), maxulp=4)
 
@@ -558,13 +627,13 @@ def _edge_drag_states():
 
 def test_no_exchange_of_heat_gives_the_very_stable_limit():
     """With C_Dh = 0 the weight is z/z1, the limit of the stable profile, not NaN."""
-    kappa, g, rd = _constants()
     s = _edge_drag_states()
     with np.errstate(all="raise", under="ignore"):
         out = SurfaceLayerDiagnostics(diagnostics=[]).array_call(s)
     for name, values in out.items():
         assert np.all(np.isfinite(values)), name
-    z1 = (rd * 300.0 / g) * np.log(1e5 / 99300.0)
+    z1 = _lowest_level_height(s)[0]
+    # dry static energy is linear in height, and with it temperature
     t2m = out["air_temperature_at_2m"]
     np.testing.assert_allclose(t2m[[0, 1, 3]], 315.0 - 15.0 * 2.0 / z1, rtol=1e-12)
     u10 = out["eastward_wind_at_10m"]
