@@ -488,7 +488,7 @@ def _relaxed_land_run(air_response, steps, order, substeps):
     ``SecondBEST(implicit_surface_flux=True)`` in ``CoupledSurface`` (``fluxes="model"``) under
     the ``StableBoundaryLayer``, fixed radiation at the surface (shortwave 300 W m^-2 down and
     80 up, longwave 330 down and 400 up), the air relaxed to 284 K, 5 g/kg and 8 m/s as in
-    ``_relaxed_ice_column``. A 15 cm soil of three layers (wetness 0.38, unfrozen, so its water
+    ``_relaxed_ice_column``. A 15 cm soil of three layers (wetness 0.2317, unfrozen, so its water
     does not change) keeps the slowest mode at a factor of about 0.96 per 30 min step; after 400
     steps the distance left is about 1e-6 K and 1e-5 W m^-2. ``order`` is one of ``ORDERS``;
     ``substeps`` calls the boundary layer that many times per step. Returns the skin temperature
@@ -504,7 +504,7 @@ def _relaxed_land_run(air_response, steps, order, substeps):
     state = get_default_state([boundary_layer, second_best], grid_state=grid)
     heights = state["height_on_soil_interface_levels"]
     heights.values[...] = np.linspace(0.0, 0.15, 4).reshape(heights.shape)
-    _set(state, area_type="land", soil_liquid_water_content=0.38, soil_ice_content=0.0,
+    _set(state, area_type="land", soil_liquid_water_content=0.2317, soil_ice_content=0.0,
          soil_temperature=290.0, surface_temperature=290.0, air_temperature=284.0,
          specific_humidity=5e-3, eastward_wind=8.0, downwelling_longwave_flux_in_air=330.0,
          upwelling_longwave_flux_in_air=400.0)
@@ -744,8 +744,8 @@ def test_dry_column_stays_dry():
     """Bone-dry soil, q = 0 everywhere: no water appears in the air.
 
     SecondBEST limits its evaporation to the water of the top layer, so that of dry soil is exactly 0.
-    (With ``soil_water="fixed"`` beta is about 4e-21, from the clamp of the wetness at 1e-3, and q after 48
-    steps about 1e-22 kg/kg.) The test bounds q at 1e-20 kg/kg (a million times below what the old coupled
+    (With ``soil_water="fixed"`` beta is about 9e-20, from the clamp of the wetness at 1e-3, and q after 48
+    steps about 2e-21 kg/kg.) The test bounds q at 1e-20 kg/kg (a million times below what the old coupled
     mode put in on its first call) and checks R reaches the surface; ``tests/test_air_response_surfaces.py``
     has the exact beta = 0 case of the formula."""
     boundary_layer = _boundary_layer()

@@ -85,7 +85,7 @@ def _land_state(component, wet=True):
     state["surface_temperature"].values[:] = 295.0
     state["soil_temperature"].values[:] = 295.0
     # Near field capacity beta is 0.6; the default 0.2 of the clay is dry (beta 0.002).
-    state["soil_liquid_water_content"].values[:] = 0.45
+    state["soil_liquid_water_content"].values[:] = 0.275
     if not wet:
         state["soil_liquid_water_content"].values[:] = 0.0
         state["soil_ice_content"].values[:] = 0.0

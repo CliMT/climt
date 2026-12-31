@@ -220,8 +220,8 @@ liquid above 1 % of the pores, its ice, and the rain of the step. If the implici
 asks for more than there is, the flux is cut and the heat stays in the soil. Liquid evaporates
 first. Ice that evaporates melts first, and the top layer pays its heat of fusion.
 
-`soil_water="fixed"` is `SecondBEST` as it was before: no rain enters, evaporation takes nothing from
-the soil, and its water changes by freezing and melting only. Run both to see what the drying of the soil does
+`soil_water="fixed"` keeps the soil's water constant apart from freezing and melting: no rain enters, and
+evaporation takes nothing from the soil. Run both to see what the drying of the soil does
 to a dry spell. A column of clay that starts at 0.5 m³ m⁻³, under a constant 120 W m⁻² of net radiation and 6 m s⁻¹
 of wind, evaporates 4.8 mm/day at first and 0.9 mm/day after 30 days, when its surface is
 5 K warmer than with `"fixed"`.
@@ -241,16 +241,21 @@ of wind, evaporates 4.8 mm/day at first and 0.9 mm/day after 30 days, when its s
   still closes, and the difference is gone within a day. Clay is not affected.
 :::
 
-::: {.callout-warning}
-## The soil gives water to the air more slowly than in BEST
-The efficiency $\beta_u$ has the exfiltration rate
-$E_\text{max} = K_{HD}\,\Theta^{0.5B+2} - K_{H0}\,\Theta^{2B+3}$. BEST (Eq. 8.9) has
-$K_{HD} = \left(-4 K_{H0} B \psi_0 \rho_w X_v (1 - W_F) / (\pi \Delta t)\right)^{1/2}$; the code lacks the
-square root, so $E_\text{max}$ is too small by a factor of 20 at a step of 10 minutes and 50 at an hour in clay. It
-matters where the soil limits evaporation, in clay below about 0.45 m³ m⁻³. The dry spell above, started at
-0.3 m³ m⁻³, loses 10 mm in 30 days instead of 18 mm (10-minute steps). With a step of an hour the second term
-wins in sand above 0.24 m³ m⁻³ and in clay above 0.57, so that these do not evaporate at all until they have
-drained; at 10 minutes only sand above 0.31 does so.
+::: {.callout-note}
+## How fast dry soil gives water to the air
+Where the soil limits evaporation, $\beta_u$ is the ratio of
+$E_\text{max} = K_{HD}\,\Theta^{0.5B+2} - K_{H0}\,\Theta^{2B+3}$ to the potential evaporation, with
+$K_{HD} = \left(-4 K_{H0} B \psi_0 \rho_w X_v (1 - W_F) / (\pi \Delta t)\right)^{1/2}$ (BEST Eqs. 8.8 and 8.9). In
+clay under a potential evaporation of 5 mm/day this matters below about 0.25 m³ m⁻³.
+
+- $K_{HD}$ falls as $\Delta t^{-1/2}$, for each step starts from an evenly wet layer. With the water budget the
+  soil's store makes up for most of that: a dry spell that starts at 0.3 m³ m⁻³ takes 18 mm out of clay in 30 days with
+  steps of 10 minutes and 16 mm with an hour.
+- With steps longer than about 64 minutes the second term, drainage, wins in full sand, which then does not
+  evaporate until it has drained a little.
+- BEST has $\beta_u = 1$ when the air is moister than saturation at the surface (Eq. 8.5). Here $\beta_u$ is then only
+  the share of ice, so hardly any dew forms on unfrozen soil. In a clear, humid night of 12 hours with 5 m s⁻¹
+  of wind that is 0.06 mm of dew and 0.3 K of warming at the surface that are missing.
 :::
 
 ## JAX
@@ -309,7 +314,7 @@ climt.SecondBEST(diagnostics=None, minimum_wind_speed=1.0,
 | `drains` | `True` | Whether water leaves the lowest layer. `False` keeps it there. |
 
 `SecondBEST` computes its own fluxes and owns $\beta$. A bone-dry soil does not evaporate. With
-`soil_water="fixed"` it still gives the air about 10⁻²² kg kg⁻¹, because of the wetness clamp at 10⁻³.
+`soil_water="fixed"` it still gives the air about 10⁻²¹ kg kg⁻¹, because of the wetness clamp at 10⁻³.
 
 Removed keywords: `soil_type`, `num_soil_layers`, `soil_properties`, `albedo`,
 `surface_layer`, `fluxes`, and `subsurface` (along with the

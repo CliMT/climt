@@ -135,8 +135,8 @@ class SecondBEST(Stepper):
     correction asks for more than there is, the flux is cut and the heat stays in the soil. Liquid
     evaporates before ice. Ice that evaporates melts first, and the top layer pays its heat of fusion.
 
-    ``soil_water="fixed"`` is SecondBEST without that budget: no rain enters, evaporation takes nothing,
-    and soil water changes by freezing and melting only. Compare the two to switch off the feedback from
+    ``soil_water="fixed"`` keeps the soil's water constant apart from freezing and melting: no rain enters and
+    evaporation takes nothing. Compare the two to switch off the feedback from
     a drying soil.
 
     What the water budget leaves out: all precipitation counts as liquid, as in ``BucketHydrology``, so

@@ -1,6 +1,7 @@
 """The water of SecondBEST's soil: the step of the kernel, then the component that uses it."""
 from datetime import timedelta
 import functools
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -8,9 +9,8 @@ import sympl
 
 import climt
 from climt import SecondBEST
-from climt._components.second_best.kernels import soil_water_step, take_evaporation
+from climt._components.second_best.kernels import evaporation_efficiency, soil_water_step, take_evaporation
 from climt._components.soil_properties import SOIL_TYPES
-from climt._core.unyt_backend import UnytBackend
 
 SOILS = ("clay", "sand")
 GRIDS = {1: 0.5, 4: 2.0 / 3.0, 20: 0.1}      # layers: their thickness, m
@@ -274,6 +274,77 @@ def test_jax_equals_numpy():
                 np.testing.assert_allclose(np.asarray(a), b, rtol=1e-12, atol=1e-13 * size)
 
 
+# --- the limit on evaporation (BEST Section 8) ----------------------------------------------------
+
+RHO, LV, LF = 1000.0, 2.5e6, 3.3e5
+
+
+def greatest_evaporation(soil, liquid, dt, ice=0.0):
+    """kg m^-2 s^-1 from liquid and ice as shares of the pores: the efficiency under a demand no soil can meet,
+    less the part for ice."""
+    porosity, exponent, conductivity, head = (value[0] for value in hydraulics(soil))
+    demand = 1e3
+    beta = evaporation_efficiency(liquid, ice, demand, porosity, exponent, RHO * conductivity, -head, dt, RHO, LV, LF)
+    return (beta - ice * LV / (LV + LF)) * demand
+
+
+@pytest.mark.parametrize("soil, dt, expected", [
+    # (4 1e-3 10 0.2 1000 0.6 / (pi 3600))^(1/2) = 2.0601e-2, times 0.5^7, less 1e-3 0.5^23
+    ("clay", 3600.0, 1.6094e-4),
+    # (4 0.1 4 0.2 1000 0.33 / (pi 600))^(1/2) = 0.23669, times 0.5^4, less 0.1 0.5^11
+    ("sand", 600.0, 1.4744e-2),
+])
+def test_greatest_evaporation_worked_out_by_hand(soil, dt, expected):
+    np.testing.assert_allclose(greatest_evaporation(soil, 0.51, dt), expected, rtol=1e-4)      # Theta = 0.5
+
+
+def test_ice_leaves_less_room_for_the_water_that_diffuses():
+    """Half the pores frozen and Theta = 0.5 as before: the root of a half."""
+    np.testing.assert_allclose(greatest_evaporation("clay", 0.26, 3600.0, ice=0.5), 1.6094e-4 * 0.5**0.5, rtol=1e-4)
+
+
+@every_soil
+def test_efficiency_does_not_depend_on_the_units(soil):
+    """The same soil in kg, m, s and in units of 3 kg, 7 m, 11 s: the limit is a flux of mass, so its ratio to the
+    demand stays."""
+    porosity, exponent, conductivity, head = (value[0] for value in hydraulics(soil))
+    mass, length, time = 1 / 3.0, 1 / 7.0, 1 / 11.0
+    flux, density = mass / length**2 / time, mass / length**3
+    demand = 3.0 * greatest_evaporation(soil, 0.6, 600.0)
+    args = (demand, porosity, exponent, RHO * conductivity, -head, 600.0, RHO)
+    scaled = (demand * flux, porosity, exponent, RHO * conductivity * flux, -head * length, 600.0 * time, RHO * density)
+    beta = evaporation_efficiency(0.6, 0.0, *args, LV, LF)
+    np.testing.assert_allclose(beta, 1 / 3.0, rtol=1e-12)
+    np.testing.assert_allclose(evaporation_efficiency(0.6, 0.0, *scaled, LV, LF), beta, rtol=1e-12)
+
+
+@every_soil
+def test_limit_falls_as_the_root_of_the_step(soil):
+    """Clay at Theta = 0.2 and sand at 0.1, where the gravity term is less than 1e-4 of the limit."""
+    liquid = {"clay": 0.21, "sand": 0.11}[soil]
+    np.testing.assert_allclose(greatest_evaporation(soil, liquid, 600.0) / greatest_evaporation(soil, liquid, 3600.0),
+                               6.0**0.5, rtol=1e-4)
+
+
+def test_efficiency_of_a_frozen_soil_has_a_finite_gradient():
+    """No free pores: the root's argument is 0, or below it by round-off."""
+    jax = pytest.importorskip("jax")
+    jax.config.update("jax_enable_x64", True)
+    porosity, exponent, conductivity, head = (value[0] for value in hydraulics("clay"))
+
+    def beta(liquid, ice, porosity, demand):
+        return evaporation_efficiency(liquid, ice, demand, porosity, exponent, RHO * conductivity, -head, 600.0,
+                                      RHO, LV, LF)
+
+    for ice in (1.0, 1.0 + 2.3e-16, 1.0 - 1.2e-16, 0.5, 0.0):
+        assert np.isfinite(beta(0.0, ice, porosity, 1e-4))
+        for liquid in (0.0, 0.3):
+            gradient = jax.grad(beta, argnums=(0, 1, 2, 3))(liquid, ice, porosity, 1e-4)
+            assert np.isfinite(gradient).all(), (liquid, ice)
+            np.testing.assert_allclose(float(jax.jit(beta)(liquid, ice, porosity, 1e-4)),
+                                       beta(liquid, ice, porosity, 1e-4), rtol=1e-12)
+
+
 # --- the component --------------------------------------------------------------------------------
 
 LATENT, SENSIBLE = "surface_upward_latent_heat_flux", "surface_upward_sensible_heat_flux"
@@ -352,22 +423,64 @@ def advance(component, state, dt):
 OPTIONS = [{}, {"drains": False}, {"implicit_surface_flux": False}]
 
 
-@pytest.mark.parametrize("descriptor", ["column", "3d"])
-def test_fixed_is_todays_second_best(descriptor):
-    """The committed outputs of SecondBEST before it had a water budget."""
-    from tests.test_components import TestSecondBESTFixedWater, call_with_timestep_if_needed
-
-    sympl.set_backend(UnytBackend())
-    case = TestSecondBESTFixedWater()
-    component = case.get_component_instance()
-    make = case.get_1d_input_state if descriptor == "column" else case.get_3d_input_state
-    for now, then in zip(call_with_timestep_if_needed(component, make(component)), case.get_cached_output(descriptor)):
-        assert set(now) == set(then)
-        for name in set(now) - {"time"}:
-            np.testing.assert_allclose(now[name].values, then[name].values, rtol=1e-12, err_msg=name)
+def efficiency_without_the_root(liquid, ice, demand, porosity, exponent, conductivity, head, dt, rho_w, Lv, Lf):
+    """``evaporation_efficiency`` as SecondBEST had it before: Eq. 8.9 without its square root."""
+    wetness = np.clip((liquid - 0.01) / np.maximum(1.0 - ice, 1e-6), 1e-3, 1.0)
+    diffusion = -4.0 * conductivity * exponent * head * rho_w * porosity * (1.0 - ice) / (np.pi * dt)
+    greatest = diffusion * wetness**(0.5 * exponent + 2.0) - conductivity * wetness**(2.0 * exponent + 3.0)
+    wanted = np.abs(demand) > 1e-12
+    ratio = np.where(wanted, np.clip(greatest / np.where(wanted, demand, 1.0), 0.0, 1.0), 0.0)
+    return np.clip(ice * Lv / (Lv + Lf) + ratio, 0.0, 1.0)
 
 
-def test_fixed_has_todays_properties():
+@pytest.mark.parametrize("dt", STEPS)
+def test_fixed_is_the_old_scheme_but_for_the_root(dt, monkeypatch):
+    """``golden/second_best_before_water.npz`` has a state of ``hard_states`` and what SecondBEST made of it at
+    30021f7f, before it had a water budget. The root changes some columns by more than a tenth. With the efficiency of that time "fixed" gives the same."""
+    from climt._components.second_best import component as module
+
+    with np.load(Path(__file__).parent / "golden" / "second_best_before_water.npz") as saved:
+        state = {name[3:]: saved[name] for name in saved.files if name.startswith("in_")}
+        then = {kind: {name.split(kind)[1]: saved[name] for name in saved.files if name.startswith(f"{dt:.0f}{kind}")}
+                for kind in ("_diagnostic_", "_output_")}
+    component = SecondBEST(soil_water="fixed")
+    now, _ = component.array_call(state, seconds(dt))
+    old_evaporation = then["_diagnostic_"]["evaporation_rate"]
+    assert (np.abs(now["evaporation_rate"] - old_evaporation) > 0.1 * np.abs(old_evaporation)).sum() >= 3
+    monkeypatch.setattr(module, "evaporation_efficiency", efficiency_without_the_root)
+    for values, expected in zip(component.array_call(state, seconds(dt)), then.values()):
+        assert set(values) == set(expected)
+        for name, value in values.items():
+            np.testing.assert_allclose(value, expected[name], rtol=1e-11, atol=1e-20, err_msg=name)
+
+
+@every_soil
+@pytest.mark.parametrize("soil_water", ["prognostic", "fixed"])
+def test_full_soil_evaporates_in_a_step_of_an_hour(soil, soil_water):
+    """At the rate the air asks for. Without the root of Eq. 8.9 neither soil gave any water."""
+    state = raw_state(soil, **{LIQUID: hydraulics(soil)[0][0]})
+    diagnostics, _ = advance(SecondBEST(soil_water=soil_water), state, 3600.0)
+    np.testing.assert_allclose(diagnostics["surface_evaporation_efficiency"], 1.0, rtol=1e-12)
+    assert diagnostics["evaporation_rate"][0] * DAY * 1e3 > 3.0             # mm/day
+
+
+@pytest.mark.parametrize("dt", STEPS)
+def test_a_thin_wet_layer_gives_no_more_than_it_holds(dt):
+    """0.1 mm in the top layer of 0.2 mm of clay, which could pass on far more than the air asks for: the limit is
+    what the layer holds above 1 % of its pores, and water and heat close."""
+    thickness = 2e-4
+    state = raw_state(n=5, thickness=thickness, **{LIQUID: 0.5, "eastward_wind": 20.0})
+    diagnostics, before = advance(SecondBEST(drains=False), state, dt)
+    assert 0.0 < diagnostics["surface_evaporation_efficiency"][0] < 1.0
+    evaporated = diagnostics["evaporation_rate"][0] * dt
+    assert 0.0 < evaporated <= 0.5 * thickness * (1 + 1e-12)
+    np.testing.assert_allclose((before[LIQUID] - state[LIQUID]).sum() * thickness, evaporated, rtol=0, atol=1e-14)
+    gained = thickness * 2e6 * (state["soil_temperature"] - before["soil_temperature"]).sum() / dt
+    np.testing.assert_allclose(gained, 250 + 350 - 50 - 430 - diagnostics[LATENT][0] - diagnostics[SENSIBLE][0],
+                               rtol=0, atol=1e-8)
+
+
+def test_fixed_has_the_properties_without_water():
     fixed, moving = SecondBEST(soil_water="fixed"), SecondBEST()
     assert set(moving.input_properties) - set(fixed.input_properties) == {CONVECTIVE, STRATIFORM}
     assert (set(moving.diagnostic_properties) - set(fixed.diagnostic_properties)

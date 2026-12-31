@@ -264,9 +264,9 @@ def test_second_best_soil_units():
     state_pa["eastward_wind"].values[:] = 5.0
     state_pa["surface_temperature"].values[:] = 295.0
     state_pa["specific_humidity"].values[:] = 0.002
-    # Clay porosity is 0.6; 0.40 liquid puts beta strictly inside (0, 1) (~0.51)
+    # Clay porosity is 0.6; 0.25 liquid puts beta strictly inside (0, 1) (~0.27)
     # so the latent heat flux is sensitive to soil_suction_at_saturation.
-    state_pa["soil_liquid_water_content"].values[-1] = 0.40
+    state_pa["soil_liquid_water_content"].values[-1] = 0.25
     _add_soil_fields(state_pa, soil_type="clay", suction_units="Pa", suction_scale=1.0)
     _add_drag_fields(state_pa, 0.003)
 
@@ -670,7 +670,7 @@ def test_second_best_reports_evaporation_efficiency():
     state["eastward_wind"].values[:] = 5.0
     state["surface_temperature"].values[:] = 295.0
     state["specific_humidity"].values[:] = 0.002
-    state["soil_liquid_water_content"].values[-1, 0, 0] = 0.40
+    state["soil_liquid_water_content"].values[-1, 0, 0] = 0.25
 
     dt = timedelta(seconds=600)
     diag, _ = comp(state, dt)
@@ -694,7 +694,7 @@ def test_second_best_reports_evaporation_efficiency():
     q_sat = huang_q_sat(295.0, p_surf, SimCloud().params)
     pot_evap = bulk_conductance(rho, c_dh, 5.0) * (q_sat - q_air)
     expected = evaporation_efficiency(
-        0.40 / clay["soil_porosity"],
+        0.25 / clay["soil_porosity"],
         0.0,
         pot_evap,
         clay["soil_porosity"],

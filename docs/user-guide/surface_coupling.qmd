@@ -477,7 +477,7 @@ reaches 257.2 K and then cools steadily. The two runs differ by up to 12.6 K in 
 - The emitted longwave stays at the skin temperature of the last radiation call. Over thick ice or
   snow in calm air that is unstable; see
   [what is implicit at the skin](sea_land_ice.qmd#what-is-implicit-at-the-skin-and-calm-air).
-- With `soil_water="fixed"`, a bone-dry `SecondBEST` soil still evaporates about 10⁻²² kg kg⁻¹, because of its
+- With `soil_water="fixed"`, a bone-dry `SecondBEST` soil still evaporates about 10⁻²¹ kg kg⁻¹, because of its
   wetness clamp at 10⁻³.
 - `SeaIce` in `CoupledSurface` on a default state fails, because
   `height_on_ice_interface_levels` is 1-D in the registry and `SeaIce` declares it on the

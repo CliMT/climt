@@ -763,7 +763,7 @@ class TestSecondBEST(ComponentBaseColumn, ComponentBase3D):
 
 
 class TestSecondBESTFixedWater(TestSecondBEST):
-    """The outputs of SecondBEST from before its soil had a water budget."""
+    """Soil water changes by freezing and melting only."""
 
     def get_component_instance(self):
         return climt.SecondBEST(soil_water="fixed")
