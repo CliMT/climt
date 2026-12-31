@@ -595,6 +595,10 @@ def build_jax_gcm(
     require_x64()
     dycore_options = _validate_dycore_options(dycore)
     dt = float(getattr(timestep.total_seconds(), "value", timestep.total_seconds()))
+    if noises and dt < 1.0:
+        # The noise is numbered by the model time in whole seconds.
+        raise CompileError("stochastic needs a timestep of at least 1 s, got {} s: shorter steps "
+                           "would share their noise".format(dt))
     backend = sympl.get_backend()
 
     tracer_names, tracer_props = _get_tracer_specs()

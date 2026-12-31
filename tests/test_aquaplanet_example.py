@@ -1084,9 +1084,8 @@ def test_members_start_equal_and_part(method, parent):
         from gfs_dynamical_core.jax.transforms import s2_inverse
         for i in range(3):
             added = np.asarray(s2_inverse(lnps[i] - parent_lnps, 16, "gl"))
-            assert np.max(np.abs(added.imag)) < 1e-12
-            assert np.sqrt(np.mean(added.real ** 2)) == pytest.approx(3e-3, rel=0.3)
-            np.testing.assert_array_equal(lnps[i][0], parent_lnps[0])     # the global mean
+            assert np.max(np.abs(added.imag)) < 1e-12 < np.max(np.abs(added.real))
+            np.testing.assert_array_equal(lnps[i][:, 15], parent_lnps[:, 15])     # the zonal mean
         assert not np.allclose(lnps[0], lnps[1])
         assert carries["stochastic"] is None
     else:
@@ -1099,6 +1098,81 @@ def test_members_start_equal_and_part(method, parent):
     assert np.all(np.isfinite(temperature))
     for i, j in ((0, 1), (0, 2), (1, 2)):
         assert np.max(np.abs(temperature[i] - temperature[j])) > 1e-4
+
+
+@pytest.mark.jax
+@pytest.mark.parametrize("method", ["sppt", "vorticity", "pressure"])
+def test_amplitude_zero_continues_the_parent_bit_for_bit(method, parent, tmp_path):
+    """From between two radiation steps, so that the parent's cached radiation is needed too."""
+    import json
+    import pickle
+    import jax
+    from examples.aquaplanet.clone_spread import start_members, start_model
+    from examples.aquaplanet.planets import activate, make_physics, make_surface
+    from examples.aquaplanet.run import _make_jax_model
+
+    planet = activate("earth", radiation="cork")
+    grid = get_grid(nx=31, ny=16, nz=10, p_surf_in_Pa=planet.surface_pressure)
+    _, whole = _make_jax_model("gcm", planet, grid, make_physics(planet, radiation="cork"),
+                               make_surface(planet), timedelta(minutes=30))
+    with open(parent, "rb") as f:
+        whole.restore(pickle.load(f)["model"])
+    whole.run(3, outputs=["air_temperature"])
+    checkpoint = tmp_path / "checkpoints" / "ckpt" / "checkpoint.pkl"
+    checkpoint.parent.mkdir(parents=True)
+    checkpoint.write_bytes(pickle.dumps({"model": whole.checkpoint()}))
+    attributes = Path(parent).parents[2] / "attributes.json"
+    (tmp_path / "attributes.json").write_text(json.dumps(json.loads(attributes.read_text())))
+
+    model, state, carry = start_model(checkpoint, method, amplitude=0.0)
+    assert (model.time, model.step_index) == (whole.time, whole.step_index)
+    assert model.step_index == 51
+    states, carries = start_members(model, state, carry, method, [2], amplitude=0.0)
+    one = {name: value if name == "step_index" else jax.tree_util.tree_map(lambda x: x[0], value)
+           for name, value in carries.items()}
+    f = model.run_function(5, outputs=["air_temperature"])
+    after, carry, _ = f({name: value[0] for name, value in states.items()}, model.params, one)
+    whole.run(5, outputs=["air_temperature"])
+    for name, value in whole.state.items():
+        np.testing.assert_array_equal(after[name], value, err_msg=name)
+    assert set(carry) == set(whole.carry)
+    for name in set(carry) - {"stochastic"}:
+        for a, b in zip(jax.tree_util.tree_leaves(carry[name]),
+                        jax.tree_util.tree_leaves(whole.carry[name]), strict=True):
+            np.testing.assert_array_equal(np.asarray(a), np.asarray(b), err_msg=name)
+
+
+@pytest.mark.jax
+@pytest.mark.parametrize("truncation, std", [(8, 5.2e-3), (24, 1.50e-2)])
+def test_pressure_noise_has_the_size_of_plasims(truncation, std):
+    """Uniform numbers in +-eps / (2 sqrt 2) on each real number of PlaSim's coefficients with
+    m > 0: 5.2e-3 at a grid point at T8, 1.50e-2 at T24, for eps = 3e-3."""
+    jax = pytest.importorskip("jax")
+    pytest.importorskip("gfs_dynamical_core.jax.pure_step")
+    jax.config.update("jax_enable_x64", True)
+    from gfs_dynamical_core.jax.transforms import prebuild_kernels, s2_inverse
+    from examples.aquaplanet.clone_spread import AMPLITUDES, _pressure_noise
+
+    L = {8: 16, 24: 40}[truncation]
+    prebuild_kernels(L, "gl")
+    keys = jax.random.split(jax.random.PRNGKey(0), 1000)
+    noise = jax.vmap(lambda key: _pressure_noise(key, AMPLITUDES["pressure"], L, truncation))(keys)
+    n, m = np.meshgrid(np.arange(L), np.arange(-L + 1, L), indexing="ij")
+    used = (m != 0) & (np.abs(m) <= n) & (n <= truncation)
+    assert np.all(np.asarray(noise)[:, ~used] == 0.0)
+    # PlaSim's P has the integral of P**2 over mu equal to 1; an orthonormal harmonic is
+    # P exp(i m lambda) / sqrt(2 pi), so its coefficient is sqrt(2 pi) of PlaSim's
+    plasim = np.asarray(noise)[:, used & (m > 0)] / np.sqrt(2 * np.pi)
+    for part in (plasim.real, plasim.imag):
+        assert np.std(part) == pytest.approx(3e-3 / np.sqrt(24), rel=0.02)
+        assert np.max(np.abs(part)) == pytest.approx(3e-3 / np.sqrt(8), rel=0.01)
+        each = np.std(part, axis=0) / (3e-3 / np.sqrt(24))      # of 1000 numbers: 1.4 %
+        assert np.all(np.abs(each - 1) < 0.07)
+    grid = np.asarray(jax.vmap(lambda one: s2_inverse(one, L, "gl"))(noise))
+    assert np.max(np.abs(grid.imag)) < 1e-12
+    weights = np.polynomial.legendre.leggauss(L)[1] / 2
+    variance = np.sum(weights * np.mean(grid.real ** 2, axis=(0, 2)))
+    assert np.sqrt(variance) == pytest.approx(std, rel=0.02)
 
 
 @pytest.mark.jax
@@ -1173,3 +1247,25 @@ def test_spread_of_known_members():
     # 7 days of independent noise average to 1 / sqrt(7) of it
     weekly = spread(noise, lat, lon, 6.371e6)[1, 0, 6:]
     np.testing.assert_allclose(weekly, points[6:] / np.sqrt(7), rtol=0.2)
+
+
+def test_spread_is_of_the_right_days_and_latitudes():
+    """The spread is (1 + day) (1 + latitude / 30 degrees): 2.5 at 45 N and 0.5 at 45 S, and over
+    the 7 days up to day 7 and day 8 on average 4 and 5 times the first day's."""
+    from examples.aquaplanet.clone_spread import spread
+
+    lat = np.degrees(np.arcsin(np.polynomial.legendre.leggauss(40)[0]))
+    lon = 360.0 * np.arange(79) / 79
+    member = np.array([-1.0, 0.0, 1.0])[:, None, None, None]
+    days = np.arange(1.0, 9.0)
+    values = member * days[:, None, None] * (1 + lat / 30)[:, None] * np.ones(79)
+    band = np.linspace(40.0, 50.0, 1001)
+    area = np.cos(np.radians(band)) / np.sum(np.cos(np.radians(band)))
+    at_points = np.sqrt(np.sum(area * (1 + band / 30) ** 2))
+    in_boxes = np.sum(area * (1 + band / 30))
+    for rows in (slice(None), slice(None, None, -1)):            # either order of latitudes
+        result = spread(values[:, :, rows], lat[rows], lon, 6.371e6)
+        for i, expected in enumerate((at_points, in_boxes)):
+            np.testing.assert_allclose(result[0, i], expected * days, rtol=0.01)
+            np.testing.assert_allclose(result[1, i, 6:], expected * np.array([4.0, 5.0]),
+                                       rtol=0.01)

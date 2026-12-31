@@ -18,12 +18,18 @@ With the two noises all members have one random pattern at the start and a rando
 clones have in a rare-event algorithm (``JaxGCM.reseed``).
 
 ``pressure`` is the perturbation that AI+RES gives PlaSim's clones (arXiv:2510.27066,
-section S4.5): noise added to the spherical harmonics of ln(surface pressure), with an
-amplitude of 3e-3. The paper does not say how its harmonics are normalised, on which the size
-of the perturbation depends. Here the noise is Gaussian, with the same variance for each
-coefficient of total wavenumber 1 to the truncation, and ``--amplitude`` is the standard
-deviation of the change of ln(surface pressure) at a grid point: 3e-3 is 3 hPa. The global
-mean is left alone. The physics of the first step still sees the unperturbed pressure.
+section S4.5): noise of amplitude eps = 3e-3, which is ``--amplitude``, added to the spherical
+harmonics of ln(surface pressure). The paper does not say how they are normalised, so what is
+done here is a reading of PlaSim's code, which its authors may have changed. ``subroutine
+noise`` (plasim.f90, KICK = 1) adds a number drawn uniformly from +-eps / (2 sqrt 2), of standard
+deviation eps / sqrt(24), to the real and to the imaginary part of every coefficient with zonal
+wavenumber m > 0, and none to those with m = 0. PlaSim's field is
+c_0 + 2 Re sum_m c_m exp(i m lambda) (fftmod.f90), with Legendre functions whose square has the
+integral 1 over the sine of latitude (legmod.f90). So at truncation T the standard deviation of
+ln(surface pressure) at a grid point is eps sqrt(T (T + 1) / 24), averaged over the
+globe: for 3e-3 it is 0.015 or 15 hPa at T24, and 0.026 at PlaSim's T42. (The paper that AI+RES
+follows, arXiv:1709.03757, writes of a range of +-eps sqrt 2, which is four times as wide.) The zonal
+mean is left alone, and the physics of the first step still sees the unperturbed pressure.
 
 Into ``--out`` go, for each member, ``member_<i>.nc`` with the daily means of the temperature at
 2 m and of the height of the 500 hPa surface, and then ``spread.nc``: the standard deviation
@@ -65,7 +71,7 @@ from examples.aquaplanet.run import DAY, MAIN_REPO_ROOT, _make_jax_model  # noqa
 
 DEFAULT_OUT = str(MAIN_REPO_ROOT / "debug_data" / "clone_spread")
 #: Each method's amplitude: SPPT's standard deviation, the wind's energy input in m^2 s^-3,
-#: and the standard deviation of the change of ln(surface pressure).
+#: and PlaSim's eps for the coefficients of ln(surface pressure).
 AMPLITUDES = {
     "sppt": SPPT.standard_deviation,
     "vorticity": VorticityNoise.energy_input_rate,
@@ -118,30 +124,36 @@ def start_model(checkpoint, method: str, amplitude: float | None = None, seed: i
     state, carry = dict(model.state), model.carry
     noise = _noise(method, AMPLITUDES[method] if amplitude is None else amplitude, seed)
     if noise is not None:
-        model = build(noise)
+        parent, model = model, build(noise)
+        model.time, model.step_index = parent.time, parent.step_index
         state = {**model.state, **state}
         carry = {**carry, "stochastic": model.carry["stochastic"]}
     return model, state, carry
 
 
-def _perturb_pressure(model, carry, amplitude: float, seed: int):
-    """``carry`` with noise on ln(surface pressure); see the top of this file."""
+def _pressure_noise(key, eps: float, L: int, truncation: int):
+    """PlaSim's noise on ln(surface pressure) as the dynamics' coefficients ``(L, 2L - 1)``; see
+    the top of this file."""
     import jax
     import jax.numpy as jnp
-    from climt._core.random_pattern_jax import noise
     from gfs_dynamical_core.jax.transforms import enforce_triangular_truncation
 
-    spec_state = carry["spec_state"]
-    L = spec_state.log_surface_pressure.shape[0]
-    # The model's own truncation: GFS keeps n_lon / 3 - 2.
-    truncation = model._gfs_setup.trans_config.truncation
-    # Each of the (truncation + 1)**2 - 1 coefficients has variance 2 std**2, and the variance
-    # on the grid is their sum over 4 pi.
-    std = amplitude * np.sqrt(2.0 * np.pi / ((truncation + 1) ** 2 - 1))
-    added = std * noise(jax.random.PRNGKey(seed), L)
-    added = enforce_triangular_truncation(added.at[0].set(0.0), L, truncation)
+    width = eps / np.sqrt(2.0)
+    parts = jax.random.uniform(key, (2, L, 2 * L - 1), jnp.float64, -width / 2, width / 2)
+    # The dynamics' harmonics are orthonormal on the sphere: PlaSim's P exp(i m lambda), over
+    # sqrt(2 pi). Column L - 1 is m = 0.
+    noise = np.sqrt(2.0 * np.pi) * (parts[0] + 1j * parts[1]).at[:, L - 1].set(0.0)
+    return enforce_triangular_truncation(noise, L, truncation)
+
+
+def _perturb_pressure(model, carry, eps: float, seed: int):
+    """``carry`` with PlaSim's noise on ln(surface pressure)."""
+    import jax
+
+    transforms, spec_state = model._gfs_setup.trans_config, carry["spec_state"]
+    noise = _pressure_noise(jax.random.PRNGKey(seed), eps, transforms.L, transforms.truncation)
     return {**carry, "spec_state": spec_state.replace(
-        log_surface_pressure=jnp.asarray(spec_state.log_surface_pressure + added))}
+        log_surface_pressure=spec_state.log_surface_pressure + noise)}
 
 
 def start_members(model, state, carry, method: str, members: list[int],

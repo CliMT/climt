@@ -107,7 +107,11 @@ PYTHONPATH=$GFS_PURE_STEP:$PWD conda run -n climt-dev python examples/aquaplanet
 ```
 
 `--method` is `sppt`, `vorticity` or `pressure`, a single perturbation of ln(surface pressure) at the
-start with no noise afterwards; `--amplitude` changes its size. Each member's daily means of the
+start with no noise afterwards; `--amplitude` changes its size. For `pressure` it is the ε of AI+RES
+(arXiv:2510.27066), 3e-3 by default. The paper does not give the normalisation of its harmonics, so
+this follows PlaSim's code: noise of standard deviation ε/√24 on each real number of PlaSim's
+coefficients with zonal wavenumber above 0, which is about 15 hPa at a grid point at T24. Its authors
+may have changed that routine. Each member's daily means of the
 temperature at 2 m and of the height of 500 hPa are in `member_<i>.nc`. `spread.nc` has the standard
 deviation between the members, at the grid points and for means over boxes about 1000 km wide, of
 daily and of running 7-day means. The members run `--batch` at a time (default 4); a repeated

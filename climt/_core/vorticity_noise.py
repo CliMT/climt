@@ -32,8 +32,9 @@ class VorticityNoise:
     This does not conserve energy: it adds kinetic energy and takes no heat for it.
     What it adds to each column in a step is in the state as
     ``tendency_of_atmosphere_kinetic_energy_content_due_to_stochastic_perturbation``
-    (W m^-2). The default rate is about 0.1 W m^-2 over a whole column, a twentieth of
-    what the atmosphere dissipates. It is a first guess, to be tuned.
+    (W m^-2). With the taper the default rate is nominally 0.08 W m^-2 over a whole
+    column, a few per cent of what the atmosphere dissipates; an aquaplanet gained 0.05
+    to 0.08 in its first days with the noise. It is a first guess, to be tuned.
 
     Attributes
     ----------

@@ -599,9 +599,11 @@ per second. So the root mean square of f is
 
 $$\sqrt{\texttt{energy\_input\_rate} \,/\, \texttt{decorrelation\_time}}$$
 
-at every grid point of every grid: 2.2 × 10⁻⁵ m s⁻², or 1.9 m/s per day, by default. That
-is about 0.1 W m⁻² for a whole column, a twentieth of what the atmosphere dissipates. The
-default is a first guess, to be tuned.
+at every grid point of every grid where μ = 1: 2.2 × 10⁻⁵ m s⁻², or 1.9 m/s per day, by default.
+With the taper that is nominally 0.08 W m⁻² for a whole column, a few per cent of what the
+atmosphere dissipates. An aquaplanet gained 0.05 to 0.08 W m⁻² in the global mean of its
+first three days with the noise. The default is a first guess, to be tuned. The timestep must be at least 1 s, with SPPT too: the noise is
+numbered by the model time in whole seconds.
 
 `tendency_of_atmosphere_kinetic_energy_content_due_to_stochastic_perturbation` (W m⁻²), in the
 state only with this noise, is what it added to each column in the step: the column integral of

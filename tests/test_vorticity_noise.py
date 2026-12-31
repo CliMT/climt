@@ -32,6 +32,7 @@ from gfs_dynamical_core.jax.transforms import (  # noqa: E402
     get_gaussian_latitudes, grid_to_spectral, s2_forward)
 
 from climt._core import gcm_jax, sppt_jax  # noqa: E402
+from climt._core.random_pattern_jax import vertical_taper  # noqa: E402
 from climt._core.vorticity_noise_jax import (  # noqa: E402
     KINETIC_ENERGY_TENDENCY, add_wind_tendency, forcing_std, initial_streamfunction,
     next_streamfunction, random_key, wind_tendency)
@@ -201,6 +202,17 @@ def test_other_values_of_stochastic_are_refused(bad):
         _build(bad)
 
 
+@pytest.mark.parametrize("stochastic", [SPPT(), VorticityNoise(), (SPPT(), VorticityNoise())])
+def test_steps_below_a_second_are_refused(stochastic):
+    # the noise is numbered by whole seconds, so such steps would share it
+    with pytest.raises(climt.CompileError, match="1 s"):
+        climt.build_gcm({}, timestep=timedelta(milliseconds=999), stochastic=stochastic)
+    for timestep, noise in ((timedelta(seconds=1), stochastic), (timedelta(seconds=0.5), None)):
+        with pytest.raises(Exception) as error:         # there is no state
+            climt.build_gcm({}, timestep=timestep, stochastic=noise)
+        assert "1 s" not in str(error.value)
+
+
 def test_equal_seeds_give_independent_noises():
     """No shared random numbers: the correlation of the two noises over all coefficients of
     200 seeds is that of independent numbers (0.01), for the initial patterns and for what the
@@ -325,7 +337,9 @@ def test_energy_diagnostic_matches_the_change_of_the_added_wind(monkeypatch):
     monkeypatch.setattr(gcm_jax, "perturb_tendencies", sppt)
     monkeypatch.setattr(gcm_jax, "add_wind_tendency", noise)
     monkeypatch.setattr(gcm_jax, "gfs_step", dynamics)
-    model = _run(_build((VorticityNoise(seed=5), SPPT(seed=5))), 2)
+    # tapers unlike SPPT's, which are the defaults
+    config = VorticityNoise(seed=5, surface_taper=(0.8, 0.6), stratosphere_taper=(0.1, 0.4))
+    model = _run(_build((config, SPPT(seed=5))), 2)
     before = dict(model.state)
     with jax.disable_jit():
         after, carry = model._step(model.state, model.params, model.carry)
@@ -343,13 +357,20 @@ def test_energy_diagnostic_matches_the_change_of_the_added_wind(monkeypatch):
     assert np.max(np.abs(gain)) > 0
     assert_allclose(np.asarray(after[KINETIC_ENERGY_TENDENCY]), gain, rtol=0,
                     atol=1e-11 * np.max(np.abs(gain)))
-    # the pattern of the end of the step, in full in the free troposphere, none at the ground
+    # the pattern of the end of the step, at each level times this noise's own taper (which the
+    # model takes at a surface pressure of 1000 hPa)
     psi = carry["stochastic"]["vorticity_noise"]["streamfunction"]
     u, v = wind_tendency(psi, model._gfs_setup.trans_config)
-    middle = np.argmin(np.abs(pressure[:-1].mean(axis=(1, 2)) - 5e4))
-    assert_allclose(added["eastward_wind"][middle], u, rtol=0, atol=1e-12 * np.max(np.abs(u)))
-    assert_allclose(added["northward_wind"][middle], v, rtol=0, atol=1e-12 * np.max(np.abs(v)))
-    assert_allclose(added["eastward_wind"][0], 0.0, atol=1e-12 * np.max(np.abs(u)))
+    p_over_ps = np.mean(before["air_pressure"], axis=(1, 2)) / np.mean(
+        before["surface_air_pressure"])
+    own, sppts = (np.asarray(vertical_taper(c, p_over_ps)) for c in (config, SPPT()))
+    assert np.max(np.abs(own - sppts)) > 0.5
+    for name, wind in (("eastward_wind", u), ("northward_wind", v)):
+        wind = np.asarray(wind)
+        factor = np.sum(added[name] * wind, axis=(1, 2)) / np.sum(wind ** 2)
+        assert_allclose(factor, own, atol=0.02, err_msg=name)
+        assert_allclose(added[name], factor[:, None, None] * wind, rtol=0,
+                        atol=1e-12 * np.max(np.abs(wind)), err_msg=name)
 
 
 def test_wrong_checkpoint_is_refused_by_name():
