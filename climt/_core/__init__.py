@@ -35,6 +35,7 @@ from .util import (
 from .registry import list_components
 from .sppt import SPPT
 from .versions import show_versions
+from .vorticity_noise import VorticityNoise
 
 __all__ = (
     "mass_to_volume_mixing_ratio",
@@ -78,6 +79,7 @@ __all__ = (
     "ColumnModel",
     "RunResult",
     "SPPT",
+    "VorticityNoise",
     "PlanetDate",
     "planet_date",
     "planet_day",

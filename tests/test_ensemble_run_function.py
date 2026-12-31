@@ -158,7 +158,7 @@ def test_members_keep_their_own_clock():
     day = shortwave > 0
     assert not np.allclose(shortwave[0], shortwave[1])
     assert np.any(day[0] & ~day[1]) and np.any(day[1] & ~day[0])
-    patterns = np.asarray(carries["stochastic"]["pattern"])
+    patterns = np.asarray(carries["stochastic"]["sppt"]["pattern"])
     assert not np.allclose(patterns[0], patterns[1])
     for i, carry in enumerate((first, second)):
         state, _, single = _alone(model, _plan(), 6, model.state, carry)
