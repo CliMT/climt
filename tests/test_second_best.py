@@ -118,6 +118,8 @@ def test_second_best_empty_list_reads_state():
         "surface_upward_latent_heat_flux",
         "evaporation_rate",
         "surface_evaporation_efficiency",
+        "runoff_rate",
+        "subsurface_runoff_rate",
     }
     cp = get_constant("heat_capacity_of_dry_air_at_constant_pressure", "J/kg/degK")
     t1 = float(state["air_temperature"].to_units("degK").values[0, 0, 0])
@@ -158,7 +160,8 @@ def test_second_best_passes_through_non_land_columns_unchanged():
     assert np.isclose(new["surface_temperature"].values[0, 2], 260.0)
     assert np.allclose(new["soil_temperature"].values[:, 0, 2], 255.0)
     own = ("surface_upward_sensible_heat_flux", "surface_upward_latent_heat_flux",
-           "evaporation_rate", "surface_evaporation_efficiency")
+           "evaporation_rate", "surface_evaporation_efficiency", "runoff_rate",
+           "subsurface_runoff_rate")
     for name, arr in diag.items():
         for col in (1, 2):
             if name in own:
@@ -208,7 +211,8 @@ def test_second_best_nan_off_land():
         vals = arr.values
         if name in ("surface_upward_sensible_heat_flux",
                     "surface_upward_latent_heat_flux", "evaporation_rate",
-                    "surface_evaporation_efficiency"):
+                    "surface_evaporation_efficiency", "runoff_rate",
+                    "subsurface_runoff_rate"):
             assert np.all(np.isfinite(vals)), name
             assert np.all(vals[0, 1:] == 0.0), name
         else:
@@ -260,9 +264,9 @@ def test_second_best_soil_units():
     state_pa["eastward_wind"].values[:] = 5.0
     state_pa["surface_temperature"].values[:] = 295.0
     state_pa["specific_humidity"].values[:] = 0.002
-    # Clay porosity is 0.6; 0.40 liquid puts beta strictly inside (0, 1) (~0.51)
+    # Clay porosity is 0.6; 0.25 liquid puts beta strictly inside (0, 1) (~0.27)
     # so the latent heat flux is sensitive to soil_suction_at_saturation.
-    state_pa["soil_liquid_water_content"].values[-1] = 0.40
+    state_pa["soil_liquid_water_content"].values[-1] = 0.25
     _add_soil_fields(state_pa, soil_type="clay", suction_units="Pa", suction_scale=1.0)
     _add_drag_fields(state_pa, 0.003)
 
@@ -666,7 +670,7 @@ def test_second_best_reports_evaporation_efficiency():
     state["eastward_wind"].values[:] = 5.0
     state["surface_temperature"].values[:] = 295.0
     state["specific_humidity"].values[:] = 0.002
-    state["soil_liquid_water_content"].values[-1, 0, 0] = 0.40
+    state["soil_liquid_water_content"].values[-1, 0, 0] = 0.25
 
     dt = timedelta(seconds=600)
     diag, _ = comp(state, dt)
@@ -690,7 +694,7 @@ def test_second_best_reports_evaporation_efficiency():
     q_sat = huang_q_sat(295.0, p_surf, SimCloud().params)
     pot_evap = bulk_conductance(rho, c_dh, 5.0) * (q_sat - q_air)
     expected = evaporation_efficiency(
-        0.40 / clay["soil_porosity"],
+        0.25 / clay["soil_porosity"],
         0.0,
         pot_evap,
         clay["soil_porosity"],
@@ -725,7 +729,8 @@ def test_second_best_list_outputs_are_nan_off_land():
         name for name in comp.diagnostic_properties
         if name not in ("surface_upward_sensible_heat_flux",
                         "surface_upward_latent_heat_flux", "evaporation_rate",
-                        "surface_evaporation_efficiency")
+                        "surface_evaporation_efficiency", "runoff_rate",
+                        "subsurface_runoff_rate")
     ]
     assert "surface_roughness_length" in land_only
     for name in land_only:

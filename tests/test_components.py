@@ -752,14 +752,21 @@ class TestSecondBEST(ComponentBaseColumn, ComponentBase3D):
         return climt.SecondBEST()
 
     def get_1d_input_state(self, component=None):
-        state = super(TestSecondBEST, self).get_1d_input_state(component)
+        state = super().get_1d_input_state(component)
         state["area_type"].values[:] = "land"
         return state
 
     def get_3d_input_state(self, component=None):
-        state = super(TestSecondBEST, self).get_3d_input_state(component)
+        state = super().get_3d_input_state(component)
         state["area_type"].values[:] = "land"
         return state
+
+
+class TestSecondBESTFixedWater(TestSecondBEST):
+    """Soil water changes by freezing and melting only."""
+
+    def get_component_instance(self):
+        return climt.SecondBEST(soil_water="fixed")
 
 
 #

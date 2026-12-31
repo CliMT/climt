@@ -57,6 +57,13 @@ def array_namespace(*arrays):
     return jnp
 
 
+def numpy_unless_declared(cls) -> None:
+    """Call from ``__init_subclass__``: a subclass with its own ``array_call`` has no JAX path unless it sets
+    ``has_jax_kernel = True`` itself, instead of inheriting the claim."""
+    if "array_call" in vars(cls) and "has_jax_kernel" not in vars(cls):
+        cls.has_jax_kernel = False
+
+
 def count_jaxpr_equations(function, *args) -> int:
     """Trace function(*args) with jax.make_jaxpr and return the number of
     equations, descending into every nested jaxpr (jit, scan, cond, while

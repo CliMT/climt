@@ -77,6 +77,13 @@ def _soil_enthalpy(state):
             * float(np.sum(state["soil_temperature"].values)))
 
 
+def _soil_water(state):
+    """Liquid and ice of the soil, m of water."""
+    z = state["height_on_soil_interface_levels"].values
+    return abs(z[1] - z[0]) * float(np.sum(state["soil_liquid_water_content"].values
+                                           + state["soil_ice_content"].values))
+
+
 def _set(state, **values):
     for name, value in values.items():
         state[name].values[...] = value
@@ -242,19 +249,20 @@ def test_column_energy_and_water_close_over_land():
         (dH + dE) / dt = (SW_down - SW_up - OLR)_top + F_old - F_new,
     with E_soil = cv dz sum(T).
 
-    Water: SecondBEST has no water store that evaporation draws on, so the water of its latent
-    flux goes to the air through the boundary layer, as the latent flux in the state at the start
-    of the step, over Lv:  dW / dt = LH_old / Lv   (kg m^-2 s^-1).
+    Water: the air takes the water of the latent flux in the state at the start of the step,
+    dW / dt = LH_old / Lv (kg m^-2 s^-1), and the soil loses that of the flux it reports at the end,
+    LH_new / Lv, besides what drains and runs off.
     """
     _, _, Lv = _constants()
     boundary_layer = _boundary_layer()
     state, radiation, surface = _land_column(boundary_layer)
     assert _first_response(copy_state(state), radiation, boundary_layer) > 0.0
     seconds = HALF_HOUR.total_seconds()
-    energy, water, latent = [], [], []
+    energy, water, latent, soil_water = [], [], [], []
+    rho_w = get_constant("density_of_liquid_water", "kg m^-3")
     for _ in range(48):
         h0, w0 = _air_content(state)
-        e0 = _soil_enthalpy(state)
+        e0, s0 = _soil_enthalpy(state), _soil_water(state)
         f_old = _value(state, SENSIBLE) + _value(state, LATENT)
         lh_old = _value(state, LATENT)
         top_sw = (_value_at(state, "downwelling_shortwave_flux_in_air", -1)
@@ -267,6 +275,9 @@ def test_column_energy_and_water_close_over_land():
                       - (top_sw + top) - (f_old - f_new))
         water.append((w1 - w0) / seconds - lh_old / Lv)
         latent.append(abs(lh_old))
+        soil_water.append((_soil_water(state) - s0) / seconds + _value(state, LATENT) / Lv / rho_w
+                          + _value(state, "runoff_rate") + _value(state, "subsurface_runoff_rate"))
+    assert np.max(np.abs(soil_water)) * seconds < 1e-12      # m
     assert np.mean(np.abs(energy)) < 1e-9
     assert np.mean(np.abs(water)) < 1e-9 / Lv      # kg m^-2 s^-1: 1e-9 W m^-2 of latent heat
     assert max(latent) > 10.0                      # evaporating: the water test is not vacuous
@@ -477,7 +488,7 @@ def _relaxed_land_run(air_response, steps, order, substeps):
     ``SecondBEST(implicit_surface_flux=True)`` in ``CoupledSurface`` (``fluxes="model"``) under
     the ``StableBoundaryLayer``, fixed radiation at the surface (shortwave 300 W m^-2 down and
     80 up, longwave 330 down and 400 up), the air relaxed to 284 K, 5 g/kg and 8 m/s as in
-    ``_relaxed_ice_column``. A 15 cm soil of three layers (wetness 0.38, unfrozen, so its water
+    ``_relaxed_ice_column``. A 15 cm soil of three layers (wetness 0.2317, unfrozen, so its water
     does not change) keeps the slowest mode at a factor of about 0.96 per 30 min step; after 400
     steps the distance left is about 1e-6 K and 1e-5 W m^-2. ``order`` is one of ``ORDERS``;
     ``substeps`` calls the boundary layer that many times per step. Returns the skin temperature
@@ -486,13 +497,14 @@ def _relaxed_land_run(air_response, steps, order, substeps):
     the returned array is read-only.
     """
     boundary_layer = _boundary_layer()
-    second_best = SecondBEST(implicit_surface_flux=True, air_response=air_response)
+    # a soil that dries has no fixed point of its fluxes
+    second_best = SecondBEST(implicit_surface_flux=True, air_response=air_response, soil_water="fixed")
     surface = CoupledSurface([Surface(second_best, "land", fluxes="model")])
     grid = get_grid(nx=1, ny=1, nz=10, n_soil_interface_levels=4)
     state = get_default_state([boundary_layer, second_best], grid_state=grid)
     heights = state["height_on_soil_interface_levels"]
     heights.values[...] = np.linspace(0.0, 0.15, 4).reshape(heights.shape)
-    _set(state, area_type="land", soil_liquid_water_content=0.38, soil_ice_content=0.0,
+    _set(state, area_type="land", soil_liquid_water_content=0.2317, soil_ice_content=0.0,
          soil_temperature=290.0, surface_temperature=290.0, air_temperature=284.0,
          specific_humidity=5e-3, eastward_wind=8.0, downwelling_longwave_flux_in_air=330.0,
          upwelling_longwave_flux_in_air=400.0)
@@ -731,11 +743,11 @@ def test_column_restart_exact(order):
 def test_dry_column_stays_dry():
     """Bone-dry soil, q = 0 everywhere: no water appears in the air.
 
-    SecondBEST clamps its soil wetness Theta to 1e-3 (BEST, and its cached outputs), so beta of
-    dry soil is about 4e-21, not exactly 0, and q after 48 steps is about 1e-22 kg/kg. The test
-    bounds q at 1e-20 kg/kg (a million times below what the old coupled mode put in on its first
-    call) and checks R reaches the surface; ``tests/test_air_response_surfaces.py`` has the
-    exact beta = 0 case of the formula."""
+    SecondBEST limits its evaporation to the water of the top layer, so that of dry soil is exactly 0.
+    (With ``soil_water="fixed"`` beta is about 9e-20, from the clamp of the wetness at 1e-3, and q after 48
+    steps about 2e-21 kg/kg.) The test bounds q at 1e-20 kg/kg (a million times below what the old coupled
+    mode put in on its first call) and checks R reaches the surface; ``tests/test_air_response_surfaces.py``
+    has the exact beta = 0 case of the formula."""
     boundary_layer = _boundary_layer()
     state, radiation, surface = _land_column(boundary_layer, soil_liquid=0.0, humidity=0.0)
     for _ in range(48):

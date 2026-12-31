@@ -5,6 +5,30 @@ History
 Unreleased
 ----------
 
+* **Changed** — ``SecondBEST``'s soil has a water budget: rain wets it and evaporation dries it. Before, its water
+  changed by freezing and melting only, so no dry spell could dry the soil. ``SecondBEST()`` now reads
+  ``convective_precipitation_rate`` and ``stratiform_precipitation_rate`` and reports ``runoff_rate`` and the new
+  quantity ``subsurface_runoff_rate``, what leaves the bottom (``drains=False`` closes it). Liquid diffuses
+  and drains between the layers. Water, liquid and ice, closes to round-off in every column and step, and the
+  soil loses exactly the evaporation that the air receives. A bone-dry soil no longer evaporates.
+  ``SecondBEST(soil_water="fixed")`` keeps the soil's water constant apart from freezing and melting, as before.
+* **Fixed** — ``SecondBEST``'s limit on evaporation lacked the square root of BEST Eq. 8.9, with both values of
+  ``soil_water``. Dry soil gave the air too little water, 20 times too little in clay with steps of 10 minutes and 50
+  times with an hour, and with an hour full clay and wet sand gave none at all. Clay at 0.3 m³ m⁻³ now
+  evaporates 4.8 mm/day at first under 120 W m⁻² (it was 1.3), and 18 mm in 30 days without rain (10).
+* **Fixed** — Dew forms on ``SecondBEST``'s soil at the potential rate (beta = 1, BEST Eq. 8.5), with both values of
+  ``soil_water``. Before, none formed on unfrozen soil (climt issue 307). It wets the soil or, where the pores are
+  full, runs off. In 30 days of humid air (18 g/kg) 7.3 mm form on clay, and the surface stays 1.0 K warmer
+  at night. Columns and steps without dew do not change.
+* **Fixed** — ``SecondBEST`` with another condensible than water. It turned mass into depth with the density of
+  water, and its latent heat was not the one of the boundary layers, so that with the Titan profile the soil lost
+  less than half of the methane that the air gained. Results with water do not change.
+* **Added** — ``SecondBEST``, ``SoilProperties`` and ``BareSoilAlbedo`` run on JAX, and ``SecondBEST`` can be the land
+  of ``build_column_model(backend="jax")`` and ``build_gcm``.
+* **Added** — ``examples/amip/run.py --land second-best`` runs the JAX AMIP with ``SecondBEST`` on land
+  (``--soil-levels``, default 20 over 2 m). The default is still the bucket. Its output has the soil's water, ice and
+  temperature, evaporation and both runoff rates, as daily means over land and monthly maps, and the water in
+  the soil at the end of each day and month, so that the water budget can be closed from the files.
 * **Added** — ``build_gcm(stochastic=climt.SPPT(...))`` multiplies the summed physics tendencies of
   temperature, wind and humidity by a random pattern (SPPT). A restart repeats the run bit for bit, and
   ``JaxGCM.reseed`` gives a carry another random key. Without it results do not change. SPPT does not

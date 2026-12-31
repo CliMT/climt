@@ -3,6 +3,7 @@
 import numpy as np
 from sympl import DiagnosticComponent
 
+from climt._core.jax_support import numpy_unless_declared
 
 #: Bare-soil properties indexed by CF ``soil_type`` name, in SI units matching
 #: :attr:`SoilProperties.diagnostic_properties`.
@@ -50,7 +51,16 @@ class SoilProperties(DiagnosticComponent):
     to its hydraulic, thermal, radiative, and roughness properties in
     :data:`SOIL_TYPES`. Raises :class:`ValueError` if any cell has an unknown
     ``soil_type``.
+
+    ``soil_type`` is a NumPy string array whatever the state's backend, and so
+    are the properties NumPy arrays: under JAX they are constants.
     """
+
+    has_jax_kernel = True
+
+    def __init_subclass__(cls, **kwargs):
+        super().__init_subclass__(**kwargs)
+        numpy_unless_declared(cls)
 
     input_properties = {
         "soil_type": {"dims": ["*"], "units": "dimensionless"},

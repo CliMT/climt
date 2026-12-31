@@ -1146,6 +1146,8 @@ default_values = {
         "value": 285.0, "units": "degK", "domain": "land_horizontal"},
     "runoff_rate": {
         "value": 0.0, "units": "m s^-1", "domain": "land_horizontal"},
+    "subsurface_runoff_rate": {
+        "value": 0.0, "units": "m s^-1", "domain": "land_horizontal"},
     "sea_surface_temperature": {
         "value": 300.0,
         "units": "degK",
