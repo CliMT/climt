@@ -16,6 +16,9 @@ Unreleased
   ``soil_water``. Dry soil gave the air too little water, 20 times too little in clay with steps of 10 minutes and 50
   times with an hour, and with an hour full clay and wet sand gave none at all. Clay at 0.3 m³ m⁻³ now
   evaporates 4.8 mm/day at first under 120 W m⁻² (it was 1.3), and 18 mm in 30 days without rain (10).
+* **Fixed** — ``SecondBEST`` with another condensible than water. It turned mass into depth with the density of
+  water, and its latent heat was not the one of the boundary layers, so that with the Titan profile the soil lost
+  less than half of the methane that the air gained. Results with water do not change.
 * **Added** — ``SecondBEST``, ``SoilProperties`` and ``BareSoilAlbedo`` run on JAX, and ``SecondBEST`` can be the land
   of ``build_column_model(backend="jax")`` and ``build_gcm``.
 * **Added** — ``examples/amip/run.py --land second-best`` runs the JAX AMIP with ``SecondBEST`` on land

@@ -143,6 +143,10 @@ class SecondBEST(Stepper):
     snow brings no cold into the soil (climt issue 289). Water carries no heat when it enters, moves
     or leaves, and the heat capacity and conductivity of the soil do not depend on its water.
 
+    Depths and shares of volume are those of the planet's condensible as a liquid, water or, on Titan, methane, with its
+    own density, latent heats and freezing point. The hydraulic properties of ``SoilProperties`` are those
+    of water: give a component with others in ``diagnostics``.
+
     The first level is the skin of the soil: surface temperature and evaporation are those of the whole
     top layer. The default soil grid has 4 levels over 2 m, a top layer of 0.67 m, too thick for
     a daily cycle; ``n_soil_interface_levels=20`` gives 0.1 m.
@@ -225,13 +229,15 @@ class SecondBEST(Stepper):
         self._Lv = float(get_constant("latent_heat_of_vaporization", "J/kg"))
         self._Lf = float(get_constant("latent_heat_of_fusion", "J/kg"))
         self._Tf = float(get_constant("freezing_temperature_of_liquid_phase", "degK"))
-        self._rho_w = float(get_constant("density_of_liquid_water", "kg/m^3"))
+        self._rho_l = float(get_constant("density_of_liquid_water", "kg/m^3"))
         self._cp = float(get_constant(
             "heat_capacity_of_dry_air_at_constant_pressure", "J kg^-1 K^-1"))
         self._rd = float(get_constant("gas_constant_of_dry_air", "J kg^-1 K^-1"))
         cc = get_condensible_constants()
-        # bulk_fluxes' evaporation rate uses the active condensible's liquid density.
-        self._rho_liquid = self._rho_w if cc.is_water else float(cc.rho_l)
+        if not cc.is_water:
+            # What every component has for the active condensible: the latent heat with which a boundary layer turns
+            # the flux into vapour, and the density with which rain is a depth of liquid.
+            self._Lv, self._rho_l = float(cc.Lv), float(cc.rho_l)
         super(SecondBEST, self).__init__(**kwargs)
 
     def _list_outputs(self, state, land_mask):
@@ -259,7 +265,7 @@ class SecondBEST(Stepper):
         E = beta g (q_sat - q1*) / (1 + beta g R) then reduces at a fixed point
         (q1 = q1* + R E) to E = beta g (q_sat - q1), the R = 0 flux. PE against q1* would lower
         beta and give E_max / (1 + beta g R) there instead."""
-        g, Lv, Lf, rho_w = self._g, self._Lv, self._Lf, self._rho_w
+        g, Lv, Lf, rho_l = self._g, self._Lv, self._Lf, self._rho_l
         wind = lowest_level_wind_speed(
             field("northward_wind", 0), field("eastward_wind", 0), xp=xp, minimum=self._min_wind)
         T_air = field("air_temperature", 0)
@@ -280,18 +286,18 @@ class SecondBEST(Stepper):
 
         C_Dh = field("surface_drag_coefficient_for_heat_in_air")
         porosity = field("soil_porosity")
-        K_H0 = rho_w * field("soil_hydraulic_conductivity_at_saturation")
-        psi_0 = -field("soil_suction_at_saturation") / (rho_w * g)
+        K_H0 = rho_l * field("soil_hydraulic_conductivity_at_saturation")
+        psi_0 = -field("soil_suction_at_saturation") / (rho_l * g)
         soil_Xw, soil_Xi = field("soil_liquid_water_content"), field("soil_ice_content")
 
         potential_evap = bulk_conductance(rho, C_Dh, wind) * (q_sat - q_state)
         beta = evaporation_efficiency(
             soil_Xw[-1] / porosity, soil_Xi[-1] / porosity, potential_evap, porosity,
-            field("soil_water_retention_exponent"), K_H0, psi_0, dt, rho_w, Lv, Lf,
+            field("soil_water_retention_exponent"), K_H0, psi_0, dt, rho_l, Lv, Lf,
         )
         if self._water_moves:
             beta = limited_evaporation_efficiency(
-                beta, potential_evap, soil_Xw, soil_Xi, rain, porosity, dz, dt, rho_w)
+                beta, potential_evap, soil_Xw, soil_Xi, rain, porosity, dz, dt, rho_l)
         return dict(wind=wind, rho=rho, T_air=T_air, q_air=q_air, T_surf=T_surf, q_sat=q_sat,
                     dq_sat=dq_sat, C_Dh=C_Dh, beta=beta)
 
@@ -339,7 +345,7 @@ class SecondBEST(Stepper):
     def _step_land(self, field, dt, xp):
         """The land cells after ``dt`` seconds, ``{name: values}`` of the outputs and of the own diagnostics.
         ``field(name, at=...)`` gives a quantity on these cells, of its part ``at``."""
-        Lv, Lf, Tf, rho_w = self._Lv, self._Lf, self._Tf, self._rho_w
+        Lv, Lf, Tf, rho_l = self._Lv, self._Lf, self._Tf, self._rho_l
         z = field("height_on_soil_interface_levels")
         dz = xp.abs(z[1] - z[0]) if z.shape[0] > 1 else 0.5
         rain = sum(field(name) for name in RAIN) if self._water_moves else None
@@ -355,7 +361,7 @@ class SecondBEST(Stepper):
         bulk = bulk_fluxes(
             wind, T_surf, T_air, q_sat, q_air, rho,
             bulk_coefficient=C_Dh, latent_heat=Lv, beta=beta,
-            heat_capacity=self._cp, liquid_density=self._rho_liquid,
+            heat_capacity=self._cp, liquid_density=self._rho_l,
             air_response=response,
         )
         shf, lhf, evap = bulk["sensible_heat_flux"], bulk["latent_heat_flux"], bulk["evaporation_rate"]
@@ -381,7 +387,7 @@ class SecondBEST(Stepper):
         )
         soil_T, soil_Xw, soil_Xi, applied = _best_subsurface_step(
             field("soil_temperature"), field("soil_liquid_water_content"), field("soil_ice_content"),
-            net, dt, dz, kappa, cv, Tf, Lf, rho_w, d_total, T_surf)
+            net, dt, dz, kappa, cv, Tf, Lf, rho_l, d_total, T_surf)
 
         # 6. Implicit flux correction matching the flux the subsurface applied.
         if self._implicit:
@@ -390,19 +396,19 @@ class SecondBEST(Stepper):
             change = xp.where(pos, (net - applied) / safe_d_total, 0.0)
             shf = shf + d_sensible * change
             lhf = lhf + d_latent * change
-            evap = xp.where(pos, lhf / (Lv * rho_w), evap)
+            evap = xp.where(pos, lhf / (Lv * rho_l), evap)
 
         # 7. The soil's water, with the evaporation the air receives.
         water = {}
         if self._water_moves:
-            asked = lhf / (Lv * rho_w)
+            asked = lhf / (Lv * rho_l)
             soil_T, soil_Xw, soil_Xi, evap = take_evaporation(
-                soil_T, soil_Xw, soil_Xi, rain, asked, dz, dt, cv, Lv, Lf, rho_w)
-            lhf = xp.where(evap < asked, Lv * rho_w * evap, lhf)
+                soil_T, soil_Xw, soil_Xi, rain, asked, dz, dt, cv, Lv, Lf, rho_l)
+            lhf = xp.where(evap < asked, Lv * rho_l * evap, lhf)
             soil_Xw, runoff, drainage = soil_water_step(
                 soil_Xw, soil_Xi, dz, dt, rain, evap, field("soil_porosity"),
                 field("soil_water_retention_exponent"), field("soil_hydraulic_conductivity_at_saturation"),
-                field("soil_suction_at_saturation") / (rho_w * self._g), drains=self._drains)
+                field("soil_suction_at_saturation") / (rho_l * self._g), drains=self._drains)
             water = {"runoff_rate": runoff, "subsurface_runoff_rate": drainage}
 
         return {

@@ -42,6 +42,11 @@ type on cells `SecondBEST` does not own, so that type is never read. `SecondBEST
 construction it calls `require_liquid_condensible("SecondBEST")`, refusing
 atmospheric profiles whose condensible cannot exist as a liquid.
 
+With another condensible than water, such as the methane of the Titan profile, the soil holds that liquid: its density
+turns mass into depth, as in climt's rain rates, and its latent heats and freezing point are used, so the mass the air
+gains is the mass the soil loses. The conductivity and suction of `SoilProperties` are still those of water;
+put a component with others in `diagnostics`.
+
 ## The `diagnostics` list
 
 `SecondBEST` accepts `diagnostics=None`, defaulting to:

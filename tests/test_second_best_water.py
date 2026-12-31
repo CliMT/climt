@@ -702,6 +702,92 @@ def test_cells_that_are_not_land_are_left_alone():
         assert np.isfinite(state[name][..., ~sea]).all()
 
 
+# --- a condensible other than water ---------------------------------------------------------------
+
+METHANE = 451.0                 # kg/m^3, liquid
+
+
+@pytest.fixture
+def titan():
+    climt.load_atmospheric_properties("titan")
+    yield
+    climt.reset_atmospheric_properties()
+
+
+def methane_state(**fields):
+    """Wet clay in dry air on Titan; the liquid freezes at 80 K."""
+    return raw_state(**{"air_temperature": 93.0, "specific_humidity": 0.03, "surface_temperature": 94.0,
+                        "soil_temperature": 94.0, "air_pressure": 1.46e5, "surface_air_pressure": 1.467e5,
+                        "eastward_wind": 1.0, LIQUID: 0.4, "downwelling_shortwave_flux_in_air": 5.0,
+                        "upwelling_shortwave_flux_in_air": 1.0, "downwelling_longwave_flux_in_air": 4.0,
+                        "upwelling_longwave_flux_in_air": 4.4, **fields})
+
+
+@pytest.mark.parametrize("options", OPTIONS + [{"soil_water": "fixed"}])
+def test_methane_evaporates_as_a_depth_of_liquid_methane(titan, options):
+    """The mass the air gets from the latent heat flux, with the latent heat every component uses, is that of
+    ``evaporation_rate`` metres of liquid methane per second."""
+    from climt._core.surface_fluxes import condensate_latent_heat_and_density
+
+    latent_heat, density = condensate_latent_heat_and_density()
+    assert density == METHANE
+    diagnostics, _ = advance(SecondBEST(**options), methane_state(), 600.0)
+    assert diagnostics[LATENT][0] > 0.1             # W/m^2
+    np.testing.assert_allclose(diagnostics["evaporation_rate"] * METHANE, diagnostics[LATENT] / latent_heat, rtol=1e-12)
+
+
+def test_methane_closes_in_the_soil_and_with_the_boundary_layer(titan):
+    """An hour of rain and evaporation: what ``StableBoundaryLayer`` adds to the air in kg/m^2 is what the soil
+    lost, in metres of liquid times the density of methane."""
+    land, air = SecondBEST(), climt.StableBoundaryLayer(surface_fluxes="external")
+    grid = climt.get_grid(nx=1, ny=1, nz=10, n_soil_interface_levels=20)
+    state = climt.get_default_state([land, air], grid_state=grid)
+    for name, value in {
+            "area_type": "land", "air_temperature": 93.0, "specific_humidity": 0.03, "surface_temperature": 94.0,
+            "soil_temperature": 94.0, "eastward_wind": 1.0, LIQUID: 0.4, STRATIFORM: 1e-8, CONVECTIVE: 1.0,
+            "downwelling_shortwave_flux_in_air": 5.0, "upwelling_shortwave_flux_in_air": 1.0,
+            "downwelling_longwave_flux_in_air": 4.0, "upwelling_longwave_flux_in_air": 4.4}.items():
+        state[name].values[...] = value
+    pressure = state["air_pressure_on_interface_levels"].values.reshape(-1)
+    mass = np.abs(np.diff(pressure)) / constant("gravitational_acceleration", "m/s^2")
+
+    def vapour():
+        return (state["specific_humidity"].values.reshape(-1) * mass).sum()
+
+    def soil():
+        return (state[LIQUID].values + state[ICE].values).sum() * 2.0 / 19.0
+
+    rain = 1e-8 + 1.0 / 86.4e6
+    gained, lost = 0.0, 0.0
+    for _ in range(6):
+        before = soil()
+        diagnostics, new = land(state, seconds(600))
+        state.update(new)
+        state.update(diagnostics)
+        runoff, drainage = (float(diagnostics[k].values.item()) for k in ("runoff_rate", "subsurface_runoff_rate"))
+        lost += before - soil() + (rain - runoff - drainage) * 600.0
+        before = vapour()
+        diagnostics, new = air(state, seconds(600))
+        state.update(new)
+        gained += vapour() - before
+    assert gained > 1e-3                            # kg/m^2
+    np.testing.assert_allclose(lost * METHANE, gained, rtol=1e-9)
+
+
+def test_methane_closes_heat_when_it_freezes(titan):
+    """Soil half frozen, above and below 80 K: the heat of fusion is that of the methane that changes."""
+    fusion = 58600.0 * METHANE
+    state = methane_state(**{ICE: 0.1})
+    state["soil_temperature"][:, 0] = np.linspace(78.0, 82.0, 20)
+    state["surface_temperature"][:] = 82.0
+    diagnostics, before = advance(SecondBEST(), state, 3600.0)
+    assert np.abs(state[ICE] - before[ICE]).max() > 1e-3
+    gained = 0.1 * (2e6 * (state["soil_temperature"] - before["soil_temperature"])
+                    - fusion * (state[ICE] - before[ICE])).sum() / 3600.0
+    np.testing.assert_allclose(gained, 5.0 + 4.0 - 1.0 - 4.4 - diagnostics[LATENT][0] - diagnostics[SENSIBLE][0],
+                               rtol=0, atol=1e-6)
+
+
 def test_unknown_soil_water_option_is_refused():
     with pytest.raises(ValueError, match="prognostic.*fixed.*'moving'"):
         SecondBEST(soil_water="moving")

@@ -17,6 +17,7 @@ from tests.test_second_best_water import (  # noqa: E402
     LIQUID,
     STRATIFORM,
     hard_states,
+    methane_state,
     raw_state,
     seconds,
 )
@@ -88,6 +89,14 @@ def test_jax_equals_numpy_with_every_option(options):
     state["air_temperature_response_to_surface_flux"] = rng.uniform(-1, 1, ncol)
     state["specific_humidity_response_to_surface_flux"] = rng.uniform(-1e-3, 1e-3, ncol)
     assert_same(SecondBEST(**options), state, 1800.0)
+
+
+def test_jax_equals_numpy_with_methane():
+    climt.load_atmospheric_properties("titan")
+    try:
+        assert_same(SecondBEST(), methane_state(), 600.0)
+    finally:
+        climt.reset_atmospheric_properties()
 
 
 @pytest.mark.parametrize("n", [1, 20])
