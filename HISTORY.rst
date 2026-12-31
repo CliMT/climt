@@ -10,6 +10,16 @@ Unreleased
   close to round-off, with NumPy and JAX. A layer is all cloud or none, and there is no ice. It is not a
   default anywhere. Rain is the new quantity ``mass_fraction_of_liquid_precipitation_in_air``. The fall is
   climt-fv's ``settle_column``.
+* **Fixed** — ``SurfaceLayerDiagnostics`` uses an unstable profile in unstable air (Geleyn, 1988), and
+  ``air_temperature_at_2m``, ``specific_humidity_at_2m`` and the 10 m wind change there. The stable profile
+  it used everywhere could overshoot the lowest level's value and was cut off at it. Ground 15 K warmer than
+  air at 300 K, in a wind of 3 m s^-1, now gives 300.6 K at 2 m for a roughness length of 1 cm and 302.1 K for
+  10 cm, instead of 300 K, and a 10 m wind of 2.9 and 2.8 m s^-1 instead of 3. Over sea the 2 m
+  temperature changes by about 0.02 K or less in winds from 5 m s^-1, and by up to 0.2 K in weak wind.
+  Columns are judged by their drag: those whose drag is at or below neutral keep their values. The wind
+  over sea also changes in calm, very stable air (Richardson number above 0.5), where ``SurfaceLayerDrag``
+  exceeds neutral drag. ``C_Dh = 0`` or ``C_Dm = 0`` no longer gives NaN, and the JAX gradients of this
+  component and of ``SurfaceLayerDrag`` are finite at neutral.
 * **Changed** — climt-fv moves the heat of ``CodronOcean``: the component returns the mass fluxes of
   its currents and its diffusivity, and climt-fv's ``layered_transport`` and ``horizontal_diffusion``
   do the rest. Results are the same to round-off, with NumPy and JAX, which now run the same source.

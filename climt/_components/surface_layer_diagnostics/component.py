@@ -49,6 +49,14 @@ class SurfaceLayerDiagnostics(DiagnosticComponent):
       value for a unit level speed, keeping ``|U10| <= |U1|`` and giving zero
       10 m wind for a calm column.
 
+    The stability correction is what the drag coefficients imply: positive in
+    unstable air, where drag exceeds its neutral value. It is judged for heat and
+    momentum separately. Where it is zero or negative it is linear in height; where
+    it is positive the profile is the unstable one of Geleyn (1988, Tellus 40A,
+    347-351), which puts most of the change close to the surface. Both are the
+    logarithmic law at neutral. With ``C_Dh = 0`` temperature and humidity are linear
+    in height, and so is the wind with ``C_Dm = 0``.
+
     The lowest-level height is ``z1 = max((R_d T1 / g) ln(ps / p1), 2 m)``.
 
     Surface drag coefficients come from ``diagnostics`` (default

@@ -193,8 +193,8 @@ Euler freeze/melt. The bottom boundary is Neumann.
 `specific_humidity_at_2m`, `eastward_wind_at_10m`, or `northward_wind_at_10m`.
 Those diagnostics are owned by
 [`SurfaceLayerDiagnostics`](../api/SurfaceLayerDiagnostics.qmd), which uses
-the same BEST surface-layer profile with `surface_specific_humidity` (no
-evaporative $\beta$ correction over dry soil).
+the same BEST surface-layer profile (in unstable air that of Geleyn, 1988) with
+`surface_specific_humidity` (no evaporative $\beta$ correction over dry soil).
 :::
 
 ## Soil grid

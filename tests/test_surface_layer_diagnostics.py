@@ -184,27 +184,27 @@ def test_surface_layer_diagnostics_properties_and_removed_roughness_kwarg():
 def _assert_baseline_parity(out):
     expected_first5 = {
         "air_temperature_at_2m": [
-            267.65253127808245, 298.63047911105866, 255.47882116216994,
+            267.65253127808245, 298.63047911105866, 255.54774626005317,
             295.7303533698909, 297.82186918006477,
         ],
         "specific_humidity_at_2m": [
-            0.007586849626955157, 0.01009638711945141, 0.01776530081088087,
+            0.007586849626955157, 0.01009638711945141, 0.017461144551910307,
             0.01270201358687748, 0.01305999521890486,
         ],
         "eastward_wind_at_10m": [
-            -0.11040172754382793, 0.03352922545803048, -0.021985656148066943,
-            -0.01641241156632347, 0.06781641758655438,
+            -0.11040139282076881, 0.033529103265679566, -0.021302382704050223,
+            -0.01641241156632347, 0.07424759315740762,
         ],
         "northward_wind_at_10m": [
-            0.022291264987477816, -0.1175847130425376, -0.0057960065695756196,
-            0.027949504727495248, -0.09996591528353467,
+            0.02229119740338675, -0.11758428452227443, -0.0056158774279358925,
+            0.027949504727495248, -0.10944589631421826,
         ],
     }
     expected_sums = {
-        "air_temperature_at_2m": 55346.91329762354,
-        "specific_humidity_at_2m": 2.258801497911352,
-        "eastward_wind_at_10m": 9.803803517460185,
-        "northward_wind_at_10m": 5.061835498794203,
+        "air_temperature_at_2m": 55348.86600530613,
+        "specific_humidity_at_2m": 2.2584579110764826,
+        "eastward_wind_at_10m": 9.886150880025259,
+        "northward_wind_at_10m": 5.053471132189056,
     }
     for name, ref5 in expected_first5.items():
         val = np.asarray(out[name])
@@ -394,3 +394,243 @@ def test_surface_layer_diagnostics_jax_empty_list_and_list_out_dispatch():
         np.testing.assert_allclose(
             np.asarray(out_from_list[k]), ref[k], rtol=1e-12, err_msg=k
         )
+
+
+# --- the profile in unstable air, at neutral and without any exchange -----------------
+# Computed with 50 digits from the BEST drag and Geleyn's profile, apart from climt.
+T2M_HOT_LAND = [300.62552199249117777, 302.10395613228896785]
+Q2M_HOT_LAND = [0.010417014661660785179, 0.011402637421525978569]
+U10_HOT_LAND = [2.8921548779282868177, 2.7958769050584899897]
+
+
+def _drag_for(kappa, b_wind, b_heat):
+    """(C_Dm, C_Dh) for which kappa/sqrt(C_Dm) and kappa sqrt(C_Dm)/C_Dh are as given."""
+    c_dm = (kappa / b_wind) ** 2
+    return c_dm, kappa * np.sqrt(c_dm) / b_heat
+
+
+def _weights(b, z0, z1, z):
+    """The two kernels' weights of the lowest level, both for the profile drop ``b``."""
+    from climt._components.surface_layer_diagnostics.kernels import (
+        interpolate_scalar,
+        interpolate_wind,
+    )
+
+    kappa, _, _ = _constants()
+    c_dm, c_dh = _drag_for(kappa, b, b)
+    return (interpolate_wind(c_dm, z0, z1, z, 1.0, kappa),
+            interpolate_scalar(c_dm, c_dh, z0, z1, z, 0.0, 1.0, kappa))
+
+
+def _hot_land(z0=(0.01, 0.1)):
+    """Ground 15 K warmer than air at 300 K, wind 3 m/s, lowest level at 61.7 m."""
+    n = len(z0)
+    lev = np.ones((1, n))
+    return {
+        "air_temperature": 300.0 * lev, "specific_humidity": 0.010 * lev,
+        "eastward_wind": 3.0 * lev, "northward_wind": 0.0 * lev,
+        "air_pressure": 99300.0 * lev, "surface_air_pressure": np.full(n, 1e5),
+        "surface_temperature": np.full(n, 315.0),
+        "surface_specific_humidity": np.full(n, 0.020),
+        "surface_roughness_length": np.array(z0),
+        "area_type": np.full(n, "land"),
+    }
+
+
+@pytest.mark.parametrize("z0", [3.21e-5, 0.01, 0.1, 1.0])
+@pytest.mark.parametrize("ratio", [0.02, 0.3, 0.7, 0.99])
+def test_unstable_weight_grows_from_zero_to_one(z0, ratio):
+    """From 0 at the roughness height to 1 at the lowest level, and never clipped between."""
+    z1 = 60.0
+    z = np.geomspace(z0, z1, 60)
+    with np.errstate(all="raise", under="ignore"):
+        for weight in _weights(ratio * np.log(z1 / z0), z0, z1, z):
+            np.testing.assert_allclose(weight[[0, -1]], [0.0, 1.0], atol=1e-12)
+            inside = weight[1:-1]
+            assert np.all((inside > 0.0) & (inside < 1.0))
+            assert np.all(np.diff(weight) > 0.0)
+        # above the lowest level and below the roughness height
+        for weight in _weights(ratio * np.log(z1 / z0), z0, z1,
+                               np.array([0.5 * z0, 2 * z1])):
+            np.testing.assert_allclose(weight, [0.0, 1.0], atol=1e-14)
+
+
+def test_unstable_weight_for_a_tiny_roughness_length():
+    """Nothing overflows, and the weight, now close to 1 in most of the layer, is in order."""
+    z0, z1 = 1e-300, 60.0
+    z = np.geomspace(z0, z1, 60)
+    with np.errstate(all="raise", under="ignore"):
+        for ratio in (0.02, 0.3, 0.99):
+            for weight in _weights(ratio * np.log(z1 / z0), z0, z1, z):
+                np.testing.assert_allclose(weight[[0, -1]], [0.0, 1.0], atol=1e-14)
+                assert np.all((weight >= 0.0) & (weight <= 1.0))
+                assert np.all(np.diff(weight) > -1e-14)
+
+
+def test_unstable_weight_is_geleyns():
+    """Geleyn's (1988) unstable profile, with heights counted from the roughness height."""
+    z0, z1, z = 0.02, 60.0, np.array([0.5, 2.0, 10.0, 40.0])
+    b_n = np.log(z1 / z0)
+    b = 0.6 * b_n
+    r = (z - z0) / (z1 - z0)
+    expected = (np.log(1 + r * np.expm1(b_n)) - np.log(1 + r * np.expm1(b_n - b))) / b
+    for weight in _weights(b, z0, z1, z):
+        np.testing.assert_allclose(weight, expected, rtol=1e-12)
+
+
+def test_two_metre_values_over_hot_rough_land():
+    s = _hot_land()
+    out = SurfaceLayerDiagnostics().array_call(s)
+    t2m, q2m = out["air_temperature_at_2m"], out["specific_humidity_at_2m"]
+    assert np.all((t2m > 300.0) & (t2m < 315.0))
+    assert np.all((q2m > 0.010) & (q2m < 0.020))
+    np.testing.assert_allclose(t2m, T2M_HOT_LAND, rtol=1e-12)
+    np.testing.assert_allclose(q2m, Q2M_HOT_LAND, rtol=1e-12)
+
+
+def test_ten_metre_wind_is_below_the_lowest_levels_in_unstable_air():
+    out = SurfaceLayerDiagnostics().array_call(_hot_land())
+    u10 = out["eastward_wind_at_10m"]
+    assert np.all((u10 > 0.0) & (u10 < 3.0))
+    np.testing.assert_allclose(u10, U10_HOT_LAND, rtol=1e-12)
+    np.testing.assert_array_equal(out["northward_wind_at_10m"], 0.0)
+
+
+def test_stable_columns_keep_the_linear_profile():
+    """Values of the code before the unstable profile came in, for columns with psi < 0.
+
+    They were equal bit for bit when they were frozen; four units in the last place
+    leave room for another platform's logarithm.
+    """
+    t1 = np.array([300.0, 285.0, 270.0, 290.0, 280.0, 295.0])
+    s = {
+        "air_temperature": t1[None], "specific_humidity": np.full((1, 6), 0.012),
+        "eastward_wind": np.array([[5.0, -3.0, 2.0, 8.0, 12.0, 3.0]]),
+        "northward_wind": np.array([[1.0, 2.0, -1.0, 0.0, -4.0, 3.0]]),
+        "air_pressure": 1e5 - np.array([[700.0, 200.0, 700.0, 1500.0, 700.0, 20.0]]),
+        "surface_air_pressure": np.full(6, 1e5),
+        "surface_temperature": t1 - np.array([0.5, 2.0, 8.0, 1.0, 0.2, 0.05]),
+        "surface_specific_humidity": np.full(6, 0.008),
+        "surface_roughness_length": np.array([0.1, 0.01, 0.05, Z0, Z0, 1e-3]),
+        "area_type": np.array(["land"] * 3 + ["sea"] * 3),
+    }
+    expected = {
+        "air_temperature_at_2m": [
+            299.67953884336293, 283.8996431407872, 262.32927376649894,
+            289.41646438652367, 279.9504080989256, 295.0],
+        "specific_humidity_at_2m": [
+            0.009436310746903305, 0.009799286281574435, 0.008164636883249478,
+            0.00966585754609463, 0.011008161978511684, 0.012],
+        "eastward_wind_at_10m": [
+            3.232305709151677, -2.556736775308649, 0.5511913029633656,
+            5.015807188381287, 10.456069375484223, 3.0],
+        "northward_wind_at_10m": [
+            0.6464611418303354, 1.7044911835390995, -0.2755956514816828,
+            0.0, -3.4853564584947407, 3.0],
+    }
+    out = SurfaceLayerDiagnostics().array_call(s)
+    for name, values in expected.items():
+        np.testing.assert_array_max_ulp(out[name], np.array(values), maxulp=4)
+
+
+@pytest.mark.parametrize("z0", [3.21e-5, 0.01, 0.1, 0.5])
+@pytest.mark.parametrize("z", [2.0, 10.0])
+def test_weight_is_continuous_at_neutral(z0, z):
+    """Both sides meet in the log law, also where z0/z is not small."""
+    z1 = 60.0
+    b_n = np.log(z1 / z0)
+    log_law = np.log(z / z0) / b_n
+    for step in (1e-6, 1e-9, 1e-12, 0.0):
+        for sign in (-1.0, 1.0):
+            for weight in _weights(b_n * (1 + sign * step), z0, z1, z):
+                np.testing.assert_allclose(weight, log_law, atol=2 * step + 1e-14)
+
+
+def _edge_drag_states():
+    """Columns whose drag coefficients other schemes can give: none, or one of them zero."""
+    n = 6
+    s = {k: np.repeat(v[..., :1], n, axis=-1) for k, v in _hot_land().items()}
+    del s["area_type"]
+    s[_CM_NAME] = np.array([1e-3, 0.0, 0.0, 1e-3, 1e-30, 0.05])
+    s[_CH_NAME] = np.array([0.0, 0.0, 1e-3, 1e-30, 1e-30, 0.05])
+    return s
+
+
+def test_no_exchange_of_heat_gives_the_very_stable_limit():
+    """With C_Dh = 0 the weight is z/z1, the limit of the stable profile, not NaN."""
+    kappa, g, rd = _constants()
+    s = _edge_drag_states()
+    with np.errstate(all="raise", under="ignore"):
+        out = SurfaceLayerDiagnostics(diagnostics=[]).array_call(s)
+    for name, values in out.items():
+        assert np.all(np.isfinite(values)), name
+    z1 = (rd * 300.0 / g) * np.log(1e5 / 99300.0)
+    t2m = out["air_temperature_at_2m"]
+    np.testing.assert_allclose(t2m[[0, 1, 3]], 315.0 - 15.0 * 2.0 / z1, rtol=1e-12)
+    u10 = out["eastward_wind_at_10m"]
+    np.testing.assert_allclose(u10[[1, 2, 4]], 3.0 * 10.0 / z1, rtol=1e-12)
+
+
+def test_nan_drag_stays_visible():
+    s = _edge_drag_states()
+    s[_CM_NAME][:] = np.nan
+    s[_CH_NAME][:] = np.nan
+    out = SurfaceLayerDiagnostics(diagnostics=[]).array_call(s)
+    assert np.all(np.isnan(out["air_temperature_at_2m"]))
+    assert np.all(np.isnan(out["eastward_wind_at_10m"]))
+
+
+def _jax_x64():
+    jax = pytest.importorskip("jax")
+    jax.config.update("jax_enable_x64", True)
+    jax.config.update("jax_platform_name", "cpu")
+    return jax
+
+
+@pytest.mark.jax
+def test_jax_parity_over_hot_land_and_with_edge_drag():
+    jax = _jax_x64()
+    neutral = _hot_land()
+    neutral["surface_temperature"] = neutral["air_temperature"][0].copy()
+    for comp, s in ((SurfaceLayerDiagnostics(), _hot_land()),
+                    (SurfaceLayerDiagnostics(), _hot_land(z0=(1e-300, 5.0))),
+                    (SurfaceLayerDiagnostics(), neutral),
+                    (SurfaceLayerDiagnostics(diagnostics=[]), _edge_drag_states())):
+        ref = comp.array_call(s)
+        out = comp.array_call({k: v if k == "area_type" else jax.numpy.asarray(v)
+                               for k, v in s.items()})
+        for name in ref:
+            np.testing.assert_allclose(np.asarray(out[name]), ref[name],
+                                       rtol=1e-12, err_msg=name)
+
+
+@pytest.mark.jax
+@pytest.mark.parametrize("case", ["unstable", "neutral", "calm", "edge drag"])
+def test_jax_gradient_is_finite(case):
+    """With respect to every input; in unstable air it matches a difference quotient."""
+    jax = _jax_x64()
+    jnp = jax.numpy
+    comp = SurfaceLayerDiagnostics(diagnostics=[] if case == "edge drag" else None)
+    s = _edge_drag_states() if case == "edge drag" else _hot_land()
+    if case == "neutral":
+        s["surface_temperature"] = s["air_temperature"][0].copy()
+    if case == "calm":
+        s["eastward_wind"] = np.zeros_like(s["eastward_wind"])
+    area = {"area_type": s.pop("area_type")} if "area_type" in s else {}
+    sj = {k: jnp.asarray(v) for k, v in s.items()}
+
+    def total(inputs):
+        out = comp.array_call({**inputs, **area})
+        return sum(jnp.sum(out[k]) for k in (
+            "air_temperature_at_2m", "specific_humidity_at_2m",
+            "eastward_wind_at_10m", "northward_wind_at_10m"))
+
+    grad = jax.grad(total)(sj)
+    for name, values in grad.items():
+        assert np.all(np.isfinite(np.asarray(values))), name
+    if case == "unstable":
+        for name in ("surface_temperature", "surface_roughness_length"):
+            step = 1e-6 * s[name][0]
+            up, down = ({**sj, name: sj[name].at[0].add(d)} for d in (step, -step))
+            np.testing.assert_allclose(np.asarray(grad[name])[0],
+                                       (total(up) - total(down)) / (2 * step), rtol=1e-5)
