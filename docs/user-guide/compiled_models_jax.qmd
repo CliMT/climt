@@ -558,7 +558,12 @@ only with SPPT, give what it added to each column in the step:
   (c_p times the change of the temperature tendency).
 
 Average them over the globe and the run (`GlobalMean()`, `Mean(...)`) to see how
-much the run leaks.
+much the run leaks. It need not average to zero. In the first two days of an Earth
+aquaplanet at 31 × 16 with the default settings, six seeds all added water and took heat:
+1.3–2.5 × 10⁻⁶ kg m⁻² s⁻¹ and −2.7 to −5.9 W m⁻² in the global mean of the first day, when
+the start is far from balance, and 0.1–0.4 × 10⁻⁶ kg m⁻² s⁻¹ and +0.2 to −0.9 W m⁻² on the
+second. Evaporation on the second day was about 10 × 10⁻⁶ kg m⁻² s⁻¹. These numbers are
+from the spin-up of a small model, not from its climate.
 
 ## Earth AMIP
 

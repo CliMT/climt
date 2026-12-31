@@ -14,6 +14,7 @@ import jax.numpy as jnp  # noqa: E402
 
 import climt  # noqa: E402
 from climt import SPPT  # noqa: E402
+from climt.io import Every, GlobalMean, Mean, Output, OutputPlan  # noqa: E402
 from climt._core import gcm_jax  # noqa: E402
 from climt._core.sppt_jax import (  # noqa: E402
     ENTHALPY_TENDENCY, WATER_TENDENCY, perturb_tendencies)
@@ -237,3 +238,17 @@ def test_diagnostics_are_the_added_water_and_heat(monkeypatch):
         assert np.max(np.abs(expected)) > 0
         assert_allclose(np.asarray(after[diagnostic]), expected, rtol=1e-12,
                         atol=1e-12 * np.max(np.abs(expected)))
+
+
+def test_size_of_the_sppt_water_leak():
+    """SPPT does not conserve water. In the first 2 days from this start it adds
+    1.14e-6 kg m^-2 s^-1 (0.10 mm/day) in the global mean, most of it on the first day
+    (2.2e-6, then 0.1e-6; six seeds gave 0.7e-6 to 1.4e-6 over the 2 days, all of them
+    positive). Bounded at twice that, so that a change in the leak is seen."""
+    model = _build(SPPT(seed=0))
+    plan = OutputPlan(None, [
+        Output("leak", [WATER_TENDENCY], [GlobalMean(), Mean(Every(days=2))])])
+    model.run(96, outputs=plan)
+    (_, _, means), = plan.results["leak"]
+    leak = float(means[WATER_TENDENCY])
+    assert 0 < abs(leak) < 2 * 1.14e-6
