@@ -482,6 +482,10 @@ def test_fixed_is_the_old_scheme_but_for_the_root_and_dew(dt, monkeypatch):
                 for kind in ("_diagnostic_", "_output_")}
     component = SecondBEST(soil_water="fixed")
     now, _ = component.array_call(state, seconds(dt))
+    # One column is so stable that BEST's limit on the Richardson number (Eq. 6.6), which came later, holds in it.
+    drag = "surface_drag_coefficient_for_momentum_in_air"
+    same = ~((now[drag] < 1e-10) & (then["_diagnostic_"][drag] > 1e-6))
+    assert (~same).sum() == 1
     old_evaporation = then["_diagnostic_"]["evaporation_rate"]
     assert (np.abs(now["evaporation_rate"] - old_evaporation) > 0.1 * np.abs(old_evaporation)).sum() >= 3
     monkeypatch.setattr(module, "evaporation_efficiency", efficiency_without_the_root)
@@ -495,7 +499,7 @@ def test_fixed_is_the_old_scheme_but_for_the_root_and_dew(dt, monkeypatch):
     for values, expected in zip(component.array_call(state, seconds(dt)), then.values()):
         assert set(values) == set(expected)
         for name, value in values.items():
-            np.testing.assert_allclose(value, expected[name], rtol=1e-11, atol=1e-20, err_msg=name)
+            np.testing.assert_allclose(value[..., same], expected[name][..., same], rtol=1e-11, atol=1e-20, err_msg=name)
 
 
 @every_soil
