@@ -21,6 +21,14 @@ class SPPT:
     al. 2009, ECMWF Tech. Memo. 598, appendix 8.1). r has mean 0, a Gaussian
     correlation in space and an exponential one in time.
 
+    This does not conserve water or energy. It changes how much vapour condenses
+    but not the rain that reaches the ground, and what evaporation adds to the air
+    but not the flux that leaves the surface; heat likewise. What it adds to each
+    column in a step is in the state as
+    ``tendency_of_atmosphere_mass_content_of_water_vapor_due_to_stochastic_perturbation``
+    (kg m^-2 s^-1) and
+    ``tendency_of_atmosphere_enthalpy_content_due_to_stochastic_perturbation`` (W m^-2).
+
     Attributes
     ----------
     standard_deviation : float

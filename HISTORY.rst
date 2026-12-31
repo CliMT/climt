@@ -5,6 +5,12 @@ History
 Unreleased
 ----------
 
+* **Added** — ``build_gcm(stochastic=climt.SPPT(...))`` multiplies the summed physics tendencies of
+  temperature, wind and humidity by a random pattern (SPPT). A restart repeats the run bit for bit, and
+  ``JaxGCM.reseed`` gives a carry another random key. Without it results do not change. SPPT does not
+  conserve water or energy: what it adds to each column is in two new quantities,
+  ``tendency_of_atmosphere_mass_content_of_water_vapor_due_to_stochastic_perturbation`` and
+  ``tendency_of_atmosphere_enthalpy_content_due_to_stochastic_perturbation``.
 * **Added** — ``BulkMicrophysics``, a ``Stepper`` that carries cloud water and rain in a column and lets
   the rain fall and evaporate, for the condensible of the loaded planet. Heat (c_pd T + L_v q) and water
   close to round-off, with NumPy and JAX. A layer is all cloud or none, and there is no ice. It is not a

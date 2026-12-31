@@ -1,4 +1,5 @@
-"""The random pattern of SPPT on the dynamics' spherical harmonics.
+"""SPPT: its random pattern, on the dynamics' spherical harmonics, and what it does
+to the physics tendencies.
 
 Each coefficient of the pattern follows
 
@@ -18,7 +19,15 @@ import jax
 import jax.numpy as jnp
 from gfs_dynamical_core.jax.transforms import enforce_triangular_truncation, s2_inverse
 
-__all__ = ("forcing_std", "initial_pattern", "next_pattern", "pattern_on_grid", "vertical_taper")
+__all__ = ("ENTHALPY_TENDENCY", "WATER_TENDENCY", "forcing_std", "initial_pattern",
+           "next_pattern", "pattern_on_grid", "perturb_tendencies", "vertical_taper")
+
+#: What SPPT adds to each column, on (lat, lon): vapour, kg m^-2 s^-1, and heat, W m^-2.
+WATER_TENDENCY = (
+    "tendency_of_atmosphere_mass_content_of_water_vapor_due_to_stochastic_perturbation")
+ENTHALPY_TENDENCY = "tendency_of_atmosphere_enthalpy_content_due_to_stochastic_perturbation"
+
+_PERTURBED = ("air_temperature", "eastward_wind", "northward_wind", "specific_humidity")
 
 #: ``fold_in`` data of the initial pattern. The step that ends at 2000-01-01 has
 #: this number too (-1 as uint32), so the initial pattern folds in a 0 after it.
@@ -95,3 +104,57 @@ def vertical_taper(config, p_over_ps):
     """The factor on the pattern at each level, from pressure over surface pressure."""
     p_over_ps = jnp.asarray(p_over_ps)
     return _ramp(p_over_ps, *config.surface_taper) * _ramp(p_over_ps, *config.stratosphere_taper)
+
+
+def perturb_tendencies(tendencies, config, pattern, taper, *, specific_humidity,
+                       layer_pressure_thickness, dt, gravity, heat_capacity):
+    """Multiply the summed physics tendencies by 1 + taper * pattern.
+
+    Args:
+        tendencies (dict): per second, on (mid_levels, lat, lon). Temperature, wind and
+            specific humidity are perturbed; the rest is returned as it came.
+        config (SPPT): the settings.
+        pattern (array): on (lat, lon).
+        taper (array): on (mid_levels,).
+        specific_humidity (array): at the start of the step, kg/kg.
+        layer_pressure_thickness (array): of each layer, Pa.
+        dt (float): the step, s.
+        gravity, heat_capacity (float): m s^-2, and of dry air at constant pressure, J/kg/K.
+
+    Returns:
+        tuple: the tendencies, and ``{WATER_TENDENCY, ENTHALPY_TENDENCY}``: the column
+        integrals of what was added to humidity and, times ``heat_capacity``, to temperature.
+
+    The pattern is limited to three standard deviations and ``taper * pattern`` to 0.9, so
+    no tendency changes sign. Drying is limited so that SPPT never takes the air below zero
+    humidity, unless the physics did so by itself.
+
+    With a standard deviation of 0 the tendencies are returned untouched. A factor of 1 would
+    not do: the multiplication changes how XLA fuses the operations around it, and with that
+    the last bit of the run.
+    """
+    if config.standard_deviation == 0:
+        nothing = jnp.zeros(jnp.shape(pattern), dtype=jnp.float64)
+        return tendencies, {WATER_TENDENCY: nothing, ENTHALPY_TENDENCY: nothing}
+    bound = 3.0 * config.standard_deviation
+    factor = 1.0 + jnp.clip(
+        taper[:, None, None] * jnp.clip(pattern, -bound, bound), -0.9, 0.9)
+    perturbed = dict(tendencies)
+    for name in _PERTURBED:
+        if name in tendencies:
+            perturbed[name] = factor * tendencies[name]
+    if "specific_humidity" in tendencies:
+        dq = tendencies["specific_humidity"]
+        perturbed["specific_humidity"] = jnp.maximum(
+            perturbed["specific_humidity"], jnp.minimum(dq, -specific_humidity / dt))
+
+    def column_integral(name):
+        if name not in tendencies:
+            return jnp.zeros(jnp.shape(pattern), dtype=jnp.float64)
+        added = perturbed[name] - tendencies[name]
+        return jnp.sum(added * layer_pressure_thickness, axis=0) / gravity
+
+    return perturbed, {
+        WATER_TENDENCY: column_integral("specific_humidity"),
+        ENTHALPY_TENDENCY: heat_capacity * column_integral("air_temperature"),
+    }

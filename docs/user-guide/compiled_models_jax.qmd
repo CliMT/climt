@@ -443,6 +443,71 @@ also starts the dynamics where the run left off.
   diagnostics, and may not emit tendencies for `air_pressure` or
   `air_pressure_on_interface_levels`.
 
+## Random physics tendencies (SPPT)
+
+`build_gcm(stochastic=climt.SPPT(...))` multiplies the summed physics tendencies
+by a random pattern before the dynamics take them, so that two runs from one
+state part. With `stochastic=None`, the default, results are bit for bit those
+of a model without it.
+
+```python
+from datetime import timedelta
+
+gcm = climt.build_gcm(
+    state,
+    timestep=timedelta(minutes=30),
+    tendency_components=tendency_components,
+    surface=surface,
+    stochastic=climt.SPPT(
+        standard_deviation=0.5,
+        decorrelation_time=timedelta(hours=6),
+        correlation_length_m=500e3,
+        seed=1,
+    ),
+)
+```
+
+With r the pattern on the grid, μ the taper and σ the standard deviation, the
+tendencies of `air_temperature`, `eastward_wind`, `northward_wind` and
+`specific_humidity` are multiplied by
+
+$$1 + \mathrm{clip}\bigl(\mu \, \mathrm{clip}(r, -3\sigma, 3\sigma),\ -0.9,\ 0.9\bigr)$$
+
+Surface pressure and other tracers are not perturbed. SPPT never dries the air
+below zero humidity, unless the physics did so by itself.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `standard_deviation` | 0.5 | of r at a grid point, the same on every grid |
+| `decorrelation_time` | 6 h | after which r's correlation with itself is 1/e |
+| `correlation_length_m` | 500 km | correlation length of r |
+| `seed` | 0 | same seed and same start, same run |
+| `surface_taper` | (0.95, 0.85) | p/p_s where μ is 0, and where it reaches 1 |
+| `stratosphere_taper` | (0.05, 0.10) | the same towards the model top |
+
+μ is one number per model level, from the pressures of a column at
+`reference_air_pressure`.
+
+The pattern and its random key are in `carry["stochastic"]` and in checkpoints,
+so a run restarted from a checkpoint, at any hour, repeats the uninterrupted one
+bit for bit. The noise of a step depends on the key and the model time only.
+`gcm.reseed(carry, seed)` returns a carry with another key and the same pattern: a
+run continued from it parts from the first at its first step. A checkpoint
+written without SPPT is refused by a model with it, and the other way round.
+
+**SPPT does not conserve water or energy.** It changes how much vapour condenses
+but not the rain that reaches the ground, and what evaporation adds to the air
+but not the flux that leaves the surface; heat likewise. Two fields, in the state
+only with SPPT, give what it added to each column in the step:
+
+- `tendency_of_atmosphere_mass_content_of_water_vapor_due_to_stochastic_perturbation`,
+  kg m⁻² s⁻¹;
+- `tendency_of_atmosphere_enthalpy_content_due_to_stochastic_perturbation`, W m⁻²
+  (c_p times the change of the temperature tendency).
+
+Average them over the globe and the run (`GlobalMean()`, `Mean(...)`) to see how
+much the run leaks.
+
 ## Earth AMIP
 
 `examples/amip/run.py` is a whole Earth run built this way: observed SST

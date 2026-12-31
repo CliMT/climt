@@ -7,9 +7,11 @@ This module is imported lazily by ``climt.build_gcm`` only when
 
 from collections.abc import Mapping
 
+import jax
 import jax.numpy as jnp
 import numpy as np
 import sympl
+from gfs_dynamical_core.jax.dynamics import compute_pressure_diagnostics
 from gfs_dynamical_core.jax.pure_step import gfs_setup, gfs_step, spectral_state_from_grid
 
 from .column_model import (
@@ -36,6 +38,16 @@ from .compile import (ArraySpec, CompileError, build_array_plan, check_jax_time,
 from .jax_support import require_x64
 from .planet_time import seconds_since_epoch
 from .schedule import _assign_label, translate
+from .sppt import SPPT
+from .sppt_jax import (
+    ENTHALPY_TENDENCY,
+    WATER_TENDENCY,
+    initial_pattern,
+    next_pattern,
+    pattern_on_grid,
+    perturb_tendencies,
+    vertical_taper,
+)
 from .surface_coupling import SurfaceCoupler
 
 __all__ = ("JaxGCM", "build_jax_gcm")
@@ -236,6 +248,10 @@ class JaxGCM(_JaxScanModel):
     See ``_JaxScanModel`` for the attributes and the run methods. The carry
     holds the dynamics' spectral state; ``run_function``'s function, called
     without a carry, rebuilds it from the state it is given.
+
+    With ``stochastic=SPPT(...)``, ``carry["stochastic"]`` holds SPPT's spectral
+    ``pattern`` and its random ``key``, so a run continued from the carry or from
+    a checkpoint repeats the uninterrupted one; ``reseed`` changes the key.
     """
 
     def __init__(
@@ -260,6 +276,7 @@ class JaxGCM(_JaxScanModel):
         surface_static_inputs=None,
         static_fields=None,
         static_specs=None,
+        stochastic=None,
     ):
         self._init_run_state(state, static_raw, specs, time, timestep, params)
         self.static_fields = dict(static_fields or {})
@@ -278,6 +295,9 @@ class JaxGCM(_JaxScanModel):
         self._entry_static_inputs = dict(entry_static_inputs or {})
         self._surface_static_inputs = dict(surface_static_inputs or {})
         self._dtypes = _declared_dtypes(self._all_entries)
+        self._stochastic = stochastic
+        if stochastic is not None:
+            self._sppt_taper = _sppt_taper(stochastic, setup.dyn_config)
         self._carry = self._fresh_carry(initial_spec_state)
 
     def _spectral_state(self, state):
@@ -310,7 +330,57 @@ class JaxGCM(_JaxScanModel):
             "spec_state": spec_state,
             "cached": initial_entry_cache(self._all_entries, self.specs, dtypes=self._dtypes),
             "surface": self._surface.initial_carry(xp=jnp) if self._surface is not None else None,
+            "stochastic": self._fresh_stochastic(),
         }
+
+    def _fresh_stochastic(self):
+        if self._stochastic is None:
+            return None
+        key = jax.random.PRNGKey(self._stochastic.seed)
+        return {
+            "pattern": initial_pattern(
+                self._stochastic, key, self._gfs_setup.trans_config, self._dt),
+            "key": key,
+        }
+
+    def reseed(self, carry, seed):
+        """``carry`` with the random key of ``seed`` and the pattern it has.
+
+        A run continued from it parts from the others at its first step, without
+        a jump in the pattern. For a carry without a member axis.
+        """
+        if carry["stochastic"] is None:
+            raise ValueError("this model has no noise to reseed: build it with "
+                             "stochastic=SPPT(...)")
+        return {**carry, "stochastic": {**carry["stochastic"], "key": jax.random.PRNGKey(seed)}}
+
+    def restore(self, checkpoint):
+        """Continue from ``checkpoint`` (from ``checkpoint()`` on a model built the
+        same way), bit for bit. SPPT's pattern and key are the checkpoint's."""
+        saved, live = WATER_TENDENCY in checkpoint["state"], self._stochastic is not None
+        if saved != live:
+            raise ValueError(
+                "the checkpoint was written by a model built {} stochastic=SPPT(...), and this "
+                "model was built {} it".format(*(
+                    ("with", "without") if saved else ("without", "with"))))
+        super().restore(checkpoint)
+
+    def _perturb(self, tendencies, grid, full_raw, carry, time_seconds):
+        """SPPT's step: ``(tendencies, its diagnostics, the next stochastic carry)``."""
+        trans_config = self._gfs_setup.trans_config
+        dyn_config = self._gfs_setup.dyn_config
+        pattern = next_pattern(carry["pattern"], self._stochastic, carry["key"], time_seconds,
+                               trans_config, self._dt)
+        interfaces = self._gfs_in_plans["air_pressure_on_interface_levels"].apply(
+            full_raw["air_pressure_on_interface_levels"], xp=jnp)
+        tendencies, diagnostics = perturb_tendencies(
+            tendencies, self._stochastic, pattern_on_grid(pattern, trans_config),
+            self._sppt_taper,
+            specific_humidity=grid["tracers"][self._tracer_names.index("specific_humidity")],
+            layer_pressure_thickness=interfaces[:-1] - interfaces[1:],
+            dt=self._dt, gravity=dyn_config.g, heat_capacity=dyn_config.cp,
+        )
+        return tendencies, diagnostics, {"pattern": pattern, "key": carry["key"]}
 
     def _step(self, state, params, carry):
         step_index = carry["step_index"]
@@ -349,6 +419,12 @@ class JaxGCM(_JaxScanModel):
             if name in tendencies
         }
 
+        stochastic_carry = carry["stochastic"]
+        stochastic_diagnostics = {}
+        if self._stochastic is not None:
+            gfs_tends, stochastic_diagnostics, stochastic_carry = self._perturb(
+                gfs_tends, gfs_grid, full_raw, stochastic_carry, time_seconds)
+
         next_spec, gfs_out = gfs_step(
             carry["spec_state"], gfs_grid, gfs_tends, self._gfs_setup
         )
@@ -371,6 +447,7 @@ class JaxGCM(_JaxScanModel):
         if non_gfs_updates:
             _update_state(next_state, full_raw, non_gfs_updates)
         _update_state(next_state, full_raw, tendency_diagnostics)
+        _update_state(next_state, full_raw, stochastic_diagnostics)
 
         surface_carry = carry["surface"]
         if self._surface is not None:
@@ -392,8 +469,21 @@ class JaxGCM(_JaxScanModel):
             "spec_state": next_spec,
             "cached": new_cached,
             "surface": surface_carry,
+            "stochastic": stochastic_carry,
         }
         return next_state, next_carry
+
+
+def _sppt_taper(stochastic, dyn_config):
+    """SPPT's taper on the model levels of a column at ``reference_air_pressure``.
+
+    One value per level, the same over mountains and whatever the state: the
+    hybrid levels near the surface follow it, and those near the top keep
+    their pressure.
+    """
+    surface = sympl.get_constant("reference_air_pressure", "Pa")
+    column = compute_pressure_diagnostics(jnp.log(jnp.full((1, 1), float(surface))), dyn_config)
+    return vertical_taper(stochastic, column.prs[:, 0, 0] / float(surface))
 
 
 def build_jax_gcm(
@@ -405,6 +495,7 @@ def build_jax_gcm(
     steppers=(),
     surface=None,
     dycore=None,
+    stochastic=None,
 ):
     """Compile components and the JAX GFS dynamical core into a ``JaxGCM``."""
     if steppers:
@@ -412,6 +503,9 @@ def build_jax_gcm(
             "build_gcm does not accept steppers; wrap them in "
             "sympl.TimeDifferencingWrapper and pass them in tendency_components"
         )
+    if stochastic is not None and not isinstance(stochastic, SPPT):
+        raise CompileError("stochastic must be a climt.SPPT or None, got {}".format(
+            type(stochastic).__name__))
     require_x64()
     dycore_options = _validate_dycore_options(dycore)
     dt = float(getattr(timestep.total_seconds(), "value", timestep.total_seconds()))
@@ -472,6 +566,11 @@ def build_jax_gcm(
         surface_labels = {
             s.name: _assign_label(s.model, seen_counts) for s in raw_surface.active}
 
+    if stochastic is not None:
+        for name, units in ((WATER_TENDENCY, "kg m^-2 s^-1"), (ENTHALPY_TENDENCY, "W m^-2")):
+            raw_np[name] = np.zeros((n_lat, n_lon))
+            specs[name] = ArraySpec(units, ("lat", "lon"), (n_lat, n_lon))
+
     tendency_keys = collect_tendency_keys(tendency_cs)
     gfs_in_plans, gfs_out_plans, gfs_tend_plans = _build_gfs_plans(
         specs, gfs_specs, tendency_keys, tracer_names, backend
@@ -510,4 +609,5 @@ def build_jax_gcm(
         surface_static_inputs=surface_static_inputs,
         static_fields=static_fields,
         static_specs=static_specs,
+        stochastic=stochastic,
     )
