@@ -113,7 +113,8 @@ def test_has_jax_kernel_flags():
                        "SurfaceLayerDiagnostics", "SurfaceLayerDrag",
                        "CodronOcean", "SimCloud", "KeplerInstellation",
                        "LagrangianPressureTendency", "CorkCloudOptics", "BucketHydrology",
-                       "DataOcean", "LandIce", "ConstantDrag", "BulkMicrophysics"}
+                       "DataOcean", "LandIce", "ConstantDrag", "BulkMicrophysics",
+                       "SecondBEST", "SoilProperties", "BareSoilAlbedo"}
 
 
 def test_dispatch_triggers_on_non_temperature_jax_input():

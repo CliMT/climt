@@ -253,6 +253,15 @@ wins in sand above 0.24 m³ m⁻³ and in clay above 0.57, so that these do not 
 drained; at 10 minutes only sand above 0.31 does so.
 :::
 
+## JAX
+
+`SecondBEST` runs on JAX when any state value is a `jax.Array` (64-bit required), from the same source
+as with NumPy, and so in [`build_column_model(backend="jax")` and `build_gcm`](compiled_models_jax.qmd) as
+`Surface(SecondBEST(), "land", fluxes="model")`. `area_type` and `soil_type` stay NumPy string arrays: which cells
+are land, and of what soil, is fixed when the model is compiled. Every member of `diagnostics` must have
+`has_jax_kernel`, as the default three do; `MonthlyAlbedo` does not, and is refused with
+`NotImplementedError`. Results agree with NumPy to a relative 10⁻¹¹.
+
 ::: {.callout-note}
 ## Screen-level (2 m / 10 m) diagnostics
 `SecondBEST` no longer emits `air_temperature_at_2m`,

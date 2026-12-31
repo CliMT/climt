@@ -1,5 +1,5 @@
 import numpy as np
-from sympl import Stepper, get_constant, initialize_numpy_arrays_with_properties
+from sympl import Stepper, get_constant
 
 from ..._core.condensibles import get_condensible_constants, require_liquid_condensible
 from ..._core.diagnostic_lists import (
@@ -7,6 +7,7 @@ from ..._core.diagnostic_lists import (
     merge_diagnostic_properties,
     run_diagnostics,
 )
+from ..._core.jax_support import array_namespace
 from ..._core.saturation import huang_q_sat, saturation_params
 from ..._core.surface_fluxes import (
     AIR_HUMIDITY_RESPONSE,
@@ -76,6 +77,23 @@ _WATER_DIAGNOSTIC_PROPERTIES = {
 }
 
 
+def _saturation_humidity(temperature, pressure, params, xp):
+    if xp is np:
+        return huang_q_sat(temperature, pressure, params)
+    from ..._core.saturation_jax import huang_q_sat_and_slope_jax
+
+    return huang_q_sat_and_slope_jax(temperature, pressure, params)[0]
+
+
+def _with_land(xp, everywhere, land, values):
+    """``everywhere`` with ``values`` on the cells ``land``, the last axis."""
+    if xp is np:
+        out = np.array(everywhere, dtype=np.float64)
+        out[..., land] = values
+        return out
+    return xp.asarray(everywhere, dtype=np.float64).at[..., land].set(values)
+
+
 class SecondBEST(Stepper):
     """Intermediate-complexity BEST bare-soil land surface model.
 
@@ -129,12 +147,18 @@ class SecondBEST(Stepper):
     top layer. The default soil grid has 4 levels over 2 m, a top layer of 0.67 m, too thick for
     a daily cycle; ``n_soil_interface_levels=20`` gives 0.1 m.
 
+    Runs on JAX when any state value is a ``jax.Array`` (64-bit required), from the same source.
+    ``area_type`` and ``soil_type`` stay NumPy string arrays. Every member of ``diagnostics`` must then
+    have ``has_jax_kernel``, as the default ones do.
+
     ``minimum_wind_speed`` floors the wind in SecondBEST's own flux and
     evaporation calculation, and in the default ``SurfaceLayerDrag``. It does
     not reach a ``SurfaceLayerDrag`` you pass in ``diagnostics=``: give that
     one the same ``minimum_wind_speed``, or the drag coefficients and the
     fluxes use different floors.
     """
+
+    has_jax_kernel = True
 
     input_properties = {}       # set per instance from diagnostics
     diagnostic_properties = {}  # set per instance from diagnostics
@@ -210,11 +234,6 @@ class SecondBEST(Stepper):
         self._rho_liquid = self._rho_w if cc.is_water else float(cc.rho_l)
         super(SecondBEST, self).__init__(**kwargs)
 
-    @staticmethod
-    def _land_field(state, list_out, land_mask, name):
-        source = list_out if name in list_out else state
-        return np.asarray(source[name], dtype=np.float64)[land_mask]
-
     def _list_outputs(self, state, land_mask):
         """The diagnostic list run on the whole grid. Members that depend on the grid
         (MonthlyAlbedo checks latitude and longitude against its file) need every
@@ -225,23 +244,12 @@ class SecondBEST(Stepper):
             soil_type = _to_str_array(state["soil_type"]).astype(object)
             soil_type[~land_mask] = _KNOWN_SOIL_TYPE
             list_state = {**state, "soil_type": soil_type.astype(str)}
-        return {
-            name: np.asarray(value)
-            for name, value in run_diagnostics(self._diagnostics, list_state).items()
-        }
+        return run_diagnostics(self._diagnostics, list_state)
 
-    def _rain(self, state, land_mask):
-        """All precipitation on the land cells, m/s."""
-        return sum(np.asarray(state[name], dtype=np.float64)[land_mask] for name in RAIN)
-
-    @staticmethod
-    def _layer_thickness(state, land_mask):
-        z = np.asarray(state["height_on_soil_interface_levels"], dtype=np.float64)[:, land_mask]
-        return np.abs(z[1] - z[0]) if z.shape[0] > 1 else 0.5
-
-    def _evaporation_stage(self, state, land_mask, list_out, dt):
+    def _evaporation_stage(self, field, rain, dz, dt, xp):
         """Steps 3 and 4 up to beta, on the land cells: the one place beta is computed.
-        ``dt`` is the step length in s, the diffusion-limited term of the soil's supply.
+        ``field(name, at)`` gives a quantity there. ``dt`` is the step length in s, the diffusion-limited term
+        of the soil's supply.
         With ``air_response=True`` the air values returned for the bulk formula are the no-flux
         ones, T1* = T1 - dT1 and q1* = q1 - dq1 (the boundary layer's
         ``air_temperature_response_to_surface_flux`` and
@@ -252,107 +260,105 @@ class SecondBEST(Stepper):
         (q1 = q1* + R E) to E = beta g (q_sat - q1), the R = 0 flux. PE against q1* would lower
         beta and give E_max / (1 + beta g R) there instead."""
         g, Lv, Lf, rho_w = self._g, self._Lv, self._Lf, self._rho_w
-
-        def field(name):
-            return self._land_field(state, list_out, land_mask, name)
-
-        u = np.asarray(state["eastward_wind"][0], dtype=np.float64)[land_mask]
-        v = np.asarray(state["northward_wind"][0], dtype=np.float64)[land_mask]
-        wind = lowest_level_wind_speed(v, u, minimum=self._min_wind)
-        T_air = np.asarray(state["air_temperature"][0], dtype=np.float64)[land_mask]
-        q_air = np.asarray(state["specific_humidity"][0], dtype=np.float64)[land_mask]
-        p = np.asarray(state["air_pressure"][0], dtype=np.float64)[land_mask]
-        p_surf = np.asarray(state["surface_air_pressure"], dtype=np.float64)[land_mask]
-        rho = lowest_level_air_density(p, T_air, gas_constant=self._rd)
+        wind = lowest_level_wind_speed(
+            field("northward_wind", 0), field("eastward_wind", 0), xp=xp, minimum=self._min_wind)
+        T_air = field("air_temperature", 0)
+        q_air = field("specific_humidity", 0)
+        p_surf = field("surface_air_pressure")
+        rho = lowest_level_air_density(field("air_pressure", 0), T_air, gas_constant=self._rd)
         q_state = q_air         # beta's potential evaporation takes the state's q1
         if self._air_response:
-            T_air = T_air - np.asarray(state[AIR_TEMPERATURE_RESPONSE],
-                                       dtype=np.float64)[land_mask]
-            q_air = q_air - np.asarray(state[AIR_HUMIDITY_RESPONSE],
-                                       dtype=np.float64)[land_mask]
-        T_surf = np.asarray(state["surface_temperature"], dtype=np.float64)[land_mask]
-        q_sat = huang_q_sat(T_surf, p_surf, self._saturation_params)
-        dq_sat = (
-            huang_q_sat(T_surf + DQSAT_STEP, p_surf, self._saturation_params)
-            - huang_q_sat(T_surf - DQSAT_STEP, p_surf, self._saturation_params)
-        ) / (2.0 * DQSAT_STEP)
+            T_air = T_air - field(AIR_TEMPERATURE_RESPONSE)
+            q_air = q_air - field(AIR_HUMIDITY_RESPONSE)
+        T_surf = field("surface_temperature")
+
+        def q_sat_at(temperature):
+            return _saturation_humidity(temperature, p_surf, self._saturation_params, xp)
+
+        q_sat = q_sat_at(T_surf)
+        dq_sat = (q_sat_at(T_surf + DQSAT_STEP) - q_sat_at(T_surf - DQSAT_STEP)) / (2.0 * DQSAT_STEP)
 
         C_Dh = field("surface_drag_coefficient_for_heat_in_air")
         porosity = field("soil_porosity")
-        retention_exp = field("soil_water_retention_exponent")
-        k_sat = field("soil_hydraulic_conductivity_at_saturation")
-        suction = field("soil_suction_at_saturation")
-        K_H0 = rho_w * k_sat
-        psi_0 = -suction / (rho_w * g)
-        soil_Xw = np.asarray(state["soil_liquid_water_content"], dtype=np.float64)[:, land_mask]
-        soil_Xi = np.asarray(state["soil_ice_content"], dtype=np.float64)[:, land_mask]
-        W_Lu = soil_Xw[-1] / porosity
-        W_Fu = soil_Xi[-1] / porosity
+        K_H0 = rho_w * field("soil_hydraulic_conductivity_at_saturation")
+        psi_0 = -field("soil_suction_at_saturation") / (rho_w * g)
+        soil_Xw, soil_Xi = field("soil_liquid_water_content"), field("soil_ice_content")
 
         potential_evap = bulk_conductance(rho, C_Dh, wind) * (q_sat - q_state)
         beta = evaporation_efficiency(
-            W_Lu, W_Fu, potential_evap, porosity, retention_exp,
-            K_H0, psi_0, dt, rho_w, Lv, Lf,
+            soil_Xw[-1] / porosity, soil_Xi[-1] / porosity, potential_evap, porosity,
+            field("soil_water_retention_exponent"), K_H0, psi_0, dt, rho_w, Lv, Lf,
         )
         if self._water_moves:
             beta = limited_evaporation_efficiency(
-                beta, potential_evap, soil_Xw, soil_Xi, self._rain(state, land_mask), porosity,
-                self._layer_thickness(state, land_mask), dt, rho_w)
+                beta, potential_evap, soil_Xw, soil_Xi, rain, porosity, dz, dt, rho_w)
         return dict(wind=wind, rho=rho, T_air=T_air, q_air=q_air, T_surf=T_surf, q_sat=q_sat,
                     dq_sat=dq_sat, C_Dh=C_Dh, beta=beta)
 
+    def _namespace(self, state):
+        xp = array_namespace(*state.values())
+        if xp is not np:
+            for member in self._diagnostics:
+                if not getattr(member, "has_jax_kernel", False):
+                    raise NotImplementedError(
+                        f"SecondBEST's diagnostics option has no JAX path for {type(member).__name__}")
+        return xp
+
     def array_call(self, state, timestep):
-        outputs = initialize_numpy_arrays_with_properties(
-            self.output_properties, state, self.input_properties
-        )
-        diagnostics = initialize_numpy_arrays_with_properties(
-            self.diagnostic_properties, state, self.input_properties
-        )
-        # Pre-fill every prognostic from the input so non-land cells pass through unchanged.
-        for name in self.output_properties:
-            outputs[name][:] = state[name]
+        xp = self._namespace(state)
+        land_mask = _to_str_array(state["area_type"]) == "land"
+        land = np.flatnonzero(land_mask)
 
         # 1. Run the diagnostic list. Members that depend on the grid (MonthlyAlbedo
         # checks latitude and longitude against its file) need every cell, so the
         # list runs on the whole grid; a type on a cell SecondBEST does not own
         # is replaced by a known one first, so it is never read. The list's
         # quantities are NaN off land, so a component that reads them there
-        # fails loudly instead of using zero.
-        land_mask = _to_str_array(state["area_type"]) == "land"
-        for name in self._exposed_diagnostics:
-            diagnostics[name][...] = np.nan
-        if not np.any(land_mask):
-            return diagnostics, outputs
-        list_out = self._list_outputs(state, land_mask)
-        for name in self._exposed_diagnostics:
-            diagnostics[name][land_mask] = list_out[name][land_mask]
+        # fails loudly instead of using zero. Its own diagnostics are 0 there.
+        list_out, on_land = {}, {}
+        if land.size:
+            list_out = self._list_outputs(state, land_mask)
 
+            def field(name, at=...):
+                return xp.asarray((list_out if name in list_out else state)[name][at], dtype=np.float64)[..., land]
+
+            on_land = {name: field(name) for name in self._exposed_diagnostics}
+            on_land.update(self._step_land(field, float(timestep.total_seconds()), xp))
+
+        diagnostics = {}
+        for name in self.diagnostic_properties:
+            off_land = np.nan if name in self._exposed_diagnostics else 0.0
+            shape = np.shape(list_out.get(name, land_mask))
+            diagnostics[name] = _with_land(xp, xp.full(shape, off_land), land, on_land.get(name, off_land))
+        # Cells that are not land pass their prognostics through unchanged, and land its snow.
+        outputs = {name: (_with_land(xp, state[name], land, on_land[name]) if name in on_land
+                          else xp.array(state[name], dtype=np.float64))
+                   for name in self.output_properties}
+        return diagnostics, outputs
+
+    def _step_land(self, field, dt, xp):
+        """The land cells after ``dt`` seconds, ``{name: values}`` of the outputs and of the own diagnostics.
+        ``field(name, at=...)`` gives a quantity on these cells, of its part ``at``."""
         Lv, Lf, Tf, rho_w = self._Lv, self._Lf, self._Tf, self._rho_w
-        # timestep.total_seconds() is a unyt_quantity under UnytBackend; coerce to float.
-        dt = float(timestep.total_seconds())
+        z = field("height_on_soil_interface_levels")
+        dz = xp.abs(z[1] - z[0]) if z.shape[0] > 1 else 0.5
+        rain = sum(field(name) for name in RAIN) if self._water_moves else None
 
         # 3-4. Floored wind, air density, q_sat, centred dq_sat, potential evaporation and beta.
-        stage = self._evaporation_stage(state, land_mask, list_out, dt)
+        stage = self._evaporation_stage(field, rain, dz, dt, xp)
         wind, rho, T_air, q_air = stage["wind"], stage["rho"], stage["T_air"], stage["q_air"]
         T_surf, q_sat, dq_sat = stage["T_surf"], stage["q_sat"], stage["dq_sat"]
         C_Dh, beta = stage["C_Dh"], stage["beta"]
-        kappa = self._land_field(state, list_out, land_mask, "thermal_conductivity_of_soil")
-        cv = (self._land_field(state, list_out, land_mask, "density_of_soil")
-              * self._land_field(state, list_out, land_mask, "heat_capacity_of_soil"))
-        soil_T = np.asarray(state["soil_temperature"], dtype=np.float64)[:, land_mask]
-        soil_Xw = np.asarray(state["soil_liquid_water_content"], dtype=np.float64)[:, land_mask]
-        soil_Xi = np.asarray(state["soil_ice_content"], dtype=np.float64)[:, land_mask]
-        response = (np.asarray(state[AIR_RESPONSE], dtype=np.float64)[land_mask]
-                    if self._air_response else 0.0)
+        kappa = field("thermal_conductivity_of_soil")
+        cv = field("density_of_soil") * field("heat_capacity_of_soil")
+        response = field(AIR_RESPONSE) if self._air_response else 0.0
         bulk = bulk_fluxes(
             wind, T_surf, T_air, q_sat, q_air, rho,
             bulk_coefficient=C_Dh, latent_heat=Lv, beta=beta,
             heat_capacity=self._cp, liquid_density=self._rho_liquid,
             air_response=response,
         )
-        shf = np.asarray(bulk["sensible_heat_flux"], dtype=np.float64)
-        lhf = np.asarray(bulk["latent_heat_flux"], dtype=np.float64)
-        evap = np.asarray(bulk["evaporation_rate"], dtype=np.float64)
+        shf, lhf, evap = bulk["sensible_heat_flux"], bulk["latent_heat_flux"], bulk["evaporation_rate"]
         if self._implicit:
             d_sensible, d_latent = bulk_flux_derivatives(
                 wind, rho, dq_sat,
@@ -361,57 +367,52 @@ class SecondBEST(Stepper):
             )
             d_total = d_sensible + d_latent
         else:
-            d_sensible = np.zeros_like(shf)
-            d_latent = np.zeros_like(lhf)
-            d_total = np.zeros_like(shf)
+            d_sensible = d_latent = d_total = xp.zeros_like(shf)
 
         # 5. Net surface flux and the step of the soil.
+        at_surface = np.s_[:, 0]
         net = (
-            np.asarray(state["downwelling_shortwave_flux_in_air"], dtype=np.float64)[land_mask, 0]
-            + np.asarray(state["downwelling_longwave_flux_in_air"], dtype=np.float64)[land_mask, 0]
-            - np.asarray(state["upwelling_shortwave_flux_in_air"], dtype=np.float64)[land_mask, 0]
-            - np.asarray(state["upwelling_longwave_flux_in_air"], dtype=np.float64)[land_mask, 0]
+            field("downwelling_shortwave_flux_in_air", at_surface)
+            + field("downwelling_longwave_flux_in_air", at_surface)
+            - field("upwelling_shortwave_flux_in_air", at_surface)
+            - field("upwelling_longwave_flux_in_air", at_surface)
             - shf
             - lhf
         )
-        dz = self._layer_thickness(state, land_mask)
         soil_T, soil_Xw, soil_Xi, applied = _best_subsurface_step(
-            soil_T, soil_Xw, soil_Xi, net, dt, dz, kappa, cv, Tf, Lf, rho_w, d_total, T_surf)
+            field("soil_temperature"), field("soil_liquid_water_content"), field("soil_ice_content"),
+            net, dt, dz, kappa, cv, Tf, Lf, rho_w, d_total, T_surf)
 
         # 6. Implicit flux correction matching the flux the subsurface applied.
         if self._implicit:
             pos = d_total > 0.0
-            safe_d_total = np.where(pos, d_total, 1.0)
-            change = np.where(pos, (net - applied) / safe_d_total, 0.0)
+            safe_d_total = xp.where(pos, d_total, 1.0)
+            change = xp.where(pos, (net - applied) / safe_d_total, 0.0)
             shf = shf + d_sensible * change
             lhf = lhf + d_latent * change
-            evap = np.where(pos, lhf / (Lv * rho_w), evap)
+            evap = xp.where(pos, lhf / (Lv * rho_w), evap)
 
         # 7. The soil's water, with the evaporation the air receives.
+        water = {}
         if self._water_moves:
-            rain = self._rain(state, land_mask)
             asked = lhf / (Lv * rho_w)
             soil_T, soil_Xw, soil_Xi, evap = take_evaporation(
                 soil_T, soil_Xw, soil_Xi, rain, asked, dz, dt, cv, Lv, Lf, rho_w)
-            lhf = np.where(evap < asked, Lv * rho_w * evap, lhf)
-
-            def soil(name):
-                return self._land_field(state, list_out, land_mask, name)
-
+            lhf = xp.where(evap < asked, Lv * rho_w * evap, lhf)
             soil_Xw, runoff, drainage = soil_water_step(
-                soil_Xw, soil_Xi, dz, dt, rain, evap, soil("soil_porosity"),
-                soil("soil_water_retention_exponent"), soil("soil_hydraulic_conductivity_at_saturation"),
-                soil("soil_suction_at_saturation") / (rho_w * self._g), drains=self._drains)
-            diagnostics["runoff_rate"][land_mask] = runoff
-            diagnostics["subsurface_runoff_rate"][land_mask] = drainage
+                soil_Xw, soil_Xi, dz, dt, rain, evap, field("soil_porosity"),
+                field("soil_water_retention_exponent"), field("soil_hydraulic_conductivity_at_saturation"),
+                field("soil_suction_at_saturation") / (rho_w * self._g), drains=self._drains)
+            water = {"runoff_rate": runoff, "subsurface_runoff_rate": drainage}
 
-        outputs["soil_temperature"][:, land_mask] = soil_T
-        outputs["soil_liquid_water_content"][:, land_mask] = soil_Xw
-        outputs["soil_ice_content"][:, land_mask] = soil_Xi
-        outputs["surface_temperature"][land_mask] = soil_T[-1]
-
-        diagnostics["surface_upward_sensible_heat_flux"][land_mask] = shf
-        diagnostics["surface_upward_latent_heat_flux"][land_mask] = lhf
-        diagnostics["evaporation_rate"][land_mask] = evap
-        diagnostics["surface_evaporation_efficiency"][land_mask] = beta
-        return diagnostics, outputs
+        return {
+            "soil_temperature": soil_T,
+            "soil_liquid_water_content": soil_Xw,
+            "soil_ice_content": soil_Xi,
+            "surface_temperature": soil_T[-1],
+            "surface_upward_sensible_heat_flux": shf,
+            "surface_upward_latent_heat_flux": lhf,
+            "evaporation_rate": evap,
+            "surface_evaporation_efficiency": beta,
+            **water,
+        }

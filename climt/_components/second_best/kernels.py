@@ -174,7 +174,7 @@ def evaporation_efficiency(
     Uses the same operations as the former ``BestSurfaceFluxes``: ``Theta`` is
     clamped to ``[1e-3, 1]`` with ``1 - ice_fraction`` floored at ``1e-6``,
     and the exfiltration ratio ``E_usmax / E_usP`` is taken as ``0`` where
-    ``|potential_evaporation| <= 1e-12``.
+    ``|potential_evaporation| <= 1e-12``. NumPy or JAX.
 
     Known flaw: ``K_HD`` lacks the square root of BEST Eq. 8.9, so its units are not those of a flux and the
     exfiltration is too small, 20 times in clay at a step of 10 minutes.
@@ -188,11 +188,12 @@ def evaporation_efficiency(
     W_Fu = ice_fraction
     E_usP = potential_evaporation
 
-    Theta = np.clip((W_Lu - 0.01) / np.maximum(1.0 - W_Fu, 1e-6), 1e-3, 1.0)
+    xp = array_namespace(liquid_fraction, ice_fraction, potential_evaporation, porosity)
+    Theta = xp.clip((W_Lu - 0.01) / xp.maximum(1.0 - W_Fu, 1e-6), 1e-3, 1.0)
     K_HD = (-4.0 * K_H0 * B * psi0 * rho_w * Xv * (1.0 - W_Fu)) / (np.pi * timestep)
     E_usmax = K_HD * Theta ** (0.5 * B + 2.0) - K_H0 * Theta ** (2.0 * B + 3.0)
     frozen_term = (W_Fu * Lv / Li) if Li > 0.0 else 0.0
-    nonzero = np.abs(E_usP) > 1e-12
-    safe_E_usP = np.where(nonzero, E_usP, 1.0)
-    ratio = np.where(nonzero, np.clip(E_usmax / safe_E_usP, 0.0, 1.0), 0.0)
-    return np.clip(frozen_term + ratio, 0.0, 1.0)
+    nonzero = xp.abs(E_usP) > 1e-12
+    safe_E_usP = xp.where(nonzero, E_usP, 1.0)
+    ratio = xp.where(nonzero, xp.clip(E_usmax / safe_E_usP, 0.0, 1.0), 0.0)
+    return xp.clip(frozen_term + ratio, 0.0, 1.0)

@@ -118,6 +118,8 @@ The following components implement JAX `array_call` paths:
 - `StableBoundaryLayer`;
 - `YSUBoundaryLayer` (needs climt-fv; `YSUBoundaryLayerFortran` has no JAX path, and the builders refuse it);
 - `CodronOcean` (used as the `surface` model);
+- `SecondBEST`, with `SoilProperties`, `SurfaceLayerDrag` and `BareSoilAlbedo`
+  ([SecondBEST](second_best.qmd#jax));
 - `SurfaceSpecificHumidity` (called internally by `SurfaceCoupler`, and also
   usable directly);
 - `SurfaceLayerDiagnostics`;

@@ -1,7 +1,7 @@
 import numpy as np
 from sympl import DiagnosticComponent, get_constant
 
-from climt._core.jax_support import is_jax_array, require_x64
+from climt._core.jax_support import is_jax_array, numpy_unless_declared, require_x64
 
 from .kernels import surface_layer_drag
 
@@ -107,9 +107,7 @@ class ConstantDrag(DiagnosticComponent):
 
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)
-        # another array_call does not inherit the claim that it runs under JAX
-        if "array_call" in vars(cls) and "has_jax_kernel" not in vars(cls):
-            cls.has_jax_kernel = False
+        numpy_unless_declared(cls)
 
     input_properties = {"area_type": {"dims": ["*"], "units": "dimensionless"}}
     diagnostic_properties = {

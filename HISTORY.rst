@@ -12,6 +12,8 @@ Unreleased
   and drains between the layers. Water, liquid and ice, closes to round-off in every column and step, and the
   soil loses exactly the evaporation that the air receives. A bone-dry soil no longer evaporates.
   ``SecondBEST(soil_water="fixed")`` is the scheme as it was, bit for bit.
+* **Added** — ``SecondBEST``, ``SoilProperties`` and ``BareSoilAlbedo`` run on JAX, and ``SecondBEST`` can be the land
+  of ``build_column_model(backend="jax")`` and ``build_gcm``.
 * **Added** — ``BulkMicrophysics``, a ``Stepper`` that carries cloud water and rain in a column and lets
   the rain fall and evaporate, for the condensible of the loaded planet. Heat (c_pd T + L_v q) and water
   close to round-off, with NumPy and JAX. A layer is all cloud or none, and there is no ice. It is not a
