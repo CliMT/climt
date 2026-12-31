@@ -62,12 +62,18 @@ monthly mean continues from one call to the next until `plan.close()`.
 | `PressureLevels([85000, 30000])` | the field at fixed pressures (Pa) |
 | `ZonalMean()` | the mean along longitude |
 | `GlobalMean()` | the area-weighted mean over latitude and longitude |
+| `BoxMean(lat=(25, 34), lon=(70, 76))` | the area-weighted mean over a box, in degrees |
 | `Sample(period)` | the value at the end of each period |
 | `Mean(period)`, `Min(period)`, `Max(period)` | the mean, minimum or maximum of what it received in each period |
 | a `HostStep` of your own | an array or a table, from Python code such as a tracker |
 
-The first three act at one time. The others take a period, and run what follows them
+The first four act at one time. The others take a period, and run what follows them
 only when it ends.
+
+`BoxMean` weights each cell by the area it shares with the box, so a box of a few cells
+keeps its edges: a cell half inside counts for half of its area. Longitudes count modulo
+360, and `lon=(350, 10)` is the 20 degrees across Greenwich, not the other 340. It needs a
+global grid. A NaN outside the box is not read.
 
 **The last period says when to write.** `[Sample(Every(hours=6))]` writes every 6 hours;
 `[Mean(Every(days=1)), Max(Monthly())]` writes once a month. A list with no period in

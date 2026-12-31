@@ -13,6 +13,7 @@ and the store. Copy the ones you need into one plan.
 | daily means on pressure levels | `[PressureLevels(p), Mean(Every(days=1))]` |
 | a monthly zonal mean | `[ZonalMean(), Mean(Monthly())]` |
 | a daily global mean | `[GlobalMean(), Mean(Every(days=1))]` |
+| a daily mean over a box | `[BoxMean(lat=(25, 34), lon=(70, 76)), Mean(Every(days=1))]` |
 | the mean daily maximum of each month | `[Max(Every(days=1)), Mean(Monthly())]` |
 | the hottest day of each month | `[Mean(Every(days=1)), Max(Monthly())]` |
 | the heaviest 3-hour rain of each month | `[Mean(Every(hours=3)), Max(Monthly())]` |
@@ -23,7 +24,7 @@ All the recipes use these imports, and a `model` made by `build_column_model` or
 
 ```python
 from datetime import datetime, timedelta
-from climt.io import (Checkpoint, Derived, Every, GlobalMean, HostStep, Max, Mean, Min,
+from climt.io import (BoxMean, Checkpoint, Derived, Every, GlobalMean, HostStep, Max, Mean, Min,
                       Monthly, Output, OutputPlan, PressureLevels, Sample, Transform,
                       ZonalMean, ArraySpec, open_run)
 ```

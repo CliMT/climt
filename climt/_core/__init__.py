@@ -33,6 +33,7 @@ from .util import (
     numpy_version_of,
 )
 from .registry import list_components
+from .sppt import SPPT
 from .versions import show_versions
 
 __all__ = (
@@ -76,6 +77,7 @@ __all__ = (
     "Scenarios",
     "ColumnModel",
     "RunResult",
+    "SPPT",
     "PlanetDate",
     "planet_date",
     "planet_day",

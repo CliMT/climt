@@ -5,6 +5,20 @@ History
 Unreleased
 ----------
 
+* **Added** — ``build_gcm(stochastic=climt.SPPT(...))`` multiplies the summed physics tendencies of
+  temperature, wind and humidity by a random pattern (SPPT). A restart repeats the run bit for bit, and
+  ``JaxGCM.reseed`` gives a carry another random key. Without it results do not change. SPPT does not
+  conserve water or energy: what it adds to each column is in two new quantities,
+  ``tendency_of_atmosphere_mass_content_of_water_vapor_due_to_stochastic_perturbation`` and
+  ``tendency_of_atmosphere_enthalpy_content_due_to_stochastic_perturbation``.
+* **Added** — the JAX GCM of ``examples/aquaplanet`` reports temperature and humidity at 2 m, and takes
+  ``--sppt STD`` and ``--sppt-seed N``. Its checkpoints from before cannot be continued: they lack the new
+  fields.
+* **Added** — ``ensemble_run_function(n_steps, plan)`` of ``JaxGCM`` and ``JaxColumnModel`` steps many
+  members in one call, with radiation still computed on its own steps only.
+* **Added** — ``climt.io.BoxMean(lat=(south, north), lon=(west, east))``, the area-weighted mean over a box
+  in an output plan. A cell counts for the area it shares with the box; ``west > east`` crosses the date line
+  or Greenwich.
 * **Added** — ``BulkMicrophysics``, a ``Stepper`` that carries cloud water and rain in a column and lets
   the rain fall and evaporate, for the condensible of the loaded planet. Heat (c_pd T + L_v q) and water
   close to round-off, with NumPy and JAX. A layer is all cloud or none, and there is no ice. It is not a

@@ -327,6 +327,58 @@ calls to `f` to `rtol=1e-12`, and periodic components wrapped in
 `UpdateFrequencyWrapper` still execute only on their update steps inside
 `jax.lax.cond`.
 
+## Many members in one call
+
+`model.ensemble_run_function(n_steps, plan)`, of a `JaxGCM` or a `JaxColumnModel`,
+returns a function that steps many members of an initial-condition or SPPT ensemble
+together:
+
+```python
+f(states, params, carries) -> (states, carries, emitted)
+```
+
+Every array in `states` and `carries` has a leading member axis, except
+`carries["step_index"]`, which is one number for all. `params` are shared.
+
+```python
+from climt.io import BoxMean, Every, Mean, Output, OutputPlan
+
+plan = OutputPlan(None, [
+    Output("heat", ["air_temperature_at_2m"],
+           [BoxMean(lat=(40, 50), lon=(0, 15)), Mean(Every(days=1))])])
+day = gcm.ensemble_run_function(48, plan)      # 48 steps of 30 minutes
+
+def stack(trees):
+    return jax.tree_util.tree_map(lambda *leaves: jnp.stack(leaves), *trees)
+
+# four members from one state, with SPPT's noise from four keys (gcm has
+# SurfaceLayerDiagnostics among its diagnostic_components, for the 2 m field)
+members = [gcm.reseed(gcm.carry, seed) for seed in range(4)]
+carries = {**stack(members), "step_index": gcm.carry["step_index"]}
+states = stack([gcm.state] * 4)
+
+for _ in range(10):
+    states, carries, emitted = day(states, gcm.params, carries)
+    print(emitted["heat"]["air_temperature_at_2m"])      # (member, day) = (4, 1)
+```
+
+- **One step counter.** Radiation and the other periodic components run when
+  `step_index` says so. With one counter for all members that is a branch
+  (`lax.cond`); with a counter each, `vmap` would compute both sides on every step.
+  So a counter per member is refused. The counter may be set back to 0 between
+  calls when it is a multiple of every update interval in steps, as after whole days
+  from step 0: the results are bit for bit the same.
+- **A clock for each member.** `carries["time_seconds"]` may differ between members.
+  Each gets the sunlight and the noise of its own time.
+- **Periods count from the start of the call,** not from the calendar, since the
+  members' dates may differ. Means start empty on each call, so `n_steps` must be a whole
+  number of every output's period, and `Monthly()` is refused. `f.emit_times` gives the
+  end of each period, as time since the start of the call.
+- Each member's run is the same as alone to round-off, not bit for bit. In a turbulent
+  flow, round-off grows until the two differ in their weather.
+
+The model does not advance: its state and carry are only examples of the arrays' shapes.
+
 ## Measured compile and run times
 
 `benchmarks/jax_column_build.py` times the wrapped three-planet demo column
@@ -442,6 +494,77 @@ also starts the dynamics where the run left off.
   pressures (`air_pressure`, `air_pressure_on_interface_levels`) as
   diagnostics, and may not emit tendencies for `air_pressure` or
   `air_pressure_on_interface_levels`.
+
+## Random physics tendencies (SPPT)
+
+`build_gcm(stochastic=climt.SPPT(...))` multiplies the summed physics tendencies
+by a random pattern before the dynamics take them, so that two runs from one
+state part. With `stochastic=None`, the default, results are bit for bit those
+of a model without it.
+
+```python
+from datetime import timedelta
+
+gcm = climt.build_gcm(
+    state,
+    timestep=timedelta(minutes=30),
+    tendency_components=tendency_components,
+    surface=surface,
+    stochastic=climt.SPPT(
+        standard_deviation=0.5,
+        decorrelation_time=timedelta(hours=6),
+        correlation_length_m=500e3,
+        seed=1,
+    ),
+)
+```
+
+With r the pattern on the grid, μ the taper and σ the standard deviation, the
+tendencies of `air_temperature`, `eastward_wind`, `northward_wind` and
+`specific_humidity` are multiplied by
+
+$$1 + \mathrm{clip}\bigl(\mu \, \mathrm{clip}(r, -3\sigma, 3\sigma),\ -0.9,\ 0.9\bigr)$$
+
+Surface pressure and other tracers are not perturbed. SPPT never dries the air
+below zero humidity, unless the physics did so by itself.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `standard_deviation` | 0.5 | of r at a grid point, the same at every latitude and on every grid |
+| `decorrelation_time` | 6 h | after which r's correlation with itself is 1/e |
+| `correlation_length_m` | 500 km | correlation length of r |
+| `seed` | 0 | same seed and same start, same run |
+| `surface_taper` | (0.95, 0.85) | p/p_s where μ is 0, and where it reaches 1 |
+| `stratosphere_taper` | (0.05, 0.10) | the same towards the model top |
+
+μ is one number per model level, from the pressures of a column at
+`reference_air_pressure`.
+
+The pattern and its random key are in `carry["stochastic"]` and in checkpoints,
+so a run restarted from a checkpoint, at any hour, repeats the uninterrupted one
+bit for bit. The noise of a step depends on the key and the model time only.
+`gcm.reseed(carry, seed)` returns a carry with another key and the same pattern: a
+run continued from it parts from the first at its first step. A checkpoint
+written without SPPT, or with other settings of it, is refused by a model with it,
+and the other way round. Only the seed may differ, as the key is the checkpoint's.
+
+**SPPT does not conserve water or energy.** It changes how much vapour condenses
+but not the rain that reaches the ground, and what evaporation adds to the air
+but not the flux that leaves the surface; heat likewise. Two fields, in the state
+only with SPPT, give what it added to each column in the step:
+
+- `tendency_of_atmosphere_mass_content_of_water_vapor_due_to_stochastic_perturbation`,
+  kg m⁻² s⁻¹;
+- `tendency_of_atmosphere_enthalpy_content_due_to_stochastic_perturbation`, W m⁻²
+  (c_p times the change of the temperature tendency).
+
+Average them over the globe and the run (`GlobalMean()`, `Mean(...)`) to see how
+much the run leaks. It need not average to zero. In the first two days of an Earth
+aquaplanet at 31 × 16 with the default settings, six seeds all added water and took heat:
+1.4–2.6 × 10⁻⁶ kg m⁻² s⁻¹ and −3.2 to −6.4 W m⁻² in the global mean of the first day, when
+the start is far from balance, and 0.2–0.5 × 10⁻⁶ kg m⁻² s⁻¹ and −0.1 to −1.0 W m⁻² on the
+second. Evaporation on the second day was about 10 × 10⁻⁶ kg m⁻² s⁻¹. These numbers are
+from the spin-up of a small model, not from its climate.
 
 ## Earth AMIP
 

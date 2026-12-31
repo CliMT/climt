@@ -918,3 +918,82 @@ def test_seed_changes_the_random_start_of_a_gcm(tmp_path):
     assert not np.allclose(zero, one)
     with pytest.raises(ValueError, match="gcm"):
         run("earth", "column", days=1, dt_minutes=30, out=str(tmp_path), radiation="cork", seed=1)
+
+
+# ------------------------------------------------ 2 m fields and SPPT in the JAX GCM
+
+@pytest.mark.jax
+@pytest.mark.parametrize("boundary_layer", ["louis", "ysu"])
+def test_jax_gcm_reports_2m_fields(boundary_layer):
+    pytest.importorskip("jax")
+    pytest.importorskip("gfs_dynamical_core.jax.pure_step")
+    from examples.aquaplanet.planets import activate, make_physics, make_surface
+    from examples.aquaplanet.run import _make_jax_model
+
+    planet = activate("earth", radiation="cork")
+    grid = get_grid(nx=31, ny=16, nz=10, p_surf_in_Pa=planet.surface_pressure)
+    physics = make_physics(planet, radiation="cork", boundary_layer=boundary_layer)
+    _, model = _make_jax_model("gcm", planet, grid, physics, make_surface(planet),
+                               timedelta(minutes=30))
+    drag_at_start = np.asarray(model.state["surface_drag_coefficient_for_heat_in_air"])
+    model.run(3, outputs=["air_temperature"])
+    before = {name: np.asarray(value) for name, value in model.state.items()}
+    model.run(1, outputs=["air_temperature"])
+    assert model.carry["stochastic"] is None
+    # the drag it reads is what the boundary layer reports, not the default it starts from
+    assert np.ptp(before["surface_drag_coefficient_for_heat_in_air"]) > 0 == np.ptp(drag_at_start)
+    # a diagnostic component sees the state its step starts from
+    for name, surface, lowest in (
+            ("air_temperature_at_2m", "surface_temperature", "air_temperature"),
+            ("specific_humidity_at_2m", "surface_specific_humidity", "specific_humidity")):
+        at_2m, surface, lowest = (np.asarray(model.state[name]), before[surface],
+                                  before[lowest][0])
+        assert at_2m.shape == (16, 31) and np.all(np.isfinite(at_2m)), name
+        margin = 1e-12 * np.abs(surface)
+        assert np.all(at_2m >= np.minimum(surface, lowest) - margin), name
+        assert np.all(at_2m <= np.maximum(surface, lowest) + margin), name
+        assert np.any(at_2m != surface), name
+    # In this light wind over a warmer sea the profile is mixed up to the lowest level, so
+    # check the wiring too: the component's own values for that state and that drag.
+    component = climt.SurfaceLayerDiagnostics(diagnostics=[])
+    expected = component.array_call({
+        name: before[name].reshape(before[name].shape[:-2] + (-1,))
+        for name in component.input_properties})
+    for name, values in expected.items():
+        np.testing.assert_allclose(np.asarray(model.state[name]).ravel(), values, rtol=1e-12,
+                                   err_msg=name)
+
+
+def test_sppt_needs_the_jax_gcm(tmp_path):
+    from examples.aquaplanet.run import main
+
+    def command(mode, backend, *more):
+        return ["--planet", "earth", "--mode", mode, "--backend", backend, "--radiation", "cork",
+                "--days", "1", "--dt", "30", "--out", str(tmp_path), *more]
+
+    for mode, backend in (("column", "jax"), ("gcm", "numba"), ("column", "numba")):
+        with pytest.raises(ValueError, match="sppt.*gcm.*jax"):
+            main(command(mode, backend, "--sppt", "0.5"))
+    with pytest.raises(ValueError, match="standard_deviation"):
+        main(command("gcm", "jax", "--sppt", "-0.5"))
+    with pytest.raises(ValueError, match="sppt_seed"):
+        main(command("gcm", "jax", "--sppt-seed", "3"))
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.jax
+def test_sppt_run_has_its_own_directory(tmp_path):
+    pytest.importorskip("jax")
+    pytest.importorskip("gfs_dynamical_core.jax.pure_step")
+    import json
+    from climt.io import open_run
+    from examples.aquaplanet.run import GLOBAL_MEANS, main
+
+    path = main(["--planet", "earth", "--mode", "gcm", "--backend", "jax", "--radiation", "cork",
+                 "--ny", "16", "--nz", "10", "--days", "1", "--dt", "30", "--out", str(tmp_path),
+                 "--sppt", "0.5", "--sppt-seed", "3"])
+    assert Path(path) == tmp_path / "earth_gcm_cork_sppt0.5_n3_jax"
+    attrs = json.loads((Path(path) / "attributes.json").read_text())
+    assert (attrs["sppt"], attrs["sppt_seed"]) == (0.5, 3)
+    means = open_run(path)[GLOBAL_MEANS]
+    assert np.all(np.isfinite(means["air_temperature"].values))

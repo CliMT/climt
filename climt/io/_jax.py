@@ -12,6 +12,8 @@ on the device.
 Imported only by the builders' plan branches, so ``import climt`` stays free of
 ``climt.io`` and of JAX.
 """
+from datetime import timedelta
+
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -19,7 +21,8 @@ from jax import lax
 
 from climt.io.output import when
 
-__all__ = ("make_stretch_kernel", "run_plan", "run_with_plan", "plan_run_function")
+__all__ = ("make_stretch_kernel", "run_plan", "run_with_plan", "plan_run_function",
+           "ensemble_plan_run_function")
 
 
 def make_stretch_kernel(step_fn, plan, n_steps, host_samples, static_fields, emits=()):
@@ -178,19 +181,49 @@ def plan_run_function(model, plan, n_steps):
     """
     from climt._core.column_model_jax import validate_params
     from climt._core.jax_support import require_x64
+
+    _require_pure(plan, "run_function")
+    statics = bind_plan(model, plan)
+    step0 = model.step_index
+    run, emit_times = _run_stretches(
+        model, plan, plan.stretches(model.time, step0, n_steps), statics, step0)
+    jitted = jax.jit(run)
+    expected = model._expected_params
+
+    def run_fn(state, params, carry=None):
+        validate_params(params, expected)
+        if carry is None:
+            if step0 != 0:
+                raise ValueError(
+                    f"the model is at step {step0}, and carry=None starts the model carry "
+                    "at step 0, which would put scheduled components out of step; pass "
+                    "carry={'model': <the model carry at that step>, "
+                    "'outputs': plan.device_init(jax.numpy)}")
+            carry = {"model": model.initial_carry(state), "outputs": plan.device_init(jnp)}
+        require_x64(*jax.tree_util.tree_leaves((state, params, carry)))
+        return jitted(state, params, carry)
+
+    run_fn.emit_times = emit_times
+    return run_fn
+
+
+def _require_pure(plan, who):
+    """Refuse a plan that needs more than the device: ``who`` is a pure function."""
     from climt.io.plan import Checkpoint
 
     if plan.root is not None:
-        raise ValueError("run_function needs an in-memory plan, OutputPlan(None, outputs); "
+        raise ValueError(f"{who} needs an in-memory plan, OutputPlan(None, outputs); "
                          f"this plan writes to {plan.root}")
     if any(isinstance(e, Checkpoint) for e in plan.entries):
-        raise ValueError("run_function cannot write a Checkpoint; use run()")
+        raise ValueError(f"{who} cannot write a Checkpoint; use run()")
     if plan.host:
-        raise ValueError("run_function cannot run a host step ("
+        raise ValueError(f"{who} cannot run a host step ("
                          + ", ".join(a.name for a in plan.host) + "); use run()")
-    statics = bind_plan(model, plan)
-    step0 = model.step_index
-    stretches = plan.stretches(model.time, step0, n_steps)
+
+
+def _run_stretches(model, plan, stretches, statics, step0):
+    """``(run, emit_times)``: the pure ``run(state, params, {"model", "outputs"})`` of
+    the bound ``plan`` over ``stretches``, the first at the plan's step ``step0``."""
     kernels = [_kernel(model, plan, s, statics) for s in stretches]
     emit_times = {}
     for s in stretches:
@@ -211,21 +244,58 @@ def plan_run_function(model, plan, n_steps):
             stacked[name] = {v: jnp.stack([p[v] for p in parts]) for v in parts[0]}
         return state, {"model": model_carry, "outputs": carries}, stacked
 
-    jitted = jax.jit(run)
+    return run, emit_times
+
+
+def ensemble_plan_run_function(model, plan, n_steps):
+    """``model.ensemble_run_function(n_steps, plan)``; see there.
+
+    The plan is bound to elapsed time from 0, not to the model's clock: the members
+    may have different clocks, so its periods count from the start of each call.
+    """
+    from climt._core.column_model_jax import validate_params
+    from climt._core.jax_support import require_x64
+    from climt.io.plan import _plain
+    from climt.io.schedule import Every
+
+    _require_pure(plan, "ensemble_run_function")
+    for output in plan.outputs:
+        if not isinstance(output.period, Every):
+            raise ValueError(f"{output.name}: ensemble_run_function needs a fixed period, "
+                             f"Every(...), not {output.period!r}: members may have different dates")
+        steps = output.period.step_multiple(_plain(model._timestep))
+        if n_steps % steps:
+            raise ValueError(
+                f"{output.name}: {n_steps} steps are not a whole number of its periods, "
+                f"{output.period!r} or {steps} steps, and the means start empty on each call "
+                "of ensemble_run_function")
+
+    statics, start = _statics(model), timedelta(0)
+    plan.bind({**model.static_specs, **model.specs}, start, model._timestep, 0, jnp,
+              fields={**statics, **model.state})
+    run, emit_times = _run_stretches(
+        model, plan, plan.stretches(start, 0, n_steps), statics, 0)
+
+    def member(state, params, carry):
+        state, carry, emitted = run(
+            state, params, {"model": carry, "outputs": plan.device_init(jnp)})
+        return state, carry["model"], emitted
+
+    # One step counter for all members keeps each lax.cond a branch. With one per
+    # member vmap would turn it into a select, which runs both sides on every step.
+    axes = {name: None if name == "step_index" else 0 for name in model._carry}
+    batched = jax.jit(jax.vmap(member, in_axes=(0, None, axes), out_axes=(0, axes, 0)))
     expected = model._expected_params
 
-    def run_fn(state, params, carry=None):
+    def run_fn(states, params, carries):
         validate_params(params, expected)
-        if carry is None:
-            if step0 != 0:
-                raise ValueError(
-                    f"the model is at step {step0}, and carry=None starts the model carry "
-                    "at step 0, which would put scheduled components out of step; pass "
-                    "carry={'model': <the model carry at that step>, "
-                    "'outputs': plan.device_init(jax.numpy)}")
-            carry = {"model": model.initial_carry(state), "outputs": plan.device_init(jnp)}
-        require_x64(*jax.tree_util.tree_leaves((state, params, carry)))
-        return jitted(state, params, carry)
+        if jnp.ndim(carries["step_index"]) != 0:
+            raise ValueError(
+                "carries['step_index'] must be one number for all members, not an array of "
+                f"shape {jnp.shape(carries['step_index'])}: with a counter each, radiation and "
+                "every other periodic component would run on every step")
+        require_x64(*jax.tree_util.tree_leaves((states, params, carries)))
+        return batched(states, params, carries)
 
     run_fn.emit_times = emit_times
     return run_fn

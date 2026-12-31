@@ -91,6 +91,7 @@ from ._core import (
     register_climt_constants,
     set_constants_from_dict,
     show_versions,
+    SPPT,
 )
 
 
@@ -133,12 +134,17 @@ def build_gcm(
     steppers=(),
     surface=None,
     dycore=None,
+    stochastic=None,
     backend="jax",
 ):
     """Compile components and the JAX GFS dynamical core into a ``JaxGCM``.
 
     Only ``backend="jax"`` is supported. ``steppers`` are refused; wrap them in
     ``sympl.TimeDifferencingWrapper`` and pass them in ``tendency_components``.
+    ``stochastic=climt.SPPT(...)`` multiplies the summed physics tendencies of
+    temperature, wind and humidity by a random pattern before the dynamics take
+    them. That does not conserve water or energy: two diagnostics, added to the
+    state, give what it adds to each column.
     """
     if backend != "jax":
         raise CompileError(
@@ -160,6 +166,7 @@ def build_gcm(
         steppers=steppers,
         surface=surface,
         dycore=dycore,
+        stochastic=stochastic,
     )
 
 
@@ -245,6 +252,7 @@ __all__ = (
     CompileError,
     build_column_model,
     build_gcm,
+    SPPT,
     with_parameters,
     ColumnModel,
     RunResult,
